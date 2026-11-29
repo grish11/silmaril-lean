@@ -32,9 +32,10 @@ lists. Worked examples are in `Silmaril.Machine.AArch64.Memory.Examples.Thms`.
   `Image.map_map_memory`: what follows a store is given the new image, so its accesses can
   be put in list form too. `Image.ite_some_memory`: the result of a checked write of the
   reused memory has the same form as the result of a store.
-* **The simp set `aarch64_image`.** Its members are the thirteen equations for accesses:
+* **The simp set `aarch64_image`.** This module gives it thirteen equations for accesses:
   the four of the bridge for `readWith`, `readBytes`, `fetchBytes` and `writeBytes`, and the
-  nine of the last two items. It is registered in
+  nine of the last two items. Later layers add their own: `Image.fetch_memory` of
+  `Silmaril.Machine.AArch64.Step.Thms` is the equation for `fetch`. The set is registered in
   `Silmaril.Machine.AArch64.Memory.Image.Defs`.
 * **A store with its image written out.** `Image.store_memory_eq_some`,
   `Image.store_memory_eq_some_iff`.
