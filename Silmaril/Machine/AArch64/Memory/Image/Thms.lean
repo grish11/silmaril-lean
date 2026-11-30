@@ -39,6 +39,21 @@ lists. Worked examples are in `Silmaril.Machine.AArch64.Memory.Examples.Thms`.
   `Silmaril.Machine.AArch64.Memory.Image.Defs`.
 * **A store with its image written out.** `Image.store_memory_eq_some`,
   `Image.store_memory_eq_some_iff`.
+* **The well-formedness check.** `Image.backs_iff`: `Image.backs regions image` is `true`
+  exactly when every byte a region maps has a value in the image. `Image.wellFormed_iff`:
+  `Image.wellFormed granularity regions image` is `true` exactly when
+  `Image.memory regions image` is `Memory.WellFormed granularity`. The check is for test
+  memories: a memory whose region maps a byte the image forgot would fault there for a
+  reason that is not Arm's, and `Memory.WellFormed` excludes that. The parameter is the
+  mapping granularity of `Memory.WellFormed`, which calls it `pageSize`; no page is
+  modelled here.
+  `Image.wellFormed_iff.mp (by decide)` is how a test memory is shown well-formed. The
+  per-byte check walks the lists: for one region backed by one block, `decide` stops with
+  "maximum recursion depth has been reached" just above 160 bytes (measured: 160 bytes
+  work, 164 do not). Use `decide +kernel` for larger regions. The kernel walks the block
+  once for each byte, so the time grows with the square of the region size (measured on
+  one development machine: about 3 seconds for 512 bytes, 12 for 1024, and about a minute
+  for 2048).
 
 ## The recipe
 
@@ -320,5 +335,30 @@ theorem Image.store_memory_eq_some_iff {regions : List Region} {image : Image}
       (Image.memory regions image).Permitted .write address.toNat n ∧
         after = Image.memory regions ((address.toNat, bytesLE n value) :: image) :=
   store_eq_some_iff
+
+/-! ## The well-formedness check
+
+`Memory.WellFormed` is a statement about the hash map of the memory, which the kernel
+cannot evaluate. These two statements turn it into the computation `Image.wellFormed` on
+lists, which `decide` evaluates: `Image.wellFormed_iff.mp (by decide)` proves that a
+concrete `Image.memory regions image` is well-formed. -/
+
+/-- `Image.backs` is `true` exactly when every byte that a region maps has a value in the
+image: the field `backed` of `Memory.WellFormed` for `Image.memory regions image`. -/
+theorem Image.backs_iff (regions : List Region) (image : Image) :
+    Image.backs regions image = true ↔
+      ∀ region ∈ regions, ∀ address, region.Contains address →
+        (image.bytes.get? address).isSome = true :=
+  Silmaril.Proofs.Machine.AArch64.Memory.Image.backs_iff regions image
+
+/-- **The check is exact.** `Image.wellFormed granularity regions image` is `true` exactly
+when `Image.memory regions image` is well-formed for that mapping granularity. From left to
+right this proves a concrete memory well-formed by `decide`; from right to left it says the
+check rejects no well-formed memory. `granularity` is the mapping granularity of
+`Memory.WellFormed` (its parameter `pageSize`); no page is modelled here. -/
+theorem Image.wellFormed_iff {granularity : Nat} {regions : List Region} {image : Image} :
+    Image.wellFormed granularity regions image = true ↔
+      (Image.memory regions image).WellFormed granularity :=
+  Silmaril.Proofs.Machine.AArch64.Memory.Image.wellFormed_iff
 
 end Silmaril.Machine.AArch64
