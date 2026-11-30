@@ -22,6 +22,11 @@ address, and the induction hypothesis answers for the rest of the image. This is
 
 `readBacking_bytes` follows by induction on the number of bytes: `Memory.readBacking` and
 `Image.read` have the same recursion, and `bytes_get?` relates the lookups.
+
+`backs_iff`: `Image.backs` tests the addresses `region.base + offset` for
+`offset < region.size`, and these are exactly the addresses the region contains; `bytes_get?`
+turns the list lookup into the lookup in the hash map. `wellFormed_iff`: the four conjuncts
+of `Image.wellFormed` are the four fields of `Memory.WellFormed`, the last by `backs_iff`.
 -/
 
 @[expose] public section
@@ -55,5 +60,33 @@ theorem readBacking_bytes (image : Image) (address n : Nat) :
   induction n generalizing address with
   | zero => rfl
   | succ n ih => rw [Silmaril.Process.Memory.readBacking, Image.read, bytes_get?, ih]
+
+/-- `Image.backs` holds exactly when every byte a region maps has a value in the hash map of
+the image. -/
+theorem backs_iff (regions : List Silmaril.Process.Region) (image : Image) :
+    Image.backs regions image = true ↔
+      ∀ region ∈ regions, ∀ address, region.Contains address →
+        (image.bytes.get? address).isSome = true := by
+  simp only [Image.backs, List.all_eq_true, List.mem_range, bytes_get?]
+  constructor
+  · intro backed region member address contained
+    obtain ⟨from_base, before_end⟩ := contained
+    have found := backed region member (address - region.base) (by omega)
+    rwa [show region.base + (address - region.base) = address by omega] at found
+  · intro backed region member offset bound
+    exact backed region member (region.base + offset) ⟨by omega, by omega⟩
+
+/-- The check `Image.wellFormed` is `true` exactly when the memory of the image is
+well-formed. -/
+theorem wellFormed_iff {granularity : Nat} {regions : List Silmaril.Process.Region}
+    {image : Image} :
+    Image.wellFormed granularity regions image = true ↔
+      (Image.memory regions image).WellFormed granularity := by
+  simp only [Image.wellFormed, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, backs_iff]
+  constructor
+  · rintro ⟨⟨⟨positive, valid⟩, disjoint⟩, backed⟩
+    exact ⟨positive, valid, disjoint, backed⟩
+  · rintro ⟨positive, valid, disjoint, backed⟩
+    exact ⟨⟨⟨positive, valid⟩, disjoint⟩, backed⟩
 
 end Silmaril.Proofs.Machine.AArch64.Memory.Image
