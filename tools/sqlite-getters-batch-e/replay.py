@@ -43,6 +43,7 @@ GETTERS = {
     "sqlite3_value_frombind": "valueFromBind",
     "sqlite3_value_nochange": "valueNoChange",
 }
+FIELD_QUERIES = {"stmtReadonly", "stmtIsExplain", "valueFromBind", "valueNoChange"}
 NAMESPACE = "Silmaril.X86.SqliteGetters.Guarded.Stock35401"
 MODULE = f"{NAMESPACE}.Thms"
 THMS = ROOT / (MODULE.replace(".", "/") + ".lean")
@@ -199,25 +200,35 @@ def render_layout(layout):
 
 
 def render_thms(rows):
+    proof = NAMESPACE.replace("Silmaril.X86", "Silmaril.Proofs.X86")
     lines = [
         "module", "", "public import Silmaril.X86.SqliteGetters.Guarded.Stock35401.Recipes",
-        f"import {NAMESPACE.replace('Silmaril.X86', 'Silmaril.Proofs.X86')}",
+        f"public import {NAMESPACE}.Field.Thms",
+        f"import {proof}",
         "", "/-! Actual final-ELF extents with kernel-checked recipe gates. -/", "",
         "@[expose] public section", "", f"namespace {NAMESPACE}", "",
     ]
     for row in rows:
         name, cc, query = short_name(row), cc_name(row), row["query"]
         body = body_term(row["extent"]["address"], bytes.fromhex(row["bodyHex"]))
-        lines += [
-            f"def {name}_body : Body := {body}", "",
-            f"theorem {name} : Query.{query}.Correct .{cc} {name}_body :=",
-            f"  Silmaril.Proofs.X86.SqliteGetters.Guarded.Stock35401.{query}Sound .{cc} (by decide +kernel)", "",
-        ]
+        lines += [f"def {name}_body : Body := {body}", ""]
+        if query in FIELD_QUERIES:
+            lines += [
+                f"theorem {name}_observation : FieldQuery.{query}.Executes .{cc} {name}_body :=",
+                f"  {proof}.{query}Executes .{cc} (by decide +kernel)", "",
+                f"theorem {name} : Query.{query}.Correct .{cc} {name}_body :=",
+                f"  FieldQuery.{query}.correct {name}_observation", "",
+            ]
+        else:
+            lines += [
+                f"theorem {name} : Query.{query}.Correct .{cc} {name}_body :=",
+                f"  {proof}.{query}Sound .{cc} (by decide +kernel)", "",
+            ]
     for symbol, query in GETTERS.items():
         gcc, clang = (f"{cc}_{symbol}" for cc in PROFILES)
         lines += [
             f"theorem {query}_both : Query.{query}.Agree {gcc}_body {clang}_body :=",
-            f"  Silmaril.Proofs.X86.SqliteGetters.Guarded.Stock35401.agree {gcc} {clang}", "",
+            f"  {proof}.agree {gcc} {clang}", "",
         ]
     return "\n".join([*lines, f"end {NAMESPACE}", ""])
 
@@ -268,15 +279,21 @@ def audit_source(rows):
     ]
     names = [row["theorem"] for row in rows]
     names.extend(f"{query}_both" for query in GETTERS.values())
+    names += ["FieldQuery.result_sound", "FieldQuery.correct"]
     for row in rows:
         name, cc, query = short_name(row), cc_name(row), row["query"]
         bound = row["fieldReadBound"]
         body = bytes.fromhex(row["bodyHex"])
         altered = body_term(row["extent"]["address"], bytes([body[0] ^ 1]) + body[1:])
-        for suffix, args in [("byte", f"{bound} {altered}"), ("bound", f"{bound - 1} {name}_body")]:
+        gates = [("byte", cc, f"{bound} {altered}"), ("bound", cc, f"{bound - 1} {name}_body")]
+        if query in FIELD_QUERIES:
+            names.append(f"{name}_observation")
+            other = "clang" if cc == "gcc" else "gcc"
+            gates.append(("profile", other, f"{bound} {name}_body"))
+        for suffix, profile, args in gates:
             test = f"{name}_reject_{suffix}"
             lines += [
-                f"theorem {test} : Query.{query}.check .{cc} {args} = false :=",
+                f"theorem {test} : Query.{query}.check .{profile} {args} = false :=",
                 "  by decide +kernel", "",
             ]
             names.append(test)
@@ -294,6 +311,28 @@ def audit_source(rows):
         "    ¬ Query.valueSubtype.Ready m snapshot :=",
         "  fun held => Nat.not_lt_of_ge (held.2 flag).2.1 h", "",
     ]
+    for query in GETTERS.values():
+        if query not in FIELD_QUERIES:
+            continue
+        test = f"{query}_missing_wide_span"
+        field = f"FieldQuery.{query}"
+        guarded = query in ("stmtReadonly", "stmtIsExplain")
+        lines += [
+            f"theorem {test} {{m : MState}} {{snapshot : BitVec 32}}",
+            f"    (narrow : ReadSpan m.memory (m.core.read .rdi) {field}.offset",
+            f"      ({field}.readBytes .gcc) (snapshot.setWidth 64))",
+            f"    (missing : m.memory.readBytes ((m.core.read .rdi).toNat + {field}.offset) 4 = none) :",
+            f"    {field}.Readable .gcc m snapshot ∧",
+            f"      ¬ {field}.Readable .clang m snapshot ∧ ¬ Query.{query}.Ready m snapshot := by",
+            "  have noWide (wide : ReadSpan m.memory (m.core.read .rdi)",
+            f"      {field}.offset 4 (snapshot.setWidth 64)) : False := by",
+            "    have backed := wide.2.2",
+            "    simp [Ext.HoldsLE, missing] at backed",
+        ]
+        gcc = "(fun _ => narrow)" if guarded else "narrow"
+        wide = "(wide narrow.1)" if guarded else "wide"
+        lines += [f"  exact ⟨{gcc}, (fun wide => noWide {wide}), (fun wide => noWide {wide})⟩", ""]
+        names.append(test)
     names += ["narrow_read_insufficient", "subtype_outside"]
     lines += [*(f"#print axioms {name}" for name in names), ""]
     return "\n".join(lines), len(names)
@@ -324,6 +363,7 @@ def kernel_replay(rows, out):
     path = "Silmaril.X86.SqliteGetters.Guarded"
     proof = "Silmaril.Proofs.X86.SqliteGetters.Guarded"
     for module in (f"{path}.Defs", proof, f"{path}.Thms", f"{NAMESPACE}.Layout", f"{NAMESPACE}.Defs",
+                   f"{NAMESPACE}.Field.Defs", f"{proof}.Stock35401.Field", f"{NAMESPACE}.Field.Thms",
                    f"{NAMESPACE}.Recipes", f"{proof}.Stock35401", MODULE, AUDIT):
         subprocess.run([*lean, ROOT / "tools/compiler-explorer/Replay.lean"], cwd=ROOT, check=True,
                        env=dict(env, SILMARIL_REPLAY_MODULE=module))
