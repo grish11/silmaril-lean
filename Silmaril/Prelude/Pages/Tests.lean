@@ -86,7 +86,7 @@ example : frame10by3.pages.size * 3 = 12 := by decide +kernel
 
 private def bytesEmpty : KBytes := KBytes.empty
 
-private def bytesEmpty_wf : bytesEmpty.wf = true := by decide
+private theorem bytesEmpty_wf : bytesEmpty.wf = true := by decide
 
 private def frameEmpty := KBytes.frame bytesEmpty bytesEmpty_wf 4 (by decide)
 
@@ -102,7 +102,7 @@ example : frameEmpty.logicalLen = 0 := by decide +kernel
 private def bytesTrailingZero : KBytes :=
   KBytes.leaf 4 (1 + 2*256 + 3*256^2 + 0*256^3)
 
-private def bytesTrailingZero_wf : bytesTrailingZero.wf = true := by decide
+private theorem bytesTrailingZero_wf : bytesTrailingZero.wf = true := by decide
 
 private def frameTrailing := KBytes.frame bytesTrailingZero bytesTrailingZero_wf 2 (by decide)
 
@@ -126,7 +126,7 @@ example : frameTrailing.pages.size * 2 = frameTrailing.logicalLen := by decide +
 private def bytesABC : KBytes :=
   KBytes.leaf 3 (0x41 + 0x42*256 + 0x43*256^2)
 
-private def bytesABC_wf : bytesABC.wf = true := by decide
+private theorem bytesABC_wf : bytesABC.wf = true := by decide
 
 private def frameABC1 := KBytes.frame bytesABC bytesABC_wf 1 (by decide)
 

@@ -100,15 +100,15 @@ theorem frameFullAux_join (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n)
 /-- Index law: page `i` (0-indexed) in `frameFullAux` holds bytes
 `off + i*n` through `off + (i+1)*n - 1`. -/
 theorem frameFullAux_get {n : Nat} (b : KBytes) (hb : b.wf = true) (hn : 0 < n) :
-    ∀ (k off i : Nat) (hi : i < k)
+    ∀ (k off i : Nat) (_hi : i < k)
         (_hki : off + k * n ≤ b.len)
         (h : i < (KBytes.frameFullAux b hb n hn k off).length),
     PageLike.toList ((KBytes.frameFullAux b hb n hn k off)[i]'h) =
       (b.toList.drop (off + i * n)).take n := by
   intro k; induction k with
-  | zero => intro off i hi; exact absurd hi (Nat.not_lt_zero _)
+  | zero => intro off i _hi; exact absurd _hi (Nat.not_lt_zero _)
   | succ k ih =>
-    intro off i hi _hki h
+    intro off i _hi _hki h
     have hkn : (k + 1) * n = k * n + n := Nat.succ_mul k n
     simp only [KBytes.frameFullAux, dite_eq_left (show off + n ≤ b.len by omega)]
     cases i with
@@ -123,6 +123,6 @@ theorem frameFullAux_get {n : Nat} (b : KBytes) (hb : b.wf = true) (hn : 0 < n) 
       rw [show off + Nat.succ i * n = (off + n) + i * n from by omega]
       exact ih (off + n) i (by omega) (by omega) (by
         rw [frameFullAux_length b hb n hn k (off + n) (by omega)]
-        exact Nat.lt_of_succ_lt_succ hi)
+        exact Nat.lt_of_succ_lt_succ _hi)
 
 end Silmaril.Proofs.Prelude.Pages
