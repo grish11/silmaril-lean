@@ -71,26 +71,26 @@ theorem length_toBytes {h : Nat} (t : FamilyTree P h) : (toBytes t).length = 2^h
 For a leaf, this is `PageLike.getElem_toList`. For a node, the index is
 routed to the left or right child and the induction hypothesis applied. -/
 theorem get_eq_toBytes {h : Nat} (t : FamilyTree P h) : ∀ (i : Fin (2^h)),
-    (toBytes t)[i.val]'(length_toBytes t ▸ i.isLt) = get t i := by
+    (toBytes t)[i.val]'(by rw [length_toBytes]; exact i.isLt) = get t i := by
   induction t with
   | leaf p =>
     intro i
     simp only [toBytes_leaf, get]
     exact PageLike.getElem_toList p i
-  | @node _ h' l r ihl ihr =>
+  | @node h' l r ihl ihr =>
     intro i
     simp only [toBytes_node, get]
     have hlen_l : (toBytes l).length = 2^h' := length_toBytes l
     have hpow : 2^(h'+1) = 2^h' + 2^h' := by rw [Nat.pow_succ]; omega
-    have hi : i.val < 2^h' + 2^h' := hpow ▸ i.isLt
+    have hi : i.val < 2^h' + 2^h' := by omega
     split_ifs with hlt
     · -- i.val < 2^h': access left child
-      rw [List.getElem_append_left (hlen_l ▸ hlt)]
+      rw [List.getElem_append_left (by rw [hlen_l]; exact hlt)]
       exact ihl ⟨i.val, hlt⟩
     · -- i.val ≥ 2^h': access right child
       have hge : 2^h' ≤ i.val := Nat.le_of_not_lt hlt
       have hsub : i.val - 2^h' < 2^h' := by omega
-      rw [List.getElem_append_right (hlen_l ▸ hge), hlen_l]
+      rw [List.getElem_append_right (by rw [hlen_l]; exact hge), hlen_l]
       exact ihr ⟨i.val - 2^h', hsub⟩
 
 /-! ### Observational roundtrip -/
@@ -106,7 +106,7 @@ theorem equiv_iff_toBytes_eq {h : Nat} {t₁ t₂ : FamilyTree P h} :
   · intro heq
     apply List.ext_getElem (by simp [length_toBytes])
     intro k hk1 _
-    have hk' : k < 2^h := length_toBytes t₁ ▸ hk1
+    have hk' : k < 2^h := by have := length_toBytes t₁; omega
     rw [← get_eq_toBytes t₁ ⟨k, hk'⟩, ← get_eq_toBytes t₂ ⟨k, hk'⟩]
     exact heq ⟨k, hk'⟩
   · intro heq i
@@ -134,8 +134,8 @@ private theorem length_flatten_ofFn_uniform {n : Nat} : ∀ {c : Nat}
     intro f hlen
     rw [List.ofFn_succ]
     simp only [List.flatten_cons, List.length_append, hlen ⟨0, Nat.succ_pos c⟩]
-    rw [ih (fun i => f ⟨i.val + 1, Nat.lt_succ_of_lt i.isLt⟩)
-           (fun i => hlen ⟨i.val + 1, Nat.lt_succ_of_lt i.isLt⟩)]
+    rw [ih (fun i => f ⟨i.val + 1, by omega⟩)
+           (fun i => hlen ⟨i.val + 1, by omega⟩)]
     omega
 
 /-- Element access in a flat join of uniform-length lists.
@@ -156,9 +156,9 @@ private theorem getElem_flatten_ofFn_uniform {n : Nat} (hn : 0 < n) :
     (hlen : ∀ i, (f i).length = n)
     {k : Nat} (hk : k < c * n),
     (List.flatten (List.ofFn f))[k]'
-        (length_flatten_ofFn_uniform f hlen ▸ hk) =
+        (by rw [length_flatten_ofFn_uniform f hlen]; exact hk) =
     (f ⟨k / n, (Nat.div_lt_iff_lt_mul hn).mpr hk⟩)[k % n]'
-        (hlen _ ▸ Nat.mod_lt _ hn) := by
+        (by rw [hlen]; exact Nat.mod_lt _ hn) := by
   intro c
   induction c with
   | zero =>
@@ -170,26 +170,26 @@ private theorem getElem_flatten_ofFn_uniform {n : Nat} (hn : 0 < n) :
     simp only [List.flatten_cons]
     by_cases hlt : k < n
     · -- k is in the first chunk f 0
-      rw [List.getElem_append_left (hlen ⟨0, Nat.succ_pos c⟩ ▸ hlt)]
+      rw [List.getElem_append_left (by rw [hlen ⟨0, Nat.succ_pos c⟩]; exact hlt)]
       -- k / n = 0 and k % n = k (since k < n)
       simp only [Nat.div_eq_zero_iff_lt hn |>.mpr hlt, Nat.mod_eq_of_lt hlt]
     · -- k is in one of the later chunks
       have hge : n ≤ k := Nat.le_of_not_lt hlt
       have hk' : k - n < c * n := by
         have := hk; rw [Nat.succ_mul] at this; omega
-      rw [List.getElem_append_right (hlen ⟨0, Nat.succ_pos c⟩ ▸ hge)]
+      rw [List.getElem_append_right (by rw [hlen ⟨0, Nat.succ_pos c⟩]; exact hge)]
       rw [hlen ⟨0, Nat.succ_pos c⟩]
       -- Apply IH to the tail function at index k - n
-      rw [ih (fun i => f ⟨i.val + 1, Nat.lt_succ_of_lt i.isLt⟩)
-             (fun i => hlen ⟨i.val + 1, Nat.lt_succ_of_lt i.isLt⟩)
+      rw [ih (fun i => f ⟨i.val + 1, by omega⟩)
+             (fun i => hlen ⟨i.val + 1, by omega⟩)
              hk']
       -- Arithmetic: k / n = (k - n) / n + 1 and k % n = (k - n) % n
       have hdiv : k / n = (k - n) / n + 1 := by
-        conv_lhs => rw [← Nat.sub_add_cancel hge]
-        exact Nat.add_div_right (k - n) hn
+        have hk_eq : k = k - n + n := (Nat.sub_add_cancel hge).symm
+        rw [hk_eq, Nat.add_div_right _ hn]
       have hmod : k % n = (k - n) % n := by
-        conv_lhs => rw [← Nat.sub_add_cancel hge]
-        exact Nat.add_mod_right (k - n) n
+        have hk_eq : k = k - n + n := (Nat.sub_add_cancel hge).symm
+        rw [hk_eq, Nat.add_mod_right]
       -- Rewrite (k-n)/n+1 → k/n and (k-n)%n → k%n
       simp only [← hdiv, ← hmod]
 
@@ -208,7 +208,7 @@ theorem length_toBytes {h c : Nat} (s : PageSeq P h c) :
 For byte `i`, the quotient `⌊i / 2^h⌋` selects the page and the remainder
 `i mod 2^h` selects the byte within that page. -/
 theorem get_eq_toBytes {h c : Nat} (s : PageSeq P h c) (i : Fin (c * 2^h)) :
-    (toBytes s)[i.val]'(length_toBytes s ▸ i.isLt) = get s i := by
+    (toBytes s)[i.val]'(by rw [length_toBytes]; exact i.isLt) = get s i := by
   simp only [toBytes, get]
   rw [getElem_flatten_ofFn_uniform (Nat.two_pow_pos h)
         (fun j => PageLike.toList (s.pages j))

@@ -104,7 +104,7 @@ def get [PageFamily P] : {h : Nat} → FamilyTree P h → Fin (2^h) → UInt8
     else
       have hge : 2^h ≤ i.val := Nat.le_of_not_lt hlt
       have hpow : 2^(h+1) = 2^h + 2^h := by rw [Nat.pow_succ]; omega
-      have hi2 : i.val < 2^h + 2^h := hpow ▸ i.isLt
+      have hi2 : i.val < 2^h + 2^h := by omega
       get r ⟨i.val - 2^h, by omega⟩
 
 /-! ### Canonical sized-byte denotation -/
