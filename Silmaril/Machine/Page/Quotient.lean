@@ -75,22 +75,28 @@ namespace Silmaril.Machine.Page
 
 open Silmaril.Proofs.Machine.Page
 
-/-! ## Re-exports: `Page.Equiv` and Setoid -/
+/-! ## Re-exports: `Page.Equiv` and Setoid
+
+The proofs module uses the name `Equiv` (without leading `Page.`) inside
+`namespace Silmaril.Proofs.Machine.Page` to avoid a duplicate-namespace warning.
+Here, still inside `namespace Silmaril.Machine.Page`, we again use the unqualified
+name `Equiv` — users open `Silmaril.Machine.Page` and refer to it as `Page.Equiv`.
+-/
 
 /-- Read-pointwise semantic equality on `Page h`.
 `Page.Equiv p q` holds iff `p` and `q` return the same byte at every index. -/
-def Page.Equiv {h : Nat} (p q : Page h) : Prop :=
-  Silmaril.Proofs.Machine.Page.Page.Equiv p q
+def Equiv {h : Nat} (p q : Page h) : Prop :=
+  Silmaril.Proofs.Machine.Page.Equiv p q
 
-theorem Page.Equiv.refl {h : Nat} (p : Page h) : Page.Equiv p p :=
-  Silmaril.Proofs.Machine.Page.Page.Equiv.refl p
+theorem Equiv.refl {h : Nat} (p : Page h) : Equiv p p :=
+  Silmaril.Proofs.Machine.Page.Equiv.refl p
 
-theorem Page.Equiv.symm {h : Nat} {p q : Page h} : Page.Equiv p q → Page.Equiv q p :=
-  Silmaril.Proofs.Machine.Page.Page.Equiv.symm
+theorem Equiv.symm {h : Nat} {p q : Page h} : Equiv p q → Equiv q p :=
+  Silmaril.Proofs.Machine.Page.Equiv.symm
 
-theorem Page.Equiv.trans {h : Nat} {p q r : Page h} :
-    Page.Equiv p q → Page.Equiv q r → Page.Equiv p r :=
-  Silmaril.Proofs.Machine.Page.Page.Equiv.trans
+theorem Equiv.trans {h : Nat} {p q r : Page h} :
+    Equiv p q → Equiv q r → Equiv p r :=
+  Silmaril.Proofs.Machine.Page.Equiv.trans
 
 /-- Named Setoid on `Page h` by read-pointwise equality.
 Not a global `@[instance]`. -/
@@ -106,8 +112,8 @@ def PageQ (h : Nat) : Type :=
 /-! ## Re-exports: `Page.toPageVal` and `PageVal.toPage` -/
 
 /-- Convert a compressed page to its denotational byte function. -/
-def Page.toPageVal {h : Nat} (p : Page h) : PageVal (2^h) :=
-  Silmaril.Proofs.Machine.Page.Page.toPageVal p
+def toPageVal {h : Nat} (p : Page h) : PageVal (2^h) :=
+  Silmaril.Proofs.Machine.Page.toPageVal p
 
 /-- Constructive compressing encoder from a byte function to a `Page h`.
 Builds the tree via `mkBranch`, collapsing equal uniforms. -/
@@ -116,19 +122,19 @@ def PageVal.toPage {h : Nat} (f : PageVal (2^h)) : Page h :=
 
 /-- `toPageVal ∘ toPage = id`: reading after encoding recovers the function. -/
 theorem toPageVal_toPage {h : Nat} (f : PageVal (2^h)) :
-    Page.toPageVal (PageVal.toPage f) = f :=
+    toPageVal (PageVal.toPage f) = f :=
   Silmaril.Proofs.Machine.Page.toPageVal_toPage f
 
 /-- Round-trip up to `Page.Equiv`: encoding then reading is semantically the identity. -/
 theorem toPage_toPageVal_equiv {h : Nat} (p : Page h) :
-    Page.Equiv p (PageVal.toPage (Page.toPageVal p)) :=
+    Equiv p (PageVal.toPage (toPageVal p)) :=
   Silmaril.Proofs.Machine.Page.toPage_toPageVal_equiv p
 
 /-! ## Re-export: update congruence -/
 
 /-- `updateFin` respects `Page.Equiv`.  Well-definedness witness for `PageLike.set` on `PageQ`. -/
 theorem updateFin_congr {h : Nat} {p q : Page h} (i : Fin (2^h)) (b : UInt8)
-    (heq : Page.Equiv p q) : Page.Equiv (p.updateFin i b) (q.updateFin i b) :=
+    (heq : Equiv p q) : Equiv (p.updateFin i b) (q.updateFin i b) :=
   Silmaril.Proofs.Machine.Page.updateFin_congr i b heq
 
 /-! ## Re-export: `PageQ h ≃ PageVal (2^h)` -/
