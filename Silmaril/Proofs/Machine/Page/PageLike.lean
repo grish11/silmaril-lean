@@ -162,7 +162,7 @@ theorem subpage_read {h : Nat} :
       -- Goal: p.right.read ((i-2^k)*2^h + j) = p.read ((i-2^k)*2^h + j + 2^(h+k))
       rw [← read_right p ((i.val - 2 ^ k) * 2 ^ h + j + 2 ^ (h + k)) (Nat.le_add_left _ _)]
       -- Goal: p.right.read x = p.right.read (x + 2^(h+k) - 2^(h+k))
-      simp [Nat.add_sub_cancel_right]
+      simp
 
 /-! ## Uniform fast path -/
 

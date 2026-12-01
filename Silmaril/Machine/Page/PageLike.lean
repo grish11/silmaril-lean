@@ -119,6 +119,7 @@ See `Silmaril.Proofs.Machine.Page.subpage` for the implementation
 and `subpage_read` for the semantic round-trip theorem.
 
 **Uniform fast path**: `(.uniform b).subpage i = .uniform b`. -/
+set_option linter.dupNamespace false in
 def Page.subpage {h k : Nat} (p : Page (h + k)) (i : Fin (2 ^ k)) : Page h :=
   Silmaril.Proofs.Machine.Page.subpage p i
 
@@ -157,7 +158,8 @@ To bring it into scope locally:
 ```lean
 local instance : BytesLike (Page h) := Page.bytesLike h
 ``` -/
-def Page.bytesLike (h : Nat) : BytesLike (Page h) :=
+set_option linter.dupNamespace false in
+@[reducible] def Page.bytesLike (h : Nat) : BytesLike (Page h) :=
   @PageLike.pageBytesLike (Page h) (2 ^ h) (instPageLike h)
 
 end Silmaril.Machine.Page
