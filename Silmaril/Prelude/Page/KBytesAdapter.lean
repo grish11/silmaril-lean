@@ -73,6 +73,8 @@ end KBytesPage
 
 namespace PageLike
 
+variable {n : Nat}
+
 /-- Exact-sized `KBytes` page.
 
 `get p i` reads byte `i` from the tree.

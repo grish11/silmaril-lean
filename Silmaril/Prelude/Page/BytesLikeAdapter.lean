@@ -45,7 +45,7 @@ variable {P : Type u} {n : Nat} [PageLike P n]
 
 /-- Each page has exactly one byte spelling. -/
 instance instFunctionalPage : Functional P where
-  functional _ _ _ h₁ h₂ := h₁.symm.trans h₂
+  functional _ _ _ h₁ h₂ := h₁.trans h₂.symm
 
 /-- `toByteList p = PageLike.toList p`. Every page has exactly one spelling. -/
 instance instBytesToListPage : BytesToList P where
