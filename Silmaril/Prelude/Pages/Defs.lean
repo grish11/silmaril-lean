@@ -144,22 +144,19 @@ def frame (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n) : FramedKBytes 
            change tailSl.len + (n - tailLen) = n
            omega⟩
       fullList ++ [lastPage]
-  have h_pages_size : (KTokens.ofList pageList).size = pageList.length := by
-    rw [KTokens.size_eq, KTokens.toList_ofList]
   ⟨KTokens.ofList pageList, b.len,
    by
-     rw [h_pages_size]
+     -- simp's zeta reduction unfolds the `pageList` let-binding, exposing the
+     -- underlying dite so that `↓reduceDIte` can fire once `htail` is in scope.
      by_cases htail : tailLen = 0
-     · -- tailLen = 0: pageList = fullList (by dif_pos)
-       rw [dif_pos htail, h_full_len]
+     · -- tailLen = 0: pageList reduces to fullList
+       simp only [KTokens.size_eq, KTokens.toList_ofList, htail, ↓reduceDIte, h_full_len]
        have hmul := Nat.mul_comm numFull n
        have heq := Nat.div_add_mod b.len n
        omega
-     · -- tailLen ≠ 0: pageList = fullList ++ [lastPage] (by dif_neg)
-       have hp : pageList.length = numFull + 1 := by
-         rw [dif_neg htail]
-         simp only [List.length_append, List.length_singleton, h_full_len]
-       rw [hp]
+     · -- tailLen ≠ 0: pageList reduces to fullList ++ [lastPage]
+       simp only [KTokens.size_eq, KTokens.toList_ofList, htail, ↓reduceDIte,
+                  List.length_append, List.length_singleton, h_full_len]
        have h_suc := Nat.succ_mul numFull n
        have hmul := Nat.mul_comm numFull n
        have heq := Nat.div_add_mod b.len n
