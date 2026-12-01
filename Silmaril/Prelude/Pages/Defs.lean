@@ -113,7 +113,7 @@ def frame (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n) : FramedKBytes 
   let tailLen := b.len % n
   let fullList := frameFullAux b hb n hn numFull 0
   have h_full_len : fullList.length = numFull := by
-    unfold_let fullList
+    show (frameFullAux b hb n hn numFull 0).length = numFull
     suffices ∀ k off : Nat, off + k * n ≤ b.len →
         (frameFullAux b hb n hn k off).length = k by
       exact this numFull 0 (by simp; exact Nat.div_mul_le_self b.len n)
