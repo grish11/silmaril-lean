@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Prelude.NBytes.Defs
-import Silmaril.Proofs.Prelude.NTree.Basic
+import Silmaril.Prelude.NTree.Thms
 import Init.Omega
 
 /-! Proof helpers for `Silmaril.NBytes`.  Imported (non-publicly) by `Thms.lean`. -/
@@ -10,7 +10,6 @@ public section
 namespace Silmaril.Proofs.Prelude.NBytes
 
 open Silmaril Silmaril.NBytes Silmaril.NTree
-open Silmaril.Proofs.Prelude.NTree
 
 /-! ## wf and byteLen -/
 
@@ -20,7 +19,7 @@ theorem wf_branch_iff (cs : List NBytes) (csz : List Nat) (tot : Nat) :
     NBytes.wf (NTree.branch cs csz tot) = true ↔
     cs.length = csz.length ∧ csz.sum = tot ∧
     NTree.wfChildren NBytes.byteLeafSize cs csz = true :=
-  Proofs.Prelude.NTree.wf_branch_iff
+  NTree.wf_branch NBytes.byteLeafSize cs csz tot
 
 theorem byteLen_eq_byteMeasure_of_wf {t : NBytes} (hwf : t.wf = true) :
     t.byteLen = t.byteMeasure := by
@@ -31,7 +30,7 @@ theorem byteLen_eq_byteMeasure_of_wf {t : NBytes} (hwf : t.wf = true) :
     obtain ⟨_, hsum, hwfc⟩ := hwf
     simp only [NBytes.byteLen, NBytes.byteMeasure, NTree.measure]
     rw [← hsum]
-    exact (wfChildren_measureList_eq hwfc).symm
+    exact (NTree.wfChildren_measureList_eq hwfc).symm
 
 /-! ## leafGet agrees with leafBytes -/
 
@@ -65,7 +64,7 @@ theorem leafGet_eq (b : Nat) (p : Nat × Nat) : NBytes.leafGet b p = (NBytes.lea
 /-- For well-formed byte trees, `toList t` has `t.byteLen` entries. -/
 theorem toList_length_wf {t : NBytes} (hwf : t.wf = true) :
     t.toList.length = t.byteLen := by
-  have hlen := Proofs.Prelude.NTree.toList_length_eq_measure
+  have hlen := NTree.toList_length_eq
     (leafSize := NBytes.byteLeafSize)
     (leafItems := NBytes.leafBytes)
     (by intro ⟨len, val⟩; exact leafBytes_length len val)
@@ -80,7 +79,7 @@ theorem toList_length_wf {t : NBytes} (hwf : t.wf = true) :
     Uses cached byte lengths for routing; no flattening. -/
 theorem get?_eq_toList {t : NBytes} (hwf : t.wf = true) (b : Nat) :
     t.get? b = t.toList[b]? :=
-  Proofs.Prelude.NTree.get?_eq
+  NTree.get?_spec
     (leafSize := NBytes.byteLeafSize)
     (leafItems := NBytes.leafBytes)
     (by intro ⟨len, val⟩; exact leafBytes_length len val)

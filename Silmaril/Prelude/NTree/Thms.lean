@@ -61,6 +61,12 @@ theorem wfChildren_length_eq {leafSize : α → Nat} {cs : List (NTree α)} {csz
     (h : wfChildren leafSize cs csz = true) : cs.length = csz.length :=
   Proofs.Prelude.NTree.wfChildren_length h
 
+/-- For well-formed children lists, `measureList leafSize cs = csz.sum`. -/
+theorem wfChildren_measureList_eq {leafSize : α → Nat} {cs : List (NTree α)} {csz : List Nat}
+    (h : wfChildren leafSize cs csz = true) :
+    measureList leafSize cs = csz.sum :=
+  Proofs.Prelude.NTree.wfChildren_measureList_eq h
+
 /-- For well-formed children lists, each child's cached size equals its measure. -/
 theorem wfChildren_get_eq {leafSize : α → Nat} {cs : List (NTree α)} {csz : List Nat}
     (h : wfChildren leafSize cs csz = true) (i : Fin cs.length) :

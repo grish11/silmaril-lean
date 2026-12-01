@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Prelude.NTokens.Defs
-import Silmaril.Proofs.Prelude.NTree.Basic
+import Silmaril.Prelude.NTree.Thms
 import Init.Omega
 
 /-! Proof helpers for `Silmaril.NTokens`.  Imported (non-publicly) by `Thms.lean`. -/
@@ -10,7 +10,6 @@ public section
 namespace Silmaril.Proofs.Prelude.NTokens
 
 open Silmaril Silmaril.NTokens Silmaril.NTree
-open Silmaril.Proofs.Prelude.NTree
 
 universe u
 variable {τ : Type u}
@@ -32,7 +31,7 @@ theorem wf_branch_iff (cs : List (NTokens τ)) (csz : List Nat) (tot : Nat) :
     NTokens.wf (NTree.branch cs csz tot) = true ↔
     cs.length = csz.length ∧ csz.sum = tot ∧
     NTree.wfChildren NTokens.tokenLeafSize cs csz = true :=
-  Proofs.Prelude.NTree.wf_branch_iff
+  NTree.wf_branch NTokens.tokenLeafSize cs csz tot
 
 theorem tokenCount_eq_tokenMeasure_of_wf {t : NTokens τ} (hwf : t.wf = true) :
     t.tokenCount = t.tokenMeasure := by
@@ -43,7 +42,7 @@ theorem tokenCount_eq_tokenMeasure_of_wf {t : NTokens τ} (hwf : t.wf = true) :
     obtain ⟨_, hsum, hwfc⟩ := hwf
     simp only [NTokens.tokenCount, NTokens.tokenMeasure, NTree.measure]
     rw [← hsum]
-    exact (wfChildren_measureList_eq hwfc).symm
+    exact (NTree.wfChildren_measureList_eq hwfc).symm
 
 /-! ## toList -/
 
@@ -55,7 +54,7 @@ theorem toList_branch (cs : List (NTokens τ)) (csz : List Nat) (tot : Nat) :
 
 theorem toList_length_wf {t : NTokens τ} (hwf : t.wf = true) :
     t.toList.length = t.tokenCount := by
-  have hlen := Proofs.Prelude.NTree.toList_length_eq_measure (β := τ)
+  have hlen := NTree.toList_length_eq (β := τ)
     (leafSize := NTokens.tokenLeafSize) (leafItems := fun tok => [tok])
     (by simp [NTokens.tokenLeafSize]) hwf
   -- hlen : (NTree.toList (fun tok => [tok]) t).length = NTree.measure tokenLeafSize t
@@ -66,7 +65,7 @@ theorem toList_length_wf {t : NTokens τ} (hwf : t.wf = true) :
 
 theorem get?_eq_toList {t : NTokens τ} (hwf : t.wf = true) (k : Nat) :
     t.get? k = t.toList[k]? :=
-  Proofs.Prelude.NTree.get?_eq
+  NTree.get?_spec
     (leafSize := NTokens.tokenLeafSize)
     (leafItems := fun tok => [tok])
     (by simp [NTokens.tokenLeafSize])
