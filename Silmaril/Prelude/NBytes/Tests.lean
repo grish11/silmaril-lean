@@ -5,12 +5,13 @@ import Silmaril.Prelude.NBytes.Thms
 /-! Tests for `Silmaril.NBytes`.  All checked by the kernel via `decide +kernel`. -/
 
 open Silmaril Silmaril.NBytes Silmaril.NTree
+-- NTree also defines `empty`; use NBytes.empty explicitly to avoid ambiguity below.
 
 /-! ## Well-formed constructors -/
 
 -- empty: zero bytes
-example : (empty).wf = true := by decide +kernel
-example : (empty).byteLen = 0 := by decide +kernel
+example : NBytes.empty.wf = true := by decide +kernel
+example : NBytes.empty.byteLen = 0 := by decide +kernel
 
 -- leaf with zero bytes (len = 0)
 example : (singleton 0 0).wf = true := by decide +kernel
@@ -58,7 +59,7 @@ example : leafBytes (3, 0xABCDEF) = [0xEF, 0xCD, 0xAB] := by decide +kernel
 
 /-! ## toList (byte stream denotation) -/
 
-example : (empty).toList = [] := by decide +kernel
+example : NBytes.empty.toList = [] := by decide +kernel
 
 example : (singleton 0 0).toList = [] := by decide +kernel
 
@@ -80,16 +81,16 @@ example :
 
 /-! ## byteLen -/
 
-example : (empty).byteLen = 0 := by decide +kernel
+example : NBytes.empty.byteLen = 0 := by decide +kernel
 example : (singleton 3 0).byteLen = 3 := by decide +kernel
 example :
-    (branch [leaf (1, 0xAA), leaf (2, 0xBBCC)] [1, 2] 3 : NBytes).byteLen = 3 :=
+    NBytes.byteLen (branch [leaf (1, 0xAA), leaf (2, 0xBBCC)] [1, 2] 3 : NBytes) = 3 :=
   by decide +kernel
 
 /-! ## get? routing -/
 
 -- Empty: out of range
-example : (empty).get? 0 = none := by decide +kernel
+example : NBytes.empty.get? 0 = none := by decide +kernel
 
 -- Zero-byte leaf: out of range immediately
 example : (singleton 0 0).get? 0 = none := by decide +kernel
@@ -129,7 +130,8 @@ example :
 /-! ## ofFin constructor -/
 
 example :
-    let children : Fin 2 → NBytes := ![singleton 1 0xAA, singleton 1 0xBB]
+    let children : Fin 2 → NBytes :=
+      fun | ⟨0, _⟩ => singleton 1 0xAA | ⟨_, _⟩ => singleton 1 0xBB
     let t := ofFin 2 children
     t.wf = true ∧ t.byteLen = 2 ∧ t.get? 0 = some 0xAA ∧ t.get? 1 = some 0xBB :=
   by decide +kernel

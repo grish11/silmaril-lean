@@ -29,7 +29,7 @@ theorem byteLen_eq_byteMeasure_of_wf {t : NBytes} (hwf : t.wf = true) :
   | NTree.branch cs csz tot =>
     rw [wf_branch_iff] at hwf
     obtain ⟨_, hsum, hwfc⟩ := hwf
-    simp only [NBytes.byteLen, NBytes.byteMeasure, NTree.measure, measure_branch]
+    simp only [NBytes.byteLen, NBytes.byteMeasure, NTree.measure]
     rw [← hsum]
     exact (wfChildren_measureList_eq hwfc).symm
 
@@ -51,13 +51,14 @@ theorem leafGet_eq (b : Nat) (p : Nat × Nat) : NBytes.leafGet b p = (NBytes.lea
       --    = if k < n then some ((val/256) / 256^k % 256) else none
       rw [← ih k (val / 256)]
       simp only [NBytes.leafGet]
-      -- Need: val / 256^(k+1) = val / 256 / 256^k
-      congr 1
-      · omega
-      · -- val / 256^(k+1) % 256 = val / 256 / 256^k % 256
+      -- Prove by cases on the branch condition; only the `some` branch needs arithmetic
+      by_cases h : k < n
+      · simp only [ite_eq_left h]; congr 1
+        -- val / 256^(k+1) % 256 = val / 256 / 256^k % 256
         have heq : val / 256 ^ (k + 1) = val / 256 / 256 ^ k := by
           rw [Nat.pow_succ, Nat.div_div_eq_div_mul, Nat.mul_comm]
         rw [heq]
+      · simp only [ite_eq_right h]
 
 /-! ## toList length -/
 
@@ -69,8 +70,9 @@ theorem toList_length_wf {t : NBytes} (hwf : t.wf = true) :
     (leafItems := NBytes.leafBytes)
     (by intro ⟨len, val⟩; exact leafBytes_length len val)
     hwf
-  rw [hlen]
-  exact (byteLen_eq_byteMeasure_of_wf hwf).symm
+  -- hlen : (NTree.toList leafBytes t).length = NTree.measure byteLeafSize t
+  -- t.toList is definitionally NTree.toList leafBytes t, so exact handles it
+  exact hlen.trans (byteLen_eq_byteMeasure_of_wf hwf).symm
 
 /-! ## get? specification -/
 

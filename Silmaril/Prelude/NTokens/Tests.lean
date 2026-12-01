@@ -51,7 +51,7 @@ example : (empty (τ := Nat)).toList = [] := by decide +kernel
 example : (singleton 42).toList = [42] := by decide +kernel
 
 example :
-    (branch [leaf 1, leaf 2, leaf 3] [1, 1, 1] 3 : NTokens Nat).toList = [1, 2, 3] :=
+    NTokens.toList (branch [leaf 1, leaf 2, leaf 3] [1, 1, 1] 3 : NTokens Nat) = [1, 2, 3] :=
   by decide +kernel
 
 -- nested: check that toList flattens in order
@@ -67,7 +67,7 @@ example : (empty (τ := Nat)).tokenCount = 0 := by decide +kernel
 example : (singleton 99).tokenCount = 1 := by decide +kernel
 
 example :
-    (branch [leaf 1, leaf 2, leaf 3] [1, 1, 1] 3 : NTokens Nat).tokenCount = 3 :=
+    NTokens.tokenCount (branch [leaf 1, leaf 2, leaf 3] [1, 1, 1] 3 : NTokens Nat) = 3 :=
   by decide +kernel
 
 /-! ## get? routing -/
@@ -101,7 +101,8 @@ example :
 
 -- Build a 3-ary branch via Fin-indexed API, check wf and get?
 example :
-    let children : Fin 3 → NTokens Char := ![leaf 'a', leaf 'b', leaf 'c']
+    let children : Fin 3 → NTokens Char :=
+      fun | ⟨0, _⟩ => leaf 'a' | ⟨1, _⟩ => leaf 'b' | ⟨_, _⟩ => leaf 'c'
     let t := ofFin 3 children
     t.wf = true ∧ t.get? 0 = some 'a' ∧ t.get? 1 = some 'b' ∧
     t.get? 2 = some 'c' ∧ t.get? 3 = none :=

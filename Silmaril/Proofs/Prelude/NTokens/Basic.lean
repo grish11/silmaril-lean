@@ -41,7 +41,7 @@ theorem tokenCount_eq_tokenMeasure_of_wf {t : NTokens τ} (hwf : t.wf = true) :
   | NTree.branch cs csz tot =>
     rw [wf_branch_iff] at hwf
     obtain ⟨_, hsum, hwfc⟩ := hwf
-    simp only [NTokens.tokenCount, NTokens.tokenMeasure, NTree.measure, measure_branch]
+    simp only [NTokens.tokenCount, NTokens.tokenMeasure, NTree.measure]
     rw [← hsum]
     exact (wfChildren_measureList_eq hwfc).symm
 
@@ -58,8 +58,9 @@ theorem toList_length_wf {t : NTokens τ} (hwf : t.wf = true) :
   have hlen := Proofs.Prelude.NTree.toList_length_eq_measure (β := τ)
     (leafSize := NTokens.tokenLeafSize) (leafItems := fun tok => [tok])
     (by simp [NTokens.tokenLeafSize]) hwf
-  rw [hlen]
-  exact (tokenCount_eq_tokenMeasure_of_wf hwf).symm
+  -- hlen : (NTree.toList (fun tok => [tok]) t).length = NTree.measure tokenLeafSize t
+  -- t.toList is definitionally NTree.toList (fun tok => [tok]) t, so exact handles it
+  exact hlen.trans (tokenCount_eq_tokenMeasure_of_wf hwf).symm
 
 /-! ## get? specification -/
 

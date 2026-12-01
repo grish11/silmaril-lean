@@ -21,10 +21,12 @@ token-only cache, and vice versa.
 * `NTree.toList leafItems t` – in-order denotation; specification of every other operation.
 * `NTree.get? leafGet t k` – routed lookup at position `k`; uses cached sizes, never flattens.
 * `NTree.findChild csz k` – child-routing helper: returns `(i, localOffset)`.
+* `NTree.getAt? leafGet cs i lk` – linear child-index lookup helper for `get?`.
 
 ## Implementation note
 Children are stored as `List (NTree α)` so structural recursion on the list works naturally.
-The `Fin`-indexed view is provided through `NTree.arity`, `NTree.child`, and `NTree.ofFin`.
+The `Fin`-indexed view is provided through `NTree.arity`, `NTree.child`, and `NTree.mkFromFin`.
+A genuine Fin-backed representation lives in `Silmaril.NTree.FinDefs`.
 -/
 
 @[expose] public section
@@ -48,26 +50,24 @@ variable {α : Type u} {β : Type v}
 
 /-! ## Measure (actual size, bypassing the cache) -/
 
-/-- The actual measure of `t` under `leafSize`.  This is the specification of the cache. -/
 mutual
-
+  /-- The actual measure of `t` under `leafSize`.  This is the specification of the cache. -/
   def measure (leafSize : α → Nat) : NTree α → Nat
     | leaf p => leafSize p
     | branch cs _ _ => measureList leafSize cs
 
+  /-- The sum of `measure leafSize` over a list of trees. -/
   def measureList (leafSize : α → Nat) : List (NTree α) → Nat
     | [] => 0
     | c :: rest => measure leafSize c + measureList leafSize rest
-
 end
 
 /-! ## Well-formedness -/
 
-/-- `wf leafSize t = true` iff all cached sizes agree with `measure leafSize`:
-    every branch's `childSize` list has length `cs.length`, each `childSize[i] =
-    measure leafSize cs[i]`, and `totalSize = childSize.sum`. -/
 mutual
-
+  /-- `wf leafSize t = true` iff all cached sizes agree with `measure leafSize`:
+      every branch's `childSize` list has length `cs.length`, each `childSize[i] =
+      measure leafSize cs[i]`, and `totalSize = childSize.sum`. -/
   def wf (leafSize : α → Nat) : NTree α → Bool
     | leaf _ => true
     | branch cs csz tot =>
@@ -80,7 +80,6 @@ mutual
     | c :: cs, s :: ss =>
       c.wf leafSize && s == c.measure leafSize && wfChildren leafSize cs ss
     | _, _ => false
-
 end
 
 /-! ## Well-formed constructors -/
@@ -106,26 +105,31 @@ def child (t : NTree α) (i : Fin t.arity) : NTree α :=
   | leaf _, i => Fin.elim0 i
   | branch cs _ _, i => cs.get ⟨i.val, i.isLt⟩
 
-/-- Build a branch from a `Fin`-indexed family, the genuine Fin constructor.
-    Use `NTree.wf` to verify the cache after construction. -/
-def ofFin (n : Nat) (children : Fin n → NTree α)
+/-- Build a **list-backed** branch from a `Fin`-indexed family.
+    The children are immediately converted to `List (NTree α)` via `List.ofFn`.
+    This is a smart constructor for the list-backed `NTree`, **not** a genuine
+    Fin-backed representation.  For a genuine `Fin`-backed type see `NTreeFin`
+    in `Silmaril.Prelude.NTree.FinDefs`. -/
+def mkFromFin (n : Nat) (children : Fin n → NTree α)
     (childSize : Fin n → Nat) (totalSize : Nat) : NTree α :=
   branch (List.ofFn children) (List.ofFn childSize) totalSize
 
 /-! ## Denotation -/
 
-/-- The in-order denotation with per-leaf expansion `leafItems`.
-    Every other operation is specified relative to `toList leafItems`.
-    For a leaf, the expansion is `leafItems payload`; for a branch, it is
-    the concatenation of expansions of all children. -/
-def toList (leafItems : α → List β) : NTree α → List β
-  | leaf p => leafItems p
-  | branch cs _ _ => toListChildren leafItems cs
+mutual
+  /-- The in-order denotation with per-leaf expansion `leafItems`.
+      Every other operation is specified relative to `toList leafItems`.
+      For a leaf, the expansion is `leafItems payload`; for a branch, it is
+      the concatenation of expansions of all children. -/
+  def toList (leafItems : α → List β) : NTree α → List β
+    | leaf p => leafItems p
+    | branch cs _ _ => toListChildren leafItems cs
 
-/-- The concatenation of `toList leafItems` over a list of trees. -/
-def toListChildren (leafItems : α → List β) : List (NTree α) → List β
-  | [] => []
-  | c :: rest => toList leafItems c ++ toListChildren leafItems rest
+  /-- The concatenation of `toList leafItems` over a list of trees. -/
+  def toListChildren (leafItems : α → List β) : List (NTree α) → List β
+    | [] => []
+    | c :: rest => toList leafItems c ++ toListChildren leafItems rest
+end
 
 /-- `toList` restricted to the identity expansion: each leaf contributes `[payload]`. -/
 def toLeafList : NTree α → List α := toList (fun p => [p])
@@ -144,18 +148,24 @@ where
       if k < s then some (base, k)
       else go ss (k - s) (base + 1)
 
-/-- Look up position `k` in `t` using the cached offsets.  `leafGet k p` determines the result
-    when routing reaches a leaf `p` at local offset `k` (the token for `k = 0`, or the byte at
-    position `k` for bytes trees).  Routing uses `childSize` caches throughout; no flattening. -/
-def get? (leafGet : Nat → α → Option β) : NTree α → Nat → Option β
-  | leaf p, k => leafGet k p
-  | branch cs csz _, k =>
-    match findChild csz k with
-    | none => none
-    | some (i, localK) =>
-      match cs.get? i with
-      | none => none  -- unreachable for well-formed trees (see `NTree.get?_eq`)
-      | some c => get? leafGet c localK
+mutual
+  /-- Look up position `k` in `t` using the cached offsets.  `leafGet k p` determines the result
+      when routing reaches a leaf `p` at local offset `k` (the token for `k = 0`, or the byte at
+      position `k` for bytes trees).  Routing uses `childSize` caches throughout; no flattening. -/
+  def get? (leafGet : Nat → α → Option β) : NTree α → Nat → Option β
+    | leaf p, k => leafGet k p
+    | branch cs csz _, k =>
+      match findChild csz k with
+      | none => none
+      | some (i, localK) => getAt? leafGet cs i localK
+
+  /-- Linear child-index scan helper for `get?`.  Accesses the `i`-th tree in `cs`
+      by counting through the list structurally, so termination is transparent to Lean. -/
+  def getAt? (leafGet : Nat → α → Option β) : List (NTree α) → Nat → Nat → Option β
+    | [], _, _ => none
+    | c :: _, 0, lk => get? leafGet c lk
+    | _ :: cs, i + 1, lk => getAt? leafGet cs i lk
+end
 
 /-! ## Cached size (for follow-up adapters) -/
 

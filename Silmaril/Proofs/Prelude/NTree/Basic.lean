@@ -38,10 +38,7 @@ variable {α : Type u} {β : Type v}
 theorem wf_branch_iff {leafSize : α → Nat} {cs : List (NTree α)} {csz : List Nat} {tot : Nat} :
     wf leafSize (branch cs csz tot) = true ↔
     cs.length = csz.length ∧ csz.sum = tot ∧ wfChildren leafSize cs csz = true := by
-  simp only [NTree.wf, Bool.and_eq_true, beq_iff_eq]
-  constructor
-  · exact fun ⟨h1, h2, h3⟩ => ⟨h1.symm, h2.symm, h3⟩
-  · exact fun ⟨h1, h2, h3⟩ => ⟨h1.symm, h2.symm, h3⟩
+  simp only [NTree.wf, Bool.and_eq_true, beq_iff_eq, and_assoc]
 
 @[simp] theorem wfChildren_nil_nil (leafSize : α → Nat) :
     wfChildren leafSize [] [] = true := rfl
@@ -50,8 +47,7 @@ theorem wfChildren_cons_iff {leafSize : α → Nat} {c : NTree α} {cs : List (N
     {s : Nat} {ss : List Nat} :
     wfChildren leafSize (c :: cs) (s :: ss) = true ↔
     wf leafSize c = true ∧ s = measure leafSize c ∧ wfChildren leafSize cs ss = true := by
-  simp only [NTree.wfChildren, Bool.and_eq_true, beq_iff_eq]
-  tauto
+  simp only [NTree.wfChildren, Bool.and_eq_true, beq_iff_eq, and_assoc]
 
 theorem wfChildren_length {leafSize : α → Nat} {cs : List (NTree α)} {csz : List Nat}
     (h : wfChildren leafSize cs csz = true) : cs.length = csz.length := by
@@ -112,37 +108,49 @@ theorem wfChildren_measureList_eq {leafSize : α → Nat} {cs : List (NTree α)}
     (tot : Nat) :
     toList leafItems (branch cs csz tot) = toListChildren leafItems cs := rfl
 
-private theorem toListChildren_length_eq_measureList_core {leafSize : α → Nat}
-    {leafItems : α → List β}
-    (hsize : ∀ p, (leafItems p).length = leafSize p)
-    (cs : List (NTree α)) :
-    ∀ (csz : List Nat),
-    wfChildren leafSize cs csz = true →
-    (∀ c ∈ cs, wf leafSize c = true → (toList leafItems c).length = measure leafSize c) →
-    (toListChildren leafItems cs).length = measureList leafSize cs := by
-  induction cs with
-  | nil => intro _ _ _; simp
-  | cons c cs' ih_list =>
-    intro csz hwfc ihcs
-    rcases csz with _ | ⟨s, ss⟩
-    · simp [NTree.wfChildren] at hwfc
-    · rw [wfChildren_cons_iff] at hwfc
-      obtain ⟨hcwf, _, hwfc'⟩ := hwfc
-      simp only [toListChildren_cons, List.length_append, measureList_cons]
-      rw [ihcs c (List.mem_cons_self c cs') hcwf]
-      exact ih_list ss hwfc' (fun c' hm => ihcs c' (List.mem_cons_of_mem c hm))
+/-! `toList_length_eq_measure` requires mutual recursion because `NTree` is a nested inductive
+    and `induction t` is not available.  We use `cases t` with a list helper.
+    `termination_by sizeOf` provides a common `Nat`-valued measure for the mutual block. -/
+
+mutual
+  private theorem toList_length_eq_measure' {leafSize : α → Nat} {leafItems : α → List β}
+      (hsize : ∀ p, (leafItems p).length = leafSize p)
+      (t : NTree α) (hwf : wf leafSize t = true) :
+      (toList leafItems t).length = measure leafSize t := by
+    cases t with
+    | leaf p => simp [hsize p]
+    | branch cs csz tot =>
+      rw [wf_branch_iff] at hwf
+      obtain ⟨_, _, hwfc⟩ := hwf
+      simp only [toList_branch, measure_branch]
+      exact toListChildren_length_eq_measureList'' hsize cs csz hwfc
+  termination_by sizeOf t
+
+  private theorem toListChildren_length_eq_measureList'' {leafSize : α → Nat} {leafItems : α → List β}
+      (hsize : ∀ p, (leafItems p).length = leafSize p)
+      (cs : List (NTree α)) (csz : List Nat)
+      (hwfc : wfChildren leafSize cs csz = true) :
+      (toListChildren leafItems cs).length = measureList leafSize cs := by
+    cases cs with
+    | nil => simp
+    | cons c cs' =>
+      cases csz with
+      | nil => simp [NTree.wfChildren] at hwfc
+      | cons s ss =>
+        rw [wfChildren_cons_iff] at hwfc
+        obtain ⟨hcwf, _, hwfc'⟩ := hwfc
+        simp only [toListChildren_cons, List.length_append, measureList_cons]
+        have h1 := toList_length_eq_measure' hsize c hcwf
+        have h2 := toListChildren_length_eq_measureList'' hsize cs' ss hwfc'
+        omega
+  termination_by sizeOf cs
+end
 
 theorem toList_length_eq_measure {leafSize : α → Nat} {leafItems : α → List β}
     (hsize : ∀ p, (leafItems p).length = leafSize p)
     {t : NTree α} (hwf : wf leafSize t = true) :
-    (toList leafItems t).length = measure leafSize t := by
-  induction t with
-  | leaf p => simp [hsize p]
-  | branch cs csz tot ih =>
-    rw [wf_branch_iff] at hwf
-    obtain ⟨hlen, _, hwfc⟩ := hwf
-    simp only [toList_branch, measure_branch]
-    exact toListChildren_length_eq_measureList_core hsize cs csz hwfc ih
+    (toList leafItems t).length = measure leafSize t :=
+  toList_length_eq_measure' hsize t hwf
 
 /-! ## findChild -/
 
@@ -174,7 +182,9 @@ theorem findChild_lt_length {csz : List Nat} {k i lk : Nat}
   | nil => simp [NTree.findChild, NTree.findChild.go] at h
   | cons s ss ih =>
     by_cases hk : k < s
-    · rw [findChild_cons_lt ss hk] at h; cases h; omega
+    · simp only [findChild_cons_lt _ hk, Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨hi, _⟩ := h
+      simp only [List.length_cons]; omega
     · rw [findChild_cons_ge ss hk] at h
       simp only [Option.map_eq_some_iff] at h
       obtain ⟨⟨i', lk'⟩, hss, hi⟩ := h
@@ -189,13 +199,13 @@ theorem findChild_lk_lt_size {csz : List Nat} {k i lk : Nat}
   | nil => simp [NTree.findChild, NTree.findChild.go] at h
   | cons s ss ih =>
     by_cases hk : k < s
-    · rw [findChild_cons_lt ss hk] at h; cases h
-      simp [List.getD_cons_zero]; exact hk
+    · simp only [findChild_cons_lt _ hk, Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨hi, hlk⟩ := h
+      simp only [← hi, ← hlk, List.getD_cons_zero]; exact hk
     · rw [findChild_cons_ge ss hk] at h
       simp only [Option.map_eq_some_iff] at h
       obtain ⟨⟨i', lk'⟩, hss, hi⟩ := h
       simp only [Prod.mk.injEq] at hi
-      -- hi.1 : i' + 1 = i,  hi.2 : lk' = lk
       rw [← hi.1, List.getD_cons_succ, ← hi.2]
       exact ih hss
 
@@ -221,18 +231,19 @@ theorem findChild_none_iff {csz : List Nat} {k : Nat} :
 
 /-! ## toListChildren and findChild routing -/
 
-/-- Core routing lemma: stated with ∀ so the induction hypothesis carries all conditions. -/
+/-- Core routing lemma: stated with ∀ so the induction hypothesis carries all conditions.
+    `_hsize` is not needed in the `nil` branch; the leading underscore silences the linter. -/
 private theorem toListChildren_findChild_eq_core {leafItems : α → List β}
     (cs : List (NTree α)) :
     ∀ (csz : List Nat) (k : Nat)
       (hlen : cs.length = csz.length)
-      (hsize : ∀ i (hi : i < cs.length),
+      (_hsize : ∀ i (hi : i < cs.length),
         (toList leafItems (cs.get ⟨i, hi⟩)).length = csz.get ⟨i, hlen ▸ hi⟩),
     (toListChildren leafItems cs)[k]? =
     match NTree.findChild csz k with
     | none => none
     | some (i, lk) =>
-      match cs.get? i with
+      match cs[i]? with
       | none => none
       | some c => (toList leafItems c)[lk]? := by
   induction cs with
@@ -256,7 +267,6 @@ private theorem toListChildren_findChild_eq_core {leafItems : α → List β}
       by_cases hk : k < s
       · -- head: index falls within first child's range
         rw [findChild_cons_lt ss hk]
-        simp only [List.getElem?_cons_zero]
         exact List.getElem?_append_left (by rw [hs]; exact hk)
       · -- tail: index falls in a later child
         rw [findChild_cons_ge ss (by omega)]
@@ -280,39 +290,101 @@ theorem toListChildren_findChild_eq {leafItems : α → List β}
     match NTree.findChild csz k with
     | none => none
     | some (i, lk) =>
-      match cs.get? i with
+      match cs[i]? with
       | none => none
       | some c => (toList leafItems c)[lk]? :=
   toListChildren_findChild_eq_core cs csz k hlen hsize
 
 /-! ## get? specification -/
 
+/-- `getAt? leafGet cs i lk` equals indexing into `cs` at position `i` then calling `get?`. -/
+private theorem getAt?_spec {leafGet : Nat → α → Option β}
+    (cs : List (NTree α)) (i lk : Nat) :
+    getAt? leafGet cs i lk = (match cs[i]? with
+      | none => none
+      | some c => get? leafGet c lk) := by
+  induction cs generalizing i with
+  | nil => simp [NTree.getAt?]
+  | cons c cs' ih =>
+    cases i with
+    | zero => simp [NTree.getAt?]
+    | succ i' =>
+      simp only [NTree.getAt?, List.getElem?_cons_succ]
+      exact ih i'
+
+/-! `get?` and `toList` indexing agree for well-formed trees.
+    Uses mutual recursion with `get?_eq_children` since `NTree` is a nested inductive
+    and `induction t` is unavailable. -/
+mutual
+  private theorem get?_eq_core {leafSize : α → Nat} {leafItems : α → List β}
+      (hsize : ∀ p, (leafItems p).length = leafSize p)
+      {leafGet : Nat → α → Option β}
+      (hget : ∀ k p, leafGet k p = (leafItems p)[k]?)
+      (t : NTree α) (hwf : wf leafSize t = true) (k : Nat) :
+      get? leafGet t k = (toList leafItems t)[k]? := by
+    cases t with
+    | leaf p => simp [NTree.get?, hget]
+    | branch cs csz tot =>
+      rw [wf_branch_iff] at hwf
+      obtain ⟨hlen, _, hwfc⟩ := hwf
+      simp only [NTree.get?, toList_branch]
+      have hsize_ok : ∀ i (hi : i < cs.length),
+          (toList leafItems (cs.get ⟨i, hi⟩)).length = csz.get ⟨i, hlen ▸ hi⟩ := by
+        intro i hi
+        obtain ⟨hwf_i, hmeasure⟩ := wfChildren_get hwfc ⟨i, hi⟩
+        rw [hmeasure]
+        exact toList_length_eq_measure hsize hwf_i
+      rw [toListChildren_findChild_eq hlen hsize_ok k]
+      cases h : NTree.findChild csz k with
+      | none => rfl
+      | some p =>
+        rcases p with ⟨i, lk⟩
+        have hlt : i < cs.length := hlen ▸ findChild_lt_length h
+        obtain ⟨hwf_i, _⟩ := wfChildren_get hwfc ⟨i, hlt⟩
+        show getAt? leafGet cs i lk =
+          match cs[i]? with | none => none | some c => (toList leafItems c)[lk]?
+        rw [getAt?_spec cs i lk, List.getElem?_eq_getElem hlt]
+        exact get?_eq_children hsize hget cs csz hwfc i hlt lk
+  termination_by sizeOf t
+
+  private theorem get?_eq_children {leafSize : α → Nat} {leafItems : α → List β}
+      (hsize : ∀ p, (leafItems p).length = leafSize p)
+      {leafGet : Nat → α → Option β}
+      (hget : ∀ k p, leafGet k p = (leafItems p)[k]?)
+      (cs : List (NTree α)) (csz : List Nat)
+      (hwfc : wfChildren leafSize cs csz = true)
+      (i : Nat) (hlt : i < cs.length) (lk : Nat) :
+      get? leafGet (cs.get ⟨i, hlt⟩) lk = (toList leafItems (cs.get ⟨i, hlt⟩))[lk]? := by
+    cases cs with
+    | nil => exact absurd hlt (Nat.not_lt_zero _)
+    | cons c cs' =>
+      cases i with
+      | zero =>
+        -- (c :: cs').get ⟨0, hlt⟩ = c definitionally
+        change get? leafGet c lk = (toList leafItems c)[lk]?
+        rcases csz with _ | ⟨s, ss⟩
+        · simp [NTree.wfChildren] at hwfc
+        · rw [wfChildren_cons_iff] at hwfc
+          obtain ⟨hcwf, _, _⟩ := hwfc
+          exact get?_eq_core hsize hget c hcwf lk
+      | succ i' =>
+        -- (c :: cs').get ⟨i'+1, hlt⟩ = cs'.get ⟨i', hlt'⟩ definitionally
+        have hlt' : i' < cs'.length := by simp only [List.length_cons] at hlt; omega
+        change get? leafGet (cs'.get ⟨i', hlt'⟩) lk = (toList leafItems (cs'.get ⟨i', hlt'⟩))[lk]?
+        rcases csz with _ | ⟨s, ss⟩
+        · simp [NTree.wfChildren] at hwfc
+        · rw [wfChildren_cons_iff] at hwfc
+          obtain ⟨_, _, hwfc'⟩ := hwfc
+          exact get?_eq_children hsize hget cs' ss hwfc' i' hlt' lk
+  termination_by sizeOf cs
+end
+
 theorem get?_eq {leafSize : α → Nat} {leafItems : α → List β}
     (hsize : ∀ p, (leafItems p).length = leafSize p)
     {leafGet : Nat → α → Option β}
     (hget : ∀ k p, leafGet k p = (leafItems p)[k]?)
     {t : NTree α} (hwf : wf leafSize t = true) (k : Nat) :
-    get? leafGet t k = (toList leafItems t)[k]? := by
-  induction t with
-  | leaf p => simp [NTree.get?, NTree.toList, hget]
-  | branch cs csz tot ih =>
-    rw [wf_branch_iff] at hwf
-    obtain ⟨hlen, _, hwfc⟩ := hwf
-    simp only [NTree.get?, NTree.toList]
-    have hsize_ok : ∀ i (hi : i < cs.length),
-        (toList leafItems (cs.get ⟨i, hi⟩)).length = csz.get ⟨i, hlen ▸ hi⟩ := by
-      intro i hi
-      obtain ⟨hwf_i, hmeasure⟩ := wfChildren_get hwfc ⟨i, hi⟩
-      rw [← hmeasure]
-      exact toList_length_eq_measure hsize hwf_i
-    rw [toListChildren_findChild_eq hlen hsize_ok k]
-    cases h : NTree.findChild csz k with
-    | none => rfl
-    | some ⟨i, lk⟩ =>
-      have hi := findChild_lt_length h
-      have hlt : i < cs.length := hlen ▸ hi
-      rw [List.getElem?_eq_getElem hlt]
-      obtain ⟨hwf_i, _⟩ := wfChildren_get hwfc ⟨i, hlt⟩
-      exact ih (cs.get ⟨i, hlt⟩) (List.get_mem cs i hlt) hwf_i lk
+    get? leafGet t k = (toList leafItems t)[k]? :=
+  get?_eq_core hsize hget t hwf k
 
 end Silmaril.Proofs.Prelude.NTree
