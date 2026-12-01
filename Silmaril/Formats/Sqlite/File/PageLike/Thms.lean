@@ -77,7 +77,10 @@ theorem kbytesPageOfList_get (n : Nat) (bs : List UInt8) (hn : bs.length = n)
   -- (1) KBytes.get? definition: leaf.get? k = some (get p k)
   have h_get? : (KBytes.leaf n (KBytes.leVal bs)).get? k.val =
       some (PageLike.get (kbytesPageOfList n bs) k) := by
-    simp only [KBytes.get?, KBytes.len, if_pos hk_n]
+    simp only [KBytes.get?, KBytes.len]
+    split_ifs with h
+    · rfl
+    · exact absurd hk_n h
   -- (2) KBytes.get?_eq: .get? = .toList[·]? for well-formed trees
   rw [KBytes.get?_eq _ rfl k.val] at h_get?
   -- (3) KBytes.toList (leaf n (leVal bs)) = unpack n (leVal bs) = bs
@@ -165,8 +168,10 @@ theorem Image.toPageColl_get_get (image : Image) (k : Nat) (hk : k < image.pageC
   -- (1) KBytes.get? definition: page.bytes.get? i = some (get page i)
   have h_get? : (image.toPageColl.toList[k]'hpage).bytes.get? i.val =
       some (PageLike.get (image.toPageColl.toList[k]'hpage) i) := by
-    simp only [KBytes.get?,
-               if_pos ((image.toPageColl.toList[k]'hpage).index_lt i)]
+    simp only [KBytes.get?]
+    split_ifs with h
+    · rfl
+    · exact absurd ((image.toPageColl.toList[k]'hpage).index_lt i) h
   -- (2) KBytes.get?_eq: .get? = .toList[·]?
   rw [KBytes.get?_eq _ (image.toPageColl.toList[k]'hpage).bytes_wf i.val] at h_get?
   -- (3) .bytes.toList = PageLike.toList page = view.materialize.toList
