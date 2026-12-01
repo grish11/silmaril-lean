@@ -25,7 +25,8 @@ def ofKBytes? (bytes : KBytes) (blockSize : Nat) : Option Literal :=
     if wf : bytes.wf = true then some ⟨bytes, blockSize, h, wf⟩ else none
   else none
 
-/-- Check the zero-based half-open byte bounds before slicing. Empty windows at the end fit. -/
+/-- Check the zero-based half-open byte bounds and slice this particular source tree.
+The result can retain a node at a crossed child boundary. Empty windows at the end fit. -/
 def window? (source : Literal) (start stop : Nat) : Option KBytes := do
   let span ← Span.Absolute.ofBounds start stop
   source.bytes.sliceSpan? span

@@ -40,12 +40,21 @@ validates a positive block size and all cached lengths. A `Literal` carries thos
 selection checks its bounds and can use the caches directly. `Literal.window?_spec` gives the
 selected bytes, their length and well-formedness.
 
-The view uses the landed left-balanced layout with binary fanout and up to 64 levels of
-internal nodes. For a node starting at `start`, the child boundary is `start + left.len`, and
-the right child ends at `start + node.len`. Well-formed caches make these child extents consecutive
-and exhaustive. Elaboration computes candidate selections using `KBytes.ofChunks` and checked
-slicing. The kernel checks each advertised equation against `raw`. The emitted values are the
-requested blocks and windows, so a long selected window can still have a large result.
+The canonical `kbytes_def` source uses the landed left-balanced layout with binary fanout and
+up to 64 levels of internal nodes. For a node starting at `start`, the child boundary is
+`start + left.len`, and the right child ends at `start + node.len`. `Literal.window?` slices
+that particular tree, and the generated `_eq` certificate identifies its exact named witness.
+A cross-boundary window can retain a node, as `[7, 11)` does in the fixture. The same range in a
+well-formed packed source with the same bytes can yield a leaf. Across source representations,
+use `Literal.window?_equiv_slice`, where `≈` means equality of `toList`.
+[Window API](../../Silmaril/Prelude/Bytes/Literal/Thms.lean)
+
+The producer checks each witness against `raw`. The imported consumer first checks that `rfl`
+fails with the view body hidden, then proves the aligned window with its certificate. This guards
+against expanding the whole source during downstream proof elaboration. A local
+`let win := raw.slice off len` can expose the landed `.abbrev` source to definitional equality
+and exhaust `maxRecDepth`. The named window and its theorem give the consumer a small term to
+use directly.
 
 ## Page-storage handoff
 

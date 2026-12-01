@@ -1,6 +1,8 @@
 module
 
 public import Silmaril.Prelude.Bytes.Literal.Defs
+public import Silmaril.Prelude.Bytes.Equiv.Defs
+import Silmaril.Prelude.Bytes.Thms
 import Silmaril.Prelude.Span.Thms
 import Silmaril.Prelude.Span.KBytes.Thms
 import Init.Omega
@@ -34,5 +36,16 @@ theorem window_spec {source : Literal} {start stop : Nat} {result : KBytes}
     change start + (stop - start) ≤ source.bytes.len at fits
     exact ⟨ordered, by omega, sliceSpan?_spec source.wf sliced⟩
   · simp [Literal.window?, Span.Absolute.ofBounds, ordered] at h
+
+theorem window_equiv_slice {source : Literal} {start stop : Nat} {result other : KBytes}
+    (h : source.window? start stop = some result) (otherWf : other.wf = true)
+    (sameBytes : source.bytes ≈ other) : result ≈ other.slice start (stop - start) := by
+  obtain ⟨ordered, fits, _, _, bytes⟩ := window_spec h
+  have agreement : source.bytes.toList = other.toList := sameBytes
+  have sameLength : source.bytes.len = other.len := by
+    rw [← length_toList source.bytes source.wf, ← length_toList other otherWf, agreement]
+  have bounded : start + (stop - start) ≤ other.len := by omega
+  change result.toList = (other.slice start (stop - start)).toList
+  rw [bytes, toList_slice other start (stop - start) otherWf bounded, agreement]
 
 end Silmaril.Proofs.Prelude.Bytes.Literal

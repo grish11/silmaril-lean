@@ -21,8 +21,9 @@ example : (sample.block? 4).map KBytes.len = some 2 := by
 example : sample.window? 4 8 = some (.leaf 4 0x08070605) :=
   byte_cert% sample window 4 to 8
 
-example : sample.window? 4 8 = some sample_4_to_8 :=
-  lookup_cert% (Silmaril.KBytes.Literal.checked @ 1 segment sample.window? 4 8)
+example : sample.window? 4 8 = some sample_4_to_8 := by
+  fail_if_success rfl
+  exact lookup_cert% (Silmaril.KBytes.Literal.checked @ 1 segment sample.window? 4 8)
 
 /-- error: no lookup certificate for Silmaril.KBytes.Literal.checked@2 segment sample.window? 4 8 -/
 #guard_msgs (whitespace := lax) in
@@ -79,6 +80,18 @@ example : (sample.window? 18 18).map KBytes.len = some 0 := by
 
 example : sample_7_to_11.wf = true :=
   (Literal.window?_spec (byte_cert% sample window 7 to 11)).2.2.1
+
+example : sample_7_to_11 = .node 4 (.leaf 1 0x08) (.leaf 3 0x0b0a09) := rfl
+
+-- The same cross-boundary bytes can be held by a node or a single packed leaf.
+private def split : Literal := ⟨.node 4 (.leaf 2 0x0201) (.leaf 2 0x0403), 2, by decide, rfl⟩
+private def packed : KBytes := .leaf 4 0x04030201
+
+example : KBytes.node 2 (.leaf 1 2) (.leaf 1 3) ≈ packed.slice 1 2 :=
+  Literal.window?_equiv_slice (source := split) (start := 1) (stop := 3) rfl rfl rfl
+
+example : KBytes.node 2 (.leaf 1 2) (.leaf 1 3) ≠ packed.slice 1 2 :=
+  fun h => KBytes.noConfusion h
 
 -- Invalid queries on a checked source and rejection of malformed input.
 private def small : Literal := ⟨.leaf 2 0x0201, 1, by decide, rfl⟩
