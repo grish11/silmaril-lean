@@ -10,7 +10,7 @@ import Silmaril.Prelude.Pages.Thms
 ## Roundtrip for `kbytesPageOfList`
 
 `kbytesPageOfList_toList`: the LE-packed `KBytes` leaf decodes back to the
-original byte list.  Proof chain:
+original byte list when `bs.length = n`.  Proof chain:
 1. Use `KBytes.get?_eq` to relate `KBytes.byte` to `KBytes.toList`.
 2. `KBytes.unpack_leVal` closes `unpack n (leVal bs) = bs`.
 3. `PageLike.getElem_toList` connects the result to `PageLike.toList`.
@@ -45,7 +45,7 @@ when `bs.length = n`. -/
 theorem kbytesPageOfList_toList (n : Nat) (bs : List UInt8) (hn : bs.length = n) :
     PageLike.toList (kbytesPageOfList n bs) = bs := by
   apply List.ext_getElem
-  · rw [PageLike.length_toList]; exact hn
+  · rw [PageLike.length_toList]; exact hn.symm
   · intro i hi1 hi2
     have hfin : i < n := hn ▸ hi2
     -- Convert (toList p)[i] → get p ⟨i,hfin⟩ via getElem_toList (forward)
@@ -70,12 +70,9 @@ theorem kbytesPageOfList_toList (n : Nat) (bs : List UInt8) (hn : bs.length = n)
 theorem kbytesPageOfList_get (n : Nat) (bs : List UInt8) (hn : bs.length = n)
     (k : Fin n) :
     PageLike.get (kbytesPageOfList n bs) k = bs[k.val]'(hn ▸ k.isLt) := by
-  have h_tolist := kbytesPageOfList_toList n bs hn
-  have : (PageLike.toList (kbytesPageOfList n bs))[k.val]'
-      (PageLike.length_toList _ ▸ k.isLt) = PageLike.get (kbytesPageOfList n bs) k :=
-    PageLike.getElem_toList _ k
-  rw [h_tolist] at this
-  exact this.symm
+  -- Use ← getElem_toList with explicit page to avoid stuck typeclass inference.
+  rw [← PageLike.getElem_toList (kbytesPageOfList n bs) k,
+      kbytesPageOfList_toList n bs hn]
 
 -- -------------------------------------------------------------------------
 -- Collection size
@@ -110,8 +107,8 @@ agrees with the raw `ByteArray`-slice observation. -/
 theorem Image.toPageColl_get_toList (image : Image) (k : Nat) (hk : k < image.pageCount)
     (view : View) (hv : image.page? (k + 1) = some view) :
     ∃ hk' : k < image.toPageColl.size,
-    (image.toPageColl.toList[k]'(by
-        rw [KTokens.size_eq] at hk'; exact hk')).toList =
+    PageLike.toList (image.toPageColl.toList[k]'(by
+        rw [KTokens.size_eq] at hk'; exact hk')) =
       view.materialize.toList := by
   have hsize : image.toPageColl.size = image.pageCount := Image.toPageColl_size image
   have hk' : k < image.toPageColl.size := hsize ▸ hk
@@ -119,7 +116,7 @@ theorem Image.toPageColl_get_toList (image : Image) (k : Nat) (hk : k < image.pa
   simp only [Image.toPageColl, PageColl.toList_ofList, List.getElem_map,
              List.getElem_range]
   simp only [hv]
-  -- Goal: (kbytesPageOfList image.header.pageSize view.materialize.toList).toList
+  -- Goal: PageLike.toList (kbytesPageOfList image.header.pageSize view.materialize.toList)
   --       = view.materialize.toList
   have hlen : view.materialize.toList.length = image.header.pageSize := by
     rw [Bytes.length_toList, View.materialize_length]
@@ -139,14 +136,16 @@ theorem Image.toPageColl_get_get (image : Image) (k : Nat) (hk : k < image.pageC
       (view.get? i.val).getD 0 := by
   obtain ⟨hk', hlist⟩ := Image.toPageColl_get_toList image k hk view hv
   refine ⟨hk', ?_⟩
-  -- Convert PageLike.get p i → (PageLike.toList p)[i] via getElem_toList (backward)
-  rw [← PageLike.getElem_toList _ i, hlist]
-  -- Goal: view.materialize.toList[i.val]'h = (view.get? i.val).getD 0
   have hlen : view.length = image.header.pageSize :=
     (Image.page?_spec image (k + 1) view hv).2.2.2.2
   have hi : i.val < view.length := hlen ▸ i.isLt
   obtain ⟨b, hb⟩ := View.get?_some_of_lt view i.val hi
   rw [hb, Option.getD_some]
+  -- Goal: PageLike.get page i = b, where hlist : PageLike.toList page = view.materialize.toList
+  have hpage : k < image.toPageColl.toList.length := by
+    rw [← KTokens.size_eq]; exact hk'
+  -- Use ← getElem_toList with explicit page to avoid stuck typeclass inference.
+  rw [← PageLike.getElem_toList (image.toPageColl.toList[k]'hpage) i, hlist]
   -- Goal: view.materialize.toList[i.val]'h = b
   have h_mat_len : i.val < view.materialize.toList.length := by
     rw [Bytes.length_toList, View.materialize_length, hlen]; exact i.isLt
@@ -162,17 +161,19 @@ theorem Image.toPageColl_get_get (image : Image) (k : Nat) (hk : k < image.pageC
 /-- `Image.pageKBytesPage?` is `some` exactly when `Image.page?` is `some`. -/
 theorem Image.pageKBytesPage?_isSome (image : Image) (number : Nat) :
     (image.pageKBytesPage? number).isSome = (image.page? number).isSome := by
-  simp only [Image.pageKBytesPage?]; split <;> simp
+  cases h : image.page? number with
+  | none => simp [Image.pageKBytesPage?, h]
+  | some v => simp [Image.pageKBytesPage?, h]
 
 /-- For an in-range page, `pageKBytesPage?` has the same `PageLike.toList` as the
 materialized view. -/
 theorem Image.pageKBytesPage?_toList (image : Image) (number : Nat) (view : View)
     (hv : image.page? number = some view) :
     (image.pageKBytesPage? number).map PageLike.toList = some view.materialize.toList := by
-  simp only [Image.pageKBytesPage?, hv, Option.map_some']
+  simp only [Image.pageKBytesPage?, hv]
   have hlen : view.materialize.toList.length = image.header.pageSize := by
     rw [Bytes.length_toList, View.materialize_length]
     exact (Image.page?_spec image number view hv).2.2.2.2
-  exact kbytesPageOfList_toList _ _ hlen
+  exact congrArg some (kbytesPageOfList_toList _ _ hlen)
 
 end Silmaril.Formats.Sqlite.File

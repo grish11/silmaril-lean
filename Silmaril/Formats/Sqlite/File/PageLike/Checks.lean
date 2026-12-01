@@ -269,11 +269,11 @@ example (image : Image) (h : image.header.pageSize = 4096) :
 -- For any valid page, its KBytesPage PageLike.toList agrees with the view materialization.
 example (image : Image) (h : image.header.pageSize = 4096)
     (view : View) (hv : image.page? 1 = some view) :
-    (image.toPageColl.toList[0]'(by
+    PageLike.toList (image.toPageColl.toList[0]'(by
         have := Image.toPageColl_size image
         have hk : 0 < image.pageCount := by
           have := (Image.page?_spec image 1 view hv).2.1; omega
-        rw [KTokens.size_eq]; simp [this, hk])).toList =
+        rw [KTokens.size_eq]; simp [this, hk])) =
       view.materialize.toList := by
   obtain ⟨_, hlist⟩ := Image.toPageColl_get_toList image 0 (by
     have := (Image.page?_spec image 1 view hv).2.1; omega) view hv
