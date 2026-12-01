@@ -1,6 +1,6 @@
 module
 
-import Silmaril.Prelude.Page.Defs
+public import Silmaril.Prelude.Page.Defs
 import Silmaril.Formats.Tokenization.Defs
 
 /-! # Fixed-width token spelling (`Silmaril.Formats.Tokenization.Page`)

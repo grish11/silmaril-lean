@@ -61,13 +61,15 @@ structure KBytesPage (n : Nat) where
 
 namespace KBytesPage
 
+variable {n : Nat}
+
 /-- The all-zeros page of `n` bytes (a single leaf). -/
 def zeros (n : Nat) : KBytesPage n :=
-  ⟨KBytes.zeros n, by simp [KBytes.zeros], by simp [KBytes.zeros]⟩
+  ⟨KBytes.zeros n, KBytes.wf_zeros n, rfl⟩
 
 /-- The index `i` is in bounds for the byte tree. -/
 theorem index_lt (p : KBytesPage n) (i : Fin n) : i.val < p.bytes.len :=
-  p.bytes_len ▸ i.isLt
+  Nat.lt_of_lt_of_eq i.isLt p.bytes_len.symm
 
 end KBytesPage
 

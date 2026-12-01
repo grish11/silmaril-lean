@@ -58,7 +58,7 @@ theorem page_bytesLike_equiv_iff_page_equiv {p q : P} :
     @BytesLike.Equiv P instBytesLikePage p q ↔ PageLike.Equiv p q :=
   Iff.trans
     ⟨fun h => (h (PageLike.toList p)).mp rfl,
-     fun h bs => ⟨fun hbs => hbs.trans h, fun hbs => hbs.trans h.symm⟩⟩
+     fun h _bs => ⟨fun hbs => hbs.trans h, fun hbs => hbs.trans h.symm⟩⟩
     PageLike.equiv_iff_toList_eq.symm
 
 end BytesLike
