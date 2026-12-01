@@ -61,17 +61,21 @@ structure KBytesPage (n : Nat) where
 
 namespace KBytesPage
 
+variable {n : Nat}
+
 /-- The all-zeros page of `n` bytes (a single leaf). -/
 def zeros (n : Nat) : KBytesPage n :=
-  ⟨KBytes.zeros n, by simp [KBytes.zeros], by simp [KBytes.zeros]⟩
+  ⟨KBytes.zeros n, KBytes.wf_zeros n, rfl⟩
 
 /-- The index `i` is in bounds for the byte tree. -/
 theorem index_lt (p : KBytesPage n) (i : Fin n) : i.val < p.bytes.len :=
-  p.bytes_len ▸ i.isLt
+  Nat.lt_of_lt_of_eq i.isLt p.bytes_len.symm
 
 end KBytesPage
 
 namespace PageLike
+
+variable {n : Nat}
 
 /-- Exact-sized `KBytes` page.
 
@@ -95,9 +99,8 @@ private theorem get?_same (p : KBytesPage n) (i : Fin n) (b : UInt8) :
 private theorem get?_other (p : KBytesPage n) (i j : Fin n) (b : UInt8) (h : i ≠ j) :
     (p.bytes.write i.val 1 b.toNat).get? j.val = p.bytes.get? j.val := by
   rw [KBytes.get?_write p.bytes p.bytes_wf b.toNat (Nat.succ_le_of_lt (p.index_lt i))]
-  rw [if_neg]
-  intro ⟨hle, hlt⟩
-  exact h (Fin.ext (Nat.le_antisymm (Nat.lt_succ_iff.mp hlt) hle).symm)
+  exact ite_eq_right (fun ⟨hle, hlt⟩ =>
+    absurd (Fin.ext (Nat.le_antisymm (Nat.lt_succ_iff.mp hlt) hle).symm) h)
 
 instance : GetSetSame (KBytesPage n) n where
   get_set_same p i b := by

@@ -49,6 +49,8 @@ private theorem setToList_aux
   · rw [List.getElem_set_ne (fun heq => h heq.symm), List.getElem_ofFn]
     exact get_set_other p i ⟨k, hk'⟩ b (fun heq => h (congrArg Fin.val heq).symm)
 
+variable {n : Nat}
+
 /-- `toList (set f i b)` matches `(toList f).set i.val b` for the function page. -/
 instance : SetToList (Fin n → UInt8) n where
   set_toList f i b := setToList_aux f i b

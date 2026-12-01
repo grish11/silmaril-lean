@@ -45,7 +45,7 @@ variable {P : Type u} {n : Nat} [PageLike P n]
 
 /-- Each page has exactly one byte spelling. -/
 instance instFunctionalPage : Functional P where
-  functional _ _ _ h₁ h₂ := h₁.symm.trans h₂
+  functional _ _ _ h₁ h₂ := h₁.trans h₂.symm
 
 /-- `toByteList p = PageLike.toList p`. Every page has exactly one spelling. -/
 instance instBytesToListPage : BytesToList P where
@@ -58,7 +58,7 @@ theorem page_bytesLike_equiv_iff_page_equiv {p q : P} :
     @BytesLike.Equiv P instBytesLikePage p q ↔ PageLike.Equiv p q :=
   Iff.trans
     ⟨fun h => (h (PageLike.toList p)).mp rfl,
-     fun h bs => ⟨fun hbs => hbs.trans h, fun hbs => hbs.trans h.symm⟩⟩
+     fun h _bs => ⟨fun hbs => hbs.trans h, fun hbs => hbs.trans h.symm⟩⟩
     PageLike.equiv_iff_toList_eq.symm
 
 end BytesLike

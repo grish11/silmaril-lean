@@ -1,7 +1,7 @@
 module
 
-import Silmaril.Prelude.Page.Defs
-import Silmaril.Formats.Tokenization.Defs
+public import Silmaril.Prelude.Page.Defs
+public import Silmaril.Formats.Tokenization.Defs
 
 /-! # Fixed-width token spelling (`Silmaril.Formats.Tokenization.Page`)
 
@@ -46,6 +46,8 @@ pageSpelling p bs ↔ bs = PageLike.toList p   -- pageSpelling_iff
 @[expose] public section
 
 namespace Silmaril.Formats.Tokenization
+
+open Silmaril
 
 universe u v
 
