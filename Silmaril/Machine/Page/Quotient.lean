@@ -2,7 +2,7 @@ module
 
 public import Silmaril.Machine.Page.Thms
 public import Silmaril.Machine.PageData.Defs
-import Silmaril.Proofs.Machine.Page.Quotient
+public import Silmaril.Proofs.Machine.Page.Quotient
 
 /-! # `Page.Equiv`, `PageQ`, and `PageQ ≃ PageVal` for compressed kernel pages
 
@@ -73,7 +73,7 @@ that depends on both this module and the `PageLike` bridge (#6734).
 
 namespace Silmaril.Machine.Page
 
-open Silmaril.Proofs.Machine.Page
+open Silmaril.Proofs.Machine.Page Silmaril.Machine.PageData
 
 /-! ## Re-exports: `Page.Equiv` and Setoid
 
