@@ -36,13 +36,29 @@ All three lawful policies hold for every height `h`:
 
 Proofs use `read_update_eq` / `read_update_ne` from `Machine.Page.Thms`.
 
-## `BytesLike` adapter (no eager decompression)
+## Named `BytesLike` adapter (explicit, no global blanket reliance)
 
-The generic `instBytesLikePage` from `Silmaril.Prelude.Page.BytesLikeAdapter`
-provides `BytesLike (Page h)` automatically for all heights.  Its denotation is
-`PageLike.toList p = List.ofFn (fun i => p.readFin i)`, which builds the list
-lazily — `readFin` on a uniform page is O(1); on a branch page it descends the
-tree at each call.  No eager flattening of a 2^30-byte page ever happens.
+`Page.bytesLike h : BytesLike (Page h)` is a named function that explicitly
+threads `instPageLike h` through `instBytesLikePage`:
+
+```
+Page.bytesLike h = @instBytesLikePage (Page h) (2^h) (instPageLike h)
+```
+
+This is **not** a registered global `@[instance]`.  Callers that need
+`BytesLike (Page h)` in a local context use:
+
+```lean
+local instance : BytesLike (Page h) := Page.bytesLike h
+```
+
+or pass the term explicitly.  It works whether or not `instBytesLikePage` retains
+its global `@[instance]` attribute in the foundation — the adapter chain is
+explicit, not inferred.
+
+Denotation: its `toByteList p = PageLike.toList p = List.ofFn (get p)`, built
+lazily — `get` (= `readFin`) on a uniform page is O(1); on a branch page it
+descends the tree at each call.  No eager flattening of a 2^30-byte page happens.
 
 This module does **not** register a global `BytesLike.Injective` instance for
 `Page h`, because `Page` lacks structural extensionality: two trees with
@@ -125,5 +141,24 @@ theorem subpage_uniform {h k : Nat} (b : UInt8) (i : Fin (2 ^ k)) :
 theorem subpage_nodeCount_uniform {h k : Nat} (b : UInt8) (i : Fin (2 ^ k)) :
     (Page.subpage (Page.uniform b : Page (h + k)) i).nodeCount = 1 :=
   Silmaril.Proofs.Machine.Page.subpage_nodeCount_uniform b i
+
+/-! ## Named `BytesLike` adapter -/
+
+/-- Named `BytesLike` adapter for `Page h`.
+
+**Adapter chain** (explicit):
+```
+Page.bytesLike h = @instBytesLikePage (Page h) (2^h) (instPageLike h)
+```
+
+Not a registered global `@[instance]`.  Works whether or not the foundation
+retains `@[instance]` on `instBytesLikePage`; the linkage is explicit.
+
+To bring it into scope locally:
+```lean
+local instance : BytesLike (Page h) := Page.bytesLike h
+``` -/
+def Page.bytesLike (h : Nat) : BytesLike (Page h) :=
+  @instBytesLikePage (Page h) (2 ^ h) (instPageLike h)
 
 end Silmaril.Machine.Page

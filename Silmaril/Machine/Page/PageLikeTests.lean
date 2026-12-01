@@ -57,15 +57,21 @@ example : PageLike (Page 1) 2 := inferInstance
 
 end InstanceChecks
 
-/-! ### 2. BytesLike adapter (via generic `instBytesLikePage`, no eager decompression) -/
+/-! ### 2. BytesLike adapter (named explicit adapter, no global blanket reliance)
+
+`Page.bytesLike h : BytesLike (Page h)` is built as
+`@instBytesLikePage (Page h) (2^h) (instPageLike h)` — explicit, not via
+`inferInstance`.  Valid whether or not `instBytesLikePage` retains `@[instance]`
+in the foundation. -/
 
 section BytesLikeChecks
 
-/-- `Page4K` is `BytesLike` via the generic `instBytesLikePage`. -/
-example : BytesLike Page4K := inferInstance
+/-- `Page4K` has a `BytesLike` adapter via the named `Page.bytesLike`. -/
+example : BytesLike Page4K := Page.bytesLike 12
 
-/-- `BytesToList` policy: `toByteList p = PageLike.toList p`. -/
-example : BytesLike.BytesToList Page4K := inferInstance
+/-- Linkage check: `Page.bytesLike 12` is definitionally equal to threading
+`instBytesLikePage` through `instPageLike 12`.  Documents the exact adapter chain. -/
+example : Page.bytesLike 12 = @instBytesLikePage Page4K 4096 (instPageLike 12) := rfl
 
 /-- A uniform `Page4K` has a 4096-byte `toList` length. -/
 example : (toList (Page.zero : Page4K)).length = 4096 := length_toList _
