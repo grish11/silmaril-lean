@@ -150,13 +150,19 @@ def frame (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n) : FramedKBytes 
    by
      rw [h_pages_size]
      by_cases htail : tailLen = 0
-     · simp only [htail, ↓reduceDIte]
+     · -- pageList = fullList when tailLen = 0
+       show b.len ≤ fullList.length * n
        rw [h_full_len]
-       have := Nat.div_add_mod b.len n; omega
-     · simp only [htail, ↓reduceDIte]
+       have h_eq := Nat.div_add_mod b.len n
+       have hmul := Nat.mul_comm numFull n
+       omega
+     · -- pageList = fullList ++ [lastPage] when tailLen ≠ 0
+       show b.len ≤ (fullList ++ [lastPage]).length * n
        rw [List.length_append, List.length_singleton, h_full_len]
-       have := Nat.div_add_mod b.len n
-       have := Nat.mod_lt b.len hn
+       have h_suc := Nat.succ_mul numFull n
+       have hmul := Nat.mul_comm numFull n
+       have h_eq := Nat.div_add_mod b.len n
+       have hlt := Nat.mod_lt b.len hn
        omega⟩
 
 end KBytes
