@@ -76,20 +76,18 @@ instance instPageCollList {P : Type v} {n : Nat} [PageLike P n] :
 
 /-! ## `Array P` instance
 
-`size`, `get?`, and `toList` are all stated via `Array.toList` so the semantic
-laws hold trivially by `rfl`.  The native `Array.size` coincides with
-`c.toList.length` (provable from `Array.size_toList` or `simp`), but the
-instance uses `c.toList.length` to keep the law proofs uniform.
-
-For O(1) `size` from `Array.size`, use `Array.size_toList` to convert. -/
+`size = Array.size` (native O(1)), `get? = Array.getElem?` (native O(1)),
+`toList = Array.toList`.  Laws:
+- `size_eq c : c.size = c.toList.length` by `Array.size_eq_length_toList`.
+- `get?_eq c i : c[i]? = c.toList[i]?` by `Array.getElem?_toList`. -/
 
 instance instPageCollArray {P : Type v} {n : Nat} [PageLike P n] :
     PageColl (Array P) P n where
-  size c := c.toList.length
-  get? c i := c.toList[i]?
+  size c := c.size
+  get? c i := c[i]?
   toList c := c.toList
-  size_eq _ := rfl
-  get?_eq _ _ := rfl
+  size_eq c := Array.size_eq_length_toList c
+  get?_eq c i := Array.getElem?_toList c i
 
 /-! ## `KTokens P` instance
 

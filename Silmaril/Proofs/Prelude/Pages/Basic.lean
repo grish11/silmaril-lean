@@ -34,7 +34,7 @@ theorem KBytesPage.toList_eq {n : Nat} (p : KBytesPage n) :
   have hi_len : i < p.bytes.len := p.bytes_len ▸ hi_n
   have hi_tl  : i < p.bytes.toList.length := by rwa [KBytes.length_toList p.bytes p.bytes_wf]
   have hget := KBytes.get?_eq p.bytes p.bytes_wf i
-  rw [KBytes.get?, if_pos hi_len, List.getElem?_eq_getElem hi_tl] at hget
+  simp only [KBytes.get?, ite_eq_left hi_len, List.getElem?_eq_getElem hi_tl] at hget
   exact Option.some.inj hget
 
 /-- `PageLike.toList` of the all-zeros page is `n` zeros. -/

@@ -24,28 +24,34 @@ public import Silmaril.Prelude.Pages.Coll
 `KBytes.frame b hb n hn` splits a well-formed `KBytes` into `⌈b.len/n⌉`
 pages of exactly `n` bytes each.
 
-`KBytes.slice` builds ropes: for `node` nodes whose child spans fall
-entirely inside the requested range, the child tree is shared with no
-allocation.  **At leaf boundaries**, `slice (leaf _ v) off w` extracts
-bytes as `(v >>> (8 * off)) % 2^(8*w)` — this is O(1) bit arithmetic on
-the packed Nat leaf, not a byte-by-byte loop, but it does touch the packed
-representation.  Bytes are decoded to `List UInt8` only when
-`PageLike.toList`, `PageLike.get`, or `KBytes.read` is called on a page.
+`KBytes.slice` traverses the rope structure: for `node` nodes whose child
+span falls entirely inside the requested range the child tree is shared with
+no allocation (O(1) constructor visit).  **At leaf boundaries**,
+`slice (leaf _ v) off w` returns `leaf w ((v >>> (8 * off)) % 2^(8*w))`.
+This is **O(1) constructor visits** in the tree structure, but the shift and
+modulo on the packed `Nat` are **O(W/w)** where W = 8·(leaf byte count) and
+w is the machine word width; they are not byte-by-byte loops but do perform
+big-Nat arithmetic on the packed representation.  Bytes are decoded to
+`List UInt8` only when `PageLike.toList`, `PageLike.get`, or `KBytes.read`
+is called on a page.
 
 The partial last page, when `b.len % n ≠ 0`, is padded with `KBytes.zeros`.
 
 ## Complexity
 
-Let `numFull = b.len / n`, `d` = tree depth of `b`.
+Let `numFull = b.len / n`, `d` = tree depth of `b`, `c` = leaf byte count.
 
-- `frameFullAux` makes `numFull` calls to `KBytes.slice`, each O(d).
-  Total slice cost: O(numFull · d).
-- Pages are assembled into a balanced left-join tree via `KTokens.ofList`,
-  which uses a divide-and-conquer builder: O(numFull) nodes, O(log numFull)
-  depth.  This avoids the O(numFull²) cost of a plain left-fold of `++`.
-- Random access to page `i` via `KTokens.get?` is O(log numFull).
-- Bytes are forced (decoded) only when `PageLike.toList` / `PageLike.get`
-  is called on a page.
+| Operation | Constructor visits | Big-Nat arithmetic |
+|-----------|-------------------|-------------------|
+| `KBytes.slice` per page | O(d) | O(c/w) per leaf boundary |
+| Full framing (`frameFullAux`) | O(numFull · d) | O(numFull · c/w) |
+| `KTokens.ofList` balanced build | O(numFull) | O(1) (pointer ops) |
+| `KTokens.get?` random access | O(log numFull) | O(1) |
+| `PageLike.toList` / `get` | O(d) descent | O(c/w) leaf decode |
+
+- Pages assembled into O(log numFull)-depth balanced tree by `KTokens.ofList`
+  (divide-and-conquer); avoids O(numFull²) cost of plain left-fold.
+- Bytes decoded only on `PageLike.toList` / `PageLike.get` / `KBytes.read`.
 
 ## Zero-page policy
 
