@@ -17,7 +17,7 @@ Wires the count-indexed page sequence (`PageSeq P h c`) into the shared
 | `get? s i`      | `some (s.pages ⟨i, _⟩)` if `i < c`, else `none` |
 | `toList s`      | `List.ofFn s.pages` |
 | `size_eq`       | `List.length_ofFn` |
-| `get?_eq`       | `List.getElem?_eq_getElem` / `List.getElem?_eq_none` |
+| `get?_eq`       | `List.getElem?_ofFn` |
 
 ## Denotation bridge
 
@@ -53,26 +53,13 @@ variable {P : Nat → Type u} [PageFamily P] {h c : Nat}
 /-- `PageSeq P h c` is a `PageColl` with page type `P h` and page size `2^h`.
 
 `size` is the count `c`; `get?` indexes via `Fin`; `toList` is `List.ofFn`.
-Both laws (`size_eq` and `get?_eq`) follow from `List.length_ofFn` and
-`List.getElem?_eq_getElem` / `List.getElem?_eq_none`.
-
-Note on `▸` avoidance: the two bound coercions below use `Nat.lt_of_lt_of_eq`
-and `by rw` instead of `▸` in term position, which the hosted proof checker
-rejects. -/
+`size_eq` follows from `List.length_ofFn`; `get?_eq` from `List.getElem?_ofFn`. -/
 instance instPageCollPageSeq : PageColl (PageSeq P h c) (P h) (2^h) where
   size _ := c
   get? s i := if hlt : i < c then some (s.pages ⟨i, hlt⟩) else none
   toList s := List.ofFn s.pages
-  size_eq _ := (List.length_ofFn _).symm
-  get?_eq := fun s i => by
-    by_cases hlt : i < c
-    · rw [dif_pos hlt,
-          List.getElem?_eq_getElem
-            (Nat.lt_of_lt_of_eq hlt (List.length_ofFn s.pages).symm),
-          List.getElem_ofFn]
-    · rw [dif_neg hlt,
-          List.getElem?_eq_none
-            (by rw [List.length_ofFn]; exact Nat.le_of_not_lt hlt)]
+  size_eq _ := List.length_ofFn.symm
+  get?_eq _ _ := by simp [List.getElem?_ofFn]
 
 /-! ## Structural agreement theorems -/
 
@@ -89,7 +76,7 @@ theorem PageSeq.coll_toList_eq (s : PageSeq P h c) :
 For `i < c`, `get? s i = some (s.pages ⟨i, hi⟩)`.
 This is the pointwise bridge between `PageColl.get?` and `PageSeq.pages`. -/
 theorem PageSeq.coll_get?_eq (s : PageSeq P h c) {i : Nat} (hi : i < c) :
-    PageColl.get? s i = some (s.pages ⟨i, hi⟩) := dif_pos hi
+    PageColl.get? s i = some (s.pages ⟨i, hi⟩) := dite_eq_left hi
 
 /-! ## Denotation bridge theorems -/
 
