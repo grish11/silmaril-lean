@@ -3,6 +3,7 @@ module
 public import Silmaril.Machine.Page.Thms
 public import Silmaril.Prelude.Page.Defs
 import Silmaril.Prelude.Page.Thms
+import Mathlib.Tactic.Ring
 
 /-! # `PageLike` instance and proofs for compressed kernel pages
 
@@ -38,11 +39,11 @@ open Silmaril Silmaril.Machine.Page
 /-! ## Arithmetic helpers -/
 
 /-- `2^(h + k) = 2^k * 2^h`. -/
-private lemma pow_hk (h k : Nat) : 2 ^ (h + k) = 2 ^ k * 2 ^ h := by ring
+lemma pow_hk (h k : Nat) : 2 ^ (h + k) = 2 ^ k * 2 ^ h := by ring
 
 /-- Upper bound for a left-half byte index:
     `i < 2^k` and `j < 2^h` imply `i * 2^h + j < 2^(h + k)`. -/
-private lemma index_lt_of_left {k h i j : Nat}
+lemma index_lt_of_left {k h i j : Nat}
     (hi : i < 2 ^ k) (hj : j < 2 ^ h) : i * 2 ^ h + j < 2 ^ (h + k) := by
   rw [pow_hk]
   calc i * 2 ^ h + j
@@ -51,14 +52,14 @@ private lemma index_lt_of_left {k h i j : Nat}
     _ ≤ 2 ^ k * 2 ^ h        := Nat.mul_le_mul_right _ hi
 
 /-- `2^k ≤ i < 2^(k+1)` implies `i - 2^k < 2^k`. -/
-private lemma sub_lt_of_right {k i : Nat}
+lemma sub_lt_of_right {k i : Nat}
     (hge : 2 ^ k ≤ i) (hlt : i < 2 ^ (k + 1)) : i - 2 ^ k < 2 ^ k := by
   have : 2 ^ (k + 1) = 2 ^ k + 2 ^ k := by ring
   omega
 
 /-- Right-half index adjustment:
     `(i - 2^k) * 2^h + j + 2^(h+k) = i * 2^h + j` when `2^k ≤ i`. -/
-private lemma right_index_eq {k h i : Nat} (hge : 2 ^ k ≤ i) (j : Nat) :
+lemma right_index_eq {k h i : Nat} (hge : 2 ^ k ≤ i) (j : Nat) :
     (i - 2 ^ k) * 2 ^ h + j + 2 ^ (h + k) = i * 2 ^ h + j := by
   have hpow : 2 ^ (h + k) = 2 ^ k * 2 ^ h := pow_hk h k
   have hfold : (i - 2 ^ k) * 2 ^ h + 2 ^ k * 2 ^ h = i * 2 ^ h := by
