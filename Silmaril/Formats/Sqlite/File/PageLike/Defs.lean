@@ -2,6 +2,8 @@ module
 
 public import Silmaril.Formats.Sqlite.File.Defs
 public import Silmaril.Prelude.Pages.Defs
+import Silmaril.Formats.Sqlite.File.Thms
+import Silmaril.Formats.Sqlite.File.View.Materialize.Thms
 
 /-! # SQLite page collection via `KBytesPage` and `PageColl`
 
@@ -52,7 +54,7 @@ open Silmaril
 The bytes are packed into a single `KBytes` leaf via `KBytes.leVal`.
 Roundtrip: `PageLike.toList (kbytesPageOfList bs hn) = bs`
 (proved in `Silmaril.Formats.Sqlite.File.PageLike.Thms`). -/
-def kbytesPageOfList {n : Nat} (bs : List UInt8) (hn : bs.length = n) : KBytesPage n :=
+def kbytesPageOfList {n : Nat} (bs : List UInt8) (_hn : bs.length = n) : KBytesPage n :=
   ⟨KBytes.leaf n (KBytes.leVal bs), rfl, rfl⟩
 
 -- -------------------------------------------------------------------------
