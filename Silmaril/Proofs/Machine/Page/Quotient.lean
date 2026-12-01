@@ -83,7 +83,7 @@ private theorem toPage_read : ∀ {h : Nat} (f : PageVal (2^h)) (i : Nat) (hi : 
       have hsub : i - 2^h < 2^h   := sub_lt_of_ge_pow hge hi
       rw [read_mkBranch_right _ _ _ hge,
           ih (fun j => f ⟨j.val + 2^h, add_lt_two_pow_succ j.isLt⟩) (i - 2^h) hsub]
-      exact congrArg f (Fin.ext (by omega))
+      exact congrArg f (Fin.ext (Nat.sub_add_cancel hge))
 
 /-! ## `Equiv`: read-pointwise semantic equality -/
 
