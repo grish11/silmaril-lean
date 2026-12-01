@@ -26,21 +26,23 @@ namespace Silmaril
 
 /-- The canonical function page `Fin (2^h) → UInt8` forms a `PageFamily`. -/
 instance : PageFamily (fun h => Fin (2^h) → UInt8) where
-  inst h := inferInstance  -- resolved from the existing `PageLike (Fin n → UInt8) n` instance
+  inst _ := inferInstance  -- resolved from the existing `PageLike (Fin n → UInt8) n` instance
 
 /-! ## 2. Tree construction -/
 
 /-- A height-0 leaf (1 byte). -/
-#check (FamilyTree.leaf (fun _ : Fin 1 => 0x42) : FamilyTree (fun h => Fin (2^h) → UInt8) 0)
+example : FamilyTree (fun h => Fin (2^h) → UInt8) 0 :=
+  FamilyTree.leaf (fun _ : Fin 1 => 0x42)
 
 /-- A height-1 leaf (2 bytes). -/
-#check (FamilyTree.leaf (fun _ : Fin 2 => 0x00) : FamilyTree (fun h => Fin (2^h) → UInt8) 1)
+example : FamilyTree (fun h => Fin (2^h) → UInt8) 1 :=
+  FamilyTree.leaf (fun _ : Fin 2 => 0x00)
 
 /-- A height-2 node from two height-1 sub-trees (4 bytes). -/
-#check (FamilyTree.node
+example : FamilyTree (fun h => Fin (2^h) → UInt8) 2 :=
+  FamilyTree.node
     (FamilyTree.leaf (fun _ : Fin 2 => 0xAA))
-    (FamilyTree.leaf (fun _ : Fin 2 => 0xBB)) :
-    FamilyTree (fun h => Fin (2^h) → UInt8) 2)
+    (FamilyTree.leaf (fun _ : Fin 2 => 0xBB))
 
 /-! ## 3. Mixed-height kernel case -/
 
@@ -68,7 +70,7 @@ def mixedTree : FamilyTree (fun h => Fin (2^h) → UInt8) 3 :=
   FamilyTree.node leftLeaf rightNode
 
 -- Type check: 2^3 = 8 bytes at height 3
-#check (mixedTree.get : Fin 8 → UInt8)
+example : Fin 8 → UInt8 := mixedTree.get
 
 /-! ## 4. Direct byte reads -/
 
