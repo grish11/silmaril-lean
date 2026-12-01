@@ -67,35 +67,6 @@ lemma right_index_eq {k h i : Nat} (hge : 2 ^ k ≤ i) (j : Nat) :
     rw [Nat.sub_add_cancel hge]
   omega
 
-/-! ## `PageLike (Page h) (2^h)` instance -/
-
-/-- A compressed kernel page is a fixed-width byte page of exactly `2^h` bytes.
-
-`get p i = p.readFin i` and `set p i b = p.updateFin i b`. -/
-instance instPageLike (h : Nat) : PageLike (Page h) (2 ^ h) where
-  get p i := p.readFin i
-  set p i b := p.updateFin i b
-
-/-! ## Law instances -/
-
-/-- Get-after-set at the same index returns the written byte.
-Proof: `read_update_eq` from `Machine.Page.Thms`. -/
-instance instGetSetSamePage (h : Nat) : PageLike.GetSetSame (Page h) (2 ^ h) where
-  get_set_same p i b := read_update_eq p i.val i.isLt b
-
-/-- Get-after-set at a different index is unaffected.
-Proof: `read_update_ne` from `Machine.Page.Thms`. -/
-instance instGetSetOtherPage (h : Nat) : PageLike.GetSetOther (Page h) (2 ^ h) where
-  get_set_other p i j b hij :=
-    read_update_ne p i.val j.val i.isLt j.isLt (fun heq => hij (Fin.ext heq)) b
-
-/-- `toList (set p i b) = (toList p).set i.val b` for any `Page h`.
-
-Derived from `GetSetSame` and `GetSetOther` via `PageLike.instSetToListOfLaws`
-from `Silmaril.Prelude.Page.Thms`. -/
-instance instSetToListPage (h : Nat) : PageLike.SetToList (Page h) (2 ^ h) :=
-  PageLike.instSetToListOfLaws
-
 /-! ## `Page.subpage`: multi-level descent -/
 
 /-- Extract the `i`-th subpage of height `h` from a `Page (h + k)`.
