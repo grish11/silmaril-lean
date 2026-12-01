@@ -121,6 +121,7 @@ def frame (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n) : FramedKBytes 
     | zero => simp [frameFullAux]
     | succ k ih =>
       intro off h
+      have hkn : (k + 1) * n = k * n + n := by ring
       simp only [frameFullAux, dite_eq_left (show off + n ≤ b.len by omega),
         List.length_cons, ih (off + n) (by omega)]
   let pageList : List (KBytesPage n) :=
@@ -131,7 +132,9 @@ def frame (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n) : FramedKBytes 
       let off      := numFull * n
       let tailSl   := b.slice off tailLen
       have h_tbd   : off + tailLen ≤ b.len := by
-        have := Nat.div_add_mod b.len n; omega
+        have h_eq := Nat.div_add_mod b.len n
+        have hmul : numFull * n = n * numFull := Nat.mul_comm numFull n
+        linarith
       have h_tlt   : tailLen < n := Nat.mod_lt b.len hn
       let lastPage : KBytesPage n :=
         ⟨tailSl ++ KBytes.zeros (n - tailLen),

@@ -74,6 +74,7 @@ theorem frameFullAux_length (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < 
   | zero => simp [KBytes.frameFullAux]
   | succ k ih =>
     intro off h
+    have hkn : (k + 1) * n = k * n + n := by ring
     simp only [KBytes.frameFullAux, dite_eq_left (show off + n ≤ b.len by omega),
       List.length_cons, ih (off + n) (by omega)]
 
@@ -86,6 +87,7 @@ theorem frameFullAux_join (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n)
   | zero => simp [KBytes.frameFullAux]
   | succ k ih =>
     intro off h
+    have hkn : (k + 1) * n = k * n + n := by ring
     simp only [KBytes.frameFullAux, dite_eq_left (show off + n ≤ b.len by omega),
       List.map_cons, List.join_cons]
     rw [KBytesPage.toList_eq,
@@ -108,6 +110,7 @@ theorem frameFullAux_get {n : Nat} (b : KBytes) (hb : b.wf = true) (hn : 0 < n) 
   | zero => intro off i hi; exact absurd hi (Nat.not_lt_zero _)
   | succ k ih =>
     intro off i hi hki h
+    have hkn : (k + 1) * n = k * n + n := by ring
     simp only [KBytes.frameFullAux, dite_eq_left (show off + n ≤ b.len by omega)]
     cases i with
     | zero =>
@@ -119,6 +122,6 @@ theorem frameFullAux_get {n : Nat} (b : KBytes) (hb : b.wf = true) (hn : 0 < n) 
       rw [ih (off + n) i (by omega) (by omega) (by
         rw [frameFullAux_length b hb n hn k (off + n) (by omega)]
         exact Nat.lt_of_succ_lt_succ hi)]
-      congr 1; omega
+      congr 1; ring
 
 end Silmaril.Proofs.Prelude.Pages
