@@ -62,8 +62,7 @@ This is a **named def, not a global instance**.  Callers opt in with:
 ```lean
 local instance : BytesLike P := PageLike.pageBytesLike
 ``` -/
-set_option warn.classDefReducibility false in
-def pageBytesLike : BytesLike P where
+@[reducible] def pageBytesLike : BytesLike P where
   denote p bs := bs = toList p
 
 /-! The section below brings `pageBytesLike` into scope as the local
@@ -88,8 +87,7 @@ scope with:
 ```lean
 local instance : BytesLike.BytesToList P := PageLike.pageBytesToList
 ``` -/
-set_option warn.classDefReducibility false in
-def pageBytesToList : BytesLike.BytesToList P where
+@[reducible] def pageBytesToList : BytesLike.BytesToList P where
   toByteList p := toList p
   sound _ := rfl
 
