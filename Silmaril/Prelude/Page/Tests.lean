@@ -30,11 +30,17 @@ example : PageLike (KBytesPage 8) 8 := inferInstance
 example : PageLike.GetSetSame (KBytesPage 8) 8 := inferInstance
 example : PageLike.GetSetOther (KBytesPage 8) 8 := inferInstance
 
--- BytesLike instances
+-- BytesLike: no global instance; callers opt in with local instance.
+-- Named constructors from `PageLike.pageBytesLike`, etc.
+section BytesLikeOptIn
+local instance : BytesLike (Fin 8 → UInt8) := PageLike.pageBytesLike
 example : BytesLike (Fin 8 → UInt8) := inferInstance
-example : BytesLike.Functional (Fin 8 → UInt8) := inferInstance
+example : BytesLike.Functional (Fin 8 → UInt8) := PageLike.pageFunctional
+example : BytesLike.BytesToList (Fin 8 → UInt8) := PageLike.pageBytesToList
+-- BytesLike.Total follows from BytesToList via instTotalOfBytesToList
+local instance : BytesLike.BytesToList (Fin 8 → UInt8) := PageLike.pageBytesToList
 example : BytesLike.Total (Fin 8 → UInt8) := inferInstance
-example : BytesLike.BytesToList (Fin 8 → UInt8) := inferInstance
+end BytesLikeOptIn
 
 end InstanceChecks
 
