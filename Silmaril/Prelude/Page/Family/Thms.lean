@@ -136,7 +136,7 @@ Proved by induction on `c`, universally quantified over `f` and `hlen`
 so the induction hypothesis applies to the tail function. -/
 private theorem length_flatten_ofFn_uniform {n : Nat} : ∀ {c : Nat}
     (f : Fin c → List UInt8)
-    (hlen : ∀ i, (f i).length = n),
+    (_ : ∀ i, (f i).length = n),
     (List.flatten (List.ofFn f)).length = c * n := by
   intro c
   induction c with
@@ -157,7 +157,7 @@ The `'`-bounded form below (`getElem_flatten_ofFn_uniform`) is lifted from
 this via `List.getElem?_eq_getElem` and `Option.some.inj`. -/
 private theorem getElem?_flatten_ofFn_uniform {n : Nat} (hn : 0 < n) : ∀ {c : Nat}
     (f : Fin c → List UInt8)
-    (hlen : ∀ i, (f i).length = n)
+    (_ : ∀ i, (f i).length = n)
     {k : Nat} (hk : k < c * n),
     (List.flatten (List.ofFn f))[k]? =
     (f ⟨k / n, (Nat.div_lt_iff_lt_mul hn).mpr hk⟩)[k % n]? := by
@@ -170,7 +170,9 @@ private theorem getElem?_flatten_ofFn_uniform {n : Nat} (hn : 0 < n) : ∀ {c : 
     by_cases hlt : k < n
     · -- k is in the first chunk f 0
       rw [List.getElem?_append_left (by rw [hlen 0]; exact hlt)]
+      -- k/n = 0 and k%n = k; the residual Fin proof-irrelevance step closes by rfl
       simp only [Nat.div_eq_of_lt hlt, Nat.mod_eq_of_lt hlt]
+      rfl
     · -- k is in one of the later chunks
       have hge : n ≤ k := Nat.le_of_not_lt hlt
       have hk' : k - n < c * n := by
