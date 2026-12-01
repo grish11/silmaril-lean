@@ -1,6 +1,8 @@
 module
 
 import Silmaril.Formats.Sqlite.File.PageLike.Thms
+-- `Image.page?_spec` is in a `public section`; requires `public import` to access.
+public import Silmaril.Formats.Sqlite.File.Thms
 
 /-! # SQLite page collection: kernel checks
 
@@ -142,17 +144,17 @@ example : (parse? header512_101bytes).isNone = true := by rfl
 -- 7. `kbytesPageOfList` roundtrip
 -- -------------------------------------------------------------------------
 
-example : PageLike.toList (kbytesPageOfList [0, 1, 2, 3] rfl : KBytesPage 4)
+example : PageLike.toList (kbytesPageOfList 4 [0, 1, 2, 3] : KBytesPage 4)
     = [0, 1, 2, 3] := by decide +kernel
 
-example : PageLike.toList (kbytesPageOfList [10, 20, 30, 40, 50] rfl : KBytesPage 5)
+example : PageLike.toList (kbytesPageOfList 5 [10, 20, 30, 40, 50] : KBytesPage 5)
     = [10, 20, 30, 40, 50] := by decide +kernel
 
 -- -------------------------------------------------------------------------
 -- 8. KBytesPage get/set laws
 -- -------------------------------------------------------------------------
 
-private def pg4 : KBytesPage 4 := kbytesPageOfList [1, 2, 3, 4] rfl
+private def pg4 : KBytesPage 4 := kbytesPageOfList 4 [1, 2, 3, 4]
 
 -- PageLike.get reads the right byte
 example : PageLike.get pg4 ⟨0, by decide⟩ = 1 := by decide +kernel

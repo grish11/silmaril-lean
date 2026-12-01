@@ -1,7 +1,8 @@
 module
 
 public import Silmaril.Formats.Sqlite.File.PageLike.Defs
-import Silmaril.Formats.Sqlite.File.View.Materialize.Thms
+public import Silmaril.Formats.Sqlite.File.Thms
+public import Silmaril.Formats.Sqlite.File.View.Materialize.Thms
 import Silmaril.Prelude.Pages.Thms
 
 /-! # SQLite page collection: framing theorems
@@ -39,15 +40,16 @@ open Silmaril Silmaril.Formats
 -- Roundtrip: kbytesPageOfList
 -- -------------------------------------------------------------------------
 
-/-- `kbytesPageOfList` decodes back to the original byte list under `PageLike.toList`. -/
-theorem kbytesPageOfList_toList {n : Nat} (bs : List UInt8) (hn : bs.length = n) :
-    PageLike.toList (kbytesPageOfList bs hn) = bs := by
+/-- `kbytesPageOfList` decodes back to the original byte list under `PageLike.toList`
+when `bs.length = n`. -/
+theorem kbytesPageOfList_toList (n : Nat) (bs : List UInt8) (hn : bs.length = n) :
+    PageLike.toList (kbytesPageOfList n bs) = bs := by
   apply List.ext_getElem
   · rw [PageLike.length_toList]; exact hn
   · intro i hi1 hi2
     have hfin : i < n := hn ▸ hi2
     -- Convert (toList p)[i] → get p ⟨i,hfin⟩ via getElem_toList (forward)
-    rw [PageLike.getElem_toList (kbytesPageOfList bs hn) ⟨i, hfin⟩]
+    rw [PageLike.getElem_toList (kbytesPageOfList n bs) ⟨i, hfin⟩]
     -- Unfold get for instKBytesPage: get p i = UInt8.ofNat (p.bytes.byte i.val)
     show UInt8.ofNat ((KBytes.leaf n (KBytes.leVal bs)).byte i) = bs[i]'hi2
     -- Use get?_eq bridge: (leaf n v).get? i = (leaf n v).toList[i]?
@@ -64,13 +66,13 @@ theorem kbytesPageOfList_toList {n : Nat} (bs : List UInt8) (hn : bs.length = n)
     rw [List.getElem?_eq_getElem hi2] at hget
     exact Option.some.inj hget
 
-/-- Byte `k` of `kbytesPageOfList bs hn` equals `bs[k]`. -/
-theorem kbytesPageOfList_get {n : Nat} (bs : List UInt8) (hn : bs.length = n)
+/-- Byte `k` of `kbytesPageOfList n bs` equals `bs[k]` when `bs.length = n`. -/
+theorem kbytesPageOfList_get (n : Nat) (bs : List UInt8) (hn : bs.length = n)
     (k : Fin n) :
-    PageLike.get (kbytesPageOfList bs hn) k = bs[k.val]'(hn ▸ k.isLt) := by
-  have h_tolist := kbytesPageOfList_toList bs hn
-  have : (PageLike.toList (kbytesPageOfList bs hn))[k.val]'
-      (PageLike.length_toList _ ▸ k.isLt) = PageLike.get (kbytesPageOfList bs hn) k :=
+    PageLike.get (kbytesPageOfList n bs) k = bs[k.val]'(hn ▸ k.isLt) := by
+  have h_tolist := kbytesPageOfList_toList n bs hn
+  have : (PageLike.toList (kbytesPageOfList n bs))[k.val]'
+      (PageLike.length_toList _ ▸ k.isLt) = PageLike.get (kbytesPageOfList n bs) k :=
     PageLike.getElem_toList _ k
   rw [h_tolist] at this
   exact this.symm
@@ -117,7 +119,12 @@ theorem Image.toPageColl_get_toList (image : Image) (k : Nat) (hk : k < image.pa
   simp only [Image.toPageColl, PageColl.toList_ofList, List.getElem_map,
              List.getElem_range]
   simp only [hv]
-  exact kbytesPageOfList_toList _ _
+  -- Goal: (kbytesPageOfList image.header.pageSize view.materialize.toList).toList
+  --       = view.materialize.toList
+  have hlen : view.materialize.toList.length = image.header.pageSize := by
+    rw [Bytes.length_toList, View.materialize_length]
+    exact (Image.page?_spec image (k + 1) view hv).2.2.2.2
+  exact kbytesPageOfList_toList _ _ hlen
 
 /-- At the byte level: `PageLike.get` on `toPageColl.toList[k]` at position `i`
 equals the view byte at position `i.val`.
@@ -163,6 +170,9 @@ theorem Image.pageKBytesPage?_toList (image : Image) (number : Nat) (view : View
     (hv : image.page? number = some view) :
     (image.pageKBytesPage? number).map PageLike.toList = some view.materialize.toList := by
   simp only [Image.pageKBytesPage?, hv, Option.map_some']
-  exact kbytesPageOfList_toList _ _
+  have hlen : view.materialize.toList.length = image.header.pageSize := by
+    rw [Bytes.length_toList, View.materialize_length]
+    exact (Image.page?_spec image number view hv).2.2.2.2
+  exact kbytesPageOfList_toList _ _ hlen
 
 end Silmaril.Formats.Sqlite.File

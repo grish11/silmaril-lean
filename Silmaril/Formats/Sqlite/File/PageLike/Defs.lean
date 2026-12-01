@@ -2,8 +2,6 @@ module
 
 public import Silmaril.Formats.Sqlite.File.Defs
 public import Silmaril.Prelude.Pages.Defs
-import Silmaril.Formats.Sqlite.File.Thms
-import Silmaril.Formats.Sqlite.File.View.Materialize.Thms
 
 /-! # SQLite page collection via `KBytesPage` and `PageColl`
 
@@ -14,9 +12,14 @@ into the shared `KBytesPage` / `PageColl` abstraction from
 
 ## `kbytesPageOfList`
 
-Build a `KBytesPage n` from a list of exactly `n` bytes by packing them into a
-single `KBytes` leaf via `KBytes.leVal`.  The roundtrip
-`PageLike.toList (kbytesPageOfList bs hn) = bs` is proved in `PageLike.Thms`.
+Build a `KBytesPage n` from a byte list by packing the bytes into a single
+`KBytes` leaf via `KBytes.leVal`.  The function takes an explicit `n` and an
+arbitrary byte list; well-formedness (`bytes.wf = true`, `bytes.len = n`) holds
+by construction from `KBytes.leaf`.
+
+The roundtrip `PageLike.toList (kbytesPageOfList n bs) = bs` requires
+`bs.length = n` and is proved in `PageLike.Thms` (where the theorem-import
+prerequisites are available).
 
 ## `Image.toPageColl`
 
@@ -49,12 +52,14 @@ open Silmaril
 -- Building a KBytesPage from a byte list
 -- -------------------------------------------------------------------------
 
-/-- Build a `KBytesPage n` from a list of exactly `n` bytes.
+/-- Build a `KBytesPage n` from a byte list by packing the bytes into a single
+`KBytes` leaf via `KBytes.leVal`.
 
-The bytes are packed into a single `KBytes` leaf via `KBytes.leVal`.
-Roundtrip: `PageLike.toList (kbytesPageOfList bs hn) = bs`
-(proved in `Silmaril.Formats.Sqlite.File.PageLike.Thms`). -/
-def kbytesPageOfList {n : Nat} (bs : List UInt8) (_hn : bs.length = n) : KBytesPage n :=
+Well-formedness holds by construction: `KBytes.leaf n v` always has `wf = true`
+and `len = n`.  The roundtrip
+`PageLike.toList (kbytesPageOfList n bs) = bs` holds when `bs.length = n`
+and is proved in `Silmaril.Formats.Sqlite.File.PageLike.Thms`. -/
+def kbytesPageOfList (n : Nat) (bs : List UInt8) : KBytesPage n :=
   ⟨KBytes.leaf n (KBytes.leVal bs), rfl, rfl⟩
 
 -- -------------------------------------------------------------------------
@@ -66,13 +71,10 @@ def kbytesPageOfList {n : Nat} (bs : List UInt8) (_hn : bs.length = n) : KBytesP
 range; in-range pages are always `some` for a valid `Image`. -/
 def Image.pageKBytesPage? (image : Image) (number : Nat) :
     Option (KBytesPage image.header.pageSize) :=
-  match h : image.page? number with
+  match image.page? number with
   | none => none
   | some view =>
-    have hlen : view.length = image.header.pageSize :=
-      (Image.page?_spec image number view h).2.2.2.2
-    some (kbytesPageOfList view.materialize.toList (by
-      rw [Bytes.length_toList, View.materialize_length]; exact hlen))
+    some (kbytesPageOfList image.header.pageSize view.materialize.toList)
 
 /-- Convert a parsed `Image` to a `KTokens (KBytesPage image.header.pageSize)`.
 
@@ -84,13 +86,10 @@ In-range calls to `Image.page?` are always `some`; the `none` branch
 produces a zero page and is unreachable for well-formed images. -/
 def Image.toPageColl (image : Image) : KTokens (KBytesPage image.header.pageSize) :=
   KTokens.ofList ((List.range image.pageCount).map fun k =>
-    match h : image.page? (k + 1) with
+    match image.page? (k + 1) with
     | none => KBytesPage.zeros image.header.pageSize
     | some view =>
-      have hlen : view.length = image.header.pageSize :=
-        (Image.page?_spec image (k + 1) view h).2.2.2.2
-      kbytesPageOfList view.materialize.toList (by
-        rw [Bytes.length_toList, View.materialize_length]; exact hlen))
+      kbytesPageOfList image.header.pageSize view.materialize.toList)
 
 -- -------------------------------------------------------------------------
 -- Page-size configuration
