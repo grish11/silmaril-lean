@@ -32,10 +32,10 @@ theorem KBytesPage.toList_eq_bytesToList {n : Nat} (p : KBytesPage n) :
 /-- `PageLike.toList (KBytesPage.zeros n) = List.replicate n 0`. -/
 theorem KBytesPage.toList_zeros (n : Nat) :
     PageLike.toList (KBytesPage.zeros n) = List.replicate n (0 : UInt8) :=
-  KBytesPage.toList_zeros n
+  Proofs.Prelude.Pages.KBytesPage.toList_zeros n
 
 /-- `toList (set p i b) = (toList p).set i.val b`. -/
-instance : PageLike.SetToList (KBytesPage n) n :=
+instance {n : Nat} : PageLike.SetToList (KBytesPage n) n :=
   instSetToListKBytesPage
 
 /-! ## PageColl: collection theorems -/
@@ -56,7 +56,8 @@ theorem PageColl.size_ofList {n : Nat} (pages : List (KBytesPage n)) :
 @[simp]
 theorem FramedKBytes.logicalLen_frame (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n) :
     (KBytes.frame b hb n hn).logicalLen = b.len := by
-  simp only [KBytes.frame]; split_ifs <;> rfl
+  simp only [KBytes.frame]
+  by_cases htail : b.len % n = 0 <;> simp [htail]
 
 /-- Capacity bound: the logical length ≤ pages' capacity. -/
 theorem FramedKBytes.capacity_bound (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n) :
@@ -72,13 +73,31 @@ theorem FramedKBytes.size_frame (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 
   by_cases htail : b.len % n = 0
   · simp only [htail, ↓reduceDIte, KTokens.size_eq, KTokens.toList_ofList]
     rw [frameFullAux_length b hb n hn (b.len / n) 0 (by simp; exact Nat.div_mul_le_self _ _)]
-    have hmod := Nat.div_add_mod b.len n; omega
+    -- Goal: b.len / n = (b.len + n - 1) / n
+    have hmod  := Nat.div_add_mod b.len n
+    have hcomm : b.len / n * n = n * (b.len / n) := Nat.mul_comm _ _
+    have hbl   : b.len / n * n = b.len := by omega
+    symm
+    exact Nat.div_eq_of_lt_le
+      (by have h1 : (b.len / n) * n = b.len := hbl; omega)
+      (by have h1 : (b.len / n + 1) * n = b.len / n * n + n := Nat.succ_mul _ _; omega)
   · simp only [htail, ↓reduceDIte, KTokens.size_eq, KTokens.toList_ofList,
                List.length_append, List.length_singleton]
     rw [frameFullAux_length b hb n hn (b.len / n) 0 (by simp; exact Nat.div_mul_le_self _ _)]
-    have hlt : b.len % n < n := Nat.mod_lt b.len hn
-    have hmod := Nat.div_add_mod b.len n
-    omega
+    -- Goal: b.len / n + 1 = (b.len + n - 1) / n
+    have hlt   : b.len % n < n := Nat.mod_lt b.len hn
+    have hmod  := Nat.div_add_mod b.len n
+    have hcomm : b.len / n * n = n * (b.len / n) := Nat.mul_comm _ _
+    have hbmod : b.len / n * n + b.len % n = b.len := by omega
+    have hpos  : 0 < b.len % n := Nat.pos_of_ne_zero htail
+    symm
+    exact Nat.div_eq_of_lt_le
+      (by have h1 : (b.len / n + 1) * n = b.len / n * n + n := Nat.succ_mul _ _; omega)
+      (by have h1 : (b.len / n + 2) * n = b.len / n * n + n + n := by
+            have := Nat.succ_mul (b.len / n + 1) n
+            have := Nat.succ_mul (b.len / n) n
+            omega
+          omega)
 
 /-- For exact alignment (`n ∣ b.len`), the capacity equals the logical length. -/
 theorem FramedKBytes.exact_aligned (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n)
@@ -86,9 +105,12 @@ theorem FramedKBytes.exact_aligned (b : KBytes) (hb : b.wf = true) (n : Nat) (hn
     (KBytes.frame b hb n hn).pages.size * n = b.len := by
   rw [size_frame]
   obtain ⟨k, hk⟩ := hdvd
-  subst hk
+  rw [hk]
   cases k with
-  | zero => simp
+  | zero =>
+    simp only [Nat.mul_zero, Nat.zero_add]
+    have h : (n - 1) / n = 0 := Nat.div_eq_of_lt (by omega)
+    simp [h]
   | succ k =>
     have h_div : (n * (k + 1) + n - 1) / n = k + 1 := by
       apply Nat.div_eq_of_lt_le
@@ -127,7 +149,7 @@ theorem FramedKBytes.full_page_index (b : KBytes) (hb : b.wf = true) (n : Nat) (
     exact ⟨by simp [hlen]; omega, by
       rw [List.getElem_append_left (by simp [hlen]; omega)]
       rw [frameFullAux_get b hb hn (b.len / n) 0 i hi (by simp; exact Nat.div_mul_le_self _ _)
-            (by simp [hlen])]
+            (by simp [hlen]; exact hi)]
       simp⟩
 
 /-- Round-trip: joining all pages and taking the first `b.len` bytes recovers `b.toList`. -/
@@ -141,11 +163,12 @@ theorem FramedKBytes.round_trip (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 
     simp only [htail, ↓reduceDIte, KTokens.toList_ofList]
     rw [frameFullAux_join b hb n hn (b.len / n) 0 (by simp; exact Nat.div_mul_le_self _ _)]
     simp only [List.drop_zero]
-    have hmod := Nat.div_add_mod b.len n
-    have hbl  : b.len / n * n = b.len := by omega
-    have hlen : b.toList.length = b.len := KBytes.length_toList b hb
+    have hmod  := Nat.div_add_mod b.len n
+    have hcomm : b.len / n * n = n * (b.len / n) := Nat.mul_comm _ _
+    have hbl   : b.len / n * n = b.len := by omega
+    have hlen  : b.toList.length = b.len := KBytes.length_toList b hb
     rw [hbl, List.take_of_length_le (by rw [List.length_take, hlen]; omega),
-        List.take_of_length_le (by rw [hlen])]
+        List.take_of_length_le (by rw [hlen]; exact Nat.le_refl _)]
   · -- Partial last page
     simp only [htail, ↓reduceDIte, KTokens.toList_ofList]
     rw [List.map_append, List.map_singleton, List.flatten_append, List.flatten_singleton]
@@ -154,21 +177,15 @@ theorem FramedKBytes.round_trip (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 
     -- Last page: (b.slice (numFull*n) tailLen ++ zeros (n - tailLen)).toList
     have hmod  := Nat.div_add_mod b.len n
     have htlt  : b.len % n < n := Nat.mod_lt b.len hn
-    set numFull := b.len / n
-    set tailLen := b.len % n
-    have h_eq  : numFull * n + tailLen = b.len := by omega
+    have hcomm : b.len / n * n = n * (b.len / n) := Nat.mul_comm _ _
+    have h_eq  : b.len / n * n + b.len % n = b.len := by omega
     have hlen  : b.toList.length = b.len := KBytes.length_toList b hb
-    -- last page toList = (b.toList.drop (numFull*n)).take tailLen ++ replicate (n-tailLen) 0
+    -- last page toList = (b.toList.drop (b.len/n*n)).take (b.len%n) ++ replicate (n-b.len%n) 0
     rw [KBytesPage.toList_eq, KBytes.toList_append,
-        KBytes.toList_slice b (numFull * n) tailLen hb (by omega),
+        KBytes.toList_slice b (b.len / n * n) (b.len % n) hb (by omega),
         KBytes.toList_zeros]
-    -- Goal: (b.toList.take (numFull*n) ++ ((b.toList.drop (numFull*n)).take tailLen
-    --        ++ replicate (n-tailLen) 0)).take b.len = b.toList
-    -- Rearrange: A ++ (B ++ C) → (A ++ B) ++ C, then fold ← take_add
-    rw [← List.append_assoc, ← List.take_add b.toList (numFull * n) tailLen]
-    -- (b.toList.take (numFull*n + tailLen) ++ replicate ...).take b.len = b.toList
+    rw [← List.append_assoc, ← List.take_add b.toList (b.len / n * n) (b.len % n)]
     rw [h_eq, List.take_of_length_le (by rw [List.length_take, hlen]; omega)]
-    -- (b.toList ++ replicate ...).take b.len = b.toList
     rw [← hlen, List.take_left]
 
 /-- Padding zero: bytes beyond `logicalLen % n` on the last page are 0x00. -/
@@ -183,29 +200,30 @@ theorem FramedKBytes.padding_zero (b : KBytes) (hb : b.wf = true) (n : Nat) (hn 
   simp only [KBytes.frame, KTokens.toList_ofList, KTokens.size_eq, htail, ↓reduceDIte]
   have hlen : (KBytes.frameFullAux b hb n hn (b.len / n) 0).length = b.len / n :=
     frameFullAux_length b hb n hn (b.len / n) 0 (by simp; exact Nat.div_mul_le_self _ _)
-  set numFull := b.len / n
-  set tailLen := b.len % n
-  have htlt  : tailLen < n := Nat.mod_lt b.len hn
-  have h_size : (KBytes.frameFullAux b hb n hn numFull 0 ++ [_]).length = numFull + 1 := by
+  have htlt  : b.len % n < n := Nat.mod_lt b.len hn
+  have h_size : (KBytes.frameFullAux b hb n hn (b.len / n) 0 ++ [_]).length = b.len / n + 1 := by
     simp [hlen]
-  -- lastIdx = numFull: the last page is at position numFull in fullList ++ [thePage]
-  have h_lastIdx : (KTokens.ofList (KBytes.frameFullAux b hb n hn numFull 0 ++ [_])).size - 1 =
-      numFull := by
+  -- lastIdx = b.len/n: the last page is at position b.len/n in fullList ++ [thePage]
+  have h_lastIdx : (KTokens.ofList (KBytes.frameFullAux b hb n hn (b.len / n) 0 ++ [_])).size - 1 =
+      b.len / n := by
     rw [KTokens.size_eq, KTokens.toList_ofList, h_size]; omega
   refine ⟨by rw [KTokens.size_eq, KTokens.toList_ofList, h_size]; omega, ?_⟩
   rw [KTokens.toList_ofList, h_lastIdx,
       List.getElem_append_right (by simp [hlen])]
   simp only [hlen, Nat.add_sub_cancel, List.getElem_cons_zero]
-  -- lastPage.bytes = tailSl ++ KBytes.zeros (n - tailLen)
+  -- lastPage.bytes = tailSl ++ KBytes.zeros (n - b.len%n)
   rw [KBytesPage.toList_eq, KBytes.toList_append,
-      KBytes.toList_slice b (numFull * n) tailLen hb (by
-        have := Nat.div_add_mod b.len n; omega),
+      KBytes.toList_slice b (b.len / n * n) (b.len % n) hb (by
+        have hmod  := Nat.div_add_mod b.len n
+        have hcomm : b.len / n * n = n * (b.len / n) := Nat.mul_comm _ _
+        omega),
       KBytes.toList_zeros]
-  -- drop tailLen of ((b.toList.drop (numFull*n)).take tailLen ++ replicate (n-tailLen) 0)
-  have hlen_tail : ((b.toList.drop (numFull * n)).take tailLen).length = tailLen := by
+  -- drop (b.len%n) of ((b.toList.drop (b.len/n*n)).take (b.len%n) ++ replicate (n-b.len%n) 0)
+  have hlen_tail : ((b.toList.drop (b.len / n * n)).take (b.len % n)).length = b.len % n := by
     rw [List.length_take, List.length_drop]
-    have hbl := KBytes.length_toList b hb
-    have hmod := Nat.div_add_mod b.len n
+    have hbl   := KBytes.length_toList b hb
+    have hmod  := Nat.div_add_mod b.len n
+    have hcomm : b.len / n * n = n * (b.len / n) := Nat.mul_comm _ _
     rw [hbl]; omega
   rw [List.drop_append_of_le_length (by omega), List.drop_of_length_le (by omega)]
   simp
