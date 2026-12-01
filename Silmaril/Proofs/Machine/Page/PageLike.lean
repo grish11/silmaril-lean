@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Machine.Page.Thms
 public import Silmaril.Prelude.Page.Defs
+import Silmaril.Prelude.Page.Thms
 
 /-! # `PageLike` instance and proofs for compressed kernel pages
 
@@ -89,22 +90,10 @@ instance instGetSetOtherPage (h : Nat) : PageLike.GetSetOther (Page h) (2 ^ h) w
 
 /-- `toList (set p i b) = (toList p).set i.val b` for any `Page h`.
 
-Proof: same reduction as `setToList_aux` in `Prelude.Page.Thms`:
-`List.ext_getElem` reduces to pointwise equality, split on
-whether the query position equals the write position. -/
-instance instSetToListPage (h : Nat) : PageLike.SetToList (Page h) (2 ^ h) where
-  set_toList p i b := by
-    simp only [PageLike.toList]
-    apply List.ext_getElem (by simp [List.length_set])
-    intro k hk _
-    rw [List.getElem_ofFn]
-    have hk' : k < 2 ^ h := by simpa [List.length_ofFn] using hk
-    by_cases h : k = i.val
-    · subst h
-      rw [List.getElem_set_self]
-      exact get_set_same p i b
-    · rw [List.getElem_set_ne (fun heq => h heq.symm), List.getElem_ofFn]
-      exact get_set_other p i ⟨k, hk'⟩ b (fun heq => h (congrArg Fin.val heq).symm)
+Derived from `GetSetSame` and `GetSetOther` via `PageLike.instSetToListOfLaws`
+from `Silmaril.Prelude.Page.Thms`. -/
+instance instSetToListPage (h : Nat) : PageLike.SetToList (Page h) (2 ^ h) :=
+  PageLike.instSetToListOfLaws
 
 /-! ## `Page.subpage`: multi-level descent -/
 
@@ -117,15 +106,15 @@ the tree, following the bit-pattern of `i` at each level.
 **Uniform fast path**: `(.uniform b).subpage i = .uniform b` holds because
 `Page.left`/`Page.right` of a uniform page return a uniform page of the same
 byte, without splitting. -/
-def Page.subpage {h : Nat} : ∀ {k : Nat}, Page (h + k) → Fin (2 ^ k) → Page h
+def subpage {h : Nat} : ∀ {k : Nat}, Page (h + k) → Fin (2 ^ k) → Page h
   | 0,     p, _  => p
   | k + 1, p, i  =>
     if hlt : i.val < 2 ^ k then
-      p.left.subpage ⟨i.val, hlt⟩
+      subpage p.left ⟨i.val, hlt⟩
     else
       have hge  : 2 ^ k ≤ i.val     := Nat.le_of_not_lt hlt
       have hsub : i.val - 2 ^ k < 2 ^ k := sub_lt_of_right hge i.isLt
-      p.right.subpage ⟨i.val - 2 ^ k, hsub⟩
+      subpage p.right ⟨i.val - 2 ^ k, hsub⟩
 
 /-! ## Semantic round-trip -/
 
@@ -144,16 +133,16 @@ direct byte-level addressing.
 Proof: induction on `k`, using `read_left` / `read_right` at each level. -/
 theorem subpage_read {h : Nat} :
     ∀ {k : Nat} (p : Page (h + k)) (i : Fin (2 ^ k)) (j : Nat), j < 2 ^ h →
-    (p.subpage i).read j = p.read (i.val * 2 ^ h + j) := by
+    (subpage p i).read j = p.read (i.val * 2 ^ h + j) := by
   intro k
   induction k with
   | zero =>
     intro p i j _
     have : i.val = 0 := by omega
-    simp [Page.subpage, this]
+    simp [subpage, this]
   | succ k ih =>
     intro p i j hj
-    simp only [Page.subpage]
+    simp only [subpage]
     split_ifs with hlt
     · -- i.val < 2^k: descend into the left half
       -- IH: (p.left.subpage ⟨i.val, hlt⟩).read j = p.left.read (i.val * 2^h + j)
@@ -179,11 +168,11 @@ theorem subpage_read {h : Nat} :
 
 /-- A uniform page yields uniform subpages at every index. -/
 theorem subpage_uniform {h k : Nat} (b : UInt8) (i : Fin (2 ^ k)) :
-    (Page.uniform b : Page (h + k)).subpage i = .uniform b := by
+    subpage (Page.uniform b : Page (h + k)) i = .uniform b := by
   induction k with
-  | zero => simp [Page.subpage]
+  | zero => simp [subpage]
   | succ k ih =>
-    simp only [Page.subpage]
+    simp only [subpage]
     split_ifs with hlt
     · exact ih ⟨i.val, hlt⟩
     · have hge  : 2 ^ k ≤ i.val := Nat.le_of_not_lt hlt
@@ -192,7 +181,7 @@ theorem subpage_uniform {h k : Nat} (b : UInt8) (i : Fin (2 ^ k)) :
 
 /-- A uniform page has nodeCount 1; each of its subpages is also uniform (nodeCount 1). -/
 theorem subpage_nodeCount_uniform {h k : Nat} (b : UInt8) (i : Fin (2 ^ k)) :
-    (Page.subpage (Page.uniform b : Page (h + k)) i).nodeCount = 1 := by
+    (subpage (Page.uniform b : Page (h + k)) i).nodeCount = 1 := by
   rw [subpage_uniform]; rfl
 
 end Silmaril.Proofs.Machine.Page

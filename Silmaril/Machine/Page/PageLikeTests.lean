@@ -60,9 +60,9 @@ end InstanceChecks
 /-! ### 2. BytesLike adapter (named explicit adapter, no global blanket reliance)
 
 `Page.bytesLike h : BytesLike (Page h)` is built as
-`@instBytesLikePage (Page h) (2^h) (instPageLike h)` — explicit, not via
-`inferInstance`.  Valid whether or not `instBytesLikePage` retains `@[instance]`
-in the foundation. -/
+`@PageLike.pageBytesLike (Page h) (2^h) (instPageLike h)` — explicit, not via
+`inferInstance`.  Valid whether or not a blanket `BytesLike` instance exists in
+the foundation; the adapter chain is explicit. -/
 
 section BytesLikeChecks
 
@@ -70,8 +70,8 @@ section BytesLikeChecks
 example : BytesLike Page4K := Page.bytesLike 12
 
 /-- Linkage check: `Page.bytesLike 12` is definitionally equal to threading
-`instBytesLikePage` through `instPageLike 12`.  Documents the exact adapter chain. -/
-example : Page.bytesLike 12 = @instBytesLikePage Page4K 4096 (instPageLike 12) := rfl
+`PageLike.pageBytesLike` through `instPageLike 12`.  Documents the exact adapter chain. -/
+example : Page.bytesLike 12 = @PageLike.pageBytesLike Page4K (2 ^ 12) (instPageLike 12) := rfl
 
 /-- A uniform `Page4K` has a 4096-byte `toList` length. -/
 example : (toList (Page.zero : Page4K)).length = 4096 := length_toList _

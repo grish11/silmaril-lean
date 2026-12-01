@@ -39,10 +39,10 @@ Proofs use `read_update_eq` / `read_update_ne` from `Machine.Page.Thms`.
 ## Named `BytesLike` adapter (explicit, no global blanket reliance)
 
 `Page.bytesLike h : BytesLike (Page h)` is a named function that explicitly
-threads `instPageLike h` through `instBytesLikePage`:
+threads `instPageLike h` through `PageLike.pageBytesLike`:
 
 ```
-Page.bytesLike h = @instBytesLikePage (Page h) (2^h) (instPageLike h)
+Page.bytesLike h = @PageLike.pageBytesLike (Page h) (2^h) (instPageLike h)
 ```
 
 This is **not** a registered global `@[instance]`.  Callers that need
@@ -52,9 +52,8 @@ This is **not** a registered global `@[instance]`.  Callers that need
 local instance : BytesLike (Page h) := Page.bytesLike h
 ```
 
-or pass the term explicitly.  It works whether or not `instBytesLikePage` retains
-its global `@[instance]` attribute in the foundation — the adapter chain is
-explicit, not inferred.
+or pass the term explicitly.  The adapter chain is explicit and does not depend
+on any blanket `BytesLike P` instance in the foundation.
 
 Denotation: its `toByteList p = PageLike.toList p = List.ofFn (get p)`, built
 lazily — `get` (= `readFin`) on a uniform page is O(1); on a branch page it
@@ -116,12 +115,12 @@ open Silmaril.Proofs.Machine.Page
 /-- Extract the `i`-th subpage of height `h` from `p : Page (h + k)`.
 Navigates `k` levels, following the bit-pattern of `i`.
 
-See `Silmaril.Proofs.Machine.Page.Page.subpage` for the implementation
+See `Silmaril.Proofs.Machine.Page.subpage` for the implementation
 and `subpage_read` for the semantic round-trip theorem.
 
 **Uniform fast path**: `(.uniform b).subpage i = .uniform b`. -/
 def Page.subpage {h k : Nat} (p : Page (h + k)) (i : Fin (2 ^ k)) : Page h :=
-  Silmaril.Proofs.Machine.Page.Page.subpage p i
+  Silmaril.Proofs.Machine.Page.subpage p i
 
 /-! ## Re-export: semantic round-trip -/
 
@@ -148,17 +147,17 @@ theorem subpage_nodeCount_uniform {h k : Nat} (b : UInt8) (i : Fin (2 ^ k)) :
 
 **Adapter chain** (explicit):
 ```
-Page.bytesLike h = @instBytesLikePage (Page h) (2^h) (instPageLike h)
+Page.bytesLike h = @PageLike.pageBytesLike (Page h) (2^h) (instPageLike h)
 ```
 
-Not a registered global `@[instance]`.  Works whether or not the foundation
-retains `@[instance]` on `instBytesLikePage`; the linkage is explicit.
+Not a registered global `@[instance]`.  Built via `PageLike.pageBytesLike` from
+`Silmaril.Prelude.Page.BytesLikeAdapter`, which requires only `[PageLike P n]`.
 
 To bring it into scope locally:
 ```lean
 local instance : BytesLike (Page h) := Page.bytesLike h
 ``` -/
 def Page.bytesLike (h : Nat) : BytesLike (Page h) :=
-  @instBytesLikePage (Page h) (2 ^ h) (instPageLike h)
+  @PageLike.pageBytesLike (Page h) (2 ^ h) (instPageLike h)
 
 end Silmaril.Machine.Page
