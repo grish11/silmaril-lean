@@ -37,9 +37,9 @@ The producer uses the landed left-balanced `KBytes.ofChunks` layout with binary 
 64 levels of internal nodes. For a node starting at `start`, the child boundary is
 `start + left.len`, and the right child ends at
 `start + node.len`. Well-formed caches make these child extents consecutive and exhaustive.
-The producer checks the advertised equations against this tree. A leaf-width bound on
-exponentiation applies locally to each generated proof. The command materializes only the
-requested block and window values, so a long selected window can still have a large result.
+The producer checks the advertised equations by kernel conversion against this tree. The command
+materializes only the requested block and window values, so a long selected window can still have
+a large result.
 
 A PageLike adapter can apply a format's page-size, alignment and tail checks to a selected block
 or window before constructing a page. A page-map adapter can carry an independent mapped extent,

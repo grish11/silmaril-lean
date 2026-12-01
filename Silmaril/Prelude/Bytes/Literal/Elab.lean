@@ -54,23 +54,20 @@ private meta def treeTerm : KBytes → CommandElabM (TSyntax `term)
   | .node n left right => do
     `(KBytes.node $(natTerm n) $(← treeTerm left) $(← treeTerm right))
 
-private meta def Selection.lhs (root : Ident) : Selection → CommandElabM (TSyntax `term)
-  | .block index => `(block? $root $(natTerm index))
-  | .window start stop => `(window? $root $(natTerm start) $(natTerm stop))
-
 private meta def emitSelection (root : Name) (selection : Selection) (name : Name)
-    (value : KBytes) (leafBits : Nat) : CommandElabM Unit := do
+    (value : KBytes) : CommandElabM Unit := do
   let ns ← getCurrNamespace
-  let equation := name.appendAfter "_eq"
-  let partId := mkIdent name
-  let lhs ← selection.lhs (mkCIdent root)
-  let threshold : TSyntax `num := ⟨Syntax.mkNumLit (toString (max 256 leafBits))⟩
-  elabCommand (← `(@[expose] public def $partId : KBytes := $(← treeTerm value)))
-  elabCommand (← `(set_option Elab.async false in
-    set_option exponentiation.threshold $threshold:num in
-    public theorem $(mkIdent equation) : $lhs = some $(mkCIdent (ns ++ name)) := by rfl))
+  elabCommand (← `(@[expose] public def $(mkIdent name) : KBytes := $(← treeTerm value)))
   unless ← MonadLog.hasErrors do
-    liftCoreM <| SliceCert.register (selection.key root) (ns ++ equation)
+    let key := selection.key root
+    let theoremName := ns ++ name.appendAfter "_eq"
+    let (type, proof) ← liftTermElabM do
+      let rhs ← Meta.mkAppM ``Option.some #[mkConst (ns ++ name)]
+      return (← Meta.mkEq key.lhs rhs, ← Meta.mkEqRefl rhs)
+    -- Check conversion in the kernel, synchronously, before the index can contain the equation.
+    liftCoreM <| withExporting <| withOptions (Elab.async.set · false) do
+      addDecl (.thmDecl { name := theoremName, levelParams := [], type, value := proof })
+      SliceCert.register key theoremName
 
 private meta def emit (id : Ident) (width size : Nat) (chunks : List Nat)
     (selections : Array Selection) : CommandElabM Unit := do
@@ -111,7 +108,7 @@ private meta def emit (id : Ident) (width size : Nat) (chunks : List Nat)
       ⟨$(← treeTerm tree), $(natTerm width), by decide, rfl⟩))
     for (selection, name, value) in parts do
       if ← MonadLog.hasErrors then break
-      emitSelection root selection name value (8 * min width size)
+      emitSelection root selection name value
     if ← MonadLog.hasErrors then setEnv env
   catch ex =>
     setEnv env
