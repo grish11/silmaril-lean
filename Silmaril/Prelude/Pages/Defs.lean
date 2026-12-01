@@ -129,10 +129,14 @@ def frame (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n) : FramedKBytes 
     ⟨KTokens.ofList fullList, b.len,
      by
        rw [KTokens.size_eq, KTokens.toList_ofList, h_full_len]
-       -- omega needs rfl witnesses: let-bindings are opaque atoms without them
-       have hnum : numFull = b.len / n := rfl
-       have htl  : tailLen = b.len % n := rfl
-       have heq  := Nat.div_add_mod b.len n
+       -- Goal: b.len ≤ numFull * n.
+       -- omega treats every product as an opaque atom; build an explicit linear
+       -- chain so that numFull*n, b.len/n*n, and n*(b.len/n) all meet.
+       have hkey : numFull * n + tailLen = b.len := by
+         show b.len / n * n + b.len % n = b.len
+         have hcomm : b.len / n * n = n * (b.len / n) := Nat.mul_comm _ _
+         have heq   := Nat.div_add_mod b.len n
+         omega
        omega⟩
   else
     -- Partial last page: `tailLen` real bytes followed by `n - tailLen` zero bytes.
@@ -154,11 +158,15 @@ def frame (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n) : FramedKBytes 
      by
        rw [KTokens.size_eq, KTokens.toList_ofList, List.length_append, List.length_singleton,
            h_full_len]
-       -- omega needs rfl witnesses: let-bindings are opaque atoms without them
-       have hnum  : numFull = b.len / n := rfl
-       have h_suc := Nat.succ_mul numFull n
-       have heq   := Nat.div_add_mod b.len n
-       have hlt   := Nat.mod_lt b.len hn
+       -- Goal: b.len ≤ (numFull + 1) * n.
+       -- Build an explicit linear chain through all product atoms.
+       have hkey : numFull * n + tailLen = b.len := by
+         show b.len / n * n + b.len % n = b.len
+         have hcomm : b.len / n * n = n * (b.len / n) := Nat.mul_comm _ _
+         have heq   := Nat.div_add_mod b.len n
+         omega
+       have h_suc : (numFull + 1) * n = numFull * n + n := Nat.succ_mul numFull n
+       have hlt   : tailLen < n := Nat.mod_lt b.len hn
        omega⟩
 
 end KBytes
