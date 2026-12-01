@@ -20,9 +20,15 @@ example : (sample.block? 4).map KBytes.len = some 2 := by
 example : sample.window? 4 8 = some (.leaf 4 0x08070605) :=
   byte_cert% sample window 4 to 8
 
+example : 7 + (11 - 7) ≤ sample.bytes.len :=
+  sample.len_eq.symm ▸ (by decide : 7 + (11 - 7) ≤ 18)
+
 example : (sample.window? 7 11).bind (fun bytes => bytes.readLE 1 2) = some 0x0a09 := by
   fail_if_success rw [byte_cert% sample window 4 to 8]
   rw [byte_cert% sample window 7 to 11]
+  change sample_7_to_11.readLE 1 2 = _
+  have fits : 1 + 2 ≤ sample_7_to_11.len := by decide
+  rw [KBytes.readLE, ite_eq_left fits]
   rfl
 
 example : (sample.window? 18 18).map KBytes.len = some 0 := by
@@ -48,11 +54,13 @@ example : sample.window? 1 3 = some sample_4_to_8 := byte_cert% sample window 1 
 
 namespace Other
 
-kbytes_literal sample block_size 2 size 3 chunks [0x2211, 0x33] blocks [1] windows []
+kbytes_def sampleBytes of_chunks 2 3 [0x2211, 0x33]
+kbytes_literal sample of_kbytes sampleBytes blocks [1] windows []
 
 example : sample.block? 1 = some (.leaf 1 0x33) := byte_cert% sample block 1
 
-kbytes_literal wide block_size 64 size 65 chunks [0xab283741, 0x3e] blocks [0] windows []
+kbytes_def wideBytes of_chunks 64 65 [0xab283741, 0x3e]
+kbytes_literal wide of_kbytes wideBytes blocks [0] windows []
 
 example : (wide.block? 0).map KBytes.len = some 64 := by
   rw [byte_cert% wide block 0]
@@ -70,23 +78,29 @@ run_cmd do
   Lean.Elab.Command.liftCoreM <| SliceCert.register
     ⟨``sample, ``Literal.block?, #[Lean.mkNatLit 1]⟩ ``sample_1_eq
 
-/-- error: kbytes_literal: selection `Silmaril.Data.KBytesLiteral.Examples.Other.bad_1_to_3` is outside the logical bounds -/
+/-- error: kbytes_literal: selection `Silmaril.Data.KBytesLiteral.Examples.Other.bad_2_to_4` is outside the logical bounds -/
 #guard_msgs in
-kbytes_literal bad block_size 2 size 2 chunks [0x2211] blocks [] windows [(1, 3)]
+kbytes_literal bad of_kbytes sampleBytes blocks [] windows [(2, 4)]
 
 /-- error: kbytes_literal: declaration name collision `Silmaril.Data.KBytesLiteral.Examples.Other.duplicate_0` -/
 #guard_msgs in
-kbytes_literal duplicate block_size 2 size 2 chunks [0x2211] blocks [0, 0] windows []
+kbytes_literal duplicate of_kbytes sampleBytes blocks [0, 0] windows []
 
 private def occupied_0 : Nat := 0
 
 /-- error: kbytes_literal: declaration name collision `Silmaril.Data.KBytesLiteral.Examples.Other.occupied_0` -/
 #guard_msgs in
-kbytes_literal occupied block_size 2 size 2 chunks [0x2211] blocks [0] windows []
+kbytes_literal occupied of_kbytes sampleBytes blocks [0] windows []
+
+kbytes_def paddedBytes of_chunks 2 3 [0x2211, 0x4433]
 
 /-- error: kbytes_literal: chunk 1 exceeds its 1 logical bytes -/
 #guard_msgs in
-kbytes_literal padded block_size 2 size 3 chunks [0x2211, 0x4433] blocks [] windows []
+kbytes_literal padded of_kbytes paddedBytes blocks [] windows []
+
+/-- error: kbytes_literal: `Silmaril.Data.KBytesLiteral.Examples.Other.sample` must be a kbytes_def source with an eq_ofChunks theorem -/
+#guard_msgs (whitespace := lax) in
+kbytes_literal wrapped of_kbytes sample blocks [] windows []
 
 end Other
 end Silmaril.Data.KBytesLiteral.Examples

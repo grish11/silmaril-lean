@@ -1,20 +1,22 @@
 module
 
-public import Silmaril.Prelude.Bytes.Literal.Defs
+public import Silmaril.Prelude.Bytes.Elab.Defs
+public import Silmaril.Prelude.Bytes.Literal.Thms
 public meta import Silmaril.Prelude.Bytes.Literal.Defs
 public meta import Silmaril.Prelude.SliceCert.Defs
 public meta import Lean.Elab.Command
+meta import Lean.OriginalConstKind
 
 namespace Silmaril.KBytes.Literal
 
-open Lean Elab Command Term
+open Lean Lean.Elab Lean.Elab.Command Lean.Elab.Term
 
 declare_syntax_cat kbytesWindow
 syntax "(" num "," num ")" : kbytesWindow
 
-/-- Emit a literal and just the requested block and byte-window equations. The chunk literals
-are packed little-endian. The root identifier is relative to the enclosing namespace. -/
-syntax "kbytes_literal " ident &" block_size " num &" size " num &" chunks " "[" num,* "]"
+/-- Give an existing `kbytes_def` source an opaque view with named block and byte-window
+equations. The view identifier is relative to the enclosing namespace. -/
+syntax "kbytes_literal " ident &" of_kbytes " ident
   &" blocks " "[" num,* "]" &" windows " "[" kbytesWindow,* "]" : command
 
 /-- Obtain the registered proof of a block selection. -/
@@ -39,6 +41,33 @@ private meta def Selection.get (source : Literal) : Selection → Option KBytes
   | .block index => source.block? index
   | .window start stop => source.window? start stop
 
+private meta structure Source where
+  name : Name
+  width : Nat
+  size : Nat
+  chunks : Array Nat
+
+private meta def readSource (id : Ident) : CoreM Source := do
+  let name ← realizeGlobalConstNoOverloadWithInfo id
+  let expected := m!"kbytes_literal: `{name}` must be a kbytes_def source with an eq_ofChunks theorem"
+  let env ← getEnv
+  let eqName := name ++ `eq_ofChunks
+  let some info := env.find? eqName
+    | throwErrorAt id expected
+  unless wasOriginallyTheorem env eqName do throwErrorAt id expected
+  let some (_, lhs, rhs) := info.type.eq?
+    | throwErrorAt id expected
+  let some (width, size, chunks) := rhs.app3? ``KBytes.ofChunks
+    | throwErrorAt id expected
+  unless lhs.isConstOf name && chunks.isConstOf (name ++ `chunks) do
+    throwErrorAt id expected
+  let (some width, some size) := (width.rawNatLit? <|> width.nat?, size.rawNatLit? <|> size.nat?)
+    | throwErrorAt id expected
+  let chunksDef ← getConstInfoDefn (name ++ `chunks)
+  let some chunks := KBytes.Elab.natLits? chunksDef.value
+    | throwErrorAt id "kbytes_literal: `{name}.chunks` must contain natural-number literals"
+  return ⟨name, width, size, chunks⟩
+
 private meta def certTerm (root : Syntax) (selection : Selection) : TermElabM Expr := do
   let rootName ← realizeGlobalConstNoOverloadWithInfo root
   SliceCert.proof (selection.key rootName)
@@ -54,7 +83,18 @@ private meta def treeTerm : KBytes → CommandElabM (TSyntax `term)
   | .node n left right => do
     `(KBytes.node $(natTerm n) $(← treeTerm left) $(← treeTerm right))
 
-private meta def emitSelection (root : Name) (selection : Selection) (name : Name)
+private meta def selectionProof (root : Name) (size : Nat) (result rhs : Expr) :
+    Selection → MetaM Expr
+  | .block _ => Meta.mkEqRefl rhs
+  | .window start stop => do
+    let checked ← Meta.mkEqRefl (mkConst ``Bool.true)
+    let le (a b : Nat) := mkApp3 (mkConst ``Nat.le_of_ble_eq_true) (mkNatLit a) (mkNatLit b) checked
+    let order := le start stop
+    let fits := le (start + (stop - start)) size
+    return mkAppN (mkConst ``window?_of_slice) #[mkConst root, mkNatLit start, mkNatLit stop,
+      mkNatLit size, result, mkConst (root ++ `len_eq), order, fits, ← Meta.mkEqRefl result]
+
+private meta def emitSelection (root : Name) (size : Nat) (selection : Selection) (name : Name)
     (value : KBytes) : CommandElabM Unit := do
   let ns ← getCurrNamespace
   elabCommand (← `(@[expose] public def $(mkIdent name) : KBytes := $(← treeTerm value)))
@@ -62,33 +102,36 @@ private meta def emitSelection (root : Name) (selection : Selection) (name : Nam
     let key := selection.key root
     let theoremName := ns ++ name.appendAfter "_eq"
     let (type, proof) ← liftTermElabM do
-      let rhs ← Meta.mkAppM ``Option.some #[mkConst (ns ++ name)]
-      return (← Meta.mkEq key.lhs rhs, ← Meta.mkEqRefl rhs)
+      let result := Lean.mkConst (ns ++ name)
+      let rhs ← Meta.mkAppM ``Option.some #[result]
+      return (← Meta.mkEq key.lhs rhs, ← selectionProof root size result rhs selection)
     -- Check conversion in the kernel, synchronously, before the index can contain the equation.
-    liftCoreM <| withExporting <| withOptions (Elab.async.set · false) do
-      addDecl (.thmDecl { name := theoremName, levelParams := [], type, value := proof })
+    liftCoreM do
+      KBytes.Elab.addThm theoremName type proof
       SliceCert.register key theoremName
 
-private meta def emit (id : Ident) (width size : Nat) (chunks : List Nat)
+private meta def emit (id : Ident) (sourceId : Ident)
     (selections : Array Selection) : CommandElabM Unit := do
   let .str .anonymous base := id.getId
     | throwErrorAt id "kbytes_literal requires a simple identifier in the current namespace"
-  unless width > 0 do throwErrorAt id "kbytes_literal: block size must be positive"
-  unless chunks.length == (size + width - 1) / width do
+  let ⟨sourceName, width, size, chunks⟩ ← liftCoreM <| readSource sourceId
+  unless width > 0 do throwErrorAt sourceId "kbytes_literal: block size must be positive"
+  unless chunks.size == (size + width - 1) / width do
     throwErrorAt id "kbytes_literal: wrong chunk count for {size} bytes with block size {width}"
   -- The landed constructor has 64 binary levels before its chain fallback.
-  unless chunks.length ≤ 2 ^ 64 do throwErrorAt id "kbytes_literal: too many blocks for the balanced tree"
-  for (val, i) in chunks.zipIdx do
+  unless chunks.size ≤ 2 ^ 64 do throwErrorAt id "kbytes_literal: too many blocks for the balanced tree"
+  for (val, i) in chunks.toList.zipIdx do
     let logicalWidth := min width (size - i * width)
     unless val == 0 || val.log2 / 8 < logicalWidth do
       throwErrorAt id "kbytes_literal: chunk {i} exceeds its {logicalWidth} logical bytes"
-  let tree := KBytes.ofChunks width size chunks
+  -- Compute the selected values in elaboration. The emitted view points to the landed source.
+  let tree := KBytes.ofChunks width size chunks.toList
   let some source := ofKBytes? tree width
     | throwErrorAt id "kbytes_literal: malformed KBytes tree"
   unless tree.len == size do throwErrorAt id "kbytes_literal: incorrect tree length"
   let ns ← getCurrNamespace
   let root := ns ++ id.getId
-  let mut names := #[id.getId]
+  let mut names := #[id.getId, id.getId ++ `len_eq]
   let mut parts := #[]
   for selection in selections do
     let name := Name.mkSimple (base ++ selection.suffix)
@@ -104,23 +147,28 @@ private meta def emit (id : Ident) (width size : Nat) (chunks : List Nat)
       throwErrorAt id "kbytes_literal: declaration name collision `{qualified}`"
     seen := seen.insert qualified
   try
-    elabCommand (← `(public def $id : Literal :=
-      ⟨$(← treeTerm tree), $(natTerm width), by decide, rfl⟩))
-    for (selection, name, value) in parts do
-      if ← MonadLog.hasErrors then break
-      emitSelection root selection name value
+    elabCommand (← `(public noncomputable def $id : Literal :=
+      ⟨$(mkCIdent sourceName), $(natTerm width), by decide, $(mkCIdent (sourceName ++ `wf_true))⟩))
+    unless ← MonadLog.hasErrors do
+      let bytes := mkApp (mkConst ``Literal.bytes) (mkConst root)
+      let len := mkApp (mkConst ``KBytes.len) bytes
+      liftCoreM <| KBytes.Elab.addThm (root ++ `len_eq)
+        (KBytes.Elab.eqExpr (mkConst ``Nat) len (mkNatLit size)) (mkConst (sourceName ++ `len_eq))
+      for (selection, name, value) in parts do
+        if ← MonadLog.hasErrors then break
+        emitSelection root size selection name value
     if ← MonadLog.hasErrors then setEnv env
   catch ex =>
     setEnv env
     throw ex
 
 elab_rules : command
-  | `(kbytes_literal $id block_size $width size $size chunks [$chunks,*]
+  | `(kbytes_literal $id of_kbytes $source
         blocks [$blocks,*] windows [$windows,*]) => do
     let ranges ← windows.getElems.mapM fun stx => match stx with
       | `(kbytesWindow| ($start, $stop)) => pure (Selection.window start.getNat stop.getNat)
       | _ => throwUnsupportedSyntax
     let selections := blocks.getElems.map (fun n => Selection.block n.getNat) ++ ranges
-    emit id width.getNat size.getNat (chunks.getElems.toList.map (·.getNat)) selections
+    emit id source selections
 
 end Silmaril.KBytes.Literal

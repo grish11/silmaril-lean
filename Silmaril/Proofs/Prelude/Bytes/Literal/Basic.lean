@@ -11,6 +11,17 @@ namespace Silmaril.Proofs.Prelude.Bytes.Literal
 
 open Silmaril.KBytes
 
+theorem window_of_slice {source : Literal} {start stop size : Nat} {result : KBytes}
+    (size_eq : source.bytes.len = size) (ordered : start ≤ stop)
+    (fits : start + (stop - start) ≤ size)
+    (slice_eq : source.bytes.slice start (stop - start) = result) :
+    source.window? start stop = some result := by
+  have bounded : start + (stop - start) ≤ source.bytes.len := size_eq.symm ▸ fits
+  let span : Span.Absolute := ⟨start, stop - start⟩
+  have sliced : source.bytes.sliceSpan? span = some result :=
+    sliceSpan?_eq_some_iff.mpr ⟨bounded, slice_eq.symm⟩
+  simpa [Literal.window?, Span.Absolute.ofBounds, ordered, span] using sliced
+
 theorem window_spec {source : Literal} {start stop : Nat} {result : KBytes}
     (h : source.window? start stop = some result) :
     start ≤ stop ∧ stop ≤ source.bytes.len ∧ result.wf = true ∧

@@ -4,15 +4,20 @@ Import `Silmaril.Prelude.Bytes.Literal.Elab` publicly in the producer.
 
 ```lean
 namespace Demo
-kbytes_literal bytes block_size 4 size 18
-  chunks [0x04030201, 0x08070605, 0x0c0b0a09, 0x100f0e0d, 0x1211]
+kbytes_def raw of_chunks 4 18 [0x04030201, 0x08070605, 0x0c0b0a09, 0x100f0e0d, 0x1211]
+kbytes_literal bytes of_kbytes raw
   blocks [3, 4] windows [(4, 8), (7, 11)]
 end Demo
 ```
 
-The declaration `Demo.bytes` exports its type and keeps its body inside the producer. The command
-emits `Demo.bytes_3`, `Demo.bytes_4`, `Demo.bytes_4_to_8` and `Demo.bytes_7_to_11`, each with a
-checked `_eq` theorem. A consumer can use those names directly or resolve a certificate with
+`kbytes_def` produces the source and its proofs. The view command reads `raw.eq_ofChunks` for
+the chunk width, logical size and chunk declaration. Its body points at `raw` and carries
+`raw.wf_true`. It exports `Demo.bytes.len_eq` from `raw.len_eq` while keeping the view body
+inside the producer. `kbytes_def` also supports file input subject to its documented build-input
+tracking requirements. [Landed producer](../../Silmaril/Prelude/Bytes/Elab/Defs.lean)
+
+The view command emits `Demo.bytes_3`, `Demo.bytes_4`, `Demo.bytes_4_to_8` and `Demo.bytes_7_to_11`,
+each with a checked `_eq` theorem. A consumer can use those names directly or resolve a certificate with
 `byte_cert% Demo.bytes block 3` or `rw [byte_cert% Demo.bytes window 7 to 11]`. Rewrite uses Lean's
 ordinary matching and propagates its errors. Registration adds no `simp` rules. See the two-module
 [producer](../../Silmaril/Data/KBytesLiteral/Producer.lean) and
@@ -24,7 +29,9 @@ Windows use checked, zero-based, half-open raw byte offsets `[start, stop)`. A r
 an endpoint past the logical size returns `none`. An empty window at the end succeeds. Block
 indices count fixed-width blocks. Their starts are `index * blockSize`, and the last block ends
 at the logical byte size if it is short. Byte offsets, block or page indices, and decoded units
-are distinct coordinates. See [the byte convention](../conventions/bytes.md#42-bounds-and-checked-slicing-never-silently-clamp).
+are distinct coordinates. For `[off, off + len)`, prove `off + len ≤ source.len` before using
+`KBytes.slice` or a bounded read. `Literal.window?_of_slice` transports the numerical bound
+through the source length equation. [Byte convention](../conventions/bytes.md#42-bounds-and-checked-slicing-never-silently-clamp)
 
 The literal's dense extent is `[0, bytes.len)`. A short final block carries exactly the remaining
 logical bytes. The producer checks the chunk count and rejects packed values with digits past
@@ -33,18 +40,32 @@ validates a positive block size and all cached lengths. A `Literal` carries thos
 selection checks its bounds and can use the caches directly. `Literal.window?_spec` gives the
 selected bytes, their length and well-formedness.
 
-The producer uses the landed left-balanced `KBytes.ofChunks` layout with binary fanout and up to
-64 levels of internal nodes. For a node starting at `start`, the child boundary is
-`start + left.len`, and the right child ends at
-`start + node.len`. Well-formed caches make these child extents consecutive and exhaustive.
-The producer checks the advertised equations by kernel conversion against this tree. The command
-materializes only the requested block and window values, so a long selected window can still have
-a large result.
+The view uses the landed left-balanced layout with binary fanout and up to 64 levels of
+internal nodes. For a node starting at `start`, the child boundary is `start + left.len`, and
+the right child ends at `start + node.len`. Well-formed caches make these child extents consecutive
+and exhaustive. Elaboration computes candidate selections using `KBytes.ofChunks` and checked
+slicing. The kernel checks each advertised equation against `raw`. The emitted values are the
+requested blocks and windows, so a long selected window can still have a large result.
 
-A PageLike adapter can apply a format's page-size, alignment and tail checks to a selected block
-or window before constructing a page. A page-map adapter can carry an independent mapped extent,
-padding or hole policy and translate page addresses to checked logical byte windows. The pilot uses
-landed KBytes and leaves those policies to the adapters.
+## Page-storage handoff
+
+The proposed `PageLike P n` provides `Fin n`-indexed `get` and `set`. An adapter can use a checked
+logical-byte window as input to a page after enforcing the format's width and alignment. The
+proposed dense `PageColl.get?` uses zero-based page indices and is present exactly below the page
+count. Its framing needs a logical length distinct from page capacity, with any zero padding in
+the final page handled explicitly. These interfaces remain open.
+[PageLike #6714](https://github.com/hiloopai/silmaril-lean/pull/6714) ·
+[Adapter #6734](https://github.com/hiloopai/silmaril-lean/pull/6734) ·
+[Dense PageColl #6720](https://github.com/hiloopai/silmaril-lean/pull/6720)
+
+For a sparse page map, landed `SparseTree.Layout.lookup` distinguishes `pastEnd`, `vacant`, and
+`occupied`, including an occupied zero value. `FilledLayout` supplies a default for vacancies.
+[SparseTree layout #6716](https://github.com/hiloopai/silmaril-lean/pull/6716)
+
+The open SQLite integration maps zero-based index `j` to page number `j + 1`, uses an explicit
+page width from the file header, and requires full pages without frame tails or holes. Its
+format adapter belongs downstream of the proposed page interfaces.
+[SQLite #6727](https://github.com/hiloopai/silmaril-lean/pull/6727)
 
 ## Registration hook
 
@@ -58,8 +79,9 @@ A producer that already emits named equations can call the same hook. For exampl
 producer can supply its own operation and the canonical term of its own typed path, with index
 and key arguments preserved by the path constructors. Each producer chooses its result type and
 equation right side. The pilot supports closed, monomorphic equations with the root as the first
-argument. The producer accepts inline numeric chunks. File input and shared declarations for
-overlapping large selections are follow-up work.
+argument. Shared declarations for overlapping large selections are follow-up work. The measured
+text benchmark informs the benchmark design for separating producer and consumer costs.
+[Benchmark design #6700](https://github.com/hiloopai/silmaril-lean/pull/6700)
 
 ```sh
 lake build --wfail +Silmaril.Data.KBytesLiteral.Tests
