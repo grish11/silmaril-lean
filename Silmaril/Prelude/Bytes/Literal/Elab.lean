@@ -59,13 +59,15 @@ private meta def Selection.lhs (root : Ident) : Selection → CommandElabM (TSyn
   | .window start stop => `(window? $root $(natTerm start) $(natTerm stop))
 
 private meta def emitSelection (root : Name) (selection : Selection) (name : Name)
-    (value : KBytes) : CommandElabM Unit := do
+    (value : KBytes) (leafBits : Nat) : CommandElabM Unit := do
   let ns ← getCurrNamespace
   let equation := name.appendAfter "_eq"
   let partId := mkIdent name
   let lhs ← selection.lhs (mkCIdent root)
+  let threshold : TSyntax `num := ⟨Syntax.mkNumLit (toString (max 256 leafBits))⟩
   elabCommand (← `(@[expose] public def $partId : KBytes := $(← treeTerm value)))
   elabCommand (← `(set_option Elab.async false in
+    set_option exponentiation.threshold $threshold:num in
     public theorem $(mkIdent equation) : $lhs = some $(mkCIdent (ns ++ name)) := by rfl))
   unless ← MonadLog.hasErrors do
     liftCoreM <| SliceCert.register (selection.key root) (ns ++ equation)
@@ -77,6 +79,8 @@ private meta def emit (id : Ident) (width size : Nat) (chunks : List Nat)
   unless width > 0 do throwErrorAt id "kbytes_literal: block size must be positive"
   unless chunks.length == (size + width - 1) / width do
     throwErrorAt id "kbytes_literal: wrong chunk count for {size} bytes with block size {width}"
+  -- The landed constructor has 64 binary levels before its chain fallback.
+  unless chunks.length ≤ 2 ^ 64 do throwErrorAt id "kbytes_literal: too many blocks for the balanced tree"
   for (val, i) in chunks.zipIdx do
     let logicalWidth := min width (size - i * width)
     unless val == 0 || val.log2 / 8 < logicalWidth do
@@ -107,7 +111,7 @@ private meta def emit (id : Ident) (width size : Nat) (chunks : List Nat)
       ⟨$(← treeTerm tree), $(natTerm width), by decide, rfl⟩))
     for (selection, name, value) in parts do
       if ← MonadLog.hasErrors then break
-      emitSelection root selection name value
+      emitSelection root selection name value (8 * min width size)
     if ← MonadLog.hasErrors then setEnv env
   catch ex =>
     setEnv env

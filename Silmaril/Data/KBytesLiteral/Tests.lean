@@ -52,6 +52,12 @@ kbytes_literal sample block_size 2 size 3 chunks [0x2211, 0x33] blocks [1] windo
 
 example : sample.block? 1 = some (.leaf 1 0x33) := byte_cert% sample block 1
 
+kbytes_literal wide block_size 64 size 65 chunks [0xab283741, 0x3e] blocks [0] windows []
+
+example : (wide.block? 0).map KBytes.len = some 64 := by
+  rw [byte_cert% wide block 0]
+  rfl
+
 /-- error: slice certificate `Silmaril.Data.KBytesLiteral.Examples.Other.sample_1_eq` must be an equation with left side sample.block? 0 -/
 #guard_msgs (whitespace := lax) in
 run_cmd do
