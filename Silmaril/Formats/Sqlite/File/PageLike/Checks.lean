@@ -270,13 +270,12 @@ example (image : Image) (h : image.header.pageSize = 4096)
     (image.toPageColl.toList[0]'(by
         have := Image.toPageColl_size image
         have hk : 0 < image.pageCount := by
-          have := (Image.page?_spec image 1 view hv).1; omega
+          have := (Image.page?_spec image 1 view hv).2.1; omega
         rw [KTokens.size_eq]; simp [this, hk])).toList =
       view.materialize.toList := by
   obtain ⟨_, hlist⟩ := Image.toPageColl_get_toList image 0 (by
-    have := (Image.page?_spec image 1 view hv).1; omega) view hv
-  convert hlist using 2
-  simp [KTokens.size_eq, Image.toPageColl_size]
+    have := (Image.page?_spec image 1 view hv).2.1; omega) view hv
+  exact hlist
 
 -- -------------------------------------------------------------------------
 -- Axiom audits
