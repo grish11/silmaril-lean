@@ -56,11 +56,11 @@ universe u
 `P h` has a `PageLike (P h) (2^h)` instance, so `P h` represents exactly
 `2^h` bytes.
 
-This is a `Prop`-valued class — it records a family of instances without
-adding any run-time data. Use `pageFamily_inst` or the automatically derived
-instance `pageFamily_inst P h` to retrieve the `PageLike` instance for a
-specific height. -/
-class PageFamily (P : Nat → Type u) : Prop where
+The class is in `Type (u + 1)` because it carries a family of `PageLike`
+instances, which are themselves in `Type`.  Use `pageFamily_inst` or the
+automatically derived instance `pageFamily_inst P h` to retrieve the
+`PageLike` instance for a specific height. -/
+class PageFamily (P : Nat → Type u) : Type (u + 1) where
   inst : ∀ h, PageLike (P h) (2^h)
 
 /-- Retrieve the `PageLike (P h) (2^h)` instance from a `PageFamily P`. -/
