@@ -58,8 +58,12 @@ instance instPageCollPageSeq : PageColl (PageSeq P h c) (P h) (2^h) where
   size _ := c
   get? s i := if hlt : i < c then some (s.pages ⟨i, hlt⟩) else none
   toList s := List.ofFn s.pages
-  size_eq _ := List.length_ofFn.symm
-  get?_eq _ _ := by simp [List.getElem?_ofFn]
+  size_eq s := by
+    show c = (List.ofFn s.pages).length
+    rw [List.length_ofFn]
+  get?_eq s i := by
+    show (if hlt : i < c then some (s.pages ⟨i, hlt⟩) else none) = (List.ofFn s.pages)[i]?
+    rw [List.getElem?_ofFn]
 
 /-! ## Structural agreement theorems -/
 
@@ -103,7 +107,7 @@ This instance makes `PageSeq (fun k => KBytesPage (2^k)) h c` well-typed:
 the page type at height `h` is `KBytesPage (2^h)`, which is `PageLike` with
 exactly `2^h` bytes. -/
 instance instPageFamilyKBytesPage : PageFamily (fun k => KBytesPage (2^k)) where
-  inst _ := inferInstance
+  inst _ := instKBytesPage
 
 /-- Construct a count-indexed `PageSeq` from a `FramedKBytes (2^h)`.
 
