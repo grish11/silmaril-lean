@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.JsonWire.Ast.Defs
+public import Silmaril.Formats.Json.RawPath.Defs
 
 /-!
 # Single-value paths into wire JSON
@@ -25,6 +26,10 @@ namespace Silmaril.Formats.JsonWire.Path
 
 abbrev Step := JsonStep
 abbrev Steps := JsonPath
+
+/-- Lower String keys to exact UTF-16 units for raw lookup or path metadata. -/
+def toUnits (steps : Steps) : KeyedJsonPath Units :=
+  steps.map (RawJsonPath.mapStep stringUnits)
 
 scoped instance (i : Nat) : OfNat Step i where
   ofNat := .index i
@@ -56,25 +61,14 @@ inductive Reaches : Ast N → Steps → Ast N → Prop where
 
 /-- Wrong container kinds, absent keys, and out-of-range indices give `.ok none`.
 Duplicate matches at the requested key give `.error`. -/
-def resolveStep : Ast N → Step → Except LookupError (Option (Ast N))
-  | .list items, .index i => .ok items.toList[i]?
-  | .map entries, .key name =>
-    match entries.toEntries.filter (fun e => e.1 == stringUnits name) with
-    | [] => .ok none
-    | [(_, child)] => .ok (some child)
-    | _ :: _ :: _ => .error (.duplicateKey name)
-  | _, _ => .ok none
+def resolveStep : Ast N → Step → Except LookupError (Option (Ast N)) :=
+  RawJsonPath.resolveStepBy stringUnits LookupError.duplicateKey
 
 /-- Follow the path from the root, stopping at the first missing step or error.
 Present JSON null is `.ok (some (.scalar none))`. Parse errors belong to the
 reader, which runs before this operation. -/
-def resolve (root : Ast N) : Steps → Except LookupError (Option (Ast N))
-  | [] => .ok (some root)
-  | step :: rest =>
-    match resolveStep root step with
-    | .ok (some child) => resolve child rest
-    | .ok none => .ok none
-    | .error e => .error e
+def resolve (root : Ast N) : Steps → Except LookupError (Option (Ast N)) :=
+  RawJsonPath.resolveBy stringUnits LookupError.duplicateKey root
 
 /-- Project to successful values, discarding the distinction between a path
 error and absence. Use `resolve` when that distinction matters. -/
