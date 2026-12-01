@@ -1,6 +1,6 @@
 module
 
-import Silmaril.Prelude.Page.Defs
+public import Silmaril.Prelude.Page.Defs
 
 /-! # Fixed-height page-family byte-ropes
 
