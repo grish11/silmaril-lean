@@ -57,7 +57,7 @@ namespace Silmaril.Machine.Page
 
 /-- `Normal p` holds when every branch node has children that are not both the
 same uniform value.  Alias for `Silmaril.Proofs.Machine.Page.Normal`. -/
-abbrev Normal := Silmaril.Proofs.Machine.Page.Normal
+abbrev Normal {h : Nat} (p : Page h) : Prop := Silmaril.Proofs.Machine.Page.Normal p
 
 /-- `normalize p` rebuilds `p` bottom-up using `mkBranch`, collapsing
 equal-uniform siblings.  Alias for `Silmaril.Proofs.Machine.Page.normalize`. -/
@@ -201,7 +201,7 @@ theorem ext_iff {h : Nat} (cp cq : CanonicalPage h) :
   constructor
   · intro heq i _; subst heq; rfl
   · intro hreads
-    apply Subtype.eq
+    apply Subtype.ext
     exact normal_ext cp.property cq.property hreads
 
 end CanonicalPage
