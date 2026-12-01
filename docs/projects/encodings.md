@@ -39,6 +39,8 @@ kernel-checked examples with
 `lake build --wfail +Silmaril.Formats.Base64.Examples`.
 [Profile laws](../../Silmaril/Formats/Base64/Thms.lean) · [RFC 4648 §10](https://www.rfc-editor.org/rfc/rfc4648#section-10)
 
+[Canonical multibase](multibase.md) adds checked prefix dispatch over these codecs.
+
 ## Planned codec increments
 
 - Use the existing `Base32` implementation for standard and extended-hex
@@ -49,11 +51,6 @@ kernel-checked examples with
   leading zero byte. Use strict alphabet validation and test leading zeros
   and empty input. Base58Check is a separate format.
   [Bitcoin Core reference](https://github.com/bitcoin/bitcoin/blob/32efe850438ef22e2de39e562af557872a402c31/src/base58.cpp#L18-L126)
-- Add multibase prefix dispatch over a reviewed subset of a pinned registry.
-  Pin the registry revision with the implementation and make each prefix's
-  alphabet, case and padding rules explicit. The registry includes different
-  prefixes for standard and URL-safe Base64 and their padding variants.
-  [Multibase registry snapshot](https://github.com/multiformats/multibase/blob/d7406cdea189b82a0b3937f5737b440f5fa92f92/multibase.csv)
 - Put compile-time notation in a downstream module that calls the pure
   functions and reports decode failures during elaboration.
 
