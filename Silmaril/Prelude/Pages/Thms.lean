@@ -55,23 +55,26 @@ theorem PageColl.size_ofList {n : Nat} (pages : List (KBytesPage n)) :
 /-- The logical length of a framed bytes is the original byte count. -/
 @[simp]
 theorem FramedKBytes.logicalLen_frame (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n) :
-    (KBytes.frame b hb n hn).logicalLen = b.len :=
-  rfl
+    (KBytes.frame b hb n hn).logicalLen = b.len := by
+  simp only [KBytes.frame]; split_ifs <;> rfl
 
 /-- Capacity bound: the logical length ≤ pages' capacity. -/
 theorem FramedKBytes.capacity_bound (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n) :
     b.len ≤ (KBytes.frame b hb n hn).pages.size * n :=
-  (KBytes.frame b hb n hn).logicalLen_le
+  logicalLen_frame b hb n hn ▸ (KBytes.frame b hb n hn).logicalLen_le
 
 /-- The number of pages equals `⌈b.len / n⌉ = (b.len + n - 1) / n`. -/
 theorem FramedKBytes.size_frame (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n) :
     (KBytes.frame b hb n hn).pages.size = (b.len + n - 1) / n := by
-  simp only [KBytes.frame, KTokens.size_eq, KTokens.toList_ofList]
+  -- Unfold frame first; then case-split so ↓reduceDIte exposes the struct
+  -- before KTokens.size_eq/toList_ofList are applied.
+  simp only [KBytes.frame]
   by_cases htail : b.len % n = 0
-  · simp only [htail, ↓reduceDIte]
+  · simp only [htail, ↓reduceDIte, KTokens.size_eq, KTokens.toList_ofList]
     rw [frameFullAux_length b hb n hn (b.len / n) 0 (by simp; exact Nat.div_mul_le_self _ _)]
     have hmod := Nat.div_add_mod b.len n; omega
-  · simp only [htail, ↓reduceDIte, List.length_append, List.length_singleton]
+  · simp only [htail, ↓reduceDIte, KTokens.size_eq, KTokens.toList_ofList,
+               List.length_append, List.length_singleton]
     rw [frameFullAux_length b hb n hn (b.len / n) 0 (by simp; exact Nat.div_mul_le_self _ _)]
     have hlt : b.len % n < n := Nat.mod_lt b.len hn
     have hmod := Nat.div_add_mod b.len n
@@ -109,16 +112,16 @@ theorem FramedKBytes.full_page_index (b : KBytes) (hb : b.wf = true) (n : Nat) (
     PageLike.toList ((KBytes.frame b hb n hn).pages.toList[i]'(by
         rw [KTokens.size_eq] at h; exact h)) =
       (b.toList.drop (i * n)).take n := by
-  simp only [KBytes.frame, KTokens.toList_ofList, KTokens.size_eq, KTokens.toList_ofList]
+  simp only [KBytes.frame]
   by_cases htail : b.len % n = 0
-  · simp only [htail, ↓reduceDIte]
+  · simp only [htail, ↓reduceDIte, KTokens.toList_ofList, KTokens.size_eq]
     have hlen : (KBytes.frameFullAux b hb n hn (b.len / n) 0).length = b.len / n :=
       frameFullAux_length b hb n hn (b.len / n) 0 (by simp; exact Nat.div_mul_le_self _ _)
     exact ⟨by omega, by
       rw [frameFullAux_get b hb hn (b.len / n) 0 i hi (by simp; exact Nat.div_mul_le_self _ _)
             (by omega)]
       simp⟩
-  · simp only [htail, ↓reduceDIte]
+  · simp only [htail, ↓reduceDIte, KTokens.toList_ofList, KTokens.size_eq]
     have hlen : (KBytes.frameFullAux b hb n hn (b.len / n) 0).length = b.len / n :=
       frameFullAux_length b hb n hn (b.len / n) 0 (by simp; exact Nat.div_mul_le_self _ _)
     exact ⟨by simp [hlen]; omega, by
@@ -132,10 +135,10 @@ theorem FramedKBytes.round_trip (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 
     ((KBytes.frame b hb n hn).pages.toList.map PageLike.toList).join.take
         (KBytes.frame b hb n hn).logicalLen =
       b.toList := by
-  simp only [KBytes.frame, logicalLen_frame, KTokens.toList_ofList]
+  simp only [KBytes.frame]
   by_cases htail : b.len % n = 0
   · -- Exact alignment: fullList covers all of b
-    simp only [htail, ↓reduceDIte]
+    simp only [htail, ↓reduceDIte, KTokens.toList_ofList]
     rw [frameFullAux_join b hb n hn (b.len / n) 0 (by simp; exact Nat.div_mul_le_self _ _)]
     simp only [List.drop_zero]
     have hmod := Nat.div_add_mod b.len n
@@ -144,7 +147,7 @@ theorem FramedKBytes.round_trip (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 
     rw [hbl, List.take_of_length_le (by rw [List.length_take, hlen]; omega),
         List.take_of_length_le (by rw [hlen])]
   · -- Partial last page
-    simp only [htail, ↓reduceDIte]
+    simp only [htail, ↓reduceDIte, KTokens.toList_ofList]
     rw [List.map_append, List.map_singleton, List.join_append, List.join_singleton]
     rw [frameFullAux_join b hb n hn (b.len / n) 0 (by simp; exact Nat.div_mul_le_self _ _)]
     simp only [List.drop_zero]

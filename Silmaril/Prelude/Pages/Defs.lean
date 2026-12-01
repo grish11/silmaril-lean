@@ -124,39 +124,34 @@ def frame (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n) : FramedKBytes 
       have hkn : (k + 1) * n = k * n + n := Nat.succ_mul k n
       simp only [frameFullAux, dite_eq_left (show off + n ≤ b.len by omega),
         List.length_cons, ih (off + n) (by omega)]
-  let pageList : List (KBytesPage n) :=
-    if htail : tailLen = 0 then
-      fullList
-    else
-      -- Last page: `tailLen` real bytes from `b` followed by `n - tailLen` zero bytes.
-      let off      := numFull * n
-      let tailSl   := b.slice off tailLen
-      have h_tbd   : off + tailLen ≤ b.len := by
-        have h_eq : numFull * n + tailLen = b.len := by
-          have := Nat.div_add_mod b.len n; rw [Nat.mul_comm] at this; exact this
-        exact Nat.le_of_eq h_eq
-      have h_tlt   : tailLen < n := Nat.mod_lt b.len hn
-      let lastPage : KBytesPage n :=
-        ⟨tailSl ++ KBytes.zeros (n - tailLen),
-         KBytes.wf_append (KBytes.wf_slice b off tailLen hb h_tbd) rfl,
-         by
-           have h1 : tailSl.len = tailLen := KBytes.len_slice b off tailLen
-           change tailSl.len + (n - tailLen) = n
-           omega⟩
-      fullList ++ [lastPage]
-  ⟨KTokens.ofList pageList, b.len,
-   by
-     -- simp's zeta reduction unfolds the `pageList` let-binding, exposing the
-     -- underlying dite so that `↓reduceDIte` can fire once `htail` is in scope.
-     by_cases htail : tailLen = 0
-     · -- tailLen = 0: pageList reduces to fullList
-       simp only [KTokens.size_eq, KTokens.toList_ofList, htail, ↓reduceDIte, h_full_len]
+  if htail : tailLen = 0 then
+    -- Exact alignment: b.len = numFull * n, no padding needed.
+    ⟨KTokens.ofList fullList, b.len,
+     by
+       rw [KTokens.size_eq, KTokens.toList_ofList, h_full_len]
        have hmul := Nat.mul_comm numFull n
        have heq := Nat.div_add_mod b.len n
-       omega
-     · -- tailLen ≠ 0: pageList reduces to fullList ++ [lastPage]
-       simp only [KTokens.size_eq, KTokens.toList_ofList, htail, ↓reduceDIte,
-                  List.length_append, List.length_singleton, h_full_len]
+       omega⟩
+  else
+    -- Partial last page: `tailLen` real bytes followed by `n - tailLen` zero bytes.
+    let off      := numFull * n
+    let tailSl   := b.slice off tailLen
+    have h_tbd   : off + tailLen ≤ b.len := by
+      have h_eq : numFull * n + tailLen = b.len := by
+        have := Nat.div_add_mod b.len n; rw [Nat.mul_comm] at this; exact this
+      exact Nat.le_of_eq h_eq
+    have h_tlt   : tailLen < n := Nat.mod_lt b.len hn
+    let lastPage : KBytesPage n :=
+      ⟨tailSl ++ KBytes.zeros (n - tailLen),
+       KBytes.wf_append (KBytes.wf_slice b off tailLen hb h_tbd) rfl,
+       by
+         have h1 : tailSl.len = tailLen := KBytes.len_slice b off tailLen
+         change tailSl.len + (n - tailLen) = n
+         omega⟩
+    ⟨KTokens.ofList (fullList ++ [lastPage]), b.len,
+     by
+       rw [KTokens.size_eq, KTokens.toList_ofList, List.length_append, List.length_singleton,
+           h_full_len]
        have h_suc := Nat.succ_mul numFull n
        have hmul := Nat.mul_comm numFull n
        have heq := Nat.div_add_mod b.len n
