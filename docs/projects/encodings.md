@@ -40,6 +40,7 @@ kernel-checked examples with
 [Profile laws](../../Silmaril/Formats/Base64/Thms.lean) · [RFC 4648 §10](https://www.rfc-editor.org/rfc/rfc4648#section-10)
 
 [Canonical multibase](multibase.md) adds checked prefix dispatch over these codecs.
+[Encoded byte literals](../encoded-byte-literals.md) apply these profiles at Lean elaboration time.
 
 ## Planned codec increments
 
@@ -51,8 +52,6 @@ kernel-checked examples with
   leading zero byte. Use strict alphabet validation and test leading zeros
   and empty input. Base58Check is a separate format.
   [Bitcoin Core reference](https://github.com/bitcoin/bitcoin/blob/32efe850438ef22e2de39e562af557872a402c31/src/base58.cpp#L18-L126)
-- Put compile-time notation in a downstream module that calls the pure
-  functions and reports decode failures during elaboration.
 
 ## Other planned work
 
