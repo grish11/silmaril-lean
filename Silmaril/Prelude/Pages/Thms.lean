@@ -93,8 +93,10 @@ theorem FramedKBytes.size_frame (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 
     symm
     exact Nat.div_eq_of_lt_le
       (by have h1 : (b.len / n + 1) * n = b.len / n * n + n := Nat.succ_mul _ _; omega)
-      (by have h1 : (b.len / n + 2) * n = b.len / n * n + n + n := by
-            have ha := Nat.add_mul (b.len / n) 2 n; omega
+      (by have h1 : (b.len / n + 1 + 1) * n = b.len / n * n + n + n := by
+            have ha := Nat.add_mul (b.len / n + 1) 1 n
+            have hb := Nat.add_mul (b.len / n) 1 n
+            omega
           omega)
 
 /-- For exact alignment (`n ∣ b.len`), the capacity equals the logical length. -/
@@ -115,7 +117,10 @@ theorem FramedKBytes.exact_aligned (b : KBytes) (hb : b.wf = true) (n : Nat) (hn
       · have h1 : (k + 1) * n = k * n + n := by have ha := Nat.add_mul k 1 n; omega
         have h2 : n * (k + 1) = (k + 1) * n := Nat.mul_comm n (k + 1)
         omega
-      · have h1 : (k + 2) * n = k * n + n + n := by have ha := Nat.add_mul k 2 n; omega
+      · have h1 : (k + 1 + 1) * n = k * n + n + n := by
+          have ha := Nat.add_mul (k + 1) 1 n
+          have hb := Nat.add_mul k 1 n
+          omega
         have h2 : n * (k + 1) = (k + 1) * n := Nat.mul_comm n (k + 1)
         have h3 : (k + 1) * n = k * n + n := by have ha := Nat.add_mul k 1 n; omega
         omega
@@ -181,7 +186,8 @@ theorem FramedKBytes.round_trip (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 
         KBytes.toList_slice b (b.len / n * n) (b.len % n) hb (by omega),
         KBytes.toList_zeros]
     rw [← List.append_assoc, ← List.take_add]
-    rw [h_eq, List.take_of_length_le (by rw [List.length_take, hlen]; omega)]
+    rw [h_eq, show b.toList.take b.len = b.toList from
+          List.take_of_length_le (by rw [hlen]; exact Nat.le_refl _)]
     rw [← hlen, List.take_left]
 
 /-- Padding zero: bytes beyond `logicalLen % n` on the last page are 0x00. -/
@@ -202,8 +208,8 @@ theorem FramedKBytes.padding_zero (b : KBytes) (hb : b.wf = true) (n : Nat) (hn 
   -- Simplify index: (fullList ++ [page]).length - 1 = fullList.length
   simp only [List.length_append, List.length_singleton, Nat.add_sub_cancel]
   -- Rewrite fullList.length = b.len/n, then access the last (singleton) element
-  rw [hlen, List.getElem_append_right (by simp [hlen])]
-  simp only [hlen, Nat.sub_self, List.getElem_cons_zero]
+  rw [List.getElem_append_right (Nat.le_refl _)]
+  simp only [Nat.sub_self, List.getElem_cons_zero]
   -- lastPage.bytes = b.slice (b.len/n*n) (b.len%n) ++ zeros (n - b.len%n)
   rw [KBytesPage.toList_eq, KBytes.toList_append,
       KBytes.toList_slice b (b.len / n * n) (b.len % n) hb (by
