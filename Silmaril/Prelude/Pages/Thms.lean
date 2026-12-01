@@ -36,7 +36,7 @@ theorem KBytesPage.toList_zeros (n : Nat) :
 
 /-- `toList (set p i b) = (toList p).set i.val b`. -/
 instance {n : Nat} : PageLike.SetToList (KBytesPage n) n :=
-  instSetToListKBytesPage
+  Proofs.Prelude.Pages.instSetToListKBytesPage
 
 /-! ## PageColl: collection theorems -/
 
@@ -94,9 +94,7 @@ theorem FramedKBytes.size_frame (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 
     exact Nat.div_eq_of_lt_le
       (by have h1 : (b.len / n + 1) * n = b.len / n * n + n := Nat.succ_mul _ _; omega)
       (by have h1 : (b.len / n + 2) * n = b.len / n * n + n + n := by
-            have := Nat.succ_mul (b.len / n + 1) n
-            have := Nat.succ_mul (b.len / n) n
-            omega
+            have ha := Nat.add_mul (b.len / n) 2 n; omega
           omega)
 
 /-- For exact alignment (`n ∣ b.len`), the capacity equals the logical length. -/
@@ -114,14 +112,12 @@ theorem FramedKBytes.exact_aligned (b : KBytes) (hb : b.wf = true) (n : Nat) (hn
   | succ k =>
     have h_div : (n * (k + 1) + n - 1) / n = k + 1 := by
       apply Nat.div_eq_of_lt_le
-      · have h1 := Nat.succ_mul k n
-        have h2 := Nat.mul_succ n k
-        have h3 := Nat.mul_comm k n
+      · have h1 : (k + 1) * n = k * n + n := by have ha := Nat.add_mul k 1 n; omega
+        have h2 : n * (k + 1) = (k + 1) * n := Nat.mul_comm n (k + 1)
         omega
-      · have h1 := Nat.succ_mul (k + 1) n
-        have h2 := Nat.succ_mul k n
-        have h3 := Nat.mul_succ n k
-        have h4 := Nat.mul_comm k n
+      · have h1 : (k + 2) * n = k * n + n + n := by have ha := Nat.add_mul k 2 n; omega
+        have h2 : n * (k + 1) = (k + 1) * n := Nat.mul_comm n (k + 1)
+        have h3 : (k + 1) * n = k * n + n := by have ha := Nat.add_mul k 1 n; omega
         omega
     rw [h_div]
     exact Nat.mul_comm (k + 1) n
@@ -184,7 +180,7 @@ theorem FramedKBytes.round_trip (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 
     rw [KBytesPage.toList_eq, KBytes.toList_append,
         KBytes.toList_slice b (b.len / n * n) (b.len % n) hb (by omega),
         KBytes.toList_zeros]
-    rw [← List.append_assoc, ← List.take_add b.toList (b.len / n * n) (b.len % n)]
+    rw [← List.append_assoc, ← List.take_add]
     rw [h_eq, List.take_of_length_le (by rw [List.length_take, hlen]; omega)]
     rw [← hlen, List.take_left]
 
@@ -201,17 +197,14 @@ theorem FramedKBytes.padding_zero (b : KBytes) (hb : b.wf = true) (n : Nat) (hn 
   have hlen : (KBytes.frameFullAux b hb n hn (b.len / n) 0).length = b.len / n :=
     frameFullAux_length b hb n hn (b.len / n) 0 (by simp; exact Nat.div_mul_le_self _ _)
   have htlt  : b.len % n < n := Nat.mod_lt b.len hn
-  have h_size : (KBytes.frameFullAux b hb n hn (b.len / n) 0 ++ [_]).length = b.len / n + 1 := by
-    simp [hlen]
-  -- lastIdx = b.len/n: the last page is at position b.len/n in fullList ++ [thePage]
-  have h_lastIdx : (KTokens.ofList (KBytes.frameFullAux b hb n hn (b.len / n) 0 ++ [_])).size - 1 =
-      b.len / n := by
-    rw [KTokens.size_eq, KTokens.toList_ofList, h_size]; omega
-  refine ⟨by rw [KTokens.size_eq, KTokens.toList_ofList, h_size]; omega, ?_⟩
-  rw [KTokens.toList_ofList, h_lastIdx,
-      List.getElem_append_right (by simp [hlen])]
-  simp only [hlen, Nat.add_sub_cancel, List.getElem_cons_zero]
-  -- lastPage.bytes = tailSl ++ KBytes.zeros (n - b.len%n)
+  -- Provide existence: lastIdx < pages.size
+  refine ⟨by simp [hlen], ?_⟩
+  -- Simplify index: (fullList ++ [page]).length - 1 = fullList.length
+  simp only [List.length_append, List.length_singleton, Nat.add_sub_cancel]
+  -- Rewrite fullList.length = b.len/n, then access the last (singleton) element
+  rw [hlen, List.getElem_append_right (by simp [hlen])]
+  simp only [hlen, Nat.sub_self, List.getElem_cons_zero]
+  -- lastPage.bytes = b.slice (b.len/n*n) (b.len%n) ++ zeros (n - b.len%n)
   rw [KBytesPage.toList_eq, KBytes.toList_append,
       KBytes.toList_slice b (b.len / n * n) (b.len % n) hb (by
         have hmod  := Nat.div_add_mod b.len n
