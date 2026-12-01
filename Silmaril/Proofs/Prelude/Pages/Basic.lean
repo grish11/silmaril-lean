@@ -31,7 +31,7 @@ theorem KBytesPage.toList_eq {n : Nat} (p : KBytesPage n) :
   -- Goal: PageLike.get p ⟨i, hi_n⟩ = p.bytes.toList[i]'_
   -- Definitionally: get p ⟨i, hi_n⟩ = UInt8.ofNat (p.bytes.byte i)
   show UInt8.ofNat (p.bytes.byte i) = p.bytes.toList[i]'_
-  have hi_len : i < p.bytes.len := p.bytes_len ▸ hi_n
+  have hi_len : i < p.bytes.len := by rw [p.bytes_len]; exact hi_n
   have hi_tl  : i < p.bytes.toList.length := by rwa [KBytes.length_toList p.bytes p.bytes_wf]
   have hget := KBytes.get?_eq p.bytes p.bytes_wf i
   simp only [KBytes.get?, ite_eq_left hi_len, List.getElem?_eq_getElem hi_tl] at hget
@@ -50,7 +50,7 @@ Derives from the `GetSetSame` and `GetSetOther` instances proved in
 proof pattern as the private `setToList_aux` there.
 -/
 
-instance instSetToListKBytesPage : PageLike.SetToList (KBytesPage n) n where
+instance instSetToListKBytesPage {n : Nat} : PageLike.SetToList (KBytesPage n) n where
   set_toList p i b := by
     simp only [PageLike.toList]
     apply List.ext_getElem (by simp [List.length_ofFn, List.length_set])
@@ -81,7 +81,7 @@ theorem frameFullAux_length (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < 
 /-- Joining `PageLike.toList` of all full pages gives `(b.toList.drop off).take (k * n)`. -/
 theorem frameFullAux_join (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n) :
     ∀ (k off : Nat), off + k * n ≤ b.len →
-    ((KBytes.frameFullAux b hb n hn k off).map PageLike.toList).join =
+    ((KBytes.frameFullAux b hb n hn k off).map PageLike.toList).flatten =
       (b.toList.drop off).take (k * n) := by
   intro k; induction k with
   | zero => simp [KBytes.frameFullAux]
@@ -89,14 +89,13 @@ theorem frameFullAux_join (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n)
     intro off h
     have hkn : (k + 1) * n = k * n + n := Nat.succ_mul k n
     simp only [KBytes.frameFullAux, dite_eq_left (show off + n ≤ b.len by omega),
-      List.map_cons, List.join_cons]
+      List.map_cons, List.flatten_cons]
     rw [KBytesPage.toList_eq,
         KBytes.toList_slice b off n hb (by omega),
         ih (off + n) (by omega)]
     have hdrop : b.toList.drop (off + n) = (b.toList.drop off).drop n := by
       rw [← List.drop_drop]
-    rw [hdrop, ← List.take_add]
-    congr 1; omega
+    rw [hdrop, ← List.take_add, show n + k * n = (k + 1) * n from by omega]
 
 /-- Index law: page `i` (0-indexed) in `frameFullAux` holds bytes
 `off + i*n` through `off + (i+1)*n - 1`. -/
@@ -119,11 +118,11 @@ theorem frameFullAux_get {n : Nat} (b : KBytes) (hb : b.wf = true) (hn : 0 < n) 
       simp
     | succ i =>
       simp only [List.getElem_cons_succ]
-      rw [ih (off + n) i (by omega) (by omega) (by
-        rw [frameFullAux_length b hb n hn k (off + n) (by omega)]
-        exact Nat.lt_of_succ_lt_succ hi)]
-      congr 1
+      -- Rewrite the goal's RHS offset to match what ih produces, then close by ih.
       have hkni : Nat.succ i * n = i * n + n := Nat.succ_mul i n
-      omega
+      rw [show off + Nat.succ i * n = (off + n) + i * n from by omega]
+      exact ih (off + n) i (by omega) (by omega) (by
+        rw [frameFullAux_length b hb n hn k (off + n) (by omega)]
+        exact Nat.lt_of_succ_lt_succ hi)
 
 end Silmaril.Proofs.Prelude.Pages

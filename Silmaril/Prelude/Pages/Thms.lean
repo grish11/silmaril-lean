@@ -132,7 +132,7 @@ theorem FramedKBytes.full_page_index (b : KBytes) (hb : b.wf = true) (n : Nat) (
 
 /-- Round-trip: joining all pages and taking the first `b.len` bytes recovers `b.toList`. -/
 theorem FramedKBytes.round_trip (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n) :
-    ((KBytes.frame b hb n hn).pages.toList.map PageLike.toList).join.take
+    ((KBytes.frame b hb n hn).pages.toList.map PageLike.toList).flatten.take
         (KBytes.frame b hb n hn).logicalLen =
       b.toList := by
   simp only [KBytes.frame]
@@ -148,7 +148,7 @@ theorem FramedKBytes.round_trip (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 
         List.take_of_length_le (by rw [hlen])]
   · -- Partial last page
     simp only [htail, ↓reduceDIte, KTokens.toList_ofList]
-    rw [List.map_append, List.map_singleton, List.join_append, List.join_singleton]
+    rw [List.map_append, List.map_singleton, List.flatten_append, List.flatten_singleton]
     rw [frameFullAux_join b hb n hn (b.len / n) 0 (by simp; exact Nat.div_mul_le_self _ _)]
     simp only [List.drop_zero]
     -- Last page: (b.slice (numFull*n) tailLen ++ zeros (n - tailLen)).toList
