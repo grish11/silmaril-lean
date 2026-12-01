@@ -129,8 +129,10 @@ def frame (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n) : FramedKBytes 
     ⟨KTokens.ofList fullList, b.len,
      by
        rw [KTokens.size_eq, KTokens.toList_ofList, h_full_len]
-       have hmul := Nat.mul_comm numFull n
-       have heq := Nat.div_add_mod b.len n
+       -- omega needs rfl witnesses: let-bindings are opaque atoms without them
+       have hnum : numFull = b.len / n := rfl
+       have htl  : tailLen = b.len % n := rfl
+       have heq  := Nat.div_add_mod b.len n
        omega⟩
   else
     -- Partial last page: `tailLen` real bytes followed by `n - tailLen` zero bytes.
@@ -152,10 +154,11 @@ def frame (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n) : FramedKBytes 
      by
        rw [KTokens.size_eq, KTokens.toList_ofList, List.length_append, List.length_singleton,
            h_full_len]
+       -- omega needs rfl witnesses: let-bindings are opaque atoms without them
+       have hnum  : numFull = b.len / n := rfl
        have h_suc := Nat.succ_mul numFull n
-       have hmul := Nat.mul_comm numFull n
-       have heq := Nat.div_add_mod b.len n
-       have hlt := Nat.mod_lt b.len hn
+       have heq   := Nat.div_add_mod b.len n
+       have hlt   := Nat.mod_lt b.len hn
        omega⟩
 
 end KBytes
