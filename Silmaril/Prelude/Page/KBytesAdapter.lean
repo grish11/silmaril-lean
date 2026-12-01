@@ -99,9 +99,8 @@ private theorem get?_same (p : KBytesPage n) (i : Fin n) (b : UInt8) :
 private theorem get?_other (p : KBytesPage n) (i j : Fin n) (b : UInt8) (h : i ≠ j) :
     (p.bytes.write i.val 1 b.toNat).get? j.val = p.bytes.get? j.val := by
   rw [KBytes.get?_write p.bytes p.bytes_wf b.toNat (Nat.succ_le_of_lt (p.index_lt i))]
-  split_ifs with hc
-  · exact absurd (Fin.ext (Nat.le_antisymm (Nat.lt_succ_iff.mp hc.2) hc.1).symm) h
-  · rfl
+  exact ite_eq_right (fun ⟨hle, hlt⟩ =>
+    absurd (Fin.ext (Nat.le_antisymm (Nat.lt_succ_iff.mp hlt) hle).symm) h)
 
 instance : GetSetSame (KBytesPage n) n where
   get_set_same p i b := by
