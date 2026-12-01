@@ -279,30 +279,4 @@ def Page.right : {h : Nat} → Page (h + 1) → Page h
 def Page.compose {h : Nat} (l r : Page h) : Page (h + 1) :=
   Page.mkBranch l r
 
-/-! ## Normal form predicate and normalize -/
-
-/-- `Page.Normal p` holds when every `branch` node in `p` has children that are
-*not* both the same `uniform` value.  This is the invariant maintained by
-`mkBranch`: calling `mkBranch` never introduces an equal-uniform pair, so any
-page built solely with `mkBranch` (rather than the raw `branch` constructor)
-satisfies `Normal`. -/
-inductive Page.Normal : {h : Nat} → Page h → Prop where
-  /-- A uniform page is always normal. -/
-  | uniform {h : Nat} (b : UInt8) : Page.Normal (Page.uniform b : Page h)
-  /-- A branch is normal when both children are normal and they are not
-  the same uniform (which `mkBranch` would have collapsed). -/
-  | branch {h : Nat} {l r : Page h}
-      (hl  : Page.Normal l)
-      (hr  : Page.Normal r)
-      (hne : ¬ ∃ b : UInt8, l = Page.uniform b ∧ r = Page.uniform b) :
-      Page.Normal (Page.branch l r)
-
-/-- Bottom-up normalization via `mkBranch`: uniform pages are returned directly
-(no allocation); branch pages are rebuilt after recursively normalizing each
-child, collapsing any equal-uniform siblings.  The result always satisfies
-`Page.Normal`. -/
-def Page.normalize : {h : Nat} → Page h → Page h
-  | _, .uniform b  => .uniform b
-  | _, .branch l r => Page.mkBranch (Page.normalize l) (Page.normalize r)
-
 end Silmaril.Machine.Page

@@ -1,8 +1,6 @@
 module
 
 public import Silmaril.Machine.Page.Defs
-import Mathlib.Tactic.Ring
-import Mathlib.Tactic.SplitIfs
 
 /-! # Compressed kernel pages: normalization proofs
 
@@ -10,15 +8,15 @@ Proofs for `Silmaril.Machine.Page.Normalize`.
 
 ## Contents
 
-* `mkBranch_normal` — `mkBranch` preserves `Page.Normal`.
+* `mkBranch_normal` — `mkBranch` preserves `Normal`.
 * `normalize_read` — `normalize` preserves every byte read.
-* `normalize_normal` — `normalize p` satisfies `Page.Normal`.
+* `normalize_normal` — `normalize p` satisfies `Normal`.
 * `normalize_fixes_normal` — `normalize` is the identity on pages satisfying `Normal`.
 * `normalize_idem` — `normalize (normalize p) = normalize p`.
 * `normal_uniq` — two `Normal` pages with identical reads are structurally equal.
 * `uniform_ne_branch` — a `Normal` branch cannot read as a uniform page.
 * `normalize_eq_iff` — `normalize p = normalize q ↔ ∀ i < 2^h, p.read i = q.read i`.
-* `update_normal` — `Page.update` preserves `Page.Normal`.
+* `update_normal` — `Page.update` preserves `Normal`.
 -/
 
 @[expose] public section
@@ -27,9 +25,30 @@ namespace Silmaril.Proofs.Machine.Page
 
 open Silmaril.Machine.Page
 
+/-! ### Normal form predicate -/
+
+/-- `Normal p` holds when every `branch` node in `p` has children that are
+*not* both the same `uniform` value.  This is the invariant maintained by
+`mkBranch`. -/
+inductive Normal : {h : Nat} → Page h → Prop where
+  | uniform {h : Nat} (b : UInt8) : Normal (Page.uniform b : Page h)
+  | branch {h : Nat} {l r : Page h}
+      (hl  : Normal l)
+      (hr  : Normal r)
+      (hne : ¬ ∃ b : UInt8, l = Page.uniform b ∧ r = Page.uniform b) :
+      Normal (Page.branch l r)
+
+/-! ### Normalization function -/
+
+/-- Rebuild `p` bottom-up using `mkBranch`, collapsing equal-uniform siblings. -/
+def normalize : {h : Nat} → Page h → Page h
+  | _, .uniform b  => .uniform b
+  | _, .branch l r => Page.mkBranch (normalize l) (normalize r)
+
 /-! ### Arithmetic helpers -/
 
-private lemma two_pow_succ (h : Nat) : 2 ^ (h + 1) = 2 ^ h + 2 ^ h := by ring
+private lemma two_pow_succ (h : Nat) : 2 ^ (h + 1) = 2 ^ h + 2 ^ h := by
+  rw [Nat.pow_succ]; omega
 
 private lemma lt_two_pow_succ_of_lt {h i : Nat} (hi : i < 2 ^ h) : i < 2 ^ (h + 1) := by
   have := two_pow_succ h; omega
@@ -45,17 +64,17 @@ private lemma sub_lt_two_pow {h i : Nat}
 
 /-- Extract left-child normality from a normal branch. -/
 theorem Normal.left {h : Nat} {l r : Page h} :
-    Page.Normal (Page.branch l r) → Page.Normal l := fun hn =>
+    Normal (Page.branch l r) → Normal l := fun hn =>
   match hn with | .branch hl _ _ => hl
 
 /-- Extract right-child normality from a normal branch. -/
 theorem Normal.right {h : Nat} {l r : Page h} :
-    Page.Normal (Page.branch l r) → Page.Normal r := fun hn =>
+    Normal (Page.branch l r) → Normal r := fun hn =>
   match hn with | .branch _ hr _ => hr
 
 /-- Extract the distinctness witness from a normal branch. -/
 theorem Normal.hne {h : Nat} {l r : Page h} :
-    Page.Normal (Page.branch l r) →
+    Normal (Page.branch l r) →
     ¬ ∃ b : UInt8, l = Page.uniform b ∧ r = Page.uniform b := fun hn =>
   match hn with | .branch _ _ hne => hne
 
@@ -63,26 +82,28 @@ theorem Normal.hne {h : Nat} {l r : Page h} :
 
 /-- `mkBranch l r` is normal whenever `l` and `r` are. -/
 theorem mkBranch_normal {h : Nat} {l r : Page h}
-    (hl : Page.Normal l) (hr : Page.Normal r) : Page.Normal (Page.mkBranch l r) := by
+    (hl : Normal l) (hr : Normal r) : Normal (Page.mkBranch l r) := by
   unfold Page.mkBranch
   cases l with
   | uniform bl =>
     cases r with
     | uniform br =>
-      split_ifs with hb
-      · -- equal uniforms: collapsed to uniform, trivially normal
-        exact Page.Normal.uniform bl
-      · -- different uniforms: branch is normal (witnesses differ by hb)
-        apply Page.Normal.branch (Page.Normal.uniform bl) (Page.Normal.uniform br)
+      cases hb : (bl == br)
+      · -- hb : bl == br = false; different uniforms → branch
+        simp only [hb, if_false]
+        apply Normal.branch (Normal.uniform bl) (Normal.uniform br)
         intro ⟨b, hbl, hbr⟩
         injection hbl with hbl; injection hbr with hbr
         subst hbl; subst hbr
         simp at hb
+      · -- hb : bl == br = true; equal uniforms → collapse
+        simp only [hb, if_true]
+        exact Normal.uniform bl
     | branch _ _ =>
-      exact Page.Normal.branch (Page.Normal.uniform bl) hr
+      exact Normal.branch (Normal.uniform bl) hr
         (fun ⟨_, _, hbr⟩ => by simp at hbr)
   | branch _ _ =>
-    exact Page.Normal.branch hl hr
+    exact Normal.branch hl hr
       (fun ⟨_, hbl, _⟩ => by simp at hbl)
 
 /-! ### Semantic preservation -/
@@ -95,15 +116,16 @@ private lemma mkBranch_read_eq {h : Nat} (l r : Page h) (i : Nat) :
     cases r with
     | uniform br =>
       simp only [Page.mkBranch]
-      split_ifs with hb
-      · have : bl = br := eq_of_beq hb; subst this; simp [Page.read]
-      · rfl
+      cases hb : (bl == br)
+      · simp only [hb, if_false]
+      · simp only [hb, if_true]
+        have : bl = br := eq_of_beq hb; subst this; simp [Page.read]
     | branch _ _ => rfl
   | branch _ _ => rfl
 
 /-- Normalization preserves every byte read. -/
 theorem normalize_read : ∀ {h : Nat} (p : Page h) (i : Nat),
-    (Page.normalize p).read i = p.read i := by
+    (normalize p).read i = p.read i := by
   intro h
   induction h with
   | zero =>
@@ -113,27 +135,27 @@ theorem normalize_read : ∀ {h : Nat} (p : Page h) (i : Nat),
     cases p with
     | uniform b => rfl
     | branch l r =>
-      simp only [Page.normalize]
+      simp only [normalize]
       rw [mkBranch_read_eq]
       simp only [Page.read]
-      split_ifs with hlt
-      · exact ih l i
-      · exact ih r (i - 2 ^ h)
+      by_cases hlt : i < 2 ^ h
+      · simp only [if_pos hlt]; exact ih l i
+      · simp only [if_neg hlt]; exact ih r (i - 2 ^ h)
 
 /-! ### Normalization result is Normal -/
 
-/-- `Page.normalize p` satisfies `Page.Normal`. -/
-theorem normalize_normal : ∀ {h : Nat} (p : Page h), Page.Normal (Page.normalize p) := by
+/-- `normalize p` satisfies `Normal`. -/
+theorem normalize_normal : ∀ {h : Nat} (p : Page h), Normal (normalize p) := by
   intro h
   induction h with
   | zero =>
-    intro p; cases p with | uniform b => exact Page.Normal.uniform b
+    intro p; cases p with | uniform b => exact Normal.uniform b
   | succ h ih =>
     intro p
     cases p with
-    | uniform b => exact Page.Normal.uniform b
+    | uniform b => exact Normal.uniform b
     | branch l r =>
-      simp only [Page.normalize]
+      simp only [normalize]
       exact mkBranch_normal (ih l) (ih r)
 
 /-! ### normalize fixes Normal pages -/
@@ -147,37 +169,36 @@ private lemma mkBranch_eq_branch {h : Nat} {l r : Page h}
   | uniform bl =>
     cases r with
     | uniform br =>
-      split_ifs with hb
-      · exact absurd ⟨bl, rfl, by rw [eq_of_beq hb]⟩ hne
-      · rfl
+      cases hb : (bl == br)
+      · simp only [hb, if_false]
+      · simp only [hb, if_true]
+        exact absurd ⟨bl, rfl, by rw [eq_of_beq hb]⟩ hne
     | branch _ _ => rfl
   | branch _ _ => rfl
 
-/-- `Page.normalize` is the identity on pages that already satisfy `Page.Normal`. -/
+/-- `normalize` is the identity on pages that already satisfy `Normal`. -/
 theorem normalize_fixes_normal : ∀ {h : Nat} {p : Page h},
-    Page.Normal p → Page.normalize p = p := by
+    Normal p → normalize p = p := by
   intro h p hn
   induction hn with
   | uniform b => rfl
   | branch hl hr hne ihl ihr =>
-    simp only [Page.normalize, ihl, ihr]
+    simp only [normalize, ihl, ihr]
     exact mkBranch_eq_branch hne
 
 /-! ### Idempotency -/
 
-/-- `Page.normalize` is idempotent: normalizing a normal page is a no-op. -/
+/-- `normalize` is idempotent: normalizing a normal page is a no-op. -/
 theorem normalize_idem {h : Nat} (p : Page h) :
-    Page.normalize (Page.normalize p) = Page.normalize p :=
+    normalize (normalize p) = normalize p :=
   normalize_fixes_normal (normalize_normal p)
 
 /-! ### Canonical-form uniqueness -/
 
-/-- Two `Page.Normal` pages at the same height with identical in-bounds reads
-are structurally equal.  Proof by induction on `h`; the uniform-vs-branch case
-is closed by showing both children of the branch would have to be the same
-uniform value, contradicting the `Normal.branch` condition. -/
+/-- Two `Normal` pages at the same height with identical in-bounds reads
+are structurally equal. -/
 theorem normal_uniq : ∀ {h : Nat} (p q : Page h),
-    Page.Normal p → Page.Normal q →
+    Normal p → Normal q →
     (∀ i, i < 2 ^ h → p.read i = q.read i) → p = q := by
   intro h
   induction h with
@@ -186,7 +207,7 @@ theorem normal_uniq : ∀ {h : Nat} (p q : Page h),
     cases p with | uniform bp =>
     cases q with | uniform bq =>
     have hbp : bp = bq := by
-      have h0 := hreads 0 (by norm_num)
+      have h0 := hreads 0 (by decide)
       simpa [Page.read] using h0
     subst hbp; rfl
   | succ h ih =>
@@ -196,25 +217,21 @@ theorem normal_uniq : ∀ {h : Nat} (p q : Page h),
       cases q with
       | uniform bq =>
         have hbp : bp = bq := by
-          have h0 := hreads 0 (by positivity)
+          have h0 := hreads 0 (Nat.pos_pow_of_pos _ (by decide))
           simpa [Page.read] using h0
         subst hbp; rfl
       | branch ql qr =>
-        -- contradiction: branch ql qr reads uniformly as bp, so ql = qr = uniform bp,
-        -- but Normal.hne forbids that.
         exfalso
-        have hql : Page.Normal ql := (hq.left)
-        have hqr : Page.Normal qr := (hq.right)
-        -- left child reads all bp
+        have hql : Normal ql := hq.left
+        have hqr : Normal qr := hq.right
         have ql_eq : ql = Page.uniform bp := by
-          apply ih ql (.uniform bp) hql (Page.Normal.uniform bp)
+          apply ih ql (.uniform bp) hql (Normal.uniform bp)
           intro i hi
           have h1 := hreads i (lt_two_pow_succ_of_lt hi)
           simp only [Page.read, if_pos hi] at h1
           simpa [Page.read] using h1.symm
-        -- right child reads all bp
         have qr_eq : qr = Page.uniform bp := by
-          apply ih qr (.uniform bp) hqr (Page.Normal.uniform bp)
+          apply ih qr (.uniform bp) hqr (Normal.uniform bp)
           intro i hi
           have h1 := hreads (i + 2 ^ h) (add_pow_lt hi)
           simp only [Page.read, if_neg (show ¬ (i + 2 ^ h < 2 ^ h) by omega),
@@ -225,16 +242,16 @@ theorem normal_uniq : ∀ {h : Nat} (p q : Page h),
       cases q with
       | uniform bq =>
         exfalso
-        have hpl : Page.Normal pl := hp.left
-        have hpr : Page.Normal pr := hp.right
+        have hpl : Normal pl := hp.left
+        have hpr : Normal pr := hp.right
         have pl_eq : pl = Page.uniform bq := by
-          apply ih pl (.uniform bq) hpl (Page.Normal.uniform bq)
+          apply ih pl (.uniform bq) hpl (Normal.uniform bq)
           intro i hi
           have h1 := hreads i (lt_two_pow_succ_of_lt hi)
           simp only [Page.read, if_pos hi] at h1
           simpa [Page.read] using h1
         have pr_eq : pr = Page.uniform bq := by
-          apply ih pr (.uniform bq) hpr (Page.Normal.uniform bq)
+          apply ih pr (.uniform bq) hpr (Normal.uniform bq)
           intro i hi
           have h1 := hreads (i + 2 ^ h) (add_pow_lt hi)
           simp only [Page.read, if_neg (show ¬ (i + 2 ^ h < 2 ^ h) by omega),
@@ -242,7 +259,6 @@ theorem normal_uniq : ∀ {h : Nat} (p q : Page h),
           simpa [Page.read] using h1
         exact hp.hne ⟨bq, pl_eq, pr_eq⟩
       | branch ql qr =>
-        -- both branches: apply IH to left and right halves separately
         have pl_eq : pl = ql := by
           apply ih pl ql hp.left hq.left
           intro i hi
@@ -260,24 +276,20 @@ theorem normal_uniq : ∀ {h : Nat} (p q : Page h),
 
 /-! ### Uniform-vs-branch impossibility -/
 
-/-- A `Normal` branch page cannot have all bytes equal to a constant.
-This is the impossibility half of canonical-form uniqueness: distinct
-canonical trees cannot be semantically equivalent. -/
+/-- A `Normal` branch page cannot have all bytes equal to a constant. -/
 theorem uniform_ne_branch {h : Nat} {l r : Page h}
-    (hn : Page.Normal (Page.branch l r)) (b : UInt8)
+    (hn : Normal (Page.branch l r)) (b : UInt8)
     (hreads : ∀ i, i < 2 ^ (h + 1) → (Page.branch l r).read i = b) : False := by
   have heq : @Page.branch h l r = Page.uniform b :=
-    normal_uniq (.branch l r) (.uniform b) hn (Page.Normal.uniform b)
+    normal_uniq (.branch l r) (.uniform b) hn (Normal.uniform b)
       (fun i hi => by rw [hreads i hi]; simp [Page.read])
   simp at heq
 
 /-! ### Extensional equality iff canonical equality -/
 
-/-- `Page.normalize p = Page.normalize q` iff `p` and `q` agree on every
-in-bounds read.  Normalization is a canonical representative of the
-byte-content equivalence class. -/
+/-- `normalize p = normalize q` iff `p` and `q` agree on every in-bounds read. -/
 theorem normalize_eq_iff {h : Nat} (p q : Page h) :
-    Page.normalize p = Page.normalize q ↔
+    normalize p = normalize q ↔
     ∀ i, i < 2 ^ h → p.read i = q.read i := by
   constructor
   · intro heq i _
@@ -290,28 +302,30 @@ theorem normalize_eq_iff {h : Nat} (p q : Page h) :
 
 /-! ### update preserves Normal -/
 
-/-- `Page.update` preserves `Page.Normal` when the input is normal.
-Since `update` rebuilds every branch on the written path using `mkBranch`,
-normality is maintained. -/
-theorem update_normal : ∀ {h : Nat} {p : Page h}, Page.Normal p →
-    ∀ (i : Nat) (v : UInt8), Page.Normal (p.update i v) := by
+/-- `Page.update` preserves `Normal` when the input is normal. -/
+theorem update_normal : ∀ {h : Nat} {p : Page h}, Normal p →
+    ∀ (i : Nat) (v : UInt8), Normal (p.update i v) := by
   intro h
   induction h with
   | zero =>
     intro p _ i v
-    cases p with | uniform _ => exact Page.Normal.uniform v
+    cases p with | uniform _ => exact Normal.uniform v
   | succ h ih =>
     intro p hp i v
     cases p with
     | uniform b =>
       simp only [Page.update]
-      split_ifs with hlt
-      · exact mkBranch_normal (ih (Page.Normal.uniform b) i v) (Page.Normal.uniform b)
-      · exact mkBranch_normal (Page.Normal.uniform b) (ih (Page.Normal.uniform b) (i - 2 ^ h) v)
+      by_cases hlt : i < 2 ^ h
+      · simp only [if_pos hlt]
+        exact mkBranch_normal (ih (Normal.uniform b) i v) (Normal.uniform b)
+      · simp only [if_neg hlt]
+        exact mkBranch_normal (Normal.uniform b) (ih (Normal.uniform b) (i - 2 ^ h) v)
     | branch l r =>
       simp only [Page.update]
-      split_ifs with hlt
-      · exact mkBranch_normal (ih hp.left i v) hp.right
-      · exact mkBranch_normal hp.left (ih hp.right (i - 2 ^ h) v)
+      by_cases hlt : i < 2 ^ h
+      · simp only [if_pos hlt]
+        exact mkBranch_normal (ih hp.left i v) hp.right
+      · simp only [if_neg hlt]
+        exact mkBranch_normal hp.left (ih hp.right (i - 2 ^ h) v)
 
 end Silmaril.Proofs.Machine.Page
