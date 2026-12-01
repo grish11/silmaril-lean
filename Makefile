@@ -133,7 +133,8 @@ SCOPE_EXCLUDE := 'docs/**' '**/*.md' 'scripts/**' 'apps/**' 'problems/**' 'specs
 
 # Inputs of standalone check recipes that no Lake target reads. A change to them selects
 # every target, so the recipe that consumes them runs.
-SCOPE_FULL := tests/formats/sqlite-split-leaf corpus/elf/sqlite/x86_64
+SCOPE_FULL := tests/formats/sqlite-split-leaf corpus/elf/sqlite/x86_64 \
+	scripts/multipart-jsonl tools/multipart-jsonl
 
 # Print CHECK_TARGETS, narrowed to what the change from BASE can affect when BASE is set.
 scope:
