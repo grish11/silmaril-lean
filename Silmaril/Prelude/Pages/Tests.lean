@@ -30,7 +30,7 @@ private def bytes9 : KBytes :=
 
 example : bytes9.wf = true := by decide
 
-private def bytes9_wf : bytes9.wf = true := by decide
+private theorem bytes9_wf : bytes9.wf = true := by decide
 
 -- Frame 9 bytes into 3-byte pages (exact alignment)
 private def frame9by3 := KBytes.frame bytes9 bytes9_wf 3 (by decide)
@@ -63,7 +63,7 @@ private def bytes10 : KBytes :=
   KBytes.leaf 10 (1 + 2*256 + 3*256^2 + 4*256^3 + 5*256^4 + 6*256^5 + 7*256^6 + 8*256^7 +
     9*256^8 + 10*256^9)
 
-private def bytes10_wf : bytes10.wf = true := by decide
+private theorem bytes10_wf : bytes10.wf = true := by decide
 
 private def frame10by3 := KBytes.frame bytes10 bytes10_wf 3 (by decide)
 

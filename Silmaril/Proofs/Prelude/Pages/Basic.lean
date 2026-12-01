@@ -101,14 +101,14 @@ theorem frameFullAux_join (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n)
 `off + i*n` through `off + (i+1)*n - 1`. -/
 theorem frameFullAux_get {n : Nat} (b : KBytes) (hb : b.wf = true) (hn : 0 < n) :
     ∀ (k off i : Nat) (hi : i < k)
-        (hki : off + k * n ≤ b.len)
+        (_hki : off + k * n ≤ b.len)
         (h : i < (KBytes.frameFullAux b hb n hn k off).length),
     PageLike.toList ((KBytes.frameFullAux b hb n hn k off)[i]'h) =
       (b.toList.drop (off + i * n)).take n := by
   intro k; induction k with
   | zero => intro off i hi; exact absurd hi (Nat.not_lt_zero _)
   | succ k ih =>
-    intro off i hi hki h
+    intro off i hi _hki h
     have hkn : (k + 1) * n = k * n + n := Nat.succ_mul k n
     simp only [KBytes.frameFullAux, dite_eq_left (show off + n ≤ b.len by omega)]
     cases i with
