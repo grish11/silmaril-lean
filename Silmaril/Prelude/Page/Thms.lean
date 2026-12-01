@@ -31,6 +31,8 @@ namespace Silmaril
 
 namespace PageLike
 
+universe u
+
 private theorem setToList_aux
     {P : Type u} {n : Nat} [PageLike P n] [GetSetSame P n] [GetSetOther P n]
     (p : P) (i : Fin n) (b : UInt8) :
