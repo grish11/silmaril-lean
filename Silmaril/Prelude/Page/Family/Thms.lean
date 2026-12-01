@@ -140,7 +140,7 @@ private theorem length_flatten_ofFn_uniform {n : Nat} : ∀ {c : Nat}
     (List.flatten (List.ofFn f)).length = c * n := by
   intro c
   induction c with
-  | zero => intro f hlen; simp [List.ofFn_zero]
+  | zero => intro f _; simp [List.ofFn_zero]
   | succ c ih =>
     intro f hlen
     -- List.ofFn_succ uses `f 0` (Fin zero), not `f ⟨0, _⟩`; use `hlen 0` to match.
@@ -149,18 +149,50 @@ private theorem length_flatten_ofFn_uniform {n : Nat} : ∀ {c : Nat}
         Nat.succ_mul]
     omega
 
-/-- Element access in a flat join of uniform-length lists.
+/-- Element access in a flat join of uniform-length lists (Option form).
 
-Byte `k` in `flatten (ofFn f)` equals byte `k % n` of chunk `k / n`.
+Proved via `Option`-indexed getElem to avoid dependent-bound motive failures
+that arise when rewriting under `'(by ...)` in the standard form.
+The `'`-bounded form below (`getElem_flatten_ofFn_uniform`) is lifted from
+this via `List.getElem?_eq_getElem` and `Option.some.inj`. -/
+private theorem getElem?_flatten_ofFn_uniform {n : Nat} (hn : 0 < n) : ∀ {c : Nat}
+    (f : Fin c → List UInt8)
+    (hlen : ∀ i, (f i).length = n)
+    {k : Nat} (hk : k < c * n),
+    (List.flatten (List.ofFn f))[k]? =
+    (f ⟨k / n, (Nat.div_lt_iff_lt_mul hn).mpr hk⟩)[k % n]? := by
+  intro c
+  induction c with
+  | zero => intro f _ k hk; omega
+  | succ c ih =>
+    intro f hlen k hk
+    simp only [List.ofFn_succ, List.flatten_cons]
+    by_cases hlt : k < n
+    · -- k is in the first chunk f 0
+      rw [List.getElem?_append_left (by rw [hlen 0]; exact hlt)]
+      simp only [Nat.div_eq_of_lt hlt, Nat.mod_eq_of_lt hlt]
+    · -- k is in one of the later chunks
+      have hge : n ≤ k := Nat.le_of_not_lt hlt
+      have hk' : k - n < c * n := by
+        have := hk; rw [Nat.succ_mul] at this; omega
+      -- Arithmetic: k / n = (k - n) / n + 1 and k % n = (k - n) % n
+      have hdiv : k / n = (k - n) / n + 1 :=
+        calc k / n = (k - n + n) / n := by rw [Nat.sub_add_cancel hge]
+          _ = (k - n) / n + 1 := Nat.add_div_right _ hn
+      have hmod : k % n = (k - n) % n :=
+        calc k % n = (k - n + n) % n := by rw [Nat.sub_add_cancel hge]
+          _ = (k - n) % n := Nat.add_mod_right _ _
+      -- No dependent-bound issues: Option indices are plain Nats
+      rw [List.getElem?_append_right (by rw [hlen 0]; exact hge), hlen 0,
+          ih (fun i => f i.succ) (fun i => hlen i.succ) hk']
+      congr 1
+      · exact congrArg f (Fin.ext hdiv.symm)
+      · exact hmod.symm
 
-Proved by induction on `c`, universally quantified over `f`, `hlen`, and `k`
-so the induction hypothesis can be applied to the tail and to the adjusted
-index `k - n`.
+/-- Element access in a flat join of uniform-length lists (bounded form).
 
-**Key arithmetic**: in the right-branch case,
-`k / n = (k - n) / n + 1` and `k % n = (k - n) % n`
-(proved via `Nat.add_div_right` and `Nat.add_mod_right` applied to
-`k = (k - n) + n`). -/
+Lifted from `getElem?_flatten_ofFn_uniform` to avoid all dependent-bound
+motive issues. -/
 private theorem getElem_flatten_ofFn_uniform {n : Nat} (hn : 0 < n) :
     ∀ {c : Nat}
     (f : Fin c → List UInt8)
@@ -170,40 +202,11 @@ private theorem getElem_flatten_ofFn_uniform {n : Nat} (hn : 0 < n) :
         (by rw [length_flatten_ofFn_uniform f hlen]; exact hk) =
     (f ⟨k / n, (Nat.div_lt_iff_lt_mul hn).mpr hk⟩)[k % n]'
         (by rw [hlen]; exact Nat.mod_lt _ hn) := by
-  intro c
-  induction c with
-  | zero =>
-    intro f hlen k hk
-    -- hk : k < 0 * n, which is 0; omega handles k < 0
-    omega
-  | succ c ih =>
-    intro f hlen k hk
-    -- Use simp only to unfold ofFn_succ and flatten_cons without hitting the
-    -- dependent-bound motive issue that rw causes on the getElem goal.
-    simp only [List.ofFn_succ, List.flatten_cons]
-    by_cases hlt : k < n
-    · -- k is in the first chunk f 0 (List.ofFn_succ uses `f 0`, Fin zero)
-      rw [List.getElem_append_left (by rw [hlen 0]; exact hlt)]
-      -- k / n = 0 and k % n = k (since k < n); simp handles the dependent Fin proof
-      simp only [Nat.div_eq_of_lt hlt, Nat.mod_eq_of_lt hlt]
-    · -- k is in one of the later chunks
-      have hge : n ≤ k := Nat.le_of_not_lt hlt
-      have hk' : k - n < c * n := by
-        have := hk; rw [Nat.succ_mul] at this; omega
-      rw [List.getElem_append_right (by rw [hlen 0]; exact hge)]
-      -- simp handles the dependent index (k - (f 0).length) → (k - n)
-      simp only [hlen 0]
-      -- Apply IH to the tail (Fin.succ matches List.ofFn_succ's internal Fin.succ)
-      rw [ih (fun i => f i.succ) (fun i => hlen i.succ) hk']
-      -- Arithmetic: k / n = (k - n) / n + 1 and k % n = (k - n) % n
-      have hdiv : k / n = (k - n) / n + 1 := by
-        have hk_eq : k = k - n + n := (Nat.sub_add_cancel hge).symm
-        rw [hk_eq, Nat.add_div_right _ hn]
-      have hmod : k % n = (k - n) % n := by
-        have hk_eq : k = k - n + n := (Nat.sub_add_cancel hge).symm
-        rw [hk_eq, Nat.add_mod_right]
-      -- Rewrite (k-n)/n+1 → k/n and (k-n)%n → k%n
-      simp only [← hdiv, ← hmod]
+  intro c f hlen k hk
+  have h? := getElem?_flatten_ofFn_uniform hn f hlen hk
+  rw [List.getElem?_eq_getElem (by rw [length_flatten_ofFn_uniform f hlen]; exact hk),
+      List.getElem?_eq_getElem (by rw [hlen]; exact Nat.mod_lt _ hn)] at h?
+  exact Option.some.inj h?
 
 /-! ### `PageSeq` flatness -/
 
