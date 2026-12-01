@@ -124,12 +124,7 @@ def setoid (P : Type u) (n : Nat) [PageLike P n] : Setoid P where
 /-- `Equiv` and `toList` equality coincide. -/
 theorem equiv_iff_toList_eq {p q : P} : Equiv p q ↔ toList p = toList q :=
   ⟨fun h => congrArg List.ofFn (funext h),
-   fun h i => by
-     have key1 := getElem_toList p i
-     have key2 := getElem_toList q i
-     have heq : (toList p)[i.val]'(length_toList p ▸ i.isLt) =
-                (toList q)[i.val]'(length_toList q ▸ i.isLt) := by rw [h]
-     exact key1.symm.trans (heq.trans key2)⟩
+   fun h i => by simp only [← getElem_toList, h]⟩
 
 /-! ## Lawful policies -/
 
