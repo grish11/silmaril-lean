@@ -65,7 +65,7 @@ theorem wfChildren_length_eq {leafSize : α → Nat} {cs : List (NTree α)} {csz
 theorem wfChildren_get_eq {leafSize : α → Nat} {cs : List (NTree α)} {csz : List Nat}
     (h : wfChildren leafSize cs csz = true) (i : Fin cs.length) :
     wf leafSize (cs.get i) = true ∧
-    csz.get ⟨i.val, Proofs.Prelude.NTree.wfChildren_length h ▸ i.isLt⟩ =
+    csz.get ⟨i.val, wfChildren_length_eq h ▸ i.isLt⟩ =
       measure leafSize (cs.get i) :=
   Proofs.Prelude.NTree.wfChildren_get h i
 
