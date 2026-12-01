@@ -121,7 +121,7 @@ def frame (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n) : FramedKBytes 
     | zero => simp [frameFullAux]
     | succ k ih =>
       intro off h
-      simp only [frameFullAux, if_pos (show off + n ≤ b.len by omega),
+      simp only [frameFullAux, ite_eq_left (show off + n ≤ b.len by omega),
         List.length_cons, ih (off + n) (by omega)]
   let pageList : List (KBytesPage n) :=
     if htail : tailLen = 0 then

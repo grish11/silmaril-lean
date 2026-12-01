@@ -74,7 +74,7 @@ theorem frameFullAux_length (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < 
   | zero => simp [KBytes.frameFullAux]
   | succ k ih =>
     intro off h
-    simp only [KBytes.frameFullAux, if_pos (show off + n ≤ b.len by omega),
+    simp only [KBytes.frameFullAux, ite_eq_left (show off + n ≤ b.len by omega),
       List.length_cons, ih (off + n) (by omega)]
 
 /-- Joining `PageLike.toList` of all full pages gives `(b.toList.drop off).take (k * n)`. -/
@@ -86,7 +86,7 @@ theorem frameFullAux_join (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n)
   | zero => simp [KBytes.frameFullAux]
   | succ k ih =>
     intro off h
-    simp only [KBytes.frameFullAux, if_pos (show off + n ≤ b.len by omega),
+    simp only [KBytes.frameFullAux, ite_eq_left (show off + n ≤ b.len by omega),
       List.map_cons, List.join_cons]
     rw [KBytesPage.toList_eq,
         KBytes.toList_slice b off n hb (by omega),
@@ -108,7 +108,7 @@ theorem frameFullAux_get {n : Nat} (b : KBytes) (hb : b.wf = true) (hn : 0 < n) 
   | zero => intro off i hi; exact absurd hi (Nat.not_lt_zero _)
   | succ k ih =>
     intro off i hi hki h
-    simp only [KBytes.frameFullAux, if_pos (show off + n ≤ b.len by omega)]
+    simp only [KBytes.frameFullAux, ite_eq_left (show off + n ≤ b.len by omega)]
     cases i with
     | zero =>
       simp only [List.getElem_cons_zero]

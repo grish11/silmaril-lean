@@ -54,7 +54,7 @@ variable {C : Type u} {P : Type v} {n : Nat} [PageLike P n] [inst : PageColl C P
 /-- `get? c i = none` exactly when `i ≥ size c`. -/
 theorem get?_none_iff (c : C) (i : Nat) : inst.get? c i = none ↔ inst.size c ≤ i := by
   rw [inst.get?_eq, inst.size_eq]
-  simp [List.getElem?_eq_none_iff]
+  simp only [List.getElem?_eq_none_iff]
 
 /-- `get? c i = some _` exactly when `i < size c`. -/
 theorem get?_isSome_iff (c : C) (i : Nat) : (inst.get? c i).isSome ↔ i < inst.size c := by
@@ -86,8 +86,8 @@ instance instPageCollArray {P : Type v} {n : Nat} [PageLike P n] :
   size c := c.size
   get? c i := c[i]?
   toList c := c.toList
-  size_eq c := Array.size_eq_length_toList c
-  get?_eq c i := Array.getElem?_toList c i
+  size_eq c := Array.size_eq_length_toList
+  get?_eq c i := Array.getElem?_toList
 
 /-! ## `KTokens P` instance
 
