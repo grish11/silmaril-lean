@@ -92,18 +92,18 @@ end BytesLikeChecks
 section LawChecks
 
 /-- GetSetSame on `Page4K`. -/
-example : get (set (Page.zero : Page4K) ⟨0, by norm_num⟩ 42) ⟨0, by norm_num⟩ = 42 :=
+example : get (set (Page.zero : Page4K) ⟨0, by decide⟩ 42) ⟨0, by decide⟩ = 42 :=
   get_set_same _ _ _
 
 /-- GetSetOther on `Page4K`. -/
-example : get (set (Page.zero : Page4K) ⟨0, by norm_num⟩ 42) ⟨1, by norm_num⟩ =
-    get (Page.zero : Page4K) ⟨1, by norm_num⟩ :=
-  get_set_other _ ⟨0, by norm_num⟩ ⟨1, by norm_num⟩ _ (by decide)
+example : get (set (Page.zero : Page4K) ⟨0, by decide⟩ 42) ⟨1, by decide⟩ =
+    get (Page.zero : Page4K) ⟨1, by decide⟩ :=
+  get_set_other _ ⟨0, by decide⟩ ⟨1, by decide⟩ _ (by decide)
 
 /-- SetToList on a small page (height 2 = 4 bytes). -/
 example (p : Page 2) (b : UInt8) :
-    toList (set p ⟨1, by norm_num⟩ b) = (toList p).set 1 b :=
-  set_toList p ⟨1, by norm_num⟩ b
+    toList (set p ⟨1, by decide⟩ b) = (toList p).set 1 b :=
+  set_toList p ⟨1, by decide⟩ b
 
 end LawChecks
 
@@ -114,20 +114,20 @@ end LawChecks
 section SubpageChecks
 
 /-- Subpage 0 of a uniform page is uniform (fast path). -/
-example : (Page.zero : Page4K).subpage ⟨0, by norm_num⟩ = (.uniform 0 : Page 9) :=
+example : (Page.zero : Page4K).subpage ⟨0, by decide⟩ = (.uniform 0 : Page 9) :=
   subpage_uniform 0 _
 
 /-- Subpage 7 (last) of a uniform page is uniform. -/
-example : (Page.zero : Page4K).subpage ⟨7, by norm_num⟩ = (.uniform 0 : Page 9) :=
+example : (Page.zero : Page4K).subpage ⟨7, by decide⟩ = (.uniform 0 : Page 9) :=
   subpage_uniform 0 _
 
 /-- Uniform subpage has nodeCount 1 (O(1) cost). -/
-example : (Page.zero : Page4K).subpage ⟨3, by norm_num⟩ |>.nodeCount = 1 :=
+example : (Page.zero : Page4K).subpage ⟨3, by decide⟩ |>.nodeCount = 1 :=
   subpage_nodeCount_uniform 0 _
 
 /-- Semantic round-trip: byte `j` of subpage `i` equals byte `512*i + j` of the parent.
 (`Page4K = Page (9 + 3)`, so `h = 9`, `k = 3`, `2^9 = 512`.) -/
-theorem subpage_roundtrip (p : Page4K) (i : Fin 8) (j : Fin 512) :
+theorem subpage_roundtrip (p : Page4K) (i : Fin (2^3)) (j : Fin (2^9)) :
     (p.subpage i).readFin j =
     p.readFin ⟨i.val * 512 + j.val, by have := i.isLt; have := j.isLt; omega⟩ := by
   simp only [Page.readFin]
@@ -135,24 +135,24 @@ theorem subpage_roundtrip (p : Page4K) (i : Fin 8) (j : Fin 512) :
 
 /-- After writing byte 100 (in subpage 0's range 0–511), subpage 0 sees the write. -/
 theorem subpage_write_visible :
-    ((Page.zero : Page4K).update 100 42).subpage ⟨0, by norm_num⟩ |>.read 100 = 42 := by
-  rw [subpage_read _ _ _ (by norm_num)]
-  exact read_update_eq _ 100 (by norm_num) 42
+    ((Page.zero : Page4K).update 100 42).subpage ⟨0, by decide⟩ |>.read 100 = 42 := by
+  rw [subpage_read _ _ _ (by decide)]
+  exact read_update_eq _ 100 (by decide) 42
 
 /-- Subpage 1 (bytes 512–1023) does not see a write to byte 100 (< 512). -/
 theorem subpage_write_invisible :
-    ((Page.zero : Page4K).update 100 42).subpage ⟨1, by norm_num⟩ |>.read 0 = 0 := by
-  rw [subpage_read _ _ _ (by norm_num)]
+    ((Page.zero : Page4K).update 100 42).subpage ⟨1, by decide⟩ |>.read 0 = 0 := by
+  rw [subpage_read _ _ _ (by decide)]
   -- byte 1 * 512 + 0 = 512 ≠ 100, so the write at 100 is invisible
-  exact read_update_ne _ 100 512 (by norm_num) (by norm_num) (by norm_num) 42
+  exact read_update_ne _ 100 512 (by decide) (by decide) (by decide) 42
 
 /-- Offset agreement for the smallest non-trivial case (height 3 = 8 bytes):
     byte 0 of each of the 8 single-byte subpages of `Page 3` is correct. -/
-example (i : Fin 8) (p : Page 3) :
-    (p.subpage i).readFin ⟨0, by norm_num⟩ =
+example (i : Fin (2^3)) (p : Page 3) :
+    (p.subpage i).readFin ⟨0, by decide⟩ =
     p.readFin ⟨i.val * 1 + 0, by have := i.isLt; omega⟩ := by
   simp only [Page.readFin]
-  exact subpage_read p i 0 (by norm_num)
+  exact subpage_read p i 0 (by decide)
 
 end SubpageChecks
 
