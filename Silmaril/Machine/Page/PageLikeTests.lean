@@ -122,7 +122,7 @@ example : (Page.zero : Page4K).subpage (⟨7, by decide⟩ : Fin (2^3)) = (.unif
   subpage_uniform 0 _
 
 /-- Uniform subpage has nodeCount 1 (O(1) cost). -/
-example : (Page.zero : Page4K).subpage (⟨3, by decide⟩ : Fin (2^3)) |>.nodeCount = 1 :=
+example : ((Page.zero : Page4K).subpage (⟨3, by decide⟩ : Fin (2^3))).nodeCount = 1 :=
   subpage_nodeCount_uniform 0 _
 
 /-- Semantic round-trip: byte `j` of subpage `i` equals byte `512*i + j` of the parent.
@@ -135,13 +135,13 @@ theorem subpage_roundtrip (p : Page4K) (i : Fin (2^3)) (j : Fin (2^9)) :
 
 /-- After writing byte 100 (in subpage 0's range 0–511), subpage 0 sees the write. -/
 theorem subpage_write_visible :
-    ((Page.zero : Page4K).update 100 42).subpage (⟨0, by decide⟩ : Fin (2^3)) |>.read 100 = 42 := by
+    (((Page.zero : Page4K).update 100 42).subpage (⟨0, by decide⟩ : Fin (2^3))).read 100 = 42 := by
   rw [subpage_read _ _ _ (by decide)]
   exact read_update_eq _ 100 (by decide) 42
 
 /-- Subpage 1 (bytes 512–1023) does not see a write to byte 100 (< 512). -/
 theorem subpage_write_invisible :
-    ((Page.zero : Page4K).update 100 42).subpage (⟨1, by decide⟩ : Fin (2^3)) |>.read 0 = 0 := by
+    (((Page.zero : Page4K).update 100 42).subpage (⟨1, by decide⟩ : Fin (2^3))).read 0 = 0 := by
   rw [subpage_read _ _ _ (by decide)]
   -- byte 1 * 512 + 0 = 512 ≠ 100, so the write at 100 is invisible
   exact read_update_ne _ 100 512 (by decide) (by decide) (by decide) 42
