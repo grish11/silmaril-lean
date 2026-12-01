@@ -56,7 +56,7 @@ Round-trips:
 -- right_inv: toPageVal_toPage
 ```
 
-No `sorry`, no `native_decide`.  Uses only `propext`, `Classical.choice`, `Quot.sound`.
+No `sorry`.  Uses only `propext`, `Classical.choice`, `Quot.sound`.
 
 ## API for byte conversion owners
 
@@ -147,7 +147,7 @@ pageQEquivPageVal h : PageQ h ≃ PageVal (2^h)
 
 Forward: lift `Page.toPageVal` over the quotient (well-defined by `funext heq`).
 Backward: `Quotient.mk ∘ PageVal.toPage`.
-Both inverses checked without `sorry` or `native_decide`. -/
+Both inverses proved without `sorry`. -/
 def pageQEquivPageVal (h : Nat) : PageQ h ≃ PageVal (2^h) :=
   Silmaril.Proofs.Machine.Page.pageQEquivPageVal h
 

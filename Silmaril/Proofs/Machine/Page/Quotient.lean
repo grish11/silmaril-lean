@@ -163,7 +163,7 @@ theorem updateFin_congr {h : Nat} {p q : Page h} (i : Fin (2^h)) (b : UInt8)
 
 Forward: lift `toPageVal` over the quotient (well-defined by `funext`).
 Backward: `Quotient.mk ∘ PageVal.toPage`.
-No `sorry`, no `native_decide`. -/
+No `sorry`. -/
 def pageQEquivPageVal (h : Nat) : PageQ h ≃ PageVal (2^h) where
   toFun    := Quotient.lift toPageVal (fun _ _ heq => funext heq)
   invFun f := Quotient.mk (pageSetoid h) (PageVal.toPage f)
