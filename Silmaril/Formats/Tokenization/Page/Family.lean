@@ -30,6 +30,17 @@ the Prelude does **not** import this file, so no Prelude → Formats edge is int
 - **`HasSpelling`**: every token has a spelling (its `toList`-encoded page bytes).
 - **`Positive`** when `0 < n`: every spelling is nonempty.
 - Each spelling has exactly `n` bytes: see `fixedWidth_length_eq`.
+
+## Page-as-token family
+
+`pageSpelling : Family P` is the named variant for the case `Token = P`:
+each page token `p` spells exactly `PageLike.toList p`.
+
+```
+pageSpelling = fixedWidth (@id P)
+pageSpelling p bs ↔ bs = PageLike.toList p   -- pageSpelling_iff
+(pageSpelling p bs).length = n               -- pageSpelling_length_eq
+```
 -/
 
 @[expose] public section
@@ -64,5 +75,30 @@ theorem fixedWidth_positive (encode : Token → P) (hn : 0 < n) :
     simp only [fixedWidth, graph] at h
     have hlen := PageLike.length_toList (encode _token)
     subst h; simp only [heq, List.length_nil] at hlen; omega
+
+/-! ## Page-as-token family
+
+When the token type **is** a `PageLike` page (`Token = P`), the canonical
+spelling is `PageLike.toList p` — the page's own byte sequence.
+This is `fixedWidth id`, the fixed-width family for the identity encoder. -/
+
+/-- The direct page-as-token spelling: token `p` spells `PageLike.toList p`.
+
+`pageSpelling = fixedWidth id`. Every spelling has exactly `n` bytes. -/
+def pageSpelling : Family P := fixedWidth (@id P)
+
+/-- `pageSpelling p bs` holds iff `bs = PageLike.toList p`. -/
+theorem pageSpelling_iff {p : P} {bs : Bytes} :
+    pageSpelling p bs ↔ bs = PageLike.toList p :=
+  Iff.rfl
+
+/-- Every `pageSpelling` spelling has exactly `n` bytes. -/
+theorem pageSpelling_length_eq {p : P} {bs : Bytes}
+    (h : pageSpelling p bs) : bs.length = n :=
+  fixedWidth_length_eq id h
+
+/-- Every page has a `pageSpelling`: its own `toList`. -/
+theorem pageSpelling_hasSpelling : HasSpelling (pageSpelling (P := P) (n := n)) :=
+  fixedWidth_hasSpelling id
 
 end Silmaril.Formats.Tokenization

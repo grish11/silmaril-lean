@@ -41,7 +41,8 @@ Laws are stated as separate `Prop`-valued typeclasses:
 ## Included instances
 
 - `Fin n → UInt8`: the canonical function-based page.
-  Bitwise operations (`^^^`, `&&&`, `|||`, `~~~`) are available under
+  Pointwise bitwise operations (`^^^`, `&&&`, `|||`, `~~~`) are available
+  as `HXor`, `HAnd`, `HOr`, `Complement` instances under
   `open Silmaril.PageLike.FnPage`; they are **not** global instances.
 
 ## Adapters (separate files)
@@ -85,7 +86,7 @@ def toList (p : P) : List UInt8 := List.ofFn (get p)
 
 @[simp]
 theorem length_toList (p : P) : (toList p).length = n :=
-  List.length_ofFn _
+  List.length_ofFn
 
 /-- `toList p` agrees with `get p` at every position.
 
@@ -123,7 +124,12 @@ def setoid (P : Type u) (n : Nat) [PageLike P n] : Setoid P where
 /-- `Equiv` and `toList` equality coincide. -/
 theorem equiv_iff_toList_eq {p q : P} : Equiv p q ↔ toList p = toList q :=
   ⟨fun h => congrArg List.ofFn (funext h),
-   fun h i => congrFun (List.ofFn_injective h) i⟩
+   fun h i => by
+     have key1 := getElem_toList p i
+     have key2 := getElem_toList q i
+     have heq : (toList p)[i.val]'(length_toList p ▸ i.isLt) =
+                (toList q)[i.val]'(length_toList q ▸ i.isLt) := by rw [h]
+     exact key1.symm.trans (heq.trans key2)⟩
 
 /-! ## Lawful policies -/
 
@@ -158,10 +164,10 @@ instance : PageLike (Fin n → UInt8) n where
   set f i b j := if j = i then b else f j
 
 instance : GetSetSame (Fin n → UInt8) n where
-  get_set_same _ i _ := if_pos rfl
+  get_set_same f i b := show (if i = i then b else f i) = b from ite_eq_left rfl
 
 instance : GetSetOther (Fin n → UInt8) n where
-  get_set_other _ i j _ h := if_neg (Ne.symm h)
+  get_set_other f i j b h := show (if j = i then b else f j) = f j from ite_eq_right (Ne.symm h)
 
 end PageLike
 
@@ -169,14 +175,16 @@ end PageLike
 
 **Scoped** instances, not global. Use `open Silmaril.PageLike.FnPage` to
 bring the pointwise `^^^`, `&&&`, `|||`, `~~~` operators into scope.
-They act element-wise, using the standard UInt8 bitwise operations.
-
-No blanket `[PageLike P n] → Xor P` instance is provided. -/
+They are `HXor`, `HAnd`, `HOr`, `Complement` instances acting element-wise
+on `UInt8`. No blanket `[PageLike P n]`-based bitwise instance is provided. -/
 
 namespace PageLike.FnPage
 
+variable {n : Nat}
+
 /-- Pointwise XOR. Active under `open PageLike.FnPage`. -/
-scoped instance instXorFnPage : Xor (Fin n → UInt8) := ⟨fun f g i => f i ^^^ g i⟩
+scoped instance instHXorFnPage : HXor (Fin n → UInt8) (Fin n → UInt8) (Fin n → UInt8) :=
+  ⟨fun f g i => f i ^^^ g i⟩
 
 /-- Pointwise AND. Active under `open PageLike.FnPage`. -/
 scoped instance instHAndFnPage : HAnd (Fin n → UInt8) (Fin n → UInt8) (Fin n → UInt8) :=
@@ -191,8 +199,6 @@ scoped instance instComplementFnPage : Complement (Fin n → UInt8) := ⟨fun f 
 
 section
 open PageLike.FnPage
-
-variable {n : Nat}
 
 /-- XOR is pointwise: `(f ^^^ g) i = f i ^^^ g i`. -/
 @[simp] theorem xor_apply (f g : Fin n → UInt8) (i : Fin n) : (f ^^^ g) i = f i ^^^ g i := rfl

@@ -17,19 +17,32 @@ structure KBytesPage (n : Nat) where
 
 Primitive operations:
 
-- `get p i = UInt8.ofNat (p.bytes.byte i.val)` — O(log n) tree descent.
+- `get p i = UInt8.ofNat (p.bytes.byte i.val)` — descends the tree.
 - `set p i b` replaces byte `i` by `b` via `p.bytes.write i.val 1 b.toNat`
-  — O(log n) path-copying write, sharing unchanged subtrees.
+  — path-copying write, sharing unchanged subtrees.
 
 Laws `GetSetSame` and `GetSetOther` are proved using `KBytes.get?_write`:
 a single-byte write at `i` produces byte `b` at `i` and is transparent
 at every other position.
 
-**Cost note**: `get` and `set` both descend the tree in O(d) kernel
-operations, where d is the tree depth. For a balanced tree of `n` bytes
-with leaf size c, d ≈ log₂(n / c). Path-copying allocates O(d) new nodes.
-Unchanged subtrees are shared with the original tree. For comparison,
-the `Fin n → UInt8` instance offers O(1) `get` and `set`.
+**Cost note**: `get` and `set` both take **O(height)** kernel node operations
+to descend the tree, plus **O(c / word_size)** big-number arithmetic on the
+target leaf, where `c` is the leaf's byte count (`KBytes.leafBound c`).
+Path-copying allocates O(height) new nodes; unchanged subtrees are shared.
+
+`KBytes.wf` only checks that cached lengths are correct — it does **not**
+guarantee balance. The height is bounded only by the tree's shape:
+
+- `KBytesPage.zeros n` is a **single leaf** (`KBytes.zeros n = leaf n 0`,
+  height 0). Both `get` and `set` perform O(n / word_size) leaf arithmetic
+  with no node descent at all.
+- A canonical left-balanced tree from `KBytes.ofChunks` with `k` leaves of
+  at most `c` bytes has height ⌊log₂ k⌋ ≈ log₂(n / c).
+- An arbitrary wf tree may have height anywhere up to O(n) if the tree is
+  degenerate (e.g. built by repeated `ropeWrite`).
+
+For comparison, the `Fin n → UInt8` instance offers O(1) `get` and O(n)
+`set` (array copy), and `SizedList n` offers O(i) `get` and O(n) `set`.
 -/
 
 @[expose] public section
