@@ -30,11 +30,17 @@ example : PageLike (KBytesPage 8) 8 := inferInstance
 example : PageLike.GetSetSame (KBytesPage 8) 8 := inferInstance
 example : PageLike.GetSetOther (KBytesPage 8) 8 := inferInstance
 
--- BytesLike instances
+-- BytesLike: no global instance; callers opt in with local instance.
+-- Named constructors from `PageLike.pageBytesLike`, etc.
+section BytesLikeOptIn
+local instance : BytesLike (Fin 8 → UInt8) := PageLike.pageBytesLike
 example : BytesLike (Fin 8 → UInt8) := inferInstance
-example : BytesLike.Functional (Fin 8 → UInt8) := inferInstance
+example : BytesLike.Functional (Fin 8 → UInt8) := PageLike.pageFunctional
+example : BytesLike.BytesToList (Fin 8 → UInt8) := PageLike.pageBytesToList
+-- BytesLike.Total follows from BytesToList via instTotalOfBytesToList
+local instance : BytesLike.BytesToList (Fin 8 → UInt8) := PageLike.pageBytesToList
 example : BytesLike.Total (Fin 8 → UInt8) := inferInstance
-example : BytesLike.BytesToList (Fin 8 → UInt8) := inferInstance
+end BytesLikeOptIn
 
 end InstanceChecks
 
@@ -57,14 +63,14 @@ example (n : Nat) : (toList (KBytesPage.zeros n)).length = n :=
 
 -- GetSetSame on SizedList: write 0xFF to position 0, read it back
 example :
-    get (set (SizedList.zeros 4) ⟨0, by norm_num⟩ 0xFF) ⟨0, by norm_num⟩ = 0xFF :=
+    get (set (SizedList.zeros 4) ⟨0, by omega⟩ 0xFF) ⟨0, by omega⟩ = 0xFF :=
   get_set_same _ _ _
 
 -- GetSetOther on SizedList: writing at position 0 leaves position 1 unchanged
 example :
-    get (set (SizedList.zeros 4) ⟨0, by norm_num⟩ 0xFF) ⟨1, by norm_num⟩
-    = get (SizedList.zeros 4) ⟨1, by norm_num⟩ :=
-  get_set_other _ ⟨0, by norm_num⟩ ⟨1, by norm_num⟩ _ (by decide)
+    get (set (SizedList.zeros 4) ⟨0, by omega⟩ 0xFF) ⟨1, by omega⟩
+    = get (SizedList.zeros 4) ⟨1, by omega⟩ :=
+  get_set_other _ ⟨0, by omega⟩ ⟨1, by omega⟩ _ (by decide)
 
 -- Semantic equivalence equals toList equality
 example (p q : SizedList 4) :
@@ -73,7 +79,7 @@ example (p q : SizedList 4) :
 
 -- SetToList on SizedList: set updates the model list correctly
 example (p : SizedList 4) (b : UInt8) :
-    toList (set p ⟨2, by norm_num⟩ b) = (toList p).set 2 b :=
-  set_toList p ⟨2, by norm_num⟩ b
+    toList (set p ⟨2, by omega⟩ b) = (toList p).set 2 b :=
+  set_toList p ⟨2, by omega⟩ b
 
 end BoundaryExamples

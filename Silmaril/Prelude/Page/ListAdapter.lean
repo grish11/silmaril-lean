@@ -37,9 +37,11 @@ end SizedList
 
 namespace PageLike
 
+variable {n : Nat}
+
 /-- Sized list page: get is list indexing, set is `List.set`. -/
 instance instSizedList : PageLike (SizedList n) n where
-  get p i := p.1[i.val]'(p.2 ▸ i.isLt)
+  get p i := p.1[i.val]'(Nat.lt_of_lt_of_eq i.isLt p.2.symm)
   set p i b := ⟨p.1.set i.val b, by rw [List.length_set, p.2]⟩
 
 instance : GetSetSame (SizedList n) n where

@@ -47,6 +47,8 @@ pageSpelling p bs ↔ bs = PageLike.toList p   -- pageSpelling_iff
 
 namespace Silmaril.Formats.Tokenization
 
+open Silmaril
+
 universe u v
 
 variable {Token : Type u} {P : Type v} {n : Nat} [PageLike P n]
