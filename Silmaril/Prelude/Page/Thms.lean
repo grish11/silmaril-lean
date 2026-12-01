@@ -57,10 +57,10 @@ Module: `Silmaril.Prelude.Page.Thms`
 
 Signature:
 ```lean
-def PageLike.instSetToListOfLaws
+theorem PageLike.instSetToListOfLaws
     [PageLike P n] [GetSetSame P n] [GetSetOther P n] : SetToList P n
 ``` -/
-def instSetToListOfLaws {P : Type u} {n : Nat}
+theorem instSetToListOfLaws {P : Type u} {n : Nat}
     [PageLike P n] [GetSetSame P n] [GetSetOther P n] : SetToList P n where
   set_toList p i b := by
     simp only [toList]

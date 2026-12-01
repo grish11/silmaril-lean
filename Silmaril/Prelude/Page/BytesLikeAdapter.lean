@@ -62,6 +62,7 @@ This is a **named def, not a global instance**.  Callers opt in with:
 ```lean
 local instance : BytesLike P := PageLike.pageBytesLike
 ``` -/
+set_option warn.classDefReducibility false in
 def pageBytesLike : BytesLike P where
   denote p bs := bs = toList p
 
@@ -79,7 +80,7 @@ local instance : BytesLike P := pageBytesLike
 ```lean
 local instance : BytesLike.Functional P := PageLike.pageFunctional
 ``` -/
-def pageFunctional : BytesLike.Functional P where
+theorem pageFunctional : BytesLike.Functional P where
   functional _ _ _ h₁ h₂ := h₁.trans h₂.symm
 
 /-- Under `pageBytesLike`, `toByteList p = PageLike.toList p`.  Bring into
@@ -87,6 +88,7 @@ scope with:
 ```lean
 local instance : BytesLike.BytesToList P := PageLike.pageBytesToList
 ``` -/
+set_option warn.classDefReducibility false in
 def pageBytesToList : BytesLike.BytesToList P where
   toByteList p := toList p
   sound _ := rfl
