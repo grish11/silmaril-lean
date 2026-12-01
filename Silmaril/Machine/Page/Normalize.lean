@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Machine.Page.Thms
-import Silmaril.Proofs.Machine.Page.Normalize
+public import Silmaril.Proofs.Machine.Page.Normalize
 
 /-! # Compressed kernel pages: normalization and canonical form
 
