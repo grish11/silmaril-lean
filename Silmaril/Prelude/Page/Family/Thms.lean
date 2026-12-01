@@ -79,19 +79,28 @@ theorem get_eq_toBytes {h : Nat} (t : FamilyTree P h) : ∀ (i : Fin (2^h)),
     exact PageLike.getElem_toList p i
   | @node h' l r ihl ihr =>
     intro i
-    simp only [toBytes_node, get]
     have hlen_l : (toBytes l).length = 2^h' := length_toBytes l
     have hpow : 2^(h'+1) = 2^h' + 2^h' := by rw [Nat.pow_succ]; omega
-    have hi : i.val < 2^h' + 2^h' := by omega
+    simp only [toBytes_node]
     by_cases hlt : i.val < 2^h'
-    · -- i.val < 2^h': access left child
-      rw [dif_pos hlt, List.getElem_append_left (by rw [hlen_l]; exact hlt)]
-      exact ihl ⟨i.val, hlt⟩
-    · -- i.val ≥ 2^h': access right child
+    · -- i.val < 2^h': left child
+      -- get (node l r) i = get l ⟨i.val, hlt⟩ via dite_eq_left
+      have hget : get (node l r) i = get l ⟨i.val, hlt⟩ := by
+        simp only [get, dite_eq_left hlt]
+      rw [hget, ← ihl ⟨i.val, hlt⟩,
+          List.getElem_append_left (by rw [hlen_l]; exact hlt)]
+    · -- i.val ≥ 2^h': right child
       have hge : 2^h' ≤ i.val := Nat.le_of_not_lt hlt
       have hsub : i.val - 2^h' < 2^h' := by omega
-      rw [dif_neg hlt, List.getElem_append_right (by rw [hlen_l]; exact hge), hlen_l]
-      exact ihr ⟨i.val - 2^h', hsub⟩
+      -- get (node l r) i = get r ⟨i.val - 2^h', hsub⟩ via dite_eq_right
+      -- The dite else-branch uses an internal omega proof; Fin.ext rfl equates the Fins.
+      have hget : get (node l r) i = get r ⟨i.val - 2^h', hsub⟩ := by
+        simp only [get, dite_eq_right hlt]
+        congr 1; exact Fin.ext rfl
+      rw [hget, ← ihr ⟨i.val - 2^h', hsub⟩]
+      -- Goal: (toBytes l ++ toBytes r)[i.val]'(bound) = (toBytes r)[i.val - 2^h']'(bound2)
+      -- getElem_append_right shifts the index; hlen_l rewrites the offset.
+      simp only [List.getElem_append_right (by rw [hlen_l]; exact hge), hlen_l]
 
 /-! ### Observational roundtrip -/
 
@@ -135,9 +144,9 @@ private theorem length_flatten_ofFn_uniform {n : Nat} : ∀ {c : Nat}
   | zero => intro f hlen; simp [List.ofFn_zero]
   | succ c ih =>
     intro f hlen
-    -- Use Fin.succ so the tail function matches what List.ofFn_succ produces internally
+    -- List.ofFn_succ uses `f 0` (Fin zero), not `f ⟨0, _⟩`; use `hlen 0` to match.
     rw [List.ofFn_succ, List.flatten_cons, List.length_append,
-        hlen ⟨0, Nat.succ_pos c⟩, ih (fun i => f i.succ) (fun i => hlen i.succ)]
+        hlen 0, ih (fun i => f i.succ) (fun i => hlen i.succ)]
     omega
 
 /-- Element access in a flat join of uniform-length lists.
@@ -165,22 +174,24 @@ private theorem getElem_flatten_ofFn_uniform {n : Nat} (hn : 0 < n) :
   induction c with
   | zero =>
     intro f hlen k hk
-    exact absurd hk (Nat.not_lt_zero _)
+    -- hk : k < 0 * n, which is 0; omega handles k < 0
+    omega
   | succ c ih =>
     intro f hlen k hk
-    rw [List.ofFn_succ]
-    simp only [List.flatten_cons]
+    -- Use simp only to unfold ofFn_succ and flatten_cons without hitting the
+    -- dependent-bound motive issue that rw causes on the getElem goal.
+    simp only [List.ofFn_succ, List.flatten_cons]
     by_cases hlt : k < n
-    · -- k is in the first chunk f 0
-      rw [List.getElem_append_left (by rw [hlen ⟨0, Nat.succ_pos c⟩]; exact hlt)]
+    · -- k is in the first chunk f 0 (List.ofFn_succ uses `f 0`, Fin zero)
+      rw [List.getElem_append_left (by rw [hlen 0]; exact hlt)]
       -- k / n = 0 and k % n = k (since k < n)
       rw [Nat.div_eq_of_lt hlt, Nat.mod_eq_of_lt hlt]
     · -- k is in one of the later chunks
       have hge : n ≤ k := Nat.le_of_not_lt hlt
       have hk' : k - n < c * n := by
         have := hk; rw [Nat.succ_mul] at this; omega
-      rw [List.getElem_append_right (by rw [hlen ⟨0, Nat.succ_pos c⟩]; exact hge)]
-      rw [hlen ⟨0, Nat.succ_pos c⟩]
+      rw [List.getElem_append_right (by rw [hlen 0]; exact hge)]
+      rw [hlen 0]
       -- Apply IH to the tail (Fin.succ matches List.ofFn_succ's internal Fin.succ)
       rw [ih (fun i => f i.succ) (fun i => hlen i.succ) hk']
       -- Arithmetic: k / n = (k - n) / n + 1 and k % n = (k - n) % n
