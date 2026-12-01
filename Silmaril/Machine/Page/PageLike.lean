@@ -1,9 +1,8 @@
 module
 
 public import Silmaril.Machine.Page.Thms
-public import Silmaril.Prelude.Page.Defs
+public import Silmaril.Prelude.Page.Thms
 public import Silmaril.Prelude.Page.BytesLikeAdapter
-import Silmaril.Prelude.Page.Thms
 public import Silmaril.Proofs.Machine.Page.PageLike
 
 /-! # `PageLike` interface for compressed kernel pages
