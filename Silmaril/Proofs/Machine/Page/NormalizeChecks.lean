@@ -105,4 +105,26 @@ example : normalize (normalize
     (Page.branch (Page.uniform 0) (Page.uniform 0) : Page 1)) =
     normalize (Page.branch (Page.uniform 0) (Page.uniform 0) : Page 1) := rfl
 
+/-! ### 5. Qualified `Page.normalize` without opening the Proofs namespace -/
+-- These use the `Page.normalize` abbrev exported from `Silmaril.Machine.Page`.
+-- Only `Silmaril.Machine.Page` is opened; `Silmaril.Proofs.Machine.Page` is not.
+
+section QualifiedSpelling
+open Silmaril.Machine.Page
+
+/-- Explicit `Page.normalize` qualified spelling. -/
+example : Page.normalize (Page.uniform 0 : Page 1) = .uniform 0 := rfl
+
+/-- Dot-notation `p.normalize` works via the qualified alias. -/
+example : (Page.uniform 0 : Page 1).normalize = .uniform 0 := rfl
+
+/-- Large page O(1): qualified spelling confirms no byte expansion. -/
+example : Page.normalize (Page.zero : Page1G) = .uniform 0 := rfl
+
+/-- Collapsing branch: qualified spelling. -/
+example : Page.normalize (Page.branch (Page.uniform 0) (Page.uniform 0) : Page 1) =
+    .uniform 0 := rfl
+
+end QualifiedSpelling
+
 end Silmaril.Machine.Page.NormalizeChecks

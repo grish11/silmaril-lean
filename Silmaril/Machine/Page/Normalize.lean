@@ -124,6 +124,15 @@ theorem update_preserves_normal {h : Nat} {p : Page h} (hn : Normal p)
     (i : Nat) (v : UInt8) : Normal (p.update i v) :=
   Silmaril.Proofs.Machine.Page.update_normal hn i v
 
+/-! ### Public qualified alias -/
+
+set_option linter.dupNamespace false in
+/-- Public qualified alias: `Page.normalize p` rebuilds `p` bottom-up using
+`mkBranch`, collapsing equal-uniform siblings.  Dot-notation `p.normalize`
+also works.  Equivalent to `Silmaril.Proofs.Machine.Page.normalize`. -/
+abbrev Page.normalize {h : Nat} (p : Page h) : Page h :=
+  Silmaril.Proofs.Machine.Page.normalize p
+
 end Silmaril.Machine.Page
 
 /-! ### CanonicalPage subtype -/

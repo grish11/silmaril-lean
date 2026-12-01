@@ -50,6 +50,11 @@ def normalize : {h : Nat} → Page h → Page h
 private lemma two_pow_succ (h : Nat) : 2 ^ (h + 1) = 2 ^ h + 2 ^ h := by
   rw [Nat.pow_succ]; omega
 
+private lemma two_pow_pos : ∀ h : Nat, 0 < 2 ^ h := by
+  intro h; induction h with
+  | zero => decide
+  | succ n ih => rw [Nat.pow_succ]; omega
+
 private lemma lt_two_pow_succ_of_lt {h i : Nat} (hi : i < 2 ^ h) : i < 2 ^ (h + 1) := by
   have := two_pow_succ h; omega
 
@@ -88,16 +93,14 @@ theorem mkBranch_normal {h : Nat} {l r : Page h}
   | uniform bl =>
     cases r with
     | uniform br =>
+      -- After cases hb, `bif false/true ...` reduces; no need for simp if_false/if_true.
       cases hb : (bl == br)
-      · -- hb : bl == br = false; different uniforms → branch
-        simp only [hb, if_false]
+      · -- false: different uniforms → branch; goal = Normal (Page.branch (.uniform bl) (.uniform br))
         apply Normal.branch (Normal.uniform bl) (Normal.uniform br)
         intro ⟨b, hbl, hbr⟩
-        injection hbl with hbl; injection hbr with hbr
-        subst hbl; subst hbr
-        simp at hb
-      · -- hb : bl == br = true; equal uniforms → collapse
-        simp only [hb, if_true]
+        simp only [Page.uniform.injEq] at hbl hbr
+        rw [hbl, hbr] at hb; simp at hb
+      · -- true: equal uniforms → uniform bl; goal = Normal (.uniform bl)
         exact Normal.uniform bl
     | branch _ _ =>
       exact Normal.branch (Normal.uniform bl) hr
@@ -117,9 +120,11 @@ private lemma mkBranch_read_eq {h : Nat} (l r : Page h) (i : Nat) :
     | uniform br =>
       simp only [Page.mkBranch]
       cases hb : (bl == br)
-      · simp only [hb, if_false]
-      · simp only [hb, if_true]
-        have : bl = br := eq_of_beq hb; subst this; simp [Page.read]
+      · -- false: bif false x y = y; goal = Page.branch ... .read i = Page.branch ... .read i
+        rfl
+      · -- true: bif true x y = x; goal = (.uniform bl).read i = (Page.branch ...).read i
+        have hblbr : bl = br := eq_of_beq hb
+        subst hblbr; simp [Page.read]
     | branch _ _ => rfl
   | branch _ _ => rfl
 
@@ -139,8 +144,8 @@ theorem normalize_read : ∀ {h : Nat} (p : Page h) (i : Nat),
       rw [mkBranch_read_eq]
       simp only [Page.read]
       by_cases hlt : i < 2 ^ h
-      · simp only [if_pos hlt]; exact ih l i
-      · simp only [if_neg hlt]; exact ih r (i - 2 ^ h)
+      · simp only [ite_eq_left hlt]; exact ih l i
+      · simp only [ite_eq_right hlt]; exact ih r (i - 2 ^ h)
 
 /-! ### Normalization result is Normal -/
 
@@ -170,8 +175,10 @@ private lemma mkBranch_eq_branch {h : Nat} {l r : Page h}
     cases r with
     | uniform br =>
       cases hb : (bl == br)
-      · simp only [hb, if_false]
-      · simp only [hb, if_true]
+      · -- false: bif false x y = y; goal = Page.branch ... = Page.branch ... → rfl
+        rfl
+      · -- true: bif true x y = x; goal = Page.uniform bl = Page.branch ...
+        -- contradiction: hne forbids both children being the same uniform
         exact absurd ⟨bl, rfl, by rw [eq_of_beq hb]⟩ hne
     | branch _ _ => rfl
   | branch _ _ => rfl
@@ -217,7 +224,7 @@ theorem normal_uniq : ∀ {h : Nat} (p q : Page h),
       cases q with
       | uniform bq =>
         have hbp : bp = bq := by
-          have h0 := hreads 0 (Nat.pos_pow_of_pos _ (by decide))
+          have h0 := hreads 0 (two_pow_pos (h + 1))
           simpa [Page.read] using h0
         subst hbp; rfl
       | branch ql qr =>
@@ -228,13 +235,13 @@ theorem normal_uniq : ∀ {h : Nat} (p q : Page h),
           apply ih ql (.uniform bp) hql (Normal.uniform bp)
           intro i hi
           have h1 := hreads i (lt_two_pow_succ_of_lt hi)
-          simp only [Page.read, if_pos hi] at h1
+          simp only [Page.read, ite_eq_left hi] at h1
           simpa [Page.read] using h1.symm
         have qr_eq : qr = Page.uniform bp := by
           apply ih qr (.uniform bp) hqr (Normal.uniform bp)
           intro i hi
           have h1 := hreads (i + 2 ^ h) (add_pow_lt hi)
-          simp only [Page.read, if_neg (show ¬ (i + 2 ^ h < 2 ^ h) by omega),
+          simp only [Page.read, ite_eq_right (show ¬ (i + 2 ^ h < 2 ^ h) by omega),
                      Nat.add_sub_cancel] at h1
           simpa [Page.read] using h1.symm
         exact hq.hne ⟨bp, ql_eq, qr_eq⟩
@@ -248,13 +255,13 @@ theorem normal_uniq : ∀ {h : Nat} (p q : Page h),
           apply ih pl (.uniform bq) hpl (Normal.uniform bq)
           intro i hi
           have h1 := hreads i (lt_two_pow_succ_of_lt hi)
-          simp only [Page.read, if_pos hi] at h1
+          simp only [Page.read, ite_eq_left hi] at h1
           simpa [Page.read] using h1
         have pr_eq : pr = Page.uniform bq := by
           apply ih pr (.uniform bq) hpr (Normal.uniform bq)
           intro i hi
           have h1 := hreads (i + 2 ^ h) (add_pow_lt hi)
-          simp only [Page.read, if_neg (show ¬ (i + 2 ^ h < 2 ^ h) by omega),
+          simp only [Page.read, ite_eq_right (show ¬ (i + 2 ^ h < 2 ^ h) by omega),
                      Nat.add_sub_cancel] at h1
           simpa [Page.read] using h1
         exact hp.hne ⟨bq, pl_eq, pr_eq⟩
@@ -263,13 +270,13 @@ theorem normal_uniq : ∀ {h : Nat} (p q : Page h),
           apply ih pl ql hp.left hq.left
           intro i hi
           have h1 := hreads i (lt_two_pow_succ_of_lt hi)
-          simp only [Page.read, if_pos hi] at h1
+          simp only [Page.read, ite_eq_left hi] at h1
           exact h1
         have pr_eq : pr = qr := by
           apply ih pr qr hp.right hq.right
           intro i hi
           have h1 := hreads (i + 2 ^ h) (add_pow_lt hi)
-          simp only [Page.read, if_neg (show ¬ (i + 2 ^ h < 2 ^ h) by omega),
+          simp only [Page.read, ite_eq_right (show ¬ (i + 2 ^ h < 2 ^ h) by omega),
                      Nat.add_sub_cancel] at h1
           exact h1
         subst pl_eq; subst pr_eq; rfl
@@ -295,7 +302,9 @@ theorem normalize_eq_iff {h : Nat} (p q : Page h) :
   · intro heq i _
     rw [← normalize_read p i, ← normalize_read q i, heq]
   · intro hreads
-    apply normal_uniq (normalize_normal p) (normalize_normal q)
+    -- Goal: normalize p = normalize q
+    -- Use normal_uniq: takes (p q : Page h) first, then normality proofs
+    apply normal_uniq _ _ (normalize_normal p) (normalize_normal q)
     intro i hi
     rw [normalize_read, normalize_read]
     exact hreads i hi
@@ -316,16 +325,16 @@ theorem update_normal : ∀ {h : Nat} {p : Page h}, Normal p →
     | uniform b =>
       simp only [Page.update]
       by_cases hlt : i < 2 ^ h
-      · simp only [if_pos hlt]
+      · simp only [ite_eq_left hlt]
         exact mkBranch_normal (ih (Normal.uniform b) i v) (Normal.uniform b)
-      · simp only [if_neg hlt]
+      · simp only [ite_eq_right hlt]
         exact mkBranch_normal (Normal.uniform b) (ih (Normal.uniform b) (i - 2 ^ h) v)
     | branch l r =>
       simp only [Page.update]
       by_cases hlt : i < 2 ^ h
-      · simp only [if_pos hlt]
+      · simp only [ite_eq_left hlt]
         exact mkBranch_normal (ih hp.left i v) hp.right
-      · simp only [if_neg hlt]
+      · simp only [ite_eq_right hlt]
         exact mkBranch_normal hp.left (ih hp.right (i - 2 ^ h) v)
 
 end Silmaril.Proofs.Machine.Page
