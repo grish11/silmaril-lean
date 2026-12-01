@@ -23,23 +23,23 @@ open Silmaril Silmaril.Machine.Page Silmaril.Machine.PageData
 /-! ## Arithmetic helpers -/
 
 /-- `0 < 2^h` for all heights. -/
-private lemma two_pow_pos (h : Nat) : 0 < 2^h := by
+lemma two_pow_pos (h : Nat) : 0 < 2^h := by
   induction h with
   | zero      => decide
   | succ h ih => exact Nat.mul_pos ih (by decide)
 
 /-- `2^h < 2^(h+1)` — left-half indices fit strictly in the parent. -/
-private lemma two_pow_lt_succ (h : Nat) : 2^h < 2^(h+1) := by
+lemma two_pow_lt_succ (h : Nat) : 2^h < 2^(h+1) := by
   have hp : 0 < 2^h := two_pow_pos h
   simp only [Nat.pow_succ]; omega
 
 /-- `i < 2^h → i + 2^h < 2^(h+1)` — right-half offset fits in the parent. -/
-private lemma add_lt_two_pow_succ {h i : Nat} (hi : i < 2^h) : i + 2^h < 2^(h+1) := by
+lemma add_lt_two_pow_succ {h i : Nat} (hi : i < 2^h) : i + 2^h < 2^(h+1) := by
   have hp : 0 < 2^h := two_pow_pos h
   simp only [Nat.pow_succ]; omega
 
 /-- `2^h ≤ i < 2^(h+1) → i - 2^h < 2^h`. -/
-private lemma sub_lt_of_ge_pow {h i : Nat} (hge : 2^h ≤ i) (hlt : i < 2^(h+1)) : i - 2^h < 2^h := by
+lemma sub_lt_of_ge_pow {h i : Nat} (hge : 2^h ≤ i) (hlt : i < 2^(h+1)) : i - 2^h < 2^h := by
   have hp : 0 < 2^h := two_pow_pos h
   simp only [Nat.pow_succ] at hlt; omega
 
