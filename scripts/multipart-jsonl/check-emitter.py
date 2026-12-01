@@ -1,0 +1,256 @@
+#!/usr/bin/env python3
+"""Check emitted modules in fresh Lake workspaces, with an optional multi-size report."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import subprocess
+import tempfile
+from time import perf_counter
+
+ROOT = Path(__file__).resolve().parents[2]
+LAKE = os.environ.get("LAKE", "lake")
+MODULE = "JsonlReplay"
+LEAN = ["env", "lean", "-DautoImplicit=false", "-DwarningAsError=true"]
+BUILD = ["build", "--wfail", "--no-cache"]
+ROWS = b'"\xc3\xa9"\r\n-1.20\n{"k":[true,null,{"x":"\\uD800"}],"k":0}\nnull\n'
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
+
+def run(args, cwd=ROOT, *, env, reject=None):
+    start = perf_counter()
+    result = subprocess.run([LAKE, *args], cwd=cwd, env=env, text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180)
+    seconds = round(perf_counter() - start, 4)
+    if reject is None:
+        require(result.returncode == 0, result.stdout or f"Failed: {args}")
+    else:
+        require(result.returncode != 0 and reject in result.stdout,
+                f"Expected {reject!r} from {args}:\n{result.stdout}")
+    return seconds, result.stdout
+
+
+def emit(source, output, env, limits=("2", "44"), label="Replay", reject=None):
+    return run([*LEAN, "--run", "tools/multipart-jsonl/MultipartJsonlEmit.lean",
+                str(source), str(output), label, *limits], env=env, reject=reject)
+
+
+def bootstrap(output, lean_path):
+    # Lake builds this workspace's modules. Use prebuilt, pinned shared imports,
+    # excluding the root project's own example artifacts from the search path.
+    lib = output / ".lake/build/lib/lean"
+    lib.mkdir(parents=True)
+    root_build = ROOT / ".lake/build/lib/lean"
+    for path in lean_path:
+        if path == root_build:
+            (lib / "Silmaril").symlink_to(path / "Silmaril", target_is_directory=True)
+        elif path.is_dir():
+            for entry in path.iterdir():
+                link = lib / entry.name
+                if not link.is_symlink():
+                    link.symlink_to(entry)
+    (output / "lean-toolchain").write_bytes((ROOT / "lean-toolchain").read_bytes())
+
+
+def oleans(output):
+    return {file.stem: file for file in
+            sorted((output / ".lake/build/lib/lean" / MODULE).glob("*.olean"))}
+
+
+def generated(output):
+    return {str(path.relative_to(output)): path.read_bytes()
+            for path in sorted([output / "lakefile.toml", *(output / MODULE).glob("*.lean")])}
+
+
+def consumer(output, coefficient):
+    (output / MODULE / "Consumer.lean").write_text(f"""module
+
+import {MODULE}.Page0
+
+open Silmaril.Formats.Multipart
+
+example : {MODULE}.Page0.page.tokens.get? 0 =
+    some (⟨⟨0⟩, ⟨⟨0⟩, 5⟩, true, .scalar (some (.string [233]))⟩ : Jsonl.Record) := rfl
+
+example : {MODULE}.Page0.page.tokens.get? 1 =
+    some (⟨⟨1⟩, ⟨⟨6⟩, 5⟩, true, .scalar (some (.number ⟨true, {coefficient}, -2⟩))⟩ :
+      Jsonl.Record) := rfl
+""", encoding="utf-8")
+    with (output / "lakefile.toml").open("a", encoding="utf-8") as config:
+        config.write(f'\n[[lean_lib]]\nname = "Readback"\nglobs = ["{MODULE}.Consumer"]\n')
+
+
+def reduce(output, env, imports, commands, expected):
+    # Invoke Lean without -o. Wall time includes process startup and imports.
+    (output / "Reduce.lean").write_text(
+        "module\n\n" + "\n".join(f"import {MODULE}.{name}" for name in imports)
+        + "\n\nopen Silmaril.Formats.Multipart\n"
+        + "set_option maxRecDepth 8192\nset_option maxHeartbeats 1000000\n"
+        + commands + "\n", encoding="utf-8")
+    elapsed, stdout = run([*LEAN, "Reduce.lean"], output, env=env)
+    require(stdout.splitlines() == expected, f"Unexpected reduction:\n{stdout}")
+    return elapsed
+
+
+def check_case(sandbox, env, lean_path, repeats):
+    source = sandbox / 'source "é" \\ rows.jsonl'
+    wire = (ROWS * repeats)[:-1]
+    source.write_bytes(wire)
+    selected = sandbox / "selected"
+    all_pages = sandbox / "all"
+    emission, _ = emit(source, selected, env)
+    emit(source, all_pages, env)
+    snapshot = generated(selected)
+    require(snapshot == generated(all_pages), "Repeated generations differ")
+    for output in (selected, all_pages):
+        bootstrap(output, lean_path)
+
+    consumer(selected, 120)
+    one_build, _ = run([*BUILD, "Readback"], selected, env=env)
+    one_oleans = oleans(selected)
+    require(set(one_oleans) == {"Page0", "Consumer"}, f"Selective closure: {one_oleans}")
+    lookup = f"#reduce ({MODULE}.Page0.page.tokens.get? 1).map (·.text.start.value)"
+    one_reduce = reduce(selected, env, ["Page0"], lookup, ["some 6"])
+
+    index_build, _ = run([*BUILD, f"+{MODULE}.Index"], all_pages, env=env)
+    require(set(oleans(all_pages)) == {"Index"}, "Index loaded page modules")
+    pages_build, _ = run([*BUILD, "Pages"], all_pages, env=env)
+    pages = [f"Page{i}" for i in range(2 * repeats)]
+    require(set(oleans(all_pages)) == {"Index", *pages}, "Unexpected Pages closure")
+    witness_build, _ = run([*BUILD, "Concordance"], all_pages, env=env)
+    all_oleans = oleans(all_pages)
+    require(set(all_oleans) == {"Index", "Concordance", *pages}, "Unexpected Concordance closure")
+    terms = ", ".join(f"{MODULE}.{p}.page" for p in pages)
+    all_reduce = reduce(all_pages, env, ["Concordance"], f"""{lookup}
+#reduce ([{terms}] : List Jsonl.Page).foldl (fun n p => n + p.tokens.size) 0
+#reduce {MODULE}.sourceBytes.length""", ["some 6", str(4 * repeats), str(len(wire))])
+
+    report = {
+        "rows": 4 * repeats,
+        "wire_bytes": len(wire),
+        "wire_sha256": hashlib.sha256(wire).hexdigest(),
+        "pages": len(pages),
+        "emitted_source_bytes": sum(map(len, snapshot.values())),
+        "seconds": {"emit": emission, "one_page_consumer": one_build, "index": index_build,
+                    "remaining_pages": pages_build, "concordance": witness_build,
+                    "reduce_one": one_reduce, "reduce_all": all_reduce},
+        "public_olean_bytes": {
+            "selected": {name: path.stat().st_size for name, path in one_oleans.items()},
+            "all": {name: path.stat().st_size for name, path in all_oleans.items()},
+        },
+    }
+    if repeats == 1:
+        check_mutation(sandbox, source, wire, all_pages, env, lean_path, snapshot)
+    return report
+
+
+def check_mutation(sandbox, source, wire, old, env, lean_path, snapshot):
+    # Check the unaffected page's exact absolute ranges and typed, ordered object.
+    check = old / "Check.lean"
+    check.write_text(f"""module
+
+import {MODULE}.Page1
+
+open Silmaril.Formats.Multipart
+
+example : {MODULE}.Page1.page.tokens.get? 0 = some (⟨⟨2⟩, ⟨⟨12⟩, 38⟩, true,
+    .map (.objCons [107]
+      (.list (.cons (.scalar (some (.bool true))) (.cons (.scalar none)
+        (.cons (.map (.objCons [120] (.scalar (some (.string [55296]))) .objNil)) .nil))))
+      (.objCons [107] (.scalar (some (.number ⟨false, 0, 0⟩))) .objNil))⟩ : Jsonl.Record) := rfl
+
+example : {MODULE}.Page1.page.tokens.get? 1 =
+    some (⟨⟨3⟩, ⟨⟨51⟩, 4⟩, false, .scalar none⟩ : Jsonl.Record) := rfl
+""", encoding="utf-8")
+    run([*LEAN, check.name], old, env=env)
+    producers = {name: path.stat().st_mtime_ns for name, path in oleans(old).items()
+                 if name != "Concordance"}
+    changed = wire.replace(b"-1.20", b"-1.21", 1)
+    require(changed != wire and len(changed) == len(wire), "Expected a same-length source edit")
+    source.write_bytes(changed)
+    run([*BUILD, "Concordance"], old, env=env, reject="sourceBytes = ")
+    require(generated(old) == snapshot, "Source-only edit changed the generated modules")
+    require(all(oleans(old)[name].stat().st_mtime_ns == stamp
+                for name, stamp in producers.items()), "Source-only edit rebuilt producers")
+
+    fresh = sandbox / "regenerated"
+    emit(source, fresh, env)
+    updated = generated(fresh)
+    require(updated.keys() == snapshot.keys(), "Same-length edit changed the module layout")
+    require([path for path in snapshot if snapshot[path] != updated[path]] == [f"{MODULE}/Page0.lean"],
+            "Expected only Page0's literal data to change")
+    bootstrap(fresh, lean_path)
+    consumer(fresh, 121)
+    run([*BUILD, "Readback", "Concordance"], fresh, env=env)
+    print("Source-only mutation failed exact concordance. Regeneration and rebuild checked the changed decimal.")
+
+
+def check_edges(sandbox, env, lean_path):
+    source = sandbox / "edge.jsonl"
+    rejected = sandbox / "rejected"
+    for wire, limits, diagnostic in (
+        (b'true\n"\xc3\xa9"\r\n', ("9", "5"), "item 1 occupies 6 wire bytes"),
+        (b"true\n{", ("9", "8"), "item 1 at text bytes [5, 6):"),
+        (b"true\n\n", ("9", "8"), "item 1 at text bytes [5, 5):"),
+        (b"", ("0", "8"), "must both be positive"),
+    ):
+        source.write_bytes(wire)
+        emit(source, rejected, env, limits=limits, reject=diagnostic)
+        require(not rejected.exists(), "Rejected input produced output")
+    emit(source, rejected, env, label="../escape", reject="ASCII letters or digits")
+    require(not rejected.exists(), "Unsafe label produced output")
+
+    empty = sandbox / "empty"
+    emit(source, empty, env)
+    snapshot = generated(empty)
+    link = sandbox / "already-exists"
+    link.symlink_to(empty, target_is_directory=True)
+    emit(source, link, env, reject="already exists")
+    require(generated(empty) == snapshot, "Existing output was modified")
+    bootstrap(empty, lean_path)
+    run([*BUILD, "Pages", "Concordance"], empty, env=env)
+    require(set(oleans(empty)) == {"Index", "Concordance"}, "Empty input produced page modules")
+
+    source.write_bytes(b"true\nnull")
+    capped = sandbox / "byte-cap"
+    emit(source, capped, env, limits=("9", "5"))
+    require({path.name for path in (capped / MODULE).glob("Page*.lean")} == {"Page0.lean", "Page1.lean"},
+            "Byte cap did not split two otherwise eligible records")
+    print("Over-limit rows, malformed and blank lines, zero bounds, unsafe labels, existing output, "
+          "byte-only splits and empty input checked.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--report", type=Path, help="run 4, 32 and 128 rows and write JSON measurements")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="multipart-jsonl-emit-") as temp:
+        sandbox = Path(temp)
+        env = dict(os.environ, LAKE_ARTIFACT_CACHE="false", LAKE_CACHE_DIR=str(sandbox / "cache"),
+                   LEAN_NUM_THREADS="1")
+        _, lean_path = run(["env", "printenv", "LEAN_PATH"], env=env)
+        shared = list(map(Path, filter(None, lean_path.strip().split(os.pathsep))))
+        check_edges(sandbox, env, shared)
+        cases = []
+        for repeats in (1, 8, 32) if args.report else (1,):
+            directory = sandbox / f"rows-{4 * repeats}"
+            directory.mkdir()
+            cases.append(check_case(directory, env, shared, repeats))
+            print(f"{4 * repeats} rows: byte-identical generation, selective consumer, "
+                  "all pages, concordance and kernel reductions passed.", flush=True)
+        if args.report:
+            _, lean_version = run(["env", "lean", "--version"], env=env)
+            report = {"lean": lean_version.strip(), "platform": platform.platform(),
+                      "lean_threads": 1, "max_items": 2, "max_wire_bytes": 44, "cases": cases}
+            args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

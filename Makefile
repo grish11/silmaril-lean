@@ -681,6 +681,7 @@ logic-graph-check:
 multipart-jsonl-check:
 	$(LAKE) build --wfail --no-cache MultipartJsonlPages MultipartJsonlConcordance
 	LAKE="$(LAKE)" $(PYTHON) -I scripts/multipart-jsonl/check.py
+	LAKE="$(LAKE)" $(PYTHON) -I scripts/multipart-jsonl/check-emitter.py
 
 # The ELF reader's pinned files, generated modules and explorer data (docs/projects/elf-reader.md).
 ELF_PINNED := $(foreach n,HelloGcc HelloClang Sha256sum ZlibChecksums ZlibLibz GlibcLibm GlibcLibc,\
