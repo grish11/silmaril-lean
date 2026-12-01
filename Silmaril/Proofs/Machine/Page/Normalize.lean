@@ -88,24 +88,33 @@ theorem Normal.hne {h : Nat} {l r : Page h} :
 /-- `mkBranch l r` is normal whenever `l` and `r` are. -/
 theorem mkBranch_normal {h : Nat} {l r : Page h}
     (hl : Normal l) (hr : Normal r) : Normal (Page.mkBranch l r) := by
-  unfold Page.mkBranch
+  -- Perform case analysis FIRST so that the simp equation lemma for mkBranch
+  -- can see concrete constructors and reduce to the right arm immediately.
+  -- Using simp only *after* cases avoids fresh-name issues that unfold creates.
   cases l with
   | uniform bl =>
     cases r with
     | uniform br =>
-      -- After cases hb, `bif false/true ...` reduces; no need for simp if_false/if_true.
+      -- After both cases, simp only [Page.mkBranch] reduces to: if bl == br then …
+      simp only [Page.mkBranch]
+      -- cases hb adds hb : bl == br = false/true; goal still has 'if bl == br then …'
+      -- simp only [hb, …] rewrites bl == br and collapses the if-expression.
       cases hb : (bl == br)
-      · -- false: different uniforms → branch; goal = Normal (Page.branch (.uniform bl) (.uniform br))
+      · simp only [hb, Bool.false_ne_true, ite_false]
         apply Normal.branch (Normal.uniform bl) (Normal.uniform br)
         intro ⟨b, hbl, hbr⟩
         simp only [Page.uniform.injEq] at hbl hbr
         rw [hbl, hbr] at hb; simp at hb
-      · -- true: equal uniforms → uniform bl; goal = Normal (.uniform bl)
+      · simp only [hb, eq_self_iff_true, ite_true]
         exact Normal.uniform bl
     | branch _ _ =>
+      -- .uniform bl vs .branch _ _ — mkBranch reduces to branch; wrap in Normal.branch.
+      simp only [Page.mkBranch]
       exact Normal.branch (Normal.uniform bl) hr
         (fun ⟨_, _, hbr⟩ => by simp at hbr)
   | branch _ _ =>
+    -- .branch _ _ vs anything — mkBranch reduces to branch; wrap in Normal.branch.
+    simp only [Page.mkBranch]
     exact Normal.branch hl hr
       (fun ⟨_, hbl, _⟩ => by simp at hbl)
 
@@ -120,9 +129,9 @@ private lemma mkBranch_read_eq {h : Nat} (l r : Page h) (i : Nat) :
     | uniform br =>
       simp only [Page.mkBranch]
       cases hb : (bl == br)
-      · -- false: bif false x y = y; goal = Page.branch ... .read i = Page.branch ... .read i
-        rfl
-      · -- true: bif true x y = x; goal = (.uniform bl).read i = (Page.branch ...).read i
+      · -- false: simp [hb] rewrites bl == br to false and reduces the if-expression
+        simp [hb]
+      · -- true: substitute bl = br, then read on both sides simplifies to bl
         have hblbr : bl = br := eq_of_beq hb
         subst hblbr; simp [Page.read]
     | branch _ _ => rfl
@@ -169,19 +178,19 @@ theorem normalize_normal : ∀ {h : Nat} (p : Page h), Normal (normalize p) := b
 private lemma mkBranch_eq_branch {h : Nat} {l r : Page h}
     (hne : ¬ ∃ b : UInt8, l = Page.uniform b ∧ r = Page.uniform b) :
     Page.mkBranch l r = Page.branch l r := by
-  unfold Page.mkBranch
+  -- Cases first so simp only [Page.mkBranch] sees concrete constructors.
   cases l with
   | uniform bl =>
     cases r with
     | uniform br =>
+      simp only [Page.mkBranch]
       cases hb : (bl == br)
-      · -- false: bif false x y = y; goal = Page.branch ... = Page.branch ... → rfl
-        rfl
-      · -- true: bif true x y = x; goal = Page.uniform bl = Page.branch ...
-        -- contradiction: hne forbids both children being the same uniform
+      · -- false: simp [hb] reduces if false → branch; goal becomes rfl
+        simp [hb]
+      · -- true: hne is contradicted (both children are the same uniform)
         exact absurd ⟨bl, rfl, by rw [eq_of_beq hb]⟩ hne
-    | branch _ _ => rfl
-  | branch _ _ => rfl
+    | branch _ _ => simp only [Page.mkBranch]
+  | branch _ _ => simp only [Page.mkBranch]
 
 /-- `normalize` is the identity on pages that already satisfy `Normal`. -/
 theorem normalize_fixes_normal : ∀ {h : Nat} {p : Page h},
