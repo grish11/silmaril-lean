@@ -70,9 +70,21 @@ theorem kbytesPageOfList_toList (n : Nat) (bs : List UInt8) (hn : bs.length = n)
 theorem kbytesPageOfList_get (n : Nat) (bs : List UInt8) (hn : bs.length = n)
     (k : Fin n) :
     PageLike.get (kbytesPageOfList n bs) k = bs[k.val]'(hn ▸ k.isLt) := by
-  -- Use ← getElem_toList with explicit page to avoid stuck typeclass inference.
-  rw [← PageLike.getElem_toList (kbytesPageOfList n bs) k,
-      kbytesPageOfList_toList n bs hn]
+  -- Avoid dependent `rw [← getElem_toList]` (motive `fun _a => _a[k] = bs[k]` is ill-typed).
+  -- Instead route through KBytes.get? (Option form, no dependent bound).
+  have hk_n : k.val < n := k.isLt
+  have hk_bs : k.val < bs.length := hn ▸ hk_n
+  -- (1) KBytes.get? definition: leaf.get? k = some (get p k)
+  have h_get? : (KBytes.leaf n (KBytes.leVal bs)).get? k.val =
+      some (PageLike.get (kbytesPageOfList n bs) k) := by
+    simp only [KBytes.get?, KBytes.len, if_pos hk_n]
+  -- (2) KBytes.get?_eq: .get? = .toList[·]? for well-formed trees
+  rw [KBytes.get?_eq _ rfl k.val] at h_get?
+  -- (3) KBytes.toList (leaf n (leVal bs)) = unpack n (leVal bs) = bs
+  have htolist : (KBytes.leaf n (KBytes.leVal bs)).toList = bs := by
+    simp only [KBytes.toList, hn.symm]; exact KBytes.unpack_leVal bs
+  rw [htolist, List.getElem?_eq_getElem hk_bs] at h_get?
+  exact (Option.some.inj h_get?).symm
 
 -- -------------------------------------------------------------------------
 -- Collection size
@@ -138,21 +150,39 @@ theorem Image.toPageColl_get_get (image : Image) (k : Nat) (hk : k < image.pageC
   refine ⟨hk', ?_⟩
   have hlen : view.length = image.header.pageSize :=
     (Image.page?_spec image (k + 1) view hv).2.2.2.2
-  have hi : i.val < view.length := hlen ▸ i.isLt
+  -- Avoid `hlen ▸ i.isLt`: `image.header.pageSize` appears in `i`'s type,
+  -- so the ▸ motive `fun _a => i.val < _a` is rejected.
+  have hi : i.val < view.length := by rw [hlen]; exact i.isLt
   obtain ⟨b, hb⟩ := View.get?_some_of_lt view i.val hi
   rw [hb, Option.getD_some]
-  -- Goal: PageLike.get page i = b, where hlist : PageLike.toList page = view.materialize.toList
-  have hpage : k < image.toPageColl.toList.length := by
-    rw [← KTokens.size_eq]; exact hk'
-  -- Use ← getElem_toList with explicit page to avoid stuck typeclass inference.
-  rw [← PageLike.getElem_toList (image.toPageColl.toList[k]'hpage) i, hlist]
-  -- Goal: view.materialize.toList[i.val]'h = b
+  -- Goal: PageLike.get page i = b
+  -- Avoid `rw [← getElem_toList]`: motive `fun _a => _a[i] = b` is ill-typed.
+  -- Instead route through KBytes.get? (Option, no dependent bound).
+  have hpage : k < image.toPageColl.toList.length := by rw [← KTokens.size_eq]; exact hk'
+  -- hlist_page : PageLike.toList page = view.materialize.toList (proof-irrel of bounds)
+  have hlist_page : PageLike.toList (image.toPageColl.toList[k]'hpage) =
+      view.materialize.toList := hlist
+  -- (1) KBytes.get? definition: page.bytes.get? i = some (get page i)
+  have h_get? : (image.toPageColl.toList[k]'hpage).bytes.get? i.val =
+      some (PageLike.get (image.toPageColl.toList[k]'hpage) i) := by
+    simp only [KBytes.get?,
+               if_pos ((image.toPageColl.toList[k]'hpage).index_lt i)]
+  -- (2) KBytes.get?_eq: .get? = .toList[·]?
+  rw [KBytes.get?_eq _ (image.toPageColl.toList[k]'hpage).bytes_wf i.val] at h_get?
+  -- (3) .bytes.toList = PageLike.toList page = view.materialize.toList
+  have h_bytes_tolist : (image.toPageColl.toList[k]'hpage).bytes.toList =
+      view.materialize.toList :=
+    (KBytesPage.toList_eq_bytesToList (image.toPageColl.toList[k]'hpage)).symm.trans
+      hlist_page
+  rw [h_bytes_tolist] at h_get?
+  -- h_get? : view.materialize.toList[i.val]? = some (get page i)
   have h_mat_len : i.val < view.materialize.toList.length := by
     rw [Bytes.length_toList, View.materialize_length, hlen]; exact i.isLt
   have hkey : view.materialize.toList[i.val]? = some b :=
     (View.materialize_get? view i.val hi).trans hb
-  rw [List.getElem?_eq_getElem h_mat_len] at hkey
-  exact Option.some.inj hkey
+  rw [List.getElem?_eq_getElem h_mat_len] at h_get? hkey
+  rw [hkey] at h_get?
+  exact (Option.some.inj h_get?).symm
 
 -- -------------------------------------------------------------------------
 -- Consequence: pageKBytesPage? agrees with toPageColl
