@@ -13,11 +13,11 @@ Wires the count-indexed page sequence (`PageSeq P h c`) into the shared
 
 | `PageColl` field | `PageSeq` mapping |
 |-----------------|------------------|
-| `size s`        | `c` (the count field) |
-| `get? s i`      | `some (s.pages ⟨i, _⟩)` if `i < c`, else `none` |
+| `size s`        | `(List.ofFn s.pages).length` |
+| `get? s i`      | `(List.ofFn s.pages)[i]?` |
 | `toList s`      | `List.ofFn s.pages` |
-| `size_eq`       | `List.length_ofFn` |
-| `get?_eq`       | `List.getElem?_ofFn` |
+| `size_eq`       | `rfl` |
+| `get?_eq`       | `rfl` |
 
 ## Denotation bridge
 
@@ -52,24 +52,20 @@ variable {P : Nat → Type u} [PageFamily P] {h c : Nat}
 
 /-- `PageSeq P h c` is a `PageColl` with page type `P h` and page size `2^h`.
 
-`size` is the count `c`; `get?` indexes via `Fin`; `toList` is `List.ofFn`.
-`size_eq` follows from `List.length_ofFn`; `get?_eq` from `List.getElem?_ofFn`. -/
+`size`, `get?`, and `toList` are all defined via `List.ofFn s.pages`, so
+`size_eq` and `get?_eq` hold by `rfl`. -/
 instance instPageCollPageSeq : PageColl (PageSeq P h c) (P h) (2^h) where
-  size _ := c
-  get? s i := if hlt : i < c then some (s.pages ⟨i, hlt⟩) else none
+  size s := (List.ofFn s.pages).length
+  get? s i := (List.ofFn s.pages)[i]?
   toList s := List.ofFn s.pages
-  size_eq s := by
-    show c = (List.ofFn s.pages).length
-    rw [List.length_ofFn]
-  get?_eq s i := by
-    show (if hlt : i < c then some (s.pages ⟨i, hlt⟩) else none) = (List.ofFn s.pages)[i]?
-    rw [List.getElem?_ofFn]
+  size_eq _ := rfl
+  get?_eq _ _ := rfl
 
 /-! ## Structural agreement theorems -/
 
 /-- The page count in `PageColl` equals the count field. -/
 theorem PageSeq.coll_size_eq (s : PageSeq P h c) :
-    PageColl.size s = c := rfl
+    PageColl.size s = c := List.length_ofFn
 
 /-- `PageColl.toList` for a `PageSeq` is `List.ofFn` of its pages. -/
 theorem PageSeq.coll_toList_eq (s : PageSeq P h c) :
@@ -80,7 +76,10 @@ theorem PageSeq.coll_toList_eq (s : PageSeq P h c) :
 For `i < c`, `get? s i = some (s.pages ⟨i, hi⟩)`.
 This is the pointwise bridge between `PageColl.get?` and `PageSeq.pages`. -/
 theorem PageSeq.coll_get?_eq (s : PageSeq P h c) {i : Nat} (hi : i < c) :
-    PageColl.get? s i = some (s.pages ⟨i, hi⟩) := dite_eq_left hi
+    PageColl.get? s i = some (s.pages ⟨i, hi⟩) := by
+  show (List.ofFn s.pages)[i]? = some (s.pages ⟨i, hi⟩)
+  rw [List.getElem?_ofFn]
+  simp only [dite_eq_left hi]
 
 /-! ## Denotation bridge theorems -/
 
@@ -107,7 +106,7 @@ This instance makes `PageSeq (fun k => KBytesPage (2^k)) h c` well-typed:
 the page type at height `h` is `KBytesPage (2^h)`, which is `PageLike` with
 exactly `2^h` bytes. -/
 instance instPageFamilyKBytesPage : PageFamily (fun k => KBytesPage (2^k)) where
-  inst _ := instKBytesPage
+  inst k := (inferInstance : PageLike (KBytesPage (2^k)) (2^k))
 
 /-- Construct a count-indexed `PageSeq` from a `FramedKBytes (2^h)`.
 
@@ -126,7 +125,7 @@ def PageSeq.ofFramed (h : Nat) (f : FramedKBytes (2^h)) :
 
 /-- The page count of `PageSeq.ofFramed h f` equals `PageColl.size f.pages`. -/
 theorem PageSeq.ofFramed_size (h : Nat) (f : FramedKBytes (2^h)) :
-    PageColl.size (PageSeq.ofFramed h f) = PageColl.size f.pages := rfl
+    PageColl.size (PageSeq.ofFramed h f) = PageColl.size f.pages := List.length_ofFn
 
 /-- **Denotation agreement**: the flat byte denotation of `PageSeq.ofFramed h f`
 equals the flat join of per-page bytes from the framing, in page order.
