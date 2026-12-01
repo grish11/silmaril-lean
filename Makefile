@@ -34,6 +34,7 @@ CERBERUS_TARGETS := CerberusTests cerb-lean ail-lean core-lean core-elab cfront 
 # The C compiler's executables (docs/projects/ccomp.md).
 CCOMP_TARGETS := ccomp ccomp-legacy ccomp-verified csem decompile
 CHECK_TARGETS ?= sqlite_file_format_compatibility sqlite_lean sqlite_image_lean Silmaril SilmarilSpecTec SilmarilSpecTecMeta SilmarilWasiWit SilmarilWasmProject SilmarilLogicGraphData ProjectSelfTest wasm-pages elf-pages wasm-region-map $(WASM_TOOLS) wasm-shell-lean $(CERBERUS_TARGETS) SysVTvExample CompilesToExamples cexplorer-export $(CCOMP_TARGETS)
+CHECK_TARGETS += MultipartJsonlPages MultipartJsonlConcordance
 # Redis typed choice-trace proofs and executable fixture.
 CHECK_TARGETS += +Silmaril.Servers.Redis.Trace.Typed.Thms
 CHECK_TARGETS += +Silmaril.Formats.Email.Eml.Audits
@@ -264,6 +265,7 @@ check:
 	$(MAKE) check-prebuild
 	$(MAKE) -j$(CHECK_JOBS) $(CHECK_GROUPS)
 	$(if $(filter SilmarilLogicGraphData,$(CHECK_TARGETS)),$(MAKE) logic-graph-check)
+	$(if $(filter MultipartJsonlPages MultipartJsonlConcordance +MultipartJsonlExample.% +Silmaril.Formats.Multipart.%,$(CHECK_TARGETS)),$(MAKE) multipart-jsonl-check)
 
 # The checks that read the completed build run as groups, CHECK_JOBS at a time. Each group keeps
 # its lines in order and owns its outputs. logic-graph-check edits a records file and rebuilds
@@ -661,6 +663,11 @@ compiler-explorer-serve:
 # rebuilds its loader incrementally (docs/projects/logic-graph.md).
 logic-graph-check:
 	LAKE="$(LAKE)" scripts/logic-graph/test-incremental.sh
+
+.PHONY: multipart-jsonl-check
+multipart-jsonl-check:
+	$(LAKE) build --wfail --no-cache MultipartJsonlPages MultipartJsonlConcordance
+	LAKE="$(LAKE)" $(PYTHON) -I scripts/multipart-jsonl/check.py
 
 # The ELF reader's pinned files, generated modules and explorer data (docs/projects/elf-reader.md).
 ELF_PINNED := $(foreach n,HelloGcc HelloClang Sha256sum ZlibChecksums ZlibLibz GlibcLibm GlibcLibc,\
