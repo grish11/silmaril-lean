@@ -51,20 +51,31 @@ The result always satisfies `Normal`.
 
 namespace Silmaril.Machine.Page
 
-open Silmaril.Proofs.Machine.Page
+-- In this module system, `open` on a plain-imported namespace does not bring
+-- names into scope; use abbrev aliases and fully-qualified proof terms instead.
+-- See: `Silmaril.Machine.Abi.CrossAbi.Thms` for the established pattern.
+
+/-- `Normal p` holds when every branch node has children that are not both the
+same uniform value.  Alias for `Silmaril.Proofs.Machine.Page.Normal`. -/
+abbrev Normal := Silmaril.Proofs.Machine.Page.Normal
+
+/-- `normalize p` rebuilds `p` bottom-up using `mkBranch`, collapsing
+equal-uniform siblings.  Alias for `Silmaril.Proofs.Machine.Page.normalize`. -/
+abbrev normalize {h : Nat} (p : Page h) : Page h :=
+  Silmaril.Proofs.Machine.Page.normalize p
 
 /-! ### Normal predicate: basic constructors / projections -/
 
 /-- A uniform page satisfies `Normal`. -/
 theorem normal_uniform {h : Nat} (b : UInt8) : Normal (Page.uniform b : Page h) :=
-  Normal.uniform b
+  .uniform b
 
 /-- A branch with normal, non-same-uniform children satisfies `Normal`. -/
 theorem normal_branch {h : Nat} {l r : Page h}
     (hl : Normal l) (hr : Normal r)
     (hne : ¬ ∃ b : UInt8, l = Page.uniform b ∧ r = Page.uniform b) :
     Normal (Page.branch l r) :=
-  Normal.branch hl hr hne
+  .branch hl hr hne
 
 /-- `mkBranch` preserves `Normal`. -/
 theorem mkBranch_preserves_normal {h : Nat} {l r : Page h}
@@ -140,7 +151,7 @@ end Silmaril.Machine.Page
 namespace Silmaril.Machine
 
 open Silmaril.Machine.Page
-open Silmaril.Proofs.Machine.Page
+-- Normal and normalize are available via open Silmaril.Machine.Page (the abbrev aliases above)
 
 /-- `CanonicalPage h` is a `Page h` together with a proof that it satisfies
 `Normal`.  Operations on `CanonicalPage` preserve the normality certificate. -/

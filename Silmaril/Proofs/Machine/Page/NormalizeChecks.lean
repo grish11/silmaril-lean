@@ -25,8 +25,7 @@ Nothing is evaluated natively.  No page is ever fully expanded to `2^h` bytes.
 
 namespace Silmaril.Machine.Page.NormalizeChecks
 
-open Silmaril.Machine.Page
-open Silmaril.Proofs.Machine.Page
+open Silmaril.Machine.Page       -- brings Normal, normalize, and all Page aliases into scope
 open Silmaril.Machine (CanonicalPage)
 
 /-! ### 1. Two raw representations of the same uniform page -/
