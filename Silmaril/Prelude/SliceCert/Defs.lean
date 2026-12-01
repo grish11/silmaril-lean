@@ -2,6 +2,7 @@ module
 
 public meta import Lean.Elab.Term
 meta import Lean.OriginalConstKind
+meta import Lean.Util.Sorry
 
 namespace Silmaril.SliceCert
 
@@ -109,6 +110,16 @@ private def theoremType (name : Name) : CoreM Expr := do
     throwError "slice certificate `{name}` must be a public monomorphic theorem"
   return info.type
 
+-- Registration runs after the producer's declaration commands. A header announced by Lean's
+-- asynchronous elaborator is insufficient until its proof has reached the kernel environment.
+private def checkLocalProof (name : Name) : CoreM Unit := do
+  let env ← getEnv
+  if (env.getModuleIdxFor? name).isNone then
+    let some (.thmInfo info) := env.toKernelEnv.find? name
+      | throwError "slice certificate `{name}` has no checked theorem body"
+    if info.value.hasSorry then
+      throwError "slice certificate `{name}` has an admitted proof"
+
 private def checkEquation (name : Name) (lhs rhs : Expr) : CoreM Unit := do
   let type ← theoremType name
   unless type.eq?.any (fun (_, left, right) =>
@@ -167,6 +178,7 @@ def registerLookup (key : LookupKey) (rhs : Expr) (theoremName : Name) : CoreM U
     checkClosed key.lhs
     checkClosed rhs
     checkEquation theoremName key.lhs rhs
+    checkLocalProof theoremName
     if key.kind == .composition && !isEndpoint (normalize rhs) then
       throwError "composition edge for {key.describe} must end at an operation on a named root"
     if (lookups.getState (← getEnv)).contains key then
@@ -192,7 +204,7 @@ match the next left side structurally. -/
 def composeLookup (keys : Array LookupKey) (maxSteps : Nat := 32) : MetaM Expr := do
   let some first := keys[0]? | throwError "lookup composition requires at least one edge"
   unless keys.size ≤ maxSteps do
-    throwError "lookup composition has {keys.size} steps, exceeding the limit {maxSteps}"
+    throwError "lookup composition length {keys.size} exceeds the limit {maxSteps}"
   let mut previous ← findLookup first
   let mut proof := mkConst previous.theoremName
   for key in keys[1:] do
@@ -235,6 +247,8 @@ def registerNamed (key : NamedKey) (record : NamedRecord) : CoreM Unit := withEx
   let key := key.normalized
   checkLabel key.addressSpace
   checkNamed key record
+  checkLocalProof record.equation
+  checkLocalProof record.bounds.theoremName
   if (named.getState (← getEnv)).contains key then
     throwError "duplicate named subdefinition for {key.describe}"
   modifyEnv fun env => named.addEntry env ⟨key, { record with rhs := normalize record.rhs }⟩

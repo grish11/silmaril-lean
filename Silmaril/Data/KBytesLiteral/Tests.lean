@@ -2,6 +2,7 @@ module
 
 import Silmaril.Data.KBytesLiteral.Producer
 public import Silmaril.Prelude.Bytes.Literal.Elab
+public import Silmaril.Prelude.SliceCert.Elab
 import Silmaril.Prelude.Bytes.Literal.Thms
 meta import Lean.Elab.GuardMsgs
 
@@ -19,6 +20,47 @@ example : (sample.block? 4).map KBytes.len = some 2 := by
 
 example : sample.window? 4 8 = some (.leaf 4 0x08070605) :=
   byte_cert% sample window 4 to 8
+
+example : sample.window? 4 8 = some sample_4_to_8 :=
+  lookup_cert% (Silmaril.KBytes.Literal.checked @ 1 segment sample.window? 4 8)
+
+/-- error: no lookup certificate for Silmaril.KBytes.Literal.checked@2 segment sample.window? 4 8 -/
+#guard_msgs (whitespace := lax) in
+example : sample.window? 4 8 = some sample_4_to_8 :=
+  lookup_cert% (Silmaril.KBytes.Literal.checked @ 2 segment sample.window? 4 8)
+
+example : windowFromBlock sample 1 3 4 = some sample_7_to_11 := by
+  fail_if_success rfl
+  exact lookup_chain% [Silmaril.KBytes.Literal.checked @ 1 composition windowFromBlock sample 1 3 4,
+    Silmaril.KBytes.Literal.checked @ 1 segment sample.window? 0x7 0xB]
+
+/-- error: no lookup certificate for Silmaril.KBytes.Literal.checked@1 composition sample.window? 7 11 -/
+#guard_msgs (whitespace := lax) in
+example : windowFromBlock sample 1 3 4 = some sample_7_to_11 :=
+  lookup_chain% [Silmaril.KBytes.Literal.checked @ 1 composition windowFromBlock sample 1 3 4,
+    Silmaril.KBytes.Literal.checked @ 1 composition sample.window? 7 11]
+
+/-- error: lookup composition length 1 exceeds the limit 0 -/
+#guard_msgs in
+open Lean Elab Command in
+run_cmd do
+  let key : SliceCert.LookupKey := ⟨``sample, Literal.certProfile,
+    ⟨``Literal.window?, #[mkNatLit 7, mkNatLit 11]⟩, .segment⟩
+  let _ ← liftTermElabM <| SliceCert.composeLookup #[key] 0
+  pure ()
+
+open Lean Elab Command in
+run_cmd do
+  let key : SliceCert.NamedKey := ⟨``sample, ⟨``Literal.window?, #[mkNatLit 7, mkNatLit 11]⟩,
+    Literal.byteAddressSpace⟩
+  let record ← liftCoreM <| SliceCert.lookupNamed key
+  unless record.valueDecl == ``sample_7_to_11 && record.equation == ``sample_7_to_11_eq &&
+      record.bounds.start == 7 && record.bounds.stop == 11 &&
+      record.bounds.theoremName == ``sample_7_to_11_bounds do
+    throwError "cross-block named record did not survive import"
+
+example : SliceCert.BoundsHold 7 11 sample.logicalLen := sample_7_to_11_bounds
+example : SliceCert.BoundsHold 16 18 sample.logicalLen := sample_4_bounds
 
 example : 7 + (11 - 7) ≤ sample.bytes.len :=
   sample.len_eq.symm ▸ (by decide : 7 + (11 - 7) ≤ 18)
@@ -79,6 +121,19 @@ run_cmd do
   let rhs := Lean.mkApp2 (Lean.mkConst ``Option.some [0]) (Lean.mkConst ``KBytes) (Lean.mkConst ``sample_1)
   Lean.Elab.Command.liftCoreM <| SliceCert.registerLookup
     ⟨``sample, Literal.certProfile, ⟨``Literal.block?, #[Lean.mkNatLit 1]⟩, .segment⟩ rhs ``sample_1_eq
+
+/-- error: slice certificate `Silmaril.Data.KBytesLiteral.Examples.Other.sample_1_eq` must prove sample.block? 1 = none -/
+#guard_msgs (whitespace := lax) in
+register_lookup sample_1_eq for
+  (Silmaril.KBytes.Literal.checked @ 2 segment sample.block? 1) as none
+
+/-- error: bounds theorem `Silmaril.Data.KBytesLiteral.Examples.Other.sample_1_bounds` must prove SliceCert.BoundsHold 1 3 sample.logicalLen -/
+#guard_msgs (whitespace := lax) in
+open Lean Elab Command in
+run_cmd do
+  let rhs := mkApp2 (mkConst ``Option.some [0]) (mkConst ``KBytes) (mkConst ``sample_1)
+  liftCoreM <| SliceCert.registerNamed ⟨``sample, ⟨``Literal.block?, #[mkNatLit 1]⟩,
+    Literal.byteAddressSpace⟩ ⟨``sample_1, rhs, ``sample_1_eq, ⟨1, 3, ``Literal.logicalLen, ``sample_1_bounds⟩⟩
 
 /-- error: kbytes_literal: selection `Silmaril.Data.KBytesLiteral.Examples.Other.bad_2_to_4` is outside the logical bounds -/
 #guard_msgs in

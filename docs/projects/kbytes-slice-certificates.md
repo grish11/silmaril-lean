@@ -72,17 +72,36 @@ format adapter belongs downstream of the proposed page interfaces.
 `Silmaril.Prelude.SliceCert.Defs` exports two independent persistent indexes.
 `SliceCert.LookupKey` carries the fully qualified root, a versioned `Profile`, a typed
 `Path` and a segment or composition kind. `registerLookup key rhs theoremName` validates
-both sides of the theorem. `lookupProof key` returns the original theorem term, and
+both sides of a closed equation. `lookupProof key` returns the original theorem term, and
 `composeLookup keys maxSteps` forms equality transitivity over adjoining composition edges
-within one profile.
+within one profile. Path normalization strips elaborator metadata and canonicalizes built-in
+natural numerals, preserving the typed constructors supplied by the producer. An edge joins
+only when its normalized right side is the next keyed left side.
 
 `SliceCert.NamedKey` carries the root, typed path and address space.
 `registerNamed key record` checks that the selection equation names the value declaration
+directly or under the producer's constructors
 and that its bounds theorem proves `BoundsHold start stop (extentOp root)`.
 `lookupNamed key` returns the declaration, equation and bounds metadata. Both indexes reject
 duplicate registrations and report missing or conflicting imports. KBytes registers every
 selected block and window in both indexes using checked profile version 1 and logical byte
 addresses. The selection commands leave all other keys absent.
+
+The opt-in syntax in `Silmaril.Prelude.SliceCert.Elab` takes a profile name and version,
+a kind, and the typed application. Importing a producer makes its entries available to
+the following consumer proof. `lookup_chain%` accepts at most 32 explicit steps.
+
+```lean
+-- Producer
+register_lookup sample_windowFromBlock_eq for
+  (Silmaril.KBytes.Literal.checked @ 1 composition windowFromBlock sample 1 3 4) as
+  sample.window? 7 11
+
+-- Consumer
+example : windowFromBlock sample 1 3 4 = some sample_7_to_11 :=
+  lookup_chain% [Silmaril.KBytes.Literal.checked @ 1 composition windowFromBlock sample 1 3 4,
+    Silmaril.KBytes.Literal.checked @ 1 segment sample.window? 7 11]
+```
 
 A producer that already emits named equations can call the same hook. For example, a future JSON
 producer can supply its own operation and the canonical term of its own typed path, with index
@@ -91,6 +110,10 @@ equation right side. The pilot supports closed, monomorphic equations with the r
 argument. Shared declarations for overlapping large selections are follow-up work. The measured
 text benchmark informs the benchmark design for separating producer and consumer costs.
 [Benchmark design #6700](https://github.com/hiloopai/silmaril-lean/pull/6700)
+
+A future derived-claim index can use a separate key with root, profile, a claim name and typed
+parameters. It would validate the theorem against an explicit proposition schema. Claim storage
+and elaboration are deferred.
 
 ```sh
 lake build --wfail +Silmaril.Data.KBytesLiteral.Tests
