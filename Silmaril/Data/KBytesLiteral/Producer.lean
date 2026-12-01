@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Prelude.Bytes.Literal.Elab
+public import Silmaril.Prelude.Bytes.Literal.Window.Elab
 public import Silmaril.Prelude.SliceCert.Elab
 
 namespace Silmaril.Data.KBytesLiteral.Examples

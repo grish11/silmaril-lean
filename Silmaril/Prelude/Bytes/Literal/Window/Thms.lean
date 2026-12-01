@@ -1,8 +1,8 @@
 module
 
-public import Silmaril.Prelude.Bytes.Literal.Defs
+public import Silmaril.Prelude.Bytes.Literal.Window.Defs
 public import Silmaril.Prelude.Bytes.Equiv.Defs
-import Silmaril.Proofs.Prelude.Bytes.Literal.Basic
+import Silmaril.Proofs.Prelude.Bytes.Literal.Window.Basic
 
 public section
 

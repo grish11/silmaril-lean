@@ -1,6 +1,9 @@
 # Checked KBytes literal certificates
 
-Import `Silmaril.Prelude.Bytes.Literal.Elab` publicly in the producer.
+Import `Silmaril.Prelude.Bytes.Literal.Window.Elab` publicly in a producer using
+`kbytes_literal`. For definitions and direct theorem proofs, the registry-free imports are
+`Silmaril.Prelude.Bytes.Literal.Window.Defs` and `Silmaril.Prelude.Bytes.Literal.Window.Thms`.
+The declarations live under `Silmaril.KBytes.Literal`.
 
 ```lean
 namespace Demo
@@ -47,7 +50,7 @@ that particular tree, and the generated `_eq` certificate identifies its exact n
 A cross-boundary window can retain a node, as `[7, 11)` does in the fixture. The same range in a
 well-formed packed source with the same bytes can yield a leaf. Across source representations,
 use `Literal.window?_equiv_slice`, where `≈` means equality of `toList`.
-[Window API](../../Silmaril/Prelude/Bytes/Literal/Thms.lean)
+[Window API](../../Silmaril/Prelude/Bytes/Literal/Window/Thms.lean)
 
 The producer checks each witness against `raw`. The imported consumer first checks that `rfl`
 fails with the view body hidden, then proves the aligned window with its certificate. This guards
@@ -95,6 +98,22 @@ and that its bounds theorem proves `BoundsHold start stop (extentOp root)`.
 duplicate registrations and report missing or conflicting imports. KBytes registers every
 selected block and window in both indexes using checked profile version 1 and logical byte
 addresses. The selection commands leave all other keys absent.
+
+### Import and registrar scope
+
+A direct import of a registrar makes its entries available locally. Use `public import` along
+a chain that should re-export the entries to downstream modules. A plain import through an
+intermediate module limits the entries to that module. A diamond of public imports of the same
+registrar carries its registrations once.
+
+Designate one registrar module per key in each v1 index. Two modules that independently
+register the same key cause a conflict when looked up together. The diagnostic repeats the
+theorem name when both modules registered the same theorem and lists the distinct names when
+they registered different theorems.
+
+Registry diagnostics report the entries visible through the current module's imports. A consumer
+with the theorem in scope can still use `exact Demo.bytes_7_to_11_eq` directly. The selection's
+semantics come from its checked theorem or underlying operation.
 
 The opt-in syntax in `Silmaril.Prelude.SliceCert.Elab` takes a profile name and version,
 a kind, and the typed application. Importing a producer makes its entries available to

@@ -1,9 +1,9 @@
 module
 
 import Silmaril.Data.KBytesLiteral.Producer
-public import Silmaril.Prelude.Bytes.Literal.Elab
+public import Silmaril.Prelude.Bytes.Literal.Window.Elab
 public import Silmaril.Prelude.SliceCert.Elab
-import Silmaril.Prelude.Bytes.Literal.Thms
+import Silmaril.Prelude.Bytes.Literal.Window.Thms
 meta import Lean.Elab.GuardMsgs
 
 namespace Silmaril.Data.KBytesLiteral.Examples

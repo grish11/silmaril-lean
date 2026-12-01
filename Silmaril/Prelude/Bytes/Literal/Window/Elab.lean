@@ -1,9 +1,9 @@
 module
 
 public import Silmaril.Prelude.Bytes.Elab.Defs
-public import Silmaril.Prelude.Bytes.Literal.Thms
+public import Silmaril.Prelude.Bytes.Literal.Window.Thms
 public import Silmaril.Prelude.SliceCert.Defs
-public meta import Silmaril.Prelude.Bytes.Literal.Defs
+public meta import Silmaril.Prelude.Bytes.Literal.Window.Defs
 public meta import Silmaril.Prelude.SliceCert.Defs
 public meta import Lean.Elab.Command
 meta import Lean.OriginalConstKind
