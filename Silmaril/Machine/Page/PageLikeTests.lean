@@ -34,26 +34,26 @@ namespace Silmaril.Machine.Page.PageLikeTests
 
 section InstanceChecks
 
-/-- `Page4K` is a `PageLike` page of 4096 bytes. -/
-example : PageLike Page4K 4096 := inferInstance
+/-- `Page4K` is a `PageLike` page of `2^12` bytes. -/
+example : PageLike Page4K (2 ^ 12) := inferInstance
 
-/-- `Page512` is a `PageLike` page of 512 bytes. -/
-example : PageLike Page512 512 := inferInstance
+/-- `Page512` is a `PageLike` page of `2^9` bytes. -/
+example : PageLike Page512 (2 ^ 9) := inferInstance
 
 /-- `Page1G` is a `PageLike` page of `2^30` bytes. -/
 example : PageLike Page1G (2 ^ 30) := inferInstance
 
 /-- `GetSetSame` holds for `Page4K`. -/
-example : GetSetSame Page4K 4096 := inferInstance
+example : GetSetSame Page4K (2 ^ 12) := inferInstance
 
 /-- `GetSetOther` holds for `Page4K`. -/
-example : GetSetOther Page4K 4096 := inferInstance
+example : GetSetOther Page4K (2 ^ 12) := inferInstance
 
 /-- `SetToList` holds for `Page4K`. -/
-example : SetToList Page4K 4096 := inferInstance
+example : SetToList Page4K (2 ^ 12) := inferInstance
 
 /-- The generic instance covers all heights, e.g. height 1 (2 bytes). -/
-example : PageLike (Page 1) 2 := inferInstance
+example : PageLike (Page 1) (2 ^ 1) := inferInstance
 
 end InstanceChecks
 
