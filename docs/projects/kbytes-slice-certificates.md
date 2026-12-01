@@ -69,11 +69,20 @@ format adapter belongs downstream of the proposed page interfaces.
 
 ## Registration hook
 
-`Silmaril.SliceCert.Key` uses the fully qualified root and operation names and the canonical, typed
-Lean arguments after the root. `SliceCert.register key theoremName` checks for a public theorem
-whose equality left side is exactly that application. It rejects duplicate keys. `SliceCert.proof
-key` looks up the name in persistent indexed metadata and returns the original theorem term.
-Missing or conflicting entries fail with the keyed application in the diagnostic.
+`Silmaril.Prelude.SliceCert.Defs` exports two independent persistent indexes.
+`SliceCert.LookupKey` carries the fully qualified root, a versioned `Profile`, a typed
+`Path` and a segment or composition kind. `registerLookup key rhs theoremName` validates
+both sides of the theorem. `lookupProof key` returns the original theorem term, and
+`composeLookup keys maxSteps` forms equality transitivity over adjoining composition edges
+within one profile.
+
+`SliceCert.NamedKey` carries the root, typed path and address space.
+`registerNamed key record` checks that the selection equation names the value declaration
+and that its bounds theorem proves `BoundsHold start stop (extentOp root)`.
+`lookupNamed key` returns the declaration, equation and bounds metadata. Both indexes reject
+duplicate registrations and report missing or conflicting imports. KBytes registers every
+selected block and window in both indexes using checked profile version 1 and logical byte
+addresses. The selection commands leave all other keys absent.
 
 A producer that already emits named equations can call the same hook. For example, a future JSON
 producer can supply its own operation and the canonical term of its own typed path, with index

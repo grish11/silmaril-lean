@@ -16,6 +16,9 @@ structure Literal where
 
 namespace Literal
 
+/-- The logical byte extent of the dense literal. -/
+def logicalLen (source : Literal) : Nat := source.bytes.len
+
 /-- Validate the block size and the source's cached lengths at the input boundary. -/
 def ofKBytes? (bytes : KBytes) (blockSize : Nat) : Option Literal :=
   if h : 0 < blockSize then

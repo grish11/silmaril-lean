@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Prelude.Bytes.Elab.Defs
 public import Silmaril.Prelude.Bytes.Literal.Thms
+public import Silmaril.Prelude.SliceCert.Defs
 public meta import Silmaril.Prelude.Bytes.Literal.Defs
 public meta import Silmaril.Prelude.SliceCert.Defs
 public meta import Lean.Elab.Command
@@ -29,9 +30,18 @@ private meta inductive Selection where
   | block (index : Nat)
   | window (start stop : Nat)
 
-private meta def Selection.key (root : Name) : Selection → SliceCert.Key
-  | .block index => ⟨root, ``block?, #[mkNatLit index]⟩
-  | .window start stop => ⟨root, ``window?, #[mkNatLit start, mkNatLit stop]⟩
+/-- Checked byte selection over dense KBytes literals. -/
+public meta def certProfile : SliceCert.Profile := ⟨`Silmaril.KBytes.Literal.checked, 1⟩
+
+public meta def byteAddressSpace : Name := `Silmaril.KBytes.Literal.logicalBytes
+
+private meta def Selection.path : Selection → SliceCert.Path
+  | .block index => ⟨``block?, #[mkNatLit index]⟩
+  | .window start stop => ⟨``window?, #[mkNatLit start, mkNatLit stop]⟩
+
+private meta def Selection.bounds (width size : Nat) : Selection → Nat × Nat
+  | .block index => (index * width, min (index * width + width) size)
+  | .window start stop => (start, stop)
 
 private meta def Selection.suffix : Selection → String
   | .block index => s!"_{index}"
@@ -70,7 +80,7 @@ private meta def readSource (id : Ident) : CoreM Source := do
 
 private meta def certTerm (root : Syntax) (selection : Selection) : TermElabM Expr := do
   let rootName ← realizeGlobalConstNoOverloadWithInfo root
-  SliceCert.proof (selection.key rootName)
+  SliceCert.lookupProof ⟨rootName, certProfile, selection.path, .segment⟩
 
 elab_rules : term
   | `(byte_cert% $root block $index) => certTerm root (.block index.getNat)
@@ -83,32 +93,44 @@ private meta def treeTerm : KBytes → CommandElabM (TSyntax `term)
   | .node n left right => do
     `(KBytes.node $(natTerm n) $(← treeTerm left) $(← treeTerm right))
 
+private meta def leProof (a b : Nat) : Expr :=
+  let checked := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``Bool.true)
+  mkApp3 (mkConst ``Nat.le_of_ble_eq_true) (mkNatLit a) (mkNatLit b) checked
+
 private meta def selectionProof (root : Name) (size : Nat) (result rhs : Expr) :
     Selection → MetaM Expr
   | .block _ => Meta.mkEqRefl rhs
   | .window start stop => do
-    let checked ← Meta.mkEqRefl (mkConst ``Bool.true)
-    let le (a b : Nat) := mkApp3 (mkConst ``Nat.le_of_ble_eq_true) (mkNatLit a) (mkNatLit b) checked
-    let order := le start stop
-    let fits := le (start + (stop - start)) size
+    let order := leProof start stop
+    let fits := leProof (start + (stop - start)) size
     return mkAppN (mkConst ``window?_of_slice) #[mkConst root, mkNatLit start, mkNatLit stop,
       mkNatLit size, result, mkConst (root ++ `len_eq), order, fits, ← Meta.mkEqRefl result]
 
-private meta def emitSelection (root : Name) (size : Nat) (selection : Selection) (name : Name)
+private meta def emitSelection (root : Name) (width size : Nat) (selection : Selection) (name : Name)
     (value : KBytes) : CommandElabM Unit := do
   let ns ← getCurrNamespace
   elabCommand (← `(@[expose] public def $(mkIdent name) : KBytes := $(← treeTerm value)))
   unless ← MonadLog.hasErrors do
-    let key := selection.key root
+    let key : SliceCert.LookupKey := ⟨root, certProfile, selection.path, .segment⟩
+    let valueName := ns ++ name
     let theoremName := ns ++ name.appendAfter "_eq"
-    let (type, proof) ← liftTermElabM do
-      let result := Lean.mkConst (ns ++ name)
+    let boundsName := ns ++ name.appendAfter "_bounds"
+    let (type, proof, rhs) ← liftTermElabM do
+      let result := Lean.mkConst valueName
       let rhs ← Meta.mkAppM ``Option.some #[result]
-      return (← Meta.mkEq key.lhs rhs, ← selectionProof root size result rhs selection)
+      return (← Meta.mkEq key.lhs rhs, ← selectionProof root size result rhs selection, rhs)
+    let (start, stop) := selection.bounds width size
+    let extent := mkApp (mkConst ``logicalLen) (mkConst root)
+    let boundsType := mkApp3 (mkConst ``SliceCert.BoundsHold) (mkNatLit start) (mkNatLit stop) extent
+    let boundsProof := mkAppN (mkConst ``SliceCert.bounds_of_extent_eq) #[mkNatLit start,
+      mkNatLit stop, extent, mkNatLit size, mkConst (root ++ `len_eq), leProof start stop, leProof stop size]
     -- Check conversion in the kernel, synchronously, before the index can contain the equation.
     liftCoreM do
       KBytes.Elab.addThm theoremName type proof
-      SliceCert.register key theoremName
+      KBytes.Elab.addThm boundsName boundsType boundsProof
+      SliceCert.registerLookup key rhs theoremName
+      SliceCert.registerNamed ⟨root, selection.path, byteAddressSpace⟩
+        ⟨valueName, rhs, theoremName, ⟨start, stop, ``logicalLen, boundsName⟩⟩
 
 private meta def emit (id : Ident) (sourceId : Ident)
     (selections : Array Selection) : CommandElabM Unit := do
@@ -137,7 +159,7 @@ private meta def emit (id : Ident) (sourceId : Ident)
     let name := Name.mkSimple (base ++ selection.suffix)
     let some value := selection.get source
       | throwErrorAt id "kbytes_literal: selection `{ns ++ name}` is outside the logical bounds"
-    names := names.push name |>.push (name.appendAfter "_eq")
+    names := names.push name |>.push (name.appendAfter "_eq") |>.push (name.appendAfter "_bounds")
     parts := parts.push (selection, name, value)
   let env ← getEnv
   let mut seen : Std.HashSet Name := {}
@@ -156,7 +178,7 @@ private meta def emit (id : Ident) (sourceId : Ident)
         (KBytes.Elab.eqExpr (mkConst ``Nat) len (mkNatLit size)) (mkConst (sourceName ++ `len_eq))
       for (selection, name, value) in parts do
         if ← MonadLog.hasErrors then break
-        emitSelection root size selection name value
+        emitSelection root width size selection name value
     if ← MonadLog.hasErrors then setEnv env
   catch ex =>
     setEnv env

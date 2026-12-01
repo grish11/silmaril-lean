@@ -48,8 +48,8 @@ example : small.block? 2 = none := rfl
 example : (Literal.ofKBytes? (.node 5 (.leaf 1 1) (.leaf 1 2)) 1).isNone = true := rfl
 example : (Literal.ofKBytes? (.leaf 1 1) 0).isNone = true := rfl
 
-/-- error: no slice certificate registered for sample.window? 1 3 -/
-#guard_msgs in
+/-- error: no lookup certificate for Silmaril.KBytes.Literal.checked@1 segment sample.window? 1 3 -/
+#guard_msgs (whitespace := lax) in
 example : sample.window? 1 3 = some sample_4_to_8 := byte_cert% sample window 1 to 3
 
 namespace Other
@@ -66,17 +66,19 @@ example : (wide.block? 0).map KBytes.len = some 64 := by
   rw [byte_cert% wide block 0]
   rfl
 
-/-- error: slice certificate `Silmaril.Data.KBytesLiteral.Examples.Other.sample_1_eq` must be an equation with left side sample.block? 0 -/
+/-- error: slice certificate `Silmaril.Data.KBytesLiteral.Examples.Other.sample_1_eq` must prove sample.block? 0 = some sample_1 -/
 #guard_msgs (whitespace := lax) in
 run_cmd do
-  Lean.Elab.Command.liftCoreM <| SliceCert.register
-    ⟨``sample, ``Literal.block?, #[Lean.mkNatLit 0]⟩ ``sample_1_eq
+  let rhs := Lean.mkApp2 (Lean.mkConst ``Option.some [0]) (Lean.mkConst ``KBytes) (Lean.mkConst ``sample_1)
+  Lean.Elab.Command.liftCoreM <| SliceCert.registerLookup
+    ⟨``sample, Literal.certProfile, ⟨``Literal.block?, #[Lean.mkNatLit 0]⟩, .segment⟩ rhs ``sample_1_eq
 
-/-- error: duplicate slice certificate for sample.block? 1: [Silmaril.Data.KBytesLiteral.Examples.Other.sample_1_eq] -/
-#guard_msgs in
+/-- error: duplicate lookup certificate for Silmaril.KBytes.Literal.checked@1 segment sample.block? 1 -/
+#guard_msgs (whitespace := lax) in
 run_cmd do
-  Lean.Elab.Command.liftCoreM <| SliceCert.register
-    ⟨``sample, ``Literal.block?, #[Lean.mkNatLit 1]⟩ ``sample_1_eq
+  let rhs := Lean.mkApp2 (Lean.mkConst ``Option.some [0]) (Lean.mkConst ``KBytes) (Lean.mkConst ``sample_1)
+  Lean.Elab.Command.liftCoreM <| SliceCert.registerLookup
+    ⟨``sample, Literal.certProfile, ⟨``Literal.block?, #[Lean.mkNatLit 1]⟩, .segment⟩ rhs ``sample_1_eq
 
 /-- error: kbytes_literal: selection `Silmaril.Data.KBytesLiteral.Examples.Other.bad_2_to_4` is outside the logical bounds -/
 #guard_msgs in
