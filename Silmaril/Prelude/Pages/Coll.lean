@@ -87,7 +87,7 @@ instance instPageCollArray {P : Type v} {n : Nat} [PageLike P n] :
   get? c i := c[i]?
   toList c := c.toList
   size_eq c := Array.size_eq_length_toList
-  get?_eq c i := Array.getElem?_toList
+  get?_eq c i := Array.getElem?_toList.symm
 
 /-! ## `KTokens P` instance
 
