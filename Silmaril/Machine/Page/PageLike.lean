@@ -3,7 +3,7 @@ module
 public import Silmaril.Machine.Page.Thms
 public import Silmaril.Prelude.Page.Defs
 public import Silmaril.Prelude.Page.BytesLikeAdapter
-import Silmaril.Proofs.Machine.Page.PageLike
+public import Silmaril.Proofs.Machine.Page.PageLike
 
 /-! # `PageLike` interface for compressed kernel pages
 
@@ -104,6 +104,10 @@ parent page.
 | `BytesLike.toByteList`       | Same as `toList` — O(2^h) in general          |
 -/
 
+-- `Page.X` inside `namespace Silmaril.Machine.Page` deliberately double-prefixes
+-- `Page` to put methods under `Silmaril.Machine.Page.Page.X` for dot notation.
+set_option linter.dupNamespace false
+
 @[expose] public section
 
 namespace Silmaril.Machine.Page
@@ -119,7 +123,6 @@ See `Silmaril.Proofs.Machine.Page.subpage` for the implementation
 and `subpage_read` for the semantic round-trip theorem.
 
 **Uniform fast path**: `(.uniform b).subpage i = .uniform b`. -/
-set_option linter.dupNamespace false in
 def Page.subpage {h k : Nat} (p : Page (h + k)) (i : Fin (2 ^ k)) : Page h :=
   Silmaril.Proofs.Machine.Page.subpage p i
 
@@ -158,7 +161,6 @@ To bring it into scope locally:
 ```lean
 local instance : BytesLike (Page h) := Page.bytesLike h
 ``` -/
-set_option linter.dupNamespace false in
 @[reducible] def Page.bytesLike (h : Nat) : BytesLike (Page h) :=
   @PageLike.pageBytesLike (Page h) (2 ^ h) (instPageLike h)
 
