@@ -4,8 +4,8 @@ import Silmaril.Prelude.Pages.Thms
 
 /-! # Page framing: kernel tests
 
-Kernel-checked tests using `decide +kernel`. All examples use small concrete `KBytes`
-trees so the kernel can evaluate the assertions quickly.
+Kernel-checked tests using `decide +kernel`.  All examples use small concrete
+`KBytes` trees so the kernel can evaluate the assertions quickly.
 
 Test coverage:
 * Exact-aligned framing (9 bytes, 3-byte pages)
@@ -14,6 +14,7 @@ Test coverage:
 * Original trailing zero (preserved, not confused with padding)
 * Page boundary: bytes at the boundary between two pages
 * Single-byte pages
+* `PageLike.get` / `PageLike.set` correctness on `KBytesPage`
 -/
 
 namespace Silmaril.Pages.Tests
@@ -23,7 +24,7 @@ open Silmaril
 /-! ## Helpers: build small KBytes from byte lists -/
 
 -- A 9-byte sequence [1,2,3,4,5,6,7,8,9]
--- Packed little-endian into a leaf: 1 + 2*256 + 3*256^2 + ... + 9*256^8
+-- Packed little-endian: 1 + 2*256 + 3*256² + … + 9*256⁸
 private def bytes9 : KBytes :=
   KBytes.leaf 9 (1 + 2*256 + 3*256^2 + 4*256^3 + 5*256^4 + 6*256^5 + 7*256^6 + 8*256^7 + 9*256^8)
 
@@ -38,13 +39,16 @@ private def frame9by3 := KBytes.frame bytes9 bytes9_wf 3 (by decide)
 example : frame9by3.pages.size = 3 := by decide +kernel
 
 -- Page 0 = [1,2,3]
-example : (frame9by3.pages.toList[0]'(by decide +kernel)).toList = [1,2,3] := by decide +kernel
+example : PageLike.toList (frame9by3.pages.toList[0]'(by decide +kernel)) = [1, 2, 3] :=
+  by decide +kernel
 
 -- Page 1 = [4,5,6]
-example : (frame9by3.pages.toList[1]'(by decide +kernel)).toList = [4,5,6] := by decide +kernel
+example : PageLike.toList (frame9by3.pages.toList[1]'(by decide +kernel)) = [4, 5, 6] :=
+  by decide +kernel
 
 -- Page 2 = [7,8,9]
-example : (frame9by3.pages.toList[2]'(by decide +kernel)).toList = [7,8,9] := by decide +kernel
+example : PageLike.toList (frame9by3.pages.toList[2]'(by decide +kernel)) = [7, 8, 9] :=
+  by decide +kernel
 
 -- Logical length is 9
 example : frame9by3.logicalLen = 9 := by decide +kernel
@@ -67,10 +71,12 @@ private def frame10by3 := KBytes.frame bytes10 bytes10_wf 3 (by decide)
 example : frame10by3.pages.size = 4 := by decide +kernel
 
 -- Page 0 = [1,2,3]
-example : (frame10by3.pages.toList[0]'(by decide +kernel)).toList = [1,2,3] := by decide +kernel
+example : PageLike.toList (frame10by3.pages.toList[0]'(by decide +kernel)) = [1, 2, 3] :=
+  by decide +kernel
 
 -- Page 3 = [10, 0, 0]  (last byte then 2 padding zeros)
-example : (frame10by3.pages.toList[3]'(by decide +kernel)).toList = [10, 0, 0] := by decide +kernel
+example : PageLike.toList (frame10by3.pages.toList[3]'(by decide +kernel)) = [10, 0, 0] :=
+  by decide +kernel
 
 -- Logical length is 10, capacity is 12
 example : frame10by3.logicalLen = 10 := by decide +kernel
@@ -104,10 +110,12 @@ private def frameTrailing := KBytes.frame bytesTrailingZero bytesTrailingZero_wf
 example : frameTrailing.pages.size = 2 := by decide +kernel
 
 -- Page 0 = [1,2]
-example : (frameTrailing.pages.toList[0]'(by decide +kernel)).toList = [1, 2] := by decide +kernel
+example : PageLike.toList (frameTrailing.pages.toList[0]'(by decide +kernel)) = [1, 2] :=
+  by decide +kernel
 
--- Page 1 = [3,0] — the 0 is from the original data
-example : (frameTrailing.pages.toList[1]'(by decide +kernel)).toList = [3, 0] := by decide +kernel
+-- Page 1 = [3,0] — the 0 is from the original data, not padding
+example : PageLike.toList (frameTrailing.pages.toList[1]'(by decide +kernel)) = [3, 0] :=
+  by decide +kernel
 
 -- No padding: exact alignment
 example : frameTrailing.pages.size * 2 = frameTrailing.logicalLen := by decide +kernel
@@ -124,23 +132,33 @@ private def frameABC1 := KBytes.frame bytesABC bytesABC_wf 1 (by decide)
 
 -- 3 pages of 1 byte each
 example : frameABC1.pages.size = 3 := by decide +kernel
-example : (frameABC1.pages.toList[0]'(by decide +kernel)).toList = [0x41] := by decide +kernel
-example : (frameABC1.pages.toList[2]'(by decide +kernel)).toList = [0x43] := by decide +kernel
+example : PageLike.toList (frameABC1.pages.toList[0]'(by decide +kernel)) = [0x41] :=
+  by decide +kernel
+example : PageLike.toList (frameABC1.pages.toList[2]'(by decide +kernel)) = [0x43] :=
+  by decide +kernel
 
-/-! ## KPage get/set correctness -/
+/-! ## KBytesPage: PageLike.get / PageLike.set correctness -/
 
-private def pg3 : KPage 3 :=
+private def pg3 : KBytesPage 3 :=
   ⟨KBytes.leaf 3 (1 + 2*256 + 3*256^2), by decide, by decide⟩
 
--- page_get reads the right bytes
-example : pg3.page_get ⟨0, by decide⟩ = 1 := by decide +kernel
-example : pg3.page_get ⟨1, by decide⟩ = 2 := by decide +kernel
-example : pg3.page_get ⟨2, by decide⟩ = 3 := by decide +kernel
+-- PageLike.get reads the right bytes
+example : PageLike.get pg3 ⟨0, by decide⟩ = 1 := by decide +kernel
+example : PageLike.get pg3 ⟨1, by decide⟩ = 2 := by decide +kernel
+example : PageLike.get pg3 ⟨2, by decide⟩ = 3 := by decide +kernel
 
--- page_set changes the right byte
-example : (pg3.page_set ⟨1, by decide⟩ 99).page_get ⟨1, by decide⟩ = 99 := by decide +kernel
--- other bytes unchanged
-example : (pg3.page_set ⟨1, by decide⟩ 99).page_get ⟨0, by decide⟩ = 1 := by decide +kernel
-example : (pg3.page_set ⟨1, by decide⟩ 99).page_get ⟨2, by decide⟩ = 3 := by decide +kernel
+-- PageLike.set changes the right byte (round-trip via get_set_same)
+example : PageLike.get (PageLike.set pg3 ⟨1, by decide⟩ 99) ⟨1, by decide⟩ = 99 :=
+  by decide +kernel
+
+-- other bytes unchanged (get_set_other)
+example : PageLike.get (PageLike.set pg3 ⟨1, by decide⟩ 99) ⟨0, by decide⟩ = 1 :=
+  by decide +kernel
+example : PageLike.get (PageLike.set pg3 ⟨1, by decide⟩ 99) ⟨2, by decide⟩ = 3 :=
+  by decide +kernel
+
+-- PageColl instances: same framing result accessible via different collection types
+-- (List, Array, KTokens are all valid backings through PageColl)
+example : (instPageCollKTokens (n := 3)).size frame9by3.pages = 3 := by decide +kernel
 
 end Silmaril.Pages.Tests
