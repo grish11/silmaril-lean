@@ -87,9 +87,19 @@ theorem FramedKBytes.exact_aligned (b : KBytes) (hb : b.wf = true) (n : Nat) (hn
   cases k with
   | zero => simp
   | succ k =>
-    rw [show n * (k + 1) + n - 1 = n + n * k + (n - 1) by omega]
-    rw [Nat.add_div_right _ hn, Nat.div_eq_of_lt (by omega)]
-    simp; ring
+    have h_div : (n * (k + 1) + n - 1) / n = k + 1 := by
+      apply Nat.div_eq_of_lt_le
+      · have h1 := Nat.succ_mul k n
+        have h2 := Nat.mul_succ n k
+        have h3 := Nat.mul_comm k n
+        omega
+      · have h1 := Nat.succ_mul (k + 1) n
+        have h2 := Nat.succ_mul k n
+        have h3 := Nat.mul_succ n k
+        have h4 := Nat.mul_comm k n
+        omega
+    rw [h_div]
+    exact Nat.mul_comm (k + 1) n
 
 /-- Index law for full pages: page `i` (0-indexed) holds bytes
 `i*n` through `(i+1)*n - 1`. -/

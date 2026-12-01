@@ -74,7 +74,7 @@ theorem frameFullAux_length (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < 
   | zero => simp [KBytes.frameFullAux]
   | succ k ih =>
     intro off h
-    have hkn : (k + 1) * n = k * n + n := by ring
+    have hkn : (k + 1) * n = k * n + n := Nat.succ_mul k n
     simp only [KBytes.frameFullAux, dite_eq_left (show off + n ≤ b.len by omega),
       List.length_cons, ih (off + n) (by omega)]
 
@@ -87,7 +87,7 @@ theorem frameFullAux_join (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n)
   | zero => simp [KBytes.frameFullAux]
   | succ k ih =>
     intro off h
-    have hkn : (k + 1) * n = k * n + n := by ring
+    have hkn : (k + 1) * n = k * n + n := Nat.succ_mul k n
     simp only [KBytes.frameFullAux, dite_eq_left (show off + n ≤ b.len by omega),
       List.map_cons, List.join_cons]
     rw [KBytesPage.toList_eq,
@@ -96,7 +96,7 @@ theorem frameFullAux_join (b : KBytes) (hb : b.wf = true) (n : Nat) (hn : 0 < n)
     have hdrop : b.toList.drop (off + n) = (b.toList.drop off).drop n := by
       rw [← List.drop_drop]
     rw [hdrop, ← List.take_add]
-    congr 1; ring
+    congr 1; omega
 
 /-- Index law: page `i` (0-indexed) in `frameFullAux` holds bytes
 `off + i*n` through `off + (i+1)*n - 1`. -/
@@ -110,7 +110,7 @@ theorem frameFullAux_get {n : Nat} (b : KBytes) (hb : b.wf = true) (hn : 0 < n) 
   | zero => intro off i hi; exact absurd hi (Nat.not_lt_zero _)
   | succ k ih =>
     intro off i hi hki h
-    have hkn : (k + 1) * n = k * n + n := by ring
+    have hkn : (k + 1) * n = k * n + n := Nat.succ_mul k n
     simp only [KBytes.frameFullAux, dite_eq_left (show off + n ≤ b.len by omega)]
     cases i with
     | zero =>
@@ -122,6 +122,8 @@ theorem frameFullAux_get {n : Nat} (b : KBytes) (hb : b.wf = true) (hn : 0 < n) 
       rw [ih (off + n) i (by omega) (by omega) (by
         rw [frameFullAux_length b hb n hn k (off + n) (by omega)]
         exact Nat.lt_of_succ_lt_succ hi)]
-      congr 1; ring
+      congr 1
+      have hkni : Nat.succ i * n = i * n + n := Nat.succ_mul i n
+      omega
 
 end Silmaril.Proofs.Prelude.Pages
