@@ -95,17 +95,19 @@ theorem mkBranch_normal {h : Nat} {l r : Page h}
   | uniform bl =>
     cases r with
     | uniform br =>
-      -- After both cases, simp only [Page.mkBranch] reduces to: if bl == br then …
+      -- simp only [Page.mkBranch] reduces to: if bl == br then .uniform bl else .branch …
+      -- cases hb then substitutes false/true into the goal, reducing the if-expression:
+      --   false arm → .branch (.uniform bl) (.uniform br)  (fully reduced)
+      --   true  arm → ite True (.uniform bl) …             (needs ite_true)
       simp only [Page.mkBranch]
-      -- cases hb adds hb : bl == br = false/true; goal still has 'if bl == br then …'
-      -- simp only [hb, …] rewrites bl == br and collapses the if-expression.
       cases hb : (bl == br)
-      · simp only [hb, Bool.false_ne_true, ite_false]
+      · -- goal is already Normal (.branch (.uniform bl) (.uniform br))
         apply Normal.branch (Normal.uniform bl) (Normal.uniform br)
         intro ⟨b, hbl, hbr⟩
         simp only [Page.uniform.injEq] at hbl hbr
         rw [hbl, hbr] at hb; simp at hb
-      · simp only [hb, eq_self_iff_true, ite_true]
+      · -- goal is Normal (ite True (.uniform bl) …); ite_true finishes it
+        simp only [ite_true]
         exact Normal.uniform bl
     | branch _ _ =>
       -- .uniform bl vs .branch _ _ — mkBranch reduces to branch; wrap in Normal.branch.
@@ -129,8 +131,8 @@ private lemma mkBranch_read_eq {h : Nat} (l r : Page h) (i : Nat) :
     | uniform br =>
       simp only [Page.mkBranch]
       cases hb : (bl == br)
-      · -- false: simp [hb] rewrites bl == br to false and reduces the if-expression
-        simp [hb]
+      · -- false: goal already reduced to rfl after cases hb
+        rfl
       · -- true: substitute bl = br, then read on both sides simplifies to bl
         have hblbr : bl = br := eq_of_beq hb
         subst hblbr; simp [Page.read]
@@ -185,8 +187,8 @@ private lemma mkBranch_eq_branch {h : Nat} {l r : Page h}
     | uniform br =>
       simp only [Page.mkBranch]
       cases hb : (bl == br)
-      · -- false: simp [hb] reduces if false → branch; goal becomes rfl
-        simp [hb]
+      · -- false: goal already reduced to rfl after cases hb
+        rfl
       · -- true: hne is contradicted (both children are the same uniform)
         exact absurd ⟨bl, rfl, by rw [eq_of_beq hb]⟩ hne
     | branch _ _ => simp only [Page.mkBranch]
