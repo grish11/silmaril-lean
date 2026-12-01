@@ -62,7 +62,7 @@ theorem length_toBytes {h : Nat} (t : FamilyTree P h) : (toBytes t).length = 2^h
   | leaf p => simp [PageLike.length_toList]
   | node l r ihl ihr =>
     simp [List.length_append, ihl, ihr]
-    ring
+    rw [Nat.pow_succ]; omega
 
 /-! ### Read agreement -/
 
@@ -81,7 +81,7 @@ theorem get_eq_toBytes {h : Nat} (t : FamilyTree P h) : ∀ (i : Fin (2^h)),
     intro i
     simp only [toBytes_node, get]
     have hlen_l : (toBytes l).length = 2^h' := length_toBytes l
-    have hpow : 2^(h'+1) = 2^h' + 2^h' := by ring
+    have hpow : 2^(h'+1) = 2^h' + 2^h' := by rw [Nat.pow_succ]; omega
     have hi : i.val < 2^h' + 2^h' := hpow ▸ i.isLt
     split_ifs with hlt
     · -- i.val < 2^h': access left child
@@ -136,7 +136,7 @@ private theorem length_flatten_ofFn_uniform {n : Nat} : ∀ {c : Nat}
     simp only [List.flatten_cons, List.length_append, hlen ⟨0, Nat.succ_pos c⟩]
     rw [ih (fun i => f ⟨i.val + 1, Nat.lt_succ_of_lt i.isLt⟩)
            (fun i => hlen ⟨i.val + 1, Nat.lt_succ_of_lt i.isLt⟩)]
-    ring
+    omega
 
 /-- Element access in a flat join of uniform-length lists.
 
