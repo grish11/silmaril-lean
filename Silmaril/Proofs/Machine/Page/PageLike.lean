@@ -139,8 +139,7 @@ theorem subpage_read {h : Nat} :
   induction k with
   | zero =>
     intro p i j _
-    have : i.val = 0 := by omega
-    simp [subpage, this]
+    simp [subpage]
   | succ k ih =>
     intro p i j hj
     simp only [subpage]
@@ -158,7 +157,7 @@ theorem subpage_read {h : Nat} :
       -- Need: p.right.read ((i-2^k)*2^h + j) = p.read (i.val * 2^h + j)
       -- Key: (i-2^k)*2^h + j + 2^(h+k) = i*2^h + j   (right_index_eq)
       -- Then: p.right.read y = p.read (y + 2^(h+k))   (read_right applied to y+2^(h+k))
-      have h_idx := right_index_eq hge j
+      have h_idx := right_index_eq (h := h) hge j
       conv_rhs => rw [← h_idx]
       -- Goal: p.right.read ((i-2^k)*2^h + j) = p.read ((i-2^k)*2^h + j + 2^(h+k))
       rw [← read_right p ((i.val - 2 ^ k) * 2 ^ h + j + 2 ^ (h + k)) (Nat.le_add_left _ _)]
