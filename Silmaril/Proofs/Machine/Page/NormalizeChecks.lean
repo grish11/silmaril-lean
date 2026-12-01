@@ -65,8 +65,8 @@ example : normalize
     confirms O(1) normalization cost — no byte expansion occurs. -/
 example : normalize (Page.zero : Page1G) = .uniform 0 := rfl
 
-/-- Kernel check (via `decide +kernel`): same statement for `uniform 0` explicitly. -/
-example : normalize (Page.uniform 0 : Page1G) = .uniform 0 := by decide +kernel
+/-- Same statement for `uniform 0` explicitly: definitional reduction by `rfl`. -/
+example : normalize (Page.uniform 0 : Page1G) = .uniform 0 := rfl
 
 /-- `CanonicalPage.fromRaw` on a `Page1G` zero page gives the canonical zero. -/
 example : (CanonicalPage.fromRaw (Page.zero : Page1G)).val = .uniform 0 := rfl
