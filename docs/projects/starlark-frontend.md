@@ -547,6 +547,17 @@ operand effects. It returns `None` and edits the original cell, retaining
 the stored references of both the inserted value and the existing elements.
 [Index policy, proof and reference differences](starlark-builtins.md#bound-list-insert)
 
+### Bound list remove and index
+
+Ordinary UTF-8 source can save and call `.remove` and `.index` on lists.
+The shared preparation evaluates the callee and all reached operands before
+dispatch, including admitted spreads. Saving the method retains the receiver
+address across rebinding. Both methods search the reached list from left to
+right with checked equality. Remove mutates only after a guard and a match.
+Index validates both optional bounds, searches the selected window, and
+preserves the reached store.
+[Search, bounds and reference differences](starlark-builtins.md#bound-list-remove-and-index)
+
 ### Bound dictionary get and clear
 
 Ordinary postfix expressions admit `.get` and `.clear` on dictionary

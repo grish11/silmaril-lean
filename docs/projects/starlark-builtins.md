@@ -279,8 +279,7 @@ The pinned spec's method entry rejects negative indices. Pinned Go and
 the checked profile accept in-range negative indices, as does CPython.
 CPython also accepts Boolean indices and permits the tested removal during
 iteration before an immediate break. The signed-width conversion is
-specific to the selected Go platform profile. List `remove` and
-`index`, discovery, host receivers, attribute stores, and bound-method
+specific to the selected Go platform profile. Discovery, host receivers, attribute stores, and bound-method
 identity and keys remain outside the slice.
 [Pinned spec][spec-list-pop] · [Pinned Go pop][go-list-pop] · [Pinned Go integer conversion][go-list-pop-int]
 
@@ -307,10 +306,49 @@ The pinned spec and Go describe the same negative offset and endpoint
 clipping. The checked conversion follows the oracle's native `int` width.
 CPython matches the tested clipping and width errors on this platform.
 It also accepts Boolean indices and permits the tested insertion during
-iteration before an immediate break. List `remove` and `index`, discovery,
+iteration before an immediate break. Discovery,
 host receivers, attribute stores, and bound-method identity and keys
 remain outside this slice.
 [Pinned spec][spec-list-insert] · [Pinned Go insert][go-list-insert] · [Pinned Go integer conversion][go-list-pop-int]
+
+## Bound list remove and index
+
+Both methods compare each reached list element as the left operand to the
+sought value, with a fresh checked equality budget of 10 per comparison.
+Only a mismatch advances. The first match or first comparison error ends
+the search. The independent traversal rules record the position in the
+original list. Nested numeric, sequence and dictionary comparisons keep
+the existing comparator's domain and canonical lookup policy. A reached
+unsupported comparison fails. For example, equal ranges match in pinned
+Go and CPython and raise a comparison-type error in this profile.
+[Search and method agreement](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean)
+
+`remove(value)` requires one positional argument. The guarded live edit
+checks frozen status and then active iteration before any search.
+A match removes one element and returns `None`. Survivors keep their
+order and original references. A miss or comparator error leaves the
+reached store intact. The method adds no heap cells.
+
+`index(value[, start[, end]])` reads the live list, including frozen or
+actively iterated lists. It validates `start` and then `end` before
+comparison. Omitted and explicit `None` bounds use the corresponding
+endpoint. Explicit integers use pinned Go's signed 32-bit bound conversion.
+Negative values add the reached length. Both bounds clip to `[0, length]`.
+The search excludes the end, and reversed windows are empty. It returns
+the first absolute index or reports a missing value. It preserves the
+entire reached state on either exit.
+
+The pinned spec describes the first match, mutation guards, and optional
+bounds. Go supplies the numeric width and the reached comparison policy.
+CPython accepts wider bounds on the tested platform, rejects explicit
+`None` bounds, and treats Booleans as integers in bound conversion and
+equality. It also uses identity in list searches, where pinned Go and the
+checked comparator can reach the depth error on a cyclic value compared to
+itself. CPython permits the tested removal during an iteration that
+immediately breaks. These comparisons concern source observations.
+Discovery, host receivers, attribute stores, and bound-method identity
+and keys remain outside the slice.
+[Pinned spec on remove][spec-list-remove] · [Pinned spec on index][spec-list-index] · [Pinned Go remove][go-list-remove] · [Pinned Go index][go-list-index] · [Go bounds][go-list-index-bounds] · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/ListSearchChecks.lean)
 
 ## Bound dictionary get and clear
 
@@ -576,6 +614,11 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [go-list-pop-int]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/int.go#L374-L398
 [spec-list-insert]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#list%C2%B7insert
 [go-list-insert]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1395-L1422
+[spec-list-remove]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#list%C2%B7remove
+[spec-list-index]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#list%C2%B7index
+[go-list-remove]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1425-L1443
+[go-list-index]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1372-L1392
+[go-list-index-bounds]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1339-L1377
 
 [spec-dict-get]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7get
 [spec-dict-clear]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7clear

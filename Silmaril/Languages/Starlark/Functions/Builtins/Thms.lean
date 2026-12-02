@@ -5,6 +5,7 @@ import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Eval
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryMutation
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryUpdate
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListIndexMutation
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListSearch
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Snapshots
 
 public section
@@ -109,6 +110,24 @@ theorem listInserts_iff_insertListAt (state : State) (address : Address) (index 
     (out : Outcome Lists.Value) :
     ListInserts state address index value out ↔ insertListAt address index value state = out :=
   Proofs.Languages.Starlark.Functions.Builtins.listInserts_iff_insertListAt state address index value out
+
+/-- The bounded search returns the first match or the first reached comparison failure. -/
+theorem listSearches_iff_listSearch (heap : Heap) (needle : Lists.Value) (position : Nat) (fields : List Lists.Value)
+    (out : Except Error (Option Nat)) :
+    ListSearches heap needle position fields out ↔ listSearch heap needle position fields = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.listSearches_iff_listSearch heap needle position fields out
+
+/-- Removal agrees on guard priority, search, survivor order, and the reached store. -/
+theorem listRemoves_iff_removeListAt (state : State) (address : Address) (needle : Lists.Value)
+    (out : Outcome Lists.Value) :
+    ListRemoves state address needle out ↔ removeListAt address needle state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.listRemoves_iff_removeListAt state address needle out
+
+/-- Index agrees on bound validation, first match and exact read-only state. -/
+theorem listIndexes_iff_indexListAt (state : State) (address : Address) (needle : Lists.Value)
+    (start stop : Option Lists.Value) (out : Outcome Lists.Value) :
+    ListIndexes state address needle start stop out ↔ indexListAt address needle start stop state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.listIndexes_iff_indexListAt state address needle start stop out
 
 /-- The built-in rules account for the exact value or error and final store. -/
 theorem invokes_iff_invoke (state : State) (id : Builtin) (args : Actual) (out : Outcome Lists.Value) :

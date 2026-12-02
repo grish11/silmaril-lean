@@ -8,6 +8,7 @@ import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Snapshots
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryMutation
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryUpdate
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListIndexMutation
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListSearch
 
 public section
 
@@ -188,6 +189,10 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | unaryMissing h => cases id <;> simp_all [minArity] <;> rfl
   | extra excluded arity =>
     cases id with
+    | listIndex address =>
+      rename_i first second rest
+      rcases rest with _ | ⟨_, _ | ⟨_, _⟩⟩ <;> simp_all [invoke, maxArity]
+      rfl
     | dictGet address | dictPop address | dictSetDefault address | listInsert address =>
       rename_i first second rest
       cases rest <;> simp_all [invoke, maxArity]
@@ -215,6 +220,8 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | listExtend ran => exact (extends_iff_extendAt ..).mp ran
   | listPopLast ran | listPopAt ran => exact (listPops_iff_popListAt ..).mp ran
   | listInsert ran => exact (listInserts_iff_insertListAt ..).mp ran
+  | listRemove ran => exact (listRemoves_iff_removeListAt ..).mp ran
+  | listIndex ran | listIndexFrom ran | listIndexBetween ran => exact (listIndexes_iff_indexListAt ..).mp ran
   | listClear ran => simp only [invoke, clearAt, runBind, (clearEdits ..).mp ran]
   | dictClear ran => simp only [invoke, clearDictAt, runBind, (dictClears_iff_clearDict ..).mp ran]
   | dictGet ran | dictGetDefault ran => exact (dictGets_iff_getAt ..).mp ran
@@ -263,6 +270,13 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
           · exact .rangeTwo
           · exact .rangeThree
           · exact .rangeExtra
+        | listIndex =>
+          rcases rest with _ | ⟨_, _ | ⟨_, _⟩⟩
+          · exact .listIndexFrom ((listIndexes_iff_indexListAt ..).mpr rfl)
+          · exact .listIndexBetween ((listIndexes_iff_indexListAt ..).mpr rfl)
+          · refine .extra ?_ ?_
+            · intro h; cases h
+            · simp [maxArity]
         | dictGet =>
           cases rest with
           | nil => exact .dictGetDefault ((dictGets_iff_getAt ..).mpr rfl)
@@ -317,6 +331,8 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | listExtend => exact .listExtend ((extends_iff_extendAt ..).mpr rfl)
         | listPop => exact .listPopAt ((listPops_iff_popListAt ..).mpr rfl)
         | listInsert => exact .unaryMissing (by simp [minArity])
+        | listRemove => exact .listRemove ((listRemoves_iff_removeListAt ..).mpr rfl)
+        | listIndex => exact .listIndex ((listIndexes_iff_indexListAt ..).mpr rfl)
         | listClear | dictClear | dictPopItem | dictSnapshot => exact .unaryExtra rfl
         | dictGet => exact .dictGet ((dictGets_iff_getAt ..).mpr rfl)
         | dictPop => exact .dictPop ((dictPops_iff_popAt ..).mpr rfl)
