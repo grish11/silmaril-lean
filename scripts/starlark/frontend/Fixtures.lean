@@ -45,6 +45,8 @@ import Silmaril.Languages.Starlark.Frontend.Module.StringAffixChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.StringAffixChecks
 import Silmaril.Languages.Starlark.Frontend.Module.StringSearchChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.StringSearchChecks
+import Silmaril.Languages.Starlark.Frontend.Module.StringCharacterChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.StringCharacterChecks
 import Silmaril.Languages.Starlark.Frontend.Module.StringIsSpaceChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.StringIsSpaceChecks
 import Silmaril.Languages.Starlark.Frontend.Module.StringJoinChecks
@@ -104,7 +106,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     stringRemoveAffixControls removeAffixRawByteControl
     stringReplaceControls replaceSizeControl stringSplitControls splitSizeControl splitCapacityControl
     stringJoinControls joinSizeControl joinReleaseControl joinOuterGuardControl
-    stringIsSpaceControls isSpaceInputLabel isSpaceInputs
+    stringIsSpaceControls isSpaceInputLabel isSpaceInputs stringCharacterControls
     stringStripControls splitLinesLabel splitLinesInputs splitLinesOverLimit splitLinesControls splitLinesSizeControl
     appendProducerLabel appendProducer appendFrozenConsumer appendIdentitySource appendKeySource
     DictMethodControl FrozenDictControl dictionaryMethodControls frozenDictControls
@@ -622,6 +624,7 @@ public def main (args : List String) : IO Unit := do
   let lineSplits := splitLinesControls.toArray.map (stringInputsFixture splitLinesLabel splitLinesInputs) ++
     #[stringInputsFixture splitLinesLabel splitLinesOverLimit { splitLinesSizeControl with expected := .ok 65537 }]
   let spaces := stringIsSpaceControls.toArray.map (stringInputsFixture isSpaceInputLabel isSpaceInputs)
+  let characterClasses := stringCharacterControls.toArray.map methodFixture
   let dictionaries := dictionaryMethodControls.toArray.map dictMethodFixture ++
     frozenDictControls.toArray.map frozenDictFixture ++ #[deepDictGetFixture]
   let snapshots := snapshotControls.toArray.map dictMethodFixture ++
@@ -646,7 +649,7 @@ public def main (args : List String) : IO Unit := do
   let updates := dictUpdateControls.toArray.map dictUpdateFixture ++ frozenDictUpdateControls.toArray.map frozenDictFixture
   IO.FS.writeFile output
     (Json.arr (entries ++ modules ++ loaders ++ moduleSyntax ++ methods ++ listSearches ++ stringMethods ++ partitions ++
-      affixRemovals ++ replacements ++ splits ++ strips ++ lineSplits ++ joins ++ spaces ++ dictionaries ++ snapshots ++ mutations ++
+      affixRemovals ++ replacements ++ splits ++ strips ++ lineSplits ++ joins ++ spaces ++ characterClasses ++ dictionaries ++ snapshots ++ mutations ++
       popItems ++ updates ++
       (headerControls ++ collectorHeaderControls ++ defaultCallHeaderControls ++ kwargsHeaderControls).toArray.map headerFixture ++
       #[branchSpans, listSpans, tupleSpans, headerSpans, requiredOnlySpans, collectorSpans, defaultSpans,
