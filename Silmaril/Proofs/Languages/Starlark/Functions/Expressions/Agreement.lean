@@ -158,7 +158,7 @@ theorem denote_eq_of_evaluates {program : Program} {available : List Declaration
     simp only [denoteExprWith, leftIH, Outcome.resume, rightIH]
   | compareLeftError _ ih => simp only [denoteExprWith, ih, Outcome.resume]
   | slice ran ih => rw [denote_slice, ih]
-  | scalarOp ran ih => rw [denote_scalarOp, ih]
+  | scalarOp _ applied ih => rw [denote_scalarOp, ih, (ScalarOp.runs_iff_apply ..).mp applied]
   | call operands applied ih =>
     rw [denote_call, ih, Outcome.resume]
     exact application_eq closureEq applied
@@ -313,6 +313,7 @@ theorem evaluates_denote (program : Program) (available : List DeclarationId)
   | @scalarOp op operands _ ih =>
     rw [denote_scalarOp]
     exact .scalarOp (operands_denote program available calls bodyMeaning operands ih state)
+      ((ScalarOp.runs_iff_apply ..).mpr rfl)
   | @compare op left right _ _ leftIH rightIH =>
     rw [denoteExprWith]
     have ran := leftIH state

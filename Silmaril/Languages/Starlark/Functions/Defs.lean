@@ -211,7 +211,7 @@ def applyIntegerAdd (left right : Lists.Value) : Except Error Lists.Value :=
 
 /-- Give ordinary scalar errors their assignment tags in the reached state. -/
 def applyScalarAugmented (op : AugmentedOp) (left right : Lists.Value) : Meaning Lists.Value :=
-  fun state => match Lists.ScalarOp.eval (.binary op.binaryOp) [left, right] with
+  fun state => match Lists.ScalarOp.evalBinary op.binaryOp [left, right] with
     | .ok value => .ok (.scalar value) state
     | .error (.binaryType _) =>
       .error (if op = .add then .integerAddType left right else .augmentedType op left right) state

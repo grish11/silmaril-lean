@@ -196,6 +196,33 @@ expression operands. `lower_preserves` preserves the exact heap and visible
 bindings under scratch projection.
 [Operational rules](../../Silmaril/Languages/Starlark/Functions/Builtins/Operational/Defs.lean) · [Built-in theorem](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [Cursor theorem](../../Silmaril/Languages/Starlark/Lists/Iteration/Thms.lean) · [Lowering theorem](../../Silmaril/Languages/Starlark/Functions/Lowering/Thms.lean)
 
+## Bound list append
+
+A bound `list.append` is a true `builtin_function_or_method` that carries
+the receiver's heap address. It accepts one positional value of any admitted
+type. The dispatcher uses the existing builtin argument and expansion rules.
+The shared `appendAt` primitive appends the value by reference and returns
+`None`. The independent `Appends` rules distinguish a missing or wrong-kind
+cell, a frozen list, an active iterator, and the exact single-cell update.
+[UTF-8 entry point](starlark-frontend.md#bound-list-append) · [Operational rules](../../Silmaril/Languages/Starlark/Lists/Operational/Defs.lean)
+
+Pinned Go likewise binds a receiver, freezes it through the bound method,
+and checks argument shape before mutation. CPython shares the saved-callee,
+argument-order and live-receiver behavior, and permits append during list
+iteration. The same-source controls compare output, reached effects and
+error categories where the profiles overlap.
+[Pinned Go callable](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L830-L877) · [Pinned append](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1333-L1345)
+
+Method discovery, further methods and host attributes are outside the
+profile. Internal equality of receiver addresses carries no language-level
+method identity. This slice rejects reached method comparisons, including
+inside aggregate comparisons, and excludes methods from dictionary keys,
+including tuples containing them. The spec admits built-in callable keys.
+Pinned Go allocates a fresh identity on each lookup and both methods can
+be keys. CPython compares repeated list-method lookups on the same receiver
+equal. Separate oracle controls record those observations.
+[Pinned spec on hashing](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#hashing) · [Pinned Go equality](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1547-L1571)
+
 ## Dialect and coverage
 
 The spec permits 8-bit or 16-bit string elements. This profile selects
@@ -215,9 +242,7 @@ The other pinned universal
 functions are `bytes`, `dict`, `dir`,
 `enumerate`, `fail`, `float`, `getattr`, `hasattr`, `hash`, `int`,
 `max`, `min`, `print`, `repr`, `reversed`, `set`,
-`sorted`, `str` and `zip`. General bound-method dispatch is open. The
-existing collection `append` primitive remains available through its
-resolved collection syntax. The coverage guide lists the remaining methods.
+`sorted`, `str` and `zip`. The coverage guide lists the remaining methods.
 [Lazy range subscript reads](starlark-functions.md#lazy-range-subscript-reads) · [Coverage obligations](starlark.md#coverage-obligations)
 
 ## Checks

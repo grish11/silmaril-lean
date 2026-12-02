@@ -23,7 +23,7 @@ def typeName : Lists.Value → String
   | .builtin _ => "builtin_function_or_method"
 
 def minArity : Builtin → Nat
-  | .len | .type | .range | .abs | .any | .all => 1
+  | .len | .type | .range | .abs | .any | .all | .listAppend _ => 1
   | .bool | .list | .tuple => 0
 
 def arityError (id : Builtin) (supplied : Nat) : Error :=
@@ -91,8 +91,9 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .abs, value => absValue value
   | .any, value => quantify .any true value
   | .all, value => quantify .all false value
+  | .listAppend address, value => appendAt address value
 
-/-- Apply a universal built-in to expanded arguments. All accept only
+/-- Apply a built-in callable to expanded arguments. All admit only
 positional arguments, and keyword rejection precedes the other checks. -/
 def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
   match id, actual.keywords, actual.positional with
@@ -103,7 +104,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .bool => pure (boolValue false)
     | .list => allocate []
     | .tuple => allocateTuple []
-    | .len | .type | .range | .abs | .any | .all => throw (arityError id 0)
+    | .len | .type | .range | .abs | .any | .all | .listAppend _ => throw (arityError id 0)
   | .range, [], values@(_ :: _ :: _) => fromExcept (rangeArgs values)
   | _, [], _ :: _ :: _ => throw (arityError id actual.positional.length)
 
