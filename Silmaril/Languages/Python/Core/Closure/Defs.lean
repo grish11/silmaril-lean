@@ -110,6 +110,7 @@ inductive StockBuiltin where
   | len
   | eval
   | exec
+  | super
   | bytes
   deriving DecidableEq, Repr
 

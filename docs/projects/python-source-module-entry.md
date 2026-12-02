@@ -1183,6 +1183,20 @@ make check CHECK_TARGETS=+Silmaril.Languages.Python.Compile.ModuleEntry.Thms
 make check CHECK_TARGETS=+Silmaril.Languages.Python.Compile.ModuleEntry.Run.Thms
 ```
 
+## Explicit stock super argument errors
+
+The supplemental runner can bind stock `super`. The ordinary and Finite
+executors use the same prepared call and stock class checks. For explicit
+positional calls the profile checks excess arity, a represented non-type
+first argument, and a mismatch between a represented stock type and a stock
+second argument. The two-argument form considers both subclass and instance
+matching. The errors preserve the reached heap and use the stock TypeError
+payload, including the distinction between a class and an instance.
+
+The unchanged `testsuper2.py` catches both errors and reaches its final
+assertion with `x == 5`. Successful super objects, implicit frame lookup,
+keyword calls and custom `__class__` behavior are outside this profile.
+
 ## Explicit-globals stock `exec`
 
 The seeded module runner can pass an explicitly supplied, already allocated

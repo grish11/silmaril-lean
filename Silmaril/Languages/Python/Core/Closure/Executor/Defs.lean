@@ -998,6 +998,7 @@ def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : Lis
   | .stockBuiltin .issubclass =>
     withHeap heap (Class.ClassTest.invoke (ops.project heap) .subclassOf arguments)
   | .stockBuiltin .len => withHeap heap (invokeStockLen (ops.project heap) some arguments)
+  | .stockBuiltin .super => withHeap heap (Class.invokeStockSuper (ops.project heap) some arguments)
   | .stockBuiltin .exec => invokeStockExec ops heap some arguments
   | .stockBuiltin .bytes => withHeap heap (invokeStockBytes (ops.project heap) some arguments)
   | .stockList => invokeStockList ops heap some arguments
