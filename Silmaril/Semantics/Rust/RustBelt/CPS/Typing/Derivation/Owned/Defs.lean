@@ -18,6 +18,7 @@ The rules use the pinned λRust
 [memcpy](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L244-291),
 [sum initialization](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_sum.v#L184-264),
 [borrowing](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/borrow.v#L15-24),
+[unique reborrowing](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/uniq_bor.v#L112-121),
 [blocked context extraction](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L250-275),
 [unblocking](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L291-311),
 [owned case](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_sum.v#L11-55),
@@ -151,23 +152,24 @@ inductive Slot where
   | slice (allocation : Nat) (contents : Contents)
   | unique (lifetime : Lft) (layout : Layout)
   | blockedBox (lifetime : Lft) (layout : Layout)
+  | blockedUnique (blocker parent : Lft) (layout : Layout)
   | function {n : Nat} (scheme : FunctionScheme n)
 
 /-- The layout of a slot. Only owning slots supply pointer freeability. -/
 def Slot.contents : Slot → Contents
   | .whole ty | .slice _ ty => ty
-  | .unique _ ty | .blockedBox _ ty => .initialized ty
+  | .unique _ ty | .blockedBox _ ty | .blockedUnique _ _ ty => .initialized ty
   | .function _ => .uninit 1
 
 def Slot.allocation : Slot → Nat
   | .whole ty => ty.width
   | .slice n _ => n
-  | .unique _ ty | .blockedBox _ ty => ty.width
+  | .unique _ ty | .blockedBox _ ty | .blockedUnique _ _ ty => ty.width
   | .function _ => 1
 
-/-- A blocked owner is unavailable to hasty extraction until its lifetime ends. -/
+/-- Blocked entries cannot be selected by hasty extraction. -/
 def Slot.isHasty : Slot → Bool
-  | .blockedBox .. => false
+  | .blockedBox .. | .blockedUnique .. => false
   | _ => true
 
 /-- Product splitting and owned case require an owning pointer's freeability. -/
@@ -181,9 +183,11 @@ abbrev Context := List (Expr × Slot)
 def Slot.unblock (κ : Lft) : Slot → Slot
   | .blockedBox κ' ty =>
     if intersectionKey κ' = intersectionKey κ then .whole (.initialized ty) else .blockedBox κ' ty
+  | .blockedUnique blocker parent ty =>
+    if intersectionKey blocker = intersectionKey κ then .unique parent ty else .blockedUnique blocker parent ty
   | slot => slot
 
-/-- Recover matching blocked owners in place. All other entries keep their paths and slots. -/
+/-- Recover matching blocked entries in place. All other entries keep their paths and slots. -/
 def unblockContext (κ : Lft) (T : Context) : Context :=
   T.map fun (p, slot) => (p, slot.unblock κ)
 
@@ -252,6 +256,17 @@ inductive CallLifetime (L : LocalCtx) : Lft → (external : ExternalCtx := []) �
       (∀ parent ∈ parents, CallLifetime L parent external) → CallLifetime L κ external
   | fromExternal {κ target external} : (κ, target) ∈ external →
       CallLifetime L κ external → CallLifetime L target external
+
+/-- Syntactic evidence for frozen lifetime inclusion. A local edge comes
+from the shorter lifetime's declared parents. An external edge comes from
+the function's lifetime constraints. -/
+inductive LifetimeInclusion (L : LocalCtx) (E : ExternalCtx) : Lft → Lft → Prop where
+  | refl (κ : Lft) : LifetimeInclusion L E κ κ
+  | localParent {short long parents} :
+      (short, parents) ∈ L → long ∈ parents → LifetimeInclusion L E short long
+  | externalEdge {short long} : (short, long) ∈ E → LifetimeInclusion L E short long
+  | trans {short middle long} :
+      LifetimeInclusion L E short middle → LifetimeInclusion L E middle long → LifetimeInclusion L E short long
 
 /-- The active local name and the ordered slots of its argument contract. -/
 structure LocalTarget where
@@ -380,6 +395,13 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
   | borrowBox {ret returnL returnTy external current localCont scope T rest p ty κ e} (bound : PathBound scope p)
       (take : Extract p (.whole (.initialized ty)) T rest)
       (tail : Body ret returnL scope ((p, .unique κ ty) :: (p, .blockedBox κ ty) :: rest)
+        e localCont current returnTy external) : Body ret returnL scope T e localCont current returnTy external
+  /-- Frozen context reborrow at the extracted path. The original unique
+  loan is blocked until the shorter lifetime ends. -/
+  | reborrowUnique {ret returnL returnTy external current localCont scope T rest p ty short long e}
+      (bound : PathBound scope p) (incl : LifetimeInclusion current external short long)
+      (take : Extract p (.unique long ty) T rest)
+      (tail : Body ret returnL scope ((p, .unique short ty) :: (p, .blockedUnique short long ty) :: rest)
         e localCont current returnTy external) : Body ret returnL scope T e localCont current returnTy external
   /-- Whole-borrow arm of frozen unique case, using a syntactic liveness witness. -/
   | caseUnique {ret returnL returnTy external current localCont scope T rest p κ variants} (arms : List Expr)
@@ -568,13 +590,13 @@ noncomputable def Contents.own : Contents → Ownership GF
 noncomputable def Slot.own : Slot → Ownership GF
   | .whole ty => boxOwnership ty.width ty.own
   | .slice n ty => Borrow.ownPtrOwnership n ty.width ty.own
-  | .unique κ ty => uniqOwnership κ ty.interp.own
+  | .unique κ ty | .blockedUnique _ κ ty => uniqOwnership κ ty.interp.own
   | .blockedBox _ ty => boxOwnership ty.width ty.interp.own
   | .function scheme => functionOwnership scheme.interp
 
 noncomputable def Slot.entry (slot : Slot) (p : Expr) : TypeCtxEntry GF :=
   match slot with
-  | .blockedBox κ _ => .blocked p κ slot.own
+  | .blockedBox κ _ | .blockedUnique κ _ _ => .blocked p κ slot.own
   | _ => .hasty p slot.own
 
 noncomputable def Context.interp (env : Environment) (T : Context) : TypeCtx GF :=
