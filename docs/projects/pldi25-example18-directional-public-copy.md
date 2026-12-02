@@ -54,16 +54,16 @@ Archive `coq_artifact.zip`, SHA-256
   **from source to target**, derives the target heap read using equal heap
   domains, and inverts arbitrary target successors.
 - `tree_borrows/trees_equal/trees_equal_more_access.v:628–650` requires
-  `wf_trees` on both sides, protected ancestors of an initialized item
-  to be non-disabled on the receiving side, receiving-side parent
-  initialization, tag presence on the starting side, and success on the
-  starting side. Writes additionally require `Forwards`. Reads do not
+  `wf_trees` on both sides. On the receiving side, parents of initialized
+  children with live protectors must be non-disabled, and parents of
+  initialized children must be initialized. The starting side supplies tag
+  presence and successful access. Writes additionally require `Forwards`. Reads do not
   require a particular direction of the supplied tree relation. The copy
   proof uses the forward instance supplied by the state relation.
 - `tree_borrows/trees_equal/trees_equal_preserved_by_access.v:729–758`
-  requires successful accesses on both sides, both `wf_trees`, parents
-  at least as active on both sides, no active cousins on both sides, and
-  starting-side tag presence. It concludes the same directional relation
+  requires successful accesses on both sides, both `wf_trees`, Active
+  parents for Active children and the no-active-cousins law on both sides,
+  and starting-side tag presence. It concludes the same directional relation
   between the updated forests. The representation's metadata and tag
   uniqueness are in `Sparse.State.Valid`. The closest Lean hypotheses
   for the four inter-item laws are `Source.StateWF.protectedParents`,
