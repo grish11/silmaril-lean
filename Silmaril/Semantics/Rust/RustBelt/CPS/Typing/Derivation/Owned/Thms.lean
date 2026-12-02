@@ -151,6 +151,25 @@ theorem continuation_context_interp {returnTy : FunctionArgument} {returnL : Loc
     ∃ D : ContCtx GF, ContinuationsInterp returnL ret env required D returnTy ∧ D ⊆ C :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.continuation_context_interp matching incl
 
+/-- The finite type interpretation agrees with the source width calculation. -/
+theorem core_type_width (ty : CoreType) : (ty.interp (GF := GF)).size = ty.width :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.core_type_width ty
+
+/-- The legacy and finite type representations have the same ownership in a box. -/
+theorem core_contents_own (ty : CoreType) : (Contents.ofCore ty).own (GF := GF) = ty.interp.own :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.core_contents_own ty
+
+/-- A view at either reference mode has the full packed interpretation. -/
+theorem core_slot_entry (kind : BorrowKind) (κ : Lft) (ty : CoreType) (p : Expr) :
+    (kind.coreSlot κ ty).entry (GF := GF) p = .hasty p (kind.type κ ty).interp.own :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.core_slot_entry kind κ ty p
+
+/-- The finite rule derivation establishes full packed subtyping, including sharing. -/
+theorem core_subtype_interp (E : ExternalCtx) (L : LocalCtx) {required : ExternalCtx}
+    (available : required ⊆ E) {a b : CoreType} (sub : CoreSubtype L required a b) :
+    Packed.subtype E L (a.interp (GF := GF)) b.interp :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.core_subtype_interp E L available sub
+
 /-- Interpret syntactic layout subtyping in both packed ownership and sharing. -/
 theorem layout_incl_interp (E : ExternalCtx) (L : LocalCtx) {a b : Layout} (sub : LayoutIncl a b) :
     Packed.subtype E L (a.interp (GF := GF)) b.interp :=

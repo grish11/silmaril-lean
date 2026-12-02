@@ -129,7 +129,7 @@ theorem instruction_closed {scope L required input rhs output}
   | delete _ bound => simp [Expr.Closed, path_closed bound, value_closed]
   | assign _ dst src _ => simp [Expr.Closed, path_closed dst, path_closed src]
   | deref _ bound _ => simpa [Expr.Closed] using path_closed bound
-  | derefBorrowedOwner _ bound _ | derefBorrowedUnique _ bound _ _ =>
+  | derefCoreOwner _ bound _ | derefCoreUnique _ bound _ _ =>
     simp [Expr.Closed, path_closed bound]
   | memcpy dst src _ _ => simp [Expr.Closed, path_closed dst, path_closed src, value_closed]
   | sumUnit bound _ _ => simp [Expr.Closed, path_closed bound]
@@ -846,6 +846,65 @@ mutual
 end
 
 mutual
+  theorem core_type_width (ty : CoreType) : (ty.interp (GF := GF)).size = ty.width := by
+    cases ty with
+    | layout ty => exact interp_width ty
+    | owned | unique | shared => rfl
+    | product fields => exact (packed_product_size (CoreType.interpList fields)).trans (core_total_width fields)
+    | sum variants => exact congrArg (1 + ·) (core_max_width variants)
+
+  private theorem core_total_width (fields : List CoreType) :
+      ((CoreType.interpList (GF := GF) fields).map PackedType.size).sum = CoreType.totalWidth fields := by
+    cases fields with
+    | nil => rfl
+    | cons head tail =>
+      change (head.interp (GF := GF)).size + ((CoreType.interpList tail).map PackedType.size).sum =
+        head.width + CoreType.totalWidth tail
+      rw [core_type_width head, core_total_width tail]
+
+  private theorem core_max_width (variants : List CoreType) :
+      sumPayloadSize (CoreType.interpList (GF := GF) variants) = CoreType.maxWidth variants := by
+    cases variants with
+    | nil => rfl
+    | cons head tail =>
+      change max (head.interp (GF := GF)).size (sumPayloadSize (CoreType.interpList tail)) =
+        max head.width (CoreType.maxWidth tail)
+      rw [core_type_width head, core_max_width tail]
+end
+
+theorem core_contents_own (ty : CoreType) : (Contents.ofCore ty).own (GF := GF) = ty.interp.own := by
+  cases ty with
+  | owned n ty =>
+    cases ty <;> try rfl
+    rename_i ty
+    change Borrow.ownPtrOwnership n ty.width (ty.interp (GF := GF)).own =
+      Borrow.ownPtrOwnership n ty.interp.size ty.interp.own
+    rw [interp_width]
+  | unique _ ty => cases ty <;> rfl
+  | layout | shared | product | sum => rfl
+
+private theorem nested_pointer_own (pointer : NestedPointer) :
+    (pointer.interp (GF := GF)).own = pointer.contents.own :=
+  (core_contents_own pointer.type).symm
+
+private theorem nested_slot_entry (kind : BorrowKind) (κ : Lft) (pointer : NestedPointer) (p : Expr) :
+    (kind.nestedSlot κ pointer).entry (GF := GF) p = .hasty p (kind.type κ pointer.type).interp.own := by
+  cases kind with
+  | unique =>
+    change TypeCtxEntry.hasty p (uniqOwnership κ pointer.contents.own) =
+      .hasty p (uniqOwnership κ (pointer.interp (GF := GF)).own)
+    rw [nested_pointer_own]
+  | shared => rfl
+
+theorem core_slot_entry (kind : BorrowKind) (κ : Lft) (ty : CoreType) (p : Expr) :
+    (kind.coreSlot κ ty).entry (GF := GF) p = .hasty p (kind.type κ ty).interp.own := by
+  cases ty with
+  | owned n ty => exact nested_slot_entry kind κ (.ownedType n ty) p
+  | unique inner ty => exact nested_slot_entry kind κ (.uniqueType inner ty) p
+  | layout ty => cases kind <;> rfl
+  | shared | product | sum => rfl
+
+mutual
   theorem layout_send (layout : Layout) : Packed.Send (layout.interp (GF := GF)) := by
     cases layout with
     | unit | integer | boolean => exact fun _ _ _ => .rfl
@@ -968,7 +1027,13 @@ theorem callback_own (scheme : CallbackScheme) :
 private theorem boxable_own {slot : Slot} {contents : Contents} (value : Boxable slot contents) :
     slot.own (GF := GF) = contents.own := by
   cases value with
-  | unique | layout | ownedSlice => rfl
+  | unique | layout | ownedSlice | typed => rfl
+  | typedWhole ty =>
+    simp only [Slot.own, core_contents_width, core_contents_own]
+    change boxOwnership ty.width (ty.interp (GF := GF)).own =
+      Borrow.ownPtrOwnership ty.width ty.interp.size ty.interp.own
+    rw [core_type_width]
+    exact (Borrow.own_ptr_box _ _).symm
   | ownedWhole ty => exact (Borrow.own_ptr_box ty.width (ty.interp (GF := GF)).own).symm
   | callback scheme => exact (callback_own scheme).symm
 
@@ -978,6 +1043,10 @@ private theorem sized (ty : Contents) : OwnershipHasSize (ty.own (GF := GF)) ty.
   | initialized ty =>
     change OwnershipHasSize (ty.interp (GF := GF)).own ty.width
     rw [← interp_width (GF := GF) ty]
+    exact ty.interp.property.2.1
+  | typed ty =>
+    change OwnershipHasSize (ty.interp (GF := GF)).own ty.width
+    rw [← core_type_width (GF := GF) ty]
     exact ty.interp.property.2.1
   | ownedPointer n ty => exact Shared.OwnedPointer.own_ptr_has_size n ty.width ty.interp.own
   | unique κ ty => exact (Shared.UniqueRef.packedUniqueRef κ (ty.interp (GF := GF))).property.2.1
@@ -1134,7 +1203,7 @@ private theorem slot_own_ptr (slot : Slot) (owning : slot.isOwner) :
   cases slot with
   | whole ty => exact (Borrow.own_ptr_box ty.width ty.own).symm
   | slice n ty => rfl
-  | value | unique | shared | blockedBox | blockedUnique | blockedShared | uniqueNested | sharedNested | blockedNestedBox | function => contradiction
+  | value | typed | unique | shared | blockedBox | blockedUnique | blockedShared | uniqueNested | sharedNested | blockedNestedBox | function => contradiction
 
 private theorem product_unique_parts_bound {scope : List String} {p : Expr} {κ : Lft}
     (fields : List Layout) (off : Nat) (bound : PathBound scope p) :
@@ -1608,6 +1677,34 @@ theorem lifetime_inclusion_interp (E : ExternalCtx) {required : ExternalCtx} {L 
   | externalEdge edge => exact lctx_lft_incl_external E L (available edge)
   | trans _ _ first second => exact lctx_lft_incl_trans E L first second
 
+/-- Interpret structural inclusion without assuming a semantic subtype at any node. -/
+theorem core_subtype_interp (E : ExternalCtx) (L : LocalCtx) {required : ExternalCtx}
+    (available : required ⊆ E) {a b : CoreType} (sub : CoreSubtype L required a b) :
+    subtype E L (a.interp (GF := GF)) b.interp := by
+  refine CoreSubtype.rec (motive_1 := fun a b _ => subtype E L (a.interp (GF := GF)) b.interp)
+    (motive_2 := fun sources bs _ => List.Forall₂ (subtype E L) (CoreType.interpList (GF := GF) sources)
+      (CoreType.interpList bs)) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ sub
+  · intro ty
+    exact subtype_refl E L ty.interp
+  · intro a b c _ _ first second
+    exact subtype_trans E L a.interp b.interp c.interp first second
+  · intro _ _ sub
+    exact layout_incl_interp E L sub
+  · intro n a b _ sub
+    exact Shared.OwnedPointer.own_mono E L n a.interp b.interp sub
+  · intro a b source target incl _ sub
+    exact Packed.shr_mono E L source target a.interp b.interp (lifetime_inclusion_interp E available incl) sub
+  · intro a b source target incl _ _ forward backward
+    exact Shared.UniqueRef.uniq_mono E L source target a.interp b.interp
+      (lifetime_inclusion_interp E available incl) ⟨forward, backward⟩
+  · intro sources bs _ fields
+    exact product_mono' E L (CoreType.interpList sources) (CoreType.interpList bs) fields
+  · intro sources bs _ variants
+    exact sum_mono' E L (CoreType.interpList sources) (CoreType.interpList bs) variants
+  · exact .nil
+  · intro _ _ _ _ _ _ head tail
+    exact .cons head tail
+
 private theorem packed_unique_incl (E : ExternalCtx) {L : LocalCtx} {required : ExternalCtx}
     (available : required ⊆ E) {a b : Layout} {source target : Lft}
     (incl : LifetimeInclusion L required target source) (same : LayoutEq a b) :
@@ -1622,6 +1719,12 @@ theorem slot_incl_interp (E : ExternalCtx) (L : LocalCtx) (p : Expr) {required :
   induction sub with
   | refl => exact tctx_incl_perm E L (.refl _)
   | trans _ _ first second => exact tctx_incl_trans E L first second
+  | @typed a b sub =>
+    exact subtype_tctx_incl E L p a.interp.own b.interp.own
+      (subtype_ownership E L a.interp b.interp (core_subtype_interp E L available sub))
+  | @borrowedType kind a b source target sub =>
+    rw [core_slot_entry, core_slot_entry]
+    exact subtype_tctx_incl E L p _ _ (subtype_ownership E L _ _ (core_subtype_interp E L available sub))
   | @value a b sub =>
     exact subtype_tctx_incl E L p a.interp.own b.interp.own
       (subtype_ownership E L a.interp b.interp (layout_incl_interp E L sub))
@@ -1741,7 +1844,7 @@ theorem unblock_context_interp (κ : Lft) (env : Environment) (T : OwnedDerivati
       by_cases h : intersectionKey blocker = intersectionKey κ <;>
         simp [unblockContext, Slot.unblock, Context.interp, Slot.entry, Slot.own,
           unblockEntries, h] at ih ⊢ <;> rw [ih]
-    | whole | slice | value | unique | shared | uniqueNested | sharedNested | function =>
+    | whole | slice | value | typed | unique | shared | uniqueNested | sharedNested | function =>
       exact congrArg (_ :: ·) ih
 
 private theorem unblocked_paths {scope : List String} {T : OwnedDerivation.Context} (κ : Lft)
@@ -1973,13 +2076,6 @@ theorem share_unique_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
   exact tctx_incl_trans E L (extract_interp E L env take)
     (tctx_incl_frame_r E L (Context.interp env rest) share)
 
-private theorem nested_pointer_own (pointer : NestedPointer) :
-    (pointer.interp (GF := GF)).own = pointer.contents.own := by
-  cases pointer with
-  | owned n ty => simp only [NestedPointer.interp, Shared.OwnedPointer.packedOwnPtr,
-      packPointee, interp_width]; rfl
-  | unique => rfl
-
 /-- Type-context inclusion transforms the actual ordered slots at their
 evaluated paths and returns the caller's original local fraction. -/
 theorem context_incl_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment) {required : ExternalCtx}
@@ -2120,6 +2216,11 @@ theorem write_access_interp (E : ExternalCtx) {required : ExternalCtx} {L : Loca
   | unique κ ty live =>
     exact write_uniq E L κ ty.width ty.interp.own (sized (.initialized ty)) (call_lifetime_interp E available live)
 
+private theorem borrowed_type_result (env : Environment) (kind : BorrowKind) (κ : Lft) (ty : CoreType) :
+    (⟨[], some (kind.coreSlot κ ty)⟩ : InstructionOutput).interp (GF := GF) env =
+      fun v => [.hasty v.toExpr (kind.type κ ty).interp.own] :=
+  funext fun v => congrArg List.singleton (core_slot_entry kind κ ty v.toExpr)
+
 /-- Interpret the syntax-directed input/output judgment with the original
 operand order and exact Read and Write transitions. -/
 theorem instruction_typed {scope L required input rhs output}
@@ -2180,16 +2281,18 @@ theorem instruction_typed {scope L required input rhs output}
       rfl
     rw [funext output, boxable_own value]
     exact type_deref_one_instr E L srcIn.own ty.own srcOut.own (value.width_eq ▸ sized ty) access (env.close p)
-  | @derefBorrowedOwner p κ allocation ty kind _ live =>
-    rw [close_read]
+  | @derefCoreOwner p κ allocation ty kind _ live =>
+    rw [close_read, borrowed_type_result]
+    simp only [Context.interp, List.map_cons, List.map_nil, nested_slot_entry]
     have alive := call_lifetime_interp (GF := GF) E available live
     cases kind with
     | unique =>
-      exact Borrow.type_deref_uniq_own_instr E L κ (env.close p) allocation ty.width ty.interp.own alive
+      exact Borrow.type_deref_uniq_own_instr E L κ (env.close p) allocation ty.interp.size ty.interp.own alive
     | shared =>
       exact Shared.OwnedPointer.type_deref_shr_own_instr allocation ty.interp E L κ (env.close p) alive
-  | @derefBorrowedUnique p outer inner ty kind _ live incl =>
-    rw [close_read]
+  | @derefCoreUnique p outer inner ty kind _ live incl =>
+    rw [close_read, borrowed_type_result]
+    simp only [Context.interp, List.map_cons, List.map_nil, nested_slot_entry]
     have alive := call_lifetime_interp (GF := GF) E available live
     have included := lifetime_inclusion_interp (GF := GF) E available incl
     cases kind with
