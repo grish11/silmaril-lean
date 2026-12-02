@@ -31,6 +31,9 @@ several generated trees in one environment.
 - **Page modules** export literal wire chunks of at most 32 bytes and reducible
   `Jsonl.Page` values. Named binary joins compose bytes, records, length proofs
   and decode proofs under the normal Lean recursion and heartbeat settings.
+  The row and join proofs are private. The page exports its checked fields with
+  opaque proof terms. Row equality tries kernel reflexivity before `cbv` so
+  rows that reduce directly can use a smaller proof.
   The wire includes all CR, LF and UTF-8 bytes. The record text spans are absolute
   and exclude LF. The AST constructors preserve exact decimals, UTF-16 units and
   ordered duplicate object members.
@@ -134,4 +137,6 @@ and captured data, local byte comparisons, and the number of proof nodes grow
 with the input. The default-budget global proof composes named facts. Each JSON
 row still needs a local exact parser reduction, so individual wide or deeply
 nested values can exceed Lean's budget even inside a valid group. The measured
-fixtures cover 1,791 source bytes and up to 64 records per page.
+fixtures cover 1,791 source bytes and up to 64 records per page. When a row uses
+`cbv`, its reduction can still enlarge the build artifacts. The CLI is a
+small-input pilot.

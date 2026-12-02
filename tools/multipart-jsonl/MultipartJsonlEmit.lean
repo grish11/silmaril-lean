@@ -108,7 +108,7 @@ private def Wire.leafLengths (wire : Wire) (tail : List Nat) : List Nat :=
 private def joinWire (left right : Wire) : Render Wire := do
   let wire := Wire.join ⟨left.range.start, left.range.length + right.range.length⟩ left right
   joinLists wire.name "UInt8" left.name right.name
-  line s!"theorem {wire.name}_size : {wire.name}.length = {wire.range.length} :=
+  line s!"private theorem {wire.name}_size : {wire.name}.length = {wire.range.length} :=
   Jsonl.lengthAppend {left.name}_size {right.name}_size"
   pure wire
 
@@ -116,18 +116,18 @@ private def wireLiteral (bytes : ByteArray) (start count : Nat) : Render Wire :=
   let wire := Wire.leaf ⟨⟨start⟩, count⟩
   let items := (bytes.extract start (start + count)).data.toList.map (toString ∘ UInt8.toNat)
   listDef wire.name "UInt8" (termList items)
-  line s!"theorem {wire.name}_size : {wire.name}.length = {count} := rfl"
+  line s!"private theorem {wire.name}_size : {wire.name}.length = {count} := rfl"
   pure wire
 
 private def renderText (bytes : ByteArray) (span : WireSpan) : Render (Option Wire) := do
   let cap := Jsonl.sourceChunkSize
   let chunks ← (List.range ((span.length + cap - 1) / cap)).mapM fun i => do
     let wire ← wireLiteral bytes (span.start.value + i * cap) (min cap (span.length - i * cap))
-    line s!"theorem {wire.name}_noLf : (10 : UInt8) ∉ {wire.name} := by decide"
+    line s!"private theorem {wire.name}_noLf : (10 : UInt8) ∉ {wire.name} := by decide"
     pure wire
   joinTree chunks fun left right => do
     let wire ← joinWire left right
-    line s!"theorem {wire.name}_noLf : (10 : UInt8) ∉ {wire.name} :=
+    line s!"private theorem {wire.name}_noLf : (10 : UInt8) ∉ {wire.name} :=
   List.not_mem_append {left.name}_noLf {right.name}_noLf"
     pure wire
 
@@ -149,7 +149,7 @@ private def Block.proofType (block : Block) : String :=
     s!"Jsonl.parse ⟨{block.first}⟩ ⟨{start}⟩ {block.wire.name} = .ok {block.records}"
 
 private def blockProof (block : Block) (proof : String) : Render Unit :=
-  line s!"theorem {block.records}_decoded : {block.proofType} :=
+  line s!"private theorem {block.records}_decoded : {block.proofType} :=
   {proof}"
 
 private def renderRow (bytes : ByteArray) (r : Jsonl.Record) : Render (Option Block) := do
@@ -157,7 +157,7 @@ private def renderRow (bytes : ByteArray) (r : Jsonl.Record) : Render (Option Bl
   let wire ← if r.hasLf then
     let lf ← wireLiteral bytes r.text.stop.value 1
     let wire ← joinWire text lf
-    line s!"theorem {wire.name}_endsLf : {wire.name}.getLast? = some 10 := by
+    line s!"private theorem {wire.name}_endsLf : {wire.name}.getLast? = some 10 := by
   rw [{wire.name}, List.getLast?_append]
   rfl"
     pure wire
@@ -167,8 +167,9 @@ private def renderRow (bytes : ByteArray) (r : Jsonl.Record) : Render (Option Bl
   let row := s!"row{r.item.value}"
   line s!"def {row} : Jsonl.Record := ⟨⟨{r.item.value}⟩, {spanTerm r.text}, {r.hasLf}, {value}⟩"
   listDef block.records "Jsonl.Record" s!"[{row}]"
-  line s!"theorem {block.records}_size : {block.records}.length = 1 := rfl"
-  line s!"theorem {row}_value : JsonWire.parse? (Bytes.ofList {text.name}) = some {value} := by cbv"
+  line s!"private theorem {block.records}_size : {block.records}.length = 1 := rfl"
+  line s!"private theorem {row}_value : JsonWire.parse? (Bytes.ofList {text.name}) = some {value} :=
+  by check_jsonl_value"
   let rule := if r.hasLf then "prefixRow" else "finalRow"
   blockProof block s!"Jsonl.{rule} {text.name}_size {text.name}_noLf rfl {row}_value"
   pure (some block)
@@ -177,12 +178,12 @@ private def joinBlocks (left right : Block) : Render Block := do
   let wire ← joinWire left.wire right.wire
   let block : Block := ⟨wire, left.first, left.count + right.count, right.hasLf⟩
   joinLists block.records "Jsonl.Record" left.records right.records
-  line s!"theorem {block.records}_size : {block.records}.length = {block.count} :=
+  line s!"private theorem {block.records}_size : {block.records}.length = {block.count} :=
   Jsonl.lengthAppend {left.records}_size {right.records}_size"
   let rule := if block.hasLf then "append" else "finish"
   blockProof block s!"Jsonl.Prefix.{rule} {left.records}_decoded {right.records}_decoded"
   if block.hasLf then
-    line s!"theorem {block.wire.name}_endsLf : {block.wire.name}.getLast? = some 10 := by
+    line s!"private theorem {block.wire.name}_endsLf : {block.wire.name}.getLast? = some 10 := by
   rw [{block.wire.name}, List.getLast?_append, {right.wire.name}_endsLf]
   rfl"
   pure block
@@ -207,20 +208,30 @@ private def pageSource (root : String) (group : Group) (bytes : ByteArray)
     s!"\ntheorem endsLf : page.wire.getLast? = some 10 := {block.wire.name}_endsLf\n"
   else ""
   let source := header ++ s!"public import Silmaril.Formats.Multipart.Jsonl.Concordance.Thms
+meta import Lean.Elab.Tactic
 
 @[expose] public section
 namespace {ns}
 
 open Silmaril.Formats Silmaril.Formats.Multipart
 
+-- Reflexivity keeps easy proof terms small. Retry a depth failure within the same Lean budgets.
+open Lean Elab Tactic in
+local elab \"check_jsonl_value\" : tactic => do
+  let saved ← Tactic.saveState
+  tryCatchRuntimeEx (Tactic.withoutRecover (evalTactic (← `(tactic| rfl)))) fun error => do
+    unless error.isMaxRecDepth do throw error
+    saved.restore (restoreInfo := true)
+    evalTactic (← `(tactic| cbv))
+
 {declarations}
 def page : Jsonl.Page where
   group := {groupTerm group}
   wire := {block.wire.name}
   records := {block.records}
-  wireSize := {block.wire.name}_size
-  recordCount := {block.records}_size
-  decoded := {decoded}
+  wireSize := by exact {block.wire.name}_size
+  recordCount := by exact {block.records}_size
+  decoded := by exact {decoded}
 {ended}
 end {ns}
 "
@@ -275,7 +286,7 @@ private def coverWire (page : String) (wire : Wire) : Render Unit := do
       pure (toString span.start.value, s!"{left.sourceName} ++ {right.sourceName}",
         s!"Jsonl.Covers.append {left.cover} {right.cover}")
   listDef wire.sourceName "UInt8" source
-  line s!"theorem {wire.cover} : Jsonl.Covers {start} {wire.range.stop.value}
+  line s!"private theorem {wire.cover} : Jsonl.Covers {start} {wire.range.stop.value}
     {wire.sourceName} {page}.{wire.name} :=
   {proof}"
 
@@ -306,7 +317,7 @@ private def joinCovers (left right : CoveredBlock) : Render CoveredBlock := do
   let joined : CoveredBlock := ⟨range, name ++ "Source", name ++ "Pages", name ++ "Cover"⟩
   joinLists joined.source "UInt8" left.source right.source
   joinLists joined.pages "UInt8" left.pages right.pages
-  line s!"theorem {joined.proof} : Jsonl.Covers {range.start.value} {range.stop.value}
+  line s!"private theorem {joined.proof} : Jsonl.Covers {range.start.value} {range.stop.value}
     {joined.source} {joined.pages} :=
   Jsonl.Covers.append {left.proof} {right.proof}"
   pure joined

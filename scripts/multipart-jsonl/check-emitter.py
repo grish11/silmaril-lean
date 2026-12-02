@@ -88,6 +88,9 @@ example : {MODULE}.Page0.page.tokens.get? 0 =
 example : {MODULE}.Page0.page.tokens.get? 1 =
     some (⟨⟨1⟩, ⟨⟨6⟩, 5⟩, true, .scalar (some (.number ⟨true, {coefficient}, -2⟩))⟩ :
       Jsonl.Record) := rfl
+
+example : Jsonl.parse {MODULE}.Page0.page.group.firstItem {MODULE}.Page0.page.group.wire.start
+    {MODULE}.Page0.page.wire = .ok {MODULE}.Page0.page.records := {MODULE}.Page0.page.decoded
 """, encoding="utf-8")
     with (output / "lakefile.toml").open("a", encoding="utf-8") as config:
         config.write(f'\n[[lean_lib]]\nname = "Readback"\nglobs = ["{MODULE}.Consumer"]\n')
