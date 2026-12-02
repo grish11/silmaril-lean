@@ -378,6 +378,69 @@ needed at the whole-program boundary. The current scheduler result
 covers finite safety and returns with equality on the existing
 singleton, no-fork runtime.
 
+## Coherent physical streams and singleton fairness
+
+The frozen `csim_expr_inner` is interpreted under the actual source
+pool lookup, continuation, and reachable pool safety. Its observation
+branch permits finite source-only steps and requires the postcondition
+at the resulting state. Its running branch quantifies over every
+physical target primitive. A target-only step goes through
+`closed_least_def` and has no spawned threads. A positive source
+match takes finite source preparation and then a real source step,
+returning to `closed_greatest_def`. The frozen match can also relate
+the appended threads. `msim_return` completes source threads whose
+target peers have returned and recovers the external result
+relation. `msim_fair_divergence` uses source pool safety, the
+derived target pool safety, and the fair-run delay construction.
+The final `prog_ref` exposes a main-result observation and weakly
+fair divergence from safe source runs.
+
+`MatchAt` decreases the target budget. In `AtAll` the initial rank
+is shared, but the source length, successor expression and state,
+and successor rank for an actual step can be chosen separately for
+each budget. The uniform obligation places one tuple of these
+witnesses before the universal quantifier over residual budgets.
+`Coherent.of_uniform` uses exactly that obligation to close the
+all-budgets relation under actual successors. The generic
+`Coherent.Simulation` also accepts a smaller independently proved
+successor-closed invariant. Its natural-number rank supplies the
+well-founded stutter branch. The proof derives every finite
+`MatchAt` budget from that invariant. Uniform closure for the
+full #7129 interface has not been established by this argument.
+
+`Coherent.match_stream` follows a supplied infinite physical
+target stream of positive finite chunks. At each boundary it extends
+the chosen source endpoint and rank using the same invariant. It
+produces a single source chain with the exact primitive trace for
+each target chunk and with a strict rank decrease for each empty
+source match. At the physical scheduler boundary, the projection
+recovers the exact slot-zero selections and endpoint pools of each
+supplied singleton round. Reblocking skips only zero-length source
+chunks. They preserve the source expression and state, and a
+decreasing natural rank bounds the search for the next positive
+chunk. The theorem retains the original target boundary indices
+and exactly replays each retained source chunk. Every nonempty
+source round selects slot zero, the only possibly active slot.
+Thus fairness needs no extra interference or coverage premise in
+this singleton case. `Coherent.singleton_adequacy` combines the
+fair simulation with the existing finite return and safety
+projection. The local simulation includes progress and matching
+directly, so the singleton consequence needs no additional source
+safety hypothesis.
+
+The checked instance starts with an allocated one-scalar public
+root passed as an actual place argument. The installed functions
+`g` and `h` forward the argument to each other and alternate
+physical stores of `6` and `5`. The additional target let after
+`g` dispatch advances with zero source steps and decreases rank
+from `1` to `0`. The invariant is checked against every actual
+target selection. The fixture proves fair divergence on both
+original physical singleton pools and the repeated public-byte
+observations at matching boundaries. This instance begins at the
+cyclic call on allocated memory.
+[Coherent statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Thms.lean)
+[Recursive client](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Checks.lean)
+
 ## Remaining obligations
 
 The Graph continuation rule covers singleton scalar results and replay-safe
@@ -389,8 +452,10 @@ related arguments and ownership across their permitted interference.
 The checked literal call inversion can consume progress at the source
 slot. A contextual theorem also needs to obtain such progress under
 reachable source safety for general surrounding programs and contexts.
-The budget-indexed relation leaves coherent infinite matching and
-fair adequacy for this open interface to prove. General syntactic
+The full certified-context interface still needs a derivation of
+successor closure to consume the coherent singleton theorem. A
+multi-thread lift also needs rank and ownership transport across
+other slots, and coverage for active source peers. General syntactic
 context compatibility and empty-main adequacy for arbitrary
 well-formed surrounding programs with the frozen observation
 relation remain open. The certified empty-main theorems use
@@ -423,10 +488,13 @@ SHA-256 is
 - `tree_borrows/expr_semantics.v:417–441,456–463,468–472,489–510`
   and `tree_borrows/bor_semantics.v:880–889` give allocation,
   reference, dereference, let, call, copy and write.
-- `simulation/closed_sim.v:35–54` distinguishes finite source completion,
-  target stuttering, and source preparation followed by a real matched
-  step. The natural rank here is the model-local bound for empty
-  matches. The frozen clause uses its least recursive branch.
+- `simulation/closed_sim.v:35–54,133–135,187–192` distinguishes
+  finite source completion, target stuttering in the least fixpoint,
+  and source progress returning to the greatest fixpoint.
+- `simulation/fairness.v:17–46,198–205,743–774` and
+  `simulation/adequacy.v:206–234,261–286` give weak fairness, the
+  safe-pool round and delay characterizations, and the extraction
+  of safety, fair divergence, and finite result observations.
 - `tree_borrows/step_laws/steps_refl.v:287–293`,
   `simulation/lifting.v:361–373`, and
   `tree_borrows/logical_state.v:1276–1283,1478–1492` give the logical
