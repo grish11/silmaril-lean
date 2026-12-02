@@ -508,13 +508,7 @@ def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value) : C
     let (result, reached) := heap.callStockObject values.length
     (⟨(result.map seededValue).mapError (.raised ∘ .runtime), none⟩, reached)
   | .stockTypeClass, values =>
-    let objectIdentity : Value → Option Core.Closure.CellId
-      | .stockObject identity => some identity
-      | _ => none
-    let result := (Core.Closure.invokeStockType heap objectIdentity values).map seededValue |>.mapError fun
-      | .defined error => .raised (.runtime error)
-      | _ => .unsupported
-    (⟨result, none⟩, heap)
+    (⟨observeNativeValue (Core.Closure.invokeStockType heap ordinaryValue? values), none⟩, heap)
   | .builtin .isinstance, [_, .builtin _] =>
     (Core.Module.SeededCall.invokeObserved callee arguments, heap)
   | .builtin .isinstance, .linkedInstance _ :: _
@@ -551,6 +545,12 @@ def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value) : C
     (⟨observeNativeValue (Core.Closure.invokeAssertBoolean heap false [.dictionary object]), none⟩, heap)
   | .helper .assertEqual, [.dictionary left, .dictionary right] =>
     (⟨Core.Module.SeededCall.assertDictionaryEqual heap left right, none⟩, heap)
+  | .helper .assertEqual, [left, right] =>
+    let stockClass value := (ordinaryValue? value).bind Core.Closure.Value.stockClass?
+    match stockClass left, stockClass right with
+    | some lhs, some rhs =>
+      (⟨observeNativeValue (Core.Closure.assertEqualStockClasses lhs rhs), none⟩, heap)
+    | _, _ => (Core.Module.SeededCall.invokeObserved callee arguments, heap)
   | _, _ => (Core.Module.SeededCall.invokeObserved callee arguments, heap)
 
 def invokeCall (space : Namespace) (context : CallContext) (callee : Value) (arguments : List Value) :

@@ -92,6 +92,12 @@ def matchingExceptionClass (expected : List ExceptionClass) (actual : ExceptionC
     Option ExceptionClass :=
   expected.find? fun kind => decide (kind.catches actual)
 
+/-- Canonical class tokens admitted by the checked stock-class comparison. -/
+inductive StockClass where
+  | object
+  | list
+  deriving DecidableEq, Repr
+
 /-- Exact stock exception payloads for the checked raise forms. -/
 inductive ExceptionInstance where
   | empty (kind : ExceptionClass)
@@ -103,6 +109,7 @@ inductive ExceptionInstance where
   | assertionDictionary (receiver : Core.Module.Dictionary.Object)
   | assertionBooleanPair (left right : Bool)
   | assertionListPair (left right : CellId)
+  | assertionStockClassPair (left right : StockClass)
   | assertionSetPair (left right : CellId)
   /-- The pinned membership assertion retains the key and live receiver. -/
   | assertionDictionaryPair (key : Core.Module.Dictionary.Atom) (receiver : Core.Module.Dictionary.Object)
@@ -116,7 +123,7 @@ def ExceptionInstance.classify : ExceptionInstance → ExceptionClass
   | .text _ => .exception
   | .message kind _ => kind
   | .assertionTextPair .. | .assertionDictionary .. | .assertionBooleanPair ..
-  | .assertionListPair .. | .assertionSetPair .. | .assertionDictionaryPair .. =>
+  | .assertionListPair .. | .assertionStockClassPair .. | .assertionSetPair .. | .assertionDictionaryPair .. =>
     .assertionError
   | .unchainedStopIteration _ => .stopIteration
 
@@ -126,7 +133,7 @@ def ExceptionInstance.stockStr? : ExceptionInstance → Option Core.Text
   | .empty _ | .unchainedStopIteration _ => some (Core.Text.ofString "")
   | .text payload => some payload
   | .message .keyError _ | .assertionTextPair .. | .assertionDictionary ..
-  | .assertionBooleanPair .. | .assertionListPair .. | .assertionSetPair .. | .assertionDictionaryPair .. => none
+  | .assertionBooleanPair .. | .assertionListPair .. | .assertionStockClassPair .. | .assertionSetPair .. | .assertionDictionaryPair .. => none
   | .message _ payload => some payload
 
 /-- Immutable class data for the ordinary linked class profile. The heap
@@ -712,6 +719,15 @@ def assertEqualIntegers (left right : Int) : Except RuntimeError Unit :=
 
 def assertEqualStockClass : Except RuntimeError Unit := .ok ()
 
+def Value.stockClass? : Value → Option StockClass
+  | .stockObjectClass => some .object
+  | .stockListClass => some .list
+  | _ => Option.none
+
+def assertEqualStockClasses (left right : StockClass) : Except Failure Value :=
+  if left = right then .ok .none
+  else .error (.defined (.raisedInstance (.assertionStockClassPair left right)))
+
 def Heap.compareFlatLists (heap : Heap) (left right : FlatList) : Except Failure Unit := do
   let some lhs := heap.flatListContents? left | throw .unsupportedEqualityOperands
   let some rhs := heap.flatListContents? right | throw .unsupportedEqualityOperands
@@ -729,9 +745,10 @@ def invokeAssertEqual (heap : Heap) (arguments : List Value) : Except Failure Va
     let some rhs := heap.stockSetMembers? right | throw .unsupportedEqualityOperands
     if Core.Module.StockSet.equalContents lhs rhs then return .none
     else throw (.defined (.raisedInstance (.assertionSetPair left right)))
-  | [.stockObjectClass, .stockObjectClass] =>
-    assertEqualStockClass.map (fun _ => Value.none) |>.mapError .defined
-  | [_, _] => .error .unsupportedEqualityOperands
+  | [left, right] =>
+    match left.stockClass?, right.stockClass? with
+    | some lhs, some rhs => assertEqualStockClasses lhs rhs
+    | _, _ => .error .unsupportedEqualityOperands
   | _ => .error (.defined (.positionalArity 2 arguments.length))
 
 /-- The pinned truth helpers use the Boolean itself as their assertion payload. -/
@@ -748,14 +765,18 @@ def invokeAssertBoolean (heap : Heap) (expected : Bool) (arguments : List Value)
   | [_] => .error .unsupportedPreparedCall
   | _ => .error (.defined (.positionalArity 1 arguments.length))
 
-/-- The unary stock type query recognizes a live exact object. The three
-argument constructor and other unary receivers are outside this profile. -/
-def invokeStockType {Input : Type} (heap : Heap) (objectIdentity : Input → Option CellId)
+/-- The unary stock query recognizes a live exact object or flat list.
+The three argument constructor is outside this profile. -/
+def invokeStockType {Input : Type} (heap : Heap) (project : Input → Option Value)
     (arguments : List Input) : Except Failure Value :=
   match arguments with
   | [value] =>
-    if (objectIdentity value).any heap.hasStockObject then .ok .stockObjectClass
-    else .error .unsupportedPreparedCall
+    match project value with
+    | some (.stockObject identity) =>
+      if heap.hasStockObject identity then .ok .stockObjectClass else .error .unsupportedPreparedCall
+    | some (.flatList object) =>
+      if (heap.flatListContents? object).isSome then .ok .stockListClass else .error .unsupportedPreparedCall
+    | _ => .error .unsupportedPreparedCall
   | [_, _, _] => .error .unsupportedPreparedCall
   | _ => .error (.defined (.typeArity arguments.length))
 
@@ -813,8 +834,7 @@ def assertTextContains (needle haystack : Core.Text) : Except RuntimeError Unit 
 
 /-- Native callable operations that read the heap without changing it. -/
 def NativeCallable.invokePure (heap : Heap) (arguments : List Value) : NativeCallable → Except Failure Value
-  | .stockType =>
-    invokeStockType heap (fun | .stockObject identity => some identity | _ => none) arguments
+  | .stockType => invokeStockType heap some arguments
   | .assertEqual => invokeAssertEqual heap arguments
   | .assertIs =>
     match arguments with
@@ -898,6 +918,14 @@ def Heap.tupleWitness? (heap : Heap) : Core.Module.TupleDispatch.Object → Opti
     | some (some (.tuple stored)) => if stored = first :: rest then some .allocated else none
     | some (some (.tupleObject saved)) => if saved = descriptor then some .origin else none
     | _ => none
+  | _ => none
+
+/-- Read exact flat tuple contents. Heap-backed descriptors require their
+witness, and the canonical empty tuple needs no allocation. -/
+def Heap.flatTupleContents? (heap : Heap) : Value → Option (List Core.Module.TupleDispatch.Element)
+  | .tuple contents => some contents
+  | .tupleObject ⟨none, []⟩ => some []
+  | .tupleObject object => (heap.tupleWitness? object).map fun _ => object.contents
   | _ => none
 
 /-- Save a positive witness for the evaluated constant. Its heap slot
