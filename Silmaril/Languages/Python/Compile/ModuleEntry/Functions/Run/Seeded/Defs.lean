@@ -291,6 +291,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .builtin .issubclass => some (.stockBuiltin .issubclass)
   | .builtin .len => some (.stockBuiltin .len)
   | .builtin .eval => some (.stockBuiltin .eval)
+  | .builtin .exec => some (.stockBuiltin .exec)
   | .builtin .bytes => some (.stockBuiltin .bytes)
   | .builtin .int => some (.stockBuiltin .int)
   | .builtin .float => some (.stockBuiltin .float)
@@ -310,6 +311,7 @@ def seededStockBuiltin : Core.Closure.StockBuiltin → Core.Module.SeededCall.Bu
   | .issubclass => .issubclass
   | .len => .len
   | .eval => .eval
+  | .exec => .exec
   | .bytes => .bytes
 
 def seededValue : Core.Closure.Value → Value
@@ -605,6 +607,11 @@ def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value) : C
       | some operands => observeNativeValue (Core.Closure.invokeAssertIsNot operands)
       | none => .error .unsupported
     (⟨result, none⟩, heap)
+  | .builtin .exec, values =>
+    match Core.Closure.Executor.invokeStockExec .ordinary heap ordinaryValue? values with
+    | .ok value reached => (⟨.ok (seededValue value), none⟩, reached)
+    | .error (.defined error) reached => (⟨.error (.raised (.runtime error)), none⟩, reached)
+    | .error _ reached => (⟨.error .unsupported, none⟩, reached)
   | .builtin .bytes, values =>
     (⟨observeNativeValue (Core.Closure.Executor.invokeStockBytes heap ordinaryValue? values), none⟩, heap)
   | .builtin .eval, values =>

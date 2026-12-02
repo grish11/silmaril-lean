@@ -67,6 +67,7 @@ inductive Builtin where
   | callable
   | len
   | eval
+  | exec
   | bytes
   | ord
   | list

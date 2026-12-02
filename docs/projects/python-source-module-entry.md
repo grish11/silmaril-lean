@@ -1183,6 +1183,32 @@ make check CHECK_TARGETS=+Silmaril.Languages.Python.Compile.ModuleEntry.Thms
 make check CHECK_TARGETS=+Silmaril.Languages.Python.Compile.ModuleEntry.Run.Thms
 ```
 
+## Explicit-globals stock `exec`
+
+An explicitly supplied stock `exec` can execute ASCII text against an exact
+live dictionary that already contains `__builtins__: None`. A small Lean
+parser checks the full suite of blank lines, `pass`, and unindented assignments
+from bounded decimal literals or names. The dictionary supplies both globals
+and locals. Each assignment reads the reached entries and uses the existing
+ordered dictionary write. The call returns `None`. A missing name uses the
+captured None builtins policy and raises
+`TypeError("'NoneType' object is not subscriptable")` with the earlier writes
+still visible through dictionary aliases. Rebinding the builtins entry inside
+the suite does not change that captured policy.
+
+The ordinary and Finite executors agree on the result, error or profile fault
+and the reached heap. Unsupported text fails the profile before any suite
+assignment. General syntax diagnostics, code objects, separate locals and
+implicit namespaces are outside this profile. The supplemental replay supplies
+the stock binding independently of the four fixed profiles.
+
+The unchanged `testclasses4.py` reaches `exec` in the supplemental replay.
+Its initial empty dictionary requires insertion of the caller's actual
+builtins mapping by identity, before compilation. It then needs class
+construction and storage of the resulting class in the live globals
+dictionary, with the class's module name resolved through the inserted
+builtins mapping. Those are the remaining prerequisites for the pin.
+
 ## Function bindings and calls
 
 The function plan keeps the source order of top-level assignments,
