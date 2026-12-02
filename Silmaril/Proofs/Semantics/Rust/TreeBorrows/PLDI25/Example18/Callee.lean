@@ -20,6 +20,7 @@ private theorem bounds (program : Program) : Source.HeadBounds (BodyHead program
     | pure h =>
       cases h with
       | callPS => exact Or.inr (.call _ _)
+      | refPS => exact Or.inr (.ref _)
       | casePS => exact Or.inr (.caseE ..)
       | letPS res => exact Or.inl (.bind res)
     | write => exact Or.inr (.write _ _)
@@ -117,7 +118,7 @@ theorem call_inv {program : Program} {s s' : Sparse.State} {name : String} {arg 
         rw [result_lookup, result_lookup] at same
         cases same
         exact ⟨_, look, rfl, rfl⟩
-      | letPS _ | casePS => contradiction
+      | letPS _ | casePS | refPS => contradiction
     | write => contradiction
   · cases h with
     | letPS => contradiction

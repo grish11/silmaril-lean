@@ -344,7 +344,7 @@ private theorem substitute_place (p : Sparse.Place) (value : Sparse.Scalar) :
       (some "x") (.place p) = initializedBody p value := by
   simp [OpenCall.seq, Expr.bindResult, Expr.subst, Result.toExpr, initializedBody]
 
-private theorem steps_new_place {program : OpenCall.Program} {s : Sparse.State} {b : Block}
+theorem steps_new_place {program : OpenCall.Program} {s : Sparse.State} {b : Block}
     (fresh : FreshBlock s.heap b) (wf : Source.StateWF s) (value : Sparse.Scalar) :
     Source.Steps (Head program) 4 (newPlace value) s (.place (cell s b)) (withCell s b value) := by
   let body := OpenCall.seq (.write (.var "x") (.val [value])) (.var "x")

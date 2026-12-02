@@ -296,6 +296,7 @@ private theorem scheduled_head_info {m : Model} {plan : List ScopeSite} {extra :
           cases step with
           | callPS found => exact ⟨rfl, rfl, dispatch_code programs found⟩
           | letPS => exact ⟨rfl, rfl, fun code => code_bind code.2 _⟩
+          | refPS => exact ⟨rfl, rfl, fun _ => trivial⟩
           | casePS _ found => exact ⟨rfl, rfl, fun code => selected_code code (List.mem_of_getElem? found)⟩
         | write => exact ⟨rfl, rfl, fun _ => trivial⟩
   · cases rule with

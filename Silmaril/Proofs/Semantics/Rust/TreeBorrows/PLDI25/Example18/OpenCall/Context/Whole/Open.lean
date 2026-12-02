@@ -94,10 +94,10 @@ theorem close_expression {allowed : Sparse.Place → Prop} {scalar : ScalarRel} 
   rw [close_operands _ _ (Or.inl rfl) (Or.inl rfl) (Or.inl rfl), close_lookup _ init.input, close_lookup _ atF, close_lookup _ atG]
   cases target <;> rfl
 
-theorem open_example18 {target source : Program} {allowed : Sparse.Place → Prop}
+theorem open_example18_at {target source : Program} {allowed : Sparse.Place → Prop}
     {scalar : ScalarRel} {args : ResultRel} {view : HeapletView} {owners : CallMap}
     {loc : Location} {old : Sparse.NumericTag}
-    (tables : Tables target source allowed scalar args)
+    (tables : CallTables target source allowed scalar args)
     (outside : ∀ p, allowed p → p.location.1 ≠ loc.1)
     (zero : scalar (.integer 0) (.integer 0)) (empty : args (.val []) (.val [])) :
     OpenFrom target source (Initial allowed scalar args view owners loc old)
@@ -110,6 +110,16 @@ theorem open_example18 {target source : Program} {allowed : Sparse.Place → Pro
   have right : close (side Prod.snd env) (expression false) =
       Entry.Allocation.entryExpr (.pointer loc old) wf wg false := close_expression init atF atG false
   rw [left, right]
-  exact literal_entry tables outside zero empty init relatedF relatedG
+  exact literal_entry_at tables outside zero empty init relatedF relatedG
+
+theorem open_example18 {target source : Program} {allowed : Sparse.Place → Prop}
+    {scalar : ScalarRel} {args : ResultRel} {view : HeapletView} {owners : CallMap}
+    {loc : Location} {old : Sparse.NumericTag}
+    (tables : Tables target source allowed scalar args)
+    (outside : ∀ p, allowed p → p.location.1 ≠ loc.1)
+    (zero : scalar (.integer 0) (.integer 0)) (empty : args (.val []) (.val [])) :
+    OpenFrom target source (Initial allowed scalar args view owners loc old)
+      (CallerWorld target source scalar) args (expression true) (expression false) :=
+  open_example18_at tables.onCalls outside zero empty
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole

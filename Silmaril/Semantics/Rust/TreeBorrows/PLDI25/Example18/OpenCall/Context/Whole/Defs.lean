@@ -41,6 +41,20 @@ structure Tables (target source : Program) (allowed : Sparse.Place → Prop) (sc
   f : ∃ body, source "f" = some body
   g : ∃ body, source "g" = some body
 
+/-- Only the callees of the whole expression need a body certificate.
+A driver such as main can be installed in the same physical table. -/
+structure CallTables (target source : Program) (allowed : Sparse.Place → Prop) (scalar : ScalarRel)
+    (args : ResultRel) : Prop where
+  related : ∀ name, name = "f" ∨ name = "g" → ∀ fnS, source name = some fnS →
+    ∃ fnT, target name = some fnT ∧ ∀ v w, args v w →
+      Callee.Body allowed scalar args (fnT.apply v) (fnS.apply w)
+  f : ∃ body, source "f" = some body
+  g : ∃ body, source "g" = some body
+
+theorem Tables.onCalls {target source : Program} {allowed : Sparse.Place → Prop} {scalar : ScalarRel} {args : ResultRel}
+    (tables : Tables target source allowed scalar args) : CallTables target source allowed scalar args :=
+  ⟨fun name _ => tables.related name, tables.f, tables.g⟩
+
 /-- The literal frozen expression with its three incoming operands exposed. -/
 @[expose] def withOperands (input argF argG : Source.Expr) (target : Bool) : Source.Expr :=
   let x := Expr.var "x"
