@@ -146,6 +146,7 @@ def cases(args):
                 ("cvtree", f"cand cvTreeW {n} CVs root={rs}", f"ChunkPerf.cvTreeW {rs} {q} {lst} = {exp}", r),
                 ("cvtree", f"cand cvTreeZ {n} CVs root={rs}", f"ChunkPerf.cvTreeZ {rs} {q} {lst} = {exp}", r),
                 ("cvtree", f"cand V2.cvTreeZ {n} CVs root={rs}", f"ChunkPerf.V2.cvTreeZ {rs} {q} {lst} = {exp}", r),
+                ("cvtree", f"Wide.cvTree {n} CVs root={rs}", f"Wide.cvTree {rs} {q} {lst} = {exp}", r),
             ]
             if n == 4:
                 args4 = " ".join(str(pack(c)) for c in cvs)
@@ -208,7 +209,7 @@ def main():
     p.add_argument("--timeout", type=int, default=7200)
     p.add_argument("--keep", help="also write the generated Lean file here")
     args = p.parse_args()
-    imports = ["Silmaril.Crypto.Blake3.Swar.Defs"]
+    imports = ["Silmaril.Crypto.Blake3.Swar.Defs", "Silmaril.Crypto.Blake3.Wide.Defs"]
     src = lean_file(cases(args), args.modes, imports)
     if args.keep:
         open(args.keep, "w").write(src)
