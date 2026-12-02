@@ -112,6 +112,27 @@ theorem composite_close [ProgramResource GF] [PublicCallResource GF] [Taint.Reso
 
 /-- Relate the public pointer actually returned by both installed writers,
 then publish the aligned byte and recover its resource-valued observation. -/
+theorem composite_publication_heap [ProgramResource GF] [PublicCallResource GF] [Taint.Resource GF] :
+    ⊢ |==> ∃ names : Composite.Names,
+      Composite.WithPublicHeap (GF := GF) names (entryTable 0) (entryTable 10) Eq
+        { Composite.Maps.empty with calls := callEntry protector ∅, tags := publishedTags }
+        (written 0) (written 0) ∗
+      CallResource.Fragment names.borrow.calls protector ∅ ∗
+      PublicScalar.Related names.borrow.tags names.publicCalls (.pointer address rootTag) (.pointer address rootTag) ∗
+      PublicScalar.At names.borrow.tags names.publicCalls (written 0) (written 0) address ∗
+      ⌜Concurrent.PoolSteps (Entry.Scheduled.Step (denote (entryTable 0))) start
+          (List.replicate 13 0) (writerResult 0) ∧
+        Concurrent.PoolSteps (Entry.Scheduled.Step (denote (entryTable 10))) start
+          (List.replicate 13 0) (writerResult 10) ∧
+        Concurrent.PoolSteps (Entry.Scheduled.Step (denote (entryTable 10))) start
+          (List.replicate 16 0) (checkpoint 0) ∧
+        rootTag < (written 0).nextTag ∧
+        ∃ value : Sparse.Scalar, (written 0).heap address = some value ∧
+          PublicScalar.Observation (.integer 0) value⌝ :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.composite_publication_heap
+
+/-- Relate the public pointer actually returned by both installed writers,
+then publish the aligned byte and recover its resource-valued observation. -/
 theorem composite_publication [ProgramResource GF] [PublicCallResource GF] [Taint.Resource GF] :
     ⊢ |==> ∃ names : Composite.Names,
       Composite.Interp (GF := GF) names (entryTable 0) (entryTable 10) Eq
@@ -130,5 +151,24 @@ theorem composite_publication [ProgramResource GF] [PublicCallResource GF] [Tain
         ∃ value : Sparse.Scalar, (written 0).heap address = some value ∧
           PublicScalar.Observation (.integer 0) value⌝ :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.composite_publication
+
+/-- Using the installed publication's pointer result, execute the literal
+follow-on allocation and pointer store. Both public bytes are interpreted,
+including the old writer byte outside the allocation footprint. -/
+theorem publication_pointer_extension [ProgramResource GF] [PublicCallResource GF] [Taint.Resource GF] :
+    ⊢ |==> ∃ names : Composite.Names,
+      PublicHeap.Related (GF := GF) names.borrow.tags names.publicCalls
+        (CallResource.Simulation.heapletProjection pointerExtension.blocks.layout publishedTags ∅)
+        (CallResource.Simulation.callProjection pointerExtension.blocks.layout (callEntry protector ∅))
+        pointerExtension pointerExtension ∗
+      PublicScalar.At names.borrow.tags names.publicCalls pointerExtension pointerExtension address ∗
+      PublicScalar.At names.borrow.tags names.publicCalls pointerExtension pointerExtension (2, 0) ∗
+      ⌜Source.Steps (Entry.Allocation.Head (denote (entryTable 0))) 3 pointerExtensionCode (written 0)
+          (.val [.poison]) pointerExtension ∧
+        Source.Steps (Entry.Allocation.Head (denote (entryTable 10))) 3 pointerExtensionCode (written 0)
+          (.val [.poison]) pointerExtension ∧
+        pointerExtension.heap address = some (.integer 0) ∧
+        pointerExtension.heap (2, 0) = some (.pointer address rootTag)⌝ :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.publication_pointer_extension
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain

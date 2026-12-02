@@ -4,6 +4,7 @@ public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Cont
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Program.Defs
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Public.Defs
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.PublicHeap.Defs
 
 @[expose] public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite
@@ -42,5 +43,15 @@ def Interp (names : Names) (targetProgram sourceProgram : Program.Table) (scalar
     World names.borrow scalar maps.calls maps.tags maps.target maps.source target source ∗
     Public.InterpAt names.publicCalls names.borrow.calls maps.publicCalls target source ∗
     Taint.InterpAt names.taint maps.taint source)
+
+/-- The composite with the resource-valued public heap at the actual
+borrow-world projections. The underlying pure world remains available to
+existing physical restoration rules. -/
+def WithPublicHeap (names : Names) (targetProgram sourceProgram : Program.Table)
+    (scalar : OpenCall.ScalarRel) (maps : Maps) (t s : Sparse.State) : IProp GF :=
+  iprop(Interp names targetProgram sourceProgram scalar maps t s ∗
+    PublicHeap.Related names.borrow.tags names.publicCalls
+      (heapletProjection s.blocks.layout maps.tags maps.target)
+      (callProjection s.blocks.layout maps.calls) t s)
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite

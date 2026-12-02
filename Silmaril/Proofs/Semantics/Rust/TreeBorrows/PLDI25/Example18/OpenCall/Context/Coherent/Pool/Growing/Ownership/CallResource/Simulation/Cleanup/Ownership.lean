@@ -5,6 +5,7 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.ProtectorEnd.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Suffix.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Thms
 
 public section
 namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup
@@ -41,6 +42,35 @@ private theorem view_at {tag another : Sparse.NumericTag} {loc other : Location}
 private theorem view_selected (loc : Location) (tag : Sparse.NumericTag) (v : Sparse.Scalar) :
     TagView.viewByte (writerView tag loc v) tag loc = some v := by
   simp [TagView.viewByte, writerView, writeByte, byteAt, Iris.Std.LawfulPartialMap.get?_insert]
+
+/-- The represented singleton writer can only justify privacy at its own
+byte, regardless of the physical heap domain. -/
+theorem writer_private_at {layout : Sparse.Layout} {kinds : TagView.Table} {owners : CallMap}
+    {tag : Sparse.NumericTag} {loc other : Location} {value : Sparse.Scalar}
+    (held : (heapletProjection layout kinds (writerView tag loc value)).privateAt owners other) :
+    other = loc := by
+  rcases held with ⟨b, _, found⟩ | ⟨_, _, _, ⟨b, _, _, found⟩, _⟩
+  all_goals exact (view_at (tag := tag) (another := b) (v := value)
+    (fun missing => by simp [missing] at found)).2
+
+/-- Empty represented target views cannot support a private location. -/
+theorem no_private_empty {layout : Sparse.Layout} {kinds : TagView.Table} {owners : CallMap}
+    {loc : Location} : ¬ (heapletProjection layout kinds ∅).privateAt owners loc := by
+  intro held
+  rcases held with ⟨_, _, present⟩ | ⟨_, _, _, ⟨_, _, _, present⟩, _⟩ <;>
+    simp only [view_empty, Option.isSome_none, Bool.false_eq_true] at present
+
+/-- The active view and the selected ensuring-access entry give the
+directional private witness used before publication. -/
+theorem writer_is_private {layout : Sparse.Layout} {kinds : TagView.Table} {c : CallId} {payload : Payload}
+    {tag : Sparse.NumericTag} {loc : Location} {value : Sparse.Scalar}
+    (kind : get? kinds tag = some .active) (ensures : Ensures payload tag loc) :
+    (heapletProjection layout kinds (writerView tag loc value)).privateAt
+      (callProjection layout (callEntry c payload)) loc := by
+  have found : get? (callEntry c payload) c = some payload := Iris.Std.get?_insert_eq rfl
+  obtain ⟨entries, projected, member⟩ := projected_ensures (layout := layout) found ensures
+  exact .inr ⟨c, layout.path loc.1 tag, entries, ⟨tag, rfl, kind, by rw [view_selected]; rfl⟩,
+    projected, member⟩
 
 private theorem no_projects (kinds : TagView.Table) (s : Sparse.State) :
     Projects kinds ∅ s := by
@@ -158,12 +188,9 @@ theorem publish_observed (names : Names) {scalar : OpenCall.ScalarRel} {kinds : 
     exact ⟨vs, byteS, agree⟩
   have publicBytes : ∀ l, (t.heap l).isSome = true → PublicAt scalar t.heap s.heap l := by
     intro l present
-    rcases related.heap l present with pubAt | ⟨other, _, found⟩ |
-      ⟨_, _, _, ⟨other, _, _, found⟩, _⟩
+    rcases related.heap l present with pubAt | privateAt
     · exact pubAt
-    all_goals
-      have same := (view_at (fun missing => by simp [missing] at found : TagView.viewByte (writerView tag loc vt) other l ≠ none)).2
-      exact same.symm ▸ watched
+    · exact (writer_private_at privateAt).symm ▸ watched
   have state : StateRel scalar (heapletProjection s.blocks.layout (Iris.Std.insert kinds tag .publicTag) ∅)
       (callProjection s.blocks.layout (callEntry c ∅)) t s :=
     calls_of_public related publicBytes (fun found => (projection_of_empty_payload found).symm ▸ liveT)
