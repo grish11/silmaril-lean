@@ -58,6 +58,34 @@ CASES = [
     ("const fn in trait impl", "trait T { fn f(); } struct S; "
         "impl T for S { const fn f() {} }", "100", "E0379"),
     ("const fn in inherent impl excluded", "struct S; impl S { pub const fn f() {} }", "111", None),
+    ("written empty trait and impl clauses", "trait T where { fn f(); } struct S; "
+        "impl T for S where { fn f() {} } impl S where { fn f() {} }", "111", None),
+    ("generic angle probe rolls back", "trait T<X> {} struct S<X>(X); "
+        "impl<X> T<X> for S<X> where X: Copy {}", "111", None),
+    ("impl missing for target committed", "trait T {} impl T for {}", "000", "expected type"),
+    ("inherent where committed", "struct S; impl S where S {}", "000", "found `{`"),
+    ("trait impl where committed", "trait T {} struct S; impl T for S where S {}", "000", "found `{`"),
+    ("trait where committed", "trait T where T {}", "000", "found `{`"),
+    ("function declaration in trait impl", "trait T { fn f(); } struct S; impl T for S { fn f(); }",
+        "100", "associated function in `impl` without body"),
+    ("function declaration in inherent impl", "struct S; impl S { fn f(); }",
+        "100", "associated function in `impl` without body"),
+    ("pinned rooted inherent resolution", "struct S; impl ::S {}", "100", "E0412"),
+    ("pinned crate inherent", "struct S; impl crate::S {}", "111", None),
+    ("pinned rooted trait", "extern crate self as pkg; pub trait Tr {} struct S; impl ::pkg::Tr for S {}",
+        "111", None),
+    ("pinned crate self target", "trait Tr {} struct S; impl Tr for crate::S {}", "111", None),
+    ("stable non-path trait impl self", "trait Tr {} struct S; impl Tr for &S {}", "111", None),
+    ("non-path inherent metadata rejection", "struct S; impl &S {}", "110", "E0390"),
+    ("non-path trait side parse rejection", "trait Tr {} struct S; impl &Tr for S {}", "000",
+        "expected a trait, found type"),
+    ("stable qualified trait impl self", "trait A { type B; } struct S; impl A for S { type B = S; } "
+        "trait Tr {} impl Tr for <S as A>::B {}", "111", None),
+    ("qualified inherent metadata rejection", "trait A { type B; } struct S; impl A for S { type B = S; } "
+        "impl <S as A>::B {}", "110", "E0118"),
+    ("qualified trait side parse rejection", "trait A { type B; } struct S; impl A for S { type B = S; } "
+        "impl <S as A>::B for S {}", "000", "expected a trait, found type"),
+    ("rooted after angles", "struct S<T>(T); impl<T> ::pkg::S<T> {}", "100", "E0433"),
 ]
 
 
