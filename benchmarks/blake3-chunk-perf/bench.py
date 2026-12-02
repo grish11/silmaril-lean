@@ -176,6 +176,22 @@ def cases(args):
                 ("cvtreeN", f"lib parentNat tree {n} CVs root={rs}", f"ChunkPerf.cvTreeLibN {rs} {lst} = {exp}", r),
                 ("cvtreeN", f"cand V2.cvTreeN {n} CVs root={rs}", f"ChunkPerf.V2.cvTreeN {rs} {lst} = {exp}", r),
             ]
+    # Setup only: the transposition of the proved path (`Wide.scatter` of `Wide.spread`).
+    def brev(q, j):
+        return int(format(j, f"0{q}b")[::-1], 2) if q else 0
+    for q in args.tree_q:
+        n, S = 2 ** q, 64 * 2 ** q
+        d = data("random", 1024 * n, 3)
+        vs = [le(d[1024 * i:1024 * (i + 1)]) for i in range(n)]
+        Z = sum(((v >> (32 * i)) & 0xFFFFFFFF) << (S * i + 64 * brev(q, j)) for j, v in enumerate(vs) for i in range(256))
+        out.append(("setup", f"Wide.scatter/spread {n} chunks (transpose only)",
+                    f"Wide.scatter {q} (Wide.spread 8 {S}) {nat_list(vs)} = {Z}", r))
+    for q in args.cv_q:
+        n, S = 2 ** q, 64 * 2 ** q
+        cvs = [rnd.getrandbits(256) for _ in range(n)]
+        Z = sum(((v >> (32 * i)) & 0xFFFFFFFF) << (S * i + 64 * brev(q, j)) for j, v in enumerate(cvs) for i in range(8))
+        out.append(("setup", f"Wide.scatter/spread {n} CVs (transpose only)",
+                    f"Wide.scatter {q} (Wide.spread 3 {S}) {nat_list(cvs)} = {Z}", r))
     return [c for c in out if c[0] in args.groups]
 
 

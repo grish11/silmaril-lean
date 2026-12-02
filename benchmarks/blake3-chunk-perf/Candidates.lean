@@ -1,6 +1,8 @@
 /-! Kernel hot-path candidates for full 1024-byte BLAKE3 chunks and chaining-value trees.
 
-Prepended to the file `bench.py` generates; not a library module and not proved. Every candidate
+Prepended to the file `bench.py` generates; not a library module and **not proved** (benchmark
+only). The proved version of the `V2` path is `Silmaril.Crypto.Blake3.Wide`; see `README.md` for
+the order in which these were tried. Every candidate
 is checked by the kernel against the same expected value as the library baseline
 (`Silmaril.Crypto.Blake3.Swar`), which comes from the independent Python reference.
 
