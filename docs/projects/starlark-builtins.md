@@ -286,11 +286,45 @@ has separate candidate rules. CPython permits the tested clear during
 iteration when the loop breaks before advancing again.
 [Pinned spec on get][spec-dict-get] · [Pinned spec on clear][spec-dict-clear] · [Pinned Go methods][go-dict-methods] · [Pinned Go lookup][go-dict-lookup]
 
-Dictionary `items`, `keys`, `pop`, `popitem`, `setdefault`, `update` and
-`values` remain outside the profile. Discovery, other receiver families,
+Dictionary `pop`, `popitem`, `setdefault` and `update` remain outside the
+profile. Discovery, other receiver families,
 attribute stores, bound-method identity and bound-method keys remain
 excluded, including method keys reached through tuples.
 [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/DictionaryMethodChecks.lean)
+
+## Bound dictionary snapshots
+
+`dict.keys()`, `dict.values()` and `dict.items()` accept zero arguments
+and allocate a fresh list in canonical insertion order. Each item tuple
+is fresh and uses the checked tuple allocator. The lists and pairs share
+the original child references. Choosing a snapshot member retains those
+references, including the stored key representation after an equal-key
+replacement.
+
+Selection captures the dictionary's address. A saved method reads its live
+entries when called, even on a frozen or actively iterated table. A frozen
+receiver can yield a writable new list. The ordinary call path preserves
+receiver and argument effects before rejecting keywords or arity. A failed
+cell read allocates nothing.
+[UTF-8 entry point](starlark-frontend.md#bound-dictionary-snapshots) · [Builtin agreement](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean)
+
+`snapshots_iff_snapshotAt` proves exact agreement with the read and
+allocation rules. `snapshots_layout` identifies the fresh list address,
+the consecutive pair cells for items, and the preserved old heap.
+`SnapshotLayout.after_edit` preserves those cells across a successful edit
+of the pre-existing receiver, so replacements, insertions and clear leave
+snapshot membership and order intact. Later edits to a shared child still
+follow its original heap address. Materialization follows the existing
+list and tuple allocation policy.
+[Proofs](../../Silmaril/Proofs/Languages/Starlark/Functions/Builtins/Snapshots.lean)
+
+The pinned spec and Go both use fresh ordered lists. The same-source
+CPython controls explicitly convert the views with `list(...)` for shared
+observations. The separate unconverted control sees an insertion through
+all three CPython views, while the Starlark snapshots keep two members.
+The snapshot agreement concerns the internal Lean heap. These controls
+compare source-visible behavior.
+[Pinned spec on keys][spec-dict-keys] · [Pinned spec on values][spec-dict-values] · [Pinned spec on items][spec-dict-items] · [Pinned Go ordered rows][go-dict-ordered] · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/DictionarySnapshotChecks.lean)
 
 ## Dialect and coverage
 
@@ -373,3 +407,8 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [spec-dict-clear]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7clear
 [go-dict-methods]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1212-L1235
 [go-dict-lookup]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L177-L203
+
+[spec-dict-keys]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7keys
+[spec-dict-values]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7values
+[spec-dict-items]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7items
+[go-dict-ordered]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L256-L284

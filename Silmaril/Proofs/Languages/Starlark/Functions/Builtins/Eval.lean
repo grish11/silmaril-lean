@@ -4,6 +4,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.Operational.Defs
 import Silmaril.Languages.Starlark.Lists.Iteration.Thms
 import Silmaril.Languages.Starlark.Binary64.Thms
 import Silmaril.Languages.Starlark.Lists.Thms
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Snapshots
 
 public section
 
@@ -210,6 +211,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | listClear ran => simp only [invoke, clearAt, runBind, (clearEdits ..).mp ran]
   | dictClear ran => simp only [invoke, clearDictAt, runBind, (dictClears_iff_clearDict ..).mp ran]
   | dictGet ran | dictGetDefault ran => exact (dictGets_iff_getAt ..).mp ran
+  | dictSnapshot ran => exact (snapshots_iff_snapshotAt ..).mp ran
   | _ => rfl
 
 theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
@@ -230,6 +232,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | dictClear =>
         simp only [invoke, clearDictAt, runBind]
         exact .dictClear ((dictClears_iff_clearDict ..).mpr rfl)
+      | dictSnapshot => exact .dictSnapshot ((snapshots_iff_snapshotAt ..).mpr rfl)
       | _ => exact .missing rfl
     | cons value tail =>
       cases tail with
@@ -271,7 +274,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | all => exact .all (quantifies_quantify .all false state value)
         | listAppend => exact .listAppend ((appends_iff_appendAt ..).mpr rfl)
         | listExtend => exact .listExtend ((extends_iff_extendAt ..).mpr rfl)
-        | listClear | dictClear => exact .unaryExtra rfl
+        | listClear | dictClear | dictSnapshot => exact .unaryExtra rfl
         | dictGet => exact .dictGet ((dictGets_iff_getAt ..).mpr rfl)
         | abs =>
           cases value with

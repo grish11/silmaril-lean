@@ -37,6 +37,8 @@ import Silmaril.Languages.Starlark.Frontend.Module.BoundMethodChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.BoundMethodChecks
 import Silmaril.Languages.Starlark.Frontend.Module.DictionaryMethodChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.DictionaryMethodChecks
+import Silmaril.Languages.Starlark.Frontend.Module.DictionarySnapshotChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.DictionarySnapshotChecks
 import Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks
 import Silmaril.Languages.Starlark.Frontend.Module.TupleDisplayChecks
@@ -55,6 +57,7 @@ import Silmaril.Languages.Starlark.Frontend.Module.Loader.LiveSpreadChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.Loader.LiveSpreadChecks
 
 open Lean Silmaril.Languages.Starlark.Frontend
+open Silmaril.Languages.Starlark.Lists (DictSnapshot)
 open Silmaril.Languages.Starlark.Frontend.Module
   (Observation controls spreadControls computedCallControls returnCallControls assignmentCallControls callStatementControls logicalCallControls
     conditionalCallControls branchCallControls branchSyntaxControls branchSpanSource branchTestSpans
@@ -67,6 +70,8 @@ open Silmaril.Languages.Starlark.Frontend.Module
     appendProducerLabel appendProducer appendFrozenConsumer appendIdentitySource appendKeySource
     DictMethodControl FrozenDictControl dictionaryMethodControls frozenDictControls
     dictionaryMethodProducerLabel dictionaryDeepGetSource
+    snapshotControls snapshotViewSource snapshotProducerLabel snapshotProducer snapshotFrozenSource
+    snapshotSelfProducer snapshotSelfSource
     patternAssignmentControls patternAssignmentSyntax globalPatternControls globalPatternSyntax
     PatternLoadControl patternProducerLabel patternProducer patternLoadControls patternLoadCollision
     StoreControl StoreResult subscriptControls frozenStoreControls addIndexControls frozenAddIndexControls
@@ -396,6 +401,20 @@ private def methodGoOnly (name source : String) (value : Int) : Json :=
   Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson true),
     ("module", moduleObservation (.exportedInt value))]
 
+private def frozenSnapshotFixture (kind : DictSnapshot) : Json :=
+  let label := snapshotProducerLabel
+  let loader := loaderObservation "publication" "3" "" "run" [(label, snapshotProducer kind)] [label]
+    [("published", toJson [label])]
+  Json.mkObj [("name", toJson s!"dict-snapshot-frozen-{kind.name}"), ("source", toJson snapshotFrozenSource),
+    ("accepts", toJson true), ("loader", loader)]
+
+private def frozenSnapshotSelfFixture : Json :=
+  let label := snapshotProducerLabel
+  let loader := loaderObservation "runtime" "cannot clear frozen hash table" "" ""
+    [(label, snapshotSelfProducer)] [label] [("published", toJson [label])]
+  Json.mkObj [("name", toJson "dict-snapshot-items-freezes-receiver"), ("source", toJson snapshotSelfSource),
+    ("accepts", toJson true), ("loader", loader)]
+
 public def main (args : List String) : IO Unit := do
   let [output] := args | throw (IO.userError "expected one fixture output path")
   let entries := fixtures.toArray.map fun fixture => Json.mkObj
@@ -510,8 +529,11 @@ public def main (args : List String) : IO Unit := do
     methodGoOnly "go-bound-dictionary-clear" dictionaryClearSource 0]
   let dictionaries := dictionaryMethodControls.toArray.map dictMethodFixture ++
     frozenDictControls.toArray.map frozenDictFixture ++ #[deepDictGetFixture]
+  let snapshots := snapshotControls.toArray.map dictMethodFixture ++
+    (#[.keys, .values, .items] : Array DictSnapshot).map frozenSnapshotFixture ++ #[
+      frozenSnapshotSelfFixture, methodGoOnly "dict-snapshot-versus-python-views" snapshotViewSource 222]
   IO.FS.writeFile output
-    (Json.arr (entries ++ modules ++ loaders ++ moduleSyntax ++ methods ++ dictionaries ++
+    (Json.arr (entries ++ modules ++ loaders ++ moduleSyntax ++ methods ++ dictionaries ++ snapshots ++
       (headerControls ++ collectorHeaderControls ++ defaultCallHeaderControls ++ kwargsHeaderControls).toArray.map headerFixture ++
       #[branchSpans, listSpans, tupleSpans, headerSpans, requiredOnlySpans, collectorSpans, defaultSpans,
         kwargsSpans, requiredOnly])).compress

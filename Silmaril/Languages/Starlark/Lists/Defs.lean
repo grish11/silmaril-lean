@@ -9,6 +9,16 @@ namespace Silmaril.Languages.Starlark.Lists
 /-- An index in the shared heap. Allocation appends a fresh cell. -/
 abbrev Address := Nat
 
+/-- The three stock dictionary methods that return ordered lists. -/
+inductive DictSnapshot where
+  | keys | values | items
+  deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
+
+def DictSnapshot.name : DictSnapshot → String
+  | .keys => "keys"
+  | .values => "values"
+  | .items => "items"
+
 /-- Built-in callables supported by the resolved shared-store profile. Only
 receiver-free entries can be resolved as universal names. -/
 inductive Builtin where
@@ -18,6 +28,7 @@ inductive Builtin where
   | listClear (receiver : Address)
   | dictGet (receiver : Address)
   | dictClear (receiver : Address)
+  | dictSnapshot (kind : DictSnapshot) (receiver : Address)
   deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
 
 def Builtin.name : Builtin → String
@@ -34,6 +45,7 @@ def Builtin.name : Builtin → String
   | .listExtend _ => "extend"
   | .listClear _ | .dictClear _ => "clear"
   | .dictGet _ => "get"
+  | .dictSnapshot kind _ => kind.name
 
 /-- Resolve a name after lexical lookup has ruled out a shadowing binding. -/
 def Builtin.resolve (name : String) : Option Builtin :=
@@ -84,7 +96,7 @@ def Value.address? : Value → Option Address
   | .list address | .tuple address | .dict address | .function address => some address
   | .builtin (.listAppend receiver) | .builtin (.listExtend receiver)
   | .builtin (.listClear receiver) | .builtin (.dictGet receiver)
-  | .builtin (.dictClear receiver) => some receiver
+  | .builtin (.dictClear receiver) | .builtin (.dictSnapshot _ receiver) => some receiver
   | .scalar _ | .builtin _ | .string _ | .range _ => none
 
 /-- Canonical scalar dictionary codes. Integers and floats share the numeric tag. -/
@@ -331,7 +343,7 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
   | .function address => .ok [.function address]
   | .builtin (.listAppend _) | .builtin (.listExtend _)
   | .builtin (.listClear _) | .builtin (.dictGet _)
-  | .builtin (.dictClear _) => .error (.unhashableKey value)
+  | .builtin (.dictClear _) | .builtin (.dictSnapshot _ _) => .error (.unhashableKey value)
   | .builtin id => .ok [.builtin id]
   | .string text => .ok [.string text]
 
@@ -390,6 +402,7 @@ def fromExcept {α : Type} : Except Error α → Meaning α
 /-- Stock attributes admitted by the checked heap language. -/
 inductive Attribute where
   | append | extend | clear | get
+  | snapshot (kind : DictSnapshot)
   deriving DecidableEq, Repr
 
 def Attribute.bind : Attribute → Value → Option Builtin
@@ -398,6 +411,7 @@ def Attribute.bind : Attribute → Value → Option Builtin
   | .clear, .list address => some (.listClear address)
   | .clear, .dict address => some (.dictClear address)
   | .get, .dict address => some (.dictGet address)
+  | .snapshot kind, .dict address => some (.dictSnapshot kind address)
   | _, _ => none
 
 def Attribute.name : Attribute → String
@@ -405,9 +419,12 @@ def Attribute.name : Attribute → String
   | .extend => "extend"
   | .clear => "clear"
   | .get => "get"
+  | .snapshot kind => kind.name
 
 def Attribute.resolve (name : String) : Option Attribute :=
-  ([.append, .extend, .clear, .get] : List Attribute).find? (fun selector => selector.name == name)
+  let selectors : List Attribute :=
+    [.append, .extend, .clear, .get, .snapshot .keys, .snapshot .values, .snapshot .items]
+  selectors.find? (fun selector => selector.name == name)
 
 /-- Bind a receiver by address. The list's contents and mutation guards are
 read only when the callable is applied. -/

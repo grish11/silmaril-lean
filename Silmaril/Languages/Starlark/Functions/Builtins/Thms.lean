@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.Operational.Defs
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Eval
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Snapshots
 
 public section
 
@@ -31,6 +32,32 @@ theorem extends_iff_extendAt (state : State) (address : Address) (source : Lists
 theorem dictGets_iff_getAt (state : State) (address : Address) (key fallback : Lists.Value)
     (out : Outcome Lists.Value) : DictGets state address key fallback out ↔ getAt address key fallback state = out :=
   Proofs.Languages.Starlark.Functions.Builtins.dictGets_iff_getAt state address key fallback out
+
+/-- The snapshot rules agree on errors and the exact allocated store. -/
+theorem snapshots_iff_snapshotAt (state : State) (address : Address) (kind : DictSnapshot)
+    (out : Outcome Lists.Value) : Snapshots state address kind out ↔ snapshotAt kind address state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.snapshots_iff_snapshotAt state address kind out
+
+/-- A successful snapshot preserves the old heap and appends the precise
+outer list and any ordered pair cells. -/
+theorem snapshots_layout {state final : State} {address : Address} {kind : DictSnapshot}
+    {rows : List Entry} {value : Lists.Value}
+    (read : Comparison.dictionaryEntries state.heap address = .ok rows)
+    (ran : Snapshots state address kind (.ok value final)) :
+    value = .list (snapshotListAddress kind state.heap.size rows) ∧
+      final.heap.size = snapshotListAddress kind state.heap.size rows + 1 ∧
+      (∀ index, index < state.heap.size → final.heap[index]? = state.heap[index]?) ∧
+      SnapshotLayout kind state.heap.size rows final.heap :=
+  Proofs.Languages.Starlark.Functions.Builtins.snapshots_layout read ran
+
+/-- Editing the pre-existing receiver preserves the snapshot's list order
+and pair fields. Their child references retain their ordinary heap behavior. -/
+theorem SnapshotLayout.after_edit {kind : DictSnapshot} {base : Address} {rows : List Entry}
+    {state final : State} {receiver : Address} {edit : Contents → Except Error Contents}
+    (layout : SnapshotLayout kind base rows state.heap) (older : receiver < base)
+    (ran : editCell receiver edit state = .ok () final) :
+    SnapshotLayout kind base rows final.heap :=
+  Proofs.Languages.Starlark.Functions.Builtins.snapshotLayout_after_edit layout older ran
 
 /-- The built-in rules account for the exact value or error and final store. -/
 theorem invokes_iff_invoke (state : State) (id : Builtin) (args : Actual) (out : Outcome Lists.Value) :
