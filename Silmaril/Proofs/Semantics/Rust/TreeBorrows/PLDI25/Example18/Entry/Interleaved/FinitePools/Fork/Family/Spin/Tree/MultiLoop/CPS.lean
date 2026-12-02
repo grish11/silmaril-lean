@@ -47,6 +47,67 @@ theorem callerAt {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → P
     (programs : ProgramsAt m plan reads depth) : Caller m (PhaseAt m plan reads depth) (Away plan) :=
   caller_of_replay (physical_callerAt programs) (fun phase => Growing.phase_replay_in_stateAt programs phase _)
 
+theorem literal_related_using {programT programS : OpenCall.Program}
+    {rel : OpenCall.ScalarRel} {heapView : HeapletView} {owners : CallMap} {t s : Sparse.State}
+    {loc : Location} {old : Sparse.NumericTag} {reads allowed : Sparse.Place → Prop} {plan : List ScopeSite}
+    {loops : Layout} {argFT argFS argGT argGS : Source.Result}
+    {fs : List Footprint} {plans : Spin.Tree.Plans} {peersT peersS : List Thread}
+    (pending : Model → Source.Expr → Source.Expr → Prop)
+    (related : StateRel rel heapView owners t s) (wfT : Source.StateWF t) (wfS : Source.StateWF s)
+    (rootT : RootWithAliases t loc old) (rootS : RootWithAliases s loc old)
+    (publicByte : PublicAt rel t.heap s.heap loc) (bounds : OwnersBelow owners s.nextTag)
+    (incoming : ∀ node ∈ plan, IncomingSite node.borrow heapView owners loc allowed t s)
+    (distinct : plan.Pairwise (fun a b => b.block ≠ a.block))
+    (bodyF : EntryBodies programT programS argFT argFS plan)
+    (helpers : ∀ node ∈ plan, Readers.Loop.Scoped.Protected.Nested.HelperBodies programT programS node.helper node.borrow)
+    (sites : ReadSites reads heapView owners loc t s) (readApart : ∀ p, reads p → Away plan p)
+    (stores : ∀ p, allowed p → Callee.PublicStore heapView owners loc t s p)
+    (otherBlocks : ∀ p, allowed p → p.location.1 ≠ loc.1)
+    (peers : Spin.Tree.InitialPeersFor rel none fs plans
+      (park loops (pool (initial t loc old argFT argGT true) peersT))
+      (park loops (pool (initial s loc old argFS argGS false) peersS)))
+    (cycles : Loops loops fs plans
+      (pool (initial t loc old argFT argGT true) peersT)
+      (pool (initial s loc old argFS argGS false) peersS))
+    (targetBound : loops.length ≤ peersT.length) (sourceBound : loops.length ≤ peersS.length)
+    (publicPeers : ∀ {j : Nat} {fp : Footprint} {p : Sparse.Place}, fs[j]? = some fp → p ∈ fp →
+      p.location.1 ≠ loc.1 ∧ ¬ heapView.privateAt owners p.location ∧ Away plan p ∧
+        ∀ q, allowed q → p.location.1 ≠ q.location.1)
+    (pairwise : ∀ {i j : Nat} {left right : Footprint}, fs[i]? = some left → fs[j]? = some right →
+      i ≠ j → ∀ {p q : Sparse.Place}, p ∈ left → q ∈ right → p.location.1 ≠ q.location.1) :
+    ∃ block,
+      let m := model programT programS allowed rel Eq heapView owners s loc old block argFT argFS argGT argGS
+      let target := pool (initial t loc old argFT argGT true) peersT
+      let source := pool (initial s loc old argFS argGS false) peersS
+      Policy m fs ∧ ScopePrograms m plan reads ∧ (∀ p, m.allowed p → PhaseScheduler.Peer.Separate m p) ∧
+        Spin.Tree.MultiLoop.Related m loops (CallerFrames m (EntryPosition m (PhaseUsing m plan reads (pending m))) (Away plan))
+          fs plans target source := by
+  let target := pool (initial t loc old argFT argGT true) peersT
+  let source := pool (initial s loc old argFS argGS false) peersS
+  have viewT : view loops plans target = pool (initial t loc old argFT argGT true) (view loops plans target).threads.tail :=
+    view_entry loops plans _ _
+  have viewS : view loops plans source = pool (initial s loc old argFS argGS false) (view loops plans source).threads.tail :=
+    view_entry loops plans _ _
+  -- The caller initializer sees the parked peer frames.
+  have frames : FramesFor (Readers.Loop.Peers rel ⟨loc, old, 1⟩ .poison .poison) fs
+      (view loops plans target) (view loops plans source) := by
+    refine ⟨peers.frames.targetLength, peers.frames.sourceLength, ?_⟩
+    intro j footprint atFootprint
+    obtain ⟨a, b, atT, atS, peer, pt, ps⟩ := peers.frames.atPeer atFootprint
+    exact ⟨a, b, atT, atS, .finite peer, pt, ps⟩
+  rw [viewT, viewS] at frames
+  obtain ⟨block, policy, scopes, separate, _, _, preT, preS, held⟩ :=
+    literal_ready_using related wfT wfS rootT rootS publicByte bounds incoming
+      distinct bodyF helpers sites readApart stores otherBlocks frames
+      (fun {_ _} found {_} member => ⟨(publicPeers found member).1, (publicPeers found member).2.1⟩)
+      (fun {_ _} found {_} member => (publicPeers found member).2.2.2) pairwise
+  let m := model programT programS allowed rel Eq heapView owners s loc old block argFT argFS argGT argGS
+  have atPhysical : Caller.At (EntryPosition m (PhaseUsing m plan reads (pending m))) target source :=
+    ⟨_, _, rfl, rfl, .entry (.pair preT preS (.inl (.dispatch held)))⟩
+  exact ⟨block, policy, scopes, separate, initial_related peers cycles (Nat.succ_le_succ targetBound)
+    (Nat.succ_le_succ sourceBound) atPhysical (fun found mem => (publicPeers found mem).2.2.1) related
+    (fun found mem => (publicPeers found mem).2.1)⟩
+
 theorem literal_relatedAt {programT programS : OpenCall.Program}
     {rel : OpenCall.ScalarRel} {heapView : HeapletView} {owners : CallMap} {t s : Sparse.State}
     {loc : Location} {old : Sparse.NumericTag} {reads allowed : Sparse.Place → Prop} {plan : List ScopeSite} {depth : Bool}
@@ -83,31 +144,11 @@ theorem literal_relatedAt {programT programS : OpenCall.Program}
       Policy m fs ∧ ProgramsAt m plan reads depth ∧
         Spin.Tree.MultiLoop.Related m loops (CallerFrames m (EntryPosition m (PhaseAt m plan reads depth)) (Away plan))
           fs plans target source := by
-  let target := pool (initial t loc old argFT argGT true) peersT
-  let source := pool (initial s loc old argFS argGS false) peersS
-  have viewT : view loops plans target = pool (initial t loc old argFT argGT true) (view loops plans target).threads.tail :=
-    view_entry loops plans _ _
-  have viewS : view loops plans source = pool (initial s loc old argFS argGS false) (view loops plans source).threads.tail :=
-    view_entry loops plans _ _
-  -- The caller initializer sees the parked peer frames.
-  have frames : FramesFor (Readers.Loop.Peers rel ⟨loc, old, 1⟩ .poison .poison) fs
-      (view loops plans target) (view loops plans source) := by
-    refine ⟨peers.frames.targetLength, peers.frames.sourceLength, ?_⟩
-    intro j footprint atFootprint
-    obtain ⟨a, b, atT, atS, peer, pt, ps⟩ := peers.frames.atPeer atFootprint
-    exact ⟨a, b, atT, atS, .finite peer, pt, ps⟩
-  rw [viewT, viewS] at frames
-  obtain ⟨block, policy, programs, _, _, preT, preS, held⟩ :=
-    literal_readyAt related wfT wfS rootT rootS publicByte bounds incoming
-      distinct bodyF helpers bodyG childG sites readApart stores otherBlocks zero frames
-      (fun {_ _} found {_} member => ⟨(publicPeers found member).1, (publicPeers found member).2.1⟩)
-      (fun {_ _} found {_} member => (publicPeers found member).2.2.2) pairwise
-  let m := model programT programS allowed rel Eq heapView owners s loc old block argFT argFS argGT argGS
-  have atPhysical : Caller.At (EntryPosition m (PhaseAt m plan reads depth)) target source :=
-    ⟨_, _, rfl, rfl, .entry (.pair preT preS (.inl (.dispatch held)))⟩
-  exact ⟨block, policy, programs, initial_related peers cycles (Nat.succ_le_succ targetBound)
-    (Nat.succ_le_succ sourceBound) atPhysical (fun found mem => (publicPeers found mem).2.2.1) related
-    (fun found mem => (publicPeers found mem).2.1)⟩
+  obtain ⟨block, policy, scopes, separate, linked⟩ :=
+    literal_related_using (fun m => Readers.Loop.Scoped.AtGAt m reads depth)
+      related wfT wfS rootT rootS publicByte bounds incoming distinct bodyF helpers sites readApart stores otherBlocks
+      peers cycles targetBound sourceBound publicPeers pairwise
+  exact ⟨block, policy, ⟨scopes.f, scopes.helpers, bodyG, childG, scopes.readSite, separate, zero⟩, linked⟩
 
 theorem adequacyAt {m : Model} {loops : Layout} {plan : List ScopeSite} {depth : Bool} {reads : Sparse.Place → Prop}
     {fs : List Footprint} {plans : Spin.Tree.Plans} {t s : Pool}

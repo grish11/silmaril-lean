@@ -11,7 +11,7 @@ namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Inte
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18
 open Example18.Entry
-open Example18.Entry.Interleaved.FinitePools (PhysicalCallerFor)
+open Example18.Entry.Interleaved.FinitePools (PhysicalCallerFor PhysicalCaller)
 open Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS
 open PhaseScheduler (Model Slot runtimePool)
 open PhaseScheduler.Peer (Separate)
@@ -35,22 +35,23 @@ private theorem overwrite_local {m : Model} {plan : List ScopeSite} {reads : Spa
   | closing before => exact .closing (overwrite_frame before sep apart values atT atS)
   | closed before => exact .closed (overwrite_frame before sep apart values atT atS)
 
-theorem caller {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop} {depth : Bool}
-    (programs : ProgramsAt m plan reads depth) :
-    PhysicalCallerFor m (PhaseAt m plan reads depth) (fun s => PoolSafe (Scheduled.Step m.sourceProgram) (runtimePool s))
+theorem caller_using {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop}
+    {pending : Source.Expr → Source.Expr → Prop} (programs : ScopePrograms m plan reads)
+    (tail : PhysicalCaller m (TailUsing m reads pending)
+      (fun s => PoolSafe (Scheduled.Step m.sourceProgram) (runtimePool s))) :
+    PhysicalCallerFor m (PhaseUsing m plan reads pending) (fun s => PoolSafe (Scheduled.Step m.sourceProgram) (runtimePool s))
       (Away plan) := by
-  let tail := Scoped.tail_callerAt (placesF := reads) programs.g programs.childG programs.storeSite programs.zero
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro _ _ _ phase running safe
     rcases phase with localPhase | after
     · obtain ⟨_, atS⟩ := source_running localPhase
-      obtain ⟨_, _, _, _, step, _⟩ := advance programs localPhase running atS
+      obtain ⟨_, _, _, _, step, _⟩ := advance_using (pending := pending) programs localPhase running atS
       exact ⟨_, _, step⟩
     · exact tail.progress after running safe
   · intro _ _ _ _ _ phase running safe actual
     rcases phase with localPhase | after
     · obtain ⟨_, atS⟩ := source_running localPhase
-      obtain ⟨_, _, _, _, _, unique, source, linked, keep⟩ := advance programs localPhase running atS
+      obtain ⟨_, _, _, _, _, unique, source, linked, keep⟩ := advance_using (pending := pending) programs localPhase running atS
       obtain ⟨rfl, rfl⟩ := unique actual
       exact ⟨1, _, _, atS.symm ▸ .cons source .refl, linked, nofun, fun p apart _ _ _ => keep p apart⟩
     · obtain ⟨n, peer, s', run, next, rank, keep⟩ := tail.step after running safe actual
@@ -63,5 +64,11 @@ theorem caller {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Pro
     rcases phase with localPhase | after
     · cases localPhase <;> cases result
     · exact tail.returned after result
+
+theorem caller {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop} {depth : Bool}
+    (programs : ProgramsAt m plan reads depth) :
+    PhysicalCallerFor m (PhaseAt m plan reads depth) (fun s => PoolSafe (Scheduled.Step m.sourceProgram) (runtimePool s))
+      (Away plan) :=
+  caller_using programs.scopes (Scoped.tail_callerAt programs.g programs.childG programs.storeSite programs.zero)
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS
