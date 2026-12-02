@@ -538,13 +538,25 @@ if a later lookup or arity check fails. An enclosing call resolves its own
 callee before evaluating a literal-receiver argument. Ordinary and Finite
 project both successful receiver reads and failures through the reached heap.
 
-The unchanged first three lines of `dict-set-keys.py` and
-`dict-values-set.py` now produce the exact ordered keys and items views.
-Line 5 of each pin still requires subtraction of the views. Intersection,
-union and symmetric difference occur later in both pins. The receiver
-profile checks the existing exact dictionary display entries. Computed
-dictionary entries and general receiver call expressions are outside it.
-Run the prefix and error differential with
+Difference, intersection, union and symmetric difference work on live
+keys and items views and exact stock sets in module assignments and call
+arguments. The evaluator saves the left operand, evaluates the right
+operand once, and reads both live payloads at dispatch. A successful
+operation allocates a fresh set, and a failed operation retains all
+reached operand effects. The checked members are integers, Booleans,
+`None`, text, and flat tuples of these members. The result records membership and the
+retained representative for each member, with no set iteration order
+claim. Union keeps the left representative. Intersection takes the
+representative from the smaller operand and, on equal sizes, from the
+view in a mixed pair or the right operand when both are sets or both are
+views.
+
+Both full unchanged `dict-set-keys.py` and `dict-values-set.py` complete
+when supplemented with stock `set` and the pinned helpers. The fixed
+namespaces are unchanged. The receiver profile checks exact dictionary
+display entries. Computed entries, general iterable operands and
+values-view algebra are outside this profile. Run the fixture and
+reached-state differential with
 `python3.13 -I scripts/check-python-dictionary-view-receivers.py --upstream /path/to/pinned/rigorous`.
 
 The function-aware checker can omit an `if` whose closed guard selects an

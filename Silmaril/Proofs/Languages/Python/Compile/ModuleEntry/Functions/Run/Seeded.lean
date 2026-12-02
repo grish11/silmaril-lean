@@ -50,7 +50,8 @@ theorem observeNestedCallIn_instance {space : Namespace} {context : CallContext}
     cases result <;> simp [Core.Module.SeededCall.invoke_assertTrue_true,
       Core.Module.SeededCall.invoke_assertTrue_false]
   cases result <;>
-    simp [observeNestedCallIn, observeRemainingCallIn, observeArgumentsIn, observeArgumentIn, argumentObservation,
+    simp [observeNestedCallIn, observeRemainingCallIn, observeArgumentsIn, observeArgumentIn, observeNamedArgument,
+      argumentObservation,
       resolved, helper, invokeArgumentIn, invokeNestedTarget, invokeDescriptor, acceptObservation,
       acceptCall, testedObservation, assertionObservation, Except.bind, Except.map, Except.mapError,
       ModuleFailure.ofCall]
@@ -73,7 +74,8 @@ theorem observeNestedCallIn_innerPreparationError {space : Namespace} {context :
       .error error) :
     observeNestedCallIn space context .discard outer [.call inner operands] =
       (⟨.error (.ofCall error), [⟨inner, ⟨.error error, none⟩⟩], none⟩, context.heap) := by
-  simp [observeNestedCallIn, observeRemainingCallIn, observeArgumentsIn, observeArgumentIn, argumentObservation,
+  simp [observeNestedCallIn, observeRemainingCallIn, observeArgumentsIn, observeArgumentIn, observeNamedArgument,
+    argumentObservation,
     outerFound, failed, Except.mapError]
 
 theorem evalDictionaryGet_agrees (space : Namespace) (heap : Core.Closure.Heap)

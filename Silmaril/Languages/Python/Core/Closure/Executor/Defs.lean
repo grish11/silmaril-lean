@@ -70,6 +70,7 @@ inductive Operand (layout : Layout) where
   | tuple (items : List (TupleItem layout))
   | argumentTuple (items : List (TupleItem layout))
   | flatListDisplay (items : List (TupleItem layout))
+  | setAlgebra (operator : Core.Module.StockSet.Algebra) (left right : NameRead layout)
   | setDisplay (items : List (Core.Module.Dictionary.UpdateItem (TupleItem layout)))
   | updateSequence (value : Core.Module.Dictionary.UpdateSequence (TupleItem layout))
   | textSlice (receiver : Core.Text) (bounds : Core.SliceBounds)
@@ -473,6 +474,47 @@ def invokeStockSet {H Input : Type} (ops : Preparation H) (heap : H)
     (project : Input → Option Value) (arguments : List Input) : EStateM.Result Failure H Value :=
   applyStockSet ops heap (prepareStockSet project (ops.project heap) arguments)
 
+def setAlgebraOperand? (heap : Heap) : Value → Option Core.Module.StockSet.AlgebraOperand
+  | .stockSet identity => (heap.stockSetMembers? identity).map fun members => ⟨members, false⟩
+  | .dictionaryView identity => do
+    let (kind, _) ← heap.dictionaryView? identity
+    match kind with
+    | .values => none
+    | .keys | .items => (heap.dictionaryViewMembers? identity).map fun members => ⟨members, true⟩
+  | _ => none
+
+def nonIterableSetOperandName? : Value → Option String
+  | .bool _ => some "bool"
+  | .int _ => some "int"
+  | .float64 _ => some "float"
+  | .none => some "NoneType"
+  | _ => none
+
+def setAlgebraTypeError (op : Core.Module.StockSet.Algebra)
+    (supported : Core.Module.StockSet.AlgebraOperand) (other : Value) (swapped : Bool) : Failure :=
+  match nonIterableSetOperandName? other with
+  | none => .unsupportedPreparedCall
+  | some name =>
+    if supported.view then .defined (Class.typeError s!"'{name}' object is not iterable")
+    else
+      let (left, right) := if swapped then (name, "set") else ("set", name)
+      .defined (Class.typeError s!"unsupported operand type(s) for {op.symbol}: '{left}' and '{right}'")
+
+def prepareSetAlgebra (heap : Heap) (op : Core.Module.StockSet.Algebra) (left right : Value) :
+    Except Failure (List Core.Module.StockSet.Member) :=
+  match setAlgebraOperand? heap left, setAlgebraOperand? heap right with
+  | some a, some b => .ok (op.members a b)
+  | some a, none => .error (setAlgebraTypeError op a right false)
+  | none, some b => .error (setAlgebraTypeError op b left true)
+  | none, none => .error .unsupportedPreparedCall
+
+def evalSetAlgebraIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (op : Core.Module.StockSet.Algebra) (left right : NameRead layout) :
+    Except Failure (List Core.Module.StockSet.Member) := do
+  let lhs ← left.evalIn globals heap frame
+  let rhs ← right.evalIn globals heap frame
+  prepareSetAlgebra heap op lhs rhs
+
 def prepareSetDisplayAtom (heap : Heap) (value : Value) : Except Failure Core.Module.Dictionary.Atom :=
   match value.tupleElement? with
   | some atom => .ok atom
@@ -792,6 +834,8 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .argumentTuple items => readHeap ops (evalArgumentTupleIn globals · frame items)
   | .flatListDisplay items => fun heap =>
     applyFlatList ops heap (evalTupleContentsIn globals (ops.project heap) frame items)
+  | .setAlgebra op left right => fun heap =>
+    applyStockSet ops heap (evalSetAlgebraIn globals (ops.project heap) frame op left right)
   | .setDisplay items => fun heap => applyStockSet ops heap (evalSetDisplayIn globals (ops.project heap) frame items)
   | .updateSequence value => readHeap ops (evalUpdateSequenceIn globals · frame value)
   | .textSlice receiver bounds => fun heap =>
@@ -1174,6 +1218,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | updateSequence (heap : Heap) (value : Core.Module.Dictionary.UpdateSequence (TupleItem layout)) :
       EvaluatesIn globals frame heap (.updateSequence value)
         (withHeap heap (evalUpdateSequenceIn globals heap frame value))
+  | setAlgebra (heap : Heap) (op : Core.Module.StockSet.Algebra) (left right : NameRead layout) :
+      EvaluatesIn globals frame heap (.setAlgebra op left right)
+        (applyStockSet .ordinary heap (evalSetAlgebraIn globals heap frame op left right))
   | setDisplay (heap : Heap) (items : List (Core.Module.Dictionary.UpdateItem (TupleItem layout))) :
       EvaluatesIn globals frame heap (.setDisplay items)
         (applyStockSet .ordinary heap (evalSetDisplayIn globals heap frame items))

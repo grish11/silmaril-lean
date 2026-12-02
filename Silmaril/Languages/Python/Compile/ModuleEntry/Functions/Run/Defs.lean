@@ -48,11 +48,18 @@ def lowerAttribute {scope : Scope} (read : AttributeRead scope) : Attribute :=
     | .display _ entries _ => DictionaryInput.display entries
   ⟨receiver, read.field⟩
 
+inductive SetSide where
+  | display (items : List (Core.Module.Dictionary.UpdateItem Core.Closure.GlobalTupleItem))
+  | scalar (operand : Core.Module.Functions.Operand)
+  | call (name : String) (arguments : List Core.Module.Functions.Operand)
+  | attributeCall (read : Attribute) (arguments : List Core.Module.Functions.Operand)
+
 inductive Argument where
   | scalar (operand : Core.Module.Functions.Operand)
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
   | flatListDisplay (items : List Core.Closure.GlobalTupleItem)
+  | setAlgebra (operator : SetOperator) (left right : SetSide)
   | setDisplay (items : List (Core.Module.Dictionary.UpdateItem Core.Closure.GlobalTupleItem))
   | updateSequence (value : Core.Module.Dictionary.UpdateSequence Core.Closure.GlobalTupleItem)
   | argumentTuple (items : List Core.Closure.GlobalTupleItem)
@@ -104,6 +111,7 @@ inductive Instruction (scope : Scope) where
   | nestedCall (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Argument)
   | chainedCall (destination : Core.Module.Functions.Destination) (factory : String)
       (inputs : List Core.Module.Functions.Operand) (arguments : List Argument)
+  | bindSetAlgebra (name : String) (operator : SetOperator) (left right : SetSide)
   | bindAttribute (name : String) (read : Attribute)
   | attributeCall (destination : Core.Module.Functions.Destination) (read : Attribute) (arguments : List Argument)
 
@@ -139,10 +147,18 @@ def callValue? {scope : Scope} : CallValue scope → Option Core.Module.Function
   | .text value => some (.literal (.text value))
   | .textSlice receiver bounds => some (.textSlice receiver bounds)
 
+def lowerSetSide {scope : Scope} : SetOperand scope → Option SetSide
+  | .display items => some (.display items)
+  | .value (.scalar .none_) => some (.scalar (.literal .none))
+  | .value operand => (callValue? operand).map .scalar
+  | .call name _ operands => (operands.mapM callValue?).map (.call name)
+  | .attributeCall read operands => (operands.mapM callValue?).map (.attributeCall (lowerAttribute read))
+
 def callArgument? {scope : Scope} : CallArgument scope → Option Argument
   | .dictionaryGet test => some (.dictionaryGet test)
   | .dictionaryDisplay entries => some (.dictionaryDisplay entries)
   | .flatListDisplay items => some (.flatListDisplay items)
+  | .setAlgebra op left right => return .setAlgebra op (← lowerSetSide left) (← lowerSetSide right)
   | .setDisplay items => some (.setDisplay items)
   | .updateSequence value => some (.updateSequence value)
   | .dictionaryNot operand => some (.dictionaryNot operand)
@@ -278,6 +294,11 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) : L
     let some arguments := operands.mapM callArgument? | throw .callOperand
     let (instructions, blocks) ← lowerInstructions tree next rest
     return (.chainedCall (destination target) factory first arguments :: instructions, blocks)
+  | .bindSetAlgebra name _ op left right :: rest => do
+    let some lhs := lowerSetSide left | throw .callOperand
+    let some rhs := lowerSetSide right | throw .callOperand
+    let (instructions, blocks) ← lowerInstructions tree next rest
+    return (.bindSetAlgebra name op lhs rhs :: instructions, blocks)
   | .bindAttribute name _ read :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest
     return (.bindAttribute name (lowerAttribute read) :: instructions, blocks)
@@ -413,6 +434,24 @@ def lowerDictionaryInput {layout : Layout} : DictionaryInput → Core.Closure.Ex
   | .global name => .readGlobal name
   | .display entries => .dictionaryDisplay entries
 
+def lowerSetDisplay {layout : Layout}
+    (items : List (Core.Module.Dictionary.UpdateItem Core.Closure.GlobalTupleItem)) :
+    Core.Closure.Executor.Operand layout :=
+  .setDisplay (Id.run (items.mapM (Core.Module.Dictionary.UpdateItem.mapM
+    (pure ∘ Core.Closure.GlobalTupleItem.lower))))
+
+def SetSide.emit {layout : Layout} (destination : Slot layout) (next : Body layout) : SetSide → Body layout
+  | .display items => .store destination (lowerSetDisplay items) next
+  | .scalar operand => .store destination operand.lower next
+  | .call name arguments =>
+    .call destination (.readGlobal name) (arguments.map Core.Module.Functions.Operand.lower) next
+  | .attributeCall read arguments =>
+    .call destination read.lower (arguments.map Core.Module.Functions.Operand.lower) next
+
+def emitSetAlgebra {layout : Layout} (left right : Slot layout) (op : SetOperator)
+    (lhs rhs : SetSide) (next : Core.Closure.Executor.Operand layout → Body layout) : Body layout :=
+  lhs.emit left (rhs.emit right (next (.setAlgebra op (.slot left) (.slot right))))
+
 def Argument.emit {layout : Layout} (destination scratch : Fin layout.locals) (next : Body layout) :
     Argument → Body layout
   | .scalar operand => .store (.local destination) operand.lower next
@@ -420,10 +459,10 @@ def Argument.emit {layout : Layout} (destination scratch : Fin layout.locals) (n
   | .dictionaryDisplay entries => .storeDictionary destination entries next
   | .flatListDisplay items =>
     .store (.local destination) (.flatListDisplay (items.map Core.Closure.GlobalTupleItem.lower)) next
-  | .setDisplay items =>
-    let lowered := Id.run (items.mapM (Core.Module.Dictionary.UpdateItem.mapM
-      (pure ∘ Core.Closure.GlobalTupleItem.lower)))
-    .store (.local destination) (.setDisplay lowered) next
+  | .setAlgebra op lhs rhs =>
+    emitSetAlgebra (.local destination) (.local scratch) op lhs rhs (fun operand =>
+      .store (.local destination) operand next)
+  | .setDisplay items => .store (.local destination) (lowerSetDisplay items) next
   | .updateSequence value =>
     let lowered := Id.run (value.mapM (pure ∘ Core.Closure.GlobalTupleItem.lower))
     .store (.local destination) (.updateSequence lowered) next
@@ -443,6 +482,13 @@ def Argument.emit {layout : Layout} (destination scratch : Fin layout.locals) (n
     .store (.local destination) (.readGlobal name) <|
       .call (.local scratch) read.lower (arguments.map Core.Module.Functions.Operand.lower) <|
         .call (.local destination) (.read (.local destination)) [.read (.local scratch)] next
+
+def prepareSetBinding (session : Session) (name : String) (op : SetOperator)
+    (left right : SetSide) : Invocation :=
+  let layout : Layout := ⟨2, 0, 0⟩
+  let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+  let body := emitSetAlgebra (.local ⟨0, by decide⟩) (.local ⟨1, by decide⟩) op left right Body.ret
+  ⟨session.globals, .bindGlobal name, .running session.heap frame body [], session.lists, session.classBuilder⟩
 
 /-- Evaluate each operand into a private slot before running the existing
 indexed mutation against the reached heap. -/
@@ -870,6 +916,8 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
       ([], .calling (prepareNestedCall session destination name arguments) rest)
     | .chainedCall destination factory inputs arguments =>
       ([], .calling (prepareChainedCall session destination factory inputs arguments) rest)
+    | .bindSetAlgebra name op left right =>
+      ([], .calling (prepareSetBinding session name op left right) rest)
     | .bindAttribute name read =>
       ([], match read.prepareIn session.heap session.globals with
       | .ok value heap => .ready ({ session with heap }.bindGlobal name value) rest

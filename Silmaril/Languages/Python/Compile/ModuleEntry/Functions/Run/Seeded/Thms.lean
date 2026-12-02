@@ -901,7 +901,7 @@ theorem observeArgumentIn_published {space : Namespace} {context : CallContext}
   have recorded : closure ∈ context.published := by
     by_contra absent
     simp [CallContext.acceptsPublishedCall, CallContext.acceptsCallFrom, absent] at admitted
-  simp [observeArgumentIn, argumentObservation, invokeArgumentIn, invokePublishedArgument,
+  simp [observeArgumentIn, observeNamedArgument, argumentObservation, invokeArgumentIn, invokePublishedArgument,
     Core.Module.SeededCall.resolveCall, Core.Module.SeededCall.Operand.eval,
     Core.Module.SeededCall.Operand.evalList, Except.bind, Except.map, found, admitted, recorded,
     factoryOperands, ordinaryCall, callbackInvocation]
@@ -916,7 +916,7 @@ theorem observeArgumentIn_escaped {space : Namespace} {context : CallContext}
       match observeDirectCall space (ordinaryCall space context closure [.literal (.int value)]) with
       | (.ok observed, heap) => (observed.result.mapError .ofCall, [⟨name, observed⟩], heap)
       | (.error error, heap) => (.error error, [], heap) := by
-  simp [observeArgumentIn, resolved, invokeArgumentIn, admitted, argumentObservation]
+  simp [observeArgumentIn, observeNamedArgument, resolved, invokeArgumentIn, admitted, argumentObservation]
   rfl
 
 theorem observeArgumentIn_escapedZero {space : Namespace} {context : CallContext}
@@ -927,7 +927,8 @@ theorem observeArgumentIn_escapedZero {space : Namespace} {context : CallContext
       match observeDirectCall space (ordinaryCall space context closure []) with
       | (.ok observed, heap) => (observed.result.mapError .ofCall, [⟨name, observed⟩], heap)
       | (.error error, heap) => (.error error, [], heap) := by
-  simp [observeArgumentIn, argumentObservation, invokeArgumentIn, Core.Module.SeededCall.resolveCall, Core.Module.SeededCall.Operand.eval,
+  simp [observeArgumentIn, observeNamedArgument, argumentObservation, invokeArgumentIn,
+    Core.Module.SeededCall.resolveCall, Core.Module.SeededCall.Operand.eval,
     Core.Module.SeededCall.Operand.evalList, Except.bind, Except.map, found,
     admitted]
   rfl
@@ -952,7 +953,7 @@ theorem observeArgumentIn_resolutionFailure {space : Namespace} {context : CallC
       (arguments.map lowerCallOperand) = .error error) :
     observeArgumentIn space context (.call name arguments) allowClosureCalls =
       (.error (.ofCall error), [⟨name, ⟨.error error, none⟩⟩], context.heap) := by
-  simp [observeArgumentIn, failed, argumentObservation, Except.mapError]
+  simp [observeArgumentIn, observeNamedArgument, failed, argumentObservation, Except.mapError]
 
 theorem textSliceOperand_agrees {layout : Core.Closure.Layout} (space : Namespace)
     (globals : Core.Closure.Executor.GlobalLookup) (heap : Heap) (frame : Core.Closure.Frame layout)
