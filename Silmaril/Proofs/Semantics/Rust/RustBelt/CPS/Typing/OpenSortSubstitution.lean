@@ -53,6 +53,20 @@ private theorem recursive_interp_replace (body : RecursiveBody (LftTerm Γ)) (gu
   exact congrArg (fun resolve => body.mapLifetime resolve)
     (funext fun κ => lft_interp_replace κ f env source agrees)
 
+private theorem parametric_lifetimes_replace {arity : Nat}
+    (body : ParametricRecursiveBody (LftTerm Γ) arity) (f : Var Γ .lft → LftTerm Δ)
+    (env : Env GF Δ) (source : Env GF Γ) (agrees : ∀ i, (f i).interp env.lookup = source.lookup i) :
+    (body.mapLifetime (Atom.replace f)).mapLifetime env.resolveLft = body.mapLifetime source.resolveLft := by
+  rw [ParametricRecursiveBody.mapLifetime_comp]
+  exact congrArg (fun resolve => body.mapLifetime resolve)
+    (funext fun κ => lft_interp_replace κ f env source agrees)
+
+private theorem recursive_open_meaning_congr {arity : Nat} {a b : ParametricRecursiveBody Lft arity}
+    (same : a = b) (guardA : a.Guarded) (guardB : b.Guarded) (parameters : Vector (TypeMeaning GF) arity) :
+    recursiveOpenMeaning a guardA parameters = recursiveOpenMeaning b guardB parameters := by
+  cases same
+  rfl
+
 private theorem environment_ext {a b : Env GF Γ}
     (agree : ∀ s (i : Var Γ s), a.lookup i = b.lookup i) : a = b := by
   cases a
@@ -109,6 +123,11 @@ mutual
     | .recursiveData body guard =>
       recursive_interp_replace body guard (fun i => .var (ρ i)) env
         (ρ.environment env) (fun _ => rfl)
+    | .recursiveOpen body guard parameters => by
+      simp only [Ty.rename, Ty.interp, types_interp_rename parameters ρ env]
+      exact recursive_open_meaning_congr
+        (parametric_lifetimes_replace body (fun i => .var (ρ i)) env (ρ.environment env) (fun _ => rfl))
+        _ _ _
   termination_by structural ty
 
   theorem types_interp_rename {Γ Δ : List VarSort} {n : Nat} (types : Types Γ n) (ρ : Renaming Γ Δ) (env : Env GF Δ) :
@@ -203,6 +222,10 @@ mutual
         substitution_environment_liftLfts]
     | .recursiveData body guard =>
       recursive_interp_replace body guard σ env (σ.environment env) (fun _ => rfl)
+    | .recursiveOpen body guard parameters => by
+      simp only [Ty.subst, Ty.interp, types_interp_subst parameters σ env]
+      exact recursive_open_meaning_congr
+        (parametric_lifetimes_replace body σ env (σ.environment env) (fun _ => rfl)) _ _ _
   termination_by structural ty
 
   theorem types_interp_subst {Γ Δ : List VarSort} {n : Nat} (types : Types Γ n) (σ : Substitution Γ Δ) (env : Env GF Δ) :
@@ -213,6 +236,39 @@ mutual
       simp only [Types.subst, Types.interp, ty_interp_subst ty σ env, types_interp_subst rest σ env]
   termination_by structural types
 end
+
+private theorem split_type_environment (env : Env GF (.type :: Γ)) :
+    ∃ (ambient : Env GF Γ) (self : TypeMeaning GF), env = ambient.extend (s := .type) self := by
+  refine ⟨⟨fun i => env.lookup (.there i)⟩, env.lookup .here, environment_ext ?_⟩
+  intro _ i
+  cases i <;> rfl
+
+theorem recursive_body_at_subst {arity : Nat} (body : ParametricRecursiveBody (LftTerm Γ) arity)
+    (parameters : Types Γ arity) (σ : Substitution Γ Δ) (env : Env GF (.type :: Δ)) :
+    recursiveBodyAt (body.mapLifetime (Atom.replace σ)) (parameters.subst σ) env =
+      recursiveBodyAt body parameters (Substitution.environment (σ.lift .type) env) := by
+  obtain ⟨ambient, self, rfl⟩ := split_type_environment env
+  rw [substitution_environment_lift (b := .type) σ ambient self]
+  change recursiveBodyMeaning ((body.mapLifetime (Atom.replace σ)).mapLifetime ambient.resolveLft)
+      ((parameters.subst σ).interp ambient) self =
+    recursiveBodyMeaning (body.mapLifetime (σ.environment ambient).resolveLft)
+      (parameters.interp (σ.environment ambient)) self
+  rw [types_interp_subst,
+    parametric_lifetimes_replace body σ ambient (σ.environment ambient) (fun _ => rfl)]
+
+theorem recursive_body_at_rename {arity : Nat} (body : ParametricRecursiveBody (LftTerm Γ) arity)
+    (parameters : Types Γ arity) (ρ : Renaming Γ Δ) (env : Env GF (.type :: Δ)) :
+    recursiveBodyAt (body.mapLifetime (Atom.rename ρ)) (parameters.rename ρ) env =
+      recursiveBodyAt body parameters (Renaming.environment (ρ.lift .type) env) := by
+  obtain ⟨ambient, self, rfl⟩ := split_type_environment env
+  rw [renaming_environment_lift (b := .type) ρ ambient self]
+  change recursiveBodyMeaning ((body.mapLifetime (Atom.rename ρ)).mapLifetime ambient.resolveLft)
+      ((parameters.rename ρ).interp ambient) self =
+    recursiveBodyMeaning (body.mapLifetime (ρ.environment ambient).resolveLft)
+      (parameters.interp (ρ.environment ambient)) self
+  rw [types_interp_rename]
+  exact congrArg (fun b => recursiveBodyMeaning b (parameters.interp (ρ.environment ambient)) self)
+    (parametric_lifetimes_replace body (fun i => .var (ρ i)) ambient (ρ.environment ambient) (fun _ => rfl))
 
 theorem path_interp_subst (path : Path Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
     (path.subst σ).interp env = path.interp (σ.environment env) := by
