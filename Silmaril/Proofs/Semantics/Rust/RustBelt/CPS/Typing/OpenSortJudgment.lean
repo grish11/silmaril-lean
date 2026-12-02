@@ -70,7 +70,7 @@ theorem code_subst (code : Code Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) 
     simp only [Code.subst, Code.interp, Vector.toList_map, List.map_map, Function.comp_def,
       resolve_val_subst, Path.interp_subst]
 
-private theorem captures_closed (env : Env GF Γ) (captures : List (String × Val Γ))
+theorem captures_closed (env : Env GF Γ) (captures : List (String × Val Γ))
     (expr : Expr) (scope : List String) (closed : expr.Closed (captures.map Prod.fst ++ scope)) :
     (closeCaptures env captures expr).Closed scope := by
   induction captures generalizing scope with

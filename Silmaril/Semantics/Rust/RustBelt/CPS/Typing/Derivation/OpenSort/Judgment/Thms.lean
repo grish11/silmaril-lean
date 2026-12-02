@@ -42,6 +42,11 @@ theorem Code.interp_subst (code : Code Γ) (σ : Substitution Γ Δ) (env : Env 
     (code.subst σ).interp env = code.interp (σ.environment env) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.code_subst code σ env
 
+theorem closeCaptures_closed (env : Env GF Γ) (captures : List (String × Val Γ))
+    (expr : Expr) (scope : List String) (closed : expr.Closed (captures.map Prod.fst ++ scope)) :
+    (closeCaptures env captures expr).Closed scope :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.captures_closed env captures expr scope closed
+
 theorem Code.closed (code : Code Γ) (env : Env GF Γ) : (code.interp env).Closed [] :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.code_closed code env
 
