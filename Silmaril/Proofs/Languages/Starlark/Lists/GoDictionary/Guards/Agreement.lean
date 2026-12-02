@@ -7,6 +7,8 @@ import Silmaril.Proofs.Languages.Starlark.Lists.GoDictionary.Guards.Physical
 
 public section
 
+open Silmaril.Languages.Starlark.Lists.GoDictionary.TextHash (Seed)
+
 namespace Silmaril.Proofs.Languages.Starlark.Lists.GoDictionary.Guards
 
 open Silmaril.Languages.Starlark
@@ -44,11 +46,11 @@ theorem enterIterator_related (state : State) (address : Lists.Address) (table :
     · simp [Table.enterIterator, frozen]
     · simpa [Table.enterIterator, Lists.Iteration.pushIterator, frozen] using related.rows
 
-theorem guard_agrees {profile : Lists.GoDictionary.Abstraction.KeyProfile} (state : State) (address : Lists.Address) (table : Table) (entries : List Entry)
+theorem guard_agrees {seed : Option Seed} {profile : Lists.GoDictionary.Abstraction.KeyProfile} (state : State) (address : Lists.Address) (table : Table) (entries : List Entry)
     (key value : Lists.Value) (reason : Rejection)
-    (related : RelatedWith profile state address table entries) (blocked : table.rejection = some reason) :
-    Lists.GoDictionary.Guards.set state.heap table key value = .error (.guard reason) table ∧
-      delete state.heap table key = .error (.guard reason) table ∧
+    (related : RelatedWith profile state address table entries seed) (blocked : table.rejection = some reason) :
+    Lists.GoDictionary.Guards.set state.heap table key value seed = .error (.guard reason) table ∧
+      delete state.heap table key seed = .error (.guard reason) table ∧
       writeDict address key value state = .error (reason.canonicalError address) state := by
   obtain ⟨setBlocked, deleteBlocked⟩ := rejects state.heap table key value reason blocked
   refine ⟨setBlocked, deleteBlocked, ?_⟩
@@ -93,18 +95,18 @@ theorem writeDict_unhashable (state : State) (address : Lists.Address) (table : 
       EStateM.bind, Except.bind]⟩
 
 /-- A successful key observation can use any coherent stable profile. -/
-theorem writeDict_admitted (state : State) (address : Lists.Address) (table : Table)
+theorem writeDict_admitted {seed : Option Seed} (state : State) (address : Lists.Address) (table : Table)
     (entries : List Entry) (key value : Lists.Value)
     (profile : Lists.GoDictionary.Abstraction.KeyProfile)
     (query : Lists.GoDictionary.Abstraction.KeyObservation)
-    (related : RelatedWith profile state address table entries)
+    (related : RelatedWith profile state address table entries seed)
     (admitted : profile key = some query)
-    (laws : Lists.GoDictionary.Abstraction.Coherent state.heap profile)
+    (laws : Lists.GoDictionary.Abstraction.Coherent state.heap profile seed)
     (preserved : ∀ rows : List Entry, table.frozen = false →
       Lists.GoDictionary.Abstraction.Coherent
-        (state.heap.setIfInBounds address ⟨.dict rows, false⟩) profile) :
-    AssignsTogetherWith profile state address table entries
-      (Lists.GoDictionary.Guards.set state.heap table key value)
+        (state.heap.setIfInBounds address ⟨.dict rows, false⟩) profile seed) :
+    AssignsTogetherWith profile state address table entries seed
+      (Lists.GoDictionary.Guards.set state.heap table key value seed)
       (writeDict address key value state) := by
   cases guard : table.rejection with
   | some reason =>

@@ -299,8 +299,13 @@ bracketed code, and the ten-node read budget suffices for any reached
 key comparison. The profile preserves earlier observations across heap
 extension and is unchanged by dictionary-cell writes. The canonical
 lookup and guarded assignment theorems apply to the admitted tuples.
-Seeded strings, callable keys, and backend integration remain separate.
-[Tuple coverage and frame conditions](starlark-go-dictionary.md#bounded-tuple-coherence)
+An explicit process-seeded hash observation extends the same bridge to
+valid UTF-8 string keys and tuples with string leaves. Equality uses the
+exact bytes, and the physical table and proofs use one observation for
+the lifetime of the table. The tuple budget and retained-key guarantees
+also apply with text. Callable keys and backend integration remain
+separate.
+[Tuple coverage and frame conditions](starlark-go-dictionary.md#bounded-tuple-coherence) · [Seeded text profile and oracle limits](starlark-go-dictionary.md#seeded-text-coherence)
 
 ## Dictionary keys and order
 
