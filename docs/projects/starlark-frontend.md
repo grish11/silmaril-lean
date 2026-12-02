@@ -526,6 +526,17 @@ a changed receiver before the snapshot, an iterated source with a distinct
 receiver, and bound exports whose receiver becomes frozen at publication.
 [Iterable policies and exact rules](starlark-builtins.md#bound-list-extend-and-clear) · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/BoundMethodChecks.lean)
 
+### Bound list pop
+
+The ordinary postfix path resolves `.pop` for lists and dictionaries and
+checks each receiver's method at call time. A saved list method retains the
+original list address across rebinding. It takes zero or one positional
+argument and accepts the ordinary admitted spreads. Index validation uses
+the reached list after operand effects. Successful removal returns the
+original value and edits the live list. Failure retains reached effects,
+including changes to the list made during operand evaluation.
+[Index policy, proof and reference differences](starlark-builtins.md#bound-list-pop)
+
 ### Bound dictionary get and clear
 
 Ordinary postfix expressions admit `.get` and `.clear` on dictionary
@@ -578,8 +589,8 @@ default is omitted.
 
 The independent guard, lookup and ordered edit rules agree with the
 denotation on the full reached state. The loader controls check
-publication through method-only exports. A separate receiver control
-records the exclusion of list pop.
+publication through method-only exports. The shared selector binds the list
+method for a list receiver.
 [Method agreement and divergences](starlark-builtins.md#bound-dictionary-pop-and-setdefault)
 
 ### Bound dictionary popitem

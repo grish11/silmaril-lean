@@ -190,6 +190,15 @@ private theorem popItemAtAction (address : Address) : FrameAction (Builtins.popI
       | nil => exact ⟨rfl, rfl⟩
       | cons row rows => exact (removed row rows).2 state
 
+private theorem popListAtAction (address : Address) (index : Option Value) :
+    FrameAction (Builtins.popListAt address index) := by
+  unfold Builtins.popListAt
+  apply actionBind (actionList address)
+  intro fields
+  apply actionBind (actionExcept _)
+  intro position
+  exact actionBind (editListAction address _) fun () => actionPure (fields[position.val]'position.isLt)
+
 private theorem builtinAction (id : Builtin) (actual : Actual) :
     FrameAction (Builtins.invoke id actual) := by
   have truthAction (value : Value) : FrameAction (Iteration.truth value) := by
@@ -219,6 +228,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | list => exact actionAllocate _
       | tuple => exact actionAllocateTuple _
       | listClear => exact actionBind (editListAction _ _) fun () => actionPure _
+      | listPop => exact popListAtAction _ none
       | dictClear => exact actionBind (editAction _ _) fun () => actionPure _
       | dictPopItem => exact popItemAtAction _
       | dictUpdate => exact updateCallAction _ _
@@ -248,6 +258,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | any | all => exact quantifyAction _ _ _
         | listAppend => exact appendAction _ _
         | listExtend => exact extendAtAction _ _
+        | listPop => exact popListAtAction _ (some value)
         | dictGet => exact getAtAction _ _ _
         | dictPop => exact popAtAction _ _ none
         | dictSetDefault => exact setDefaultAtAction _ _ _

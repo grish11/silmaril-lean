@@ -18,17 +18,28 @@ public inductive MethodFailure where
   | keyword (selector : Attribute)
   | iterating (selector : Attribute)
   | extendType (source : Lists.Value)
+  | popType (input : Lists.Value)
+  | popOverflow (index : Int)
+  | popBounds (index : Int) (length : Nat)
   deriving DecidableEq
+
+private def listMutationVerb : Attribute → String
+  | .append => "append to"
+  | .pop => "pop from"
+  | selector => selector.name
 
 public def MethodFailure.goMessage : MethodFailure → String
   | .receiver => "int has no .append field or method"
   | .argument => "len: value of type int has no len"
+  | .arity .pop count => s!"pop: got {count} arguments, want at most 1"
   | .arity selector count => s!"{selector.name}: got {count} arguments, want {if selector = .clear then 0 else 1}"
   | .keyword selector => s!"{selector.name}: unexpected keyword arguments"
-  | .iterating selector =>
-    let verb := if selector = .append then "append to" else selector.name
-    s!"cannot {verb} list during iteration"
+  | .iterating selector => s!"cannot {listMutationVerb selector} list during iteration"
   | .extendType source => s!"extend: for parameter 1: got {Functions.Builtins.typeName source}, want iterable"
+  | .popType input => s!"pop: for parameter 1: got {Functions.Builtins.typeName input}, want int"
+  | .popOverflow index => s!"pop: for parameter 1: {index} out of range (want value in signed 64-bit range)"
+  | .popBounds index 0 => s!"pop: index {index} out of range: empty list"
+  | .popBounds index length => s!"pop: list index {index} out of range [{-(Int.ofNat length)}:{length - 1}]"
 
 public structure MethodControl where
   name : String
@@ -127,11 +138,16 @@ private def failureMatches (address : Address) (expected : MethodFailure) (actua
   | .receiver, .missingAttribute (.scalar (.int 3)) "append"
   | .argument, .builtinType .len (.scalar (.int 9)) => true
   | .arity selector count, .builtinArity id minimum maximum supplied =>
-    let arity := if selector = .clear then 0 else 1
-    some id == selector.bind (.list address) && minimum == arity && maximum == arity && supplied == count
+    let minimumExpected := if selector = .clear || selector = .pop then 0 else 1
+    let maximumExpected := if selector = .clear then 0 else 1
+    some id == selector.bind (.list address) && minimum == minimumExpected &&
+      maximum == maximumExpected && supplied == count
   | .keyword selector, .builtinKeyword id "x" => some id == selector.bind (.list address)
   | .iterating _, .activeIteration bound => bound == address
   | .extendType input, .builtinType (.listExtend bound) value => bound == address && input == value
+  | .popType _, .indexType => true
+  | .popOverflow expected, .listPopIndexOverflow actual => expected == actual
+  | .popBounds expected length, .indexRange actual reached => expected == actual && length == reached
   | _, _ => false
 
 private def runControl (control : MethodControl) : Bool := Id.run do
@@ -193,7 +209,7 @@ public def FrozenMethodControl.producer (control : FrozenMethodControl) : String
 public def FrozenMethodControl.goMessage (control : FrozenMethodControl) : String :=
   match control.error with
   | some error => error.goMessage
-  | none => s!"cannot {control.method.name} frozen list"
+  | none => s!"cannot {listMutationVerb control.method} frozen list"
 
 private def frozenSetup :=
   "load('methods','saved')\nevents=[0]\ndef note(mark,value):\n  events[0]=mark\n  return value\n"

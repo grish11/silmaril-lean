@@ -27,7 +27,7 @@ def minArity : Builtin → Nat
   | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
   | .dictGet _ | .dictPop _ | .dictSetDefault _ => 1
   | .bool | .list | .tuple | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
-  | .dictUpdate _ => 0
+  | .listPop _ | .dictUpdate _ => 0
 
 def maxArity : Builtin → Nat
   | .range => 3
@@ -100,6 +100,24 @@ def clearAt (address : Address) : Meaning Lists.Value := do
   editList address fun _ => .ok []
   return .scalar .none
 
+/-- Pop's explicit argument uses the signed 64-bit native-int range of the
+pinned Go oracle. The default uses the reached length. -/
+def listPopIndex (length : Nat) : Option Lists.Value → Except Error (Fin length)
+  | none => normalizeIndex length (.scalar (.int (Int.ofNat length - 1)))
+  | some value@(.scalar (.int index)) =>
+    if -9223372036854775808 ≤ index ∧ index ≤ 9223372036854775807 then
+      normalizeIndex length value
+    else .error (.listPopIndexOverflow index)
+  | some _ => .error .indexType
+
+/-- Read and validate the reached index before the mutation guards. Return
+the original value and edit only the receiver's cell. -/
+def popListAt (address : Address) (index : Option Lists.Value) : Meaning Lists.Value := do
+  let elements ← listElements address
+  let position ← fromExcept (listPopIndex elements.length index)
+  editList address fun _ => .ok (elements.eraseIdx position.val)
+  return elements[position.val]'position.isLt
+
 /-- Read the canonical key code in the reached table. Only a miss selects
 the default. A hit may itself carry `None`. -/
 def getAt (address : Address) (key fallback : Lists.Value) : Meaning Lists.Value := fun state =>
@@ -171,6 +189,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .all, value => quantify .all false value
   | .listAppend address, value => appendAt address value
   | .listExtend address, value => extendAt address value
+  | .listPop address, value => popListAt address (some value)
   | .dictGet address, key => getAt address key (.scalar .none)
   | .dictPop address, key => popAt address key none
   | .dictSetDefault address, key => setDefaultAt address key (.scalar .none)
@@ -191,6 +210,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .list => allocate []
     | .tuple => allocateTuple []
     | .listClear address => clearAt address
+    | .listPop address => popListAt address none
     | .dictClear address => clearDictAt address
     | .dictPopItem address => popItemAt address
     | .dictUpdate address => updateAt address none []

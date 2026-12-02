@@ -26,6 +26,7 @@ inductive Builtin where
   | listAppend (receiver : Address)
   | listExtend (receiver : Address)
   | listClear (receiver : Address)
+  | listPop (receiver : Address)
   | dictGet (receiver : Address)
   | dictPop (receiver : Address)
   | dictPopItem (receiver : Address)
@@ -49,7 +50,7 @@ def Builtin.name : Builtin → String
   | .listExtend _ => "extend"
   | .listClear _ | .dictClear _ => "clear"
   | .dictGet _ => "get"
-  | .dictPop _ => "pop"
+  | .listPop _ | .dictPop _ => "pop"
   | .dictPopItem _ => "popitem"
   | .dictSetDefault _ => "setdefault"
   | .dictUpdate _ => "update"
@@ -104,6 +105,7 @@ def Value.address? : Value → Option Address
   | .list address | .tuple address | .dict address | .function address => some address
   | .builtin (.listAppend receiver) | .builtin (.listExtend receiver)
   | .builtin (.listClear receiver) | .builtin (.dictGet receiver)
+  | .builtin (.listPop receiver)
   | .builtin (.dictClear receiver) | .builtin (.dictSnapshot _ receiver)
   | .builtin (.dictPop receiver) | .builtin (.dictPopItem receiver)
   | .builtin (.dictSetDefault receiver) | .builtin (.dictUpdate receiver) => some receiver
@@ -204,6 +206,7 @@ inductive Error where
   | indexTarget
   | indexType
   | indexRange (index : Int) (length : Nat)
+  | listPopIndexOverflow (index : Int)
   | invalidIndexUTF8
   | sliceTarget
   | sliceStartType (value : Value)
@@ -240,7 +243,6 @@ inductive Error where
   | unknownDeclaration (declaration : Nat)
   | missingCapture (binding : Binding)
   | missingAttribute (value : Value) (name : String)
-  | unsupportedAttribute (value : Value) (name : String)
   | attributeOperands
   | notCallable
   | arity (expected supplied : Nat)
@@ -356,7 +358,7 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
   | .list _ | .dict _ | .range _ => .error (.unhashableKey value)
   | .function address => .ok [.function address]
   | .builtin (.listAppend _) | .builtin (.listExtend _)
-  | .builtin (.listClear _) | .builtin (.dictGet _)
+  | .builtin (.listClear _) | .builtin (.listPop _) | .builtin (.dictGet _)
   | .builtin (.dictClear _) | .builtin (.dictSnapshot _ _) | .builtin (.dictPop _)
   | .builtin (.dictSetDefault _) | .builtin (.dictPopItem _) | .builtin (.dictUpdate _) =>
     .error (.unhashableKey value)
@@ -434,6 +436,7 @@ def Attribute.bind : Attribute → Value → Option Builtin
   | .clear, .list address => some (.listClear address)
   | .clear, .dict address => some (.dictClear address)
   | .get, .dict address => some (.dictGet address)
+  | .pop, .list address => some (.listPop address)
   | .pop, .dict address => some (.dictPop address)
   | .popitem, .dict address => some (.dictPopItem address)
   | .setdefault, .dict address => some (.dictSetDefault address)
@@ -458,20 +461,13 @@ def Attribute.resolve (name : String) : Option Attribute :=
      .snapshot .keys, .snapshot .values, .snapshot .items]
   selectors.find? (fun selector => selector.name == name)
 
-/-- Stock methods whose receiver lies outside the checked profile. -/
-def Attribute.excludedReceiver : Attribute → Value → Bool
-  | .pop, .list _ => true
-  | _, _ => false
-
-/-- Bind a receiver by address. The list's contents and mutation guards are
+/-- Bind a receiver by address. The cell's contents and mutation guards are
 read only when the callable is applied. -/
 def Attribute.select (selector : Attribute) : List Value → Meaning Value
   | [receiver] =>
     match selector.bind receiver with
     | some method => pure (.builtin method)
-    | none =>
-      if selector.excludedReceiver receiver then throw (.unsupportedAttribute receiver selector.name)
-      else throw (.missingAttribute receiver selector.name)
+    | none => throw (.missingAttribute receiver selector.name)
   | _ => throw .attributeOperands
 
 /-- Shared ordinary operators, including the heap operations on values. -/

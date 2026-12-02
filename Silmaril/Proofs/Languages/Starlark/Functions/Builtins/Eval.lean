@@ -7,6 +7,7 @@ import Silmaril.Languages.Starlark.Lists.Thms
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Snapshots
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryMutation
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryUpdate
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListPop
 
 public section
 
@@ -211,6 +212,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | any ran | all ran => exact quantify_eq_of_quantifies ran
   | listAppend ran => exact (appends_iff_appendAt ..).mp ran
   | listExtend ran => exact (extends_iff_extendAt ..).mp ran
+  | listPopLast ran | listPopAt ran => exact (listPops_iff_popListAt ..).mp ran
   | listClear ran => simp only [invoke, clearAt, runBind, (clearEdits ..).mp ran]
   | dictClear ran => simp only [invoke, clearDictAt, runBind, (dictClears_iff_clearDict ..).mp ran]
   | dictGet ran | dictGetDefault ran => exact (dictGets_iff_getAt ..).mp ran
@@ -242,6 +244,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | listClear =>
         simp only [invoke, clearAt, runBind]
         exact .listClear ((clearEdits ..).mpr rfl)
+      | listPop => exact .listPopLast ((listPops_iff_popListAt ..).mpr rfl)
       | dictClear =>
         simp only [invoke, clearDictAt, runBind]
         exact .dictClear ((dictClears_iff_clearDict ..).mpr rfl)
@@ -303,6 +306,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | all => exact .all (quantifies_quantify .all false state value)
         | listAppend => exact .listAppend ((appends_iff_appendAt ..).mpr rfl)
         | listExtend => exact .listExtend ((extends_iff_extendAt ..).mpr rfl)
+        | listPop => exact .listPopAt ((listPops_iff_popListAt ..).mpr rfl)
         | listClear | dictClear | dictPopItem | dictSnapshot => exact .unaryExtra rfl
         | dictGet => exact .dictGet ((dictGets_iff_getAt ..).mpr rfl)
         | dictPop => exact .dictPop ((dictPops_iff_popAt ..).mpr rfl)
