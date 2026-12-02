@@ -33,13 +33,12 @@ example : sourceOk plainName (pequal a (.call "IF" (.cons x (.cons z (.cons y .n
     children true = false := by decide
 
 private def ctx : Context :=
-  { arities := [("IF", 3), ("F", 1)]
-    axioms := children ++ disjoinedChildren
-    theorems := [casesTheorem] }
+  { arities := [("IF", 3), ("F", 1), ("NOT", 1), ("EQUAL", 2), ("IFF", 2)]
+    axioms := children ++ disjoinedChildren ++ Wrapper.requiredAxioms
+    theorems := Wrapper.requiredTheorems }
 
-private theorem ctxObligations : Obligations ctx := by
-  unfold Obligations
-  decide
+private theorem ctxObligations : Obligations ctx :=
+  ((Wrapper.check_iff ctx).mp (by decide)).caseSplit
 
 private theorem childDerives (child : Formula) (member : child ∈ ctx.axioms)
     (wf : child.wellFormed ctx.hasArity = true) (syn : child.syntaxOk = true) :
@@ -74,6 +73,7 @@ example : ¬ Obligations withoutIf := by
 
 #print axioms sourceOk_iff
 #print axioms derives
+#print axioms derives_from_wrapper
 #print axioms witness
 
 end Silmaril.Milawa.Level4.CaseSplit.Tests

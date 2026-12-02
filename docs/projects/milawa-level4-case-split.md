@@ -36,9 +36,9 @@ that theorem in the same context and applies it twice to the checked child
 conclusions. In the disjoined rule, both applications preserve the common
 left operand. `derives` proves contextual Level 1 derivability under these
 obligations and `witness` supplies existence of an accepted Level 1 appeal.
-The declarations are local to these two dispatcher arms. Recursive Level 4
-checking, inherited dispatch and the full transitive wrapper obligations
-belong to the eventual integrated checker. [Source theorem][theorem] · [Wrapper][wrapper]
+`derives_from_wrapper` obtains both facts directly from `Wrapper.check` in
+the [typed context gate](milawa-level4.md). The local guard equivalence
+continues to apply independently of this gate. [Source theorem][theorem] · [Wrapper][wrapper]
 
 ```sh
 lake build --wfail +Silmaril.Logic.Milawa.Level4.CaseSplit.Tests
