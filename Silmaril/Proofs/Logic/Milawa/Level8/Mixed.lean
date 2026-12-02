@@ -88,7 +88,7 @@ theorem compile_trace_witness {ctx : Context} {defs : List Definition}
     compile_trace_lower rfl guard (traceArities localReady) (traceFacts localReady trace traceGuard) localChecked
   exact ⟨proof, compiled, local_accepts_iff.mp accepts⟩
 
-private theorem compatible_rewrites {goal : Formula} {steps : List CcStep}
+theorem compatible_rewrites {goal : Formula} {steps : List CcStep}
     (chain : CompatibleFrom goal steps) :
     ∀ step ∈ steps, ∃ trace, step.evidence = .rewrite trace := by
   induction chain with
