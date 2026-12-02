@@ -34,6 +34,8 @@ private def stable := ascii "stable"
 private def zkey := ascii "z"
 private def pool := ascii "pool"
 private def flipped := ascii "flipped"
+private def maxKey := ascii "max-trim"
+private def minKey := ascii "min-trim"
 private def a := ascii "a"
 private def b := ascii "b"
 
@@ -44,6 +46,10 @@ private def fourth : Entry := { third with id := ⟨1, 7⟩ }
 private def fifth : Entry := { third with id := ⟨1, 8⟩ }
 private def sixth : Entry := { third with id := ⟨2, 0⟩ }
 private def seventh : Entry := { third with id := ⟨2, 1⟩ }
+private def eighth : Entry := { first with id := ⟨3, 0⟩, more := first.more ++ [(ascii "MINID", ascii "=")] }
+private def ninth : Entry := { third with id := ⟨3, 1⟩ }
+private def tenth : Entry := { third with id := ⟨3, 2⟩ }
+private def eleventh : Entry := { third with id := ⟨4, 0⟩ }
 private def largest : Entry := { third with id := .max }
 private def seedEntry : Entry := { third with id := ⟨5, 0⟩ }
 private def keep (store : Data.Store) (key : Key) (entries : List Entry) (lastGenerated : ID) : Data.Store :=
@@ -76,6 +82,13 @@ private def afterMinID (chooseB : Bool) := keep (withSixth chooseB) [] [fifth, s
 private def afterMaxLen (chooseB : Bool) := keep (afterMinID chooseB) [] [sixth] sixth.id
 private def drained (chooseB : Bool) := keep (afterMaxLen chooseB) [] [] sixth.id
 private def ending (chooseB : Bool) := keep (drained chooseB) [] [seventh] seventh.id
+private def afterEighth (chooseB : Bool) := keep (ending chooseB) [] [eighth] eighth.id
+private def emptyMax (chooseB : Bool) := keep (afterEighth chooseB) maxKey [] ninth.id
+private def afterMaxAppend (chooseB : Bool) := keep (emptyMax chooseB) maxKey [tenth] tenth.id
+private def afterNinth (chooseB : Bool) := keep (afterMaxAppend chooseB) [] [ninth] ninth.id
+private def emptyMin (chooseB : Bool) := keep (afterNinth chooseB) [] [] tenth.id
+private def afterMinAppend (chooseB : Bool) := keep (emptyMin chooseB) [] [eleventh] eleventh.id
+private def addTrimEnding (chooseB : Bool) := keep (afterMinAppend chooseB) minKey [] ninth.id
 
 private def line (text : String) : Bytes := ascii (text ++ "\r\n")
 
@@ -107,9 +120,10 @@ private def call (name : String) (args : List Bytes) (request : Request) (reply 
   ⟨ascii name :: args, request, reply⟩
 
 private def lens (key : Key) (reply : Response) : Call := call "xLeN" [key] (stream (.xlen key)) reply
+private def entryArgs (entry : Entry) : List Bytes :=
+  ascii entry.id.token :: entry.fields.flatMap (fun (field, value) => [field, value])
 private def add (key : Key) (entry : Entry) (reply : Response) : Call :=
-  call "xAdD" (key :: ascii entry.id.token :: entry.fields.flatMap (fun (field, value) => [field, value]))
-    (stream (.xadd key entry false)) reply
+  call "xAdD" (key :: entryArgs entry) (stream (.xadd key entry false)) reply
 private def del (key : Key) (id : ID) (more : List ID) (reply : Response) : Call :=
   call "XdEl" (key :: (id :: more).map (ascii ∘ ID.token)) (stream (.xdel key id more)) reply
 private def trimArgs (key : Key) (strategy threshold : String) (exact : Bool) : List Bytes :=
@@ -118,6 +132,12 @@ private def maxLen (key : Key) (count : Nat) (exact : Bool) (reply : Response) :
   call "xTrIm" (trimArgs key "mAxLeN" (toString count) exact) (.inr (.xtrimMaxLen key count)) reply
 private def minID (key : Key) (cutoff : ID) (exact : Bool) (reply : Response) : Call :=
   call "xTrIm" (trimArgs key "mInId" cutoff.token exact) (.inr (.xtrimMinID key cutoff)) reply
+private def addMaxLen (key : Key) (count : Nat) (exact : Bool) (entry : Entry) (reply : Response) : Call :=
+  call "xAdD" (trimArgs key "mAxLeN" (toString count) exact ++ entryArgs entry)
+    (.inr (.xaddMaxLen key count entry)) reply
+private def addMinID (key : Key) (cutoff : ID) (exact : Bool) (entry : Entry) (reply : Response) : Call :=
+  call "xAdD" (trimArgs key "mInId" cutoff.token exact ++ entryArgs entry)
+    (.inr (.xaddMinID key cutoff entry)) reply
 private def ranges (key : Key) (lo hi : Data.Stream.Bound) (count : Option Int) (rev : Bool)
     (reply : Response) : Call :=
   let token : Data.Stream.Bound → Bytes := fun bound => ascii <| match bound with
@@ -193,6 +213,34 @@ private def trimOperations : List Call :=
    add [] seventh (.ok seventh.id.reply),
    allRange [] none true (rows [seventh]),
    call "SETNX" [wrong, a] (string (.setnx wrong a)) (int 0)]
+
+private def addTrimOperations : List Call :=
+  [addMaxLen [] 1 false eighth (.ok eighth.id.reply),
+   allRange [] none false (rows [eighth]),
+   addMaxLen maxKey 0 true ninth (.ok ninth.id.reply),
+   addMaxLen maxKey 0 true ninth (.error .streamIDNotIncreasing),
+   lens maxKey (int 0),
+   add maxKey ninth (.error .streamIDNotIncreasing),
+   add maxKey tenth (.ok tenth.id.reply),
+   allRange maxKey none false (rows [tenth]),
+   addMinID [] ninth.id true ninth (.ok ninth.id.reply),
+   allRange [] none false (rows [ninth]),
+   addMinID [] .max false tenth (.ok tenth.id.reply),
+   addMinID [] .max false tenth (.error .streamIDNotIncreasing),
+   add [] tenth (.error .streamIDNotIncreasing),
+   allRange [] none false (rows []),
+   add [] eleventh (.ok eleventh.id.reply),
+   allRange [] none true (rows [eleventh]),
+   addMaxLen wrong 9223372036854775807 true { third with id := .min } (.error .streamZeroID),
+   addMaxLen wrong 1 false eighth wrongType,
+   addMinID wrong .min true eighth wrongType,
+   addMaxLen binary 1 false eighth (.error .streamIDExhausted),
+   addMinID binary .min false eighth (.error .streamIDExhausted),
+   addMinID minKey .max false ninth (.ok ninth.id.reply),
+   lens minKey (int 0),
+   addMinID absent .max true { third with id := .min } (.error .streamZeroID)]
+
+private def exactOperations := trimOperations ++ addTrimOperations
 
 private def limits : Limits := ⟨1048576⟩
 
@@ -345,12 +393,12 @@ theorem fifoOccurrences (inline chooseB : Bool) :
   exact ⟨multi, queued, exec, ids, requests, observed, after, first.symm ▸ fifo, tail⟩
 
 private def trimSlots : List Slot :=
-  trimOperations.mapIdx fun i _ => ⟨212 + 3 * i, 2 + 2 * i, 3 + 2 * i⟩
+  exactOperations.mapIdx fun i _ => ⟨212 + 3 * i, 2 + 2 * i, 3 + 2 * i⟩
 private def trimCalls : History Request :=
-  (trimSlots.zip trimOperations).map fun (slot, command) => invoke 0 slot command.request
-private def trimReplies : List Response := trimOperations.map Call.reply
-private def trimBytes (inline : Bool) : Bytes := trimOperations.flatMap (frame inline ∘ Call.argv)
-private def trimExecSlot : Slot := ⟨300, 2 + 2 * trimOperations.length, 3 + 2 * trimOperations.length⟩
+  (trimSlots.zip exactOperations).map fun (slot, command) => invoke 0 slot command.request
+private def trimReplies : List Response := exactOperations.map Call.reply
+private def trimBytes (inline : Bool) : Bytes := exactOperations.flatMap (frame inline ∘ Call.argv)
+private def trimExecSlot : Slot := ⟨600, 2 + 2 * exactOperations.length, 3 + 2 * exactOperations.length⟩
 private def trimBatch : Batch Request := ⟨multiSlot, trimCalls, trimExecSlot⟩
 private def trimTransaction (inline : Bool) : ClientLog :=
   ⟨0, multiBytes inline ++ trimBytes inline ++ execBytes inline,
@@ -369,14 +417,25 @@ private def trimExecHistory : Completed Action ActionReply :=
 
 private theorem trimFifoLegal :
     State.Legal (WireHistory.Streams.atomic limits) (sampled false)
-      (batchLog trimBatch.fifo trimReplies) (ending false) := by
+      (batchLog trimBatch.fifo trimReplies) (addTrimEnding false) := by
   refine ⟨sampled false, rfl, sampled false, rfl, sampled false, rfl, sampled false, rfl,
     withFifth false, rfl, withSixth false, rfl,
     afterMinID false, rfl, afterMinID false, by cbv,
     afterMaxLen false, rfl, afterMaxLen false, rfl, drained false, rfl,
     drained false, rfl, drained false, by cbv,
-    ending false, rfl, ending false, by cbv, ending false, rfl, rfl⟩
+    ending false, rfl, ending false, by cbv, ending false, rfl,
+    afterEighth false, rfl, afterEighth false, by cbv,
+    emptyMax false, rfl, emptyMax false, rfl, emptyMax false, rfl,
+    emptyMax false, rfl, afterMaxAppend false, rfl, afterMaxAppend false, by cbv,
+    afterNinth false, rfl, afterNinth false, by cbv,
+    emptyMin false, rfl, emptyMin false, rfl, emptyMin false, rfl, emptyMin false, by cbv,
+    afterMinAppend false, rfl, afterMinAppend false, by cbv,
+    afterMinAppend false, rfl, afterMinAppend false, rfl, afterMinAppend false, rfl,
+    afterMinAppend false, rfl, afterMinAppend false, rfl,
+    addTrimEnding false, rfl, addTrimEnding false, rfl, addTrimEnding false, rfl, rfl⟩
 
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 8000000 in
 private theorem trimDecoded (inline : Bool) :
     decodeClient (trimTransaction inline) = some ⟨[], some trimBatch, []⟩ := by
   cases inline <;> cbv
@@ -385,20 +444,22 @@ private theorem trimDecoded (inline : Bool) :
 theorem trimUnbatchedReplay (inline : Bool) :
     ∃ choices, WireHistory.Streams.wireReplay limits (sampled false)
       [⟨0, trimBytes inline, trimSlots⟩] trimReplyAt choices
-      (serialLog trimReplyAt trimCalls, ending false) := by
+      (serialLog trimReplyAt trimCalls, addTrimEnding false) := by
   apply (WireHistory.Streams.wireOutcomes_iff ..).mpr
   refine ⟨⟨trimCalls, trimReplyAt⟩, ?_, trimCalls, ?_, rfl, ?_, trimFifoLegal⟩
   · cases inline <;> cbv
-  · have scheduled : Trace.scSchedule? trimCalls (List.replicate trimOperations.length 0) =
+  · have scheduled : Trace.scSchedule? trimCalls (List.replicate exactOperations.length 0) =
         some trimCalls := by cbv
     exact (Trace.scSchedule_sound scheduled).1
   · intro op member
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp member
     rfl
 
+set_option maxHeartbeats 8000000 in
+set_option cbv.maxSteps 300000 in
 theorem trimExecReplay (inline : Bool) :
     wireReplay limits (sampled false) [trimTransaction inline] trimExecReplyAt [0]
-      (serialLog trimExecHistory.reply [trimBatch.call 0], ending false) := by
+      (serialLog trimExecHistory.reply [trimBatch.call 0], addTrimEnding false) := by
   have clean : Clean [trimTransaction inline] trimExecReplyAt := of_decide_eq_true (by cbv)
   have completeTrim : complete [trimTransaction inline] trimExecReplyAt = some trimExecHistory :=
     (complete_iff ..).mpr ⟨clean, _, .cons
@@ -426,6 +487,33 @@ theorem trimOccurrences :
     (trimBatch.occurrences trimReplies)[9]? = some (239, ⟨9, .inr (.xtrimMaxLen [] 1), int 0⟩) := by
   cbv
 
+/-- Identical append-and-trim frames keep distinct origins and replies. The FIFO then
+rejects a plain append at the retained ID and admits a newer ID before the read. -/
+theorem addTrimOccurrences :
+    (trimBatch.occurrences trimReplies)[18]? =
+      some (266, ⟨18, .inr (.xaddMaxLen maxKey 0 ninth), .ok ninth.id.reply⟩) ∧
+    (trimBatch.occurrences trimReplies)[19]? =
+      some (269, ⟨19, .inr (.xaddMaxLen maxKey 0 ninth), .error .streamIDNotIncreasing⟩) ∧
+    (trimBatch.occurrences trimReplies)[21]? =
+      some (275, ⟨21, stream (.xadd maxKey ninth false), .error .streamIDNotIncreasing⟩) ∧
+    (trimBatch.occurrences trimReplies)[22]? =
+      some (278, ⟨22, stream (.xadd maxKey tenth false), .ok tenth.id.reply⟩) ∧
+    (trimBatch.occurrences trimReplies)[23]? =
+      some (281, ⟨23, stream (.xrange maxKey .minimum .maximum none), rows [tenth]⟩) ∧
+    (trimBatch.occurrences trimReplies)[26]? =
+      some (290, ⟨26, .inr (.xaddMinID [] .max tenth), .ok tenth.id.reply⟩) ∧
+    (trimBatch.occurrences trimReplies)[27]? =
+      some (293, ⟨27, .inr (.xaddMinID [] .max tenth), .error .streamIDNotIncreasing⟩) ∧
+    (trimBatch.occurrences trimReplies)[28]? =
+      some (296, ⟨28, stream (.xadd [] tenth false), .error .streamIDNotIncreasing⟩) ∧
+    (trimBatch.occurrences trimReplies)[29]? =
+      some (299, ⟨29, stream (.xrange [] .minimum .maximum none), rows []⟩) ∧
+    (trimBatch.occurrences trimReplies)[30]? =
+      some (302, ⟨30, stream (.xadd [] eleventh false), .ok eleventh.id.reply⟩) ∧
+    (trimBatch.occurrences trimReplies)[31]? =
+      some (305, ⟨31, stream (.xrevrange [] .maximum .minimum none), rows [eleventh]⟩) := by
+  cbv
+
 open StreamArgv (Error)
 
 private abbrev Boundary := List Bytes × Error × Except String Data.Reply
@@ -443,6 +531,8 @@ private def negativeTrim : Except String Data.Reply := .error "ERR The MAXLEN ar
 private def zero : Except String Data.Reply := .ok (.integer 0)
 private def shortRange := [ascii "XRANGE", stable, ascii "5", ascii "5"]
 private def shortTrim := [ascii "XTRIM", stable, ascii "MINID", ascii "5"]
+private def noMkMax := ["XADD", "absent", "NOMKSTREAM", "MAXLEN", "=", "1", "1-0", "f", "v"]
+private def noMkMin := ["XADD", "absent", "MINID", "=", "0-0", "NOMKSTREAM", "1-0", "f", "v"]
 private def seededRange : Data.Reply := .array [seedEntry.reply]
 
 private def boundaries : List Boundary :=
@@ -466,8 +556,6 @@ private def boundaries : List Boundary :=
    boundary ["XADD", "wrong", "", "f", "v"] .invalidID idError,
    boundary ["XADD", "wrong", "1-*", "f", "v"] .invalidID typeError,
    boundary ["XADD", "wrong", "*", "f", "v"] .invalidID typeError,
-   boundary ["XADD", "wrong", "MAXLEN", "=", "1", "1-0", "f", "v"] .invalidID typeError,
-   boundary ["XADD", "wrong", "MINID", "=", "1-0", "1-0", "f", "v"] .invalidID typeError,
    boundary ["XADD", "wrong", "ACKED", "1-0", "f", "v"] .invalidID typeError,
    boundary ["XADD", "wrong", "IDMP", "p", "i", "*", "f", "v"] .invalidID typeError,
    boundary ["XADD", "absent", "NOMKSTREAM", "1-0", "f", "v"] .invalidID (.ok .null),
@@ -536,6 +624,50 @@ private def trimBoundaries : List Boundary :=
    boundary ["XTRIM", "stable", "MINID", " 5-0"] .invalidID zero,
    ([ascii "XTRIM", stable, ascii "MINID", ascii "5-0" ++ [0, 255]], .invalidID, zero)]
 
+private def addTrimBoundaries : List Boundary :=
+  [boundary ["XADD", "wrong", "MAXLEN", "="] (.wrongArity .xadd) (wrongArity "xadd"),
+   boundary ["XADD", "wrong", "MAXLEN", "=", "1"] (.wrongArity .xadd) (wrongArity "xadd"),
+   boundary ["XADD", "wrong", "MINID", "=", "1-0"] (.wrongArity .xadd) (wrongArity "xadd"),
+   boundary ["XADD", "wrong", "MAXLEN", "bad", "bogus"] .trimInteger numberError,
+   boundary ["XADD", "absent", "MAXLEN", "=", "-1", "bogus", "f", "v"] .trimNegative negativeTrim,
+   boundary ["XADD", "wrong", "MAXLEN", "9223372036854775808", "0-0", "f", "v"] .trimInteger numberError,
+   boundary ["XADD", "wrong", "MAXLEN", "01", "1-0", "f", "v"] .trimInteger numberError,
+   boundary ["XADD", "wrong", "MINID", "bad", "bogus"] .invalidID idError,
+   boundary ["XADD", "wrong", "MINID", "18446744073709551616-0", "0-0", "f", "v"] .invalidID idError,
+   boundary ["XADD", "wrong", "MINID", "=", "+", "1-0", "f", "v"] .invalidID idError,
+   boundary ["XADD", "wrong", "MINID", "=", "5-*", "1-0", "f", "v"] .invalidID idError,
+   boundary ["XADD", "wrong", "MINID", "5", "1-0", "f", "v"] .invalidID typeError,
+   boundary ["XADD", "wrong", "MINID", "05-0", "1-0", "f", "v"] .invalidID typeError,
+   boundary ["XADD", "wrong", "MINID", "0-0", "bogus"] .invalidID idError,
+   boundary ["XADD", "wrong", "MAXLEN", "1", "01-0", "f", "v"] .invalidID typeError,
+   boundary ["XADD", "wrong", "MAXLEN", "0", "0-0"] (.wrongArity .xadd) (wrongArity "xadd"),
+   boundary ["XADD", "wrong", "MINID", "0-0", "0-0", "f"] (.wrongArity .xadd) (wrongArity "xadd"),
+   boundary ["XADD", "absent", "MINID", "0-0", "0-0", "f", "v", "f"] (.wrongArity .xadd) (wrongArity "xadd"),
+   boundary ["XADD", "wrong", "MAXLEN", "1", "LIMIT", "0", "1-0", "f", "v"] .invalidID
+     (.error "ERR syntax error, LIMIT cannot be used without the special ~ option"),
+   boundary ["XADD", "wrong", "MAXLEN", "bad", "LIMIT", "0", "1-0", "f", "v"] .trimInteger numberError,
+   boundary ["XADD", "wrong", "MINID", "0-0", "MAXLEN", "1", "1-0", "f", "v"] .invalidID
+     (.error "ERR syntax error, MAXLEN and MINID options at the same time are not compatible"),
+   boundary ["XADD", "wrong", "MAXLEN", "1", "MAXLEN", "0", "1-0", "f", "v"] .invalidID
+     (.error "ERR syntax error, MAXLEN and MINID options at the same time are not compatible"),
+   boundary ["XADD", "wrong", "MAXLEN", "~", "1", "1-0", "f", "v"] .trimInteger typeError,
+   boundary ["XADD", "wrong", "MINID", "~", "0-0", "1-0", "f", "v"] .invalidID typeError,
+   ([ascii "XADD", wrong, ascii "MAXLEN" ++ [0, 255], ascii "1", ascii "1-0", a, b], .invalidID, typeError),
+   ([ascii "XADD", wrong, ascii "MAXLEN", ascii "=" ++ [0, 255], ascii "1", ascii "1-0", a, b],
+     .trimInteger, typeError),
+   ([ascii "XADD", wrong, ascii "MINID", ascii "0-0" ++ [0, 255], ascii "1-0", a, b], .invalidID, typeError),
+   boundary noMkMax .invalidID (.ok .null),
+   boundary noMkMin .invalidID (.ok .null),
+   boundary ["XADD", "wrong", "KEEPREF", "MAXLEN", "1", "1-0", "f", "v"] .invalidID typeError,
+   boundary ["XADD", "wrong", "MAXLEN", "1", "DELREF", "1-0", "f", "v"] .invalidID typeError,
+   boundary ["XADD", "wrong", "MINID", "0-0", "ACKED", "1-0", "f", "v"] .invalidID typeError,
+   boundary ["XADD", "wrong", "MAXLEN", "1", "*", "f", "v"] .invalidID typeError,
+   boundary ["XADD", "wrong", "MINID", "0-0", "1-*", "f", "v"] .invalidID typeError,
+   boundary ["XADD", "wrong", "MAXLEN", "1", "IDMP", "p", "i", "*", "f", "v"] .invalidID typeError,
+   boundary ["XADD", "wrong", "IDMPAUTO", "p", "MINID", "0-0", "*", "f", "v"] .invalidID typeError]
+
+private def allBoundaries := boundaries ++ trimBoundaries ++ addTrimBoundaries
+
 private def boundaryMatches (inline : Bool) (item : Boundary) : Bool :=
   match WireHistory.Streams.decodeFrame (frame inline item.1 ++ readBytes inline) with
   | .ok (.error (.inr reason), rest) => reason == item.2.1 && rest == readBytes inline
@@ -554,15 +686,18 @@ private theorem boundaryMatches_sound {inline : Bool} {item : Boundary}
 
 set_option maxHeartbeats 8000000 in
 theorem rejectionBoundaries (inline : Bool) :
-    ∀ item ∈ boundaries ++ trimBoundaries,
+    ∀ item ∈ allBoundaries,
       WireHistory.Streams.decodeFrame (frame inline item.1 ++ readBytes inline) =
         .ok (.error (.inr item.2.1), readBytes inline) := by
   have checked : boundaries.all (boundaryMatches inline) = true := by cases inline <;> cbv
   have checkedTrim : trimBoundaries.all (boundaryMatches inline) = true := by cases inline <;> cbv
+  have checkedAddTrim : addTrimBoundaries.all (boundaryMatches inline) = true := by cases inline <;> cbv
   intro item member
-  rcases List.mem_append.mp member with inherited | trim
-  · exact boundaryMatches_sound (List.all_eq_true.mp checked item inherited)
-  · exact boundaryMatches_sound (List.all_eq_true.mp checkedTrim item trim)
+  rcases List.mem_append.mp member with earlier | addTrim
+  · rcases List.mem_append.mp earlier with inherited | trim
+    · exact boundaryMatches_sound (List.all_eq_true.mp checked item inherited)
+    · exact boundaryMatches_sound (List.all_eq_true.mp checkedTrim item trim)
+  · exact boundaryMatches_sound (List.all_eq_true.mp checkedAddTrim item addTrim)
 
 private def rejectedQueue (inline : Bool) (argv : List Bytes) :=
   multiBytes inline ++ frame inline argv ++ execBytes inline
@@ -572,7 +707,10 @@ private def oneQueuedSlot : Layout := .transaction [] multiSlot [⟨101, 2, 3⟩
 theorem framingAndExecRejection (inline : Bool) :
     WireHistory.Streams.decodeFrame (ascii "*3\r\n$4\r\nXADD\r\n") = .error .incomplete ∧
     decodeClient ⟨0, rejectedQueue inline shortRange, oneQueuedSlot⟩ = none ∧
-    decodeClient ⟨0, rejectedQueue inline shortTrim, oneQueuedSlot⟩ = none := by cases inline <;> cbv
+    decodeClient ⟨0, rejectedQueue inline shortTrim, oneQueuedSlot⟩ = none ∧
+    decodeClient ⟨0, rejectedQueue inline (noMkMax.map ascii), oneQueuedSlot⟩ = none ∧
+    decodeClient ⟨0, rejectedQueue inline (noMkMin.map ascii), oneQueuedSlot⟩ = none := by
+  cases inline <;> cbv
 
 theorem excludedRoutes :
     let names := ["XINFO", "XSETID", "XGROUP", "XREAD", "XREADGROUP", "XDELEX", "XACKDEL"]
@@ -581,21 +719,24 @@ theorem excludedRoutes :
       (WireHistory.Streams.decode args).toOption.isNone) = true := by cbv
 
 public def probeOperations (inline chooseB : Bool) : List (Bytes × Response) :=
-  (operations chooseB ++ trimOperations).map fun item => (frame inline item.argv, item.reply)
+  (operations chooseB ++ exactOperations).map fun item => (frame inline item.argv, item.reply)
 
 public def probeControls (inline : Bool) : Bytes × Bytes × Bytes :=
   (multiBytes inline, execBytes inline, readBytes inline)
 public def probeObservers : Response × Response := (beforeReply, afterReply)
 
-private def keys : List Key := [binary, [], stable, wrong, zkey, pool, flipped, absent]
+private def keys : List Key := [binary, [], stable, wrong, zkey, pool, flipped, absent, maxKey, minKey]
 public def probeInitial : List (Key × Option Data.Value) := keys.map fun key => (key, initial key)
-public def probeStore (chooseB : Bool) : List (Key × Option Data.Value) := keys.map fun key => (key, ending chooseB key)
+public def probeStore (chooseB : Bool) : List (Key × Option Data.Value) :=
+  keys.map fun key => (key, addTrimEnding chooseB key)
 
 public def probeBoundaries (inline : Bool) : List (Bytes × Except String Data.Reply) :=
-  (boundaries ++ trimBoundaries).map fun (argv, _, reply) => (frame inline argv ++ readBytes inline, reply)
+  allBoundaries.map fun (argv, _, reply) => (frame inline argv ++ readBytes inline, reply)
 
 public def probeRejectedExec (inline : Bool) : List (Bytes × Data.Reply) :=
   [(rejectedQueue inline shortRange ++ readBytes inline, .array [seededRange]),
-   (rejectedQueue inline shortTrim ++ readBytes inline, .array [.integer 0])]
+   (rejectedQueue inline shortTrim ++ readBytes inline, .array [.integer 0]),
+   (rejectedQueue inline (noMkMax.map ascii) ++ readBytes inline, .array [.null]),
+   (rejectedQueue inline (noMkMin.map ascii) ++ readBytes inline, .array [.null])]
 
 end Silmaril.Servers.Redis.WireExec.Streams

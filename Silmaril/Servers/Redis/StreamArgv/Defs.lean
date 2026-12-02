@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Servers.Redis.Data.Stream.TrimMinID.Defs
+public import Silmaril.Servers.Redis.Data.Stream.AddMinID.Defs
 public import Silmaril.Servers.Redis.ListArgv.Defs
 public import Silmaril.Servers.Redis.StringArgv.Defs
 
@@ -8,7 +8,7 @@ public import Silmaril.Servers.Redis.StringArgv.Defs
 
 namespace Silmaril.Servers.Redis.StreamArgv
 
-open Data.Stream (ID Bound)
+open Data.Stream (ID Bound Entry)
 open ListArgv (Keyword ascii signed?)
 
 inductive Name where
@@ -34,13 +34,17 @@ inductive Request where
   | base (command : Data.Stream.Command)
   | xtrimMaxLen (key : Key) (maxlen : Nat)
   | xtrimMinID (key : Key) (cutoff : ID)
+  | xaddMaxLen (key : Key) (maxlen : Nat) (entry : Entry)
+  | xaddMinID (key : Key) (cutoff : ID) (entry : Entry)
   deriving DecidableEq, Repr
 
-/-- Neither exact trim reads its typed handler's time argument. -/
+/-- The selected explicit-ID and trim handlers do not read time. -/
 def Request.step (store : Data.Store) : Request → Data.Response × Data.Store
   | .base command => Data.Stream.step store command
   | .xtrimMaxLen key maxlen => Data.Stream.Trim.step 0 store (.xtrimMaxLen key maxlen)
   | .xtrimMinID key cutoff => Data.Stream.TrimMinID.step 0 store (.xtrimMinID key cutoff)
+  | .xaddMaxLen key maxlen entry => Data.Stream.AddMaxLen.step 0 store (.xaddMaxLen key maxlen entry)
+  | .xaddMinID key cutoff entry => Data.Stream.AddMinID.step 0 store (.xaddMinID key cutoff entry)
 
 inductive Error where
   | wrongArity (name : Name)
@@ -95,12 +99,16 @@ def readRange (key lo hi : Bytes) (options : List Bytes) (reverse : Bool) : Exce
   let count ← readCount options
   return if reverse then .xrevrange key stop start count else .xrange key start stop count
 
+def readEntry (word : Bytes) (payload : List Bytes) : Except Error Entry := do
+  let id ← require .invalidID (id? word)
+  let field :: value :: rest := payload | .error (.wrongArity .xadd)
+  let fields ← require (.wrongArity .xadd) (StringArgv.Internal.readPairs rest [])
+  if payloadSize payload > maxEntryBytes then .error .entryTooLarge
+  else .ok ⟨id, (field, value), fields⟩
+
 def decodeBaseArgs : Name → List Bytes → Except Error Data.Stream.Command
-  | .xadd, key :: word :: field :: value :: rest => do
-    let id ← require .invalidID (id? word)
-    let fields ← require (.wrongArity .xadd) (StringArgv.Internal.readPairs rest [])
-    if payloadSize (field :: value :: rest) > maxEntryBytes then .error .entryTooLarge
-    else .ok (.xadd key ⟨id, (field, value), fields⟩ false)
+  | .xadd, key :: word :: field :: value :: rest =>
+    (readEntry word (field :: value :: rest)).map fun entry => .xadd key entry false
   | .xlen, [key] => .ok (.xlen key)
   | .xdel, key :: word :: rest => do
     let id ← require .invalidID (id? word)
@@ -115,19 +123,44 @@ def readTrimThreshold : List Bytes → Except Error Bytes
   | [marker, word] => if marker = ascii "=" then .ok word else .error .trimOptions
   | _ => .error .trimOptions
 
+def readMaxLen (word : Bytes) : Except Error Nat := do
+  let count ← require .trimInteger (signed? word)
+  if 0 ≤ count then return count.toNat else .error .trimNegative
+
 def readTrim (key tag : Bytes) (threshold : List Bytes) : Except Error Request := do
   let word ← readTrimThreshold threshold
   if Keyword tag "MAXLEN" then
-    let count ← require .trimInteger (signed? word)
-    if 0 ≤ count then return .xtrimMaxLen key count.toNat
-    else .error .trimNegative
+    return .xtrimMaxLen key (← readMaxLen word)
   else if Keyword tag "MINID" then
     return .xtrimMinID key (← require .invalidID (id? word))
   else .error .trimOptions
 
+/-- An exact marker consumes a token only when a threshold follows it. -/
+def splitAddThreshold (first second : Bytes) (rest : List Bytes) : Bytes × List Bytes :=
+  if first = ascii "=" then (second, rest) else (first, second :: rest)
+
+def readAddEntry : List Bytes → Except Error Entry
+  | word :: payload => readEntry word payload
+  | [] => .error (.wrongArity .xadd)
+
+/-- Select a trim strategy before the entry ID. This pattern enforces registry arity
+before reading the threshold. Field/value arity is checked after the entry ID. -/
+def decodeAddTrim : List Bytes → Option (Except Error Request)
+  | key :: tag :: first :: second :: rest =>
+    let (word, entryArgs) := splitAddThreshold first second rest
+    if Keyword tag "MAXLEN" then some do
+      let maxlen ← readMaxLen word
+      return .xaddMaxLen key maxlen (← readAddEntry entryArgs)
+    else if Keyword tag "MINID" then some do
+      let cutoff ← require .invalidID (id? word)
+      return .xaddMinID key cutoff (← readAddEntry entryArgs)
+    else none
+  | _ => none
+
 def decodeArgs : Name → List Bytes → Except Error Request
   | .xtrim, key :: tag :: word :: rest => readTrim key tag (word :: rest)
   | .xtrim, _ => .error (.wrongArity .xtrim)
+  | .xadd, args => (decodeAddTrim args).getD ((decodeBaseArgs .xadd args).map Request.base)
   | name, args => (decodeBaseArgs name args).map Request.base
 
 def decodeBase : List Bytes → Option (Except Error Data.Stream.Command)
@@ -165,6 +198,12 @@ inductive BaseArguments : Name → List Bytes → Data.Stream.Command → Prop w
 def ExactThreshold (args : List Bytes) (word : Bytes) : Prop :=
   args = [word] ∨ args = [ascii "=", word]
 
+inductive EntryArguments : Bytes → List Bytes → Entry → Prop where
+  | entry {word field value rest id fields} :
+      id? word = some id → StringArgv.Grammar.Pairs rest fields →
+      payloadSize (field :: value :: rest) ≤ maxEntryBytes →
+      EntryArguments word (field :: value :: rest) ⟨id, (field, value), fields⟩
+
 inductive Arguments : Name → List Bytes → Request → Prop where
   | base {name args command} :
       BaseArguments name args command → Arguments name args (.base command)
@@ -174,6 +213,14 @@ inductive Arguments : Name → List Bytes → Request → Prop where
   | xtrimMinID {key tag args word cutoff} :
       Keyword tag "MINID" → ExactThreshold args word → id? word = some cutoff →
       Arguments .xtrim (key :: tag :: args) (.xtrimMinID key cutoff)
+  | xaddMaxLen {key tag threshold word count id payload entry} :
+      Keyword tag "MAXLEN" → ExactThreshold threshold word → ListArgv.Grammar.Signed word count →
+      0 ≤ count → EntryArguments id payload entry →
+      Arguments .xadd (key :: tag :: (threshold ++ id :: payload)) (.xaddMaxLen key count.toNat entry)
+  | xaddMinID {key tag threshold word cutoff id payload entry} :
+      Keyword tag "MINID" → ExactThreshold threshold word → id? word = some cutoff →
+      EntryArguments id payload entry →
+      Arguments .xadd (key :: tag :: (threshold ++ id :: payload)) (.xaddMinID key cutoff entry)
 
 end Grammar
 
