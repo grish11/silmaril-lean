@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Owned.Defs
 public import Batteries.Data.List.Basic
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Equalization.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Primitive.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.BeginLifetime.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.EndLifetime.Defs
@@ -396,18 +397,27 @@ def LocalTargets.Incl (available required : LocalTargets) : Prop :=
 
 /-- An offered caller slot can satisfy the continuation's expected slot
 at the same argument path. Packing unit uses the frozen product equivalence. -/
-inductive ContinuationSlotIncl : Slot → Slot → Prop where
-  | refl (slot : Slot) : ContinuationSlotIncl slot slot
+inductive ContinuationSlotIncl (L : LocalCtx) (E : ExternalCtx) : Slot → Slot → Prop where
+  | refl (slot : Slot) : ContinuationSlotIncl L E slot slot
   | packUnit (ty : Layout) :
-      ContinuationSlotIncl (.whole (.initialized ty))
+      ContinuationSlotIncl L E (.whole (.initialized ty))
         (.whole (.initialized (.product [.unit, ty])))
+  /-- A unique input keeps its pointee and may shorten its lifetime. -/
+  | unique (ty : Layout) {source target : Lft} (incl : LifetimeInclusion L E target source) :
+      ContinuationSlotIncl L E (.unique source ty) (.unique target ty)
+  /-- Shorten a shared input at the same pointee layout. -/
+  | shared (ty : Layout) {source target : Lft} (incl : LifetimeInclusion L E target source) :
+      ContinuationSlotIncl L E (.shared source ty) (.shared target ty)
+  /-- Change the death index of a blocked owner by transporting its death witness back. -/
+  | blockedBox (ty : Layout) {source target : Lft} (incl : LifetimeInclusion L E source target) :
+      ContinuationSlotIncl L E (.blockedBox source ty) (.blockedBox target ty)
 
 /-- Every offered contract resolves to an available contract with the same
 name, entry lifetimes and arity. The slot witnesses follow argument order. -/
-def LocalTargets.Consequence (available offered : LocalTargets) : Prop :=
+def LocalTargets.Consequence (available offered : LocalTargets) (E : ExternalCtx := []) : Prop :=
   ∀ target ∈ offered, ∃ expected : Vector Slot target.arity,
     available.Lookup target.name target.entryL expected ∧
-    List.Forall₂ ContinuationSlotIncl target.slots.toList expected.toList
+    List.Forall₂ (ContinuationSlotIncl target.entryL E) target.slots.toList expected.toList
 
 /-- Local lifetime context inclusion from
 [appendix §1.4.3](https://plv.mpi-sws.org/rustbelt/popl18/appendix.pdf#page=9).
@@ -612,12 +622,17 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
       (tail : Body ret returnL scope T e required current returnTy external) : Body ret returnL scope T e localCont current returnTy external
   /-- Frozen consequence with contravariant local continuation inputs. -/
   | contConsequence {ret returnL returnTy external current localCont offered scope T e}
-      (incl : LocalTargets.Consequence localCont offered)
+      (incl : LocalTargets.Consequence localCont offered external)
       (tail : Body ret returnL scope T e offered current returnTy external) :
       Body ret returnL scope T e localCont current returnTy external
   /-- Reorder the complete local lifetime context before the body. -/
   | lifetimeContext {ret returnL returnTy external current required localCont scope T e} (incl : LocalLifetimeIncl current required)
       (tail : Body ret returnL scope T e localCont required returnTy external) : Body ret returnL scope T e localCont current returnTy external
+  /-- Frozen F-equalize consumes a singleton-parent local entry before checking
+  the same body with the two directed external edges. -/
+  | equalizeLifetime {ret returnL returnTy external current localCont scope T e κ parent}
+      (tail : Body ret returnL scope T e localCont current returnTy (equalizedExternal external κ parent)) :
+      Body ret returnL scope T e localCont ((κ, [parent]) :: current) returnTy external
   /-- Begin a lifetime, with the tail derivation uniform in the fresh index. -/
   | newLifetime {ret returnL returnTy external current localCont scope T next} (parents : List Lft)
       (tail : ∀ κ : Lft, Body ret returnL scope T next localCont ((κ, parents) :: current) returnTy external) :
