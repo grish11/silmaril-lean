@@ -1585,6 +1585,32 @@ def checkCalls (scope : Scope) (receivers : ModuleReceivers) :
 
 end ExceptionalTry
 
+/-- CPython 3.13.5 can interleave insertion with expression evaluation
+above fifteen explicit pairs. The computed profile uses one build after
+all operands for displays within this bound. -/
+def computedDictionaryLimit : Nat := 15
+
+/-- Source displays contribute one key and one value at each position. -/
+inductive DictionaryItems (scope : Scope) :
+    List (Option Source.Expr × Source.Expr) → List (CallArgument scope) → Prop where
+  | nil : DictionaryItems scope [] []
+  | cons {key value rest first second tail}
+      (keyChecked : ArgumentTranslation scope key first)
+      (valueChecked : ArgumentTranslation scope value second)
+      (remaining : DictionaryItems scope rest tail) :
+      DictionaryItems scope ((some key, value) :: rest) (first :: second :: tail)
+
+def lowerDictionaryItems (scope : Scope) (receivers : ModuleReceivers) :
+    (entries : List (Option Source.Expr × Source.Expr)) →
+      Except Error {items // DictionaryItems scope entries items}
+  | [] => .ok ⟨[], .nil⟩
+  | (some key, value) :: rest => do
+    let first ← lowerCallArgument scope receivers key
+    let second ← lowerCallArgument scope receivers value
+    let tail ← lowerDictionaryItems scope receivers rest
+    return ⟨first.val :: second.val :: tail.val, .cons first.property second.property tail.property⟩
+  | (none, _) :: _ => .error (.scalar .expressionProfile)
+
 inductive Action (scope : Scope) where
   | scalar (action : ModuleEntry.Action scope)
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
@@ -1593,6 +1619,8 @@ inductive Action (scope : Scope) where
   | bindText (name : Name) (reference : GlobalReference scope name) (value : Core.Text)
   | bindDictionary (name : Name) (reference : GlobalReference scope name)
       (display : List Core.Module.Dictionary.Entry)
+  | bindComputedDictionary (name : Name) (reference : GlobalReference scope name)
+      (items : List (CallArgument scope))
   | readDictionary (name : Name) (reference : GlobalReference scope name) (test : Core.Module.Dictionary.Get)
   | clearDictionary (destination : Option Name) (call : Core.Module.Dictionary.Clear)
   | itemMutation (operation : ItemMutation (CallArgument scope))
@@ -1671,6 +1699,12 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : entries.mapM Dictionary.entry? = some display)
       (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.bindDictionary name reference display :: tail)
+  | bindComputedDictionary {index statement rest name entries reference items tail}
+      (binding : Binding statement name (.dictionary entries))
+      (bounded : entries.length ≤ computedDictionaryLimit)
+      (checked : DictionaryItems tree.scope entries items)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.bindComputedDictionary name reference items :: tail)
   | readDictionary {index statement rest name source reference test tail}
       (binding : Binding statement name source) (checked : Dictionary.checkedGet? tree.scope source = some test)
       (remaining : Translation tree index rest tail) :
@@ -1899,13 +1933,20 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
       | none => throw (.scalar .expressionProfile)
     else if let some ⟨(name, .dictionary entries), binding⟩ := binding? statement then
       let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
+      let after := { receivers with
+        instances := receivers.instances.filter (· != name)
+        dictionaries := name :: receivers.dictionaries }
       match checked : entries.mapM Dictionary.entry? with
       | some display =>
-        let tail ← lowerPlan tree index rest { receivers with
-          instances := receivers.instances.filter (· != name)
-          dictionaries := name :: receivers.dictionaries }
+        let tail ← lowerPlan tree index rest after
         return ⟨.bindDictionary name reference display :: tail.val, .bindDictionary binding checked tail.property⟩
-      | none => throw (.scalar .expressionProfile)
+      | none =>
+        if bounded : entries.length ≤ computedDictionaryLimit then
+          let items ← lowerDictionaryItems tree.scope receivers entries
+          let tail ← lowerPlan tree index rest after
+          return ⟨.bindComputedDictionary name reference items.val :: tail.val,
+            .bindComputedDictionary binding bounded items.property tail.property⟩
+        else throw (.scalar .expressionProfile)
     else if let some ⟨(name, .tuple elements), binding⟩ := binding? statement then
       let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
       let items ← lowerFlatTupleItems tree.scope elements

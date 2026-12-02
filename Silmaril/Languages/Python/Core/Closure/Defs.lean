@@ -709,6 +709,14 @@ def Heap.dictionaryViewMembers? (heap : Heap) (identity : CellId) :
     | .values => .atom value
     | .items => .tuple [key, value]
 
+/-- Keys and items views have set equality over the current entries. -/
+def Heap.dictionarySetMembers? (heap : Heap) (identity : CellId) :
+    Option (List Core.Module.StockSet.Member) := do
+  let (kind, _) ← heap.dictionaryView? identity
+  match kind with
+  | .keys | .items => heap.dictionaryViewMembers? identity
+  | .values => none
+
 def Heap.stockSetMembers? (heap : Heap) (identity : CellId) :
     Option (List Core.Module.StockSet.Member) :=
   match heap.lookup identity with
@@ -818,17 +826,25 @@ def Heap.compareFlatLists (heap : Heap) (left right : FlatList) : Except Failure
   if ← heap.listEqual left right then return ()
   else throw (.defined (.raisedInstance (.assertionListPair ⟨left.address⟩ ⟨right.address⟩)))
 
+def assertEqualSetMembers (left right : CellId)
+    (first second : Option (List Core.Module.StockSet.Member)) : Except Failure Value := do
+  let some lhs := first | throw .unsupportedEqualityOperands
+  let some rhs := second | throw .unsupportedEqualityOperands
+  if Core.Module.StockSet.equalContents lhs rhs then return .none
+  else throw (.defined (.raisedInstance (.assertionSetPair left right)))
+
 def invokeAssertEqual (heap : Heap) (arguments : List Value) : Except Failure Value :=
   match arguments with
   | [.int left, .int right] =>
     (assertEqualIntegers left right).map (fun _ => Value.none) |>.mapError .defined
   | [.dictionary left, .dictionary right] => (heap.compareDictionaries left right).map fun _ => .none
   | [.flatList left, .flatList right] => (heap.compareFlatLists left right).map fun _ => .none
-  | [.stockSet left, .stockSet right] => do
-    let some lhs := heap.stockSetMembers? left | throw .unsupportedEqualityOperands
-    let some rhs := heap.stockSetMembers? right | throw .unsupportedEqualityOperands
-    if Core.Module.StockSet.equalContents lhs rhs then return .none
-    else throw (.defined (.raisedInstance (.assertionSetPair left right)))
+  | [.stockSet left, .stockSet right] =>
+    assertEqualSetMembers left right (heap.stockSetMembers? left) (heap.stockSetMembers? right)
+  | [.dictionaryView left, .stockSet right] =>
+    assertEqualSetMembers left right (heap.dictionarySetMembers? left) (heap.stockSetMembers? right)
+  | [.stockSet left, .dictionaryView right] =>
+    assertEqualSetMembers left right (heap.stockSetMembers? left) (heap.dictionarySetMembers? right)
   | [left, right] =>
     match left.stockClass?, right.stockClass? with
     | some lhs, some rhs => assertEqualStockClasses lhs rhs

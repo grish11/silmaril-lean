@@ -22,7 +22,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor
     callLinkedClass prepareLinkedClass initializerCaller evalClassBaseWith evalClassWith afterClass
     evalMutationWith commitMutationWith afterMutation applyHeapUpdateWith dictionaryWith readDictionaryWith
     linkedHasattrOperands? linkedHasattrWith applyIteratorAction invokeImmediate
-    allocateReference prepareDictionaryView invokeDictionaryView applyStockSet prepareStockSet invokeStockSet
+    allocateReference applyDictionaryDisplay prepareDictionaryView invokeDictionaryView applyStockSet prepareStockSet invokeStockSet
     allocateFlatList applyFlatList invokeStockList invokeStockDict clearBoundDictionary prepareBoundDictionaryClear updateBoundDictionary prepareBoundDictionaryUpdate updateDictionaryPairs prepareDictionaryPair invokeBoundDictionary settleDictionaryExpectation
     expectDictionaryException checkFlatListReceiver prepareFlatListCall commitFlatListCall
     allocateListMembers applyListDisplay evalNestedListDisplayWith evalListDisplayItemWith prepareListMember)
@@ -267,6 +267,14 @@ private theorem applyStockSet_project (heap : HeapTable)
   cases prepared with
   | error => rfl
   | ok => exact allocateReference_project heap _ _
+
+private theorem applyDictionaryDisplay_project (heap : HeapTable)
+    (prepared : Except Failure (List Core.Module.Dictionary.Entry)) :
+    Try.mapReached HeapTable.project (applyDictionaryDisplay preparation heap prepared) =
+      applyDictionaryDisplay Preparation.ordinary heap.project prepared := by
+  cases prepared with
+  | error => rfl
+  | ok => simpa only [applyDictionaryDisplay] using allocateReference_project heap _ _
 
 private theorem invokeBoundDictionary_project (heap : HeapTable) (method : Core.Module.Dictionary.Method)
     (object : Core.Module.Dictionary.Object) (arguments : List Value) :
@@ -531,8 +539,12 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     | ok values reached => exact applyListDisplay_project reached values
   | flatListDisplay items => exact applyFlatList_project heap _
   | dictionaryDisplay entries =>
-    exact congrArg (EStateM.Result.ok (ε := Failure) (Value.dictionary ⟨heap.next⟩))
-      (allocate_project heap (.dictionaryData (Core.Module.Dictionary.build entries)))
+    simpa only [Operand.prepareIn, Operand.evalWith] using applyDictionaryDisplay_project heap (.ok entries)
+  | computedDictionary items =>
+    have finiteHeap : preparation.project heap = heap.project := rfl
+    have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl
+    simpa only [Operand.prepareIn, Operand.evalWith, finiteHeap, ordinaryHeap] using
+      applyDictionaryDisplay_project heap (Core.Closure.Executor.evalComputedDictionaryIn globals heap.project frame items)
   | _ => first | rfl | exact withHeap_project heap _
 
 private theorem bind_project {α β : Type}
