@@ -4,6 +4,7 @@ public import Silmaril.Languages.Starlark.Frontend.Module.Defs
 public import Silmaril.Languages.Starlark.Modules.Resolve.Thms
 public import Silmaril.Languages.Starlark.Modules.Thms
 public import Silmaril.Languages.Starlark.Functions.Lowering.Denotation.Thms
+import Silmaril.Languages.Starlark.Functions.Comprehensions.Expression.Thms
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.Branch
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.CallArguments
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.DictionaryDisplay
@@ -565,6 +566,45 @@ theorem augmentName_agrees (span : Span) (op : AugmentedOp) (name : String) (val
   refine ⟨?_, rfl, Modules.Resolve.compileBody_augmentName _ _ _ _ _ _ _ rhsRead,
     exec_augmentNameExpr_iff_denoteExpr _ _ _ _ _ _ _⟩
   simp [lowerBodyStmt_augmentName, lowerPlacement_of_lowerOperand _ _ lowered, bind, Except.bind, pure, Except.pure]
+
+open Modules.Resolve Functions in
+/-- Located mixed loops use the enclosing function layout and the exact
+checked loop outcome. The loop restores the guard stack left by its iterable. -/
+theorem mixedFor_agrees (span : Span) (target iterable : CallOperand) (body : List (LocatedStmt FunctionStmt))
+    (operand : LoweredPlacement) (loweredTarget : LoweredOperand) (suite : List LoweredBody)
+    (lowered : lowerPlacement iterable = .ok operand)
+    (targetLowered : lowerOperand target = .ok loweredTarget)
+    (suiteLowered : (body.mapM fun stmt => lowerBodyStmt stmt.span stmt.stmt) = .ok suite)
+    (block : BlockContext) (initial afterIterable final : Program)
+    (shape : Comprehensions.AssignmentPattern Resolve.SourceExpr) (names : List String)
+    (pattern : Comprehensions.AssignmentPattern) (value : Comprehensions.Expression)
+    (reads targetReads : List Binding) (compiled : ResolvedBody)
+    (checked : parseLoopPattern loweredTarget.expression = .ok (shape, names))
+    (resolved : elaborateAssignmentRhs block.reads (operand.1.elim .plain id) initial =
+      .ok ((value, reads), afterIterable))
+    (stores : resolveAssignmentOperands block.reads shape = .ok (pattern, targetReads))
+    (bodyCode : compileBody block (LoweredBody.sequence suite) afterIterable = .ok (compiled, final))
+    (available : List DeclarationId) (state : Lists.State) (out : Lists.Outcome Lists.Iteration.Flow) :
+    let statement := Statement.forInMixed loweredTarget.expression (operand.1.elim .plain id) (LoweredBody.sequence suite)
+    let loop := Comprehensions.forInPatternCode pattern value compiled.code
+    lowerBodyStmt span (.forInMixed target iterable body) =
+        .ok ⟨statement, operand.2 ++ loweredTarget.applications ++ suite.flatMap LoweredBody.applications⟩ ∧
+      compileBody block statement initial = .ok (⟨loop, reads ++ targetReads ++ compiled.reads⟩, final) ∧
+      (Exec final available state loop out ↔ denoteBody final available loop state = out) ∧
+      (Lists.Iteration.finishState (denoteBody final available loop state)).iterators =
+        (Lists.Iteration.finishState (denoteBody final available (value.body Comprehensions.expressionSlot)
+          (enterTemporaryBindings [Comprehensions.expressionSlot] state))).iterators := by
+  refine ⟨?_, compileBody_mixedFor _ _ _ _ _ _ _ _ _ _ _ _ _ _ checked resolved stores bodyCode,
+    exec_iff_denoteBody _ _ _ _ _, Comprehensions.forInPattern_iterators _ _ _ _ _ _⟩
+  simp [lowerBodyStmt_forInMixed, lowered, targetLowered, suiteLowered, bind, Except.bind, pure, Except.pure]
+
+open Modules.Resolve Functions in
+/-- Target operand reads contribute no local declarations. -/
+theorem forInMixed_localNames (target : Resolve.SourceExpr) (iterable : CompExpr) (body : Statement)
+    (shape : Comprehensions.AssignmentPattern Resolve.SourceExpr) (names : List String)
+    (checked : parseLoopPattern target = .ok (shape, names)) :
+    (Statement.forInMixed target iterable body).localNames = (body.localNames.map (names ++ ·)) := by
+  simp [Statement.localNames, checked, bind, Except.bind, pure, Except.pure, Except.map]
 
 /-- The collected loop binders are the target leaves followed by the suite's
 binders. The iterable contributes reads only. -/

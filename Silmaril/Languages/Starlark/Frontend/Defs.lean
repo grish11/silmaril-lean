@@ -169,6 +169,7 @@ inductive FunctionStmt where
   | setIndex (receiver subscript value : CallOperand)
   | augmentIndex (op : AugmentedOp) (receiver subscript value : CallOperand)
   | augmentName (op : AugmentedOp) (name : String) (value : CallOperand)
+  | forInMixed (target iterable : CallOperand) (body : List (LocatedStmt FunctionStmt))
 
 abbrev FunctionStmt.addIndex := FunctionStmt.augmentIndex .add
 
@@ -485,12 +486,19 @@ private def parseTargetPattern (fuel : Nat) (s : Stream) : Except Diagnostic (Ta
     return (.tuple ⟨s.peek.span.start, rest.lastEnd⟩ children, rest)
   return (first, rest)
 
+private def parseNameForTarget {Operand : Type} (fuel : Nat) (s : Stream) :
+    Except Diagnostic ((TargetPattern ⊕ Operand) × Stream) := do
+  let (target, marker) ← parseTargetPattern fuel s
+  unless marker.peek.kind == .keyword "in" do return ← expect "'in'" marker
+  return (.inl target, marker)
+
 private structure SuiteGrammar (Stmt Test : Type) where
   small : Nat → Bool → Stream → Except Diagnostic (Stmt × Stream)
   test : Nat → Stream → Except Diagnostic (Test × Stream)
   branch : Test → List (LocatedStmt Stmt) → List (LocatedStmt Stmt) → Stmt
   iterable : Nat → Stream → Except Diagnostic (Test × Stream) := test
-  forIn : Option (TargetPattern → Test → List (LocatedStmt Stmt) → Stmt) := none
+  loopTarget : Nat → Stream → Except Diagnostic ((TargetPattern ⊕ Test) × Stream) := parseNameForTarget
+  forIn : Option ((TargetPattern ⊕ Test) → Test → List (LocatedStmt Stmt) → Stmt) := none
   breakLoop : Option Stmt := none
   continueLoop : Option Stmt := none
 
@@ -516,8 +524,7 @@ private def parseBlock {Stmt Test : Type} (grammar : SuiteGrammar Stmt Test) (ex
       unless lineStart do return ← expect "a simple statement" s
       let some loop := grammar.forIn | failAt (.unsupported .compoundStatement) s
       unless inFunction do return ← failAt (.unsupported .compoundStatement) s
-      let (target, marker) ← parseTargetPattern exprFuel s.pop
-      unless marker.peek.kind = .keyword "in" do return ← expect "'in'" marker
+      let (target, marker) ← grammar.loopTarget exprFuel s.pop
       let (iterable, afterIterable) ← grammar.iterable exprFuel marker.pop
       let (body, rest) ← parseSuite grammar exprFuel fuel (← consumeSymbol ":" afterIterable)
       let located := ⟨⟨s.peek.span.start, rest.lastEnd⟩, loop target iterable body⟩
@@ -759,12 +766,9 @@ private def assignmentPatternHasIndex (inside : Bool) : CallOperand → Option B
 termination_by target => sizeOf target
 decreasing_by all_goals (simp_wf <;> omega)
 
-private def parseComprehensionTarget (operand : Stream → Except Diagnostic (CallOperand × Stream))
+private def parseForTarget (operand : Stream → Except Diagnostic (CallOperand × Stream))
     (fuel : Nat) (s : Stream) : Except Diagnostic ((TargetPattern ⊕ CallOperand) × Stream) := do
-  let ordinary := do
-    let (target, marker) ← parseTargetPattern fuel s
-    unless marker.peek.kind == .keyword "in" do return ← expect "'in'" marker
-    return (Sum.inl target, marker)
+  let ordinary := parseNameForTarget fuel s
   if ordinary.isOk then return ← ordinary
   if let .ok (target, marker) := parseAssignmentValue operand fuel s then
     if marker.peek.kind == .keyword "in" && assignmentPatternHasIndex true target == some true then
@@ -773,7 +777,7 @@ private def parseComprehensionTarget (operand : Stream → Except Diagnostic (Ca
 
 private def parseComprehensionFor (operand targetOperand : Stream → Except Diagnostic (CallOperand × Stream))
     (fuel : Nat) (s : Stream) : Except Diagnostic ((TargetPattern ⊕ CallOperand) × CallOperand × Stream) := do
-  let (target, marker) ← parseComprehensionTarget targetOperand fuel s.pop
+  let (target, marker) ← parseForTarget targetOperand fuel s.pop
   let (iterable, rest) ← operand marker.pop
   return (target, iterable, rest)
 
@@ -1065,7 +1069,8 @@ private def moduleSuite : SuiteGrammar FunctionStmt CallOperand where
   test := parseModuleExpr
   branch := .branch
   iterable := parseModuleExpr
-  forIn := some .forIn
+  loopTarget := fun fuel => parseForTarget (parseModuleOperand fuel (4 * fuel) 5) fuel
+  forIn := some (Sum.elim FunctionStmt.forIn FunctionStmt.forInMixed)
   breakLoop := some .breakLoop
   continueLoop := some .continueLoop
 

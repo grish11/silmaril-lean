@@ -134,6 +134,24 @@ theorem compileBody_placedFor (block : BlockContext) (target : Lowering.Resolve.
   simp [compileBody, bind, StateT.bind, Except.bind, checked, resolved, compiled, lift_ok, pure, StateT.pure, Except.pure]
 
 open Functions in
+/-- A mixed loop resolves its iterable, store operands and suite against
+the same enclosing function layout. Only lexical leaves declare names. -/
+theorem compileBody_mixedFor (block : BlockContext) (target : Lowering.Resolve.SourceExpr)
+    (iterable : CompExpr) (body : Statement) (initial afterIterable final : Program)
+    (shape : Comprehensions.AssignmentPattern Lowering.Resolve.SourceExpr) (names : List String)
+    (pattern : Comprehensions.AssignmentPattern) (value : Comprehensions.Expression)
+    (reads targetReads : List Binding) (suite : ResolvedBody)
+    (checked : parseLoopPattern target = .ok (shape, names))
+    (resolved : elaborateAssignmentRhs block.reads iterable initial = .ok ((value, reads), afterIterable))
+    (stores : resolveAssignmentOperands block.reads shape = .ok (pattern, targetReads))
+    (compiled : compileBody block body afterIterable = .ok (suite, final)) :
+    compileBody block (.forInMixed target iterable body) initial =
+      .ok (⟨Comprehensions.forInPatternCode pattern value suite.code, reads ++ targetReads ++ suite.reads⟩, final) := by
+  simp only [elaborateAssignmentRhs] at resolved
+  simp [compileBody, checked, resolved, stores, compiled, bind, StateT.bind, Except.bind,
+    lift_ok, pure, StateT.pure, Except.pure]
+
+open Functions in
 /-- A checked comprehension RHS supplies the function assignment body and its free reads. -/
 theorem compileBody_assignCompExpr (block : BlockContext) (name : String) (rhs : CompExpr)
     (program final : Program) (value : Comprehensions.Expression) (reads : List Binding)

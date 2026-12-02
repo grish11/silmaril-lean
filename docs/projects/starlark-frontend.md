@@ -389,11 +389,39 @@ binder checks length and collects from the existing core cursors, which
 have no callbacks during unpacking. Dictionaries are admitted as unpack
 items in the Go-compatible profile.
 
-Text coverage is limited to name leaves and indented suites inside
-module functions. The standalone scalar parser, inline suites, and
-attribute and subscript targets remain separate. Function suites also
-use these patterns in [standalone assignments](#standalone-pattern-assignments).
+Indented function suites also admit simple subscript targets and mixed
+name/subscript patterns through `forInMixed`. They reuse the
+[ordinary assignment plan](#mixed-name-and-subscript-destructuring).
+Receiver and index operands use the ordinary checked expression grammar.
+The iterable can use recursive comprehension placement. Module-level
+loops, inline suites, slice targets, and attribute stores remain outside
+this profile. The standalone scalar parser keeps its existing scope.
 [Loop agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Normalized binder](starlark-functions.md#loop-target-patterns) · [Lean controls](../../Silmaril/Languages/Starlark/Frontend/Module/ForChecks.lean) · [Go guard and write controls](../../scripts/starlark/frontend/loops.go) · [Pinned prose](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#for-statements) · [Pinned Go target grammar](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/syntax/parse.go#L282-L301) · [Pinned Go unpack instruction](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L508-L533)
+
+#### Mixed subscript targets
+
+Name leaves belong to the whole enclosing function layout, including
+when an iterable references a name bound by the target. Subscript
+operands use that same layout and see earlier writes from the current
+item. The iterable evaluates once. Each cursor item supplies the value
+for the mixed bind, which runs before the body. A failed leaf keeps the
+earlier writes and skips the body and later items.
+
+`mixedFor_agrees` connects located lowering and checked resolution to
+exact operational and denotational outcomes. The cursor theorem advances
+with the reached state on normal flow and `continue`, consumes `break`,
+and propagates return or error. The loop restores the iterator stack
+left by its iterable on every exit and restores its private slots without
+rolling back language writes.
+
+The same-source controls check continue and break, an alias write after
+return, an earlier store surviving nested unpack failure, function-local
+shadowing, and guarded destinations. CPython permits the write during
+active iteration that Lean and Go reject. It also accepts module-level
+loops and slice target syntax. Lean rejects those forms at intake, and
+default pinned Go rejects them at resolution. Frozen imports use the
+Starlark loader profile.
+[Exact agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Cursor theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [Pinned assignments][assignment-spec] · [Controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean)
 
 ### Postfix applications
 
@@ -1263,10 +1291,11 @@ uses the Starlark loader. All three reject an unparenthesized tuple in a
 generator iterable. CPython accepts slice targets. Pinned Go parses
 them and rejects them in resolution, and Lean rejects them at intake.
 
-The new path is in the recursive comprehension frontend and resolver.
-Standalone `for` statements still use the lexical name binder. Receiver
-and index expressions containing comprehensions are outside this target
-profile. Attribute stores have their own receiver contract.
+The recursive comprehension frontend uses a separate lexical scope for
+its binders. [Ordinary `for` statements](#mixed-subscript-targets) share
+the store plan and use the surrounding function's lexical layout.
+Receiver and index expressions containing comprehensions remain outside
+both target profiles. Attribute stores have their own receiver contract.
 [Pinned comprehensions][comp-spec] · [Pinned assignments][assignment-spec] · [Pinned Go resolution][go-comp-resolve] · [Go generator compilation][go-comp-loop] · [Go field receiver contract][go-field-store] · [Execution theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [Controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean)
 
 ### Augmented stores containing comprehensions
@@ -1480,7 +1509,6 @@ reports those errors at its source boundary.
   Extend the normalized module adapter with additional call positions.
   Broader load spellings and
   positions can extend the leading-load profile.
-- Extend the mixed bind phase to standalone loop targets.
 - Add attribute selection with bound-method values and call agreement.
   String formatting, bytes and set carriers, and lambdas have separate
   evaluation and validation prerequisites.

@@ -58,13 +58,13 @@ open Silmaril.Languages.Starlark.Frontend.Module
     dictionaryDisplayControls dictionaryDisplaySyntax
     comprehensionControls recursiveComprehensionControls placedOperandControls comprehensionStatementControls comprehensionDefaultControls
     comprehensionSyntax
-    tupleDisplayControls tupleSyntaxControls tupleSpanSource tupleDisplaySpans forControls forSyntaxControls
+    tupleDisplayControls tupleSyntaxControls tupleSpanSource tupleDisplaySpans forControls forSyntaxControls topLevelMixedFor
     patternAssignmentControls patternAssignmentSyntax globalPatternControls globalPatternSyntax
     PatternLoadControl patternProducerLabel patternProducer patternLoadControls patternLoadCollision
     StoreControl StoreResult subscriptControls frozenStoreControls addIndexControls frozenAddIndexControls
     comprehensionStoreControls comprehensionAugmentControls frozenComprehensionAugmentControls
     mixedPatternControls frozenMixedPatternControls
-    comprehensionGeneratorStoreControls frozenComprehensionGeneratorStoreControls
+    comprehensionGeneratorStoreControls frozenComprehensionGeneratorStoreControls mixedForControls frozenMixedForControls
     indexedArithmeticControls frozenIndexedArithmeticControls
     nameAugmentControls frozenNameAugmentControls
     moduleIndexedControls loadedModuleIndexedControls numericAugmentControls loadedNumericAugmentControls
@@ -350,7 +350,7 @@ public def main (args : List String) : IO Unit := do
     stringRangeMembershipControls ++ sequenceOrderingControls ++ arithmeticExpressionControls ++ bitwiseExpressionControls ++
     floatExpressionControls ++ numericAugmentControls ++ sequenceArithmeticControls ++ dictionaryUnionControls ++
     immutableAugmentControls ++ comprehensionStoreControls ++ comprehensionAugmentControls ++ mixedPatternControls ++
-    comprehensionGeneratorStoreControls
+    comprehensionGeneratorStoreControls ++ mixedForControls
   let profiles := subscriptReadProfileControls ++ sliceReadProfileControls ++ comparisonProfileControls ++
     arithmeticExpressionProfileControls ++ numericAugmentProfileControls ++
     sequenceArithmeticProfileControls ++ dictionaryUnionProfileControls ++ immutableAugmentProfileControls
@@ -362,6 +362,9 @@ public def main (args : List String) : IO Unit := do
       ("module", Json.mkObj [("phase", toJson "validation"), ("want", toJson "can't assign to sliceexpr")])]
   let modules := modules.push patternLoadCollisionFixture ++ stores.toArray.map simpleStoreFixture ++
     profileFixtures ++ sliceTargets
+  let modules := modules.push (Json.mkObj [("name", toJson "mixed-for-top-level-validation"),
+    ("source", toJson topLevelMixedFor), ("accepts", toJson true),
+    ("module", Json.mkObj [("phase", toJson "validation"), ("want", toJson "for loop not within a function")])])
   let modules := modules ++ (dictionaryDisplayControls ++ comprehensionControls ++
       recursiveComprehensionControls ++ placedOperandControls).toArray.map
       fun (name, source, phase, want, events) =>
@@ -376,7 +379,8 @@ public def main (args : List String) : IO Unit := do
           ("bindings", Json.mkObj (bindings.map fun (key, value) => (key, toJson (value.map toString))))])]
   let frozenStores :=
     frozenStoreControls ++ frozenAddIndexControls ++ frozenIndexedArithmeticControls ++ frozenNameAugmentControls ++
-    frozenComprehensionAugmentControls ++ frozenMixedPatternControls ++ frozenComprehensionGeneratorStoreControls
+    frozenComprehensionAugmentControls ++ frozenMixedPatternControls ++ frozenComprehensionGeneratorStoreControls ++
+    frozenMixedForControls
   let loaders := Silmaril.Languages.Starlark.Frontend.Module.Loader.controls.toArray.map loaderFixture ++
     keywordOnlyControls.toArray.map (keywordLoaderFixture keywordWrapper) ++
     requiredOnlyControls.toArray.map (keywordLoaderFixture requiredOnlyWrapper) ++
@@ -396,10 +400,11 @@ public def main (args : List String) : IO Unit := do
     (loadedModuleIndexedControls ++ loadedNumericAugmentControls ++ loadedSequenceArithmeticControls ++
       loadedDictionaryUnionControls).toArray.flatMap
       (fun control => #[frozenStoreFixture control, frozenStoreFixture control true])
-  let moduleSyntax := (branchSyntaxControls ++ listSyntaxControls ++ tupleSyntaxControls ++ forSyntaxControls ++
+  let moduleSyntax := (branchSyntaxControls ++ listSyntaxControls ++ tupleSyntaxControls ++
       dictionaryDisplaySyntax)
     |>.map fun (name, source, _, accepts) => (name, source, accepts)
   let moduleSyntax := moduleSyntax ++ comprehensionSyntax.map fun (name, source, _, accepts) => (name, source, accepts)
+  let moduleSyntax := moduleSyntax ++ forSyntaxControls.map fun (name, source, _, accepts) => (name, source, accepts)
   let patternSyntax := (patternAssignmentSyntax ++ globalPatternSyntax ++ subscriptAssignmentSyntax).map fun (name, source, accepts, _) =>
     (name, source, accepts)
   let moduleSyntax := (moduleSyntax ++ patternSyntax).toArray.map

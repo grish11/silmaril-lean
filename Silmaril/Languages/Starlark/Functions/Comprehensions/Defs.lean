@@ -58,6 +58,10 @@ end
 /-- Private cursor item read only by the immediate mixed target bind. -/
 def generatorItem : Binding := ⟨.global, "$comp-generator-item"⟩
 
+/-- Bind the saved cursor item through the ordinary mixed assignment plan. -/
+def bindGeneratorItem (target : AssignmentPattern) (rest : Body) : Body :=
+  .seq (target.code Body.assignExpr generatorItem 1) rest
+
 /-- The required first generator is stored separately from the remaining clauses. -/
 inductive Tail (Yield : Type := Lowering.Expr) (Operand : Type := Lowering.Expr) where
   | yield (value : Yield)
@@ -148,7 +152,7 @@ def Tail.compileClauses {Yield Operand : Type} (head : Body) (tail : Tail Yield 
   match tail with
   | .yield _ => head
   | .bindPattern target rest =>
-    .seq (target.code Body.assignExpr generatorItem 1) (rest.compileClauses head stage)
+    bindGeneratorItem target (rest.compileClauses head stage)
   | .filter test rest =>
     .seq (stage test (by simp [clauseOperands]))
       (.branch (.read (.bound operandSlot))

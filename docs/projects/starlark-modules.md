@@ -177,8 +177,12 @@ scope for its admitted forms. A separate theorem covers capture selection
 and installation along a bounded nested function chain. Whole-module
 elaboration against independent source rules and text parsing remain open.
 Lambdas, general comprehension expression
-positions, field leaves, store leaves in standalone loop targets,
+positions, field leaves,
 and other augmented assignment forms remain outside this source fragment.
+Checked `Statement.forInMixed` decodes name and subscript leaves,
+collects only names in the function layout, and resolves the iterable,
+store operands and suite against it.
+[UTF-8 function loops](starlark-frontend.md#mixed-subscript-targets)
 The recursive comprehension forms accept subscript leaves and preserve the
 lexical scope and tracked reads of their target operands.
 [UTF-8 generator targets](starlark-frontend.md#subscript-stores-in-comprehension-generators)

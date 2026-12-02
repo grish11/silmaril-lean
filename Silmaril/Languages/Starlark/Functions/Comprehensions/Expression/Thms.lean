@@ -581,6 +581,59 @@ theorem generatorBind_failure (program : Program) (available : List DeclarationI
     program available pattern iterable rest state ready entered stopped value item guard cursor tail error
     evaluated acquired advanced failed
 
+/-- Evaluate the iterable once, then run each mixed bind before the body.
+Both temporary bindings are restored without reverting the reached heap. -/
+theorem execForInPattern_iff_denoteOrder (program : Program) (available : List DeclarationId)
+    (pattern : AssignmentPattern) (iterable : Expression) (body : Body) (state : State) (out : Outcome Flow) :
+    let eval := denoteBody program available
+    let saved := [expressionSlot]
+    let item := [generatorItem]
+    let step := eval (bindGeneratorItem pattern body)
+    Exec program available state (forInPatternCode pattern iterable body) out ↔
+      restoreTemporaryBindings saved state
+        (Outcome.resume (eval (iterable.body expressionSlot) (enterTemporaryBindings saved state)) fun
+          | .next => fun next => restoreTemporaryBindings item next
+            (Lists.Iteration.denoteForIn (.name generatorItem) step
+              (denote (readSaved expressionSlot) (enterTemporaryBindings item next)))
+          | signal => pure signal) = out := by
+  dsimp only
+  rw [exec_iff_denoteBody, Proofs.Languages.Starlark.Functions.Comprehensions.mixed_for_order] <;> rfl
+
+/-- Binding failure propagates unchanged and leaves the body unreached. -/
+theorem bindGeneratorItem_failure (program : Program) (available : List DeclarationId)
+    (pattern : AssignmentPattern) (body : Body) (state reached : State) (error : Lists.Error)
+    (failed : denoteBody program available (pattern.code Body.assignExpr generatorItem 1) state =
+      .error error reached) :
+    denoteBody program available (bindGeneratorItem pattern body) state = .error error reached := by
+  rw [bindGeneratorItem, denoteBody.eq_def program available (.seq _ _)]
+  change Outcome.resume (denoteBody program available (pattern.code Body.assignExpr generatorItem 1) state)
+    (fun | .next => denoteBody program available body | signal => pure signal) = _
+  rw [failed]
+  rfl
+
+/-- A mixed loop leaves the iterator stack from iterable evaluation on
+normal exhaustion, break, return or error. -/
+theorem forInPattern_iterators (program : Program) (available : List DeclarationId)
+    (pattern : AssignmentPattern) (iterable : Expression) (body : Body) (state : State) :
+    (Lists.Iteration.finishState (denoteBody program available (forInPatternCode pattern iterable body) state)).iterators =
+      (Lists.Iteration.finishState (denoteBody program available (iterable.body expressionSlot)
+        (enterTemporaryBindings [expressionSlot] state))).iterators :=
+  Proofs.Languages.Starlark.Functions.Comprehensions.mixed_for_iterators program available pattern iterable body state
+
+/-- A continuing body advances the cursor. Break ends the loop, and return
+and error propagate with the reached state. -/
+theorem forInPattern_cursor_step (program : Program) (available : List DeclarationId)
+    (pattern : AssignmentPattern) (body : Body) (cursor tail : Lists.Iteration.Cursor) (state : State) (item : Lists.Value)
+    (advanced : cursor.advance = some (item, tail)) :
+    let step := denoteBody program available (bindGeneratorItem pattern body)
+    Lists.Iteration.denoteCursor (.name generatorItem) step cursor state =
+      match step (state.write generatorItem item) with
+      | .ok .next next | .ok .continueLoop next => Lists.Iteration.denoteCursor (.name generatorItem) step tail next
+      | .ok .breakLoop next => .ok .next next
+      | .ok (.returned value) next => .ok (.returned value) next
+      | .error error next => .error error next :=
+  Proofs.Languages.Starlark.Functions.Comprehensions.mixed_for_cursor_step program available pattern body cursor tail state item advanced
+
 /-- At every comprehension depth, initialization and the first iterable run
 before installing the generator's lexical slots. Both exits restore the
 surrounding bindings and retain the heap of the reached computation. -/
