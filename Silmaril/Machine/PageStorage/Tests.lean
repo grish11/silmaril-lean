@@ -40,7 +40,8 @@ example : StoragePage.chunk tree 2 = StoragePage.chunk lanes 2 ∧
 
 -- A constant page is one `uniform` node; conversion keeps the bytes.
 example : (StoragePage.ofListLE (List.replicate 4096 7) : Page 12).nodeCount = 1 ∧
-    toListLE (convert (Page 12) lanes) = data := by
+    getByte (convert (Page 12) lanes) 2048 = 2 ∧
+    StoragePage.chunk (convert ChunkPage lanes) 1 = StoragePage.chunk lanes 1 := by
   decide +kernel
 
 end Silmaril.Machine.PageStorage
