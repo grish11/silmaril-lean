@@ -34,6 +34,7 @@ mutual
   theorem capture_ty_sound {Γ : List VarSort} {ty : Ty Γ} (witness : CaptureTy Γ ty) (env : Env GF Γ) :
       PackedCopy (ty.interp env).ty ∧ Send (ty.interp env).ty :=
     match witness with
+    | .traits copy send => capture_from_traits copy send env
     | .boolean => capture_from_traits .boolean .boolean env
     | .integer => capture_from_traits .integer .integer env
     | .uninit width => capture_from_traits (.uninit width) (.uninit width) env

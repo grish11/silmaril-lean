@@ -1,9 +1,8 @@
 module
 
-public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Traits.Recursive.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Traits.Recursive.Body.Defs
 
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Recursive.Subtype.Thms
-import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Traits.Thms
 
 public section
 
@@ -94,17 +93,5 @@ theorem interp_open_recursive_body (body : ParametricRecursiveBody (LftTerm Γ) 
       (recursiveBodyAt body parameters (env.extend (s := .type) self)).ty :=
   interp_open_body body parameters env self
 
-theorem trait_context_with_self {ambient : TraitContext Γ} {selfTraits : List Trait}
-    {env : Env GF Γ} {self : TypeMeaning GF}
-    (available : ambient.Satisfied env) (selfAvailable : ∀ trait ∈ selfTraits, trait.holds self.ty) :
-    (ambient.withSelf selfTraits).Satisfied (env.extend (s := .type) self) := by
-  intro trait i mem
-  rcases List.mem_append.mp mem with bound | outer
-  · obtain ⟨t, member, eq⟩ := List.mem_map.mp bound
-    cases eq
-    exact selfAvailable _ member
-  · obtain ⟨⟨t, slot⟩, member, eq⟩ := List.mem_map.mp outer
-    cases eq
-    exact available _ _ member
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort

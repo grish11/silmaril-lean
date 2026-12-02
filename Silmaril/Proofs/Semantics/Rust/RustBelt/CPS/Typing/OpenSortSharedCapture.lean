@@ -6,7 +6,9 @@ import Silmaril.Semantics.Rust.RustBelt.CPS.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Context.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.LifetimeInclusion.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Equalization.Transport.Thms
-import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Aggregate.Copy.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.BoxAccess.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Traits.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Thms
 
@@ -22,9 +24,13 @@ variable {GF : BundledGFunctors} [TypeG GF]
 local bi (IProp GF)
 set_option backward.isDefEq.respectTransparency false
 
-theorem read_body : closure.BodyValid signature [] resources GF := by
+theorem read_body_with_copy (payload : Ty Scope)
+    (single : ∀ env : Env GF Scope, (payload.interp env).ty.size = 1)
+    (copy : ∀ env : Env GF Scope, PackedCopy (payload.interp env).ty) :
+    closure.BodyValid signature [] (resourcesFor payload) GF := by
   intro env selected fresh self ret args
   obtain ⟨arg, args_eq⟩ := List.length_eq_one_iff.mp (Vector.length_toList (xs := args))
+  let ty := (payload.interp env).ty
   let κ := env.resolveLft loan
   let fp := signature.interp env selected
   let E := fp.external fresh ++ Edges.interp env []
@@ -33,7 +39,8 @@ theorem read_body : closure.BodyValid signature [] resources GF := by
   let p := (env.resolveVal address).toExpr
   let resume := Expr.app ret.toExpr [arg.toExpr]
   let box : TypeCtxEntry GF := .hasty arg.toExpr (packedBox fp.result)
-  let view : TypeCtxEntry GF := .hasty p (shrCopyOwnership κ boolLayout.own)
+  let refOwn := (sharedRef κ ty).own
+  let view : TypeCtxEntry GF := .hasty p refOwn
   have code : closure.instantiate env self ret args = .letIn .anon (.read .na1 p) resume := by
     have fixed (v : Value) (name : String) (replacement : Expr) :=
       subst_eq_self_of_closed _ name replacement v.closed (by simp)
@@ -57,14 +64,18 @@ theorem read_body : closure.BodyValid signature [] resources GF := by
     simp [resume, Expr.Closed, Expr.isClosed, Expr.areClosed, Binder.names, Binder.name?,
       show ret.toExpr.isClosed [] = true from ret.closed,
       show arg.toExpr.isClosed [] = true from arg.closed]
-  have extract : TypeCtxExtractHasty E L p (shrCopyOwnership κ boolLayout.own) [box, view] [box] :=
+  have extract : TypeCtxExtractHasty E L p refOwn [box, view] [box] :=
     tctx_extract_hasty_further E L p _ box (tctx_extract_hasty_here_eq E L p p _ [] rfl)
-  change ⊢ typedBody E L [K] (functionInputs fp args ++ resources.interp env) _
+  have sized : OwnershipHasSize ty.own 1 :=
+    Eq.mp (congrArg (OwnershipHasSize ty.own) (single env)) (owned_size ty)
+  have read := OwnedDerivation.type_deref_one_instr E L refOwn ty.own refOwn sized
+    (Packed.read_shr E L κ ty (copy env) alive) p
+  change ⊢ typedBody E L [K] (functionInputs fp args ++ (resourcesFor payload).interp env) _
   rw [code, input]
   change ⊢ typedBody E L [K] [box, view] (.letIn .anon (.read .na1 p) resume)
-  iapply type_deref_shr_copy_extract E L [K] [box, view] [box] κ boolLayout rfl alive p .anon resume closed extract
+  iapply type_let E L [K] [box, view] [box] [view] _ .anon (.read .na1 p) resume closed read extract
   iintro %v
-  have keepBox : TypeCtxIncl E L [view, .hasty v.toExpr boolLayout.own, box] [box] := by
+  have keepBox : TypeCtxIncl E L [view, .hasty v.toExpr ty.own, box] [box] := by
     intro tid q
     iintro _ _ HL HT
     imodintro
@@ -76,5 +87,19 @@ theorem read_body : closure.BodyValid signature [] resources GF := by
     iexact Hbox
   exact (typed_body_jump E [K] K (Vector.singleton arg) List.mem_cons_self).trans
     (typed_body_tctx_incl E L [K] keepBox resume)
+
+theorem read_body : closure.BodyValid signature [] resources GF :=
+  read_body_with_copy .boolean (fun _ => rfl) (HasTrait.boolean (trait := .copy)).sound_unconditional
+
+private theorem open_reference_sync_rejected : ¬ HasTrait [] .sync (.shared loan outer) := by
+  intro checked
+  cases checked with
+  | sharedSync base => cases base with | var member => nomatch member
+
+theorem copy_reference_insufficient : ¬ CaptureTy Scope (.shared loan (.shared loan outer)) := by
+  intro checked
+  cases checked with
+  | shared sync => exact open_reference_sync_rejected sync
+  | traits _ send => cases send with | sharedSend sync => exact open_reference_sync_rejected sync
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.SharedCaptureExample

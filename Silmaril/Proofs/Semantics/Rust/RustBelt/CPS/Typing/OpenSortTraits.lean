@@ -6,6 +6,7 @@ import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Aggregate.Copy.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Aggregate.Traits.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.PackedType.Recursive.Traits.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Cell.Copy.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Traits.Recursive.Body.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.PointerTraits.Thms
 
 public section
@@ -47,8 +48,32 @@ private theorem sum_trait (trait : Trait) (types : List (PackedType GF))
   · exact sum_send types variants
   · exact sum_sync types variants
 
+theorem trait_context_with_self {ambient : TraitContext Γ} {selfTraits : List Trait}
+    {env : Env GF Γ} {self : TypeMeaning GF}
+    (available : ambient.Satisfied env) (selfAvailable : ∀ trait ∈ selfTraits, trait.holds self.ty) :
+    (ambient.withSelf selfTraits).Satisfied (env.extend (s := .type) self) := by
+  intro trait i mem
+  rcases List.mem_append.mp mem with bound | outer
+  · obtain ⟨t, member, eq⟩ := List.mem_map.mp bound
+    cases eq
+    exact selfAvailable _ member
+  · obtain ⟨⟨t, slot⟩, member, eq⟩ := List.mem_map.mp outer
+    cases eq
+    exact available _ _ member
+
+private theorem oneSelf {ty : PackedType GF} {trait : Trait} (h : trait.holds ty) :
+    ∀ t ∈ [trait], t.holds ty :=
+  fun _ mem => (List.mem_singleton.mp mem).symm ▸ h
+
+private theorem sendSyncSelf {ty : PackedType GF} (send : Send ty) (sync : Sync ty) :
+    ∀ t : Trait, t ∈ [Trait.send, .sync] → t.holds ty := by
+  intro t mem
+  rcases List.mem_cons.mp mem with rfl | rest
+  · exact send
+  · exact oneSelf (trait := .sync) sync t rest
+
 mutual
-  theorem has_trait_sound {assumptions : TraitContext Γ} {trait : Trait} {ty : Ty Γ}
+  theorem has_trait_sound {Γ : List VarSort} {assumptions : TraitContext Γ} {trait : Trait} {ty : Ty Γ}
       (checked : HasTrait assumptions trait ty) (env : Env GF Γ)
       (available : assumptions.Satisfied env) : trait.holds (ty.interp env).ty :=
     match checked with
@@ -73,9 +98,41 @@ mutual
     | .sharedSync sync => shr_sync _ _ (has_trait_sound sync env available)
     | .product fields => product_trait _ _ (have_trait_sound fields env available)
     | .sum variants => sum_trait _ _ (have_trait_sound variants env available)
+    | .recursiveCopy (body := body) (parameters := parameters) guard checked =>
+      fixpoint_copy _ (recursiveBodyAt_contractive body guard parameters env) fun ty copy =>
+        let self := TypeMeaning.withoutRequirements ty
+        openRecursiveBody_interp body parameters env self ▸
+          has_trait_sound checked (env.extend (s := .type) self)
+            (trait_context_with_self available (oneSelf (trait := .copy) copy))
+    | .recursiveSend (body := body) (parameters := parameters) guard checked =>
+      fixpoint_send _ (recursiveBodyAt_contractive body guard parameters env) fun ty send =>
+        let self := TypeMeaning.withoutRequirements ty
+        openRecursiveBody_interp body parameters env self ▸
+          has_trait_sound checked (env.extend (s := .type) self)
+            (trait_context_with_self available (oneSelf (trait := .send) send))
+    | .recursiveSync (body := body) (parameters := parameters) guard checked =>
+      fixpoint_sync _ (recursiveBodyAt_contractive body guard parameters env) fun ty sync =>
+        let self := TypeMeaning.withoutRequirements ty
+        openRecursiveBody_interp body parameters env self ▸
+          has_trait_sound checked (env.extend (s := .type) self)
+            (trait_context_with_self available (oneSelf (trait := .sync) sync))
+    | .recursiveSendSync (body := body) (parameters := parameters) guard sendBody syncBody =>
+      (fixpoint_send_sync _ (recursiveBodyAt_contractive body guard parameters env)
+        (fun ty send sync =>
+          let self := TypeMeaning.withoutRequirements ty
+          openRecursiveBody_interp body parameters env self ▸
+            has_trait_sound sendBody (env.extend (s := .type) self)
+              (trait_context_with_self available (sendSyncSelf send sync)))
+        (fun ty sync =>
+          let self := TypeMeaning.withoutRequirements ty
+          openRecursiveBody_interp body parameters env self ▸
+            has_trait_sound syncBody (env.extend (s := .type) self)
+              (trait_context_with_self available (oneSelf (trait := .sync) sync)))).1
+    | .recursiveData (body := body) guard checked =>
+      Ty.recursiveOpen_data body guard .nil env ▸ has_trait_sound checked env available
   termination_by structural checked
 
-  theorem have_trait_sound {assumptions : TraitContext Γ} {trait : Trait} {n : Nat} {types : Types Γ n}
+  theorem have_trait_sound {Γ : List VarSort} {assumptions : TraitContext Γ} {trait : Trait} {n : Nat} {types : Types Γ n}
       (checked : HaveTrait assumptions trait types) (env : Env GF Γ)
       (available : assumptions.Satisfied env) : ∀ ty ∈ (types.interp env).toList.map (·.ty), trait.holds ty :=
     match checked with

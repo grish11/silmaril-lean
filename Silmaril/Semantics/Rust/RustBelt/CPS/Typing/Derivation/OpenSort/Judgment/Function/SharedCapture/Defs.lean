@@ -20,7 +20,9 @@ argument and result use an arbitrary outer type. -/
 def signature : CallSignature Scope 0 1 :=
   ⟨.cons outer .nil, outer, [(.var .here, loan.rename (fun i => .there i))]⟩
 
-def resources : Resources Scope := [.hasty (.root address) (.shared loan .boolean)]
+def resourcesFor (payload : Ty Scope) : Resources Scope := [.hasty (.root address) (.shared loan payload)]
+
+def resources : Resources Scope := resourcesFor .boolean
 
 /-- Read through the lexically captured reference, then pass the boxed
 argument to the actual return continuation. -/

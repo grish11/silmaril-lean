@@ -19,6 +19,7 @@ mutual
   /-- Syntax evidence for the Copy and Send demands on a captured type.
   Callable types are admissible independently of their argument and result types. -/
   inductive CaptureTy (Γ : List VarSort) : Ty Γ → Prop where
+    | traits {ty : Ty Γ} : HasTrait [] .copy ty → HasTrait [] .send ty → CaptureTy Γ ty
     | boolean : CaptureTy Γ .boolean
     | integer : CaptureTy Γ .integer
     | uninit (width : Nat) : CaptureTy Γ (.uninit width)
