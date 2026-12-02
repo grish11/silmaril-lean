@@ -12,6 +12,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.StringReplace.Opera
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplit.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplitLines.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringStrip.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringWhitespace.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Iteration.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Operational.Defs
 
@@ -399,6 +400,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       Invokes state (.stringSplit kind receiver) ⟨[sep, count], []⟩ out
   | stringJoin {receiver : String} {source : Lists.Value} {out : Outcome Lists.Value} :
       StringJoins state receiver source out → Invokes state (.stringJoin receiver) ⟨[source], []⟩ out
+  | stringIsSpace {receiver : String} {out : Outcome Lists.Value} :
+      StringSpaceTests state receiver out → Invokes state (.stringIsSpace receiver) ⟨[], []⟩ out
   | stringSplitLinesDefault {receiver : String} {out : Outcome Lists.Value} :
       StringSplitLines state receiver none out → Invokes state (.stringSplitLines receiver) ⟨[], []⟩ out
   | stringSplitLinesKeepEnds {receiver : String} {keepEnds : Lists.Value} {out : Outcome Lists.Value} :

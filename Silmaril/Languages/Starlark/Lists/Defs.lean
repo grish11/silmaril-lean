@@ -103,6 +103,7 @@ inductive Builtin where
   | stringPartition (kind : StringPartition) (receiver : String)
   | stringReplace (receiver : String)
   | stringJoin (receiver : String)
+  | stringIsSpace (receiver : String)
   | stringSplit (kind : StringSplit) (receiver : String)
   | stringSplitLines (receiver : String)
   | stringStrip (kind : StringStrip) (receiver : String)
@@ -136,6 +137,7 @@ def Builtin.name : Builtin → String
   | .stringPartition kind _ => kind.name
   | .stringReplace _ => "replace"
   | .stringJoin _ => "join"
+  | .stringIsSpace _ => "isspace"
   | .stringSplit kind _ => kind.name
   | .stringSplitLines _ => "splitlines"
   | .stringStrip kind _ => kind.name
@@ -480,7 +482,7 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
   | .builtin (.stringAffix _ _) | .builtin (.stringRemoveAffix _ _)
   | .builtin (.stringSearch _ _) | .builtin (.stringPartition _ _) | .builtin (.stringReplace _)
   | .builtin (.stringSplit _ _) | .builtin (.stringSplitLines _) | .builtin (.stringStrip _ _)
-  | .builtin (.stringJoin _) =>
+  | .builtin (.stringJoin _) | .builtin (.stringIsSpace _) =>
     .error (.unhashableKey value)
   | .builtin id => .ok [.builtin id]
   | .string text => .ok [.string text]
@@ -573,7 +575,7 @@ inductive Attribute where
   | partition (kind : StringPartition)
   | split (kind : StringSplit)
   | strip (kind : StringStrip)
-  | find | rfind | rindex | count | replace | splitlines | join
+  | find | rfind | rindex | count | replace | splitlines | join | isspace
   deriving DecidableEq, Repr
 
 def Attribute.bind : Attribute → Value → Option Builtin
@@ -603,6 +605,7 @@ def Attribute.bind : Attribute → Value → Option Builtin
   | .split kind, .string text => some (.stringSplit kind text)
   | .splitlines, .string text => some (.stringSplitLines text)
   | .join, .string text => some (.stringJoin text)
+  | .isspace, .string text => some (.stringIsSpace text)
   | .strip kind, .string text => some (.stringStrip kind text)
   | _, _ => none
 
@@ -630,6 +633,7 @@ def Attribute.name : Attribute → String
   | .split kind => kind.name
   | .splitlines => "splitlines"
   | .join => "join"
+  | .isspace => "isspace"
   | .strip kind => kind.name
 
 def Attribute.resolve (name : String) : Option Attribute :=
@@ -638,7 +642,7 @@ def Attribute.resolve (name : String) : Option Attribute :=
      .snapshot .keys, .snapshot .values, .snapshot .items, .affix .prefix, .affix .suffix,
      .find, .rfind, .rindex, .count, .partition .first, .partition .last,
      .removeAffix .prefix, .removeAffix .suffix, .replace, .split .left, .split .right,
-     .strip .both, .strip .left, .strip .right, .splitlines, .join]
+     .strip .both, .strip .left, .strip .right, .splitlines, .join, .isspace]
   selectors.find? (fun selector => selector.name == name)
 
 /-- Bind a receiver by address. The cell's contents and mutation guards are

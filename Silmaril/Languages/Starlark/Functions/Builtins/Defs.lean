@@ -11,6 +11,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.StringReplace.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplit.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplitLines.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringStrip.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringWhitespace.Defs
 
 @[expose] public section
 
@@ -37,12 +38,12 @@ def minArity : Builtin → Nat
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _
   | .stringRemoveAffix _ _ | .stringJoin _ => 1
   | .bool | .list | .tuple | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
-  | .listPop _ | .dictUpdate _ | .stringSplit _ _ | .stringSplitLines _ | .stringStrip _ _ => 0
+  | .listPop _ | .dictUpdate _ | .stringSplit _ _ | .stringSplitLines _ | .stringStrip _ _ | .stringIsSpace _ => 0
   | .listInsert _ | .stringReplace _ => 2
 
 def maxArity : Builtin → Nat
   | .range | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringReplace _ => 3
-  | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _ => 0
+  | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _ | .stringIsSpace _ => 0
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .stringSplit _ _ => 2
   | _ => 1
 
@@ -226,7 +227,8 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .dictSetDefault address, key => setDefaultAt address key (.scalar .none)
   | .dictUpdate address, source => updateAt address (some source) []
   | id@(.listClear _), _ | id@(.dictClear _), _ | id@(.listInsert _), _
-  | id@(.dictPopItem _), _ | id@(.dictSnapshot _ _), _ | id@(.stringReplace _), _ => throw (arityError id 1)
+  | id@(.dictPopItem _), _ | id@(.dictSnapshot _ _), _ | id@(.stringReplace _), _
+  | id@(.stringIsSpace _), _ => throw (arityError id 1)
 
 /-- Apply a built-in callable to expanded arguments. Update accepts
 keywords. The other builtins reject them before checking positional arity. -/
@@ -249,6 +251,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .stringSplit kind receiver => stringSplitAt kind receiver none none
     | .stringSplitLines receiver => stringSplitLinesAt receiver none
     | .stringStrip kind receiver => stringStripAt kind receiver none
+    | .stringIsSpace receiver => pure (boolValue (stringIsSpace receiver))
     | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
     | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .listRemove _ | .listIndex _
     | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _ | .stringRemoveAffix _ _ | .stringReplace _

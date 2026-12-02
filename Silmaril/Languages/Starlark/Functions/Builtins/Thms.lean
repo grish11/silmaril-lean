@@ -16,6 +16,7 @@ import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringReplace
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSplit
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSplitLines
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringStrip
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringWhitespace
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Snapshots
 
 public section
@@ -212,6 +213,11 @@ theorem stringJoins_iff_stringJoinAt (state : State) (separator : String) (sourc
 theorem stringJoinAt_finishState (separator : String) (source : Lists.Value) (state : State) :
     Lists.Iteration.finishState (stringJoinAt separator source state) = state :=
   Proofs.Languages.Starlark.Functions.Builtins.stringJoinAt_finishState separator source state
+
+/-- The Unicode whitespace test agrees on the Boolean result and complete dispatch state. -/
+theorem stringSpaceTests_iff_stringIsSpace (state : State) (text : String) (out : Outcome Lists.Value) :
+    StringSpaceTests state text out ↔ .ok (boolValue (stringIsSpace text)) state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.stringSpaceTests_iff_stringIsSpace state text out
 
 /-- Line splitting agrees on exact UTF-8 fields, errors and the reached store. -/
 theorem stringSplitLines_iff_stringSplitLinesAt (state : State) (text : String)

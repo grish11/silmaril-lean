@@ -45,6 +45,8 @@ import Silmaril.Languages.Starlark.Frontend.Module.StringAffixChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.StringAffixChecks
 import Silmaril.Languages.Starlark.Frontend.Module.StringSearchChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.StringSearchChecks
+import Silmaril.Languages.Starlark.Frontend.Module.StringIsSpaceChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.StringIsSpaceChecks
 import Silmaril.Languages.Starlark.Frontend.Module.StringJoinChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.StringJoinChecks
 import Silmaril.Languages.Starlark.Frontend.Module.StringPartitionChecks
@@ -102,6 +104,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     stringRemoveAffixControls removeAffixRawByteControl
     stringReplaceControls replaceSizeControl stringSplitControls splitSizeControl splitCapacityControl
     stringJoinControls joinSizeControl joinReleaseControl joinOuterGuardControl
+    stringIsSpaceControls isSpaceInputLabel isSpaceInputs
     stringStripControls splitLinesLabel splitLinesInputs splitLinesOverLimit splitLinesControls splitLinesSizeControl
     appendProducerLabel appendProducer appendFrozenConsumer appendIdentitySource appendKeySource
     DictMethodControl FrozenDictControl dictionaryMethodControls frozenDictControls
@@ -402,8 +405,9 @@ private def methodFixtureWith (extra : List (String × Json)) (control : MethodC
 
 private def methodFixture (control : MethodControl) : Json := methodFixtureWith [] control
 
-private def splitLinesFixture (inputs : List (String × String)) (control : MethodControl) : Json :=
-  methodFixtureWith [("stringLoads", Json.mkObj [(splitLinesLabel,
+private def stringInputsFixture (label : String) (inputs : List (String × String))
+    (control : MethodControl) : Json :=
+  methodFixtureWith [("stringLoads", Json.mkObj [(label,
     Json.mkObj (inputs.map fun (name, value) => (name, toJson value)))])] control
 
 private def appendFrozenFixture : Json :=
@@ -615,8 +619,9 @@ public def main (args : List String) : IO Unit := do
   let joins := stringJoinControls.toArray.map methodFixture ++
     #[methodFixture { joinSizeControl with expected := .ok 65537 },
       methodFixtureWith [] joinReleaseControl true, methodFixtureWith [] joinOuterGuardControl true]
-  let lineSplits := splitLinesControls.toArray.map (splitLinesFixture splitLinesInputs) ++
-    #[splitLinesFixture splitLinesOverLimit { splitLinesSizeControl with expected := .ok 65537 }]
+  let lineSplits := splitLinesControls.toArray.map (stringInputsFixture splitLinesLabel splitLinesInputs) ++
+    #[stringInputsFixture splitLinesLabel splitLinesOverLimit { splitLinesSizeControl with expected := .ok 65537 }]
+  let spaces := stringIsSpaceControls.toArray.map (stringInputsFixture isSpaceInputLabel isSpaceInputs)
   let dictionaries := dictionaryMethodControls.toArray.map dictMethodFixture ++
     frozenDictControls.toArray.map frozenDictFixture ++ #[deepDictGetFixture]
   let snapshots := snapshotControls.toArray.map dictMethodFixture ++
@@ -641,7 +646,7 @@ public def main (args : List String) : IO Unit := do
   let updates := dictUpdateControls.toArray.map dictUpdateFixture ++ frozenDictUpdateControls.toArray.map frozenDictFixture
   IO.FS.writeFile output
     (Json.arr (entries ++ modules ++ loaders ++ moduleSyntax ++ methods ++ listSearches ++ stringMethods ++ partitions ++
-      affixRemovals ++ replacements ++ splits ++ strips ++ lineSplits ++ joins ++ dictionaries ++ snapshots ++ mutations ++
+      affixRemovals ++ replacements ++ splits ++ strips ++ lineSplits ++ joins ++ spaces ++ dictionaries ++ snapshots ++ mutations ++
       popItems ++ updates ++
       (headerControls ++ collectorHeaderControls ++ defaultCallHeaderControls ++ kwargsHeaderControls).toArray.map headerFixture ++
       #[branchSpans, listSpans, tupleSpans, headerSpans, requiredOnlySpans, collectorSpans, defaultSpans,
