@@ -187,6 +187,15 @@ theorem context_template_interp {n : Nat} (template : ContextTemplate n) (env ca
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.context_template_interp template env capturedEnv
     paths values captures arguments
 
+/-- Evaluating the actual jump paths preserves the interpreted template,
+including entries at offsets from those arguments. -/
+theorem context_template_eval_interp {n : Nat} (template : ContextTemplate n) (env : Environment)
+    (paths : Vector Expr n) (values : Vector Value n) (tid : NaInvPoolName)
+    (args : ∀ i : Fin n, evalPath (env.close paths[i.val]) = some values[i.val]) :
+    typeCtx tid (Context.interp (GF := GF) env (template.plug paths)) =
+      typeCtx tid (template.interp env values) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.context_template_eval_interp template env paths values tid args
+
 /-- A fresh symbolic return can be replaced by the actual F-call result. -/
 theorem result_template_interp (template : ContextTemplate 1) (env : Environment)
     (name : String) (result : Value) (fresh : name ∉ env.names)

@@ -17,6 +17,7 @@ import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Primitive.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Conditional.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Cell.Copy.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Continuation.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Continuation.PathJump.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Continuation.Consequence.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Equalization.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Equalization.Transport.Thms
@@ -70,6 +71,13 @@ private theorem path_closed {scope : List String} {p : Expr} (bound : PathBound 
   induction bound with
   | var bound => simp [Expr.Closed, Expr.isClosed, bound]
   | offset _ ih => simpa [Expr.Closed, Expr.isClosed] using ih
+
+private theorem jump_argument_closed {scope : List String} {T : OwnedDerivation.Context} {p : Expr}
+    (arg : JumpArgument scope T p) : p.Closed scope := by
+  cases arg with
+  | var bound => exact path_closed (.var bound)
+  | value v => exact value_closed v scope
+  | offset base _ _ => exact path_closed (.offset base)
 
 private theorem path_weaken {scope scope' : List String} {p : Expr} (bound : PathBound scope p)
     (includeScope : ∀ x ∈ scope, x ∈ scope') : PathBound scope' p := by
@@ -216,7 +224,14 @@ theorem body_closed {ret returnL scope T e localCont L returnTy required} (deriv
     simp [Expr.Closed, targetBound, closedArgs]
   | letContWithContract _ _ _ _ _ _ _ _ contIH tailIH =>
     exact let_cont_closed (closed_weaken _ contIH (fun _ mem => List.mem_cons_of_mem _ mem)) tailIH
-  | letContRec _ _ _ _ _ _ _ contIH tailIH => exact let_cont_closed contIH tailIH
+  | letContRecWithContract _ _ _ _ _ _ _ _ contIH tailIH => exact let_cont_closed contIH tailIH
+  | @jumpTemplate _ _ _ _ _ _ _ _ scope _ label input paths arguments targetBound _ _ _ =>
+    have closedArgs : Expr.areClosed scope paths.toList = true := by
+      apply are_closed_of_members
+      intro path mem
+      obtain ⟨i, within, rfl⟩ := Vector.mem_iff_getElem.mp (Vector.mem_toList_iff.mp mem)
+      exact jump_argument_closed (arguments ⟨i, within⟩)
+    simp [Expr.Closed, targetBound, closedArgs]
   | returnBox retBound bound _ => simp [Expr.Closed, retBound, bound]
   | @letFunction _ _ _ _ _ _ _ scope _ _ calleeRet _ _ params scheme _ _ _ _ _ calleeIH tailIH =>
     have closed := closed_weaken _ (calleeIH (closureParameter scheme) static)
@@ -1829,15 +1844,27 @@ private theorem case_context_paths {scope : List String} {p : Expr} {owner : Slo
       (scoped_with_head (.offset bound) (scoped_with_head (.offset bound) frame))
 
 private theorem template_path_close {n : Nat} (env capturedEnv : Environment)
-    (paths : Vector Expr n) (values : Vector Value n) (path : TemplatePath n)
+    (paths closedPaths : Vector Expr n) (path : TemplatePath n)
     (captures : ∀ q, path.captured = some q → env.close q = capturedEnv.close q)
-    (arguments : ∀ i : Fin n, env.close paths[i.val] = values[i.val].toExpr) :
-    env.close (path.instantiate id paths) = path.instantiate capturedEnv.close (values.map Value.toExpr) := by
+    (arguments : ∀ i : Fin n, env.close paths[i.val] = closedPaths[i.val]) :
+    env.close (path.instantiate id paths) = path.instantiate capturedEnv.close closedPaths := by
   induction path with
   | capture p => exact captures p rfl
-  | argument i => simpa [TemplatePath.instantiate] using arguments i
+  | argument i => exact arguments i
   | offset path delta ih =>
     simp only [TemplatePath.instantiate, close_offset, ih captures]
+
+private theorem context_template_close {n : Nat} (template : ContextTemplate n) (env capturedEnv : Environment)
+    (paths closedPaths : Vector Expr n)
+    (captures : ∀ p ∈ template.captures, env.close p = capturedEnv.close p)
+    (arguments : ∀ i : Fin n, env.close paths[i.val] = closedPaths[i.val]) :
+    Context.interp (GF := GF) env (template.plug paths) =
+      template.map (fun (path, slot) => slot.entry (path.instantiate capturedEnv.close closedPaths)) := by
+  simp only [Context.interp, ContextTemplate.plug, List.map_map, Function.comp_def]
+  apply List.map_congr_left
+  rintro ⟨path, slot⟩ member
+  exact congrArg (slot.entry (GF := GF)) (template_path_close env capturedEnv paths closedPaths path
+    (fun q found => captures q (List.mem_filterMap.mpr ⟨(path, slot), member, found⟩)) arguments)
 
 /-- Interpreting a plugged template closes lexical paths separately from
 the already resolved argument expressions. -/
@@ -1845,12 +1872,68 @@ theorem context_template_interp {n : Nat} (template : ContextTemplate n) (env ca
     (paths : Vector Expr n) (values : Vector Value n)
     (captures : ∀ p ∈ template.captures, env.close p = capturedEnv.close p)
     (arguments : ∀ i : Fin n, env.close paths[i.val] = values[i.val].toExpr) :
-    Context.interp (GF := GF) env (template.plug paths) = template.interp capturedEnv values := by
-  simp only [Context.interp, ContextTemplate.plug, ContextTemplate.interp, List.map_map, Function.comp_def]
-  apply List.map_congr_left
-  rintro ⟨path, slot⟩ member
-  exact congrArg (slot.entry (GF := GF)) (template_path_close env capturedEnv paths values path
-    (fun q found => captures q (List.mem_filterMap.mpr ⟨(path, slot), member, found⟩)) arguments)
+    Context.interp (GF := GF) env (template.plug paths) = template.interp capturedEnv values :=
+  context_template_close template env capturedEnv paths (values.map Value.toExpr) captures
+    (fun i => by simpa only [Vector.getElem_map] using arguments i)
+
+private theorem template_path_eval {n : Nat} (capture : Expr → Expr) (paths values : Vector Expr n)
+    (path : TemplatePath n) (eval : ∀ i : Fin n, evalPath paths[i.val] = evalPath values[i.val]) :
+    evalPath (path.instantiate capture paths) = evalPath (path.instantiate capture values) := by
+  induction path with
+  | capture p => rfl
+  | argument i => exact eval i
+  | offset path delta ih => simp only [TemplatePath.instantiate, evalPath, ih]
+
+private theorem term_value_eval (v : Value) : evalPath v.toExpr = some v := by
+  cases v <;> exact toValue_toExpr _
+
+private theorem slot_entry_eval {tid : NaInvPoolName} (slot : Slot) {p q : Expr}
+    (eval : evalPath p = evalPath q) :
+    typeCtxEntry (GF := GF) tid (slot.entry p) = typeCtxEntry tid (slot.entry q) := by
+  cases slot <;> simp [Slot.entry, typeCtxEntry, eval]
+
+theorem context_template_eval_interp {n : Nat} (template : ContextTemplate n) (env : Environment)
+    (paths : Vector Expr n) (values : Vector Value n) (tid : NaInvPoolName)
+    (args : ∀ i : Fin n, evalPath (env.close paths[i.val]) = some values[i.val]) :
+    typeCtx tid (Context.interp (GF := GF) env (template.plug paths)) =
+      typeCtx tid (template.interp env values) := by
+  rw [context_template_close template env env paths (paths.map env.close)
+    (fun _ _ => rfl) (fun i => by simp only [Vector.getElem_map])]
+  unfold ContextTemplate.interp
+  induction template with
+  | nil => rfl
+  | cons entry remaining ih =>
+    rcases entry with ⟨path, slot⟩
+    simp only [List.map_cons, typeCtx, ih]
+    rw [slot_entry_eval slot (template_path_eval env.close (paths.map env.close) (values.map Value.toExpr) path
+      (fun i => by simpa only [Vector.getElem_map, term_value_eval] using args i))]
+
+private theorem context_template_eval_incl {n : Nat} (E : ExternalCtx) (L : LocalCtx)
+    (template : ContextTemplate n) (env : Environment) (paths : Vector Expr n) (values : Vector Value n)
+    (args : ∀ i : Fin n, evalPath (env.close paths[i.val]) = some values[i.val]) :
+    TypeCtxIncl E L (Context.interp (GF := GF) env (template.plug paths)) (template.interp env values) := by
+  intro tid q
+  rw [context_template_eval_interp template env paths values tid args]
+  iintro _ _ HL HT
+  imodintro
+  iframe
+
+private theorem jump_argument_interp {scope : List String} {T : OwnedDerivation.Context}
+    (env : Environment) (names : env.names.Perm scope) {p : Expr} (arg : JumpArgument scope T p) :
+    (∃ v : Value, evalPath (env.close p) = some v) ∨
+      (∃ own, .hasty (env.close p) own ∈ Context.interp (GF := GF) env T) := by
+  cases arg with
+  | var bound =>
+    obtain ⟨v, closed⟩ := close_var_value env _ (names.mem_iff.mpr bound)
+    exact Or.inl ⟨v, by rw [closed]; exact term_value_eval v⟩
+  | value v => exact Or.inl ⟨v, by rw [close_value]; exact term_value_eval v⟩
+  | @offset base delta slot _ member hasty =>
+    apply Or.inr
+    refine ⟨slot.own, ?_⟩
+    have interp := List.mem_map_of_mem (f := fun a : Expr × Slot => a.2.entry (GF := GF) (env.close a.1)) member
+    change slot.entry (GF := GF) (env.close _) ∈ Context.interp env T at interp
+    rw [slot_entry_hasty slot _ hasty] at interp
+    exact interp
 
 private theorem template_path_rename {n : Nat} (left right : Expr → Expr) (args : Vector Expr n)
     (path : TemplatePath n) (captures : ∀ p, path.captured = some p → left p = right p) :
@@ -3555,15 +3638,18 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
         (close_parameter env params args distinct fresh),
         ← instantiate_continuation_norec env label params cont k args closedParam] at typed
       exact typed
-  | @letContRec ret returnL returnTy required L entryL localCont n scope T label cont next params slots labelFresh distinct paramFresh contDeriv nextDeriv contIH nextIH =>
+  | @letContRecWithContract ret returnL returnTy required L entryL localCont n scope T label cont next
+      params contract labelFresh distinct paramFresh capturesBound contDeriv nextDeriv contIH nextIH =>
     rw [close_let_cont env label params.toList cont next names labelFresh paramFresh, ← Vector.toList_map]
     have closedCont : (env.close cont).Closed (Binder.names (.named label :: (params.map Binder.named).toList)) := by
       rw [Vector.toList_map, named_cont_binders]
       exact close_for_params env names (body_closed contDeriv)
-    iapply type_cont E entryL L C (Context.interp env T) (ownedInputs slots) (.named label)
+    let target : LocalTarget := ⟨label, entryL, n, contract⟩
+    iapply type_cont E entryL L C (Context.interp env T) (contract.interp env) (.named label)
       (params.map Binder.named) (env.close cont) (env.close next) closedCont
       (close_for_binder env label names (body_closed nextDeriv)) $$ [] []
-    · exact typed_continuation_tail E L C env (LocalTarget.framed label entryL slots) T next names matching pathsBound labelFresh (by simp [LocalTarget.framed, LocalContract.captures]) (nextIH E available)
+    · exact typed_continuation_tail E L C env target T next names matching pathsBound labelFresh
+        capturesBound (nextIH E available)
     · iintro !> %k %args
       let bindings : Environment := (params.zip args).toList.reverse
       have argNames := extended_argument_names env params args names
@@ -3572,17 +3658,47 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
         rcases List.mem_append.mp (argNames.mem_iff.mp mem) with param | outer
         · exact paramFresh label param List.mem_cons_self
         · exact labelFresh outer
-      have provides := continuations_bind (continuations_extend matching bindings) (LocalTarget.framed label entryL slots) k selfFresh (by simp [LocalTarget.framed, LocalContract.captures])
+      have captured : ∀ p ∈ target.contract.captures, PathBound env.names p :=
+        fun p mem => path_weaken (capturesBound p mem) (fun _ found => names.mem_iff.mpr found)
+      have provides := continuations_bind (continuations_extend matching bindings) target k selfFresh
+        (paths_extend_env env bindings captured)
+      rw [target_entry_extend env bindings target k captured] at provides
       have fresh : ∀ p ∈ params.toList, p ∉ env.names :=
         fun p hp mem => paramFresh p hp (List.mem_cons_of_mem _ (names.mem_iff.mp mem))
       have values (i : Nat) (hi : i < n) :
           (env ++ bindings ++ [(label, k)] : Environment).close (.var params[i]) = args[i].toExpr := by
         rw [close_extend, close_parameter env params args distinct fresh i hi, value_fixed]
-      have typed := contIH E available (ownedEntry entryL slots k :: C) (env ++ bindings ++ [(label, k)])
-        (extended_names (env ++ bindings) label k argNames) provides
-        (argument_paths params slots (fun p hp => List.mem_cons_of_mem _ (List.mem_append_left _ hp)))
-      rw [argument_context_interp _ params slots args values, ← instantiate_continuation env label params cont k args] at typed
+      have paths : ∀ a ∈ contract.bind params, PathBound (label :: (params.toList ++ scope)) a.1 :=
+        fun a mem => path_weaken (contract_paths params contract capturesBound a mem)
+          (fun _ found => List.mem_cons_of_mem _ found)
+      have typed := contIH E available (targetEntry env target k :: C) (env ++ bindings ++ [(label, k)])
+        (extended_names (env ++ bindings) label k argNames) provides paths
+      have input := contract_bind_interp (GF := GF) env (bindings ++ [(label, k)]) params args contract names capturesBound
+        (by rw [← List.append_assoc]; exact values)
+      rw [← List.append_assoc] at input
+      rw [input, ← instantiate_continuation env label params cont k args] at typed
       exact typed
+  | @jumpTemplate ret returnL returnTy required L entryL localCont n scope T label input paths args _ lookup lifetimes take =>
+    let target := LocalTarget.withTemplate label entryL input
+    obtain ⟨k, resolved, _, member⟩ := continuation_member matching (target := target) lookup
+    change env.close (.var label) = k.toExpr at resolved
+    rw [close_app, resolved, ← Vector.toList_map]
+    iapply typed_body_lifetime_incl E lifetimes C
+    apply type_jump_paths E C (targetEntry env target k) (paths.map env.close) ?_ member ?_
+    · intro i
+      change Fin n at i
+      change (∃ v, evalPath (paths.map env.close)[i.val] = some v) ∨
+        (∃ own, .hasty (paths.map env.close)[i.val] own ∈ Context.interp (GF := GF) env T)
+      rw [Vector.getElem_map]
+      exact jump_argument_interp env names (args i)
+    · intro values eval
+      change Vector Value n at values
+      change ∀ i : Fin n, evalPath (paths.map env.close)[i.val] = some values[i.val] at eval
+      have evaluated (i : Fin n) : evalPath (env.close paths[i.val]) = some values[i.val] := by
+        have atIndex : evalPath (paths.map env.close)[i.val] = some values[i.val] := eval i
+        rwa [Vector.getElem_map] at atIndex
+      exact tctx_incl_trans E entryL (context_incl_interp E entryL env available take)
+        (context_template_eval_incl E entryL input env paths values evaluated)
   | @jumpLocal ret returnL returnTy required L entryL localCont n scope T label slots vars bound _ lookup lifetimes take =>
     obtain ⟨k, targetValue, present⟩ := continuation_lookup_interp matching lookup
     obtain ⟨args, values⟩ := close_named_args env vars (fun p mem => names.mem_iff.mpr (bound p mem))
