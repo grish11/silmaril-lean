@@ -63,6 +63,29 @@ This path uses the existing explicit seed that already supplies `len`.
 Run the CPython 3.13.5 controls and the fixed original inputs with
 `python3.13 -I scripts/check-python-sequence-length.py --upstream /path/to/pinned/rigorous`.
 
+The function-aware module checker also accepts tuple or list unpacking
+from closed tuple and list displays. Each level must match its target
+arity. The leaves are exact signed integers, Booleans or None assigned
+to checked module names. The plan uses the existing scalar stores in
+left-to-right target order, including repeated names. The intermediate
+displays have no escaping references. Dynamic RHS operands, starred
+targets and arity mismatches are outside this profile.
+
+A message-free assertion can combine checked comparisons with `and`.
+Each term uses the existing scalar or call assertion. The first false
+term or reached error ends the assertion and skips the rest. The same
+sequence is available in checked protected suites, with their existing
+dispatch and cleanup rules. Live dictionary lookups and named calls
+retain effects reached before the short circuit or error.
+
+Unchanged `testassign2.py`, `testassign3.py` and `testassign4.py` now
+complete in ordinary execution and all three fixed seeded profiles.
+The first two lines of `testdicts1.py` complete using the indexed-read
+conjunction. Its first unsupported statement is direct dictionary
+equality on line 3. The later `dict(x)` conversion is a separate cutoff.
+Run the CPython 3.13.5 comparison and the ordinary/Finite controls with
+`python3.13 -I scripts/check-python-unpack-conjunction.py --upstream /path/to/pinned/rigorous`.
+
 The same integer-result assertion path accepts `ord` with one positional
 text literal containing exactly one Unicode code point. The checker
 certifies the code point, including surrogate code points, before lowering.
