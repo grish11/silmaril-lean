@@ -145,6 +145,12 @@ private def regroupResidual (box : Hypbox) (rhs : Formula) (proof : Appeal) : Ap
   | none, some right => commute rhs right proof
   | _, none => proof
 
+/-- Replace the rewritten literal in an already proved clause. This uses the
+supplied residual at every position, including an obvious rewritten literal. -/
+def CcStep.transportResidual (step : CcStep) (rhs : Term) (related residual : Appeal) : Appeal :=
+  let rhsProof := regroupResidual step.box (literal rhs) residual
+  deriveOriginal step (substituteIff step.box.formula step.term rhs rhsProof related)
+
 private def ccstepWitness (ctx : Context) (step : CcStep) (residual : Option Appeal)
     (forced : List Appeal) : Option Appeal := do
   match step.evidence with
@@ -185,7 +191,7 @@ def RuleAppeal.lower (input : RuleAppeal) (ctx : Context) : Option Appeal := do
 
 /-- The source CCStep checker requires a nonempty list in builder order.
 Its children are ordered by `ccstepPremises`. -/
-def ccstepsAppeal (first : CcStep) (rest : List CcStep) (children : List Appeal) : RuleAppeal :=
+@[expose] def ccstepsAppeal (first : CcStep) (rest : List CcStep) (children : List Appeal) : RuleAppeal :=
   ⟨"RW.CCSTEP-LIST-BLDR", (rest.getLast?.getD first).originalGoal, children,
     .ccsteps (first :: rest)⟩
 
@@ -203,7 +209,7 @@ structure LiteralSubstitutionFacts (ctx : Context) : Prop where
 
 /-- Context facts for a rewrite step, including a local obvious RHS proof
 when the head closes. -/
-def CcStep.rewriteFacts (ctx : Context) (step : CcStep) : Prop :=
+@[expose] def CcStep.rewriteFacts (ctx : Context) (step : CcStep) : Prop :=
   match step.evidence with
   | .rewrite trace =>
     trace.contextFacts ctx ∧ LiteralSubstitutionFacts ctx ∧

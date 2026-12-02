@@ -12,6 +12,17 @@ public section
 
 namespace Silmaril.Milawa.Level8
 
+theorem CcStep.transport_residual {ctx : Context} {step : CcStep} {rhs : Term}
+    {related residual : Level1.Appeal} (arity : ctx.hasArity "IFF" 2 = true)
+    (lhsWF : termAtbl ctx step.term = true) (rhsWF : termAtbl ctx rhs = true)
+    (boxWF : step.box.atbl ctx = true) (facts : LiteralSubstitutionFacts ctx)
+    (relationOK : Level1.level.Accepts ctx related
+      (under step.box.formula (relation true step.term rhs)))
+    (residualOK : Level1.level.Accepts ctx residual (under (clause step.box.left)
+      (Level1.disjoin (literal rhs) (step.box.right.map literal)))) :
+    Level1.level.Accepts ctx (step.transportResidual rhs related residual) step.originalGoal :=
+  Proofs.transport_residual arity lhsWF rhsWF boxWF facts relationOK residualOK
+
 theorem ccstep_contradiction_guard_iff (term : Term) (box : Hypbox) (trace : EqTrace.Tree)
     (ctx : Context) :
     (CcStep.mk term box (.contradiction trace)).guard ctx = true ↔
@@ -192,5 +203,34 @@ theorem compileCcsteps_of_contradiction_head {ctx : Context} {term : Term} {box 
       Level1.level.Accepts ctx proof
         (rest.getLast?.getD ⟨term, box, .contradiction trace⟩).originalGoal :=
   Proofs.compile_ccsteps_of_contradiction_head guard arity facts restFacts checked
+
+theorem ccsteps_ordered_of_guard {ctx : Context} {first : CcStep} {rest : List CcStep}
+    {children : List Level1.Appeal}
+    (guard : (ccstepsAppeal first rest children).sourceGuard ctx = true) :
+    children.map Level1.Appeal.claim = (ccstepPremises first rest).ordered :=
+  Proofs.ccsteps_ordered_of_guard guard
+
+/-- Run the ordered rewrite builder directly from its guard and facts. -/
+theorem candidateCcsteps_of_guard {ctx : Context} {first : CcStep} {rest : List CcStep}
+    {children : List Level1.Appeal}
+    (guard : (ccstepsAppeal first rest children).sourceGuard ctx = true)
+    (arity : TraceArities ctx) (facts : ∀ step ∈ first :: rest, step.rewriteFacts ctx)
+    (checked : Level1.Appeal.checkForest ctx children = true) :
+    ∃ proof, (ccstepsAppeal first rest children).candidate ctx = some proof ∧
+      Level1.level.Accepts ctx proof (rest.getLast?.getD first).originalGoal :=
+  Proofs.candidate_ccsteps_of_guard guard arity facts checked
+
+/-- A contradiction head takes no residual slot. Its checked EqTrace
+witness starts the same ordered fold over the compatible rewrite tail. -/
+theorem candidateCcsteps_of_contradiction_head {ctx : Context} {term : Term} {box : Hypbox}
+    {trace : EqTrace.Tree} {rest : List CcStep} {children : List Level1.Appeal}
+    (guard : (ccstepsAppeal ⟨term, box, .contradiction trace⟩ rest children).sourceGuard ctx = true)
+    (arity : TraceArities ctx) (facts : CcStepContradictionFacts ctx box trace)
+    (restFacts : ∀ step ∈ rest, step.rewriteFacts ctx)
+    (checked : Level1.Appeal.checkForest ctx children = true) :
+    ∃ proof, (ccstepsAppeal ⟨term, box, .contradiction trace⟩ rest children).candidate ctx = some proof ∧
+      Level1.level.Accepts ctx proof
+        (rest.getLast?.getD ⟨term, box, .contradiction trace⟩).originalGoal :=
+  Proofs.candidate_ccsteps_of_contradiction_head guard arity facts restFacts checked
 
 end Silmaril.Milawa.Level8

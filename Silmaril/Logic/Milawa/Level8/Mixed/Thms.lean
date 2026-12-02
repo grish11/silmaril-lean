@@ -3,6 +3,7 @@ module
 public import Silmaril.Logic.Milawa.Level8.Mixed.Defs
 public import Silmaril.Logic.Milawa.Level1.Thms
 import Silmaril.Proofs.Logic.Milawa.Level8.Mixed
+import Silmaril.Proofs.Logic.Milawa.Level8.Mixed.Context
 
 public section
 
@@ -42,6 +43,45 @@ theorem compile_ccsteps_witness {ctx : Context} {defs : List Definition}
     ∃ proof, compileCcsteps (localContext ctx defs) first rest children = some proof ∧
       Level1.level.Accepts ctx proof claim :=
   Proofs.compile_ccsteps_witness ready guard checked
+
+theorem local_accepts_iff {ctx : Context} {defs : List Definition} {proof : Level1.Appeal}
+    {claim : Formula} :
+    Level1.level.Accepts (localContext ctx defs) proof claim ↔ Level1.level.Accepts ctx proof claim :=
+  Proofs.local_accepts_iff
+
+theorem traceArities_of_context {ctx : Context} (ready : Wrapper.SourceContext ctx) :
+    TraceArities ctx :=
+  Proofs.traceArities ready
+
+theorem sourceContext_local {ctx : Context} (ready : Wrapper.SourceContext ctx)
+    (defs : List Definition) : Wrapper.SourceContext (localContext ctx defs) :=
+  Proofs.localSourceContext ready defs
+
+theorem trace_facts_of_guard {ctx : Context} (ready : Wrapper.SourceContext ctx)
+    {trace : Trace} (guard : trace.guard ctx = true) : trace.contextFacts ctx :=
+  Proofs.traceFacts ready trace guard
+
+theorem literal_substitution_facts {ctx : Context} (ready : Wrapper.SourceContext ctx) :
+    LiteralSubstitutionFacts ctx :=
+  Proofs.literalSubstitutionFacts ready
+
+theorem rewrite_facts_of_guard {ctx : Context} (ready : Wrapper.SourceContext ctx)
+    {step : CcStep} {trace : Trace} (evidence : step.evidence = .rewrite trace)
+    (guard : step.guard ctx = true) : step.rewriteFacts ctx :=
+  Proofs.rewriteFacts ready evidence guard
+
+theorem compatible_rewrites {goal : Formula} {steps : List CcStep}
+    (chain : CompatibleFrom goal steps) :
+    ∀ step ∈ steps, ∃ trace, step.evidence = .rewrite trace :=
+  Proofs.compatible_rewrites chain
+
+/-- Check one node with already derived immediate claims. Higher levels can
+supply child derivations from their active dispatcher. -/
+theorem check_step_derives {ctx : Context} {defs : List Definition} (ready : Wrapper.SourceContext ctx)
+    {method : Level1.Method} {claim : Formula} {children : List Formula} {extras : Extras}
+    (guard : sourceStep ctx defs method claim children extras = true)
+    (proved : ∀ f ∈ children, Level1.Derives ctx f) : Level1.Derives ctx claim :=
+  Proofs.check_step_derives ready guard proved
 
 theorem check_tree_derives {ctx : Context} (ready : Wrapper.SourceContext ctx) (defs : List Definition)
     (core : Core) (accepted : checkTree ctx defs core = true) : Level1.Derives ctx core.claim :=
