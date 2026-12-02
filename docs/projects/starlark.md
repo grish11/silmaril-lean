@@ -73,10 +73,10 @@ reassignment, reads before assignment, and precedence of errors.
 ## Coverage obligations
 
 C3 remains open while these pinned-spec obligations remain. The UTF-8
-frontend handles root list and dictionary comprehensions in name assignments
-and function returns. It reuses the checked lexical and execution rules.
-Nested operand positions, defaults and non-name generator leaves remain
-separate grammar and elaboration work.
+frontend handles recursively placed list and dictionary comprehensions in
+name assignments and function returns through the checked lexical and
+execution rules. Comprehension-bearing operators, spreads, defaults,
+additional statement positions and non-name generator leaves remain open.
 [Comprehension source scope](starlark-frontend.md#list-and-dictionary-comprehensions)
 
 | Area | Remaining work under the pinned spec |

@@ -61,47 +61,43 @@ theorem lowerApplication_parts {span : Span} {callee : CallOperand}
 
 open Functions.Lowering
 
-/-- A located root comprehension assignment, after lowering and checked lexical
+/-- A placed expression in a name assignment, after lowering and checked lexical
 elaboration, agrees with the existing comprehension denotation on the full command outcome. -/
-theorem moduleComprehension_agrees (span root : Span) (name : String)
-    (head : ComprehensionHead CallOperand) (target : TargetPattern) (iterable : CallOperand)
-    (clauses : List (ComprehensionClause CallOperand))
+theorem modulePlacement_agrees (span : Span) (name : String) (operand : CallOperand)
     (rhs : Modules.Resolve.CompExpr) (applications : List ApplicationSpans)
-    (lowered : lowerComprehension head target iterable clauses = .ok (rhs, applications))
+    (lowered : lowerPlacement operand = .ok (.inr rhs, applications))
     (block : Modules.Resolve.BlockContext) (initial final : Functions.Program)
     (value : Functions.Comprehensions.Expression) (reads : List Binding)
     (resolved : Modules.Resolve.elaborateAssignmentRhs block.reads rhs initial = .ok ((value, reads), final))
     (host : Modules.Catalog) (state : Lists.State) (out : Modules.Result Unit) :
     let normalized := Modules.Resolve.Command.assignCompExpr name rhs
     let command := Modules.Command.exec (.assignCompExpr name value)
-    lowerCommand ⟨span, .assignCall name (.comprehension root head target iterable clauses)⟩ =
+    lowerCommand ⟨span, .assignCall name operand⟩ =
         .ok (some ⟨span, normalized, applications⟩) ∧
       Modules.Resolve.elaborateCommand block normalized initial = .ok (command, final) ∧
       (Modules.Executes final host state command out ↔
         Modules.afterCode (Functions.denoteBody final (List.range final.size) (value.body (Modules.globalSlot name))
           state) = out) :=
-  ⟨by rw [lowerCommand_assignComprehension, lowered]; rfl,
+  ⟨lowerCommand_assignPlacement _ _ _ _ _ lowered,
     Modules.Resolve.elaborateCommand_assignCompExpr _ _ _ _ _ _ _ resolved,
     Modules.executes_iff_runCommand _ _ _ _ _⟩
 
-/-- After checked elaboration, a comprehension at a function return has the
+/-- After checked elaboration, a recursively placed function return has the
 exact operational and denotational outcome of the existing return code. -/
-theorem returnComprehension_agrees (span root : Span)
-    (head : ComprehensionHead CallOperand) (target : TargetPattern) (iterable : CallOperand)
-    (clauses : List (ComprehensionClause CallOperand))
+theorem returnPlacement_agrees (span : Span) (operand : CallOperand)
     (rhs : Modules.Resolve.CompExpr) (applications : List ApplicationSpans)
-    (lowered : lowerComprehension head target iterable clauses = .ok (rhs, applications))
+    (lowered : lowerPlacement operand = .ok (.inr rhs, applications))
     (block : Modules.Resolve.BlockContext) (initial final : Functions.Program)
     (value : Functions.Comprehensions.Expression) (reads : List Binding)
     (resolved : Modules.Resolve.elaborateAssignmentRhs block.reads rhs initial = .ok ((value, reads), final))
     (available : List Functions.DeclarationId) (state : Lists.State) (out : Lists.Outcome Lists.Iteration.Flow) :
     let normalized := Modules.Resolve.Statement.retCompExpr rhs
     let code := value.returnCode Functions.Comprehensions.directStages
-    lowerBodyStmt span (.returnCall (.comprehension root head target iterable clauses)) =
+    lowerBodyStmt span (.returnCall operand) =
         .ok ⟨normalized, applications⟩ ∧
       Modules.Resolve.compileBody block normalized initial = .ok (⟨code, reads⟩, final) ∧
       (Functions.Exec final available state code out ↔ Functions.denoteBody final available code state = out) :=
-  ⟨by rw [lowerBodyStmt_returnComprehension, lowered]; rfl,
+  ⟨lowerBodyStmt_returnPlacement _ _ _ _ lowered,
     Modules.Resolve.compileBody_retCompExpr _ _ _ _ _ _ resolved,
     Functions.exec_iff_denoteBody _ _ _ _ _⟩
 

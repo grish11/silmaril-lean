@@ -32,6 +32,7 @@ def LocatedCommand.application (command : LocatedCommand) : Option ApplicationSp
   match command.command with
   | .assign _ (.list _) | .eval (.list _) | .assign _ (.tuple _) | .eval (.tuple _)
   | .assign _ (.dict _) | .eval (.dict _) | .assign _ (.index ..) | .eval (.index ..) => none
+  | .assignCompExpr _ (.call ..) => command.applications.head?
   | .assignCompExpr .. => none
   | .assign _ (.slice ..) | .eval (.slice ..) => none
   | .assign _ (.compare ..) | .eval (.compare ..) | .assign _ (.negate _) | .eval (.negate _) => none
@@ -353,6 +354,120 @@ def lowerComprehension (head : ComprehensionHead CallOperand) (target : TargetPa
     return (.dict ⟨lowerTarget target, first.expression, rest⟩,
       key.applications ++ value.applications ++ first.applications ++ applications)
 
+abbrev LoweredPlacement :=
+  (Functions.Lowering.Resolve.SourceExpr ⊕ Modules.Resolve.CompExpr) × List ApplicationSpans
+
+private def placedExpr (operand : LoweredPlacement) : Modules.Resolve.CompExpr :=
+  operand.1.elim .plain id
+
+private def placedTail {Yield : Type} (yielded : Yield) :
+    List (ComprehensionClause LoweredPlacement) →
+      Modules.Resolve.CompTail Yield Modules.Resolve.CompExpr × List ApplicationSpans
+  | [] => (.yield yielded, [])
+  | .forIn target iterable :: clauses =>
+    let (rest, applications) := placedTail yielded clauses
+    (.forIn (lowerTarget target) (placedExpr iterable) rest, iterable.2 ++ applications)
+  | .filter test :: clauses =>
+    let (rest, applications) := placedTail yielded clauses
+    (.filter (placedExpr test) rest, test.2 ++ applications)
+
+/-- Lower an operand using the ordinary path where possible. A nested comprehension
+selects the checked placement grammar for its ancestors and preserves ordinary sibling subtrees. -/
+def lowerPlacement : CallOperand → Except Diagnostic LoweredPlacement
+  | .group _ body => lowerPlacement body
+  | operand => do
+    let error ← match lowerOperand operand with
+      | .ok value => return (.inl value.expression, value.applications)
+      | .error error => pure error
+    unless error.kind == .unsupported .comprehensionPosition do throw error
+    match operand with
+    | .comprehension _ head target iterable clauses => do
+      let error ← match lowerComprehension head target iterable clauses with
+        | .ok (expr, applications) => return (.inr expr, applications)
+        | .error error => pure error
+      unless error.kind == .unsupported .comprehensionPosition do throw error
+      let head : ComprehensionHead LoweredPlacement ← match head with
+        | .list element => pure (.list (← lowerPlacement element))
+        | .dict key value => pure (.dict (← lowerPlacement key) (← lowerPlacement value))
+      let first ← lowerPlacement iterable
+      let clauses : List (ComprehensionClause LoweredPlacement) ← clauses.attach.mapM fun ⟨clause, member⟩ => do
+        have smaller := List.sizeOf_lt_of_mem member
+        match shape : clause with
+        | .forIn target iterable =>
+          have : sizeOf (ComprehensionClause.forIn target iterable) < sizeOf clauses := by
+            simpa only [shape] using smaller
+          return .forIn target (← lowerPlacement iterable)
+        | .filter test =>
+          have : sizeOf (ComprehensionClause.filter test) < sizeOf clauses := by
+            simpa only [shape] using smaller
+          return .filter (← lowerPlacement test)
+      match head with
+      | .list element =>
+        let (rest, applications) := placedTail (placedExpr element) clauses
+        return (.inr (.listComprehension (lowerTarget target) (placedExpr first) rest),
+          element.2 ++ first.2 ++ applications)
+      | .dict key value =>
+        let (rest, applications) := placedTail (placedExpr key, placedExpr value) clauses
+        return (.inr (.dictComprehension (lowerTarget target) (placedExpr first) rest),
+          key.2 ++ value.2 ++ first.2 ++ applications)
+    | .list _ elements | .tuple _ elements =>
+      let values ← elements.attach.mapM fun ⟨element, member⟩ => do
+        have := List.sizeOf_lt_of_mem member
+        lowerPlacement element
+      let display := match operand with
+        | .tuple .. => Modules.Resolve.CompExpr.tupleDisplay
+        | _ => Modules.Resolve.CompExpr.listDisplay
+      return (.inr (display (values.map placedExpr)), values.flatMap Prod.snd)
+    | .dict _ entries =>
+      let pairs ← entries.attach.mapM fun ⟨(key, value), member⟩ => do
+        have := List.sizeOf_lt_of_mem member
+        return (← lowerPlacement key, ← lowerPlacement value)
+      return (.inr (.dictDisplay (pairs.map fun (key, value) => (placedExpr key, placedExpr value))),
+        pairs.flatMap fun (key, value) => key.2 ++ value.2)
+    | .index _ receiver subscript =>
+      let receiver ← lowerPlacement receiver
+      let subscript ← lowerPlacement subscript
+      return (.inr (.index (placedExpr receiver) (placedExpr subscript)), receiver.2 ++ subscript.2)
+    | .slice _ receiver start stop stride =>
+      let receiver ← lowerPlacement receiver
+      let start ← start.mapM lowerPlacement
+      let stop ← stop.mapM lowerPlacement
+      let stride ← stride.mapM lowerPlacement
+      return (.inr (.slice (placedExpr receiver) (start.map placedExpr) (stop.map placedExpr) (stride.map placedExpr)),
+        receiver.2 ++ (start.toList ++ stop.toList ++ stride.toList).flatMap Prod.snd)
+    | .logical _ op left right =>
+      let lhs ← lowerPlacement left
+      let rhs ← lowerPlacement right
+      return (.inr (.logical op (placedExpr lhs) (placedExpr rhs)), lhs.2 ++ rhs.2)
+    | .conditional _ test yes no =>
+      let yes ← lowerPlacement yes
+      let test ← lowerPlacement test
+      let no ← lowerPlacement no
+      return (.inr (.branch (placedExpr test) (placedExpr yes) (placedExpr no)), yes.2 ++ test.2 ++ no.2)
+    | .call span callee arguments =>
+      unless arguments.star.isNone && arguments.starStar.isNone do throw error
+      let root : ApplicationSpans := ⟨span, callee.span, LocatedCallArguments.spans arguments⟩
+      let callable ← lowerPlacement callee
+      let positional ← arguments.positional.attach.mapM fun ⟨argument, member⟩ => do
+        have := List.sizeOf_lt_of_mem member
+        have : sizeOf argument < sizeOf arguments := by cases arguments; simp_all <;> omega
+        lowerPlacement argument
+      let named ← arguments.named.attach.mapM fun ⟨argument, member⟩ => do
+        have := List.sizeOf_lt_of_mem member
+        have : sizeOf argument.value < sizeOf arguments := by cases arguments; cases argument; simp_all <;> omega
+        return (argument.name, ← lowerPlacement argument.value)
+      return (.inr (.call (placedExpr callable) (positional.map placedExpr)
+        (named.map fun (name, argument) => (name, placedExpr argument)) none none),
+        root :: (callable.2 ++ positional.flatMap Prod.snd ++ named.flatMap (·.2.2)))
+    | _ => throw error
+termination_by operand => sizeOf operand
+decreasing_by all_goals (simp_all <;> omega)
+
+/-- Parentheses are transparent to comprehension placement. -/
+theorem lowerPlacement_group (span : Span) (operand : CallOperand) :
+    lowerPlacement (.group span operand) = lowerPlacement operand :=
+  lowerPlacement.eq_1 span operand
+
 /-- A normalized function statement or suite and its ordered applications. -/
 structure LoweredBody where
   statement : Modules.Resolve.Statement
@@ -364,14 +479,10 @@ structure LoweredBody where
   | last :: preceding => preceding.foldl (fun rest first => .seq first.statement rest) last.statement
 
 private def lowerBodyValue (plain : Functions.Lowering.Resolve.SourceExpr → Modules.Resolve.Statement)
-    (comprehension : Modules.Resolve.CompExpr → Modules.Resolve.Statement) :
-    CallOperand → Except Diagnostic LoweredBody
-  | .comprehension _ head pattern iterable clauses => do
-    let (comp, applications) ← lowerComprehension head pattern iterable clauses
-    return ⟨comprehension comp, applications⟩
-  | value => do
-    let lowered ← lowerOperand value
-    return ⟨plain lowered.expression, lowered.applications⟩
+    (comprehension : Modules.Resolve.CompExpr → Modules.Resolve.Statement)
+    (value : CallOperand) : Except Diagnostic LoweredBody := do
+  let (expression, applications) ← lowerPlacement value
+  return ⟨expression.elim plain comprehension, applications⟩
 
 def lowerBodyStmt (span : Span) (source : FunctionStmt) : Except Diagnostic LoweredBody := do
   match source with
@@ -426,23 +537,21 @@ def lowerBodyStmt (span : Span) (source : FunctionStmt) : Except Diagnostic Lowe
 termination_by sizeOf source
 decreasing_by all_goals (simp_all <;> omega)
 
-/-- A comprehension at a lexical assignment root uses the normalized comprehension path. -/
-theorem lowerBodyStmt_assignComprehension (span root : Span) (name : String)
-    (head : ComprehensionHead CallOperand) (target : TargetPattern)
-    (iterable : CallOperand) (clauses : List (ComprehensionClause CallOperand)) :
-    lowerBodyStmt span (.assignCall name (.comprehension root head target iterable clauses)) = (do
-      let (comp, applications) ← lowerComprehension head target iterable clauses
-      return ⟨.assignCompExpr name comp, applications⟩) := by
-  rw [lowerBodyStmt.eq_3, lowerBodyValue]
+/-- A local assignment consumes recursive expression placement. -/
+theorem lowerBodyStmt_assignPlacement (span : Span) (value : CallOperand) (name : String)
+    (rhs : Modules.Resolve.CompExpr) (applications : List ApplicationSpans)
+    (lowered : lowerPlacement value = .ok (.inr rhs, applications)) :
+    lowerBodyStmt span (.assignCall name value) = .ok ⟨.assignCompExpr name rhs, applications⟩ := by
+  rw [lowerBodyStmt.eq_3, lowerBodyValue, lowered]
+  rfl
 
-/-- A comprehension at a return root uses the normalized comprehension path. -/
-theorem lowerBodyStmt_returnComprehension (span root : Span)
-    (head : ComprehensionHead CallOperand) (target : TargetPattern)
-    (iterable : CallOperand) (clauses : List (ComprehensionClause CallOperand)) :
-    lowerBodyStmt span (.returnCall (.comprehension root head target iterable clauses)) = (do
-      let (comp, applications) ← lowerComprehension head target iterable clauses
-      return ⟨.retCompExpr comp, applications⟩) := by
-  rw [lowerBodyStmt.eq_2, lowerBodyValue]
+/-- A return consumes the same recursive expression placement. -/
+theorem lowerBodyStmt_returnPlacement (span : Span) (value : CallOperand)
+    (rhs : Modules.Resolve.CompExpr) (applications : List ApplicationSpans)
+    (lowered : lowerPlacement value = .ok (.inr rhs, applications)) :
+    lowerBodyStmt span (.returnCall value) = .ok ⟨.retCompExpr rhs, applications⟩ := by
+  rw [lowerBodyStmt.eq_2, lowerBodyValue, lowered]
+  rfl
 
 /-- Normalize augmented indexed assignment with one copy of each operand. -/
 theorem lowerBodyStmt_augmentIndex (span : Span) (op : AugmentedOp) (receiver subscript value : CallOperand) :
@@ -524,13 +633,8 @@ def lowerCommand (source : LocatedFileCommand) :
     return some ⟨source.span, command, applications⟩
   | .assignDisplay target display => return located (.assign target (← lowerDisplay display))
   | .assignCall target value =>
-    match value with
-    | .comprehension _ head pattern iterable clauses =>
-      let (comp, applications) ← lowerComprehension head pattern iterable clauses
-      return some ⟨source.span, .assignCompExpr target comp, applications⟩
-    | _ =>
-      let call ← lowerOperand value
-      return some ⟨source.span, .assign target call.expression, call.applications⟩
+    let (expression, applications) ← lowerPlacement value
+    return some ⟨source.span, expression.elim (.assign target) (.assignCompExpr target), applications⟩
   | .evalCall value =>
     let call ← lowerOperand value
     return some ⟨source.span, .eval call.expression, call.applications⟩
@@ -552,14 +656,12 @@ def lowerCommand (source : LocatedFileCommand) :
     return some ⟨source.span, .augmentIndex op receiver.expression subscript.expression rhs.expression,
       receiver.applications ++ subscript.applications ++ rhs.applications⟩
 
-/-- A comprehension at a module assignment root uses the checked comprehension command. -/
-theorem lowerCommand_assignComprehension (span root : Span) (name : String)
-    (head : ComprehensionHead CallOperand) (target : TargetPattern)
-    (iterable : CallOperand) (clauses : List (ComprehensionClause CallOperand)) :
-    lowerCommand ⟨span, .assignCall name (.comprehension root head target iterable clauses)⟩ = (do
-      let (comp, applications) ← lowerComprehension head target iterable clauses
-      return some ⟨span, .assignCompExpr name comp, applications⟩) := by
-  rw [lowerCommand]
+/-- A name assignment with a placed expression selects the checked comprehension command. -/
+theorem lowerCommand_assignPlacement (span : Span) (name : String) (value : CallOperand)
+    (rhs : Modules.Resolve.CompExpr) (applications : List ApplicationSpans)
+    (lowered : lowerPlacement value = .ok (.inr rhs, applications)) :
+    lowerCommand ⟨span, .assignCall name value⟩ = .ok (some ⟨span, .assignCompExpr name rhs, applications⟩) := by
+  simp [lowerCommand, lowered, bind, Except.bind, pure, Except.pure]
 
 /-- Module pattern assignment keeps the RHS applications in order. -/
 theorem lowerCommand_assignTarget (span : Span) (target : TargetPattern) (value : CallOperand) :
