@@ -65,30 +65,31 @@ lists). The heartbeat counts are deterministic.
 | hash 8192 B | `hashSwar` | 3 385 | 22 454 |
 | (input list only) | `(input n).length = n`, n = 1024 / 4096 / 8192 | 51 / 266 / 567 | 679 / 2 713 / 5 424 |
 
-`rfl` gives the same picture (within 20 %; see the TSV). Interpreted `#eval` for one compression: spec
+`rfl` gives the same picture (within 30 %; see the TSV). Interpreted `#eval` for one compression: spec
 1.47 ms, `compressNat` 0.125 ms, `Scalar` 0.143 ms, `ScalarPrim` 0.167 ms; for one chunk: spec
 24.0 ms, `chunkCVSwar` 2.54 ms, `chunkOutputNat` 1.95 ms; for a 4 KiB hash: spec 101 ms,
 `hashSwar` 11.5 ms.
 
 ## Reading
 
-* **Single compression.** `compressNat` is ~290× cheaper than `compress32` for the kernel
-  (heartbeats 3734k → 14k; time 405 → 1.4 ms). Of the techniques, naming the `Nat` primitives
-  instead of going through `+`/`&&&` instances gives ~2.7× (Scalar → ScalarPrim, SwarInst → library),
+* **Single compression.** `compressNat` is ~270× cheaper than `compress32` for the kernel in
+  heartbeats (3734k → 14k) and ~290× in time (405 → 1.4 ms). Of the techniques, naming the `Nat` primitives
+  instead of going through `+`/`&&&` instances gives 2.7–3.1× in heartbeats (Scalar → ScalarPrim,
+  SwarInst → library),
   and the four-lane rows give ~2.4× over one word at a time (ScalarPrim → library).
 * **Boundary costs.** The `O256` boundary is nearly free (1.6 vs 1.4 ms). The drop-in
-  `compressSwar : Input → CV` costs 7–8× the compression because the `Vector` fields of `Input`
+  `compressSwar : Input → CV` costs 6–8× the compression because the `Vector` fields of `Input`
   must be read and rebuilt. Through `hashFold compressSwar`, the specification's own
-  `paddedBlock` and `chunkInput` dominate, and the gain over the spec is only 2.4–2.7×. The
+  `paddedBlock` and `chunkInput` dominate, and the gain over the spec is only 2.3–2.7×. The
   `O256`/`Nat` views (`chunkCVSwar`, `parentCVSwar`, `hashSwar`) avoid those.
 * **Sustained / page-like.** Data representation matters more than compression after the
   switch. A chunk from a `KBytes` leaf (`chunkOutputNat`, 1.3 ms per compression) is 3.4×
   cheaper than the same chunk from a `List UInt8` (`chunkCVSwar`; converting 1024 list bytes
   with `leVal` costs more than 16 compressions), and ~660× cheaper than the spec. A 4 KiB page
   from four leaves costs 105 ms vs 70 s for the spec. For `hashSwar` on lists, building the
-  input list alone is 17–25 % of the total.
+  input list alone is 17–24 % of the total.
 * **Several chunks per operation (`Many`, not adopted).** Holding four lanes per chunk for `k`
   chunks in one `Nat` cuts time 1.3× for a 4-chunk page and 2.4× for 16 chunks, but heartbeats
-  only by 0–16 %: transposing the message words across chunks costs about as much as the
+  rise 23 % for 4 chunks and fall only 16 % for 16: transposing the message words across chunks costs about as much as the
   compressions it shares. It is unproved and stays a benchmark candidate.
 * `#reduce` is not measured: it runs the elaborator's reducer, not the kernel.
