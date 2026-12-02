@@ -133,6 +133,28 @@ theorem continuation_context_interp {returnTy : FunctionArgument} {returnL : Loc
     ∃ D : ContCtx GF, ContinuationsInterp returnL ret env required D returnTy ∧ D ⊆ C :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.continuation_context_interp matching incl
 
+/-- Interpret syntactic layout subtyping in both packed ownership and sharing. -/
+theorem layout_incl_interp (E : ExternalCtx) (L : LocalCtx) {a b : Layout} (sub : LayoutIncl a b) :
+    Packed.subtype E L (a.interp (GF := GF)) b.interp :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.layout_incl_interp E L sub
+
+/-- Interpret a slot conversion at the same path. -/
+theorem slot_incl_interp (E : ExternalCtx) (L : LocalCtx) (p : Expr) {required : ExternalCtx}
+    (available : required ⊆ E) {source target : Slot} (sub : ContinuationSlotIncl L required source target) :
+    TypeCtxIncl E L [source.entry (GF := GF) p] [target.entry p] :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.slot_incl_interp E L p available sub
+
+/-- Interpret ordered context inclusion using the current local lifetime context. -/
+theorem context_incl_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment) {required : ExternalCtx}
+    (available : required ⊆ E) {T U : Context} (incl : ContextIncl L required T U) :
+    TypeCtxIncl E L (Context.interp (GF := GF) env T) (Context.interp env U) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.context_incl_interp E L env available incl
+
+/-- Inclusion preserves the scope of all output paths. -/
+theorem context_incl_bound {scope L E T U} (incl : ContextIncl L E T U)
+    (bound : ∀ a ∈ T, PathBound scope a.1) : ∀ a ∈ U, PathBound scope a.1 :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.context_incl_bound incl bound
+
 /-- Interpret the contravariant slot witnesses on the same argument vector. -/
 theorem continuation_inputs_interp (E : ExternalCtx) (L : LocalCtx) {n : Nat}
     {required : ExternalCtx} (available : required ⊆ E) {offered expected : Vector Slot n}

@@ -395,20 +395,64 @@ def LocalTargets.Lookup (K : LocalTargets) (name : String) (entryL : LocalCtx)
 def LocalTargets.Incl (available required : LocalTargets) : Prop :=
   required ⊆ available
 
-/-- An offered caller slot can satisfy the continuation's expected slot
-at the same argument path. Packing unit uses the frozen product equivalence. -/
+/-!
+Supported instances of the [published type and context rules](https://plv.mpi-sws.org/rustbelt/popl18/appendix.pdf#page=10).
+The semantic rules are frozen in
+[type.v](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L520-634)
+and [type_context.v](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L165-223).
+-/
+
+mutual
+  /-- Subtyping of represented layouts. Aggregate witnesses match fields
+  or variants in order. Unit insertion is the frozen product unit law. -/
+  inductive LayoutIncl : Layout → Layout → Prop where
+    | refl (ty : Layout) : LayoutIncl ty ty
+    | trans {a b c} : LayoutIncl a b → LayoutIncl b c → LayoutIncl a c
+    | product {source target} : LayoutsIncl source target → LayoutIncl (.product source) (.product target)
+    | sum {source target} : LayoutsIncl source target → LayoutIncl (.sum source) (.sum target)
+    | packUnit (ty : Layout) : LayoutIncl ty (.product [.unit, ty])
+    | unpackUnit (ty : Layout) : LayoutIncl (.product [.unit, ty]) ty
+
+  /-- One layout inclusion at each position of an aggregate. -/
+  inductive LayoutsIncl : List Layout → List Layout → Prop where
+    | nil : LayoutsIncl [] []
+    | cons {a b source target} : LayoutIncl a b → LayoutsIncl source target →
+        LayoutsIncl (a :: source) (b :: target)
+end
+
+/-- Mutual syntactic inclusion, the published pointee premise for a unique reference. -/
+abbrev LayoutEq (a b : Layout) : Prop := LayoutIncl a b ∧ LayoutIncl b a
+
+/-- Inclusion of slots at a fixed path. The same witnesses are used in
+ordinary type contexts and contravariant continuation contracts. -/
 inductive ContinuationSlotIncl (L : LocalCtx) (E : ExternalCtx) : Slot → Slot → Prop where
   | refl (slot : Slot) : ContinuationSlotIncl L E slot slot
+  | trans {source middle target} : ContinuationSlotIncl L E source middle →
+      ContinuationSlotIncl L E middle target → ContinuationSlotIncl L E source target
+  | value {source target} (sub : LayoutIncl source target) :
+      ContinuationSlotIncl L E (.value source) (.value target)
+  | whole {source target} (sub : LayoutIncl source target) :
+      ContinuationSlotIncl L E (.whole (.initialized source)) (.whole (.initialized target))
+  | slice (allocation : Nat) {source target} (sub : LayoutIncl source target) :
+      ContinuationSlotIncl L E (.slice allocation (.initialized source))
+        (.slice allocation (.initialized target))
   | packUnit (ty : Layout) :
       ContinuationSlotIncl L E (.whole (.initialized ty))
         (.whole (.initialized (.product [.unit, ty])))
-  /-- A unique input keeps its pointee and may shorten its lifetime. -/
   | unique (ty : Layout) {source target : Lft} (incl : LifetimeInclusion L E target source) :
       ContinuationSlotIncl L E (.unique source ty) (.unique target ty)
-  /-- Shorten a shared input at the same pointee layout. -/
+  | uniqueInvariant {a b : Layout} {source target : Lft}
+      (incl : LifetimeInclusion L E target source) (same : LayoutEq a b) :
+      ContinuationSlotIncl L E (.unique source a) (.unique target b)
+  | boxedUnique {a b : Layout} {source target : Lft}
+      (incl : LifetimeInclusion L E target source) (same : LayoutEq a b) :
+      ContinuationSlotIncl L E (.whole (.unique source a)) (.whole (.unique target b))
   | shared (ty : Layout) {source target : Lft} (incl : LifetimeInclusion L E target source) :
       ContinuationSlotIncl L E (.shared source ty) (.shared target ty)
-  /-- Change the death index of a blocked owner by transporting its death witness back. -/
+  | sharedCovariant {a b : Layout} {source target : Lft}
+      (incl : LifetimeInclusion L E target source) (sub : LayoutIncl a b) :
+      ContinuationSlotIncl L E (.shared source a) (.shared target b)
+  /-- Transport the death witness in the opposite direction to a live reference. -/
   | blockedBox (ty : Layout) {source target : Lft} (incl : LifetimeInclusion L E source target) :
       ContinuationSlotIncl L E (.blockedBox source ty) (.blockedBox target ty)
 
@@ -438,6 +482,35 @@ inductive ProductContext : Context → Context → Prop where
       ProductContext T ((p, owner) :: frame)
   | packUnit {p ty T frame} (take : T.Perm ((p, .whole (.initialized ty)) :: frame)) :
       ProductContext T ((p, .whole (.initialized (.product [.unit, ty]))) :: frame)
+
+/-- Slots that supply the Copy ownership law without opening a borrow. -/
+inductive CopySlot : Slot → Prop where
+  | value (ty : Layout) : CopySlot (.value ty)
+  | shared (κ : Lft) (ty : Layout) : CopySlot (.shared κ ty)
+
+/-- Syntax-only inclusion of ordered type contexts. The rules preserve
+paths unless they compute the published field offsets of a product. -/
+inductive ContextIncl (L : LocalCtx) (E : ExternalCtx) : Context → Context → Prop where
+  | perm {T U} (order : T.Perm U) : ContextIncl L E T U
+  | trans {T U V} : ContextIncl L E T U → ContextIncl L E U V → ContextIncl L E T V
+  | drop (entry : Expr × Slot) : ContextIncl L E [entry] []
+  | frame (suffix : Context) {T U} : ContextIncl L E T U →
+      ContextIncl L E (T ++ suffix) (U ++ suffix)
+  | slot (p : Expr) {source target} : ContinuationSlotIncl L E source target →
+      ContextIncl L E [(p, source)] [(p, target)]
+  | copy (p : Expr) {slot : Slot} : CopySlot slot →
+      ContextIncl L E [(p, slot)] [(p, slot), (p, slot)]
+  | product {T U} : ProductContext T U → ContextIncl L E T U
+  | splitUnique (p : Expr) (κ : Lft) (fields : List Layout) :
+      ContextIncl L E [(p, .unique κ (.product fields))] (productUniqueParts p κ fields 0)
+  | mergeUnique (p : Expr) (κ : Lft) (fields : List Layout) (nonempty : fields ≠ []) :
+      ContextIncl L E (productUniqueParts p κ fields 0) [(p, .unique κ (.product fields))]
+  | borrow (p : Expr) (κ : Lft) (ty : Layout) :
+      ContextIncl L E [(p, .whole (.initialized ty))] [(p, .unique κ ty), (p, .blockedBox κ ty)]
+  | share (p : Expr) (κ : Lft) (ty : Layout) (live : CallLifetime L κ E) :
+      ContextIncl L E [(p, .unique κ ty)] [(p, .shared κ ty)]
+  | reborrow (p : Expr) (ty : Layout) {short long : Lft} (incl : LifetimeInclusion L E short long) :
+      ContextIncl L E [(p, .unique long ty)] [(p, .unique short ty), (p, .blockedUnique short long ty)]
 
 /-- The three linear entries of the split branch of frozen owned case. -/
 def caseParts (p : Expr) (n : Nat) (types : List Layout) (payload : Layout) : Context :=
@@ -626,6 +699,15 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
       Body ret returnL scope T (.letIn .anon (deleteExpr ((Layout.sum variants).width : Int) p) next) localCont current returnTy external
   /-- The contextual instance of F-consequence for checked product changes. -/
   | productContext {ret returnL returnTy external current localCont scope T U e} (changeCtx : ProductContext T U) (tail : Body ret returnL scope U e localCont current returnTy external) :
+      Body ret returnL scope T e localCont current returnTy external
+  /-- [Frozen F-consequence](https://plv.mpi-sws.org/rustbelt/popl18/appendix.pdf#page=11).
+  Type-context conversion runs at the caller's local context, then the tail uses
+  the permuted lifetime context. -/
+  | consequence {ret returnL returnTy external current entryL localCont offered scope T U e}
+      (lifetimes : LocalLifetimeIncl current entryL)
+      (continuations : LocalTargets.Consequence localCont offered external)
+      (resources : ContextIncl current external T U)
+      (tail : Body ret returnL scope U e offered entryL returnTy external) :
       Body ret returnL scope T e localCont current returnTy external
   /-- The continuation-context component of frozen F-consequence. -/
   | contContext {ret returnL returnTy external current localCont required scope T e} (incl : LocalTargets.Incl localCont required)
