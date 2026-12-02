@@ -143,7 +143,7 @@ def lifetimeInstantiationBody : Expr :=
   .app (.var "return") [.var "unit"]
 
 /-- The result repeats the first lifetime index of the two-input signature. -/
-def indexedBorrowSignature : FunctionSignature 2 (LifetimeRef 2) :=
+def indexedBorrowSignature : FunctionSignature 2 (.indexed 2) :=
   ⟨#v[.unique (.bound 0) (.sum [.unit]), .unique (.bound 1) (.sum [.unit])],
     .unique (.bound 0) (.sum [.unit]), []⟩
 
@@ -159,7 +159,7 @@ theorem indexed_borrow_external (left right call : Lifetime.Lft) :
 /-- A fixed lifetime and repeated bound position contribute edges in the
 signature's order, even when the bound indices occur out of order. -/
 theorem mixed_borrow_external (left right fixed call : Lifetime.Lft) :
-    let signature : FunctionSignature 3 (LifetimeRef 2) :=
+    let signature : FunctionSignature 3 (.indexed 2) :=
       ⟨#v[.unique (.bound 1) .unit, .unique (.fixed fixed) .unit, .unique (.bound 0) .unit],
         .unique (.bound 1) .unit, []⟩
     ((FunctionScheme.forLifetimes signature).instantiate #v[left, right]).external call =

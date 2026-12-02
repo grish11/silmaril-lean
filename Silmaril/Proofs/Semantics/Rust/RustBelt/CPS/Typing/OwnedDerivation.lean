@@ -974,60 +974,77 @@ private theorem interp_variant {types : List Layout} {tag : Nat} {ty : Layout}
     | zero => cases Option.some.inj lookup; rfl
     | succ tag => exact ih lookup
 
-private theorem signature_embed_interp {n : Nat} (sig : Signature n Lft Empty) :
-    sig.embed.interp (GF := GF) = sig.interpWith Empty.elim := by
-  have own (a : SignatureArgument Lft Empty) :
-      a.embed.interp (GF := GF) = a.interpWith Empty.elim := by
-    cases a with
-    | owned | unique | core => rfl
-    | callback impossible => nomatch impossible
-  have lifetimes (a : SignatureArgument Lft Empty) : a.embed.lifetimes = a.lifetimes := by
-    cases a with
-    | owned | unique | core => rfl
-    | callback impossible => nomatch impossible
-  have wf (a : SignatureArgument Lft Empty) : a.embed.wfEdges = a.wfEdges := by
-    cases a with
-    | owned | unique | core => rfl
-    | callback impossible => nomatch impossible
-  have args : sig.embed.args.map (SignatureArgument.interp (GF := GF)) =
-      sig.args.map (SignatureArgument.interpWith Empty.elim) := by
-    simp [Signature.embed, Vector.map_map, Function.comp_def, own]
-  have ext : sig.embed.external = sig.external := by
-    funext κ
-    simp only [Signature.embed, Signature.external, Signature.argLifetimes, Signature.argWf,
-      Vector.toList_map, List.flatMap_map, lifetimes, wf]
-  change FunctionParams.mk sig.embed.external (sig.embed.args.map (SignatureArgument.interp (GF := GF)))
-    sig.embed.result.interp = _
-  rw [ext, args, show sig.embed.result = sig.result.embed from rfl, own]
-  rfl
+mutual
+  private theorem signature_type_map_id {α : Type} (ty : SignatureType α) : ty.mapLifetime id = ty := by
+    cases ty with
+    | layout => rfl
+    | owned _ ty | unique _ ty | shared _ ty =>
+      simp only [SignatureType.mapLifetime, id_eq, signature_type_map_id ty]
+    | product fields | sum fields =>
+      simp only [SignatureType.mapLifetime, signature_type_fields_map_id fields]
 
-private theorem signature_embed_instantiate {n m : Nat} (sig : Signature n (LifetimeRef m) Empty)
-    (x : Vector Lft m) :
-    SignatureScheme.instantiate (SignatureScheme.forLifetimes sig.embed) x =
-      (SignatureScheme.instantiate (SignatureScheme.forLifetimes sig) x).embed := by
-  have slot (a : SignatureArgument (LifetimeRef m) Empty) :
-      SignatureArgument.mapLifetime (LifetimeRef.resolve x) a.embed =
-        (SignatureArgument.mapLifetime (LifetimeRef.resolve x) a).embed := by
-    cases a with
-    | owned | unique | core => rfl
-    | callback impossible => nomatch impossible
-  simp [SignatureScheme.instantiate, Signature.embed, Vector.map_map, Function.comp_def, slot]
+  private theorem signature_type_fields_map_id {α : Type} (fields : List (SignatureType α)) :
+      SignatureType.mapFields id fields = fields := by
+    cases fields with
+    | nil => rfl
+    | cons ty rest =>
+      simp only [SignatureType.mapFields, signature_type_map_id ty, signature_type_fields_map_id rest]
+end
+
+private theorem signature_argument_interp_at {binder : SignatureBinder}
+    (resolve : binder.Ref → Lft) (arg : SignatureArgument binder) :
+    arg.interpAt (GF := GF) resolve = (arg.mapLifetime (target := .concrete) resolve).interp := by
+  cases arg <;> rfl
+
+private theorem signature_argument_interp_id (arg : FunctionArgument) :
+    arg.interpAt (GF := GF) id = arg.interp := by
+  cases arg with
+  | owned | unique | callback => rfl
+  | core ty =>
+    simp only [SignatureArgument.interpAt, signature_type_map_id, SignatureArgument.interp]
+
+private theorem signature_arguments_interp {binder : SignatureBinder} {n : Nat}
+    (resolve : binder.Ref → Lft) (args : SignatureArguments binder n) :
+    args.interp (GF := GF) resolve = args.toVector.map (SignatureArgument.interpAt resolve) := by
+  cases args with
+  | nil => simp only [SignatureArguments.interp, SignatureArguments.toVector, Vector.map_empty]
+  | push args arg =>
+    simp only [SignatureArguments.interp, SignatureArguments.toVector, Vector.map_push,
+      signature_arguments_interp resolve args]
+
+theorem callback_interp (scheme : CallbackScheme) :
+    scheme.interp (GF := GF) = packedFunction scheme.toScheme.interp := by
+  cases scheme with
+  | @fixed n args result edges =>
+    rw [CallbackScheme.interp]
+    apply congrArg (fun fp : Unit → FunctionParams GF n => packedFunction fp)
+    funext _
+    change FunctionParams.mk (Signature.mk args.toVector result edges).external (args.interp id)
+      (result.interpAt id) = (Signature.mk args.toVector result edges).interp
+    have interp : SignatureArgument.interpAt (GF := GF) (binder := .concrete) id = SignatureArgument.interp :=
+      funext signature_argument_interp_id
+    rw [signature_arguments_interp, interp, Signature.interp]
+  | @forLifetimes n m args result edges =>
+    rw [CallbackScheme.interp]
+    apply congrArg (fun fp : Vector Lft m → FunctionParams GF n => packedFunction fp)
+    funext selected
+    let resolve := LifetimeRef.resolve selected
+    let sig := (SignatureScheme.forLifetimes (Signature.mk args.toVector result edges)).instantiate selected
+    change FunctionParams.mk sig.external (args.interp resolve) (result.interpAt resolve) = sig.interp
+    have interp : SignatureArgument.interpAt (GF := GF) (binder := .indexed m) resolve =
+        fun arg => (arg.mapLifetime (target := .concrete) resolve).interp :=
+      funext (signature_argument_interp_at (binder := .indexed m) resolve)
+    rw [signature_arguments_interp, interp]
+    simp only [sig, SignatureScheme.instantiate, Signature.interp, Vector.map_map, Function.comp_def, resolve]
 
 theorem callback_own (scheme : CallbackScheme) :
-    (scheme.interp (GF := GF)).own = functionOwnership scheme.2.embed.interp := by
-  obtain ⟨n, scheme⟩ := scheme
-  cases scheme with
-  | fixed sig =>
-    change functionOwnership (fun _ : Unit => sig.interpWith Empty.elim) =
-      functionOwnership (fun _ : Unit => sig.embed.interp)
-    rw [signature_embed_interp]
-  | @forLifetimes m sig =>
-    change functionOwnership (fun x => (SignatureScheme.instantiate (SignatureScheme.forLifetimes sig) x).interpWith Empty.elim) =
-      functionOwnership (fun x => (SignatureScheme.instantiate (SignatureScheme.forLifetimes sig.embed) x).interp)
-    apply congrArg (fun (fp : Vector Lft m → FunctionParams GF n) => functionOwnership fp)
-    funext x
-    exact ((congrArg (Signature.interp (GF := GF)) (signature_embed_instantiate sig x)).trans
-      (signature_embed_interp _)).symm
+    (scheme.interp (GF := GF)).own = functionOwnership scheme.toScheme.interp := by
+  rw [callback_interp]
+  rfl
+
+private theorem callback_width (scheme : CallbackScheme) : (scheme.interp (GF := GF)).size = 1 := by
+  rw [callback_interp]
+  rfl
 
 private theorem boxable_own {slot : Slot} {contents : Contents} (value : Boxable slot contents) :
     slot.own (GF := GF) = contents.own := by
@@ -1055,7 +1072,10 @@ private theorem sized (ty : Contents) : OwnershipHasSize (ty.own (GF := GF)) ty.
     exact ty.interp.property.2.1
   | ownedPointer n ty => exact Shared.OwnedPointer.own_ptr_has_size n ty.width ty.interp.own
   | unique κ ty => exact (Shared.UniqueRef.packedUniqueRef κ (ty.interp (GF := GF))).property.2.1
-  | callback scheme => exact (scheme.interp (GF := GF)).property.2.1
+  | callback scheme =>
+    change OwnershipHasSize (scheme.interp (GF := GF)).own 1
+    rw [← callback_width (GF := GF) scheme]
+    exact (scheme.interp (GF := GF)).property.2.1
 
 private theorem interp_extend (env : Environment) (x : String) (v : Value)
     (T : OwnedDerivation.Context) (scope : List String) (names : env.names.Perm scope)
@@ -1743,27 +1763,78 @@ private theorem argument_data_type_interp {arg : FunctionArgument} {ty : CoreTyp
   | owned | unique | core => cases Option.some.inj data; rfl
   | callback => cases data
 
-private theorem argument_subtype_interp (E : ExternalCtx) (L : LocalCtx) {required : ExternalCtx}
-    (available : required ⊆ E) {a b : FunctionArgument} (sub : ArgumentSubtype L required a b) :
-    subtype E L (a.interp (GF := GF)) b.interp := by
+theorem callback_subtype_arity {L : LocalCtx} {E : ExternalCtx} {source target : CallbackScheme}
+    (sub : ArgumentSubtype L E (.callback source) (.callback target)) : source.arity = target.arity := by
   cases sub with
-  | refl => exact subtype_refl E L _
-  | data source target sub =>
-    rw [argument_data_type_interp source, argument_data_type_interp target]
+  | refl => rfl
+  | data source _ _ => cases source
+  | callback arity _ => exact arity
+
+private theorem packed_function_cast {n m : Nat} (arity : n = m) (scheme : FunctionScheme n) :
+    packedFunction (GF := GF) (arity ▸ scheme : FunctionScheme m).interp = packedFunction scheme.interp := by
+  cases arity
+  rfl
+
+private def ArgumentSound (L : LocalCtx) (required : ExternalCtx) (a b : FunctionArgument) : Prop :=
+  ∀ E, required ⊆ E → subtype (GF := GF) E L a.interp b.interp
+
+private def ArgumentsSound (L : LocalCtx) (required : ExternalCtx) (a b : List FunctionArgument) : Prop :=
+  ∀ E, required ⊆ E → List.Forall₂ (subtype E L)
+    (a.map (SignatureArgument.interp (GF := GF))) (b.map SignatureArgument.interp)
+
+private def FunctionSound (L : LocalCtx) (required : ExternalCtx) {n : Nat}
+    (source target : FunctionScheme n) : Prop :=
+  ∀ E, required ⊆ E → subtype E L
+    (packedFunction (source.interp (GF := GF))) (packedFunction target.interp)
+
+private theorem function_and_argument_sound (L : LocalCtx) :
+    (∀ {E a b}, ArgumentSubtype L E a b → ArgumentSound (GF := GF) L E a b) ∧
+    (∀ {E n} {source target : FunctionScheme n}, FunctionSubtype L E source target →
+      FunctionSound (GF := GF) L E source target) := by
+  have reflexive {required} (ty : FunctionArgument) : ArgumentSound (GF := GF) L required ty ty :=
+    fun E _ => subtype_refl E L _
+  have data {required} {source target : FunctionArgument} {a b : CoreType}
+      (src : source.dataType = some a) (dst : target.dataType = some b) (sub : CoreSubtype L required a b) :
+      ArgumentSound (GF := GF) L required source target := by
+    intro E available
+    rw [argument_data_type_interp src, argument_data_type_interp dst]
     exact core_subtype_interp E L available sub
-
-private theorem argument_subtypes_interp (E : ExternalCtx) (L : LocalCtx) {required : ExternalCtx}
-    (available : required ⊆ E) {as₁ as₂ : List FunctionArgument} (sub : List.Forall₂ (ArgumentSubtype L required) as₁ as₂) :
-    List.Forall₂ (subtype E L) (as₁.map (SignatureArgument.interp (GF := GF))) (as₂.map SignatureArgument.interp) := by
-  induction sub with
-  | nil => exact .nil
-  | cons head _ ih => exact .cons (argument_subtype_interp E L available head) ih
-
-theorem function_subtype_interp (E : ExternalCtx) (L : LocalCtx) {required : ExternalCtx} {n : Nat}
-    (available : required ⊆ E) {source target : FunctionScheme n} (sub : FunctionSubtype L required source target) :
-    subtype E L (packedFunction (source.interp (GF := GF))) (packedFunction target.interp) := by
-  cases sub with
-  | variance selection check =>
+  have callback {required} {source target : CallbackScheme} (arity : source.arity = target.arity)
+      (_ : FunctionSubtype L required (arity ▸ source.toScheme) target.toScheme)
+      (sound : FunctionSound (GF := GF) L required (arity ▸ source.toScheme) target.toScheme) :
+      ArgumentSound (GF := GF) L required (.callback source) (.callback target) := by
+    intro E available
+    change subtype E L (source.interp (GF := GF)) target.interp
+    rw [callback_interp, callback_interp, ← packed_function_cast arity source.toScheme]
+    exact sound E available
+  have empty {required} : ArgumentsSound (GF := GF) L required [] [] :=
+    fun _ _ => .nil
+  have cons {required a b as₁ as₂} (_ : ArgumentSubtype L required a b) (_ : ArgumentSubtypes L required as₁ as₂)
+      (head : ArgumentSound (GF := GF) L required a b) (tail : ArgumentsSound (GF := GF) L required as₁ as₂) :
+      ArgumentsSound (GF := GF) L required (a :: as₁) (b :: as₂) :=
+    fun E available => .cons (head E available) (tail E available)
+  have variance {required n} {source target : FunctionScheme n} (selection : SignatureSelection source target)
+      (constraints : ∀ (chosen : target.Parameter) (call : Lft),
+        let src := source.instantiate (selection.select chosen)
+        CallOutlives L (required ++ (target.instantiate chosen).external call) (src.external call))
+      (_ : ∀ (chosen : target.Parameter) (call : Lft),
+        let src := source.instantiate (selection.select chosen)
+        let dst := target.instantiate chosen
+        ArgumentSubtypes L (required ++ dst.external call) dst.args.toList src.args.toList)
+      (_ : ∀ (chosen : target.Parameter) (call : Lft),
+        let src := source.instantiate (selection.select chosen)
+        let dst := target.instantiate chosen
+        ArgumentSubtype L (required ++ dst.external call) src.result dst.result)
+      (args : ∀ (chosen : target.Parameter) (call : Lft),
+        let src := source.instantiate (selection.select chosen)
+        let dst := target.instantiate chosen
+        ArgumentsSound (GF := GF) L (required ++ dst.external call) dst.args.toList src.args.toList)
+      (result : ∀ (chosen : target.Parameter) (call : Lft),
+        let src := source.instantiate (selection.select chosen)
+        let dst := target.instantiate chosen
+        ArgumentSound (GF := GF) L (required ++ dst.external call) src.result dst.result) :
+      FunctionSound (GF := GF) L required source target := by
+    intro E available
     apply fn_subtype_map E L source.interp target.interp selection.select
     intro x call
     let src := source.instantiate (selection.select x)
@@ -1774,14 +1845,39 @@ theorem function_subtype_interp (E : ExternalCtx) (L : LocalCtx) {required : Ext
       rcases List.mem_append.mp mem with inherited | declared
       · exact List.mem_append_left _ (available inherited)
       · exact List.mem_append_right _ declared
-    obtain ⟨env, args, result⟩ := check x call
     refine ⟨external_sat_of_inclusions EE L (src.external call)
-      (fun edge mem => lifetime_inclusion_interp EE includes (env edge mem)), ?_,
-      argument_subtype_interp EE L includes result⟩
+      (fun edge mem => lifetime_inclusion_interp EE includes (constraints x call edge mem)), ?_,
+      result x call EE includes⟩
     change List.Forall₂ (subtype EE L) (dst.args.map (SignatureArgument.interp (GF := GF))).toList
       (src.args.map SignatureArgument.interp).toList
     rw [Vector.toList_map, Vector.toList_map]
-    exact argument_subtypes_interp EE L includes args
+    exact args x call EE includes
+  have functionRefl {required n} (scheme : FunctionScheme n) : FunctionSound (GF := GF) L required scheme scheme :=
+    fun E _ => subtype_refl E L _
+  have functionTrans {required n} {a b c : FunctionScheme n}
+      (_ : FunctionSubtype L required a b) (_ : FunctionSubtype L required b c)
+      (first : FunctionSound (GF := GF) L required a b) (second : FunctionSound (GF := GF) L required b c) :
+      FunctionSound (GF := GF) L required a c :=
+    fun E available => subtype_trans E L _ _ _ (first E available) (second E available)
+  constructor
+  · exact ArgumentSubtype.rec (motive_1 := fun E a b _ => ArgumentSound (GF := GF) L E a b)
+      (motive_2 := fun E a b _ => ArgumentsSound (GF := GF) L E a b)
+      (motive_3 := fun E _ a b _ => FunctionSound (GF := GF) L E a b)
+      reflexive data callback empty cons variance functionRefl functionTrans
+  · exact FunctionSubtype.rec (motive_1 := fun E a b _ => ArgumentSound (GF := GF) L E a b)
+      (motive_2 := fun E a b _ => ArgumentsSound (GF := GF) L E a b)
+      (motive_3 := fun E _ a b _ => FunctionSound (GF := GF) L E a b)
+      reflexive data callback empty cons variance functionRefl functionTrans
+
+theorem argument_subtype_interp (E : ExternalCtx) (L : LocalCtx) {required : ExternalCtx}
+    (available : required ⊆ E) {a b : FunctionArgument} (sub : ArgumentSubtype L required a b) :
+    subtype E L (a.interp (GF := GF)) b.interp :=
+  (function_and_argument_sound (GF := GF) L).1 sub E available
+
+theorem function_subtype_interp (E : ExternalCtx) (L : LocalCtx) {required : ExternalCtx} {n : Nat}
+    (available : required ⊆ E) {source target : FunctionScheme n} (sub : FunctionSubtype L required source target) :
+    subtype E L (packedFunction (source.interp (GF := GF))) (packedFunction target.interp) :=
+  (function_and_argument_sound (GF := GF) L).2 sub E available
 
 private theorem packed_unique_incl (E : ExternalCtx) {L : LocalCtx} {required : ExternalCtx}
     (available : required ⊆ E) {a b : Layout} {source target : Lft}
@@ -1815,6 +1911,20 @@ theorem slot_incl_interp (E : ExternalCtx) (L : LocalCtx) (p : Expr) {required :
     let dst := packedFunction (target.interp (GF := GF))
     exact subtype_tctx_incl E L p src.own dst.own
       (subtype_ownership E L src dst (function_subtype_interp E L available sub))
+  | @boxedFunction source target sub =>
+    let sourceType : PackedType GF := source.interp
+    let targetType : PackedType GF := target.interp
+    let src := Shared.OwnedPointer.packedBox sourceType
+    let dst := Shared.OwnedPointer.packedBox targetType
+    have incl := argument_subtype_interp (GF := GF) E L available sub
+    change subtype E L sourceType targetType at incl
+    have boxed : subtype E L src dst := Shared.OwnedPointer.box_mono E L sourceType targetType incl
+    have convert := subtype_tctx_incl E L p src.own dst.own (subtype_ownership E L src dst boxed)
+    change TypeCtxIncl E L [.hasty p (Shared.OwnedPointer.packedBox sourceType).own]
+      [.hasty p (Shared.OwnedPointer.packedBox targetType).own] at convert
+    rw [Shared.OwnedPointer.packedBox_own, Shared.OwnedPointer.packedBox_own,
+      callback_width, callback_width] at convert
+    exact convert
   | @value a b sub =>
     exact subtype_tctx_incl E L p a.interp.own b.interp.own
       (subtype_ownership E L a.interp b.interp (layout_incl_interp E L sub))
@@ -1970,10 +2080,13 @@ private theorem packed_box_layout (ty : Layout) :
   rfl
 
 private theorem packed_box_argument (arg : FunctionArgument) :
-    packedBox (arg.interpWith (CallbackScheme.interp (GF := GF))) = (Slot.whole arg.contents).own := by
+    packedBox (arg.interp (GF := GF)) = (Slot.whole arg.contents).own := by
   cases arg with
   | owned ty => exact packed_box_layout ty
-  | unique | callback => rfl
+  | unique => rfl
+  | callback scheme =>
+    change packedBox (GF := GF) scheme.interp = boxOwnership 1 scheme.interp.own
+    rw [packedBox, callback_width]
   | core ty =>
     change packedBox (GF := GF) ty.toCore.interp =
       boxOwnership (Contents.ofCore ty.toCore).width (Contents.ofCore ty.toCore).own
@@ -1982,7 +2095,7 @@ private theorem packed_box_argument (arg : FunctionArgument) :
 private theorem function_inputs_interp {n : Nat} (signature : FunctionSignature n)
     (args : Vector Value n) :
     functionInputs (signature.interp (GF := GF)) args = ownedInputs signature.slots args := by
-  simp only [functionInputs, Signature.interp, Signature.interpWith, Signature.slots, ownedInputs,
+  simp only [functionInputs, Signature.interp, Signature.slots, ownedInputs,
     Vector.toList_zipWith, Vector.toList_map, List.zipWith_map_right]
   simp only [packed_box_argument, Slot.entry]
 
@@ -1990,7 +2103,7 @@ private theorem call_paths_interp {n : Nat} (signature : FunctionSignature n) (e
     (args : Vector String n) :
     callPathInputs (signature.interp (GF := GF)) ((args.toList.map Expr.var).map env.close) =
       Context.interp env (argumentContext args signature.slots) := by
-  simp only [callPathInputs, Signature.interp, Signature.interpWith, Signature.slots, Context.interp,
+  simp only [callPathInputs, Signature.interp, Signature.slots, Context.interp,
     argumentContext, Vector.toList_zipWith, Vector.toList_map, List.map_zipWith,
     List.zipWith_map_left, List.zipWith_map_right]
   simp only [packed_box_argument, Slot.entry]
@@ -2040,27 +2153,29 @@ mutual
         signature_type_requirements_map f ty, signature_fields_requirements_map f fields, List.map_append]
 end
 
-private theorem signature_argument_lifetimes_map {α β C : Type} (f : α → β) (arg : SignatureArgument α C) :
+private theorem signature_argument_lifetimes_map {source target : SignatureBinder} (f : source.Ref → target.Ref)
+    (arg : SignatureArgument source) :
     (arg.mapLifetime f).lifetimes = arg.lifetimes.map f := by
   cases arg with
   | owned | unique | callback => rfl
   | core ty => exact congrArg Prod.fst (signature_type_requirements_map f ty)
 
-private theorem signature_argument_wf_map {α β C : Type} (f : α → β) (arg : SignatureArgument α C) :
+private theorem signature_argument_wf_map {source target : SignatureBinder} (f : source.Ref → target.Ref)
+    (arg : SignatureArgument source) :
     (arg.mapLifetime f).wfEdges = arg.wfEdges.map (fun (κ, target) => (f κ, f target)) := by
   cases arg with
   | owned | unique | callback => rfl
   | core ty => exact congrArg Prod.snd (signature_type_requirements_map f ty)
 
 theorem instantiated_borrow_lifetimes {n m : Nat}
-    (signature : FunctionSignature n (LifetimeRef m)) (selected : Vector Lft m) :
+    (signature : FunctionSignature n (.indexed m)) (selected : Vector Lft m) :
     ((FunctionScheme.forLifetimes signature).instantiate selected).borrowLifetimes =
       signature.borrowLifetimes.map (LifetimeRef.resolve selected) := by
   simp only [SignatureScheme.instantiate, Signature.borrowLifetimes, Signature.argLifetimes,
     Vector.toList_map, List.flatMap_map, List.map_flatMap, List.map_append,
     signature_argument_lifetimes_map]
 
-theorem instantiated_external {n m : Nat} (signature : FunctionSignature n (LifetimeRef m))
+theorem instantiated_external {n m : Nat} (signature : FunctionSignature n (.indexed m))
     (selected : Vector Lft m) (call : Lft) :
     ((FunctionScheme.forLifetimes signature).instantiate selected).external call =
       let resolve := LifetimeRef.resolve selected
@@ -2072,7 +2187,7 @@ theorem instantiated_external {n m : Nat} (signature : FunctionSignature n (Life
     Vector.toList_map, List.flatMap_map, List.map_flatMap, Function.comp_def, signature_argument_lifetimes_map,
     signature_argument_wf_map, List.map_map]
 
-theorem instantiated_result_rejects_mismatch {n m : Nat} {signature : FunctionSignature n (LifetimeRef m)}
+theorem instantiated_result_rejects_mismatch {n m : Nat} {signature : FunctionSignature n (.indexed m)}
     (selected : Vector Lft m) {p : Expr} {i j : Fin m} {ty : Layout}
     (result : signature.result = .unique (.bound i) ty) (different : selected[i] ≠ selected[j]) :
     ¬ Extract p (.whole ((FunctionScheme.forLifetimes signature).instantiate selected).result.contents)
