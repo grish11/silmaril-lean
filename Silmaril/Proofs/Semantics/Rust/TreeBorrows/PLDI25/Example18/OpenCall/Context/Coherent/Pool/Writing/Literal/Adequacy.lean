@@ -7,8 +7,6 @@ import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interle
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Writing.Components
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Writing.Literal.Cursor
 
-public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Defs
-
 public section
 namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Writing.Literal
 
@@ -72,13 +70,6 @@ theorem compatible (policy : Policy m p) (calls : Calls m) (tables : Loop.Tables
   · intro _ _ _ _ effect ⟨permits, a, b, cursor⟩
     exact ⟨Writing.effect_permits permits effect, a, b,
       cursor_frame policy.toSeparate tables.values permits cursor effect⟩
-
-theorem synchronous (policy : Policy m p) (calls : Calls m) (tables : Loop.Tables m p v w) :
-    Example18.OpenCall.Context.Coherent.Pool.Growing.Synchronous (components policy calls tables) := by
-  apply Writing.synchronousWith (caller policy calls) tables
-  intro _ _ b _ _ _ held done
-  obtain ⟨_, atB⟩ := source_result held done
-  exact ⟨.val [], by rw [show b = (.val [] : Source.Expr) from atB]; rfl⟩
 
 theorem related (policy : Policy m p) (calls : Calls m) (tables : Loop.Tables m p v w)
     {a b peerT peerS : Source.Expr} {t s : Sparse.State}

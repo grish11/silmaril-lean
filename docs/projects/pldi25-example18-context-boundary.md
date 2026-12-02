@@ -684,27 +684,38 @@ In `csim_expr_inner` the target-only branch requires an empty spawn
 list. A positive source match relates newly appended expressions
 under the new thread indices and resumes the selected continuations.
 The frozen result clause can finish a source thread after its target
-has returned. The fair-round interface below requires source-live
-coverage at its round boundaries, so it uses a local synchronous-return
-certificate. Finite result matching still allows source-only completion.
+has returned. The frozen weak fairness predicate concerns slots that
+are eventually always enabled. Its safe-pool characterization groups
+steps into nonempty intervals covering the currently active slots.
+The Lean `Fork.Fair.Run.Fair` premise uses that round presentation
+on the actual growing pools and checks coverage at each round's
+starting pool.
 
 The existing `Fork.Family.Spin.Tree` proofs certify finite fork trees,
 including both parent and child continuation plans, with explicit
 footprint splits and a decreasing outstanding-birth count. Their
 physical scheduler uses `physicalRank`, derived from target syntax.
 A coherent component can carry its own natural rank.
-`Fork.Fair.match_indexed_rounds` generalizes the same round
-construction to transport these ranks through successor witnesses.
-The original syntax-ranked theorem specializes it with the same
-reachable physical source-safety premise. If a source round omits
-an old source-live slot, the local coverage condition gives a
-target selection and the slot's rank strictly decreases. An entirely
-empty source match cannot grow the pool and strictly decreases the
-sum over its current slots. Births always consume a real source
-selection. At a round boundary the owed selections are for the slots
-active at that boundary. Thus a newborn still active at the next
-boundary gets an obligation there, even if it already took a step
-during the birth round.
+`Fork.Fair.match_completing_rounds` advances through the actual
+target rounds and discharges the finite set of source slots active
+at each source boundary. If an owed slot is target-live, target
+fairness gives a selection. A matched round that omits this source
+slot preserves its exact expression and strictly decreases its
+rank. Foreign selections and births leave the rank unchanged in the
+coherent adapter. If the target has returned, the selected slot's
+local finish gives a positive no-fork source replay. The source
+world and other slots are transported through its effect, and the
+target boundary stays fixed during this replay. An entirely empty
+source match cannot grow the pool and strictly decreases the sum
+over its current slots. Each source round covers a nonempty
+interval of target rounds. The segment witnesses place source-only
+finishes at the target boundaries where their return was observed.
+A newborn still active at the next source boundary is owed a
+selection there, even if it already took a step in the birth
+round. `match_indexed_rounds` specializes the same construction to
+the original exact schedule alignment when finishes are disabled.
+The existing syntax-ranked clients retain reachable physical
+source safety.
 
 `Coherent.Pool.Growing.At` reuses the ordinary coherent component and
 its effect. A pending peer certifies the post-fork parent at its old
@@ -714,10 +725,22 @@ fork inversion registers the child at the pre-birth pool length on
 each side, consumes the pending certificate, and changes none of the
 old ranks, including the parent's. `Growing.selected` matches
 every actual growing selection from this relation. The finite result
-and safety theorems use the original pools. `Growing.match_rounds`
-uses the indexed scheduler with a trivial source guard because the
-local certificates already construct physical replay. It takes an
-actual fair target run and derives source fairness.
+and safety theorems use the original pools. `Growing.finish`
+replays the coherent component's certified source-only suffix at
+the actual selected index. It records the resulting observation
+and transports every other slot and deferred child certificate
+at its original rank. `Growing.match_rounds` uses the completing
+scheduler with a trivial source guard because the local
+certificates already construct physical replay. It takes an
+actual fair target run and derives source fairness without a
+synchronous-return premise. The checked asynchronous client uses
+the installed recursive loop with a real target-only administrative
+step. A paired fork appends slot two as a target result and a live
+source child. No subsequent target round selects slot two. The
+derived fair source execution selects that child in its first
+round from the birth boundary and returns `47` there. The
+infinite fair transfer also starts before the fork.
+[Delayed return client](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Checks.lean)
 
 `Growing.Literal.literal_adequacy` lifts the literal Example 18 caller
 and its disjoint cyclic writer with an additional memory-free spawning

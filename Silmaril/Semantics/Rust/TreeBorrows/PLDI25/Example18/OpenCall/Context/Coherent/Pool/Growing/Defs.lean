@@ -26,13 +26,6 @@ inductive At {target source : Program} {observe : ResultRel}
     ∀ i a b, t.threads[i]? = some a → s.threads[i]? = some b →
       At slots t.threads.length i (r i) t.state s.state a b
 
-/-- Finite return matching can finish the source later. For fair rounds,
-a source slot still active at a boundary must have a target to select. -/
-@[expose] def Synchronous {target source : Program} {observe : ResultRel}
-    (slots : Nat → Component target source observe) : Prop :=
-  ∀ {i r a b t s v}, (slots i).sim.related r (a,t) (b,s) → a.toResult = some v →
-    ∃ w, b.toResult = some w
-
 /-- Give a newly appended child its initial rank at its actual index. -/
 @[expose] def register (r : Nat → Nat) (fresh rank : Nat) (j : Nat) : Nat :=
   if j = fresh then rank else r j
