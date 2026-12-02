@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Starlark.Functions.Builtins.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.DictionaryUpdate.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Iteration.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Operational.Defs
 
@@ -345,6 +346,17 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
   | listIndexBetween {address : Address} {needle start stop : Lists.Value} {out : Outcome Lists.Value} :
       ListIndexes state address needle (some start) (some stop) out →
       Invokes state (.listIndex address) ⟨[needle, start, stop], []⟩ out
+  | stringAffix {kind : StringAffix} {receiver : String} {pattern : Lists.Value} {out : Outcome Lists.Value} :
+      StringAffixes state kind receiver pattern none none out →
+      Invokes state (.stringAffix kind receiver) ⟨[pattern], []⟩ out
+  | stringAffixFrom {kind : StringAffix} {receiver : String} {pattern start : Lists.Value}
+      {out : Outcome Lists.Value} :
+      StringAffixes state kind receiver pattern (some start) none out →
+      Invokes state (.stringAffix kind receiver) ⟨[pattern, start], []⟩ out
+  | stringAffixBetween {kind : StringAffix} {receiver : String} {pattern start stop : Lists.Value}
+      {out : Outcome Lists.Value} :
+      StringAffixes state kind receiver pattern (some start) (some stop) out →
+      Invokes state (.stringAffix kind receiver) ⟨[pattern, start, stop], []⟩ out
   | listClear {address : Address} {out : Outcome Unit} :
       ListEdits state address (fun _ replacement => replacement = .ok []) out →
       Invokes state (.listClear address) ⟨[], []⟩ (Outcome.resume out fun () => pure (.scalar .none))

@@ -350,6 +350,44 @@ Discovery, host receivers, attribute stores, and bound-method identity
 and keys remain outside the slice.
 [Pinned spec on remove][spec-list-remove] · [Pinned spec on index][spec-list-index] · [Pinned Go remove][go-list-remove] · [Pinned Go index][go-list-index] · [Go bounds][go-list-index-bounds] · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/ListSearchChecks.lean)
 
+The seven list methods in the pinned spec and Go registry all have checked
+stock receiver paths. Their individual profile bounds still apply.
+[Pinned Go list method registry][go-stock-list-methods]
+
+## Bound string startswith and endswith
+
+Both methods take one to three positional arguments. A saved method retains
+its original immutable string through rebinding. Call preparation evaluates
+and expands the reached operands before dispatch. Keywords fail before
+positional arity. The method checks the start bound and then the end bound
+before reading or testing the pattern. Missing and explicit `None` bounds
+use the endpoints. Explicit indices must be Starlark integers in the
+signed 32-bit range. Negative indices add the UTF-8 byte length, then the
+method clips both endpoints to `[0, length]`.
+
+The selected byte window is half-open. A reversed window is empty. The
+predicate can inspect a window that cuts through a code point. It creates
+no intermediate language string. Ordinary checked slicing requires valid
+UTF-8 when it produces a string. A string pattern is tested directly. Tuple
+alternatives are tested left to right, stopping at the first match or
+reached non-string field. Empty tuples and exhausted alternatives give
+`False`. Nested tuple fields and other pattern carriers raise type errors
+when reached. The rules specify prefix or suffix on the bytes and prove
+agreement on the Boolean or error and the full reached state. The methods
+add no heap cells, and dispatch errors retain operand effects.
+[Independent rules and agreement](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean)
+
+The pinned spec describes the optional slice and tuple alternatives. It
+allows 8-bit or 16-bit string elements. This profile follows pinned Go's
+UTF-8 bytes, signed-width conversion, and reached tuple checks. CPython
+indexes by Unicode code point, accepts Boolean and wider integer bounds,
+and returns `False` for the tested empty affix when the start exceeds the
+length or the window is reversed. The same-source controls distinguish
+those cases. Attribute stores, discovery, host receivers, and bound-method
+identity and keys remain outside this slice. The next missing search
+family is `find`, `rfind`, `index`, and `rindex`.
+[Pinned spec on startswith][spec-string-startswith] · [Pinned spec on endswith][spec-string-endswith] · [Pinned Go predicate][go-string-affix] · [Pinned Go bounds][go-list-index-bounds] · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringAffixChecks.lean)
+
 ## Bound dictionary get and clear
 
 `get` accepts one or two positional arguments. Call preparation evaluates
@@ -619,6 +657,10 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [go-list-remove]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1425-L1443
 [go-list-index]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1372-L1392
 [go-list-index-bounds]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1339-L1377
+[go-stock-list-methods]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L95-L103
+[spec-string-startswith]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7startswith
+[spec-string-endswith]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7endswith
+[go-string-affix]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1952-L1990
 
 [spec-dict-get]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7get
 [spec-dict-clear]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7clear

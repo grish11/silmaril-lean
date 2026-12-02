@@ -7,6 +7,19 @@ public section
 
 namespace Silmaril.Languages.Starlark.Lists
 
+/-- Shared checked interpretation of one optional window bound. -/
+inductive WindowBounds (typeError : Value → Error) (overflow : Int → Error) (length default : Nat) :
+    Option Value → Except Error Nat → Prop where
+  | omitted : WindowBounds typeError overflow length default none (.ok default)
+  | noneValue : WindowBounds typeError overflow length default (some (.scalar .none)) (.ok default)
+  | invalid {value : Value} : value ≠ .scalar .none → (∀ n, value ≠ .scalar (.int n)) →
+      WindowBounds typeError overflow length default (some value) (.error (typeError value))
+  | overflow {index : Int} : ¬ (-2147483648 ≤ index ∧ index ≤ 2147483647) →
+      WindowBounds typeError overflow length default (some (.scalar (.int index))) (.error (overflow index))
+  | valid {index : Int} : -2147483648 ≤ index ∧ index ≤ 2147483647 →
+      WindowBounds typeError overflow length default (some (.scalar (.int index)))
+        (.ok (min length (offsetIndex length index).toNat))
+
 /-- Selection binds the receiver address without inspecting or modifying its cell. -/
 inductive Attribute.Selects (state : State) : Attribute → List Value → Outcome Value → Prop where
   | bound {selector : Attribute} {receiver : Value} {method : Builtin} :

@@ -19,6 +19,14 @@ def DictSnapshot.name : DictSnapshot → String
   | .values => "values"
   | .items => "items"
 
+inductive StringAffix where
+  | prefix | suffix
+  deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
+
+def StringAffix.name : StringAffix → String
+  | .prefix => "startswith"
+  | .suffix => "endswith"
+
 /-- Built-in callables supported by the resolved shared-store profile. Only
 receiver-free entries can be resolved as universal names. -/
 inductive Builtin where
@@ -37,6 +45,7 @@ inductive Builtin where
   | dictUpdate (receiver : Address)
   | dictClear (receiver : Address)
   | dictSnapshot (kind : DictSnapshot) (receiver : Address)
+  | stringAffix (kind : StringAffix) (receiver : String)
   deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
 
 def Builtin.name : Builtin → String
@@ -61,6 +70,7 @@ def Builtin.name : Builtin → String
   | .dictSetDefault _ => "setdefault"
   | .dictUpdate _ => "update"
   | .dictSnapshot kind _ => kind.name
+  | .stringAffix kind _ => kind.name
 
 /-- Resolve a name after lexical lookup has ruled out a shadowing binding. -/
 def Builtin.resolve (name : String) : Option Builtin :=
@@ -217,6 +227,10 @@ inductive Error where
   | listInsertIndexOverflow (index : Int)
   | listIndexBoundType (start : Bool) (value : Value)
   | listIndexBoundOverflow (start : Bool) (index : Int)
+  | stringAffixBoundType (start : Bool) (value : Value)
+  | stringAffixBoundOverflow (start : Bool) (index : Int)
+  | stringAffixType (kind : StringAffix) (value : Value)
+  | stringAffixElementType (kind : StringAffix) (position : Nat) (value : Value)
   | listValueNotFound (method : Builtin) (value : Value)
   | invalidIndexUTF8
   | sliceTarget
@@ -372,7 +386,8 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
   | .builtin (.listClear _) | .builtin (.listPop _) | .builtin (.listInsert _) | .builtin (.dictGet _)
   | .builtin (.listRemove _) | .builtin (.listIndex _)
   | .builtin (.dictClear _) | .builtin (.dictSnapshot _ _) | .builtin (.dictPop _)
-  | .builtin (.dictSetDefault _) | .builtin (.dictPopItem _) | .builtin (.dictUpdate _) =>
+  | .builtin (.dictSetDefault _) | .builtin (.dictPopItem _) | .builtin (.dictUpdate _)
+  | .builtin (.stringAffix _ _) =>
     .error (.unhashableKey value)
   | .builtin id => .ok [.builtin id]
   | .string text => .ok [.string text]
@@ -424,6 +439,17 @@ def addDisplayEntry (entries : List Entry) (key value : Value) : Meaning (List E
 def offsetIndex (length index : Int) : Int :=
   if index < 0 then length + index else index
 
+/-- Pinned Go's optional bounds for forward windows. Offset negative integers
+after signed 32-bit conversion, then clip to the closed endpoint range. -/
+def checkedWindowBound (typeError : Value → Error) (overflow : Int → Error) (length default : Nat) :
+    Option Value → Except Error Nat
+  | none | some (.scalar .none) => .ok default
+  | some (.scalar (.int index)) =>
+    if -2147483648 ≤ index ∧ index ≤ 2147483647 then
+      .ok (min length (offsetIndex length index).toNat)
+    else .error (overflow index)
+  | some value => .error (typeError value)
+
 /-- Sequence indexes range from `-length` through `length - 1`. -/
 def normalizeIndex (length : Nat) : Value → Except Error (Fin length)
   | .scalar (.int index) =>
@@ -440,6 +466,7 @@ def fromExcept {α : Type} : Except Error α → Meaning α
 inductive Attribute where
   | append | extend | clear | get | pop | insert | remove | index | popitem | setdefault | update
   | snapshot (kind : DictSnapshot)
+  | affix (kind : StringAffix)
   deriving DecidableEq, Repr
 
 def Attribute.bind : Attribute → Value → Option Builtin
@@ -457,6 +484,7 @@ def Attribute.bind : Attribute → Value → Option Builtin
   | .setdefault, .dict address => some (.dictSetDefault address)
   | .update, .dict address => some (.dictUpdate address)
   | .snapshot kind, .dict address => some (.dictSnapshot kind address)
+  | .affix kind, .string text => some (.stringAffix kind text)
   | _, _ => none
 
 def Attribute.name : Attribute → String
@@ -472,11 +500,12 @@ def Attribute.name : Attribute → String
   | .setdefault => "setdefault"
   | .update => "update"
   | .snapshot kind => kind.name
+  | .affix kind => kind.name
 
 def Attribute.resolve (name : String) : Option Attribute :=
   let selectors : List Attribute :=
     [.append, .extend, .clear, .get, .pop, .insert, .remove, .index, .popitem, .setdefault, .update,
-     .snapshot .keys, .snapshot .values, .snapshot .items]
+     .snapshot .keys, .snapshot .values, .snapshot .items, .affix .prefix, .affix .suffix]
   selectors.find? (fun selector => selector.name == name)
 
 /-- Bind a receiver by address. The cell's contents and mutation guards are

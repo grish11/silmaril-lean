@@ -9,6 +9,7 @@ import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryMutation
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryUpdate
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListIndexMutation
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListSearch
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringAffix
 
 public section
 
@@ -187,14 +188,12 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | keyword allowed => cases id <;> first | rfl | exact (allowed _ rfl).elim
   | missing h => cases id <;> simp_all [minArity] <;> rfl
   | unaryMissing h => cases id <;> simp_all [minArity] <;> rfl
-  | extra excluded arity =>
+  | @extra id first second rest excluded arity =>
     cases id with
-    | listIndex address =>
-      rename_i first second rest
+    | listIndex | stringAffix =>
       rcases rest with _ | ⟨_, _ | ⟨_, _⟩⟩ <;> simp_all [invoke, maxArity]
       rfl
     | dictGet address | dictPop address | dictSetDefault address | listInsert address =>
-      rename_i first second rest
       cases rest <;> simp_all [invoke, maxArity]
       rfl
     | _ => simp_all [invoke] <;> rfl
@@ -222,6 +221,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | listInsert ran => exact (listInserts_iff_insertListAt ..).mp ran
   | listRemove ran => exact (listRemoves_iff_removeListAt ..).mp ran
   | listIndex ran | listIndexFrom ran | listIndexBetween ran => exact (listIndexes_iff_indexListAt ..).mp ran
+  | stringAffix ran | stringAffixFrom ran | stringAffixBetween ran => exact (stringAffixes_iff_stringAffixAt ..).mp ran
   | listClear ran => simp only [invoke, clearAt, runBind, (clearEdits ..).mp ran]
   | dictClear ran => simp only [invoke, clearDictAt, runBind, (dictClears_iff_clearDict ..).mp ran]
   | dictGet ran | dictGetDefault ran => exact (dictGets_iff_getAt ..).mp ran
@@ -274,6 +274,13 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
           rcases rest with _ | ⟨_, _ | ⟨_, _⟩⟩
           · exact .listIndexFrom ((listIndexes_iff_indexListAt ..).mpr rfl)
           · exact .listIndexBetween ((listIndexes_iff_indexListAt ..).mpr rfl)
+          · refine .extra ?_ ?_
+            · intro h; cases h
+            · simp [maxArity]
+        | stringAffix =>
+          rcases rest with _ | ⟨_, _ | ⟨_, _⟩⟩
+          · exact .stringAffixFrom ((stringAffixes_iff_stringAffixAt ..).mpr rfl)
+          · exact .stringAffixBetween ((stringAffixes_iff_stringAffixAt ..).mpr rfl)
           · refine .extra ?_ ?_
             · intro h; cases h
             · simp [maxArity]
@@ -333,6 +340,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | listInsert => exact .unaryMissing (by simp [minArity])
         | listRemove => exact .listRemove ((listRemoves_iff_removeListAt ..).mpr rfl)
         | listIndex => exact .listIndex ((listIndexes_iff_indexListAt ..).mpr rfl)
+        | stringAffix => exact .stringAffix ((stringAffixes_iff_stringAffixAt ..).mpr rfl)
         | listClear | dictClear | dictPopItem | dictSnapshot => exact .unaryExtra rfl
         | dictGet => exact .dictGet ((dictGets_iff_getAt ..).mpr rfl)
         | dictPop => exact .dictPop ((dictPops_iff_popAt ..).mpr rfl)

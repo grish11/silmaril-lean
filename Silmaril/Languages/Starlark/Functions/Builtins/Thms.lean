@@ -6,6 +6,7 @@ import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryMutation
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryUpdate
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListIndexMutation
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListSearch
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringAffix
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Snapshots
 
 public section
@@ -128,6 +129,13 @@ theorem listIndexes_iff_indexListAt (state : State) (address : Address) (needle 
     (start stop : Option Lists.Value) (out : Outcome Lists.Value) :
     ListIndexes state address needle start stop out ↔ indexListAt address needle start stop state = out :=
   Proofs.Languages.Starlark.Functions.Builtins.listIndexes_iff_indexListAt state address needle start stop out
+
+/-- Prefix and suffix tests agree on window validation, tuple short-circuit
+and the full state reached before the method. -/
+theorem stringAffixes_iff_stringAffixAt (state : State) (kind : StringAffix) (receiver : String)
+    (pattern : Lists.Value) (start stop : Option Lists.Value) (out : Outcome Lists.Value) :
+    StringAffixes state kind receiver pattern start stop out ↔ stringAffixAt kind receiver pattern start stop state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.stringAffixes_iff_stringAffixAt state kind receiver pattern start stop out
 
 /-- The built-in rules account for the exact value or error and final store. -/
 theorem invokes_iff_invoke (state : State) (id : Builtin) (args : Actual) (out : Outcome Lists.Value) :
