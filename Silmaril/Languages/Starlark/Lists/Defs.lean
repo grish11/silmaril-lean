@@ -84,6 +84,7 @@ inductive Builtin where
   | stringRemoveAffix (kind : StringAffix) (receiver : String)
   | stringSearch (kind : StringSearch) (receiver : String)
   | stringPartition (kind : StringPartition) (receiver : String)
+  | stringReplace (receiver : String)
   deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
 
 def Builtin.name : Builtin → String
@@ -112,6 +113,7 @@ def Builtin.name : Builtin → String
   | .stringRemoveAffix kind _ => kind.removeName
   | .stringSearch kind _ => kind.name
   | .stringPartition kind _ => kind.name
+  | .stringReplace _ => "replace"
 
 /-- Resolve a name after lexical lookup has ruled out a shadowing binding. -/
 def Builtin.resolve (name : String) : Option Builtin :=
@@ -281,6 +283,10 @@ inductive Error where
   | invalidPartitionUTF8 (kind : StringPartition)
   | stringRemoveAffixType (kind : StringAffix) (value : Value)
   | invalidRemovedAffixUTF8 (kind : StringAffix)
+  | stringReplaceArgumentType (old : Bool) (value : Value)
+  | stringReplaceCountType (value : Value)
+  | stringReplaceCountOverflow (count : Int)
+  | invalidReplaceUTF8
   | listValueNotFound (method : Builtin) (value : Value)
   | invalidIndexUTF8
   | sliceTarget
@@ -438,7 +444,7 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
   | .builtin (.dictClear _) | .builtin (.dictSnapshot _ _) | .builtin (.dictPop _)
   | .builtin (.dictSetDefault _) | .builtin (.dictPopItem _) | .builtin (.dictUpdate _)
   | .builtin (.stringAffix _ _) | .builtin (.stringRemoveAffix _ _)
-  | .builtin (.stringSearch _ _) | .builtin (.stringPartition _ _) =>
+  | .builtin (.stringSearch _ _) | .builtin (.stringPartition _ _) | .builtin (.stringReplace _) =>
     .error (.unhashableKey value)
   | .builtin id => .ok [.builtin id]
   | .string text => .ok [.string text]
@@ -490,6 +496,15 @@ def addDisplayEntry (entries : List Entry) (key value : Value) : Meaning (List E
 def offsetIndex (length index : Int) : Int :=
   if index < 0 then length + index else index
 
+/-- Native method integers in the checked 64-bit Go oracle profile. -/
+def checkedNativeMethodInt (typeError : Value → Error) (overflow : Int → Error) :
+    Value → Except Error Int
+  | .scalar (.int index) =>
+    if -9223372036854775808 ≤ index ∧ index ≤ 9223372036854775807 then
+      .ok index
+    else .error (overflow index)
+  | value => .error (typeError value)
+
 /-- Pinned Go's optional bounds for forward windows. Offset negative integers
 after signed 32-bit conversion, then clip to the closed endpoint range. -/
 def checkedWindowBound (typeError : Value → Error) (overflow : Int → Error) (length default : Nat) :
@@ -520,7 +535,7 @@ inductive Attribute where
   | affix (kind : StringAffix)
   | removeAffix (kind : StringAffix)
   | partition (kind : StringPartition)
-  | find | rfind | rindex | count
+  | find | rfind | rindex | count | replace
   deriving DecidableEq, Repr
 
 def Attribute.bind : Attribute → Value → Option Builtin
@@ -539,6 +554,7 @@ def Attribute.bind : Attribute → Value → Option Builtin
   | .rfind, .string text => some (.stringSearch .rfind text)
   | .rindex, .string text => some (.stringSearch .rindex text)
   | .count, .string text => some (.stringSearch .count text)
+  | .replace, .string text => some (.stringReplace text)
   | .popitem, .dict address => some (.dictPopItem address)
   | .setdefault, .dict address => some (.dictSetDefault address)
   | .update, .dict address => some (.dictUpdate address)
@@ -561,6 +577,7 @@ def Attribute.name : Attribute → String
   | .rfind => "rfind"
   | .rindex => "rindex"
   | .count => "count"
+  | .replace => "replace"
   | .popitem => "popitem"
   | .setdefault => "setdefault"
   | .update => "update"
@@ -574,7 +591,7 @@ def Attribute.resolve (name : String) : Option Attribute :=
     [.append, .extend, .clear, .get, .pop, .insert, .remove, .index, .popitem, .setdefault, .update,
      .snapshot .keys, .snapshot .values, .snapshot .items, .affix .prefix, .affix .suffix,
      .find, .rfind, .rindex, .count, .partition .first, .partition .last,
-     .removeAffix .prefix, .removeAffix .suffix]
+     .removeAffix .prefix, .removeAffix .suffix, .replace]
   selectors.find? (fun selector => selector.name == name)
 
 /-- Bind a receiver by address. The cell's contents and mutation guards are

@@ -49,6 +49,8 @@ import Silmaril.Languages.Starlark.Frontend.Module.StringPartitionChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.StringPartitionChecks
 import Silmaril.Languages.Starlark.Frontend.Module.StringRemoveAffixChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.StringRemoveAffixChecks
+import Silmaril.Languages.Starlark.Frontend.Module.StringReplaceChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.StringReplaceChecks
 import Silmaril.Languages.Starlark.Frontend.Module.DictionaryMethodChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.DictionaryMethodChecks
 import Silmaril.Languages.Starlark.Frontend.Module.DictionarySnapshotChecks
@@ -90,6 +92,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     listSearchControls frozenListRemoveControls frozenListIndexProducer frozenListIndexSource rangeListIndexSource
     stringAffixControls stringSearchControls stringCountControls stringPartitionControls partitionRawByteControl
     stringRemoveAffixControls removeAffixRawByteControl
+    stringReplaceControls replaceSizeControl
     appendProducerLabel appendProducer appendFrozenConsumer appendIdentitySource appendKeySource
     DictMethodControl FrozenDictControl dictionaryMethodControls frozenDictControls
     dictionaryMethodProducerLabel dictionaryDeepGetSource dictMutationVerb
@@ -581,6 +584,8 @@ public def main (args : List String) : IO Unit := do
     #[methodFixture { partitionRawByteControl with expected := .ok 3, effects := 12 }]
   let affixRemovals := stringRemoveAffixControls.toArray.map methodFixture ++
     #[methodFixture { removeAffixRawByteControl with expected := .ok 3 }]
+  let replacements := stringReplaceControls.toArray.map methodFixture ++
+    #[methodFixture { replaceSizeControl with expected := .ok 65538 }]
   let dictionaries := dictionaryMethodControls.toArray.map dictMethodFixture ++
     frozenDictControls.toArray.map frozenDictFixture ++ #[deepDictGetFixture]
   let snapshots := snapshotControls.toArray.map dictMethodFixture ++
@@ -605,7 +610,7 @@ public def main (args : List String) : IO Unit := do
   let updates := dictUpdateControls.toArray.map dictUpdateFixture ++ frozenDictUpdateControls.toArray.map frozenDictFixture
   IO.FS.writeFile output
     (Json.arr (entries ++ modules ++ loaders ++ moduleSyntax ++ methods ++ listSearches ++ stringMethods ++ partitions ++
-      affixRemovals ++ dictionaries ++ snapshots ++ mutations ++
+      affixRemovals ++ replacements ++ dictionaries ++ snapshots ++ mutations ++
       popItems ++ updates ++
       (headerControls ++ collectorHeaderControls ++ defaultCallHeaderControls ++ kwargsHeaderControls).toArray.map headerFixture ++
       #[branchSpans, listSpans, tupleSpans, headerSpans, requiredOnlySpans, collectorSpans, defaultSpans,

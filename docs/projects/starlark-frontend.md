@@ -603,6 +603,16 @@ an ordinary UTF-8 string. Empty and missing affixes return the receiver.
 The result or error preserves the state reached before dispatch.
 [Removal rules, representation, and oracle scope](starlark-builtins.md#bound-string-removeprefix-and-removesuffix)
 
+### Bound string replace
+
+Ordinary UTF-8 source admits direct and saved `.replace`, including
+the established spread forms. Calls share ordered operand preparation
+and accept two positional strings and an optional signed native count.
+A nonempty needle uses nonoverlapping byte matches. An empty needle
+uses scalar boundaries. The result or error preserves the state
+reached during preparation, and new output obeys the byte-size ceiling.
+[Replacement rules, proof scope, and oracle differences](starlark-builtins.md#bound-string-replace)
+
 ### Bound dictionary get and clear
 
 Ordinary postfix expressions admit `.get` and `.clear` on dictionary

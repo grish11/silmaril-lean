@@ -537,10 +537,50 @@ the complete scalar and removes it. Checked Starlark rejects the
 fragment-producing index before dispatch. The checked string carrier
 contains well-formed UTF-8.
 
-`replace` is the next related stock operation. It needs nonoverlapping
-match progression, an empty-needle insertion rule, and a checked bound
-on the constructed result.
 [Pinned removeprefix spec][spec-string-removeprefix] · [Pinned removesuffix spec][spec-string-removesuffix] · [Pinned Go affix removal][go-string-removefix] · [Go 1.25.14 trimming][go-stdlib-removefix]
+
+## Bound string replace
+
+Ordinary UTF-8 source admits direct and saved `str.replace` through the
+stock caller. A saved method retains its original immutable receiver.
+Call preparation evaluates and expands the reached operands in order.
+Dispatch checks keywords, arity, old string, new string, and the optional
+count in that order. The two strings are required and the count is a
+positional Starlark integer. The pinned 64-bit Go profile converts a
+supplied count to a signed native integer. Omission and negative counts
+are unlimited. Zero makes no replacements. Count validation precedes
+the early return for zero, equal old and new, or absent matches.
+
+A nonempty old string selects the leftmost nonoverlapping byte matches.
+A hit advances by the whole old string and replacement text is emitted
+without feeding it back into the scan. With an empty old string, the
+sites are the start and the boundary after each Unicode scalar, including
+the end. An empty receiver has one such site. A finite count takes that
+many sites at most. The boundary proof reuses the existing UTF-8 match
+theorem for nonempty needles and proves the empty-needle offsets from
+the receiver's scalar sequence.
+
+The size pass sums retained gaps and replacement widths before rendering.
+The proof equates this size to the exact bytes specified by the splice
+rules. A constructed result must fit the existing 65,536-byte ceiling.
+Returning the receiver for zero, equal strings, or a miss bypasses the
+construction check. The output is a well-formed immutable UTF-8 string
+and uses no language heap cell. `stringReplaces_iff_stringReplaceAt`
+establishes agreement on the result or reached error and entire store.
+The shared call theorem includes operand failure, effects before a
+dispatch error, and effects retained on a size error.
+[Proof headers](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [UTF-8 source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringReplaceChecks.lean)
+
+The pinned spec describes the nonnegative limit and integer type.
+Pinned Go supplies native-width conversion, leftmost nonoverlap, the
+empty-needle scalar progression on valid UTF-8, and the exact validation
+order. The result-size ceiling is part of the checked profile. CPython
+3.13 accepts Boolean counts and the `count` keyword. The same-source
+controls also distinguish byte and code-point lengths and the checked
+construction limit. Raw invalid UTF-8 remains outside the checked string
+carrier. The next related family is `split` and `rsplit`, with distinct
+explicit-separator and whitespace paths and fresh list results.
+[Pinned replace spec][spec-string-replace] · [Pinned Go replace][go-string-replace] · [Go 1.25.14 replacement][go-stdlib-string-replace]
 
 ## Bound dictionary get and clear
 
@@ -854,3 +894,7 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [spec-string-removeprefix]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7removeprefix
 [spec-string-removesuffix]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7removesuffix
 [go-stdlib-removefix]: https://github.com/golang/go/blob/go1.25.14/src/internal/stringslite/strings.go#L129-L142
+
+[spec-string-replace]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7replace
+[go-string-replace]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1929-L1938
+[go-stdlib-string-replace]: https://github.com/golang/go/blob/go1.25.14/src/strings/strings.go#L1139-L1182

@@ -7,6 +7,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Operati
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSearch.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringPartition.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringRemoveAffix.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringReplace.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Iteration.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Operational.Defs
 
@@ -379,6 +380,12 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       {out : Outcome Lists.Value} :
       StringAffixRemovals state kind receiver affix out →
       Invokes state (.stringRemoveAffix kind receiver) ⟨[affix], []⟩ out
+  | stringReplace {receiver : String} {old new : Lists.Value} {out : Outcome Lists.Value} :
+      StringReplaces state receiver old new none out →
+      Invokes state (.stringReplace receiver) ⟨[old, new], []⟩ out
+  | stringReplaceLimited {receiver : String} {old new count : Lists.Value} {out : Outcome Lists.Value} :
+      StringReplaces state receiver old new (some count) out →
+      Invokes state (.stringReplace receiver) ⟨[old, new, count], []⟩ out
   | listClear {address : Address} {out : Outcome Unit} :
       ListEdits state address (fun _ replacement => replacement = .ok []) out →
       Invokes state (.listClear address) ⟨[], []⟩ (Outcome.resume out fun () => pure (.scalar .none))

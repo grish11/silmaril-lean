@@ -6,6 +6,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSearch.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringPartition.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringRemoveAffix.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringReplace.Defs
 
 @[expose] public section
 
@@ -33,10 +34,10 @@ def minArity : Builtin → Nat
   | .stringRemoveAffix _ _ => 1
   | .bool | .list | .tuple | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .listPop _ | .dictUpdate _ => 0
-  | .listInsert _ => 2
+  | .listInsert _ | .stringReplace _ => 2
 
 def maxArity : Builtin → Nat
-  | .range | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ => 3
+  | .range | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringReplace _ => 3
   | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _ => 0
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ => 2
   | _ => 1
@@ -108,12 +109,8 @@ def clearAt (address : Address) : Meaning Lists.Value := do
 
 /-- List method arguments use the signed 64-bit native-int range of the
 pinned Go oracle. -/
-def listMethodIndex (overflow : Int → Error) : Lists.Value → Except Error Int
-  | .scalar (.int index) =>
-    if -9223372036854775808 ≤ index ∧ index ≤ 9223372036854775807 then
-      .ok index
-    else .error (overflow index)
-  | _ => .error .indexType
+def listMethodIndex (overflow : Int → Error) : Lists.Value → Except Error Int :=
+  checkedNativeMethodInt (fun _ => .indexType) overflow
 
 def listPopIndex (length : Nat) : Option Lists.Value → Except Error (Fin length)
   | none => normalizeIndex length (.scalar (.int (Int.ofNat length - 1)))
@@ -221,7 +218,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .dictSetDefault address, key => setDefaultAt address key (.scalar .none)
   | .dictUpdate address, source => updateAt address (some source) []
   | id@(.listClear _), _ | id@(.dictClear _), _ | id@(.listInsert _), _
-  | id@(.dictPopItem _), _ | id@(.dictSnapshot _ _), _ => throw (arityError id 1)
+  | id@(.dictPopItem _), _ | id@(.dictSnapshot _ _), _ | id@(.stringReplace _), _ => throw (arityError id 1)
 
 /-- Apply a built-in callable to expanded arguments. Update accepts
 keywords. The other builtins reject them before checking positional arity. -/
@@ -243,7 +240,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .dictSnapshot kind address => snapshotAt kind address
     | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
     | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .listRemove _ | .listIndex _
-    | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _ | .stringRemoveAffix _ _ =>
+    | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _ | .stringRemoveAffix _ _ | .stringReplace _ =>
       throw (arityError id 0)
   | _, [], first :: second :: rest =>
     match id with
@@ -257,6 +254,11 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
       match rest with
       | [] => stringSearchAt kind receiver first (some second) none
       | [last] => stringSearchAt kind receiver first (some second) (some last)
+      | _ => throw (arityError id actual.positional.length)
+    | .stringReplace receiver =>
+      match rest with
+      | [] => stringReplaceAt receiver first second none
+      | [count] => stringReplaceAt receiver first second (some count)
       | _ => throw (arityError id actual.positional.length)
     | .listIndex address =>
       match rest with
