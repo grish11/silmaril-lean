@@ -1,0 +1,83 @@
+module
+
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Layout.Defs
+
+import Silmaril.Semantics.Rust.RustBelt.CPS.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Context.Thms
+
+public section
+
+namespace Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort
+
+open Silmaril.Semantics.Rust.RustBelt
+open CPS CPS.Typing CPS.Typing.OpenSort
+open Iris Iris.BI
+
+variable {Γ Δ : List VarSort}
+variable {GF : BundledGFunctors} [TypeG GF]
+local bi (IProp GF)
+
+theorem layout_width_subst (width : LayoutWidth Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
+    (width.subst σ).interp env = width.interp (σ.environment env) := by
+  induction width with
+  | cells => rfl
+  | sizeOf ty => simp only [LayoutWidth.subst, LayoutWidth.interp, Ty.interp_subst]
+  | add a b ihA ihB => simp only [LayoutWidth.subst, LayoutWidth.interp, ihA, ihB]
+  | sub a b ihA ihB => simp only [LayoutWidth.subst, LayoutWidth.interp, ihA, ihB]
+
+private theorem layout_path_subst (path : LayoutPath Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
+    (path.subst σ).interp env = path.interp (σ.environment env) := by
+  rcases path with ⟨p, offset⟩
+  cases offset <;> simp [LayoutPath.subst, LayoutPath.interp, Path.interp_subst, layout_width_subst]
+
+private theorem layout_contents_subst (contents : LayoutContents Γ) (σ : Substitution Γ Δ)
+    (env : Env GF Δ) :
+    (contents.subst σ).interp env = contents.interp (σ.environment env) := by
+  cases contents with
+  | typed ty => simp only [LayoutContents.subst, LayoutContents.interp, Ty.interp_subst]
+  | uninit width => simp only [LayoutContents.subst, LayoutContents.interp, layout_width_subst]
+
+private theorem layout_resource_subst (entry : LayoutResource Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
+    (entry.subst σ).interp env = entry.interp (σ.environment env) := by
+  cases entry with
+  | plain entry => exact Resource.interp_subst entry σ env
+  | owned path allocation contents =>
+    simp only [LayoutResource.subst, LayoutResource.interp, layout_path_subst,
+      layout_width_subst, layout_contents_subst]
+
+theorem layout_resources_subst (T : LayoutResources Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
+    (T.subst σ).interp env = T.interp (σ.environment env) := by
+  simp only [LayoutResources.interp, LayoutResources.subst, List.map_map, Function.comp_def, layout_resource_subst]
+
+theorem layout_continuation_subst (k : LayoutContinuation Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
+    (k.subst σ).interp env = k.interp (σ.environment env) := by
+  simp only [LayoutContinuation.subst, LayoutContinuation.interp, Env.resolveVal_subst,
+    LocalLifetimes.interp_subst, layout_resources_subst, Substitution.environment_liftVals]
+
+theorem layout_body_subst (body : LayoutBodyJudgment Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
+    (body.subst σ).at env = body.at (σ.environment env) := by
+  simp only [LayoutBodyJudgment.at, LayoutBodyJudgment.subst, Edges.interp_subst,
+    LocalLifetimes.interp_subst, LayoutContinuations.interp, List.map_map, Function.comp_def,
+    layout_continuation_subst, layout_resources_subst, Code.interp_subst]
+
+theorem layout_jump_values {E : Edges Γ} {C : LayoutContinuations Γ} {T : LayoutResources Γ}
+    (target : LayoutContinuation Γ) (values : Vector (Val Γ) target.arity) (member : target ∈ C)
+    (transfer : ∀ env : Env GF Γ,
+      TypeCtxIncl (E.interp env) (target.entry.interp env) (T.interp env)
+        (target.demand.interp (env.extendVals (values.map env.resolveVal)))) :
+    (LayoutBodyJudgment.mk E target.entry C T (.jump target.target (values.map Path.root))).Valid GF := by
+  intro env
+  let args := values.map env.resolveVal
+  let K := target.interp env
+  have checked := typed_body_jump (E.interp env) (C.interp env) K args
+    (List.mem_map.mpr ⟨target, member, rfl⟩)
+  have paths : (values.map Path.root).toList.map (Path.interp env) = args.toList.map Value.toExpr := by
+    simp only [args, Vector.toList_map, List.map_map, Function.comp_def, Path.interp, Env.resolveVal]
+    rfl
+  change ⊢ typedBody _ _ _ _ (.app _ ((values.map Path.root).toList.map (Path.interp env)))
+  rw [paths]
+  exact checked.trans (typed_body_tctx_incl _ _ _ (transfer env) _)
+
+end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort

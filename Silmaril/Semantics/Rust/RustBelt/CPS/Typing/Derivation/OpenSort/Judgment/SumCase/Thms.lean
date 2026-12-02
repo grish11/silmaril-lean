@@ -9,7 +9,7 @@ public section
 
 namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OpenSort
 
-open Iris Lifetime
+open Iris Lifetime Packed
 
 variable {Γ : List VarSort}
 variable {GF : BundledGFunctors} [TypeG GF]
@@ -23,6 +23,17 @@ theorem SumCaseSite.interp_code (site : SumCaseSite Γ) (env : Env GF Γ) :
     site.code.interp env = .case (.read .na1 (site.path.interp env))
       (site.arms.map fun arm => closeCaptures env site.bindings arm.2) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.sum_case_code site env
+
+theorem SumCaseSite.variants_interp (site : SumCaseSite Γ) (env : Env GF Γ) :
+    (site.sumType.interp env).ty = packedSum (site.arms.map fun arm => (arm.1.interp env).ty) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.sum_case_variants site env
+
+theorem SumCaseSite.check_arms (site : SumCaseSite Γ) (env : Env GF Γ)
+    {R : PackedType GF → Expr → Prop}
+    (each : ∀ arm ∈ site.arms, R (arm.1.interp env).ty (closeCaptures env site.bindings arm.2)) :
+    List.Forall₂ R (site.arms.map fun arm => (arm.1.interp env).ty)
+      (site.arms.map fun arm => closeCaptures env site.bindings arm.2) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.sum_case_check_arms site env each
 
 /-- Open [F-case-bor](https://plv.mpi-sws.org/rustbelt/popl18/appendix.pdf#page=12)
 for the unique and shared forms of frozen
