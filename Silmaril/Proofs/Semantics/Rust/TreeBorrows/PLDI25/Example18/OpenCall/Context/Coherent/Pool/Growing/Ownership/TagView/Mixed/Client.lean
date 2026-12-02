@@ -323,6 +323,25 @@ open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coher
   renaming init → initTaint, store → preserveTaint, register_store → registerTaint, sound → taintSound
 
 omit [TagView.Resource GF] [HeapView.Resource GF] in
+private theorem register_alias [TaintResource GF] {tail : Source.Expr}
+    (actual : Activation.Step program incoming (privateStore 19 tail)
+      (.inl (seq (.val [.poison]) tail)) sourceActivated) (frame : IProp GF) :
+    ⊢ frame ==∗ ∃ name : GName,
+      TaintInterp name sourceActivated ∗ TaintToken name 2 address ∗ frame := by
+  iintro frame
+  imod (initTaint (GF := GF) incoming) with ⟨%name, emptyRegistry⟩
+  ihave registry : TaintInterp name incoming $$ [emptyRegistry]
+  · iunfold TaintInterp
+    iexists (∅ : Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint.Table)
+    iexact emptyRegistry
+  imod (registerTaint (tag := 2) (tree := tree) (writer := writer) (alias := aliasItem 2)
+    actual rfl rfl rfl rfl (by intro h; cases h) (by decide) frame) $$
+      [$registry $frame] with ⟨registry, #token, frame⟩
+  imodintro
+  iexists name
+  iframe registry token frame
+
+omit [TagView.Resource GF] [HeapView.Resource GF] in
 /-- Check a readable public Frozen alias, its physical invalidation by the
 protected activation, and its failed copies before and after a second store. -/
 theorem tainted_alias [TaintResource GF] (frame : IProp GF) :
@@ -331,14 +350,7 @@ theorem tainted_alias [TaintResource GF] (frame : IProp GF) :
         sourceActivated.copy ⟨address, 2, 1⟩ = none ∧
         final.heap address = some (.integer 23) ∧ final.copy ⟨address, 2, 1⟩ = none⌝ := by
   iintro frame
-  imod (initTaint (GF := GF) incoming) with ⟨%name, emptyRegistry⟩
-  ihave registry : TaintInterp name incoming $$ [emptyRegistry]
-  · iunfold TaintInterp
-    iexists (∅ : Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint.Table)
-    iexact emptyRegistry
-  imod (registerTaint (tag := 2) (tree := tree) (writer := writer) (alias := aliasItem 2)
-    physical_run.1 rfl rfl rfl rfl (by intro h; cases h) (by decide) frame) $$
-      [$registry $frame] with ⟨registry, #token, frame⟩
+  imod (register_alias physical_run.1 frame) $$ frame with ⟨%name, registry, #token, frame⟩
   ihave ⟨%firstFails, registry, _⟩ := taintSound $$ [$registry $token]
   ihave registry := preserveTaint physical_run.2.2 $$ registry
   ihave ⟨%lastFails, registry, _⟩ := taintSound $$ [$registry $token]
@@ -351,5 +363,70 @@ theorem tainted_alias [TaintResource GF] (frame : IProp GF) :
     Entry.Allocation.withCell, Entry.Allocation.root, replaceBlock, Sparse.empty, Sparse.Item.effective,
     Sparse.ItemInfo.path, applyAccessPerm, applyAccessPermInner, afterAccessInit, accessRelation,
     Relation.isLocal, protectorActive, List.mapM_cons]
+
+private def retagExpr : Source.Expr :=
+  .retag (.val [.pointer address 1]) (.val [.callId 0]) .mutable false 1 .fnEntry
+
+def allocationThenRetag : Source.Expr := seq (.alloc 1) retagExpr
+
+def allocated : Sparse.State :=
+  Entry.Allocation.withCell sourceActivated 2 .poison
+
+private theorem alloc_step :
+    Entry.Allocation.Head program (.alloc 1) sourceActivated
+      (.place (Entry.Allocation.cell sourceActivated 2)) allocated [] := by
+  refine .alloc ⟨?_, .inr ⟨address, rfl, rfl⟩⟩ rfl
+  intro p present
+  by_cases same : p = address
+  · subst p
+    exact Nat.lt_succ_self 1
+  · simp [sourceActivated, incoming, overwrite, same, Entry.Allocation.withCell, Sparse.empty] at present
+
+private theorem retag_success : ∃ next, Entry.retag allocated address 1 0 = some next := by
+  simp [Entry.retag, Entry.insertChild, Entry.beforeChildren, Entry.newChild, allocated, sourceActivated,
+    incoming, Entry.Allocation.withCell, replaceBlock, activeTree, root', writer', firstAlias',
+    secondAlias', setZero, Entry.Allocation.root, writer, aliasItem, Sparse.ItemInfo.path,
+    Sparse.Blocks.read, Sparse.tagPath, Sparse.Place.offsets, Sparse.Item.read, Sparse.Item.readAt,
+    Sparse.Item.effective, List.mapM_cons, applyAccessPerm, applyAccessPermInner, afterAccessInit,
+    accessRelation, Relation.isLocal, protectorActive, retagProtector, Sparse.empty, overwrite, Function.comp_def, bind, Pure.pure]
+
+private theorem alloc_retag_store :
+    Activation.Step program incoming (privateStore 19 allocationThenRetag)
+      (.inl (seq (.val [.poison]) allocationThenRetag)) sourceActivated :=
+  Activation.literal_store_step_iff.mpr ⟨rfl, rfl, tree, activeTree, rfl, initial_write, rfl⟩
+
+private theorem physical_alloc_retag {next : Sparse.State}
+    (retag : Entry.retag allocated address 1 0 = some next) :
+    Source.Steps (Entry.Allocation.Head program) 5
+      (privateStore 19 allocationThenRetag) incoming
+      (.val [.pointer address allocated.nextTag]) next := by
+  refine ⟨_, sourceActivated, ⟨[.letRhs none allocationThenRetag], _, _, rfl, rfl,
+    .entry (.openCall (.write rfl rfl rfl initial_write))⟩, ?_⟩
+  refine ⟨allocationThenRetag, sourceActivated,
+    ⟨[], _, _, rfl, rfl, .entry (.copyBind (.bind rfl))⟩, ?_⟩
+  refine ⟨_, allocated, ⟨[.letRhs none retagExpr], _, _, rfl, rfl, alloc_step⟩, ?_⟩
+  refine ⟨retagExpr, allocated, ⟨[], _, _, rfl, rfl, .entry (.copyBind (.bind rfl))⟩, ?_⟩
+  exact ⟨_, next, ⟨[], _, _, rfl, rfl, .entry (.retagIS retag)⟩, rfl, rfl⟩
+
+omit [TagView.Resource GF] [HeapView.Resource GF] in
+/-- A physical write registers alias taint. The same persistent token
+survives fresh allocation and a real retag on the alias's allocation. -/
+theorem taint_after_alloc_retag [TaintResource GF] (frame : IProp GF) :
+    ⊢ frame ==∗ ∃ name : GName, ∃ next : Sparse.State,
+      TaintInterp name next ∗ TaintToken name 2 address ∗ frame ∗
+      ⌜Source.Steps (Entry.Allocation.Head program) 5
+        (privateStore 19 allocationThenRetag) incoming
+        (.val [.pointer address allocated.nextTag]) next ∧
+        next.copy ⟨address, 2, 1⟩ = none⌝ := by
+  obtain ⟨next, retag⟩ := retag_success
+  iintro frame
+  imod (register_alias alloc_retag_store frame) $$ frame with ⟨%name, registry, #token, frame⟩
+  ihave registry := Taint.transport (.alloc alloc_step) $$ registry
+  ihave registry := Taint.transport (.retag retag) $$ registry
+  ihave ⟨%fails, registry, _⟩ := taintSound $$ [$registry $token]
+  imodintro
+  iexists name, next
+  iframe registry token frame
+  exact pure_intro ⟨physical_alloc_retag retag, fails⟩
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView.Mixed.Client

@@ -45,18 +45,19 @@ Disabled item rejects a local write. For a pseudo-disabled item a local
 write would be foreign to its initialized protected Active cousin, which
 would reject the whole write. The actual foreign effect on the ancestor
 then leaves its non-interior-mutable permission Disabled. -/
-theorem disabled_after_mapped_write {calls actualCalls : List CallId} {old next : Sparse.Tree}
-    {via tag witness : Tag} {off : Int}
+theorem disabled_after_mapped_write_range {calls actualCalls : List CallId} {old next : Sparse.Tree}
+    {via tag witness : Tag} {off : Int} {offsets : List Int}
     (guards : ∀ item ∈ old, protectorActive actualCalls item.info.protector =
       protectorActive calls item.info.protector)
-    (run : old.mapM (writeItem actualCalls via [off]) = some next)
+    (run : old.mapM (writeItem actualCalls via offsets) = some next)
+    (covered : off ∈ offsets)
     (oldDisabled : DisabledInPractice calls (old.map (Sparse.Item.project off)) tag witness) :
     DisabledInPractice calls (next.map (Sparse.Item.project off)) tag witness := by
   obtain ⟨_, atTree, path, parent, disabled⟩ := oldDisabled
   obtain ⟨item, member, rfl⟩ := List.mem_map.mp atTree
   obtain ⟨nextItem, nextMem, step⟩ := write_forward run member
   obtain ⟨info, _, effect⟩ := item_effect step
-  have applied := effect off (.head _)
+  have applied := effect off covered
   change IsDisabled calls (old.map (Sparse.Item.project off)) witness (item.effective off) at disabled
   have classify : (item.effective off).permission ≠ .reservedIM ∧
       (accessRelation item.info.path via).isLocal = false := by
@@ -89,7 +90,7 @@ theorem disabled_after_mapped_write {calls actualCalls : List CallId} {old next 
             · exact inc.1 (path ▸ left)
             · exact inc.2 (path ▸ right)
           obtain ⟨otherNext, _, otherStep⟩ := write_forward run otherMem
-          have otherEffect := (item_effect otherStep).2.2 off (.head _)
+          have otherEffect := (item_effect otherStep).2.2 off covered
           change other.effective off = ⟨.initialized, .active⟩ at enabled
           change protectorActive calls other.info.protector = true at active
           unfold writeAt at otherEffect
@@ -112,6 +113,15 @@ theorem disabled_after_mapped_write {calls actualCalls : List CallId} {old next 
       cases init
       · exact .lazy .disabled
       · exact .initialized
+
+theorem disabled_after_mapped_write {calls actualCalls : List CallId} {old next : Sparse.Tree}
+    {via tag witness : Tag} {off : Int}
+    (guards : ∀ item ∈ old, protectorActive actualCalls item.info.protector =
+      protectorActive calls item.info.protector)
+    (run : old.mapM (writeItem actualCalls via [off]) = some next)
+    (oldDisabled : DisabledInPractice calls (old.map (Sparse.Item.project off)) tag witness) :
+    DisabledInPractice calls (next.map (Sparse.Item.project off)) tag witness :=
+  disabled_after_mapped_write_range guards run (.head _) oldDisabled
 
 /-- Every related pair agrees about ReservedIM unless the relation already
 carries shared disabled-ancestor witnesses. -/

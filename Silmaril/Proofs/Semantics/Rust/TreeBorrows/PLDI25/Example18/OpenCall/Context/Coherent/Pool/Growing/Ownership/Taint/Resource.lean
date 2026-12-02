@@ -155,4 +155,14 @@ theorem sound :
   iexists table
   iexact registry
 
+/-- Keep the same source authority and persistent tokens through a physical
+transition of the supported family. The entailment can be framed. -/
+theorem transport (step : PhysicalStep source next) :
+    Interp (GF := GF) name source ⊢ Interp name next := by
+  iunfold Interp
+  iintro ⟨%table, registry⟩
+  iexists table
+  iapply (preserve_at (preserve step)) $$ registry
+
+
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint
