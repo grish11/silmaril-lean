@@ -187,7 +187,7 @@ private def source512 : Bytes :=
     0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0,          -- 72–91
     0, 0, 0, 1,  0, 0, 0, 0                                                  -- 92–99
   ]⟩
-  ⟨hdr ++ ByteArray.mk (Array.mkArray 412 0)⟩
+  ⟨hdr ++ ByteArray.mk ((List.replicate 412 (0 : UInt8)).toArray)⟩
 
 -- parse? succeeds for the 512-byte image
 example : (parse? source512).isSome = true := by decide +kernel
@@ -244,7 +244,7 @@ private def source4096 : Bytes :=
     0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0,          -- 72–91
     0, 0, 0, 1,  0, 0, 0, 0                                                  -- 92–99
   ]⟩
-  ⟨hdr ++ ByteArray.mk (Array.mkArray 3996 0)⟩
+  ⟨hdr ++ ByteArray.mk ((List.replicate 3996 (0 : UInt8)).toArray)⟩
 
 -- parse? succeeds for the 4096-byte image
 example : (parse? source4096).isSome = true := by decide +kernel
