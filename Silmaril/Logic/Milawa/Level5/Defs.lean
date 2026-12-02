@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Logic.Milawa.Level4.Checker.Defs
 public import Silmaril.Logic.Milawa.Level5.Context.Defs
 public import Silmaril.Logic.Milawa.Level5.ClauseUpdate.Defs
 public import Silmaril.Logic.Milawa.Level5.EqualityTrace.Defs
@@ -10,8 +11,6 @@ public import Silmaril.Logic.Milawa.Level5.Lambda.Defs
 @[expose] public section
 
 namespace Silmaril.Milawa.Level5
-
-universe u
 
 inductive Rule where
   | equalityTrace (contradiction : Bool)
@@ -56,23 +55,21 @@ def ruleOfMethod : Level1.Method → Option Rule
 
 /-- Interpret extras using the selected method's typed view. Both Level 5
 payloads have a proper two-element outer tuple. -/
-inductive Extras (Lower : Type u) where
+inductive Extras where
   | none
-  | inherited (extras : Lower)
+  | inherited (extras : Level4.Extras)
   | lambdaArgs (formals : List String) (body : Term)
   | eqtrace (trace : EqualityTrace.Trace) (box : EqualityTrace.Hypbox)
-  deriving Repr
 
-inductive Appeal (Lower : Type u) where
-  | node (method : Level1.Method) (claim : Formula) (children : List (Appeal Lower))
-      (extras : Extras Lower)
-  deriving Repr
+inductive Appeal where
+  | node (method : Level1.Method) (claim : Formula) (children : List Appeal)
+      (extras : Extras)
 
-def Appeal.claim {Lower : Type u} : Appeal Lower → Formula
+def Appeal.claim : Appeal → Formula
   | .node _ claim _ _ => claim
 
-def localOk {Lower : Type u} (ctx : Context) (claim : Formula) (premises : List Formula) :
-    Rule → Extras Lower → Bool
+def localOk (ctx : Context) (claim : Formula) (premises : List Formula) :
+    Rule → Extras → Bool
   | .equalityTrace contradiction, .eqtrace trace box =>
     EqualityTrace.sourceOk ctx contradiction claim premises trace box
   | .clauseUpdate kind, .none => ClauseUpdate.sourceOk kind claim premises
@@ -83,41 +80,30 @@ def localOk {Lower : Type u} (ctx : Context) (claim : Formula) (premises : List 
     Fixed.conditionalOk ctx rule rel disjoined claim premises
   | _, _ => false
 
-/-- A predecessor checks a single step. Its children may use Level 5
-methods. The option represents the predecessor's NIL and non-NIL extras. -/
-abbrev LowerStep (Lower : Type u) :=
-  Context → Level1.Method → Formula → List Formula → Option Lower → Bool
-
-/-- The predecessor's local contract under the Level 5 wrapper conditions. -/
-def LowerStep.Sound {Lower : Type u} (lower : LowerStep Lower) : Prop :=
-  ∀ {ctx method claim premises extras}, SourceContext ctx →
-    lower ctx method claim premises extras = true →
-    (∀ f ∈ premises, Level1.Derives ctx f) → Level1.Derives ctx claim
-
-def step {Lower : Type u} (lower : LowerStep Lower) (ctx : Context) (method : Level1.Method)
-    (claim : Formula) (premises : List Formula) (extras : Extras Lower) : Bool :=
-  claim.syntaxOk &&
-    match ruleOfMethod method with
-    | some r => localOk ctx claim premises r extras
-    | none =>
-      match extras with
-      | .none => lower ctx method claim premises none
-      | .inherited lowerExtras => lower ctx method claim premises (some lowerExtras)
-      | _ => false
+-- The fallback uses the predecessor's one-step checker. Its children are
+-- checked recursively with the active Level 5 dispatcher below.
+def step (ctx : Context) (method : Level1.Method) (claim : Formula)
+    (premises : List Formula) (extras : Extras) : Bool :=
+  match ruleOfMethod method with
+  | some r => claim.syntaxOk && localOk ctx claim premises r extras
+  | none =>
+    match extras with
+    | .none => Level4.step ctx method claim premises .none
+    | .inherited lowerExtras => Level4.step ctx method claim premises lowerExtras
+    | _ => false
 
 mutual
-  def Appeal.checkTree {Lower : Type u} (lower : LowerStep Lower) (ctx : Context) : Appeal Lower → Bool
+  def Appeal.checkTree (ctx : Context) : Appeal → Bool
     | .node method claim children extras =>
-      step lower ctx method claim (children.map Appeal.claim) extras && checkForest lower ctx children
+      step ctx method claim (children.map Appeal.claim) extras && checkForest ctx children
 
-  def Appeal.checkForest {Lower : Type u} (lower : LowerStep Lower) (ctx : Context) :
-      List (Appeal Lower) → Bool
+  def Appeal.checkForest (ctx : Context) : List Appeal → Bool
     | [] => true
-    | first :: rest => first.checkTree lower ctx && checkForest lower ctx rest
+    | first :: rest => first.checkTree ctx && checkForest ctx rest
 end
 
-def level {Lower : Type u} (lower : LowerStep Lower) : Level (Appeal Lower) where
+def level : Level Appeal where
   check ctx appeal :=
-    if checkContext ctx && appeal.checkTree lower ctx then some appeal.claim else none
+    if checkContext ctx && appeal.checkTree ctx then some appeal.claim else none
 
 end Silmaril.Milawa.Level5

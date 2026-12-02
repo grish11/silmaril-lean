@@ -38,7 +38,10 @@ wrapper carries forward the Level 4 axiom set and 29 theorem memberships.
 Its 11 new theorem memberships are the eight IF schemas, the IFF NIL/T
 contradiction, and the two NOT contradiction facts. The code records
 each concrete formula and its source name. `checkContext_iff` proves the
-Boolean test equivalent to `SourceContext`.
+Boolean test equivalent to `SourceContext`. `SourceContext.toLevel4`
+projects the predecessor's facts in the supplied context.
+`checkContext_iff_level4` characterizes the full check as the Level 4 check
+and the memberships in `Source.addedTheorems`.
 [Wrapper][wrapper] · [Obligation expansion][obligations]
 
 `localOk` runs the source guards. `local_derives` proves that any admitted
@@ -50,37 +53,38 @@ beta reduction in the same context. The equality-trace proof lifts the
 selected hypothesis into the source box formula, then handles mixed
 EQUAL/IFF transitivity, weakening, and contradiction.
 
-`Level5.level lower` checks the wrapper once. It checks every child with
-the Level 5 dispatcher, even when the parent uses an inherited method.
-The inherited step receives the original context, method, claim,
-ordered premise formulas, and typed extras. `level_contract` builds the
-`Level.Contract` and `check_sound` applies it to a compatible model of that
-context. Both take an explicit `LowerStep.Sound` premise.
+`Level5.level` checks the wrapper once and uses the Level 5 dispatcher
+for every node. A fallback node calls the public `Level4.step` with the
+original context, method, claim, ordered immediate conclusions, and
+`Level4.Extras`. The two fallback equations cover direct NIL and the
+unchanged inherited payload. `Level5.step_derives` uses the projected
+wrapper facts and `Level4.step_derives` to derive inherited claims from
+the recursively checked children. `level_contract` proves Level 1
+derivability, `checked_witness` gives a checked Level 1 appeal in the same
+context, and `check_sound` applies the contract to a compatible model
+of that context.
 
-The complete Level 4 step, its typed extras, and its contextual
-derivability theorem are the remaining integration dependency. Main has
-the local cutoff rule. The Level 4 staging branch supplies its context
-formula inventory and ten other local rules. Lean checked that those
-context requirements follow from `SourceContext` at Level 4 revision
-`66db1c40e84ab00203bc01bb39f76d0e09fa38c1`. The regression module exercises the
-predecessor interface with Level 1. The correspondence starts with
-typed appeals and the pinned recognizer definitions. It leaves raw Lisp
-decoding and historical execution outside this interface.
-[Level 4 cutoff][cutoff] · [Level 4 staging][cases] · [Level 3 staging][level3]
+The predecessor dependency is the public Level 4 typed checker, which
+dispatches the 34 active local arms and delegates lower methods to Level 3.
+The correspondence starts with typed appeals and the pinned recognizer
+definitions. Raw Lisp decoding and historical execution are outside this
+interface. [Level 4 checker](milawa-level4.md)
 
 ## Verification
 
 ```sh
-lake build --wfail +Silmaril.Logic.Milawa.Level5.Tests
+lake build --wfail +Silmaril.Logic.Milawa.Level4.Tests +Silmaril.Logic.Milawa.Level4.RewriteTrace.Tests +Silmaril.Logic.Milawa.Level5.Tests
 lake env lean -DautoImplicit=false -DwarningAsError=true Silmaril/Logic/Milawa/Level5/Tests.lean
-make check CHECK_TARGETS='+Silmaril.Logic.Milawa.Level1.Tests +Silmaril.Logic.Milawa.Level2.Tests +Silmaril.Logic.Milawa.Level4.LimsplitCutoff.Tests +Silmaril.Logic.Milawa.Level5.Tests'
 ```
 
-The fixtures cover every dispatcher tag, each trace method, both
-predecessor directions in the appeal tree, and failures involving
-malformed extras, altered premise order, missing wrapper obligations,
-and arity or scope mismatches. The module prints kernel axiom
-dependencies for the guard, wrapper, and public proof contracts.
+The fixtures cover each Level 5 dispatcher tag and trace method. The mixed
+tree passes a Level 3 subset payload and a Level 4 cutoff payload through
+the fallback, with Level 5 methods at the root and below the cutoff.
+Changing the cutoff spine or the Level 5 descendant causes rejection.
+Other fixtures check the inherited rewrite trace payload and its live
+theorem membership, and show that removing a newly required theorem
+can leave the Level 4 wrapper satisfied. The tests print the kernel axiom
+dependencies of the public contracts.
 
 ## Pinned sources
 
@@ -137,7 +141,4 @@ formula definitions. [Milawa license and attribution][license]
 [trace-ok]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/rewrite/assms/eqtrace-okp.lisp#L47-L111
 [contradictions]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/rewrite/assms/contradictionp.lisp#L41-L69
 [obligations]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/defderiv/context.lisp#L922-L1000
-[cutoff]: https://github.com/hiloopai/silmaril-lean/pull/7022
-[cases]: https://github.com/hiloopai/silmaril-lean/pull/7029
-[level3]: https://github.com/hiloopai/silmaril-lean/pull/7034
 [license]: ../../NOTICES/milawa/LICENSE.md

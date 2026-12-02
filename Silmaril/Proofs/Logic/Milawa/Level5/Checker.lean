@@ -1,22 +1,22 @@
 module
 
 public import Silmaril.Logic.Milawa.Level5.Defs
+import Silmaril.Logic.Milawa.Level4.Thms
 import Silmaril.Logic.Milawa.Level1.Thms
 import Silmaril.Proofs.Logic.Milawa.Level5.ClauseUpdate
 import Silmaril.Proofs.Logic.Milawa.Level5.Context
 import Silmaril.Proofs.Logic.Milawa.Level5.EqualityTrace
 import Silmaril.Proofs.Logic.Milawa.Level5.Fixed
 import Silmaril.Proofs.Logic.Milawa.Level5.Lambda
+import Silmaril.Proofs.Logic.Milawa.Level5.Wrapper
 
 public section
 
 namespace Silmaril.Milawa.Level5.Proofs
 
-universe u
+variable {ctx : Context}
 
-variable {Lower : Type u} {ctx : Context}
-
-theorem local_derives {claim : Formula} {premises : List Formula} {r : Rule} {extras : Extras Lower}
+theorem local_derives {claim : Formula} {premises : List Formula} {r : Rule} {extras : Extras}
     (ready : SourceContext ctx) (checked : localOk ctx claim premises r extras = true)
     (children : ∀ f ∈ premises, Level1.Derives ctx f) : Level1.Derives ctx claim := by
   cases r <;> cases extras <;> simp only [localOk] at checked <;> try contradiction
@@ -26,30 +26,29 @@ theorem local_derives {claim : Formula} {premises : List Formula} {r : Rule} {ex
   · exact Fixed.Proofs.splitDerives ready checked children
   · exact Fixed.Proofs.conditionalDerives ready checked children
 
-theorem step_derives {lower : LowerStep Lower} {method : Level1.Method} {claim : Formula}
-    {premises : List Formula} {extras : Extras Lower} (sound : lower.Sound)
-    (ready : SourceContext ctx) (checked : step lower ctx method claim premises extras = true)
+theorem step_derives {method : Level1.Method} {claim : Formula}
+    {premises : List Formula} {extras : Extras}
+    (ready : SourceContext ctx) (checked : step ctx method claim premises extras = true)
     (children : ∀ f ∈ premises, Level1.Derives ctx f) : Level1.Derives ctx claim := by
-  have branch := (Bool.and_eq_true_iff.mp checked).2
   cases h : ruleOfMethod method with
-  | some r => exact local_derives ready (by simpa only [h] using branch) children
+  | some r =>
+    simp only [step, h, Bool.and_eq_true] at checked
+    exact local_derives ready checked.2 children
   | none =>
-    cases extras <;> simp only [h] at branch <;> try contradiction
-    · exact sound ready branch children
-    · exact sound ready branch children
+    cases extras <;> simp only [step, h] at checked <;> try contradiction
+    · exact Level4.step_derives (toLevel4 ready) checked children
+    · exact Level4.step_derives (toLevel4 ready) checked children
 
 mutual
-  private theorem treeDerives {lower : LowerStep Lower} (sound : lower.Sound)
-      (ready : SourceContext ctx) (a : Appeal Lower)
-      (checked : a.checkTree lower ctx = true) : Level1.Derives ctx a.claim := by
+  private theorem treeDerives (ready : SourceContext ctx) (a : Appeal)
+      (checked : a.checkTree ctx = true) : Level1.Derives ctx a.claim := by
     cases a with
     | node method f children extras =>
       have ⟨localCheck, forestCheck⟩ := Bool.and_eq_true_iff.mp checked
-      exact step_derives sound ready localCheck (forestDerives sound ready children forestCheck)
+      exact step_derives ready localCheck (forestDerives ready children forestCheck)
 
-  private theorem forestDerives {lower : LowerStep Lower} (sound : lower.Sound)
-      (ready : SourceContext ctx) (as : List (Appeal Lower))
-      (checked : Appeal.checkForest lower ctx as = true) :
+  private theorem forestDerives (ready : SourceContext ctx) (as : List Appeal)
+      (checked : Appeal.checkForest ctx as = true) :
       ∀ f ∈ as.map Appeal.claim, Level1.Derives ctx f := by
     cases as with
     | nil => simp
@@ -57,19 +56,18 @@ mutual
       have ⟨firstOk, restOk⟩ := Bool.and_eq_true_iff.mp checked
       intro f hf
       rcases List.mem_cons.mp hf with rfl | hf
-      · exact treeDerives sound ready first firstOk
-      · exact forestDerives sound ready rest restOk f hf
+      · exact treeDerives ready first firstOk
+      · exact forestDerives ready rest restOk f hf
 end
 
-theorem level_contract {lower : LowerStep Lower} (sound : lower.Sound) :
-    (level lower).Contract := by
+theorem level_contract : level.Contract := by
   intro c a f accepted
   simp only [Level.Accepts, level] at accepted
   split at accepted
   · rename_i checked
     obtain ⟨ctxOk, treeOk⟩ := Bool.and_eq_true_iff.mp checked
     obtain rfl := Option.some.inj accepted
-    exact treeDerives sound (admitted ctxOk) a treeOk
+    exact treeDerives (admitted ctxOk) a treeOk
   · cases accepted
 
 end Silmaril.Milawa.Level5.Proofs

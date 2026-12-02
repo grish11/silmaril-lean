@@ -279,6 +279,20 @@ def theorems : List Formula :=
    theoremTransitivityOfIff,
    theoremTransitivityOfPequal]
 
+/-- The theorem memberships introduced by Level 5. -/
+def addedTheorems : List Formula :=
+  [rwEqtraceContradictionLemma1,
+   rwTheoremEqualOfIfXYY,
+   rwTheoremIffImpliesEqualIfCombined,
+   rwTheoremIffImpliesEqualIfSpecialcaseNil,
+   rwTheoremIffImpliesEqualIfSpecialcaseT,
+   rwTheoremIffImpliesIffIfCombined,
+   rwTheoremIffImpliesIffIfSpecialcaseNil,
+   rwTheoremIffImpliesIffIfSpecialcaseT,
+   rwTheoremIffOfIfXYY,
+   theoremInequalityOfNotXAndX,
+   theoremNotXAndXUnderIff]
+
 end Source
 
 /-- The arity map is represented by its typed cons spine. Lookup preserves the
