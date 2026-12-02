@@ -85,6 +85,76 @@ per-case medians:
 * In the variant run itself, `G1` (10.1 ms) and `G4` (9.85 ms) differ by about 3%, under this
   study's 10% noise bar, so `G4` was not adopted.
 
+## The whole chunk as one bounded 8192-bit number (`Packed8192`), and block extraction (proved)
+
+**Wiring to the canonical API.** The one-number input uses `main`'s canonical `Packed8192`
+(`Silmaril.PackedNat 8192`, owned by the `PackedNat` task); no local alias is added.
+
+**Entry points and proofs** (all inputs; axioms `propext`, `Classical.choice`, `Quot.sound`):
+* `compress1024Packed root chunk c` is `compress1024` on `c.val`. Block `t` is `val >>> 512 t`,
+  a constant right shift. No mask is needed, because compression reads only words 0–15 of each
+  block (`chunk16_congr`).
+* `compress1024Packed_spec`: the full-chunk spec on `c.toListLE`.
+* `compress1024Packed_toPacked` (two-sector page, `Blake3Page.toPacked`), `_eq_words` and
+  `_eq_lines`: same bytes give the same output (CV or ROOT, any counter).
+* `compress1024Div`: the same chunk with blocks `v / 2 ^ (512 t) % 2 ^ 512`, the arithmetic form
+  for symbolic reasoning. `compress1024Div_eq` proves it equal to `compress1024`.
+* `block_shiftRight_eq` (`v >>> 512 t = v / 2 ^ (512 t)`) and `block_slice_eq` (the masked slice
+  is `/` then `%`, via `PackedNat.slice_eq`) relate shifts to the arithmetic form.
+
+**Measurement.** Commit `73a99fbaec`, `bench1024.py`, two runs:
+[`results-four-a-2026-12-02.tsv`](results-four-a-2026-12-02.tsv) and
+[`results-four-b-2026-12-02.tsv`](results-four-b-2026-12-02.tsv).
+* Each is 4 interleaved repetitions × 10 checks × 6 cases, with the same vectors as above.
+* Medians are over cases; speedups are pooled ratios to #6961 (20.9–22.6 ms), over both runs.
+
+| Input / extraction | Form | ms | Speedup |
+|---|---|---:|---:|
+| one `Packed8192` (`compress1024Packed`) | constant | 10.39–11.36 | 1.93–2.06× |
+| one `Packed8192` literal (range proof re-checked) | literal | 10.58–11.47 | 1.90–2.11× |
+| one `Nat` (`compress1024`) | constant | 10.39–10.88 | 1.99–2.11× |
+| `Blake3Page` (two sectors) | constant | 10.40–10.82 | 1.98–2.11× |
+| 16 `CacheLine`s | constant | 10.45–10.90 | 1.97–2.10× |
+| `Vector O256 32` | constant | 11.27–11.68 | 1.82–1.98× |
+| blocks by `/` and `%` (`compress1024Div`) | constant `Nat` | 10.62–11.36 | 1.91–2.10× |
+| blocks by shift then mask (`PackedNat.slice`) | literal `Nat` | 10.38–10.95 | 1.98–2.16× |
+| blocks by `/` only | literal `Nat` | 10.71–11.29 | 1.93–2.05× |
+| blocks by peeling (`r >>> 512` chain) | literal `Nat` | 10.45–10.80 | 1.94–2.11× |
+| blocks by balanced split (4096 → … → 512) | literal `Nat` | 10.40–10.86 | 1.95–2.09× |
+| blocks by `/` and `%` with literal numeral divisors | literal `Nat` | 15.71–16.47 | 1.27–1.40× |
+
+| Construction inside the check | ms | Cost |
+|---|---:|---:|
+| `Packed8192` from a page (`Blake3Page.toPacked`) | 10.67–11.15 | ≈ 0.3 ms |
+| `Packed8192` from a 1024-byte `List UInt8` (`ofListLEWrap`) | 40.2–44.0 | ≈ 30 ms |
+| `Nat` from a 1024-byte `List UInt8` (`leVal`) | 39.9–44.9 | ≈ 30 ms |
+
+**Shifts vs `/` and `%`, controlled.** `extract_micro.py`, raw output
+[`results-extract-2026-12-02.tsv`](results-extract-2026-12-02.tsv). It extracts the sixteen blocks
+of 200 fresh 8192-bit numbers (3200 extractions per check); per-extraction cost is net of the
+loop:
+
+| Form | µs per extraction |
+|---|---:|
+| `Nat.shiftRight w (512 t)` | 1.03 |
+| shift then `land` mask (`PackedNat.slice`) | 1.61 |
+| shift then `% 2 ^ 512` | 3.88 |
+| `w / 2 ^ (512 t)` | 4.70 |
+| `w / 2 ^ (512 t) % 2 ^ 512` | 7.44 |
+| `Nat.div` by a literal numeral | 2.98 |
+| `Nat.div`, `Nat.mod` by literal numerals | 4.24 |
+
+**Reading.**
+* **Shifts are cheapest.** A constant shift is 3–7× cheaper than the `/` and `%` forms.
+* **But extraction is not the bottleneck.** Sixteen extractions per chunk cost at most about
+  0.12 ms, so every extraction form is within noise of the others in the full chunk.
+* **One anomaly, not explained.** With literal numeral divisors written into the definition body,
+  the chunk is 5 ms slower. The per-operation cost (4 µs × 16) does not account for that, and the
+  `2 ^ k` form does not show it; avoid it.
+* **The one-`Packed8192` input** costs the same as the other already-packed inputs, about 2.0×
+  faster than #6961.
+* **Byte lists** cost about 30 ms to convert, more than the hash.
+
 ## Three typed inputs side by side: `Sector`s, `O256` words, `CacheLine`s (proved)
 
 **The `CacheLine` type.** `Silmaril.CacheLine` (`Silmaril/Prelude/CacheLine`, its own commit) is
@@ -253,6 +323,7 @@ python3 -I benchmarks/blake3-chunk-perf/bench.py --runs 5 --groups setup --tree-
 python3 -I benchmarks/blake3-chunk-perf/micro.py --runs 5                                      # cost model
 python3 -I benchmarks/blake3-chunk-perf/bench1024.py --runs 10 --reps 4                        # typed entry points vs #6961
 python3 -I benchmarks/blake3-chunk-perf/variants1024.py                                        # compress1024 variant ladder
+python3 -I benchmarks/blake3-chunk-perf/extract_micro.py --runs 5 --iters 200 --reps 4          # shifts vs / and %
 ```
 
 `bench.py` reuses the kernel-only harness of `benchmarks/blake3-kernel` (`Harness.lean`) and its
