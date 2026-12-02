@@ -81,8 +81,8 @@ public def dictUpdateControls : List DictUpdateControl := [
 
 public def frozenDictUpdateControls : List FrozenDictControl := [
   ⟨"dict-update-frozen-no-writes", .update,
-    "load('dictionary_methods','saved')\na=saved()\nb=saved({})\nc=saved([])\n" ++
-      "out=41 if a==None and b==None and c==None else 0", .published 41, false⟩,
+    "load('dictionary_methods','saved')\n" ++
+      "out=41 if saved()==None and saved({})==None and saved([])==None else 0", .published 41, false⟩,
   ⟨"dict-update-frozen-valid-pair-unhashable-key", .update,
     frozenSetup ++ "out=saved(note(1,[[[],80]]))", .frozen .update, false⟩,
   ⟨"dict-update-frozen-bad-pair-before-guard", .update,
