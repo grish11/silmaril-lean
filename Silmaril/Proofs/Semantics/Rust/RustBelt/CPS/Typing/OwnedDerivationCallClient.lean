@@ -227,7 +227,8 @@ theorem lifetime_instantiation_derived : MainDerivation "return" lifetimeInstant
       .fromParents (List.mem_cons_of_mem _ List.mem_cons_self) (by simp)
     have rightLive : CallLifetime [(right, [left]), (left, []), (parent, [])] right :=
       .fromParents List.mem_cons_self (by simpa using leftLive)
-    apply Body.letCall (declared := call_outlives_nil _ _) (rest := [rightBlocked, leftInput, leftBlocked, fn])
+    apply Body.letCall (declared := by simp [lifetimeRoundTrip, SignatureScheme.instantiate, SignatureArgument.mapLifetime, call_outlives_nil])
+      (rest := [rightBlocked, leftInput, leftBlocked, fn])
       lifetimeRoundTrip #v[right] #v["rightArg"] (by decide) (by decide) (by decide) (by simp) (by simp) (by simp [fn])
     · intro κ member
       have found : κ = right ∨ κ = left ∨ κ = parent := by simpa using member
@@ -254,7 +255,8 @@ theorem lifetime_instantiation_derived : MainDerivation "return" lifetimeInstant
         apply Body.endLifetime
         simp [unblockContext, Slot.unblock, rightBlocked, leftInput, leftBlocked, fn, distinctKeys]
         apply Body.delete (ty := .initialized tag) (by decide) (.perm (.refl _))
-        apply Body.letCall (declared := call_outlives_nil _ _) (rest := [leftBlocked, fn])
+        apply Body.letCall (declared := by simp [lifetimeRoundTrip, SignatureScheme.instantiate, SignatureArgument.mapLifetime, call_outlives_nil])
+          (rest := [leftBlocked, fn])
           lifetimeRoundTrip #v[left] #v["leftArg"] (by decide) (by decide) (by decide) (by simp) (by simp) (by simp)
         · intro κ member
           have found : κ = left ∨ κ = parent := by simpa using member
@@ -294,7 +296,7 @@ theorem indexed_borrow_call_derived : MainDerivation "return" indexedBorrowCallB
     have otherLive : CallLifetime [(call, [])] selected[1] ((indexedBorrowScheme.instantiate selected).external call) :=
       .fromExternal (κ := call)
         (by simp [indexedBorrowScheme, indexedBorrowSignature, SignatureScheme.instantiate, SignatureArgument.mapLifetime,
-          LifetimeRef.resolve, Signature.external, Signature.borrowLifetimes, SignatureArgument.lifetime])
+          LifetimeRef.resolve, Signature.external, SignatureArgument.lifetime])
         (.fromParents List.mem_cons_self (by simp))
     simp [indexedBorrowScheme, indexedBorrowSignature, SignatureScheme.instantiate, SignatureArgument.mapLifetime,
       LifetimeRef.resolve, Signature.slots, SignatureArgument.contents, argumentContext] at otherLive ⊢
@@ -345,7 +347,9 @@ theorem indexed_borrow_call_derived : MainDerivation "return" indexedBorrowCallB
       .fromParents (List.mem_cons_of_mem _ List.mem_cons_self) (by simp)
     have rightLive : CallLifetime [(right, [left]), (left, []), (parent, [])] right :=
       .fromParents List.mem_cons_self (by simpa using leftLive)
-    apply Body.letCall (declared := call_outlives_nil _ _) (rest := [rightBlocked, leftBlocked, fn])
+    apply Body.letCall (declared := by
+      simp [indexedBorrowScheme, indexedBorrowSignature, SignatureScheme.instantiate,
+        SignatureArgument.mapLifetime, call_outlives_nil]) (rest := [rightBlocked, leftBlocked, fn])
       indexedBorrowScheme #v[left, right] #v["leftArg", "rightArg"]
       (by decide) (by decide) (by decide) (by simp) (by simp) (by simp [fn])
     · intro κ member

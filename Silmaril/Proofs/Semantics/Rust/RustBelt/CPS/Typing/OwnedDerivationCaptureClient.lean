@@ -48,7 +48,7 @@ private theorem base_derived (call : Lft) :
   apply Body.letCall (rest := [selfSlot, finishSlot]) scheme () #v["flag"]
     (by decide) (by decide) (by decide) (by decide) (by simp [calleeScope])
     (by simp) (single_local_live call) (by simp [scheme, SignatureScheme.instantiate,
-      Signature.borrowLifetimes, List.filterMap, SignatureArgument.lifetime]) (call_outlives_nil _ _)
+      Signature.borrowLifetimes, SignatureArgument.lifetime]) (call_outlives_nil _ _)
   · exact take_flag "flag" [selfSlot, finishSlot]
   · apply Body.forgetFunction (p := .var "self") (scheme := scheme) (.perm (.swap _ _ _))
     apply Body.forgetFunction (p := .var "finish") (scheme := scheme) (.perm (.swap _ _ _))
@@ -64,7 +64,7 @@ private theorem recursive_arm_derived (call : Lft) :
   apply Body.letCall (rest := [selfSlot, finishSlot]) scheme () #v["baseFlag"]
     (by decide) (by decide) (by decide) (by decide) (by simp [calleeScope])
     (by simp) (single_local_live call) (by simp [scheme, SignatureScheme.instantiate,
-      Signature.borrowLifetimes, List.filterMap, SignatureArgument.lifetime]) (call_outlives_nil _ _)
+      Signature.borrowLifetimes, SignatureArgument.lifetime]) (call_outlives_nil _ _)
   · exact take_flag "baseFlag" [selfSlot, finishSlot]
   · apply Body.forgetFunction (p := .var "self") (scheme := scheme) (.perm (.swap _ _ _))
     apply Body.forgetFunction (p := .var "finish") (scheme := scheme) (.perm (.swap _ _ _))
@@ -116,12 +116,12 @@ theorem capture_call_derived : MainDerivation "return" body := by
   apply Body.letCall (rest := saved) scheme () #v["start"]
     (by decide) (by decide) (by decide) (by decide) (by simp) (by simp)
     (single_local_live root) (by simp [scheme, SignatureScheme.instantiate,
-      Signature.borrowLifetimes, List.filterMap, SignatureArgument.lifetime]) (call_outlives_nil _ _)
+      Signature.borrowLifetimes, SignatureArgument.lifetime]) (call_outlives_nil _ _)
   · exact take_flag "start" saved
   apply Body.letCall (rest := saved) scheme () #v["result"]
     (by decide) (by decide) (by decide) (by decide) (by simp) (by simp [saved])
     (single_local_live root) (by simp [scheme, SignatureScheme.instantiate,
-      Signature.borrowLifetimes, List.filterMap, SignatureArgument.lifetime]) (call_outlives_nil _ _)
+      Signature.borrowLifetimes, SignatureArgument.lifetime]) (call_outlives_nil _ _)
   · exact take_flag "result" saved
   unfold cleanup
   apply Body.delete (ty := .initialized flagType) (by decide) (.perm (.refl _))

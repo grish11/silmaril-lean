@@ -60,7 +60,7 @@ private theorem invoke_derived (call : Lft) :
   · intro edge member
     have same : edge = (child, call) := by
       simpa [callback, callbackScheme, callbackSignature, FirstOrderScheme.embed, Signature.embed,
-        SignatureScheme.instantiate, LifetimeRef.resolve] using member
+        SignatureScheme.instantiate, SignatureArgument.embed, SignatureArgument.mapLifetime, LifetimeRef.resolve] using member
     cases same
     exact .localParent (parents := [call]) List.mem_cons_self List.mem_cons_self
   · have inputs : argumentContext #v["arg"] (callback.2.embed.instantiate #v[child, call]).slots =

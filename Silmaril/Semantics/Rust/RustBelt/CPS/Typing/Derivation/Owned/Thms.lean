@@ -169,6 +169,12 @@ theorem unfold_body_interp (self : CoreType) (body : RecursiveBody) :
     (unfoldBody self body).interp (GF := GF) = body.interp self.interp :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.unfold_body_interp self body
 
+/-- Interpret syntactic function variance and specialization in both packed fields. -/
+theorem function_subtype_interp (E : ExternalCtx) (L : LocalCtx) {required : ExternalCtx} {n : Nat}
+    (available : required ⊆ E) {source target : FunctionScheme n} (sub : FunctionSubtype L required source target) :
+    Packed.subtype E L (packedFunction (source.interp (GF := GF))) (packedFunction target.interp) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.function_subtype_interp E L available sub
+
 /-- The finite rule derivation establishes full packed subtyping, including sharing. -/
 theorem core_subtype_interp (E : ExternalCtx) (L : LocalCtx) {required : ExternalCtx}
     (available : required ⊆ E) {a b : CoreType} (sub : CoreSubtype L required a b) :
@@ -262,16 +268,17 @@ theorem instantiated_borrow_lifetimes {n m : Nat}
       signature.borrowLifetimes.map (LifetimeRef.resolve selected) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.instantiated_borrow_lifetimes signature selected
 
-/-- Frozen `FP_wf` keeps the resolved declarations ahead of the fresh
-edges for the unique argument and result positions. -/
+/-- The resolved declarations, well-formedness and outlives edges occur in
+the order required by frozen `FP_wf`. -/
 theorem instantiated_external {n m : Nat} (signature : FunctionSignature n (LifetimeRef m))
     (selected : Vector Lft m) (call : Lft) :
     ((FunctionScheme.forLifetimes signature).instantiate selected).external call =
-      signature.declaredOutlives.map (fun (short, long) =>
-        (LifetimeRef.resolve selected short, LifetimeRef.resolve selected long)) ++
-      signature.borrowLifetimes.map (fun ref => (call, LifetimeRef.resolve selected ref)) := by
-  simp only [Signature.external, instantiated_borrow_lifetimes, List.map_map]
-  rfl
+      let resolve := LifetimeRef.resolve selected
+      let edge := fun (κ, target) => (resolve κ, resolve target)
+      signature.declaredOutlives.map edge ++ signature.argWf.map edge ++
+        signature.argLifetimes.map (fun ref => (call, resolve ref)) ++ signature.result.wfEdges.map edge ++
+        signature.result.lifetimes.map (fun ref => (call, resolve ref)) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.instantiated_external signature selected call
 
 /-- A unique result at an absent lifetime fails the instantiated call-site witness. -/
 theorem instantiated_result_rejects_fresh {n m : Nat} {signature : FunctionSignature n (LifetimeRef m)}
@@ -302,7 +309,7 @@ combines caller inclusion evidence for declared edges with the fresh-to-local ed
 theorem call_external_sat {n : Nat} (signature : FunctionSignature n) (E : ExternalCtx) (L : LocalCtx)
     {required : ExternalCtx} (available : required ⊆ E)
     (borrowsLive : signature.borrowLifetimes ⊆ L.map Prod.fst)
-    (declared : CallOutlives L required signature.declaredOutlives) (fresh : Lft) :
+    (declared : CallOutlives L required signature.requiredOutlives) (fresh : Lft) :
     Packed.ExternalCtxSat (GF := GF) (callExternal E (L.map Prod.fst) fresh) L (signature.external fresh) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.call_external_sat signature E L
     available borrowsLive declared fresh
@@ -312,7 +319,7 @@ local and a syntactic inclusion. Its generated edge uses that composition. -/
 theorem call_external_sat_with_inclusion {n : Nat} (signature : FunctionSignature n) (E : ExternalCtx) (L : LocalCtx)
     {required : ExternalCtx} (available : required ⊆ E)
     (borrowsLive : CallBorrowLifetimes L required signature.borrowLifetimes)
-    (declared : CallOutlives L required signature.declaredOutlives) (fresh : Lft) :
+    (declared : CallOutlives L required signature.requiredOutlives) (fresh : Lft) :
     Packed.ExternalCtxSat (GF := GF) (callExternal E (L.map Prod.fst) fresh) L (signature.external fresh) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.call_external_sat_with_inclusion signature E L
     available borrowsLive declared fresh
