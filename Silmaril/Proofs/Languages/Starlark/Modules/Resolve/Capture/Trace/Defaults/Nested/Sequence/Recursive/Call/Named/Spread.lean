@@ -132,7 +132,7 @@ private theorem expand_positional_total (value : Option Value) (state : State) :
     | range span =>
       have ran := (cursorCollects_iff_collect (Cursor.ofRange span) (Cursor.ofRange span).collect).mpr rfl
       exact ⟨_, .range ran, .range ran, rfl⟩
-    | scalar _ | function _ | builtin _ | string _ =>
+    | scalar _ | function _ | builtin _ | string _ | rawString _ | stringElems _ =>
       obtain ⟨source, native⟩ := invalid (by simp [Builtins.IsCollection])
       exact ⟨_, source, native, rfl⟩
 

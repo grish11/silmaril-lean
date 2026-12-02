@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Starlark.Functions.Builtins.DictionaryUpdate.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringElems.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSearch.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringCase.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringCaseConversion.Defs
@@ -28,7 +29,8 @@ def typeName : Lists.Value → String
   | .scalar (.bool _) => "bool"
   | .scalar (.int _) => "int"
   | .scalar (.float _) => "float"
-  | .string _ => "string"
+  | .string _ | .rawString _ => "string"
+  | .stringElems _ => "string.elems"
   | .range _ => "range"
   | .list _ => "list"
   | .tuple _ => "tuple"
@@ -42,13 +44,13 @@ def minArity : Builtin → Nat
   | .stringRemoveAffix _ _ | .stringJoin _ => 1
   | .bool | .list | .tuple | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .listPop _ | .dictUpdate _ | .stringSplit _ _ | .stringSplitLines _ | .stringStrip _ _
-  | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ => 0
+  | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ => 0
   | .listInsert _ | .stringReplace _ => 2
 
 def maxArity : Builtin → Nat
   | .range | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringReplace _ => 3
   | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
-  | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ => 0
+  | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ => 0
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .stringSplit _ _ => 2
   | _ => 1
 
@@ -79,6 +81,7 @@ def items (id : Builtin) : Lists.Value → Meaning (List Lists.Value)
   | value@(.list _) | value@(.tuple _) | value@(.dict _) =>
     Prod.snd <$> iterationSource value
   | .range span => pure (Cursor.ofRange span).collect
+  | .stringElems bytes => pure (stringElemsValues bytes)
   | value => throw (.builtinType id value)
 
 def countValue (count : Nat) : Lists.Value := .scalar (.int (Int.ofNat count))
@@ -205,6 +208,8 @@ def snapshotAt (kind : DictSnapshot) (address : Address) : Meaning Lists.Value :
 def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .bool, value => boolValue <$> truth value
   | .len, .string text => pure (countValue text.utf8ByteSize)
+  | .len, .rawString text => pure (countValue text.bytes.size)
+  | .len, .stringElems bytes => pure (countValue bytes.size)
   | .len, .range span => pure (countValue span.length)
   | .len, value => (countValue ∘ List.length) <$> items .len value
   | .type, value => pure (.string (typeName value))
@@ -234,7 +239,8 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | id@(.listClear _), _ | id@(.dictClear _), _ | id@(.listInsert _), _
   | id@(.dictPopItem _), _ | id@(.dictSnapshot _ _), _ | id@(.stringReplace _), _
   | id@(.stringIsSpace _), _ | id@(.stringCharacter _ _), _
-  | id@(.stringCase _ _), _ | id@(.stringCaseConversion _ _), _ => throw (arityError id 1)
+  | id@(.stringCase _ _), _ | id@(.stringCaseConversion _ _), _
+  | id@(.stringElems _), _ => throw (arityError id 1)
 
 /-- Apply a built-in callable to expanded arguments. Update accepts
 keywords. The other builtins reject them before checking positional arity. -/
@@ -257,6 +263,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .stringSplit kind receiver => stringSplitAt kind receiver none none
     | .stringSplitLines receiver => stringSplitLinesAt receiver none
     | .stringStrip kind receiver => stringStripAt kind receiver none
+    | .stringElems bytes => pure (.stringElems bytes)
     | .stringIsSpace receiver => pure (boolValue (stringIsSpace receiver))
     | .stringCharacter kind receiver => pure (boolValue (stringHasCharacterClass kind receiver))
     | .stringCase kind receiver => pure (boolValue (stringCasePredicate kind receiver))

@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringElems.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.DictionaryUpdate.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Operational.Defs
@@ -40,8 +41,10 @@ inductive Items (id : Builtin) (state : State) :
       (Outcome.resume (dictEntries address state) fun entries => pure (entries.map Entry.key))
   | range {span : RangeValue} {values : List Lists.Value} :
       CursorCollects (Cursor.ofRange span) values → Items id state (.range span) (.ok values state)
+  | stringElems {bytes : Array UInt8} {values : List Lists.Value} :
+      StringElements bytes.toList values → Items id state (.stringElems bytes) (.ok values state)
   | invalid {value : Lists.Value} : ¬ IsCollection value →
-      Items id state value (.error (.builtinType id value) state)
+      (∀ bytes, value ≠ .stringElems bytes) → Items id state value (.error (.builtinType id value) state)
 
 /-- The reached truth tests of one cursor, ending at exhaustion, a decisive item, or an error. -/
 inductive TruthScans (stop : Bool) : Cursor → State → Outcome Lists.Value → Prop where
@@ -318,10 +321,15 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
   | type {value : Lists.Value} : Invokes state .type ⟨[value], []⟩ (.ok (.string (typeName value)) state)
   | lenString {text : String} :
       Invokes state .len ⟨[.string text], []⟩ (.ok (countValue text.utf8ByteSize) state)
+  | lenRawString {text : RawString} :
+      Invokes state .len ⟨[.rawString text], []⟩ (.ok (countValue text.bytes.size) state)
+  | lenStringElems {bytes : Array UInt8} :
+      Invokes state .len ⟨[.stringElems bytes], []⟩ (.ok (countValue bytes.size) state)
   | lenRange {span : RangeValue} :
       Invokes state .len ⟨[.range span], []⟩ (.ok (countValue span.length) state)
   | lenCollection {value : Lists.Value} {out : Outcome (List Lists.Value)} :
-      (∀ text, value ≠ .string text) → (∀ span, value ≠ .range span) → Items .len state value out →
+      (∀ text, value ≠ .string text) → (∀ text, value ≠ .rawString text) →
+      (∀ bytes, value ≠ .stringElems bytes) → (∀ span, value ≠ .range span) → Items .len state value out →
       Invokes state .len ⟨[value], []⟩ (Outcome.resume out fun elements =>
         pure (countValue elements.length))
   | list {value : Lists.Value} {out : Outcome (List Lists.Value)} :
@@ -403,6 +411,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       Invokes state (.stringSplit kind receiver) ⟨[sep, count], []⟩ out
   | stringJoin {receiver : String} {source : Lists.Value} {out : Outcome Lists.Value} :
       StringJoins state receiver source out → Invokes state (.stringJoin receiver) ⟨[source], []⟩ out
+  | stringElems {bytes : Array UInt8} :
+      Invokes state (.stringElems bytes) ⟨[], []⟩ (.ok (.stringElems bytes) state)
   | stringIsSpace {receiver : String} {out : Outcome Lists.Value} :
       StringSpaceTests state receiver out → Invokes state (.stringIsSpace receiver) ⟨[], []⟩ out
   | stringCharacter {kind : StringCharacterClass} {receiver : String} {out : Outcome Lists.Value} :

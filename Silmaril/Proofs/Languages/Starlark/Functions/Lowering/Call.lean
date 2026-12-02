@@ -260,7 +260,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
     | list => exact actionMap Prod.snd (actionMap _ (actionList _))
     | tuple => exact actionMap Prod.snd (actionMap _ (actionTuple _))
     | dict => exact actionMap Prod.snd (actionMap _ (actionDict _))
-    | range => exact actionPure _
+    | range | stringElems => exact actionPure _
     | _ => exact actionThrow _
   obtain ⟨positional, keywords⟩ := actual
   unfold Builtins.invoke
@@ -284,7 +284,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | stringSplit => exact stringSplitAtAction _ _ none none
       | stringSplitLines => exact actionBind (actionExcept _) actionAllocate
       | stringStrip => exact actionExcept _
-      | stringIsSpace | stringCharacter | stringCase => exact actionPure _
+      | stringIsSpace | stringCharacter | stringCase | stringElems => exact actionPure _
       | stringCaseConversion => exact actionExcept _
       | _ => exact actionThrow _
     | cons value rest =>
@@ -354,7 +354,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | dictSetDefault => exact setDefaultAtAction _ _ _
         | dictUpdate => exact updateCallAction _ _
         | listClear | dictClear | dictPopItem | dictSnapshot | listInsert | stringReplace
-        | stringIsSpace | stringCharacter | stringCase | stringCaseConversion =>
+        | stringIsSpace | stringCharacter | stringCase | stringCaseConversion | stringElems =>
           exact actionThrow _
 
 private def transportPlan (bindings : Binding → Option Value) {available : List DeclarationId} :

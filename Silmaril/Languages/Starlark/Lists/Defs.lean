@@ -138,6 +138,7 @@ inductive Builtin where
   | stringSplit (kind : StringSplit) (receiver : String)
   | stringSplitLines (receiver : String)
   | stringStrip (kind : StringStrip) (receiver : String)
+  | stringElems (bytes : Array UInt8)
   deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
 
 def Builtin.name : Builtin → String
@@ -175,6 +176,7 @@ def Builtin.name : Builtin → String
   | .stringSplit kind _ => kind.name
   | .stringSplitLines _ => "splitlines"
   | .stringStrip kind _ => kind.name
+  | .stringElems _ => "elems"
 
 /-- Resolve a name after lexical lookup has ruled out a shadowing binding. -/
 def Builtin.resolve (name : String) : Option Builtin :=
@@ -209,6 +211,13 @@ def RangeValue.slice (span offsets : RangeValue) : RangeValue :=
   ⟨span.atOffset offsets.start, span.atOffset offsets.stop, offsets.step * span.step,
     Int.mul_ne_zero offsets.nonzero span.nonzero⟩
 
+/-- Starlark string storage for byte sequences outside Lean's text carrier.
+Valid UTF-8 has a unique representation in the ordinary `Value.string` case. -/
+structure RawString where
+  bytes : Array UInt8
+  invalid : ¬ (ByteArray.mk bytes).IsValidUTF8
+  deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
+
 inductive Value where
   | scalar (value : Starlark.Value)
   | list (address : Address)
@@ -217,8 +226,23 @@ inductive Value where
   | function (address : Address)
   | builtin (id : Builtin)
   | string (text : String)
+  | rawString (text : RawString)
+  | stringElems (bytes : Array UInt8)
   | range (span : RangeValue)
   deriving DecidableEq, Repr
+
+/-- Construct an ordinary Starlark string from its bytes. Valid UTF-8 retains
+the existing text representation. This conversion preserves every byte. -/
+def Value.ofStringBytes (bytes : Array UInt8) : Value :=
+  if valid : (ByteArray.mk bytes).IsValidUTF8 then
+    .string (String.fromUTF8 ⟨bytes⟩ valid)
+  else .rawString ⟨bytes, valid⟩
+
+/-- Lossless observation of the two string representations. -/
+def Value.stringBytes? : Value → Option (Array UInt8)
+  | .string text => some text.toUTF8.data
+  | .rawString text => some text.bytes
+  | _ => none
 
 /-- The heap edge followed when a value is published or frozen. -/
 def Value.address? : Value → Option Address
@@ -230,7 +254,7 @@ def Value.address? : Value → Option Address
   | .builtin (.dictClear receiver) | .builtin (.dictSnapshot _ receiver)
   | .builtin (.dictPop receiver) | .builtin (.dictPopItem receiver)
   | .builtin (.dictSetDefault receiver) | .builtin (.dictUpdate receiver) => some receiver
-  | .scalar _ | .builtin _ | .string _ | .range _ => none
+  | .scalar _ | .builtin _ | .string _ | .rawString _ | .stringElems _ | .range _ => none
 
 /-- Canonical scalar dictionary codes. Integers and floats share the numeric tag. -/
 inductive ScalarKey where
@@ -255,6 +279,7 @@ inductive KeyPart where
   | function (address : Address)
   | builtin (id : Builtin)
   | string (text : String)
+  | rawString (text : RawString)
   deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
 
 abbrev Key := List KeyPart
@@ -506,7 +531,7 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
     | some ⟨.tuple _ (some key), _⟩ => .ok key
     | some ⟨.tuple _ none, _⟩ => .error (.unhashableKey value)
     | some _ => .error (.wrongCellKind address)
-  | .list _ | .dict _ | .range _ => .error (.unhashableKey value)
+  | .list _ | .dict _ | .range _ | .stringElems _ => .error (.unhashableKey value)
   | .function address => .ok [.function address]
   | .builtin (.listAppend _) | .builtin (.listExtend _)
   | .builtin (.listClear _) | .builtin (.listPop _) | .builtin (.listInsert _) | .builtin (.dictGet _)
@@ -517,10 +542,11 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
   | .builtin (.stringSearch _ _) | .builtin (.stringPartition _ _) | .builtin (.stringReplace _)
   | .builtin (.stringSplit _ _) | .builtin (.stringSplitLines _) | .builtin (.stringStrip _ _)
   | .builtin (.stringJoin _) | .builtin (.stringIsSpace _) | .builtin (.stringCharacter _ _)
-  | .builtin (.stringCase _ _) | .builtin (.stringCaseConversion _ _) =>
+  | .builtin (.stringCase _ _) | .builtin (.stringCaseConversion _ _) | .builtin (.stringElems _) =>
     .error (.unhashableKey value)
   | .builtin id => .ok [.builtin id]
   | .string text => .ok [.string text]
+  | .rawString text => .ok [.rawString text]
 
 def allocateTuple (elements : List Value) : Meaning Value := fun state =>
   let key := (elements.mapM fun value => (state.keyOf value).toOption).map
@@ -613,7 +639,7 @@ inductive Attribute where
   | character (kind : StringCharacterClass)
   | stringCase (kind : StringCasePredicate)
   | stringCaseConversion (kind : StringCaseConversion)
-  | find | rfind | rindex | count | replace | splitlines | join | isspace
+  | find | rfind | rindex | count | replace | splitlines | join | isspace | elems
   deriving DecidableEq, Repr
 
 def Attribute.bind : Attribute → Value → Option Builtin
@@ -648,6 +674,8 @@ def Attribute.bind : Attribute → Value → Option Builtin
   | .stringCase kind, .string text => some (.stringCase kind text)
   | .stringCaseConversion kind, .string text => some (.stringCaseConversion kind text)
   | .strip kind, .string text => some (.stringStrip kind text)
+  | .elems, .string text => some (.stringElems text.toUTF8.data)
+  | .elems, .rawString text => some (.stringElems text.bytes)
   | _, _ => none
 
 def Attribute.name : Attribute → String
@@ -675,6 +703,7 @@ def Attribute.name : Attribute → String
   | .splitlines => "splitlines"
   | .join => "join"
   | .isspace => "isspace"
+  | .elems => "elems"
   | .character kind => kind.name
   | .stringCase kind => kind.name
   | .stringCaseConversion kind => kind.name
@@ -686,7 +715,7 @@ def Attribute.resolve (name : String) : Option Attribute :=
      .snapshot .keys, .snapshot .values, .snapshot .items, .affix .prefix, .affix .suffix,
      .find, .rfind, .rindex, .count, .partition .first, .partition .last,
      .removeAffix .prefix, .removeAffix .suffix, .replace, .split .left, .split .right,
-     .strip .both, .strip .left, .strip .right, .splitlines, .join, .isspace,
+     .strip .both, .strip .left, .strip .right, .splitlines, .join, .isspace, .elems,
      .character .alpha, .character .digit, .character .alnum,
      .stringCase .lower, .stringCase .upper, .stringCase .title,
      .stringCaseConversion .lower, .stringCaseConversion .upper,
@@ -777,7 +806,7 @@ def ScalarOp.apply : ScalarOp → List Value → Meaning Value
   | .binary op, operands =>
     fromExcept (((evalBinary op operands).map Value.scalar).mapError Error.scalarOperation)
 
-/-- The string profile only admits well-formed UTF-8. -/
+/-- The text-only operations retain their existing UTF-8 result check. -/
 def decodeString (bytes : ByteArray) (invalid : Error) : Except Error Value :=
   match String.fromUTF8? bytes with
   | some text => .ok (.string text)
@@ -804,6 +833,9 @@ def readIndex (receiver index : Value) : Meaning Value :=
     let bytes := text.toUTF8
     let offset ← normalizeIndex bytes.size index
     decodeString ⟨#[bytes[offset.val]'(offset.isLt)]⟩ .invalidIndexUTF8
+  | .stringElems bytes | .rawString ⟨bytes, _⟩ => fromExcept do
+    let offset ← normalizeIndex bytes.size index
+    pure (Value.ofStringBytes #[bytes[offset.val]'(offset.isLt)])
   | .range span => fromExcept do
     let offset ← normalizeIndex span.length index
     pure (.scalar (.int (span.atOffset offset.val)))
@@ -941,7 +973,7 @@ def insertDisplayEntry (receiver key value : Value) : Meaning Unit :=
 
 def writeIndex (receiver index value : Value) : Meaning Unit :=
   match receiver with
-  | .scalar _ | .tuple _ | .function _ | .builtin _ | .string _ | .range _ => throw .assignmentTarget
+  | .scalar _ | .tuple _ | .function _ | .builtin _ | .string _ | .rawString _ | .stringElems _ | .range _ => throw .assignmentTarget
   | .list address =>
     updateCell address fun elements => do
       let i ← normalizeIndex elements.length index

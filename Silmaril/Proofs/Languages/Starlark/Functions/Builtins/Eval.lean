@@ -9,6 +9,7 @@ import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryMutation
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryUpdate
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListIndexMutation
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListSearch
+import Silmaril.Languages.Starlark.Functions.Builtins.StringElems.Thms
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringAffix
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringCase
@@ -58,7 +59,10 @@ private theorem items_eq_of_reads {id : Builtin} {state : State}
     cases dictEntries address state <;> rfl
   | range yields =>
     exact congrArg (fun values => EStateM.Result.ok values state) ((cursorCollects_iff_collect _ _).mp yields)
-  | invalid h =>
+  | stringElems yields =>
+    exact congrArg (fun values => EStateM.Result.ok values state)
+      ((stringElements_iff ..).mp yields)
+  | invalid h noElems =>
     cases value <;> simp_all [IsCollection] <;> rfl
 
 private theorem reads_items (id : Builtin) (state : State) (value : Value) :
@@ -68,7 +72,9 @@ private theorem reads_items (id : Builtin) (state : State) (value : Value) :
   | tuple address => exact items_eq_of_reads (.tuple address) ▸ Items.tuple address
   | dict address => exact items_eq_of_reads (.dict address) ▸ Items.dict address
   | range => exact .range ((cursorCollects_iff_collect _ _).mpr rfl)
-  | scalar | string | builtin | function => exact .invalid (by simp [IsCollection])
+  | stringElems => exact .stringElems ((stringElements_iff ..).mpr rfl)
+  | scalar | string | rawString | builtin | function =>
+    exact .invalid (by simp [IsCollection]) (by intro _ equal; cases equal)
 
 theorem truthCursor_eq_of_scans {stop : Bool} {cursor : Cursor} {state : State} {out : Outcome Value}
     (scan : TruthScans stop cursor state out) : truthCursor stop cursor state = out := by
@@ -211,10 +217,12 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
     | _ => simp_all [invoke] <;> rfl
   | unaryExtra arity => cases id <;> simp_all [maxArity] <;> rfl
   | bool => exact runMap _ _ _
-  | @lenCollection value out noString noRange reads =>
+  | @lenCollection value out noString noRawString noStringElems noRange reads =>
     have read := items_eq_of_reads reads
     cases value with
     | string => exact (noString _ rfl).elim
+    | rawString => exact (noRawString _ rfl).elim
+    | stringElems => exact (noStringElems _ rfl).elim
     | range => exact (noRange _ rfl).elim
     | _ => exact (runMap (countValue ∘ List.length) _ state).trans (by rw [read]; rfl)
   | list reads => exact (runBind _ allocate state).trans (by rw [items_eq_of_reads reads])
@@ -290,6 +298,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | stringSplit => exact .stringSplitDefault ((stringSplits_iff_stringSplitAt ..).mpr rfl)
       | stringSplitLines => exact .stringSplitLinesDefault ((stringSplitLines_iff_stringSplitLinesAt ..).mpr rfl)
       | stringStrip => exact .stringStripDefault ((stringStrips_iff_stringStripAt ..).mpr rfl)
+      | stringElems => exact .stringElems
       | stringIsSpace => exact .stringIsSpace ((stringSpaceTests_iff_stringIsSpace ..).mpr rfl)
       | stringCharacter => exact .stringCharacter ((stringCharacterTests_iff_stringHasCharacterClass ..).mpr rfl)
       | stringCase => exact .stringCase ((stringCaseTests_iff_stringCasePredicate ..).mpr rfl)
@@ -406,7 +415,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | stringRemoveAffix =>
           exact .stringRemoveAffix ((stringAffixRemovals_iff_stringRemoveAffixAt ..).mpr rfl)
         | listClear | dictClear | dictPopItem | dictSnapshot | stringIsSpace | stringCharacter
-        | stringCase | stringCaseConversion =>
+        | stringCase | stringCaseConversion | stringElems =>
           exact .unaryExtra rfl
         | dictGet => exact .dictGet ((dictGets_iff_getAt ..).mpr rfl)
         | dictPop => exact .dictPop ((dictPops_iff_popAt ..).mpr rfl)
@@ -424,10 +433,13 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
           cases value with
           | string => exact .lenString
           | range => exact .lenRange
+          | rawString => exact .lenRawString
+          | stringElems => exact .lenStringElems
           | scalar | list | tuple | dict | function | builtin =>
             change Invokes state .len ⟨[_], []⟩ (((countValue ∘ List.length) <$> items .len _) state)
             rw [runMap]
             exact .lenCollection (by intro _ equality; cases equality)
+              (by intro _ equality; cases equality) (by intro _ equality; cases equality)
               (by intro _ equality; cases equality) (reads_items .len state _)
 
 end Silmaril.Proofs.Languages.Starlark.Functions.Builtins

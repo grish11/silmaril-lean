@@ -683,15 +683,14 @@ and earlier operand failures.
 Direct and saved case conversion methods use the checked UTF-8 caller and return immutable strings within the byte ceiling. Title follows the first-scalar and emitted-scalar policies of pinned Go.
 [Conversion rules and mapping controls](starlark-builtins.md#bound-string-lower-upper-capitalize-and-title)
 
-### String elems byte foundation
+### Bound string elems
 
-`str.elems` remains an explicit representation prerequisite. The checked
-foundation records exact UTF-8 bytes and their byte length, including
-multibyte source strings whose one-byte fragments are invalid standalone text
-under the pinned Go profile. Runtime method selection, fragment values,
-generic iteration, and indexed consumers remain excluded until the value model
-has a raw-byte carrier.
-[Foundation scope and blockers](starlark-builtins.md#string-elems-byte-foundation)
+Direct and saved `.elems` calls yield an immutable byte-indexed view.
+Checked `list(view)`, `tuple(view)` and indexing preserve each one-byte
+string, including invalid standalone UTF-8 bytes from a multibyte receiver.
+The UTF-8 literal grammar is unchanged. Generic iteration and additional
+byte-aware string operators remain open.
+[Runtime rules and limits](starlark-builtins.md#bound-string-elems) · [Shared UTF-8 source](../../Silmaril/Languages/Starlark/Frontend/Module/StringElemsChecks.lean)
 
 ### Bound dictionary get and clear
 
