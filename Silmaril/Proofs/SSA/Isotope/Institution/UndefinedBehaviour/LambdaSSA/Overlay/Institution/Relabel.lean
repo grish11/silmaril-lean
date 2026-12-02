@@ -137,7 +137,8 @@ theorem satisfaction (f : P ⟶ Q) {A : Shape.Category.FiniteIteration.Syntax.Ty
   rintro ⟨state, out⟩
   change observesOutcome (denote (e.region.mapInstr f.instr (preservesTypes f)) (M.atEntry (mapEntry f e)) state) out ↔
     observesOutcome (denote e.region ((reduct f M).atEntry e) state) out
-  rw [denote_map]
+  refine (congrArg (fun behaviour => observesOutcome behaviour out)
+    (denote_map f.instr (preservesTypes f) e.region (M.atEntry (mapEntry f e)) state)).to_iff.trans ?_
   cases M with
   | mk σ a h =>
     let bound := fun i => (Shape.Category.FiniteIteration.Syntax.emptyBindings.push (e.decode a) i).val
