@@ -153,8 +153,8 @@ def indexedBorrowScheme : FunctionScheme 2 :=
 theorem indexed_borrow_external (left right call : Lifetime.Lft) :
     (indexedBorrowScheme.instantiate #v[left, right]).external call =
       [(call, left), (call, right), (call, left)] := by
-  simp [indexedBorrowScheme, indexedBorrowSignature, FunctionScheme.instantiate, FunctionArgument.mapLifetime,
-    LifetimeRef.resolve, FunctionSignature.external, FunctionSignature.borrowLifetimes, FunctionArgument.lifetime]
+  simp [indexedBorrowScheme, indexedBorrowSignature, SignatureScheme.instantiate, SignatureArgument.mapLifetime,
+    LifetimeRef.resolve, Signature.external, Signature.borrowLifetimes, SignatureArgument.lifetime]
 
 /-- A fixed lifetime and repeated bound position contribute edges in the
 signature's order, even when the bound indices occur out of order. -/
@@ -164,8 +164,8 @@ theorem mixed_borrow_external (left right fixed call : Lifetime.Lft) :
         .unique (.bound 1) .unit, []⟩
     ((FunctionScheme.forLifetimes signature).instantiate #v[left, right]).external call =
       [(call, right), (call, fixed), (call, left), (call, right)] := by
-  simp [FunctionScheme.instantiate, FunctionArgument.mapLifetime, LifetimeRef.resolve,
-    FunctionSignature.external, FunctionSignature.borrowLifetimes, FunctionArgument.lifetime]
+  simp [SignatureScheme.instantiate, SignatureArgument.mapLifetime, LifetimeRef.resolve,
+    Signature.external, Signature.borrowLifetimes, SignatureArgument.lifetime]
 
 /-- Read and discharge the other borrow, then return the selected box intact. -/
 def indexedBorrowFunctionBody : Expr :=

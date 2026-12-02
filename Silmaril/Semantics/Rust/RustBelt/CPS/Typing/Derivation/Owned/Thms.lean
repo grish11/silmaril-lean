@@ -180,7 +180,7 @@ theorem instantiated_external {n m : Nat} (signature : FunctionSignature n (Life
       signature.declaredOutlives.map (fun (short, long) =>
         (LifetimeRef.resolve selected short, LifetimeRef.resolve selected long)) ++
       signature.borrowLifetimes.map (fun ref => (call, LifetimeRef.resolve selected ref)) := by
-  simp only [FunctionSignature.external, instantiated_borrow_lifetimes, List.map_map]
+  simp only [Signature.external, instantiated_borrow_lifetimes, List.map_map]
   rfl
 
 /-- A unique result at an absent lifetime fails the instantiated call-site witness. -/
@@ -189,7 +189,7 @@ theorem instantiated_result_rejects_fresh {n m : Nat} {signature : FunctionSigna
     (fresh : LifetimeRef.resolve selected ref ∉ L.map Prod.fst) (result : signature.result = .unique ref ty) :
     ¬ ((FunctionScheme.forLifetimes signature).instantiate selected).borrowLifetimes ⊆ L.map Prod.fst :=
   FunctionSignature.call_local_result_rejected (ty := ty) fresh
-    (by simp [FunctionScheme.instantiate, FunctionArgument.mapLifetime, result])
+    (by simp [SignatureScheme.instantiate, SignatureArgument.mapLifetime, result])
 
 /-- A singleton box at a different resolved lifetime cannot supply the declared
 return slot. The comparison uses the selected vector, regardless of caller order. -/
@@ -200,6 +200,12 @@ theorem instantiated_result_rejects_mismatch {n m : Nat} {signature : FunctionSi
       [(p, .whole (.unique selected[j] ty))] [] :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.instantiated_result_rejects_mismatch
     selected result different
+
+/-- The boxed callback and its unboxed callee slot interpret the same
+guarded function contract at every instantiation of its own binder. -/
+theorem callback_own (scheme : CallbackScheme) :
+    (scheme.interp (GF := GF)).own = functionOwnership scheme.2.embed.interp :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.callback_own scheme
 
 /-- Frozen [`type_letcall`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L364-373)
 combines caller inclusion evidence for declared edges with the fresh-to-local edges. -/

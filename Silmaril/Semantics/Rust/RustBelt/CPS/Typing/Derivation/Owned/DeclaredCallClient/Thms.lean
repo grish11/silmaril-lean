@@ -19,8 +19,8 @@ theorem mixed_declared_external (left right fixed call : Lft) :
         declaredOutlives := [(.bound 1, .fixed fixed), (.fixed fixed, .bound 0)] }
     ((FunctionScheme.forLifetimes mixed).instantiate #v[left, right]).external call =
       [(right, fixed), (fixed, left), (call, right)] := by
-  simp [FunctionScheme.instantiate, LifetimeRef.resolve, FunctionSignature.external,
-    FunctionSignature.borrowLifetimes, FunctionArgument.lifetime, FunctionArgument.mapLifetime]
+  simp [SignatureScheme.instantiate, LifetimeRef.resolve, Signature.external,
+    Signature.borrowLifetimes, SignatureArgument.lifetime, SignatureArgument.mapLifetime]
 
 /-- Swapping the indices requires the reverse edge for this strict
 parent-child pair. That edge cannot be derived from the caller's contexts. -/

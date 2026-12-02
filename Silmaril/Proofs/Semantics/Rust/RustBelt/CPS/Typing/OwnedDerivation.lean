@@ -139,8 +139,8 @@ theorem body_closed {ret returnL scope T e localCont L returnTy required} (deriv
   | letCont _ _ _ _ _ _ _ contIH tailIH =>
     exact let_cont_closed (closed_weaken _ contIH (fun _ mem => List.mem_cons_of_mem _ mem)) tailIH
   | letContRec _ _ _ _ _ _ _ contIH tailIH => exact let_cont_closed contIH tailIH
-  | packUnique dstBound srcBound _ _ ih => simpa [Expr.Closed, dstBound, srcBound] using ih
-  | unpackUnique _ bound _ _ ih => simpa [Expr.Closed, bound] using ih
+  | packValue _ dstBound srcBound _ _ ih => simpa [Expr.Closed, dstBound, srcBound] using ih
+  | unpackValue _ _ bound _ _ ih => simpa [Expr.Closed, bound] using ih
   | returnBox retBound bound _ => simp [Expr.Closed, retBound, bound]
   | @letFunction _ _ _ _ _ _ _ scope _ _ calleeRet _ _ params scheme _ _ _ _ _ calleeIH tailIH =>
     have closed := closed_weaken _ (calleeIH (closureParameter scheme) static)
@@ -594,6 +594,70 @@ private theorem interp_variant {types : List Layout} {tag : Nat} {ty : Layout}
     | zero => cases Option.some.inj lookup; rfl
     | succ tag => exact ih lookup
 
+private theorem signature_embed_interp {n : Nat} (sig : Signature n Lft Empty) :
+    sig.embed.interp (GF := GF) = sig.interpWith Empty.elim := by
+  have own (a : SignatureArgument Lft Empty) :
+      a.embed.interp (GF := GF) = a.interpWith Empty.elim := by
+    cases a with
+    | owned | unique => rfl
+    | callback impossible => nomatch impossible
+  have lifetimes (a : SignatureArgument Lft Empty) :
+      SignatureArgument.lifetime a.embed = SignatureArgument.lifetime a := by
+    cases a with
+    | owned | unique => rfl
+    | callback impossible => nomatch impossible
+  have args : sig.embed.args.map (SignatureArgument.interp (GF := GF)) =
+      sig.args.map (SignatureArgument.interpWith Empty.elim) := by
+    simp [Signature.embed, Vector.map_map, Function.comp_def, own]
+  have ext : sig.embed.external = sig.external := by
+    funext κ
+    simp [Signature.embed, Signature.external, Signature.borrowLifetimes,
+      Vector.toList_map, List.filterMap_map, Function.comp_def, lifetimes]
+  change FunctionParams.mk sig.embed.external (sig.embed.args.map (SignatureArgument.interp (GF := GF)))
+    sig.embed.result.interp = _
+  rw [ext, args, show sig.embed.result = sig.result.embed from rfl, own]
+  rfl
+
+private theorem signature_embed_instantiate {n m : Nat} (sig : Signature n (LifetimeRef m) Empty)
+    (x : Vector Lft m) :
+    SignatureScheme.instantiate (SignatureScheme.forLifetimes sig.embed) x =
+      (SignatureScheme.instantiate (SignatureScheme.forLifetimes sig) x).embed := by
+  have slot (a : SignatureArgument (LifetimeRef m) Empty) :
+      SignatureArgument.mapLifetime (LifetimeRef.resolve x) a.embed =
+        (SignatureArgument.mapLifetime (LifetimeRef.resolve x) a).embed := by
+    cases a with
+    | owned | unique => rfl
+    | callback impossible => nomatch impossible
+  simp [SignatureScheme.instantiate, Signature.embed, Vector.map_map, Function.comp_def, slot]
+
+theorem callback_own (scheme : CallbackScheme) :
+    (scheme.interp (GF := GF)).own = functionOwnership scheme.2.embed.interp := by
+  obtain ⟨n, scheme⟩ := scheme
+  cases scheme with
+  | fixed sig =>
+    change functionOwnership (fun _ : Unit => sig.interpWith Empty.elim) =
+      functionOwnership (fun _ : Unit => sig.embed.interp)
+    rw [signature_embed_interp]
+  | @forLifetimes m sig =>
+    change functionOwnership (fun x => (SignatureScheme.instantiate (SignatureScheme.forLifetimes sig) x).interpWith Empty.elim) =
+      functionOwnership (fun x => (SignatureScheme.instantiate (SignatureScheme.forLifetimes sig.embed) x).interp)
+    apply congrArg (fun (fp : Vector Lft m → FunctionParams GF n) => functionOwnership fp)
+    funext x
+    exact ((congrArg (Signature.interp (GF := GF)) (signature_embed_instantiate sig x)).trans
+      (signature_embed_interp _)).symm
+
+private theorem boxable_width {slot : Slot} {contents : Contents} (value : Boxable slot contents) :
+    contents.width = 1 := by cases value <;> rfl
+
+private theorem boxable_hasty {slot : Slot} {contents : Contents} (value : Boxable slot contents) :
+    slot.isHasty := by cases value <;> rfl
+
+private theorem boxable_own {slot : Slot} {contents : Contents} (value : Boxable slot contents) :
+    slot.own (GF := GF) = contents.own := by
+  cases value with
+  | unique => rfl
+  | callback scheme => exact (callback_own scheme).symm
+
 private theorem sized (ty : Contents) : OwnershipHasSize (ty.own (GF := GF)) ty.width := by
   cases ty with
   | uninit n => exact uninit_ownership_has_size n
@@ -602,6 +666,7 @@ private theorem sized (ty : Contents) : OwnershipHasSize (ty.own (GF := GF)) ty.
     rw [← interp_width (GF := GF) ty]
     exact ty.interp.property.2.1
   | unique κ ty => exact (Shared.UniqueRef.packedUniqueRef κ (ty.interp (GF := GF))).property.2.1
+  | callback scheme => exact (scheme.interp (GF := GF)).property.2.1
 
 private theorem interp_extend (env : Environment) (x : String) (v : Value)
     (T : OwnedDerivation.Context) (scope : List String) (names : env.names.Perm scope)
@@ -1162,15 +1227,15 @@ private theorem packed_box_layout (ty : Layout) :
   rfl
 
 private theorem packed_box_argument (arg : FunctionArgument) :
-    packedBox (arg.interp (GF := GF)) = (Slot.whole arg.contents).own := by
+    packedBox (arg.interpWith (CallbackScheme.interp (GF := GF))) = (Slot.whole arg.contents).own := by
   cases arg with
   | owned ty => exact packed_box_layout ty
-  | unique => rfl
+  | unique | callback => rfl
 
 private theorem function_inputs_interp {n : Nat} (signature : FunctionSignature n)
     (args : Vector Value n) :
     functionInputs (signature.interp (GF := GF)) args = ownedInputs signature.slots args := by
-  simp only [functionInputs, FunctionSignature.interp, FunctionSignature.slots, ownedInputs,
+  simp only [functionInputs, Signature.interp, Signature.interpWith, Signature.slots, ownedInputs,
     Vector.toList_zipWith, Vector.toList_map, List.zipWith_map_right]
   simp only [packed_box_argument, Slot.entry]
 
@@ -1178,7 +1243,7 @@ private theorem call_paths_interp {n : Nat} (signature : FunctionSignature n) (e
     (args : Vector String n) :
     callPathInputs (signature.interp (GF := GF)) ((args.toList.map Expr.var).map env.close) =
       Context.interp env (argumentContext args signature.slots) := by
-  simp only [callPathInputs, FunctionSignature.interp, FunctionSignature.slots, Context.interp,
+  simp only [callPathInputs, Signature.interp, Signature.interpWith, Signature.slots, Context.interp,
     argumentContext, Vector.toList_zipWith, Vector.toList_map, List.map_zipWith,
     List.zipWith_map_left, List.zipWith_map_right]
   simp only [packed_box_argument, Slot.entry]
@@ -1260,7 +1325,7 @@ theorem instantiated_borrow_lifetimes {n m : Nat}
       (arg.mapLifetime (LifetimeRef.resolve selected)).lifetime =
         arg.lifetime.map (LifetimeRef.resolve selected) := by
     cases arg <;> rfl
-  simp only [FunctionScheme.instantiate, FunctionSignature.borrowLifetimes, Vector.toList_map, List.filterMap_map,
+  simp only [SignatureScheme.instantiate, Signature.borrowLifetimes, Vector.toList_map, List.filterMap_map,
     List.map_append, List.map_filterMap, Function.comp_def, lifetime, Option.toList_map]
 
 theorem instantiated_result_rejects_mismatch {n m : Nat} {signature : FunctionSignature n (LifetimeRef m)}
@@ -1269,8 +1334,8 @@ theorem instantiated_result_rejects_mismatch {n m : Nat} {signature : FunctionSi
     ¬ Extract p (.whole ((FunctionScheme.forLifetimes signature).instantiate selected).result.contents)
       [(p, .whole (.unique selected[j] ty))] [] := by
   intro take
-  simp only [FunctionScheme.instantiate, result, FunctionArgument.mapLifetime, LifetimeRef.resolve,
-    FunctionArgument.contents] at take
+  simp only [SignatureScheme.instantiate, result, SignatureArgument.mapLifetime, LifetimeRef.resolve,
+    SignatureArgument.contents] at take
   have member := extract_boxed_unique_mem take
   have same : selected[i] = selected[j] := by simpa using member
   exact different same
@@ -1717,50 +1782,62 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     iapply typed_body_tctx_incl E entryL C extract
     exact typed_body_jump E C (ownedEntry entryL slots k) args present
 
-  | @packUnique ret returnL returnTy required L localCont scope T rest dst src κ ty next
-      dstBound _ take tail ih =>
+  | @packValue ret returnL returnTy required L localCont scope T rest dst src slot contents next
+      value dstBound _ take tail ih =>
     rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]), close_write]
-    let contents := Contents.unique κ ty
     let own := contents.own (GF := GF)
     let before := boxOwnership 1 (uninitOwnership (GF := GF) 1)
-    let after := boxOwnership 1 own
+    let after := (Slot.whole contents).own (GF := GF)
     let p := env.close (.var dst)
     let rhs := env.close (.var src)
+    have arranged := interp_perm (GF := GF) env take
+    rw [hasty_interp_cons env _ _ _ rfl, hasty_interp_cons env _ _ _ (boxable_hasty value),
+      boxable_own value] at arranged
     have extract : TypeCtxExtractCtx E L [.hasty p before, .hasty rhs own]
         (Context.interp (GF := GF) env T) (Context.interp env rest) :=
-      tctx_extract_ctx_perm E L (take.map _)
-    have access := write_box E L 1 (uninitOwnership 1) own (uninit_ownership_has_size 1) (sized contents)
+      tctx_incl_perm E L arranged
+    have width := boxable_width value
+    have ownSized : OwnershipHasSize own 1 := width ▸ sized contents
+    have access : ⊢ typedWrite E L before 1 own after := by
+      simpa only [after, Slot.own, width] using
+        write_box E L 1 (uninitOwnership 1) own (uninit_ownership_has_size 1) ownSized
     iapply type_seq E L C _ _ _ [.hasty p after] (.write .na1 p rhs) (env.close next)
       (scope_after env names (body_closed tail)) (type_assign_one_instr E L before own after access p rhs)
       extract
     exact ih E available C env names matching (scoped_with_head (.var dstBound)
-      (scoped_remainder (input := [(.var dst, .whole (.uninit 1)), (.var src, .unique κ ty)]) take pathsBound))
-  | @unpackUnique ret returnL returnTy required L localCont scope T rest p x κ ty next
-      fresh bound take tail ih =>
+      (scoped_remainder (input := [(.var dst, .whole (.uninit 1)), (.var src, slot)]) take pathsBound))
+  | @unpackValue ret returnL returnTy required L localCont scope T rest p x slot contents next
+      value fresh bound take tail ih =>
     rw [close_let env _ _ _ (fresh_for_let env names fresh), close_read]
-    let contents := Contents.unique κ ty
-    let own := contents.own (GF := GF)
-    let before := boxOwnership 1 own
+    let before := (Slot.whole contents).own (GF := GF)
     let after := boxOwnership 1 (uninitOwnership (GF := GF) 1)
     let place := env.close (.var p)
     let input : TypeCtx GF := [.hasty place before]
-    let output : Value → TypeCtx GF := fun v => [.hasty place after, .hasty v.toExpr own]
-    have exactInput := extract_interp (GF := GF) E L env take
+    let output : Value → TypeCtx GF := fun v => [.hasty place after, .hasty v.toExpr slot.own]
     have extract : TypeCtxExtractCtx E L input (Context.interp (GF := GF) env T) (Context.interp env rest) :=
-      exactInput
-    have access := read_box_move E L 1 own (sized contents)
+      extract_interp (GF := GF) E L env take
+    have width := boxable_width value
+    have ownSized : OwnershipHasSize (slot.own (GF := GF)) 1 := by
+      rw [boxable_own value]
+      exact width ▸ sized contents
+    have beforeShape : before = boxOwnership 1 contents.own := by
+      change boxOwnership contents.width contents.own = _
+      rw [width]
+    have access : ⊢ typedRead E L before slot.own after := by
+      rw [beforeShape, boxable_own value]
+      exact read_box_move E L 1 contents.own (width ▸ sized contents)
     iapply type_let E L C _ _ input output (.named x) (.read .na1 place) (env.close next)
       (close_for_binder env x names (body_closed tail))
-      (type_deref_one_instr E L before own after (sized contents) access place) extract
+      (type_deref_one_instr E L before slot.own after ownSized access place) extract
     iintro %v
     let remains : OwnedDerivation.Context := (.var p, .whole (.uninit 1)) :: rest
     have frame := scoped_with_head (slot := .whole (.uninit 1)) (.var bound) (extract_rest_bound take pathsBound)
     have perm : (output v ++ Context.interp env rest).Perm
-        (.hasty v.toExpr (Slot.unique κ ty).own :: Context.interp env remains) :=
+        (.hasty v.toExpr slot.own :: Context.interp env remains) :=
       List.Perm.swap _ _ _
     iapply typed_body_tctx_incl E L C (tctx_incl_perm E L perm)
-    have result := typed_under_binder E L ret localCont C env scope x remains (.unique κ ty)
-      next names matching frame fresh rfl (ih E available C)
+    have result := typed_under_binder E L ret localCont C env scope x remains slot
+      next names matching frame fresh (boxable_hasty value) (ih E available C)
     iapply result $$ %v
   | @returnBox ret returnL returnTy required localCont scope T p _ bound take =>
     obtain ⟨arg, argValue⟩ := close_var_value env p (names.mem_iff.mpr bound)

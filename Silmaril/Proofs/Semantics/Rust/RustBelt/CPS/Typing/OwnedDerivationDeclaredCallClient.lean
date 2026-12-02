@@ -19,9 +19,9 @@ private theorem callee_derived (selected : Vector Lft 2) (call : Lft) :
   let long := selected[0]
   let short := selected[1]
   let E : ExternalCtx := [(short, long), (call, long), (call, short), (call, long)]
-  simp [scheme, signature, FunctionScheme.instantiate, LifetimeRef.resolve, FunctionArgument.mapLifetime,
-    FunctionSignature.slots, FunctionArgument.contents, argumentContext, FunctionSignature.external,
-    FunctionSignature.borrowLifetimes, FunctionArgument.lifetime]
+  simp [scheme, signature, SignatureScheme.instantiate, LifetimeRef.resolve, SignatureArgument.mapLifetime,
+    Signature.slots, SignatureArgument.contents, argumentContext, Signature.external,
+    Signature.borrowLifetimes, SignatureArgument.lifetime]
   change Body "calleeReturn" [(call, [])] ["calleeReturn", "longInput", "shortInput"]
     [(.var "longInput", .whole (.unique long tagged)), (.var "shortInput", .whole (.unique short tagged))]
     calleeBody [] [(call, [])] (.unique long tagged) E
@@ -130,19 +130,19 @@ theorem declared_call_derived : MainDerivation "return" body := by
     · exact shortLive
     · exact longLive
     · exact .fromParents (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)) (by simp)
-  · simp [scheme, signature, FunctionScheme.instantiate, FunctionSignature.borrowLifetimes,
-      FunctionArgument.mapLifetime, LifetimeRef.resolve, FunctionArgument.lifetime, short]
+  · simp [scheme, signature, SignatureScheme.instantiate, Signature.borrowLifetimes,
+      SignatureArgument.mapLifetime, LifetimeRef.resolve, SignatureArgument.lifetime, short]
   · intro edge mem
     have same : edge = (short, long) := by
-      simpa [scheme, signature, FunctionScheme.instantiate, LifetimeRef.resolve] using mem
+      simpa [scheme, signature, SignatureScheme.instantiate, LifetimeRef.resolve] using mem
     cases same
     exact .localParent (parents := [long]) List.mem_cons_self List.mem_cons_self
   · have take : ExtractInputs [shortArg short, shortBlocked short, longArg long, longBlocked long, frame, functionSlot]
           [longArg long, shortArg short] saved :=
         .cons (.perm (List.perm_middle (l₁ := [_, _]) (l₂ := [longBlocked long, frame, functionSlot])))
           (.cons (.perm (.refl _)) .nil)
-    simpa [scheme, signature, FunctionScheme.instantiate, FunctionSignature.slots, FunctionArgument.mapLifetime,
-      LifetimeRef.resolve, FunctionArgument.contents, argumentContext] using take
+    simpa [scheme, signature, SignatureScheme.instantiate, Signature.slots, SignatureArgument.mapLifetime,
+      LifetimeRef.resolve, SignatureArgument.contents, argumentContext] using take
   · unfold useInstantiatedResult
     apply Body.unpackUnique (κ := long) (ty := tagged) (by decide) (by decide) (.perm (.refl _))
     apply Body.delete (ty := .uninit 1) (by decide) (.perm (.swap _ _ _))
