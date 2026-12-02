@@ -159,6 +159,19 @@ inductive InstructionClient (imports : InstructionImports) :
       InstructionClient imports ret returnL scope T (.letCont (.named label) (params.toList.map Binder.named) cont next)
         localCont L returnTy E
 
+  /-- Fork a closed worker with its transferred Send context and sequence the parent with the residual frame. -/
+  | forkSend {ret returnL returnTy external current localCont n scope T rest childRet child next}
+      (names : Vector String n) (slots : Vector Slot n) (result : Layout)
+      (distinct : (childRet :: names.toList).Nodup)
+      (bound : ∀ name ∈ names.toList, name ∈ scope)
+      (send : ∀ entry ∈ argumentContext names slots, SendSlot entry.2)
+      (take : ExtractInputs T (argumentContext names slots) rest)
+      (worker : InstructionClient imports childRet [] (childRet :: names.toList) (argumentContext names slots)
+        child [] [] (.owned result) external)
+      (tail : InstructionClient imports ret returnL scope rest next localCont current returnTy external) :
+      InstructionClient imports ret returnL scope T (.letIn .anon (.fork (forkChild childRet result.width child)) next)
+        localCont current returnTy external
+
 /-- The source body interface of a linked named function instruction. -/
 abbrev LinkedFunctionBody (imports : InstructionImports) {n : Nat} (fn : FunctionIntro n)
     (scope : List String) (input : Context) : Prop :=

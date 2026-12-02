@@ -110,7 +110,7 @@ private theorem close_write (env : Environment) (p q : Expr) :
 variable {GF : BundledGFunctors} [TypeG GF]
 local bi (IProp GF)
 
-private theorem read_cert (L : LocalCtx) : InstructionCertificate (GF := GF) (readDecl L) := by
+theorem read_certificate (L : LocalCtx) : InstructionCertificate (GF := GF) (readDecl L) := by
   unfold InstructionCertificate
   intro env _
   simp only [readDecl, Context.interp, ContextTemplate.interp, List.map_cons, List.map_nil,
@@ -122,7 +122,7 @@ private theorem read_cert (L : LocalCtx) : InstructionCertificate (GF := GF) (re
     integer_ownership_has_size (read_box_move [] L 1 integer.own integer_ownership_has_size)
     (env.close box)
 
-private theorem store_cert (L : LocalCtx) : InstructionCertificate (GF := GF) (storeDecl L) := by
+theorem store_certificate (L : LocalCtx) : InstructionCertificate (GF := GF) (storeDecl L) := by
   unfold InstructionCertificate
   intro env _
   simp only [storeDecl, capturedOutput, Context.interp, ContextTemplate.interp, List.map_cons, List.map_nil,
@@ -140,9 +140,9 @@ theorem certificates (κ : Lft) : InstructionCertificates (GF := GF) (imports κ
   cases member with
   | fixed mem =>
     rcases List.mem_cons.mp mem with rfl | mem
-    · exact read_cert _
+    · exact read_certificate _
     · cases List.mem_singleton.mp mem
-      exact store_cert _
+      exact store_certificate _
   | instantiate _ mem _ _ => cases mem
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.InstructionLinkClient
