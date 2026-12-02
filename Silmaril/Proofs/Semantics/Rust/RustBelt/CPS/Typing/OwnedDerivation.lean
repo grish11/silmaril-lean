@@ -4166,11 +4166,7 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     have unitBox : boxOwnership ty.width (ty.own (GF := GF)) = boxOwnership 0 unitOwnership := by
       rcases unit with rfl | rfl
       · rfl
-      · have own : uninitOwnership (GF := GF) 0 = unitOwnership := by
-          funext tid vs
-          have len : (vs.length = 0) = (vs = []) := propext List.length_eq_zero_iff
-          simp only [uninitOwnership, unitOwnership, len]
-        exact congrArg (boxOwnership 0) own
+      · exact congrArg (boxOwnership 0) uninit_ownership_zero
     obtain ⟨k, retValue, present⟩ := continuation_return matching
     rw [close_jump, retValue, argValue]
     let target : ContCtxEntry GF := returnEntry (GF := GF) returnL k
