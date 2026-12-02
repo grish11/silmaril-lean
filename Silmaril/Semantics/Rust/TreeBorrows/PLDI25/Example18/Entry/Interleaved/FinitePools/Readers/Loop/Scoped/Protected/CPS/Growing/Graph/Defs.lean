@@ -35,6 +35,10 @@ inductive Body (helpers : Helpers) (reads writes : Sparse.Place → Prop) (rel :
   | sequence {t s kT kS} : Body helpers reads writes rel t s → Body helpers reads writes rel kT kS →
       Body helpers reads writes rel (seq t kT) (seq s kS)
 
+  | store {p v w t s} : writes p → rel v w → Body helpers reads writes rel t s →
+      Body helpers reads writes rel (seq (Callee.store p v) t) (seq (Callee.store p w) s)
+  | stored {t s} : Body helpers reads writes rel t s →
+      Body helpers reads writes rel (seq (.val [.poison]) t) (seq (.val [.poison]) s)
   | loadCase {p t0 t1 s0 s1} : reads p → GuardAgreement rel →
       Body helpers reads writes rel t0 s0 → Body helpers reads writes rel t1 s1 →
       Body helpers reads writes rel (.caseE (.copy (.place p)) [t0, t1]) (.caseE (.copy (.place p)) [s0, s1])
