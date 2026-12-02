@@ -7,6 +7,7 @@ public import Silmaril.Languages.Starlark.Lists.Operational.Defs
 import Silmaril.Proofs.Languages.Starlark.Lists.Dictionary
 import Silmaril.Proofs.Languages.Starlark.Lists.Eval
 import Silmaril.Proofs.Languages.Starlark.Lists.Freeze
+import Silmaril.Proofs.Languages.Starlark.Lists.Methods
 import Silmaril.Proofs.Languages.Starlark.Lists.Range
 import Silmaril.Proofs.Languages.Starlark.Lists.Sequence
 import Silmaril.Proofs.Languages.Starlark.Lists.Union
@@ -20,6 +21,24 @@ theorem eval_iff_denote {α : Type} (code : Code α) (state : State) (out : Outc
     Eval state code out ↔ denote code state = out :=
   ⟨Proofs.Languages.Starlark.Lists.denote_eq_of_eval,
     fun h => h ▸ Proofs.Languages.Starlark.Lists.eval_denote code state⟩
+
+/-- Attribute selection returns the bound value or the exact lookup error. -/
+theorem Attribute.selects_iff_select (selector : Attribute) (state : State)
+    (values : List Value) (out : Outcome Value) :
+    selector.Selects state values out ↔ selector.select values state = out :=
+  ⟨Proofs.Languages.Starlark.Lists.select_eq_of_selects,
+    fun h => h ▸ Proofs.Languages.Starlark.Lists.selects_select selector state values⟩
+
+theorem ScalarOp.runs_iff_apply (op : ScalarOp) (args : Outcome (List Value)) (out : Outcome Value) :
+    op.Runs args out ↔ Outcome.resume args op.apply = out :=
+  ⟨Proofs.Languages.Starlark.Lists.apply_eq_of_runs,
+    fun h => h ▸ Proofs.Languages.Starlark.Lists.runs_apply op args⟩
+
+/-- The append primitive agrees with the live-cell, mutation-guard and update rules. -/
+theorem appends_iff_appendAt (state : State) (address : Address) (value : Value) (out : Outcome Value) :
+    Appends state address value out ↔ appendAt address value state = out :=
+  ⟨Proofs.Languages.Starlark.Lists.appendAt_eq_of_appends,
+    fun h => h ▸ Proofs.Languages.Starlark.Lists.appends_appendAt state address value⟩
 
 /-- A slice offset maps through its offset descriptor before the original range. -/
 theorem RangeValue.slice_atOffset (span offsets : RangeValue) (index : Int) :

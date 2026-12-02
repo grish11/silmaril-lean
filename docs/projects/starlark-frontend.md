@@ -466,11 +466,48 @@ mutation control records the effects that survive. A kernel check compares
 three left-associated normalized applications and their original UTF-8
 spans, then checks the following assignment was parsed separately.
 
-Parenthesized scalar expressions and grouped subscripts can serve as
-callees. Attribute lookup remains outside this grammar. The normalized checker and evaluator
-handle callable values, binding, runtime errors, and the existing restriction
-on recursive closure invocation.
+Parenthesized scalar expressions, grouped subscripts, and bound `.append`
+selections can serve as callees. The normalized checker and evaluator handle
+callable values, binding, runtime errors, and the existing restriction on
+recursive closure invocation.
 [Computed call checks](../../Silmaril/Languages/Starlark/Frontend/Module/ComputedCallChecks.lean)
+
+### Bound list append
+
+The ordinary UTF-8 module expression parser recognizes postfix `.append`.
+It can follow a display, call, index or group, and the selected value can be
+used as a callee, returned, or stored for later.
+
+```starlark
+def collect():
+  current = [7]
+  original = current
+  save = current.append
+  current = []
+  save(9)
+  return original
+out = collect()
+```
+
+The call returns `None` and updates the list identified when the attribute
+was selected. Lookup itself evaluates the receiver once and fails on a
+non-list receiver before arguments run. The normal checked call route
+evaluates and expands arguments, rejects keywords before checking the one
+positional argument, then reads and checks the live list. A reached error
+retains receiver and operand effects. Publishing a method freezes its
+receiver even when the list is reachable only through that method.
+
+`appendSelection_agrees` connects located syntax, lexical resolution,
+the independent selection rules and the exact reached outcome.
+`invokes_iff_invoke` and `appends_iff_appendAt` connect the ordinary call
+dispatcher to the live-cell and mutation rules. The existing module theorem
+composes these results with full publication and restoration.
+[Frontend theorem](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Call and value limits](starlark-builtins.md#bound-list-append) · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/BoundMethodChecks.lean)
+
+The source slice follows the existing recursive expression placements.
+The standalone scalar grammar, attribute targets, other attribute names,
+and new default-expression placements are outside this change.
+[Dot expressions][spec-dot] · [Pinned list append][spec-append]
 
 ### Calls in return expressions
 
@@ -1465,6 +1502,7 @@ lake build --wfail +Silmaril.Languages.Starlark.Frontend.Checks \
   +Silmaril.Languages.Starlark.Frontend.Module.ConditionalCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.BranchCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ForChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.BoundMethodChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.TupleDisplayChecks +Silmaril.Languages.Starlark.Checks
 scripts/starlark/frontend/run.sh
@@ -1509,7 +1547,7 @@ reports those errors at its source boundary.
   Extend the normalized module adapter with additional call positions.
   Broader load spellings and
   positions can extend the leading-load profile.
-- Add attribute selection with bound-method values and call agreement.
+- Extend attribute selection beyond list append, including method discovery.
   String formatting, bytes and set carriers, and lambdas have separate
   evaluation and validation prerequisites.
 - Finish literal validation and decoding for strings, bytes, escapes, and
@@ -1533,3 +1571,6 @@ reports those errors at its source boundary.
 [layout-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#special-tokens
 [go]: https://github.com/google/starlark-go/tree/4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [go-scan]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/syntax/scan.go#L495-L658
+
+[spec-dot]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dot-expressions
+[spec-append]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#list%C2%B7append

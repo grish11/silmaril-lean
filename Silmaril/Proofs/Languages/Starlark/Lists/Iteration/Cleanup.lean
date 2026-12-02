@@ -164,6 +164,12 @@ private theorem keeps_repeat {elements : Address → Meaning (List Value)}
 private theorem keeps_scalarOp (op : ScalarOp) (values : List Value) : Preserves (op.apply values) := by
   unfold ScalarOp.apply
   split <;> first
+  | rename_i selector
+    cases selector
+    rcases values with _ | ⟨value, _ | ⟨_, _⟩⟩
+    · exact keeps_throw _
+    · cases value <;> first | exact keeps_pure _ | exact keeps_throw _
+    · exact keeps_throw _
   | exact keeps_except _
   | exact keeps_bind (keeps_except _) fun _ => keeps_pure _
   | exact keeps_bind (keeps_project _ _) fun _ => keeps_bind (keeps_project _ _) fun _ _ => rfl

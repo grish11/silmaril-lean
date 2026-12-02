@@ -143,9 +143,18 @@ private theorem repeatAction {elements : Address → Meaning (List Value)}
   unfold repeatContainer
   exact actionBind (readAction address) fun _ => actionBind (actionExcept _) fun _ => packAction _
 
+private theorem selectAction (selector : Attribute) (values : List Value) :
+    FrameAction (selector.select values) := by
+  cases selector
+  rcases values with _ | ⟨value, _ | ⟨_, _⟩⟩
+  · exact actionThrow _
+  · cases value <;> first | exact actionPure _ | exact actionThrow _
+  · exact actionThrow _
+
 theorem scalarOpAction (op : ScalarOp) (operands : List Value) : FrameAction (op.apply operands) := by
   unfold ScalarOp.apply
   split <;> first
+  | exact selectAction _ _
   | exact actionExcept _
   | exact actionBind (actionExcept _) fun _ => actionPure _
   | exact actionBind (actionDict _) fun _ => actionBind (actionDict _) fun _ => actionAllocateDict _
@@ -209,7 +218,7 @@ theorem actionInsertDisplayEntry (receiver key value : Value) :
       actionBind (addEntry entries key value) fun extended => editAction address (fun _ => .ok (.dict extended))
   | _ => exact actionThrow _
 
-private theorem appendAction (address : Address) (value : Value) :
+theorem appendAction (address : Address) (value : Value) :
     FrameAction (appendAt address value) := by
   unfold appendAt updateCell
   apply actionBind

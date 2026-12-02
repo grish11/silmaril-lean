@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Starlark.Functions.Builtins.Operational.Defs
 import Silmaril.Languages.Starlark.Lists.Iteration.Thms
 import Silmaril.Languages.Starlark.Binary64.Thms
+import Silmaril.Languages.Starlark.Lists.Thms
 
 public section
 
@@ -154,6 +155,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
     | scalar value => cases value <;> simp_all <;> rfl
     | _ => rfl
   | any ran | all ran => exact quantify_eq_of_quantifies ran
+  | listAppend ran => exact (appends_iff_appendAt ..).mp ran
   | _ => rfl
 
 theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
@@ -178,7 +180,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
           · exact .rangeTwo
           · exact .rangeThree
           · exact .rangeExtra
-        | _ => exact .extra (by decide)
+        | _ => exact .extra (by intro h; cases h)
       | nil =>
         cases id with
         | bool =>
@@ -197,6 +199,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | range => exact .rangeOne
         | any => exact .any (quantifies_quantify .any true state value)
         | all => exact .all (quantifies_quantify .all false state value)
+        | listAppend => exact .listAppend ((appends_iff_appendAt ..).mpr rfl)
         | abs =>
           cases value with
           | scalar value =>

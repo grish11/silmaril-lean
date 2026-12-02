@@ -730,9 +730,9 @@ private def moduleExpressionGrammar : ExprGrammar CallOperand where
   negate := .negate
   tuple := some .tuple
 
-private def subscriptHead : CallOperand → Bool
-  | .index .. | .slice .. => true
-  | .group _ body => subscriptHead body
+private def callableSuffixHead : CallOperand → Bool
+  | .index .. | .slice .. | .scalarOp _ (.select _) _ => true
+  | .group _ body => callableSuffixHead body
   | _ => false
 
 private def parseSliceBound (operand : Stream → Except Diagnostic (CallOperand × Stream))
@@ -834,6 +834,12 @@ private def parsePostfix (exprFuel : Nat) :
       unless canCall do return (head, s)
       let (arguments, rest) ← parseCallArguments exprFuel fuel s.pop {}
       parsePostfix exprFuel fuel true (.call ⟨head.span.start, rest.lastEnd⟩ head arguments) rest
+    | .symbol "." => do
+      let field := s.pop
+      let .name name := field.peek.kind | return ← expect "an attribute name" field
+      unless name == "append" do return ← failAt (.unsupported .attribute) s
+      let rest := field.pop
+      parsePostfix exprFuel fuel true (.scalarOp ⟨head.span.start, rest.lastEnd⟩ (.select .append) [head]) rest
     | .symbol "[" => do
       let bound := parseSliceBound (parseModuleOperand exprFuel fuel 0)
       let (start, tail) ← bound s.pop
@@ -872,7 +878,7 @@ private def parseModuleOperand (exprFuel : Nat) :
         suffix := fun start head rest =>
           let canCall := match start.peek.kind, head with
             | .name _, .scalar _ | .symbol "(", .scalar _ => true
-            | _, _ => subscriptHead head
+            | _, _ => callableSuffixHead head
           parsePostfix exprFuel fuel canCall head rest } exprFuel minimum s
 termination_by structural fuel _ _ => fuel
 

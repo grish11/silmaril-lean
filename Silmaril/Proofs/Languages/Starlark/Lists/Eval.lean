@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Starlark.Lists.Denotation.Defs
 public import Silmaril.Languages.Starlark.Lists.Operational.Defs
 import Silmaril.Languages.Starlark.Lists.Comparison.Thms
+import Silmaril.Proofs.Languages.Starlark.Lists.Methods
 
 public section
 
@@ -21,6 +22,7 @@ private theorem runMap {α β : Type} (f : α → β) (first : Meaning α) (stat
 theorem denote_eq_of_eval {α : Type} {s : State} {code : Code α} {out : Outcome α}
     (h : Eval s code out) : denote code s = out := by
   induction h <;> simp_all [denote, runBind, runMap, Outcome.resume]
+  case scalarOp ran _ => exact apply_eq_of_runs ran
   case compare tests _ _ =>
     rw [Comparison.apply, (Comparison.tests_iff_evaluate ..).mp tests]
   case appendTargetError value _ _ _ =>
@@ -67,7 +69,8 @@ theorem eval_denote {α : Type} (code : Code α) (state : State) :
     | ok value next =>
       simpa [denote, runBind, Outcome.resume, h] using Eval.index (h ▸ ihReceiver state) (ihIndex next)
   | slice operands ih => simpa [denote, runBind] using Eval.slice (ih state)
-  | scalarOp op operands ih => simpa [denote, runBind] using Eval.scalarOp (op := op) (ih state)
+  | scalarOp op operands ih =>
+    simpa [denote, runBind] using Eval.scalarOp (ih state) (runs_apply op (denote operands state))
   | compare op left right ihLeft ihRight =>
     cases leftRun : denote left state with
     | error error next =>

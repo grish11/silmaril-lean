@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.Defs
 public import Silmaril.Languages.Starlark.Lists.Iteration.Operational.Defs
+public import Silmaril.Languages.Starlark.Lists.Operational.Defs
 
 public section
 
@@ -108,5 +109,7 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       Quantifies .any true state value out → Invokes state .any ⟨[value], []⟩ out
   | all {value : Lists.Value} {out : Outcome Lists.Value} :
       Quantifies .all false state value out → Invokes state .all ⟨[value], []⟩ out
+  | listAppend {address : Address} {value : Lists.Value} {out : Outcome Lists.Value} :
+      Appends state address value out → Invokes state (.listAppend address) ⟨[value], []⟩ out
 
 end Silmaril.Languages.Starlark.Functions.Builtins

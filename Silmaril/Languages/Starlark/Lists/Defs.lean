@@ -9,9 +9,11 @@ namespace Silmaril.Languages.Starlark.Lists
 /-- An index in the shared heap. Allocation appends a fresh cell. -/
 abbrev Address := Nat
 
-/-- Universal callables supported by the resolved shared-store profile. -/
+/-- Built-in callables supported by the resolved shared-store profile. Only
+receiver-free entries can be resolved as universal names. -/
 inductive Builtin where
   | bool | len | type | list | tuple | range | abs | any | all
+  | listAppend (receiver : Address)
   deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
 
 def Builtin.name : Builtin → String
@@ -24,6 +26,7 @@ def Builtin.name : Builtin → String
   | .abs => "abs"
   | .any => "any"
   | .all => "all"
+  | .listAppend _ => "append"
 
 /-- Resolve a name after lexical lookup has ruled out a shadowing binding. -/
 def Builtin.resolve (name : String) : Option Builtin :=
@@ -69,8 +72,10 @@ inductive Value where
   | range (span : RangeValue)
   deriving DecidableEq, Repr
 
+/-- The heap edge followed when a value is published or frozen. -/
 def Value.address? : Value → Option Address
   | .list address | .tuple address | .dict address | .function address => some address
+  | .builtin (.listAppend receiver) => some receiver
   | .scalar _ | .builtin _ | .string _ | .range _ => none
 
 /-- Canonical scalar dictionary codes. Integers and floats share the numeric tag. -/
@@ -200,6 +205,8 @@ inductive Error where
   | duplicateKey (key : Value)
   | unknownDeclaration (declaration : Nat)
   | missingCapture (binding : Binding)
+  | missingAttribute (value : Value) (name : String)
+  | attributeOperands
   | notCallable
   | arity (expected supplied : Nat)
   | recursiveCall (declaration : Nat)
@@ -313,6 +320,7 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
     | some _ => .error (.wrongCellKind address)
   | .list _ | .dict _ | .range _ => .error (.unhashableKey value)
   | .function address => .ok [.function address]
+  | .builtin (.listAppend _) => .error (.unhashableKey value)
   | .builtin id => .ok [.builtin id]
   | .string text => .ok [.string text]
 
@@ -368,18 +376,38 @@ def fromExcept {α : Type} : Except Error α → Meaning α
   | .ok value => pure value
   | .error error => throw error
 
-/-- The shared scalar operations lifted to the value and error types of the heap language. -/
+/-- Stock attributes admitted by the checked heap language. -/
+inductive Attribute where
+  | append
+  deriving DecidableEq, Repr
+
+def Attribute.name : Attribute → String
+  | .append => "append"
+
+/-- Bind a receiver by address. The list's contents and mutation guards are
+read only when the callable is applied. -/
+def Attribute.select (selector : Attribute) : List Value → Meaning Value
+  | [receiver] =>
+    match selector, receiver with
+    | .append, .list address => pure (.builtin (.listAppend address))
+    | _, _ => throw (.missingAttribute receiver selector.name)
+  | _ => throw .attributeOperands
+
+/-- Shared ordinary operators, including the heap operations on values. -/
 inductive ScalarOp where
   | unary (op : UnaryOp)
   | binary (op : BinaryOp)
+  | select (selector : Attribute)
   deriving DecidableEq, Repr
 
-def ScalarOp.eval : ScalarOp → List Value → Starlark.Result Starlark.Value
-  | .unary op, [.scalar operand] => Starlark.applyUnary op operand
-  | .unary op, _ => .error (.unaryType op)
-  | .binary op, [.scalar left, .scalar right] => Starlark.applyBinary op left right
-  | .binary .div, [.scalar (.int dividend), _] => Starlark.applyIntDivision dividend none
-  | .binary op, _ => .error (.binaryType op)
+def ScalarOp.evalUnary (op : UnaryOp) : List Value → Starlark.Result Starlark.Value
+  | [.scalar operand] => Starlark.applyUnary op operand
+  | _ => .error (.unaryType op)
+
+def ScalarOp.evalBinary : BinaryOp → List Value → Starlark.Result Starlark.Value
+  | op, [.scalar left, .scalar right] => Starlark.applyBinary op left right
+  | .div, [.scalar (.int dividend), _] => Starlark.applyIntDivision dividend none
+  | op, _ => .error (.binaryType op)
 
 /-- Maximum result bytes for strings or immediate element slots for lists and tuples. -/
 def sequenceSizeLimit : Nat := 65536
@@ -416,6 +444,7 @@ def repeatContainer (elements : Address → Meaning (List Value))
 /-- The heap expression route also admits sequence operations. Immutable
 sequence augmentation calls these same checked primitives after operand evaluation. -/
 def ScalarOp.apply : ScalarOp → List Value → Meaning Value
+  | .select selector, operands => selector.select operands
   | .binary .bitOr, [.dict left, .dict right] => unionDict left right
   | .binary .add, [.string left, .string right] => do
     fromExcept (checkSequenceSize (left.utf8ByteSize + right.utf8ByteSize))
@@ -434,7 +463,10 @@ def ScalarOp.apply : ScalarOp → List Value → Meaning Value
   | .binary .mul, [.tuple address, .scalar (.int count)]
   | .binary .mul, [.scalar (.int count), .tuple address] =>
     repeatContainer tupleElements allocateTuple address count
-  | op, operands => fromExcept (((op.eval operands).map Value.scalar).mapError Error.scalarOperation)
+  | .unary op, operands =>
+    fromExcept (((evalUnary op operands).map Value.scalar).mapError Error.scalarOperation)
+  | .binary op, operands =>
+    fromExcept (((evalBinary op operands).map Value.scalar).mapError Error.scalarOperation)
 
 /-- The string profile only admits well-formed UTF-8. -/
 def decodeString (bytes : ByteArray) (invalid : Error) : Except Error Value :=

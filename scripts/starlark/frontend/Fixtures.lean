@@ -33,6 +33,8 @@ import Silmaril.Languages.Starlark.Frontend.Module.BranchCallChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.BranchCallChecks
 import Silmaril.Languages.Starlark.Frontend.Module.ForChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.ForChecks
+import Silmaril.Languages.Starlark.Frontend.Module.BoundMethodChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.BoundMethodChecks
 import Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks
 import Silmaril.Languages.Starlark.Frontend.Module.TupleDisplayChecks
@@ -59,6 +61,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     comprehensionControls recursiveComprehensionControls placedOperandControls comprehensionStatementControls comprehensionDefaultControls
     comprehensionSyntax
     tupleDisplayControls tupleSyntaxControls tupleSpanSource tupleDisplaySpans forControls forSyntaxControls topLevelMixedFor
+    AppendControl appendControls appendProducerLabel appendProducer appendFrozenConsumer appendIdentitySource appendKeySource
     patternAssignmentControls patternAssignmentSyntax globalPatternControls globalPatternSyntax
     PatternLoadControl patternProducerLabel patternProducer patternLoadControls patternLoadCollision
     StoreControl StoreResult subscriptControls frozenStoreControls addIndexControls frozenAddIndexControls
@@ -333,6 +336,27 @@ private def headerFixture (control : HeaderControl) : Json :=
   | some message => Json.mkObj (fields ++ [("module",
       Json.mkObj [("phase", toJson "validation"), ("want", toJson message)])])
 
+private def appendFixture (control : AppendControl) : Json :=
+  let (phase, want) := match control.expected with
+    | .ok value => ("publication", toString value)
+    | .error error => ("runtime", error.goMessage)
+  let target := "[" ++ String.intercalate ", " (control.target.map toString) ++ "]"
+  let bindings := Json.mkObj [("target", toJson target), ("alias", toJson target)]
+  Json.mkObj [("name", toJson control.name), ("source", toJson control.source), ("accepts", toJson true),
+    ("module", Json.mkObj [("phase", toJson phase), ("want", toJson want),
+      ("bindings", bindings), ("events", toJson s!"[{control.effects}]")])]
+
+private def appendFrozenFixture : Json :=
+  let loader := loaderObservation "runtime" "cannot append to frozen list" "" ""
+    [(appendProducerLabel, appendProducer)] [appendProducerLabel]
+    [("published", toJson [appendProducerLabel])]
+  Json.mkObj [("name", toJson "append-frozen-through-bound-export"), ("source", toJson appendFrozenConsumer),
+    ("accepts", toJson true), ("loader", loader)]
+
+private def appendGoOnly (name source : String) (value : Int) : Json :=
+  Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson true),
+    ("module", moduleObservation (.exportedInt value))]
+
 public def main (args : List String) : IO Unit := do
   let [output] := args | throw (IO.userError "expected one fixture output path")
   let entries := fixtures.toArray.map fun fixture => Json.mkObj
@@ -439,8 +463,12 @@ public def main (args : List String) : IO Unit := do
   let requiredOnly := Json.mkObj [("name", toJson "required-only-bare-star-without-positionals"),
     ("source", toJson requiredOnlySource), ("accepts", toJson true),
     ("module", moduleObservation (.exportedInt 7))]
+  let methods := appendControls.toArray.map appendFixture ++ #[
+    appendFrozenFixture,
+    appendGoOnly "go-bound-append-fresh-identity" appendIdentitySource 0,
+    appendGoOnly "go-bound-append-fresh-keys" appendKeySource 33]
   IO.FS.writeFile output
-    (Json.arr (entries ++ modules ++ loaders ++ moduleSyntax ++
+    (Json.arr (entries ++ modules ++ loaders ++ moduleSyntax ++ methods ++
       (headerControls ++ collectorHeaderControls ++ defaultCallHeaderControls ++ kwargsHeaderControls).toArray.map headerFixture ++
       #[branchSpans, listSpans, tupleSpans, headerSpans, requiredOnlySpans, collectorSpans, defaultSpans,
         kwargsSpans, requiredOnly])).compress

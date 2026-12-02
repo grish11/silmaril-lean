@@ -7,6 +7,46 @@ public section
 
 namespace Silmaril.Languages.Starlark.Lists
 
+/-- Selection binds the list address without inspecting or modifying its cell. -/
+inductive Attribute.Selects (state : State) : Attribute → List Value → Outcome Value → Prop where
+  | append (address : Address) :
+      Selects state .append [.list address] (.ok (.builtin (.listAppend address)) state)
+  | missing {value : Value} : (∀ address, value ≠ .list address) →
+      Selects state .append [value] (.error (.missingAttribute value "append") state)
+  | malformed {selector : Attribute} {values : List Value} :
+      (∀ value, values ≠ [value]) →
+      Selects state selector values (.error .attributeOperands state)
+
+/-- Evaluate a reached operator or propagate an operand failure. The scalar
+and sequence cases retain their existing checked operation. -/
+inductive ScalarOp.Runs : ScalarOp → Outcome (List Value) → Outcome Value → Prop where
+  | operandError {op : ScalarOp} {state : State} {error : Error} :
+      Runs op (.error error state) (.error error state)
+  | unary (op : UnaryOp) (state : State) (args : List Value) :
+      Runs (.unary op) (.ok args state) ((ScalarOp.unary op).apply args state)
+  | binary (op : BinaryOp) (state : State) (args : List Value) :
+      Runs (.binary op) (.ok args state) ((ScalarOp.binary op).apply args state)
+  | select {state : State} {selector : Attribute} {args : List Value} {out : Outcome Value} :
+      Attribute.Selects state selector args out → Runs (.select selector) (.ok args state) out
+
+/-- Checked append reads the current cell and gives frozen rejection priority
+over an active iterator. Only success changes the heap. -/
+inductive Appends (state : State) (address : Address) (value : Value) : Outcome Value → Prop where
+  | dangling : state.heap[address]? = none →
+      Appends state address value (.error (.danglingAddress address) state)
+  | wrongKind {cell : Cell} : state.heap[address]? = some cell →
+      (∀ elements, cell.contents ≠ .list elements) →
+      Appends state address value (.error (.wrongCellKind address) state)
+  | frozen {elements : List Value} : state.heap[address]? = some ⟨.list elements, true⟩ →
+      Appends state address value (.error (.frozen address) state)
+  | active {elements : List Value} : state.heap[address]? = some ⟨.list elements, false⟩ →
+      address ∈ state.iterators →
+      Appends state address value (.error (.activeIteration address) state)
+  | updated {elements : List Value} : state.heap[address]? = some ⟨.list elements, false⟩ →
+      address ∉ state.iterators →
+      Appends state address value (.ok (.scalar .none)
+        { state with heap := state.heap.setIfInBounds address ⟨.list (elements ++ [value]), false⟩ })
+
 /-- Big-step rules for resolved list operations. Each operand premise starts in
 the state left by the preceding premise. A failed premise retains its state. -/
 inductive Eval : {α : Type} → State → Code α → Outcome α → Prop where
@@ -54,8 +94,9 @@ inductive Eval : {α : Type} → State → Code α → Outcome α → Prop where
       Eval s left (.error error t) → Eval s (.compare op left right) (.error error t)
   | compareRightError {s t u : State} {op : ComparisonOp} {left right : Expr} {a : Value} {error : Error} :
       Eval s left (.ok a t) → Eval t right (.error error u) → Eval s (.compare op left right) (.error error u)
-  | scalarOp {s : State} {op : ScalarOp} {operands : Code (List Value)} {out : Outcome (List Value)} :
-      Eval s operands out → Eval s (.scalarOp op operands) (Outcome.resume out op.apply)
+  | scalarOp {s : State} {op : ScalarOp} {operands : Code (List Value)}
+      {args : Outcome (List Value)} {out : Outcome Value} :
+      Eval s operands args → op.Runs args out → Eval s (.scalarOp op operands) out
   | append {s t : State} {receiver argument : Expr} {address : Address} {out : Outcome Value} :
       Eval s receiver (.ok (.list address) t) → Eval t argument out →
       Eval s (.append receiver argument) (Outcome.resume out (appendAt address))
