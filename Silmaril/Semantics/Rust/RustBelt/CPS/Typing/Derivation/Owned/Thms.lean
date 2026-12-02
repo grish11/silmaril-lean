@@ -31,6 +31,12 @@ section
 variable {GF : BundledGFunctors} [TypeG GF]
 local bi (IProp GF)
 
+/-- The scoped fixpoint and its callable contract agree as packed types,
+including the selected external context, ordered inputs and result. -/
+theorem recursive_callable_scheme_interp {n : Nat} (signature : RecursiveCallable n) :
+    signature.interp (GF := GF) = packedFunction (SignatureScheme.recursiveCallable signature).interp :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.recursive_callable_scheme_interp signature
+
 /-- A boxed unique return selects an exact slot already present at the
 same path, lifetime, and pointee type. -/
 theorem extract_boxed_unique_mem {p : Expr} {κ : Lft} {ty : Layout} {T rest : Context}

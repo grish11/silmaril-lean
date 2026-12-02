@@ -5,6 +5,7 @@ public import Batteries.Data.List.Basic
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Equalization.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.LifetimeRef.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.RecursiveType.Thms
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.ScopedType.Substitution.Thms
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Primitive.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.BeginLifetime.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.EndLifetime.Defs
@@ -204,6 +205,9 @@ mutual
     | unique {binder : SignatureBinder} (lifetime : binder.Ref) (pointee : Layout) : SignatureArgument binder
     | callback {binder : SignatureBinder} (signature : CallbackScheme) : SignatureArgument binder
     | core {binder : SignatureBinder} (ty : SignatureType binder.Ref) : SignatureArgument binder
+    /-- The ambient lifetime vector of a recursive callable is already selected. -/
+    | recursiveCallable {binder : SignatureBinder} {n : Nat} (signature : RecursiveCallable n) :
+        SignatureArgument binder
 
   /-- The recursive argument sequence carries its arity. Conversion to
   the existing CPS vector preserves the order of appended arguments. -/
@@ -226,6 +230,7 @@ structure Signature (n : Nat) (binder : SignatureBinder) where
 inductive SignatureScheme (n : Nat) where
   | fixed (signature : Signature n .concrete)
   | forLifetimes {m : Nat} (signature : Signature n (.indexed m))
+  | recursiveCallable (signature : RecursiveCallable n)
 
 /-- Outer variables visible in a function body after installing its own binders. -/
 def visibleScope (outer binders : List String) : List String :=
@@ -254,12 +259,13 @@ inductive Contents where
   | ownedPointer (allocation : Nat) (pointee : Layout)
   | unique (lifetime : Lft) (pointee : Layout)
   | callback (signature : CallbackScheme)
+  | recursiveCallable {n : Nat} (signature : RecursiveCallable n)
 
 def Contents.width : Contents → Nat
   | .uninit n => n
   | .initialized ty => ty.width
   | .typed ty => ty.width
-  | .ownedPointer .. | .unique .. | .callback .. => 1
+  | .ownedPointer .. | .unique .. | .callback .. | .recursiveCallable .. => 1
 
 /-- The two possible inner pointer heads of a frozen nested load. -/
 inductive NestedPointer where
@@ -296,6 +302,7 @@ def SignatureArgument.contents : FunctionArgument → Contents
   | .unique κ ty => .unique κ ty
   | .callback scheme => .callback scheme
   | .core ty => Contents.ofCore ty.toCore
+  | .recursiveCallable signature => .recursiveCallable signature
 
 def SignatureArgument.mapLifetime {source target : SignatureBinder} (f : source.Ref → target.Ref) :
     SignatureArgument source → SignatureArgument target
@@ -303,20 +310,22 @@ def SignatureArgument.mapLifetime {source target : SignatureBinder} (f : source.
   | .unique κ ty => .unique (f κ) ty
   | .callback scheme => .callback scheme
   | .core ty => .core (ty.mapLifetime f)
+  | .recursiveCallable signature => .recursiveCallable signature
 
 def SignatureArgument.lifetime {binder : SignatureBinder} : SignatureArgument binder → Option binder.Ref
-  | .owned _ | .callback _ | .core _ => none
+  | .owned _ | .callback _ | .core _ | .recursiveCallable _ => none
   | .unique κ _ => some κ
 
 @[simp] def SignatureArgument.lifetimes {binder : SignatureBinder} : SignatureArgument binder → List binder.Ref
   | .core ty => ty.requirements.1
+  | .recursiveCallable _ => []
   | .owned ty => (SignatureArgument.owned ty : SignatureArgument binder).lifetime.toList
   | .unique κ ty => (SignatureArgument.unique κ ty : SignatureArgument binder).lifetime.toList
   | .callback scheme => (SignatureArgument.callback scheme : SignatureArgument binder).lifetime.toList
 
 @[simp] def SignatureArgument.wfEdges {binder : SignatureBinder} : SignatureArgument binder → List (binder.Ref × binder.Ref)
   | .core ty => ty.requirements.2
-  | .owned _ | .unique .. | .callback _ => []
+  | .owned _ | .unique .. | .callback _ | .recursiveCallable _ => []
 
 @[simp] def Signature.argLifetimes {n : Nat} {binder : SignatureBinder} (signature : Signature n binder) :=
   signature.args.toList.flatMap SignatureArgument.lifetimes
@@ -358,9 +367,11 @@ def Signature.external {n : Nat} (signature : Signature n .concrete)
 def SignatureScheme.Parameter {n : Nat} : SignatureScheme n → Type
   | .fixed _ => Unit
   | .forLifetimes (m := m) _ => Vector Lft m
+  | .recursiveCallable signature => Vector Lft signature.binders
 
 /-- Instantiate from the explicitly selected vector before introducing the
-fresh call lifetime. Callback binders remain independent of this vector. -/
+fresh call lifetime. A recursive callable closes its enclosing indices
+under its own binder before resolving its declared edges. -/
 def SignatureScheme.instantiate {n : Nat} (scheme : SignatureScheme n) :
     SignatureScheme.Parameter scheme → Signature n .concrete :=
   match scheme with
@@ -370,6 +381,8 @@ def SignatureScheme.instantiate {n : Nat} (scheme : SignatureScheme n) :
     ⟨signature.args.map (SignatureArgument.mapLifetime resolve),
       signature.result.mapLifetime resolve,
       signature.declaredOutlives.map (fun (short, long) => (resolve short, resolve long))⟩
+  | .recursiveCallable signature => fun selected =>
+    ⟨Vector.replicate n (.recursiveCallable signature), .recursiveCallable signature, signature.declaredAt selected⟩
 
 /-- Owning paths, borrowing views, blocked owners, and known functions. -/
 inductive Slot where
@@ -413,6 +426,9 @@ inductive Boxable : Slot → Contents → Prop where
       Boxable (.slice allocation (.initialized ty)) (.ownedPointer allocation ty)
   | callback (scheme : CallbackScheme) :
       Boxable (.function scheme.toScheme) (.callback scheme)
+  /-- Move between a folded payload and its unfolded callable slot. -/
+  | recursiveCallable {n : Nat} (signature : RecursiveCallable n) :
+      Boxable (.function (.recursiveCallable signature)) (.recursiveCallable signature)
 
 /-- Blocked entries cannot be selected by hasty extraction. -/
 def Slot.isHasty : Slot → Bool
@@ -684,7 +700,7 @@ def SignatureArgument.dataType : FunctionArgument → Option CoreType
   | .owned ty => some (.layout ty)
   | .unique κ ty => some (.unique κ (.layout ty))
   | .core ty => some ty.toCore
-  | .callback _ => none
+  | .callback _ | .recursiveCallable _ => none
 
 mutual
   /-- Structural subtyping of data and function contracts in boxed
@@ -1425,7 +1441,7 @@ theorem Boxable.width_eq {slot : Slot} {ty : Contents} (value : Boxable slot ty)
   cases value with
   | layout _ width | typed _ width => exact width
   | typedWhole ty => exact core_contents_width (.owned ty.width ty)
-  | unique | ownedWhole | ownedSlice | callback => rfl
+  | unique | ownedWhole | ownedSlice | callback | recursiveCallable => rfl
 
 theorem Boxable.hasty {slot : Slot} {ty : Contents} (value : Boxable slot ty) : slot.isHasty := by
   cases value <;> rfl
@@ -1546,6 +1562,7 @@ mutual
     | .unique κ ty => Shared.UniqueRef.packedUniqueRef (resolve κ) ty.interp
     | .callback scheme => scheme.interp
     | .core ty => (ty.mapLifetime resolve).toCore.interp
+    | .recursiveCallable signature => signature.interp
 
   noncomputable def SignatureArguments.interp {binder : SignatureBinder} (resolve : binder.Ref → Lft) {n : Nat} :
       SignatureArguments binder n → Vector (PackedType GF) n
@@ -1574,6 +1591,7 @@ noncomputable def Contents.own : Contents → Ownership GF
   | .ownedPointer n ty => Borrow.ownPtrOwnership n ty.width ty.interp.own
   | .unique κ ty => uniqOwnership κ ty.interp.own
   | .callback scheme => (CallbackScheme.interp (GF := GF) scheme).own
+  | .recursiveCallable signature => (signature.interp (GF := GF)).own
 
 noncomputable def Slot.own : Slot → Ownership GF
   | .whole ty => boxOwnership ty.width ty.own
