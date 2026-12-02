@@ -1,12 +1,14 @@
 # Cumulative Milawa Level 11 delivery
 
-The delivery starts at the verified #7116 head
-`f1bf556f94e8eeac95ee07345b96efaa4834aa67`. Its upper input is #7150
+The delivery starts at the verified #7116 FAIL head
+`2dd035607c7c2f338b0a1482b4049f0f199c36a6`. Its upper input is #7150
 at `8f9abc7e5c3dcb36a7dbfa836da08be640e1a887`, carrying the
 original skeleton, INDUCT and FERTILIZE, both conditional substitutions,
 both destructor methods, DISTRIBUTE-ALL, both SPLIT methods, the
 cumulative envelope, both standalone pairs of rewrite methods, and the
 WATERFALL additions. The upper commits retain their order and provenance.
+The typed GROUND contract from #7174 at
+`4be46109d07cd492ff7a6e29c88573eafba1dc8d` is a separate review commit.
 The lower changes already in #7116 occur once. The ACL2 8.7 source pin
 is `bc6f4f49e81a0711214a8d91f0d06e0e084d2204`.
 [Verified lower pin][lower] · [Upper topic][upper] · [Milawa notice](../../NOTICES/milawa/LICENSE.md)
@@ -21,6 +23,15 @@ caller context from concrete acceptance. `Mixed.check_sound` adds the
 ordinary interpretation premises. The standalone runtime compiler's
 `runtimeSupported` contract is a separate entry point.
 [Pinned outer dispatcher][level11] · [Typed envelope](milawa-level11-envelope.md)
+
+The inherited Level 10 `RW.CREWRITE-CLAUSE-PLAN-BLDR` FAIL arm
+accepts a decoded plan when the named world exists and the nonempty
+clause is well formed at the caller's arities. The conclusion and the
+one ordered child claim must be the original clause formula. The
+compiler returns that checked child in the caller's context.
+`Level11.Mixed.InheritedFailTests` exercises this route through
+`LEVEL11.PROOFP`, including rejection for a missing world, a missing
+or duplicate child, and an unproved child. [FAIL guard and witness][fail-handoff]
 
 `Level11.Mixed.DispatchTests` exercises the actual mixed outer wrapper
 for all 24 exported named tactic arms and the NIL history base. It
@@ -86,7 +97,8 @@ and the restricted lower producers.
   envelope definitions. [WATERFALL scope](milawa-level11-waterfall.md) ·
   [World projections](milawa-world.md) · [Live lower scope](milawa-live-rewrite.md)
 
-[lower]: https://github.com/hiloopai/silmaril-lean/pull/7116#issuecomment-7342886538
+[lower]: https://github.com/hiloopai/silmaril-lean/tree/2dd035607c7c2f338b0a1482b4049f0f199c36a6
+[fail-handoff]: https://github.com/hiloopai/silmaril-lean/pull/7116#issuecomment-7343369750
 [upper]: https://github.com/hiloopai/silmaril-lean/pull/7150
 [ground-repair]: https://github.com/hiloopai/silmaril-lean/pull/7154
 [level11]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/levels/level11.lisp#L41-L57

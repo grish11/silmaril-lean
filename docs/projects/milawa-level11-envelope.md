@@ -95,7 +95,9 @@ For inherited methods, `Mixed.sourceStep` forwards the original Level 10
 extras unchanged. Descent uses the active Level 11 checker, including under
 an inherited parent. The Level 10 one-step theorem uses the live caller
 tables and the ordered immediate child derivations. Level 8 GROUND reads
-the envelope definitions. The world rewrite guards select the first world
+the envelope definitions. The inherited Level 10 compiler FAIL arm
+returns its single checked child for the original clause. The world
+rewrite guards select the first world
 at the named index and read that world's ordered definition spine.
 The separate executable `Level11.Wrapper` also checks `ctx.definitions`;
 `SourceContext.localStaticOk` takes that additional fact explicitly.

@@ -133,7 +133,8 @@ from concrete acceptance.
 
 ## GROUND outcomes
 
-The verified #7116 pin is `f1bf556f94e8eeac95ee07345b96efaa4834aa67`.
+The verified #7116 delivery pin is `2dd035607c7c2f338b0a1482b4049f0f199c36a6`.
+The GROUND runtime repair entered at `f1bf556f94e8eeac95ee07345b96efaa4834aa67`.
 The former Level 11 scope guard scanned the input clause, the entire
 selected definition spine and all ordinary rule terms in the selected
 theory. This screened out additions that the runtime could evaluate
@@ -217,7 +218,7 @@ Pinned `books/projects/milawa/ACL2/tactics/waterfall.lisp` SHA-256 is
 `323a39e77e9d4f9e8936b38b3739cf5d2c488f37408c48584b8729b1a323f3c5`.
 
 [record]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/tactics/waterfall.lisp#L205-L324
-[mixed-lower]: https://github.com/hiloopai/silmaril-lean/tree/f1bf556f94e8eeac95ee07345b96efaa4834aa67
+[mixed-lower]: https://github.com/hiloopai/silmaril-lean/tree/2dd035607c7c2f338b0a1482b4049f0f199c36a6
 [pin-coordination]: https://github.com/hiloopai/silmaril-lean/pull/7116#issuecomment-7342886538
 [ground-evaluator]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/rewrite/evaluator.lisp#L66-L144
 [ground-add]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/utilities/primitives.lisp#L190-L205
