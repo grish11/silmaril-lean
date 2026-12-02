@@ -41,6 +41,7 @@ inductive Argument where
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
   | flatListDisplay (items : List Core.Closure.GlobalTupleItem)
+  | flatSetDisplay (items : List Core.Closure.GlobalTupleItem)
   | updateSequence (value : Core.Module.Dictionary.UpdateSequence Core.Closure.GlobalTupleItem)
   | argumentTuple (items : List Core.Closure.GlobalTupleItem)
   | dictionaryMembership (negated : Bool) (key receiver : Core.Module.Functions.Operand)
@@ -130,6 +131,7 @@ def callArgument? {scope : Scope} : CallArgument scope → Option Argument
   | .dictionaryGet test => some (.dictionaryGet test)
   | .dictionaryDisplay entries => some (.dictionaryDisplay entries)
   | .flatListDisplay items => some (.flatListDisplay items)
+  | .flatSetDisplay items => some (.flatSetDisplay items)
   | .updateSequence value => some (.updateSequence value)
   | .dictionaryNot operand => some (.dictionaryNot operand)
   | .callDictionary name _ entries => some (.callDictionary name entries)
@@ -339,7 +341,7 @@ def tupleBinding (session : Session) : Option Core.Module.TupleDispatch.TypeBind
     | .none => .noneValue
     | .int _ | .bool _ | .float64 _ | .text _ | .tuple _ | .tupleObject _
     | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObject _ => .nonCallable
-    | .linkedInstance _ | .tupleIterator _ | .tupleIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .dictionaryKeys _ | .dictionaryKeysData _ | .stockSet _ | .stockSetData _ => .nonCallable
+    | .linkedInstance _ | .tupleIterator _ | .tupleIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ => .nonCallable
     | .exceptionClass _ | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .outsideProfile
 
 def tupleLookup (session : Session) : TupleChain.Lookup :=
@@ -406,6 +408,8 @@ def Argument.emit {layout : Layout} (destination scratch : Fin layout.locals) (n
   | .dictionaryDisplay entries => .storeDictionary destination entries next
   | .flatListDisplay items =>
     .store (.local destination) (.flatListDisplay (items.map Core.Closure.GlobalTupleItem.lower)) next
+  | .flatSetDisplay items =>
+    .store (.local destination) (.flatSetDisplay (items.map Core.Closure.GlobalTupleItem.lower)) next
   | .updateSequence value =>
     let lowered := Id.run (value.mapM (pure ∘ Core.Closure.GlobalTupleItem.lower))
     .store (.local destination) (.updateSequence lowered) next

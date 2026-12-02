@@ -174,8 +174,8 @@ inductive Value where
   | dictionary (object : Core.Module.Dictionary.Object)
   | dictionaryData (entries : List Core.Module.Dictionary.Entry)
   | flatList (object : FlatList)
-  | dictionaryKeys (identity : CellId)
-  | dictionaryKeysData (receiver : Core.Module.Dictionary.Object)
+  | dictionaryView (identity : CellId)
+  | dictionaryViewData (kind : Core.Module.Dictionary.ViewKind) (receiver : Core.Module.Dictionary.Object)
   | stockSet (identity : CellId)
   | stockSetData (keys : List Core.Module.Dictionary.Atom)
   | updateSequence (value : Core.Module.Dictionary.UpdateSequence Core.Module.Dictionary.Atom)
@@ -289,7 +289,7 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .bool value => some (.bool value)
   | .none => some .none
   | .tupleIterator _ | .tupleIteratorData _ => Option.none
-  | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .dictionaryKeys _ | .dictionaryKeysData _ | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
+  | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
 
 def Value.ofScalar : Core.Module.Value → Value
@@ -442,7 +442,7 @@ def Value.asInt? : Value → Option Int
   | .bool false => some 0
   | .bool true => some 1
   | .tupleIterator _ | .tupleIteratorData _ => Option.none
-  | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .dictionaryKeys _ | .dictionaryKeysData _ | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
+  | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
 
 /-- Integer equality is checked before a comparison can consume a float. -/
@@ -451,7 +451,7 @@ def Value.equalInt : Value → Int → Except Failure Value
   | .int value, right => .ok (.bool (decide (value = right)))
   | .bool false, right => .ok (.bool (decide (0 = right)))
   | .bool true, right => .ok (.bool (decide (1 = right)))
-  | .none, _ | .text _, _ | .exceptionClass _, _ | .exceptionTypeTuple _, _ | .updateSequence _, _ | .flatList _, _ | .dictionaryKeys _, _ | .dictionaryKeysData _, _ | .stockSet _, _ | .stockSetData _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .tupleObject _, _
+  | .none, _ | .text _, _ | .exceptionClass _, _ | .exceptionTypeTuple _, _ | .updateSequence _, _ | .flatList _, _ | .dictionaryView _, _ | .dictionaryViewData .., _ | .stockSet _, _ | .stockSetData _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .tupleObject _, _
   | .dictionary _, _ | .dictionaryData _, _ | .stockObjectClass, _ | .stockTypeClass, _
   | .stockObject _, _ | .linkedClass _, _ | .linkedInstance _, _ | .boundMethod _, _ | .linkedInstanceData .., _
   | .assertEqualHelper, _ | .assertIsHelper, _ | .assertTrueHelper, _ | .assertFalseHelper, _ | .assertFailHelper, _ | .stockHasattr, _ | .stockIsinstance, _ | .stockStrClass, _ | .stockBoolClass, _ | .stockListClass, _ | .stockSetClass, _ | .assertInHelper, _ | .assertNotInHelper, _
@@ -622,12 +622,19 @@ def Heap.flatListContents? (heap : Heap) (object : FlatList) :
     if stored = object then some stored.contents else none
   | _ => none
 
-/-- A view stores only the receiver. Its keys come from the reached heap. -/
-def Heap.dictionaryKeysEntries? (heap : Heap) (identity : CellId) :
-    Option (List Core.Module.Dictionary.Entry) :=
+def Heap.dictionaryView? (heap : Heap) (identity : CellId) :
+    Option (Core.Module.Dictionary.ViewKind × Core.Module.Dictionary.Object) :=
   match heap.lookup identity with
-  | some (some (.dictionaryKeysData receiver)) => heap.dictionaryEntries? receiver
+  | some (some (.dictionaryViewData kind receiver)) => some (kind, receiver)
   | _ => none
+
+/-- A view stores its kind and receiver. Its elements come from the
+dictionary entries in the reached heap. -/
+def Heap.dictionaryViewAtoms? (heap : Heap) (identity : CellId) :
+    Option (List Core.Module.Dictionary.Atom) := do
+  let (kind, receiver) ← heap.dictionaryView? identity
+  let entries ← heap.dictionaryEntries? receiver
+  return entries.map kind.project
 
 def Heap.stockSetKeys? (heap : Heap) (identity : CellId) :
     Option (List Core.Module.Dictionary.Atom) :=
@@ -853,9 +860,9 @@ def Value.truth (value : Value) (heap : Heap) : Bool :=
   | .exceptionTypeTuple classes => !classes.isEmpty
   | .updateSequence value => !value.items.isEmpty
   | .flatList object => (heap.flatListContents? object).any (!·.isEmpty)
-  | .dictionaryKeys identity => (heap.dictionaryKeysEntries? identity).any (!·.isEmpty)
+  | .dictionaryView identity => (heap.dictionaryViewAtoms? identity).any (!·.isEmpty)
   | .stockSet identity => (heap.stockSetKeys? identity).any (!·.isEmpty)
-  | .dictionaryKeysData _ | .stockSetData _ | .dictionaryData .. | .linkedInstanceData .. | .tupleIteratorData _ => false
+  | .dictionaryViewData .. | .stockSetData _ | .dictionaryData .. | .linkedInstanceData .. | .tupleIteratorData _ => false
 
 def dictionaryFailure : Core.Module.Dictionary.Failure → Failure
   | .missingName name => .defined (.nameError name)

@@ -477,6 +477,7 @@ inductive CallArgument (scope : Scope) where
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
   | flatListDisplay (items : List Core.Closure.GlobalTupleItem)
+  | flatSetDisplay (items : List Core.Closure.GlobalTupleItem)
   | updateSequence (value : Core.Module.Dictionary.UpdateSequence Core.Closure.GlobalTupleItem)
   | dictionaryMembership (negated : Bool) (key receiver : CallValue scope)
   | dictionaryNot (operand : DictionaryInput)
@@ -495,6 +496,8 @@ inductive ArgumentTranslation (scope : Scope) : Source.Expr → CallArgument sco
       ArgumentTranslation scope (.dictionary source) (.dictionaryDisplay entries)
   | flatListDisplay {source items} (checked : FlatTupleItems scope source items) :
       ArgumentTranslation scope (.list_ source) (.flatListDisplay items)
+  | flatSetDisplay {source items} (checked : FlatTupleItems scope source items) :
+      ArgumentTranslation scope (.set_ source) (.flatSetDisplay items)
   | updateList {source items} (checked : UpdateItemsTranslation scope source items) :
       ArgumentTranslation scope (.list_ source) (.updateSequence ⟨.list, items⟩)
   | updateTuple {source items} (checked : UpdateItemsTranslation scope source items) :
@@ -562,6 +565,9 @@ def lowerCallArgument (scope : Scope) (receivers : ModuleReceivers) : (source : 
       return ⟨.updateSequence ⟨.list, items.val⟩, .updateList items.property⟩
     let items ← lowerFlatTupleItems scope elements
     return ⟨.flatListDisplay items.val, .flatListDisplay items.property⟩
+  | .set_ elements => do
+    let items ← lowerFlatTupleItems scope elements
+    return ⟨.flatSetDisplay items.val, .flatSetDisplay items.property⟩
   | .tuple elements => do
     if elements.any isSequenceDisplay then
       let items ← lowerUpdateItems scope elements

@@ -271,7 +271,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .updateSequence sequence => some (match sequence.kind with | .list => "list" | .tuple => "tuple")
   | .dictionary _ => some "dict"
   | .flatList _ => some "list"
-  | .dictionaryKeys _ => some "dict_keys"
+  | .dictionaryView identity => (heap.dictionaryView? identity).map fun (kind, _) => "dict_" ++ kind.name
   | .stockSet _ => some "set"
   | .stockHasattr | .stockIsinstance | .stockIterator _ => some "builtin_function_or_method"
   | .tupleIterator _ => some "tuple_iterator"
@@ -280,7 +280,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .linkedInstance instanceValue => (instanceParts heap instanceValue).toOption.map
       fun (definition, _, _) => definition.name
   | .exceptionInstance exception => some (exceptionTypeName exception.classify)
-  | .dictionaryData _ | .dictionaryKeysData _ | .stockSetData _ | .linkedInstanceData .. | .tupleIteratorData _ => none
+  | .dictionaryData _ | .dictionaryViewData .. | .stockSetData _ | .linkedInstanceData .. | .tupleIteratorData _ => none
 
 def finishInitializer (heap : Heap) (instanceValue : LinkedInstance) :
     Value → Except Failure Value

@@ -486,6 +486,29 @@ helpers supplied explicitly in either supplemental placement. The four
 fixed profiles keep their existing bindings. Run the differential with
 `python3.13 -I scripts/check-python-dictionary-keys.py --upstream /path/to/pinned/rigorous`.
 
+The exact `dict.values` method uses the same live view handle and stores
+the values kind with the saved receiver. Conversion walks the current
+entries in dictionary insertion order and selects their values. Stock
+`set(view)` deduplicates equal atoms, including equal Boolean and integer
+values, keeping the first representative. Later writes through a
+dictionary alias affect subsequent conversions from the same view.
+A previously constructed set retains its own members.
+
+The source bridge recognizes set displays. In checked module call
+arguments, a flat set display accepts the same ordered scalar and text
+leaves and name reads as the flat list display. All its members are read
+before hash validation and allocation, and a failure keeps the effects
+of earlier call operands. The stock diagnostic is represented for a
+live dictionary, flat list, set or keys view used as an unhashable member.
+General iteration and hashing, tuple-valued set elements, and dictionary
+values containing child object handles remain outside this exact atom
+profile.
+
+The unchanged `dict-values.py` completes with the stock `set` descriptor
+and pinned helpers supplied in either supplemental placement. Run the
+differential with
+`python3.13 -I scripts/check-python-dictionary-values.py --upstream /path/to/pinned/rigorous`.
+
 The function-aware checker can omit an `if` whose closed guard selects an
 empty arm or an arm of `pass` statements. The otherwise unsupported arm
 must contain only passes or syntactically checked raises. Its exception

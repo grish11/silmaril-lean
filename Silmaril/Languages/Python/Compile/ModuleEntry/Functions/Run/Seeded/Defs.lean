@@ -179,7 +179,7 @@ def truth (value : Value) (heap : Heap := .empty) : Bool :=
   | .none => false
   | .listObject object => !object.contents.isEmpty
   | .flatList object => (Core.Closure.Value.flatList object).truth heap
-  | .dictionaryKeys identity => (Core.Closure.Value.dictionaryKeys identity).truth heap
+  | .dictionaryView identity => (Core.Closure.Value.dictionaryView identity).truth heap
   | .stockSet identity => (Core.Closure.Value.stockSet identity).truth heap
   | .exceptionClass _ | .exceptionInstance _ | .helper _ | .builtin _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ => true
   | .function closure => (Core.Closure.Value.function closure).truth heap
@@ -189,7 +189,7 @@ def truth (value : Value) (heap : Heap := .empty) : Bool :=
   | .updateSequence value => !value.items.isEmpty
   | .tupleObject object => !object.contents.isEmpty
   | .dictionary object => (Core.Closure.Value.dictionary object).truth heap
-  | .dictionaryKeysData _ | .stockSetData _ | .dictionaryData _ | .linkedInstanceData .. | .tupleIteratorData _ => false
+  | .dictionaryViewData .. | .stockSetData _ | .dictionaryData _ | .linkedInstanceData .. | .tupleIteratorData _ => false
 
 def assertTruthAs (expected : Bool) (value : Value) (heap : Heap := .empty) : Except Failure Unit :=
   if truth value heap = expected then .ok () else .error (.raised (.assertionError .empty))
@@ -257,8 +257,8 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .exceptionClass kind => some (.exceptionClass kind)
   | .exceptionTypeTuple classes => some (.exceptionTypeTuple classes)
   | .flatList object => some (.flatList object)
-  | .dictionaryKeys identity => some (.dictionaryKeys identity)
-  | .dictionaryKeysData object => some (.dictionaryKeysData object)
+  | .dictionaryView identity => some (.dictionaryView identity)
+  | .dictionaryViewData kind object => some (.dictionaryViewData kind object)
   | .stockSet identity => some (.stockSet identity)
   | .stockSetData keys => some (.stockSetData keys)
   | .updateSequence value => some (.updateSequence value)
@@ -291,8 +291,8 @@ def seededValue : Core.Closure.Value → Value
   | .flatList object => .flatList object
   | .stockListClass => .builtin .list
   | .stockSetClass => .builtin .set
-  | .dictionaryKeys identity => .dictionaryKeys identity
-  | .dictionaryKeysData object => .dictionaryKeysData object
+  | .dictionaryView identity => .dictionaryView identity
+  | .dictionaryViewData kind object => .dictionaryViewData kind object
   | .stockSet identity => .stockSet identity
   | .stockSetData keys => .stockSetData keys
   | .updateSequence value => .updateSequence value
@@ -608,7 +608,7 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok (.exceptionInstance _)) | .finished heap (.ok (.exceptionTypeTuple _)) | .finished heap (.ok (.updateSequence _))
   | .finished heap (.ok (.text _)) | .finished heap (.ok (.tuple _)) | .finished heap (.ok (.tupleObject _))
   | .finished heap (.ok (.flatList _)) | .finished heap (.ok .stockListClass) | .finished heap (.ok .stockSetClass)
-  | .finished heap (.ok (.dictionaryKeys _)) | .finished heap (.ok (.dictionaryKeysData _))
+  | .finished heap (.ok (.dictionaryView _)) | .finished heap (.ok (.dictionaryViewData ..))
   | .finished heap (.ok (.stockSet _)) | .finished heap (.ok (.stockSetData _))
   | .finished heap (.ok (.dictionary _)) | .finished heap (.ok (.dictionaryData _)) | .finished heap (.ok (.linkedInstanceData ..))
   | .finished heap (.ok .stockObjectClass) | .finished heap (.ok (.stockObject _))
@@ -797,7 +797,7 @@ def observeUpdateSequence (space : Namespace)
   (value.prepare (Core.Module.SeededCall.readTupleItem space) Value.tupleElement? .unsupported).map .updateSequence
 
 def observeArgument (space : Namespace) : Argument → Result × List CallEvent
-  | .flatListDisplay _ | .dictionaryDisplay _ | .dictionaryNot _ | .callDictionary .. => (.error .unsupported, [])
+  | .flatSetDisplay _ | .flatListDisplay _ | .dictionaryDisplay _ | .dictionaryNot _ | .callDictionary .. => (.error .unsupported, [])
   | .argumentTuple items => (observeArgumentTuple space items, [])
   | .updateSequence value => (observeUpdateSequence space value, [])
   | .dictionaryMembership negated key receiver => (evalDictionaryMembership space .empty negated key receiver, [])
@@ -907,6 +907,20 @@ def observeAttributeArgument (space : Namespace) (context : CallContext) (allowE
     | .error error => (.error (.ofCall error), [], context.heap)
     | .ok values => argumentObservation read.name (invokeArgumentIn space context allowEscaped callee values)
 
+def observeSetDisplay (space : Namespace) (heap : Heap) (items : List Core.Closure.GlobalTupleItem) :
+    Result × Heap :=
+  match items.mapM (Core.Module.SeededCall.readTupleItem space) with
+  | .error error => (.error error, heap)
+  | .ok values =>
+    match values.mapM ordinaryValue? with
+    | none => (.error .unsupported, heap)
+    | some operands =>
+      let prepared := Core.Closure.Executor.prepareSetDisplay heap operands
+      match Core.Closure.Executor.applyStockSet .ordinary heap prepared with
+      | .ok value reached => (.ok (seededValue value), reached)
+      | .error (.defined error) reached => (.error (.raised (.runtime error)), reached)
+      | .error _ reached => (.error .unsupported, reached)
+
 def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Argument)
     (allowEscaped : Bool := false) : Except ModuleFailure Value × List CallEvent × Heap :=
   match argument with
@@ -922,6 +936,9 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
       match Core.Closure.Executor.allocateFlatList .ordinary context.heap contents with
       | .ok value reached => (.ok (seededValue value), [], reached)
       | .error _ reached => (.error (.ofCall .unsupported), [], reached)
+  | .flatSetDisplay items =>
+    let (result, reached) := observeSetDisplay space context.heap items
+    (result.mapError .ofCall, [], reached)
   | .argumentTuple items => ((observeArgumentTuple space items).mapError .ofCall, [], context.heap)
   | .updateSequence value => ((observeUpdateSequence space value).mapError .ofCall, [], context.heap)
   | .dictionaryNot operand =>
@@ -1209,7 +1226,7 @@ def tupleBinding (space : Namespace) : Option Core.Module.TupleDispatch.TypeBind
     | .none => .noneValue
     | .int _ | .bool _ | .float64 _ | .text _ | .returnedTuple _ | .listObject _ | .flatList _
     | .tupleObject _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _
-    | .tupleIterator _ | .tupleIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .dictionaryKeys _ | .dictionaryKeysData _ | .stockSet _ | .stockSetData _ => .nonCallable
+    | .tupleIterator _ | .tupleIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ => .nonCallable
     | .exceptionClass _ | .helper _ | .builtin _ | .function _ | .boundMethod _ | .boundIteratorNext _ | .boundDictionary .. | .stockObjectClass | .stockTypeClass | .linkedClass _ => .outsideProfile
 
 def tupleLookup (space : Namespace) : TupleChain.Lookup :=
