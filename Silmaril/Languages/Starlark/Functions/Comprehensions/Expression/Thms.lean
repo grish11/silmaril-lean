@@ -362,6 +362,27 @@ theorem slice_order (program : Program) (available : List DeclarationId)
       completeCall state (some target) (execute state) :=
   Proofs.Languages.Starlark.Functions.Comprehensions.slice_order program available target receiver start stop stride state
 
+/-- At every comprehension depth, initialization and the first iterable run
+before installing the generator's lexical slots. Both exits restore the
+surrounding bindings and retain the heap of the reached computation. -/
+theorem execScoped_iff_denoteOrder (program : Program) (available : List DeclarationId)
+    (target : Binding) (privateSlots locals : List Binding) (first : Lists.Iteration.LoopTarget)
+    (initial iterable rest : Body) (state : State) (out : Outcome Flow) :
+    let eval := denoteBody program available
+    let entered := (resultSlot :: operandSlot :: privateSlots).foldl Lists.State.allocateSlot state
+    let loop := Body.seq (.forIn first (.read (.bound operandSlot)) rest) returnResult
+    Exec program available state (compileScopedWith target privateSlots locals first initial iterable rest) out ↔
+      completeCall state (some target) (Outcome.resume (eval initial entered) fun
+        | .next => fun ready => Outcome.resume (eval iterable ready) fun
+          | .next => fun iterated =>
+            Outcome.resume (completeCall iterated (some resultSlot)
+              (eval loop (locals.foldl Lists.State.allocateSlot iterated))) fun
+              | .next => eval returnResult
+              | signal => pure signal
+          | signal => pure signal
+        | signal => pure signal) = out := by
+  rw [exec_iff_denoteBody, Proofs.Languages.Starlark.Functions.Comprehensions.scoped_order] <;> rfl
+
 /-- A failing first iterable leaves its effects and restores the caller.
 The comprehension's lexical targets and first cursor are entered only after success. -/
 theorem first_iterable_failure (program : Program) (available : List DeclarationId)

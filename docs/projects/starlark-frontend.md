@@ -1066,18 +1066,20 @@ for duplicate keys.
 
 ### List and dictionary comprehensions
 
-A comprehension can be the immediate right-hand side of a module or
-function name assignment, or the immediate operand of a function return.
-It starts with a list element or a dictionary key/value head, followed
-by a required `for` and any sequence of further `for` and `if` clauses.
-Targets use the existing name, tuple and list pattern grammar. Heads,
-iterables and filters use ordinary module operands. Parentheses around
-a conditional iterable or filter distinguish it from a clause boundary.
+Module and function name assignments and function returns admit list and
+dictionary comprehensions through recursive expression lowering. Grouping
+is transparent. A comprehension may appear in a comprehension head, iterable
+or filter, a list, tuple or dictionary display, a subscript or slice read,
+a conditional expression, `and` or `or`, or a call with positional and
+explicit keyword arguments. Existing ordinary subexpressions keep their
+original lowering. Generator targets use the existing name, tuple and
+list pattern grammar. Each comprehension starts with a required `for`
+and may have further `for` and `if` clauses. Parentheses distinguish a
+conditional iterable or filter from a clause boundary.
 
 ```starlark
-x = [2, 3]
-pairs = [(x, y) for x in x if x > 1
-         for y in [x, 0] if y]
+x = [[2, 3], [4]]
+pairs = ([(x, [x for x in x if x > 2]) for x in x])
 
 def frequencies(items):
   return {key: count for (key, count) in items if count}
@@ -1085,8 +1087,9 @@ def frequencies(items):
 out = frequencies([("a", 1), ("b", 2), ("a", 3)])
 ```
 
-The first iterable reads the enclosing block once. The head, guards and
-later iterables use a separate lexical block containing all generator
+Each first iterable reads its enclosing block once, including the
+surrounding comprehension block at a nested site. The head, guards and
+later iterables use a lexical block containing all that site's generator
 names. They see writes from earlier clauses and iterations. A read of a
 later binder before its first write raises the uninitialized-local error
 even when the enclosing block has a name with the same spelling. The
@@ -1094,35 +1097,40 @@ bindings never enter the enclosing block or its exports. The frontend
 lowers each clause in order and retains application spans in textual
 order, including the head before the clauses.
 
-`moduleComprehension_agrees` and `returnComprehension_agrees` start at a
-located comprehension with successful lowering and lexical elaboration.
-They tie the selected ordinary assignment or return code to the exact
+`modulePlacement_agrees` and `returnPlacement_agrees` start at a
+located operand with successful recursive lowering and lexical elaboration.
+They tie the selected assignment or return code to the exact
 independent operational and denotational outcomes. Function-local name
 assignment uses the same checked RHS elaboration and the local destination.
-The accumulator is allocated before the first iterable. Each reached
+The accumulator is allocated before the first iterable.
+`execScoped_iff_denoteOrder` places that iterable before fresh generator
+slots at any scope depth and restores the surrounding bindings from the
+reached state. Each reached
 dictionary emission evaluates the key, then the value, then checks and
 inserts. Equivalent keys replace the value in its original position.
 On failure, later work is skipped, active cursors are released and the
 destination keeps its prior binding. `initializes_iff_runUtf8` covers
 publication and the reached state after successful UTF-8 intake.
-The Lean checks inspect the heap and the
-retained accumulator prefix. Pinned Go checks the same sources for
-selected values, ordering, first errors and reached mutations.
+Lean checks the heap and retained accumulator prefixes. Same-source
+pinned Go and CPython controls compare values, ordering and reached
+mutations on the overlapping profile. Error classes and phases belong to
+each language.
 
 Lean initializes fresh comprehension locals on each visit. Go retains
 the locals for a comprehension site within the enclosing activation.
-The revisit control reads a later binder before writing it on the second
-visit and reports Lean's uninitialized-local error. Pinned Go uses the
-earlier value and completes. The core spec places all generator binders
-in the same comprehension block except for the first iterable. The shared
-Python controls avoid reads of later binders before their clauses.
+The revisit controls read a later binder before writing it on the second
+visit, including a nested site revisited by an outer generator. Lean
+reports an uninitialized local. Pinned Go uses the earlier value and
+completes. The core spec places all generator binders in the same lexical
+block except for the first iterable.
 
-Remaining text positions include grouped or nested comprehensions,
-comprehensions used as head or clause operands, call arguments, tests,
-subscripts, pattern and indexed assignment, and parameter defaults.
-Attribute and subscript leaves in generator targets require separate
-store rules. The normalized expression grammar already supports several
-of the remaining operand positions.
+Remaining text positions include comprehension-bearing spreads, arithmetic,
+comparison and unary operands, expression statements, statement tests and
+loop iterables, defaults, and pattern, indexed or augmented assignments.
+Attribute and subscript leaves in generator targets require store rules.
+The normalized placement grammar already supports spreads, defaults and
+several store operands. Arithmetic, comparisons and unary operators need
+placement nodes and agreement proofs.
 [Pinned spec][comp-spec] · [Pinned Go resolution][go-comp-resolve] · [Checked rules](starlark-functions.md#list-comprehension-assignment) · [Source proof](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Controls](../../Silmaril/Languages/Starlark/Frontend/Module/ComprehensionChecks.lean)
 
 ### Leading loads and UTF-8 graphs
@@ -1306,9 +1314,9 @@ reports those errors at its source boundary.
   Extend the normalized module adapter with additional call positions.
   Broader load spellings and
   positions can extend the leading-load profile.
-- Extend comprehension text to nested operand and default positions using
-  the checked placement grammar and the documented fresh-local profile
-  on revisits.
+- Extend comprehension text to spreads, defaults and store operands using
+  the checked placement grammar. Add operator placement rules and proof
+  support for expression statements, statement tests and loop iterables.
 - Add attribute selection with bound-method values and call agreement.
   String formatting, bytes and set carriers, and lambdas have separate
   evaluation and validation prerequisites.

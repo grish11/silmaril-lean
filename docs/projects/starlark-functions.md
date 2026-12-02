@@ -320,7 +320,12 @@ Separate equations state the call order, conditional selection, short
 circuiting, callee failure and argument sequencing. The proofs start
 with resolved expression placement and use the existing admission and
 scratch-slot assumptions. The normalized source correspondence shares its
-elaborator.
+elaborator. The UTF-8 frontend now lowers recursively into the same
+grammar for name assignments and function returns. Ordinary subtrees
+retain their native lowering. Grouped and nested comprehensions, displays,
+reads, conditional and short-circuit operands, and calls with positional
+or explicit keyword arguments use placement where needed.
+[UTF-8 profile](starlark-frontend.md#list-and-dictionary-comprehensions)
 [Theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [Lean fixtures](../../Silmaril/Languages/Starlark/Modules/Resolve/CompExpressionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/comprehensions/check.go)
 
 The same grammar admits comprehensions within list and tuple elements,
@@ -392,8 +397,11 @@ the enclosing comprehension, completing the nested iterator leaves the
 outer guard active.
 [Go clause compilation][go-comp-compile] · [Go iterator cleanup][go-loop-cleanup]
 
-The exact assignment and return theorems now cover nested clause
+The exact assignment and return theorems cover nested clause
 operands, including the residual heap and guard stack on failure.
+`execScoped_iff_denoteOrder` states the full accumulator, iterable,
+fresh-slot entry and restoration sequence for the independent body
+judgment at each depth.
 `first_iterable_failure` states the failure boundary before the first
 cursor and target scope. The source theorem shares the resolver.
 The differential fixtures cover capture and shadowing, forward

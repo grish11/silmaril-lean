@@ -690,6 +690,34 @@ theorem slice_order (program : Program) (available : List DeclarationId)
   change completeCall state (some target) (denoteBody program available (stageArguments 0 _ _) state) = _
   simp only [stageArguments, sequenceMeaning, List.map_cons, List.map_nil, List.foldr_cons, List.foldr_nil] <;> rfl
 
+theorem scoped_order (program : Program) (available : List DeclarationId)
+    (target : Binding) (privateSlots locals : List Binding) (first : LoopTarget)
+    (initial iterable rest : Body) (state : State) :
+    let eval := denoteBody program available
+    let entered := (resultSlot :: operandSlot :: privateSlots).foldl State.allocateSlot state
+    let loop := Body.seq (.forIn first (.read (.bound operandSlot)) rest) returnResult
+    eval (compileScopedWith target privateSlots locals first initial iterable rest) state =
+      completeCall state (some target) (Outcome.resume (eval initial entered) fun
+        | .next => fun ready => Outcome.resume (eval iterable ready) fun
+          | .next => fun iterated =>
+            Outcome.resume (completeCall iterated (some resultSlot)
+              (eval loop (locals.foldl State.allocateSlot iterated))) fun
+              | .next => eval returnResult
+              | signal => pure signal
+          | signal => pure signal
+        | signal => pure signal) := by
+  dsimp only
+  rw [compileScopedWith, denoteBody]
+  change completeCall state (some target) (denoteBody program available (.seq _ _)
+    ((resultSlot :: operandSlot :: privateSlots).foldl State.allocateSlot state)) = _
+  have enter (next : State) :
+      denoteBody program available (.assignScoped resultSlot locals
+        (.seq (.forIn first (.read (.bound operandSlot)) rest) returnResult)) next =
+      completeCall next (some resultSlot) (denoteBody program available
+        (.seq (.forIn first (.read (.bound operandSlot)) rest) returnResult)
+        (locals.foldl State.allocateSlot next)) := by rw [denoteBody.eq_def]
+  simp only [sequenceMeaning, enter] <;> rfl
+
 theorem first_iterable_failure (program : Program) (available : List DeclarationId)
     (target : Binding) (privateSlots locals : List Binding) (first : LoopTarget)
     (initial iterable rest : Body) (state ready stopped : State) (error : Error)

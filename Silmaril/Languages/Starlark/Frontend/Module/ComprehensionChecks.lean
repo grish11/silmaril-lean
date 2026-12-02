@@ -165,14 +165,109 @@ private def locatedCalls : Option (List Nat) := do
 
 #guard locatedCalls == some [12,17,34,41,58,66]
 
+private def nestedHead := setup ++
+  "x=[[2,3],[4]]\npairs=([[ [mark(x,x) for x in mark(1,x)], x] for x in x])\n" ++
+  "out=7 if pairs==[[[2,3],[2,3]],[[4],[4]]] and x==[[2,3],[4]] else 0"
+
+private def nestedClauses := setup ++
+  "x=[1,2,3]\npairs=[(x,y) for x in ([v for v in mark(1,x)])\n" ++
+  "       if ([t for t in mark(10+x,[x]) if t%2])\n" ++
+  "       for y in ([y for y in mark(20+x,[x+1])])]\n" ++
+  "out=7 if pairs==[(1,2),(3,4)] and x==[1,2,3] else 0"
+
+private def nestedDictionary := setup ++
+  "d={([mark(10+x,x%2) for k in [0]])[0]:\n" ++
+  "   ([mark(20+x,x) for k in [0]])[0] for x in [1,2,3]}\n" ++
+  "out=d[1]*10+d[0] if list(d)==[1,0] else 0"
+
+private def nestedCall := setup ++
+  "def take(value, extra):\n  return value[0][0]+extra[0]\n" ++
+  "def run(xs):\n  return take(([mark(1,x) for x in xs],), extra=([mark(2,x) for x in xs])[1:])\n" ++
+  "out=run([3,4])"
+
+private def placedConditional := setup ++
+  "d={([k for k in [1]])[0]: (([mark(1,x) for x in [7]] or [mark(3,x) for x in [0]])\n" ++
+  "     if ([mark(2,x) for x in [1]]) else [mark(4,x) for x in [0]])}\nout=d[1][0]"
+
+private def nestedValueFailure := setup ++
+  "out={mark(10+x,x): [mark(30+x,y)\n" ++
+  "      for y in (mark(20+x,[x]) if x==1 else len(mark(20+x,9)))] for x in [1,2,3]}\n" ++
+  "marker=mark(9,99)"
+
+private def nestedKeyFailure := setup ++
+  "out={([len(mark(10+x,9)) for y in [1]])[0]:mark(20+x,x) for x in [1,2]}\n" ++
+  "marker=mark(9,99)"
+
+private def nestedRevisit := setup ++
+  "nested=[[v for x in [outer] if mark(x,x) or v for v in [7]] for outer in [1,0]]\n" ++
+  "out=nested[0][0]+nested[1][0]"
+
+/-- Shared UTF-8 controls for recursively placed comprehensions, and one pinned Go separation. -/
+public def recursiveComprehensionControls : List (String × String × String × String × String) := [
+  ("comprehension-grouped-nested-head", nestedHead, "publication", "7", historyText [1,2,3,1,4]),
+  ("comprehension-nested-clause-operands", nestedClauses, "publication", "7", historyText [1,11,21,12,13,23]),
+  ("comprehension-nested-dictionary-heads", nestedDictionary, "publication", "32", historyText [11,21,12,22,13,23]),
+  ("comprehension-placed-call-tuple-and-slice", nestedCall, "publication", "7", historyText [1,1,2,2]),
+  ("comprehension-placed-dict-display-and-branch", placedConditional, "publication", "7", historyText [2,1]),
+  ("comprehension-nested-first-iterable-error", nestedValueFailure, "runtime", lenErrorMessage,
+    historyText [11,21,31,12,22]),
+  ("comprehension-nested-key-skips-value", nestedKeyFailure, "runtime", lenErrorMessage, historyText [11]),
+  ("comprehension-go-reuses-nested-locals", nestedRevisit, "publication", "14", historyText [1,0])]
+
+#guard published nestedHead 7 [1,2,3,1,4]
+#guard published nestedClauses 7 [1,11,21,12,13,23]
+#guard published nestedDictionary 32 [11,21,12,22,13,23]
+#guard published nestedCall 7 [1,1,2,2]
+#guard published placedConditional 7 [2,1]
+
+private def privateTables (state : Lists.State) : List (List Lists.Entry) :=
+  state.heap.toList.filterMap fun cell => match cell.contents with
+    | .dict entries => some entries
+    | _ => none
+
+#guard (failureState nestedValueFailure [11,21,31,12,22] lenError).any fun state =>
+  match privateTables state with
+  | [[entry]] =>
+    entry.key == int 1 && (lists state).getLast? == some [] &&
+    match entry.value.address?.bind (state.heap[·]?) with
+    | some ⟨.list [item], false⟩ => item == int 1
+    | _ => false
+  | _ => false
+
+#guard (failureState nestedKeyFailure [11] lenError).any fun state =>
+  match privateTables state with | [[]] => true | _ => false
+
+private def nestedRevisitFailed : Bool := Id.run do
+  let matchesError : Lists.Error → Bool := fun
+    | .uninitialized slot => slot == fileSlot "v"
+    | _ => false
+  let some state := failureState nestedRevisit [1,0] matchesError | return false
+  let some frame := sourceFrame nestedRevisit state | return false
+  return (frame.bindingValue (globalSlot "nested")).toOption.isNone
+
+#guard nestedRevisitFailed
+
+private def nestedLayout : Bool := Id.run do
+  let .ok parsed := parseUtf8 "x=[[1]]\nout=([[x for x in x] for x in x])".toUTF8 | return false
+  let .ok compiled := Modules.Resolve.resolve parsed.toCommands | return false
+  let [_, .exec (.assignCompExpr "out" expression)] := compiled.source.commands | return false
+  let .listComprehension locals (.name outer)
+      (.plain (.atom (.read (.bound first)))) (.yield (.list inner)) := expression | return false
+  let .atom (.read (.bound nestedFirst)) := inner.iterable | return false
+  let .yield (.atom (.read (.bound nestedHead))) := inner.rest | return false
+  return compiled.source.globals == ["x", "out"] && first == globalSlot "x" &&
+    locals == [fileSlot "x"] && outer == fileSlot "x" && nestedFirst == fileSlot "x" &&
+    inner.locals == [fileSlot "x"] && nestedHead == fileSlot "x"
+
+#guard nestedLayout
+
 /-- Syntax acceptance or a checked profile rejection, with the pinned Go parse decision. -/
 public def comprehensionSyntax : List (String × String × DiagnosticKind × Bool) := [
   ("comprehension-missing-in", "out=[x for x [2]]", .unsupported .subscript, false),
   ("comprehension-bare-tuple-iterable", "out=[x for x in 1,2]", .expected "']', 'for' or 'if'", false),
   ("comprehension-trailing-comma", "out={x:x for x in [2],}", .expected "'}', 'for' or 'if'", false),
-  ("comprehension-nested-argument", "out=len([x for x in [2]])", .unsupported .comprehensionPosition, true),
-  ("comprehension-nested-dict-value", "out={1:{x:x for x in [2]}}", .unsupported .comprehensionPosition, true),
-  ("comprehension-nested-iterable", "out=[x for x in [y for y in [2]]]", .unsupported .comprehensionPosition, true),
+  ("comprehension-nested-spread", "out=f(*[x for x in [2]])", .unsupported .comprehensionPosition, true),
+  ("comprehension-nested-arithmetic", "out=1+len([x for x in [2]])", .unsupported .comprehensionPosition, true),
   ("comprehension-root-subscript-store", "d=[None]\nd[0]=[x for x in [2]]",
     .unsupported .comprehensionPosition, true)]
 
