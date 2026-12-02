@@ -21,6 +21,12 @@ theorem quantify_finishState (id : Builtin) (stop : Bool) (state : State) (value
     finishState (quantify id stop value state) = state :=
   Proofs.Languages.Starlark.Functions.Builtins.quantify_finishState id stop state value
 
+/-- Bound extend checks source type before the guard and acquires the
+snapshot only when the edit reaches its field computation. -/
+theorem extends_iff_extendAt (state : State) (address : Address) (source : Lists.Value)
+    (out : Outcome Lists.Value) : Extends state address source out ↔ extendAt address source state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.extends_iff_extendAt state address source out
+
 /-- The built-in rules account for the exact value or error and final store. -/
 theorem invokes_iff_invoke (state : State) (id : Builtin) (args : Actual) (out : Outcome Lists.Value) :
     Invokes state id args out ↔ invoke id args state = out :=

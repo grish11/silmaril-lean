@@ -13,13 +13,13 @@ open Silmaril.Languages.Starlark.Frontend
 open Silmaril.Languages.Starlark.Frontend.Module
 open Functions.Lowering
 
-theorem appendSelection_agrees (span : Span) (receiver : CallOperand) (target : LoweredOperand)
+theorem attributeSelection_agrees (span : Span) (selector : Lists.Attribute) (receiver : CallOperand) (target : LoweredOperand)
     (lowered : lowerOperand receiver = .ok target)
     (context : Resolve.Context) (code : Functions.Lowering.Expr) (before after : List Binding)
     (resolved : Resolve.resolveExpr context target.expression before = .ok (code, after))
     (program : Functions.Program) (available : List Functions.DeclarationId)
     (state : Lists.State) (out : Lists.Outcome Lists.Value) :
-    let op : Lists.ScalarOp := .select .append
+    let op : Lists.ScalarOp := .select selector
     let source := Resolve.SourceExpr.scalarOp op [target.expression]
     lowerOperand (.scalarOp span op [receiver]) = .ok ⟨source, target.applications⟩ ∧
       Resolve.resolveExpr context source before = .ok (.scalarOp op [code], after) ∧

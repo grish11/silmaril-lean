@@ -14,6 +14,16 @@ inductive CursorCollects : Cursor → List Value → Prop where
       cursor.advance = some (value, rest) → CursorCollects rest tail →
       CursorCollects cursor (value :: tail)
 
+/-- Read the reached source once and collect its cursor in order. The snapshot
+adds the original values, including any shared addresses. -/
+inductive ExtendsFields (state : State) (source : Value) (fields : List Value) :
+    Except Error (List Value) → Prop where
+  | readError {next : State} {error : Error} :
+      acquireIterator source state = .error error next → ExtendsFields state source fields (.error error)
+  | collected {next : State} {guard : Option Address} {cursor : Cursor} {items : List Value} :
+      acquireIterator source state = .ok (guard, cursor) next → CursorCollects cursor items →
+      ExtendsFields state source fields (.ok (fields ++ items))
+
 /-- Validate and read the elements of one sequence node. -/
 inductive UnpacksValue (s : State) (value : Value) (arity : Nat) : Outcome (List Value) → Prop where
   | items {values : List Value} {guard : Option Address} {cursor : Cursor} {t : State} :

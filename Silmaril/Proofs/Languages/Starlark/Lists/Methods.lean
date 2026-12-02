@@ -12,11 +12,14 @@ theorem select_eq_of_selects {state : State} {selector : Attribute} {values : Li
     {out : Outcome Value} (ran : selector.Selects state values out) :
     selector.select values state = out := by
   cases ran with
-  | append => rfl
-  | @missing value noList =>
-    cases value <;> first | rfl | exact (noList _ rfl).elim
+  | list | dictClear => rfl
+  | missing noList noDictClear =>
+    rename_i receiver
+    cases receiver <;> first
+    | rfl
+    | exact (noList _ rfl).elim
+    | cases selector <;> first | rfl | exact (noDictClear rfl _ rfl).elim
   | malformed noSingle =>
-    cases selector
     rcases values with _ | ⟨value, _ | ⟨_, _⟩⟩
     · rfl
     · exact (noSingle value rfl).elim
@@ -24,10 +27,16 @@ theorem select_eq_of_selects {state : State} {selector : Attribute} {values : Li
 
 theorem selects_select (selector : Attribute) (state : State) (values : List Value) :
     selector.Selects state values (selector.select values state) := by
-  cases selector
   rcases values with _ | ⟨value, _ | ⟨_, _⟩⟩
   · exact .malformed (by intro _ h; cases h)
-  · cases value <;> first | exact .append _ | exact .missing (by intro _ h; cases h)
+  · cases value with
+    | list address => exact .list selector address
+    | dict address =>
+      cases selector
+      · exact .missing (by intro _ h; cases h) (by intro h; cases h)
+      · exact .missing (by intro _ h; cases h) (by intro h; cases h)
+      · exact .dictClear address
+    | _ => exact .missing (by intro _ h; cases h) (by intro _ _ h; cases h)
   · exact .malformed (by intro _ h; cases h)
 
 theorem apply_eq_of_runs {op : ScalarOp} {args : Outcome (List Value)} {out : Outcome Value}
@@ -88,5 +97,51 @@ theorem appends_appendAt (state : State) (address : Address) (value : Value) :
     | _ =>
       have ran := Appends.wrongKind (value := value) found (by intro _ h; cases h)
       exact appendAt_eq_of_appends ran ▸ ran
+
+theorem editList_eq_of_edits {state : State} {address : Address}
+    {fieldsEdit : List Value → Except Error (List Value) → Prop}
+    {edit : List Value → Except Error (List Value)} {out : Outcome Unit}
+    (agrees : ∀ elements result, fieldsEdit elements result ↔ edit elements = result)
+    (ran : ListEdits state address fieldsEdit out) : editList address edit state = out := by
+  cases ran with
+  | dangling found =>
+    simp [editList, editCell, getCell, found, bind, EStateM.bind]
+  | frozen found =>
+    simp [editList, editCell, getCell, found, bind, EStateM.bind]
+  | active found active =>
+    simp [editList, editCell, getCell, found, active, bind, EStateM.bind]
+  | @wrongKind contents found inactive wrong =>
+    cases contents <;> first
+    | exact (wrong _ rfl).elim
+    | simp [editList, editCell, getCell, found, inactive, bind, EStateM.bind]
+  | editError found inactive read =>
+    simp [editList, editCell, getCell, found, inactive, (agrees ..).mp read, bind, EStateM.bind]
+    rfl
+  | edited found inactive read =>
+    simp [editList, editCell, getCell, found, inactive, (agrees ..).mp read, bind, EStateM.bind]
+    rfl
+
+theorem edits_editList (state : State) (address : Address)
+    {fieldsEdit : List Value → Except Error (List Value) → Prop}
+    (edit : List Value → Except Error (List Value))
+    (agrees : ∀ elements result, fieldsEdit elements result ↔ edit elements = result) :
+    ListEdits state address fieldsEdit (editList address edit state) := by
+  have exactEdit (out : Outcome Unit) (ran : ListEdits state address fieldsEdit out) :=
+    editList_eq_of_edits agrees ran ▸ ran
+  cases found : state.heap[address]? with
+  | none => exact exactEdit _ (.dangling found)
+  | some cell =>
+    obtain ⟨contents, frozen⟩ := cell
+    cases frozen with
+    | true => exact exactEdit _ (.frozen found)
+    | false =>
+      by_cases active : address ∈ state.iterators
+      · exact exactEdit _ (.active found active)
+      · cases contents with
+        | list elements =>
+          cases read : edit elements with
+          | error => exact exactEdit _ (.editError found active ((agrees ..).mpr read))
+          | ok => exact exactEdit _ (.edited found active ((agrees ..).mpr read))
+        | _ => exact exactEdit _ (.wrongKind found active (by intro _ h; cases h))
 
 end Silmaril.Proofs.Languages.Starlark.Lists

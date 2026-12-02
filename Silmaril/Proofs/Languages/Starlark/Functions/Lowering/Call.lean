@@ -66,6 +66,13 @@ private theorem quantifyAction (id : Builtin) (stop : Bool) (value : Value) :
     rw [Builtins.quantify_finishState]
     exact ⟨rfl, rfl⟩
 
+private theorem extendAtAction (address : Address) (source : Value) :
+    FrameAction (Builtins.extendAt address source) := by
+  unfold Builtins.extendAt
+  split
+  · exact actionBind (extendListAction address source) fun () => actionPure _
+  · exact actionThrow _
+
 private theorem builtinAction (id : Builtin) (actual : Actual) :
     FrameAction (Builtins.invoke id actual) := by
   have truthAction (value : Value) : FrameAction (Iteration.truth value) := by
@@ -92,6 +99,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | bool => exact actionPure _
       | list => exact actionAllocate _
       | tuple => exact actionAllocateTuple _
+      | listClear => exact actionBind (editListAction _ _) fun () => actionPure _
       | _ => exact actionThrow _
     | cons value rest =>
       cases rest with
@@ -112,6 +120,8 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
           | _ => exact actionThrow _
         | any | all => exact quantifyAction _ _ _
         | listAppend => exact appendAction _ _
+        | listExtend => exact extendAtAction _ _
+        | listClear => exact actionThrow _
 
 private def transportPlan (bindings : Binding → Option Value) {available : List DeclarationId} :
     Outcome (CallPlan available) → Outcome (CallPlan available)

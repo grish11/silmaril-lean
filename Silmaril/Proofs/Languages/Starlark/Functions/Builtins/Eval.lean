@@ -14,8 +14,8 @@ open Silmaril.Languages.Starlark.Functions
 open Silmaril.Languages.Starlark.Functions.Builtins
 open Silmaril.Languages.Starlark.Lists
 open Silmaril.Languages.Starlark.Lists.Iteration
-  (Cursor acquireIterator cursorCollects_iff_collect finishState iterationSource map_finishState
-    projectCell_finishState truth truth_finishState)
+  (Cursor acquireIterator cursorCollects_iff_collect extendList extendsFields_iff_extension finishState
+    isIterable iterationSource map_finishState projectCell_finishState truth truth_finishState)
 
 private theorem runBind {α β : Type} (first : Meaning α) (next : α → Meaning β)
     (state : State) : (first >>= next) state = Outcome.resume (first state) next := by
@@ -133,6 +133,33 @@ theorem quantify_finishState (id : Builtin) (stop : Bool) (state : State) (value
     exact (scans_finishState (scans_truthCursor stop cursor next)).trans
       (by simpa only [acquired, finishState] using unchanged)
 
+theorem extends_iff_extendAt (state : State) (address : Address) (source : Value)
+    (out : Outcome Value) : Extends state address source out ↔ extendAt address source state = out := by
+  have edits := listEdits_iff_editList state address (extendsFields_iff_extension state source)
+  have denote (admitted : isIterable source = true) :
+      extendAt address source state = Outcome.resume (extendList address source state)
+        (fun () => pure (.scalar .none)) := by
+    simp only [extendAt, admitted, ite_true, runBind]
+  constructor
+  · intro ran
+    cases ran with
+    | type rejected => simp only [extendAt, rejected, Bool.false_eq_true, ite_false]; rfl
+    | edit admitted ran => rw [denote admitted, extendList, (edits _).mp ran]
+  · intro equal
+    cases admitted : isIterable source with
+    | false =>
+      rw [← equal]
+      simp only [extendAt, admitted, Bool.false_eq_true, ite_false]
+      exact .type admitted
+    | true =>
+      rw [← equal, denote admitted]
+      exact .edit admitted ((edits _).mpr rfl)
+
+private theorem clearEdits (state : State) (address : Address) (out : Outcome Unit) :
+    ListEdits state address (fun _ replacement => replacement = .ok []) out ↔
+      editList address (fun _ => .ok []) state = out :=
+  listEdits_iff_editList state address (fun _ _ => eq_comm) out
+
 theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out : Outcome Value}
     (h : Invokes state id args out) : invoke id args state = out := by
   cases h with
@@ -156,6 +183,8 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
     | _ => rfl
   | any ran | all ran => exact quantify_eq_of_quantifies ran
   | listAppend ran => exact (appends_iff_appendAt ..).mp ran
+  | listExtend ran => exact (extends_iff_extendAt ..).mp ran
+  | listClear ran => simp only [invoke, clearAt, runBind, (clearEdits ..).mp ran]
   | _ => rfl
 
 theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
@@ -170,6 +199,9 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | bool => exact .emptyBool
       | list => exact .emptyList
       | tuple => exact .emptyTuple
+      | listClear =>
+        simp only [invoke, clearAt, runBind]
+        exact .listClear ((clearEdits ..).mpr rfl)
       | _ => exact .missing rfl
     | cons value tail =>
       cases tail with
@@ -200,6 +232,8 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | any => exact .any (quantifies_quantify .any true state value)
         | all => exact .all (quantifies_quantify .all false state value)
         | listAppend => exact .listAppend ((appends_iff_appendAt ..).mpr rfl)
+        | listExtend => exact .listExtend ((extends_iff_extendAt ..).mpr rfl)
+        | listClear => exact .clearExtra
         | abs =>
           cases value with
           | scalar value =>

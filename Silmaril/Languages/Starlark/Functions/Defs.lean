@@ -224,12 +224,7 @@ def applyIndexedAdd : Lists.Value → Lists.Value → Meaning Lists.Value
     Lists.ScalarOp.apply (.binary .add) [left, right]
   | .list address, right@(.list _) | .list address, right@(.tuple _)
   | .list address, right@(.dict _) | .list address, right@(.range _) => fun state =>
-    Outcome.resume (editCell address (fun
-      | .list elements =>
-        match Iteration.acquireIterator right state with
-        | .ok (_, cursor) _ => .ok (.list (elements ++ cursor.collect))
-        | .error error _ => .error error
-      | _ => .error (.wrongCellKind address)) state) fun () => pure (.list address)
+    Outcome.resume (Iteration.extendList address right state) fun () => pure (.list address)
   | left, right => applyScalarAugmented .add left right
 
 /-- The shared operation for direct name and indexed augmentation. Immutable
