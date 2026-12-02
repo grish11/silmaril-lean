@@ -1,8 +1,9 @@
 module
 
-public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Function.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Function.Recursive.Defs
 
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.FunctionRecursive
+import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.FunctionRecursiveExternal
 
 public section
 
@@ -12,6 +13,24 @@ open Iris Iris.BI Lifetime
 
 variable {GF : BundledGFunctors} [TypeG GF]
 local bi (IProp GF)
+
+/-- Guarded callable introduction with evaluated Copy/Send captures and
+the persistent declaration-site external context of appendix S-fn. -/
+theorem function_closure_own {A : Type} {n : Nat} (Ecap : ExternalCtx)
+    (fp : A → FunctionParams GF n) (self : Binder) (ret : String) (params : Vector Binder n) (body : Expr)
+    (closed : body.Closed (Binder.names (self :: .named ret :: params.toList))) (captures : TypeCtx GF)
+    (copy : ∀ tid, Persistent (typeCtx tid captures))
+    (send : ∀ source target, typeCtx source captures ⊢ typeCtx target captures)
+    (typed : ∀ (x : A) (κ : Lft) (k : Value) (args : Vector Value n),
+      let f := Value.recursive self (.named ret :: params.toList) body closed;
+      ⊢ typedBody ((fp x).external κ ++ Ecap) [(κ, [])] [returnCont κ k (packedBox (fp x).result)]
+        (functionSelfInputs self fp f ++ (functionInputs (fp x) args ++ captures))
+        (functionBody self (.named ret) params body closed k args))
+    (tid : NaInvPoolName) :
+    ⊢ externalCtx Ecap -∗ typeCtx tid captures -∗
+      functionOwnership fp tid [.recursive self (.named ret :: params.toList) body closed] :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.function_closure_own
+    Ecap fp self ret params body closed captures copy send typed tid
 
 /-- Frozen [`type_rec`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L399-422)
 with evaluated captures. `CopyC` is persistence of the whole capture context
