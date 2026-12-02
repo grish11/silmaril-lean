@@ -164,6 +164,11 @@ theorem core_slot_entry (kind : BorrowKind) (κ : Lft) (ty : CoreType) (p : Expr
     (kind.coreSlot κ ty).entry (GF := GF) p = .hasty p (kind.type κ ty).interp.own :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.core_slot_entry kind κ ty p
 
+/-- Syntactic replacement of the single type variable commutes with interpretation. -/
+theorem unfold_body_interp (self : CoreType) (body : RecursiveBody) :
+    (unfoldBody self body).interp (GF := GF) = body.interp self.interp :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.unfold_body_interp self body
+
 /-- The finite rule derivation establishes full packed subtyping, including sharing. -/
 theorem core_subtype_interp (E : ExternalCtx) (L : LocalCtx) {required : ExternalCtx}
     (available : required ⊆ E) {a b : CoreType} (sub : CoreSubtype L required a b) :

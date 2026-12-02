@@ -3,6 +3,7 @@ module
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Owned.Defs
 public import Batteries.Data.List.Basic
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Equalization.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.RecursiveType.Thms
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Primitive.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.BeginLifetime.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.EndLifetime.Defs
@@ -77,6 +78,7 @@ inductive CoreType where
   | shared (lifetime : Lft) (pointee : CoreType)
   | product (fields : List CoreType)
   | sum (variants : List CoreType)
+  | recursive (body : RecursiveBody) (guarded : body.Guarded)
 
 mutual
   def CoreType.width : CoreType → Nat
@@ -84,6 +86,7 @@ mutual
     | .owned .. | .unique .. | .shared .. => 1
     | .product fields => CoreType.totalWidth fields
     | .sum variants => 1 + CoreType.maxWidth variants
+    | .recursive body _ => body.width 1
 
   def CoreType.totalWidth : List CoreType → Nat
     | [] => 0
@@ -92,6 +95,24 @@ mutual
   def CoreType.maxWidth : List CoreType → Nat
     | [] => 0
     | ty :: rest => max ty.width (CoreType.maxWidth rest)
+end
+
+mutual
+  /-- Replace the single bound occurrence with its folded type. -/
+  def unfoldBody (self : CoreType) : RecursiveBody → CoreType
+    | .self => self
+    | .unit => .layout .unit
+    | .integer => .layout .integer
+    | .boolean => .layout .boolean
+    | .owned n body => .owned n (unfoldBody self body)
+    | .unique κ body => .unique κ (unfoldBody self body)
+    | .shared κ body => .shared κ (unfoldBody self body)
+    | .product fields => .product (unfoldBodies self fields)
+    | .sum variants => .sum (unfoldBodies self variants)
+
+  def unfoldBodies (self : CoreType) : List RecursiveBody → List CoreType
+    | [] => []
+    | head :: tail => unfoldBody self head :: unfoldBodies self tail
 end
 
 /-- Arithmetic returns an integer, and signed comparison returns a Boolean. -/
@@ -180,7 +201,7 @@ def Contents.ofCore : CoreType → Contents
 theorem core_contents_width (ty : CoreType) : (Contents.ofCore ty).width = ty.width := by
   cases ty with
   | owned _ ty | unique _ ty => cases ty <;> rfl
-  | layout | shared | product | sum => rfl
+  | layout | shared | product | sum | recursive => rfl
 
 def NestedPointer.contents (pointer : NestedPointer) : Contents :=
   Contents.ofCore pointer.type
@@ -530,6 +551,10 @@ mutual
     | unique {a b source target} : LifetimeInclusion L E target source →
         CoreSubtype L E a b → CoreSubtype L E b a →
         CoreSubtype L E (.unique source a) (.unique target b)
+    | foldRec (body : RecursiveBody) (guarded : body.Guarded) :
+        CoreSubtype L E (unfoldBody (.recursive body guarded) body) (.recursive body guarded)
+    | unfoldRec (body : RecursiveBody) (guarded : body.Guarded) :
+        CoreSubtype L E (.recursive body guarded) (unfoldBody (.recursive body guarded) body)
     | product {sources bs} : CoreSubtypes L E sources bs → CoreSubtype L E (.product sources) (.product bs)
     | sum {sources bs} : CoreSubtypes L E sources bs → CoreSubtype L E (.sum sources) (.sum bs)
 
@@ -577,6 +602,8 @@ inductive ContinuationSlotIncl (L : LocalCtx) (E : ExternalCtx) : Slot → Slot 
       ContinuationSlotIncl L E middle target → ContinuationSlotIncl L E source target
   | typed {a b} (sub : CoreSubtype L E a b) :
       ContinuationSlotIncl L E (.typed a) (.typed b)
+  | wholeType {a b} (sub : CoreSubtype L E a b) :
+      ContinuationSlotIncl L E (.whole (Contents.ofCore a)) (.whole (Contents.ofCore b))
   | borrowedType (kind : BorrowKind) {a b source target}
       (sub : CoreSubtype L E (kind.type source a) (kind.type target b)) :
       ContinuationSlotIncl L E (kind.coreSlot source a) (kind.coreSlot target b)
@@ -762,6 +789,11 @@ inductive Instruction (scope : List String) (L : LocalCtx) (E : ExternalCtx) :
   | sumUnit {dst dstIn dstOut variants} {tag : Nat} (bound : PathBound scope dst)
       (lookup : variants[tag]? = some .unit)
       (write : WriteAccess L E dstIn (.initialized (.sum variants)) dstOut) :
+      Instruction scope L E [(dst, dstIn)] (sumUnitExpr (tag : Int) dst) ⟨[(dst, dstOut)], none⟩
+  /-- The frozen unit injection for a sum with general finite payload types. -/
+  | coreSumUnit {dst dstIn dstOut variants} {tag : Nat} (bound : PathBound scope dst)
+      (lookup : variants[tag]? = some (.layout .unit))
+      (write : WriteAccess L E dstIn (.typed (.sum variants)) dstOut) :
       Instruction scope L E [(dst, dstIn)] (sumUnitExpr (tag : Int) dst) ⟨[(dst, dstOut)], none⟩
   | sumAssign {dst src dstIn dstOut slot payload variants} {tag : Nat}
       (value : Boxable slot (.initialized payload))
@@ -1323,6 +1355,7 @@ mutual
     | .shared κ ty => sharedRef κ ty.interp
     | .product fields => packedProduct (CoreType.interpList fields)
     | .sum variants => packedSum (CoreType.interpList variants)
+    | .recursive body guarded => body.fixed guarded
 
   noncomputable def CoreType.interpList : List CoreType → List (PackedType GF)
     | [] => []
