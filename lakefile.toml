@@ -1,6 +1,6 @@
 name = "silmaril"
 version = "0.1.0"
-defaultTargets = ["Silmaril", "SilmarilSpecTec", "SilmarilSpecTecMeta", "SilmarilWasiWit", "SilmarilWasmProject", "SilmarilLogicGraphData"]
+defaultTargets = ["Silmaril", "SilmarilSpecTec", "SilmarilSpecTecMeta", "SilmarilWasiWit", "SilmarilWasmProject", "SilmarilLogicGraphData", "MultipartJsonlPages", "MultipartJsonlConcordance"]
 restoreAllArtifacts = true
 [leanOptions]
 autoImplicit = false
@@ -282,6 +282,27 @@ needs = ["spectecMetaTheory"]
 [[input_file]]
 name = "spectecMetaTheory"
 path = "specs/spectec/meta-theory-3a10283c5b/meta-il.ast"
+text = false
+
+[[lean_lib]]
+name = "MultipartJsonlPages"
+srcDir = "examples/multipart-jsonl"
+globs = [
+  "MultipartJsonlExample.Page0", "MultipartJsonlExample.Page1", "MultipartJsonlExample.Index",
+  "MultipartJsonlExample.Consumer", "MultipartJsonlExample.Checks",
+]
+
+# Only the independent witness reads the tracked file. Page and consumer modules have no file
+# elaboration dependency, and the byte trace keeps CR and LF distinct.
+[[lean_lib]]
+name = "MultipartJsonlConcordance"
+srcDir = "examples/multipart-jsonl"
+globs = ["MultipartJsonlExample.Concordance"]
+needs = ["multipartJsonlSource"]
+
+[[input_file]]
+name = "multipartJsonlSource"
+path = "examples/multipart-jsonl/source.jsonl"
 text = false
 
 [[input_file]]

@@ -1,5 +1,7 @@
 # Exact upstream SpecTec sources (specs/spectec/src/README.md).
 specs/spectec/src/** -whitespace
+# Multipart concordance fixture with an intentional CRLF and an unterminated final line.
+examples/multipart-jsonl/source.jsonl -text whitespace=cr-at-eol
 # Exact upstream SQLite grammar bytes embedded as Lean raw strings.
 Silmaril/Formats/Sqlite/Grammar/Lemon/Pinned/Input.lean -whitespace linguist-generated
 Silmaril/Formats/Sqlite/Grammar/Lemon/Pinned/Native.lean linguist-generated
