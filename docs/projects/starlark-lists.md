@@ -293,11 +293,14 @@ the physical scan reaches a depth error.
 The read observation permits frozen dictionaries. The successful
 assignment proof requires an unfrozen cell with no active iterator and
 coherent key reads in the reached heap. The mutation guard theorem below
-connects rejection in the two backends. Integration beyond scalar keys
-needs a frame result for live tuple fields and cached codes, a totality
-bound for reached tuple comparisons, and coherent string and callable
-hashes.
-[Guard and key families](starlark-go-dictionary.md#agreement-with-canonical-dictionary-operations)
+connects rejection in the two backends. Bounded scalar-leaf tuples now
+admit a shared profile. It checks each live field against the cached
+bracketed code, and the ten-node read budget suffices for any reached
+key comparison. The profile preserves earlier observations across heap
+extension and is unchanged by dictionary-cell writes. The canonical
+lookup and guarded assignment theorems apply to the admitted tuples.
+Seeded strings, callable keys, and backend integration remain separate.
+[Tuple coverage and frame conditions](starlark-go-dictionary.md#bounded-tuple-coherence)
 
 ## Dictionary keys and order
 
@@ -334,7 +337,8 @@ error leaves the dictionary and reached canonical state intact.
 
 `setIndex_lockstep` applies after the operands evaluate. It relates
 scalar insertions and replacements, guard rejection, and shared
-unhashable list, dictionary and range keys. An unallocated Go table can
+unhashable list, dictionary and range keys. The same guard relation
+also covers writes with admitted bounded tuple keys. An unallocated Go table can
 represent a live empty canonical cell. Go may allocate that storage
 during a failed assignment, while the live rows stay related. A missing
 canonical binding or heap cell reports its own error. An active iterator

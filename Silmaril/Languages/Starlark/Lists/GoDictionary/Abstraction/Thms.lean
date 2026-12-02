@@ -12,6 +12,15 @@ namespace Silmaril.Languages.Starlark.Lists.GoDictionary.Abstraction
 
 open Deletion (Table)
 
+theorem scalarHash_code (value : Starlark.Value) :
+    scalarHash value = codeHash (ScalarKey.ofValue value) :=
+  Proofs.Languages.Starlark.Lists.GoDictionary.Abstraction.scalarHash_code value
+
+theorem scalar_compare (left right : Starlark.Value) :
+    Comparison.scalarEqual left right =
+      (([.scalar (ScalarKey.ofValue left)] : Key) == [.scalar (ScalarKey.ofValue right)]) :=
+  Proofs.Languages.Starlark.Lists.GoDictionary.Abstraction.scalar_compare left right
+
 /-- All scalar keys satisfy the profile laws in any heap. -/
 theorem scalar_coherent (heap : Heap) : Coherent heap scalarProfile :=
   Proofs.Languages.Starlark.Lists.GoDictionary.Abstraction.scalar_coherent heap

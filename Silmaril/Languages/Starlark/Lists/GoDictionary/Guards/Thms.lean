@@ -75,9 +75,9 @@ theorem enterIterator_related (state : State) (address : Lists.Address) (table :
   Proofs.Languages.Starlark.Lists.GoDictionary.Guards.enterIterator_related state address table entries related
 
 /-- All keys observe the same guard priority in the two assignment paths. -/
-theorem guard_agrees (state : State) (address : Lists.Address) (table : Table) (entries : List Entry)
+theorem guard_agrees {profile : Abstraction.KeyProfile} (state : State) (address : Lists.Address) (table : Table) (entries : List Entry)
     (key value : Value) (reason : Rejection)
-    (related : Related state address table entries) (blocked : table.rejection = some reason) :
+    (related : RelatedWith profile state address table entries) (blocked : table.rejection = some reason) :
     Guards.set state.heap table key value = .error (.guard reason) table ∧
       delete state.heap table key = .error (.guard reason) table ∧
       writeDict address key value state = .error (reason.canonicalError address) state :=
@@ -98,6 +98,18 @@ theorem writeDict_unhashable (state : State) (address : Lists.Address) (table : 
         .error (.table (.unsupportedKey key)) table.initialize ∧
       writeDict address key value state = .error (.unhashableKey key) state :=
   Proofs.Languages.Starlark.Lists.GoDictionary.Guards.writeDict_unhashable state address table entries key value related allowed shape
+
+/-- Assignment uses the admitted profile through a successful edit and retains it on guard rejection. -/
+theorem writeDict_admitted (state : State) (address : Lists.Address) (table : Table)
+    (entries : List Entry) (key value : Value) (profile : Abstraction.KeyProfile)
+    (query : Abstraction.KeyObservation)
+    (related : RelatedWith profile state address table entries)
+    (admitted : profile key = some query) (laws : Abstraction.Coherent state.heap profile)
+    (preserved : ∀ rows : List Entry, table.frozen = false →
+      Abstraction.Coherent (state.heap.setIfInBounds address ⟨.dict rows, false⟩) profile) :
+    AssignsTogetherWith profile state address table entries
+      (Guards.set state.heap table key value) (writeDict address key value state) :=
+  Proofs.Languages.Starlark.Lists.GoDictionary.Guards.writeDict_admitted state address table entries key value profile query related admitted laws preserved
 
 /-- Scalar writes, guard rejection and shared unhashable-key rejection preserve the related observations. -/
 theorem writeDict_lockstep (state : State) (address : Lists.Address) (table : Table)

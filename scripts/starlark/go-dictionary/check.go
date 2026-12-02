@@ -582,6 +582,59 @@ func checkAssignmentOperandOrder() {
 	fmt.Println("PASS assignment evaluates RHS, receiver and key before guarding the mutation")
 }
 
+func checkBoundedTupleAbstraction() {
+	nest := func(key starlark.Value, levels int) starlark.Value {
+		for range levels {
+			key = starlark.Tuple{key}
+		}
+		return key
+	}
+	zero := starlark.MakeInt(0)
+	negativeZero := fromBits(0x8000000000000000)
+	large := starlark.MakeInt64(1 << 32)
+	key := starlark.Tuple{nest(zero, 8), starlark.False, starlark.Tuple{}}
+	alias := starlark.Tuple{nest(negativeZero, 8), starlark.False, starlark.Tuple{}}
+	collision := starlark.Tuple{nest(large, 8), starlark.False, starlark.Tuple{}}
+	booleanDistinct := starlark.Tuple{nest(zero, 8), zero, starlark.Tuple{}}
+	hash, err := key.Hash()
+	require(err == nil, "bounded tuple hash failed")
+	for _, other := range []starlark.Tuple{alias, collision} {
+		raw, err := other.Hash()
+		require(err == nil && raw == hash, "bounded tuple alias/collision hash differs")
+	}
+	dict := starlark.NewDict(0)
+	require(dict.SetKey(key, starlark.MakeInt(7)) == nil &&
+		dict.SetKey(collision, starlark.MakeInt(8)) == nil &&
+		dict.SetKey(booleanDistinct, starlark.MakeInt(9)) == nil, "bounded tuple insertion failed")
+	require(dict.SetKey(alias, starlark.MakeInt(10)) == nil, "bounded alias replacement failed")
+	require(dict.Len() == 3, "alias replacement changed tuple row count")
+	keys := dict.Keys()
+	for i, original := range []starlark.Tuple{key, collision, booleanDistinct} {
+		stored := keys[i].(starlark.Tuple)
+		require(&stored[0] == &original[0], "original tuple identity or order changed")
+	}
+	for _, tc := range []struct {
+		key   starlark.Value
+		value int
+	}{
+		{alias, 10}, {collision, 8}, {booleanDistinct, 9},
+	} {
+		got, found, err := dict.Get(tc.key)
+		require(err == nil && found && got == starlark.MakeInt(tc.value), "wrong bounded tuple lookup")
+	}
+	bad := starlark.Tuple{starlark.NewList(nil)}
+	iterator := dict.Iterate()
+	err = dict.SetKey(bad, starlark.None)
+	require(err != nil && strings.Contains(err.Error(), "during iteration"), "iterator guard must beat tuple hash error")
+	iterator.Done()
+	dict.Freeze()
+	err = dict.SetKey(alias, starlark.None)
+	require(err != nil && strings.Contains(err.Error(), "frozen") && dict.Len() == 3, "frozen tuple replacement changed table")
+	_, _, err = dict.Get(bad)
+	require(err != nil && strings.Contains(err.Error(), "unhashable"), "tuple hash error control failed")
+	fmt.Println("PASS nine tuple levels, numeric aliases, unequal collisions, original keys, and mutation guards")
+}
+
 func main() {
 	require(starlark.CompareLimit == 10, "pinned default comparison limit changed")
 	checkHashes()
@@ -593,6 +646,7 @@ func main() {
 	checkDeletionSlots()
 	checkDeletionErrors()
 	checkScalarAbstraction()
+	checkBoundedTupleAbstraction()
 	checkMutationGuards()
 	checkAssignmentOperandOrder()
 }
