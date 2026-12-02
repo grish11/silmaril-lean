@@ -16,10 +16,10 @@ theorem offered_lookup_requires_conversion (L : LocalCtx) :
   intro lookup
   have equal := List.mem_singleton.mp lookup
   have contracts := congrArg (fun target : LocalTarget => Sigma.mk target.arity target.contract) equal
-  have same : LocalContract.framed offeredSlots [] = LocalContract.framed expectedSlots [] :=
+  have same : (TargetContract.fixed (.framed offeredSlots [])) = .fixed (.framed expectedSlots []) :=
     eq_of_heq (Sigma.mk.inj contracts).2
   have slots := congrArg (fun input : LocalContract 2 =>
-    match input with | .framed slots _ => slots.toList | .template _ => []) same
+    match input with | .framed slots _ => slots.toList | .template _ => []) (TargetContract.fixed.inj same)
   cases slots
 
 theorem consequence_client_derived : MainDerivation "return" body := by

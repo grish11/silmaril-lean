@@ -690,20 +690,43 @@ def LocalContract.bind {n : Nat} (params : Vector String n) : LocalContract n �
   | .framed slots frame => frame ++ argumentContext params slots
   | .template input => input.plug (params.map Expr.var)
 
+/-- Decode the two literal values of the frozen Boolean type. -/
+def decodeBool : Value → Option Bool
+  | .lit (.int 0) => some false
+  | .lit (.int 1) => some true
+  | _ => none
+
+/-- A lexical target has fixed inputs or two templates selected by a
+Boolean argument. The `Fin` position is in scope at the target's arity. -/
+inductive TargetContract (arity : Nat) where
+  | fixed (contract : LocalContract arity)
+  | selectBool (position : Fin arity) (branches : Bool → ContextTemplate arity)
+
+instance {n : Nat} : Coe (LocalContract n) (TargetContract n) where
+  coe := .fixed
+
+def TargetContract.captures {n : Nat} : TargetContract n → List Expr
+  | .fixed contract => contract.captures
+  | .selectBool _ branches => (branches false).captures ++ (branches true).captures
+
 /-- The active local name, its entry lifetimes, and its exact input contract. -/
 structure LocalTarget where
   name : String
   entryL : LocalCtx
   arity : Nat
-  contract : LocalContract arity
+  contract : TargetContract arity
 
 def LocalTarget.framed (name : String) (entryL : LocalCtx) {n : Nat}
     (slots : Vector Slot n) (frame : Context := []) : LocalTarget :=
-  ⟨name, entryL, n, .framed slots frame⟩
+  ⟨name, entryL, n, .fixed (.framed slots frame)⟩
 
 def LocalTarget.withTemplate (name : String) (entryL : LocalCtx) {n : Nat}
     (input : ContextTemplate n) : LocalTarget :=
-  ⟨name, entryL, n, .template input⟩
+  ⟨name, entryL, n, .fixed (.template input)⟩
+
+def LocalTarget.selectBool (name : String) (entryL : LocalCtx) {n : Nat}
+    (position : Fin n) (branches : Bool → ContextTemplate n) : LocalTarget :=
+  ⟨name, entryL, n, .selectBool position branches⟩
 
 /-- Local continuation contracts in lexical order, with the newest first. -/
 abbrev LocalTargets := List LocalTarget
@@ -931,14 +954,14 @@ inductive ContinuationSlotIncl (L : LocalCtx) (E : ExternalCtx) : Slot → Slot 
   | blockedBox (ty : Layout) {source target : Lft} (incl : LifetimeInclusion L E source target) :
       ContinuationSlotIncl L E (.blockedBox source ty) (.blockedBox target ty)
 
-/-- Framed slots can be converted individually. Template contracts can
-be carried through consequence with the exact same input template. -/
+/-- Framed slots can be converted individually. Template and Boolean
+contracts can be carried through consequence by exact membership. -/
 def LocalTargets.Consequence (available offered : LocalTargets) (E : ExternalCtx := []) : Prop :=
   ∀ target ∈ offered, match target.contract with
-  | .framed slots frame =>
+  | .fixed (.framed slots frame) =>
     ∃ expected : Vector Slot target.arity, available.Lookup target.name target.entryL expected frame ∧
       List.Forall₂ (ContinuationSlotIncl target.entryL E) slots.toList expected.toList
-  | .template _ => target ∈ available
+  | _ => target ∈ available
 
 /-- A frozen F-call target takes one value under the caller's restored
 local lifetime context. Its resources are indexed by that value. -/
@@ -1365,6 +1388,37 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
         current returnTy external) :
       Body ret returnL scope T (.letCont (.named label) (params.toList.map Binder.named) cont next)
         localCont current returnTy external
+
+  /-- The continuation branches on its actual Boolean formal. Each
+  branch has its own resource template and the same guarded self contract. -/
+  | letContRecSelect {ret returnL returnTy external current entryL localCont n scope T label next}
+      (params : Vector String n) (position : Fin n) (branches : Bool → ContextTemplate n)
+      (arms : Bool → Expr)
+      (labelFresh : label ∉ scope) (distinct : params.toList.Nodup)
+      (paramFresh : ∀ p ∈ params.toList, p ∉ label :: scope)
+      (capturesBound : ∀ path ∈ (TargetContract.selectBool position branches).captures, PathBound scope path)
+      (continuation : ∀ b : Bool, Body ret returnL (label :: (params.toList ++ scope))
+        ((branches b).plug (params.map Expr.var)) (arms b)
+        (LocalTarget.selectBool label entryL position branches :: localCont) entryL returnTy external)
+      (tail : Body ret returnL (label :: scope) T next
+        (LocalTarget.selectBool label entryL position branches :: localCont) current returnTy external) :
+      Body ret returnL scope T
+        (.letCont (.named label) (params.toList.map Binder.named)
+          (.case (.var params[position.val]) [arms false, arms true]) next)
+        localCont current returnTy external
+
+  /-- A selected jump reifies its Boolean tag as an actual literal operand
+  and checks inclusion against only that branch's instantiated context. -/
+  | jumpSelect {ret returnL returnTy external current entryL localCont n scope T label}
+      {position : Fin n} {branches : Bool → ContextTemplate n}
+      (paths : Vector Expr n) (choice : Bool)
+      (tag : paths[position.val] = (boolLiteral choice).toExpr)
+      (arguments : ∀ i : Fin n, JumpArgument scope T paths[i.val])
+      (targetBound : label ∈ scope)
+      (target : LocalTarget.selectBool label entryL position branches ∈ localCont)
+      (lifetimes : LocalLifetimeIncl current entryL)
+      (take : ContextIncl entryL external T ((branches choice).plug paths)) :
+      Body ret returnL scope T (.app (.var label) paths.toList) localCont current returnTy external
 
   /-- Instantiate an in-scope continuation's resource demand at the actual
   jump paths, checking inclusion at its declared entry lifetimes as in frozen
@@ -1951,6 +2005,17 @@ noncomputable def LocalContract.interp {n : Nat} (contract : LocalContract n)
   match contract with
   | .framed slots frame => Context.interp env frame ++ ownedInputs slots args
   | .template input => input.interp env args
+
+/-- Boolean values select an ordered resource template. Other values
+demand Boolean ownership at that value, an unsatisfiable input context. -/
+noncomputable def TargetContract.interp {n : Nat} (contract : TargetContract n)
+    (env : Environment) (args : Vector Value n) : TypeCtx GF :=
+  match contract with
+  | .fixed contract => contract.interp env args
+  | .selectBool position branches =>
+    match decodeBool args[position.val] with
+    | some b => (branches b).interp env args
+    | none => [.hasty args[position.val].toExpr boolOwnership]
 
 /-- Frozen continuation membership records an input context function on
 the exact argument vector. -/

@@ -120,6 +120,28 @@ section Closure
 attribute [local simp] Expr.letIn Expr.isClosed Expr.areClosed Binder.names Binder.name?
   List.filterMap newExpr deleteExpr memcpyExpr sumUnitExpr sumMemcpyExpr sumPayloadPath
 
+private theorem jump_paths_closed {n : Nat} {scope T label} (paths : Vector Expr n)
+    (arguments : ∀ i : Fin n, JumpArgument scope T paths[i.val]) (targetBound : label ∈ scope) :
+    (Expr.app (.var label) paths.toList).Closed scope := by
+  have closedArgs : Expr.areClosed scope paths.toList = true := by
+    apply are_closed_of_members
+    intro path mem
+    obtain ⟨i, within, rfl⟩ := Vector.mem_iff_getElem.mp (Vector.mem_toList_iff.mp mem)
+    exact jump_argument_closed (arguments ⟨i, within⟩)
+  simp [Expr.Closed, targetBound, closedArgs]
+
+private theorem parameter_member {n : Nat} (params : Vector String n) (i : Fin n) :
+    params[i.val] ∈ params.toList :=
+  Vector.mem_toList_iff.mpr (Vector.mem_iff_getElem.mpr ⟨i.val, i.isLt, rfl⟩)
+
+private theorem selected_case_closed {n : Nat} {scope label} (params : Vector String n)
+    (position : Fin n) (arms : Bool → Expr)
+    (closed : ∀ b, (arms b).Closed (label :: (params.toList ++ scope))) :
+    (Expr.case (.var params[position.val]) [arms false, arms true]).Closed
+      (label :: (params.toList ++ scope)) := by
+  have bound := List.mem_cons_of_mem label (List.mem_append_left scope (parameter_member params position))
+  simp [Expr.Closed, bound, closed false, closed true]
+
 private theorem let_cont_closed {label : String} {params scope : List String} {cont next : Expr}
     (closedCont : cont.Closed (label :: (params ++ scope))) (closedNext : next.Closed (label :: scope)) :
     (Expr.letCont (.named label) (params.map Binder.named) cont next).Closed scope := by
@@ -227,13 +249,10 @@ theorem body_closed {ret returnL scope T e localCont L returnTy required} (deriv
   | letContWithContract _ _ _ _ _ _ _ _ contIH tailIH =>
     exact let_cont_closed (closed_weaken _ contIH (fun _ mem => List.mem_cons_of_mem _ mem)) tailIH
   | letContRecWithContract _ _ _ _ _ _ _ _ contIH tailIH => exact let_cont_closed contIH tailIH
-  | @jumpTemplate _ _ _ _ _ _ _ _ scope _ label input paths arguments targetBound _ _ _ =>
-    have closedArgs : Expr.areClosed scope paths.toList = true := by
-      apply are_closed_of_members
-      intro path mem
-      obtain ⟨i, within, rfl⟩ := Vector.mem_iff_getElem.mp (Vector.mem_toList_iff.mp mem)
-      exact jump_argument_closed (arguments ⟨i, within⟩)
-    simp [Expr.Closed, targetBound, closedArgs]
+  | letContRecSelect params position _ arms _ _ _ _ _ _ contIH tailIH =>
+    exact let_cont_closed (selected_case_closed params position arms contIH) tailIH
+  | jumpSelect paths _ _ arguments targetBound _ _ _ | jumpTemplate paths arguments targetBound _ _ _ =>
+    exact jump_paths_closed paths arguments targetBound
   | returnBox retBound bound _ => simp [Expr.Closed, retBound, bound]
   | @letFunction _ _ _ _ _ _ _ scope _ _ calleeRet _ _ params scheme _ _ _ _ _ calleeIH tailIH =>
     have closed := closed_weaken _ (calleeIH (closureParameter scheme) static)
@@ -2063,11 +2082,23 @@ private theorem target_entry_extend (env bindings : Environment) (target : Local
   congr 1
   funext args
   cases contract with
-  | framed slots frame =>
-    simp only [LocalContract.interp]
-    rw [interp_extend_env env bindings frame env.names (.refl _)
-      (fun a mem => frameBound a.1 (List.mem_map_of_mem mem))]
-  | template template => exact template_interp_extend template env bindings args frameBound
+  | fixed contract =>
+    cases contract with
+    | framed slots frame =>
+      simp only [TargetContract.interp, LocalContract.interp]
+      rw [interp_extend_env env bindings frame env.names (.refl _)
+        (fun a mem => frameBound a.1 (List.mem_map_of_mem mem))]
+    | template template => exact template_interp_extend template env bindings args frameBound
+  | selectBool position branches =>
+    simp only [TargetContract.interp]
+    cases chosen : decodeBool args[position.val] with
+    | none => rfl
+    | some b =>
+      apply template_interp_extend
+      intro path mem
+      cases b with
+      | false => exact frameBound path (List.mem_append_left _ mem)
+      | true => exact frameBound path (List.mem_append_right _ mem)
 
 private theorem paths_extend_env (env bindings : Environment) {paths : List Expr}
     (bound : ∀ p ∈ paths, PathBound env.names p) :
@@ -2440,19 +2471,27 @@ theorem continuation_consequence_interp (E : ExternalCtx) {returnTy : FunctionAr
     have offered := incl target List.mem_cons_self
     rcases target with ⟨label, entryL, n, contract⟩
     cases contract with
-    | framed slots frame =>
-      obtain ⟨expected, found, inputs⟩ := offered
-      let source := LocalTarget.framed label entryL expected frame
-      let target := LocalTarget.framed label entryL slots frame
-      obtain ⟨k, resolved, bound, member⟩ := continuation_member matching (target := source) found
-      refine ⟨targetEntry env target k :: D, .cons resolved bound interpreted, ?_⟩
-      apply cctx_incl_cons E k entryL (targetEntry env source k).inputs (targetEntry env target k).inputs
-        member _ included
-      intro args
-      exact tctx_incl_app E entryL (tctx_incl_perm E entryL (.refl _))
-        (continuation_inputs_interp E entryL edges inputs args)
-    | template input =>
-      let target := LocalTarget.withTemplate label entryL input
+    | fixed contract =>
+      cases contract with
+      | framed slots frame =>
+        obtain ⟨expected, found, inputs⟩ := offered
+        let source := LocalTarget.framed label entryL expected frame
+        let target := LocalTarget.framed label entryL slots frame
+        obtain ⟨k, resolved, bound, member⟩ := continuation_member matching (target := source) found
+        refine ⟨targetEntry env target k :: D, .cons resolved bound interpreted, ?_⟩
+        apply cctx_incl_cons E k entryL (targetEntry env source k).inputs (targetEntry env target k).inputs
+          member _ included
+        intro args
+        exact tctx_incl_app E entryL (tctx_incl_perm E entryL (.refl _))
+          (continuation_inputs_interp E entryL edges inputs args)
+      | template input =>
+        let target := LocalTarget.withTemplate label entryL input
+        obtain ⟨k, resolved, bound, member⟩ := continuation_member matching (target := target) offered
+        refine ⟨targetEntry env target k :: D, .cons resolved bound interpreted, ?_⟩
+        exact cctx_incl_cons E k entryL _ _ member
+          (fun args => tctx_incl_perm E entryL (.refl _)) included
+    | selectBool position branches =>
+      let target := LocalTarget.selectBool label entryL position branches
       obtain ⟨k, resolved, bound, member⟩ := continuation_member matching (target := target) offered
       refine ⟨targetEntry env target k :: D, .cons resolved bound interpreted, ?_⟩
       exact cctx_incl_cons E k entryL _ _ member
@@ -2587,10 +2626,10 @@ theorem call_target_interp {ret : String} {returnL L : LocalCtx} {returnTy : Fun
     let target := LocalTarget.framed label L #v[slot] frame
     obtain ⟨k, resolved, bound, member⟩ := continuation_member matching (target := target) lookup
     refine ⟨k, (targetEntry env target k).inputs, resolved, member, ?_, ?_⟩
-    · simpa [target, LocalTarget.framed, LocalContract.captures, ContextTemplate.single,
+    · simpa [target, LocalTarget.framed, TargetContract.captures, LocalContract.captures, ContextTemplate.single,
         ContextTemplate.captures, TemplatePath.captured, List.filterMap_map, Function.comp_def] using bound
     · intro r
-      simp [target, targetEntry, LocalTarget.framed, LocalContract.interp, ownedInputs, ContextTemplate.single,
+      simp [target, targetEntry, LocalTarget.framed, TargetContract.interp, LocalContract.interp, ownedInputs, ContextTemplate.single,
         ContextTemplate.interp, TemplatePath.instantiate, Context.interp, List.map_map, Function.comp_def]
   | @template label L input lookup =>
     let target := LocalTarget.withTemplate label L input
@@ -3511,19 +3550,20 @@ private theorem source_letcont_typed (E : ExternalCtx) (L entryL : LocalCtx) (C 
       ← instantiate_continuation_norec env label params cont k args closedParam] at typed
     exact typed
 
-private theorem source_letcont_rec_typed (E : ExternalCtx) (L entryL : LocalCtx) (C : ContCtx GF)
+private theorem source_letcont_rec_contract_typed (E : ExternalCtx) (L entryL : LocalCtx) (C : ContCtx GF)
     (env : Environment) {ret returnL returnTy localCont scope T label cont next n}
-    (params : Vector String n) (contract : LocalContract n)
+    (params : Vector String n) (contract : TargetContract n)
     (labelFresh : label ∉ scope) (distinct : params.toList.Nodup)
     (paramFresh : ∀ p ∈ params.toList, p ∉ label :: scope)
     (capturesBound : ∀ p ∈ contract.captures, PathBound scope p)
     (closedBody : cont.Closed (label :: (params.toList ++ scope))) (closedTail : next.Closed (label :: scope))
     (names : env.names.Perm scope) (matching : ContinuationsInterp returnL ret env localCont C returnTy)
     (pathsBound : ∀ a ∈ T, PathBound scope a.1)
-    (contIH : ∀ D (bodyEnv : Environment), bodyEnv.names.Perm (label :: (params.toList ++ scope)) →
-      ContinuationsInterp returnL ret bodyEnv (⟨label, entryL, n, contract⟩ :: localCont) D returnTy →
-      (∀ a ∈ contract.bind params, PathBound (label :: (params.toList ++ scope)) a.1) →
-      ⊢ typedBody E entryL D (Context.interp bodyEnv (contract.bind params)) (bodyEnv.close cont))
+    (contIH : ∀ (args : Vector Value n) (bindings : Environment) (D : ContCtx GF),
+      (env ++ bindings : Environment).names.Perm (label :: (params.toList ++ scope)) →
+      ContinuationsInterp returnL ret (env ++ bindings) (⟨label, entryL, n, contract⟩ :: localCont) D returnTy →
+      (∀ i (hi : i < n), (env ++ bindings : Environment).close (.var params[i]) = args[i].toExpr) →
+      ⊢ typedBody E entryL D (contract.interp env args) ((env ++ bindings : Environment).close cont))
     (nextIH : ∀ D (tailEnv : Environment), tailEnv.names.Perm (label :: scope) →
       ContinuationsInterp returnL ret tailEnv (⟨label, entryL, n, contract⟩ :: localCont) D returnTy →
       (∀ a ∈ T, PathBound (label :: scope) a.1) →
@@ -3558,16 +3598,148 @@ private theorem source_letcont_rec_typed (E : ExternalCtx) (L entryL : LocalCtx)
     have values (i : Nat) (hi : i < n) :
         (env ++ bindings ++ [(label, k)] : Environment).close (.var params[i]) = args[i].toExpr := by
       rw [close_extend, close_parameter env params args distinct fresh i hi, value_fixed]
-    have paths : ∀ a ∈ contract.bind params, PathBound (label :: (params.toList ++ scope)) a.1 :=
-      fun a mem => path_weaken (contract_paths params contract capturesBound a mem)
-        (fun _ found => List.mem_cons_of_mem _ found)
-    have typed := contIH (targetEntry env target k :: C) (env ++ bindings ++ [(label, k)])
-      (extended_names (env ++ bindings) label k argNames) provides paths
-    have input := contract_bind_interp (GF := GF) env (bindings ++ [(label, k)]) params args contract names capturesBound
-      (by rw [← List.append_assoc]; exact values)
-    rw [← List.append_assoc] at input
-    rw [input, ← instantiate_continuation env label params cont k args] at typed
+    have typed := contIH args (bindings ++ [(label, k)]) (targetEntry env target k :: C)
+      (by rw [← List.append_assoc]; exact extended_names (env ++ bindings) label k argNames)
+      (by rw [← List.append_assoc]; exact provides) (by rw [← List.append_assoc]; exact values)
+    rw [← List.append_assoc, ← instantiate_continuation env label params cont k args] at typed
     exact typed
+
+private theorem source_letcont_rec_typed (E : ExternalCtx) (L entryL : LocalCtx) (C : ContCtx GF)
+    (env : Environment) {ret returnL returnTy localCont scope T label cont next n}
+    (params : Vector String n) (contract : LocalContract n)
+    (labelFresh : label ∉ scope) (distinct : params.toList.Nodup)
+    (paramFresh : ∀ p ∈ params.toList, p ∉ label :: scope)
+    (capturesBound : ∀ p ∈ contract.captures, PathBound scope p)
+    (closedBody : cont.Closed (label :: (params.toList ++ scope))) (closedTail : next.Closed (label :: scope))
+    (names : env.names.Perm scope) (matching : ContinuationsInterp returnL ret env localCont C returnTy)
+    (pathsBound : ∀ a ∈ T, PathBound scope a.1)
+    (contIH : ∀ D (bodyEnv : Environment), bodyEnv.names.Perm (label :: (params.toList ++ scope)) →
+      ContinuationsInterp returnL ret bodyEnv (⟨label, entryL, n, contract⟩ :: localCont) D returnTy →
+      (∀ a ∈ contract.bind params, PathBound (label :: (params.toList ++ scope)) a.1) →
+      ⊢ typedBody E entryL D (Context.interp bodyEnv (contract.bind params)) (bodyEnv.close cont))
+    (nextIH : ∀ D (tailEnv : Environment), tailEnv.names.Perm (label :: scope) →
+      ContinuationsInterp returnL ret tailEnv (⟨label, entryL, n, contract⟩ :: localCont) D returnTy →
+      (∀ a ∈ T, PathBound (label :: scope) a.1) →
+      ⊢ typedBody E L D (Context.interp tailEnv T) (tailEnv.close next)) :
+    ⊢ typedBody E L C (Context.interp env T)
+      (env.close (.letCont (.named label) (params.toList.map Binder.named) cont next)) := by
+  refine source_letcont_rec_contract_typed E L entryL C env params (.fixed contract) labelFresh distinct
+    paramFresh capturesBound closedBody closedTail names matching pathsBound ?_ nextIH
+  intro args bindings D bodyNames bodyMatching values
+  have paths : ∀ a ∈ contract.bind params, PathBound (label :: (params.toList ++ scope)) a.1 :=
+    fun a mem => path_weaken (contract_paths params contract capturesBound a mem)
+      (fun _ found => List.mem_cons_of_mem _ found)
+  have typed := contIH D (env ++ bindings) bodyNames bodyMatching paths
+  rw [contract_bind_interp env bindings params args contract names capturesBound values] at typed
+  exact typed
+
+private theorem decode_bool_literal (b : Bool) : decodeBool (boolLiteral b) = some b := by
+  cases b <;> rfl
+
+private theorem decoded_bool_value {v : Value} {b : Bool} (decoded : decodeBool v = some b) :
+    v = boolLiteral b := by
+  unfold decodeBool at decoded
+  split at decoded <;> simp_all [boolLiteral]
+
+private theorem typed_invalid_bool (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
+    (v : Value) (invalid : decodeBool v = none) (e : Expr) :
+    ⊢ typedBody E L C [.hasty v.toExpr boolOwnership] e := by
+  iunfold typedBody
+  iintro %tid _ _ _ _ _ HT
+  ihave Hbool := (type_ctx_value tid v boolOwnership).mp $$ HT
+  iunfold boolOwnership at Hbool
+  icases Hbool with %shape
+  rcases shape with zero | one
+  · have eq := (List.cons.inj zero).1
+    subst v
+    cases invalid
+  · have eq := (List.cons.inj one).1
+    subst v
+    cases invalid
+
+private theorem typed_case_selected (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF) (T : TypeCtx GF)
+    (arms : Bool → Expr) (b : Bool) :
+    typedBody E L C T (arms b) ⊢ typedBody E L C T (.case (boolLiteral b).toExpr [arms false, arms true]) := by
+  have nonnegative : 0 ≤ (if b then 1 else 0 : Int) := by cases b <;> decide
+  have lookup : [arms false, arms true][(if b then 1 else 0 : Int).toNat]? = some (arms b) := by
+    cases b <;> rfl
+  iunfold typedBody
+  iintro Hbranch %tid HLft HE Hpool HL HC HT
+  isimp only [boolLiteral, Value.toExpr]
+  iapply wp_case_literal nonnegative lookup
+  inext
+  iapply Hbranch $$ %tid HLft HE Hpool HL HC HT
+
+private theorem source_letcont_rec_select_typed (E : ExternalCtx) (L entryL : LocalCtx) (C : ContCtx GF)
+    (env : Environment) {ret returnL returnTy localCont scope T label next n}
+    (params : Vector String n) (position : Fin n) (branches : Bool → ContextTemplate n) (arms : Bool → Expr)
+    (labelFresh : label ∉ scope) (distinct : params.toList.Nodup)
+    (paramFresh : ∀ p ∈ params.toList, p ∉ label :: scope)
+    (capturesBound : ∀ p ∈ (TargetContract.selectBool position branches).captures, PathBound scope p)
+    (closedArms : ∀ b, (arms b).Closed (label :: (params.toList ++ scope)))
+    (closedTail : next.Closed (label :: scope)) (names : env.names.Perm scope)
+    (matching : ContinuationsInterp returnL ret env localCont C returnTy)
+    (pathsBound : ∀ a ∈ T, PathBound scope a.1)
+    (branchIH : ∀ b D (bodyEnv : Environment), bodyEnv.names.Perm (label :: (params.toList ++ scope)) →
+      ContinuationsInterp returnL ret bodyEnv (LocalTarget.selectBool label entryL position branches :: localCont)
+        D returnTy →
+      (∀ a ∈ (branches b).plug (params.map Expr.var), PathBound (label :: (params.toList ++ scope)) a.1) →
+      ⊢ typedBody E entryL D (Context.interp bodyEnv ((branches b).plug (params.map Expr.var))) (bodyEnv.close (arms b)))
+    (nextIH : ∀ D (tailEnv : Environment), tailEnv.names.Perm (label :: scope) →
+      ContinuationsInterp returnL ret tailEnv (LocalTarget.selectBool label entryL position branches :: localCont)
+        D returnTy → (∀ a ∈ T, PathBound (label :: scope) a.1) →
+      ⊢ typedBody E L D (Context.interp tailEnv T) (tailEnv.close next)) :
+    ⊢ typedBody E L C (Context.interp env T)
+      (env.close (.letCont (.named label) (params.toList.map Binder.named)
+        (.case (.var params[position.val]) [arms false, arms true]) next)) := by
+  refine source_letcont_rec_contract_typed E L entryL C env params (.selectBool position branches) labelFresh
+    distinct paramFresh capturesBound (selected_case_closed params position arms closedArms) closedTail
+    names matching pathsBound ?_ nextIH
+  intro args bindings D bodyNames bodyMatching values
+  cases selected : decodeBool args[position.val] with
+  | none =>
+    rw [TargetContract.interp, selected]
+    exact typed_invalid_bool E entryL D _ selected _
+  | some b =>
+    have captures : ∀ p ∈ (branches b).captures, PathBound scope p := by
+      intro p mem
+      apply capturesBound p
+      cases b with
+      | false => exact List.mem_append_left _ mem
+      | true => exact List.mem_append_right _ mem
+    have paths : ∀ a ∈ (branches b).plug (params.map Expr.var),
+        PathBound (label :: (params.toList ++ scope)) a.1 :=
+      fun a mem => path_weaken (contract_paths params (.template (branches b)) captures a mem)
+        (fun _ found => List.mem_cons_of_mem _ found)
+    have typed := branchIH b D (env ++ bindings) bodyNames bodyMatching paths
+    have input := contract_bind_interp (GF := GF) env bindings params args (.template (branches b)) names captures values
+    simp only [LocalContract.bind, LocalContract.interp] at input
+    rw [input] at typed
+    rw [TargetContract.interp, selected, close_case_path, values position.val position.isLt, decoded_bool_value selected]
+    exact typed.trans (typed_case_selected E entryL D _ (fun choice => (env ++ bindings : Environment).close (arms choice)) b)
+
+private theorem source_jump_paths_typed (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF) (env : Environment)
+    {ret returnL returnTy localCont scope T} (target : LocalTarget) (paths : Vector Expr target.arity)
+    (names : env.names.Perm scope) (matching : ContinuationsInterp returnL ret env localCont C returnTy)
+    (args : ∀ i : Fin target.arity, JumpArgument scope T paths[i.val])
+    (lookup : target ∈ localCont) (lifetimes : LocalLifetimeIncl L target.entryL)
+    (inputs : ∀ (values : Vector Value target.arity),
+      (∀ i : Fin target.arity, evalPath (env.close paths[i.val]) = some values[i.val]) →
+      TypeCtxIncl E target.entryL (Context.interp (GF := GF) env T) (target.contract.interp env values)) :
+    ⊢ typedBody E L C (Context.interp env T) (env.close (.app (.var target.name) paths.toList)) := by
+  obtain ⟨k, resolved, _, member⟩ := continuation_member matching lookup
+  rw [close_app, resolved, ← Vector.toList_map]
+  refine type_jump_paths_permute E L C (targetEntry env target k) (paths.map env.close) lifetimes ?_ member ?_
+  · intro i
+    change Fin target.arity at i
+    change (∃ v, evalPath (paths.map env.close)[i.val] = some v) ∨
+      (∃ own, .hasty (paths.map env.close)[i.val] own ∈ Context.interp (GF := GF) env T)
+    rw [Vector.getElem_map]
+    exact jump_argument_interp env names (args i)
+  · intro values evaluated
+    change Vector Value target.arity at values
+    change ∀ i : Fin target.arity, evalPath (paths.map env.close)[i.val] = some values[i.val] at evaluated
+    exact inputs values (fun i => by simpa only [Vector.getElem_map] using evaluated i)
 
 private theorem source_fork_send_typed (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
     (env : Environment) {scope T rest childRet child next n}
@@ -3882,26 +4054,33 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     exact source_letcont_rec_typed E L entryL C env params contract labelFresh distinct paramFresh capturesBound
       (body_closed contDeriv) (body_closed nextDeriv) names matching pathsBound
       (contIH E available) (nextIH E available)
+  | @letContRecSelect ret returnL returnTy required L entryL localCont n scope T label next
+      params position branches arms labelFresh distinct paramFresh capturesBound branchesDerived tail branchIH tailIH =>
+    exact source_letcont_rec_select_typed E L entryL C env params position branches arms labelFresh distinct
+      paramFresh capturesBound (fun b => body_closed (branchesDerived b))
+      (body_closed tail) names matching pathsBound (fun b => branchIH b E available) (tailIH E available)
+  | @jumpSelect ret returnL returnTy required L entryL localCont n scope T label position branches
+      paths choice tag args _ lookup lifetimes take =>
+    refine source_jump_paths_typed E L C env (LocalTarget.selectBool label entryL position branches)
+      paths names matching args lookup lifetimes ?_
+    intro values evaluated
+    change Vector Value n at values
+    change ∀ i : Fin n, evalPath (env.close paths[i.val]) = some values[i.val] at evaluated
+    have value : values[position.val] = boolLiteral choice := by
+      have actual := evaluated position
+      rw [tag, close_value, term_value_eval] at actual
+      exact (Option.some.inj actual).symm
+    change TypeCtxIncl E entryL (Context.interp (GF := GF) env T)
+      ((TargetContract.selectBool position branches).interp env values)
+    simp only [TargetContract.interp, value, decode_bool_literal]
+    exact tctx_incl_trans E entryL (context_incl_interp E entryL env available take)
+      (context_template_eval_incl E entryL (branches choice) env paths values evaluated)
   | @jumpTemplate ret returnL returnTy required L entryL localCont n scope T label input paths args _ lookup lifetimes take =>
-    let target := LocalTarget.withTemplate label entryL input
-    obtain ⟨k, resolved, _, member⟩ := continuation_member matching (target := target) lookup
-    change env.close (.var label) = k.toExpr at resolved
-    rw [close_app, resolved, ← Vector.toList_map]
-    apply type_jump_paths_permute E L C (targetEntry env target k) (paths.map env.close) lifetimes ?_ member ?_
-    · intro i
-      change Fin n at i
-      change (∃ v, evalPath (paths.map env.close)[i.val] = some v) ∨
-        (∃ own, .hasty (paths.map env.close)[i.val] own ∈ Context.interp (GF := GF) env T)
-      rw [Vector.getElem_map]
-      exact jump_argument_interp env names (args i)
-    · intro values eval
-      change Vector Value n at values
-      change ∀ i : Fin n, evalPath (paths.map env.close)[i.val] = some values[i.val] at eval
-      have evaluated (i : Fin n) : evalPath (env.close paths[i.val]) = some values[i.val] := by
-        have atIndex : evalPath (paths.map env.close)[i.val] = some values[i.val] := eval i
-        rwa [Vector.getElem_map] at atIndex
-      exact tctx_incl_trans E entryL (context_incl_interp E entryL env available take)
-        (context_template_eval_incl E entryL input env paths values evaluated)
+    refine source_jump_paths_typed E L C env (LocalTarget.withTemplate label entryL input)
+      paths names matching args lookup lifetimes ?_
+    intro values evaluated
+    exact tctx_incl_trans E entryL (context_incl_interp E entryL env available take)
+      (context_template_eval_incl E entryL input env paths values evaluated)
   | @jumpLocal ret returnL returnTy required L entryL localCont n scope T label slots vars bound _ lookup lifetimes take =>
     obtain ⟨k, targetValue, present⟩ := continuation_lookup_interp matching lookup
     obtain ⟨args, values⟩ := close_named_args env vars (fun p mem => names.mem_iff.mpr (bound p mem))
