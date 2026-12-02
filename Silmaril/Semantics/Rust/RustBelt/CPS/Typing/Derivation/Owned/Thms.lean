@@ -18,6 +18,11 @@ namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation
 
 open Iris Iris.BI Iris.ProgramLogic Lifetime
 
+/-- Every core instruction is closed under its syntactic path scope. -/
+theorem instruction_closed {scope L required input rhs output}
+    (instr : Instruction scope L required input rhs output) : rhs.Closed scope :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.instruction_closed instr
+
 /-- Every derived body is closed under its declared CPS variable scope. -/
 theorem body_closed {ret returnL scope T e localCont L returnTy required} (derivation : Body ret returnL scope T e localCont L returnTy required) : e.Closed scope :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.body_closed derivation
@@ -296,6 +301,13 @@ theorem write_access_interp (E : ExternalCtx) {required : ExternalCtx} {L : Loca
     {dst out : Slot} {ty : Contents} (available : required ⊆ E) (write : WriteAccess L required dst ty out) :
     ⊢ typedWrite E L (dst.own (GF := GF)) ty.width ty.own out.own :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.write_access_interp E available write
+
+/-- Interpret the source input/output judgment from its syntax-only proof. -/
+theorem instruction_typed {scope L required input rhs output}
+    (instr : Instruction scope L required input rhs output) (E : ExternalCtx)
+    (available : required ⊆ E) (env : Environment) :
+    ⊢ typedInstruction E L (Context.interp (GF := GF) env input) (env.close rhs) (output.interp env) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.instruction_typed instr E available env
 
 /-- Interpret a body under its ordered lexical continuation context. -/
 theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy required} (derivation : Body ret returnL scope T e localCont L returnTy required)
