@@ -29,3 +29,31 @@ example : compress1024 false (2 ^ 40 + 7) pattern = Swar.chunkOutputNat false (2
 example : compress1024 true 0 pattern ≠ compress1024 false 0 pattern := by decide +kernel
 
 end Silmaril.Crypto.Blake3.Chunk1024.Tests
+
+namespace Silmaril.Crypto.Blake3.Chunk1024.Tests
+
+open Silmaril Silmaril.Crypto.Blake3 Silmaril.Crypto.Blake3.Chunk1024
+
+set_option exponentiation.threshold 8192
+
+/-- The pattern chunk as a page (two sectors, stream order). -/
+def patternPage : Blake3Page := Blake3Page.ofNatWrap pattern
+
+/-- The pattern chunk as 32 words, stream order. -/
+def patternWords : Vector O256 32 :=
+  ⟨((List.range 32).map fun k => BitVec.ofNat 256 (pattern >>> (256 * k))).toArray, by simp⟩
+
+/-- Every representation gives the official singleton digest. -/
+example : compress1024Page true 0 patternPage =
+    111881208524973610802214738455996712697215643049112372884268304962471508517186 := by
+  decide +kernel
+
+example : compress1024Words true 0 patternWords =
+    111881208524973610802214738455996712697215643049112372884268304962471508517186 := by
+  decide +kernel
+
+/-- And the same chaining value with a counter above `2^32`. -/
+example : compress1024Words false (2 ^ 40 + 7) patternWords = compress1024Page false (2 ^ 40 + 7) patternPage := by
+  decide +kernel
+
+end Silmaril.Crypto.Blake3.Chunk1024.Tests

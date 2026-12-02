@@ -42,6 +42,19 @@ theorem word_shift (v t i : Nat) :
     Swar.word (Nat.shiftRight v (512 * t)) i = Swar.word v (16 * t + i) := by
   simp only [Swar.word, Nat.shiftRight_eq', ← Nat.shiftRight_add]; congr 2; ring
 
+theorem msg_of_words {blk V t : Nat} (h : ∀ i < 16, Swar.word blk i = Swar.word V (16 * t + i)) :
+    Swar.Msg.ofNat blk = msgW 1 (fun _ => blockOf V t) := by
+  have h' : ∀ i < 16, Swar.word blk i = slots 1 (fun _ => (blockOf V t)[i]!) := by
+    intro i hi
+    simp only [slots, planeP_succ, planeP_zero, Nat.mul_zero, Nat.pow_zero, Nat.one_mul, Nat.zero_add]
+    rw [h i hi, getElem!_pos _ i hi, blockOf_toNat V t hi]
+  simp only [Swar.Msg.ofNat, msgW]
+  rw [h' 0 (by decide), h' 1 (by decide), h' 2 (by decide), h' 3 (by decide), h' 4 (by decide),
+    h' 5 (by decide), h' 6 (by decide), h' 7 (by decide), h' 8 (by decide), h' 9 (by decide),
+    h' 10 (by decide), h' 11 (by decide), h' 12 (by decide), h' 13 (by decide), h' 14 (by decide),
+    h' 15 (by decide)]
+  rfl
+
 theorem msg_eq (v t : Nat) :
     Swar.Msg.ofNat (Nat.shiftRight v (512 * t)) = msgW 1 (fun _ => blockOf v t) := by
   have h : ∀ i < 16, Swar.word (Nat.shiftRight v (512 * t)) i = slots 1 (fun _ => (blockOf v t)[i]!) := by
@@ -106,44 +119,21 @@ theorem ivB_rows : Chunk1024.ivB = (cvRowsW 1 (fun _ => iv)).b := by
 
 /-! ## The sixteen blocks -/
 
-theorem block_step (v chunk t : Nat) (f : Nat) (hf : f < 2 ^ 32) (hft : UInt32.ofNat f = flagsOf t) :
-    Chunk1024.step (cvRowsW 1 (fun _ => chainCV v chunk t)).a (cvRowsW 1 (fun _ => chainCV v chunk t)).b
-      (Nat.add (Swar.gather (Swar.word chunk 0) (Swar.word chunk 1) 64 0) (Nat.shiftLeft f 192))
-      (Nat.shiftRight v (512 * t)) = cvRowsW 1 (fun _ => chainCV v chunk (t + 1)) :=
-  step_spec _ ⟨chainCV v chunk t, blockOf v t, UInt64.ofNat chunk, 64, flagsOf t⟩ rfl _ _
-    (by rw [dRow_eq chunk f hf, hft]) (msg_eq v t)
+/-- One block of the chain: rows of `chainCV V chunk t` to rows of `chainCV V chunk (t + 1)`, for
+any `d` row with flags `flagsOf t` and any block value whose words are block `t` of `V`. -/
+theorem block_step (V chunk t t' : Nat) (ht : t + 1 = t') (d blk : Nat)
+    (hd : d = wrow 1 (fun l _ => dLane ⟨chainCV V chunk t, blockOf V t, UInt64.ofNat chunk, 64, flagsOf t⟩ l))
+    (hb : ∀ i < 16, Swar.word blk i = Swar.word V (16 * t + i)) :
+    Chunk1024.step (cvRowsW 1 (fun _ => chainCV V chunk t)).a (cvRowsW 1 (fun _ => chainCV V chunk t)).b
+      d blk = cvRowsW 1 (fun _ => chainCV V chunk t') :=
+  ht ▸ step_spec _ ⟨chainCV V chunk t, blockOf V t, UInt64.ofNat chunk, 64, flagsOf t⟩ rfl _ _ hd
+    (msg_of_words hb)
 
-/-- The rows after blocks `0 … 14`. -/
-theorem chain15 (v chunk : Nat) :
-    (Nat.rec (motive := fun _ => Nat → Rows → Rows) (fun _ r => r)
-      (fun _ ih t r => ih (Nat.succ t) (Chunk1024.step r.a r.b
-        (Swar.gather (Swar.word chunk 0) (Swar.word chunk 1) 64 0) (Nat.shiftRight v (Nat.mul 512 t)))) 14 1
-      (Chunk1024.step Chunk1024.ivA Chunk1024.ivB
-        (Nat.add (Swar.gather (Swar.word chunk 0) (Swar.word chunk 1) 64 0) (Nat.shiftLeft 1 192)) v)) =
-      cvRowsW 1 (fun _ => chainCV v chunk 15) := by
-  have h0 : Chunk1024.step Chunk1024.ivA Chunk1024.ivB
-      (Nat.add (Swar.gather (Swar.word chunk 0) (Swar.word chunk 1) 64 0) (Nat.shiftLeft 1 192)) v =
-      cvRowsW 1 (fun _ => chainCV v chunk 1) := by
-    have := block_step v chunk 0 1 (by decide) rfl
-    rw [show Nat.shiftRight v (512 * 0) = v by simp] at this
-    rw [← this, ivA_rows, ivB_rows]
-    rfl
-  have hmid : ∀ n t, 1 ≤ t → t + n ≤ 15 →
-      (Nat.rec (motive := fun _ => Nat → Rows → Rows) (fun _ r => r)
-        (fun _ ih t r => ih (Nat.succ t) (Chunk1024.step r.a r.b
-          (Swar.gather (Swar.word chunk 0) (Swar.word chunk 1) 64 0) (Nat.shiftRight v (Nat.mul 512 t)))) n t
-        (cvRowsW 1 (fun _ => chainCV v chunk t))) = cvRowsW 1 (fun _ => chainCV v chunk (t + n)) := by
-    intro n
-    induction n with
-    | zero => intro t _ _; rfl
-    | succ n ih =>
-      intro t h1 h2
-      show (Nat.rec (motive := fun _ => Nat → Rows → Rows) (fun _ r => r) _ n (Nat.succ t) _) = _
-      have := block_step v chunk t 0 (by decide) (flags0.mpr ⟨by omega, by omega⟩)
-      rw [show Nat.add (Swar.gather (Swar.word chunk 0) (Swar.word chunk 1) 64 0) (Nat.shiftLeft 0 192) =
-        Swar.gather (Swar.word chunk 0) (Swar.word chunk 1) 64 0 by simp [Nat.add_eq, Nat.shiftLeft_eq]] at this
-      rw [Nat.mul_eq, this, ih (t + 1) (by omega) (by omega), show t + 1 + n = t + (n + 1) by ring]
-  rw [h0, hmid 14 1 (by decide) (by decide)]
+theorem dMid (chunk : Nat) (C : CV) (B : Block) {t : Nat} (h0 : t ≠ 0) (h15 : t ≠ 15) :
+    Swar.gather (Swar.word chunk 0) (Swar.word chunk 1) 64 0 =
+      wrow 1 (fun l _ => dLane ⟨C, B, UInt64.ofNat chunk, 64, flagsOf t⟩ l) := by
+  rw [dRow0_eq chunk C B]
+  unfold flagsOf; simp [h0, h15]
 
 /-! ## The root output -/
 
@@ -208,25 +198,62 @@ theorem rootChain_toNat (v ctr : Nat) :
   rw [← this]
   rfl
 
-/-! ## `compress1024` -/
+/-! ## `chunk16` -/
 
-theorem compress1024_eq (root : Bool) (chunk v : Nat) :
-    Chunk1024.compress1024 root chunk v = Swar.chunkOutputNat root chunk 1024 v := by
-  unfold Chunk1024.compress1024
-  simp only []
-  rw [chain15]
+/-- **The core theorem.** If block `t` has the words of block `t` of `V` (words `16 t … 16 t + 15`),
+`chunk16` is #6961's `chunkOutputNat` on `V`: the chaining value (`root = false`) or the root
+output (`root = true`). -/
+theorem chunk16_eq (root : Bool) (chunk V : Nat) (bl : Nat → Nat)
+    (h : ∀ t < 16, ∀ i < 16, Swar.word (bl t) i = Swar.word V (16 * t + i)) :
+    Chunk1024.chunk16 root chunk (bl 0) (bl 1) (bl 2) (bl 3) (bl 4) (bl 5) (bl 6) (bl 7) (bl 8) (bl 9) (bl 10) (bl 11) (bl 12) (bl 13) (bl 14) (bl 15) = Swar.chunkOutputNat root chunk 1024 V := by
+  have e0 : Chunk1024.step Chunk1024.ivA Chunk1024.ivB (Nat.add (Swar.gather (Swar.word chunk 0) (Swar.word chunk 1) 64 0) (Nat.shiftLeft 1 192)) (bl 0) =
+      (cvRowsW 1 (fun _ => chainCV V chunk 1)) := by
+    rw [ivA_rows, ivB_rows]
+    exact block_step V chunk 0 1 rfl _ _ (by rw [dRow_eq chunk 1 (by decide)]; rfl) (h 0 (by decide))
+  have e1 : Chunk1024.step (cvRowsW 1 (fun _ => chainCV V chunk 1)).a (cvRowsW 1 (fun _ => chainCV V chunk 1)).b (Swar.gather (Swar.word chunk 0) (Swar.word chunk 1) 64 0) (bl 1) = (cvRowsW 1 (fun _ => chainCV V chunk 2)) :=
+    block_step V chunk 1 2 rfl _ _ (dMid chunk _ _ (by decide) (by decide)) (h 1 (by decide))
+  have e2 : Chunk1024.step (cvRowsW 1 (fun _ => chainCV V chunk 2)).a (cvRowsW 1 (fun _ => chainCV V chunk 2)).b (Swar.gather (Swar.word chunk 0) (Swar.word chunk 1) 64 0) (bl 2) = (cvRowsW 1 (fun _ => chainCV V chunk 3)) :=
+    block_step V chunk 2 3 rfl _ _ (dMid chunk _ _ (by decide) (by decide)) (h 2 (by decide))
+  have e3 : Chunk1024.step (cvRowsW 1 (fun _ => chainCV V chunk 3)).a (cvRowsW 1 (fun _ => chainCV V chunk 3)).b (Swar.gather (Swar.word chunk 0) (Swar.word chunk 1) 64 0) (bl 3) = (cvRowsW 1 (fun _ => chainCV V chunk 4)) :=
+    block_step V chunk 3 4 rfl _ _ (dMid chunk _ _ (by decide) (by decide)) (h 3 (by decide))
+  have e4 : Chunk1024.step (cvRowsW 1 (fun _ => chainCV V chunk 4)).a (cvRowsW 1 (fun _ => chainCV V chunk 4)).b (Swar.gather (Swar.word chunk 0) (Swar.word chunk 1) 64 0) (bl 4) = (cvRowsW 1 (fun _ => chainCV V chunk 5)) :=
+    block_step V chunk 4 5 rfl _ _ (dMid chunk _ _ (by decide) (by decide)) (h 4 (by decide))
+  have e5 : Chunk1024.step (cvRowsW 1 (fun _ => chainCV V chunk 5)).a (cvRowsW 1 (fun _ => chainCV V chunk 5)).b (Swar.gather (Swar.word chunk 0) (Swar.word chunk 1) 64 0) (bl 5) = (cvRowsW 1 (fun _ => chainCV V chunk 6)) :=
+    block_step V chunk 5 6 rfl _ _ (dMid chunk _ _ (by decide) (by decide)) (h 5 (by decide))
+  have e6 : Chunk1024.step (cvRowsW 1 (fun _ => chainCV V chunk 6)).a (cvRowsW 1 (fun _ => chainCV V chunk 6)).b (Swar.gather (Swar.word chunk 0) (Swar.word chunk 1) 64 0) (bl 6) = (cvRowsW 1 (fun _ => chainCV V chunk 7)) :=
+    block_step V chunk 6 7 rfl _ _ (dMid chunk _ _ (by decide) (by decide)) (h 6 (by decide))
+  have e7 : Chunk1024.step (cvRowsW 1 (fun _ => chainCV V chunk 7)).a (cvRowsW 1 (fun _ => chainCV V chunk 7)).b (Swar.gather (Swar.word chunk 0) (Swar.word chunk 1) 64 0) (bl 7) = (cvRowsW 1 (fun _ => chainCV V chunk 8)) :=
+    block_step V chunk 7 8 rfl _ _ (dMid chunk _ _ (by decide) (by decide)) (h 7 (by decide))
+  have e8 : Chunk1024.step (cvRowsW 1 (fun _ => chainCV V chunk 8)).a (cvRowsW 1 (fun _ => chainCV V chunk 8)).b (Swar.gather (Swar.word chunk 0) (Swar.word chunk 1) 64 0) (bl 8) = (cvRowsW 1 (fun _ => chainCV V chunk 9)) :=
+    block_step V chunk 8 9 rfl _ _ (dMid chunk _ _ (by decide) (by decide)) (h 8 (by decide))
+  have e9 : Chunk1024.step (cvRowsW 1 (fun _ => chainCV V chunk 9)).a (cvRowsW 1 (fun _ => chainCV V chunk 9)).b (Swar.gather (Swar.word chunk 0) (Swar.word chunk 1) 64 0) (bl 9) = (cvRowsW 1 (fun _ => chainCV V chunk 10)) :=
+    block_step V chunk 9 10 rfl _ _ (dMid chunk _ _ (by decide) (by decide)) (h 9 (by decide))
+  have e10 : Chunk1024.step (cvRowsW 1 (fun _ => chainCV V chunk 10)).a (cvRowsW 1 (fun _ => chainCV V chunk 10)).b (Swar.gather (Swar.word chunk 0) (Swar.word chunk 1) 64 0) (bl 10) = (cvRowsW 1 (fun _ => chainCV V chunk 11)) :=
+    block_step V chunk 10 11 rfl _ _ (dMid chunk _ _ (by decide) (by decide)) (h 10 (by decide))
+  have e11 : Chunk1024.step (cvRowsW 1 (fun _ => chainCV V chunk 11)).a (cvRowsW 1 (fun _ => chainCV V chunk 11)).b (Swar.gather (Swar.word chunk 0) (Swar.word chunk 1) 64 0) (bl 11) = (cvRowsW 1 (fun _ => chainCV V chunk 12)) :=
+    block_step V chunk 11 12 rfl _ _ (dMid chunk _ _ (by decide) (by decide)) (h 11 (by decide))
+  have e12 : Chunk1024.step (cvRowsW 1 (fun _ => chainCV V chunk 12)).a (cvRowsW 1 (fun _ => chainCV V chunk 12)).b (Swar.gather (Swar.word chunk 0) (Swar.word chunk 1) 64 0) (bl 12) = (cvRowsW 1 (fun _ => chainCV V chunk 13)) :=
+    block_step V chunk 12 13 rfl _ _ (dMid chunk _ _ (by decide) (by decide)) (h 12 (by decide))
+  have e13 : Chunk1024.step (cvRowsW 1 (fun _ => chainCV V chunk 13)).a (cvRowsW 1 (fun _ => chainCV V chunk 13)).b (Swar.gather (Swar.word chunk 0) (Swar.word chunk 1) 64 0) (bl 13) = (cvRowsW 1 (fun _ => chainCV V chunk 14)) :=
+    block_step V chunk 13 14 rfl _ _ (dMid chunk _ _ (by decide) (by decide)) (h 13 (by decide))
+  have e14 : Chunk1024.step (cvRowsW 1 (fun _ => chainCV V chunk 14)).a (cvRowsW 1 (fun _ => chainCV V chunk 14)).b (Swar.gather (Swar.word chunk 0) (Swar.word chunk 1) 64 0) (bl 14) = (cvRowsW 1 (fun _ => chainCV V chunk 15)) :=
+    block_step V chunk 14 15 rfl _ _ (dMid chunk _ _ (by decide) (by decide)) (h 14 (by decide))
+  simp only [Chunk1024.chunk16, e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14]
   cases root with
   | false =>
-    have := block_step v chunk 15 2 (by decide) rfl
     simp only [ite_false, Bool.false_eq_true]
-    rw [show Nat.shiftRight v 7680 = Nat.shiftRight v (512 * 15) from rfl, this, pack_cvRowsW]
-    exact chainCV_toNat v chunk
+    rw [block_step V chunk 15 16 rfl _ _ (by rw [dRow_eq chunk 2 (by decide)]; rfl) (h 15 (by decide)),
+      pack_cvRowsW]
+    exact chainCV_toNat V chunk
   | true =>
-    have := step_spec (chainCV v chunk 15) ⟨chainCV v chunk 15, blockOf v 15, UInt64.ofNat 0, 64, 10⟩ rfl
-      (Swar.gather 0 0 64 10) (Nat.shiftRight v (512 * 15)) (dRoot_eq _ _) (msg_eq v 15)
     simp only [ite_true]
-    rw [show Nat.shiftRight v 7680 = Nat.shiftRight v (512 * 15) from rfl, this, pack_cvRowsW]
-    exact rootChain_toNat v chunk
+    rw [step_spec (chainCV V chunk 15) ⟨chainCV V chunk 15, blockOf V 15, UInt64.ofNat 0, 64, 10⟩ rfl
+      _ _ (dRoot_eq _ _) (msg_of_words (h 15 (by decide))), pack_cvRowsW]
+    exact rootChain_toNat V chunk
+
+theorem compress1024_eq (root : Bool) (chunk v : Nat) :
+    Chunk1024.compress1024 root chunk v = Swar.chunkOutputNat root chunk 1024 v :=
+  chunk16_eq root chunk v (fun t => Nat.shiftRight v (512 * t)) (fun t _ i _ => word_shift v t i)
 
 end Silmaril.Proofs.Crypto.Blake3.Chunk1024
 

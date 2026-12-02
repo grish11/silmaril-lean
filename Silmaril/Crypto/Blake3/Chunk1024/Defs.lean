@@ -1,12 +1,22 @@
 module
 
 public import Silmaril.Crypto.Blake3.Wide.Defs
+public import Silmaril.Prelude.Sector.Page.Defs
 
 /-! # `compress1024`: one full 1024-byte BLAKE3 chunk in the kernel
 
-`compress1024 root chunk v` is the output of one **full** 1024-byte chunk held as a little-endian
-`Nat` `v` (byte `i` is `v / 256 ^ i % 256`; bytes `1024 …` of `v` are ignored). This is the
-`KBytes` leaf form used by #6961's `Swar.chunkOutputNat`.
+`chunk16 root chunk b0 … b15` compresses one **full** 1024-byte chunk given as its sixteen 64-byte
+blocks. The entry points differ only in where the blocks come from; every one of them keeps the
+bytes in **stream order**, little-endian:
+
+| Entry point | Input | Block `t` |
+|---|---|---|
+| `compress1024` | one `Nat` `v` (byte `i` is `v / 256 ^ i % 256`; the `KBytes` leaf form) | `v >>> 512 t` |
+| `compress1024Sectors`, `compress1024Page` | two `Sector`s, bytes `0 … 511` then `512 … 1023` | from `s0` for `t < 8`, else from `s1` (never joined) |
+| `compress1024Words32` | 32 `O256` arguments (32 bytes each, little-endian) | `pair w_(2t) w_(2t+1)` |
+| `compress1024Words` | `Vector O256 32` | read front to back, two words at a time |
+| `compress1024Blocks` | `Vector (O256 × O256) 16` (sixteen 64-byte blocks) | read front to back |
+| `compress1024Tree` | `WordTree`, a balanced tree of 32 words | four projections per block |
 
 * `root = false`: the chunk's **chaining value**, with chunk counter `chunk`, for use as a leaf of
   a larger tree.
@@ -30,6 +40,8 @@ The theorems (`Silmaril.Crypto.Blake3.Chunk1024.Thms`) prove `compress1024 root 
 Swar.chunkOutputNat root chunk 1024 v` for all inputs, and hence the specification
 `chunkOutput compress32` on the bytes `unpack 1024 v` or on any 1024-byte list.
 -/
+
+set_option exponentiation.threshold 8192
 
 @[expose] public section
 
@@ -89,18 +101,134 @@ def step (a b d blk : Nat) : Rows :=
   let r := rounds ⟨a, b, ivA, d⟩ (Swar.word blk 0) (Swar.word blk 1) (Swar.word blk 2) (Swar.word blk 3) (Swar.word blk 4) (Swar.word blk 5) (Swar.word blk 6) (Swar.word blk 7) (Swar.word blk 8) (Swar.word blk 9) (Swar.word blk 10) (Swar.word blk 11) (Swar.word blk 12) (Swar.word blk 13) (Swar.word blk 14) (Swar.word blk 15)
   ⟨Nat.xor r.a r.c, Nat.xor r.b r.d, 0, 0⟩
 
-/-- One full 1024-byte chunk: its chaining value (`root = false`, chunk counter `chunk`), or the
-root output of a one-chunk input (`root = true`). `v` holds the bytes little-endian. -/
-def compress1024 (root : Bool) (chunk v : Nat) : Nat :=
+/-- **The core.** Sixteen chained block compressions of one full chunk, the blocks given as
+sixteen numbers (block `t` is words `0 … 16` of `b_t`; higher words are ignored), in a fixed
+straight-line sequence. `root = false` gives the chaining value with chunk counter `chunk`;
+`root = true` the root output of a one-chunk input (last block: counter `0`, ROOT). Every entry
+point below only says where the sixteen blocks come from. -/
+def chunk16 (root : Bool) (chunk b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 : Nat) : Nat :=
   let d := Swar.gather (Swar.word chunk 0) (Swar.word chunk 1) 64 0
   -- block 0: CHUNK_START
-  let r := step ivA ivB (Nat.add d (Nat.shiftLeft 1 192)) v
+  let r := step ivA ivB (Nat.add d (Nat.shiftLeft 1 192)) b0
   -- blocks 1 … 14: no flags
-  let r := Nat.rec (motive := fun _ => Nat → Rows → Rows) (fun _ r => r)
-    (fun _ ih t r => ih (Nat.succ t) (step r.a r.b d (Nat.shiftRight v (Nat.mul 512 t)))) 14 1 r
+  let r := step r.a r.b d b1
+  let r := step r.a r.b d b2
+  let r := step r.a r.b d b3
+  let r := step r.a r.b d b4
+  let r := step r.a r.b d b5
+  let r := step r.a r.b d b6
+  let r := step r.a r.b d b7
+  let r := step r.a r.b d b8
+  let r := step r.a r.b d b9
+  let r := step r.a r.b d b10
+  let r := step r.a r.b d b11
+  let r := step r.a r.b d b12
+  let r := step r.a r.b d b13
+  let r := step r.a r.b d b14
   -- block 15: CHUNK_END, and ROOT with counter 0 for a root output
-  let dl := if root then Swar.gather 0 0 64 10 else Nat.add d (Nat.shiftLeft 2 192)
-  let r := step r.a r.b dl (Nat.shiftRight v 7680)
+  let r := step r.a r.b (if root then Swar.gather 0 0 64 10 else Nat.add d (Nat.shiftLeft 2 192)) b15
   Wide.pack r.a r.b
+
+/-! ## Entry points -/
+
+/-- One full 1024-byte chunk held as one little-endian `Nat` `v` (byte `i` is `v / 256 ^ i % 256`):
+its chaining value (`root = false`, chunk counter `chunk`), or the root output of a one-chunk input
+(`root = true`). Block `t` is `v >>> 512 t`. -/
+def compress1024 (root : Bool) (chunk v : Nat) : Nat :=
+  chunk16 root chunk v (Nat.shiftRight v 512) (Nat.shiftRight v 1024) (Nat.shiftRight v 1536) (Nat.shiftRight v 2048) (Nat.shiftRight v 2560) (Nat.shiftRight v 3072) (Nat.shiftRight v 3584) (Nat.shiftRight v 4096) (Nat.shiftRight v 4608) (Nat.shiftRight v 5120) (Nat.shiftRight v 5632) (Nat.shiftRight v 6144) (Nat.shiftRight v 6656) (Nat.shiftRight v 7168) (Nat.shiftRight v 7680)
+
+/-- The chunk as two 512-byte sectors in stream order (`s0` = bytes `0 … 511`). Blocks `0 … 7`
+come from `s0`, blocks `8 … 15` from `s1`; the sectors are never joined. -/
+def compress1024Sectors (root : Bool) (chunk : Nat) (s0 s1 : Sector) : Nat :=
+  chunk16 root chunk s0.val (Nat.shiftRight s0.val 512) (Nat.shiftRight s0.val 1024) (Nat.shiftRight s0.val 1536) (Nat.shiftRight s0.val 2048) (Nat.shiftRight s0.val 2560) (Nat.shiftRight s0.val 3072) (Nat.shiftRight s0.val 3584) s1.val (Nat.shiftRight s1.val 512) (Nat.shiftRight s1.val 1024) (Nat.shiftRight s1.val 1536) (Nat.shiftRight s1.val 2048) (Nat.shiftRight s1.val 2560) (Nat.shiftRight s1.val 3072) (Nat.shiftRight s1.val 3584)
+
+/-- The chunk as a `Blake3Page` (two sectors, stream order). -/
+def compress1024Page (root : Bool) (chunk : Nat) (p : Blake3Page) : Nat :=
+  compress1024Sectors root chunk p.first p.second
+
+/-- A 64-byte block from two 32-byte words in stream order (`lo` = the first 32 bytes; each word
+little-endian, as `O256` holds a digest). -/
+def pair (lo hi : O256) : Nat := Nat.add lo.toNat (Nat.shiftLeft hi.toNat 256)
+
+/-- The chunk as 32 `O256` words in stream order, as fixed arguments: word `k` holds bytes
+`32 k … 32 k + 31` little-endian. Block `t` is the adjacent pair `w_(2t), w_(2t+1)`. -/
+def compress1024Words32 (root : Bool) (chunk : Nat) (w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28 w29 w30 w31 : O256) : Nat :=
+  chunk16 root chunk (pair w0 w1) (pair w2 w3) (pair w4 w5) (pair w6 w7) (pair w8 w9) (pair w10 w11) (pair w12 w13) (pair w14 w15) (pair w16 w17) (pair w18 w19) (pair w20 w21) (pair w22 w23) (pair w24 w25) (pair w26 w27) (pair w28 w29) (pair w30 w31)
+
+/-- Two elements off the front of a list, as one block. -/
+def peel2 : List O256 → Nat × List O256
+  | a :: b :: rest => (pair a b, rest)
+  | _ => (0, [])
+
+/-- The chunk as `Vector O256 32` in stream order. The vector is read front to back two words
+at a time (`peel2`): indexing a vector costs the kernel a list walk per access. -/
+def compress1024Words (root : Bool) (chunk : Nat) (ws : Vector O256 32) : Nat :=
+  let p0 := peel2 ws.toList
+  let p1 := peel2 p0.2
+  let p2 := peel2 p1.2
+  let p3 := peel2 p2.2
+  let p4 := peel2 p3.2
+  let p5 := peel2 p4.2
+  let p6 := peel2 p5.2
+  let p7 := peel2 p6.2
+  let p8 := peel2 p7.2
+  let p9 := peel2 p8.2
+  let p10 := peel2 p9.2
+  let p11 := peel2 p10.2
+  let p12 := peel2 p11.2
+  let p13 := peel2 p12.2
+  let p14 := peel2 p13.2
+  let p15 := peel2 p14.2
+  chunk16 root chunk p0.1 p1.1 p2.1 p3.1 p4.1 p5.1 p6.1 p7.1 p8.1 p9.1 p10.1 p11.1 p12.1 p13.1 p14.1 p15.1
+
+/-- One block from the front of a list of word pairs. -/
+def peel1 : List (O256 × O256) → Nat × List (O256 × O256)
+  | (a, b) :: rest => (pair a b, rest)
+  | _ => (0, [])
+
+/-- The chunk as sixteen 64-byte blocks, each a pair of `O256` words, in stream order. -/
+def compress1024Blocks (root : Bool) (chunk : Nat) (bs : Vector (O256 × O256) 16) : Nat :=
+  let p0 := peel1 bs.toList
+  let p1 := peel1 p0.2
+  let p2 := peel1 p1.2
+  let p3 := peel1 p2.2
+  let p4 := peel1 p3.2
+  let p5 := peel1 p4.2
+  let p6 := peel1 p5.2
+  let p7 := peel1 p6.2
+  let p8 := peel1 p7.2
+  let p9 := peel1 p8.2
+  let p10 := peel1 p9.2
+  let p11 := peel1 p10.2
+  let p12 := peel1 p11.2
+  let p13 := peel1 p12.2
+  let p14 := peel1 p13.2
+  let p15 := peel1 p14.2
+  chunk16 root chunk p0.1 p1.1 p2.1 p3.1 p4.1 p5.1 p6.1 p7.1 p8.1 p9.1 p10.1 p11.1 p12.1 p13.1 p14.1 p15.1
+
+/-- A balanced binary tree of 32 `O256` words: `Block64` is one 64-byte block (two words); four
+more levels of pairs give the sixteen blocks, left before right (stream order). -/
+abbrev Block64 := O256 × O256
+
+abbrev WordTree := (((Block64 × Block64) × (Block64 × Block64)) × ((Block64 × Block64) × (Block64 × Block64))) ×
+  (((Block64 × Block64) × (Block64 × Block64)) × ((Block64 × Block64) × (Block64 × Block64)))
+
+/-- The words of a `WordTree` in stream order. -/
+def WordTree.words (t : WordTree) : List O256 :=
+  [t.1.1.1.1.1, t.1.1.1.1.2, t.1.1.1.2.1, t.1.1.1.2.2, t.1.1.2.1.1, t.1.1.2.1.2, t.1.1.2.2.1, t.1.1.2.2.2, t.1.2.1.1.1, t.1.2.1.1.2, t.1.2.1.2.1, t.1.2.1.2.2, t.1.2.2.1.1, t.1.2.2.1.2, t.1.2.2.2.1, t.1.2.2.2.2, t.2.1.1.1.1, t.2.1.1.1.2, t.2.1.1.2.1, t.2.1.1.2.2, t.2.1.2.1.1, t.2.1.2.1.2, t.2.1.2.2.1, t.2.1.2.2.2, t.2.2.1.1.1, t.2.2.1.1.2, t.2.2.1.2.1, t.2.2.1.2.2, t.2.2.2.1.1, t.2.2.2.1.2, t.2.2.2.2.1, t.2.2.2.2.2]
+
+/-- The chunk as a balanced tree of words: each block is read by four projections. -/
+def compress1024Tree (root : Bool) (chunk : Nat) (t : WordTree) : Nat :=
+  chunk16 root chunk (pair t.1.1.1.1.1 t.1.1.1.1.2) (pair t.1.1.1.2.1 t.1.1.1.2.2) (pair t.1.1.2.1.1 t.1.1.2.1.2) (pair t.1.1.2.2.1 t.1.1.2.2.2) (pair t.1.2.1.1.1 t.1.2.1.1.2) (pair t.1.2.1.2.1 t.1.2.1.2.2) (pair t.1.2.2.1.1 t.1.2.2.1.2) (pair t.1.2.2.2.1 t.1.2.2.2.2) (pair t.2.1.1.1.1 t.2.1.1.1.2) (pair t.2.1.1.2.1 t.2.1.1.2.2) (pair t.2.1.2.1.1 t.2.1.2.1.2) (pair t.2.1.2.2.1 t.2.1.2.2.2) (pair t.2.2.1.1.1 t.2.2.1.1.2) (pair t.2.2.1.2.1 t.2.2.1.2.2) (pair t.2.2.2.1.1 t.2.2.2.1.2) (pair t.2.2.2.2.1 t.2.2.2.2.2)
+
+/-! ## Reference views (specification side; not on the hot path) -/
+
+/-- The little-endian value of words in stream order: `w_0 + 2^256 w_1 + …`. -/
+def wordsVal : List O256 → Nat
+  | [] => 0
+  | w :: ws => Nat.add w.toNat (Nat.mul (2 ^ 256) (wordsVal ws))
+
+/-- The bytes of words in stream order (each word little-endian). -/
+def wordsBytes (ws : List O256) : List UInt8 := (ws.map fun w => KBytes.unpack 32 w.toNat).flatten
 
 end Silmaril.Crypto.Blake3.Chunk1024

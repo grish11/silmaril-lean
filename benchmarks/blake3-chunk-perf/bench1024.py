@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Head-to-head kernel benchmark: `Chunk1024.compress1024` vs #6961's `Swar.chunkOutputNat … 1024`.
+"""Head-to-head kernel benchmark: the typed `Chunk1024` entry points vs #6961's `Swar.chunkOutputNat … 1024`.
 
 Both backends check the same equation (same chunk value, counter, root flag and expected output
 from the independent Python reference in `../blake3-kernel/bench.py`) in the same `lean` process.
@@ -8,6 +8,18 @@ affects both. The kernel-only harness is `../blake3-kernel/Harness.lean` (`decid
 
 Cases: test pattern and seeded random bytes; chaining value with counter 5 and with a counter
 above 2^32; singleton ROOT (counter 0, a real one-chunk hash).
+
+Backends:
+* `lib`: #6961's `Swar.chunkOutputNat root chunk 1024 v`;
+* already-materialized inputs (the value is a literal of the type in the checked statement):
+  `compress1024` (one `Nat`), `compress1024Sectors` (two `Sector` literals), `compress1024Page`,
+  `compress1024Words32` (32 `O256` literals), `compress1024Tree` (`WordTree` literal),
+  `compress1024Blocks` (`Vector (O256 × O256) 16` literal), `compress1024Words` (`Vector O256 32`);
+* `build:` rows also construct the input inside the check: a page from the `Nat`
+  (`Blake3Page.ofNatWrap`), words from the `Nat`, a page or a `Nat` from a 1024-byte `List UInt8`
+  literal. Subtracting the matching materialized row gives the conversion cost.
+
+`--backends` selects a subset (default: all).
 
     lake build Silmaril.Crypto.Blake3.Chunk1024.Defs
     python3 -I benchmarks/blake3-chunk-perf/bench1024.py [--runs 10] [--reps 4]
@@ -32,9 +44,42 @@ _spec = importlib.util.spec_from_file_location("blake3_kernel_bench", os.path.jo
 ref = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ref)
 
+def bv(x):
+    return f"{x:#x}#256"
+
+
+def words(v):
+    return [(v >> (256 * k)) % 2 ** 256 for k in range(32)]
+
+
+def tree(ws, lo=0, depth=5):
+    if depth == 0:
+        return bv(ws[lo])
+    return f"({tree(ws, lo, depth - 1)}, {tree(ws, lo + 2 ** (depth - 1), depth - 1)})"
+
+
+def sec(x):
+    return f"(Sector.ofNatLt {x} (by decide))"
+
+
+def blist(v):
+    return "[" + ", ".join(str(b) for b in v.to_bytes(1024, "little")) + "]"
+
+
 BACKENDS = {
-    "lib Swar.chunkOutputNat": lambda root, ctr, v: f"Swar.chunkOutputNat {root} {ctr} 1024 {v}",
-    "Chunk1024.compress1024": lambda root, ctr, v: f"Chunk1024.compress1024 {root} {ctr} {v}",
+    "lib Swar.chunkOutputNat": lambda r, c, v: f"Swar.chunkOutputNat {r} {c} 1024 {v}",
+    "compress1024 (Nat)": lambda r, c, v: f"Chunk1024.compress1024 {r} {c} {v}",
+    "compress1024Sectors": lambda r, c, v: f"Chunk1024.compress1024Sectors {r} {c} {sec(v % 2 ** 4096)} {sec(v >> 4096)}",
+    "compress1024Page": lambda r, c, v: f"Chunk1024.compress1024Page {r} {c} ⟨{sec(v % 2 ** 4096)}, {sec(v >> 4096)}⟩",
+    "compress1024Words32": lambda r, c, v: f"Chunk1024.compress1024Words32 {r} {c} " + " ".join(bv(w) for w in words(v)),
+    "compress1024Tree": lambda r, c, v: f"Chunk1024.compress1024Tree {r} {c} {tree(words(v))}",
+    "compress1024Blocks": lambda r, c, v: f"Chunk1024.compress1024Blocks {r} {c} #v[" + ", ".join(
+        f"({bv(words(v)[2 * i])}, {bv(words(v)[2 * i + 1])})" for i in range(16)) + "]",
+    "compress1024Words": lambda r, c, v: f"Chunk1024.compress1024Words {r} {c} #v[" + ", ".join(bv(w) for w in words(v)) + "]",
+    "build: page from Nat (ofNatWrap)": lambda r, c, v: f"Chunk1024.compress1024Page {r} {c} (Blake3Page.ofNatWrap {v})",
+    "build: words from Nat": lambda r, c, v: f"Chunk1024.compress1024Words {r} {c} (wordsOfNat {v})",
+    "build: page from List UInt8": lambda r, c, v: f"(Blake3Page.ofList? ({blist(v)} : List UInt8)).elim 0 (Chunk1024.compress1024Page {r} {c})",
+    "build: Nat from List UInt8 (leVal)": lambda r, c, v: f"Chunk1024.compress1024 {r} {c} (KBytes.leVal ({blist(v)} : List UInt8))",
 }
 
 
@@ -50,11 +95,15 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--runs", type=int, default=10, help="kernel checks per case and repetition")
     p.add_argument("--reps", type=int, default=4, help="interleaved repetitions (order alternates)")
+    p.add_argument("--backends", nargs="*", default=None, help="subset of backend names")
     args = p.parse_args()
     harness = open(os.path.join(KDIR, "Harness.lean")).read().replace("import Lean\n", "")
     src = ("import Lean\nimport Silmaril.Crypto.Blake3.Swar.Defs\nimport Silmaril.Crypto.Blake3.Chunk1024.Defs\n"
-           + harness + "\nopen Silmaril Silmaril.Crypto.Blake3\nset_option maxHeartbeats 0\n")
-    names = list(BACKENDS)
+           + harness + "\nopen Silmaril Silmaril.Crypto.Blake3\nset_option maxHeartbeats 0\n"
+           + "set_option maxRecDepth 100000\nset_option exponentiation.threshold 8192\n"
+           + "def wordsOfNat (v : Nat) : Vector O256 32 :=\n"
+           + "  ⟨((List.range 32).map fun k => BitVec.ofNat 256 (Nat.shiftRight v (256 * k))).toArray, by simp⟩\n")
+    names = args.backends or list(BACKENDS)
     for rep in range(args.reps):
         for label, root, ctr, data in cases():
             v = int.from_bytes(data, "little")
@@ -90,15 +139,16 @@ def main():
         pooled.setdefault((case, backend), ([], hb))[0].extend(vals)
     for (case, backend), (vals, hb) in pooled.items():
         print(f"# {case}\t{backend}\t{statistics.median(vals):.2f}\t{min(vals):.2f}\t{max(vals):.2f}\t{hb}")
-    print("\n# speedup (pooled median lib / pooled median compress1024), and per-repetition range")
+    print("\n# ratio to lib (pooled medians): case\tbackend\tratio\t[per-repetition range]")
     for label, *_ in cases():
-        lib, new = pooled[(label, names[0])][0], pooled[(label, names[1])][0]
-        per = []
-        for rep in range(args.reps):
-            m = {r[2]: float(r[4]) for r in rows if r[0] == str(rep) and r[1] == label}
-            per.append(m[names[0]] / m[names[1]])
-        print(f"# {label}\t{statistics.median(lib) / statistics.median(new):.2f}x\t"
-              f"[{min(per):.2f}x, {max(per):.2f}x]")
+        lib = statistics.median(pooled[(label, names[0])][0])
+        for name in names[1:]:
+            new = statistics.median(pooled[(label, name)][0])
+            per = []
+            for rep in range(args.reps):
+                m = {r[2]: float(r[4]) for r in rows if r[0] == str(rep) and r[1] == label}
+                per.append(m[names[0]] / m[name])
+            print(f"# {label}\t{name}\t{lib / new:.2f}x\t[{min(per):.2f}x, {max(per):.2f}x]")
 
 
 if __name__ == "__main__":

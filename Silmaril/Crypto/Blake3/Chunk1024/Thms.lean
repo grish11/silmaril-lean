@@ -2,7 +2,8 @@ module
 
 public import Silmaril.Crypto.Blake3.Chunk1024.Defs
 public import Silmaril.Crypto.Blake3.Swar.Thms
-import Silmaril.Proofs.Crypto.Blake3.Chunk1024.Compress
+import Silmaril.Proofs.Crypto.Blake3.Chunk1024.Entries
+public import Silmaril.Prelude.Sector.Page.Thms
 
 /-! # `compress1024` is BLAKE3 on one full chunk, for every input
 
@@ -16,7 +17,18 @@ sixteen blocks follow the specification chain and meet #6961's `Swar.chunkOutput
   chaining value for `root = false`, the root output for `root = true`.
 * `hashSwar_eq_compress1024`, `hash_compress1024`: for a 1024-byte input, the BLAKE3 hash is the
   digest of `compress1024 true 0`.
+* `chunk16_eq`: the shared core, for any sixteen blocks whose words are those of a stream value.
+* Typed entry points, each against the same specification on its stream-order bytes, and against
+  `compress1024` on its stream-order little-endian value:
+  * two sectors / a page: bytes `s0.toListLE ++ s1.toListLE` (`compress1024Sectors_spec`,
+    `compress1024Page_spec`), value `Blake3Page.toNat`;
+  * 32 `O256` words (fixed arguments, `Vector O256 32`, sixteen pairs, balanced tree): bytes
+    `wordsBytes` (each word's 32 bytes little-endian, words in order), value `wordsVal`.
+* `compress1024Page_eq_words`: a page and a word vector holding the same 1024 bytes give the same
+  output.
 -/
+
+set_option exponentiation.threshold 8192
 
 @[expose] public section
 
@@ -53,5 +65,97 @@ theorem hash_compress1024 (bytes : Bytes) (h : bytes.length = 1024) :
       some (digestBytes (O256.toCV (BitVec.ofNat 256 (compress1024 true 0 (leVal bytes))))) := by
   rw [← hashSwar_eq_compress1024 bytes h]
   exact Swar.hash_hashSwar bytes (by rw [h]; decide)
+
+/-! ## The core and the typed entry points -/
+
+/-- **The core.** If block `t` has the words `16 t … 16 t + 15` of `V`, `chunk16` is
+`Swar.chunkOutputNat` on `V`. -/
+theorem chunk16_eq (root : Bool) (chunk V : Nat) (bl : Nat → Nat)
+    (h : ∀ t < 16, ∀ i < 16, Swar.word (bl t) i = Swar.word V (16 * t + i)) :
+    chunk16 root chunk (bl 0) (bl 1) (bl 2) (bl 3) (bl 4) (bl 5) (bl 6) (bl 7) (bl 8) (bl 9) (bl 10) (bl 11) (bl 12) (bl 13) (bl 14) (bl 15) =
+      Swar.chunkOutputNat root chunk 1024 V :=
+  Proofs.Crypto.Blake3.Chunk1024.chunk16_eq root chunk V bl h
+
+/-- Two sectors are the chunk with value `Blake3Page.toNat ⟨s0, s1⟩ = s0.val + 2 ^ 4096 * s1.val`. -/
+theorem compress1024Sectors_eq (root : Bool) (chunk : Nat) (s0 s1 : Sector) :
+    compress1024Sectors root chunk s0 s1 = compress1024 root chunk (Blake3Page.toNat ⟨s0, s1⟩) := by
+  rw [Proofs.Crypto.Blake3.Chunk1024.sectors_eq, compress1024_eq]; rfl
+
+/-- **Sectors, bytes.** The specification on the 1024 bytes `s0.toListLE ++ s1.toListLE`. -/
+theorem compress1024Sectors_spec (root : Bool) (chunk : Nat) (s0 s1 : Sector) :
+    compress1024Sectors root chunk s0 s1 =
+      (CV.toO256 (chunkOutput compress32 root ⟨chunk, s0.toListLE ++ s1.toListLE⟩)).toNat := by
+  rw [compress1024Sectors_eq, Blake3Page.toNat_eq_leVal,
+    compress1024_leVal _ _ _ (Blake3Page.length_toListLE _)]
+  rfl
+
+theorem compress1024Page_spec (root : Bool) (chunk : Nat) (p : Blake3Page) :
+    compress1024Page root chunk p = (CV.toO256 (chunkOutput compress32 root ⟨chunk, p.toListLE⟩)).toNat :=
+  compress1024Sectors_spec root chunk p.first p.second
+
+theorem compress1024Page_eq (root : Bool) (chunk : Nat) (p : Blake3Page) :
+    compress1024Page root chunk p = compress1024 root chunk p.toNat :=
+  compress1024Sectors_eq root chunk p.first p.second
+
+theorem wordsBytes_spec (l : List O256) (h : l.length = 32) (root : Bool) (chunk : Nat) :
+    compress1024 root chunk (wordsVal l) = (CV.toO256 (chunkOutput compress32 root ⟨chunk, wordsBytes l⟩)).toNat := by
+  rw [← Proofs.Crypto.Blake3.Chunk1024.leVal_wordsBytes,
+    compress1024_leVal _ _ _ (by rw [Proofs.Crypto.Blake3.Chunk1024.length_wordsBytes, h])]
+
+/-- 32 words as fixed arguments are the chunk with value `wordsVal [w0, …, w31]`. -/
+theorem compress1024Words32_eq (root : Bool) (chunk : Nat) (w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28 w29 w30 w31 : O256) :
+    compress1024Words32 root chunk w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28 w29 w30 w31 = compress1024 root chunk (wordsVal [w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13, w14, w15, w16, w17, w18, w19, w20, w21, w22, w23, w24, w25, w26, w27, w28, w29, w30, w31]) := by
+  rw [Proofs.Crypto.Blake3.Chunk1024.words32_eq, compress1024_eq]
+
+/-- **Words, bytes.** The specification on the words' bytes in stream order. -/
+theorem compress1024Words32_spec (root : Bool) (chunk : Nat) (w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28 w29 w30 w31 : O256) :
+    compress1024Words32 root chunk w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28 w29 w30 w31 =
+      (CV.toO256 (chunkOutput compress32 root ⟨chunk, wordsBytes [w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13, w14, w15, w16, w17, w18, w19, w20, w21, w22, w23, w24, w25, w26, w27, w28, w29, w30, w31]⟩)).toNat := by
+  rw [compress1024Words32_eq, wordsBytes_spec _ rfl]
+
+theorem compress1024Words_eq (root : Bool) (chunk : Nat) (ws : Vector O256 32) :
+    compress1024Words root chunk ws = compress1024 root chunk (wordsVal ws.toList) := by
+  rw [Proofs.Crypto.Blake3.Chunk1024.words_eq_words32, compress1024Words32_eq,
+    ← Proofs.Crypto.Blake3.Chunk1024.vector32_toList]
+
+theorem compress1024Words_spec (root : Bool) (chunk : Nat) (ws : Vector O256 32) :
+    compress1024Words root chunk ws =
+      (CV.toO256 (chunkOutput compress32 root ⟨chunk, wordsBytes ws.toList⟩)).toNat := by
+  rw [compress1024Words_eq, wordsBytes_spec _ (by simp)]
+
+theorem compress1024Blocks_eq (root : Bool) (chunk : Nat) (bs : Vector (O256 × O256) 16) :
+    compress1024Blocks root chunk bs =
+      compress1024 root chunk (wordsVal (bs.toList.flatMap fun p => [p.1, p.2])) := by
+  rw [Proofs.Crypto.Blake3.Chunk1024.blocks_eq_words32, compress1024Words32_eq,
+    Proofs.Crypto.Blake3.Chunk1024.blocks_words]
+
+theorem compress1024Blocks_spec (root : Bool) (chunk : Nat) (bs : Vector (O256 × O256) 16) :
+    compress1024Blocks root chunk bs =
+      (CV.toO256 (chunkOutput compress32 root ⟨chunk, wordsBytes (bs.toList.flatMap fun p => [p.1, p.2])⟩)).toNat := by
+  rw [compress1024Blocks_eq, wordsBytes_spec _ (by rw [← Proofs.Crypto.Blake3.Chunk1024.blocks_words]; rfl)]
+
+theorem compress1024Tree_eq (root : Bool) (chunk : Nat) (t : WordTree) :
+    compress1024Tree root chunk t = compress1024 root chunk (wordsVal t.words) := by
+  rw [Proofs.Crypto.Blake3.Chunk1024.tree_eq_words32, compress1024Words32_eq]; rfl
+
+theorem compress1024Tree_spec (root : Bool) (chunk : Nat) (t : WordTree) :
+    compress1024Tree root chunk t =
+      (CV.toO256 (chunkOutput compress32 root ⟨chunk, wordsBytes t.words⟩)).toNat := by
+  rw [compress1024Tree_eq, wordsBytes_spec _ rfl]
+
+/-! ## Between representations -/
+
+/-- A page and a word vector with the same 1024 bytes in stream order give the same output (CV or
+ROOT, any counter). -/
+theorem compress1024Page_eq_words (root : Bool) (chunk : Nat) (p : Blake3Page) (ws : Vector O256 32)
+    (h : p.toListLE = wordsBytes ws.toList) :
+    compress1024Page root chunk p = compress1024Words root chunk ws := by
+  rw [compress1024Page_spec, compress1024Words_spec, h]
+
+/-- The same, stated on values: `Blake3Page.toNat p = wordsVal ws.toList`. -/
+theorem compress1024Page_eq_words_of_toNat (root : Bool) (chunk : Nat) (p : Blake3Page)
+    (ws : Vector O256 32) (h : p.toNat = wordsVal ws.toList) :
+    compress1024Page root chunk p = compress1024Words root chunk ws := by
+  rw [compress1024Page_eq, compress1024Words_eq, h]
 
 end Silmaril.Crypto.Blake3.Chunk1024
