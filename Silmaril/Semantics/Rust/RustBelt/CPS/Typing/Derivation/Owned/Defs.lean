@@ -12,6 +12,7 @@ public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Product.Owned.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Function.LetCall.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Function.Packed.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.UniqueRef.Thms
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.OwnedPointer.Thms
 
 /-!
 Syntax derivations for owning-pointer rules of the RustBelt
@@ -116,13 +117,23 @@ abbrev FunctionScheme.forLifetimes {n : Nat} := @SignatureScheme.forLifetimes n 
 inductive Contents where
   | uninit (width : Nat)
   | initialized (layout : Layout)
+  | ownedPointer (allocation : Nat) (pointee : Layout)
   | unique (lifetime : Lft) (pointee : Layout)
   | callback (signature : CallbackScheme)
 
 def Contents.width : Contents → Nat
   | .uninit n => n
   | .initialized ty => ty.width
-  | .unique .. | .callback .. => 1
+  | .ownedPointer .. | .unique .. | .callback .. => 1
+
+/-- Pointees of the nested borrowed-pointer instructions in frozen borrow.v. -/
+inductive NestedPointer where
+  | owned (allocation : Nat) (layout : Layout)
+  | unique (lifetime : Lft) (layout : Layout)
+
+def NestedPointer.contents : NestedPointer → Contents
+  | .owned n ty => .ownedPointer n ty
+  | .unique κ ty => .unique κ ty
 
 def SignatureArgument.contents : FunctionArgument → Contents
   | .owned ty => .initialized ty
@@ -203,30 +214,37 @@ inductive Slot where
   | blockedBox (lifetime : Lft) (layout : Layout)
   | blockedUnique (blocker parent : Lft) (layout : Layout)
   | blockedShared (lifetime : Lft) (layout : Layout)
+  | uniqueNested (lifetime : Lft) (pointer : NestedPointer)
+  | sharedNested (lifetime : Lft) (pointer : NestedPointer)
+  | blockedNestedBox (lifetime : Lft) (pointer : NestedPointer)
   | function {n : Nat} (scheme : FunctionScheme n)
 
 /-- The layout of a slot. Only owning slots supply pointer freeability. -/
 def Slot.contents : Slot → Contents
   | .whole ty | .slice _ ty => ty
   | .value ty | .unique _ ty | .shared _ ty | .blockedBox _ ty | .blockedUnique _ _ ty | .blockedShared _ ty => .initialized ty
+  | .uniqueNested _ pointer | .sharedNested _ pointer | .blockedNestedBox _ pointer => pointer.contents
   | .function _ => .uninit 1
 
 def Slot.allocation : Slot → Nat
   | .whole ty => ty.width
   | .slice n _ => n
   | .value ty | .unique _ ty | .shared _ ty | .blockedBox _ ty | .blockedUnique _ _ ty | .blockedShared _ ty => ty.width
-  | .function _ => 1
+  | .uniqueNested .. | .sharedNested .. | .blockedNestedBox .. | .function _ => 1
 
 /-- Connect a one-cell value slot to the corresponding boxed contents. -/
 inductive Boxable : Slot → Contents → Prop where
   | layout (ty : Layout) (width : ty.width = 1) : Boxable (.value ty) (.initialized ty)
   | unique (κ : Lft) (ty : Layout) : Boxable (.unique κ ty) (.unique κ ty)
+  | ownedWhole (ty : Layout) : Boxable (.whole (.initialized ty)) (.ownedPointer ty.width ty)
+  | ownedSlice (allocation : Nat) (ty : Layout) :
+      Boxable (.slice allocation (.initialized ty)) (.ownedPointer allocation ty)
   | callback (scheme : CallbackScheme) :
       Boxable (.function scheme.2.embed) (.callback scheme)
 
 /-- Blocked entries cannot be selected by hasty extraction. -/
 def Slot.isHasty : Slot → Bool
-  | .blockedBox .. | .blockedUnique .. | .blockedShared .. => false
+  | .blockedBox .. | .blockedUnique .. | .blockedShared .. | .blockedNestedBox .. => false
   | _ => true
 
 /-- Product splitting and owned case require an owning pointer's freeability. -/
@@ -244,6 +262,8 @@ def Slot.unblock (κ : Lft) : Slot → Slot
     if intersectionKey blocker = intersectionKey κ then .unique parent ty else .blockedUnique blocker parent ty
   | .blockedShared κ' ty =>
     if intersectionKey κ' = intersectionKey κ then .shared κ' ty else .blockedShared κ' ty
+  | .blockedNestedBox κ' pointer =>
+    if intersectionKey κ' = intersectionKey κ then .whole pointer.contents else .blockedNestedBox κ' pointer
   | slot => slot
 
 /-- Supported Send entries for detached forks. The layout grammar contains
@@ -506,6 +526,7 @@ inductive ProductContext : Context → Context → Prop where
 inductive CopySlot : Slot → Prop where
   | value (ty : Layout) : CopySlot (.value ty)
   | shared (κ : Lft) (ty : Layout) : CopySlot (.shared κ ty)
+  | sharedNested (κ : Lft) (pointer : NestedPointer) : CopySlot (.sharedNested κ pointer)
 
 /-- Syntax-only inclusion of ordered type contexts. The rules preserve
 paths unless they compute the published field offsets of a product. -/
@@ -532,6 +553,11 @@ inductive ContextIncl (L : LocalCtx) (E : ExternalCtx) : Context → Context →
       ContextIncl L E [(p, .whole (.initialized ty))] [(p, .unique κ ty), (p, .blockedBox κ ty)]
   | share (p : Expr) (κ : Lft) (ty : Layout) (live : CallLifetime L κ E) :
       ContextIncl L E [(p, .unique κ ty)] [(p, .shared κ ty)]
+  | borrowNested (p : Expr) (κ : Lft) (pointer : NestedPointer) :
+      ContextIncl L E [(p, .whole pointer.contents)]
+        [(p, .uniqueNested κ pointer), (p, .blockedNestedBox κ pointer)]
+  | shareNested (p : Expr) (κ : Lft) (pointer : NestedPointer) (live : CallLifetime L κ E) :
+      ContextIncl L E [(p, .uniqueNested κ pointer)] [(p, .sharedNested κ pointer)]
   | reborrow (p : Expr) (ty : Layout) {short long : Lft} (incl : LifetimeInclusion L E short long) :
       ContextIncl L E [(p, .unique long ty)] [(p, .unique short ty), (p, .blockedUnique short long ty)]
 
@@ -565,6 +591,11 @@ def BorrowKind.slot (kind : BorrowKind) (κ : Lft) (ty : Layout) : Slot :=
   match kind with
   | .unique => .unique κ ty
   | .shared => .shared κ ty
+
+def BorrowKind.nestedSlot (kind : BorrowKind) (κ : Lft) (pointer : NestedPointer) : Slot :=
+  match kind with
+  | .unique => .uniqueNested κ pointer
+  | .shared => .sharedNested κ pointer
 
 /-- A borrowed branch uses the selected payload at offset one or retains
 the whole sum view. The remaining slots stay in their original order. -/
@@ -613,6 +644,19 @@ inductive Instruction (scope : List String) (L : LocalCtx) (E : ExternalCtx) :
   | deref {p slot ty srcIn srcOut} (value : Boxable slot ty) (bound : PathBound scope p)
       (read : ReadAccess L E srcIn ty srcOut) :
       Instruction scope L E [(p, srcIn)] (.read .na1 p) ⟨[(p, srcOut)], some slot⟩
+  /-- Frozen S-deref-bor-own. The input view is consumed. The final
+  continuation may still use any separately extracted shared copy. -/
+  | derefBorrowedOwner {p κ allocation ty} (kind : BorrowKind)
+      (bound : PathBound scope p) (live : CallLifetime L κ E) :
+      Instruction scope L E [(p, kind.nestedSlot κ (.owned allocation ty))] (.read .na1 p)
+        ⟨[], some (kind.slot κ ty)⟩
+  /-- Frozen S-deref-bor-bor. The inner pointer is unique, and the outer
+  lifetime must be included in the inner lifetime. -/
+  | derefBorrowedUnique {p outer inner ty} (kind : BorrowKind)
+      (bound : PathBound scope p) (live : CallLifetime L outer E)
+      (incl : LifetimeInclusion L E outer inner) :
+      Instruction scope L E [(p, kind.nestedSlot outer (.unique inner ty))] (.read .na1 p)
+        ⟨[], some (kind.slot outer ty)⟩
   | memcpy {dst src dstIn dstOut srcIn srcOut ty}
       (dstBound : PathBound scope dst) (srcBound : PathBound scope src)
       (write : WriteAccess L E dstIn ty dstOut) (read : ReadAccess L E srcIn ty srcOut) :
@@ -1070,7 +1114,7 @@ theorem Body.copyShared {ret returnL returnTy external current localCont scope T
 theorem Boxable.width_eq {slot : Slot} {ty : Contents} (value : Boxable slot ty) : ty.width = 1 := by
   cases value with
   | layout _ width => exact width
-  | unique | callback => rfl
+  | unique | ownedWhole | ownedSlice | callback => rfl
 
 theorem Boxable.hasty {slot : Slot} {ty : Contents} (value : Boxable slot ty) : slot.isHasty := by
   cases value <;> rfl
@@ -1185,9 +1229,14 @@ noncomputable def SignatureScheme.interp {n : Nat} (scheme : FunctionScheme n)
     (x : SignatureScheme.Parameter scheme) : FunctionParams GF n :=
   Signature.interp (SignatureScheme.instantiate scheme x)
 
+noncomputable def NestedPointer.interp : NestedPointer → PackedType GF
+  | .owned n ty => Shared.OwnedPointer.packedOwnPtr n ty.interp
+  | .unique κ ty => Shared.UniqueRef.packedUniqueRef κ ty.interp
+
 noncomputable def Contents.own : Contents → Ownership GF
   | .uninit n => uninitOwnership n
   | .initialized ty => ty.interp.own
+  | .ownedPointer n ty => Borrow.ownPtrOwnership n ty.width ty.interp.own
   | .unique κ ty => uniqOwnership κ ty.interp.own
   | .callback scheme => (CallbackScheme.interp (GF := GF) scheme).own
 
@@ -1198,11 +1247,14 @@ noncomputable def Slot.own : Slot → Ownership GF
   | .unique κ ty | .blockedUnique _ κ ty => uniqOwnership κ ty.interp.own
   | .shared κ ty | .blockedShared κ ty => (sharedRef κ ty.interp).own
   | .blockedBox _ ty => boxOwnership ty.width ty.interp.own
+  | .uniqueNested κ pointer => uniqOwnership κ pointer.contents.own
+  | .sharedNested κ pointer => (sharedRef κ pointer.interp).own
+  | .blockedNestedBox _ pointer => boxOwnership pointer.contents.width pointer.contents.own
   | .function scheme => functionOwnership scheme.interp
 
 noncomputable def Slot.entry (slot : Slot) (p : Expr) : TypeCtxEntry GF :=
   match slot with
-  | .blockedBox κ _ | .blockedUnique κ _ _ | .blockedShared κ _ => .blocked p κ slot.own
+  | .blockedBox κ _ | .blockedUnique κ _ _ | .blockedShared κ _ | .blockedNestedBox κ _ => .blocked p κ slot.own
   | _ => .hasty p slot.own
 
 noncomputable def Context.interp (env : Environment) (T : Context) : TypeCtx GF :=
