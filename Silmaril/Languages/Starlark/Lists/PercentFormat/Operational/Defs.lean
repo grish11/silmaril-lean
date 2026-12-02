@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Lists.PercentFormat.Defs
+public import Silmaril.Languages.Starlark.Binary64.Truncation.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Operational.Defs
 
 public section
@@ -9,13 +10,19 @@ namespace Silmaril.Languages.Starlark.Lists
 
 open Functions.Builtins (FormatPiece RendersFormat)
 
+inductive PercentIntegerOperands (conversion : UInt8) : Value → Except Error Int → Prop where
+  | integer (number : Int) : PercentIntegerOperands conversion (.scalar (.int number)) (.ok number)
+  | float {bits : UInt64} {out : Except Binary64.TruncationError Int} :
+      Binary64.TruncatesInt bits out →
+      PercentIntegerOperands conversion (.scalar (.float bits)) (out.mapError (percentTruncationError conversion))
+  | invalid {value : Value} :
+      (∀ number, value ≠ .scalar (.int number)) → (∀ bits, value ≠ .scalar (.float bits)) →
+      PercentIntegerOperands conversion value (.error (.percentIntegerType conversion value))
+
 inductive NumericPercents (conversion : UInt8) (value : Value) : Except Error FormatPiece → Prop where
-  | integer {base : Nat} {upper : Bool} {number : Int} :
-      percentIntegerStyle conversion = some (base, upper) → value = .scalar (.int number) →
-      NumericPercents conversion value (.ok (.bytes (percentIntegerText base upper number).toUTF8.data))
-  | badInteger {base : Nat} {upper : Bool} :
-      percentIntegerStyle conversion = some (base, upper) → (∀ number, value ≠ .scalar (.int number)) →
-      NumericPercents conversion value (.error (.percentIntegerType conversion value))
+  | converted {base : Nat} {upper : Bool} {out : Except Error Int} :
+      percentIntegerStyle conversion = some (base, upper) → PercentIntegerOperands conversion value out →
+      NumericPercents conversion value (out.map fun number => .bytes (percentIntegerText base upper number).toUTF8.data)
   | excluded : percentIntegerStyle conversion = none → percentExcludedConversion conversion = true →
       NumericPercents conversion value (.error (.percentUnsupported conversion))
   | unknown : percentIntegerStyle conversion = none → percentExcludedConversion conversion = false →

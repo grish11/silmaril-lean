@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Lists.PercentFormat.Operational.Defs
+import Silmaril.Languages.Starlark.Binary64.Truncation.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Thms
 import Silmaril.Proofs.Languages.Starlark.Lists.PercentFormat.Character
 
@@ -11,17 +12,34 @@ namespace Silmaril.Proofs.Languages.Starlark.Lists
 open Silmaril.Languages.Starlark.Lists
 open Silmaril.Languages.Starlark.Functions.Builtins
 
-private theorem numeric_eq {byte} {value : Value} {out} (ran : NumericPercents byte value out) :
-    percentNumeric byte value = out := by
+private theorem operand_eq {conversion} {value : Value} {out} (ran : PercentIntegerOperands conversion value out) :
+    percentIntegerOperand conversion value = out := by
   cases ran with
-  | integer style valueEq => simp [percentNumeric, style, valueEq]
-  | badInteger style noInt =>
+  | integer => rfl
+  | float truncated => simp [percentIntegerOperand, (Silmaril.Languages.Starlark.Binary64.truncatesInt_iff ..).mp truncated]
+  | invalid noInt noFloat =>
     cases value with
     | scalar scalar =>
       cases scalar with
       | int => exact (noInt _ rfl).elim
-      | _ => simp [percentNumeric, style]
-    | _ => simp [percentNumeric, style]
+      | float => exact (noFloat _ rfl).elim
+      | _ => rfl
+    | _ => rfl
+
+private theorem operand_run (conversion : UInt8) (value : Value) :
+    PercentIntegerOperands conversion value (percentIntegerOperand conversion value) := by
+  cases value with
+  | scalar scalar =>
+    cases scalar with
+    | int => exact .integer _
+    | float => exact .float ((Silmaril.Languages.Starlark.Binary64.truncatesInt_iff ..).mpr rfl)
+    | _ => exact .invalid (by intro _ h; cases h) (by intro _ h; cases h)
+  | _ => exact .invalid (by intro _ h; cases h) (by intro _ h; cases h)
+
+private theorem numeric_eq {byte} {value : Value} {out} (ran : NumericPercents byte value out) :
+    percentNumeric byte value = out := by
+  cases ran with
+  | converted style operand => simp [percentNumeric, style, operand_eq operand]
   | excluded style supported | unknown style supported => simp [percentNumeric, style, supported]
 
 private theorem numeric_run (byte : UInt8) (value : Value) :
@@ -32,12 +50,9 @@ private theorem numeric_run (byte : UInt8) (value : Value) :
     · exact numeric_eq (.unknown style excluded) ▸ NumericPercents.unknown style excluded
     · exact numeric_eq (.excluded style excluded) ▸ NumericPercents.excluded style excluded
   | some kind =>
-    obtain ⟨base, upper⟩ := kind
-    by_cases integer : ∃ number, value = .scalar (.int number)
-    · obtain ⟨_, rfl⟩ := integer
-      exact numeric_eq (.integer style rfl) ▸ NumericPercents.integer style rfl
-    · have rejected : ∀ number, value ≠ .scalar (.int number) := fun number h => integer ⟨number, h⟩
-      exact numeric_eq (.badInteger style rejected) ▸ NumericPercents.badInteger style rejected
+    obtain ⟨_, _⟩ := kind
+    have ran := NumericPercents.converted style (operand_run byte value)
+    exact numeric_eq ran ▸ ran
 
 private theorem converts_eq {byte} {value : Value} {out} (ran : PercentConverts value byte out) :
     percentConversion byte value = out := by

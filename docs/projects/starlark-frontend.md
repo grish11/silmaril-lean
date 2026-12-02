@@ -1332,7 +1332,8 @@ operand supplies a tuple's fields, a single value, or a dictionary for
 pinned Go's named forms. Interpolation starts after both operands run,
 reads their reached store, and preserves raw bytes where the conversion
 copies them. The `%c` field supports Go’s integer code-point and
-single-decoding-unit string rules. Ordinary numeric modulo uses its existing rules. String
+single-decoding-unit string rules. The integer fields truncate
+finite binary64 operands toward zero. Ordinary numeric modulo uses its existing rules. String
 `%=` is outside this slice.
 [Admitted conversions, priority and proof](starlark-builtins.md#string-percent-formatting) · [Same-source controls](../../Silmaril/Languages/Starlark/Frontend/Module/PercentFormatChecks.lean)
 
