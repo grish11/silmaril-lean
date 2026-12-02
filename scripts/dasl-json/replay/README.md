@@ -1,5 +1,8 @@
 # Replay DASL JSON and NDJSON measurements
 
+See the [measured results](RESULTS.md) for the pinned captures, matched MiB
+profiles, and guarded Clang ladder.
+
 Run from the repository root on Linux with the checkout's `lean-toolchain`
 and `lake-manifest.json`, Python 3.11 or later, GNU `time`, and GNU `timeout`.
 The importer tested in the original run landed at
@@ -52,6 +55,12 @@ The process measurements include startup and peak RSS. The budget options
 keep stock heartbeat and recursion limits, use one Lean worker, and bound
 wall time and memory. Compare timings using the recorded source fingerprints
 and observation phases.
+
+Add `--profile` to record Lean's cumulative timings in `ingest-kernel-build.log`.
+The DASL entries cover reading, scanning and planning, and declaration
+emission. Lean reports exclusive times, so `type checking` is separate from
+emission, and `.olean serialization` is separate from both. The generated
+dataset declares noncomputable data and has no native compilation phase.
 
 ## Native Clang AST ladder
 

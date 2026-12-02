@@ -391,15 +391,59 @@ general initializer and cyclic matcher provide both source selections,
 the observed public byte and the complete growing relation at the
 endpoint, including the original caller and pending fork.
 
-The remaining adequacy conversion is at the projected tree's
-`OperationsFor` boundary. Ordinary selections must transport the
-cyclic frames across the actual peer effect and append, and the caller
-adapter must renew every cyclic frame on each non-callee selection,
-including cleanup with omitted source selections. The active callee
-case already supplies the required real source selection, strict
-ordinary frames, and relaxed cyclic frames. The existing
-`MultiLoop.adequacy_for` continues to use the all-strict relation for
-its finite and fair-round results. The relational initialization and
-selected cyclic closure cover the original physical pools.
+The initializer and selected cyclic closure establish the relational
+interface on the original physical pools. The next section extends it
+to all selected indices and derives adequacy.
 
 [Relational cyclic frame theorem header](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Fork/Family/Spin/Tree/MultiLoop/Relational/Thms.lean)
+
+## Shared-writer adequacy on the original growing pools
+
+`Tree.match_peer_effect` exposes the checked effect of a non-caller tree
+selection. A prefix or settled peer step uses the existing step inversion,
+with a state-preserving reduction or a paired write inside its ordinary
+footprint. A birth leaves both states fixed, splits the selected
+footprint, and consumes one birth. `MultiLoop.Relational.match_noncyclic`
+lifts these steps from the parked view to the original pools. Every old
+cyclic index survives, with its code, permits, public byte and borrow tree.
+These steps preserve physical pool length plus the remaining birth count.
+
+`Graph.SharedWriters.caller_moves` lifts the existing CPS scope and
+activation proofs to the selected physical caller. Entry, scope
+open/retag/close, activation, local free/publication and return provide
+exact framing at admitted separated places. In particular the end-call
+proof uses the per-side unprotected borrow-tree witness from the stable
+permit. Active callee steps expose the existing paired overwrite
+effect. A certified store can continue directly into a certified case;
+the bind discards the store's poison result. The checked residual
+certificate and no-fork replay follow the same physical expressions.
+`MultiLoop.Relational.after_caller` keeps the exact frames of ordinary
+peers and renews the cyclic frames while retaining their physical
+indices. The caller adapter carries a physical rank decrease on any
+omitted source selection.
+
+`Graph.SharedWriters.literal_adequacy` derives the initial relation
+from the aliased literal `InitCall`. Every selected target index is
+handled by `MultiLoop.Relational.ranked_step`. The existing ranked
+finite-prefix and fair-round reblocking proofs use that step, physical
+source safety and physical active-slot coverage. The theorem gives
+physical target safety, matching returns at the caller and descendant
+indices, and fair transfer for each supplied fair target run. Cyclic
+scripts can overlap the active callee's admitted public one-byte stores
+under stable fixed-tree permits. Peer footprints remain pairwise
+block-disjoint, and ordinary peer frames retain callee separation.
+The CPS scopes, callee bodies, loop scripts and finite fork plans remain
+certified as before.
+
+`shared_writer_scheduler_client` uses the theorem on the two schedules
+from the shared-writer example. The finite path sees the callee's
+`0`, takes the exit arm, and observes the caller and fresh child
+returns while the cyclic slot remains live. The other path physically
+loads the peer's `1`, takes the recursive arm, and supplies an infinite
+fair target run. The theorem produces its fair source run from
+`Finite.Safe` on the original source pool.
+
+[Shared-writer adequacy theorem](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Readers/Loop/Scoped/Protected/CPS/Growing/Graph/SharedWriters/Thms.lean)
+
+The frozen contextual theorem and the scalar continuation extension are
+compared in the [Example 18 contextual boundary note](pldi25-example18-context-boundary.md).

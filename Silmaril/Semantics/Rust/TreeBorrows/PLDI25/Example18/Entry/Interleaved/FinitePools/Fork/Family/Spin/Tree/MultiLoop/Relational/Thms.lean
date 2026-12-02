@@ -5,6 +5,8 @@ public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interle
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.MultiLoop.Relational.Frames
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.MultiLoop.Relational.Init
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.MultiLoop.Relational.Caller
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.MultiLoop.Relational.Peer
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.MultiLoop.Relational.Adequacy
 
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.MultiLoop.Relational
@@ -16,6 +18,7 @@ open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Fini
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.MultiLoop (Layout Site Cycling Tables)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler (Model Slot)
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Adapter (physicalRank)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer (Keeps)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall (overwrite)
 
@@ -155,5 +158,62 @@ theorem match_cyclic {m : Model} {loops : Layout} {fs : List Footprint} {plans :
         Related m loops (Spin.Tree.CallerFrames m phase admit) fs plans t' s' ∧
         KeepsOthers fs (j + 1) t s t' s' :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.MultiLoop.Relational.match_cyclic tables found policy caller admitted before actual
+
+/-- Invert a noncyclic peer selection, including a fork, on the original
+pools. The checked effect preserves every cyclic byte and borrow tree. -/
+theorem match_noncyclic {m : Model} {loops : Layout} {fs : List Footprint} {plans : Spin.Tree.Plans}
+    {framedRel : List Footprint → Pool → Pool → Prop}
+    {t s t' : Pool} {j : Nat} {spawned : List Source.Expr}
+    (transport : Spin.Entry.FrameTransport m framedRel) (policy : Footprints m loops fs)
+    (before : Related m loops framedRel fs plans t s) (visible : loops.at j = none)
+    (actual : Fork.Step m.targetProgram t (j + 1) spawned t') :
+    ∃ sourceSpawned fs' plans' s', Fork.Step m.sourceProgram s (j + 1) sourceSpawned s' ∧
+      Footprints m loops fs' ∧ Related m loops framedRel fs' plans' t' s' ∧
+      Spin.Tree.PeerChange m j fs plans t.state s.state fs' plans' t'.state s'.state ∧
+      t'.threads.length + Spin.Tree.remaining plans' = t.threads.length + Spin.Tree.remaining plans :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.MultiLoop.Relational.match_noncyclic transport policy before visible actual
+
+/-- Lift exact ordinary keeps and the checked caller effect to the full
+growing relation. Only cyclic footprints gain related new bytes. -/
+theorem after_caller {m : Model} {loops : Layout} {fs : List Footprint} {plans : Spin.Tree.Plans}
+    {phase : Slot → Slot → Prop} {admit : Sparse.Place → Prop} {t s t' s' : Pool} {n : Nat}
+    (policy : Footprints m loops fs)
+    (admitted : ∀ {j loop}, loops.at j = some loop → ∀ p ∈ loop.footprint, admit p)
+    (before : Related m loops (Spin.Tree.CallerFrames m phase admit) fs plans t s)
+    (actual : Fork.Step m.targetProgram t 0 [] t')
+    (source : Fork.Finite.Steps m.sourceProgram s (List.replicate n 0) s')
+    (length : s'.threads.length = s.threads.length)
+    (position : Spin.Tree.Caller.At phase t' s')
+    (effect : CallerEffect m admit t.state s.state t'.state s'.state) :
+    Related m loops (Spin.Tree.CallerFrames m phase admit) fs plans t' s' ∧
+      t'.threads.length = t.threads.length :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.MultiLoop.Relational.after_caller policy admitted before actual source length position effect
+
+/-- Match every physical selected index using the separate caller, cyclic and ordinary clauses. -/
+theorem ranked_step {m : Model} {loops : Layout} {fs : List Footprint} {plans : Spin.Tree.Plans}
+    {phase : Slot → Slot → Prop} {admit : Sparse.Place → Prop} {t s t' : Pool} {i : Nat} {spawned : List Source.Expr}
+    (caller : Spin.Tree.Caller m phase admit) (move : CallerMoves m phase admit)
+    (overwrite : CallerOverwrite m phase admit)
+    (admitted : ∀ {j loop}, loops.at j = some loop → ∀ p ∈ loop.footprint, admit p)
+    (tables : Tables m loops) (policy : Footprints m loops fs)
+    (before : Related m loops (Spin.Tree.CallerFrames m phase admit) fs plans t s)
+    (safe : Fork.Finite.Safe m.sourceProgram s) (actual : Fork.Step m.targetProgram t i spawned t') :
+    ∃ n fs' plans' s', Fork.Finite.Steps m.sourceProgram s (List.replicate n i) s' ∧
+      Footprints m loops fs' ∧ Related m loops (Spin.Tree.CallerFrames m phase admit) fs' plans' t' s' ∧
+      t'.threads.length + Spin.Tree.remaining plans' = t.threads.length + Spin.Tree.remaining plans ∧
+      (n = 0 → spawned = [] ∧ physicalRank t' i < physicalRank t i) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.MultiLoop.Relational.ranked_step caller move overwrite admitted tables policy before safe actual
+
+/-- Apply the existing ranked finite and fair-round scheduler to the closed relational pools. -/
+theorem adequacy_for {m : Model} {loops : Layout} {fs : List Footprint} {plans : Spin.Tree.Plans}
+    {phase : Slot → Slot → Prop} {admit : Sparse.Place → Prop} {t s : Pool}
+    (caller : Spin.Tree.Caller m phase admit) (move : CallerMoves m phase admit)
+    (overwrite : CallerOverwrite m phase admit)
+    (admitted : ∀ {j loop}, loops.at j = some loop → ∀ p ∈ loop.footprint, admit p)
+    (tables : Tables m loops) (policy : Footprints m loops fs)
+    (related : Related m loops (Spin.Tree.CallerFrames m phase admit) fs plans t s)
+    (safe : Fork.Finite.Safe m.sourceProgram s) :
+    Adequacy m loops (Spin.Tree.CallerFrames m phase admit) plans t s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.MultiLoop.Relational.adequacy_for caller move overwrite admitted tables policy related safe
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.MultiLoop.Relational

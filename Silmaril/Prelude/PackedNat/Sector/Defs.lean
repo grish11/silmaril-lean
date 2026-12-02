@@ -18,6 +18,10 @@ The chunk conversions are named `Blake3Page.toPacked` and `Blake3Page.ofPacked`,
 `Blake3Page.setByte` and `Blake3Page.ofNatWrap`.
 | `ChunkPage` (four chunks) | `Packed32768` | `join (join c0 c1) (join c2 c3)` |
 
+`Packed8192.toSectors` / `ofSectors` give the same 1024-byte split without the page structure:
+the low sector is `val &&& mask 4096`, and the high sector is `val >>> 4096`, with no mask
+because the bound already applies.
+
 `ofPacked` is the inverse in each case (`split`, `low`, `high`). Byte `i` and byte updates agree
 (`getByte_toPacked`, `toPacked_setByte`), and chunk `q` of a page is lane `q` of width `8192`
 of its packed value (`ChunkPage.chunk_toPacked`). Theorems are in
@@ -48,6 +52,15 @@ def Blake3Page.toPacked (c : Blake3Page) : Packed8192 :=
 /-- The chunk of a `Packed8192`: the low and high 4096 bits as its two sectors. -/
 def Blake3Page.ofPacked (x : Packed8192) : Blake3Page :=
   ⟨Sector.ofPacked (PackedNat.low 4096 4096 x), Sector.ofPacked (PackedNat.high 4096 4096 x)⟩
+
+/-- Split a 1024-byte number into its two 512-byte sectors, low first. The low sector is
+`val &&& mask 4096` and the high sector is `val >>> 4096`, a constant shift with no mask: the
+bound `val < 2 ^ 8192` already keeps it below `2 ^ 4096`. -/
+def Packed8192.toSectors (x : Packed8192) : Sector × Sector :=
+  (Sector.ofPacked (PackedNat.low 4096 4096 x), Sector.ofPacked (PackedNat.high 4096 4096 x))
+
+/-- Concatenate two sectors, `lo` in bytes `0 … 511`: `lo.val ||| hi.val <<< 4096`. -/
+def Packed8192.ofSectors (lo hi : Sector) : Packed8192 := PackedNat.join lo.toPacked hi.toPacked
 
 /-- The page's 4096 bytes as one `Packed32768`, chunk `q` in bits `[8192 q, 8192 q + 8192)`. -/
 def ChunkPage.toPacked (p : ChunkPage) : Packed32768 :=

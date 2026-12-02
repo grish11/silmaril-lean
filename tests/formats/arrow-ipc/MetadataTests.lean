@@ -18,6 +18,7 @@ import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Tests
 import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Lz4.Tests
 import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Zstd.Tests
 import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Lz4.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Zstd.Writer.Tests
 import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Delta.Tests
 import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Replacement.Tests
 import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Replacement.Writer.Tests
@@ -47,6 +48,7 @@ import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Values.Tests
 import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Values.Lz4.Tests
 import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Values.Zstd.Tests
 import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Values.Lz4.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Values.Zstd.Writer.Tests
 import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Values.Delta.Tests
 import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Values.Delta.Writer.Tests
 import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Values.Writer.Tests
@@ -492,6 +494,7 @@ public def main (args : List String) : IO Unit := do
   Dictionary.Stream.Mixed.Values.Lz4.Tests.run
   Dictionary.Stream.Mixed.Values.Zstd.Tests.run
   Dictionary.Stream.Mixed.Values.Lz4.Writer.Tests.run streamDirectory
+  Dictionary.Stream.Mixed.Values.Zstd.Writer.Tests.run streamDirectory
   Dictionary.Stream.Mixed.Values.Delta.Tests.run
   Dictionary.Stream.Mixed.Values.Replacement.Tests.run
   Dictionary.Stream.Mixed.Values.Replacement.Writer.Tests.run streamDirectory
@@ -521,6 +524,7 @@ public def main (args : List String) : IO Unit := do
   Dictionary.File.Mixed.Values.Lz4.Tests.run
   Dictionary.File.Mixed.Values.Zstd.Tests.run
   Dictionary.File.Mixed.Values.Lz4.Writer.Tests.run fileDirectory
+  Dictionary.File.Mixed.Values.Zstd.Writer.Tests.run fileDirectory
   Dictionary.File.Mixed.Values.Delta.Tests.run
   Dictionary.File.Mixed.Values.Delta.Writer.Tests.run fileDirectory
   Dictionary.File.Mixed.Values.Writer.Tests.run fileDirectory
