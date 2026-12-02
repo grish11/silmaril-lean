@@ -154,6 +154,18 @@ private def lowerBuiltin (site : Site) (name : Name) (args : List (Term signatur
   | .symbol .infix "\\union", [l, r] =>
     if enabled : fragment = .collections then pure (.setUnion enabled l r)
     else fail site (.unsupportedBuiltin (.builtin name))
+  | .symbol .infix "\\intersect", [l, r] =>
+    if enabled : fragment = .collections then pure (.setInter enabled l r)
+    else fail site (.unsupportedBuiltin (.builtin name))
+  | .symbol .infix "\\", [l, r] =>
+    if enabled : fragment = .collections then pure (.setDiff enabled l r)
+    else fail site (.unsupportedBuiltin (.builtin name))
+  | .symbol .infix "\\subseteq", [l, r] =>
+    if enabled : fragment = .collections then pure (.subsetEq enabled l r)
+    else fail site (.unsupportedBuiltin (.builtin name))
+  | .symbol .prefix "SUBSET", [operand] =>
+    if enabled : fragment = .collections then pure (.powerset enabled operand)
+    else fail site (.unsupportedBuiltin (.builtin name))
   | .symbol .prefix "UNION", [operand] =>
     if enabled : fragment = .collections then pure (.sUnion enabled operand)
     else fail site (.unsupportedBuiltin (.builtin name))
