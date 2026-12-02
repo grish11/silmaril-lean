@@ -76,10 +76,10 @@ private theorem prepared_argument_eval (argument : PreparedArgument layout) :
   funext heap
   cases argument with
   | name read => cases read <;> rfl
-  | text _ => rfl
+  | text _ | atom _ => rfl
   | nullaryCall callee =>
     cases h : callee.evalIn globals heap frame <;>
-      simp [PreparedArgument.operand, Operand.evalWith, PreparedArgument.evalWith, evalPreparedCall,
+      simp [PreparedArgument.operand, Operand.evalWith, PreparedArgument.evalWith, evalPreparedCall, evalPreparedWith,
         prepareCall, prepareArguments, readHeap, Preparation.ordinary, h, withHeap]
 
 private theorem prepared_arguments_eval (arguments : List (PreparedArgument layout)) :
@@ -99,7 +99,7 @@ theorem eval_prepared_call (callee : NameRead layout) (arguments : List (Prepare
   have read : callee.operand.evalWith Preparation.ordinary globals frame =
       readHeap Preparation.ordinary (callee.evalIn globals · frame) :=
     funext fun _ => name_read_eval callee
-  simp only [evalPreparedCall, evalCallIn, evalCallWith]
+  simp only [evalPreparedCall, evalPreparedWith, evalCallIn, evalCallWith]
   rw [read, prepared_arguments_eval]
   generalize prepareCall (readHeap Preparation.ordinary (callee.evalIn globals · frame))
     (prepareArguments (PreparedArgument.evalWith Preparation.ordinary globals frame) arguments) heap = inputs
@@ -363,7 +363,7 @@ private theorem rejected_rule (native : callee.nativeCallable? = none)
     simp [Dispatch.dispatch] at rejected
     subst failure
     exact .linkedInstanceData instanceValue dictionary
-  | linkedClass _ | stockObjectClass | stockTypeClass | assertEqualHelper | assertIsHelper | assertTrueHelper | assertFalseHelper | assertFailHelper | stockHasattr | stockIsinstance | stockStrClass | stockBoolClass | stockListClass | stockDictClass | stockSetClass | assertInHelper | assertNotInHelper | stockIterator _ | boundIteratorNext _ | boundDictionary _ _ | assertRaisesHelper _ => simp [Value.nativeCallable?] at native
+  | linkedClass _ | stockObjectClass | stockTypeClass | assertEqualHelper | assertIsHelper | assertTrueHelper | assertFalseHelper | assertFailHelper | stockHasattr | stockIsinstance | stockBuiltin _ | stockStrClass | stockBoolClass | stockListClass | stockDictClass | stockSetClass | assertInHelper | assertNotInHelper | stockIterator _ | boundIteratorNext _ | boundDictionary _ _ | assertRaisesHelper _ => simp [Value.nativeCallable?] at native
   | linkedInstance _ | boundMethod _ => simp [Value.nativeCallable?] at native
   | stockObject identity =>
     simp [Dispatch.dispatch] at rejected

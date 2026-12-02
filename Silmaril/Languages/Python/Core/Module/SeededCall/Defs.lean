@@ -71,6 +71,7 @@ inductive Builtin where
   | set
   | tuple
   | isinstance
+  | issubclass
   | str
   | hasattr
   | buildClass

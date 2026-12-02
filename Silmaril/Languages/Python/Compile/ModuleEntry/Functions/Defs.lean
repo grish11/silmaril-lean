@@ -2042,6 +2042,11 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
       let tail ← lowerPlan tree index rest receivers
       return ⟨.itemMutation operation.val :: tail.val, .itemMutation operation.property tail.property⟩
     else if let some ⟨(target, name, arguments), site⟩ := callSite? statement then
+      -- Checked class probes consume the prepared tuple leaves at the
+      -- assertion site. The ordinary flat call cannot represent that tuple.
+      if let some checked := TextAssertion.check tree.scope statement then
+        let tail ← lowerPlan tree index rest receivers
+        return ⟨.textAssertion checked.val :: tail.val, .textAssertion checked.property tail.property⟩
       let destination ← lowerDestination tree.scope target
       let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
       if let some test := TupleIdentity.checkArgument tree.scope arguments then

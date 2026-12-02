@@ -275,6 +275,10 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .helper .assertNotIn => some .assertNotInHelper
   | .builtin .hasattr => some .stockHasattr
   | .builtin .isinstance => some .stockIsinstance
+  | .builtin .issubclass => some (.stockBuiltin .issubclass)
+  | .builtin .int => some (.stockBuiltin .int)
+  | .builtin .float => some (.stockBuiltin .float)
+  | .builtin .tuple => some (.stockBuiltin .tuple)
   | .builtin .str => some .stockStrClass
   | .builtin .bool => some .stockBoolClass
   | .builtin .list => some .stockListClass
@@ -282,6 +286,12 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .builtin .set => some .stockSetClass
   | .builtin (.iterator operation) => some (.stockIterator operation)
   | .helper _ | .builtin _ | .listObject _ => none
+
+def classTestBuiltin : Core.Closure.StockBuiltin → Core.Module.SeededCall.Builtin
+  | .int => .int
+  | .float => .float
+  | .tuple => .tuple
+  | .issubclass => .issubclass
 
 def seededValue : Core.Closure.Value → Value
   | .int value => .int value
@@ -325,6 +335,7 @@ def seededValue : Core.Closure.Value → Value
   | .assertNotInHelper => .helper .assertNotIn
   | .stockHasattr => .builtin .hasattr
   | .stockIsinstance => .builtin .isinstance
+  | .stockBuiltin builtin => .builtin (classTestBuiltin builtin)
   | .stockStrClass => .builtin .str
   | .stockBoolClass => .builtin .bool
   | .stockIterator operation => .builtin (.iterator operation)
@@ -643,6 +654,7 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok .stockTypeClass) | .finished heap (.ok .stockHasattr) | .finished heap (.ok .stockIsinstance)
   | .finished heap (.ok .assertFalseHelper) | .finished heap (.ok .assertFailHelper)
   | .finished heap (.ok (.linkedClass _)) | .finished heap (.ok (.linkedInstance _))
+  | .finished heap (.ok (.stockBuiltin _))
   | .finished heap (.ok (.stockIterator _)) | .finished heap (.ok (.tupleIterator _))
   | .finished heap (.ok (.tupleIteratorData _)) | .finished heap (.ok (.boundIteratorNext _))
   | .finished heap (.ok (.boundDictionary ..)) | .finished heap (.ok (.assertRaisesHelper _))

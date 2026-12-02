@@ -1488,9 +1488,27 @@ The stock `isinstance` path for a linked instance uses the live instance
 and class witnesses. It follows earlier linked base identities to the end
 of the chain and tests class identity, including the runtime class itself.
 A validated linked instance also matches stock `object`. The checked
-linked classinfo profile includes scalar non-type errors. Tuple and union
-classinfo are outside this path. The existing seeded numeric cases use
-their own projections.
+linked classinfo profile includes scalar non-type errors. The existing
+seeded numeric cases use their own projections.
+
+A module assertion can call the exact stock `isinstance` or `issubclass`
+with one subject and one classinfo argument. The classinfo may be a scalar
+leaf or a tuple display nested to the checked depth. The runner saves the
+live callee, reads the subject, and prepares all leaves in source order.
+Named nullary operand calls use ordinary immediate dispatch and retain any
+reached allocations. After preparation, classinfo scanning stops at the
+first match or error. An empty tuple is false, even for a non-class
+`issubclass` subject. The reached failing leaf checks the exact argument
+error. The ordinary and Finite runners share this preparation and use the
+same stock class relation and linked-instance ancestry.
+
+Unchanged `testisinstance2.py` and `testissubclass2.py` complete with supplied
+stock bindings in either placement. Each fixed run reaches the missing
+probe name. The custom metaclass declarations in `testisinstance1.py` and
+`testissubclass1.py` remain a separate boundary. Arbitrary tuple values as
+classinfo, unions, custom class hooks, and tuple delivery to a shadowing
+callable are outside the checked profile. Run the differential with
+`python3.13 -I scripts/check-python-stock-classinfo.py --upstream /path/to/pinned/rigorous`.
 
 The byte-exact `class-bases-scope.py` completes with explicit stock
 `__build_class__`, module `__name__`, stock `isinstance` and `NameError`, and
