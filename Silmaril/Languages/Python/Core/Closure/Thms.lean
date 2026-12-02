@@ -14,6 +14,17 @@ theorem floatOfBool_bits (value : Bool) :
 theorem invokeStockFloat_bool (value : Bool) :
     invokeStockFloat some [.bool value] = .ok (.float64 (floatOfBool value)) := rfl
 
+theorem invokeStockEval_integer {source : Core.Text} {value : Nat}
+    (checked : Core.EvalText.check source = some (.integer value)) :
+    invokeStockEval some [.text source] = .ok (.int (Int.ofNat value)) := by
+  simp [invokeStockEval, checked]
+
+theorem invokeStockEval_invalid {source text : Core.Text} {offset : Nat}
+    (checked : Core.EvalText.check source = some (.invalidSemicolon text offset)) :
+    invokeStockEval some [.text source] =
+      .error (.defined (.raisedInstance (.invalidEvalSyntax text offset))) := by
+  simp [invokeStockEval, checked]
+
 /-- For a positive divisor, this interval uniquely specifies the floor quotient
 and the remainder, regardless of the numerator's sign. -/
 theorem intDivMod_pos {numerator divisor quotient remainder : Int} (positive : 0 < divisor) :

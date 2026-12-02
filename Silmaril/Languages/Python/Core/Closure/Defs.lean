@@ -5,6 +5,7 @@ public import Silmaril.Languages.Python.Core.Module.Dictionary.Defs
 public import Silmaril.Languages.Python.Core.Module.ListObject.Defs
 public import Silmaril.Languages.Python.Core.Module.StockSet.Defs
 public import Silmaril.Languages.Python.Core.Text.Defs
+public import Silmaril.Languages.Python.Core.EvalText.Defs
 
 /-! # Slot and cell interfaces for lowered Python closures -/
 
@@ -78,6 +79,7 @@ inductive ExceptionClass where
   | zeroDivisionError
   | overflowError
   | runtimeError
+  | syntaxError
   | stopIteration
   deriving DecidableEq, Repr
 
@@ -106,6 +108,7 @@ inductive StockBuiltin where
   | tuple
   | issubclass
   | len
+  | eval
   deriving DecidableEq, Repr
 
 /-- Exact stock exception payloads for the checked raise forms. -/
@@ -113,6 +116,9 @@ inductive ExceptionInstance where
   | empty (kind : ExceptionClass)
   | text (message : Core.Text)
   | message (kind : ExceptionClass) (value : Core.Text)
+  /-- Invalid syntax in eval's single-line text. Filename is <string>,
+  line and end line are 1, and the end offset is one past the semicolon. -/
+  | invalidEvalSyntax (text : Core.Text) (offset : Nat)
   /-- An AssertionError whose sole argument is a pair of exact strings. -/
   | assertionTextPair (left right : Core.Text)
   /-- The pinned truth helper retains the live dictionary as its sole argument. -/
@@ -133,6 +139,7 @@ def ExceptionInstance.classify : ExceptionInstance → ExceptionClass
   | .empty kind => kind
   | .text _ => .exception
   | .message kind _ => kind
+  | .invalidEvalSyntax .. => .syntaxError
   | .assertionTextPair .. | .assertionDictionary .. | .assertionBooleanPair .. | .assertionNumericPair ..
   | .assertionListPair .. | .assertionStockClassPair .. | .assertionSetPair .. | .assertionDictionaryPair .. =>
     .assertionError
@@ -143,6 +150,7 @@ string argument. KeyError and tuple arguments require Python repr. -/
 def ExceptionInstance.stockStr? : ExceptionInstance → Option Core.Text
   | .empty _ | .unchainedStopIteration _ => some (Core.Text.ofString "")
   | .text payload => some payload
+  | .invalidEvalSyntax .. => some (Core.Text.ofString "invalid syntax (<string>, line 1)")
   | .message .keyError _ | .assertionTextPair .. | .assertionDictionary ..
   | .assertionBooleanPair .. | .assertionNumericPair .. | .assertionListPair .. | .assertionStockClassPair .. | .assertionSetPair .. | .assertionDictionaryPair .. => none
   | .message _ payload => some payload
@@ -1001,6 +1009,29 @@ def invokeAssertIsNot : List Value → Except Failure Value
   | [.int _, .bool _] | [.bool _, .int _] => .ok .none
   | _ => .error .unsupportedPreparedCall
 
+/-- Evaluate one already-prepared input in the closed text profile. The
+admitted text has no namespace reads or writes. -/
+def invokeStockEval {Input : Type} (project : Input → Option Value)
+    (arguments : List Input) : Except Failure Value :=
+  let typeError (message : String) := Failure.defined
+    (.raisedInstance (.message .typeError (Core.Text.ofString message)))
+  match arguments with
+  | [] => .error (typeError "eval() takes at least 1 positional argument (0 given)")
+  | [source] =>
+    match project source with
+    | some (.text text) =>
+      match Core.EvalText.check text with
+      | some (.integer value) => .ok (.int (Int.ofNat value))
+      | some (.invalidSemicolon line offset) => .error (.defined (.raisedInstance (.invalidEvalSyntax line offset)))
+      | none => .error .unsupportedPreparedCall
+    | some (.int _) | some (.bool _) | some (.float64 _) | some .none =>
+      .error (typeError "eval() arg 1 must be a string, bytes or code object")
+    | _ => .error .unsupportedPreparedCall
+  | _ =>
+    if arguments.length > 3 then
+      .error (typeError s!"eval() takes at most 3 arguments ({arguments.length} given)")
+    else .error .unsupportedPreparedCall
+
 /-- Native callable operations that read the heap without changing it. -/
 def NativeCallable.invokePure (heap : Heap) (arguments : List Value) : NativeCallable → Except Failure Value
   | .stockType => invokeStockType heap some arguments
@@ -1038,6 +1069,7 @@ def NativeCallable.invokePure (heap : Heap) (arguments : List Value) : NativeCal
     | [key, .dictionary object] => assertDictionaryMembership heap false key object
     | _ => .error .unsupportedPreparedCall
   | .stockBuiltin .float => invokeStockFloat some arguments
+  | .stockBuiltin .eval => invokeStockEval some arguments
   | .stockObject | .stockIsinstance | .stockBuiltin _ | .stockList | .stockDict | .stockSet | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaises _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ => .error .unsupportedPreparedCall
 
 def Value.truth (value : Value) (heap : Heap) : Bool :=
