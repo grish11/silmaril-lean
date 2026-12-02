@@ -8,6 +8,64 @@ namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee
 
 open OpenCall (Program ResultRel ScalarRel PreservesCaller seq callExpr)
 
+/-- The callee body heads present exactly the post-entry leaf reductions. -/
+theorem prim_iff {program : Program} {s s' : Sparse.State} {e : Source.Expr} {next : Thread} :
+    Activation.Step program s e next s' ↔
+      ∃ e', Source.PrimStep (BodyHead program) e s e' s' [] ∧ next = asThread e' :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.prim_iff
+
+/-- Admitted bodies reduce at each non-result using their checked world. -/
+theorem body_progress {program : Program} {allowed : Sparse.Place → Prop}
+    {scalarRel : ScalarRel} {resultRel : ResultRel} {view : HeapletView} {owners : CallMap}
+    {call : CallId} {tag : Tag} {cell loc : Location} {phase : Permission}
+    {eT eS : Source.Expr} {t s : Sparse.State}
+    (related : Body allowed scalarRel resultRel eT eS)
+    (world : World allowed scalarRel view owners call tag cell loc phase t s)
+    (running : eT.toResult = none) :
+    ∃ e' t', Source.PrimStep (BodyHead program) eT t e' t' [] :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.body_progress related world running
+
+/-- At a target result, the admitted source completes without changing state. -/
+theorem body_finish {program : Program} {allowed : Sparse.Place → Prop}
+    {scalarRel : ScalarRel} {resultRel : ResultRel} {eT eS : Source.Expr} {s : Sparse.State}
+    {rt : Source.Result}
+    (related : Body allowed scalarRel resultRel eT eS) (returns : eT.toResult = some rt) :
+    ∃ n rs, Source.Steps (BodyHead program) n eS s rs.toExpr s ∧ resultRel rt rs :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.body_finish related returns
+
+/-- Match an actual admitted body step and retain the caller frame with a decreasing rank. -/
+theorem body_match_ranked {programT programS : Program} {allowed : Sparse.Place → Prop}
+    {scalarRel : ScalarRel} {resultRel : ResultRel} {view : HeapletView} {owners : CallMap}
+    {call : CallId} {tag : Tag} {cell loc : Location} {phase : Permission}
+    {eT eS e' : Source.Expr} {t s t' : Sparse.State}
+    (related : Body allowed scalarRel resultRel eT eS)
+    (world : World allowed scalarRel view owners call tag cell loc phase t s)
+    (step : Source.PrimStep (BodyHead programT) eT t e' t' []) :
+    ∃ n peer s', Source.Steps (BodyHead programS) n eS s peer s' ∧
+      Body allowed scalarRel resultRel e' peer ∧
+      World allowed scalarRel view owners call tag cell loc phase t' s' ∧
+      PreservesCaller view owners loc t s t' s' ∧ exprRank e' < exprRank eT :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.body_match_ranked related world step
+
+/-- The identity state change retains the caller frame. -/
+theorem keep_pure (view : HeapletView) (owners : CallMap) (loc : Location)
+    (t s : Sparse.State) : PreservesCaller view owners loc t s t s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.keep_pure view owners loc t s
+
+/-- Compose two caller frame preservations. -/
+theorem keep_trans {view : HeapletView} {owners : CallMap} {loc : Location}
+    {t s t' s' t'' s'' : Sparse.State}
+    (first : PreservesCaller view owners loc t s t' s')
+    (next : PreservesCaller view owners loc t' s' t'' s'') :
+    PreservesCaller view owners loc t s t'' s'' :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.keep_trans first next
+
+/-- Invert a literal call at the callee body's physical head relation. -/
+theorem call_inv {program : Program} {s s' : Sparse.State} {name : String} {arg : Source.Result}
+    {e' : Source.Expr} (prim : Source.PrimStep (BodyHead program) (callExpr name arg) s e' s' []) :
+    ∃ fn, program name = some fn ∧ e' = fn.apply arg ∧ s' = s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.call_inv prim
+
 /-- Source reducibility at the filled call supplies source table lookup.
 The matching installed target and admitted bodies give target progress. -/
 theorem framed_callee_progress {programT programS : Program} {allowed : Sparse.Place → Prop}

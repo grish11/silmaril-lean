@@ -70,16 +70,19 @@ abbrev AtAll (target source : Program) (world : World) (rel : ResultRel)
 abbrev Closed (target source : Program) (world : World) (rel : ResultRel) (a b : Source.Expr) :=
   ∀ t s, world t s → AtAll target source world rel a t b s
 
-/-- A pair of closed evaluation frames must resume from related results
-by checked primitive reductions into a related continuation. While
-the hole runs, the generic rule derives focus from the physical semantics. -/
-structure FrameRule (target source : Program) (world : World) (rel : ResultRel)
-    (k l : Source.Frame) : Prop where
-  resume : ∀ {v w t s}, rel v w → world t s →
+/-- A frame may resume in a different world. The resumption receives the
+inner world at the actual return boundary, after source-only completion. -/
+structure FrameRuleAcross (target source : Program) (inner outer : World)
+    (results observe : ResultRel) (k l : Source.Frame) : Prop where
+  resume : ∀ {v w t s}, results v w → inner t s →
     ∃ a b t' s',
       Source.PrimStep (Entry.Allocation.Head target) (k.fill v.toExpr) t a t' [] ∧
       Source.PrimStep (Entry.Scheduled.Head source) (l.fill w.toExpr) s b s' [] ∧
-      AtAll target source world rel a t' b s'
+      AtAll target source outer observe a t' b s'
+
+abbrev FrameRule (target source : Program) (world : World) (rel : ResultRel)
+    (k l : Source.Frame) : Prop :=
+  FrameRuleAcross target source world world rel rel k l
 
 /-- Open terms are tested under every related environment covering their
 free names. The incoming state may specialize the world to a starting phase,

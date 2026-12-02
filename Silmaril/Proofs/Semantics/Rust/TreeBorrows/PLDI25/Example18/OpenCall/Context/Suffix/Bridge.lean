@@ -15,14 +15,6 @@ open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context
 open PhaseScheduler (Model Active CleanupPhase PostExit afterFree)
 open Source (PrimStep Steps)
 
-private theorem asThread_injective {a b : Source.Expr} (same : asThread a = asThread b) : a = b := by
-  have fromResult {e : Source.Expr} {v : Source.Result} (eq : e.toResult = some v) : e = v.toExpr := by
-    cases e <;> first | cases eq; rfl | contradiction
-  cases atA : a.toResult <;> cases atB : b.toResult <;> simp [asThread, atA, atB] at same
-  · exact same
-  · subst_vars
-    exact (fromResult atA).trans (fromResult atB).symm
-
 private theorem trace_of_activation {program : Program} {n : Nat} {first last : Thread}
     {s next : Sparse.State} (run : Concurrent.LocalSteps (Activation.Step program) n first s last next)
     {a : Source.Expr} (input : asThread a = first) :
@@ -75,26 +67,6 @@ theorem cleanup_at {m : Model} {rel : ResultRel} (zero : m.scalarRel (.integer 0
       obtain ⟨outS, rfl, trace⟩ := trace_of_activation run rfl
       exact ⟨count, _, outS, nextS, trace, rank, ih rest⟩
 
-private theorem close_lookup (pick : Source.Result × Source.Result → Source.Result) {env : Environment}
-    {name : String} {values : Source.Result × Source.Result} (found : env.lookup name = some values) :
-    close (side pick env) (.var name) = (pick values).toExpr := by
-  induction env with
-  | nil => cases found
-  | cons entry rest ih =>
-    obtain ⟨x, result⟩ := entry
-    by_cases same : name = x
-    · subst x
-      have eq : result = values := by simpa using found
-      subst result
-      change close (side pick rest) ((.var name : Source.Expr).subst name (pick values)) = _
-      rw [Expr.subst.eq_1, ite_eq_left rfl]
-      exact close_result _ _
-    · have different : (name == x) = false := by simpa using same
-      have restFound : rest.lookup name = some values := by simpa [List.lookup, different] using found
-      change close (side pick rest) ((.var name : Source.Expr).subst x (pick result)) = _
-      rw [Expr.subst.eq_1, ite_eq_right same]
-      exact ih restFound
-
 private theorem close_suffixWith (env : List (String × Source.Result)) (cell token : Source.Expr) (target : Bool) :
     close env (suffixWith cell token target) = suffixWith (close env cell) (close env token) target := by
   have subst (x : String) (r : Source.Result) (a b : Source.Expr) :
@@ -113,7 +85,7 @@ theorem close_suffix {m : Model} {env : Environment} {t s : Sparse.State}
     close (side (if target then Prod.fst else Prod.snd) env) (openSuffix target) =
       OpenCall.afterG m.cell m.call target := by
   unfold openSuffix
-  rw [close_suffixWith, close_lookup _ initial.1, close_lookup _ initial.2.1]
+  rw [close_suffixWith, close_lookup _ initial.1.cell, close_lookup _ initial.1.token]
   cases target <;> rfl
 
 theorem open_cleanup (m : Model) {rel : ResultRel}
@@ -124,7 +96,7 @@ theorem open_cleanup (m : Model) {rel : ResultRel}
   have target : close (side Prod.fst env) (openSuffix true) = m.restGT := close_suffix initial true
   have source : close (side Prod.snd env) (openSuffix false) = m.restGS := close_suffix initial false
   rw [target, source]
-  exact ⟨_, fun n => cleanup_at zero empty (CleanupPhase.cleanup initial.2.2)⟩
+  exact ⟨_, fun n => cleanup_at zero empty (CleanupPhase.cleanup initial.2)⟩
 
 theorem cleanup_first_in_frame {m : Model} {rel : ResultRel} {k l : Source.Frame}
     (frame : FrameRule m.targetProgram m.sourceProgram (CleanupWorld m) rel k l)

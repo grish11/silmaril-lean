@@ -179,4 +179,42 @@ theorem close_result (env : List (String × Source.Result)) (v : Source.Result) 
     close env v.toExpr = v.toExpr :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.close_result env v
 
+/-- Embed an allocation-fragment reduction into the combined scheduled runtime. -/
+theorem allocation_step {program : Program} {a b : Source.Expr} {t s : Sparse.State}
+    (step : PrimStep (Entry.Allocation.Head program) a t b s []) :
+    PrimStep (Entry.Scheduled.Head program) a t b s [] :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.allocation_step step
+
+/-- Lift through frames that resume from a stronger inner world and a different result relation. -/
+theorem closed_frame_across_at {target source : Program} {inner outer : World} {results observe : ResultRel}
+    {k l : Source.Frame} (frame : FrameRuleAcross target source inner outer results observe k l)
+    (includes : ∀ {t s}, inner t s → outer t s)
+    {n rank : Nat} {a b : Source.Expr} {t s : Sparse.State}
+    (related : MatchAt target source inner results n rank a t b s) :
+    MatchAt target source outer observe n rank (k.fill a) t (l.fill b) s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.closed_frame_across_at frame includes related
+
+/-- Bind related results and pass the actual inner-world evidence to the continuation. -/
+theorem let_frame_across {target source : Program} {inner outer : World} {results observe : ResultRel}
+    {binder : Option String} {k l : Source.Expr}
+    (resume : ∀ {v w t s}, results v w → inner t s →
+      AtAll target source outer observe (k.bindResult binder v) t (l.bindResult binder w) s) :
+    FrameRuleAcross target source inner outer results observe (.letRhs binder k) (.letRhs binder l) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.let_frame_across resume
+
+/-- Closing a free variable uses the first matching paired environment entry. -/
+theorem close_lookup (pick : Source.Result × Source.Result → Source.Result) {env : Environment}
+    {name : String} {values : Source.Result × Source.Result} (found : env.lookup name = some values) :
+    close (side pick env) (.var name) = (pick values).toExpr :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.close_lookup pick found
+
+/-- Closing commutes with a call whose function name is literal. -/
+theorem close_call (env : List (String × Source.Result)) (name : String) (arg : Source.Expr) :
+    close env (.call (.val [.function name]) arg) = .call (.val [.function name]) (close env arg) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.close_call env name arg
+
+/-- Recover exact primitive syntax from the thread representation. -/
+theorem asThread_injective {a b : Source.Expr} (same : asThread a = asThread b) : a = b :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.asThread_injective same
+
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context

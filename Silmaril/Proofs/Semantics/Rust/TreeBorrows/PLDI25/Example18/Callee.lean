@@ -12,13 +12,7 @@ open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee
 open OpenCall (Program ResultRel ScalarRel PreservesCaller seq callExpr overwrite)
 
--- A common head relation admits exactly the two leaves of Activation.Step.
-
-private def Head (program : Program) : Source.HeadRelation :=
-  fun e s e' s' spawned => OpenCall.Head program e s e' s' spawned ∨
-    SuffixHead e s e' s' spawned ∨ LoadHead e s e' s' spawned
-
-private theorem bounds (program : Program) : Source.HeadBounds (Head program) := by
+private theorem bounds (program : Program) : Source.HeadBounds (BodyHead program) := by
   refine ⟨fun step => Or.inr (Or.inr (.copyBind step)), ?_⟩
   intro e s e' s' spawned h
   rcases h with h | (h | h) | h
@@ -42,9 +36,9 @@ private theorem bounds (program : Program) : Source.HeadBounds (Head program) :=
     | copyBind step => exact Or.inl step
     | derefPS => exact Or.inr (.deref _ _ _)
 
-private theorem prim_iff {program : Program} {s s' : Sparse.State} {e : Source.Expr} {next : Thread} :
+theorem prim_iff {program : Program} {s s' : Sparse.State} {e : Source.Expr} {next : Thread} :
     Activation.Step program s e next s' ↔
-      ∃ e', Source.PrimStep (Head program) e s e' s' [] ∧ next = asThread e' := by
+      ∃ e', Source.PrimStep (BodyHead program) e s e' s' [] ∧ next = asThread e' := by
   constructor
   · rintro (⟨out, ⟨k, a, b, h, j, step⟩, rfl⟩ |
         ⟨out, ⟨k, a, b, h, j, step⟩, rfl⟩ | ⟨out, ⟨k, a, b, h, j, step⟩, rfl⟩)
@@ -62,7 +56,7 @@ private theorem result_lookup (r : Source.Result) :
 
 private theorem literal_head {program : Program} {s s' : Sparse.State} {e e' : Source.Expr}
     (operand : ∀ frame hole, e = Source.Frame.fill frame hole → hole.toResult ≠ none)
-    (prim : Source.PrimStep (Head program) e s e' s' []) : Head program e s e' s' [] := by
+    (prim : Source.PrimStep (BodyHead program) e s e' s' []) : BodyHead program e s e' s' [] := by
   obtain ⟨frames, redex, reduct, input, output, base⟩ := prim
   rcases List.eq_nil_or_concat frames with rfl | ⟨inner, frame, rfl⟩
   · cases input
@@ -72,26 +66,26 @@ private theorem literal_head {program : Program} {s s' : Sparse.State} {e e' : S
       rw [List.concat_eq_append]
       exact List.foldl_append
     rw [fill] at input
-    have innerStep : Source.PrimStep (Head program) (Source.fill inner redex) s
+    have innerStep : Source.PrimStep (BodyHead program) (Source.fill inner redex) s
         (Source.fill inner reduct) s' [] := ⟨inner, _, _, rfl, rfl, base⟩
     exact (operand frame _ input (Source.prim_step_result_stuck (bounds program) innerStep)).elim
 
 private theorem head_prim {program : Program} {s s' : Sparse.State} {e e' : Source.Expr}
-    (step : OpenCall.Head program e s e' s' []) : Source.PrimStep (Head program) e s e' s' [] :=
+    (step : OpenCall.Head program e s e' s' []) : Source.PrimStep (BodyHead program) e s e' s' [] :=
   ⟨[], e, e', rfl, rfl, Or.inl step⟩
 
 private theorem under_seq {program : Program} {s s' : Sparse.State} {e e' rest : Source.Expr}
-    (prim : Source.PrimStep (Head program) e s e' s' []) :
-    Source.PrimStep (Head program) (seq e rest) s (seq e' rest) s' [] :=
+    (prim : Source.PrimStep (BodyHead program) e s e' s' []) :
+    Source.PrimStep (BodyHead program) (seq e rest) s (seq e' rest) s' [] :=
   (Source.prim_step_let_iff (bounds program) none e rest (seq e' rest) s s' []).mpr
     (Or.inr ⟨e', Source.prim_step_result_stuck (bounds program) prim, prim, rfl⟩)
 
 private theorem let_prim {program : Program} {s : Sparse.State} {r : Source.Result} {rest : Source.Expr} :
-    Source.PrimStep (Head program) (seq r.toExpr rest) s rest s [] :=
+    Source.PrimStep (BodyHead program) (seq r.toExpr rest) s rest s [] :=
   head_prim (.pure (.letPS (result_lookup r)))
 
 private theorem let_inv {program : Program} {s s' : Sparse.State} {r : Source.Result}
-    {rest e' : Source.Expr} (prim : Source.PrimStep (Head program) (seq r.toExpr rest) s e' s' []) :
+    {rest e' : Source.Expr} (prim : Source.PrimStep (BodyHead program) (seq r.toExpr rest) s e' s' []) :
     e' = rest ∧ s' = s := by
   rcases (Source.prim_step_let_iff (bounds program) none r.toExpr rest e' s s' []).mp prim with
     ⟨_, _, eq, same, _⟩ | ⟨_, notResult, _, _⟩
@@ -99,8 +93,8 @@ private theorem let_inv {program : Program} {s s' : Sparse.State} {r : Source.Re
   · rw [result_lookup] at notResult
     cases notResult
 
-private theorem call_inv {program : Program} {s s' : Sparse.State} {name : String} {arg : Source.Result}
-    {e' : Source.Expr} (prim : Source.PrimStep (Head program) (callExpr name arg) s e' s' []) :
+theorem call_inv {program : Program} {s s' : Sparse.State} {name : String} {arg : Source.Result}
+    {e' : Source.Expr} (prim : Source.PrimStep (BodyHead program) (callExpr name arg) s e' s' []) :
     ∃ fn, program name = some fn ∧ e' = fn.apply arg ∧ s' = s := by
   have h := literal_head (e := callExpr name arg) (by
     intro frame hole eq
@@ -139,7 +133,7 @@ private theorem store_inv {program : Program} {s s' : Sparse.State} {p : Sparse.
     {tree : Sparse.Tree} {e' : Source.Expr}
     (look : s.blocks p.location.1 = some tree)
     (fixed : ProtectedWrite.write tree s.calls p = some tree)
-    (prim : Source.PrimStep (Head program) (store p v) s e' s' []) :
+    (prim : Source.PrimStep (BodyHead program) (store p v) s e' s' []) :
     e' = .val [.poison] ∧ s' = overwrite s p.location v := by
   have sameBlock : replaceBlock s.blocks p.location.1 tree = s.blocks := by
     funext b
@@ -183,7 +177,7 @@ private theorem store_inv {program : Program} {s s' : Sparse.State} {p : Sparse.
 
 -- Framing the admitted writes.
 
-private theorem keep_pure (view : HeapletView) (owners : CallMap) (loc : Location)
+theorem keep_pure (view : HeapletView) (owners : CallMap) (loc : Location)
     (t s : Sparse.State) : PreservesCaller view owners loc t s t s :=
   ⟨fun _ _ => ⟨rfl, rfl⟩, fun _ => rfl, fun _ => rfl, rfl, rfl⟩
 
@@ -193,8 +187,8 @@ private theorem store_pair {programT programS : Program} {allowed : Sparse.Place
     {vt vs : Sparse.Scalar}
     (world : World allowed scalarRel view owners call tag cell loc phase t s)
     (allow : allowed p) (values : scalarRel vt vs) :
-    Source.PrimStep (Head programT) (store p vt) t (.val [.poison]) (overwrite t p.location vt) [] ∧
-    Source.PrimStep (Head programS) (store p vs) s (.val [.poison]) (overwrite s p.location vs) [] ∧
+    Source.PrimStep (BodyHead programT) (store p vt) t (.val [.poison]) (overwrite t p.location vt) [] ∧
+    Source.PrimStep (BodyHead programS) (store p vs) s (.val [.poison]) (overwrite s p.location vs) [] ∧
     World allowed scalarRel view owners call tag cell loc phase
       (overwrite t p.location vt) (overwrite s p.location vs) ∧
     PreservesCaller view owners loc t s (overwrite t p.location vt) (overwrite s p.location vs) := by
@@ -215,14 +209,14 @@ private theorem store_pair {programT programS : Program} {allowed : Sparse.Place
 -- Body matching gives expression traces, which can be used inside or outside
 -- the caller's let without treating an intermediate result as a running slot.
 
-private theorem body_progress {program : Program} {allowed : Sparse.Place → Prop}
+theorem body_progress {program : Program} {allowed : Sparse.Place → Prop}
     {scalarRel : ScalarRel} {resultRel : ResultRel} {view : HeapletView} {owners : CallMap}
     {call : CallId} {tag : Tag} {cell loc : Location} {phase : Permission}
     {eT eS : Source.Expr} {t s : Sparse.State}
     (related : Body allowed scalarRel resultRel eT eS)
     (world : World allowed scalarRel view owners call tag cell loc phase t s)
     (running : eT.toResult = none) :
-    ∃ e' t', Source.PrimStep (Head program) eT t e' t' [] := by
+    ∃ e' t', Source.PrimStep (BodyHead program) eT t e' t' [] := by
   induction related with
   | ret h => rw [result_lookup] at running; contradiction
   | store allowed values _ _ =>
@@ -231,11 +225,11 @@ private theorem body_progress {program : Program} {allowed : Sparse.Place → Pr
   | targetLet => exact ⟨_, _, let_prim⟩
   | sourceLet _ ih => exact ih running
 
-private theorem body_finish {program : Program} {allowed : Sparse.Place → Prop}
+theorem body_finish {program : Program} {allowed : Sparse.Place → Prop}
     {scalarRel : ScalarRel} {resultRel : ResultRel} {eT eS : Source.Expr} {s : Sparse.State}
     {rt : Source.Result}
     (related : Body allowed scalarRel resultRel eT eS) (returns : eT.toResult = some rt) :
-    ∃ n rs, Source.Steps (Head program) n eS s rs.toExpr s ∧ resultRel rt rs := by
+    ∃ n rs, Source.Steps (BodyHead program) n eS s rs.toExpr s ∧ resultRel rt rs := by
   induction related with
   | ret rel =>
     rw [result_lookup] at returns
@@ -259,8 +253,8 @@ private theorem body_match {programT programS : Program} {allowed : Sparse.Place
     {eT eS e' : Source.Expr} {t s t' : Sparse.State}
     (related : Body allowed scalarRel resultRel eT eS)
     (world : World allowed scalarRel view owners call tag cell loc phase t s)
-    (step : Source.PrimStep (Head programT) eT t e' t' []) :
-    ∃ n peer s', Source.Steps (Head programS) n eS s peer s' ∧
+    (step : Source.PrimStep (BodyHead programT) eT t e' t' []) :
+    ∃ n peer s', Source.Steps (BodyHead programS) n eS s peer s' ∧
       Body allowed scalarRel resultRel e' peer ∧
       World allowed scalarRel view owners call tag cell loc phase t' s' ∧
       PreservesCaller view owners loc t s t' s' ∧ exprRank e' < exprRank eT ∧ Effect allowed t s t' s' := by
@@ -288,8 +282,22 @@ private theorem body_match {programT programS : Program} {allowed : Sparse.Place
     obtain ⟨n, peer, s', run, next, framed, kept, smaller, effect⟩ := ih step
     exact ⟨n + 1, peer, s', ⟨_, _, let_prim, run⟩, next, framed, kept, smaller, effect⟩
 
+theorem body_match_ranked {programT programS : Program} {allowed : Sparse.Place → Prop}
+    {scalarRel : ScalarRel} {resultRel : ResultRel} {view : HeapletView} {owners : CallMap}
+    {call : CallId} {tag : Tag} {cell loc : Location} {phase : Permission}
+    {eT eS e' : Source.Expr} {t s t' : Sparse.State}
+    (related : Body allowed scalarRel resultRel eT eS)
+    (world : World allowed scalarRel view owners call tag cell loc phase t s)
+    (step : Source.PrimStep (BodyHead programT) eT t e' t' []) :
+    ∃ n peer s', Source.Steps (BodyHead programS) n eS s peer s' ∧
+      Body allowed scalarRel resultRel e' peer ∧
+      World allowed scalarRel view owners call tag cell loc phase t' s' ∧
+      PreservesCaller view owners loc t s t' s' ∧ exprRank e' < exprRank eT := by
+  obtain ⟨n, peer, s', run, next, held, kept, rank, _⟩ := body_match (programS := programS) related world step
+  exact ⟨n, peer, s', run, next, held, kept, rank⟩
+
 private theorem plain_steps {program : Program} {n : Nat} {e last : Source.Expr}
-    {s s' : Sparse.State} (run : Source.Steps (Head program) n e s last s') :
+    {s s' : Sparse.State} (run : Source.Steps (BodyHead program) n e s last s') :
     Concurrent.LocalSteps (Activation.Step program) n (asThread e) s (asThread last) s' := by
   induction n generalizing e s with
   | zero =>
@@ -302,7 +310,7 @@ private theorem plain_steps {program : Program} {n : Nat} {e last : Source.Expr}
     exact .cons (prim_iff.mpr ⟨e', prim, rfl⟩) (ih tail)
 
 private theorem bound_steps {program : Program} {n : Nat} {e last rest : Source.Expr}
-    {s s' : Sparse.State} (run : Source.Steps (Head program) n e s last s') :
+    {s s' : Sparse.State} (run : Source.Steps (BodyHead program) n e s last s') :
     Concurrent.LocalSteps (Activation.Step program) n (.inl (seq e rest)) s (.inl (seq last rest)) s' := by
   induction n generalizing e s with
   | zero =>
@@ -313,7 +321,7 @@ private theorem bound_steps {program : Program} {n : Nat} {e last rest : Source.
     exact .cons (prim_iff.mpr ⟨seq e' rest, under_seq prim, rfl⟩) (ih tail)
 
 private theorem bound_finish {program : Program} {n : Nat} {e rest : Source.Expr}
-    {s s' : Sparse.State} {r : Source.Result} (run : Source.Steps (Head program) n e s r.toExpr s') :
+    {s s' : Sparse.State} {r : Source.Result} (run : Source.Steps (BodyHead program) n e s r.toExpr s') :
     Concurrent.LocalSteps (Activation.Step program) (1 + n) (.inl (seq e rest)) s (asThread rest) s' := by
   induction n generalizing e s with
   | zero =>
@@ -328,7 +336,7 @@ private theorem expr_of_result {e : Source.Expr} {r : Source.Result}
   cases e <;> cases lookup <;> rfl
 
 private theorem call_seq_inv {program : Program} {s s' : Sparse.State} {name : String} {arg : Source.Result}
-    {e' rest : Source.Expr} (prim : Source.PrimStep (Head program) (seq (callExpr name arg) rest) s e' s' []) :
+    {e' rest : Source.Expr} (prim : Source.PrimStep (BodyHead program) (seq (callExpr name arg) rest) s e' s' []) :
     ∃ fn, program name = some fn ∧ e' = seq (fn.apply arg) rest ∧ s' = s := by
   have inv := (Source.prim_step_let_iff (bounds program) none (callExpr name arg) rest e' s s' []).mp prim
   obtain ⟨out, _, call, rfl⟩ := inv.resolve_left (by rintro ⟨_, h, _⟩; cases h)
@@ -433,9 +441,9 @@ theorem framed_callee_step {programT programS : Program} {allowed : Sparse.Place
 
 private theorem append_steps {program : Program} {n m : Nat}
     {start mid last : Source.Expr} {s s' s'' : Sparse.State}
-    (first : Source.Steps (Head program) n start s mid s')
-    (next : Source.Steps (Head program) m mid s' last s'') :
-    Source.Steps (Head program) (m + n) start s last s'' := by
+    (first : Source.Steps (BodyHead program) n start s mid s')
+    (next : Source.Steps (BodyHead program) m mid s' last s'') :
+    Source.Steps (BodyHead program) (m + n) start s last s'' := by
   induction n generalizing start s with
   | zero =>
     obtain ⟨rfl, rfl⟩ := first
@@ -444,7 +452,7 @@ private theorem append_steps {program : Program} {n m : Nat}
     obtain ⟨out, state, step, tail⟩ := first
     exact ⟨out, state, step, ih tail⟩
 
-private theorem keep_trans {view : HeapletView} {owners : CallMap} {loc : Location}
+theorem keep_trans {view : HeapletView} {owners : CallMap} {loc : Location}
     {t s t' s' t'' s'' : Sparse.State}
     (first : PreservesCaller view owners loc t s t' s')
     (next : PreservesCaller view owners loc t' s' t'' s'') :
@@ -461,8 +469,8 @@ private theorem complete_body {programT programS : Program} {allowed : Sparse.Pl
     {eT eS : Source.Expr} {t s : Sparse.State}
     (related : Body allowed scalarRel resultRel eT eS)
     (world : World allowed scalarRel view owners call tag cell loc phase t s) :
-    ∃ nT nS rt rs t' s', Source.Steps (Head programT) nT eT t rt.toExpr t' ∧
-      Source.Steps (Head programS) nS eS s rs.toExpr s' ∧ resultRel rt rs ∧
+    ∃ nT nS rt rs t' s', Source.Steps (BodyHead programT) nT eT t rt.toExpr t' ∧
+      Source.Steps (BodyHead programS) nS eS s rs.toExpr s' ∧ resultRel rt rs ∧
       World allowed scalarRel view owners call tag cell loc phase t' s' ∧
       PreservesCaller view owners loc t s t' s' := by
   cases h : eT.toResult with

@@ -13,11 +13,14 @@ and the erased token and public byte after exit. -/
 @[expose] def CleanupWorld (m : Model) : World :=
   fun t s => ∃ a b, CleanupPhase m (a, t) (b, s)
 
-/-- Interpret the frozen free names by the physical caller cell and call ID.
-Other assignments in the closing environment are unrestricted. -/
+/-- Interpret the frozen free names by the physical caller cell and call ID. -/
+structure CleanupBindings (m : Model) (env : Environment) : Prop where
+  cell : env.lookup "x" = some (.place m.cell, .place m.cell)
+  token : env.lookup "c" = some (.val [.callId m.call], .val [.callId m.call])
+
+/-- Other assignments in the closing environment are unrestricted. -/
 @[expose] def CleanupEntry (m : Model) (env : Environment) : World :=
-  fun t s => env.lookup "x" = some (.place m.cell, .place m.cell) ∧
-    env.lookup "c" = some (.val [.callId m.call], .val [.callId m.call]) ∧ Active m t s
+  fun t s => CleanupBindings m env ∧ Active m t s
 
 /-- The two frozen continuations immediately after the result of g is discarded. -/
 @[expose] def suffixWith (cell token : Source.Expr) (target : Bool) : Source.Expr :=
