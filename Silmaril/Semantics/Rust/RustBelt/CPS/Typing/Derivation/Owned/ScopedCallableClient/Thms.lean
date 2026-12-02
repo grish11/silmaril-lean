@@ -36,4 +36,23 @@ theorem nested_specialization {GF : BundledGFunctors} [TypeG GF] (outer : Lft) (
   (ScopedType.Example.inner.interp_subst (fun _ => .fixed outer) #v[] ⟨[], []⟩ self).trans
     (ScopedType.Example.inner_uses_both_scopes outer self)
 
+/-- The selected borrow contributes one fresh edge as an input and one
+as a result, after the declared edge to the enclosing lifetime. -/
+theorem mixed_external (outer selected fresh : Lft) :
+    ((SignatureScheme.recursiveCallable (mixedSignature outer)).instantiate #v[selected]).external fresh =
+      [(selected, outer), (fresh, selected), (fresh, selected)] :=
+  Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.ScopedCallableClient.mixed_external outer selected fresh
+
+theorem mixed_derived : MainDerivation "return" mixedBody :=
+  Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.ScopedCallableClient.mixed_derived
+
+theorem mixed_adequate :
+    adequate .NotStuck (entry (mainValue mixed_derived)) Heap.empty (fun _ _ => True) :=
+  main_adequate mixed_derived
+
+theorem mixed_sound {reached : Config} (reach : Reaches ([entry (mainValue mixed_derived)], Heap.empty) reached) :
+    NonracingThreadpool reached.1 reached.2 ∧
+      ∀ thread ∈ reached.1, PrimStep.NotStuck (thread, reached.2) :=
+  main_sound mixed_derived reach
+
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.ScopedCallableClient

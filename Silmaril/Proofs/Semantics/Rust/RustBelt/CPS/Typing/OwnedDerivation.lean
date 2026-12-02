@@ -886,6 +886,54 @@ theorem core_contents_own (ty : CoreType) : (Contents.ofCore ty).own (GF := GF) 
   | unique _ ty => cases ty <;> rfl
   | layout | shared | product | sum | recursive => rfl
 
+mutual
+  private theorem data_to_core_interp (self : PackedType GF) (body : RecursiveBody) {ty : CoreType}
+      (lowered : dataToCore body = some ty) : body.interp self = ty.interp := by
+    cases body with
+    | self => cases lowered
+    | unit | integer | boolean => cases Option.some.inj lowered; rfl
+    | owned n body | unique κ body | shared κ body =>
+      simp only [dataToCore] at lowered
+      cases h : dataToCore body with
+      | none => simp [h] at lowered
+      | some inner =>
+        simp only [h, Option.map_some, Option.some.injEq] at lowered
+        subst ty
+        simp only [RecursiveBody.interp, CoreType.interp, data_to_core_interp self body h]
+    | product fields | sum fields =>
+      simp only [dataToCore] at lowered
+      cases h : dataListToCore fields with
+      | none => simp [h] at lowered
+      | some inner =>
+        simp only [h, Option.map_some, Option.some.injEq] at lowered
+        subst ty
+        simp only [RecursiveBody.interp, CoreType.interp, data_list_to_core_interp self fields h]
+
+  private theorem data_list_to_core_interp (self : PackedType GF) (bodies : List RecursiveBody)
+      {types : List CoreType} (lowered : dataListToCore bodies = some types) :
+      RecursiveBody.interpList self bodies = CoreType.interpList types := by
+    cases bodies with
+    | nil => cases Option.some.inj lowered; rfl
+    | cons body rest =>
+      cases h : dataToCore body with
+      | none => simp [dataListToCore, h] at lowered
+      | some head =>
+        cases t : dataListToCore rest with
+        | none => simp [dataListToCore, h, t] at lowered
+        | some tail =>
+          have typesEq : head :: tail = types := by simpa [dataListToCore, h, t] using lowered
+          subst types
+          simp only [RecursiveBody.interpList, CoreType.interpList,
+            data_to_core_interp self body h, data_list_to_core_interp self rest t]
+end
+
+private theorem scoped_data_core_interp (payload : ScopedPayload) {ty : CoreType}
+    (lowered : scopedDataCore payload = some ty) : payload.interp (GF := GF) = ty.interp := by
+  rcases payload with ⟨head, type⟩
+  cases type with
+  | function => cases lowered
+  | data body => exact data_to_core_interp _ _ lowered
+
 private theorem nested_pointer_own (pointer : NestedPointer) :
     (pointer.interp (GF := GF)).own = pointer.contents.own :=
   (core_contents_own pointer.type).symm
@@ -1000,7 +1048,7 @@ private theorem signature_argument_interp_at {binder : SignatureBinder}
 private theorem signature_argument_interp_id (arg : FunctionArgument) :
     arg.interpAt (GF := GF) id = arg.interp := by
   cases arg with
-  | owned | unique | callback | recursiveCallable => rfl
+  | owned | unique | callback | scopedPayload => rfl
   | core ty =>
     simp only [SignatureArgument.interpAt, signature_type_map_id, SignatureArgument.interp]
 
@@ -1047,15 +1095,58 @@ private theorem callback_width (scheme : CallbackScheme) : (scheme.interp (GF :=
   rw [callback_interp]
   rfl
 
+private theorem scoped_arguments_lowering {n k : Nat} (head : RecursiveCallable k)
+    (args : ScopedArguments 0 n) :
+    let lowered := args.toVector.map (fun ty => SignatureArgument.scopedPayload (binder := .concrete) ⟨head, ty⟩)
+    lowered.map (SignatureArgument.interp (GF := GF)) = args.interp #v[] ⟨[], []⟩ head.interp ∧
+      lowered.toList.flatMap SignatureArgument.lifetimes = (args.requirements #v[] ⟨[], []⟩).lifetimes ∧
+      lowered.toList.flatMap SignatureArgument.wfEdges = (args.requirements #v[] ⟨[], []⟩).external := by
+  cases args with
+  | nil =>
+    simp only [ScopedArguments.toVector, ScopedArguments.interp, ScopedArguments.requirements,
+      Vector.map_empty, Vector.toList_empty, List.flatMap_nil, _root_.and_self]
+  | push args ty =>
+    obtain ⟨types, lifetimes, edges⟩ := scoped_arguments_lowering head args
+    simp only [ScopedArguments.toVector, Vector.map_push, ScopedArguments.interp, types,
+      SignatureArgument.interp, SignatureArgument.interpAt, ScopedPayload.interp,
+      Vector.toList_push, List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+      lifetimes, edges, ScopedArguments.requirements, SignatureArgument.lifetimes, SignatureArgument.wfEdges,
+      ScopedPayload.requirements, SignatureBinder.fixedRef, List.map_id, Prod.map_id, _root_.and_self]
+
+theorem recursive_callable_instantiation_interp {n : Nat} (signature : RecursiveCallable n)
+    (selected : Vector Lft signature.binders) :
+    (SignatureScheme.recursiveCallable signature).interp (GF := GF) selected =
+      ⟨scopedFunctionExternal (signature.ambient ++ selected) ⟨[], []⟩
+          signature.inputs signature.result signature.declared,
+        signature.inputs.interp (signature.ambient ++ selected) ⟨[], []⟩ signature.interp,
+        signature.result.interp (signature.ambient ++ selected) ⟨[], []⟩ signature.interp⟩ := by
+  let close := signature.close selected
+  let args := signature.inputs.subst close
+  let result := signature.result.subst close
+  have env : close.environment #v[] = signature.ambient ++ selected := signature.close_environment selected
+  obtain ⟨types, lifetimes, edges⟩ := scoped_arguments_lowering (GF := GF) signature args
+  change FunctionParams.mk ((SignatureScheme.recursiveCallable signature).instantiate selected).external
+    ((args.toVector.map (fun ty => SignatureArgument.scopedPayload ⟨signature, ty⟩)).map SignatureArgument.interp)
+    (result.interp #v[] ⟨[], []⟩ signature.interp) = _
+  rw [types, ScopedArguments.interp_subst, ScopedType.interp_subst, env]
+  congr 1
+  funext call
+  have external := scopedFunctionExternal_subst close #v[] ⟨[], []⟩
+    signature.inputs signature.result signature.declared call
+  rw [env] at external
+  refine Eq.trans ?_ external
+  simp only [SignatureScheme.instantiate, Signature.external, Signature.argWf, Signature.argLifetimes,
+    scopedFunctionExternal, RecursiveCallable.declaredAt, SignatureArgument.lifetimes, SignatureArgument.wfEdges,
+    ScopedPayload.requirements, SignatureBinder.fixedRef, List.map_id, Prod.map_id]
+  rw [← lifetimes, ← edges]
+
 theorem recursive_callable_scheme_interp {n : Nat} (signature : RecursiveCallable n) :
     signature.interp (GF := GF) = packedFunction (SignatureScheme.recursiveCallable signature).interp := by
   refine signature.interp_unfold.trans ?_
+  rw [ScopedType.interp]
   apply congrArg (fun params : Vector Lft signature.binders → FunctionParams GF n => packedFunction params)
   funext selected
-  simp [SignatureScheme.interp, SignatureScheme.instantiate, Signature.interp,
-    SignatureArgument.interp, SignatureArgument.interpAt]
-  funext call
-  simp [Signature.external, List.flatMap_replicate]
+  exact (recursive_callable_instantiation_interp signature selected).symm
 
 private theorem boxable_own {slot : Slot} {contents : Contents} (value : Boxable slot contents) :
     slot.own (GF := GF) = contents.own := by
@@ -1090,10 +1181,10 @@ private theorem sized (ty : Contents) : OwnershipHasSize (ty.own (GF := GF)) ty.
     change OwnershipHasSize (scheme.interp (GF := GF)).own 1
     rw [← callback_width (GF := GF) scheme]
     exact (scheme.interp (GF := GF)).property.2.1
-  | recursiveCallable signature =>
-    change OwnershipHasSize (signature.interp (GF := GF)).own 1
-    rw [← signature.interp_width (GF := GF)]
-    exact (signature.interp (GF := GF)).property.2.1
+  | scopedPayload payload =>
+    change OwnershipHasSize (payload.interp (GF := GF)).own payload.width
+    rw [← payload.interp_width (GF := GF)]
+    exact (payload.interp (GF := GF)).property.2.1
 
 private theorem interp_extend (env : Environment) (x : String) (v : Value)
     (T : OwnedDerivation.Context) (scope : List String) (names : env.names.Perm scope)
@@ -1779,7 +1870,8 @@ private theorem argument_data_type_interp {arg : FunctionArgument} {ty : CoreTyp
     (data : arg.dataType = some ty) : arg.interp (GF := GF) = ty.interp := by
   cases arg with
   | owned | unique | core => cases Option.some.inj data; rfl
-  | callback | recursiveCallable => cases data
+  | callback => cases data
+  | scopedPayload payload => exact scoped_data_core_interp payload data
 
 theorem callback_subtype_arity {L : LocalCtx} {E : ExternalCtx} {source target : CallbackScheme}
     (sub : ArgumentSubtype L E (.callback source) (.callback target)) : source.arity = target.arity := by
@@ -2105,9 +2197,16 @@ private theorem packed_box_argument (arg : FunctionArgument) :
   | callback scheme =>
     change packedBox (GF := GF) scheme.interp = boxOwnership 1 scheme.interp.own
     rw [packedBox, callback_width]
-  | recursiveCallable signature =>
-    change packedBox (GF := GF) signature.interp = boxOwnership 1 signature.interp.own
-    rw [packedBox, signature.interp_width]
+  | scopedPayload payload =>
+    change packedBox (payload.interp (GF := GF)) = (Slot.whole (scopedContents payload)).own
+    unfold scopedContents
+    split
+    next ty lowered =>
+      rw [scoped_data_core_interp payload lowered, Slot.own, core_contents_own, core_contents_width,
+        packedBox, core_type_width]
+    next =>
+      rw [packedBox, payload.interp_width]
+      rfl
   | core ty =>
     change packedBox (GF := GF) ty.toCore.interp =
       boxOwnership (Contents.ofCore ty.toCore).width (Contents.ofCore ty.toCore).own
@@ -2174,19 +2273,28 @@ mutual
         signature_type_requirements_map f ty, signature_fields_requirements_map f fields, List.map_append]
 end
 
-private theorem signature_argument_lifetimes_map {source target : SignatureBinder} (f : source.Ref → target.Ref)
-    (arg : SignatureArgument source) :
-    (arg.mapLifetime f).lifetimes = arg.lifetimes.map f := by
+private theorem signature_argument_lifetimes_map {m : Nat} (selected : Vector Lft m)
+    (arg : SignatureArgument (.indexed m)) :
+    (arg.mapLifetime (target := .concrete) (LifetimeRef.resolve selected)).lifetimes =
+      arg.lifetimes.map (LifetimeRef.resolve selected) := by
   cases arg with
-  | owned | unique | callback | recursiveCallable => rfl
-  | core ty => exact congrArg Prod.fst (signature_type_requirements_map f ty)
+  | owned | unique | callback => rfl
+  | core ty => exact congrArg Prod.fst (signature_type_requirements_map (LifetimeRef.resolve selected) ty)
+  | scopedPayload payload =>
+    simp only [SignatureArgument.mapLifetime, SignatureArgument.lifetimes, SignatureBinder.fixedRef,
+      List.map_map, Function.comp_def, LifetimeRef.resolve, List.map_id', List.map_id]
 
-private theorem signature_argument_wf_map {source target : SignatureBinder} (f : source.Ref → target.Ref)
-    (arg : SignatureArgument source) :
-    (arg.mapLifetime f).wfEdges = arg.wfEdges.map (fun (κ, target) => (f κ, f target)) := by
+private theorem signature_argument_wf_map {m : Nat} (selected : Vector Lft m)
+    (arg : SignatureArgument (.indexed m)) :
+    (arg.mapLifetime (target := .concrete) (LifetimeRef.resolve selected)).wfEdges =
+      arg.wfEdges.map (fun (κ, target) => (κ.resolve selected, target.resolve selected)) := by
   cases arg with
-  | owned | unique | callback | recursiveCallable => rfl
-  | core ty => exact congrArg Prod.snd (signature_type_requirements_map f ty)
+  | owned | unique | callback => rfl
+  | core ty => exact congrArg Prod.snd (signature_type_requirements_map (LifetimeRef.resolve selected) ty)
+  | scopedPayload payload =>
+    simp only [SignatureArgument.mapLifetime, SignatureArgument.wfEdges, SignatureBinder.fixedRef,
+      List.map_map, Function.comp_def, Prod.map, LifetimeRef.resolve, Prod.eta, List.map_id']
+    exact List.map_id _
 
 theorem instantiated_borrow_lifetimes {n m : Nat}
     (signature : FunctionSignature n (.indexed m)) (selected : Vector Lft m) :
@@ -2256,6 +2364,24 @@ theorem call_external_sat_with_inclusion {n : Nat} (signature : FunctionSignatur
       List.mem_append_left _ (List.mem_map_of_mem localMember)
     exact lifetime_inclusion_interp caller (fun _ h => h)
       (.trans (.externalEdge provided) (lifetime_inclusion_weaken inherited reaches))
+
+theorem recursive_callable_external_sat {n : Nat} (signature : RecursiveCallable n)
+    (selected : Vector Lft signature.binders) (E : ExternalCtx) (L : LocalCtx) {required : ExternalCtx}
+    (available : required ⊆ E)
+    (borrows : CallBorrowLifetimes L required
+      ((SignatureScheme.recursiveCallable signature).instantiate selected).borrowLifetimes)
+    (declared : CallOutlives L required
+      ((SignatureScheme.recursiveCallable signature).instantiate selected).requiredOutlives) (fresh : Lft) :
+    ExternalCtxSat (GF := GF) (callExternal E (L.map Prod.fst) fresh) L
+      (scopedFunctionExternal (signature.ambient ++ selected) ⟨[], []⟩ signature.inputs signature.result
+        signature.declared fresh) := by
+  have ext := congrArg (fun params : FunctionParams GF n => params.external fresh)
+    (recursive_callable_instantiation_interp signature selected)
+  change ((SignatureScheme.recursiveCallable signature).instantiate selected).external fresh =
+    scopedFunctionExternal (signature.ambient ++ selected) ⟨[], []⟩ signature.inputs signature.result
+      signature.declared fresh at ext
+  rw [← ext]
+  exact call_external_sat_with_inclusion _ E L available borrows declared fresh
 
 theorem call_external_sat {n : Nat} (signature : FunctionSignature n) (E : ExternalCtx) (L : LocalCtx)
     {required : ExternalCtx} (available : required ⊆ E)

@@ -63,6 +63,11 @@ theorem ScopedType.interp_rename {source target : Nat} (ty : ScopedType source)
       ty.interp (Vector.ofFn (fun i => env.get (ρ i))) metadata self :=
   ty.interp_subst (LifetimeSubstitution.rename ρ) env metadata self
 
+theorem RecursiveCallable.close_environment {n : Nat} (signature : RecursiveCallable n)
+    (selected : Vector Lft signature.binders) :
+    (signature.close selected).environment #v[] = signature.ambient ++ selected :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.recursive_callable_close_environment signature selected
+
 theorem RecursiveCallable.declaredAt_eq {n : Nat} (signature : RecursiveCallable n)
     (selected : Vector Lft signature.binders) :
     signature.declaredAt selected = signature.declared.map (fun (short, long) =>
@@ -70,16 +75,23 @@ theorem RecursiveCallable.declaredAt_eq {n : Nat} (signature : RecursiveCallable
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.recursive_callable_declared_at signature selected
 
 noncomputable def RecursiveCallable.interp {n : Nat} (signature : RecursiveCallable n) : PackedType GF :=
-  ScopedType.fixedFunction signature.ambient signature.binders signature.inputs (.data .self) signature.declared
+  ScopedType.fixedFunction signature.ambient signature.binders signature.inputs signature.result signature.declared
 
 theorem RecursiveCallable.interp_width {n : Nat} (signature : RecursiveCallable n) :
     (signature.interp (GF := GF)).size = 1 :=
-  ScopedType.fixedFunction_width signature.ambient signature.binders signature.inputs (.data .self) signature.declared
+  ScopedType.fixedFunction_width signature.ambient signature.binders signature.inputs signature.result signature.declared
 
 theorem RecursiveCallable.interp_unfold {n : Nat} (signature : RecursiveCallable n) :
     signature.interp (GF := GF) =
-      packedFunction (fun selected : Vector Lft signature.binders =>
-        ⟨fun _ => signature.declaredAt selected, Vector.replicate n signature.interp, signature.interp⟩) :=
-  Proofs.Semantics.Rust.RustBelt.CPS.Typing.recursive_callable_unfold signature
+      (ScopedType.function signature.binders signature.inputs signature.result signature.declared).interp
+        signature.ambient ⟨[], []⟩ signature.interp :=
+  ScopedType.fixedFunction_unfold signature.ambient signature.binders signature.inputs signature.result signature.declared
+
+noncomputable def ScopedPayload.interp (payload : ScopedPayload) : PackedType GF :=
+  payload.type.interp #v[] ⟨[], []⟩ payload.head.interp
+
+theorem ScopedPayload.interp_width (payload : ScopedPayload) :
+    (payload.interp (GF := GF)).size = payload.width :=
+  (payload.type.interp_width #v[] _ _).trans (congrArg (payload.type.width) payload.head.interp_width)
 
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing
