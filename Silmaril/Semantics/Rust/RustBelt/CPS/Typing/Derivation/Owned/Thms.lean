@@ -31,6 +31,32 @@ section
 variable {GF : BundledGFunctors} [TypeG GF]
 local bi (IProp GF)
 
+/-- The selected contract uses one captured and selected environment for
+the ordered inputs, result and frozen `FP_wf` clauses. -/
+theorem recursive_callable_instantiation_interp {n : Nat} (signature : RecursiveCallable n)
+    (selected : Vector Lft signature.binders) :
+    (SignatureScheme.recursiveCallable signature).interp (GF := GF) selected =
+      ⟨scopedFunctionExternal (signature.ambient ++ selected) ⟨[], []⟩
+          signature.inputs signature.result signature.declared,
+        signature.inputs.interp (signature.ambient ++ selected) ⟨[], []⟩ signature.interp,
+        signature.result.interp (signature.ambient ++ selected) ⟨[], []⟩ signature.interp⟩ :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.recursive_callable_instantiation_interp signature selected
+
+/-- Syntactic caller witnesses discharge the original scoped contract at
+the fresh call lifetime. -/
+theorem recursive_callable_external_sat {n : Nat} (signature : RecursiveCallable n)
+    (selected : Vector Lft signature.binders) (E : ExternalCtx) (L : LocalCtx) {required : ExternalCtx}
+    (available : required ⊆ E)
+    (borrows : CallBorrowLifetimes L required
+      ((SignatureScheme.recursiveCallable signature).instantiate selected).borrowLifetimes)
+    (declared : CallOutlives L required
+      ((SignatureScheme.recursiveCallable signature).instantiate selected).requiredOutlives) (fresh : Lft) :
+    Packed.ExternalCtxSat (GF := GF) (callExternal E (L.map Prod.fst) fresh) L
+      (scopedFunctionExternal (signature.ambient ++ selected) ⟨[], []⟩ signature.inputs signature.result
+        signature.declared fresh) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.recursive_callable_external_sat
+    signature selected E L available borrows declared fresh
+
 /-- The scoped fixpoint and its callable contract agree as packed types,
 including the selected external context, ordered inputs and result. -/
 theorem recursive_callable_scheme_interp {n : Nat} (signature : RecursiveCallable n) :

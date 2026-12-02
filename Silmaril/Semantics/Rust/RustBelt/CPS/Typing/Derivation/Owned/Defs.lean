@@ -189,6 +189,10 @@ abbrev SignatureBinder.Ref : SignatureBinder → Type
   | .concrete => Lft
   | .indexed count => LifetimeRef count
 
+def SignatureBinder.fixedRef : (binder : SignatureBinder) → Lft → binder.Ref
+  | .concrete => id
+  | .indexed _ => LifetimeRef.fixed
+
 mutual
   /-- A boxed callable signature can itself accept and return callables.
   Each signature binds its own lifetime parameters. -/
@@ -205,9 +209,8 @@ mutual
     | unique {binder : SignatureBinder} (lifetime : binder.Ref) (pointee : Layout) : SignatureArgument binder
     | callback {binder : SignatureBinder} (signature : CallbackScheme) : SignatureArgument binder
     | core {binder : SignatureBinder} (ty : SignatureType binder.Ref) : SignatureArgument binder
-    /-- The ambient lifetime vector of a recursive callable is already selected. -/
-    | recursiveCallable {binder : SignatureBinder} {n : Nat} (signature : RecursiveCallable n) :
-        SignatureArgument binder
+    /-- A scopedPayload payload whose enclosing lifetime positions are already selected. -/
+    | scopedPayload {binder : SignatureBinder} (payload : ScopedPayload) : SignatureArgument binder
 
   /-- The recursive argument sequence carries its arity. Conversion to
   the existing CPS vector preserves the order of appended arguments. -/
@@ -259,13 +262,17 @@ inductive Contents where
   | ownedPointer (allocation : Nat) (pointee : Layout)
   | unique (lifetime : Lft) (pointee : Layout)
   | callback (signature : CallbackScheme)
-  | recursiveCallable {n : Nat} (signature : RecursiveCallable n)
+  | scopedPayload (payload : ScopedPayload)
+
+abbrev Contents.recursiveCallable {n : Nat} (signature : RecursiveCallable n) : Contents :=
+  .scopedPayload ⟨signature, .data .self⟩
 
 def Contents.width : Contents → Nat
   | .uninit n => n
   | .initialized ty => ty.width
   | .typed ty => ty.width
-  | .ownedPointer .. | .unique .. | .callback .. | .recursiveCallable .. => 1
+  | .ownedPointer .. | .unique .. | .callback .. => 1
+  | .scopedPayload payload => payload.width
 
 /-- The two possible inner pointer heads of a frozen nested load. -/
 inductive NestedPointer where
@@ -297,12 +304,44 @@ theorem core_contents_width (ty : CoreType) : (Contents.ofCore ty).width = ty.wi
 def NestedPointer.contents (pointer : NestedPointer) : Contents :=
   Contents.ofCore pointer.type
 
+mutual
+  /-- Closed data already expressible by the ordinary resource slots uses their
+  existing spelling. Types which mention self use scoped ownership directly. -/
+  def dataToCore : RecursiveBody → Option CoreType
+    | .self => none
+    | .unit => some (.layout .unit)
+    | .integer => some (.layout .integer)
+    | .boolean => some (.layout .boolean)
+    | .owned n body => (dataToCore body).map (.owned n)
+    | .unique κ body => (dataToCore body).map (.unique κ)
+    | .shared κ body => (dataToCore body).map (.shared κ)
+    | .product fields => (dataListToCore fields).map .product
+    | .sum variants => (dataListToCore variants).map .sum
+
+  def dataListToCore : List RecursiveBody → Option (List CoreType)
+    | [] => some []
+    | body :: rest => do
+      let head ← dataToCore body
+      let tail ← dataListToCore rest
+      return head :: tail
+end
+
+def scopedDataCore (payload : ScopedPayload) : Option CoreType :=
+  match payload.type with
+  | .data body => dataToCore (body.mapLifetime (LifetimeRef.resolve #v[]))
+  | .function .. => none
+
+def scopedContents (payload : ScopedPayload) : Contents :=
+  match scopedDataCore payload with
+  | some ty => Contents.ofCore ty
+  | none => .scopedPayload payload
+
 def SignatureArgument.contents : FunctionArgument → Contents
   | .owned ty => .initialized ty
   | .unique κ ty => .unique κ ty
   | .callback scheme => .callback scheme
   | .core ty => Contents.ofCore ty.toCore
-  | .recursiveCallable signature => .recursiveCallable signature
+  | .scopedPayload payload => scopedContents payload
 
 def SignatureArgument.mapLifetime {source target : SignatureBinder} (f : source.Ref → target.Ref) :
     SignatureArgument source → SignatureArgument target
@@ -310,22 +349,23 @@ def SignatureArgument.mapLifetime {source target : SignatureBinder} (f : source.
   | .unique κ ty => .unique (f κ) ty
   | .callback scheme => .callback scheme
   | .core ty => .core (ty.mapLifetime f)
-  | .recursiveCallable signature => .recursiveCallable signature
+  | .scopedPayload payload => .scopedPayload payload
 
 def SignatureArgument.lifetime {binder : SignatureBinder} : SignatureArgument binder → Option binder.Ref
-  | .owned _ | .callback _ | .core _ | .recursiveCallable _ => none
+  | .owned _ | .callback _ | .core _ | .scopedPayload _ => none
   | .unique κ _ => some κ
 
 @[simp] def SignatureArgument.lifetimes {binder : SignatureBinder} : SignatureArgument binder → List binder.Ref
   | .core ty => ty.requirements.1
-  | .recursiveCallable _ => []
+  | .scopedPayload payload => payload.requirements.lifetimes.map binder.fixedRef
   | .owned ty => (SignatureArgument.owned ty : SignatureArgument binder).lifetime.toList
   | .unique κ ty => (SignatureArgument.unique κ ty : SignatureArgument binder).lifetime.toList
   | .callback scheme => (SignatureArgument.callback scheme : SignatureArgument binder).lifetime.toList
 
 @[simp] def SignatureArgument.wfEdges {binder : SignatureBinder} : SignatureArgument binder → List (binder.Ref × binder.Ref)
   | .core ty => ty.requirements.2
-  | .owned _ | .unique .. | .callback _ | .recursiveCallable _ => []
+  | .scopedPayload payload => payload.requirements.external.map (Prod.map binder.fixedRef binder.fixedRef)
+  | .owned _ | .unique .. | .callback _ => []
 
 @[simp] def Signature.argLifetimes {n : Nat} {binder : SignatureBinder} (signature : Signature n binder) :=
   signature.args.toList.flatMap SignatureArgument.lifetimes
@@ -382,7 +422,9 @@ def SignatureScheme.instantiate {n : Nat} (scheme : SignatureScheme n) :
       signature.result.mapLifetime resolve,
       signature.declaredOutlives.map (fun (short, long) => (resolve short, resolve long))⟩
   | .recursiveCallable signature => fun selected =>
-    ⟨Vector.replicate n (.recursiveCallable signature), .recursiveCallable signature, signature.declaredAt selected⟩
+    let close := signature.close selected
+    ⟨(signature.inputs.subst close).toVector.map (fun ty => .scopedPayload ⟨signature, ty⟩),
+      .scopedPayload ⟨signature, signature.result.subst close⟩, signature.declaredAt selected⟩
 
 /-- Owning paths, borrowing views, blocked owners, and known functions. -/
 inductive Slot where
@@ -700,7 +742,8 @@ def SignatureArgument.dataType : FunctionArgument → Option CoreType
   | .owned ty => some (.layout ty)
   | .unique κ ty => some (.unique κ (.layout ty))
   | .core ty => some ty.toCore
-  | .callback _ | .recursiveCallable _ => none
+  | .scopedPayload payload => scopedDataCore payload
+  | .callback _ => none
 
 mutual
   /-- Structural subtyping of data and function contracts in boxed
@@ -1562,7 +1605,7 @@ mutual
     | .unique κ ty => Shared.UniqueRef.packedUniqueRef (resolve κ) ty.interp
     | .callback scheme => scheme.interp
     | .core ty => (ty.mapLifetime resolve).toCore.interp
-    | .recursiveCallable signature => signature.interp
+    | .scopedPayload payload => payload.interp
 
   noncomputable def SignatureArguments.interp {binder : SignatureBinder} (resolve : binder.Ref → Lft) {n : Nat} :
       SignatureArguments binder n → Vector (PackedType GF) n
@@ -1591,7 +1634,7 @@ noncomputable def Contents.own : Contents → Ownership GF
   | .ownedPointer n ty => Borrow.ownPtrOwnership n ty.width ty.interp.own
   | .unique κ ty => uniqOwnership κ ty.interp.own
   | .callback scheme => (CallbackScheme.interp (GF := GF) scheme).own
-  | .recursiveCallable signature => (signature.interp (GF := GF)).own
+  | .scopedPayload payload => (payload.interp (GF := GF)).own
 
 noncomputable def Slot.own : Slot → Ownership GF
   | .whole ty => boxOwnership ty.width ty.own

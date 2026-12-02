@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.ScopedType.Substitution.Defs
-public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.ScopedType.Thms
 
 public section
 
@@ -140,64 +139,19 @@ theorem scoped_arguments_interp_subst {source target arity : Nat} (args : Scoped
     (args.subst σ).interp env metadata self = args.interp (σ.environment env) metadata self :=
   (interpretation_commutes (GF := GF)).2 args σ env metadata self
 
-private theorem self_inputs_interp {scope : Nat} (env : Vector Lft scope)
-    (metadata : TypeRequirements) (self : PackedType GF) (n : Nat) :
-    (ScopedArguments.selfInputs scope n).interp env metadata self = Vector.replicate n self := by
-  induction n with
-  | zero => rfl
-  | succ n ih =>
-    simp only [ScopedArguments.selfInputs, ScopedArguments.interp, ScopedType.interp,
-      RecursiveBody.mapLifetime, RecursiveBody.interp, ih, Vector.replicate_succ]
-
-private theorem self_inputs_requirements {scope : Nat} (env : Vector Lft scope) (n : Nat) :
-    (ScopedArguments.selfInputs scope n).requirements env ⟨[], []⟩ = ⟨[], []⟩ := by
-  induction n with
-  | zero => rfl
-  | succ n ih =>
-    simp only [ScopedArguments.selfInputs, ScopedArguments.requirements, ScopedType.requirements,
-      RecursiveBody.mapLifetime, RecursiveBody.requirements, ih, List.append_nil]
+theorem recursive_callable_close_environment {n : Nat} (signature : RecursiveCallable n)
+    (selected : Vector Lft signature.binders) :
+    (signature.close selected).environment #v[] = signature.ambient ++ selected := by
+  apply Vector.ext
+  intro i hi
+  simp only [LifetimeSubstitution.environment, Vector.getElem_ofFn, RecursiveCallable.close, LifetimeRef.resolve]
+  rfl
 
 theorem recursive_callable_declared_at {n : Nat} (signature : RecursiveCallable n)
     (selected : Vector Lft signature.binders) :
     signature.declaredAt selected = signature.declared.map (fun (short, long) =>
       (short.resolve (signature.ambient ++ selected), long.resolve (signature.ambient ++ selected))) := by
-  let env : Vector Lft 0 := #v[]
-  have ambient : signature.closeAmbient.environment env = signature.ambient := by
-    apply Vector.ext
-    intro i hi
-    simp only [LifetimeSubstitution.environment, Vector.getElem_ofFn, RecursiveCallable.closeAmbient,
-      LifetimeRef.resolve, Vector.get]
-    rfl
-  have lifted := environment_lift signature.closeAmbient env selected
-  rw [ambient] at lifted
-  unfold RecursiveCallable.declaredAt
-  simp only [LifetimeSubstitution.edges, List.map_map, Function.comp_def, resolve_subst, lifted, env]
-
-private theorem recursive_callable_body {n : Nat} (signature : RecursiveCallable n) (self : PackedType GF) :
-    (ScopedType.function signature.binders signature.inputs (.data .self) signature.declared).interp
-      signature.ambient ⟨[], []⟩ self =
-    packedFunction (fun selected : Vector Lft signature.binders =>
-      ⟨fun _ => signature.declaredAt selected, Vector.replicate n self, self⟩) := by
-  rw [ScopedType.interp]
-  apply congrArg (fun params : Vector Lft signature.binders → FunctionParams GF n => packedFunction params)
-  funext selected
-  have external : scopedFunctionExternal (signature.ambient ++ selected) ⟨[], []⟩
-      signature.inputs (.data .self) signature.declared = fun _ => signature.declaredAt selected := by
-    funext call
-    simp only [scopedFunctionExternal, RecursiveCallable.inputs, self_inputs_requirements,
-      ScopedType.requirements, RecursiveBody.mapLifetime, RecursiveBody.requirements, List.map_nil,
-      List.append_nil, recursive_callable_declared_at]
-  dsimp only
-  rw [external]
-  simp only [RecursiveCallable.inputs, self_inputs_interp, ScopedType.interp, RecursiveBody.mapLifetime,
-    RecursiveBody.interp]
-
-theorem recursive_callable_unfold {n : Nat} (signature : RecursiveCallable n) :
-    let self := ScopedType.fixedFunction (GF := GF) signature.ambient signature.binders signature.inputs
-      (.data .self) signature.declared
-    self = packedFunction (fun selected : Vector Lft signature.binders =>
-      ⟨fun _ => signature.declaredAt selected, Vector.replicate n self, self⟩) :=
-  (ScopedType.fixedFunction_unfold signature.ambient signature.binders signature.inputs (.data .self)
-    signature.declared).trans (recursive_callable_body signature _)
+  simp only [RecursiveCallable.declaredAt, LifetimeSubstitution.edges, List.map_map, Function.comp_def,
+    resolve_subst, recursive_callable_close_environment]
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing

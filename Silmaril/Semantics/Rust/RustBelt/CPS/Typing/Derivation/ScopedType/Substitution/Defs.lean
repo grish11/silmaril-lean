@@ -55,33 +55,43 @@ mutual
     | .push args ty => .push (args.subst σ) (ty.subst σ)
 end
 
-/-- All input positions contain the open recursive type. -/
-def ScopedArguments.selfInputs (scope : Nat) : (arity : Nat) → ScopedArguments scope arity
-  | 0 => .nil
-  | n + 1 => .push (selfInputs scope n) (.data .self)
+/-- Preserve the source order and arity when attaching an instantiated payload to each slot. -/
+def ScopedArguments.toVector {scope arity : Nat} :
+    ScopedArguments scope arity → Vector (ScopedType scope) arity
+  | .nil => #v[]
+  | .push args ty => args.toVector.push ty
 
-/-- A recursive callable head with boxed self inputs and result. The
-declared edges may relate its selected lifetimes to enclosing lifetimes. -/
+/-- A recursive callable head with heterogeneous boxed arguments and result.
+The ambient vector is captured and the trailing lifetime positions are selected at the call. -/
 structure RecursiveCallable (arity : Nat) where
   scope : Nat
   ambient : Vector Lft scope
   binders : Nat
+  inputs : ScopedArguments (scope + binders) arity
+  result : ScopedType (scope + binders)
   declared : List (LifetimeRef (scope + binders) × LifetimeRef (scope + binders))
 
-def RecursiveCallable.inputs {n : Nat} (signature : RecursiveCallable n) :
-    ScopedArguments (signature.scope + signature.binders) n :=
-  ScopedArguments.selfInputs _ n
+/-- Close the surrounding and selected lifetime positions together. Substitution
+into a nested callable still lifts across its own binder. -/
+def RecursiveCallable.close {n : Nat} (signature : RecursiveCallable n)
+    (selected : Vector Lft signature.binders) : LifetimeSubstitution (signature.scope + signature.binders) 0 :=
+  fun i => .fixed ((signature.ambient ++ selected).get i)
 
-def RecursiveCallable.closeAmbient {n : Nat} (signature : RecursiveCallable n) :
-    LifetimeSubstitution signature.scope 0 :=
-  fun i => .fixed (signature.ambient.get i)
-
-/-- Create the selected external clause list by closing the ambient
-scope under the call's own lifetime binder. -/
 def RecursiveCallable.declaredAt {n : Nat} (signature : RecursiveCallable n)
     (selected : Vector Lft signature.binders) : ExternalCtx :=
-  let resolve := LifetimeRef.resolve ((#v[] : Vector Lft 0) ++ selected)
-  ((signature.closeAmbient.lift signature.binders).edges signature.declared).map
-    (fun (short, long) => (resolve short, resolve long))
+  let resolve := LifetimeRef.resolve (#v[] : Vector Lft 0)
+  ((signature.close selected).edges signature.declared).map (fun (a, b) => (resolve a, resolve b))
+
+/-- A closed lifetime payload with its original recursive type binder.
+A nested callable can still bind its own lifetime parameters. -/
+structure ScopedPayload where
+  {arity : Nat}
+  head : RecursiveCallable arity
+  type : ScopedType 0
+
+def ScopedPayload.width (payload : ScopedPayload) : Nat := payload.type.width 1
+
+def ScopedPayload.requirements (payload : ScopedPayload) : TypeRequirements :=
+  payload.type.requirements #v[] ⟨[], []⟩
 
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing
