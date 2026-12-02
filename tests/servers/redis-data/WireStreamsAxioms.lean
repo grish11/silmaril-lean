@@ -1,6 +1,7 @@
 module
 
 import Silmaril.Servers.Redis.StreamArgv.Thms
+import Silmaril.Servers.Redis.Data.Stream.AddNoMkstream.Thms
 import Silmaril.Servers.Redis.WireHistory.Streams.Thms
 import Silmaril.Servers.Redis.WireExec.Streams.Thms
 import all Silmaril.Servers.Redis.WireExec.Streams.Checks
@@ -11,16 +12,20 @@ open Silmaril.Servers.Redis
 #print axioms StreamArgv.component_iff
 #print axioms StreamArgv.id_iff
 #print axioms StreamArgv.decode_nontrim
+#print axioms StreamArgv.decodeAddTrim_eq
+#print axioms StreamArgv.decode_xadd_nonNomkstream
 #print axioms StreamArgv.decode_plainXadd
 #print axioms StreamArgv.decode_iff
 
 #print axioms WireHistory.Streams.decode_inherited
 #print axioms WireHistory.Streams.decode_selected
 #print axioms WireHistory.Streams.decode_nontrim
+#print axioms WireHistory.Streams.decode_xadd_nonNomkstream
 #print axioms WireHistory.Streams.decode_plainXadd
 #print axioms WireHistory.Streams.inherited_unselected
 #print axioms WireHistory.Streams.decode_iff
 #print axioms WireHistory.Streams.decodeFrame_iff
+#print axioms WireHistory.Streams.decodeFrame_xaddNoMkstream_error
 #print axioms WireHistory.Streams.decodeLog_iff
 #print axioms WireHistory.Streams.observedStep_eq
 #print axioms WireHistory.Streams.inherited_step_iff
@@ -29,6 +34,7 @@ open Silmaril.Servers.Redis
 #print axioms WireHistory.Streams.xtrimMinID_step_iff
 #print axioms WireHistory.Streams.xaddMaxLen_step_iff
 #print axioms WireHistory.Streams.xaddMinID_step_iff
+#print axioms WireHistory.Streams.xaddNoMkstream_step_iff
 #print axioms WireHistory.Streams.wireReplay_iff
 #print axioms WireHistory.Streams.wireOutcomes_iff
 
@@ -48,7 +54,19 @@ open Silmaril.Servers.Redis
 #print axioms WireExec.Streams.trimFifoOrigins
 #print axioms WireExec.Streams.trimOccurrences
 #print axioms WireExec.Streams.addTrimOccurrences
+#print axioms WireExec.Streams.noMkstreamUnbatchedReplay
+#print axioms WireExec.Streams.noMkstreamExecReplay
+#print axioms WireExec.Streams.noMkstreamFifoOrigins
+#print axioms WireExec.Streams.noMkstreamOccurrences
 #print axioms WireExec.Streams.fifoOccurrences
 #print axioms WireExec.Streams.rejectionBoundaries
 #print axioms WireExec.Streams.framingAndExecRejection
 #print axioms WireExec.Streams.excludedRoutes
+
+#print axioms Data.Stream.AddNoMkstream.step_zero
+#print axioms Data.Stream.AddNoMkstream.step_missing
+#print axioms Data.Stream.AddNoMkstream.step_present
+#print axioms Data.Stream.AddNoMkstream.step_wrongType
+#print axioms Data.Stream.AddNoMkstream.step_maxLen_zero
+#print axioms Data.Stream.AddNoMkstream.step_minID_above
+#print axioms Data.Stream.AddNoMkstream.step_ok_xadd_stale

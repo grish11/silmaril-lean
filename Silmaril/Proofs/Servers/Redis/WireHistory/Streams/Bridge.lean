@@ -16,10 +16,11 @@ open Silmaril.Servers.Redis.WireHistory.Streams
 
 theorem decode_nontrim (word : Bytes) (args : List Bytes)
     (h : foldName word ≠ StreamArgv.Name.xtrim.token)
-    (hadd : foldName word = StreamArgv.Name.xadd.token → StreamArgv.decodeAddTrim args = none) :
+    (hadd : foldName word = StreamArgv.Name.xadd.token → StreamArgv.decodeAddTrim args = none)
+    (hnomk : foldName word = StreamArgv.Name.xadd.token → StreamArgv.decodeAddNoMkstream args = none) :
     decode (word :: args) = WireHistory.routeWith WireHistory.SortedSets.decode
       StreamArgv.decodeBase Sum.inl (Sum.inr ∘ StreamArgv.Request.base) (word :: args) := by
-  rw [decode, WireHistory.routeWith, StreamArgv.decode_nontrim word args h hadd]
+  rw [decode, WireHistory.routeWith, StreamArgv.decode_nontrim word args h hadd hnomk]
   cases base : StreamArgv.decodeBase (word :: args) with
   | none => simp [WireHistory.routeWith, base]
   | some result => cases result <;> simp [WireHistory.routeWith, base, Except.map, Except.mapError]

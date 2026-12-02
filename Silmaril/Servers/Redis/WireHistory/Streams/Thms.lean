@@ -25,10 +25,11 @@ theorem decode_selected {word : Bytes} {name : StreamArgv.Name}
 
 theorem decode_nontrim (word : Bytes) (args : List Bytes)
     (h : foldName word ≠ StreamArgv.Name.xtrim.token)
-    (hadd : foldName word = StreamArgv.Name.xadd.token → StreamArgv.decodeAddTrim args = none) :
+    (hadd : foldName word = StreamArgv.Name.xadd.token → StreamArgv.decodeAddTrim args = none)
+    (hnomk : foldName word = StreamArgv.Name.xadd.token → StreamArgv.decodeAddNoMkstream args = none) :
     decode (word :: args) = routeWith SortedSets.decode StreamArgv.decodeBase
       Sum.inl (Sum.inr ∘ StreamArgv.Request.base) (word :: args) :=
-  Proofs.Servers.Redis.WireHistory.Streams.decode_nontrim word args h hadd
+  Proofs.Servers.Redis.WireHistory.Streams.decode_nontrim word args h hadd hnomk
 
 theorem decode_plainXadd {word key token : Bytes} {args : List Bytes} {id : Data.Stream.ID}
     (name : foldName word = StreamArgv.Name.xadd.token) (parsed : StreamArgv.id? token = some id) :
@@ -36,6 +37,15 @@ theorem decode_plainXadd {word key token : Bytes} {args : List Bytes} {id : Data
       ((StreamArgv.decodeBaseArgs .xadd (key :: token :: args)).map
         (Sum.inr ∘ StreamArgv.Request.base)).mapError Sum.inr :=
   Proofs.Servers.Redis.WireHistory.Streams.decode_plainXadd name parsed
+
+theorem decode_xadd_nonNomkstream {word key token : Bytes} (args : List Bytes)
+    (name : foldName word = StreamArgv.Name.xadd.token)
+    (h : ¬ ListArgv.Keyword token "NOMKSTREAM") :
+    decode (word :: key :: token :: args) =
+      Except.mapError Sum.inr (Except.map Sum.inr
+        ((StreamArgv.decodeAddTrim (key :: token :: args)).getD
+          ((StreamArgv.decodeBaseArgs .xadd (key :: token :: args)).map StreamArgv.Request.base))) := by
+  rw [decode_selected name, StreamArgv.decode_xadd_nonNomkstream key token args h]
 
 theorem inherited_unselected {argv : List Bytes} {request : SortedSets.Request}
     (h : SortedSets.Parses argv request) : StreamArgv.decode argv = none :=
@@ -50,6 +60,15 @@ theorem decodeFrame_iff (bytes rest : Bytes) (result : Except Error Request) :
     decodeFrame bytes = .ok (result, rest) ↔
       ∃ frame argv, Wire.Frame frame argv ∧ bytes = frame ++ rest ∧ decode argv = result :=
   Proofs.Servers.Redis.WireHistory.Streams.decodeFrame_iff bytes rest result
+
+/-- A rejected NOMKSTREAM trim owns its XADD frame, leaving an arbitrary suffix. -/
+theorem decodeFrame_xaddNoMkstream_error {frame rest word : Bytes} {args : List Bytes}
+    {reason : StreamArgv.Error} (framed : Wire.Frame frame (word :: args))
+    (name : foldName word = StreamArgv.Name.xadd.token)
+    (rejected : StreamArgv.decodeAddNoMkstream args = some (.error reason)) :
+    decodeFrame (frame ++ rest) = .ok (.error (.inr reason), rest) := by
+  refine (decodeFrame_iff ..).mpr ⟨frame, _, framed, rfl, ?_⟩
+  simp [decode_selected name, StreamArgv.decodeArgs, rejected, Except.map, Except.mapError]
 
 theorem decodeLog_iff (client : Nat) (bytes : Bytes) (slots : List Slot) (calls : History Request) :
     decodeLog client bytes slots = some calls ↔ Decodes client bytes slots calls :=
@@ -87,6 +106,11 @@ theorem xaddMinID_step_iff (limits : Limits) (now : UInt64) (store next : Data.S
     (key : Key) (cutoff : Data.Stream.ID) (entry : Data.Stream.Entry) (reply : Response) :
     observedStep limits store (.inr (.xaddMinID key cutoff entry)) reply next ↔
       Data.Stream.AddMinID.step now store (.xaddMinID key cutoff entry) = (reply, next) := Iff.rfl
+
+theorem xaddNoMkstream_step_iff (limits : Limits) (store next : Data.Store)
+    (key : Key) (trim : Data.Stream.AddNoMkstream.Trim) (entry : Data.Stream.Entry) (reply : Response) :
+    observedStep limits store (.inr (.xaddNoMkstream key trim entry)) reply next ↔
+      Data.Stream.AddNoMkstream.step 0 store (.xaddNoMkstream key trim entry) = (reply, next) := Iff.rfl
 
 theorem wireReplay_iff (limits : Limits) (initial : Data.Store) (clients : List ClientLog)
     (reply : Nat → Response) (choices : List Nat) (outcome : Outcome Request Response)

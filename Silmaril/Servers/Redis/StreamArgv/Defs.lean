@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Servers.Redis.Data.Stream.AddMinID.Defs
+public import Silmaril.Servers.Redis.Data.Stream.AddNoMkstream.Defs
 public import Silmaril.Servers.Redis.ListArgv.Defs
 public import Silmaril.Servers.Redis.StringArgv.Defs
 
@@ -9,6 +9,7 @@ public import Silmaril.Servers.Redis.StringArgv.Defs
 namespace Silmaril.Servers.Redis.StreamArgv
 
 open Data.Stream (ID Bound Entry)
+open Data.Stream.AddNoMkstream (Trim)
 open ListArgv (Keyword ascii signed?)
 
 inductive Name where
@@ -36,6 +37,7 @@ inductive Request where
   | xtrimMinID (key : Key) (cutoff : ID)
   | xaddMaxLen (key : Key) (maxlen : Nat) (entry : Entry)
   | xaddMinID (key : Key) (cutoff : ID) (entry : Entry)
+  | xaddNoMkstream (key : Key) (trim : Trim) (entry : Entry)
   deriving DecidableEq, Repr
 
 /-- The selected explicit-ID and trim handlers do not read time. -/
@@ -45,6 +47,8 @@ def Request.step (store : Data.Store) : Request → Data.Response × Data.Store
   | .xtrimMinID key cutoff => Data.Stream.TrimMinID.step 0 store (.xtrimMinID key cutoff)
   | .xaddMaxLen key maxlen entry => Data.Stream.AddMaxLen.step 0 store (.xaddMaxLen key maxlen entry)
   | .xaddMinID key cutoff entry => Data.Stream.AddMinID.step 0 store (.xaddMinID key cutoff entry)
+  | .xaddNoMkstream key trim entry =>
+    Data.Stream.AddNoMkstream.step 0 store (.xaddNoMkstream key trim entry)
 
 inductive Error where
   | wrongArity (name : Name)
@@ -136,31 +140,53 @@ def readTrim (key tag : Bytes) (threshold : List Bytes) : Except Error Request :
   else .error .trimOptions
 
 /-- An exact marker consumes a token only when a threshold follows it. -/
-def splitAddThreshold (first second : Bytes) (rest : List Bytes) : Bytes × List Bytes :=
-  if first = ascii "=" then (second, rest) else (first, second :: rest)
+def splitAddThreshold (first : Bytes) : List Bytes → Bytes × List Bytes
+  | [] => (first, [])
+  | second :: rest => if first = ascii "=" then (second, rest) else (first, second :: rest)
 
 def readAddEntry : List Bytes → Except Error Entry
   | word :: payload => readEntry word payload
   | [] => .error (.wrongArity .xadd)
 
-/-- Select a trim strategy before the entry ID. This pattern enforces registry arity
-before reading the threshold. Field/value arity is checked after the entry ID. -/
+/-- Select an exact strategy and read its threshold before the entry and payload. -/
+def readAddTrim? (tag first : Bytes) (tail : List Bytes) : Option (Except Error (Trim × Entry)) :=
+  let (word, entryArgs) := splitAddThreshold first tail
+  if Keyword tag "MAXLEN" then some do
+    let count ← readMaxLen word
+    return (.maxLen count, ← readAddEntry entryArgs)
+  else if Keyword tag "MINID" then some do
+    let cutoff ← require .invalidID (id? word)
+    return (.minID cutoff, ← readAddEntry entryArgs)
+  else none
+
+def Request.addTrim (key : Key) (trim : Trim) (entry : Entry) : Request :=
+  match trim with
+  | .maxLen count => .xaddMaxLen key count entry
+  | .minID cutoff => .xaddMinID key cutoff entry
+
+/-- The pattern enforces the XADD registry minimum before reading trim options. -/
 def decodeAddTrim : List Bytes → Option (Except Error Request)
   | key :: tag :: first :: second :: rest =>
-    let (word, entryArgs) := splitAddThreshold first second rest
-    if Keyword tag "MAXLEN" then some do
-      let maxlen ← readMaxLen word
-      return .xaddMaxLen key maxlen (← readAddEntry entryArgs)
-    else if Keyword tag "MINID" then some do
-      let cutoff ← require .invalidID (id? word)
-      return .xaddMinID key cutoff (← readAddEntry entryArgs)
+    (readAddTrim? tag first (second :: rest)).map (·.map fun (trim, entry) =>
+      Request.addTrim key trim entry)
+  | _ => none
+
+/-- Admit NOMKSTREAM immediately before the strategy. The registry minimum
+allows a lone threshold here, in which case an entry ID will still be required. -/
+def decodeAddNoMkstream : List Bytes → Option (Except Error Request)
+  | key :: modifier :: tag :: first :: tail =>
+    if Keyword modifier "NOMKSTREAM" then
+      (readAddTrim? tag first tail).map (·.map fun (trim, entry) => Request.xaddNoMkstream key trim entry)
     else none
   | _ => none
 
 def decodeArgs : Name → List Bytes → Except Error Request
   | .xtrim, key :: tag :: word :: rest => readTrim key tag (word :: rest)
   | .xtrim, _ => .error (.wrongArity .xtrim)
-  | .xadd, args => (decodeAddTrim args).getD ((decodeBaseArgs .xadd args).map Request.base)
+  | .xadd, args =>
+    match decodeAddNoMkstream args with
+    | some result => result
+    | none => (decodeAddTrim args).getD ((decodeBaseArgs .xadd args).map Request.base)
   | name, args => (decodeBaseArgs name args).map Request.base
 
 def decodeBase : List Bytes → Option (Except Error Data.Stream.Command)
@@ -204,6 +230,16 @@ inductive EntryArguments : Bytes → List Bytes → Entry → Prop where
       payloadSize (field :: value :: rest) ≤ maxEntryBytes →
       EntryArguments word (field :: value :: rest) ⟨id, (field, value), fields⟩
 
+inductive AddTrimArguments (tag : Bytes) : List Bytes → Trim → Entry → Prop where
+  | maxLen {threshold word count id payload entry} :
+      Keyword tag "MAXLEN" → ExactThreshold threshold word → ListArgv.Grammar.Signed word count →
+      0 ≤ count → EntryArguments id payload entry →
+      AddTrimArguments tag (threshold ++ id :: payload) (.maxLen count.toNat) entry
+  | minID {threshold word cutoff id payload entry} :
+      Keyword tag "MINID" → ExactThreshold threshold word → id? word = some cutoff →
+      EntryArguments id payload entry →
+      AddTrimArguments tag (threshold ++ id :: payload) (.minID cutoff) entry
+
 inductive Arguments : Name → List Bytes → Request → Prop where
   | base {name args command} :
       BaseArguments name args command → Arguments name args (.base command)
@@ -221,6 +257,9 @@ inductive Arguments : Name → List Bytes → Request → Prop where
       Keyword tag "MINID" → ExactThreshold threshold word → id? word = some cutoff →
       EntryArguments id payload entry →
       Arguments .xadd (key :: tag :: (threshold ++ id :: payload)) (.xaddMinID key cutoff entry)
+  | xaddNoMkstream {key modifier tag args trim entry} :
+      Keyword modifier "NOMKSTREAM" → AddTrimArguments tag args trim entry →
+      Arguments .xadd (key :: modifier :: tag :: args) (.xaddNoMkstream key trim entry)
 
 end Grammar
 
