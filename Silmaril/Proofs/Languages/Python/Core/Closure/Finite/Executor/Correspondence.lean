@@ -442,7 +442,7 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     | error => rfl
     | ok _ reached => exact withHeap_project reached _
   | instanceDictionary receiver => exact readDictionaryWith_project globals frame receiver heap
-  | setDisplay items => exact applyStockSet_project heap _
+  | setDisplay _ | setAlgebra _ _ _ => exact applyStockSet_project heap _
   | flatListDisplay items => exact applyFlatList_project heap _
   | dictionaryDisplay entries =>
     exact congrArg (EStateM.Result.ok (ε := Failure) (Value.dictionary ⟨heap.next⟩))

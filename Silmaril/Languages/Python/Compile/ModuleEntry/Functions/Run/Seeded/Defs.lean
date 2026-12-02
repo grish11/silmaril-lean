@@ -797,7 +797,7 @@ def observeUpdateSequence (space : Namespace)
   (value.prepare (Core.Module.SeededCall.readTupleItem space) Value.tupleElement? .unsupported).map .updateSequence
 
 def observeArgument (space : Namespace) : Argument → Result × List CallEvent
-  | .setDisplay _ | .flatListDisplay _ | .dictionaryDisplay _ | .dictionaryNot _ | .callDictionary .. => (.error .unsupported, [])
+  | .setAlgebra .. | .setDisplay _ | .flatListDisplay _ | .dictionaryDisplay _ | .dictionaryNot _ | .callDictionary .. => (.error .unsupported, [])
   | .argumentTuple items => (observeArgumentTuple space items, [])
   | .updateSequence value => (observeUpdateSequence space value, [])
   | .dictionaryMembership negated key receiver => (evalDictionaryMembership space .empty negated key receiver, [])
@@ -924,6 +924,43 @@ def observeSetDisplay (space : Namespace) (heap : Heap)
       | .error (.defined error) reached => (.error (.raised (.runtime error)), reached)
       | .error _ reached => (.error .unsupported, reached)
 
+def observeNamedArgument (space : Namespace) (context : CallContext) (allowEscaped : Bool)
+    (name : String) (arguments : List Core.Module.Functions.Operand) :
+    Except ModuleFailure Value × List CallEvent × Heap :=
+  argumentObservation name <|
+    match Core.Module.SeededCall.resolveCall space #v[] (.global name) (arguments.map lowerCallOperand) with
+    | .error error => (.ok ⟨.error error, none⟩, context.heap)
+    | .ok (callee, values) => invokeArgumentIn space context allowEscaped callee values
+
+def observeSetSide (space : Namespace) (context : CallContext) :
+    SetSide → Except ModuleFailure Value × List CallEvent × Heap
+  | .display items =>
+    let (result, reached) := observeSetDisplay space context.heap items
+    (result.mapError .ofCall, [], reached)
+  | .scalar operand =>
+    (((lowerCallOperand operand).eval space #v[]).mapError .ofCall, [], context.heap)
+  | .call name arguments => observeNamedArgument space context false name arguments
+  | .attributeCall read arguments => observeAttributeArgument space context false read arguments
+
+def observeSetAlgebra (space : Namespace) (context : CallContext) (op : SetOperator)
+    (left right : SetSide) : Except ModuleFailure Value × List CallEvent × Heap :=
+  match observeSetSide space context left with
+  | (.error error, calls, heap) => (.error error, calls, heap)
+  | (.ok lhs, leftCalls, heap) =>
+    let (result, rightCalls, reached) := observeSetSide space { context with heap } right
+    let calls := leftCalls ++ rightCalls
+    match result with
+    | .error error => (.error error, calls, reached)
+    | .ok rhs =>
+      match ordinaryValue? lhs, ordinaryValue? rhs with
+      | some first, some second =>
+        let prepared := Core.Closure.Executor.prepareSetAlgebra reached op first second
+        match Core.Closure.Executor.applyStockSet .ordinary reached prepared with
+        | .ok value heap => (.ok (seededValue value), calls, heap)
+        | .error (.defined error) heap => (.error (.ofCall (callbackError space error)), calls, heap)
+        | .error _ heap => (.error .unsupported, calls, heap)
+      | _, _ => (.error .unsupported, calls, reached)
+
 def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Argument)
     (allowEscaped : Bool := false) : Except ModuleFailure Value × List CallEvent × Heap :=
   match argument with
@@ -939,6 +976,7 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
       match Core.Closure.Executor.allocateFlatList .ordinary context.heap contents with
       | .ok value reached => (.ok (seededValue value), [], reached)
       | .error _ reached => (.error (.ofCall .unsupported), [], reached)
+  | .setAlgebra op left right => observeSetAlgebra space context op left right
   | .setDisplay items =>
     let (result, reached) := observeSetDisplay space context.heap items
     (result.mapError .ofCall, [], reached)
@@ -974,11 +1012,7 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
         let (outcome, finalCalls, reached) := argumentObservation name
           (invokeArgumentIn space { context with heap } allowEscaped callee [value])
         (outcome, calls ++ finalCalls, reached)
-  | .call name arguments =>
-    argumentObservation name <|
-      match Core.Module.SeededCall.resolveCall space #v[] (.global name) (arguments.map lowerCallOperand) with
-      | .error error => (.ok ⟨.error error, none⟩, context.heap)
-      | .ok (callee, values) => invokeArgumentIn space context allowEscaped callee values
+  | .call name arguments => observeNamedArgument space context allowEscaped name arguments
 
 def observeCallAssertionIn (space : Namespace) (context : CallContext)
     (plan : CallAssertionPlan) : Effect × Heap :=
@@ -1535,6 +1569,9 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .nestedCall destination name arguments => observeNestedCallIn space context destination name arguments
   | .chainedCall destination factory inputs arguments =>
     observeChainedCallIn space context destination factory inputs arguments
+  | .bindSetAlgebra name op left right =>
+    let (result, calls, heap) := observeSetAlgebra space context op left right
+    (⟨result.map (fun value => some (name, value)), calls, none⟩, heap)
   | .bindAttribute name read =>
     let (result, heap) := resolveAttribute space context.heap read
     (⟨result.map (fun value => some (name, value)), [], none⟩, heap)

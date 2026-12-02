@@ -493,11 +493,58 @@ inductive DictionaryInput where
   | display (entries : List Core.Module.Dictionary.Entry)
 
 /-- A module argument can contain one named call with flat value operands. -/
+abbrev SetOperator := Core.Module.StockSet.Algebra
+
+def setOperator? : Source.BinaryOperator → Option SetOperator
+  | .sub => some .difference
+  | .bitAnd => some .intersection
+  | .bitOr => some .union
+  | .bitXor => some .symmetricDifference
+  | _ => none
+
+inductive SetOperand (scope : Scope) where
+  | display (items : List (Core.Module.Dictionary.UpdateItem Core.Closure.GlobalTupleItem))
+  | value (operand : CallValue scope)
+  | call (name : Name) (reference : GlobalReference scope name) (arguments : List (CallValue scope))
+  | attributeCall (read : AttributeRead scope) (arguments : List (CallValue scope))
+
+inductive SetOperandTranslation (scope : Scope) : Source.Expr → SetOperand scope → Prop where
+  | display {elements items} (checked : UpdateItemsTranslation scope elements items) :
+      SetOperandTranslation scope (.set_ elements) (.display items)
+  | value {source operand} (checked : CallValueTranslation scope source operand) :
+      SetOperandTranslation scope source (.value operand)
+  | call {source name arguments reference operands}
+      (shape : CallExpression source name arguments) (checked : PositionalValues scope arguments operands) :
+      SetOperandTranslation scope source (.call name reference operands)
+  | attributeCall {source arguments read operands}
+      (shape : CallTargetExpression source read.source arguments)
+      (checked : PositionalValues scope arguments operands) :
+      SetOperandTranslation scope source (.attributeCall read operands)
+
+def lowerSetOperand (scope : Scope) (receivers : List Name) : (source : Source.Expr) →
+    Except Error {operand // SetOperandTranslation scope source operand}
+  | .set_ elements => do
+    let items ← lowerUpdateItems scope elements
+    return ⟨.display items.val, .display items.property⟩
+  | source => do
+    if let some ⟨(name, arguments), shape⟩ := callExpression? source then
+      let some reference := globalReference? scope name | throw (.unresolvedGlobal name)
+      let operands ← lowerCallValues scope arguments
+      return ⟨.call name reference operands.val, .call shape operands.property⟩
+    else if let some ⟨(callee, arguments), shape⟩ := callTargetExpression? source then
+      let some ⟨read, same⟩ := attributeRead? scope receivers callee | throw (.scalar .expressionProfile)
+      let operands ← lowerCallValues scope arguments
+      return ⟨.attributeCall read operands.val, .attributeCall (same.symm ▸ shape) operands.property⟩
+    else
+      let operand ← lowerCallValue scope source
+      return ⟨.value operand.val, .value operand.property⟩
+
 inductive CallArgument (scope : Scope) where
   | value (operand : CallValue scope)
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
   | flatListDisplay (items : List Core.Closure.GlobalTupleItem)
+  | setAlgebra (operator : SetOperator) (left right : SetOperand scope)
   | setDisplay (items : List (Core.Module.Dictionary.UpdateItem Core.Closure.GlobalTupleItem))
   | updateSequence (value : Core.Module.Dictionary.UpdateSequence Core.Closure.GlobalTupleItem)
   | dictionaryMembership (negated : Bool) (key receiver : CallValue scope)
@@ -517,6 +564,10 @@ inductive ArgumentTranslation (scope : Scope) : Source.Expr → CallArgument sco
       ArgumentTranslation scope (.dictionary source) (.dictionaryDisplay entries)
   | flatListDisplay {source items} (checked : FlatTupleItems scope source items) :
       ArgumentTranslation scope (.list_ source) (.flatListDisplay items)
+  | setAlgebra {sourceOp operator left right lhs rhs}
+      (op : setOperator? sourceOp = some operator)
+      (first : SetOperandTranslation scope left lhs) (second : SetOperandTranslation scope right rhs) :
+      ArgumentTranslation scope (.binary sourceOp left right) (.setAlgebra operator lhs rhs)
   | setDisplay {source items} (checked : UpdateItemsTranslation scope source items) :
       ArgumentTranslation scope (.set_ source) (.setDisplay items)
   | updateList {source items} (checked : UpdateItemsTranslation scope source items) :
@@ -578,8 +629,23 @@ def lowerDictionaryMembership (scope : Scope) (negated : Bool) (key : Source.Exp
   return ⟨.dictionaryMembership negated first.val second.val,
     .dictionaryMembership (negated := negated) first.property second.property⟩
 
+def lowerSetAlgebra (scope : Scope) (receivers : ModuleReceivers)
+    (op : Source.BinaryOperator) (left right : Source.Expr) :
+    Except Error {argument // ArgumentTranslation scope (.binary op left right) argument} := do
+  match checked : setOperator? op with
+  | none => throw (.scalar .expressionProfile)
+  | some operator =>
+    let lhs ← lowerSetOperand scope receivers.instances left
+    let rhs ← lowerSetOperand scope receivers.instances right
+    return ⟨.setAlgebra operator lhs.val rhs.val, .setAlgebra checked lhs.property rhs.property⟩
+
 def lowerCallArgument (scope : Scope) (receivers : ModuleReceivers) : (source : Source.Expr) →
     Except Error {argument // ArgumentTranslation scope source argument}
+  | .binary op left right => do
+    match lowerCallValue scope (.binary op left right) with
+    | .ok operand => return ⟨.value operand.val, .value operand.property⟩
+    | .error error =>
+      if (setOperator? op).isSome then lowerSetAlgebra scope receivers op left right else throw error
   | .list_ elements => do
     if elements.any isSequenceDisplay then
       let items ← lowerUpdateItems scope elements
@@ -1225,6 +1291,8 @@ inductive Action (scope : Scope) where
       (arguments : List (CallArgument scope))
   | chainedCall (destination : Destination scope) (factory : Name) (reference : GlobalReference scope factory)
       (inputs : List (CallValue scope)) (arguments : List (CallArgument scope))
+  | bindSetAlgebra (name : Name) (reference : GlobalReference scope name) (operator : SetOperator)
+      (left right : SetOperand scope)
   | bindAttribute (name : Name) (reference : GlobalReference scope name) (read : AttributeRead scope)
   | attributeCall (destination : Destination scope) (read : AttributeRead scope) (arguments : List (CallArgument scope))
 
@@ -1340,6 +1408,12 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (factoryCall : CallExpression callee factory inputs) (factoryOrder : PositionalValues tree.scope inputs first)
       (operandOrder : CallArguments tree.scope arguments values) (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.chainedCall destination factory reference first values :: tail)
+  | bindSetAlgebra {index statement rest name reference sourceOp operator left right lhs rhs tail}
+      (binding : Binding statement name (.binary sourceOp left right))
+      (op : setOperator? sourceOp = some operator)
+      (first : SetOperandTranslation tree.scope left lhs) (second : SetOperandTranslation tree.scope right rhs)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.bindSetAlgebra name reference operator lhs rhs :: tail)
   | bindAttribute {index statement rest name reference read tail}
       (binding : Binding statement name read.source) (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.bindAttribute name reference read :: tail)
@@ -1576,6 +1650,21 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         let first ← (lowerStatements tree.scope [statement]).mapError .scalar
         let tail ← lowerPlan tree index rest receivers
         return ⟨first.val.map .scalar ++ tail.val, .scalar first.property tail.property⟩
+    else if let some ⟨(name, .binary op left right), binding⟩ := binding? statement then
+      match lowerStatements tree.scope [statement] with
+      | .ok first =>
+        let tail ← lowerPlan tree index rest receivers
+        return ⟨first.val.map .scalar ++ tail.val, .scalar first.property tail.property⟩
+      | .error error =>
+        let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
+        match checked : setOperator? op with
+        | none => throw (.scalar error)
+        | some operator =>
+          let lhs ← lowerSetOperand tree.scope receivers.instances left
+          let rhs ← lowerSetOperand tree.scope receivers.instances right
+          let tail ← lowerPlan tree index rest receivers
+          return ⟨.bindSetAlgebra name reference operator lhs.val rhs.val :: tail.val,
+            .bindSetAlgebra binding checked lhs.property rhs.property tail.property⟩
     else
       let first ← (lowerStatements tree.scope [statement]).mapError .scalar
       let reached := match (binding? statement).map Subtype.val with
