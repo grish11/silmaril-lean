@@ -604,4 +604,43 @@ private def dictionaryCallbackEvidence (wrongArity : Bool) : Bool := Id.run do
 #guard dictionaryCallbackEvidence true
 #guard dictionaryCallbackEvidence false
 
+
+private def execGlobalsEvidence (placement : SeedPlacement) : Bool := Id.run do
+  let text (value : String) := Source.Expr.text (value.toList.map Char.val)
+  let call (suite : String) := Source.Expr.call (.name "execute") [text suite, .name "g"]
+  let source : Source.Module := ⟨[
+    .assign "g" (.dictionary [(some (text "__builtins__"), .none_)]),
+    .assign "alias" (.name "g"),
+    .assign "result" (call "x = 1\npass\ny = x"),
+    .try_ [.expression (call "x = 2\nz = missing\nx = 3")]
+      [⟨some (.name "TypeError"), some "error", [.assign "caught" (.integer 1)]⟩] [] []]⟩
+  let .ok compiled := Run.compile source | return false
+  let extra : Core.Module.SeededCall.Bindings :=
+    [("execute", .builtin .exec), ("TypeError", .exceptionClass .typeError)]
+  let space : Namespace := match placement with
+    | .builtin => ⟨[], extra⟩
+    | .preamble => ⟨extra, []⟩
+  let reached := run space compiled
+  let entries := [(.text (Core.Text.ofString "__builtins__"), .none),
+    (.text (Core.Text.ofString "x"), .int 2), (.text (Core.Text.ofString "y"), .int 1)]
+  let missing := Core.Closure.Class.typeError "'NoneType' object is not subscriptable"
+  return reached.completion == .ok () && reached.heap.next == 1 &&
+    reached.heap.dictionaryEntries? ⟨0⟩ == some entries &&
+    reached.residual.lookupGlobal "alias" == some (.dictionary ⟨0⟩) &&
+    reached.residual.lookupGlobal "result" == some .none &&
+    reached.residual.lookupGlobal "caught" == some (.int 1) &&
+    (reached.residual.lookupGlobal "error").isNone &&
+    reached.calls.map (·.observation.result) == [.ok .none, .error (.raised (.runtime missing))]
+
+#guard execGlobalsEvidence .builtin
+#guard execGlobalsEvidence .preamble
+
+open Core.Closure in
+#guard match Executor.invokeStockExec .ordinary
+    ⟨1, fun _ => some (.dictionaryData [(.text (Core.Text.ofString "__builtins__"), .none)]), []⟩
+    some [.text (Core.Text.ofString "x = 1\n  pass"), .dictionary ⟨0⟩] with
+  | .error .unsupportedPreparedCall reached =>
+    reached.dictionaryEntries? ⟨0⟩ == some [(.text (Core.Text.ofString "__builtins__"), .none)]
+  | _ => false
+
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded

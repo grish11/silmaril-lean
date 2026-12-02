@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Python.Core.Closure.Dispatch.Defs
 public import Silmaril.Languages.Python.Core.Closure.Iterator.Defs
 public import Silmaril.Languages.Python.Core.Closure.Try.Defs
+public import Silmaril.Languages.Python.Core.ExecText.Defs
 public import Silmaril.Languages.Python.Core.Text.Partition.Defs
 public import Silmaril.Languages.Python.Core.Text.Slice.Defs
 
@@ -834,6 +835,54 @@ def invokeStockBytes {Input : Type} (heap : Heap) (project : Input → Option Va
   | _ =>
     .error (.defined (Class.typeError s!"bytes() takes at most 3 arguments ({arguments.length} given)"))
 
+/-- Validate the explicit globals before inspecting the source. Inserting
+a missing builtins mapping requires the caller's actual mapping identity,
+so this profile requires an existing None entry. -/
+def prepareStockExec {Input : Type} (heap : Heap) (project : Input → Option Value) :
+    List Input → Except Failure (Core.Module.Dictionary.Object × List Core.Module.Dictionary.Entry ×
+      List Core.ExecText.Assignment)
+  | [] => .error (.defined (Class.typeError "exec() takes at least 1 positional argument (0 given)"))
+  | [input, globals] => do
+    let some receiver := project globals | throw .unsupportedPreparedCall
+    let object ← match receiver with
+      | .dictionary object => pure object
+      | .none => throw .unsupportedPreparedCall
+      | value => do
+        let some _ := Class.exactInstanceClass? heap value | throw .unsupportedPreparedCall
+        let some name := Class.valueTypeName heap value | throw .unsupportedPreparedCall
+        throw (.defined (Class.typeError s!"exec() globals must be a dict, not {name}"))
+    let some entries := heap.dictionaryEntries? object | throw .unsupportedDictionaryOperand
+    unless Core.Module.Dictionary.lookup entries (.text (Core.Text.ofString "__builtins__")) ==
+        some .none do
+      throw .unsupportedPreparedCall
+    let some source := project input | throw .unsupportedPreparedCall
+    let .text text := source | match source with
+      | .int _ | .bool _ | .float64 _ | .none =>
+        throw (.defined (Class.typeError "exec() arg 1 must be a string, bytes or code object"))
+      | _ => throw .unsupportedPreparedCall
+    let some assignments := Core.ExecText.check text | throw .unsupportedPreparedCall
+    return (object, entries, assignments)
+  | arguments =>
+    if arguments.length > 3 then
+      .error (.defined (Class.typeError s!"exec() takes at most 3 positional arguments ({arguments.length} given)"))
+    else .error .unsupportedPreparedCall
+
+/-- The checked text has no callbacks. Publish the reached entries in the
+same live dictionary on both normal return and a failed name lookup. -/
+def invokeStockExec {H Input : Type} (ops : Preparation H) (heap : H)
+    (project : Input → Option Value) (arguments : List Input) : EStateM.Result Failure H Value :=
+  match prepareStockExec (ops.project heap) project arguments with
+  | .error failure => .error failure heap
+  | .ok (_, _, []) => .ok .none heap
+  | .ok (object, entries, assignment :: rest) =>
+    let (completed, reachedEntries) := Core.ExecText.run entries (assignment :: rest)
+    let update := Class.DictionaryUpdate.heapUpdate (object, reachedEntries)
+    match applyHeapUpdateWith ops heap update with
+    | .error failure reached => .error failure reached
+    | .ok _ reached =>
+      if completed then .ok .none reached
+      else .error (.defined (Class.typeError "'NoneType' object is not subscriptable")) reached
+
 /-- Immediate natives can mutate the reached heap without entering a
 Python frame. -/
 def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : List Value) :
@@ -846,6 +895,7 @@ def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : Lis
   | .stockBuiltin .issubclass =>
     withHeap heap (Class.ClassTest.invoke (ops.project heap) .subclassOf arguments)
   | .stockBuiltin .len => withHeap heap (invokeStockLen (ops.project heap) some arguments)
+  | .stockBuiltin .exec => invokeStockExec ops heap some arguments
   | .stockBuiltin .bytes => withHeap heap (invokeStockBytes (ops.project heap) some arguments)
   | .stockList => invokeStockList ops heap some arguments
   | .stockDict => invokeStockDict ops heap some arguments

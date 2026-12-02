@@ -109,6 +109,7 @@ inductive StockBuiltin where
   | issubclass
   | len
   | eval
+  | exec
   | bytes
   deriving DecidableEq, Repr
 
