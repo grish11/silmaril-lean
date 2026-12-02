@@ -1,22 +1,13 @@
 module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringReplace.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringWhitespace.Defs
 
 @[expose] public section
 
 namespace Silmaril.Languages.Starlark.Functions.Builtins
 
 open Lists
-
-/-- Unicode White_Space as used by Go 1.25.14's unicode.IsSpace. -/
-def IsSplitSpace (c : Char) : Prop :=
-  let n := c.toNat
-  (9 ≤ n ∧ n ≤ 13) ∨ n = 32 ∨ n = 133 ∨ n = 160 ∨ n = 5760 ∨
-    (8192 ≤ n ∧ n ≤ 8202) ∨ n = 8232 ∨ n = 8233 ∨ n = 8239 ∨ n = 8287 ∨ n = 12288
-
-instance (c : Char) : Decidable (IsSplitSpace c) := by
-  unfold IsSplitSpace
-  infer_instance
 
 /-- Scan in one direction. A spent budget preserves the remainder after the
 leading delimiter run, including spaces after its first nonspace character. -/

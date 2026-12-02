@@ -8,6 +8,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.StringPartition.Def
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringRemoveAffix.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringReplace.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplit.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringStrip.Defs
 
 @[expose] public section
 
@@ -34,7 +35,7 @@ def minArity : Builtin → Nat
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _
   | .stringRemoveAffix _ _ => 1
   | .bool | .list | .tuple | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
-  | .listPop _ | .dictUpdate _ | .stringSplit _ _ => 0
+  | .listPop _ | .dictUpdate _ | .stringSplit _ _ | .stringStrip _ _ => 0
   | .listInsert _ | .stringReplace _ => 2
 
 def maxArity : Builtin → Nat
@@ -215,6 +216,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .stringPartition kind receiver, value => stringPartitionAt kind receiver value
   | .stringRemoveAffix kind receiver, value => stringRemoveAffixAt kind receiver value
   | .stringSplit kind receiver, sep => stringSplitAt kind receiver (some sep) none
+  | .stringStrip kind receiver, cutset => stringStripAt kind receiver (some cutset)
   | .dictGet address, key => getAt address key (.scalar .none)
   | .dictPop address, key => popAt address key none
   | .dictSetDefault address, key => setDefaultAt address key (.scalar .none)
@@ -241,6 +243,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .dictUpdate address => updateAt address none []
     | .dictSnapshot kind address => snapshotAt kind address
     | .stringSplit kind receiver => stringSplitAt kind receiver none none
+    | .stringStrip kind receiver => stringStripAt kind receiver none
     | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
     | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .listRemove _ | .listIndex _
     | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _ | .stringRemoveAffix _ _ | .stringReplace _ =>

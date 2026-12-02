@@ -47,6 +47,7 @@ public inductive MethodFailure where
   | emptySplitSeparator
   | splitCapacityOverflow
   | splitSize (fields : Nat)
+  | stripCutsetType (kind : Lists.StringStrip) (source : Lists.Value)
   deriving DecidableEq
 
 private def listMutationVerb : Attribute → String
@@ -62,7 +63,7 @@ public def MethodFailure.goMessage : MethodFailure → String
   | .arity selector count =>
     let want := match selector with
       | .clear => "0"
-      | .pop => "at most 1"
+      | .pop | .strip _ => "at most 1"
       | .insert => "2"
       | .replace => if count < 2 then "at least 2" else "at most 3"
       | .split _ => "at most 2"
@@ -119,6 +120,8 @@ public def MethodFailure.goMessage : MethodFailure → String
   | .emptySplitSeparator => "split: empty separator"
   | .splitCapacityOverflow => "reverse whitespace split exceeds the native capacity range"
   | .splitSize fields => s!"split result exceeds the checked sequence limit: {fields} fields"
+  | .stripCutsetType kind source =>
+    s!"{kind.name}: for parameter 1: got {Functions.Builtins.typeName source}, want string"
 
 public structure MethodControl where
   name : String
@@ -216,7 +219,7 @@ private def methodMatches (address : Address) (selector : Attribute) (method : L
   let receiver := match method with
     | .stringAffix _ text | .stringSearch _ text | .stringPartition _ text | .stringRemoveAffix _ text =>
       Lists.Value.string text
-    | .stringReplace text | .stringSplit _ text => Lists.Value.string text
+    | .stringReplace text | .stringSplit _ text | .stringStrip _ text => Lists.Value.string text
     | _ => Lists.Value.list address
   selector.bind receiver == some method
 
@@ -232,7 +235,7 @@ private def failureMatches (address : Address) (expected : MethodFailure) (actua
   | .arity selector count, .builtinArity id minimum maximum supplied =>
     let (lo, hi) : Nat × Nat := match selector with
       | .clear => (0, 0)
-      | .pop => (0, 1)
+      | .pop | .strip _ => (0, 1)
       | .insert => (2, 2)
       | .replace => (2, 3)
       | .split _ => (0, 2)
@@ -286,6 +289,8 @@ private def failureMatches (address : Address) (expected : MethodFailure) (actua
   | .emptySplitSeparator, .emptySplitSeparator => true
   | .splitCapacityOverflow, .splitWhitespaceCapacityOverflow => true
   | .splitSize fields, .sequenceSizeLimit actual => fields == actual
+  | .stripCutsetType kind input, .stringStripCutsetType actual value =>
+    kind == actual && sameArgument input value
   | _, _ => false
 
 private def runControl (control : MethodControl) : Bool := Id.run do

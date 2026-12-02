@@ -70,6 +70,15 @@ def StringSplit.name : StringSplit → String
   | .left => "split"
   | .right => "rsplit"
 
+inductive StringStrip where
+  | both | left | right
+  deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
+
+def StringStrip.name : StringStrip → String
+  | .both => "strip"
+  | .left => "lstrip"
+  | .right => "rstrip"
+
 /-- Built-in callables supported by the resolved shared-store profile. Only
 receiver-free entries can be resolved as universal names. -/
 inductive Builtin where
@@ -94,6 +103,7 @@ inductive Builtin where
   | stringPartition (kind : StringPartition) (receiver : String)
   | stringReplace (receiver : String)
   | stringSplit (kind : StringSplit) (receiver : String)
+  | stringStrip (kind : StringStrip) (receiver : String)
   deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
 
 def Builtin.name : Builtin → String
@@ -124,6 +134,7 @@ def Builtin.name : Builtin → String
   | .stringPartition kind _ => kind.name
   | .stringReplace _ => "replace"
   | .stringSplit kind _ => kind.name
+  | .stringStrip kind _ => kind.name
 
 /-- Resolve a name after lexical lookup has ruled out a shadowing binding. -/
 def Builtin.resolve (name : String) : Option Builtin :=
@@ -303,6 +314,7 @@ inductive Error where
   | emptySplitSeparator
   | splitWhitespaceCapacityOverflow
   | invalidSplitUTF8
+  | stringStripCutsetType (kind : StringStrip) (value : Value)
   | listValueNotFound (method : Builtin) (value : Value)
   | invalidIndexUTF8
   | sliceTarget
@@ -461,7 +473,7 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
   | .builtin (.dictSetDefault _) | .builtin (.dictPopItem _) | .builtin (.dictUpdate _)
   | .builtin (.stringAffix _ _) | .builtin (.stringRemoveAffix _ _)
   | .builtin (.stringSearch _ _) | .builtin (.stringPartition _ _) | .builtin (.stringReplace _)
-  | .builtin (.stringSplit _ _) =>
+  | .builtin (.stringSplit _ _) | .builtin (.stringStrip _ _) =>
     .error (.unhashableKey value)
   | .builtin id => .ok [.builtin id]
   | .string text => .ok [.string text]
@@ -553,6 +565,7 @@ inductive Attribute where
   | removeAffix (kind : StringAffix)
   | partition (kind : StringPartition)
   | split (kind : StringSplit)
+  | strip (kind : StringStrip)
   | find | rfind | rindex | count | replace
   deriving DecidableEq, Repr
 
@@ -581,6 +594,7 @@ def Attribute.bind : Attribute → Value → Option Builtin
   | .removeAffix kind, .string text => some (.stringRemoveAffix kind text)
   | .partition kind, .string text => some (.stringPartition kind text)
   | .split kind, .string text => some (.stringSplit kind text)
+  | .strip kind, .string text => some (.stringStrip kind text)
   | _, _ => none
 
 def Attribute.name : Attribute → String
@@ -605,13 +619,15 @@ def Attribute.name : Attribute → String
   | .removeAffix kind => kind.removeName
   | .partition kind => kind.name
   | .split kind => kind.name
+  | .strip kind => kind.name
 
 def Attribute.resolve (name : String) : Option Attribute :=
   let selectors : List Attribute :=
     [.append, .extend, .clear, .get, .pop, .insert, .remove, .index, .popitem, .setdefault, .update,
      .snapshot .keys, .snapshot .values, .snapshot .items, .affix .prefix, .affix .suffix,
      .find, .rfind, .rindex, .count, .partition .first, .partition .last,
-     .removeAffix .prefix, .removeAffix .suffix, .replace, .split .left, .split .right]
+     .removeAffix .prefix, .removeAffix .suffix, .replace, .split .left, .split .right,
+     .strip .both, .strip .left, .strip .right]
   selectors.find? (fun selector => selector.name == name)
 
 /-- Bind a receiver by address. The cell's contents and mutation guards are
