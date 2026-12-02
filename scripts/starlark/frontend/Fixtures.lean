@@ -56,11 +56,13 @@ open Silmaril.Languages.Starlark.Frontend.Module
     conditionalCallControls branchCallControls branchSyntaxControls branchSpanSource branchTestSpans
     listDisplayControls listSyntaxControls listSpanSource listDisplaySpans
     dictionaryDisplayControls dictionaryDisplaySyntax
-    comprehensionControls recursiveComprehensionControls placedOperandControls comprehensionSyntax
+    comprehensionControls recursiveComprehensionControls placedOperandControls comprehensionStatementControls
+    comprehensionSyntax
     tupleDisplayControls tupleSyntaxControls tupleSpanSource tupleDisplaySpans forControls forSyntaxControls
     patternAssignmentControls patternAssignmentSyntax globalPatternControls globalPatternSyntax
     PatternLoadControl patternProducerLabel patternProducer patternLoadControls patternLoadCollision
     StoreControl StoreResult subscriptControls frozenStoreControls addIndexControls frozenAddIndexControls
+    comprehensionStoreControls
     indexedArithmeticControls frozenIndexedArithmeticControls
     nameAugmentControls frozenNameAugmentControls
     moduleIndexedControls loadedModuleIndexedControls numericAugmentControls loadedNumericAugmentControls
@@ -341,7 +343,7 @@ public def main (args : List String) : IO Unit := do
     moduleIndexedControls ++ subscriptReadControls ++ sliceReadControls ++ comparisonControls ++
     stringRangeMembershipControls ++ sequenceOrderingControls ++ arithmeticExpressionControls ++ bitwiseExpressionControls ++
     floatExpressionControls ++ numericAugmentControls ++ sequenceArithmeticControls ++ dictionaryUnionControls ++
-    immutableAugmentControls
+    immutableAugmentControls ++ comprehensionStoreControls
   let profiles := subscriptReadProfileControls ++ sliceReadProfileControls ++ comparisonProfileControls ++
     arithmeticExpressionProfileControls ++ numericAugmentProfileControls ++
     sequenceArithmeticProfileControls ++ dictionaryUnionProfileControls ++ immutableAugmentProfileControls
@@ -360,6 +362,11 @@ public def main (args : List String) : IO Unit := do
       ("module", Json.mkObj
         [("phase", toJson phase), ("want", toJson want),
           ("events", toJson (if events.isEmpty then "" else "[" ++ events ++ "]"))])]
+  let modules := modules ++ comprehensionStatementControls.toArray.map
+    fun (name, source, phase, want, events, bindings) =>
+      Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson true),
+        ("module", Json.mkObj [("phase", toJson phase), ("want", toJson want), ("events", toJson ("[" ++ events ++ "]")),
+          ("bindings", Json.mkObj (bindings.map fun (key, value) => (key, toJson (value.map toString))))])]
   let frozenStores :=
     frozenStoreControls ++ frozenAddIndexControls ++ frozenIndexedArithmeticControls ++ frozenNameAugmentControls
   let loaders := Silmaril.Languages.Starlark.Frontend.Module.Loader.controls.toArray.map loaderFixture ++

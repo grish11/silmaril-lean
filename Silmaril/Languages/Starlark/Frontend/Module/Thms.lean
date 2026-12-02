@@ -7,6 +7,7 @@ public import Silmaril.Languages.Starlark.Functions.Lowering.Denotation.Thms
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.Branch
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.CallArguments
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.DictionaryDisplay
+import Silmaril.Proofs.Languages.Starlark.Frontend.Module.Placement
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.SequenceDisplay
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.Target
 
@@ -60,6 +61,30 @@ theorem lowerApplication_parts {span : Span} {callee : CallOperand}
   Silmaril.Proofs.Languages.Starlark.Frontend.Module.lowerApplication_parts lowering
 
 open Functions.Lowering
+
+/-- Successful ordinary lowering keeps the ordinary path under recursive placement. -/
+theorem lowerPlacement_of_lowerOperand (operand : CallOperand) (value : LoweredOperand)
+    (ran : lowerOperand operand = .ok value) :
+    lowerPlacement operand = .ok (.inl value.expression, value.applications) :=
+  Silmaril.Proofs.Languages.Starlark.Frontend.Module.lowerPlacement_of_lowerOperand operand value ran
+
+/-- A successfully lowered and resolved expression statement keeps its effects
+in the exact module command outcome without a language destination. -/
+theorem moduleEvalPlacement_agrees (span : Span) (operand : CallOperand)
+    (rhs : Modules.Resolve.CompExpr) (applications : List ApplicationSpans)
+    (lowered : lowerPlacement operand = .ok (.inr rhs, applications))
+    (block : Modules.Resolve.BlockContext) (initial final : Functions.Program)
+    (value : Functions.Comprehensions.Expression) (reads : List Binding)
+    (resolved : Modules.Resolve.elaborateAssignmentRhs block.reads rhs initial = .ok ((value, reads), final))
+    (host : Modules.Catalog) (state : Lists.State) (out : Modules.Result Unit) :
+    let command := Modules.Command.exec (.evalCompExpr value)
+    lowerCommand ⟨span, .evalCall operand⟩ = .ok (some ⟨span, .evalCompExpr rhs, applications⟩) ∧
+      Modules.Resolve.elaborateCommand block (.evalCompExpr rhs) initial = .ok (command, final) ∧
+      (Modules.Executes final host state command out ↔ Modules.afterCode
+        (Functions.denoteBody final (List.range final.size) (value.evalCode Functions.Comprehensions.directStages)
+          state) = out) :=
+  ⟨by rw [lowerCommand_eval, lowered]; rfl, (Modules.Resolve.elaboratesPlacedEval _ _ _ _ _ _ resolved).1,
+    Modules.executes_iff_runCommand _ _ _ _ _⟩
 
 /-- A placed expression in a name assignment, after lowering and checked lexical
 elaboration, agrees with the existing comprehension denotation on the full command outcome. -/
@@ -277,7 +302,8 @@ theorem assignModuleTarget_agrees (span : Span) (target : TargetPattern) (value 
         Modules.afterCode (Lists.Outcome.resume (denoteExpr program (List.range program.size) resolved state)
           fun value next => Lists.Outcome.resume (Lists.Iteration.bindTarget pattern value next) fun () =>
             pure .next) = out) := by
-  refine ⟨by simp [lowerCommand_assignTarget, lowered, bind, Except.bind, pure, Except.pure],
+  refine ⟨by simp [lowerCommand_assignTarget, lowerPlacement_of_lowerOperand _ _ lowered,
+      bind, Except.bind, pure, Except.pure],
     Modules.Resolve.elaborateCommand_patternAssignment _ _ _ _ _ _ _
       (resolveTarget_lowerTarget _ _ _) operand, ?_⟩
   rw [Modules.executes_iff_runCommand]
@@ -317,7 +343,9 @@ theorem setModuleIndex_agrees (span : Span) (receiver subscript value : CallOper
           Lists.Outcome.resume (eval targetCode next) fun target next =>
             Lists.Outcome.resume (eval keyCode next) fun index next =>
               Lists.Outcome.resume (Lists.writeIndex target index value next) fun () => pure .next) = out) := by
-  refine ⟨by simp [lowerCommand_setIndex, rhsLowered, targetLowered, keyLowered, bind, Except.bind, pure, Except.pure],
+  refine ⟨by rw [lowerCommand_setIndex,
+      Silmaril.Proofs.Languages.Starlark.Frontend.Module.lowerIndexedAssignment_ordinary
+        _ _ _ _ _ _ _ _ rhsLowered targetLowered keyLowered]; rfl,
     Modules.Resolve.elaborateCommand_setIndex _ _ _ _ _ _ _ _ _ _ _ rhsRead targetRead keyRead, ?_⟩
   rw [Modules.executes_iff_runCommand]
   simp only [Modules.runCommand, Modules.TopCode.body, Functions.run, Functions.denoteBody, denoteExpr]
@@ -380,7 +408,7 @@ theorem assignTarget_agrees (span : Span) (target : TargetPattern) (value : Call
           Lists.Outcome.resume (Lists.Iteration.bindTarget pattern value next) fun () => pure .next) = out) := by
   refine ⟨?_, Modules.Resolve.compileBody_patternAssignment _ _ _ _ _ _ _
       (resolveTarget_lowerTarget _ _ _) operand, exec_assignTargetExpr_iff_denoteExpr _ _ _ _ _ _⟩
-  simp [lowerBodyStmt_assignTarget, lowered, bind, Except.bind, pure, Except.pure]
+  simp [lowerBodyStmt_assignTarget, lowerPlacement_of_lowerOperand _ _ lowered, bind, Except.bind, pure, Except.pure]
 
 /-- A located simple indexed store declares no names. After elaboration,
 its exact outcome uses one RHS, receiver and index evaluation in that order,
@@ -412,7 +440,10 @@ theorem setIndex_agrees (span : Span) (receiver subscript value : CallOperand)
               Lists.Outcome.resume (Lists.writeIndex receiver index value next) fun () => pure .next) = out) := by
   refine ⟨?_, rfl, Modules.Resolve.compileBody_setIndex _ _ _ _ _ _ _ _ _ _ _ rhsRead targetRead keyRead,
     exec_setIndexExpr_iff_denoteExpr _ _ _ _ _ _ _⟩
-  simp [lowerBodyStmt_setIndex, rhsLowered, targetLowered, keyLowered, bind, Except.bind, pure, Except.pure]
+  rw [lowerBodyStmt_setIndex,
+    Silmaril.Proofs.Languages.Starlark.Frontend.Module.lowerIndexedAssignment_ordinary
+      _ _ _ _ _ _ _ _ rhsLowered targetLowered keyLowered]
+  rfl
 
 /-- Each indexed augmented operation uses one receiver and raw index
 across the old-value read and the write-back. -/

@@ -336,14 +336,69 @@ public def placedOperandControls : List (String × String × String × String ×
   (fun | .invalidStarStar => true | _ => false)).isSome
 #guard (failureState controlOperandFailure [1] lenError).isSome
 
+private def expressionStatements := setup ++
+  "[mark(1,k) for k in [7,8]]\ndef run():\n  mark(3,[mark(2,k) for k in [0]])\n  return 7\nout=run()"
+
+private def failedExpressionStatement := setup ++
+  "[mark(1,k) if k==1 else len(mark(2,9)) for k in [1,2]]\nout=mark(9,99)"
+
+private def destructured := setup ++
+  "[a,(b,c)]=[mark(1,k) for k in [7,(8,9)]]\n" ++
+  "def run():\n  d,e=[mark(2,k) for k in [a,c]]\n  return d+e+b\nout=run()"
+
+private def failedDestructuringRhs := setup ++
+  "a,b=[mark(1,k) if k==1 else len(mark(2,9)) for k in [1,2]]\nout=mark(9,99)"
+
+private def partialDestructuring := setup ++
+  "[a,[b,c],d]=[mark(1,k) for k in [7,[8],9]]\nout=mark(9,99)"
+
+/-- Same-source observations include just the reached bindings relevant to unpacking. -/
+public def comprehensionStatementControls :
+    List (String × String × String × String × String × List (String × Option Int)) := [
+  ("comprehension-expression-statements", expressionStatements, "publication", "7", historyText [1,1,2,3],
+    [("k", none)]),
+  ("comprehension-expression-statement-error", failedExpressionStatement, "runtime", lenErrorMessage,
+    historyText [1,2], [("k", none)]),
+  ("comprehension-destructuring", destructured, "publication", "24", historyText [1,1,2,2],
+    [("a", some 7), ("b", some 8), ("c", some 9), ("k", none)]),
+  ("comprehension-destructuring-rhs-error", failedDestructuringRhs, "runtime", lenErrorMessage,
+    historyText [1,2], [("a", none), ("b", none)]),
+  ("comprehension-destructuring-partial-unpack", partialDestructuring, "runtime",
+    "too few values to unpack (got 1, want 2)", historyText [1,1,1],
+    [("a", some 7), ("b", none), ("c", none), ("d", none)])]
+
+#guard published expressionStatements 7 [1,1,2,3]
+#guard published destructured 24 [1,1,2,2]
+#guard (failureState failedExpressionStatement [1,2] lenError).any fun state =>
+  (lists state).drop 1 == [[int 1], [int 1, int 2]]
+
+private def reachedBindings (source : String) (state : Lists.State)
+    (bindings : List (String × Option Int)) : Bool :=
+  (sourceFrame source state).any fun frame =>
+    bindings.all fun (name, value) =>
+      (frame.bindingValue (globalSlot name)).toOption == value.map int
+
+#guard (failureState failedDestructuringRhs [1,2] lenError).any fun state =>
+  (lists state).drop 1 == [[int 1], [int 1, int 2]] &&
+    reachedBindings failedDestructuringRhs state [("a", none), ("b", none)]
+#guard (failureState partialDestructuring [1,1,1]
+  (fun | .unpackArity 2 1 => true | _ => false)).any fun state =>
+  reachedBindings partialDestructuring state [("a", some 7), ("b", none), ("c", none), ("d", none)]
+
+private def patternCallLocations : Bool := Id.run do
+  let .ok parsed := parseUtf8 "a,b=take([f(x) for x in g()])".toUTF8 | return false
+  let [command] := parsed.commands | return false
+  return command.application.isSome && command.nestedCalls.map (·.callee.start.byte) == [10,24]
+
+#guard patternCallLocations
+
 /-- Syntax acceptance or a checked profile rejection, with the pinned Go parse decision. -/
 public def comprehensionSyntax : List (String × String × DiagnosticKind × Bool) := [
   ("comprehension-missing-in", "out=[x for x [2]]", .unsupported .subscript, false),
   ("comprehension-bare-tuple-iterable", "out=[x for x in 1,2]", .expected "']', 'for' or 'if'", false),
   ("comprehension-trailing-comma", "out={x:x for x in [2],}", .expected "'}', 'for' or 'if'", false),
-  ("comprehension-statement-without-destination", "len([x for x in [2]])", .unsupported .comprehensionPosition, true),
   ("comprehension-parameter-default", "def f(x=[y for y in [1]]):\n  return x", .unsupported .collection, true),
-  ("comprehension-root-subscript-store", "d=[None]\nd[0]=[x for x in [2]]",
+  ("comprehension-augmented-subscript-store", "d=[0]\nd[0]+=[x for x in [2]][0]",
     .unsupported .comprehensionPosition, true)]
 
 #guard comprehensionSyntax.all fun (_, source, expected, _) =>

@@ -233,6 +233,10 @@ def compileControl (operand : Binding → Body) (consume : Lists.Expr → Body) 
 def Expression.lower (expr : Expression) (target : Binding) (start : Nat := 0) : Body :=
   expr.compile (loweredStages start) target
 
+/-- Evaluate a placed expression for its effects, discarding the result. -/
+def Expression.evalCode (expr : Expression) (stages : ExpressionStages) : Body :=
+  .evalScoped (expr.compile stages expressionSlot)
+
 /-- Pass the staged value to the ordinary return transition. The enclosing
 call restores its caller frame, including any private return binding. -/
 def Expression.returnCode (expr : Expression) (stages : ExpressionStages) : Body :=

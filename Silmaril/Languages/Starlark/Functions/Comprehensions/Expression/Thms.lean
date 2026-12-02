@@ -19,6 +19,14 @@ theorem Expression.exec_iff_denote (program : Program) (available : List Declara
       denoteBody program available (expr.body target) state = out :=
   exec_iff_denoteBody _ _ _ _ _
 
+/-- A placed expression statement discards its result and restores the
+caller frame, retaining the reached heap and the first error. -/
+theorem Expression.exec_eval_iff_denote (program : Program) (available : List DeclarationId)
+    (expr : Expression) (state : State) (out : Outcome Flow) :
+    Exec program available state (expr.evalCode directStages) out ↔
+      completeCall state none (denoteBody program available (expr.body expressionSlot) state) = out := by
+  rw [exec_iff_denoteBody, Expression.evalCode, denoteBody] <;> rfl
+
 /-- Scratch staging leaves the denotation exactly unchanged across nested
 positions, including any errors, heap mutations and existing iterator guards. -/
 theorem Expression.lower_preserves (program : Program) (available : List DeclarationId)
@@ -143,6 +151,26 @@ theorem exec_setIndex_iff_lowered (program : Program) (available : List Declarat
   rw [setIndex_preserves program available receiver subscript rhs receiverAdmitted subscriptAdmitted rhsAdmitted
     state free start]
   exact exec_iff_denoteBody _ _ _ _ _
+
+/-- The independent store rules run the RHS, receiver and subscript once in
+that order. The final store uses the saved values and retains every reached
+effect, including when validation or write-back fails. -/
+theorem exec_setIndex_iff_denoteOrder (program : Program) (available : List DeclarationId)
+    (receiver subscript rhs : Expression) (state : State) (out : Outcome Flow) :
+    let eval := denoteBody program available
+    let saved := fun index => Lowering.Expr.atom (readSaved (argumentSlot index))
+    let stages := directStages
+    Exec program available state (setIndexCode receiver subscript rhs stages) out ↔
+      completeCall state none (Outcome.resume (eval (rhs.compile stages (argumentSlot 0)) state) fun
+        | .next => fun afterRhs => Outcome.resume (eval (receiver.compile stages (argumentSlot 1)) afterRhs) fun
+          | .next => fun afterReceiver =>
+            Outcome.resume (eval (subscript.compile stages (argumentSlot 2)) afterReceiver) fun
+              | .next => eval (.setIndexExpr (saved 1) (saved 2) (saved 0))
+              | signal => pure signal
+          | signal => pure signal
+        | signal => pure signal) = out := by
+  dsimp only
+  rw [exec_iff_denoteBody, Proofs.Languages.Starlark.Functions.Comprehensions.set_index_order] <;> rfl
 
 /-- RHS failure skips the receiver, index and store and retains its effects. -/
 theorem setIndex_rhs_failure (program : Program) (available : List DeclarationId)

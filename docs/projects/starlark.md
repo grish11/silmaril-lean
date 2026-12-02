@@ -76,8 +76,9 @@ C3 remains open while these pinned-spec obligations remain. The UTF-8
 frontend handles recursively placed list and dictionary comprehensions in
 name assignments, function returns, function tests and loop iterables.
 The checked placement grammar includes operators and argument spreads.
-Expression statements, defaults, pattern/indexed/augmented assignments
-and non-name generator leaves remain open in UTF-8.
+Expression statements, simple indexed assignments and destructuring
+with name leaves use the same grammar. Defaults, augmented assignments
+and non-name destructuring or generator leaves remain open in UTF-8.
 [Comprehension source scope](starlark-frontend.md#list-and-dictionary-comprehensions)
 
 | Area | Remaining work under the pinned spec |

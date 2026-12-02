@@ -776,8 +776,12 @@ normalized lexical resolution and inherits finite declaration descent.
 The Go fixtures observe target writes, effect order and guard release.
 The Lean fixtures also compare the private frame and heap. Comprehension
 revisits retain the [fresh-local profile](#comprehensions-in-parameter-defaults).
-Quotation and augmented pattern assignment remain separate.
+UTF-8 name-pattern assignments now admit the recursive comprehension
+RHS. Shared controls check an RHS error and partial writes after a
+nested unpack failure. Mixed name and store leaves still use the
+normalized interface.
 [Theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [Lean fixtures](../../Silmaril/Languages/Starlark/Modules/Resolve/CompExpressionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/comprehensions/check.go)
+[UTF-8 statement coverage](starlark-frontend.md#expression-statements-and-stores-containing-comprehensions)
 
 #### Mixed name and subscript targets
 

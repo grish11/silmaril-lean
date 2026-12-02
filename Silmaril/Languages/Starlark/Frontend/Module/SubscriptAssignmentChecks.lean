@@ -59,6 +59,43 @@ private def listContents : StoreTarget := .list [7,8]
 private def dictContents : StoreTarget := .dict [("b",7),("a",8)]
 
 private def setup (target : String) : String := note ++ "target=" ++ target ++ "\nalias=target\n"
+
+private def comprehensionOperand (operand : String) : String :=
+  "([" ++ operand ++ " for k in [0]])[0]"
+
+private def comprehensionStore (receiver subscript rhs : String) : String :=
+  comprehensionOperand receiver ++ "[" ++ comprehensionOperand subscript ++ "]=" ++ comprehensionOperand rhs
+
+private def placedListStore :=
+  setup listTarget ++ "def payload():\n  alias[0]=77\n  return note(1,9)\n" ++
+    comprehensionStore "note(2,alias)" "note(3,1)" "payload()" ++ "\nout=alias[1]"
+
+private def placedLocalStore :=
+  setup listTarget ++ "def run():\n  " ++ comprehensionOperand "note(2,alias)" ++
+    "[note(3,1)]=note(1,9)\n  return alias[1]\nout=run()"
+
+private def placedGuardedStore :=
+  setup listTarget ++ "def run():\n  for item in target:\n    " ++
+    comprehensionStore "note(2,alias)" "note(3,0)" "note(1,9)" ++
+    "\n    break\n  return alias[0]\nout=run()"
+
+public def comprehensionStoreControls : List StoreControl := [
+  ⟨"comprehension-indexed-store-order", placedListStore,
+    .published 9, .list [77,9], [1,2,3], false⟩,
+  ⟨"comprehension-indexed-store-placed-receiver", placedLocalStore,
+    .published 9, .list [7,9], [1,2,3], false⟩,
+  ⟨"comprehension-indexed-store-rhs-error", setup listTarget ++
+    comprehensionStore "note(2,alias)" "note(3,1)" "len(note(1,9))" ++ "\nout=note(9,99)",
+    .operandFailure, listContents, [1], false⟩,
+  ⟨"comprehension-indexed-store-write-back-error", setup listTarget ++
+    comprehensionStore "note(2,alias)" "note(3,7)" "note(1,9)" ++ "\nout=note(9,99)",
+    .bounds 7 2, listContents, [1,2,3], false⟩,
+  ⟨"comprehension-indexed-store-unhashable-key", setup dictTarget ++
+    comprehensionStore "note(2,alias)" "note(3,[])" "note(1,9)" ++ "\nout=note(9,99)",
+    .unhashableKey, dictContents, [1,2,3], false⟩,
+  ⟨"comprehension-indexed-store-active-iterator", placedGuardedStore,
+    .guarded false, listContents, [1,2,3], true⟩]
+
 private def runStore (stmt : String) : String :=
   "def store():\n  " ++ stmt ++ "\n  return len(target)\nout=store()"
 private def lastValue := "\n  for item in target:\n    last=item\n  return last\nout=store()"
@@ -1234,6 +1271,7 @@ private def retainedTupleWrite (frozen : Bool) : Bool :=
   | _, _, _ => false
 
 #guard subscriptControls.all runPlain && frozenStoreControls.all runFrozen
+#guard comprehensionStoreControls.all runPlain
 #guard addIndexControls.all runPlain && frozenAddIndexControls.all runFrozen
 #guard indexedArithmeticControls.all runPlain && frozenIndexedArithmeticControls.all runFrozen
 #guard nameAugmentControls.all runPlain && frozenNameAugmentControls.all runFrozen
