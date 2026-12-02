@@ -1657,6 +1657,52 @@ path.
 
 [Lean finite adequacy](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/CallResource/Simulation/Guarded/Adequacy/Thms.lean)
 
+### Empty main for the installed protected writer
+
+The frozen entry is the singleton `main` call on a poison argument
+and empty physical state. The Lean client uses that entry in the
+existing `Entry.Scheduled.Step` runtime. The installed `main` performs
+a one-byte allocation, takes the public root pointer, opens a call,
+and executes its mutable function-entry retag. The retag's physical
+implicit read initializes the Reserved child. The installed `f`
+receives the public root and writes through the protected child.
+The target writes 0 and the source writes 10.
+
+`entry_initializes` gives the nine actual selections to the call
+boundary and allocates the four empty ghost authorities under a basic
+update. As in frozen `sim_alloc_public`, the root adds a persistent tag
+fragment and no private heap view. Opening the call adds a full empty
+payload. The retag extends that same token with a fresh tag's strongly
+ensuring-access entry and inserts the Reserved tag and its two full
+byte views. The physical post-retag tree and heap establish `StateRel`,
+the call interpretation, and mixed view control. These resources and
+derived source safety supply the initialized `Input` for the installed
+body. The reuse rule `own_retag` is the frame-preserving ghost update
+with fresh tag/view keys and explicit pure endpoint interpretations.
+The empty-main proof establishes those interpretations for its actual
+retag.
+
+`match_return` applies to every actual finite target schedule from
+this installed entry whose slot returns. Primitive uniqueness forces
+the prologue. Reachable progress in the post-entry fragment rules out
+the added entry events after the prologue, so the actual suffix is a
+run in the guarded finite adequacy theorem. The resulting source
+replay starts at the original empty pool after reattaching its physical
+prologue. Both endpoint heaps carry the specified write and a live
+strong protector. The concrete 13-selection target run returns the
+public root, as does the extracted source run. The endpoint is before
+any `EndCall` or deallocation, and the write values are physical
+heap observations at the private byte. Reachable target and source
+safety follow separately from physical step coverage.
+
+The two installed tables are fixed. This proof initializes the four
+authorities used by the protected writer. The frozen initializer also
+allocates program, public-call and taint resources and establishes full
+`state_interp`. Cleanup, arbitrary contexts, divergence and
+concurrent scheduling remain outside this Iris client.
+
+[Lean empty-main interface](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/CallResource/Simulation/Guarded/EmptyMain/Thms.lean)
+
 ## Frozen anchors
 
 Paths are relative to `coq_artifact/simuliris/theories/`. The archive
@@ -1664,6 +1710,18 @@ SHA-256 is
 `13f8d9320f228e29eb41cfb72166bf5a8ba542f2b92da330d76d324e794a7b9b`.
 [PLDI 2025 artifact](https://zenodo.org/records/15002703/files/coq_artifact.zip)
 
+- `tree_borrows/behavior.v:9–34`, `simulation/behavior.v:16–25`,
+  `tree_borrows/logical_state.v:1507–1546`, and
+  `tree_borrows/adequacy.v:30–48` fix empty program entry, observation,
+  ghost initialization and the whole-program adequacy projection.
+- `tree_borrows/expr_semantics.v:456–490,505–534` and
+  `tree_borrows/bor_semantics.v:880–889,934–945,965–978` give the
+  physical reference, let, call, allocation, retag and call-set rules.
+  `tree_borrows/step_laws/steps_refl.v:24–73,179–212,253–269`,
+  `steps_retag.v:305–326,357–405` and
+  `steps_refl_endcall.v:25–45` in the same directory give the public
+  allocation, full call token, protected retag extension, and the
+  empty-payload requirement of owned call closing.
 - `tree_borrows/examples/protected/mutable_reorder_write_up_activated_paper.v:9–58,94–114,126–158`
   fixes the terms, logical statement, unknown calls, cleanup, contextual
   corollary and archived assumptions output.
