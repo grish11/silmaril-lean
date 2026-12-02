@@ -26,6 +26,25 @@ theorem phase_step {m : Model} (programs : RelatedPrograms m) {t s : Slot} {e : 
       Phase m (next, t') (peer, s') ∧ (n = 0 → Callee.rank next < Callee.rank t.1) :=
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.phase_step programs phase running sourceReady step
 
+/-- A callee that retains the caller preserves the Reserved activation site. -/
+theorem preserve_site {m : Model} {t s t' s' : Sparse.State}
+    (site : Activation.Site m.cell m.loc m.root m.via m.call t s)
+    (kept : OpenCall.PreservesCaller m.view m.owners m.loc t s t' s') :
+    Activation.Site m.cell m.loc m.root m.via m.call t' s' :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.preserve_site site kept
+
+/-- The checked activation traces establish Active ownership and retain disjoint public write permits. -/
+theorem activation_runs {m : Model} {t s : Sparse.State}
+    (outside : ∀ p, m.allowed p → p.location.1 ≠ m.loc.1)
+    (world : Callee.World m.allowed m.scalarRel m.view m.owners m.call m.tag
+      m.cell.location m.loc (.reserved false) t s)
+    (site : Activation.Site m.cell m.loc m.root m.via m.call t s) :
+    ∃ t' s', Concurrent.LocalSteps (Activation.TraceStep m.targetProgram m.cell m.loc) 4
+      (asThread m.restFT) t (.inl m.atGT) t' ∧
+      Concurrent.LocalSteps (Activation.TraceStep m.sourceProgram m.cell m.loc) 4
+        (asThread m.restFS) s (.inl m.atGS) s' ∧ Active m t' s' :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.activation_runs outside world site
+
 /-- The call-free cleanup has physical progress from each running phase. -/
 theorem cleanup_progress {m : Model} {t s : Slot} {e : Source.Expr}
     (zero : m.scalarRel (.integer 0) (.integer 0)) (phase : CleanupPhase m t s)

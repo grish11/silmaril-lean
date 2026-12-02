@@ -214,6 +214,59 @@ rank and finite source completion.
 [Lookup and resumption statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Call/Thms.lean)
 [Certified client](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Call/Checks.lean)
 
+## Whole open expression under certified tables
+
+`Whole.open_example18` relates the full frozen expression from literal
+`InitCall` through both calls and cleanup. It closes `i`,
+`f_closure_arg`, and `g_closure_arg` from the paired environment.
+`close_expression` proves equality to the existing executable
+`Entry.Allocation.entryExpr` on each side. The distinct local names
+`c`, `x`, and `p` remain bound even when the closing environment
+contains assignments to them. The incoming pointer denotes the same
+one-root allocation on both sides. The closure arguments can differ
+according to the supplied result relation.
+
+`Whole.Tables` supplies the source-indexed `Callee.ProgramRel` and
+actual source entries for `f` and `g`. The initial physical premises
+are paired well-formed heaps, the public referent, owner bounds, and
+permits for the admitted writes outside its block. The allocator
+derives the fresh block, caller cell, and Reserved retag. The twelve-step
+entry is the checked `init_allocate_retag` reduction. The trace adapter
+lifts each actual allocation-fragment step and uses
+`Scheduled.primitive_unique` to invert alternatives at that position.
+
+`caller_tail` composes two instances of `resume_lookup`. The first
+uses the Reserved world. The ranked body adapter transports the
+activation site through each permitted physical effect. The returned
+Reserved evidence supplies the real local copy, dereference, paired
+writes of target zero and source ten, and result discard.
+`activation_runs` derives Active ownership and the disjoint public
+write permits. The adapter checks dereference using physical focus
+uniqueness and reuses the scheduled primitive uniqueness proof for
+copy, write, and bind. The second call uses `CallOwnership` with the
+fresh Active heaps as its snapshot. It preserves the private bytes,
+the protector and the protected scalar for the checked
+`cleanup_at` continuation underlying `open_cleanup`.
+
+The surrounding world records the concrete model selected by entry.
+At the two calls it comes from the current Reserved or Active
+ownership. The running entry and activation stages are justified by
+the remaining checked prefix to their owned endpoint. During cleanup
+the existing phase world carries the published payload and the
+erased call. The theorem derives the prefixes and local rank matches
+from the physical rules and call contracts.
+
+The closed supplied-heap harness exercises different installed bodies
+at both `f` and `g`. The source completes an administrative let
+before `f` resumes, and the target takes a ranked unmatched let in
+`g`. The closing map supplies operands and includes shadowed
+assignments to all three internal names. `closed_terminates` obtains
+an actual finite target return from the existing certified execution.
+`finite_returns` threads the physical source traces dictated by the
+whole open relation and derives the corresponding empty source
+return. [Whole-expression statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Whole/Thms.lean)
+[Closed harness](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Whole/Checks.lean)
+
 ## Remaining obligations
 
 The Graph continuation rule covers singleton scalar results and replay-safe
@@ -228,9 +281,9 @@ reachable source safety for general surrounding programs and contexts.
 The budget-indexed relation leaves coherent infinite matching and
 fair adequacy for this open interface to prove. General syntactic
 context compatibility and adequacy from the frozen empty `main`
-harness with its observation relation remain open. The admitted
-growing-pool proofs still use supplied starting states and finite peer
-certificates.
+harness with its observation relation remain open. The whole open theorem uses the checked single-root entry and its
+supplied heaps. The admitted growing-pool proofs also use supplied
+starting states and finite peer certificates.
 
 ## Frozen anchors
 
@@ -248,6 +301,8 @@ SHA-256 is
   `tree_borrows/refl.v:45–61` and `tree_borrows/log_rel_structural.v:45–85`
   fix the logical call and substitution relations, let compatibility,
   and evaluation-context and syntactic-context lifting.
+- `tree_borrows/examples/lib.v:7–12,36–65` fixes the local allocation
+  and retag macros used by the whole expression.
 - `tree_borrows/parallel_subst.v:59–74,111–145` fixes binder masking and
   insertion for simultaneous substitution.
 - `tree_borrows/expr_semantics.v:458–463,468–472,489–504` gives the executable

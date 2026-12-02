@@ -14,6 +14,11 @@ theorem primitive_unique {program : OpenCall.Program} {e a b : Source.Expr} {s t
     (second : Source.PrimStep (Head program) e s b u []) : (a, t) = (b, u) :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.primitive_unique first second
 
+/-- A physical no-fork primitive starts at a non-result. -/
+theorem running_primitive {program : OpenCall.Program} {e out : Source.Expr}
+    {s next : Sparse.State} (step : Source.PrimStep (Head program) e s out next []) : e.toResult = none :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.running_primitive step
+
 /-- A physical selection of a case on a loaded value requires an
 in-range nonnegative integer scrutinee. -/
 theorem case_ready {program : OpenCall.Program} {s : Sparse.State} {v : Sparse.Scalar}

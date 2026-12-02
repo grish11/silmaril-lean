@@ -51,12 +51,15 @@ private theorem authorize_body {m : Model} {returns : ResultRel} {sites : Sparse
   | targetLet _ ih => exact .targetLet ih
   | sourceLet _ ih => exact .sourceLet ih
 
-private theorem body_at {m : Model} {returns : ResultRel} {sites : Sparse.Place → Prop}
-    {entryT entryS : Sparse.State} {n : Nat} {a b : Source.Expr} {t s : Sparse.State}
-    (body : Callee.Body m.allowed m.scalarRel returns a b)
-    (owned : CallOwnership m sites entryT entryS t s) :
-    MatchAt m.targetProgram m.sourceProgram (CallOwnership m sites entryT entryS) returns
-      n (Callee.exprRank a) a t b s := by
+private theorem body_at {m : Model} {returns : ResultRel} {world : World} {phase : Permission}
+    (frame : ∀ {t s}, world t s → Callee.World m.allowed m.scalarRel m.view m.owners m.call m.tag
+      m.cell.location m.loc phase t s)
+    (transport : ∀ {t s t' s'}, world t s →
+      Callee.World m.allowed m.scalarRel m.view m.owners m.call m.tag m.cell.location m.loc phase t' s' →
+      PreservesCaller m.view m.owners m.loc t s t' s' → world t' s')
+    {n : Nat} {a b : Source.Expr} {t s : Sparse.State}
+    (body : Callee.Body m.allowed m.scalarRel returns a b) (owned : world t s) :
+    MatchAt m.targetProgram m.sourceProgram world returns n (Callee.exprRank a) a t b s := by
   induction n generalizing a b t s with
   | zero => exact owned
   | succ n ih =>
@@ -66,7 +69,7 @@ private theorem body_at {m : Model} {returns : ResultRel} {sites : Sparse.Place 
       obtain ⟨count, w, tail, related⟩ := Callee.body_finish (program := m.sourceProgram) (s := s) body ready
       exact .inl ⟨v, w, count, s, rfl, body_trace tail, owned, related⟩
     | none =>
-      obtain ⟨out, next, step⟩ := Callee.body_progress (program := m.targetProgram) body owned.active.world ready
+      obtain ⟨out, next, step⟩ := Callee.body_progress (program := m.targetProgram) body (frame owned) ready
       have enabled : Concurrent.Reducible (Activation.Step m.targetProgram) t a :=
         ⟨_, next, Callee.prim_iff.mpr ⟨out, step, rfl⟩⟩
       refine .inr ⟨rfl, ⟨out, next, body_scheduled step⟩, ?_⟩
@@ -76,16 +79,29 @@ private theorem body_at {m : Model} {returns : ResultRel} {sites : Sparse.Place 
       have eq : actual = code := asThread_injective atCode
       subst code
       obtain ⟨count, nextExpr, nextS, trace, residual, framed, kept, smaller⟩ :=
-        Callee.body_match_ranked (programS := m.sourceProgram) body owned.active.world bodyAction
-      have updated : CallOwnership m sites entryT entryS nextT nextS :=
-        ⟨active_after owned.active framed kept, owned.permitted, Callee.keep_trans owned.retained kept⟩
-      exact ⟨count, _, nextExpr, nextS, body_trace trace, fun _ => smaller, ih residual updated⟩
+        Callee.body_match_ranked (programS := m.sourceProgram) body (frame owned) bodyAction
+      exact ⟨count, _, nextExpr, nextS, body_trace trace, fun _ => smaller, ih residual (transport owned framed kept)⟩
+
+theorem framed_body {m : Model} {returns : ResultRel} {world : World} {phase : Permission}
+    (frame : ∀ {t s}, world t s → Callee.World m.allowed m.scalarRel m.view m.owners m.call m.tag
+      m.cell.location m.loc phase t s)
+    (transport : ∀ {t s t' s'}, world t s →
+      Callee.World m.allowed m.scalarRel m.view m.owners m.call m.tag m.cell.location m.loc phase t' s' →
+      PreservesCaller m.view m.owners m.loc t s t' s' → world t' s')
+    {a b : Source.Expr} (body : Callee.Body m.allowed m.scalarRel returns a b) :
+    Closed m.targetProgram m.sourceProgram world returns a b := by
+  intro t s held
+  exact ⟨_, fun n => body_at frame transport (n := n) body held⟩
 
 theorem certified_body {m : Model} {returns : ResultRel} {sites : Sparse.Place → Prop}
     {entryT entryS : Sparse.State} {a b : Source.Expr} (body : Callee.Body sites m.scalarRel returns a b) :
     Closed m.targetProgram m.sourceProgram (CallOwnership m sites entryT entryS) returns a b := by
   intro t s held
-  exact ⟨_, fun n => body_at (n := n) (authorize_body held.permitted body) held⟩
+  let activeModel := { m with view := m.activeView }
+  exact framed_body (m := activeModel) (world := CallOwnership m sites entryT entryS)
+    (fun h => h.active.world)
+    (fun h framed kept => ⟨active_after h.active framed kept, h.permitted, Callee.keep_trans h.retained kept⟩)
+    (authorize_body held.permitted body) t s held
 
 theorem certified_lookup (m : Model) {args returns : ResultRel}
     (sites : String → Source.Result → Source.Result → Sparse.Place → Prop)
