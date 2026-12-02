@@ -64,10 +64,11 @@ def iterationSource : Value → Meaning (Address × List Value)
   | .tuple address => (fun elements => (address, elements)) <$> tupleElements address
   | .dict address => (fun entries => (address, entries.map Entry.key)) <$> dictEntries address
 
-/-- An acquired collection snapshot or an exact arithmetic range cursor. -/
+/-- An acquired collection snapshot, arithmetic range, or immutable string element view. -/
 inductive Cursor where
   | items (remaining : List Value)
   | range (current step : Int) (remaining : Nat)
+  | stringElems (bytes : Array UInt8) (offset : Nat)
 
 def Cursor.ofRange (span : RangeValue) : Cursor :=
   .range span.start span.step span.length
@@ -75,18 +76,30 @@ def Cursor.ofRange (span : RangeValue) : Cursor :=
 def Cursor.remaining : Cursor → Nat
   | .items values => values.length
   | .range _ _ count => count
+  | .stringElems bytes offset => bytes.size - offset
 
 def Cursor.advance : Cursor → Option (Value × Cursor)
   | .items [] | .range _ _ 0 => none
   | .items (value :: rest) => some (value, .items rest)
   | .range current step (count + 1) =>
     some (.scalar (.int current), .range (current + step) step count)
+  | .stringElems bytes offset =>
+    if inBounds : offset < bytes.size then
+      some (Value.ofStringBytes #[bytes[offset]'inBounds], .stringElems bytes (offset + 1))
+    else none
 
 theorem Cursor.advance_remaining {cursor next : Cursor} {value : Value}
     (step : cursor.advance = some (value, next)) : next.remaining + 1 = cursor.remaining := by
   cases cursor with
   | items values => cases values <;> simp [Cursor.advance] at step <;> simp [← step.2, Cursor.remaining]
   | range current stride count => cases count <;> simp [Cursor.advance] at step <;> simp [← step.2, Cursor.remaining]
+  | stringElems bytes offset =>
+    by_cases inBounds : offset < bytes.size
+    · simp [Cursor.advance, inBounds] at step
+      rw [← step.2]
+      simp only [Cursor.remaining]
+      omega
+    · simp [Cursor.advance, inBounds] at step
 
 theorem Cursor.advance_decreases {cursor next : Cursor} {value : Value}
     (step : cursor.advance = some (value, next)) : next.remaining < cursor.remaining :=
@@ -102,14 +115,15 @@ where
   termination_by cursor.remaining
   decreasing_by exact Cursor.advance_decreases _step
 
-/-- Ranges need no heap guard. Other iterables keep the existing snapshot and guard. -/
+/-- Ranges and string element views begin at their first element with no heap guard. -/
 def acquireIterator : Value → Meaning (Option Address × Cursor)
   | .range span => pure (none, .ofRange span)
+  | .stringElems bytes => pure (none, .stringElems bytes 0)
   | value => (fun (address, items) => (some address, .items items)) <$> iterationSource value
 
 /-- Check whether the value has an admitted iterator, without reading the heap. -/
 def isIterable : Value → Bool
-  | .list _ | .tuple _ | .dict _ | .range _ => true
+  | .list _ | .tuple _ | .dict _ | .range _ | .stringElems _ => true
   | _ => false
 
 /-- Collect from the reached heap before committing an in-place edit. In

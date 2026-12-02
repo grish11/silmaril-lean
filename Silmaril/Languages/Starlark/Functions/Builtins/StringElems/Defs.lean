@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Languages.Starlark.Lists.Defs
+public import Silmaril.Languages.Starlark.Lists.Iteration.Defs
 
 @[expose] public section
 
@@ -21,6 +21,6 @@ def stringByteLength (text : String) : Nat :=
 
 /-- Materialize one Starlark string for each byte of the immutable view. -/
 def stringElemsValues (bytes : Array UInt8) : List Lists.Value :=
-  bytes.toList.map fun byte => Lists.Value.ofStringBytes #[byte]
+  (Lists.Iteration.Cursor.stringElems bytes 0).collect
 
 end Silmaril.Languages.Starlark.Functions.Builtins

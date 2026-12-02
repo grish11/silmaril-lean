@@ -46,7 +46,7 @@ theorem acquireAction (value : Value) : FrameAction (Iteration.acquireIterator v
   | list => exact actionMap _ (actionMap _ (actionList _))
   | tuple => exact actionMap _ (actionMap _ (actionTuple _))
   | dict => exact actionMap _ (actionMap _ (actionDict _))
-  | range => exact actionPure _
+  | range | stringElems => exact actionPure _
   | _ => exact actionMap _ (actionThrow _)
 
 theorem actionAllocate (xs : List Value) : FrameAction (allocate xs) :=

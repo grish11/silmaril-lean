@@ -25,6 +25,9 @@ inductive ExpandsStar (state : State) : Option Lists.Value → Outcome (List Lis
       (Outcome.resume (dictEntries address state) fun entries => pure (entries.map Entry.key))
   | range {span : RangeValue} {values : List Lists.Value} :
       CursorCollects (Cursor.ofRange span) values → ExpandsStar state (some (.range span)) (.ok values state)
+  | stringElems {bytes : Array UInt8} {values : List Lists.Value} :
+      CursorCollects (.stringElems bytes 0) values →
+      ExpandsStar state (some (.stringElems bytes)) (.ok values state)
   | invalid {value : Lists.Value} : ¬ Builtins.IsCollection value →
       ExpandsStar state (some value) (.error .invalidStar state)
 

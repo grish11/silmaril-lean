@@ -371,7 +371,7 @@ private theorem starFrame (star : Option Value) : FrameAction (expandStar star) 
     | list => exact actionList _
     | tuple => exact actionTuple _
     | dict => exact actionMap _ (actionDict _)
-    | range => exact actionPure _
+    | range | stringElems => exact actionPure _
     | _ => exact actionThrow _
 
 private theorem starStarFrame (starStar : Option Value) : FrameAction (expandStarStar starStar) := by

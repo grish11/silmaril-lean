@@ -61,8 +61,8 @@ private theorem items_eq_of_reads {id : Builtin} {state : State}
     exact congrArg (fun values => EStateM.Result.ok values state) ((cursorCollects_iff_collect _ _).mp yields)
   | stringElems yields =>
     exact congrArg (fun values => EStateM.Result.ok values state)
-      ((stringElements_iff ..).mp yields)
-  | invalid h noElems =>
+      ((stringElemsCursor_iff ..).mp yields)
+  | invalid h =>
     cases value <;> simp_all [IsCollection] <;> rfl
 
 private theorem reads_items (id : Builtin) (state : State) (value : Value) :
@@ -72,9 +72,8 @@ private theorem reads_items (id : Builtin) (state : State) (value : Value) :
   | tuple address => exact items_eq_of_reads (.tuple address) ▸ Items.tuple address
   | dict address => exact items_eq_of_reads (.dict address) ▸ Items.dict address
   | range => exact .range ((cursorCollects_iff_collect _ _).mpr rfl)
-  | stringElems => exact .stringElems ((stringElements_iff ..).mpr rfl)
-  | scalar | string | rawString | builtin | function =>
-    exact .invalid (by simp [IsCollection]) (by intro _ equal; cases equal)
+  | stringElems => exact .stringElems ((stringElemsCursor_iff ..).mpr rfl)
+  | scalar | string | rawString | builtin | function => exact .invalid (by simp [IsCollection])
 
 theorem truthCursor_eq_of_scans {stop : Bool} {cursor : Cursor} {state : State} {out : Outcome Value}
     (scan : TruthScans stop cursor state out) : truthCursor stop cursor state = out := by

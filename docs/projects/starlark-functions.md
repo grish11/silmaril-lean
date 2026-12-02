@@ -81,7 +81,8 @@ binding with the executable core.
 The resolved call form represents positions, named operands, at most one
 `*`, and at most one final `**`. All operand expressions evaluate left to right
 before expansion. The supported `*` sources are lists, tuples, dictionary
-keys and checked ranges. The supported `**` source is a dictionary with string keys. Expansion
+keys, checked ranges and string element views. The supported `**` source is
+a dictionary with valid UTF-8 string keys. Expansion
 preserves dictionary insertion order. When both expansions are invalid the
 Go profile checks `**` first, after both operand expressions have run. A
 call checks re-entry before binding parameters.
@@ -97,7 +98,7 @@ argument packs still use the existing allocation rules after successful
 binding.
 [Pinned functions][functions] · [Pinned ranges][range] · [Go operand ordering][go-call-compile] · [Go expansion and dispatch][go-call-expand]
 
-The independent `ExpandsStar` range rule uses `CursorCollects`.
+The independent `ExpandsStar` rules for ranges and string element views use `CursorCollects`.
 `expandsStar_iff_expandStar` proves exact agreement on yields or errors and
 state. The rule composes with `evaluates_iff_denoteExpr` and `lower_preserves`
 through the existing resolved call profile. The existing quotation and
@@ -978,7 +979,7 @@ operation.
 #### In-place list values in indexed augmentation
 
 The native operation also admits a list as the saved old value and a
-list, tuple, dictionary or range as the RHS. It checks the old list's
+list, tuple, dictionary, range or string element view as the RHS. It checks the old list's
 freeze and iterator guards, materializes the core cursor in yield order,
 then extends the original address. Dictionary operands yield keys. This
 preserves element references and snapshots the RHS even when it is the

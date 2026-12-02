@@ -120,4 +120,14 @@ theorem editCell_iterating (state : State) (address : Address)
     editCell address edit state = .error (.activeIteration address) state :=
   Proofs.Languages.Starlark.Lists.Iteration.editCell_iterating state address edit found mutable active
 
+/-- An element view starts at offset zero without a heap guard. The loop
+judgment and denotation agree on the full outcome after iterator restoration. -/
+theorem stringElemsForIn_iff (target : LoopTarget) (bytes : Array UInt8) (state : State)
+    (body : Meaning Flow) (runs : State → Outcome Flow → Prop)
+    (agrees : ∀ s result, runs s result ↔ body s = result) (out : Outcome Flow) :
+    (∃ result, CursorRuns runs target (.stringElems bytes 0) state result ∧
+      restoreIterators state.iterators result = out) ↔
+      denoteForIn target body (.ok (.stringElems bytes) state) = out :=
+  Proofs.Languages.Starlark.Lists.Iteration.stringElemsForIn_iff target bytes state body runs agrees out
+
 end Silmaril.Languages.Starlark.Lists.Iteration

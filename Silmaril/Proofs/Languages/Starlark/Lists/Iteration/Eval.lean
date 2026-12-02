@@ -46,6 +46,11 @@ theorem cursorCollects_length {cursor : Cursor} {values : List Value}
     cases finished with
     | items values => cases values <;> simp [Cursor.advance, Cursor.remaining] at empty ⊢
     | range current stride count => cases count <;> simp [Cursor.advance, Cursor.remaining] at empty ⊢
+    | stringElems bytes offset =>
+      have exhausted : ¬ offset < bytes.size := by
+        intro inBounds
+        simp [Cursor.advance, inBounds] at empty
+      simp [Cursor.remaining, Nat.sub_eq_zero_of_le (Nat.le_of_not_lt exhausted)]
   | next step _ ih => exact (congrArg (· + 1) ih).trans (Cursor.advance_remaining step)
 
 theorem extendsFields_iff_extension (state : State) (source : Value) (fields : List Value)
@@ -305,5 +310,18 @@ theorem runs_denoteSuite {depth : Nat} (code : Suite depth) (state : State) :
   | breakLoop => exact .breakLoop
   | continueLoop => exact .continueLoop
   | ret value => exact .ret ((eval_iff_denote _ _ _).mpr rfl)
+
+theorem stringElemsForIn_iff (target : LoopTarget) (bytes : Array UInt8) (state : State)
+    (body : Meaning Flow) (runs : State → Outcome Flow → Prop)
+    (agrees : ∀ s result, runs s result ↔ body s = result) (out : Outcome Flow) :
+    (∃ result, CursorRuns runs target (.stringElems bytes 0) state result ∧
+      restoreIterators state.iterators result = out) ↔
+      denoteForIn target body (.ok (.stringElems bytes) state) = out := by
+  change _ ↔ restoreIterators state.iterators (denoteCursor target body (.stringElems bytes 0) state) = out
+  constructor
+  · rintro ⟨result, loop, restored⟩
+    rwa [cursor_eq_of_runs (fun s out => (agrees s out).mp) loop]
+  · intro observed
+    exact ⟨_, cursor_runs_denote runs body (fun s => (agrees s _).mpr rfl) _ _ _, observed⟩
 
 end Silmaril.Proofs.Languages.Starlark.Lists.Iteration

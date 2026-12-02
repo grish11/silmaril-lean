@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringElems.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Comparison.Defs
+public import Silmaril.Languages.Starlark.Lists.Iteration.Operational.Defs
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringElems
 
 public section
@@ -17,6 +18,16 @@ theorem ofStringBytes_observation (bytes : Array UInt8) :
 theorem stringElements_iff (bytes : List UInt8) (values : List Lists.Value) :
     StringElements bytes values ↔ bytes.map (fun byte => Lists.Value.ofStringBytes #[byte]) = values :=
   Proofs.Languages.Starlark.Functions.Builtins.stringElements_iff bytes values
+
+/-- The cursor yields the independent one-byte elements of its remaining suffix. -/
+theorem stringElemsSuffix_iff (bytes : Array UInt8) (offset : Nat) (values : List Lists.Value) :
+    StringElements (bytes.toList.drop offset) values ↔
+      (Iteration.Cursor.stringElems bytes offset).collect = values :=
+  Proofs.Languages.Starlark.Functions.Builtins.stringElemsSuffix_iff bytes offset values
+
+theorem stringElemsCursor_iff (bytes : Array UInt8) (values : List Lists.Value) :
+    StringElements bytes.toList values ↔ stringElemsValues bytes = values :=
+  stringElemsSuffix_iff bytes 0 values
 
 theorem stringElements_observe {bytes : List UInt8} {values : List Lists.Value}
     (elements : StringElements bytes values) :
