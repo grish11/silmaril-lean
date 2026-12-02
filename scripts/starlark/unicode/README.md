@@ -100,3 +100,27 @@ cmp "$starlark_unicode_check/go-case.bin" "$starlark_unicode_check/lean-case.bin
 ## Simple mappings
 
 Go 1.25.14 unicode.ToLower, unicode.ToUpper and unicode.ToTitle are enumerated for every valid scalar as signed mapping deltas in labelled intervals. The generator checks that every target remains a valid scalar. The Go mapping oracle calls all four pinned methods for each scalar and compares the one-scalar result with the standard-library target.
+
+## String `elems` byte foundation
+
+Pinned starlark-go revision `4f4267fb140d1e8b91c9bce55cee2f809e8840dd`
+under Go `1.25.14` exposes `string.elems()` as a byte-length, indexable
+iterable. Its one-byte string fragments can be invalid standalone UTF-8 when
+they are interior bytes of a multibyte source string. The checked-in
+`elems-oracle.go` records the exact `Len`, `Index` and iterator bytes for
+empty, ASCII, and multibyte inputs. Run it from the repository root with the
+pinned toolchain and source checkout:
+
+```bash
+docker run --rm --network host \
+  -v "$PWD:/repo:ro" \
+  -v /work/starlark-tools/go-oracle:/oracle \
+  -w /oracle golang:1.25 \
+  sh -c 'cp /repo/scripts/starlark/unicode/elems-oracle.go /tmp/elems-oracle.go && \
+    go run /tmp/elems-oracle.go'
+```
+
+The Lean foundation has exact byte-array, length and indexed/list
+observations. It deliberately stops before `Value` integration. A raw-byte
+carrier is required before a checked `elems` method, list materialization,
+indexed fragments, or generic iteration can be admitted.

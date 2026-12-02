@@ -683,6 +683,16 @@ and earlier operand failures.
 Direct and saved case conversion methods use the checked UTF-8 caller and return immutable strings within the byte ceiling. Title follows the first-scalar and emitted-scalar policies of pinned Go.
 [Conversion rules and mapping controls](starlark-builtins.md#bound-string-lower-upper-capitalize-and-title)
 
+### String elems byte foundation
+
+`str.elems` remains an explicit representation prerequisite. The checked
+foundation records exact UTF-8 bytes and their byte length, including
+multibyte source strings whose one-byte fragments are invalid standalone text
+under the pinned Go profile. Runtime method selection, fragment values,
+generic iteration, and indexed consumers remain excluded until the value model
+has a raw-byte carrier.
+[Foundation scope and blockers](starlark-builtins.md#string-elems-byte-foundation)
+
 ### Bound dictionary get and clear
 
 Ordinary postfix expressions admit `.get` and `.clear` on dictionary
