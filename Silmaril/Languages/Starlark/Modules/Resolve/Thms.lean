@@ -106,6 +106,34 @@ theorem compileBody_augmentIndex (block : BlockContext) (op : AugmentedOp)
 abbrev compileBody_addIndex (block : BlockContext) := compileBody_augmentIndex block .add
 
 open Functions in
+/-- A placed test and both suites resolve in the function's collected block. -/
+theorem compileBody_placedBranch (block : BlockContext) (test : CompExpr) (yes no : Statement)
+    (initial afterTest middle final : Program) (value : Comprehensions.Expression)
+    (reads : List Binding) (consequent alternative : ResolvedBody)
+    (resolved : elaborateAssignmentRhs block.reads test initial = .ok ((value, reads), afterTest))
+    (compiledYes : compileBody block yes afterTest = .ok (consequent, middle))
+    (compiledNo : compileBody block no middle = .ok (alternative, final)) :
+    compileBody block (.branchCompExpr test yes no) initial =
+      .ok (⟨Comprehensions.compileControl value.body (fun saved => .branch saved consequent.code alternative.code),
+        reads ++ consequent.reads ++ alternative.reads⟩, final) := by
+  simp only [elaborateAssignmentRhs] at resolved
+  simp [compileBody, bind, StateT.bind, Except.bind, resolved, compiledYes, compiledNo, pure, StateT.pure, Except.pure]
+
+open Functions Lists.Iteration in
+/-- A placed iterable resolves before compiling the suite and uses the same target layout. -/
+theorem compileBody_placedFor (block : BlockContext) (target : Lowering.Resolve.SourceExpr)
+    (iterable : CompExpr) (body : Statement) (initial afterIterable final : Program)
+    (layout : LoopTarget × List String) (value : Comprehensions.Expression) (reads : List Binding)
+    (suite : ResolvedBody) (checked : resolveTarget fileSlot .unsupportedLoopTarget target = .ok layout)
+    (resolved : elaborateAssignmentRhs block.reads iterable initial = .ok ((value, reads), afterIterable))
+    (compiled : compileBody block body afterIterable = .ok (suite, final)) :
+    compileBody block (.forInTargetCompExpr target iterable body) initial =
+      .ok (⟨Comprehensions.compileControl value.body (fun saved => .forIn layout.1 saved suite.code),
+        reads ++ suite.reads⟩, final) := by
+  simp only [elaborateAssignmentRhs] at resolved
+  simp [compileBody, bind, StateT.bind, Except.bind, checked, resolved, compiled, lift_ok, pure, StateT.pure, Except.pure]
+
+open Functions in
 /-- A checked comprehension RHS supplies the function assignment body and its free reads. -/
 theorem compileBody_assignCompExpr (block : BlockContext) (name : String) (rhs : CompExpr)
     (program final : Program) (value : Comprehensions.Expression) (reads : List Binding)

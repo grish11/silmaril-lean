@@ -1070,8 +1070,9 @@ Module and function name assignments and function returns admit list and
 dictionary comprehensions through recursive expression lowering. Grouping
 is transparent. A comprehension may appear in a comprehension head, iterable
 or filter, a list, tuple or dictionary display, a subscript or slice read,
-a conditional expression, `and` or `or`, or a call with positional and
-explicit keyword arguments. Existing ordinary subexpressions keep their
+an arithmetic, bitwise, comparison, membership or unary operand, a
+conditional expression, `and` or `or`, or a call with positional,
+explicit keyword, `*` and `**` operands. Existing ordinary subexpressions keep their
 original lowering. Generator targets use the existing name, tuple and
 list pattern grammar. Each comprehension starts with a required `for`
 and may have further `for` and `if` clauses. Parentheses distinguish a
@@ -1086,6 +1087,12 @@ def frequencies(items):
 
 out = frequencies([("a", 1), ("b", 2), ("a", 3)])
 ```
+
+Function `if` tests and `for` iterables use the same recursive lowering.
+They evaluate the operand once before selecting a suite or acquiring a
+cursor. The selected suite keeps its local writes and its return, break or
+continue signal. The temporary binding used to pass the operand is
+restored on both exits.
 
 Each first iterable reads its enclosing block once, including the
 surrounding comprehension block at a nested site. The head, guards and
@@ -1116,6 +1123,16 @@ pinned Go and CPython controls compare values, ordering and reached
 mutations on the overlapping profile. Error classes and phases belong to
 each language.
 
+Placed operators still use the ordinary scalar, comparison and truth rules.
+An operand failure skips later operands and the operator. Comparison reads
+live values after the right operand, including mutations to aliased values.
+Call operands stage the callee, positional arguments, explicit keywords,
+`*`, and `**` in source order. The pinned-Go profile validates the mapping
+before the iterable after all operands succeed. In the same-source
+named-before-`*` control, CPython evaluates the starred operand first and
+supplies the same values to the callee. The direct ordinary `**` display
+grammar still requires simple quoted keys.
+
 Lean initializes fresh comprehension locals on each visit. Go retains
 the locals for a comprehension site within the enclosing activation.
 The revisit controls read a later binder before writing it on the second
@@ -1124,13 +1141,11 @@ reports an uninitialized local. Pinned Go uses the earlier value and
 completes. The core spec places all generator binders in the same lexical
 block except for the first iterable.
 
-Remaining text positions include comprehension-bearing spreads, arithmetic,
-comparison and unary operands, expression statements, statement tests and
-loop iterables, defaults, and pattern, indexed or augmented assignments.
+Remaining text positions include expression statements, defaults, and
+pattern, indexed or augmented assignments.
 Attribute and subscript leaves in generator targets require store rules.
-The normalized placement grammar already supports spreads, defaults and
-several store operands. Arithmetic, comparisons and unary operators need
-placement nodes and agreement proofs.
+The normalized placement grammar already supports defaults and several
+store operands.
 [Pinned spec][comp-spec] · [Pinned Go resolution][go-comp-resolve] · [Checked rules](starlark-functions.md#list-comprehension-assignment) · [Source proof](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Controls](../../Silmaril/Languages/Starlark/Frontend/Module/ComprehensionChecks.lean)
 
 ### Leading loads and UTF-8 graphs
@@ -1314,9 +1329,8 @@ reports those errors at its source boundary.
   Extend the normalized module adapter with additional call positions.
   Broader load spellings and
   positions can extend the leading-load profile.
-- Extend comprehension text to spreads, defaults and store operands using
-  the checked placement grammar. Add operator placement rules and proof
-  support for expression statements, statement tests and loop iterables.
+- Extend comprehension text to defaults and store operands using the
+  checked placement grammar. Add checked comprehension expression statements.
 - Add attribute selection with bound-method values and call agreement.
   String formatting, bytes and set carriers, and lambdas have separate
   evaluation and validation prerequisites.

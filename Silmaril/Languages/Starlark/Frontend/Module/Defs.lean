@@ -445,7 +445,6 @@ def lowerPlacement : CallOperand → Except Diagnostic LoweredPlacement
       let no ← lowerPlacement no
       return (.inr (.branch (placedExpr test) (placedExpr yes) (placedExpr no)), yes.2 ++ test.2 ++ no.2)
     | .call span callee arguments =>
-      unless arguments.star.isNone && arguments.starStar.isNone do throw error
       let root : ApplicationSpans := ⟨span, callee.span, LocatedCallArguments.spans arguments⟩
       let callable ← lowerPlacement callee
       let positional ← arguments.positional.attach.mapM fun ⟨argument, member⟩ => do
@@ -456,9 +455,28 @@ def lowerPlacement : CallOperand → Except Diagnostic LoweredPlacement
         have := List.sizeOf_lt_of_mem member
         have : sizeOf argument.value < sizeOf arguments := by cases arguments; cases argument; simp_all <;> omega
         return (argument.name, ← lowerPlacement argument.value)
+      let star ← arguments.star.attach.mapM fun ⟨spread, member⟩ => do
+        have : sizeOf spread.operand < sizeOf arguments := by cases arguments; cases spread; simp_all <;> omega
+        lowerPlacement spread.operand
+      let starStar ← arguments.starStar.attach.mapM fun ⟨spread, member⟩ => do
+        have : sizeOf spread.operand < sizeOf arguments := by cases arguments; cases spread; simp_all <;> omega
+        lowerPlacement spread.operand
       return (.inr (.call (placedExpr callable) (positional.map placedExpr)
-        (named.map fun (name, argument) => (name, placedExpr argument)) none none),
-        root :: (callable.2 ++ positional.flatMap Prod.snd ++ named.flatMap (·.2.2)))
+        (named.map fun (name, argument) => (name, placedExpr argument)) (star.map placedExpr) (starStar.map placedExpr)),
+        root :: (callable.2 ++ positional.flatMap Prod.snd ++ named.flatMap (·.2.2) ++
+          (star.toList ++ starStar.toList).flatMap Prod.snd))
+    | .scalarOp _ op operands =>
+      let values ← operands.attach.mapM fun ⟨operand, member⟩ => do
+        have := List.sizeOf_lt_of_mem member
+        lowerPlacement operand
+      return (.inr (.scalarOp op (values.map placedExpr)), values.flatMap Prod.snd)
+    | .compare _ op left right =>
+      let lhs ← lowerPlacement left
+      let rhs ← lowerPlacement right
+      return (.inr (.compare op (placedExpr lhs) (placedExpr rhs)), lhs.2 ++ rhs.2)
+    | .negate _ operand =>
+      let value ← lowerPlacement operand
+      return (.inr (.negate (placedExpr value)), value.2)
     | _ => throw error
 termination_by operand => sizeOf operand
 decreasing_by all_goals (simp_all <;> omega)
@@ -495,7 +513,7 @@ def lowerBodyStmt (span : Span) (source : FunctionStmt) : Except Diagnostic Lowe
     let call ← lowerOperand value
     return ⟨.eval call.expression, call.applications⟩
   | .branch test yes no =>
-    let test ← lowerOperand test
+    let (test, calls) ← lowerPlacement test
     let yes ← yes.attach.mapM fun ⟨stmt, member⟩ => do
       have := List.sizeOf_lt_of_mem member
       have : sizeOf stmt.stmt ≤ sizeOf stmt := by cases stmt; simp
@@ -504,16 +522,20 @@ def lowerBodyStmt (span : Span) (source : FunctionStmt) : Except Diagnostic Lowe
       have := List.sizeOf_lt_of_mem member
       have : sizeOf stmt.stmt ≤ sizeOf stmt := by cases stmt; simp
       lowerBodyStmt stmt.span stmt.stmt
-    return ⟨.branch test.expression (LoweredBody.sequence yes) (LoweredBody.sequence no),
-      test.applications ++ yes.flatMap LoweredBody.applications ++ no.flatMap LoweredBody.applications⟩
+    let yesCode := LoweredBody.sequence yes
+    let noCode := LoweredBody.sequence no
+    return ⟨test.elim (fun expr => .branch expr yesCode noCode) (fun expr => .branchCompExpr expr yesCode noCode),
+      calls ++ yes.flatMap LoweredBody.applications ++ no.flatMap LoweredBody.applications⟩
   | .forIn target iterable body =>
-    let iterable ← lowerOperand iterable
+    let (iterable, calls) ← lowerPlacement iterable
     let body ← body.attach.mapM fun ⟨stmt, member⟩ => do
       have := List.sizeOf_lt_of_mem member
       have : sizeOf stmt.stmt ≤ sizeOf stmt := by cases stmt; simp
       lowerBodyStmt stmt.span stmt.stmt
-    return ⟨.forInTarget (lowerTarget target) iterable.expression (LoweredBody.sequence body),
-      iterable.applications ++ body.flatMap LoweredBody.applications⟩
+    let pattern := lowerTarget target
+    let code := LoweredBody.sequence body
+    return ⟨iterable.elim (fun expr => .forInTarget pattern expr code) (fun expr => .forInTargetCompExpr pattern expr code),
+      calls ++ body.flatMap LoweredBody.applications⟩
   | .breakLoop => return ⟨.breakLoop, []⟩
   | .continueLoop => return ⟨.continueLoop, []⟩
   | .assignTarget target value =>
@@ -592,10 +614,12 @@ theorem lowerBodyStmt_assignTarget (span : Span) (target : TargetPattern) (value
 theorem lowerBodyStmt_forIn (span : Span) (target : TargetPattern) (iterable : CallOperand)
     (body : List (LocatedStmt FunctionStmt)) :
     lowerBodyStmt span (.forIn target iterable body) = (do
-      let operand ← lowerOperand iterable
+      let (operand, calls) ← lowerPlacement iterable
       let suite ← body.mapM fun stmt => lowerBodyStmt stmt.span stmt.stmt
-      return ⟨.forInTarget (lowerTarget target) operand.expression (LoweredBody.sequence suite),
-        operand.applications ++ suite.flatMap LoweredBody.applications⟩) := by
+      let pattern := lowerTarget target
+      let code := LoweredBody.sequence suite
+      return ⟨operand.elim (fun expr => .forInTarget pattern expr code) (fun expr => .forInTargetCompExpr pattern expr code),
+        calls ++ suite.flatMap LoweredBody.applications⟩) := by
   rw [lowerBodyStmt.eq_6]
   rw [List.mapM_subtype (g := fun stmt => lowerBodyStmt stmt.span stmt.stmt) (fun _ _ => rfl),
     List.unattach_attach]

@@ -345,7 +345,56 @@ theorem index_order (program : Program) (available : List DeclarationId)
                   (.atom (.index (readSaved (argumentSlot 0)) (readSaved (argumentSlot 1)))))
               | signal => pure signal
           | signal => pure signal) :=
-  Proofs.Languages.Starlark.Functions.Comprehensions.index_order program available target receiver subscript state
+  Proofs.Languages.Starlark.Functions.Comprehensions.pair_order program available target .index receiver subscript state
+
+/-- Evaluate all scalar operands in order before applying the ordinary primitive.
+The argument-step theorem gives the exact first failed stage and reached state. -/
+theorem scalarOp_order (program : Program) (available : List DeclarationId)
+    (target : Binding) (op : Lists.ScalarOp) (operands : List (Binding → Body)) (state : State) :
+    denoteBody program available (compileSequence target (.scalarOp op ∘ operandList) operands) state =
+      completeCall state (some target) (denoteBody program available
+        (stageArguments 0 operands fun saved => .returnExpr (.atom (.scalarOp op (operandList saved)))) state) := by
+  rw [compileSequence, denoteBody] <;> rfl
+
+/-- Comparison reads both saved values from the state reached after the right
+operand. A failed operand skips the comparison and subsequent stages. -/
+theorem compare_order (program : Program) (available : List DeclarationId)
+    (target : Binding) (op : Lists.ComparisonOp) (left right : Binding → Body) (state : State) :
+    denoteBody program available (compilePair target (.compare op) left right) state =
+      completeCall state (some target)
+        (Outcome.resume (denoteBody program available (left (argumentSlot 0)) state) fun
+          | .next => fun next =>
+            Outcome.resume (denoteBody program available (right (argumentSlot 1)) next) fun
+              | .next => denoteBody program available (.returnExpr
+                  (.atom (.compare op (readSaved (argumentSlot 0)) (readSaved (argumentSlot 1)))))
+              | signal => pure signal
+          | signal => pure signal) :=
+  Proofs.Languages.Starlark.Functions.Comprehensions.pair_order program available target (.compare op) left right state
+
+/-- Negation applies truth to the reached operand and returns an intrinsic Boolean. -/
+theorem negate_order (program : Program) (available : List DeclarationId)
+    (target : Binding) (operand : Binding → Body) (state : State) :
+    let eval := denoteBody program available
+    eval (compileNegate target operand) state =
+      completeCall state (some target)
+        (Outcome.resume (eval (operand expressionSlot) state) fun
+          | .next => eval (.branch (readSaved expressionSlot)
+              (.returnExpr (.atom (.scalar (.bool false)))) (.returnExpr (.atom (.scalar (.bool true)))))
+          | signal => pure signal) :=
+  Proofs.Languages.Starlark.Functions.Comprehensions.negate_order program available target operand state
+
+/-- A control operand stages once. Failure keeps its reached state, and the
+continuation's flow and language bindings survive private-binder restoration. -/
+theorem execControl_iff_denoteOrder (program : Program) (available : List DeclarationId)
+    (operand : Binding → Body) (consume : Lists.Expr → Body) (state : State) (out : Outcome Flow) :
+    let eval := denoteBody program available
+    let saved := [expressionSlot]
+    Exec program available state (compileControl operand consume) out ↔
+      restoreTemporaryBindings saved state
+        (Outcome.resume (eval (operand expressionSlot) (enterTemporaryBindings saved state)) fun
+          | .next => eval (consume (readSaved expressionSlot))
+          | signal => pure signal) = out := by
+  rw [exec_iff_denoteBody, Proofs.Languages.Starlark.Functions.Comprehensions.control_order] <;> rfl
 
 /-- Evaluate the receiver, start, stop and stride before reading a slice.
 The first failed stage keeps its effects and skips every later stage. -/

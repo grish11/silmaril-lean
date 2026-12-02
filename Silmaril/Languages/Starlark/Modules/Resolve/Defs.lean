@@ -85,6 +85,9 @@ inductive CompExpr where
       (keywords : List (String × CompExpr)) (star starStar : Option CompExpr)
   | branch (test yes no : CompExpr)
   | logical (op : LogicalOp) (left right : CompExpr)
+  | scalarOp (op : Lists.ScalarOp) (operands : List CompExpr)
+  | compare (op : Lists.ComparisonOp) (left right : CompExpr)
+  | negate (operand : CompExpr)
 
 instance : Coe Lowering.Resolve.SourceExpr CompExpr := ⟨.plain⟩
 
@@ -124,6 +127,8 @@ inductive Statement where
   | breakLoop
   | continueLoop
   | define (name : String) (signature : SourceSignature) (body : Statement)
+  | branchCompExpr (test : CompExpr) (yes no : Statement)
+  | forInTargetCompExpr (target : Lowering.Resolve.SourceExpr) (iterable : CompExpr) (body : Statement)
 
 /-- Admitted module commands, in execution order. -/
 inductive Command where
@@ -204,9 +209,10 @@ Command elaboration rejects invalid targets. -/
   | .assignTarget target _ =>
     return (← resolveTarget fileSlot .unsupportedAssignmentTarget target).2
   | .assignTargetCompExpr target _ => return (← parseAssignmentPattern fileSlot target).2
-  | .seq first rest | .branch _ first rest => return (← first.localNames) ++ (← rest.localNames)
+  | .seq first rest | .branch _ first rest | .branchCompExpr _ first rest =>
+    return (← first.localNames) ++ (← rest.localNames)
   | .forIn target _ body => return target :: (← body.localNames)
-  | .forInTarget target _ body =>
+  | .forInTarget target _ body | .forInTargetCompExpr target _ body =>
     return (← resolveTarget fileSlot .unsupportedLoopTarget target).2 ++ (← body.localNames)
   | .pass | .setIndex .. | .setIndexCompExpr .. | .augmentIndex .. | .addIndexCompExpr .. | .eval _ | .ret _ | .retCompExpr _
     | .breakLoop | .continueLoop => pure []
@@ -417,8 +423,20 @@ private def compileCompExpr (context : Context) :
     let (left, leftReads) ← compileCompExpr context left
     let (right, rightReads) ← compileCompExpr context right
     return (.logical op left right, leftReads ++ rightReads)
+  | .scalarOp op operands => do
+    let operands ← operands.attach.mapM fun ⟨operand, member⟩ => do
+      have := List.sizeOf_lt_of_mem member
+      compileCompExpr context operand
+    return (.scalarOp op (operands.map Prod.fst), operands.flatMap Prod.snd)
+  | .compare op left right => do
+    let (left, leftReads) ← compileCompExpr context left
+    let (right, rightReads) ← compileCompExpr context right
+    return (.compare op left right, leftReads ++ rightReads)
+  | .negate operand => do
+    let (operand, reads) ← compileCompExpr context operand
+    return (.negate operand, reads)
 termination_by expr => sizeOf expr
-decreasing_by all_goals first | assumption | (simp_wf; omega)
+decreasing_by all_goals first | assumption | (simp_wf <;> omega)
 
 private def resolveSubscript (context : Context) (receiver subscript : Lowering.Resolve.SourceExpr) :
     Build (Lowering.Expr × Lowering.Expr × List Binding) := do
@@ -668,6 +686,18 @@ def compileBody (block : BlockContext) (statement : Statement) : StateT Program 
     let code := defaults.elim (.define target id)
       (Comprehensions.definitionWithDefaults Comprehensions.directStages target id)
     return ⟨code, reads⟩
+  | .branchCompExpr test yes no => do
+    let (test, reads) ← compileCompExpr context test
+    let yes ← compileBody block yes
+    let no ← compileBody block no
+    return ⟨Comprehensions.compileControl test.body (fun saved => .branch saved yes.code no.code),
+      reads ++ yes.reads ++ no.reads⟩
+  | .forInTargetCompExpr target iterable body => do
+    let (target, _) ← monadLift (resolveTarget fileSlot .unsupportedLoopTarget target)
+    let (iterable, reads) ← compileCompExpr context iterable
+    let body ← compileBody block body
+    return ⟨Comprehensions.compileControl iterable.body (fun saved => .forIn target saved body.code),
+      reads ++ body.reads⟩
 termination_by structural statement
 
 /-- A required positional signature has no definition-time operands. -/
