@@ -18,7 +18,7 @@ open Silmaril.Languages.Python.Core.Closure.Finite
 open Silmaril.Languages.Python.Core.Closure.Finite.Executor
 open Silmaril.Languages.Python.Core.Closure.Executor
   (Continuation Event GlobalLookup MetadataFailure MetadataField Stack Operand NameRead PreparedArgument Preparation
-    evalCallIn evalCallWith evalPreparedCall prepareArguments prepareCall invokePrepared withHeap readHeap
+    evalCallIn evalCallWith evalPreparedCall evalPreparedWith prepareArguments prepareCall invokePrepared withHeap readHeap
     callLinkedClass prepareLinkedClass initializerCaller evalClassBaseWith evalClassWith afterClass
     evalMutationWith commitMutationWith afterMutation applyHeapUpdateWith dictionaryWith readDictionaryWith
     linkedHasattrOperands? linkedHasattrWith applyIteratorAction invokeImmediate
@@ -357,6 +357,7 @@ private theorem invokeImmediate_project (heap : HeapTable) (arguments : List Val
     | some operands =>
       obtain ⟨instanceValue, name⟩ := operands
       exact linkedHasattrWith_project heap instanceValue name
+  | stockBuiltin builtin => cases builtin <;> first | rfl | exact withHeap_project heap _
   | stockIterator | boundIteratorNext => exact applyIteratorAction_project heap _
   | stockList => exact applyFlatList_project heap _
   | stockDict => exact invokeStockDict_project heap arguments
@@ -420,7 +421,7 @@ private theorem preparedArgument_project {layout : Layout} (globals : GlobalLook
       input.evalWith Preparation.ordinary globals frame heap.project := by
   cases input with
   | name => exact withHeap_project heap _
-  | text => rfl
+  | text | atom => rfl
   | nullaryCall callee =>
     change Try.mapReached HeapTable.project (match callee.evalIn globals heap.project frame with
       | .ok saved => invokePrepared preparation heap saved []
@@ -468,26 +469,39 @@ private theorem listDisplayItem_project {layout : Layout} (globals : GlobalLooku
   | item value => exact withHeap_project heap _
   | child items => exact applyFlatList_project heap _
 
+private theorem evalPreparedWith_project {layout : Layout} (globals : GlobalLookup)
+    (frame : Frame layout) (callee : NameRead layout) (arguments : List (PreparedArgument layout))
+    (heap : HeapTable) {finiteInvoke : HeapTable → Value → List Value → EStateM.Result Failure HeapTable Value}
+    {ordinaryInvoke : Heap → Value → List Value → EStateM.Result Failure Heap Value}
+    (agrees : ∀ reached saved values,
+      Try.mapReached HeapTable.project (finiteInvoke reached saved values) =
+        ordinaryInvoke reached.project saved values) :
+    Try.mapReached HeapTable.project
+      (evalPreparedWith preparation globals frame callee arguments finiteInvoke heap) =
+        evalPreparedWith Preparation.ordinary globals frame callee arguments ordinaryInvoke heap.project := by
+  simp only [evalPreparedWith]
+  let read := (callee.evalIn globals · frame)
+  have readProject (before : HeapTable) :
+      Try.mapReached HeapTable.project (readHeap preparation read before) =
+        readHeap Preparation.ordinary read before.project :=
+    withHeap_project before (read before.project)
+  rw [← prepareCall_project readProject
+    (prepareArguments_project (preparedArgument_project globals frame) arguments) heap]
+  cases prepareCall (readHeap preparation read)
+      (prepareArguments (PreparedArgument.evalWith preparation globals frame) arguments) heap with
+  | error => rfl
+  | ok inputs reached => exact agrees reached inputs.1 inputs.2
+
 private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
     (operand : Operand layout) (heap : HeapTable) :
     Try.mapReached HeapTable.project (operand.evalWith preparation globals frame heap) =
       operand.prepareIn globals heap.project frame := by
   induction operand generalizing heap with
   | preparedCall callee arguments =>
-    simp only [Operand.prepareIn, Operand.evalWith, evalPreparedCall]
-    let read := (callee.evalIn globals · frame)
-    have readProject (before : HeapTable) :
-        Try.mapReached HeapTable.project (readHeap preparation read before) =
-          readHeap Preparation.ordinary read before.project :=
-      withHeap_project before (read before.project)
-    rw [← prepareCall_project readProject
-      (prepareArguments_project (preparedArgument_project globals frame) arguments) heap]
-    cases prepareCall (readHeap preparation read)
-        (prepareArguments (PreparedArgument.evalWith preparation globals frame) arguments) heap with
-    | error => rfl
-    | ok inputs reached =>
-      obtain ⟨saved, values⟩ := inputs
-      exact invokePrepared_project reached saved values
+    exact evalPreparedWith_project globals frame callee arguments heap invokePrepared_project
+  | classTest callee subject expected =>
+    exact evalPreparedWith_project globals frame callee (subject :: expected) heap
+      (fun reached _ _ => withHeap_project reached _)
   | shortCircuit isOr left right ihLeft ihRight =>
     simp only [Operand.prepareIn, Operand.evalWith, bind, EStateM.bind] at ihLeft ihRight ⊢
     rw [← ihLeft]
@@ -721,6 +735,7 @@ private theorem invokeNative_project (rows : CodeRows) (heap : HeapTable) (calle
   | assertFail => exact immediateCall_project heap caller stack arguments .assertFail
   | stockHasattr => exact immediateCall_project heap caller stack arguments .stockHasattr
   | stockIsinstance => exact immediateCall_project heap caller stack arguments .stockIsinstance
+  | stockBuiltin builtin => exact immediateCall_project heap caller stack arguments (.stockBuiltin builtin)
   | stockStr => exact immediateCall_project heap caller stack arguments .stockStr
   | stockBool => exact immediateCall_project heap caller stack arguments .stockBool
   | stockList => exact immediateCall_project heap caller stack arguments .stockList

@@ -381,3 +381,30 @@ and residual bindings. Unsupported fixtures run only in Lean. The
 optional upstream check validates the revision and raw-file hashes
 before emitting the same inputs under the empty, legacy and opt-in projections.
 [Fixtures](../../tests/languages/python/source-module-entry/check_seeded_run.py)
+
+
+## Fixed and supplemental legacy replay
+
+Use a clean checkout of the public corpus revision
+`b7ff99372dd24845cf84e58c96b877f15764b276` and CPython 3.13.5. The replay
+reads the shared 536 paths from the two archived result sets. Its JSON
+records the engine revision and each intake, compiler or execution outcome.
+The optional manifest records the SHA-256 of each input in path order.
+[Corpus revision](https://github.com/koehlma/rigorous/tree/b7ff99372dd24845cf84e58c96b877f15764b276/tests/python)
+
+```sh
+lake build --wfail +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.Thms
+python3.13 -I scripts/replay-python-legacy.py . /path/to/pinned/rigorous /tmp/python-fixed.json --manifest /tmp/python-pins.sha256
+python3.13 -I scripts/replay-python-legacy.py . /path/to/pinned/rigorous /tmp/python-supplemental.json --profile supplemental
+```
+
+The fixed invocation records ordinary, empty-seeded, legacy builtins, and
+legacy preamble results with their reached observations. The supplemental
+invocation records four completion columns of its own. Its first pair
+extends the corresponding legacy seeds with the listed represented stock
+builtins, exception classes, class builder, and module name. Its second
+pair adds the represented test helpers with the chosen placement. A
+binding represents the relevant callable or class in Lean. An invocation
+can still reach a boundary of that callable's checked operand profile.
+The command reports checked execution of the pinned sources. The separate
+CPython differential scripts report parity for their targeted cases.

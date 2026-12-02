@@ -65,6 +65,15 @@ observed = 9
     ("true_assertion_skips_text_message", """assert not 0, "message"
 observed = 9
 """, "normal", ".normal", 9, None),
+    ("nested_classinfo_reads_callee_first", """kept = 7
+assert isinstance(5, ((missing, int),))
+observed = 9
+""", "NameError", '.raised (.nameError "isinstance")', None, 7),
+    ("class_probe_name_can_bind_a_function", """def isinstance(subject, expected):
+    return subject
+assert isinstance(True, 7)
+observed = 9
+""", "normal", ".normal", 9, None),
     ("literal_if_selected_order", """kept = 1
 if True:
     kept = 4

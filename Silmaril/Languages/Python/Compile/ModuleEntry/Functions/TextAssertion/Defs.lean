@@ -28,6 +28,36 @@ def isOr : Source.BooleanOperator → Bool
   | .and_ => false
   | .or_ => true
 
+def hasDefinition (scope : Scope) (name : String) : Bool :=
+  scope.occurrences.any fun use => use.occurrence.name == name && use.occurrence.use == .definition
+
+def classTestArgument? (scope : Scope) : Expr →
+    Option (Core.Closure.Executor.PreparedArgument ⟨0, 0, 0⟩)
+  | .name name => (globalReference? scope name).map fun _ => .name (.global name)
+  | .call (.name name) [] | .callWith (.name name) [] =>
+    if hasDefinition scope name then none
+    else (globalReference? scope name).map fun _ => .nullaryCall (.global name)
+  | source => (Dictionary.atom? source).map .atom
+
+def classInfoLeaves? (scope : Scope) : Nat → Expr →
+    Option (List (Core.Closure.Executor.PreparedArgument ⟨0, 0, 0⟩))
+  | 0, _ => none
+  | depth + 1, .tuple items => (items.mapM (classInfoLeaves? scope depth)).map List.flatten
+  | _ + 1, source => (classTestArgument? scope source).map fun argument => [argument]
+
+/-- Classinfo tuple displays are observed only by the two exact probes.
+Preserve their ordered argument preparation and bound the nesting depth. -/
+def stockClassTest? (scope : Scope) : Expr → Option Input
+  | .call (.name name) [subject, classInfo]
+  | .callWith (.name name) [(.positional, subject), (.positional, classInfo)] => do
+    unless name == "isinstance" || name == "issubclass" do none
+    if hasDefinition scope name then none else do
+      let _ ← globalReference? scope name
+      let first ← classTestArgument? scope subject
+      let leaves ← classInfoLeaves? scope 17 classInfo
+      return .classTest (.global name) first leaves
+  | _ => none
+
 inductive Expression (scope : Scope) : Expr → Input → Prop where
   | literal {source value} (checked : Dictionary.atom? source = some value) :
       Expression scope source (.literal (Core.Closure.Value.ofTupleElement value))
@@ -50,6 +80,8 @@ inductive Expression (scope : Scope) : Expr → Input → Prop where
       (method : partitionDirection? field = some reverse)
       (prepared : Expression scope argument operand) :
       Expression scope source (.textPartition reverse text operand)
+  | classTest {source operand} (checked : stockClassTest? scope source = some operand) :
+      Expression scope source operand
   | equality {left right op negated lhs rhs} (operator : equalityNegated? op = some negated)
       (first : Expression scope left lhs) (second : Expression scope right rhs) :
       Expression scope (.comparison left [(op, right)]) (.stockEquality negated lhs rhs)
@@ -111,7 +143,10 @@ def lower (scope : Scope) : (source : Expr) → Option {operand // Expression sc
   | source =>
     match checked : Dictionary.atom? source with
     | some value => some ⟨.literal (Core.Closure.Value.ofTupleElement value), .literal checked⟩
-    | none => none
+    | none =>
+      match checked : stockClassTest? scope source with
+      | some operand => some ⟨operand, .classTest checked⟩
+      | none => none
 
 inductive Plan where
   | assertion (test : Input) (message : Option Input)

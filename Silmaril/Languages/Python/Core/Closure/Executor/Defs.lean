@@ -31,6 +31,7 @@ structure FreevarsTest (layout : Layout) where
 inductive PreparedArgument (layout : Layout) where
   | name (read : NameRead layout)
   | text (value : Core.Text)
+  | atom (value : Core.Module.Dictionary.Atom)
   | nullaryCall (callee : NameRead layout)
 
 /-- Check that a literal is absent from the receiver's profiled cell tuple. -/
@@ -66,6 +67,8 @@ inductive Operand (layout : Layout) where
   | computedDictionary (items : List (NameRead layout))
   | stockObjectNe (left right : NameRead layout)
   | preparedCall (callee : NameRead layout) (arguments : List (PreparedArgument layout))
+  | classTest (callee : NameRead layout) (subject : PreparedArgument layout)
+      (classInfo : List (PreparedArgument layout))
   | intTrueDiv (numerator divisor : Int)
   | floatDiv (operands : Core.Binary64.FloatOperands)
   | floatDivMod (op : Core.Binary64.FloatDivModOp) (operands : Core.Binary64.FloatOperands)
@@ -258,7 +261,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
   | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .tupleObject _
   | .tupleIterator _ | .tupleIteratorData _ => .error .nonFunction
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
-  | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
+  | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
 
 abbrev readFreevars := readMetadata .freevars
 abbrev readCellvars := readMetadata .cellvars
@@ -759,6 +762,8 @@ def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : Lis
     | some (instanceValue, name) => linkedHasattrWith ops heap instanceValue name
     | none => withHeap heap (invokeStockHasattr (ops.project heap) arguments)
   | .stockIsinstance => withHeap heap (Class.invokeStockIsinstance (ops.project heap) arguments)
+  | .stockBuiltin .issubclass =>
+    withHeap heap (Class.ClassTest.invoke (ops.project heap) .subclassOf arguments)
   | .stockList => invokeStockList ops heap some arguments
   | .stockDict => invokeStockDict ops heap some arguments
   | .stockSet => invokeStockSet ops heap some arguments
@@ -786,6 +791,7 @@ def invokePrepared {H : Type} (ops : Preparation H) (heap : H) (callee : Value)
 def PreparedArgument.operand : PreparedArgument layout → Operand layout
   | .name read => read.operand
   | .text value => .literal (.text value)
+  | .atom value => .literal (Value.ofTupleElement value)
   | .nullaryCall callee => .preparedCall callee []
 
 /-- Resolve the callee before any arguments, and invoke it only after all
@@ -818,17 +824,42 @@ def PreparedArgument.evalWith {H : Type} (ops : Preparation H) (globals : Global
     (frame : Frame layout) : PreparedArgument layout → EStateM Failure H Value
   | .name read => fun heap => withHeap heap (read.evalIn globals (ops.project heap) frame)
   | .text value => pure (.text value)
+  | .atom value => pure (Value.ofTupleElement value)
   | .nullaryCall callee => fun heap =>
     match callee.evalIn globals (ops.project heap) frame with
     | .ok saved => invokePrepared ops heap saved []
     | .error failure => .error failure heap
 
-def evalPreparedCall {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout)
-    (callee : NameRead layout) (arguments : List (PreparedArgument layout)) : EStateM Failure H Value := fun heap =>
+def evalPreparedWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout)
+    (callee : NameRead layout) (arguments : List (PreparedArgument layout))
+    (invoke : H → Value → List Value → EStateM.Result Failure H Value) : EStateM Failure H Value := fun heap =>
   match prepareCall (readHeap ops (callee.evalIn globals · frame))
       (prepareArguments (PreparedArgument.evalWith ops globals frame) arguments) heap with
-  | .ok (saved, values) reached => invokePrepared ops reached saved values
+  | .ok (saved, values) reached => invoke reached saved values
   | .error failure reached => .error failure reached
+
+def evalPreparedCall {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout)
+    (callee : NameRead layout) (arguments : List (PreparedArgument layout)) : EStateM Failure H Value :=
+  evalPreparedWith ops globals frame callee arguments (invokePrepared ops)
+
+/-- Only the two exact builtin identities consume the projected classinfo
+leaves. A different callable would require the original tuple values. -/
+def invokeClassTest (heap : Heap) (saved : Value) : List Value → Except Failure Value
+  | subject :: expected =>
+    match saved with
+    | .stockIsinstance => Class.ClassTest.scan heap .instanceOf subject expected
+    | .stockBuiltin .issubclass => Class.ClassTest.scan heap .subclassOf subject expected
+    | other => do
+      unless Class.scalarNonClass other do throw .unsupportedPreparedCall
+      let some name := Class.valueTypeName heap other | throw .unsupportedPreparedCall
+      throw (.defined (Class.typeError s!"'{name}' object is not callable"))
+  | [] => .error .unsupportedPreparedCall
+
+def evalClassTest {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout)
+    (callee : NameRead layout) (subject : PreparedArgument layout)
+    (expected : List (PreparedArgument layout)) : EStateM Failure H Value :=
+  evalPreparedWith ops globals frame callee (subject :: expected) fun heap saved values =>
+    withHeap heap (invokeClassTest (ops.project heap) saved values)
 
 def sequenceIndexError (message : String) : Failure :=
   .defined (.raisedInstance (.message .indexError (Core.Text.ofString message)))
@@ -1020,6 +1051,7 @@ def commitFlatListCall {H : Type} (ops : Preparation H) (heap : H) (method : Fla
 def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout) :
     Operand layout → EStateM Failure H Value
   | .preparedCall callee arguments => evalPreparedCall ops globals frame callee arguments
+  | .classTest callee subject expected => evalClassTest ops globals frame callee subject expected
   | .binaryInt op left right => do
     let lhs ← left.evalWith ops globals frame
     let rhs ← right.evalWith ops globals frame
@@ -1485,6 +1517,10 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
       EvaluatesIn globals frame heap (.stockObjectNe left right)
         (withHeap heap ((left.evalIn globals heap frame).bind fun a =>
           (right.evalIn globals heap frame).bind (Value.stockObjectNe heap a)))
+  | classTest (heap : Heap) (callee : NameRead layout) (subject : PreparedArgument layout)
+      (expected : List (PreparedArgument layout)) :
+      EvaluatesIn globals frame heap (.classTest callee subject expected)
+        (evalClassTest Preparation.ordinary globals frame callee subject expected heap)
   | preparedCall (heap : Heap) (callee : NameRead layout) (arguments : List (PreparedArgument layout)) :
       EvaluatesIn globals frame heap (.preparedCall callee arguments)
         (evalPreparedCall Preparation.ordinary globals frame callee arguments heap)

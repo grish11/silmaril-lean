@@ -25,9 +25,16 @@ env:
     scope: SCOPE_EXCLUDE += ".github/workflows/ci-lean.yml"
     ".github/workflows/sqlite-replay-ledger.yml" "tools/sqlite-replay-ledger/**"
     "examples/sqlite-named-bag/**"
-    "benchmarks/json-kernel-bench/**" "tools/python-source/source_ast.py"
-  # The Python source and module-entry integration recipes in make check
-  # consume the emitter.
+    "benchmarks/json-kernel-bench/**"
+  # These inputs run through the explicit Python integration target selection
+  # and have no Lake module dependencies of their own.
+  PYTHON_SOURCE_CHECK_INPUTS: >-
+    tools/python-source/source_ast.py
+    tests/languages/python/source-module-entry/check_function_run.py
+    scripts/check-python-stock-classinfo.py
+    scripts/replay-python-legacy.py
+    docs/projects/python-source-module-entry.md
+    docs/projects/python-seeded-module-runner.md
   PYTHON_SOURCE_TARGETS: >-
     +Silmaril.Languages.Python.Source.Scope.Thms
     +Silmaril.Languages.Python.Compile.Closed.Thms
@@ -94,9 +101,10 @@ jobs:
         # merge commit).
         run: |
           base="${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}"
-          targets=$(make -s scope BASE="$base" --eval="$SCOPE_WORKFLOW_EXCLUSIONS")
+          read -ra python_inputs <<< "$PYTHON_SOURCE_CHECK_INPUTS"
+          targets=$(make -s scope BASE="$base" --eval="$SCOPE_WORKFLOW_EXCLUSIONS $PYTHON_SOURCE_CHECK_INPUTS")
           if [[ -n "$base" && " $targets " != *" Silmaril "* ]] &&
-             ! git diff --quiet "$base" -- tools/python-source/source_ast.py; then
+             ! git diff --quiet "$base" -- "${python_inputs[@]}"; then
             for target in $PYTHON_SOURCE_TARGETS; do
               if [[ " $targets " != *" $target "* ]]; then
                 targets="${targets:+$targets }$target"
@@ -171,9 +179,10 @@ jobs:
         # of the merge commit.
         run: |
           base="${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}"
-          targets=$(make -s scope BASE="$base" --eval="$SCOPE_WORKFLOW_EXCLUSIONS")
+          read -ra python_inputs <<< "$PYTHON_SOURCE_CHECK_INPUTS"
+          targets=$(make -s scope BASE="$base" --eval="$SCOPE_WORKFLOW_EXCLUSIONS $PYTHON_SOURCE_CHECK_INPUTS")
           if [[ -n "$base" && " $targets " != *" Silmaril "* ]] &&
-             ! git diff --quiet "$base" -- tools/python-source/source_ast.py; then
+             ! git diff --quiet "$base" -- "${python_inputs[@]}"; then
             for target in $PYTHON_SOURCE_TARGETS; do
               if [[ " $targets " != *" $target "* ]]; then
                 targets="${targets:+$targets }$target"
