@@ -13,6 +13,14 @@ open Iris Packed
 
 variable {GF : BundledGFunctors} [TypeG GF]
 
+theorem mapLifetime_guarded {α β : Type} (f : α → β) {body : RecursiveBody α}
+    (guard : body.Guarded) : (body.mapLifetime f).Guarded :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.RecursiveBody.mapLifetime_guarded f guard
+
+theorem mapLifetime_comp {α β γ : Type} (f : α → β) (g : β → γ) (body : RecursiveBody α) :
+    (body.mapLifetime f).mapLifetime g = body.mapLifetime (g ∘ f) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.RecursiveBody.mapLifetime_comp f g body
+
 theorem interp_width (body : RecursiveBody) (self : PackedType GF) :
     (body.interp self).size = body.width self.size :=
   Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.RecursiveBody.interp_width body self
