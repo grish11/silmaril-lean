@@ -61,11 +61,7 @@ inductive RendersFormat (quoted : Bool) : Lists.Value → Except Error FormatPie
   | plain {value bytes} :
       value.stringBytes? = some bytes → quoted = false → RendersFormat quoted value (.ok (.bytes bytes))
   | quote {value bytes} :
-      value.stringBytes? = some bytes → quoted = true → bytes.all (· < 128) = true →
-      RendersFormat quoted value (.ok (.quoted bytes))
-  | nonAscii {value bytes} :
-      value.stringBytes? = some bytes → quoted = true → bytes.all (· < 128) = false →
-      RendersFormat quoted value (.error (.formatValue value quoted))
+      value.stringBytes? = some bytes → quoted = true → RendersFormat quoted value (.ok (.quoted bytes))
   | excluded {value : Lists.Value} :
       value.stringBytes? = none → value ≠ .scalar .none →
       (∀ flag, value ≠ .scalar (.bool flag)) → (∀ number, value ≠ .scalar (.int number)) →

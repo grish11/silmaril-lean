@@ -59,7 +59,7 @@ theorem lookup_eq_some_iff_hasLabel {α : Type} {ranges : ScalarIntervalTree α}
         · have bounds := labelled_bounds rightWF onRight
           omega
 
-private theorem contains_iff_covers {ranges : ScalarRanges} {lower upper : Nat}
+theorem contains_iff_covers {ranges : ScalarRanges} {lower upper : Nat}
     (wf : ranges.WellFormed lower upper) (code : Nat) : ranges.contains code = true ↔ ranges.Covers code := by
   rw [ScalarRanges.contains, ScalarRanges.Covers, ← lookup_eq_some_iff_hasLabel wf]
   cases ranges.lookup code with

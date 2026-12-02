@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringFormat.Operational.Defs
+import Silmaril.Languages.Starlark.Functions.Builtins.StringQuote.Thms
 
 public section
 
@@ -72,22 +73,14 @@ private theorem selection_run (args numbering name) :
       | automatic => simpa [selectFormat, decimal] using SelectsFormat.manualAfterAutomatic decimal
 
 private theorem render_string {quoted value bytes} (read : Value.stringBytes? value = some bytes) :
-    renderFormat quoted value =
-      if !quoted then .ok (.bytes bytes)
-      else if bytes.all (· < 128) then .ok (.quoted bytes)
-      else .error (.formatValue value true) := by
+    renderFormat quoted value = .ok (if quoted then .quoted bytes else .bytes bytes) := by
   cases value <;> cases read <;> cases quoted <;> rfl
 
 private theorem render_eq {quoted value out} (ran : RendersFormat quoted value out) :
     renderFormat quoted value = out := by
   cases ran with
   | plain bytes mode => simp [render_string bytes, mode]
-  | quote bytes mode ascii =>
-    rw [render_string bytes, mode]
-    simp only [Bool.not_true, Bool.false_eq_true, ite_false, ascii, ite_true]
-  | nonAscii bytes mode ascii =>
-    rw [render_string bytes, mode]
-    simp only [Bool.not_true, Bool.false_eq_true, ite_false, ascii]
+  | quote bytes mode => simp [render_string bytes, mode]
   | excluded bytes notNone notBool notInt =>
     cases value with
     | scalar scalar =>
@@ -104,9 +97,7 @@ private theorem rendersString {value : Value} {bytes : Array UInt8} (quoted : Bo
     (read : value.stringBytes? = some bytes) : RendersFormat quoted value (renderFormat quoted value) := by
   cases quoted
   · exact render_eq (.plain read rfl) ▸ RendersFormat.plain read rfl
-  · cases ascii : bytes.all (· < 128)
-    · exact render_eq (.nonAscii read rfl ascii) ▸ RendersFormat.nonAscii read rfl ascii
-    · exact render_eq (.quote read rfl ascii) ▸ RendersFormat.quote read rfl ascii
+  · exact render_eq (.quote read rfl) ▸ RendersFormat.quote read rfl
 
 private theorem render_run (quoted : Bool) (value : Value) :
     RendersFormat quoted value (renderFormat quoted value) := by
@@ -228,7 +219,10 @@ private theorem scan_total (args : Actual) (input : List UInt8) (numbering : For
       | some => exact ⟨_, .emit step ran⟩
 
 private theorem piece_size (piece : FormatPiece) : piece.size = piece.contents.length := by
-  cases piece <;> simp [FormatPiece.size, FormatPiece.contents, List.length_flatMap] <;> omega
+  cases piece with
+  | byte => rfl
+  | bytes => simp [FormatPiece.size, FormatPiece.contents]
+  | quoted => exact quoteStringSize_eq_length _
 
 private theorem plan_size (pieces : List FormatPiece) :
     (pieces.map FormatPiece.size).sum = (pieces.flatMap FormatPiece.contents).length := by

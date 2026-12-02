@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Functions.Arguments.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringQuote.Defs
 
 @[expose] public section
 
@@ -20,12 +21,12 @@ inductive FormatMode where
   | closeBrace
   | field (reversed : List UInt8)
 
-/-- A fragment of the checked rendering plan. Quoted strings are validated
-as ASCII before the plan records them. -/
+/-- A fragment of the checked rendering plan. A quoted piece retains
+the input bytes until the complete output size has been checked. -/
 inductive FormatPiece where
   | byte (value : UInt8)
   | bytes (value : Array UInt8)
-  | quoted (ascii : Array UInt8)
+  | quoted (value : Array UInt8)
 
 /-- Split at the first delimiter, discarding it when present. -/
 def cutFormat (delimiter : UInt8) (input : List UInt8) : List UInt8 × Option (List UInt8) :=
@@ -90,37 +91,18 @@ def selectFormat (args : Actual) (numbering : FormatNumbering) (name : List UInt
       | .automatic _ => .error .formatManualAfterAutomatic
       | .unused | .manual => formatPositional args index .manual
 
-def formatHexDigit (nibble : UInt8) : UInt8 :=
-  if nibble < 10 then 48 + nibble else 87 + nibble
-
-/-- Go quoting for ASCII strings, including both delimiters that need
-escaping and the named control escapes. -/
-def quoteFormatByte (byte : UInt8) : List UInt8 :=
-  match byte with
-  | 34 | 92 => [92, byte]
-  | 7 => [92, 97]
-  | 8 => [92, 98]
-  | 9 => [92, 116]
-  | 10 => [92, 110]
-  | 11 => [92, 118]
-  | 12 => [92, 102]
-  | 13 => [92, 114]
-  | _ =>
-    if byte < 32 || byte == 127 then [92, 120, formatHexDigit (byte / 16), formatHexDigit (byte % 16)]
-    else [byte]
-
 def FormatPiece.contents : FormatPiece → List UInt8
   | .byte value => [value]
   | .bytes value => value.toList
-  | .quoted ascii => [34] ++ ascii.toList.flatMap quoteFormatByte ++ [34]
+  | .quoted value => quoteStringBytes ⟨value⟩
 
 def FormatPiece.size : FormatPiece → Nat
   | .byte _ => 1
   | .bytes value => value.size
-  | .quoted ascii => 2 + (ascii.toList.map fun byte => (quoteFormatByte byte).length).sum
+  | .quoted value => quoteStringSize ⟨value⟩
 
-/-- The admitted scalar renderings match Go for both conversions. Text and
-raw strings can be copied unchanged. Only ASCII strings enter quoting. -/
+/-- The admitted scalar renderings match Go for both conversions. The quote
+plan retains the original bytes of text and raw strings. -/
 def renderFormat (quoted : Bool) (value : Lists.Value) : Except Error FormatPiece :=
   match value with
   | .scalar .none => .ok (.bytes "None".toUTF8.data)
@@ -128,10 +110,7 @@ def renderFormat (quoted : Bool) (value : Lists.Value) : Except Error FormatPiec
   | .scalar (.int number) => .ok (.bytes (toString number).toUTF8.data)
   | _ =>
     match value.stringBytes? with
-    | some bytes =>
-      if !quoted then .ok (.bytes bytes)
-      else if bytes.all (· < 128) then .ok (.quoted bytes)
-      else .error (.formatValue value true)
+    | some bytes => .ok (if quoted then .quoted bytes else .bytes bytes)
     | none => .error (.formatValue value quoted)
 
 /-- Field lookup precedes specification and conversion validation. -/

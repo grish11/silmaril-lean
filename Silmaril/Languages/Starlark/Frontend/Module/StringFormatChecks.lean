@@ -68,7 +68,7 @@ private def priority : String :=
 
 private def tooLarge : String := onCall "{}z" "note(2, 'a'*65536)"
 private def lateError : String := onCall "{}z{missing}" "note(2, 'a'*65536)"
-private def unsupported : String := onCall "{!r}" "note(2, 'é')"
+private def unicodeRepr : String := onCall "{!r}" "note(2, 'é')"
 
 private def faults : List (String × String × Error) :=
   [("auto_then_manual", onCall "{}{0}", .formatManualAfterAutomatic),
@@ -85,14 +85,13 @@ private def faults : List (String × String × Error) :=
    ("single_close", onCall "a}{x}", .formatSingleClose),
    ("too_large", tooLarge, .sequenceSizeLimit 65537),
    ("late_error", lateError, .formatMissingKeyword "missing".toUTF8.data.toList),
-   ("unsupported", unsupported, .formatValue (.string "é") true),
    ("spread", onCall "}" "*note(2, 0)", .invalidStar)]
 
 private def aggregate : String := onCall "{}" "note(2, [None])"
 
 public def stringFormatFixtures : List (String × String) :=
   [("shared", shared), ("quote", quoteSource), ("go_fields", goFields), ("raw", raw),
-    ("priority", priority), ("aggregate", aggregate)] ++
+    ("priority", priority), ("aggregate", aggregate), ("unicode_repr", unicodeRepr)] ++
     faults.map fun (name, source, _) => (name, source)
 
 private def outputs (source : String) (expected : List (String × Lists.Value)) : Bool :=
@@ -114,6 +113,7 @@ private def outputs (source : String) (expected : List (String × Lists.Value)) 
       | _ => false
     | _ => false
   | _ => false
+#guard outputs unicodeRepr [("out", .string r#""é""#)]
 #guard outputs quoteSource [("out", .string r#""a\"b""#)]
 #guard outputs goFields [
   ("dotted", .string "literal"), ("wrap", .string "wrapped"),
