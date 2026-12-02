@@ -165,6 +165,19 @@ private theorem function_intro_closed {scope : List String} {n : Nat} (fn : Func
     · exact .inr (.inr (.inr (List.mem_filter.mp h).1))
   simpa [FunctionIntro.expr, Expr.Closed, List.filterMap_map, Function.comp_def] using weakened
 
+private theorem sum_case_closed {scope p} {variants : List Layout} {arms : List (Expr × CaseMode)}
+    (bound : PathBound scope p) (length : variants.length = arms.length)
+    (branches : ∀ (i : Nat) (payload : Layout) (e : Expr) (mode : CaseMode), variants[i]? = some payload →
+      arms[i]? = some (e, mode) → e.Closed scope) :
+    (Expr.case (.read .na1 p) (arms.map Prod.fst)).Closed scope := by
+  simp only [Expr.Closed, Expr.isClosed, path_closed bound, Bool.true_and]
+  apply are_closed_of_members
+  intro e mem
+  obtain ⟨⟨branch, mode⟩, member, rfl⟩ := List.mem_map.mp mem
+  obtain ⟨i, arm⟩ := List.mem_iff_getElem?.mp member
+  obtain ⟨payload, lookup⟩ := paired_lookup length arm
+  exact branches i payload branch mode lookup arm
+
 theorem body_closed {ret returnL scope T e localCont L returnTy required} (derivation : Body ret returnL scope T e localCont L returnTy required) : e.Closed scope := by
   induction derivation with
   | letInstr instr _ _ _ ih => simpa [Expr.Closed, primitive_instruction_closed instr] using ih
@@ -178,13 +191,7 @@ theorem body_closed {ret returnL scope T e localCont L returnTy required} (deriv
   | releaseValue _ _ ih => exact ih
   | letpath _ bound _ _ ih => simpa [Expr.Closed, path_closed bound] using ih
   | @caseOwn ret returnL returnTy required L localCont scope T rest p owner variants arms bound _ _ length _ _ ih =>
-    simp only [Expr.Closed, Expr.isClosed, path_closed bound, Bool.true_and]
-    apply are_closed_of_members
-    intro e mem
-    obtain ⟨⟨branch, mode⟩, member, rfl⟩ := List.mem_map.mp mem
-    obtain ⟨i, arm⟩ := List.mem_iff_getElem?.mp member
-    obtain ⟨payload, lookup⟩ := paired_lookup length arm
-    exact ih i payload branch mode lookup arm
+    exact sum_case_closed bound length ih
   | shareUnique _ _ _ _ ih => exact ih
   | aliasShared _ bound _ _ ih => simpa [Expr.Closed, path_closed bound] using ih
   | releaseShared _ _ ih => exact ih
@@ -199,13 +206,7 @@ theorem body_closed {ret returnL scope T e localCont L returnTy required} (deriv
     obtain ⟨payload, lookup⟩ := paired_lookup length lookupArm
     exact ih i payload e lookup lookupArm
   | @caseBorrow ret returnL returnTy required L localCont scope T rest p κ variants kind arms bound _ _ length _ ih =>
-    simp only [Expr.Closed, Expr.isClosed, path_closed bound, Bool.true_and]
-    apply are_closed_of_members
-    intro e mem
-    obtain ⟨⟨branch, mode⟩, member, rfl⟩ := List.mem_map.mp mem
-    obtain ⟨i, arm⟩ := List.mem_iff_getElem?.mp member
-    obtain ⟨payload, lookup⟩ := paired_lookup length arm
-    exact ih i payload branch mode lookup arm
+    exact sum_case_closed bound length ih
   | deleteParts bound _ _ _ ih => simpa [Expr.Closed, path_closed bound, value_closed] using ih
   | productContext _ _ ih => exact ih
   | contContext _ _ ih => exact ih
@@ -3325,6 +3326,226 @@ private theorem typed_function_intro {n : Nat} {scope : List String} {input : Ow
   exact type_rec_captures E L fn.scheme.interp fn.self fn.ret (fn.params.map Binder.named) code closed closedCaptures
     (capture_context_copy env input captures.copy) (send_context_interp env input captures.send) lowered
 
+private theorem source_if_typed (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
+    (env : Environment) {T : OwnedDerivation.Context} {p yes no : Expr}
+    (condition : (p, .value .boolean) ∈ T)
+    (whenTrue : ⊢ typedBody E L C (Context.interp env T) (env.close yes))
+    (whenFalse : ⊢ typedBody E L C (Context.interp env T) (env.close no)) :
+    ⊢ typedBody E L C (Context.interp env T) (env.close (.case p [no, yes])) := by
+  rw [close_case_path]
+  simp only [List.map_cons, List.map_nil]
+  have mem : TypeCtxEntry.hasty (env.close p) boolOwnership ∈ Context.interp (GF := GF) env T :=
+    List.mem_map.mpr ⟨(p, .value .boolean), condition, rfl⟩
+  iapply type_if E L C (Context.interp (GF := GF) env T) (env.close p) (env.close yes) (env.close no) mem
+  · exact whenTrue
+  · exact whenFalse
+
+private theorem source_case_own_typed (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
+    (env : Environment) {scope : List String} {T rest : OwnedDerivation.Context}
+    {p : Expr} {owner : Slot} {variants : List Layout} {arms : List (Expr × CaseMode)}
+    (bound : PathBound scope p) (sum : owner.contents = .initialized (.sum variants))
+    (take : Extract p owner T rest) (length : variants.length = arms.length)
+    (owning : owner.isOwner) (pathsBound : ∀ a ∈ T, PathBound scope a.1)
+    (branches : ∀ (i : Nat) (payload : Layout) (e : Expr) (mode : CaseMode), variants[i]? = some payload → arms[i]? = some (e, mode) →
+      (∀ a ∈ caseContext p owner variants payload rest mode, PathBound scope a.1) →
+      ⊢ typedBody E L C (Context.interp env (caseContext p owner variants payload rest mode)) (env.close e)) :
+    ⊢ typedBody E L C (Context.interp env T) (env.close (.case (.read .na1 p) (arms.map Prod.fst))) := by
+  rw [close_case, List.map_map]
+  let types := interpVariants (GF := GF) variants
+  let rest' := Context.interp (GF := GF) env rest
+  let sumOwn := Borrow.ownPtrOwnership owner.allocation (packedSum types).size (packedSum types).own
+  have sizeEq : (packedSum types).size = (Layout.sum variants).width := interp_width (.sum variants)
+  have ownEq : owner.own (GF := GF) = sumOwn := by
+    rw [slot_own_ptr owner owning, sum, show sumOwn = Borrow.ownPtrOwnership owner.allocation
+      (packedSum types).size (packedSum types).own from rfl, sizeEq]
+    rfl
+  have extract : TypeCtxExtractHasty E L (env.close p) sumOwn (Context.interp (GF := GF) env T) rest' := by
+    rw [← ownEq]
+    exact extract_interp E L env take
+  let accepts : PackedType GF → Expr → Prop := fun ty e =>
+    (⊢ typedBody E L C (ownedSumParts (env.close p) owner.allocation types ty rest') e) ∨
+    (⊢ typedBody E L C (.hasty (env.close p) sumOwn :: rest') e)
+  have checked : List.Forall₂ accepts (variants.map (fun ty => ty.interp))
+      (arms.map (env.close ∘ Prod.fst)) := by
+    apply forall2_mapped_of_lookup _ _ _ length
+    rintro i payload ⟨e, mode⟩ lookup arm
+    have restBound := extract_rest_bound take pathsBound
+    have branch := branches i payload e mode lookup arm
+      (case_context_paths bound restBound mode)
+    cases mode with
+    | split =>
+      change ⊢ typedBody E L C (Context.interp (GF := GF) env
+        (caseParts p owner.allocation variants payload ++ rest)) (env.close e) at branch
+      rw [case_parts_interp] at branch
+      exact Or.inl branch
+    | whole =>
+      rw [caseContext, hasty_interp_cons _ _ _ _ (owner_hasty owning), ownEq] at branch
+      exact Or.inr branch
+  rw [← interp_variants_map] at checked
+  exact type_case_own E L C _ rest' (env.close p) owner.allocation types _ extract checked
+
+private theorem source_case_borrow_typed (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
+    (env : Environment) {scope : List String} {T rest : OwnedDerivation.Context}
+    {p : Expr} {κ : Lft} {variants : List Layout} {kind : BorrowKind} {arms : List (Expr × CaseMode)}
+    (bound : PathBound scope p) (alive : LocalLifetimeAlive (GF := GF) E L κ)
+    (take : Extract p (kind.slot κ (.sum variants)) T rest) (length : variants.length = arms.length)
+    (pathsBound : ∀ a ∈ T, PathBound scope a.1)
+    (branches : ∀ (i : Nat) (payload : Layout) (e : Expr) (mode : CaseMode), variants[i]? = some payload → arms[i]? = some (e, mode) →
+      (∀ a ∈ borrowCaseContext kind p κ variants payload rest mode, PathBound scope a.1) →
+      ⊢ typedBody E L C (Context.interp env (borrowCaseContext kind p κ variants payload rest mode))
+        (env.close e)) :
+    ⊢ typedBody E L C (Context.interp env T) (env.close (.case (.read .na1 p) (arms.map Prod.fst))) := by
+  rw [close_case, List.map_map]
+  let types := interpVariants (GF := GF) variants
+  let rest' := Context.interp (GF := GF) env rest
+  let own := borrowed_own (GF := GF) kind κ
+  have extract : TypeCtxExtractHasty E L (env.close p) (own (packedSum types))
+      (Context.interp env T) rest' := by
+    have extracted := extract_interp (GF := GF) E L env take
+    rw [borrowed_slot_own] at extracted
+    exact extracted
+  let accepts : PackedType GF → Expr → Prop := fun ty e =>
+    (⊢ typedBody E L C (.hasty (sumPayloadPath (env.close p)) (own ty) :: rest') e) ∨
+    (⊢ typedBody E L C (.hasty (env.close p) (own (packedSum types)) :: rest') e)
+  have checked : List.Forall₂ accepts (variants.map (fun ty => ty.interp)) (arms.map (env.close ∘ Prod.fst)) := by
+    apply forall2_mapped_of_lookup _ _ _ length
+    intro i payload armExpr lookup arm
+    rcases armExpr with ⟨e, mode⟩
+    have prove := branches i payload e mode lookup arm
+    have restBound := extract_rest_bound take pathsBound
+    cases mode with
+    | split =>
+      apply Or.inl
+      have branch := prove (scoped_with_head (.offset bound) restBound)
+      change ⊢ typedBody E L C
+        ((kind.slot κ payload).entry (env.close (sumPayloadPath p)) :: rest') (env.close e) at branch
+      rw [borrowed_entry, show env.close (sumPayloadPath p) = sumPayloadPath (env.close p) from
+        close_offset env p 1] at branch
+      exact branch
+    | whole =>
+      apply Or.inr
+      have branch := prove (scoped_with_head bound restBound)
+      change ⊢ typedBody E L C
+        ((kind.slot κ (.sum variants)).entry (env.close p) :: rest') (env.close e) at branch
+      rw [borrowed_entry] at branch
+      exact branch
+  rw [← interp_variants_map] at checked
+  exact borrowed_case_dispatch E L C _ rest' (env.close p) kind κ types _ extract
+    alive checked
+
+private theorem source_consequence_typed (E : ExternalCtx) (C : ContCtx GF) (env : Environment)
+    {ret returnL returnTy L entryL localCont offered scope T U e required}
+    (available : required ⊆ E) (lifetimes : LocalLifetimeIncl L entryL)
+    (continuations : LocalTargets.Consequence localCont offered required)
+    (resources : ContextIncl L required T U)
+    (matching : ContinuationsInterp returnL ret env localCont C returnTy)
+    (pathsBound : ∀ a ∈ T, PathBound scope a.1)
+    (tail : ∀ D, ContinuationsInterp returnL ret env offered D returnTy →
+      (∀ a ∈ U, PathBound scope a.1) → ⊢ typedBody E entryL D (Context.interp env U) (env.close e)) :
+    ⊢ typedBody E L C (Context.interp env T) (env.close e) := by
+  obtain ⟨D, interpreted, included⟩ := continuation_consequence_interp E available matching continuations
+  iapply type_consequence E lifetimes included (context_incl_interp E L env available resources)
+  exact tail D interpreted (context_incl_bound resources pathsBound)
+
+private theorem source_letcont_typed (E : ExternalCtx) (L entryL : LocalCtx) (C : ContCtx GF)
+    (env : Environment) {ret returnL returnTy localCont scope T label cont next n}
+    (params : Vector String n) (contract : LocalContract n)
+    (labelFresh : label ∉ scope) (distinct : params.toList.Nodup)
+    (paramFresh : ∀ p ∈ params.toList, p ∉ label :: scope)
+    (capturesBound : ∀ p ∈ contract.captures, PathBound scope p)
+    (closedBody : cont.Closed (params.toList ++ scope)) (closedTail : next.Closed (label :: scope))
+    (names : env.names.Perm scope) (matching : ContinuationsInterp returnL ret env localCont C returnTy)
+    (pathsBound : ∀ a ∈ T, PathBound scope a.1)
+    (contIH : ∀ D (bodyEnv : Environment), bodyEnv.names.Perm (params.toList ++ scope) →
+      ContinuationsInterp returnL ret bodyEnv localCont D returnTy →
+      (∀ a ∈ contract.bind params, PathBound (params.toList ++ scope) a.1) →
+      ⊢ typedBody E entryL D (Context.interp bodyEnv (contract.bind params)) (bodyEnv.close cont))
+    (nextIH : ∀ D (tailEnv : Environment), tailEnv.names.Perm (label :: scope) →
+      ContinuationsInterp returnL ret tailEnv (⟨label, entryL, n, contract⟩ :: localCont) D returnTy →
+      (∀ a ∈ T, PathBound (label :: scope) a.1) →
+      ⊢ typedBody E L D (Context.interp tailEnv T) (tailEnv.close next)) :
+    ⊢ typedBody E L C (Context.interp env T)
+      (env.close (.letCont (.named label) (params.toList.map Binder.named) cont next)) := by
+  rw [close_let_cont env label params.toList cont next names labelFresh paramFresh, ← Vector.toList_map]
+  have closedParam := close_for_params env names closedBody
+  have closedCont : (env.close cont).Closed (Binder.names (.named label :: (params.map Binder.named).toList)) := by
+    rw [Vector.toList_map, named_cont_binders]
+    exact closed_weaken _ closedParam (fun _ mem => List.mem_cons_of_mem _ mem)
+  let target : LocalTarget := ⟨label, entryL, n, contract⟩
+  iapply type_cont_norec E entryL L C (Context.interp env T)
+    (contract.interp env) (.named label) (params.map Binder.named) (env.close cont) (env.close next) closedCont
+    (close_for_binder env label names closedTail) $$ [] []
+  · exact typed_continuation_tail E L C env target T next names matching pathsBound labelFresh
+      capturesBound nextIH
+  · iintro %k %args
+    let bindings : Environment := (params.zip args).toList.reverse
+    have fresh : ∀ p ∈ params.toList, p ∉ env.names :=
+      fun p hp mem => paramFresh p hp (List.mem_cons_of_mem _ (names.mem_iff.mp mem))
+    have typed := contIH C (env ++ bindings) (extended_argument_names env params args names)
+      (continuations_extend matching bindings) (contract_paths params contract capturesBound)
+    rw [contract_bind_interp env bindings params args contract names capturesBound
+      (close_parameter env params args distinct fresh),
+      ← instantiate_continuation_norec env label params cont k args closedParam] at typed
+    exact typed
+
+private theorem source_letcont_rec_typed (E : ExternalCtx) (L entryL : LocalCtx) (C : ContCtx GF)
+    (env : Environment) {ret returnL returnTy localCont scope T label cont next n}
+    (params : Vector String n) (contract : LocalContract n)
+    (labelFresh : label ∉ scope) (distinct : params.toList.Nodup)
+    (paramFresh : ∀ p ∈ params.toList, p ∉ label :: scope)
+    (capturesBound : ∀ p ∈ contract.captures, PathBound scope p)
+    (closedBody : cont.Closed (label :: (params.toList ++ scope))) (closedTail : next.Closed (label :: scope))
+    (names : env.names.Perm scope) (matching : ContinuationsInterp returnL ret env localCont C returnTy)
+    (pathsBound : ∀ a ∈ T, PathBound scope a.1)
+    (contIH : ∀ D (bodyEnv : Environment), bodyEnv.names.Perm (label :: (params.toList ++ scope)) →
+      ContinuationsInterp returnL ret bodyEnv (⟨label, entryL, n, contract⟩ :: localCont) D returnTy →
+      (∀ a ∈ contract.bind params, PathBound (label :: (params.toList ++ scope)) a.1) →
+      ⊢ typedBody E entryL D (Context.interp bodyEnv (contract.bind params)) (bodyEnv.close cont))
+    (nextIH : ∀ D (tailEnv : Environment), tailEnv.names.Perm (label :: scope) →
+      ContinuationsInterp returnL ret tailEnv (⟨label, entryL, n, contract⟩ :: localCont) D returnTy →
+      (∀ a ∈ T, PathBound (label :: scope) a.1) →
+      ⊢ typedBody E L D (Context.interp tailEnv T) (tailEnv.close next)) :
+    ⊢ typedBody E L C (Context.interp env T)
+      (env.close (.letCont (.named label) (params.toList.map Binder.named) cont next)) := by
+  rw [close_let_cont env label params.toList cont next names labelFresh paramFresh, ← Vector.toList_map]
+  have closedCont : (env.close cont).Closed (Binder.names (.named label :: (params.map Binder.named).toList)) := by
+    rw [Vector.toList_map, named_cont_binders]
+    exact close_for_params env names closedBody
+  let target : LocalTarget := ⟨label, entryL, n, contract⟩
+  iapply type_cont E entryL L C (Context.interp env T) (contract.interp env) (.named label)
+    (params.map Binder.named) (env.close cont) (env.close next) closedCont
+    (close_for_binder env label names closedTail) $$ [] []
+  · exact typed_continuation_tail E L C env target T next names matching pathsBound labelFresh
+      capturesBound nextIH
+  · iintro !> %k %args
+    let bindings : Environment := (params.zip args).toList.reverse
+    have argNames := extended_argument_names env params args names
+    have selfFresh : label ∉ (env ++ bindings : Environment).names := by
+      intro mem
+      rcases List.mem_append.mp (argNames.mem_iff.mp mem) with param | outer
+      · exact paramFresh label param List.mem_cons_self
+      · exact labelFresh outer
+    have captured : ∀ p ∈ target.contract.captures, PathBound env.names p :=
+      fun p mem => path_weaken (capturesBound p mem) (fun _ found => names.mem_iff.mpr found)
+    have provides := continuations_bind (continuations_extend matching bindings) target k selfFresh
+      (paths_extend_env env bindings captured)
+    rw [target_entry_extend env bindings target k captured] at provides
+    have fresh : ∀ p ∈ params.toList, p ∉ env.names :=
+      fun p hp mem => paramFresh p hp (List.mem_cons_of_mem _ (names.mem_iff.mp mem))
+    have values (i : Nat) (hi : i < n) :
+        (env ++ bindings ++ [(label, k)] : Environment).close (.var params[i]) = args[i].toExpr := by
+      rw [close_extend, close_parameter env params args distinct fresh i hi, value_fixed]
+    have paths : ∀ a ∈ contract.bind params, PathBound (label :: (params.toList ++ scope)) a.1 :=
+      fun a mem => path_weaken (contract_paths params contract capturesBound a mem)
+        (fun _ found => List.mem_cons_of_mem _ found)
+    have typed := contIH (targetEntry env target k :: C) (env ++ bindings ++ [(label, k)])
+      (extended_names (env ++ bindings) label k argNames) provides paths
+    have input := contract_bind_interp (GF := GF) env (bindings ++ [(label, k)]) params args contract names capturesBound
+      (by rw [← List.append_assoc]; exact values)
+    rw [← List.append_assoc] at input
+    rw [input, ← instantiate_continuation env label params cont k args] at typed
+    exact typed
+
 theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy required} (derivation : Body ret returnL scope T e localCont L returnTy required)
     (E : ExternalCtx) (available : required ⊆ E) (C : ContCtx GF) (env : Environment) (names : env.names.Perm scope)
     (matching : ContinuationsInterp returnL ret env localCont C returnTy) (pathsBound : ∀ a ∈ T, PathBound scope a.1) :
@@ -3388,13 +3609,8 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     iapply typed_body_tctx_incl E L C (tctx_incl_perm E L (interp_perm env perm))
     exact ih E available C env names matching (fun a mem => pathsBound a (perm.mem_iff.mpr mem))
   | @ifBool ret returnL returnTy required L localCont scope T p yes no _ condition _ _ ihYes ihNo =>
-    rw [close_case_path]
-    simp only [List.map_cons, List.map_nil]
-    have mem : TypeCtxEntry.hasty (env.close p) boolOwnership ∈ Context.interp (GF := GF) env T :=
-      List.mem_map.mpr ⟨(p, .value .boolean), condition, rfl⟩
-    iapply type_if E L C (Context.interp (GF := GF) env T) (env.close p) (env.close yes) (env.close no) mem
-    · exact ihYes E available C env names matching pathsBound
-    · exact ihNo E available C env names matching pathsBound
+    exact source_if_typed E L C env condition (ihYes E available C env names matching pathsBound)
+      (ihNo E available C env names matching pathsBound)
   | @releaseValue ret returnL returnTy required L localCont scope T rest p ty e take _ ih =>
     have extract := extract_interp (GF := GF) E L env take
     iapply typed_body_tctx_incl E L C (tctx_incl_trans E L extract (tctx_drop_head E L _ _))
@@ -3410,39 +3626,8 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     exact typed_under_binder E L ret localCont C env scope x rest slot next names matching
       (extract_rest_bound take pathsBound) fresh (extract_hasty take) (ih E available C)
   | @caseOwn ret returnL returnTy required L localCont scope T rest p owner variants arms bound sum take length _ owning ih =>
-    rw [close_case, List.map_map]
-    let types := interpVariants (GF := GF) variants
-    let rest' := Context.interp (GF := GF) env rest
-    let sumOwn := Borrow.ownPtrOwnership owner.allocation (packedSum types).size (packedSum types).own
-    have sizeEq : (packedSum types).size = (Layout.sum variants).width := interp_width (.sum variants)
-    have ownEq : owner.own (GF := GF) = sumOwn := by
-      rw [slot_own_ptr owner owning, sum, show sumOwn = Borrow.ownPtrOwnership owner.allocation
-        (packedSum types).size (packedSum types).own from rfl, sizeEq]
-      rfl
-    have extract : TypeCtxExtractHasty E L (env.close p) sumOwn (Context.interp (GF := GF) env T) rest' := by
-      rw [← ownEq]
-      exact extract_interp E L env take
-    let accepts : PackedType GF → Expr → Prop := fun ty e =>
-      (⊢ typedBody E L C (ownedSumParts (env.close p) owner.allocation types ty rest') e) ∨
-      (⊢ typedBody E L C (.hasty (env.close p) sumOwn :: rest') e)
-    have checked : List.Forall₂ accepts (variants.map (fun ty => ty.interp))
-        (arms.map (env.close ∘ Prod.fst)) := by
-      apply forall2_mapped_of_lookup _ _ _ length
-      rintro i payload ⟨e, mode⟩ lookup arm
-      have restBound := extract_rest_bound take pathsBound
-      have branch := ih i payload e mode lookup arm E available C env names matching
-        (case_context_paths bound restBound mode)
-      cases mode with
-      | split =>
-        change ⊢ typedBody E L C (Context.interp (GF := GF) env
-          (caseParts p owner.allocation variants payload ++ rest)) (env.close e) at branch
-        rw [case_parts_interp] at branch
-        exact Or.inl branch
-      | whole =>
-        rw [caseContext, hasty_interp_cons _ _ _ _ (owner_hasty owning), ownEq] at branch
-        exact Or.inr branch
-    rw [← interp_variants_map] at checked
-    exact type_case_own E L C _ rest' (env.close p) owner.allocation types _ extract checked
+    exact source_case_own_typed E L C env bound sum take length owning pathsBound
+      (fun i payload e mode lookup arm => ih i payload e mode lookup arm E available C env names matching)
   | @borrowBox ret returnL returnTy required L localCont scope T rest p ty κ e bound take _ ih =>
     iapply typed_body_tctx_incl E L C (borrow_box_interp E L env κ take)
     exact ih E available C env names matching (scoped_with_head bound
@@ -3490,43 +3675,8 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     rw [← interp_variants_map] at checked
     exact type_case_uniq E L C _ rest' (env.close p) κ types _ extract alive checked
   | @caseBorrow ret returnL returnTy required L localCont scope T rest p κ variants kind arms bound live take length _ ih =>
-    rw [close_case, List.map_map]
-    let types := interpVariants (GF := GF) variants
-    let rest' := Context.interp (GF := GF) env rest
-    let own := borrowed_own (GF := GF) kind κ
-    have extract : TypeCtxExtractHasty E L (env.close p) (own (packedSum types))
-        (Context.interp env T) rest' := by
-      have extracted := extract_interp (GF := GF) E L env take
-      rw [borrowed_slot_own] at extracted
-      exact extracted
-    let accepts : PackedType GF → Expr → Prop := fun ty e =>
-      (⊢ typedBody E L C (.hasty (sumPayloadPath (env.close p)) (own ty) :: rest') e) ∨
-      (⊢ typedBody E L C (.hasty (env.close p) (own (packedSum types)) :: rest') e)
-    have checked : List.Forall₂ accepts (variants.map (fun ty => ty.interp)) (arms.map (env.close ∘ Prod.fst)) := by
-      apply forall2_mapped_of_lookup _ _ _ length
-      intro i payload armExpr lookup arm
-      rcases armExpr with ⟨e, mode⟩
-      have prove := ih i payload e mode lookup arm E available C env names matching
-      have restBound := extract_rest_bound take pathsBound
-      cases mode with
-      | split =>
-        apply Or.inl
-        have branch := prove (scoped_with_head (.offset bound) restBound)
-        change ⊢ typedBody E L C
-          ((kind.slot κ payload).entry (env.close (sumPayloadPath p)) :: rest') (env.close e) at branch
-        rw [borrowed_entry, show env.close (sumPayloadPath p) = sumPayloadPath (env.close p) from
-          close_offset env p 1] at branch
-        exact branch
-      | whole =>
-        apply Or.inr
-        have branch := prove (scoped_with_head bound restBound)
-        change ⊢ typedBody E L C
-          ((kind.slot κ (.sum variants)).entry (env.close p) :: rest') (env.close e) at branch
-        rw [borrowed_entry] at branch
-        exact branch
-    rw [← interp_variants_map] at checked
-    exact borrowed_case_dispatch E L C _ rest' (env.close p) kind κ types _ extract
-      (call_lifetime_interp E available live) checked
+    exact source_case_borrow_typed E L C env bound (call_lifetime_interp E available live) take length pathsBound
+      (fun i payload e mode lookup arm => ih i payload e mode lookup arm E available C env names matching)
   | @deleteParts ret returnL returnTy required L localCont scope T rest p variants payload next _ variant take tail ih =>
     rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]), close_delete]
     let types := interpVariants (GF := GF) variants
@@ -3549,9 +3699,8 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     exact ih E available C env names matching (product_context_bound step pathsBound)
   | @consequence ret returnL returnTy required L entryL localCont offered scope T U e
       lifetimes continuations resources _ ih =>
-    obtain ⟨D, interpreted, included⟩ := continuation_consequence_interp E available matching continuations
-    iapply type_consequence E lifetimes included (context_incl_interp E L env available resources)
-    exact ih E available D env names interpreted (context_incl_bound resources pathsBound)
+    exact source_consequence_typed E C env available lifetimes continuations resources matching pathsBound
+      (fun D => ih E available D env names)
   | @contContext ret returnL returnTy required L localCont targets scope T e incl _ ih =>
     obtain ⟨D, interpreted, included⟩ := continuation_context_interp matching incl
     iapply typed_body_mono E L (incl_cctx_incl E included) (tctx_incl_perm E L (.refl _))
@@ -3618,67 +3767,14 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     exact typed_body_jump E C target args present
   | @letContWithContract ret returnL returnTy required L entryL localCont n scope T label cont next
       params contract labelFresh distinct paramFresh capturesBound contDeriv nextDeriv contIH nextIH =>
-    rw [close_let_cont env label params.toList cont next names labelFresh paramFresh, ← Vector.toList_map]
-    have closedParam := close_for_params env names (body_closed contDeriv)
-    have closedCont : (env.close cont).Closed (Binder.names (.named label :: (params.map Binder.named).toList)) := by
-      rw [Vector.toList_map, named_cont_binders]
-      exact closed_weaken _ closedParam (fun _ mem => List.mem_cons_of_mem _ mem)
-    let target : LocalTarget := ⟨label, entryL, n, contract⟩
-    iapply type_cont_norec E entryL L C (Context.interp env T)
-      (contract.interp env) (.named label) (params.map Binder.named) (env.close cont) (env.close next) closedCont
-      (close_for_binder env label names (body_closed nextDeriv)) $$ [] []
-    · exact typed_continuation_tail E L C env target T next names matching pathsBound labelFresh
-        capturesBound (nextIH E available)
-    · iintro %k %args
-      let bindings : Environment := (params.zip args).toList.reverse
-      have fresh : ∀ p ∈ params.toList, p ∉ env.names :=
-        fun p hp mem => paramFresh p hp (List.mem_cons_of_mem _ (names.mem_iff.mp mem))
-      have typed := contIH E available C (env ++ bindings) (extended_argument_names env params args names)
-        (continuations_extend matching bindings) (contract_paths params contract capturesBound)
-      rw [contract_bind_interp env bindings params args contract names capturesBound
-        (close_parameter env params args distinct fresh),
-        ← instantiate_continuation_norec env label params cont k args closedParam] at typed
-      exact typed
+    exact source_letcont_typed E L entryL C env params contract labelFresh distinct paramFresh capturesBound
+      (body_closed contDeriv) (body_closed nextDeriv) names matching pathsBound
+      (contIH E available) (nextIH E available)
   | @letContRecWithContract ret returnL returnTy required L entryL localCont n scope T label cont next
       params contract labelFresh distinct paramFresh capturesBound contDeriv nextDeriv contIH nextIH =>
-    rw [close_let_cont env label params.toList cont next names labelFresh paramFresh, ← Vector.toList_map]
-    have closedCont : (env.close cont).Closed (Binder.names (.named label :: (params.map Binder.named).toList)) := by
-      rw [Vector.toList_map, named_cont_binders]
-      exact close_for_params env names (body_closed contDeriv)
-    let target : LocalTarget := ⟨label, entryL, n, contract⟩
-    iapply type_cont E entryL L C (Context.interp env T) (contract.interp env) (.named label)
-      (params.map Binder.named) (env.close cont) (env.close next) closedCont
-      (close_for_binder env label names (body_closed nextDeriv)) $$ [] []
-    · exact typed_continuation_tail E L C env target T next names matching pathsBound labelFresh
-        capturesBound (nextIH E available)
-    · iintro !> %k %args
-      let bindings : Environment := (params.zip args).toList.reverse
-      have argNames := extended_argument_names env params args names
-      have selfFresh : label ∉ (env ++ bindings : Environment).names := by
-        intro mem
-        rcases List.mem_append.mp (argNames.mem_iff.mp mem) with param | outer
-        · exact paramFresh label param List.mem_cons_self
-        · exact labelFresh outer
-      have captured : ∀ p ∈ target.contract.captures, PathBound env.names p :=
-        fun p mem => path_weaken (capturesBound p mem) (fun _ found => names.mem_iff.mpr found)
-      have provides := continuations_bind (continuations_extend matching bindings) target k selfFresh
-        (paths_extend_env env bindings captured)
-      rw [target_entry_extend env bindings target k captured] at provides
-      have fresh : ∀ p ∈ params.toList, p ∉ env.names :=
-        fun p hp mem => paramFresh p hp (List.mem_cons_of_mem _ (names.mem_iff.mp mem))
-      have values (i : Nat) (hi : i < n) :
-          (env ++ bindings ++ [(label, k)] : Environment).close (.var params[i]) = args[i].toExpr := by
-        rw [close_extend, close_parameter env params args distinct fresh i hi, value_fixed]
-      have paths : ∀ a ∈ contract.bind params, PathBound (label :: (params.toList ++ scope)) a.1 :=
-        fun a mem => path_weaken (contract_paths params contract capturesBound a mem)
-          (fun _ found => List.mem_cons_of_mem _ found)
-      have typed := contIH E available (targetEntry env target k :: C) (env ++ bindings ++ [(label, k)])
-        (extended_names (env ++ bindings) label k argNames) provides paths
-      have input := contract_bind_interp (GF := GF) env (bindings ++ [(label, k)]) params args contract names capturesBound
-        (by rw [← List.append_assoc]; exact values)
-      rw [← List.append_assoc] at input
-      rw [input, ← instantiate_continuation env label params cont k args] at typed
-      exact typed
+    exact source_letcont_rec_typed E L entryL C env params contract labelFresh distinct paramFresh capturesBound
+      (body_closed contDeriv) (body_closed nextDeriv) names matching pathsBound
+      (contIH E available) (nextIH E available)
   | @jumpTemplate ret returnL returnTy required L entryL localCont n scope T label input paths args _ lookup lifetimes take =>
     let target := LocalTarget.withTemplate label entryL input
     obtain ⟨k, resolved, _, member⟩ := continuation_member matching (target := target) lookup
@@ -4070,6 +4166,15 @@ theorem instruction_client_closed {imports ret returnL scope T e localCont L ret
     simpa [Expr.Closed, Expr.letIn, Expr.isClosed, Expr.areClosed, Binder.names, Binder.name?, List.filterMap,
       client_instruction_closed instruction] using ih
 
+  | consequence _ _ _ _ ih => exact ih
+  | ifBool bound _ _ _ yes no =>
+    simp [Expr.Closed, Expr.isClosed, Expr.areClosed, path_closed bound, yes, no]
+  | caseOwn _ bound _ _ length _ _ ih => exact sum_case_closed bound length ih
+  | caseBorrow _ _ bound _ _ length _ ih => exact sum_case_closed bound length ih
+  | letContWithContract _ _ _ _ _ _ _ _ contIH tailIH =>
+    exact let_cont_closed (closed_weaken _ contIH (fun _ mem => List.mem_cons_of_mem _ mem)) tailIH
+  | letContRecWithContract _ _ _ _ _ _ _ _ contIH tailIH => exact let_cont_closed contIH tailIH
+
 private theorem client_instruction_captures {imports scope L E input rhs output}
     (instruction : ClientInstruction imports scope L E input rhs output) :
     ∀ path ∈ output.captures, PathBound scope path := by
@@ -4178,7 +4283,7 @@ theorem instruction_client_typed {imports ret returnL scope T e localCont L retu
     (matching : ContinuationsInterp returnL ret env localCont C returnTy)
     (pathsBound : ∀ a ∈ T, PathBound scope a.1) :
     ⊢ typedBody E L C (Context.interp env T) (env.close e) := by
-  induction client generalizing env with
+  induction client generalizing E C env with
   | body derivation => exact body_typed_with_locals derivation E available C env names matching pathsBound
   | @letInstr scope T input rest rhs output x next localCont L returnTy required
       instr fresh take tail ih =>
@@ -4195,7 +4300,7 @@ theorem instruction_client_typed {imports ret returnL scope T e localCont L retu
       rcases List.mem_append.mp mem with result | frame
       · exact template_bind_paths output x captures a result
       · exact path_weaken (restBound a frame) (fun _ found => List.mem_cons_of_mem _ found)
-    have typed := ih available (env ++ [(x, v)]) (extended_names env x v names)
+    have typed := ih E available C (env ++ [(x, v)]) (extended_names env x v names)
       (continuations_extend matching [(x, v)]) context
     rw [interp_append, result_template_interp output env x v
       (fun found => fresh (names.mem_iff.mp found))
@@ -4216,9 +4321,34 @@ theorem instruction_client_typed {imports ret returnL scope T e localCont L retu
       rcases List.mem_append.mp mem with result | frame
       · exact captured_output_paths (client_instruction_captures instr) a result
       · exact inputs_frame_bound take pathsBound a frame
-    have typed := ih available env names matching context
+    have typed := ih E available C env names matching context
     rw [interp_append] at typed
     exact typed
+
+  | consequence lifetimes continuations resources _ ih =>
+    exact source_consequence_typed E C env available lifetimes continuations resources matching pathsBound
+      (fun D => ih E available D env names)
+  | @ifBool scope T p yes no localCont L returnTy required _ condition _ _ ihYes ihNo =>
+    exact source_if_typed E L C env condition (ihYes E available C env names matching pathsBound)
+      (ihNo E available C env names matching pathsBound)
+  | @caseOwn scope T rest p owner variants localCont L returnTy required
+      arms bound sum take length _ owning ih =>
+    exact source_case_own_typed E L C env bound sum take length owning pathsBound
+      (fun i payload e mode lookup arm => ih i payload e mode lookup arm E available C env names matching)
+  | @caseBorrow scope T rest p κ variants localCont L returnTy required
+      kind arms bound live take length _ ih =>
+    exact source_case_borrow_typed E L C env bound (call_lifetime_interp E available live) take length pathsBound
+      (fun i payload e mode lookup arm => ih i payload e mode lookup arm E available C env names matching)
+  | @letContWithContract scope T label cont next localCont L entryL returnTy required n
+      params contract labelFresh distinct paramFresh capturesBound contDeriv nextDeriv contIH nextIH =>
+    exact source_letcont_typed E L entryL C env params contract labelFresh distinct paramFresh capturesBound
+      (instruction_client_closed contDeriv) (instruction_client_closed nextDeriv) names matching pathsBound
+      (contIH E available) (nextIH E available)
+  | @letContRecWithContract scope T label cont next localCont L entryL returnTy required n
+      params contract labelFresh distinct paramFresh capturesBound contDeriv nextDeriv contIH nextIH =>
+    exact source_letcont_rec_typed E L entryL C env params contract labelFresh distinct paramFresh capturesBound
+      (instruction_client_closed contDeriv) (instruction_client_closed nextDeriv) names matching pathsBound
+      (contIH E available) (nextIH E available)
 
 theorem instruction_main_typed {imports ret e}
     (derivation : InstructionMainDerivation imports ret e)
