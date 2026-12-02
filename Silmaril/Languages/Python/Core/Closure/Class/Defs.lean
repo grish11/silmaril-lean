@@ -364,6 +364,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .stockHasattr | .stockIsinstance | .stockBuiltin .issubclass | .stockBuiltin .len | .stockIterator _ =>
     some "builtin_function_or_method"
   | .tupleIterator _ => some "tuple_iterator"
+  | .listIterator _ => some "list_iterator"
   | .stockObject _ => some "object"
   | .stockObjectClass | .stockTypeClass | .stockStrClass | .stockBoolClass | .stockListClass
   | .stockDictClass | .stockSetClass | .linkedClass _ | .exceptionClass _
@@ -371,7 +372,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .linkedInstance instanceValue => (instanceParts heap instanceValue).toOption.map
       fun (definition, _, _) => definition.name
   | .exceptionInstance exception => some (exceptionTypeName exception.classify)
-  | .flatListData .. | .nestedListData .. | .dictionaryData _ | .dictionaryViewData .. | .stockSetData _ | .linkedInstanceData .. | .tupleIteratorData _ => none
+  | .flatListData .. | .nestedListData .. | .dictionaryData _ | .dictionaryViewData .. | .stockSetData _ | .linkedInstanceData .. | .tupleIteratorData _ | .listIteratorData _ => none
 
 def finishInitializer (heap : Heap) (instanceValue : LinkedInstance) :
     Value → Except Failure Value

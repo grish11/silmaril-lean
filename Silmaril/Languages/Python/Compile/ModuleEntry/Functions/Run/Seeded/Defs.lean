@@ -183,13 +183,13 @@ def truth (value : Value) (heap : Heap := .empty) : Bool :=
   | .stockSet identity => (Core.Closure.Value.stockSet identity).truth heap
   | .exceptionClass _ | .exceptionInstance _ | .helper _ | .builtin _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ => true
   | .function closure => (Core.Closure.Value.function closure).truth heap
-  | .boundMethod _ | .tupleIterator _ | .boundIteratorNext _ | .boundDictionary .. => true
+  | .boundMethod _ | .tupleIterator _ | .listIterator _ | .boundIteratorNext _ | .boundDictionary .. => true
   | .returnedTuple items => !items.isEmpty
   | .exceptionTypeTuple classes => !classes.isEmpty
   | .updateSequence value => !value.items.isEmpty
   | .tupleObject object => !object.contents.isEmpty
   | .dictionary object => (Core.Closure.Value.dictionary object).truth heap
-  | .dictionaryViewData .. | .stockSetData _ | .nestedListData .. | .dictionaryData _ | .linkedInstanceData .. | .tupleIteratorData _ => false
+  | .dictionaryViewData .. | .stockSetData _ | .nestedListData .. | .dictionaryData _ | .linkedInstanceData .. | .tupleIteratorData _ | .listIteratorData _ => false
 
 def assertTruthAs (expected : Bool) (value : Value) (heap : Heap := .empty) : Except Failure Unit :=
   if truth value heap = expected then .ok () else .error (.raised (.assertionError .empty))
@@ -244,8 +244,9 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .tupleObject object => some (.tupleObject object)
   | .dictionary object => some (.dictionary object)
   | .dictionaryData entries => some (.dictionaryData entries)
-  | .linkedInstanceData .. | .tupleIteratorData _ => none
+  | .linkedInstanceData .. | .tupleIteratorData _ | .listIteratorData _ => none
   | .tupleIterator identity => some (.tupleIterator identity)
+  | .listIterator identity => some (.listIterator identity)
   | .boundIteratorNext receiver => some (.boundIteratorNext receiver)
   | .boundDictionary method receiver => some (.boundDictionary method receiver)
   | .stockObjectClass => some .stockObjectClass
@@ -342,6 +343,8 @@ def seededValue : Core.Closure.Value → Value
   | .stockBoolClass => .builtin .bool
   | .stockIterator operation => .builtin (.iterator operation)
   | .tupleIterator identity => .tupleIterator identity
+  | .listIterator identity => .listIterator identity
+  | .listIteratorData cursor => .listIteratorData cursor
   | .boundIteratorNext receiver => .boundIteratorNext receiver
   | .boundDictionary method receiver => .boundDictionary method receiver
   | .tupleIteratorData remaining => .tupleIteratorData remaining
@@ -660,6 +663,7 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok (.linkedClass _)) | .finished heap (.ok (.linkedInstance _))
   | .finished heap (.ok (.stockBuiltin _))
   | .finished heap (.ok (.stockIterator _)) | .finished heap (.ok (.tupleIterator _))
+  | .finished heap (.ok (.listIterator _)) | .finished heap (.ok (.listIteratorData _))
   | .finished heap (.ok (.tupleIteratorData _)) | .finished heap (.ok (.boundIteratorNext _))
   | .finished heap (.ok (.boundDictionary ..)) | .finished heap (.ok (.assertRaisesHelper _))
   | .finished heap (.ok .stockStrClass) | .finished heap (.ok .stockBoolClass) | .finished heap (.ok .assertInHelper)
@@ -1366,7 +1370,7 @@ def tupleBinding (space : Namespace) : Option Core.Module.TupleDispatch.TypeBind
     | .none => .noneValue
     | .int _ | .bool _ | .float64 _ | .text _ | .returnedTuple _ | .listObject _ | .flatList _ | .nestedListData ..
     | .tupleObject _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _
-    | .tupleIterator _ | .tupleIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ => .nonCallable
+    | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ => .nonCallable
     | .exceptionClass _ | .helper _ | .builtin _ | .function _ | .boundMethod _ | .boundIteratorNext _ | .boundDictionary .. | .stockObjectClass | .stockTypeClass | .linkedClass _ => .outsideProfile
 
 def tupleLookup (space : Namespace) : TupleChain.Lookup :=
@@ -1419,12 +1423,15 @@ def observeListDisplayCall (space : Namespace) (context : CallContext)
   | none => ((acceptObservation destination name ⟨.error (.raised (.runtime (.nameError name))), none⟩,
       context.heap), lists)
   | some callee =>
-    let (result, reached) := display.prepare (readListItem space) lists
-    let observed := match result with
-      | .error error => (acceptObservation destination name ⟨.error error, none⟩, context.heap)
-      | .ok object => observeRemainingCallIn space context destination name callee
-          [listDisplayArgument display object] []
-    (observed, reached)
+    if (ordinaryValue? callee).any (Run.usesLiveList display) then
+      (observeRemainingCallIn space context destination name callee [] [.flatListDisplay display.liveItems], lists)
+    else
+      let (result, reached) := display.prepare (readListItem space) lists
+      let observed := match result with
+        | .error error => (acceptObservation destination name ⟨.error error, none⟩, context.heap)
+        | .ok object => observeRemainingCallIn space context destination name callee
+            [listDisplayArgument display object] []
+      (observed, reached)
 
 def checkTupleChain {scope : Scope} (space : Namespace) (test : TupleChainTest scope) : Except Failure Unit :=
   let compared := (TupleChain.evaluate (tupleLookup space) test).result

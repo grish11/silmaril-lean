@@ -192,6 +192,14 @@ private theorem applyIteratorAction_project (heap : HeapTable) (action : Except 
       simp only [applyIteratorAction, preparation, Preparation.ordinary]
       rw [← HeapTable.write_project]
       cases heap.write identity (.tupleIteratorData rest) <;> rfl
+    | reuseList => rfl
+    | allocateList receiver =>
+      exact congrArg (EStateM.Result.ok (ε := Failure) (Value.listIterator ⟨heap.next⟩))
+        (allocate_project heap (.listIteratorData (.active receiver 0)))
+    | advanceList identity cursor item =>
+      simp only [applyIteratorAction, preparation, Preparation.ordinary]
+      rw [← HeapTable.write_project]
+      cases heap.write identity (.listIteratorData cursor) <;> cases item <;> rfl
 
 private theorem clearBoundDictionary_project (heap : HeapTable) (object : Core.Module.Dictionary.Object) (arity : Nat) :
     Try.mapReached HeapTable.project (clearBoundDictionary preparation heap object arity) =

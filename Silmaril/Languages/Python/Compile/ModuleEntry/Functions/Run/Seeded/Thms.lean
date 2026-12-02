@@ -477,11 +477,12 @@ theorem observeListDisplayCall_prepared (space : Namespace) (context : CallConte
     (destination : Core.Module.Functions.Destination) (display : ListDisplay.Display) (lists : ListHeap)
     {name : String} {callee : Value} {contents : List Core.Module.Value}
     (resolved : space.lookupGlobal name = some callee)
+    (legacy : (ordinaryValue? callee).any (usesLiveList display) = false)
     (evaluated : display.items.mapM (ListDisplay.Item.eval (readListItem space)) = .ok contents) :
     observeListDisplayCall space context destination name display lists =
       (observeRemainingCallIn space context destination name callee
         [listDisplayArgument display (lists.allocate contents).1] [], (lists.allocate contents).2) := by
-  simp only [observeListDisplayCall, resolved, display.prepare_allocated _ _ _ evaluated]
+  simp [observeListDisplayCall, resolved, legacy, display.prepare_allocated _ _ _ evaluated]
 
 theorem observeListDisplayCall_assertTrue (space : Namespace) (context : CallContext)
     (name : String) (items : List ListDisplay.Item) (lists : ListHeap) (contents : List Core.Module.Value)
@@ -491,7 +492,7 @@ theorem observeListDisplayCall_assertTrue (space : Namespace) (context : CallCon
     let result := if contents.isEmpty then .error (.raised (.assertionError (.listObject object))) else .ok .none
     observeListDisplayCall space context .discard name ⟨items, false⟩ lists =
       ((acceptObservation .discard name ⟨result, none⟩ context.heap, context.heap), (lists.allocate contents).2) := by
-  rw [observeListDisplayCall_prepared space context .discard ⟨items, false⟩ lists resolved evaluated]
+  rw [observeListDisplayCall_prepared space context .discard ⟨items, false⟩ lists resolved (by rfl) evaluated]
   simp [observeRemainingCallIn, observeArgumentsIn, listDisplayArgument, invokeNestedTarget, invokeDescriptor,
     Core.Module.SeededCall.invokeObserved, Core.Module.SeededCall.Request.decode,
     Core.Module.SeededCall.invoke_assertTrue_listObject, Core.Module.ListHeap.allocate]
