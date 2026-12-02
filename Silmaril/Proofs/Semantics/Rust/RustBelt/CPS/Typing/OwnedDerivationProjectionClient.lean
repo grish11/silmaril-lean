@@ -53,14 +53,14 @@ private theorem borrow_and_call_derived (parent : Lifetime.Lft) :
     rcases found with rfl | rfl
     · exact live
     · exact .fromParents (List.mem_cons_of_mem _ List.mem_cons_self) (by simp)
-  · simp [scheme, FunctionScheme.instantiate, FunctionSignature.borrowLifetimes, FunctionArgument.mapLifetime,
-      LifetimeRef.resolve, FunctionArgument.lifetime]
+  · simp [scheme, SignatureScheme.instantiate, Signature.borrowLifetimes, SignatureArgument.mapLifetime,
+      LifetimeRef.resolve, SignatureArgument.lifetime]
   · have take : ExtractInputs
           [(.var "arg", .whole (.unique κ (.product fields))), blocked, frame, fn]
           [(.var "arg", .whole (.unique κ (.product fields)))] [blocked, frame, fn] :=
         .cons (.perm (.refl _)) .nil
-    simpa [scheme, FunctionScheme.instantiate, FunctionArgument.mapLifetime, LifetimeRef.resolve,
-      FunctionSignature.slots, FunctionArgument.contents, argumentContext] using take
+    simpa [scheme, SignatureScheme.instantiate, SignatureArgument.mapLifetime, LifetimeRef.resolve,
+      Signature.slots, SignatureArgument.contents, argumentContext] using take
   · unfold inspectResult
     apply Body.unpackUnique (κ := κ) (ty := tagged) (by decide) (by decide) (.perm (.refl _))
     apply Body.delete (ty := .uninit 1) (by decide) (.perm (.swap _ _ _))
@@ -132,9 +132,9 @@ theorem projected_call_derived : MainDerivation "return" projectedCallBody := by
   apply Body.letFunction #v["input"] scheme (by decide) (by decide) (by decide)
   · intro selected call
     change Vector Lifetime.Lft 1 at selected
-    simpa [scheme, FunctionScheme.instantiate, FunctionArgument.mapLifetime, LifetimeRef.resolve,
-      FunctionSignature.slots, FunctionArgument.contents, argumentContext, FunctionSignature.external,
-      FunctionSignature.borrowLifetimes, FunctionArgument.lifetime] using project_field_derived selected[0] call
+    simpa [scheme, SignatureScheme.instantiate, SignatureArgument.mapLifetime, LifetimeRef.resolve,
+      Signature.slots, SignatureArgument.contents, argumentContext, Signature.external,
+      Signature.borrowLifetimes, SignatureArgument.lifetime] using project_field_derived selected[0] call
   · exact with_product_derived (borrow_and_call_derived parent)
 
 private abbrev fieldPath : Expr := productOffsetPath owner 1
@@ -213,13 +213,13 @@ private theorem reborrow_and_call_derived (root : Lft) :
       · exact shortLive
       · exact longLive
       · exact .fromParents (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)) (by simp)
-    · simp [lifetimeRoundTrip, FunctionScheme.instantiate, FunctionArgument.mapLifetime, LifetimeRef.resolve,
-        FunctionSignature.borrowLifetimes, FunctionArgument.lifetime, short]
+    · simp [lifetimeRoundTrip, SignatureScheme.instantiate, SignatureArgument.mapLifetime, LifetimeRef.resolve,
+        Signature.borrowLifetimes, SignatureArgument.lifetime, short]
     · have take : ExtractInputs ((.var "arg", .whole (.unique short tagged)) :: saved)
           [(.var "arg", .whole (.unique short tagged))] saved :=
         .cons (.perm (.refl _)) .nil
-      simpa [lifetimeRoundTrip, FunctionScheme.instantiate, FunctionArgument.mapLifetime, LifetimeRef.resolve,
-        FunctionSignature.slots, FunctionArgument.contents, argumentContext, tagged] using take
+      simpa [lifetimeRoundTrip, SignatureScheme.instantiate, SignatureArgument.mapLifetime, LifetimeRef.resolve,
+        Signature.slots, SignatureArgument.contents, argumentContext, tagged] using take
     · unfold useInstantiatedResult
       apply Body.unpackUnique (κ := short) (ty := tagged) (by decide) (by decide) (.perm (.refl _))
       apply Body.delete (ty := .uninit 1) (by decide) (.perm (.swap _ _ _))
@@ -242,8 +242,8 @@ theorem reborrow_call_derived : MainDerivation "return" reborrowCallBody := by
   apply Body.letFunction #v["input"] lifetimeRoundTrip (by decide) (by decide) (by decide)
   · intro selected call
     change Vector Lft 1 at selected
-    simp [lifetimeRoundTrip, FunctionScheme.instantiate, FunctionArgument.mapLifetime, LifetimeRef.resolve,
-      FunctionSignature.slots, FunctionArgument.contents, argumentContext]
+    simp [lifetimeRoundTrip, SignatureScheme.instantiate, SignatureArgument.mapLifetime, LifetimeRef.resolve,
+      Signature.slots, SignatureArgument.contents, argumentContext]
     exact Body.returnBox (by decide) (by decide) (.perm (.refl _))
   · exact with_product_derived (reborrow_and_call_derived root)
 

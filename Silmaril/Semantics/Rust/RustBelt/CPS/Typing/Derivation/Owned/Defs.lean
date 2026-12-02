@@ -7,6 +7,7 @@ public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Construction.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Thms
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Product.Owned.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Function.LetCall.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Function.Packed.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.UniqueRef.Thms
 
 /-!
@@ -59,66 +60,6 @@ mutual
     | ty :: rest => ty.width + totalWidth rest
 end
 
-/-- The pointee of an owning context entry. A boxed unique view occupies one cell. -/
-inductive Contents where
-  | uninit (width : Nat)
-  | initialized (layout : Layout)
-  | unique (lifetime : Lft) (pointee : Layout)
-
-def Contents.width : Contents → Nat
-  | .uninit n => n
-  | .initialized ty => ty.width
-  | .unique .. => 1
-
-/-- Frozen function inputs and continuation results are boxed. The borrowed
-form contains a unique reference to a lifetime-free pointee layout. -/
-inductive FunctionArgument (α : Type := Lft) where
-  | owned (layout : Layout)
-  | unique (lifetime : α) (pointee : Layout)
-
-def FunctionArgument.contents : FunctionArgument → Contents
-  | .owned ty => .initialized ty
-  | .unique κ ty => .unique κ ty
-
-def FunctionArgument.mapLifetime {α β : Type} (f : α → β) : FunctionArgument α → FunctionArgument β
-  | .owned ty => .owned ty
-  | .unique κ ty => .unique (f κ) ty
-
-def FunctionArgument.lifetime {α : Type} : FunctionArgument α → Option α
-  | .owned _ => none
-  | .unique κ _ => some κ
-
-/-- First-order boxed inputs in order and one boxed result. Borrow lifetimes
-are fixed by this signature before the function's fresh call lifetime is bound. -/
-structure FunctionSignature (n : Nat) (α : Type := Lft) where
-  args : Vector (FunctionArgument α) n
-  result : FunctionArgument α
-  /-- In each pair, the second lifetime outlives the first. -/
-  declaredOutlives : List (α × α) := []
-
-def FunctionSignature.borrowLifetimes {n : Nat} {α : Type} (signature : FunctionSignature n α) : List α :=
-  signature.args.toList.filterMap FunctionArgument.lifetime ++ signature.result.lifetime.toList
-
-theorem FunctionSignature.result_lifetime_mem {n : Nat} {signature : FunctionSignature n}
-    {L : LocalCtx} {κ : Lft} {ty : Layout} (result : signature.result = .unique κ ty)
-    (borrowsLive : signature.borrowLifetimes ⊆ L.map Prod.fst) : κ ∈ L.map Prod.fst := by
-  apply borrowsLive
-  simp [FunctionSignature.borrowLifetimes, result, FunctionArgument.lifetime]
-
-/-- An internally generated call lifetime absent from the caller's locals
-cannot supply the borrowed result slot of `Body.letCall`. -/
-theorem FunctionSignature.call_local_result_rejected {n : Nat} {signature : FunctionSignature n}
-    {L : LocalCtx} {call : Lft} {ty : Layout} (fresh : call ∉ L.map Prod.fst)
-    (result : signature.result = .unique call ty) :
-    ¬ signature.borrowLifetimes ⊆ L.map Prod.fst :=
-  fun borrowsLive => fresh (signature.result_lifetime_mem result borrowsLive)
-
-/-- The [`FP_wf`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L13-16)
-constraints for the supported types. The declared outlives edges form the initial external context. Each [unique input or result](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/uniq_bor.v#L45-46)
-contributes an edge from the fresh call lifetime. -/
-def FunctionSignature.external {n : Nat} (signature : FunctionSignature n) (call : Lft) : ExternalCtx :=
-  signature.declaredOutlives ++ signature.borrowLifetimes.map (fun κ => (call, κ))
-
 /-- A lifetime in a signature is fixed or names one of its bound indices. -/
 inductive LifetimeRef (m : Nat) where
   | fixed (lifetime : Lft)
@@ -128,27 +69,114 @@ def LifetimeRef.resolve {m : Nat} (selected : Vector Lft m) : LifetimeRef m → 
   | .fixed κ => κ
   | .bound i => selected[i]
 
-/-- A first-order signature with fixed lifetimes or an indexed external
-lifetime binder. Unique positions may repeat an index and mix with fixed lifetimes. -/
-inductive FunctionScheme (n : Nat) where
-  | fixed (signature : FunctionSignature n)
-  | forLifetimes {m : Nat} (signature : FunctionSignature n (LifetimeRef m))
+/-- Boxed arguments and results. The callback parameter determines which
+function types can occur in a signature. -/
+inductive SignatureArgument (α Callback : Type) where
+  | owned (layout : Layout)
+  | unique (lifetime : α) (pointee : Layout)
+  | callback (signature : Callback)
 
-def FunctionScheme.Parameter {n : Nat} : FunctionScheme n → Type
+structure Signature (n : Nat) (α Callback : Type) where
+  args : Vector (SignatureArgument α Callback) n
+  result : SignatureArgument α Callback
+  /-- In each pair, the second lifetime outlives the first. -/
+  declaredOutlives : List (α × α) := []
+
+/-- An ordered signature with fixed lifetimes or an indexed lifetime binder. -/
+inductive SignatureScheme (n : Nat) (Callback : Type) where
+  | fixed (signature : Signature n Lft Callback)
+  | forLifetimes {m : Nat} (signature : Signature n (LifetimeRef m) Callback)
+
+/-- An argument can carry a first-order function type with its own independent binder. -/
+abbrev FirstOrderScheme (n : Nat) := SignatureScheme n Empty
+abbrev CallbackScheme := Σ n, FirstOrderScheme n
+abbrev FunctionArgument (α : Type := Lft) := SignatureArgument α CallbackScheme
+abbrev FunctionSignature (n : Nat) (α : Type := Lft) := Signature n α CallbackScheme
+abbrev FunctionScheme (n : Nat) := SignatureScheme n CallbackScheme
+
+abbrev FunctionScheme.fixed {n : Nat} := @SignatureScheme.fixed n CallbackScheme
+abbrev FunctionScheme.forLifetimes {n : Nat} := @SignatureScheme.forLifetimes n CallbackScheme
+
+/-- The pointee of an owning entry. Boxed unique views and callback values each occupy one cell. -/
+inductive Contents where
+  | uninit (width : Nat)
+  | initialized (layout : Layout)
+  | unique (lifetime : Lft) (pointee : Layout)
+  | callback (signature : CallbackScheme)
+
+def Contents.width : Contents → Nat
+  | .uninit n => n
+  | .initialized ty => ty.width
+  | .unique .. | .callback .. => 1
+
+def SignatureArgument.contents : FunctionArgument → Contents
+  | .owned ty => .initialized ty
+  | .unique κ ty => .unique κ ty
+  | .callback scheme => .callback scheme
+
+def SignatureArgument.mapLifetime {α β Callback : Type} (f : α → β) :
+    SignatureArgument α Callback → SignatureArgument β Callback
+  | .owned ty => .owned ty
+  | .unique κ ty => .unique (f κ) ty
+  | .callback scheme => .callback scheme
+
+def SignatureArgument.lifetime {α Callback : Type} : SignatureArgument α Callback → Option α
+  | .owned _ | .callback _ => none
+  | .unique κ _ => some κ
+
+def Signature.borrowLifetimes {n : Nat} {α Callback : Type} (signature : Signature n α Callback) : List α :=
+  signature.args.toList.filterMap SignatureArgument.lifetime ++ signature.result.lifetime.toList
+
+theorem FunctionSignature.result_lifetime_mem {n : Nat} {signature : FunctionSignature n}
+    {L : LocalCtx} {κ : Lft} {ty : Layout} (result : signature.result = .unique κ ty)
+    (borrowsLive : signature.borrowLifetimes ⊆ L.map Prod.fst) : κ ∈ L.map Prod.fst := by
+  apply borrowsLive
+  simp [Signature.borrowLifetimes, result, SignatureArgument.lifetime]
+
+/-- An internally generated call lifetime absent from the caller's locals
+cannot supply the borrowed result slot of `Body.letCall`. -/
+theorem FunctionSignature.call_local_result_rejected {n : Nat} {signature : FunctionSignature n}
+    {L : LocalCtx} {call : Lft} {ty : Layout} (fresh : call ∉ L.map Prod.fst)
+    (result : signature.result = .unique call ty) :
+    ¬ signature.borrowLifetimes ⊆ L.map Prod.fst :=
+  fun borrowsLive => fresh (FunctionSignature.result_lifetime_mem result borrowsLive)
+
+/-- Frozen [`FP_wf`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L13-16)
+prefixes the declared edges. Unique positions contribute fresh-call edges.
+The frozen [`fn_wf`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L40-46)
+gives callback positions empty lifetime and well-formedness lists. -/
+def Signature.external {n : Nat} {Callback : Type} (signature : Signature n Lft Callback)
+    (call : Lft) : ExternalCtx :=
+  signature.declaredOutlives ++ (Signature.borrowLifetimes signature).map (fun κ => (call, κ))
+
+def SignatureScheme.Parameter {n : Nat} {Callback : Type} : SignatureScheme n Callback → Type
   | .fixed _ => Unit
   | .forLifetimes (m := m) _ => Vector Lft m
 
 /-- Instantiate from the explicitly selected vector before introducing the
-fresh call lifetime. The caller's local context is used for membership. -/
-def FunctionScheme.instantiate {n : Nat} (scheme : FunctionScheme n) :
-    scheme.Parameter → FunctionSignature n :=
+fresh call lifetime. Callback binders remain independent of this vector. -/
+def SignatureScheme.instantiate {n : Nat} {Callback : Type} (scheme : SignatureScheme n Callback) :
+    SignatureScheme.Parameter scheme → Signature n Lft Callback :=
   match scheme with
   | .fixed signature => fun _ => signature
   | .forLifetimes signature => fun selected =>
     let resolve := LifetimeRef.resolve selected
-    ⟨signature.args.map (FunctionArgument.mapLifetime resolve),
+    ⟨signature.args.map (SignatureArgument.mapLifetime resolve),
       signature.result.mapLifetime resolve,
       signature.declaredOutlives.map (fun (short, long) => (resolve short, resolve long))⟩
+
+def SignatureArgument.embed {α : Type} : SignatureArgument α Empty → FunctionArgument α
+  | .owned ty => .owned ty
+  | .unique κ ty => .unique κ ty
+  | .callback impossible => nomatch impossible
+
+def Signature.embed {n : Nat} {α : Type} (sig : Signature n α Empty) : FunctionSignature n α :=
+  ⟨sig.args.map SignatureArgument.embed, sig.result.embed, sig.declaredOutlives⟩
+
+/-- A first-order callback uses the same function and call syntax as other known callees. -/
+def FirstOrderScheme.embed {n : Nat} : FirstOrderScheme n → FunctionScheme n
+  | .fixed sig => .fixed sig.embed
+  | .forLifetimes sig => .forLifetimes sig.embed
 
 /-- Owning paths, borrowing views, blocked owners, and known functions. -/
 inductive Slot where
@@ -170,6 +198,12 @@ def Slot.allocation : Slot → Nat
   | .slice n _ => n
   | .unique _ ty | .blockedBox _ ty | .blockedUnique _ _ ty => ty.width
   | .function _ => 1
+
+/-- Connect a one-cell value slot to the corresponding boxed contents. -/
+inductive Boxable : Slot → Contents → Prop where
+  | unique (κ : Lft) (ty : Layout) : Boxable (.unique κ ty) (.unique κ ty)
+  | callback (scheme : CallbackScheme) :
+      Boxable (.function scheme.2.embed) (.callback scheme)
 
 /-- Blocked entries cannot be selected by hasty extraction. -/
 def Slot.isHasty : Slot → Bool
@@ -250,7 +284,7 @@ inductive ExtractInputs : Context → Context → (rest : Context := []) → Pro
 def argumentContext {n : Nat} (names : Vector String n) (slots : Vector Slot n) : Context :=
   (names.zipWith (fun name slot => (Expr.var name, slot)) slots).toList
 
-def FunctionSignature.slots {n : Nat} (signature : FunctionSignature n) : Vector Slot n :=
+def Signature.slots {n : Nat} (signature : FunctionSignature n) : Vector Slot n :=
   signature.args.map (fun arg => .whole arg.contents)
 
 /-- A finite liveness witness follows declared local parents and external
@@ -492,22 +526,22 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
       (take : ExtractInputs T (argumentContext args slots)) :
       Body ret returnL scope T (.app (.var label) (args.toList.map Expr.var)) localCont current returnTy external
 
-  /-- Move a unique value into an uninitialized one-cell argument box. -/
-  | packUnique {ret returnL returnTy external current localCont scope T rest dst src κ ty next}
-      (dstBound : dst ∈ scope) (srcBound : src ∈ scope)
-      (take : T.Perm ((.var dst, .whole (.uninit 1)) :: (.var src, .unique κ ty) :: rest))
-      (tail : Body ret returnL scope ((.var dst, .whole (.unique κ ty)) :: rest)
+  /-- Move a one-cell value into an uninitialized argument box. -/
+  | packValue {ret returnL returnTy external current localCont scope T rest dst src slot contents next}
+      (value : Boxable slot contents) (dstBound : dst ∈ scope) (srcBound : src ∈ scope)
+      (take : T.Perm ((.var dst, .whole (.uninit 1)) :: (.var src, slot) :: rest))
+      (tail : Body ret returnL scope ((.var dst, .whole contents) :: rest)
         next localCont current returnTy external) :
       Body ret returnL scope T (.letIn .anon (.write .na1 (.var dst) (.var src)) next)
         localCont current returnTy external
 
-  /-- Move a unique value out of the argument box. The now-uninitialized
+  /-- Move a value out of its argument box. The now-uninitialized
   allocation retains its freeability. -/
-  | unpackUnique {ret returnL returnTy external current localCont scope T rest p x κ ty next}
-      (fresh : x ∉ scope) (bound : p ∈ scope)
-      (take : Extract (.var p) (.whole (.unique κ ty)) T rest)
+  | unpackValue {ret returnL returnTy external current localCont scope T rest p x slot contents next}
+      (value : Boxable slot contents) (fresh : x ∉ scope) (bound : p ∈ scope)
+      (take : Extract (.var p) (.whole contents) T rest)
       (tail : Body ret returnL (x :: scope)
-        ((.var x, .unique κ ty) :: (.var p, .whole (.uninit 1)) :: rest)
+        ((.var x, slot) :: (.var p, .whole (.uninit 1)) :: rest)
         next localCont current returnTy external) :
       Body ret returnL scope T (.letIn (.named x) (.read .na1 (.var p)) next)
         localCont current returnTy external
@@ -556,6 +590,25 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
       (tail : Body ret returnL scope rest e localCont current returnTy external) :
       Body ret returnL scope T e localCont current returnTy external
 
+theorem Body.packUnique {ret returnL returnTy external current localCont scope T rest dst src κ ty next}
+    (dstBound : dst ∈ scope) (srcBound : src ∈ scope)
+    (take : T.Perm ((.var dst, .whole (.uninit 1)) :: (.var src, .unique κ ty) :: rest))
+    (tail : Body ret returnL scope ((.var dst, .whole (.unique κ ty)) :: rest)
+      next localCont current returnTy external) :
+    Body ret returnL scope T (.letIn .anon (.write .na1 (.var dst) (.var src)) next)
+      localCont current returnTy external :=
+  .packValue (.unique κ ty) dstBound srcBound take tail
+
+theorem Body.unpackUnique {ret returnL returnTy external current localCont scope T rest p x κ ty next}
+    (fresh : x ∉ scope) (bound : p ∈ scope)
+    (take : Extract (.var p) (.whole (.unique κ ty)) T rest)
+    (tail : Body ret returnL (x :: scope)
+      ((.var x, .unique κ ty) :: (.var p, .whole (.uninit 1)) :: rest)
+      next localCont current returnTy external) :
+    Body ret returnL scope T (.letIn (.named x) (.read .na1 (.var p)) next)
+      localCont current returnTy external :=
+  .unpackValue (.unique κ ty) fresh bound take tail
+
 /-- A closed main is derivable at each call lifetime supplied by the frozen function type. -/
 abbrev MainDerivation (ret : String) (e : Expr) : Prop :=
   ∀ κ : Lft, Body ret [(κ, [])] [ret] [] e
@@ -584,21 +637,36 @@ mutual
     | ty :: rest => ty.interp :: interpVariants rest
 end
 
-noncomputable def FunctionArgument.interp : FunctionArgument → PackedType GF
+noncomputable def SignatureArgument.interpWith {C : Type} (callback : C → PackedType GF) :
+    SignatureArgument Lft C → PackedType GF
   | .owned ty => ty.interp
   | .unique κ ty => Shared.UniqueRef.packedUniqueRef κ ty.interp
+  | .callback scheme => callback scheme
 
-noncomputable def FunctionSignature.interp {n : Nat} (signature : FunctionSignature n) : FunctionParams GF n :=
-  ⟨signature.external, signature.args.map FunctionArgument.interp, signature.result.interp⟩
+noncomputable def Signature.interpWith {n : Nat} {C : Type} (callback : C → PackedType GF)
+    (signature : Signature n Lft C) : FunctionParams GF n :=
+  ⟨Signature.external signature, signature.args.map (SignatureArgument.interpWith callback),
+    signature.result.interpWith callback⟩
 
-noncomputable def FunctionScheme.interp {n : Nat} (scheme : FunctionScheme n)
-    (x : scheme.Parameter) : FunctionParams GF n :=
-  (scheme.instantiate x).interp
+noncomputable def CallbackScheme.interp (scheme : CallbackScheme) : PackedType GF :=
+  packedFunction (fun x : SignatureScheme.Parameter scheme.2 =>
+    Signature.interpWith Empty.elim (SignatureScheme.instantiate scheme.2 x))
+
+noncomputable def SignatureArgument.interp : FunctionArgument → PackedType GF :=
+  SignatureArgument.interpWith CallbackScheme.interp
+
+noncomputable def Signature.interp {n : Nat} (signature : FunctionSignature n) : FunctionParams GF n :=
+  Signature.interpWith CallbackScheme.interp signature
+
+noncomputable def SignatureScheme.interp {n : Nat} (scheme : FunctionScheme n)
+    (x : SignatureScheme.Parameter scheme) : FunctionParams GF n :=
+  Signature.interp (SignatureScheme.instantiate scheme x)
 
 noncomputable def Contents.own : Contents → Ownership GF
   | .uninit n => uninitOwnership n
   | .initialized ty => ty.interp.own
   | .unique κ ty => uniqOwnership κ ty.interp.own
+  | .callback scheme => (CallbackScheme.interp (GF := GF) scheme).own
 
 noncomputable def Slot.own : Slot → Ownership GF
   | .whole ty => boxOwnership ty.width ty.own
