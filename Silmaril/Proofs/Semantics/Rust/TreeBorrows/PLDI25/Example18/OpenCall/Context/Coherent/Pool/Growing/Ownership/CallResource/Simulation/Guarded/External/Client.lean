@@ -3,6 +3,7 @@ module
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External.Frame.Thms
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Defs
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.Adequacy.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Thms
 
@@ -359,5 +360,112 @@ theorem protected_f_store_discard {names : Names} {scalar : ScalarRel} {calls : 
     rfl ensures separateT separateS phase lookT lookS atCall) $$ [$publicTag]
   iapply (discard_resume (names := names) (scalar := scalar) (calls := calls)
     (call := call) (target := target) (source := source) p.slot ensures)
+
+section FiniteObservation
+
+open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.Adequacy
+
+omit [CallResource.Resource GF] [HeapView.Resource GF] in
+private theorem observe_scalar (tags : GName) (left right : Sparse.Scalar) :
+    publicScalar (GF := GF) tags left right ⊢ ⌜left = right ∨ right = .poison⌝ := by
+  cases left <;> cases right <;> dsimp only [publicScalar]
+  all_goals first
+    | exact pure_intro (.inr rfl)
+    | exact false_elim
+    | iintro %same; cases same; exact pure_intro (.inl rfl)
+    | iintro ⟨%same, _⟩; obtain ⟨rfl, rfl⟩ := same; exact pure_intro (.inl rfl)
+
+omit [CallResource.Resource GF] [HeapView.Resource GF] in
+theorem observe_public (tags : GName) (i : Nat) (left right : Source.Result) :
+    publicResult (GF := GF) tags i left right ⊢ ⌜publicObservation left right⌝ := by
+  cases left with
+  | val xs =>
+    cases right with
+    | place => exact false_elim
+    | val ys =>
+      dsimp only [publicResult, publicObservation]
+      induction xs generalizing ys with
+      | nil =>
+        cases ys with
+        | nil => exact pure_intro trivial
+        | cons => exact false_elim
+      | cons a xs ih =>
+        cases ys with
+        | nil => exact false_elim
+        | cons b ys =>
+          iunfold publicValues
+          iintro ⟨head, tail⟩
+          ihave %seen := observe_scalar tags a b $$ head
+          ihave %rest := ih ys $$ tail
+          ipureintro
+          exact ⟨seen, rest⟩
+  | place p =>
+    cases right with
+    | val => exact false_elim
+    | place q =>
+      obtain ⟨loc, tag, bytes⟩ := p
+      obtain ⟨loc', tag', bytes'⟩ := q
+      dsimp only [publicResult, publicObservation, publicScalar]
+      iintro ⟨%size, %same, _⟩
+      obtain ⟨rfl, rfl⟩ := same
+      subst bytes'
+      exact pure_intro rfl
+
+private def observedProtector (call : CallId) (tag : Sparse.NumericTag) (loc : Location) : Observation :=
+  fun slot t s => Returns publicObservation slot t s ∧
+    CallResource.ProtectedAt t.state call tag loc ∧ CallResource.ProtectedAt s.state call tag loc
+
+/-- Finite observation of the installed effectful call from an initialized
+Iris input. Keep the physical return slots and the live protector on both heaps. -/
+theorem protected_f_finite_return {scalar : ScalarRel} {calls : CallResource.Table}
+    {call : CallId} {payload : CallResource.Payload} {loc publicLoc : Location}
+    {tag publicTag : Sparse.NumericTag} {target source : Program} {xt xs : String}
+    {kinds : TagView.Table} {mt ms : HeapView.Map} {oldT oldS : Sparse.Scalar}
+    {p : Position WritePhase} {n : Nat} {last : Example18.Pool} {result : Source.Result}
+    (ensures : CallResource.Ensures payload tag loc)
+    (separateT : PrivateSeparated kinds mt tag loc.1) (separateS : PrivateSeparated kinds ms tag loc.1)
+    (phase : p.phase = ⟨kinds, mt, ms, .reserved, oldT, oldS⟩)
+    (lookT : target "f" = some (storeThenReturn xt loc tag 0))
+    (lookS : source "f" = some (storeThenReturn xs loc tag 10))
+    (atCall : (identitySite "f").callAt p (.val [.pointer publicLoc publicTag]) (.val [.pointer publicLoc publicTag]))
+    (run : Concurrent.PoolSteps (Activation.Step target) p.target (List.replicate n p.slot) last)
+    (returned : last.threads[p.slot]? = some (.inr result))
+    (initial : ⊢ |==> ∃ names : Names,
+      Input (Activation.Step source) (writeWorld (GF := GF) names scalar calls)
+        (writerResources names call payload loc tag) p ∗ TagView.Fragment names.tags publicTag .publicTag) :
+    ∃ sourceEnd vs, Replay (Activation.Step source) p.slot p.source sourceEnd ∧
+      sourceEnd.threads[p.slot]? = some (.inr vs) ∧ publicObservation result vs ∧
+      CallResource.ProtectedAt last.state call tag loc ∧ CallResource.ProtectedAt sourceEnd.state call tag loc := by
+  let world := fun names => writeWorld (GF := GF) names scalar calls
+  let owned := fun names => writerResources (GF := GF) names call payload loc tag
+  let post := fun names : Names => liveReturn (publicResult (GF := GF) names.tags) (owned names) call tag loc
+  let observe := observedProtector call tag loc
+  have project (names : Names) (q : Position WritePhase) : post names q ⊢ ⌜observe q.slot q.target q.source⌝ := by
+    dsimp only [post]
+    iunfold liveReturn
+    iintro ⟨%rt, %rs, %facts, related, _⟩
+    ihave %seen := observe_public names.tags q.slot rt rs $$ related
+    ipureintro
+    exact ⟨⟨rt, rs, facts.1, facts.2.1, seen⟩, facts.2.2⟩
+  have terminal : Terminal (Activation.Step target) observe :=
+    fun observed => returns_terminal (Activation.Step target) publicObservation observed.1
+  have ready : ⊢ |==> ∃ names : Names, Input (Activation.Step source) (world names) (owned names) p ∗
+      Sim (Activation.Step target) (Activation.Step source) (world names) (owned names) (post names) p := by
+    ihave initial := initial
+    imod initial with ⟨%names, input, publicTag⟩
+    ihave sim := protected_f_store_return (names := names) (scalar := scalar) (calls := calls)
+      (call := call) ensures separateT separateS phase lookT lookS atCall $$ publicTag
+    imodintro
+    iexists names
+    dsimp only [world, owned, post]
+    iframe input sim
+  obtain ⟨back, replay, progress | seen⟩ := finite_allocated (observe := observe) terminal project run ready
+  · obtain ⟨_, selected⟩ := progress
+    exact False.elim (returned_stuck returned selected)
+  · obtain ⟨⟨rt, rs, atT, atS, agree⟩, access⟩ := seen
+    cases Sum.inr.inj (Option.some.inj (returned.symm.trans atT))
+    exact ⟨back, rs, replay, atS, agree, access⟩
+
+end FiniteObservation
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External
