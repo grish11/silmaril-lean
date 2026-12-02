@@ -4,6 +4,7 @@ meta import Lean.Elab.Tactic.Cbv
 import all Silmaril.Languages.Rust.Frontend.Items
 import all Silmaril.Languages.Rust.Frontend.Defs
 import Silmaril.Languages.Rust.Grammar.AssociatedItem.Thms
+import Silmaril.Languages.Rust.Grammar.AssociatedHead.Thms
 import all Silmaril.Languages.Rust.Grammar.Attribute
 import all Silmaril.Languages.Rust.Grammar.Defs
 import all Silmaril.Languages.Rust.Grammar.Generics
@@ -351,6 +352,116 @@ example : (orderedPrefix "trait T { r#const!{} const r#fn: u8; const R:&u8; }").
 example : (parseItemFile "trait T { const N: u8; }").isOk = false := by cbv
 example : (parseItemFile "impl S { const N: u8 = 1; }").isOk = false := by cbv
 
+private def emptyWhere (start : Nat) : WhereClause :=
+  ⟨⟨start, start + 5⟩, ⟨start, start + 5⟩, []⟩
+
+private def traitWhereFn : AssociatedFn := ⟨⟨16, 23⟩, emptyFnHead 16 19 "f", .declaration ⟨22, 23⟩⟩
+
+private def traitWhereItem : Item :=
+  .genericTraitItem ⟨⟨0, 25⟩, ⟨0, 5⟩, identAt 6 7 "T", none, some (emptyWhere 8),
+    ⟨⟨14, 15⟩, ⟨24, 25⟩, [], [undecorated traitWhereFn]⟩⟩
+
+example : itemPrefix "trait T where { fn f(); } tail!{}" =
+    .ok (undecorated traitWhereItem, tailMacro 26) ∧
+    orderedPrefix "trait T where { fn f(); } tail!{}" =
+      .ok (undecorated ⟨traitWhereItem, [undecorated (.function traitWhereFn)]⟩, tailMacro 26) := by
+  constructor <;> cbv
+
+private def positiveWhereItem : Item :=
+  .genericTraitImplItem ⟨⟨0, 32⟩, ⟨0, 4⟩, none,
+    ⟨typeAt 5 6 "T", [.leaf ⟨5, 6⟩ (.word "T")]⟩, ⟨7, 10⟩,
+    ⟨typeAt 11 12 "S", [.leaf ⟨11, 12⟩ (.word "S")]⟩, some (emptyWhere 13),
+    ⟨⟨19, 20⟩, ⟨31, 32⟩, [], [undecorated (emptyFnDef 21 24 28 "f")]⟩⟩
+
+example : itemPrefix "impl T for S where { fn f() {} } tail!{}" =
+    .ok (undecorated positiveWhereItem, tailMacro 33) ∧
+    orderedPrefix "impl T for S where { fn f() {} } tail!{}" =
+      .ok (undecorated ⟨positiveWhereItem, [undecorated (.function (emptyFnDef 21 24 28 "f"))]⟩, tailMacro 33) := by
+  constructor <;> cbv
+
+private def inherentWhereItem : Item :=
+  .genericImplItem ⟨⟨0, 26⟩, ⟨0, 4⟩, none,
+    ⟨typeAt 5 6 "S", [.leaf ⟨5, 6⟩ (.word "S")]⟩, some (emptyWhere 7),
+    ⟨⟨13, 14⟩, ⟨25, 26⟩, [], [undecorated (emptyFnDef 15 18 22 "f")]⟩⟩
+
+example : itemPrefix "impl S where { fn f() {} } tail!{}" =
+    .ok (undecorated inherentWhereItem, tailMacro 27) ∧
+    orderedPrefix "impl S where { fn f() {} } tail!{}" =
+      .ok (undecorated ⟨inherentWhereItem, [undecorated (.function (emptyFnDef 15 18 22 "f"))]⟩, tailMacro 27) := by
+  constructor <;> cbv
+
+private def headerIssue (source : String) : Option (Phase × ErrorCode × Span × String) :=
+  match itemPrefix source with
+  | .error d => some (d.phase, d.code, d.span, d.message)
+  | _ => none
+
+example : headerIssue "impl T for {} tail!{}" = some (.parse, .expected, ⟨11, 13⟩, "expected identifier") ∧
+    orderedIssue "impl T for {} tail!{}" = some (.parse, .expected, ⟨11, 13⟩, "expected identifier") := by
+  constructor <;> cbv
+
+example : headerIssue "impl T for S where S {} tail!{}" = some (.parse, .expected, ⟨21, 23⟩, "expected :") ∧
+    orderedIssue "impl T for S where S {} tail!{}" = some (.parse, .expected, ⟨21, 23⟩, "expected :") := by
+  constructor <;> cbv
+
+example : headerIssue "impl S where S {} tail!{}" = some (.parse, .expected, ⟨15, 17⟩, "expected :") ∧
+    orderedIssue "impl S where S {} tail!{}" = some (.parse, .expected, ⟨15, 17⟩, "expected :") := by
+  constructor <;> cbv
+
+example : headerIssue "trait T where T {} tail!{}" = some (.parse, .expected, ⟨16, 18⟩, "expected :") ∧
+    orderedIssue "trait T where T {} tail!{}" = some (.parse, .expected, ⟨16, 18⟩, "expected :") := by
+  constructor <;> cbv
+
+-- A valid head does not change kind/mode to rescue a misplaced member.
+example : ["impl T for S where { fn f(); }", "impl S where { fn f(); }"].all
+    (fun s => (headerIssue s).isSome && headerIssue s == orderedIssue s) = true := by cbv
+example : orderedIssue "trait T where { type A = u8; }" = some (.parse, .expected, ⟨23, 24⟩, "expected ;") := by cbv
+example : orderedIssue "impl T for S where { type A; }" = some (.parse, .expected, ⟨27, 28⟩, "expected =") := by cbv
+example : orderedIssue "impl S where { type A = u8; }" = some (.parse, .unsupported, ⟨15, 19⟩,
+    "inherent associated types are outside this fragment") := by cbv
+
+private def headProbe {α : Type} (parse : Nat → List TokenTree → Except Diagnostic (α × List TokenTree))
+    (source : String) : Except Diagnostic (α × List TokenTree) := do
+  let stream ← tokenize source
+  parse stream.eofByte stream.trees.tail
+
+private def implHeadShape (source : String) : Except Diagnostic (Grammar.ImplHeadKind × AssociatedItemMode) :=
+  (headProbe Grammar.parseImplHeadPrefix source).map fun (head, _) => (head.kind, head.mode)
+
+example : implHeadShape "impl<T> Tr<T> for S<T> {}" = .ok (.generic, .traitImpl) := by cbv
+example : implHeadShape "impl<T> S<T> {}" = .ok (.generic, .inherentImpl) := by cbv
+example : implHeadShape "impl Tr<T> for S {}" = .ok (.parameterized, .traitImpl) := by cbv
+example : implHeadShape "impl S<T> {}" = .ok (.parameterized, .inherentImpl) := by cbv
+example : implHeadShape "impl Tr for S {}" = .ok (.plain, .traitImpl) := by cbv
+example : implHeadShape "impl S {}" = .ok (.plain, .inherentImpl) := by cbv
+
+private def braceAndTail : List TokenTree := .group .brace ⟨12, 13⟩ ⟨13, 14⟩ [] :: tailMacro 15
+private def plainSelfStart : List TokenTree := .leaf ⟨11, 12⟩ (.word "S") :: braceAndTail
+private def plainTraitStart : List TokenTree :=
+  .leaf ⟨5, 6⟩ (.word "T") :: .leaf ⟨7, 10⟩ (.word "for") :: plainSelfStart
+
+example : Grammar.parseImplHeadPrefix 22 plainTraitStart = .ok
+    (⟨none, plainTraitStart, some ⟨typeAt 5 6 "T", ⟨7, 10⟩⟩, typeAt 11 12 "S", plainSelfStart, none, .plain⟩,
+      braceAndTail) := by cbv
+
+-- These are this profile's exclusions, not all rustc syntax errors.
+example : ["impl ::S {}", "impl crate::S {}", "impl ::pkg::Tr for S {}", "impl Tr for crate::S {}",
+    "impl Tr for &S {}", "impl Tr for <S as A>::B {}", "impl<T> ::pkg::S<T> {}"].all
+    (fun s => (headerIssue s).isSome && headerIssue s == orderedIssue s) = true := by cbv
+
+private def lowWhereFuel : Except Diagnostic (Grammar.ImplHead × List TokenTree) := do
+  let stream ← tokenize "impl S where S: T, {}"
+  Grammar.parseImplHeadPrefix 0 stream.trees.tail
+
+-- Deliberately artificial EOF to exercise the existing `eofByte + 1` budget.
+example : lowWhereFuel.mapError (fun d => (d.code, d.span, d.message)) =
+    .error (.unsupported, ⟨19, 21⟩, "generics parser recursion budget exhausted") := by cbv
+example : implHeadShape "impl S where S: T, {}" = .ok (.generic, .inherentImpl) := by cbv
+
+#print axioms Grammar.parseImplHeadPrefix_iff
+#print axioms Grammar.parseTraitHeadPrefix_iff
+#print axioms Grammar.implHead_for_commit
+#print axioms Grammar.implHead_where_commit
+#print axioms Grammar.traitHead_where_commit
 #print axioms Grammar.parseAssociatedMemberPrefix_iff
 #print axioms Grammar.parseOrderedAssociatedBodyPrefix_iff
 

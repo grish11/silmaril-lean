@@ -66,6 +66,28 @@ existing expression precedence theorem for the untouched suffix. They do not spe
 resolution, type-checking or expansion behavior. The opt-in head adapter is
 exercised by exact mixed-source fixtures and legacy function projections.
 
+### Header partition
+
+`Grammar.AssociatedHead.Thms` gives independent correspondence for the
+existing trait, inherent impl, and positive trait impl heads. An exact unraw
+`for` selects positive trait mode. Written clauses take priority over path
+arguments in choosing the generic, parameterized, or plain carrier.
+Identifier-only angle-less paths remain the plain profile. A successful
+initial qualification probe rejects; failure retries the original siblings
+as the generic or ordinary head. A malformed `for` target or written `where`
+clause does not roll back; the commitment theorems preserve the diagnostic.
+
+The extracted head parsers start after the outer keyword and leave the body
+input intact. Identifiers, types and clauses are delegated at the original
+EOF (type budget `8 * eofByte + 16`, declaration and predicate list budget
+`eofByte + 1`). Both facades then use the existing body parsers, with child EOF
+at the start of the closing brace. Parameterized path recovery remains
+**after** the body parse, preserving error priority. No admission, body
+grammar, carrier layout, or local dispatch changed. Exact fixtures check
+both facades and member forms rejected in the opposite mode.
+
+### Pinned probes
+
 Run `python3 docs/projects/rust-associated-items-probe.py` with Rust 1.85.0 and
 cached exact Cargo dependencies. It measures root parse, `-Zno-analysis`,
 and stable metadata separately and probes live token and pinned `syn` shapes.
@@ -82,6 +104,11 @@ trait/trait-impl constants pass root parsing but fail early checks. `const fn`
 is separate: Rust accepts it in inherent impls and rejects it in traits and
 trait impls after root parsing (E0379); this dispatcher does not admit
 qualified function heads. Receivers, new header forms, local item dispatch,
-and compiler parity remain excluded.
+and compiler parity remain excluded. The header probes distinguish actual
+root-parse failures (missing `for` target, malformed `where`, and a reference
+or projection in trait position) from bounded profile exclusions. For
+example, `crate::S`, `::pkg::Tr for S` with a resolved `pkg`, and references
+or qualified projections in positive impl self position can pass metadata.
+Some other shapes parse but fail name resolution or metadata validation.
 
 Lean: `lake build --wfail +Silmaril.Languages.Rust.Frontend.AssociatedItemChecks`.

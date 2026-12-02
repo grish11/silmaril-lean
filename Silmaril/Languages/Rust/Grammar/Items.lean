@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Rust.Grammar.Visibility.Defs
+public import Silmaril.Languages.Rust.Grammar.AssociatedHead.Defs
 public import Silmaril.Languages.Rust.Syntax.Items
 public import Silmaril.Languages.Rust.Syntax.AssociatedItem.Defs
 import Silmaril.Languages.Rust.Grammar.Defs
@@ -445,28 +446,25 @@ private def expectedImplTraitPath (span : Span) : Diagnostic :=
 private def rejectQualifiedImplPath (span : Span) : Diagnostic :=
   ⟨.parse, .unsupported, span, none, "qualified self types are outside this impl fragment"⟩
 
-private def parseImplWith {α : Type} (parseBody : AssociatedBodyParser α)
-    (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTree) :
-    Except Diagnostic ((Item × α) × List TokenTree) := do
+private def checkInitialImplQualification (eofByte : Nat) (trees : List TokenTree) : Except Diagnostic Unit := do
   -- Preserve the rejection of an initial qualification, including the ambiguous `<T>::Assoc`.
   if let .leaf _ (.punct '<' _) :: _ := trees then
     if let .ok (path, rest) := parseQualifiedPathPrefix .ty eofByte trees then
       if let .leaf _ (.word "for") :: _ := rest then
         throw (expectedImplTraitPath path.span)
       throw (rejectQualifiedImplPath path.span)
-  let (generics, firstStart) ← parseGenericParamsPrefix eofByte trees
-  let (firstTy, rest) ← parseTyPrefix eofByte firstStart
-  let (traitRef, selfTy, selfStart, rest) ←
-    match rest with
-    | .leaf forSpan (.word "for") :: afterFor => do
-      let (selfTy, rest) ← parseTyPrefix eofByte afterFor
-      pure (some (⟨firstTy, forSpan⟩ : ImplTrait), selfTy, afterFor, rest)
-    | _ => pure (none, firstTy, firstStart, rest)
-  let (whereClause, rest) ← parseWhereClausePrefix eofByte rest
-  let hasClauses := generics.isSome || whereClause.isSome
-  let hasPathArguments := hasImplPathArguments firstTy ||
-    (traitRef.isSome && hasImplPathArguments selfTy)
-  if hasClauses || hasPathArguments then
+
+private def parseImplTarget (eofByte : Nat) (firstTy : Ty) (firstStart rest : List TokenTree) :
+    Except Diagnostic (Option ImplTrait × Ty × List TokenTree × List TokenTree) :=
+  match rest with
+  | .leaf forSpan (.word "for") :: afterFor => do
+    let (selfTy, rest) ← parseTyPrefix eofByte afterFor
+    return (some ⟨firstTy, forSpan⟩, selfTy, afterFor, rest)
+  | _ => .ok (none, firstTy, firstStart, rest)
+
+private def checkImplTypes (extended : Bool) (traitRef : Option ImplTrait) (selfTy : Ty) :
+    Except Diagnostic Unit := do
+  if extended then
     if let some traitRef := traitRef then
       unless isUnqualifiedImplPath traitRef.path do
         throw (expectedImplTraitPath traitRef.path.span)
@@ -479,17 +477,37 @@ private def parseImplWith {α : Type} (parseBody : AssociatedBodyParser α)
     if let some traitRef := traitRef then
       requirePlainImplPath traitRef.path
     requirePlainImplPath selfTy
-  let mode := if traitRef.isSome then AssociatedItemMode.traitImpl else .inherentImpl
-  let ((body, extra), rest) ← parseBody mode eofByte rest
+/-- Parse the current impl head after `impl`, leaving the body input intact.
+The parameterized carrier's path recovery still runs after the body. -/
+public def parseImplHeadPrefix (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (ImplHead × List TokenTree) := do
+  checkInitialImplQualification eofByte trees
+  let (generics, firstStart) ← parseGenericParamsPrefix eofByte trees
+  let (firstTy, rest) ← parseTyPrefix eofByte firstStart
+  let (traitRef, selfTy, selfStart, rest) ← parseImplTarget eofByte firstTy firstStart rest
+  let (whereClause, rest) ← parseWhereClausePrefix eofByte rest
+  let hasClauses := generics.isSome || whereClause.isSome
+  let hasPathArguments := hasImplPathArguments firstTy ||
+    (traitRef.isSome && hasImplPathArguments selfTy)
+  checkImplTypes (hasClauses || hasPathArguments) traitRef selfTy
+  let kind := if hasClauses then .generic else if hasPathArguments then .parameterized else .plain
+  return (⟨generics, firstStart, traitRef, selfTy, selfStart, whereClause, kind⟩, rest)
+
+private def parseImplWith {α : Type} (parseBody : AssociatedBodyParser α)
+    (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTree) :
+    Except Diagnostic ((Item × α) × List TokenTree) := do
+  let (head, rest) ← parseImplHeadPrefix eofByte trees
+  let ((body, extra), rest) ← parseBody head.mode eofByte rest
+  let ⟨generics, firstStart, traitRef, selfTy, selfStart, whereClause, kind⟩ := head
   let span : Span := ⟨keywordSpan.startByte, body.closeBrace.endByte⟩
-  if hasClauses then
+  if kind = .generic then
     let selfTy := implPathSpelling selfTy selfStart
     if let some traitRef := traitRef then
       let traitPath := implPathSpelling traitRef.path firstStart
       return ((.genericTraitImplItem
         ⟨span, keywordSpan, generics, traitPath, traitRef.forSpan, selfTy, whereClause, body⟩, extra), rest)
     return ((.genericImplItem ⟨span, keywordSpan, generics, selfTy, whereClause, body⟩, extra), rest)
-  if hasPathArguments then
+  if kind = .parameterized then
     let selfTy ← parseParameterizedImplPath eofByte selfTy selfStart
     let traitRef ← traitRef.mapM fun traitRef => do
       let path ← parseParameterizedImplPath eofByte traitRef.path firstStart
@@ -497,15 +515,22 @@ private def parseImplWith {α : Type} (parseBody : AssociatedBodyParser α)
     return ((.parameterizedImplItem ⟨span, keywordSpan, traitRef, selfTy, body⟩, extra), rest)
   return ((.implItem ⟨span, keywordSpan, traitRef, selfTy, body⟩, extra), rest)
 
-private def parseTraitWith {α : Type} (parseBody : AssociatedBodyParser α)
-    (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTree) :
-    Except Diagnostic ((Item × α) × List TokenTree) := do
+/-- Parse the current trait head after `trait`, leaving the body input intact. -/
+public def parseTraitHeadPrefix (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (TraitHead × List TokenTree) := do
   let (name, rest) ← parseIdentPrefix eofByte trees
   let (generics, rest) ← parseGenericParamsPrefix eofByte rest
   let (whereClause, rest) ← parseWhereClausePrefix eofByte rest
+  return (⟨name, generics, whereClause⟩, rest)
+
+private def parseTraitWith {α : Type} (parseBody : AssociatedBodyParser α)
+    (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTree) :
+    Except Diagnostic ((Item × α) × List TokenTree) := do
+  let (head, rest) ← parseTraitHeadPrefix eofByte trees
   let ((body, extra), rest) ← parseBody .traitDecl eofByte rest
+  let ⟨name, generics, whereClause⟩ := head
   let span : Span := ⟨keywordSpan.startByte, body.closeBrace.endByte⟩
-  let item := if generics.isSome || whereClause.isSome then
+  let item := if head.hasClauses then
     Item.genericTraitItem ⟨span, keywordSpan, name, generics, whereClause, body⟩
   else
     Item.traitItem ⟨span, keywordSpan, name, body⟩
