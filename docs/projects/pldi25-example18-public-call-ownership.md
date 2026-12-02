@@ -53,9 +53,10 @@ from `Sparse.empty` to the same post-`EndCall` slot in 15 target and 17 source
 selections. The postcondition retains the public token and the exact
 dead/issued branch. This client concerns the fixed installed schedules.
 
-The Iris-valued scalar relation for unrestricted call-ID results, taint
-authority, generalized borrow world, guarded whole-table correspondence,
-arbitrary contexts, divergence, concurrency, and full adequacy remain open.
+The Iris-valued scalar relation for unrestricted call-ID results, generalized
+borrow world, guarded whole-table correspondence, arbitrary contexts,
+divergence, concurrency, and full adequacy remain open. The [source taint
+registry](pldi25-example18-taint-ownership.md) is developed separately.
 
 ## Frozen anchors
 
