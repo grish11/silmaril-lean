@@ -4,6 +4,7 @@ public import Silmaril.Logic.Milawa.Level2.Checker.Defs
 import Silmaril.Logic.Milawa.Level1.Thms
 import Silmaril.Proofs.Logic.Milawa.Level2.Acceptance
 import Silmaril.Proofs.Logic.Milawa.Level2.Checker
+import Silmaril.Proofs.Logic.Milawa.Level2.Recipe
 
 public section
 
@@ -49,6 +50,20 @@ theorem step_derives {ctx : Context} {method : Level1.Method} {claim : Formula}
     (accepted : step ctx method claim premises extras = true)
     (derived : ∀ f ∈ premises, Level1.Derives ctx f) : Level1.Derives ctx claim :=
   Proofs.step_derives accepted derived
+
+theorem syntax_of_arity {arity : String → Nat → Bool} {f : Formula}
+    (wf : f.wellFormed arity = true) : f.syntaxOk = true :=
+  Proofs.syntax_of_arity wf
+
+/-- Instantiate the certified guard data of an added rule in the same context. -/
+theorem derives_of_shape {ctx : Context} {tag : String} {result : Pattern}
+    {premises : List Pattern} {supplied : List Nat}
+    (shape : (ruleFor tag).map Rule.shape = some (tag, result, premises, supplied))
+    (env : Nat → Formula) (wf : (result.substitute env).wellFormed ctx.hasArity = true)
+    (suppliedWf : ∀ i ∈ supplied, (env i).wellFormed ctx.hasArity = true)
+    (children : ∀ f ∈ premises.map (Pattern.substitute env), Level1.Derives ctx f) :
+    Level1.Derives ctx (result.substitute env) :=
+  Proofs.derives_of_shape shape env wf suppliedWf children
 
 /-- A checked Level 2 conclusion holds in every compatible model of the supplied context. -/
 theorem check_sound {ctx : Context} {appeal : Level1.Appeal} {claim : Formula}

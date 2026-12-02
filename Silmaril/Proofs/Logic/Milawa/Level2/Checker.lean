@@ -100,4 +100,20 @@ theorem reduction_preserves {ctx : Context} {a : Level1.Appeal} {claim : Formula
     exact reduce_checked ctx a checked
   · simp [Level.Accepts, level, checked] at accepted
 
+theorem derives_of_shape {ctx : Context} {tag : String} {result : Pattern}
+    {premises : List Pattern} {supplied : List Nat}
+    (shape : (ruleFor tag).map Rule.shape = some (tag, result, premises, supplied))
+    (env : Nat → Formula) (wf : (result.substitute env).wellFormed ctx.hasArity = true)
+    (suppliedWf : ∀ i ∈ supplied, (env i).wellFormed ctx.hasArity = true)
+    (children : ∀ f ∈ premises.map (Pattern.substitute env), Level1.Derives ctx f) :
+    Level1.Derives ctx (result.substitute env) := by
+  cases found : ruleFor tag with
+  | none => simp [found] at shape
+  | some rule =>
+    simp only [found, Option.map_some, Option.some.injEq, Rule.shape, Prod.mk.injEq] at shape
+    obtain ⟨ht, hr, hp, hs⟩ := shape
+    apply step_derives (method := .unsupported tag) (extras := .none) _ children
+    refine (step_iff_source found _ _ _ _).2 ⟨syntax_of_arity wf, ?_⟩
+    exact ⟨ht.symm, rfl, env, by rw [hr], by rw [hp], by simpa only [hs] using suppliedWf⟩
+
 end Silmaril.Milawa.Level2.Proofs
