@@ -1182,7 +1182,7 @@ block except for the first iterable.
 ### Expression statements and stores containing comprehensions
 
 The same recursive lowering works in module and function expression
-statements, in the RHS of a name-only tuple or list assignment pattern,
+statements, in the RHS of tuple or list assignment patterns,
 in all three operands of simple and augmented indexed assignments, and
 in the RHS of function-local augmentation. Ordinary operands keep their
 existing lowering when the statement needs no placement.
@@ -1203,6 +1203,45 @@ performs the same assignment and the alias sees the change. Lean also
 checks the retained private heap and restores the caller's iterator
 context. The fresh-local comprehension policy still applies.
 [Pinned assignments][assignment-spec] · [Pinned mutation rules][mutation-spec] · [Runtime theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [Expression and pattern controls](../../Silmaril/Languages/Starlark/Frontend/Module/ComprehensionChecks.lean) · [Indexed controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean)
+
+### Mixed name and subscript destructuring
+
+Ordinary assignment in a module or function suite accepts nested list,
+tuple and bare comma targets with name and subscript leaves. Receiver
+and index expressions use the ordinary checked operand profile. The
+RHS uses recursive placement, including comprehensions. Name leaves
+declare bindings in the containing scope. Subscript leaves only read
+their operands and write through the resulting receiver.
+
+The RHS runs once before the pattern. Each visited sequence checks its
+arity and saves its immediate values before any child runs. This preserves
+the later child value if an earlier store changes the list just unpacked.
+A later nested sequence that has yet to be unpacked observes the live
+heap. Subscript leaves evaluate receiver and index in order when reached
+and see previous name bindings and stores. A failed RHS skips all
+leaves. A later operand, unpack or write failure preserves earlier
+writes and their effects.
+
+`mixedAssignment_agrees` connects located lowering and checked
+elaboration to the exact independent module and function outcomes.
+`exec_assignPattern_iff_denoteOrder` exposes the RHS boundary, and
+`AssignmentPattern.sequence_denote` and `children_denote` describe
+unpacking and sibling order. The ordinary indexed store rule supplies
+the write guards.
+
+Pinned Go and CPython check the same ordinary and comprehension RHSs,
+including aliasing and the first reached failure. Lean and Go reject a
+store to a list under active iteration and keep the earlier child update.
+CPython completes that assignment. The frozen-import control uses the
+Starlark loader and retains an earlier store before rejection.
+
+The pinned spec also applies compound assignment to loop and comprehension
+targets. Those UTF-8 targets still use the name-only binder. The next step
+is to supply an effectful bind phase to cursor execution, collecting only
+lexical name leaves and preserving the enclosing scope of the first iterable
+and cursor teardown on a reached leaf failure. Attribute stores have a
+separate receiver contract in the pinned Go evaluator.
+[Pinned assignments][assignment-spec] · [Go leaf and sequence compilation][go-assignment-leaves] · [Go field receiver contract][go-field-store] · [Source theorem](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Runtime rules](starlark-functions.md#mixed-name-and-subscript-targets) · [Controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean)
 
 ### Augmented stores containing comprehensions
 
@@ -1231,8 +1270,6 @@ fresh-local comprehension distinction still applies. External comparisons
 observe source behavior. Exact heap agreement is between Lean's independent
 operational rules and its denotation.
 
-Subscript or attribute leaves in mixed destructuring or generator targets
-remain outside the UTF-8 slice.
 Module names retain the existing rebinding policy.
 [Pinned augmentation][augmented-spec] · [Pinned mutation rules][mutation-spec] · [Pinned repetition][repetition-spec] · [Go tuple repetition][go-tuple-repeat] · [Exact outcomes](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [Controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean)
 
@@ -1417,7 +1454,7 @@ reports those errors at its source boundary.
   Extend the normalized module adapter with additional call positions.
   Broader load spellings and
   positions can extend the leading-load profile.
-- Extend comprehension text to mixed assignment patterns.
+- Extend cursor binding to checked subscript leaves in loop and comprehension targets.
 - Add attribute selection with bound-method values and call agreement.
   String formatting, bytes and set carriers, and lambdas have separate
   evaluation and validation prerequisites.
@@ -1430,6 +1467,8 @@ reports those errors at its source boundary.
 [dict-display-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dictionary-expressions
 [comp-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#comprehensions
 [assignment-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#assignments
+[go-assignment-leaves]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/internal/compile/compile.go#L1245-L1292
+[go-field-store]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L665-L684
 [augmented-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#augmented-assignments
 [repetition-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#arithmetic-operations
 [go-tuple-repeat]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1145-L1155

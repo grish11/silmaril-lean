@@ -165,6 +165,7 @@ inductive FunctionStmt where
   | breakLoop
   | continueLoop
   | assignTarget (target : TargetPattern) (value : CallOperand)
+  | assignMixedTarget (target value : CallOperand)
   | setIndex (receiver subscript value : CallOperand)
   | augmentIndex (op : AugmentedOp) (receiver subscript value : CallOperand)
   | augmentName (op : AugmentedOp) (name : String) (value : CallOperand)
@@ -180,6 +181,7 @@ inductive FileCommand where
   | evalCall (value : CallOperand)
   | load (label : LocatedString) (imports : List LocatedImport)
   | assignTarget (target : TargetPattern) (value : CallOperand)
+  | assignMixedTarget (target value : CallOperand)
   | setIndex (receiver subscript value : CallOperand)
   | augmentIndex (op : AugmentedOp) (receiver subscript value : CallOperand)
 
@@ -994,13 +996,33 @@ private def assignmentTarget {α : Type}
   | .group _ value => assignmentTarget indexed named marker value
   | _ => none
 
+-- A compound assignment can contain subscript leaves. The simple target
+-- and name-only pattern parsers retain their own paths.
+private def assignmentPatternHasIndex (inside : Bool) : CallOperand → Option Bool
+  | .group _ target => assignmentPatternHasIndex inside target
+  | .list _ children | .tuple _ children => do
+    let indexed ← children.attach.mapM fun ⟨child, member⟩ => do
+      have := List.sizeOf_lt_of_mem member
+      assignmentPatternHasIndex true child
+    return indexed.any id
+  | .scalar ⟨_, .read _⟩ => if inside then some false else none
+  | .index .. => if inside then some true else none
+  | _ => none
+termination_by target => sizeOf target
+decreasing_by all_goals (simp_wf <;> omega)
+
 private def parseTargetAssignment {α : Type} (fuel : Nat) (s : Stream)
     (indexed : Option AugmentedOp → CallOperand → CallOperand → CallOperand → α)
+    (mixed : CallOperand → CallOperand → α)
     (named : Option (AugmentedOp → String → CallOperand → α) := none) :
     Except Diagnostic (Option (α × Stream)) := do
   let parse := parseModuleExpr fuel
-  if let .ok (target, marker) := parse s then
-    if let some emit := assignmentTarget indexed named marker.peek.kind target then
+  if let .ok (target, marker) := parseAssignmentValue parse fuel s then
+    let emit :=
+      if marker.peek.kind == .symbol "=" && assignmentPatternHasIndex false target == some true then
+        some (mixed target)
+      else assignmentTarget indexed named marker.peek.kind target
+    if let some emit := emit then
       let (value, rest) ← parseAssignmentValue parse fuel marker.pop
       return some (emit value, rest)
   return none
@@ -1019,7 +1041,7 @@ private def parseFunctionSmall (exprFuel : Nat) (inFunction : Bool) (s : Stream)
       if let some (target, value, rest) ← parsePatternAssignment exprFuel s then
         return (.assignTarget target value, rest)
       if let some parsed ← parseTargetAssignment exprFuel s
-          (fun op => op.elim FunctionStmt.setIndex FunctionStmt.augmentIndex) (some .augmentName) then
+          (fun op => op.elim FunctionStmt.setIndex FunctionStmt.augmentIndex) .assignMixedTarget (some .augmentName) then
         return parsed
       if let some (value, rest) ← parseNonScalarModuleExpr exprFuel s then
         return (.evalCall value, rest)
@@ -1047,7 +1069,7 @@ private def parseFileSmall (exprFuel : Nat) (s : Stream) : Except Diagnostic (Fi
     if let some (target, value, rest) ← parsePatternAssignment exprFuel s then
       return (.assignTarget target value, rest)
     if let some parsed ← parseTargetAssignment exprFuel s
-        (fun op => op.elim FileCommand.setIndex FileCommand.augmentIndex) then
+        (fun op => op.elim FileCommand.setIndex FileCommand.augmentIndex) .assignMixedTarget then
       return parsed
     if let some (value, rest) ← parseNonScalarModuleExpr exprFuel s then
       return (.evalCall value, rest)

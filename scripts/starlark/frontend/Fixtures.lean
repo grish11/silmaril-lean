@@ -63,6 +63,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     PatternLoadControl patternProducerLabel patternProducer patternLoadControls patternLoadCollision
     StoreControl StoreResult subscriptControls frozenStoreControls addIndexControls frozenAddIndexControls
     comprehensionStoreControls comprehensionAugmentControls frozenComprehensionAugmentControls
+    mixedPatternControls frozenMixedPatternControls
     indexedArithmeticControls frozenIndexedArithmeticControls
     nameAugmentControls frozenNameAugmentControls
     moduleIndexedControls loadedModuleIndexedControls numericAugmentControls loadedNumericAugmentControls
@@ -244,7 +245,11 @@ private def storeExpected : StoreResult → String × String
   | .invalidReceiver => ("runtime", "int value does not support item assignment")
   | .indexType => ("runtime", "got list, want int")
   | .unhashableKey => ("runtime", "unhashable type: list")
+  | .bounds index 0 => ("runtime", s!"index {index} out of range")
   | .bounds index _ => ("runtime", s!"list index {index} out of range")
+  | .unpackArity want got =>
+    let quantity := if got < want then "few" else "many"
+    ("runtime", s!"too {quantity} values to unpack (got {got}, want {want})")
   | .sliceTarget => ("runtime", "invalid slice operand dict")
   | .sliceStartType => ("runtime", "invalid start index: got bool, want int")
   | .sliceStopType => ("runtime", "invalid end index: got bool, want int")
@@ -343,7 +348,7 @@ public def main (args : List String) : IO Unit := do
     moduleIndexedControls ++ subscriptReadControls ++ sliceReadControls ++ comparisonControls ++
     stringRangeMembershipControls ++ sequenceOrderingControls ++ arithmeticExpressionControls ++ bitwiseExpressionControls ++
     floatExpressionControls ++ numericAugmentControls ++ sequenceArithmeticControls ++ dictionaryUnionControls ++
-    immutableAugmentControls ++ comprehensionStoreControls ++ comprehensionAugmentControls
+    immutableAugmentControls ++ comprehensionStoreControls ++ comprehensionAugmentControls ++ mixedPatternControls
   let profiles := subscriptReadProfileControls ++ sliceReadProfileControls ++ comparisonProfileControls ++
     arithmeticExpressionProfileControls ++ numericAugmentProfileControls ++
     sequenceArithmeticProfileControls ++ dictionaryUnionProfileControls ++ immutableAugmentProfileControls
@@ -369,7 +374,7 @@ public def main (args : List String) : IO Unit := do
           ("bindings", Json.mkObj (bindings.map fun (key, value) => (key, toJson (value.map toString))))])]
   let frozenStores :=
     frozenStoreControls ++ frozenAddIndexControls ++ frozenIndexedArithmeticControls ++ frozenNameAugmentControls ++
-    frozenComprehensionAugmentControls
+    frozenComprehensionAugmentControls ++ frozenMixedPatternControls
   let loaders := Silmaril.Languages.Starlark.Frontend.Module.Loader.controls.toArray.map loaderFixture ++
     keywordOnlyControls.toArray.map (keywordLoaderFixture keywordWrapper) ++
     requiredOnlyControls.toArray.map (keywordLoaderFixture requiredOnlyWrapper) ++
@@ -393,7 +398,9 @@ public def main (args : List String) : IO Unit := do
       dictionaryDisplaySyntax)
     |>.map fun (name, source, _, accepts) => (name, source, accepts)
   let moduleSyntax := moduleSyntax ++ comprehensionSyntax.map fun (name, source, _, accepts) => (name, source, accepts)
-  let moduleSyntax := (moduleSyntax ++ patternAssignmentSyntax ++ globalPatternSyntax ++ subscriptAssignmentSyntax).toArray.map
+  let patternSyntax := (patternAssignmentSyntax ++ globalPatternSyntax ++ subscriptAssignmentSyntax).map fun (name, source, accepts, _) =>
+    (name, source, accepts)
+  let moduleSyntax := (moduleSyntax ++ patternSyntax).toArray.map
     fun (name, source, accepts) =>
       Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson accepts)]
   let moduleSyntax := moduleSyntax ++ comparisonSyntaxControls.toArray.map fun (name, source) =>

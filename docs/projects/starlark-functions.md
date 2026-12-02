@@ -783,14 +783,15 @@ The Lean fixtures also compare the private frame and heap. Comprehension
 revisits retain the [fresh-local profile](#comprehensions-in-parameter-defaults).
 UTF-8 name-pattern assignments now admit the recursive comprehension
 RHS. Shared controls check an RHS error and partial writes after a
-nested unpack failure. Mixed name and store leaves still use the
-normalized interface.
+nested unpack failure. Ordinary UTF-8 assignment also admits mixed name
+and subscript leaves through the same normalized interface.
 [Theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [Lean fixtures](../../Silmaril/Languages/Starlark/Modules/Resolve/CompExpressionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/comprehensions/check.go)
 [UTF-8 statement coverage](starlark-frontend.md#expression-statements-and-stores-containing-comprehensions)
 
 #### Mixed name and subscript targets
 
-`assignTargetCompExpr` also accepts nested tuple/list patterns mixing
+The UTF-8 module and function frontends select `assignTargetCompExpr` for
+ordinary assignments with subscript leaves. It accepts nested tuple/list patterns mixing
 name leaves and list or dictionary subscript stores. Subscript receiver
 and index expressions use the ordinary call-aware operand grammar.
 The RHS runs once before the target. Each visited sequence node checks
@@ -811,7 +812,9 @@ outcome, heap, frame and iterator stack. Saving and restoring private
 bindings preserves earlier name writes, including direct bindings on
 unallocated slots, and heap mutations made before a later failure.
 The execution theorem inherits finite declaration descent.
-[Theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [Lean mixed target fixtures](../../Silmaril/Languages/Starlark/Modules/Resolve/CompExpressionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/comprehensions/check.go)
+`exec_assignPattern_iff_denoteOrder` and the sequence and sibling equations
+state the exact execution order at this boundary.
+[UTF-8 mixed targets](starlark-frontend.md#mixed-name-and-subscript-destructuring) · [Theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [Lean mixed target fixtures](../../Silmaril/Languages/Starlark/Modules/Resolve/CompExpressionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/comprehensions/check.go)
 
 For a collected lexical block, `Assignment.assignment_sound` proves
 that successful mixed assignment elaboration produces a pattern and RHS

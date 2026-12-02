@@ -24,7 +24,8 @@ structure ApplicationSpans where
 structure LocatedCommand where
   span : Span
   command : Modules.Resolve.Command
-  /-- Applications in source statement order and preorder within each expression. -/
+  /-- Applications in statement order and preorder within each expression.
+Mixed patterns record the RHS before the target applications. -/
   applications : List ApplicationSpans := []
 
 /-- The outer application of a top-level call assignment or call statement. -/
@@ -37,7 +38,8 @@ def LocatedCommand.application (command : LocatedCommand) : Option ApplicationSp
   | .assign _ (.slice ..) | .eval (.slice ..) => none
   | .assign _ (.compare ..) | .eval (.compare ..) | .assign _ (.negate _) | .eval (.negate _) => none
   | .assign _ (.scalarOp ..) | .eval (.scalarOp ..) => none
-  | .assignTarget _ (.call ..) | .assignTargetCompExpr _ (.call ..) => command.applications.head?
+  | .assignTarget _ (.call ..) | .assignTargetCompExpr _ (.call ..)
+  | .assignTargetCompExpr _ (.plain (.call ..)) => command.applications.head?
   | .assign .. | .eval .. => command.applications.head?
   | _ => none
 
@@ -537,6 +539,15 @@ private def lowerBodyValue (plain : Functions.Lowering.Resolve.SourceExpr → Mo
   let (expression, applications) ← lowerPlacement value
   return ⟨expression.elim plain comprehension, applications⟩
 
+open Modules.Resolve in
+/-- Lower the RHS recursively and keep subscript leaf operands on the
+ordinary expression path. Both forms use the checked mixed-pattern resolver. -/
+def lowerMixedAssignment (target rhs : CallOperand) :
+    Except Diagnostic (Functions.Lowering.Resolve.SourceExpr × CompExpr × List ApplicationSpans) := do
+  let value ← lowerPlacement rhs
+  let pattern ← lowerOperand target
+  return (pattern.expression, placedExpr value, value.2 ++ pattern.applications)
+
 def lowerBodyStmt (span : Span) (source : FunctionStmt) : Except Diagnostic LoweredBody := do
   match source with
   | .scalar stmt => return { statement := ← lowerStmt span stmt }
@@ -574,6 +585,9 @@ def lowerBodyStmt (span : Span) (source : FunctionStmt) : Except Diagnostic Lowe
   | .continueLoop => return ⟨.continueLoop, []⟩
   | .assignTarget target value =>
     lowerBodyValue (.assignTarget (lowerTarget target)) (.assignTargetCompExpr (lowerTarget target)) value
+  | .assignMixedTarget target value =>
+    let (pattern, rhs, calls) ← lowerMixedAssignment target value
+    return ⟨.assignTargetCompExpr pattern rhs, calls⟩
   | .setIndex receiver subscript value =>
     let (statement, calls) ← lowerIndexedAssignment .setIndex .setIndexCompExpr receiver subscript value
     return ⟨statement, calls⟩
@@ -608,7 +622,7 @@ theorem lowerBodyStmt_augmentIndex (span : Span) (op : AugmentedOp) (receiver su
       let (statement, calls) ← lowerIndexedAugmentation (.augmentIndex op) (.augmentIndexCompExpr op)
         receiver subscript value
       return ⟨statement, calls⟩) := by
-  rw [lowerBodyStmt.eq_11]
+  rw [lowerBodyStmt.eq_12]
 
 abbrev lowerBodyStmt_addIndex (span : Span) := lowerBodyStmt_augmentIndex span .add
 
@@ -616,14 +630,14 @@ theorem lowerBodyStmt_augmentName (span : Span) (op : AugmentedOp) (name : Strin
     lowerBodyStmt span (.augmentName op name value) = (do
       let (rhs, calls) ← lowerPlacement value
       return ⟨rhs.elim (.augmentName op name) (.augmentNameCompExpr op name), calls⟩) := by
-  rw [lowerBodyStmt.eq_12, lowerBodyValue]
+  rw [lowerBodyStmt.eq_13, lowerBodyValue]
 
 /-- Preserve source-order locations and normalize the three store operands. -/
 theorem lowerBodyStmt_setIndex (span : Span) (receiver subscript value : CallOperand) :
     lowerBodyStmt span (.setIndex receiver subscript value) = (do
       let (statement, calls) ← lowerIndexedAssignment .setIndex .setIndexCompExpr receiver subscript value
       return ⟨statement, calls⟩) := by
-  rw [lowerBodyStmt.eq_10]
+  rw [lowerBodyStmt.eq_11]
 
 /-- Pattern assignment lowers its single RHS and retains its applications. -/
 theorem lowerBodyStmt_assignTarget (span : Span) (target : TargetPattern) (value : CallOperand) :
@@ -705,6 +719,9 @@ def lowerCommand (source : LocatedFileCommand) :
     let (rhs, calls) ← lowerPlacement value
     return some ⟨source.span,
       rhs.elim (.assignTarget (lowerTarget target)) (.assignTargetCompExpr (lowerTarget target)), calls⟩
+  | .assignMixedTarget target value =>
+    let (pattern, rhs, calls) ← lowerMixedAssignment target value
+    return some ⟨source.span, .assignTargetCompExpr pattern rhs, calls⟩
   | .setIndex receiver subscript value =>
     let (command, calls) ← lowerIndexedAssignment .setIndex .setIndexCompExpr receiver subscript value
     return some ⟨source.span, command, calls⟩
@@ -744,6 +761,19 @@ theorem lowerCommand_assignTarget (span : Span) (target : TargetPattern) (value 
       let (rhs, calls) ← lowerPlacement value
       return some ⟨span, rhs.elim (.assignTarget (lowerTarget target)) (.assignTargetCompExpr (lowerTarget target)), calls⟩) := by
   rw [lowerCommand]
+
+/-- Both source contexts emit the existing normalized pattern command,
+with applications from the RHS before the reached target operands. -/
+theorem lowerMixedAssignment_commands (span : Span) (target rhs : CallOperand)
+    (pattern : Functions.Lowering.Resolve.SourceExpr) (value : Modules.Resolve.CompExpr)
+    (calls : List ApplicationSpans)
+    (lowered : lowerMixedAssignment target rhs = .ok (pattern, value, calls)) :
+    lowerCommand ⟨span, .assignMixedTarget target rhs⟩ =
+        .ok (some ⟨span, .assignTargetCompExpr pattern value, calls⟩) ∧
+      lowerBodyStmt span (.assignMixedTarget target rhs) = .ok ⟨.assignTargetCompExpr pattern value, calls⟩ := by
+  constructor
+  · simp [lowerCommand, lowered, bind, Except.bind, pure, Except.pure]
+  · simp [lowerBodyStmt.eq_10, lowered, bind, Except.bind, pure, Except.pure]
 
 theorem lowerCommand_setIndex (span : Span) (receiver subscript value : CallOperand) :
     lowerCommand ⟨span, .setIndex receiver subscript value⟩ = (do
