@@ -144,5 +144,6 @@ theorem certificates (κ : Lft) : InstructionCertificates (GF := GF) (imports κ
     · cases List.mem_singleton.mp mem
       exact store_certificate _
   | instantiate _ mem _ _ => cases mem
+  | atLifetime _ mem _ => cases mem
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.InstructionLinkClient

@@ -45,7 +45,7 @@ def storeDecl (selected : Vector Lft 1) (call : Lft) : InstructionDecl where
 
 def family : InstructionFamily := ⟨1, scheme, storeDecl⟩
 
-def imports : InstructionImports := ⟨[], [family]⟩
+def imports : InstructionImports := { families := [family] }
 
 def callee : Expr :=
   .letIn (.named "view") (.read .na1 (.var "arg")) <|

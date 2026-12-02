@@ -69,5 +69,6 @@ theorem certificates {GF : BundledGFunctors} [TypeG GF] (κ : Lft) :
     · cases List.mem_singleton.mp mem
       exact store_certificate []
   | instantiate _ mem _ _ => cases mem
+  | atLifetime _ mem _ => cases mem
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.InstructionLinkForkClient

@@ -153,5 +153,6 @@ theorem certificates : InstructionCertificates (GF := GF) imports := by
   | instantiate f mem selected call =>
     rcases List.mem_singleton.mp mem with rfl
     exact store_certificate selected call
+  | atLifetime _ mem _ => cases mem
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.InstructionLinkFunctionClient
