@@ -27,6 +27,9 @@ example : keys_root = (KeyedRawJson.mapOf [] : Value) := rfl
 example : keys__root = keys := rfl
 example : keys__root.path = [] := rfl
 example : Rooted.data_0 = (.scalar none : Value) := rfl
+example : literalName.get? literalName_3_hello_5.path = some literalName_3_hello_5 :=
+  literalName_3_hello_5.get?_path
+example : keys.get? keys__root.path = some keys := keys__root.get?_path
 
 /-- error: json_data: duplicate object keys -/
 #guard_msgs in
@@ -71,8 +74,25 @@ json_data bad := "[0,1]" exposing [1]
 -- The errors above leave the root available for a subsequent valid declaration.
 json_data bad := "true"
 
+-- Internal group names are checked with the exposed names.
+def big.group_0 := 0
+
+/-- error: a private declaration `Silmaril.Formats.MultipartData.Tests.big.group_0` has already been declared -/
+#guard_msgs in
+json_data big := "[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32]"
+
 json_data chunks := "[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]" exposing [16]
 example : chunks.get? chunks_16.path = some (.scalar (some (.number ⟨false, 16, 0⟩))) := by
   simp [chunks, chunks_16.path, RawSyn.get?, KeyedRawJson.listOf]
+
+-- 33 numbers exceed one inline container, so the root refers to a branch over two groups.
+json_data split := "[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32]"
+  exposing [15], [16], [32]
+example : split = KeyedRawJson.listOf split.branch_1_0 := rfl
+example : split.branch_1_0 = split.group_0 ++ (split.group_1 ++ split.group_2) := rfl
+example : split.group_1.length = 16 ∧ split.group_2 = [.scalar (some (.number ⟨false, 32, 0⟩))] :=
+  ⟨rfl, rfl⟩
+example : split_16 = .scalar (some (.number ⟨false, 16, 0⟩)) := rfl
+example : split.get? split_32.path = some split_32 := split_32.get?_path
 
 end Silmaril.Formats.MultipartData.Tests
