@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Continuation.Consequence.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Continuation.Thms
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Context.Defs
 public import Batteries.Data.List.Basic
 
@@ -131,6 +132,40 @@ theorem type_consequence (E : ExternalCtx) {L U : LocalCtx} (lifetimes : L.Perm 
     typedBody E U D V e ⊢ typedBody E L C T e :=
   .trans (typed_body_llctx_permut E lifetimes D V e)
     (typed_body_mono E L continuations resources e)
+
+/-- Compose frozen nonrecursive introduction with contravariant continuation
+consequence. Each actual argument vector supplies its own offered and expected
+resources, at the continuation's entry lifetime context. -/
+theorem type_cont_norec_consequence {n : Nat} (E : ExternalCtx) (entryL bodyL : LocalCtx)
+    (C : ContCtx GF) (T : TypeCtx GF) (expected offered : Vector Value n → TypeCtx GF)
+    (name : Binder) (params : Vector Binder n) (cont body : Expr)
+    (closedCont : cont.Closed (Binder.names (name :: params.toList)))
+    (closedBody : body.Closed (Binder.names [name]))
+    (inputs : ∀ args, TypeCtxIncl E entryL (offered args) (expected args)) :
+    (∀ k : Value, typedBody E bodyL (⟨k, entryL, n, offered⟩ :: C) T
+      (Expr.substBinder name k.toExpr body)) ⊢
+    (∀ (k : Value) (args : Vector Value n), typedBody E entryL
+      C (expected args) (continuationBody name params cont k args)) -∗
+    typedBody E bodyL C T (Expr.letCont name params.toList cont body) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_cont_norec_consequence E entryL bodyL C T expected offered
+    name params cont body closedCont closedBody inputs
+
+/-- Recursive continuation introduction with pointwise input conversion.
+The body gets the same advertised self contract under the frozen box, and
+the recursive continuation is established only by the guarded rule. -/
+theorem type_cont_consequence {n : Nat} (E : ExternalCtx) (entryL bodyL : LocalCtx)
+    (C : ContCtx GF) (T : TypeCtx GF) (expected offered : Vector Value n → TypeCtx GF)
+    (name : Binder) (params : Vector Binder n) (cont body : Expr)
+    (closedCont : cont.Closed (Binder.names (name :: params.toList)))
+    (closedBody : body.Closed (Binder.names [name]))
+    (inputs : ∀ args, TypeCtxIncl E entryL (offered args) (expected args)) :
+    (∀ k : Value, typedBody E bodyL (⟨k, entryL, n, offered⟩ :: C) T
+      (Expr.substBinder name k.toExpr body)) ⊢
+    (□ ∀ (k : Value) (args : Vector Value n), typedBody E entryL
+      (⟨k, entryL, n, offered⟩ :: C) (expected args) (continuationBody name params cont k args)) -∗
+    typedBody E bodyL C T (Expr.letCont name params.toList cont body) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_cont_consequence E entryL bodyL C T expected offered
+    name params cont body closedCont closedBody inputs
 
 /-- Frozen [`type_jump`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/cont.v#L11-26).
 Each argument denotes the corresponding value in the entry’s vector,
