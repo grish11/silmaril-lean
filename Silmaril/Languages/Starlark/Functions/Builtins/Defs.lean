@@ -26,11 +26,11 @@ def typeName : Lists.Value → String
 def minArity : Builtin → Nat
   | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
   | .dictGet _ | .dictPop _ | .dictSetDefault _ => 1
-  | .bool | .list | .tuple | .listClear _ | .dictClear _ | .dictSnapshot _ _ => 0
+  | .bool | .list | .tuple | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _ => 0
 
 def maxArity : Builtin → Nat
   | .range => 3
-  | .listClear _ | .dictClear _ | .dictSnapshot _ _ => 0
+  | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _ => 0
   | .dictGet _ | .dictPop _ | .dictSetDefault _ => 2
   | _ => 1
 
@@ -128,6 +128,16 @@ def setDefaultAt (address : Address) (key fallback : Lists.Value) : Meaning List
   | .ok (some entry) => .ok entry.value state
   | .ok none => (writeDict address key fallback >>= fun () => pure fallback) state
 
+/-- Select the first live row before the mutation guard, then allocate its
+pair only after a successful deletion. -/
+def popItemAt (address : Address) : Meaning Lists.Value := fun state =>
+  match Comparison.dictionaryEntries state.heap address with
+  | .error error => .error error state
+  | .ok [] => .error (.emptyDictionary address) state
+  | .ok (row :: rows) =>
+    (editCell address (fun _ => .ok (.dict rows)) >>= fun () =>
+      allocateTuple [row.key, row.value]) state
+
 def clearDictAt (address : Address) : Meaning Lists.Value := do
   clearDict address
   return .scalar .none
@@ -163,7 +173,8 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .dictGet address, key => getAt address key (.scalar .none)
   | .dictPop address, key => popAt address key none
   | .dictSetDefault address, key => setDefaultAt address key (.scalar .none)
-  | id@(.listClear _), _ | id@(.dictClear _), _ | id@(.dictSnapshot _ _), _ => throw (arityError id 1)
+  | id@(.listClear _), _ | id@(.dictClear _), _
+  | id@(.dictPopItem _), _ | id@(.dictSnapshot _ _), _ => throw (arityError id 1)
 
 /-- Apply a built-in callable to expanded arguments. All admit only
 positional arguments, and keyword rejection precedes the other checks. -/
@@ -178,6 +189,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .tuple => allocateTuple []
     | .listClear address => clearAt address
     | .dictClear address => clearDictAt address
+    | .dictPopItem address => popItemAt address
     | .dictSnapshot kind address => snapshotAt kind address
     | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
     | .dictGet _ | .dictPop _ | .dictSetDefault _ =>

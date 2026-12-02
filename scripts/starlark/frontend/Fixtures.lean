@@ -73,6 +73,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     DictMethodControl FrozenDictControl dictionaryMethodControls frozenDictControls
     dictionaryMethodProducerLabel dictionaryDeepGetSource dictMutationVerb
     dictMutationControls frozenDictMutationControls emptyPopSource deepPopSource excludedListPopSource
+    dictPopItemControls frozenDictPopItemControls frozenEmptyPopItemProducer frozenEmptyPopItemSource deepPopItemSource
     snapshotControls snapshotViewSource snapshotProducerLabel snapshotProducer snapshotFrozenSource
     snapshotSelfProducer snapshotSelfSource
     patternAssignmentControls patternAssignmentSyntax globalPatternControls globalPatternSyntax
@@ -543,8 +544,19 @@ public def main (args : List String) : IO Unit := do
       Json.mkObj [("name", toJson "go-dict-pop-deep-candidate"), ("source", toJson deepPopSource),
         ("accepts", toJson true), ("module", Json.mkObj [("phase", toJson "runtime"),
           ("want", toJson "comparison exceeded maximum recursion depth")])]]
+  let popItems := dictPopItemControls.toArray.map dictMethodFixture ++
+    frozenDictPopItemControls.toArray.map frozenDictFixture ++ #[
+      Json.mkObj [("name", toJson "dict-popitem-empty-before-frozen-guard"),
+        ("source", toJson frozenEmptyPopItemSource), ("accepts", toJson true),
+        ("loader", loaderObservation "runtime" "popitem: empty dict" "" ""
+          [(dictionaryMethodProducerLabel, frozenEmptyPopItemProducer)] [dictionaryMethodProducerLabel]
+          [("published", toJson [dictionaryMethodProducerLabel]), ("events", toJson "[1]")])],
+      Json.mkObj [("name", toJson "go-dict-popitem-deep-candidate"), ("source", toJson deepPopItemSource),
+        ("accepts", toJson true), ("module", Json.mkObj [("phase", toJson "runtime"),
+          ("want", toJson "comparison exceeded maximum recursion depth")])]]
   IO.FS.writeFile output
     (Json.arr (entries ++ modules ++ loaders ++ moduleSyntax ++ methods ++ dictionaries ++ snapshots ++ mutations ++
+      popItems ++
       (headerControls ++ collectorHeaderControls ++ defaultCallHeaderControls ++ kwargsHeaderControls).toArray.map headerFixture ++
       #[branchSpans, listSpans, tupleSpans, headerSpans, requiredOnlySpans, collectorSpans, defaultSpans,
         kwargsSpans, requiredOnly])).compress

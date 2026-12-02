@@ -28,6 +28,7 @@ inductive Builtin where
   | listClear (receiver : Address)
   | dictGet (receiver : Address)
   | dictPop (receiver : Address)
+  | dictPopItem (receiver : Address)
   | dictSetDefault (receiver : Address)
   | dictClear (receiver : Address)
   | dictSnapshot (kind : DictSnapshot) (receiver : Address)
@@ -48,6 +49,7 @@ def Builtin.name : Builtin → String
   | .listClear _ | .dictClear _ => "clear"
   | .dictGet _ => "get"
   | .dictPop _ => "pop"
+  | .dictPopItem _ => "popitem"
   | .dictSetDefault _ => "setdefault"
   | .dictSnapshot kind _ => kind.name
 
@@ -101,7 +103,8 @@ def Value.address? : Value → Option Address
   | .builtin (.listAppend receiver) | .builtin (.listExtend receiver)
   | .builtin (.listClear receiver) | .builtin (.dictGet receiver)
   | .builtin (.dictClear receiver) | .builtin (.dictSnapshot _ receiver)
-  | .builtin (.dictPop receiver) | .builtin (.dictSetDefault receiver) => some receiver
+  | .builtin (.dictPop receiver) | .builtin (.dictPopItem receiver)
+  | .builtin (.dictSetDefault receiver) => some receiver
   | .scalar _ | .builtin _ | .string _ | .range _ => none
 
 /-- Canonical scalar dictionary codes. Integers and floats share the numeric tag. -/
@@ -228,6 +231,7 @@ inductive Error where
   | rangeMembershipNeedle (value : Value)
   | comparisonDepth
   | missingKey (key : Value)
+  | emptyDictionary (address : Address)
   | duplicateKey (key : Value)
   | unknownDeclaration (declaration : Nat)
   | missingCapture (binding : Binding)
@@ -350,7 +354,7 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
   | .builtin (.listAppend _) | .builtin (.listExtend _)
   | .builtin (.listClear _) | .builtin (.dictGet _)
   | .builtin (.dictClear _) | .builtin (.dictSnapshot _ _) | .builtin (.dictPop _)
-  | .builtin (.dictSetDefault _) => .error (.unhashableKey value)
+  | .builtin (.dictSetDefault _) | .builtin (.dictPopItem _) => .error (.unhashableKey value)
   | .builtin id => .ok [.builtin id]
   | .string text => .ok [.string text]
 
@@ -415,7 +419,7 @@ def fromExcept {α : Type} : Except Error α → Meaning α
 
 /-- Stock attributes admitted by the checked heap language. -/
 inductive Attribute where
-  | append | extend | clear | get | pop | setdefault
+  | append | extend | clear | get | pop | popitem | setdefault
   | snapshot (kind : DictSnapshot)
   deriving DecidableEq, Repr
 
@@ -426,6 +430,7 @@ def Attribute.bind : Attribute → Value → Option Builtin
   | .clear, .dict address => some (.dictClear address)
   | .get, .dict address => some (.dictGet address)
   | .pop, .dict address => some (.dictPop address)
+  | .popitem, .dict address => some (.dictPopItem address)
   | .setdefault, .dict address => some (.dictSetDefault address)
   | .snapshot kind, .dict address => some (.dictSnapshot kind address)
   | _, _ => none
@@ -436,12 +441,14 @@ def Attribute.name : Attribute → String
   | .clear => "clear"
   | .get => "get"
   | .pop => "pop"
+  | .popitem => "popitem"
   | .setdefault => "setdefault"
   | .snapshot kind => kind.name
 
 def Attribute.resolve (name : String) : Option Attribute :=
   let selectors : List Attribute :=
-    [.append, .extend, .clear, .get, .pop, .setdefault, .snapshot .keys, .snapshot .values, .snapshot .items]
+    [.append, .extend, .clear, .get, .pop, .popitem, .setdefault,
+     .snapshot .keys, .snapshot .values, .snapshot .items]
   selectors.find? (fun selector => selector.name == name)
 
 /-- Stock methods whose receiver lies outside the checked profile. -/

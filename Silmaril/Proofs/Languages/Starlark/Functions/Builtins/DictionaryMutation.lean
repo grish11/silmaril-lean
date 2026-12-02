@@ -161,4 +161,44 @@ theorem dictSetDefaults_iff_setDefaultAt (state : State) (address : Address) (ke
           · exact exactSet _ (.activeMiss miss found active)
           · exact exactSet _ (.inserted found active ((keyOf_heap state key).symm ▸ encoded) noneFound)
 
+private theorem popItem_eq {state : State} {address : Address} {out : Outcome Value}
+    (ran : DictPopItems state address out) : popItemAt address state = out := by
+  cases ran with
+  | dangling read => simp [popItemAt, Comparison.dictionaryEntries, read]
+  | @wrongKind cell read wrong =>
+    obtain ⟨contents, frozen⟩ := cell
+    cases contents <;> first
+    | exact (wrong _ rfl).elim
+    | simp [popItemAt, Comparison.dictionaryEntries, read]
+  | empty read => simp [popItemAt, Comparison.dictionaryEntries, read]
+  | frozen read =>
+    simp [popItemAt, Comparison.dictionaryEntries, editCell, getCell, read, bind, EStateM.bind]
+  | active read active =>
+    simp [popItemAt, Comparison.dictionaryEntries, editCell, getCell, read, active, bind, EStateM.bind]
+  | removed read idle =>
+    simp [popItemAt, Comparison.dictionaryEntries, editCell, getCell, read, idle, bind, EStateM.bind,
+      Contents.sameMutableKind]
+
+theorem dictPopItems_iff_popItemAt (state : State) (address : Address) (out : Outcome Value) :
+    DictPopItems state address out ↔ popItemAt address state = out := by
+  refine ⟨popItem_eq, fun equal => ?_⟩
+  rw [← equal]
+  have exactItem (result : Outcome Value) (ran : DictPopItems state address result) := popItem_eq ran ▸ ran
+  cases read : state.heap[address]? with
+  | none => exact exactItem _ (.dangling read)
+  | some cell =>
+    obtain ⟨contents, frozen⟩ := cell
+    cases contents with
+    | dict rows =>
+      cases rows with
+      | nil => exact exactItem _ (.empty read)
+      | cons row rows =>
+        cases frozen with
+        | true => exact exactItem _ (.frozen read)
+        | false =>
+          by_cases active : address ∈ state.iterators
+          · exact exactItem _ (.active read active)
+          · exact exactItem _ (.removed read active)
+    | _ => exact exactItem _ (.wrongKind read (by intro _ equal; cases equal))
+
 end Silmaril.Proofs.Languages.Starlark.Functions.Builtins

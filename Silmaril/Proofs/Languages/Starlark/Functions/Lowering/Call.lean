@@ -167,6 +167,28 @@ private theorem snapshotAtAction (kind : DictSnapshot) (address : Address) :
     | error => exact ⟨rfl, rfl⟩
     | ok rows => exact (allocated rows).2 state
 
+private theorem popItemAtAction (address : Address) : FrameAction (Builtins.popItemAt address) := by
+  have removed (row : Entry) (rows : List Entry) : FrameAction
+      (editCell address (fun _ => .ok (.dict rows)) >>= fun () =>
+        allocateTuple [row.key, row.value]) :=
+    actionBind (editAction address (fun _ => .ok (.dict rows)))
+      fun () => actionAllocateTuple [row.key, row.value]
+  constructor
+  · intro state bindings
+    simp only [Builtins.popItemAt, rebind]
+    cases Comparison.dictionaryEntries state.heap address with
+    | error => rfl
+    | ok rows => cases rows with
+      | nil => rfl
+      | cons row rows => exact (removed row rows).1 state bindings
+  · intro state
+    unfold Builtins.popItemAt
+    cases Comparison.dictionaryEntries state.heap address with
+    | error => exact ⟨rfl, rfl⟩
+    | ok rows => cases rows with
+      | nil => exact ⟨rfl, rfl⟩
+      | cons row rows => exact (removed row rows).2 state
+
 private theorem builtinAction (id : Builtin) (actual : Actual) :
     FrameAction (Builtins.invoke id actual) := by
   have truthAction (value : Value) : FrameAction (Iteration.truth value) := by
@@ -195,6 +217,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | tuple => exact actionAllocateTuple _
       | listClear => exact actionBind (editListAction _ _) fun () => actionPure _
       | dictClear => exact actionBind (editAction _ _) fun () => actionPure _
+      | dictPopItem => exact popItemAtAction _
       | dictSnapshot => exact snapshotAtAction _ _
       | _ => exact actionThrow _
     | cons value rest =>
@@ -224,7 +247,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | dictGet => exact getAtAction _ _ _
         | dictPop => exact popAtAction _ _ none
         | dictSetDefault => exact setDefaultAtAction _ _ _
-        | listClear | dictClear | dictSnapshot => exact actionThrow _
+        | listClear | dictClear | dictPopItem | dictSnapshot => exact actionThrow _
 
 private def transportPlan (bindings : Binding → Option Value) {available : List DeclarationId} :
     Outcome (CallPlan available) → Outcome (CallPlan available)

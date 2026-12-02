@@ -16,13 +16,14 @@ public inductive DictMethodFailure where
   | operand
   | unhashable (selector : Attribute)
   | missingPop (key : Int)
+  | emptyPopItem
   | arity (selector : Attribute) (supplied : Nat)
   | keyword (selector : Attribute)
   | iterating (selector : Attribute)
   deriving DecidableEq
 
 public def dictMutationVerb : Attribute → String
-  | .pop => "delete from"
+  | .pop | .popitem => "delete from"
   | .setdefault => "insert into"
   | selector => selector.name
 
@@ -31,6 +32,7 @@ public def DictMethodFailure.goMessage : DictMethodFailure → String
   | .operand => "len: value of type int has no len"
   | .unhashable selector => s!"{selector.name}: unhashable type: list"
   | .missingPop _ => "pop: missing key"
+  | .emptyPopItem => "popitem: empty dict"
   | .arity selector@(.get) 0 | .arity selector@(.pop) 0 | .arity selector@(.setdefault) 0 =>
     s!"{selector.name}: got 0 arguments, want at least 1"
   | .arity selector@(.get) n | .arity selector@(.pop) n | .arity selector@(.setdefault) n =>
@@ -113,6 +115,7 @@ private def failureMatches (address : Address) (expected : DictMethodFailure) (a
   | .unhashable _, .unhashableKey (.list _)
   | .unhashable _, .unhashableKey (.tuple _) => true
   | .missingPop key, .missingKey (.scalar (.int actual)) => key == actual
+  | .emptyPopItem, .emptyDictionary actual => actual == address
   | .arity selector count, .builtinArity method minimum maximum supplied =>
     let (lo, hi) : Nat × Nat := match selector with
       | .get | .pop | .setdefault => (1,2)
@@ -174,7 +177,8 @@ public def dictionaryMethodProducerLabel := "dictionary_methods"
 public def FrozenDictControl.producer (control : FrozenDictControl) : String :=
   match control.selector with
   | .get => "def make():\n  table={7:37}\n  table[2]=table\n  return table.get\nsaved=make()"
-  | .pop | .setdefault => "def make():\n  return {7:37}." ++ control.selector.name ++ "\nsaved=make()"
+  | .pop | .popitem | .setdefault =>
+    "def make():\n  return {7:37}." ++ control.selector.name ++ "\nsaved=make()"
   | _ => "def make():\n  return {}.clear\nsaved=make()"
 
 private def frozenSetup :=
@@ -200,7 +204,7 @@ private def frozenReached (control : FrozenDictControl) : Bool := Id.run do
     let first := Lists.Entry.mk (int 7) [.scalar (.int 7)] (int 37)
     match control.selector with
     | .get => [first, ⟨int 2, [.scalar (.int 2)], .dict address⟩]
-    | .pop | .setdefault => [first]
+    | .pop | .popitem | .setdefault => [first]
     | _ => []
   let observes (published : Bool) :=
     (published || final.runtime.heap.toList.contains ⟨.list [int 1], false⟩) &&

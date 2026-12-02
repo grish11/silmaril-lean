@@ -182,6 +182,27 @@ inductive DictSetDefaults (state : State) (address : Address) (key fallback : Li
       DictSetDefaults state address key fallback (.ok fallback
         { state with heap := state.heap.setIfInBounds address ⟨.dict (rows ++ [⟨key, code, fallback⟩]), false⟩ })
 
+/-- Select the head of the live ordered rows. Empty dictionaries fail before
+the mutation guards. A successful removal allocates one pair in the edited store. -/
+inductive DictPopItems (state : State) (address : Address) : Outcome Lists.Value → Prop where
+  | dangling : state.heap[address]? = none →
+      DictPopItems state address (.error (.danglingAddress address) state)
+  | wrongKind {cell : Cell} : state.heap[address]? = some cell →
+      (∀ rows, cell.contents ≠ .dict rows) →
+      DictPopItems state address (.error (.wrongCellKind address) state)
+  | empty {frozen : Bool} : state.heap[address]? = some ⟨.dict [], frozen⟩ →
+      DictPopItems state address (.error (.emptyDictionary address) state)
+  | frozen {row : Entry} {rows : List Entry} :
+      state.heap[address]? = some ⟨.dict (row :: rows), true⟩ →
+      DictPopItems state address (.error (.frozen address) state)
+  | active {row : Entry} {rows : List Entry} :
+      state.heap[address]? = some ⟨.dict (row :: rows), false⟩ → address ∈ state.iterators →
+      DictPopItems state address (.error (.activeIteration address) state)
+  | removed {row : Entry} {rows : List Entry} :
+      state.heap[address]? = some ⟨.dict (row :: rows), false⟩ → address ∉ state.iterators →
+      DictPopItems state address (allocateTuple [row.key, row.value]
+        { state with heap := state.heap.setIfInBounds address ⟨.dict rows, false⟩ })
+
 /-- Built-in calls on expanded arguments, with independent arity, type and
 store premises. Collection allocation reuses the shared heap primitives. -/
 inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value → Prop where
@@ -253,6 +274,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       DictSetDefaults state address key (.scalar .none) out → Invokes state (.dictSetDefault address) ⟨[key], []⟩ out
   | dictSetDefaultValue {address : Address} {key fallback : Lists.Value} {out : Outcome Lists.Value} :
       DictSetDefaults state address key fallback out → Invokes state (.dictSetDefault address) ⟨[key, fallback], []⟩ out
+  | dictPopItem {address : Address} {out : Outcome Lists.Value} :
+      DictPopItems state address out → Invokes state (.dictPopItem address) ⟨[], []⟩ out
   | dictClear {address : Address} {out : Outcome Unit} :
       DictClears state address out →
       Invokes state (.dictClear address) ⟨[], []⟩ (Outcome.resume out fun () => pure (.scalar .none))

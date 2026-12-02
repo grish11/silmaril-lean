@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Starlark.Frontend.Module.DictionaryMethodChecks
 import all Silmaril.Languages.Starlark.Frontend.Module.DictionaryMethodChecks
 import Silmaril.Languages.Starlark.Frontend.Module.Loader.Defs
+import Silmaril.Languages.Starlark.Functions.Builtins.Defs
 
 namespace Silmaril.Languages.Starlark.Frontend.Module
 
@@ -95,13 +96,110 @@ public def deepPopSource := dictionaryDeepGetSource.replace "table.get(" "table.
 
 public def excludedListPopSource := "xs=[7]\nout=xs.pop()"
 
+public def dictPopItemControls : List DictMethodControl := [
+  ⟨"dict-popitem-first-insertion-and-replacement", setup ++
+    "alias[7.0]=31\nalias[9]=40\npair=alias.popitem()\nalias[7]=44\n" ++
+    "out=pair[0]*100+pair[1] if type(pair[0])==type(0) and list(target.keys())==[2,9,7] else 0",
+    .ok 731, [(2,3),(9,40),(7,44)], 0⟩,
+  ⟨"dict-popitem-saved-receiver-after-rebinding", setup ++
+    "def run():\n  current=target\n  saved=note(1,current).popitem\n  current={9:75}\n" ++
+    "  alias.pop(7)\n  alias[2]=31\n  pair=saved(*note(2,[]), **note(3,{}))\n" ++
+    "  return pair[0]*1000+pair[1]*10+current[9]\nout=run()",
+    .ok 2385, [], 123⟩,
+  ⟨"dict-popitem-spread-effects-before-selection", setup ++
+    "def prepare():\n  alias.pop(7)\n  alias[2]=31\n  return note(2,[])\n" ++
+    "pair=note(1,alias).popitem(*prepare())\nout=pair[0]*100+pair[1]",
+    .ok 231, [], 12⟩,
+  ⟨"dict-popitem-shares-stored-tuple-and-value", setup ++
+    "key=(7,)\nchild=[8]\nother={key:child}\nother[(7.0,)]=child\n" ++
+    "pair=other.popitem()\npair[1][0]=41\n" ++
+    "out=child[0]+len(other) if type(pair[0][0])==type(0) else 0",
+    .ok 41, rows, 0⟩,
+  ⟨"dict-popitem-empty", setup ++ "alias.clear()\nout=note(1,alias).popitem()",
+    .error .emptyPopItem, [], 1⟩,
+  ⟨"dict-popitem-active", setup ++ inLoop "note(1,alias).popitem()[1]",
+    .error (.iterating .popitem), rows, 1⟩,
+  ⟨"dict-popitem-arity-before-active-guard", setup ++ inLoop "note(1,alias).popitem(note(2,[91]))",
+    .error (.arity .popitem 1), rows, 12⟩,
+  ⟨"dict-popitem-keywords-before-arity-and-empty", setup ++
+    "alias.clear()\nout=note(1,alias).popitem(note(2,8),x=note(3,9))",
+    .error (.keyword .popitem), [], 123⟩,
+  ⟨"dict-popitem-operand-error-before-selection", setup ++
+    "out=note(1,alias).popitem(len(note(2,9)),note(3,41))",
+    .error .operand, rows, 12⟩]
+
+#guard dictPopItemControls.all runControl
+
+#guard match runUtf8
+    (setup ++ "out=note(1,alias).popitem(note(2,[91]))").toUTF8 with
+  | .ok (.error (.runtime (.builtinArity (.dictPopItem _) 0 0 1)) reached) =>
+    reached.heap.toList.contains ⟨.list [int 91], false⟩ &&
+      reached.heap.toList.all (fun cell => match cell.contents with | .tuple _ _ => false | _ => true)
+  | _ => false
+
+public def frozenDictPopItemControls : List FrozenDictControl := [
+  ⟨"dict-popitem-frozen", .popitem, frozenSetup ++ "out=note(1,saved)()", .frozen .popitem, false⟩,
+  ⟨"dict-popitem-arity-before-frozen", .popitem, frozenSetup ++ "out=saved(note(1,[9]))",
+    .rejected (.arity .popitem 1), true⟩]
+
+#guard frozenDictPopItemControls.all frozenReached
+
+public def frozenEmptyPopItemProducer := "def make():\n  return {}.popitem\nsaved=make()"
+public def frozenEmptyPopItemSource := frozenSetup ++ "out=note(1,saved)()"
+
+#guard Id.run do
+  let entries : Array Loader.TextEntry :=
+    #[⟨frozenEmptyPopItemProducer.toUTF8, []⟩,
+      ⟨frozenEmptyPopItemSource.toUTF8, [(dictionaryMethodProducerLabel, 0)]⟩]
+  let .ok prepared := Loader.prepare entries | return false
+  let .error (.initialization 1 (.runtime (.emptyDictionary address))) final :=
+    prepared.load 1 ⟨caller, []⟩ | return false
+  let some (.builtin (.dictPopItem receiver)) :=
+    final.cache.lookup 0 >>= fun producer => producer.exports.lookup "saved" | return false
+  return address == receiver && final.runtime.heap[address]? == some ⟨.dict [], true⟩ &&
+    final.runtime.heap.toList.contains ⟨.list [int 1], false⟩ &&
+    final.runtime.iterators == caller.iterators && final.cache.map Prod.fst == [0]
+
+public def deepPopItemSource : String :=
+  let key := (List.range 12).foldl (fun key _ => "(" ++ key ++ ",)") "8"
+  s!"key={key}\n" ++ "table={key:37}\nout=table.popitem()[1]"
+
+#guard match runUtf8 deepPopItemSource.toUTF8 with
+  | .ok (.ok published _) => published.exports.lookup "out" == some (int 37)
+  | _ => false
+
+-- The stored tuple key and list value retain their exact addresses.
+#guard Id.run do
+  let code : Lists.Key := [.openTuple, .scalar (.int 7), .closeTuple]
+  let survivor := Lists.Entry.mk (int 9) [.scalar (.int 9)] (int 4)
+  let storedKey : Lists.Cell := ⟨.tuple [int 7] (some code), false⟩
+  let child : Lists.Cell := ⟨.list [int 91], false⟩
+  let before : Lists.State :=
+    { heap := #[⟨.dict [⟨.tuple 1, code, .list 2⟩, survivor], false⟩, storedKey, child],
+      iterators := [2] }
+  let .ok (.tuple 3) after := Functions.Builtins.invoke (.dictPopItem 0) ⟨[], []⟩ before | return false
+  return after.heap == #[⟨.dict [survivor], false⟩, storedKey, child,
+    ⟨.tuple [.tuple 1, .list 2] none, false⟩] && after.iterators == before.iterators
+
+-- A guard rejection, including frozen plus active, leaves every heap cell in place.
+#guard ([([], true, [0], .emptyDictionary 0), ([], false, [0], .emptyDictionary 0),
+    ([⟨int 7, [.scalar (.int 7)], int 8⟩], true, [0], .frozen 0),
+    ([⟨int 7, [.scalar (.int 7)], int 8⟩], false, [0], .activeIteration 0)] :
+    List (List Lists.Entry × Bool × List Lists.Address × Lists.Error)).all
+    fun (rows, frozen, iterators, expected) =>
+      let before : Lists.State := { heap := #[⟨.dict rows, frozen⟩], iterators }
+      match Functions.Builtins.invoke (.dictPopItem 0) ⟨[], []⟩ before with
+      | .error error after => decide (error = expected) && after.heap == before.heap &&
+          after.iterators == before.iterators
+      | _ => false
+
 -- Go skips hashing on deletion from a never-initialized table. The
 -- canonical dictionary has ordered rows and validates every reached key.
 #guard match runtimeError emptyPopSource, runtimeError excludedListPopSource with
   | some (.unhashableKey (.list _)), some (.unsupportedAttribute (.list _) "pop") => true
   | _, _ => false
 
-#guard ([.pop, .setdefault] : List Lists.Attribute).all fun selector =>
+#guard ([.pop, .popitem, .setdefault] : List Lists.Attribute).all fun selector =>
   let select := "a={7:8}." ++ selector.name ++ "\n"
   match runtimeError (select ++ "out=[(a,)] == [(a,)]"), runtimeError (select ++ "out={(a,):1}") with
   | some (.comparisonType (.builtin left) (.builtin right)), some (.unhashableKey (.tuple _)) =>

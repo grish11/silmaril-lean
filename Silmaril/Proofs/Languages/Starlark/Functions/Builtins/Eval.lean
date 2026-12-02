@@ -214,6 +214,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | dictGet ran | dictGetDefault ran => exact (dictGets_iff_getAt ..).mp ran
   | dictPop ran | dictPopDefault ran => exact (dictPops_iff_popAt ..).mp ran
   | dictSetDefault ran | dictSetDefaultValue ran => exact (dictSetDefaults_iff_setDefaultAt ..).mp ran
+  | dictPopItem ran => exact (dictPopItems_iff_popItemAt ..).mp ran
   | dictSnapshot ran => exact (snapshots_iff_snapshotAt ..).mp ran
   | _ => rfl
 
@@ -235,6 +236,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | dictClear =>
         simp only [invoke, clearDictAt, runBind]
         exact .dictClear ((dictClears_iff_clearDict ..).mpr rfl)
+      | dictPopItem => exact .dictPopItem ((dictPopItems_iff_popItemAt ..).mpr rfl)
       | dictSnapshot => exact .dictSnapshot ((snapshots_iff_snapshotAt ..).mpr rfl)
       | _ => exact .missing rfl
     | cons value tail =>
@@ -291,7 +293,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | all => exact .all (quantifies_quantify .all false state value)
         | listAppend => exact .listAppend ((appends_iff_appendAt ..).mpr rfl)
         | listExtend => exact .listExtend ((extends_iff_extendAt ..).mpr rfl)
-        | listClear | dictClear | dictSnapshot => exact .unaryExtra rfl
+        | listClear | dictClear | dictPopItem | dictSnapshot => exact .unaryExtra rfl
         | dictGet => exact .dictGet ((dictGets_iff_getAt ..).mpr rfl)
         | dictPop => exact .dictPop ((dictPops_iff_popAt ..).mpr rfl)
         | dictSetDefault => exact .dictSetDefault ((dictSetDefaults_iff_setDefaultAt ..).mpr rfl)
