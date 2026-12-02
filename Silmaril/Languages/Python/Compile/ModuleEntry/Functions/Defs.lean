@@ -493,6 +493,73 @@ inductive DictionaryInput where
   | display (entries : List Core.Module.Dictionary.Entry)
 
 /-- A module argument can contain one named call with flat value operands. -/
+inductive SequenceReceiver (scope : Scope) where
+  | global (name : Name) (reference : GlobalReference scope name)
+  | list (items : List Core.Closure.GlobalTupleItem)
+  | tuple (items : List Core.Closure.GlobalTupleItem)
+
+inductive SequenceReceiverTranslation (scope : Scope) : Source.Expr → SequenceReceiver scope → Prop where
+  | global {name} (reference : GlobalReference scope name) :
+      SequenceReceiverTranslation scope (.name name) (.global name reference)
+  | list {elements items} (checked : FlatTupleItems scope elements items) :
+      SequenceReceiverTranslation scope (.list_ elements) (.list items)
+  | tuple {elements items} (checked : FlatTupleItems scope elements items) :
+      SequenceReceiverTranslation scope (.tuple elements) (.tuple items)
+
+def lowerSequenceReceiver (scope : Scope) : (source : Source.Expr) →
+    Except Error {receiver // SequenceReceiverTranslation scope source receiver}
+  | .name name => do
+    let some reference := globalReference? scope name | throw (.unresolvedGlobal name)
+    return ⟨.global name reference, .global reference⟩
+  | .list_ elements => do
+    let items ← lowerFlatTupleItems scope elements
+    return ⟨.list items.val, .list items.property⟩
+  | .tuple elements => do
+    let items ← lowerFlatTupleItems scope elements
+    return ⟨.tuple items.val, .tuple items.property⟩
+  | _ => .error (.scalar .expressionProfile)
+
+structure SequenceRead (scope : Scope) where
+  receiver : SequenceReceiver scope
+  index : CallValue scope
+
+inductive SequenceReadTranslation (scope : Scope) : Source.Expr → SequenceRead scope → Prop where
+  | index {source input receiver index}
+      (target : SequenceReceiverTranslation scope source receiver)
+      (key : CallValueTranslation scope input index) :
+      SequenceReadTranslation scope (.subscript source input) ⟨receiver, index⟩
+
+def lowerSequenceRead (scope : Scope) : (source : Source.Expr) →
+    Except Error {read // SequenceReadTranslation scope source read}
+  | .subscript receiver index => do
+    let target ← lowerSequenceReceiver scope receiver
+    let key ← lowerCallValue scope index
+    return ⟨⟨target.val, key.val⟩, .index target.property key.property⟩
+  | _ => .error (.scalar .expressionProfile)
+
+inductive SequenceReadStatement (scope : Scope) : Source.Stmt → Destination scope → SequenceRead scope → Prop where
+  | discard {source read} (checked : SequenceReadTranslation scope source read) :
+      SequenceReadStatement scope (.expression source) .discard read
+  | store {statement name source read} (binding : Binding statement name source)
+      (reference : GlobalReference scope name) (checked : SequenceReadTranslation scope source read) :
+      SequenceReadStatement scope statement (.store name reference) read
+
+def sequenceReadStatement? (scope : Scope) (statement : Source.Stmt) :
+    Option {checked : Destination scope × SequenceRead scope //
+      SequenceReadStatement scope statement checked.1 checked.2} := do
+  if let some ⟨(name, source), binding⟩ := binding? statement then
+    -- Keep the existing checked paths for a folded read and a dictionary read.
+    let read ← (lowerSequenceRead scope source).toOption
+    guard (!(lowerOperand scope source).isOk)
+    let reference ← globalReference? scope name
+    return ⟨(.store name reference, read.val), .store binding reference read.property⟩
+  else
+    match form : statement with
+    | .expression source =>
+      let read ← (lowerSequenceRead scope source).toOption
+      return ⟨(.discard, read.val), form.symm ▸ .discard read.property⟩
+    | _ => none
+
 abbrev SetOperator := Core.Module.StockSet.Algebra
 
 def setOperator? : Source.BinaryOperator → Option SetOperator
@@ -1126,6 +1193,7 @@ steps are the existing checked scalar and raise steps. -/
 inductive CallStep (scope : Scope) where
   | plain (step : Step scope)
   | assertContext (test : ContextTest scope)
+  | sequenceRead (destination : Destination scope) (read : SequenceRead scope)
   | reraise
   | assertCall (plan : CallAssertion.Plan (CallArgument scope) (CallValue scope))
   | flat (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
@@ -1141,6 +1209,10 @@ inductive CallSuite (scope : Scope) (inactive : Bool) : List Source.Stmt → Lis
   | assertContext {source rest test tail} (checked : ContextTest.Translation scope source test)
       (remaining : CallSuite scope inactive rest tail) :
       CallSuite scope inactive (source :: rest) (.assertContext test :: tail)
+  | sequenceRead {source rest destination read tail}
+      (checked : SequenceReadStatement scope source destination read)
+      (remaining : CallSuite scope inactive rest tail) :
+      CallSuite scope inactive (source :: rest) (.sequenceRead destination read :: tail)
   | reraise {source rest tail} (form : source = .raise_ none none)
       (remaining : CallSuite scope inactive rest tail) :
       CallSuite scope inactive (source :: rest) (.reraise :: tail)
@@ -1165,6 +1237,8 @@ def callSuite? (scope : Scope) (receivers : ModuleReceivers) (inactive : Bool) :
       return ⟨plain.val.map .plain ++ tail.val, .plain plain.property tail.property⟩
     else if let some checked := contextTest? scope statement then
       return ⟨.assertContext checked.val :: tail.val, .assertContext checked.property tail.property⟩
+    else if let some checked := sequenceReadStatement? scope statement then
+      return ⟨.sequenceRead checked.val.1 checked.val.2 :: tail.val, .sequenceRead checked.property tail.property⟩
     else
       match form : statement with
       | .raise_ none none => return ⟨.reraise :: tail.val, .reraise form tail.property⟩
@@ -1266,6 +1340,7 @@ inductive Action (scope : Scope) where
   | readDictionary (name : Name) (reference : GlobalReference scope name) (test : Core.Module.Dictionary.Get)
   | clearDictionary (destination : Option Name) (call : Core.Module.Dictionary.Clear)
   | itemMutation (operation : ItemMutation (CallArgument scope))
+  | sequenceRead (destination : Destination scope) (read : SequenceRead scope)
   | bindTuple (name : Name) (reference : GlobalReference scope name) (items : List Core.Closure.GlobalTupleItem)
   | assertNot (condition : Operand scope)
   | assertIntegerBuiltin (test : IntegerBuiltinTest scope)
@@ -1336,6 +1411,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (site : DictionaryClearSite tree.scope statement destination call)
       (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.clearDictionary destination call :: tail)
+  | sequenceRead {index statement rest destination read tail}
+      (checked : SequenceReadStatement tree.scope statement destination read)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.sequenceRead destination read :: tail)
   | itemMutation {index statement rest operation tail}
       (checked : ItemMutationTranslation tree.scope statement operation)
       (remaining : Translation tree index rest tail) :
@@ -1583,6 +1662,9 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         !receivers.instances.contains checked.val.2.receiver) then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.clearDictionary destination call :: tail.val, .clearDictionary site tail.property⟩
+    else if let some checked := sequenceReadStatement? tree.scope statement then
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.sequenceRead checked.val.1 checked.val.2 :: tail.val, .sequenceRead checked.property tail.property⟩
     else if let some checked := lowerItemMutation tree.scope receivers statement then
       let operation ← checked
       let tail ← lowerPlan tree index rest receivers

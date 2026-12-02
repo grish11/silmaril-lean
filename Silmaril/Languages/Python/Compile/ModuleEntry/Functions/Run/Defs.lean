@@ -71,11 +71,28 @@ inductive Argument where
   | attributeCall (read : Attribute) (arguments : List Core.Module.Functions.Operand)
   | callAttribute (name : String) (read : Attribute) (arguments : List Core.Module.Functions.Operand)
 
+inductive SequenceInput where
+  | global (name : String)
+  | list (items : List Core.Closure.GlobalTupleItem)
+  | tuple (items : List Core.Closure.GlobalTupleItem)
+
+structure SequenceIndex where
+  receiver : SequenceInput
+  index : Core.Module.Functions.Operand
+
+def SequenceIndex.lower {layout : Layout} (read : SequenceIndex) : Core.Closure.Executor.Operand layout :=
+  let receiver := match read.receiver with
+    | .global name => .readGlobal name
+    | .list items => .flatListDisplay (items.map Core.Closure.GlobalTupleItem.lower)
+    | .tuple items => .tuple (items.map Core.Closure.GlobalTupleItem.lower)
+  .sequenceIndex receiver read.index.lower
+
 abbrev CallAssertionPlan := CallAssertion.Plan Argument Core.Module.Functions.Operand
 
 inductive TryStep (scope : Scope) where
   | plain (step : ExceptionalTry.Step scope)
   | assertContext (test : ExceptionalTry.ContextTest scope)
+  | sequenceRead (destination : Core.Module.Functions.Destination) (read : SequenceIndex)
   | reraise
   | assertCall (plan : CallAssertionPlan)
   | flat (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Core.Module.Functions.Operand)
@@ -91,6 +108,7 @@ inductive Instruction (scope : Scope) where
   | readDictionary (name : String) (test : Core.Module.Dictionary.Get)
   | clearDictionary (destination : Option String) (call : Core.Module.Dictionary.Clear)
   | itemMutation (operation : ItemMutation Argument)
+  | sequenceRead (destination : Core.Module.Functions.Destination) (read : SequenceIndex)
   | bindTuple (name : String) (items : List Core.Closure.GlobalTupleItem) (trackClosed : Bool := false)
   | assertNot (condition : Operand scope)
   | assertIntegerBuiltin (test : IntegerBuiltinTest scope)
@@ -192,9 +210,22 @@ def lowerCallAssertion {scope : Scope}
     | .andBoolean value => some (.andBoolean value)
   return ⟨call, test⟩
 
+def lowerSequenceIndex {scope : Scope} (read : SequenceRead scope) : Option SequenceIndex := do
+  let receiver := match read.receiver with
+    | .global name _ => SequenceInput.global name
+    | .list items => SequenceInput.list items
+    | .tuple items => SequenceInput.tuple items
+  let index ← match read.index with
+    | .scalar .none_ => some (.literal .none)
+    | value => callValue? value
+  return ⟨receiver, index⟩
+
 def lowerTryStep {scope : Scope} : ExceptionalTry.CallStep scope → Except CompileError (TryStep scope)
   | .plain step => .ok (.plain step)
   | .assertContext test => .ok (.assertContext test)
+  | .sequenceRead target read =>
+    (lowerSequenceIndex read).elim (.error .callOperand) fun code =>
+      .ok (.sequenceRead (destination target) code)
   | .reraise => .ok .reraise
   | .assertCall plan => (lowerCallAssertion plan).elim (.error .callOperand) (fun code => .ok (.assertCall code))
   | .flat target name _ operands =>
@@ -236,6 +267,10 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) : L
   | .clearDictionary destination call :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest
     return (.clearDictionary destination call :: instructions, blocks)
+  | .sequenceRead target read :: rest => do
+    let some code := lowerSequenceIndex read | throw .callOperand
+    let (instructions, blocks) ← lowerInstructions tree next rest
+    return (.sequenceRead (destination target) code :: instructions, blocks)
   | .itemMutation operation :: rest => do
     let some checked := operation.mapM callArgument? | throw .callOperand
     let (instructions, blocks) ← lowerInstructions tree next rest
@@ -483,6 +518,13 @@ def Argument.emit {layout : Layout} (destination scratch : Fin layout.locals) (n
       .call (.local scratch) read.lower (arguments.map Core.Module.Functions.Operand.lower) <|
         .call (.local destination) (.read (.local destination)) [.read (.local scratch)] next
 
+def prepareSequenceRead (session : Session) (destination : Core.Module.Functions.Destination)
+    (read : SequenceIndex) : Invocation :=
+  let layout : Layout := ⟨0, 0, 0⟩
+  let frame : Frame layout := ⟨Fin.elim0, Fin.elim0, Fin.elim0⟩
+  ⟨session.globals, destination, .running session.heap frame (.ret read.lower) [],
+    session.lists, session.classBuilder⟩
+
 def prepareSetBinding (session : Session) (name : String) (op : SetOperator)
     (left right : SetSide) : Invocation :=
   let layout : Layout := ⟨2, 0, 0⟩
@@ -703,6 +745,8 @@ def advanceTry {scope : Scope} (table : CodeTable) : TryState scope → List Eve
         | .ok false => finishTrySuite session .assertionError phase
         | .error (.defined error) => finishTrySuite session (.raised error) phase
         | .error _ => finishTrySuite session (.executorFault .unsupportedExceptionContext) phase)
+    | .sequenceRead destination read =>
+      ([], .calling (prepareSequenceRead session destination read) rest phase false)
     | .reraise =>
       ([], finishTrySuite session (phase.active?.getD (.raised .noActiveException)) phase)
     | .assertCall plan =>
@@ -860,6 +904,7 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     | .bindText name value => ([], .ready (session.bindGlobal name (.text value)) rest)
     | .bindDictionary name display => ([], .ready (bindDictionary session name display) rest)
     | .itemMutation operation => ([], .calling (prepareItemMutation session operation) rest)
+    | .sequenceRead destination read => ([], .calling (prepareSequenceRead session destination read) rest)
     | .readDictionary name test => ([], match Core.Closure.evalDictionaryGet session.heap session.globals test with
       | .ok value => .ready (session.bindGlobal name value) rest
       | .error error => .finished session (operandFailure error))

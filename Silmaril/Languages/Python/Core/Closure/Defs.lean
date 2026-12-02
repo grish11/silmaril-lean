@@ -70,6 +70,7 @@ inductive ExceptionClass where
   | assertionError
   | attributeError
   | keyError
+  | indexError
   | nameError
   | unboundLocalError
   | typeError
