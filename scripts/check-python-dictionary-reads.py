@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Replay pinned dictionary reads and their bound callbacks against CPython."""
+"""Replay pinned dictionary reads, mutations and bound callbacks against CPython."""
 
 import argparse
 import json
@@ -54,16 +54,105 @@ def cases(get, getitem):
    ("d.get", .ok (.int 1), none), ("___assertEqual", .ok .none, none),
    ("___assertRaises", .ok .none, some (.runtime getArity))] [] readSeed
 """)
-    rejects = "#guard match compile pythonSource with | .error _ => true | .ok _ => false"
-    yield Case("unchanged getitem source boundary", getitem, rejects)
-    lines = getitem.splitlines(keepends=True)
-    assert lines[3] == "d['c'] = 3\n"
-    yield Case("first getitem item assignment", "".join(lines[:4]), rejects)
-    yield Case("unchanged getitem prefix", "".join(lines[:3]), """
-#guard verifyBound pythonSource .normal (.ok ()) 2
-  [[textEntry "a" 1, textEntry "b" 2]] [("d", .dictionary ⟨1⟩)]
+    yield Case("unchanged getitem", getitem, """
+#guard verifyBound pythonSource .normal (.ok ()) 9
+  [[textEntry "a" 4, textEntry "c" 3], [textEntry "a" 4, textEntry "c" 3]] [("d", .dictionary ⟨1⟩)]
   [("d.__getitem__", .ok (.int 1), none), ("___assertEqual", .ok .none, none),
-   ("d.__getitem__", .ok (.int 2), none), ("___assertEqual", .ok .none, none)] [] readSeed
+   ("d.__getitem__", .ok (.int 2), none), ("___assertEqual", .ok .none, none),
+   ("d.__getitem__", .ok (.int 3), none), ("___assertEqual", .ok .none, none),
+   ("d.__getitem__", .ok (.int 4), none), ("___assertEqual", .ok .none, none),
+   ("___assertEqual", .ok .none, none),
+   ("___assertRaises", .ok .none, some (.runtime itemArity))] [] readSeed
+""")
+    yield Case("ordered store through live alias", """log = {}
+d = {True: 2, 2: 3}
+alias = d
+def rhs():
+    log[1] = 11
+    return 7
+def target():
+    log[2] = 22
+    return d
+def key():
+    log[3] = 33
+    return 1
+target()[key()] = rhs()
+d = {}
+alias[3] = 8
+""", """
+private def intEntry (key value : Int) : Core.Module.Dictionary.Entry :=
+  (.scalar (.int key), .scalar (.int value))
+
+#guard verifyBound pythonSource .normal (.ok ()) 2
+  [[intEntry 1 11, intEntry 2 22, intEntry 3 33],
+   [(.scalar (.bool true), .scalar (.int 7)), intEntry 2 3, intEntry 3 8], []]
+  [("log", .dictionary ⟨1⟩), ("alias", .dictionary ⟨2⟩), ("d", .dictionary ⟨3⟩)]
+  [("rhs", .ok (.int 7), none), ("target", .ok (.dictionary ⟨2⟩), none),
+   ("key", .ok (.int 1), none)] [] readSeed
+""")
+    yield Case("key sees reached receiver and right-hand effects", """d = {1: 2}
+rhs = {3: 4}
+def target():
+    d[2] = 3
+    return d
+target()[d.clear()] = rhs.clear()
+""", """
+#guard verifyBound pythonSource .normal (.ok ()) 1
+  [[(.scalar .none, .scalar .none)], []] [("d", .dictionary ⟨1⟩), ("rhs", .dictionary ⟨2⟩)]
+  [("rhs.clear", .ok .none, none), ("target", .ok (.dictionary ⟨1⟩), none),
+   ("d.clear", .ok .none, none)] [] readSeed
+""")
+    yield Case("receiver failure retains rhs and skips key", """rhs = {1: 2}
+key = {3: 4}
+missing[key.clear()] = rhs.clear()
+late = 5
+""", """
+#guard verifyBound pythonSource (.raised (.nameError "missing"))
+  (.error (.raised (.runtime (.nameError "missing")))) 1
+  [[], [(.scalar (.int 3), .scalar (.int 4))]] [("rhs", .dictionary ⟨1⟩), ("key", .dictionary ⟨2⟩)]
+  [("rhs.clear", .ok .none, none)] ["late"] readSeed
+""")
+    yield Case("rhs failure skips both target operands", """receiver = {1: 2}
+key = {3: 4}
+receiver.clear()[key.clear()] = missing
+late = 5
+""", """
+#guard verifyBound pythonSource (.raised (.nameError "missing"))
+  (.error (.raised (.runtime (.nameError "missing")))) 1
+  [[numberPair], [(.scalar (.int 3), .scalar (.int 4))]]
+  [("receiver", .dictionary ⟨1⟩), ("key", .dictionary ⟨2⟩)] [] ["late"] readSeed
+""")
+    yield Case("key failure retains rhs and receiver effects", """rhs = {1: 2}
+receiver = {3: 4}
+receiver.clear()[missing] = rhs.clear()
+late = 5
+""", """
+#guard verifyBound pythonSource (.raised (.nameError "missing"))
+  (.error (.raised (.runtime (.nameError "missing")))) 1
+  [[], []] [("rhs", .dictionary ⟨1⟩), ("receiver", .dictionary ⟨2⟩)]
+  [("rhs.clear", .ok .none, none), ("receiver.clear", .ok .none, none)] ["late"] readSeed
+""")
+    yield Case("missing deletion retains reached effects and receiver", """d = {1: 2}
+side = {3: 4}
+del d[side.clear()]
+late = 5
+""", """
+private def absentKey : RuntimeError := .missingDictionaryKey (.scalar .none)
+
+#guard verifyBound pythonSource (.raised absentKey) (.error (.raised (.runtime absentKey))) 1
+  [[numberPair], []] [("d", .dictionary ⟨1⟩), ("side", .dictionary ⟨2⟩)]
+  [("side.clear", .ok .none, none)] ["late"] readSeed
+""")
+    yield Case("unsupported indexed target retains reached effects", """rhs = {1: 2}
+receiver = {3: 4}
+key = {5: 6}
+receiver.clear()[key.clear()] = rhs.clear()
+late = 7
+""", """
+#guard verifyBound pythonSource (.executorFault .unsupportedDictionaryOperand) (.error .unsupported) 1
+  [[], [], []] [("rhs", .dictionary ⟨1⟩), ("receiver", .dictionary ⟨2⟩), ("key", .dictionary ⟨3⟩)]
+  [("rhs.clear", .ok .none, none), ("receiver.clear", .ok .none, none), ("key.clear", .ok .none, none)]
+  ["late"] readSeed
 """)
     yield Case("callback checkpoint and read", """d = {'a': 1}
 value = d.__getitem__('a')
@@ -141,14 +230,38 @@ def audit(case, definitions):
                 assert [kind for kind, _ in calls] == ["c_return"] * 6 + ["c_exception"]
                 assert len(failures) == 1 and type(failures[0]) is TypeError
                 assert failures[0].args == ("get expected at least 1 argument, got 0",)
-            case "unchanged getitem source boundary":
-                assert result is None and scope["d"] == {"a": 4, "c": 3}
+            case "unchanged getitem":
+                assert result is None and list(scope["d"].items()) == [("a", 4), ("c", 3)]
                 assert len(failures) == 1 and type(failures[0]) is TypeError
                 assert failures[0].args == ("dict.__getitem__() takes exactly one argument (0 given)",)
-            case "unchanged getitem prefix":
-                assert result is None and scope["d"] == {"a": 1, "b": 2} and not failures
-            case "first getitem item assignment":
-                assert result is None and scope["d"] == {"a": 1, "b": 2, "c": 3} and not failures
+            case "ordered store through live alias":
+                assert result is None and scope["d"] == {} and scope["d"] is not scope["alias"]
+                assert list(scope["log"].items()) == [(1, 11), (2, 22), (3, 33)]
+                assert list(scope["alias"].items()) == [(True, 7), (2, 3), (3, 8)]
+                assert type(next(iter(scope["alias"]))) is bool
+            case "key sees reached receiver and right-hand effects":
+                assert result is None and scope["d"] == {None: None} and scope["rhs"] == {}
+                assert len(calls) == 2 and calls[0][1] is scope["rhs"] and calls[1][1] is scope["d"]
+            case "receiver failure retains rhs and skips key":
+                assert type(result) is NameError and result.name == "missing" and "late" not in scope
+                assert scope["rhs"] == {} and scope["key"] == {3: 4}
+                assert len(calls) == 1 and calls[0][1] is scope["rhs"]
+            case "rhs failure skips both target operands":
+                assert type(result) is NameError and result.name == "missing" and "late" not in scope
+                assert scope["receiver"] == {1: 2} and scope["key"] == {3: 4} and not calls
+            case "key failure retains rhs and receiver effects":
+                assert type(result) is NameError and result.name == "missing" and "late" not in scope
+                assert scope["rhs"] == scope["receiver"] == {} and len(calls) == 2
+                assert calls[0][1] is scope["rhs"] and calls[1][1] is scope["receiver"]
+            case "missing deletion retains reached effects and receiver":
+                assert type(result) is KeyError and result.args == (None,) and "late" not in scope
+                assert scope["d"] == {1: 2} and scope["side"] == {}
+            case "unsupported indexed target retains reached effects":
+                assert type(result) is TypeError and "late" not in scope
+                assert scope["rhs"] == scope["receiver"] == scope["key"] == {}
+                assert len(calls) == 3 and all(
+                    operation == "c_return" and receiver is scope[name]
+                    for (operation, receiver), name in zip(calls, ("rhs", "receiver", "key")))
             case "callback checkpoint and read":
                 assert result is None and scope["d"] == {"a": 1} and scope["value"] == 1
                 assert [type(error) for error in failures] == [TypeError, KeyError]

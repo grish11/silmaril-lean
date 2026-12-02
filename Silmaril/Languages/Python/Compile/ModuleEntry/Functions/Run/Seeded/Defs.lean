@@ -831,6 +831,31 @@ def observeArgumentsIn (space : Namespace) (context : CallContext) (arguments : 
       let (values, later, residual) := observeArgumentsIn space { context with heap } rest allowEscaped
       (values.map (value :: ·), calls ++ later, residual)
 
+/-- Use the existing reached argument observations and retain their receipts
+before applying the same native mutation as ordinary execution. -/
+def observeItemMutation (space : Namespace) (context : CallContext) (operation : ItemMutation Argument) :
+    Effect × Heap :=
+  let prepare (argument : Argument) : EStateM ModuleFailure (Heap × List CallEvent) Value :=
+    fun (heap, calls) =>
+      let (result, events, reached) := observeArgumentIn space { context with heap } argument
+      match result with
+      | .ok value => .ok value (reached, calls ++ events)
+      | .error error => .error error (reached, calls ++ events)
+  match operation.mapM prepare (context.heap, []) with
+  | .error error (heap, calls) => (⟨.error error, calls, none⟩, heap)
+  | .ok values (heap, calls) =>
+    let layout : Core.Closure.Layout := ⟨0, 0, 0⟩
+    let frame : Core.Closure.Frame layout := ⟨Fin.elim0, Fin.elim0, Fin.elim0⟩
+    let operand (value : Value) : Option (Core.Closure.Executor.Operand layout) :=
+      (ordinaryValue? value).map .literal
+    match values.mapM operand with
+    | none => (⟨.error .unsupported, calls, none⟩, heap)
+    | some prepared =>
+      match Core.Closure.Executor.evalMutationWith .ordinary (fun _ => none) frame prepared.native heap with
+      | .ok () reached => (⟨.ok none, calls, none⟩, reached)
+      | .error (.defined error) reached => (⟨.error (.ofCall (callbackError space error)), calls, none⟩, reached)
+      | .error _ reached => (⟨.error .unsupported, calls, none⟩, reached)
+
 def allowsEscapedArgument : Core.Module.Functions.Destination → Value → Bool
   | .discard, .helper .assertEqual => true
   | _, _ => false
@@ -1291,6 +1316,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .bindDictionary name display =>
     let (object, heap) := context.heap.materializeDictionary display
     (⟨.ok (some (name, .dictionary object)), [], none⟩, heap)
+  | .itemMutation operation => observeItemMutation space context operation
   | .readDictionary name test =>
     let event := observeDictionaryGet space context.heap test
     (acceptObservation (.bindGlobal name) event.callee event.observation, context.heap)
