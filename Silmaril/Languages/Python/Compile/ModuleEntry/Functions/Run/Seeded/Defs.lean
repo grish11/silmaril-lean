@@ -1579,6 +1579,19 @@ def observeModuleEvaluation (space : Namespace) (heap : Heap) (action : ModuleEv
   | .error (.defined error) reached => (⟨.error (.ofCall (callbackError space error)), [], none⟩, reached)
   | .error _ reached => (⟨.error .unsupported, [], none⟩, reached)
 
+def observeTextAssertion (space : Namespace) (heap : Heap) :
+    TextAssertion.Plan → Effect × Heap
+  | .discard call => observeModuleEvaluation space heap ⟨.discard, call⟩
+  | .assertion test message =>
+    let globals name := (space.lookupGlobal name).bind ordinaryValue?
+    let frame : Core.Closure.Frame ⟨0, 0, 0⟩ := ⟨Fin.elim0, Fin.elim0, Fin.elim0⟩
+    let ops := Core.Closure.Executor.tryOperations globals
+    match Core.Closure.Try.step ops none (heap, frame) (.assert (TextAssertion.checkedTruth test) message) with
+    | .ok () reached => (⟨.ok none, [], none⟩, reached.1)
+    | .error (.defined error) reached =>
+      (⟨.error (.ofCall (callbackError space error)), [], none⟩, reached.1)
+    | .error _ reached => (⟨.error .unsupported, [], none⟩, reached.1)
+
 def settleTryCall (before : TryReached) (space : Namespace) (recordEscape : Bool)
     (item : Effect) (heap : Heap) : ExceptionalTry.Outcome TryReached ModuleFailure :=
   let (item, heap) := finishGlobalWrites space (item, heap)
@@ -1617,6 +1630,9 @@ def tryCallStep {scope : Scope} (space : Namespace) (context : CallContext)
     settleTryCall before current false item heap
   | .evaluateList action =>
     let (item, reached) := observeModuleEvaluation current before.heap action
+    settleTryCall before current false item reached
+  | .textAssertion plan =>
+    let (item, reached) := observeTextAssertion current before.heap plan
     settleTryCall before current false item reached
   | .sequenceUnpack plan =>
     let (item, reached) := observeUnpack current context plan
@@ -1683,6 +1699,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
     let (object, heap) := context.heap.materializeDictionary display
     (⟨.ok (some (name, .dictionary object)), [], none⟩, heap)
   | .bindComputedDictionary name items => observeComputedDictionary space context name items
+  | .textAssertion plan => observeTextAssertion space context.heap plan
   | .sequenceUnpack plan => finishGlobalWrites space (observeUnpack space context plan)
   | .itemMutation operation => finishGlobalWrites space (observeItemMutation space context operation)
   | .evaluateList action => observeModuleEvaluation space context.heap action

@@ -488,6 +488,24 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     | ok inputs reached =>
       obtain ⟨saved, values⟩ := inputs
       exact invokePrepared_project reached saved values
+  | shortCircuit isOr left right ihLeft ihRight =>
+    simp only [Operand.prepareIn, Operand.evalWith, bind, EStateM.bind] at ihLeft ihRight ⊢
+    rw [← ihLeft]
+    cases left.evalWith preparation globals frame heap with
+    | error => rfl
+    | ok value reached =>
+      have finiteHeap : preparation.project reached = reached.project := rfl
+      have ordinaryHeap : Preparation.ordinary.project reached.project = reached.project := rfl
+      simp only [Try.mapReached, readHeap, withHeap, finiteHeap, ordinaryHeap]
+      cases Core.Closure.Executor.checkedOperandTruth reached.project value with
+      | error => rfl
+      | ok taken =>
+        by_cases stop : taken = isOr
+        · simp only [stop, ite_true]
+          rfl
+        · simp only [stop, ite_false]
+          exact ihRight reached
+  | stockEquality _ left right ihLeft ihRight
   | sequenceIndex left right ihLeft ihRight
   | flatListEqual left right ihLeft ihRight
   | binaryInt op left right ihLeft ihRight
@@ -523,7 +541,8 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
         cases argument.evalWith preparation globals frame reached with
         | error => rfl
         | ok input after => exact commitFlatListCall_project after method saved input
-  | stockNot receiver ih | readReceiverAttribute receiver _ ih =>
+  | stockNot receiver ih | checkedTruth _ receiver ih
+  | readReceiverAttribute receiver _ ih | textPartition _ _ receiver ih =>
     simp only [Operand.prepareIn, Operand.evalWith, bind, EStateM.bind] at ih ⊢
     rw [← ih]
     cases receiver.evalWith preparation globals frame heap with
