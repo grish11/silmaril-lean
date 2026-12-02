@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.InstructionLink.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Case.Owned.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Context.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Continuation.Consequence.Defs
@@ -4052,6 +4052,184 @@ theorem linked_main_typed {bindings : List (ImportDecl × Value)} {ret : String}
     [] [returnEntry [(κ, [])] k (.owned .unit)] env names (.nil retValue) (by simp)
     (fun binding mem => List.mem_cons_of_mem _ (List.mem_map_of_mem (List.mem_map_of_mem mem))) resolved
     (fun binding mem => derivation.hasty _ (List.mem_map_of_mem mem)) typed (by simp)
+
+private theorem client_instruction_closed {imports scope L E input rhs output}
+    (instruction : ClientInstruction imports scope L E input rhs output) : rhs.Closed scope := by
+  cases instruction with
+  | source derivation => exact instruction_closed derivation
+  | imported decl _ captures _ _ => exact closed_weaken _ decl.closed (fun _ found => captures found)
+
+theorem instruction_client_closed {imports ret returnL scope T e localCont L returnTy E}
+    (client : InstructionClient imports ret returnL scope T e localCont L returnTy E) : e.Closed scope := by
+  induction client with
+  | body derivation => exact body_closed derivation
+  | letInstr instruction _ _ _ ih =>
+    simpa [Expr.Closed, Expr.letIn, Expr.isClosed, Expr.areClosed, Binder.names, Binder.name?, List.filterMap,
+      client_instruction_closed instruction] using ih
+  | seqInstr instruction _ _ ih =>
+    simpa [Expr.Closed, Expr.letIn, Expr.isClosed, Expr.areClosed, Binder.names, Binder.name?, List.filterMap,
+      client_instruction_closed instruction] using ih
+
+private theorem client_instruction_captures {imports scope L E input rhs output}
+    (instruction : ClientInstruction imports scope L E input rhs output) :
+    ∀ path ∈ output.captures, PathBound scope path := by
+  cases instruction with
+  | imported decl _ captures _ _ =>
+    exact fun path mem => path_weaken (decl.outputScoped path mem) (fun _ found => captures found)
+  | @source input rhs output derivation =>
+    intro path found
+    obtain ⟨entry, member, captured⟩ := List.mem_filterMap.mp found
+    rcases List.mem_append.mp member with retained | result
+    · obtain ⟨a, mem, rfl⟩ := List.mem_map.mp retained
+      change some a.1 = some path at captured
+      have eq := Option.some.inj captured
+      subst path
+      cases derivation with
+      | primitive rule => exact instruction_retained_bound rule a mem
+      | function => cases mem
+    · obtain ⟨_, _, rfl⟩ := List.mem_map.mp result
+      cases captured
+
+private theorem captured_output_interp (env : Environment) (T : OwnedDerivation.Context) (v : Value) :
+    (capturedOutput T).interp (GF := GF) env #v[v] = Context.interp env T := by
+  simp [capturedOutput, ContextTemplate.interp, Context.interp, List.map_map, Function.comp_def,
+    TemplatePath.instantiate]
+
+private theorem instruction_output_template_interp (env : Environment) (output : InstructionOutput)
+    (v : Value) : output.toTemplate.interp (GF := GF) env #v[v] = output.interp env v := by
+  simp only [InstructionOutput.toTemplate, InstructionOutput.interp, ContextTemplate.interp,
+    List.map_append]
+  change (capturedOutput output.retained).interp env #v[v] ++ _ = _
+  rw [captured_output_interp]
+  cases output.result <;> simp [TemplatePath.instantiate, Option.toList]
+
+private theorem external_ctx_member {E : ExternalCtx} {edge : Lft × Lft} (member : edge ∈ E) :
+    externalCtx (GF := GF) E ⊢ lifetimeIncl edge.1 edge.2 := by
+  have rule := lctx_lft_incl_external (GF := GF) E [] member 1
+  change iprop(True) ⊢ iprop(□ (externalCtx E -∗ lifetimeIncl edge.1 edge.2)) at rule
+  iintro HE
+  ihave #Hedge := rule $$ []
+  · itrivial
+  iapply Hedge $$ HE
+
+private theorem instruction_external_weaken {required E : ExternalCtx} (available : required ⊆ E)
+    {L input rhs output} (instruction : ⊢ typedInstruction (GF := GF) required L input rhs output) :
+    ⊢ typedInstruction E L input rhs output := by
+  have provides : externalCtx (GF := GF) E ⊢ externalCtx required := by
+    clear instruction
+    induction required with
+    | nil =>
+      iunfold externalCtx
+      iintro _
+      itrivial
+    | cons edge rest ih =>
+      obtain ⟨short, long⟩ := edge
+      iintro #HE
+      iunfold externalCtx
+      isplit
+      · iapply external_ctx_member (available List.mem_cons_self) $$ HE
+      · iapply ih (fun _ found => available (List.mem_cons_of_mem _ found)) $$ HE
+  ihave Hrule := instruction
+  iunfold typedInstruction at Hrule
+  iunfold typedInstruction
+  iintro %tid HLft HE Hpool HL HT
+  iapply Hrule $$ %tid HLft [HE] Hpool HL HT
+  iapply provides $$ HE
+
+private theorem client_instruction_typed {imports scope L required input rhs output}
+    (instruction : ClientInstruction imports scope L required input rhs output)
+    (certificates : InstructionCertificates (GF := GF) imports) (E : ExternalCtx)
+    (available : required ⊆ E) (env : Environment) (names : env.names.Perm scope) :
+    ⊢ typedInstruction E L (Context.interp env input) (env.close rhs)
+      (fun v => output.interp env #v[v]) := by
+  cases instruction with
+  | @source input rhs output derivation =>
+    rw [show (fun v => output.toTemplate.interp (GF := GF) env #v[v]) = output.interp env from
+      funext (instruction_output_template_interp env output)]
+    exact instruction_typed derivation E available env names
+  | imported decl member captures locals externalBound =>
+    rw [← locals]
+    exact instruction_external_weaken (fun _ found => available (externalBound found))
+      (certificates decl member env (fun _ found => names.mem_iff.mpr (captures found)))
+
+private theorem template_bind_paths {scope : List String} (output : ContextTemplate 1) (x : String)
+    (captures : ∀ p ∈ output.captures, PathBound scope p) :
+    ∀ a ∈ output.plug #v[.var x], PathBound (x :: scope) a.1 := by
+  intro a member
+  obtain ⟨⟨path, slot⟩, found, rfl⟩ := List.mem_map.mp member
+  apply template_path_bound
+  · intro p capture
+    exact path_weaken (captures p (List.mem_filterMap.mpr ⟨(path, slot), found, capture⟩))
+      (fun _ mem => List.mem_cons_of_mem _ mem)
+  · intro i
+    have zero : i.val = 0 := by omega
+    simp only [zero]
+    exact .var List.mem_cons_self
+
+private theorem captured_output_paths {scope : List String} {T : OwnedDerivation.Context}
+    (bound : ∀ p ∈ (capturedOutput T).captures, PathBound scope p) :
+    ∀ a ∈ T, PathBound scope a.1 :=
+  fun a mem => bound a.1 (List.mem_filterMap.mpr ⟨(.capture a.1, a.2), List.mem_map_of_mem mem, rfl⟩)
+
+theorem instruction_client_typed {imports ret returnL scope T e localCont L returnTy required}
+    (client : InstructionClient imports ret returnL scope T e localCont L returnTy required)
+    (certificates : InstructionCertificates (GF := GF) imports) (E : ExternalCtx)
+    (available : required ⊆ E) (C : ContCtx GF) (env : Environment) (names : env.names.Perm scope)
+    (matching : ContinuationsInterp returnL ret env localCont C returnTy)
+    (pathsBound : ∀ a ∈ T, PathBound scope a.1) :
+    ⊢ typedBody E L C (Context.interp env T) (env.close e) := by
+  induction client generalizing env with
+  | body derivation => exact body_typed_with_locals derivation E available C env names matching pathsBound
+  | @letInstr scope T input rest rhs output x next localCont L returnTy required
+      instr fresh take tail ih =>
+    rw [close_let env _ _ _ (fresh_for_let env names fresh)]
+    iapply type_let E L C (Context.interp env T) (Context.interp env rest) (Context.interp env input)
+      (fun v => output.interp env #v[v]) (.named x) (env.close rhs) (env.close next)
+      (close_for_binder env x names (instruction_client_closed tail))
+      (client_instruction_typed instr certificates E available env names) (extract_inputs_frame_interp E L env take)
+    iintro %v
+    have restBound := inputs_frame_bound take pathsBound
+    have captures := client_instruction_captures instr
+    have context : ∀ a ∈ output.plug #v[.var x] ++ rest, PathBound (x :: scope) a.1 := by
+      intro a mem
+      rcases List.mem_append.mp mem with result | frame
+      · exact template_bind_paths output x captures a result
+      · exact path_weaken (restBound a frame) (fun _ found => List.mem_cons_of_mem _ found)
+    have typed := ih available (env ++ [(x, v)]) (extended_names env x v names)
+      (continuations_extend matching [(x, v)]) context
+    rw [interp_append, result_template_interp output env x v
+      (fun found => fresh (names.mem_iff.mp found))
+      (fun p mem => path_weaken (captures p mem) (fun _ found => names.mem_iff.mpr found)),
+      interp_extend env x v rest scope names restBound, close_extend] at typed
+    exact typed
+  | @seqInstr scope T input rest rhs output next localCont L returnTy required
+      instr take tail ih =>
+    rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?])]
+    have instruction := client_instruction_typed instr certificates E available env names
+    rw [show (fun v => (capturedOutput output).interp (GF := GF) env #v[v]) =
+      (fun _ => Context.interp env output) from funext (captured_output_interp env output)] at instruction
+    iapply type_seq E L C (Context.interp env T) (Context.interp env rest)
+      (Context.interp env input) (Context.interp env output) (env.close rhs) (env.close next)
+      (scope_after env names (instruction_client_closed tail)) instruction (extract_inputs_frame_interp E L env take)
+    have context : ∀ a ∈ output ++ rest, PathBound scope a.1 := by
+      intro a mem
+      rcases List.mem_append.mp mem with result | frame
+      · exact captured_output_paths (client_instruction_captures instr) a result
+      · exact inputs_frame_bound take pathsBound a frame
+    have typed := ih available env names matching context
+    rw [interp_append] at typed
+    exact typed
+
+theorem instruction_main_typed {imports ret e}
+    (derivation : InstructionMainDerivation imports ret e)
+    (certificates : ∀ κ, InstructionCertificates (GF := GF) (imports κ)) :
+    TypedVal (GF := GF) (.recursive .anon [.named ret] e (instruction_client_closed (derivation static))) mainType := by
+  apply typed_val_nullary (A := Unit) (fun _ _ => []) (fun _ => 0) (fun _ => unitOwnership)
+  intro _ κ k
+  have bound : Environment.close [(ret, k)] (.var ret) = k.toExpr := by
+    simp [Environment.close, Expr.subst]
+  exact instruction_client_typed (derivation κ) (certificates κ) [] (by simp)
+    [returnEntry [(κ, [])] k (.owned .unit)] [(ret, k)] (.refl _) (.nil bound) (by simp)
 
 end Interpretation
 
