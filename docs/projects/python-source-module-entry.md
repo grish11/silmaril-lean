@@ -418,11 +418,31 @@ in place before the helper assertion.
 The full unchanged `dict-update.py` completes with stock helpers and
 exception classes in either supplemental placement. Fixed ordinary and
 empty-seeded runs stop at missing `___assertEqual` on line 5. Both fixed
-legacy placements proceed to missing `TypeError` on line 10. Keyword and
-iterable updates remain outside the checked profile. The list of pairs on
-line 2 of `dict-update-iterable.py` is its first cutoff.
+legacy placements proceed to missing `TypeError` on line 10.
 Run the differential with
 `python3.13 -I scripts/check-python-dictionary-update.py --upstream /path/to/pinned/rigorous`.
+
+Bound `update` also accepts checked two-level list and tuple displays.
+The source checker recognizes a nested sequence display and prepares
+its scalar literals and live name reads in display order before invoking
+the saved method. The native update validates each item at its turn.
+Exact inner lists and tuples supply their ordered fields, and an exact
+text item supplies its Unicode code points. A nonsequence scalar raises
+TypeError and a sequence of the wrong length raises ValueError, with
+CPython's zero-based item index. Every completed pair uses the existing
+dictionary insertion and retains its write on a later failure. Ordinary
+and Finite agree on the reached heap and seeded execution retains the
+call result or caught error.
+
+The full unchanged `dict-update-iterable.py` completes with the pinned
+equality helper in either supplemental placement. Ordinary and
+empty-seeded execution stop at missing `___assertEqual` on line 5 after
+all three updates. The two fixed legacy placements also complete the
+equality assertion. The profile covers temporary displays and flat exact
+tuple values. Arbitrary iterators and mapping protocols, keywords, and
+general list or tuple identity and escape remain outside this slice.
+Run the differential with
+`python3.13 -I scripts/check-python-dictionary-update-pairs.py --upstream /path/to/pinned/rigorous`.
 
 The function-aware checker can omit an `if` whose closed guard selects an
 empty arm or an arm of `pass` statements. The otherwise unsupported arm

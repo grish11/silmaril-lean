@@ -183,6 +183,7 @@ def truth (value : Value) (heap : Heap := .empty) : Bool :=
   | .boundMethod _ | .tupleIterator _ | .boundIteratorNext _ | .boundDictionary .. => true
   | .returnedTuple items => !items.isEmpty
   | .exceptionTypeTuple classes => !classes.isEmpty
+  | .updateSequence value => !value.items.isEmpty
   | .tupleObject object => !object.contents.isEmpty
   | .dictionary object => (Core.Closure.Value.dictionary object).truth heap
   | .dictionaryData _ | .linkedInstanceData .. | .tupleIteratorData _ => false
@@ -252,6 +253,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .boundMethod value => some (.boundMethod value)
   | .exceptionClass kind => some (.exceptionClass kind)
   | .exceptionTypeTuple classes => some (.exceptionTypeTuple classes)
+  | .updateSequence value => some (.updateSequence value)
   | .exceptionInstance value => some (.exceptionInstance value)
   | .helper .assertEqual => some .assertEqualHelper
   | .helper .assertIs => some .assertIsHelper
@@ -276,6 +278,7 @@ def seededValue : Core.Closure.Value → Value
   | .text value => .text value
   | .exceptionClass kind => .exceptionClass kind
   | .exceptionTypeTuple classes => .exceptionTypeTuple classes
+  | .updateSequence value => .updateSequence value
   | .exceptionInstance value => .exceptionInstance value
   | .none => .none
   | .function closure => .function closure
@@ -571,7 +574,7 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   match state with
   | .finished heap (.ok (.int _)) | .finished heap (.ok (.bool _)) | .finished heap (.ok .none)
   | .finished heap (.ok (.float64 _)) | .finished heap (.ok (.exceptionClass _))
-  | .finished heap (.ok (.exceptionInstance _)) | .finished heap (.ok (.exceptionTypeTuple _))
+  | .finished heap (.ok (.exceptionInstance _)) | .finished heap (.ok (.exceptionTypeTuple _)) | .finished heap (.ok (.updateSequence _))
   | .finished heap (.ok (.text _)) | .finished heap (.ok (.tuple _)) | .finished heap (.ok (.tupleObject _))
   | .finished heap (.ok (.dictionary _)) | .finished heap (.ok (.dictionaryData _)) | .finished heap (.ok (.linkedInstanceData ..))
   | .finished heap (.ok .stockObjectClass) | .finished heap (.ok (.stockObject _))
@@ -755,9 +758,14 @@ def observeArgumentTuple (space : Namespace) (items : List Core.Closure.GlobalTu
   let some ordinary := values.mapM ordinaryValue? | throw .unsupported
   observeNativeValue (Core.Closure.Value.preparedTuple ordinary)
 
+def observeUpdateSequence (space : Namespace)
+    (value : Core.Module.Dictionary.UpdateSequence Core.Closure.GlobalTupleItem) : Result :=
+  (value.prepare (Core.Module.SeededCall.readTupleItem space) Value.tupleElement? .unsupported).map .updateSequence
+
 def observeArgument (space : Namespace) : Argument → Result × List CallEvent
   | .dictionaryDisplay _ | .dictionaryNot _ | .callDictionary .. => (.error .unsupported, [])
   | .argumentTuple items => (observeArgumentTuple space items, [])
+  | .updateSequence value => (observeUpdateSequence space value, [])
   | .dictionaryMembership negated key receiver => (evalDictionaryMembership space .empty negated key receiver, [])
   | .dictionaryGet test =>
     let event := observeDictionaryGet space .empty test
@@ -864,6 +872,7 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
     let (object, heap) := context.heap.materializeDictionary entries
     (.ok (.dictionary object), [], heap)
   | .argumentTuple items => ((observeArgumentTuple space items).mapError .ofCall, [], context.heap)
+  | .updateSequence value => ((observeUpdateSequence space value).mapError .ofCall, [], context.heap)
   | .dictionaryNot operand =>
     let (result, heap) := observeDictionaryNot space context.heap operand
     (result, [], heap)
@@ -1144,7 +1153,7 @@ def tupleBinding (space : Namespace) : Option Core.Module.TupleDispatch.TypeBind
     | .none => .noneValue
     | .int _ | .bool _ | .float64 _ | .text _ | .returnedTuple _ | .listObject _
     | .tupleObject _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _
-    | .tupleIterator _ | .tupleIteratorData _ | .exceptionTypeTuple _ => .nonCallable
+    | .tupleIterator _ | .tupleIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ => .nonCallable
     | .exceptionClass _ | .helper _ | .builtin _ | .function _ | .boundMethod _ | .boundIteratorNext _ | .boundDictionary .. | .stockObjectClass | .stockTypeClass | .linkedClass _ => .outsideProfile
 
 def tupleLookup (space : Namespace) : TupleChain.Lookup :=

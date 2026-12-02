@@ -16,8 +16,6 @@ STOCK = READS["STOCK"]
 Case = READS["Case"]
 PIN = f'{READS["DIRECTORY"]}/dict-update.py'
 PIN_SHA = "fe4511364bc9290493179e2b3cbb98876eb47694df1833ec593cdf6717e23f3d"
-ITERABLE_PIN = f'{READS["DIRECTORY"]}/dict-update-iterable.py'
-ITERABLE_SHA = "158f150cdc94b0c78e37f9f1ae0a76741e5aba21910c4a53d6fa72c9704e1fc9"
 
 LEAN = READS["LEAN"] + """
 private def updateSeed (placement : Seeded.SeedPlacement) : Namespace :=
@@ -38,7 +36,7 @@ private def entry (key value : Int) : Core.Module.Dictionary.Entry :=
 """
 
 
-def cases(pin, iterable):
+def cases(pin):
     yield Case("unchanged update pin", pin, """
 private def updated : List Core.Module.Dictionary.Entry := [entry 1 1, entry 2 2, entry 3 3]
 
@@ -124,9 +122,6 @@ late = 5
   [("___assertRaises", .error (.raised (.assertionError (.text "did not raise exception"))), none)]
   ["late"] updateSeed
 """)
-    yield Case("iterable update cutoff", "".join(iterable.splitlines(keepends=True)[:2]), """
-#guard match compile pythonSource with | .error _ => true | .ok _ => false
-""")
 
 
 def audit(case, definitions):
@@ -166,8 +161,6 @@ def audit(case, definitions):
             case "normal callback retains merge through assertion":
                 assert type(result) is AssertionError and result.args == (CALLBACK["DIAGNOSTIC"],)
                 assert scope["d"] == {1: 2, 3: 4} and "late" not in scope
-            case "iterable update cutoff":
-                assert result is None and scope["d"] == {1: 100}
 
 
 def main():
@@ -179,8 +172,7 @@ def main():
     assert revision == STOCK["SUITE"]["UPSTREAM_REVISION"]
     pinned_source = STOCK["SUITE"]["pinned_source"]
     pin = pinned_source(args.upstream, PIN, PIN_SHA)
-    iterable = pinned_source(args.upstream, ITERABLE_PIN, ITERABLE_SHA)
-    suite = list(cases(pin, iterable))
+    suite = list(cases(pin))
     definitions = CALLBACK["helpers"](args.upstream)
     for case in suite:
         audit(case, definitions)

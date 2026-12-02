@@ -45,6 +45,37 @@ inductive Argument where
   | literal (value : Atom)
   | global (name : String)
 
+inductive SequenceKind where
+  | list
+  | tuple
+  deriving DecidableEq, Repr
+
+inductive UpdateItem (element : Type) where
+  | element (value : element)
+  | sequence (kind : SequenceKind) (items : List element)
+  deriving DecidableEq, Repr
+
+/-- A prepared stock update operand with at most two display levels. -/
+structure UpdateSequence (element : Type) where
+  kind : SequenceKind
+  items : List (UpdateItem element)
+  deriving DecidableEq, Repr
+
+def UpdateSequence.mapM {m : Type → Type} [Monad m] {α β : Type}
+    (read : α → m β) (value : UpdateSequence α) : m (UpdateSequence β) := do
+  let items ← value.items.mapM fun
+    | .element item => do return .element (← read item)
+    | .sequence kind items => do return .sequence kind (← items.mapM read)
+  return ⟨value.kind, items⟩
+
+/-- Read every operand in display order before checking its represented atom
+profile. Pair shape and length are checked during update, after preparation. -/
+def UpdateSequence.prepare {Item Value Failure : Type} (read : Item → Except Failure Value)
+    (atom? : Value → Option Atom) (unsupported : Failure)
+    (value : UpdateSequence Item) : Except Failure (UpdateSequence Atom) := do
+  let reached ← value.mapM read
+  (reached.mapM atom?).elim (.error unsupported) .ok
+
 def clearAttribute : String := "clear"
 
 def getItemAttribute : String := "__getitem__"

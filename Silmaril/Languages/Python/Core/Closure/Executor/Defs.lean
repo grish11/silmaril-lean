@@ -68,6 +68,7 @@ inductive Operand (layout : Layout) where
   | binaryInt (op : IntegerOp) (left right : Operand layout)
   | tuple (items : List (TupleItem layout))
   | argumentTuple (items : List (TupleItem layout))
+  | updateSequence (value : Core.Module.Dictionary.UpdateSequence (TupleItem layout))
   | textSlice (receiver : Core.Text) (bounds : Core.SliceBounds)
   | closure (code : CodeRef) (select : Fin code.layout.captures → CaptureSlot layout)
 
@@ -236,7 +237,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       match field.select definition with
       | some names => .ok names
       | none => .error (field.unavailable fn.code definition)
-  | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .exceptionInstance _ | .tuple _ | .tupleObject _
+  | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .exceptionInstance _ | .tuple _ | .tupleObject _
   | .tupleIterator _ | .tupleIteratorData _ => .error .nonFunction
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
   | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
@@ -285,6 +286,11 @@ def evalArgumentTupleIn (globals : GlobalLookup) (heap : Heap) (frame : Frame la
     (items : List (TupleItem layout)) : Except Failure Value := do
   let values ← items.mapM (TupleItem.evalIn globals heap frame)
   Value.preparedTuple values
+
+def evalUpdateSequenceIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (value : Core.Module.Dictionary.UpdateSequence (TupleItem layout)) : Except Failure Value :=
+  (value.prepare (TupleItem.evalIn globals heap frame) Value.tupleElement? .unsupportedTupleElement).map
+    .updateSequence
 
 /-- The heap presentations share operand preparation and checked writes. -/
 structure Preparation (H : Type) where
@@ -410,31 +416,68 @@ def clearBoundDictionary {H : Type} (ops : Preparation H) (heap : H)
     | .ok _ reached => .ok .none reached
     | .error failure reached => .error failure reached
 
-/-- Merge the reached source entries into the live receiver. Insertion
-keeps the original representative and position of an equal key. -/
+inductive BoundDictionaryUpdate where
+  | unchanged
+  | merge (change : Class.HeapUpdate)
+  | pairs (items : List (Core.Module.Dictionary.UpdateItem Core.Module.Dictionary.Atom))
+
+/-- Resolve a prepared stock update operand. Dictionary sources use the
+existing ordered merge. Pair sequences validate each item at its turn. -/
 def prepareBoundDictionaryUpdate {Input : Type} (project : Input → Option Value)
     (heap : Heap) (object : Core.Module.Dictionary.Object) (arguments : List Input) :
-    Except Failure (Option Class.HeapUpdate) := do
+    Except Failure BoundDictionaryUpdate := do
   let some target := heap.dictionaryEntries? object | throw .unsupportedDictionaryOperand
   match arguments with
-  | [] => return none
+  | [] => return .unchanged
   | [input] =>
     match project input with
     | some (.dictionary source) =>
       let some entries := heap.dictionaryEntries? source | throw .unsupportedDictionaryOperand
       let updated := entries.foldl (fun current entry => Core.Module.Dictionary.insert entry current) target
-      return some (Class.DictionaryUpdate.heapUpdate (object, updated))
+      return .merge (Class.DictionaryUpdate.heapUpdate (object, updated))
+    | some (.updateSequence sequence) => return .pairs sequence.items
+    | some (.tuple items) | some (.tupleObject ⟨_, items⟩) =>
+      return .pairs (items.map .element)
     | some .none => throw (.defined (Class.typeError "'NoneType' object is not iterable"))
     | _ => throw .unsupportedDictionaryOperand
   | _ => throw (.defined (Class.typeError s!"update expected at most 1 argument, got {arguments.length}"))
+
+def prepareDictionaryPair (heap : Heap) (object : Core.Module.Dictionary.Object) (index : Nat)
+    (item : Core.Module.Dictionary.UpdateItem Core.Module.Dictionary.Atom) :
+    Except Failure Class.HeapUpdate := do
+  let fields ← match item with
+    | .sequence _ items => pure items
+    | .element (.text textValue) => pure (textValue.singletons.map .text)
+    | .element (.scalar _) =>
+      throw (.defined (Class.typeError s!"cannot convert dictionary update sequence element #{index} to a sequence"))
+  let [key, value] := fields |
+    throw (.defined (.raisedInstance (.message .valueError
+      (Core.Text.ofString s!"dictionary update sequence element #{index} has length {fields.length}; 2 is required"))))
+  let some entries := heap.dictionaryEntries? object | throw .unsupportedDictionaryOperand
+  return Class.DictionaryUpdate.heapUpdate (object, Core.Module.Dictionary.insert (key, value) entries)
+
+/-- A later conversion or length failure carries the completed writes. -/
+def updateDictionaryPairs {H : Type} (ops : Preparation H) (object : Core.Module.Dictionary.Object)
+    (index : Nat) (items : List (Core.Module.Dictionary.UpdateItem Core.Module.Dictionary.Atom))
+    (heap : H) : EStateM.Result Failure H Value :=
+  match items with
+  | [] => .ok .none heap
+  | item :: rest =>
+    match prepareDictionaryPair (ops.project heap) object index item with
+    | .error failure => .error failure heap
+    | .ok update =>
+      match applyHeapUpdateWith ops heap update with
+      | .ok _ reached => updateDictionaryPairs ops object (index + 1) rest reached
+      | .error failure reached => .error failure reached
 
 def updateBoundDictionary {H Input : Type} (ops : Preparation H) (heap : H)
     (project : Input → Option Value) (object : Core.Module.Dictionary.Object) (arguments : List Input) :
     EStateM.Result Failure H Value :=
   match prepareBoundDictionaryUpdate project (ops.project heap) object arguments with
   | .error failure => .error failure heap
-  | .ok none => .ok .none heap
-  | .ok (some update) =>
+  | .ok .unchanged => .ok .none heap
+  | .ok (.pairs items) => updateDictionaryPairs ops object 0 items heap
+  | .ok (.merge update) =>
     match applyHeapUpdateWith ops heap update with
     | .ok _ reached => .ok .none reached
     | .error failure reached => .error failure reached
@@ -621,6 +664,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     first.compareScalar second
   | .tuple items => readHeap ops (evalTupleIn globals · frame items)
   | .argumentTuple items => readHeap ops (evalArgumentTupleIn globals · frame items)
+  | .updateSequence value => readHeap ops (evalUpdateSequenceIn globals · frame value)
   | .textSlice receiver bounds => fun heap =>
     withHeap heap ((receiver.slice? bounds).elim (.error (.defined .zeroSliceStep)) (fun result => .ok (.text result)))
   | .closure code select => pure (.function (frame.closure code select))
@@ -992,6 +1036,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
       EvaluatesIn globals frame heap left (.ok lhs afterLeft) →
       EvaluatesIn globals frame afterLeft right (.ok rhs reached) →
       EvaluatesIn globals frame heap (.binaryInt op left right) (withHeap reached (Value.binaryInt op lhs rhs))
+  | updateSequence (heap : Heap) (value : Core.Module.Dictionary.UpdateSequence (TupleItem layout)) :
+      EvaluatesIn globals frame heap (.updateSequence value)
+        (withHeap heap (evalUpdateSequenceIn globals heap frame value))
   | argumentTuple (heap : Heap) (items : List (TupleItem layout)) :
       EvaluatesIn globals frame heap (.argumentTuple items)
         (withHeap heap (evalArgumentTupleIn globals heap frame items))
@@ -1040,6 +1087,8 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
       Rejects table arguments heap (.float64 value) (.call (.defined .notCallable))
   | nonCallableText (value : Core.Text) :
       Rejects table arguments heap (.text value) (.call (.defined .notCallable))
+  | nonCallableUpdateSequence (value : Core.Module.Dictionary.UpdateSequence Core.Module.Dictionary.Atom) :
+      Rejects table arguments heap (.updateSequence value) (.call (.defined .notCallable))
   | nonCallableExceptionTuple (classes : List ExceptionClass) :
       Rejects table arguments heap (.exceptionTypeTuple classes) (.call (.defined .notCallable))
   | nonCallableTuple (items : List Core.Module.TupleDispatch.Element) :

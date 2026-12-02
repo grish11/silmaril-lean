@@ -268,6 +268,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .boundDictionary .. => some "builtin_function_or_method"
   | .assertRaisesHelper _ => some "function"
   | .tuple _ | .tupleObject _ | .exceptionTypeTuple _ => some "tuple"
+  | .updateSequence sequence => some (match sequence.kind with | .list => "list" | .tuple => "tuple")
   | .dictionary _ => some "dict"
   | .stockHasattr | .stockIsinstance | .stockIterator _ => some "builtin_function_or_method"
   | .tupleIterator _ => some "tuple_iterator"

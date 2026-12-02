@@ -44,7 +44,7 @@ theorem dispatch_sound (launched : dispatch table callee arguments heap caller s
   | bool value => simp [dispatch] at launched
   | float64 value => simp [dispatch] at launched
   | text value => simp [dispatch] at launched
-  | exceptionTypeTuple items | tuple items | tupleObject items | dictionary items | dictionaryData items => simp [dispatch] at launched
+  | updateSequence items | exceptionTypeTuple items | tuple items | tupleObject items | dictionary items | dictionaryData items => simp [dispatch] at launched
   | linkedInstanceData _ _ | tupleIterator _ | tupleIteratorData _ => simp [dispatch] at launched
   | exceptionClass kind => simp [dispatch] at launched
   | exceptionInstance value | stockObject value | linkedInstance value | linkedClass value | boundMethod value => simp [dispatch] at launched

@@ -190,6 +190,46 @@ def lowerFlatTupleItems (scope : Scope) : (elements : List Source.Expr) →
     let tail ← lowerFlatTupleItems scope rest
     return ⟨head.val :: tail.val, .cons head.property tail.property⟩
 
+inductive UpdateItemTranslation (scope : Scope) :
+    Source.Expr → Core.Module.Dictionary.UpdateItem Core.Closure.GlobalTupleItem → Prop where
+  | element {source value} (checked : FlatTupleItem scope source value) :
+      UpdateItemTranslation scope source (.element value)
+  | list {source items} (checked : FlatTupleItems scope source items) :
+      UpdateItemTranslation scope (.list_ source) (.sequence .list items)
+  | tuple {source items} (checked : FlatTupleItems scope source items) :
+      UpdateItemTranslation scope (.tuple source) (.sequence .tuple items)
+
+def lowerUpdateItem (scope : Scope) : (source : Source.Expr) →
+    Except Error {value // UpdateItemTranslation scope source value}
+  | .list_ source => do
+    let items ← lowerFlatTupleItems scope source
+    return ⟨.sequence .list items.val, .list items.property⟩
+  | .tuple source => do
+    let items ← lowerFlatTupleItems scope source
+    return ⟨.sequence .tuple items.val, .tuple items.property⟩
+  | source => do
+    let item ← lowerFlatTupleItem scope source
+    return ⟨.element item.val, .element item.property⟩
+
+inductive UpdateItemsTranslation (scope : Scope) :
+    List Source.Expr → List (Core.Module.Dictionary.UpdateItem Core.Closure.GlobalTupleItem) → Prop where
+  | nil : UpdateItemsTranslation scope [] []
+  | cons {source value sources items}
+      (first : UpdateItemTranslation scope source value) (rest : UpdateItemsTranslation scope sources items) :
+      UpdateItemsTranslation scope (source :: sources) (value :: items)
+
+def lowerUpdateItems (scope : Scope) : (source : List Source.Expr) →
+    Except Error {items // UpdateItemsTranslation scope source items}
+  | [] => .ok ⟨[], .nil⟩
+  | item :: rest => do
+    let first ← lowerUpdateItem scope item
+    let tail ← lowerUpdateItems scope rest
+    return ⟨first.val :: tail.val, .cons first.property tail.property⟩
+
+def isSequenceDisplay : Source.Expr → Bool
+  | .list_ _ | .tuple _ => true
+  | _ => false
+
 inductive CallValue (scope : Scope) where
   | scalar (operand : Operand scope)
   | intDivMod (op : Core.Closure.IntDivModOp) (numerator divisor : Int)
@@ -436,6 +476,7 @@ inductive CallArgument (scope : Scope) where
   | value (operand : CallValue scope)
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
+  | updateSequence (value : Core.Module.Dictionary.UpdateSequence Core.Closure.GlobalTupleItem)
   | dictionaryMembership (negated : Bool) (key receiver : CallValue scope)
   | dictionaryNot (operand : DictionaryInput)
   | callDictionary (name : Name) (reference : GlobalReference scope name)
@@ -449,6 +490,10 @@ inductive ArgumentTranslation (scope : Scope) : Source.Expr → CallArgument sco
       ArgumentTranslation scope source (.dictionaryGet test)
   | dictionaryDisplay {source entries} (checked : source.mapM Dictionary.entry? = some entries) :
       ArgumentTranslation scope (.dictionary source) (.dictionaryDisplay entries)
+  | updateList {source items} (checked : UpdateItemsTranslation scope source items) :
+      ArgumentTranslation scope (.list_ source) (.updateSequence ⟨.list, items⟩)
+  | updateTuple {source items} (checked : UpdateItemsTranslation scope source items) :
+      ArgumentTranslation scope (.tuple source) (.updateSequence ⟨.tuple, items⟩)
   | notDictionaryDisplay {source entries} (checked : source.mapM Dictionary.entry? = some entries) :
       ArgumentTranslation scope (.unary .not_ (.dictionary source)) (.dictionaryNot (.display entries))
   | notDictionaryName {name} (reference : GlobalReference scope name) :
@@ -500,6 +545,16 @@ def lowerDictionaryMembership (scope : Scope) (negated : Bool) (key : Source.Exp
 
 def lowerCallArgument (scope : Scope) (receivers : ModuleReceivers) : (source : Source.Expr) →
     Except Error {argument // ArgumentTranslation scope source argument}
+  | .list_ elements => do
+    unless elements.any isSequenceDisplay do throw (.scalar .expressionProfile)
+    let items ← lowerUpdateItems scope elements
+    return ⟨.updateSequence ⟨.list, items.val⟩, .updateList items.property⟩
+  | .tuple elements => do
+    if elements.any isSequenceDisplay then
+      let items ← lowerUpdateItems scope elements
+      return ⟨.updateSequence ⟨.tuple, items.val⟩, .updateTuple items.property⟩
+    let values ← lowerCallValue scope (.tuple elements)
+    return ⟨.value values.val, .value values.property⟩
   | .dictionary entries =>
     match checked : entries.mapM Dictionary.entry? with
     | some display => .ok ⟨.dictionaryDisplay display, .dictionaryDisplay checked⟩
