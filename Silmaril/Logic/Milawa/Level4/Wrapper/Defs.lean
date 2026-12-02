@@ -99,3 +99,10 @@ def check (ctx : Context) : Bool :=
   ctx.hasArity "IF" 3
 
 end Silmaril.Milawa.Level4.Wrapper
+
+namespace Silmaril.Milawa.Level4
+
+abbrev SourceContext := Wrapper.Facts
+abbrev checkContext := Wrapper.check
+
+end Silmaril.Milawa.Level4
