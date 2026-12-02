@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Owned.Defs
+public import Batteries.Data.List.Basic
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Primitive.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.BeginLifetime.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.EndLifetime.Defs
@@ -393,6 +394,21 @@ def LocalTargets.Lookup (K : LocalTargets) (name : String) (entryL : LocalCtx)
 def LocalTargets.Incl (available required : LocalTargets) : Prop :=
   required ⊆ available
 
+/-- An offered caller slot can satisfy the continuation's expected slot
+at the same argument path. Packing unit uses the frozen product equivalence. -/
+inductive ContinuationSlotIncl : Slot → Slot → Prop where
+  | refl (slot : Slot) : ContinuationSlotIncl slot slot
+  | packUnit (ty : Layout) :
+      ContinuationSlotIncl (.whole (.initialized ty))
+        (.whole (.initialized (.product [.unit, ty])))
+
+/-- Every offered contract resolves to an available contract with the same
+name, entry lifetimes and arity. The slot witnesses follow argument order. -/
+def LocalTargets.Consequence (available offered : LocalTargets) : Prop :=
+  ∀ target ∈ offered, ∃ expected : Vector Slot target.arity,
+    available.Lookup target.name target.entryL expected ∧
+    List.Forall₂ ContinuationSlotIncl target.slots.toList expected.toList
+
 /-- Local lifetime context inclusion from
 [appendix §1.4.3](https://plv.mpi-sws.org/rustbelt/popl18/appendix.pdf#page=9).
 A permutation preserves every local entry and its ending obligation. -/
@@ -594,6 +610,11 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
   /-- The continuation-context component of frozen F-consequence. -/
   | contContext {ret returnL returnTy external current localCont required scope T e} (incl : LocalTargets.Incl localCont required)
       (tail : Body ret returnL scope T e required current returnTy external) : Body ret returnL scope T e localCont current returnTy external
+  /-- Frozen consequence with contravariant local continuation inputs. -/
+  | contConsequence {ret returnL returnTy external current localCont offered scope T e}
+      (incl : LocalTargets.Consequence localCont offered)
+      (tail : Body ret returnL scope T e offered current returnTy external) :
+      Body ret returnL scope T e localCont current returnTy external
   /-- Reorder the complete local lifetime context before the body. -/
   | lifetimeContext {ret returnL returnTy external current required localCont scope T e} (incl : LocalLifetimeIncl current required)
       (tail : Body ret returnL scope T e localCont required returnTy external) : Body ret returnL scope T e localCont current returnTy external

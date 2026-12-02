@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Continuation.Consequence.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Thms
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Case.Owned.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Product.Borrow.Defs
@@ -126,6 +127,22 @@ theorem continuation_context_interp {returnTy : FunctionArgument} {returnL : Loc
     (matching : ContinuationsInterp returnL ret env available C returnTy) (incl : available.Incl required) :
     ∃ D : ContCtx GF, ContinuationsInterp returnL ret env required D returnTy ∧ D ⊆ C :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.continuation_context_interp matching incl
+
+/-- Interpret the contravariant slot witnesses on the same argument vector. -/
+theorem continuation_inputs_interp (E : ExternalCtx) (L : LocalCtx) {n : Nat}
+    {offered expected : Vector Slot n} (incl : List.Forall₂ ContinuationSlotIncl offered.toList expected.toList)
+    (args : Vector Value n) :
+    TypeCtxIncl E L (ownedInputs (GF := GF) offered args) (ownedInputs expected args) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.continuation_inputs_interp E L incl args
+
+/-- Lower syntax-only continuation consequence to frozen context implication. -/
+theorem continuation_consequence_interp (E : ExternalCtx) {returnTy : FunctionArgument}
+    {returnL : LocalCtx} {ret : String} {env : Environment}
+    {available offered : LocalTargets} {C : ContCtx GF}
+    (matching : ContinuationsInterp returnL ret env available C returnTy)
+    (incl : LocalTargets.Consequence available offered) :
+    ∃ D : ContCtx GF, ContinuationsInterp returnL ret env offered D returnTy ∧ ContCtxIncl E C D :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.continuation_consequence_interp E matching incl
 
 /-- The semantic weakening in frozen
 [`incl_cctx_incl`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/cont_context.v#L80-84). -/
