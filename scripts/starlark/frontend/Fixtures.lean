@@ -84,7 +84,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     listPopControls frozenListPopControls listPopSimpleSource
     listInsertControls frozenListInsertControls
     listSearchControls frozenListRemoveControls frozenListIndexProducer frozenListIndexSource rangeListIndexSource
-    stringAffixControls stringSearchControls
+    stringAffixControls stringSearchControls stringCountControls
     appendProducerLabel appendProducer appendFrozenConsumer appendIdentitySource appendKeySource
     DictMethodControl FrozenDictControl dictionaryMethodControls frozenDictControls
     dictionaryMethodProducerLabel dictionaryDeepGetSource dictMutationVerb
@@ -571,7 +571,7 @@ public def main (args : List String) : IO Unit := do
         ("accepts", toJson true), ("loader", loaderObservation "publication" "1" "" ""
           [(appendProducerLabel, frozenListIndexProducer)] [appendProducerLabel]
           [("published", toJson [appendProducerLabel])])]]
-  let stringMethods := (stringAffixControls ++ stringSearchControls).toArray.map methodFixture
+  let stringMethods := (stringAffixControls ++ stringSearchControls ++ stringCountControls).toArray.map methodFixture
   let dictionaries := dictionaryMethodControls.toArray.map dictMethodFixture ++
     frozenDictControls.toArray.map frozenDictFixture ++ #[deepDictGetFixture]
   let snapshots := snapshotControls.toArray.map dictMethodFixture ++

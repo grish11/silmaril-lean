@@ -427,11 +427,43 @@ effects. The checked representation continues to admit valid UTF-8 strings,
 with byte windows inspected internally. Discovery, attribute stores, host
 receivers, and bound-method identity and keys remain separate.
 
-`count` is the nearest missing search method. It needs non-overlap
-progression and Go's empty-needle rule, which counts UTF-8 runes plus one
-even when the window cuts a code point. The related `partition` and
-`rpartition` methods also need checked result construction.
-[Pinned find spec][spec-string-find] · [Pinned rfind spec][spec-string-rfind] · [Pinned index spec][spec-string-index] · [Pinned rindex spec][spec-string-rindex] · [Pinned Go search][go-string-search] · [Pinned Go bounds][go-list-index-bounds] · [Pinned Go count][go-string-count]
+[Pinned find spec][spec-string-find] · [Pinned rfind spec][spec-string-rfind] · [Pinned index spec][spec-string-index] · [Pinned rindex spec][spec-string-rindex] · [Pinned Go search][go-string-search] · [Pinned Go bounds][go-list-index-bounds]
+
+## Bound string count
+
+Direct and saved `str.count` calls share the search family's stock preparation
+and byte-window rule. Dispatch checks keywords, positional arity, the string
+needle, and the start and end bounds in that order. Missing and explicit
+`None` bounds select the endpoints. Signed 32-bit integer bounds are
+normalized and clipped against the UTF-8 byte length. The method then
+preserves the full state reached by call preparation.
+
+For a nonempty needle, the scan visits candidates from left to right and
+resumes after the entire match. Each hit skips candidates that overlap it,
+and a miss contributes zero. For an empty needle, the result is the
+number of UTF-8 units in the window plus one. A valid encoded scalar
+contributes one and consumes its full byte width. Each byte that fails to
+start a complete scalar contributes one and advances by one byte. This
+covers a leading continuation fragment and a truncated trailing scalar,
+even when both occur around valid UTF-8 in one window. An empty or reversed
+window gives one for the empty needle.
+
+`byteCounts_iff_byteCount` connects the independent occurrence and UTF-8
+prefix rules to the executable scan and decoder. The existing
+`stringSearches_iff_stringSearchAt` theorem lifts the result through argument
+validation and the shared invocation and source theorems. Counts and
+dispatch errors preserve the reached store, including when a bound operand
+mutates an existing value. A failed operand stops call preparation.
+
+The pinned spec describes counting in a designated substring. It permits
+different string element widths and leaves the tested empty-needle and
+overlap details implicit. The checked controls follow the pinned Go byte
+window and Go's nonoverlapping and rune-count rules. CPython uses code point
+bounds, accepts the tested Boolean and wider integer bounds, and returns
+zero for an empty needle with reversed or past-end bounds. The next family
+is `partition` and `rpartition`. It adds a UTF-8 boundary argument for
+the returned strings and a fresh tuple outcome.
+[Pinned count spec][spec-string-count] · [Pinned Go count][go-string-count] · [Go 1.25.14 count][go-stdlib-string-count] · [Proof headers](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [UTF-8 source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringSearchChecks.lean)
 
 ## Bound dictionary get and clear
 
@@ -733,3 +765,6 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [spec-string-rindex]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7rindex
 [go-string-search]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2375-L2407
 [go-string-count]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1542-L1560
+
+[spec-string-count]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7count
+[go-stdlib-string-count]: https://github.com/golang/go/blob/go1.25.14/src/strings/strings.go#L40-L59

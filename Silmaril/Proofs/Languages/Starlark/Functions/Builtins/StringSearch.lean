@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSearch.Operational.Defs
 import Silmaril.Languages.Starlark.Lists.Thms
 import Init.Data.List.Nat.Range
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch.Count
 
 public section
 
@@ -15,8 +16,7 @@ private theorem byteSearch_run (reverse : Bool) (window needle : ByteArray) :
     ByteSearches reverse window needle (byteSearch reverse window needle) := by
   let count := window.size + 1 - needle.size
   let offset := fun step => if reverse then count - 1 - step else step
-  let candidate := fun (step : Nat) =>
-    (window.extract (offset step) (offset step + needle.size)).data == needle.data
+  let candidate := fun (step : Nat) => byteMatchesAt window needle (offset step)
   change ByteSearches reverse window needle (((List.range count).find? candidate).map offset)
   have fits (i : Nat) : i < count ↔ i + needle.size ≤ window.size := by dsimp [count]; omega
   have valid (step : Nat) (h : step < count) : offset step < count := by
@@ -27,12 +27,8 @@ private theorem byteSearch_run (reverse : Bool) (window needle : ByteArray) :
       (if reverse then offset step < offset other else offset other < offset step) ↔ other < step := by
     cases reverse <;> simp [offset] <;> omega
   have accepts (step : Nat) (h : step < count) :
-      candidate step = true ↔ ByteOccurrence window needle (offset step) := by
-    change ((window.extract _ _).data == needle.data) = true ↔ _
-    rw [beq_iff_eq, ByteOccurrence, and_iff_right ((fits _).mp (valid _ h)),
-      List.prefix_iff_eq_take, ← Array.toList_inj, ByteArray.data_extract, Array.toList_extract,
-      List.extract_eq_take_drop, Nat.add_sub_cancel_left]
-    exact ⟨Eq.symm, Eq.symm⟩
+      candidate step = true ↔ ByteOccurrence window needle (offset step) :=
+    byteMatchesAt_iff ((fits _).mp (valid _ h))
   cases found : (List.range count).find? candidate with
   | none =>
     apply ByteSearches.miss
@@ -97,16 +93,22 @@ private theorem query_eq {kind : StringSearch} {receiver : String} {needle : Val
   | startError start => simp only [stringSearchQuery, bind, Except.bind, bound_eq start]
   | endError start stop =>
     simp only [stringSearchQuery, bind, Except.bind, bound_eq start, bound_eq stop]
-  | hit start stop found =>
-    simp only [stringSearchQuery, bind, Except.bind, bound_eq start, bound_eq stop, byteSearch_eq found]
+  | hit search start stop found =>
+    simp only [stringSearchQuery, bind, Except.bind, bound_eq start, bound_eq stop, ite_eq_right search, byteSearch_eq found]
     rfl
-  | miss start stop found policy =>
-    simp only [stringSearchQuery, bind, Except.bind, bound_eq start, bound_eq stop, byteSearch_eq found,
+  | miss search start stop found policy =>
+    simp only [stringSearchQuery, bind, Except.bind, bound_eq start, bound_eq stop, ite_eq_right search, byteSearch_eq found,
       policy, Bool.false_eq_true, ite_false]
     rfl
-  | absent start stop found policy =>
-    simp only [stringSearchQuery, bind, Except.bind, bound_eq start, bound_eq stop, byteSearch_eq found,
+  | absent search start stop found policy =>
+    simp only [stringSearchQuery, bind, Except.bind, bound_eq start, bound_eq stop, ite_eq_right search, byteSearch_eq found,
       policy, ite_true]
+    rfl
+
+  | counted count start stop ran =>
+    subst kind
+    simp only [stringSearchQuery, bind, Except.bind, bound_eq start, bound_eq stop, ite_true,
+      (byteCounts_iff_byteCount ..).mp ran]
     rfl
 
 private theorem query_run (kind : StringSearch) (receiver : String) (needle : Value)
@@ -126,13 +128,19 @@ private theorem query_run (kind : StringSearch) (receiver : String) (needle : Va
       cases stopAt : stringSearchBound kind false receiver.toUTF8.size stop with
       | error => exact exactQuery _ (.endError (startAt ▸ first) (stopAt ▸ last))
       | ok j =>
-        have checked := byteSearch_run kind.reverse (receiver.toUTF8.extract i j) needle.toUTF8
-        cases searched : byteSearch kind.reverse (receiver.toUTF8.extract i j) needle.toUTF8 with
-        | some => exact exactQuery _ (.hit (startAt ▸ first) (stopAt ▸ last) (searched ▸ checked))
-        | none =>
-          cases policy : kind.requiresMatch with
-          | false => exact exactQuery _ (.miss (startAt ▸ first) (stopAt ▸ last) (searched ▸ checked) policy)
-          | true => exact exactQuery _ (.absent (startAt ▸ first) (stopAt ▸ last) (searched ▸ checked) policy)
+        by_cases countMethod : kind = .count
+        · exact exactQuery _ (.counted countMethod (startAt ▸ first) (stopAt ▸ last)
+            ((byteCounts_iff_byteCount ..).mpr rfl))
+        · have checked := byteSearch_run kind.reverse (receiver.toUTF8.extract i j) needle.toUTF8
+          cases searched : byteSearch kind.reverse (receiver.toUTF8.extract i j) needle.toUTF8 with
+          | some =>
+            exact exactQuery _ (.hit countMethod (startAt ▸ first) (stopAt ▸ last) (searched ▸ checked))
+          | none =>
+            cases policy : kind.requiresMatch with
+            | false =>
+              exact exactQuery _ (.miss countMethod (startAt ▸ first) (stopAt ▸ last) (searched ▸ checked) policy)
+            | true =>
+              exact exactQuery _ (.absent countMethod (startAt ▸ first) (stopAt ▸ last) (searched ▸ checked) policy)
   | _ => exact exactQuery _ (.needleError (by intro _ eq; cases eq))
 
 theorem stringSearches_iff_stringSearchAt (state : State) (kind : StringSearch) (receiver : String)
