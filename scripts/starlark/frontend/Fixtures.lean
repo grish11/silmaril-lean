@@ -41,6 +41,8 @@ import Silmaril.Languages.Starlark.Frontend.Module.DictionarySnapshotChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.DictionarySnapshotChecks
 import Silmaril.Languages.Starlark.Frontend.Module.DictionaryMutationChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.DictionaryMutationChecks
+import Silmaril.Languages.Starlark.Frontend.Module.DictionaryUpdateChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.DictionaryUpdateChecks
 import Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks
 import Silmaril.Languages.Starlark.Frontend.Module.TupleDisplayChecks
@@ -74,6 +76,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     dictionaryMethodProducerLabel dictionaryDeepGetSource dictMutationVerb
     dictMutationControls frozenDictMutationControls emptyPopSource deepPopSource excludedListPopSource
     dictPopItemControls frozenDictPopItemControls frozenEmptyPopItemProducer frozenEmptyPopItemSource deepPopItemSource
+    DictUpdateControl dictUpdateControls frozenDictUpdateControls
     snapshotControls snapshotViewSource snapshotProducerLabel snapshotProducer snapshotFrozenSource
     snapshotSelfProducer snapshotSelfSource
     patternAssignmentControls patternAssignmentSyntax globalPatternControls globalPatternSyntax
@@ -397,6 +400,19 @@ private def frozenDictFixture (control : FrozenDictControl) : Json :=
   Json.mkObj [("name", toJson control.name), ("source", toJson control.source),
     ("accepts", toJson true), ("loader", loader)]
 
+private def dictUpdateFixture (control : DictUpdateControl) : Json :=
+  let (phase, want) := match control.expected with
+    | .ok value => ("publication", toString value)
+    | .error error => ("runtime", error.goMessage)
+  let rows := control.entries.map fun (key, value) =>
+    let shown := match key with | .inl n => toString n | .inr text => (toJson text).compress
+    s!"{shown}: {value}"
+  let target := "{" ++ String.intercalate ", " rows ++ "}"
+  Json.mkObj [("name", toJson control.name), ("source", toJson control.source), ("accepts", toJson true),
+    ("module", Json.mkObj [("phase", toJson phase), ("want", toJson want),
+      ("bindings", Json.mkObj [("target", toJson target), ("alias", toJson target)]),
+      ("events", toJson s!"[{control.effects}]")])]
+
 private def deepDictGetFixture : Json :=
   Json.mkObj [("name", toJson "go-dict-get-deep-candidate"), ("source", toJson dictionaryDeepGetSource),
     ("accepts", toJson true), ("module", Json.mkObj [("phase", toJson "runtime"),
@@ -554,9 +570,10 @@ public def main (args : List String) : IO Unit := do
       Json.mkObj [("name", toJson "go-dict-popitem-deep-candidate"), ("source", toJson deepPopItemSource),
         ("accepts", toJson true), ("module", Json.mkObj [("phase", toJson "runtime"),
           ("want", toJson "comparison exceeded maximum recursion depth")])]]
+  let updates := dictUpdateControls.toArray.map dictUpdateFixture ++ frozenDictUpdateControls.toArray.map frozenDictFixture
   IO.FS.writeFile output
     (Json.arr (entries ++ modules ++ loaders ++ moduleSyntax ++ methods ++ dictionaries ++ snapshots ++ mutations ++
-      popItems ++
+      popItems ++ updates ++
       (headerControls ++ collectorHeaderControls ++ defaultCallHeaderControls ++ kwargsHeaderControls).toArray.map headerFixture ++
       #[branchSpans, listSpans, tupleSpans, headerSpans, requiredOnlySpans, collectorSpans, defaultSpans,
         kwargsSpans, requiredOnly])).compress

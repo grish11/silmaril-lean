@@ -593,6 +593,17 @@ rebinding, spread effects, numeric key replacement, shared children, guards,
 and CPython's last-in selection.
 [Method agreement and divergences](starlark-builtins.md#bound-dictionary-popitem)
 
+### Bound dictionary update
+
+Ordinary UTF-8 source can call or save `.update` on dictionaries and use
+explicit positional and keyword operands or admitted `*` and `**` expansions.
+The method applies positional mapping rows or yielded two-field pairs before
+keywords, using the receiver's reached canonical table. Source controls
+observe the row order, retained operand effects and committed prefixes
+after pair, key and duplicate-keyword errors. The method restores the
+iterator stack on both exits.
+[Method agreement and divergences](starlark-builtins.md#bound-dictionary-update)
+
 ### Calls in return expressions
 
 Module functions use the same suite parser as the standalone scalar frontend.

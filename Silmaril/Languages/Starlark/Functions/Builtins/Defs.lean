@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Languages.Starlark.Functions.Arguments.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.DictionaryUpdate.Defs
 public import Silmaril.Languages.Starlark.Lists.Comparison.Defs
 
 @[expose] public section
@@ -26,7 +26,8 @@ def typeName : Lists.Value → String
 def minArity : Builtin → Nat
   | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
   | .dictGet _ | .dictPop _ | .dictSetDefault _ => 1
-  | .bool | .list | .tuple | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _ => 0
+  | .bool | .list | .tuple | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
+  | .dictUpdate _ => 0
 
 def maxArity : Builtin → Nat
   | .range => 3
@@ -173,13 +174,15 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .dictGet address, key => getAt address key (.scalar .none)
   | .dictPop address, key => popAt address key none
   | .dictSetDefault address, key => setDefaultAt address key (.scalar .none)
+  | .dictUpdate address, source => updateAt address (some source) []
   | id@(.listClear _), _ | id@(.dictClear _), _
   | id@(.dictPopItem _), _ | id@(.dictSnapshot _ _), _ => throw (arityError id 1)
 
-/-- Apply a built-in callable to expanded arguments. All admit only
-positional arguments, and keyword rejection precedes the other checks. -/
+/-- Apply a built-in callable to expanded arguments. Update accepts
+keywords. The other builtins reject them before checking positional arity. -/
 def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
   match id, actual.keywords, actual.positional with
+  | .dictUpdate address, _, _ => updateCall address actual
   | _, (name, _) :: _, _ => throw (.builtinKeyword id name)
   | _, [], [value] => unary id value
   | _, [], [] =>
@@ -190,6 +193,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .listClear address => clearAt address
     | .dictClear address => clearDictAt address
     | .dictPopItem address => popItemAt address
+    | .dictUpdate address => updateAt address none []
     | .dictSnapshot kind address => snapshotAt kind address
     | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
     | .dictGet _ | .dictPop _ | .dictSetDefault _ =>

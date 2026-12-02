@@ -4,6 +4,7 @@ public import Silmaril.Proofs.Languages.Starlark.Functions.Lowering.Atoms
 public import Silmaril.Languages.Starlark.Functions.Expressions.Thms
 public import Silmaril.Languages.Starlark.Functions.Builtins.Thms
 public import Silmaril.Languages.Starlark.Lists.Iteration.Thms
+import Silmaril.Proofs.Languages.Starlark.Functions.Lowering.DictionaryUpdate
 
 public section
 
@@ -207,7 +208,9 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
   obtain ⟨positional, keywords⟩ := actual
   unfold Builtins.invoke
   cases keywords with
-  | cons entry rest => cases entry; exact actionThrow _
+  | cons entry rest =>
+    cases entry
+    cases id <;> first | exact actionThrow _ | exact updateCallAction _ _
   | nil =>
     cases positional with
     | nil =>
@@ -218,6 +221,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | listClear => exact actionBind (editListAction _ _) fun () => actionPure _
       | dictClear => exact actionBind (editAction _ _) fun () => actionPure _
       | dictPopItem => exact popItemAtAction _
+      | dictUpdate => exact updateCallAction _ _
       | dictSnapshot => exact snapshotAtAction _ _
       | _ => exact actionThrow _
     | cons value rest =>
@@ -247,6 +251,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | dictGet => exact getAtAction _ _ _
         | dictPop => exact popAtAction _ _ none
         | dictSetDefault => exact setDefaultAtAction _ _ _
+        | dictUpdate => exact updateCallAction _ _
         | listClear | dictClear | dictPopItem | dictSnapshot => exact actionThrow _
 
 private def transportPlan (bindings : Binding → Option Value) {available : List DeclarationId} :

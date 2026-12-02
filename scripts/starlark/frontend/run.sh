@@ -29,6 +29,7 @@ lake build --wfail +Silmaril.Languages.Starlark.Frontend.Checks \
   +Silmaril.Languages.Starlark.Frontend.Module.DictionaryMethodChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.DictionarySnapshotChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.DictionaryMutationChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.DictionaryUpdateChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.BranchCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.TupleDisplayChecks \
