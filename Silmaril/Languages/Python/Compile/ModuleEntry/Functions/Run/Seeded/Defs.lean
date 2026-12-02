@@ -957,7 +957,7 @@ def invokeArgumentIn (space : Namespace) (context : CallContext) (allowEscaped :
   | .linkedClass definition, _ => invokeOrdinaryValue space context (.linkedClass definition) values
   | .linkedInstance instanceValue, _ => invokeLinkedInstance space context instanceValue values
   | .boundMethod method, _ => invokeOrdinaryValue space context (.boundMethod method) values
-  | _, _ => let (result, heap) := invokeDescriptor context.heap callee values; (.ok result, heap)
+  | _, _ => let (result, heap) := invokeDescriptor context.heap callee values context.frameBuiltins; (.ok result, heap)
 
 def resolveAttribute (space : Namespace) (heap : Heap) (read : Attribute) :
     Except ModuleFailure Value × Heap :=
@@ -1228,7 +1228,7 @@ def invokeNestedTarget (space : Namespace) (context : CallContext)
   | .linkedClass definition, _ => invokeOrdinaryValue space context (.linkedClass definition) values
   | .linkedInstance instanceValue, _ => invokeLinkedInstance space context instanceValue values
   | .boundMethod method, _ => invokeOrdinaryValue space context (.boundMethod method) values
-  | _, _ => let (result, heap) := invokeDescriptor context.heap callee values; (.ok result, heap)
+  | _, _ => let (result, heap) := invokeDescriptor context.heap callee values context.frameBuiltins; (.ok result, heap)
 
 /-- The callee and any earlier argument values have already been resolved.
 Later arguments retain the closure heap reached by the existing executor. -/

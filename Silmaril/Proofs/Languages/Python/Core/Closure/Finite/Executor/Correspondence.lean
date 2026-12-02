@@ -22,7 +22,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor
     callLinkedClass prepareLinkedClass initializerCaller evalClassBaseWith evalClassWith afterClass
     evalMutationWith commitMutationWith afterMutation applyHeapUpdateWith dictionaryWith readDictionaryWith
     linkedHasattrOperands? linkedHasattrWith applyIteratorAction invokeImmediate invokeStockExec invokeStockExecWith stockExecTarget
-    prepareExecNamespace executeStockExecText execNamespaceUpdate checkExecSource ExecNamespace
+    prepareExecNamespace executeStockExecText runExecStatements prepareExecStatement checkExecSource ExecNamespace
     allocateReference applyDictionaryDisplay prepareDictionaryView invokeDictionaryView applyStockSet prepareStockSet invokeStockSet
     allocateFlatList applyFlatList invokeStockList invokeStockDict clearBoundDictionary prepareBoundDictionaryClear updateBoundDictionary prepareBoundDictionaryUpdate updateDictionaryPairs prepareDictionaryPair invokeBoundDictionary settleDictionaryExpectation
     expectDictionaryException checkFlatListReceiver prepareFlatListCall commitFlatListCall
@@ -355,21 +355,36 @@ private theorem invokeStockDict_project (heap : HeapTable) (arguments : List Val
           (allocate_project heap (.dictionaryData entries))
   · rfl
 
+private theorem runExecStatements_project (heap : HeapTable) (object : Core.Module.Dictionary.Object)
+    (builtins : Option Core.Module.Dictionary.Object) (statements : List Core.ExecText.Statement) :
+    Try.mapReached HeapTable.project (runExecStatements preparation object builtins statements heap) =
+      runExecStatements Preparation.ordinary object builtins statements heap.project := by
+  induction statements generalizing heap with
+  | nil => rfl
+  | cons statement rest ih =>
+    have finiteHeap : preparation.project heap = heap.project := rfl
+    have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl
+    simp only [runExecStatements, finiteHeap, ordinaryHeap]
+    cases prepareExecStatement heap.project object builtins statement with
+    | error => rfl
+    | ok update =>
+      cases update with
+      | none => exact ih heap
+      | some update =>
+        simp only []
+        rw [← applyHeapUpdateWith_project]
+        cases applyHeapUpdateWith preparation heap update with
+        | error => rfl
+        | ok _ reached => exact ih reached
+
 private theorem executeStockExecText_project (heap : HeapTable) (object : Core.Module.Dictionary.Object)
     (target : ExecNamespace) (source : Option Value) :
     Try.mapReached HeapTable.project (executeStockExecText preparation heap object target source) =
       executeStockExecText Preparation.ordinary heap.project object target source := by
-  have finiteHeap : preparation.project heap = heap.project := rfl
-  have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl
-  simp only [executeStockExecText, finiteHeap, ordinaryHeap]
-  rcases checkExecSource source with failure | _ | ⟨assignment, rest⟩
-  · rfl
-  · rfl
-  · simp only []
-    generalize Core.ExecText.run _ target.entries (assignment :: rest) = result
-    obtain ⟨missing, entries⟩ := result
-    rw [← applyHeapUpdateWith_project]
-    cases applyHeapUpdateWith preparation heap (execNamespaceUpdate object entries) <;> cases missing <;> rfl
+  cases checked : checkExecSource source with
+  | error => simp [executeStockExecText, checked, Try.mapReached]
+  | ok statements =>
+    simpa only [executeStockExecText, checked] using runExecStatements_project heap object target.builtins statements
 
 theorem invokeStockExecWith_project (heap : HeapTable) (callerBuiltins : Option Core.Module.Dictionary.Object)
     (arguments : List Value) :

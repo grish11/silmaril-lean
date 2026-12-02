@@ -721,9 +721,16 @@ def Heap.namespaceDictionaryEntries? (heap : Heap) (object : Core.Module.Diction
   | some (some (.dictionaryData entries)) => some (entries.map fun (key, value) => (key, .atom value))
   | _ => none
 
-def Value.ofNamespaceValue : Core.Module.Dictionary.NamespaceValue → Value
-  | .atom value => Value.ofTupleElement value
-  | .dictionary object => .dictionary object
+def Heap.readNamespaceValue (heap : Heap) : Core.Module.Dictionary.NamespaceValue → Except Failure Value
+  | .atom value => .ok (Value.ofTupleElement value)
+  | .dictionary object => .ok (.dictionary object)
+  | .linkedClass address =>
+    match heap.lookup ⟨address⟩ with
+    | some (some (.linkedClass definition)) =>
+      if definition.identity.address = address then .ok (.linkedClass definition)
+      else .error .unsupportedClass
+    | _ => .error .unsupportedClass
+  | .buildClass => .error .unsupportedClass
 
 /-- Keep the scalar-only heap representation whenever all values fit it. -/
 def namespaceDictionaryData (entries : List Core.Module.Dictionary.NamespaceEntry) : Value :=

@@ -719,18 +719,18 @@ def readBoundDictionary {Input : Type} (project : Input → Option Value)
   | .get, [] => throw (.defined (Class.typeError "get expected at least 1 argument, got 0"))
   | .get, [key] =>
     let some needle := (project key).bind Value.tupleElement? | throw .unsupportedDictionaryOperand
-    return (Core.Module.Dictionary.namespaceLookup entries needle).elim .none Value.ofNamespaceValue
+    (Core.Module.Dictionary.namespaceLookup entries needle).elim (.ok .none) heap.readNamespaceValue
   | .get, [key, fallback] =>
     let some needle := (project key).bind Value.tupleElement? | throw .unsupportedDictionaryOperand
     let some defaultValue := (project fallback).bind Value.tupleElement? | throw .unsupportedDictionaryOperand
-    return Value.ofNamespaceValue ((Core.Module.Dictionary.namespaceLookup entries needle).getD (.atom defaultValue))
+    heap.readNamespaceValue ((Core.Module.Dictionary.namespaceLookup entries needle).getD (.atom defaultValue))
   | .get, _ =>
     throw (.defined (Class.typeError s!"get expected at most 2 arguments, got {arguments.length}"))
   | .getItem, [key] =>
     let some needle := (project key).bind Value.tupleElement? | throw .unsupportedDictionaryOperand
     let some value := Core.Module.Dictionary.namespaceLookup entries needle |
       throw (.defined (.missingDictionaryKey needle))
-    return Value.ofNamespaceValue value
+    heap.readNamespaceValue value
   | .getItem, _ =>
     throw (.defined (Class.typeError s!"dict.__getitem__() takes exactly one argument ({arguments.length} given)"))
   | .contains, [key] =>
@@ -856,7 +856,6 @@ def stockExecTarget {Input : Type} (heap : Heap) (project : Input → Option Val
 open Core.Module.Dictionary (NamespaceEntry Object)
 
 structure ExecNamespace where
-  entries : List NamespaceEntry
   builtins : Option Object
   insertion : Option Class.HeapUpdate
 
@@ -872,18 +871,18 @@ def prepareExecNamespace (heap : Heap) (callerBuiltins : Option Object)
     (object : Object) : Except Failure ExecNamespace := do
   let some entries := heap.namespaceDictionaryEntries? object | throw .unsupportedDictionaryOperand
   match Core.Module.Dictionary.namespaceLookup entries execBuiltinsKey with
-  | some (.atom .none) => return ⟨entries, none, none⟩
+  | some (.atom .none) => return ⟨none, none⟩
   | some (.dictionary builtins) =>
     let some _ := heap.namespaceDictionaryEntries? builtins | throw .unsupportedPreparedCall
-    return ⟨entries, some builtins, none⟩
+    return ⟨some builtins, none⟩
   | some _ => throw .unsupportedPreparedCall
   | none =>
     let some builtins := callerBuiltins | throw .unsupportedPreparedCall
     let some _ := heap.namespaceDictionaryEntries? builtins | throw .unsupportedPreparedCall
     let injected := entries ++ [(execBuiltinsKey, .dictionary builtins)]
-    return ⟨injected, some builtins, some (execNamespaceUpdate object injected)⟩
+    return ⟨some builtins, some (execNamespaceUpdate object injected)⟩
 
-def checkExecSource : Option Value → Except Failure (List Core.ExecText.Assignment)
+def checkExecSource : Option Value → Except Failure (List Core.ExecText.Statement)
   | some (.text text) => do
     unless text.points.all (fun point => point < 0xd800 || 0xdfff < point) do
       throw .unsupportedPreparedCall
@@ -895,27 +894,72 @@ def checkExecSource : Option Value → Except Failure (List Core.ExecText.Assign
     .error (.defined (Class.typeError "exec() arg 1 must be a string, bytes or code object"))
   | _ => .error .unsupportedPreparedCall
 
+/-- Each statement reads the reached target and its captured fallback.
+Class construction consults the fallback's builder and uses the existing
+native class definition and allocation convention. -/
+def prepareExecStatement (heap : Heap) (object : Object) (builtinObject : Option Object)
+    (statement : Core.ExecText.Statement) : Except Failure (Option Class.HeapUpdate) := do
+  let some entries := heap.namespaceDictionaryEntries? object | throw .unsupportedDictionaryOperand
+  let builtins := (builtinObject.bind heap.namespaceDictionaryEntries?).getD []
+  let builtin := Core.Module.Dictionary.namespaceLookup builtins
+  let lookup (key : Core.Text) :=
+    (Core.Module.Dictionary.namespaceLookup entries (.text key)).orElse (fun _ => builtin (.text key))
+  let readError (name : String) :=
+    if builtinObject.isSome then RuntimeError.nameError name
+    else Class.typeError "'NoneType' object is not subscriptable"
+  let store (name : Core.Text) (value : Core.Module.Dictionary.NamespaceValue) :=
+    execNamespaceUpdate object (Core.Module.Dictionary.insertEntry (.text name, value) entries)
+  match statement with
+  | .assign assignment =>
+    let some value := assignment.read lookup
+      | match assignment.source with
+        | .name name => throw (.defined (readError name))
+        | .integer _ => throw .unsupportedPreparedCall
+    return some (store assignment.target value)
+  | .emptyClass name =>
+    match builtin (Class.attributeKey "__build_class__") with
+    | none =>
+      if builtinObject.isSome then throw (.defined .missingBuildClass)
+      else throw (.defined (readError "__build_class__"))
+    | some .buildClass =>
+      match lookup (Core.Text.ofString "__name__") with
+      | none | some (.atom (.text _)) => pure ()
+      | some _ => throw .unsupportedClass
+      let globals name := (lookup (Core.Text.ofString name)).bind
+        (fun reference => (heap.readNamespaceValue reference).toOption)
+      let frame : Frame ⟨0, 0, 0⟩ := ⟨Fin.elim0, Fin.elim0, Fin.elim0⟩
+      let definition ← Class.build globals heap frame name none []
+      let update := store (Core.Text.ofString name) (.linkedClass definition.identity.address)
+      return some { update with append := some (.linkedClass definition) }
+    | some (.atom value) =>
+      let some typeName := Class.valueTypeName heap (Value.ofTupleElement value)
+        | throw .unsupportedClass
+      throw (.defined (Class.typeError s!"'{typeName}' object is not callable"))
+    | some (.dictionary _) => throw (.defined (Class.typeError "'dict' object is not callable"))
+    | some (.linkedClass _) => throw .unsupportedClass
+  | .assertModule name expected =>
+    let some reference := lookup (Core.Text.ofString name) | throw (.defined (readError name))
+    let .linkedClass definition ← heap.readNamespaceValue reference | throw .unsupportedClass
+    unless definition.moduleName == expected do throw (.defined .assertionError)
+    return none
+
+def runExecStatements {H : Type} (ops : Preparation H) (object : Object) (builtins : Option Object) :
+    List Core.ExecText.Statement → H → EStateM.Result Failure H Value
+  | [], heap => .ok .none heap
+  | statement :: rest, heap =>
+    match prepareExecStatement (ops.project heap) object builtins statement with
+    | .error failure => .error failure heap
+    | .ok none => runExecStatements ops object builtins rest heap
+    | .ok (some update) =>
+      match applyHeapUpdateWith ops heap update with
+      | .error failure reached => .error failure reached
+      | .ok _ reached => runExecStatements ops object builtins rest reached
+
 def executeStockExecText {H : Type} (ops : Preparation H) (heap : H)
     (object : Object) (target : ExecNamespace) (source : Option Value) : EStateM.Result Failure H Value :=
   match checkExecSource source with
   | .error failure => .error failure heap
-  | .ok [] => .ok .none heap
-  | .ok (assignment :: rest) =>
-    -- The suite has no callbacks and only writes to the target. When the
-    -- builtin dictionary aliases the target, the locals lookup sees every
-    -- such write first and a miss cannot have been present before the writes.
-    let builtins := (target.builtins.bind (ops.project heap).namespaceDictionaryEntries?).getD []
-    let (missing, entries) :=
-      Core.ExecText.run (Core.Module.Dictionary.namespaceLookup builtins) target.entries (assignment :: rest)
-    match applyHeapUpdateWith ops heap (execNamespaceUpdate object entries) with
-    | .error failure reached => .error failure reached
-    | .ok _ reached =>
-      match missing with
-      | none => .ok .none reached
-      | some name =>
-        let error := if target.builtins.isSome then RuntimeError.nameError name
-          else Class.typeError "'NoneType' object is not subscriptable"
-        .error (.defined error) reached
+  | .ok statements => runExecStatements ops object target.builtins statements heap
 
 /-- The frame supplies a captured builtins identity independently of its
 mutable globals. Publish a required insertion before inspecting the source,
