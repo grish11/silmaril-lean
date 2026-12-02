@@ -79,6 +79,20 @@ theorem Types.interp_subst (tys : Types Γ n) (σ : Substitution Γ Δ) (env : E
     (tys.subst σ).interp env = tys.interp (σ.environment env) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.types_interp_subst tys σ env
 
+/-- Reindex the outer types and lifetimes while keeping the nearest
+recursive binder. The equality includes the metadata used by `FP_wf`. -/
+theorem recursiveBodyAt_subst (body : ParametricRecursiveBody (LftTerm Γ) n)
+    (parameters : Types Γ n) (σ : Substitution Γ Δ) (env : Env GF (.type :: Δ)) :
+    recursiveBodyAt (body.mapLifetime (Atom.replace σ)) (parameters.subst σ) env =
+      recursiveBodyAt body parameters (Substitution.environment (σ.lift .type) env) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.recursive_body_at_subst body parameters σ env
+
+theorem recursiveBodyAt_rename (body : ParametricRecursiveBody (LftTerm Γ) n)
+    (parameters : Types Γ n) (ρ : Renaming Γ Δ) (env : Env GF (.type :: Δ)) :
+    recursiveBodyAt (body.mapLifetime (Atom.rename ρ)) (parameters.rename ρ) env =
+      recursiveBodyAt body parameters (Renaming.environment (ρ.lift .type) env) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.recursive_body_at_rename body parameters ρ env
+
 theorem Path.interp_subst (path : Path Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
     (path.subst σ).interp env = path.interp (σ.environment env) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.path_interp_subst path σ env

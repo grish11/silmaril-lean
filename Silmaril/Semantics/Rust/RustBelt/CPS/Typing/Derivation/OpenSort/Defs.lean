@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.RecursiveType.Thms
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.RecursiveType.Parametric.Thms
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Function.Packed.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Uninit.Thms
 
@@ -103,6 +103,9 @@ mutual
     | function {Γ : List VarSort} {n : Nat} (binders : Nat) (args : Types (lfts Γ binders) n)
         (result : Ty (lfts Γ binders)) (declared : Edges (.lft :: lfts Γ binders)) : Ty Γ
     | recursiveData {Γ : List VarSort} (body : RecursiveBody (LftTerm Γ)) (guard : body.Guarded) : Ty Γ
+    | recursiveOpen {Γ : List VarSort} {arity : Nat}
+        (body : ParametricRecursiveBody (LftTerm Γ) arity) (guard : body.Guarded)
+        (parameters : Types Γ arity) : Ty Γ
 
   inductive Types : List VarSort → Nat → Type where
     | nil {Γ : List VarSort} : Types Γ 0
@@ -135,6 +138,13 @@ def Env.resolveLft (env : Env GF Γ) (κ : LftTerm Γ) : Lft := κ.interp env.lo
 data fixed point. The reserved self occurrence is preserved by mapLifetime. -/
 noncomputable def recursiveMeaning (body : RecursiveBody Lft) (guard : body.Guarded) :
     TypeMeaning GF := ⟨body.fixed guard, body.fixedRequirements⟩
+
+/-- The selected outer types and their metadata are fixed for both the
+semantic fixed point and the two passes of its well-formedness witness. -/
+noncomputable def recursiveOpenMeaning {arity : Nat} (body : ParametricRecursiveBody Lft arity)
+    (guard : body.Guarded) (parameters : Vector (TypeMeaning GF) arity) : TypeMeaning GF :=
+  ⟨body.fixed guard (fun i => (parameters.get i).ty),
+    body.fixedRequirements (fun i => (parameters.get i).requirements)⟩
 
 mutual
   noncomputable def Ty.interp {Γ : List VarSort} (ty : Ty Γ) (env : Env GF Γ) : TypeMeaning GF :=
@@ -170,12 +180,29 @@ mutual
           (args.interp extended) (result.interp extended)))
     | .recursiveData body guard =>
       recursiveMeaning (body.mapLifetime env.resolveLft) (RecursiveBody.mapLifetime_guarded _ guard)
+    | .recursiveOpen body guard parameters =>
+      recursiveOpenMeaning (body.mapLifetime env.resolveLft)
+        (ParametricRecursiveBody.mapLifetime_guarded _ guard) (parameters.interp env)
 
   noncomputable def Types.interp {Γ : List VarSort} {n : Nat} (types : Types Γ n) (env : Env GF Γ) : Vector (TypeMeaning GF) n :=
     match types with
     | .nil => #v[]
     | .cons ty rest => (#v[ty.interp env] ++ rest.interp env).cast (Nat.add_comm 1 _)
 end
+
+noncomputable def recursiveBodyMeaning {arity : Nat} (body : ParametricRecursiveBody Lft arity)
+    (parameters : Vector (TypeMeaning GF) arity) (self : TypeMeaning GF) : TypeMeaning GF :=
+  ⟨ParametricRecursiveBody.interp (fun i => (parameters.get i).ty) self.ty body,
+    body.requirements (fun i => (parameters.get i).requirements) self.requirements⟩
+
+/-- Interpret a body under an explicit nearest type slot for recursive
+self. Its parameter types and lifetime atoms use the surrounding environment. -/
+noncomputable def recursiveBodyAt {arity : Nat} (body : ParametricRecursiveBody (LftTerm Γ) arity)
+    (parameters : Types Γ arity) (env : Env GF (.type :: Γ)) : TypeMeaning GF :=
+  let ambient : Env GF Γ := ⟨fun i => env.lookup (.there i)⟩
+  let selected := parameters.interp ambient
+  let self := env.lookup (.here (s := .type))
+  recursiveBodyMeaning (body.mapLifetime ambient.resolveLft) selected self
 
 /-- Hasty and blocked entries retain the frozen path and ownership interpretation. -/
 inductive Resource (Γ : List VarSort) where

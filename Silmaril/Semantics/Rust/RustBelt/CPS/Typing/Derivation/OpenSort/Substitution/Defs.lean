@@ -53,6 +53,9 @@ mutual
         (declared.replace (fun i => .var (lifted.lift .lft i)))
     | .recursiveData body guard =>
       .recursiveData (body.mapLifetime (Atom.rename ρ)) (RecursiveBody.mapLifetime_guarded _ guard)
+    | .recursiveOpen body guard parameters =>
+      .recursiveOpen (body.mapLifetime (Atom.rename ρ)) (ParametricRecursiveBody.mapLifetime_guarded _ guard)
+        (parameters.rename ρ)
 
   def Types.rename {Γ Δ : List VarSort} {n : Nat} (ρ : Renaming Γ Δ) (types : Types Γ n) : Types Δ n :=
     match types with
@@ -114,6 +117,9 @@ mutual
       .function k (args.subst lifted) (result.subst lifted) (declared.replace (lifted.lift .lft))
     | .recursiveData body guard =>
       .recursiveData (body.mapLifetime (Atom.replace σ)) (RecursiveBody.mapLifetime_guarded _ guard)
+    | .recursiveOpen body guard parameters =>
+      .recursiveOpen (body.mapLifetime (Atom.replace σ)) (ParametricRecursiveBody.mapLifetime_guarded _ guard)
+        (parameters.subst σ)
 
   def Types.subst {Γ Δ : List VarSort} {n : Nat} (σ : Substitution Γ Δ) (types : Types Γ n) : Types Δ n :=
     match types with
