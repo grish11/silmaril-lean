@@ -52,8 +52,8 @@ block 2 and stores that returned pointer there. The checked physical
 runs and the footprint rule give the Iris heap clause at this two-byte
 endpoint. The writer byte remains public outside the allocation
 footprint, and the new pointer byte uses the original persistent public
-tag fragment. This extension transports the heap clause. The allocation
-update for the rest of the composite is a separate obligation.
+tag fragment. The heap-clause result remains available as a projection
+of the [composite allocation restoration](pldi25-example18-public-allocation.md).
 
 ## Frozen anchors and remaining scope
 
