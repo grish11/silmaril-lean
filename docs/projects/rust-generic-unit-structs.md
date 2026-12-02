@@ -21,7 +21,7 @@ is unchanged; exhaustive `Item` matches must add the new case. Existing
 use the same dispatch, including nested inline modules. There is no new
 standalone entry or new fuel counter: module descent and header list budgets
 are unchanged. The existing function-only facades remain unchanged, as do
-function-local items, generic tuples, and generic unions. After a written
+function-local items and generic tuples. After a written
 header, an invalid terminator now reports that either field braces or `;`
 was expected at the same sibling or EOF span.
 

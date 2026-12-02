@@ -173,16 +173,25 @@ private def parseEnum (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTr
     return (item, rest)
   | _ => throw (expectedItemSyntax eofByte rest "enum variant braces")
 
+/-- Named-field prefix shared by both union carriers. `eofByte` is the end
+of the field list, not the EOF of the enclosing item list. -/
+public def parseUnionFieldPrefix (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (Decorated StructField × List TokenTree) :=
+  parseNamedField "union fields" eofByte trees
+
 private def parseUnion (eofByte : Nat) (keywordSpan : Span) (name : Ident)
-    (trees : List TokenTree) : Except Diagnostic (UnionItem × List TokenTree) := do
-  match trees with
-  | .group .brace openSpan closeSpan children :: rest =>
-    let fields ← parseGroupList (parseNamedField "union fields") closeSpan children
-    return (⟨⟨keywordSpan.startByte, closeSpan.endByte⟩, keywordSpan, name,
-      openSpan, closeSpan, fields⟩, rest)
-  | .leaf span (.punct '<' _) :: _ | .leaf span (.word "where") :: _ =>
-    throw ⟨.parse, .unsupported, span, none, "union generics and where clauses are outside this fragment"⟩
-  | _ => throw (expectedItemSyntax eofByte trees "union field braces")
+    (trees : List TokenTree) : Except Diagnostic (Item × List TokenTree) := do
+  let (generics, rest) ← parseGenericParamsPrefix eofByte trees
+  let (whereClause, rest) ← parseWhereClausePrefix eofByte rest
+  let .group .brace openSpan closeSpan children :: suffix := rest
+    | throw (expectedItemSyntax eofByte rest "union field braces")
+  let fields ← parseGroupList parseUnionFieldPrefix closeSpan children
+  let span : Span := ⟨keywordSpan.startByte, closeSpan.endByte⟩
+  let item := if generics.isSome || whereClause.isSome then
+    Item.genericUnionItem ⟨span, keywordSpan, name, generics, whereClause, openSpan, closeSpan, fields⟩
+  else
+    Item.unionItem ⟨span, keywordSpan, name, openSpan, closeSpan, fields⟩
+  return (item, suffix)
 
 private def parseUseAlias (eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (Option UseAlias × List TokenTree) := do
@@ -439,8 +448,7 @@ private def parseItemBody (eofByte : Nat)
     -- Rust 1.85 commits to a union only after the unraw keyword and an identifier.
     if let .leaf span (.word "union") :: afterKeyword := trees then
       if let .ok (name, afterName) := parseIdentPrefix eofByte afterKeyword then
-        let (item, rest) ← parseUnion eofByte span name afterName
-        return (.unionItem item, rest)
+        return ← parseUnion eofByte span name afterName
     (parseMacroItem eofByte visibility trees).map fun (item, rest) => (.macroItem item, rest)
   | _ => .error (expectedItemSyntax eofByte trees
       "fn, struct, use, enum, union, mod, impl, trait, unsafe extern block, macro invocation, or macro_rules definition")

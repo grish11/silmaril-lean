@@ -210,7 +210,7 @@ example : issue "struct S<T>> {}" =
 example : (parseItemFile "struct S<T> {};").isOk = false := by cbv
 
 -- Unsupported or malformed forms must not enter the generic unit branch.
-example : ["struct S<T>(T);", "struct U<const N: usize>(u8) where u8: Copy;", "union U<T> { f: T }",
+example : ["struct S<T>(T);", "struct U<const N: usize>(u8) where u8: Copy;",
     "fn f() { struct U<const N: usize>; }", "struct W where u8: Copy <const N: usize>;",
     "struct U<const N: usize> where u8: Copy", "mod m { struct U<const N: usize> }", "r#struct U<>;",
     "fn f<T: Tr>() {}", "fn f<T>() where T: Tr {}",
