@@ -83,14 +83,29 @@ inductive Pending (allowed : Sparse.Place → Prop) (scalarRel : ScalarRel) (res
   | body {eT eS : Source.Expr} : Body allowed scalarRel resultRel eT eS →
       Pending allowed scalarRel resultRel eT eS
 
-/-- After a callee step the slot either stays under its two anonymous lets
-or resumes the continuations with related return evidence. -/
-inductive CallNext (allowed : Sparse.Place → Prop) (scalarRel : ScalarRel) (resultRel : ResultRel)
+/-- The selected call carries its actual two lookups and a certificate
+for the bodies after substituting the supplied arguments. A residual
+body needs only its structural certificate. -/
+inductive Installed (target source : Program) (allowed : Sparse.Place → Prop) (scalarRel : ScalarRel)
+    (resultRel : ResultRel) : Source.Expr → Source.Expr → Prop where
+  | call {name : String} {argT argS : Source.Result} {fnT fnS : Function} :
+      resultRel argT argS → target name = some fnT → source name = some fnS →
+      Body allowed scalarRel resultRel (fnT.apply argT) (fnS.apply argS) →
+      Installed target source allowed scalarRel resultRel (OpenCall.callExpr name argT) (OpenCall.callExpr name argS)
+  | body {eT eS : Source.Expr} : Body allowed scalarRel resultRel eT eS →
+      Installed target source allowed scalarRel resultRel eT eS
+
+/-- A selected callee either stays under the lets or resumes both
+continuations with related return evidence. -/
+inductive CallNextUsing (pending : Source.Expr → Source.Expr → Prop) (resultRel : ResultRel)
     (restT restS : Source.Expr) : Thread → Thread → Prop where
-  | pending {eT eS : Source.Expr} : Pending allowed scalarRel resultRel eT eS →
-      CallNext allowed scalarRel resultRel restT restS (.inl (seq eT restT)) (.inl (seq eS restS))
+  | pending {eT eS : Source.Expr} : pending eT eS →
+      CallNextUsing pending resultRel restT restS (.inl (seq eT restT)) (.inl (seq eS restS))
   | resumed {rt rs : Source.Result} : resultRel rt rs →
-      CallNext allowed scalarRel resultRel restT restS (asThread restT) (asThread restS)
+      CallNextUsing pending resultRel restT restS (asThread restT) (asThread restS)
+
+abbrev CallNext (allowed : Sparse.Place → Prop) (scalarRel : ScalarRel) (resultRel : ResultRel) :=
+  CallNextUsing (Pending allowed scalarRel resultRel) resultRel
 
 /-- For closed runs the resumed expressions are themselves admitted bodies. -/
 inductive ThreadRel (allowed : Sparse.Place → Prop) (scalarRel : ScalarRel) (resultRel : ResultRel) :

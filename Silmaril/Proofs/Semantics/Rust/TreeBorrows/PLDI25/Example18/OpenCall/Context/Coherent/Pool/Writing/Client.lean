@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Writing.Thms
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.EmptyMain.Defs
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.EmptyMain.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Thms
@@ -38,17 +39,17 @@ open Entry.Allocation (withCell)
 open Entry.Interleaved.FinitePools.Readers
 open Concurrent (PoolStep PoolSteps FairDiverges)
 
-def place : Sparse.Place := Allocation.cell EmptyMain.prepared 2
-def old : Sparse.Scalar := .integer 7
-def new : Sparse.Scalar := .integer 23
+@[expose] def place : Sparse.Place := Allocation.cell EmptyMain.prepared 2
+@[expose] def old : Sparse.Scalar := .integer 7
+@[expose] def new : Sparse.Scalar := .integer 23
 def table : Program := Loop.install (fun _ => some ⟨"unused", .val []⟩) place new
 
-private def prepared : Sparse.State := withCell EmptyMain.prepared 2 old
+@[expose] def prepared : Sparse.State := withCell EmptyMain.prepared 2 old
 def model (b : Block) : Model :=
   Scheduled.model table table EmptyMain.noWrites Eq Eq EmptyMain.view EmptyMain.owners
     prepared EmptyMain.referent.location EmptyMain.referent.tag b (.val []) (.val []) (.val []) (.val [])
 
-private theorem fresh_peer : Allocation.FreshBlock EmptyMain.prepared.heap 2 := by
+theorem fresh_peer : Allocation.FreshBlock EmptyMain.prepared.heap 2 := by
   constructor
   · intro ⟨b, off⟩ atLoc
     by_cases atRoot : (b, off) = (1, 0)
@@ -57,7 +58,7 @@ private theorem fresh_peer : Allocation.FreshBlock EmptyMain.prepared.heap 2 := 
     · simp [EmptyMain.prepared, withCell, atRoot, Sparse.empty] at atLoc
   · exact .inr ⟨(1, 0), rfl, rfl⟩
 
-private theorem prepared_permit : StablePermit place prepared := by
+theorem prepared_permit : StablePermit place prepared := by
   refine ⟨⟨rfl, ⟨old, rfl⟩, ⟨[Allocation.root 1], rfl, ?_⟩⟩, ?_⟩
   · simp [place, EmptyMain.prepared, withCell, Sparse.empty, Allocation.cell,
       ProtectedWrite.write, ProtectedWrite.writeItem, ProtectedWrite.writeAt,
@@ -72,7 +73,7 @@ private theorem prepared_permit : StablePermit place prepared := by
     obtain rfl := List.mem_singleton.mp member
     rfl
 
-private theorem prepared_related : StateRel Eq EmptyMain.view EmptyMain.owners prepared prepared := by
+theorem prepared_related : StateRel Eq EmptyMain.view EmptyMain.owners prepared prepared := by
   refine ⟨fun _ => rfl, ?_, rfl, rfl, rfl, fun _ _ => .inl (fun v hv => ⟨v, hv, rfl⟩), ?_, ?_⟩
   · intro b
     by_cases second : b = 2

@@ -7,7 +7,7 @@ import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Cont
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Writing
 
-open PhaseScheduler (Model Phase CleanupPhase)
+open PhaseScheduler (Model PhaseUsing CleanupPhase)
 open PhaseScheduler.Peer (Separate StablePermit)
 open Entry.Interleaved.FinitePools.Readers
 open Concurrent (PoolSteps PoolSafe FairDiverges)
@@ -22,10 +22,10 @@ theorem overwrite_permit {s : Sparse.State} (permit : StablePermit p s) (value :
 
 /-- A paired disjoint public write transports the Reserved and Active
 frames, in-flight activation and the later publication and exit phases. -/
-theorem phase_frame (sep : Separate m p) (values : m.scalarRel v w)
+theorem phase_frame {pending : Source.Expr → Source.Expr → Prop} (sep : Separate m p) (values : m.scalarRel v w)
     {a b : Thread} {t s t' s' : Sparse.State} (held : Permits p t s)
-    (phase : Phase m (a, t) (b, s)) (effect : Effect p v w t s t' s') :
-    Phase m (a, t') (b, s') :=
+    (phase : PhaseUsing m pending (a, t) (b, s)) (effect : Effect p v w t s t' s') :
+    PhaseUsing m pending (a, t') (b, s') :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Writing.phase_frame
     sep values held phase effect
 

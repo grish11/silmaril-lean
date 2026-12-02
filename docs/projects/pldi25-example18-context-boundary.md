@@ -629,19 +629,54 @@ continuation.
 [Statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Writing/Thms.lean)
 [Checked client](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Writing/Checks.lean)
 
-The universal result starts after `g`. The earlier selections in the
-client construct a concrete cursor with the writer parked at dispatch.
-Starting that universal result before `f` requires a coherent
-caller-step and peer-frame proof using the two actual local call lookup
-contracts, each stable under the peer effect, and a frame-preserving
-literal-entry lift to those contracts. The global
-`PhaseScheduler.RelatedPrograms` certificate quantifies over the
-entire source table, including the recursive peer whose body is
-outside `Callee.Body`. The scoped `Whole.CallTables` contract covers
-the call sites but needs an effect-annotated, successor-closed lift
-for this pool. Arbitrary interference, spawning, general syntactic
-contexts and empty-main adequacy for arbitrary well-formed tables
-with the frozen observation relation remain open.
+## Literal InitCall with the physical cyclic writer
+
+`Coherent.Pool.Writing.Literal.literal_adequacy` supplies the full
+fixed-pool result before either literal `InitCall` is selected. The
+entry construction uses related well-formed physical states with a
+public incoming referent backed by a singleton root on each side.
+It derives the fresh block, the twelve bounded entry reductions and
+Reserved ownership from the physical state. Allocator freshness
+separates the writer from the new private pointer block. The initial
+public byte and separation from the referent keep the writer public
+under the extended view and call map. An unselected caller retains
+both remaining prefixes and the framed Reserved endpoint across the
+actual write. A selected caller inverts its actual entry reduction
+and retains the writer's byte and exact tree.
+
+The caller uses `Whole.CallTables` only at the installed `f` and `g`.
+`Callee.Installed` resolves each lookup at the supplied related
+arguments. Its state-independent syntax certificate covers literal
+results, administrative lets on either side, and authorized paired
+one-byte stores. `Callee.installed_step_effect` checks each actual
+target reduction and a finite physical source match, preserving the
+caller frame and the residual certificate until the continuations
+resume. The effect is identity or a paired permitted overwrite.
+`phase_frame` transports the same residual through the writer's
+overwrite using the allocated domains, unchanged sparse trees and
+call set, and a related public byte. Callee stores are block-disjoint
+from the protected referent and the cyclic writer. The caller effect
+therefore retains the exact writer byte and tree at each selection.
+Only an unmatched callee selection requires a decrease in the target
+syntax rank. The existing fixed-pool compatibility and scheduler
+proofs yield target safety, matching return values and fair-divergence
+transfer in the actual shared pools. The certificates supply progress
+directly.
+
+The client installs two different Example 18 tables with opposite
+administrative asymmetries at `f` and `g`. Both actual pools select
+InitCall, the writer's dispatch and its store, changing byte `(2, 0)`
+from `7` to `23` before allocation and activation. It uses target
+safety from the general theorem to select the caller again.
+[Statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Writing/Literal/Thms.lean)
+[Checked client](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Writing/Literal/Checks.lean)
+
+The theorem is for two fixed no-fork slots, a singleton incoming
+root and one cyclic disjoint writer. It starts with the referent and
+peer byte already allocated. Transport for arbitrary interference,
+dynamic spawning at this coherent boundary, and the logical
+interpretation of arbitrary installed bodies and syntactic contexts
+remain open.
 
 ## Frozen anchors
 
