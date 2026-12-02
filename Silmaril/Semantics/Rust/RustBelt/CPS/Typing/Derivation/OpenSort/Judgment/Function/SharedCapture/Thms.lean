@@ -21,6 +21,14 @@ theorem capture_transport (env : Env GF Scope) (source receiver : NaInvPoolName)
     typeCtx source (resources.interp env) ⊢ typeCtx receiver (resources.interp env) :=
   captures.send env source receiver
 
+/-- The reading closure uses the one-cell shared read rule at its captured
+type, with Copy and width checked for each valuation. -/
+theorem read_body_with_copy (payload : Ty Scope)
+    (single : ∀ env : Env GF Scope, (payload.interp env).ty.size = 1)
+    (copy : ∀ env : Env GF Scope, PackedCopy (payload.interp env).ty) :
+    closure.BodyValid signature [] (resourcesFor payload) GF :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.SharedCaptureExample.read_body_with_copy payload single copy
+
 theorem read_body : closure.BodyValid signature [] resources GF :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.SharedCaptureExample.read_body
 
@@ -47,9 +55,7 @@ theorem copy_open_reference : HasTrait [] .copy (.shared loan outer) := .sharedC
 
 /-- The inner reference is Copy, while its own Sync would require Sync
 of the free type. The outer reference therefore has no capture witness. -/
-theorem copy_reference_insufficient : ¬ CaptureTy Scope (.shared loan (.shared loan outer)) := by
-  intro witness
-  cases witness with
-  | shared sync => cases sync with | sharedSync base => cases base with | var member => nomatch member
+theorem copy_reference_insufficient : ¬ CaptureTy Scope (.shared loan (.shared loan outer)) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.SharedCaptureExample.copy_reference_insufficient
 
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.SharedCaptureExample
