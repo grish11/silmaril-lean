@@ -67,6 +67,33 @@ mutual
     | ty :: rest => ty.width + totalWidth rest
 end
 
+/-- The finite source type fragment. A layout embeds the existing scalar
+and aggregate grammar. The other constructors allow pointers inside their
+pointees, fields and variants at any finite depth. -/
+inductive CoreType where
+  | layout (ty : Layout)
+  | owned (allocation : Nat) (pointee : CoreType)
+  | unique (lifetime : Lft) (pointee : CoreType)
+  | shared (lifetime : Lft) (pointee : CoreType)
+  | product (fields : List CoreType)
+  | sum (variants : List CoreType)
+
+mutual
+  def CoreType.width : CoreType → Nat
+    | .layout ty => ty.width
+    | .owned .. | .unique .. | .shared .. => 1
+    | .product fields => CoreType.totalWidth fields
+    | .sum variants => 1 + CoreType.maxWidth variants
+
+  def CoreType.totalWidth : List CoreType → Nat
+    | [] => 0
+    | ty :: rest => ty.width + CoreType.totalWidth rest
+
+  def CoreType.maxWidth : List CoreType → Nat
+    | [] => 0
+    | ty :: rest => max ty.width (CoreType.maxWidth rest)
+end
+
 /-- Arithmetic returns an integer, and signed comparison returns a Boolean. -/
 def intOpLayout : IntOp → Layout
   | .plus | .minus => .integer
@@ -117,6 +144,7 @@ abbrev FunctionScheme.forLifetimes {n : Nat} := @SignatureScheme.forLifetimes n 
 inductive Contents where
   | uninit (width : Nat)
   | initialized (layout : Layout)
+  | typed (ty : CoreType)
   | ownedPointer (allocation : Nat) (pointee : Layout)
   | unique (lifetime : Lft) (pointee : Layout)
   | callback (signature : CallbackScheme)
@@ -124,16 +152,38 @@ inductive Contents where
 def Contents.width : Contents → Nat
   | .uninit n => n
   | .initialized ty => ty.width
+  | .typed ty => ty.width
   | .ownedPointer .. | .unique .. | .callback .. => 1
 
-/-- Pointees of the nested borrowed-pointer instructions in frozen borrow.v. -/
+/-- The two possible inner pointer heads of a frozen nested load. -/
 inductive NestedPointer where
-  | owned (allocation : Nat) (layout : Layout)
-  | unique (lifetime : Lft) (layout : Layout)
+  | ownedType (allocation : Nat) (pointee : CoreType)
+  | uniqueType (lifetime : Lft) (pointee : CoreType)
 
-def NestedPointer.contents : NestedPointer → Contents
-  | .owned n ty => .ownedPointer n ty
-  | .unique κ ty => .unique κ ty
+/-- The original layout-only spelling of an owning pointer head. -/
+abbrev NestedPointer.owned (n : Nat) (ty : Layout) : NestedPointer := .ownedType n (.layout ty)
+
+/-- The original layout-only spelling of a unique pointer head. -/
+abbrev NestedPointer.unique (κ : Lft) (ty : Layout) : NestedPointer := .uniqueType κ (.layout ty)
+
+def NestedPointer.type : NestedPointer → CoreType
+  | .ownedType n ty => .owned n ty
+  | .uniqueType κ ty => .unique κ ty
+
+/-- Represent a core type in a box, retaining the existing slot spellings. -/
+def Contents.ofCore : CoreType → Contents
+  | .layout ty => .initialized ty
+  | .owned n (.layout ty) => .ownedPointer n ty
+  | .unique κ (.layout ty) => .unique κ ty
+  | ty => .typed ty
+
+theorem core_contents_width (ty : CoreType) : (Contents.ofCore ty).width = ty.width := by
+  cases ty with
+  | owned _ ty | unique _ ty => cases ty <;> rfl
+  | layout | shared | product | sum => rfl
+
+def NestedPointer.contents (pointer : NestedPointer) : Contents :=
+  Contents.ofCore pointer.type
 
 def SignatureArgument.contents : FunctionArgument → Contents
   | .owned ty => .initialized ty
@@ -209,6 +259,7 @@ inductive Slot where
   | whole (contents : Contents)
   | slice (allocation : Nat) (contents : Contents)
   | value (layout : Layout)
+  | typed (ty : CoreType)
   | unique (lifetime : Lft) (layout : Layout)
   | shared (lifetime : Lft) (layout : Layout)
   | blockedBox (lifetime : Lft) (layout : Layout)
@@ -222,6 +273,7 @@ inductive Slot where
 /-- The layout of a slot. Only owning slots supply pointer freeability. -/
 def Slot.contents : Slot → Contents
   | .whole ty | .slice _ ty => ty
+  | .typed ty => .typed ty
   | .value ty | .unique _ ty | .shared _ ty | .blockedBox _ ty | .blockedUnique _ _ ty | .blockedShared _ ty => .initialized ty
   | .uniqueNested _ pointer | .sharedNested _ pointer | .blockedNestedBox _ pointer => pointer.contents
   | .function _ => .uninit 1
@@ -229,11 +281,14 @@ def Slot.contents : Slot → Contents
 def Slot.allocation : Slot → Nat
   | .whole ty => ty.width
   | .slice n _ => n
+  | .typed ty => ty.width
   | .value ty | .unique _ ty | .shared _ ty | .blockedBox _ ty | .blockedUnique _ _ ty | .blockedShared _ ty => ty.width
   | .uniqueNested .. | .sharedNested .. | .blockedNestedBox .. | .function _ => 1
 
 /-- Connect a one-cell value slot to the corresponding boxed contents. -/
 inductive Boxable : Slot → Contents → Prop where
+  | typed (ty : CoreType) (width : ty.width = 1) : Boxable (.typed ty) (.typed ty)
+  | typedWhole (ty : CoreType) : Boxable (.whole (Contents.ofCore ty)) (Contents.ofCore (.owned ty.width ty))
   | layout (ty : Layout) (width : ty.width = 1) : Boxable (.value ty) (.initialized ty)
   | unique (κ : Lft) (ty : Layout) : Boxable (.unique κ ty) (.unique κ ty)
   | ownedWhole (ty : Layout) : Boxable (.whole (.initialized ty)) (.ownedPointer ty.width ty)
@@ -462,12 +517,69 @@ end
 /-- Mutual syntactic inclusion, the published pointee premise for a unique reference. -/
 abbrev LayoutEq (a b : Layout) : Prop := LayoutIncl a b ∧ LayoutIncl b a
 
+mutual
+  /-- Structural subtyping of finite types from appendix §1.4.4.
+  Unique references use both pointee directions, regardless of depth. -/
+  inductive CoreSubtype (L : LocalCtx) (E : ExternalCtx) : CoreType → CoreType → Prop where
+    | refl (ty : CoreType) : CoreSubtype L E ty ty
+    | trans {a b c} : CoreSubtype L E a b → CoreSubtype L E b c → CoreSubtype L E a c
+    | layout {a b} : LayoutIncl a b → CoreSubtype L E (.layout a) (.layout b)
+    | owned (n : Nat) {a b} : CoreSubtype L E a b → CoreSubtype L E (.owned n a) (.owned n b)
+    | shared {a b source target} : LifetimeInclusion L E target source → CoreSubtype L E a b →
+        CoreSubtype L E (.shared source a) (.shared target b)
+    | unique {a b source target} : LifetimeInclusion L E target source →
+        CoreSubtype L E a b → CoreSubtype L E b a →
+        CoreSubtype L E (.unique source a) (.unique target b)
+    | product {sources bs} : CoreSubtypes L E sources bs → CoreSubtype L E (.product sources) (.product bs)
+    | sum {sources bs} : CoreSubtypes L E sources bs → CoreSubtype L E (.sum sources) (.sum bs)
+
+  /-- Paired field or variant witnesses in source order. -/
+  inductive CoreSubtypes (L : LocalCtx) (E : ExternalCtx) : List CoreType → List CoreType → Prop where
+    | nil : CoreSubtypes L E [] []
+    | cons {a b sources bs} : CoreSubtype L E a b → CoreSubtypes L E sources bs →
+        CoreSubtypes L E (a :: sources) (b :: bs)
+end
+
+/-- Reference modes of the published F-case-bor rule. -/
+inductive BorrowKind where
+  | unique
+  | shared
+
+def BorrowKind.slot (kind : BorrowKind) (κ : Lft) (ty : Layout) : Slot :=
+  match kind with
+  | .unique => .unique κ ty
+  | .shared => .shared κ ty
+
+def BorrowKind.nestedSlot (kind : BorrowKind) (κ : Lft) (pointer : NestedPointer) : Slot :=
+  match kind with
+  | .unique => .uniqueNested κ pointer
+  | .shared => .sharedNested κ pointer
+
+/-- The full type of a unique or shared view. -/
+def BorrowKind.type (kind : BorrowKind) (κ : Lft) (ty : CoreType) : CoreType :=
+  match kind with
+  | .unique => .unique κ ty
+  | .shared => .shared κ ty
+
+/-- Preserve the legacy slots for their shapes and use the general hasty
+slot for other pointees. A returned pointer view can feed another load. -/
+def BorrowKind.coreSlot (kind : BorrowKind) (κ : Lft) : CoreType → Slot
+  | .layout ty => kind.slot κ ty
+  | .owned n ty => kind.nestedSlot κ (.ownedType n ty)
+  | .unique inner ty => kind.nestedSlot κ (.uniqueType inner ty)
+  | ty => .typed (kind.type κ ty)
+
 /-- Inclusion of slots at a fixed path. The same witnesses are used in
 ordinary type contexts and contravariant continuation contracts. -/
 inductive ContinuationSlotIncl (L : LocalCtx) (E : ExternalCtx) : Slot → Slot → Prop where
   | refl (slot : Slot) : ContinuationSlotIncl L E slot slot
   | trans {source middle target} : ContinuationSlotIncl L E source middle →
       ContinuationSlotIncl L E middle target → ContinuationSlotIncl L E source target
+  | typed {a b} (sub : CoreSubtype L E a b) :
+      ContinuationSlotIncl L E (.typed a) (.typed b)
+  | borrowedType (kind : BorrowKind) {a b source target}
+      (sub : CoreSubtype L E (kind.type source a) (kind.type target b)) :
+      ContinuationSlotIncl L E (kind.coreSlot source a) (kind.coreSlot target b)
   | value {source target} (sub : LayoutIncl source target) :
       ContinuationSlotIncl L E (.value source) (.value target)
   | whole {source target} (sub : LayoutIncl source target) :
@@ -582,21 +694,6 @@ def caseContext (p : Expr) (owner : Slot) (types : List Layout) (payload : Layou
   | .split => caseParts p owner.allocation types payload ++ rest
   | .whole => (p, owner) :: rest
 
-/-- Reference modes of the published F-case-bor rule. -/
-inductive BorrowKind where
-  | unique
-  | shared
-
-def BorrowKind.slot (kind : BorrowKind) (κ : Lft) (ty : Layout) : Slot :=
-  match kind with
-  | .unique => .unique κ ty
-  | .shared => .shared κ ty
-
-def BorrowKind.nestedSlot (kind : BorrowKind) (κ : Lft) (pointer : NestedPointer) : Slot :=
-  match kind with
-  | .unique => .uniqueNested κ pointer
-  | .shared => .sharedNested κ pointer
-
 /-- A borrowed branch uses the selected payload at offset one or retains
 the whole sum view. The remaining slots stay in their original order. -/
 def borrowCaseContext (kind : BorrowKind) (p : Expr) (κ : Lft)
@@ -646,17 +743,17 @@ inductive Instruction (scope : List String) (L : LocalCtx) (E : ExternalCtx) :
       Instruction scope L E [(p, srcIn)] (.read .na1 p) ⟨[(p, srcOut)], some slot⟩
   /-- Frozen S-deref-bor-own. The input view is consumed. The final
   continuation may still use any separately extracted shared copy. -/
-  | derefBorrowedOwner {p κ allocation ty} (kind : BorrowKind)
+  | derefCoreOwner {p κ allocation} {ty : CoreType} (kind : BorrowKind)
       (bound : PathBound scope p) (live : CallLifetime L κ E) :
-      Instruction scope L E [(p, kind.nestedSlot κ (.owned allocation ty))] (.read .na1 p)
-        ⟨[], some (kind.slot κ ty)⟩
+      Instruction scope L E [(p, kind.nestedSlot κ (.ownedType allocation ty))] (.read .na1 p)
+        ⟨[], some (kind.coreSlot κ ty)⟩
   /-- Frozen S-deref-bor-bor. The inner pointer is unique, and the outer
   lifetime must be included in the inner lifetime. -/
-  | derefBorrowedUnique {p outer inner ty} (kind : BorrowKind)
+  | derefCoreUnique {p outer inner} {ty : CoreType} (kind : BorrowKind)
       (bound : PathBound scope p) (live : CallLifetime L outer E)
       (incl : LifetimeInclusion L E outer inner) :
-      Instruction scope L E [(p, kind.nestedSlot outer (.unique inner ty))] (.read .na1 p)
-        ⟨[], some (kind.slot outer ty)⟩
+      Instruction scope L E [(p, kind.nestedSlot outer (.uniqueType inner ty))] (.read .na1 p)
+        ⟨[], some (kind.coreSlot outer ty)⟩
   | memcpy {dst src dstIn dstOut srcIn srcOut ty}
       (dstBound : PathBound scope dst) (srcBound : PathBound scope src)
       (write : WriteAccess L E dstIn ty dstOut) (read : ReadAccess L E srcIn ty srcOut) :
@@ -680,6 +777,18 @@ inductive Instruction (scope : List String) (L : LocalCtx) (E : ExternalCtx) :
       (read : ReadAccess L E srcIn (.initialized payload) srcOut) :
       Instruction scope L E [(dst, dstIn), (src, srcIn)]
         (sumMemcpyExpr (tag : Int) (payload.width : Int) dst src) ⟨[(dst, dstOut), (src, srcOut)], none⟩
+
+theorem Instruction.derefBorrowedOwner {scope L E p κ allocation ty} (kind : BorrowKind)
+    (bound : PathBound scope p) (live : CallLifetime L κ E) :
+    Instruction scope L E [(p, kind.nestedSlot κ (.owned allocation ty))] (.read .na1 p)
+      ⟨[], some (kind.slot κ ty)⟩ :=
+  .derefCoreOwner (ty := .layout ty) kind bound live
+
+theorem Instruction.derefBorrowedUnique {scope L E p outer inner ty} (kind : BorrowKind)
+    (bound : PathBound scope p) (live : CallLifetime L outer E) (incl : LifetimeInclusion L E outer inner) :
+    Instruction scope L E [(p, kind.nestedSlot outer (.unique inner ty))] (.read .na1 p)
+      ⟨[], some (kind.slot outer ty)⟩ :=
+  .derefCoreUnique (ty := .layout ty) kind bound live incl
 
 /-- A syntax-directed body derivation with a single unary return
 continuation expecting a boxed layout and a lexical list of local targets.
@@ -1113,7 +1222,8 @@ theorem Body.copyShared {ret returnL returnTy external current localCont scope T
 
 theorem Boxable.width_eq {slot : Slot} {ty : Contents} (value : Boxable slot ty) : ty.width = 1 := by
   cases value with
-  | layout _ width => exact width
+  | layout _ width | typed _ width => exact width
+  | typedWhole ty => exact core_contents_width (.owned ty.width ty)
   | unique | ownedWhole | ownedSlice | callback => rfl
 
 theorem Boxable.hasty {slot : Slot} {ty : Contents} (value : Boxable slot ty) : slot.isHasty := by
@@ -1204,6 +1314,21 @@ mutual
     | ty :: rest => ty.interp :: interpVariants rest
 end
 
+mutual
+  /-- Interpret every finite type through the same packed ownership and sharing laws. -/
+  noncomputable def CoreType.interp : CoreType → PackedType GF
+    | .layout ty => ty.interp
+    | .owned n ty => Shared.OwnedPointer.packedOwnPtr n ty.interp
+    | .unique κ ty => Shared.UniqueRef.packedUniqueRef κ ty.interp
+    | .shared κ ty => sharedRef κ ty.interp
+    | .product fields => packedProduct (CoreType.interpList fields)
+    | .sum variants => packedSum (CoreType.interpList variants)
+
+  noncomputable def CoreType.interpList : List CoreType → List (PackedType GF)
+    | [] => []
+    | ty :: rest => ty.interp :: CoreType.interpList rest
+end
+
 noncomputable def SignatureArgument.interpWith {C : Type} (callback : C → PackedType GF) :
     SignatureArgument Lft C → PackedType GF
   | .owned ty => ty.interp
@@ -1229,13 +1354,13 @@ noncomputable def SignatureScheme.interp {n : Nat} (scheme : FunctionScheme n)
     (x : SignatureScheme.Parameter scheme) : FunctionParams GF n :=
   Signature.interp (SignatureScheme.instantiate scheme x)
 
-noncomputable def NestedPointer.interp : NestedPointer → PackedType GF
-  | .owned n ty => Shared.OwnedPointer.packedOwnPtr n ty.interp
-  | .unique κ ty => Shared.UniqueRef.packedUniqueRef κ ty.interp
+noncomputable def NestedPointer.interp (pointer : NestedPointer) : PackedType GF :=
+  pointer.type.interp
 
 noncomputable def Contents.own : Contents → Ownership GF
   | .uninit n => uninitOwnership n
   | .initialized ty => ty.interp.own
+  | .typed ty => ty.interp.own
   | .ownedPointer n ty => Borrow.ownPtrOwnership n ty.width ty.interp.own
   | .unique κ ty => uniqOwnership κ ty.interp.own
   | .callback scheme => (CallbackScheme.interp (GF := GF) scheme).own
@@ -1244,6 +1369,7 @@ noncomputable def Slot.own : Slot → Ownership GF
   | .whole ty => boxOwnership ty.width ty.own
   | .slice n ty => Borrow.ownPtrOwnership n ty.width ty.own
   | .value ty => ty.interp.own
+  | .typed ty => ty.interp.own
   | .unique κ ty | .blockedUnique _ κ ty => uniqOwnership κ ty.interp.own
   | .shared κ ty | .blockedShared κ ty => (sharedRef κ ty.interp).own
   | .blockedBox _ ty => boxOwnership ty.width ty.interp.own
