@@ -14,6 +14,7 @@ import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringPartition
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringRemoveAffix
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringReplace
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSplit
 
 public section
 
@@ -197,7 +198,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
     | listIndex | stringAffix | stringSearch | stringReplace =>
       rcases rest with _ | ⟨_, _ | ⟨_, _⟩⟩ <;> simp_all [invoke, maxArity]
       rfl
-    | dictGet address | dictPop address | dictSetDefault address | listInsert address =>
+    | dictGet address | dictPop address | dictSetDefault address | listInsert address | stringSplit _ address =>
       cases rest <;> simp_all [invoke, maxArity]
       rfl
     | _ => simp_all [invoke] <;> rfl
@@ -231,6 +232,8 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | stringPartition ran => exact (stringPartitions_iff_stringPartitionAt ..).mp ran
   | stringRemoveAffix ran => exact (stringAffixRemovals_iff_stringRemoveAffixAt ..).mp ran
   | stringReplace ran | stringReplaceLimited ran => exact (stringReplaces_iff_stringReplaceAt ..).mp ran
+  | stringSplitDefault ran | stringSplitSeparator ran | stringSplitLimited ran =>
+    exact (stringSplits_iff_stringSplitAt ..).mp ran
   | listClear ran => simp only [invoke, clearAt, runBind, (clearEdits ..).mp ran]
   | dictClear ran => simp only [invoke, clearDictAt, runBind, (dictClears_iff_clearDict ..).mp ran]
   | dictGet ran | dictGetDefault ran => exact (dictGets_iff_getAt ..).mp ran
@@ -269,6 +272,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | dictPopItem => exact .dictPopItem ((dictPopItems_iff_popItemAt ..).mpr rfl)
       | dictUpdate => exact (regular _ rfl).elim
       | dictSnapshot => exact .dictSnapshot ((snapshots_iff_snapshotAt ..).mpr rfl)
+      | stringSplit => exact .stringSplitDefault ((stringSplits_iff_stringSplitAt ..).mpr rfl)
       | _ => exact .missing (by simp [minArity])
     | cons value tail =>
       cases tail with
@@ -305,6 +309,13 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
           · exact .stringReplace ((stringReplaces_iff_stringReplaceAt ..).mpr rfl)
           · exact .stringReplaceLimited ((stringReplaces_iff_stringReplaceAt ..).mpr rfl)
           · refine .extra ?_ ?_
+            · intro h; cases h
+            · simp [maxArity]
+        | stringSplit =>
+          cases rest with
+          | nil => exact .stringSplitLimited ((stringSplits_iff_stringSplitAt ..).mpr rfl)
+          | cons =>
+            refine .extra ?_ ?_
             · intro h; cases h
             · simp [maxArity]
         | dictGet =>
@@ -366,6 +377,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | stringAffix => exact .stringAffix ((stringAffixes_iff_stringAffixAt ..).mpr rfl)
         | stringSearch => exact .stringSearch ((stringSearches_iff_stringSearchAt ..).mpr rfl)
         | stringPartition => exact .stringPartition ((stringPartitions_iff_stringPartitionAt ..).mpr rfl)
+        | stringSplit => exact .stringSplitSeparator ((stringSplits_iff_stringSplitAt ..).mpr rfl)
         | stringRemoveAffix =>
           exact .stringRemoveAffix ((stringAffixRemovals_iff_stringRemoveAffixAt ..).mpr rfl)
         | listClear | dictClear | dictPopItem | dictSnapshot => exact .unaryExtra rfl

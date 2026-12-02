@@ -578,9 +578,57 @@ order. The result-size ceiling is part of the checked profile. CPython
 3.13 accepts Boolean counts and the `count` keyword. The same-source
 controls also distinguish byte and code-point lengths and the checked
 construction limit. Raw invalid UTF-8 remains outside the checked string
-carrier. The next related family is `split` and `rsplit`, with distinct
-explicit-separator and whitespace paths and fresh list results.
+carrier.
 [Pinned replace spec][spec-string-replace] · [Pinned Go replace][go-string-replace] · [Go 1.25.14 replacement][go-stdlib-string-replace]
+
+## Bound string split and rsplit
+
+Direct and saved `str.split` and `str.rsplit` take zero to two positional
+arguments. A saved method retains its immutable receiver. The shared
+caller prepares arguments in order and rejects keywords before arity.
+Dispatch converts an explicit `maxsplit` to a signed 64-bit Starlark
+integer before it validates the separator. Omission of the count and
+negative counts allow all splits. An explicit `None` count is a type
+error. An omitted or `None` separator chooses whitespace. An explicit
+separator must be a nonempty string.
+
+Explicit splitting preserves empty fields from adjacent or edge matches
+and returns one empty field for an empty receiver. Zero splits returns
+one field containing the receiver. Forward splitting takes the first
+allowed nonoverlapping byte matches. Pinned Go's explicit `rsplit`
+keeps the requested suffix of the **forward** nonoverlapping matches.
+With overlapping separators this can differ from searching from the
+right, as CPython does and the spec's rightmost description suggests.
+The checked profile follows the pinned Go result in that case.
+
+Whitespace splitting classifies Unicode White_Space as in pinned
+Go. It groups runs and omits empty fields. A finite limit keeps the
+remaining text from the first adjacent field boundary, including its
+spaces on the far edge. With zero, `split` trims only leading whitespace
+and `rsplit` trims only trailing whitespace. A wholly whitespace
+receiver produces an empty list. CPython additionally treats U+001C
+through U+001F as whitespace and accepts Boolean and keyword arguments
+in tested cases. Pinned Go reports invalid or empty separators with
+the `split` prefix in both methods.
+
+The checked output list has the existing 65,536-element ceiling.
+The explicit path checks the exact number of fields before decoding
+them. The proof uses the existing replacement site invariant and
+UTF-8 boundary theorem for every cut and for the coalesced left
+remainder. Whitespace fields are built from valid Unicode scalars.
+`stringSplits_iff_stringSplitAt` gives exact agreement on fields,
+errors, one fresh list cell on success, and the entire reached state.
+The stock call and source theorems account for reached operand effects.
+
+The pinned reverse whitespace implementation computes a native
+`maxsplit + 1` capacity before scanning. At the signed maximum this
+overflows and panics in the pinned oracle. The checked profile rejects
+this case with a capacity error. Other host allocation failures belong
+to the Go runtime. Checked planning uses the reached fields. Invalid
+UTF-8 remains outside the checked string carrier. The next family
+is `strip`, `lstrip`, and `rstrip`, which can reuse the whitespace
+classifier and add explicit Unicode cutsets.
+[Proof header](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [UTF-8 source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringSplitChecks.lean) · [Pinned split spec][spec-string-split] · [Pinned rsplit spec][spec-string-rsplit] · [Pinned Go split paths][go-string-split] · [Go 1.25.14 whitespace][go-split-space]
 
 ## Bound dictionary get and clear
 
@@ -898,3 +946,8 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [spec-string-replace]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7replace
 [go-string-replace]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1929-L1938
 [go-stdlib-string-replace]: https://github.com/golang/go/blob/go1.25.14/src/strings/strings.go#L1139-L1182
+
+[spec-string-split]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7split
+[spec-string-rsplit]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7rsplit
+[go-string-split]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2061-L2165
+[go-split-space]: https://github.com/golang/go/blob/go1.25.14/src/unicode/tables.go#L8570-L8581

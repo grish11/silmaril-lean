@@ -12,6 +12,7 @@ import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch.Count
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringPartition
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringRemoveAffix
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringReplace
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSplit
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Snapshots
 
 public section
@@ -191,6 +192,12 @@ theorem stringReplaces_iff_stringReplaceAt (state : State) (receiver : String) (
     (count : Option Lists.Value) (out : Outcome Lists.Value) :
     StringReplaces state receiver old new count out ↔ stringReplaceAt receiver old new count state = out :=
   Proofs.Languages.Starlark.Functions.Builtins.stringReplaces_iff_stringReplaceAt state receiver old new count out
+
+/-- Splitting agrees on field order, validation, fresh list allocation and reached state. -/
+theorem stringSplits_iff_stringSplitAt (state : State) (kind : StringSplit) (receiver : String)
+    (sep count : Option Lists.Value) (out : Outcome Lists.Value) :
+    StringSplits state kind receiver sep count out ↔ stringSplitAt kind receiver sep count state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.stringSplits_iff_stringSplitAt state kind receiver sep count out
 
 /-- The built-in rules account for the exact value or error and final store. -/
 theorem invokes_iff_invoke (state : State) (id : Builtin) (args : Actual) (out : Outcome Lists.Value) :

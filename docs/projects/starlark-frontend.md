@@ -613,6 +613,16 @@ uses scalar boundaries. The result or error preserves the state
 reached during preparation, and new output obeys the byte-size ceiling.
 [Replacement rules, proof scope, and oracle differences](starlark-builtins.md#bound-string-replace)
 
+### Bound string split and rsplit
+
+Direct and saved `.split` and `.rsplit` use ordinary checked UTF-8
+calls and the admitted spreads. They accept optional positional
+separator and count arguments. Explicit separators select byte
+boundaries. The whitespace path classifies Unicode scalars and
+preserves the reached remainder when a finite limit is spent.
+Each success returns a fresh list within the checked slot ceiling.
+[Rules, allocation, and reference differences](starlark-builtins.md#bound-string-split-and-rsplit)
+
 ### Bound dictionary get and clear
 
 Ordinary postfix expressions admit `.get` and `.clear` on dictionary
