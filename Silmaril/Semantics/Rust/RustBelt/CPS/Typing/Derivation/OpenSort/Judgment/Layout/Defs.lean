@@ -3,7 +3,7 @@ module
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Owned.Defs
-public import Silmaril.Semantics.Rust.RustBelt.CPS.Operational.Iris.Memcpy.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Construction.Defs
 
 @[expose] public section
 
@@ -115,6 +115,9 @@ inductive LayoutCode (Γ : List VarSort) where
   | readOne : LayoutPath Γ → LayoutCode Γ
   | assignOne : LayoutPath Γ → LayoutPath Γ → LayoutCode Γ
   | memcpy : LayoutPath Γ → LayoutWidth Γ → LayoutPath Γ → LayoutCode Γ
+  | sumUnit : Nat → LayoutPath Γ → LayoutCode Γ
+  | sumAssign : Nat → LayoutPath Γ → LayoutPath Γ → LayoutCode Γ
+  | sumMemcpy : Nat → LayoutPath Γ → LayoutWidth Γ → LayoutPath Γ → LayoutCode Γ
   | letIn : LayoutCode Γ → LetTail Γ → LayoutCode Γ
 
 def LayoutCode.jump {n : Nat} (target : Val Γ) (args : Vector (Path Γ) n) : LayoutCode Γ :=
@@ -127,6 +130,10 @@ noncomputable def LayoutCode.interp (code : LayoutCode Γ) (env : Env GF Γ) : E
   | .assignOne dst rhs => .write .na1 (dst.interp env) (rhs.interp env)
   | .memcpy dst width src =>
     memcpyExpr (dst.interp env) (.lit (.int (width.interp env : Int))) (src.interp env)
+  | .sumUnit tag dst => sumUnitExpr (tag : Int) (dst.interp env)
+  | .sumAssign tag dst src => sumAssignExpr (tag : Int) (dst.interp env) (src.interp env)
+  | .sumMemcpy tag dst width src =>
+    sumMemcpyExpr (tag : Int) (width.interp env : Int) (dst.interp env) (src.interp env)
   | .letIn rhs tail => .letIn tail.binder (rhs.interp env) (tail.interp env)
 
 def LayoutCode.subst (code : LayoutCode Γ) (σ : Substitution Γ Δ) : LayoutCode Δ :=
@@ -135,6 +142,9 @@ def LayoutCode.subst (code : LayoutCode Γ) (σ : Substitution Γ Δ) : LayoutCo
   | .readOne address => .readOne (address.subst σ)
   | .assignOne dst rhs => .assignOne (dst.subst σ) (rhs.subst σ)
   | .memcpy dst width src => .memcpy (dst.subst σ) (width.subst σ) (src.subst σ)
+  | .sumUnit tag dst => .sumUnit tag (dst.subst σ)
+  | .sumAssign tag dst src => .sumAssign tag (dst.subst σ) (src.subst σ)
+  | .sumMemcpy tag dst width src => .sumMemcpy tag (dst.subst σ) (width.subst σ) (src.subst σ)
   | .letIn rhs tail => .letIn (rhs.subst σ) (tail.subst σ)
 
 structure LayoutBodyJudgment (Γ : List VarSort) where

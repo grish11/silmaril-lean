@@ -66,6 +66,10 @@ theorem layout_code_subst (code : LayoutCode Γ) (σ : Substitution Γ Δ) (env 
   | assignOne dst rhs => simp only [LayoutCode.subst, LayoutCode.interp, layout_path_subst]
   | memcpy dst width src =>
     simp only [LayoutCode.subst, LayoutCode.interp, layout_path_subst, layout_width_subst]
+  | sumUnit tag dst => simp only [LayoutCode.subst, LayoutCode.interp, layout_path_subst]
+  | sumAssign tag dst src => simp only [LayoutCode.subst, LayoutCode.interp, layout_path_subst]
+  | sumMemcpy tag dst width src =>
+    simp only [LayoutCode.subst, LayoutCode.interp, layout_path_subst, layout_width_subst]
   | letIn rhs tail ih =>
     simp only [LayoutCode.subst, LayoutCode.interp, LetTail.subst, LetTail.interp,
       closeCaptures_reindex, ih]
