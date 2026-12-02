@@ -14,6 +14,14 @@ open Iris Iris.ProgramLogic Lifetime
 theorem source : InstructionMainDerivation imports "ret" code :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.InstructionLinkClient.source
 
+theorem read_certificate {GF : BundledGFunctors} [TypeG GF] (L : LocalCtx) :
+    InstructionCertificate (GF := GF) (readDecl L) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.InstructionLinkClient.read_certificate L
+
+theorem store_certificate {GF : BundledGFunctors} [TypeG GF] (L : LocalCtx) :
+    InstructionCertificate (GF := GF) (storeDecl L) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.InstructionLinkClient.store_certificate L
+
 theorem certificates {GF : BundledGFunctors} [TypeG GF] (κ : Lft) :
     InstructionCertificates (GF := GF) (imports κ) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.InstructionLinkClient.certificates κ
