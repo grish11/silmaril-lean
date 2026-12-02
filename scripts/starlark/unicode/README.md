@@ -201,3 +201,22 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 )
 cmp "$starlark_unicode_check/lean-quotes.bin" "$starlark_unicode_check/go-quotes.bin"
 ```
+
+## Stock repr and str
+
+The same UTF-8 modules check direct and saved calls, lexical shadowing,
+exact bytes for Unicode and raw strings, and reached argument effects.
+Their fault controls distinguish expansion, keywords, arity, and value
+rendering. The host-only identity probe passes a raw string larger than
+the checked source construction cap to `str`.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.StringRenderChecks \
+  +Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Thms
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/RenderFixtures.lean "$starlark_unicode_check"
+(
+  cd "$starlark_unicode_check/oracle"
+  go run "$starlark_repo/scripts/starlark/unicode/render-oracle.go" "$starlark_unicode_check"
+)
+```

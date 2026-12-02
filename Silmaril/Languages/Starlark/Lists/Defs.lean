@@ -107,10 +107,19 @@ def StringCaseConversion.name : StringCaseConversion → String
   | .capitalize => "capitalize"
   | .title => "title"
 
+inductive StringRender where
+  | repr | str
+  deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
+
+def StringRender.name : StringRender → String
+  | .repr => "repr"
+  | .str => "str"
+
 /-- Built-in callables supported by the resolved shared-store profile. Only
 receiver-free entries can be resolved as universal names. -/
 inductive Builtin where
   | bool | len | type | list | tuple | range | abs | any | all
+  | stringRender (kind : StringRender)
   | listAppend (receiver : Address)
   | listExtend (receiver : Address)
   | listClear (receiver : Address)
@@ -152,6 +161,7 @@ def Builtin.name : Builtin → String
   | .abs => "abs"
   | .any => "any"
   | .all => "all"
+  | .stringRender kind => kind.name
   | .listAppend _ => "append"
   | .listExtend _ => "extend"
   | .listClear _ | .dictClear _ => "clear"
@@ -182,7 +192,7 @@ def Builtin.name : Builtin → String
 
 /-- Resolve a name after lexical lookup has ruled out a shadowing binding. -/
 def Builtin.resolve (name : String) : Option Builtin :=
-  ([.bool, .len, .type, .list, .tuple, .range, .abs, .any, .all] : List Builtin).find?
+  ([.bool, .len, .type, .list, .tuple, .range, .abs, .any, .all, .stringRender .repr, .stringRender .str] : List Builtin).find?
     (fun id => id.name == name)
 
 /-- A checked immutable range, represented without an element list or heap cell. -/

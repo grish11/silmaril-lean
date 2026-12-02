@@ -153,4 +153,68 @@ theorem quotesString_iff (source : ByteArray) (out : Except Error (Array UInt8))
     · have large := Nat.lt_of_not_ge fits
       exact ((quote_eq (.oversized ran large)).symm.trans checked) ▸ QuotesString.oversized ran large
 
+private theorem ascii_valid (bytes : List UInt8) (ascii : ∀ byte ∈ bytes, byte.toNat < 128) :
+    bytes.toByteArray.IsValidUTF8 := by
+  induction bytes with
+  | nil => exact ByteArray.isValidUTF8_empty
+  | cons byte rest ih =>
+    have bound := ascii byte (List.mem_cons_self ..)
+    have width : (Char.ofUInt8 byte).utf8Size = 1 := by
+      rw [Char.utf8Size_eq_one_iff, UInt32.le_iff_toNat_le]
+      change byte.toUInt32.toNat ≤ 127
+      simpa using Nat.le_pred_of_lt bound
+    have encoded : String.utf8EncodeChar (Char.ofUInt8 byte) = [byte] := by
+      rw [String.utf8EncodeChar_eq_singleton width]
+      simp [Char.ofUInt8]
+    have head := encoded ▸ Char.isValidUTF8_toByteArray_utf8EncodeChar (c := Char.ofUInt8 byte)
+    rw [← List.singleton_append, List.toByteArray_append]
+    exact head.append (ih (fun next mem => ascii next (List.mem_cons_of_mem byte mem)))
+
+private theorem hex_valid (tag : UInt8) (ascii : tag.toNat < 128) (width code : Nat) :
+    (quoteHex tag width code).toByteArray.IsValidUTF8 := by
+  apply ascii_valid
+  intro byte mem
+  simp only [quoteHex, List.mem_cons, List.mem_map] at mem
+  rcases mem with rfl | rfl | ⟨digit, _, rfl⟩
+  · decide
+  · exact ascii
+  · have nibble := Nat.mod_lt (code / 16 ^ (width - 1 - digit)) (by decide : 0 < 16)
+    simp only [UInt8.toNat_ofNat']
+    split <;> omega
+
+private theorem scalar_valid {c : Char} {out : List UInt8} (ran : QuotesScalar c out) :
+    out.toByteArray.IsValidUTF8 := by
+  cases ran with
+  | named escape =>
+    apply ascii_valid
+    intro byte mem
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with rfl | rfl
+    · decide
+    · unfold quoteNamedEscape at escape
+      split at escape <;> cases escape <;> decide
+  | printable => exact Char.isValidUTF8_toByteArray_utf8EncodeChar
+  | control => exact hex_valid 120 (by decide) 2 c.toNat
+  | bmp => exact hex_valid 117 (by decide) 4 c.toNat
+  | supplementary => exact hex_valid 85 (by decide) 8 c.toNat
+
+private theorem body_valid {source : ByteArray} {offset : Nat} {body : List UInt8}
+    (ran : QuoteBodies source offset body) : body.toByteArray.IsValidUTF8 := by
+  induction ran with
+  | done => exact ByteArray.isValidUTF8_empty
+  | scalar _ quoted _ ih => rw [List.toByteArray_append]; exact (scalar_valid quoted).append ih
+  | malformed _ _ _ ih => rw [List.toByteArray_append]; exact (hex_valid 120 (by decide) ..).append ih
+
+theorem quoteString_validUTF8 {source : ByteArray} {bytes : Array UInt8}
+    (checked : quoteString source = .ok bytes) : (ByteArray.mk bytes).IsValidUTF8 := by
+  cases (quotesString_iff ..).mpr checked with
+  | rendered rendered _ =>
+    unfold QuotedStringBytes at rendered
+    rcases rendered with ⟨body, scanned, rfl⟩
+    have valid : (([34] ++ body) ++ [34]).toByteArray.IsValidUTF8 := by
+      rw [List.toByteArray_append, List.toByteArray_append]
+      exact ((by decide : ([34] : List UInt8).toByteArray.IsValidUTF8).append (body_valid scanned)).append
+        (by decide)
+    exact (ByteArray.ext List.data_toByteArray) ▸ valid
+
 end Silmaril.Proofs.Languages.Starlark.Functions.Builtins

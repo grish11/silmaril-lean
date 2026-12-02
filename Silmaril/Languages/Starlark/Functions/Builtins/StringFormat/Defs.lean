@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Functions.Arguments.Defs
-public import Silmaril.Languages.Starlark.Functions.Builtins.StringQuote.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Defs
 
 @[expose] public section
 
@@ -104,11 +104,9 @@ def FormatPiece.size : FormatPiece → Nat
 /-- The admitted scalar renderings match Go for both conversions. The quote
 plan retains the original bytes of text and raw strings. -/
 def renderFormat (quoted : Bool) (value : Lists.Value) : Except Error FormatPiece :=
-  match value with
-  | .scalar .none => .ok (.bytes "None".toUTF8.data)
-  | .scalar (.bool flag) => .ok (.bytes (if flag then "True" else "False").toUTF8.data)
-  | .scalar (.int number) => .ok (.bytes (toString number).toUTF8.data)
-  | _ =>
+  match scalarRenderText value with
+  | some text => .ok (.bytes text.toUTF8.data)
+  | none =>
     match value.stringBytes? with
     | some bytes => .ok (if quoted then .quoted bytes else .bytes bytes)
     | none => .error (.formatValue value quoted)

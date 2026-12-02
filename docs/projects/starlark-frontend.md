@@ -651,6 +651,15 @@ concatenation. A result within the byte ceiling is stored as ordinary
 UTF-8 text or as a raw string according to the complete output bytes.
 [Iterator order, result size, and reference differences](starlark-builtins.md#bound-string-join) · [Exact-byte source controls](../../Silmaril/Languages/Starlark/Frontend/Module/RawStringJoinChecks.lean)
 
+### Stock repr and str
+
+Ordinary UTF-8 source resolves `repr` and `str` as first-class universal
+values when their names are unshadowed. Both accept one positional
+argument after ordinary call expansion. `repr` applies the same byte
+quoting as `!r`, and `str` preserves existing text and raw-string values.
+Both also admit integers, Booleans and `None`.
+[Dispatch, bounds and proof](starlark-builtins.md#stock-repr-and-str) · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringRenderChecks.lean)
+
 ### Bound string format
 
 Direct and saved `.format` use the ordinary checked caller, including
