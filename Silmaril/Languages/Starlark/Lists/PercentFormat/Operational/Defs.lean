@@ -21,12 +21,46 @@ inductive NumericPercents (conversion : UInt8) (value : Value) : Except Error Fo
   | unknown : percentIntegerStyle conversion = none → percentExcludedConversion conversion = false →
       NumericPercents conversion value (.error (.percentUnknown conversion))
 
+inductive PercentCharacterInts (number : Int) : Except Error FormatPiece → Prop where
+  | scalar : 0 ≤ number → number ≤ 0x10FFFF → (number < 0xD800 ∨ 0xDFFF < number) →
+      PercentCharacterInts number (.ok (percentCharacterPiece (Char.ofNat number.toNat)))
+  | surrogate : 0xD800 ≤ number → number ≤ 0xDFFF →
+      PercentCharacterInts number (.ok (percentCharacterPiece '�'))
+  | outOfRange : (number < 0 ∨ 0x10FFFF < number) →
+      PercentCharacterInts number (.error (.percentCharacterCode number))
+
+/-- A valid encoded scalar and a lone malformed byte are separate cases,
+including when both yield the same bytes for U+FFFD. -/
+inductive PercentCharacterStrings (bytes : ByteArray) : Except Error FormatPiece → Prop where
+  | scalar {c : Char} {tail : ByteArray} :
+      bytes = (String.utf8EncodeChar c).toByteArray ++ tail → tail.size = 0 →
+      PercentCharacterStrings bytes (.ok (percentCharacterPiece c))
+  | extra {c : Char} {tail : ByteArray} :
+      bytes = (String.utf8EncodeChar c).toByteArray ++ tail → 0 < tail.size →
+      PercentCharacterStrings bytes (.error .percentCharacterString)
+  | malformed :
+      (∀ c tail, bytes ≠ (String.utf8EncodeChar c).toByteArray ++ tail) → bytes.size = 1 →
+      PercentCharacterStrings bytes (.ok (percentCharacterPiece '�'))
+  | malformedWidth :
+      (∀ c tail, bytes ≠ (String.utf8EncodeChar c).toByteArray ++ tail) → bytes.size ≠ 1 →
+      PercentCharacterStrings bytes (.error .percentCharacterString)
+
+inductive PercentCharacters : Value → Except Error FormatPiece → Prop where
+  | integer {number : Int} {out : Except Error FormatPiece} :
+      PercentCharacterInts number out → PercentCharacters (.scalar (.int number)) out
+  | string {value : Value} {bytes : Array UInt8} {out : Except Error FormatPiece} :
+      value.stringBytes? = some bytes → PercentCharacterStrings ⟨bytes⟩ out → PercentCharacters value out
+  | type {value : Value} :
+      value.stringBytes? = none → (∀ number, value ≠ .scalar (.int number)) →
+      PercentCharacters value (.error (.percentCharacterType value))
+
 inductive PercentConverts (value : Value) : UInt8 → Except Error FormatPiece → Prop where
   | plain {out : Except Error FormatPiece} : RendersFormat false value out → PercentConverts value 115 out
   | quoted {out : Except Error FormatPiece} : RendersFormat true value out → PercentConverts value 114 out
   | percent : PercentConverts value 37 (.ok (.byte 37))
+  | character {out : Except Error FormatPiece} : PercentCharacters value out → PercentConverts value 99 out
   | numeric {byte : UInt8} {out : Except Error FormatPiece} :
-      byte ≠ 115 → byte ≠ 114 → byte ≠ 37 →
+      byte ≠ 115 → byte ≠ 114 → byte ≠ 37 → byte ≠ 99 →
       NumericPercents byte value out → PercentConverts value byte out
 
 /-- Use the canonical checked dictionary read, with a separate interpolation

@@ -101,7 +101,7 @@ quotes Starlark strings, including malformed bytes. The integer forms
 `%d`, `%i`, `%o`, `%x`, and `%X` use exact signed integer
 spellings without prefixes. Booleans fault in those forms. Go accepts
 float-to-integer truncation, and that input remains unadmitted here.
-The float forms, `%c`, and aggregate rendering are outside this slice.
+The float forms and aggregate rendering are outside this slice.
 Flags, width, precision and length modifiers are outside the grammar.
 Numeric modulo and the existing augmentation rules retain their dispatch.
 
@@ -130,6 +130,41 @@ precedence of incomplete format text on an exhausted operand. Pinned
 Go and CPython can return the 65,540-byte result that reaches the checked
 cap. Raw-fragment source controls compare byte output with pinned Go.
 [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/PercentFormatChecks.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#string-percent-formatting)
+
+### Percent character conversion
+
+The written interpolation table omits `%c`. Pinned Go admits it through
+both positional and named fields. Its integer operand must be in
+`0..0x10FFFF`, inclusive. Negative numbers and integers above that bound
+report the code point fault, including integers outside signed 32 bits.
+Go's rune writer emits U+FFFD for a surrogate integer in that interval.
+Other code points emit their exact UTF-8 encoding, including NUL and
+noncharacters. The written spec separately rejects surrogates in Unicode
+*literal escapes*. That rule does not describe Go's `%c` conversion.
+[Pinned interpolation spec][spec-percent] · [Pinned literal spec][spec-percent-escapes] · [Pinned Go parser][go-percent]
+
+A Starlark string must be consumed by one UTF-8 decoding unit. A valid
+scalar, including an encoded U+FFFD, is emitted in full. A malformed
+single byte emits U+FFFD. The empty string, two scalars, or any trailing
+bytes after the first decoding unit raise the single-character string
+fault. Booleans, floats and other operand types raise the character
+type fault. CPython accepts Booleans as integers and preserves
+surrogate code points in its Unicode strings. Raw Starlark controls
+use `elems` to expose the byte-oriented cases.
+[Same-source character controls](../../Silmaril/Languages/Starlark/Frontend/Module/PercentCharacterChecks.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#percent-character-conversion)
+
+The independent character rules distinguish encoded scalar prefixes
+from malformed input. Agreement proves the exact result or fault and
+bounds each successful piece to at most four bytes. Selection and
+dictionary lookup run before conversion, and a reached character
+fault takes precedence over subsequent fields and the total size
+check. The shared renderer keeps the 65,536-byte preflight and preserves
+the full reached state on either exit.
+[Character and interpolation proofs](../../Silmaril/Languages/Starlark/Lists/PercentFormat/Thms.lean)
+
+The next separable numeric slice is float-to-integer truncation in the
+integer format fields, with distinct NaN and infinity faults. Float
+spelling and aggregate or cyclic rendering remain open.
 
 ## Materializing ranges
 
@@ -1434,5 +1469,6 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [go-repr]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L966-L973
 [go-str]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1090-L1107
 
+[spec-percent-escapes]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string-literals
 [spec-percent]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string-interpolation
 [go-percent]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1525-L1646

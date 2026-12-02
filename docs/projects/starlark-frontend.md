@@ -1331,7 +1331,8 @@ the evaluated left operand is a UTF-8 or raw Starlark string. The right
 operand supplies a tuple's fields, a single value, or a dictionary for
 pinned Go's named forms. Interpolation starts after both operands run,
 reads their reached store, and preserves raw bytes where the conversion
-copies them. Ordinary numeric modulo uses its existing rules. String
+copies them. The `%c` field supports Go’s integer code-point and
+single-decoding-unit string rules. Ordinary numeric modulo uses its existing rules. String
 `%=` is outside this slice.
 [Admitted conversions, priority and proof](starlark-builtins.md#string-percent-formatting) · [Same-source controls](../../Silmaril/Languages/Starlark/Frontend/Module/PercentFormatChecks.lean)
 

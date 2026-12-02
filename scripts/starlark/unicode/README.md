@@ -239,3 +239,23 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 )
 python3 scripts/starlark/unicode/percent-cpython.py "$starlark_unicode_check"
 ```
+
+### Percent character conversion
+
+Pinned Go and CPython run the same sources unchanged. The common cases
+cover integer and Unicode-string inputs, tuple and named routing, and a
+four-byte scalar at the output cap. The distinguishing controls exercise
+surrogates, Booleans, malformed Starlark strings, and a late character
+fault after an oversized quoted field.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.PercentCharacterChecks \
+  +Silmaril.Languages.Starlark.Lists.PercentFormat.Thms
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/PercentCharacterFixtures.lean "$starlark_unicode_check"
+(
+  cd "$starlark_unicode_check/oracle"
+  go run "$starlark_repo/scripts/starlark/unicode/percent-character-oracle.go" "$starlark_unicode_check"
+)
+python3 scripts/starlark/unicode/percent-character-cpython.py "$starlark_unicode_check"
+```
