@@ -5,6 +5,7 @@ public import Batteries.Data.List.Basic
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Equalization.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.LifetimeRef.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.RecursiveType.Thms
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.ScopedType.Subtype.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.ScopedType.Substitution.Thms
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Primitive.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.BeginLifetime.Defs
@@ -622,25 +623,6 @@ theorem WriteAccess.shared_rejected {L : LocalCtx} {E : ExternalCtx} {κ : Lft} 
     {ty : Contents} {out : Slot} : ¬ WriteAccess L E (.shared κ layout) ty out :=
   fun write => nomatch write
 
-/-- Syntactic evidence for frozen lifetime inclusion. A local edge comes
-from the shorter lifetime's declared parents. An external edge comes from
-the function's lifetime constraints. -/
-inductive LifetimeInclusion (L : LocalCtx) (E : ExternalCtx) : Lft → Lft → Prop where
-  | refl (κ : Lft) : LifetimeInclusion L E κ κ
-  | localParent {short long parents} :
-      (short, parents) ∈ L → long ∈ parents → LifetimeInclusion L E short long
-  | externalEdge {short long} : (short, long) ∈ E → LifetimeInclusion L E short long
-  | trans {short middle long} :
-      LifetimeInclusion L E short middle → LifetimeInclusion L E middle long → LifetimeInclusion L E short long
-
-/-- Each instantiated declaration must follow from the caller's contexts. -/
-def CallOutlives (L : LocalCtx) (E : ExternalCtx) (edges : ExternalCtx) : Prop :=
-  ∀ edge ∈ edges, LifetimeInclusion L E edge.1 edge.2
-
-/-- Signatures with no declared edges need no caller inclusion witnesses. -/
-theorem call_outlives_nil (L : LocalCtx) (E : ExternalCtx) : CallOutlives L E [] :=
-  fun _ member => nomatch member
-
 /-- Each requested borrow follows from a lifetime loaned by the caller.
 Its lender is a local, and the target can be an external lifetime. -/
 def CallBorrowLifetimes (L : LocalCtx) (E : ExternalCtx) (targets : List Lft) : Prop :=
@@ -713,6 +695,8 @@ mutual
     | unique {a b source target} : LifetimeInclusion L E target source →
         CoreSubtype L E a b → CoreSubtype L E b a →
         CoreSubtype L E (.unique source a) (.unique target b)
+    | recursive {a b : RecursiveBody} (guardA : a.Guarded) (guardB : b.Guarded) :
+        RecursiveBody.Subtype L E .positive a b → CoreSubtype L E (.recursive a guardA) (.recursive b guardB)
     | foldRec (body : RecursiveBody) (guarded : body.Guarded) :
         CoreSubtype L E (unfoldBody (.recursive body guarded) body) (.recursive body guarded)
     | unfoldRec (body : RecursiveBody) (guarded : body.Guarded) :
@@ -791,6 +775,14 @@ mutual
           let dst := target.instantiate chosen
           ArgumentSubtype L (E ++ dst.external call) src.result dst.result) :
         FunctionSubtype L E source target
+    | recursiveCallable {E : ExternalCtx} {scope binders n : Nat} {env : Vector Lft scope}
+        {args₁ args₂ : ScopedArguments (scope + binders) n} {result₁ result₂ : ScopedType (scope + binders)}
+        {edges₁ edges₂ : List (LifetimeRef (scope + binders) × LifetimeRef (scope + binders))} :
+        ScopedType.Subtype L ⟨[], []⟩ env E .positive
+          (.function binders args₁ result₁ edges₁) (.function binders args₂ result₂ edges₂) →
+        FunctionSubtype L E
+          (.recursiveCallable ⟨scope, env, binders, args₁, result₁, edges₁⟩)
+          (.recursiveCallable ⟨scope, env, binders, args₂, result₂, edges₂⟩)
     | refl {E : ExternalCtx} {n : Nat} (scheme : FunctionScheme n) : FunctionSubtype L E scheme scheme
     | trans {E : ExternalCtx} {n : Nat} {a b c : FunctionScheme n} :
         FunctionSubtype L E a b → FunctionSubtype L E b c → FunctionSubtype L E a c
