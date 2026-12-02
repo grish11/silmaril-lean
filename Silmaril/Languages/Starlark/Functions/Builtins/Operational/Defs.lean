@@ -9,6 +9,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.StringPartition.Ope
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringRemoveAffix.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringReplace.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplit.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplitLines.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringStrip.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Iteration.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Operational.Defs
@@ -395,6 +396,11 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
   | stringSplitLimited {kind : StringSplit} {receiver : String} {sep count : Lists.Value} {out : Outcome Lists.Value} :
       StringSplits state kind receiver (some sep) (some count) out →
       Invokes state (.stringSplit kind receiver) ⟨[sep, count], []⟩ out
+  | stringSplitLinesDefault {receiver : String} {out : Outcome Lists.Value} :
+      StringSplitLines state receiver none out → Invokes state (.stringSplitLines receiver) ⟨[], []⟩ out
+  | stringSplitLinesKeepEnds {receiver : String} {keepEnds : Lists.Value} {out : Outcome Lists.Value} :
+      StringSplitLines state receiver (some keepEnds) out →
+      Invokes state (.stringSplitLines receiver) ⟨[keepEnds], []⟩ out
   | stringStripDefault {kind : StringStrip} {receiver : String} {out : Outcome Lists.Value} :
       StringStrips state kind receiver none out → Invokes state (.stringStrip kind receiver) ⟨[], []⟩ out
   | stringStripCutset {kind : StringStrip} {receiver : String} {cutset : Lists.Value} {out : Outcome Lists.Value} :

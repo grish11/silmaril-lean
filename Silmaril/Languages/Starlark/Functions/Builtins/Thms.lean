@@ -13,6 +13,7 @@ import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringPartition
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringRemoveAffix
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringReplace
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSplit
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSplitLines
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringStrip
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Snapshots
 
@@ -199,6 +200,12 @@ theorem stringSplits_iff_stringSplitAt (state : State) (kind : StringSplit) (rec
     (sep count : Option Lists.Value) (out : Outcome Lists.Value) :
     StringSplits state kind receiver sep count out ↔ stringSplitAt kind receiver sep count state = out :=
   Proofs.Languages.Starlark.Functions.Builtins.stringSplits_iff_stringSplitAt state kind receiver sep count out
+
+/-- Line splitting agrees on exact UTF-8 fields, errors and the reached store. -/
+theorem stringSplitLines_iff_stringSplitLinesAt (state : State) (text : String)
+    (keepEnds : Option Lists.Value) (out : Outcome Lists.Value) :
+    StringSplitLines state text keepEnds out ↔ stringSplitLinesAt text keepEnds state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.stringSplitLines_iff_stringSplitLinesAt state text keepEnds out
 
 /-- Stripping agrees on the retained scalars, errors and entire reached state. -/
 theorem stringStrips_iff_stringStripAt (state : State) (kind : StringStrip) (receiver : String)

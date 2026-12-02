@@ -27,12 +27,13 @@ type fixture struct {
 }
 
 type moduleControl struct {
-	Phase     string
-	Want      string
-	FloatBits string
-	Events    string
-	Bindings  map[string]*string
-	Store     *storeControl
+	StringLoads map[string]map[string]string
+	Phase       string
+	Want        string
+	FloatBits   string
+	Events      string
+	Bindings    map[string]*string
+	Store       *storeControl
 }
 
 type loaderControl struct {
@@ -388,6 +389,19 @@ func checkModule(file *syntax.File, control moduleControl) error {
 	}
 
 	thread := new(starlark.Thread)
+	if len(control.StringLoads) > 0 {
+		thread.Load = func(_ *starlark.Thread, label string) (starlark.StringDict, error) {
+			entries, ok := control.StringLoads[label]
+			if !ok {
+				return nil, fmt.Errorf("unexpected string input label %q", label)
+			}
+			bindings := make(starlark.StringDict, len(entries))
+			for name, value := range entries {
+				bindings[name] = starlark.String(value)
+			}
+			return bindings, nil
+		}
+	}
 	globals, err := program.Init(thread, nil)
 	if err := checkReachedStore(globals, thread, control.Store); err != nil {
 		return err

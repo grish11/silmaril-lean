@@ -47,6 +47,7 @@ public inductive MethodFailure where
   | emptySplitSeparator
   | splitCapacityOverflow
   | splitSize (fields : Nat)
+  | splitLinesKeepEndsType (source : Lists.Value)
   | stripCutsetType (kind : Lists.StringStrip) (source : Lists.Value)
   deriving DecidableEq
 
@@ -63,7 +64,7 @@ public def MethodFailure.goMessage : MethodFailure → String
   | .arity selector count =>
     let want := match selector with
       | .clear => "0"
-      | .pop | .strip _ => "at most 1"
+      | .pop | .strip _ | .splitlines => "at most 1"
       | .insert => "2"
       | .replace => if count < 2 then "at least 2" else "at most 3"
       | .split _ => "at most 2"
@@ -120,6 +121,8 @@ public def MethodFailure.goMessage : MethodFailure → String
   | .emptySplitSeparator => "split: empty separator"
   | .splitCapacityOverflow => "reverse whitespace split exceeds the native capacity range"
   | .splitSize fields => s!"split result exceeds the checked sequence limit: {fields} fields"
+  | .splitLinesKeepEndsType source =>
+    s!"splitlines: for parameter 1: got {Functions.Builtins.typeName source}, want bool"
   | .stripCutsetType kind source =>
     s!"{kind.name}: for parameter 1: got {Functions.Builtins.typeName source}, want string"
 
@@ -219,7 +222,8 @@ private def methodMatches (address : Address) (selector : Attribute) (method : L
   let receiver := match method with
     | .stringAffix _ text | .stringSearch _ text | .stringPartition _ text | .stringRemoveAffix _ text =>
       Lists.Value.string text
-    | .stringReplace text | .stringSplit _ text | .stringStrip _ text => Lists.Value.string text
+    | .stringReplace text | .stringSplit _ text | .stringStrip _ text | .stringSplitLines text =>
+      Lists.Value.string text
     | _ => Lists.Value.list address
   selector.bind receiver == some method
 
@@ -235,13 +239,14 @@ private def failureMatches (address : Address) (expected : MethodFailure) (actua
   | .arity selector count, .builtinArity id minimum maximum supplied =>
     let (lo, hi) : Nat × Nat := match selector with
       | .clear => (0, 0)
-      | .pop | .strip _ => (0, 1)
+      | .pop | .strip _ | .splitlines => (0, 1)
       | .insert => (2, 2)
       | .replace => (2, 3)
       | .split _ => (0, 2)
       | .index | .find | .rfind | .rindex | .count | .affix _ => (1, 3)
       | _ => (1, 1)
     methodMatches address selector id && minimum == lo && maximum == hi && supplied == count
+  | .keyword .splitlines, .builtinKeyword (.stringSplitLines _) "keepends" => true
   | .keyword .replace, .builtinKeyword (.stringReplace _) "count" => true
   | .keyword (.split kind), .builtinKeyword (.stringSplit actual _) "sep" => kind == actual
   | .keyword selector, .builtinKeyword id "x" => methodMatches address selector id
@@ -289,14 +294,15 @@ private def failureMatches (address : Address) (expected : MethodFailure) (actua
   | .emptySplitSeparator, .emptySplitSeparator => true
   | .splitCapacityOverflow, .splitWhitespaceCapacityOverflow => true
   | .splitSize fields, .sequenceSizeLimit actual => fields == actual
+  | .splitLinesKeepEndsType input, .stringSplitLinesKeepEndsType value => sameArgument input value
   | .stripCutsetType kind input, .stringStripCutsetType actual value =>
     kind == actual && sameArgument input value
   | _, _ => false
 
-private def runControl (control : MethodControl) : Bool := Id.run do
+private def runControlWith (host : Modules.Catalog) (control : MethodControl) : Bool := Id.run do
   let .ok parsed := parseUtf8 control.source.toUTF8 | return false
   let .ok resolved := Modules.Resolve.resolve parsed.toCommands | return false
-  let result := Modules.initializeModule resolved.program (fun _ => none) resolved.source caller
+  let result := Modules.initializeModule resolved.program host resolved.source caller
   let final := match result with | .ok _ state | .error _ state => state
   let frame := { final with slots := (Modules.enter resolved.source caller).slots }
   let value := frame.bindingValue ∘ globalSlot
@@ -313,6 +319,8 @@ private def runControl (control : MethodControl) : Bool := Id.run do
     | .error expected, .error (.runtime actual) _ =>
       failureMatches target expected actual && (value "out").toOption.isNone && reaches false
     | _, _ => false
+
+private def runControl (control : MethodControl) : Bool := runControlWith (fun _ => none) control
 
 #guard appendControls.all runControl && extendClearControls.all runControl
 

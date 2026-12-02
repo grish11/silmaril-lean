@@ -15,6 +15,7 @@ import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringPartition
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringRemoveAffix
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringReplace
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSplit
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSplitLines
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringStrip
 
 public section
@@ -235,6 +236,8 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | stringReplace ran | stringReplaceLimited ran => exact (stringReplaces_iff_stringReplaceAt ..).mp ran
   | stringSplitDefault ran | stringSplitSeparator ran | stringSplitLimited ran =>
     exact (stringSplits_iff_stringSplitAt ..).mp ran
+  | stringSplitLinesDefault ran | stringSplitLinesKeepEnds ran =>
+    exact (stringSplitLines_iff_stringSplitLinesAt ..).mp ran
   | stringStripDefault ran | stringStripCutset ran => exact (stringStrips_iff_stringStripAt ..).mp ran
   | listClear ran => simp only [invoke, clearAt, runBind, (clearEdits ..).mp ran]
   | dictClear ran => simp only [invoke, clearDictAt, runBind, (dictClears_iff_clearDict ..).mp ran]
@@ -275,6 +278,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | dictUpdate => exact (regular _ rfl).elim
       | dictSnapshot => exact .dictSnapshot ((snapshots_iff_snapshotAt ..).mpr rfl)
       | stringSplit => exact .stringSplitDefault ((stringSplits_iff_stringSplitAt ..).mpr rfl)
+      | stringSplitLines => exact .stringSplitLinesDefault ((stringSplitLines_iff_stringSplitLinesAt ..).mpr rfl)
       | stringStrip => exact .stringStripDefault ((stringStrips_iff_stringStripAt ..).mpr rfl)
       | _ => exact .missing (by simp [minArity])
     | cons value tail =>
@@ -381,6 +385,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | stringSearch => exact .stringSearch ((stringSearches_iff_stringSearchAt ..).mpr rfl)
         | stringPartition => exact .stringPartition ((stringPartitions_iff_stringPartitionAt ..).mpr rfl)
         | stringSplit => exact .stringSplitSeparator ((stringSplits_iff_stringSplitAt ..).mpr rfl)
+        | stringSplitLines => exact .stringSplitLinesKeepEnds ((stringSplitLines_iff_stringSplitLinesAt ..).mpr rfl)
         | stringStrip => exact .stringStripCutset ((stringStrips_iff_stringStripAt ..).mpr rfl)
         | stringRemoveAffix =>
           exact .stringRemoveAffix ((stringAffixRemovals_iff_stringRemoveAffixAt ..).mpr rfl)

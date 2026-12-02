@@ -53,6 +53,8 @@ import Silmaril.Languages.Starlark.Frontend.Module.StringReplaceChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.StringReplaceChecks
 import Silmaril.Languages.Starlark.Frontend.Module.StringSplitChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.StringSplitChecks
+import Silmaril.Languages.Starlark.Frontend.Module.StringSplitLinesChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.StringSplitLinesChecks
 import Silmaril.Languages.Starlark.Frontend.Module.StringStripChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.StringStripChecks
 import Silmaril.Languages.Starlark.Frontend.Module.DictionaryMethodChecks
@@ -97,7 +99,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     stringAffixControls stringSearchControls stringCountControls stringPartitionControls partitionRawByteControl
     stringRemoveAffixControls removeAffixRawByteControl
     stringReplaceControls replaceSizeControl stringSplitControls splitSizeControl splitCapacityControl
-    stringStripControls
+    stringStripControls splitLinesLabel splitLinesInputs splitLinesOverLimit splitLinesControls splitLinesSizeControl
     appendProducerLabel appendProducer appendFrozenConsumer appendIdentitySource appendKeySource
     DictMethodControl FrozenDictControl dictionaryMethodControls frozenDictControls
     dictionaryMethodProducerLabel dictionaryDeepGetSource dictMutationVerb
@@ -380,15 +382,21 @@ private def headerFixture (control : HeaderControl) : Json :=
   | some message => Json.mkObj (fields ++ [("module",
       Json.mkObj [("phase", toJson "validation"), ("want", toJson message)])])
 
-private def methodFixture (control : MethodControl) : Json :=
+private def methodFixtureWith (extra : List (String × Json)) (control : MethodControl) : Json :=
   let (phase, want) := match control.expected with
     | .ok value => ("publication", toString value)
     | .error error => ("runtime", error.goMessage)
   let target := "[" ++ String.intercalate ", " (control.target.map toString) ++ "]"
   let bindings := Json.mkObj [("target", toJson target), ("alias", toJson target)]
   Json.mkObj [("name", toJson control.name), ("source", toJson control.source), ("accepts", toJson true),
-    ("module", Json.mkObj [("phase", toJson phase), ("want", toJson want),
-      ("bindings", bindings), ("events", toJson s!"[{control.effects}]")])]
+    ("module", Json.mkObj ([("phase", toJson phase), ("want", toJson want),
+      ("bindings", bindings), ("events", toJson s!"[{control.effects}]")] ++ extra))]
+
+private def methodFixture := methodFixtureWith []
+
+private def splitLinesFixture (inputs : List (String × String)) (control : MethodControl) : Json :=
+  methodFixtureWith [("stringLoads", Json.mkObj [(splitLinesLabel,
+    Json.mkObj (inputs.map fun (name, value) => (name, toJson value)))])] control
 
 private def appendFrozenFixture : Json :=
   let loader := loaderObservation "runtime" "cannot append to frozen list" "" ""
@@ -596,6 +604,8 @@ public def main (args : List String) : IO Unit := do
       Json.mkObj [("name", toJson splitCapacityControl.name), ("source", toJson splitCapacityControl.source),
         ("accepts", toJson true)]]
   let strips := stringStripControls.toArray.map methodFixture
+  let lineSplits := splitLinesControls.toArray.map (splitLinesFixture splitLinesInputs) ++
+    #[splitLinesFixture splitLinesOverLimit { splitLinesSizeControl with expected := .ok 65537 }]
   let dictionaries := dictionaryMethodControls.toArray.map dictMethodFixture ++
     frozenDictControls.toArray.map frozenDictFixture ++ #[deepDictGetFixture]
   let snapshots := snapshotControls.toArray.map dictMethodFixture ++
@@ -620,7 +630,7 @@ public def main (args : List String) : IO Unit := do
   let updates := dictUpdateControls.toArray.map dictUpdateFixture ++ frozenDictUpdateControls.toArray.map frozenDictFixture
   IO.FS.writeFile output
     (Json.arr (entries ++ modules ++ loaders ++ moduleSyntax ++ methods ++ listSearches ++ stringMethods ++ partitions ++
-      affixRemovals ++ replacements ++ splits ++ strips ++ dictionaries ++ snapshots ++ mutations ++
+      affixRemovals ++ replacements ++ splits ++ strips ++ lineSplits ++ dictionaries ++ snapshots ++ mutations ++
       popItems ++ updates ++
       (headerControls ++ collectorHeaderControls ++ defaultCallHeaderControls ++ kwargsHeaderControls).toArray.map headerFixture ++
       #[branchSpans, listSpans, tupleSpans, headerSpans, requiredOnlySpans, collectorSpans, defaultSpans,
