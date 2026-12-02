@@ -178,6 +178,7 @@ def truth (value : Value) (heap : Heap := .empty) : Bool :=
   | .text value => value.truth
   | .none => false
   | .listObject object => !object.contents.isEmpty
+  | .flatList object => (Core.Closure.Value.flatList object).truth heap
   | .exceptionClass _ | .exceptionInstance _ | .helper _ | .builtin _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ => true
   | .function closure => (Core.Closure.Value.function closure).truth heap
   | .boundMethod _ | .tupleIterator _ | .boundIteratorNext _ | .boundDictionary .. => true
@@ -253,6 +254,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .boundMethod value => some (.boundMethod value)
   | .exceptionClass kind => some (.exceptionClass kind)
   | .exceptionTypeTuple classes => some (.exceptionTypeTuple classes)
+  | .flatList object => some (.flatList object)
   | .updateSequence value => some (.updateSequence value)
   | .exceptionInstance value => some (.exceptionInstance value)
   | .helper .assertEqual => some .assertEqualHelper
@@ -268,6 +270,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .builtin .isinstance => some .stockIsinstance
   | .builtin .str => some .stockStrClass
   | .builtin .bool => some .stockBoolClass
+  | .builtin .list => some .stockListClass
   | .builtin (.iterator operation) => some (.stockIterator operation)
   | .helper _ | .builtin _ | .listObject _ => none
 
@@ -278,6 +281,8 @@ def seededValue : Core.Closure.Value → Value
   | .text value => .text value
   | .exceptionClass kind => .exceptionClass kind
   | .exceptionTypeTuple classes => .exceptionTypeTuple classes
+  | .flatList object => .flatList object
+  | .stockListClass => .builtin .list
   | .updateSequence value => .updateSequence value
   | .exceptionInstance value => .exceptionInstance value
   | .none => .none
@@ -512,6 +517,13 @@ def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value) : C
     (⟨result, none⟩, heap)
   | .helper .assertIn, [key, .dictionary object] => (assertDictionaryMembership heap true key object, heap)
   | .helper .assertNotIn, [key, .dictionary object] => (assertDictionaryMembership heap false key object, heap)
+  | .builtin .list, values =>
+    match Core.Closure.Executor.invokeStockList .ordinary heap ordinaryValue? values with
+    | .ok value reached => (⟨.ok (seededValue value), none⟩, reached)
+    | .error (.defined error) reached => (⟨.error (.raised (.runtime error)), none⟩, reached)
+    | .error _ reached => (⟨.error .unsupported, none⟩, reached)
+  | .helper .assertEqual, [.flatList left, .flatList right] =>
+    (⟨observeNativeValue (Core.Closure.invokeAssertEqual heap [.flatList left, .flatList right]), none⟩, heap)
   | .builtin .bool, values =>
     (⟨observeNativeValue (Core.Closure.invokeStockBool heap ordinaryValue? values), none⟩, heap)
   | .helper .assertTrue, [.dictionary object] =>
@@ -576,6 +588,7 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok (.float64 _)) | .finished heap (.ok (.exceptionClass _))
   | .finished heap (.ok (.exceptionInstance _)) | .finished heap (.ok (.exceptionTypeTuple _)) | .finished heap (.ok (.updateSequence _))
   | .finished heap (.ok (.text _)) | .finished heap (.ok (.tuple _)) | .finished heap (.ok (.tupleObject _))
+  | .finished heap (.ok (.flatList _)) | .finished heap (.ok .stockListClass)
   | .finished heap (.ok (.dictionary _)) | .finished heap (.ok (.dictionaryData _)) | .finished heap (.ok (.linkedInstanceData ..))
   | .finished heap (.ok .stockObjectClass) | .finished heap (.ok (.stockObject _))
   | .finished heap (.ok .assertEqualHelper) | .finished heap (.ok .assertIsHelper) | .finished heap (.ok .assertTrueHelper)
@@ -763,7 +776,7 @@ def observeUpdateSequence (space : Namespace)
   (value.prepare (Core.Module.SeededCall.readTupleItem space) Value.tupleElement? .unsupported).map .updateSequence
 
 def observeArgument (space : Namespace) : Argument → Result × List CallEvent
-  | .dictionaryDisplay _ | .dictionaryNot _ | .callDictionary .. => (.error .unsupported, [])
+  | .flatListDisplay _ | .dictionaryDisplay _ | .dictionaryNot _ | .callDictionary .. => (.error .unsupported, [])
   | .argumentTuple items => (observeArgumentTuple space items, [])
   | .updateSequence value => (observeUpdateSequence space value, [])
   | .dictionaryMembership negated key receiver => (evalDictionaryMembership space .empty negated key receiver, [])
@@ -871,6 +884,13 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
   | .dictionaryDisplay entries =>
     let (object, heap) := context.heap.materializeDictionary entries
     (.ok (.dictionary object), [], heap)
+  | .flatListDisplay items =>
+    match Core.Module.SeededCall.evalTupleContents space items with
+    | .error error => (.error (.ofCall error), [], context.heap)
+    | .ok contents =>
+      match Core.Closure.Executor.allocateFlatList .ordinary context.heap contents with
+      | .ok value reached => (.ok (seededValue value), [], reached)
+      | .error _ reached => (.error (.ofCall .unsupported), [], reached)
   | .argumentTuple items => ((observeArgumentTuple space items).mapError .ofCall, [], context.heap)
   | .updateSequence value => ((observeUpdateSequence space value).mapError .ofCall, [], context.heap)
   | .dictionaryNot operand =>
@@ -1151,7 +1171,7 @@ def tupleBinding (space : Namespace) : Option Core.Module.TupleDispatch.TypeBind
   (space.lookupGlobal "tuple").map fun
     | .builtin .tuple => .stockTuple
     | .none => .noneValue
-    | .int _ | .bool _ | .float64 _ | .text _ | .returnedTuple _ | .listObject _
+    | .int _ | .bool _ | .float64 _ | .text _ | .returnedTuple _ | .listObject _ | .flatList _
     | .tupleObject _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _
     | .tupleIterator _ | .tupleIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ => .nonCallable
     | .exceptionClass _ | .helper _ | .builtin _ | .function _ | .boundMethod _ | .boundIteratorNext _ | .boundDictionary .. | .stockObjectClass | .stockTypeClass | .linkedClass _ => .outsideProfile

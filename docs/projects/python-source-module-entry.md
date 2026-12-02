@@ -444,6 +444,24 @@ general list or tuple identity and escape remain outside this slice.
 Run the differential with
 `python3.13 -I scripts/check-python-dictionary-update-pairs.py --upstream /path/to/pinned/rigorous`.
 
+An explicitly supplied stock `list` descriptor can allocate an empty
+snapshot or snapshot the keys of a live exact dictionary in insertion order.
+Equal-key replacements retain the original key representative. Later
+dictionary mutations leave previously allocated lists intact. Flat scalar
+and text argument displays allocate through the same ordinary and Finite
+heap contract. The pinned equality helper compares the ordered elements
+and retains both list identities in the assertion payload on mismatch.
+General iterable conversion and list mutation remain outside this profile.
+
+The unchanged `dict-list.py` completes with the stock list descriptor and
+pinned equality helper supplied in either supplemental placement. The
+fixed ordinary and empty-seeded profiles still require the helper. The
+fixed legacy placements supply the helper and reach the unbound `list`
+name. The shared argument-display syntax also admits `tuple-to-list.py`.
+Its first conversion, `list((1,2,3))`, is outside the checked stock list
+profile. Run the differential with
+`python3.13 -I scripts/check-python-dictionary-list.py --upstream /path/to/pinned/rigorous`.
+
 The function-aware checker can omit an `if` whose closed guard selects an
 empty arm or an arm of `pass` statements. The otherwise unsupported arm
 must contain only passes or syntactically checked raises. Its exception

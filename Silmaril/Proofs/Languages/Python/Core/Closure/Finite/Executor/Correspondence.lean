@@ -22,7 +22,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor
     callLinkedClass prepareLinkedClass initializerCaller evalClassBaseWith evalClassWith afterClass
     evalMutationWith commitMutationWith afterMutation applyHeapUpdateWith dictionaryWith readDictionaryWith
     linkedHasattrOperands? linkedHasattrWith applyIteratorAction invokeImmediate
-    clearBoundDictionary prepareBoundDictionaryClear updateBoundDictionary prepareBoundDictionaryUpdate updateDictionaryPairs prepareDictionaryPair invokeBoundDictionary settleDictionaryExpectation
+    allocateFlatList applyFlatList invokeStockList clearBoundDictionary prepareBoundDictionaryClear updateBoundDictionary prepareBoundDictionaryUpdate updateDictionaryPairs prepareDictionaryPair invokeBoundDictionary settleDictionaryExpectation
     expectDictionaryException)
 open Silmaril.Languages.Python.Core.Closure.Executor renaming advanceWith → coreAdvanceWith, advanceIn → coreAdvance,
   fail → coreFail, failDispatch → coreFailDispatch, failMetadata → coreFailMetadata, resumeStore → coreResumeStore,
@@ -281,6 +281,16 @@ private theorem expectDictionaryException_project (heap : HeapTable) (onReturn :
           simp only [expectDictionaryException, selected, settleDictionaryExpectation_project,
             invokeBoundDictionary_project]
 
+private theorem applyFlatList_project (heap : HeapTable)
+    (contents : Except Failure (List Core.Module.TupleDispatch.Element)) :
+    Try.mapReached HeapTable.project (applyFlatList preparation heap contents) =
+      applyFlatList Preparation.ordinary heap.project contents := by
+  cases contents with
+  | error => rfl
+  | ok contents =>
+    exact congrArg (EStateM.Result.ok (ε := Failure) (Value.flatList ⟨heap.next, contents⟩))
+      (allocate_project heap (.flatList ⟨heap.next, contents⟩))
+
 private theorem invokeImmediate_project (heap : HeapTable) (arguments : List Value) (native : NativeCallable) :
     Try.mapReached HeapTable.project (invokeImmediate preparation heap arguments native) =
       invokeImmediate Preparation.ordinary heap.project arguments native := by
@@ -293,6 +303,7 @@ private theorem invokeImmediate_project (heap : HeapTable) (arguments : List Val
       obtain ⟨instanceValue, name⟩ := operands
       exact linkedHasattrWith_project heap instanceValue name
   | stockIterator | boundIteratorNext => exact applyIteratorAction_project heap _
+  | stockList => exact applyFlatList_project heap _
   | boundDictionary method object => exact invokeBoundDictionary_project heap method object arguments
   | assertRaises onReturn => exact expectDictionaryException_project heap onReturn arguments
   | _ => first | rfl | exact withHeap_project heap _
@@ -401,6 +412,7 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     | error => rfl
     | ok _ reached => exact withHeap_project reached _
   | instanceDictionary receiver => exact readDictionaryWith_project globals frame receiver heap
+  | flatListDisplay items => exact applyFlatList_project heap _
   | dictionaryDisplay entries =>
     exact congrArg (EStateM.Result.ok (ε := Failure) (Value.dictionary ⟨heap.next⟩))
       (allocate_project heap (.dictionaryData (Core.Module.Dictionary.build entries)))
@@ -563,6 +575,7 @@ private theorem invokeNative_project (rows : CodeRows) (heap : HeapTable) (calle
   | stockIsinstance => exact immediateCall_project heap caller stack arguments .stockIsinstance
   | stockStr => exact immediateCall_project heap caller stack arguments .stockStr
   | stockBool => exact immediateCall_project heap caller stack arguments .stockBool
+  | stockList => exact immediateCall_project heap caller stack arguments .stockList
   | assertIn => exact immediateCall_project heap caller stack arguments .assertIn
   | assertNotIn => exact immediateCall_project heap caller stack arguments .assertNotIn
   | stockIterator operation => exact immediateCall_project heap caller stack arguments (.stockIterator operation)
