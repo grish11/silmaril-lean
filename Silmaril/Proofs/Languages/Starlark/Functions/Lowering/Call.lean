@@ -285,6 +285,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | stringSplitLines => exact actionBind (actionExcept _) actionAllocate
       | stringStrip => exact actionExcept _
       | stringIsSpace | stringCharacter | stringCase => exact actionPure _
+      | stringCaseConversion => exact actionExcept _
       | _ => exact actionThrow _
     | cons value rest =>
       cases rest with
@@ -353,7 +354,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | dictSetDefault => exact setDefaultAtAction _ _ _
         | dictUpdate => exact updateCallAction _ _
         | listClear | dictClear | dictPopItem | dictSnapshot | listInsert | stringReplace
-        | stringIsSpace | stringCharacter | stringCase =>
+        | stringIsSpace | stringCharacter | stringCase | stringCaseConversion =>
           exact actionThrow _
 
 private def transportPlan (bindings : Binding → Option Value) {available : List DeclarationId} :

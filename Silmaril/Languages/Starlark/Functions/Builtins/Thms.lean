@@ -10,6 +10,8 @@ import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringAffix
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch.Count
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringCase
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringCaseConversion
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringCaseConversion.Unicode
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringCharacter
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringJoin
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringPartition
@@ -242,6 +244,17 @@ theorem stringCaseTests_iff_stringCasePredicate (kind : StringCasePredicate) (st
     (text : String) (out : Outcome Lists.Value) : StringCaseTests state text kind out ↔
       .ok (boolValue (stringCasePredicate kind text)) state = out :=
   Proofs.Languages.Starlark.Functions.Builtins.stringCaseTests_iff_stringCasePredicate kind state text out
+
+/-- The reached interval gives the exact scalar target, with identity as the default. -/
+theorem mapsSimpleCase_iff_mapSimpleCase (mapping : SimpleCaseMapping) (c emitted : Char) :
+    MapsSimpleCase mapping c emitted ↔ mapSimpleCase mapping c = emitted :=
+  Proofs.Languages.Starlark.Functions.Builtins.mapsSimpleCase_iff_mapSimpleCase mapping c emitted
+
+/-- The conversion rules agree on the bounded UTF-8 result or error and the full dispatch state. -/
+theorem stringCaseConversions_iff_stringCaseConversionAt (state : State) (kind : StringCaseConversion)
+    (text : String) (out : Outcome Lists.Value) :
+    StringCaseConversions state kind text out ↔ stringCaseConversionAt kind text state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.stringCaseConversions_iff_stringCaseConversionAt state kind text out
 
 /-- Line splitting agrees on exact UTF-8 fields, errors and the reached store. -/
 theorem stringSplitLines_iff_stringSplitLinesAt (state : State) (text : String)

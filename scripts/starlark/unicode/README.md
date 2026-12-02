@@ -96,3 +96,7 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run scripts/starlark/
 test "$(wc -c < "$starlark_unicode_check/go-case.bin")" -eq 2224128
 cmp "$starlark_unicode_check/go-case.bin" "$starlark_unicode_check/lean-case.bin"
 ```
+
+## Simple mappings
+
+Go 1.25.14 unicode.ToLower, unicode.ToUpper and unicode.ToTitle are enumerated for every valid scalar as signed mapping deltas in labelled intervals. The generator checks that every target remains a valid scalar. The Go mapping oracle calls all four pinned methods for each scalar and compares the one-scalar result with the standard-library target.

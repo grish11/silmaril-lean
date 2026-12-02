@@ -824,14 +824,16 @@ three methods and in the contexts that distinguish title transitions and
 mapping stability.
 [Table provenance and reproduction](../../scripts/starlark/unicode/README.md#casing-predicates)
 
-The next family is `lower`, `upper`, `capitalize` and `title`.
-It can reuse the labelled interval lookup, the scalar traversal, and the
-fold-cased flag used by Go's title conversion. It needs the actual simple
-mapping targets and bounded UTF-8 render rules. The title converter
-advances its cased flag from the emitted scalar. `elems` still needs a
-byte-preserving iterable representation. `format` needs checked field
-parsing, argument selection and bounded rendering.
-[Pinned Go conversion paths][go-string-capitalize] · [Pinned Go title and upper][go-string-title-upper]
+## Bound string lower, upper, capitalize and title
+
+Direct and saved lower, upper, capitalize, and title use the ordinary zero-argument stock call path. The immutable receiver is captured at selection. Keyword rejection precedes arity. Argument effects and earlier failures remain in the reached store.
+
+The checked implementation uses pinned Go simple mapping targets for each scalar. Capitalize title-maps the first scalar and lower-maps the rest. Lower and upper apply their mapping to every scalar. Title title-maps after a boundary and lower-maps after a cased emitted scalar, then derives the next transition from that emitted scalar.
+
+A first pass computes exact UTF-8 output size. The 65,536-byte ceiling is enforced before the second pass builds the result. Oversize errors retain reached effects and allocate no language heap cell. Independent scalar conversion rules prove the exact result or size error and complete store.
+[Proof header](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [UTF-8 controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringCaseConversionChecks.lean) · [Mapping provenance](../../scripts/starlark/unicode/README.md#simple-mappings) · [Pinned Go conversion paths][go-string-capitalize] · [Pinned Go title and upper][go-string-title-upper]
+
+The written spec describes Unicode case conversion. CPython applies full multi-scalar mappings, while pinned Go applies simple one-scalar mappings. Controls distinguish U+0130, sharp s, and the ligature ffi, and test title transitions after emitted mappings. Exhaustive mapping controls compare every valid scalar with pinned Go. The checked carrier is valid UTF-8. Elems still needs a byte-preserving iterable representation. Format needs checked field parsing, argument selection and bounded rendering.
 
 ## Bound dictionary get and clear
 

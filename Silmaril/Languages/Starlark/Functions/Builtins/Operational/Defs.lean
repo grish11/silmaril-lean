@@ -6,6 +6,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Operatio
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSearch.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringCase.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringCaseConversion.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringCharacter.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringJoin.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringPartition.Operational.Defs
@@ -408,6 +409,9 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       StringCharacterTests kind state receiver out → Invokes state (.stringCharacter kind receiver) ⟨[], []⟩ out
   | stringCase {kind : StringCasePredicate} {receiver : String} {out : Outcome Lists.Value} :
       StringCaseTests state receiver kind out → Invokes state (.stringCase kind receiver) ⟨[], []⟩ out
+  | stringCaseConversion {kind : StringCaseConversion} {receiver : String} {out : Outcome Lists.Value} :
+      StringCaseConversions state kind receiver out →
+      Invokes state (.stringCaseConversion kind receiver) ⟨[], []⟩ out
   | stringSplitLinesDefault {receiver : String} {out : Outcome Lists.Value} :
       StringSplitLines state receiver none out → Invokes state (.stringSplitLines receiver) ⟨[], []⟩ out
   | stringSplitLinesKeepEnds {receiver : String} {keepEnds : Lists.Value} {out : Outcome Lists.Value} :

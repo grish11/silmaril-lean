@@ -51,6 +51,7 @@ public inductive MethodFailure where
   | joinIterableType (source : Lists.Value)
   | joinElementType (source : Lists.Value)
   | joinSize (bytes : Nat)
+  | caseConversionSize (bytes : Nat)
   | stripCutsetType (kind : Lists.StringStrip) (source : Lists.Value)
   deriving DecidableEq
 
@@ -66,7 +67,7 @@ public def MethodFailure.goMessage : MethodFailure → String
   | .argument => "len: value of type int has no len"
   | .arity selector count =>
     let want := match selector with
-      | .clear | .isspace | .character _ | .stringCase _ => "0"
+      | .clear | .isspace | .character _ | .stringCase _ | .stringCaseConversion _ => "0"
       | .pop | .strip _ | .splitlines => "at most 1"
       | .insert => "2"
       | .replace => if count < 2 then "at least 2" else "at most 3"
@@ -126,6 +127,7 @@ public def MethodFailure.goMessage : MethodFailure → String
   | .splitSize fields => s!"split result exceeds the checked sequence limit: {fields} fields"
   | .joinIterableType source => s!"join: for parameter 1: got {Functions.Builtins.typeName source}, want iterable"
   | .joinElementType source => s!"join: in list, want string, got {Functions.Builtins.typeName source}"
+  | .caseConversionSize bytes => s!"case conversion result exceeds the checked sequence limit: {bytes} bytes"
   | .joinSize bytes => s!"join result exceeds the checked sequence limit: {bytes} bytes"
   | .splitLinesKeepEndsType source =>
     s!"splitlines: for parameter 1: got {Functions.Builtins.typeName source}, want bool"
@@ -229,7 +231,8 @@ private def methodMatches (address : Address) (selector : Attribute) (method : L
     | .stringAffix _ text | .stringSearch _ text | .stringPartition _ text | .stringRemoveAffix _ text =>
       Lists.Value.string text
     | .stringReplace text | .stringSplit _ text | .stringStrip _ text | .stringSplitLines text
-    | .stringJoin text | .stringIsSpace text | .stringCharacter _ text | .stringCase _ text =>
+    | .stringJoin text | .stringIsSpace text | .stringCharacter _ text | .stringCase _ text
+    | .stringCaseConversion _ text =>
       Lists.Value.string text
     | _ => Lists.Value.list address
   selector.bind receiver == some method
@@ -245,7 +248,7 @@ private def failureMatches (address : Address) (expected : MethodFailure) (actua
   | .argument, .builtinType .len (.scalar (.int 9)) => true
   | .arity selector count, .builtinArity id minimum maximum supplied =>
     let (lo, hi) : Nat × Nat := match selector with
-      | .clear | .isspace | .character _ | .stringCase _ => (0, 0)
+      | .clear | .isspace | .character _ | .stringCase _ | .stringCaseConversion _ => (0, 0)
       | .pop | .strip _ | .splitlines => (0, 1)
       | .insert => (2, 2)
       | .replace => (2, 3)
@@ -303,7 +306,8 @@ private def failureMatches (address : Address) (expected : MethodFailure) (actua
   | .splitSize fields, .sequenceSizeLimit actual => fields == actual
   | .joinIterableType input, .builtinType (.stringJoin _) value => sameArgument input value
   | .joinElementType input, .stringJoinElementType value => sameArgument input value
-  | .joinSize bytes, .sequenceSizeLimit actual => bytes == actual
+  | .joinSize bytes, .sequenceSizeLimit actual
+  | .caseConversionSize bytes, .sequenceSizeLimit actual => bytes == actual
   | .splitLinesKeepEndsType input, .stringSplitLinesKeepEndsType value => sameArgument input value
   | .stripCutsetType kind input, .stringStripCutsetType actual value =>
     kind == actual && sameArgument input value
