@@ -84,9 +84,65 @@ source selections under physical source safety.
 [Binding statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Readers/Loop/Scoped/Protected/CPS/Growing/Graph/Thms.lean)
 [Physical client](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Checks.lean)
 
+## Open evaluation-context compatibility
+
+`OpenCall.Context.Open` quantifies over every finite paired environment
+that supplies related closed results for the union of free names, every
+index, and every pair of states satisfying the chosen world. It uses the
+existing expression syntax and single-result substitution. List
+substitution implements simultaneous substitution of closed results.
+`close_let` masks the binder in the body only. `related_install` and
+`close_install` relate the extended environments and identify the exact
+residual produced by the runtime bind. These implement the substitution
+seams at `parallel_subst.v:59–74,111–145` and
+`gen_log_rel.v:130–167`.
+
+The runtime relation is indexed by a budget for paired no-fork primitive
+steps of `Entry.Scheduled.Head`. A positive index exposes either related
+results or physical progress and a source step for every target
+primitive step. The successor remains related at the smaller index,
+including the shared-state world at zero. `OpenCall.PublicRun` certifies
+a chosen terminating pair of executions. `Callee.ProgramRel` supplies
+certified program bodies for its own grammar, and the growing scheduler
+relates already-instantiated caller phases. The open rule uses their
+existing operand, runtime, and frame vocabulary. Its tests use per-step
+matching and have no input execution traces.
+
+`open_fill` composes arbitrary finite lists of paired evaluation frames
+with an `OpenFrameRule` for each pair. A frame supplies its free-name
+coverage, commutation with closing substitution, and a local resumption
+rule at paired values or places. The physical theorem `closed_frame_at`
+derives the running-hole case from `Scheduled.focus_unique`. At related
+results, it executes the frame's certified primitive successors and
+uses `Scheduled.primitive_unique` to cover all actual target successors.
+The target resumption certificate currently uses the `Allocation.Head`
+branch of the combined runtime. The let instance proves `LetPS` from
+a related RHS and an independently open-related body. The call-argument
+instance proves `CallPS` from literal function-name lookups and a
+certificate on the installed bodies at arbitrary related arguments.
+
+The fixture closes a free call argument to `41` and `40`, with old
+assignments `7` and `6` to the let name. It composes a real call frame
+and let frame, then matches dispatch and two shadowing binds. Its
+physical source steps and return follow from the simulation. The
+initial world is Example 18's `FramedState` in the Reserved phase.
+The conclusion retains the logical payload and runtime protector
+through that same invariant. [Compatibility statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Thms.lean)
+[Physical fixture](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Checks.lean)
+
+The next compatibility theorem for the whole Example 18 pair needs a
+world and a rank that support the source-only suffix and other
+non-lockstep moves while threading caller ownership. Its call rule must
+use the related installed program and actual source lookup under
+reachable safety, with a world-transition rule for unknown callees.
+The current call instance uses named lookups and relates a supplied
+pair of installed bodies. The stack theorem is for evaluation contexts
+and leaves the general syntactic-context and empty `main` adequacy
+obligations below.
+
 ## Remaining obligations
 
-The continuation rule covers singleton scalar results and replay-safe
+The Graph continuation rule covers singleton scalar results and replay-safe
 templates with literal helper operands. A contextual theorem still
 needs arbitrary related closing maps over the entire transformation,
 including the closure arguments and results at the unknown calls. It
@@ -115,8 +171,10 @@ SHA-256 is
   `tree_borrows/refl.v:45–61` and `tree_borrows/log_rel_structural.v:45–85`
   fix the logical call and substitution relations, let compatibility,
   and evaluation-context and syntactic-context lifting.
-- `tree_borrows/expr_semantics.v:460–463,489–504` gives the executable
-  `LetPS`, `CopyBS`, and `WriteBS` rules used by the scalar example.
+- `tree_borrows/parallel_subst.v:59–74,111–145` fixes binder masking and
+  insertion for simultaneous substitution.
+- `tree_borrows/expr_semantics.v:460–463,468–472,489–504` gives the executable
+  `LetPS`, `CallPS`, `CopyBS`, and `WriteBS` rules used by the scalar example.
 - `tree_borrows/logical_state.v:165–172`,
   `simulation/closed_sim.v:629–693`, `tree_borrows/adequacy.v:31–65`,
   and `simulation/adequacy.v:311–354` locate state interpretation,
