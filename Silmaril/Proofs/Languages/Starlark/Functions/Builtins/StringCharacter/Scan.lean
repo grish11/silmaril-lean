@@ -33,6 +33,11 @@ private theorem scans_all {accepts : Char → Prop} {test : Char → Bool}
       have rejected : ¬ accepts c := by simp [← reflects c, checked]
       simpa [List.all_cons, checked] using ScalarScans.rejected (rest := rest) rejected
 
+theorem scalarScans_iff_all {accepts : Char → Prop} {test : Char → Bool}
+    (reflects : ∀ c, test c = true ↔ accepts c) (chars : List Char) (flag : Bool) :
+    ScalarScans accepts chars flag ↔ chars.all test = flag :=
+  ⟨scan_eq reflects, fun eq => eq ▸ scans_all reflects chars⟩
+
 theorem stringScalarTests_iff_scanStringScalars {accepts : Char → Prop} {test : Char → Bool}
     (reflects : ∀ c, test c = true ↔ accepts c) (state : State) (text : String) (out : Outcome Value) :
     StringScalarTests accepts state text out ↔ .ok (.scalar (.bool (scanStringScalars test text))) state = out := by

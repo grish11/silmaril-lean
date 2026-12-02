@@ -66,7 +66,7 @@ public def MethodFailure.goMessage : MethodFailure → String
   | .argument => "len: value of type int has no len"
   | .arity selector count =>
     let want := match selector with
-      | .clear | .isspace | .character _ => "0"
+      | .clear | .isspace | .character _ | .stringCase _ => "0"
       | .pop | .strip _ | .splitlines => "at most 1"
       | .insert => "2"
       | .replace => if count < 2 then "at least 2" else "at most 3"
@@ -229,7 +229,7 @@ private def methodMatches (address : Address) (selector : Attribute) (method : L
     | .stringAffix _ text | .stringSearch _ text | .stringPartition _ text | .stringRemoveAffix _ text =>
       Lists.Value.string text
     | .stringReplace text | .stringSplit _ text | .stringStrip _ text | .stringSplitLines text
-    | .stringJoin text | .stringIsSpace text | .stringCharacter _ text =>
+    | .stringJoin text | .stringIsSpace text | .stringCharacter _ text | .stringCase _ text =>
       Lists.Value.string text
     | _ => Lists.Value.list address
   selector.bind receiver == some method
@@ -245,7 +245,7 @@ private def failureMatches (address : Address) (expected : MethodFailure) (actua
   | .argument, .builtinType .len (.scalar (.int 9)) => true
   | .arity selector count, .builtinArity id minimum maximum supplied =>
     let (lo, hi) : Nat × Nat := match selector with
-      | .clear | .isspace | .character _ => (0, 0)
+      | .clear | .isspace | .character _ | .stringCase _ => (0, 0)
       | .pop | .strip _ | .splitlines => (0, 1)
       | .insert => (2, 2)
       | .replace => (2, 3)
