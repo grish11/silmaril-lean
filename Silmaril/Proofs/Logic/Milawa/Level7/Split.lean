@@ -68,18 +68,15 @@ theorem splitCheckDerives (ready : Level6.SourceContext ctx) {method : String}
     rw [claimEq] at eq
     exact Option.some.inj eq ▸ d
 
-universe u
-
-theorem stepDerives {Prior : Type u} {prior : Level6.PriorStep Prior} (inherited : prior.Sound)
-    {ctx : Context} (ready : Level6.SourceContext ctx) {method : Level1.Method}
-    {claim : Formula} {children : List Formula} {extras : StepExtras Prior}
-    (accepted : step prior ctx method claim children extras = true)
+theorem stepDerives {ctx : Context} (ready : Level6.SourceContext ctx) {method : Level1.Method}
+    {claim : Formula} {children : List Formula} {extras : StepExtras}
+    (accepted : step ctx method claim children extras = true)
     (premises : ∀ f ∈ children, Level1.Derives ctx f) : Level1.Derives ctx claim := by
   unfold step at accepted
   split at accepted
   · cases extras <;> try contradiction
     exact splitCheckDerives ready accepted premises
   · cases extras <;> try contradiction
-    exact Level6.step_derives inherited ready accepted premises
+    exact Level6.step_derives ready accepted premises
 
 end Silmaril.Milawa.ClauseRules.Level7.Proofs

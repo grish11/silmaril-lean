@@ -53,45 +53,49 @@ theorem check_witness {ctx : Context} (ready : Level6.SourceContext ctx) {method
     ∃ witness, Level1.level.Accepts ctx witness claim :=
   Level1.derives_witness (check_derives ready accepted premises)
 
-universe u
+theorem step_inherited {ctx : Context} {method : Level1.Method} {claim : Formula}
+    {children : List Formula} {extras : Level6.Extras}
+    (fallback : method ≠ .unsupported "CLAUSE.SPLIT-BLDR") :
+    step ctx method claim children (.inherited extras) =
+      Level6.step ctx method claim children extras := by
+  unfold step
+  split <;> simp_all
 
-theorem step_derives {Prior : Type u} {prior : Level6.PriorStep Prior} (inherited : prior.Sound)
-    {ctx : Context} (ready : Level6.SourceContext ctx) {method : Level1.Method}
-    {claim : Formula} {children : List Formula} {extras : StepExtras Prior}
-    (accepted : step prior ctx method claim children extras = true)
+theorem step_derives {ctx : Context} (ready : Level6.SourceContext ctx) {method : Level1.Method}
+    {claim : Formula} {children : List Formula} {extras : StepExtras}
+    (accepted : step ctx method claim children extras = true)
     (premises : ∀ f ∈ children, Level1.Derives ctx f) : Level1.Derives ctx claim :=
-  Proofs.stepDerives inherited ready accepted premises
+  Proofs.stepDerives ready accepted premises
 
-theorem proofp_iff {Prior : Type u} {prior : Level6.PriorStep Prior}
-    {ctx : Context} {appeal : Appeal Prior} :
-    proofp prior ctx appeal = true ↔ SourceContext ctx ∧ checkTree prior ctx appeal = true :=
+theorem proofp_iff {ctx : Context} {appeal : Appeal} :
+    proofp ctx appeal = true ↔ SourceContext ctx ∧ checkTree ctx appeal = true :=
   Proofs.proofpIff
 
-theorem accepts_iff {Prior : Type u} {prior : Level6.PriorStep Prior}
-    {ctx : Context} {appeal : Appeal Prior} {claim : Formula} :
-    (level prior).Accepts ctx appeal claim ↔
-      SourceContext ctx ∧ checkTree prior ctx appeal = true ∧ appeal.claim = claim :=
+theorem accepts_iff {ctx : Context} {appeal : Appeal} {claim : Formula} :
+    level.Accepts ctx appeal claim ↔
+      SourceContext ctx ∧ checkTree ctx appeal = true ∧ appeal.claim = claim :=
   Proofs.acceptsIff
 
-theorem check_tree_derives {Prior : Type u} {prior : Level6.PriorStep Prior}
-    (inherited : prior.Sound) {ctx : Context} (ready : SourceContext ctx) {appeal : Appeal Prior}
-    (accepted : checkTree prior ctx appeal = true) : Level1.Derives ctx appeal.claim :=
-  Proofs.checkTreeDerives inherited ready appeal accepted
+theorem check_tree_derives {ctx : Context} (ready : SourceContext ctx) {appeal : Appeal}
+    (accepted : checkTree ctx appeal = true) : Level1.Derives ctx appeal.claim :=
+  Proofs.checkTreeDerives ready appeal accepted
 
-theorem check_forest_derives {Prior : Type u} {prior : Level6.PriorStep Prior}
-    (inherited : prior.Sound) {ctx : Context} (ready : SourceContext ctx)
-    {appeals : List (Appeal Prior)} (accepted : checkForest prior ctx appeals = true) :
+theorem check_forest_derives {ctx : Context} (ready : SourceContext ctx)
+    {appeals : List Appeal} (accepted : checkForest ctx appeals = true) :
     ∀ f ∈ appeals.map Appeal.claim, Level1.Derives ctx f :=
-  Proofs.checkForestDerives inherited ready appeals accepted
+  Proofs.checkForestDerives ready appeals accepted
 
-theorem level_contract {Prior : Type u} {prior : Level6.PriorStep Prior} (inherited : prior.Sound) :
-    (level prior).Contract :=
-  Proofs.levelContract inherited
+theorem level_contract : level.Contract :=
+  Proofs.levelContract
 
-theorem checked_witness {Prior : Type u} {prior : Level6.PriorStep Prior} (inherited : prior.Sound)
-    {ctx : Context} {appeal : Appeal Prior} {claim : Formula}
-    (accepted : (level prior).Accepts ctx appeal claim) :
+theorem checked_witness {ctx : Context} {appeal : Appeal} {claim : Formula}
+    (accepted : level.Accepts ctx appeal claim) :
     ∃ witness, Level1.level.Accepts ctx witness claim :=
-  Level1.derives_witness (level_contract inherited accepted)
+  Level1.derives_witness (level_contract accepted)
+
+theorem check_sound {ctx : Context} {appeal : Appeal} {claim : Formula} {interpret : Interpretation}
+    (accepted : level.Accepts ctx appeal claim) (compatible : Level1.Compatible interpret)
+    (satisfies : ctx.Satisfies interpret) : claim.Valid interpret :=
+  level_contract.sound accepted compatible satisfies
 
 end Silmaril.Milawa.ClauseRules.Level7

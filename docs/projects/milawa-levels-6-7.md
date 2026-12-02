@@ -3,7 +3,8 @@
 The three typed Level 6 local rules derive every accepted claim in the
 same `Level1.Derives` context after the source wrapper tests are met.
 The typed proof and list checkers share Milawa's syntax from [#7005]
-and take a checked predecessor step interface for inherited tags.
+and delegate inherited tags to the concrete Level 5 step. Each
+child uses the dispatcher of the active level.
 Both Level 7 lifting modes terminate by kernel-checked measures and
 derive equality in the same context. The Level 7 outer wrapper checks
 the exact formula memberships and primitive arities, then checks every
@@ -20,7 +21,7 @@ Level 1 witness in the original context. The source is ACL2 8.7 at
 | L6 `CLAUSE.SIMPLE-SPLIT-BLDR` | Extras are the nonempty arity-checked clause. The claim is its right-associated clause formula. The ordered children equal the formulas of `aux-split clause nil`. | `simpleSplitCheck_iff` characterizes the typed guard. `simpleSplit_derives` covers the entire unlimited frontier, including discharged branches. |
 | L6 `CLAUSE.SIMPLE-LIMSPLIT-BLDR` | Extras are exactly the proper nonempty arity-checked clause and a natural limit. Both formula matches are exact. Zero is an immediate cutoff. | `simpleLimsplitCheck_iff` characterizes the typed guard. `simpleLimsplit_derives` covers all budgets, using the landed Level 4 cutoff in mixed todo/done cases. |
 | L6 `CLAUSE.FACTOR-BLDR` | No children. Extras are a term and a nonempty `mapp` assignment. The term and domain keys pass the arity checks. The claim is the ordered disjunction of smart-negated bindings, OR the equality to the factored term. | `factorCheck_iff`, `factorCheck_derives` and `factorCheck_witness` cover the typed guard and every accepted term with the source context entries below. Typed pairs represent the map spine and non-NIL cdr as true. Repeated keys are legal and lookup uses the first binding. |
-| L6 default | Delegate other methods to `LEVEL5.STEP-OKP`. Each of the three known methods returns its own guard's verdict. | `Level6.step` routes an unmatched tag to the supplied predecessor step. The caller supplies its same-context derivability theorem as `PriorStep.Sound`. The actual Level 5 checker remains pending. |
+| L6 default | Delegate other methods to `LEVEL5.STEP-OKP`. Each of the three known methods returns its own guard's verdict. | `Level6.step` routes an unmatched tag and the original `Level5.Extras` to `Level5.step`. Same-context derivability uses `SourceContext.toLevel5` and `Level5.step_derives`. |
 | L7 `CLAUSE.SPLIT-BLDR` | Extras are exactly the lift flag, natural lift limit, natural split limit and proper nonempty arity-checked clause. The claim matches the original clause. Children match the ordered clause-formula list from the **cdr** of `clause.split`. | `Level7.check_iff` characterizes the typed guard. `check_derives` and `check_witness` reconstruct cleanup, splitting and lifting in the same context. |
 | L7 default | Delegate every method other than `CLAUSE.SPLIT-BLDR` to `LEVEL6.STEP-OKP`. | `Level7.step` handles the split tag and delegates unmatched tags to `Level6.step`. `step_derives` composes their same-context contracts. |
 | L6 and L7 proof and list entry points | The flagged checker runs the local step and checks all ordered children. The outer `proofp` gates on inherited obligations, `mapp` and the exact arities `NOT/1`, `EQUAL/2`, `IFF/2`, `IF/3`. | `Level6.checkContext` checks six axiom and 41 theorem memberships and all four primitive arities. `checkTree` and `checkForest` validate all children. `checked_witness` obtains a checked Level 1 appeal with the same context and claim. `Level7.proofp` checks the exact Level 7 context before the auxiliary proof and list traversal. `SourceContext.toLevel6` projects the inherited requirements. `level_contract` and `checked_witness` apply to accepted Level 7 trees. |
@@ -88,10 +89,10 @@ those inherited facts through `SourceContext.toLevel6`.
   appeal from that derivation. [#7047] isolates the local factor rule
   and shared builders on main at `747f1c31d1c8`. This draft uses those
   landed definitions. The landed [#7034] exports Level 3's same-context
-  `step_derives`. The staged [#7051] exports the corresponding Level 5
-  signature. Its concrete attachment also needs the lower step and
-  its soundness proof. The Level 6 fallback takes that composed
-  one-step check and its same-context derivability theorem.
+  `step_derives`. [#7079] exports the corresponding concrete Level 5
+  step and proof, including its attachment to the landed Level 4 API.
+  The Level 5 merge is `5e9279b0f0`.
+  Level 6 calls that one-step checker and keeps its own tree recursion.
 
 ## Contextual proof and shared cutoff dependencies
 
@@ -186,6 +187,33 @@ context predicate explicitly. `checked_witness` gives existence
 of a checked Level 1 appeal in the supplied context.
 [Auxiliary source recursion][l7-aux] · [Typed wrapper and proof contract](../../Silmaril/Logic/Milawa/ClauseRules/Level7/Thms.lean)
 
+## Concrete inherited API
+
+`Level6.Extras.inherited` carries `Level5.Extras`.
+`Level7.StepExtras.inherited` carries `Level6.Extras`. The
+`step_inherited` theorems preserve the context, method, claim,
+ordered child conclusions and those extras. Both proof trees check
+every child at the active level. They require the concrete context
+gate only at the outer entry.
+
+`Level6.checkContext_iff_level5` states that the Level 6 gate is the
+exact Level 5 gate plus the theorem membership
+`IFF(NOT(NOT(X)),X) = T`. The axiom tables have the same
+memberships. `Level6.SourceContext.toLevel5` and
+`Level7.SourceContext.toLevel5` project the inherited facts in the same
+caller context. The two public `level_contract`, `checked_witness`
+and `check_sound` theorems use the concrete dispatch contracts.
+
+For the [Level 8 wrapper][#7082], use concrete `Level7.Appeal` and
+`Level7.StepExtras` and call `Level7.checkTree ctx core` or
+`Level7.step ctx method claim children extras`. The one-step proof is
+`Level7.step_derives ready accepted proved`, with
+`ready : Level6.SourceContext ctx` obtained by applying
+`Level7.SourceContext.toLevel6` to the projected Level 7 context.
+`Level7.level` has type `Level Level7.Appeal`. The three declarations
+`level_contract`, `checked_witness`, and `check_sound` now compose
+directly with the inherited contracts.
+
 ## Verification and remaining integration
 
 ```sh
@@ -193,24 +221,26 @@ lake build --wfail \
   +Silmaril.Logic.Milawa.Level1.Tests +Silmaril.Logic.Milawa.Level2.Tests \
   +Silmaril.Logic.Milawa.Level3.Tests +Silmaril.Logic.Milawa.Level4.LimsplitCutoff.Tests \
   +Silmaril.Logic.Milawa.ClauseRules.Factor.Tests +Silmaril.Logic.Milawa.Level6.Tests \
-  +Silmaril.Logic.Milawa.ClauseRules.Tests +Silmaril.Logic.Milawa.ClauseRules.Level7.Tests
-lake env lean -DautoImplicit=false -DwarningAsError=true Silmaril/Logic/Milawa/ClauseRules/Level7/Tests.lean
-make check CHECK_TARGETS='+Silmaril.Logic.Milawa.Level6.Tests +Silmaril.Logic.Milawa.ClauseRules.Tests +Silmaril.Logic.Milawa.ClauseRules.Level7.Tests'
+  +Silmaril.Logic.Milawa.Level5.Tests +Silmaril.Logic.Milawa.ClauseRules.Tests \
+  +Silmaril.Logic.Milawa.ClauseRules.Level7.Tests +Silmaril.Logic.Milawa.ClauseRules.Level7.MixedTests
+lake env lean --trust=0 -DautoImplicit=false -DwarningAsError=true Silmaril/Logic/Milawa/ClauseRules/Level7/Tests.lean
+make check CHECK_TARGETS='+Silmaril.Logic.Milawa.Level6.Tests +Silmaril.Logic.Milawa.ClauseRules.Level7.Tests +Silmaril.Logic.Milawa.ClauseRules.Level7.MixedTests'
 ```
 
 The outer-wrapper fixtures remove each formula gate, shadow each
 primitive arity, reject malformed extras and reorder premise claims.
-One fixture checks an inherited Level 2 root with a Level 7 child
-through landed `Level2.step_derives`. Another checks a Level 7 lift
-with inherited children.
+The mixed fixtures cover Levels 1–6 and 1–7. They exercise a concrete
+Level 3 subset payload, Level 4 cutoff and rewrite trace payloads,
+and Level 5 equality-trace data. A Level 6 split recurs below a
+Level 4 node and a Level 7 split recurs below a Level 1 node.
+Rejections cover malformed cutoff and equality-trace extras,
+missing context entries, and ordered child mismatches.
 
 The correspondence begins at typed appeals and contexts. Raw ACL2
 decoding and exact malformed-input correspondence remain open.
-The inherited dispatcher is supplied as a one-step function with
-`PriorStep.Sound`. Attaching the actual Level 5 checker still needs
-its landed predecessor stack. The executable checker uses Boolean
-context, step and tree tests. Witness existence is a separate theorem
-in `Prop`. Computable general witness generation remains open.
+The executable checker uses Boolean context, step and tree tests.
+Witness existence is a separate theorem in `Prop`. Computable
+general witness generation remains open.
 
 ## Source digests
 
@@ -280,7 +310,8 @@ to `books/projects/milawa/ACL2` at the pinned ACL2 commit.
 [#7022]: https://github.com/hiloopai/silmaril-lean/pull/7022
 [#7034]: https://github.com/hiloopai/silmaril-lean/pull/7034
 [#7047]: https://github.com/hiloopai/silmaril-lean/pull/7047
-[#7051]: https://github.com/hiloopai/silmaril-lean/pull/7051
+[#7079]: https://github.com/hiloopai/silmaril-lean/pull/7079
+[#7082]: https://github.com/hiloopai/silmaril-lean/pull/7082
 [aux-support]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/clauses/aux-split-support.lisp#L94
 [l7-wrapper]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/levels/level7.lisp#L236
 [l7-aux]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/levels/level7.lisp#L97

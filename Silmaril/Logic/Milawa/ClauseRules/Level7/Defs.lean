@@ -59,16 +59,13 @@ def check (ctx : Context) (method : String) (claim : Formula)
   method == "CLAUSE.SPLIT-BLDR" && extras.any (fun e =>
     splitGuard ctx claim children e.clause (residuals e))
 
-universe u
-
-inductive StepExtras (Prior : Type u) where
-  | inherited (value : Level6.Extras Prior)
+inductive StepExtras where
+  | inherited (value : Level6.Extras)
   | split (value : Extras)
   | malformed
 
-def step {Prior : Type u} (prior : Level6.PriorStep Prior) (ctx : Context)
-    (method : Level1.Method) (claim : Formula) (children : List Formula)
-    (extras : StepExtras Prior) : Bool :=
+def step (ctx : Context) (method : Level1.Method) (claim : Formula) (children : List Formula)
+    (extras : StepExtras) : Bool :=
   match method with
   | .unsupported "CLAUSE.SPLIT-BLDR" =>
     match extras with
@@ -76,38 +73,37 @@ def step {Prior : Type u} (prior : Level6.PriorStep Prior) (ctx : Context)
     | _ => false
   | _ =>
     match extras with
-    | .inherited e => Level6.step prior ctx method claim children e
+    | .inherited e => Level6.step ctx method claim children e
     | _ => false
 
-inductive Appeal (Prior : Type u) where
+inductive Appeal where
   | node (method : Level1.Method) (claim : Formula)
-      (children : List (Appeal Prior)) (extras : StepExtras Prior)
+      (children : List Appeal) (extras : StepExtras)
 
-def Appeal.claim {Prior : Type u} : Appeal Prior → Formula
+def Appeal.claim : Appeal → Formula
   | .node _ claim _ _ => claim
 
 mutual
   /-- The proof arm of the source auxiliary checker. Every child uses the
   active Level 7 dispatcher, including children of inherited methods. -/
-  def checkTree {Prior : Type u} (prior : Level6.PriorStep Prior) (ctx : Context) :
-      Appeal Prior → Bool
+  def checkTree (ctx : Context) :
+      Appeal → Bool
     | .node method claim children extras =>
-      step prior ctx method claim (children.map Appeal.claim) extras &&
-        checkForest prior ctx children
+      step ctx method claim (children.map Appeal.claim) extras &&
+        checkForest ctx children
 
   /-- The list arm of the source auxiliary checker. -/
-  def checkForest {Prior : Type u} (prior : Level6.PriorStep Prior) (ctx : Context) :
-      List (Appeal Prior) → Bool
+  def checkForest (ctx : Context) :
+      List Appeal → Bool
     | [] => true
-    | proof :: proofs => checkTree prior ctx proof && checkForest prior ctx proofs
+    | proof :: proofs => checkTree ctx proof && checkForest ctx proofs
 end
 
 /-- The outer source proof wrapper checks the context before walking the tree. -/
-def proofp {Prior : Type u} (prior : Level6.PriorStep Prior) (ctx : Context)
-    (appeal : Appeal Prior) : Bool :=
-  checkContext ctx && checkTree prior ctx appeal
+def proofp (ctx : Context) (appeal : Appeal) : Bool :=
+  checkContext ctx && checkTree ctx appeal
 
-def level {Prior : Type u} (prior : Level6.PriorStep Prior) : Level (Appeal Prior) where
-  check ctx appeal := if proofp prior ctx appeal then some appeal.claim else none
+def level : Level Appeal where
+  check ctx appeal := if proofp ctx appeal then some appeal.claim else none
 
 end Silmaril.Milawa.ClauseRules.Level7

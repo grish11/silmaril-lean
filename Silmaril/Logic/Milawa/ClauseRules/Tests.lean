@@ -202,11 +202,11 @@ example : ∃ witness, Level1.level.Accepts (sourceContext [literal nilTerm]) wi
   obtain rfl := List.mem_singleton.1 m
   decide +kernel
 
-example : Level7.step Level1.step (sourceContext [literal a]) .theorem (literal a) []
+example : Level7.step (sourceContext [literal a]) .theorem (literal a) []
     (.inherited (.inherited .none)) = true := by decide +kernel
 
-example : Level7.step (Prior := Unit) (fun _ _ _ _ _ => true) (sourceContext [])
-    (.ofName level7Tag) (literal a) [] (.inherited (.inherited ())) = false := by decide +kernel
+example : Level7.step (sourceContext [])
+    (.ofName level7Tag) (literal a) [] (.inherited (.inherited .none)) = false := by decide +kernel
 
 #print axioms Level7.liftTerm_derives
 #print axioms Level7.check_iff

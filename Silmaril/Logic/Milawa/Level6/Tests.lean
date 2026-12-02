@@ -20,30 +20,24 @@ private def u : Term := .var "U"
 private def fixtureContext (extra : List Formula) : Context :=
   ⟨[("IF",3),("NOT",1),("EQUAL",2),("IFF",2)], [], Source.axiomGates, Source.theoremGates ++ extra⟩
 
-private def prior : PriorStep Level1.Extras := Level1.step
-
-private theorem priorSound : prior.Sound := by
-  intro ctx method claim children extras _ ok proved
-  exact .step ok proved
-
 private def clause (head : Term) (tail : List Term := []) : Formula :=
   Level1.disjoin (literal head) (tail.map literal)
 
 private def simple (input : List Term) (claim : Formula) (children : List Formula) :
-    Appeal Level1.Extras :=
+    Appeal :=
   .node (.ofName "CLAUSE.SIMPLE-SPLIT-BLDR") claim
     (children.map (fun f => .node .theorem f [] (.inherited .none))) (.simpleSplit input)
 
 private def limited (input : List Term) (budget : Nat) (claim : Formula)
-    (children : List Formula) : Appeal Level1.Extras :=
+    (children : List Formula) : Appeal :=
   .node (.ofName "CLAUSE.SIMPLE-LIMSPLIT-BLDR") claim
     (children.map (fun f => .node .theorem f [] (.inherited .none)))
     (.simpleLimsplit ⟨input, budget⟩)
 
-private theorem witness (child : List Formula) (appeal : Appeal Level1.Extras)
-    (goal : Formula) (check : (level prior).check (fixtureContext child) appeal = some goal) :
+private theorem witness (child : List Formula) (appeal : Appeal)
+    (goal : Formula) (check : level.check (fixtureContext child) appeal = some goal) :
     ∃ lower, Level1.level.Accepts (fixtureContext child) lower goal :=
-  checked_witness priorSound check
+  checked_witness check
 
 example : Source.axiomGates.length = 6 ∧ Source.theoremGates.length = 41 := by decide +kernel
 
@@ -100,12 +94,12 @@ example : ∃ lower, Level1.level.Accepts (fixtureContext mixedChildren) lower m
   witness mixedChildren (limited [d,e,ifTerm a b c,u] 1 mixedClaim mixedChildren) mixedClaim
     (by decide +kernel)
 
-example : (level prior).check (fixtureContext mixedChildren)
+example : level.check (fixtureContext mixedChildren)
     (limited [d,e,ifTerm a b c,u] 1 mixedClaim mixedChildren.reverse) = none :=
   by decide +kernel
 
-example : step (Prior := Unit) (fun _ _ _ _ _ => true) (fixtureContext [])
-    (.ofName "CLAUSE.FACTOR-BLDR") ifClaim [] (.inherited ()) = false := by decide +kernel
+example : step (fixtureContext [])
+    (.ofName "CLAUSE.FACTOR-BLDR") ifClaim [] (.inherited .none) = false := by decide +kernel
 
 private def factorClaim := Formula.por (.pequal a nilTerm) (.pequal (ifTerm a b c) b)
 
@@ -113,12 +107,29 @@ example : ∃ lower, Level1.level.Accepts (fixtureContext []) lower factorClaim 
   witness [] (.node (.ofName "CLAUSE.FACTOR-BLDR") factorClaim []
     (.factor ⟨ifTerm a b c, [(a,true)]⟩)) _ (by decide +kernel)
 
+private def predecessorOnly : Context :=
+  {fixtureContext [] with theorems := Source.theoremGates.erase Source.notOfNotUnderIff}
+
+example : Level5.checkContext predecessorOnly = true ∧ checkContext predecessorOnly = false :=
+  by decide +kernel
+
+example : Level5.SourceContext (fixtureContext []) :=
+  ((checkContext_iff _).1 (by decide +kernel)).toLevel5
+
+#print axioms SourceContext.toLevel5
+#print axioms checkContext_iff_level5
+#print axioms proofp_iff
+#print axioms accepts_iff
+#print axioms check_forest_derives
+#print axioms level_contract
+#print axioms check_sound
 #print axioms checkContext_iff
 #print axioms simpleSplitCheck_iff
 #print axioms simpleLimsplitCheck_iff
 #print axioms simpleSplit_derives
 #print axioms simpleLimsplit_derives
 #print axioms step_derives
+#print axioms step_inherited
 #print axioms checked_witness
 
 end Silmaril.Milawa.Level6.Tests
