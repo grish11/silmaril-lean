@@ -585,6 +585,15 @@ runes plus one, treating each malformed byte in the selected window as
 one rune. The reached store is preserved at dispatch.
 [Count rules and reference differences](starlark-builtins.md#bound-string-count)
 
+### Bound string partition and rpartition
+
+Ordinary UTF-8 source admits direct and saved `.partition` and
+`.rpartition`, with the existing ordered operand preparation and spreads.
+Each success returns a fresh tuple of three strings, including on a
+miss. An admitted match cuts the receiver only at UTF-8 boundaries.
+A failed argument or separator check preserves the reached effects.
+[Partition rules, allocation, and oracle scope](starlark-builtins.md#bound-string-partition-and-rpartition)
+
 ### Bound dictionary get and clear
 
 Ordinary postfix expressions admit `.get` and `.clear` on dictionary

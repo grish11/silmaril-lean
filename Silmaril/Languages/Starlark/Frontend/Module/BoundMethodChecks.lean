@@ -33,6 +33,9 @@ public inductive MethodFailure where
   | stringBoundType (kind : Lists.StringSearch) (start : Bool) (source : Lists.Value)
   | stringBoundOverflow (kind : Lists.StringSearch) (start : Bool) (index : Int)
   | missingSubstring (kind : Lists.StringSearch)
+  | partitionSeparatorType (kind : Lists.StringPartition) (source : Lists.Value)
+  | emptyPartitionSeparator (kind : Lists.StringPartition)
+  | invalidReceiverUTF8Index
   deriving DecidableEq
 
 private def listMutationVerb : Attribute → String
@@ -82,6 +85,10 @@ public def MethodFailure.goMessage : MethodFailure → String
   | .stringBoundOverflow kind start index =>
     s!"{kind.name}: invalid {if start then "start" else "end"} index: {index} out of range"
   | .missingSubstring kind => s!"{kind.name}: substring not found"
+  | .partitionSeparatorType kind source =>
+    s!"{kind.name}: for parameter 1: got {Functions.Builtins.typeName source}, want string"
+  | .emptyPartitionSeparator kind => s!"{kind.name}: empty separator"
+  | .invalidReceiverUTF8Index => "string index would produce invalid UTF-8"
 
 public structure MethodControl where
   name : String
@@ -177,7 +184,7 @@ private def caller : State :=
 
 private def methodMatches (address : Address) (selector : Attribute) (method : Lists.Builtin) : Bool :=
   let receiver := match method with
-    | .stringAffix _ text | .stringSearch _ text => Lists.Value.string text
+    | .stringAffix _ text | .stringSearch _ text | .stringPartition _ text => Lists.Value.string text
     | _ => Lists.Value.list address
   selector.bind receiver == some method
 
@@ -226,6 +233,10 @@ private def failureMatches (address : Address) (expected : MethodFailure) (actua
   | .stringBoundOverflow kind start expected, .stringSearchBoundOverflow actualKind actualStart actual =>
     kind == actualKind && start == actualStart && expected == actual
   | .missingSubstring kind, .substringNotFound actualKind => kind == actualKind
+  | .partitionSeparatorType kind input, .stringPartitionSeparatorType actualKind value =>
+    kind == actualKind && sameArgument input value
+  | .emptyPartitionSeparator kind, .emptyPartitionSeparator actualKind => kind == actualKind
+  | .invalidReceiverUTF8Index, .invalidIndexUTF8 => true
   | _, _ => false
 
 private def runControl (control : MethodControl) : Bool := Id.run do

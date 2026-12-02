@@ -9,6 +9,7 @@ import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListSearch
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringAffix
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch.Count
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringPartition
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Snapshots
 
 public section
@@ -154,6 +155,20 @@ theorem stringSearches_iff_stringSearchAt (state : State) (kind : StringSearch) 
     (needle : Lists.Value) (start stop : Option Lists.Value) (out : Outcome Lists.Value) :
     StringSearches state kind receiver needle start stop out ↔ stringSearchAt kind receiver needle start stop state = out :=
   Proofs.Languages.Starlark.Functions.Builtins.stringSearches_iff_stringSearchAt state kind receiver needle start stop out
+
+/-- A nonempty well-formed separator can occur only between UTF-8 boundaries. -/
+theorem partitionMatch_boundaries {receiver separator : String} {offset : Nat}
+    (nonempty : separator ≠ "") (found : ByteOccurrence receiver.toUTF8 separator.toUTF8 offset) :
+    (String.Pos.Raw.mk offset).IsValid receiver ∧
+      (String.Pos.Raw.mk (offset + separator.toUTF8.size)).IsValid receiver :=
+  Proofs.Languages.Starlark.Functions.Builtins.partitionMatch_boundaries nonempty found
+
+/-- Partition agrees on the ordered fields, fresh cached tuple, or error in the reached state. -/
+theorem stringPartitions_iff_stringPartitionAt (state : State) (kind : StringPartition)
+    (receiver : String) (separator : Lists.Value) (out : Outcome Lists.Value) :
+    StringPartitions state kind receiver separator out ↔
+      stringPartitionAt kind receiver separator state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.stringPartitions_iff_stringPartitionAt state kind receiver separator out
 
 /-- The built-in rules account for the exact value or error and final store. -/
 theorem invokes_iff_invoke (state : State) (id : Builtin) (args : Actual) (out : Outcome Lists.Value) :

@@ -5,6 +5,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.DictionaryUpdate.Op
 public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSearch.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringPartition.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Iteration.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Operational.Defs
 
@@ -369,6 +370,10 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       {out : Outcome Lists.Value} :
       StringSearches state kind receiver needle (some start) (some stop) out →
       Invokes state (.stringSearch kind receiver) ⟨[needle, start, stop], []⟩ out
+  | stringPartition {kind : StringPartition} {receiver : String} {separator : Lists.Value}
+      {out : Outcome Lists.Value} :
+      StringPartitions state kind receiver separator out →
+      Invokes state (.stringPartition kind receiver) ⟨[separator], []⟩ out
   | listClear {address : Address} {out : Outcome Unit} :
       ListEdits state address (fun _ replacement => replacement = .ok []) out →
       Invokes state (.listClear address) ⟨[], []⟩ (Outcome.resume out fun () => pure (.scalar .none))
