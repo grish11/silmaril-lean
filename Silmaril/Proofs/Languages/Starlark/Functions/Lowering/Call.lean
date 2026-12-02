@@ -199,6 +199,12 @@ private theorem popListAtAction (address : Address) (index : Option Value) :
   intro position
   exact actionBind (editListAction address _) fun () => actionPure (fields[position.val]'position.isLt)
 
+private theorem insertListAtAction (address : Address) (index value : Value) :
+    FrameAction (Builtins.insertListAt address index value) := by
+  unfold Builtins.insertListAt
+  exact actionBind (actionExcept _) fun _ =>
+    actionBind (editListAction address _) fun () => actionPure _
+
 private theorem builtinAction (id : Builtin) (actual : Actual) :
     FrameAction (Builtins.invoke id actual) := by
   have truthAction (value : Value) : FrameAction (Iteration.truth value) := by
@@ -241,6 +247,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | dictGet => cases tail <;> first | exact getAtAction _ _ _ | exact actionThrow _
         | dictPop => cases tail <;> first | exact popAtAction _ _ (some second) | exact actionThrow _
         | dictSetDefault => cases tail <;> first | exact setDefaultAtAction _ _ _ | exact actionThrow _
+        | listInsert => cases tail <;> first | exact insertListAtAction _ _ _ | exact actionThrow _
         | _ => first | exact actionThrow _ | exact actionExcept _
       | nil =>
         cases id with
@@ -263,7 +270,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | dictPop => exact popAtAction _ _ none
         | dictSetDefault => exact setDefaultAtAction _ _ _
         | dictUpdate => exact updateCallAction _ _
-        | listClear | dictClear | dictPopItem | dictSnapshot => exact actionThrow _
+        | listClear | dictClear | dictPopItem | dictSnapshot | listInsert => exact actionThrow _
 
 private def transportPlan (bindings : Binding → Option Value) {available : List DeclarationId} :
     Outcome (CallPlan available) → Outcome (CallPlan available)

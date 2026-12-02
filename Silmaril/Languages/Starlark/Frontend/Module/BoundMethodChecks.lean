@@ -18,26 +18,30 @@ public inductive MethodFailure where
   | keyword (selector : Attribute)
   | iterating (selector : Attribute)
   | extendType (source : Lists.Value)
-  | popType (input : Lists.Value)
-  | popOverflow (index : Int)
+  | methodIndexType (selector : Attribute) (input : Lists.Value)
+  | methodIndexOverflow (selector : Attribute) (index : Int)
   | popBounds (index : Int) (length : Nat)
   deriving DecidableEq
 
 private def listMutationVerb : Attribute → String
   | .append => "append to"
   | .pop => "pop from"
+  | .insert => "insert into"
   | selector => selector.name
 
 public def MethodFailure.goMessage : MethodFailure → String
   | .receiver => "int has no .append field or method"
   | .argument => "len: value of type int has no len"
   | .arity .pop count => s!"pop: got {count} arguments, want at most 1"
+  | .arity .insert count => s!"insert: got {count} arguments, want 2"
   | .arity selector count => s!"{selector.name}: got {count} arguments, want {if selector = .clear then 0 else 1}"
   | .keyword selector => s!"{selector.name}: unexpected keyword arguments"
   | .iterating selector => s!"cannot {listMutationVerb selector} list during iteration"
   | .extendType source => s!"extend: for parameter 1: got {Functions.Builtins.typeName source}, want iterable"
-  | .popType input => s!"pop: for parameter 1: got {Functions.Builtins.typeName input}, want int"
-  | .popOverflow index => s!"pop: for parameter 1: {index} out of range (want value in signed 64-bit range)"
+  | .methodIndexType selector input =>
+    s!"{selector.name}: for parameter 1: got {Functions.Builtins.typeName input}, want int"
+  | .methodIndexOverflow selector index =>
+    s!"{selector.name}: for parameter 1: {index} out of range (want value in signed 64-bit range)"
   | .popBounds index 0 => s!"pop: index {index} out of range: empty list"
   | .popBounds index length => s!"pop: list index {index} out of range [{-(Int.ofNat length)}:{length - 1}]"
 
@@ -138,15 +142,18 @@ private def failureMatches (address : Address) (expected : MethodFailure) (actua
   | .receiver, .missingAttribute (.scalar (.int 3)) "append"
   | .argument, .builtinType .len (.scalar (.int 9)) => true
   | .arity selector count, .builtinArity id minimum maximum supplied =>
-    let minimumExpected := if selector = .clear || selector = .pop then 0 else 1
-    let maximumExpected := if selector = .clear then 0 else 1
-    some id == selector.bind (.list address) && minimum == minimumExpected &&
-      maximum == maximumExpected && supplied == count
+    let (lo, hi) : Nat × Nat := match selector with
+      | .clear => (0, 0)
+      | .pop => (0, 1)
+      | .insert => (2, 2)
+      | _ => (1, 1)
+    some id == selector.bind (.list address) && minimum == lo && maximum == hi && supplied == count
   | .keyword selector, .builtinKeyword id "x" => some id == selector.bind (.list address)
   | .iterating _, .activeIteration bound => bound == address
   | .extendType input, .builtinType (.listExtend bound) value => bound == address && input == value
-  | .popType _, .indexType => true
-  | .popOverflow expected, .listPopIndexOverflow actual => expected == actual
+  | .methodIndexType _ _, .indexType => true
+  | .methodIndexOverflow .pop expected, .listPopIndexOverflow actual
+  | .methodIndexOverflow .insert expected, .listInsertIndexOverflow actual => expected == actual
   | .popBounds expected length, .indexRange actual reached => expected == actual && length == reached
   | _, _ => false
 
@@ -298,7 +305,7 @@ public def dictionaryClearSource := "table={1:2}\ntable.clear()\nout=len(table)"
   | .ok (.ok published _) => published.exports.lookup "out" == some (int 0)
   | _ => false
 
-#guard (parseUtf8 "xs=[]\nxs.insert(0,1)".toUTF8).isOk == false &&
+#guard (parseUtf8 "xs=[]\nxs.remove(1)".toUTF8).isOk == false &&
   (parseUtf8 "xs=[]\nxs.append=0".toUTF8).isOk == false
 
 end Silmaril.Languages.Starlark.Frontend.Module

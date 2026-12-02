@@ -27,6 +27,7 @@ inductive Builtin where
   | listExtend (receiver : Address)
   | listClear (receiver : Address)
   | listPop (receiver : Address)
+  | listInsert (receiver : Address)
   | dictGet (receiver : Address)
   | dictPop (receiver : Address)
   | dictPopItem (receiver : Address)
@@ -51,6 +52,7 @@ def Builtin.name : Builtin → String
   | .listClear _ | .dictClear _ => "clear"
   | .dictGet _ => "get"
   | .listPop _ | .dictPop _ => "pop"
+  | .listInsert _ => "insert"
   | .dictPopItem _ => "popitem"
   | .dictSetDefault _ => "setdefault"
   | .dictUpdate _ => "update"
@@ -105,7 +107,7 @@ def Value.address? : Value → Option Address
   | .list address | .tuple address | .dict address | .function address => some address
   | .builtin (.listAppend receiver) | .builtin (.listExtend receiver)
   | .builtin (.listClear receiver) | .builtin (.dictGet receiver)
-  | .builtin (.listPop receiver)
+  | .builtin (.listPop receiver) | .builtin (.listInsert receiver)
   | .builtin (.dictClear receiver) | .builtin (.dictSnapshot _ receiver)
   | .builtin (.dictPop receiver) | .builtin (.dictPopItem receiver)
   | .builtin (.dictSetDefault receiver) | .builtin (.dictUpdate receiver) => some receiver
@@ -207,6 +209,7 @@ inductive Error where
   | indexType
   | indexRange (index : Int) (length : Nat)
   | listPopIndexOverflow (index : Int)
+  | listInsertIndexOverflow (index : Int)
   | invalidIndexUTF8
   | sliceTarget
   | sliceStartType (value : Value)
@@ -358,7 +361,7 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
   | .list _ | .dict _ | .range _ => .error (.unhashableKey value)
   | .function address => .ok [.function address]
   | .builtin (.listAppend _) | .builtin (.listExtend _)
-  | .builtin (.listClear _) | .builtin (.listPop _) | .builtin (.dictGet _)
+  | .builtin (.listClear _) | .builtin (.listPop _) | .builtin (.listInsert _) | .builtin (.dictGet _)
   | .builtin (.dictClear _) | .builtin (.dictSnapshot _ _) | .builtin (.dictPop _)
   | .builtin (.dictSetDefault _) | .builtin (.dictPopItem _) | .builtin (.dictUpdate _) =>
     .error (.unhashableKey value)
@@ -426,7 +429,7 @@ def fromExcept {α : Type} : Except Error α → Meaning α
 
 /-- Stock attributes admitted by the checked heap language. -/
 inductive Attribute where
-  | append | extend | clear | get | pop | popitem | setdefault | update
+  | append | extend | clear | get | pop | insert | popitem | setdefault | update
   | snapshot (kind : DictSnapshot)
   deriving DecidableEq, Repr
 
@@ -438,6 +441,7 @@ def Attribute.bind : Attribute → Value → Option Builtin
   | .get, .dict address => some (.dictGet address)
   | .pop, .list address => some (.listPop address)
   | .pop, .dict address => some (.dictPop address)
+  | .insert, .list address => some (.listInsert address)
   | .popitem, .dict address => some (.dictPopItem address)
   | .setdefault, .dict address => some (.dictSetDefault address)
   | .update, .dict address => some (.dictUpdate address)
@@ -450,6 +454,7 @@ def Attribute.name : Attribute → String
   | .clear => "clear"
   | .get => "get"
   | .pop => "pop"
+  | .insert => "insert"
   | .popitem => "popitem"
   | .setdefault => "setdefault"
   | .update => "update"
@@ -457,7 +462,7 @@ def Attribute.name : Attribute → String
 
 def Attribute.resolve (name : String) : Option Attribute :=
   let selectors : List Attribute :=
-    [.append, .extend, .clear, .get, .pop, .popitem, .setdefault, .update,
+    [.append, .extend, .clear, .get, .pop, .insert, .popitem, .setdefault, .update,
      .snapshot .keys, .snapshot .values, .snapshot .items]
   selectors.find? (fun selector => selector.name == name)
 

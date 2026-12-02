@@ -204,15 +204,21 @@ inductive DictPopItems (state : State) (address : Address) : Outcome Lists.Value
       DictPopItems state address (allocateTuple [row.key, row.value]
         { state with heap := state.heap.setIfInBounds address ⟨.dict rows, false⟩ })
 
+/-- Checked native integer conversion for the signed 64-bit method profile. -/
+inductive ListMethodIndices (overflow : Int → Error) : Lists.Value → Except Error Int → Prop where
+  | notInt {value : Lists.Value} : (∀ n, value ≠ .scalar (.int n)) →
+      ListMethodIndices overflow value (.error .indexType)
+  | overflow {index : Int} : ¬ (-9223372036854775808 ≤ index ∧ index ≤ 9223372036854775807) →
+      ListMethodIndices overflow (.scalar (.int index)) (.error (overflow index))
+  | explicit {index : Int} : -9223372036854775808 ≤ index ∧ index ≤ 9223372036854775807 →
+      ListMethodIndices overflow (.scalar (.int index)) (.ok index)
+
 /-- The optional index is checked before any mutation guard. -/
 inductive ListPopIndices (length : Nat) : Option Lists.Value → Except Error (Fin length) → Prop where
   | last : ListPopIndices length none (normalizeIndex length (.scalar (.int (Int.ofNat length - 1))))
-  | notInt {value : Lists.Value} : (∀ n, value ≠ .scalar (.int n)) →
-      ListPopIndices length (some value) (.error .indexType)
-  | overflow {index : Int} : ¬ (-9223372036854775808 ≤ index ∧ index ≤ 9223372036854775807) →
-      ListPopIndices length (some (.scalar (.int index))) (.error (.listPopIndexOverflow index))
-  | explicit {index : Int} : -9223372036854775808 ≤ index ∧ index ≤ 9223372036854775807 →
-      ListPopIndices length (some (.scalar (.int index))) (normalizeIndex length (.scalar (.int index)))
+  | supplied {value : Lists.Value} {converted : Except Error Int} :
+      ListMethodIndices .listPopIndexOverflow value converted →
+      ListPopIndices length (some value) (converted.bind fun index => normalizeIndex length (.scalar (.int index)))
 
 /-- Resolve the reached index before checking mutability. A successful
 removal retains the original element and changes just the list cell. -/
@@ -239,6 +245,30 @@ inductive ListPops (state : State) (address : Address) (index : Option Lists.Val
          .ok (fields[position.val]'position.isLt)
            { state with heap := state.heap.setIfInBounds address ⟨.list survivors, false⟩ })
 
+/-- Clip the normalized index to the two insertion boundaries. -/
+inductive ListInsertPositions (length : Nat) (index : Int) : Nat → Prop where
+  | front : offsetIndex length index ≤ 0 → ListInsertPositions length index 0
+  | back : (length : Int) ≤ offsetIndex length index → ListInsertPositions length index length
+  | inside : 0 < offsetIndex length index → offsetIndex length index < (length : Int) →
+      ListInsertPositions length index (offsetIndex length index).toNat
+
+inductive ListInsertFields (index : Int) (value : Lists.Value) :
+    List Lists.Value → Except Error (List Lists.Value) → Prop where
+  | inserted {fields : List Lists.Value} {position : Nat} :
+      ListInsertPositions fields.length index position →
+      ListInsertFields index value fields (.ok (fields.take position ++ value :: fields.drop position))
+
+/-- Convert the index before any cell read. A reached edit checks the frozen
+and active-iterator guards before computing the insertion position. -/
+inductive ListInserts (state : State) (address : Address) (index value : Lists.Value) :
+    Outcome Lists.Value → Prop where
+  | badIndex {error : Error} : ListMethodIndices .listInsertIndexOverflow index (.error error) →
+      ListInserts state address index value (.error error state)
+  | edit {converted : Int} {out : Outcome Unit} :
+      ListMethodIndices .listInsertIndexOverflow index (.ok converted) →
+      ListEdits state address (ListInsertFields converted value) out →
+      ListInserts state address index value (Outcome.resume out fun () => pure (.scalar .none))
+
 /-- Built-in calls on expanded arguments, with independent arity, type and
 store premises. Collection allocation reuses the shared heap primitives. -/
 inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value → Prop where
@@ -246,8 +276,10 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       {value : Lists.Value} {rest : List (String × Lists.Value)} :
       (∀ address, id ≠ .dictUpdate address) →
       Invokes state id ⟨values, (name, value) :: rest⟩ (.error (.builtinKeyword id name) state)
-  | missing {id : Builtin} : minArity id = 1 →
+  | missing {id : Builtin} : 0 < minArity id →
       Invokes state id ⟨[], []⟩ (.error (arityError id 0) state)
+  | unaryMissing {id : Builtin} {value : Lists.Value} : 1 < minArity id →
+      Invokes state id ⟨[value], []⟩ (.error (arityError id 1) state)
   | extra {id : Builtin} {first second : Lists.Value} {rest : List Lists.Value} :
       id ≠ .range → maxArity id < (first :: second :: rest).length →
       Invokes state id ⟨first :: second :: rest, []⟩
@@ -300,6 +332,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       ListPops state address none out → Invokes state (.listPop address) ⟨[], []⟩ out
   | listPopAt {address : Address} {value : Lists.Value} {out : Outcome Lists.Value} :
       ListPops state address (some value) out → Invokes state (.listPop address) ⟨[value], []⟩ out
+  | listInsert {address : Address} {index value : Lists.Value} {out : Outcome Lists.Value} :
+      ListInserts state address index value out → Invokes state (.listInsert address) ⟨[index, value], []⟩ out
   | listClear {address : Address} {out : Outcome Unit} :
       ListEdits state address (fun _ replacement => replacement = .ok []) out →
       Invokes state (.listClear address) ⟨[], []⟩ (Outcome.resume out fun () => pure (.scalar .none))
