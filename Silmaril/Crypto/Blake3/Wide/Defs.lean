@@ -31,8 +31,9 @@ bit-reversed order for the next level.
 slots.
 
 **Theorems** (`Silmaril.Crypto.Blake3.Wide.Thms`): one wide compression is the `k` specification
-compressions (`stepW_rowsW`); `cvTree` is the left-balanced `Swar.parentNat` tree over `2^q`
-chaining values, root-flagged at the top (`cvTree_eq`).
+compressions (`stepW_eq`); `cvTree` over `2^q` chaining values is the perfect `Swar.parentNat`
+tree, root-flagged at the top (`cvTree_eq`, `cvTree_root_eq`); `tree` over `2^q` full chunks is
+`Swar.chunkOutputNat` on every chunk followed by that tree (`tree_eq`, `tree_root_eq`).
 -/
 
 @[expose] public section
