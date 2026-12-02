@@ -104,7 +104,7 @@ theorem PageSeq.coll_get?_eq (s : PageSeq Fam h c) {i : Nat} (hi : i < c) :
 byte lists in `PageColl.toList` order. -/
 theorem PageSeq.toBytes_eq_coll_flatten (s : PageSeq Fam h c) :
     s.toBytes = List.flatten ((PageColl.toList (P := Fam h) s).map PageLike.toList) := by
-  simp [PageSeq.toBytes, PageSeq.coll_toList_eq, List.map_ofFn]
+  simp [PageSeq.toBytes, PageSeq.coll_toList_eq, List.map_ofFn, Function.comp]
 
 /-- **Framing length**: the flat byte count equals `PageColl.size s * 2^h`. -/
 theorem PageSeq.toBytes_length_coll (s : PageSeq Fam h c) :
@@ -152,6 +152,6 @@ theorem PageSeq.ofFramed_toBytes (h : Nat) (f : FramedKBytes (2^h)) :
 equals `KTokens.size f.pages * 2^h`. -/
 theorem PageSeq.ofFramed_toBytes_length (h : Nat) (f : FramedKBytes (2^h)) :
     (PageSeq.ofFramed h f).toBytes.length = KTokens.size f.pages * 2^h :=
-  PageSeq.length_toBytes
+  PageSeq.length_toBytes (PageSeq.ofFramed h f)
 
 end Silmaril
