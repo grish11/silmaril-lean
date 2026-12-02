@@ -20,6 +20,11 @@ open OpenCall (Program Function ScalarRel ResultRel FramedState seq)
 @[expose] def store (p : Sparse.Place) (v : Sparse.Scalar) : Source.Expr :=
   .write (.place p) (.val [v])
 
+/-- The existing post-entry heads used to check callee bodies. -/
+@[expose] def BodyHead (program : Program) : Source.HeadRelation :=
+  fun e s e' s' spawned => OpenCall.Head program e s e' s' spawned ∨
+    SuffixHead e s e' s' spawned ∨ LoadHead e s e' s' spawned
+
 /-- A relation on the substituted syntax. Stores can carry different
 related scalars. Either program can add a state-preserving result let. -/
 inductive Body (allowed : Sparse.Place → Prop) (scalarRel : ScalarRel) (resultRel : ResultRel) :

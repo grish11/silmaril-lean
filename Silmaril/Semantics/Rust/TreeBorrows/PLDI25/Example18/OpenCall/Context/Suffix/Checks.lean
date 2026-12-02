@@ -35,7 +35,7 @@ private theorem literal_open_suffix_filled {m : Model} {t s : Sparse.State}
   have rule : OpenFrameRule m.targetProgram m.sourceProgram (CleanupWorld m) Eq outer outer :=
     open_let_frame body
   have opened := open_fill_from (.cons ⟨rule⟩ .nil) (open_cleanup m zero rfl)
-  have initial : CleanupEntry m (incoming m) t s := ⟨rfl, rfl, active⟩
+  have initial : CleanupEntry m (incoming m) t s := ⟨⟨rfl, rfl⟩, active⟩
   have env : RelatedEnv Eq (freeNames (outer.fill (openSuffix true)) ++ freeNames (outer.fill (openSuffix false)))
       (incoming m) := by
     constructor

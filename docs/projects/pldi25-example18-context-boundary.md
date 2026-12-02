@@ -170,25 +170,67 @@ from one to zero.
 [Open suffix statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Suffix/Thms.lean)
 [Physical suffix fixture](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Suffix/Checks.lean)
 
+## Source-indexed lookup and ownership resumption
+
+In the frozen model, `CallPS` dispatches the installed function without
+a memory effect or spawned threads. `func_rel` supplies a simulation
+of the applied bodies for every pair in `ext_rel`, and `prog_rel` is
+indexed by the source table. Tree Borrows uses `rrel` as the external
+result relation. `sim_call` records a logical call and a continuation
+that consumes related results. During `open_to_closed`, reachable
+source safety reveals the source lookup. The program relation gives
+the target lookup, the pure dispatch transports the state
+interpretation, and the body simulation binds into the continuation.
+
+`LookupRel` is the local Lean premise for that program lookup. It
+requires the actual source lookup to select a target lookup and
+ranked body evidence for every related argument pair in its
+argument-indexed world. `installed_of_source_call` recovers the lookup,
+substituted body and unchanged state from a combined physical source
+step. `lookup_call_of_source_ready` consumes reducibility at the literal
+source call. `lookup_call` constructs both physical dispatch steps
+and inverts every actual target alternative. Dispatch takes one
+source step, so the body may start with its own rank. `resume_lookup`
+keeps the callee world through source-only work at return. The physical
+let passes that world's evidence and the related results to the
+continuation, which may use a wider world and a different observation
+relation.
+
+The certified instance derives the lookup premise from the existing
+`Callee.Body` grammar. The related arguments authorize a footprint
+contained in the caller's admitted public places. `Callee.body_match_ranked`
+checks the actual post-entry head reduction and returns both the
+successor frame and the caller preservation certificate.
+`CallOwnership` composes these certificates against the original
+entry heaps. It keeps the Active protector, exact private bytes and
+allocation domains, and the protected scalar and cleanup premises
+needed at return. `open_g_cleanup` uses the returned Active evidence
+and the retained closing assignments to enter `open_cleanup`.
+The checked client installs distinct target and source bodies at
+`g`. The written scalars `7` and `9` satisfy the supplied scalar
+relation, and the store place comes from the actual closure argument.
+The asymmetric administrative lets use the existing decreasing body
+rank and finite source completion.
+[Lookup and resumption statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Call/Thms.lean)
+[Certified client](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Call/Checks.lean)
+
 ## Remaining obligations
 
 The Graph continuation rule covers singleton scalar results and replay-safe
-templates with literal helper operands. A contextual theorem still
-needs arbitrary related closing maps over the entire transformation,
-including the closure arguments and results at the unknown calls. Its
-call rule must use the related installed program and actual source
-lookup under reachable safety, with a world-transition rule for the
-unknown callees. The checked suffix starts after those calls. The
-budget-indexed relation also leaves coherent infinite matching and
-fair adequacy for this open interface to prove. A contextual theorem
-needs a logical state interpretation for arbitrary admitted memory and
-thread interference, including the private heaplet and runtime
-protector ownership through `f`, `g`, and cleanup. It also needs
-compatibility under general well-formed syntactic contexts, reflexivity
-of the surrounding program, and adequacy from the frozen empty
-`main` harness with its observation relation. The currently supplied
-literal-entry state and finite peer certificates bound the operational
-proof. The frozen theorem imposes no initial birth budget.
+templates with literal helper operands. The lookup instance here covers
+certified public stores, returns and administrative lets. The next
+program-closure theorem needs to establish `LookupRel` from a logical
+interpretation for surrounding well-formed functions, with arbitrary
+related arguments and ownership across their permitted interference.
+The checked literal call inversion can consume progress at the source
+slot. A contextual theorem also needs to obtain such progress under
+reachable source safety for general surrounding programs and contexts.
+The budget-indexed relation leaves coherent infinite matching and
+fair adequacy for this open interface to prove. General syntactic
+context compatibility and adequacy from the frozen empty `main`
+harness with its observation relation remain open. The admitted
+growing-pool proofs still use supplied starting states and finite peer
+certificates.
 
 ## Frozen anchors
 
@@ -214,6 +256,12 @@ SHA-256 is
   target stuttering, and source preparation followed by a real matched
   step. The natural rank here is the model-local bound for empty
   matches. The frozen clause uses its least recursive branch.
+- `tree_borrows/step_laws/steps_refl.v:287–293`,
+  `simulation/lifting.v:361–373`, and
+  `tree_borrows/logical_state.v:1276–1283,1478–1492` give the logical
+  call, external result relation, and continuation hypothesis.
+- `simulation/language.v:465–477,973–980` gives physical call inversion
+  and lookup from safe source reachability.
 - `tree_borrows/logical_state.v:165–172`,
   `simulation/closed_sim.v:629–693`, `tree_borrows/adequacy.v:31–65`,
   and `simulation/adequacy.v:311–354` locate state interpretation,
