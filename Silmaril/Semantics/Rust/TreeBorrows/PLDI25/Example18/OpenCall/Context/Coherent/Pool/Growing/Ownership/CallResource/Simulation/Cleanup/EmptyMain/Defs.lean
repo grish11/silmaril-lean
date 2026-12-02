@@ -3,6 +3,8 @@ module
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.Defs
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.Defs
 
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Program.Defs
+
 @[expose] public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain
 
@@ -30,6 +32,11 @@ def main (v : Int) : OpenCall.Function :=
 
 def program (v : Int) : Program :=
   fun name => if name = "main" then some (main v) else Guarded.EmptyMain.program v name
+
+/-- Finite presentation of the installed cleanup program. -/
+def entryTable (value : Int) : Simulation.Program.Table :=
+  (Std.ExtTreeMap.empty : Simulation.Program.Table).insert "f" (Guarded.EmptyMain.callee value)
+    |>.insert "main" (main value)
 
 def checkpoint (v : Int) : Example18.Pool :=
   ⟨[.inl (cleanup v)], Guarded.EmptyMain.written v⟩

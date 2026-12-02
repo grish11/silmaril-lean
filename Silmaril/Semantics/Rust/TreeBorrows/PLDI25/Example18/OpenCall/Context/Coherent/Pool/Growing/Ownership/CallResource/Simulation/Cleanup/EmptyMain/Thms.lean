@@ -11,6 +11,7 @@ open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership
 open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation (Names)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded (Replay)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain (address writerTag protector start written)
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Program renaming Resource → ProgramResource, Names → ProgramNames
 open Iris Iris.BI
 
 /-- Every reachable running slot of the source is reducible after entering at empty main. -/
@@ -61,5 +62,18 @@ theorem restored_cleanup :
       PublicWorld (GF := GF) names Eq ∅ publishedTags freed freed ∗
       TagView.Fragment names.tags writerTag .publicTag :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.restored_cleanup (GF := GF)
+
+/-- Use the owned entry and writer functions to dispatch from empty main through
+both protected stores, then carry those same program resources through cleanup. -/
+theorem restored_cleanup_with_tables [ProgramResource GF] :
+    ⊢ |==> ∃ installed : ProgramNames, ∃ names : Names,
+      Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Program.TablesAt installed (entryTable 0) (entryTable 10) ∗
+      ⌜Concurrent.PoolSteps (Entry.Scheduled.Step (program 0)) start (List.replicate 14 0) (checkpoint 0) ∧
+        Concurrent.PoolSteps (Entry.Scheduled.Step (program 10)) start (List.replicate 14 0) (checkpoint 10) ∧
+        SuffixStep (written 0) (exit protector) (.inl afterExit) closed ∧
+        PrefixHead (.free (.place ⟨address, writerTag, 1⟩)) closed (.val [.poison]) freed []⌝ ∗
+      PublicWorld (GF := GF) names Eq ∅ publishedTags freed freed ∗
+      TagView.Fragment names.tags writerTag .publicTag :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.restored_cleanup_with_tables
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain

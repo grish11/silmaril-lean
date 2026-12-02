@@ -11,6 +11,8 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coh
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Aliases.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Thms
 
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Program.Thms
+
 public section
 namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain
 
@@ -26,6 +28,9 @@ open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coher
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain
   (address rootTag writerTag protector protectedState written oldTree writtenTree write_run
     calls openCalls payload protectedTags views position ready start entry_initializes publicArg)
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Program renaming Resource → ProgramResource, Names → ProgramNames
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Program
+  (denote HasTable TablesAt init function_token lookup)
 open Iris Iris.Algebra Iris.BI Iris.Std.PartialMap
 open TagView.Mixed (byteAt writeByte activateKind PrivateSeparated)
 
@@ -228,6 +233,54 @@ theorem sample_target :
     Concurrent.PoolSteps (Entry.Scheduled.Step (program 0)) start (List.replicate 18 0) stop :=
   append (Entry.Scheduled.prefix_run (writer_prefix 0))
     (Entry.Scheduled.prefix_run (cleanup_prefix _ close_leaf free_head))
+
+private theorem denote_entry (value : Int) : denote (entryTable value) = program value := by
+  funext name
+  by_cases mainName : name = "main"
+  · subst name
+    rfl
+  by_cases writerName : name = "f"
+  · subst name
+    rfl
+  simp [denote, entryTable, program, Guarded.EmptyMain.program, mainName, writerName,
+    Ne.symm mainName, Ne.symm writerName]
+
+omit [CallResource.Resource GF] [TagView.Resource GF] [HeapView.Resource GF] in
+private theorem owned_prefix [ProgramResource GF] (name : GName) (value : Int) :
+    HasTable (GF := GF) name (entryTable value) ⊢
+      ⌜Concurrent.PoolSteps (Entry.Scheduled.Step (program value)) start (List.replicate 14 0)
+        (checkpoint value)⌝ := by
+  iintro #owned
+  ihave #mainFn := function_token (name := name)
+    (show denote (entryTable value) "main" = some (main value) by rfl) $$ owned
+  ihave #writerFn := function_token (name := name)
+    (show denote (entryTable value) "f" =
+      some (Guarded.EmptyMain.callee value) by rfl) $$ owned
+  ihave %foundMain := lookup $$ owned mainFn
+  ihave %foundWriter := lookup $$ owned writerFn
+  rw [← denote_entry value]
+  exact pure_intro (Entry.Scheduled.prefix_run (writer_prefix_of_lookup value foundMain foundWriter))
+
+/-- Use the owned entry and writer functions to dispatch from empty main through
+both protected stores, then carry those same program resources through cleanup. -/
+theorem restored_cleanup_with_tables [ProgramResource GF] :
+    ⊢ |==> ∃ installed : ProgramNames, ∃ names : Names,
+      TablesAt installed (entryTable 0) (entryTable 10) ∗
+      ⌜Concurrent.PoolSteps (Entry.Scheduled.Step (program 0)) start (List.replicate 14 0) (checkpoint 0) ∧
+        Concurrent.PoolSteps (Entry.Scheduled.Step (program 10)) start (List.replicate 14 0) (checkpoint 10) ∧
+        SuffixStep (written 0) (exit protector) (.inl afterExit) closed ∧
+        PrefixHead (.free (.place ⟨address, writerTag, 1⟩)) closed (.val [.poison]) freed []⌝ ∗
+      PublicWorld (GF := GF) names Eq ∅ publishedTags freed freed ∗
+      TagView.Fragment names.tags writerTag .publicTag := by
+  imod (init (GF := GF) (entryTable 0) (entryTable 10)) with ⟨%installed, #target, #source⟩
+  ihave %targetPrefix := owned_prefix installed.target 0 $$ target
+  ihave %sourcePrefix := owned_prefix installed.source 10 $$ source
+  imod (restored_cleanup (GF := GF)) with ⟨%names, %effects, world, tag⟩
+  imodintro
+  iexists installed, names
+  iunfold TablesAt
+  iframe target source world tag
+  exact pure_intro ⟨targetPrefix, sourcePrefix, effects.1, effects.2.2.2⟩
 
 end Iris
 
