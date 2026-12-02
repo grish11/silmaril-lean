@@ -4,6 +4,8 @@ public import Silmaril.Languages.Starlark.Lists.GoDictionary.Abstraction.Tuple.D
 
 public section
 
+open Silmaril.Languages.Starlark.Lists.GoDictionary.TextHash (Seed)
+
 namespace Silmaril.Proofs.Languages.Starlark.Lists.GoDictionary.Abstraction.Tuple
 
 open Silmaril.Languages.Starlark.Lists (Heap Value Key State Address)
@@ -72,10 +74,10 @@ theorem Aligned.mapM_except {α β γ err : Type} {rel : α → β → Prop} {xs
   | nil => rfl
   | cons head _ ih => simp [List.mapM_cons, each _ _ head, ih, bind, Except.bind, pure, Except.pure]
 
-theorem observe_tuple (heap : Heap) (depth : Nat) (address : Address) (out : RawObservation)
-    (seen : observeAt heap (depth + 1) (.tuple address) = some out) :
+theorem observe_tuple {seed : Option Seed} (heap : Heap) (depth : Nat) (address : Address) (out : RawObservation)
+    (seen : observeAt heap (depth + 1) (.tuple address) seed = some out) :
     ∃ fields children frozen, heap[address]? = some ⟨.tuple fields (some out.code), frozen⟩ ∧
-      Aligned (fun key child => observeAt heap depth key = some child) fields children ∧
+      Aligned (fun key child => observeAt heap depth key seed = some child) fields children ∧
       out.code = pack (children.map RawObservation.code) ∧
       out.word = tupleHash (children.map RawObservation.word) := by
   cases read : heap[address]? with
@@ -87,7 +89,7 @@ theorem observe_tuple (heap : Heap) (depth : Nat) (address : Address) (out : Raw
       cases cache with
       | none => simp [observeAt, read] at seen
       | some code =>
-        cases readChildren : fields.mapM (observeAt heap depth) with
+        cases readChildren : fields.mapM (fun field => observeAt heap depth field seed) with
         | none => simp [observeAt, read, readChildren] at seen
         | some children =>
           by_cases same : code = pack (children.map RawObservation.code)
@@ -98,8 +100,8 @@ theorem observe_tuple (heap : Heap) (depth : Nat) (address : Address) (out : Raw
           · simp [observeAt, read, readChildren, same] at seen
     | list | dict | binding | function => simp [observeAt, read] at seen
 
-theorem observe_canonical (heap : Heap) (depth : Nat) (key : Value) (out : RawObservation)
-    (seen : observeAt heap depth key = some out) :
+theorem observe_canonical {seed : Option Seed} (heap : Heap) (depth : Nat) (key : Value) (out : RawObservation)
+    (seen : observeAt heap depth key seed = some out) :
     ({ heap := heap } : State).keyOf key = .ok out.code := by
   cases depth with
   | zero => simp [observeAt] at seen
@@ -109,14 +111,18 @@ theorem observe_canonical (heap : Heap) (depth : Nat) (key : Value) (out : RawOb
       simp [observeAt] at seen
       subst out
       rfl
+    | string text =>
+      cases seed <;> simp [observeAt] at seen
+      subst out
+      rfl
     | tuple address =>
       obtain ⟨_, _, _, cell, _, _, _⟩ := observe_tuple heap depth address out seen
       simp [State.keyOf, cell]
     | _ => simp [observeAt] at seen
 
-theorem observe_stable (before after : Heap) (stable : StableReads before after) (depth fuel : Nat)
+theorem observe_stable {seed : Option Seed} (before after : Heap) (stable : StableReads before after) (depth fuel : Nat)
     (enough : depth ≤ fuel) (key : Value) (out : RawObservation)
-    (seen : observeAt before depth key = some out) : observeAt after fuel key = some out := by
+    (seen : observeAt before depth key seed = some out) : observeAt after fuel key seed = some out := by
   induction depth generalizing fuel key out with
   | zero => simp [observeAt] at seen
   | succ depth ih =>
@@ -124,12 +130,12 @@ theorem observe_stable (before after : Heap) (stable : StableReads before after)
     | zero => omega
     | succ fuel =>
       cases key with
-      | scalar value => simpa only [observeAt] using seen
+      | scalar _ | string _ => simpa only [observeAt] using seen
       | tuple address =>
         obtain ⟨fields, children, frozen, cell, inspected, code, word⟩ :=
           observe_tuple before depth address out seen
         obtain ⟨flag, still⟩ := stable.tuples address fields (some out.code) frozen cell
-        have same := (aligned_mapM (observeAt after fuel) fields children).mp
+        have same := (aligned_mapM (fun field => observeAt after fuel field seed) fields children).mp
           (inspected.imp fun k child read => ih fuel (by omega) k child read)
         rw [observeAt]
         simp [still, same, code, ← word]
@@ -137,9 +143,9 @@ theorem observe_stable (before after : Heap) (stable : StableReads before after)
         simp_all
       | _ => simp [observeAt] at seen
 
-theorem observe_hash (heap : Heap) (depth fuel : Nat) (enough : depth ≤ fuel) (key : Value)
-    (out : RawObservation) (seen : observeAt heap depth key = some out) :
-    hashAt heap fuel key = .ok out.word := by
+theorem observe_hash {seed : Option Seed} (heap : Heap) (depth fuel : Nat) (enough : depth ≤ fuel) (key : Value)
+    (out : RawObservation) (seen : observeAt heap depth key seed = some out) :
+    hashAt heap fuel key seed = .ok out.word := by
   induction depth generalizing fuel key out with
   | zero => simp [observeAt] at seen
   | succ depth ih =>
@@ -151,10 +157,14 @@ theorem observe_hash (heap : Heap) (depth fuel : Nat) (enough : depth ≤ fuel) 
         simp [observeAt] at seen
         subst out
         rfl
+      | string text =>
+        cases seed <;> simp [observeAt] at seen
+        subst out
+        rfl
       | tuple address =>
         obtain ⟨fields, children, _, cell, inspected, _, word⟩ :=
           observe_tuple heap depth address out seen
-        have words := inspected.mapM_except (hashAt heap fuel) RawObservation.word
+        have words := inspected.mapM_except (fun field => hashAt heap fuel field seed) RawObservation.word
           (fun k child read => ih fuel (by omega) k child read)
         simp [hashAt, Heap.tupleFields, cell, words, word, bind, Except.bind, Except.mapError, pure, Except.pure]
       | _ => simp [observeAt] at seen

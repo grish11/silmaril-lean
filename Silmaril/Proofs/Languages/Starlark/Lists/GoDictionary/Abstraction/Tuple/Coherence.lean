@@ -7,6 +7,8 @@ import Silmaril.Proofs.Languages.Starlark.Lists.GoDictionary.Abstraction.Tuple.E
 
 public section
 
+open Silmaril.Languages.Starlark.Lists.GoDictionary.TextHash (Seed)
+
 namespace Silmaril.Proofs.Languages.Starlark.Lists.GoDictionary.Abstraction.Tuple
 
 open Silmaril.Languages.Starlark
@@ -15,13 +17,13 @@ open Silmaril.Languages.Starlark.Lists.GoDictionary (hashKey storedHash tupleHas
 open Silmaril.Languages.Starlark.Lists.GoDictionary.Abstraction (Coherent scalarHash_code scalar_compare)
 open Silmaril.Languages.Starlark.Lists.GoDictionary.Abstraction.Tuple
 
-private theorem field_agreement (heap : Heap) (depth fuel : Nat)
-    (each : ∀ left right a b, observeAt heap depth left = some a → observeAt heap depth right = some b →
+private theorem field_agreement {seed : Option Seed} (heap : Heap) (depth fuel : Nat)
+    (each : ∀ left right a b, observeAt heap depth left seed = some a → observeAt heap depth right seed = some b →
       Lists.Comparison.equalAt heap fuel left right = .ok (a.code == b.code) ∧
       (a.code = b.code → a.word = b.word))
     {xs ys : List Lists.Value} {left right : List RawObservation}
-    (a : Aligned (fun key out => observeAt heap depth key = some out) xs left)
-    (b : Aligned (fun key out => observeAt heap depth key = some out) ys right) :
+    (a : Aligned (fun key out => observeAt heap depth key seed = some out) xs left)
+    (b : Aligned (fun key out => observeAt heap depth key seed = some out) ys right) :
     (xs.length = ys.length →
       Lists.Comparison.scan (fun pair => Lists.Comparison.equalAt heap fuel pair.1 pair.2) false (xs.zip ys) =
         .ok (left.map RawObservation.code == right.map RawObservation.code)) ∧
@@ -45,9 +47,9 @@ private theorem field_agreement (heap : Heap) (depth fuel : Nat)
         obtain ⟨head, tail⟩ := List.cons.inj same
         simp only [List.map_cons, headHash head, tailHash tail]
 
-theorem compare_observed (heap : Heap) (depth fuel : Nat) (enough : depth ≤ fuel)
+theorem compare_observed {seed : Option Seed} (heap : Heap) (depth fuel : Nat) (enough : depth ≤ fuel)
     (left right : Lists.Value) (a b : RawObservation)
-    (readLeft : observeAt heap depth left = some a) (readRight : observeAt heap depth right = some b) :
+    (readLeft : observeAt heap depth left seed = some a) (readRight : observeAt heap depth right seed = some b) :
     Lists.Comparison.equalAt heap fuel left right = .ok (a.code == b.code) ∧
       (a.code = b.code → a.word = b.word) := by
   induction depth generalizing fuel left right a b with
@@ -70,15 +72,49 @@ theorem compare_observed (heap : Heap) (depth fuel : Nat) (enough : depth ≤ fu
             have code : Lists.ScalarKey.ofValue x = Lists.ScalarKey.ofValue y := by
               simpa using same
             simp only [scalarHash_code, code]
+        | string y =>
+          cases seed <;> simp [observeAt] at readRight
+          subst b
+          simp [Lists.Comparison.equalAt, Lists.Comparison.Pair.ofValues]
         | tuple y =>
           obtain ⟨_, _, _, _, _, code, _⟩ := observe_tuple heap depth y b readRight
           simp [Lists.Comparison.equalAt, Lists.Comparison.Pair.ofValues, code, pack]
         | _ => simp [observeAt] at readRight
+      | string x =>
+        cases seed with
+        | none => simp [observeAt] at readLeft
+        | some selected =>
+          simp [observeAt] at readLeft
+          subst a
+          cases right with
+          | scalar y =>
+            simp [observeAt] at readRight
+            subst b
+            simp [Lists.Comparison.equalAt, Lists.Comparison.Pair.ofValues]
+          | string y =>
+            simp [observeAt] at readRight
+            subst b
+            constructor
+            · simp [Lists.Comparison.equalAt, Lists.Comparison.Pair.ofValues]
+              apply Bool.eq_iff_iff.mpr
+              simp
+            · intro same
+              have equal : x = y := by simpa using same
+              subst y
+              rfl
+          | tuple y =>
+            obtain ⟨_, _, _, _, _, code, _⟩ := observe_tuple heap depth y b readRight
+            simp [Lists.Comparison.equalAt, Lists.Comparison.Pair.ofValues, code, pack]
+          | _ => simp [observeAt] at readRight
       | tuple x =>
         obtain ⟨xs, left, _, cellX, fieldsX, codeX, wordX⟩ := observe_tuple heap depth x a readLeft
         cases right with
         | scalar y =>
           simp [observeAt] at readRight
+          subst b
+          simp [Lists.Comparison.equalAt, Lists.Comparison.Pair.ofValues, codeX, pack]
+        | string y =>
+          cases seed <;> simp [observeAt] at readRight
           subst b
           simp [Lists.Comparison.equalAt, Lists.Comparison.Pair.ofValues, codeX, pack]
         | tuple y =>
@@ -108,21 +144,21 @@ theorem compare_observed (heap : Heap) (depth fuel : Nat) (enough : depth ≤ fu
         | _ => simp [observeAt] at readRight
       | _ => simp [observeAt] at readLeft
 
-private theorem admitted_raw {heap : Heap} {key : Lists.Value}
-    {out : Lists.GoDictionary.Abstraction.KeyObservation} (admitted : profile heap key = some out) :
-    ∃ raw, observeAt heap (budget heap) key = some raw ∧ out = ⟨raw.code, storedHash raw.word⟩ := by
-  cases observation : observeAt heap (budget heap) key with
-  | none => simp [profile, observation] at admitted
-  | some raw => exact ⟨raw, rfl, by simpa [profile, observation] using admitted.symm⟩
+private theorem admitted_raw {seed : Option Seed} {heap : Heap} {key : Lists.Value}
+    {out : Lists.GoDictionary.Abstraction.KeyObservation} (admitted : profileWith heap seed key = some out) :
+    ∃ raw, observeAt heap (budget heap) key seed = some raw ∧ out = ⟨raw.code, storedHash raw.word⟩ := by
+  cases observation : observeAt heap (budget heap) key seed with
+  | none => simp [profileWith, observation] at admitted
+  | some raw => exact ⟨raw, rfl, by simpa [profileWith, observation] using admitted.symm⟩
 
-theorem coherent_of_stable (before after : Heap) (stable : StableReads before after) :
-    Coherent after (profile before) := by
+theorem coherent_of_stable {seed : Option Seed} (before after : Heap) (stable : StableReads before after) :
+    Coherent after (profileWith before seed) seed := by
   have budgetHash : budget before ≤ after.size + 1 :=
     Nat.le_trans (Nat.min_le_right ..) (by have := stable.size; omega)
   have budgetCompare : budget before ≤ Lists.Comparison.defaultDepth := Nat.min_le_left ..
   have reached (key : Lists.Value) (out : Lists.GoDictionary.Abstraction.KeyObservation)
-      (admitted : profile before key = some out) :
-      ∃ raw, observeAt after (budget before) key = some raw ∧ out = ⟨raw.code, storedHash raw.word⟩ := by
+      (admitted : profileWith before seed key = some out) :
+      ∃ raw, observeAt after (budget before) key seed = some raw ∧ out = ⟨raw.code, storedHash raw.word⟩ := by
     obtain ⟨raw, seen, rfl⟩ := admitted_raw admitted
     exact ⟨raw, observe_stable before after stable _ _ (Nat.le_refl _) key raw seen, rfl⟩
   constructor
@@ -142,11 +178,11 @@ theorem coherent_of_stable (before after : Heap) (stable : StableReads before af
     exact congrArg storedHash
       ((compare_observed after (budget before) _ budgetCompare left right rawA rawB seenA seenB).2 same)
 
-theorem profile_retains (before after : Heap) (stable : StableReads before after)
+theorem profile_retains {seed : Option Seed} (before after : Heap) (stable : StableReads before after)
     (key : Lists.Value) (out : Lists.GoDictionary.Abstraction.KeyObservation)
-    (admitted : profile before key = some out) : profile after key = some out := by
+    (admitted : profileWith before seed key = some out) : profileWith after seed key = some out := by
   obtain ⟨raw, seen, rfl⟩ := admitted_raw admitted
   have enough : budget before ≤ budget after := by unfold budget; have := stable.size; omega
-  simp [profile, observe_stable before after stable _ _ enough key raw seen]
+  simp [profileWith, observe_stable before after stable _ _ enough key raw seen]
 
 end Silmaril.Proofs.Languages.Starlark.Lists.GoDictionary.Abstraction.Tuple

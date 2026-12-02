@@ -8,6 +8,8 @@ import Silmaril.Proofs.Languages.Starlark.Lists.GoDictionary.Abstraction.Tuple.C
 
 public section
 
+open Silmaril.Languages.Starlark.Lists.GoDictionary.TextHash (Seed)
+
 namespace Silmaril.Proofs.Languages.Starlark.Lists.GoDictionary.Abstraction.Tuple
 
 open Silmaril.Languages.Starlark
@@ -35,9 +37,9 @@ theorem stable_dictionary_edit (heap : Heap) (address : Lists.Address) (before a
     simp [cell] at read
   exact ⟨frozen, (Array.getElem?_setIfInBounds_ne separate).trans read⟩
 
-theorem profile_dictionary_edit (heap : Heap) (address : Lists.Address) (before after : List Entry)
+theorem profile_dictionary_edit {seed : Option Seed} (heap : Heap) (address : Lists.Address) (before after : List Entry)
     (oldFrozen newFrozen : Bool) (cell : heap[address]? = some ⟨.dict before, oldFrozen⟩) :
-    profile (heap.setIfInBounds address ⟨.dict after, newFrozen⟩) = profile heap := by
+    profileWith (heap.setIfInBounds address ⟨.dict after, newFrozen⟩) seed = profileWith heap seed := by
   let updated := heap.setIfInBounds address ⟨.dict after, newFrozen⟩
   have forward := stable_dictionary_edit heap address before after oldFrozen newFrozen cell
   have backward : StableReads updated heap := by
@@ -52,51 +54,51 @@ theorem profile_dictionary_edit (heap : Heap) (address : Lists.Address) (before 
       simp [newCell] at read
     exact ⟨frozen, (Array.getElem?_setIfInBounds_ne separate).symm.trans read⟩
   funext key
-  cases admitted : profile heap key with
+  cases admitted : profileWith heap seed key with
   | some obs => exact profile_retains heap updated forward key obs admitted
   | none =>
-    cases read : profile updated key with
+    cases read : profileWith updated seed key with
     | none => rfl
     | some obs =>
       have previous := profile_retains updated heap backward key obs read
       rw [admitted] at previous
       cases previous
 
-private theorem observe_cell_retained (before after : Heap) (stable : StableReads before after)
+private theorem observe_cell_retained {seed : Option Seed} (before after : Heap) (stable : StableReads before after)
     (table : GoDictionary.Deletion.Table) (address : GoDictionary.Deletion.Address) (entry : Entry)
-    (seen : GoDictionary.Abstraction.observeCell (profile before) table address = some entry) :
-    GoDictionary.Abstraction.observeCell (profile after) table address = some entry := by
+    (seen : GoDictionary.Abstraction.observeCell (profileWith before seed) table address = some entry) :
+    GoDictionary.Abstraction.observeCell (profileWith after seed) table address = some entry := by
   cases read : table.cells address with
   | none => simp [GoDictionary.Abstraction.observeCell, read] at seen
   | some row =>
-    cases admitted : profile before row.key with
+    cases admitted : profileWith before seed row.key with
     | none => simp [GoDictionary.Abstraction.observeCell, read, GoDictionary.Abstraction.observeRow, admitted] at seen
     | some obs =>
       have same := profile_retains before after stable row.key obs admitted
       simpa [GoDictionary.Abstraction.observeCell, read, GoDictionary.Abstraction.observeRow, admitted, same] using seen
 
-theorem related_stable (before after : Heap) (stable : StableReads before after)
+theorem related_stable {seed : Option Seed} (before after : Heap) (stable : StableReads before after)
     (table : GoDictionary.Deletion.Table) (entries : List Entry)
-    (related : GoDictionary.Abstraction.Related before (profile before) table entries) :
-    GoDictionary.Abstraction.Related after (profile after) table entries := by
-  have framed := GoDictionary.Abstraction.related_heap before after (profile before) table entries
+    (related : GoDictionary.Abstraction.Related before (profileWith before seed) table entries seed) :
+    GoDictionary.Abstraction.Related after (profileWith after seed) table entries seed := by
+  have framed := GoDictionary.Abstraction.related_heap before after (profileWith before seed) table entries
     (coherent_of_stable before before (stable_refl _)) (coherent_of_stable before after stable) related
   refine ⟨framed.layout, framed.replay, ?_, framed.unique⟩
   rw [← related.ordered]
   apply List.map_congr_left
   intro address mem
-  have observed := List.mem_map_of_mem (f := GoDictionary.Abstraction.observeCell (profile before) table) mem
+  have observed := List.mem_map_of_mem (f := GoDictionary.Abstraction.observeCell (profileWith before seed) table) mem
   rw [related.ordered] at observed
   obtain ⟨entry, _, eq⟩ := List.mem_map.mp observed
   rw [← eq]
   exact observe_cell_retained before after stable table address entry eq.symm
 
-theorem writeDict_lockstep (state : State) (address : Lists.Address) (table : GoDictionary.Guards.Table)
+theorem writeDict_lockstep {seed : Option Seed} (state : State) (address : Lists.Address) (table : GoDictionary.Guards.Table)
     (entries : List Entry) (key value : Lists.Value) (query : GoDictionary.Abstraction.KeyObservation)
-    (related : GoDictionary.Guards.RelatedWith (profile state.heap) state address table entries)
-    (admitted : profile state.heap key = some query) :
-    GoDictionary.Guards.AssignsTogetherWith (profile state.heap) state address table entries
-      (GoDictionary.Guards.set state.heap table key value) (writeDict address key value state) := by
+    (related : GoDictionary.Guards.RelatedWith (profileWith state.heap seed) state address table entries seed)
+    (admitted : profileWith state.heap seed key = some query) :
+    GoDictionary.Guards.AssignsTogetherWith (profileWith state.heap seed) state address table entries seed
+      (GoDictionary.Guards.set state.heap table key value seed) (writeDict address key value state) := by
   refine GoDictionary.Guards.writeDict_admitted state address table entries key value _ query related admitted
     (coherent_of_stable _ _ (stable_refl _)) ?_
   intro rows _

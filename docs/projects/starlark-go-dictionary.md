@@ -202,7 +202,7 @@ condition before admitting a key.
 The read theorem permits frozen cells. The successful-write theorem
 assumes a live unfrozen dictionary and no active iterator on its address.
 The guard bridge below extends this result to rejected writes. Strings
-need the pinned short-string hash and a stable seed for longer keys.
+use the explicit seeded profile below.
 Functions and builtins need identity and hash laws covering their names
 and bound receivers.
 [Pinned mutability guards][guards] · [Pinned string hashing][string-hash] · [Pinned function hash][function-hash] · [Pinned builtin hash][builtin-hash]
@@ -254,8 +254,8 @@ reached by the failing operand or guard. Both fixtures exercise keys
 that fail if hashing or encoding is reached. The Go controls record
 operand and hash calls, and the Lean controls observe allocation effects
 retained on rejection. Canonical and standalone backends remain separate.
-The bounded tuple profile below also uses the guard bridge. String
-and callable keys remain separate.
+The bounded tuple and seeded text profiles below also use the guard
+bridge. Callable keys remain separate.
 [Pinned RHS compilation][go-assignment] · [Pinned target compilation][go-assignment-target] · [Pinned subscript instruction][go-setindex] · [Lean controls](../../Silmaril/Languages/Starlark/Lists/GoDictionary/Guards/Checks.lean) · [Go controls](../../scripts/starlark/go-dictionary/check.go)
 
 ## Bounded tuple coherence
@@ -294,9 +294,52 @@ mutation rule. The two backends remain separate.
 Paired fixtures exercise the nine-level boundary, a signed-zero alias,
 an unequal same-hash tuple, Boolean separation, an empty child tuple,
 and guarded updates. Lean also checks rejection of stale caches, cycles,
-and dangling reads. Seeded strings and callable keys require their own
-coherence laws.
+and dangling reads.
 [Lean controls](../../Silmaril/Languages/Starlark/Lists/GoDictionary/Abstraction/Tuple/Checks.lean) · [Go controls](../../scripts/starlark/go-dictionary/check.go)
+
+## Seeded text coherence
+
+The standalone growing and slot-based tables accept an explicit
+`TextHash.Seed` observation. The observation maps a byte sequence to the
+64-bit result of `maphash` for one Go process and seed. A table and its
+relation use the same observation throughout their lifetime, including
+rehash. Omitting the observation selects the existing scalar and tuple
+profile. Go's private `maphash.Seed` is process-local. The proof is
+parametric in its byte-to-word observation and makes no claim about the
+runtime algorithm or a portable seed representation.
+[Pinned string hashing][string-hash] · [Go maphash seed contract][maphash] · [Hash definitions](../../Silmaril/Languages/Starlark/Lists/GoDictionary/TextHash/Defs.lean)
+
+The hash uses 32-bit FNV-1a below 12 bytes. At 12 bytes or more it
+XOR-folds the two halves of the observed word. Tuples mix the raw child
+words and zero is reserved on the final key hash. Valid UTF-8 text is
+the shared string carrier. `utf8_eq_iff` identifies equality of its
+bytes with exact Lean string equality, which also decides equality
+of canonical string codes. Unicode normalization does not enter this
+test. The Starlark spec allows UTF-8 or UTF-16 elements and leaves
+invalid sequences to the implementation. Pinned Go admits arbitrary
+string bytes and distinguishes `bytes` keys, even though they share
+the same hash function. This profile admits only valid UTF-8 strings.
+[Starlark string spec][string-spec] · [Pinned Go string comparison][go-string] · [Pinned Go bytes hashing][go-bytes] · [Encoding theorem](../../Silmaril/Languages/Starlark/Lists/GoDictionary/TextHash/Thms.lean)
+
+`profileWith` admits text as a leaf alongside scalars. The tuple budget
+and stable-read condition apply unchanged. The theorems give total
+comparison and equal raw hashes for equal codes, lookup and canonical
+read agreement, and guarded insertion and replacement with original
+stored keys and iteration order. The assignment theorem starts after
+operand evaluation. A ten-level tuple with a text leaf can hash but
+still reach a depth error in physical lookup. Callable keys and
+interpreter backend integration remain separate.
+[Bridge theorems](../../Silmaril/Languages/Starlark/Lists/GoDictionary/Abstraction/Tuple/Thms.lean)
+
+The paired controls compare exact short raw hashes, including a real
+FNV-1a collision, multibyte text, and an embedded NUL. Pinned Go
+also checks same-process long hash equality, replacement through a
+mixed tuple alias after growth, key order, guards, and the depth boundary. Its separate
+public `maphash` seed checks byte/string consistency. Lean's long-path
+fold words, forced collision, and zero reservation use synthetic
+observations. The controls do not compare long raw hash words across
+Lean and Go.
+[Lean controls](../../Silmaril/Languages/Starlark/Lists/GoDictionary/Abstraction/Tuple/Checks.lean) · [Pinned Go controls](../../scripts/starlark/go-dictionary/check.go)
 
 ## Reproduction
 
@@ -306,7 +349,8 @@ lake build --wfail +Silmaril.Languages.Starlark.Lists.GoDictionary.Checks \
   +Silmaril.Languages.Starlark.Lists.GoDictionary.Deletion.Checks \
   +Silmaril.Languages.Starlark.Lists.GoDictionary.Abstraction.Checks \
   +Silmaril.Languages.Starlark.Lists.GoDictionary.Guards.Checks \
-  +Silmaril.Languages.Starlark.Lists.GoDictionary.Abstraction.Tuple.Checks
+  +Silmaril.Languages.Starlark.Lists.GoDictionary.Abstraction.Tuple.Checks \
+  +Silmaril.Languages.Starlark.Lists.GoDictionary.TextHash.Thms
 fixture="$(pwd)/scripts/starlark/go-dictionary/check.go"
 oracle="$(mktemp -d)"
 git clone https://github.com/google/starlark-go.git "$oracle"
@@ -334,3 +378,7 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [go-assignment]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/internal/compile/compile.go#L1093-L1098
 [go-assignment-target]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/internal/compile/compile.go#L1265-L1273
 [go-setindex]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L427-L436
+[string-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#strings
+[maphash]: https://pkg.go.dev/hash/maphash#Seed
+[go-string]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L580-L608
+[go-bytes]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1764-L1771
