@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Logic.Milawa.ClauseRules.Level7.Context.Defs
+public import Silmaril.Logic.Milawa.Level5.Context.Defs
 import Silmaril.Logic.Milawa.Level6.Context.Thms
 
 public section
@@ -30,5 +31,12 @@ theorem SourceContext.ofLevel6 {ctx : Context} (h : Level6.SourceContext ctx) : 
 
 theorem checkContext_iff (ctx : Context) : checkContext ctx = true ↔ SourceContext ctx :=
   (Level6.checkContext_iff ctx).trans ⟨SourceContext.ofLevel6, SourceContext.toLevel6⟩
+
+theorem SourceContext.toLevel5 {ctx : Context} (h : SourceContext ctx) : Level5.SourceContext ctx :=
+  h.toLevel6.toLevel5
+
+theorem checkContext_iff_level6 (ctx : Context) :
+    checkContext ctx = true ↔ Level6.checkContext ctx = true :=
+  Iff.rfl
 
 end Silmaril.Milawa.ClauseRules.Level7
