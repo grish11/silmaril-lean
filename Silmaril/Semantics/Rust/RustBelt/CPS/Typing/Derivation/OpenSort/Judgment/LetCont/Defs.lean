@@ -9,10 +9,6 @@ namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OpenSort
 variable {Γ Δ : List VarSort}
 set_option backward.isDefEq.respectTransparency false
 
-/-- Preserve ambient variables under one value binder. -/
-def Substitution.weakenVal : Substitution Γ (.val :: Γ) :=
-  fun {s} (i : Var Γ s) => Term.var s (.there i)
-
 def Var.weakenVals {s : VarSort} (i : Var Γ s) : (n : Nat) → Var (vals Γ n) s
   | 0 => i
   | n + 1 => .there (i.weakenVals n)
@@ -20,10 +16,6 @@ def Var.weakenVals {s : VarSort} (i : Var Γ s) : (n : Nat) → Var (vals Γ n) 
 /-- Ignore an entire vector of newly bound values. -/
 def Substitution.weakenVals (Γ : List VarSort) (n : Nat) : Substitution Γ (vals Γ n) :=
   fun {s} (i : Var Γ s) => Term.var s (i.weakenVals n)
-
-def reindexCaptures (σ : Substitution Γ Δ) (captures : List (String × Val Γ)) :
-    List (String × Val Δ) :=
-  captures.map (fun (x, a) => (x, a.replace σ))
 
 def boundCaptures (Γ : List VarSort) :
     (bs : List Binder) → List (String × Val (vals Γ bs.length))

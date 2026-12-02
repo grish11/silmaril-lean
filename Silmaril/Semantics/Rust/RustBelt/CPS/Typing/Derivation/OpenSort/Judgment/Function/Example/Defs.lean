@@ -58,6 +58,24 @@ def site : CallSite InCall 1 1 :=
   ⟨.root (.var .here), #v[.root (argument.rename (fun i => .there i))],
     receiver.rename (fun i => .there i), #v[loan.rename (fun i => .there i)]⟩
 
+/-- Open the F-call tail over the result of S-fn. The return wrapper
+captures the existing receiver, and the boxed argument remains ambient. -/
+def callBinding : LetTail Scope where
+  binder := .named "callee"
+  body := .app (.var "callee")
+    [.recursive .anon [.named "_r"]
+      (.letIn .anon endLifetimeExpr (.app (.var "let_return") [.var "_r"])),
+      .var "let_argument"]
+  captures := [("let_return", receiver), ("let_argument", argument)]
+  fresh := by simp [Binder.names, Binder.name?]
+  closed := by decide
+
+def introduction : InstructionJudgment Scope :=
+  namedClosure.instruction signature external locals captures
+
+def programJudgment : BodyJudgment Scope :=
+  introduction.letBody callBinding [receiverContract] callerInput
+
 def callTail {GF : BundledGFunctors} [TypeG GF] (env : Env GF Scope) : Expr :=
   .app (.var "callee") [(endCallCont (env.resolveVal receiver)).toExpr,
     (env.resolveVal argument).toExpr]

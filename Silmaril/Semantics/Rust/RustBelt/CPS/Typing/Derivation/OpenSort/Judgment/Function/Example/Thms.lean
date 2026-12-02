@@ -19,6 +19,9 @@ theorem named_intro : (namedClosure.instruction signature external locals captur
 theorem anonymous_intro : (anonymousClosure.instruction signature external locals captures).Valid GF :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.FunctionExample.anonymous_intro
 
+theorem named_call_valid : programJudgment.Valid GF :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.FunctionExample.named_call_valid
+
 /-- The caller sequences a checked function-value instruction and applies
 F-call to the actual result. The body branches on the captured Boolean,
 then sends the argument box back at the selected caller lifetime. -/

@@ -60,6 +60,38 @@ noncomputable def Continuations.interp (entries : Continuations Γ) (env : Env G
 def Continuations.subst (entries : Continuations Γ) (σ : Substitution Γ Δ) : Continuations Δ :=
   entries.map (·.subst σ)
 
+/-- Preserve ambient variables under one value binder. -/
+def Substitution.weakenVal : Substitution Γ (.val :: Γ) :=
+  fun {s} (i : Var Γ s) => Term.var s (.there i)
+
+def reindexCaptures (σ : Substitution Γ Δ) (captures : List (String × Val Γ)) :
+    List (String × Val Δ) :=
+  captures.map (fun (x, a) => (x, a.replace σ))
+
+/-- A named or anonymous result binder with a lexically captured tail.
+The freshness condition keeps the ambient capture table disjoint from
+the result binder. Inner binders retain the frozen shadowing behavior. -/
+structure LetTail (Γ : List VarSort) where
+  binder : Binder
+  body : Expr
+  captures : List (String × Val Γ)
+  fresh : ∀ x ∈ captures.map Prod.fst, x ∉ Binder.names [binder]
+  closed : body.Closed (Binder.names [binder] ++ captures.map Prod.fst)
+
+def LetTail.subst (tail : LetTail Γ) (σ : Substitution Γ Δ) : LetTail Δ :=
+  ⟨tail.binder, tail.body, reindexCaptures σ tail.captures,
+    by simpa only [reindexCaptures, List.map_map, Function.comp_def] using tail.fresh,
+    by simpa only [reindexCaptures, List.map_map, Function.comp_def] using tail.closed⟩
+
+def LetTail.boundCapture (binder : Binder) : List (String × Val (.val :: Γ)) :=
+  match binder with
+  | .anon => []
+  | .named x => [(x, .var .here)]
+
+private theorem LetTail.boundCapture_names (binder : Binder) :
+    (LetTail.boundCapture (Γ := Γ) binder).map Prod.fst = Binder.names [binder] := by
+  cases binder <;> rfl
+
 /-- Named CPS templates close over their sorted capture table. Raw jumps
 and calls use an ordered vector of sorted paths. -/
 inductive Code (Γ : List VarSort) where
@@ -67,9 +99,19 @@ inductive Code (Γ : List VarSort) where
       (closed : expr.Closed (captures.map Prod.fst))
   | jump {n : Nat} (target : Val Γ) (args : Vector (Path Γ) n)
   | call {n : Nat} (callee : Path Γ) (args : Vector (Path Γ) n) (ret : Val Γ)
+  | letIn (rhs : Code Γ) (tail : LetTail Γ)
+
+def LetTail.code (tail : LetTail Γ) : Code (.val :: Γ) :=
+  .template tail.body (LetTail.boundCapture tail.binder ++ reindexCaptures Substitution.weakenVal tail.captures) (by
+    simpa only [List.map_append, LetTail.boundCapture_names, reindexCaptures, List.map_map, Function.comp_def]
+      using tail.closed)
 
 def closeCaptures (env : Env GF Γ) (captures : List (String × Val Γ)) (expr : Expr) : Expr :=
   captures.foldr (fun (name, a) body => body.subst name (env.resolveVal a).toExpr) expr
+
+/-- Close ambient captures while leaving the runtime result binder open. -/
+def LetTail.interp (tail : LetTail Γ) (env : Env GF Γ) : Expr :=
+  closeCaptures env tail.captures tail.body
 
 def Code.interp (code : Code Γ) (env : Env GF Γ) : Expr :=
   match code with
@@ -77,14 +119,16 @@ def Code.interp (code : Code Γ) (env : Env GF Γ) : Expr :=
   | .jump target args => .app (env.resolveVal target).toExpr (args.toList.map (Path.interp env))
   | .call callee args ret => callPaths (callee.interp env) (args.toList.map (Path.interp env))
       (env.resolveVal ret)
+  | .letIn rhs tail => .letIn tail.binder (rhs.interp env) (tail.interp env)
 
 def Code.subst (code : Code Γ) (σ : Substitution Γ Δ) : Code Δ :=
   match code with
   | .template expr captures closed =>
-    .template expr (captures.map (fun (name, a) => (name, a.replace σ))) (by
-      simpa only [List.map_map, Function.comp_def] using closed)
+    .template expr (reindexCaptures σ captures) (by
+      simpa only [reindexCaptures, List.map_map, Function.comp_def] using closed)
   | .jump target args => .jump (target.replace σ) (args.map (Path.subst σ))
   | .call callee args ret => .call (callee.subst σ) (args.map (Path.subst σ)) (ret.replace σ)
+  | .letIn rhs tail => .letIn (rhs.subst σ) (tail.subst σ)
 
 structure BodyJudgment (Γ : List VarSort) where
   external : Edges Γ
@@ -124,6 +168,18 @@ def InstructionJudgment.Valid (j : InstructionJudgment Γ) (GF : BundledGFunctor
 def InstructionJudgment.subst (j : InstructionJudgment Γ) (σ : Substitution Γ Δ) : InstructionJudgment Δ :=
   ⟨j.external.replace σ, j.localLifetimes.replace σ, j.input.subst σ, j.code.subst σ,
     j.output.subst (σ.lift .val)⟩
+
+/-- The instruction's output sees the result slot. The ambient
+lifetimes, continuations and residual resources are weakened into it. -/
+def LetTail.judgment (tail : LetTail Γ) (instr : InstructionJudgment Γ)
+    (C : Continuations Γ) (frame : Resources Γ) : BodyJudgment (.val :: Γ) :=
+  let σ : Substitution Γ (.val :: Γ) := Substitution.weakenVal
+  ⟨instr.external.replace σ, instr.localLifetimes.replace σ, C.subst σ,
+    instr.output ++ frame.subst σ, tail.code⟩
+
+def InstructionJudgment.letBody (instr : InstructionJudgment Γ) (tail : LetTail Γ)
+    (C : Continuations Γ) (input : Resources Γ) : BodyJudgment Γ :=
+  ⟨instr.external, instr.localLifetimes, C, input, .letIn instr.code tail⟩
 
 /-- The bound environment of the body in frozen function ownership.
 The fresh-call slot precedes the selected lifetimes. The return target is

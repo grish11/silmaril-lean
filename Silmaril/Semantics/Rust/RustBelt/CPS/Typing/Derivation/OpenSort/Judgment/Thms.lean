@@ -26,6 +26,14 @@ theorem Env.resolveVal_subst (env : Env GF Δ) (a : Val Γ) (σ : Substitution �
     env.resolveVal (a.replace σ) = (σ.environment env).resolveVal a :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.resolve_val_subst a σ env
 
+theorem Substitution.environment_weakenVal (env : Env GF Γ) (result : Value) :
+    Substitution.environment Substitution.weakenVal (env.extend (s := .val) result) = env :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.environment_weaken_val env result
+
+theorem Resources.interp_append (left right : Resources Γ) (env : Env GF Γ) :
+    (left ++ right).interp env = left.interp env ++ right.interp env :=
+  List.map_append
+
 theorem Resources.interp_subst (entries : Resources Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
     (entries.subst σ).interp env = entries.interp (σ.environment env) :=
   resources_interp_subst entries σ env
@@ -46,6 +54,20 @@ theorem closeCaptures_closed (env : Env GF Γ) (captures : List (String × Val �
     (expr : Expr) (scope : List String) (closed : expr.Closed (captures.map Prod.fst ++ scope)) :
     (closeCaptures env captures expr).Closed scope :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.captures_closed env captures expr scope closed
+
+theorem closeCaptures_append (env : Env GF Γ) (first last : List (String × Val Γ)) (body : Expr) :
+    closeCaptures env (first ++ last) body = closeCaptures env first (closeCaptures env last body) :=
+  List.foldr_append
+
+theorem closeCaptures_reindex (σ : Substitution Γ Δ) (env : Env GF Δ)
+    (captures : List (String × Val Γ)) (body : Expr) :
+    closeCaptures env (reindexCaptures σ captures) body =
+      closeCaptures (σ.environment env) captures body :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.captures_subst env σ captures body
+
+theorem LetTail.interp_closed (tail : LetTail Γ) (env : Env GF Γ) :
+    (tail.interp env).Closed (Binder.names [tail.binder]) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.let_tail_closed tail env
 
 theorem Code.closed (code : Code Γ) (env : Env GF Γ) : (code.interp env).Closed [] :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.code_closed code env

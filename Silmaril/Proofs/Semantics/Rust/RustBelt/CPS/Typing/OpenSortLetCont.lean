@@ -26,12 +26,6 @@ private theorem environment_ext {a b : Env GF Γ}
   cases b
   exact congrArg (Env.mk (GF := GF) (Γ := Γ)) (funext fun s => funext (agree s))
 
-private theorem weakenVal_env (env : Env GF Γ) (v : Value) :
-    Substitution.environment Substitution.weakenVal (env.extend (s := .val) v) = env := by
-  apply environment_ext
-  intro s i
-  cases s <;> rfl
-
 private theorem lookup_weakenVals {s : VarSort} (i : Var Γ s) (env : Env GF Γ)
     (args : Vector Value n) : (env.extendVals args).lookup (i.weakenVals n) = env.lookup i := by
   induction n with
@@ -44,21 +38,6 @@ private theorem rec_ambient_env (b : LetCont Γ) (env : Env GF Γ)
   apply environment_ext
   intro s i
   cases s <;> exact lookup_weakenVals i env args
-
-private theorem reindex_captures (σ : Substitution Γ Δ) (env : Env GF Δ)
-    (captures : List (String × Val Γ)) (expr : Expr) :
-    closeCaptures env (reindexCaptures σ captures) expr =
-      closeCaptures (σ.environment env) captures expr := by
-  induction captures with
-  | nil => rfl
-  | cons capture rest ih =>
-    rcases capture with ⟨x, a⟩
-    simp only [reindexCaptures, List.map_cons, closeCaptures, List.foldr_cons, Env.resolveVal_subst]
-    exact congrArg (fun body : Expr => body.subst x ((σ.environment env).resolveVal a).toExpr) ih
-
-private theorem close_append (env : Env GF Γ) (first last : List (String × Val Γ)) (expr : Expr) :
-    closeCaptures env (first ++ last) expr = closeCaptures env first (closeCaptures env last expr) :=
-  List.foldr_append
 
 private theorem args_list (args : Vector Value (n + 1)) :
     args.toList = args.head :: args.tail.toList := by
@@ -78,9 +57,9 @@ private theorem close_bound_cons (b : Binder) (bs : List Binder) (env : Env GF �
     (args : Vector Value bs.length) (k : Value) (expr : Expr) :
     closeCaptures ((env.extendVals args).extend (s := .val) k) (boundCaptures Γ (b :: bs)) expr =
       Expr.substBinder b k.toExpr (closeCaptures (env.extendVals args) (boundCaptures Γ bs) expr) := by
-  have weaken := reindex_captures Substitution.weakenVal ((env.extendVals args).extend (s := .val) k)
+  have weaken := closeCaptures_reindex Substitution.weakenVal ((env.extendVals args).extend (s := .val) k)
     (boundCaptures Γ bs) expr
-  rw [weakenVal_env] at weaken
+  rw [Substitution.environment_weakenVal] at weaken
   cases b with
   | anon => exact weaken
   | named x => exact congrArg (fun body : Expr => body.subst x k.toExpr) weaken
@@ -130,9 +109,9 @@ private theorem enclosing_code (b : LetCont Γ) (contract : LetCont.Contract Γ 
       Expr.substBinder b.name k.toExpr (closeCaptures env b.captures b.enclosingBody) := by
   change closeCaptures (env.extend (s := .val) k) b.enclosingCaptures b.enclosingBody = _
   unfold LetCont.enclosingCaptures
-  rw [close_append]
-  have ambient := reindex_captures Substitution.weakenVal (env.extend (s := .val) k) b.captures b.enclosingBody
-  rw [weakenVal_env] at ambient
+  rw [closeCaptures_append]
+  have ambient := closeCaptures_reindex Substitution.weakenVal (env.extend (s := .val) k) b.captures b.enclosingBody
+  rw [Substitution.environment_weakenVal] at ambient
   rw [ambient]
   cases b.name <;> rfl
 
@@ -143,8 +122,8 @@ private theorem recursive_code (b : LetCont Γ) (contract : LetCont.Contract Γ 
       continuationBody b.name (paramsVector b) (closeCaptures env b.captures b.recursiveBody) k args := by
   change closeCaptures ((env.extendVals args).extend (s := .val) k) b.recCaptures b.recursiveBody = _
   unfold LetCont.recCaptures
-  rw [close_append]
-  have ambient := reindex_captures b.recAmbient ((env.extendVals args).extend (s := .val) k) b.captures b.recursiveBody
+  rw [closeCaptures_append]
+  have ambient := closeCaptures_reindex b.recAmbient ((env.extendVals args).extend (s := .val) k) b.captures b.recursiveBody
   rw [rec_ambient_env b env args k] at ambient
   rw [ambient, close_bound_cons]
   unfold continuationBody
@@ -197,13 +176,13 @@ theorem letcont_valid (b : LetCont Γ) (contract : LetCont.Contract Γ b.params.
     rw [← enclosing_code b contract E L C T env k]
     simpa only [BodyJudgment.at, LetCont.enclosingJudgment, Edges.interp_subst, LocalLifetimes.interp_subst,
       continuations_cons, bound_contract, resolve_self,
-      Continuations.interp_subst, Resources.interp_subst, weakenVal_env] using main
+      Continuations.interp_subst, Resources.interp_subst, Substitution.environment_weakenVal] using main
   · iintro !> %k %args
     have loop := recursive ((env.extendVals args).extend (s := .val) k)
     change ⊢ typedBody _ _ _ _ (continuationBody b.name (paramsVector b) cont k args)
     rw [← recursive_code b contract E C env k args]
     simpa only [BodyJudgment.at, LetCont.recursiveJudgment, Edges.interp_subst, LocalLifetimes.interp_subst,
       continuations_cons, bound_contract, resolve_self,
-      Continuations.interp_subst, Resources.interp_subst, weakenVal_env, rec_ambient_env b env args k] using loop
+      Continuations.interp_subst, Resources.interp_subst, Substitution.environment_weakenVal, rec_ambient_env b env args k] using loop
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort
