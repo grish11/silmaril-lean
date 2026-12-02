@@ -345,6 +345,22 @@ identity used by this pin. Line 9 delivers the stock zero-argument
 `get` TypeError to the helper. The four fixed profiles stop at missing
 `___assertIs` before the first read.
 
+A checked list or tuple subscript can stand alone or bind a result at
+module entry or in a checked protected suite. It prepares the exact flat
+receiver before the key. The index uses the common signed offset rule for
+integer and Boolean keys. Negative indices count from the end, and a
+64-bit index overflow or out-of-range access raises the corresponding
+stock `IndexError` with its message. The stock scalar key checks distinguish
+`TypeError`. Ordinary and Finite project both completion and the reached heap.
+
+The unchanged `testlists3.py`, `testlists4.py`, and `testtuples10.py`
+complete with an explicit stock `IndexError` binding in either supplemental
+placement. The fixed namespace leaves that name unbound. Its runs reach
+handler lookup and retain earlier allocation. The profile covers flat
+displays and witnessed list/tuple values. Slices, arbitrary `__index__`
+dispatch, and list mutation are outside this slice. Run the differential with
+`python3.13 -I scripts/check-python-sequence-index.py --upstream /path/to/pinned/rigorous`.
+
 A single indexed module assignment prepares the right-hand expression,
 receiver and key once, in that order. A single indexed deletion prepares
 the receiver and key. The reached operands go to the existing ordinary and

@@ -423,6 +423,7 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     | ok inputs reached =>
       obtain ⟨saved, values⟩ := inputs
       exact invokePrepared_project reached saved values
+  | sequenceIndex left right ihLeft ihRight
   | binaryInt op left right ihLeft ihRight
   | dictionaryMembership op left right ihLeft ihRight =>
     simp only [Operand.prepareIn, Operand.evalWith, bind, EStateM.bind] at ihLeft ihRight ⊢

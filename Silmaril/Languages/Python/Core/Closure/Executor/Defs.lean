@@ -48,6 +48,7 @@ inductive Operand (layout : Layout) where
   | readGlobal (name : String)
   | intDivMod (op : IntDivModOp) (numerator divisor : Int)
   | dictionaryGet (test : Core.Module.Dictionary.Get)
+  | sequenceIndex (receiver index : Operand layout)
   | dictionaryMembership (negated : Bool) (key receiver : Operand layout)
   | stockNot (operand : Operand layout)
   | readStockClass (receiver : NameRead layout)
@@ -782,6 +783,29 @@ def evalPreparedCall {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .ok (saved, values) reached => invokePrepared ops reached saved values
   | .error failure reached => .error failure reached
 
+/-- The stock list and tuple subscript slots consume a signed 64-bit CPython
+index-sized integer. Live descriptors must have their existing heap witness. -/
+def readSequenceIndex (heap : Heap) (receiver index : Value) : Except Failure Value := do
+  let some (kind, values) := (match receiver with
+    | .flatList object => (heap.flatListContents? object).map ("list", ·)
+    | _ => (heap.flatTupleContents? receiver).map ("tuple", ·)) | throw .unsupportedPreparedCall
+  let failure message := Failure.defined (.raisedInstance (.message .indexError (Core.Text.ofString message)))
+  let position ← match index.asInt? with
+    | some value => pure value
+    | none =>
+      let name := match index with
+        | .none => some "NoneType"
+        | .text _ => some "str"
+        | .float64 _ => some "float"
+        | _ => none
+      match name with
+      | some name => throw (.defined (Class.typeError s!"{kind} indices must be integers or slices, not {name}"))
+      | none => throw .unsupportedPreparedCall
+  if position < -(2 ^ 63 : Int) || position ≥ (2 ^ 63 : Int) then
+    throw (failure "cannot fit 'int' into an index-sized integer")
+  let some value := Core.Module.sequenceItem? values position | throw (failure s!"{kind} index out of range")
+  return Value.ofTupleElement value
+
 def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout) :
     Operand layout → EStateM Failure H Value
   | .preparedCall callee arguments => evalPreparedCall ops globals frame callee arguments
@@ -789,6 +813,10 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     let lhs ← left.evalWith ops globals frame
     let rhs ← right.evalWith ops globals frame
     fun heap => withHeap heap (Value.binaryInt op lhs rhs)
+  | .sequenceIndex receiver index => do
+    let target ← receiver.evalWith ops globals frame
+    let key ← index.evalWith ops globals frame
+    readHeap ops (fun heap => readSequenceIndex heap target key)
   | .dictionaryMembership negated key receiver => do
     let needle ← key.evalWith ops globals frame
     let object ← receiver.evalWith ops globals frame
@@ -1218,6 +1246,13 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | updateSequence (heap : Heap) (value : Core.Module.Dictionary.UpdateSequence (TupleItem layout)) :
       EvaluatesIn globals frame heap (.updateSequence value)
         (withHeap heap (evalUpdateSequenceIn globals heap frame value))
+  | sequenceIndex (heap : Heap) (receiver index : Operand layout) :
+      EvaluatesIn globals frame heap (.sequenceIndex receiver index)
+        ((do
+          let target ← receiver.evalWith Preparation.ordinary globals frame
+          let key ← index.evalWith Preparation.ordinary globals frame
+          readHeap Preparation.ordinary (fun reached => readSequenceIndex reached target key) :
+            EStateM Failure Heap Value) heap)
   | setAlgebra (heap : Heap) (op : Core.Module.StockSet.Algebra) (left right : NameRead layout) :
       EvaluatesIn globals frame heap (.setAlgebra op left right)
         (applyStockSet .ordinary heap (evalSetAlgebraIn globals heap frame op left right))

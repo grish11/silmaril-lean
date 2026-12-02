@@ -247,6 +247,7 @@ def exceptionTypeName : ExceptionClass → String
   | .assertionError => "AssertionError"
   | .attributeError => "AttributeError"
   | .keyError => "KeyError"
+  | .indexError => "IndexError"
   | .nameError => "NameError"
   | .unboundLocalError => "UnboundLocalError"
   | .typeError => "TypeError"
