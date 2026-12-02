@@ -155,6 +155,48 @@ loop:
   faster than #6961.
 * **Byte lists** cost about 30 ms to convert, more than the hash.
 
+## Split one `Packed8192` into two sectors, and concatenate (proved)
+
+**Canonical bridge.** This reuses `main`'s `Packed8192.toSectors` and `Packed8192.ofSectors`
+from the `PackedNat` topic:
+* the low sector is `val &&& mask 4096`;
+* the high sector is `val >>> 4096`, with no mask;
+* concatenation is `lo ||| hi <<< 4096`.
+
+Their inverse, zero and byte-order laws are proved there.
+
+**Entry point and theorems** (all inputs):
+* `compress1024Split root chunk c` is `compress1024Sectors` on `c.toSectors`.
+* `compress1024Split_eq`: it equals `compress1024Packed`.
+* `compress1024Packed_ofSectors`: the concatenated chunk hashes like its two sectors.
+* `toListLE_eq_toSectors`: the bytes of `c` are the low sector's 512 bytes, then the high
+  sector's (from `PackedNat.toListLE_join`).
+* `compress1024Split_spec`: the full-chunk spec on those bytes.
+* Kernel tests: the official digest through the split; split, then concatenate, is the identity.
+
+**Measurement.** `bench1024.py` at `0380058a14`, two runs
+([`results-split-a-2026-12-02.tsv`](results-split-a-2026-12-02.tsv),
+[`results-split-b-2026-12-02.tsv`](results-split-b-2026-12-02.tsv)), pinned to cores 0–3. Each is
+4 interleaved repetitions × 10 checks × the same 6 cases. Figures are medians over cases and
+repetitions, in ms:
+
+| Input | Run a | Run b |
+|---|---:|---:|
+| #6961 `chunkOutputNat` | 22.21 | 21.33 |
+| one `Packed8192`, direct shifts (`compress1024Packed`) | 11.02 | 10.56 |
+| one `Packed8192`, split to sectors (`compress1024Split`) | 10.89 | 10.54 |
+| two sectors (`Blake3Page` constant) | 10.61 | 10.50 |
+| one `Nat` (`compress1024`) | 10.82 | 10.56 |
+| `Packed8192` built from two sectors (`ofSectors`) | 10.98 | 10.80 |
+| `Packed8192` built from a page (`Blake3Page.toPacked`) | 10.84 | 10.87 |
+
+**Reading.**
+* Splitting costs one mask and one shift, about 3 µs. Split-based and direct extraction are
+  within noise of each other, as are all the already-packed inputs, at about 2.0× over #6961.
+* Concatenating two sectors inside the check adds about 0.2–0.3 ms.
+* Either representation can be converted to the other at the chunk boundary for well under 3% of
+  one compression.
+
 ## Three typed inputs side by side: `Sector`s, `O256` words, `CacheLine`s (proved)
 
 **The `CacheLine` type.** `Silmaril.CacheLine` (`Silmaril/Prelude/CacheLine`, its own commit) is
