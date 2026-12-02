@@ -31,6 +31,7 @@ lake build --wfail +Silmaril.Languages.Starlark.Frontend.Checks \
   +Silmaril.Languages.Starlark.Frontend.Module.ListSearchChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.StringAffixChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.StringSearchChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.StringCharacterChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.StringIsSpaceChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.StringJoinChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.StringPartitionChecks \

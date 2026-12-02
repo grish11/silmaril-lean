@@ -1,6 +1,6 @@
 module
 
-public import Init.Data.String.TakeDrop
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringCharacter.Scan.Defs
 
 @[expose] public section
 
@@ -19,6 +19,6 @@ instance (c : Char) : Decidable (IsSplitSpace c) := by
 /-- Classify the UTF-8 scalars in order, stopping at the first nonspace.
 An empty string has no whitespace to report. -/
 def stringIsSpace (text : String) : Bool :=
-  !text.isEmpty && text.all IsSplitSpace
+  scanStringScalars (fun c => decide (IsSplitSpace c)) text
 
 end Silmaril.Languages.Starlark.Functions.Builtins

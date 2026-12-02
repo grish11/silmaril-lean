@@ -11,6 +11,7 @@ import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListIndexMutation
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListSearch
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringAffix
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringCharacter
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringJoin
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringPartition
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringRemoveAffix
@@ -240,6 +241,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
     exact (stringSplits_iff_stringSplitAt ..).mp ran
   | stringJoin ran => exact (stringJoins_iff_stringJoinAt ..).mp ran
   | stringIsSpace ran => exact (stringSpaceTests_iff_stringIsSpace ..).mp ran
+  | stringCharacter ran => exact (stringCharacterTests_iff_stringHasCharacterClass ..).mp ran
   | stringSplitLinesDefault ran | stringSplitLinesKeepEnds ran =>
     exact (stringSplitLines_iff_stringSplitLinesAt ..).mp ran
   | stringStripDefault ran | stringStripCutset ran => exact (stringStrips_iff_stringStripAt ..).mp ran
@@ -285,6 +287,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | stringSplitLines => exact .stringSplitLinesDefault ((stringSplitLines_iff_stringSplitLinesAt ..).mpr rfl)
       | stringStrip => exact .stringStripDefault ((stringStrips_iff_stringStripAt ..).mpr rfl)
       | stringIsSpace => exact .stringIsSpace ((stringSpaceTests_iff_stringIsSpace ..).mpr rfl)
+      | stringCharacter => exact .stringCharacter ((stringCharacterTests_iff_stringHasCharacterClass ..).mpr rfl)
       | _ => exact .missing (by simp [minArity])
     | cons value tail =>
       cases tail with
@@ -395,7 +398,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | stringStrip => exact .stringStripCutset ((stringStrips_iff_stringStripAt ..).mpr rfl)
         | stringRemoveAffix =>
           exact .stringRemoveAffix ((stringAffixRemovals_iff_stringRemoveAffixAt ..).mpr rfl)
-        | listClear | dictClear | dictPopItem | dictSnapshot | stringIsSpace => exact .unaryExtra rfl
+        | listClear | dictClear | dictPopItem | dictSnapshot | stringIsSpace | stringCharacter => exact .unaryExtra rfl
         | dictGet => exact .dictGet ((dictGets_iff_getAt ..).mpr rfl)
         | dictPop => exact .dictPop ((dictPops_iff_popAt ..).mpr rfl)
         | dictSetDefault => exact .dictSetDefault ((dictSetDefaults_iff_setDefaultAt ..).mpr rfl)

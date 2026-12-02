@@ -758,15 +758,41 @@ agreement covers invalid calls, reached argument effects and
 earlier operand failures.
 [Proof header](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [UTF-8 source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringIsSpaceChecks.lean) · [Pinned isspace spec][spec-string-isspace] · [Pinned Go character predicates][go-string-character-predicates] · [Go 1.25.14 whitespace][go-split-space]
 
-The related `isalpha`, `isdigit` and `isalnum` methods need exact pinned
-Unicode Letter and Decimal Digit tables, including Go's letter-or-digit
-union for `isalnum`. The casing predicates `islower`, `isupper` and
-`istitle` need pinned simple case/fold tables and Go's cased-rune and
-word-transition rules. `lower`, `upper`, `capitalize` and `title`
-need the corresponding mappings and byte-size rules. `elems` needs a
-byte-preserving iterable representation, including byte fragments of
-multibyte characters. `format` needs checked field parsing, argument
-selection and bounded rendering.
+## Bound string isalpha, isdigit and isalnum
+
+These zero-argument methods share the checked scalar scan used by
+`isspace`. Empty strings return False. A nonempty input passes when
+every Unicode scalar satisfies the selected class. Direct and saved
+calls use the existing operand evaluation and spreads. Dispatch rejects
+keywords before checking positional arity. No heap cell is allocated
+by the predicate.
+
+The written spec names Unicode letters and digits. Pinned Go supplies
+the exact classes with `unicode.IsLetter` and `unicode.IsDigit` from
+Go 1.25.14, Unicode 15.0.0. `isalpha` uses Letter (L), `isdigit` uses
+Decimal Digit (Nd), and `isalnum` uses their union. Superscripts, Roman
+numerals and vulgar fractions fall outside that union. CPython accepts
+the tested superscript for digit and alphanumeric checks and the tested
+Roman numeral and vulgar fraction for alphanumeric checks. Its newer
+Unicode 15.1.0 Letter data also accepts U+2EBF0 in the fixture.
+
+The generated balanced interval trees have kernel-checked bounds and
+ordering. The classifier theorem equates tree search with interval
+membership. The independent scalar rules stop at the first rejected
+scalar and agree with the executable on the Boolean and full dispatch
+state. Invocation and source agreement cover invalid arguments and
+reached operand effects. Exhaustive differential verification exercises
+the classifiers and all three pinned Go methods on each Unicode scalar
+singleton. Valid UTF-8 is the checked carrier. Bound callable identity
+and dictionary keys remain outside this slice.
+[Proof header](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [UTF-8 source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringCharacterChecks.lean) · [Table provenance and reproduction](../../scripts/starlark/unicode/README.md) · [Pinned isalpha spec][spec-string-isalpha] · [Pinned isdigit spec][spec-string-isdigit] · [Pinned isalnum spec][spec-string-isalnum] · [Pinned Go character predicates][go-string-character-predicates]
+
+The next stock family is `islower`, `isupper` and `istitle`. It needs
+pinned simple case and fold tables and Go's cased-rune and title-transition
+rules. `lower`, `upper`, `capitalize` and `title` need the corresponding
+mappings and byte-size rules. `elems` needs a byte-preserving iterable
+representation. `format` needs checked field parsing, argument selection
+and bounded rendering.
 
 ## Bound dictionary get and clear
 
@@ -1090,6 +1116,9 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [go-string-split]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2061-L2165
 [go-split-space]: https://github.com/golang/go/blob/go1.25.14/src/unicode/tables.go#L8570-L8581
 
+[spec-string-isalpha]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7isalpha
+[spec-string-isdigit]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7isdigit
+[spec-string-isalnum]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7isalnum
 [spec-string-isspace]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7isspace
 [spec-string-join]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7join
 [spec-string-splitlines]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7splitlines

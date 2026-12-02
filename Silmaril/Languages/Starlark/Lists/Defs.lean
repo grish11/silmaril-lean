@@ -79,6 +79,15 @@ def StringStrip.name : StringStrip → String
   | .left => "lstrip"
   | .right => "rstrip"
 
+inductive StringCharacterClass where
+  | alpha | digit | alnum
+  deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
+
+def StringCharacterClass.name : StringCharacterClass → String
+  | .alpha => "isalpha"
+  | .digit => "isdigit"
+  | .alnum => "isalnum"
+
 /-- Built-in callables supported by the resolved shared-store profile. Only
 receiver-free entries can be resolved as universal names. -/
 inductive Builtin where
@@ -104,6 +113,7 @@ inductive Builtin where
   | stringReplace (receiver : String)
   | stringJoin (receiver : String)
   | stringIsSpace (receiver : String)
+  | stringCharacter (kind : StringCharacterClass) (receiver : String)
   | stringSplit (kind : StringSplit) (receiver : String)
   | stringSplitLines (receiver : String)
   | stringStrip (kind : StringStrip) (receiver : String)
@@ -138,6 +148,7 @@ def Builtin.name : Builtin → String
   | .stringReplace _ => "replace"
   | .stringJoin _ => "join"
   | .stringIsSpace _ => "isspace"
+  | .stringCharacter kind _ => kind.name
   | .stringSplit kind _ => kind.name
   | .stringSplitLines _ => "splitlines"
   | .stringStrip kind _ => kind.name
@@ -482,7 +493,7 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
   | .builtin (.stringAffix _ _) | .builtin (.stringRemoveAffix _ _)
   | .builtin (.stringSearch _ _) | .builtin (.stringPartition _ _) | .builtin (.stringReplace _)
   | .builtin (.stringSplit _ _) | .builtin (.stringSplitLines _) | .builtin (.stringStrip _ _)
-  | .builtin (.stringJoin _) | .builtin (.stringIsSpace _) =>
+  | .builtin (.stringJoin _) | .builtin (.stringIsSpace _) | .builtin (.stringCharacter _ _) =>
     .error (.unhashableKey value)
   | .builtin id => .ok [.builtin id]
   | .string text => .ok [.string text]
@@ -575,6 +586,7 @@ inductive Attribute where
   | partition (kind : StringPartition)
   | split (kind : StringSplit)
   | strip (kind : StringStrip)
+  | character (kind : StringCharacterClass)
   | find | rfind | rindex | count | replace | splitlines | join | isspace
   deriving DecidableEq, Repr
 
@@ -606,6 +618,7 @@ def Attribute.bind : Attribute → Value → Option Builtin
   | .splitlines, .string text => some (.stringSplitLines text)
   | .join, .string text => some (.stringJoin text)
   | .isspace, .string text => some (.stringIsSpace text)
+  | .character kind, .string text => some (.stringCharacter kind text)
   | .strip kind, .string text => some (.stringStrip kind text)
   | _, _ => none
 
@@ -634,6 +647,7 @@ def Attribute.name : Attribute → String
   | .splitlines => "splitlines"
   | .join => "join"
   | .isspace => "isspace"
+  | .character kind => kind.name
   | .strip kind => kind.name
 
 def Attribute.resolve (name : String) : Option Attribute :=
@@ -642,7 +656,8 @@ def Attribute.resolve (name : String) : Option Attribute :=
      .snapshot .keys, .snapshot .values, .snapshot .items, .affix .prefix, .affix .suffix,
      .find, .rfind, .rindex, .count, .partition .first, .partition .last,
      .removeAffix .prefix, .removeAffix .suffix, .replace, .split .left, .split .right,
-     .strip .both, .strip .left, .strip .right, .splitlines, .join, .isspace]
+     .strip .both, .strip .left, .strip .right, .splitlines, .join, .isspace,
+     .character .alpha, .character .digit, .character .alnum]
   selectors.find? (fun selector => selector.name == name)
 
 /-- Bind a receiver by address. The cell's contents and mutation guards are

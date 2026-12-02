@@ -9,6 +9,7 @@ import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListSearch
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringAffix
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch.Count
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringCharacter
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringJoin
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringPartition
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringRemoveAffix
@@ -218,6 +219,17 @@ theorem stringJoinAt_finishState (separator : String) (source : Lists.Value) (st
 theorem stringSpaceTests_iff_stringIsSpace (state : State) (text : String) (out : Outcome Lists.Value) :
     StringSpaceTests state text out ↔ .ok (boolValue (stringIsSpace text)) state = out :=
   Proofs.Languages.Starlark.Functions.Builtins.stringSpaceTests_iff_stringIsSpace state text out
+
+/-- The scalar classifier agrees with membership in the pinned ranges. -/
+theorem scalarHasCharacterClass_iff (kind : StringCharacterClass) (c : Char) :
+    scalarHasCharacterClass kind c = true ↔ HasCharacterClass kind c :=
+  Proofs.Languages.Starlark.Functions.Builtins.scalarHasCharacterClass_iff kind c
+
+/-- The ordered classification rules determine the Boolean and the complete dispatch state. -/
+theorem stringCharacterTests_iff_stringHasCharacterClass (kind : StringCharacterClass)
+    (state : State) (text : String) (out : Outcome Lists.Value) :
+    StringCharacterTests kind state text out ↔ .ok (boolValue (stringHasCharacterClass kind text)) state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.stringCharacterTests_iff_stringHasCharacterClass kind state text out
 
 /-- Line splitting agrees on exact UTF-8 fields, errors and the reached store. -/
 theorem stringSplitLines_iff_stringSplitLinesAt (state : State) (text : String)

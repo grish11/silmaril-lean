@@ -660,6 +660,15 @@ scalar order. The reached argument effects are preserved even when an
 unexpected argument or an earlier operand failure prevents dispatch.
 [Predicate rules and reference differences](starlark-builtins.md#bound-string-isspace)
 
+### Bound string isalpha, isdigit and isalnum
+
+Direct and saved `.isalpha`, `.isdigit` and `.isalnum` accept an empty
+actual argument list. The nonempty scalar scan uses pinned Go Unicode
+15.0.0 Letter, Decimal Digit, and their union. Successful dispatch has
+no store effect. The checked caller retains reached argument effects on
+keyword, arity and earlier operand failures.
+[Class definitions, proof and reference differences](starlark-builtins.md#bound-string-isalpha-isdigit-and-isalnum)
+
 ### Bound dictionary get and clear
 
 Ordinary postfix expressions admit `.get` and `.clear` on dictionary
