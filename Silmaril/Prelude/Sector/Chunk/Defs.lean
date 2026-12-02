@@ -22,8 +22,8 @@ namespace Silmaril
 /-- The 1024 input bytes of one BLAKE3 chunk: `Blake3Page` under its chunk name. -/
 abbrev Blake3Chunk := Blake3Page
 
-/-- The chunk with little-endian bytes `bs`, for `bs` of 1024 bytes (`Blake3Chunk.toListLE_ofListLE`);
-other lengths are truncated or zero-extended through the number. -/
+/-- The chunk with little-endian bytes `bs`, for `bs` of 1024 bytes
+(`Blake3Chunk.toListLE_ofListLE`); other lengths are truncated or zero-extended through the number. -/
 def Blake3Chunk.ofListLE (bs : List UInt8) : Blake3Chunk := Blake3Page.ofNatWrap (KBytes.leVal bs)
 
 end Silmaril

@@ -46,7 +46,8 @@ theorem toListLE_setByte (p : P) (i : Fin 4096) (b : UInt8) :
 
 theorem getByte_zero (i : Fin 4096) : getByte (zero : P) i = 0 := by
   have := getElem?_toListLE (zero : P) i
-  rw [toListLE_zero, List.getElem?_replicate, ite_eq_left_iff.mpr (fun h => absurd i.isLt h)] at this
+  rw [toListLE_zero, List.getElem?_replicate,
+    ite_eq_left_iff.mpr (fun h => absurd i.isLt h)] at this
   exact (Option.some.inj this).symm
 
 theorem toListLE_convert {Q : Type} [StoragePage Q] [LawfulStoragePage Q] (p : P) :
@@ -67,7 +68,8 @@ theorem ofList?_eq_some {bs : List UInt8} {p : P} (h : ofList? bs = some p) :
   · cases h
 
 omit [LawfulStoragePage P] in
-theorem ofList?_eq_none_iff (bs : List UInt8) : ofList? (P := P) bs = none ↔ bs.length ≠ 4096 := by
+theorem ofList?_eq_none_iff (bs : List UInt8) :
+    ofList? (P := P) bs = none ↔ bs.length ≠ 4096 := by
   unfold ofList?
   split <;> simp_all
 
@@ -76,7 +78,8 @@ theorem toListLE_ofChunks (c : Fin 4 → Blake3Chunk) :
       (c 0).toListLE ++ (c 1).toListLE ++ (c 2).toListLE ++ (c 3).toListLE :=
   toListLE_ofListLE _ (by simp [Blake3Page.length_toListLE])
 
-theorem chunk_ofChunks (c : Fin 4 → Blake3Chunk) (q : Fin 4) : chunk (ofChunks c : P) q = c q := by
+theorem chunk_ofChunks (c : Fin 4 → Blake3Chunk) (q : Fin 4) :
+    chunk (ofChunks c : P) q = c q := by
   apply Blake3Chunk.toListLE_injective
   rw [toListLE_chunk, toListLE_ofChunks]
   have l0 := Blake3Page.length_toListLE (c 0)
@@ -98,7 +101,8 @@ theorem chunk_ofChunks (c : Fin 4 → Blake3Chunk) (q : Fin 4) : chunk (ofChunks
 theorem getByte_chunk (p : P) (q : Fin 4) (r : Fin 1024) :
     (chunk p q).getByte r = getByte p ⟨1024 * q.val + r.val, by omega⟩ := by
   have h := Blake3Chunk.getElem?_toListLE (chunk p q) r
-  rw [toListLE_chunk, List.getElem?_take, ite_eq_left_iff.mpr (fun h => absurd r.isLt h), List.getElem?_drop,
+  rw [toListLE_chunk, List.getElem?_take, ite_eq_left_iff.mpr (fun h => absurd r.isLt h),
+    List.getElem?_drop,
     getElem?_toListLE p ⟨1024 * q.val + r.val, by omega⟩] at h
   exact (Option.some.inj h).symm
 
