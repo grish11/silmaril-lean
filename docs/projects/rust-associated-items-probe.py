@@ -107,6 +107,17 @@ CASES = [
     ("malformed rooted target", "trait Tr {} impl crate::Tr for {}", "000", "expected type"),
     ("malformed rooted where", "struct S; impl crate::S where S {}", "000", "found `{`"),
     ("pre-existing angle arguments", "struct S<T>(T); impl crate::S<u8> {}", "111", None),
+    ("mixed reference impl body", "macro_rules! m { () => {} } trait Tr { type A; fn f(); const N: u8; } "
+        "struct S; impl Tr for &S { type A = u8; fn f() {} m!{} const N: u8 = 1; }", "111", None),
+    *[(f"stable reference self {target}", "trait Tr { type A; fn f(); } struct S; "
+        f"impl Tr for {target} {{ type A = u8; fn f() {{}} }}", "111", None)
+        for target in ("&mut S", "&'static S", "&'static mut S", "&&S", "&'static mut &crate::S", "&'_ S")],
+    ("unresolved written lifetime", "trait Tr {} struct S; impl Tr for &'a S {}", "100", "E0261"),
+    ("generic header reference excluded", "trait Tr {} struct S; impl<'a> Tr for &'a S {}", "111", None),
+    ("compound pointee outside selected slice", "trait Tr {} struct S; impl Tr for &[S] {}", "111", None),
+    ("angle pointee outside selected slice", "trait Tr {} struct S<T>(T); impl Tr for &S<u8> {}", "111", None),
+    ("malformed reference target", "trait Tr {} impl Tr for & {}", "000", "expected type"),
+    ("malformed where after reference target", "trait Tr {} struct S; impl Tr for &S where S {}", "000", "found `{`"),
 ]
 
 
@@ -225,6 +236,29 @@ pub fn check_rooted_impl(input: TokenStream) -> TokenStream {
     assert!(matches!(im.items.as_slice(), [syn::ImplItem::Type(_)]));
     TokenStream::new()
 }
+
+#[proc_macro]
+pub fn check_reference_impl(input: TokenStream) -> TokenStream {
+    let ts: Vec<_> = input.clone().into_iter().collect();
+    for (index, spelling) in [(3, "&"), (4, "'static"), (5, "'static"), (6, "mut"), (7, "&"), (8, "crate")] {
+        assert_eq!(ts[index].span().source_text().as_deref(), Some(spelling));
+    }
+    assert!(matches!(&ts[4], TokenTree::Punct(p) if p.as_char() == '\'' && p.spacing() == Spacing::Joint));
+    assert!(matches!(&ts[5], TokenTree::Ident(i) if i.to_string() == "static"));
+    let im: syn::ItemImpl = syn::parse(input).unwrap();
+    let Some((None, tr, _)) = im.trait_ else { panic!() };
+    assert!(tr.is_ident("Tr") && im.generics.params.is_empty() && im.generics.where_clause.is_none());
+    let syn::Type::Reference(outer) = *im.self_ty else { panic!() };
+    assert_eq!(outer.lifetime.unwrap().ident, "static");
+    assert!(outer.mutability.is_some());
+    let syn::Type::Reference(inner) = *outer.elem else { panic!() };
+    assert!(inner.lifetime.is_none() && inner.mutability.is_none());
+    let syn::Type::Path(target) = *inner.elem else { panic!() };
+    assert!(target.qself.is_none());
+    assert_eq!(target.path.segments.iter().map(|s| s.ident.to_string()).collect::<Vec<_>>(), ["crate", "S"]);
+    assert!(matches!(im.items.as_slice(), [syn::ImplItem::Type(_), syn::ImplItem::Fn(_)]));
+    TokenStream::new()
+}
 ''')
     (root / "tests/check.rs").write_text('''associated_probe::check!(
         {trait T { fn f(); type A; fn g() {} }}
@@ -233,6 +267,7 @@ pub fn check_rooted_impl(input: TokenStream) -> TokenStream {
     associated_probe::check_macros!(trait T { m!(a); m![b]; m!{c} type A; fn f(); });
     associated_probe::check_consts!(trait T { const N: u8; const D: u8 = 42; fn f(); });
     associated_probe::check_rooted_impl!(impl ::pkg::Tr for crate::S { type A = u8; });
+    associated_probe::check_reference_impl!(impl Tr for &'static mut &crate::S { type A = u8; fn f() {} });
 ''')
     result = subprocess.run(["cargo", "+1.85.0", "test", "--offline"], text=True, capture_output=True,
         env=env, cwd=root)

@@ -29,6 +29,33 @@ public theorem parseRootedImplHeadPrefix_iff {eofByte : Nat} {trees body : List 
         (fun ts w tail => parseWhereClausePrefix eofByte ts = .ok (w, tail)) trees head body :=
   Proofs.parseRootedImplHeadPrefix_iff
 
+/-- Exact selected reference-head partition: the trait-position contract is
+still `SelectedPlainImplType`; only positive plain self position changes. -/
+public theorem parseReferenceImplHeadPrefix_iff {eofByte : Nat} {trees body : List TokenTree} {head : ImplHead} :
+    parseReferenceImplHeadPrefix eofByte trees = .ok (head, body) ↔
+      ImplHeadPrefixAt SelectedPlainImplType ReferencePlainSelf
+        (fun ts => ∃ p tail, parseQualifiedPathPrefix .ty eofByte ts = .ok (p, tail))
+        (fun ts g tail => parseGenericParamsPrefix eofByte ts = .ok (g, tail))
+        (fun ts t tail => parseTyPrefix eofByte ts = .ok (t, tail))
+        (fun ts w tail => parseWhereClausePrefix eofByte ts = .ok (w, tail)) trees head body :=
+  Proofs.parseReferenceImplHeadPrefix_iff
+
+/-- The new profile preserves every rooted-profile success, including kind,
+mode, exact AST, and suffix. -/
+public theorem referenceImplHead_of_rooted {eofByte : Nat} {trees body : List TokenTree} {head : ImplHead}
+    (h : parseRootedImplHeadPrefix eofByte trees = .ok (head, body)) :
+    parseReferenceImplHeadPrefix eofByte trees = .ok (head, body) :=
+  Proofs.referenceImplHead_of_rooted h
+
+/-- Any new success has a positive trait reference and a plain reference self
+whose pointee is in the checked chain. No other branch gains an admission. -/
+public theorem referenceImplHead_new_shape {eofByte : Nat} {trees body : List TokenTree} {head : ImplHead}
+    (h : parseReferenceImplHeadPrefix eofByte trees = .ok (head, body)) :
+    parseRootedImplHeadPrefix eofByte trees = .ok (head, body) ∨
+      ∃ tr span lifetime mutability pointee, head.kind = .plain ∧ head.traitRef = some tr ∧
+        head.selfTy = .ref span lifetime mutability pointee ∧ ImplRefTarget pointee :=
+  Proofs.referenceImplHead_new_shape h
+
 /-- No previous successful head changes its AST, branch, mode or suffix. -/
 public theorem rootedImplHead_of_legacy {eofByte : Nat} {trees body : List TokenTree} {head : ImplHead}
     (h : parseImplHeadPrefix eofByte trees = .ok (head, body)) :
@@ -55,6 +82,20 @@ public theorem rootedOrderedImpl_plain {eofByte : Nat} {input headInput bodyInpu
           keyword, head.traitRef, head.selfTy, body.functionsOnly⟩
         (⟨decoration, ⟨item, body.members⟩⟩, rest) :=
   Proofs.rootedOrderedImpl_plain decorate readHead plain
+
+/-- The existing ordered body, at the mode and exact body start selected by
+an independently derived plain reference-profile head. -/
+public theorem referenceOrderedImpl_plain {eofByte : Nat} {input headInput bodyInput : List TokenTree}
+    {decoration : ItemDecoration} {keyword : Span} {head : ImplHead}
+    (decorate : parseItemDecorationPrefix eofByte input = .ok (decoration, .leaf keyword (.word "impl") :: headInput))
+    (readHead : parseReferenceImplHeadPrefix eofByte headInput = .ok (head, bodyInput))
+    (plain : head.kind = .plain) :
+    parseReferenceOrderedAssociatedItemPrefix eofByte input =
+      (parseOrderedAssociatedBodyPrefix head.mode eofByte bodyInput).map fun (body, rest) =>
+        let item := Item.implItem ⟨⟨keyword.startByte, body.closeBrace.endByte⟩,
+          keyword, head.traitRef, head.selfTy, body.functionsOnly⟩
+        (⟨decoration, ⟨item, body.members⟩⟩, rest) :=
+  Proofs.referenceOrderedImpl_plain decorate readHead plain
 
 /-- The trait declaration arm uses the same delegate scopes and leaves the
 exact body input. Written clauses select the existing generic trait carrier. -/
@@ -85,7 +126,18 @@ public theorem rootedImplHead_for_commit {eofByte : Nat} {input firstStart after
     (firstType : parseTyPrefix eofByte firstStart = .ok (first, .leaf span (.word "for") :: afterFor))
     (missingTarget : parseTyPrefix eofByte afterFor = .error d) :
     parseRootedImplHeadPrefix eofByte input = .error d :=
-  (Proofs.implHead_for_commit precheck params firstType missingTarget).2
+  (Proofs.implHead_for_commit precheck params firstType missingTarget).2.1
+
+/-- The reference profile cannot retry a malformed committed `for` target. -/
+public theorem referenceImplHead_for_commit {eofByte : Nat} {input firstStart afterFor : List TokenTree}
+    {first : Ty} {generics : Option GenericParams} {span : Span} {d : Diagnostic}
+    (precheck : ¬ ∃ s sp tail, input = .leaf s (.punct '<' sp) :: tail ∧
+      ∃ p rest, parseQualifiedPathPrefix .ty eofByte input = .ok (p, rest))
+    (params : parseGenericParamsPrefix eofByte input = .ok (generics, firstStart))
+    (firstType : parseTyPrefix eofByte firstStart = .ok (first, .leaf span (.word "for") :: afterFor))
+    (missingTarget : parseTyPrefix eofByte afterFor = .error d) :
+    parseReferenceImplHeadPrefix eofByte input = .error d :=
+  (Proofs.implHead_for_commit precheck params firstType missingTarget).2.2
 
 /-- Failure of a written `where` is propagated before type-profile admission
 or body parsing, in either impl arm. -/
@@ -113,7 +165,21 @@ public theorem rootedImplHead_where_commit
       first firstStart afterFirst tr self selfStart (.leaf span (.word "where") :: tail))
     (malformed : parseWhereClausePrefix eofByte (.leaf span (.word "where") :: tail) = .error d) :
     parseRootedImplHeadPrefix eofByte input = .error d :=
-  (Proofs.implHead_where_commit precheck params firstType target malformed).2
+  (Proofs.implHead_where_commit precheck params firstType target malformed).2.1
+
+/-- The reference profile cannot retry a malformed committed `where`. -/
+public theorem referenceImplHead_where_commit
+    {eofByte : Nat} {input firstStart afterFirst selfStart tail : List TokenTree}
+    {first self : Ty} {generics : Option GenericParams} {tr : Option ImplTrait} {span : Span} {d : Diagnostic}
+    (precheck : ¬ ∃ s sp ts, input = .leaf s (.punct '<' sp) :: ts ∧
+      ∃ p rest, parseQualifiedPathPrefix .ty eofByte input = .ok (p, rest))
+    (params : parseGenericParamsPrefix eofByte input = .ok (generics, firstStart))
+    (firstType : parseTyPrefix eofByte firstStart = .ok (first, afterFirst))
+    (target : ImplTargetPrefix (fun ts t r => parseTyPrefix eofByte ts = .ok (t, r))
+      first firstStart afterFirst tr self selfStart (.leaf span (.word "where") :: tail))
+    (malformed : parseWhereClausePrefix eofByte (.leaf span (.word "where") :: tail) = .error d) :
+    parseReferenceImplHeadPrefix eofByte input = .error d :=
+  (Proofs.implHead_where_commit precheck params firstType target malformed).2.2
 
 /-- Trait definitions likewise propagate a failed written `where`. -/
 public theorem traitHead_where_commit {eofByte : Nat} {input afterName tail : List TokenTree}

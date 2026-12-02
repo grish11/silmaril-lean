@@ -116,26 +116,40 @@ def RootedImplType : Ty → Prop
 
 def SelectedPlainImplType (ty : Ty) : Prop := PlainImplType ty ∨ RootedImplType ty
 
-/-- Generic clauses take precedence over written path arguments. -/
-inductive ImplHeadBranchWith (plain : Ty → Prop) (generics : Option GenericParams) (clause : Option WhereClause)
+/-- Checking a reference head does not recursively admit unrelated compound
+or parameterized pointees. The leaves use the selected angle-less paths. -/
+inductive ImplRefTarget : Ty → Prop where
+  | path {ty : Ty} (plain : SelectedPlainImplType ty) : ImplRefTarget ty
+  | reference {span : Span} {lifetime : Option Lifetime} {mutability : Mutability} {ty : Ty}
+      (pointee : ImplRefTarget ty) : ImplRefTarget (.ref span lifetime mutability ty)
+
+/-- Only a positive trait impl gets the reference-self rule. -/
+def ReferencePlainSelf : Option ImplTrait → Ty → Prop
+  | some _, .ref _ _ _ pointee => ImplRefTarget pointee
+  | _, ty => SelectedPlainImplType ty
+
+/-- Generic clauses take precedence over written path arguments. The plain
+branch can use different acceptance rules for the trait and self positions. -/
+inductive ImplHeadBranchAt (plainTrait : Ty → Prop) (plainSelf : Option ImplTrait → Ty → Prop) (generics : Option GenericParams) (clause : Option WhereClause)
     (first self : Ty) (traitRef : Option ImplTrait) : ImplHeadKind → Prop where
   | generic (written : ImplHasClauses generics clause)
       (target : ExtendedImplType self) (traitPath : ∀ tr, traitRef = some tr → ExtendedImplType tr.path) :
-      ImplHeadBranchWith plain generics clause first self traitRef .generic
+      ImplHeadBranchAt plainTrait plainSelf generics clause first self traitRef .generic
   | parameterized (bare : ¬ ImplHasClauses generics clause)
       (args : WrittenImplArgs first ∨ (traitRef ≠ none ∧ WrittenImplArgs self))
       (target : ExtendedImplType self) (traitPath : ∀ tr, traitRef = some tr → ExtendedImplType tr.path) :
-      ImplHeadBranchWith plain generics clause first self traitRef .parameterized
+      ImplHeadBranchAt plainTrait plainSelf generics clause first self traitRef .parameterized
   | plain (bare : ¬ ImplHasClauses generics clause)
       (args : ¬ (WrittenImplArgs first ∨ (traitRef ≠ none ∧ WrittenImplArgs self)))
-      (target : plain self) (traitPath : ∀ tr, traitRef = some tr → plain tr.path) :
-      ImplHeadBranchWith plain generics clause first self traitRef .plain
+      (target : plainSelf traitRef self) (traitPath : ∀ tr, traitRef = some tr → plainTrait tr.path) :
+      ImplHeadBranchAt plainTrait plainSelf generics clause first self traitRef .plain
 
+abbrev ImplHeadBranchWith (plain : Ty → Prop) := ImplHeadBranchAt plain (fun _ => plain)
 abbrev ImplHeadBranch := ImplHeadBranchWith PlainImplType
 
 /-- A successful initial qualification probe excludes both ordinary arms.
 A failed probe reads no input: the parameters delegate sees `input` again. -/
-inductive ImplHeadPrefixWith (plain : Ty → Prop)
+inductive ImplHeadPrefixAt (plainTrait : Ty → Prop) (plainSelf : Option ImplTrait → Ty → Prop)
     (qualified : List TokenTree → Prop)
     (params : List TokenTree → Option GenericParams → List TokenTree → Prop)
     (ty : List TokenTree → Ty → List TokenTree → Prop)
@@ -148,11 +162,17 @@ inductive ImplHeadPrefixWith (plain : Ty → Prop)
       (paramsRead : params input generics firstStart) (firstRead : ty firstStart first afterFirst)
       (target : ImplTargetPrefix ty first firstStart afterFirst traitRef self selfStart afterTarget)
       (whereRead : where_ afterTarget clause body)
-      (branch : ImplHeadBranchWith plain generics clause first self traitRef kind) :
-      ImplHeadPrefixWith plain qualified params ty where_ input
+      (branch : ImplHeadBranchAt plainTrait plainSelf generics clause first self traitRef kind) :
+      ImplHeadPrefixAt plainTrait plainSelf qualified params ty where_ input
         ⟨generics, firstStart, traitRef, self, selfStart, clause, kind⟩ body
 
+abbrev ImplHeadPrefixWith (plain : Ty → Prop) := ImplHeadPrefixAt plain (fun _ => plain)
 abbrev ImplHeadPrefix := ImplHeadPrefixWith PlainImplType
+
+abbrev ImplHeadBranchWith.generic {plain : Ty → Prop} := @ImplHeadBranchAt.generic plain (fun _ => plain)
+abbrev ImplHeadBranchWith.parameterized {plain : Ty → Prop} := @ImplHeadBranchAt.parameterized plain (fun _ => plain)
+abbrev ImplHeadBranchWith.plain {plain : Ty → Prop} := @ImplHeadBranchAt.plain plain (fun _ => plain)
+abbrev ImplHeadPrefixWith.written {plain : Ty → Prop} := @ImplHeadPrefixAt.written plain (fun _ => plain)
 
 abbrev ImplHeadBranch.generic := @ImplHeadBranchWith.generic PlainImplType
 abbrev ImplHeadBranch.parameterized := @ImplHeadBranchWith.parameterized PlainImplType

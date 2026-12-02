@@ -1,6 +1,7 @@
 module
 
 meta import Lean.Elab.Tactic.Cbv
+import all Init.Data.String.Slice.Basic
 import all Silmaril.Languages.Rust.Frontend.Items
 import all Silmaril.Languages.Rust.Frontend.Defs
 import Silmaril.Languages.Rust.Grammar.AssociatedItem.Thms
@@ -543,6 +544,99 @@ example : longImplWithEOF none = .ok (.plain, .inherentImpl) := by cbv
 example : (longImplWithEOF (some 0)).mapError (fun d => (d.code, d.message)) =
     .error (.unsupported, "parser recursion budget exhausted") := by cbv
 
+private theorem dropLifetimeQuote (s : String) : (s.drop 1).toString = String.ofList (s.toList.drop 1) := by
+  apply String.toList_injective
+  rw [String.toList_ofList]
+  exact String.toList_copy_drop
+
+attribute [local cbv_eval] dropLifetimeQuote
+
+private def referenceOrdered (source : String) : Except Diagnostic (Decorated OrderedAssociatedItem × List TokenTree) := do
+  let stream ← tokenize source
+  Grammar.parseReferenceOrderedAssociatedItemPrefix stream.eofByte stream.trees
+
+private def referenceMixedBody : OrderedAssociatedBody :=
+  ⟨⟨20, 21⟩, ⟨67, 68⟩, [],
+    [undecorated (.typeItem ⟨⟨22, 34⟩, ⟨22, 26⟩, identAt 27 28 "A",
+      .definition ⟨29, 30⟩ (typeAt 31 33 "u8") ⟨33, 34⟩⟩),
+     undecorated (.function (emptyFnDef 35 38 42 "f")),
+     undecorated (macroAt "m" 45 48 .brace [] none),
+     undecorated (constAt "N" 50 ⟨65, 66⟩ (.initialized ⟨62, 63⟩ (.natLit ⟨64, 65⟩ "1") ⟨65, 66⟩))]⟩
+
+example : referenceOrdered "#[a] impl Tr for &S { type A = u8; fn f() {} m!{} const N: u8 = 1; } tail!{}" =
+    .ok (⟨⟨[bareAttr 0 "a"], none⟩, ⟨.implItem ⟨⟨5, 68⟩, ⟨5, 9⟩, some ⟨typeAt 10 12 "Tr", ⟨13, 16⟩⟩,
+      .ref ⟨17, 19⟩ none .immutable (typeAt 18 19 "S"), referenceMixedBody.functionsOnly⟩,
+      referenceMixedBody.members⟩⟩, tailMacro 69) := by cbv
+
+private def nestedRefSelf : Ty :=
+  .ref ⟨19, 41⟩ (some ⟨⟨20, 27⟩, "static"⟩) .mutable (.ref ⟨32, 41⟩ none .immutable (crateSelfTy 33))
+
+example : Grammar.ReferencePlainSelf (some ⟨typeAt 5 7 "Tr", ⟨8, 11⟩⟩) nestedRefSelf := by
+  exact .reference (.path (.inr ⟨.cratePath .last, rfl, by simp [pathId]⟩))
+
+example : referenceOrdered "impl crate::Tr for &'static mut &crate::S {} tail!{}" =
+    .ok (undecorated ⟨.implItem ⟨⟨0, 44⟩, ⟨0, 4⟩,
+      some ⟨.sourcePath ⟨⟨5, 14⟩, none, pathKw 5 10 .crate, [⟨⟨10, 12⟩, pathId 12 14 "Tr"⟩]⟩, ⟨15, 18⟩⟩,
+      nestedRefSelf, ⟨⟨42, 43⟩, ⟨43, 44⟩, [], []⟩⟩, []⟩, tailMacro 45) := by cbv
+
+example : referenceOrdered "impl Tr for &'_ S {} tail!{}" =
+    .ok (undecorated ⟨.implItem ⟨⟨0, 20⟩, ⟨0, 4⟩, some ⟨typeAt 5 7 "Tr", ⟨8, 11⟩⟩,
+      .ref ⟨12, 17⟩ (some ⟨⟨13, 15⟩, "_"⟩) .immutable (typeAt 16 17 "S"),
+      ⟨⟨18, 19⟩, ⟨19, 20⟩, [], []⟩⟩, []⟩, tailMacro 21) := by cbv
+
+private def refBodyTrees : List TokenTree := .group .brace ⟨15, 16⟩ ⟨16, 17⟩ [] :: tailMacro 18
+private def refSelfTrees : List TokenTree :=
+  .leaf ⟨12, 13⟩ (.punct '&' .alone) :: .leaf ⟨13, 14⟩ (.word "S") :: refBodyTrees
+private def refInputTrees : List TokenTree :=
+  .leaf ⟨5, 7⟩ (.word "Tr") :: .leaf ⟨8, 11⟩ (.word "for") :: refSelfTrees
+private def expectedRefHead : Grammar.ImplHead :=
+  ⟨none, refInputTrees, some ⟨typeAt 5 7 "Tr", ⟨8, 11⟩⟩,
+    .ref ⟨12, 14⟩ none .immutable (typeAt 13 14 "S"), refSelfTrees, none, .plain⟩
+
+example : Grammar.parseReferenceImplHeadPrefix 25 refInputTrees = .ok (expectedRefHead, refBodyTrees) ∧
+    expectedRefHead.mode = .traitImpl := by constructor <;> cbv
+
+private def referenceIssue (source : String) : Option (Phase × ErrorCode × Span × String) :=
+  match referenceOrdered source with
+  | .error d => some (d.phase, d.code, d.span, d.message)
+  | _ => none
+
+example : referenceIssue "impl Tr for & {} tail!{}" =
+    some (.parse, .expected, ⟨14, 16⟩, "expected identifier") := by cbv
+example : referenceIssue "impl Tr for &S where S {} tail!{}" =
+    some (.parse, .expected, ⟨23, 25⟩, "expected :") := by cbv
+example : referenceIssue "impl Tr for &S { type A = } tail!{}" =
+    some (.parse, .expected, ⟨26, 26⟩, "expected identifier") := by cbv
+
+example : ["impl Tr for &mut S {}", "impl Tr for &'static S {}", "impl Tr for &'static mut S {}",
+    "impl Tr for &&S {}", "impl Tr for &crate::S {}", "impl Tr for &'a S {}"].all
+    (fun s => (referenceOrdered s).isOk) = true := by cbv
+
+example : ["impl &Tr for S {}", "impl &S {}", "impl Tr for &[S] {}", "impl Tr for &(S) {}",
+    "impl Tr for &S<u8> {}", "impl Tr for &<S as A>::B {}", "impl Tr for <S as A>::B {}",
+    "impl Tr for &S where {}", "impl<'a> Tr for &'a S {}", "impl Tr<u8> for &S {}", "impl !Tr for &S {}"].all
+    (fun s => (referenceIssue s).isSome) = true := by cbv
+
+example : ["impl Tr for &S {}", "impl crate::Tr for &'static mut &crate::S {}"].all
+    (fun s => !(itemPrefix s).isOk && !(orderedPrefix s).isOk && !(rootedOrdered s).isOk && !(parseItemFile s).isOk) = true := by cbv
+example : (parseItemFile "mod m { impl Tr for &S {} }").isOk = false := by cbv
+example : referenceOrdered "impl crate::Tr for self::S where {}" = rootedOrdered "impl crate::Tr for self::S where {}" := by cbv
+
+private def referenceFuel (eof : Option Nat) : Except (ErrorCode × String) (Grammar.ImplHeadKind × AssociatedItemMode) := do
+  let stream ← (tokenize "impl Tr for &&&&&&&&&&&&&&&&&&&&S {}").mapError (fun d => (d.code, d.message))
+  let (head, _) ← (Grammar.parseReferenceImplHeadPrefix (eof.getD stream.eofByte) stream.trees.tail).mapError
+    (fun d => (d.code, d.message))
+  return (head.kind, head.mode)
+
+example : referenceFuel none = .ok (.plain, .traitImpl) := by cbv
+example : referenceFuel (some 0) = .error (.unsupported, "parser recursion budget exhausted") := by cbv
+
+#print axioms Grammar.parseReferenceImplHeadPrefix_iff
+#print axioms Grammar.referenceImplHead_of_rooted
+#print axioms Grammar.referenceImplHead_new_shape
+#print axioms Grammar.referenceOrderedImpl_plain
+#print axioms Grammar.referenceImplHead_for_commit
+#print axioms Grammar.referenceImplHead_where_commit
 #print axioms Grammar.parseRootedImplHeadPrefix_iff
 #print axioms Grammar.rootedImplHead_of_legacy
 #print axioms Grammar.legacyImplHead_of_rooted_nonplain
