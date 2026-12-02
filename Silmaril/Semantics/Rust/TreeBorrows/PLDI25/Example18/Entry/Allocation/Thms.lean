@@ -12,6 +12,17 @@ theorem fresh_block_unique {heap : Sparse.Heap} {a b : Block}
     (ha : FreshBlock heap a) (hb : FreshBlock heap b) : a = b :=
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation.fresh_block_unique ha hb
 
+/-- An initialized fresh allocation extends a well-formed physical state. -/
+theorem state_with_cell_wf {s : Sparse.State} {b : Block} (wf : Source.StateWF s)
+    (fresh : FreshBlock s.heap b) (value : Sparse.Scalar) : Source.StateWF (withCell s b value) :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation.state_with_cell_wf wf fresh value
+
+/-- Run the allocation, initialization and result binding of the literal macro. -/
+theorem steps_new_place {program : OpenCall.Program} {s : Sparse.State} {b : Block}
+    (fresh : FreshBlock s.heap b) (wf : Source.StateWF s) (value : Sparse.Scalar) :
+    Source.Steps (Head program) 4 (newPlace value) s (.place (cell s b)) (withCell s b value) :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation.steps_new_place fresh wf value
+
 /-- Derive the common fresh one-scalar cell and execute the four literal
 `new_place` reductions on each side. The initialized pointer cell, private
 view, related well-formed states and retained referent/call facts are results. -/

@@ -5,15 +5,19 @@ public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Cont
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context
 
-/-- The interpretation can give each name and pair of actual arguments its
-own resources. The installed functions must implement the local ranked
-body relation for every related argument pair in that world. -/
-@[expose] def LookupRel (target source : Program) (args returns : ResultRel)
-    (bodyWorld : String → Source.Result → Source.Result → World) : Prop :=
-  ∀ name fnS, source name = some fnS →
+/-- The source-indexed contract of one installed function. The two applied
+bodies run under the interpretation of their actual arguments. -/
+@[expose] def LookupRelAt (target source : Program) (name : String) (args returns : ResultRel)
+    (bodyWorld : Source.Result → Source.Result → World) : Prop :=
+  ∀ fnS, source name = some fnS →
     ∃ fnT, target name = some fnT ∧
       ∀ v w, args v w →
-        Closed target source (bodyWorld name v w) returns (fnT.apply v) (fnS.apply w)
+        Closed target source (bodyWorld v w) returns (fnT.apply v) (fnS.apply w)
+
+/-- Source-indexed contracts for the whole table. -/
+@[expose] def LookupRel (target source : Program) (args returns : ResultRel)
+    (bodyWorld : String → Source.Result → Source.Result → World) : Prop :=
+  ∀ name, LookupRelAt target source name args returns (bodyWorld name)
 
 /-- The certified Active instance retains the private heaplets from call
 entry and authorizes the public sites requested by the actual arguments. -/

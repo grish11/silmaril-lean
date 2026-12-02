@@ -87,4 +87,30 @@ theorem closed_terminates {target source : Program} {allowed : Sparse.Place → 
       (Entry.Allocation.entryExpr (.pointer loc old) argFT argGT true) t (.val []) finalT :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.closed_terminates tables outside zero init argsF argsG
 
+/-- Match literal entry with contracts for f and g in the original tables. -/
+theorem literal_entry_at {target source : Program} {allowed : Sparse.Place → Prop}
+    {scalar : ScalarRel} {args : ResultRel} {view : HeapletView} {owners : CallMap}
+    {loc : Location} {old : Sparse.NumericTag} {env : Environment} {t s : Sparse.State}
+    (tables : CallTables target source allowed scalar args)
+    (outside : ∀ p, allowed p → p.location.1 ≠ loc.1)
+    (zero : scalar (.integer 0) (.integer 0)) (empty : args (.val []) (.val []))
+    (init : Initial allowed scalar args view owners loc old env t s)
+    {argFT argFS argGT argGS : Source.Result}
+    (argsF : args argFT argFS) (argsG : args argGT argGS) :
+    AtAll target source (CallerWorld target source scalar) args
+      (Entry.Allocation.entryExpr (.pointer loc old) argFT argGT true) t
+      (Entry.Allocation.entryExpr (.pointer loc old) argFS argGS false) s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.literal_entry_at tables outside zero empty init argsF argsG
+
+/-- Relate the whole expression with contracts for its two called functions. -/
+theorem open_example18_at {target source : Program} {allowed : Sparse.Place → Prop}
+    {scalar : ScalarRel} {args : ResultRel} {view : HeapletView} {owners : CallMap}
+    {loc : Location} {old : Sparse.NumericTag}
+    (tables : CallTables target source allowed scalar args)
+    (outside : ∀ p, allowed p → p.location.1 ≠ loc.1)
+    (zero : scalar (.integer 0) (.integer 0)) (empty : args (.val []) (.val [])) :
+    OpenFrom target source (Initial allowed scalar args view owners loc old)
+      (CallerWorld target source scalar) args (expression true) (expression false) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.open_example18_at tables outside zero empty
+
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole

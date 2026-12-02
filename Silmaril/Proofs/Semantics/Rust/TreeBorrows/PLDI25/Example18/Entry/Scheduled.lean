@@ -27,6 +27,7 @@ private theorem summarize {program : OpenCall.Program} {e e' : Source.Expr} {s s
         | pure rule =>
           cases rule with
           | callPS => exact Or.inr (.call ..)
+          | refPS => exact Or.inr (.ref _)
           | casePS => exact Or.inr (.caseE ..)
           | letPS result => exact Or.inl (.bind result)
         | write => exact Or.inr (.write ..)
@@ -224,6 +225,7 @@ private def evaluate (program : OpenCall.Program) (s : Sparse.State) : Source.Ex
     let r ← arg.toResult
     let fn ← program name
     return (fn.apply r, s)
+  | .ref (.place p) => some (.val [.pointer p.location p.tag], s)
   | .caseE (.val [.integer i]) branches =>
     if 0 ≤ i then (branches[i.toNat]?).map (fun out => (out, s)) else none
   | .write (.place p) (.val [val]) => do
@@ -254,6 +256,7 @@ private theorem evaluate_other {program : OpenCall.Program} {e e' : Source.Expr}
       cases pureRule with
       | letPS result => simp [evaluate, result]
       | callPS lookup => simp [evaluate, OpenCall.callExpr, lookup, result_roundtrip]
+      | refPS => rfl
       | casePS nonnegative found => simp [evaluate, nonnegative, found]
     | write _ _ lookup access => simp [evaluate, lookup, access]
 

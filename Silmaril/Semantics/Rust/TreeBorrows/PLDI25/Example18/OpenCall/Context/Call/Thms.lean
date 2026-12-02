@@ -36,6 +36,30 @@ theorem lookup_call_of_source_ready {target source : Program} {args returns : Re
     AtAll target source (bodyWorld name v w) returns (callExpr name v) t (callExpr name w) s :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Call.lookup_call_of_source_ready tables related held ready
 
+/-- Resume using the contract of just the called function. -/
+theorem resume_lookup_at {target source : Program} {args returns observe : ResultRel}
+    {name : String} {bodyWorld : Source.Result → Source.Result → World} {outer : World}
+    (tables : LookupRelAt target source name args returns bodyWorld)
+    {fnS : Function} (installed : source name = some fnS)
+    {v w : Source.Result} (related : args v w)
+    {binder : Option String} {k l : Source.Expr}
+    (widen : ∀ {t s}, bodyWorld v w t s → outer t s)
+    (resume : ∀ {rt rs t s}, returns rt rs → bodyWorld v w t s →
+      AtAll target source outer observe (k.bindResult binder rt) t (l.bindResult binder rs) s)
+    {t s : Sparse.State} (held : bodyWorld v w t s) :
+    AtAll target source outer observe (.letE binder (callExpr name v) k) t
+      (.letE binder (callExpr name w) l) s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Call.resume_lookup_at tables installed related widen resume held
+
+/-- Dispatch using the contract of just the called function. -/
+theorem lookup_call_at {target source : Program} {args returns : ResultRel}
+    {name : String} {bodyWorld : Source.Result → Source.Result → World}
+    (tables : LookupRelAt target source name args returns bodyWorld)
+    {fnS : Function} (installed : source name = some fnS)
+    {v w : Source.Result} (related : args v w) :
+    Closed target source (bodyWorld v w) returns (callExpr name v) (callExpr name w) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Call.lookup_call_at tables installed related
+
 /-- Run the looked-up bodies under their own world, then bind the returned results with their ownership. -/
 theorem resume_lookup {target source : Program} {args returns observe : ResultRel}
     {bodyWorld : String → Source.Result → Source.Result → World} {outer : World}

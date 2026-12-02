@@ -34,13 +34,13 @@ theorem installed_of_source_call {program : Program} {name : String} {arg : Sour
       | copyBind step => exact .inr (.inr (.copyBind step))
   · exact .inr post
 
-theorem lookup_call {target source : Program} {args returns : ResultRel}
-    {bodyWorld : String → Source.Result → Source.Result → World}
-    (tables : LookupRel target source args returns bodyWorld)
-    {name : String} {fnS : Function} (installed : source name = some fnS)
+theorem lookup_call_at {target source : Program} {args returns : ResultRel}
+    {name : String} {bodyWorld : Source.Result → Source.Result → World}
+    (tables : LookupRelAt target source name args returns bodyWorld)
+    {fnS : Function} (installed : source name = some fnS)
     {v w : Source.Result} (related : args v w) :
-    Closed target source (bodyWorld name v w) returns (callExpr name v) (callExpr name w) := by
-  obtain ⟨fnT, found, bodies⟩ := tables name fnS installed
+    Closed target source (bodyWorld v w) returns (callExpr name v) (callExpr name w) := by
+  obtain ⟨fnT, found, bodies⟩ := tables fnS installed
   intro t s held
   obtain ⟨bodyRank, atBody⟩ := bodies v w related t s held
   have dispatch {program : Program} {fn : Function} (look : program name = some fn)
@@ -57,6 +57,14 @@ theorem lookup_call {target source : Program} {args returns : ResultRel}
     exact ⟨1, bodyRank, _, s, ⟨_, s, allocation_step (dispatch installed w s), rfl, rfl⟩,
       nofun, atBody n⟩
 
+theorem lookup_call {target source : Program} {args returns : ResultRel}
+    {bodyWorld : String → Source.Result → Source.Result → World}
+    (tables : LookupRel target source args returns bodyWorld)
+    {name : String} {fnS : Function} (installed : source name = some fnS)
+    {v w : Source.Result} (related : args v w) :
+    Closed target source (bodyWorld name v w) returns (callExpr name v) (callExpr name w) :=
+  lookup_call_at (tables name) installed related
+
 theorem lookup_call_of_source_ready {target source : Program} {args returns : ResultRel}
     {bodyWorld : String → Source.Result → Source.Result → World}
     (tables : LookupRel target source args returns bodyWorld)
@@ -67,6 +75,21 @@ theorem lookup_call_of_source_ready {target source : Program} {args returns : Re
   obtain ⟨_, _, _, physical, _⟩ := ready
   obtain ⟨_, installed, _, _⟩ := installed_of_source_call physical
   exact lookup_call tables installed related t s held
+
+theorem resume_lookup_at {target source : Program} {args returns observe : ResultRel}
+    {name : String} {bodyWorld : Source.Result → Source.Result → World} {outer : World}
+    (tables : LookupRelAt target source name args returns bodyWorld)
+    {fnS : Function} (installed : source name = some fnS)
+    {v w : Source.Result} (related : args v w)
+    {binder : Option String} {k l : Source.Expr}
+    (widen : ∀ {t s}, bodyWorld v w t s → outer t s)
+    (resume : ∀ {rt rs t s}, returns rt rs → bodyWorld v w t s →
+      AtAll target source outer observe (k.bindResult binder rt) t (l.bindResult binder rs) s)
+    {t s : Sparse.State} (held : bodyWorld v w t s) :
+    AtAll target source outer observe (.letE binder (callExpr name v) k) t
+      (.letE binder (callExpr name w) l) s := by
+  obtain ⟨rank, call⟩ := lookup_call_at tables installed related t s held
+  exact ⟨rank, fun n => closed_frame_across_at (let_frame_across resume) widen (call n)⟩
 
 theorem resume_lookup {target source : Program} {args returns observe : ResultRel}
     {bodyWorld : String → Source.Result → Source.Result → World} {outer : World}
@@ -79,8 +102,7 @@ theorem resume_lookup {target source : Program} {args returns observe : ResultRe
       AtAll target source outer observe (k.bindResult binder rt) t (l.bindResult binder rs) s)
     {t s : Sparse.State} (held : bodyWorld name v w t s) :
     AtAll target source outer observe (.letE binder (callExpr name v) k) t
-      (.letE binder (callExpr name w) l) s := by
-  obtain ⟨rank, call⟩ := lookup_call tables installed related t s held
-  exact ⟨rank, fun n => closed_frame_across_at (let_frame_across resume) widen (call n)⟩
+      (.letE binder (callExpr name w) l) s :=
+  resume_lookup_at (tables name) installed related widen resume held
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Call
