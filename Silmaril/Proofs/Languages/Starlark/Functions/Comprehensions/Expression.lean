@@ -648,6 +648,24 @@ private theorem sequenceMeaning (program : Program) (available : List Declaratio
       | signal => pure signal :=
   funext (sequenceDenotation program available first rest)
 
+theorem set_index_order (program : Program) (available : List DeclarationId)
+    (receiver subscript rhs : Expression) (stages : ExpressionStages) (state : State) :
+    let eval := denoteBody program available
+    let saved := fun index => Silmaril.Languages.Starlark.Functions.Lowering.Expr.atom (readSaved (argumentSlot index))
+    eval (setIndexCode receiver subscript rhs stages) state =
+      completeCall state none (Outcome.resume (eval (rhs.compile stages (argumentSlot 0)) state) fun
+        | .next => fun afterRhs => Outcome.resume (eval (receiver.compile stages (argumentSlot 1)) afterRhs) fun
+          | .next => fun afterReceiver =>
+            Outcome.resume (eval (subscript.compile stages (argumentSlot 2)) afterReceiver) fun
+              | .next => eval (.setIndexExpr (saved 1) (saved 2) (saved 0))
+              | signal => pure signal
+          | signal => pure signal
+        | signal => pure signal) := by
+  dsimp only
+  rw [setIndexCode, denoteBody]
+  change completeCall state none (denoteBody program available (.seq _ _) state) = _
+  simp only [sequenceMeaning] <;> rfl
+
 theorem display_entry_order (program : Program) (available : List DeclarationId)
     (key value : Binding → Body) (rest : Body) (state : State) :
     denoteBody program available (stageDisplayEntry key value rest) state =

@@ -186,6 +186,48 @@ theorem elaborateCommand_assignCompExpr (block : BlockContext) (name : String) (
   simp only [elaborateAssignmentRhs] at resolved
   simp [elaborateCommand, bind, StateT.bind, Except.bind, resolved, pure, StateT.pure, Except.pure]
 
+open Functions in
+/-- Both placements compile an expression statement without assigning a language name. -/
+theorem elaboratesPlacedEval (block : BlockContext) (source : CompExpr)
+    (initial final : Program) (value : Comprehensions.Expression) (reads : List Binding)
+    (resolved : elaborateAssignmentRhs block.reads source initial = .ok ((value, reads), final)) :
+    elaborateCommand block (.evalCompExpr source) initial = .ok (.exec (.evalCompExpr value), final) ∧
+      compileBody block (.evalCompExpr source) initial = .ok (⟨value.evalCode Comprehensions.directStages, reads⟩, final) := by
+  simp only [elaborateAssignmentRhs] at resolved
+  simp [elaborateCommand, compileBody, bind, StateT.bind, Except.bind, resolved, pure, StateT.pure, Except.pure]
+
+open Functions Lists.Iteration in
+/-- A placed RHS for a name pattern uses the existing ordered binder in either block. -/
+theorem elaboratesPlacedPattern (block : BlockContext) (target : Lowering.Resolve.SourceExpr)
+    (source : CompExpr) (initial final : Program) (layout : LoopTarget × List String)
+    (value : Comprehensions.Expression) (reads : List Binding)
+    (checked : resolveTarget (fun name => ⟨block.writes, name⟩) .unsupportedAssignmentTarget target = .ok layout)
+    (resolved : elaborateAssignmentRhs block.reads source initial = .ok ((value, reads), final)) :
+    elaborateCommand block (.assignTargetCompExpr target source) initial =
+        .ok (.exec (.assignTargetCompExpr layout.1 value), final) ∧
+      compileBody block (.assignTargetCompExpr target source) initial =
+        .ok (⟨value.assignTargetCode layout.1 Comprehensions.directStages, reads⟩, final) := by
+  simp only [elaborateAssignmentRhs] at resolved
+  simp [elaborateCommand, compileBody, compileCompAssignment, checked, resolved,
+    bind, StateT.bind, Except.bind, pure, StateT.pure, Except.pure]
+
+open Functions in
+/-- Placed indexed stores elaborate their RHS, receiver and subscript in runtime order. -/
+theorem elaboratesPlacedSetIndex (block : BlockContext) (receiver subscript rhs : CompExpr)
+    (initial afterRhs afterReceiver final : Program) (target key value : Comprehensions.Expression)
+    (rhsReads targetReads keyReads : List Binding)
+    (rhsResolved : elaborateAssignmentRhs block.reads rhs initial = .ok ((value, rhsReads), afterRhs))
+    (targetResolved : elaborateAssignmentRhs block.reads receiver afterRhs = .ok ((target, targetReads), afterReceiver))
+    (keyResolved : elaborateAssignmentRhs block.reads subscript afterReceiver = .ok ((key, keyReads), final)) :
+    elaborateCommand block (.setIndexCompExpr receiver subscript rhs) initial =
+        .ok (.exec (.setIndexCompExpr target key value), final) ∧
+      compileBody block (.setIndexCompExpr receiver subscript rhs) initial =
+        .ok (⟨Comprehensions.setIndexCode target key value Comprehensions.directStages,
+          rhsReads ++ targetReads ++ keyReads⟩, final) := by
+  simp only [elaborateAssignmentRhs] at rhsResolved targetResolved keyResolved
+  simp [elaborateCommand, compileBody, resolveSetIndexCompExpr, rhsResolved, targetResolved, keyResolved,
+    bind, StateT.bind, Except.bind, pure, StateT.pure, Except.pure]
+
 open Functions Lowering.Resolve in
 /-- Resolve the three operands with the ordinary module read environment. -/
 theorem elaborateCommand_setIndex (block : BlockContext) (receiver subscript rhs : Lowering.Resolve.SourceExpr)

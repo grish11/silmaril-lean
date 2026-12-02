@@ -129,6 +129,7 @@ inductive Statement where
   | define (name : String) (signature : SourceSignature) (body : Statement)
   | branchCompExpr (test : CompExpr) (yes no : Statement)
   | forInTargetCompExpr (target : Lowering.Resolve.SourceExpr) (iterable : CompExpr) (body : Statement)
+  | evalCompExpr (value : CompExpr)
 
 /-- Admitted module commands, in execution order. -/
 inductive Command where
@@ -145,6 +146,7 @@ inductive Command where
   | eval (value : Lowering.Resolve.SourceExpr)
   | define (name : String) (signature : SourceSignature) (body : Statement)
   | load (label : String) (imports : List Modules.Import)
+  | evalCompExpr (value : CompExpr)
 
 abbrev Statement.addIndex := Statement.augmentIndex .add
 abbrev Command.addIndex := Command.augmentIndex .add
@@ -201,7 +203,8 @@ Command elaboration rejects invalid targets. -/
       ((resolveTarget globalSlot .unsupportedAssignmentTarget target).toOption.map Prod.snd).getD []
     | .assignTargetCompExpr target _ =>
       ((parseAssignmentPattern globalSlot target).toOption.map Prod.snd).getD []
-    | .setIndex .. | .setIndexCompExpr .. | .augmentIndex .. | .addIndexCompExpr .. | .eval _ | .load .. => []
+    | .setIndex .. | .setIndexCompExpr .. | .augmentIndex .. | .addIndexCompExpr .. | .eval _ | .evalCompExpr _ | .load ..
+      => []
 
 @[expose] def Statement.localNames : Statement → Except Error (List String)
   | .assign name _ | .assignListComp name _ | .assignDictComp name _
@@ -215,7 +218,7 @@ Command elaboration rejects invalid targets. -/
   | .forInTarget target _ body | .forInTargetCompExpr target _ body =>
     return (← resolveTarget fileSlot .unsupportedLoopTarget target).2 ++ (← body.localNames)
   | .pass | .setIndex .. | .setIndexCompExpr .. | .augmentIndex .. | .addIndexCompExpr .. | .eval _ | .ret _ | .retCompExpr _
-    | .breakLoop | .continueLoop => pure []
+    | .evalCompExpr _ | .breakLoop | .continueLoop => pure []
 
 /-- The lexical environment and write scope shared by the mixed assignment
 branch and its enclosing module or function compiler. -/
@@ -698,6 +701,9 @@ def compileBody (block : BlockContext) (statement : Statement) : StateT Program 
     let body ← compileBody block body
     return ⟨Comprehensions.compileControl iterable.body (fun saved => .forIn target saved body.code),
       reads ++ body.reads⟩
+  | .evalCompExpr value => do
+    let (value, reads) ← compileCompExpr context value
+    return ⟨value.evalCode Comprehensions.directStages, reads⟩
 termination_by structural statement
 
 /-- A required positional signature has no definition-time operands. -/
@@ -828,6 +834,9 @@ def elaborateCommand (block : BlockContext) (command : Command) :
     return .exec (defaults.elim (.define name id) (.defineWithDefaults name id))
   | .load label imports =>
     if imports.isEmpty then throw (.emptyLoad label) else pure (.load label imports)
+  | .evalCompExpr value => do
+    let (value, _) ← compileCompExpr context value
+    return .exec (.evalCompExpr value)
 
 theorem elaborateCommand_load (block : BlockContext) (label : String) (first : Modules.Import)
     (rest : List Modules.Import) (program : Program) :

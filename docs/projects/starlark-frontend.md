@@ -1141,12 +1141,36 @@ reports an uninitialized local. Pinned Go uses the earlier value and
 completes. The core spec places all generator binders in the same lexical
 block except for the first iterable.
 
-Remaining text positions include expression statements, defaults, and
-pattern, indexed or augmented assignments.
-Attribute and subscript leaves in generator targets require store rules.
-The normalized placement grammar already supports defaults and several
-store operands.
 [Pinned spec][comp-spec] · [Pinned Go resolution][go-comp-resolve] · [Checked rules](starlark-functions.md#list-comprehension-assignment) · [Source proof](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Controls](../../Silmaril/Languages/Starlark/Frontend/Module/ComprehensionChecks.lean)
+
+### Expression statements and stores containing comprehensions
+
+The same recursive lowering works in module and function expression
+statements, in the RHS of a name-only tuple or list assignment pattern,
+and in all three operands of a simple indexed assignment. Ordinary
+operands keep their existing lowering when the statement needs no placement.
+
+An expression statement evaluates once, discards its value, and retains
+the reached heap on either exit. Destructuring evaluates the RHS before
+unpacking. A late nested mismatch keeps earlier name writes. A simple
+indexed store evaluates the RHS, receiver and subscript once in that order.
+An operand error skips later work. The final store reads the saved values
+in the reached heap, and its failure retains all effects already produced.
+`exec_setIndex_iff_denoteOrder` states the exact operational and
+denotational outcome of those phases.
+
+The pinned Go and CPython controls compare the visible mutation trace and
+first error, including a partial nested unpack and failing write-back.
+Lean and Go reject list assignment during active iteration. CPython
+performs the same assignment and the alias sees the change. Lean also
+checks the retained private heap and restores the caller's iterator
+context. The fresh-local comprehension policy still applies.
+
+Parameter defaults, comprehension-bearing augmented assignment, and
+subscript or attribute leaves in destructuring and generator targets
+remain outside this UTF-8 slice. The staged integer-addition path has a
+narrower carrier profile than ordinary augmentation.
+[Pinned assignments][assignment-spec] · [Pinned mutation rules][mutation-spec] · [Runtime theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [Expression and pattern controls](../../Silmaril/Languages/Starlark/Frontend/Module/ComprehensionChecks.lean) · [Indexed controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean)
 
 ### Leading loads and UTF-8 graphs
 
@@ -1329,8 +1353,9 @@ reports those errors at its source boundary.
   Extend the normalized module adapter with additional call positions.
   Broader load spellings and
   positions can extend the leading-load profile.
-- Extend comprehension text to defaults and store operands using the
-  checked placement grammar. Add checked comprehension expression statements.
+- Extend comprehension text to defaults and mixed assignment patterns.
+  Align staged augmentation with the ordinary carrier rules before
+  admitting comprehension-bearing augmented targets or right-hand sides.
 - Add attribute selection with bound-method values and call agreement.
   String formatting, bytes and set carriers, and lambdas have separate
   evaluation and validation prerequisites.
@@ -1342,6 +1367,8 @@ reports those errors at its source boundary.
 [spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#lexical-elements
 [dict-display-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dictionary-expressions
 [comp-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#comprehensions
+[assignment-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#assignments
+[mutation-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#iteration
 [go-comp-resolve]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/resolve/resolve.go#L686-L712
 [layout-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#special-tokens
 [go]: https://github.com/google/starlark-go/tree/4f4267fb140d1e8b91c9bce55cee2f809e8840dd

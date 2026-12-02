@@ -31,6 +31,7 @@ type moduleControl struct {
 	Want      string
 	FloatBits string
 	Events    string
+	Bindings  map[string]*string
 	Store     *storeControl
 }
 
@@ -383,6 +384,16 @@ func checkModule(file *syntax.File, control moduleControl) error {
 		events, ok := globals["events"].(*starlark.List)
 		if !ok || events.String() != control.Events {
 			return fmt.Errorf("want events %s, got %v", control.Events, globals["events"])
+		}
+	}
+	for name, want := range control.Bindings {
+		value := globals[name]
+		if want == nil {
+			if value != nil {
+				return fmt.Errorf("want %s unbound, got %v", name, value)
+			}
+		} else if value == nil || value.String() != *want {
+			return fmt.Errorf("want %s bound to %s, got %v", name, *want, value)
 		}
 	}
 	if control.Phase == "runtime" {
