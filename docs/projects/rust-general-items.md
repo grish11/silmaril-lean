@@ -77,9 +77,10 @@ retain their existing contracts.
   for types, attributes, visibility, and optional trailing commas. The unraw
   word `union` followed by an identifier selects a declaration. Invocations
   such as `union!{}`, `r#union!{}`, and `union::m!{}` still use the macro grammar.
-  Declarations require braces. Union generics and `where` clauses produce an
-  unsupported diagnostic. Rust 1.85.0 Edition 2024 accepts empty unions in
-  parse-only mode and rejects them later. This syntax fragment preserves empty
+  Declarations require braces. A written generic parameter list, `where`
+  clause, or both selects [`Item.genericUnionItem`](rust-generic-unions.md)
+  without changing the plain carrier or the fields. Rust 1.85.0 Edition 2024
+  accepts empty unions in parse-only mode and rejects them later. This syntax fragment preserves empty
   lists and leaves field validation, layout, and lowering to later stages.
   [Rust Reference, unions](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/unions.md)
   · [Rust 1.85.0 item parser](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_parse/src/parser/item.rs#L1719-L1750)

@@ -135,6 +135,19 @@ structure UnionItem where
   fields : List (Decorated StructField)
   deriving Repr
 
+/-- A brace-bodied union with a written generic parameter list, a `where`
+clause, or both. The span runs from `union` through the closing brace. -/
+structure GenericUnionItem where
+  span : Span
+  keywordSpan : Span
+  name : Ident
+  generics : Option GenericParams
+  whereClause : Option WhereClause
+  openSpan : Span
+  closeSpan : Span
+  fields : List (Decorated StructField)
+  deriving Repr
+
 /-- The written rename target, including the anonymous `_` target. -/
 inductive UseAliasTarget where
   | ident (name : Ident)
@@ -345,6 +358,7 @@ inductive Item where
   | genericTraitImplItem (item : GenericTraitImplItem)
   | parameterizedImplItem (item : ParameterizedImplItem)
   | genericUnitStructItem (item : GenericUnitStructItem)
+  | genericUnionItem (item : GenericUnionItem)
 
 def Item.span : Item → Span
   | .fnItem item => item.span
@@ -366,6 +380,7 @@ def Item.span : Item → Span
   | .genericTraitImplItem item => item.span
   | .parameterizedImplItem item => item.span
   | .genericUnitStructItem item => item.span
+  | .genericUnionItem item => item.span
 
 /-- A complete source file. Its span includes trivia. Inner attributes precede
 every item and all lists retain source order. -/
