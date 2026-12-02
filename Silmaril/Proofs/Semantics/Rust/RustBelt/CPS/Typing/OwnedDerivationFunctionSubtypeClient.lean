@@ -11,21 +11,27 @@ open CPS Typing OwnedDerivation OwnedDerivation.FunctionSubtypeClient Lifetime
 
 theorem distinct_variance (L : LocalCtx) (root : Lft) : FunctionSubtype L [] (source root) (target root) := by
   apply FunctionSubtype.variance (.indexed #v[.bound 0])
-  intro selected call
-  change Vector Lft 2 at selected
-  let short := selected[0]
-  let middle := selected[1]
-  suffices check : CallOutlives L [(short, middle), (middle, root)] [(short, root)] ∧
-      List.Forall₂ (ArgumentSubtype L [(short, middle), (middle, root)]) [.core narrow] [.core wide] ∧
-      ArgumentSubtype L [(short, middle), (middle, root)] (.core wide) (.core narrow) by
-    simpa [SignatureSelection.select, SignatureScheme.instantiate, SignatureArgument.mapLifetime,
-      Signature.external, LifetimeRef.resolve, short, middle, narrow, wide,
-      SignatureType.mapLifetime, SignatureType.requirements] using check
-  refine ⟨?_, .cons (.data rfl rfl (.owned 1 (.layout (.packUnit .integer)))) .nil,
-    .data rfl rfl (.owned 1 (.layout (.unpackUnit .integer)))⟩
-  intro edge mem
-  rcases List.mem_singleton.mp mem with rfl
-  exact .trans (.externalEdge List.mem_cons_self) (.externalEdge (List.mem_cons_of_mem _ List.mem_cons_self))
+  · intro selected call
+    change Vector Lft 2 at selected
+    let short := selected[0]
+    let middle := selected[1]
+    suffices check : CallOutlives L [(short, middle), (middle, root)] [(short, root)] by
+      simpa [SignatureSelection.select, SignatureScheme.instantiate, SignatureArgument.mapLifetime,
+        Signature.external, LifetimeRef.resolve, short, middle, narrow, wide,
+        SignatureType.mapLifetime, SignatureType.requirements] using check
+    intro edge mem
+    rcases List.mem_singleton.mp mem with rfl
+    exact .trans (.externalEdge List.mem_cons_self) (.externalEdge (List.mem_cons_of_mem _ List.mem_cons_self))
+  · intro selected call
+    suffices step : ArgumentSubtypes L _ [.core narrow] [.core wide] by
+      simpa [SignatureSelection.select, SignatureScheme.instantiate, SignatureArgument.mapLifetime,
+        LifetimeRef.resolve, narrow, wide, SignatureType.mapLifetime] using step
+    exact .cons (.data rfl rfl (.owned 1 (.layout (.packUnit .integer)))) .nil
+  · intro selected call
+    suffices step : ArgumentSubtype L _ (.core wide) (.core narrow) by
+      simpa [SignatureSelection.select, SignatureScheme.instantiate, SignatureArgument.mapLifetime,
+        LifetimeRef.resolve, narrow, wide, SignatureType.mapLifetime] using step
+    exact .data rfl rfl (.owned 1 (.layout (.unpackUnit .integer)))
 
 theorem derived : MainDerivation "return" body := by
   intro root

@@ -837,9 +837,9 @@ private def parsePostfix (exprFuel : Nat) :
     | .symbol "." => do
       let field := s.pop
       let .name name := field.peek.kind | return ← expect "an attribute name" field
-      unless name == "append" do return ← failAt (.unsupported .attribute) s
+      let some selector := Lists.Attribute.resolve name | return ← failAt (.unsupported .attribute) s
       let rest := field.pop
-      parsePostfix exprFuel fuel true (.scalarOp ⟨head.span.start, rest.lastEnd⟩ (.select .append) [head]) rest
+      parsePostfix exprFuel fuel true (.scalarOp ⟨head.span.start, rest.lastEnd⟩ (.select selector) [head]) rest
     | .symbol "[" => do
       let bound := parseSliceBound (parseModuleOperand exprFuel fuel 0)
       let (start, tail) ← bound s.pop

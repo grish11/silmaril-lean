@@ -13,7 +13,7 @@ open Iris.ProgramLogic Lifetime
 
 /-- A signature can place fixed lifetimes at either endpoint of a declaration. -/
 theorem mixed_declared_external (left right fixed call : Lft) :
-    let mixed : FunctionSignature 1 (LifetimeRef 2) :=
+    let mixed : FunctionSignature 1 (.indexed 2) :=
       { args := #v[.unique (.bound 1) .unit]
         result := .owned .unit
         declaredOutlives := [(.bound 1, .fixed fixed), (.fixed fixed, .bound 0)] }

@@ -1,13 +1,14 @@
 module
 
 public import Silmaril.Languages.Starlark.Functions.Arguments.Defs
+public import Silmaril.Languages.Starlark.Lists.Comparison.Defs
 
 @[expose] public section
 
 namespace Silmaril.Languages.Starlark.Functions.Builtins
 
 open Lists
-open Lists.Iteration (Cursor acquireIterator iterationSource truth)
+open Lists.Iteration (Cursor acquireIterator extendList isIterable iterationSource truth)
 
 def typeName : Lists.Value → String
   | .scalar .none => "NoneType"
@@ -23,11 +24,17 @@ def typeName : Lists.Value → String
   | .builtin _ => "builtin_function_or_method"
 
 def minArity : Builtin → Nat
-  | .len | .type | .range | .abs | .any | .all | .listAppend _ => 1
-  | .bool | .list | .tuple => 0
+  | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _ | .dictGet _ => 1
+  | .bool | .list | .tuple | .listClear _ | .dictClear _ => 0
+
+def maxArity : Builtin → Nat
+  | .range => 3
+  | .listClear _ | .dictClear _ => 0
+  | .dictGet _ => 2
+  | _ => 1
 
 def arityError (id : Builtin) (supplied : Nat) : Error :=
-  .builtinArity id (minArity id) (if id = .range then 3 else 1) supplied
+  .builtinArity id (minArity id) (maxArity id) supplied
 
 def rangeInteger : Lists.Value → Except Error Int
   | .scalar (.int i) => .ok i
@@ -79,6 +86,30 @@ def quantify (id : Builtin) (stop : Bool) (value : Lists.Value) (state : State) 
   | .error error next => .error (if error = .notIterable then .builtinType id value else error) next
   | .ok (_, cursor) next => truthCursor stop cursor next
 
+/-- Check the iterable carrier before the mutation guard. Its fields are
+read by the extension only once the receiver can be edited. -/
+def extendAt (address : Address) (source : Lists.Value) : Meaning Lists.Value :=
+  if isIterable source then do
+    extendList address source
+    return .scalar .none
+  else throw (.builtinType (.listExtend address) source)
+
+def clearAt (address : Address) : Meaning Lists.Value := do
+  editList address fun _ => .ok []
+  return .scalar .none
+
+/-- Read the canonical key code in the reached table. Only a miss selects
+the default. A hit may itself carry `None`. -/
+def getAt (address : Address) (key fallback : Lists.Value) : Meaning Lists.Value := fun state =>
+  match Comparison.lookupDictionary state.heap address key with
+  | .ok (some entry) => .ok entry.value state
+  | .ok none => .ok fallback state
+  | .error error => .error error state
+
+def clearDictAt (address : Address) : Meaning Lists.Value := do
+  clearDict address
+  return .scalar .none
+
 def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .bool, value => boolValue <$> truth value
   | .len, .string text => pure (countValue text.utf8ByteSize)
@@ -92,6 +123,9 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .any, value => quantify .any true value
   | .all, value => quantify .all false value
   | .listAppend address, value => appendAt address value
+  | .listExtend address, value => extendAt address value
+  | .dictGet address, key => getAt address key (.scalar .none)
+  | id@(.listClear _), _ | id@(.dictClear _), _ => throw (arityError id 1)
 
 /-- Apply a built-in callable to expanded arguments. All admit only
 positional arguments, and keyword rejection precedes the other checks. -/
@@ -104,8 +138,17 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .bool => pure (boolValue false)
     | .list => allocate []
     | .tuple => allocateTuple []
-    | .len | .type | .range | .abs | .any | .all | .listAppend _ => throw (arityError id 0)
-  | .range, [], values@(_ :: _ :: _) => fromExcept (rangeArgs values)
-  | _, [], _ :: _ :: _ => throw (arityError id actual.positional.length)
+    | .listClear address => clearAt address
+    | .dictClear address => clearDictAt address
+    | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _ | .dictGet _ =>
+      throw (arityError id 0)
+  | _, [], first :: second :: rest =>
+    match id with
+    | .range => fromExcept (rangeArgs (first :: second :: rest))
+    | .dictGet address =>
+      match rest with
+      | [] => getAt address first second
+      | _ => throw (arityError id actual.positional.length)
+    | _ => throw (arityError id actual.positional.length)
 
 end Silmaril.Languages.Starlark.Functions.Builtins

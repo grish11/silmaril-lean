@@ -22,7 +22,8 @@ open Silmaril.Languages.Python.Core.Closure.Executor
     callLinkedClass prepareLinkedClass initializerCaller evalClassBaseWith evalClassWith afterClass
     evalMutationWith commitMutationWith afterMutation applyHeapUpdateWith dictionaryWith readDictionaryWith
     linkedHasattrOperands? linkedHasattrWith applyIteratorAction invokeImmediate
-    clearBoundDictionary prepareBoundDictionaryClear settleDictionaryExpectation expectDictionaryException)
+    clearBoundDictionary prepareBoundDictionaryClear invokeBoundDictionary settleDictionaryExpectation
+    expectDictionaryException)
 open Silmaril.Languages.Python.Core.Closure.Executor renaming advanceWith → coreAdvanceWith, advanceIn → coreAdvance,
   fail → coreFail, failDispatch → coreFailDispatch, failMetadata → coreFailMetadata, resumeStore → coreResumeStore,
   enter → coreEnter, runPrefixIn → coreRunPrefix, runPrefixWith → coreRunPrefixWith, stepIn_iff → coreStepIff,
@@ -203,6 +204,14 @@ private theorem clearBoundDictionary_project (heap : HeapTable) (object : Core.M
     rw [← applyHeapUpdateWith_project]
     cases applyHeapUpdateWith preparation heap update <;> rfl
 
+private theorem invokeBoundDictionary_project (heap : HeapTable) (method : Core.Module.Dictionary.Method)
+    (object : Core.Module.Dictionary.Object) (arguments : List Value) :
+    Try.mapReached HeapTable.project (invokeBoundDictionary preparation heap Value.tupleElement? method object arguments) =
+      invokeBoundDictionary Preparation.ordinary heap.project Value.tupleElement? method object arguments := by
+  cases method with
+  | clear => exact clearBoundDictionary_project heap object _
+  | get | getItem => exact withHeap_project heap _
+
 private theorem settleDictionaryExpectation_project (expected : ExceptionClass) (onReturn : Option String)
     (result : EStateM.Result Failure HeapTable Value) :
     Try.mapReached HeapTable.project (settleDictionaryExpectation expected onReturn result) =
@@ -229,8 +238,8 @@ private theorem expectDictionaryException_project (heap : HeapTable) (onReturn :
       | nil => rfl
       | cons callback arguments =>
         cases callback <;> try rfl
-        case boundDictionaryClear object =>
-          simp only [expectDictionaryException, settleDictionaryExpectation_project, clearBoundDictionary_project]
+        case boundDictionary method object =>
+          simp only [expectDictionaryException, settleDictionaryExpectation_project, invokeBoundDictionary_project]
 
 private theorem invokeImmediate_project (heap : HeapTable) (arguments : List Value) (native : NativeCallable) :
     Try.mapReached HeapTable.project (invokeImmediate preparation heap arguments native) =
@@ -244,7 +253,7 @@ private theorem invokeImmediate_project (heap : HeapTable) (arguments : List Val
       obtain ⟨instanceValue, name⟩ := operands
       exact linkedHasattrWith_project heap instanceValue name
   | stockIterator | boundIteratorNext => exact applyIteratorAction_project heap _
-  | boundDictionaryClear object => exact clearBoundDictionary_project heap object _
+  | boundDictionary method object => exact invokeBoundDictionary_project heap method object arguments
   | assertRaises onReturn => exact expectDictionaryException_project heap onReturn arguments
   | _ => first | rfl | exact withHeap_project heap _
 
@@ -509,7 +518,8 @@ private theorem invokeNative_project (rows : CodeRows) (heap : HeapTable) (calle
   | assertIn => exact immediateCall_project heap caller stack arguments .assertIn
   | stockIterator operation => exact immediateCall_project heap caller stack arguments (.stockIterator operation)
   | boundIteratorNext receiver => exact immediateCall_project heap caller stack arguments (.boundIteratorNext receiver)
-  | boundDictionaryClear receiver => exact immediateCall_project heap caller stack arguments (.boundDictionaryClear receiver)
+  | assertIs => exact immediateCall_project heap caller stack arguments .assertIs
+  | boundDictionary method receiver => exact immediateCall_project heap caller stack arguments (.boundDictionary method receiver)
   | assertRaises onReturn => exact immediateCall_project heap caller stack arguments (.assertRaises onReturn)
 
 private theorem enter_project (active : Silmaril.Languages.Python.Core.Closure.Finite.Dispatch.Active CoreBody Continuation) :

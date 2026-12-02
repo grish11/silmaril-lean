@@ -49,7 +49,7 @@ theorem project {table : OpenCall.Program} {first last : Pool} {schedule : List 
       refine ⟨final, ⟨out, _, step, tail⟩, threads, ?_⟩
       simpa only [List.length_cons, List.replicate_succ] using congrArg (0 :: ·) indices
 
-private theorem lift {table : OpenCall.Program} {n : Nat} {e out : Source.Expr} {s t : Sparse.State}
+theorem lift {table : OpenCall.Program} {n : Nat} {e out : Source.Expr} {s t : Sparse.State}
     (run : Source.Steps (Entry.Scheduled.Head table) n e s out t) :
     Concurrent.LocalSteps (Entry.Scheduled.Step table) n (asThread e) s (asThread out) t := by
   induction n generalizing e s with

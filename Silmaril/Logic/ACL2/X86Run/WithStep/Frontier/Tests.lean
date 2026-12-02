@@ -1,7 +1,6 @@
 module
 
 import Silmaril.Logic.ACL2.X86Run.WithStep.Frontier.Thms
-import Silmaril.Logic.ACL2.X86Run.Status.RecordUpdate.Thms
 import Silmaril.Logic.ACL2.X86Schema.AppView.Source
 import Lean
 
@@ -60,7 +59,18 @@ example (bindings : Bindings) :
 example : (fixedBinding ⟨"ACL2", inhibitInterruptsName.symbol⟩ 1).isNone = true := rfl
 example : (fixedBinding inhibitInterruptsName 2).isNone = true := rfl
 example : remaining.arity inhibitInterruptsName = none := by decide
-example : remaining.arity ⟨"X86ISA", "!INHIBIT-INTERRUPTS-ONE-INSTRUCTION"⟩ = some 2 := by decide
+example : remaining.arity Status.InhibitWriter.writeName = none := by decide
+example : (fixedBinding Status.InhibitWriter.writeName 1).isNone = true := rfl
+example : (fixedBinding ⟨"ACL2", Status.InhibitWriter.writeName.symbol⟩ 2).isNone = true := rfl
+
+private def inhibitWriterSymbol : X86Step.frontier.Symbol 2 := ⟨Status.InhibitWriter.writeName, by decide⟩
+
+example (bindings : Bindings) :
+    Status.InhibitWriter.Source.observations.all (fun (value, state, result) =>
+      decide (extend bindings inhibitWriterSymbol ![value, state] = result)) = true := by
+  change Status.InhibitWriter.Source.observations.all (fun (value, state, result) =>
+    decide (Status.InhibitWriter.write value state = result)) = true
+  decide +kernel
 
 example (bindings : Bindings) :
     Source.inhibitObservations.all (fun (state, result) =>
@@ -83,7 +93,18 @@ example (bindings : Bindings) (x : Object) :
 
 example : (fixedBinding ⟨"ACL2", "FAULT"⟩ 1).isNone = true := rfl
 example : (fixedBinding faultName 2).isNone = true := rfl
-example : remaining.arity ⟨"X86ISA", "!MS"⟩ = some 2 := by decide
+example : remaining.arity Status.MsWriter.writeName = none := by decide
+example : (fixedBinding Status.MsWriter.writeName 1).isNone = true := rfl
+example : (fixedBinding ⟨"ACL2", "!MS"⟩ 2).isNone = true := rfl
+
+private def msWriterSymbol : X86Step.frontier.Symbol 2 := ⟨Status.MsWriter.writeName, by decide⟩
+
+example (bindings : Bindings) :
+    Status.MsWriter.Source.observations.all (fun (value, state, result) =>
+      decide (extend bindings msWriterSymbol ![value, state] = result)) = true := by
+  change Status.MsWriter.Source.observations.all (fun (value, state, result) =>
+    decide (Status.MsWriter.write value state = result)) = true
+  decide +kernel
 example : remaining.arity partSelectLowHighName = none := by decide
 example : (fixedBinding ⟨"ACL2", "PART-SELECT-LOW-HIGH$INLINE"⟩ 3).isNone = true := rfl
 example : (fixedBinding ⟨"BITOPS", "PART-SELECT-LOW-HIGH"⟩ 3).isNone = true := rfl
@@ -121,7 +142,7 @@ run_elab do
   let allowed : Array Lean.Name := #[``propext, ``Classical.choice, ``Quot.sound]
   let declarations := #[``fixedBinding, ``extend, ``machineBindings, ``installed_exact, ``remaining_entries_exact,
     ``remaining_exact, ``remaining_iff, ``remaining_count,
-    ``extend_of_fixed, ``extend_of_remaining, ``fault_agrees, ``ms_agrees, ``appView_agrees, ``enablePeripherals_agrees, ``handleExceptions_agrees, ``inhibitInterrupts_agrees,
+    ``extend_of_fixed, ``extend_of_remaining, ``fault_agrees, ``ms_agrees, ``appView_agrees, ``enablePeripherals_agrees, ``handleExceptions_agrees, ``inhibitInterrupts_agrees, ``inhibitWriter_agrees, ``msWriter_agrees,
     ``partSelectLowHigh_agrees, ``prefixesAdr_agrees, ``prefixesNum_agrees, ``prefixesNxt_agrees,
     ``step_defining_equation, ``run_equation_holds, ``halted_holds]
   let reader := #[
@@ -151,10 +172,18 @@ run_elab do
   let update := #[``inhibitInterrupts, ``inhibitInterrupts_equation,
     ``inhibitInterruptsA_equation, ``inhibitInterrupts_of_not_recordP,
     ``Status.setEntries, ``Status.RecordUpdate.setEntries_equation]
-  for declaration in declarations ++ reader ++ booleanReaders ++ update do
+  let writer := #[``Status.InhibitWriter.write, ``Status.InhibitWriter.fix_selected,
+    ``Status.InhibitWriter.fixTop_equation, ``Status.InhibitWriter.setRecord_equation,
+    ``Status.InhibitWriter.setEntries_equation, ``Status.InhibitWriter.xw_equation, ``Status.InhibitWriter.writeA_equation_of_fix,
+    ``Status.InhibitWriter.writeA_equation, ``Status.InhibitWriter.write_equation,
+    ``Status.InhibitWriter.write_nil_of_rejected]
+  let msWriter := #[``Status.MsWriter.write, ``Status.MsWriter.fixCase_equation, ``Status.MsWriter.selectedFix_equation,
+    ``Status.MsWriter.writeA_equation_of_fix, ``Status.MsWriter.writeA_equation,
+    ``Status.MsWriter.write_equation, ``Status.MsWriter.write_nil_of_rejected]
+  for declaration in declarations ++ reader ++ booleanReaders ++ update ++ writer ++ msWriter do
     for axiomName in ← Lean.collectAxioms declaration do
       unless allowed.contains axiomName do
         throwError "{declaration} depends on unapproved axiom {axiomName}"
-  Lean.logInfo m!"ACL2 X86-RUN reduced frontier: audited {declarations.size + reader.size + booleanReaders.size + update.size} declarations"
+  Lean.logInfo m!"ACL2 X86-RUN reduced frontier: audited {declarations.size + reader.size + booleanReaders.size + update.size + writer.size + msWriter.size} declarations"
 
 end Silmaril.Logic.ACL2.X86Run.WithStep.Frontier.Tests
