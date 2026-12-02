@@ -116,7 +116,7 @@ theorem assignPattern_phases (program : Program) (available : List DeclarationId
       restoreTemporaryBindings [patternSlot 0 0] state
         (Outcome.resume (denoteBody program available (rhs.compile stages (patternSlot 0 0))
           (enterTemporaryBindings [patternSlot 0 0] state)) fun
-          | .next => denoteBody program available (pattern.code stages (patternSlot 0 0) 1)
+          | .next => denoteBody program available (pattern.code stages.plain (patternSlot 0 0) 1)
           | signal => pure signal) :=
   Proofs.Languages.Starlark.Functions.Comprehensions.assign_pattern_phases program available pattern rhs stages state
 
@@ -129,7 +129,7 @@ theorem exec_assignPattern_iff_denoteOrder (program : Program) (available : List
       restoreTemporaryBindings [patternSlot 0 0] state
         (Outcome.resume (denoteBody program available (rhs.compile stages (patternSlot 0 0))
           (enterTemporaryBindings [patternSlot 0 0] state)) fun
-          | .next => denoteBody program available (pattern.code stages (patternSlot 0 0) 1)
+          | .next => denoteBody program available (pattern.code stages.plain (patternSlot 0 0) 1)
           | signal => pure signal) = out := by
   rw [exec_iff_denoteBody, assignPattern_phases]
 
@@ -140,8 +140,8 @@ theorem AssignmentPattern.sequence_denote (program : Program) (available : List 
     (children : List AssignmentPattern) (state : State) :
     let slots := (List.range children.length).map (patternSlot depth)
     let unpack := Body.assignTargetExpr (.unpack slots) (.atom (readSaved saved))
-    let visit := AssignmentPattern.childCode stages depth 0 children
-    denoteBody program available ((.sequence children : AssignmentPattern).code stages saved depth) state =
+    let visit := AssignmentPattern.childCode stages.plain depth 0 children
+    denoteBody program available ((.sequence children : AssignmentPattern).code stages.plain saved depth) state =
       restoreTemporaryBindings slots state
         (Outcome.resume (denoteBody program available unpack (enterTemporaryBindings slots state)) fun
           | .next => denoteBody program available visit
@@ -156,10 +156,10 @@ error keeps that state and skips the remaining siblings. -/
 theorem AssignmentPattern.children_denote (program : Program) (available : List DeclarationId)
     (stages : ExpressionStages) (depth index : Nat) (first : AssignmentPattern)
     (rest : List AssignmentPattern) (state : State) :
-    denoteBody program available (AssignmentPattern.childCode stages depth index (first :: rest)) state =
+    denoteBody program available (AssignmentPattern.childCode stages.plain depth index (first :: rest)) state =
       Outcome.resume
-        (denoteBody program available (first.code stages (patternSlot depth index) (depth + 1)) state) fun
-        | .next => denoteBody program available (AssignmentPattern.childCode stages depth (index + 1) rest)
+        (denoteBody program available (first.code stages.plain (patternSlot depth index) (depth + 1)) state) fun
+        | .next => denoteBody program available (AssignmentPattern.childCode stages.plain depth (index + 1) rest)
         | signal => pure signal := by
   rw [AssignmentPattern.childCode, denoteBody.eq_def program available (.seq _ _)] <;> rfl
 
@@ -548,6 +548,38 @@ theorem slice_order (program : Program) (available : List DeclarationId)
     denoteBody program available (compileSequence target (.slice ∘ operandList) [receiver, start, stop, stride]) state =
       completeCall state (some target) (execute state) :=
   Proofs.Languages.Starlark.Functions.Comprehensions.slice_order program available target receiver start stop stride state
+
+/-- A reached cursor item executes the mixed target before any later
+clause. The ordinary loop rules keep the guard active during this bind. -/
+theorem execGenerator_iff_denoteOrder (program : Program) (available : List DeclarationId)
+    (pattern : AssignmentPattern) (iterable : Lists.Expr) (rest : Body)
+    (state : State) (out : Outcome Flow) :
+    let bind := pattern.code Body.assignExpr generatorItem 1
+    let afterBind := fun next => Outcome.resume (denoteBody program available bind next) fun
+      | .next => denoteBody program available rest
+      | signal => pure signal
+    Exec program available state (.forIn (.name generatorItem) iterable (.seq bind rest)) out ↔
+      Lists.Iteration.denoteForIn (.name generatorItem) afterBind (denote iterable state) = out := by
+  dsimp only
+  rw [exec_iff_denoteBody, Proofs.Languages.Starlark.Functions.Comprehensions.generator_order] <;> rfl
+
+/-- A reached bind error keeps the partial writes and stops the cursor.
+Only the iterator stack is restored at this boundary. -/
+theorem generatorBind_failure (program : Program) (available : List DeclarationId)
+    (pattern : AssignmentPattern) (iterable : Lists.Expr) (rest : Body)
+    (state ready entered stopped : State) (value item : Lists.Value) (guard : Option Lists.Address)
+    (cursor tail : Lists.Iteration.Cursor) (error : Lists.Error)
+    (evaluated : denote iterable state = .ok value ready)
+    (acquired : Lists.Iteration.acquireIterator value ready = .ok (guard, cursor) entered)
+    (advanced : cursor.advance = some (item, tail))
+    (failed : denoteBody program available (pattern.code Body.assignExpr generatorItem 1)
+      ((Lists.Iteration.enterIterator entered guard).write generatorItem item) = .error error stopped) :
+    denoteBody program available
+        (.forIn (.name generatorItem) iterable (.seq (pattern.code Body.assignExpr generatorItem 1) rest)) state =
+      .error error { stopped with iterators := entered.iterators } :=
+  Proofs.Languages.Starlark.Functions.Comprehensions.generator_bind_failure
+    program available pattern iterable rest state ready entered stopped value item guard cursor tail error
+    evaluated acquired advanced failed
 
 /-- At every comprehension depth, initialization and the first iterable run
 before installing the generator's lexical slots. Both exits restore the

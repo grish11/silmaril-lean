@@ -495,6 +495,20 @@ The Lean fixture also compares private staging cleanup and preservation
 of a previous function binding.
 [Pinned name binding][names] · [Go comprehension compilation][go-comp-compile]
 
+### Subscript targets in recursive comprehension generators
+
+The recursive list/dict plan can stage each generator item in a private
+binding and invoke the shared mixed assignment plan before its continuation.
+The ordinary cursor keeps its guard active while the binder executes.
+`execGenerator_iff_denoteOrder` states the exact agreement for this
+effectful cursor body. `generatorBind_failure` exposes the residual store
+and guard restoration at a failed bind. The comprehension scope theorem
+places the first iterable before local slot installation. The checked
+resolver uses the name leaves for those slots and resolves a receiver or
+index with the resulting comprehension block. The scratch-lowering proof
+uses the same ordinary checked target body in both versions.
+[UTF-8 generator profile](starlark-frontend.md#subscript-stores-in-comprehension-generators) · [Theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean)
+
 ## Direct denotation of resolved expressions
 
 `Lowering.denoteExpr` maps a resolved expression and state to a value or

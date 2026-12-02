@@ -469,13 +469,28 @@ private def patternCallLocations : Bool := Id.run do
 
 #guard patternCallLocations
 
+private def storeGeneratorLayout : Bool := Id.run do
+  let source := "i=[(0,9)]\nxs=[0]\nout=[i for (i,xs[i]) in i]"
+  let .ok parsed := parseUtf8 source.toUTF8 | return false
+  let .ok compiled := Modules.Resolve.resolve parsed.toCommands | return false
+  let [_, _, .exec (.assignCompExpr "out" expression)] := compiled.source.commands | return false
+  let .listComprehension [localSlot] (.name item) (.plain (.atom (.read (.bound outer)))) rest :=
+    expression | return false
+  let .bindPattern pattern (.yield (.plain (.atom (.read (.bound head))))) := rest | return false
+  let .sequence [.name bound, .subscript (.atom (.read (.bound receiver)))
+    (.atom (.read (.bound index)))] := pattern | return false
+  return compiled.source.globals == ["i","xs","out"] && item == Functions.Comprehensions.generatorItem &&
+    outer == globalSlot "i" && receiver == globalSlot "xs" &&
+    [localSlot, bound, index, head].all (· == fileSlot "i")
+
+#guard storeGeneratorLayout
+
 /-- Syntax acceptance or a checked profile rejection, with the pinned Go parse decision. -/
 public def comprehensionSyntax : List (String × String × Option DiagnosticKind × Bool) := [
   ("comprehension-missing-in", "out=[x for x [2]]", some (.unsupported .subscript), false),
   ("comprehension-bare-tuple-iterable", "out=[x for x in 1,2]", some (.expected "']', 'for' or 'if'"), false),
   ("comprehension-trailing-comma", "out={x:x for x in [2],}", some (.expected "'}', 'for' or 'if'"), false),
-  ("comprehension-subscript-binder-outside-profile", "xs=[0]\nout=[i for (i,xs[i]) in [(0,9)]]",
-    some (.unsupported .subscript), true),
+  ("comprehension-subscript-binder", "xs=[0]\nout=[i for (i,xs[i]) in [(0,9)]]", none, true),
   ("comprehension-parameter-default", "def f(x=[y for y in [1]]):\n  return x", none, true),
   ("comprehension-augmented-subscript-store", "d=[0]\nd[0]+=[x for x in [2]][0]", none, true)]
 
