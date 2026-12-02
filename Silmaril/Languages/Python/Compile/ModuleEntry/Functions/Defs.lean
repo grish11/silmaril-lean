@@ -1268,133 +1268,6 @@ def textSliceGuard? (scope : Scope) : (statement : Source.Stmt) →
     else none
   | _ => none
 
-namespace ExceptionalTry
-
-structure ContextTest (scope : Scope) where
-  receiver : Name
-  reference : GlobalReference scope receiver
-  operator : Core.Module.IdentityOperator
-
-inductive ContextTest.Translation (scope : Scope) : Source.Stmt → ContextTest scope → Prop where
-  | checked {receiver reference comparison operator}
-      (identity : identityOperator? comparison = some operator) :
-      Translation scope
-        (.assert_ (.comparison (.attribute (.name receiver) Core.Closure.Exception.contextAttribute)
-          [(comparison, .none_)]) none) ⟨receiver, reference, operator⟩
-
-def contextTest? (scope : Scope) :
-    (source : Source.Stmt) → Option {test // ContextTest.Translation scope source test}
-  | .assert_ (.comparison (.attribute (.name receiver) field) [(comparison, .none_)]) none => do
-    if same : field = Core.Closure.Exception.contextAttribute then
-      let reference ← globalReference? scope receiver
-      match checked : identityOperator? comparison with
-      | some operator => some ⟨⟨receiver, reference, operator⟩, same ▸ .checked checked⟩
-      | none => none
-    else none
-  | _ => none
-
-/-- Suites reuse the ordinary named positional call check. The remaining
-steps are the existing checked scalar and raise steps. -/
-inductive CallStep (scope : Scope) where
-  | plain (step : Step scope)
-  | assertContext (test : ContextTest scope)
-  | sequenceRead (destination : Destination scope) (read : SequenceRead scope)
-  | flatList (action : FlatListAction scope)
-  | reraise
-  | assertCall (plan : CallAssertion.Plan (CallArgument scope) (CallValue scope))
-  | flat (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
-      (inputs : List (Operand scope))
-  | nested (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
-      (inputs : List (CallArgument scope))
-
-inductive CallSuite (scope : Scope) (inactive : Bool) : List Source.Stmt → List (CallStep scope) → Prop where
-  | nil : CallSuite scope inactive [] []
-  | plain {source rest steps tail} (checked : Suite scope inactive [source] steps)
-      (remaining : CallSuite scope inactive rest tail) :
-      CallSuite scope inactive (source :: rest) (steps.map .plain ++ tail)
-  | assertContext {source rest test tail} (checked : ContextTest.Translation scope source test)
-      (remaining : CallSuite scope inactive rest tail) :
-      CallSuite scope inactive (source :: rest) (.assertContext test :: tail)
-  | sequenceRead {source rest destination read tail}
-      (checked : SequenceReadStatement scope source destination read)
-      (remaining : CallSuite scope inactive rest tail) :
-      CallSuite scope inactive (source :: rest) (.sequenceRead destination read :: tail)
-  | flatList {source rest action tail} (checked : FlatListTranslation scope source action)
-      (remaining : CallSuite scope inactive rest tail) :
-      CallSuite scope inactive (source :: rest) (.flatList action :: tail)
-  | reraise {source rest tail} (form : source = .raise_ none none)
-      (remaining : CallSuite scope inactive rest tail) :
-      CallSuite scope inactive (source :: rest) (.reraise :: tail)
-  | assertCall {source rest plan tail} (checked : CallAssertion.Translation scope source plan)
-      (remaining : CallSuite scope inactive rest tail) :
-      CallSuite scope inactive (source :: rest) (.assertCall plan :: tail)
-  | flat {source rest target callee args destination reference inputs tail}
-      (site : CallSite source target callee args) (placed : destination.placement = target)
-      (arguments : Positional scope args inputs) (remaining : CallSuite scope inactive rest tail) :
-      CallSuite scope inactive (source :: rest) (.flat destination callee reference inputs :: tail)
-  | nested {source rest target callee args destination reference inputs tail}
-      (site : CallSite source target callee args) (placed : destination.placement = target)
-      (arguments : CallArguments scope args inputs) (remaining : CallSuite scope inactive rest tail) :
-      CallSuite scope inactive (source :: rest) (.nested destination callee reference inputs :: tail)
-
-def callSuite? (scope : Scope) (receivers : ModuleReceivers) (inactive : Bool) :
-    (source : List Source.Stmt) → Option {steps // CallSuite scope inactive source steps}
-  | [] => some ⟨[], .nil⟩
-  | statement :: rest => do
-    let tail ← callSuite? scope receivers inactive rest
-    if let some plain := suite? scope inactive [statement] then
-      return ⟨plain.val.map .plain ++ tail.val, .plain plain.property tail.property⟩
-    else if let some checked := contextTest? scope statement then
-      return ⟨.assertContext checked.val :: tail.val, .assertContext checked.property tail.property⟩
-    else if let some checked := flatListAction? scope receivers.instances statement then
-      return ⟨.flatList checked.val :: tail.val, .flatList checked.property tail.property⟩
-    else if let some checked := sequenceReadStatement? scope statement then
-      return ⟨.sequenceRead checked.val.1 checked.val.2 :: tail.val, .sequenceRead checked.property tail.property⟩
-    else
-      match form : statement with
-      | .raise_ none none => return ⟨.reraise :: tail.val, .reraise form tail.property⟩
-      | _ =>
-        if let some checked := CallAssertion.check scope receivers statement then
-          return ⟨.assertCall checked.val :: tail.val, .assertCall checked.property tail.property⟩
-        else
-          let ⟨(target, name, args), site⟩ ← callSite? statement
-          let destination ← (lowerDestination scope target).toOption
-          let reference ← globalReference? scope name
-          if let .ok inputs := lowerArguments scope args then
-            return ⟨.flat destination.val name reference inputs.val :: tail.val,
-              .flat site destination.property inputs.property tail.property⟩
-          else
-            let inputs ← (lowerCallArguments scope receivers args).toOption
-            return ⟨.nested destination.val name reference inputs.val :: tail.val,
-              .nested site destination.property inputs.property tail.property⟩
-
-inductive CallTranslation (scope : Scope) : Source.Stmt → Plan (CallStep scope) → Prop where
-  | checked {body handlers otherwise cleanup first handler normal final}
-      (present : body.isEmpty = false)
-      (shape : (!handlers.isEmpty || (otherwise.isEmpty && !cleanup.isEmpty)) = true)
-      (bodyCode : CallSuite scope true body first)
-      (handlerCode : SuiteHandlers scope (CallSuite scope false) handlers handler)
-      (elseCode : CallSuite scope false otherwise normal) (cleanupCode : CallSuite scope false cleanup final) :
-      CallTranslation scope (.try_ body handlers otherwise cleanup) ⟨first, handler, normal, final⟩
-
-def checkCalls (scope : Scope) (receivers : ModuleReceivers) :
-    (source : Source.Stmt) → Option {plan // CallTranslation scope source plan}
-  | .try_ body handlers otherwise cleanup =>
-    if present : body.isEmpty = false then do
-      if shape : (!handlers.isEmpty || (otherwise.isEmpty && !cleanup.isEmpty)) = true then
-        let first ← callSuite? scope receivers true body
-        let lower := callSuite? scope receivers false
-        let handler ← handlersWith? scope lower handlers
-        let normal ← lower otherwise
-        let final ← lower cleanup
-        return ⟨⟨first.val, handler.val, normal.val, final.val⟩,
-          .checked present shape first.property handler.property normal.property final.property⟩
-      else none
-    else none
-  | _ => none
-
-end ExceptionalTry
-
 /-- The profile of a single indexed module target. Store operands are
 prepared in Python evaluation order. -/
 inductive ItemMutation (operand : Type) where
@@ -1440,10 +1313,182 @@ def lowerItemMutation (scope : Scope) (receivers : ModuleReceivers) : (statement
     return ⟨.delete target.val index.val, .delete target.property index.property⟩
   | _ => none
 
+namespace ExceptionalTry
+
+structure ContextTest (scope : Scope) where
+  receiver : Name
+  reference : GlobalReference scope receiver
+  operator : Core.Module.IdentityOperator
+
+inductive ContextTest.Translation (scope : Scope) : Source.Stmt → ContextTest scope → Prop where
+  | checked {receiver reference comparison operator}
+      (identity : identityOperator? comparison = some operator) :
+      Translation scope
+        (.assert_ (.comparison (.attribute (.name receiver) Core.Closure.Exception.contextAttribute)
+          [(comparison, .none_)]) none) ⟨receiver, reference, operator⟩
+
+def contextTest? (scope : Scope) :
+    (source : Source.Stmt) → Option {test // ContextTest.Translation scope source test}
+  | .assert_ (.comparison (.attribute (.name receiver) field) [(comparison, .none_)]) none => do
+    if same : field = Core.Closure.Exception.contextAttribute then
+      let reference ← globalReference? scope receiver
+      match checked : identityOperator? comparison with
+      | some operator => some ⟨⟨receiver, reference, operator⟩, same ▸ .checked checked⟩
+      | none => none
+    else none
+  | _ => none
+
+/-- Suites reuse the ordinary named positional call check. The remaining
+steps are the existing checked scalar and raise steps. -/
+inductive CallStep (scope : Scope) where
+  | plain (step : Step scope)
+  | assertContext (test : ContextTest scope)
+  | sequenceRead (destination : Destination scope) (read : SequenceRead scope)
+  | flatList (action : FlatListAction scope)
+  | itemMutation (operation : ItemMutation (CallArgument scope))
+  | reraise
+  | assertCall (plan : CallAssertion.Plan (CallArgument scope) (CallValue scope))
+  | flat (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
+      (inputs : List (Operand scope))
+  | nested (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
+      (inputs : List (CallArgument scope))
+
+inductive CallSuite (scope : Scope) (inactive : Bool) : List Source.Stmt → List (CallStep scope) → Prop where
+  | nil : CallSuite scope inactive [] []
+  | plain {source rest steps tail} (checked : Suite scope inactive [source] steps)
+      (remaining : CallSuite scope inactive rest tail) :
+      CallSuite scope inactive (source :: rest) (steps.map .plain ++ tail)
+  | assertContext {source rest test tail} (checked : ContextTest.Translation scope source test)
+      (remaining : CallSuite scope inactive rest tail) :
+      CallSuite scope inactive (source :: rest) (.assertContext test :: tail)
+  | sequenceRead {source rest destination read tail}
+      (checked : SequenceReadStatement scope source destination read)
+      (remaining : CallSuite scope inactive rest tail) :
+      CallSuite scope inactive (source :: rest) (.sequenceRead destination read :: tail)
+  | flatList {source rest action tail} (checked : FlatListTranslation scope source action)
+      (remaining : CallSuite scope inactive rest tail) :
+      CallSuite scope inactive (source :: rest) (.flatList action :: tail)
+  | itemMutation {source rest operation tail}
+      (checked : ItemMutationTranslation scope source operation)
+      (remaining : CallSuite scope inactive rest tail) :
+      CallSuite scope inactive (source :: rest) (.itemMutation operation :: tail)
+  | reraise {source rest tail} (form : source = .raise_ none none)
+      (remaining : CallSuite scope inactive rest tail) :
+      CallSuite scope inactive (source :: rest) (.reraise :: tail)
+  | assertCall {source rest plan tail} (checked : CallAssertion.Translation scope source plan)
+      (remaining : CallSuite scope inactive rest tail) :
+      CallSuite scope inactive (source :: rest) (.assertCall plan :: tail)
+  | flat {source rest target callee args destination reference inputs tail}
+      (site : CallSite source target callee args) (placed : destination.placement = target)
+      (arguments : Positional scope args inputs) (remaining : CallSuite scope inactive rest tail) :
+      CallSuite scope inactive (source :: rest) (.flat destination callee reference inputs :: tail)
+  | nested {source rest target callee args destination reference inputs tail}
+      (site : CallSite source target callee args) (placed : destination.placement = target)
+      (arguments : CallArguments scope args inputs) (remaining : CallSuite scope inactive rest tail) :
+      CallSuite scope inactive (source :: rest) (.nested destination callee reference inputs :: tail)
+
+def bareRaise? : (statement : Source.Stmt) → Option (PLift (statement = .raise_ none none))
+  | .raise_ none none => some ⟨rfl⟩
+  | _ => none
+
+def callSuite? (scope : Scope) (receivers : ModuleReceivers) (inactive : Bool) :
+    (source : List Source.Stmt) → Option {steps // CallSuite scope inactive source steps}
+  | [] => some ⟨[], .nil⟩
+  | statement :: rest => do
+    let tail ← callSuite? scope receivers inactive rest
+    if let some bare := bareRaise? statement then
+      return ⟨.reraise :: tail.val, .reraise bare.down tail.property⟩
+    else if let some plain := suite? scope inactive [statement] then
+      return ⟨plain.val.map .plain ++ tail.val, .plain plain.property tail.property⟩
+    else if let some checked := contextTest? scope statement then
+      return ⟨.assertContext checked.val :: tail.val, .assertContext checked.property tail.property⟩
+    else if let some checked := flatListAction? scope receivers.instances statement then
+      return ⟨.flatList checked.val :: tail.val, .flatList checked.property tail.property⟩
+    else if let some checked := sequenceReadStatement? scope statement then
+      return ⟨.sequenceRead checked.val.1 checked.val.2 :: tail.val, .sequenceRead checked.property tail.property⟩
+    else if let some result := lowerItemMutation scope receivers statement then
+      let checked ← result.toOption
+      return ⟨.itemMutation checked.val :: tail.val, .itemMutation checked.property tail.property⟩
+    else if let some checked := CallAssertion.check scope receivers statement then
+      return ⟨.assertCall checked.val :: tail.val, .assertCall checked.property tail.property⟩
+    else
+      let ⟨(target, name, args), site⟩ ← callSite? statement
+      let destination ← (lowerDestination scope target).toOption
+      let reference ← globalReference? scope name
+      if let .ok inputs := lowerArguments scope args then
+        return ⟨.flat destination.val name reference inputs.val :: tail.val,
+          .flat site destination.property inputs.property tail.property⟩
+      else
+        let inputs ← (lowerCallArguments scope receivers args).toOption
+        return ⟨.nested destination.val name reference inputs.val :: tail.val,
+          .nested site destination.property inputs.property tail.property⟩
+
+inductive CallPlanTranslation (scope : Scope) {action : Type}
+    (suite : Bool → List Source.Stmt → List action → Prop) : Source.Stmt → Plan action → Prop where
+  | checked {body handlers otherwise cleanup first handler normal final}
+      (present : body.isEmpty = false)
+      (shape : (!handlers.isEmpty || (otherwise.isEmpty && !cleanup.isEmpty)) = true)
+      (bodyCode : suite true body first)
+      (handlerCode : SuiteHandlers scope (suite false) handlers handler)
+      (elseCode : suite false otherwise normal) (cleanupCode : suite false cleanup final) :
+      CallPlanTranslation scope suite (.try_ body handlers otherwise cleanup) ⟨first, handler, normal, final⟩
+
+def checkCallPlan (scope : Scope) {action : Type}
+    {suite : Bool → List Source.Stmt → List action → Prop}
+    (lower : (inactive : Bool) → (source : List Source.Stmt) → Option {steps // suite inactive source steps}) :
+    (source : Source.Stmt) → Option {plan // CallPlanTranslation scope suite source plan}
+  | .try_ body handlers otherwise cleanup =>
+    if present : body.isEmpty = false then do
+      if shape : (!handlers.isEmpty || (otherwise.isEmpty && !cleanup.isEmpty)) = true then
+        let first ← lower true body
+        let handler ← handlersWith? scope (lower false) handlers
+        let normal ← lower false otherwise
+        let final ← lower false cleanup
+        return ⟨⟨first.val, handler.val, normal.val, final.val⟩,
+          .checked present shape first.property handler.property normal.property final.property⟩
+      else none
+    else none
+  | _ => none
+
+inductive ProtectedStep (scope : Scope) where
+  | leaf (step : CallStep scope)
+  | enter (plan : Plan (CallStep scope))
+
+inductive ProtectedSuite (scope : Scope) (inactive : Bool) :
+    List Source.Stmt → List (ProtectedStep scope) → Prop where
+  | nil : ProtectedSuite scope inactive [] []
+  | leaf {statement rest steps tail} (checked : CallSuite scope inactive [statement] steps)
+      (remaining : ProtectedSuite scope inactive rest tail) :
+      ProtectedSuite scope inactive (statement :: rest) (steps.map .leaf ++ tail)
+  | enter {statement rest plan tail} (checked : CallPlanTranslation scope (CallSuite scope) statement plan)
+      (remaining : ProtectedSuite scope inactive rest tail) :
+      ProtectedSuite scope inactive (statement :: rest) (.enter plan :: tail)
+
+/-- One nested checked try may reuse the leaf suite in any reached phase. -/
+def protectedSuite? (scope : Scope) (receivers : ModuleReceivers) (inactive : Bool) :
+    (source : List Source.Stmt) → Option {steps // ProtectedSuite scope inactive source steps}
+  | [] => some ⟨[], .nil⟩
+  | statement :: rest => do
+    let tail ← protectedSuite? scope receivers inactive rest
+    if let some nested := checkCallPlan scope (callSuite? scope receivers) statement then
+      return ⟨.enter nested.val :: tail.val, .enter nested.property tail.property⟩
+    else
+      let leaf ← callSuite? scope receivers inactive [statement]
+      return ⟨leaf.val.map .leaf ++ tail.val, .leaf leaf.property tail.property⟩
+
+abbrev CallTranslation (scope : Scope) :=
+  CallPlanTranslation scope (ProtectedSuite scope)
+
+def checkCalls (scope : Scope) (receivers : ModuleReceivers) :
+    (source : Source.Stmt) → Option {plan // CallTranslation scope source plan} :=
+  checkCallPlan scope (protectedSuite? scope receivers)
+
+end ExceptionalTry
+
 inductive Action (scope : Scope) where
   | scalar (action : ModuleEntry.Action scope)
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
-  | tryCalls (plan : ExceptionalTry.Plan (ExceptionalTry.CallStep scope))
+  | tryCalls (plan : ExceptionalTry.Plan (ExceptionalTry.ProtectedStep scope))
   | assertCall (plan : CallAssertion.Plan (CallArgument scope) (CallValue scope))
   | bindText (name : Name) (reference : GlobalReference scope name) (value : Core.Text)
   | bindDictionary (name : Name) (reference : GlobalReference scope name)
