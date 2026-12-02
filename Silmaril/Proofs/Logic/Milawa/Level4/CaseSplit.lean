@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Logic.Milawa.Level4.CaseSplit.Defs
 import Silmaril.Logic.Milawa.Level1.Thms
+import Silmaril.Proofs.Logic.Milawa.Level4.Propositional
 
 public section
 
@@ -9,6 +10,7 @@ namespace Silmaril.Milawa.Level4.CaseSplit.Proofs
 
 open Formula (por pnot)
 open Level1 (Derives)
+open Silmaril.Milawa.Level4.Proofs.Propositional
 
 theorem sourceOk_iff (method : String) (claim : Formula) (premises : List Formula)
     (extrasNil : Bool) :
@@ -39,72 +41,7 @@ theorem sourceOk_iff (method : String) (claim : Formula) (premises : List Formul
     · simp [sourceOk, extras, result]
     · simp [sourceOk, extras, result, disjoinedName, plainName]
 
-variable {ctx : Context} {a b c p f : Formula}
-
-private theorem syntaxOk (proof : Derives ctx f) : f.syntaxOk = true := by
-  cases proof with
-  | step ok _ => exact (Bool.and_eq_true_iff.mp ok).1
-
-private theorem schema (wf : a.wellFormed ctx.hasArity = true) (syn : a.syntaxOk = true) :
-    Derives ctx (por (pnot a) a) :=
-  .step (method := .propositionalSchema) (premises := []) (extras := .none)
-    (by
-      change (a.syntaxOk && a.syntaxOk && (a.wellFormed ctx.hasArity && decide (a = a))) = true
-      simp [syn, wf])
-    (by simp)
-
-private theorem cut (left : Derives ctx (por a b)) (right : Derives ctx (por (pnot a) c)) :
-    Derives ctx (por b c) := by
-  have hl := (Bool.and_eq_true_iff.mp (syntaxOk left)).2
-  have hr := (Bool.and_eq_true_iff.mp (syntaxOk right)).2
-  refine .step (method := .cut) (premises := [por a b, por (pnot a) c]) (extras := .none) ?_ ?_
-  · simpa [Level1.step, Formula.syntaxOk, Formula.wellFormed] using And.intro hl hr
-  · intro g mem
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-    rcases mem with rfl | rfl
-    · exact left
-    · exact right
-
-private theorem commute (h : Derives ctx (por a b)) : Derives ctx (por b a) :=
-  cut h (schema (Bool.and_eq_true_iff.mp (Level1.derives_wellFormed h)).1
-    (Bool.and_eq_true_iff.mp (syntaxOk h)).1)
-
-private theorem assoc (h : Derives ctx (por a (por b c))) : Derives ctx (por (por a b) c) := by
-  have ⟨ha, hbc⟩ := Bool.and_eq_true_iff.mp (syntaxOk h)
-  have ⟨hb, hc⟩ := Bool.and_eq_true_iff.mp hbc
-  refine .step (method := .associativity) (premises := [por a (por b c)]) (extras := .none) ?_ ?_
-  · simpa [Level1.step, Formula.syntaxOk, Formula.wellFormed] using And.intro (And.intro ha hb) hc
-  · intro g mem
-    simpa using (List.mem_singleton.mp mem ▸ h)
-
-private theorem expand (aw : a.wellFormed ctx.hasArity = true) (asyn : a.syntaxOk = true)
-    (h : Derives ctx b) : Derives ctx (por a b) := by
-  refine .step (method := .expansion) (premises := [b]) (extras := .none) ?_ ?_
-  · simpa [Level1.step, Formula.syntaxOk, Formula.wellFormed, aw] using And.intro asyn (syntaxOk h)
-  · intro g mem
-    exact (List.mem_singleton.mp mem).symm ▸ h
-
-private theorem contract (h : Derives ctx (por a a)) : Derives ctx a := by
-  refine .step (method := .contraction) (premises := [por a a]) (extras := .none) ?_ ?_
-  · have hs : a.syntaxOk = true := (Bool.and_eq_true_iff.mp (syntaxOk h)).1
-    simp [Level1.step, hs]
-  · intro g mem
-    exact (List.mem_singleton.mp mem).symm ▸ h
-
-private theorem applyImplication (ha : Derives ctx a) (hab : Derives ctx (por (pnot a) b)) :
-    Derives ctx b :=
-  contract (cut (commute (expand
-    (Bool.and_eq_true_iff.mp (Level1.derives_wellFormed hab)).2
-    (Bool.and_eq_true_iff.mp (syntaxOk hab)).2 ha)) hab)
-
-private theorem applyDisjoined (ha : Derives ctx (por p a))
-    (hab : Derives ctx (por p (por (pnot a) b))) : Derives ctx (por p b) := by
-  have bw : b.wellFormed ctx.hasArity = true :=
-    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Level1.derives_wellFormed hab)).2).2
-  have bs : b.syntaxOk = true :=
-    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (syntaxOk hab)).2).2
-  exact commute (contract (cut (commute (assoc (expand bw bs ha)))
-    (commute (assoc (commute (assoc hab))))))
+variable {ctx : Context}
 
 private def instanceFormula (x a y z : Term) : Formula :=
   por (pnot (thenCase x a y)) (por (pnot (elseCase x a z)) (result x a y z))
