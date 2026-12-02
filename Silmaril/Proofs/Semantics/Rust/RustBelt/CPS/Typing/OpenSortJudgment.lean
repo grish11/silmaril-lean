@@ -51,20 +51,20 @@ theorem continuations_subst (entries : Continuations Γ) (σ : Substitution Γ �
     (entries.subst σ).interp env = entries.interp (σ.environment env) := by
   simp only [Continuations.subst, Continuations.interp, List.map_map, Function.comp_def, continuation_subst]
 
-private theorem captures_subst (env : Env GF Δ) (σ : Substitution Γ Δ)
+theorem captures_subst (env : Env GF Δ) (σ : Substitution Γ Δ)
     (captures : List (String × Val Γ)) (expr : Expr) :
-    closeCaptures env (captures.map (fun (name, a) => (name, a.replace σ))) expr =
+    closeCaptures env (reindexCaptures σ captures) expr =
       closeCaptures (σ.environment env) captures expr := by
   induction captures with
   | nil => rfl
   | cons named rest ih =>
     rcases named with ⟨name, a⟩
-    simpa only [List.map_cons, closeCaptures, List.foldr_cons, resolve_val_subst] using
+    simpa only [reindexCaptures, List.map_cons, closeCaptures, List.foldr_cons, resolve_val_subst] using
       congrArg (fun body : Expr => body.subst name ((σ.environment env).resolveVal a).toExpr) ih
 
 theorem code_subst (code : Code Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
     (code.subst σ).interp env = code.interp (σ.environment env) := by
-  cases code with
+  induction code with
   | template expr captures closed => exact captures_subst env σ captures expr
   | jump target args =>
     simp only [Code.subst, Code.interp, Vector.toList_map, List.map_map, Function.comp_def,
@@ -72,6 +72,8 @@ theorem code_subst (code : Code Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) 
   | call callee args ret =>
     simp only [Code.subst, Code.interp, Vector.toList_map, List.map_map, Function.comp_def,
       resolve_val_subst, Path.interp_subst]
+  | letIn rhs tail ih =>
+    exact congr (congrArg (Expr.letIn tail.binder) ih) (captures_subst env σ tail.captures tail.body)
 
 theorem captures_closed (env : Env GF Γ) (captures : List (String × Val Γ))
     (expr : Expr) (scope : List String) (closed : expr.Closed (captures.map Prod.fst ++ scope)) :
@@ -90,6 +92,11 @@ theorem captures_closed (env : Env GF Γ) (captures : List (String × Val Γ))
     exact closed_subst _ name _ (closed_weaken _ (env.resolveVal val).closed (by simp))
       (ih (name :: scope) tailClosed)
 
+theorem let_tail_closed (tail : LetTail Γ) (env : Env GF Γ) :
+    (tail.interp env).Closed (Binder.names [tail.binder]) :=
+  captures_closed env _ _ _ (closed_weaken _ tail.closed
+    (fun _ h => List.mem_append.mpr (Or.symm (List.mem_append.mp h))))
+
 private theorem path_closed (env : Env GF Γ) (path : Path Γ) : (path.interp env).Closed [] := by
   induction path with
   | root a => exact (env.resolveVal a).closed
@@ -103,7 +110,7 @@ private theorem args_closed (env : Env GF Γ) (args : List (Path Γ)) :
     simp only [List.map_cons, Expr.areClosed, path_closed env p, ih, Bool.and_true]
 
 theorem code_closed (code : Code Γ) (env : Env GF Γ) : (code.interp env).Closed [] := by
-  cases code with
+  induction code with
   | template expr captures closed =>
     exact captures_closed env captures expr [] (by simpa only [List.append_nil] using closed)
   | jump target args =>
@@ -113,6 +120,18 @@ theorem code_closed (code : Code Γ) (env : Env GF Γ) : (code.interp env).Close
     simp only [Expr.Closed, Code.interp, callPaths, Expr.isClosed, Expr.areClosed,
       path_closed env callee, (endCallCont (env.resolveVal ret)).closed,
       args_closed env args.toList, Bool.and_true]
+  | letIn rhs tail ih =>
+    change ((tail.interp env).isClosed (Binder.names [tail.binder] ++ []) &&
+      ((rhs.interp env).isClosed [] && true)) = true
+    rw [List.append_nil, let_tail_closed tail env, ih]
+    rfl
+
+theorem environment_weaken_val (env : Env GF Γ) (result : Value) :
+    Substitution.environment Substitution.weakenVal (env.extend (s := .val) result) = env := by
+  cases env with
+  | mk lookup =>
+    exact congrArg (Env.mk (GF := GF) (Γ := Γ))
+      (funext fun s => funext fun i => by cases s <;> rfl)
 
 theorem body_at_subst (j : BodyJudgment Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
     (j.subst σ).at env = j.at (σ.environment env) := by

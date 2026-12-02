@@ -8,7 +8,7 @@ import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Context.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.LifetimeInclusion.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Call.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Function.Thms
-import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.LetCont.Defs
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Let.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Equalization.Transport.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Thms
 
@@ -167,54 +167,44 @@ private theorem caller : (BodyJudgment.mk callE callL [callRet] callT site.code)
     rw [h]
     exact tctx_incl_perm _ _ (.refl _)
 
+private theorem call_binding_interp (env : Env GF Scope) :
+    callBinding.interp env = callTail env := by
+  have fixed (v : Value) (name : String) (replacement : Expr) :=
+    subst_eq_self_of_closed _ name replacement v.closed (by simp)
+  simp [callBinding, LetTail.interp, closeCaptures, callTail, endCallCont, endCallBody, endLifetimeExpr,
+    Expr.subst, Expr.substEach, Expr.letIn, Binder.names, Binder.name?, fixed]
+  rfl
+
+private theorem call_binding_code (env : Env GF InCall) :
+    callBinding.code.interp env = site.code.interp env := by
+  have fixed (v : Value) (name : String) (replacement : Expr) :=
+    subst_eq_self_of_closed _ name replacement v.closed (by simp)
+  simp [callBinding, LetTail.code, LetTail.boundCapture, closeCaptures, reindexCaptures, site, CallSite.code,
+    Code.interp, callPaths, endCallCont, endCallBody, endLifetimeExpr, Path.interp,
+    Expr.subst, Expr.substEach, Expr.letIn, Binder.names, Binder.name?, fixed]
+  exact ⟨rfl, rfl, rfl⟩
+
+private theorem checked_call_tail :
+    (callBinding.judgment introduction [receiverContract] [argumentInput]).Valid GF := by
+  intro env
+  have typed := caller.instantiate env
+  change ⊢ typedBody (callE.interp env) (callL.interp env) (Continuations.interp [callRet] env)
+    (callT.interp env) (callBinding.code.interp env)
+  rw [call_binding_code]
+  exact typed
+
+theorem named_call_valid : programJudgment.Valid GF :=
+  let_result_extract introduction callBinding [receiverContract] callerInput [argumentInput]
+    named_intro checked_call_tail fun env =>
+      tctx_extract_ctx_perm _ _ (List.Perm.swap
+        (Resource.interp env (.hasty (.root flag) .boolean)) (argumentInput.interp env) [])
+
 theorem named_call (env : Env GF Scope) :
     ⊢ typedBody (external.interp env) (locals.interp env) (Continuations.interp [receiverContract] env)
       (callerInput.interp env) (program env) := by
-  let E := external.interp env
-  let L := locals.interp env
-  let C := Continuations.interp [receiverContract] env
-  let rest : Resources Scope := [argumentInput]
-  let p := (env.resolveVal argument).toExpr
-  let k := endCallCont (env.resolveVal receiver)
-  let instr := namedClosure.instruction signature external locals captures
-  have closed : (callTail env).Closed (Binder.names [.named "callee"]) := by
-    have returnClosed := closed_weaken _ k.closed (larger := ["callee"]) (by simp)
-    have argumentClosed := closed_weaken _ (env.resolveVal argument).closed (larger := ["callee"]) (by simp)
-    simp [callTail, Expr.Closed, Expr.isClosed, Expr.areClosed, Binder.names, Binder.name?,
-      show k.toExpr.isClosed ["callee"] = true from returnClosed,
-      show p.isClosed ["callee"] = true from argumentClosed, p, k]
-  have extract : TypeCtxExtractCtx E L (captures.interp env) (callerInput.interp env) (rest.interp env) :=
-    tctx_extract_ctx_perm E L (List.Perm.swap
-      (Resource.interp env (.hasty (.root flag) .boolean)) (argumentInput.interp env) [])
-  change ⊢ typedBody E L C (callerInput.interp env) (.letIn (.named "callee") (instr.code.interp env) (callTail env))
-  iapply type_let E L C (callerInput.interp env) (rest.interp env) (captures.interp env)
-    (fun f => instr.output.interp (env.extend (s := .val) f))
-    (.named "callee") (instr.code.interp env) (callTail env) closed (named_intro env) extract $$ []
-  iintro %f
-  let extended := env.extend (s := .val) f
-  have ambient : Substitution.environment lift extended = env := by
-    cases env with
-    | mk lookup =>
-      exact congrArg (Env.mk (GF := GF) (Γ := Scope)) (funext fun s => funext fun i => by cases s <;> rfl)
-  have code : site.code.interp extended = Expr.substBinder (.named "callee") f.toExpr (callTail env) := by
-    have retFixed := subst_eq_self_of_closed _ "callee" f.toExpr k.closed (by simp)
-    have argFixed := subst_eq_self_of_closed _ "callee" f.toExpr (env.resolveVal argument).closed (by simp)
-    change Expr.app f.toExpr [k.toExpr, p] = _
-    simp [callTail, Expr.substBinder, Expr.subst, Expr.substEach, p, k, retFixed, argFixed]
-  have Eeq : callE.interp extended = E := by rw [callE, Edges.interp_subst, ambient]
-  have Leq : callL.interp extended = L := by rw [callL, LocalLifetimes.interp_subst, ambient]
-  have Ceq : Continuations.interp [callRet] extended = C := by
-    change (Continuations.subst [receiverContract] lift).interp extended = _
-    rw [Continuations.interp_subst, ambient]
-  have Teq : callT.interp extended =
-      instr.output.interp extended ++ rest.interp env := by
-    have last : (argumentInput.subst lift).interp extended = argumentInput.interp env := by
-      rw [Resource.interp_subst, ambient]
-    change [Resource.interp extended (.hasty site.callee callSig.type), (argumentInput.subst lift).interp extended] = _
-    rw [last]
-    rfl
-  have typed := caller.instantiate extended
-  simp only [Eeq, Leq, Ceq, Teq, code] at typed
+  have typed := named_call_valid.instantiate env
+  change ⊢ typedBody _ _ _ _ (.letIn (.named "callee") (namedClosure.code.interp env) (callTail env))
+  rw [← call_binding_interp env]
   exact typed
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.FunctionExample
