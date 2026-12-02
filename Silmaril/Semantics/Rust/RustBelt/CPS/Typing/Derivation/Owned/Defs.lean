@@ -87,6 +87,10 @@ inductive SignatureScheme (n : Nat) (Callback : Type) where
   | fixed (signature : Signature n Lft Callback)
   | forLifetimes {m : Nat} (signature : Signature n (LifetimeRef m) Callback)
 
+/-- Outer variables visible in a function body after installing its own binders. -/
+def visibleScope (outer binders : List String) : List String :=
+  outer.filter (fun name => !binders.contains name)
+
 /-- An argument can carry a first-order function type with its own independent binder. -/
 abbrev FirstOrderScheme (n : Nat) := SignatureScheme n Empty
 abbrev CallbackScheme := Σ n, FirstOrderScheme n
@@ -586,6 +590,28 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
         let signature := scheme.instantiate selected
         Body calleeRet [(call, [])] (self :: calleeRet :: params.toList)
           ((.var self, .function scheme) :: argumentContext params signature.slots)
+          fn [] [(call, [])] signature.result (signature.external call))
+      (tail : Body ret returnL (name :: scope) ((.var name, .function scheme) :: T) next
+        localCont current returnTy external) :
+      Body ret returnL scope T
+        (.letIn (.named name) (.recursive (.named self) (.named calleeRet :: params.toList.map Binder.named) fn) next)
+        localCont current returnTy external
+
+  /-- Frozen recursive introduction with one captured function entry. The
+  result retains the original caller context, which supplies a copy. -/
+  | letRecFunctionCapture
+      {ret returnL returnTy external current localCont n m scope T name self calleeRet capture fn next}
+      (params : Vector String n) (scheme : FunctionScheme n) (capturedScheme : FunctionScheme m)
+      (fresh : name ∉ scope) (distinct : params.toList.Nodup) (returnFresh : calleeRet ∉ params.toList)
+      (selfFresh : self ∉ calleeRet :: params.toList)
+      (visible : capture ∉ self :: calleeRet :: params.toList)
+      (captured : (.var capture, .function capturedScheme) ∈ T)
+      (callee : ∀ (selected : scheme.Parameter) (call : Lft),
+        let signature := scheme.instantiate selected
+        Body calleeRet [(call, [])]
+          (self :: calleeRet :: (params.toList ++ visibleScope scope (self :: calleeRet :: params.toList)))
+          ((.var self, .function scheme) ::
+            (argumentContext params signature.slots ++ [(.var capture, .function capturedScheme)]))
           fn [] [(call, [])] signature.result (signature.external call))
       (tail : Body ret returnL (name :: scope) ((.var name, .function scheme) :: T) next
         localCont current returnTy external) :

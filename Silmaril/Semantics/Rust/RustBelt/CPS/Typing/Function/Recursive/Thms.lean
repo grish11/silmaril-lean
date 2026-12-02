@@ -13,6 +13,26 @@ open Iris Iris.BI Lifetime
 variable {GF : BundledGFunctors} [TypeG GF]
 local bi (IProp GF)
 
+/-- Frozen [`type_rec`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L399-422)
+with evaluated captures. `CopyC` is persistence of the whole capture context
+at every thread. `SendC` transports that context to the invoking thread.
+The body premise is specialized to the actual recursive self value. -/
+theorem type_rec_captures {A : Type} {n : Nat} (E : ExternalCtx) (L : LocalCtx)
+    (fp : A → FunctionParams GF n) (self ret : String) (params : Vector Binder n) (body : Expr)
+    (closed : body.Closed (Binder.names (.named self :: .named ret :: params.toList)))
+    (captures : TypeCtx GF)
+    (copy : ∀ tid, Persistent (typeCtx tid captures))
+    (send : ∀ source target, typeCtx source captures ⊢ typeCtx target captures)
+    (typed : ∀ (x : A) (κ : Lft) (k : Value) (args : Vector Value n),
+      let f := Value.recursive (.named self) (.named ret :: params.toList) body closed;
+      ⊢ typedBody ((fp x).external κ) [(κ, [])] [returnCont κ k (packedBox (fp x).result)]
+        (.hasty f.toExpr (functionOwnership fp) :: (functionInputs (fp x) args ++ captures))
+        (functionBody (.named self) (.named ret) params body closed k args)) :
+    ⊢ typedInstruction E L captures (.recursive (.named self) (.named ret :: params.toList) body)
+      (fun v => [.hasty v.toExpr (functionOwnership fp)]) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_rec_captures E L fp self ret params body closed captures
+    copy send typed
+
 /-- Capture-free frozen
 [`type_rec`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L399-422).
 The body premise is specialized to the recursive value that the CPS beta
