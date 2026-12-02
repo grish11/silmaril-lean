@@ -22,7 +22,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor
     callLinkedClass prepareLinkedClass initializerCaller evalClassBaseWith evalClassWith afterClass
     evalMutationWith commitMutationWith afterMutation applyHeapUpdateWith dictionaryWith readDictionaryWith
     linkedHasattrOperands? linkedHasattrWith applyIteratorAction invokeImmediate
-    clearBoundDictionary prepareBoundDictionaryClear invokeBoundDictionary settleDictionaryExpectation
+    clearBoundDictionary prepareBoundDictionaryClear updateBoundDictionary prepareBoundDictionaryUpdate invokeBoundDictionary settleDictionaryExpectation
     expectDictionaryException)
 open Silmaril.Languages.Python.Core.Closure.Executor renaming advanceWith → coreAdvanceWith, advanceIn → coreAdvance,
   fail → coreFail, failDispatch → coreFailDispatch, failMetadata → coreFailMetadata, resumeStore → coreResumeStore,
@@ -204,15 +204,33 @@ private theorem clearBoundDictionary_project (heap : HeapTable) (object : Core.M
     rw [← applyHeapUpdateWith_project]
     cases applyHeapUpdateWith preparation heap update <;> rfl
 
+private theorem updateBoundDictionary_project (heap : HeapTable) (object : Core.Module.Dictionary.Object)
+    (arguments : List Value) :
+    Try.mapReached HeapTable.project (updateBoundDictionary preparation heap some object arguments) =
+      updateBoundDictionary Preparation.ordinary heap.project some object arguments := by
+  have finiteHeap : preparation.project heap = heap.project := rfl
+  have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl
+  simp only [updateBoundDictionary, finiteHeap, ordinaryHeap]
+  cases prepareBoundDictionaryUpdate some heap.project object arguments with
+  | error => rfl
+  | ok update =>
+    cases update with
+    | none => rfl
+    | some change =>
+      simp only []
+      rw [← applyHeapUpdateWith_project]
+      cases applyHeapUpdateWith preparation heap change <;> rfl
+
 private theorem invokeBoundDictionary_project (heap : HeapTable) (method : Core.Module.Dictionary.Method)
     (object : Core.Module.Dictionary.Object) (arguments : List Value) :
     Try.mapReached HeapTable.project (invokeBoundDictionary preparation heap some method object arguments) =
       invokeBoundDictionary Preparation.ordinary heap.project some method object arguments := by
   cases method with
   | clear => exact clearBoundDictionary_project heap object _
+  | update => exact updateBoundDictionary_project heap object arguments
   | get | getItem | contains => exact withHeap_project heap _
 
-private theorem settleDictionaryExpectation_project (expected : ExceptionClass) (onReturn : Option String)
+private theorem settleDictionaryExpectation_project (expected : List ExceptionClass) (onReturn : Option String)
     (result : EStateM.Result Failure HeapTable Value) :
     Try.mapReached HeapTable.project (settleDictionaryExpectation expected onReturn result) =
       settleDictionaryExpectation expected onReturn (Try.mapReached HeapTable.project result) := by
@@ -221,7 +239,7 @@ private theorem settleDictionaryExpectation_project (expected : ExceptionClass) 
   | error failure reached =>
     cases failure with
     | defined error =>
-      by_cases accepted : expected.catches error.classify
+      by_cases accepted : (matchingExceptionClass expected error.classify).isSome
       · simp only [settleDictionaryExpectation, ite_eq_left accepted, Try.mapReached]
       · simp only [settleDictionaryExpectation, ite_eq_right accepted, Try.mapReached]
     | _ => rfl
@@ -232,14 +250,16 @@ private theorem expectDictionaryException_project (heap : HeapTable) (onReturn :
   cases arguments with
   | nil => rfl
   | cons expected rest =>
-    cases expected <;> try rfl
-    case exceptionClass expected =>
-      cases rest with
-      | nil => rfl
-      | cons callback arguments =>
-        cases callback <;> try rfl
-        case boundDictionary method object =>
-          simp only [expectDictionaryException, settleDictionaryExpectation_project, invokeBoundDictionary_project]
+    cases rest with
+    | nil => rfl
+    | cons callback arguments =>
+      cases callback <;> try rfl
+      case boundDictionary method object =>
+        cases selected : expected.exceptionTargets? with
+        | none => simp only [expectDictionaryException, selected, Try.mapReached]
+        | some classes =>
+          simp only [expectDictionaryException, selected, settleDictionaryExpectation_project,
+            invokeBoundDictionary_project]
 
 private theorem invokeImmediate_project (heap : HeapTable) (arguments : List Value) (native : NativeCallable) :
     Try.mapReached HeapTable.project (invokeImmediate preparation heap arguments native) =

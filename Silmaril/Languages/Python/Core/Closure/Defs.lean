@@ -86,6 +86,10 @@ instance (expected actual : ExceptionClass) : Decidable (expected.catches actual
   unfold ExceptionClass.catches
   infer_instance
 
+def matchingExceptionClass (expected : List ExceptionClass) (actual : ExceptionClass) :
+    Option ExceptionClass :=
+  expected.find? fun kind => decide (kind.catches actual)
+
 /-- Exact stock exception payloads for the checked raise forms. -/
 inductive ExceptionInstance where
   | empty (kind : ExceptionClass)
@@ -156,6 +160,7 @@ inductive Value where
   | float64 (value : Silmaril.Numeric.Ieee754.F64.Finite)
   | text (value : Core.Text)
   | exceptionClass (kind : ExceptionClass)
+  | exceptionTypeTuple (classes : List ExceptionClass)
   | exceptionInstance (value : ExceptionInstance)
   | function (value : Function)
   | tuple (items : List Core.Module.TupleDispatch.Element)
@@ -264,7 +269,7 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .bool value => some (.bool value)
   | .none => some .none
   | .tupleIterator _ | .tupleIteratorData _ => Option.none
-  | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
+  | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
 
 def Value.ofScalar : Core.Module.Value → Value
@@ -275,6 +280,16 @@ def Value.ofScalar : Core.Module.Value → Value
 def Value.tupleElement? : Value → Option Core.Module.TupleDispatch.Element
   | .text value => some (.text value)
   | value => value.scalar?.map .scalar
+
+def Value.exceptionClass? : Value → Option ExceptionClass
+  | .exceptionClass kind => some kind
+  | _ => Option.none
+
+def Value.exceptionTargets? : Value → Option (List ExceptionClass)
+  | .exceptionClass kind => some [kind]
+  | .exceptionTypeTuple classes => some classes
+  | .tuple [] => some []
+  | _ => Option.none
 
 def Value.dictionaryRead : Value → Core.Module.Dictionary.ReadValue
   | .dictionary object => .object object
@@ -393,13 +408,21 @@ inductive Failure where
   | unsupportedClass
   deriving DecidableEq, Repr
 
+/-- Construct a checked tuple after all positional item reads succeed. -/
+def Value.preparedTuple (values : List Value) : Except Failure Value :=
+  match values.mapM Value.tupleElement? with
+  | some items => .ok (.tuple items)
+  | Option.none =>
+    (values.mapM Value.exceptionClass?).elim (.error .unsupportedTupleElement)
+      (fun classes => .ok (.exceptionTypeTuple classes))
+
 /-- Integer-like values in the closed closure value profile. -/
 def Value.asInt? : Value → Option Int
   | .int value => some value
   | .bool false => some 0
   | .bool true => some 1
   | .tupleIterator _ | .tupleIteratorData _ => Option.none
-  | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
+  | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
 
 /-- Integer equality is checked before a comparison can consume a float. -/
@@ -408,7 +431,7 @@ def Value.equalInt : Value → Int → Except Failure Value
   | .int value, right => .ok (.bool (decide (value = right)))
   | .bool false, right => .ok (.bool (decide (0 = right)))
   | .bool true, right => .ok (.bool (decide (1 = right)))
-  | .none, _ | .text _, _ | .exceptionClass _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .tupleObject _, _
+  | .none, _ | .text _, _ | .exceptionClass _, _ | .exceptionTypeTuple _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .tupleObject _, _
   | .dictionary _, _ | .dictionaryData _, _ | .stockObjectClass, _ | .stockTypeClass, _
   | .stockObject _, _ | .linkedClass _, _ | .linkedInstance _, _ | .boundMethod _, _ | .linkedInstanceData .., _
   | .assertEqualHelper, _ | .assertIsHelper, _ | .assertTrueHelper, _ | .assertFalseHelper, _ | .assertFailHelper, _ | .stockHasattr, _ | .stockIsinstance, _ | .stockStrClass, _ | .stockBoolClass, _ | .assertInHelper, _ | .assertNotInHelper, _
@@ -773,6 +796,7 @@ def Value.truth (value : Value) (heap : Heap) : Bool :=
   | .tupleObject object => !object.contents.isEmpty
   | .dictionary object => (heap.dictionaryTruth? object).getD false
   | .tupleIterator _ => true
+  | .exceptionTypeTuple classes => !classes.isEmpty
   | .dictionaryData .. | .linkedInstanceData .. | .tupleIteratorData _ => false
 
 def dictionaryFailure : Core.Module.Dictionary.Failure → Failure

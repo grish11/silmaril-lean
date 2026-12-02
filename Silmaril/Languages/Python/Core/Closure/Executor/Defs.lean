@@ -67,6 +67,7 @@ inductive Operand (layout : Layout) where
   | scalarEquality (left right : NameRead layout)
   | binaryInt (op : IntegerOp) (left right : Operand layout)
   | tuple (items : List (TupleItem layout))
+  | argumentTuple (items : List (TupleItem layout))
   | textSlice (receiver : Core.Text) (bounds : Core.SliceBounds)
   | closure (code : CodeRef) (select : Fin code.layout.captures → CaptureSlot layout)
 
@@ -235,7 +236,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       match field.select definition with
       | some names => .ok names
       | none => .error (field.unavailable fn.code definition)
-  | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .tuple _ | .tupleObject _
+  | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .exceptionInstance _ | .tuple _ | .tupleObject _
   | .tupleIterator _ | .tupleIteratorData _ => .error .nonFunction
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
   | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
@@ -279,6 +280,11 @@ def evalTupleContentsIn (globals : GlobalLookup) (heap : Heap) (frame : Frame la
 def evalTupleIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
     (items : List (TupleItem layout)) : Except Failure Value :=
   (evalTupleContentsIn globals heap frame items).map .tuple
+
+def evalArgumentTupleIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (items : List (TupleItem layout)) : Except Failure Value := do
+  let values ← items.mapM (TupleItem.evalIn globals heap frame)
+  Value.preparedTuple values
 
 /-- The heap presentations share operand preparation and checked writes. -/
 structure Preparation (H : Type) where
@@ -404,6 +410,35 @@ def clearBoundDictionary {H : Type} (ops : Preparation H) (heap : H)
     | .ok _ reached => .ok .none reached
     | .error failure reached => .error failure reached
 
+/-- Merge the reached source entries into the live receiver. Insertion
+keeps the original representative and position of an equal key. -/
+def prepareBoundDictionaryUpdate {Input : Type} (project : Input → Option Value)
+    (heap : Heap) (object : Core.Module.Dictionary.Object) (arguments : List Input) :
+    Except Failure (Option Class.HeapUpdate) := do
+  let some target := heap.dictionaryEntries? object | throw .unsupportedDictionaryOperand
+  match arguments with
+  | [] => return none
+  | [input] =>
+    match project input with
+    | some (.dictionary source) =>
+      let some entries := heap.dictionaryEntries? source | throw .unsupportedDictionaryOperand
+      let updated := entries.foldl (fun current entry => Core.Module.Dictionary.insert entry current) target
+      return some (Class.DictionaryUpdate.heapUpdate (object, updated))
+    | some .none => throw (.defined (Class.typeError "'NoneType' object is not iterable"))
+    | _ => throw .unsupportedDictionaryOperand
+  | _ => throw (.defined (Class.typeError s!"update expected at most 1 argument, got {arguments.length}"))
+
+def updateBoundDictionary {H Input : Type} (ops : Preparation H) (heap : H)
+    (project : Input → Option Value) (object : Core.Module.Dictionary.Object) (arguments : List Input) :
+    EStateM.Result Failure H Value :=
+  match prepareBoundDictionaryUpdate project (ops.project heap) object arguments with
+  | .error failure => .error failure heap
+  | .ok none => .ok .none heap
+  | .ok (some update) =>
+    match applyHeapUpdateWith ops heap update with
+    | .ok _ reached => .ok .none reached
+    | .error failure reached => .error failure reached
+
 /-- Read an exact dictionary after arity checking. The key and default
 already reflect all reached argument effects. -/
 def readBoundDictionary {Input : Type} (project : Input → Option Value)
@@ -433,28 +468,33 @@ def readBoundDictionary {Input : Type} (project : Input → Option Value)
     (heap.dictionaryMembership object value).map (fun result => .bool result.2)
   | .contains, _ =>
     throw (.defined (Class.typeError s!"dict.__contains__() takes exactly one argument ({arguments.length} given)"))
-  | .clear, _ => throw .unsupportedPreparedCall
+  | .clear, _ | .update, _ => throw .unsupportedPreparedCall
 
 def invokeBoundDictionary {H Input : Type} (ops : Preparation H) (heap : H)
     (project : Input → Option Value) (method : Core.Module.Dictionary.Method)
     (object : Core.Module.Dictionary.Object) (arguments : List Input) : EStateM.Result Failure H Value :=
   match method with
   | .clear => clearBoundDictionary ops heap object arguments.length
+  | .update => updateBoundDictionary ops heap project object arguments
   | .get | .getItem | .contains => withHeap heap (readBoundDictionary project (ops.project heap) object method arguments)
 
 /-- A normal callback result raises the configured assertion. A matching
 exception returns None. Other failures leave with their reached heap. -/
-def settleDictionaryExpectation {H : Type} (expected : ExceptionClass) (onReturn : Option String) :
+def settleDictionaryExpectation {H : Type} (expected : List ExceptionClass) (onReturn : Option String) :
     EStateM.Result Failure H Value → EStateM.Result Failure H Value
   | .ok _ reached => .error (.defined (onReturn.elim .assertionError (assertFailError ∘ Core.Text.ofString))) reached
   | .error (.defined error) reached =>
-    if expected.catches error.classify then .ok .none reached else .error (.defined error) reached
+    if (matchingExceptionClass expected error.classify).isSome then .ok .none reached
+    else .error (.defined error) reached
   | .error failure reached => .error failure reached
 
 def expectDictionaryException {H : Type} (ops : Preparation H) (heap : H) (onReturn : Option String) :
     List Value → EStateM.Result Failure H Value
-  | .exceptionClass expected :: .boundDictionary method object :: arguments =>
-    settleDictionaryExpectation expected onReturn (invokeBoundDictionary ops heap some method object arguments)
+  | expected :: .boundDictionary method object :: arguments =>
+    match expected.exceptionTargets? with
+    | some classes =>
+      settleDictionaryExpectation classes onReturn (invokeBoundDictionary ops heap some method object arguments)
+    | none => .error .unsupportedPreparedCall heap
   | _ => .error .unsupportedPreparedCall heap
 
 /-- Immediate natives can mutate the reached heap without entering a
@@ -580,6 +620,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     let second ← right.evalIn globals heap frame
     first.compareScalar second
   | .tuple items => readHeap ops (evalTupleIn globals · frame items)
+  | .argumentTuple items => readHeap ops (evalArgumentTupleIn globals · frame items)
   | .textSlice receiver bounds => fun heap =>
     withHeap heap ((receiver.slice? bounds).elim (.error (.defined .zeroSliceStep)) (fun result => .ok (.text result)))
   | .closure code select => pure (.function (frame.closure code select))
@@ -951,6 +992,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
       EvaluatesIn globals frame heap left (.ok lhs afterLeft) →
       EvaluatesIn globals frame afterLeft right (.ok rhs reached) →
       EvaluatesIn globals frame heap (.binaryInt op left right) (withHeap reached (Value.binaryInt op lhs rhs))
+  | argumentTuple (heap : Heap) (items : List (TupleItem layout)) :
+      EvaluatesIn globals frame heap (.argumentTuple items)
+        (withHeap heap (evalArgumentTupleIn globals heap frame items))
   | tuple (heap : Heap) (items : List (TupleItem layout)) :
       EvaluatesIn globals frame heap (.tuple items) (withHeap heap (evalTupleIn globals heap frame items))
   | textSlice (heap : Heap) (receiver : Core.Text) (bounds : Core.SliceBounds) :
@@ -996,6 +1040,8 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
       Rejects table arguments heap (.float64 value) (.call (.defined .notCallable))
   | nonCallableText (value : Core.Text) :
       Rejects table arguments heap (.text value) (.call (.defined .notCallable))
+  | nonCallableExceptionTuple (classes : List ExceptionClass) :
+      Rejects table arguments heap (.exceptionTypeTuple classes) (.call (.defined .notCallable))
   | nonCallableTuple (items : List Core.Module.TupleDispatch.Element) :
       Rejects table arguments heap (.tuple items) (.call (.defined .notCallable))
   | nonCallableTupleObject (object : Core.Module.TupleDispatch.Object) :

@@ -54,6 +54,7 @@ inductive Method where
   | get
   | getItem
   | contains
+  | update
   deriving DecidableEq, Repr
 
 def method? (field : String) : Option Method :=
@@ -61,6 +62,7 @@ def method? (field : String) : Option Method :=
   else if field == "get" then some .get
   else if field == getItemAttribute then some .getItem
   else if field == "__contains__" then some .contains
+  else if field == "update" then some .update
   else none
 
 structure Clear where
