@@ -29,7 +29,7 @@ def percentIntegerText (base : Nat) (upper : Bool) (number : Int) : String :=
     String.ofList (if number < 0 then '-' :: digits else digits)
 
 def percentExcludedConversion (conversion : UInt8) : Bool :=
-  [99, 101, 102, 103, 69, 70, 71].contains conversion
+  [101, 102, 103, 69, 70, 71].contains conversion
 
 def percentNumeric (conversion : UInt8) (value : Value) : Except Error FormatPiece :=
   match percentIntegerStyle conversion with
@@ -41,10 +41,41 @@ def percentNumeric (conversion : UInt8) (value : Value) : Except Error FormatPie
     if percentExcludedConversion conversion then .error (.percentUnsupported conversion)
     else .error (.percentUnknown conversion)
 
+def percentCharacterPiece (c : Char) : FormatPiece :=
+  .bytes (String.utf8EncodeChar c).toArray
+
+/-- Go checks the Unicode code point range after integer conversion.
+Its rune writer maps surrogate code points to U+FFFD. -/
+def percentCharacterInt (number : Int) : Except Error FormatPiece :=
+  if 0 ≤ number ∧ number ≤ 0x10FFFF then
+    let c := if 0xD800 ≤ number ∧ number ≤ 0xDFFF then '�' else Char.ofNat number.toNat
+    .ok (percentCharacterPiece c)
+  else .error (.percentCharacterCode number)
+
+/-- A string must be consumed by one decoding unit. Go consumes one byte
+on malformed input and writes U+FFFD only when that byte is the whole string. -/
+def percentCharacterBytes (bytes : ByteArray) : Except Error FormatPiece :=
+  match bytes.utf8DecodeChar? 0 with
+  | some c =>
+    if c.utf8Size = bytes.size then .ok (percentCharacterPiece c)
+    else .error .percentCharacterString
+  | none =>
+    if bytes.size = 1 then .ok (percentCharacterPiece '�')
+    else .error .percentCharacterString
+
+def percentCharacter (value : Value) : Except Error FormatPiece :=
+  match value with
+  | .scalar (.int number) => percentCharacterInt number
+  | _ =>
+    match value.stringBytes? with
+    | some bytes => percentCharacterBytes ⟨bytes⟩
+    | none => .error (.percentCharacterType value)
+
 def percentConversion (conversion : UInt8) (value : Value) : Except Error FormatPiece :=
   if conversion = 115 then renderFormat false value
   else if conversion = 114 then renderFormat true value
   else if conversion = 37 then .ok (.byte 37)
+  else if conversion = 99 then percentCharacter value
   else percentNumeric conversion value
 
 def percentArguments (heap : Heap) : Value → Except Error (List Value)

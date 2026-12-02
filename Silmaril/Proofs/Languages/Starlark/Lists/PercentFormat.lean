@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Lists.PercentFormat.Operational.Defs
 import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Thms
+import Silmaril.Proofs.Languages.Starlark.Lists.PercentFormat.Character
 
 public section
 
@@ -43,8 +44,9 @@ private theorem converts_eq {byte} {value : Value} {out} (ran : PercentConverts 
   cases ran with
   | plain rendered | quoted rendered => exact (rendersFormat_iff ..).mp rendered
   | percent => rfl
-  | numeric notPlain notQuote notPercent numeric =>
-    simp [percentConversion, notPlain, notQuote, notPercent, numeric_eq numeric]
+  | character rendered => exact (percentCharacters_iff ..).mp rendered
+  | numeric notPlain notQuote notPercent notChar numeric =>
+    simp [percentConversion, notPlain, notQuote, notPercent, notChar, numeric_eq numeric]
 
 private theorem converts_run (byte : UInt8) (value : Value) :
     PercentConverts value byte (percentConversion byte value) := by
@@ -56,8 +58,12 @@ private theorem converts_run (byte : UInt8) (value : Value) :
       exact .quoted ((rendersFormat_iff ..).mpr rfl)
     · by_cases percent : byte = 37
       · subst byte; exact .percent
-      · simpa only [percentConversion, ite_eq_right plain, ite_eq_right quoted, ite_eq_right percent] using
-          PercentConverts.numeric plain quoted percent (numeric_run byte value)
+      · by_cases character : byte = 99
+        · subst byte
+          exact .character ((percentCharacters_iff ..).mpr rfl)
+        · simpa only [percentConversion, ite_eq_right plain, ite_eq_right quoted, ite_eq_right percent,
+            ite_eq_right character] using
+            PercentConverts.numeric plain quoted percent character (numeric_run byte value)
 
 private theorem names_eq {heap rhs key out} (ran : PercentNames heap rhs key out) :
     percentNamed heap rhs key = out := by
