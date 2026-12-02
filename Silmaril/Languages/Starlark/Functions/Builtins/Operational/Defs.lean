@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.DictionaryUpdate.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Iteration.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Operational.Defs
 
@@ -208,6 +209,7 @@ store premises. Collection allocation reuses the shared heap primitives. -/
 inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value → Prop where
   | keyword {id : Builtin} {values : List Lists.Value} {name : String}
       {value : Lists.Value} {rest : List (String × Lists.Value)} :
+      (∀ address, id ≠ .dictUpdate address) →
       Invokes state id ⟨values, (name, value) :: rest⟩ (.error (.builtinKeyword id name) state)
   | missing {id : Builtin} : minArity id = 1 →
       Invokes state id ⟨[], []⟩ (.error (arityError id 0) state)
@@ -276,6 +278,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       DictSetDefaults state address key fallback out → Invokes state (.dictSetDefault address) ⟨[key, fallback], []⟩ out
   | dictPopItem {address : Address} {out : Outcome Lists.Value} :
       DictPopItems state address out → Invokes state (.dictPopItem address) ⟨[], []⟩ out
+  | dictUpdate {address : Address} {actual : Actual} {out : Outcome Lists.Value} :
+      DictUpdates address state actual out → Invokes state (.dictUpdate address) actual out
   | dictClear {address : Address} {out : Outcome Unit} :
       DictClears state address out →
       Invokes state (.dictClear address) ⟨[], []⟩ (Outcome.resume out fun () => pure (.scalar .none))

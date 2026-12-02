@@ -6,6 +6,7 @@ import Silmaril.Languages.Starlark.Binary64.Thms
 import Silmaril.Languages.Starlark.Lists.Thms
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Snapshots
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryMutation
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryUpdate
 
 public section
 
@@ -181,6 +182,7 @@ private theorem clearEdits (state : State) (address : Address) (out : Outcome Un
 theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out : Outcome Value}
     (h : Invokes state id args out) : invoke id args state = out := by
   cases h with
+  | keyword allowed => cases id <;> first | rfl | exact (allowed _ rfl).elim
   | missing h => cases id <;> simp_all [minArity] <;> rfl
   | extra excluded arity =>
     cases id with
@@ -215,14 +217,21 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | dictPop ran | dictPopDefault ran => exact (dictPops_iff_popAt ..).mp ran
   | dictSetDefault ran | dictSetDefaultValue ran => exact (dictSetDefaults_iff_setDefaultAt ..).mp ran
   | dictPopItem ran => exact (dictPopItems_iff_popItemAt ..).mp ran
+  | dictUpdate ran => exact (dictUpdates_iff_updateCall ..).mp ran
   | dictSnapshot ran => exact (snapshots_iff_snapshotAt ..).mp ran
   | _ => rfl
 
 theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
     Invokes state id args (invoke id args state) := by
+  by_cases update : ∃ address, id = .dictUpdate address
+  · obtain ⟨address, rfl⟩ := update
+    exact .dictUpdate ((dictUpdates_iff_updateCall ..).mpr rfl)
+  have regular (address : Address) : id ≠ .dictUpdate address := fun equality => update ⟨address, equality⟩
   obtain ⟨positional, keywords⟩ := args
   cases keywords with
-  | cons entry rest => cases entry; exact .keyword
+  | cons entry rest =>
+    cases entry
+    cases id <;> first | exact .keyword regular | exact (regular _ rfl).elim
   | nil =>
     cases positional with
     | nil =>
@@ -237,6 +246,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         simp only [invoke, clearDictAt, runBind]
         exact .dictClear ((dictClears_iff_clearDict ..).mpr rfl)
       | dictPopItem => exact .dictPopItem ((dictPopItems_iff_popItemAt ..).mpr rfl)
+      | dictUpdate => exact (regular _ rfl).elim
       | dictSnapshot => exact .dictSnapshot ((snapshots_iff_snapshotAt ..).mpr rfl)
       | _ => exact .missing rfl
     | cons value tail =>
@@ -297,6 +307,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | dictGet => exact .dictGet ((dictGets_iff_getAt ..).mpr rfl)
         | dictPop => exact .dictPop ((dictPops_iff_popAt ..).mpr rfl)
         | dictSetDefault => exact .dictSetDefault ((dictSetDefaults_iff_setDefaultAt ..).mpr rfl)
+        | dictUpdate => exact (regular _ rfl).elim
         | abs =>
           cases value with
           | scalar value =>

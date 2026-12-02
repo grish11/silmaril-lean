@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Starlark.Functions.Builtins.Operational.Defs
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Eval
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryMutation
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryUpdate
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Snapshots
 
 public section
@@ -83,6 +84,17 @@ in the exact post-deletion store. -/
 theorem dictPopItems_iff_popItemAt (state : State) (address : Address) (out : Outcome Lists.Value) :
     DictPopItems state address out ↔ popItemAt address state = out :=
   Proofs.Languages.Starlark.Functions.Builtins.dictPopItems_iff_popItemAt state address out
+
+/-- A single update write agrees with the canonical guarded edit. -/
+theorem updateWrites_iff_writeDict (state : State) (address : Address) (key value : Lists.Value)
+    (out : Outcome Unit) : UpdateWrites state address key value out ↔ writeDict address key value state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.updateWrites_iff_writeDict state address key value out
+
+/-- Checked update agrees on the ordered write prefix, first reached failure
+and the full reached store after iterator restoration. -/
+theorem dictUpdates_iff_updateCall (address : Address) (state : State) (actual : Actual)
+    (out : Outcome Lists.Value) : DictUpdates address state actual out ↔ updateCall address actual state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.dictUpdates_iff_updateCall address state actual out
 
 /-- The built-in rules account for the exact value or error and final store. -/
 theorem invokes_iff_invoke (state : State) (id : Builtin) (args : Actual) (out : Outcome Lists.Value) :

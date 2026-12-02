@@ -17,6 +17,10 @@ public inductive DictMethodFailure where
   | unhashable (selector : Attribute)
   | missingPop (key : Int)
   | emptyPopItem
+  | updateNone
+  | updatePairType (index : Nat) (value : Int)
+  | updatePairLength (index supplied : Nat)
+  | updateDuplicate (name : String)
   | arity (selector : Attribute) (supplied : Nat)
   | keyword (selector : Attribute)
   | iterating (selector : Attribute)
@@ -24,7 +28,7 @@ public inductive DictMethodFailure where
 
 public def dictMutationVerb : Attribute → String
   | .pop | .popitem => "delete from"
-  | .setdefault => "insert into"
+  | .setdefault | .update => "insert into"
   | selector => selector.name
 
 public def DictMethodFailure.goMessage : DictMethodFailure → String
@@ -33,10 +37,15 @@ public def DictMethodFailure.goMessage : DictMethodFailure → String
   | .unhashable selector => s!"{selector.name}: unhashable type: list"
   | .missingPop _ => "pop: missing key"
   | .emptyPopItem => "popitem: empty dict"
+  | .updateNone => "update: got NoneType, want iterable"
+  | .updatePairType index _ => s!"update: dictionary update sequence element #{index} is not iterable (int)"
+  | .updatePairLength index supplied => s!"update: dictionary update sequence element #{index} has length {supplied}, want 2"
+  | .updateDuplicate name => s!"update: duplicate keyword arg: {reprStr name}"
   | .arity selector@(.get) 0 | .arity selector@(.pop) 0 | .arity selector@(.setdefault) 0 =>
     s!"{selector.name}: got 0 arguments, want at least 1"
   | .arity selector@(.get) n | .arity selector@(.pop) n | .arity selector@(.setdefault) n =>
     s!"{selector.name}: got {n} arguments, want at most 2"
+  | .arity .update n => s!"update: got {n} arguments, want at most 1"
   | .arity selector n => s!"{selector.name}: got {n} arguments, want 0"
   | .keyword selector => s!"{selector.name}: unexpected keyword arguments"
   | .iterating selector => s!"cannot {dictMutationVerb selector} hash table during iteration"
@@ -116,17 +125,25 @@ private def failureMatches (address : Address) (expected : DictMethodFailure) (a
   | .unhashable _, .unhashableKey (.tuple _) => true
   | .missingPop key, .missingKey (.scalar (.int actual)) => key == actual
   | .emptyPopItem, .emptyDictionary actual => actual == address
+  | .updateNone, .builtinType (.dictUpdate actual) (.scalar .none) => actual == address
+  | .updatePairType index value, .dictionaryUpdatePairType actual (.scalar (.int observed)) =>
+    index == actual && value == observed
+  | .updatePairLength index supplied, .dictionaryUpdatePairLength actual count =>
+    index == actual && supplied == count
+  | .updateDuplicate name, .multipleArgumentValues actual => name == actual
   | .arity selector count, .builtinArity method minimum maximum supplied =>
     let (lo, hi) : Nat × Nat := match selector with
       | .get | .pop | .setdefault => (1,2)
+      | .update => (0,1)
       | _ => (0,0)
     some method == selector.bind (.dict address) && minimum == lo && maximum == hi && supplied == count
   | .keyword selector, .builtinKeyword method "x" => some method == selector.bind (.dict address)
   | .iterating _, .activeIteration bound => bound == address
   | _, _ => false
 
-private def runControl (control : DictMethodControl) : Bool := Id.run do
-  let .ok parsed := parseUtf8 control.source.toUTF8 | return false
+private def runDictControl (source : String) (expected : Except DictMethodFailure Int)
+    (entries : List Lists.Entry) (effects : Int) : Bool := Id.run do
+  let .ok parsed := parseUtf8 source.toUTF8 | return false
   let .ok resolved := Modules.Resolve.resolve parsed.toCommands | return false
   let result := Modules.initializeModule resolved.program (fun _ => none) resolved.source caller
   let final := match result with | .ok _ state | .error _ state => state
@@ -135,17 +152,21 @@ private def runControl (control : DictMethodControl) : Bool := Id.run do
   let .ok (.dict target) := value "target" | return false
   let .ok (.list events) := value "events" | return false
   let reaches (frozen : Bool) :=
-    let entries := control.entries.map fun (k, v) => Lists.Entry.mk (int k) [.scalar (.int k)] (int v)
     final.heap[target]? == some ⟨.dict entries, frozen⟩ &&
-      final.heap[events]? == some ⟨.list [int control.effects], frozen⟩
+      final.heap[events]? == some ⟨.list [int effects], frozen⟩
   return (value "alias").toOption == some (.dict target) && final.iterators == caller.iterators &&
     (final.bindingValue (globalSlot "marker")).toOption == some (int 42) &&
-    match control.expected, result with
+    match expected, result with
     | .ok expected, .ok published _ =>
       published.exports.lookup "out" == some (int expected) && reaches true
     | .error expected, .error (.runtime actual) _ =>
       failureMatches target expected actual && (value "out").toOption.isNone && reaches false
     | _, _ => false
+
+private def runControl (control : DictMethodControl) : Bool :=
+  runDictControl control.source control.expected
+    (control.entries.map fun (k, v) => Lists.Entry.mk (int k) [.scalar (.int k)] (int v))
+    control.effects
 
 #guard dictionaryMethodControls.all runControl
 
@@ -177,7 +198,7 @@ public def dictionaryMethodProducerLabel := "dictionary_methods"
 public def FrozenDictControl.producer (control : FrozenDictControl) : String :=
   match control.selector with
   | .get => "def make():\n  table={7:37}\n  table[2]=table\n  return table.get\nsaved=make()"
-  | .pop | .popitem | .setdefault =>
+  | .pop | .popitem | .setdefault | .update =>
     "def make():\n  return {7:37}." ++ control.selector.name ++ "\nsaved=make()"
   | _ => "def make():\n  return {}.clear\nsaved=make()"
 
@@ -204,7 +225,7 @@ private def frozenReached (control : FrozenDictControl) : Bool := Id.run do
     let first := Lists.Entry.mk (int 7) [.scalar (.int 7)] (int 37)
     match control.selector with
     | .get => [first, ⟨int 2, [.scalar (.int 2)], .dict address⟩]
-    | .pop | .popitem | .setdefault => [first]
+    | .pop | .popitem | .setdefault | .update => [first]
     | _ => []
   let observes (published : Bool) :=
     (published || final.runtime.heap.toList.contains ⟨.list [int 1], false⟩) &&
@@ -236,6 +257,6 @@ private def runtimeError (source : String) : Option Lists.Error := do
   | _, _ => false
 
 #guard (parseUtf8 "x={}\nx.clear=0".toUTF8).isOk == false &&
-  (parseUtf8 "x={}\nx.update({})".toUTF8).isOk == false
+  (parseUtf8 "x={}\nx.update=0".toUTF8).isOk == false
 
 end Silmaril.Languages.Starlark.Frontend.Module

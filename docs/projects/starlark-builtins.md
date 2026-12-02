@@ -286,7 +286,7 @@ has separate candidate rules. CPython permits the tested clear during
 iteration when the loop breaks before advancing again.
 [Pinned spec on get][spec-dict-get] · [Pinned spec on clear][spec-dict-clear] · [Pinned Go methods][go-dict-methods] · [Pinned Go lookup][go-dict-lookup]
 
-Dictionary `update` remains outside the profile. Discovery, other receiver families,
+Discovery, other receiver families,
 attribute stores, bound-method identity and bound-method keys remain
 excluded, including method keys reached through tuples.
 [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/DictionaryMethodChecks.lean)
@@ -363,8 +363,7 @@ It returns the fallback on the tested iterated pop miss, and raises a
 type error for an unhashable pop key where Lean and Go first report the
 iteration guard. CPython returns the supplied fallback for the unhashable
 key in both tested empty cases, including after clear. Dictionary
-`update`, other receiver
-families including list pop, discovery, attribute stores and bound-method
+other receiver families including list pop, discovery, attribute stores and bound-method
 identity and keys remain outside the checked slice.
 [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/DictionaryMutationChecks.lean)
 
@@ -391,10 +390,54 @@ CPython removes the last inserted row, permits the tested removal during
 iteration before an immediate break, and raises `KeyError` on an empty table.
 [Pinned spec][spec-dict-popitem] · [Pinned Go][go-dict-popitem] · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/DictionaryMutationChecks.lean)
 
-Dictionary `update` remains separate. It needs ordered mapping and iterable
-pair writes, keyword writes, and retention of successful writes on a later
-failure. Discovery, attribute stores, bound-method identity and keys, and
+Discovery, attribute stores, bound-method identity and keys, and
 other receiver families remain excluded from this slice.
+
+## Bound dictionary update
+
+`update` takes zero or one positional argument and accepts ordered keywords.
+Ordinary call preparation evaluates the callee and reached operands, then
+expands `*` and `**` under the existing checked rules. Excess positional
+arguments fail before any update write. The saved callable keeps the original
+receiver address and observes the reached heap, including operand effects.
+
+A dictionary input contributes a snapshot of its ordered key/value rows.
+Other inputs must have an existing checked iterator. Lists, tuples and
+ranges can be the positional iterable. Each yielded pair must be a list,
+tuple, dictionary or range of length two. A dictionary used as a pair yields
+its keys. A range only materializes the two fields of an admitted pair.
+The outer and successful pair iterators stay active through later reached
+writes, including keywords, then restore the original stack on either exit.
+A dictionary used as the positional mapping acquires no iterator guard.
+
+Each element is validated as a pair before attempting its write. Each write
+checks the receiver's frozen and active-iteration guards before validating
+the key. Overwrite retains the earlier key representation and position.
+Fresh entries append in order. The first error retains all prior writes and
+operand effects. Explicit keywords and the expanded mapping are written in
+that order after positional input succeeds. A repeated keyword fails after
+all keyword writes, reporting the first repetition in traversal order.
+Success returns `None` without allocating a result cell.
+The independent rules and exact agreement cover ordered writes, reached
+errors, and the full store after restoring the iterator stack.
+[Operational agreement](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean)
+
+The pinned spec permits positional `None` and describes frozen or actively
+iterated receivers as errors. Pinned Go rejects positional `None` and guards
+each write, so empty updates succeed even on guarded receivers. A mutable
+dictionary can update itself from its ordered row snapshot, while nonempty
+self-update reaches a write guard on a frozen or actively iterated receiver.
+The checked slice follows Go on these cases and on duplicate keyword writes.
+CPython rejects duplicate names during call preparation, so it leaves the
+destination untouched. The controls also distinguish CPython's behavior
+when the destination itself is yielded as a pair or is already iterated.
+[Pinned spec][spec-dict-update] · [Pinned Go update][go-dict-update] · [Go write sequence][go-update-sequence]
+
+Canonical key validation and equality remain in force, including their
+existing boundaries with Go's physical probes. Other mapping and iterable
+carriers, host attributes, method discovery, bound-method identity and keys,
+and opt-in Go backend dispatch remain outside this slice.
+[UTF-8 source controls](../../Silmaril/Languages/Starlark/Frontend/Module/DictionaryUpdateChecks.lean)
 
 ## Dialect and coverage
 
@@ -487,5 +530,8 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [spec-dict-setdefault]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7setdefault
 [spec-dict-popitem]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7popitem
 [go-dict-popitem]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1274-L1288
+[spec-dict-update]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7update
+[go-dict-update]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1309-L1317
+[go-update-sequence]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2410-L2466
 [go-dict-mutate]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1257-L1307
 [go-dict-delete]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L285-L339
