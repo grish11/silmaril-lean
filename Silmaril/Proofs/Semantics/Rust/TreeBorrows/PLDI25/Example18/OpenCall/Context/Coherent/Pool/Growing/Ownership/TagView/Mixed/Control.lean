@@ -16,7 +16,7 @@ open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView (Kind)
 open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView.Mixed
 open ProtectedWrite (WriteShape write writeItem writeAt)
 
-private theorem find_after_write {f : Sparse.Item → Option Sparse.Item} {old new : Sparse.Tree}
+theorem find_after_write {f : Sparse.Item → Option Sparse.Item} {old new : Sparse.Tree}
     {tag : Sparse.NumericTag} {item : Sparse.Item}
     (info : ∀ {x y}, f x = some y → x.info = y.info)
     (mapped : old.mapM f = some new)

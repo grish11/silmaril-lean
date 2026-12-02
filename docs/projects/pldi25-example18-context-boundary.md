@@ -1139,12 +1139,55 @@ entry. In the one-byte case this is `M !! tag = Some L` and
 `L !! loc = Some (EnsuringAccess ae)` for some `L` and `ae`,
 interpreted by `call_set_interp`. The supported Lean Reserved
 shape records an unconflicted initialized writer with a live
-physical protector and Active ancestors. The theorem takes both
-physical stores as premises. The call-map fragment, its
-ensuring-access interpretation, derivation of step availability
-from that resource and source safety, the full `state_interp`
-with program resources, and guarded `ext_rel` continuations
-remain open.
+physical protector and Active ancestors. The mixed activation
+theorem takes both physical stores as premises.
+
+### Strong ensuring-access call resource
+
+`CallResource.Authority` owns the finite call table, with the
+same call-to-tag-to-location payload type as the frozen map.
+`CallResource.Fragment` owns the full payload of one call and
+is exclusive at that call ID. `Interprets` checks that mapped
+calls are live and mapped tags are fresh and belong to at most
+one call. In the strong ensuring-access slice, each mapped
+location also has the exact tagged item and strong protector
+for that call in the physical tree, with enabled permission
+when initialized. `ensuring_access` derives this placement in
+both states by combining full fragment ownership, exact
+authority lookup, and the nested tag/location lookup.
+[Lean call resource](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/CallResource/Thms.lean)
+
+A live physical guard says that the item's protector call is
+live. The owned nested `Ensures` lookup additionally identifies
+the precise call, tag and byte. Even with that lookup and the
+certified Reserved control, a different initialized foreign
+item with an active protector would block the write.
+`reserved_reducible_iff` isolates that blocker for a literal
+one-byte integer store. `source_clear_of_safe` proves its
+absence by inverting reducibility at the actual reachable
+source slot. `activate_from_source_safe` transfers that fact
+along equality of the selected block and live call set and
+constructs the physical store on each side from the derived
+control. The old heap bytes and new integers may differ
+between the states.
+
+`frame_writes` restores each interpreted call entry after a
+physical write and preserves the full authority and any Iris
+frame. In `activate_from_source_safe`, that restoration
+composes with the existing mixed tag-kind and heap-view
+update. The same call table and full call fragment survive,
+while the Reserved fragment and both full byte views change
+and the public-alias status is derived. The supported mixed
+view separation premises still apply.
+
+Weak ensuring access with the no-children condition and the
+deallocable interpretation are open. The current safety
+transport uses selected-block equality where the frozen
+proof uses directional tree agreement. Full `state_interp`
+still requires the remaining borrow invariants, state
+relation, program resources, and call creation and exit
+updates. The guarded `ext_rel` continuation and its connection
+to the simulation fixpoints and adequacy also remain open.
 
 ## Frozen anchors
 
@@ -1220,3 +1263,7 @@ SHA-256 is
 - `tree_borrows/logical_state.v:141–148,320–357` and
   `tree_borrows/step_laws/steps_unique.v:373–393` fix the exact
   ensuring-access evidence and the three authority updates at activation.
+- `tree_borrows/logical_state.v:15–24,141–152,320–357` and
+  `tree_borrows/step_laws/steps_unique.v:245–273,319–328,583–599`
+  fix the call-map payload, exclusive fragment, strong/weak interpretation,
+  and source-safety and target-access premises for protected activation.

@@ -58,7 +58,7 @@ theorem item_effect {calls : List CallId} {via : Tag} {offsets : List Int}
       | some lp => simp [Sparse.Item.effective, inside, h]
   next => contradiction
 
-private theorem write_map {old new : Sparse.Tree} {calls : List CallId} {place : Sparse.Place}
+theorem write_map {old new : Sparse.Tree} {calls : List CallId} {place : Sparse.Place}
     (positive : place.size ≠ 0) (step : write old calls place = some new) :
     ∃ writer, old.mapM (writeItem calls writer place.offsets) = some new := by
   unfold write at step
