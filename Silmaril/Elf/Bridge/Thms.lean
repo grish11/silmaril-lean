@@ -12,7 +12,8 @@ PROVED, conditionally on the named bridge goals (taken as hypotheses, never assu
 * `directCall_of_roLoaded`: **direct-call ⊑ `RoLoaded`**. In memory where the read-only segments
   of `F` are loaded at `base` (`ElfBind.RoLoaded`), the code an API fact `CodeAt` names is
   fetchable at `base + v`: the premise of a direct-call function specification. From `ElfBind.code_loaded` with `Task.codeAt_iff` and
-  `Task.placement_iff`.
+  `Task.placement_iff` (both proved outright in `Silmaril.Elf.BindEq.Thms`, which exports the
+  unconditional `Silmaril.Elf.BindEq.directCall_of_roLoaded'` and `directCall_of_binds`).
 * `directCall_of_exeLoaded`: the same from the loader relation `Dyn.ExeLoaded`, with
   `Task.roLoaded_of_exeLoaded`.
 
