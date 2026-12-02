@@ -81,6 +81,75 @@ example : join (split 4096 4096 seven).1 (split 4096 4096 seven).2 = seven ∧
     ((split 4096 4096 seven).2.val = 2 ^ 8192 / 7 / 2 ^ 4096) := by
   decide +kernel
 
+/-! ## Zero at every width, maximum values and byte-count boundaries -/
+
+example : (0 : PackedNat 0).val = 0 ∧ (0 : PackedNat 1).val = 0 ∧ (0 : PackedNat 7).val = 0 ∧
+    (0 : Packed4096) = zero ∧ (0 : PackedNat 0).toListLE = [] ∧
+    (0 : PackedNat 24).toListLE = [0, 0, 0] ∧
+    (0 : Packed1024).toListLE = List.replicate 128 0 := by
+  decide +kernel
+
+example (x : PackedNat 0) : x = 0 := eq_zero_of_width_zero x
+
+-- The maximum value: every byte `0xFF`, `~~~0`, and one more wraps to `0`.
+example : (ofNatWrap (2 ^ 64 - 1) : PackedNat 64).toListLE = List.replicate 8 0xFF ∧
+    (~~~(0 : PackedNat 64)) = ofNatWrap (2 ^ 64 - 1) ∧
+    (ofNatWrap (2 ^ 64 - 1 + 1) : PackedNat 64) = 0 ∧
+    (ofNat? (2 ^ 64 - 1) : Option (PackedNat 64)).isSome ∧
+    (ofNat? (2 ^ 64) : Option (PackedNat 64)) = none := by
+  decide +kernel
+
+-- Byte counts at the boundary: `bits / 8` bytes are exact, one more is rejected (and only the
+-- wrap truncates), fewer are zero-padded at the high end, and width `0` takes only `[]`.
+example : (ofListLE? [1, 2, 3, 4, 5, 6, 7, 8] : Option (PackedNat 64)).map toListLE =
+      some [1, 2, 3, 4, 5, 6, 7, 8] ∧
+    (ofListLE? [1, 2, 3, 4, 5, 6, 7, 8, 9] : Option (PackedNat 64)) = none ∧
+    (ofListLEWrap [1, 2, 3, 4, 5, 6, 7, 8, 9] : PackedNat 64) = ofNatWrap 0x0807060504030201 ∧
+    (ofListLE? [] : Option (PackedNat 64)).map toListLE = some (List.replicate 8 0) ∧
+    (ofListLE? [0xFF] : Option (PackedNat 64)).map toListLE = some [0xFF, 0, 0, 0, 0, 0, 0, 0] ∧
+    (ofListLE? [] : Option (PackedNat 0)) = some 0 ∧
+    (ofListLE? [0] : Option (PackedNat 0)) = none := by
+  decide +kernel
+
+/-! ## Asymmetric halves, byte concatenation and exclusive or -/
+
+-- A 3-bit low part and a 5-bit high part make one byte; a 1000/7192 split of 8192 bits.
+example : (join (ofNatWrap 0b101 : PackedNat 3) (ofNatWrap 0b11001 : PackedNat 5)).val =
+      0b11001101 ∧
+    (join (split 1000 7192 seven).1 (split 1000 7192 seven).2 : PackedNat (1000 + 7192)).val =
+      seven.val ∧
+    (split 1000 7192 seven).1.val = seven.val % 2 ^ 1000 := by
+  decide +kernel
+
+-- Bytes of a join are the bytes of its parts, low part first (byte-aligned widths).
+example : (join (ofNatWrap 0x0201 : PackedNat 16) (ofNatWrap 0x050403 : PackedNat 24)).toListLE =
+    [1, 2, 3, 4, 5] := by
+  decide +kernel
+
+example (a : PackedNat 16) (b : PackedNat 24) :
+    (join a b).toListLE = a.toListLE ++ b.toListLE :=
+  toListLE_join a b (by decide) (by decide)
+
+-- Exclusive or: bytewise, and through join and split.
+example : (ofNatWrap 0x0F0F : PackedNat 16) ^^^ ofNatWrap 0x00FF = ofNatWrap 0x0FF0 ∧
+    ((ofNatWrap 0x0F0F : PackedNat 16) ^^^ ofNatWrap 0x00FF).toListLE = [0xF0, 0x0F] ∧
+    join (ofNatWrap 1 : PackedNat 8) (ofNatWrap 2 : PackedNat 8) ^^^
+        join (ofNatWrap 3 : PackedNat 8) (ofNatWrap 4 : PackedNat 8) =
+      join (ofNatWrap (1 ^^^ 3) : PackedNat 8) (ofNatWrap (2 ^^^ 4)) := by
+  decide +kernel
+
+example (x y : Packed8192) : x ^^^ y ^^^ y = x := by simp
+
+/-! ## One 1024-byte number as two sectors -/
+
+example : (seven.toSectors.2).val = seven.val >>> 4096 ∧
+    (seven.toSectors.1).val = seven.val % 2 ^ 4096 ∧
+    Packed8192.ofSectors seven.toSectors.1 seven.toSectors.2 = seven ∧
+    (Packed8192.ofSectors (Sector.ofNatWrap 1) (Sector.ofNatWrap 2)).getByte 0 = 1 ∧
+    (Packed8192.ofSectors (Sector.ofNatWrap 1) (Sector.ofNatWrap 2)).getByte 512 = 2 ∧
+    (0 : Packed8192).toSectors = (Sector.zero, Sector.zero) := by
+  decide +kernel
+
 /-! ## Bridges -/
 
 example : (Sector.ofNatWrap 0x0102).toPacked.getByte 1 = 1 ∧

@@ -72,4 +72,28 @@ theorem ofListLE?_eq_none_iff (bs : List UInt8) :
   · rename_i h; exact ⟨nofun, fun h' => absurd h (by omega)⟩
   · rename_i h; exact ⟨fun _ => by omega, fun _ => rfl⟩
 
+theorem getElem_toListLE (x : PackedNat bits) {i : Nat} (h : i < x.toListLE.length) :
+    x.toListLE[i] = x.getByte i :=
+  (Base256.getElem_unpack _ _ _ h).trans (getByte_eq x i).symm
+
+theorem two_pow_eq_pow256 {n : Nat} (h8 : n % 8 = 0) : 2 ^ n = 256 ^ (n / 8) := by
+  rw [show (256 : Nat) = 2 ^ 8 from rfl, ← Nat.pow_mul, show 8 * (n / 8) = n by omega]
+
+theorem toListLE_join {lo hi : Nat} (a : PackedNat lo) (b : PackedNat hi) (hlo : lo % 8 = 0)
+    (hhi : hi % 8 = 0) : (PackedNat.join a b).toListLE = a.toListLE ++ b.toListLE := by
+  have hv := PackedNat.val_join a b
+  have hpos : 0 < 2 ^ lo := Nat.two_pow_pos lo
+  rw [toListLE, toListLE, toListLE, show (lo + hi) / 8 = lo / 8 + hi / 8 by omega,
+    Base256.unpack_add, ← two_pow_eq_pow256 hlo, ← Base256.unpack_mod_pow, ← two_pow_eq_pow256 hlo,
+    hv, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt a.isLt, Nat.add_mul_div_left _ _ hpos,
+    Nat.div_eq_of_lt a.isLt, Nat.zero_add]
+
+theorem toListLE_xor (x y : PackedNat bits) :
+    (x ^^^ y).toListLE = List.zipWith (· ^^^ ·) x.toListLE y.toListLE := by
+  apply List.ext_getElem
+  · simp only [List.length_zipWith, toListLE, length_unpack, Nat.min_self]
+  · intro i h1 h2
+    rw [List.getElem_zipWith, getElem_toListLE, getElem_toListLE, getElem_toListLE,
+      PackedNat.getByte_xor]
+
 end Silmaril.Proofs.Prelude.PackedNat.Bytes

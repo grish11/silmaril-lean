@@ -119,6 +119,13 @@ variable {bits : Nat}
 @[ext] theorem ext {x y : PackedNat bits} (h : x.val = y.val) : x = y :=
   Proofs.Prelude.PackedNat.ext h
 
+/-- The bound carried by every value. -/
+theorem val_lt (x : PackedNat bits) : x.val < 2 ^ bits := x.isLt
+
+/-- Width `0` has exactly one value, `0`. -/
+theorem eq_zero_of_width_zero (x : PackedNat 0) : x = 0 :=
+  ext (Nat.lt_one_iff.1 x.isLt)
+
 theorem val_injective : Function.Injective (val : PackedNat bits → Nat) := fun _ _ => ext
 
 @[simp] theorem val_zero : (zero : PackedNat bits).val = 0 := rfl
@@ -324,6 +331,22 @@ theorem zero_eq_zero : (zero : PackedNat bits) = 0 := rfl
 theorem xor_comm (x y : PackedNat bits) : x ^^^ y = y ^^^ x := ext (Nat.xor_comm _ _)
 theorem xor_assoc (x y z : PackedNat bits) : x ^^^ y ^^^ z = x ^^^ (y ^^^ z) :=
   ext (Nat.xor_assoc _ _ _)
+
+/-- Cancellation: xoring twice with `y` gives back `x`. -/
+@[simp] theorem xor_xor_cancel_right (x y : PackedNat bits) : x ^^^ y ^^^ y = x := by
+  rw [xor_assoc, xor_self, xor_zero]
+
+@[simp] theorem xor_xor_cancel_left (x y : PackedNat bits) : x ^^^ (x ^^^ y) = y := by
+  rw [← xor_assoc, xor_self, zero_xor]
+
+theorem xor_left_inj {x y : PackedNat bits} (z : PackedNat bits) : x ^^^ z = y ^^^ z ↔ x = y :=
+  ⟨fun h => by rw [← xor_xor_cancel_right x z, h, xor_xor_cancel_right], fun h => h ▸ rfl⟩
+
+theorem xor_right_inj {y z : PackedNat bits} (x : PackedNat bits) : x ^^^ y = x ^^^ z ↔ y = z :=
+  ⟨fun h => by rw [← xor_xor_cancel_left x y, h, xor_xor_cancel_left], fun h => h ▸ rfl⟩
+
+theorem xor_eq_zero_iff (x y : PackedNat bits) : x ^^^ y = 0 ↔ x = y := by
+  rw [← xor_self y, xor_left_inj]
 
 theorem getByte_xor (x y : PackedNat bits) (i : Nat) :
     (x ^^^ y).getByte i = x.getByte i ^^^ y.getByte i :=

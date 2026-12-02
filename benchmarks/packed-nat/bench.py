@@ -265,6 +265,29 @@ def cases(width):
             exp = (x >> (8192 * 2)) & ((1 << 8192) - 1)
             out.append(("repo_chunk2/split_ChunkPage", f"Nat.beq (ChunkPage.chunk RX 2).toNat {exp} = true"))
             out.append(("repo_chunk2/packed", f"Nat.beq (PackedNat.getLane 8192 PX 2).val {exp} = true"))
+    # Splitting into halves and joining them back.
+    half = width // 2
+    lo, hi = x & ((1 << half) - 1), x >> half
+    defs += [f"def LO : Nat := {lo}", f"def HI : Nat := {hi}", f"def MASKH : Nat := {(1 << half) - 1}",
+             f"def POWH : Nat := {1 << half}",
+             f"def PLO : PackedNat {half} := ⟨LO, by decide +kernel⟩",
+             f"def PHI : PackedNat {half} := ⟨HI, by decide +kernel⟩"]
+    out.append(("split_lo/mask", f"Nat.beq (Nat.land X (PackedNat.mask {half})) LO = true"))
+    out.append(("split_lo/mask_lit", f"Nat.beq (Nat.land X MASKH) LO = true"))
+    out.append(("split_lo/mod_pow2", f"Nat.beq (Nat.mod X (Nat.pow 2 {half})) LO = true"))
+    out.append(("split_lo/mod_lit", f"Nat.beq (Nat.mod X POWH) LO = true"))
+    out.append(("split_lo/mod_inst", f"Nat.beq (X % 2 ^ {half}) LO = true"))
+    out.append(("split_lo/api_low", f"Nat.beq (PackedNat.low {half} {half} PX).val LO = true"))
+    out.append(("split_hi/shift", f"Nat.beq (Nat.shiftRight X {half}) HI = true"))
+    out.append(("split_hi/div_pow2", f"Nat.beq (Nat.div X (Nat.pow 2 {half})) HI = true"))
+    out.append(("split_hi/div_lit", f"Nat.beq (Nat.div X POWH) HI = true"))
+    out.append(("split_hi/div_inst", f"Nat.beq (X / 2 ^ {half}) HI = true"))
+    out.append(("split_hi/api_high", f"Nat.beq (PackedNat.high {half} {half} PX).val HI = true"))
+    out.append(("join_halves/lor_shift", f"Nat.beq (Nat.lor LO (Nat.shiftLeft HI {half})) X = true"))
+    out.append(("join_halves/add_mul_pow2", f"Nat.beq (Nat.add LO (Nat.mul (Nat.pow 2 {half}) HI)) X = true"))
+    out.append(("join_halves/add_mul_lit", f"Nat.beq (Nat.add LO (Nat.mul POWH HI)) X = true"))
+    out.append(("join_halves/add_mul_inst", f"Nat.beq (LO + 2 ^ {half} * HI) X = true"))
+    out.append(("join_halves/api_join", f"Nat.beq (PackedNat.join PLO PHI).val X = true"))
     # 64-bit lane update in the middle.
     lane = lanes // 2 if lanes > 1 else 0
     y = 0x0123456789ABCDEF
@@ -294,7 +317,7 @@ def cases(width):
             out.append((f"promote/tree{leaf}_eq_only", f"T.beq TR{leaf} TR{leaf}b = true"))
             out.append((f"demote/tree{leaf}", f"Nat.beq (T.toNat TR{leaf} {width // 2}) X = true"))
     # Trees must be defined before the cases that use them.
-    defs.sort(key=lambda d: 0 if d.startswith(("def X", "def BX", "def TR")) else 1)
+    defs.sort(key=lambda d: 0 if d.startswith(("def X", "def BX", "def TR", "def LO", "def HI")) else 1)
     return defs, out
 
 
