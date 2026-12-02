@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Lists.GoDictionary.Evaluator.Source.Defs
 import Silmaril.Languages.Starlark.Lists.GoDictionary.Evaluator.Thms
+import Silmaril.Languages.Starlark.Lists.GoDictionary.Evaluator.Write.Thms
 
 public section
 
@@ -41,6 +42,55 @@ private theorem assign_refines (program : Functions.Program) (host : Modules.Cat
       rw [agrees]
       simpa only [assign, checked, Result.toCanonical, Option.some.injEq, Modules.afterCode, Outcome.resume] using observed
 
+private theorem assignIndex_refines (program : Functions.Program) (host : Modules.Catalog) (seed : Seed)
+    (receiver subscript rhs : Functions.Lowering.Expr) (state : State) (out : Modules.Result Unit)
+    (observed : (assignIndex program seed receiver subscript rhs state).toCanonical = some out) :
+    Modules.runCommand program host (.exec (.setIndexExpr receiver subscript rhs)) state = out := by
+  let run := Functions.Lowering.denoteExpr program (List.range program.size)
+  have canonical : Modules.runCommand program host (.exec (.setIndexExpr receiver subscript rhs)) state =
+      Modules.afterCode (Outcome.resume
+        (Outcome.resume (run rhs state) (fun value afterRhs =>
+          Outcome.resume (run receiver afterRhs) (fun target afterReceiver =>
+            Outcome.resume (run subscript afterReceiver) (fun key => Lists.writeIndex target key value))))
+        (fun _ reached => .ok .next reached)) := by
+    simp only [Modules.runCommand, Modules.TopCode.body, Functions.run]
+    rw [Functions.denoteBody]
+    change Modules.afterCode (Outcome.resume (run rhs state) (fun value afterRhs =>
+      Outcome.resume (run receiver afterRhs) fun target afterReceiver =>
+        Outcome.resume (run subscript afterReceiver) fun key reached =>
+          Outcome.resume (Lists.writeIndex target key value reached) fun _ next => .ok .next next)) = _
+    cases run rhs state with
+    | error => rfl
+    | ok value afterRhs =>
+      simp only [Outcome.resume]
+      cases run receiver afterRhs with
+      | error => rfl
+      | ok target afterReceiver =>
+        simp only
+        cases run subscript afterReceiver <;> rfl
+  rw [canonical]
+  cases checked : Evaluator.Write.eval program seed receiver subscript rhs state with
+  | ok doneValue reached =>
+    cases doneValue
+    have agrees := Evaluator.Write.eval_refines program seed receiver subscript rhs state (.ok () reached)
+      (by rw [checked]; rfl)
+    change (Outcome.resume (run rhs state) _) = _ at agrees
+    rw [agrees]
+    simpa only [assignIndex, checked, Result.toCanonical, Option.some.injEq, Modules.afterCode,
+      Outcome.resume] using observed
+  | error error reached =>
+    cases error with
+    | outside =>
+      simp only [assignIndex, checked, Result.toCanonical] at observed
+      cases observed
+    | runtime error =>
+      have agrees := Evaluator.Write.eval_refines program seed receiver subscript rhs state (.error error reached)
+        (by rw [checked]; rfl)
+      change (Outcome.resume (run rhs state) _) = _ at agrees
+      rw [agrees]
+      simpa only [assignIndex, checked, Result.toCanonical, Option.some.injEq, Modules.afterCode,
+        Outcome.resume] using observed
+
 private theorem commands_refines (program : Functions.Program) (host : Modules.Catalog) (seed : Seed)
     (commands : List Modules.Command) (state : State) (out : Modules.Result Unit)
     (observed : (runCommands program host seed commands state).toCanonical = some out) :
@@ -56,6 +106,11 @@ private theorem commands_refines (program : Functions.Program) (host : Modules.C
         cases code <;> try (cases observed)
         case assignExpr name expression =>
           rw [Modules.runCommands, assign_refines program host seed name expression state out observed]
+          cases out with
+          | ok doneValue reached => cases doneValue; rfl
+          | error => rfl
+        case setIndexExpr receiver subscript rhs =>
+          rw [Modules.runCommands, assignIndex_refines program host seed receiver subscript rhs state out observed]
           cases out with
           | ok doneValue reached => cases doneValue; rfl
           | error => rfl
