@@ -85,6 +85,99 @@ per-case medians:
 * In the variant run itself, `G1` (10.1 ms) and `G4` (9.85 ms) differ by about 3%, under this
   study's 10% noise bar, so `G4` was not adopted.
 
+## Three typed inputs side by side: `Sector`s, `O256` words, `CacheLine`s (proved)
+
+**The `CacheLine` type.** `Silmaril.CacheLine` (`Silmaril/Prelude/CacheLine`, its own commit) is
+a first-class 64-byte value: x86 cache-line size, AVX-512 register width.
+* **Representation:** one transparent bounded `Nat` (`val`, `isLt : val < 2^512`), little-endian,
+  like `Sector`.
+* **Scope:** the name is a width only. It makes no alignment claim and contains nothing specific
+  to BLAKE3.
+* **Bytes and `BitVec 512`:** `ofBytesLE`, `ofListLE?`, `toListLE`, `toBytesLE`, `getByte`, and
+  `toBitVec`/`ofBitVec`, with round trips both ways.
+* **Lanes at any width dividing 512:** `LaneWidth` carries `bits ∣ 512`, with presets
+  `b8 … b256`.
+  * `getLane` and `setLane` are a constant number of `Nat` operations each; `ofLanes`,
+    `mapLanes`, `zipLanes`.
+  * Laws: extraction/update, `setLane_getLane`, `setLane_setLane`, `getLane_ofLanes`,
+    `ofLanes_getLane`, `ext_lane`.
+  * Bytes and halves are lanes (`toNat_getByte`, `halves_eq_lanes`); `ofHalves`/`halves` give the
+    two-`O256` pack/split.
+* **Whole-value operations:** `&&&`, `|||`, `^^^`, `~~~`, `<<<`, `>>>` and wrapping `+`, `-`,
+  `*`, unary `-`, each proved equal to `BitVec 512` (`toBitVec_add`, …).
+* **Whole-value vs per-lane arithmetic:** whole-value arithmetic carries across lanes. Per-lane
+  arithmetic is `laneAdd`/`laneSub`/`laneMul` (`getLane_laneAdd`, …). Bitwise operations act lane
+  by lane (`getLane_and`, `getLane_or`, `getLane_xor`). The kernel tests show `0xFF + 0x01 = 0x100`
+  against `laneAdd b8` giving `0`.
+
+**Entry points.** `compress1024Lines16` (sixteen `CacheLine` arguments) and `compress1024Lines`
+(`Vector CacheLine 16`). Block `t` is `l_t.val` directly: the 512-bit block is fed as is, on the
+same single-`Nat` core (`chunk16`), with no halves rebuilt.
+
+**Equivalence proofs** (all inputs; axioms `propext`, `Classical.choice`, `Quot.sound`):
+* **Same spec:** the three inputs equal the same full-chunk spec on their stream-order bytes, with
+  identical counter and ROOT semantics (`compress1024Sectors_spec` / `compress1024Page_spec`,
+  `compress1024Words_spec`, `compress1024Lines_spec`).
+* **Pairwise:** `compress1024Page_eq_words`, `compress1024Lines_eq_page` and
+  `compress1024Lines_eq_words` (same bytes give the same output), plus value forms.
+* **Pack:** `compress1024Lines16_ofHalves` (`CacheLine.ofHalves` of adjacent `O256` pairs gives
+  the word entry point's output).
+
+**Measurement.** `bench1024.py` at commit `50d75e7610`, two runs:
+[`results-three-a-2026-12-02.tsv`](results-three-a-2026-12-02.tsv) and
+[`results-three-b-2026-12-02.tsv`](results-three-b-2026-12-02.tsv).
+* Each is 4 interleaved repetitions × 10 checks × 6 cases (pattern / random × CV counter 5 / CV
+  counter above 2^32 / singleton ROOT), with the same expected value for every backend.
+* The machine was busier than in earlier runs: the baseline measured 20.8–22.5 ms. Ranges are the
+  medians over the cases; speedups are pooled ratios to the library, over both runs.
+
+Input forms:
+* **constant:** a checked definition, so its literal and range proofs are not re-checked;
+* **literal:** in the checked statement, range proofs included;
+* **build:** constructed inside the check.
+
+| Input | Form | ms (run b) | Speedup vs #6961 |
+|---|---|---:|---:|
+| one `Nat` (`compress1024`) | constant | 10.46–10.74 | 1.97–2.12× |
+| `Blake3Page` (two sectors) | constant | 10.45–10.76 | 1.92–2.12× |
+| **16 `CacheLine`s** (`compress1024Lines16`) | constant | 10.54–10.79 | 1.94–2.10× |
+| `Vector CacheLine 16` | constant | 10.82–11.34 | 1.89–2.05× |
+| `Vector O256 32` | constant | 11.29–11.65 | 1.79–1.94× |
+| two `Sector` literals | literal | 10.65–11.02 | 1.93–2.06× |
+| 16 `CacheLine` literals (16 range proofs) | literal | 11.33–11.73 | 1.77–1.95× |
+| 16 `CacheLine.ofNatWrap` literals | literal | 10.64–10.87 | 1.92–2.06× |
+| 32 `O256` literals | literal | 11.01–11.11 | 1.82–2.01× |
+
+| Construction inside the check | ms (run b) | Cost over the existing input |
+|---|---:|---:|
+| page from the `Nat` (`Blake3Page.ofNatWrap`) | 10.56–11.10 | ≈ 0.1 ms |
+| lines from the `Nat` (16 × `ofNatWrap` of shifts) | 11.40–11.96 | ≈ 0.6 ms |
+| lines from adjacent `O256` pairs (`CacheLine.ofHalves`) | 11.18–11.41 | ≈ 0.2 ms over the 32 `O256` literals |
+| words from the `Nat` | 12.44–12.89 | ≈ 1.1 ms |
+| lines from sixteen 64-byte `List UInt8` (`ofListLE?`) | 65.2–68.3 | ≈ 55 ms |
+| `Nat` from a 1024-byte `List UInt8` (`leVal`) | 39.3–42.8 | ≈ 29 ms |
+| page from a 1024-byte `List UInt8` (`Blake3Page.ofList?`) | 59.8–66.3 | ≈ 50 ms |
+
+**Reading.**
+* **Already packed, the three representations cost the same.** Sixteen `CacheLine`s, a page and a
+  `Nat` are within the noise of each other, about 2.0× faster than the baseline.
+* **Containers.** `Vector CacheLine 16` costs about +0.3 ms; `Vector O256 32` about +0.9 ms.
+* **Literals pay for their proofs.** Sixteen `CacheLine` literals re-check 16 range proofs, about
+  +0.8 ms.
+* **Byte lists dominate.** Any byte-list path costs more than the hash.
+
+**Follow-up gaps** (not done):
+* **Hot-path lane arithmetic.** SWAR implementations of `laneAdd`/`laneSub` (masked add with the
+  top bit of each lane fixed up), proved equal to the lane-wise spec. Today they are defined lane
+  by lane: correct, but O(lanes) kernel operations.
+* **More lane operations:** lane-wise shifts and rotates, comparisons and masks, saturating and
+  signed lane arithmetic, and lane permutations (shuffle, broadcast, interleave).
+* **Lane-wise `BitVec` views:** `getLane` against `BitVec.extractLsb'` of `toBitVec`, and
+  `ofLanes` against `BitVec` append.
+* **Bytes:** a `setByte` with its laws, as for `Sector`, and big-endian views.
+* **Modeling.** No x86 or AVX-512 instruction semantics yet, and no memory or alignment model:
+  `CacheLine` is a value.
+
 ## Typed entry points: two `Sector`s and 32 `O256` words (proved)
 
 **Shared core.** All entry points share `chunk16 root chunk b0 … b15`: one fixed straight-line
@@ -100,7 +193,7 @@ sequence of the sixteen block compressions, with the blocks as arguments.
 |---|---|---|---|
 | `compress1024Sectors`, `compress1024Page` | two `Sector`s, `s0` = bytes 0–511 | `s0.val >>> 512t` (t < 8), else from `s1` | spec on `s0.toListLE ++ s1.toListLE`; `compress1024` on `Blake3Page.toNat` |
 | `compress1024Words32` | 32 `O256` arguments, word `k` = bytes `32k…32k+31` LE | `pair w_(2t) w_(2t+1)` (adjacent pair = 64-byte block) | spec on `wordsBytes [w0, …, w31]`; `compress1024` on `wordsVal` |
-| `compress1024Tree` | `WordTree`: balanced tree of 32 words, `Block64 = O256 × O256` leaves | four projections per block | same, on `t.words` |
+| `compress1024Tree` | `WordTree`: balanced tree of 32 words, `WordPair = O256 × O256` leaves | four projections per block | same, on `t.words` |
 | `compress1024Blocks` | `Vector (O256 × O256) 16` | read front to back (`peel1`) | same, on the flattened pairs |
 | `compress1024Words` | `Vector O256 32` | read front to back, two at a time (`peel2`) | same, on `ws.toList` |
 
