@@ -36,6 +36,12 @@ private def expansionClaim : Formula := .por a supplied
 #guard !(Level2.step ctx rightExpansion expansionClaim [a] .none)
 #guard !(Level2.step { ctx with arities := [("F", 2)] } rightExpansion expansionClaim [a] .none)
 #guard Level2.step { ctx with arities := [("F", 1)] } rightExpansion expansionClaim [a] .none
+#guard Level2.step { ctx with arities := [("F", 1), ("F", 2)] } rightExpansion expansionClaim [a] .none
+#guard !(Level2.step { ctx with arities := [("F", 2), ("F", 1)] } rightExpansion expansionClaim [a] .none)
+
+#guard !(Level2.step ctx .theorem a [] .none)
+#guard !(Level2.step { theorems := [a] } .axiom a [] .none)
+#guard !(Level2.step ctx (.ofName "SKIP") a [] .none)
 
 -- Discharge the proof-argument arity at its child, even when the local rule
 -- would match the claim without that arity.
@@ -52,3 +58,4 @@ private def badChildCtx : Context := { theorems := [badPremise] }
 #print axioms Level2.step_accepts_iff_source
 #print axioms Level2.refinement
 #print axioms Level2.level_contract
+#print axioms Level2.check_sound

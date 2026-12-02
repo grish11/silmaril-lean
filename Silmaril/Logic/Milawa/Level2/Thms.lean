@@ -34,4 +34,11 @@ def refinement : level.Refines Level1.level :=
 theorem level_contract : level.Contract :=
   refinement.contract Level1.level_contract
 
+/-- A checked Level 2 conclusion holds in every compatible model of the supplied context. -/
+theorem check_sound {ctx : Context} {appeal : Level1.Appeal} {claim : Formula}
+    {interpret : Interpretation} (accepted : level.Accepts ctx appeal claim)
+    (compatible : Level1.Compatible interpret) (satisfies : ctx.Satisfies interpret) :
+    claim.Valid interpret :=
+  level_contract.sound accepted compatible satisfies
+
 end Silmaril.Milawa.Level2
