@@ -13,8 +13,11 @@ inductive Attribute.Selects (state : State) : Attribute → List Value → Outco
       selector.bind receiver = some method →
       Selects state selector [receiver] (.ok (.builtin method) state)
   | missing {selector : Attribute} {receiver : Value} :
-      selector.bind receiver = none →
+      selector.bind receiver = none → selector.excludedReceiver receiver = false →
       Selects state selector [receiver] (.error (.missingAttribute receiver selector.name) state)
+  | excluded {selector : Attribute} {receiver : Value} :
+      selector.bind receiver = none → selector.excludedReceiver receiver = true →
+      Selects state selector [receiver] (.error (.unsupportedAttribute receiver selector.name) state)
   | malformed {selector : Attribute} {values : List Value} :
       (∀ value, values ≠ [value]) →
       Selects state selector values (.error .attributeOperands state)

@@ -89,6 +89,57 @@ private theorem getAtAction (address : Address) (key fallback : Value) :
     | error => exact ⟨rfl, rfl⟩
     | ok result => cases result <;> exact ⟨rfl, rfl⟩
 
+private theorem popAtAction (address : Address) (key : Value) (fallback : Option Value) :
+    FrameAction (Builtins.popAt address key fallback) := by
+  have edited := eraseDictAction address key
+  constructor
+  · intro state bindings
+    change Builtins.popAt address key fallback (rebind state bindings) =
+      mapFrame (rebind · bindings) (Builtins.popAt address key fallback state)
+    unfold Builtins.popAt
+    rw [edited.1 state bindings]
+    simp only [rebind]
+    cases eraseDict address key state with
+    | error => rfl
+    | ok =>
+      cases Comparison.lookupDictionary state.heap address key with
+      | error => rfl
+      | ok found => cases found <;> cases fallback <;> rfl
+  · intro state
+    have kept := edited.2 state
+    unfold Builtins.popAt
+    cases edit : eraseDict address key state with
+    | error => simpa only [edit, Outcome.resume, finishState] using kept
+    | ok =>
+      cases Comparison.lookupDictionary state.heap address key with
+      | error => exact ⟨rfl, rfl⟩
+      | ok found =>
+        cases found with
+        | some => simpa only [edit, Outcome.resume, finishState] using kept
+        | none => cases fallback <;> exact ⟨rfl, rfl⟩
+
+private theorem setDefaultAtAction (address : Address) (key fallback : Value) :
+    FrameAction (Builtins.setDefaultAt address key fallback) := by
+  have insert : FrameAction (writeDict address key fallback >>= fun () => pure fallback) :=
+    actionBind (writeDictAction address key fallback) fun () => actionPure fallback
+  constructor
+  · intro state bindings
+    simp only [Builtins.setDefaultAt, rebind]
+    cases Comparison.lookupDictionary state.heap address key with
+    | error => rfl
+    | ok found =>
+      cases found with
+      | some => rfl
+      | none => exact insert.1 state bindings
+  · intro state
+    unfold Builtins.setDefaultAt
+    cases Comparison.lookupDictionary state.heap address key with
+    | error => exact ⟨rfl, rfl⟩
+    | ok found =>
+      cases found with
+      | some => exact ⟨rfl, rfl⟩
+      | none => exact insert.2 state
+
 private theorem snapshotFieldsAction (kind : DictSnapshot) (rows : List Entry) :
     FrameAction (Builtins.snapshotFields kind rows) := by
   cases kind with
@@ -151,6 +202,8 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | cons second tail =>
         cases id with
         | dictGet => cases tail <;> first | exact getAtAction _ _ _ | exact actionThrow _
+        | dictPop => cases tail <;> first | exact popAtAction _ _ (some second) | exact actionThrow _
+        | dictSetDefault => cases tail <;> first | exact setDefaultAtAction _ _ _ | exact actionThrow _
         | _ => first | exact actionThrow _ | exact actionExcept _
       | nil =>
         cases id with
@@ -169,6 +222,8 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | listAppend => exact appendAction _ _
         | listExtend => exact extendAtAction _ _
         | dictGet => exact getAtAction _ _ _
+        | dictPop => exact popAtAction _ _ none
+        | dictSetDefault => exact setDefaultAtAction _ _ _
         | listClear | dictClear | dictSnapshot => exact actionThrow _
 
 private def transportPlan (bindings : Binding → Option Value) {available : List DeclarationId} :
