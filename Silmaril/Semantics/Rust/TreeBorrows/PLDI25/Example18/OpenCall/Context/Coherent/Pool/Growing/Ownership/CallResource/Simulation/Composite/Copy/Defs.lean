@@ -64,6 +64,14 @@ structure ReadFrame (maps : Maps) (block : Block) : Prop where
     Iris.Std.PartialMap.get? payload tag = some locations →
     Iris.Std.PartialMap.get? locations loc = some kind → loc.1 ≠ block
 
+/-- Represented target views and strong call locations lie outside the
+physical read range. They may occupy other offsets of the selected block. -/
+structure ReadRangeFrame (maps : Maps) (p : Sparse.Place) : Prop where
+  views : ∀ tag loc, loc ∈ p.locations → TagView.viewByte maps.target tag loc = none
+  calls : ∀ {c payload tag locations loc kind}, Iris.Std.PartialMap.get? maps.calls c = some payload →
+    Iris.Std.PartialMap.get? payload tag = some locations →
+    Iris.Std.PartialMap.get? locations loc = some kind → loc ∉ p.locations
+
 variable {GF : BundledGFunctors} [TagView.Resource GF] [CallResource.Public.Resource GF]
 local bi (IProp GF)
 

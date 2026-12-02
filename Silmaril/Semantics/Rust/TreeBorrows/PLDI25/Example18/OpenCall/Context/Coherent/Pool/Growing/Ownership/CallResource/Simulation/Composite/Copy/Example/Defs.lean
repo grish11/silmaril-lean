@@ -37,17 +37,31 @@ def value (c : Bool) : Sparse.Value := [if c then .poison else .integer 7, .inte
 /-- A copy through the root reads the child from its foreign side. -/
 def freezePlace : Sparse.Place := ⟨(1, 0), 0, 2⟩
 
+def freezeRoot : Sparse.Item :=
+  { root with entries := fun off =>
+      if off = 2 then some ⟨.initialized, .active⟩ else root.entries off }
+
 def freezeChild (perm : Permission) : Sparse.Item :=
   { child false with entries := fun off =>
-      if off = 0 ∨ off = 1 then some ⟨.initialized, perm⟩ else none }
+      if off = 0 ∨ off = 1 then some ⟨.initialized, perm⟩
+      else if off = 2 then some ⟨.initialized, .frozen⟩ else none }
 
-def freezeTree (perm : Permission) : Sparse.Tree := [root, freezeChild perm]
+def freezeTree (perm : Permission) : Sparse.Tree := [freezeRoot, freezeChild perm]
 
-/-- The heaps are the same as the stable read fixture. Only the selected
-allocation's permission table is different. -/
+/-- Offset two carries the child's represented public value and is
+outside the read through the root. -/
 def freezeState (source : Bool) (perm : Permission) : Sparse.State :=
-  { state source with blocks := replaceBlock (state source).blocks 1 (freezeTree perm) }
+  { state source with
+      heap := fun loc => if loc = (1, 2) then some (.integer 25) else (state source).heap loc
+      blocks := replaceBlock (state source).blocks 1 (freezeTree perm) }
 
-def freezeMaps : Maps := { Maps.empty with tags := Iris.Std.insert ∅ 0 .publicTag }
+def freezeBytes : HeapView.Contents := TagView.Mixed.byteAt 2 (.integer 25)
+
+def freezeView : HeapView.Map := Iris.Std.insert ∅ (1, 1) freezeBytes
+
+def freezeTags : TagView.Table := Iris.Std.insert (Iris.Std.insert ∅ 0 .publicTag) 1 .publicTag
+
+def freezeMaps : Maps :=
+  { Maps.empty with tags := freezeTags, target := freezeView, source := freezeView }
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example
