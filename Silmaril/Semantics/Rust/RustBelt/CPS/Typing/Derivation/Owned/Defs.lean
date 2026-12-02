@@ -514,6 +514,15 @@ inductive PathBound (scope : List String) : Expr → Prop where
   | offset {p : Expr} {n : Int} :
       PathBound scope p → PathBound scope (.binOp .offset p (.lit (.int n)))
 
+/-- Actual jump arguments already denote values or are constant-offset
+paths certified by an existing hasty entry. The entry stays in the context. -/
+inductive JumpArgument (scope : List String) (T : Context) : Expr → Prop where
+  | var {name : String} : name ∈ scope → JumpArgument scope T (.var name)
+  | value (value : Value) : JumpArgument scope T value.toExpr
+  | offset {base : Expr} {delta : Int} {slot : Slot} :
+      PathBound scope base → (.binOp .offset base (.lit (.int delta)), slot) ∈ T →
+      slot.isHasty → JumpArgument scope T (.binOp .offset base (.lit (.int delta)))
+
 /-- Frozen prefix-sum offsets with the same allocation denominator on every slice. -/
 def productParts (p : Expr) (n : Nat) : List Layout → Nat → Context
   | [], _ => []
@@ -1342,15 +1351,32 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
         current returnTy external) :
       Body ret returnL scope T (.letCont (.named label) (params.toList.map Binder.named) cont next)
         localCont current returnTy external
-  /-- Frozen recursive continuation definition. The body has the declared
-  argument resources and can jump to its own contract or an earlier target. -/
-  | letContRec {ret returnL returnTy external current entryL localCont n scope T label cont next} (params : Vector String n) (slots : Vector Slot n)
+  /-- Ordered input contract for frozen
+  [`type_cont`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/cont.v#L28-43).
+  The recursive body and the remainder see the same self target. -/
+  | letContRecWithContract {ret returnL returnTy external current entryL localCont n scope T label cont next}
+      (params : Vector String n) (contract : LocalContract n)
       (labelFresh : label ∉ scope) (distinct : params.toList.Nodup)
       (paramFresh : ∀ p ∈ params.toList, p ∉ label :: scope)
-      (continuation : Body ret returnL (label :: (params.toList ++ scope)) (argumentContext params slots)
-        cont (LocalTarget.framed label entryL slots :: localCont) entryL returnTy external)
-      (tail : Body ret returnL (label :: scope) T next (LocalTarget.framed label entryL slots :: localCont) current returnTy external) :
-      Body ret returnL scope T (.letCont (.named label) (params.toList.map Binder.named) cont next) localCont current returnTy external
+      (capturesBound : ∀ path ∈ contract.captures, PathBound scope path)
+      (continuation : Body ret returnL (label :: (params.toList ++ scope)) (contract.bind params)
+        cont (⟨label, entryL, n, contract⟩ :: localCont) entryL returnTy external)
+      (tail : Body ret returnL (label :: scope) T next (⟨label, entryL, n, contract⟩ :: localCont)
+        current returnTy external) :
+      Body ret returnL scope T (.letCont (.named label) (params.toList.map Binder.named) cont next)
+        localCont current returnTy external
+
+  /-- Instantiate an in-scope continuation's resource demand at the actual
+  jump paths, checking inclusion at its declared entry lifetimes as in frozen
+  [`type_jump`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/cont.v#L11-26). -/
+  | jumpTemplate {ret returnL returnTy external current entryL localCont n scope T label}
+      {input : ContextTemplate n} (paths : Vector Expr n)
+      (arguments : ∀ i : Fin n, JumpArgument scope T paths[i.val])
+      (targetBound : label ∈ scope) (target : LocalTargets.LookupTemplate localCont label entryL input)
+      (lifetimes : LocalLifetimeIncl current entryL)
+      (take : ContextIncl entryL external T (input.plug paths)) :
+      Body ret returnL scope T (.app (.var label) paths.toList) localCont current returnTy external
+
   /-- Frozen jump to a lexical local target, with the full ordered input context. -/
   | jumpLocal {ret returnL returnTy external current entryL localCont n scope T label} {slots : Vector Slot n} (args : Vector String n)
       (bound : ∀ p ∈ args.toList, p ∈ scope)
@@ -1529,6 +1555,17 @@ theorem Body.letCont {ret returnL returnTy external current entryL localCont n s
     Body ret returnL scope T (.letCont (.named label) (params.toList.map Binder.named) cont next)
       localCont current returnTy external :=
   .letContWithFrame params slots [] labelFresh distinct paramFresh (by simp) continuation tail
+
+/-- Ordered argument slots are the framed instance of recursive binding. -/
+theorem Body.letContRec {ret returnL returnTy external current entryL localCont n scope T label cont next} (params : Vector String n) (slots : Vector Slot n)
+      (labelFresh : label ∉ scope) (distinct : params.toList.Nodup)
+      (paramFresh : ∀ p ∈ params.toList, p ∉ label :: scope)
+      (continuation : Body ret returnL (label :: (params.toList ++ scope)) (argumentContext params slots)
+        cont (LocalTarget.framed label entryL slots :: localCont) entryL returnTy external)
+      (tail : Body ret returnL (label :: scope) T next (LocalTarget.framed label entryL slots :: localCont) current returnTy external) :
+      Body ret returnL scope T (.letCont (.named label) (params.toList.map Binder.named) cont next) localCont current returnTy external :=
+  .letContRecWithContract params (.framed slots []) labelFresh distinct paramFresh
+    (by simp [LocalContract.captures]) continuation tail
 
 /-- The legacy unary result slot is the singleton template instance. -/
 theorem Body.call {ret returnL returnTy external current localCont n scope T rest fn label resultName slot frame}
