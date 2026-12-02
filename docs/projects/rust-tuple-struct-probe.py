@@ -1,4 +1,4 @@
-"""Check the bounded tuple-struct fragment against the unchanged #6113 pins."""
+"""Check bounded tuple and unit struct forms against the unchanged #6113 pins."""
 
 import os
 from pathlib import Path
@@ -18,6 +18,17 @@ CASES = {
     "missing semicolon at module end": ("mod m { struct T() }", "000"),
     "raw keyword is not a declaration": ("r#struct T();", "000"),
     "unresolved type": ("struct T(NotInScope);", "100"),
+    "unit const parameter only": ("struct U<const N: usize>;", "111"),
+    "unit where only": ("mod m { struct W where u8: Copy; }", "111"),
+    "unit both and trailing commas": ("struct U<const N: usize,> where u8: Copy,;", "111"),
+    "unit explicit empty clauses": ("struct U<> where;", "111"),
+    "unit unused type": ("struct U<T>;", "110"),
+    "unit unused lifetime": ("struct U<'a>;", "110"),
+    "unit unsatisfied bound": ("struct U where String: Copy;", "110"),
+    "unit wrong clause order": ("struct U where u8: Copy <const N: usize>;", "000"),
+    "unit missing terminator": ("mod m { struct U<const N: usize> where u8: Copy }", "000"),
+    "local generic unit (outside Lean)": ("fn f() { struct U<const N: usize>; }", "111"),
+    "generic tuple with where (outside Lean)": ("struct T<const N: usize>(u8) where u8: Copy;", "111"),
 }
 
 
@@ -103,9 +114,28 @@ pub fn inspect(input: TokenStream) -> TokenStream {
     assert!(syn::parse_str::<syn::ItemStruct>("struct T(u8 u16);").is_err());
     TokenStream::new()
 }
+
+#[proc_macro]
+pub fn inspect_unit(input: TokenStream) -> TokenStream {
+    let tokens: Vec<_> = input.clone().into_iter().collect();
+    let TokenTree::Punct(semi) = tokens.last().unwrap() else { panic!() };
+    assert_eq!(semi.span().source_text().as_deref(), Some(";"));
+    assert!(!tokens.iter().any(|tree| matches!(tree, TokenTree::Group(_))));
+    let parsed = syn::parse::<syn::ItemStruct>(input).unwrap();
+    assert!(matches!(parsed.fields, syn::Fields::Unit));
+    assert!(parsed.semi_token.is_some());
+    assert!(parsed.generics.params.trailing_punct());
+    assert!(matches!(parsed.generics.params[0], syn::GenericParam::Const(_)));
+    let predicates = parsed.generics.where_clause.unwrap().predicates;
+    assert_eq!(predicates.len(), 1);
+    assert!(predicates.trailing_punct());
+    assert!(syn::parse_str::<syn::ItemStruct>("struct U<const N: usize> where u8: Copy").is_err());
+    TokenStream::new()
+}
 ''')
         (root / "tests/check.rs").write_text(
-            'tuple_probe::inspect!(struct T(#[doc = "field"] pub(crate) u8, pub (u16,),); tail);\n')
+            'tuple_probe::inspect!(struct T(#[doc = "field"] pub(crate) u8, pub (u16,),); tail);\n'
+            'tuple_probe::inspect_unit!(struct U<const N: usize,> where u8: Copy,;);\n')
         require(run(["cargo", "+1.85.0", "test", "--offline"], cwd=root, env=env))
         print("live stable proc_macro / syn 2.0.98 / proc-macro2 1.0.107 assertions passed")
 

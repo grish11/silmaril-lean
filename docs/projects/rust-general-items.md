@@ -49,8 +49,10 @@ retain their existing contracts.
   clause, or both uses `Item.genericStructItem`. It retains both optional
   clauses in their shared ASTs and uses the same field and decoration
   productions. This applies at file scope and in inline modules. Nongeneric
-  [tuple structs](rust-tuple-structs.md) are also admitted there. Tuple or unit
-  structs with either header clause remain outside this fragment.
+  [tuple structs](rust-tuple-structs.md) are also admitted there. Unit structs
+  with either header clause use `Item.genericUnitStructItem`; see the
+  [generic unit contract](rust-generic-unit-structs.md). Tuple structs with
+  either header clause remain outside this fragment.
   [Rust generics contract and probes](rust-generics.md#named-field-struct-integration)
   [Rust Reference, structs](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/structs.md)
 - Enums preserve the name and braces and accept empty variant lists. Each

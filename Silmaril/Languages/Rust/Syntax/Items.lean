@@ -74,6 +74,17 @@ structure GenericStructItem where
   fields : List (Decorated StructField)
   deriving Repr
 
+/-- A unit struct with a written generic parameter list, a `where` clause, or
+both. Its span runs from `struct` through its mandatory semicolon. -/
+structure GenericUnitStructItem where
+  span : Span
+  keywordSpan : Span
+  name : Ident
+  generics : Option GenericParams
+  whereClause : Option WhereClause
+  semiSpan : Span
+  deriving Repr
+
 /-- Parentheses and braces distinguish empty tuple and named variants from a unit variant. -/
 inductive EnumVariantBody where
   | unit
@@ -333,6 +344,7 @@ inductive Item where
   | genericImplItem (item : GenericImplItem)
   | genericTraitImplItem (item : GenericTraitImplItem)
   | parameterizedImplItem (item : ParameterizedImplItem)
+  | genericUnitStructItem (item : GenericUnitStructItem)
 
 def Item.span : Item → Span
   | .fnItem item => item.span
@@ -353,6 +365,7 @@ def Item.span : Item → Span
   | .genericImplItem item => item.span
   | .genericTraitImplItem item => item.span
   | .parameterizedImplItem item => item.span
+  | .genericUnitStructItem item => item.span
 
 /-- A complete source file. Its span includes trivia. Inner attributes precede
 every item and all lists retain source order. -/

@@ -128,10 +128,15 @@ private def parseStruct (eofByte : Nat) (keywordSpan : Span) (trees : List Token
     else
       Item.structItem ⟨span, keywordSpan, name, .named openSpan closeSpan fields⟩
     return (item, rest)
-  | .leaf semiSpan (.punct ';' _) :: rest, false =>
-    return (.structItem ⟨⟨keywordSpan.startByte, semiSpan.endByte⟩, keywordSpan, name, .unit semiSpan⟩, rest)
+  | .leaf semiSpan (.punct ';' _) :: rest, hasClauses =>
+    let span : Span := ⟨keywordSpan.startByte, semiSpan.endByte⟩
+    let item := if hasClauses then
+      Item.genericUnitStructItem ⟨span, keywordSpan, name, generics, whereClause, semiSpan⟩
+    else
+      Item.structItem ⟨span, keywordSpan, name, .unit semiSpan⟩
+    return (item, rest)
   | _, hasClauses =>
-    let expected := if hasClauses then "struct field braces" else "struct field braces, parentheses or ;"
+    let expected := if hasClauses then "struct field braces or ;" else "struct field braces, parentheses or ;"
     throw (expectedItemSyntax eofByte rest expected)
 
 private def parseVariant (eofByte : Nat) (trees : List TokenTree) :
