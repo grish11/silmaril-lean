@@ -10,6 +10,7 @@ import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringAffix
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch.Count
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringPartition
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringRemoveAffix
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Snapshots
 
 public section
@@ -169,6 +170,20 @@ theorem stringPartitions_iff_stringPartitionAt (state : State) (kind : StringPar
     StringPartitions state kind receiver separator out ↔
       stringPartitionAt kind receiver separator state = out :=
   Proofs.Languages.Starlark.Functions.Builtins.stringPartitions_iff_stringPartitionAt state kind receiver separator out
+
+/-- A nonempty anchored match leaves a valid UTF-8 remainder. -/
+theorem affixRemainder_valid {kind : StringAffix} {receiver affix : String}
+    (nonempty : affix ≠ "")
+    (matched : AffixTests kind receiver.toUTF8.data.toList affix.toUTF8.data.toList true) :
+    (affixRemainder kind receiver.toUTF8 affix.toUTF8.size).IsValidUTF8 :=
+  Proofs.Languages.Starlark.Functions.Builtins.affixRemainder_valid nonempty matched
+
+/-- Affix removal agrees on the returned string or error and full reached state. -/
+theorem stringAffixRemovals_iff_stringRemoveAffixAt (state : State) (kind : StringAffix)
+    (receiver : String) (affix : Lists.Value) (out : Outcome Lists.Value) :
+    StringAffixRemovals state kind receiver affix out ↔
+      stringRemoveAffixAt kind receiver affix state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.stringAffixRemovals_iff_stringRemoveAffixAt state kind receiver affix out
 
 /-- The built-in rules account for the exact value or error and final store. -/
 theorem invokes_iff_invoke (state : State) (id : Builtin) (args : Actual) (out : Outcome Lists.Value) :

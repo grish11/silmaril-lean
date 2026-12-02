@@ -35,7 +35,8 @@ public inductive MethodFailure where
   | missingSubstring (kind : Lists.StringSearch)
   | partitionSeparatorType (kind : Lists.StringPartition) (source : Lists.Value)
   | emptyPartitionSeparator (kind : Lists.StringPartition)
-  | invalidReceiverUTF8Index
+  | invalidStringIndexUTF8
+  | removeAffixType (kind : Lists.StringAffix) (source : Lists.Value)
   deriving DecidableEq
 
 private def listMutationVerb : Attribute → String
@@ -88,7 +89,9 @@ public def MethodFailure.goMessage : MethodFailure → String
   | .partitionSeparatorType kind source =>
     s!"{kind.name}: for parameter 1: got {Functions.Builtins.typeName source}, want string"
   | .emptyPartitionSeparator kind => s!"{kind.name}: empty separator"
-  | .invalidReceiverUTF8Index => "string index would produce invalid UTF-8"
+  | .invalidStringIndexUTF8 => "string index would produce invalid UTF-8"
+  | .removeAffixType kind source =>
+    s!"{kind.removeName}: for parameter 1: got {Functions.Builtins.typeName source}, want string"
 
 public structure MethodControl where
   name : String
@@ -184,7 +187,8 @@ private def caller : State :=
 
 private def methodMatches (address : Address) (selector : Attribute) (method : Lists.Builtin) : Bool :=
   let receiver := match method with
-    | .stringAffix _ text | .stringSearch _ text | .stringPartition _ text => Lists.Value.string text
+    | .stringAffix _ text | .stringSearch _ text | .stringPartition _ text | .stringRemoveAffix _ text =>
+      Lists.Value.string text
     | _ => Lists.Value.list address
   selector.bind receiver == some method
 
@@ -236,7 +240,9 @@ private def failureMatches (address : Address) (expected : MethodFailure) (actua
   | .partitionSeparatorType kind input, .stringPartitionSeparatorType actualKind value =>
     kind == actualKind && sameArgument input value
   | .emptyPartitionSeparator kind, .emptyPartitionSeparator actualKind => kind == actualKind
-  | .invalidReceiverUTF8Index, .invalidIndexUTF8 => true
+  | .invalidStringIndexUTF8, .invalidIndexUTF8 => true
+  | .removeAffixType kind input, .stringRemoveAffixType actualKind value =>
+    kind == actualKind && sameArgument input value
   | _, _ => false
 
 private def runControl (control : MethodControl) : Bool := Id.run do

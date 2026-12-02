@@ -308,6 +308,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | listIndex => exact indexListAtAction _ _ none none
         | stringAffix => exact stringAffixAtAction _ _ _ none none
         | stringSearch => exact stringSearchAtAction _ _ _ none none
+        | stringRemoveAffix => exact actionExcept _
         | stringPartition =>
           exact actionBind (actionExcept _) fun fields =>
             actionAllocateTuple [.string fields.1, .string fields.2.1, .string fields.2.2]

@@ -62,7 +62,7 @@ whole code point. The checked source fails when indexing would expose that byte.
 public def partitionRawByteControl : MethodControl :=
   ⟨"string-partition-raw-byte-receiver", setup ++
     "out=7 if note(1,'é')[0].partition(note(2,'x'))[0]=='é' else 3",
-    .error .invalidReceiverUTF8Index, [7], 1⟩
+    .error .invalidStringIndexUTF8, [7], 1⟩
 
 #guard stringPartitionControls.all runControl && runControl partitionRawByteControl
 
