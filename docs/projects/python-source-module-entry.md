@@ -378,10 +378,28 @@ Other key types and user-defined membership remain outside this profile.
 
 The unchanged `dict-contains.py` completes with the pinned membership
 and truth helpers in both supplemental placements. All four fixed runs
-stop at missing `___assertNotIn` on line 2. The nearby `dict-bool.py`
-still stops at its first positional `not {}` expression.
+stop at missing `___assertNotIn` on line 2.
 Run the differential with
 `python3.13 -I scripts/check-python-dictionary-membership.py --upstream /path/to/pinned/rigorous`.
+
+Checked positional `not` accepts an exact dictionary display or a name
+introduced by a checked dictionary display or alias. It evaluates the
+operand once and validates the live handle before testing emptiness.
+The explicitly supplied stock `bool` descriptor and pinned truth helper
+share that query. A nested named call with a checked dictionary display
+resolves the actual callee before allocating its argument. Argument
+allocation and earlier effects survive a later call or assertion error.
+A dictionary truth assertion retains the reached dictionary as its error
+payload. The pinned identity helper also compares Boolean singletons and
+retains the pair on failure.
+
+The full unchanged `dict-bool.py` completes with the pinned identity and
+truth helpers and stock `bool` in either supplemental placement. All four
+fixed profiles stop at missing `___assertIs` before the first display.
+User-defined truth and broader expression forms remain outside this
+profile.
+Run the differential with
+`python3.13 -I scripts/check-python-dictionary-truth.py --upstream /path/to/pinned/rigorous`.
 
 The function-aware checker can omit an `if` whose closed guard selects an
 empty arm or an arm of `pass` statements. The otherwise unsupported arm
