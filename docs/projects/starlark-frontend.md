@@ -651,6 +651,15 @@ restores the incoming iterator stack. A successful join returns an
 immutable UTF-8 string within the checked byte ceiling.
 [Iterator order, result size, and reference differences](starlark-builtins.md#bound-string-join)
 
+### Bound string isspace
+
+Direct and saved `.isspace` use the ordinary checked UTF-8 caller and
+accept an empty actual argument list. The predicate returns False for
+empty input and otherwise checks the Go Unicode White_Space class in
+scalar order. The reached argument effects are preserved even when an
+unexpected argument or an earlier operand failure prevents dispatch.
+[Predicate rules and reference differences](starlark-builtins.md#bound-string-isspace)
+
 ### Bound dictionary get and clear
 
 Ordinary postfix expressions admit `.get` and `.clear` on dictionary

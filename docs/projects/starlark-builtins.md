@@ -733,8 +733,40 @@ element views such as the spec's `str.elems()` example, sets, arbitrary
 host iterables, and raw invalid UTF-8 remain outside the checked profile.
 [Pinned join spec][spec-string-join] · [Pinned Go join][go-string-join] · [Pinned Go positional and iterable checks][go-positional-unpack]
 
-The next stock family is the character predicates, starting with
-`isspace` and the existing pinned Unicode whitespace classifier.
+## Bound string isspace
+
+Ordinary UTF-8 source admits direct and saved `isspace` through stock
+call preparation. The call takes zero arguments. Once the reached actual
+arguments have been evaluated and expanded, it rejects keywords before
+positional arity. A saved method retains the original immutable string.
+A successful dispatch returns a Boolean without changing the store.
+
+The empty string returns False. For a nonempty string the scan visits its
+Unicode scalars in order and stops at the first nonspace. It uses the
+same 25 White_Space scalars already used by checked split and strip.
+The pinned spec describes nonempty strings consisting only of Unicode
+spaces. Pinned Go uses `unicode.IsSpace`. CPython additionally accepts
+U+001C through U+001F. The shared controls import the ASCII line
+whitespace through the fixture catalog under the current literal grammar.
+Raw invalid UTF-8 and bound callable identity and key behavior remain
+outside this slice.
+
+`stringSpaceTests_iff_stringIsSpace` proves exact agreement with the
+independent empty, scan and first-nonspace rules for the Boolean and
+complete dispatch state. The existing invocation and UTF-8 source
+agreement covers invalid calls, reached argument effects and
+earlier operand failures.
+[Proof header](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [UTF-8 source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringIsSpaceChecks.lean) · [Pinned isspace spec][spec-string-isspace] · [Pinned Go character predicates][go-string-character-predicates] · [Go 1.25.14 whitespace][go-split-space]
+
+The related `isalpha`, `isdigit` and `isalnum` methods need exact pinned
+Unicode Letter and Decimal Digit tables, including Go's letter-or-digit
+union for `isalnum`. The casing predicates `islower`, `isupper` and
+`istitle` need pinned simple case/fold tables and Go's cased-rune and
+word-transition rules. `lower`, `upper`, `capitalize` and `title`
+need the corresponding mappings and byte-size rules. `elems` needs a
+byte-preserving iterable representation, including byte fragments of
+multibyte characters. `format` needs checked field parsing, argument
+selection and bounded rendering.
 
 ## Bound dictionary get and clear
 
@@ -1058,6 +1090,7 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [go-string-split]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2061-L2165
 [go-split-space]: https://github.com/golang/go/blob/go1.25.14/src/unicode/tables.go#L8570-L8581
 
+[spec-string-isspace]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7isspace
 [spec-string-join]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7join
 [spec-string-splitlines]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7splitlines
 [spec-string-strip]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7strip
@@ -1065,5 +1098,6 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [spec-string-rstrip]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7rstrip
 [go-string-strip]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1994-L2025
 [go-positional-unpack]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/unpack.go#L207-L310
+[go-string-character-predicates]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1563-L1680
 [go-string-join]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1853-L1873
 [go-string-splitlines]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2165-L2189
