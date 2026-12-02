@@ -70,8 +70,8 @@ inductive ComprehensionHead (Operand : Type) where
   | list (element : Operand)
   | dict (key value : Operand)
 
-inductive ComprehensionClause (Operand : Type) where
-  | forIn (target : TargetPattern) (iterable : Operand)
+inductive ComprehensionClause (Operand : Type) (Target : Type := TargetPattern ⊕ Operand) where
+  | forIn (target : Target) (iterable : Operand)
   | filter (test : Operand)
 
 /-- Located expression trees for module calls and their supported compositions. -/
@@ -92,7 +92,7 @@ inductive CallOperand where
   | scalarOp (span : Span) (op : Lists.ScalarOp) (operands : List CallOperand)
   | dict (span : Span) (entries : List (CallOperand × CallOperand))
   | comprehension (span : Span) (head : ComprehensionHead CallOperand)
-      (target : TargetPattern) (iterable : CallOperand) (clauses : List (ComprehensionClause CallOperand))
+      (target : TargetPattern ⊕ CallOperand) (iterable : CallOperand) (clauses : List (ComprehensionClause CallOperand))
 
 abbrev LocatedCallArguments := CallArguments CallOperand
 
@@ -736,25 +736,59 @@ private def parseSliceBound (operand : Stream → Except Diagnostic (CallOperand
     let (value, rest) ← operand s
     return (some value, rest)
 
-private def parseComprehensionFor (operand : Stream → Except Diagnostic (CallOperand × Stream))
-    (fuel : Nat) (s : Stream) : Except Diagnostic (TargetPattern × CallOperand × Stream) := do
-  let (target, marker) ← parseTargetPattern fuel s.pop
-  unless marker.peek.kind = .keyword "in" do return ← expect "'in'" marker
+private def parseAssignmentValue (operand : Stream → Except Diagnostic (CallOperand × Stream))
+    (fuel : Nat) (s : Stream) : Except Diagnostic (CallOperand × Stream) := do
+  let (first, rest) ← operand s
+  if rest.peek.kind = .symbol "," then
+    let (elements, rest) ← parseBareCommaTail operand fuel rest.pop [first]
+    return (.tuple ⟨s.peek.span.start, rest.lastEnd⟩ elements, rest)
+  return (first, rest)
+
+-- A compound assignment can contain subscript leaves. The simple target
+-- and name-only pattern parsers retain their own paths.
+private def assignmentPatternHasIndex (inside : Bool) : CallOperand → Option Bool
+  | .group _ target => assignmentPatternHasIndex inside target
+  | .list _ children | .tuple _ children => do
+    let indexed ← children.attach.mapM fun ⟨child, member⟩ => do
+      have := List.sizeOf_lt_of_mem member
+      assignmentPatternHasIndex true child
+    return indexed.any id
+  | .scalar ⟨_, .read _⟩ => if inside then some false else none
+  | .index .. => if inside then some true else none
+  | _ => none
+termination_by target => sizeOf target
+decreasing_by all_goals (simp_wf <;> omega)
+
+private def parseComprehensionTarget (operand : Stream → Except Diagnostic (CallOperand × Stream))
+    (fuel : Nat) (s : Stream) : Except Diagnostic ((TargetPattern ⊕ CallOperand) × Stream) := do
+  let ordinary := do
+    let (target, marker) ← parseTargetPattern fuel s
+    unless marker.peek.kind == .keyword "in" do return ← expect "'in'" marker
+    return (Sum.inl target, marker)
+  if ordinary.isOk then return ← ordinary
+  if let .ok (target, marker) := parseAssignmentValue operand fuel s then
+    if marker.peek.kind == .keyword "in" && assignmentPatternHasIndex true target == some true then
+      return (.inr target, marker)
+  ordinary
+
+private def parseComprehensionFor (operand targetOperand : Stream → Except Diagnostic (CallOperand × Stream))
+    (fuel : Nat) (s : Stream) : Except Diagnostic ((TargetPattern ⊕ CallOperand) × CallOperand × Stream) := do
+  let (target, marker) ← parseComprehensionTarget targetOperand fuel s.pop
   let (iterable, rest) ← operand marker.pop
   return (target, iterable, rest)
 
-private def parseComprehensionTail (operand : Stream → Except Diagnostic (CallOperand × Stream))
+private def parseComprehensionTail (operand targetOperand : Stream → Except Diagnostic (CallOperand × Stream))
     (closing : String) : Nat → Stream → Except Diagnostic (List (ComprehensionClause CallOperand) × Stream)
   | 0, s => failAt .exhausted s
   | fuel + 1, s => do
     match s.peek.kind with
     | .keyword "for" =>
-      let (target, iterable, next) ← parseComprehensionFor operand fuel s
-      let (clauses, rest) ← parseComprehensionTail operand closing fuel next
+      let (target, iterable, next) ← parseComprehensionFor operand targetOperand fuel s
+      let (clauses, rest) ← parseComprehensionTail operand targetOperand closing fuel next
       return (.forIn target iterable :: clauses, rest)
     | .keyword "if" =>
       let (test, next) ← operand s.pop
-      let (clauses, rest) ← parseComprehensionTail operand closing fuel next
+      let (clauses, rest) ← parseComprehensionTail operand targetOperand closing fuel next
       return (.filter test :: clauses, rest)
     | .symbol symbol =>
       if symbol == closing then return ([], s.pop)
@@ -763,7 +797,7 @@ private def parseComprehensionTail (operand : Stream → Except Diagnostic (Call
 
 private def parseCollectionOperand {Item : Type}
     (item : Stream → Except Diagnostic (Item × Stream))
-    (clauseOperand : Stream → Except Diagnostic (CallOperand × Stream))
+    (clauseOperand targetOperand : Stream → Except Diagnostic (CallOperand × Stream))
     (display : Span → List Item → CallOperand) (compHead : Item → ComprehensionHead CallOperand)
     (closing : String) (fuel : Nat) (s : Stream) : Except Diagnostic (CallOperand × Stream) := do
   let fuel + 1 := fuel | failAt .exhausted s.pop
@@ -774,8 +808,8 @@ private def parseCollectionOperand {Item : Type}
   let (first, next) ← item s.pop
   match next.peek.kind with
   | .keyword "for" =>
-    let (target, iterable, next) ← parseComprehensionFor clauseOperand fuel next
-    let (clauses, rest) ← parseComprehensionTail clauseOperand closing fuel next
+    let (target, iterable, next) ← parseComprehensionFor clauseOperand targetOperand fuel next
+    let (clauses, rest) ← parseComprehensionTail clauseOperand targetOperand closing fuel next
     return (.comprehension (spanTo rest) (compHead first) target iterable clauses, rest)
   | .symbol "," =>
     let (items, rest) ← parseDisplayItems item closing fuel next.pop [first]
@@ -825,10 +859,11 @@ private def parseModuleOperand (exprFuel : Nat) :
               let (value, rest) ← parseModuleOperand exprFuel fuel 0 (← consumeSymbol ":" colon)
               return ((key, value), rest)
             return some (← parseCollectionOperand entry (parseModuleOperand exprFuel fuel 1)
+              (parseModuleOperand exprFuel fuel 5)
               .dict (fun (key, value) => .dict key value) "}" exprFuel head)
           | .symbol "[" =>
             return some (← parseCollectionOperand (parseModuleOperand exprFuel fuel 0)
-              (parseModuleOperand exprFuel fuel 1) .list .list "]" exprFuel head)
+              (parseModuleOperand exprFuel fuel 1) (parseModuleOperand exprFuel fuel 5) .list .list "]" exprFuel head)
           | _ => return none
         suffix := fun start head rest =>
           let canCall := match start.peek.kind, head with
@@ -948,14 +983,6 @@ private def parseNonScalarModuleExpr (exprFuel : Nat) (s : Stream) :
   else if hasExprSuffix rest then failAt (.unsupported .call) rest
   else return some (value, rest)
 
-private def parseAssignmentValue (operand : Stream → Except Diagnostic (CallOperand × Stream))
-    (fuel : Nat) (s : Stream) : Except Diagnostic (CallOperand × Stream) := do
-  let (first, rest) ← operand s
-  if rest.peek.kind = .symbol "," then
-    let (elements, rest) ← parseBareCommaTail operand fuel rest.pop [first]
-    return (.tuple ⟨s.peek.span.start, rest.lastEnd⟩ elements, rest)
-  return (first, rest)
-
 private def parsePatternAssignment (fuel : Nat) (s : Stream) :
     Except Diagnostic (Option (TargetPattern × CallOperand × Stream)) := do
   -- Commit to a pattern only at the statement's assignment marker.
@@ -995,21 +1022,6 @@ private def assignmentTarget {α : Type}
     return emit op name
   | .group _ value => assignmentTarget indexed named marker value
   | _ => none
-
--- A compound assignment can contain subscript leaves. The simple target
--- and name-only pattern parsers retain their own paths.
-private def assignmentPatternHasIndex (inside : Bool) : CallOperand → Option Bool
-  | .group _ target => assignmentPatternHasIndex inside target
-  | .list _ children | .tuple _ children => do
-    let indexed ← children.attach.mapM fun ⟨child, member⟩ => do
-      have := List.sizeOf_lt_of_mem member
-      assignmentPatternHasIndex true child
-    return indexed.any id
-  | .scalar ⟨_, .read _⟩ => if inside then some false else none
-  | .index .. => if inside then some true else none
-  | _ => none
-termination_by target => sizeOf target
-decreasing_by all_goals (simp_wf <;> omega)
 
 private def parseTargetAssignment {α : Type} (fuel : Nat) (s : Stream)
     (indexed : Option AugmentedOp → CallOperand → CallOperand → CallOperand → α)

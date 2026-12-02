@@ -1143,6 +1143,34 @@ public def frozenMixedPatternControls : List StoreControl := [
     "side=[0]\ni, side[i], note(side[i],alias)[note(3,i)] = note(1,[0,9,100])\nout=note(9,0)",
     .guarded true, listContents, [1,9,3], false⟩]
 
+public def comprehensionGeneratorStoreControls : List StoreControl := [
+  ⟨"comprehension-generator-first-mixed-enclosing-iterable", setup listTarget ++
+    "def run(rows):\n" ++
+    "  picked=[rows for (rows,[i,note(2,alias)[note(3,i)]]) in note(1,rows) if note(4,True)]\n" ++
+    "  return picked[0]+len(rows)\nout=run([(5,[0,9])])",
+    .published 6, .list [9,8], [1,2,3,4], false⟩,
+  ⟨"comprehension-generator-later-store-before-guard-and-dict-head", setup dictTarget ++
+    "result={note(6,k):note(7,alias[k]) for k in note(1,['b'])\n" ++
+    "        for note(3,alias)[note(4,k)] in note(2,[9]) if note(5,True)}\nout=result['b']",
+    .published 9, .dict [("b",9),("a",8)], [1,2,3,4,5,6,7], false⟩,
+  ⟨"comprehension-generator-nested-unpack-keeps-earlier-store", setup listTarget ++
+    "out=[note(9,b) for (i,note(2,alias)[note(3,i)],[b,c]) in note(1,[(0,9,[4])])]",
+    .unpackArity 2 1, .list [9,8], [1,2,3], true⟩,
+  ⟨"comprehension-generator-reached-store-reads-earlier-writes", setup listTarget ++
+    "out=[note(9,i) for (i,alias[i],note(2,alias)[note(3,alias[i])]) in note(1,[(0,9,4)])]",
+    .bounds 9 2, .list [9,8], [1,2,3], true⟩,
+  ⟨"comprehension-generator-forward-target-read-shadows-global", setup listTarget ++
+    "i=0\nout=[note(9,i) for alias[note(2,i)] in note(1,[9]) for i in [1]]",
+    .unboundLocal "i", listContents, [1], false⟩,
+  ⟨"comprehension-generator-failure-unwinds-both-active-cursors", boxedSetup "[value]" ++
+    "picked=[note(4,7) for row in note(1,target) for alias[note(3,0)] in note(2,row)]\nout=picked[0]",
+    .guarded false, .listValue [.inl 7], [1,2,3], true⟩]
+
+public def frozenComprehensionGeneratorStoreControls : List StoreControl := [
+  ⟨"comprehension-generator-frozen-write-retains-earlier-leaf", loadedSetup "items" ++
+    "side=[0]\nout=[note(9,i) for (i,side[i],note(side[i],alias)[note(3,i)]) in note(1,[(0,9,100)])]",
+    .guarded true, listContents, [1,9,3], false⟩]
+
 private def immutableAugmentSize : StoreControl :=
   ⟨"immutable-augment-utf8-byte-limit", setup "['é']" ++
     "note(1,alias)[note(2,0)]*=note(3,32769)\nout=7 if len(target[0])==65538 else 0",
@@ -1335,6 +1363,9 @@ private def runLoadedModuleIndex (control : StoreControl) (preload : Bool) : Boo
         (frame.bindingValue (globalSlot "target")).toOption == some imported &&
         reached control consumer.source (.error error next.runtime) true start.runtime
     | .error .. => false
+
+#guard comprehensionGeneratorStoreControls.all runPlain
+#guard frozenComprehensionGeneratorStoreControls.all runFrozen
 
 #guard mixedPatternControls.all runPlain && frozenMixedPatternControls.all runFrozen
 
@@ -1567,6 +1598,7 @@ public def subscriptAssignmentSyntax : List (String × String × Bool × Bool) :
 #guard (frontendDiagnostic moduleNameDivision).isSome
 /-- Go parses these targets and rejects them in resolution. Lean rejects them at intake. -/
 public def sliceTargetControls : List (String × String) := [
+  ("comprehension-slice-target-rejected", "xs=[0]\nout=[1 for xs[:1] in [[9]]]"),
   ("slice-function-target-rejected", "def f(xs):\n  xs[:1]=2"),
   ("slice-module-target-rejected", "xs=[1]\nxs[:]=[2]"),
   ("slice-augmented-target-rejected", "def f(xs):\n  (xs[:]) += [2]")]

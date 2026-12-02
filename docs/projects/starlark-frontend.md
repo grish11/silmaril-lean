@@ -1235,13 +1235,39 @@ store to a list under active iteration and keep the earlier child update.
 CPython completes that assignment. The frozen-import control uses the
 Starlark loader and retains an earlier store before rejection.
 
-The pinned spec also applies compound assignment to loop and comprehension
-targets. Those UTF-8 targets still use the name-only binder. The next step
-is to supply an effectful bind phase to cursor execution, collecting only
-lexical name leaves and preserving the enclosing scope of the first iterable
-and cursor teardown on a reached leaf failure. Attribute stores have a
-separate receiver contract in the pinned Go evaluator.
-[Pinned assignments][assignment-spec] · [Go leaf and sequence compilation][go-assignment-leaves] · [Go field receiver contract][go-field-store] · [Source theorem](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Runtime rules](starlark-functions.md#mixed-name-and-subscript-targets) · [Controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean)
+[Pinned assignments][assignment-spec] · [Go leaf and sequence compilation][go-assignment-leaves] · [Source theorem](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Runtime rules](starlark-functions.md#mixed-name-and-subscript-targets) · [Controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean)
+
+### Subscript stores in comprehension generators
+
+A list or dictionary comprehension may place a simple subscript or a
+nested name/subscript pattern in its first or later generator. Receiver
+and index operands use the ordinary checked expression grammar. The
+lexical block collects names only from name leaves. The first iterable
+uses the enclosing scope. Target operands, later clauses and the head
+read the comprehension block, so a target operand that references a
+later local binder can fail on an uninitialized read.
+
+The cursor delivers each item to the same mixed assignment plan used
+by ordinary assignments. A reached sequence snapshots its immediate
+children, then the leaves run left to right before any subsequent
+clause or head. Later leaves observe earlier writes. A binding error
+keeps the reached heap, skips the remaining work and unwinds current
+and enclosing cursor guards. Comprehension completion restores the
+surrounding frame on either exit.
+
+The shared controls check the first iterable's scope, nested patterns,
+dict head order, partial writes and cursor release. CPython accepts both
+simple and mixed subscript generators. It permits a list write under
+active iteration that Lean and pinned Go reject. The frozen-import probe
+uses the Starlark loader. All three reject an unparenthesized tuple in a
+generator iterable. CPython accepts slice targets. Pinned Go parses
+them and rejects them in resolution, and Lean rejects them at intake.
+
+The new path is in the recursive comprehension frontend and resolver.
+Standalone `for` statements still use the lexical name binder. Receiver
+and index expressions containing comprehensions are outside this target
+profile. Attribute stores have their own receiver contract.
+[Pinned comprehensions][comp-spec] · [Pinned assignments][assignment-spec] · [Pinned Go resolution][go-comp-resolve] · [Go generator compilation][go-comp-loop] · [Go field receiver contract][go-field-store] · [Execution theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [Controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean)
 
 ### Augmented stores containing comprehensions
 
@@ -1454,7 +1480,7 @@ reports those errors at its source boundary.
   Extend the normalized module adapter with additional call positions.
   Broader load spellings and
   positions can extend the leading-load profile.
-- Extend cursor binding to checked subscript leaves in loop and comprehension targets.
+- Extend the mixed bind phase to standalone loop targets.
 - Add attribute selection with bound-method values and call agreement.
   String formatting, bytes and set carriers, and lambdas have separate
   evaluation and validation prerequisites.
@@ -1468,6 +1494,7 @@ reports those errors at its source boundary.
 [comp-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#comprehensions
 [assignment-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#assignments
 [go-assignment-leaves]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/internal/compile/compile.go#L1245-L1292
+[go-comp-loop]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/internal/compile/compile.go#L1780-L1804
 [go-field-store]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L665-L684
 [augmented-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#augmented-assignments
 [repetition-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#arithmetic-operations

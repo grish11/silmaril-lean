@@ -177,8 +177,11 @@ scope for its admitted forms. A separate theorem covers capture selection
 and installation along a bounded nested function chain. Whole-module
 elaboration against independent source rules and text parsing remain open.
 Lambdas, general comprehension expression
-positions, field leaves, store leaves in loop and comprehension targets,
+positions, field leaves, store leaves in standalone loop targets,
 and other augmented assignment forms remain outside this source fragment.
+The recursive comprehension forms accept subscript leaves and preserve the
+lexical scope and tracked reads of their target operands.
+[UTF-8 generator targets](starlark-frontend.md#subscript-stores-in-comprehension-generators)
 The pinned Starlark spec rejects slice assignment targets.
 [UTF-8 indexed initialization](starlark-frontend.md#module-level-indexed-stores) uses
 the existing normalized simple and augmented indexed commands. These operands

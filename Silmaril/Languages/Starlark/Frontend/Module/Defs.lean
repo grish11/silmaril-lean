@@ -324,11 +324,23 @@ theorem lowerOperand_dict (span : Span) (entries : List (CallOperand × CallOper
     let layouts := children.map (targetLayout slot)
     (.sequence (layouts.map Prod.fst), layouts.flatMap Prod.snd)
 
+private def lowerNameGenerator : TargetPattern ⊕ CallOperand → Except Diagnostic TargetPattern
+  | .inl target => .ok target
+  | .inr target => .error ⟨.unsupported .comprehensionPosition, target.span⟩
+
+private def lowerGenerator : TargetPattern ⊕ CallOperand →
+    Except Diagnostic (Functions.Lowering.Resolve.SourceExpr × List ApplicationSpans)
+  | .inl target => .ok (lowerTarget target, [])
+  | .inr target => do
+    let lowered ← lowerOperand target
+    return (lowered.expression, lowered.applications)
+
 def lowerComprehensionTail {Yield : Type} (yielded : Yield) :
     List (ComprehensionClause CallOperand) →
       Except Diagnostic (Modules.Resolve.CompTail Yield × List ApplicationSpans)
   | [] => pure (.yield yielded, [])
   | .forIn target iterable :: clauses => do
+    let target ← lowerNameGenerator target
     let value ← lowerOperand iterable
     let (rest, applications) ← lowerComprehensionTail yielded clauses
     return (.forIn (lowerTarget target) value.expression rest, value.applications ++ applications)
@@ -338,9 +350,10 @@ def lowerComprehensionTail {Yield : Type} (yielded : Yield) :
     return (.filter value.expression rest, value.applications ++ applications)
 
 /-- Lower ordinary operands and leave the lexical block to the checked comprehension resolver. -/
-def lowerComprehension (head : ComprehensionHead CallOperand) (target : TargetPattern)
+def lowerComprehension (head : ComprehensionHead CallOperand) (target : TargetPattern ⊕ CallOperand)
     (iterable : CallOperand) (clauses : List (ComprehensionClause CallOperand)) :
     Except Diagnostic (Modules.Resolve.CompExpr × List ApplicationSpans) := do
+  let target ← lowerNameGenerator target
   match head with
   | .list element =>
     let element ← lowerOperand element
@@ -363,15 +376,16 @@ private def placedExpr (operand : LoweredPlacement) : Modules.Resolve.CompExpr :
   operand.1.elim .plain id
 
 private def placedTail {Yield : Type} (yielded : Yield) :
-    List (ComprehensionClause LoweredPlacement) →
-      Modules.Resolve.CompTail Yield Modules.Resolve.CompExpr × List ApplicationSpans
-  | [] => (.yield yielded, [])
-  | .forIn target iterable :: clauses =>
-    let (rest, applications) := placedTail yielded clauses
-    (.forIn (lowerTarget target) (placedExpr iterable) rest, iterable.2 ++ applications)
-  | .filter test :: clauses =>
-    let (rest, applications) := placedTail yielded clauses
-    (.filter (placedExpr test) rest, test.2 ++ applications)
+    List (ComprehensionClause LoweredPlacement (TargetPattern ⊕ CallOperand)) →
+      Except Diagnostic (Modules.Resolve.CompTail Yield Modules.Resolve.CompExpr × List ApplicationSpans)
+  | [] => pure (.yield yielded, [])
+  | .forIn target iterable :: clauses => do
+    let (target, calls) ← lowerGenerator target
+    let (rest, applications) ← placedTail yielded clauses
+    return (.forIn target (placedExpr iterable) rest, calls ++ iterable.2 ++ applications)
+  | .filter test :: clauses => do
+    let (rest, applications) ← placedTail yielded clauses
+    return (.filter (placedExpr test) rest, test.2 ++ applications)
 
 /-- Lower an operand using the ordinary path where possible. A nested comprehension
 selects the checked placement grammar for its ancestors and preserves ordinary sibling subtrees. -/
@@ -391,8 +405,9 @@ def lowerPlacement : CallOperand → Except Diagnostic LoweredPlacement
       let head : ComprehensionHead LoweredPlacement ← match head with
         | .list element => pure (.list (← lowerPlacement element))
         | .dict key value => pure (.dict (← lowerPlacement key) (← lowerPlacement value))
+      let (target, targetCalls) ← lowerGenerator target
       let first ← lowerPlacement iterable
-      let clauses : List (ComprehensionClause LoweredPlacement) ← clauses.attach.mapM fun ⟨clause, member⟩ => do
+      let clauses : List (ComprehensionClause LoweredPlacement (TargetPattern ⊕ CallOperand)) ← clauses.attach.mapM fun ⟨clause, member⟩ => do
         have smaller := List.sizeOf_lt_of_mem member
         match shape : clause with
         | .forIn target iterable =>
@@ -405,13 +420,13 @@ def lowerPlacement : CallOperand → Except Diagnostic LoweredPlacement
           return .filter (← lowerPlacement test)
       match head with
       | .list element =>
-        let (rest, applications) := placedTail (placedExpr element) clauses
-        return (.inr (.listComprehension (lowerTarget target) (placedExpr first) rest),
-          element.2 ++ first.2 ++ applications)
+        let (rest, applications) ← placedTail (placedExpr element) clauses
+        return (.inr (.listComprehension target (placedExpr first) rest),
+          element.2 ++ targetCalls ++ first.2 ++ applications)
       | .dict key value =>
-        let (rest, applications) := placedTail (placedExpr key, placedExpr value) clauses
-        return (.inr (.dictComprehension (lowerTarget target) (placedExpr first) rest),
-          key.2 ++ value.2 ++ first.2 ++ applications)
+        let (rest, applications) ← placedTail (placedExpr key, placedExpr value) clauses
+        return (.inr (.dictComprehension target (placedExpr first) rest),
+          key.2 ++ value.2 ++ targetCalls ++ first.2 ++ applications)
     | .list _ elements | .tuple _ elements =>
       let values ← elements.attach.mapM fun ⟨element, member⟩ => do
         have := List.sizeOf_lt_of_mem member

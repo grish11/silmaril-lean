@@ -64,6 +64,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     StoreControl StoreResult subscriptControls frozenStoreControls addIndexControls frozenAddIndexControls
     comprehensionStoreControls comprehensionAugmentControls frozenComprehensionAugmentControls
     mixedPatternControls frozenMixedPatternControls
+    comprehensionGeneratorStoreControls frozenComprehensionGeneratorStoreControls
     indexedArithmeticControls frozenIndexedArithmeticControls
     nameAugmentControls frozenNameAugmentControls
     moduleIndexedControls loadedModuleIndexedControls numericAugmentControls loadedNumericAugmentControls
@@ -348,7 +349,8 @@ public def main (args : List String) : IO Unit := do
     moduleIndexedControls ++ subscriptReadControls ++ sliceReadControls ++ comparisonControls ++
     stringRangeMembershipControls ++ sequenceOrderingControls ++ arithmeticExpressionControls ++ bitwiseExpressionControls ++
     floatExpressionControls ++ numericAugmentControls ++ sequenceArithmeticControls ++ dictionaryUnionControls ++
-    immutableAugmentControls ++ comprehensionStoreControls ++ comprehensionAugmentControls ++ mixedPatternControls
+    immutableAugmentControls ++ comprehensionStoreControls ++ comprehensionAugmentControls ++ mixedPatternControls ++
+    comprehensionGeneratorStoreControls
   let profiles := subscriptReadProfileControls ++ sliceReadProfileControls ++ comparisonProfileControls ++
     arithmeticExpressionProfileControls ++ numericAugmentProfileControls ++
     sequenceArithmeticProfileControls ++ dictionaryUnionProfileControls ++ immutableAugmentProfileControls
@@ -374,7 +376,7 @@ public def main (args : List String) : IO Unit := do
           ("bindings", Json.mkObj (bindings.map fun (key, value) => (key, toJson (value.map toString))))])]
   let frozenStores :=
     frozenStoreControls ++ frozenAddIndexControls ++ frozenIndexedArithmeticControls ++ frozenNameAugmentControls ++
-    frozenComprehensionAugmentControls ++ frozenMixedPatternControls
+    frozenComprehensionAugmentControls ++ frozenMixedPatternControls ++ frozenComprehensionGeneratorStoreControls
   let loaders := Silmaril.Languages.Starlark.Frontend.Module.Loader.controls.toArray.map loaderFixture ++
     keywordOnlyControls.toArray.map (keywordLoaderFixture keywordWrapper) ++
     requiredOnlyControls.toArray.map (keywordLoaderFixture requiredOnlyWrapper) ++

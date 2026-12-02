@@ -262,13 +262,47 @@ private def readExpr (context : Context) (expression : Lowering.Resolve.SourceEx
 private def compTarget :=
   resolveTarget fileSlot .unsupportedComprehensionTarget
 
-private def CompTail.names {Yield Operand : Type} : CompTail Yield Operand → Except Error (List String)
+@[expose] def resolveAssignmentOperands (context : Context) :
+    Comprehensions.AssignmentPattern Lowering.Resolve.SourceExpr →
+      Except Error (Comprehensions.AssignmentPattern × List Binding)
+  | .name binding => pure (.name binding, [])
+  | .subscript receiver index => do
+    let (receiver, receiverReads) ← (resolveTracked context receiver).mapError Error.expression
+    let (index, indexReads) ← (resolveTracked context index).mapError Error.expression
+    return (.subscript receiver index, receiverReads ++ indexReads)
+  | .sequence children => do
+    let children ← children.attach.mapM fun ⟨child, member⟩ => do
+      have := List.sizeOf_lt_of_mem member
+      resolveAssignmentOperands context child
+    return (.sequence (children.map Prod.fst), children.flatMap Prod.snd)
+
+/-- Store operands read the comprehension block; only name leaves declare slots. -/
+private def generatorNames (stores : Bool) (target : Lowering.Resolve.SourceExpr) :
+    Except Error (List String) :=
+  match compTarget target with
+  | .ok (_, names) => .ok names
+  | .error error =>
+    if stores then ((parseAssignmentPattern fileSlot target).map Prod.snd).mapError
+      (fun _ => .unsupportedComprehensionTarget)
+    else .error error
+
+private def resolveGenerator (context : Context) (stores : Bool) (target : Lowering.Resolve.SourceExpr) :
+    Except Error ((LoopTarget × Option Comprehensions.AssignmentPattern) × List Binding) := do
+  match compTarget target with
+  | .ok (target, _) => return ((target, none), [])
+  | .error error =>
+    unless stores do throw error
+    let (shape, _) ← (parseAssignmentPattern fileSlot target).mapError (fun _ => .unsupportedComprehensionTarget)
+    let (pattern, reads) ← resolveAssignmentOperands context shape
+    return ((.name Comprehensions.generatorItem, some pattern), reads)
+
+private def CompTail.names {Yield Operand : Type} (stores : Bool) : CompTail Yield Operand → Except Error (List String)
   | .yield _ => pure []
-  | .filter _ rest => rest.names
-  | .forIn target _ rest => return (← compTarget target).2 ++ (← rest.names)
+  | .filter _ rest => rest.names stores
+  | .forIn target _ rest => return (← generatorNames stores target) ++ (← rest.names stores)
 
 private def compileCompTail {Source Resolved Operand ResolvedOperand : Type}
-    (tail : CompTail Source Operand) (readHead : Build (Resolved × List Binding))
+    (context : Context) (stores : Bool) (tail : CompTail Source Operand) (readHead : Build (Resolved × List Binding))
     (readOperand : (operand : Operand) → operand ∈ tail.operands → Build (ResolvedOperand × List Binding)) :
     Build (Comprehensions.Tail Resolved ResolvedOperand × List Binding) :=
   match tail with
@@ -277,15 +311,16 @@ private def compileCompTail {Source Resolved Operand ResolvedOperand : Type}
     return (.yield value, reads)
   | .filter test rest => do
     let (test, reads) ← readOperand test (by simp [CompTail.operands])
-    let (rest, restReads) ← compileCompTail rest readHead
+    let (rest, restReads) ← compileCompTail context stores rest readHead
       (fun operand member => readOperand operand (List.mem_cons_of_mem _ member))
     return (.filter test rest, reads ++ restReads)
   | .forIn target iterable rest => do
-    let (target, _) ← monadLift (compTarget target)
+    let ((target, bind), targetReads) ← monadLift (resolveGenerator context stores target)
     let (iterable, reads) ← readOperand iterable (by simp [CompTail.operands])
-    let (rest, restReads) ← compileCompTail rest readHead
+    let (rest, restReads) ← compileCompTail context stores rest readHead
       (fun operand member => readOperand operand (List.mem_cons_of_mem _ member))
-    return (.forIn target iterable rest, reads ++ restReads)
+    return (.forIn target iterable (bind.elim rest fun pattern => .bindPattern pattern rest),
+      reads ++ targetReads ++ restReads)
 
 private def compileCompWith {Source Resolved Operand ResolvedOperand Comp : Type} (context : Context)
     (pattern : Lowering.Resolve.SourceExpr) (clauses : CompTail Source Operand)
@@ -293,15 +328,18 @@ private def compileCompWith {Source Resolved Operand ResolvedOperand Comp : Type
     (readOperand : Context → (operand : Operand) → operand ∈ clauses.operands →
       Build (ResolvedOperand × List Binding))
     (readHead : Context → Build (Resolved × List Binding))
-    (emit : List Binding → LoopTarget → ResolvedOperand → Comprehensions.Tail Resolved ResolvedOperand → Comp) :
+    (emit : List Binding → LoopTarget → ResolvedOperand → Comprehensions.Tail Resolved ResolvedOperand → Comp)
+    (stores : Bool := false) :
     Build (Comp × List Binding) := do
-  let (target, firstNames) ← monadLift (compTarget pattern)
-  let names := (firstNames ++ (← monadLift clauses.names)).eraseDups
+  let firstNames ← monadLift (generatorNames stores pattern)
+  let names := (firstNames ++ (← monadLift (clauses.names stores))).eraseDups
   let locals := names.map fileSlot
   let (iterable, outerReads) ← readFirst context
   let inner := { context with locals := names ++ context.locals }
-  let (rest, innerReads) ← compileCompTail clauses (readHead inner) (readOperand inner)
-  return (emit locals target iterable rest, outerReads ++ innerReads.filter (!locals.contains ·))
+  let ((target, bind), targetReads) ← monadLift (resolveGenerator inner stores pattern)
+  let (rest, innerReads) ← compileCompTail inner stores clauses (readHead inner) (readOperand inner)
+  return (emit locals target iterable (bind.elim rest fun pattern => .bindPattern pattern rest),
+    outerReads ++ (targetReads ++ innerReads).filter (!locals.contains ·))
 
 private def compileComp {Source Resolved Comp : Type} (context : Context)
     (pattern operand : Lowering.Resolve.SourceExpr) (clauses : CompTail Source)
@@ -346,7 +384,7 @@ private def compileCompExpr (context : Context) :
       (fun inner operand member =>
         have := rest.operandSize member
         compileCompExpr inner operand)
-      (fun inner => compileCompExpr inner rest.headValue) Comprehensions.Expression.listComprehension
+      (fun inner => compileCompExpr inner rest.headValue) Comprehensions.Expression.listComprehension true
   | .dictComprehension target iterable rest =>
     have headSize := rest.headValueSize
     have pairSize : sizeOf rest.headValue = 1 + sizeOf rest.headValue.1 + sizeOf rest.headValue.2 := by
@@ -359,7 +397,7 @@ private def compileCompExpr (context : Context) :
         let (key, keyReads) ← compileCompExpr inner rest.headValue.1
         let (value, valueReads) ← compileCompExpr inner rest.headValue.2
         return ((key, value), keyReads ++ valueReads))
-      Comprehensions.Expression.dictComprehension
+      Comprehensions.Expression.dictComprehension true
   | .listDisplay elements => do
     let elements ← elements.attach.mapM fun element => do
       have := List.sizeOf_lt_of_mem element.property
@@ -451,20 +489,6 @@ private def resolveSubscript (context : Context) (receiver subscript : Lowering.
   let (subscript, subscriptReads) ← readExpr context subscript
   return (receiver, subscript, receiverReads ++ subscriptReads)
 
-@[expose] def resolveAssignmentOperands (context : Context) :
-    Comprehensions.AssignmentPattern Lowering.Resolve.SourceExpr →
-      Except Error (Comprehensions.AssignmentPattern × List Binding)
-  | .name binding => pure (.name binding, [])
-  | .subscript receiver index => do
-    let (receiver, receiverReads) ← (resolveTracked context receiver).mapError Error.expression
-    let (index, indexReads) ← (resolveTracked context index).mapError Error.expression
-    return (.subscript receiver index, receiverReads ++ indexReads)
-  | .sequence children => do
-    let children ← children.attach.mapM fun ⟨child, member⟩ => do
-      have := List.sizeOf_lt_of_mem member
-      resolveAssignmentOperands context child
-    return (.sequence (children.map Prod.fst), children.flatMap Prod.snd)
-
 structure ResolvedPatternAssignment where
   pattern : Comprehensions.AssignmentPattern
   rhs : Comprehensions.Expression
@@ -495,11 +519,40 @@ theorem elaborateAssignmentRhs_list (context : Context) (name : String)
         let (emitted, reads) ← (resolveTracked inner element).mapError Error.expression
         return ((.list ⟨[fileSlot name], .name (fileSlot name), iterated, .yield emitted⟩,
           outer ++ reads.filter (fun read => !(fileSlot name == read))), program)) := by
-  simp [elaborateAssignmentRhs, compileCompExpr.eq_def, compileComp, compileCompWith, compTarget,
-    resolveTarget, CompTail.names, compileCompTail, CompTail.headValue, readExpr,
+  simp [elaborateAssignmentRhs, compileCompExpr.eq_def, compileComp, compileCompWith, generatorNames, resolveGenerator, compTarget,
+    resolveTarget, CompTail.names, compileCompTail, CompTail.headValue, readExpr, pure, Except.pure,
+    bind, StateT.bind, StateT.pure, Except.bind, monadLift, MonadLift.monadLift, StateT.lift,
     show [name].eraseDups = [name] from rfl]
   cases resolveTracked context iterable <;>
-    cases resolveTracked { context with locals := name :: context.locals } element <;> rfl
+    cases resolveTracked { context with locals := name :: context.locals } element <;>
+    simp [Except.mapError, BEq.beq, eq_comm]
+
+/-- A first generator with stores resolves its iterable before the new block.
+Only names from the target shape enter that block. The target operands
+and yielded expression share it, with outer reads tracked for captures. -/
+theorem elaborateAssignmentRhs_firstGeneratorStore (context : Context)
+    (target : Lowering.Resolve.SourceExpr) (iterable head : CompExpr)
+    (initial afterIterable final : Program) (names : List String)
+    (shape : Comprehensions.AssignmentPattern Lowering.Resolve.SourceExpr)
+    (pattern : Comprehensions.AssignmentPattern) (iterated yielded : Comprehensions.Expression)
+    (outerReads targetReads headReads : List Binding)
+    (mixed : resolveTarget fileSlot .unsupportedComprehensionTarget target = .error .unsupportedComprehensionTarget)
+    (collected : parseAssignmentPattern fileSlot target = .ok (shape, names))
+    (outer : elaborateAssignmentRhs context iterable initial = .ok ((iterated, outerReads), afterIterable))
+    (targetResolved : resolveAssignmentOperands { context with locals := names.eraseDups ++ context.locals }
+      shape = .ok (pattern, targetReads))
+    (headResolved : elaborateAssignmentRhs { context with locals := names.eraseDups ++ context.locals }
+      head afterIterable = .ok ((yielded, headReads), final)) :
+    let locals := names.eraseDups.map fileSlot
+    elaborateAssignmentRhs context (.listComprehension target iterable (.yield head)) initial =
+      .ok ((.listComprehension locals (.name Comprehensions.generatorItem) iterated (.bindPattern pattern (.yield yielded)),
+        outerReads ++ (targetReads ++ headReads).filter (!locals.contains ·)), final) := by
+  simp only [elaborateAssignmentRhs] at outer headResolved ⊢
+  rw [compileCompExpr.eq_def]
+  simp [compileCompWith, generatorNames, resolveGenerator, compTarget, mixed, collected,
+    compileCompTail, CompTail.names, CompTail.headValue, outer, targetResolved, headResolved,
+    bind, StateT.bind, StateT.pure, Except.bind, monadLift, MonadLift.monadLift, StateT.lift,
+    Except.map, Except.mapError, pure, Except.pure]
 
 /-- Elaborate a pattern assignment in a supplied lexical block. Module and
 function validation remain with the enclosing normalized resolver. -/
