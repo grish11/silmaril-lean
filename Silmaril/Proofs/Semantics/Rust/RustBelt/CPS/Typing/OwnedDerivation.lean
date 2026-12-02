@@ -10,6 +10,9 @@ public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Cell.Copy.Defs
 import Silmaril.Semantics.Rust.RustBelt.CPS.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Context.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Primitive.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Conditional.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Cell.Copy.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Continuation.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.BeginLifetime.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.EndLifetime.Thms
@@ -108,6 +111,13 @@ private theorem fork_child_closed {ret : String} {scope : List String} {size : N
 theorem body_closed {ret returnL scope T e localCont L returnTy required} (derivation : Body ret returnL scope T e localCont L returnTy required) : e.Closed scope := by
   induction derivation with
   | new _ _ ih => simpa [Expr.Closed, value_closed] using ih
+  | intLiteral _ _ _ ih => simpa [Expr.Closed, value_closed] using ih
+  | boolLiteral _ _ _ ih => simpa [Expr.Closed, value_closed] using ih
+  | intOp _ _ left right _ _ ih =>
+    simpa [Expr.Closed, path_closed left, path_closed right] using ih
+  | ifBool bound _ _ _ yes no =>
+    simp [Expr.Closed, Expr.isClosed, Expr.areClosed, path_closed bound, yes, no]
+  | releaseValue _ _ ih => exact ih
   | letpath _ bound _ _ ih => simpa [Expr.Closed, path_closed bound] using ih
   | delete bound _ _ ih => simpa [Expr.Closed, bound, value_closed] using ih
   | sumUnit bound _ _ _ ih => simpa [Expr.Closed, bound] using ih
@@ -582,17 +592,29 @@ private theorem close_write (env : Environment) (dst src : Expr) :
     obtain ⟨x, v⟩ := pair
     exact ih (dst.subst x v.toExpr) (src.subst x v.toExpr)
 
-private theorem close_case (env : Environment) (p : Expr) (es : List Expr) :
-    env.close (.case (.read .na1 p) es) = .case (.read .na1 (env.close p)) (es.map env.close) := by
+private theorem close_bin_op (env : Environment) (op : BinOp) (p q : Expr) :
+    env.close (.binOp op p q) = .binOp op (env.close p) (env.close q) := by
+  induction env generalizing p q with
+  | nil => rfl
+  | cons pair env ih =>
+    obtain ⟨x, v⟩ := pair
+    exact ih (p.subst x v.toExpr) (q.subst x v.toExpr)
+
+private theorem close_case_path (env : Environment) (p : Expr) (es : List Expr) :
+    env.close (.case p es) = .case (env.close p) (es.map env.close) := by
   induction env generalizing p es with
   | nil =>
-    change Expr.case (.read .na1 p) es = .case (.read .na1 p) (es.map id)
+    change Expr.case p es = Expr.case p (es.map id)
     simp
   | cons pair env ih =>
     rcases pair with ⟨x, v⟩
     simp only [close_cons, Expr.subst, subst_each_map]
     rw [ih (p.subst x v.toExpr) (es.map (fun e => e.subst x v.toExpr)), List.map_map]
     rfl
+
+private theorem close_case (env : Environment) (p : Expr) (es : List Expr) :
+    env.close (.case (.read .na1 p) es) = .case (.read .na1 (env.close p)) (es.map env.close) := by
+  rw [close_case_path, close_read]
 
 private theorem close_app (env : Environment) (fn : Expr) (args : List Expr) :
     env.close (.app fn args) = .app (env.close fn) (args.map env.close) := by
@@ -762,7 +784,7 @@ local bi (IProp GF)
 mutual
   private theorem interp_width (ty : Layout) : (ty.interp (GF := GF)).size = ty.width := by
     cases ty with
-    | unit => rfl
+    | unit | integer | boolean => rfl
     | sum variants => exact congrArg (1 + ·) (interp_max_width variants)
     | product fields => exact (packed_product_size (interpVariants fields)).trans (interp_total_width fields)
 
@@ -788,7 +810,7 @@ end
 mutual
   theorem layout_send (layout : Layout) : Packed.Send (layout.interp (GF := GF)) := by
     cases layout with
-    | unit => exact fun _ _ _ => .rfl
+    | unit | integer | boolean => exact fun _ _ _ => .rfl
     | sum variants => exact sum_send _ (interp_variants_send variants)
     | product fields => exact product_send _ (interp_variants_send fields)
 
@@ -807,6 +829,8 @@ mutual
   theorem layout_copy (layout : Layout) : PackedCopy (layout.interp (GF := GF)) := by
     cases layout with
     | unit => exact unit_copy
+    | integer => exact packed_copy_of_layout intLayout
+    | boolean => exact packed_copy_of_layout boolLayout
     | sum variants => exact sum_copy _ (interp_variants_copy variants)
     | product fields => exact product_copy _ (interp_variants_copy fields)
 
@@ -1899,6 +1923,45 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     have width : (n : Int).toNat = n := Int.toNat_natCast n
     isimp only [width]
     exact typed_under_binder E L ret localCont C env scope x T (.whole (.uninit n)) next names matching pathsBound fresh rfl (ih E available C)
+  | @intLiteral ret returnL returnTy required L localCont scope T x next z fresh tail ih =>
+    rw [close_let env _ _ _ (fresh_for_let env names fresh),
+      close_closed env (.lit (.int z)) (by rfl)]
+    iapply type_int z E L C (Context.interp (GF := GF) env T) (.named x)
+      (env.close next) (close_for_binder env x names (body_closed tail))
+    exact typed_under_binder E L ret localCont C env scope x T (.value .integer) next
+      names matching pathsBound fresh rfl (ih E available C)
+  | @boolLiteral ret returnL returnTy required L localCont scope T x next b fresh tail ih =>
+    rw [close_let env _ _ _ (fresh_for_let env names fresh),
+      close_closed env _ (value_closed (Typing.boolLiteral b) [])]
+    iapply type_bool b E L C (Context.interp (GF := GF) env T) (.named x)
+      (env.close next) (close_for_binder env x names (body_closed tail))
+    exact typed_under_binder E L ret localCont C env scope x T (.value .boolean) next
+      names matching pathsBound fresh rfl (ih E available C)
+  | @intOp ret returnL returnTy required L localCont scope T rest x p q next op fresh _ _ take tail ih =>
+    rw [close_let env _ _ _ (fresh_for_let env names fresh), close_bin_op]
+    have result : op.resultOwnership (GF := GF) = (Slot.value (intOpLayout op)).own := by cases op <;> rfl
+    have extract := extract_inputs_frame_interp (GF := GF) E L env take
+    change TypeCtxExtractCtx E L [.hasty (env.close p) integerOwnership,
+      .hasty (env.close q) integerOwnership]
+      (Context.interp (GF := GF) env T) (Context.interp (GF := GF) env rest) at extract
+    iapply type_int_op op E L C (Context.interp (GF := GF) env T)
+      (Context.interp (GF := GF) env rest) (env.close p) (env.close q) (.named x)
+      (env.close next) (close_for_binder env x names (body_closed tail)) extract
+    isimp only [result]
+    exact typed_under_binder E L ret localCont C env scope x rest (.value (intOpLayout op)) next
+      names matching (inputs_frame_bound take pathsBound) fresh rfl (ih E available C)
+  | @ifBool ret returnL returnTy required L localCont scope T p yes no _ condition _ _ ihYes ihNo =>
+    rw [close_case_path]
+    simp only [List.map_cons, List.map_nil]
+    have mem : TypeCtxEntry.hasty (env.close p) boolOwnership ∈ Context.interp (GF := GF) env T :=
+      List.mem_map.mpr ⟨(p, .value .boolean), condition, rfl⟩
+    iapply type_if E L C (Context.interp (GF := GF) env T) (env.close p) (env.close yes) (env.close no) mem
+    · exact ihYes E available C env names matching pathsBound
+    · exact ihNo E available C env names matching pathsBound
+  | @releaseValue ret returnL returnTy required L localCont scope T rest p ty e take _ ih =>
+    have extract := extract_interp (GF := GF) E L env take
+    iapply typed_body_tctx_incl E L C (tctx_incl_trans E L extract (tctx_drop_head E L _ _))
+    exact ih E available C env names matching (extract_rest_bound take pathsBound)
   | @letpath ret returnL returnTy required L localCont scope T rest x p slot next fresh _ take tail ih =>
     rw [close_let env _ _ _ (fresh_for_let env names fresh)]
     let p' := env.close p

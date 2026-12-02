@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Owned.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Primitive.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.BeginLifetime.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.EndLifetime.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Construction.Defs
@@ -38,16 +39,19 @@ namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation
 
 open Iris Lifetime Packed
 
-/-- Unit has zero width. Products lay out their fields adjacently, and
+/-- Unit has zero width, and integers and Booleans occupy one cell. Products lay out their fields adjacently, and
 sums reserve a tag and space for the largest variant. -/
 inductive Layout where
   | unit
+  | integer
+  | boolean
   | sum (variants : List Layout)
   | product (fields : List Layout)
 
 mutual
   def Layout.width : Layout → Nat
     | .unit => 0
+    | .integer | .boolean => 1
     | .sum variants => 1 + maxWidth variants
     | .product fields => totalWidth fields
 
@@ -59,6 +63,11 @@ mutual
     | [] => 0
     | ty :: rest => ty.width + totalWidth rest
 end
+
+/-- Arithmetic returns an integer, and signed comparison returns a Boolean. -/
+def intOpLayout : IntOp → Layout
+  | .plus | .minus => .integer
+  | .le => .boolean
 
 /-- A lifetime in a signature is fixed or names one of its bound indices. -/
 inductive LifetimeRef (m : Nat) where
@@ -441,6 +450,36 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
   | new {ret returnL returnTy external current localCont scope T x n next} (fresh : x ∉ scope)
       (tail : Body ret returnL (x :: scope) ((.var x, .whole (.uninit n)) :: T) next localCont current returnTy external) :
       Body ret returnL scope T (.letIn (.named x) (newExpr (n : Int)) next) localCont current returnTy external
+  /-- Frozen literal introduction with no input resources. -/
+  | intLiteral {ret returnL returnTy external current localCont scope T x next} (z : Int)
+      (fresh : x ∉ scope)
+      (tail : Body ret returnL (x :: scope) ((.var x, .value .integer) :: T)
+        next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn (.named x) (.lit (.int z)) next) localCont current returnTy external
+  | boolLiteral {ret returnL returnTy external current localCont scope T x next} (b : Bool)
+      (fresh : x ∉ scope)
+      (tail : Body ret returnL (x :: scope) ((.var x, .value .boolean) :: T)
+        next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn (.named x) (Typing.boolLiteral b).toExpr next) localCont current returnTy external
+  /-- Extract the two integer operands in evaluation order, keeping the residual context. -/
+  | intOp {ret returnL returnTy external current localCont scope T rest x p q next}
+      (op : IntOp) (fresh : x ∉ scope) (left : PathBound scope p) (right : PathBound scope q)
+      (take : ExtractInputs T [(p, .value .integer), (q, .value .integer)] rest)
+      (tail : Body ret returnL (x :: scope) ((.var x, .value (intOpLayout op)) :: rest)
+        next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn (.named x) (.binOp op.binOp p q) next)
+        localCont current returnTy external
+  /-- Frozen Boolean case. Both branches keep the same full context, including the condition. -/
+  | ifBool {ret returnL returnTy external current localCont scope T p yes no}
+      (bound : PathBound scope p) (condition : (p, .value .boolean) ∈ T)
+      (whenTrue : Body ret returnL scope T yes localCont current returnTy external)
+      (whenFalse : Body ret returnL scope T no localCont current returnTy external) :
+      Body ret returnL scope T (.case p [no, yes]) localCont current returnTy external
+  /-- Weaken by an immediate value slot. This does not free an allocation. -/
+  | releaseValue {ret returnL returnTy external current localCont scope T rest p ty e}
+      (take : Extract p (.value ty) T rest)
+      (tail : Body ret returnL scope rest e localCont current returnTy external) :
+      Body ret returnL scope T e localCont current returnTy external
   /-- Frozen letpath, consuming exactly the extracted entry and renaming its path. -/
   | letpath {ret returnL returnTy external current localCont scope T rest x p slot next} (fresh : x ∉ scope) (bound : PathBound scope p)
       (take : Extract p slot T rest)
@@ -852,6 +891,8 @@ variable {GF : BundledGFunctors} [TypeG GF]
 mutual
   noncomputable def Layout.interp : Layout → PackedType GF
     | .unit => packedUnit
+    | .integer => intPacked
+    | .boolean => boolPacked
     | .sum variants => packedSum (interpVariants variants)
     | .product fields => packedProduct (interpVariants fields)
 
