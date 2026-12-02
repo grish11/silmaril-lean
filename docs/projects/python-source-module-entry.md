@@ -1189,25 +1189,35 @@ An explicitly supplied stock `exec` can execute ASCII text against an exact
 live dictionary that already contains `__builtins__: None`. A small Lean
 parser checks the full suite of blank lines, `pass`, and unindented assignments
 from bounded decimal literals or names. The dictionary supplies both globals
-and locals. Each assignment reads the reached entries and uses the existing
-ordered dictionary write. The call returns `None`. A missing name uses the
-captured None builtins policy and raises
-`TypeError("'NoneType' object is not subscriptable")` with the earlier writes
-still visible through dictionary aliases. Rebinding the builtins entry inside
-the suite does not change that captured policy.
+and locals. Assignments see the reached entries and keep replacement order.
+The call returns `None` or retains earlier assignments on a failed lookup.
 
-The ordinary and Finite executors agree on the result, error or profile fault
-and the reached heap. Unsupported text fails the profile before any suite
-assignment. General syntax diagnostics, code objects, separate locals and
-implicit namespaces are outside this profile. The supplemental replay supplies
-the stock binding independently of the four fixed profiles.
+The native entry `Executor.invokeStockExecWith` also accepts the actual
+captured caller builtins dictionary as a live heap object. If the target
+lacks `__builtins__`, the entry appends that exact reference to the target
+before checking the source. An existing `None` or represented dictionary
+entry takes precedence. The captured lookup policy stays in force when the
+suite assigns to `__builtins__` itself. Lookup misses raise `NameError` for a
+dictionary fallback and `TypeError` for a None fallback. An embedded NUL raises
+the stock syntax error. Other syntax outside the checked text profile faults
+before executing any assignment. Both errors and faults keep a preceding
+builtin insertion. Indexed reads expose the inserted reference through any
+alias of the target. The ordinary and Finite native entries agree on the
+result or failure and the full reached heap.
 
-The unchanged `testclasses4.py` reaches `exec` in the supplemental replay.
-Its initial empty dictionary requires insertion of the caller's actual
-builtins mapping by identity, before compilation. It then needs class
-construction and storage of the resulting class in the live globals
-dictionary, with the class's module name resolved through the inserted
-builtins mapping. Those are the remaining prerequisites for the pin.
+The native namespace representation stores atom values and dictionary
+references. General execution text, custom builtin lookup, separate locals,
+code objects and implicit namespaces are outside this profile. The source
+runner's ambient lookup still carries flattened bindings, so it cannot yet
+supply a captured builtin object to the native entry. The supplemental
+replay supplies the stock call binding without changing the fixed profiles.
+
+The unchanged `testclasses4.py` reaches that source-runner boundary.
+Completing it requires threading the actual frame builtins handle through
+source entry, then reusing checked class construction with that builtin
+lookup and publishing the class reference in the same live globals
+dictionary. The class's implicit module-name read must use those globals
+and builtins, including the builtin `__name__` fallback.
 
 ## Function bindings and calls
 

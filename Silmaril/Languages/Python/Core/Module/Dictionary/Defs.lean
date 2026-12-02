@@ -12,11 +12,13 @@ abbrev Atom := TupleDispatch.Element
 abbrev Entry := Atom × Atom
 
 /-- Replacing an equal key keeps its original tag and position. -/
-def insert (entry : Entry) : List Entry → List Entry
+def insertEntry {Value : Type} (entry : Atom × Value) : List (Atom × Value) → List (Atom × Value)
   | [] => [entry]
   | first :: rest =>
     if first.1.equal entry.1 then (first.1, entry.2) :: rest
-    else first :: insert entry rest
+    else first :: insertEntry entry rest
+
+abbrev insert : Entry → List Entry → List Entry := insertEntry
 
 def build (display : List Entry) : List Entry :=
   display.foldl (fun entries entry => insert entry entries) []
@@ -51,6 +53,22 @@ def ViewKind.name : ViewKind → String
 structure Object where
   address : Nat
   deriving DecidableEq, Repr
+
+/-- A namespace can retain an exact dictionary reference as well as a
+stock scalar or text value. The referenced contents stay in the heap. -/
+inductive NamespaceValue where
+  | atom (value : Atom)
+  | dictionary (object : Object)
+  deriving DecidableEq, Repr
+
+abbrev NamespaceEntry := Atom × NamespaceValue
+
+def namespaceLookup (entries : List NamespaceEntry) (key : Atom) : Option NamespaceValue :=
+  Core.Module.dictionaryLookup TupleDispatch.Element.equal entries key
+
+def NamespaceValue.atom? : NamespaceValue → Option Atom
+  | .atom value => some value
+  | .dictionary _ => none
 
 inductive Argument where
   | literal (value : Atom)

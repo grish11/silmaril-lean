@@ -21,7 +21,8 @@ open Silmaril.Languages.Python.Core.Closure.Executor
     evalCallIn evalCallWith evalPreparedCall evalPreparedWith prepareArguments prepareCall invokePrepared withHeap readHeap
     callLinkedClass prepareLinkedClass initializerCaller evalClassBaseWith evalClassWith afterClass
     evalMutationWith commitMutationWith afterMutation applyHeapUpdateWith dictionaryWith readDictionaryWith
-    linkedHasattrOperands? linkedHasattrWith applyIteratorAction invokeImmediate invokeStockExec prepareStockExec
+    linkedHasattrOperands? linkedHasattrWith applyIteratorAction invokeImmediate invokeStockExec invokeStockExecWith stockExecTarget
+    prepareExecNamespace executeStockExecText execNamespaceUpdate checkExecSource ExecNamespace
     allocateReference applyDictionaryDisplay prepareDictionaryView invokeDictionaryView applyStockSet prepareStockSet invokeStockSet
     allocateFlatList applyFlatList invokeStockList invokeStockDict clearBoundDictionary prepareBoundDictionaryClear updateBoundDictionary prepareBoundDictionaryUpdate updateDictionaryPairs prepareDictionaryPair invokeBoundDictionary settleDictionaryExpectation
     expectDictionaryException checkFlatListReceiver prepareFlatListCall commitFlatListCall
@@ -354,21 +355,44 @@ private theorem invokeStockDict_project (heap : HeapTable) (arguments : List Val
           (allocate_project heap (.dictionaryData entries))
   · rfl
 
-private theorem invokeStockExec_project (heap : HeapTable) (arguments : List Value) :
-    Try.mapReached HeapTable.project (invokeStockExec preparation heap some arguments) =
-      invokeStockExec Preparation.ordinary heap.project some arguments := by
+private theorem executeStockExecText_project (heap : HeapTable) (object : Core.Module.Dictionary.Object)
+    (target : ExecNamespace) (source : Option Value) :
+    Try.mapReached HeapTable.project (executeStockExecText preparation heap object target source) =
+      executeStockExecText Preparation.ordinary heap.project object target source := by
   have finiteHeap : preparation.project heap = heap.project := rfl
   have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl
-  simp only [invokeStockExec, finiteHeap, ordinaryHeap]
-  rcases prepareStockExec heap.project some arguments with error | ⟨object, entries, _ | ⟨assignment, rest⟩⟩
+  simp only [executeStockExecText, finiteHeap, ordinaryHeap]
+  rcases checkExecSource source with failure | _ | ⟨assignment, rest⟩
   · rfl
   · rfl
   · simp only []
+    generalize Core.ExecText.run _ target.entries (assignment :: rest) = result
+    obtain ⟨missing, entries⟩ := result
     rw [← applyHeapUpdateWith_project]
-    cases Core.ExecText.run entries (assignment :: rest) with
-    | mk completed reached =>
-      cases applyHeapUpdateWith preparation heap (Class.DictionaryUpdate.heapUpdate (object, reached)) <;>
-        cases completed <;> rfl
+    cases applyHeapUpdateWith preparation heap (execNamespaceUpdate object entries) <;> cases missing <;> rfl
+
+theorem invokeStockExecWith_project (heap : HeapTable) (callerBuiltins : Option Core.Module.Dictionary.Object)
+    (arguments : List Value) :
+    Try.mapReached HeapTable.project (invokeStockExecWith preparation heap callerBuiltins some arguments) =
+      invokeStockExecWith Preparation.ordinary heap.project callerBuiltins some arguments := by
+  have finiteHeap : preparation.project heap = heap.project := rfl
+  have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl
+  simp only [invokeStockExecWith, finiteHeap, ordinaryHeap]
+  rcases stockExecTarget heap.project some arguments with failure | ⟨input, object⟩
+  · rfl
+  · simp only []
+    cases prepareExecNamespace heap.project callerBuiltins object with
+    | error failure => rfl
+    | ok target =>
+      simp only []
+      cases target.insertion with
+      | none => exact executeStockExecText_project heap object target (some input)
+      | some update =>
+        simp only []
+        rw [← applyHeapUpdateWith_project]
+        cases applyHeapUpdateWith preparation heap update with
+        | error => rfl
+        | ok _ reached => exact executeStockExecText_project reached object target (some input)
 
 private theorem invokeImmediate_project (heap : HeapTable) (arguments : List Value) (native : NativeCallable) :
     Try.mapReached HeapTable.project (invokeImmediate preparation heap arguments native) =
@@ -382,7 +406,7 @@ private theorem invokeImmediate_project (heap : HeapTable) (arguments : List Val
       obtain ⟨instanceValue, name⟩ := operands
       exact linkedHasattrWith_project heap instanceValue name
   | stockBuiltin builtin =>
-    cases builtin <;> first | rfl | exact withHeap_project heap _ | exact invokeStockExec_project heap arguments
+    cases builtin <;> first | rfl | exact withHeap_project heap _ | exact invokeStockExecWith_project heap none arguments
   | stockIterator | boundIteratorNext => exact applyIteratorAction_project heap _
   | stockList => exact applyFlatList_project heap _
   | stockDict => exact invokeStockDict_project heap arguments

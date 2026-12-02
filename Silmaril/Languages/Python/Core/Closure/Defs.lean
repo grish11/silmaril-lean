@@ -233,6 +233,7 @@ inductive Value where
   | tupleObject (object : Core.Module.TupleDispatch.Object)
   | dictionary (object : Core.Module.Dictionary.Object)
   | dictionaryData (entries : List Core.Module.Dictionary.Entry)
+  | namespaceDictionaryData (entries : List Core.Module.Dictionary.NamespaceEntry)
   | flatList (object : FlatList)
   /-- A mutated slot validates the original witness and stores current contents. -/
   | flatListData (origin : FlatList) (contents : List Core.Module.TupleDispatch.Element)
@@ -368,7 +369,7 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .none => some .none
   | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ => Option.none
   | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .functionTuple .. | .tupleObject _
-  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
+  | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
 
 def Value.ofScalar : Core.Module.Value → Value
   | .int value => .int value
@@ -529,7 +530,7 @@ def Value.asInt? : Value → Option Int
   | .bool true => some 1
   | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ => Option.none
   | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .functionTuple .. | .tupleObject _
-  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
+  | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
 
 /-- Integer equality is checked before a comparison can consume a float. -/
 def Value.equalInt : Value → Int → Except Failure Value
@@ -538,7 +539,7 @@ def Value.equalInt : Value → Int → Except Failure Value
   | .bool false, right => .ok (.bool (decide (0 = right)))
   | .bool true, right => .ok (.bool (decide (1 = right)))
   | .none, _ | .text _, _ | .bytes _, _ | .exceptionClass _, _ | .exceptionTypeTuple _, _ | .updateSequence _, _ | .flatList _, _ | .flatListData .., _ | .nestedListData .., _ | .dictionaryView _, _ | .dictionaryViewData .., _ | .stockSet _, _ | .stockSetData _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .functionTuple .., _ | .tupleObject _, _
-  | .dictionary _, _ | .dictionaryData _, _ | .stockObjectClass, _ | .stockTypeClass, _
+  | .dictionary _, _ | .dictionaryData _, _ | .namespaceDictionaryData _, _ | .stockObjectClass, _ | .stockTypeClass, _
   | .stockObject _, _ | .linkedClass _, _ | .linkedInstance _, _ | .boundMethod _, _ | .linkedInstanceData .., _
   | .assertEqualHelper, _ | .assertIsHelper, _ | .assertIsNotHelper, _ | .assertTrueHelper, _ | .assertFalseHelper, _ | .assertFailHelper, _ | .stockHasattr, _ | .stockIsinstance, _ | .stockBuiltin _, _ | .stockStrClass, _ | .stockBoolClass, _ | .stockListClass, _ | .stockDictClass, _ | .stockSetClass, _ | .assertInHelper, _ | .assertNotInHelper, _
   | .stockIterator _, _ | .boundIteratorNext _, _ | .boundDictionary .., _ | .assertRaisesHelper _, _ | .tupleIterator _, _ | .listIterator _, _ | .tupleIteratorData _, _ | .listIteratorData _, _ => .ok (.bool false)
@@ -711,6 +712,25 @@ def Heap.dictionaryEntries? (heap : Heap) (object : Core.Module.Dictionary.Objec
   | some (some (.dictionaryData entries)) => some entries
   | _ => none
 
+/-- Namespace lookup accepts both exact dictionary storage profiles.
+Scalar-only operations still require the existing atom representation. -/
+def Heap.namespaceDictionaryEntries? (heap : Heap) (object : Core.Module.Dictionary.Object) :
+    Option (List Core.Module.Dictionary.NamespaceEntry) :=
+  match heap.lookup ⟨object.address⟩ with
+  | some (some (.namespaceDictionaryData entries)) => some entries
+  | some (some (.dictionaryData entries)) => some (entries.map fun (key, value) => (key, .atom value))
+  | _ => none
+
+def Value.ofNamespaceValue : Core.Module.Dictionary.NamespaceValue → Value
+  | .atom value => Value.ofTupleElement value
+  | .dictionary object => .dictionary object
+
+/-- Keep the scalar-only heap representation whenever all values fit it. -/
+def namespaceDictionaryData (entries : List Core.Module.Dictionary.NamespaceEntry) : Value :=
+  match entries.mapM (fun (key, value) => (value.atom?).map (key, ·)) with
+  | some entries => .dictionaryData entries
+  | none => .namespaceDictionaryData entries
+
 /-- Validate the original allocation witness and read the current flat list.
 Aliased names keep the same witness after a write. -/
 def Heap.flatListContents? (heap : Heap) (object : FlatList) :
@@ -773,7 +793,8 @@ def Heap.stockSetMembers? (heap : Heap) (identity : CellId) :
 
 /-- Validate the live handle before testing emptiness. -/
 def Heap.dictionaryTruth? (heap : Heap) (object : Core.Module.Dictionary.Object) : Option Bool :=
-  (heap.dictionaryEntries? object).map (!·.isEmpty)
+  ((heap.dictionaryEntries? object).map (!·.isEmpty)).orElse fun _ =>
+    (heap.namespaceDictionaryEntries? object).map (!·.isEmpty)
 
 def Value.checkedStockTruth (heap : Heap) : Value → Except Failure Bool
   | .dictionary object =>
@@ -1098,7 +1119,7 @@ def Value.truth (value : Value) (heap : Heap) : Bool :=
   | .flatListData .. | .nestedListData .. => false
   | .dictionaryView identity => (heap.dictionaryViewMembers? identity).any (!·.isEmpty)
   | .stockSet identity => (heap.stockSetMembers? identity).any (!·.isEmpty)
-  | .dictionaryViewData .. | .stockSetData _ | .dictionaryData .. | .linkedInstanceData .. | .tupleIteratorData _ | .listIteratorData _ => false
+  | .dictionaryViewData .. | .stockSetData _ | .dictionaryData .. | .namespaceDictionaryData _ | .linkedInstanceData .. | .tupleIteratorData _ | .listIteratorData _ => false
 
 def dictionaryFailure : Core.Module.Dictionary.Failure → Failure
   | .missingName name => .defined (.nameError name)

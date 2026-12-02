@@ -7,8 +7,7 @@ public import Silmaril.Languages.Python.Core.Module.Dictionary.Defs
 
 This profile accepts blank lines, pass and unindented assignments of a
 decimal literal or a name to a name. Check the entire text before any
-assignment. The namespace is also the locals dictionary and has an
-existing None-valued builtins entry at entry to the suite.
+assignment. The explicit namespace is also the locals dictionary.
 -/
 
 @[expose] public section
@@ -19,7 +18,7 @@ open Silmaril.Languages.Python.Core.Module
 
 inductive Source where
   | integer (value : Nat)
-  | name (value : Text)
+  | name (value : String)
   deriving DecidableEq, Repr
 
 structure Assignment where
@@ -33,11 +32,11 @@ def reserved : List String :=
     "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal",
     "not", "or", "pass", "raise", "return", "try", "while", "with", "yield", "__debug__"]
 
-def name? (value : String) : Option Text := do
+def name? (value : String) : Option String := do
   let first :: rest := value.toList | none
   let start := fun (c : Char) => c.isAlpha || c == '_'
   if start first && rest.all (fun c => start c || c.isDigit) && !reserved.contains value then
-    some (Text.ofString value)
+    some value
   else none
 
 def line? (line : String) : Option (Option Assignment) := do
@@ -52,7 +51,7 @@ def line? (line : String) : Option (Option Assignment) := do
     let source ← match EvalText.check (Text.ofString value) with
       | some (.integer number) => some (.integer number)
       | _ => (name? value).map .name
-    return some ⟨target, source⟩
+    return some ⟨Text.ofString target, source⟩
 
 /-- Restrict lexical input to printable ASCII, tab and newline. None means
 the text is outside the profile, with no claim about Python syntax errors. -/
@@ -63,17 +62,22 @@ def check (source : Text) : Option (List Assignment) := do
   let lines ← (input.splitOn "\n").mapM line?
   return lines.filterMap id
 
-/-- Lookup reads the current entries. The captured None builtins policy
-continues to apply if the suite itself replaces the __builtins__ entry.
-A missing name leaves the entries reached by all earlier writes. -/
-def run (entries : List Dictionary.Entry) : List Assignment → Bool × List Dictionary.Entry
-  | [] => (true, entries)
+/-- Look in the reached locals before consulting the captured builtin
+mapping. A failed lookup returns the name and all reached writes. -/
+def run (builtins : Dictionary.Atom → Option Dictionary.NamespaceValue)
+    (entries : List Dictionary.NamespaceEntry) :
+    List Assignment → Option String × List Dictionary.NamespaceEntry
+  | [] => (none, entries)
   | assignment :: rest =>
-    let value := match assignment.source with
-      | .integer number => some (TupleDispatch.Element.int (Int.ofNat number))
-      | .name name => Dictionary.lookup entries (.text name)
-    match value with
-    | some value => run (Dictionary.insert (.text assignment.target, value) entries) rest
-    | none => (false, entries)
+    match assignment.source with
+    | .integer number =>
+      let value := Dictionary.NamespaceValue.atom (.int (Int.ofNat number))
+      run builtins (Dictionary.insertEntry (.text assignment.target, value) entries) rest
+    | .name name =>
+      let key := show Dictionary.Atom from .text (Text.ofString name)
+      let value := (Dictionary.namespaceLookup entries key).orElse (fun _ => builtins key)
+      match value with
+      | some value => run builtins (Dictionary.insertEntry (.text assignment.target, value) entries) rest
+      | none => (some name, entries)
 
 end Silmaril.Languages.Python.Core.ExecText

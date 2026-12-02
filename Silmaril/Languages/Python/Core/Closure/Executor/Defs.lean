@@ -261,7 +261,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       | none => .error (field.unavailable fn.code definition)
   | .int _ | .bool _ | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .functionTuple .. | .tupleObject _
   | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ => .error .nonFunction
-  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
+  | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
   | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
 
 abbrev readFreevars := readMetadata .freevars
@@ -714,23 +714,23 @@ already reflect all reached argument effects. -/
 def readBoundDictionary {Input : Type} (project : Input → Option Value)
     (heap : Heap) (object : Core.Module.Dictionary.Object)
     (method : Core.Module.Dictionary.Method) (arguments : List Input) : Except Failure Value := do
-  let some entries := heap.dictionaryEntries? object | throw .unsupportedDictionaryOperand
+  let some entries := heap.namespaceDictionaryEntries? object | throw .unsupportedDictionaryOperand
   match method, arguments with
   | .get, [] => throw (.defined (Class.typeError "get expected at least 1 argument, got 0"))
   | .get, [key] =>
     let some needle := (project key).bind Value.tupleElement? | throw .unsupportedDictionaryOperand
-    return (Core.Module.Dictionary.lookup entries needle).elim .none Value.ofTupleElement
+    return (Core.Module.Dictionary.namespaceLookup entries needle).elim .none Value.ofNamespaceValue
   | .get, [key, fallback] =>
     let some needle := (project key).bind Value.tupleElement? | throw .unsupportedDictionaryOperand
     let some defaultValue := (project fallback).bind Value.tupleElement? | throw .unsupportedDictionaryOperand
-    return Value.ofTupleElement ((Core.Module.Dictionary.lookup entries needle).getD defaultValue)
+    return Value.ofNamespaceValue ((Core.Module.Dictionary.namespaceLookup entries needle).getD (.atom defaultValue))
   | .get, _ =>
     throw (.defined (Class.typeError s!"get expected at most 2 arguments, got {arguments.length}"))
   | .getItem, [key] =>
     let some needle := (project key).bind Value.tupleElement? | throw .unsupportedDictionaryOperand
-    let some value := Core.Module.Dictionary.lookup entries needle |
+    let some value := Core.Module.Dictionary.namespaceLookup entries needle |
       throw (.defined (.missingDictionaryKey needle))
-    return Value.ofTupleElement value
+    return Value.ofNamespaceValue value
   | .getItem, _ =>
     throw (.defined (Class.typeError s!"dict.__getitem__() takes exactly one argument ({arguments.length} given)"))
   | .contains, [key] =>
@@ -835,53 +835,112 @@ def invokeStockBytes {Input : Type} (heap : Heap) (project : Input → Option Va
   | _ =>
     .error (.defined (Class.typeError s!"bytes() takes at most 3 arguments ({arguments.length} given)"))
 
-/-- Validate the explicit globals before inspecting the source. Inserting
-a missing builtins mapping requires the caller's actual mapping identity,
-so this profile requires an existing None entry. -/
-def prepareStockExec {Input : Type} (heap : Heap) (project : Input → Option Value) :
-    List Input → Except Failure (Core.Module.Dictionary.Object × List Core.Module.Dictionary.Entry ×
-      List Core.ExecText.Assignment)
+/-- Resolve the explicit globals before inspecting the source text. -/
+def stockExecTarget {Input : Type} (heap : Heap) (project : Input → Option Value) :
+    List Input → Except Failure (Input × Core.Module.Dictionary.Object)
   | [] => .error (.defined (Class.typeError "exec() takes at least 1 positional argument (0 given)"))
   | [input, globals] => do
     let some receiver := project globals | throw .unsupportedPreparedCall
-    let object ← match receiver with
-      | .dictionary object => pure object
-      | .none => throw .unsupportedPreparedCall
-      | value => do
-        let some _ := Class.exactInstanceClass? heap value | throw .unsupportedPreparedCall
-        let some name := Class.valueTypeName heap value | throw .unsupportedPreparedCall
-        throw (.defined (Class.typeError s!"exec() globals must be a dict, not {name}"))
-    let some entries := heap.dictionaryEntries? object | throw .unsupportedDictionaryOperand
-    unless Core.Module.Dictionary.lookup entries (.text (Core.Text.ofString "__builtins__")) ==
-        some .none do
-      throw .unsupportedPreparedCall
-    let some source := project input | throw .unsupportedPreparedCall
-    let .text text := source | match source with
-      | .int _ | .bool _ | .float64 _ | .none =>
-        throw (.defined (Class.typeError "exec() arg 1 must be a string, bytes or code object"))
-      | _ => throw .unsupportedPreparedCall
-    let some assignments := Core.ExecText.check text | throw .unsupportedPreparedCall
-    return (object, entries, assignments)
+    match receiver with
+    | .dictionary object => return (input, object)
+    | .none => throw .unsupportedPreparedCall
+    | value => do
+      let some _ := Class.exactInstanceClass? heap value | throw .unsupportedPreparedCall
+      let some name := Class.valueTypeName heap value | throw .unsupportedPreparedCall
+      throw (.defined (Class.typeError s!"exec() globals must be a dict, not {name}"))
   | arguments =>
     if arguments.length > 3 then
       .error (.defined (Class.typeError s!"exec() takes at most 3 positional arguments ({arguments.length} given)"))
     else .error .unsupportedPreparedCall
 
-/-- The checked text has no callbacks. Publish the reached entries in the
-same live dictionary on both normal return and a failed name lookup. -/
-def invokeStockExec {H Input : Type} (ops : Preparation H) (heap : H)
-    (project : Input → Option Value) (arguments : List Input) : EStateM.Result Failure H Value :=
-  match prepareStockExec (ops.project heap) project arguments with
+open Core.Module.Dictionary (NamespaceEntry Object)
+
+structure ExecNamespace where
+  entries : List NamespaceEntry
+  builtins : Option Object
+  insertion : Option Class.HeapUpdate
+
+def execBuiltinsKey : Core.Module.Dictionary.Atom :=
+  .text (Core.Text.ofString "__builtins__")
+
+def execNamespaceUpdate (object : Object) (entries : List NamespaceEntry) : Class.HeapUpdate :=
+  ⟨⟨object.address⟩, namespaceDictionaryData entries, none⟩
+
+/-- Only absence consults the caller frame's captured builtin object. Check
+both addresses in the reached heap. An existing None disables lookup. -/
+def prepareExecNamespace (heap : Heap) (callerBuiltins : Option Object)
+    (object : Object) : Except Failure ExecNamespace := do
+  let some entries := heap.namespaceDictionaryEntries? object | throw .unsupportedDictionaryOperand
+  match Core.Module.Dictionary.namespaceLookup entries execBuiltinsKey with
+  | some (.atom .none) => return ⟨entries, none, none⟩
+  | some (.dictionary builtins) =>
+    let some _ := heap.namespaceDictionaryEntries? builtins | throw .unsupportedPreparedCall
+    return ⟨entries, some builtins, none⟩
+  | some _ => throw .unsupportedPreparedCall
+  | none =>
+    let some builtins := callerBuiltins | throw .unsupportedPreparedCall
+    let some _ := heap.namespaceDictionaryEntries? builtins | throw .unsupportedPreparedCall
+    let injected := entries ++ [(execBuiltinsKey, .dictionary builtins)]
+    return ⟨injected, some builtins, some (execNamespaceUpdate object injected)⟩
+
+def checkExecSource : Option Value → Except Failure (List Core.ExecText.Assignment)
+  | some (.text text) => do
+    unless text.points.all (fun point => point < 0xd800 || 0xdfff < point) do
+      throw .unsupportedPreparedCall
+    if text.points.contains 0 then
+      throw (.defined (.raisedInstance (.message .syntaxError
+        (Core.Text.ofString "source code string cannot contain null bytes"))))
+    (Core.ExecText.check text).elim (.error .unsupportedPreparedCall) .ok
+  | some (.int _) | some (.bool _) | some (.float64 _) | some .none =>
+    .error (.defined (Class.typeError "exec() arg 1 must be a string, bytes or code object"))
+  | _ => .error .unsupportedPreparedCall
+
+def executeStockExecText {H : Type} (ops : Preparation H) (heap : H)
+    (object : Object) (target : ExecNamespace) (source : Option Value) : EStateM.Result Failure H Value :=
+  match checkExecSource source with
   | .error failure => .error failure heap
-  | .ok (_, _, []) => .ok .none heap
-  | .ok (object, entries, assignment :: rest) =>
-    let (completed, reachedEntries) := Core.ExecText.run entries (assignment :: rest)
-    let update := Class.DictionaryUpdate.heapUpdate (object, reachedEntries)
-    match applyHeapUpdateWith ops heap update with
+  | .ok [] => .ok .none heap
+  | .ok (assignment :: rest) =>
+    -- The suite has no callbacks and only writes to the target. When the
+    -- builtin dictionary aliases the target, the locals lookup sees every
+    -- such write first and a miss cannot have been present before the writes.
+    let builtins := (target.builtins.bind (ops.project heap).namespaceDictionaryEntries?).getD []
+    let (missing, entries) :=
+      Core.ExecText.run (Core.Module.Dictionary.namespaceLookup builtins) target.entries (assignment :: rest)
+    match applyHeapUpdateWith ops heap (execNamespaceUpdate object entries) with
     | .error failure reached => .error failure reached
     | .ok _ reached =>
-      if completed then .ok .none reached
-      else .error (.defined (Class.typeError "'NoneType' object is not subscriptable")) reached
+      match missing with
+      | none => .ok .none reached
+      | some name =>
+        let error := if target.builtins.isSome then RuntimeError.nameError name
+          else Class.typeError "'NoneType' object is not subscriptable"
+        .error (.defined error) reached
+
+/-- The frame supplies a captured builtins identity independently of its
+mutable globals. Publish a required insertion before inspecting the source,
+even when source checking or execution fails. -/
+def invokeStockExecWith {H Input : Type} (ops : Preparation H) (heap : H)
+    (callerBuiltins : Option Object) (project : Input → Option Value)
+    (arguments : List Input) : EStateM.Result Failure H Value :=
+  match stockExecTarget (ops.project heap) project arguments with
+  | .error failure => .error failure heap
+  | .ok (input, object) =>
+    match prepareExecNamespace (ops.project heap) callerBuiltins object with
+    | .error failure => .error failure heap
+    | .ok target =>
+      match target.insertion with
+      | none => executeStockExecText ops heap object target (project input)
+      | some update =>
+        match applyHeapUpdateWith ops heap update with
+        | .error failure reached => .error failure reached
+        | .ok _ reached => executeStockExecText ops reached object target (project input)
+
+/-- Module entry without a captured frame mapping can use a present
+explicit builtins entry. -/
+def invokeStockExec {H Input : Type} (ops : Preparation H) (heap : H)
+    (project : Input → Option Value) (arguments : List Input) : EStateM.Result Failure H Value :=
+  invokeStockExecWith ops heap none project arguments
 
 /-- Immediate natives can mutate the reached heap without entering a
 Python frame. -/
@@ -1828,6 +1887,8 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
       Rejects table arguments heap (.listIteratorData cursor) (.call (.defined .notCallable))
   | dictionaryData (entries : List Core.Module.Dictionary.Entry) :
       Rejects table arguments heap (.dictionaryData entries) (.call (.defined .notCallable))
+  | namespaceDictionaryData (entries : List Core.Module.Dictionary.NamespaceEntry) :
+      Rejects table arguments heap (.namespaceDictionaryData entries) (.call (.defined .notCallable))
   | linkedInstanceData (instanceValue : LinkedInstance) (dictionary : Option Core.Module.Dictionary.Object) :
       Rejects table arguments heap (.linkedInstanceData instanceValue dictionary) (.call (.defined .notCallable))
   | unsupportedCallable (kind : ExceptionClass) :

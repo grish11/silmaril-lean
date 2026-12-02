@@ -35,6 +35,41 @@ theorem invokeStockDict_live (heap : Heap) (object : Core.Module.Dictionary.Obje
         some (some (.dictionaryData entries)) := Heap.lookup_allocate_new heap _
     simp [Heap.dictionaryEntries?, found]
 
+theorem invokeStockExecWith_sourceError_keepsBuiltins {heap : Heap}
+    {object caller : Core.Module.Dictionary.Object} {entries callerEntries : List Core.Module.Dictionary.NamespaceEntry}
+    {source : Value} {failure : Failure}
+    (targetLive : heap.namespaceDictionaryEntries? object = some entries)
+    (missing : Core.Module.Dictionary.namespaceLookup entries execBuiltinsKey = none)
+    (callerLive : heap.namespaceDictionaryEntries? caller = some callerEntries)
+    (sourceError : checkExecSource (some source) = .error failure) :
+    ∃ reached, invokeStockExecWith .ordinary heap (some caller) some [source, .dictionary object] =
+        .error failure reached ∧
+      reached.next = heap.next ∧
+      readBoundDictionary some reached object .getItem [Value.ofTupleElement execBuiltinsKey] =
+        .ok (.dictionary caller) := by
+  have allocated : object.address < heap.next := by
+    by_contra! outside
+    simp [Heap.namespaceDictionaryEntries?, Heap.lookup, Nat.not_lt.mpr outside] at targetLive
+  let entries' := entries ++ [(execBuiltinsKey, Core.Module.Dictionary.NamespaceValue.dictionary caller)]
+  have data : namespaceDictionaryData entries' = .namespaceDictionaryData entries' := by
+    simp [namespaceDictionaryData, entries', List.mapM_append, Core.Module.Dictionary.NamespaceValue.atom?]
+  let reached : Heap := { heap with contents := fun address =>
+    if address = object.address then some (.namespaceDictionaryData entries') else heap.contents address }
+  have reachedEntries : reached.namespaceDictionaryEntries? object = some entries' := by
+    simp [reached, Heap.namespaceDictionaryEntries?, Heap.lookup, allocated]
+  refine ⟨reached, ?_, rfl, ?_⟩
+  · have written : heap.write ⟨object.address⟩ (namespaceDictionaryData entries') = some reached := by
+      simp [Heap.write, allocated, data, reached]
+    have prepared : prepareExecNamespace heap (some caller) object =
+        .ok ⟨entries', some caller, some (execNamespaceUpdate object entries')⟩ := by
+      simp [prepareExecNamespace, targetLive, missing, callerLive, entries', Pure.pure, Except.pure]
+    simp [invokeStockExecWith, stockExecTarget, Preparation.ordinary, prepared,
+      applyHeapUpdateWith, execNamespaceUpdate, written, executeStockExecText, sourceError,
+      Pure.pure, Except.pure]
+  · simp [readBoundDictionary, reachedEntries, entries', execBuiltinsKey, Value.ofTupleElement,
+      Core.Module.Dictionary.namespaceLookup, Core.Module.dictionaryLookup, Core.Module.TupleDispatch.Element.equal,
+      Value.tupleElement?, Value.ofNamespaceValue, Pure.pure, Except.pure]
+
 private theorem readMetadata_iff {field : MetadataField} {table : CodeTable} {fn : Function}
     {names : List String} : readMetadata field table (.function fn) = .ok names ↔
       ∃ definition, Dispatch.Resolves table fn.code definition ∧ field.select definition = some names := by
@@ -256,7 +291,7 @@ private theorem rejected_eq (rejected : Rejects table args heap callee failure) 
   | nonCallableFunctionTuple _ _ => rfl
   | nonCallableDictionaryView _ | nonCallableStockSet _ | dictionaryViewData _ _ | stockSetData _ => rfl
   | nonCallableFlatListData _ _ | nonCallableNestedListData _ _ => rfl
-  | nonCallableFlatList items | nonCallableUpdateSequence items | nonCallableExceptionTuple items | nonCallableTuple items | nonCallableTupleObject items | nonCallableDictionary items | dictionaryData items => rfl
+  | nonCallableFlatList items | nonCallableUpdateSequence items | nonCallableExceptionTuple items | nonCallableTuple items | nonCallableTupleObject items | nonCallableDictionary items | dictionaryData items | namespaceDictionaryData items => rfl
   | linkedInstanceData _ _ | nonCallableIterator _ | tupleIteratorData _ | nonCallableListIterator _ | listIteratorData _ => rfl
   | unsupportedCallable kind | nonCallableInstance value | nonCallableStockObject value => rfl
   | missing fn absent => simp [Dispatch.dispatch, Dispatch.resolve_missing absent]
@@ -361,6 +396,10 @@ private theorem rejected_rule (native : callee.nativeCallable? = none)
     simp [Dispatch.dispatch] at rejected
     subst failure
     exact .dictionaryData entries
+  | namespaceDictionaryData entries =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .namespaceDictionaryData entries
   | tupleIterator identity =>
     simp [Dispatch.dispatch] at rejected
     subst failure
