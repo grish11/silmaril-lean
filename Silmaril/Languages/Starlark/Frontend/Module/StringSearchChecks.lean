@@ -67,8 +67,52 @@ public def stringSearchControls : List MethodControl := [
 
 #guard stringSearchControls.all runControl
 
+public def stringCountControls : List MethodControl := [
+  ⟨"string-count-nonoverlap-and-adjacent", setup ++
+    "out='ababa'.count('aba')*100+'aaaaa'.count('aa')*10+'ab!abab'.count('ab')", .ok 123, [7], 0⟩,
+  ⟨"string-count-nonoverlap-utf8", setup ++ "out='🙂🙂🙂'.count('🙂🙂')", .ok 1, [7], 0⟩,
+  ⟨"string-count-negative-bounds", setup ++ "out='aabaa'.count('aa',-4,-1)", .ok 0, [7], 0⟩,
+  ⟨"string-count-admitted-int32-extremes", setup ++ "out='ababa'.count('ab',-2147483648,2147483647)",
+    .ok 2, [7], 0⟩,
+  ⟨"string-count-saved-receiver-and-spreads", setup ++
+    "def run():\n  current='aéaé'\n  saved=note(1,current).count\n  current='x'\n" ++
+    "  return saved(*[note(2,'aé'),note(3,None)], **{})\nout=run()", .ok 2, [7], 123⟩,
+  ⟨"string-count-empty-needle-runes", setup ++ "out='aé雪🙂�'.count('',None,None)", .ok 6, [7], 0⟩,
+  ⟨"string-count-empty-receiver", setup ++ "out=''.count('')*10+''.count('x')", .ok 10, [7], 0⟩,
+  ⟨"string-count-empty-window", setup ++ "out='abc'.count('',2,2)*10+'abc'.count('a',2,2)", .ok 10, [7], 0⟩,
+  ⟨"string-count-miss-and-too-long", setup ++ "out='abc'.count('abcd')+'abc'.count('x',1)", .ok 0, [7], 0⟩,
+  ⟨"string-count-empty-needle-reversed", setup ++ "out='abc'.count('',2,1)", .ok 1, [7], 0⟩,
+  ⟨"string-count-empty-needle-past-end", setup ++ "out='abc'.count('',4)", .ok 1, [7], 0⟩,
+  ⟨"string-count-empty-needle-split-start", setup ++ "out='🙂x'.count(note(1,''),1,4)", .ok 4, [7], 1⟩,
+  ⟨"string-count-empty-needle-split-end", setup ++ "out='🙂x'.count(note(1,''),0,3)", .ok 4, [7], 1⟩,
+  ⟨"string-count-empty-needle-both-edges", setup ++ "out='🙂é🙂'.count('',2,8)", .ok 6, [7], 0⟩,
+  ⟨"string-count-nonempty-split-end", setup ++ "out='aé'.count('é',0,2)", .ok 0, [7], 0⟩,
+  ⟨"string-count-bool-bound", setup ++ "out='abc'.count('b',note(1,True))",
+    .error (.stringBoundType .count true (.scalar (.bool true))), [7], 1⟩,
+  ⟨"string-count-wide-bound-before-miss", setup ++ "out='abc'.count('abcabc',0,note(1,2147483648))",
+    .error (.stringBoundOverflow .count false 2147483648), [7], 1⟩,
+  ⟨"string-count-needle-before-bounds", setup ++
+    "out=note(1,'abc').count(note(2,('a','b')),note(3,0.0),note(4,2147483648))",
+    .error (.stringNeedleType .count (.tuple 0)), [7], 1234⟩,
+  ⟨"string-count-start-before-end", setup ++ "out='abc'.count(note(1,''),note(2,0.0),note(3,2147483648))",
+    .error (.stringBoundType .count true (.scalar (.float 0))), [7], 123⟩,
+  ⟨"string-count-end-error-retains-edit", setup ++
+    "def end():\n  alias.append(31)\n  return note(4,0.0)\nout=note(1,'').count(note(2,''),note(3,None),end())",
+    .error (.stringBoundType .count false (.scalar (.float 0))), [7,31], 1234⟩,
+  ⟨"string-count-missing-argument", setup ++ "out=note(1,'abc').count()",
+    .error (.arity .count 0), [7], 1⟩,
+  ⟨"string-count-extra-before-type-checks", setup ++ "out='abc'.count(note(1,7),note(2,0),note(3,3),note(4,4))",
+    .error (.arity .count 4), [7], 1234⟩,
+  ⟨"string-count-keyword-before-arity", setup ++ "out='abc'.count(1,2,3,note(1,4),x=note(2,5))",
+    .error (.keyword .count), [7], 12⟩,
+  ⟨"string-count-operand-error-before-dispatch", setup ++
+    "out=note(1,'abc').count(note(2,7),len(note(3,9)),note(4,0))",
+    .error .argument, [7], 123⟩]
+
+#guard stringCountControls.all runControl
+
 -- Adding a bound method leaves language equality and key admission restricted.
-#guard ([.find, .rfind, .index, .rindex] : List Lists.StringSearch).all fun kind =>
+#guard ([.find, .rfind, .index, .rindex, .count] : List Lists.StringSearch).all fun kind =>
   let select := s!"a='abc'.{kind.name}\n"
   match runtimeError (select ++ "out=[(a,)] == [(a,)]"), runtimeError (select ++ "out={(a,):1}") with
   | some (.comparisonType (.builtin (.stringSearch left a)) (.builtin (.stringSearch right b))),

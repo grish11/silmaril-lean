@@ -50,7 +50,7 @@ public def MethodFailure.goMessage : MethodFailure → String
       | .clear => "0"
       | .pop => "at most 1"
       | .insert => "2"
-      | .index | .find | .rfind | .rindex | .affix _ =>
+      | .index | .find | .rfind | .rindex | .count | .affix _ =>
         if count = 0 then "at least 1" else "at most 3"
       | _ => "1"
     s!"{selector.name}: got {count} arguments, want {want}"
@@ -195,7 +195,7 @@ private def failureMatches (address : Address) (expected : MethodFailure) (actua
       | .clear => (0, 0)
       | .pop => (0, 1)
       | .insert => (2, 2)
-      | .index | .find | .rfind | .rindex | .affix _ => (1, 3)
+      | .index | .find | .rfind | .rindex | .count | .affix _ => (1, 3)
       | _ => (1, 1)
     methodMatches address selector id && minimum == lo && maximum == hi && supplied == count
   | .keyword selector, .builtinKeyword id "x" => methodMatches address selector id

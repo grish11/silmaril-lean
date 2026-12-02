@@ -23,6 +23,37 @@ inductive ByteSearches (reverse : Bool) (window needle : ByteArray) : Option Nat
   | miss : (∀ offset, ¬ ByteOccurrence window needle offset) →
       ByteSearches reverse window needle none
 
+/-- Advance one byte on a miss and skip the full needle on a match. -/
+inductive NonemptyByteCounts (window needle : ByteArray) : Nat → Nat → Prop where
+  | done {offset : Nat} : window.size < offset + needle.size →
+      NonemptyByteCounts window needle offset 0
+  | skipped {offset total : Nat} : offset + needle.size ≤ window.size →
+      ¬ ByteOccurrence window needle offset →
+      NonemptyByteCounts window needle (offset + 1) total →
+      NonemptyByteCounts window needle offset total
+  | matched {offset total : Nat} : ByteOccurrence window needle offset →
+      NonemptyByteCounts window needle (offset + needle.size) total →
+      NonemptyByteCounts window needle offset (total + 1)
+
+/-- A valid encoded scalar consumes its full width. Any reached byte without
+such a prefix consumes one byte and contributes one to the rune count. -/
+inductive UTF8RuneCounts (window : ByteArray) : Nat → Nat → Prop where
+  | done {offset : Nat} : window.size ≤ offset → UTF8RuneCounts window offset 0
+  | scalar {offset total : Nat} {c : Char} {rest : ByteArray} :
+      window.extract offset window.size = (String.utf8EncodeChar c).toByteArray ++ rest →
+      UTF8RuneCounts window (offset + c.utf8Size) total →
+      UTF8RuneCounts window offset (total + 1)
+  | malformed {offset total : Nat} : offset < window.size →
+      (∀ c rest, window.extract offset window.size ≠ (String.utf8EncodeChar c).toByteArray ++ rest) →
+      UTF8RuneCounts window (offset + 1) total →
+      UTF8RuneCounts window offset (total + 1)
+
+inductive ByteCounts (window needle : ByteArray) : Nat → Prop where
+  | nonempty {total : Nat} : 0 < needle.size →
+      NonemptyByteCounts window needle 0 total → ByteCounts window needle total
+  | emptyNeedle {total : Nat} : needle.size = 0 →
+      UTF8RuneCounts window 0 total → ByteCounts window needle (total + 1)
+
 abbrev StringSearchBounds (kind : StringSearch) (start : Bool) (length : Nat) :
     Option Lists.Value → Except Error Nat → Prop :=
   WindowBounds (.stringSearchBoundType kind start) (.stringSearchBoundOverflow kind start)
@@ -41,22 +72,32 @@ inductive StringSearchQueries (kind : StringSearch) (receiver : String) :
       StringSearchBounds kind false receiver.toUTF8.size stop (.error error) →
       StringSearchQueries kind receiver (.string needle) start stop (.error error)
   | hit {needle : String} {start stop : Option Lists.Value} {first last offset : Nat} :
+      kind ≠ .count →
       StringSearchBounds kind true receiver.toUTF8.size start (.ok first) →
       StringSearchBounds kind false receiver.toUTF8.size stop (.ok last) →
       ByteSearches kind.reverse (receiver.toUTF8.extract first last) needle.toUTF8 (some offset) →
       StringSearchQueries kind receiver (.string needle) start stop (.ok (Int.ofNat (first + offset)))
   | miss {needle : String} {start stop : Option Lists.Value} {first last : Nat} :
+      kind ≠ .count →
       StringSearchBounds kind true receiver.toUTF8.size start (.ok first) →
       StringSearchBounds kind false receiver.toUTF8.size stop (.ok last) →
       ByteSearches kind.reverse (receiver.toUTF8.extract first last) needle.toUTF8 none →
       kind.requiresMatch = false →
       StringSearchQueries kind receiver (.string needle) start stop (.ok (-1))
   | absent {needle : String} {start stop : Option Lists.Value} {first last : Nat} :
+      kind ≠ .count →
       StringSearchBounds kind true receiver.toUTF8.size start (.ok first) →
       StringSearchBounds kind false receiver.toUTF8.size stop (.ok last) →
       ByteSearches kind.reverse (receiver.toUTF8.extract first last) needle.toUTF8 none →
       kind.requiresMatch = true →
       StringSearchQueries kind receiver (.string needle) start stop (.error (.substringNotFound kind))
+
+  | counted {needle : String} {start stop : Option Lists.Value} {first last total : Nat} :
+      kind = .count →
+      StringSearchBounds kind true receiver.toUTF8.size start (.ok first) →
+      StringSearchBounds kind false receiver.toUTF8.size stop (.ok last) →
+      ByteCounts (receiver.toUTF8.extract first last) needle.toUTF8 total →
+      StringSearchQueries kind receiver (.string needle) start stop (.ok (Int.ofNat total))
 
 /-- The result and errors preserve the entire reached call state. -/
 inductive StringSearches (state : State) (kind : StringSearch) (receiver : String)

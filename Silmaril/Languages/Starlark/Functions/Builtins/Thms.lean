@@ -8,6 +8,7 @@ import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListIndexMutation
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListSearch
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringAffix
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch.Count
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Snapshots
 
 public section
@@ -142,6 +143,11 @@ theorem stringAffixes_iff_stringAffixAt (state : State) (kind : StringAffix) (re
 theorem byteSearches_iff_byteSearch (reverse : Bool) (window needle : ByteArray) (out : Option Nat) :
     ByteSearches reverse window needle out ↔ byteSearch reverse window needle = out :=
   Proofs.Languages.Starlark.Functions.Builtins.byteSearches_iff_byteSearch reverse window needle out
+
+/-- Count agrees with ordered nonoverlapping matches and UTF-8 rune progression. -/
+theorem byteCounts_iff_byteCount (window needle : ByteArray) (out : Nat) :
+    ByteCounts window needle out ↔ byteCount window needle = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.byteCounts_iff_byteCount window needle out
 
 /-- Search agrees on validation order, match or miss, and the exact reached state. -/
 theorem stringSearches_iff_stringSearchAt (state : State) (kind : StringSearch) (receiver : String)

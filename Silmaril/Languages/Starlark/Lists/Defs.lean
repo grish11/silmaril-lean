@@ -28,7 +28,7 @@ def StringAffix.name : StringAffix → String
   | .suffix => "endswith"
 
 inductive StringSearch where
-  | find | rfind | index | rindex
+  | find | rfind | index | rindex | count
   deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
 
 def StringSearch.name : StringSearch → String
@@ -36,14 +36,15 @@ def StringSearch.name : StringSearch → String
   | .rfind => "rfind"
   | .index => "index"
   | .rindex => "rindex"
+  | .count => "count"
 
 def StringSearch.reverse : StringSearch → Bool
   | .rfind | .rindex => true
-  | .find | .index => false
+  | .find | .index | .count => false
 
 def StringSearch.requiresMatch : StringSearch → Bool
   | .index | .rindex => true
-  | .find | .rfind => false
+  | .find | .rfind | .count => false
 
 /-- Built-in callables supported by the resolved shared-store profile. Only
 receiver-free entries can be resolved as universal names. -/
@@ -491,7 +492,7 @@ inductive Attribute where
   | append | extend | clear | get | pop | insert | remove | index | popitem | setdefault | update
   | snapshot (kind : DictSnapshot)
   | affix (kind : StringAffix)
-  | find | rfind | rindex
+  | find | rfind | rindex | count
   deriving DecidableEq, Repr
 
 def Attribute.bind : Attribute → Value → Option Builtin
@@ -509,6 +510,7 @@ def Attribute.bind : Attribute → Value → Option Builtin
   | .find, .string text => some (.stringSearch .find text)
   | .rfind, .string text => some (.stringSearch .rfind text)
   | .rindex, .string text => some (.stringSearch .rindex text)
+  | .count, .string text => some (.stringSearch .count text)
   | .popitem, .dict address => some (.dictPopItem address)
   | .setdefault, .dict address => some (.dictSetDefault address)
   | .update, .dict address => some (.dictUpdate address)
@@ -528,6 +530,7 @@ def Attribute.name : Attribute → String
   | .find => "find"
   | .rfind => "rfind"
   | .rindex => "rindex"
+  | .count => "count"
   | .popitem => "popitem"
   | .setdefault => "setdefault"
   | .update => "update"
@@ -538,7 +541,7 @@ def Attribute.resolve (name : String) : Option Attribute :=
   let selectors : List Attribute :=
     [.append, .extend, .clear, .get, .pop, .insert, .remove, .index, .popitem, .setdefault, .update,
      .snapshot .keys, .snapshot .values, .snapshot .items, .affix .prefix, .affix .suffix,
-     .find, .rfind, .rindex]
+     .find, .rfind, .rindex, .count]
   selectors.find? (fun selector => selector.name == name)
 
 /-- Bind a receiver by address. The cell's contents and mutation guards are

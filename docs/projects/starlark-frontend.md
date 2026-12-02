@@ -578,6 +578,13 @@ absolute byte offsets, preserve reached argument effects on success
 and failure, and observe the existing UTF-8 source and checked index bounds.
 [Search order, proof scope and oracle differences](starlark-builtins.md#bound-string-find-rfind-index-and-rindex)
 
+Ordinary UTF-8 source also admits direct and saved `.count`. It shares
+search's ordered call preparation and signed byte bounds. A nonempty
+needle counts nonoverlapping matches. An empty needle counts decoded
+runes plus one, treating each malformed byte in the selected window as
+one rune. The reached store is preserved at dispatch.
+[Count rules and reference differences](starlark-builtins.md#bound-string-count)
+
 ### Bound dictionary get and clear
 
 Ordinary postfix expressions admit `.get` and `.clear` on dictionary
