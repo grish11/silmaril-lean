@@ -424,8 +424,8 @@ def applyFlatList {H : Type} (ops : Preparation H) (heap : H) :
   | .ok contents => allocateFlatList ops heap contents
   | .error failure => .error failure heap
 
-/-- The stock list profile snapshots the ordered keys of a live exact
-dictionary after call preparation, or allocates an empty list. -/
+/-- Snapshot ordered keys or flat tuple contents after call preparation.
+The common allocation rule gives each successful call a fresh list. -/
 def prepareStockList {Input : Type} (project : Input → Option Value) (heap : Heap)
     (arguments : List Input) : Except Failure (List Core.Module.TupleDispatch.Element) :=
   match arguments with
@@ -440,7 +440,8 @@ def prepareStockList {Input : Type} (project : Input → Option Value) (heap : H
       match Class.valueTypeName heap value with
       | some name => .error (.defined (Class.typeError s!"'{name}' object is not iterable"))
       | none => .error .unsupportedPreparedCall
-    | _ => .error .unsupportedPreparedCall
+    | some value => (heap.flatTupleContents? value).elim (.error .unsupportedPreparedCall) .ok
+    | none => .error .unsupportedPreparedCall
   | _ => .error (.defined (Class.typeError s!"list expected at most 1 argument, got {arguments.length}"))
 
 def invokeStockList {H Input : Type} (ops : Preparation H) (heap : H)
@@ -490,13 +491,10 @@ def prepareSetDisplayAtom (heap : Heap) (value : Value) : Except Failure Core.Mo
     | some name => .error (.defined (Class.typeError s!"unhashable type: '{name}'"))
     | none => .error .unsupportedPreparedCall
 
-def prepareSetMember (heap : Heap) : Value → Except Failure Core.Module.StockSet.Member
-  | .tuple contents => .ok (.tuple contents)
-  | .tupleObject ⟨none, []⟩ => .ok (.tuple [])
-  | .tupleObject object =>
-    if (heap.tupleWitness? object).isSome then .ok (.tuple object.contents)
-    else .error .unsupportedPreparedCall
-  | value => (prepareSetDisplayAtom heap value).map .atom
+def prepareSetMember (heap : Heap) (value : Value) : Except Failure Core.Module.StockSet.Member :=
+  match heap.flatTupleContents? value with
+  | some contents => .ok (.tuple contents)
+  | none => (prepareSetDisplayAtom heap value).map .atom
 
 /-- Complete all display operand reads before checking hashability in
 member order. A single tuple layer accepts stock atom components. -/

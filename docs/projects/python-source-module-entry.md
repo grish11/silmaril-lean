@@ -444,22 +444,26 @@ general list or tuple identity and escape remain outside this slice.
 Run the differential with
 `python3.13 -I scripts/check-python-dictionary-update-pairs.py --upstream /path/to/pinned/rigorous`.
 
-An explicitly supplied stock `list` descriptor can allocate an empty
-snapshot or snapshot the keys of a live exact dictionary in insertion order.
-Equal-key replacements retain the original key representative. Later
-dictionary mutations leave previously allocated lists intact. Flat scalar
-and text argument displays allocate through the same ordinary and Finite
-heap contract. The pinned equality helper compares the ordered elements
-and retains both list identities in the assertion payload on mismatch.
-General iterable conversion and list mutation remain outside this profile.
+An explicitly supplied stock `list` descriptor allocates a fresh flat list
+from an exact flat tuple, the ordered keys of a live exact dictionary,
+or zero arguments. A heap-backed tuple requires its existing witness.
+Conversion reads the tuple's ordered contents and keeps any saved tuple
+or list aliases intact. Equal-key dictionary replacements retain the
+original key representative, and later dictionary mutations leave earlier
+list copies intact. Flat scalar and text argument displays use the same
+ordinary and Finite allocator. The pinned equality helper compares ordered
+list elements and retains both list identities on mismatch.
 
-The unchanged `dict-list.py` completes with the stock list descriptor and
-pinned equality helper supplied in either supplemental placement. The
-fixed ordinary and empty-seeded profiles still require the helper. The
-fixed legacy placements supply the helper and reach the unbound `list`
-name. The shared argument-display syntax also admits `tuple-to-list.py`.
-Its first conversion, `list((1,2,3))`, is outside the checked stock list
-profile. Run the differential with
+The unary stock `type` descriptor validates the allocated flat list and
+returns the stock `list` class. The pinned helper compares the supported
+stock `list` and `object` class tokens and retains both tokens on mismatch.
+General iterable conversion, list mutation, and tuple identity observation
+through conversion remain outside this profile.
+
+The unchanged `dict-list.py` and `tuple-to-list.py` complete with their
+stock descriptors and pinned helper supplied explicitly in either placement.
+The fixed tuple profile stops at the unbound `list` name on line 1.
+Run the differential with
 `python3.13 -I scripts/check-python-dictionary-list.py --upstream /path/to/pinned/rigorous`.
 
 The bound exact `dict.keys` method saves its dictionary receiver. Each
@@ -779,9 +783,9 @@ allocation table even when the result is empty or matches a prior list.
 The receipt records its address and contents. The comparison uses the
 closed sequence equality above. The table records reached allocations,
 including temporary lists, and keeps the closure-cell heap separate.
-An error retains the reached table and skips the tail. The ordinary
-runner has no stock list descriptor and keeps its existing namespace
-and cell heap on a missing name or noncallable mask.
+An error retains the reached table and skips the tail. In the fixed
+ordinary namespace this assertion stops at the missing constructor name
+or a noncallable mask with the same reached cell heap.
 
 Run the unchanged pin and CPython 3.13.5 identity and error-order controls
 with `python3.13 -I scripts/check-python-list-construction.py --upstream /path/to/pinned/rigorous`.
