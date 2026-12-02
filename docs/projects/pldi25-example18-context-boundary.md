@@ -1001,6 +1001,68 @@ safety. The target view, tag-kind authority, call/protector authority,
 public-call and taint interpretations, installed-program agreement,
 and the resource-bearing result relation are outside this slice.
 
+## Tag kinds and public view invalidation
+
+The frozen `tkmap_view` authority records a tag kind and a payload.
+Tree Borrows uses the unit payload. At a key, its fragment algebra
+combines tag kinds with discrete agreement on the payload. Local,
+Reserved unique, and Active unique are exclusive summands. Public
+is the shareable summand. Authority and a fragment determine the
+same kind and payload at that key. The frozen update requires full
+authority and a non-public fragment. Exclusivity rules out a frame
+at that key, so the update can replace the kind and retain other
+entries.
+
+The Lean `Ownership.TagView` API realizes the unit-payload fragment
+rules using the existing Iris ghost map. A private kind uses a
+full fragment and a public kind uses a discarded fragment. These
+four exposed fragment forms have the same same-key compatibility
+rule as the frozen tag fragments. The underlying ghost-map algebra
+also supports fractions outside this API. `lookup` establishes the
+exact kind, `compatible_same_tag` establishes that sharing requires
+two public fragments, and `update` changes a kind with a private
+fragment. A change to public updates the exact kind before discarding
+the new fragment. The checked private store `local_store` keeps the
+local tag authority and fragment, uses the existing physical
+private-write proof, and returns unconditional local control.
+
+`PublicViews` combines tag authority with the separate target and
+source ghost heap maps. Its logical projection covers public entries,
+enforces per-tag location-domain agreement and one block per tag,
+and lets multiple tags represent one byte. `public_lookup` recovers
+the exact authoritative kind and the corresponding conditional
+control facts in both heaps. Public control requires an initialized
+Frozen item and the frozen parent, descendant, and cousin
+conditions whenever the item meets the live precondition.
+Absent tags and initialized Disabled items do not meet that
+precondition.
+
+`public_store` restores this interpretation across an actual
+one-byte integer store in the activation runtime. Outside the
+written byte, the item membership, metadata, effective permission
+and heap lookup needed by the interpretation are transported.
+At the written byte, a post-item meeting the live precondition
+would trace back to a pre-item meeting it. The successful write
+keeps an initialized Disabled item disabled and turns an
+initialized Frozen item into initialized Disabled. Therefore the
+public view at that address cannot still control its old scalar
+on the source. Both authoritative heap maps keep their original
+contents and preserve existing fragments. The checked physical
+client stores `23` through the root of a block with two live
+Frozen children. Both source children become initialized Disabled
+and both represented views retain `11`. The target and its live
+public control stay as before.
+[Tag-view statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/TagView/Thms.lean)
+[Checked aliases](../../Silmaril/Proofs/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/TagView/Client.lean)
+
+The public restoration theorem takes the physical write as a
+premise. Its writer can be outside the represented public maps.
+The private-store adapter uses the earlier singleton local-root
+permit. Restoration of mixed public and unique views with the
+well-formedness, protector, and tag-transition obligations in the
+frozen unique clauses remains open, as do the combined borrow,
+call/program interpretation and guarded `ext_rel` continuations.
+
 ## Frozen anchors
 
 Paths are relative to `coq_artifact/simuliris/theories/`. The archive
@@ -1059,3 +1121,11 @@ SHA-256 is
   `iris/iris/base_logic/lib/ghost_map.v:14–43,222–231,270–275`
   and `iris/iris/algebra/lib/gmap_view.v:440–470` give the ghost-map
   CMRA, validity of lookups, and frame-preserving replacement.
+- `tree_borrows/logical_state.v:377–471,543–590`,
+  `tree_borrows/loc_controlled_laws.v:218–258` and
+  `tree_borrows/trees_equal/trees_equal_base.v:16–18` fix the
+  local and public control predicates, tag freshness, domain agreement
+  and public invalidation on a covered write.
+- `tree_borrows/tkmap_view.v:65–104,319–369,426–450,729–789`
+  gives tag-kind exclusivity, exact authority lookup, and the
+  frame-preserving private-kind replacement law.
