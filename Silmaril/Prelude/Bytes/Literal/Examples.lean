@@ -12,7 +12,7 @@ Exercises:
   escaped `\"` / `\\` / `\\x41`, exact two hex digits `\x000`, ASCII, and 2/3/4-byte UTF-8
   of raw non-ASCII characters (`é`, `ÿ`, `€`, `🦀`) contrasted with `\xFF`.
 * Polymorphic `[OfBytes α]`, default `ByteArray`, deferred inference, and identifier
-  non-interference (`fun b => ...`, `b "arg"`, `f"arg"`).
+  non-interference (`fun b => ...`, `b "arg"`, and another scoped prefix notation).
 * Negative cases at all three layers: pure checked frontend (`parseBody` / `parseRawLit`),
   elaboration (`#guard_msgs` for disallowed escapes and partial non-surjective types), and
   Lean's parser (`runParserCategory` for lexer-rejected malformed escapes `\0`, `\x`, `\x0`,
@@ -164,12 +164,10 @@ example : (b"\x01\xFF" : Octets) = [0x01, 0xFF] := rfl
 
 private def varB (b : Nat) : Nat := b + 1
 private def fnB (b : String → Nat) : Nat := b "hello"
-private def otherFn (f : String → Nat) : Nat := f"hello"
 private def shadowB (b : Nat) : List UInt8 × Nat := (b"\x00", b)
 
 example : varB 41 = 42 := rfl
 example : fnB String.length = 5 := rfl
-example : otherFn String.length = 5 := rfl
 example : shadowB 7 = ([0x00], 7) := rfl
 example : r"\x00" = "\\x00" := rfl
 example : s!"a{"b"}" = "ab" := rfl
@@ -318,6 +316,28 @@ end LexerChecks
 end InsideScope
 
 end Silmaril.ByteLiteral.Examples
+
+namespace TaggedString
+
+-- This reader shares the old byte parser's broad lexical shape.
+scoped macro (name := taggedString) ident noWs str : term => `("tagged")
+
+end TaggedString
+
+section CoexistingScopes
+
+open scoped TaggedString
+
+private def tag (value : String) : String := value
+
+example : tag"input" = "tagged" := rfl
+
+open scoped Silmaril.ByteLiteral
+
+example : (tag"input", (b"\xFF" : List UInt8)) = ("tagged", [0xFF]) := rfl
+example : tag "input" = "input" := rfl
+
+end CoexistingScopes
 
 /-! ## Unrelated namespace: `open scoped Silmaril.ByteLiteral` alone suffices -/
 

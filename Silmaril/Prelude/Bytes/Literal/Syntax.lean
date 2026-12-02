@@ -22,10 +22,9 @@ def wfKernel : {t : Silmaril.KBytes // t.wf = true} := b"\x00\xFF hello\x01"
 
 ## Parsing, escaping, and Lean lexer interaction
 
-* The prefix `b` is matched as an ordinary identifier immediately adjacent (`noWs`) to a
-  quoted string literal, so opening the scope does **not** reserve `b` as a keyword:
-  `fun b => b + 1`, `b "arg"` (with whitespace), and `f"arg"` (other identifiers) retain
-  their usual meanings.
+* The parser matches the non-reserved token `b` immediately adjacent (`noWs`) to a
+  quoted string. Ordinary binders, applications such as `b "arg"`, and other scoped
+  prefix notations such as `tag"arg"` retain their meanings.
 * Lean's string lexer (`str`) lexes the quoted token and rejects malformed escapes such as
   `\x0`, `\xGG`, `\0`, and `\q` at parse time.
 * The elaborator inspects the **raw source text** of the `str` token (never `decodeStrLit`)
@@ -52,9 +51,13 @@ def wfKernel : {t : Silmaril.KBytes // t.wf = true} := b"\x00\xFF hello\x01"
 
 namespace Silmaril.ByteLiteral
 
+/-- Match the literal prefix while keeping `b` available as an identifier. -/
+meta def byteLiteralPrefix : Lean.ParserDescr :=
+  .nonReservedSymbol "b" (includeIdent := true)
+
 /-- Scoped byte literal syntax `b"..."`. Active only when `open scoped Silmaril.ByteLiteral`
 is in effect; does not reserve `b` as a keyword. -/
-scoped syntax:max (name := byteLit) (priority := high) ident noWs str : term
+scoped syntax:max (name := byteLit) (priority := high) byteLiteralPrefix noWs str : term
 
 section Elab
 
@@ -100,36 +103,31 @@ meta def mkWfKBytesExpr (bs : List UInt8) : Expr :=
 as the single checked frontend and constructs canonical typed terms. -/
 @[term_elab byteLit]
 meta def elabByteLit : TermElab := fun stx expectedType? => do
-  let head := stx[0]
   let lit := stx[1]
-  if head.getId != `b then
-    let appStx ← `($(⟨head⟩) $(⟨lit⟩))
-    elabTerm appStx expectedType?
-  else
-    let raw ← match lit with
-      | .node _ _ #[.atom _ raw] => pure raw
-      | .atom _ raw => pure raw
-      | _ => throwUnsupportedSyntax
-    let bs ← match Silmaril.ByteLiteral.parseRawLit raw with
-      | .ok bs => pure bs
-      | .error err => throwErrorAt lit "{err.message}"
-    if let some expTy := expectedType? then
-      let expTy ← instantiateMVars expTy
-      if !expTy.hasExprMVar then
-        let ty ← withReducible (whnf expTy)
-        if ty.isConstOf ``ByteArray then
-          return mkByteArrayExpr bs
-        else if ty.isAppOfArity ``List 1 && ty.appArg!.isConstOf ``UInt8 then
-          return mkByteListExpr bs
-        else if ty.isConstOf ``KBytes then
-          return mkKBytesExpr bs
-        else if ty.isAppOfArity ``Subtype 2 && ty.appFn!.appArg!.isConstOf ``KBytes then
-          let wfTy := mkApp2 (Lean.mkConst ``Subtype [1]) (Lean.mkConst ``KBytes) kbytesWfPredExpr
-          if ← withReducible (isDefEq ty wfTy) then
-            return mkWfKBytesExpr bs
-    withRef lit do
-      let listStx ← Term.exprToSyntax (mkByteListExpr bs)
-      elabTerm (← `(Silmaril.ByteLiteral.OfBytes.ofBytes $listStx)) expectedType?
+  let raw ← match lit with
+    | .node _ _ #[.atom _ raw] => pure raw
+    | .atom _ raw => pure raw
+    | _ => throwUnsupportedSyntax
+  let bs ← match Silmaril.ByteLiteral.parseRawLit raw with
+    | .ok bs => pure bs
+    | .error err => throwErrorAt lit "{err.message}"
+  if let some expTy := expectedType? then
+    let expTy ← instantiateMVars expTy
+    if !expTy.hasExprMVar then
+      let ty ← withReducible (whnf expTy)
+      if ty.isConstOf ``ByteArray then
+        return mkByteArrayExpr bs
+      else if ty.isAppOfArity ``List 1 && ty.appArg!.isConstOf ``UInt8 then
+        return mkByteListExpr bs
+      else if ty.isConstOf ``KBytes then
+        return mkKBytesExpr bs
+      else if ty.isAppOfArity ``Subtype 2 && ty.appFn!.appArg!.isConstOf ``KBytes then
+        let wfTy := mkApp2 (Lean.mkConst ``Subtype [1]) (Lean.mkConst ``KBytes) kbytesWfPredExpr
+        if ← withReducible (isDefEq ty wfTy) then
+          return mkWfKBytesExpr bs
+  withRef lit do
+    let listStx ← Term.exprToSyntax (mkByteListExpr bs)
+    elabTerm (← `(Silmaril.ByteLiteral.OfBytes.ofBytes $listStx)) expectedType?
 
 end Elab
 

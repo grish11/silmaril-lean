@@ -58,9 +58,9 @@ normalizes source file line endings to LF (`0x0A`), write explicit CRLF sequence
 - The syntax is **scoped** to `Silmaril.ByteLiteral`. Importing the module does not activate
   `b"..."` until `open scoped Silmaril.ByteLiteral` is in effect (or inside `namespace
   Silmaril.ByteLiteral`).
-- The prefix `b` is parsed as an ordinary identifier with `noWs`, so opening the scope does **not**
-  reserve `b`: `fun b => b + 1`, `b "arg"` (with separating whitespace), `f"arg"` (any other
-  identifier), `r"..."`, and `s!"..."` keep their normal meanings.
+- The parser matches the exact non-reserved token `b` immediately before the quote.
+  Ordinary uses such as `fun b => b + 1` and `b "arg"` keep their meanings alongside other
+  scoped prefix notations, raw strings `r"..."`, and interpolated strings `s!"..."`.
 - The legacy unscoped `Silmaril.Data.ByteString` macro targets `List (BitVec 8)` and is
   independent; avoid opening `Silmaril.ByteLiteral` in a section that also relies on
   `Silmaril.Data.ByteString`'s `b"..."`.
