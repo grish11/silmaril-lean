@@ -2,6 +2,9 @@ module
 
 public import Silmaril.Logic.Milawa.Level8.Mixed.Defs
 import Silmaril.Logic.Milawa.Level8.ObviousTerm.Thms
+import Silmaril.Logic.Milawa.Level8.Thms
+import Silmaril.Logic.Milawa.Level8.Wrapper.Thms
+import Silmaril.Logic.Milawa.ClauseRules.Level7.Context.Thms
 import all Silmaril.Logic.Milawa.Level8.Mixed.Defs
 import all Silmaril.Logic.Milawa.Defs
 import all Silmaril.Logic.Milawa.Level8.TraceStep.Defs
@@ -93,82 +96,62 @@ private theorem rewriteIfFacts {ctx : Context} (ready : Wrapper.SourceContext ct
     · exact sourceTheorem ready (by decide +kernel)
     · trivial
 
-theorem assumptionsInputsOk_iff (ctx : Context) (h : TraceHeader) (extras : EqTrace.Tree) :
-    assumptionsInputsOk ctx h extras = true ↔ AssumptionsFacts ctx h extras := by
-  cases recipe : assumptionsRecipe h extras <;> simp [assumptionsInputsOk, AssumptionsFacts, recipe]
-
-theorem contradictionInputsOk_iff (ctx : Context) (box : Hypbox) (extras : EqTrace.Tree) :
-    contradictionInputsOk ctx box extras = true ↔ CcStepContradictionFacts ctx box extras := by
-  cases recipe : ccstepRefutation box extras with
-  | none => simp [contradictionInputsOk, CcStepContradictionFacts, recipe]
-  | some result =>
-    obtain ⟨goal, selected⟩ := result
-    simp only [contradictionInputsOk, CcStepContradictionFacts, recipe]
-    constructor
-    · intro checked target candidate eq
-      cases Option.some.inj eq
-      exact checked
-    · intro checked
-      exact checked selected rfl
-
 mutual
   theorem traceFacts {ctx : Context} (ready : Wrapper.SourceContext ctx) (trace : Trace)
-      (checked : traceInputsOk ctx trace = true) : trace.contextFacts ctx := by
+      (guard : trace.guard ctx = true) : trace.contextFacts ctx := by
     cases trace with
     | leaf h method =>
       cases method with
       | fail =>
         change relationReflexivity h.iffp ∈ ctx.theorems
-        cases mode : h.iffp
-        · exact sourceTheorem ready (by decide +kernel :
-            relationReflexivity false ∈ Wrapper.Source.theoremGates)
-        · exact sourceTheorem ready (by decide +kernel :
-            relationReflexivity true ∈ Wrapper.Source.theoremGates)
+        cases h.iffp <;> exact sourceTheorem ready (by decide +kernel)
       | beta => exact conversion ready h.iffp
       | force => trivial
     | transitivity h first second =>
-      obtain ⟨left, right⟩ := Bool.and_eq_true_iff.mp checked
+      simp only [Trace.guard, Bool.and_eq_true] at guard
       have fact : relationTransitivity h.iffp ∈ ctx.theorems := by
-        cases mode : h.iffp
-        · exact sourceTheorem ready (by decide +kernel :
-            relationTransitivity false ∈ Wrapper.Source.theoremGates)
-        · exact sourceTheorem ready (by decide +kernel :
-            relationTransitivity true ∈ Wrapper.Source.theoremGates)
-      exact ⟨fact, traceFacts ready first left, traceFacts ready second right⟩
-    | weakening _ child => exact traceFacts ready child checked
+        cases h.iffp <;> exact sourceTheorem ready (by decide +kernel)
+      exact ⟨fact, traceFacts ready first guard.1.1.2, traceFacts ready second guard.1.2⟩
+    | weakening _ child =>
+      simp only [Trace.guard, Bool.and_eq_true] at guard
+      exact traceFacts ready child guard.1.2
+    | not h child _ =>
+      simp only [Trace.guard, Bool.and_eq_true] at guard
+      exact ⟨notFacts ready h.iffp child.header.rhs, traceFacts ready child guard.1.2⟩
     | specialIf h branch condition selected =>
-      obtain ⟨first, second⟩ := Bool.and_eq_true_iff.mp checked
-      exact ⟨ifFacts ready h.iffp branch, traceFacts ready condition first, traceFacts ready selected second⟩
-    | not h child _ => exact ⟨notFacts ready h.iffp child.header.rhs, traceFacts ready child checked⟩
+      simp only [Trace.guard, Bool.and_eq_true] at guard
+      exact ⟨ifFacts ready h.iffp branch, traceFacts ready condition guard.1.1.2,
+        traceFacts ready selected guard.1.2⟩
     | negativeIf h _ =>
       exact ⟨conversion ready h.iffp, sourceAxiom ready (by decide +kernel),
         sourceTheorem ready (by decide +kernel)⟩
-    | assumptions h extras => exact (assumptionsInputsOk_iff ctx h extras).mp checked
+    | assumptions _ _ => exact assumptions_facts_of_guard ready.toLevel7.toLevel6 guard
     | ground _ _ => exact groundFacts ready
     | unconditionalRule app => exact ruleOutputFacts ready app
     | conditionalRule app children =>
+      simp only [Trace.guard, Bool.and_eq_true] at guard
       exact ⟨ruleOutputFacts ready app, ruleHypothesisFacts ready (conditionalRuleStep app children),
-        traceListFacts ready children checked⟩
+        traceListFacts ready children guard.2⟩
     | unconditionalIfSame h term yes no =>
-      obtain ⟨thenOk, elseOk⟩ := Bool.and_eq_true_iff.mp checked
+      simp only [Trace.guard, Bool.and_eq_true] at guard
       exact ⟨rewriteIfFacts ready (rewriteIfStep h (.reflexive term) yes no),
-        traceFacts ready yes thenOk, traceFacts ready no elseOk⟩
+        traceFacts ready yes guard.1.2, traceFacts ready no guard.2⟩
     | rewriteIf h kind test yes no =>
-      obtain ⟨testThenOk, elseOk⟩ := Bool.and_eq_true_iff.mp checked
-      obtain ⟨testOk, thenOk⟩ := Bool.and_eq_true_iff.mp testThenOk
+      simp only [Trace.guard, Bool.and_eq_true] at guard
       exact ⟨rewriteIfFacts ready (rewriteIfStep h (.rewritten kind test.header) yes no),
-        traceFacts ready test testOk, traceFacts ready yes thenOk, traceFacts ready no elseOk⟩
+        traceFacts ready test guard.1.1.2, traceFacts ready yes guard.1.2, traceFacts ready no guard.2⟩
     | congruence h kind children =>
-      exact ⟨congruenceFacts ready (congruenceStep h kind children), traceListFacts ready children checked⟩
+      simp only [Trace.guard, Bool.and_eq_true] at guard
+      exact ⟨congruenceFacts ready (congruenceStep h kind children), traceListFacts ready children guard.1.2⟩
   termination_by structural trace
 
   private theorem traceListFacts {ctx : Context} (ready : Wrapper.SourceContext ctx)
-      (children : List Trace) (checked : traceListInputsOk ctx children = true) :
+      (children : List Trace) (guard : Trace.guards children ctx = true) :
       Trace.contextFactsList ctx children := by
     cases children with
     | nil => trivial
     | cons child rest =>
-      obtain ⟨first, more⟩ := Bool.and_eq_true_iff.mp checked
+      obtain ⟨first, more⟩ := Bool.and_eq_true_iff.mp guard
       exact ⟨traceFacts ready child first, traceListFacts ready rest more⟩
   termination_by structural children
 end
@@ -209,9 +192,9 @@ private theorem obviousFacts {ctx : Context} (ready : Wrapper.SourceContext ctx)
 
 theorem rewriteFacts {ctx : Context} (ready : Wrapper.SourceContext ctx)
     {step : CcStep} {trace : Trace} (evidence : step.evidence = .rewrite trace)
-    (checked : ccstepInputsOk ctx step = true) : step.rewriteFacts ctx := by
-  rw [ccstepInputsOk, evidence] at checked
+    (guard : step.guard ctx = true) : step.rewriteFacts ctx := by
+  simp only [CcStep.guard, evidence, Bool.and_eq_true] at guard
   rw [CcStep.rewriteFacts, evidence]
-  exact ⟨traceFacts ready trace checked, literalSubstitutionFacts ready, obviousFacts ready⟩
+  exact ⟨traceFacts ready trace guard.2.2, literalSubstitutionFacts ready, obviousFacts ready⟩
 
 end Silmaril.Milawa.Level8.Mixed.Proofs

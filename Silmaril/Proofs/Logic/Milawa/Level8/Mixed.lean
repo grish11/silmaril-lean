@@ -77,15 +77,15 @@ theorem compile_trace_witness {ctx : Context} {defs : List Definition}
     (ready : Wrapper.SourceContext ctx) {claim : Formula} {children : List Level1.Appeal}
     {trace : Trace}
     (guard : compileTraceGuard (localContext ctx defs) claim (children.map Level1.Appeal.claim) trace = true)
-    (inputs : traceInputsOk (localContext ctx defs) trace = true)
     (checked : Level1.Appeal.checkForest ctx children = true) :
     ∃ proof, trace.compile (localContext ctx defs) children = some proof ∧
       Level1.level.Accepts ctx proof claim := by
   rw [compileTraceGuard_eq] at guard
   have localReady := localSourceContext ready defs
   have localChecked := (level1Forest_local ctx defs children).trans checked
+  have traceGuard := ((compile_trace_guard_iff _ _ trace rfl).mp guard).2.2.1
   obtain ⟨proof, compiled, _, accepts⟩ :=
-    compile_trace_lower rfl guard (traceArities localReady) (traceFacts localReady trace inputs) localChecked
+    compile_trace_lower rfl guard (traceArities localReady) (traceFacts localReady trace traceGuard) localChecked
   exact ⟨proof, compiled, local_accepts_iff.mp accepts⟩
 
 private theorem compatible_rewrites {goal : Formula} {steps : List CcStep}
@@ -105,33 +105,31 @@ private theorem ccsteps_compiles {ctx : Context} (ready : Wrapper.SourceContext 
     {first : CcStep} {rest : List CcStep} {children : List Level1.Appeal}
     (guard : (ccstepsAppeal first rest children).sourceGuard ctx = true)
     (chain : CompatibleFrom first.originalGoal rest)
-    (inputs : (first :: rest).all (ccstepInputsOk ctx) = true)
     (checked : Level1.Appeal.checkForest ctx children = true) :
     ∃ proof, compileCcsteps ctx first rest children = some proof ∧
       Level1.level.Accepts ctx proof (rest.getLast?.getD first).originalGoal := by
+  obtain ⟨_, _, headGuard, tailGuards, _, _, _⟩ := (ccsteps_guard_iff _ _ first rest rfl).mp guard
   have tailFacts : ∀ step ∈ rest, step.rewriteFacts ctx := by
     intro step member
     obtain ⟨trace, evidence⟩ := compatible_rewrites chain step member
-    exact rewriteFacts ready evidence (List.all_eq_true.mp inputs step (List.mem_cons_of_mem _ member))
-  have headInputs := List.all_eq_true.mp inputs first (List.mem_cons_self ..)
+    exact rewriteFacts ready evidence (tailGuards step member)
   obtain ⟨term, box, evidence⟩ := first
   cases evidence with
   | rewrite trace =>
     apply compileCcsteps_of_guard guard (traceArities ready) _ checked
     intro step member
     rcases List.mem_cons.mp member with rfl | member
-    · exact rewriteFacts ready rfl headInputs
+    · exact rewriteFacts ready rfl headGuard
     · exact tailFacts step member
   | contradiction extras =>
     exact compileCcsteps_of_contradiction_head guard (traceArities ready)
-      ((contradictionInputsOk_iff ctx box extras).mp headInputs) tailFacts checked
+      (ccstep_contradiction_facts_of_guard ready.toLevel7.toLevel6 headGuard) tailFacts checked
 
 theorem compile_ccsteps_witness {ctx : Context} {defs : List Definition}
     (ready : Wrapper.SourceContext ctx) {claim : Formula} {children : List Level1.Appeal}
     {first : CcStep} {rest : List CcStep}
     (guard : compileCcstepsGuard (localContext ctx defs) claim (children.map Level1.Appeal.claim)
       (first :: rest) = true)
-    (inputs : (first :: rest).all (ccstepInputsOk (localContext ctx defs)) = true)
     (checked : Level1.Appeal.checkForest ctx children = true) :
     ∃ proof, compileCcsteps (localContext ctx defs) first rest children = some proof ∧
       Level1.level.Accepts ctx proof claim := by
@@ -140,15 +138,14 @@ theorem compile_ccsteps_witness {ctx : Context} {defs : List Definition}
   change claim = _ at root
   subst claim
   change (ccstepsAppeal first rest children).sourceGuard (localContext ctx defs) = true at guard
-  obtain ⟨proof, compiled, accepts⟩ := ccsteps_compiles (localSourceContext ready defs) guard chain inputs
+  obtain ⟨proof, compiled, accepts⟩ := ccsteps_compiles (localSourceContext ready defs) guard chain
     ((level1Forest_local ctx defs children).trans checked)
   exact ⟨proof, compiled, local_accepts_iff.mp accepts⟩
 
 theorem check_step_derives {ctx : Context} {defs : List Definition} (ready : Wrapper.SourceContext ctx)
     {method : Level1.Method} {claim : Formula} {children : List Formula} {extras : Extras}
-    (accepted : checkStep ctx defs method claim children extras = true)
+    (guard : sourceStep ctx defs method claim children extras = true)
     (proved : ∀ f ∈ children, Level1.Derives ctx f) : Level1.Derives ctx claim := by
-  obtain ⟨guard, inputs⟩ := Bool.and_eq_true_iff.mp accepted
   unfold sourceStep Wrapper.step at guard
   split at guard
   · cases extras with
@@ -158,14 +155,14 @@ theorem check_step_derives {ctx : Context} {defs : List Definition} (ready : Wra
       | cons first rest =>
         obtain ⟨proofs, claims, checked⟩ := orderedWitnesses children proved
         rw [← claims] at guard
-        obtain ⟨_, _, accepts⟩ := compile_ccsteps_witness ready guard inputs checked
+        obtain ⟨_, _, accepts⟩ := compile_ccsteps_witness ready guard checked
         exact Level1.level_contract accepts
     | _ => contradiction
   · cases extras with
     | compileTrace trace =>
       obtain ⟨proofs, claims, checked⟩ := orderedWitnesses children proved
       rw [← claims] at guard
-      obtain ⟨_, _, accepts⟩ := compile_trace_witness ready guard inputs checked
+      obtain ⟨_, _, accepts⟩ := compile_trace_witness ready guard checked
       exact Level1.level_contract accepts
     | _ => contradiction
   · cases extras with

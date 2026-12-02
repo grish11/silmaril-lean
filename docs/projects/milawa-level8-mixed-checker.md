@@ -47,15 +47,14 @@ hypotheses.
 The envelope's exact tables entail the primitive arities and static
 facts used by the supported trace recipes, literal substitution, and
 quoted or nonquoted obvious closure. For `ASSUMPTIONS` and CCStep
-contradiction the checker also runs `EqTrace.Recipe.inputsOk` on the
-selected typed recipe. This checks its axiom and theorem leaf
-memberships, substitution syntax, and arity well-formedness at the
-primitive rule sites. The source guards independently imply recipe
-existence. The current proof does not derive these selected input
-checks solely from the source guards and envelope. This is a
-restriction on acceptance and a remaining completeness obligation.
-The Boolean mixed checker does not run the final Level 1 appeal
-check to accept the input. [EqTrace recipe contracts](milawa-level8-eqtrace.md)
+contradiction, `assumptions_facts_of_guard` and
+`ccstep_contradiction_facts_of_guard` derive the selected EqTrace recipe
+inputs from the typed source guards and the projected Level 6 context.
+The inherited tables supply the exact leaf memberships. The recursive
+guards supply substitution syntax and arities. The Boolean checker
+runs the source-field guards and active tree recursion. Recipe-input
+validation and final Level 1 appeal checking are consequences proved
+for the witness. [EqTrace recipe contracts](milawa-level8-eqtrace.md)
 
 All 19 trace tags have typed guards and witness productions. For
 `UREWRITE-RULE` and `CREWRITE-RULE`, the guard checks the actual rule

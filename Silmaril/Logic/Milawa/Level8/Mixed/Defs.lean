@@ -47,49 +47,6 @@ def sourceStep (ctx : Context) (defs : List Definition) (method : Level1.Method)
     (claim : Formula) (children : List Formula) (extras : Extras) : Bool :=
   Wrapper.step (localChecks ctx) ctx defs method claim children extras
 
-/-- The independent EqTrace recipe-input checks cover membership,
-arity and substitution premises at the selected primitive rule sites.
-Recipe existence follows from the source guard. -/
-def assumptionsInputsOk (ctx : Context) (h : TraceHeader) (extras : EqTrace.Tree) : Bool :=
-  match assumptionsRecipe h extras with
-  | some recipe => recipe.inputsOk ctx
-  | none => true
-
-def contradictionInputsOk (ctx : Context) (box : Hypbox) (extras : EqTrace.Tree) : Bool :=
-  match ccstepRefutation box extras with
-  | some ⟨_, recipe⟩ => recipe.inputsOk ctx
-  | none => true
-
-mutual
-  def traceInputsOk (ctx : Context) : Trace → Bool
-    | .leaf .. | .negativeIf .. | .ground .. | .unconditionalRule .. => true
-    | .transitivity _ first second | .specialIf _ _ first second | .unconditionalIfSame _ _ first second =>
-      traceInputsOk ctx first && traceInputsOk ctx second
-    | .weakening _ child | .not _ child _ => traceInputsOk ctx child
-    | .rewriteIf _ _ test yes no =>
-      traceInputsOk ctx test && traceInputsOk ctx yes && traceInputsOk ctx no
-    | .assumptions h extras => assumptionsInputsOk ctx h extras
-    | .congruence _ _ children | .conditionalRule _ children => traceListInputsOk ctx children
-
-  def traceListInputsOk (ctx : Context) : List Trace → Bool
-    | [] => true
-    | child :: rest => traceInputsOk ctx child && traceListInputsOk ctx rest
-end
-
-def ccstepInputsOk (ctx : Context) (step : CcStep) : Bool :=
-  match step.evidence with
-  | .rewrite trace => traceInputsOk ctx trace
-  | .contradiction extras => contradictionInputsOk ctx step.box extras
-
-def inputsOk (ctx : Context) : Extras → Bool
-  | .compileTrace trace => traceInputsOk ctx trace
-  | .ccstepList steps => steps.all (ccstepInputsOk ctx)
-  | .inherited _ | .malformed => true
-
-def checkStep (ctx : Context) (defs : List Definition) (method : Level1.Method)
-    (claim : Formula) (children : List Formula) (extras : Extras) : Bool :=
-  sourceStep ctx defs method claim children extras && inputsOk (localContext ctx defs) extras
-
 inductive Core where
   | node (method : Level1.Method) (claim : Formula) (children : List Core) (extras : Extras)
 
@@ -110,7 +67,7 @@ mutual
   Level 8 recursion, including children of inherited steps. -/
   def checkTree (ctx : Context) (defs : List Definition) : Core → Bool
     | .node method claim children extras =>
-      checkStep ctx defs method claim (children.map Core.claim) extras && checkForest ctx defs children
+      sourceStep ctx defs method claim (children.map Core.claim) extras && checkForest ctx defs children
 
   def checkForest (ctx : Context) (defs : List Definition) : List Core → Bool
     | [] => true

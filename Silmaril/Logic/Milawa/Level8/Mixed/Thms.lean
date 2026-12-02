@@ -26,11 +26,10 @@ theorem compile_trace_witness {ctx : Context} {defs : List Definition}
     (ready : Wrapper.SourceContext ctx) {claim : Formula} {children : List Level1.Appeal}
     {trace : Trace}
     (guard : compileTraceGuard (localContext ctx defs) claim (children.map Level1.Appeal.claim) trace = true)
-    (inputs : traceInputsOk (localContext ctx defs) trace = true)
     (checked : Level1.Appeal.checkForest ctx children = true) :
     ∃ proof, trace.compile (localContext ctx defs) children = some proof ∧
       Level1.level.Accepts ctx proof claim :=
-  Proofs.compile_trace_witness ready guard inputs checked
+  Proofs.compile_trace_witness ready guard checked
 
 /-- The ordered CCStep fold returns a checked witness of the exact
 claim, with the residual slot and forced slots determined by the guard. -/
@@ -39,11 +38,10 @@ theorem compile_ccsteps_witness {ctx : Context} {defs : List Definition}
     {first : CcStep} {rest : List CcStep}
     (guard : compileCcstepsGuard (localContext ctx defs) claim (children.map Level1.Appeal.claim)
       (first :: rest) = true)
-    (inputs : (first :: rest).all (ccstepInputsOk (localContext ctx defs)) = true)
     (checked : Level1.Appeal.checkForest ctx children = true) :
     ∃ proof, compileCcsteps (localContext ctx defs) first rest children = some proof ∧
       Level1.level.Accepts ctx proof claim :=
-  Proofs.compile_ccsteps_witness ready guard inputs checked
+  Proofs.compile_ccsteps_witness ready guard checked
 
 theorem check_tree_derives {ctx : Context} (ready : Wrapper.SourceContext ctx) (defs : List Definition)
     (core : Core) (accepted : checkTree ctx defs core = true) : Level1.Derives ctx core.claim :=
