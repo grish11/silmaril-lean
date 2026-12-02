@@ -21,12 +21,17 @@ public inductive MethodFailure where
   | methodIndexType (selector : Attribute) (input : Lists.Value)
   | methodIndexOverflow (selector : Attribute) (index : Int)
   | popBounds (index : Int) (length : Nat)
+  | missingListValue (selector : Attribute) (needle : Lists.Value)
+  | indexBoundType (start : Bool) (source : Lists.Value)
+  | indexBoundOverflow (start : Bool) (index : Int)
+  | searchDepth
   deriving DecidableEq
 
 private def listMutationVerb : Attribute → String
   | .append => "append to"
   | .pop => "pop from"
   | .insert => "insert into"
+  | .remove => "remove from"
   | selector => selector.name
 
 public def MethodFailure.goMessage : MethodFailure → String
@@ -34,6 +39,8 @@ public def MethodFailure.goMessage : MethodFailure → String
   | .argument => "len: value of type int has no len"
   | .arity .pop count => s!"pop: got {count} arguments, want at most 1"
   | .arity .insert count => s!"insert: got {count} arguments, want 2"
+  | .arity .index 0 => "index: got 0 arguments, want at least 1"
+  | .arity .index count => s!"index: got {count} arguments, want at most 3"
   | .arity selector count => s!"{selector.name}: got {count} arguments, want {if selector = .clear then 0 else 1}"
   | .keyword selector => s!"{selector.name}: unexpected keyword arguments"
   | .iterating selector => s!"cannot {listMutationVerb selector} list during iteration"
@@ -44,6 +51,12 @@ public def MethodFailure.goMessage : MethodFailure → String
     s!"{selector.name}: for parameter 1: {index} out of range (want value in signed 64-bit range)"
   | .popBounds index 0 => s!"pop: index {index} out of range: empty list"
   | .popBounds index length => s!"pop: list index {index} out of range [{-(Int.ofNat length)}:{length - 1}]"
+  | .missingListValue .remove _ => "remove: element not found"
+  | .missingListValue _ _ => "index: value not in list"
+  | .indexBoundType start source =>
+    s!"invalid {if start then "start" else "end"} index: got {Functions.Builtins.typeName source}, want int"
+  | .indexBoundOverflow start index => s!"invalid {if start then "start" else "end"} index: {index} out of range"
+  | .searchDepth => "comparison exceeded maximum recursion depth"
 
 public structure MethodControl where
   name : String
@@ -146,6 +159,7 @@ private def failureMatches (address : Address) (expected : MethodFailure) (actua
       | .clear => (0, 0)
       | .pop => (0, 1)
       | .insert => (2, 2)
+      | .index => (1, 3)
       | _ => (1, 1)
     some id == selector.bind (.list address) && minimum == lo && maximum == hi && supplied == count
   | .keyword selector, .builtinKeyword id "x" => some id == selector.bind (.list address)
@@ -155,6 +169,12 @@ private def failureMatches (address : Address) (expected : MethodFailure) (actua
   | .methodIndexOverflow .pop expected, .listPopIndexOverflow actual
   | .methodIndexOverflow .insert expected, .listInsertIndexOverflow actual => expected == actual
   | .popBounds expected length, .indexRange actual reached => expected == actual && length == reached
+  | .missingListValue selector needle, .listValueNotFound method value =>
+    some method == selector.bind (.list address) && needle == value
+  | .indexBoundType start input, .listIndexBoundType actualStart value => start == actualStart && input == value
+  | .indexBoundOverflow start expected, .listIndexBoundOverflow actualStart actual =>
+    start == actualStart && expected == actual
+  | .searchDepth, .comparisonDepth => true
   | _, _ => false
 
 private def runControl (control : MethodControl) : Bool := Id.run do
@@ -305,7 +325,7 @@ public def dictionaryClearSource := "table={1:2}\ntable.clear()\nout=len(table)"
   | .ok (.ok published _) => published.exports.lookup "out" == some (int 0)
   | _ => false
 
-#guard (parseUtf8 "xs=[]\nxs.remove(1)".toUTF8).isOk == false &&
+#guard (parseUtf8 "xs=[]\nxs.sort()".toUTF8).isOk == false &&
   (parseUtf8 "xs=[]\nxs.append=0".toUTF8).isOk == false
 
 end Silmaril.Languages.Starlark.Frontend.Module

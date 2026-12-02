@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.DictionaryUpdate.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Iteration.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Operational.Defs
 
@@ -334,6 +335,16 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       ListPops state address (some value) out → Invokes state (.listPop address) ⟨[value], []⟩ out
   | listInsert {address : Address} {index value : Lists.Value} {out : Outcome Lists.Value} :
       ListInserts state address index value out → Invokes state (.listInsert address) ⟨[index, value], []⟩ out
+  | listRemove {address : Address} {needle : Lists.Value} {out : Outcome Lists.Value} :
+      ListRemoves state address needle out → Invokes state (.listRemove address) ⟨[needle], []⟩ out
+  | listIndex {address : Address} {needle : Lists.Value} {out : Outcome Lists.Value} :
+      ListIndexes state address needle none none out → Invokes state (.listIndex address) ⟨[needle], []⟩ out
+  | listIndexFrom {address : Address} {needle start : Lists.Value} {out : Outcome Lists.Value} :
+      ListIndexes state address needle (some start) none out →
+      Invokes state (.listIndex address) ⟨[needle, start], []⟩ out
+  | listIndexBetween {address : Address} {needle start stop : Lists.Value} {out : Outcome Lists.Value} :
+      ListIndexes state address needle (some start) (some stop) out →
+      Invokes state (.listIndex address) ⟨[needle, start, stop], []⟩ out
   | listClear {address : Address} {out : Outcome Unit} :
       ListEdits state address (fun _ replacement => replacement = .ok []) out →
       Invokes state (.listClear address) ⟨[], []⟩ (Outcome.resume out fun () => pure (.scalar .none))

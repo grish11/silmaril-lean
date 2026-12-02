@@ -205,6 +205,18 @@ private theorem insertListAtAction (address : Address) (index value : Value) :
   exact actionBind (actionExcept _) fun _ =>
     actionBind (editListAction address _) fun () => actionPure _
 
+private theorem removeListAtAction (address : Address) (needle : Value) :
+    FrameAction (Builtins.removeListAt address needle) := by
+  have edit (heap : Heap) : FrameAction
+      (editList address (Builtins.removeListFields heap address needle) >>= fun () => pure (Value.scalar .none)) :=
+    actionBind (editListAction address _) fun () => actionPure _
+  exact ⟨fun state bindings => (edit state.heap).1 state bindings, fun state => (edit state.heap).2 state⟩
+
+private theorem indexListAtAction (address : Address) (needle : Value) (start stop : Option Value) :
+    FrameAction (Builtins.indexListAt address needle start stop) :=
+  ⟨fun state bindings => (actionExcept (Builtins.listIndexQuery state.heap address needle start stop)).1 state bindings,
+    fun state => (actionExcept (Builtins.listIndexQuery state.heap address needle start stop)).2 state⟩
+
 private theorem builtinAction (id : Builtin) (actual : Actual) :
     FrameAction (Builtins.invoke id actual) := by
   have truthAction (value : Value) : FrameAction (Iteration.truth value) := by
@@ -248,6 +260,11 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | dictPop => cases tail <;> first | exact popAtAction _ _ (some second) | exact actionThrow _
         | dictSetDefault => cases tail <;> first | exact setDefaultAtAction _ _ _ | exact actionThrow _
         | listInsert => cases tail <;> first | exact insertListAtAction _ _ _ | exact actionThrow _
+        | listIndex =>
+          rcases tail with _ | ⟨last, _ | _⟩
+          · exact indexListAtAction _ _ (some second) none
+          · exact indexListAtAction _ _ (some second) (some last)
+          · exact actionThrow _
         | _ => first | exact actionThrow _ | exact actionExcept _
       | nil =>
         cases id with
@@ -266,6 +283,8 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | listAppend => exact appendAction _ _
         | listExtend => exact extendAtAction _ _
         | listPop => exact popListAtAction _ (some value)
+        | listRemove => exact removeListAtAction _ _
+        | listIndex => exact indexListAtAction _ _ none none
         | dictGet => exact getAtAction _ _ _
         | dictPop => exact popAtAction _ _ none
         | dictSetDefault => exact setDefaultAtAction _ _ _

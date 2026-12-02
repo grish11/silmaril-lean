@@ -39,6 +39,8 @@ import Silmaril.Languages.Starlark.Frontend.Module.ListPopChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.ListPopChecks
 import Silmaril.Languages.Starlark.Frontend.Module.ListInsertChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.ListInsertChecks
+import Silmaril.Languages.Starlark.Frontend.Module.ListSearchChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.ListSearchChecks
 import Silmaril.Languages.Starlark.Frontend.Module.DictionaryMethodChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.DictionaryMethodChecks
 import Silmaril.Languages.Starlark.Frontend.Module.DictionarySnapshotChecks
@@ -77,6 +79,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     MethodControl appendControls extendClearControls FrozenMethodControl frozenExtendClearControls dictionaryClearSource
     listPopControls frozenListPopControls listPopSimpleSource
     listInsertControls frozenListInsertControls
+    listSearchControls frozenListRemoveControls frozenListIndexProducer frozenListIndexSource rangeListIndexSource
     appendProducerLabel appendProducer appendFrozenConsumer appendIdentitySource appendKeySource
     DictMethodControl FrozenDictControl dictionaryMethodControls frozenDictControls
     dictionaryMethodProducerLabel dictionaryDeepGetSource dictMutationVerb
@@ -556,6 +559,13 @@ public def main (args : List String) : IO Unit := do
     methodGoOnly "go-bound-append-fresh-identity" appendIdentitySource 0,
     methodGoOnly "go-bound-append-fresh-keys" appendKeySource 33,
     methodGoOnly "go-bound-dictionary-clear" dictionaryClearSource 0]
+  let listSearches := listSearchControls.toArray.map methodFixture ++
+    frozenListRemoveControls.toArray.map frozenMethodFixture ++ #[
+      methodGoOnly "go-list-index-range-equality" rangeListIndexSource 0,
+      Json.mkObj [("name", toJson "list-index-frozen-read"), ("source", toJson frozenListIndexSource),
+        ("accepts", toJson true), ("loader", loaderObservation "publication" "1" "" ""
+          [(appendProducerLabel, frozenListIndexProducer)] [appendProducerLabel]
+          [("published", toJson [appendProducerLabel])])]]
   let dictionaries := dictionaryMethodControls.toArray.map dictMethodFixture ++
     frozenDictControls.toArray.map frozenDictFixture ++ #[deepDictGetFixture]
   let snapshots := snapshotControls.toArray.map dictMethodFixture ++
@@ -579,7 +589,7 @@ public def main (args : List String) : IO Unit := do
           ("want", toJson "comparison exceeded maximum recursion depth")])]]
   let updates := dictUpdateControls.toArray.map dictUpdateFixture ++ frozenDictUpdateControls.toArray.map frozenDictFixture
   IO.FS.writeFile output
-    (Json.arr (entries ++ modules ++ loaders ++ moduleSyntax ++ methods ++ dictionaries ++ snapshots ++ mutations ++
+    (Json.arr (entries ++ modules ++ loaders ++ moduleSyntax ++ methods ++ listSearches ++ dictionaries ++ snapshots ++ mutations ++
       popItems ++ updates ++
       (headerControls ++ collectorHeaderControls ++ defaultCallHeaderControls ++ kwargsHeaderControls).toArray.map headerFixture ++
       #[branchSpans, listSpans, tupleSpans, headerSpans, requiredOnlySpans, collectorSpans, defaultSpans,
