@@ -14,7 +14,7 @@ open Silmaril.Languages.Starlark.Lists.GoDictionary.TextHash (Seed)
 open Silmaril.Languages.Starlark.Lists.GoDictionary
 open Silmaril.Languages.Starlark.Lists.GoDictionary.Evaluator.Source
 
-private theorem assign_refines (program : Functions.Program) (host : Modules.Catalog) (seed : Seed) (name : String)
+theorem assign_refines (program : Functions.Program) (host : Modules.Catalog) (seed : Seed) (name : String)
     (expression : Functions.Lowering.Expr) (state : State) (out : Modules.Result Unit)
     (observed : (assign program seed name expression state).toCanonical = some out) :
     Modules.runCommand program host (.exec (.assignExpr name expression)) state = out := by
@@ -42,7 +42,7 @@ private theorem assign_refines (program : Functions.Program) (host : Modules.Cat
       rw [agrees]
       simpa only [assign, checked, Result.toCanonical, Option.some.injEq, Modules.afterCode, Outcome.resume] using observed
 
-private theorem assignIndex_refines (program : Functions.Program) (host : Modules.Catalog) (seed : Seed)
+theorem assignIndex_refines (program : Functions.Program) (host : Modules.Catalog) (seed : Seed)
     (receiver subscript rhs : Functions.Lowering.Expr) (state : State) (out : Modules.Result Unit)
     (observed : (assignIndex program seed receiver subscript rhs state).toCanonical = some out) :
     Modules.runCommand program host (.exec (.setIndexExpr receiver subscript rhs)) state = out := by
