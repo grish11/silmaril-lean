@@ -258,7 +258,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       match field.select definition with
       | some names => .ok names
       | none => .error (field.unavailable fn.code definition)
-  | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .tupleObject _
+  | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .functionTuple .. | .tupleObject _
   | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ => .error .nonFunction
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
   | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
@@ -301,7 +301,12 @@ def evalTupleContentsIn (globals : GlobalLookup) (heap : Heap) (frame : Frame la
 
 def evalTupleIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
     (items : List (TupleItem layout)) : Except Failure Value :=
-  (evalTupleContentsIn globals heap frame items).map .tuple
+  match items.mapM (TupleItem.evalIn globals heap frame) with
+  | .error error => .error error
+  | .ok values =>
+    match values.mapM Value.tupleElement? with
+    | some contents => .ok (.tuple contents)
+    | none => (Value.functionTuple? values).elim (.error .unsupportedTupleElement) .ok
 
 def evalArgumentTupleIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
     (items : List (TupleItem layout)) : Except Failure Value := do
@@ -909,15 +914,16 @@ def checkedSequenceIndex (kind : String) (index : Value) : Except Failure Int :=
     throw (sequenceIndexError "cannot fit 'int' into an index-sized integer")
   return position
 
-def sequenceMembers? (heap : Heap) : Value → Option (String × List ListMember)
-  | .flatList object => (heap.listMembers? object).map ("list", ·)
-  | value => (heap.flatTupleContents? value).map fun items => ("tuple", items.map ListMember.atom)
+def sequenceValues? (heap : Heap) : Value → Option (String × List Value)
+  | .flatList object => (heap.listMembers? object).map fun items => ("list", items.map ListMember.value)
+  | .functionTuple first rest => some ("tuple", (first :: rest).map Value.function)
+  | value => (heap.flatTupleContents? value).map fun items => ("tuple", items.map Value.ofTupleElement)
 
 /-- Exact list or tuple unpacking checks arity before any name is stored.
 Fail with the stock diagnostic for supported non-iterable primitives. -/
 def prepareSequenceUnpack (heap : Heap) (expected : Nat) (source : Value) :
-    Except Failure (List ListMember) := do
-  let some (_, members) := sequenceMembers? heap source
+    Except Failure (List Value) := do
+  let some (_, members) := sequenceValues? heap source
     | match nonIterableSetOperandName? source with
       | some name => throw (.defined (Class.typeError s!"cannot unpack non-iterable {name} object"))
       | none => throw .unsupportedPreparedCall
@@ -963,16 +969,16 @@ def compareStockFlatEquality (heap : Heap) (left right : Value) : Except Failure
       return first.equal second
 
 def checkedOperandTruth (heap : Heap) (value : Value) : Except Failure Bool :=
-  match sequenceMembers? heap value with
+  match sequenceValues? heap value with
   | some (_, members) => .ok (!members.isEmpty)
   | none => value.checkedStockTruth heap
 
 def readSequenceIndex (heap : Heap) (receiver index : Value) : Except Failure Value := do
-  let some (kind, values) := sequenceMembers? heap receiver | throw .unsupportedPreparedCall
+  let some (kind, values) := sequenceValues? heap receiver | throw .unsupportedPreparedCall
   let position ← checkedSequenceIndex kind index
   let some value := Core.Module.sequenceItem? values position
     | throw (sequenceIndexError s!"{kind} index out of range")
-  return value.value
+  return value
 
 /-- Checked subscription uses the live exact dictionary payload, or the
 existing signed sequence index. Both operands have already been evaluated. -/
@@ -1699,6 +1705,8 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
       Rejects table arguments heap (.exceptionTypeTuple classes) (.call (.defined .notCallable))
   | nonCallableTuple (items : List Core.Module.TupleDispatch.Element) :
       Rejects table arguments heap (.tuple items) (.call (.defined .notCallable))
+  | nonCallableFunctionTuple (first : Function) (rest : List Function) :
+      Rejects table arguments heap (.functionTuple first rest) (.call (.defined .notCallable))
   | nonCallableTupleObject (object : Core.Module.TupleDispatch.Object) :
       Rejects table arguments heap (.tupleObject object) (.call (.defined .notCallable))
   | nonCallableDictionary (object : Core.Module.Dictionary.Object) :
