@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Rust.Syntax.AssociatedItem.Defs
 public import Silmaril.Languages.Rust.Grammar.Attribute
 public import Silmaril.Languages.Rust.Grammar.Defs
+public import Silmaril.Languages.Rust.Grammar.MacroInvocation.Defs
 public import Silmaril.Languages.Rust.Grammar.Visibility.Defs
 public import Silmaril.Languages.Rust.Token.Defs
 
@@ -24,6 +25,14 @@ public inductive AssociatedTypePrefix
       AssociatedTypePrefix ident ty keyword .traitImpl input
         ⟨⟨keyword.startByte, semi.endByte⟩, keyword, name, .definition eq value semi⟩ rest
 
+/-- Item-position terminator: braces leave the suffix untouched, whereas
+parentheses and brackets own one following semicolon. -/
+public inductive AssociatedMacroEnd : Delimiter → List TokenTree → Option Span → List TokenTree → Prop where
+  | brace {rest : List TokenTree} : AssociatedMacroEnd .brace rest none rest
+  | semi {delimiter : Delimiter} {span : Span} {spacing : Spacing} {rest : List TokenTree}
+      (notBrace : delimiter ≠ .brace) :
+      AssociatedMacroEnd delimiter (.leaf span (.punct ';' spacing) :: rest) (some span) rest
+
 /-- An ordered member after the body sequence has gathered its outer attributes. -/
 public inductive AssociatedMemberPrefix
     (visibility : List TokenTree → Option Visibility → List TokenTree → Prop)
@@ -36,11 +45,17 @@ public inductive AssociatedMemberPrefix
       (decoration : visibility input none (.leaf keyword (.word "type") :: suffix))
       (member : AssociatedTypePrefix ident ty keyword mode suffix value rest) :
       AssociatedMemberPrefix visibility ident ty fn mode attrs input ⟨⟨attrs, none⟩, .typeItem value⟩ rest
-  | function {input head rest : List TokenTree} {vis : Option Visibility} {value : AssociatedFn}
-      (decoration : visibility input vis head)
-      (other : ∀ keyword tail, head ≠ .leaf keyword (.word "type") :: tail)
-      (member : fn head value rest) :
+  | function {input tail rest : List TokenTree} {vis : Option Visibility} {value : AssociatedFn} {keyword : Span}
+      (decoration : visibility input vis (.leaf keyword (.word "fn") :: tail))
+      (member : fn (.leaf keyword (.word "fn") :: tail) value rest) :
       AssociatedMemberPrefix visibility ident ty fn mode attrs input ⟨⟨attrs, vis⟩, .function value⟩ rest
+  | macroItem {input head afterGroup rest : List TokenTree} {value : MacroInvocation} {semi : Option Span}
+      (decoration : visibility input none head)
+      (notType : ∀ keyword tail, head ≠ .leaf keyword (.word "type") :: tail)
+      (notFn : ∀ keyword tail, head ≠ .leaf keyword (.word "fn") :: tail)
+      (invocation : BareMacroInvocationPrefix head value afterGroup)
+      (ending : AssociatedMacroEnd value.payload.delimiter afterGroup semi rest) :
+      AssociatedMemberPrefix visibility ident ty fn mode attrs input ⟨⟨attrs, none⟩, .macroItem ⟨value, semi⟩⟩ rest
 
 /-- Attribute placement and forward-ordered members. `leading` permits inner
 attributes before any member; `pending` contains that member's outer attrs. -/

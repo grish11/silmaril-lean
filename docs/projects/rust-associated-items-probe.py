@@ -1,4 +1,4 @@
-"""Probe the #6113 Rust phase and public syntax boundaries for associated types."""
+"""Probe #6113 Rust phase and public syntax boundaries for ordered associated items."""
 
 import os
 from pathlib import Path
@@ -22,6 +22,19 @@ CASES = [
     ("missing rhs", "struct S; impl T for S { type A = ; }", "000", None),
     ("stable bound outside scope", "trait T { type A: Copy; }", "111", None),
     ("stable GAT outside scope", "trait T { type A<X>; } struct S; impl T for S { type A<X> = X; }", "111", None),
+    ("all delimiters in trait", "macro_rules! m { () => {} } "
+        "trait T { m!(); fn f(); type A; m![]; m!{} }", "111", None),
+    ("invocations in trait impl", "macro_rules! m { () => {} } trait T { fn f(); type A; } "
+        "struct S; impl T for S { fn f() {} m![]; type A = u8; m!{} }", "111", None),
+    ("invocations in inherent impl", "macro_rules! m { () => {} } struct S; "
+        "impl S { m!{} fn f() {} m!(); m![]; }", "111", None),
+    ("missing paren semicolon", "trait T { m!() }", "000", "must be delimited with braces"),
+    ("missing bracket semicolon", "struct S; impl S { m![] }", "000", "must be delimited with braces"),
+    ("extra brace semicolon", "struct S; impl S { m!{}; }", "000", "non-item in item list"),
+    ("definition in trait", "trait T { macro_rules! m { () => {} } }", "000", "macro definition is not supported"),
+    ("committed fn head", "trait T { fn!{} }", "000", "expected identifier"),
+    ("committed type head", "trait T { type!{} }", "000", "expected identifier"),
+    ("unresolved macro is syntax", "trait T { m!{} }", "100", "cannot find macro"),
 ]
 
 
@@ -68,11 +81,39 @@ pub fn check(input: TokenStream) -> TokenStream {
     assert!(syn::parse_str::<syn::TraitItemType>("type A").is_err());
     TokenStream::new()
 }
+
+#[proc_macro]
+pub fn check_macros(input: TokenStream) -> TokenStream {
+    let raw: Vec<_> = input.clone().into_iter().collect();
+    let TokenTree::Group(body) = raw.last().unwrap() else { panic!() };
+    let ts: Vec<_> = body.stream().into_iter().collect();
+    for (index, delim, open, close) in [(2, Delimiter::Parenthesis, "(", ")"),
+            (6, Delimiter::Bracket, "[", "]"), (10, Delimiter::Brace, "{", "}")] {
+        let TokenTree::Group(g) = &ts[index] else { panic!() };
+        assert_eq!(g.delimiter(), delim);
+        assert_eq!(g.span_open().source_text().as_deref(), Some(open));
+        assert_eq!(g.span_close().source_text().as_deref(), Some(close));
+        if delim != Delimiter::Brace {
+            assert_eq!(ts[index + 1].span().source_text().as_deref(), Some(";"));
+        }
+    }
+    let tr: syn::ItemTrait = syn::parse(input).unwrap();
+    let [syn::TraitItem::Macro(p), syn::TraitItem::Macro(b), syn::TraitItem::Macro(c),
+        syn::TraitItem::Type(_), syn::TraitItem::Fn(_)] = tr.items.as_slice() else { panic!() };
+    assert!(matches!(p.mac.delimiter, syn::MacroDelimiter::Paren(_)) && p.semi_token.is_some());
+    assert!(matches!(b.mac.delimiter, syn::MacroDelimiter::Bracket(_)) && b.semi_token.is_some());
+    assert!(matches!(c.mac.delimiter, syn::MacroDelimiter::Brace(_)) && c.semi_token.is_none());
+    let im = syn::parse_str::<syn::ItemImpl>("impl S { m![]; m!{} fn f() {} }").unwrap();
+    assert!(matches!(im.items.as_slice(), [syn::ImplItem::Macro(_), syn::ImplItem::Macro(_), syn::ImplItem::Fn(_)]));
+    assert!(syn::parse_str::<syn::ItemTrait>("trait T { m!() }").is_err());
+    TokenStream::new()
+}
 ''')
     (root / "tests/check.rs").write_text('''associated_probe::check!(
         {trait T { fn f(); type A; fn g() {} }}
         {impl T for S { fn f() {} type A = u8; fn g() {} }}
     );
+    associated_probe::check_macros!(trait T { m!(a); m![b]; m!{c} type A; fn f(); });
 ''')
     result = subprocess.run(["cargo", "+1.85.0", "test", "--offline"], text=True, capture_output=True,
         env=env, cwd=root)
