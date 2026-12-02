@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Rust.Grammar.Visibility.Defs
 public import Silmaril.Languages.Rust.Syntax.Items
+public import Silmaril.Languages.Rust.Syntax.AssociatedItem.Defs
 import Silmaril.Languages.Rust.Grammar.Defs
 import Silmaril.Languages.Rust.Grammar.ExternBlock
 import Silmaril.Languages.Rust.Grammar.Generics
@@ -297,15 +298,73 @@ private def parseMacroRulesItem (eofByte : Nat) (visibility : Option Visibility)
   let span := ⟨keywordSpan.startByte, (semiSpan.getD closeSpan).endByte⟩
   return (⟨span, keywordSpan, bangSpan, name, ⟨delimiter, openSpan, closeSpan, children⟩, semiSpan⟩, rest)
 
-private def parseAssociatedBody (eofByte : Nat) (allowDeclaration : Bool) (trees : List TokenTree) :
-    Except Diagnostic (AssociatedBody × List TokenTree) := do
+private def parseAssociatedBodyWith {α β : Type} (eofByte : Nat)
+    (entry : Nat → List Attribute → List TokenTree → Except Diagnostic (α × List TokenTree))
+    (mkBody : Span → Span → List Attribute → List α → β) (trees : List TokenTree) :
+    Except Diagnostic (β × List TokenTree) := do
   let .group .brace openBrace closeBrace children :: rest := trees
     | throw (expectedItemSyntax eofByte trees "associated item braces")
-  let (attrs, functions) ← ItemSequence.parseAssociated closeBrace.startByte children fun outer trees => do
-    let (decoration, trees) ← decorate outer trees
-    let (fn, rest) ← parseAssociatedFnPrefix closeBrace.startByte allowDeclaration trees
-    return (⟨decoration, fn⟩, rest)
-  return (⟨openBrace, closeBrace, attrs, functions⟩, rest)
+  let (attrs, members) ← ItemSequence.parseAssociated closeBrace.startByte children (entry closeBrace.startByte)
+  return (mkBody openBrace closeBrace attrs members, rest)
+
+private def parseAssociatedBody (eofByte : Nat) (allowDeclaration : Bool) (trees : List TokenTree) :
+    Except Diagnostic (AssociatedBody × List TokenTree) :=
+  parseAssociatedBodyWith eofByte (fun eof outer input => do
+    let (decoration, input) ← decorate outer input
+    let (fn, rest) ← parseAssociatedFnPrefix eof allowDeclaration input
+    return (⟨decoration, fn⟩, rest)) AssociatedBody.mk trees
+
+private def parseAssociatedType (mode : AssociatedItemMode) (eofByte : Nat) (keyword : Span)
+    (trees : List TokenTree) : Except Diagnostic (AssociatedTypeItem × List TokenTree) := do
+  let (name, rest) ← parseIdentPrefix eofByte trees
+  match mode with
+  | .traitDecl =>
+    let .leaf semi (.punct ';' _) :: suffix := rest
+      | throw (expectedItemSyntax eofByte rest ";")
+    return (⟨⟨keyword.startByte, semi.endByte⟩, keyword, name, .required semi⟩, suffix)
+  | .traitImpl =>
+    let .leaf eq (.punct '=' _) :: afterEq := rest
+      | throw (expectedItemSyntax eofByte rest "=")
+    let (ty, rest) ← parseTyPrefix eofByte afterEq
+    let .leaf semi (.punct ';' _) :: suffix := rest
+      | throw (expectedItemSyntax eofByte rest ";")
+    return (⟨⟨keyword.startByte, semi.endByte⟩, keyword, name, .definition eq ty semi⟩, suffix)
+
+/-- Parse one ordered member with outer attributes already collected by the
+body sequence. Only the exact unraw `type` head selects the new production. -/
+public def parseAssociatedMemberPrefix (mode : AssociatedItemMode) (eofByte : Nat)
+    (outer : List Attribute) (trees : List TokenTree) :
+    Except Diagnostic (Decorated AssociatedItem × List TokenTree) := do
+  let (decoration, input) ← decorate outer trees
+  match input with
+  | .leaf keyword (.word "type") :: rest =>
+    rejectItemVisibility decoration.visibility "associated types"
+    let (item, suffix) ← parseAssociatedType mode eofByte keyword rest
+    return (⟨decoration, .typeItem item⟩, suffix)
+  | _ =>
+    let (fn, rest) ← parseAssociatedFnPrefix eofByte (mode == .traitDecl) input
+    return (⟨decoration, .function fn⟩, rest)
+
+/-- Parse a physical associated brace group in the chosen context. The child
+EOF is the start of the closing brace; siblings after the group are untouched. -/
+public def parseOrderedAssociatedBodyPrefix (mode : AssociatedItemMode) (eofByte : Nat)
+    (trees : List TokenTree) : Except Diagnostic (OrderedAssociatedBody × List TokenTree) :=
+  parseAssociatedBodyWith eofByte (parseAssociatedMemberPrefix mode) OrderedAssociatedBody.mk trees
+
+private abbrev AssociatedBodyParser (α : Type) :=
+  Option AssociatedItemMode → Nat → List TokenTree → Except Diagnostic ((AssociatedBody × α) × List TokenTree)
+
+private def legacyAssociatedBody : AssociatedBodyParser Unit := fun mode eofByte trees => do
+  let (body, rest) ← parseAssociatedBody eofByte (mode == some .traitDecl) trees
+  return ((body, ()), rest)
+
+private def orderedAssociatedBody : AssociatedBodyParser (List (Decorated AssociatedItem)) :=
+  fun mode eofByte trees => do
+    let some mode := mode
+      | throw ⟨.parse, .unsupported, trees.head?.elim ⟨eofByte, eofByte⟩ TokenTree.span, none,
+          "ordered associated items require a trait or trait impl"⟩
+    let (body, rest) ← parseOrderedAssociatedBodyPrefix mode eofByte trees
+    return ((body.functionsOnly, body.members), rest)
 
 private def hasImplPathArguments : Ty → Bool
   -- The single-segment AST stores the full path span even for empty angles.
@@ -343,8 +402,9 @@ private def expectedImplTraitPath (span : Span) : Diagnostic :=
 private def rejectQualifiedImplPath (span : Span) : Diagnostic :=
   ⟨.parse, .unsupported, span, none, "qualified self types are outside this impl fragment"⟩
 
-private def parseImpl (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTree) :
-    Except Diagnostic (Item × List TokenTree) := do
+private def parseImplWith {α : Type} (parseBody : AssociatedBodyParser α)
+    (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTree) :
+    Except Diagnostic ((Item × α) × List TokenTree) := do
   -- Preserve the rejection of an initial qualification, including the ambiguous `<T>::Assoc`.
   if let .leaf _ (.punct '<' _) :: _ := trees then
     if let .ok (path, rest) := parseQualifiedPathPrefix .ty eofByte trees then
@@ -376,35 +436,48 @@ private def parseImpl (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTr
     if let some traitRef := traitRef then
       requirePlainImplPath traitRef.path
     requirePlainImplPath selfTy
-  let (body, rest) ← parseAssociatedBody eofByte false rest
+  let ((body, extra), rest) ← parseBody (traitRef.map fun _ => .traitImpl) eofByte rest
   let span : Span := ⟨keywordSpan.startByte, body.closeBrace.endByte⟩
   if hasClauses then
     let selfTy := implPathSpelling selfTy selfStart
     if let some traitRef := traitRef then
       let traitPath := implPathSpelling traitRef.path firstStart
-      return (.genericTraitImplItem
-        ⟨span, keywordSpan, generics, traitPath, traitRef.forSpan, selfTy, whereClause, body⟩, rest)
-    return (.genericImplItem ⟨span, keywordSpan, generics, selfTy, whereClause, body⟩, rest)
+      return ((.genericTraitImplItem
+        ⟨span, keywordSpan, generics, traitPath, traitRef.forSpan, selfTy, whereClause, body⟩, extra), rest)
+    return ((.genericImplItem ⟨span, keywordSpan, generics, selfTy, whereClause, body⟩, extra), rest)
   if hasPathArguments then
     let selfTy ← parseParameterizedImplPath eofByte selfTy selfStart
     let traitRef ← traitRef.mapM fun traitRef => do
       let path ← parseParameterizedImplPath eofByte traitRef.path firstStart
       pure (⟨path, traitRef.forSpan⟩ : ParameterizedImplTrait)
-    return (.parameterizedImplItem ⟨span, keywordSpan, traitRef, selfTy, body⟩, rest)
-  return (.implItem ⟨span, keywordSpan, traitRef, selfTy, body⟩, rest)
+    return ((.parameterizedImplItem ⟨span, keywordSpan, traitRef, selfTy, body⟩, extra), rest)
+  return ((.implItem ⟨span, keywordSpan, traitRef, selfTy, body⟩, extra), rest)
 
-private def parseTrait (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTree) :
-    Except Diagnostic (Item × List TokenTree) := do
+private def parseTraitWith {α : Type} (parseBody : AssociatedBodyParser α)
+    (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTree) :
+    Except Diagnostic ((Item × α) × List TokenTree) := do
   let (name, rest) ← parseIdentPrefix eofByte trees
   let (generics, rest) ← parseGenericParamsPrefix eofByte rest
   let (whereClause, rest) ← parseWhereClausePrefix eofByte rest
-  let (body, rest) ← parseAssociatedBody eofByte true rest
+  let ((body, extra), rest) ← parseBody (some .traitDecl) eofByte rest
   let span : Span := ⟨keywordSpan.startByte, body.closeBrace.endByte⟩
   let item := if generics.isSome || whereClause.isSome then
     Item.genericTraitItem ⟨span, keywordSpan, name, generics, whereClause, body⟩
   else
     Item.traitItem ⟨span, keywordSpan, name, body⟩
-  return (item, rest)
+  return ((item, extra), rest)
+
+/-- Opt in to ordered associated members on the supported trait and trait-impl
+heads. All general item, file and module entries remain function-only. -/
+public def parseOrderedAssociatedItemPrefix (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (Decorated OrderedAssociatedItem × List TokenTree) := do
+  let (decoration, input) ← parseItemDecorationPrefix eofByte trees
+  let ((item, members), rest) ←
+    match input with
+    | .leaf keyword (.word "trait") :: tail => parseTraitWith orderedAssociatedBody eofByte keyword tail
+    | .leaf keyword (.word "impl") :: tail => parseImplWith orderedAssociatedBody eofByte keyword tail
+    | _ => throw (expectedItemSyntax eofByte input "trait or trait impl")
+  return (⟨decoration, ⟨item, members⟩⟩, rest)
 
 private def parseItemBody (eofByte : Nat)
     (parseContents : Nat → List TokenTree → Except Diagnostic (List Attribute × List (Decorated Item)))
@@ -422,9 +495,9 @@ private def parseItemBody (eofByte : Nat)
   | .leaf span (.word "mod") :: rest =>
     (parseModule eofByte parseContents span rest).map fun (item, rest) => (.modItem item, rest)
   | .leaf span (.word "impl") :: rest =>
-    parseImpl eofByte span rest
+    (parseImplWith legacyAssociatedBody eofByte span rest).map fun ((item, ()), suffix) => (item, suffix)
   | .leaf span (.word "trait") :: rest =>
-    parseTrait eofByte span rest
+    (parseTraitWith legacyAssociatedBody eofByte span rest).map fun ((item, ()), suffix) => (item, suffix)
   | .leaf span (.word "unsafe") :: .leaf _ (.word "mod") :: _ =>
     .error ⟨.parse, .unsupported, span, none, "unsafe modules are outside this fragment"⟩
   -- The exact header also introduces function definitions. Distinguish those

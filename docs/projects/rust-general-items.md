@@ -120,8 +120,11 @@ retain their existing contracts.
   the declaration semicolon. Trait declarations admit both forms. Impl
   functions require blocks in this fragment, although rustc 1.85 parses a
   semicolon there before rejecting the missing body during validation. The
-  fragment excludes receivers, associated constants, associated types,
-  associated macro invocations, qualifiers such as `const fn` and `unsafe fn`,
+  default file and item parsers exclude receivers, associated constants,
+  associated types and macro invocations. A separate
+  [opt-in ordered prefix](rust-associated-items.md) admits the bounded
+  associated-type forms without changing the file grammar. Both fragments
+  exclude qualifiers such as `const fn` and `unsafe fn`,
   associated-function generic parameters and `where` clauses, and unsafe and
   negative impls. Supertrait colon bounds, unsafe and auto traits, and trait
   aliases are outside the trait header fragment.
