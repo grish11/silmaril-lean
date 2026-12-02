@@ -261,13 +261,88 @@ private def nestedLayout : Bool := Id.run do
 
 #guard nestedLayout
 
+private def placedArithmetic := setup ++
+  "out=(+([mark(1,x) for x in [5]])[0] - (-([mark(2,x) for x in [3]])[0])\n" ++
+  "     + (~([mark(3,x) for x in [2]])[0]))"
+
+private def placedMembership := setup ++
+  "out=7 if (not (1 in [mark(1,x) for x in [2]]) and\n" ++
+  "  (False and [mark(9,x) for x in [8]] or True)) else 0"
+
+private def reachedComparison := setup ++
+  "shared=[1]\ndef update(v):\n  shared[0]=v\n  return v\n" ++
+  "out=7 if ([mark(1,shared) for z in [0]])[0]==[mark(2,update(2)) for z in [0]] else 0"
+
+private def arithmeticFailure := setup ++
+  "out=([mark(1,x) for x in [5]])[0] // ([mark(2,x) for x in [0]])[0]\nmarker=mark(9,99)"
+
+private def operatorOperandFailure := setup ++
+  "out=([len(mark(1,9)) for x in [0]])[0] < ([mark(2,x) for x in [8]])[0]\nmarker=mark(9,99)"
+
+private def spreadSetup := setup ++ "def pick(a,b=0,c=0):\n  return a+10*b+100*c\n"
+
+private def placedSpreads := spreadSetup ++
+  "out=[mark(1,pick)][0](mark(2,1), *[mark(3,x) for x in [2]],\n" ++
+  "  **{mark(4,'c'):mark(5,x) for x in [3]})"
+
+private def spreadOperandFailure := spreadSetup ++
+  "out=pick(*[mark(1,x) for x in [7]], **{mark(2,'c'):len(mark(3,9)) for x in [0]})\n" ++
+  "marker=mark(9,99)"
+
+private def spreadExpansionFailure := spreadSetup ++
+  "out=pick(*[mark(1,x) for x in [7]][0], **[mark(2,x) for x in [8]][0])\nmarker=mark(9,99)"
+
+private def namedAndStar := spreadSetup ++
+  "out=pick(b=[mark(1,x) for x in [7]][0], *[mark(2,x) for x in [8]])"
+
+private def placedControl := setup ++
+  "def run(xs):\n  total=0\n  if [mark(1,x) for x in xs]:\n    total=10\n  else:\n    total=99\n" ++
+  "  for x in [mark(2,k) for k in xs]:\n    if not [mark(3,y) for y in [x] if y%2]:\n      continue\n" ++
+  "    total+=x\n    if x>2:\n      break\n  return total\nout=run([2,3,5])"
+
+private def controlOperandFailure := setup ++
+  "def run():\n  for x in [len(mark(1,9)) for x in [1]]:\n    mark(2,x)\n  return 0\n" ++
+  "out=run()\nmarker=mark(9,99)"
+
+/-- Pinned Go observations for placed operators, spreads and suite control. -/
+public def placedOperandControls : List (String × String × String × String × String) := [
+  ("comprehension-placed-arithmetic", placedArithmetic, "publication", "5", historyText [1,2,3]),
+  ("comprehension-placed-membership-short-circuit", placedMembership, "publication", "7", historyText [1]),
+  ("comprehension-placed-reached-comparison", reachedComparison, "publication", "7", historyText [1,2]),
+  ("comprehension-placed-arithmetic-error", arithmeticFailure, "runtime", "floored division by zero", historyText [1,2]),
+  ("comprehension-placed-operator-operand-error", operatorOperandFailure, "runtime", lenErrorMessage, historyText [1]),
+  ("comprehension-placed-spreads", placedSpreads, "publication", "321", historyText [1,2,3,4,5]),
+  ("comprehension-placed-spread-operand-error", spreadOperandFailure, "runtime", lenErrorMessage, historyText [1,2,3]),
+  ("comprehension-placed-spread-expansion-error", spreadExpansionFailure, "runtime",
+    "argument after ** must be a mapping", historyText [1,2]),
+  ("comprehension-placed-named-before-star", namedAndStar, "publication", "78", historyText [1,2]),
+  ("comprehension-placed-control", placedControl, "publication", "13", historyText [1,1,1,2,2,2,3]),
+  ("comprehension-placed-control-operand-error", controlOperandFailure, "runtime", lenErrorMessage, historyText [1])]
+
+#guard published placedArithmetic 5 [1,2,3]
+#guard published placedMembership 7 [1]
+#guard published reachedComparison 7 [1,2]
+#guard published placedSpreads 321 [1,2,3,4,5]
+#guard published namedAndStar 78 [1,2]
+#guard published placedControl 13 [1,1,1,2,2,2,3]
+
+#guard (failureState arithmeticFailure [1,2]
+  (fun | .scalarOperation (.zeroDivisor .floorDiv) => true | _ => false)).any fun state =>
+  (lists state).drop 1 == [[int 5], [int 5], [int 0], [int 0]]
+#guard (failureState operatorOperandFailure [1] lenError).any fun state =>
+  (lists state).drop 1 == [[], [int 0]]
+#guard (failureState spreadOperandFailure [1,2,3] lenError).isSome
+#guard (failureState spreadExpansionFailure [1,2]
+  (fun | .invalidStarStar => true | _ => false)).isSome
+#guard (failureState controlOperandFailure [1] lenError).isSome
+
 /-- Syntax acceptance or a checked profile rejection, with the pinned Go parse decision. -/
 public def comprehensionSyntax : List (String × String × DiagnosticKind × Bool) := [
   ("comprehension-missing-in", "out=[x for x [2]]", .unsupported .subscript, false),
   ("comprehension-bare-tuple-iterable", "out=[x for x in 1,2]", .expected "']', 'for' or 'if'", false),
   ("comprehension-trailing-comma", "out={x:x for x in [2],}", .expected "'}', 'for' or 'if'", false),
-  ("comprehension-nested-spread", "out=f(*[x for x in [2]])", .unsupported .comprehensionPosition, true),
-  ("comprehension-nested-arithmetic", "out=1+len([x for x in [2]])", .unsupported .comprehensionPosition, true),
+  ("comprehension-statement-without-destination", "len([x for x in [2]])", .unsupported .comprehensionPosition, true),
+  ("comprehension-parameter-default", "def f(x=[y for y in [1]]):\n  return x", .unsupported .collection, true),
   ("comprehension-root-subscript-store", "d=[None]\nd[0]=[x for x in [2]]",
     .unsupported .comprehensionPosition, true)]
 

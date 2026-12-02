@@ -487,7 +487,7 @@ retains writes reached during binding and restores the iterable's guard
 stack on every exit, including failed unpacking before the suite. -/
 theorem forIn_agrees (span : Span) (target : TargetPattern) (iterable : CallOperand)
     (body : List (LocatedStmt FunctionStmt)) (operand : LoweredOperand) (suite : List LoweredBody)
-    (operandLowered : lowerOperand iterable = .ok operand)
+    (operandLowered : lowerPlacement iterable = .ok (.inl operand.expression, operand.applications))
     (suiteLowered : body.mapM (fun stmt => lowerBodyStmt stmt.span stmt.stmt) = .ok suite)
     (block : Modules.Resolve.BlockContext) (initial final : Functions.Program)
     (resolved : Functions.Lowering.Expr) (reads : List Binding) (compiled : Modules.Resolve.ResolvedBody)

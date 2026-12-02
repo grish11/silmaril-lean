@@ -56,7 +56,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     conditionalCallControls branchCallControls branchSyntaxControls branchSpanSource branchTestSpans
     listDisplayControls listSyntaxControls listSpanSource listDisplaySpans
     dictionaryDisplayControls dictionaryDisplaySyntax
-    comprehensionControls recursiveComprehensionControls comprehensionSyntax
+    comprehensionControls recursiveComprehensionControls placedOperandControls comprehensionSyntax
     tupleDisplayControls tupleSyntaxControls tupleSpanSource tupleDisplaySpans forControls forSyntaxControls
     patternAssignmentControls patternAssignmentSyntax globalPatternControls globalPatternSyntax
     PatternLoadControl patternProducerLabel patternProducer patternLoadControls patternLoadCollision
@@ -354,7 +354,7 @@ public def main (args : List String) : IO Unit := do
   let modules := modules.push patternLoadCollisionFixture ++ stores.toArray.map simpleStoreFixture ++
     profileFixtures ++ sliceTargets
   let modules := modules ++ (dictionaryDisplayControls ++ comprehensionControls ++
-      recursiveComprehensionControls).toArray.map
+      recursiveComprehensionControls ++ placedOperandControls).toArray.map
       fun (name, source, phase, want, events) =>
     Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson true),
       ("module", Json.mkObj

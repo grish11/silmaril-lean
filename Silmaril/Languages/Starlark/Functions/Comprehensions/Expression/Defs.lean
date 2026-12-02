@@ -34,6 +34,9 @@ inductive Expression where
       (keywords : List (String × Expression)) (star starStar : Option Expression)
   | branch (test yes no : Expression)
   | logical (op : LogicalOp) (left right : Expression)
+  | scalarOp (op : Lists.ScalarOp) (operands : List Expression)
+  | compare (op : Lists.ComparisonOp) (left right : Expression)
+  | negate (operand : Expression)
 
 theorem sliceOperandSize {receiver start stop stride operand : Expression}
     (member : operand ∈ [receiver, start, stop, stride]) :
@@ -94,10 +97,20 @@ def compileDictDisplay (target : Binding) (entries : List ((Binding → Body) ×
   .assignScoped target [] (.seq (.assignExpr expressionSlot (.atom (.dict .noEntries)))
     (entries.foldr (fun (key, value) rest => stageDisplayEntry key value rest) (returnSaved expressionSlot)))
 
-/-- Select the existing indexing primitive only after the receiver and index have run. -/
+/-- Apply a two-operand primitive after evaluating both operands in the same scope. -/
+def compilePair (target : Binding) (operation : Lists.Expr → Lists.Expr → Lists.Expr)
+    (left right : Binding → Body) : Body :=
+  .assignScoped target [] (.seq (left (argumentSlot 0)) (.seq (right (argumentSlot 1))
+    (.returnExpr (.atom (operation (readSaved (argumentSlot 0)) (readSaved (argumentSlot 1)))))))
+
 def compileIndex (target : Binding) (receiver subscript : Binding → Body) : Body :=
-  .assignScoped target [] (.seq (receiver (argumentSlot 0)) (.seq (subscript (argumentSlot 1))
-    (.returnExpr (.atom (.index (readSaved (argumentSlot 0)) (readSaved (argumentSlot 1)))))))
+  compilePair target .index receiver subscript
+
+/-- Negation uses the same truth test and intrinsic Booleans as the ordinary expression. -/
+def compileNegate (target : Binding) (operand : Binding → Body) : Body :=
+  .assignScoped target [] (.seq (operand expressionSlot)
+    (.branch (readSaved expressionSlot) (.returnExpr (.atom (.scalar (.bool false))))
+      (.returnExpr (.atom (.scalar (.bool true))))))
 
 /-- Only the final body operation expands arguments or prepares a call.
 Its operands read the saved values using the regular argument shape. -/
@@ -198,11 +211,24 @@ def Expression.compile (stages : ExpressionStages) (expr : Expression) (target :
       | .and => Body.branch (readSaved expressionSlot) takeRight keepLeft
       | .or => Body.branch (readSaved expressionSlot) keepLeft takeRight
     .assignScoped target [] (.seq (left.compile stages expressionSlot) next)
+  | .scalarOp op operands =>
+    compileSequence target (.scalarOp op ∘ operandList) (operands.attach.map fun operand =>
+      have := List.sizeOf_lt_of_mem operand.property
+      operand.val.compile stages)
+  | .compare op left right =>
+    compilePair target (.compare op) (left.compile stages) (right.compile stages)
+  | .negate operand =>
+    compileNegate target (operand.compile stages)
 termination_by sizeOf expr
-decreasing_by all_goals first | assumption | (simp_wf; omega)
+decreasing_by all_goals first | assumption | (simp_wf <;> omega)
 
 def Expression.body (expr : Expression) (target : Binding) : Body :=
   expr.compile directStages target
+
+/-- Stage a control operand once. Restore just its private binding so the
+selected suite keeps its local writes and propagates its original flow. -/
+def compileControl (operand : Binding → Body) (consume : Lists.Expr → Body) : Body :=
+  .withTemporaryBindings [expressionSlot] (.seq (operand expressionSlot) (consume (readSaved expressionSlot)))
 
 def Expression.lower (expr : Expression) (target : Binding) (start : Nat := 0) : Body :=
   expr.compile (loweredStages start) target

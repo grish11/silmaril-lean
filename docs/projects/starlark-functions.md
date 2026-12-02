@@ -323,10 +323,20 @@ scratch-slot assumptions. The normalized source correspondence shares its
 elaborator. The UTF-8 frontend now lowers recursively into the same
 grammar for name assignments and function returns. Ordinary subtrees
 retain their native lowering. Grouped and nested comprehensions, displays,
-reads, conditional and short-circuit operands, and calls with positional
-or explicit keyword arguments use placement where needed.
+reads, operators, conditional and short-circuit operands, and calls with
+positional, named and spread arguments use placement where needed.
 [UTF-8 profile](starlark-frontend.md#list-and-dictionary-comprehensions)
 [Theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [Lean fixtures](../../Silmaril/Languages/Starlark/Modules/Resolve/CompExpressionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/comprehensions/check.go)
+
+Placed scalar operations stage operands in order and apply the ordinary
+operator to the saved values. Comparison uses both reached values in the
+heap left by the right operand. Placed `not` reuses truth and the intrinsic
+Boolean alternatives. The scratch-lowering proof covers all three nodes.
+`execControl_iff_denoteOrder` handles placed tests and loop iterables by
+staging the expression before the existing checked branch or cursor rule.
+Its outcome keeps the selected suite's reached writes, control signal and
+iterator state, and restores the private operand binding.
+[Order and state theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [UTF-8 controls](../../Silmaril/Languages/Starlark/Frontend/Module/ComprehensionChecks.lean)
 
 The same grammar admits comprehensions within list and tuple elements,
 dictionary display keys and values, and the receiver and index of a

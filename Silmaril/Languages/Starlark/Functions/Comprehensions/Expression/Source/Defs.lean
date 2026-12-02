@@ -64,6 +64,11 @@ inductive Expression.Admitted : Expression → Prop where
       test.Admitted → yes.Admitted → no.Admitted → Expression.Admitted (.branch test yes no)
   | logical {op : LogicalOp} {left right : Expression} :
       left.Admitted → right.Admitted → Expression.Admitted (.logical op left right)
+  | scalarOp {op : Lists.ScalarOp} {operands : List Expression} :
+      (∀ operand ∈ operands, operand.Admitted) → Expression.Admitted (.scalarOp op operands)
+  | compare {op : Lists.ComparisonOp} {left right : Expression} :
+      left.Admitted → right.Admitted → Expression.Admitted (.compare op left right)
+  | negate {operand : Expression} : operand.Admitted → Expression.Admitted (.negate operand)
 
 /-- The checked lowering assumptions for store operands apply at every leaf. -/
 inductive AssignmentPattern.Admitted : AssignmentPattern → Prop where

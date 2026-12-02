@@ -189,7 +189,7 @@ theorem expression_exact (program : Program) (available : List DeclarationId)
     · intro operand member
       have := rest.clauseOperandSize member
       exact expression_exact program available operand (clauses operand member) operandSlot start
-  | listDisplay elements | tupleDisplay elements =>
+  | listDisplay elements | tupleDisplay elements | scalarOp elements =>
     unfold compileSequence
     apply scope_exact target
     apply argument_agrees
@@ -211,8 +211,8 @@ theorem expression_exact (program : Program) (available : List DeclarationId)
       obtain ⟨⟨key, value⟩, member⟩ := item
       have := (Lowering.entrySize member).2
       exact expression_exact program available value (values _ member) (argumentSlot 1) start
-  | index receiver subscript =>
-    unfold compileIndex
+  | index receiver subscript | compare receiver subscript =>
+    unfold compilePair
     apply scope_exact target
     exact seq_agrees (expression_exact program available _ receiver (argumentSlot 0) start)
       (seq_agrees (expression_exact program available _ subscript (argumentSlot 1) start) (fun _ _ => rfl))
@@ -253,8 +253,12 @@ theorem expression_exact (program : Program) (available : List DeclarationId)
     cases op with
     | and => exact branch_agrees rightEq (fun _ _ => rfl)
     | or => exact branch_agrees (fun _ _ => rfl) rightEq
+  | negate operand =>
+    unfold compileNegate
+    apply scope_exact target
+    exact seq_agrees (expression_exact program available _ operand expressionSlot start) (fun _ _ => rfl)
 termination_by sizeOf expr
-decreasing_by all_goals first | assumption | (simp_wf; omega)
+decreasing_by all_goals first | assumption | (simp_wf <;> omega)
 
 theorem return_exact (program : Program) (available : List DeclarationId)
     (expr : Expression) (admitted : expr.Admitted) (state : State) (free : ScratchFree state) (start : Nat) :
@@ -659,20 +663,49 @@ theorem display_entry_order (program : Program) (available : List DeclarationId)
         | signal => pure signal := by
   simp only [stageDisplayEntry, sequenceMeaning] <;> rfl
 
-theorem index_order (program : Program) (available : List DeclarationId)
-    (target : Binding) (receiver subscript : Binding → Body) (state : State) :
-    denoteBody program available (compileIndex target receiver subscript) state =
+theorem pair_order (program : Program) (available : List DeclarationId)
+    (target : Binding) (operation : Code Value → Code Value → Code Value)
+    (left right : Binding → Body) (state : State) :
+    denoteBody program available (compilePair target operation left right) state =
       completeCall state (some target)
-        (Outcome.resume (denoteBody program available (receiver (argumentSlot 0)) state) fun
+        (Outcome.resume (denoteBody program available (left (argumentSlot 0)) state) fun
           | .next => fun next =>
-            Outcome.resume (denoteBody program available (subscript (argumentSlot 1)) next) fun
+            Outcome.resume (denoteBody program available (right (argumentSlot 1)) next) fun
               | .next => denoteBody program available (.returnExpr
-                  (.atom (.index (readSaved (argumentSlot 0)) (readSaved (argumentSlot 1)))))
+                  (.atom (operation (readSaved (argumentSlot 0)) (readSaved (argumentSlot 1)))))
               | signal => pure signal
           | signal => pure signal) := by
-  rw [compileIndex, denoteBody]
+  rw [compilePair, denoteBody]
   change completeCall state (some target) (denoteBody program available (.seq _ _) state) = _
   simp only [sequenceMeaning] <;> rfl
+
+theorem negate_order (program : Program) (available : List DeclarationId)
+    (target : Binding) (operand : Binding → Body) (state : State) :
+    let eval := denoteBody program available
+    eval (compileNegate target operand) state =
+      completeCall state (some target)
+        (Outcome.resume (eval (operand expressionSlot) state) fun
+          | .next => eval (.branch (readSaved expressionSlot)
+              (.returnExpr (.atom (.scalar (.bool false)))) (.returnExpr (.atom (.scalar (.bool true)))))
+          | signal => pure signal) := by
+  dsimp only
+  rw [compileNegate, denoteBody]
+  change completeCall state (some target) (denoteBody program available (.seq _ _) state) = _
+  rw [sequenceDenotation] <;> rfl
+
+theorem control_order (program : Program) (available : List DeclarationId)
+    (operand : Binding → Body) (consume : Code Value → Body) (state : State) :
+    let eval := denoteBody program available
+    let saved := [expressionSlot]
+    eval (compileControl operand consume) state =
+      restoreTemporaryBindings saved state
+        (Outcome.resume (eval (operand expressionSlot) (enterTemporaryBindings saved state)) fun
+          | .next => eval (consume (readSaved expressionSlot))
+          | signal => pure signal) := by
+  dsimp only
+  rw [compileControl, denoteBody]
+  change restoreTemporaryBindings [expressionSlot] state (denoteBody program available (.seq _ _) _) = _
+  rw [sequenceDenotation] <;> rfl
 
 theorem slice_order (program : Program) (available : List DeclarationId)
     (target : Binding) (receiver start stop stride : Binding → Body) (state : State) :
