@@ -8,7 +8,7 @@ one full chunk (ROOT output), a partial second chunk and non-power-of-two chunk 
 
 namespace Silmaril.Crypto.Blake3.Page.Packed.Tests
 
-open Silmaril Silmaril.Crypto.Blake3
+open Silmaril Silmaril.Crypto.Blake3 Silmaril.Crypto.Blake3.PackedPage
 
 def input (n : Nat) : List UInt8 := (List.range n).map fun i => UInt8.ofNat (i % 251)
 

@@ -27,6 +27,11 @@ counter `0`; the empty string has no pages and is the one empty chunk).
 `blake3HashPacked_eq` proves the direct hash equal to it for every input, hence to
 `hashFold compress32 x.toBytes`.
 
+**Scoped adapter.** The byte and chunk views of `Packed8192` are `scoped` instances of
+`Silmaril.Crypto.Blake3.PackedPage`: `open Silmaril.Crypto.Blake3.PackedPage` to use
+`PagedBytes Packed8192`. The 8192-bit type is `main`'s canonical `Packed8192`; this module adds
+no 8192-bit type of its own and will follow the canonical concrete name.
+
 **Short tails.** A leaf of logical length `len < 1024` hashes exactly its `len` bytes: the zero
 padding above them is never hashed, and its value does not matter (`PackedPage.leafOutput_spec`,
 `leafOutput_mod`, `leafOutput_padTo`).
@@ -44,8 +49,12 @@ set_option exponentiation.threshold 8192
 
 namespace Silmaril
 
-/-- `Packed8192` as 1024 bytes in stream order (little-endian). -/
-instance Packed8192.byteView : ByteView Packed8192 1024 where
+namespace Crypto.Blake3.PackedPage
+
+/-- `Packed8192` as 1024 bytes in stream order (little-endian). **Scoped adapter:** active only
+after `open Silmaril.Crypto.Blake3.PackedPage` (or `open scoped …`), so that it never competes with
+a canonical byte view of the fixed-width type. -/
+scoped instance packedByteView : ByteView Packed8192 1024 where
   bytes := PackedNat.toListLE
   ofBytes := PackedNat.ofListLEWrap
   width_pos := by decide
@@ -57,10 +66,9 @@ instance Packed8192.byteView : ByteView Packed8192 1024 where
     rw [PackedNat.ofListLE?_toListLE (by decide)] at this
     exact (Option.some.inj this).symm
 
-namespace Crypto.Blake3
-
-/-- A `Packed8192` is one BLAKE3 chunk (as two sectors, for the generic view). -/
-instance packedChunkView : ChunkView Packed8192 1024 where
+/-- A `Packed8192` is one BLAKE3 chunk (as two sectors, for the generic view). Scoped, as
+`packedByteView`. -/
+scoped instance packedChunkView : ChunkView Packed8192 1024 where
   count := 1
   chunk p _ := Blake3Page.ofPacked p
   width_eq := rfl
@@ -71,8 +79,6 @@ instance packedChunkView : ChunkView Packed8192 1024 where
     rw [Blake3Page.toListLE_eq_unpack, Blake3Page.ofPacked_eq, Blake3Page.toNat_ofNatWrap,
       Nat.mod_eq_of_lt p.isLt]
     rfl
-
-namespace PackedPage
 
 /-- Chunk `index` with logical length `len`, held in `v`: `compress1024` for a full chunk,
 `chunkOutputNat` for a partial one. A partial chunk is hashed as exactly its `len` logical
@@ -108,9 +114,7 @@ theorem toListLE_toPacked (p : Blake3Page) : p.toPacked.toListLE = p.toListLE :=
 theorem toListLE_ofPacked (x : Packed8192) : (Blake3Page.ofPacked x).toListLE = x.toListLE := by
   rw [← toListLE_toPacked, Blake3Page.toPacked_ofPacked]
 
-end PackedPage
-
-end Crypto.Blake3
+end Crypto.Blake3.PackedPage
 
 theorem LBTree.toBinTree_map' {α β : Type} (f : α → β) : ∀ {n : Nat} (t : LBTree α n),
     (t.map f).toBinTree = t.toBinTree.map f
@@ -126,7 +130,7 @@ theorem PageTree.toList_map' {α β : Type} (f : α → β) : ∀ {n : Nat} (t :
 
 namespace PagedBytes
 
-open Crypto.Blake3
+open Crypto.Blake3 Crypto.Blake3.PackedPage
 
 /-- The BLAKE3 digest of the message, directly from the tree of one-number chunks: the 32
 little-endian bytes of the root output (`KBytes.unpack 32`, which the kernel reduces about eight

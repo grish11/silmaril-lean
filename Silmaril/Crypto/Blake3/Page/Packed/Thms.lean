@@ -22,7 +22,7 @@ set_option exponentiation.threshold 8192
 
 namespace Silmaril.PagedBytes
 
-open Crypto.Blake3
+open Crypto.Blake3 Crypto.Blake3.PackedPage
 
 /-- **The direct hash is the existing paged hash.** -/
 theorem blake3HashPacked_eq (x : PagedBytes Packed8192) : x.blake3HashPacked = x.blake3HashSwar :=
