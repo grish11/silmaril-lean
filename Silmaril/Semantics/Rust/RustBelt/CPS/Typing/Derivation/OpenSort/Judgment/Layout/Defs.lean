@@ -108,6 +108,28 @@ abbrev LayoutContinuations (Γ : List VarSort) := List (LayoutContinuation Γ)
 noncomputable def LayoutContinuations.interp (entries : LayoutContinuations Γ) (env : Env GF Γ) : ContCtx GF :=
   entries.map (·.interp env)
 
+/-- Captured layout widths are closed as signed integer literals using the
+caller valuation, before opening the runtime result binder. -/
+structure LayoutLetTail (Γ : List VarSort) where
+  binder : Binder
+  body : Expr
+  captures : List (String × (Val Γ ⊕ LayoutWidth Γ))
+  fresh : ∀ x ∈ captures.map Prod.fst, x ∉ Binder.names [binder]
+  closed : body.Closed (Binder.names [binder] ++ captures.map Prod.fst)
+
+noncomputable def LayoutLetTail.resolve (tail : LayoutLetTail Γ) (env : Env GF Γ) : LetTail Γ :=
+  ⟨tail.binder, tail.body, tail.captures.map (fun (name, capture) => (name, match capture with
+    | .inl value => value
+    | .inr width => .literal (.lit (.int (width.interp env : Int))))),
+    by simpa only [List.map_map, Function.comp_def] using tail.fresh,
+    by simpa only [List.map_map, Function.comp_def] using tail.closed⟩
+
+def LayoutLetTail.subst (tail : LayoutLetTail Γ) (σ : Substitution Γ Δ) : LayoutLetTail Δ :=
+  ⟨tail.binder, tail.body, tail.captures.map (fun (name, capture) =>
+    (name, capture.map (·.replace σ) (·.subst σ))),
+    by simpa only [List.map_map, Function.comp_def] using tail.fresh,
+    by simpa only [List.map_map, Function.comp_def] using tail.closed⟩
+
 /-- Model-internal elaboration of layout-dependent operands into the
 existing CPS expressions. -/
 inductive LayoutCode (Γ : List VarSort) where
@@ -118,7 +140,10 @@ inductive LayoutCode (Γ : List VarSort) where
   | sumUnit : Nat → LayoutPath Γ → LayoutCode Γ
   | sumAssign : Nat → LayoutPath Γ → LayoutPath Γ → LayoutCode Γ
   | sumMemcpy : Nat → LayoutPath Γ → LayoutWidth Γ → LayoutPath Γ → LayoutCode Γ
+  | new : LayoutWidth Γ → LayoutCode Γ
+  | delete : LayoutWidth Γ → LayoutPath Γ → LayoutCode Γ
   | letIn : LayoutCode Γ → LetTail Γ → LayoutCode Γ
+  | letLayout : LayoutCode Γ → LayoutLetTail Γ → LayoutCode Γ
 
 def LayoutCode.jump {n : Nat} (target : Val Γ) (args : Vector (Path Γ) n) : LayoutCode Γ :=
   .plain (.jump target args)
@@ -134,7 +159,10 @@ noncomputable def LayoutCode.interp (code : LayoutCode Γ) (env : Env GF Γ) : E
   | .sumAssign tag dst src => sumAssignExpr (tag : Int) (dst.interp env) (src.interp env)
   | .sumMemcpy tag dst width src =>
     sumMemcpyExpr (tag : Int) (width.interp env : Int) (dst.interp env) (src.interp env)
+  | .new width => newExpr (width.interp env : Int)
+  | .delete width addr => deleteExpr (width.interp env : Int) (addr.interp env)
   | .letIn rhs tail => .letIn tail.binder (rhs.interp env) (tail.interp env)
+  | .letLayout rhs tail => .letIn tail.binder (rhs.interp env) ((tail.resolve env).interp env)
 
 def LayoutCode.subst (code : LayoutCode Γ) (σ : Substitution Γ Δ) : LayoutCode Δ :=
   match code with
@@ -145,7 +173,10 @@ def LayoutCode.subst (code : LayoutCode Γ) (σ : Substitution Γ Δ) : LayoutCo
   | .sumUnit tag dst => .sumUnit tag (dst.subst σ)
   | .sumAssign tag dst src => .sumAssign tag (dst.subst σ) (src.subst σ)
   | .sumMemcpy tag dst width src => .sumMemcpy tag (dst.subst σ) (width.subst σ) (src.subst σ)
+  | .new width => .new (width.subst σ)
+  | .delete width addr => .delete (width.subst σ) (addr.subst σ)
   | .letIn rhs tail => .letIn (rhs.subst σ) (tail.subst σ)
+  | .letLayout rhs tail => .letLayout (rhs.subst σ) (tail.subst σ)
 
 structure LayoutBodyJudgment (Γ : List VarSort) where
   external : Edges Γ

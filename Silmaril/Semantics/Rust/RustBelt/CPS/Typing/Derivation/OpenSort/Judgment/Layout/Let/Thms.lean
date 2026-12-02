@@ -38,4 +38,17 @@ theorem layout_let (instr : LayoutInstructionJudgment Γ) (tail : LetTail Γ)
     tctx_extract_ctx_perm _ _ (by
       simpa only [LayoutResources.interp, List.map_append] using extract.map (LayoutResource.interp env))
 
+/-- Layout F-let with lexical value and width captures. The body is checked
+in the result scope and its elaboration agrees with plugging that value
+into the runtime binder. Width captures are resolved in the caller scope. -/
+theorem layout_let_captures (instr : LayoutInstructionJudgment Γ) (tail : LayoutLetTail Γ)
+    (C : LayoutContinuations Γ) (input frame : LayoutResources Γ) (code : LayoutCode (.val :: Γ))
+    (checked : instr.Valid GF) (body : (instr.tailJudgment C frame code).Valid GF)
+    (tailCode : ∀ (env : Env GF Γ) result, code.interp (env.extend (s := .val) result) =
+      (tail.resolve env).code.interp (env.extend (s := .val) result))
+    (extract : input.Perm (instr.input ++ frame)) :
+    (instr.letLayoutBody tail C input).Valid GF :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.layout_let_captures
+    instr tail C input frame code checked body tailCode extract
+
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OpenSort
