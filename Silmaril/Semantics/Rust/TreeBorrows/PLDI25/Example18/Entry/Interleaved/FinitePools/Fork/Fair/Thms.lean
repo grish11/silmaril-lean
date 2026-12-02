@@ -90,6 +90,18 @@ theorem child_at_boundary {m : Model} {fs : List Footprint} {j : Nat} {parent ch
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Fair.child_at_boundary
     round omittedT
 
+/-- Reblock fair physical rounds using successive independently indexed witness ranks. -/
+theorem match_indexed_rounds {tp sp : OpenCall.Program} {t s : Pool}
+    (sim : IndexedSimulation tp sp) {r : Nat → Nat} (related : sim.related r t s)
+    (guard : sim.sourceGuard s) (target : Run tp t) (fair : target.Fair) :
+    ∃ source : Run sp s, source.Fair ∧
+      ∃ (index : Nat → Nat) (ranks : Nat → Nat → Nat), index 0 = 0 ∧ ranks 0 = r ∧
+        (∀ n, sim.related (ranks n) (target.pool (index n)) (source.pool n)) ∧
+        ∀ n, ∃ count, count ≠ 0 ∧ index (n + 1) = index n + count ∧
+          MatchesSchedule (roundSchedule target.schedule (index n) count) (source.schedule n) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Fair.match_indexed_rounds
+    sim related guard target fair
+
 /-- Reblock the actual round sequence for any checked ranked match on
 the existing growing-pool primitive. -/
 theorem match_rounds_for {tp sp : OpenCall.Program} {t s : Pool}

@@ -149,20 +149,25 @@ theorem advance (policy : Policy m p) (calls : Calls m)
     obtain ⟨outS, rfl, trace⟩ := Suffix.trace_of_activation run rfl
     exact ⟨count, _, (outS, nextS), trace, bound, ⟨rfl, kept_permits permits kept, .running rest⟩, kept⟩
 
-theorem finish {r : Nat} {t s : Config} {v : Source.Result}
+theorem source_result {r : Nat} {t s : Config} {v : Source.Result}
     (held : CallerRel m p r t s) (done : t.1.toResult = some v) :
-    ∃ n w back, Trace m.sourceProgram n s (w.toExpr, back) ∧ CallerWorld m p t.2 back ∧ v = w ∧
-      (Keeps p t.2 t.2 ∧ Keeps p s.2 back) := by
-  obtain ⟨_, permits, cursor⟩ := held
+    v = .val [] ∧ s.1 = (.val [] : Source.Expr) := by
+  obtain ⟨_, _, cursor⟩ := held
   have atT : asThread t.1 = .inr v := by simp [asThread, done]
   cases cursor with
   | entry run _ _ =>
     rw [atT] at run
     cases run
   | running phase =>
-    obtain ⟨rfl, atS, _⟩ := PhaseScheduler.return_inv phase atT
-    have eq : s.1 = (.val [] : Source.Expr) := asThread_injective atS
-    exact ⟨0, .val [], s.2, ⟨eq, rfl⟩, ⟨permits, _, _, .running phase⟩, rfl,
-      ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩⟩
+    obtain ⟨result, atS, _⟩ := PhaseScheduler.return_inv phase atT
+    exact ⟨result, asThread_injective atS⟩
+
+theorem finish {r : Nat} {t s : Config} {v : Source.Result}
+    (held : CallerRel m p r t s) (done : t.1.toResult = some v) :
+    ∃ n w back, Trace m.sourceProgram n s (w.toExpr, back) ∧ CallerWorld m p t.2 back ∧ v = w ∧
+      (Keeps p t.2 t.2 ∧ Keeps p s.2 back) := by
+  obtain ⟨rfl, eq⟩ := source_result held done
+  exact ⟨0, .val [], s.2, ⟨eq, rfl⟩, ⟨held.2.1, _, _, held.2.2⟩, rfl,
+    ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩⟩
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Writing.Literal

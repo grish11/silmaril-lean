@@ -32,6 +32,21 @@ structure RankedSimulation (targetProgram sourceProgram : OpenCall.Program) wher
       (n = 0 → spawned = [] ∧
         PhaseScheduler.Peer.Adapter.physicalRank t' i < PhaseScheduler.Peer.Adapter.physicalRank t i)
 
+/-- The round matcher can carry ranks from successive local witnesses.
+The source guard is stable under actual reachable steps. A matcher which
+supplies its own local progress can use the trivial guard. -/
+structure IndexedSimulation (targetProgram sourceProgram : OpenCall.Program) where
+  related : (Nat → Nat) → Pool → Pool → Prop
+  active : ∀ {r t s i}, related r t s → activeAt s i → activeAt t i
+  sourceGuard : Pool → Prop
+  after : ∀ {s s' js}, sourceGuard s → Finite.Steps sourceProgram s js s' → sourceGuard s'
+  step : ∀ {r t s t' i spawned}, related r t s → sourceGuard s →
+    Step targetProgram t i spawned t' →
+    ∃ n r' s', Finite.Steps sourceProgram s (List.replicate n i) s' ∧ related r' t' s' ∧
+      (n = 0 → spawned = []) ∧
+      ∀ j, j < t.threads.length → j ∉ List.replicate n i →
+        r' j ≤ r j ∧ (j = i → r' j < r j)
+
 /-- The first selection of the pending parent splits the round at the
 actual birth. Prefix and suffix align independently around one source
 fork. The appended child uses the old pool length as its physical index. -/

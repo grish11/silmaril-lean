@@ -12,6 +12,8 @@ import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseSchedule
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.State
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Suffix.Bridge
 
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Defs
+
 public section
 namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Writing
 
@@ -247,6 +249,17 @@ theorem compatibleWith (caller : Component m.targetProgram m.sourceProgram Eq)
     | 1, 0 => exact transportWorld effect.2 held
     | _ + 2, _ => exact effect.elim
     | _, _ + 2 => exact held.elim
+
+theorem synchronousWith (caller : Component m.targetProgram m.sourceProgram Eq)
+    (tables : Loop.Tables m p v w)
+    (callerSync : ∀ {r a b t s val}, caller.sim.related r (a,t) (b,s) → a.toResult = some val →
+      ∃ result, b.toResult = some result) :
+    Example18.OpenCall.Context.Coherent.Pool.Growing.Synchronous (componentsWith caller tables) := by
+  intro i r a b t s v held done
+  match i with
+  | 0 => exact callerSync held done
+  | 1 => exact (peer_never_returns held.2.2 done).elim
+  | _ + 2 => exact False.elim held
 
 theorem mixed_relatedWith (caller : Component m.targetProgram m.sourceProgram Eq)
     (tables : Loop.Tables m p v w) {a b peerT peerS : Source.Expr} {t s : Sparse.State} {rank : Nat}

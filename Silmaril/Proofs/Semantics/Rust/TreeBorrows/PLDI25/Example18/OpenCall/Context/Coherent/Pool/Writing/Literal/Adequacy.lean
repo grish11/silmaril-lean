@@ -7,6 +7,8 @@ import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interle
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Writing.Components
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Writing.Literal.Cursor
 
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Defs
+
 public section
 namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Writing.Literal
 
@@ -71,12 +73,27 @@ theorem compatible (policy : Policy m p) (calls : Calls m) (tables : Loop.Tables
     exact ⟨Writing.effect_permits permits effect, a, b,
       cursor_frame policy.toSeparate tables.values permits cursor effect⟩
 
+theorem synchronous (policy : Policy m p) (calls : Calls m) (tables : Loop.Tables m p v w) :
+    Example18.OpenCall.Context.Coherent.Pool.Growing.Synchronous (components policy calls tables) := by
+  apply Writing.synchronousWith (caller policy calls) tables
+  intro _ _ b _ _ _ held done
+  obtain ⟨_, atB⟩ := source_result held done
+  exact ⟨.val [], by rw [show b = (.val [] : Source.Expr) from atB]; rfl⟩
+
+theorem related (policy : Policy m p) (calls : Calls m) (tables : Loop.Tables m p v w)
+    {a b peerT peerS : Source.Expr} {t s : Sparse.State}
+    (cursor : Cursor m (asThread a, t) (asThread b, s))
+    (permits : Permits p t s) (cycle : Cycle p v w peerT peerS) :
+    Pool.Related (components policy calls tables) (fun i => if i = 0 then Callee.rank (asThread a) else 0)
+      (physical a peerT t) (physical b peerS s) :=
+  Writing.mixed_relatedWith (caller policy calls) tables ⟨rfl, permits, cursor⟩ permits cycle
+
 theorem mixed_adequacy (policy : Policy m p) (calls : Calls m) (tables : Loop.Tables m p v w)
     {a b peerT peerS : Source.Expr} {t s : Sparse.State}
     (cursor : Cursor m (asThread a, t) (asThread b, s))
     (permits : Permits p t s) (cycle : Cycle p v w peerT peerS) :
     Adequacy m.targetProgram m.sourceProgram (physical a peerT t) (physical b peerS s) := by
-  have held := Writing.mixed_relatedWith (caller policy calls) tables ⟨rfl, permits, cursor⟩ permits cycle
+  have held := related policy calls tables cursor permits cycle
   obtain ⟨fair, returns, safe⟩ := Pool.adequacy (compatible policy calls tables) held
   refine ⟨fair, ?_, safe⟩
   intro _ _ _ _ run result
@@ -107,6 +124,38 @@ private theorem separate_after_entry {programT programS : Program} {allowed : Sp
     · have before : owners c = some payload := by simpa [Scheduled.model, Entry.ownCall, atCall] using own
       exact publicPeer (.inr ⟨c, tag, payload, active, before, member⟩)
 
+theorem literal_cursor {programT programS : Program} {allowed : Sparse.Place → Prop}
+    {scalar : ScalarRel} {args : ResultRel} {view : HeapletView} {owners : CallMap} {t s : Sparse.State}
+    {loc : Location} {old : Sparse.NumericTag} {argFT argFS argGT argGS : Source.Result}
+    (related : StateRel scalar view owners t s) (wfT : Source.StateWF t) (wfS : Source.StateWF s)
+    (rootT : RootReferent t loc old) (rootS : RootReferent s loc old)
+    (byte : PublicAt scalar t.heap s.heap loc) (bounds : OwnersBelow owners s.nextTag)
+    (tables : CallTables programT programS allowed scalar args)
+    (argF : args argFT argFS) (argG : args argGT argGS)
+    (writes : ∀ q, allowed q → Callee.PublicStore view owners loc t s q)
+    (otherRef : ∀ q, allowed q → q.location.1 ≠ loc.1)
+    (zero : scalar (.integer 0) (.integer 0))
+    (permits : Permits p t s) (peerAway : p.location.1 ≠ loc.1)
+    (publicPeer : ¬ view.privateAt owners p.location) (calleeAway : ∀ q, allowed q → p.location.1 ≠ q.location.1)
+    :
+    ∃ block,
+      let m := Scheduled.model programT programS allowed scalar args view owners s loc old block
+        argFT argFS argGT argGS
+      Policy m p ∧ Calls m ∧
+        Cursor m (Scheduled.initial t loc old argFT argGT true) (Scheduled.initial s loc old argFS argGS false) := by
+  obtain ⟨block, t', s', fresh, left, right, reserved, site⟩ :=
+    Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Init.literal_prefixes_core (programT := programT) (programS := programS) (resultRel := args)
+      (argFT := argFT) (argFS := argFS) (argGT := argGT) (argGS := argGS)
+      related wfT wfS rootT rootS byte bounds writes otherRef
+  let m := Scheduled.model programT programS allowed scalar args view owners s loc old block
+    argFT argFS argGT argGS
+  have policy : Policy m p := ⟨separate_after_entry permits.2 fresh peerAway publicPeer, calleeAway⟩
+  have calls : Calls m := calls_of_tables tables argF argG otherRef zero
+  have cursor : Cursor m (Scheduled.initial t loc old argFT argGT true)
+      (Scheduled.initial s loc old argFS argGS false) :=
+    .entry (n := 11) left right (.reserved calls.f reserved site)
+  exact ⟨block, policy, calls, cursor⟩
+
 theorem literal_adequacy {programT programS : Program} {allowed : Sparse.Place → Prop}
     {scalar : ScalarRel} {args : ResultRel} {view : HeapletView} {owners : CallMap} {t s : Sparse.State}
     {loc : Location} {old : Sparse.NumericTag} {argFT argFS argGT argGS : Source.Result}
@@ -125,17 +174,11 @@ theorem literal_adequacy {programT programS : Program} {allowed : Sparse.Place �
     (values : scalar v w) (cycle : Cycle p v w peerT peerS) :
     Adequacy programT programS
       (initial t loc old argFT argGT peerT true) (initial s loc old argFS argGS peerS false) := by
-  obtain ⟨block, t', s', fresh, left, right, reserved, site⟩ :=
-    Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Init.literal_prefixes_core (programT := programT) (programS := programS) (resultRel := args)
+  obtain ⟨_, policy, calls, cursor⟩ :=
+    literal_cursor (programT := programT) (programS := programS)
       (argFT := argFT) (argFS := argFS) (argGT := argGT) (argGS := argGS)
-      related wfT wfS rootT rootS byte bounds writes otherRef
-  let m := Scheduled.model programT programS allowed scalar args view owners s loc old block
-    argFT argFS argGT argGS
-  have policy : Policy m p := ⟨separate_after_entry permits.2 fresh peerAway publicPeer, calleeAway⟩
-  have calls : Calls m := calls_of_tables tables argF argG otherRef zero
-  have cursor : Cursor m (Scheduled.initial t loc old argFT argGT true)
-      (Scheduled.initial s loc old argFS argGS false) :=
-    .entry (n := 11) left right (.reserved calls.f reserved site)
+      related wfT wfS rootT rootS byte bounds tables argF argG writes otherRef zero
+      permits peerAway publicPeer calleeAway
   exact mixed_adequacy policy calls ⟨loopT, loopS, values⟩ cursor permits cycle
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Writing.Literal
