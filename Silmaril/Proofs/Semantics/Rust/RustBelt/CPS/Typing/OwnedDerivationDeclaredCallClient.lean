@@ -21,7 +21,7 @@ private theorem callee_derived (selected : Vector Lft 2) (call : Lft) :
   let E : ExternalCtx := [(short, long), (call, long), (call, short), (call, long)]
   simp [scheme, signature, SignatureScheme.instantiate, LifetimeRef.resolve, SignatureArgument.mapLifetime,
     Signature.slots, SignatureArgument.contents, argumentContext, Signature.external,
-    Signature.borrowLifetimes, SignatureArgument.lifetime]
+    SignatureArgument.lifetime]
   change Body "calleeReturn" [(call, [])] ["calleeReturn", "longInput", "shortInput"]
     [(.var "longInput", .whole (.unique long tagged)), (.var "shortInput", .whole (.unique short tagged))]
     calleeBody [] [(call, [])] (.unique long tagged) E
@@ -134,7 +134,7 @@ theorem declared_call_derived : MainDerivation "return" body := by
       SignatureArgument.mapLifetime, LifetimeRef.resolve, SignatureArgument.lifetime, short]
   · intro edge mem
     have same : edge = (short, long) := by
-      simpa [scheme, signature, SignatureScheme.instantiate, LifetimeRef.resolve] using mem
+      simpa [scheme, signature, SignatureScheme.instantiate, SignatureArgument.mapLifetime, LifetimeRef.resolve] using mem
     cases same
     exact .localParent (parents := [long]) List.mem_cons_self List.mem_cons_self
   · have take : ExtractInputs [shortArg short, shortBlocked short, longArg long, longBlocked long, frame, functionSlot]

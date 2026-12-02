@@ -46,7 +46,8 @@ private theorem borrow_and_call_derived (parent : Lifetime.Lft) :
   apply Body.packUnique (κ := κ) (ty := .product fields) (by decide) (by decide)
     ((List.Perm.cons _ (.swap _ _ _)).trans (.swap _ _ _))
   have live : CallLifetime [(κ, []), (parent, [])] κ := .fromParents List.mem_cons_self (by simp)
-  apply Body.letCall (declared := call_outlives_nil _ _) (rest := [blocked, frame, fn]) scheme #v[κ] #v["arg"]
+  apply Body.letCall (declared := by simp [scheme, SignatureScheme.instantiate, SignatureArgument.mapLifetime, call_outlives_nil])
+    (rest := [blocked, frame, fn]) scheme #v[κ] #v["arg"]
     (by decide) (by decide) (by decide) (by decide) (by simp [scope]) (by simp [fn])
   · intro k found
     simp only [List.map_cons, List.map_nil, List.mem_cons, List.mem_nil_iff, or_false] at found
@@ -205,7 +206,8 @@ private theorem reborrow_and_call_derived (root : Lft) :
       List.perm_middle (l₁ := [child, blockedField] ++ siblings long ++ [blockedOwner long])
         (l₂ := [frame, roundTripSlot])
     apply Body.packUnique (κ := short) (ty := tagged) (by decide) (by decide) placeArg
-    apply Body.letCall (declared := call_outlives_nil _ _) (rest := saved) lifetimeRoundTrip #v[short] #v["arg"]
+    apply Body.letCall (declared := by simp [lifetimeRoundTrip, SignatureScheme.instantiate, SignatureArgument.mapLifetime, call_outlives_nil])
+      (rest := saved) lifetimeRoundTrip #v[short] #v["arg"]
       (by decide) (by decide) (by decide) (by decide) (by simp [scope]) (by simp [saved, parentFrame])
     · intro k found
       have member : k = short ∨ k = long ∨ k = root := by simpa using found
