@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Dynamic.Thms
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.HeapView.Thms
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Finite.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Thms
@@ -188,5 +189,55 @@ theorem fair_after_birth :
     (∃ run : Fair.Run table (initial true), run.Fair ∧ 2 ∈ run.schedule 1) ∧
       (∃ run : Fair.Run table (initial false), run.Fair) :=
   ⟨⟨fairRun, fair, by simp [fairRun]⟩, adequate.2.2 ⟨fairRun, fair⟩⟩
+
+section IrisResources
+
+open Iris Iris.ProofMode
+
+variable {GF : BundledGFunctors} [HeapView.Resource GF]
+
+local bi (IProp GF)
+
+/-- Reuse the physical birth and child selection above with two private
+fragments. The child writes under the transferred fragment, the parent
+keeps its root, and an arbitrary Iris frame survives both transitions. -/
+theorem child_writes_with_view (γ : GName) (m : HeapView.Map) (frame : IProp GF) :
+    ⊢ HeapView.Interpreted γ m (initial false).state ∗
+      HeapView.OwnByte γ view assigned 1 1 0 (.integer 5) (initial false).state ∗
+      HeapView.OwnByte γ view assigned 1 2 1 (.integer 8) (initial false).state ∗ frame ==∗
+      ∃ born back, ⌜Finite.Steps table (initial false) [1] born ∧
+        Concurrent.PoolSteps (Entry.Scheduled.Step table) born [2, 2] back ∧
+        StateRel Eq view owners (initial true).state back.state ∧ Source.StateWF back.state ∧
+        back.threads[2]? = some (.inr (.val [.integer 47]))⌝ ∗
+      HeapView.Interpreted γ (HeapView.writeByte m 1 0 (.integer 23)) back.state ∗
+      HeapView.OwnByte γ view transferred 2 1 0 (.integer 23) back.state ∗
+      HeapView.OwnByte γ view transferred 1 2 1 (.integer 8) back.state ∗ frame := by
+  iintro ⟨auth, childRoot, parentRoot, frame⟩
+  ihave ⟨%forked, auth, childRoot, parentRoot, frame⟩ :=
+    HeapView.fork_step (source := table) (parent := parent) (child := child)
+      initial_fits rfl birth
+      iprop(HeapView.OwnByte γ view assigned 1 2 1 (.integer 8) (initial false).state ∗ frame)
+      $$ [$auth $childRoot $parentRoot $frame]
+  obtain ⟨_, sourceBirth, afterBirth, _⟩ := forked
+  let born := replaceAndAppend (initial false) 1 (parentDiscard.thread false) before [child.code false]
+  have held : WithPlans Eq view owners transferred [.spin, parentDiscard, child] bornT born := afterBirth
+  ihave parentRoot := HeapView.reassign (parent := 1) (fresh := 2)
+    (transfer := child.transfer) $$ parentRoot
+  ieval (change HeapView.Interpreted (GF := GF) γ m born.state ⊢ _) at auth
+  ieval (change HeapView.OwnByte (GF := GF) γ view transferred 2 1 0 (.integer 5) born.state ⊢ _) at childRoot
+  ieval (change HeapView.OwnByte (GF := GF) γ view transferred 1 2 1 (.integer 8) born.state ⊢ _) at parentRoot
+  imod HeapView.store_step (source := table) (i := 2) (block := 1) (tag := 0)
+    (old := .integer 5) (value := .integer 23) (tail := answer 47) held rfl child_step
+    iprop(HeapView.OwnByte γ view transferred 1 2 1 (.integer 8) born.state ∗ frame)
+    $$ [$auth $childRoot $parentRoot $frame] with ⟨%stored, auth, childRoot, parentRoot, frame⟩
+  obtain ⟨_, run, afterChild, siblings⟩ := stored
+  ihave parentRoot := HeapView.frame_sibling (by decide : 1 ≠ 2) siblings $$ parentRoot
+  imodintro
+  iexists born, _
+  iframe auth childRoot parentRoot frame
+  ipureintro
+  exact ⟨.cons sourceBirth .refl, run, afterChild.related, afterChild.wf, rfl⟩
+
+end IrisResources
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Dynamic.Client
