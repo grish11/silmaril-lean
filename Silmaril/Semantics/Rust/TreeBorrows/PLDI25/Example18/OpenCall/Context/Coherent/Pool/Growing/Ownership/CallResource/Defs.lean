@@ -66,6 +66,29 @@ def ForeignClear (s : Sparse.State) (loc : Location) (tag : Sparse.NumericTag) :
     other ∈ tree → (accessRelation other.info.path writer.info.path).isLocal = false →
     (other.effective loc.2).init = .lazy ∨ protectorActive s.calls other.info.protector = false
 
+/-- Guard agreement is local to protectors appearing in the written block.
+Extra live calls may occur in either state. -/
+def SelectedGuardsAgree (t s : Sparse.State) (block : Block) : Prop :=
+  ∀ {tree item}, s.blocks block = some tree → item ∈ tree →
+    protectorActive t.calls item.info.protector = protectorActive s.calls item.info.protector
+
+/-- The write table preserves unguarded foreign interior mutability. All
+other successful foreign writes disable the item. This premise agrees on
+that one effect class at the written byte. -/
+def ForeignInteriorAgree (t s : Sparse.State) (loc : Location) (tag : Sparse.NumericTag) : Prop :=
+  ∀ {st tt writer a b}, s.blocks loc.1 = some st → t.blocks loc.1 = some tt →
+    st.find? (fun item => item.info.tag == tag) = some writer →
+    a ∈ st → b ∈ tt → a.info.path = b.info.path →
+    (accessRelation a.info.path writer.info.path).isLocal = false →
+    protectorActive s.calls a.info.protector = false →
+    ((a.effective loc.2).permission = .reservedIM ↔ (b.effective loc.2).permission = .reservedIM)
+
+/-- After activation the selected byte can use the unique Active heaplet
+case of `StateRel`. All prior private locations retain their witnesses. -/
+def activatedView (view : HeapletView) (tag : Tag) (loc : Location) : HeapletView :=
+  { view with uniqueActiveAt := fun other l =>
+      view.uniqueActiveAt other l ∨ (other = tag ∧ l = loc) }
+
 variable {GF : BundledGFunctors} [Resource GF]
 
 local bi (IProp GF)
