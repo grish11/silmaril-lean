@@ -15,6 +15,7 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coh
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Defs
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Heap.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Allocation.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.PublicHeap.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint.Thms
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.PublicScalar.Defs
@@ -558,6 +559,59 @@ theorem composite_publication [ProgramResource GF] [PublicCallResource GF] [Tain
 /-- Using the installed publication's pointer result, execute the literal
 follow-on allocation and pointer store. Both public bytes are interpreted,
 including the old writer byte outside the allocation footprint. -/
+theorem publication_pointer_extension_world [ProgramResource GF] [PublicCallResource GF] [Taint.Resource GF] :
+    ⊢ |==> ∃ names : Composite.Names,
+      Composite.WithPublicHeap (GF := GF) names (entryTable 0) (entryTable 10) Eq
+        { Composite.Maps.empty with
+          calls := callEntry protector ∅
+          tags := Iris.Std.insert publishedTags (written 0).nextTag .publicTag }
+        pointerExtension pointerExtension ∗
+      TagView.Fragment names.borrow.tags (written 0).nextTag .publicTag ∗
+      CallResource.Fragment names.borrow.calls protector ∅ ∗
+      PublicScalar.At names.borrow.tags names.publicCalls pointerExtension pointerExtension address ∗
+      PublicScalar.At names.borrow.tags names.publicCalls pointerExtension pointerExtension (2, 0) ∗
+      ⌜Source.Steps (Entry.Allocation.Head (denote (entryTable 0))) 3 pointerExtensionCode (written 0)
+          (.val [.poison]) pointerExtension ∧
+        Source.Steps (Entry.Allocation.Head (denote (entryTable 10))) 3 pointerExtensionCode (written 0)
+          (.val [.poison]) pointerExtension ∧
+        pointerExtension.heap address = some (.integer 0) ∧
+        pointerExtension.heap (2, 0) = some (.pointer address rootTag)⌝ := by
+  imod (composite_publication_heap (GF := GF)) with ⟨%names, world, call, #pointer, _, _⟩
+  let maps : Composite.Maps :=
+    { Composite.Maps.empty with calls := callEntry protector ∅, tags := publishedTags }
+  have restore := Composite.alloc_public_initialized (GF := GF) names (maps := maps)
+    (targetProgram := entryTable 0) (sourceProgram := entryTable 10) (s := written 0)
+    (actual := pointer_extension_alloc (denote (entryTable 0)))
+    (vt := .pointer address rootTag) (vs := .pointer address rootTag)
+    (fun _ => (rfl : (.pointer address rootTag : Sparse.Scalar) = .pointer address rootTag))
+    (CallResource.Fragment names.borrow.calls protector ∅)
+  imod restore $$ [$world $pointer $call] with ⟨%steps, world, #root, call⟩
+  iunfold Composite.WithPublicHeap at world
+  icases world with ⟨world, #heap⟩
+  have named : Entry.Allocation.withCell (written 0) 2 (.pointer address rootTag) = pointerExtension := rfl
+  isimp only [maps, Composite.Maps.empty, named] at world heap
+  have newByte : pointerExtension.heap (2, 0) = some (.pointer address rootTag) := rfl
+  have oldByte : pointerExtension.heap address = some (.integer 0) := by
+    rw [show pointerExtension.heap address = (written 0).heap address from rfl, written_byte]
+  have publicAt {loc : Location} (present : (pointerExtension.heap loc).isSome = true) :=
+    PublicHeap.at_public (GF := GF) (tags := names.borrow.tags) (publicCalls := names.publicCalls)
+      (t := pointerExtension) (s := pointerExtension)
+      (view := heapletProjection pointerExtension.blocks.layout
+        (Iris.Std.insert publishedTags (written 0).nextTag .publicTag) ∅)
+      (owners := callProjection pointerExtension.blocks.layout (callEntry protector ∅))
+      present CallResource.Simulation.Cleanup.no_private_empty
+  ihave #old := publicAt (loc := address) (by rw [oldByte]; rfl) $$ heap
+  ihave #new := publicAt (loc := (2, 0)) (by rw [newByte]; rfl) $$ heap
+  imodintro
+  iexists names
+  simp only [Composite.WithPublicHeap, Composite.Maps.empty]
+  iframe world heap root call old new
+  exact pure_intro ⟨pointer_extension_steps (pointer_extension_alloc _) steps.2.1,
+    pointer_extension_steps steps.1 steps.2.2, oldByte, newByte⟩
+
+/-- Using the installed publication's pointer result, execute the literal
+follow-on allocation and pointer store. Both public bytes are interpreted,
+including the old writer byte outside the allocation footprint. -/
 theorem publication_pointer_extension [ProgramResource GF] [PublicCallResource GF] [Taint.Resource GF] :
     ⊢ |==> ∃ names : Composite.Names,
       PublicHeap.Related (GF := GF) names.borrow.tags names.publicCalls
@@ -572,47 +626,19 @@ theorem publication_pointer_extension [ProgramResource GF] [PublicCallResource G
           (.val [.poison]) pointerExtension ∧
         pointerExtension.heap address = some (.integer 0) ∧
         pointerExtension.heap (2, 0) = some (.pointer address rootTag)⌝ := by
-  imod (composite_publication_heap (GF := GF)) with ⟨%names, world, _, #pointer, _, _⟩
+  imod (publication_pointer_extension_world (GF := GF)) with ⟨%names, world, _, _, #old, #new, %run⟩
   iunfold Composite.WithPublicHeap at world
   icases world with ⟨_, #heap⟩
   isimp only [Composite.Maps.empty] at heap
-  have frame (loc : Location) (away : loc ≠ (2, 0)) :
-      pointerExtension.heap loc = (written 0).heap loc := by
-    simp [pointerExtension, Entry.Allocation.withCell, away]
-  have newByte : pointerExtension.heap (2, 0) = some (.pointer address rootTag) := rfl
-  have oldByte : pointerExtension.heap address = some (.integer 0) :=
-    (frame address (by decide)).trans (written_byte 0)
-  have update := PublicHeap.update (GF := GF) (tags := names.borrow.tags) (publicCalls := names.publicCalls)
-    (view := heapletProjection (written 0).blocks.layout publishedTags ∅)
-    (owners := callProjection (written 0).blocks.layout (callEntry protector ∅))
-    (view' := heapletProjection pointerExtension.blocks.layout publishedTags ∅)
-    (owners' := callProjection pointerExtension.blocks.layout (callEntry protector ∅))
-    (fun loc => loc = (2, 0)) (fun _ => rfl) frame frame
-    (fun _ _ held => (CallResource.Simulation.Cleanup.no_private_empty held).elim)
-  ihave #patch : iprop(□ ∀ loc : Location,
-      ⌜loc = (2, 0) ∧ (pointerExtension.heap loc).isSome = true⌝ -∗
-      PublicScalar.At names.borrow.tags names.publicCalls pointerExtension pointerExtension loc ∨
-        ⌜(heapletProjection pointerExtension.blocks.layout publishedTags ∅).privateAt
-          (callProjection pointerExtension.blocks.layout (callEntry protector ∅)) loc⌝) $$ []
-  · imodintro
-    iintro %loc %present
-    have same := present.1
-    subst loc
-    ileft
-    iapply (PublicScalar.at_of_lookup newByte newByte) $$ pointer
-  ihave #extended := update $$ heap patch
-  have publicAt {loc : Location} (present : (pointerExtension.heap loc).isSome = true) :=
-    PublicHeap.at_public (GF := GF) (tags := names.borrow.tags) (publicCalls := names.publicCalls)
-      (t := pointerExtension) (s := pointerExtension)
-      (view := heapletProjection pointerExtension.blocks.layout publishedTags ∅)
-      (owners := callProjection pointerExtension.blocks.layout (callEntry protector ∅))
-      present CallResource.Simulation.Cleanup.no_private_empty
-  ihave #old := publicAt (loc := address) (by rw [oldByte]; rfl) $$ extended
-  ihave #new := publicAt (loc := (2, 0)) (by rw [newByte]; rfl) $$ extended
+  have noViews :
+      heapletProjection pointerExtension.blocks.layout
+        (Iris.Std.insert publishedTags (written 0).nextTag .publicTag) ∅ =
+      heapletProjection pointerExtension.blocks.layout publishedTags ∅ := by
+    simp [heapletProjection, TagView.viewByte, Iris.Std.get?_empty]
+  isimp only [noViews] at heap
   imodintro
   iexists names
-  iframe extended old new
-  exact pure_intro ⟨pointer_extension_steps _, pointer_extension_steps _, oldByte, newByte⟩
+  iframe heap old new %run
 
 end Iris
 

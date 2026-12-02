@@ -155,6 +155,28 @@ theorem composite_publication [ProgramResource GF] [PublicCallResource GF] [Tain
 /-- Using the installed publication's pointer result, execute the literal
 follow-on allocation and pointer store. Both public bytes are interpreted,
 including the old writer byte outside the allocation footprint. -/
+theorem publication_pointer_extension_world [ProgramResource GF] [PublicCallResource GF] [Taint.Resource GF] :
+    ⊢ |==> ∃ names : Composite.Names,
+      Composite.WithPublicHeap (GF := GF) names (entryTable 0) (entryTable 10) Eq
+        { Composite.Maps.empty with
+          calls := callEntry protector ∅
+          tags := Iris.Std.insert publishedTags (written 0).nextTag .publicTag }
+        pointerExtension pointerExtension ∗
+      TagView.Fragment names.borrow.tags (written 0).nextTag .publicTag ∗
+      CallResource.Fragment names.borrow.calls protector ∅ ∗
+      PublicScalar.At names.borrow.tags names.publicCalls pointerExtension pointerExtension address ∗
+      PublicScalar.At names.borrow.tags names.publicCalls pointerExtension pointerExtension (2, 0) ∗
+      ⌜Source.Steps (Entry.Allocation.Head (denote (entryTable 0))) 3 pointerExtensionCode (written 0)
+          (.val [.poison]) pointerExtension ∧
+        Source.Steps (Entry.Allocation.Head (denote (entryTable 10))) 3 pointerExtensionCode (written 0)
+          (.val [.poison]) pointerExtension ∧
+        pointerExtension.heap address = some (.integer 0) ∧
+        pointerExtension.heap (2, 0) = some (.pointer address rootTag)⌝ :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.publication_pointer_extension_world
+
+/-- Using the installed publication's pointer result, execute the literal
+follow-on allocation and pointer store. Both public bytes are interpreted,
+including the old writer byte outside the allocation footprint. -/
 theorem publication_pointer_extension [ProgramResource GF] [PublicCallResource GF] [Taint.Resource GF] :
     ⊢ |==> ∃ names : Composite.Names,
       PublicHeap.Related (GF := GF) names.borrow.tags names.publicCalls
