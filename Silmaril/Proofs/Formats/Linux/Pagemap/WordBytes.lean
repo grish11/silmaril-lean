@@ -17,7 +17,7 @@ variable {α : Type u}
 
 theorem check_eq_ok_iff (window : WordWindow) (source : KBytes) :
     window.check source = .ok () ↔ window.Valid source := by
-  unfold WordWindow.check WordWindow.Valid
+  unfold WordWindow.check WordWindow.checkExtent WordWindow.Valid
   split <;> simp_all
   split <;> simp_all
 

@@ -20,6 +20,45 @@ same name.
   the mode varies across VMAs or is unknown. Use `metadata.virtualPage`
   to query by virtual byte address.
 
+## Proc contents as a word tree
+
+`WordLayout.ofCapture` groups the bytes of one request into a
+`Prelude.Layout UInt64`. The layout's extent counts the exact number of
+requested records. Its indices are relative to the window, and `first` gives
+the absolute record key. Use `WordLayout.ofByteLayout` for a sparse byte
+tree or `WordLayout.group` with the logical byte extent and an indexed byte
+reader. Each word reads eight positions in order. Bytes may cross any page
+boundary, and a request may start at a different offset from its source.
+Both paths apply the same validation for alignment and containment.
+
+`ProcFile.wordRecords` decodes the slots in key order, keeping vacant slots as
+`none`. `ProcFile.lookupWords` follows one path through the tree. It reports
+`.occupied` for a captured word, including literal zero, `.vacant` if any
+byte of that record is missing, and `.pastEnd` for keys outside the request.
+Logical extent excludes backing storage padding. A capture with large gaps
+can use the disjoint window API below to avoid building a slot for each gap.
+
+`ProcFile.wordRecords_eq_parseList` and `ProcFile.lookupWords_eq_lookup`
+prove agreement with the packed `KBytes` parser. The sequence equality wraps
+each dense record in `some`. The lookup equality uses the option-valued
+projection, and `WordLayout.group_lookup` describes all three lookup outcomes.
+For another dense byte tree, supply its verified length and indexed byte
+agreement to `WordLayout.group_records_eq_parseList` and
+`WordLayout.group_lookup_eq_lookup`. For example, a `FamilyTree` byte reader
+can use `get` with the bound from its capacity and the pointwise law
+`get_eq_toBytes`. Pass the logical extent separately for a padded tree.
+
+Word leaves use `UInt64`, the element type of `KWord64`. A dense run can use
+`KTokens.ofList` at the ordered word boundary, after establishing that every
+slot in the run is occupied. Keep its absolute origin in the surrounding
+layout. Any adapter that groups bytes with the checked LE or BE `KWord64`
+converters can use `WordBytes.wordSpec` on each complete eight-byte group as
+the agreement contract. Use the existing `interpret` with the capture's
+`Context` after decoding a pagemap word, and use `observedPFN` when a
+physical frame key is needed.
+
+## Joining proc observations
+
 Each source accepts multiple disjoint windows at independent origins. Supply
 each list in increasing offset order with every window starting at or after
 the previous window's end. Empty windows must obey that rule and cover no
@@ -49,5 +88,6 @@ page tables, and underlying page bytes are outside this model. Linux's
 
 See [Entry](Entry.md) for the pagemap interpretation profiles and
 [KPage](KPage.lean) for PFN record semantics. [Examples](Examples.lean)
-checks worked KBytes captures by kernel reduction. Build the public API and
-fixtures with `lake build --wfail +Silmaril.Formats.Linux.Pagemap +Silmaril.Formats.Linux.Pagemap.Examples`.
+and [word-tree examples](WordLayout/Examples.lean) check worked captures by
+kernel reduction. Build them with
+`lake build --wfail +Silmaril.Formats.Linux.Pagemap.Examples +Silmaril.Formats.Linux.Pagemap.WordLayout.Examples`.
