@@ -1334,20 +1334,41 @@ the matched arm of the BI fixpoint. The explicit Iris later
 in Lean is part of the local contractive formulation below.
 
 `Guarded.Sim` is an Iris OFE fixpoint indexed by a logical
-phase, physical slot and the two no-fork pools. Its unfolding
-opens the supplied world and linear slot bundle with current
-source-pool safety and existing selected slots. The post branch
-returns the world and establishes the given Iris postcondition.
-In the step branch, target reducibility precedes the handler
-for every actual target selection. Each such handler produces
-an actual source selection at the same physical slot. That
-step is asserted outside the later. The restored input and
-recursive judgment at the actual successor pools are together
-inside it. This single delayed occurrence gives contractivity.
-`unfold_sim`, `intro_step`, `intro_post` and `advance_resume`
-expose the introduction and elimination rules. In particular,
-`advance_resume` uses the restored input to open the successor
-judgment within the same later.
+phase, physical slot and the two no-fork pools. Its body is
+the Iris BI least fixpoint of `layer`, with the outer
+continuation held fixed. The position type has the discrete
+OFE, and the target-only branch uses its inductive argument
+positively, giving the monotone predicate required by Iris.
+This uses the existing `bi_least_fixpoint` and
+`least_fixpoint_iter` rather than requiring a uniform natural
+bound on all target selections. The outer operator remains
+contractive through the least encoding because its recursive
+argument occurs only under the matched arm's later.
+
+Opening the least layer takes the world and linear slot
+bundle at the physical pools, with current source-pool
+safety and existing selected slots. The zero-step arm returns
+the world and establishes the given Iris postcondition.
+Otherwise target reducibility precedes a handler for every
+actual target selection. For each successor the handler
+returns either the restored input and least continuation at
+the exact original source pool and slot, or a physical source
+selection and the restored input together with the outer
+continuation under later. The physical source selection sits
+outside the later. The target-only branch uses the least
+induction rule and has no use of the outer recursive
+argument. The preserved postcondition is a parameter of both
+layers.
+
+`unfold_least` and `least_iter` give unfolding and induction.
+`least_zero` introduces the zero-step arm and
+`least_stuck_post` extracts it if the actual target has no
+selection at this slot. `least_target` introduces a target
+selection, while `select_actual` applies the handler to its
+actual successor and `target_resume` opens the restored
+input without paying a later. For paired progress,
+`advance_resume` uses the restored input to open the
+successor judgment within the same later.
 
 `Guarded.protected_write` consumes `Simulation.selected_write`
 with the exact literal-redex lookups. It keeps the continuation
@@ -1358,11 +1379,20 @@ postcondition. The next source safety follows by prefixing its
 reachable runs with the matched physical step. The rule works
 for any guarded continuation that accepts the two actual
 poison-resumption lookups and derived alias status.
+`Guarded.protected_after_let` checks the mixed case in the
+same judgment. A target-only anonymous poison binding has a
+unique physical successor and preserves the target shared
+state, so the Reserved world and full writer bundle can be
+reopened at that successor while the source store stays
+selected. The next paired rule performs the two actual
+protected stores and enters the guarded continuation with
+the Active world. Both pieces quantify over every actual
+target successor and the client supplies no matched trace.
 [Lean guarded judgment and protected rule](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/CallResource/Simulation/Guarded/Thms.lean)
 
-This fragment treats paired single selections in the existing
-no-fork runtime. The frozen source-only replay, target-only
-least recursion, fresh-child judgments, external call arm,
+This fragment treats target-only least steps and paired
+single selections in the existing no-fork runtime. The frozen
+source-only replay, fresh-child judgments, external call arm,
 full `state_interp`, and empty-main or concurrent adequacy
 remain open for this Iris judgment.
 
@@ -1465,3 +1495,9 @@ SHA-256 is
 - `simulation/closed_sim.v:115–134,187–194,230–251` and
   `simulation/lifting.v:185–203,273–290` fix the nested fixpoints,
   positive source-step branch and paired primitive and base-step lifting.
+- `simulation/closed_sim.v:35–54,56–72,610–624` fixes the
+  alternatives per actual target successor, positive occurrence of the
+  least predicate, and the target-step rule at a fixed source pool.
+  Lean Iris `Iris/BI/Lib/Fixpoint.lean:16–31,62–100` supplies
+  the monotone least fixpoint, unfolding and induction.
+  [Pinned Lean Iris](https://github.com/hiloopai/iris-lean/blob/8b7e85ded4d5a9c560c042362cefdc2f1fb6d18d/Iris/Iris/BI/Lib/Fixpoint.lean)

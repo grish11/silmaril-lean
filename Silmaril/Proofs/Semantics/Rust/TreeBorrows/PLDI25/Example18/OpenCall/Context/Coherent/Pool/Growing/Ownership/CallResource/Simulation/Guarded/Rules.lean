@@ -25,6 +25,88 @@ theorem unfold_sim :
   exact BI.equiv_iff.1 <| OFE.eq_dist_2 fun _ =>
     (fixpoint_unfold (body targetStep sourceStep world localResources post).toContractiveHom).dist p
 
+theorem unfold_least {rec : Assertion GF Phase} :
+    body targetStep sourceStep world localResources post rec p ⊣⊢
+      (Input sourceStep world localResources p -∗ |==>
+        Outcome targetStep sourceStep world localResources post rec p) := by
+  exact (least_fixpoint_unfold (layer targetStep sourceStep world localResources post rec)).to_bi
+
+theorem least_iter {rec inv : Assertion GF Phase} :
+    ⊢ □ (∀ q, layer targetStep sourceStep world localResources post rec inv q -∗ inv q) -∗
+      ∀ q, body targetStep sourceStep world localResources post rec q -∗ inv q := by
+  letI : NonExpansive inv := ⟨fun _ _ _ h => by cases (show _ = _ from h); exact .rfl⟩
+  exact least_fixpoint_iter (layer targetStep sourceStep world localResources post rec)
+
+theorem select_actual {handle : Example18.Pool → IProp GF} {next : Example18.Pool}
+    (actual : Concurrent.PoolStep targetStep p.target p.slot next) :
+    ⊢ Select targetStep p handle ==∗ handle next := by
+  iunfold Select
+  iintro ⟨_, steps⟩
+  iapply steps $$ %next %actual
+
+theorem open_least {rec : Assertion GF Phase} :
+    ⊢ body targetStep sourceStep world localResources post rec p ∗
+        Input sourceStep world localResources p ==∗
+      Outcome targetStep sourceStep world localResources post rec p := by
+  iintro ⟨least, input⟩
+  ihave opened := unfold_least.mp $$ least
+  iapply opened $$ input
+
+theorem least_stuck_post {rec : Assertion GF Phase}
+    (stuck : ∀ next, ¬ Concurrent.PoolStep targetStep p.target p.slot next) :
+    ⊢ body targetStep sourceStep world localResources post rec p ∗
+        Input sourceStep world localResources p ==∗ world p ∗ post p := by
+  iintro start
+  imod open_least $$ start with outcome
+  iunfold Outcome at outcome
+  iunfold LayerOutcome at outcome
+  icases outcome with (done | step)
+  · imodintro
+    iexact done
+  · iunfold Select at step
+    icases step with ⟨%ready, _⟩
+    obtain ⟨next, actual⟩ := ready
+    exact False.elim (stuck next actual)
+
+private theorem select_mono {first rest : Example18.Pool → IProp GF}
+    (weaken : ∀ next, first next ⊢ rest next) :
+    Select targetStep p first ⊢ Select targetStep p rest := by
+  iunfold Select
+  iintro ⟨ready, handle⟩
+  iframe ready
+  iintro %next %actual
+  imod handle $$ %next %actual with branch
+  imodintro
+  iapply weaken next $$ branch
+
+theorem least_target {rec : Assertion GF Phase} :
+    ⊢ (Input sourceStep world localResources p -∗ |==>
+        Select targetStep p (TargetOnly sourceStep world localResources
+          (body targetStep sourceStep world localResources post rec) p)) -∗
+      body targetStep sourceStep world localResources post rec p := by
+  iintro step
+  iapply unfold_least.mpr
+  iintro input
+  imod step $$ input with next
+  imodintro
+  iunfold Outcome
+  iunfold LayerOutcome
+  iright
+  iapply select_mono (fun _ => or_intro_l) $$ next
+
+theorem least_zero {rec : Assertion GF Phase} :
+    ⊢ (Input sourceStep world localResources p -∗ |==> (world p ∗ post p)) -∗
+      body targetStep sourceStep world localResources post rec p := by
+  iintro finish
+  iapply unfold_least.mpr
+  iintro input
+  imod finish $$ input with result
+  imodintro
+  iunfold Outcome
+  iunfold LayerOutcome
+  ileft
+  iexact result
+
 theorem intro_step :
     ⊢ (Input sourceStep world localResources p -∗ |==>
         Advance targetStep sourceStep world localResources
@@ -32,38 +114,45 @@ theorem intro_step :
       Sim targetStep sourceStep world localResources post p := by
   iintro step
   iapply unfold_sim.mpr
-  iunfold body
+  iapply unfold_least.mpr
   iintro input
   imod step $$ input with next
   imodintro
   iunfold Outcome
+  iunfold LayerOutcome
   iright
-  iexact next
+  iunfold Advance at next
+  iapply select_mono (fun _ => or_intro_r) $$ next
 
 theorem intro_post :
     ⊢ (Input sourceStep world localResources p -∗ |==> (world p ∗ post p)) -∗
       Sim targetStep sourceStep world localResources post p := by
   iintro finish
   iapply unfold_sim.mpr
-  iunfold body
-  iintro input
-  imod finish $$ input with result
-  imodintro
-  iunfold Outcome
-  ileft
-  iexact result
+  iapply least_zero $$ finish
 
-/-- The selected world and recursive assertion are used together when the
-guard is opened. This lemma keeps the guard around the next unfolding. -/
 theorem resume :
     ▷ (Input sourceStep world localResources p ∗ Sim targetStep sourceStep world localResources post p) ⊢
       ▷ |==> Outcome targetStep sourceStep world localResources post
         (Sim targetStep sourceStep world localResources post) p := by
   apply later_mono
   iintro ⟨input, sim⟩
-  ihave opened := unfold_sim.mp $$ sim
-  iunfold body at opened
+  ihave least := unfold_sim.mp $$ sim
+  ihave opened := unfold_least.mp $$ least
   iapply opened $$ input
+
+theorem target_resume {rec : Assertion GF Phase} {next : Example18.Pool} :
+    ⊢ TargetOnly sourceStep world localResources
+        (body targetStep sourceStep world localResources post rec) p next ==∗
+      ∃ phase : Phase, Outcome targetStep sourceStep world localResources post rec
+        (p.after phase next p.source) := by
+  iintro targetOnly
+  iunfold TargetOnly at targetOnly
+  icases targetOnly with ⟨%phase, input, least⟩
+  imod open_least $$ [$least $input] with outcome
+  imodintro
+  iexists phase
+  iexact outcome
 
 theorem advance_resume {next : Example18.Pool}
     (targetPhysical : Concurrent.PoolStep targetStep p.target p.slot next) :
@@ -75,8 +164,11 @@ theorem advance_resume {next : Example18.Pool}
           (Sim targetStep sourceStep world localResources post) (p.after phase next back) := by
   iintro advance
   iunfold Advance at advance
+  iunfold Select at advance
   icases advance with ⟨_, handle⟩
-  imod handle $$ %next %targetPhysical with ⟨%phase, %back, %sourcePhysical, delayed⟩
+  imod handle $$ %next %targetPhysical with paired
+  iunfold Matched at paired
+  icases paired with ⟨%phase, %back, %sourcePhysical, delayed⟩
   ihave continuation := resume $$ delayed
   imodintro
   iexists phase, back

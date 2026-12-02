@@ -12,6 +12,10 @@ variable {GF : BundledGFunctors} {Phase : Type}
 
 local bi (IProp GF)
 
+instance layer_mono (targetStep sourceStep : Step) (world localResources post rec : Assertion GF Phase) :
+    BIMonoPred (layer targetStep sourceStep world localResources post rec) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.layer_mono targetStep sourceStep world localResources post rec
+
 instance body_contractive (targetStep sourceStep : Step) (world localResources post : Assertion GF Phase) :
     Contractive (body targetStep sourceStep world localResources post) :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.body_contractive targetStep sourceStep world localResources post

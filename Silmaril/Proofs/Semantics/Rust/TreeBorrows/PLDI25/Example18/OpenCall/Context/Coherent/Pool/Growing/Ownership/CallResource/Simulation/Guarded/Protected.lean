@@ -57,6 +57,7 @@ theorem protected_write {names : Names} {scalar : ScalarRel} {calls : CallResour
     ensures separateT separateS _ $$ [$world $call $writer $continuation] with ⟨progress, handle⟩
   imodintro
   iunfold Advance
+  iunfold Select
   isplitl [progress]
   · iexact progress
   · iintro %next %targetPhysical
@@ -68,6 +69,7 @@ theorem protected_write {names : Names} {scalar : ScalarRel} {calls : CallResour
     have sourceLookup : (back.threads[i]?).isSome = true := by simp [matched.2.2.1.selected]
     ihave laterSim := continuation $$ %next %back %matched.2
     imodintro
+    iunfold Matched
     iexists activePhase, back
     isplitr [world call writer laterSim]
     · ipureintro
