@@ -11,6 +11,7 @@ import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListIndexMutation
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListSearch
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringAffix
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringPartition
 
 public section
 
@@ -225,6 +226,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | stringAffix ran | stringAffixFrom ran | stringAffixBetween ran => exact (stringAffixes_iff_stringAffixAt ..).mp ran
   | stringSearch ran | stringSearchFrom ran | stringSearchBetween ran =>
     exact (stringSearches_iff_stringSearchAt ..).mp ran
+  | stringPartition ran => exact (stringPartitions_iff_stringPartitionAt ..).mp ran
   | listClear ran => simp only [invoke, clearAt, runBind, (clearEdits ..).mp ran]
   | dictClear ran => simp only [invoke, clearDictAt, runBind, (dictClears_iff_clearDict ..).mp ran]
   | dictGet ran | dictGetDefault ran => exact (dictGets_iff_getAt ..).mp ran
@@ -352,6 +354,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | listIndex => exact .listIndex ((listIndexes_iff_indexListAt ..).mpr rfl)
         | stringAffix => exact .stringAffix ((stringAffixes_iff_stringAffixAt ..).mpr rfl)
         | stringSearch => exact .stringSearch ((stringSearches_iff_stringSearchAt ..).mpr rfl)
+        | stringPartition => exact .stringPartition ((stringPartitions_iff_stringPartitionAt ..).mpr rfl)
         | listClear | dictClear | dictPopItem | dictSnapshot => exact .unaryExtra rfl
         | dictGet => exact .dictGet ((dictGets_iff_getAt ..).mpr rfl)
         | dictPop => exact .dictPop ((dictPops_iff_popAt ..).mpr rfl)

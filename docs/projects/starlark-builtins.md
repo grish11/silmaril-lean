@@ -460,10 +460,49 @@ different string element widths and leaves the tested empty-needle and
 overlap details implicit. The checked controls follow the pinned Go byte
 window and Go's nonoverlapping and rune-count rules. CPython uses code point
 bounds, accepts the tested Boolean and wider integer bounds, and returns
-zero for an empty needle with reversed or past-end bounds. The next family
-is `partition` and `rpartition`. It adds a UTF-8 boundary argument for
-the returned strings and a fresh tuple outcome.
+zero for an empty needle with reversed or past-end bounds.
 [Pinned count spec][spec-string-count] · [Pinned Go count][go-string-count] · [Go 1.25.14 count][go-stdlib-string-count] · [Proof headers](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [UTF-8 source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringSearchChecks.lean)
+
+## Bound string partition and rpartition
+
+Direct and saved calls take exactly one positional string separator.
+A saved method retains the original immutable receiver. Shared call
+preparation evaluates and expands the reached operands before dispatch.
+Dispatch rejects keywords, incorrect positional arity, non-string
+separators, and the empty string in that order.
+
+The search covers the entire receiver. `partition` selects the first match
+and `rpartition` selects the last, including overlapping candidates. A
+match returns the bytes before it, the supplied separator, and the bytes
+after it. A miss returns `(receiver, "", "")` from `partition` and
+`("", "", receiver)` from `rpartition`. Every successful call allocates a
+fresh three-field tuple with a canonical string key cache. Errors preserve
+the full store reached after operand evaluation, including argument
+allocations and edits. An operand failure prevents dispatch.
+
+`partitionMatch_boundaries` proves that a nonempty UTF-8 separator at a
+checked byte occurrence has both endpoints at valid code-point boundaries.
+This makes the checked output decodes succeed for all admitted strings.
+The string carrier contains well-formed UTF-8. A byte-producing operation
+such as indexing into a multibyte scalar can fail before the call if it
+would expose an invalid string. The defensive output rejection is
+unreachable on admitted values. `stringPartitions_iff_stringPartitionAt`
+relates the independent field, failure, and exact fresh-cell rules to the
+regular builtin and tuple allocator.
+[Proof headers](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [UTF-8 source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringPartitionChecks.lean)
+
+The pinned spec specifies the first and last split and allows
+implementations to restrict strings to valid text. It explicitly gives the
+forward miss slots. Pinned Go supplies the rightward miss slots and the
+concrete validation order. Go and CPython agree on the controls' tuple
+contents for valid UTF-8 operands. Subsequent length queries observe
+bytes in checked Starlark and Go and code points in CPython. The separate
+raw-byte receiver control reaches a partition in Go and uses a whole Unicode
+code point in CPython. In the checked evaluator, indexing stops before
+separator evaluation. The next related family is `removeprefix` and
+`removesuffix`, which can reuse the boundary argument for anchored
+matches and need a rule for the empty affix.
+[Pinned partition spec][spec-string-partition] · [Pinned rpartition spec][spec-string-rpartition] · [Pinned Go partition][go-string-partition] · [Pinned Go affix removal][go-string-removefix]
 
 ## Bound dictionary get and clear
 
@@ -768,3 +807,8 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 
 [spec-string-count]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7count
 [go-stdlib-string-count]: https://github.com/golang/go/blob/go1.25.14/src/strings/strings.go#L40-L59
+
+[spec-string-partition]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7partition
+[spec-string-rpartition]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7rpartition
+[go-string-partition]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1884-L1910
+[go-string-removefix]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1913-L1926
