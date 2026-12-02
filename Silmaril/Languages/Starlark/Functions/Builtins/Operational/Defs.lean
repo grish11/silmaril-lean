@@ -76,6 +76,57 @@ inductive DictGets (state : State) (address : Address) (key fallback : Lists.Val
   | failed {error : Error} : Comparison.DictionaryLookup state.heap address key (.error error) →
       DictGets state address key fallback (.error error state)
 
+/-- Allocate pairs in row order using the checked immutable tuple rule. -/
+inductive SnapshotPairs : State → List Entry → List Lists.Value → State → Prop where
+  | empty (state : State) : SnapshotPairs state [] [] state
+  | pair {state next final : State} {row : Entry} {rows : List Entry} {pairs : List Lists.Value} :
+      allocateTuple [row.key, row.value] state = .ok (.tuple state.heap.size) next →
+      SnapshotPairs next rows pairs final →
+      SnapshotPairs state (row :: rows) (.tuple state.heap.size :: pairs) final
+
+inductive SnapshotFields (state : State) (rows : List Entry) :
+    DictSnapshot → List Lists.Value → State → Prop where
+  | keys : SnapshotFields state rows .keys (rows.map Entry.key) state
+  | values : SnapshotFields state rows .values (rows.map Entry.value) state
+  | items {pairs : List Lists.Value} {final : State} :
+      SnapshotPairs state rows pairs final → SnapshotFields state rows .items pairs final
+
+/-- Read the canonical rows once. A failed read allocates nothing. -/
+inductive Snapshots (state : State) (address : Address) (kind : DictSnapshot) :
+    Outcome Lists.Value → Prop where
+  | readError {error : Error} : Comparison.dictionaryEntries state.heap address = .error error →
+      Snapshots state address kind (.error error state)
+  | read {rows : List Entry} {fields : List Lists.Value} {next : State} :
+      Comparison.dictionaryEntries state.heap address = .ok rows →
+      SnapshotFields state rows kind fields next →
+      Snapshots state address kind (allocate fields next)
+
+/-- The outer list follows the fresh pair cells for items and is the only
+new cell for keys and values. -/
+@[expose] def snapshotListAddress (kind : DictSnapshot) (base : Address) (rows : List Entry) : Address :=
+  base + if kind = .items then rows.length else 0
+
+@[expose] def snapshotPairRefs (base : Address) : List Entry → List Lists.Value
+  | [] => []
+  | _ :: rows => .tuple base :: snapshotPairRefs (base + 1) rows
+
+@[expose] def snapshotListFields (kind : DictSnapshot) (base : Address) (rows : List Entry) : List Lists.Value :=
+  match kind with
+  | .keys => rows.map Entry.key
+  | .values => rows.map Entry.value
+  | .items => snapshotPairRefs base rows
+
+/-- Observe the ordered shallow fields of each new pair. -/
+@[expose] def snapshotPairCells (heap : Heap) (base : Address) : List Entry → Prop
+  | [] => True
+  | row :: rows =>
+    heap.tupleFields base = .ok [row.key, row.value] ∧ snapshotPairCells heap (base + 1) rows
+
+structure SnapshotLayout (kind : DictSnapshot) (base : Address) (rows : List Entry) (heap : Heap) : Prop where
+  outer : heap[snapshotListAddress kind base rows]? =
+    some ⟨.list (snapshotListFields kind base rows), false⟩
+  pairs : kind = .items → snapshotPairCells heap base rows
+
 /-- Built-in calls on expanded arguments, with independent arity, type and
 store premises. Collection allocation reuses the shared heap primitives. -/
 inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value → Prop where
@@ -142,6 +193,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
   | dictClear {address : Address} {out : Outcome Unit} :
       DictClears state address out →
       Invokes state (.dictClear address) ⟨[], []⟩ (Outcome.resume out fun () => pure (.scalar .none))
+  | dictSnapshot {address : Address} {kind : DictSnapshot} {out : Outcome Lists.Value} :
+      Snapshots state address kind out → Invokes state (.dictSnapshot kind address) ⟨[], []⟩ out
   | unaryExtra {id : Builtin} {value : Lists.Value} : maxArity id = 0 →
       Invokes state id ⟨[value], []⟩ (.error (arityError id 1) state)
   | listAppend {address : Address} {value : Lists.Value} {out : Outcome Lists.Value} :

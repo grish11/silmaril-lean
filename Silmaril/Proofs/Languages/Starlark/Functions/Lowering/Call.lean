@@ -89,6 +89,33 @@ private theorem getAtAction (address : Address) (key fallback : Value) :
     | error => exact ⟨rfl, rfl⟩
     | ok result => cases result <;> exact ⟨rfl, rfl⟩
 
+private theorem snapshotFieldsAction (kind : DictSnapshot) (rows : List Entry) :
+    FrameAction (Builtins.snapshotFields kind rows) := by
+  cases kind with
+  | keys | values => exact actionPure _
+  | items =>
+    rw [Builtins.snapshotFields]
+    induction rows with
+    | nil => exact actionPure _
+    | cons row rows ih =>
+      rw [List.mapM_cons]
+      exact actionBind (actionAllocateTuple _) fun _ => actionBind ih fun _ => actionPure _
+
+private theorem snapshotAtAction (kind : DictSnapshot) (address : Address) :
+    FrameAction (Builtins.snapshotAt kind address) := by
+  have allocated (rows : List Entry) := actionBind (snapshotFieldsAction kind rows) actionAllocate
+  constructor
+  · intro state bindings
+    simp only [Builtins.snapshotAt, rebind]
+    cases Comparison.dictionaryEntries state.heap address with
+    | error => rfl
+    | ok rows => exact (allocated rows).1 state bindings
+  · intro state
+    unfold Builtins.snapshotAt
+    cases Comparison.dictionaryEntries state.heap address with
+    | error => exact ⟨rfl, rfl⟩
+    | ok rows => exact (allocated rows).2 state
+
 private theorem builtinAction (id : Builtin) (actual : Actual) :
     FrameAction (Builtins.invoke id actual) := by
   have truthAction (value : Value) : FrameAction (Iteration.truth value) := by
@@ -117,6 +144,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | tuple => exact actionAllocateTuple _
       | listClear => exact actionBind (editListAction _ _) fun () => actionPure _
       | dictClear => exact actionBind (editAction _ _) fun () => actionPure _
+      | dictSnapshot => exact snapshotAtAction _ _
       | _ => exact actionThrow _
     | cons value rest =>
       cases rest with
@@ -141,7 +169,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | listAppend => exact appendAction _ _
         | listExtend => exact extendAtAction _ _
         | dictGet => exact getAtAction _ _ _
-        | listClear | dictClear => exact actionThrow _
+        | listClear | dictClear | dictSnapshot => exact actionThrow _
 
 private def transportPlan (bindings : Binding → Option Value) {available : List DeclarationId} :
     Outcome (CallPlan available) → Outcome (CallPlan available)

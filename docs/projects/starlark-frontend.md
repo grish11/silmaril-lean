@@ -543,6 +543,30 @@ profile follows pinned Go for `get` on a frozen or actively iterated
 table, where the pinned spec differs.
 [Lookup, guard and profile details](starlark-builtins.md#bound-dictionary-get-and-clear) · [Same-source controls](../../Silmaril/Languages/Starlark/Frontend/Module/DictionaryMethodChecks.lean)
 
+### Bound dictionary snapshots
+
+`.keys`, `.values` and `.items` use the same postfix and callable path as
+`.get` and `.clear`. Each invocation reads the dictionary bound at
+selection time. It allocates the list from the table as reached, including
+any earlier writes. Saving the method before changing the receiver is
+distinct from saving the list returned by calling it.
+
+```starlark
+table = {7: 8, 2: 3}
+read = table.items
+table[7] = 31
+saved = read()
+table.clear()
+out = saved[0][1]  # 31
+```
+
+The checked rules admit frozen and actively iterated reads, and follow the
+receiver when publishing a saved method. The normal argument pipeline
+still evaluates any supplied operands before reporting an arity or keyword
+error. Attribute stores, discovery and bound-method identity or keys
+remain outside the slice.
+[Snapshot rules and oracle comparison](starlark-builtins.md#bound-dictionary-snapshots)
+
 ### Calls in return expressions
 
 Module functions use the same suite parser as the standalone scalar frontend.
@@ -1538,6 +1562,7 @@ lake build --wfail +Silmaril.Languages.Starlark.Frontend.Checks \
   +Silmaril.Languages.Starlark.Frontend.Module.ForChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.BoundMethodChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.DictionaryMethodChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.DictionarySnapshotChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.TupleDisplayChecks +Silmaril.Languages.Starlark.Checks
 scripts/starlark/frontend/run.sh

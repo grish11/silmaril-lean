@@ -12,22 +12,22 @@ open Modules (globalSlot)
 open Lists (Address Attribute State)
 
 public inductive DictMethodFailure where
-  | receiver
+  | receiver (selector : Attribute)
   | operand
   | unhashable
   | arity (selector : Attribute) (supplied : Nat)
-  | keyword
+  | keyword (selector : Attribute)
   | iterating
   deriving DecidableEq
 
 public def DictMethodFailure.goMessage : DictMethodFailure → String
-  | .receiver => "list has no .get field or method"
+  | .receiver selector => s!"list has no .{selector.name} field or method"
   | .operand => "len: value of type int has no len"
   | .unhashable => "get: unhashable type: list"
   | .arity .get 0 => "get: got 0 arguments, want at least 1"
   | .arity .get n => s!"get: got {n} arguments, want at most 2"
   | .arity selector n => s!"{selector.name}: got {n} arguments, want 0"
-  | .keyword => "get: unexpected keyword arguments"
+  | .keyword selector => s!"{selector.name}: unexpected keyword arguments"
   | .iterating => "cannot clear hash table during iteration"
 
 public structure DictMethodControl where
@@ -74,9 +74,9 @@ public def dictionaryMethodControls : List DictMethodControl := [
   ⟨"dict-get-operand-error-before-validation", setup ++
     "out=note(1,alias).get(len(note(2,9)),note(3,40))", .error .operand, rows, 12⟩,
   ⟨"dict-get-receiver-error-before-arguments", setup ++
-    "out=note(1,[]).get(note(2,7))", .error .receiver, rows, 1⟩,
+    "out=note(1,[]).get(note(2,7))", .error (.receiver .get), rows, 1⟩,
   ⟨"dict-get-keywords-before-arity-and-hash", setup ++
-    "out=alias.get(note(1,[]),note(2,8),note(3,7),x=note(4,9))", .error .keyword, rows, 1234⟩,
+    "out=alias.get(note(1,[]),note(2,8),note(3,7),x=note(4,9))", .error (.keyword .get), rows, 1234⟩,
   ⟨"dict-get-arity-before-hash", setup ++
     "out=alias.get(note(1,[]),note(2,8),note(3,7))", .error (.arity .get 3), rows, 123⟩,
   ⟨"dict-get-missing-arity", setup ++
@@ -99,14 +99,14 @@ private def caller : State :=
 
 private def failureMatches (address : Address) (expected : DictMethodFailure) (actual : Lists.Error) : Bool :=
   match expected, actual with
-  | .receiver, .missingAttribute (.list _) "get"
+  | .receiver selector, .missingAttribute (.list _) name => selector.name == name
   | .operand, .builtinType .len (.scalar (.int 9))
   | .unhashable, .unhashableKey (.list _)
   | .unhashable, .unhashableKey (.tuple _) => true
   | .arity selector count, .builtinArity method minimum maximum supplied =>
     let (lo, hi) : Nat × Nat := if selector = .get then (1,2) else (0,0)
     some method == selector.bind (.dict address) && minimum == lo && maximum == hi && supplied == count
-  | .keyword, .builtinKeyword (.dictGet bound) "x"
+  | .keyword selector, .builtinKeyword method "x" => some method == selector.bind (.dict address)
   | .iterating, .activeIteration bound => bound == address
   | _, _ => false
 

@@ -25,11 +25,11 @@ def typeName : Lists.Value → String
 
 def minArity : Builtin → Nat
   | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _ | .dictGet _ => 1
-  | .bool | .list | .tuple | .listClear _ | .dictClear _ => 0
+  | .bool | .list | .tuple | .listClear _ | .dictClear _ | .dictSnapshot _ _ => 0
 
 def maxArity : Builtin → Nat
   | .range => 3
-  | .listClear _ | .dictClear _ => 0
+  | .listClear _ | .dictClear _ | .dictSnapshot _ _ => 0
   | .dictGet _ => 2
   | _ => 1
 
@@ -110,6 +110,20 @@ def clearDictAt (address : Address) : Meaning Lists.Value := do
   clearDict address
   return .scalar .none
 
+/-- Copy field references in dictionary order. Only items allocates a
+fresh immutable pair per row, using the ordinary tuple allocator. -/
+def snapshotFields : DictSnapshot → List Entry → Meaning (List Lists.Value)
+  | .keys, rows => pure (rows.map Entry.key)
+  | .values, rows => pure (rows.map Entry.value)
+  | .items, rows => rows.mapM fun row => allocateTuple [row.key, row.value]
+
+/-- Read one reached table and allocate a new list. The read runs without
+an iterator or mutability guard. -/
+def snapshotAt (kind : DictSnapshot) (address : Address) : Meaning Lists.Value := fun state =>
+  match Comparison.dictionaryEntries state.heap address with
+  | .error error => .error error state
+  | .ok rows => (snapshotFields kind rows >>= allocate) state
+
 def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .bool, value => boolValue <$> truth value
   | .len, .string text => pure (countValue text.utf8ByteSize)
@@ -125,7 +139,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .listAppend address, value => appendAt address value
   | .listExtend address, value => extendAt address value
   | .dictGet address, key => getAt address key (.scalar .none)
-  | id@(.listClear _), _ | id@(.dictClear _), _ => throw (arityError id 1)
+  | id@(.listClear _), _ | id@(.dictClear _), _ | id@(.dictSnapshot _ _), _ => throw (arityError id 1)
 
 /-- Apply a built-in callable to expanded arguments. All admit only
 positional arguments, and keyword rejection precedes the other checks. -/
@@ -140,6 +154,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .tuple => allocateTuple []
     | .listClear address => clearAt address
     | .dictClear address => clearDictAt address
+    | .dictSnapshot kind address => snapshotAt kind address
     | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _ | .dictGet _ =>
       throw (arityError id 0)
   | _, [], first :: second :: rest =>
