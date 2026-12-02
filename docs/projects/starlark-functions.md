@@ -455,7 +455,8 @@ Call shapes and spread value domains follow the
 ### Comprehensions in parameter defaults
 
 A positional or keyword-only default may use the same normalized
-placement grammar in a module or nested function definition. The resolver
+placement grammar in a module or nested function definition. The UTF-8
+frontend admits these defaults on checked module definitions. The resolver
 reads defaults in the defining scope before entering the parameter and
 body scope. Reads from further enclosing functions contribute to the
 defining closure's captures.
@@ -477,9 +478,13 @@ the values reachable through those defaults.
 the complete staged definition in the existing finite declaration
 context. Their hypotheses are operand admission and a scratch-free
 input. They cover the exact outcome, frame, heap and iterator stack.
-The source correspondence shares normalized elaboration. Quotation
-still supplies only ordinary operands and target patterns.
-[Theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [Lean fixtures](../../Silmaril/Languages/Starlark/Modules/Resolve/CompExpressionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/comprehensions/check.go)
+The declaration-order denotation has exact agreement with independent
+execution for the placed definition. A reached failure restores the
+enclosing slots and direct bindings and retains the reached heap.
+The UTF-8 source correspondence uses normalized elaboration with separate
+environments for the header and body. Quotation still supplies ordinary
+operands and target patterns.
+[Theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [UTF-8 defaults](starlark-frontend.md#comprehension-bearing-defaults) · [Lean fixtures](../../Silmaril/Languages/Starlark/Modules/Resolve/CompExpressionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/comprehensions/check.go)
 
 Lean continues to start each comprehension evaluation with fresh
 locals. A default of

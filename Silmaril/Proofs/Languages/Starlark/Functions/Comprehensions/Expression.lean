@@ -648,6 +648,57 @@ private theorem sequenceMeaning (program : Program) (available : List Declaratio
       | signal => pure signal :=
   funext (sequenceDenotation program available first rest)
 
+private theorem definition_stages_order (program : Program) (available : List DeclarationId)
+    (stages : ExpressionStages) (defaults : List (Binding × Expression)) (finish : Body) :
+    let eval := denoteBody program available
+    eval (defaults.foldr (fun (parameter, expr) rest => .seq (expr.compile stages (defaultSlot parameter)) rest)
+      finish) =
+      defaults.foldr (fun (parameter, expr) rest state =>
+        Outcome.resume (eval (expr.compile stages (defaultSlot parameter)) state) fun
+        | .next => rest
+        | signal => pure signal) (eval finish) := by
+  induction defaults with
+  | nil => rfl
+  | cons item rest ih =>
+    cases item
+    simp only [List.foldr_cons, sequenceMeaning, ih]
+
+theorem definition_defaults_order (program : Program) (available : List DeclarationId)
+    (target : Binding) (id : DeclarationId) (defaults : List (Binding × Expression))
+    (stages : ExpressionStages) (state : State) :
+    let eval := denoteBody program available
+    let install := eval (.seq (.define expressionSlot id) (returnSaved expressionSlot))
+    let step := fun (item : Binding × Expression) (rest : Meaning Flow) input =>
+      Outcome.resume (eval (item.2.compile stages (defaultSlot item.1)) input) fun
+      | .next => rest
+      | signal => pure signal
+    eval (definitionWithDefaults stages target id defaults) state =
+      completeCall state (some target) ((defaults.foldr step install) state) := by
+  dsimp only
+  rw [definitionWithDefaults, denoteBody.eq_def program available (.assignScoped target [] _)]
+  change completeCall state (some target) (denoteBody program available _ state) = _
+  rw [definition_stages_order] <;> rfl
+
+private theorem failed_completion_keeps_bindings (caller : State) (target : Binding) (inner : Outcome Flow)
+    (error : Error) (reached : State)
+    (failed : completeCall caller (some target) inner = .error error reached) :
+    reached.slots = caller.slots ∧ reached.bindings = caller.bindings := by
+  cases inner with
+  | ok => simp [completeCall, writeCallResult] at failed
+  | error =>
+    simp only [completeCall, EStateM.Result.error.injEq] at failed
+    rw [← failed.2]
+    exact ⟨rfl, rfl⟩
+
+theorem failed_definition_keeps_bindings (program : Program) (available : List DeclarationId)
+    (target : Binding) (id : DeclarationId) (defaults : List (Binding × Expression))
+    (stages : ExpressionStages) (state reached : State) (error : Error)
+    (failed : denoteBody program available (definitionWithDefaults stages target id defaults) state =
+      .error error reached) :
+    reached.slots = state.slots ∧ reached.bindings = state.bindings := by
+  rw [definition_defaults_order] at failed
+  exact failed_completion_keeps_bindings state target _ error reached failed
+
 theorem augment_index_order (program : Program) (available : List DeclarationId)
     (op : AugmentedOp) (receiver subscript rhs : Expression) (stages : ExpressionStages) (state : State) :
     let eval := denoteBody program available

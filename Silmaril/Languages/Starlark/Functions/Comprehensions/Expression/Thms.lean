@@ -273,6 +273,34 @@ theorem exec_addName_iff_lowered (program : Program) (available : List Declarati
   rw [addName_preserves program available target rhs admitted state free start]
   exact exec_iff_denoteBody _ _ _ _ _
 
+/-- Independent execution follows the declaration-order default stages in the
+defining frame. Errors stop the fold and skip installation. The completion
+uses the exact reached state and restores the caller's bindings. -/
+theorem definition_exec_iff_denoteOrder (program : Program) (available : List DeclarationId)
+    (target : Binding) (id : DeclarationId) (defaults : List (Binding × Expression))
+    (stages : ExpressionStages) (state : State) (out : Outcome Flow) :
+    let eval := denoteBody program available
+    let install := eval (.seq (.define expressionSlot id) (returnSaved expressionSlot))
+    let step := fun (item : Binding × Expression) (rest : Lists.Meaning Flow) input =>
+      Outcome.resume (eval (item.2.compile stages (defaultSlot item.1)) input) fun
+      | .next => rest
+      | signal => pure signal
+    Exec program available state (definitionWithDefaults stages target id defaults) out ↔
+      completeCall state (some target) ((defaults.foldr step install) state) = out := by
+  dsimp only
+  rw [exec_iff_denoteBody, Proofs.Languages.Starlark.Functions.Comprehensions.definition_defaults_order] <;> rfl
+
+/-- A failed staged definition leaves the prior binding layout and direct
+values intact, even after successful earlier defaults changed the heap. -/
+theorem failedDefinition_keeps_bindings (program : Program) (available : List DeclarationId)
+    (target : Binding) (id : DeclarationId) (defaults : List (Binding × Expression))
+    (stages : ExpressionStages) (state reached : State) (error : Lists.Error)
+    (failed : denoteBody program available (definitionWithDefaults stages target id defaults) state =
+      .error error reached) :
+    reached.slots = state.slots ∧ reached.bindings = state.bindings :=
+  Proofs.Languages.Starlark.Functions.Comprehensions.failed_definition_keeps_bindings
+    program available target id defaults stages state reached error failed
+
 /-- Replacing each admitted definition-time operand by scratch-lowered code
 preserves the exact outcome and state of the complete definition. -/
 theorem definition_defaults_preserved (program : Program) (available : List DeclarationId)
