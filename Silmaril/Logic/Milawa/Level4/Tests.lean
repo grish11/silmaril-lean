@@ -1,12 +1,11 @@
 module
 
-import Silmaril.Logic.Milawa.Level4.Draft.Thms
+import Silmaril.Logic.Milawa.Level4.Thms
 import Silmaril.Logic.Milawa.Level4.SplitExtensions.Thms
-meta import Silmaril.Logic.Milawa.Level4.Draft.Defs
+meta import Silmaril.Logic.Milawa.Level4.Checker.Defs
 
 open Silmaril.Milawa
 open Silmaril.Milawa.Level4
-open Silmaril.Milawa.Level4.Draft
 open Formula (pequal por)
 
 private def a : Term := .var "A"
@@ -29,11 +28,14 @@ private def checks (tag : String) (claim : Formula) (premises : List Formula)
 
 #guard dispatch.length == 34
 #guard (dispatch.map Prod.fst).eraseDups == dispatch.map Prod.fst
-#guard (dispatch.filter (fun entry => decide (entry.2 = .unported))).length == 5
-#guard (dispatch.filter (fun entry => decide (entry.2 = .unported))).all (fun (tag, _) =>
-  !step (context []) (.ofName tag) pa [pa] .none)
+#guard dispatch.all (fun (tag, rule) => decide (route (.ofName tag) = rule ∧ rule ≠ .inherited))
+#guard Level3.dispatcher.all (fun tag => decide (route (.ofName tag) = .inherited))
 
 #guard checkContext (context [])
+#guard (Level3.requiredAxioms ++ Wrapper.addedAxioms).all (Wrapper.requiredAxioms.contains ·)
+#guard Wrapper.requiredAxioms.all ((Level3.requiredAxioms ++ Wrapper.addedAxioms).contains ·)
+#guard (Level3.requiredTheorems ++ Wrapper.addedTheorems).all (Wrapper.requiredTheorems.contains ·)
+#guard Wrapper.requiredTheorems.all ((Level3.requiredTheorems ++ Wrapper.addedTheorems).contains ·)
 #guard (List.range Wrapper.requiredAxioms.length).all (fun i =>
   !checkContext { context [] with axioms := Wrapper.requiredAxioms.eraseIdx i })
 #guard (List.range Wrapper.requiredTheorems.length).all (fun i =>
@@ -109,6 +111,19 @@ private def invert (t : Term) : Term := AuxSplit.ifTerm ⟨t, qnil, qt⟩
 #guard checks "EVAL-LEMMA-1-BLDR" (pequal ifABC c) [pequal a qt, pequal b c]
 #guard checks "EVAL-LEMMA-2-BLDR" (pequal ifABC b) [pequal a qnil, pequal c b]
 
+#guard checks "CLAUSE.FACTOR-BLDR-LEMMA-1" (por pa (pequal ifABC c))
+  [por pa lb, por pa (pequal a b), por pa (pequal b c)]
+#guard checks "CLAUSE.FACTOR-BLDR-LEMMA-2" (por pa (pequal ifABC b))
+  [por pa (pequal b qnil), por pa (pequal a b), por pa (pequal c b)]
+
+private def eqAB : Formula := NamedCongruence.equalFormula a b
+private def eqNotAB : Formula := NamedCongruence.equalFormula notA (AuxSplit.notTerm b)
+#guard checks "BUILD.EQUAL-BY-ARGS" eqNotAB [eqAB]
+#guard checks "BUILD.DISJOINED-EQUAL-BY-ARGS" (por pa eqNotAB) [por pa eqAB]
+
+#guard checks "CLAUSE.PROVE-ARBITRARY-FORMULA-FROM-ITS-CLAUSE" (pequal a b)
+  [lit (NamedCongruence.equalTerm a b)]
+
 #guard checks "BUILD.GENERIC-SUBSET" (por lb la) [la] (.inherited (.subset [la] [lb, la]))
 
 private def cutoffExtras : Extras := .limsplitCutoff ⟨[a], [b], true⟩
@@ -143,5 +158,6 @@ example : ∃ witness, Level1.level.Accepts (context [por lb la]) witness (por l
 #print axioms step_iff_source
 #print axioms accepts_iff_source
 #print axioms step_derives
+#print axioms level_contract
 #print axioms checked_witness
 #print axioms check_sound

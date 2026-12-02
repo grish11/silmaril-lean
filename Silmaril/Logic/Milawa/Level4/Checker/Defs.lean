@@ -10,21 +10,23 @@ public import Silmaril.Logic.Milawa.Level4.NegativeTerm.Defs
 public import Silmaril.Logic.Milawa.Level4.CCStepLemmas.Defs
 public import Silmaril.Logic.Milawa.Level4.EvalLemmas.Defs
 public import Silmaril.Logic.Milawa.Level4.ObviousTerm.Defs
+public import Silmaril.Logic.Milawa.Level4.FactorLemmas.Defs
+public import Silmaril.Logic.Milawa.Level4.NamedCongruence.Defs
+public import Silmaril.Logic.Milawa.Level4.FormulaFromClause.Defs
 
 @[expose] public section
 
-namespace Silmaril.Milawa.Level4.Draft
+namespace Silmaril.Milawa.Level4
 
 inductive Route where
   | auxSplit | replaceLiteral | cutoff | caseSplit
   | splitExtension (rule : SplitExtensions.Rule)
   | iffLiteral | negativeTerm | ccstep | evalLemma | obviousTerm
   | rewriteTrace (mode : RewriteTrace.Mode)
-  | unported | inherited
+  | factor | congruence | formulaFromClause | inherited
   deriving DecidableEq
 
-/-- All 34 active source arms in order. The unported arms reject locally
-until their guards and witness theorems are available. -/
+/-- The 34 active Level 4 source arms, in dispatcher order. -/
 def dispatch : List (String × Route) :=
   [ ("CLAUSE.SUBSTITUTE-IFF-INTO-LITERAL-BLDR", .iffLiteral)
   , ("CLAUSE.DISJOINED-SUBSTITUTE-IFF-INTO-LITERAL-BLDR", .iffLiteral)
@@ -55,11 +57,11 @@ def dispatch : List (String × Route) :=
   , ("EVAL-LEMMA-2-BLDR", .evalLemma)
   , (RewriteTrace.Mode.plain.tag, .rewriteTrace .plain)
   , (RewriteTrace.Mode.disjoined.tag, .rewriteTrace .disjoined)
-  , ("CLAUSE.FACTOR-BLDR-LEMMA-1", .unported)
-  , ("CLAUSE.FACTOR-BLDR-LEMMA-2", .unported)
-  , ("BUILD.EQUAL-BY-ARGS", .unported)
-  , ("BUILD.DISJOINED-EQUAL-BY-ARGS", .unported)
-  , ("CLAUSE.PROVE-ARBITRARY-FORMULA-FROM-ITS-CLAUSE", .unported) ]
+  , ("CLAUSE.FACTOR-BLDR-LEMMA-1", .factor)
+  , ("CLAUSE.FACTOR-BLDR-LEMMA-2", .factor)
+  , ("BUILD.EQUAL-BY-ARGS", .congruence)
+  , ("BUILD.DISJOINED-EQUAL-BY-ARGS", .congruence)
+  , ("CLAUSE.PROVE-ARBITRARY-FORMULA-FROM-ITS-CLAUSE", .formulaFromClause) ]
 
 def methodTag : Level1.Method → String
   | .unsupported tag => tag
@@ -85,12 +87,14 @@ def step (ctx : Context) (method : Level1.Method) (claim : Formula)
   | .evalLemma => claim.syntaxOk && EvalLemmas.sourceOk ctx tag claim premises extras.isNil
   | .obviousTerm => claim.syntaxOk && ObviousTerm.sourceOk ctx tag claim premises extras.isNil
   | .rewriteTrace mode => claim.syntaxOk && RewriteTrace.sourceOk ctx mode claim premises extras.trace
-  | .unported => false
+  | .factor => claim.syntaxOk && FactorLemmas.sourceOk ctx tag claim premises extras.isNil
+  | .congruence => claim.syntaxOk && NamedCongruence.sourceOk ctx tag claim premises extras.isNil
+  | .formulaFromClause => claim.syntaxOk && FormulaFromClause.sourceOk tag claim premises extras.isNil
   | .inherited => match extras with
     | .inherited lower => Level3.step ctx method claim premises lower
     | _ => false
 
-/-- Typed source conditions for the implemented arms and the Level 3 fallback. -/
+/-- Typed source conditions for the Level 4 arms and the Level 3 fallback. -/
 def SourceStep (ctx : Context) (method : Level1.Method) (claim : Formula)
     (premises : List Formula) (extras : Extras) : Prop :=
   let tag := methodTag method
@@ -108,7 +112,10 @@ def SourceStep (ctx : Context) (method : Level1.Method) (claim : Formula)
   | .obviousTerm => claim.syntaxOk = true ∧ ObviousTerm.SourceGuard ctx tag claim premises extras.isNil
   | .rewriteTrace mode =>
     claim.syntaxOk = true ∧ RewriteTrace.SourceGuard ctx mode claim premises extras.trace
-  | .unported => False
+  | .factor => claim.syntaxOk = true ∧ FactorLemmas.SourceGuard ctx tag claim premises extras.isNil
+  | .congruence => claim.syntaxOk = true ∧ NamedCongruence.SourceGuard ctx tag claim premises extras.isNil
+  | .formulaFromClause =>
+    claim.syntaxOk = true ∧ FormulaFromClause.SourceGuard tag claim premises extras.isNil
   | .inherited => match extras with
     | .inherited lower => Level3.SourceStep ctx method claim premises lower
     | _ => False
@@ -128,9 +135,9 @@ mutual
     | proof :: proofs => checkTree ctx proof && checkForest ctx proofs
 end
 
-/-- Draft checker. Recursive calls use Level 4 at every child of every step. -/
+/-- The context gate runs at entry. Recursive calls use Level 4 for every child. -/
 def level : Level Appeal where
   check ctx appeal :=
     if checkContext ctx && checkTree ctx appeal then some appeal.claim else none
 
-end Silmaril.Milawa.Level4.Draft
+end Silmaril.Milawa.Level4

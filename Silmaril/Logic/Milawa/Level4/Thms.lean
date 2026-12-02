@@ -1,13 +1,13 @@
 module
 
-public import Silmaril.Logic.Milawa.Level4.Draft.Defs
+public import Silmaril.Logic.Milawa.Level4.Checker.Defs
 public import Silmaril.Logic.Milawa.Level4.Wrapper.Thms
 import Silmaril.Logic.Milawa.Level1.Thms
-import Silmaril.Proofs.Logic.Milawa.Level4.Draft
+import Silmaril.Proofs.Logic.Milawa.Level4.Checker
 
 public section
 
-namespace Silmaril.Milawa.Level4.Draft
+namespace Silmaril.Milawa.Level4
 
 theorem step_iff_source (ctx : Context) (method : Level1.Method) (claim : Formula)
     (premises : List Formula) (extras : Extras) :
@@ -38,4 +38,4 @@ theorem check_sound {ctx : Context} {appeal : Appeal} {claim : Formula}
     claim.Valid interpret :=
   level_contract.sound accepted compatible satisfies
 
-end Silmaril.Milawa.Level4.Draft
+end Silmaril.Milawa.Level4

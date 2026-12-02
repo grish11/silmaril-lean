@@ -1,8 +1,8 @@
 module
 
-import Silmaril.Logic.Milawa.Level4.Draft.Thms
+import Silmaril.Logic.Milawa.Level4.Thms
 import Silmaril.Logic.Milawa.Level4.RewriteTrace.Thms
-meta import Silmaril.Logic.Milawa.Level4.Draft.Defs
+meta import Silmaril.Logic.Milawa.Level4.Checker.Defs
 
 open Silmaril.Milawa
 open Silmaril.Milawa.Level4
@@ -101,18 +101,18 @@ private def appeal (e : RewriteTrace.Extras) (claim : Formula) (children : List 
   .node (.ofName e.mode.tag) claim (children.map (fun f => .node .theorem f [] .none)) (.rewriteTrace e)
 
 example : ∃ w, Level1.level.Accepts ctx w goalFormula := by
-  apply Draft.checked_witness (appeal := appeal plain goalFormula [first, second])
-  change Draft.level.check ctx _ = some goalFormula
+  apply Level4.checked_witness (appeal := appeal plain goalFormula [first, second])
+  change Level4.level.check ctx _ = some goalFormula
   decide
 
 example : ∃ w, Level1.level.Accepts ctx w (por side goalFormula) := by
-  apply Draft.checked_witness (appeal := appeal disjoined (por side goalFormula) [por side first, por side second])
-  change Draft.level.check ctx _ = some (por side goalFormula)
+  apply Level4.checked_witness (appeal := appeal disjoined (por side goalFormula) [por side first, por side second])
+  change Level4.level.check ctx _ = some (por side goalFormula)
   decide
 
 example : ∃ w, Level1.level.Accepts emptyCtx w (por side emptyGoal) := by
-  apply Draft.checked_witness (appeal := appeal emptyDisjoined (por side emptyGoal) [])
-  change Draft.level.check emptyCtx _ = some (por side emptyGoal)
+  apply Level4.checked_witness (appeal := appeal emptyDisjoined (por side emptyGoal) [])
+  change Level4.level.check emptyCtx _ = some (por side emptyGoal)
   decide
 
 #print axioms RewriteTrace.sourceOk_iff

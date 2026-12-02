@@ -1,4 +1,4 @@
-# Milawa Level 4 local rules and wrapper
+# Milawa Level 4
 
 The pin is ACL2 **8.7** at `bc6f4f49e81a0711214a8d91f0d06e0e084d2204`.
 The dispatcher has 34 live local method arms and delegates other tags to
@@ -127,31 +127,46 @@ and right terms. Witnesses instantiate the live rule theorem, apply
 `rw.crewrite-rule-lemma` to the checked hypotheses and discharge them in
 order. [Lemma 1 guard][trace-one] · [Lemma 2 guard][trace-two]
 
-## Draft recursive checker
+## Recursive checker and predecessor interface
 
-`Silmaril.Logic.Milawa.Level4.Draft.Thms` exposes the typed checker for
-29 of the 34 Level 4 arms, including the [cutoff](milawa-level4-limsplit-cutoff.md)
-and the [case-splitting rules](milawa-level4-case-split.md). The five unported
-Level 4 tags are listed as `.unported` in `Draft.dispatch` and reject at
-their own dispatch arm. Other methods delegate to
+`Silmaril.Logic.Milawa.Level4.Thms` exposes the typed checker for all 34
+active local methods, including the [cutoff](milawa-level4-limsplit-cutoff.md)
+and the [case-splitting rules](milawa-level4-case-split.md). The exact tags
+are listed in source order in `Level4.dispatch`. Other methods delegate to
 `Level3.step`, and every immediate child is checked recursively by Level 4.
 The wrapper checks its context once. `Level4.SourceContext.toLevel3` proves
 that the same context has all the inherited Level 3 memberships and
 first-binding arities needed by `Level3.step_derives`.
 
-`Draft.step_iff_source` and `Draft.accepts_iff_source` describe acceptance
-for the implemented arms and the inherited steps. `Draft.checked_witness`
-gives a checked Level 1 appeal in the supplied context, independently of
-the guard computation. `Draft.check_sound` applies with an explicit
-compatible interpretation satisfying that context. The draft acceptance
-theorems cover just the implemented arms and fallback. [Dispatcher][dispatcher]
+`Level4.step` checks a single node from its method, conclusion, ordered
+immediate child conclusions, and `Level4.Extras`. `Level4.step_derives`
+takes `SourceContext ctx`, a successful local step, and derivations of
+those immediate child conclusions in `ctx`. It returns `Level1.Derives ctx`
+for the conclusion. Higher levels can delegate the local step and check
+the descendants at their active level. [Dispatcher][dispatcher]
+
+`Level4.step_iff_source` and `Level4.accepts_iff_source` describe typed
+acceptance. `Level4.checked_witness` gives a checked Level 1 appeal in the
+supplied context with the same conclusion. `Level4.check_sound` gives
+validity under explicit `Level1.Compatible` and `Context.Satisfies`
+assumptions. The checker evaluates the local guards and context gate
+independently of the witness proofs.
+
+The factor lemmas preserve the equality orientation, child order, and
+common disjunct, and check the unused IF branch's arity. The named-call
+congruence rules check the full conclusion and one ordered EQUAL row per
+argument, including an empty row list for nullary calls. The arbitrary
+formula rule takes one child, the non-NIL literal of the formula's compiled
+singleton clause. The compiler translates formula negation and disjunction
+to their respective IF terms. [Factor][factor] · [Congruence][congruence] · [Formula compiler][compiler]
 
 This correspondence starts with typed appeals, terms, and contexts. Raw
 Lisp decoding, admitted-event evaluator correspondence, and checker switch
 execution are outside its scope.
 
 ```sh
-lake build --wfail +Silmaril.Logic.Milawa.Level4.Draft.Tests
+lake build --wfail +Silmaril.Logic.Milawa.Level4.Tests +Silmaril.Logic.Milawa.Level4.RewriteTrace.Tests
+lake env lean -DautoImplicit=false -DwarningAsError=true Silmaril/Logic/Milawa/Level4/Tests.lean
 ```
 
 [dispatcher]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/levels/level4.lisp#L47-L113
@@ -173,3 +188,6 @@ lake build --wfail +Silmaril.Logic.Milawa.Level4.Draft.Tests
 [trace]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/rewrite/traces/crewrite-rule-compiler.lisp
 [trace-one]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/rewrite/traces/crewrite-rule-compiler.lisp#L376-L409
 [trace-two]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/rewrite/traces/crewrite-rule-compiler.lisp#L648-L688
+[factor]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/clauses/if-lifting/factor-bldr.lisp
+[congruence]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/build/equal.lisp
+[compiler]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/clauses/compiler.lisp
