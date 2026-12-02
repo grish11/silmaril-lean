@@ -17,8 +17,8 @@ private theorem conversion_eq {overflow : Int → Error} {value : Value} {out : 
     cases value with
     | scalar value => cases value <;> first | exact (excluded _ rfl).elim | rfl
     | _ => rfl
-  | overflow invalid => simp [listMethodIndex, invalid]
-  | explicit valid => simp [listMethodIndex, valid]
+  | overflow invalid => simp [listMethodIndex, checkedNativeMethodInt, invalid]
+  | explicit valid => simp [listMethodIndex, checkedNativeMethodInt, valid]
 
 private theorem conversion_run (overflow : Int → Error) (value : Value) :
     ListMethodIndices overflow value (listMethodIndex overflow value) := by
@@ -27,8 +27,8 @@ private theorem conversion_run (overflow : Int → Error) (value : Value) :
     cases value with
     | int n =>
       by_cases fits : -9223372036854775808 ≤ n ∧ n ≤ 9223372036854775807
-      · simpa only [listMethodIndex, ite_eq_left fits] using (ListMethodIndices.explicit (overflow := overflow) fits)
-      · simpa only [listMethodIndex, ite_eq_right fits] using (ListMethodIndices.overflow (overflow := overflow) fits)
+      · simpa only [listMethodIndex, checkedNativeMethodInt, ite_eq_left fits] using (ListMethodIndices.explicit (overflow := overflow) fits)
+      · simpa only [listMethodIndex, checkedNativeMethodInt, ite_eq_right fits] using (ListMethodIndices.overflow (overflow := overflow) fits)
     | _ => exact .notInt (by intro _ same; cases same)
   | _ => exact .notInt (by intro _ same; cases same)
 

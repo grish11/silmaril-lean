@@ -37,6 +37,10 @@ public inductive MethodFailure where
   | emptyPartitionSeparator (kind : Lists.StringPartition)
   | invalidStringIndexUTF8
   | removeAffixType (kind : Lists.StringAffix) (source : Lists.Value)
+  | replaceArgumentType (old : Bool) (source : Lists.Value)
+  | replaceCountType (source : Lists.Value)
+  | replaceCountOverflow (count : Int)
+  | replaceSize (bytes : Nat)
   deriving DecidableEq
 
 private def listMutationVerb : Attribute → String
@@ -54,6 +58,7 @@ public def MethodFailure.goMessage : MethodFailure → String
       | .clear => "0"
       | .pop => "at most 1"
       | .insert => "2"
+      | .replace => if count < 2 then "at least 2" else "at most 3"
       | .index | .find | .rfind | .rindex | .count | .affix _ =>
         if count = 0 then "at least 1" else "at most 3"
       | _ => "1"
@@ -92,6 +97,12 @@ public def MethodFailure.goMessage : MethodFailure → String
   | .invalidStringIndexUTF8 => "string index would produce invalid UTF-8"
   | .removeAffixType kind source =>
     s!"{kind.removeName}: for parameter 1: got {Functions.Builtins.typeName source}, want string"
+
+  | .replaceArgumentType old source =>
+    s!"replace: for parameter {if old then "1" else "2"}: got {Functions.Builtins.typeName source}, want string"
+  | .replaceCountType source => s!"replace: for parameter 3: got {Functions.Builtins.typeName source}, want int"
+  | .replaceCountOverflow count => s!"replace: for parameter 3: {count} out of range (want value in signed 64-bit range)"
+  | .replaceSize bytes => s!"replacement result exceeds the checked sequence limit: {bytes} bytes"
 
 public structure MethodControl where
   name : String
@@ -189,6 +200,7 @@ private def methodMatches (address : Address) (selector : Attribute) (method : L
   let receiver := match method with
     | .stringAffix _ text | .stringSearch _ text | .stringPartition _ text | .stringRemoveAffix _ text =>
       Lists.Value.string text
+    | .stringReplace text => Lists.Value.string text
     | _ => Lists.Value.list address
   selector.bind receiver == some method
 
@@ -206,9 +218,11 @@ private def failureMatches (address : Address) (expected : MethodFailure) (actua
       | .clear => (0, 0)
       | .pop => (0, 1)
       | .insert => (2, 2)
+      | .replace => (2, 3)
       | .index | .find | .rfind | .rindex | .count | .affix _ => (1, 3)
       | _ => (1, 1)
     methodMatches address selector id && minimum == lo && maximum == hi && supplied == count
+  | .keyword .replace, .builtinKeyword (.stringReplace _) "count" => true
   | .keyword selector, .builtinKeyword id "x" => methodMatches address selector id
   | .iterating _, .activeIteration bound => bound == address
   | .extendType input, .builtinType (.listExtend bound) value => bound == address && input == value
@@ -243,6 +257,11 @@ private def failureMatches (address : Address) (expected : MethodFailure) (actua
   | .invalidStringIndexUTF8, .invalidIndexUTF8 => true
   | .removeAffixType kind input, .stringRemoveAffixType actualKind value =>
     kind == actualKind && sameArgument input value
+  | .replaceArgumentType old input, .stringReplaceArgumentType actualOld value =>
+    old == actualOld && sameArgument input value
+  | .replaceCountType input, .stringReplaceCountType value => input == value
+  | .replaceCountOverflow count, .stringReplaceCountOverflow actual => count == actual
+  | .replaceSize bytes, .sequenceSizeLimit actual => bytes == actual
   | _, _ => false
 
 private def runControl (control : MethodControl) : Bool := Id.run do

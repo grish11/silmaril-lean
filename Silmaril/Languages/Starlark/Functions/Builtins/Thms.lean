@@ -11,6 +11,7 @@ import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch.Count
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringPartition
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringRemoveAffix
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringReplace
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Snapshots
 
 public section
@@ -184,6 +185,12 @@ theorem stringAffixRemovals_iff_stringRemoveAffixAt (state : State) (kind : Stri
     StringAffixRemovals state kind receiver affix out ↔
       stringRemoveAffixAt kind receiver affix state = out :=
   Proofs.Languages.Starlark.Functions.Builtins.stringAffixRemovals_iff_stringRemoveAffixAt state kind receiver affix out
+
+/-- Replacement agrees on ordered matches, bounded output, errors and the full reached state. -/
+theorem stringReplaces_iff_stringReplaceAt (state : State) (receiver : String) (old new : Lists.Value)
+    (count : Option Lists.Value) (out : Outcome Lists.Value) :
+    StringReplaces state receiver old new count out ↔ stringReplaceAt receiver old new count state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.stringReplaces_iff_stringReplaceAt state receiver old new count out
 
 /-- The built-in rules account for the exact value or error and final store. -/
 theorem invokes_iff_invoke (state : State) (id : Builtin) (args : Actual) (out : Outcome Lists.Value) :

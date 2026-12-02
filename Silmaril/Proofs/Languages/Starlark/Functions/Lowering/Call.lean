@@ -286,6 +286,11 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
           · exact stringSearchAtAction _ _ _ (some second) none
           · exact stringSearchAtAction _ _ _ (some second) (some last)
           · exact actionThrow _
+        | stringReplace =>
+          rcases tail with _ | ⟨count, _ | _⟩
+          · exact actionExcept _
+          · exact actionExcept _
+          · exact actionThrow _
         | _ => first | exact actionThrow _ | exact actionExcept _
       | nil =>
         cases id with
@@ -316,7 +321,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | dictPop => exact popAtAction _ _ none
         | dictSetDefault => exact setDefaultAtAction _ _ _
         | dictUpdate => exact updateCallAction _ _
-        | listClear | dictClear | dictPopItem | dictSnapshot | listInsert => exact actionThrow _
+        | listClear | dictClear | dictPopItem | dictSnapshot | listInsert | stringReplace => exact actionThrow _
 
 private def transportPlan (bindings : Binding → Option Value) {available : List DeclarationId} :
     Outcome (CallPlan available) → Outcome (CallPlan available)
