@@ -45,25 +45,21 @@ the embedding contract to recover the returned store, with a self-step for
 declared divergence. A conditional selects a source block before a separate
 entry step moves the typed inputs into its label. Indexed blocks use the
 same entry rule and resolve their signature in the active module. The
-label's branch arity comes from the declared results. The active frame and
-store are shared throughout. A checked `br_if` can target
-an explicit arm label or the implicit function result label. Zero consumes
-only the guard. A nonzero guard leaves a pending native branch. Each
-crossed label lowers the depth and skips its own suffix, keeping the live
-operands for the next step. The target label
-then delivers the typed payload. An explicit label resumes above its
-saved operands. The function label leaves the payload inside the frame
-until a separate frame exit restores the caller's saved operands and
-continuation. A checked loop opens a label with its declared input arity.
-An indexed loop resolves the signature in the live frame's module. Its
-depth-zero branch delivers the parameter suffix above the saved prefix
-and leaves the source loop for a separate entry step. Normal fallthrough
-delivers the declared result. A depth-one branch from the innermost loop
-to its immediately enclosing explicit label uses that label's result
-types. One native step discards the loop suffix and lowers the pending
-branch. A separate step discards the target label's suffix and delivers its
-results above its saved operands. A child's frame exit can also expose a trap
-for cleanup. -/
+label's branch arity comes from the declared results. A zero `br_if` consumes
+only the guard. A nonzero guard leaves a pending native branch. Every
+explicit target is checked against its own signature. Each intervening
+label discards its tail and lowers the branch by one, with its saved
+operands prepended to the pending stack. At depth zero an explicit exit
+label discards the active scratch and tail and delivers the results above
+its saved operands. The function label is available across exit labels.
+A separate frame exit restores the caller's saved operands and continuation.
+A loop opens a label with the declared input arity. Indexed loops resolve
+their signatures in the live frame's module. At a loop target, including
+one reached by unwinding other labels, the depth-zero step keeps the
+parameter suffix and restores the source loop above its saved prefix.
+A separate entry step reopens it. Normal fallthrough delivers the loop's
+declared results. Branch steps preserve the active frame and live memory.
+A child's frame exit can also expose a trap for cleanup. -/
 theorem step_iff (linked : site.MemoryLinked mem host .recursive)
     (registered : site.memoryLookup callee.address = some callee.fn) (allocated : callee.Allocated base)
     (ready : Ready mem host site callee phase) (live : mem.Live bytes) (notDone : ∀ out, phase ≠ .done out) :

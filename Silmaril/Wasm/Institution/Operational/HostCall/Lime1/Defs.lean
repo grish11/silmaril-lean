@@ -108,15 +108,13 @@ structure MemoryLabel where
   types : List NumType
   exits : Bool
 
-/-- Exit labels are marked `true`, with the implicit function label last.
-Besides transfers through exit labels, the innermost loop may restart
-at depth zero or branch to its immediately enclosing explicit exit label. -/
+/-- The flags describe the active labels from innermost to outermost, with
+the implicit function label last. Every explicit target is supported. A
+transfer to the function label requires every crossed label to be an exit
+label. Operand types are checked separately against the target signature. -/
 def MemoryTarget.branchSupported (exits : List Bool) (depth : LabelIdx) : Bool :=
-  decide (depth.toNat < exits.length) &&
-    (decide (depth.toNat = 0) || (exits.take (depth.toNat + 1)).all id ||
-      match exits with
-      | false :: true :: _ :: _ => decide (depth.toNat = 1)
-      | _ => false)
+  decide (depth.toNat + 1 < exits.length) ||
+    (decide (depth.toNat + 1 = exits.length) && exits.all id)
 
 def MemoryTarget.boundedControl (signature : Wasm.V1.FuncType) : Bool :=
   decide (signature.params.length = 1 ∧ signature.results.length ≤ 1)

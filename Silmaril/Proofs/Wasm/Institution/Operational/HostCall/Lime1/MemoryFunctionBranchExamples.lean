@@ -58,9 +58,9 @@ example : ¬ fn.WellTyped fn.initial
   unfold Graph.Memory32.Function.WellTyped
   decide
 
--- Loop exits to the function label and restarts of an outer loop are rejected.
+-- The function label remains unavailable across a loop.
 example : MemoryTarget.supportedOp false (.loop loopType [branch ⟨1⟩]) = false := by decide
-example : MemoryTarget.supportedOp false (.loop loopType [.if_ none [branch ⟨1⟩] []]) = false := by decide
+example : MemoryTarget.supportedOp false (.loop loopType [.if_ none [branch ⟨2⟩] []]) = false := by decide
 
 private def keep : List Value := [i64 23]
 private def prepare : Site Nat :=
