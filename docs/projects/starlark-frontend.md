@@ -558,6 +558,16 @@ Index validates both optional bounds, searches the selected window, and
 preserves the reached store.
 [Search, bounds and reference differences](starlark-builtins.md#bound-list-remove-and-index)
 
+### Bound string startswith and endswith
+
+Ordinary UTF-8 source can save and call `.startswith` and `.endswith` on
+strings, with the established recursive operands and admitted spreads.
+A saved method retains the string present at attribute selection.
+The methods check optional byte bounds and test each reached string
+alternative. Calls preserve the full store reached by argument evaluation,
+including when a bound or tuple element raises an error.
+[Byte windows, tuple rules, and oracle differences](starlark-builtins.md#bound-string-startswith-and-endswith)
+
 ### Bound dictionary get and clear
 
 Ordinary postfix expressions admit `.get` and `.clear` on dictionary

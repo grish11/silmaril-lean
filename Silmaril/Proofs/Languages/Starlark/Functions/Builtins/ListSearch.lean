@@ -77,32 +77,12 @@ theorem listRemoves_iff_removeListAt (state : State) (address : Address) (needle
       rw [reached] at ran <;> exact ran
 
 private theorem bound_eq {start : Bool} {length : Nat} {value : Option Value} {out : Except Error Nat}
-    (ran : ListIndexBounds start length value out) : listIndexBound start length value = out := by
-  cases ran with
-  | omitted | noneValue => rfl
-  | @invalid value notNone notInt =>
-    cases value with
-    | scalar scalar =>
-      cases scalar <;> first | exact (notNone rfl).elim | exact (notInt _ rfl).elim | rfl
-    | _ => rfl
-  | overflow outside => simp [listIndexBound, outside]
-  | valid fits => simp [listIndexBound, fits]
+    (ran : ListIndexBounds start length value out) : listIndexBound start length value = out :=
+  (windowBounds_iff_checkedWindowBound ..).mp ran
 
 private theorem bound_run (start : Bool) (length : Nat) (value : Option Value) :
-    ListIndexBounds start length value (listIndexBound start length value) := by
-  cases value with
-  | none => exact .omitted
-  | some value =>
-    cases value with
-    | scalar scalar =>
-      cases scalar with
-      | none => exact .noneValue
-      | int n =>
-        by_cases fits : -2147483648 ≤ n ∧ n ≤ 2147483647
-        · simpa only [listIndexBound, ite_eq_left fits] using (ListIndexBounds.valid (start := start) (length := length) fits)
-        · simpa only [listIndexBound, ite_eq_right fits] using (ListIndexBounds.overflow (start := start) (length := length) fits)
-      | _ => exact .invalid (by intro same; cases same) (by intro _ same; cases same)
-    | _ => exact .invalid (by intro same; cases same) (by intro _ same; cases same)
+    ListIndexBounds start length value (listIndexBound start length value) :=
+  (windowBounds_iff_checkedWindowBound ..).mpr rfl
 
 private theorem query_eq {heap : Heap} {address : Address} {needle : Value} {start stop : Option Value}
     {out : Except Error Value} (ran : ListIndexQueries heap address needle start stop out) :

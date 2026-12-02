@@ -25,6 +25,10 @@ public inductive MethodFailure where
   | indexBoundType (start : Bool) (source : Lists.Value)
   | indexBoundOverflow (start : Bool) (index : Int)
   | searchDepth
+  | affixBoundType (start : Bool) (source : Lists.Value)
+  | affixBoundOverflow (start : Bool) (index : Int)
+  | affixPatternType (kind : Lists.StringAffix) (source : Lists.Value)
+  | affixElementType (kind : Lists.StringAffix) (position : Nat) (source : Lists.Value)
   deriving DecidableEq
 
 private def listMutationVerb : Attribute → String
@@ -41,6 +45,8 @@ public def MethodFailure.goMessage : MethodFailure → String
   | .arity .insert count => s!"insert: got {count} arguments, want 2"
   | .arity .index 0 => "index: got 0 arguments, want at least 1"
   | .arity .index count => s!"index: got {count} arguments, want at most 3"
+  | .arity (.affix kind) 0 => s!"{kind.name}: got 0 arguments, want at least 1"
+  | .arity (.affix kind) count => s!"{kind.name}: got {count} arguments, want at most 3"
   | .arity selector count => s!"{selector.name}: got {count} arguments, want {if selector = .clear then 0 else 1}"
   | .keyword selector => s!"{selector.name}: unexpected keyword arguments"
   | .iterating selector => s!"cannot {listMutationVerb selector} list during iteration"
@@ -53,10 +59,15 @@ public def MethodFailure.goMessage : MethodFailure → String
   | .popBounds index length => s!"pop: list index {index} out of range [{-(Int.ofNat length)}:{length - 1}]"
   | .missingListValue .remove _ => "remove: element not found"
   | .missingListValue _ _ => "index: value not in list"
-  | .indexBoundType start source =>
+  | .indexBoundType start source | .affixBoundType start source =>
     s!"invalid {if start then "start" else "end"} index: got {Functions.Builtins.typeName source}, want int"
-  | .indexBoundOverflow start index => s!"invalid {if start then "start" else "end"} index: {index} out of range"
+  | .indexBoundOverflow start index | .affixBoundOverflow start index =>
+    s!"invalid {if start then "start" else "end"} index: {index} out of range"
   | .searchDepth => "comparison exceeded maximum recursion depth"
+  | .affixPatternType kind source =>
+    s!"{kind.name}: got {Functions.Builtins.typeName source}, want string or tuple of string"
+  | .affixElementType kind position source =>
+    s!"{kind.name}: want string, got {Functions.Builtins.typeName source}, for element {position}"
 
 public structure MethodControl where
   name : String
@@ -150,6 +161,17 @@ private def int (n : Int) : Lists.Value := .scalar (.int n)
 private def caller : State :=
   ({ heap := #[⟨.list [int 63], false⟩], iterators := [0] } : State).write (globalSlot "marker") (int 42)
 
+private def methodMatches (address : Address) (selector : Attribute) (method : Lists.Builtin) : Bool :=
+  let receiver := match method with
+    | .stringAffix _ text => Lists.Value.string text
+    | _ => Lists.Value.list address
+  selector.bind receiver == some method
+
+private def sameArgument (expected actual : Lists.Value) : Bool :=
+  match expected, actual with
+  | .list _, .list _ | .tuple _, .tuple _ => true
+  | _, _ => expected == actual
+
 private def failureMatches (address : Address) (expected : MethodFailure) (actual : Lists.Error) : Bool :=
   match expected, actual with
   | .receiver, .missingAttribute (.scalar (.int 3)) "append"
@@ -159,10 +181,10 @@ private def failureMatches (address : Address) (expected : MethodFailure) (actua
       | .clear => (0, 0)
       | .pop => (0, 1)
       | .insert => (2, 2)
-      | .index => (1, 3)
+      | .index | .affix _ => (1, 3)
       | _ => (1, 1)
-    some id == selector.bind (.list address) && minimum == lo && maximum == hi && supplied == count
-  | .keyword selector, .builtinKeyword id "x" => some id == selector.bind (.list address)
+    methodMatches address selector id && minimum == lo && maximum == hi && supplied == count
+  | .keyword selector, .builtinKeyword id "x" => methodMatches address selector id
   | .iterating _, .activeIteration bound => bound == address
   | .extendType input, .builtinType (.listExtend bound) value => bound == address && input == value
   | .methodIndexType _ _, .indexType => true
@@ -175,6 +197,14 @@ private def failureMatches (address : Address) (expected : MethodFailure) (actua
   | .indexBoundOverflow start expected, .listIndexBoundOverflow actualStart actual =>
     start == actualStart && expected == actual
   | .searchDepth, .comparisonDepth => true
+  | .affixBoundType start input, .stringAffixBoundType actualStart value =>
+    start == actualStart && sameArgument input value
+  | .affixBoundOverflow start expected, .stringAffixBoundOverflow actualStart actual =>
+    start == actualStart && expected == actual
+  | .affixPatternType kind expected, .stringAffixType actualKind actual =>
+    kind == actualKind && sameArgument expected actual
+  | .affixElementType kind position expected, .stringAffixElementType actualKind actualPosition actual =>
+    kind == actualKind && position == actualPosition && sameArgument expected actual
   | _, _ => false
 
 private def runControl (control : MethodControl) : Bool := Id.run do

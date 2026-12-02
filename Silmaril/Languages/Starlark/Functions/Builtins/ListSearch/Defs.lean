@@ -30,13 +30,8 @@ def removeListAt (address : Address) (needle : Lists.Value) : Meaning Lists.Valu
 
 /-- Go uses AsInt32 for the two optional bounds. A missing or None bound
 selects the corresponding endpoint. -/
-def listIndexBound (start : Bool) (length : Nat) : Option Lists.Value → Except Error Nat
-  | none | some (.scalar .none) => .ok (if start then 0 else length)
-  | some (.scalar (.int index)) =>
-    if -2147483648 ≤ index ∧ index ≤ 2147483647 then
-      .ok (min length (offsetIndex length index).toNat)
-    else .error (.listIndexBoundOverflow start index)
-  | some value => .error (.listIndexBoundType start value)
+def listIndexBound (start : Bool) (length : Nat) : Option Lists.Value → Except Error Nat :=
+  checkedWindowBound (.listIndexBoundType start) (.listIndexBoundOverflow start) length (if start then 0 else length)
 
 def listIndexQuery (heap : Heap) (address : Address) (needle : Lists.Value)
     (start stop : Option Lists.Value) : Except Error Lists.Value := do

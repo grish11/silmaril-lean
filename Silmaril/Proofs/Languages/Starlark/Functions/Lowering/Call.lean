@@ -217,6 +217,12 @@ private theorem indexListAtAction (address : Address) (needle : Value) (start st
   ⟨fun state bindings => (actionExcept (Builtins.listIndexQuery state.heap address needle start stop)).1 state bindings,
     fun state => (actionExcept (Builtins.listIndexQuery state.heap address needle start stop)).2 state⟩
 
+private theorem stringAffixAtAction (kind : StringAffix) (receiver : String) (pattern : Value)
+    (start stop : Option Value) : FrameAction (Builtins.stringAffixAt kind receiver pattern start stop) := by
+  have tested (heap : Heap) := actionExcept ((Builtins.stringAffixQuery heap kind receiver pattern start stop).map
+    fun flag => Value.scalar (.bool flag))
+  exact ⟨fun state bindings => (tested state.heap).1 state bindings, fun state => (tested state.heap).2 state⟩
+
 private theorem builtinAction (id : Builtin) (actual : Actual) :
     FrameAction (Builtins.invoke id actual) := by
   have truthAction (value : Value) : FrameAction (Iteration.truth value) := by
@@ -265,6 +271,11 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
           · exact indexListAtAction _ _ (some second) none
           · exact indexListAtAction _ _ (some second) (some last)
           · exact actionThrow _
+        | stringAffix =>
+          rcases tail with _ | ⟨last, _ | _⟩
+          · exact stringAffixAtAction _ _ _ (some second) none
+          · exact stringAffixAtAction _ _ _ (some second) (some last)
+          · exact actionThrow _
         | _ => first | exact actionThrow _ | exact actionExcept _
       | nil =>
         cases id with
@@ -285,6 +296,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | listPop => exact popListAtAction _ (some value)
         | listRemove => exact removeListAtAction _ _
         | listIndex => exact indexListAtAction _ _ none none
+        | stringAffix => exact stringAffixAtAction _ _ _ none none
         | dictGet => exact getAtAction _ _ _
         | dictPop => exact popAtAction _ _ none
         | dictSetDefault => exact setDefaultAtAction _ _ _

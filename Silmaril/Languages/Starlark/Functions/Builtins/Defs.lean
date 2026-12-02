@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.DictionaryUpdate.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Defs
 
 @[expose] public section
 
@@ -25,13 +26,13 @@ def typeName : Lists.Value → String
 
 def minArity : Builtin → Nat
   | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
-  | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ => 1
+  | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ => 1
   | .bool | .list | .tuple | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .listPop _ | .dictUpdate _ => 0
   | .listInsert _ => 2
 
 def maxArity : Builtin → Nat
-  | .range | .listIndex _ => 3
+  | .range | .listIndex _ | .stringAffix _ _ => 3
   | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _ => 0
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ => 2
   | _ => 1
@@ -207,6 +208,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .listPop address, value => popListAt address (some value)
   | .listRemove address, value => removeListAt address value
   | .listIndex address, value => indexListAt address value none none
+  | .stringAffix kind receiver, value => stringAffixAt kind receiver value none none
   | .dictGet address, key => getAt address key (.scalar .none)
   | .dictPop address, key => popAt address key none
   | .dictSetDefault address, key => setDefaultAt address key (.scalar .none)
@@ -233,11 +235,17 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .dictUpdate address => updateAt address none []
     | .dictSnapshot kind address => snapshotAt kind address
     | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
-    | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .listRemove _ | .listIndex _ =>
+    | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .listRemove _ | .listIndex _
+    | .stringAffix _ _ =>
       throw (arityError id 0)
   | _, [], first :: second :: rest =>
     match id with
     | .range => fromExcept (rangeArgs (first :: second :: rest))
+    | .stringAffix kind receiver =>
+      match rest with
+      | [] => stringAffixAt kind receiver first (some second) none
+      | [last] => stringAffixAt kind receiver first (some second) (some last)
+      | _ => throw (arityError id actual.positional.length)
     | .listIndex address =>
       match rest with
       | [] => indexListAt address first (some second) none

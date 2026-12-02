@@ -40,16 +40,8 @@ inductive ListRemoves (state : State) (address : Address) (needle : Lists.Value)
   | edit {out : Outcome Unit} : ListEdits state address (ListRemovalFields state.heap address needle) out →
       ListRemoves state address needle (Outcome.resume out fun () => pure (.scalar .none))
 
-inductive ListIndexBounds (start : Bool) (length : Nat) : Option Lists.Value → Except Error Nat → Prop where
-  | omitted : ListIndexBounds start length none (.ok (if start then 0 else length))
-  | noneValue : ListIndexBounds start length (some (.scalar .none)) (.ok (if start then 0 else length))
-  | invalid {value : Lists.Value} : value ≠ .scalar .none → (∀ n, value ≠ .scalar (.int n)) →
-      ListIndexBounds start length (some value) (.error (.listIndexBoundType start value))
-  | overflow {index : Int} : ¬ (-2147483648 ≤ index ∧ index ≤ 2147483647) →
-      ListIndexBounds start length (some (.scalar (.int index))) (.error (.listIndexBoundOverflow start index))
-  | valid {index : Int} : -2147483648 ≤ index ∧ index ≤ 2147483647 →
-      ListIndexBounds start length (some (.scalar (.int index)))
-        (.ok (min length (offsetIndex length index).toNat))
+abbrev ListIndexBounds (start : Bool) (length : Nat) : Option Lists.Value → Except Error Nat → Prop :=
+  WindowBounds (.listIndexBoundType start) (.listIndexBoundOverflow start) length (if start then 0 else length)
 
 inductive ListIndexQueries (heap : Heap) (address : Address) (needle : Lists.Value)
     (start stop : Option Lists.Value) : Except Error Lists.Value → Prop where

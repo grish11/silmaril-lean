@@ -11,6 +11,7 @@ import Silmaril.Proofs.Languages.Starlark.Lists.Methods
 import Silmaril.Proofs.Languages.Starlark.Lists.Range
 import Silmaril.Proofs.Languages.Starlark.Lists.Sequence
 import Silmaril.Proofs.Languages.Starlark.Lists.Union
+import Silmaril.Proofs.Languages.Starlark.Lists.WindowBounds
 
 public section
 
@@ -49,6 +50,12 @@ theorem listEdits_iff_editList (state : State) (address : Address)
     (out : Outcome Unit) : ListEdits state address fieldsEdit out ↔ editList address edit state = out :=
   ⟨Proofs.Languages.Starlark.Lists.editList_eq_of_edits agrees,
     fun h => h ▸ Proofs.Languages.Starlark.Lists.edits_editList state address edit agrees⟩
+
+/-- Optional window bounds agree on width, negative offset and clipping. -/
+theorem windowBounds_iff_checkedWindowBound (typeError : Value → Error) (overflow : Int → Error)
+    (length default : Nat) (value : Option Value) (out : Except Error Nat) :
+    WindowBounds typeError overflow length default value out ↔ checkedWindowBound typeError overflow length default value = out :=
+  Proofs.Languages.Starlark.Lists.windowBounds_iff_checkedWindowBound typeError overflow length default value out
 
 /-- Dictionary clear agrees with the guarded, single-cell edit rules. -/
 theorem dictClears_iff_clearDict (state : State) (address : Address) (out : Outcome Unit) :
