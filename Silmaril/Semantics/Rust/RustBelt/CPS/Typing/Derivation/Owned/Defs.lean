@@ -632,23 +632,80 @@ theorem call_borrows_from_membership {L : LocalCtx} {E : ExternalCtx} {targets :
     (members : targets ⊆ L.map Prod.fst) : CallBorrowLifetimes L E targets :=
   fun κ member => ⟨κ, members member, .refl κ⟩
 
-/-- The active local name and the ordered slots of its argument contract. -/
+/-- A template path separates lexical paths from argument positions.
+Offset operands are constant, as in `PathBound`. -/
+inductive TemplatePath (arity : Nat) where
+  | capture (path : Expr)
+  | argument (position : Fin arity)
+  | offset (path : TemplatePath arity) (delta : Int)
+
+def TemplatePath.instantiate {n : Nat} (capture : Expr → Expr) (args : Vector Expr n) :
+    TemplatePath n → Expr
+  | .capture path => capture path
+  | .argument i => args[i.val]
+  | .offset path delta => .binOp .offset (path.instantiate capture args) (.lit (.int delta))
+
+def TemplatePath.captured {n : Nat} : TemplatePath n → Option Expr
+  | .capture path => some path
+  | .argument _ => none
+  | .offset path _ => path.captured
+
+/-- An ordered context with any number of entries at argument-relative
+or lexical paths. Its arity counts passed values. -/
+abbrev ContextTemplate (arity : Nat) := List (TemplatePath arity × Slot)
+
+def ContextTemplate.plug {n : Nat} (template : ContextTemplate n) (args : Vector Expr n) : Context :=
+  template.map fun (path, slot) => (path.instantiate id args, slot)
+
+def ContextTemplate.captures {n : Nat} (template : ContextTemplate n) : List Expr :=
+  template.filterMap fun entry => entry.1.captured
+
+def ContextTemplate.single (slot : Slot) (frame : Context := []) : ContextTemplate 1 :=
+  (frame.map fun (path, slot) => (TemplatePath.capture path, slot)) ++ [(.argument 0, slot)]
+
+theorem ContextTemplate.plug_single (slot : Slot) (frame : Context) (p : Expr) :
+    (ContextTemplate.single slot frame).plug #v[p] = frame ++ [(p, slot)] := by
+  simp [ContextTemplate.single, ContextTemplate.plug, TemplatePath.instantiate, List.map_map, Function.comp_def]
+
+/-- Existing framed vector contracts and argument-relative templates use
+the same lexical continuation context. -/
+inductive LocalContract (arity : Nat) where
+  | framed (slots : Vector Slot arity) (frame : Context)
+  | template (input : ContextTemplate arity)
+
+def LocalContract.captures {n : Nat} : LocalContract n → List Expr
+  | .framed _ frame => frame.map Prod.fst
+  | .template input => input.captures
+
+def LocalContract.bind {n : Nat} (params : Vector String n) : LocalContract n → Context
+  | .framed slots frame => frame ++ argumentContext params slots
+  | .template input => input.plug (params.map Expr.var)
+
+/-- The active local name, its entry lifetimes, and its exact input contract. -/
 structure LocalTarget where
   name : String
   entryL : LocalCtx
   arity : Nat
-  slots : Vector Slot arity
-  /-- Required resources at paths in the defining scope. Ownership is
-  supplied by the caller at invocation. -/
-  frame : Context := []
+  contract : LocalContract arity
+
+def LocalTarget.framed (name : String) (entryL : LocalCtx) {n : Nat}
+    (slots : Vector Slot n) (frame : Context := []) : LocalTarget :=
+  ⟨name, entryL, n, .framed slots frame⟩
+
+def LocalTarget.withTemplate (name : String) (entryL : LocalCtx) {n : Nat}
+    (input : ContextTemplate n) : LocalTarget :=
+  ⟨name, entryL, n, .template input⟩
 
 /-- Local continuation contracts in lexical order, with the newest first. -/
 abbrev LocalTargets := List LocalTarget
 
-/-- A jump uses the named target with exactly the declared arity and slots. -/
 def LocalTargets.Lookup (K : LocalTargets) (name : String) (entryL : LocalCtx)
     {n : Nat} (slots : Vector Slot n) (frame : Context := []) : Prop :=
-  ⟨name, entryL, n, slots, frame⟩ ∈ K
+  LocalTarget.framed name entryL slots frame ∈ K
+
+def LocalTargets.LookupTemplate (K : LocalTargets) (name : String) (entryL : LocalCtx)
+    {n : Nat} (input : ContextTemplate n) : Prop :=
+  LocalTarget.withTemplate name entryL input ∈ K
 
 /-- The frozen continuation-context weakening and permutation for unchanged contracts. -/
 def LocalTargets.Incl (available required : LocalTargets) : Prop :=
@@ -865,20 +922,24 @@ inductive ContinuationSlotIncl (L : LocalCtx) (E : ExternalCtx) : Slot → Slot 
   | blockedBox (ty : Layout) {source target : Lft} (incl : LifetimeInclusion L E source target) :
       ContinuationSlotIncl L E (.blockedBox source ty) (.blockedBox target ty)
 
-/-- Every offered contract resolves to an available contract with the same
-name, entry lifetimes and arity. The slot witnesses follow argument order. -/
+/-- Framed slots can be converted individually. Template contracts can
+be carried through consequence with the exact same input template. -/
 def LocalTargets.Consequence (available offered : LocalTargets) (E : ExternalCtx := []) : Prop :=
-  ∀ target ∈ offered, ∃ expected : Vector Slot target.arity,
-    available.Lookup target.name target.entryL expected target.frame ∧
-    List.Forall₂ (ContinuationSlotIncl target.entryL E) target.slots.toList expected.toList
+  ∀ target ∈ offered, match target.contract with
+  | .framed slots frame =>
+    ∃ expected : Vector Slot target.arity, available.Lookup target.name target.entryL expected frame ∧
+      List.Forall₂ (ContinuationSlotIncl target.entryL E) slots.toList expected.toList
+  | .template _ => target ∈ available
 
-/-- Frozen F-call returns a single value. Its target has the caller's
-restored lifetime context. The outer return and lexical targets share the rule. -/
+/-- A frozen F-call target takes one value under the caller's restored
+local lifetime context. Its resources are indexed by that value. -/
 inductive CallTarget (ret : String) (returnL : LocalCtx) (returnTy : FunctionArgument) (K : LocalTargets) :
-    String → LocalCtx → Slot → Context → Prop where
+    String → LocalCtx → ContextTemplate 1 → Prop where
   | lexical {label L slot frame} (lookup : K.Lookup label L #v[slot] frame) :
-      CallTarget ret returnL returnTy K label L slot frame
-  | outer : CallTarget ret returnL returnTy K ret returnL (.whole returnTy.contents) []
+      CallTarget ret returnL returnTy K label L (.single slot frame)
+  | template {label L input} (lookup : K.LookupTemplate label L input) :
+      CallTarget ret returnL returnTy K label L input
+  | outer : CallTarget ret returnL returnTy K ret returnL (.single (.whole returnTy.contents))
 
 /-- Local lifetime context inclusion from
 [appendix §1.4.3](https://plv.mpi-sws.org/rustbelt/popl18/appendix.pdf#page=9).
@@ -1268,18 +1329,16 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
       (unit : ty = .initialized .unit ∨ ty = .uninit 0) (take : T.Perm [(.var p, .whole ty)]) :
       Body ret returnL scope T (.app (.var ret) [.var p]) localCont returnL (.owned .unit) external
 
-  /-- Frozen nonrecursive continuation definition. The continuation can capture
-  surrounding values. Its linear context consists solely of the declared
-  arguments. The body sees the earlier targets, and the new target is
-  scoped to the remainder. -/
-  | letContWithFrame {ret returnL returnTy external current entryL localCont n scope T label cont next}
-      (params : Vector String n) (slots : Vector Slot n) (frame : Context)
+  /-- Frozen nonrecursive continuation definition with a structural input
+  context. Only the remainder sees the new target. -/
+  | letContWithContract {ret returnL returnTy external current entryL localCont n scope T label cont next}
+      (params : Vector String n) (contract : LocalContract n)
       (labelFresh : label ∉ scope) (distinct : params.toList.Nodup)
       (paramFresh : ∀ p ∈ params.toList, p ∉ label :: scope)
-      (frameBound : ∀ entry ∈ frame, PathBound scope entry.1)
-      (continuation : Body ret returnL (params.toList ++ scope) (frame ++ argumentContext params slots)
+      (capturesBound : ∀ path ∈ contract.captures, PathBound scope path)
+      (continuation : Body ret returnL (params.toList ++ scope) (contract.bind params)
         cont localCont entryL returnTy external)
-      (tail : Body ret returnL (label :: scope) T next (⟨label, entryL, n, slots, frame⟩ :: localCont)
+      (tail : Body ret returnL (label :: scope) T next (⟨label, entryL, n, contract⟩ :: localCont)
         current returnTy external) :
       Body ret returnL scope T (.letCont (.named label) (params.toList.map Binder.named) cont next)
         localCont current returnTy external
@@ -1289,8 +1348,8 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
       (labelFresh : label ∉ scope) (distinct : params.toList.Nodup)
       (paramFresh : ∀ p ∈ params.toList, p ∉ label :: scope)
       (continuation : Body ret returnL (label :: (params.toList ++ scope)) (argumentContext params slots)
-        cont (⟨label, entryL, n, slots, []⟩ :: localCont) entryL returnTy external)
-      (tail : Body ret returnL (label :: scope) T next (⟨label, entryL, n, slots, []⟩ :: localCont) current returnTy external) :
+        cont (LocalTarget.framed label entryL slots :: localCont) entryL returnTy external)
+      (tail : Body ret returnL (label :: scope) T next (LocalTarget.framed label entryL slots :: localCont) current returnTy external) :
       Body ret returnL scope T (.letCont (.named label) (params.toList.map Binder.named) cont next) localCont current returnTy external
   /-- Frozen jump to a lexical local target, with the full ordered input context. -/
   | jumpLocal {ret returnL returnTy external current entryL localCont n scope T label} {slots : Vector Slot n} (args : Vector String n)
@@ -1361,9 +1420,9 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
         localCont current returnTy external
 
   /-- Frozen [F-call](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L345-362)
-  sends the result and residual ownership to a unary continuation already in scope. `resultName` stands for the returned value
-  in the syntactic result inclusion. -/
-  | call {ret returnL returnTy external current localCont n scope T rest fn label resultName slot frame}
+  checks the result and the residual ownership against the target's
+  instantiated context template. -/
+  | callTemplate {ret returnL returnTy external current localCont n scope T rest fn label resultName input}
       (scheme : FunctionScheme n) (selected : scheme.Parameter) (args : Vector Expr n)
       (fnBound : PathBound scope fn) (bound : ∀ p ∈ args.toList, PathBound scope p)
       (targetBound : label ∈ scope) (unshadowed : label ≠ "_r") (resultFresh : resultName ∉ scope)
@@ -1372,10 +1431,10 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
       (borrowsLive : CallBorrowLifetimes current external (scheme.instantiate selected).borrowLifetimes)
       (declared : CallOutlives current external (scheme.instantiate selected).requiredOutlives)
       (take : ExtractInputs T (pathArgumentContext args (scheme.instantiate selected).slots) rest)
-      (target : CallTarget ret returnL returnTy localCont label current slot frame)
+      (target : CallTarget ret returnL returnTy localCont label current input)
       (result : ContextIncl current external
         ((.var resultName, .whole (scheme.instantiate selected).result.contents) :: rest)
-        (frame ++ [(.var resultName, slot)])) :
+        (input.plug #v[.var resultName])) :
       Body ret returnL scope T (Typing.callTo fn args.toList (.var label)) localCont current returnTy external
 
   /-- Frozen letcall installs a unary result continuation and calls the known
@@ -1443,18 +1502,51 @@ theorem Body.letInstruction {ret returnL returnTy external current localCont sco
   | function intro distinct returnFresh selfFresh captures callee =>
     exact .letFunctionInstr intro distinct returnFresh selfFresh captures callee fresh take tail
 
-/-- The standard nonrecursive binding has no additional captured paths. -/
+/-- Framed local contracts are the vector instance of nonrecursive binding. -/
+theorem Body.letContWithFrame {ret returnL returnTy external current entryL localCont n scope T label cont next}
+    (params : Vector String n) (slots : Vector Slot n) (frame : Context)
+    (labelFresh : label ∉ scope) (distinct : params.toList.Nodup)
+    (paramFresh : ∀ p ∈ params.toList, p ∉ label :: scope)
+    (frameBound : ∀ entry ∈ frame, PathBound scope entry.1)
+    (continuation : Body ret returnL (params.toList ++ scope) (frame ++ argumentContext params slots)
+      cont localCont entryL returnTy external)
+    (tail : Body ret returnL (label :: scope) T next (LocalTarget.framed label entryL slots frame :: localCont)
+      current returnTy external) :
+    Body ret returnL scope T (.letCont (.named label) (params.toList.map Binder.named) cont next)
+      localCont current returnTy external :=
+  .letContWithContract params (.framed slots frame) labelFresh distinct paramFresh
+    (fun _ mem => let ⟨entry, found, path⟩ := List.mem_map.mp mem; path ▸ frameBound entry found) continuation tail
+
+/-- Nonrecursive binding with only ordered argument slots. -/
 theorem Body.letCont {ret returnL returnTy external current entryL localCont n scope T label cont next}
     (params : Vector String n) (slots : Vector Slot n)
     (labelFresh : label ∉ scope) (distinct : params.toList.Nodup)
     (paramFresh : ∀ p ∈ params.toList, p ∉ label :: scope)
     (continuation : Body ret returnL (params.toList ++ scope) (argumentContext params slots)
       cont localCont entryL returnTy external)
-    (tail : Body ret returnL (label :: scope) T next (⟨label, entryL, n, slots, []⟩ :: localCont)
+    (tail : Body ret returnL (label :: scope) T next (LocalTarget.framed label entryL slots :: localCont)
       current returnTy external) :
     Body ret returnL scope T (.letCont (.named label) (params.toList.map Binder.named) cont next)
       localCont current returnTy external :=
   .letContWithFrame params slots [] labelFresh distinct paramFresh (by simp) continuation tail
+
+/-- The legacy unary result slot is the singleton template instance. -/
+theorem Body.call {ret returnL returnTy external current localCont n scope T rest fn label resultName slot frame}
+      (scheme : FunctionScheme n) (selected : scheme.Parameter) (args : Vector Expr n)
+      (fnBound : PathBound scope fn) (bound : ∀ p ∈ args.toList, PathBound scope p)
+      (targetBound : label ∈ scope) (unshadowed : label ≠ "_r") (resultFresh : resultName ∉ scope)
+      (known : (fn, .function scheme) ∈ T)
+      (live : ∀ κ ∈ current.map Prod.fst, CallLifetime current κ external)
+      (borrowsLive : CallBorrowLifetimes current external (scheme.instantiate selected).borrowLifetimes)
+      (declared : CallOutlives current external (scheme.instantiate selected).requiredOutlives)
+      (take : ExtractInputs T (pathArgumentContext args (scheme.instantiate selected).slots) rest)
+      (target : CallTarget ret returnL returnTy localCont label current (.single slot frame))
+      (result : ContextIncl current external
+        ((.var resultName, .whole (scheme.instantiate selected).result.contents) :: rest)
+        (frame ++ [(.var resultName, slot)])) :
+      Body ret returnL scope T (Typing.callTo fn args.toList (.var label)) localCont current returnTy external :=
+  .callTemplate scheme selected args fnBound bound targetBound unshadowed resultFresh known live borrowsLive
+    declared take target (by rw [ContextTemplate.plug_single]; exact result)
 
 /-- The existing operation-specific rules elaborate to the generic core let or sequence. -/
 theorem Body.new {ret returnL returnTy external current localCont scope T x n next} (fresh : x ∉ scope)
@@ -1789,11 +1881,21 @@ noncomputable def ownedInputs {n : Nat} (slots : Vector Slot n) (args : Vector V
 noncomputable def ownedEntry {n : Nat} (L : LocalCtx) (slots : Vector Slot n) (k : Value) : ContCtxEntry GF :=
   ⟨k, L, n, ownedInputs slots⟩
 
-/-- The extra resources at closed lexical paths precede the ordered
-parameter resources. An empty frame reduces to `ownedEntry`. -/
+/-- Close captured paths, and plug the already closed argument values. -/
+noncomputable def ContextTemplate.interp {n : Nat} (template : ContextTemplate n)
+    (env : Environment) (args : Vector Value n) : TypeCtx GF :=
+  template.map fun (path, slot) => slot.entry (path.instantiate env.close (args.map Value.toExpr))
+
+noncomputable def LocalContract.interp {n : Nat} (contract : LocalContract n)
+    (env : Environment) (args : Vector Value n) : TypeCtx GF :=
+  match contract with
+  | .framed slots frame => Context.interp env frame ++ ownedInputs slots args
+  | .template input => input.interp env args
+
+/-- Frozen continuation membership records an input context function on
+the exact argument vector. -/
 noncomputable def targetEntry (env : Environment) (target : LocalTarget) (k : Value) : ContCtxEntry GF :=
-  ⟨k, target.entryL, target.arity,
-    fun args => Context.interp env target.frame ++ ownedInputs target.slots args⟩
+  ⟨k, target.entryL, target.arity, target.contract.interp env⟩
 
 /-- The semantic contract of the outer return continuation. -/
 noncomputable def returnEntry (L : LocalCtx) (k : Value) (ty : FunctionArgument := .owned .unit) : ContCtxEntry GF :=
@@ -1807,7 +1909,7 @@ inductive ContinuationsInterp (returnL : LocalCtx) (ret : String) (env : Environ
       ContinuationsInterp returnL ret env [] [returnEntry returnL k returnTy] returnTy
   | cons {target : LocalTarget} {K : LocalTargets} {k : Value} {C : ContCtx GF} {returnTy : FunctionArgument}
       (resolved : env.close (.var target.name) = k.toExpr)
-      (frameBound : ∀ entry ∈ target.frame, PathBound env.names entry.1)
+      (capturesBound : ∀ path ∈ target.contract.captures, PathBound env.names path)
       (tail : ContinuationsInterp returnL ret env K C returnTy) :
       ContinuationsInterp returnL ret env (target :: K) (targetEntry env target k :: C) returnTy
 

@@ -177,17 +177,34 @@ theorem continuation_lookup_interp {returnTy : FunctionArgument} {returnL : Loca
     ∃ k : Value, env.close (.var name) = k.toExpr ∧ ownedEntry entryL slots k ∈ C :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.continuation_lookup_interp matching lookup
 
-/-- A source F-call target resolves to a unary member of the interpreted
-continuation context. Its result slot and lexical frame are supplied at invocation. -/
+/-- Closing a plugged template separates the captured paths from the
+resolved argument values. The entry order and slots are preserved. -/
+theorem context_template_interp {n : Nat} (template : ContextTemplate n) (env capturedEnv : Environment)
+    (paths : Vector Expr n) (values : Vector Value n)
+    (captures : ∀ p ∈ template.captures, env.close p = capturedEnv.close p)
+    (arguments : ∀ i : Fin n, env.close paths[i.val] = values[i.val].toExpr) :
+    Context.interp (GF := GF) env (template.plug paths) = template.interp capturedEnv values :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.context_template_interp template env capturedEnv
+    paths values captures arguments
+
+/-- A fresh symbolic return can be replaced by the actual F-call result. -/
+theorem result_template_interp (template : ContextTemplate 1) (env : Environment)
+    (name : String) (result : Value) (fresh : name ∉ env.names)
+    (captures : ∀ path ∈ template.captures, PathBound env.names path) :
+    Context.interp (GF := GF) (env ++ [(name, result)]) (template.plug #v[.var name]) =
+      template.interp env #v[result] :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.result_template_interp template env name result fresh captures
+
+/-- A source F-call target resolves to the unary semantic continuation
+with the same result-indexed input context and entry lifetimes. -/
 theorem call_target_interp {ret : String} {returnL L : LocalCtx} {returnTy : FunctionArgument}
-    {K : LocalTargets} {C : ContCtx GF} {env : Environment} {label : String}
-    {slot : Slot} {frame : Context}
+    {K : LocalTargets} {C : ContCtx GF} {env : Environment} {label : String} {input : ContextTemplate 1}
     (matching : ContinuationsInterp returnL ret env K C returnTy)
-    (target : CallTarget ret returnL returnTy K label L slot frame) :
+    (target : CallTarget ret returnL returnTy K label L input) :
     ∃ (k : Value) (out : Vector Value 1 → TypeCtx GF),
       env.close (.var label) = k.toExpr ∧ (⟨k, L, 1, out⟩ : ContCtxEntry GF) ∈ C ∧
-      (∀ a ∈ frame, PathBound env.names a.1) ∧
-      (∀ r, out (Vector.singleton r) = Context.interp env frame ++ [slot.entry r.toExpr]) :=
+      (∀ path ∈ input.captures, PathBound env.names path) ∧
+      (∀ r, out (Vector.singleton r) = input.interp env (Vector.singleton r)) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.call_target_interp matching target
 
 /-- Interpret the required contracts in their declared order using the available entries. -/
