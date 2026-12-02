@@ -11,6 +11,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.NumericArg
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TextSlice.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TupleChain.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TupleIdentity.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Unpack.Defs
 public import Silmaril.Languages.Python.Core.Closure.Iterator.Defs
 
 /-! # Lower module function bindings and positional call sites
@@ -944,6 +945,56 @@ def check (scope : Scope) (receivers : ModuleReceivers) :
 
 end CallAssertion
 
+namespace ComparisonConjunction
+
+inductive Check (scope : Scope) where
+  | scalar (operand : Operand scope)
+  | call (plan : CallAssertion.Plan (CallArgument scope) (CallValue scope))
+
+inductive Checked (scope : Scope) : Source.Expr → Check scope → Prop where
+  | scalar {left links operand} (checked : TestTranslation scope (.comparison left links) operand) :
+      Checked scope (.comparison left links) (.scalar operand)
+  | call {left links plan} (checked : CallAssertion.Translation scope (.assert_ (.comparison left links) none) plan) :
+      Checked scope (.comparison left links) (.call plan)
+
+def comparison? (scope : Scope) (receivers : ModuleReceivers) :
+    (source : Source.Expr) → Option {check // Checked scope source check}
+  | .comparison left links =>
+    if let some plan := CallAssertion.check scope receivers (.assert_ (.comparison left links) none) then
+      some ⟨.call plan.val, .call plan.property⟩
+    else
+      (lowerTest scope (.comparison left links)).toOption.map fun operand =>
+        ⟨.scalar operand.val, .scalar operand.property⟩
+  | _ => none
+
+inductive Checks (scope : Scope) : List Source.Expr → List (Check scope) → Prop where
+  | nil : Checks scope [] []
+  | cons {source rest check checks} (first : Checked scope source check) (tail : Checks scope rest checks) :
+      Checks scope (source :: rest) (check :: checks)
+
+def checks? (scope : Scope) (receivers : ModuleReceivers) :
+    (source : List Source.Expr) → Option {checks // Checks scope source checks}
+  | [] => some ⟨[], .nil⟩
+  | first :: rest => do
+    let check ← comparison? scope receivers first
+    let tail ← checks? scope receivers rest
+    return ⟨check.val :: tail.val, .cons check.property tail.property⟩
+
+inductive Translation (scope : Scope) : Source.Stmt → List (Check scope) → Prop where
+  | conjunction {first second rest checks} (checked : Checks scope (first :: second :: rest) checks) :
+      Translation scope (.assert_ (.booleanOp .and_ (first :: second :: rest)) none) checks
+
+/-- Compare only reached operands. Each comparison already returns a Boolean,
+so any false comparison can end this message-free assertion immediately. -/
+def check (scope : Scope) (receivers : ModuleReceivers) :
+    (statement : Source.Stmt) → Option {checks // Translation scope statement checks}
+  | .assert_ (.booleanOp .and_ (first :: second :: rest)) none =>
+    (checks? scope receivers (first :: second :: rest)).map fun checked =>
+      ⟨checked.val, .conjunction checked.property⟩
+  | _ => none
+
+end ComparisonConjunction
+
 def tupleListDisplayScalar? : Source.Expr → Option Core.Module.Value := ListDisplay.literal?
 
 /-- A direct stock-tuple candidate or a first argument converting a
@@ -1353,6 +1404,10 @@ inductive CallStep (scope : Scope) where
   | nested (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
       (inputs : List (CallArgument scope))
 
+def CallStep.conjunct {scope : Scope} : ComparisonConjunction.Check scope → CallStep scope
+  | .scalar operand => .plain (.scalar (.assertion operand))
+  | .call plan => .assertCall plan
+
 inductive CallSuite (scope : Scope) (inactive : Bool) : List Source.Stmt → List (CallStep scope) → Prop where
   | nil : CallSuite scope inactive [] []
   | plain {source rest steps tail} (checked : Suite scope inactive [source] steps)
@@ -1378,6 +1433,9 @@ inductive CallSuite (scope : Scope) (inactive : Bool) : List Source.Stmt → Lis
   | assertCall {source rest plan tail} (checked : CallAssertion.Translation scope source plan)
       (remaining : CallSuite scope inactive rest tail) :
       CallSuite scope inactive (source :: rest) (.assertCall plan :: tail)
+  | assertConjunction {source rest checks tail} (checked : ComparisonConjunction.Translation scope source checks)
+      (remaining : CallSuite scope inactive rest tail) :
+      CallSuite scope inactive (source :: rest) (checks.map CallStep.conjunct ++ tail)
   | flat {source rest target callee args destination reference inputs tail}
       (site : CallSite source target callee args) (placed : destination.placement = target)
       (arguments : Positional scope args inputs) (remaining : CallSuite scope inactive rest tail) :
@@ -1411,6 +1469,8 @@ def callSuite? (scope : Scope) (receivers : ModuleReceivers) (inactive : Bool) :
       return ⟨.itemMutation checked.val :: tail.val, .itemMutation checked.property tail.property⟩
     else if let some checked := CallAssertion.check scope receivers statement then
       return ⟨.assertCall checked.val :: tail.val, .assertCall checked.property tail.property⟩
+    else if let some checked := ComparisonConjunction.check scope receivers statement then
+      return ⟨checked.val.map CallStep.conjunct ++ tail.val, .assertConjunction checked.property tail.property⟩
     else
       let ⟨(target, name, args), site⟩ ← callSite? statement
       let destination ← (lowerDestination scope target).toOption
@@ -1528,6 +1588,10 @@ inductive Action (scope : Scope) where
   | bindAttribute (name : Name) (reference : GlobalReference scope name) (read : AttributeRead scope)
   | attributeCall (destination : Destination scope) (read : AttributeRead scope) (arguments : List (CallArgument scope))
 
+def Action.conjunct {scope : Scope} : ComparisonConjunction.Check scope → Action scope
+  | .scalar operand => .scalar (.assertion operand)
+  | .call plan => .assertCall plan
+
 abbrev Action.assertSequenceLength {scope : Scope} (test : SequenceLengthTest scope) : Action scope :=
   .assertIntegerBuiltin test.toIntegerBuiltin
 
@@ -1536,6 +1600,13 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
   | scalar {index statement rest actions tail}
       (first : ModuleEntry.Translation tree.scope [statement] actions) (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (actions.map .scalar ++ tail)
+  | unpack {index statement rest actions tail}
+      (checked : Unpack.Translation tree.scope statement actions) (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (actions.map .scalar ++ tail)
+  | assertConjunction {index statement rest checks tail}
+      (checked : ComparisonConjunction.Translation tree.scope statement checks)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (checks.map Action.conjunct ++ tail)
   | literalBooleanAssertion {index value rest tail} (remaining : Translation tree index rest tail) :
       Translation tree index (.assert_ (.boolean value) none :: rest)
         (.scalar (ModuleEntry.Action.assertion (.boolean value)).inLiteralArm :: tail)
@@ -1773,6 +1844,12 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
     else if let some checked := CallAssertion.check tree.scope receivers statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.assertCall checked.val :: tail.val, .assertCall checked.property tail.property⟩
+    else if let some checked := ComparisonConjunction.check tree.scope receivers statement then
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨checked.val.map Action.conjunct ++ tail.val, .assertConjunction checked.property tail.property⟩
+    else if let some checked := Unpack.check tree.scope statement then
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨checked.val.map .scalar ++ tail.val, .unpack checked.property tail.property⟩
     else if let some ⟨(name, .text points), binding⟩ := binding? statement then
       let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
       match checked : Core.Text.ofPoints? points with
