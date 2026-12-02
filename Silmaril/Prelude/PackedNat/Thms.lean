@@ -292,6 +292,69 @@ theorem toBitVec_or (x y : PackedNat bits) : (x ||| y).toBitVec = x.toBitVec |||
 theorem toBitVec_xor (x y : PackedNat bits) : (x ^^^ y).toBitVec = x.toBitVec ^^^ y.toBitVec :=
   rfl
 
+/-! ### Zero -/
+
+@[simp] theorem val_zero' : (0 : PackedNat bits).val = 0 := rfl
+
+theorem zero_eq_zero : (zero : PackedNat bits) = 0 := rfl
+
+@[simp] theorem getByte_zero (i : Nat) : (0 : PackedNat bits).getByte i = 0 :=
+  Proofs.Prelude.PackedNat.getByte_zero i
+
+@[simp] theorem getSlice_zero (off w : Nat) : (0 : PackedNat bits).getSlice off w = 0 :=
+  ext (Proofs.Prelude.PackedNat.slice_zero off w)
+
+@[simp] theorem join_zero_zero {lo hi : Nat} : join (0 : PackedNat lo) (0 : PackedNat hi) = 0 :=
+  ext (by rw [val_join]; rfl)
+
+@[simp] theorem low_zero (lo hi : Nat) : low lo hi 0 = 0 := by
+  rw [← join_zero_zero (lo := lo) (hi := hi), low_join]
+
+@[simp] theorem high_zero (lo hi : Nat) : high lo hi 0 = 0 := by
+  rw [← join_zero_zero (lo := lo) (hi := hi), high_join]
+
+@[simp] theorem split_zero (lo hi : Nat) : split lo hi 0 = (0, 0) := by
+  rw [split, low_zero, high_zero]
+
+/-! ### Exclusive or -/
+
+@[simp] theorem xor_self (x : PackedNat bits) : x ^^^ x = 0 := ext (Nat.xor_self _)
+@[simp] theorem xor_zero (x : PackedNat bits) : x ^^^ 0 = x := ext (Nat.xor_zero _)
+@[simp] theorem zero_xor (x : PackedNat bits) : 0 ^^^ x = x := ext (Nat.zero_xor _)
+theorem xor_comm (x y : PackedNat bits) : x ^^^ y = y ^^^ x := ext (Nat.xor_comm _ _)
+theorem xor_assoc (x y z : PackedNat bits) : x ^^^ y ^^^ z = x ^^^ (y ^^^ z) :=
+  ext (Nat.xor_assoc _ _ _)
+
+theorem getByte_xor (x y : PackedNat bits) (i : Nat) :
+    (x ^^^ y).getByte i = x.getByte i ^^^ y.getByte i :=
+  Proofs.Prelude.PackedNat.getByte_xor x y i
+
+theorem getSlice_xor (x y : PackedNat bits) (off w : Nat) :
+    (x ^^^ y).getSlice off w = x.getSlice off w ^^^ y.getSlice off w :=
+  ext (Proofs.Prelude.PackedNat.slice_xor _ _ _ _)
+
+theorem getLane_xor (w : Nat) (x y : PackedNat bits) (i : Nat) :
+    (x ^^^ y).getLane w i = x.getLane w i ^^^ y.getLane w i :=
+  getSlice_xor x y _ _
+
+/-- Exclusive or commutes with joining: it acts on the halves separately. -/
+theorem join_xor {lo hi : Nat} (a c : PackedNat lo) (b d : PackedNat hi) :
+    join a b ^^^ join c d = join (a ^^^ c) (b ^^^ d) :=
+  Proofs.Prelude.PackedNat.join_xor a c b d
+
+theorem low_xor (lo hi : Nat) (x y : PackedNat (lo + hi)) :
+    low lo hi (x ^^^ y) = low lo hi x ^^^ low lo hi y := by
+  conv => lhs; rw [← join_low_high lo hi x, ← join_low_high lo hi y, join_xor, low_join]
+
+theorem high_xor (lo hi : Nat) (x y : PackedNat (lo + hi)) :
+    high lo hi (x ^^^ y) = high lo hi x ^^^ high lo hi y := by
+  conv => lhs; rw [← join_low_high lo hi x, ← join_low_high lo hi y, join_xor, high_join]
+
+theorem split_xor (lo hi : Nat) (x y : PackedNat (lo + hi)) :
+    split lo hi (x ^^^ y) = ((split lo hi x).1 ^^^ (split lo hi y).1,
+      (split lo hi x).2 ^^^ (split lo hi y).2) := by
+  rw [split, split, split, low_xor, high_xor]
+
 /-! ### Order -/
 
 theorem le_iff (x y : PackedNat bits) : x ≤ y ↔ x.val ≤ y.val := Iff.rfl
