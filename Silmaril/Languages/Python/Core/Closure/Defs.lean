@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Python.Core.Binary64.Defs
 public import Silmaril.Languages.Python.Core.Module.Dictionary.Defs
 public import Silmaril.Languages.Python.Core.Module.ListObject.Defs
+public import Silmaril.Languages.Python.Core.Module.StockSet.Defs
 public import Silmaril.Languages.Python.Core.Text.Defs
 
 /-! # Slot and cell interfaces for lowered Python closures -/
@@ -177,7 +178,7 @@ inductive Value where
   | dictionaryView (identity : CellId)
   | dictionaryViewData (kind : Core.Module.Dictionary.ViewKind) (receiver : Core.Module.Dictionary.Object)
   | stockSet (identity : CellId)
-  | stockSetData (keys : List Core.Module.Dictionary.Atom)
+  | stockSetData (members : List Core.Module.StockSet.Member)
   | updateSequence (value : Core.Module.Dictionary.UpdateSequence Core.Module.Dictionary.Atom)
   | stockObjectClass
   | stockTypeClass
@@ -630,16 +631,20 @@ def Heap.dictionaryView? (heap : Heap) (identity : CellId) :
 
 /-- A view stores its kind and receiver. Its elements come from the
 dictionary entries in the reached heap. -/
-def Heap.dictionaryViewAtoms? (heap : Heap) (identity : CellId) :
-    Option (List Core.Module.Dictionary.Atom) := do
+def Heap.dictionaryViewMembers? (heap : Heap) (identity : CellId) :
+    Option (List Core.Module.StockSet.Member) := do
   let (kind, receiver) ← heap.dictionaryView? identity
   let entries ← heap.dictionaryEntries? receiver
-  return entries.map kind.project
+  return entries.map fun (key, value) =>
+    match kind with
+    | .keys => .atom key
+    | .values => .atom value
+    | .items => .tuple [key, value]
 
-def Heap.stockSetKeys? (heap : Heap) (identity : CellId) :
-    Option (List Core.Module.Dictionary.Atom) :=
+def Heap.stockSetMembers? (heap : Heap) (identity : CellId) :
+    Option (List Core.Module.StockSet.Member) :=
   match heap.lookup identity with
-  | some (some (.stockSetData keys)) => some keys
+  | some (some (.stockSetData members)) => some members
   | _ => none
 
 /-- Validate the live handle before testing emptiness. -/
@@ -720,9 +725,9 @@ def invokeAssertEqual (heap : Heap) (arguments : List Value) : Except Failure Va
   | [.dictionary left, .dictionary right] => (heap.compareDictionaries left right).map fun _ => .none
   | [.flatList left, .flatList right] => (heap.compareFlatLists left right).map fun _ => .none
   | [.stockSet left, .stockSet right] => do
-    let some lhs := heap.stockSetKeys? left | throw .unsupportedEqualityOperands
-    let some rhs := heap.stockSetKeys? right | throw .unsupportedEqualityOperands
-    if Core.Module.Dictionary.equalKeys lhs rhs then return .none
+    let some lhs := heap.stockSetMembers? left | throw .unsupportedEqualityOperands
+    let some rhs := heap.stockSetMembers? right | throw .unsupportedEqualityOperands
+    if Core.Module.StockSet.equalContents lhs rhs then return .none
     else throw (.defined (.raisedInstance (.assertionSetPair left right)))
   | [.stockObjectClass, .stockObjectClass] =>
     assertEqualStockClass.map (fun _ => Value.none) |>.mapError .defined
@@ -860,8 +865,8 @@ def Value.truth (value : Value) (heap : Heap) : Bool :=
   | .exceptionTypeTuple classes => !classes.isEmpty
   | .updateSequence value => !value.items.isEmpty
   | .flatList object => (heap.flatListContents? object).any (!·.isEmpty)
-  | .dictionaryView identity => (heap.dictionaryViewAtoms? identity).any (!·.isEmpty)
-  | .stockSet identity => (heap.stockSetKeys? identity).any (!·.isEmpty)
+  | .dictionaryView identity => (heap.dictionaryViewMembers? identity).any (!·.isEmpty)
+  | .stockSet identity => (heap.stockSetMembers? identity).any (!·.isEmpty)
   | .dictionaryViewData .. | .stockSetData _ | .dictionaryData .. | .linkedInstanceData .. | .tupleIteratorData _ => false
 
 def dictionaryFailure : Core.Module.Dictionary.Failure → Failure

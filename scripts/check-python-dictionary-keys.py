@@ -73,10 +73,10 @@ private def opposite : List Core.Module.Dictionary.Atom := [atom "new", .scalar 
 
 #guard verifyKeys pythonSource .normal (.ok ()) 10
   [.dictionaryData [(kept, .scalar (.int 4)), textEntry "new" 5], .dictionaryViewData .keys ⟨1⟩,
-   .stockSetData [kept, atom "old"], .dictionaryData [textEntry "other" 3], .stockSetData live,
-   .dictionaryViewData .keys ⟨1⟩, .stockSetData live,
+   .stockSetData [.atom kept, .atom (atom "old")], .dictionaryData [textEntry "other" 3], .stockSetData (live.map .atom),
+   .dictionaryViewData .keys ⟨1⟩, .stockSetData (live.map .atom),
    .dictionaryData [textEntry "new" 0, (.scalar (.int 1), .scalar (.int 0))],
-   .dictionaryViewData .keys ⟨8⟩, .stockSetData opposite]
+   .dictionaryViewData .keys ⟨8⟩, .stockSetData (opposite.map .atom)]
   [("d", .dictionary ⟨4⟩), ("alias", .dictionary ⟨1⟩), ("saved", .boundDictionary .keys ⟨1⟩),
    ("v", .dictionaryView ⟨2⟩), ("v2", .dictionaryView ⟨6⟩), ("before", .stockSet ⟨3⟩),
    ("later", .stockSet ⟨5⟩), ("again", .stockSet ⟨7⟩)]
@@ -139,7 +139,7 @@ late = 7
 private def unequal : RuntimeError := .raisedInstance (.assertionSetPair ⟨3⟩ ⟨4⟩)
 
 #guard verifyKeys pythonSource (.raised unequal) (.error (.raised (.runtime unequal))) 1
-  [.dictionaryData [textEntry "a" 1], .dictionaryViewData .keys ⟨1⟩, .stockSetData [atom "a"], .stockSetData []]
+  [.dictionaryData [textEntry "a" 1], .dictionaryViewData .keys ⟨1⟩, .stockSetData [.atom (atom "a")], .stockSetData []]
   [("d", .dictionary ⟨1⟩)]
   [("d.keys", .ok (.dictionaryView ⟨2⟩), none), ("set", .ok (.stockSet ⟨3⟩), none),
    ("set", .ok (.stockSet ⟨4⟩), none), ("___assertEqual", .error (.raised (.runtime unequal)), none)] ["late"]

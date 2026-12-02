@@ -260,7 +260,7 @@ private theorem invokeDictionaryView_project (heap : HeapTable)
   | ok => exact allocateReference_project heap _ _
 
 private theorem applyStockSet_project (heap : HeapTable)
-    (prepared : Except Failure (List Core.Module.Dictionary.Atom)) :
+    (prepared : Except Failure (List Core.Module.StockSet.Member)) :
     Try.mapReached HeapTable.project (applyStockSet preparation heap prepared) =
       applyStockSet Preparation.ordinary heap.project prepared := by
   cases prepared with
@@ -276,6 +276,7 @@ private theorem invokeBoundDictionary_project (heap : HeapTable) (method : Core.
   | update => exact updateBoundDictionary_project heap object arguments
   | keys => exact invokeDictionaryView_project heap .keys object _
   | values => exact invokeDictionaryView_project heap .values object _
+  | items => exact invokeDictionaryView_project heap .items object _
   | get | getItem | contains => exact withHeap_project heap _
 
 private theorem settleDictionaryExpectation_project (expected : List ExceptionClass) (onReturn : Option String)
@@ -441,7 +442,7 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     | error => rfl
     | ok _ reached => exact withHeap_project reached _
   | instanceDictionary receiver => exact readDictionaryWith_project globals frame receiver heap
-  | flatSetDisplay items => exact applyStockSet_project heap _
+  | setDisplay items => exact applyStockSet_project heap _
   | flatListDisplay items => exact applyFlatList_project heap _
   | dictionaryDisplay entries =>
     exact congrArg (EStateM.Result.ok (ε := Failure) (Value.dictionary ⟨heap.next⟩))
