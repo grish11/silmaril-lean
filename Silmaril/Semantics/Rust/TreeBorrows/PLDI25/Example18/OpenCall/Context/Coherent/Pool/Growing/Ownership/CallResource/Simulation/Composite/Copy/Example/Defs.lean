@@ -1,0 +1,37 @@
+module
+
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation.Defs
+
+@[expose] public section
+namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example
+
+/-- Copy two entries through the common child tag of the first block. -/
+def place : Sparse.Place := ⟨(1, 0), 1, 2⟩
+
+def root : Sparse.Item :=
+  { Example18.Entry.Allocation.root 0 with
+    entries := fun off => if off = 0 ∨ off = 1 then some ⟨.initialized, .active⟩ else none }
+
+def child (conflicted : Bool) : Sparse.Item :=
+  ⟨⟨1, [0], none, .disabled⟩,
+    fun off => if off = 0 ∨ off = 1 then some ⟨.initialized, .reserved conflicted⟩ else none⟩
+
+def tree (conflicted : Bool) : Sparse.Tree := [root, child conflicted]
+
+/-- The source uses the inactive-conflict allowance and a literal poison byte.
+An independent allocation carries a third public observation. -/
+def state (source : Bool) : Sparse.State :=
+  ⟨fun loc => if loc = (1, 0) then some (if source then .poison else .integer 7)
+    else if loc = (1, 1) then some (.integer 12)
+    else if loc = (2, 0) then some (.integer 37) else none,
+    fun b => if b = 1 then some (tree source)
+      else if b = 2 then some [Example18.Entry.Allocation.root 2] else none,
+    [0], 3, 1⟩
+
+def maps : Maps := { Maps.empty with tags := Iris.Std.insert ∅ 1 .publicTag }
+
+/-- The two scalars returned by a physical read of the fixture. -/
+def value (c : Bool) : Sparse.Value := [if c then .poison else .integer 7, .integer 12]
+
+end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example

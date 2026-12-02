@@ -90,4 +90,38 @@ theorem match_pointer (names : Names)
         Results names.borrow.tags names.publicCalls vt vs ∗ frame :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.match_pointer names boundT boundS size positive found common stable publicAt actual frame
 
+/-- Transfer a successful source borrow read through the directional tree
+relation on the admitted explicit entries. Both complete block maps are framed. -/
+theorem read_transfer {p : Sparse.Place} {sc tc : List CallId} {sb tb sb' : Sparse.Blocks}
+    {st tt : Sparse.Tree} (callEq : sc = tc)
+    (sourceAt : sb p.location.1 = some st) (targetAt : tb p.location.1 = some tt)
+    (related : ProtectedWrite.SparseTreeEqual sc .forwards st tt)
+    (sourceStable : Materialized p sc st) (entries : ReadEntries p sc st tt)
+    (sourceRead : sb.read sc p = some sb') :
+    sb' = sb ∧ tb.read tc p = some tb :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.read_transfer callEq sourceAt targetAt related sourceStable entries sourceRead
+
+/-- Match an actual positive-size target copy using source reducibility at
+the copy redex, directional stable read transfer, and the Iris public heap. -/
+theorem match_directional (names : Names)
+    {targetProgram sourceProgram : CallResource.Simulation.Program.Table}
+    {scalar : OpenCall.ScalarRel} {maps : Maps} {t s next : Sparse.State}
+    {p q : Sparse.Place} {st tt : Sparse.Tree} {out : Source.Expr} {spawned : List Source.Expr}
+    {ht hs : Source.HeadRelation} (boundT : Source.HeadBounds ht) (boundS : Source.HeadBounds hs)
+    (size : q.size = p.size) (positive : p.size ≠ 0)
+    (sourceAt : s.blocks p.location.1 = some st) (targetAt : t.blocks p.location.1 = some tt)
+    (sourceStable : Materialized p s.calls st) (entries : ReadEntries p s.calls st tt)
+    (publicAt : PublicRange maps s p)
+    (safe : ∃ result after children, Source.PrimStep hs (.copy (.place p)) s result after children)
+    (actual : Source.PrimStep ht (.copy (.place q)) t out next spawned) (frame : IProp GF) :
+    ⊢ WithPublicHeap names targetProgram sourceProgram scalar maps t s ∗
+      PublicScalar.Related names.borrow.tags names.publicCalls
+        (.pointer q.location q.tag) (.pointer p.location p.tag) ∗ frame -∗
+      ∃ vt : Sparse.Value, ∃ vs : Sparse.Value, ∃ back : Sparse.State,
+        ⌜out = .val vt ∧ spawned = [] ∧ next = t ∧ back = s ∧
+          Source.PrimStep hs (.copy (.place p)) s (.val vs) back []⌝ ∗
+        WithPublicHeap names targetProgram sourceProgram scalar maps next back ∗
+        Results names.borrow.tags names.publicCalls vt vs ∗ frame :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.match_directional names boundT boundS size positive sourceAt targetAt sourceStable entries publicAt safe actual frame
+
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy
