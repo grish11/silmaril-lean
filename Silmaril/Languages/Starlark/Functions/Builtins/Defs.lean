@@ -4,6 +4,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.DictionaryUpdate.De
 public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSearch.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringJoin.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringPartition.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringRemoveAffix.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringReplace.Defs
@@ -34,7 +35,7 @@ def typeName : Lists.Value → String
 def minArity : Builtin → Nat
   | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _
-  | .stringRemoveAffix _ _ => 1
+  | .stringRemoveAffix _ _ | .stringJoin _ => 1
   | .bool | .list | .tuple | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .listPop _ | .dictUpdate _ | .stringSplit _ _ | .stringSplitLines _ | .stringStrip _ _ => 0
   | .listInsert _ | .stringReplace _ => 2
@@ -217,6 +218,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .stringPartition kind receiver, value => stringPartitionAt kind receiver value
   | .stringRemoveAffix kind receiver, value => stringRemoveAffixAt kind receiver value
   | .stringSplit kind receiver, sep => stringSplitAt kind receiver (some sep) none
+  | .stringJoin receiver, source => stringJoinAt receiver source
   | .stringSplitLines receiver, keepEnds => stringSplitLinesAt receiver (some keepEnds)
   | .stringStrip kind receiver, cutset => stringStripAt kind receiver (some cutset)
   | .dictGet address, key => getAt address key (.scalar .none)
@@ -249,7 +251,8 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .stringStrip kind receiver => stringStripAt kind receiver none
     | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
     | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .listRemove _ | .listIndex _
-    | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _ | .stringRemoveAffix _ _ | .stringReplace _ =>
+    | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _ | .stringRemoveAffix _ _ | .stringReplace _
+    | .stringJoin _ =>
       throw (arityError id 0)
   | _, [], first :: second :: rest =>
     match id with

@@ -5,6 +5,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.DictionaryUpdate.Op
 public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSearch.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringJoin.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringPartition.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringRemoveAffix.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringReplace.Operational.Defs
@@ -396,6 +397,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
   | stringSplitLimited {kind : StringSplit} {receiver : String} {sep count : Lists.Value} {out : Outcome Lists.Value} :
       StringSplits state kind receiver (some sep) (some count) out →
       Invokes state (.stringSplit kind receiver) ⟨[sep, count], []⟩ out
+  | stringJoin {receiver : String} {source : Lists.Value} {out : Outcome Lists.Value} :
+      StringJoins state receiver source out → Invokes state (.stringJoin receiver) ⟨[source], []⟩ out
   | stringSplitLinesDefault {receiver : String} {out : Outcome Lists.Value} :
       StringSplitLines state receiver none out → Invokes state (.stringSplitLines receiver) ⟨[], []⟩ out
   | stringSplitLinesKeepEnds {receiver : String} {keepEnds : Lists.Value} {out : Outcome Lists.Value} :

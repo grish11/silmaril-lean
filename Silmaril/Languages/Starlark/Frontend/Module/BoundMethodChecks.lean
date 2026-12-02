@@ -48,6 +48,9 @@ public inductive MethodFailure where
   | splitCapacityOverflow
   | splitSize (fields : Nat)
   | splitLinesKeepEndsType (source : Lists.Value)
+  | joinIterableType (source : Lists.Value)
+  | joinElementType (source : Lists.Value)
+  | joinSize (bytes : Nat)
   | stripCutsetType (kind : Lists.StringStrip) (source : Lists.Value)
   deriving DecidableEq
 
@@ -121,6 +124,9 @@ public def MethodFailure.goMessage : MethodFailure → String
   | .emptySplitSeparator => "split: empty separator"
   | .splitCapacityOverflow => "reverse whitespace split exceeds the native capacity range"
   | .splitSize fields => s!"split result exceeds the checked sequence limit: {fields} fields"
+  | .joinIterableType source => s!"join: for parameter 1: got {Functions.Builtins.typeName source}, want iterable"
+  | .joinElementType source => s!"join: in list, want string, got {Functions.Builtins.typeName source}"
+  | .joinSize bytes => s!"join result exceeds the checked sequence limit: {bytes} bytes"
   | .splitLinesKeepEndsType source =>
     s!"splitlines: for parameter 1: got {Functions.Builtins.typeName source}, want bool"
   | .stripCutsetType kind source =>
@@ -222,7 +228,8 @@ private def methodMatches (address : Address) (selector : Attribute) (method : L
   let receiver := match method with
     | .stringAffix _ text | .stringSearch _ text | .stringPartition _ text | .stringRemoveAffix _ text =>
       Lists.Value.string text
-    | .stringReplace text | .stringSplit _ text | .stringStrip _ text | .stringSplitLines text =>
+    | .stringReplace text | .stringSplit _ text | .stringStrip _ text | .stringSplitLines text
+    | .stringJoin text =>
       Lists.Value.string text
     | _ => Lists.Value.list address
   selector.bind receiver == some method
@@ -294,6 +301,9 @@ private def failureMatches (address : Address) (expected : MethodFailure) (actua
   | .emptySplitSeparator, .emptySplitSeparator => true
   | .splitCapacityOverflow, .splitWhitespaceCapacityOverflow => true
   | .splitSize fields, .sequenceSizeLimit actual => fields == actual
+  | .joinIterableType input, .builtinType (.stringJoin _) value => sameArgument input value
+  | .joinElementType input, .stringJoinElementType value => sameArgument input value
+  | .joinSize bytes, .sequenceSizeLimit actual => bytes == actual
   | .splitLinesKeepEndsType input, .stringSplitLinesKeepEndsType value => sameArgument input value
   | .stripCutsetType kind input, .stringStripCutsetType actual value =>
     kind == actual && sameArgument input value

@@ -697,10 +697,44 @@ The controls with embedded CR or LF pass the same UTF-8 inputs through
 fixture imports in all three evaluators. Escape decoding in ordinary
 source string literals and raw invalid UTF-8 remain outside this slice.
 
-The next related stock operation is `join`. Its checked slice needs
-ordered iterable reads, iterator teardown at the first reached non-string,
-and bounded UTF-8 output construction.
-[Proof header](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [UTF-8 source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringSplitLinesChecks.lean) · [Pinned splitlines spec][spec-string-splitlines] · [Pinned Go splitlines][go-string-splitlines] · [Pinned Go positional checks][go-positional-unpack] · [Pinned Go join][go-string-join]
+[Proof header](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [UTF-8 source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringSplitLinesChecks.lean) · [Pinned splitlines spec][spec-string-splitlines] · [Pinned Go splitlines][go-string-splitlines] · [Pinned Go positional checks][go-positional-unpack]
+
+## Bound string join
+
+Ordinary UTF-8 source admits direct and saved `join` with the existing
+stock call and spread semantics. Selection captures the separator.
+Dispatch rejects keywords, then checks for one positional argument,
+then acquires the checked iterator from the reached state. This order
+retains edits and any earlier failures from argument preparation.
+
+The admitted iterables are lists and tuples in field order, dictionaries
+in insertion order of their keys, and ranges in yield order. An empty
+range returns the empty string. A nonempty range reaches an integer as
+its first invalid element. A plain string is noniterable in Starlark.
+The checked cursor reports the first non-string yield without reaching
+another element. Empty strings count as elements and contribute an
+ordinary separator between each pair of adjacent elements.
+
+After validation, the executable counts string and separator UTF-8 bytes
+and applies the 65,536-byte output ceiling before construction. A reached
+non-string therefore takes precedence over a size error. The independent
+rules agree with the executable on the actual output byte length, the
+string or error, and the full reached state. The call restores the incoming
+iterator stack on every exit and allocates no language heap cell.
+[Proof header](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [UTF-8 source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringJoinChecks.lean)
+
+The written spec and pinned Go require an iterable of strings. Go calls
+`Done` after acquiring its iterator, including when the first non-string
+causes an error. The oracle checks subsequent host mutation after a failed
+call, and the checked controls also cover a previously active guard.
+Go and CPython accept the 65,537-byte fixture. CPython iterates plain text
+and permits the tested list mutation during an outer iteration. Go
+element views such as the spec's `str.elems()` example, sets, arbitrary
+host iterables, and raw invalid UTF-8 remain outside the checked profile.
+[Pinned join spec][spec-string-join] · [Pinned Go join][go-string-join] · [Pinned Go positional and iterable checks][go-positional-unpack]
+
+The next stock family is the character predicates, starting with
+`isspace` and the existing pinned Unicode whitespace classifier.
 
 ## Bound dictionary get and clear
 
@@ -1024,11 +1058,12 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [go-string-split]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2061-L2165
 [go-split-space]: https://github.com/golang/go/blob/go1.25.14/src/unicode/tables.go#L8570-L8581
 
+[spec-string-join]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7join
 [spec-string-splitlines]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7splitlines
 [spec-string-strip]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7strip
 [spec-string-lstrip]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7lstrip
 [spec-string-rstrip]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7rstrip
 [go-string-strip]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1994-L2025
-[go-positional-unpack]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/unpack.go#L207-L277
+[go-positional-unpack]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/unpack.go#L207-L310
 [go-string-join]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1853-L1873
 [go-string-splitlines]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2165-L2189
