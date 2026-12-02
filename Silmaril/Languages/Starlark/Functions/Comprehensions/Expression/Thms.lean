@@ -181,6 +181,45 @@ theorem setIndex_rhs_failure (program : Program) (available : List DeclarationId
   Proofs.Languages.Starlark.Functions.Comprehensions.set_index_rhs_failure
     program available receiver subscript rhs stages state failed error ran
 
+/-- The independent rules evaluate the receiver and raw index once, then read the
+old value before the RHS. The ordinary operator runs on the saved pair and
+write-back uses the saved receiver and index in the reached heap. Frame
+restoration retains the reached heap on success and on every failure. -/
+theorem exec_augmentIndex_iff_denoteOrder (program : Program) (available : List DeclarationId)
+    (op : AugmentedOp) (receiver subscript rhs : Expression) (stages : ExpressionStages) (state : State) (out : Outcome Flow) :
+    let eval := denoteBody program available
+    let next := fun stage rest input => Outcome.resume (eval stage input) fun
+      | .next => rest
+      | signal => pure signal
+    Exec program available state (augmentIndexCode op receiver subscript rhs stages) out ↔
+      completeCall state none
+        (next (receiver.compile stages (argumentSlot 0))
+          (next (subscript.compile stages (argumentSlot 1))
+            (next readIndexForAugment
+              (next (rhs.compile stages (argumentSlot 3))
+                (next (augmentSaved op (argumentSlot 2) (argumentSlot 3)) (eval writeSavedIndex))))) state) = out := by
+  dsimp only
+  rw [exec_iff_denoteBody,
+    Proofs.Languages.Starlark.Functions.Comprehensions.augment_index_order] <;> rfl
+
+/-- The independent rules capture the local value before the RHS. The ordinary
+operator runs on the saved pair and only a successful result is committed
+to the language binding. On failure the reached heap survives frame restoration. -/
+theorem exec_augmentName_iff_denoteOrder (program : Program) (available : List DeclarationId)
+    (op : AugmentedOp) (target : Binding) (rhs : Expression) (stages : ExpressionStages) (state : State) (out : Outcome Flow) :
+    let eval := denoteBody program available
+    let next := fun stage rest input => Outcome.resume (eval stage input) fun
+      | .next => rest
+      | signal => pure signal
+    Exec program available state (augmentNameCode op target rhs stages) out ↔
+      completeCall state (some target)
+        (next (.assignExpr (argumentSlot 0) (.atom (readSaved target)))
+          (next (rhs.compile stages (argumentSlot 1))
+            (next (augmentSaved op (argumentSlot 0) (argumentSlot 1)) (eval (returnSaved (argumentSlot 0))))) state) = out := by
+  dsimp only
+  rw [exec_iff_denoteBody,
+    Proofs.Languages.Starlark.Functions.Comprehensions.augment_name_order] <;> rfl
+
 /-- Once the target operands succeed, read the old value before the RHS.
 The remaining code uses the saved target values. A read error skips the RHS. -/
 theorem addIndex_after_target (program : Program) (available : List DeclarationId)
@@ -204,8 +243,8 @@ theorem addIndex_preserves (program : Program) (available : List DeclarationId)
     (state : State) (free : Lowering.ScratchFree state) (start : Nat := 0) :
     denoteBody program available (addIndexCode receiver subscript rhs (loweredStages start)) state =
       denoteBody program available (addIndexCode receiver subscript rhs directStages) state :=
-  Proofs.Languages.Starlark.Functions.Comprehensions.add_index_exact
-    program available receiver subscript rhs receiverAdmitted subscriptAdmitted rhsAdmitted state free start
+  Proofs.Languages.Starlark.Functions.Comprehensions.stage_index_augment_exact
+    program available receiver subscript rhs receiverAdmitted subscriptAdmitted rhsAdmitted state free start _
 
 theorem exec_addIndex_iff_lowered (program : Program) (available : List DeclarationId)
     (receiver subscript rhs : Expression) (receiverAdmitted : receiver.Admitted)
@@ -223,8 +262,8 @@ theorem addName_preserves (program : Program) (available : List DeclarationId)
     (state : State) (free : Lowering.ScratchFree state) (start : Nat := 0) :
     denoteBody program available (addNameCode target rhs (loweredStages start)) state =
       denoteBody program available (addNameCode target rhs directStages) state :=
-  Proofs.Languages.Starlark.Functions.Comprehensions.add_name_exact
-    program available target rhs admitted state free start
+  Proofs.Languages.Starlark.Functions.Comprehensions.stage_name_augment_exact
+    program available target rhs admitted state free start _
 
 theorem exec_addName_iff_lowered (program : Program) (available : List DeclarationId)
     (target : Binding) (rhs : Expression) (admitted : rhs.Admitted)

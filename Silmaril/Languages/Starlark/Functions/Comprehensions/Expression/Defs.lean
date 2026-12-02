@@ -298,29 +298,50 @@ def assignPatternCode (pattern : AssignmentPattern) (rhs : Expression) (stages :
   .withTemporaryBindings [saved] (.seq (rhs.compile stages saved) (pattern.code stages saved 1))
 
 /-- The saved receiver and raw index determine the old-value read before the RHS. -/
-def readIndexForAdd : Body :=
+def readIndexForAugment : Body :=
   .assignExpr (argumentSlot 2) (.atom (.index (readSaved (argumentSlot 0)) (readSaved (argumentSlot 1))))
+
+abbrev readIndexForAdd := readIndexForAugment
+
+/-- Store through the originally evaluated receiver and raw subscript. -/
+def writeSavedIndex : Body :=
+  let saved := fun index => Lowering.Expr.atom (readSaved (argumentSlot index))
+  .setIndexExpr (saved 0) (saved 1) (saved 2)
 
 /-- Add the saved old value and RHS, then run the ordinary store on the sum. -/
 def writeIndexSum : Body :=
-  let saved := fun index => Lowering.Expr.atom (readSaved (argumentSlot index))
-  .seq (.assignIntegerAdd (argumentSlot 2) (argumentSlot 2) (argumentSlot 3))
-    (.setIndexExpr (saved 0) (saved 1) (saved 2))
+  .seq (.assignIntegerAdd (argumentSlot 2) (argumentSlot 2) (argumentSlot 3)) writeSavedIndex
 
-/-- Read the old value before starting the RHS. Write the sum through the
-same receiver identity and raw subscript in the resulting heap. -/
-def addIndexCode (receiver subscript rhs : Expression) (stages : ExpressionStages) : Body :=
+/-- Apply the ordinary checked augmentation to the saved old value. -/
+def augmentSaved (op : AugmentedOp) (previous rhs : Binding) : Body :=
+  .augmentNameExpr op previous (.atom (readSaved rhs))
+
+/-- Read the old value before starting the RHS and keep the original
+receiver and raw subscript for the continuation. -/
+def stageIndexAugment (receiver subscript rhs : Expression) (stages : ExpressionStages) (finish : Body) : Body :=
   .evalScoped (.seq (receiver.compile stages (argumentSlot 0))
     (.seq (subscript.compile stages (argumentSlot 1))
-      (.seq readIndexForAdd
-        (.seq (rhs.compile stages (argumentSlot 3)) writeIndexSum))))
+      (.seq readIndexForAugment
+        (.seq (rhs.compile stages (argumentSlot 3)) finish))))
 
-/-- Use the same integer addition for a lexical name and commit only its sum. -/
-def addNameCode (target : Binding) (rhs : Expression) (stages : ExpressionStages) : Body :=
+def augmentIndexCode (op : AugmentedOp) (receiver subscript rhs : Expression) (stages : ExpressionStages) : Body :=
+  stageIndexAugment receiver subscript rhs stages
+    (.seq (augmentSaved op (argumentSlot 2) (argumentSlot 3)) writeSavedIndex)
+
+def addIndexCode (receiver subscript rhs : Expression) (stages : ExpressionStages) : Body :=
+  stageIndexAugment receiver subscript rhs stages writeIndexSum
+
+/-- Read the lexical target before the RHS and commit only after augmentation succeeds. -/
+def stageNameAugment (target : Binding) (rhs : Expression) (stages : ExpressionStages) (apply : Body) : Body :=
   .assignScoped target [] (.seq (.assignExpr (argumentSlot 0) (.atom (readSaved target)))
     (.seq (rhs.compile stages (argumentSlot 1))
-      (.seq (.assignIntegerAdd (argumentSlot 0) (argumentSlot 0) (argumentSlot 1))
-        (returnSaved (argumentSlot 0)))))
+      (.seq apply (returnSaved (argumentSlot 0)))))
+
+def augmentNameCode (op : AugmentedOp) (target : Binding) (rhs : Expression) (stages : ExpressionStages) : Body :=
+  stageNameAugment target rhs stages (augmentSaved op (argumentSlot 0) (argumentSlot 1))
+
+def addNameCode (target : Binding) (rhs : Expression) (stages : ExpressionStages) : Body :=
+  stageNameAugment target rhs stages (.assignIntegerAdd (argumentSlot 0) (argumentSlot 0) (argumentSlot 1))
 
 /-- The declaration's optional parameter reads its staged value from this binding. -/
 def defaultSlot (parameter : Binding) : Binding :=

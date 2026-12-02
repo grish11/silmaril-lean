@@ -34,6 +34,7 @@ inductive TopCode where
       (defaults : List (Binding × Comprehensions.Expression))
   | call (target : Option Binding) (callee : Lists.Expr) (arguments : Arguments)
   | evalCompExpr (value : Comprehensions.Expression)
+  | augmentIndexCompExpr (op : AugmentedOp) (receiver subscript rhs : Comprehensions.Expression)
 
 abbrev TopCode.addIndexExpr := TopCode.augmentIndexExpr .add
 
@@ -58,6 +59,8 @@ def TopCode.body : TopCode → Body
     Comprehensions.definitionWithDefaults Comprehensions.directStages (globalSlot name) id defaults
   | .call target callee arguments => .call target callee arguments
   | .evalCompExpr value => value.evalCode Comprehensions.directStages
+  | .augmentIndexCompExpr op receiver subscript rhs =>
+    Comprehensions.augmentIndexCode op receiver subscript rhs Comprehensions.directStages
 
 structure Import where
   exportedName : String

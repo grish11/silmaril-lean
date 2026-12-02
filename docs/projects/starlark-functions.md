@@ -976,7 +976,26 @@ guard applies to the saved list cell and a successful operation yields
 that same reference, including when the RHS aliases it.
 [Exact agreement](../../Silmaril/Languages/Starlark/Functions/Lowering/Denotation/Thms.lean) · [UTF-8 coverage](starlark-frontend.md#lexical-name-augmentation-in-function-suites) · [Go compilation][go-augmented]
 
-### Comprehension operands in integer augmentation
+### Comprehension operands in augmentation
+
+`augmentIndexCompExpr op receiver subscript rhs` compiles the three
+operands into the existing scoped body in target-first order. It reads the
+old indexed value before the RHS. The ordinary checked augmentation rule
+operates on the saved old value and RHS in private bindings, then the
+ordinary indexed store writes through the saved receiver and raw subscript.
+`augmentNameCompExpr op name rhs` uses the same operation on a saved local
+value, committing the result to the local binding on success.
+
+`exec_augmentIndex_iff_denoteOrder` and `exec_augmentName_iff_denoteOrder`
+characterize the independent body rules with the exact denotation,
+including the reached allocations, edits, errors and restored caller
+bindings. They apply to ordinary numeric and immutable sequence
+operations and the supported in-place list and dictionary operations.
+The existing checked size, count, target and comprehension-local policies
+apply unchanged.
+[Elaboration](../../Silmaril/Languages/Starlark/Modules/Resolve/Thms.lean) · [Runtime theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [UTF-8 scope and oracle controls](starlark-frontend.md#augmented-stores-containing-comprehensions)
+
+#### Integer-only normalized operations
 
 `addIndexCompExpr receiver subscript rhs` admits `CompExpr` in all three
 positions in functions and modules. It saves the receiver and raw

@@ -393,15 +393,14 @@ private def patternCallLocations : Bool := Id.run do
 #guard patternCallLocations
 
 /-- Syntax acceptance or a checked profile rejection, with the pinned Go parse decision. -/
-public def comprehensionSyntax : List (String × String × DiagnosticKind × Bool) := [
-  ("comprehension-missing-in", "out=[x for x [2]]", .unsupported .subscript, false),
-  ("comprehension-bare-tuple-iterable", "out=[x for x in 1,2]", .expected "']', 'for' or 'if'", false),
-  ("comprehension-trailing-comma", "out={x:x for x in [2],}", .expected "'}', 'for' or 'if'", false),
-  ("comprehension-parameter-default", "def f(x=[y for y in [1]]):\n  return x", .unsupported .collection, true),
-  ("comprehension-augmented-subscript-store", "d=[0]\nd[0]+=[x for x in [2]][0]",
-    .unsupported .comprehensionPosition, true)]
+public def comprehensionSyntax : List (String × String × Option DiagnosticKind × Bool) := [
+  ("comprehension-missing-in", "out=[x for x [2]]", some (.unsupported .subscript), false),
+  ("comprehension-bare-tuple-iterable", "out=[x for x in 1,2]", some (.expected "']', 'for' or 'if'"), false),
+  ("comprehension-trailing-comma", "out={x:x for x in [2],}", some (.expected "'}', 'for' or 'if'"), false),
+  ("comprehension-parameter-default", "def f(x=[y for y in [1]]):\n  return x", some (.unsupported .collection), true),
+  ("comprehension-augmented-subscript-store", "d=[0]\nd[0]+=[x for x in [2]][0]", none, true)]
 
 #guard comprehensionSyntax.all fun (_, source, expected, _) =>
-  (frontendDiagnostic source).map Diagnostic.kind == some expected
+  (frontendDiagnostic source).map Diagnostic.kind == expected
 
 end Silmaril.Languages.Starlark.Frontend.Module

@@ -7,7 +7,7 @@ public section
 
 namespace Silmaril.Proofs.Languages.Starlark.Functions.Comprehensions
 
-open Silmaril.Languages.Starlark (Binding LogicalOp)
+open Silmaril.Languages.Starlark (AugmentedOp Binding LogicalOp)
 open Silmaril.Languages.Starlark.Functions
 open Silmaril.Languages.Starlark.Functions.Comprehensions
 open Silmaril.Languages.Starlark.Functions.Lowering
@@ -342,17 +342,17 @@ private theorem assign_atom_exact {program : Program} {available : List Declarat
     rw [ran] at slots
     exact (write_slots next target value).trans slots
 
-theorem add_index_exact (program : Program) (available : List DeclarationId)
+theorem stage_index_augment_exact (program : Program) (available : List DeclarationId)
     (receiver subscript rhs : Expression) (receiverAdmitted : receiver.Admitted)
     (subscriptAdmitted : subscript.Admitted) (rhsAdmitted : rhs.Admitted)
-    (state : State) (free : ScratchFree state) (start : Nat) :
-    denoteBody program available (addIndexCode receiver subscript rhs (loweredStages start)) state =
-      denoteBody program available (addIndexCode receiver subscript rhs directStages) state := by
+    (state : State) (free : ScratchFree state) (start : Nat) (finish : Body) :
+    denoteBody program available (stageIndexAugment receiver subscript rhs (loweredStages start) finish) state =
+      denoteBody program available (stageIndexAugment receiver subscript rhs directStages finish) state := by
   have old : Exact program available readIndexForAdd readIndexForAdd := by
     apply assign_atom_exact
     exact scopeBind (savedReadScope (argumentSlot 0)) fun receiver =>
       scopeBind (savedReadScope (argumentSlot 1)) fun index => (indexAction receiver index).2
-  unfold addIndexCode
+  unfold stageIndexAugment
   rw [denoteBody.eq_def program available (.evalScoped _),
     denoteBody.eq_def program available (.evalScoped _)]
   apply congrArg (completeCall state none)
@@ -372,7 +372,7 @@ theorem add_index_after_target (program : Program) (available : List Declaration
       completeCall state none (Outcome.resume (denoteBody program available readIndexForAdd afterIndex) fun
         | .next => denoteBody program available (.seq (rhs.compile stages (argumentSlot 3)) writeIndexSum)
         | signal => pure signal) := by
-  rw [addIndexCode, denoteBody]
+  rw [addIndexCode, stageIndexAugment, denoteBody]
   change completeCall state none (denoteBody program available (.seq _ _) state) = _
   rw [sequenceDenotation, recv]
   change completeCall state none (denoteBody program available (.seq _ _) afterReceiver) = _
@@ -381,12 +381,12 @@ theorem add_index_after_target (program : Program) (available : List Declaration
   rw [sequenceDenotation]
   rfl
 
-theorem add_name_exact (program : Program) (available : List DeclarationId)
+theorem stage_name_augment_exact (program : Program) (available : List DeclarationId)
     (target : Binding) (rhs : Expression) (admitted : rhs.Admitted)
-    (state : State) (free : ScratchFree state) (start : Nat) :
-    denoteBody program available (addNameCode target rhs (loweredStages start)) state =
-      denoteBody program available (addNameCode target rhs directStages) state := by
-  unfold addNameCode
+    (state : State) (free : ScratchFree state) (start : Nat) (apply : Body) :
+    denoteBody program available (stageNameAugment target rhs (loweredStages start) apply) state =
+      denoteBody program available (stageNameAugment target rhs directStages apply) state := by
+  unfold stageNameAugment
   rw [denoteBody.eq_def program available (.assignScoped _ _ _),
     denoteBody.eq_def program available (.assignScoped _ _ _)]
   apply congrArg (completeCall state (some target))
@@ -647,6 +647,40 @@ private theorem sequenceMeaning (program : Program) (available : List Declaratio
       | .next => denoteBody program available rest
       | signal => pure signal :=
   funext (sequenceDenotation program available first rest)
+
+theorem augment_index_order (program : Program) (available : List DeclarationId)
+    (op : AugmentedOp) (receiver subscript rhs : Expression) (stages : ExpressionStages) (state : State) :
+    let eval := denoteBody program available
+    let next := fun stage rest input => Outcome.resume (eval stage input) fun
+      | .next => rest
+      | signal => pure signal
+    eval (augmentIndexCode op receiver subscript rhs stages) state =
+      completeCall state none
+        (next (receiver.compile stages (argumentSlot 0))
+          (next (subscript.compile stages (argumentSlot 1))
+            (next readIndexForAugment
+              (next (rhs.compile stages (argumentSlot 3))
+                (next (augmentSaved op (argumentSlot 2) (argumentSlot 3)) (eval writeSavedIndex))))) state) := by
+  dsimp only
+  rw [augmentIndexCode, stageIndexAugment, denoteBody]
+  change completeCall state none (denoteBody program available (.seq _ _) state) = _
+  simp only [sequenceMeaning] <;> rfl
+
+theorem augment_name_order (program : Program) (available : List DeclarationId)
+    (op : AugmentedOp) (target : Binding) (rhs : Expression) (stages : ExpressionStages) (state : State) :
+    let eval := denoteBody program available
+    let next := fun stage rest input => Outcome.resume (eval stage input) fun
+      | .next => rest
+      | signal => pure signal
+    eval (augmentNameCode op target rhs stages) state =
+      completeCall state (some target)
+        (next (.assignExpr (argumentSlot 0) (.atom (readSaved target)))
+          (next (rhs.compile stages (argumentSlot 1))
+            (next (augmentSaved op (argumentSlot 0) (argumentSlot 1)) (eval (returnSaved (argumentSlot 0))))) state) := by
+  dsimp only
+  rw [augmentNameCode, stageNameAugment, denoteBody.eq_def program available (.assignScoped target [] _)]
+  change completeCall state (some target) (denoteBody program available (.seq _ _) state) = _
+  simp only [sequenceMeaning] <;> rfl
 
 theorem set_index_order (program : Program) (available : List DeclarationId)
     (receiver subscript rhs : Expression) (stages : ExpressionStages) (state : State) :

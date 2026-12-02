@@ -377,7 +377,9 @@ theorem augmentModuleIndex_agrees (span : Span) (op : AugmentedOp) (receiver sub
               Lists.Outcome.resume (eval rhsCode next) fun value next =>
                 Lists.Outcome.resume (Functions.applyAugmented op previous value next) fun result next =>
                   Lists.Outcome.resume (Lists.writeIndex target index result next) fun () => pure .next) = out) := by
-  refine ⟨by simp [lowerCommand_augmentIndex, targetLowered, keyLowered, rhsLowered, bind, Except.bind, pure, Except.pure],
+  refine ⟨by rw [lowerCommand_augmentIndex,
+      Silmaril.Proofs.Languages.Starlark.Frontend.Module.lowerIndexedAugmentation_ordinary
+        _ _ _ _ _ _ _ _ targetLowered keyLowered rhsLowered]; rfl,
     Modules.Resolve.elaborateCommand_augmentIndex _ _ _ _ _ _ _ _ _ _ _ _ targetRead keyRead rhsRead, ?_⟩
   rw [Modules.executes_iff_runCommand]
   simp only [Modules.runCommand, Modules.TopCode.body, Functions.run, Functions.denoteBody, denoteExpr]
@@ -476,7 +478,10 @@ theorem augmentIndex_agrees (span : Span) (op : AugmentedOp) (receiver subscript
                   Lists.Outcome.resume (Lists.writeIndex target index result next) fun () => pure .next) = out) := by
   refine ⟨?_, rfl, Modules.Resolve.compileBody_augmentIndex _ _ _ _ _ _ _ _ _ _ _ _ targetRead keyRead rhsRead,
     exec_augmentIndexExpr_iff_denoteExpr _ _ _ _ _ _ _ _⟩
-  simp [lowerBodyStmt_augmentIndex, targetLowered, keyLowered, rhsLowered, bind, Except.bind, pure, Except.pure]
+  rw [lowerBodyStmt_augmentIndex,
+    Silmaril.Proofs.Languages.Starlark.Frontend.Module.lowerIndexedAugmentation_ordinary
+      _ _ _ _ _ _ _ _ targetLowered keyLowered rhsLowered]
+  rfl
 
 abbrev addIndex_agrees (span : Span) := augmentIndex_agrees span .add
 
@@ -502,7 +507,7 @@ theorem augmentName_agrees (span : Span) (op : AugmentedOp) (name : String) (val
               .ok .next (next.write slot result)) = out) := by
   refine ⟨?_, rfl, Modules.Resolve.compileBody_augmentName _ _ _ _ _ _ _ rhsRead,
     exec_augmentNameExpr_iff_denoteExpr _ _ _ _ _ _ _⟩
-  simp [lowerBodyStmt_augmentName, lowered, bind, Except.bind, pure, Except.pure]
+  simp [lowerBodyStmt_augmentName, lowerPlacement_of_lowerOperand _ _ lowered, bind, Except.bind, pure, Except.pure]
 
 /-- The collected loop binders are the target leaves followed by the suite's
 binders. The iterable contributes reads only. -/

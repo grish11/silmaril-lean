@@ -130,6 +130,8 @@ inductive Statement where
   | branchCompExpr (test : CompExpr) (yes no : Statement)
   | forInTargetCompExpr (target : Lowering.Resolve.SourceExpr) (iterable : CompExpr) (body : Statement)
   | evalCompExpr (value : CompExpr)
+  | augmentIndexCompExpr (op : AugmentedOp) (receiver subscript rhs : CompExpr)
+  | augmentNameCompExpr (op : AugmentedOp) (name : String) (rhs : CompExpr)
 
 /-- Admitted module commands, in execution order. -/
 inductive Command where
@@ -147,6 +149,7 @@ inductive Command where
   | define (name : String) (signature : SourceSignature) (body : Statement)
   | load (label : String) (imports : List Modules.Import)
   | evalCompExpr (value : CompExpr)
+  | augmentIndexCompExpr (op : AugmentedOp) (receiver subscript rhs : CompExpr)
 
 abbrev Statement.addIndex := Statement.augmentIndex .add
 abbrev Command.addIndex := Command.augmentIndex .add
@@ -203,12 +206,13 @@ Command elaboration rejects invalid targets. -/
       ((resolveTarget globalSlot .unsupportedAssignmentTarget target).toOption.map Prod.snd).getD []
     | .assignTargetCompExpr target _ =>
       ((parseAssignmentPattern globalSlot target).toOption.map Prod.snd).getD []
-    | .setIndex .. | .setIndexCompExpr .. | .augmentIndex .. | .addIndexCompExpr .. | .eval _ | .evalCompExpr _ | .load ..
-      => []
+    | .setIndex .. | .setIndexCompExpr .. | .augmentIndex .. | .addIndexCompExpr .. | .augmentIndexCompExpr ..
+    | .eval _ | .evalCompExpr _ | .load .. => []
 
 @[expose] def Statement.localNames : Statement → Except Error (List String)
   | .assign name _ | .assignListComp name _ | .assignDictComp name _
-  | .assignCompExpr name _ | .addNameCompExpr name _ | .augmentName _ name _ | .define name .. => pure [name]
+  | .assignCompExpr name _ | .addNameCompExpr name _ | .augmentName _ name _
+  | .augmentNameCompExpr _ name _ | .define name .. => pure [name]
   | .assignTarget target _ =>
     return (← resolveTarget fileSlot .unsupportedAssignmentTarget target).2
   | .assignTargetCompExpr target _ => return (← parseAssignmentPattern fileSlot target).2
@@ -218,7 +222,7 @@ Command elaboration rejects invalid targets. -/
   | .forInTarget target _ body | .forInTargetCompExpr target _ body =>
     return (← resolveTarget fileSlot .unsupportedLoopTarget target).2 ++ (← body.localNames)
   | .pass | .setIndex .. | .setIndexCompExpr .. | .augmentIndex .. | .addIndexCompExpr .. | .eval _ | .ret _ | .retCompExpr _
-    | .evalCompExpr _ | .breakLoop | .continueLoop => pure []
+    | .evalCompExpr _ | .augmentIndexCompExpr .. | .breakLoop | .continueLoop => pure []
 
 /-- The lexical environment and write scope shared by the mixed assignment
 branch and its enclosing module or function compiler. -/
@@ -543,7 +547,7 @@ private def resolveAugmentIndex {α : Type} (context : Context)
   let (rhs, rhsReads) ← readExpr context rhs
   return (emit receiver subscript rhs, reads ++ rhsReads)
 
-private def resolveAddIndexCompExpr {α : Type} (context : Context)
+private def resolveAugmentIndexCompExpr {α : Type} (context : Context)
     (receiver subscript rhs : CompExpr)
     (emit : Comprehensions.Expression → Comprehensions.Expression → Comprehensions.Expression → α) :
     Build (α × List Binding) := do
@@ -645,7 +649,7 @@ def compileBody (block : BlockContext) (statement : Statement) : StateT Program 
     let target := fileSlot name
     return ⟨.augmentNameExpr op target value, target :: reads⟩
   | .addIndexCompExpr receiver subscript rhs => do
-    let (code, reads) ← resolveAddIndexCompExpr context receiver subscript rhs fun receiver subscript rhs =>
+    let (code, reads) ← resolveAugmentIndexCompExpr context receiver subscript rhs fun receiver subscript rhs =>
       Comprehensions.addIndexCode receiver subscript rhs Comprehensions.directStages
     return ⟨code, reads⟩
   | .addNameCompExpr name rhs => do
@@ -704,6 +708,14 @@ def compileBody (block : BlockContext) (statement : Statement) : StateT Program 
   | .evalCompExpr value => do
     let (value, reads) ← compileCompExpr context value
     return ⟨value.evalCode Comprehensions.directStages, reads⟩
+  | .augmentIndexCompExpr op receiver subscript rhs => do
+    let (code, reads) ← resolveAugmentIndexCompExpr context receiver subscript rhs fun receiver subscript rhs =>
+      Comprehensions.augmentIndexCode op receiver subscript rhs Comprehensions.directStages
+    return ⟨code, reads⟩
+  | .augmentNameCompExpr op name rhs => do
+    let (rhs, reads) ← compileCompExpr context rhs
+    let target := fileSlot name
+    return ⟨Comprehensions.augmentNameCode op target rhs Comprehensions.directStages, target :: reads⟩
 termination_by structural statement
 
 /-- A required positional signature has no definition-time operands. -/
@@ -822,7 +834,7 @@ def elaborateCommand (block : BlockContext) (command : Command) :
     let (code, _) ← resolveAugmentIndex context receiver subscript rhs (TopCode.augmentIndexExpr op)
     return .exec code
   | .addIndexCompExpr receiver subscript rhs => do
-    let (code, _) ← resolveAddIndexCompExpr context receiver subscript rhs TopCode.addIndexCompExpr
+    let (code, _) ← resolveAugmentIndexCompExpr context receiver subscript rhs TopCode.addIndexCompExpr
     return .exec code
   | .eval value => do
     let (value, _) ← readExpr context value
@@ -837,6 +849,9 @@ def elaborateCommand (block : BlockContext) (command : Command) :
   | .evalCompExpr value => do
     let (value, _) ← compileCompExpr context value
     return .exec (.evalCompExpr value)
+  | .augmentIndexCompExpr op receiver subscript rhs => do
+    let (code, _) ← resolveAugmentIndexCompExpr context receiver subscript rhs (TopCode.augmentIndexCompExpr op)
+    return .exec code
 
 theorem elaborateCommand_load (block : BlockContext) (label : String) (first : Modules.Import)
     (rest : List Modules.Import) (program : Program) :

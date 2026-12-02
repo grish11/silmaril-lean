@@ -487,6 +487,17 @@ theorem lowerPlacement_group (span : Span) (operand : CallOperand) :
   lowerPlacement.eq_1 span operand
 
 open Modules.Resolve in
+private def finishIndexedAssignment {Assignment : Type}
+    (plain : Functions.Lowering.Resolve.SourceExpr → Functions.Lowering.Resolve.SourceExpr →
+      Functions.Lowering.Resolve.SourceExpr → Assignment)
+    (placed : CompExpr → CompExpr → CompExpr → Assignment)
+    (receiver subscript rhs : LoweredPlacement) : Assignment × List ApplicationSpans :=
+  let assignment := match receiver.1, subscript.1, rhs.1 with
+    | .inl receiver, .inl subscript, .inl rhs => plain receiver subscript rhs
+    | _, _, _ => placed (placedExpr receiver) (placedExpr subscript) (placedExpr rhs)
+  (assignment, receiver.2 ++ subscript.2 ++ rhs.2)
+
+open Modules.Resolve in
 /-- Lower an indexed store in evaluation order and retain its source-order spans. -/
 def lowerIndexedAssignment {Assignment : Type}
     (plain : Functions.Lowering.Resolve.SourceExpr → Functions.Lowering.Resolve.SourceExpr →
@@ -496,10 +507,19 @@ def lowerIndexedAssignment {Assignment : Type}
   let rhs ← lowerPlacement rhs
   let receiver ← lowerPlacement receiver
   let subscript ← lowerPlacement subscript
-  let assignment := match receiver.1, subscript.1, rhs.1 with
-    | .inl receiver, .inl subscript, .inl rhs => plain receiver subscript rhs
-    | _, _, _ => placed (placedExpr receiver) (placedExpr subscript) (placedExpr rhs)
-  return (assignment, receiver.2 ++ subscript.2 ++ rhs.2)
+  return finishIndexedAssignment plain placed receiver subscript rhs
+
+open Modules.Resolve in
+/-- Lower augmented target operands before the RHS. -/
+def lowerIndexedAugmentation {Assignment : Type}
+    (plain : Functions.Lowering.Resolve.SourceExpr → Functions.Lowering.Resolve.SourceExpr →
+      Functions.Lowering.Resolve.SourceExpr → Assignment)
+    (placed : CompExpr → CompExpr → CompExpr → Assignment)
+    (receiver subscript rhs : CallOperand) : Except Diagnostic (Assignment × List ApplicationSpans) := do
+  let receiver ← lowerPlacement receiver
+  let subscript ← lowerPlacement subscript
+  let rhs ← lowerPlacement rhs
+  return finishIndexedAssignment plain placed receiver subscript rhs
 
 /-- A normalized function statement or suite and its ordered applications. -/
 structure LoweredBody where
@@ -558,14 +578,11 @@ def lowerBodyStmt (span : Span) (source : FunctionStmt) : Except Diagnostic Lowe
     let (statement, calls) ← lowerIndexedAssignment .setIndex .setIndexCompExpr receiver subscript value
     return ⟨statement, calls⟩
   | .augmentIndex op receiver subscript value =>
-    let receiver ← lowerOperand receiver
-    let subscript ← lowerOperand subscript
-    let rhs ← lowerOperand value
-    return ⟨.augmentIndex op receiver.expression subscript.expression rhs.expression,
-      receiver.applications ++ subscript.applications ++ rhs.applications⟩
+    let (statement, calls) ← lowerIndexedAugmentation (.augmentIndex op) (.augmentIndexCompExpr op)
+      receiver subscript value
+    return ⟨statement, calls⟩
   | .augmentName op name value =>
-    let rhs ← lowerOperand value
-    return ⟨.augmentName op name rhs.expression, rhs.applications⟩
+    lowerBodyValue (.augmentName op name) (.augmentNameCompExpr op name) value
 termination_by sizeOf source
 decreasing_by all_goals (simp_all <;> omega)
 
@@ -588,20 +605,18 @@ theorem lowerBodyStmt_returnPlacement (span : Span) (value : CallOperand)
 /-- Normalize augmented indexed assignment with one copy of each operand. -/
 theorem lowerBodyStmt_augmentIndex (span : Span) (op : AugmentedOp) (receiver subscript value : CallOperand) :
     lowerBodyStmt span (.augmentIndex op receiver subscript value) = (do
-      let receiver ← lowerOperand receiver
-      let subscript ← lowerOperand subscript
-      let rhs ← lowerOperand value
-      return ⟨.augmentIndex op receiver.expression subscript.expression rhs.expression,
-        receiver.applications ++ subscript.applications ++ rhs.applications⟩) := by
+      let (statement, calls) ← lowerIndexedAugmentation (.augmentIndex op) (.augmentIndexCompExpr op)
+        receiver subscript value
+      return ⟨statement, calls⟩) := by
   rw [lowerBodyStmt.eq_11]
 
 abbrev lowerBodyStmt_addIndex (span : Span) := lowerBodyStmt_augmentIndex span .add
 
 theorem lowerBodyStmt_augmentName (span : Span) (op : AugmentedOp) (name : String) (value : CallOperand) :
     lowerBodyStmt span (.augmentName op name value) = (do
-      let rhs ← lowerOperand value
-      return ⟨.augmentName op name rhs.expression, rhs.applications⟩) := by
-  rw [lowerBodyStmt.eq_12]
+      let (rhs, calls) ← lowerPlacement value
+      return ⟨rhs.elim (.augmentName op name) (.augmentNameCompExpr op name), calls⟩) := by
+  rw [lowerBodyStmt.eq_12, lowerBodyValue]
 
 /-- Preserve source-order locations and normalize the three store operands. -/
 theorem lowerBodyStmt_setIndex (span : Span) (receiver subscript value : CallOperand) :
@@ -685,11 +700,9 @@ def lowerCommand (source : LocatedFileCommand) :
     let (command, calls) ← lowerIndexedAssignment .setIndex .setIndexCompExpr receiver subscript value
     return some ⟨source.span, command, calls⟩
   | .augmentIndex op receiver subscript value =>
-    let receiver ← lowerOperand receiver
-    let subscript ← lowerOperand subscript
-    let rhs ← lowerOperand value
-    return some ⟨source.span, .augmentIndex op receiver.expression subscript.expression rhs.expression,
-      receiver.applications ++ subscript.applications ++ rhs.applications⟩
+    let (command, calls) ← lowerIndexedAugmentation (.augmentIndex op) (.augmentIndexCompExpr op)
+      receiver subscript value
+    return some ⟨source.span, command, calls⟩
 
 /-- A name assignment with a placed expression selects the checked comprehension command. -/
 theorem lowerCommand_assignPlacement (span : Span) (name : String) (value : CallOperand)
@@ -719,11 +732,9 @@ theorem lowerCommand_eval (span : Span) (value : CallOperand) :
 
 theorem lowerCommand_augmentIndex (span : Span) (op : AugmentedOp) (receiver subscript value : CallOperand) :
     lowerCommand ⟨span, .augmentIndex op receiver subscript value⟩ = (do
-      let receiver ← lowerOperand receiver
-      let subscript ← lowerOperand subscript
-      let rhs ← lowerOperand value
-      return some ⟨span, .augmentIndex op receiver.expression subscript.expression rhs.expression,
-        receiver.applications ++ subscript.applications ++ rhs.applications⟩) := by
+      let (command, calls) ← lowerIndexedAugmentation (.augmentIndex op) (.augmentIndexCompExpr op)
+        receiver subscript value
+      return some ⟨span, command, calls⟩) := by
   rw [lowerCommand]
 
 private def lowerCommands (source : List LocatedFileCommand) : Except Diagnostic ParsedModule := do
