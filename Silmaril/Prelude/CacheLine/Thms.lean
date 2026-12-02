@@ -240,4 +240,22 @@ theorem toNat_getByte (l : CacheLine) (i : Fin 64) :
     (getByte l i).toNat = (getLane LaneWidth.b8 l ⟨i.val, by show i.val < 512 / 8; omega⟩).toNat :=
   Proofs.Prelude.CacheLine.toNat_getByte l i
 
+/-! ## `Packed512` -/
+
+@[simp] theorem val_toPacked (l : CacheLine) : l.toPacked.val = l.val := rfl
+@[simp] theorem val_ofPacked (x : Packed512) : (ofPacked x).val = x.val := rfl
+@[simp] theorem ofPacked_toPacked (l : CacheLine) : ofPacked l.toPacked = l := rfl
+@[simp] theorem toPacked_ofPacked (x : Packed512) : (ofPacked x).toPacked = x := rfl
+
+/-- The bytes agree: both are the 64 little-endian bytes of `val`. -/
+theorem toListLE_toPacked (l : CacheLine) : l.toPacked.toListLE = l.toListLE := rfl
+
+/-- The `BitVec 512` views agree. -/
+theorem toBitVec_toPacked (l : CacheLine) : l.toPacked.toBitVec = l.toBitVec := rfl
+
+/-- The bitwise operations commute with the bridge. -/
+theorem toPacked_xor (a b : CacheLine) : (a ^^^ b).toPacked = a.toPacked ^^^ b.toPacked := rfl
+theorem toPacked_and (a b : CacheLine) : (a &&& b).toPacked = a.toPacked &&& b.toPacked := rfl
+theorem toPacked_or (a b : CacheLine) : (a ||| b).toPacked = a.toPacked ||| b.toPacked := rfl
+
 end Silmaril.CacheLine

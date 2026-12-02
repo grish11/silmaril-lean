@@ -4,6 +4,7 @@ public import Silmaril.Prelude.Sector.Digits.Defs
 public import Silmaril.Prelude.Bytes.Digits.Thms
 public import Init.Data.Vector.Basic
 public import Init.Data.BitVec.Basic
+public import Silmaril.Prelude.PackedNat.Bytes.Defs
 
 /-! # Cache lines: exactly 64 bytes as a bounded natural number
 
@@ -45,6 +46,14 @@ Lane `i` of width `w` is bits `[w i, w i + w)`; lane `0` is the least significan
 **Arithmetic carries across lane boundaries.** Per-lane arithmetic (no carry between lanes) is
 `laneAdd W`, `laneSub W`, `laneMul W`, defined lane by lane with `zipLanes`; the bitwise
 operations act the same either way (`getLane_and`, …).
+
+## Relation to `PackedNat`
+
+`Packed512 = PackedNat 512` (`Silmaril.Prelude.PackedNat`) is the canonical generic bounded
+512-bit natural; `CacheLine` is the same value (`val < 2 ^ 512`) with the cache-line API above
+(lanes by `LaneWidth`, the `BitVec 512` operation laws). `toPacked` and `ofPacked` keep `val`
+and are mutually inverse; `toListLE_toPacked` says the bytes agree. Generic width-indexed code
+should use `PackedNat`.
 
 Laws are in `Silmaril.Prelude.CacheLine.Thms`.
 -/
@@ -210,6 +219,14 @@ instance : Add CacheLine := ⟨fun a b => ofNatWrap (Nat.add a.val b.val)⟩
 instance : Sub CacheLine := ⟨fun a b => ofNatWrap (Nat.add (Nat.sub (2 ^ 512) b.val) a.val)⟩
 instance : Mul CacheLine := ⟨fun a b => ofNatWrap (Nat.mul a.val b.val)⟩
 instance : Neg CacheLine := ⟨fun a => ofNatWrap (Nat.sub (2 ^ 512) a.val)⟩
+
+/-! ## `Packed512` -/
+
+/-- The same value as the canonical bounded 512-bit natural. -/
+def toPacked (l : CacheLine) : Packed512 := ⟨l.val, l.isLt⟩
+
+/-- The cache line of a `Packed512` (same value). -/
+def ofPacked (x : Packed512) : CacheLine := ⟨x.val, x.isLt⟩
 
 /-! ## Order -/
 
