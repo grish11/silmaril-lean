@@ -651,6 +651,18 @@ concatenation. A result within the byte ceiling is stored as ordinary
 UTF-8 text or as a raw string according to the complete output bytes.
 [Iterator order, result size, and reference differences](starlark-builtins.md#bound-string-join) · [Exact-byte source controls](../../Silmaril/Languages/Starlark/Frontend/Module/RawStringJoinChecks.lean)
 
+### Bound string format
+
+Direct and saved `.format` use the ordinary checked caller, including
+supported positional and keyword spreads. Templates may be ordinary text
+or raw Starlark strings. Escaped braces, positional and keyword selection,
+and default or explicit `!s` substitution preserve UTF-8 and raw bytes.
+The checked `!r` domain is ASCII strings, integers, Booleans and `None`.
+Formatting preserves reached argument effects on faults and allocates
+no language heap cell. The frontend still requires supported source
+literals and method operands.
+[Field syntax, render limits, and reference differences](starlark-builtins.md#bound-string-format) · [Same-source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringFormatChecks.lean)
+
 ### Bound string isspace
 
 Direct and saved `.isspace` use the ordinary checked UTF-8 caller and
