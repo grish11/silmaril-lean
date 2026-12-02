@@ -34,7 +34,10 @@ CERBERUS_TARGETS := CerberusTests cerb-lean ail-lean core-lean core-elab cfront 
 # The C compiler's executables (docs/projects/ccomp.md).
 CCOMP_TARGETS := ccomp ccomp-legacy ccomp-verified csem decompile
 CHECK_TARGETS ?= sqlite_file_format_compatibility sqlite_lean sqlite_image_lean Silmaril SilmarilSpecTec SilmarilSpecTecMeta SilmarilWasiWit SilmarilWasmProject SilmarilLogicGraphData ProjectSelfTest wasm-pages elf-pages wasm-region-map $(WASM_TOOLS) wasm-shell-lean $(CERBERUS_TARGETS) SysVTvExample CompilesToExamples cexplorer-export $(CCOMP_TARGETS)
-CHECK_TARGETS += MultipartJsonlPages MultipartJsonlConcordance
+MULTIPART_JSONL_TARGETS := MultipartJsonlPages MultipartJsonlConcordance \
+	+Silmaril.Formats.Multipart.Jsonl.Concordance.Thms \
+	+Silmaril.Formats.Multipart.Jsonl.Concordance.Capture
+CHECK_TARGETS += $(MULTIPART_JSONL_TARGETS)
 # Redis typed choice-trace proofs and executable fixture.
 CHECK_TARGETS += +Silmaril.Servers.Redis.Trace.Typed.Thms
 CHECK_TARGETS += +Silmaril.Formats.Email.Eml.Audits
@@ -679,7 +682,7 @@ logic-graph-check:
 
 .PHONY: multipart-jsonl-check
 multipart-jsonl-check:
-	$(LAKE) build --wfail --no-cache MultipartJsonlPages MultipartJsonlConcordance
+	$(LAKE) build --wfail --no-cache $(MULTIPART_JSONL_TARGETS)
 	LAKE="$(LAKE)" $(PYTHON) -I scripts/multipart-jsonl/check.py
 	LAKE="$(LAKE)" $(PYTHON) -I scripts/multipart-jsonl/check-emitter.py
 

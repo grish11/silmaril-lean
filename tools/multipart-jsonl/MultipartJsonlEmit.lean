@@ -1,7 +1,7 @@
 module
 
-import Silmaril.Formats.Multipart.Jsonl.Defs
-meta import Silmaril.Formats.Multipart.Jsonl.Defs
+import Silmaril.Formats.Multipart.Jsonl.Concordance.Defs
+meta import Silmaril.Formats.Multipart.Jsonl.Concordance.Defs
 import Lean.Data.Json.Printer
 meta import Lean.Data.Json.Printer
 
@@ -18,56 +18,232 @@ private def spanTerm (span : WireSpan) : String :=
 private def groupTerm (group : Group) : String :=
   s!"⟨{group.ordinal}, ⟨{group.firstItem.value}⟩, {group.itemCount}, {spanTerm group.wire}⟩"
 
-private def unitsTerm (units : JsonWire.Units) : String :=
-  termList (units.map fun u => toString u.toNat)
+private abbrev Render := StateM (Array String)
 
-private def astTerm : {i : JsonIx} → JsonWire.Syn JsonWire.Decimal i → String
-  | _, .scalar none => ".scalar none"
-  | _, .scalar (some (.bool b)) => s!".scalar (some (.bool {b}))"
-  | _, .scalar (some (.string s)) => s!".scalar (some (.string {unitsTerm s}))"
+private def line (text : String) : Render Unit := modify (·.push text)
+
+private def render {α : Type} (action : Render α) : α × String :=
+  let (result, lines) := action.run #[]
+  (result, String.intercalate "\n" lines.toList ++ "\n")
+
+-- Generate named binary joins bottom-up. Every node references at most two predecessors.
+private partial def joinTree {α : Type} (items : List α) (join : α → α → Render α) : Render (Option α) := do
+  match items with
+  | [] => pure none
+  | [item] => pure (some item)
+  | _ => joinTree (← pairs items []) join
+where
+  pairs : List α → List α → Render (List α)
+    | a :: b :: rest, acc => do pairs rest ((← join a b) :: acc)
+    | rest, acc => pure (acc.reverse ++ rest)
+
+private def listDef (name type : String) (body : String) : Render Unit :=
+  line s!"def {name} : List {type} := {body}"
+
+private def joinLists (name type : String) (left right : String) : Render Unit :=
+  listDef name type s!"{left} ++ {right}"
+
+private def fresh (stem : String) : Render String := do
+  pure s!"{stem}{(← get).size}"
+
+private def unitsTerm (units : JsonWire.Units) : Render String := do
+  let units := units.toArray
+  let cap := Jsonl.sourceChunkSize
+  let mut chunks := []
+  for i in List.range ((units.size + cap - 1) / cap) do
+    let name ← fresh "units"
+    let slice := units.extract (i * cap) ((i + 1) * cap)
+    listDef name "UInt16" (termList (slice.toList.map fun u => toString u.toNat))
+    chunks := name :: chunks
+  let result ← joinTree chunks.reverse fun left right => do
+    let name ← fresh "units"
+    joinLists name "UInt16" left right
+    pure name
+  pure (result.getD "[]")
+
+private def astNode (sort : JsonIx) (body : String) : Render String := do
+  let name ← fresh "value"
+  let sort := match sort with
+    | .val => "val"
+    | .arr => "arr"
+    | .obj => "obj"
+  line s!"def {name} : JsonWire.Syn JsonWire.Decimal .{sort} := {body}"
+  pure name
+
+private def astTerm : {i : JsonIx} → JsonWire.Syn JsonWire.Decimal i → Render String
+  | _, .scalar none => astNode .val ".scalar none"
+  | _, .scalar (some (.bool b)) => astNode .val s!".scalar (some (.bool {b}))"
+  | _, .scalar (some (.string s)) => do
+    astNode .val s!".scalar (some (.string {← unitsTerm s}))"
   | _, .scalar (some (.number d)) =>
-    s!".scalar (some (.number ⟨{d.negative}, {d.coefficient}, {d.exponent}⟩))"
-  | _, .list xs => s!".list ({astTerm xs})"
-  | _, .map xs => s!".map ({astTerm xs})"
-  | _, .nil => ".nil"
-  | _, .cons v vs => s!".cons ({astTerm v}) ({astTerm vs})"
-  | _, .objNil => ".objNil"
-  | _, .objCons k v vs => s!".objCons {unitsTerm k} ({astTerm v}) ({astTerm vs})"
+    astNode .val s!".scalar (some (.number ⟨{d.negative}, {d.coefficient}, {d.exponent}⟩))"
+  | _, .list xs => do astNode .val s!".list {← astTerm xs}"
+  | _, .map xs => do astNode .val s!".map {← astTerm xs}"
+  | _, .nil => astNode .arr ".nil"
+  | _, .cons v vs => do astNode .arr s!".cons {← astTerm v} {← astTerm vs}"
+  | _, .objNil => astNode .obj ".objNil"
+  | _, .objCons k v vs => do astNode .obj s!".objCons {← unitsTerm k} {← astTerm v} {← astTerm vs}"
 
-private def recordTerm (r : Jsonl.Record) : String :=
-  s!"⟨⟨{r.item.value}⟩, {spanTerm r.text}, {r.hasLf}, {astTerm r.value}⟩"
+private inductive Wire where
+  | leaf (range : WireSpan)
+  | join (range : WireSpan) (left right : Wire)
+
+private def Wire.range : Wire → WireSpan
+  | .leaf span | .join span _ _ => span
+
+private def Wire.name (wire : Wire) : String :=
+  s!"wire{wire.range.start.value}_{wire.range.length}"
+
+private def Wire.sourceName (wire : Wire) : String :=
+  s!"source{wire.range.start.value}_{wire.range.length}"
+
+private def Wire.cover (wire : Wire) : String :=
+  s!"cover{wire.range.start.value}_{wire.range.length}"
+
+private def Wire.leafLengths (wire : Wire) (tail : List Nat) : List Nat :=
+  match wire with
+  | .leaf span => span.length :: tail
+  | .join _ left right => left.leafLengths (right.leafLengths tail)
+
+private def joinWire (left right : Wire) : Render Wire := do
+  let wire := Wire.join ⟨left.range.start, left.range.length + right.range.length⟩ left right
+  joinLists wire.name "UInt8" left.name right.name
+  line s!"theorem {wire.name}_size : {wire.name}.length = {wire.range.length} :=
+  Jsonl.lengthAppend {left.name}_size {right.name}_size"
+  pure wire
+
+private def wireLiteral (bytes : ByteArray) (start count : Nat) : Render Wire := do
+  let wire := Wire.leaf ⟨⟨start⟩, count⟩
+  let items := (bytes.extract start (start + count)).data.toList.map (toString ∘ UInt8.toNat)
+  listDef wire.name "UInt8" (termList items)
+  line s!"theorem {wire.name}_size : {wire.name}.length = {count} := rfl"
+  pure wire
+
+private def renderText (bytes : ByteArray) (span : WireSpan) : Render (Option Wire) := do
+  let cap := Jsonl.sourceChunkSize
+  let chunks ← (List.range ((span.length + cap - 1) / cap)).mapM fun i => do
+    let wire ← wireLiteral bytes (span.start.value + i * cap) (min cap (span.length - i * cap))
+    line s!"theorem {wire.name}_noLf : (10 : UInt8) ∉ {wire.name} := by decide"
+    pure wire
+  joinTree chunks fun left right => do
+    let wire ← joinWire left right
+    line s!"theorem {wire.name}_noLf : (10 : UInt8) ∉ {wire.name} :=
+  List.not_mem_append {left.name}_noLf {right.name}_noLf"
+    pure wire
+
+private structure Block where
+  wire : Wire
+  first : Nat
+  count : Nat
+  hasLf : Bool
+
+private def Block.records (block : Block) : String :=
+  s!"records{block.first}_{block.count}"
+
+private def Block.proofType (block : Block) : String :=
+  let start := block.wire.range.start.value
+  if block.hasLf then
+    s!"Jsonl.Prefix {block.first} {start} {block.first + block.count} {block.wire.range.stop.value}
+    {block.wire.name} {block.records}"
+  else
+    s!"Jsonl.parse ⟨{block.first}⟩ ⟨{start}⟩ {block.wire.name} = .ok {block.records}"
+
+private def blockProof (block : Block) (proof : String) : Render Unit :=
+  line s!"theorem {block.records}_decoded : {block.proofType} :=
+  {proof}"
+
+private def renderRow (bytes : ByteArray) (r : Jsonl.Record) : Render (Option Block) := do
+  let some text ← renderText bytes r.text | pure none
+  let wire ← if r.hasLf then
+    let lf ← wireLiteral bytes r.text.stop.value 1
+    let wire ← joinWire text lf
+    line s!"theorem {wire.name}_endsLf : {wire.name}.getLast? = some 10 := by
+  rw [{wire.name}, List.getLast?_append]
+  rfl"
+    pure wire
+  else pure text
+  let block : Block := ⟨wire, r.item.value, 1, r.hasLf⟩
+  let value ← astTerm r.value
+  let row := s!"row{r.item.value}"
+  line s!"def {row} : Jsonl.Record := ⟨⟨{r.item.value}⟩, {spanTerm r.text}, {r.hasLf}, {value}⟩"
+  listDef block.records "Jsonl.Record" s!"[{row}]"
+  line s!"theorem {block.records}_size : {block.records}.length = 1 := rfl"
+  line s!"theorem {row}_value : JsonWire.parse? (Bytes.ofList {text.name}) = some {value} := by cbv"
+  let rule := if r.hasLf then "prefixRow" else "finalRow"
+  blockProof block s!"Jsonl.{rule} {text.name}_size {text.name}_noLf rfl {row}_value"
+  pure (some block)
+
+private def joinBlocks (left right : Block) : Render Block := do
+  let wire ← joinWire left.wire right.wire
+  let block : Block := ⟨wire, left.first, left.count + right.count, right.hasLf⟩
+  joinLists block.records "Jsonl.Record" left.records right.records
+  line s!"theorem {block.records}_size : {block.records}.length = {block.count} :=
+  Jsonl.lengthAppend {left.records}_size {right.records}_size"
+  let rule := if block.hasLf then "append" else "finish"
+  blockProof block s!"Jsonl.Prefix.{rule} {left.records}_decoded {right.records}_decoded"
+  if block.hasLf then
+    line s!"theorem {block.wire.name}_endsLf : {block.wire.name}.getLast? = some 10 := by
+  rw [{block.wire.name}, List.getLast?_append, {right.wire.name}_endsLf]
+  rfl"
+  pure block
 
 private def pageName (group : Group) : String := s!"Page{group.ordinal}"
 
-private def pageSource (root : String) (group : Group) (wire : List UInt8)
-    (records : List Jsonl.Record) : String :=
+private structure PageOutput where
+  group : Group
+  block : Block
+  source : String
+
+private def pageSource (root : String) (group : Group) (bytes : ByteArray)
+    (records : List Jsonl.Record) : IO PageOutput := do
   let ns := s!"{root}.{pageName group}"
-  let wireTerm := termList (wire.map fun b => toString b.toNat)
-  let recordTerms := termList (records.map recordTerm) ",\n    "
-  header ++ s!"public import Silmaril.Formats.Multipart.Jsonl.Defs
+  let (block, declarations) := render do
+    let rows ← records.mapM (renderRow bytes)
+    if rows.any Option.isNone then pure none else joinTree rows.reduceOption joinBlocks
+  let some block := block | throw (IO.userError "internal error: missing nonempty page row")
+  let proof := s!"{block.records}_decoded"
+  let decoded := if block.hasLf then s!"Jsonl.Prefix.atEof {proof}" else proof
+  let ended := if block.hasLf then
+    s!"\ntheorem endsLf : page.wire.getLast? = some 10 := {block.wire.name}_endsLf\n"
+  else ""
+  let source := header ++ s!"public import Silmaril.Formats.Multipart.Jsonl.Concordance.Thms
 
 @[expose] public section
 namespace {ns}
 
-open Silmaril.Formats.Multipart
+open Silmaril.Formats Silmaril.Formats.Multipart
 
+{declarations}
 def page : Jsonl.Page where
   group := {groupTerm group}
-  wire := {wireTerm}
-  records := {recordTerms}
-  wireSize := rfl
-  recordCount := rfl
-  decoded := by rfl
-
+  wire := {block.wire.name}
+  records := {block.records}
+  wireSize := {block.wire.name}_size
+  recordCount := {block.records}_size
+  decoded := {decoded}
+{ended}
 end {ns}
 "
+  pure ⟨group, block, source⟩
 
 private def versionTerm (v : VersionedName) : String :=
   s!"⟨{v.name.quote}, {v.version}⟩"
 
+private def groupRef (group : Group) : String := s!"groupRef{group.ordinal}"
+
 private def indexSource (root source : String) (size : Nat) (limits : Limits)
     (groups : List Group) : String :=
-  let entries := termList (groups.map fun g => s!"⟨{groupTerm g}, `{root}.{pageName g}⟩") ",\n    "
+  let (refs, declarations) := render do
+    let refs ← groups.mapM fun group => do
+      let ref := groupRef group
+      line s!"def {ref} : GroupRef := ⟨{groupTerm group}, `{root}.{pageName group}⟩"
+      let name := s!"refs{group.ordinal}"
+      listDef name "GroupRef" s!"[{ref}]"
+      pure name
+    joinTree refs fun left right => do
+      let name ← fresh "joinRefs"
+      joinLists name "GroupRef" left right
+      pure name
   header ++ s!"public import Silmaril.Formats.Multipart.Defs
 
 @[expose] public section
@@ -75,6 +251,7 @@ namespace {root}
 
 open Silmaril.Formats.Multipart
 
+{declarations}
 def manifest : Manifest where
   schema := schemaV1
   root := `{root}
@@ -82,38 +259,91 @@ def manifest : Manifest where
   parser := {versionTerm Jsonl.parserV1}
   source := ⟨{source.quote}, {size}, none⟩
   limits := ⟨{limits.maxItems}, {limits.maxWireBytes}⟩
-  groups := {entries}
+  groups := {refs.getD "[]"}
 
 end {root}
 "
 
-private def concordanceSource (root source : String) (groups : List Group) : String :=
-  let pages := groups.map pageName
-  let imports := String.join (pages.map fun page => s!"public import {root}.{page}\n")
-  let wires := termList (pages.map fun page => s!"{page}.page.wire") ",\n    "
-  let refs := termList (pages.map fun page => s!"⟨{page}.page.group, `{root}.{page}⟩") ",\n    "
+private def coverWire (page : String) (wire : Wire) : Render Unit := do
+  let (start, source, proof) ← match wire with
+    | .leaf span =>
+      let slice := s!"sourceByte{span.start.value}"
+      pure (s!"{slice}.start", s!"{slice}.bytes", "⟨rfl, by rfl⟩")
+    | .join span left right =>
+      coverWire page left
+      coverWire page right
+      pure (toString span.start.value, s!"{left.sourceName} ++ {right.sourceName}",
+        s!"Jsonl.Covers.append {left.cover} {right.cover}")
+  listDef wire.sourceName "UInt8" source
+  line s!"theorem {wire.cover} : Jsonl.Covers {start} {wire.range.stop.value}
+    {wire.sourceName} {page}.{wire.name} :=
+  {proof}"
+
+private structure CoveredBlock where
+  range : WireSpan
+  source : String
+  pages : String
+  proof : String
+
+private def coverPage (root : String) (page : PageOutput) (final : Bool) : Render CoveredBlock := do
+  let moduleName := pageName page.group
+  let wire := page.block.wire
+  coverWire moduleName wire
+  let stem := s!"page{page.group.ordinal}"
+  let group := s!"{moduleName}.page.group"
+  line s!"theorem {stem}_covers : Jsonl.Covers {group}.wire.start.value {group}.wire.stop.value
+    {wire.sourceName} {moduleName}.page.wire := {wire.cover}"
+  line s!"theorem {stem}_ref : {groupRef page.group} = ⟨{group}, `{root}.{moduleName}⟩ := rfl"
+  line s!"theorem {stem}_bounded : {group}.itemCount ≤ manifest.limits.maxItems ∧
+    {group}.wire.length ≤ manifest.limits.maxWireBytes := by decide"
+  unless final do
+    line s!"theorem {stem}_endsLf : {moduleName}.page.wire.getLast? = some 10 := {moduleName}.endsLf"
+  pure ⟨wire.range, wire.sourceName, s!"{moduleName}.page.wire", s!"{stem}_covers"⟩
+
+private def joinCovers (left right : CoveredBlock) : Render CoveredBlock := do
+  let name ← fresh "joined"
+  let range : WireSpan := ⟨left.range.start, left.range.length + right.range.length⟩
+  let joined : CoveredBlock := ⟨range, name ++ "Source", name ++ "Pages", name ++ "Cover"⟩
+  joinLists joined.source "UInt8" left.source right.source
+  joinLists joined.pages "UInt8" left.pages right.pages
+  line s!"theorem {joined.proof} : Jsonl.Covers {range.start.value} {range.stop.value}
+    {joined.source} {joined.pages} :=
+  Jsonl.Covers.append {left.proof} {right.proof}"
+  pure joined
+
+private def concordanceSource (root source : String) (pages : List PageOutput) : String :=
+  let imports := String.join (pages.map fun page => s!"public import {root}.{pageName page.group}\n")
+  let lengths := pages.foldr (fun page tail => page.block.wire.leafLengths tail) []
+  let cuts := termList (lengths.map toString) ",\n  "
+  let pageCount := pages.length
+  let (joined, declarations) := render do
+    let parts ← pages.mapM fun page => coverPage root page (page.group.ordinal + 1 == pageCount)
+    joinTree parts joinCovers
+  let joined := joined.getD ⟨⟨⟨0⟩, 0⟩, "[]", "[]", "⟨rfl, rfl⟩"⟩
   header ++ s!"public import {root}.Index
-{imports}public import Silmaril.Formats.Multipart.Jsonl.Defs
-public import Silmaril.Data.IncludeBytes
+{imports}public import Silmaril.Formats.Multipart.Jsonl.Concordance.Thms
+import Silmaril.Formats.Multipart.Jsonl.Concordance.Capture
 
 @[expose] public section
 namespace {root}
 
 open Silmaril.Formats.Multipart
 
-set_option maxRecDepth 8192
-set_option maxHeartbeats 1000000
+capture_jsonl_source {source.quote} {cuts}
 
-def sourceBytes : List UInt8 := (include_bytes {source.quote} : ByteArray).data.toList
+theorem capturedSize_eq : capturedSize = manifest.source.byteCount := rfl
 
-theorem sourceBytes_eq : sourceBytes = List.flatten {wires} := by rfl
+{declarations}
+def sourceBytes : List UInt8 := {joined.source}
 
-theorem sourceLength_eq : sourceBytes.length = manifest.source.byteCount := rfl
+def pageBytes : List UInt8 := {joined.pages}
 
-theorem layout_eq : Jsonl.plan manifest.limits sourceBytes = .ok (manifest.groups.map (·.group)) :=
-  by rfl
+theorem sourceCoverage : Jsonl.Covers 0 capturedSize sourceBytes pageBytes := {joined.proof}
 
-theorem groups_eq : manifest.groups = {refs} := rfl
+theorem sourceBytes_eq : sourceBytes = pageBytes := sourceCoverage.bytes_eq
+
+theorem sourceLength_eq : sourceBytes.length = manifest.source.byteCount :=
+  (Nat.zero_add _).symm.trans (sourceCoverage.length_eq.trans capturedSize_eq)
 
 theorem convention_eq : (manifest.format, manifest.parser) = (Jsonl.formatV1, Jsonl.parserV1) := rfl
 
@@ -173,16 +403,16 @@ public def main (args : List String) : IO Unit := do
   let pages ← groups.mapM fun group => do
     let wire := (bytes.extract group.wire.start.value group.wire.stop.value).data.toList
     let records ← IO.ofExcept ((Jsonl.parse group.firstItem group.wire.start wire).mapError parseError)
-    pure (pageName group ++ ".lean", pageSource root group wire records)
+    pageSource root group bytes records
   let out : FilePath := output
   IO.FS.createDir out
   try
     let dir := out / root
     IO.FS.createDir dir
-    for (file, contents) in pages do
-      IO.FS.writeFile (dir / file) contents
+    for page in pages do
+      IO.FS.writeFile (dir / (pageName page.group ++ ".lean")) page.source
     IO.FS.writeFile (dir / "Index.lean") (indexSource root source.toString bytes.size limits groups)
-    IO.FS.writeFile (dir / "Concordance.lean") (concordanceSource root source.toString groups)
+    IO.FS.writeFile (dir / "Concordance.lean") (concordanceSource root source.toString pages)
     IO.FS.writeFile (out / "lakefile.toml") (lakeConfig root source.toString groups)
   catch error =>
     IO.FS.removeDirAll out

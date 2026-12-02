@@ -17,6 +17,7 @@ MODULE = "JsonlReplay"
 LEAN = ["env", "lean", "-DautoImplicit=false", "-DwarningAsError=true"]
 BUILD = ["build", "--wfail", "--no-cache"]
 ROWS = b'"\xc3\xa9"\r\n-1.20\n{"k":[true,null,{"x":"\\uD800"}],"k":0}\nnull\n'
+HIGH_BOUND = b"true\n" * 63 + b'"' + b"x" * 62 + b'"\n' + b"false\n" * 64
 
 
 def require(condition, message):
@@ -27,7 +28,7 @@ def require(condition, message):
 def run(args, cwd=ROOT, *, env, reject=None):
     start = perf_counter()
     result = subprocess.run([LAKE, *args], cwd=cwd, env=env, text=True,
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180)
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
     seconds = round(perf_counter() - start, 4)
     if reject is None:
         require(result.returncode == 0, result.stdout or f"Failed: {args}")
@@ -69,6 +70,11 @@ def generated(output):
             for path in sorted([output / "lakefile.toml", *(output / MODULE).glob("*.lean")])}
 
 
+def no_budget_overrides(snapshot):
+    require(all(b"maxRecDepth" not in body and b"maxHeartbeats" not in body
+                for body in snapshot.values()), "Generated code overrides a Lean budget")
+
+
 def consumer(output, coefficient):
     (output / MODULE / "Consumer.lean").write_text(f"""module
 
@@ -92,7 +98,6 @@ def reduce(output, env, imports, commands, expected):
     (output / "Reduce.lean").write_text(
         "module\n\n" + "\n".join(f"import {MODULE}.{name}" for name in imports)
         + "\n\nopen Silmaril.Formats.Multipart\n"
-        + "set_option maxRecDepth 8192\nset_option maxHeartbeats 1000000\n"
         + commands + "\n", encoding="utf-8")
     elapsed, stdout = run([*LEAN, "Reduce.lean"], output, env=env)
     require(stdout.splitlines() == expected, f"Unexpected reduction:\n{stdout}")
@@ -109,6 +114,7 @@ def check_case(sandbox, env, lean_path, repeats):
     emit(source, all_pages, env)
     snapshot = generated(selected)
     require(snapshot == generated(all_pages), "Repeated generations differ")
+    no_budget_overrides(snapshot)
     for output in (selected, all_pages):
         bootstrap(output, lean_path)
 
@@ -127,10 +133,16 @@ def check_case(sandbox, env, lean_path, repeats):
     witness_build, _ = run([*BUILD, "Concordance"], all_pages, env=env)
     all_oleans = oleans(all_pages)
     require(set(all_oleans) == {"Index", "Concordance", *pages}, "Unexpected Concordance closure")
-    terms = ", ".join(f"{MODULE}.{p}.page" for p in pages)
     all_reduce = reduce(all_pages, env, ["Concordance"], f"""{lookup}
-#reduce ([{terms}] : List Jsonl.Page).foldl (fun n p => n + p.tokens.size) 0
-#reduce {MODULE}.sourceBytes.length""", ["some 6", str(4 * repeats), str(len(wire))])
+#reduce {MODULE}.capturedSize
+#reduce ({MODULE}.pageBytes.take 8).map UInt8.toNat
+
+example : {MODULE}.sourceBytes = {MODULE}.pageBytes := {MODULE}.sourceBytes_eq
+example : {MODULE}.sourceBytes.length = {len(wire)} := {MODULE}.sourceLength_eq
+example : ({MODULE}.sourceBytes.take 8).map UInt8.toNat = {list(wire[:8])} := by
+  rw [{MODULE}.sourceBytes_eq]
+  rfl
+""", ["some 6", str(len(wire)), str(list(wire[:8]))])
 
     report = {
         "rows": 4 * repeats,
@@ -174,11 +186,19 @@ example : {MODULE}.Page1.page.tokens.get? 1 =
                  if name != "Concordance"}
     changed = wire.replace(b"-1.20", b"-1.21", 1)
     require(changed != wire and len(changed) == len(wire), "Expected a same-length source edit")
+    for edited, diagnostic in (
+        (changed, "source6_5 = Page0.wire6_5"),
+        (wire[:-1], "capturedSize = manifest.source.byteCount"),
+        (wire + b" ", "capturedSize = manifest.source.byteCount"),
+    ):
+        source.write_bytes(edited)
+        run([*BUILD, "Concordance"], old, env=env, reject=diagnostic)
+        require(generated(old) == snapshot, "Source-only edit changed the generated modules")
+        require(all(oleans(old)[name].stat().st_mtime_ns == stamp
+                    for name, stamp in producers.items()), "Source-only edit rebuilt producers")
+        source.write_bytes(wire)
+        run([*BUILD, "Concordance"], old, env=env)
     source.write_bytes(changed)
-    run([*BUILD, "Concordance"], old, env=env, reject="sourceBytes = ")
-    require(generated(old) == snapshot, "Source-only edit changed the generated modules")
-    require(all(oleans(old)[name].stat().st_mtime_ns == stamp
-                for name, stamp in producers.items()), "Source-only edit rebuilt producers")
 
     fresh = sandbox / "regenerated"
     emit(source, fresh, env)
@@ -189,7 +209,45 @@ example : {MODULE}.Page1.page.tokens.get? 1 =
     bootstrap(fresh, lean_path)
     consumer(fresh, 121)
     run([*BUILD, "Readback", "Concordance"], fresh, env=env)
-    print("Source-only mutation failed exact concordance. Regeneration and rebuild checked the changed decimal.")
+    print("Same-length edit failed a slice equality, and truncation and trailing bytes failed EOF equality. "
+          "Explicit regeneration and rebuild checked the changed decimal.")
+
+
+def check_high_bound(sandbox, env, lean_path):
+    source = sandbox / "high-bound.jsonl"
+    source.write_bytes(HIGH_BOUND)
+    output = sandbox / "high-bound"
+    emission, _ = emit(source, output, env, limits=("64", "512"))
+    snapshot = generated(output)
+    no_budget_overrides(snapshot)
+    bootstrap(output, lean_path)
+    page, _ = run([*BUILD, f"+{MODULE}.Page0"], output, env=env)
+    require(set(oleans(output)) == {"Page0"}, "High-bound page imported another generated module")
+    all_build, _ = run([*BUILD, "Pages", "Concordance"], output, env=env)
+    required = {"Page0", "Page1", "Index", "Concordance"}
+    files = oleans(output)
+    require(set(files) == required, f"Unexpected high-bound closure: {files}")
+    readback = reduce(output, env, ["Concordance"], f"""
+#reduce {MODULE}.Page0.page.group.itemCount
+#reduce {MODULE}.Page1.page.group.wire.start.value
+#reduce {MODULE}.capturedSize
+
+example : {MODULE}.sourceBytes.length = 764 := {MODULE}.sourceLength_eq
+example : {MODULE}.sourceBytes = {MODULE}.pageBytes := {MODULE}.sourceBytes_eq
+example : {MODULE}.Page0.page.records.head?.map (·.text.start.value) = some 0 := rfl
+example : {MODULE}.Page0.row63.text = ⟨⟨315⟩, 64⟩ := rfl
+example : (match {MODULE}.Page0.row63.value with
+    | .scalar (some (.string units)) => units.take 3
+    | _ => []) = [120, 120, 120] := rfl
+""", ["64", "380", "764"])
+    print("High-bound case passed at default Lean settings (128 rows, 2 pages, 764 bytes).", flush=True)
+    return {
+        "rows": 128, "wire_bytes": len(HIGH_BOUND), "pages": 2, "max_items": 64,
+        "max_wire_bytes": 512, "wire_sha256": hashlib.sha256(HIGH_BOUND).hexdigest(),
+        "seconds": {"emit": emission, "page0": page, "remaining_and_concordance": all_build,
+                    "readback": readback},
+        "public_olean_bytes": {name: path.stat().st_size for name, path in files.items()},
+    }
 
 
 def check_edges(sandbox, env, lean_path):
@@ -245,10 +303,12 @@ def main():
             cases.append(check_case(directory, env, shared, repeats))
             print(f"{4 * repeats} rows: byte-identical generation, selective consumer, "
                   "all pages, concordance and kernel reductions passed.", flush=True)
+        high_bound = check_high_bound(sandbox, env, shared)
         if args.report:
             _, lean_version = run(["env", "lean", "--version"], env=env)
             report = {"lean": lean_version.strip(), "platform": platform.platform(),
-                      "lean_threads": 1, "max_items": 2, "max_wire_bytes": 44, "cases": cases}
+                      "lean_threads": 1, "max_items": 2, "max_wire_bytes": 44, "cases": cases,
+                      "high_bound": high_bound}
             args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
 

@@ -3,8 +3,9 @@
 The emitter uses the [multipart JSONL planner and page schema](multipart-jsonl.md).
 It plans the original bytes, slices each group at the planned wire offsets, and
 calls the existing JSONL parser with the group's absolute item and byte origins.
-It renders the resulting AST constructors as Lean source. Lean checks the page's
-byte length, record count and parser equality by reduction.
+It renders the bytes and AST constructors as named Lean definitions. Each row
+checks its JSON value against the existing JsonWire parser. A checked LF framing
+lemma composes those rows into the original `Jsonl.Page.decoded` equality.
 
 ## Generate a tree
 
@@ -12,7 +13,8 @@ From the repository root, build the shared imports and run the emitter against a
 local file. Give the output directory a new name under an existing parent.
 
 ```sh
-lake build --wfail +Silmaril.Formats.Multipart.Jsonl.Defs +Silmaril.Data.IncludeBytes
+lake build --wfail +Silmaril.Formats.Multipart.Jsonl.Concordance.Thms \
+  +Silmaril.Formats.Multipart.Jsonl.Concordance.Capture
 output="$(mktemp -d)/generated"
 lake env lean -DautoImplicit=false -DwarningAsError=true --run \
   tools/multipart-jsonl/MultipartJsonlEmit.lean \
@@ -26,7 +28,9 @@ It uses zero-based page ordinals to name modules, so this invocation writes
 `JsonlDemo.Concordance` and `lakefile.toml`. Use distinct labels when importing
 several generated trees in one environment.
 
-- **Page modules** export literal wire bytes and reducible `Jsonl.Page` values.
+- **Page modules** export literal wire chunks of at most 32 bytes and reducible
+  `Jsonl.Page` values. Named binary joins compose bytes, records, length proofs
+  and decode proofs under the normal Lean recursion and heartbeat settings.
   The wire includes all CR, LF and UTF-8 bytes. The record text spans are absolute
   and exclude LF. The AST constructors preserve exact decimals, UTF-16 units and
   ordered duplicate object members.
@@ -34,10 +38,30 @@ several generated trees in one environment.
   path, byte count, bounds, parser and format identities, and ordered group
   addresses. The optional digest field is empty. Index imports only the manifest
   schema.
-- **Concordance** imports the pages and index and reads the original source via
-  `include_bytes`. It checks exact byte equality, source length, planned layout,
-  page-to-index references and parser convention. The generated Lake config
-  tracks the same file as a binary `input_file` in this library's `needs`.
+- **Concordance** imports the pages and index. Its elaborator reads the tracked
+  input once, then binds named source slices with literal bytes and absolute
+  origins. The generated Lake config tracks that path as a binary `input_file`
+  in this library's `needs`. It also checks the actual EOF size against the
+  manifest separately from the generator's proposed cuts.
+
+## Checked contract
+
+Each `pageN_covers` checks exact byte equality for the page's declared span.
+`Covers.append` joins consecutive intervals at a shared endpoint, preserving
+their lengths and equality. The final `sourceCoverage` joins all pages from
+offset zero to the captured EOF. `sourceBytes_eq` now gives equality to
+`pageBytes`, the named concatenation of the page wires. `sourceLength_eq`
+still gives the length of `sourceBytes` against the manifest. The source
+elaborator is the host I/O boundary. Lean checks equality against the bytes
+read at elaboration, and Lake checks the input dependency when rebuilding.
+
+The emitter still uses the greedy planner to choose the groups. The generated
+concordance checks the page bounds and each nonfinal LF boundary, along with
+the parser convention and each manifest reference (`pageN_ref`). These named
+reference theorems replace the prior global `groups_eq`. The former
+`layout_eq`, which reran the planner in the kernel, is removed. Greedy
+maximality is a producer property. The checked contract is the exact input
+bytes, contiguous byte spans, bounded pages and their local decodes.
 
 The emitter reads the whole input and validates the plan and every page before
 creating the output directory. An oversized row is reported by its zero-based
@@ -94,18 +118,20 @@ python3 -I scripts/multipart-jsonl/check-emitter.py --report /tmp/jsonl-emitter.
 ```
 
 The report measures 4, 32 and 128 rows with fixed caps of 2 items and 44 wire
-bytes. One workspace builds an exact two-record readback through a single page
-import. A second builds index alone, then all pages, then concordance. Separate
-`#reduce` runs time a selected token lookup and the lookup plus all-page token
-counts and source length. Timings are end-to-end wall times, including startup
-and imports, using one Lean thread and existing shared dependency artifacts.
-The reported bytes are the public `.olean` files of generated modules and the
-consumer. On the four-row corpus the check edits one decimal in the binary input
-and requires the old exact equality to fail. It then emits from the changed
-input, builds again, and checks the new decimal and exact source correspondence.
+bytes, plus a 128-row input with caps of 64 items and 512 wire bytes. One
+workspace builds an exact two-record readback through a single page import.
+A second builds index alone, then all pages, then concordance. Separate
+`#reduce` runs measure the selected token lookup and the lookup plus the
+captured size and an eight-byte prefix through the concordance import. Timings
+include startup and imports, using one Lean thread and prebuilt shared imports.
+The reported bytes are public `.olean` files. On the four-row corpus the check
+edits a decimal in place, truncates the source and appends a byte in separate
+rebuilds. It then emits from the edited input, builds again, and checks the
+new decimal and exact source correspondence.
 
-This first emitter keeps the source and rendered pages in memory. Group limits
-bound the wire and items per page. Lean's elaboration cost also depends on each
-row's AST, and the full-source checks in concordance grow with total input size.
-Concordance uses local, finite recursion and heartbeat budgets. Large corpora
-or deep individual values can exceed Lean's budgets even after emission.
+Generation and source capture each read the entire input into memory. Emitted
+and captured data, local byte comparisons, and the number of proof nodes grow
+with the input. The default-budget global proof composes named facts. Each JSON
+row still needs a local exact parser reduction, so individual wide or deeply
+nested values can exceed Lean's budget even inside a valid group. The measured
+fixtures cover 1,791 source bytes and up to 64 records per page.
