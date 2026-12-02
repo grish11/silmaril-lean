@@ -3,6 +3,7 @@ module
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Case.Owned.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Context.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Continuation.Consequence.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Product.Borrow.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.PackedType.Recursive.Traits.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Cell.Copy.Defs
@@ -14,6 +15,7 @@ import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Primitive.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Conditional.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Cell.Copy.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Continuation.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Continuation.Consequence.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.BeginLifetime.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.EndLifetime.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Case.Unique.Thms
@@ -150,6 +152,7 @@ theorem body_closed {ret returnL scope T e localCont L returnTy required} (deriv
   | deleteParts bound _ _ _ ih => simpa [Expr.Closed, path_closed bound, value_closed] using ih
   | productContext _ _ ih => exact ih
   | contContext _ _ ih => exact ih
+  | contConsequence _ _ ih => exact ih
   | lifetimeContext _ _ ih => exact ih
   | newLifetime _ _ ih => simpa [Expr.Closed, newLifetimeExpr] using ih static
   | newLifetimeWithAtom _ _ ih => simpa [Expr.Closed, newLifetimeExpr] using ih 1
@@ -1454,46 +1457,66 @@ theorem continuation_context_interp {returnTy : FunctionArgument} {returnL : Loc
     obtain ⟨D, interpreted, included⟩ := ih tailSubset
     exact ⟨ownedEntry target.entryL target.slots k :: D, .cons resolved interpreted, List.cons_subset.mpr ⟨member, included⟩⟩
 
-theorem cont_ctx_subset (tid : NaInvPoolName) {C D : ContCtx GF} (included : D ⊆ C) :
-    contCtx tid C ⊢ contCtx tid D := by
-  iunfold contCtx
-  iintro HC %entry %member
-  iapply HC $$ %entry %(included member)
+private theorem continuation_slots_interp (E : ExternalCtx) (L : LocalCtx)
+    (args : List Value) {offered expected : List Slot}
+    (incl : List.Forall₂ ContinuationSlotIncl offered expected) :
+    TypeCtxIncl E L
+      (args.zipWith (fun v slot => Slot.entry (GF := GF) slot v.toExpr) offered)
+      (args.zipWith (fun v slot => Slot.entry (GF := GF) slot v.toExpr) expected) := by
+  induction incl generalizing args with
+  | nil =>
+    exact tctx_incl_perm E L (by cases args <;> exact .refl _)
+  | @cons source target offered expected step _ ih =>
+    cases args with
+    | nil => exact tctx_incl_perm E L (.refl _)
+    | cons v args =>
+      let convert := fun (slot : Slot) => Slot.entry (GF := GF) slot v.toExpr
+      have head : TypeCtxIncl E L [convert source] [convert target] := by
+        cases step with
+        | refl => exact tctx_incl_perm E L (.refl _)
+        | packUnit ty => exact pack_leading_unit E L [] v.toExpr ty
+      exact tctx_incl_trans E L (tctx_incl_frame_r E L _ head)
+        (tctx_incl_cons E L (convert target) (ih args))
 
-private theorem typed_body_cont_subset (E : ExternalCtx) (L : LocalCtx) {C D : ContCtx GF}
-    (included : D ⊆ C) (T : TypeCtx GF) (e : Expr) :
-    typedBody E L D T e ⊢ typedBody E L C T e := by
-  iunfold typedBody
-  iintro Hbody %tid HLft HE Hpool HL HC HT
-  iapply Hbody $$ %tid HLft HE Hpool HL [HC] HT
-  iapply cont_ctx_subset tid included $$ HC
+theorem continuation_inputs_interp (E : ExternalCtx) (L : LocalCtx) {n : Nat}
+    {offered expected : Vector Slot n} (incl : List.Forall₂ ContinuationSlotIncl offered.toList expected.toList)
+    (args : Vector Value n) :
+    TypeCtxIncl E L (ownedInputs (GF := GF) offered args) (ownedInputs expected args) := by
+  simpa only [ownedInputs, Vector.toList_zipWith] using continuation_slots_interp (GF := GF) E L args.toList incl
+
+theorem continuation_consequence_interp (E : ExternalCtx) {returnTy : FunctionArgument}
+    {returnL : LocalCtx} {ret : String} {env : Environment}
+    {available offered : LocalTargets} {C : ContCtx GF}
+    (matching : ContinuationsInterp returnL ret env available C returnTy)
+    (incl : LocalTargets.Consequence available offered) :
+    ∃ D : ContCtx GF, ContinuationsInterp returnL ret env offered D returnTy ∧ ContCtxIncl E C D := by
+  induction offered with
+  | nil =>
+    obtain ⟨k, resolved, member⟩ := continuation_return matching
+    refine ⟨[returnEntry returnL k returnTy], .nil resolved, incl_cctx_incl E ?_⟩
+    intro entry found
+    rcases List.mem_singleton.mp found with rfl
+    exact member
+  | cons target tail ih =>
+    obtain ⟨expected, found, inputs⟩ := incl target List.mem_cons_self
+    obtain ⟨k, resolved, member⟩ := continuation_lookup_interp matching found
+    obtain ⟨D, interpreted, included⟩ := ih (fun x mem => incl x (List.mem_cons_of_mem _ mem))
+    exact ⟨ownedEntry target.entryL target.slots k :: D, .cons resolved interpreted,
+      cctx_incl_cons E k target.entryL (ownedInputs expected) (ownedInputs target.slots) member
+        (continuation_inputs_interp E target.entryL inputs) included⟩
+
+theorem cont_ctx_subset (tid : NaInvPoolName) {C D : ContCtx GF} (included : D ⊆ C) :
+    contCtx tid C ⊢ contCtx tid D :=
+  cctx_interp_subset tid included
 
 theorem local_lifetime_interp {L U : LocalCtx} (incl : LocalLifetimeIncl L U) :
-    localCtx (GF := GF) L ⊣⊢ localCtx U := by
-  induction incl with
-  | nil => exact .rfl
-  | cons entry _ ih =>
-    obtain ⟨κ, parents⟩ := entry
-    exact sep_congr .rfl ih
-  | swap a b rest =>
-    obtain ⟨κ, parents⟩ := a
-    obtain ⟨κ', parents'⟩ := b
-    change iprop(localLifetime κ' parents' ∗ localLifetime κ parents ∗ localCtx rest) ⊣⊢
-      iprop(localLifetime κ parents ∗ localLifetime κ' parents' ∗ localCtx rest)
-    constructor
-    · iintro ⟨Hb, Ha, Hrest⟩
-      iframe
-    · iintro ⟨Ha, Hb, Hrest⟩
-      iframe
-  | trans _ _ ih₁ ih₂ => exact ih₁.trans ih₂
+    localCtx (GF := GF) L ⊣⊢ localCtx U :=
+  local_ctx_perm incl
 
 theorem typed_body_lifetime_incl (E : ExternalCtx) {L U : LocalCtx} (incl : LocalLifetimeIncl L U)
     (C : ContCtx GF) (T : TypeCtx GF) (e : Expr) :
-    typedBody E U C T e ⊢ typedBody E L C T e := by
-  iunfold typedBody
-  iintro Hbody %tid HLft HE Hpool HL HC HT
-  iapply Hbody $$ %tid HLft HE Hpool [HL] HC HT
-  iapply (local_lifetime_interp incl).mp $$ HL
+    typedBody E U C T e ⊢ typedBody E L C T e :=
+  typed_body_llctx_permut E incl C T e
 
 theorem unblock_context_interp (κ : Lft) (env : Environment) (T : OwnedDerivation.Context) :
     Context.interp (GF := GF) env (unblockContext κ T) = unblockEntries κ (Context.interp env T) := by
@@ -2167,7 +2190,11 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     exact ih E available C env names matching (product_context_bound step pathsBound)
   | @contContext ret returnL returnTy required L localCont targets scope T e incl _ ih =>
     obtain ⟨D, interpreted, included⟩ := continuation_context_interp matching incl
-    iapply typed_body_cont_subset E L included
+    iapply typed_body_mono E L (incl_cctx_incl E included) (tctx_incl_perm E L (.refl _))
+    exact ih E available D env names interpreted pathsBound
+  | @contConsequence ret returnL returnTy required L localCont offered scope T e incl _ ih =>
+    obtain ⟨D, interpreted, included⟩ := continuation_consequence_interp E matching incl
+    iapply type_consequence E (.refl L) included (tctx_incl_perm E L (.refl _))
     exact ih E available D env names interpreted pathsBound
   | @lifetimeContext ret returnL returnTy required L U localCont scope T e incl _ ih =>
     iapply typed_body_lifetime_incl E incl C
@@ -2275,8 +2302,12 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     have extract := extract_inputs_interp (GF := GF) E entryL env take
     rw [argument_context_interp env vars slots args values] at extract
     iapply typed_body_lifetime_incl E lifetimes C
-    iapply typed_body_tctx_incl E entryL C extract
-    exact typed_body_jump E C (ownedEntry entryL slots k) args present
+    have evaluated (vs : List Value) :
+        List.Forall₂ (fun a v => a.toValue = some v ∨ a = v.toExpr) (vs.map Value.toExpr) vs := by
+      induction vs with
+      | nil => exact .nil
+      | cons _ _ ih => exact .cons (Or.inr rfl) ih
+    exact type_jump E C (ownedEntry entryL slots k) _ args (evaluated args.toList) present extract
 
   | @assign ret returnL returnTy required L localCont scope T rest dst src dstIn dstOut slot ty next
       value dstBound _ write take tail ih =>

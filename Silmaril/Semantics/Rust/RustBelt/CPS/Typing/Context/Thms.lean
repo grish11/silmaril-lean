@@ -79,6 +79,11 @@ theorem tctx_incl_frame_r (E : ExternalCtx) (L : LocalCtx) (frame : TypeCtx GF) 
     (incl : TypeCtxIncl E L T U) : TypeCtxIncl E L (T ++ frame) (U ++ frame) :=
   Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.tctx_incl_frame_r E L frame incl
 
+/-- Frame a single unchanged entry before a type-context inclusion. -/
+theorem tctx_incl_cons (E : ExternalCtx) (L : LocalCtx) (entry : TypeCtxEntry GF) {T U : TypeCtx GF}
+    (incl : TypeCtxIncl E L T U) : TypeCtxIncl E L (entry :: T) (entry :: U) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.tctx_incl_cons E L entry incl
+
 /-- Source `tctx_extract_hasty_here_eq`. Select the head entry at the same
 path and ownership. -/
 theorem tctx_extract_hasty_here_eq (E : ExternalCtx) (L : LocalCtx)
