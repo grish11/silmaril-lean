@@ -118,6 +118,7 @@ inductive Instruction (scope : Scope) where
   | assertCall (plan : CallAssertionPlan)
   | bindText (name : String) (value : Core.Text)
   | bindDictionary (name : String) (display : List Core.Module.Dictionary.Entry)
+  | bindComputedDictionary (name : String) (items : List Argument)
   | readDictionary (name : String) (test : Core.Module.Dictionary.Get)
   | clearDictionary (destination : Option String) (call : Core.Module.Dictionary.Clear)
   | itemMutation (operation : ItemMutation Argument)
@@ -298,6 +299,10 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) : L
   | .bindDictionary name _ display :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest
     return (.bindDictionary name display :: instructions, blocks)
+  | .bindComputedDictionary name _ items :: rest => do
+    let some prepared := items.mapM callArgument? | throw .callOperand
+    let (instructions, blocks) ← lowerInstructions tree next rest
+    return (.bindComputedDictionary name prepared :: instructions, blocks)
   | .readDictionary name _ test :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest
     return (.readDictionary name test :: instructions, blocks)
@@ -576,6 +581,18 @@ def prepareSetBinding (session : Session) (name : String) (op : SetOperator)
   let layout : Layout := ⟨2, 0, 0⟩
   let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
   let body := emitSetAlgebra (.local ⟨0, by decide⟩) (.local ⟨1, by decide⟩) op left right Body.ret
+  ⟨session.globals, .bindGlobal name, .running session.heap frame body [], session.lists, session.classBuilder⟩
+
+/-- Evaluate the display expressions into private slots before constructing the
+dictionary. The destination is bound only when the invocation returns. -/
+def prepareComputedDictionary (session : Session) (name : String) (items : List Argument) : Invocation :=
+  let layout : Layout := ⟨items.length + 1, 0, 0⟩
+  let scratch : Fin layout.locals := ⟨0, Nat.zero_lt_succ _⟩
+  let slots : List (Fin layout.locals) := (List.finRange items.length).map fun i =>
+    ⟨i.val + 1, Nat.add_lt_add_right i.isLt 1⟩
+  let result := Body.ret (.computedDictionary (slots.map fun slot => .slot (.local slot)))
+  let body := (slots.zip items).foldr (fun (slot, item) next => item.emit slot scratch next) result
+  let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
   ⟨session.globals, .bindGlobal name, .running session.heap frame body [], session.lists, session.classBuilder⟩
 
 /-- Evaluate each operand into a private slot before running the existing
@@ -969,6 +986,8 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     | .itemMutation operation => ([], .calling (prepareItemMutation session operation) rest)
     | .evaluateList action => ([], .calling (prepareModuleEvaluation session action) rest)
     | .sequenceRead destination read => ([], .calling (prepareSequenceRead session destination read) rest)
+    | .bindComputedDictionary name items =>
+      ([], .calling (prepareComputedDictionary session name items) rest)
     | .readDictionary name test => ([], match Core.Closure.evalDictionaryGet session.heap session.globals test with
       | .ok value => .ready (session.bindGlobal name value) rest
       | .error error => .finished session (operandFailure error))
