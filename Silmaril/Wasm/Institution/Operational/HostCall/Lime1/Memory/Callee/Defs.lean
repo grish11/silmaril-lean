@@ -12,6 +12,25 @@ open CallContinuation.OuterCall.Computed
 open Wasm.Lime1.Execution
 open CallContinuation.OuterCall.Ranked
 
+inductive LoopType where
+  | unindexed (result : Option NumType)
+  | indexed (index : TypeIdx) (signature : Wasm.V1.FuncType)
+
+def LoopType.signature : LoopType → Wasm.Lime1.FuncType
+  | .unindexed result => ⟨[], result.toList⟩
+  | .indexed _ signature => signature
+
+def LoopType.blockType : LoopType → Wasm.Lime1.BlockType
+  | .unindexed result => Wasm.V1.BlockType.toLime result
+  | .indexed index _ => .typeIdx index
+
+def LoopType.op : LoopType → List Graph.Memory32.Op → Graph.Memory32.Op
+  | .unindexed result, body => .loop result body
+  | .indexed index signature, body => .indexedLoop index signature body
+
+def LoopType.Resolved (type : LoopType) (callee : MemoryTarget) : Prop :=
+  blockType? callee.fn.declaration.module.types type.blockType = some type.signature
+
 /-- After entry the arguments determine the same frame until it is popped.
 The relation carries live bytes separately from the frame and its operands. -/
 inductive Phase (H : Type) where
@@ -19,10 +38,10 @@ inductive Phase (H : Type) where
   | body (args stack : List Value) (ops : List Graph.Memory32.Op)
   | ifBlock (args saved : List Value) (type : Option NumType) (arm rest : List Graph.Memory32.Op)
   | arm (args saved : List Value) (type : Option NumType) (phase : Phase H) (rest : List Graph.Memory32.Op)
-  | loop (args saved : List Value) (type : Option NumType) (body : List Graph.Memory32.Op)
+  | loop (args saved : List Value) (type : LoopType) (body : List Graph.Memory32.Op)
       (phase : Phase H) (rest : List Graph.Memory32.Op)
   /-- A loop label has been replaced by its source continuation. -/
-  | restart (args : List Value)
+  | restart (args payload : List Value)
   | child (args saved : List Value) (callee : MemoryTarget) (phase : Phase H) (rest : List Graph.Memory32.Op)
   | hostInvoke (args saved : List Value) (target : Site H) (operands : List Value) (rest : List Graph.Memory32.Op)
   | branch (args stack : List Value) (depth : LabelIdx) (result : List NumType) (rest : List Graph.Memory32.Op)
@@ -32,11 +51,10 @@ inductive Phase (H : Type) where
   | exit (args : List Value) (out : Result)
   | done (out : Result)
 
-def code (ops : List Graph.Memory32.Op) : List Admin :=
-  expression (ops.map fun op => op.v1.toLime)
+abbrev expr := Graph.Memory32.limeCode
 
-def expr (ops : List Graph.Memory32.Op) : Wasm.Lime1.Expr :=
-  ops.map fun op => op.v1.toLime
+def code (ops : List Graph.Memory32.Op) : List Admin :=
+  expression (expr ops)
 
 def blockType (type : Option NumType) : Wasm.Lime1.BlockType := Wasm.V1.BlockType.toLime type
 
@@ -44,19 +62,19 @@ def blockType (type : Option NumType) : Wasm.Lime1.BlockType := Wasm.V1.BlockTyp
 A loop's fallthrough types remain part of the surrounding region check. -/
 inductive Scope where
   | exit
-  | loop (type : Option NumType) (body : List Graph.Memory32.Op)
+  | loop (type : LoopType) (body : List Graph.Memory32.Op)
 
 @[simp] def Scope.branchArity : Scope → Nat → Nat
   | .exit, arity => arity
-  | .loop .., _ => 0
+  | .loop type _, _ => type.signature.params.length
 
 @[simp] def Scope.branchTypes : Scope → List NumType → List NumType
   | .exit, types => types
-  | .loop .., _ => []
+  | .loop type _, _ => type.signature.params
 
 @[simp] def Scope.continuation : Scope → Wasm.Lime1.Expr
   | .exit => []
-  | .loop type body => [.loop (blockType type) (expr body)]
+  | .loop type body => [.loop type.blockType (expr body)]
 
 def selectArm (guard : BitVec 32) (left right : List Graph.Memory32.Op) : List Graph.Memory32.Op :=
   if guard = 0 then right else left
@@ -81,15 +99,25 @@ def BranchTyped (labels : List (List NumType)) (depth : LabelIdx) (result : List
   labels[depth.toNat]? = some result ∧ Graph.SuffixTyped result stack
 
 def targetTypes (callee : MemoryTarget) (labels : List MemoryLabel) : List (List NumType) :=
-  labels.map (·.getD []) ++ callee.fn.entryLabels
+  labels.map MemoryLabel.types ++ callee.fn.entryLabels
 
 def exitLabels (labels : List MemoryLabel) : List Bool :=
-  labels.map Option.isSome ++ [true]
+  labels.map MemoryLabel.exits ++ [true]
+
+/-- Entry and re-entry use the same typed split, so the suspended region
+can resume with any replacement values of the declared parameter types. -/
+def LoopReady (callee : MemoryTarget) (types : List NumType) (labels : List MemoryLabel)
+    (saved : List Value) (type : LoopType) (body rest : List Graph.Memory32.Op) : Prop :=
+  type.Resolved callee ∧
+  callee.fn.checkRegion type.signature.params.reverse type.signature.results body
+    (type.signature.params :: targetTypes callee labels) = true ∧
+  ∀ vs : List Value, vs.map Value.type = type.signature.results →
+    Typed callee types (targetTypes callee labels) (saved ++ vs) rest
 
 /-- Live regions and suspended suffixes retain the type and source links
 needed to resume with the ordered result of an arm or invocation. Here
-`labels` holds explicit branch signatures, innermost first. An empty
-option marks a loop with empty restart operands. The implicit function
+`labels` holds explicit branch signatures, innermost first. A loop's
+branch signature is its parameter list. The implicit function
 label is the final target in both region and pending-branch checking. -/
 def ReadyAt {H : Type} {base : Store H} (mem : Memory32 base) (host : HostSemantics H) (site : IndirectSite)
     (callee : MemoryTarget) (scope : Scope) (types : List NumType) (labels : List MemoryLabel) : Phase H → Prop
@@ -111,16 +139,20 @@ def ReadyAt {H : Type} {base : Store H} (mem : Memory32 base) (host : HostSemant
       ∀ vs : List Value, vs.map Value.type = type.toList → Typed callee types (targetTypes callee labels) (saved ++ vs) rest
   | .arm args saved type phase rest =>
       args.map Value.type = callee.fn.declaration.params ∧ InLabel args phase ∧
-      ReadyAt mem host site callee .exit type.toList (some type.toList :: labels) phase ∧
+      ReadyAt mem host site callee .exit type.toList (⟨type.toList, true⟩ :: labels) phase ∧
       rest.all (MemoryTarget.supportedOpAt mem.extent.growthEnabled (exitLabels labels)) = true ∧ FromCode callee rest ∧
       ∀ vs : List Value, vs.map Value.type = type.toList → Typed callee types (targetTypes callee labels) (saved ++ vs) rest
   | .loop args saved type body phase rest =>
       args.map Value.type = callee.fn.declaration.params ∧ InLabel args phase ∧
-      ReadyAt mem host site callee (.loop type body) type.toList (none :: labels) phase ∧
-      (.loop type body :: rest).all (MemoryTarget.supportedOpAt mem.extent.growthEnabled (exitLabels labels)) = true ∧
-      Typed callee types (targetTypes callee labels) saved (.loop type body :: rest) ∧
-      FromCode callee (.loop type body :: rest)
-  | .restart args => args.map Value.type = callee.fn.declaration.params ∧ scope ≠ .exit
+      ReadyAt mem host site callee (.loop type body) type.signature.results
+        (⟨type.signature.params, false⟩ :: labels) phase ∧
+      (type.op body :: rest).all (MemoryTarget.supportedOpAt mem.extent.growthEnabled (exitLabels labels)) = true ∧
+      LoopReady callee types labels saved type body rest ∧
+      FromCode callee (type.op body :: rest)
+  | .restart args payload => args.map Value.type = callee.fn.declaration.params ∧
+      match scope with
+      | .exit => False
+      | .loop type _ => payload.map Value.type = type.signature.params
   | .child args saved child phase rest =>
       args.map Value.type = callee.fn.declaration.params ∧
       site.memoryLookup child.address = some child.fn ∧ child.Allocated base ∧
@@ -155,8 +187,9 @@ def renderUnder {H : Type} (callee : MemoryTarget) (arity : Nat) (boxed : Bool) 
       [.label (scope.branchArity arity) scope.continuation (values saved ++ renderUnder callee type.toList.length false .exit phase ++ code rest)]
   | .loop args saved type body phase rest => frameCode boxed arity (callee.fn.declaration.frame args)
       [.label (scope.branchArity arity) scope.continuation
-        (values saved ++ renderUnder callee type.toList.length false (.loop type body) phase ++ code rest)]
-  | .restart args => frameCode boxed arity (callee.fn.declaration.frame args) (expression scope.continuation)
+        (values saved ++ renderUnder callee type.signature.results.length false (.loop type body) phase ++ code rest)]
+  | .restart args payload => frameCode boxed arity (callee.fn.declaration.frame args)
+      (values payload ++ expression scope.continuation)
   | .child args saved child phase rest => frameCode boxed arity (callee.fn.declaration.frame args)
       [.label (scope.branchArity arity) scope.continuation (values saved ++ renderUnder child child.fn.declaration.results.length true .exit phase ++ code rest)]
   | .hostInvoke args saved target operands rest => frameCode boxed arity (callee.fn.declaration.frame args)
@@ -187,9 +220,9 @@ def afterArm {H : Type} (args saved : List Value) (type : Option NumType) (rest 
   | .lowered _ stack depth result => .branch args (saved ++ stack) depth result rest
   | phase => .arm args saved type phase rest
 
-def afterLoop {H : Type} (args saved : List Value) (type : Option NumType) (body rest : List Graph.Memory32.Op) :
+def afterLoop {H : Type} (args saved : List Value) (type : LoopType) (body rest : List Graph.Memory32.Op) :
     Phase H → Phase H
-  | .restart _ => .body args saved (.loop type body :: rest)
+  | .restart _ payload => .body args (saved ++ payload) (type.op body :: rest)
   | .exit _ (.values vs) => .body args (saved ++ vs) rest
   | .exit _ .trap => .trapped args saved (code rest)
   | .lowered _ stack depth result => .branch args (saved ++ stack) depth result rest
@@ -303,12 +336,14 @@ inductive EdgeIn {H : Type} {base : Store H} (mem : Memory32 base)
   | armStep {scope callee bytes written args saved type phase next rest}
       (entered : InLabel args phase) (move : EdgeIn mem host site .exit callee bytes phase written next) :
       EdgeIn mem host site scope callee bytes (.arm args saved type phase rest) written (afterArm args saved type rest next)
-  | loopEnter {scope callee bytes args saved type body rest} :
-      EdgeIn mem host site scope callee bytes (.body args saved (.loop type body :: rest))
-        bytes (.loop args saved type body (.body args [] body) rest)
-  | loopRestart {callee bytes args stack type body rest} :
-      EdgeIn mem host site (.loop type body) callee bytes (.branch args stack ⟨0⟩ [] rest)
-        bytes (.restart args)
+  | loopEnter {scope callee bytes args saved params type body rest}
+      (typed : params.map Value.type = type.signature.params) :
+      EdgeIn mem host site scope callee bytes (.body args (saved ++ params) (type.op body :: rest))
+        bytes (.loop args saved type body (.body args params body) rest)
+  | loopRestart {callee bytes args scratch payload type body rest}
+      (typed : payload.map Value.type = type.signature.params) :
+      EdgeIn mem host site (.loop type body) callee bytes
+        (.branch args (scratch ++ payload) ⟨0⟩ type.signature.params rest) bytes (.restart args payload)
   | loopStep {scope callee bytes written args saved type body phase next rest}
       (entered : InLabel args phase) (move : EdgeIn mem host site (.loop type body) callee bytes phase written next) :
       EdgeIn mem host site scope callee bytes (.loop args saved type body phase rest)

@@ -93,14 +93,20 @@ structure MemoryTarget where
   address : FuncAddr
   fn : Graph.Memory32.Function
 
-def MemoryTarget.code (callee : MemoryTarget) : Wasm.Lime1.Func := callee.fn.v1Func.toLime
+def MemoryTarget.code (callee : MemoryTarget) : Wasm.Lime1.Func :=
+  ⟨callee.fn.declaration.typeIndex, callee.fn.declaration.locals,
+    (callee.fn.initial.map fun v => (Graph.v1CodeSyntax.ops.value v).toLime) ++
+      Graph.Memory32.limeCode callee.fn.code⟩
 
 def MemoryTarget.Allocated {H : Type} (callee : MemoryTarget) (base : Store H) : Prop :=
   base.funcs[callee.address.value]? =
     some (.wasm callee.fn.declaration.type callee.fn.declaration.module callee.code)
 
-/-- An explicit label records either its exit signature or a parameterless loop. -/
-abbrev MemoryLabel := Option (List NumType)
+/-- The branch signature of an explicit label. A loop records its input
+types and sets `exits` to false. -/
+structure MemoryLabel where
+  types : List NumType
+  exits : Bool
 
 /-- Depth zero can restart the current loop. Positive depths require exit
 labels at the target and every crossed label, marked `true` in `exits`. -/
@@ -116,6 +122,9 @@ def MemoryTarget.supportedOpAt (growthEnabled : Bool) (labels : List Bool) : Gra
   | .if_ _ left right => supportedCodeAt growthEnabled (true :: labels) left &&
       supportedCodeAt growthEnabled (true :: labels) right
   | .loop _ body => supportedCodeAt growthEnabled (false :: labels) body
+  | .indexedLoop _ signature body =>
+      decide (signature.params.length = 1 ∧ signature.results.length ≤ 1) &&
+        supportedCodeAt growthEnabled (false :: labels) body
   | .ranked (.brIf depth _) => branchSupported labels depth
   | .grow => growthEnabled
   | _ => false
@@ -142,7 +151,7 @@ def MemoryTarget.sourceOps : List Graph.Memory32.Op → List Graph.Memory32.Op
 
 def MemoryTarget.descendants : Graph.Memory32.Op → List Graph.Memory32.Op
   | .if_ _ left right => sourceOps left ++ sourceOps right
-  | .loop _ body => sourceOps body
+  | .loop _ body | .indexedLoop _ _ body => sourceOps body
   | _ => []
 
 end

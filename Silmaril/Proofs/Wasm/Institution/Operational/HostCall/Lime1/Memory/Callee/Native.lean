@@ -47,7 +47,7 @@ local notation "activation" => activationCode scope
 @[simp] private theorem code_nil : code [] = [] := rfl
 
 @[simp] private theorem code_cons (op : Graph.Memory32.Op) (ops : List Graph.Memory32.Op) :
-    code (op :: ops) = .source op.v1.toLime :: code ops := rfl
+    code (op :: ops) = .source op.lime :: code ops := rfl
 
 private theorem enter_iff {args : List Value} (allocated : callee.Allocated base)
     (typed : args.map Value.type = callee.fn.declaration.params) :
@@ -61,15 +61,14 @@ private theorem enter_iff {args : List Value} (allocated : callee.Allocated base
         (Execution.Runtime.AdminInstr.source (Graph.v1CodeSyntax.ops.value v).toLime : Admin) = value v := by
       rcases v with ⟨type, bits⟩
       cases type <;> rfl
-    simp [MemoryTarget.code, Graph.Memory32.Function.v1Func, Wasm.V1.Func.toLime,
-      Wasm.V1.Expr.toLime_eq_map, expression, values, code, List.map_map, Function.comp_def, literal]
+    simp [MemoryTarget.code, expression, values, code, List.map_map, Function.comp_def, literal]
   constructor
   · intro move
     obtain ⟨mid, invoked, rfl⟩ := CallContinuation.lime_invoke_strip_suffix
       (stack := saved ++ args) (rest := tail) (a := callee.address)
       (by simpa only [configIn, renderUnder, frameCode, values_append, List.append_assoc, List.singleton_append] using move)
     obtain rfl := exactInvoke.mp invoked
-    simp [configIn, renderUnder, frameCode, Declaration.frame, Declaration.type, MemoryTarget.code, Graph.Memory32.Function.v1Func, Wasm.V1.Func.toLime, ← body]
+    simp [configIn, renderUnder, frameCode, Declaration.frame, Declaration.type, MemoryTarget.code, ← body]
   · rintro rfl
     have step := exactInvoke.mpr rfl
     have locals : callee.code.locals = callee.fn.declaration.locals := rfl
@@ -448,10 +447,6 @@ private theorem host_iff {args stack operands : List Value} {target : Site H} {r
     · exact move.mpr (.inl ⟨written, .trap, nextLive, trivial, answer, by simp [configIn, renderUnder, frameCode, result, values]⟩)
     · exact move.mpr (.inr diverged)
 
-private theorem v1Code_map (ops : List Graph.Memory32.Op) :
-    Graph.Memory32.v1Code ops = ops.map Graph.Memory32.Op.v1 := by
-  induction ops <;> simp [Graph.Memory32.v1Code, *]
-
 private theorem br_if_iff {args stack : List Value} {depth : LabelIdx} {payload : List NumType} {guard : BitVec 32}
     {rest : List Graph.Memory32.Op} :
     Step CallFrame.limeNoHost (cfg bytes (.body args (stack ++ [Value.int .i32 guard])
@@ -531,9 +526,7 @@ private theorem if_select_iff {args stack : List Value} {type : Option NumType} 
     Step CallFrame.limeNoHost (cfg bytes (.body args (stack ++ [Value.int .i32 guard]) (.if_ type left right :: rest))) dst ↔
       dst = cfg bytes (.ifBlock args stack type (selectArm guard left right) rest) := by
   have codeIf : code (.if_ type left right :: rest) =
-      .source (.if_ (blockType type) (expr left) (expr right)) :: code rest := by
-    simp only [code_cons, Graph.Memory32.Op.v1, Wasm.V1.Instr.toLime, blockType, expr,
-      Wasm.V1.Expr.toLime_eq_map, v1Code_map, List.map_map, Function.comp_def]
+      .source (.if_ (blockType type) (expr left) (expr right)) :: code rest := rfl
   rw [show cfg bytes (.body args (stack ++ [Value.int .i32 guard]) (.if_ type left right :: rest)) =
       ⟨mem.store bytes, caller, activation resultCount (callee.fn.declaration.frame args)
         saved tail (values (stack ++ [Value.int .i32 guard]) ++
@@ -576,63 +569,71 @@ private theorem if_enter_iff {args stack : List Value} {type : Option NumType} {
     subst used
     simp at split
     subst kept
-    simp [configIn, renderUnder, frameCode, activationCode, code, expr, List.append_assoc]
+    simp [configIn, renderUnder, frameCode, activationCode, code, List.append_assoc]
   · rintro rfl
     refine ⟨_, lime_block_step_iff.mpr ⟨stack, [], ⟨[], type.toList⟩, by simp, signature, rfl, rfl⟩, ?_⟩
-    simp [configIn, renderUnder, frameCode, activationCode, code, expr, List.append_assoc]
+    simp [configIn, renderUnder, frameCode, activationCode, code, List.append_assoc]
 
-private theorem loop_enter_iff {args stack : List Value} {type : Option NumType} {body rest : List Graph.Memory32.Op} :
-    Step CallFrame.limeNoHost (cfg bytes (.body args stack (.loop type body :: rest))) dst ↔
-      dst = cfg bytes (.loop args stack type body (.body args [] body) rest) := by
-  have source : code (.loop type body :: rest) = .source (.loop (blockType type) (expr body)) :: code rest := by
-    simp only [code_cons, Graph.Memory32.Op.v1, Wasm.V1.Instr.toLime, blockType, expr,
-      Wasm.V1.Expr.toLime_eq_map, v1Code_map, List.map_map, Function.comp_def]
-  rw [show cfg bytes (.body args stack (.loop type body :: rest)) =
+@[simp] private theorem loop_instr (type : LoopType) (body : List Graph.Memory32.Op) :
+    (type.op body).lime = .loop type.blockType (expr body) := by
+  cases type <;> rfl
+
+private theorem loop_enter_iff {args stack params : List Value} {type : LoopType} {body rest : List Graph.Memory32.Op}
+    (resolved : type.Resolved callee) (typed : params.map Value.type = type.signature.params) :
+    Step CallFrame.limeNoHost (cfg bytes (.body args (stack ++ params) (type.op body :: rest))) dst ↔
+      dst = cfg bytes (.loop args stack type body (.body args params body) rest) := by
+  rw [show cfg bytes (.body args (stack ++ params) (type.op body :: rest)) =
       ⟨mem.store bytes, caller, activation resultCount (callee.fn.declaration.frame args)
-        saved tail (values stack ++ .source (.loop (blockType type) (expr body)) :: code rest)⟩ from by
-    simp [configIn, renderUnder, frameCode, activationCode, source, List.append_assoc]]
+        saved tail (values (stack ++ params) ++ .source (.loop type.blockType (expr body)) :: code rest)⟩ from by
+    simp [configIn, renderUnder, frameCode, activationCode, List.append_assoc]]
   rw [body_iff (fun _ => lime_label_stays rfl (by simp) (by simp) (by simp))]
-  have signature : blockType? callee.fn.declaration.module.types (blockType type) =
-      some ⟨[], type.toList⟩ := by cases type <;> rfl
+  have count : params.length = type.signature.params.length := by
+    simpa using congrArg List.length typed
   constructor
   · rintro ⟨mid, step, rfl⟩
     obtain ⟨kept, used, ft, split, found, arity, rfl⟩ := lime_loop_step_iff.mp step
-    change blockType? callee.fn.declaration.module.types (blockType type) = some ft at found
-    rw [signature] at found
+    change blockType? callee.fn.declaration.module.types type.blockType = some ft at found
+    rw [resolved] at found
     cases found
-    have nil : used = [] := List.length_eq_zero_iff.mp arity
-    subst used
-    simp at split
-    subst kept
-    simp [configIn, renderUnder, frameCode, activationCode, code, expr, Scope.branchArity, Scope.continuation,
-      values, List.append_assoc]
+    obtain ⟨rfl, rfl⟩ := List.append_inj' split (count.trans arity.symm)
+    simp [configIn, renderUnder, frameCode, activationCode, code, List.append_assoc]
   · rintro rfl
-    refine ⟨_, lime_loop_step_iff.mpr ⟨stack, [], ⟨[], type.toList⟩, by simp, signature, rfl, rfl⟩, ?_⟩
-    simp [configIn, renderUnder, frameCode, activationCode, code, expr, Scope.branchArity, Scope.continuation,
-      values, List.append_assoc]
+    refine ⟨_, lime_loop_step_iff.mpr ⟨stack, params, type.signature, rfl, resolved, count, rfl⟩, ?_⟩
+    simp [configIn, renderUnder, frameCode, activationCode, code, List.append_assoc]
 
-private theorem loop_restart_iff {args stack : List Value} {type : Option NumType}
-    {body rest : List Graph.Memory32.Op} :
+private theorem loop_restart_iff {args scratch payload : List Value} {type : LoopType}
+    {body rest : List Graph.Memory32.Op} (typed : payload.map Value.type = type.signature.params) :
     Step CallFrame.limeNoHost
-      (configIn mem caller saved tail callee arity bytes (.loop type body) (.branch args stack ⟨0⟩ [] rest)) dst ↔
-      dst = configIn mem caller saved tail callee arity bytes (.loop type body) (.restart args) := by
+      (configIn mem caller saved tail callee arity bytes (.loop type body)
+        (.branch args (scratch ++ payload) ⟨0⟩ type.signature.params rest)) dst ↔
+      dst = configIn mem caller saved tail callee arity bytes (.loop type body) (.restart args payload) := by
+  have count : payload.length = type.signature.params.length := by
+    simpa using congrArg List.length typed
   constructor
   · intro step
     obtain ⟨_, pop, rfl⟩ := branch_pop (scope := .loop type body) step
     rcases BranchExit.lime_label_br_cont_iff.mp (Step.pure (host := CallFrame.limeNoHost)
         (mem.store bytes) (callee.fn.declaration.frame args) pop) with
-      ⟨_, used, _, count, _, eq⟩ | ⟨positive, _⟩
-    · have nil : used = [] := List.length_eq_zero_iff.mp count
+      ⟨_, used, split, arity, _, eq⟩ | ⟨positive, _⟩
+    · have same := (List.append_inj' split (count.trans arity.symm)).2
       subst used
       cases eq
-      simp [configIn, renderUnder, frameCode, values, List.append_assoc]
+      simp [configIn, renderUnder, frameCode, List.append_assoc]
     · exact (Nat.lt_irrefl 0 positive).elim
   · rintro rfl
     have pop := PureStep.labelBranch (types := callee.fn.declaration.module.types)
-      0 (Scope.loop type body).continuation stack [] (code rest) rfl
-    simpa [configIn, renderUnder, frameCode, Scope.branchArity, values, List.append_assoc] using
+      type.signature.params.length (Scope.loop type body).continuation scratch payload (code rest) count
+    simpa [configIn, renderUnder, frameCode, values_append, List.append_assoc] using
       Step.context (Step.frame (Step.pure (host := CallFrame.limeNoHost) (mem.store bytes)
         (callee.fn.declaration.frame args) pop) resultCount caller) saved tail
+
+private theorem read_loop {args stack : List Value} {type : LoopType} {body rest : List Graph.Memory32.Op}
+    (typed : Typed callee types (targetTypes callee labels) stack (type.op body :: rest))
+    (move : Step CallFrame.limeNoHost (regionCfg bytes (.body args stack (type.op body :: rest))) dst) :
+    ∃ nextBytes next, EdgeIn mem host site scope callee bytes (.body args stack (type.op body :: rest)) nextBytes next ∧
+      dst = regionCfg nextBytes next := by
+  obtain ⟨saved, params, rfl, argsTyped, resolved, _, _⟩ := loop_typed typed
+  exact ⟨_, _, .loopEnter argsTyped, (loop_enter_iff resolved argsTyped).mp move⟩
 
 private theorem step_in_body {args : List Value} {body : List Admin}
     (stays : ∀ out, ¬ PureStep callee.fn.declaration.module.types [.label labelCount scope.continuation body] out) :
@@ -727,20 +728,17 @@ private theorem after_arm_render (callee : MemoryTarget) (scope : Scope) (k : Na
   case lowered => simp [afterArm, renderUnder, frameCode, values_append, List.append_assoc]
 
 private theorem after_loop_render (callee : MemoryTarget) (scope : Scope) (k : Nat) (args stack : List Value)
-    (type : Option NumType) (body rest : List Graph.Memory32.Op) (phase : Phase H) :
+    (type : LoopType) (body rest : List Graph.Memory32.Op) (phase : Phase H) :
     renderUnder callee k true scope (afterLoop args stack type body rest phase) =
       [.frame k (callee.fn.declaration.frame args)
         [.label (scope.branchArity k) scope.continuation
-          (values stack ++ renderUnder callee type.toList.length false (.loop type body) phase ++ code rest)]] := by
+          (values stack ++ renderUnder callee type.signature.results.length false (.loop type body) phase ++ code rest)]] := by
   cases phase <;> try rfl
   case exit outArgs out => cases out <;>
     simp [afterLoop, renderUnder, frameCode, result, values_append, List.append_assoc]
   case lowered => simp [afterLoop, renderUnder, frameCode, values_append, List.append_assoc]
   case restart =>
-    simp only [afterLoop, renderUnder, frameCode, code_cons, Scope.continuation, expression,
-      List.map_cons, List.map_nil]
-    simp only [Graph.Memory32.Op.v1, Wasm.V1.Instr.toLime, blockType, expr,
-      Wasm.V1.Expr.toLime_eq_map, v1Code_map, List.map_map, Function.comp_def, List.append_assoc, List.singleton_append]
+    simp [afterLoop, renderUnder, frameCode, expression, values_append, List.append_assoc]
 
 /-- The frame in the inner premise serves only to reuse local inversion.
 The native code under the outer context has the inner label in the same frame. -/
@@ -781,16 +779,16 @@ private theorem arm_context {args stack : List Value} {type : Option NumType}
     label_context (inner := .exit) (k := type.toList.length) (scope := scope) (arity := arity)
       (caller := caller) (saved := saved) (tail := tail) (stack := stack) (rest := rest) entered
 
-private theorem loop_context {args stack : List Value} {type : Option NumType} {body : List Graph.Memory32.Op}
+private theorem loop_context {args stack : List Value} {type : LoopType} {body : List Graph.Memory32.Op}
     {phase : Phase H} {rest : List Graph.Memory32.Op} (entered : InLabel args phase) :
     Step host (cfg bytes (.loop args stack type body phase rest)) dst ↔
-      ∃ (mid : Config H), Step host (configIn mem (callee.fn.declaration.frame args) [] [] callee type.toList.length
+      ∃ (mid : Config H), Step host (configIn mem (callee.fn.declaration.frame args) [] [] callee type.signature.results.length
         bytes (.loop type body) phase)
-        ⟨mid.store, callee.fn.declaration.frame args, [.frame type.toList.length mid.frame mid.code]⟩ ∧
+        ⟨mid.store, callee.fn.declaration.frame args, [.frame type.signature.results.length mid.frame mid.code]⟩ ∧
         dst = ⟨mid.store, caller, activation resultCount mid.frame saved tail
           (values stack ++ mid.code ++ code rest)⟩ := by
   simpa only [configIn, renderUnder, frameCode, activationCode, List.append_assoc, List.singleton_append] using
-    label_context (inner := .loop type body) (k := type.toList.length) (scope := scope) (arity := arity)
+    label_context (inner := .loop type body) (k := type.signature.results.length) (scope := scope) (arity := arity)
       (caller := caller) (saved := saved) (tail := tail) (stack := stack) (rest := rest) entered
 
 private theorem code_absent (s : Store H) (ops : List Graph.Memory32.Op) (stack : List Value) :
@@ -798,9 +796,9 @@ private theorem code_absent (s : Store H) (ops : List Graph.Memory32.Op) (stack 
   induction ops generalizing stack with
   | nil => rfl
   | cons op rest ih =>
-    change Execution.Runtime.decomposeFrom? coding s stack (.source op.v1.toLime :: code rest) = none
+    change Execution.Runtime.decomposeFrom? coding s stack (.source op.lime :: code rest) = none
     rw [decomposeFrom?_source_cons]
-    cases asValue? (.source op.v1.toLime) <;> simp [ih]
+    cases asValue? (.source op.lime) <;> simp [ih]
 
 private theorem internal_of_absent {src : Config H} (absent : decompose? src = none)
     (move : Step host src dst) : Step CallFrame.limeNoHost src dst := by
@@ -827,16 +825,16 @@ private theorem entry_not_lowered {phase : Phase H} (ready : Ready mem host site
   cases ready.2.1
 
 private theorem entry_not_restart {phase : Phase H} (ready : Ready mem host site callee phase)
-    (args : List Value) : phase ≠ .restart args := by
+    (args payload : List Value) : phase ≠ .restart args payload := by
   rintro rfl
-  exact ready.2 rfl
+  exact ready.2
 
 private theorem read {phase : Phase H} (linked : site.MemoryLinked mem host .recursive)
     (registered : site.memoryLookup callee.address = some callee.fn) (allocated : callee.Allocated base)
     (label : (targetTypes callee labels)[0]? = some (scope.branchTypes types))
     (ready : ReadyAt mem host site callee scope types labels phase) (live : mem.Live bytes) (notDone : ∀ out, phase ≠ .done out)
     (notLowered : ∀ args stack depth result, phase ≠ .lowered args stack depth result)
-    (notRestart : ∀ args, phase ≠ .restart args)
+    (notRestart : ∀ args payload, phase ≠ .restart args payload)
     (move : Step host (regionCfg bytes phase) dst) :
     ∃ nextBytes next, EdgeIn mem host site scope callee bytes phase nextBytes next ∧ dst = regionCfg nextBytes next := by
   induction phase generalizing callee caller saved tail bytes dst types labels scope with
@@ -917,7 +915,8 @@ private theorem read {phase : Phase H} (linked : site.MemoryLinked mem host .rec
           | memory child =>
             exact ⟨_, _, .callIndirect lookup typed, by
               simp [configIn, renderUnder, frameCode, activationCode, IndirectSite.lookupHead, values_append, List.append_assoc]⟩
-      | loop type body => exact ⟨_, _, .loopEnter, loop_enter_iff.mp move⟩
+      | loop type body => exact read_loop (type := .unindexed type) ready.2.2.1 move
+      | indexedLoop index signature body => exact read_loop (type := .indexed index signature) ready.2.2.1 move
       | if_ type left right =>
         obtain ⟨stack, guard, rfl, _, _, _⟩ := Graph.Memory32.Function.if_typed ready.2.2.1
         exact ⟨_, _, .ifSelect, if_select_iff.mp move⟩
@@ -935,7 +934,7 @@ private theorem read {phase : Phase H} (linked : site.MemoryLinked mem host .rec
       simp [InLabel] at entered) (by
       rintro args stack depth result rfl
       simp [InLabel] at entered) (by
-      rintro _ rfl
+      rintro _ _ rfl
       simp [InLabel] at entered) inside
     have rendered := render_step_at_label (callee := callee) type.toList.length .exit (inLabel_next entered move)
     have matched : mid.store = mem.store written ∧ mid.frame = callee.fn.declaration.frame args ∧
@@ -952,17 +951,17 @@ private theorem read {phase : Phase H} (linked : site.MemoryLinked mem host .rec
       simp [InLabel] at entered) (by
       rintro _ _ _ _ rfl
       simp [InLabel] at entered) (by
-      rintro _ rfl
+      rintro _ _ rfl
       simp [InLabel] at entered) inside
-    have rendered := render_step_at_label (callee := callee) type.toList.length (.loop type body)
+    have rendered := render_step_at_label (callee := callee) type.signature.results.length (.loop type body)
       (inLabel_next entered move)
     have matched : mid.store = mem.store written ∧ mid.frame = callee.fn.declaration.frame args ∧
-        mid.code = renderUnder callee type.toList.length false (.loop type body) next := by
+        mid.code = renderUnder callee type.signature.results.length false (.loop type body) next := by
       simpa [configIn, rendered, values] using eq
     obtain ⟨storeEq, frameEq, codeEq⟩ := matched
     refine ⟨_, _, .loopStep entered move, ?_⟩
     simp [configIn, after_loop_render, storeEq, frameEq, codeEq, activationCode, List.append_assoc]
-  | restart args => exact (notRestart args rfl).elim
+  | restart args payload => exact (notRestart args payload rfl).elim
   | child args stack child phase rest ih =>
     obtain ⟨_, found, childAllocated, childActive, childReady, _, _, _⟩ := ready
     obtain ⟨mid, inside, rfl⟩ := (child_context childActive).mp move
@@ -989,9 +988,10 @@ private theorem read {phase : Phase H} (linked : site.MemoryLinked mem host .rec
           simpa using congrArg List.length (typed.trans (branch_result label ready.2))
         exact ⟨_, _, .branchDone typed, (branch_iff count).mp inside⟩
       | loop type body =>
-        have empty : signature = [] := branch_result label ready.2
+        have same : signature = type.signature.params := branch_result label ready.2
         subst signature
-        exact ⟨_, _, .loopRestart, loop_restart_iff.mp inside⟩
+        obtain ⟨scratch, payload, rfl, typed⟩ := Graph.SuffixTyped.split ready.2.2
+        exact ⟨_, _, .loopRestart typed, (loop_restart_iff typed).mp inside⟩
     · have positive : 0 < depth.toNat := Nat.pos_of_ne_zero zero
       exact ⟨_, _, .branchLower positive, (branch_lower_iff positive).mp inside⟩
   | lowered args stack depth result => exact (notLowered args stack depth result rfl).elim
@@ -1067,8 +1067,10 @@ private theorem sound {phase next : Phase H} {written : ByteArray} (linked : sit
     have count := congrArg List.length (typed.trans (branch_result label ready.2))
     exact Step.of_internal ((branch_iff (by simpa using count)).mpr rfl)
   | branchLower positive => exact Step.of_internal ((branch_lower_iff positive).mpr rfl)
-  | loopEnter => exact Step.of_internal (loop_enter_iff.mpr rfl)
-  | loopRestart => exact Step.of_internal (loop_restart_iff.mpr rfl)
+  | loopEnter typed =>
+    obtain ⟨_, _, _, _, resolved, _, _⟩ := loop_typed ready.2.2.1
+    exact Step.of_internal ((loop_enter_iff resolved typed).mpr rfl)
+  | loopRestart typed => exact Step.of_internal ((loop_restart_iff typed).mpr rfl)
   | ifSelect => exact Step.of_internal (if_select_iff.mpr rfl)
   | ifEnter => exact Step.of_internal (if_enter_iff.mpr rfl)
   | @armStep scope callee bytes written args stack type phase next rest entered move ih =>
@@ -1080,13 +1082,13 @@ private theorem sound {phase next : Phase H} {written : ByteArray} (linked : sit
     · simpa only [configIn, rendered, code_nil, values, List.map_nil, List.nil_append, List.append_nil] using inside
     · simp [configIn, after_arm_render, activationCode, List.append_assoc]
   | @loopStep scope callee bytes written args stack type body phase next rest entered move ih =>
-    have rendered := render_step_at_label (callee := callee) type.toList.length (.loop type body)
+    have rendered := render_step_at_label (callee := callee) type.signature.results.length (.loop type body)
       (inLabel_next entered move)
     have inside := ih (caller := callee.fn.declaration.frame args) (saved := []) (tail := code [])
       registered allocated rfl ready.2.2.1 live
     refine (loop_context entered).mpr
       ⟨⟨mem.store written, callee.fn.declaration.frame args,
-        renderUnder callee type.toList.length false (.loop type body) next⟩, ?_, ?_⟩
+        renderUnder callee type.signature.results.length false (.loop type body) next⟩, ?_, ?_⟩
     · simpa only [configIn, rendered, code_nil, values, List.map_nil, List.nil_append, List.append_nil] using inside
     · simp [configIn, after_loop_render, activationCode, List.append_assoc]
   | @child scope parent child bytes written args stack phase next rest move ih =>
