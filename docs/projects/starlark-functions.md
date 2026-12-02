@@ -495,6 +495,18 @@ The Lean fixture also compares private staging cleanup and preservation
 of a previous function binding.
 [Pinned name binding][names] · [Go comprehension compilation][go-comp-compile]
 
+### Subscript targets in function loops
+
+Checked function loops reuse the mixed assignment plan and the ordinary
+cursor. `forInPatternCode` stages the iterable once and saves each reached
+item for the bind before the suite. The temporary slots for the iterable
+and item are restored on all exits. The exact outcome preserves language
+bindings and heap effects from the prefix, including a failed bind.
+`forInPattern_cursor_step` covers advancement on continue, break
+consumption and return or error propagation. `forInPattern_iterators`
+preserves the stack left by iterable evaluation.
+[UTF-8 function loops](starlark-frontend.md#mixed-subscript-targets) · [Theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean)
+
 ### Subscript targets in recursive comprehension generators
 
 The recursive list/dict plan can stage each generator item in a private

@@ -132,6 +132,7 @@ inductive Statement where
   | evalCompExpr (value : CompExpr)
   | augmentIndexCompExpr (op : AugmentedOp) (receiver subscript rhs : CompExpr)
   | augmentNameCompExpr (op : AugmentedOp) (name : String) (rhs : CompExpr)
+  | forInMixed (target : Lowering.Resolve.SourceExpr) (iterable : CompExpr) (body : Statement)
 
 /-- Admitted module commands, in execution order. -/
 inductive Command where
@@ -196,6 +197,11 @@ The normalized input supplies valid identifier spellings. -/
     return (.sequence (children.map Prod.fst), children.flatMap Prod.snd)
   | _ => throw .unsupportedAssignmentTarget
 
+/-- Decode a loop pattern without turning target operand reads into binders. -/
+@[expose] def parseLoopPattern (target : Lowering.Resolve.SourceExpr) :
+    Except Error (Comprehensions.AssignmentPattern Lowering.Resolve.SourceExpr × List String) :=
+  (parseAssignmentPattern fileSlot target).mapError (fun _ => .unsupportedLoopTarget)
+
 /-- Collect the module's lexical scope, including every valid pattern leaf.
 Command elaboration rejects invalid targets. -/
 @[expose] def globalNames (commands : List Command) : List String :=
@@ -221,6 +227,8 @@ Command elaboration rejects invalid targets. -/
   | .forIn target _ body => return target :: (← body.localNames)
   | .forInTarget target _ body | .forInTargetCompExpr target _ body =>
     return (← resolveTarget fileSlot .unsupportedLoopTarget target).2 ++ (← body.localNames)
+  | .forInMixed target _ body =>
+    return (← parseLoopPattern target).2 ++ (← body.localNames)
   | .pass | .setIndex .. | .setIndexCompExpr .. | .augmentIndex .. | .addIndexCompExpr .. | .eval _ | .ret _ | .retCompExpr _
     | .evalCompExpr _ | .augmentIndexCompExpr .. | .breakLoop | .continueLoop => pure []
 
@@ -781,6 +789,12 @@ def compileBody (block : BlockContext) (statement : Statement) : StateT Program 
     let (rhs, reads) ← compileCompExpr context rhs
     let target := fileSlot name
     return ⟨Comprehensions.augmentNameCode op target rhs Comprehensions.directStages, target :: reads⟩
+  | .forInMixed target iterable body => do
+    let (shape, _) ← monadLift (parseLoopPattern target)
+    let (iterable, reads) ← compileCompExpr context iterable
+    let (pattern, targetReads) ← monadLift (resolveAssignmentOperands context shape)
+    let body ← compileBody block body
+    return ⟨Comprehensions.forInPatternCode pattern iterable body.code, reads ++ targetReads ++ body.reads⟩
 termination_by structural statement
 
 /-- A required positional signature has no definition-time operands. -/

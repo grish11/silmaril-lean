@@ -248,6 +248,12 @@ def Expression.assignTargetCode (expr : Expression) (target : Lists.Iteration.Lo
 def setIndexCode (receiver subscript rhs : Expression) (stages : ExpressionStages) : Body :=
   stageIndexedWrite (receiver.compile stages) (subscript.compile stages) (rhs.compile stages)
 
+/-- The iterable runs once. The ordinary cursor saves each item for the
+mixed bind while preserving the suite's lexical slots across iterations. -/
+def forInPatternCode (target : AssignmentPattern) (iterable : Expression) (body : Body) : Body :=
+  compileControl iterable.body fun saved =>
+    .withTemporaryBindings [generatorItem] (.forIn (.name generatorItem) saved (bindGeneratorItem target body))
+
 /-- Evaluate the comprehension-bearing RHS once, then visit the full
 pattern. Temporary bindings are removed without rolling back leaf writes. -/
 def assignPatternCode (pattern : AssignmentPattern) (rhs : Expression) (stages : ExpressionStages) : Body :=

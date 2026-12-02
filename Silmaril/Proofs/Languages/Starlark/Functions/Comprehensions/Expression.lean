@@ -783,6 +783,78 @@ theorem generator_bind_failure (program : Program) (available : List Declaration
   rw [denoteCursor.eq_def, advanced]
   simp [bindThen, bindTarget, Outcome.resume, pure, failed, restoreIterators]
 
+theorem mixed_for_order (program : Program) (available : List DeclarationId)
+    (pattern : AssignmentPattern) (iterable : Expression) (body : Body) (state : State) :
+    let eval := denoteBody program available
+    let saved := [expressionSlot]
+    let item := [generatorItem]
+    let step := eval (bindGeneratorItem pattern body)
+    eval (forInPatternCode pattern iterable body) state =
+      restoreTemporaryBindings saved state
+        (Outcome.resume (eval (iterable.body expressionSlot) (enterTemporaryBindings saved state)) fun
+          | .next => fun next => restoreTemporaryBindings item next
+            (denoteForIn (.name generatorItem) step
+              (denote (readSaved expressionSlot) (enterTemporaryBindings item next)))
+          | signal => pure signal) := by
+  dsimp only
+  rw [forInPatternCode, control_order]
+  congr 1
+  congr 1
+  funext flow next
+  cases flow <;> try rfl
+  change denoteBody program available (.withTemporaryBindings [generatorItem]
+    (.forIn (.name generatorItem) (readSaved expressionSlot) (bindGeneratorItem pattern body))) next = _
+  rw [denoteBody.eq_def program available (.withTemporaryBindings _ _)]
+  change restoreTemporaryBindings _ _ (denoteBody program available (.forIn _ _ _) _) = _
+  rw [denoteBody.eq_def program available (.forIn _ _ _)] <;> rfl
+
+theorem mixed_for_iterators (program : Program) (available : List DeclarationId)
+    (pattern : AssignmentPattern) (iterable : Expression) (body : Body) (state : State) :
+    (finishState (denoteBody program available (forInPatternCode pattern iterable body) state)).iterators =
+      (finishState (denoteBody program available (iterable.body expressionSlot)
+        (enterTemporaryBindings [expressionSlot] state))).iterators := by
+  have keeps (initial : State) (names : List Binding) (out : Outcome Flow) :
+      (finishState (restoreTemporaryBindings names initial out)).iterators = (finishState out).iterators := by
+    cases out <;> rfl
+  rw [mixed_for_order, keeps]
+  cases ran : denoteBody program available (iterable.body expressionSlot)
+      (enterTemporaryBindings [expressionSlot] state) with
+  | error => rfl
+  | ok flow next =>
+    cases flow with
+    | next =>
+      simp only [Outcome.resume, keeps]
+      let step : Meaning Flow := denoteBody program available (bindGeneratorItem pattern body)
+      let input := enterTemporaryBindings [generatorItem] next
+      refine (iterators_denoteForIn (.name generatorItem) step (denote (readSaved expressionSlot) input)).trans ?_
+      change (finishState (input.read (.bound expressionSlot))).iterators = _
+      simp only [State.read]
+      cases input.bindingValue expressionSlot <;> rfl
+    | breakLoop | continueLoop | returned => rfl
+
+theorem mixed_for_cursor_step (program : Program) (available : List DeclarationId)
+    (pattern : AssignmentPattern) (body : Body) (cursor tail : Cursor) (state : State) (item : Value)
+    (advanced : cursor.advance = some (item, tail)) :
+    let step := denoteBody program available (bindGeneratorItem pattern body)
+    denoteCursor (.name generatorItem) step cursor state =
+      match step (state.write generatorItem item) with
+      | .ok .next next | .ok .continueLoop next => denoteCursor (.name generatorItem) step tail next
+      | .ok .breakLoop next => .ok .next next
+      | .ok (.returned value) next => .ok (.returned value) next
+      | .error error next => .error error next := by
+  let step : Meaning Flow := denoteBody program available (bindGeneratorItem pattern body)
+  change denoteCursor (.name generatorItem) step cursor state =
+    match step (state.write generatorItem item) with
+    | .ok .next next | .ok .continueLoop next => denoteCursor (.name generatorItem) step tail next
+    | .ok .breakLoop next => .ok .next next
+    | .ok (.returned value) next => .ok (.returned value) next
+    | .error error next => .error error next
+  rw [denoteCursor.eq_def, advanced]
+  simp only [bindTarget, Outcome.resume]
+  cases step (state.write generatorItem item) with
+  | error => rfl
+  | ok flow _ => cases flow <;> rfl
+
 theorem scoped_order (program : Program) (available : List DeclarationId)
     (target : Binding) (privateSlots locals : List Binding) (first : LoopTarget)
     (initial iterable rest : Body) (state : State) :

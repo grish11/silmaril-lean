@@ -612,6 +612,15 @@ def lowerBodyStmt (span : Span) (source : FunctionStmt) : Except Diagnostic Lowe
     return ⟨statement, calls⟩
   | .augmentName op name value =>
     lowerBodyValue (.augmentName op name) (.augmentNameCompExpr op name) value
+  | .forInMixed target iterable body =>
+    let operand ← lowerPlacement iterable
+    let pattern ← lowerOperand target
+    let suite ← body.attach.mapM fun ⟨stmt, member⟩ => do
+      have := List.sizeOf_lt_of_mem member
+      have : sizeOf stmt.stmt ≤ sizeOf stmt := by cases stmt; simp
+      lowerBodyStmt stmt.span stmt.stmt
+    return ⟨.forInMixed pattern.expression (operand.1.elim .plain id) (LoweredBody.sequence suite),
+      operand.2 ++ pattern.applications ++ suite.flatMap LoweredBody.applications⟩
 termination_by sizeOf source
 decreasing_by all_goals (simp_all <;> omega)
 
@@ -678,6 +687,20 @@ theorem lowerBodyStmt_forIn (span : Span) (target : TargetPattern) (iterable : C
       return ⟨operand.elim (fun expr => .forInTarget pattern expr code) (fun expr => .forInTargetCompExpr pattern expr code),
         calls ++ suite.flatMap LoweredBody.applications⟩) := by
   rw [lowerBodyStmt.eq_6]
+  rw [List.mapM_subtype (g := fun stmt => lowerBodyStmt stmt.span stmt.stmt) (fun _ _ => rfl),
+    List.unattach_attach]
+
+/-- The mixed loop target uses ordinary receiver and index operands. The
+iterable and the suite retain their recursive expression placement. -/
+theorem lowerBodyStmt_forInMixed (span : Span) (target iterable : CallOperand)
+    (body : List (LocatedStmt FunctionStmt)) :
+    lowerBodyStmt span (.forInMixed target iterable body) = (do
+      let operand ← lowerPlacement iterable
+      let pattern ← lowerOperand target
+      let suite ← body.mapM fun stmt => lowerBodyStmt stmt.span stmt.stmt
+      return ⟨.forInMixed pattern.expression (operand.1.elim .plain id) (LoweredBody.sequence suite),
+        operand.2 ++ pattern.applications ++ suite.flatMap LoweredBody.applications⟩) := by
+  rw [lowerBodyStmt.eq_14]
   rw [List.mapM_subtype (g := fun stmt => lowerBodyStmt stmt.span stmt.stmt) (fun _ _ => rfl),
     List.unattach_attach]
 
