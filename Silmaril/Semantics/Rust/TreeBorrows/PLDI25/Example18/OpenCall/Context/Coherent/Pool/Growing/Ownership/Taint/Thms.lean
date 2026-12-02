@@ -25,6 +25,14 @@ theorem heap_none_of_block_none {s : Sparse.State} {loc : Location}
     (valid : s.Valid) (missing : s.blocks loc.1 = none) : s.heap loc = none :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint.heap_none_of_block_none valid missing
 
+/-- The actual sparse borrow-tree effect of writing a range preserves taint.
+The checked Example 18 store head uses the singleton instance of this effect. -/
+theorem preserve_write_range {s : Sparse.State} {p : Sparse.Place} {old next : Sparse.Tree}
+    (before : s.blocks p.location.1 = some old) (run : ProtectedWrite.write old s.calls p = some next)
+    {tag : Sparse.NumericTag} {loc : Location} (disabled : Disabled s tag loc) :
+    Disabled { s with blocks := replaceBlock s.blocks p.location.1 next } tag loc :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint.preserve_write_range before run disabled
+
 /-- The literal store preserves all outstanding disabled evidence, including
 a pseudo-disabled ancestor on the written byte. -/
 theorem preserve_store {s s' : Sparse.State} {program : OpenCall.Program} {loc watched : Location}
@@ -55,6 +63,44 @@ theorem preserve_free {s s' : Sparse.State} {loc watched : Location} {via tag : 
     (actual : PrefixHead (.free (.place ⟨loc, via, 1⟩)) s (.val [.poison]) s' [])
     (disabled : Disabled s tag watched) : Disabled s' tag watched :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint.preserve_free actual disabled
+
+/-- Actual range-copy reductions preserve the registered disabled evidence. -/
+theorem preserve_copy {s s' : Sparse.State} {e e' : Source.Expr} {spawned : List Source.Expr}
+    (actual : Source.CopyBindHead e s e' s' spawned) {tag : Sparse.NumericTag} {loc : Location}
+    (disabled : Disabled s tag loc) : Disabled s' tag loc :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint.preserve_copy actual disabled
+
+/-- A fresh scalar allocation can reuse an absent block. Its singleton root
+has the old next-tag counter, which exceeds every registered tag. -/
+theorem preserve_alloc {s s' : Sparse.State} {program : OpenCall.Program} {out : Source.Expr}
+    (actual : Entry.Allocation.Head program (.alloc 1) s out s' [])
+    {tag : Sparse.NumericTag} {loc : Location} (disabled : Disabled s tag loc) : Disabled s' tag loc :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint.preserve_alloc actual disabled
+
+/-- A physical mutable function-entry retag preserves the old numeric
+lookup, then performs a successful implicit read through the new child. -/
+theorem preserve_retag {s s' : Sparse.State} {whereAt : Location}
+    {old tag : Sparse.NumericTag} {call : CallId} {loc : Location}
+    (actual : Entry.retag s whereAt old call = some s') (disabled : Disabled s tag loc) :
+    Disabled s' tag loc :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint.preserve_retag actual disabled
+
+/-- Transport taint through the physical end-call fold in the activated
+fragment. Each byte has an empty snapshot or one implicit protected write. -/
+theorem preserve_endCall {s s' : Sparse.State} {call : CallId} {plan : ProtectorEnd.EndPlan}
+    {writer : Block → Int → Option Tag} (cover : plan.Covers s.blocks call)
+    (shape : ∀ b tree, s.blocks b = some tree → ∀ off,
+      ProtectorEnd.ActivatedExit (tree.map (Sparse.Item.project off)) s.calls call (writer b off))
+    (actual : ProtectorEnd.endCall s call plan = some s')
+    {tag : Sparse.NumericTag} {loc : Location} (disabled : Disabled s tag loc) :
+    Disabled s' tag loc :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint.preserve_endCall cover shape actual disabled
+
+/-- Preserve disabled evidence along each admitted physical source transition. -/
+theorem preserve {s s' : Sparse.State} (step : PhysicalStep s s')
+    {tag : Sparse.NumericTag} {loc : Location} (disabled : Disabled s tag loc) :
+    Disabled s' tag loc :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint.preserve step disabled
 
 variable {GF : BundledGFunctors} [Resource GF]
 variable {name : GName} {table : Table} {source next : Sparse.State}
@@ -122,5 +168,11 @@ theorem sound :
     ⊢ Interp (GF := GF) name source ∗ Token name tag loc -∗
       ⌜source.copy ⟨loc, tag, 1⟩ = none⌝ ∗ Interp name source ∗ Token name tag loc :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint.sound
+
+/-- Keep the same source authority and persistent tokens through a physical
+transition of the supported family. The entailment can be framed. -/
+theorem transport (step : PhysicalStep source next) :
+    Interp (GF := GF) name source ⊢ Interp name next :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint.transport step
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint

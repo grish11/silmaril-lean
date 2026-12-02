@@ -55,11 +55,68 @@ The frozen `ispoison` token interpretation and failed-copy candidate proof
 are separate from this checked rejection rule. Literal poison produced by
 a store's continuation does not supply taint evidence.
 
-Transport through longer accesses, creation of new allocations or tags,
-and call-set changes is open in this slice. In particular, the lazy
-protected-cousin case across `EndCall` needs both the access fold and
-removal law. The source field is separate from the full borrow world,
-guarded whole-table correspondence, and adequacy.
+## Transport through physical steps
+
+`PhysicalStep` collects the checked source heads and `transport` restores the
+same Iris authority at the actual successor. Every persistent token keeps its
+original ghost name and key.
+
+- Positive copies use the actual `CopyBindHead.copyPositive` rule for any
+  nonempty signed range. At a covered offset a successful read preserves a
+  genuinely Disabled ancestor. In the lazy case the protected Active cousin
+  forces the read to be local to that cousin. The disabled ancestor stays lazy
+  with a non-interior-mutable permission. Outside the range the proof preserves
+  the old effective permission, including its default. Zero copies and binds
+  leave the state unchanged.
+- The sparse write effect works at any range size. It preserves layout,
+  retains old entries off the range, and applies the actual mapped write law
+  at covered bytes. The exposed Example 18 language store is still one byte.
+- The checked mutable function-entry retag inserts one fresh child and uses
+  the same range-read theorem for its implicit read. The insertion retains
+  every old witness and preserves the first numeric lookup for every issued tag.
+- One-scalar physical allocation uses the old tag counter for its new root.
+  Even if a formerly absent block is reused, an older registered tag is absent
+  in the new singleton tree. This argument needs no address no-reuse invariant.
+- Physical `EndCall` uses the covering snapshot fold and exact filtered call
+  set. The checked exit class has an empty snapshot or a single activated
+  protected write per byte, with the existing `ProtectorEnd.ActivatedExit`
+  local Active and cousin conditions. An ending Active witness forces an
+  implicit write that makes the pseudo-disabled cousin genuinely Disabled.
+  Other points keep their surviving live witnesses. The general exit still
+  needs old-call disabled transport through the arbitrary nonchildren-only
+  access fold and the removal theorem that turns every pseudo-disabled
+  witness owned by the ending call into literal Disabled. In particular the
+  checked class omits initialized Reserved read snapshots and multiple
+  snapshot events at the same byte. Filtering the calls alone cannot prove
+  the removal theorem.
+
+The composed physical client writes 19, discards the write result, allocates
+at block 2, discards the returned place, and retags under the protected
+writer in block 1. The same token for disabled alias 2 survives allocation
+and retag. The client checks that alias 2 still cannot be copied at the
+retag endpoint.
+
+## Assembling the Iris interpretation
+
+1. Initialize persistent program ownership from the actual target and source
+   tables. Use those same tables in installed dispatch and its continuation.
+   [Program ownership](pldi25-example18-program-ownership.md)
+2. Allocate the call authority with the borrow world. Initialize public-call
+   authority against that same call name. At public registration and
+   `EndCall`, reconcile the issued ID and physical call sets with the
+   full-empty public fragment. A strong call payload is consumed by its
+   separate close rule. [Public call ownership](pldi25-example18-public-call-ownership.md)
+3. Initialize one source taint authority. When opening the selected world,
+   evaluate its evidence at the actual source state. Apply the per-step
+   restoration rules before reclosing the world, including through fixed-target
+   source replay. Register new entries only from disabled evidence. Program
+   ownership and the unrelated ghost names can be framed.
+4. Complete the directional borrow/tag/heaplet world and WF preservation for
+   the remaining physical steps. Reestablish the same composite interpretation
+   at the physical source pool and successor slot before using the guarded
+   continuation. The bridge still needs the frozen resource-valued scalar
+   relation, the missing world cases, and guarded whole-table correspondence
+   before full `state_interp` or adequacy can follow.
 
 ## Frozen anchors
 
@@ -76,6 +133,14 @@ Archive `coq_artifact.zip`, SHA-256
 - `tree_borrows/step_laws/steps_unique.v:404–409` and
   `tree_borrows/trees_equal/trees_equal_preserved_by_access_base.v:312–339`
   give the access preservation obligation.
+- `tree_borrows/trees_equal/trees_equal_create_child.v:58–86` and
+  `tree_borrows/step_laws/steps_retag.v:169–176` order fresh child insertion
+  before access. `tree_borrows/step_laws/steps_refl.v:25–78` discharges old
+  taint on a fresh block using the new root and the old tag bound.
+- `tree_borrows/trees_equal/trees_equal_endcall_law_2.v:303–368` handles
+  the old-call fold. `trees_equal_endcall_law.v:1185–1250` uses tree
+  well-formedness, freshness counters, initialization/permission ordering,
+  no active cousins and non-disabled protected parents for call removal.
 - `tree_borrows/step_laws/steps_refl_delete.v:57–79` gives the absent-block
   case after deallocation. `steps_refl_endcall.v:125–131` uses the two-phase
   preservation law for protector exit.

@@ -102,6 +102,17 @@ theorem clear_directional {s t : Sparse.State} {loc : Location} {tag : Sparse.Nu
     (clear : ForeignClear s loc tag) : ForeignClear t loc tag :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.clear_directional related guards sourceControl targetControl clear
 
+/-- The range write preserves a disabled ancestor at every covered offset. -/
+theorem disabled_after_mapped_write_range {calls actualCalls : List CallId} {old next : Sparse.Tree}
+    {via tag witness : Tag} {off : Int} {offsets : List Int}
+    (guards : ∀ item ∈ old, protectorActive actualCalls item.info.protector =
+      protectorActive calls item.info.protector)
+    (run : old.mapM (writeItem actualCalls via offsets) = some next)
+    (covered : off ∈ offsets)
+    (oldDisabled : DisabledInPractice calls (old.map (Sparse.Item.project off)) tag witness) :
+    DisabledInPractice calls (next.map (Sparse.Item.project off)) tag witness :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.disabled_after_mapped_write_range guards run covered oldDisabled
+
 /-- Preserve the same disabled-ancestor witness at the written byte
 through the actual sparse write, under agreement on the old guards. -/
 theorem disabled_after_mapped_write {calls actualCalls : List CallId} {old next : Sparse.Tree}

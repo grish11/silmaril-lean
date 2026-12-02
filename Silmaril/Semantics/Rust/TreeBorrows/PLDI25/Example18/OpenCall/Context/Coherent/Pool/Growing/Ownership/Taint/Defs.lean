@@ -2,11 +2,13 @@ module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.HeapView.Defs
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Aliases.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation.Defs
 
 @[expose] public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint
 
 open Iris Iris.BI
+open Example18
 
 /-- The frozen `disabled_tag` on an issued numeric tag. The block may be
 absent, the tag may be absent from a present block, or an inclusive
@@ -53,5 +55,27 @@ def InterpAt (name : GName) (table : Table) (source : Sparse.State) : IProp GF :
 
 def Interp (name : GName) (source : Sparse.State) : IProp GF :=
   iprop(∃ table : Table, InterpAt name table source)
+
+/-- Source transitions currently covered by the taint interpretation.
+The exit certificate describes the physical snapshot at every byte. -/
+inductive PhysicalStep : Sparse.State → Sparse.State → Prop where
+  | copy {s s' e e' spawned} : Source.CopyBindHead e s e' s' spawned → PhysicalStep s s'
+  | store {s s' program loc via value tail out} :
+      Activation.Step program s
+        (OpenCall.seq (.write (.place ⟨loc, via, 1⟩) (.val [.integer value])) tail) out s' →
+      PhysicalStep s s'
+  | free {s s' loc via} :
+      PrefixHead (.free (.place ⟨loc, via, 1⟩)) s (.val [.poison]) s' [] →
+      PhysicalStep s s'
+  | retag {s s' whereAt old call} :
+      Entry.retag s whereAt old call = some s' → PhysicalStep s s'
+  | alloc {s s' program out} :
+      Entry.Allocation.Head program (.alloc 1) s out s' [] → PhysicalStep s s'
+  | close {s s' call out} {writer : Block → Int → Option Tag} :
+      Example18.Step s (exit call) out s' →
+      (∀ b tree, s.blocks b = some tree → ∀ off, ProtectorEnd.ActivatedExit
+        (tree.map (Sparse.Item.project off)) s.calls call (writer b off)) →
+      PhysicalStep s s'
+
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint
