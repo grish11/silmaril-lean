@@ -6,6 +6,7 @@ import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Aggregate.Copy.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Aggregate.Traits.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.PackedType.Recursive.Traits.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Cell.Copy.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.PointerTraits.Thms
 
 public section
 
@@ -61,6 +62,12 @@ mutual
       unfold packedUninitCell
       exact layout_trait _ _ (fun _ _ _ => .rfl)
     | .function _ _ _ => function_trait _ _
+    | .ownedSend send => own_send _ _ (has_trait_sound send env available)
+    | .ownedSync sync => own_sync _ _ (has_trait_sound sync env available)
+    | .boxSend send => box_send _ (has_trait_sound send env available)
+    | .boxSync sync => box_sync _ (has_trait_sound sync env available)
+    | .uniqueSend send => uniq_send _ _ (has_trait_sound send env available)
+    | .uniqueSync sync => uniq_sync _ _ (has_trait_sound sync env available)
     | .sharedCopy κ ty => shr_copy (env.resolveLft κ) (ty.interp env).ty
     | .sharedSend sync => shr_send _ _ (has_trait_sound sync env available)
     | .sharedSync sync => shr_sync _ _ (has_trait_sound sync env available)
