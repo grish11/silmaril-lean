@@ -314,6 +314,15 @@ def CallOutlives (L : LocalCtx) (E : ExternalCtx) (edges : ExternalCtx) : Prop :
 theorem call_outlives_nil (L : LocalCtx) (E : ExternalCtx) : CallOutlives L E [] :=
   fun _ member => nomatch member
 
+/-- Each requested borrow follows from a lifetime loaned by the caller.
+Its lender is a local, and the target can be an external lifetime. -/
+def CallBorrowLifetimes (L : LocalCtx) (E : ExternalCtx) (targets : List Lft) : Prop :=
+  ∀ κ ∈ targets, ∃ lender ∈ L.map Prod.fst, LifetimeInclusion L E lender κ
+
+theorem call_borrows_from_membership {L : LocalCtx} {E : ExternalCtx} {targets : List Lft}
+    (members : targets ⊆ L.map Prod.fst) : CallBorrowLifetimes L E targets :=
+  fun κ member => ⟨κ, members member, .refl κ⟩
+
 /-- The active local name and the ordered slots of its argument contract. -/
 structure LocalTarget where
   name : String
@@ -567,16 +576,33 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
         (.letIn (.named name) (.recursive .anon (.named calleeRet :: (params.toList.map Binder.named)) fn) next)
         localCont current returnTy external
 
+  /-- Capture-free frozen `type_rec`. Only the function body sees the self
+  slot, and this slot carries the same scheme under every instantiation. -/
+  | letRecFunction {ret returnL returnTy external current localCont n scope T name self calleeRet fn next}
+      (params : Vector String n) (scheme : FunctionScheme n)
+      (fresh : name ∉ scope) (distinct : params.toList.Nodup) (returnFresh : calleeRet ∉ params.toList)
+      (selfFresh : self ∉ calleeRet :: params.toList)
+      (callee : ∀ (selected : scheme.Parameter) (call : Lft),
+        let signature := scheme.instantiate selected
+        Body calleeRet [(call, [])] (self :: calleeRet :: params.toList)
+          ((.var self, .function scheme) :: argumentContext params signature.slots)
+          fn [] [(call, [])] signature.result (signature.external call))
+      (tail : Body ret returnL (name :: scope) ((.var name, .function scheme) :: T) next
+        localCont current returnTy external) :
+      Body ret returnL scope T
+        (.letIn (.named name) (.recursive (.named self) (.named calleeRet :: params.toList.map Binder.named) fn) next)
+        localCont current returnTy external
+
   /-- Frozen letcall installs a unary result continuation and calls the known
   callee. It receives the exact boxed result and residual context after the
-  fresh call lifetime ends. Every borrow in the signature is a caller local. -/
-  | letCall {ret returnL returnTy external current localCont n scope T rest fn out next}
+  fresh call lifetime ends. Each borrow is reached from a caller local. -/
+  | letCallWithInclusion {ret returnL returnTy external current localCont n scope T rest fn out next}
       (scheme : FunctionScheme n) (selected : scheme.Parameter) (args : Vector String n)
       (fresh : out ∉ scope) (labelFresh : "_k" ∉ scope) (distinct : out ≠ "_k") (fnBound : fn ∈ scope)
       (bound : ∀ p ∈ args.toList, p ∈ scope)
       (known : (.var fn, .function scheme) ∈ T)
       (live : ∀ κ ∈ current.map Prod.fst, CallLifetime current κ external)
-      (borrowsLive : (scheme.instantiate selected).borrowLifetimes ⊆ current.map Prod.fst)
+      (borrowsLive : CallBorrowLifetimes current external (scheme.instantiate selected).borrowLifetimes)
       (declared : CallOutlives current external (scheme.instantiate selected).declaredOutlives)
       (take : ExtractInputs T (argumentContext args (scheme.instantiate selected).slots) rest)
       (tail : Body ret returnL (out :: scope) ((.var out, .whole (scheme.instantiate selected).result.contents) :: rest)
@@ -608,6 +634,23 @@ theorem Body.unpackUnique {ret returnL returnTy external current localCont scope
     Body ret returnL scope T (.letIn (.named x) (.read .na1 (.var p)) next)
       localCont current returnTy external :=
   .unpackValue (.unique κ ty) fresh bound take tail
+
+/-- Ordinary calls with borrowed lifetime slots supplied directly by the caller's locals. -/
+theorem Body.letCall {ret returnL returnTy external current localCont n scope T rest fn out next}
+    (scheme : FunctionScheme n) (selected : scheme.Parameter) (args : Vector String n)
+    (fresh : out ∉ scope) (labelFresh : "_k" ∉ scope) (distinct : out ≠ "_k") (fnBound : fn ∈ scope)
+    (bound : ∀ p ∈ args.toList, p ∈ scope)
+    (known : (.var fn, .function scheme) ∈ T)
+    (live : ∀ κ ∈ current.map Prod.fst, CallLifetime current κ external)
+    (borrowsLive : (scheme.instantiate selected).borrowLifetimes ⊆ current.map Prod.fst)
+    (declared : CallOutlives current external (scheme.instantiate selected).declaredOutlives)
+    (take : ExtractInputs T (argumentContext args (scheme.instantiate selected).slots) rest)
+    (tail : Body ret returnL (out :: scope) ((.var out, .whole (scheme.instantiate selected).result.contents) :: rest)
+      next localCont current returnTy external) :
+    Body ret returnL scope T (Typing.letCall (.var fn) (args.toList.map Expr.var) (.named out) next)
+      localCont current returnTy external :=
+  .letCallWithInclusion scheme selected args fresh labelFresh distinct fnBound bound known live
+    (call_borrows_from_membership borrowsLive) declared take tail
 
 /-- A closed main is derivable at each call lifetime supplied by the frozen function type. -/
 abbrev MainDerivation (ret : String) (e : Expr) : Prop :=

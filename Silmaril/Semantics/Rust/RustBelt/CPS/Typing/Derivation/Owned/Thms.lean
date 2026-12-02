@@ -217,6 +217,16 @@ theorem call_external_sat {n : Nat} (signature : FunctionSignature n) (E : Exter
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.call_external_sat signature E L
     available borrowsLive declared fresh
 
+/-- The fresh call lifetime can reach an external borrow through a caller
+local and a syntactic inclusion. Its generated edge uses that composition. -/
+theorem call_external_sat_with_inclusion {n : Nat} (signature : FunctionSignature n) (E : ExternalCtx) (L : LocalCtx)
+    {required : ExternalCtx} (available : required ⊆ E)
+    (borrowsLive : CallBorrowLifetimes L required signature.borrowLifetimes)
+    (declared : CallOutlives L required signature.declaredOutlives) (fresh : Lft) :
+    Packed.ExternalCtxSat (GF := GF) (callExternal E (L.map Prod.fst) fresh) L (signature.external fresh) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.call_external_sat_with_inclusion signature E L
+    available borrowsLive declared fresh
+
 /-- Interpret a body under its ordered lexical continuation context. -/
 theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy required} (derivation : Body ret returnL scope T e localCont L returnTy required)
     (E : ExternalCtx) (C : ContCtx GF) (env : Environment) (names : env.names.Perm scope)
