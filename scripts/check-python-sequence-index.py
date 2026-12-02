@@ -72,8 +72,11 @@ private def verifyIndex (source : Source.Module) (error : Option RuntimeError) (
     let initial := State.ready (Seeded.callbackSession space .empty) compiled.instructions
     let (_, .finished reached completion) := runPrefix compiled.table 512 initial | return false
     let seeded := Seeded.run space compiled
-    let expectedCompletion := error.elim (.ok ()) (fun cause => .error (.raised (.runtime cause)))
-    return completion == error.elim .normal .raised && seeded.completion == expectedCompletion &&
+    let expectedCompletion := error.elim (.ok ()) (fun cause => .error (.ofCall (Seeded.callbackError space cause)))
+    let ordinaryCompletion := match error with
+      | some .assertionError => Completion.assertionError
+      | other => other.elim .normal .raised
+    return completion == ordinaryCompletion && seeded.completion == expectedCompletion &&
       countProjected compiled.table rows 512 initial == some invocations &&
       heapView reached.heap == heapView seeded.heap &&
       (!exactHeap || heapView reached.heap == cells.map some) &&

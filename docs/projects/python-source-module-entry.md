@@ -376,14 +376,24 @@ flat list item using the shared signed index rule. Failure retains the
 prior heap and does not perform the failed write. Ordinary and Finite use
 the same preparation and heap update.
 
-Unchanged `test_list_assign.py` completes in all fixed profiles and
-`simple-append.py` completes in both fixed legacy placements.
-`testlists9.py` completes with an explicit stock `TypeError` binding.
-The first unadmitted source sites in `testlists10.py` and `testlists11.py`
-are respectively nested list append on line 4 and a protected indexed
-store in the try statement beginning on line 6. The latter also has a
-nested handler. The checked profile covers flat contents and direct
-named method calls. Run the differential with
+Unchanged `test_list_assign.py` and `testlists10.py` complete in all
+fixed profiles, and `simple-append.py` and `simple-extend.py` complete in
+both fixed legacy placements. `testlists9.py` completes with an explicit stock `TypeError`
+binding. The first unadmitted source site in `testlists11.py` remains the
+indexed store on line 7 in the try beginning on line 6. Its nested
+handler is also outside this profile.
+
+A direct named list append can retain a witnessed flat child list.
+A child display allocates once at its source position, and indexing the
+parent returns the saved child reference. Rebinding a name leaves the
+parent and existing aliases linked to the original child. The checked
+list comparison uses identity or the live flat contents of reached
+children. It checks lengths and stops at the first unequal element.
+Comparisons of distinct deeper children and cyclic appends are outside
+the profile. Ordered display preparation and the ordinary/Finite
+projection retain any earlier child allocations and writes on failure.
+
+Run the differential with
 `python3.13 -I scripts/check-python-module-lists.py --upstream /path/to/pinned/rigorous`.
 
 A single indexed module assignment prepares the right-hand expression,

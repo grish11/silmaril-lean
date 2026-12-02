@@ -492,10 +492,17 @@ inductive DictionaryInput where
   | global (name : Name)
   | display (entries : List Core.Module.Dictionary.Entry)
 
-/-- A module argument can contain one named call with flat value operands. -/
+def listDisplayItem? :
+    Core.Module.Dictionary.UpdateItem Core.Closure.GlobalTupleItem →
+      Option (Core.Closure.ListDisplayItem Core.Closure.GlobalTupleItem)
+  | .element item => some (.item item)
+  | .sequence .list items => some (.child items)
+  | .sequence .tuple _ => none
+
 inductive SequenceReceiver (scope : Scope) where
   | global (name : Name) (reference : GlobalReference scope name)
   | list (items : List Core.Closure.GlobalTupleItem)
+  | nestedList (items : List (Core.Closure.ListDisplayItem Core.Closure.GlobalTupleItem))
   | tuple (items : List Core.Closure.GlobalTupleItem)
 
 inductive SequenceReceiverTranslation (scope : Scope) : Source.Expr → SequenceReceiver scope → Prop where
@@ -503,6 +510,9 @@ inductive SequenceReceiverTranslation (scope : Scope) : Source.Expr → Sequence
       SequenceReceiverTranslation scope (.name name) (.global name reference)
   | list {elements items} (checked : FlatTupleItems scope elements items) :
       SequenceReceiverTranslation scope (.list_ elements) (.list items)
+  | nestedList {elements encoded items} (checked : UpdateItemsTranslation scope elements encoded)
+      (listItems : encoded.mapM listDisplayItem? = some items) :
+      SequenceReceiverTranslation scope (.list_ elements) (.nestedList items)
   | tuple {elements items} (checked : FlatTupleItems scope elements items) :
       SequenceReceiverTranslation scope (.tuple elements) (.tuple items)
 
@@ -512,8 +522,14 @@ def lowerSequenceReceiver (scope : Scope) : (source : Source.Expr) →
     let some reference := globalReference? scope name | throw (.unresolvedGlobal name)
     return ⟨.global name reference, .global reference⟩
   | .list_ elements => do
-    let items ← lowerFlatTupleItems scope elements
-    return ⟨.list items.val, .list items.property⟩
+    if elements.any isSequenceDisplay then
+      let encoded ← lowerUpdateItems scope elements
+      match checked : encoded.val.mapM listDisplayItem? with
+      | some items => return ⟨.nestedList items, .nestedList encoded.property checked⟩
+      | none => throw (.scalar .expressionProfile)
+    else
+      let items ← lowerFlatTupleItems scope elements
+      return ⟨.list items.val, .list items.property⟩
   | .tuple elements => do
     let items ← lowerFlatTupleItems scope elements
     return ⟨.tuple items.val, .tuple items.property⟩
@@ -571,16 +587,36 @@ def isListDisplay : Source.Expr → Bool
   | .list_ _ => true
   | _ => false
 
+inductive ListCallInput (scope : Scope) where
+  | value (operand : CallValue scope)
+  | display (operand : SequenceReceiver scope)
+
+inductive ListCallInputTranslation (scope : Scope) : Source.Expr → ListCallInput scope → Prop where
+  | value {source operand} (checked : CallValueTranslation scope source operand) :
+      ListCallInputTranslation scope source (.value operand)
+  | display {elements operand} (checked : SequenceReceiverTranslation scope (.list_ elements) operand) :
+      ListCallInputTranslation scope (.list_ elements) (.display operand)
+
+def lowerListCallInput (scope : Scope) : (source : Source.Expr) →
+    Except Error {input // ListCallInputTranslation scope source input}
+  | .list_ elements => do
+    let operand ← lowerSequenceReceiver scope (.list_ elements)
+    return ⟨.display operand.val, .display operand.property⟩
+  | source => do
+    let operand ← lowerCallValue scope source
+    return ⟨.value operand.val, .value operand.property⟩
+
 inductive FlatListAction (scope : Scope) where
-  | bind (name : Name) (reference : GlobalReference scope name) (items : List Core.Closure.GlobalTupleItem)
+  | bind (name : Name) (reference : GlobalReference scope name) (display : SequenceReceiver scope)
   | equal (left right : SequenceReceiver scope)
   | call (destination : Destination scope) (method : FlatListMethod) (receiver : Name)
-      (reference : GlobalReference scope receiver) (argument : CallValue scope)
+      (reference : GlobalReference scope receiver) (argument : ListCallInput scope)
 
 inductive FlatListTranslation (scope : Scope) : Source.Stmt → FlatListAction scope → Prop where
-  | bind {statement name source reference items}
-      (binding : Binding statement name (.list_ source)) (checked : FlatTupleItems scope source items) :
-      FlatListTranslation scope statement (.bind name reference items)
+  | bind {statement name source reference display}
+      (binding : Binding statement name (.list_ source))
+      (checked : SequenceReceiverTranslation scope (.list_ source) display) :
+      FlatListTranslation scope statement (.bind name reference display)
   | equal {left right lhs rhs}
       (first : SequenceReceiverTranslation scope left lhs) (second : SequenceReceiverTranslation scope right rhs)
       (display : (isListDisplay left || isListDisplay right) = true) :
@@ -588,15 +624,15 @@ inductive FlatListTranslation (scope : Scope) : Source.Stmt → FlatListAction s
   | call {statement target receiver field input destination method reference argument}
       (site : CallTargetSite statement target (.attribute (.name receiver) field) [(.positional, input)])
       (placed : destination.placement = target) (stock : flatListMethod? field = some method)
-      (checked : CallValueTranslation scope input argument) :
+      (checked : ListCallInputTranslation scope input argument) :
       FlatListTranslation scope statement (.call destination method receiver reference argument)
 
 def flatListAction? (scope : Scope) (instances : List Name) (statement : Source.Stmt) :
     Option {action // FlatListTranslation scope statement action} := do
   if let some ⟨(name, .list_ elements), binding⟩ := binding? statement then
     let reference ← globalReference? scope name
-    let items ← (lowerFlatTupleItems scope elements).toOption
-    return ⟨.bind name reference items.val, .bind binding items.property⟩
+    let display ← (lowerSequenceReceiver scope (.list_ elements)).toOption
+    return ⟨.bind name reference display.val, .bind binding display.property⟩
   else
     match form : statement with
     | .assert_ (.comparison left [(.eq, right)]) none =>
@@ -614,7 +650,7 @@ def flatListAction? (scope : Scope) (instances : List Name) (statement : Source.
       guard (!instances.contains receiver)
       let reference ← globalReference? scope receiver
       let destination ← (lowerDestination scope target).toOption
-      let argument ← (lowerCallValue scope input).toOption
+      let argument ← (lowerListCallInput scope input).toOption
       match stock : flatListMethod? field with
       | some method => return ⟨.call destination.val method receiver reference argument.val,
           .call site destination.property stock argument.property⟩

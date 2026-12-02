@@ -70,6 +70,7 @@ inductive Operand (layout : Layout) where
   | binaryInt (op : IntegerOp) (left right : Operand layout)
   | tuple (items : List (TupleItem layout))
   | argumentTuple (items : List (TupleItem layout))
+  | nestedListDisplay (items : List (ListDisplayItem (TupleItem layout)))
   | flatListEqual (left right : Operand layout)
   | flatListCall (method : FlatListMethod) (receiver argument : Operand layout)
   | flatListDisplay (items : List (TupleItem layout))
@@ -244,7 +245,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       match field.select definition with
       | some names => .ok names
       | none => .error (field.unavailable fn.code definition)
-  | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .tupleObject _
+  | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .tupleObject _
   | .tupleIterator _ | .tupleIteratorData _ => .error .nonFunction
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
   | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
@@ -524,7 +525,7 @@ def prepareSetDisplayAtom (heap : Heap) (value : Value) : Except Failure Core.Mo
   | none =>
     let unhashable : Option String := match value with
       | .dictionary object => (heap.dictionaryEntries? object).map fun _ => "dict"
-      | .flatList object => (heap.flatListContents? object).map fun _ => "list"
+      | .flatList object => (heap.listMembers? object).map fun _ => "list"
       | .stockSet identity => (heap.stockSetMembers? identity).map fun _ => "set"
       | .dictionaryView identity =>
         (heap.dictionaryView? identity).bind fun (kind, _) =>
@@ -807,50 +808,87 @@ def checkedSequenceIndex (kind : String) (index : Value) : Except Failure Int :=
   return position
 
 def readSequenceIndex (heap : Heap) (receiver index : Value) : Except Failure Value := do
-  let some (kind, values) := (match receiver with
-    | .flatList object => (heap.flatListContents? object).map ("list", ·)
-    | _ => (heap.flatTupleContents? receiver).map ("tuple", ·)) | throw .unsupportedPreparedCall
+  let input : Option (String × List ListMember) := match receiver with
+    | .flatList object => (heap.listMembers? object).map ("list", ·)
+    | _ => (heap.flatTupleContents? receiver).map fun items => ("tuple", items.map ListMember.atom)
+  let some (kind, values) := input | throw .unsupportedPreparedCall
   let position ← checkedSequenceIndex kind index
   let some value := Core.Module.sequenceItem? values position
     | throw (sequenceIndexError s!"{kind} index out of range")
-  return Value.ofTupleElement value
+  return value.value
 
 def prepareItemStore (heap : Heap) (receiver key source : Value) : Except Failure Class.HeapUpdate :=
   match receiver with
   | .flatList object => do
-    let some contents := heap.flatListContents? object | throw .unsupportedPreparedCall
+    let some contents := heap.listMembers? object | throw .unsupportedPreparedCall
     let position ← checkedSequenceIndex "list" key
     let some offset := Core.Module.sequenceOffset? contents.length position
       | throw (sequenceIndexError "list assignment index out of range")
     let some item := source.tupleElement? | throw .unsupportedPreparedCall
-    return ⟨⟨object.address⟩, .flatListData object (contents.set offset item), none⟩
+    return ⟨⟨object.address⟩, listData object (contents.set offset (.atom item)), none⟩
   | _ => (Class.storeItem heap receiver key source).map Class.DictionaryUpdate.heapUpdate
 
 def compareListValues (heap : Heap) (left right : Value) : Except Failure Value :=
   match left, right with
-  | .flatList first, .flatList second => (heap.flatListEqual first second).map .bool
+  | .flatList first, .flatList second => (heap.listEqual first second).map .bool
   | _, _ => .error .unsupportedEqualityOperands
 
 def checkFlatListReceiver (heap : Heap) : Value → Except Failure FlatList
   | .flatList object =>
-    if (heap.flatListContents? object).isSome then .ok object else .error .unsupportedPreparedCall
+    if (heap.listMembers? object).isSome then .ok object else .error .unsupportedPreparedCall
   | _ => .error .unsupportedPreparedCall
+
+def prepareListMember (heap : Heap) : Value → Except Failure ListMember
+  | .flatList child =>
+    if (heap.flatListContents? child).isSome then .ok (.list child) else .error .unsupportedPreparedCall
+  | value =>
+    (value.tupleElement?).elim (.error .unsupportedPreparedCall) (fun item => .ok (.atom item))
 
 def prepareFlatListCall (heap : Heap) (method : FlatListMethod) (object : FlatList) (argument : Value) :
     Except Failure Class.HeapUpdate := do
-  let some contents := heap.flatListContents? object | throw .unsupportedPreparedCall
+  let some contents := heap.listMembers? object | throw .unsupportedPreparedCall
   let more ← match method with
-    | .append => match argument.tupleElement? with
-      | some item => pure [item]
-      | none => throw .unsupportedPreparedCall
-    | .extend => match argument with
-      | .flatList other =>
-        (heap.flatListContents? other).elim (.error .unsupportedPreparedCall) .ok
-      | .int _ | .bool _ | .none | .float64 _ =>
-        let some name := Class.valueTypeName heap argument | throw .unsupportedPreparedCall
-        throw (.defined (Class.typeError s!"'{name}' object is not iterable"))
-      | _ => (heap.flatTupleContents? argument).elim (.error .unsupportedPreparedCall) .ok
-  return ⟨⟨object.address⟩, .flatListData object (contents ++ more), none⟩
+    | .append => do
+      let item ← prepareListMember heap argument
+      match item with
+      | .list child =>
+        if child.address = object.address then throw .unsupportedPreparedCall else pure [item]
+      | .atom _ => pure [item]
+    | .extend =>
+      let atoms : Except Failure (List Core.Module.TupleDispatch.Element) := match argument with
+        | .flatList other =>
+          (heap.flatListContents? other).elim (.error .unsupportedPreparedCall) .ok
+        | .int _ | .bool _ | .none | .float64 _ => do
+          let some name := Class.valueTypeName heap argument | throw .unsupportedPreparedCall
+          throw (.defined (Class.typeError s!"'{name}' object is not iterable"))
+        | _ => (heap.flatTupleContents? argument).elim (.error .unsupportedPreparedCall) .ok
+      atoms.map (List.map ListMember.atom)
+  return ⟨⟨object.address⟩, listData object (contents ++ more), none⟩
+
+def allocateListMembers {H : Type} (ops : Preparation H) (heap : H) (members : List ListMember) :
+    EStateM.Result Failure H Value :=
+  match members.mapM ListMember.atom? with
+  | some atoms => allocateFlatList ops heap atoms
+  | none =>
+    let origin : FlatList := ⟨(ops.project heap).next, []⟩
+    .ok (.flatList origin) (ops.allocate heap (.nestedListData origin members))
+
+def applyListDisplay {H : Type} (ops : Preparation H) (heap : H) (values : List Value) :
+    EStateM.Result Failure H Value :=
+  match values.mapM (prepareListMember (ops.project heap)) with
+  | .ok members => allocateListMembers ops heap members
+  | .error failure => .error failure heap
+
+def evalListDisplayItemWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
+    (frame : Frame layout) : ListDisplayItem (TupleItem layout) → EStateM Failure H Value
+  | .item item => readHeap ops (fun heap => TupleItem.evalIn globals heap frame item)
+  | .child items => fun heap => applyFlatList ops heap (evalTupleContentsIn globals (ops.project heap) frame items)
+
+def evalNestedListDisplayWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout)
+    (items : List (ListDisplayItem (TupleItem layout))) : EStateM Failure H Value := fun heap =>
+  match prepareArguments (evalListDisplayItemWith ops globals frame) items heap with
+  | .error failure reached => .error failure reached
+  | .ok values reached => applyListDisplay ops reached values
 
 def commitFlatListCall {H : Type} (ops : Preparation H) (heap : H) (method : FlatListMethod)
     (object : FlatList) (argument : Value) : EStateM.Result Failure H Value :=
@@ -915,6 +953,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     first.compareScalar second
   | .tuple items => readHeap ops (evalTupleIn globals · frame items)
   | .argumentTuple items => readHeap ops (evalArgumentTupleIn globals · frame items)
+  | .nestedListDisplay items => evalNestedListDisplayWith ops globals frame items
   | .flatListEqual left right => do
     let lhs ← left.evalWith ops globals frame
     let rhs ← right.evalWith ops globals frame
@@ -1323,6 +1362,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | setDisplay (heap : Heap) (items : List (Core.Module.Dictionary.UpdateItem (TupleItem layout))) :
       EvaluatesIn globals frame heap (.setDisplay items)
         (applyStockSet .ordinary heap (evalSetDisplayIn globals heap frame items))
+  | nestedListDisplay (heap : Heap) (items : List (ListDisplayItem (TupleItem layout))) :
+      EvaluatesIn globals frame heap (.nestedListDisplay items)
+        (evalNestedListDisplayWith .ordinary globals frame items heap)
   | flatListEqual (heap : Heap) (left right : Operand layout) :
       EvaluatesIn globals frame heap (.flatListEqual left right)
         ((do
@@ -1401,6 +1443,8 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
       Rejects table arguments heap (.flatList object) (.call (.defined .notCallable))
   | nonCallableFlatListData (object : FlatList) (contents : List Core.Module.TupleDispatch.Element) :
       Rejects table arguments heap (.flatListData object contents) (.call (.defined .notCallable))
+  | nonCallableNestedListData (object : FlatList) (contents : List ListMember) :
+      Rejects table arguments heap (.nestedListData object contents) (.call (.defined .notCallable))
   | nonCallableUpdateSequence (value : Core.Module.Dictionary.UpdateSequence Core.Module.Dictionary.Atom) :
       Rejects table arguments heap (.updateSequence value) (.call (.defined .notCallable))
   | nonCallableExceptionTuple (classes : List ExceptionClass) :

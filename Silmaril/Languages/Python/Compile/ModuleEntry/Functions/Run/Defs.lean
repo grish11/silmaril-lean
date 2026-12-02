@@ -74,11 +74,13 @@ inductive Argument where
 inductive SequenceInput where
   | global (name : String)
   | list (items : List Core.Closure.GlobalTupleItem)
+  | nestedList (items : List (Core.Closure.ListDisplayItem Core.Closure.GlobalTupleItem))
   | tuple (items : List Core.Closure.GlobalTupleItem)
 
 def SequenceInput.lower {layout : Layout} : SequenceInput → Core.Closure.Executor.Operand layout
   | .global name => .readGlobal name
   | .list items => .flatListDisplay (items.map Core.Closure.GlobalTupleItem.lower)
+  | .nestedList items => .nestedListDisplay (items.map (Core.Closure.ListDisplayItem.map Core.Closure.GlobalTupleItem.lower))
   | .tuple items => .tuple (items.map Core.Closure.GlobalTupleItem.lower)
 
 abbrev ModuleOperand := Core.Closure.Executor.Operand ⟨0, 0, 0⟩
@@ -222,6 +224,7 @@ def lowerCallAssertion {scope : Scope}
 def lowerSequenceInput {scope : Scope} : SequenceReceiver scope → SequenceInput
   | .global name _ => .global name
   | .list items => .list items
+  | .nestedList items => .nestedList items
   | .tuple items => .tuple items
 
 def listOperand? {scope : Scope} : CallValue scope → Option Core.Module.Functions.Operand
@@ -232,11 +235,13 @@ def lowerSequenceIndex {scope : Scope} (read : SequenceRead scope) : Option Sequ
   return ⟨lowerSequenceInput read.receiver, ← listOperand? read.index⟩
 
 def lowerFlatListAction {scope : Scope} : FlatListAction scope → Option ModuleEvaluation
-  | .bind name _ items => some ⟨.bindGlobal name, (SequenceInput.list items).lower⟩
+  | .bind name _ display => some ⟨.bindGlobal name, (lowerSequenceInput display).lower⟩
   | .equal left right => some ⟨.assert, .flatListEqual (lowerSequenceInput left).lower (lowerSequenceInput right).lower⟩
   | .call target method receiver _ argument => do
-    let operand ← listOperand? argument
-    return ⟨destination target, .flatListCall method (.readGlobal receiver) operand.lower⟩
+    let operand ← match argument with
+      | .value value => (listOperand? value).map Core.Module.Functions.Operand.lower
+      | .display display => some (lowerSequenceInput display).lower
+    return ⟨destination target, .flatListCall method (.readGlobal receiver) operand⟩
 
 def lowerTryStep {scope : Scope} : ExceptionalTry.CallStep scope → Except CompileError (TryStep scope)
   | .plain step => .ok (.plain step)
@@ -433,7 +438,7 @@ def tupleBinding (session : Session) : Option Core.Module.TupleDispatch.TypeBind
     | .none => .noneValue
     | .int _ | .bool _ | .float64 _ | .text _ | .tuple _ | .tupleObject _
     | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObject _ => .nonCallable
-    | .linkedInstance _ | .tupleIterator _ | .tupleIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ => .nonCallable
+    | .linkedInstance _ | .tupleIterator _ | .tupleIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ => .nonCallable
     | .exceptionClass _ | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .outsideProfile
 
 def tupleLookup (session : Session) : TupleChain.Lookup :=
