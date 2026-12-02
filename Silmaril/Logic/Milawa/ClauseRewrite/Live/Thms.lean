@@ -21,7 +21,7 @@ theorem urewrite_zero (ctrl : Control) (term : Term) (iffp : Bool) :
   rfl
 
 /-- A reached quoted-natural addition produces the exact GROUND trace
-below the 30-bit bound and an ordinary miss at or above the bound. -/
+below the 30-bit bound and a hard error at or above the bound. -/
 theorem tryGround_quoted_add {ctrl : Control} (box : Level8.Hypbox) (a b : Nat) (iffp : Bool)
     (depth : 0 < ctrl.world.depth) (enabled : ctrl.world.noexec.contains "+" = false)
     (spine : definitionSpine ctrl.world ctrl.ctx = true)
@@ -29,9 +29,9 @@ theorem tryGround_quoted_add {ctrl : Control} (box : Level8.Hypbox) (a b : Nat) 
     (arity : ctrl.ctx.hasArity "+" 2 = true) :
     let term := Level8.binary "+" (.quote (.nat a)) (.quote (.nat b))
     tryGround ctrl box term iffp =
-      some (if a + b < 1073741824 then
-        some (.ground ⟨box, term, Level8.Ground.resultTerm iffp (.nat (a + b)), iffp⟩ ctrl.world.depth)
-        else none) :=
+      if a + b < 1073741824 then
+        some (some (.ground ⟨box, term, Level8.Ground.resultTerm iffp (.nat (a + b)), iffp⟩ ctrl.world.depth))
+      else none :=
   Proofs.tryGround_quoted_add box a b iffp depth enabled spine defs arity
 
 theorem finishBackchain_forced (box : Level8.Hypbox) (goal : Term) (clearBlock : Bool)

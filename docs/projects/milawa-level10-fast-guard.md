@@ -88,17 +88,18 @@ traces that would have to be transported to the typed per-step checks.
   rule/substitution decision, limited bit and cache image.
   [Typed syntax path](milawa-live-rewrite.md#rule-syntax-restrictions) ·
   [Restriction recurrence][restrictions] · [Syntax evaluator][syntax]
-- Ground addition at or above 2³⁰ is a boundary even with representable
-  naturals. The pinned runtime signals a hard error and its logical
-  definition returns the sum. Lean's base evaluator returns `none`,
-  so the live rewriter can proceed with an unchanged or rule-rewritten
-  term. `tryGround_quoted_add` proves the exact direct quoted-natural
-  case on each side of the bound, including its IFF result. A singleton
-  FAST fixture accepts the unchanged overflow residual and accepts a
-  closed plan one below the bound. Extending source correspondence
-  requires distinguishing reached hard errors from ordinary misses in
-  the ground evaluator, including nested evaluations.
-  [Numeric primitive][primitive]
+- Ordinary GROUND distinguishes a reached addition hard error at or
+  above 2³⁰ from a miss. The scoped live adapter preserves successful
+  checked evaluation. On a miss it visits eager operands left to right
+  before operator dispatch, including the tail after an ordinary miss.
+  It visits only the selected IF arm and follows the first live
+  definition and substituted lambda bodies at decremented depth.
+  `GroundRuntime.attempt_join` recovers the landed evaluator's optional
+  value. `tryGround_quoted_add` gives the exact trace below the bound
+  and the hard error at or above it. The mixed fixture rejects the
+  formerly accepted unchanged FAST residual, checks both live levels at
+  a nested overflow, and checks witnesses when an overflow arm is
+  unreachable. [Numeric primitive][primitive] · [Generic evaluator][ground]
 - The common decoded domain needs matching ground evaluation, symbol
   and term order, table lookup and assumption state. The current
   ground evaluator constructs checked witnesses on the typed

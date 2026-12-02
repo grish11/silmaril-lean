@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Logic.Milawa.ClauseRewrite.Live.Defs
+import Silmaril.Logic.Milawa.ClauseRewrite.Live.GroundRuntime.Thms
 
 public section
 
@@ -56,9 +57,9 @@ theorem tryGround_quoted_add {ctrl : Control} (box : Level8.Hypbox) (a b : Nat) 
     (arity : ctrl.ctx.hasArity "+" 2 = true) :
     let term := binary "+" (.quote (.nat a)) (.quote (.nat b))
     tryGround ctrl box term iffp =
-      some (if a + b < 1073741824 then
-        some (.ground ⟨box, term, resultTerm iffp (.nat (a + b)), iffp⟩ ctrl.world.depth)
-        else none) := by
+      if a + b < 1073741824 then
+        some (some (.ground ⟨box, term, resultTerm iffp (.nat (a + b)), iffp⟩ ctrl.world.depth))
+      else none := by
   let term := binary "+" (.quote (.nat a)) (.quote (.nat b))
   have nonzero : (ctrl.world.depth == 0) = false :=
     Bool.eq_false_iff.mpr (fun zero => Nat.ne_of_gt depth (beq_iff_eq.mp zero))
@@ -75,10 +76,39 @@ theorem tryGround_quoted_add {ctrl : Control} (box : Level8.Hypbox) (a b : Nat) 
         ctrl.ctx.hasArity (fun _ => false) = true := ground
   simp only [term, binary, nonzero, noexec, enabled, Bool.or_self, Bool.false_eq_true, ↓reduceIte,
     spine, defs, groundCall, Bool.and_self]
-  change some ((eval ctrl.ctx ctrl.world.depth term).bind _) = _
-  rw [evalEq]
-  split
-  · cases iffp <;> simp [resultTerm, Object.nil]
-  · rfl
+  change (do
+    let value ← GroundRuntime.attempt ctrl.ctx ctrl.world.depth term
+    pure (value.bind _)) = _
+  have runMap : (Evaluation.run ctrl.ctx ctrl.world.depth term).map Sigma.fst =
+      if a + b < 1073741824 then some (.nat (a + b)) else none := by
+    simpa only [eval, evaluate, defs, ground, Bool.and_self, ↓reduceIte] using evalEq
+  have quoteRun (n : Nat) :
+      GroundRuntime.attempt ctrl.ctx ctrl.world.depth (.quote (.nat n)) = some (some (.nat n)) := by
+    rw [GroundRuntime.attempt.eq_def, ← Nat.succ_pred_eq_of_pos depth, Evaluation.run.eq_def]
+  by_cases bound : a + b < 1073741824
+  · rw [ite_eq_left bound] at runMap ⊢
+    cases run : Evaluation.run ctrl.ctx ctrl.world.depth term with
+    | none => simp [run] at runMap
+    | some result =>
+      obtain ⟨value, evaluation⟩ := result
+      have valueEq : value = .nat (a + b) := by simpa [run] using runMap
+      subst value
+      rw [GroundRuntime.attempt_of_run run]
+      cases iffp <;> simp [resultTerm, Object.nil]
+  · rw [ite_eq_right bound] at runMap ⊢
+    have run : Evaluation.run ctrl.ctx ctrl.world.depth term = none := by
+      cases found : Evaluation.run ctrl.ctx ctrl.world.depth term <;> simp_all
+    have argsRun : GroundRuntime.attemptArgs ctrl.ctx ctrl.world.depth
+        (.cons (.quote (.nat a)) (.cons (.quote (.nat b)) .nil)) =
+          some (some [.nat a, .nat b]) := by
+      simp only [GroundRuntime.attemptArgs.eq_def, quoteRun]
+      rfl
+    have lookupPlus : initialArities.lookup "+" = some 2 := by decide
+    have hard : GroundRuntime.attempt ctrl.ctx ctrl.world.depth term = none := by
+      rw [GroundRuntime.attempt.eq_def, run]
+      simp [term, binary, Nat.ne_of_gt depth, argsRun, lookupPlus, GroundRuntime.addOverflows,
+        Object.natFix, Nat.le_of_not_gt bound]
+    rw [hard]
+    rfl
 
 end Silmaril.Milawa.ClauseRewrite.Live.Proofs

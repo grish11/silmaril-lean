@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Logic.Milawa.ClauseRewrite.Live.GroundRuntime.Defs
 public import Silmaril.Logic.Milawa.ClauseRewrite.Live.Ancestors.Defs
 public import Silmaril.Logic.Milawa.ClauseRewrite.Live.Assumptions.Defs
 public import Silmaril.Logic.Milawa.ClauseRewrite.Live.Search.Defs
@@ -56,8 +57,8 @@ def noexec (ctrl : Control) : Term → Bool
   | .call name _ => ctrl.world.noexec.contains name
   | _ => false
 
-/-- The outer option reports unsupported input. A defined attempt returning
-NIL is different from a ground evaluation whose result is quoted NIL. -/
+/-- The outer failure rejects an unsupported environment or a reached hard
+error. An ordinary miss leaves the rewriter free to try its next branch. -/
 def tryGround (ctrl : Control) (box : Level8.Hypbox) (term : Term) (iffp : Bool) :
     Option (Option Trace) := do
   if ctrl.world.depth == 0 || noexec ctrl term then return none
@@ -66,7 +67,7 @@ def tryGround (ctrl : Control) (box : Level8.Hypbox) (term : Term) (iffp : Bool)
     | _ =>
       if definitionSpine ctrl.world ctrl.ctx && Level8.Ground.definitionsGuard ctrl.ctx &&
           term.wellFormed ctrl.ctx.hasArity (fun _ => false) then
-        some (Level8.Ground.eval ctrl.ctx ctrl.world.depth term)
+        GroundRuntime.attempt ctrl.ctx ctrl.world.depth term
       else none
   return value.bind fun value =>
     let rhs := Level8.Ground.resultTerm iffp value

@@ -193,7 +193,11 @@ transports the selected world's shape, arity and axiom-membership checks
 to the Level 8 evaluator. Ground evaluation preserves `depth`, first
 lookup and `noexec`. The live nonquoted evaluator requires this spine
 correspondence, so a world with a different definition table cannot
-silently use the ambient one.
+silently use the ambient one. Ordinary GROUND in the live Levels 9–10
+producers distinguishes an arithmetic hard error from a miss, so neither
+producer can fall through to another rewrite after a reached overflow.
+The landed Level 8 trace checker continues to use its existing logical
+evaluator.
 [Ground trace construction][ground] · [Generic evaluator][evaluator]
 
 ## Remaining source recurrences
