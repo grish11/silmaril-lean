@@ -93,6 +93,8 @@ are fixed by this signature before the function's fresh call lifetime is bound. 
 structure FunctionSignature (n : Nat) (α : Type := Lft) where
   args : Vector (FunctionArgument α) n
   result : FunctionArgument α
+  /-- In each pair, the second lifetime outlives the first. -/
+  declaredOutlives : List (α × α) := []
 
 def FunctionSignature.borrowLifetimes {n : Nat} {α : Type} (signature : FunctionSignature n α) : List α :=
   signature.args.toList.filterMap FunctionArgument.lifetime ++ signature.result.lifetime.toList
@@ -112,10 +114,10 @@ theorem FunctionSignature.call_local_result_rejected {n : Nat} {signature : Func
   fun borrowsLive => fresh (signature.result_lifetime_mem result borrowsLive)
 
 /-- The [`FP_wf`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L13-16)
-constraints for the supported types. Each [unique input or result](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/uniq_bor.v#L45-46)
+constraints for the supported types. The declared outlives edges form the initial external context. Each [unique input or result](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/uniq_bor.v#L45-46)
 contributes an edge from the fresh call lifetime. -/
 def FunctionSignature.external {n : Nat} (signature : FunctionSignature n) (call : Lft) : ExternalCtx :=
-  signature.borrowLifetimes.map fun κ => (call, κ)
+  signature.declaredOutlives ++ signature.borrowLifetimes.map (fun κ => (call, κ))
 
 /-- A lifetime in a signature is fixed or names one of its bound indices. -/
 inductive LifetimeRef (m : Nat) where
@@ -143,8 +145,10 @@ def FunctionScheme.instantiate {n : Nat} (scheme : FunctionScheme n) :
   match scheme with
   | .fixed signature => fun _ => signature
   | .forLifetimes signature => fun selected =>
-    ⟨signature.args.map (FunctionArgument.mapLifetime (LifetimeRef.resolve selected)),
-      signature.result.mapLifetime (LifetimeRef.resolve selected)⟩
+    let resolve := LifetimeRef.resolve selected
+    ⟨signature.args.map (FunctionArgument.mapLifetime resolve),
+      signature.result.mapLifetime resolve,
+      signature.declaredOutlives.map (fun (short, long) => (resolve short, resolve long))⟩
 
 /-- Owning paths, borrowing views, blocked owners, and known functions. -/
 inductive Slot where
@@ -267,6 +271,14 @@ inductive LifetimeInclusion (L : LocalCtx) (E : ExternalCtx) : Lft → Lft → P
   | externalEdge {short long} : (short, long) ∈ E → LifetimeInclusion L E short long
   | trans {short middle long} :
       LifetimeInclusion L E short middle → LifetimeInclusion L E middle long → LifetimeInclusion L E short long
+
+/-- Each instantiated declaration must follow from the caller's contexts. -/
+def CallOutlives (L : LocalCtx) (E : ExternalCtx) (edges : ExternalCtx) : Prop :=
+  ∀ edge ∈ edges, LifetimeInclusion L E edge.1 edge.2
+
+/-- Signatures with no declared edges need no caller inclusion witnesses. -/
+theorem call_outlives_nil (L : LocalCtx) (E : ExternalCtx) : CallOutlives L E [] :=
+  fun _ member => nomatch member
 
 /-- The active local name and the ordered slots of its argument contract. -/
 structure LocalTarget where
@@ -531,6 +543,7 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
       (known : (.var fn, .function scheme) ∈ T)
       (live : ∀ κ ∈ current.map Prod.fst, CallLifetime current κ external)
       (borrowsLive : (scheme.instantiate selected).borrowLifetimes ⊆ current.map Prod.fst)
+      (declared : CallOutlives current external (scheme.instantiate selected).declaredOutlives)
       (take : ExtractInputs T (argumentContext args (scheme.instantiate selected).slots) rest)
       (tail : Body ret returnL (out :: scope) ((.var out, .whole (scheme.instantiate selected).result.contents) :: rest)
         next localCont current returnTy external) :

@@ -16,7 +16,7 @@ def inputVariants : List Layout := [.unit, tagged]
 
 /-- A single bound caller lifetime appears in the product input and field result. -/
 def scheme : FunctionScheme 1 :=
-  .forLifetimes (m := 1) ⟨#v[.unique (.bound 0) (.product fields)], .unique (.bound 0) tagged⟩
+  .forLifetimes (m := 1) ⟨#v[.unique (.bound 0) (.product fields)], .unique (.bound 0) tagged, []⟩
 
 /-- Move the product view out of the input box, project the field at offset
 one, and reuse the wrapper for the returned view. -/

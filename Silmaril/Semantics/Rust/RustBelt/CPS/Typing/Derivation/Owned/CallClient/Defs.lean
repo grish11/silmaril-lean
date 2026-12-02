@@ -8,7 +8,7 @@ namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation
 
 /-- The callee receives and returns a one-cell tagged unit box. -/
 def moveBoxSignature : FunctionSignature 1 :=
-  ⟨#v[.owned (.sum [.unit])], .owned (.sum [.unit])⟩
+  ⟨#v[.owned (.sum [.unit])], .owned (.sum [.unit]), []⟩
 
 /-- Move the input to fresh storage and free the moved-from allocation. -/
 def moveBoxFunctionBody : Expr :=
@@ -34,7 +34,7 @@ def ordinaryCallBody : Expr :=
 
 /-- The lifetime of the boxed unique input is fixed to the caller's child. -/
 def borrowedBoxSignature (κ : Lifetime.Lft) : FunctionSignature 1 :=
-  ⟨#v[.unique κ (.sum [.unit])], .owned (.sum [.unit])⟩
+  ⟨#v[.unique κ (.sum [.unit])], .owned (.sum [.unit]), []⟩
 
 theorem borrowed_box_signature_external (κ call : Lifetime.Lft) :
     (borrowedBoxSignature κ).external call = [(call, κ)] := rfl
@@ -71,7 +71,7 @@ def borrowedCallBody : Expr :=
 
 /-- The input and result use the same caller-selected lifetime. -/
 def returnedBorrowSignature (κ : Lifetime.Lft) : FunctionSignature 1 :=
-  ⟨#v[.unique κ (.sum [.unit])], .unique κ (.sum [.unit])⟩
+  ⟨#v[.unique κ (.sum [.unit])], .unique κ (.sum [.unit]), []⟩
 
 theorem returned_borrow_signature_external (κ call : Lifetime.Lft) :
     (returnedBorrowSignature κ).external call = [(call, κ), (call, κ)] := rfl
@@ -109,7 +109,7 @@ def returnedBorrowBody : Expr :=
 
 /-- Both boxes mention the same bound external borrow lifetime. -/
 def lifetimeRoundTrip : FunctionScheme 1 :=
-  .forLifetimes (m := 1) ⟨#v[.unique (.bound 0) (.sum [.unit])], .unique (.bound 0) (.sum [.unit])⟩
+  .forLifetimes (m := 1) ⟨#v[.unique (.bound 0) (.sum [.unit])], .unique (.bound 0) (.sum [.unit]), []⟩
 
 def useInstantiatedResult (result view : String) (next : Expr) : Expr :=
   .letIn (.named view) (.read .na1 (.var result)) <|
@@ -145,7 +145,7 @@ def lifetimeInstantiationBody : Expr :=
 /-- The result repeats the first lifetime index of the two-input signature. -/
 def indexedBorrowSignature : FunctionSignature 2 (LifetimeRef 2) :=
   ⟨#v[.unique (.bound 0) (.sum [.unit]), .unique (.bound 1) (.sum [.unit])],
-    .unique (.bound 0) (.sum [.unit])⟩
+    .unique (.bound 0) (.sum [.unit]), []⟩
 
 def indexedBorrowScheme : FunctionScheme 2 :=
   .forLifetimes indexedBorrowSignature
@@ -161,7 +161,7 @@ signature's order, even when the bound indices occur out of order. -/
 theorem mixed_borrow_external (left right fixed call : Lifetime.Lft) :
     let signature : FunctionSignature 3 (LifetimeRef 2) :=
       ⟨#v[.unique (.bound 1) .unit, .unique (.fixed fixed) .unit, .unique (.bound 0) .unit],
-        .unique (.bound 1) .unit⟩
+        .unique (.bound 1) .unit, []⟩
     ((FunctionScheme.forLifetimes signature).instantiate #v[left, right]).external call =
       [(call, right), (call, fixed), (call, left), (call, right)] := by
   simp [FunctionScheme.instantiate, FunctionArgument.mapLifetime, LifetimeRef.resolve,

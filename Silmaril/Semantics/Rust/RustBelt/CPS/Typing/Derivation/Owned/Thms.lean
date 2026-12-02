@@ -172,11 +172,13 @@ theorem instantiated_borrow_lifetimes {n m : Nat}
       signature.borrowLifetimes.map (LifetimeRef.resolve selected) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.instantiated_borrow_lifetimes signature selected
 
-/-- Frozen `FP_wf` contributes one edge from the fresh call lifetime for
-every unique position, preserving the signature's order and multiplicity. -/
+/-- Frozen `FP_wf` keeps the resolved declarations ahead of the fresh
+edges for the unique argument and result positions. -/
 theorem instantiated_external {n m : Nat} (signature : FunctionSignature n (LifetimeRef m))
     (selected : Vector Lft m) (call : Lft) :
     ((FunctionScheme.forLifetimes signature).instantiate selected).external call =
+      signature.declaredOutlives.map (fun (short, long) =>
+        (LifetimeRef.resolve selected short, LifetimeRef.resolve selected long)) ++
       signature.borrowLifetimes.map (fun ref => (call, LifetimeRef.resolve selected ref)) := by
   simp only [FunctionSignature.external, instantiated_borrow_lifetimes, List.map_map]
   rfl
@@ -199,11 +201,15 @@ theorem instantiated_result_rejects_mismatch {n m : Nat} {signature : FunctionSi
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.instantiated_result_rejects_mismatch
     selected result different
 
-/-- The frozen caller's fresh-to-local edges satisfy the signature's fresh-to-signature edges. -/
+/-- Frozen [`type_letcall`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L364-373)
+combines caller inclusion evidence for declared edges with the fresh-to-local edges. -/
 theorem call_external_sat {n : Nat} (signature : FunctionSignature n) (E : ExternalCtx) (L : LocalCtx)
-    (borrowsLive : signature.borrowLifetimes ⊆ L.map Prod.fst) (fresh : Lft) :
+    {required : ExternalCtx} (available : required ⊆ E)
+    (borrowsLive : signature.borrowLifetimes ⊆ L.map Prod.fst)
+    (declared : CallOutlives L required signature.declaredOutlives) (fresh : Lft) :
     Packed.ExternalCtxSat (GF := GF) (callExternal E (L.map Prod.fst) fresh) L (signature.external fresh) :=
-  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.call_external_sat signature E L borrowsLive fresh
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.call_external_sat signature E L
+    available borrowsLive declared fresh
 
 /-- Interpret a body under its ordered lexical continuation context. -/
 theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy required} (derivation : Body ret returnL scope T e localCont L returnTy required)
