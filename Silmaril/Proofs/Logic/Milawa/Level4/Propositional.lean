@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Logic.Milawa.Level1.Defs
 import Silmaril.Logic.Milawa.Level1.Thms
+import Silmaril.Logic.Milawa.Level2.Thms
 
 public section
 
@@ -47,6 +48,23 @@ theorem assoc (h : Derives ctx (por a (por b c))) : Derives ctx (por (por a b) c
   · simpa [Level1.step, Formula.syntaxOk, Formula.wellFormed] using And.intro (And.intro ha hb) hc
   · intro g mem
     simpa using (List.mem_singleton.mp mem ▸ h)
+
+theorem rightAssoc (h : Derives ctx (por (por a b) c)) : Derives ctx (por a (por b c)) :=
+  commute (assoc (commute (assoc (commute h))))
+
+theorem disjoinedRightAssoc (h : Derives ctx (por p (por (por a b) c))) :
+    Derives ctx (por p (por a (por b c))) := by
+  let env : Nat → Formula := fun
+    | 0 => a
+    | 1 => b
+    | 2 => c
+    | _ => p
+  apply Level2.derives_of_shape Level2.shape_disjoined_right_associativity env
+  · have wf := Level1.derives_wellFormed h
+    simp [Level2.Pattern.substitute, env, Formula.wellFormed, Bool.and_eq_true, and_assoc] at wf ⊢
+    exact wf
+  · simp
+  · simpa [Level2.Pattern.substitute, env] using h
 
 theorem expand (aw : a.wellFormed ctx.hasArity = true) (asyn : a.syntaxOk = true)
     (h : Derives ctx b) : Derives ctx (por a b) := by

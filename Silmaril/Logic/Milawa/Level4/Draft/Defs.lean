@@ -4,13 +4,16 @@ public import Silmaril.Logic.Milawa.Level3.Checker.Defs
 public import Silmaril.Logic.Milawa.Level4.Defs
 public import Silmaril.Logic.Milawa.Level4.AuxSplit.Defs
 public import Silmaril.Logic.Milawa.Level4.ReplaceLiteral.Defs
+public import Silmaril.Logic.Milawa.Level4.SplitExtensions.Defs
 
 @[expose] public section
 
 namespace Silmaril.Milawa.Level4.Draft
 
 inductive Route where
-  | auxSplit | replaceLiteral | cutoff | caseSplit | unported | inherited
+  | auxSplit | replaceLiteral | cutoff | caseSplit
+  | splitExtension (rule : SplitExtensions.Rule)
+  | unported | inherited
   deriving DecidableEq
 
 /-- All 34 active source arms in order. The unported arms reject locally
@@ -20,10 +23,10 @@ def dispatch : List (String × Route) :=
   , ("CLAUSE.DISJOINED-SUBSTITUTE-IFF-INTO-LITERAL-BLDR", .unported)
   , ("CLAUSE.STANDARDIZE-NEGATIVE-TERM-BLDR", .unported)
   , ("CLAUSE.STANDARDIZE-DOUBLE-NEGATIVE-TERM-BLDR", .unported)
-  , ("CLAUSE.AUX-SPLIT-DOUBLE-NEGATE-LEMMA1-BLDR", .unported)
-  , ("CLAUSE.AUX-SPLIT-DOUBLE-NEGATE-LEMMA2-BLDR", .unported)
+  , (SplitExtensions.Rule.doubleNegateOne.tag, .splitExtension .doubleNegateOne)
+  , (SplitExtensions.Rule.doubleNegateTwo.tag, .splitExtension .doubleNegateTwo)
   , ("CLAUSE.AUX-SPLIT-POSITIVE-BLDR", .auxSplit)
-  , ("CLAUSE.AUX-SPLIT-POSITIVE-1-BLDR", .unported)
+  , (SplitExtensions.Rule.positiveOne.tag, .splitExtension .positiveOne)
   , ("CLAUSE.AUX-SPLIT-POSITIVE-2-BLDR", .auxSplit)
   , ("CLAUSE.AUX-SPLIT-NEGATIVE-BLDR", .auxSplit)
   , ("CLAUSE.DISJOINED-AUX-SPLIT-NEGATIVE-BLDR", .auxSplit)
@@ -68,6 +71,7 @@ def step (ctx : Context) (method : Level1.Method) (claim : Formula)
   | .replaceLiteral => claim.syntaxOk && ReplaceLiteral.sourceOk tag claim premises extras.isNil
   | .caseSplit => claim.syntaxOk && CaseSplit.sourceOk tag claim premises extras.isNil
   | .cutoff => claim.syntaxOk && LimsplitCutoff.sourceOk ⟨tag, claim, premises, extras.cutoff⟩
+  | .splitExtension rule => claim.syntaxOk && SplitExtensions.sourceOk rule claim premises extras.isNil
   | .unported => false
   | .inherited => match extras with
     | .inherited lower => Level3.step ctx method claim premises lower
@@ -82,6 +86,8 @@ def SourceStep (ctx : Context) (method : Level1.Method) (claim : Formula)
   | .replaceLiteral => claim.syntaxOk = true ∧ ReplaceLiteral.SourceGuard tag claim premises extras.isNil
   | .caseSplit => claim.syntaxOk = true ∧ CaseSplit.SourceGuard tag claim premises extras.isNil
   | .cutoff => claim.syntaxOk = true ∧ LimsplitCutoff.SourceGuard ⟨tag, claim, premises, extras.cutoff⟩
+  | .splitExtension rule =>
+    claim.syntaxOk = true ∧ SplitExtensions.SourceGuard rule claim premises extras.isNil
   | .unported => False
   | .inherited => match extras with
     | .inherited lower => Level3.SourceStep ctx method claim premises lower

@@ -72,6 +72,20 @@ the exact claim from the wrapper gate and contextual Level 1 derivations
 of the children. `AuxSplit.witness` yields a checked Level 1 appeal in that
 same context. [Generated recognizer][generator]
 
+`Silmaril.Logic.Milawa.Level4.SplitExtensions.Thms` adds three auxiliary
+split rules. `CLAUSE.AUX-SPLIT-POSITIVE-1-BLDR` checks the claim
+`(R ∨ P) ∨ Q` with children `(L(NOT(x)) ∨ (L(y) ∨ P)) ∨ Q` and
+`(L(x) ∨ (L(z) ∨ P)) ∨ Q`, in that order. Its derivation reassociates
+the children and uses the positive split with tail `P ∨ Q`.
+[Positive split 1][positive-one]
+
+`CLAUSE.AUX-SPLIT-DOUBLE-NEGATE-LEMMA1-BLDR` replaces `L(b)` with
+`L(a)` in `(L(b) ∨ P) ∨ Q`. `CLAUSE.AUX-SPLIT-DOUBLE-NEGATE-LEMMA2-BLDR`
+does so in `L(b) ∨ P`. Both take the original disjunction first and
+`IFF(a,b) = 'T` second. The witnesses use the checked Level 3 disjoined
+builders in the same context. All three guards require NIL extras and
+have no local arity-table checks. [Double-negate builders][double-negate]
+
 ## Literal replacement rules
 
 Import `Silmaril.Logic.Milawa.Level4.ReplaceLiteral.Thms` for the four
@@ -93,9 +107,10 @@ rules. `sourceOk_iff`, `derives` and `witness` give the local contracts.
 ## Draft recursive checker
 
 `Silmaril.Logic.Milawa.Level4.Draft.Thms` exposes the typed checker for
-eleven of the 34 Level 4 arms, including the [cutoff](milawa-level4-limsplit-cutoff.md)
-and the [case-splitting rules](milawa-level4-case-split.md). The 23 unported
-Level 4 tags reject at their own dispatch arm. Other methods delegate to
+14 of the 34 Level 4 arms, including the [cutoff](milawa-level4-limsplit-cutoff.md)
+and the [case-splitting rules](milawa-level4-case-split.md). The 20 unported
+Level 4 tags are listed as `.unported` in `Draft.dispatch` and reject at
+their own dispatch arm. Other methods delegate to
 `Level3.step`, and every immediate child is checked recursively by Level 4.
 The wrapper checks its context once. `Level4.SourceContext.toLevel3` proves
 that the same context has all the inherited Level 3 memberships and
@@ -119,6 +134,8 @@ lake build --wfail +Silmaril.Logic.Milawa.Level4.Draft.Tests
 [obligations]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/defderiv/context.lisp#L840-L994
 [registration]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/levels/level4.lisp#L116-L171
 [positive]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/clauses/aux-split-support.lisp#L94-L202
+[positive-one]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/clauses/aux-split-support.lisp#L173-L186
+[double-negate]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/clauses/aux-split-support.lisp#L63-L87
 [negative]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/clauses/aux-split-support.lisp#L205-L289
 [generator]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/defderiv/defderiv.lisp#L436-L451
 [defaults]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/clauses/aux-split-support.lisp#L412-L439

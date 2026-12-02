@@ -1,6 +1,7 @@
 module
 
 import Silmaril.Logic.Milawa.Level4.Draft.Thms
+import Silmaril.Logic.Milawa.Level4.SplitExtensions.Thms
 meta import Silmaril.Logic.Milawa.Level4.Draft.Defs
 
 open Silmaril.Milawa
@@ -14,6 +15,7 @@ private def c : Term := .var "C"
 private def la : Formula := LimsplitCutoff.literal a
 private def lb : Formula := LimsplitCutoff.literal b
 private def pa : Formula := pequal a a
+private def pb : Formula := pequal b b
 
 private def context (thms : List Formula := []) : Context :=
   { arities := Level3.requiredArities
@@ -27,7 +29,9 @@ private def checks (tag : String) (claim : Formula) (premises : List Formula)
 
 #guard dispatch.length == 34
 #guard (dispatch.map Prod.fst).eraseDups == dispatch.map Prod.fst
-#guard (dispatch.filter (fun entry => decide (entry.2 = .unported))).length == 23
+#guard (dispatch.filter (fun entry => decide (entry.2 = .unported))).length == 20
+#guard (dispatch.filter (fun entry => decide (entry.2 = .unported))).all (fun (tag, _) =>
+  !step (context []) (.ofName tag) pa [pa] .none)
 
 private def branches : AuxSplit.Branches := ⟨a, b, c⟩
 
@@ -48,6 +52,28 @@ private def checkAuxSplit (shape : AuxSplit.Shape) : Bool :=
   [CaseSplit.thenCase a a b, CaseSplit.elseCase a a c]
 #guard checks CaseSplit.disjoinedName (por pa (CaseSplit.result a a b c))
   [por pa (CaseSplit.thenCase a a b), por pa (CaseSplit.elseCase a a c)]
+
+private def iffAB : Formula := SplitExtensions.iffTrue a b
+private def ifABC : Term := AuxSplit.ifTerm branches
+private def notA : Term := AuxSplit.notTerm a
+private def lit := AuxSplit.literal
+
+#guard checks SplitExtensions.Rule.doubleNegateOne.tag (por (por la pa) pb)
+  [por (por lb pa) pb, iffAB]
+#guard checks SplitExtensions.Rule.doubleNegateTwo.tag (por la pa) [por lb pa, iffAB]
+#guard !(checks SplitExtensions.Rule.doubleNegateTwo.tag (por la pa)
+  [por lb pa, SplitExtensions.iffTrue b a])
+#guard !(checks SplitExtensions.Rule.doubleNegateTwo.tag (por la pa) [iffAB, por lb pa])
+
+private def positivePremises : List Formula :=
+  [por (por (lit notA) (por lb pa)) pb, por (por la (por (lit c) pa)) pb]
+
+#guard checks SplitExtensions.Rule.positiveOne.tag (por (por (lit ifABC) pa) pb) positivePremises
+#guard !(checks SplitExtensions.Rule.positiveOne.tag (por (lit ifABC) (por pa pb)) positivePremises)
+#guard step {} (.ofName SplitExtensions.Rule.positiveOne.tag) (por (por (lit ifABC) pa) pb)
+  positivePremises .none
+
+#guard checks "BUILD.GENERIC-SUBSET" (por lb la) [la] (.inherited (.subset [la] [lb, la]))
 
 private def cutoffExtras : Extras := .limsplitCutoff ⟨[a], [b], true⟩
 private def cutoffChild : Appeal := .node .theorem (por lb la) [] .none
@@ -76,6 +102,8 @@ example : ∃ witness, Level1.level.Accepts (context [por lb la]) witness (por l
 
 #print axioms Level4.checkContext_iff
 #print axioms Level4.SourceContext.toLevel3
+#print axioms SplitExtensions.sourceOk_iff
+#print axioms SplitExtensions.derives
 #print axioms step_iff_source
 #print axioms accepts_iff_source
 #print axioms step_derives
