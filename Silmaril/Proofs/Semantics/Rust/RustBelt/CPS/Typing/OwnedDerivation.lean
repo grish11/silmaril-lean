@@ -34,6 +34,9 @@ import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Memcpy.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Construction.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Case.Owned.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.OwnedRead.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Nested.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.OwnedPointer.Read.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Share.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Aggregate.Copy.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Write.Thms
@@ -126,6 +129,8 @@ theorem instruction_closed {scope L required input rhs output}
   | delete _ bound => simp [Expr.Closed, path_closed bound, value_closed]
   | assign _ dst src _ => simp [Expr.Closed, path_closed dst, path_closed src]
   | deref _ bound _ => simpa [Expr.Closed] using path_closed bound
+  | derefBorrowedOwner _ bound _ | derefBorrowedUnique _ bound _ _ =>
+    simp [Expr.Closed, path_closed bound]
   | memcpy dst src _ _ => simp [Expr.Closed, path_closed dst, path_closed src, value_closed]
   | sumUnit bound _ _ => simp [Expr.Closed, path_closed bound]
   | sumAssign _ dst src _ _ =>
@@ -878,12 +883,16 @@ mutual
       · exact interp_variants_copy tail ty found
 end
 
-private theorem shared_slot_copy (κ : Lft) (ty : Layout) :
-    OwnershipCopy ((Slot.shared κ ty).own (GF := GF)) := by
+private theorem shared_ref_copy (κ : Lft) (ty : PackedType GF) :
+    OwnershipCopy (sharedRef κ ty).own := by
   intro tid vs
-  change Persistent (Shared.shrOwnership ((ty.interp (GF := GF)).shared κ) tid vs)
+  change Persistent (Shared.shrOwnership (ty.shared κ) tid vs)
   unfold Shared.shrOwnership
   split <;> infer_instance
+
+private theorem shared_slot_copy (κ : Lft) (ty : Layout) :
+    OwnershipCopy ((Slot.shared κ ty).own (GF := GF)) :=
+  shared_ref_copy κ ty.interp
 
 private theorem send_slot_hasty {slot : Slot} (witness : SendSlot slot) : slot.isHasty := by
   cases witness <;> rfl
@@ -959,7 +968,8 @@ theorem callback_own (scheme : CallbackScheme) :
 private theorem boxable_own {slot : Slot} {contents : Contents} (value : Boxable slot contents) :
     slot.own (GF := GF) = contents.own := by
   cases value with
-  | unique | layout => rfl
+  | unique | layout | ownedSlice => rfl
+  | ownedWhole ty => exact (Borrow.own_ptr_box ty.width (ty.interp (GF := GF)).own).symm
   | callback scheme => exact (callback_own scheme).symm
 
 private theorem sized (ty : Contents) : OwnershipHasSize (ty.own (GF := GF)) ty.width := by
@@ -969,6 +979,7 @@ private theorem sized (ty : Contents) : OwnershipHasSize (ty.own (GF := GF)) ty.
     change OwnershipHasSize (ty.interp (GF := GF)).own ty.width
     rw [← interp_width (GF := GF) ty]
     exact ty.interp.property.2.1
+  | ownedPointer n ty => exact Shared.OwnedPointer.own_ptr_has_size n ty.width ty.interp.own
   | unique κ ty => exact (Shared.UniqueRef.packedUniqueRef κ (ty.interp (GF := GF))).property.2.1
   | callback scheme => exact (scheme.interp (GF := GF)).property.2.1
 
@@ -1123,7 +1134,7 @@ private theorem slot_own_ptr (slot : Slot) (owning : slot.isOwner) :
   cases slot with
   | whole ty => exact (Borrow.own_ptr_box ty.width ty.own).symm
   | slice n ty => rfl
-  | value | unique | shared | blockedBox | blockedUnique | blockedShared | function => contradiction
+  | value | unique | shared | blockedBox | blockedUnique | blockedShared | uniqueNested | sharedNested | blockedNestedBox | function => contradiction
 
 private theorem product_unique_parts_bound {scope : List String} {p : Expr} {κ : Lft}
     (fields : List Layout) (off : Nat) (bound : PathBound scope p) :
@@ -1726,7 +1737,11 @@ theorem unblock_context_interp (κ : Lft) (env : Environment) (T : OwnedDerivati
       by_cases h : intersectionKey blocker = intersectionKey κ <;>
         simp [unblockContext, Slot.unblock, Context.interp, Slot.entry, Slot.own,
           unblockEntries, h] at ih ⊢ <;> rw [ih]
-    | whole | slice | value | unique | shared | function =>
+    | blockedNestedBox blocker pointer =>
+      by_cases h : intersectionKey blocker = intersectionKey κ <;>
+        simp [unblockContext, Slot.unblock, Context.interp, Slot.entry, Slot.own,
+          unblockEntries, h] at ih ⊢ <;> rw [ih]
+    | whole | slice | value | unique | shared | uniqueNested | sharedNested | function =>
       exact congrArg (_ :: ·) ih
 
 private theorem unblocked_paths {scope : List String} {T : OwnedDerivation.Context} (κ : Lft)
@@ -1958,6 +1973,13 @@ theorem share_unique_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
   exact tctx_incl_trans E L (extract_interp E L env take)
     (tctx_incl_frame_r E L (Context.interp env rest) share)
 
+private theorem nested_pointer_own (pointer : NestedPointer) :
+    (pointer.interp (GF := GF)).own = pointer.contents.own := by
+  cases pointer with
+  | owned n ty => simp only [NestedPointer.interp, Shared.OwnedPointer.packedOwnPtr,
+      packPointee, interp_width]; rfl
+  | unique => rfl
+
 /-- Type-context inclusion transforms the actual ordered slots at their
 evaluated paths and returns the caller's original local fraction. -/
 theorem context_incl_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment) {required : ExternalCtx}
@@ -1975,6 +1997,8 @@ theorem context_incl_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
     cases copy with
     | value ty => exact copy_tctx_incl E L (env.close p) ty.interp.own (layout_copy ty).own_copy
     | shared κ ty => exact copy_tctx_incl E L (env.close p) (Slot.shared κ ty).own (shared_slot_copy κ ty)
+    | sharedNested κ pointer =>
+      exact copy_tctx_incl E L (env.close p) (Slot.sharedNested κ pointer).own (shared_ref_copy κ pointer.interp)
   | product changeCtx => exact product_context_interp E L env changeCtx
   | splitUnique p κ fields =>
     rw [product_unique_parts_interp]
@@ -1993,6 +2017,18 @@ theorem context_incl_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
     exact tctx_merge_shr_prod E L (env.close p) κ (interpVariants fields) (interp_nonempty nonempty)
   | borrow p κ ty => exact borrow_box_interp E L env κ (.perm (.refl _))
   | share p κ ty live => exact share_unique_interp E L env available live (.perm (.refl _))
+  | borrowNested p κ pointer =>
+    have borrow := Borrow.tctx_borrow (GF := GF) E L (env.close p) pointer.contents.width
+      pointer.contents.width pointer.contents.own κ
+    rw [Borrow.own_ptr_box] at borrow
+    exact borrow
+  | shareNested p κ pointer live =>
+    have share := Borrow.tctx_share (GF := GF) E L (env.close p) κ pointer.interp
+      (call_lifetime_interp E available live)
+    change TypeCtxIncl E L [.hasty (env.close p) (uniqOwnership κ (pointer.interp (GF := GF)).own)]
+      [.hasty (env.close p) (sharedRef κ pointer.interp).own] at share
+    rw [nested_pointer_own] at share
+    exact share
   | reborrow p ty incl => exact reborrow_unique_interp E L env available incl (.perm (.refl _))
   | reborrowShared p ty incl =>
     exact Typing.Shared.tctx_reborrow_shr E L (env.close p) ty.interp (lifetime_inclusion_interp E available incl)
@@ -2034,6 +2070,11 @@ theorem context_incl_bound {scope L E T U} (incl : ContextIncl L E T U)
     have base := bound _ List.mem_cons_self
     exact scoped_with_head base (scoped_with_head base (by simp))
   | share p κ ty live =>
+    exact scoped_with_head (bound _ List.mem_cons_self) (by simp)
+  | borrowNested p κ pointer =>
+    have base := bound _ List.mem_cons_self
+    exact scoped_with_head base (scoped_with_head base (by simp))
+  | shareNested p κ pointer live =>
     exact scoped_with_head (bound _ List.mem_cons_self) (by simp)
   | reborrow p ty incl =>
     have base := bound _ List.mem_cons_self
@@ -2139,6 +2180,23 @@ theorem instruction_typed {scope L required input rhs output}
       rfl
     rw [funext output, boxable_own value]
     exact type_deref_one_instr E L srcIn.own ty.own srcOut.own (value.width_eq ▸ sized ty) access (env.close p)
+  | @derefBorrowedOwner p κ allocation ty kind _ live =>
+    rw [close_read]
+    have alive := call_lifetime_interp (GF := GF) E available live
+    cases kind with
+    | unique =>
+      exact Borrow.type_deref_uniq_own_instr E L κ (env.close p) allocation ty.width ty.interp.own alive
+    | shared =>
+      exact Shared.OwnedPointer.type_deref_shr_own_instr allocation ty.interp E L κ (env.close p) alive
+  | @derefBorrowedUnique p outer inner ty kind _ live incl =>
+    rw [close_read]
+    have alive := call_lifetime_interp (GF := GF) E available live
+    have included := lifetime_inclusion_interp (GF := GF) E available incl
+    cases kind with
+    | unique =>
+      exact Borrow.type_deref_uniq_uniq_instr E L outer inner (env.close p) ty.interp.own alive included
+    | shared =>
+      exact Shared.type_deref_shr_uniq_instr ty.interp.toPointee E L outer inner (env.close p) alive included
   | @memcpy dst src dstIn dstOut srcIn srcOut ty _ _ write read =>
     rw [close_copy, hasty_interp_cons env dst dstIn _ (by cases write <;> rfl),
       hasty_interp_cons env src srcIn [] (by cases read <;> rfl)]
