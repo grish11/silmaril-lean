@@ -2,42 +2,42 @@ module
 
 public import Silmaril.Formats.JsonWire.Path.Defs
 
+import Silmaril.Formats.Json.RawPath.Thms
+
 public section
 
 namespace Silmaril.Proofs.Formats.JsonWire.Path
 
+open Silmaril.Formats
 open Silmaril.Formats.JsonWire
 open Silmaril.Formats.JsonWire.Path
 
 variable {N : Type} {root target : Ast N} {steps : Steps}
 
+private theorem resolve_cons (root : Ast N) (step : Step) (rest : Steps) :
+    resolve root (step :: rest) =
+      match resolveStep root step with
+      | .ok (some child) => resolve child rest
+      | .ok none => .ok none
+      | .error e => .error e := by
+  simp only [resolve, RawJsonPath.resolveBy, resolveStep]
+  cases RawJsonPath.resolveStepBy stringUnits LookupError.duplicateKey root step with
+  | error e => rfl
+  | ok result => cases result <;> rfl
+
 private theorem resolveStep_eq_ok_some_iff {step : Step} :
     resolveStep root step = .ok (some target) ↔ StepReaches root step target := by
-  constructor
-  · intro h
-    cases root with
-    | scalar value => cases step <;> simp [resolveStep] at h
-    | list items =>
-      cases step with
-      | index i => exact .index (Except.ok.inj h)
-      | key name => simp [resolveStep] at h
-    | map entries =>
-      cases step with
-      | index i => simp [resolveStep] at h
-      | key name =>
-        cases he : entries.toEntries.filter (fun e => e.1 == stringUnits name) with
-        | nil => simp [resolveStep, he] at h
-        | cons entry tail =>
-          cases tail with
-          | nil =>
-            obtain ⟨units, child⟩ := entry
-            have hc : child = target := by simpa [resolveStep, he] using h
-            exact .key (hc ▸ he)
-          | cons next rest => simp [resolveStep, he] at h
-  · intro h
-    cases h with
-    | index hi => simp [resolveStep, hi]
-    | key hk => simp [resolveStep, hk]
+  rw [resolveStep, RawJsonPath.resolveStepBy_eq_ok_some_iff]
+  cases step with
+  | index i =>
+    change RawJsonPath.StepReaches root (.index i) target ↔ StepReaches root (.index i) target
+    constructor <;> intro hit <;> cases hit with
+    | index hi => exact .index hi
+  | key name =>
+    change RawJsonPath.StepReaches root (.key (stringUnits name)) target ↔
+      StepReaches root (.key name) target
+    constructor <;> intro hit <;> cases hit with
+    | key hk => exact .key hk
 
 theorem resolve_eq_ok_some_iff :
     resolve root steps = .ok (some target) ↔ Reaches root steps target := by
@@ -55,15 +55,15 @@ theorem resolve_eq_ok_some_iff :
     constructor
     · intro h
       cases he : resolveStep root step with
-      | error e => simp [resolve, he] at h
+      | error e => simp [resolve_cons, he] at h
       | ok result =>
         cases result with
-        | none => simp [resolve, he] at h
+        | none => simp [resolve_cons, he] at h
         | some child =>
-          exact .cons (resolveStep_eq_ok_some_iff.mp he) (ih.mp (by simpa [resolve, he] using h))
+          exact .cons (resolveStep_eq_ok_some_iff.mp he) (ih.mp (by simpa [resolve_cons, he] using h))
     · intro h
       cases h with
-      | cons edge tail => simpa [resolve, resolveStep_eq_ok_some_iff.mpr edge] using ih.mpr tail
+      | cons edge tail => simpa [resolve_cons, resolveStep_eq_ok_some_iff.mpr edge] using ih.mpr tail
 
 theorem get?_eq_some_iff : get? root steps = some target ↔ Reaches root steps target := by
   rw [← resolve_eq_ok_some_iff]
@@ -76,9 +76,10 @@ theorem get?_singleton_key (root : Ast N) (name : String) :
   | list items => rfl
   | map entries =>
     cases h : entries.toEntries.filter (fun e => e.1 == stringUnits name) with
-    | nil => simp [get?, resolve, resolveStep, getMember?, h]
+    | nil => simp [get?, resolve, RawJsonPath.resolveBy, RawJsonPath.resolveStepBy, getMember?, h]
     | cons entry tail =>
-      cases tail <;> simp [get?, resolve, resolveStep, getMember?, h]
+      cases tail <;>
+        simp [get?, resolve, RawJsonPath.resolveBy, RawJsonPath.resolveStepBy, getMember?, h]
 
 theorem resolve_append (root : Ast N) (initial remaining : Steps) :
     resolve root (initial ++ remaining) =
@@ -90,8 +91,8 @@ theorem resolve_append (root : Ast N) (initial remaining : Steps) :
   | nil => rfl
   | cons step rest ih =>
     cases he : resolveStep root step with
-    | error e => simp [resolve, he]
-    | ok result => cases result <;> simp [resolve, he, ih]
+    | error e => simp [resolve_cons, he]
+    | ok result => cases result <;> simp [resolve_cons, he, ih]
 
 theorem reaches_append_iff {initial remaining : Steps} :
     Reaches root (initial ++ remaining) target ↔
