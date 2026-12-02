@@ -109,6 +109,7 @@ inductive StockBuiltin where
   | issubclass
   | len
   | eval
+  | bytes
   deriving DecidableEq, Repr
 
 /-- Exact stock exception payloads for the checked raise forms. -/
@@ -220,6 +221,7 @@ inductive Value where
   | bool (value : Bool)
   | float64 (value : Silmaril.Numeric.Ieee754.F64.Finite)
   | text (value : Core.Text)
+  | bytes (contents : List UInt8)
   | exceptionClass (kind : ExceptionClass)
   | exceptionTypeTuple (classes : List ExceptionClass)
   | exceptionInstance (value : ExceptionInstance)
@@ -364,7 +366,7 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .bool value => some (.bool value)
   | .none => some .none
   | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ => Option.none
-  | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .functionTuple .. | .tupleObject _
+  | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .functionTuple .. | .tupleObject _
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
 
 def Value.ofScalar : Core.Module.Value → Value
@@ -525,7 +527,7 @@ def Value.asInt? : Value → Option Int
   | .bool false => some 0
   | .bool true => some 1
   | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ => Option.none
-  | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .functionTuple .. | .tupleObject _
+  | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .functionTuple .. | .tupleObject _
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
 
 /-- Integer equality is checked before a comparison can consume a float. -/
@@ -534,7 +536,7 @@ def Value.equalInt : Value → Int → Except Failure Value
   | .int value, right => .ok (.bool (decide (value = right)))
   | .bool false, right => .ok (.bool (decide (0 = right)))
   | .bool true, right => .ok (.bool (decide (1 = right)))
-  | .none, _ | .text _, _ | .exceptionClass _, _ | .exceptionTypeTuple _, _ | .updateSequence _, _ | .flatList _, _ | .flatListData .., _ | .nestedListData .., _ | .dictionaryView _, _ | .dictionaryViewData .., _ | .stockSet _, _ | .stockSetData _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .functionTuple .., _ | .tupleObject _, _
+  | .none, _ | .text _, _ | .bytes _, _ | .exceptionClass _, _ | .exceptionTypeTuple _, _ | .updateSequence _, _ | .flatList _, _ | .flatListData .., _ | .nestedListData .., _ | .dictionaryView _, _ | .dictionaryViewData .., _ | .stockSet _, _ | .stockSetData _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .functionTuple .., _ | .tupleObject _, _
   | .dictionary _, _ | .dictionaryData _, _ | .stockObjectClass, _ | .stockTypeClass, _
   | .stockObject _, _ | .linkedClass _, _ | .linkedInstance _, _ | .boundMethod _, _ | .linkedInstanceData .., _
   | .assertEqualHelper, _ | .assertIsHelper, _ | .assertIsNotHelper, _ | .assertTrueHelper, _ | .assertFalseHelper, _ | .assertFailHelper, _ | .stockHasattr, _ | .stockIsinstance, _ | .stockBuiltin _, _ | .stockStrClass, _ | .stockBoolClass, _ | .stockListClass, _ | .stockDictClass, _ | .stockSetClass, _ | .assertInHelper, _ | .assertNotInHelper, _
@@ -776,6 +778,7 @@ def Value.checkedStockTruth (heap : Heap) : Value → Except Failure Bool
   | .dictionary object =>
     (heap.dictionaryTruth? object).elim (.error .unsupportedDictionaryOperand) .ok
   | .text contents => .ok contents.truth
+  | .bytes contents => .ok (!contents.isEmpty)
   | value => (value.scalar?.map Core.Module.Value.truth).elim (.error .unsupportedPreparedCall) .ok
 
 def invokeStockBool {Input : Type} (heap : Heap) (project : Input → Option Value)
@@ -928,6 +931,7 @@ def invokeStockType {Input : Type} (heap : Heap) (project : Input → Option Val
       if heap.hasStockObject identity then .ok .stockObjectClass else .error .unsupportedPreparedCall
     | some (.flatList object) =>
       if (heap.listMembers? object).isSome then .ok .stockListClass else .error .unsupportedPreparedCall
+    | some (.bytes _) => .ok (.stockBuiltin .bytes)
     | _ => .error .unsupportedPreparedCall
   | [_, _, _] => .error .unsupportedPreparedCall
   | _ => .error (.defined (.typeArity arguments.length))
@@ -1079,6 +1083,7 @@ def Value.truth (value : Value) (heap : Heap) : Bool :=
   | .bool value => value
   | .float64 value => !value.val.isZero
   | .text value => value.truth
+  | .bytes contents => !contents.isEmpty
   | .exceptionClass _ | .exceptionInstance _ | .function _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _
   | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => true
   | .tuple items => !items.isEmpty

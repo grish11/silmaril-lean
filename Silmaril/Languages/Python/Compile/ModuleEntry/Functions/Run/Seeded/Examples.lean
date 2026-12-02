@@ -76,6 +76,42 @@ open Core.Closure in
   | .error .unsupportedPreparedCall => true
   | _ => false
 
+private def bytesEvidence (placement : SeedPlacement) : Bool := Id.run do
+  let call := Source.Expr.call (.name "make")
+  let source : Source.Module := ⟨[
+    .try_ [.expression (call [.text [65]])]
+      [⟨some (.name "TypeError"), none, [.assign "caught" (.integer 1)]⟩] [] [],
+    .assign "encoded" (call [.text [0xe9, 0x1f40d], .text ("utf-8".toList.map Char.val)]),
+    .assign "kind" (.call (.name "type") [.name "encoded"])]⟩
+  let .ok compiled := Run.compile source | return false
+  let extra : Core.Module.SeededCall.Bindings :=
+    [("make", .builtin .bytes), ("TypeError", .exceptionClass .typeError), ("type", .stockTypeClass)]
+  let space : Namespace := match placement with
+    | .builtin => ⟨[], extra⟩
+    | .preamble => ⟨extra, []⟩
+  let reached := run space compiled
+  return reached.completion == .ok () && reached.heap.next == 0 &&
+    reached.residual.lookupGlobal "caught" == some (.int 1) &&
+    reached.residual.lookupGlobal "encoded" == some (.bytes [195, 169, 240, 159, 144, 141]) &&
+    reached.residual.lookupGlobal "kind" == some (.builtin .bytes)
+
+#guard bytesEvidence .builtin
+#guard bytesEvidence .preamble
+
+open Core.Closure in
+#guard match Executor.invokeStockBytes Heap.empty some
+    [.text (Core.Text.ofString "A"), .text (Core.Text.ofString "latin-1")] with
+  | .error .unsupportedPreparedCall => true
+  | _ => false
+
+open Core.Closure in
+#guard match Core.Text.ofPoints? [0xd800] with
+  | some text =>
+    match Executor.invokeStockBytes Heap.empty some [.text text, .text (Core.Text.ofString "utf-8")] with
+    | .error .unsupportedPreparedCall => true
+    | _ => false
+  | none => false
+
 private def evalSyntaxEvidence (placement : SeedPlacement) : Bool := Id.run do
   let diagnostic := Core.Closure.ExceptionInstance.invalidEvalSyntax (Core.Text.ofString "41 ; 73 ") 4
   let source : Source.Module := ⟨[

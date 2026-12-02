@@ -258,7 +258,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       match field.select definition with
       | some names => .ok names
       | none => .error (field.unavailable fn.code definition)
-  | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .functionTuple .. | .tupleObject _
+  | .int _ | .bool _ | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .functionTuple .. | .tupleObject _
   | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ => .error .nonFunction
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
   | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
@@ -784,6 +784,56 @@ def invokeStockLen {Input : Type} (heap : Heap) (project : Input → Option Valu
   | arguments =>
     throw (.defined (Class.typeError s!"len() takes exactly one argument ({arguments.length} given)"))
 
+/-- The constructor checks encoding and error-policy argument types
+before selecting the source conversion. -/
+def stockBytesString (heap : Heap) (field : String) : Value → Except Failure Core.Text
+  | .text text => .ok text
+  | value => do
+    let name ← match value with
+      | .none => pure "None"
+      | _ =>
+        let some _ := Class.exactInstanceClass? heap value | throw .unsupportedPreparedCall
+        let some name := Class.valueTypeName heap value | throw .unsupportedPreparedCall
+        pure name
+    throw (.defined (Class.typeError s!"bytes() argument '{field}' must be str, not {name}"))
+
+/-- Admit one explicit codec and its strict policy. A non-text exact
+source fails before codec selection. -/
+def encodeStockBytes (heap : Heap) (encoding : Core.Text) (errors : Option Core.Text) :
+    Value → Except Failure Value
+  | .text text => do
+    unless encoding == Core.Text.ofString "utf-8" &&
+        errors.all (· == Core.Text.ofString "strict") do
+      throw .unsupportedPreparedCall
+    let some contents := text.utf8Bytes? | throw .unsupportedPreparedCall
+    return .bytes contents
+  | source =>
+    if (Class.exactInstanceClass? heap source).isSome then
+      .error (.defined (Class.typeError "encoding without a string argument"))
+    else .error .unsupportedPreparedCall
+
+/-- Stock positional construction after all arguments have been reached. -/
+def invokeStockBytes {Input : Type} (heap : Heap) (project : Input → Option Value)
+    (arguments : List Input) : Except Failure Value :=
+  let read (input : Input) := (project input).elim (.error .unsupportedPreparedCall) .ok
+  match arguments with
+  | [] => .ok (.bytes [])
+  | [input] => do
+    match ← read input with
+    | value@(.bytes _) => return value
+    | .text _ => throw (.defined (Class.typeError "string argument without an encoding"))
+    | .none => throw (.defined (Class.typeError "cannot convert 'NoneType' object to bytes"))
+    | _ => throw .unsupportedPreparedCall
+  | [input, codec] => do
+    let encoding ← stockBytesString heap "encoding" (← read codec)
+    encodeStockBytes heap encoding none (← read input)
+  | [input, codec, policy] => do
+    let encoding ← stockBytesString heap "encoding" (← read codec)
+    let errors ← stockBytesString heap "errors" (← read policy)
+    encodeStockBytes heap encoding (some errors) (← read input)
+  | _ =>
+    .error (.defined (Class.typeError s!"bytes() takes at most 3 arguments ({arguments.length} given)"))
+
 /-- Immediate natives can mutate the reached heap without entering a
 Python frame. -/
 def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : List Value) :
@@ -796,6 +846,7 @@ def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : Lis
   | .stockBuiltin .issubclass =>
     withHeap heap (Class.ClassTest.invoke (ops.project heap) .subclassOf arguments)
   | .stockBuiltin .len => withHeap heap (invokeStockLen (ops.project heap) some arguments)
+  | .stockBuiltin .bytes => withHeap heap (invokeStockBytes (ops.project heap) some arguments)
   | .stockList => invokeStockList ops heap some arguments
   | .stockDict => invokeStockDict ops heap some arguments
   | .stockSet => invokeStockSet ops heap some arguments
@@ -1683,6 +1734,8 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
   | nonCallableBool (value : Bool) : Rejects table arguments heap (.bool value) (.call (.defined .notCallable))
   | nonCallableFloat (value : Silmaril.Numeric.Ieee754.F64.Finite) :
       Rejects table arguments heap (.float64 value) (.call (.defined .notCallable))
+  | nonCallableBytes (value : List UInt8) :
+      Rejects table arguments heap (.bytes value) (.call (.defined .notCallable))
   | nonCallableText (value : Core.Text) :
       Rejects table arguments heap (.text value) (.call (.defined .notCallable))
   | nonCallableDictionaryView (identity : CellId) :

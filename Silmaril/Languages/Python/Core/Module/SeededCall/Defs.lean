@@ -67,6 +67,7 @@ inductive Builtin where
   | callable
   | len
   | eval
+  | bytes
   | ord
   | list
   | dict
@@ -85,6 +86,7 @@ inductive Value where
   | bool (value : Bool)
   | float64 (value : Silmaril.Numeric.Ieee754.F64.Finite)
   | text (value : Core.Text)
+  | bytes (contents : List UInt8)
   | none
   | listObject (object : Core.Module.ListObject)
   | flatList (object : Core.Closure.FlatList)
@@ -124,7 +126,7 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .int value => some (.int value)
   | .bool value => some (.bool value)
   | .none => some .none
-  | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .exceptionInstance _ | .helper _ | .builtin _ | .function _ | .listObject _ | .flatList _ | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _
+  | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .exceptionInstance _ | .helper _ | .builtin _ | .function _ | .listObject _ | .flatList _ | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _
   | .returnedTuple _ | .functionTuple .. | .tupleObject _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData ..
   | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .boundIteratorNext _ | .boundDictionary ..
   | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ => Option.none
@@ -382,7 +384,7 @@ def Request.decode (callee : Value) (arguments : List Value) : Request arguments
     .expect ⟨expected, onReturn⟩ callback arguments (by simp only [List.length_cons]; omega)
   | .builtin .tuple, [.returnedTuple items] => .copyTuple items
   | .builtin .tuple, [.tupleObject object] => .copyTupleObject object
-  | .none, _ | .int _, _ | .bool _, _ | .float64 _, _ | .text _, _ | .listObject _, _ | .flatList _, _ | .nestedListData .., _ | .dictionaryView _, _ | .dictionaryViewData .., _ | .stockSet _, _ | .stockSetData _, _ | .returnedTuple _, _ | .functionTuple .., _
+  | .none, _ | .int _, _ | .bool _, _ | .float64 _, _ | .text _, _ | .bytes _, _ | .listObject _, _ | .flatList _, _ | .nestedListData .., _ | .dictionaryView _, _ | .dictionaryViewData .., _ | .stockSet _, _ | .stockSetData _, _ | .returnedTuple _, _ | .functionTuple .., _
   | .tupleObject _, _ | .exceptionInstance _, _ | .dictionary _, _ | .dictionaryData _, _ | .linkedInstanceData .., _
   | .stockObject _, _ | .tupleIterator _, _ | .listIterator _, _ | .tupleIteratorData _, _ | .listIteratorData _, _ | .exceptionTypeTuple _, _ | .updateSequence _, _ => .nonCallable
   | _, _ => .unsupported
