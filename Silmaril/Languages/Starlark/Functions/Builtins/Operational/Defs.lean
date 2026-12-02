@@ -204,6 +204,41 @@ inductive DictPopItems (state : State) (address : Address) : Outcome Lists.Value
       DictPopItems state address (allocateTuple [row.key, row.value]
         { state with heap := state.heap.setIfInBounds address ⟨.dict rows, false⟩ })
 
+/-- The optional index is checked before any mutation guard. -/
+inductive ListPopIndices (length : Nat) : Option Lists.Value → Except Error (Fin length) → Prop where
+  | last : ListPopIndices length none (normalizeIndex length (.scalar (.int (Int.ofNat length - 1))))
+  | notInt {value : Lists.Value} : (∀ n, value ≠ .scalar (.int n)) →
+      ListPopIndices length (some value) (.error .indexType)
+  | overflow {index : Int} : ¬ (-9223372036854775808 ≤ index ∧ index ≤ 9223372036854775807) →
+      ListPopIndices length (some (.scalar (.int index))) (.error (.listPopIndexOverflow index))
+  | explicit {index : Int} : -9223372036854775808 ≤ index ∧ index ≤ 9223372036854775807 →
+      ListPopIndices length (some (.scalar (.int index))) (normalizeIndex length (.scalar (.int index)))
+
+/-- Resolve the reached index before checking mutability. A successful
+removal retains the original element and changes just the list cell. -/
+inductive ListPops (state : State) (address : Address) (index : Option Lists.Value) :
+    Outcome Lists.Value → Prop where
+  | dangling : state.heap[address]? = none →
+      ListPops state address index (.error (.danglingAddress address) state)
+  | wrongKind {cell : Cell} : state.heap[address]? = some cell → (∀ fields, cell.contents ≠ .list fields) →
+      ListPops state address index (.error (.wrongCellKind address) state)
+  | badIndex {fields : List Lists.Value} {frozen : Bool} {error : Error} :
+      state.heap[address]? = some ⟨.list fields, frozen⟩ →
+      ListPopIndices fields.length index (.error error) →
+      ListPops state address index (.error error state)
+  | frozen {fields : List Lists.Value} {position : Fin fields.length} :
+      state.heap[address]? = some ⟨.list fields, true⟩ → ListPopIndices fields.length index (.ok position) →
+      ListPops state address index (.error (.frozen address) state)
+  | active {fields : List Lists.Value} {position : Fin fields.length} :
+      state.heap[address]? = some ⟨.list fields, false⟩ → ListPopIndices fields.length index (.ok position) →
+      address ∈ state.iterators → ListPops state address index (.error (.activeIteration address) state)
+  | removed {fields : List Lists.Value} {position : Fin fields.length} :
+      state.heap[address]? = some ⟨.list fields, false⟩ → ListPopIndices fields.length index (.ok position) →
+      address ∉ state.iterators → ListPops state address index
+        (let survivors := fields.take position.val ++ fields.drop (position.val + 1)
+         .ok (fields[position.val]'position.isLt)
+           { state with heap := state.heap.setIfInBounds address ⟨.list survivors, false⟩ })
+
 /-- Built-in calls on expanded arguments, with independent arity, type and
 store premises. Collection allocation reuses the shared heap primitives. -/
 inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value → Prop where
@@ -261,6 +296,10 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       Quantifies .all false state value out → Invokes state .all ⟨[value], []⟩ out
   | listExtend {address : Address} {value : Lists.Value} {out : Outcome Lists.Value} :
       Extends state address value out → Invokes state (.listExtend address) ⟨[value], []⟩ out
+  | listPopLast {address : Address} {out : Outcome Lists.Value} :
+      ListPops state address none out → Invokes state (.listPop address) ⟨[], []⟩ out
+  | listPopAt {address : Address} {value : Lists.Value} {out : Outcome Lists.Value} :
+      ListPops state address (some value) out → Invokes state (.listPop address) ⟨[value], []⟩ out
   | listClear {address : Address} {out : Outcome Unit} :
       ListEdits state address (fun _ replacement => replacement = .ok []) out →
       Invokes state (.listClear address) ⟨[], []⟩ (Outcome.resume out fun () => pure (.scalar .none))

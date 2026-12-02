@@ -4,6 +4,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.Operational.Defs
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Eval
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryMutation
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryUpdate
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListPop
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Snapshots
 
 public section
@@ -95,6 +96,12 @@ and the full reached store after iterator restoration. -/
 theorem dictUpdates_iff_updateCall (address : Address) (state : State) (actual : Actual)
     (out : Outcome Lists.Value) : DictUpdates address state actual out ↔ updateCall address actual state = out :=
   Proofs.Languages.Starlark.Functions.Builtins.dictUpdates_iff_updateCall address state actual out
+
+/-- List pop agrees on index validation, the first guard error, and the
+original value and exact reached store after removal. -/
+theorem listPops_iff_popListAt (state : State) (address : Address) (index : Option Lists.Value) (out : Outcome Lists.Value) :
+    ListPops state address index out ↔ popListAt address index state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.listPops_iff_popListAt state address index out
 
 /-- The built-in rules account for the exact value or error and final store. -/
 theorem invokes_iff_invoke (state : State) (id : Builtin) (args : Actual) (out : Outcome Lists.Value) :

@@ -35,6 +35,8 @@ import Silmaril.Languages.Starlark.Frontend.Module.ForChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.ForChecks
 import Silmaril.Languages.Starlark.Frontend.Module.BoundMethodChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.BoundMethodChecks
+import Silmaril.Languages.Starlark.Frontend.Module.ListPopChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.ListPopChecks
 import Silmaril.Languages.Starlark.Frontend.Module.DictionaryMethodChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.DictionaryMethodChecks
 import Silmaril.Languages.Starlark.Frontend.Module.DictionarySnapshotChecks
@@ -71,10 +73,11 @@ open Silmaril.Languages.Starlark.Frontend.Module
     comprehensionSyntax
     tupleDisplayControls tupleSyntaxControls tupleSpanSource tupleDisplaySpans forControls forSyntaxControls topLevelMixedFor
     MethodControl appendControls extendClearControls FrozenMethodControl frozenExtendClearControls dictionaryClearSource
+    listPopControls frozenListPopControls listPopSimpleSource
     appendProducerLabel appendProducer appendFrozenConsumer appendIdentitySource appendKeySource
     DictMethodControl FrozenDictControl dictionaryMethodControls frozenDictControls
     dictionaryMethodProducerLabel dictionaryDeepGetSource dictMutationVerb
-    dictMutationControls frozenDictMutationControls emptyPopSource deepPopSource excludedListPopSource
+    dictMutationControls frozenDictMutationControls emptyPopSource deepPopSource
     dictPopItemControls frozenDictPopItemControls frozenEmptyPopItemProducer frozenEmptyPopItemSource deepPopItemSource
     DictUpdateControl dictUpdateControls frozenDictUpdateControls
     snapshotControls snapshotViewSource snapshotProducerLabel snapshotProducer snapshotFrozenSource
@@ -542,8 +545,9 @@ public def main (args : List String) : IO Unit := do
   let requiredOnly := Json.mkObj [("name", toJson "required-only-bare-star-without-positionals"),
     ("source", toJson requiredOnlySource), ("accepts", toJson true),
     ("module", moduleObservation (.exportedInt 7))]
-  let methods := (appendControls ++ extendClearControls).toArray.map methodFixture ++
-    frozenExtendClearControls.toArray.map frozenMethodFixture ++ #[
+  let methods := (appendControls ++ extendClearControls ++ listPopControls).toArray.map methodFixture ++
+    (frozenExtendClearControls ++ frozenListPopControls).toArray.map frozenMethodFixture ++ #[
+      methodGoOnly "list-pop-direct-singleton" listPopSimpleSource 7,
     appendFrozenFixture,
     methodGoOnly "go-bound-append-fresh-identity" appendIdentitySource 0,
     methodGoOnly "go-bound-append-fresh-keys" appendKeySource 33,
@@ -556,7 +560,6 @@ public def main (args : List String) : IO Unit := do
   let mutations := dictMutationControls.toArray.map dictMethodFixture ++
     frozenDictMutationControls.toArray.map frozenDictFixture ++ #[
       methodGoOnly "go-dict-pop-uninitialized-skips-hash" emptyPopSource 42,
-      methodGoOnly "go-list-pop-receiver-outside-profile" excludedListPopSource 7,
       Json.mkObj [("name", toJson "go-dict-pop-deep-candidate"), ("source", toJson deepPopSource),
         ("accepts", toJson true), ("module", Json.mkObj [("phase", toJson "runtime"),
           ("want", toJson "comparison exceeded maximum recursion depth")])]]

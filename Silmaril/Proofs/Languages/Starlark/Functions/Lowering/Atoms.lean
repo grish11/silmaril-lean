@@ -149,7 +149,7 @@ private theorem selectAction (selector : Attribute) (values : List Value) :
   · exact actionThrow _
   · rw [Attribute.select]
     cases selector.bind value
-    · cases selector.excludedReceiver value <;> exact actionThrow _
+    · exact actionThrow _
     · exact actionPure _
   · exact actionThrow _
 

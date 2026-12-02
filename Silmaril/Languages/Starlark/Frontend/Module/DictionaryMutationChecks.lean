@@ -94,8 +94,6 @@ public def deepPopSource := dictionaryDeepGetSource.replace "table.get(" "table.
   | .ok (.ok published _) => published.exports.lookup "out" == some (int 37)
   | _ => false
 
-public def excludedListPopSource := "xs=[7]\nout=xs.pop()"
-
 public def dictPopItemControls : List DictMethodControl := [
   ⟨"dict-popitem-first-insertion-and-replacement", setup ++
     "alias[7.0]=31\nalias[9]=40\npair=alias.popitem()\nalias[7]=44\n" ++
@@ -195,9 +193,9 @@ public def deepPopItemSource : String :=
 
 -- Go skips hashing on deletion from a never-initialized table. The
 -- canonical dictionary has ordered rows and validates every reached key.
-#guard match runtimeError emptyPopSource, runtimeError excludedListPopSource with
-  | some (.unhashableKey (.list _)), some (.unsupportedAttribute (.list _) "pop") => true
-  | _, _ => false
+#guard match runtimeError emptyPopSource with
+  | some (.unhashableKey (.list _)) => true
+  | _ => false
 
 #guard ([.pop, .popitem, .setdefault] : List Lists.Attribute).all fun selector =>
   let select := "a={7:8}." ++ selector.name ++ "\n"

@@ -256,6 +256,34 @@ and dictionary keys. Dictionary receivers use the separate clear rule
 below.
 [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/BoundMethodChecks.lean)
 
+## Bound list pop
+
+List `pop` accepts zero or one positional argument. Checked call preparation
+evaluates and expands the reached operands. Keyword rejection precedes
+positional arity. An omitted index selects the last reached element. An
+explicit index must be a Starlark integer in the signed 64-bit range of
+the pinned Linux/amd64 Go oracle. Booleans and floats fail type checking.
+Negative indices add the reached length. The resulting position must be
+within the list. An empty default pop fails with an index of `-1`.
+These method rules leave ordinary checked subscript index bounds unchanged.
+
+The method checks the reached list and index before frozen and active-iterator
+guards. A successful pop edits the original cell and retains the order of
+the surviving fields. It returns the removed value by reference, including
+when that value is the receiver itself, and allocates no result cell. An
+error preserves the full store reached by operand evaluation.
+`listPops_iff_popListAt` gives exact agreement with the independent rules.
+[Proofs](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/ListPopChecks.lean)
+
+The pinned spec's method entry rejects negative indices. Pinned Go and
+the checked profile accept in-range negative indices, as does CPython.
+CPython also accepts Boolean indices and permits the tested removal during
+iteration before an immediate break. The signed-width conversion is
+specific to the selected Go platform profile. List `insert`, `remove` and
+`index`, discovery, host receivers, attribute stores, and bound-method
+identity and keys remain outside the slice.
+[Pinned spec][spec-list-pop] · [Pinned Go pop][go-list-pop] · [Pinned Go integer conversion][go-list-pop-int]
+
 ## Bound dictionary get and clear
 
 `get` accepts one or two positional arguments. Call preparation evaluates
@@ -362,9 +390,9 @@ CPython permits the tested mutations before an immediate loop break.
 It returns the fallback on the tested iterated pop miss, and raises a
 type error for an unhashable pop key where Lean and Go first report the
 iteration guard. CPython returns the supplied fallback for the unhashable
-key in both tested empty cases, including after clear. Dictionary
-other receiver families including list pop, discovery, attribute stores and bound-method
-identity and keys remain outside the checked slice.
+key in both tested empty cases, including after clear. The shared selector
+dispatches to the distinct list and dictionary pop rules by receiver type.
+Discovery, attribute stores, and bound-method identity and keys remain excluded.
 [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/DictionaryMutationChecks.lean)
 
 ## Bound dictionary popitem
@@ -515,6 +543,9 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [spec-list-clear]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#list%C2%B7clear
 [go-list-edit]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1346-L1370
 [go-list-extend]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L620-L634
+[spec-list-pop]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#list%C2%B7pop
+[go-list-pop]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1446-L1467
+[go-list-pop-int]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/int.go#L374-L398
 
 [spec-dict-get]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7get
 [spec-dict-clear]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7clear

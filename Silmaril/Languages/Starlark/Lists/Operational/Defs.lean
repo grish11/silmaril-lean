@@ -7,17 +7,14 @@ public section
 
 namespace Silmaril.Languages.Starlark.Lists
 
-/-- Selection binds the list address without inspecting or modifying its cell. -/
+/-- Selection binds the receiver address without inspecting or modifying its cell. -/
 inductive Attribute.Selects (state : State) : Attribute → List Value → Outcome Value → Prop where
   | bound {selector : Attribute} {receiver : Value} {method : Builtin} :
       selector.bind receiver = some method →
       Selects state selector [receiver] (.ok (.builtin method) state)
   | missing {selector : Attribute} {receiver : Value} :
-      selector.bind receiver = none → selector.excludedReceiver receiver = false →
+      selector.bind receiver = none →
       Selects state selector [receiver] (.error (.missingAttribute receiver selector.name) state)
-  | excluded {selector : Attribute} {receiver : Value} :
-      selector.bind receiver = none → selector.excludedReceiver receiver = true →
-      Selects state selector [receiver] (.error (.unsupportedAttribute receiver selector.name) state)
   | malformed {selector : Attribute} {values : List Value} :
       (∀ value, values ≠ [value]) →
       Selects state selector values (.error .attributeOperands state)
