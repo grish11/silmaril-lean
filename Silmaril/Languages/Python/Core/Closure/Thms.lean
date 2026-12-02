@@ -7,6 +7,13 @@ public section
 
 namespace Silmaril.Languages.Python.Core.Closure
 
+theorem floatOfBool_bits (value : Bool) :
+    (floatOfBool value).val.bits = (if value then 0x3ff0000000000000 else 0) := by
+  cases value <;> rfl
+
+theorem invokeStockFloat_bool (value : Bool) :
+    invokeStockFloat some [.bool value] = .ok (.float64 (floatOfBool value)) := rfl
+
 /-- For a positive divisor, this interval uniquely specifies the floor quotient
 and the remainder, regardless of the numerator's sign. -/
 theorem intDivMod_pos {numerator divisor quotient remainder : Int} (positive : 0 < divisor) :

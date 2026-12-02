@@ -34,7 +34,7 @@ def expandPositional : Value → Except PositionalInputFailure (List Value)
       | .scalar value => .ok (Value.ofScalar value)
       | .text _ => .error .unsupportedIterable
   | .none | .int _ | .bool _ | .float64 _ | .exceptionClass _ | .exceptionInstance _ | .function _ => .error .notIterable
-  | .linkedClass _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .notIterable
+  | .linkedClass _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .notIterable
   | .text _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData ..
   | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData ..
   | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ => .error .unsupportedIterable

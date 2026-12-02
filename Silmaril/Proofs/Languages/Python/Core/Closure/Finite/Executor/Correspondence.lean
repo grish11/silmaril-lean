@@ -754,6 +754,7 @@ private theorem invokeNative_project (rows : CodeRows) (heap : HeapTable) (calle
   | stockIterator operation => exact immediateCall_project heap caller stack arguments (.stockIterator operation)
   | boundIteratorNext receiver => exact immediateCall_project heap caller stack arguments (.boundIteratorNext receiver)
   | assertIs => exact immediateCall_project heap caller stack arguments .assertIs
+  | assertIsNot => exact immediateCall_project heap caller stack arguments .assertIsNot
   | boundDictionary method receiver => exact immediateCall_project heap caller stack arguments (.boundDictionary method receiver)
   | assertRaises onReturn => exact immediateCall_project heap caller stack arguments (.assertRaises onReturn)
 
