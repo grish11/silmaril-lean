@@ -50,22 +50,23 @@ end
 mutual
   /-- Source guardedness. Every occurrence of the bound variable is
   below an owning pointer or a reference. -/
-  inductive Guarded : RecursiveBody → Prop where
+  inductive Guarded {α : Type} : RecursiveBody α → Prop where
     | unit : Guarded .unit
     | integer : Guarded .integer
     | boolean : Guarded .boolean
-    | owned (n : Nat) (body : RecursiveBody) : Guarded (.owned n body)
-    | unique (κ : Lft) (body : RecursiveBody) : Guarded (.unique κ body)
-    | shared (κ : Lft) (body : RecursiveBody) : Guarded (.shared κ body)
+    | owned (n : Nat) (body : RecursiveBody α) : Guarded (.owned n body)
+    | unique (κ : α) (body : RecursiveBody α) : Guarded (.unique κ body)
+    | shared (κ : α) (body : RecursiveBody α) : Guarded (.shared κ body)
     | product {fields} : GuardedList fields → Guarded (.product fields)
     | sum {variants} : GuardedList variants → Guarded (.sum variants)
 
-  inductive GuardedList : List RecursiveBody → Prop where
+  inductive GuardedList {α : Type} : List (RecursiveBody α) → Prop where
     | nil : GuardedList []
     | cons {ty types} : Guarded ty → GuardedList types → GuardedList (ty :: types)
 end
 
-theorem Guarded.self_rejected : ¬ Guarded .self := fun guard => nomatch guard
+theorem Guarded.self_rejected {α : Type} : ¬ Guarded (.self : RecursiveBody α) :=
+  fun guard => nomatch guard
 
 mutual
   def width {α : Type} (selfWidth : Nat) : RecursiveBody α → Nat

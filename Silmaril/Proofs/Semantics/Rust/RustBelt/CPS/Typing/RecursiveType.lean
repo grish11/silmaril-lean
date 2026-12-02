@@ -16,6 +16,36 @@ open CPS.Typing.RecursiveBody
 
 variable {GF : BundledGFunctors} [TypeG GF]
 
+theorem mapLifetime_guarded {α β : Type} (f : α → β) {body : RecursiveBody α}
+    (guard : body.Guarded) : (body.mapLifetime f).Guarded := by
+  refine Guarded.rec (motive_1 := fun ty _ => (ty.mapLifetime f).Guarded)
+    (motive_2 := fun types _ => GuardedList (mapLifetimes f types))
+    .unit .integer .boolean (fun n ty => .owned n (ty.mapLifetime f))
+    (fun κ ty => .unique (f κ) (ty.mapLifetime f))
+    (fun κ ty => .shared (f κ) (ty.mapLifetime f)) ?_ ?_ .nil ?_ guard
+  · exact fun _ h => .product h
+  · exact fun _ h => .sum h
+  · exact fun _ _ head tail => .cons head tail
+
+mutual
+  theorem mapLifetime_comp {α β γ : Type} (f : α → β) (g : β → γ) (body : RecursiveBody α) :
+      (body.mapLifetime f).mapLifetime g = body.mapLifetime (g ∘ f) := by
+    cases body with
+    | self | unit | integer | boolean => rfl
+    | owned _ ty | unique _ ty | shared _ ty =>
+      simp only [mapLifetime, mapLifetime_comp f g ty, Function.comp_apply]
+    | product fields | sum fields =>
+      simp only [mapLifetime, mapLifetimes_comp f g fields]
+
+  private theorem mapLifetimes_comp {α β γ : Type} (f : α → β) (g : β → γ)
+      (fields : List (RecursiveBody α)) :
+      mapLifetimes g (mapLifetimes f fields) = mapLifetimes (g ∘ f) fields := by
+    cases fields with
+    | nil => rfl
+    | cons ty rest =>
+      simp only [mapLifetimes, mapLifetime_comp f g ty, mapLifetimes_comp f g rest]
+end
+
 mutual
   theorem interp_width (body : RecursiveBody) (self : PackedType GF) :
       (body.interp self).size = body.width self.size := by
