@@ -161,4 +161,51 @@ theorem match_freezing (names : Names)
         Results names.borrow.tags names.publicCalls vt vs ∗ frame :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.match_freezing names boundT boundS size positive sourceAt targetAt sourceStable entries publicAt disjoint safe actual frame
 
+/-- A successful read maps items while preserving metadata and the effective
+entry at each address outside the accessed range. -/
+theorem read_outside {blocks next : Sparse.Blocks} {calls : List CallId} {p : Sparse.Place}
+    {loc : Location} (read : blocks.read calls p = some next) (outside : loc ∉ p.locations) :
+    ∃ f : Sparse.Item → Sparse.Item,
+      next loc.1 = (blocks loc.1).map (List.map f) ∧
+        (∀ item, (f item).info = item.info) ∧
+        (∀ item, (f item).effective loc.2 = item.effective loc.2) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.read_outside read outside
+
+/-- Preserve strong call entries at all physically untouched offsets. -/
+theorem read_calls_outside {maps : Maps} {t : Sparse.State} {blocks : Sparse.Blocks} {p : Sparse.Place}
+    (frame : ReadRangeFrame maps p) (read : t.blocks.read t.calls p = some blocks)
+    (old : CallResource.Interprets maps.calls t) :
+    CallResource.Interprets maps.calls { t with blocks } :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.read_calls_outside frame read old
+
+/-- Preserve represented tag control at all physically untouched offsets. -/
+theorem read_views_outside {maps : Maps} {t s : Sparse.State} {blocks : Sparse.Blocks} {p : Sparse.Place}
+    (frame : ReadRangeFrame maps p) (read : t.blocks.read t.calls p = some blocks)
+    (old : TagView.Mixed.Interpretation maps.tags maps.target maps.source t s) :
+    TagView.Mixed.Interpretation maps.tags maps.target maps.source { t with blocks } s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.read_views_outside frame read old
+
+/-- Match a freezing read with represented control outside the byte range,
+including control at other offsets of the selected allocation. -/
+theorem match_freezing_range (names : Names)
+    {targetProgram sourceProgram : CallResource.Simulation.Program.Table}
+    {scalar : OpenCall.ScalarRel} {maps : Maps} {t s next : Sparse.State}
+    {p q : Sparse.Place} {st tt : Sparse.Tree} {out : Source.Expr} {spawned : List Source.Expr}
+    {ht hs : Source.HeadRelation} (boundT : Source.HeadBounds ht) (boundS : Source.HeadBounds hs)
+    (size : q.size = p.size) (positive : p.size ≠ 0)
+    (sourceAt : s.blocks p.location.1 = some st) (targetAt : t.blocks p.location.1 = some tt)
+    (sourceStable : Materialized p s.calls st) (entries : UpdatingEntries p s.calls st tt)
+    (publicAt : PublicRange maps s p) (disjoint : ReadRangeFrame maps p)
+    (safe : ∃ result after children, Source.PrimStep hs (.copy (.place p)) s result after children)
+    (actual : Source.PrimStep ht (.copy (.place q)) t out next spawned) (frame : IProp GF) :
+    ⊢ WithPublicHeap names targetProgram sourceProgram scalar maps t s ∗
+      PublicScalar.Related names.borrow.tags names.publicCalls
+        (.pointer q.location q.tag) (.pointer p.location p.tag) ∗ frame -∗
+      ∃ vt : Sparse.Value, ∃ vs : Sparse.Value, ∃ back : Sparse.State,
+        ⌜out = .val vt ∧ spawned = [] ∧ back = s ∧
+          Source.PrimStep hs (.copy (.place p)) s (.val vs) back []⌝ ∗
+        WithPublicHeap names targetProgram sourceProgram scalar maps next back ∗
+        Results names.borrow.tags names.publicCalls vt vs ∗ frame :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.match_freezing_range names boundT boundS size positive sourceAt targetAt sourceStable entries publicAt disjoint safe actual frame
+
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy

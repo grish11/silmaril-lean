@@ -13,7 +13,7 @@ open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coher
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example
-open Iris Iris.BI Iris.Std.PartialMap
+open Iris Iris.Algebra Iris.BI Iris.Std.PartialMap
 
 attribute [local instance] lexOrd
 
@@ -36,19 +36,22 @@ theorem copy_two_bytes :
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example.copy_two_bytes
 
 /-- A root read physically freezes the target child's two Active entries.
-The source child stays Frozen, and the other allocation keeps its observation. -/
+The source child stays Frozen. Its paired public view at offset two retains
+control, and the other allocation keeps its observation. -/
 theorem copy_freezes_child :
     ⊢ |==> ∃ names : Composite.Names,
       WithPublicHeap (GF := GF) names ∅ ∅ PublicScalar.Observation freezeMaps
         (freezeState false .frozen) (freezeState true .frozen) ∗
       Results names.borrow.tags names.publicCalls (value false) (value true) ∗
+      ghost_map_elem names.borrow.target .discard (1, 1) freezeBytes ∗
       PublicScalar.At names.borrow.tags names.publicCalls (freezeState false .frozen)
         (freezeState true .frozen) (2, 0) ∗
       ⌜(freezeState false .frozen).blocks 1 ≠ (freezeState false .active).blocks 1 ∧
         Source.PrimStep Source.CopyBindHead (.copy (.place freezePlace))
           (freezeState false .active) (.val (value false)) (freezeState false .frozen) [] ∧
         Source.PrimStep Source.CopyBindHead (.copy (.place freezePlace))
-          (freezeState true .frozen) (.val (value true)) (freezeState true .frozen) []⌝ :=
+          (freezeState true .frozen) (.val (value true)) (freezeState true .frozen) [] ∧
+        TagView.PublicControl (freezeState false .frozen) (1, 2) 1 (.integer 25)⌝ :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example.copy_freezes_child
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example

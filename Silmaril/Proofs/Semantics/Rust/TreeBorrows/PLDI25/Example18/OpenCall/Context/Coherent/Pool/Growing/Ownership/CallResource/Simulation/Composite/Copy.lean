@@ -291,30 +291,160 @@ theorem read_freezing_transfer {p : Sparse.Place} {sc tc : List CallId} {sb tb s
       rw [perm]
       exact oldPair.2
 
-private theorem read_calls_frame {maps : Maps} {t : Sparse.State} {block : Block}
-    (frame : ReadFrame maps block) (updated : Sparse.Tree)
+private theorem read_map {calls : List CallId} {via : Tag} {offsets : List Int}
+    {tree next : Sparse.Tree}
+    (read : tree.mapM (fun item => item.read calls via offsets) = some next) :
+    next = tree.map (updatedItem calls via offsets) := by
+  have aligned := List.mapM_eq_some_iff_forall₂.mp read
+  clear read
+  induction aligned with
+  | nil => rfl
+  | cons head _ ih =>
+    unfold Sparse.Item.read at head
+    split at head
+    · cases Option.some.inj head
+      exact congrArg (List.cons _) ih
+    · contradiction
+
+theorem read_outside {blocks next : Sparse.Blocks} {calls : List CallId} {p : Sparse.Place}
+    {loc : Location} (read : blocks.read calls p = some next) (outside : loc ∉ p.locations) :
+    ∃ f : Sparse.Item → Sparse.Item,
+      next loc.1 = (blocks loc.1).map (List.map f) ∧
+        (∀ item, (f item).info = item.info) ∧
+        (∀ item, (f item).effective loc.2 = item.effective loc.2) := by
+  unfold Sparse.Blocks.read at read
+  cases found : blocks p.location.1 with
+  | none => simp [found, bind] at read
+  | some tree =>
+    simp only [found, bind, Option.bind_some] at read
+    split at read
+    · let via := Sparse.tagPath (tree.map Sparse.Item.info) p.tag
+      cases access : tree.mapM (fun item => item.read calls via p.offsets) with
+      | none => rw [show tree.mapM (fun item => item.read calls via p.offsets) = none from access] at read
+                contradiction
+      | some updated =>
+        change (tree.mapM (fun item => item.read calls via p.offsets) >>= _) = some next at read
+        simp only [access, bind, Option.bind_some, Option.pure_def, Option.some.injEq] at read
+        rw [← read]
+        by_cases same : loc.1 = p.location.1
+        · have outsideOffset : loc.2 ∉ p.offsets := fun inside => outside (by
+            have atLoc := List.mem_map_of_mem (f := fun off => (p.location.1, off)) inside
+            simpa [Sparse.Place.locations, ← same, Prod.eta] using atLoc)
+          refine ⟨updatedItem calls via p.offsets, ?_, fun _ => rfl, fun item => ?_⟩
+          · simp only [same, ite_true, found, Option.map_some, read_map access]
+          · simp [updatedItem, Sparse.Item.effective, outsideOffset]
+        · exact ⟨id, by simp [same], fun _ => rfl, fun _ => rfl⟩
+    · contradiction
+
+private theorem read_find {f : Sparse.Item → Sparse.Item} (info : ∀ item, (f item).info = item.info)
+    (tree : Sparse.Tree) (tag : Sparse.NumericTag) :
+    (tree.map f).find? (fun item => item.info.tag == tag) =
+      (tree.find? (fun item => item.info.tag == tag)).map f := by
+  induction tree with
+  | nil => rfl
+  | cons item rest ih =>
+    simp only [List.map_cons, List.find?_cons, info]
+    cases item.info.tag == tag <;> simp [ih]
+
+private theorem read_projects {f : Sparse.Item → Sparse.Item} {off : Int}
+    (info : ∀ item, (f item).info = item.info)
+    (atOffset : ∀ item, (f item).effective off = item.effective off) (tree : Sparse.Tree) :
+    (tree.map f).map (Sparse.Item.project off) = tree.map (Sparse.Item.project off) := by
+  simp only [List.map_map]
+  apply List.map_congr_left
+  intro item _
+  simp [Sparse.Item.project, info, atOffset]
+
+private theorem read_call_location {t : Sparse.State} {blocks : Sparse.Blocks}
+    {c : CallId} {tag : Sparse.NumericTag} {loc : Location}
+    (old : CallResource.ProtectedAt t c tag loc)
+    (mapped : ∃ f : Sparse.Item → Sparse.Item,
+      blocks loc.1 = (t.blocks loc.1).map (List.map f) ∧
+        (∀ item, (f item).info = item.info) ∧
+        (∀ item, (f item).effective loc.2 = item.effective loc.2)) :
+    CallResource.ProtectedAt { t with blocks } c tag loc := by
+  obtain ⟨f, outside, info, atOffset⟩ := mapped
+  obtain ⟨tree, writer, located, found, protector, live⟩ := old.item
+  refine ⟨old.live, old.fresh, tree.map f, f writer, ?_, ?_, ?_, ?_⟩
+  · simp [outside, located]
+  · simp [read_find info, found]
+  · simpa only [info] using protector
+  · simpa only [TagView.Live, atOffset] using live
+
+private theorem read_tag_location {t : Sparse.State} {blocks : Sparse.Blocks}
+    {kind : TagView.Kind} {loc : Location} {tag : Sparse.NumericTag} {value : Sparse.Scalar}
+    (old : TagView.Mixed.Control kind t loc tag value)
+    (mapped : ∃ f : Sparse.Item → Sparse.Item,
+      blocks loc.1 = (t.blocks loc.1).map (List.map f) ∧
+        (∀ item, (f item).info = item.info) ∧
+        (∀ item, (f item).effective loc.2 = item.effective loc.2)) :
+    TagView.Mixed.Control kind { t with blocks } loc tag value := by
+  obtain ⟨f, outside, info, atOffset⟩ := mapped
+  cases kind with
+  | localTag =>
+    obtain ⟨heap, item, found, same, protector, effective⟩ := old
+    refine ⟨heap, f item, ?_, ?_, ?_, ?_⟩
+    · simp [outside, found]
+    · simpa only [info] using same
+    · simpa only [info] using protector
+    · simpa only [atOffset] using effective
+  | active =>
+    obtain ⟨heap, tree, writer, located, found, active, shape⟩ := old
+    refine ⟨heap, tree.map f, f writer, ?_, ?_, ?_, ?_⟩
+    · simp [outside, located]
+    · simp [read_find info, found]
+    · simpa only [info] using active
+    · simpa only [read_projects info atOffset, info] using shape
+  | reserved =>
+    obtain ⟨heap, tree, writer, located, found, active, shape⟩ := old
+    refine ⟨heap, tree.map f, f writer, ?_, ?_, ?_, ?_⟩
+    · simp [outside, located]
+    · simp [read_find info, found]
+    · simpa only [info] using active
+    · simpa only [read_projects info atOffset, info] using shape
+  | publicTag =>
+    intro nextTree located nextItem mem named live
+    change blocks loc.1 = some nextTree at located
+    rw [outside] at located
+    cases found : t.blocks loc.1 with
+    | none => simp [found] at located
+    | some tree =>
+      have treeEq : tree.map f = nextTree := by simpa [found] using located
+      subst nextTree
+      obtain ⟨item, oldMem, rfl⟩ := List.mem_map.mp mem
+      have namedOld : item.info.tag = tag := by simpa only [info] using named
+      have liveOld : TagView.Live item loc.2 := by simpa only [TagView.Live, atOffset] using live
+      obtain ⟨own, heap⟩ := old tree found item oldMem namedOld liveOld
+      refine ⟨⟨by simpa only [atOffset] using own.1, ?_⟩, heap⟩
+      intro other member
+      obtain ⟨oldOther, oldMember, rfl⟩ := List.mem_map.mp member
+      simpa only [info, atOffset] using own.2 oldOther oldMember
+
+theorem read_calls_outside {maps : Maps} {t : Sparse.State} {blocks : Sparse.Blocks} {p : Sparse.Place}
+    (frame : ReadRangeFrame maps p) (read : t.blocks.read t.calls p = some blocks)
     (old : CallResource.Interprets maps.calls t) :
-    CallResource.Interprets maps.calls
-      { t with blocks := replaceBlock t.blocks block updated } := by
+    CallResource.Interprets maps.calls { t with blocks } := by
   refine ⟨old.live, old.fresh, ?_, old.unique⟩
   intro c payload tag locations loc kind callAt tagAt locAt
   obtain ⟨kindEq, actual⟩ := old.entries callAt tagAt locAt
-  refine ⟨kindEq, ⟨actual.live, actual.fresh, ?_⟩⟩
-  simpa only [replaceBlock, frame.calls callAt tagAt locAt, ite_false] using actual.item
+  exact ⟨kindEq, read_call_location actual (read_outside read (frame.calls callAt tagAt locAt))⟩
 
-private theorem read_views_frame {maps : Maps} {t s : Sparse.State} {block : Block}
-    (frame : ReadFrame maps block) (updated : Sparse.Tree)
+theorem read_views_outside {maps : Maps} {t s : Sparse.State} {blocks : Sparse.Blocks} {p : Sparse.Place}
+    (frame : ReadRangeFrame maps p) (read : t.blocks.read t.calls p = some blocks)
     (old : TagView.Mixed.Interpretation maps.tags maps.target maps.source t s) :
-    TagView.Mixed.Interpretation maps.tags maps.target maps.source
-      { t with blocks := replaceBlock t.blocks block updated } s := by
+    TagView.Mixed.Interpretation maps.tags maps.target maps.source { t with blocks } s := by
   refine ⟨old.fresh, ⟨old.target.kind, old.target.oneBlock, ?_⟩, old.source, old.domains⟩
   intro tag loc value kind tagAt byteAt
-  have away : loc.1 ≠ block := fun same => by rw [frame.views tag loc same] at byteAt; contradiction
-  have held := old.target.control tagAt byteAt
-  cases kind <;>
-    simpa only [TagView.Mixed.Control, TagView.Mixed.LocalRootControl,
-      TagView.Mixed.ActiveControl, TagView.Mixed.ReservedControl, TagView.PublicControl,
-      replaceBlock, away, ite_false] using held
+  have outside : loc ∉ p.locations := fun inside => by rw [frame.views tag loc inside] at byteAt; contradiction
+  exact read_tag_location (old.target.control tagAt byteAt) (read_outside read outside)
+
+private theorem range_frame_of_block {maps : Maps} {p : Sparse.Place}
+    (frame : ReadFrame maps p.location.1) : ReadRangeFrame maps p := by
+  have block {loc : Location} (inside : loc ∈ p.locations) : loc.1 = p.location.1 := by
+    obtain ⟨off, _, rfl⟩ := List.mem_map.mp inside
+    rfl
+  exact ⟨fun tag loc mem => frame.views tag loc (block mem),
+    fun c t l mem => frame.calls c t l (block mem)⟩
 
 private theorem read_blocks_relation {t s : Sparse.State} {p : Sparse.Place}
     {sourceTree updated : Sparse.Tree} (sourceAt : s.blocks p.location.1 = some sourceTree)
@@ -505,7 +635,7 @@ theorem match_directional (names : Names)
   iframe programs %state calls views publicCalls taint heap results frame
   exact pure_intro ⟨rfl, rfl, rfl, rfl, sourceStep⟩
 
-theorem match_freezing (names : Names)
+theorem match_freezing_range (names : Names)
     {targetProgram sourceProgram : CallResource.Simulation.Program.Table}
     {scalar : OpenCall.ScalarRel} {maps : Maps} {t s next : Sparse.State}
     {p q : Sparse.Place} {st tt : Sparse.Tree} {out : Source.Expr} {spawned : List Source.Expr}
@@ -513,7 +643,7 @@ theorem match_freezing (names : Names)
     (size : q.size = p.size) (positive : p.size ≠ 0)
     (sourceAt : s.blocks p.location.1 = some st) (targetAt : t.blocks p.location.1 = some tt)
     (sourceStable : Materialized p s.calls st) (entries : UpdatingEntries p s.calls st tt)
-    (publicAt : PublicRange maps s p) (disjoint : ReadFrame maps p.location.1)
+    (publicAt : PublicRange maps s p) (disjoint : ReadRangeFrame maps p)
     (safe : ∃ result after children, Source.PrimStep hs (.copy (.place p)) s result after children)
     (actual : Source.PrimStep ht (.copy (.place q)) t out next spawned) (frame : IProp GF) :
     ⊢ WithPublicHeap names targetProgram sourceProgram scalar maps t s ∗
@@ -555,8 +685,8 @@ theorem match_freezing (names : Names)
       (callProjection s.blocks.layout maps.calls) t' s :=
     { state with blocks := read_blocks_relation sourceAt directional state.blocks }
   have calls' : CallResource.Interprets maps.calls t' ∧ CallResource.Interprets maps.calls s :=
-    ⟨read_calls_frame disjoint updated calls.1, calls.2⟩
-  have views' := read_views_frame disjoint updated views
+    ⟨read_calls_outside disjoint targetBorrow calls.1, calls.2⟩
+  have views' := read_views_outside disjoint targetBorrow views
   have targetPublic : CallResource.Public.Preserves t t' := ⟨Nat.le_refl _, Or.inr⟩
   have sourcePublic : CallResource.Public.Preserves s s := ⟨Nat.le_refl _, Or.inr⟩
   ihave publicCalls := CallResource.Public.preserve targetPublic sourcePublic $$ publicCalls
@@ -577,5 +707,27 @@ theorem match_freezing (names : Names)
   iexists vt, vs, s
   iframe programs %state' %calls' %views' callAuth tagAuth targetAuth sourceAuth publicCalls taint heap' results frame
   exact pure_intro ⟨rfl, rfl, rfl, sourceStep⟩
+
+theorem match_freezing (names : Names)
+    {targetProgram sourceProgram : CallResource.Simulation.Program.Table}
+    {scalar : OpenCall.ScalarRel} {maps : Maps} {t s next : Sparse.State}
+    {p q : Sparse.Place} {st tt : Sparse.Tree} {out : Source.Expr} {spawned : List Source.Expr}
+    {ht hs : Source.HeadRelation} (boundT : Source.HeadBounds ht) (boundS : Source.HeadBounds hs)
+    (size : q.size = p.size) (positive : p.size ≠ 0)
+    (sourceAt : s.blocks p.location.1 = some st) (targetAt : t.blocks p.location.1 = some tt)
+    (sourceStable : Materialized p s.calls st) (entries : UpdatingEntries p s.calls st tt)
+    (publicAt : PublicRange maps s p) (disjoint : ReadFrame maps p.location.1)
+    (safe : ∃ result after children, Source.PrimStep hs (.copy (.place p)) s result after children)
+    (actual : Source.PrimStep ht (.copy (.place q)) t out next spawned) (frame : IProp GF) :
+    ⊢ WithPublicHeap names targetProgram sourceProgram scalar maps t s ∗
+      PublicScalar.Related names.borrow.tags names.publicCalls
+        (.pointer q.location q.tag) (.pointer p.location p.tag) ∗ frame -∗
+      ∃ vt : Sparse.Value, ∃ vs : Sparse.Value, ∃ back : Sparse.State,
+        ⌜out = .val vt ∧ spawned = [] ∧ back = s ∧
+          Source.PrimStep hs (.copy (.place p)) s (.val vs) back []⌝ ∗
+        WithPublicHeap names targetProgram sourceProgram scalar maps next back ∗
+        Results names.borrow.tags names.publicCalls vt vs ∗ frame :=
+  match_freezing_range names boundT boundS size positive sourceAt targetAt sourceStable entries publicAt
+    (range_frame_of_block disjoint) safe actual frame
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy
