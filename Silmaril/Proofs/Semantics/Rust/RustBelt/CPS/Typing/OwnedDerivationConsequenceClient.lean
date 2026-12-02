@@ -12,7 +12,7 @@ open CPS Typing OwnedDerivation
 open Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.ConsequenceClient
 
 theorem offered_lookup_requires_conversion (L : LocalCtx) :
-    ¬ LocalTargets.Lookup [⟨"dispose", L, 2, expectedSlots⟩] "dispose" L offeredSlots := by
+    ¬ LocalTargets.Lookup [⟨"dispose", L, 2, expectedSlots, []⟩] "dispose" L offeredSlots := by
   intro lookup
   have equal := List.mem_singleton.mp lookup
   have slots := congrArg (fun target : LocalTarget => target.slots.toList) equal
@@ -36,7 +36,7 @@ theorem consequence_client_derived : MainDerivation "return" body := by
     apply Body.boolLiteral true (by decide)
     apply Body.ifBool (.var (by decide)) List.mem_cons_self
     · apply Body.releaseValue (p := .var "flag") (ty := .boolean) (.perm (.refl _))
-      apply Body.contConsequence (offered := [⟨"dispose", L, 2, offeredSlots⟩])
+      apply Body.contConsequence (offered := [⟨"dispose", L, 2, offeredSlots, []⟩])
       · intro target member
         rcases List.mem_singleton.mp member with rfl
         exact ⟨expectedSlots, List.mem_cons_self, .cons (.packUnit tagLayout) (.cons (.refl _) .nil)⟩
