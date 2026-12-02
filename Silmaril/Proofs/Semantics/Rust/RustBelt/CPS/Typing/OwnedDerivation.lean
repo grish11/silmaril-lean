@@ -3,6 +3,7 @@ module
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Case.Owned.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Context.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Product.Borrow.Defs
 
 import Silmaril.Semantics.Rust.RustBelt.CPS.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Thms
@@ -19,7 +20,9 @@ import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Memcpy.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Construction.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Case.Owned.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Write.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Product.Owned.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Product.Borrow.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Aggregate.Subtype.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.OwnedPointer.Inclusion.Thms
 
@@ -95,6 +98,7 @@ theorem body_closed {ret returnL scope T e localCont L returnTy required} (deriv
   | letpath _ bound _ _ ih => simpa [Expr.Closed, path_closed bound] using ih
   | delete bound _ _ ih => simpa [Expr.Closed, bound, value_closed] using ih
   | sumUnit bound _ _ _ ih => simpa [Expr.Closed, bound] using ih
+  | sumUnitSlice bound _ _ _ ih => simpa [Expr.Closed, path_closed bound] using ih
   | sumMove dstBound srcBound _ _ _ ih =>
     simpa [Expr.Closed, dstBound, srcBound, value_closed] using ih
   | move dstBound srcBound _ _ ih =>
@@ -682,6 +686,29 @@ private theorem slot_own_ptr (slot : Slot) (owning : slot.isOwner) :
   | slice n ty => rfl
   | unique | blockedBox | function => contradiction
 
+private theorem product_unique_parts_bound {scope : List String} {p : Expr} {κ : Lft}
+    (fields : List Layout) (off : Nat) (bound : PathBound scope p) :
+    ∀ a ∈ productUniqueParts p κ fields off, PathBound scope a.1 := by
+  induction fields generalizing off with
+  | nil => simp [productUniqueParts]
+  | cons field rest ih =>
+    intro a mem
+    simp only [productUniqueParts, List.mem_cons] at mem
+    rcases mem with rfl | mem
+    · exact .offset bound
+    · exact ih (off + field.width) a mem
+
+theorem product_unique_parts_interp (env : Environment) (p : Expr) (κ : Lft)
+    (fields : List Layout) (off : Nat) :
+    Context.interp (GF := GF) env (productUniqueParts p κ fields off) =
+      hastyPtrOffsets (env.close p) (uniqueProductPointer κ) (interpVariants fields) off := by
+  induction fields generalizing off with
+  | nil => rfl
+  | cons field rest ih =>
+    simp only [productUniqueParts, Context.interp, List.map_cons, Slot.entry, Slot.own,
+      interpVariants, hastyPtrOffsets, uniqueProductPointer, interp_width, productOffsetPath, close_offset] at *
+    exact congrArg (_ :: ·) (ih (off + field.width))
+
 theorem product_parts_interp (env : Environment) (p : Expr) (n : Nat) (fields : List Layout) (off : Nat) :
     Context.interp (GF := GF) env (productParts p n fields off) =
       hastyPtrOffsets (env.close p) (ownProductPointer n) (interpVariants fields) off := by
@@ -732,6 +759,7 @@ theorem extract_hasty {p : Expr} {slot : Slot} {T rest : OwnedDerivation.Context
   | perm _ hasty => exact hasty
   | splitProduct _ _ field _ =>
     exact product_parts_hasty _ _ _ _ _ (field.mem_iff.mpr List.mem_cons_self)
+  | splitUniqueProduct => rfl
   | mergeProduct _ _ _ owning => exact owner_hasty owning
 
 private theorem boxed_unique_not_product_part {q : Expr} {κ : Lft} {ty : Layout}
@@ -760,6 +788,16 @@ private theorem extract_rest_bound {scope : List String} {p : Expr} {owner : Slo
       bound (base, product) (take.mem_iff.mpr List.mem_cons_self)
     have partBound := scoped_remainder (input := [(p, owner)]) field
       (product_fields_bound baseBound product.allocation fields 0)
+    intro a mem
+    rcases List.mem_append.mp mem with mem | mem
+    · exact partBound a mem
+    · exact scoped_remainder (input := [(base, product)]) take bound a mem
+  | @splitUniqueProduct base _ κ ty fields _ frame rest take field =>
+    let product : Slot := .unique κ (.product fields)
+    have baseBound : PathBound scope base :=
+      bound (base, product) (take.mem_iff.mpr List.mem_cons_self)
+    have partBound := scoped_remainder (input := [(p, .unique κ ty)]) field
+      (product_unique_parts_bound fields 0 baseBound)
     intro a mem
     rcases List.mem_append.mp mem with mem | mem
     · exact partBound a mem
@@ -838,6 +876,17 @@ theorem extract_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
     have arrange := tctx_incl_perm E L perm
     rw [interp_append]
     exact tctx_incl_trans E L arrange split
+  | @splitUniqueProduct base _ κ ty fields _ frame rest take field =>
+    let packed := interpVariants (GF := GF) fields
+    have parts : TypeCtxExtractHasty E L (env.close p) (Slot.unique κ ty).own
+        (hastyPtrOffsets (env.close base) (uniqueProductPointer κ) packed 0)
+        (Context.interp env rest) := by
+      rw [← product_unique_parts_interp]
+      exact tctx_incl_perm E L (interp_perm env field)
+    have split := tctx_extract_split_uniq_prod E L (env.close base) (env.close p) κ
+      packed (Slot.unique κ ty).own (Context.interp env frame) (Context.interp env rest) parts
+    rw [interp_append]
+    exact tctx_incl_trans E L (tctx_incl_perm E L (interp_perm env take)) split
   | @mergeProduct p owner fields T rest layout nonempty take owning =>
     let packed := interpVariants (GF := GF) fields
     have packedNonempty : packed ≠ [] := interp_nonempty nonempty
@@ -1357,6 +1406,25 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
       (scope_after env names (body_closed tail)) (Int.natCast_nonneg tag) sumTy rfl takeDst lookup' write
     exact ih E available C env names matching (scoped_with_head (.var bound)
       (scoped_remainder (input := [(.var p, .whole (.uninit width))]) take pathsBound))
+  | @sumUnitSlice ret returnL returnTy required L localCont scope T rest p n variants next tag
+      bound lookup take tail ih =>
+    rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]), close_sum_unit]
+    let types := interpVariants (GF := GF) variants
+    let sumTy := packedSum types
+    let width := (Layout.sum variants).width
+    let before := (Slot.slice n (.uninit width)).own (GF := GF)
+    let after := (Slot.slice n (.initialized (.sum variants))).own (GF := GF)
+    have write : ⊢ typedWrite E L before sumTy.size sumTy.own after := by
+      rw [show sumTy.size = width from interp_width (.sum variants)]
+      exact Borrow.write_own_sized E L n width _ _ (uninit_ownership_has_size width)
+    have lookup' : types[(tag : Int).toNat]? = some packedUnit := by
+      rw [Int.toNat_natCast]
+      exact interp_variant lookup
+    iapply type_sum_unit E L C (Context.interp (GF := GF) env T) (Context.interp (GF := GF) env rest)
+      (tag : Int) types before after (env.close p) (env.close next)
+      (scope_after env names (body_closed tail)) (Int.natCast_nonneg tag) sumTy rfl
+      (extract_interp E L env take) lookup' write
+    exact ih E available C env names matching (scoped_with_head bound (extract_rest_bound take pathsBound))
   | @sumMove ret returnL returnTy required L localCont scope T rest dst src payload variants next tag dstBound srcBound lookup take tail ih =>
     rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]), close_sum_move]
     let types := interpVariants (GF := GF) variants

@@ -3,6 +3,7 @@ module
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Thms
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Case.Owned.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Product.Borrow.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Operational.Iris.Adequacy.Thms
 
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation
@@ -43,8 +44,16 @@ theorem product_parts_interp (env : Environment) (p : Expr) (n : Nat) (fields : 
       hastyPtrOffsets (env.close p) (ownProductPointer n) (interpVariants fields) off :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.product_parts_interp env p n fields off
 
-/-- Interpret permutation, split-field projection and nonempty product
-merge as the existing hasty extraction judgment. -/
+/-- Close each unique field path at the packed prefix-sum offset, with
+the original product borrow lifetime on every entry. -/
+theorem product_unique_parts_interp (env : Environment) (p : Expr) (κ : Lft)
+    (fields : List Layout) (off : Nat) :
+    Context.interp (GF := GF) env (productUniqueParts p κ fields off) =
+      hastyPtrOffsets (env.close p) (uniqueProductPointer κ) (interpVariants fields) off :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.product_unique_parts_interp env p κ fields off
+
+/-- Interpret permutation, owned and unique split-field projection, and
+nonempty owned product merge as the existing hasty extraction judgment. -/
 theorem extract_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
     {p : Expr} {owner : Slot} {T rest : Context} (extract : Extract p owner T rest) :
     TypeCtxExtractHasty E L (env.close p) (owner.own (GF := GF)) (Context.interp env T) (Context.interp env rest) :=

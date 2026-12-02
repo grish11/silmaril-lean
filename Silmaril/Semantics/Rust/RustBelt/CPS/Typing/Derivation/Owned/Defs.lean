@@ -21,6 +21,7 @@ The rules use the pinned λRust
 [blocked context extraction](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L250-275),
 [unblocking](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L291-311),
 [owned case](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_sum.v#L11-55),
+[unique product splitting and extraction](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/product_split.v#L248-253),
 [owned product contexts](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/product_split.v#L86-138),
 [continuation-context inclusion](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/cont_context.v#L69-114),
 [recursive continuation definition](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/cont.v#L28-43),
@@ -198,6 +199,12 @@ def productParts (p : Expr) (n : Nat) : List Layout → Nat → Context
   | ty :: rest, off => (productOffsetPath p off, .slice n (.initialized ty)) ::
       productParts p n rest (off + ty.width)
 
+/-- Linear unique fields at the frozen prefix-sum offsets, all with the product borrow lifetime. -/
+def productUniqueParts (p : Expr) (κ : Lft) : List Layout → Nat → Context
+  | [], _ => []
+  | ty :: rest, off => (productOffsetPath p off, .unique κ ty) ::
+      productUniqueParts p κ rest (off + ty.width)
+
 /-- A linear extraction can permute the context, project a split product
 field, or join a nonempty product from its exact field places. -/
 inductive Extract : Expr → Slot → Context → Context → Prop where
@@ -209,6 +216,12 @@ inductive Extract : Expr → Slot → Context → Context → Prop where
       (field : (productParts p owner.allocation fields 0).Perm ((q, slot) :: rest))
       (owning : owner.isOwner := by rfl) :
       Extract q slot T (rest ++ frame)
+  /-- Select one field of a unique product. The other field borrows remain
+  linear, and the product entry is consumed. -/
+  | splitUniqueProduct {p q κ ty fields T frame rest}
+      (take : T.Perm ((p, .unique κ (.product fields)) :: frame))
+      (field : (productUniqueParts p κ fields 0).Perm ((q, .unique κ ty) :: rest)) :
+      Extract q (.unique κ ty) T (rest ++ frame)
   | mergeProduct {p owner fields T rest}
       (layout : owner.contents = .initialized (.product fields)) (nonempty : fields ≠ [])
       (take : T.Perm (productParts p owner.allocation fields 0 ++ rest))
@@ -326,6 +339,14 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
       (take : T.Perm ((.var p, .whole (.uninit (Layout.sum variants).width)) :: rest))
       (tail : Body ret returnL scope ((.var p, .whole (.initialized (.sum variants))) :: rest) next localCont current returnTy external) :
       Body ret returnL scope T (.letIn .anon (sumUnitExpr (tag : Int) (.var p)) next) localCont current returnTy external
+  /-- Initialize a unit variant in a slice, keeping its allocation denominator. -/
+  | sumUnitSlice {ret returnL returnTy external current localCont scope T rest p n variants next} {tag : Nat}
+      (bound : PathBound scope p) (lookup : variants[tag]? = some .unit)
+      (take : Extract p (.slice n (.uninit (Layout.sum variants).width)) T rest)
+      (tail : Body ret returnL scope ((p, .slice n (.initialized (.sum variants))) :: rest)
+        next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn .anon (sumUnitExpr (tag : Int) p) next)
+        localCont current returnTy external
   /-- Frozen sum payload memcpy with an owning move source. The source
   keeps its allocation and becomes uninitialized. -/
   | sumMove {ret returnL returnTy external current localCont scope T rest dst src payload variants next} {tag : Nat}
