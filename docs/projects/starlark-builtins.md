@@ -279,10 +279,38 @@ The pinned spec's method entry rejects negative indices. Pinned Go and
 the checked profile accept in-range negative indices, as does CPython.
 CPython also accepts Boolean indices and permits the tested removal during
 iteration before an immediate break. The signed-width conversion is
-specific to the selected Go platform profile. List `insert`, `remove` and
+specific to the selected Go platform profile. List `remove` and
 `index`, discovery, host receivers, attribute stores, and bound-method
 identity and keys remain outside the slice.
 [Pinned spec][spec-list-pop] · [Pinned Go pop][go-list-pop] · [Pinned Go integer conversion][go-list-pop-int]
+
+## Bound list insert
+
+`insert(index, value)` takes exactly two positional arguments. Checked
+call preparation evaluates the receiver and both operands before method
+dispatch. Keyword rejection precedes positional arity. The index then uses
+the same signed 64-bit conversion as `pop` for the pinned Linux/amd64
+Go profile. Non-integers, including Booleans, and integers outside that
+range fail before any mutation guard.
+
+The guarded edit checks frozen status first and active iterators second.
+When the edit is reached, a negative index adds the live length. The
+effective index is clipped to `[0, length]`, so either extreme can insert
+at an endpoint. This also works for an empty list. The original list cell
+gets the new sequence in order. The inserted value and every existing
+element retain their references. The method returns `None` and adds no
+heap cells of its own. The independent rules agree on each result or
+error and the full reached state, including operand allocations on failure.
+[Proofs](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/ListInsertChecks.lean)
+
+The pinned spec and Go describe the same negative offset and endpoint
+clipping. The checked conversion follows the oracle's native `int` width.
+CPython matches the tested clipping and width errors on this platform.
+It also accepts Boolean indices and permits the tested insertion during
+iteration before an immediate break. List `remove` and `index`, discovery,
+host receivers, attribute stores, and bound-method identity and keys
+remain outside this slice.
+[Pinned spec][spec-list-insert] · [Pinned Go insert][go-list-insert] · [Pinned Go integer conversion][go-list-pop-int]
 
 ## Bound dictionary get and clear
 
@@ -546,6 +574,8 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [spec-list-pop]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#list%C2%B7pop
 [go-list-pop]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1446-L1467
 [go-list-pop-int]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/int.go#L374-L398
+[spec-list-insert]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#list%C2%B7insert
+[go-list-insert]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1395-L1422
 
 [spec-dict-get]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7get
 [spec-dict-clear]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7clear

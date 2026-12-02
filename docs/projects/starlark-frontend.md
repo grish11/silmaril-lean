@@ -537,6 +537,16 @@ original value and edits the live list. Failure retains reached effects,
 including changes to the list made during operand evaluation.
 [Index policy, proof and reference differences](starlark-builtins.md#bound-list-pop)
 
+### Bound list insert
+
+Ordinary UTF-8 source can save and call `.insert` on a list. A saved method
+keeps the original receiver address across rebinding. Both operands and
+admitted spreads run through the usual call path. The method converts the
+index, checks mutability, and clips against the list length reached after
+operand effects. It returns `None` and edits the original cell, retaining
+the stored references of both the inserted value and the existing elements.
+[Index policy, proof and reference differences](starlark-builtins.md#bound-list-insert)
+
 ### Bound dictionary get and clear
 
 Ordinary postfix expressions admit `.get` and `.clear` on dictionary

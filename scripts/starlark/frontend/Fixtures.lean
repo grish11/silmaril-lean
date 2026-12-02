@@ -37,6 +37,8 @@ import Silmaril.Languages.Starlark.Frontend.Module.BoundMethodChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.BoundMethodChecks
 import Silmaril.Languages.Starlark.Frontend.Module.ListPopChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.ListPopChecks
+import Silmaril.Languages.Starlark.Frontend.Module.ListInsertChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.ListInsertChecks
 import Silmaril.Languages.Starlark.Frontend.Module.DictionaryMethodChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.DictionaryMethodChecks
 import Silmaril.Languages.Starlark.Frontend.Module.DictionarySnapshotChecks
@@ -74,6 +76,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     tupleDisplayControls tupleSyntaxControls tupleSpanSource tupleDisplaySpans forControls forSyntaxControls topLevelMixedFor
     MethodControl appendControls extendClearControls FrozenMethodControl frozenExtendClearControls dictionaryClearSource
     listPopControls frozenListPopControls listPopSimpleSource
+    listInsertControls frozenListInsertControls
     appendProducerLabel appendProducer appendFrozenConsumer appendIdentitySource appendKeySource
     DictMethodControl FrozenDictControl dictionaryMethodControls frozenDictControls
     dictionaryMethodProducerLabel dictionaryDeepGetSource dictMutationVerb
@@ -545,8 +548,9 @@ public def main (args : List String) : IO Unit := do
   let requiredOnly := Json.mkObj [("name", toJson "required-only-bare-star-without-positionals"),
     ("source", toJson requiredOnlySource), ("accepts", toJson true),
     ("module", moduleObservation (.exportedInt 7))]
-  let methods := (appendControls ++ extendClearControls ++ listPopControls).toArray.map methodFixture ++
-    (frozenExtendClearControls ++ frozenListPopControls).toArray.map frozenMethodFixture ++ #[
+  let methods := (appendControls ++ extendClearControls ++ listPopControls ++ listInsertControls).toArray.map
+    methodFixture ++
+    (frozenExtendClearControls ++ frozenListPopControls ++ frozenListInsertControls).toArray.map frozenMethodFixture ++ #[
       methodGoOnly "list-pop-direct-singleton" listPopSimpleSource 7,
     appendFrozenFixture,
     methodGoOnly "go-bound-append-fresh-identity" appendIdentitySource 0,

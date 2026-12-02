@@ -33,23 +33,23 @@ public def listPopControls : List MethodControl := [
   ⟨"list-pop-empty-default", setup ++ "alias.clear()\nout=note(1,alias).pop()",
     .error (.popBounds (-1) 0), [], 1⟩,
   ⟨"list-pop-bool-index", setup ++ "alias.append(31)\nout=alias.pop(note(1,True))",
-    .error (.popType (.scalar (.bool true))), [7,31], 1⟩,
+    .error (.methodIndexType .pop (.scalar (.bool true))), [7,31], 1⟩,
   ⟨"list-pop-float-index", setup ++ "out=alias.pop(note(1,0.0))",
-    .error (.popType (.scalar (.float 0))), [7], 1⟩,
+    .error (.methodIndexType .pop (.scalar (.float 0))), [7], 1⟩,
   ⟨"list-pop-largest-int64-uses-list-bounds", setup ++ "out=alias.pop(note(1,9223372036854775807))",
     .error (.popBounds 9223372036854775807 1), [7], 1⟩,
   ⟨"list-pop-smallest-int64-uses-list-bounds", setup ++ "out=alias.pop(note(1,-9223372036854775808))",
     .error (.popBounds (-9223372036854775808) 1), [7], 1⟩,
   ⟨"list-pop-above-int64", setup ++ "out=alias.pop(note(1,9223372036854775808))",
-    .error (.popOverflow 9223372036854775808), [7], 1⟩,
+    .error (.methodIndexOverflow .pop 9223372036854775808), [7], 1⟩,
   ⟨"list-pop-below-int64", setup ++ "out=alias.pop(note(1,-9223372036854775809))",
-    .error (.popOverflow (-9223372036854775809)), [7], 1⟩,
+    .error (.methodIndexOverflow .pop (-9223372036854775809)), [7], 1⟩,
   ⟨"list-pop-active-valid-index", setup ++ inLoop "note(1,alias).pop(-1)",
     .error (.iterating .pop), [7], 1⟩,
   ⟨"list-pop-bounds-before-active-guard", setup ++ inLoop "alias.pop(note(1,-2))",
     .error (.popBounds (-2) 1), [7], 1⟩,
   ⟨"list-pop-type-before-active-guard", setup ++ inLoop "alias.pop(note(1,0.0))",
-    .error (.popType (.scalar (.float 0))), [7], 1⟩,
+    .error (.methodIndexType .pop (.scalar (.float 0))), [7], 1⟩,
   ⟨"list-pop-keywords-before-arity-and-guard", setup ++
     inLoop "alias.pop(note(1,[]),note(2,0),x=note(3,9))", .error (.keyword .pop), [7], 123⟩,
   ⟨"list-pop-arity-before-index", setup ++ "out=note(1,alias).pop(note(2,[]),note(3,0))",
@@ -64,9 +64,9 @@ public def frozenListPopControls : List FrozenMethodControl := [
   ⟨"list-pop-bounds-before-frozen-guard", .pop, frozenSetup ++ "out=saved(note(1,1))",
     some (.popBounds 1 1), false⟩,
   ⟨"list-pop-type-before-frozen-guard-keeps-allocation", .pop, frozenSetup ++ "out=saved(note(1,[9]))",
-    some (.popType (.list 0)), true⟩,
+    some (.methodIndexType .pop (.list 0)), true⟩,
   ⟨"list-pop-overflow-before-frozen-guard", .pop, frozenSetup ++ "out=saved(note(1,9223372036854775808))",
-    some (.popOverflow 9223372036854775808), false⟩]
+    some (.methodIndexOverflow .pop 9223372036854775808), false⟩]
 
 #guard frozenListPopControls.all frozenReached
 

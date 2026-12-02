@@ -4,7 +4,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.Operational.Defs
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Eval
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryMutation
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryUpdate
-import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListPop
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListIndexMutation
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Snapshots
 
 public section
@@ -102,6 +102,13 @@ original value and exact reached store after removal. -/
 theorem listPops_iff_popListAt (state : State) (address : Address) (index : Option Lists.Value) (out : Outcome Lists.Value) :
     ListPops state address index out ↔ popListAt address index state = out :=
   Proofs.Languages.Starlark.Functions.Builtins.listPops_iff_popListAt state address index out
+
+/-- Insertion agrees on conversion, guard priority, clipping and the
+retained references in the full reached store. -/
+theorem listInserts_iff_insertListAt (state : State) (address : Address) (index value : Lists.Value)
+    (out : Outcome Lists.Value) :
+    ListInserts state address index value out ↔ insertListAt address index value state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.listInserts_iff_insertListAt state address index value out
 
 /-- The built-in rules account for the exact value or error and final store. -/
 theorem invokes_iff_invoke (state : State) (id : Builtin) (args : Actual) (out : Outcome Lists.Value) :

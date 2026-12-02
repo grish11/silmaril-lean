@@ -7,7 +7,7 @@ import Silmaril.Languages.Starlark.Lists.Thms
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Snapshots
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryMutation
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryUpdate
-import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListPop
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListIndexMutation
 
 public section
 
@@ -185,9 +185,10 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   cases h with
   | keyword allowed => cases id <;> first | rfl | exact (allowed _ rfl).elim
   | missing h => cases id <;> simp_all [minArity] <;> rfl
+  | unaryMissing h => cases id <;> simp_all [minArity] <;> rfl
   | extra excluded arity =>
     cases id with
-    | dictGet address | dictPop address | dictSetDefault address =>
+    | dictGet address | dictPop address | dictSetDefault address | listInsert address =>
       rename_i first second rest
       cases rest <;> simp_all [invoke, maxArity]
       rfl
@@ -213,6 +214,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | listAppend ran => exact (appends_iff_appendAt ..).mp ran
   | listExtend ran => exact (extends_iff_extendAt ..).mp ran
   | listPopLast ran | listPopAt ran => exact (listPops_iff_popListAt ..).mp ran
+  | listInsert ran => exact (listInserts_iff_insertListAt ..).mp ran
   | listClear ran => simp only [invoke, clearAt, runBind, (clearEdits ..).mp ran]
   | dictClear ran => simp only [invoke, clearDictAt, runBind, (dictClears_iff_clearDict ..).mp ran]
   | dictGet ran | dictGetDefault ran => exact (dictGets_iff_getAt ..).mp ran
@@ -251,7 +253,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | dictPopItem => exact .dictPopItem ((dictPopItems_iff_popItemAt ..).mpr rfl)
       | dictUpdate => exact (regular _ rfl).elim
       | dictSnapshot => exact .dictSnapshot ((snapshots_iff_snapshotAt ..).mpr rfl)
-      | _ => exact .missing rfl
+      | _ => exact .missing (by simp [minArity])
     | cons value tail =>
       cases tail with
       | cons second rest =>
@@ -282,6 +284,13 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
             refine .extra ?_ ?_
             · intro h; cases h
             · simp [maxArity]
+        | listInsert =>
+          cases rest with
+          | nil => exact .listInsert ((listInserts_iff_insertListAt ..).mpr rfl)
+          | cons =>
+            refine .extra ?_ ?_
+            · intro h; cases h
+            · simp [maxArity]
         | _ =>
           refine .extra ?_ ?_
           · intro h; cases h
@@ -307,6 +316,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | listAppend => exact .listAppend ((appends_iff_appendAt ..).mpr rfl)
         | listExtend => exact .listExtend ((extends_iff_extendAt ..).mpr rfl)
         | listPop => exact .listPopAt ((listPops_iff_popListAt ..).mpr rfl)
+        | listInsert => exact .unaryMissing (by simp [minArity])
         | listClear | dictClear | dictPopItem | dictSnapshot => exact .unaryExtra rfl
         | dictGet => exact .dictGet ((dictGets_iff_getAt ..).mpr rfl)
         | dictPop => exact .dictPop ((dictPops_iff_popAt ..).mpr rfl)

@@ -28,11 +28,12 @@ def minArity : Builtin → Nat
   | .dictGet _ | .dictPop _ | .dictSetDefault _ => 1
   | .bool | .list | .tuple | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .listPop _ | .dictUpdate _ => 0
+  | .listInsert _ => 2
 
 def maxArity : Builtin → Nat
   | .range => 3
   | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _ => 0
-  | .dictGet _ | .dictPop _ | .dictSetDefault _ => 2
+  | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ => 2
   | _ => 1
 
 def arityError (id : Builtin) (supplied : Nat) : Error :=
@@ -100,15 +101,20 @@ def clearAt (address : Address) : Meaning Lists.Value := do
   editList address fun _ => .ok []
   return .scalar .none
 
-/-- Pop's explicit argument uses the signed 64-bit native-int range of the
-pinned Go oracle. The default uses the reached length. -/
+/-- List method arguments use the signed 64-bit native-int range of the
+pinned Go oracle. -/
+def listMethodIndex (overflow : Int → Error) : Lists.Value → Except Error Int
+  | .scalar (.int index) =>
+    if -9223372036854775808 ≤ index ∧ index ≤ 9223372036854775807 then
+      .ok index
+    else .error (overflow index)
+  | _ => .error .indexType
+
 def listPopIndex (length : Nat) : Option Lists.Value → Except Error (Fin length)
   | none => normalizeIndex length (.scalar (.int (Int.ofNat length - 1)))
-  | some value@(.scalar (.int index)) =>
-    if -9223372036854775808 ≤ index ∧ index ≤ 9223372036854775807 then
-      normalizeIndex length value
-    else .error (.listPopIndexOverflow index)
-  | some _ => .error .indexType
+  | some value => do
+    let index ← listMethodIndex .listPopIndexOverflow value
+    normalizeIndex length (.scalar (.int index))
 
 /-- Read and validate the reached index before the mutation guards. Return
 the original value and edit only the receiver's cell. -/
@@ -117,6 +123,15 @@ def popListAt (address : Address) (index : Option Lists.Value) : Meaning Lists.V
   let position ← fromExcept (listPopIndex elements.length index)
   editList address fun _ => .ok (elements.eraseIdx position.val)
   return elements[position.val]'position.isLt
+
+/-- Convert the argument before the mutation guards. Clip against the
+live length only when the edit is reached. -/
+def insertListAt (address : Address) (index value : Lists.Value) : Meaning Lists.Value := do
+  let index ← fromExcept (listMethodIndex .listInsertIndexOverflow index)
+  editList address fun fields =>
+    let position := min fields.length (offsetIndex fields.length index).toNat
+    .ok (fields.insertIdx position value)
+  return .scalar .none
 
 /-- Read the canonical key code in the reached table. Only a miss selects
 the default. A hit may itself carry `None`. -/
@@ -194,7 +209,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .dictPop address, key => popAt address key none
   | .dictSetDefault address, key => setDefaultAt address key (.scalar .none)
   | .dictUpdate address, source => updateAt address (some source) []
-  | id@(.listClear _), _ | id@(.dictClear _), _
+  | id@(.listClear _), _ | id@(.dictClear _), _ | id@(.listInsert _), _
   | id@(.dictPopItem _), _ | id@(.dictSnapshot _ _), _ => throw (arityError id 1)
 
 /-- Apply a built-in callable to expanded arguments. Update accepts
@@ -216,11 +231,15 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .dictUpdate address => updateAt address none []
     | .dictSnapshot kind address => snapshotAt kind address
     | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
-    | .dictGet _ | .dictPop _ | .dictSetDefault _ =>
+    | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ =>
       throw (arityError id 0)
   | _, [], first :: second :: rest =>
     match id with
     | .range => fromExcept (rangeArgs (first :: second :: rest))
+    | .listInsert address =>
+      match rest with
+      | [] => insertListAt address first second
+      | _ => throw (arityError id actual.positional.length)
     | .dictGet address =>
       match rest with
       | [] => getAt address first second
