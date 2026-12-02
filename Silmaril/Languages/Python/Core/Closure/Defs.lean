@@ -99,12 +99,13 @@ inductive StockClass where
   | list
   deriving DecidableEq, Repr
 
-/-- Additional stock builtins whose identities are used by checked class tests. -/
+/-- Additional stock builtin identities used by checked calls. -/
 inductive StockBuiltin where
   | int
   | float
   | tuple
   | issubclass
+  | len
   deriving DecidableEq, Repr
 
 /-- Exact stock exception payloads for the checked raise forms. -/

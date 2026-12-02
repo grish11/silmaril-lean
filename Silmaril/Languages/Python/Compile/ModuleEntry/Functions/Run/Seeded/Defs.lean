@@ -276,6 +276,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .builtin .hasattr => some .stockHasattr
   | .builtin .isinstance => some .stockIsinstance
   | .builtin .issubclass => some (.stockBuiltin .issubclass)
+  | .builtin .len => some (.stockBuiltin .len)
   | .builtin .int => some (.stockBuiltin .int)
   | .builtin .float => some (.stockBuiltin .float)
   | .builtin .tuple => some (.stockBuiltin .tuple)
@@ -287,11 +288,12 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .builtin (.iterator operation) => some (.stockIterator operation)
   | .helper _ | .builtin _ | .listObject _ => none
 
-def classTestBuiltin : Core.Closure.StockBuiltin → Core.Module.SeededCall.Builtin
+def seededStockBuiltin : Core.Closure.StockBuiltin → Core.Module.SeededCall.Builtin
   | .int => .int
   | .float => .float
   | .tuple => .tuple
   | .issubclass => .issubclass
+  | .len => .len
 
 def seededValue : Core.Closure.Value → Value
   | .int value => .int value
@@ -335,7 +337,7 @@ def seededValue : Core.Closure.Value → Value
   | .assertNotInHelper => .helper .assertNotIn
   | .stockHasattr => .builtin .hasattr
   | .stockIsinstance => .builtin .isinstance
-  | .stockBuiltin builtin => .builtin (classTestBuiltin builtin)
+  | .stockBuiltin builtin => .builtin (seededStockBuiltin builtin)
   | .stockStrClass => .builtin .str
   | .stockBoolClass => .builtin .bool
   | .stockIterator operation => .builtin (.iterator operation)
@@ -573,6 +575,8 @@ def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value) : C
     (⟨observeNativeValue (Core.Closure.invokeAssertEqual heap [.stockSet left, .dictionaryView right]), none⟩, heap)
   | .helper .assertEqual, [.flatList left, .flatList right] =>
     (⟨observeNativeValue (Core.Closure.invokeAssertEqual heap [.flatList left, .flatList right]), none⟩, heap)
+  | .builtin .len, values =>
+    (⟨observeNativeValue (Core.Closure.Executor.invokeStockLen heap ordinaryValue? values), none⟩, heap)
   | .builtin .bool, values =>
     (⟨observeNativeValue (Core.Closure.invokeStockBool heap ordinaryValue? values), none⟩, heap)
   | .helper .assertTrue, [.dictionary object] =>

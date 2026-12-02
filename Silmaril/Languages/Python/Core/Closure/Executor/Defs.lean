@@ -753,6 +753,21 @@ def expectDictionaryException {H : Type} (ops : Preparation H) (heap : H) (onRet
     | none => .error .unsupportedPreparedCall heap
   | _ => .error .unsupportedPreparedCall heap
 
+/-- Read the contents of the reached exact tuple, including witnessed heap
+objects. Check stock arity before inspecting any prepared argument. -/
+def invokeStockLen {Input : Type} (heap : Heap) (project : Input → Option Value) :
+    List Input → Except Failure Value
+  | [input] => do
+    let some value := project input | throw .unsupportedPreparedCall
+    if let some items := heap.flatTupleContents? value then return .int (Int.ofNat items.length)
+    match value with
+    | .int _ | .bool _ | .float64 _ | .none =>
+      let some name := Class.valueTypeName heap value | throw .unsupportedPreparedCall
+      throw (.defined (Class.typeError s!"object of type '{name}' has no len()"))
+    | _ => throw .unsupportedPreparedCall
+  | arguments =>
+    throw (.defined (Class.typeError s!"len() takes exactly one argument ({arguments.length} given)"))
+
 /-- Immediate natives can mutate the reached heap without entering a
 Python frame. -/
 def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : List Value) :
@@ -764,6 +779,7 @@ def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : Lis
   | .stockIsinstance => withHeap heap (Class.invokeStockIsinstance (ops.project heap) arguments)
   | .stockBuiltin .issubclass =>
     withHeap heap (Class.ClassTest.invoke (ops.project heap) .subclassOf arguments)
+  | .stockBuiltin .len => withHeap heap (invokeStockLen (ops.project heap) some arguments)
   | .stockList => invokeStockList ops heap some arguments
   | .stockDict => invokeStockDict ops heap some arguments
   | .stockSet => invokeStockSet ops heap some arguments
