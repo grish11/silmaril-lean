@@ -31,27 +31,21 @@ private def ctx : Context where
   arities := [("NOT", 1), ("EQUAL", 2), ("IFF", 2), ("IF", 3), ("F", 1), ("G", 1)]
   definitions := [malformedDef]
 
-private def prior : Level6.PriorStep Level1.Extras := Level1.step
-
-private theorem priorSound : prior.Sound := by
-  intro context method claim children extras _ accepted proved
-  exact .step accepted proved
-
 private def claim : Formula := .por (literal x) (literal (notTerm x))
 private def splitMethod : Level1.Method := .ofName "CLAUSE.SPLIT-BLDR"
-private def split : Level7.StepExtras Level1.Extras := .split ⟨false, 0, 0, [x, notTerm x]⟩
-private def core : Level7.Appeal Level1.Extras := .node splitMethod claim [] split
+private def split : Level7.StepExtras := .split ⟨false, 0, 0, [x, notTerm x]⟩
+private def core : Level7.Appeal := .node splitMethod claim [] split
 
-private def checks8 := Level8.Wrapper.CoreChecks.level7 prior
+private def checks8 := Level8.Wrapper.CoreChecks.level7
 private def checks := Level9.Wrapper.CoreChecks.level8 checks8
 
-private def envelope : Level9.Wrapper.EnvelopeExtras (Level7.Appeal Level1.Extras) :=
+private def envelope : Level9.Wrapper.EnvelopeExtras (Level7.Appeal) :=
   ⟨[envelopeDef], [world, shadow], core⟩
 
-private def input : Appeal (Level7.Appeal Level1.Extras) :=
+private def input : Appeal (Level7.Appeal) :=
   ⟨"LEVEL10.PROOFP", claim, [], some envelope⟩
 
-private def input9 : Appeal (Level7.Appeal Level1.Extras) :=
+private def input9 : Appeal (Level7.Appeal) :=
   { input with method := "LEVEL9.PROOFP" }
 
 example : Source.axiomGates.length = 7 ∧ Source.theoremGates.length = 42 := by decide +kernel
@@ -147,9 +141,9 @@ private theorem ccstepSound : guards8.ccstepList.Sound := by
   contradiction
 
 private def guards9 : Level9.Wrapper.LocalGuard :=
-  fun worlds arities f children e =>
+  fun worlds live f children e =>
     (World.find e.worldIndex worlds).any (fun w => w.betamode == "ALL") &&
-    arities.lookup "G" == some 1 && e.original == [x] && e.result == [y] &&
+    live.arities.lookup "G" == some 1 && e.original == [x] && e.result == [y] &&
     e.theoryName == "TEST" && decide (children = [f, other])
 
 private theorem urewriteSound : Level9.Wrapper.WorldGuard.Sound guards9 := by
@@ -159,9 +153,9 @@ private theorem urewriteSound : Level9.Wrapper.WorldGuard.Sound guards9 := by
   exact proved f (by simp [ordered])
 
 private def guards10 : LocalGuard (List Formula) :=
-  fun worlds arities f children e =>
+  fun worlds live f children e =>
     (World.find e.worldIndex worlds).any (fun w => w.betamode == "ALL") &&
-    arities.lookup "G" == some 1 && e.plan == children && decide (children = [f, other])
+    live.arities.lookup "G" == some 1 && e.plan == children && decide (children = [f, other])
 
 private theorem crewriteSound : Level9.Wrapper.WorldGuard.Sound guards10 := by
   intro context worlds f children value ready valid accepted proved
@@ -169,7 +163,7 @@ private theorem crewriteSound : Level9.Wrapper.WorldGuard.Sound guards10 := by
     of_decide_eq_true (Bool.and_eq_true_iff.mp accepted).2
   exact proved f (by simp [ordered])
 
-private def runStep := step prior guards8 guards9 guards10 ctx [world, shadow] [envelopeDef]
+private def runStep := step guards8 guards9 guards10 ctx [world, shadow] [envelopeDef]
 private def urewrite : Level9.Wrapper.UrewriteExtras := ⟨[x], [y], "TEST", 7⟩
 private def plan : PlanExtras (List Formula) := ⟨7, [claim, other]⟩
 
@@ -188,13 +182,13 @@ example : runStep Level9.Wrapper.localMethod claim [claim, other]
 example : runStep localMethod claim [claim, other] .malformed = false := by decide +kernel
 
 -- The one-step hook sees arities, rather than rerunning the wrapper's membership gates.
-example : step prior guards8 guards9 guards10 { ctx with axioms := [] } [world, shadow] []
+example : step guards8 guards9 guards10 { ctx with axioms := [] } [world, shadow] []
     localMethod claim [claim, other] (.crewrite plan) = true := by decide +kernel
 
 -- An inherited Level 7 step uses the original context through both dispatchers.
 example : Level1.Derives ctx claim :=
-  step_derives (prior := prior) (level8 := guards8) (level9 := guards9) (localCheck := guards10)
-    priorSound traceSound ccstepSound urewriteSound crewriteSound
+  step_derives (level8 := guards8) (level9 := guards9) (localCheck := guards10)
+    traceSound ccstepSound urewriteSound crewriteSound
     (show SourceContext ctx from (checkContext_iff ctx).1 (by decide +kernel))
     ((Level8.Wrapper.checkDefinitions_iff ctx [envelopeDef]).1 (by decide +kernel))
     ((Level9.Wrapper.worldsOk_iff ctx [world, shadow]).1 (by decide +kernel))

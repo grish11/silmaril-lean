@@ -45,41 +45,41 @@ theorem proofp_level8_iff {Core : Type u} (checks : Level8.Wrapper.CoreChecks Co
           true :=
   Proofs.proofpLevel8Iff checks ctx input
 
-theorem step_inherited {Prior : Type u} {Trace : Type v} {Ccsteps : Type w}
-    (prior : Level6.PriorStep Prior) (level8 : Level8.Wrapper.LocalChecks Trace Ccsteps)
+theorem step_inherited {Trace : Type v} {Ccsteps : Type w}
+    (level8 : Level8.Wrapper.LocalChecks Trace Ccsteps)
     (localCheck : LocalGuard) {ctx : Context} {worlds : List World} {defs : List Definition}
     {method : Level1.Method} {claim : Formula} {children : List Formula}
-    {extras : Level8.Wrapper.StepExtras Prior Trace Ccsteps} (fallback : method ≠ localMethod) :
-    step prior level8 localCheck ctx worlds defs method claim children (.inherited extras) =
-      Level8.Wrapper.step prior level8 ctx defs method claim children extras := by
+    {extras : Level8.Wrapper.StepExtras Trace Ccsteps} (fallback : method ≠ localMethod) :
+    step level8 localCheck ctx worlds defs method claim children (.inherited extras) =
+      Level8.Wrapper.step level8 ctx defs method claim children extras := by
   simp [step, fallback]
 
-theorem step_inherited_derives {Prior : Type u} {Trace : Type v} {Ccsteps : Type w}
-    {prior : Level6.PriorStep Prior} {level8 : Level8.Wrapper.LocalChecks Trace Ccsteps}
-    {localCheck : LocalGuard} (priorSound : prior.Sound) (traceSound : level8.compileTrace.Sound)
+theorem step_inherited_derives {Trace : Type v} {Ccsteps : Type w}
+    {level8 : Level8.Wrapper.LocalChecks Trace Ccsteps}
+    {localCheck : LocalGuard} (traceSound : level8.compileTrace.Sound)
     (ccstepSound : level8.ccstepList.Sound) {ctx : Context} {worlds : List World}
     {defs : List Definition} (ready : SourceContext ctx) (defsOk : DefinitionsOk ctx defs)
     {method : Level1.Method} {claim : Formula} {children : List Formula}
-    {extras : Level8.Wrapper.StepExtras Prior Trace Ccsteps} (fallback : method ≠ localMethod)
-    (accepted : step prior level8 localCheck ctx worlds defs method claim children
+    {extras : Level8.Wrapper.StepExtras Trace Ccsteps} (fallback : method ≠ localMethod)
+    (accepted : step level8 localCheck ctx worlds defs method claim children
       (.inherited extras) = true)
     (proved : ∀ f ∈ children, Level1.Derives ctx f) : Level1.Derives ctx claim :=
-  Level8.Wrapper.step_derives priorSound traceSound ccstepSound ready defsOk
-    (step_inherited prior level8 localCheck fallback ▸ accepted) proved
+  Level8.Wrapper.step_derives traceSound ccstepSound ready defsOk
+    (step_inherited level8 localCheck fallback ▸ accepted) proved
 
 /-- The global world gate is a premise of local soundness. It is not a
 repeated check in the single-node dispatcher. -/
-theorem step_derives {Prior : Type u} {Trace : Type v} {Ccsteps : Type w}
-    {prior : Level6.PriorStep Prior} {level8 : Level8.Wrapper.LocalChecks Trace Ccsteps}
-    {localCheck : LocalGuard} (priorSound : prior.Sound)
+theorem step_derives {Trace : Type v} {Ccsteps : Type w}
+    {level8 : Level8.Wrapper.LocalChecks Trace Ccsteps}
+    {localCheck : LocalGuard}
     (traceSound : level8.compileTrace.Sound) (ccstepSound : level8.ccstepList.Sound)
     (localSound : WorldGuard.Sound localCheck) {ctx : Context} {worlds : List World}
     {defs : List Definition} (ready : SourceContext ctx) (defsOk : DefinitionsOk ctx defs)
     (worldsReady : WorldsOk ctx worlds) {method : Level1.Method} {claim : Formula}
-    {children : List Formula} {extras : StepExtras Prior Trace Ccsteps}
-    (accepted : step prior level8 localCheck ctx worlds defs method claim children extras = true)
+    {children : List Formula} {extras : StepExtras Trace Ccsteps}
+    (accepted : step level8 localCheck ctx worlds defs method claim children extras = true)
     (proved : ∀ f ∈ children, Level1.Derives ctx f) : Level1.Derives ctx claim :=
-  Proofs.stepDerives priorSound traceSound ccstepSound localSound ready defsOk worldsReady
+  Proofs.stepDerives traceSound ccstepSound localSound ready defsOk worldsReady
     accepted proved
 
 end Silmaril.Milawa.Level9.Wrapper

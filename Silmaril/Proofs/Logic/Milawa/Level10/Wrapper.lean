@@ -19,24 +19,24 @@ theorem proofpLevel9Iff {Core : Type u} (checks : CoreChecks Core) (ctx : Contex
     Level9.Wrapper.proofpWithMethod_iff]
   simp [Level9.Wrapper.SourceGuardWithMethod]
 
-theorem stepDerives {Prior : Type u} {Trace : Type v} {Ccsteps : Type w} {Plan : Type p}
-    {prior : Level6.PriorStep Prior} {level8 : Level8.Wrapper.LocalChecks Trace Ccsteps}
+theorem stepDerives {Trace : Type v} {Ccsteps : Type w} {Plan : Type p}
+    {level8 : Level8.Wrapper.LocalChecks Trace Ccsteps}
     {level9 : Level9.Wrapper.LocalGuard} {localCheck : LocalGuard Plan}
-    (priorSound : prior.Sound) (traceSound : level8.compileTrace.Sound)
+    (traceSound : level8.compileTrace.Sound)
     (ccstepSound : level8.ccstepList.Sound) (level9Sound : Level9.Wrapper.WorldGuard.Sound level9)
     (localSound : Level9.Wrapper.WorldGuard.Sound localCheck) {ctx : Context}
     {worlds : List World} {defs : List Definition} (ready : SourceContext ctx)
     (defsOk : Level9.Wrapper.DefinitionsOk ctx defs) (worldsReady : Level9.Wrapper.WorldsOk ctx worlds)
     {method : Level1.Method} {claim : Formula} {children : List Formula}
-    {extras : StepExtras Prior Trace Ccsteps Plan}
-    (accepted : step prior level8 level9 localCheck ctx worlds defs method claim children extras = true)
+    {extras : StepExtras Trace Ccsteps Plan}
+    (accepted : step level8 level9 localCheck ctx worlds defs method claim children extras = true)
     (proved : ∀ f ∈ children, Level1.Derives ctx f) : Level1.Derives ctx claim := by
   unfold step at accepted
   split at accepted
   · cases extras <;> try contradiction
     exact localSound ready worldsReady accepted proved
   · cases extras <;> try contradiction
-    exact Level9.Wrapper.step_derives priorSound traceSound ccstepSound level9Sound ready
+    exact Level9.Wrapper.step_derives traceSound ccstepSound level9Sound ready
       defsOk worldsReady accepted proved
 
 end Silmaril.Milawa.Level10.Wrapper.Proofs

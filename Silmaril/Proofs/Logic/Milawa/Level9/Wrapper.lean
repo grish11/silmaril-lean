@@ -47,21 +47,21 @@ theorem proofpLevel8Iff {Core : Type u} (checks : Level8.Wrapper.CoreChecks Core
     cases Option.some.inj decoded
     exact ⟨tag, children, e, extras, ⟨ready, defsOk, worlds⟩, shape, claim, checked⟩
 
-theorem stepDerives {Prior : Type u} {Trace : Type v} {Ccsteps : Type w}
-    {prior : Level6.PriorStep Prior} {level8 : Level8.Wrapper.LocalChecks Trace Ccsteps}
-    {localCheck : LocalGuard} (priorSound : prior.Sound)
+theorem stepDerives {Trace : Type v} {Ccsteps : Type w}
+    {level8 : Level8.Wrapper.LocalChecks Trace Ccsteps}
+    {localCheck : LocalGuard}
     (traceSound : level8.compileTrace.Sound) (ccstepSound : level8.ccstepList.Sound)
     (localSound : WorldGuard.Sound localCheck) {ctx : Context} {worlds : List World}
     {defs : List Definition} (ready : SourceContext ctx) (defsOk : DefinitionsOk ctx defs)
     (worldsReady : WorldsOk ctx worlds) {method : Level1.Method} {claim : Formula}
-    {children : List Formula} {extras : StepExtras Prior Trace Ccsteps}
-    (accepted : step prior level8 localCheck ctx worlds defs method claim children extras = true)
+    {children : List Formula} {extras : StepExtras Trace Ccsteps}
+    (accepted : step level8 localCheck ctx worlds defs method claim children extras = true)
     (proved : ∀ f ∈ children, Level1.Derives ctx f) : Level1.Derives ctx claim := by
   unfold step at accepted
   split at accepted
   · cases extras <;> try contradiction
     exact localSound ready worldsReady accepted proved
   · cases extras <;> try contradiction
-    exact Level8.Wrapper.step_derives priorSound traceSound ccstepSound ready defsOk accepted proved
+    exact Level8.Wrapper.step_derives traceSound ccstepSound ready defsOk accepted proved
 
 end Silmaril.Milawa.Level9.Wrapper.Proofs

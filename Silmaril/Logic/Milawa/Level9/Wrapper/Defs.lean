@@ -85,36 +85,36 @@ structure UrewriteExtras where
   theoryName : String
   worldIndex : Nat
 
-/-- Local world guards see the supplied world list and the ambient arities. -/
+/-- Local world guards see the supplied worlds and the original live tables. -/
 abbrev WorldGuard (Payload : Type u) :=
-  List World → ArityTable → Formula → List Formula → Payload → Bool
+  List World → Context → Formula → List Formula → Payload → Bool
 
 def WorldGuard.Sound {Payload : Type u} (guard : WorldGuard Payload) : Prop :=
   ∀ {ctx worlds claim children payload}, SourceContext ctx → WorldsOk ctx worlds →
-    guard worlds ctx.arities claim children payload = true →
+    guard worlds ctx claim children payload = true →
     (∀ f ∈ children, Level1.Derives ctx f) → Level1.Derives ctx claim
 
 abbrev LocalGuard := WorldGuard UrewriteExtras
 
 def localMethod : Level1.Method := .unsupported "RW.WORLD-UREWRITE-LIST-BLDR"
 
-inductive StepExtras (Prior : Type u) (Trace : Type v) (Ccsteps : Type w) where
-  | inherited (value : Level8.Wrapper.StepExtras Prior Trace Ccsteps)
+inductive StepExtras (Trace : Type v) (Ccsteps : Type w) where
+  | inherited (value : Level8.Wrapper.StepExtras Trace Ccsteps)
   | urewrite (value : UrewriteExtras)
   | malformed
 
-def step {Prior : Type u} {Trace : Type v} {Ccsteps : Type w}
-    (prior : Level6.PriorStep Prior) (level8 : Level8.Wrapper.LocalChecks Trace Ccsteps)
+def step {Trace : Type v} {Ccsteps : Type w}
+    (level8 : Level8.Wrapper.LocalChecks Trace Ccsteps)
     (localCheck : LocalGuard) (ctx : Context) (worlds : List World) (defs : List Definition)
     (method : Level1.Method) (claim : Formula) (children : List Formula)
-    (extras : StepExtras Prior Trace Ccsteps) : Bool :=
+    (extras : StepExtras Trace Ccsteps) : Bool :=
   if method = localMethod then
     match extras with
-    | .urewrite value => localCheck worlds ctx.arities claim children value
+    | .urewrite value => localCheck worlds ctx claim children value
     | _ => false
   else
     match extras with
-    | .inherited value => Level8.Wrapper.step prior level8 ctx defs method claim children value
+    | .inherited value => Level8.Wrapper.step level8 ctx defs method claim children value
     | _ => false
 
 end Silmaril.Milawa.Level9.Wrapper

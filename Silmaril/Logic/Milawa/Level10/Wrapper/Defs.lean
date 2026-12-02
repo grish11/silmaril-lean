@@ -43,23 +43,23 @@ abbrev LocalGuard (Plan : Type p) := Level9.Wrapper.WorldGuard (PlanExtras Plan)
 
 def localMethod : Level1.Method := .unsupported "RW.CREWRITE-CLAUSE-PLAN-COMPILER"
 
-inductive StepExtras (Prior : Type u) (Trace : Type v) (Ccsteps : Type w) (Plan : Type p) where
-  | inherited (value : Level9.Wrapper.StepExtras Prior Trace Ccsteps)
+inductive StepExtras (Trace : Type v) (Ccsteps : Type w) (Plan : Type p) where
+  | inherited (value : Level9.Wrapper.StepExtras Trace Ccsteps)
   | crewrite (value : PlanExtras Plan)
   | malformed
 
-def step {Prior : Type u} {Trace : Type v} {Ccsteps : Type w} {Plan : Type p}
-    (prior : Level6.PriorStep Prior) (level8 : Level8.Wrapper.LocalChecks Trace Ccsteps)
+def step {Trace : Type v} {Ccsteps : Type w} {Plan : Type p}
+    (level8 : Level8.Wrapper.LocalChecks Trace Ccsteps)
     (level9 : Level9.Wrapper.LocalGuard) (localCheck : LocalGuard Plan)
     (ctx : Context) (worlds : List World) (defs : List Definition) (method : Level1.Method)
-    (claim : Formula) (children : List Formula) (extras : StepExtras Prior Trace Ccsteps Plan) : Bool :=
+    (claim : Formula) (children : List Formula) (extras : StepExtras Trace Ccsteps Plan) : Bool :=
   if method = localMethod then
     match extras with
-    | .crewrite value => localCheck worlds ctx.arities claim children value
+    | .crewrite value => localCheck worlds ctx claim children value
     | _ => false
   else
     match extras with
-    | .inherited value => Level9.Wrapper.step prior level8 level9 ctx worlds defs method claim
+    | .inherited value => Level9.Wrapper.step level8 level9 ctx worlds defs method claim
         children value
     | _ => false
 
