@@ -121,8 +121,27 @@ private theorem selectedPlain_iff (t : Ty) : requireSelectedPlainImplType t = .o
   all_goals try rw [plain_iff, or_false]
   simp [PlainImplType, rootedNames_iff, List.all_eq_true, throw, and_assoc]
 
-private theorem extended_iff (check : Ty → Except Diagnostic Unit) (traitRef : Option ImplTrait) (self : Ty) :
-    checkImplTypes check true traitRef self = .ok () ↔
+private theorem refTarget_iff (ty : Ty) : checkImplRefTarget ty = .ok () ↔ ImplRefTarget ty := by
+  cases ty
+  case ref span lifetime mutability pointee =>
+    rw [checkImplRefTarget, refTarget_iff pointee]
+    exact ⟨.reference, fun h => by
+      cases h with
+      | reference h => exact h
+      | path h => simp [SelectedPlainImplType, PlainImplType, RootedImplType] at h⟩
+  all_goals
+    rw [checkImplRefTarget, selectedPlain_iff] <;> try (intro _ _ _ _ h; cases h)
+    exact ⟨.path, fun h => by cases h; assumption⟩
+termination_by structural ty
+
+private theorem referenceSelf_iff (tr : Option ImplTrait) (ty : Ty) :
+    requireReferencePlainSelf tr ty = .ok () ↔ ReferencePlainSelf tr ty := by
+  cases tr <;> cases ty <;> simp only [requireReferencePlainSelf, ReferencePlainSelf] <;>
+    first | exact selectedPlain_iff _ | exact refTarget_iff _
+
+private theorem extended_iff (check : Ty → Except Diagnostic Unit)
+    (checkSelf : Option ImplTrait → Ty → Except Diagnostic Unit) (traitRef : Option ImplTrait) (self : Ty) :
+    checkImplTypes check checkSelf true traitRef self = .ok () ↔
       ExtendedImplType self ∧ (∀ tr, traitRef = some tr → ExtendedImplType tr.path) := by
   cases traitRef with
   | none => cases self <;> simp [checkImplTypes, isUnqualifiedImplPath, ExtendedImplType,
@@ -133,24 +152,28 @@ private theorem extended_iff (check : Ty → Except Diagnostic Unit) (traitRef :
       throw, throwThe, MonadExceptOf.throw, bind, Except.bind, pure, Except.pure]
 
 private theorem plainTypes_iff {check : Ty → Except Diagnostic Unit} {plain : Ty → Prop}
-    (spec : ∀ ty, check ty = .ok () ↔ plain ty) (traitRef : Option ImplTrait) (self : Ty) :
-    checkImplTypes check false traitRef self = .ok () ↔
-      plain self ∧ (∀ tr, traitRef = some tr → plain tr.path) := by
+    {checkSelf : Option ImplTrait → Ty → Except Diagnostic Unit} {plainSelf : Option ImplTrait → Ty → Prop}
+    (spec : ∀ ty, check ty = .ok () ↔ plain ty) (specSelf : ∀ tr ty, checkSelf tr ty = .ok () ↔ plainSelf tr ty)
+    (traitRef : Option ImplTrait) (self : Ty) :
+    checkImplTypes check checkSelf false traitRef self = .ok () ↔
+      plainSelf traitRef self ∧ (∀ tr, traitRef = some tr → plain tr.path) := by
   cases traitRef with
-  | none => simpa [checkImplTypes] using spec self
+  | none => simpa [checkImplTypes] using specSelf none self
   | some tr =>
     cases ht : check tr.path with
     | error => simp [checkImplTypes, bind, Except.bind, ht, ← spec]
-    | ok v => cases v; simp [checkImplTypes, bind, Except.bind, ht, ← spec]
+    | ok v => cases v; simp [checkImplTypes, bind, Except.bind, ht, ← spec, specSelf]
 
 private theorem branch_iff {check : Ty → Except Diagnostic Unit} {plain : Ty → Prop}
-    (spec : ∀ ty, check ty = .ok () ↔ plain ty) (generics : Option GenericParams) (clause : Option WhereClause)
+    {checkSelf : Option ImplTrait → Ty → Except Diagnostic Unit} {plainSelf : Option ImplTrait → Ty → Prop}
+    (spec : ∀ ty, check ty = .ok () ↔ plain ty) (specSelf : ∀ tr ty, checkSelf tr ty = .ok () ↔ plainSelf tr ty)
+    (generics : Option GenericParams) (clause : Option WhereClause)
     (first self : Ty) (traitRef : Option ImplTrait) (kind : ImplHeadKind) :
     (let clauses := generics.isSome || clause.isSome
      let args := hasImplPathArguments first || (traitRef.isSome && hasImplPathArguments self)
-     checkImplTypes check (clauses || args) traitRef self = .ok () ∧
+     checkImplTypes check checkSelf (clauses || args) traitRef self = .ok () ∧
        (if clauses then .generic else if args then .parameterized else .plain) = kind) ↔
-      ImplHeadBranchWith plain generics clause first self traitRef kind := by
+      ImplHeadBranchAt plain plainSelf generics clause first self traitRef kind := by
   have hc : (generics.isSome || clause.isSome) = true ↔ ImplHasClauses generics clause := by
     cases generics <;> cases clause <;> simp [ImplHasClauses]
   have ha : (hasImplPathArguments first || (traitRef.isSome && hasImplPathArguments self)) = true ↔
@@ -164,26 +187,28 @@ private theorem branch_iff {check : Ty → Except Diagnostic Unit} {plain : Ty �
     · rintro ⟨hv, rfl⟩
       first
       | exact .plain (by simpa [cg] using hc.symm) (by simpa [ca] using ha.symm)
-          (plainTypes_iff spec _ _ |>.mp hv).1 (plainTypes_iff spec _ _ |>.mp hv).2
+          (plainTypes_iff spec specSelf _ _ |>.mp hv).1 (plainTypes_iff spec specSelf _ _ |>.mp hv).2
       | exact .parameterized (by simpa [cg] using hc.symm) (ha.mp ca)
-          (extended_iff _ _ _ |>.mp hv).1 (extended_iff _ _ _ |>.mp hv).2
-      | exact .generic (hc.mp cg) (extended_iff _ _ _ |>.mp hv).1 (extended_iff _ _ _ |>.mp hv).2
+          (extended_iff _ _ _ _ |>.mp hv).1 (extended_iff _ _ _ _ |>.mp hv).2
+      | exact .generic (hc.mp cg) (extended_iff _ _ _ _ |>.mp hv).1 (extended_iff _ _ _ _ |>.mp hv).2
     · intro h
       cases h with
       | generic hw hs ht => simp_all [extended_iff]
       | parameterized hn hw hs ht => simp_all [extended_iff]
-      | plain hn hw hs ht => simp_all [plainTypes_iff spec]
+      | plain hn hw hs ht => simp_all [plainTypes_iff spec specSelf]
 
-private theorem implHeadUsing_iff {check : Ty → Except Diagnostic Unit} {plain : Ty → Prop}
-    (spec : ∀ ty, check ty = .ok () ↔ plain ty) {eofByte : Nat} {trees body : List TokenTree} {head : ImplHead} :
-    parseImplHeadUsing check eofByte trees = .ok (head, body) ↔
-      ImplHeadPrefixWith plain (fun ts => ∃ p tail, parseQualifiedPathPrefix .ty eofByte ts = .ok (p, tail))
+private theorem implHeadAt_iff {check : Ty → Except Diagnostic Unit} {plain : Ty → Prop}
+    {checkSelf : Option ImplTrait → Ty → Except Diagnostic Unit} {plainSelf : Option ImplTrait → Ty → Prop}
+    (spec : ∀ ty, check ty = .ok () ↔ plain ty) (specSelf : ∀ tr ty, checkSelf tr ty = .ok () ↔ plainSelf tr ty)
+    {eofByte : Nat} {trees body : List TokenTree} {head : ImplHead} :
+    parseImplHeadAt check checkSelf eofByte trees = .ok (head, body) ↔
+      ImplHeadPrefixAt plain plainSelf (fun ts => ∃ p tail, parseQualifiedPathPrefix .ty eofByte ts = .ok (p, tail))
         (fun ts g tail => parseGenericParamsPrefix eofByte ts = .ok (g, tail))
         (fun ts t tail => parseTyPrefix eofByte ts = .ok (t, tail))
         (fun ts w tail => parseWhereClausePrefix eofByte ts = .ok (w, tail)) trees head body := by
   constructor
   · intro h
-    simp only [parseImplHeadUsing, bind, Except.bind, pure, Except.pure] at h
+    simp only [parseImplHeadAt, bind, Except.bind, pure, Except.pure] at h
     cases hq : checkInitialImplQualification eofByte trees with
     | error => simp [hq] at h
     | ok v =>
@@ -209,7 +234,7 @@ private theorem implHeadUsing_iff {check : Ty → Except Diagnostic Unit} {plain
             | ok w =>
               obtain ⟨clause, suffix⟩ := w
               simp only [hw] at h
-              cases hv : checkImplTypes check ((generics.isSome || clause.isSome) ||
+              cases hv : checkImplTypes check checkSelf ((generics.isSome || clause.isSome) ||
                   (hasImplPathArguments first || (tr.isSome && hasImplPathArguments self))) tr self with
               | error => simp [hv] at h
               | ok v =>
@@ -217,12 +242,12 @@ private theorem implHeadUsing_iff {check : Ty → Except Diagnostic Unit} {plain
                 simp only [hv] at h
                 cases h
                 exact .written (initial_iff.mp hq) hg ht (target_iff.mp hs) hw
-                  ((branch_iff spec ..).mp ⟨hv, rfl⟩)
+                  ((branch_iff spec specSelf ..).mp ⟨hv, rfl⟩)
   · intro h
     cases h with
     | written hq hg ht hs hw hb =>
-      obtain ⟨hv, hk⟩ := (branch_iff spec ..).mpr hb
-      simp only [parseImplHeadUsing, bind, Except.bind, pure, Except.pure, initial_iff.mpr hq,
+      obtain ⟨hv, hk⟩ := (branch_iff spec specSelf ..).mpr hb
+      simp only [parseImplHeadAt, bind, Except.bind, pure, Except.pure, initial_iff.mpr hq,
         hg, ht, target_iff.mpr hs, hw, hv, hk]
 
 public theorem Proofs.parseImplHeadPrefix_iff {eofByte : Nat} {trees body : List TokenTree} {head : ImplHead} :
@@ -231,7 +256,7 @@ public theorem Proofs.parseImplHeadPrefix_iff {eofByte : Nat} {trees body : List
         (fun ts g tail => parseGenericParamsPrefix eofByte ts = .ok (g, tail))
         (fun ts t tail => parseTyPrefix eofByte ts = .ok (t, tail))
         (fun ts w tail => parseWhereClausePrefix eofByte ts = .ok (w, tail)) trees head body :=
-  implHeadUsing_iff plain_iff
+  implHeadAt_iff plain_iff (fun _ => plain_iff)
 
 public theorem Proofs.parseRootedImplHeadPrefix_iff {eofByte : Nat} {trees body : List TokenTree} {head : ImplHead} :
     parseRootedImplHeadPrefix eofByte trees = .ok (head, body) ↔
@@ -240,7 +265,16 @@ public theorem Proofs.parseRootedImplHeadPrefix_iff {eofByte : Nat} {trees body 
         (fun ts g tail => parseGenericParamsPrefix eofByte ts = .ok (g, tail))
         (fun ts t tail => parseTyPrefix eofByte ts = .ok (t, tail))
         (fun ts w tail => parseWhereClausePrefix eofByte ts = .ok (w, tail)) trees head body :=
-  implHeadUsing_iff selectedPlain_iff
+  implHeadAt_iff selectedPlain_iff (fun _ => selectedPlain_iff)
+
+public theorem Proofs.parseReferenceImplHeadPrefix_iff {eofByte : Nat} {trees body : List TokenTree} {head : ImplHead} :
+    parseReferenceImplHeadPrefix eofByte trees = .ok (head, body) ↔
+      ImplHeadPrefixAt SelectedPlainImplType ReferencePlainSelf
+        (fun ts => ∃ p tail, parseQualifiedPathPrefix .ty eofByte ts = .ok (p, tail))
+        (fun ts g tail => parseGenericParamsPrefix eofByte ts = .ok (g, tail))
+        (fun ts t tail => parseTyPrefix eofByte ts = .ok (t, tail))
+        (fun ts w tail => parseWhereClausePrefix eofByte ts = .ok (w, tail)) trees head body :=
+  implHeadAt_iff selectedPlain_iff referenceSelf_iff
 
 public theorem Proofs.rootedImplHead_of_legacy {eofByte : Nat} {trees body : List TokenTree} {head : ImplHead}
     (h : parseImplHeadPrefix eofByte trees = .ok (head, body)) :
@@ -266,6 +300,65 @@ public theorem Proofs.legacyImplHead_of_rooted_nonplain {eofByte : Nat} {trees b
     | parameterized hg args self tr => exact .parameterized hg args self tr
     | plain => exact False.elim (nonplain rfl)
 
+private theorem referencePlainSelf_of_selected (tr : Option ImplTrait) (ty : Ty)
+    (h : SelectedPlainImplType ty) : ReferencePlainSelf tr ty := by
+  cases tr <;> cases ty <;> first | exact h |
+    (simp [SelectedPlainImplType, PlainImplType, RootedImplType] at h)
+
+public theorem Proofs.referenceImplHead_of_rooted {eofByte : Nat} {trees body : List TokenTree} {head : ImplHead}
+    (h : parseRootedImplHeadPrefix eofByte trees = .ok (head, body)) :
+    parseReferenceImplHeadPrefix eofByte trees = .ok (head, body) := by
+  apply Proofs.parseReferenceImplHeadPrefix_iff.mpr
+  cases Proofs.parseRootedImplHeadPrefix_iff.mp h with
+  | written hq hg ht hs hw hb =>
+    refine .written hq hg ht hs hw ?_
+    cases hb with
+    | generic hg self tr => exact .generic hg self tr
+    | parameterized hg args self tr => exact .parameterized hg args self tr
+    | plain hg args self tr => exact .plain hg args (referencePlainSelf_of_selected _ _ self) tr
+
+private theorem referencePlainSelf_cases (tr : Option ImplTrait) (ty : Ty) (h : ReferencePlainSelf tr ty) :
+    SelectedPlainImplType ty ∨ ∃ trait span lifetime mutability pointee,
+      tr = some trait ∧ ty = .ref span lifetime mutability pointee ∧ ImplRefTarget pointee := by
+  cases tr <;> cases ty <;> first | exact .inl h | exact .inr ⟨_, _, _, _, _, rfl, rfl, h⟩
+
+public theorem Proofs.referenceImplHead_new_shape {eofByte : Nat} {trees body : List TokenTree} {head : ImplHead}
+    (h : parseReferenceImplHeadPrefix eofByte trees = .ok (head, body)) :
+    parseRootedImplHeadPrefix eofByte trees = .ok (head, body) ∨
+      ∃ tr span lifetime mutability pointee, head.kind = .plain ∧ head.traitRef = some tr ∧
+        head.selfTy = .ref span lifetime mutability pointee ∧ ImplRefTarget pointee := by
+  cases Proofs.parseReferenceImplHeadPrefix_iff.mp h with
+  | written hq hg ht hs hw hb =>
+    cases hb with
+    | generic clauses self tr =>
+      exact .inl (Proofs.parseRootedImplHeadPrefix_iff.mpr (.written hq hg ht hs hw (.generic clauses self tr)))
+    | parameterized clauses args self tr =>
+      exact .inl (Proofs.parseRootedImplHeadPrefix_iff.mpr (.written hq hg ht hs hw (.parameterized clauses args self tr)))
+    | plain clauses args self tr =>
+      rcases referencePlainSelf_cases _ _ self with plain | ⟨tr, sp, lt, mutability, p, hm, he, hp⟩
+      · exact .inl (Proofs.parseRootedImplHeadPrefix_iff.mpr (.written hq hg ht hs hw (.plain clauses args plain tr)))
+      · exact .inr ⟨tr, sp, lt, mutability, p, rfl, hm, he, hp⟩
+
+private theorem orderedImplAt_plain
+    (parseHead : Nat → List TokenTree → Except Diagnostic (ImplHead × List TokenTree))
+    {eofByte : Nat} {input headInput bodyInput : List TokenTree}
+    {decoration : ItemDecoration} {keyword : Span} {head : ImplHead}
+    (decorate : parseItemDecorationPrefix eofByte input = .ok (decoration, .leaf keyword (.word "impl") :: headInput))
+    (readHead : parseHead eofByte headInput = .ok (head, bodyInput))
+    (plain : head.kind = .plain) :
+    parseOrderedAssociatedItemUsing parseHead eofByte input =
+      (parseOrderedAssociatedBodyPrefix head.mode eofByte bodyInput).map fun (body, rest) =>
+        let item := Item.implItem ⟨⟨keyword.startByte, body.closeBrace.endByte⟩,
+          keyword, head.traitRef, head.selfTy, body.functionsOnly⟩
+        (⟨decoration, ⟨item, body.members⟩⟩, rest) := by
+  obtain ⟨generics, start, tr, self, selfStart, clause, kind⟩ := head
+  cases plain
+  cases h : parseOrderedAssociatedBodyPrefix
+    (ImplHead.mode ⟨generics, start, tr, self, selfStart, clause, .plain⟩) eofByte bodyInput <;>
+    simp [parseOrderedAssociatedItemUsing, decorate, parseImplUsing,
+      readHead, orderedAssociatedBody, h, bind, Except.bind, pure, Except.pure, Except.map]
+  rfl
+
 public theorem Proofs.rootedOrderedImpl_plain {eofByte : Nat} {input headInput bodyInput : List TokenTree}
     {decoration : ItemDecoration} {keyword : Span} {head : ImplHead}
     (decorate : parseItemDecorationPrefix eofByte input = .ok (decoration, .leaf keyword (.word "impl") :: headInput))
@@ -275,14 +368,20 @@ public theorem Proofs.rootedOrderedImpl_plain {eofByte : Nat} {input headInput b
       (parseOrderedAssociatedBodyPrefix head.mode eofByte bodyInput).map fun (body, rest) =>
         let item := Item.implItem ⟨⟨keyword.startByte, body.closeBrace.endByte⟩,
           keyword, head.traitRef, head.selfTy, body.functionsOnly⟩
-        (⟨decoration, ⟨item, body.members⟩⟩, rest) := by
-  obtain ⟨generics, start, tr, self, selfStart, clause, kind⟩ := head
-  cases plain
-  cases h : parseOrderedAssociatedBodyPrefix
-    (ImplHead.mode ⟨generics, start, tr, self, selfStart, clause, .plain⟩) eofByte bodyInput <;>
-    simp [parseRootedOrderedAssociatedItemPrefix, parseOrderedAssociatedItemUsing, decorate, parseImplUsing,
-      readHead, orderedAssociatedBody, h, bind, Except.bind, pure, Except.pure, Except.map]
-  rfl
+        (⟨decoration, ⟨item, body.members⟩⟩, rest) :=
+  orderedImplAt_plain parseRootedImplHeadPrefix decorate readHead plain
+
+public theorem Proofs.referenceOrderedImpl_plain {eofByte : Nat} {input headInput bodyInput : List TokenTree}
+    {decoration : ItemDecoration} {keyword : Span} {head : ImplHead}
+    (decorate : parseItemDecorationPrefix eofByte input = .ok (decoration, .leaf keyword (.word "impl") :: headInput))
+    (readHead : parseReferenceImplHeadPrefix eofByte headInput = .ok (head, bodyInput))
+    (plain : head.kind = .plain) :
+    parseReferenceOrderedAssociatedItemPrefix eofByte input =
+      (parseOrderedAssociatedBodyPrefix head.mode eofByte bodyInput).map fun (body, rest) =>
+        let item := Item.implItem ⟨⟨keyword.startByte, body.closeBrace.endByte⟩,
+          keyword, head.traitRef, head.selfTy, body.functionsOnly⟩
+        (⟨decoration, ⟨item, body.members⟩⟩, rest) :=
+  orderedImplAt_plain parseReferenceImplHeadPrefix decorate readHead plain
 
 public theorem Proofs.parseTraitHeadPrefix_iff {eofByte : Nat} {trees body : List TokenTree} {head : TraitHead} :
     parseTraitHeadPrefix eofByte trees = .ok (head, body) ↔
@@ -319,9 +418,10 @@ public theorem Proofs.implHead_for_commit {eofByte : Nat} {input firstStart afte
     (params : parseGenericParamsPrefix eofByte input = .ok (generics, firstStart))
     (firstType : parseTyPrefix eofByte firstStart = .ok (first, .leaf span (.word "for") :: afterFor))
     (missingTarget : parseTyPrefix eofByte afterFor = .error d) :
-    parseImplHeadPrefix eofByte input = .error d ∧ parseRootedImplHeadPrefix eofByte input = .error d := by
-  simp [parseImplHeadPrefix, parseRootedImplHeadPrefix, parseImplHeadUsing, initial_iff.mpr precheck,
-    params, firstType, parseImplTarget, missingTarget,
+    parseImplHeadPrefix eofByte input = .error d ∧ parseRootedImplHeadPrefix eofByte input = .error d ∧
+      parseReferenceImplHeadPrefix eofByte input = .error d := by
+  simp [parseImplHeadPrefix, parseRootedImplHeadPrefix, parseReferenceImplHeadPrefix, parseImplHeadAt,
+    initial_iff.mpr precheck, params, firstType, parseImplTarget, missingTarget,
     bind, Except.bind]
 
 public theorem Proofs.implHead_where_commit {eofByte : Nat} {input firstStart afterFirst selfStart tail : List TokenTree}
@@ -333,9 +433,10 @@ public theorem Proofs.implHead_where_commit {eofByte : Nat} {input firstStart af
     (target : ImplTargetPrefix (fun ts t r => parseTyPrefix eofByte ts = .ok (t, r))
       first firstStart afterFirst tr self selfStart (.leaf span (.word "where") :: tail))
     (malformed : parseWhereClausePrefix eofByte (.leaf span (.word "where") :: tail) = .error d) :
-    parseImplHeadPrefix eofByte input = .error d ∧ parseRootedImplHeadPrefix eofByte input = .error d := by
-  simp [parseImplHeadPrefix, parseRootedImplHeadPrefix, parseImplHeadUsing, initial_iff.mpr precheck,
-    params, firstType, target_iff.mpr target, malformed,
+    parseImplHeadPrefix eofByte input = .error d ∧ parseRootedImplHeadPrefix eofByte input = .error d ∧
+      parseReferenceImplHeadPrefix eofByte input = .error d := by
+  simp [parseImplHeadPrefix, parseRootedImplHeadPrefix, parseReferenceImplHeadPrefix, parseImplHeadAt,
+    initial_iff.mpr precheck, params, firstType, target_iff.mpr target, malformed,
     bind, Except.bind]
 
 public theorem Proofs.traitHead_where_commit {eofByte : Nat} {input afterName tail : List TokenTree}

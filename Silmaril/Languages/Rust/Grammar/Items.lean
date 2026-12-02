@@ -451,6 +451,14 @@ private def requireSelectedPlainImplType (ty : Ty) : Except Diagnostic Unit :=
     else throw ⟨.parse, .unsupported, ty.span, none, "expected an angle-less rooted impl path"⟩
   | _ => requirePlainImplPath ty
 
+private def checkImplRefTarget : Ty → Except Diagnostic Unit
+  | .ref _ _ _ pointee => checkImplRefTarget pointee
+  | ty => requireSelectedPlainImplType ty
+
+private def requireReferencePlainSelf : Option ImplTrait → Ty → Except Diagnostic Unit
+  | some _, .ref _ _ _ pointee => checkImplRefTarget pointee
+  | _, ty => requireSelectedPlainImplType ty
+
 private def isUnqualifiedImplPath : Ty → Bool
   | .path .. | .multiPath .. | .sourcePath .. => true
   | _ => false
@@ -489,7 +497,7 @@ private def parseImplTarget (eofByte : Nat) (firstTy : Ty) (firstStart rest : Li
   | _ => .ok (none, firstTy, firstStart, rest)
 
 private def checkImplTypes (plain : Ty → Except Diagnostic Unit)
-    (extended : Bool) (traitRef : Option ImplTrait) (selfTy : Ty) :
+    (plainSelf : Option ImplTrait → Ty → Except Diagnostic Unit) (extended : Bool) (traitRef : Option ImplTrait) (selfTy : Ty) :
     Except Diagnostic Unit := do
   if extended then
     if let some traitRef := traitRef then
@@ -503,9 +511,10 @@ private def checkImplTypes (plain : Ty → Except Diagnostic Unit)
   else
     if let some traitRef := traitRef then
       plain traitRef.path
-    plain selfTy
+    plainSelf traitRef selfTy
 
-private def parseImplHeadUsing (plain : Ty → Except Diagnostic Unit) (eofByte : Nat) (trees : List TokenTree) :
+private def parseImplHeadAt (plain : Ty → Except Diagnostic Unit)
+    (plainSelf : Option ImplTrait → Ty → Except Diagnostic Unit) (eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (ImplHead × List TokenTree) := do
   checkInitialImplQualification eofByte trees
   let (generics, firstStart) ← parseGenericParamsPrefix eofByte trees
@@ -515,20 +524,26 @@ private def parseImplHeadUsing (plain : Ty → Except Diagnostic Unit) (eofByte 
   let hasClauses := generics.isSome || whereClause.isSome
   let hasPathArguments := hasImplPathArguments firstTy ||
     (traitRef.isSome && hasImplPathArguments selfTy)
-  checkImplTypes plain (hasClauses || hasPathArguments) traitRef selfTy
+  checkImplTypes plain plainSelf (hasClauses || hasPathArguments) traitRef selfTy
   let kind := if hasClauses then .generic else if hasPathArguments then .parameterized else .plain
   return (⟨generics, firstStart, traitRef, selfTy, selfStart, whereClause, kind⟩, rest)
 
 /-- Parse the existing impl head after `impl`, leaving the body input intact. -/
 public def parseImplHeadPrefix (eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (ImplHead × List TokenTree) :=
-  parseImplHeadUsing requirePlainImplPath eofByte trees
+  parseImplHeadAt requirePlainImplPath (fun _ => requirePlainImplPath) eofByte trees
 
 /-- Opt in to selected rooted/keyword clause-free, angle-less paths.
 All other branches keep the existing impl head grammar. -/
 public def parseRootedImplHeadPrefix (eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (ImplHead × List TokenTree) :=
-  parseImplHeadUsing requireSelectedPlainImplType eofByte trees
+  parseImplHeadAt requireSelectedPlainImplType (fun _ => requireSelectedPlainImplType) eofByte trees
+
+/-- Select the rooted profile plus angle-less, clause-free reference self
+heads in positive trait impls only. The shared type prefix parses the reference. -/
+public def parseReferenceImplHeadPrefix (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (ImplHead × List TokenTree) :=
+  parseImplHeadAt requireSelectedPlainImplType requireReferencePlainSelf eofByte trees
 
 private def parseImplUsing {α : Type}
     (parseHead : Nat → List TokenTree → Except Diagnostic (ImplHead × List TokenTree))
@@ -599,6 +614,12 @@ legacy ordered entry, or to file, module, or local dispatch. -/
 public def parseRootedOrderedAssociatedItemPrefix (eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (Decorated OrderedAssociatedItem × List TokenTree) :=
   parseOrderedAssociatedItemUsing parseRootedImplHeadPrefix eofByte trees
+
+/-- The ordered entry selecting reference self types, without changing any
+other entry's admission. -/
+public def parseReferenceOrderedAssociatedItemPrefix (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (Decorated OrderedAssociatedItem × List TokenTree) :=
+  parseOrderedAssociatedItemUsing parseReferenceImplHeadPrefix eofByte trees
 
 private def parseItemBody (eofByte : Nat)
     (parseContents : Nat → List TokenTree → Except Diagnostic (List Attribute × List (Decorated Item)))

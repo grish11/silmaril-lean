@@ -106,6 +106,32 @@ Existing generic and parameterized admission is unchanged (including already
 admitted rooted examples). The old ordered entry, default item/file/module
 entries and `ImplItem` layout remain unchanged. There is no local admission.
 
+### Selected reference self types
+
+`parseReferenceImplHeadPrefix` and `parseReferenceOrderedAssociatedItemPrefix`
+select the rooted profile plus plain positive heads such as `impl Tr for &S`
+and `impl Tr for &'static mut &crate::S`. The unchanged type prefix supplies
+`Ty.ref` with the full byte span, optional written lifetime (including `'_`),
+mutability and pointee of each reference. The chain ends at an existing
+selected angle-less path. Generic clauses, `where`, type arguments, qualified
+or compound pointees, trait-position references, and inherent reference impls
+gain no admission. A parsed lifetime does not establish that it is declared.
+The head still uses `8 * eofByte + 16` type fuel; the ordered body parser uses
+the closing brace start as child EOF.
+
+`parseReferenceImplHeadPrefix_iff` gives separate trait and self rules in the
+same partition. `referenceImplHead_of_rooted` and `referenceImplHead_new_shape`
+state exactly where success changes. Committed `for` and `where` errors are
+not retried. The default File/Item/inline-module entries, existing opt-ins,
+and local and Cell parsers remain unchanged.
+
+The pinned probes distinguish `impl &Tr for S {}` (root parse rejects a type
+in trait position) from `impl &S {}` (root parse and no-analysis accept;
+metadata rejects with E0390). A mixed impl body passes pinned stable metadata.
+`syn` checks nested reference shape separately; stable `proc_macro` reports
+the lifetime's full source text on both tick and name even though the tokens
+are distinct. These are shape and phase observations, not API parity.
+
 ### Pinned probes
 
 Run `python3 docs/projects/rust-associated-items-probe.py` with Rust 1.85.0 and
