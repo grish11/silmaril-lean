@@ -31,6 +31,17 @@ theorem eval_prepared_call {layout : Layout} {globals : GlobalLookup} {heap : He
       | .error failure reached => .error failure reached :=
   Proofs.Languages.Python.Core.Closure.Executor.eval_prepared_call callee arguments
 
+theorem invokeStockBytes_omitted (heap : Heap) (text : Core.Text) :
+    invokeImmediate Preparation.ordinary heap [.text text] (.stockBuiltin .bytes) =
+      .error (.defined (Class.typeError "string argument without an encoding")) heap := rfl
+
+theorem invokeStockBytes_utf8 {heap : Heap} {text : Core.Text} {contents : List UInt8}
+    (encoded : text.utf8Bytes? = some contents) :
+    invokeImmediate Preparation.ordinary heap [.text text, .text (Core.Text.ofString "utf-8")]
+      (.stockBuiltin .bytes) = .ok (.bytes contents) heap := by
+  simp [invokeImmediate, invokeStockBytes, stockBytesString, encodeStockBytes, encoded,
+    withHeap, Bind.bind, Except.bind, Pure.pure, Except.pure]
+
 theorem clearBoundDictionary_wrongArity {H : Type} (ops : Preparation H) (heap : H)
     (object : Core.Module.Dictionary.Object) {entries : List Core.Module.Dictionary.Entry} {arity : Nat}
     (live : (ops.project heap).dictionaryEntries? object = some entries) (wrong : arity ≠ 0) :

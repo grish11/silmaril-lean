@@ -86,7 +86,7 @@ private def stock (placement : Seeded.SeedPlacement) : Namespace :=
     ("ZeroDivisionError", .exceptionClass .zeroDivisionError), ("OverflowError", .exceptionClass .overflowError),
     ("int", .builtin .int), ("float", .builtin .float), ("bool", .builtin .bool), ("str", .builtin .str),
     ("tuple", .builtin .tuple), ("list", .builtin .list), ("dict", .builtin .dict), ("set", .builtin .set),
-    ("len", .builtin .len), ("eval", .builtin .eval), ("ord", .builtin .ord), ("isinstance", .builtin .isinstance),
+    ("len", .builtin .len), ("eval", .builtin .eval), ("ord", .builtin .ord), ("bytes", .builtin .bytes), ("isinstance", .builtin .isinstance),
     ("callable", .builtin .callable), ("hasattr", .builtin .hasattr), ("issubclass", .builtin .issubclass),
     ("iter", .builtin (.iterator .iter)), ("next", .builtin (.iterator .next)),
     ("object", .stockObjectClass), ("type", .stockTypeClass)]

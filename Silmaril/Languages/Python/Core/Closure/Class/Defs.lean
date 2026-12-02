@@ -199,7 +199,7 @@ def linkedInstanceLineage (heap : Heap) (instanceValue : LinkedInstance) : Excep
 /-- Stock identities used for class tests. The only cross-class edge in
 this scalar and container family is from bool to int, plus the object root. -/
 inductive ExactClass where
-  | object | type | noneType | bool | int | float | str | tuple | list | dict | set
+  | object | type | noneType | bool | int | float | str | bytes | tuple | list | dict | set
   | exception (kind : ExceptionClass)
   deriving DecidableEq
 
@@ -216,6 +216,7 @@ def exactClassToken? : Value → Option ExactClass
   | .stockBuiltin .int => some .int
   | .stockBuiltin .float => some .float
   | .stockStrClass => some .str
+  | .stockBuiltin .bytes => some .bytes
   | .stockBuiltin .tuple => some .tuple
   | .stockListClass => some .list
   | .stockDictClass => some .dict
@@ -229,6 +230,7 @@ def exactInstanceClass? (heap : Heap) : Value → Option ExactClass
   | .int _ => some .int
   | .float64 _ => some .float
   | .text _ => some .str
+  | .bytes _ => some .bytes
   | .tuple _ => some .tuple
   | .tupleObject object => (heap.flatTupleContents? (.tupleObject object)).map fun _ => .tuple
   | .flatList object => (heap.listMembers? object).map fun _ => .list
@@ -350,6 +352,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .bool _ => some "bool"
   | .float64 _ => some "float"
   | .text _ => some "str"
+  | .bytes _ => some "bytes"
   | .none => some "NoneType"
   | .function _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .assertInHelper | .assertNotInHelper => some "function"
   | .boundMethod _ => some "method"
@@ -369,7 +372,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .stockObject _ => some "object"
   | .stockObjectClass | .stockTypeClass | .stockStrClass | .stockBoolClass | .stockListClass
   | .stockDictClass | .stockSetClass | .linkedClass _ | .exceptionClass _
-  | .stockBuiltin .int | .stockBuiltin .float | .stockBuiltin .tuple => some "type"
+  | .stockBuiltin .int | .stockBuiltin .float | .stockBuiltin .tuple | .stockBuiltin .bytes => some "type"
   | .linkedInstance instanceValue => (instanceParts heap instanceValue).toOption.map
       fun (definition, _, _) => definition.name
   | .exceptionInstance exception => some (exceptionTypeName exception.classify)

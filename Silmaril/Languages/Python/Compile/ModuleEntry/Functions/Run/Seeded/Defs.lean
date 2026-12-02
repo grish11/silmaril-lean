@@ -176,6 +176,7 @@ def truth (value : Value) (heap : Heap := .empty) : Bool :=
   | .bool value => value
   | .float64 value => (Core.Closure.Value.float64 value).truth heap
   | .text value => value.truth
+  | .bytes contents => !contents.isEmpty
   | .none => false
   | .listObject object => !object.contents.isEmpty
   | .flatList object => (Core.Closure.Value.flatList object).truth heap
@@ -246,6 +247,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .bool value => some (.bool value)
   | .float64 value => some (.float64 value)
   | .text value => some (.text value)
+  | .bytes contents => some (.bytes contents)
   | .none => some .none
   | .function closure => some (.function closure)
   | .returnedTuple items => some (.tuple items)
@@ -289,6 +291,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .builtin .issubclass => some (.stockBuiltin .issubclass)
   | .builtin .len => some (.stockBuiltin .len)
   | .builtin .eval => some (.stockBuiltin .eval)
+  | .builtin .bytes => some (.stockBuiltin .bytes)
   | .builtin .int => some (.stockBuiltin .int)
   | .builtin .float => some (.stockBuiltin .float)
   | .builtin .tuple => some (.stockBuiltin .tuple)
@@ -307,12 +310,14 @@ def seededStockBuiltin : Core.Closure.StockBuiltin → Core.Module.SeededCall.Bu
   | .issubclass => .issubclass
   | .len => .len
   | .eval => .eval
+  | .bytes => .bytes
 
 def seededValue : Core.Closure.Value → Value
   | .int value => .int value
   | .bool value => .bool value
   | .float64 value => .float64 value
   | .text value => .text value
+  | .bytes contents => .bytes contents
   | .exceptionClass kind => .exceptionClass kind
   | .exceptionTypeTuple classes => .exceptionTypeTuple classes
   | .flatList object => .flatList object
@@ -600,6 +605,8 @@ def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value) : C
       | some operands => observeNativeValue (Core.Closure.invokeAssertIsNot operands)
       | none => .error .unsupported
     (⟨result, none⟩, heap)
+  | .builtin .bytes, values =>
+    (⟨observeNativeValue (Core.Closure.Executor.invokeStockBytes heap ordinaryValue? values), none⟩, heap)
   | .builtin .eval, values =>
     (⟨observeNativeValue (Core.Closure.invokeStockEval ordinaryValue? values), none⟩, heap)
   | .builtin .len, values =>
@@ -674,6 +681,7 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok (.float64 _)) | .finished heap (.ok (.exceptionClass _))
   | .finished heap (.ok (.exceptionInstance _)) | .finished heap (.ok (.exceptionTypeTuple _)) | .finished heap (.ok (.updateSequence _))
   | .finished heap (.ok (.functionTuple ..))
+  | .finished heap (.ok (.bytes _))
   | .finished heap (.ok (.text _)) | .finished heap (.ok (.tuple _)) | .finished heap (.ok (.tupleObject _))
   | .finished heap (.ok (.flatListData ..)) | .finished heap (.ok (.nestedListData ..))
   | .finished heap (.ok (.flatList _)) | .finished heap (.ok .stockListClass)
@@ -1393,7 +1401,7 @@ def tupleBinding (space : Namespace) : Option Core.Module.TupleDispatch.TypeBind
   (space.lookupGlobal "tuple").map fun
     | .builtin .tuple => .stockTuple
     | .none => .noneValue
-    | .int _ | .bool _ | .float64 _ | .text _ | .returnedTuple _ | .functionTuple .. | .listObject _ | .flatList _ | .nestedListData ..
+    | .int _ | .bool _ | .float64 _ | .text _ | .bytes _ | .returnedTuple _ | .functionTuple .. | .listObject _ | .flatList _ | .nestedListData ..
     | .tupleObject _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _
     | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ => .nonCallable
     | .exceptionClass _ | .helper _ | .builtin _ | .function _ | .boundMethod _ | .boundIteratorNext _ | .boundDictionary .. | .stockObjectClass | .stockTypeClass | .linkedClass _ => .outsideProfile
