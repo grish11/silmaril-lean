@@ -44,6 +44,16 @@ mutual
     | function {trait} {m n : Nat} (args : Types (lfts Γ m) n) (result : Ty (lfts Γ m))
         (declared : Edges (.lft :: lfts Γ m)) :
         HasTrait assumptions trait (.function m args result declared)
+    | ownedSend {allocation : Nat} {ty : Ty Γ} :
+        HasTrait assumptions .send ty → HasTrait assumptions .send (.owned allocation ty)
+    | ownedSync {allocation : Nat} {ty : Ty Γ} :
+        HasTrait assumptions .sync ty → HasTrait assumptions .sync (.owned allocation ty)
+    | boxSend {ty : Ty Γ} : HasTrait assumptions .send ty → HasTrait assumptions .send (.box ty)
+    | boxSync {ty : Ty Γ} : HasTrait assumptions .sync ty → HasTrait assumptions .sync (.box ty)
+    | uniqueSend {κ : LftTerm Γ} {ty : Ty Γ} :
+        HasTrait assumptions .send ty → HasTrait assumptions .send (.unique κ ty)
+    | uniqueSync {κ : LftTerm Γ} {ty : Ty Γ} :
+        HasTrait assumptions .sync ty → HasTrait assumptions .sync (.unique κ ty)
     | sharedCopy (κ : LftTerm Γ) (ty : Ty Γ) : HasTrait assumptions .copy (.shared κ ty)
     | sharedSend {κ : LftTerm Γ} {ty : Ty Γ} :
         HasTrait assumptions .sync ty → HasTrait assumptions .send (.shared κ ty)
