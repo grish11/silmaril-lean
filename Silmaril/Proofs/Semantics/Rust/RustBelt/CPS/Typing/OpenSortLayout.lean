@@ -58,6 +58,16 @@ theorem layout_continuation_subst (k : LayoutContinuation Γ) (σ : Substitution
   simp only [LayoutContinuation.subst, LayoutContinuation.interp, Env.resolveVal_subst,
     LocalLifetimes.interp_subst, layout_resources_subst, Substitution.environment_liftVals]
 
+private theorem layout_let_tail_captures_subst (tail : LayoutLetTail Γ) (σ : Substitution Γ Δ)
+    (env : Env GF Δ) :
+    ((tail.subst σ).resolve env).captures =
+      reindexCaptures σ (tail.resolve (σ.environment env)).captures := by
+  simp only [LayoutLetTail.resolve, LayoutLetTail.subst, reindexCaptures, List.map_map, Function.comp_def]
+  apply List.map_congr_left
+  rintro ⟨name, value | width⟩ _
+  · rfl
+  · simp [Sum.map, Atom.replace, layout_width_subst]
+
 theorem layout_code_subst (code : LayoutCode Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
     (code.subst σ).interp env = code.interp (σ.environment env) := by
   induction code with
@@ -70,9 +80,16 @@ theorem layout_code_subst (code : LayoutCode Γ) (σ : Substitution Γ Δ) (env 
   | sumAssign tag dst src => simp only [LayoutCode.subst, LayoutCode.interp, layout_path_subst]
   | sumMemcpy tag dst width src =>
     simp only [LayoutCode.subst, LayoutCode.interp, layout_path_subst, layout_width_subst]
+  | new width => simp only [LayoutCode.subst, LayoutCode.interp, layout_width_subst]
+  | delete width addr =>
+    simp only [LayoutCode.subst, LayoutCode.interp, layout_width_subst, layout_path_subst]
   | letIn rhs tail ih =>
     simp only [LayoutCode.subst, LayoutCode.interp, LetTail.subst, LetTail.interp,
       closeCaptures_reindex, ih]
+  | letLayout rhs tail ih =>
+    simp only [LayoutCode.subst, LayoutCode.interp, LetTail.interp,
+      layout_let_tail_captures_subst, closeCaptures_reindex, ih]
+    rfl
 
 theorem layout_body_subst (body : LayoutBodyJudgment Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
     (body.subst σ).at env = body.at (σ.environment env) := by
