@@ -2,8 +2,10 @@ module
 
 public import Silmaril.Servers.Redis.WireExec.Streams.Defs
 import Silmaril.Servers.Redis.WireExec.Streams.Thms
+import Silmaril.Servers.Redis.WireExec.Thms
 import Silmaril.Servers.Redis.WireHistory.Streams.Thms
 import Silmaril.Servers.Redis.Trace.Thms
+import Silmaril.Servers.Redis.Wire.Thms
 import all Silmaril.Servers.Redis.Data.Stream.Defs
 import all Silmaril.Servers.Redis.Data.Keyspace.Defs
 import all Silmaril.Servers.Redis.Data.SortedSets.Defs
@@ -53,6 +55,10 @@ private def tenth : Entry := { third with id := ⟨3, 2⟩ }
 private def eleventh : Entry := { third with id := ⟨4, 0⟩ }
 private def twelfth : Entry :=
   { third with id := ⟨4, 1⟩, more := [(ascii "NOMKSTREAM", ascii "MAXLEN")] }
+private def thirteenth : Entry := { third with id := ⟨5, 0⟩ }
+private def fourteenth : Entry :=
+  { twelfth with id := ⟨5, 1⟩, more := twelfth.more ++ [(ascii "MINID", ascii "LIMIT")] }
+private def fifteenth : Entry := { fourteenth with id := thirteenth.id }
 private def largest : Entry := { third with id := .max }
 private def seedEntry : Entry := { third with id := ⟨5, 0⟩ }
 private def keep (store : Data.Store) (key : Key) (entries : List Entry) (lastGenerated : ID) : Data.Store :=
@@ -97,6 +103,10 @@ private def noMkMaxDrained (chooseB : Bool) := keep (addTrimEnding chooseB) maxK
 private def noMkMaxAppended (chooseB : Bool) := keep (noMkMaxDrained chooseB) maxKey [twelfth] twelfth.id
 private def noMkMinAppended (chooseB : Bool) := keep (noMkMaxAppended chooseB) minKey [tenth] tenth.id
 private def noMkEnding (chooseB : Bool) := keep (noMkMinAppended chooseB) minKey [eleventh] eleventh.id
+
+private def postMaxDrained (chooseB : Bool) := keep (noMkEnding chooseB) maxKey [] thirteenth.id
+private def bareAppended (chooseB : Bool) := keep (postMaxDrained chooseB) maxKey [fourteenth] fourteenth.id
+private def postMinEnding (chooseB : Bool) := keep (bareAppended chooseB) minKey [fifteenth] fifteenth.id
 
 private def line (text : String) : Bytes := ascii (text ++ "\r\n")
 
@@ -147,12 +157,17 @@ private def addMinID (key : Key) (cutoff : ID) (exact : Bool) (entry : Entry) (r
   call "xAdD" (trimArgs key "mInId" cutoff.token exact ++ entryArgs entry)
     (.inr (.xaddMinID key cutoff entry)) reply
 private def addNoMkstream (key : Key) (trim : Trim) (exact : Bool) (entry : Entry)
-    (reply : Response) : Call :=
+    (reply : Response) (afterTrim := false) : Call :=
   let (strategy, threshold) := match trim with
     | .maxLen count => ("mAxLeN", toString count)
     | .minID cutoff => ("mInId", cutoff.token)
-  let args := trimArgs (ascii "nOmKsTrEaM") strategy threshold exact
-  call "xAdD" (key :: args ++ entryArgs entry) (.inr (.xaddNoMkstream key trim entry)) reply
+  let modifier := ascii "nOmKsTrEaM"
+  let args := if afterTrim then trimArgs key strategy threshold exact ++ [modifier]
+    else key :: trimArgs modifier strategy threshold exact
+  call "xAdD" (args ++ entryArgs entry) (.inr (.xaddNoMkstream key trim entry)) reply
+
+private def bareNoMkstream (key : Key) (entry : Entry) (reply : Response) : Call :=
+  call "xAdD" (key :: ascii "nOmKsTrEaM" :: entryArgs entry) (stream (.xadd key entry true)) reply
 
 private def ranges (key : Key) (lo hi : Data.Stream.Bound) (count : Option Int) (rev : Bool)
     (reply : Response) : Call :=
@@ -270,6 +285,24 @@ private def noMkOperations : List Call :=
    addNoMkstream minKey (.minID tenth.id) true tenth (.ok tenth.id.reply),
    addNoMkstream minKey (.minID eleventh.id) false eleventh (.ok eleventh.id.reply),
    allRange minKey none true (rows [eleventh]),
+   lens absent (int 0),
+   bareNoMkstream absent thirteenth (.ok .null),
+   bareNoMkstream wrong thirteenth wrongType,
+   bareNoMkstream wrong { third with id := .min } (.error .streamZeroID),
+   addNoMkstream absent (.maxLen 0) true eleventh (.ok .null) (afterTrim := true),
+   addNoMkstream absent (.minID .max) false thirteenth (.ok .null) (afterTrim := true),
+   addNoMkstream maxKey (.maxLen 0) false thirteenth (.ok thirteenth.id.reply) (afterTrim := true),
+   bareNoMkstream maxKey thirteenth (.error .streamIDNotIncreasing),
+   bareNoMkstream maxKey fourteenth (.ok fourteenth.id.reply),
+   addNoMkstream minKey (.minID fifteenth.id) true fifteenth (.ok fifteenth.id.reply) (afterTrim := true),
+   addNoMkstream minKey (.minID fifteenth.id) false fifteenth (.error .streamIDNotIncreasing)
+     (afterTrim := true),
+   addNoMkstream wrong (.maxLen 1) true thirteenth wrongType (afterTrim := true),
+   addNoMkstream wrong (.minID .min) false thirteenth wrongType (afterTrim := true),
+   addNoMkstream wrong (.maxLen 0) false { third with id := .min } (.error .streamZeroID)
+     (afterTrim := true),
+   allRange maxKey none false (rows [fourteenth]),
+   allRange minKey none true (rows [fifteenth]),
    lens absent (int 0)]
 
 private def exactOperations := trimOperations ++ addTrimOperations
@@ -552,7 +585,7 @@ theorem addTrimOccurrences :
   cbv
 
 private def noMkSlots : List Slot :=
-  noMkOperations.mapIdx fun i _ => ⟨332 + 3 * i, 2 + 2 * i, 3 + 2 * i⟩
+  (List.range noMkOperations.length).map fun i => ⟨332 + 3 * i, 2 + 2 * i, 3 + 2 * i⟩
 private def noMkCalls : History Request :=
   (noMkSlots.zip noMkOperations).map fun (slot, command) => invoke 0 slot command.request
 private def noMkReplies : List Response := noMkOperations.map Call.reply
@@ -576,26 +609,64 @@ private def noMkExecHistory : Completed Action ActionReply :=
 
 private theorem noMkFifoLegal :
     State.Legal (WireHistory.Streams.atomic limits) (addTrimEnding false)
-      (batchLog noMkBatch.fifo noMkReplies) (noMkEnding false) := by
+      (batchLog noMkBatch.fifo noMkReplies) (postMinEnding false) := by
   refine ⟨addTrimEnding false, rfl, addTrimEnding false, rfl, addTrimEnding false, rfl,
     addTrimEnding false, rfl, addTrimEnding false, rfl, addTrimEnding false, rfl,
     noMkMaxDrained false, rfl, noMkMaxDrained false, rfl, noMkMaxDrained false, by cbv,
     noMkMaxAppended false, rfl, noMkMinAppended false, rfl, noMkEnding false, rfl,
-    noMkEnding false, by cbv, noMkEnding false, rfl, rfl⟩
+    noMkEnding false, by cbv, noMkEnding false, rfl,
+    noMkEnding false, rfl, noMkEnding false, rfl, noMkEnding false, rfl,
+    noMkEnding false, rfl, noMkEnding false, rfl, postMaxDrained false, rfl,
+    postMaxDrained false, rfl, bareAppended false, rfl, postMinEnding false, rfl,
+    postMinEnding false, rfl, postMinEnding false, rfl, postMinEnding false, rfl,
+    postMinEnding false, rfl, postMinEnding false, by cbv, postMinEnding false, by cbv,
+    postMinEnding false, rfl, rfl⟩
+
+private theorem appendStreamLogs {before after : Bytes} {leftSlots rightSlots : List Slot}
+    {leftCalls rightCalls : History Request}
+    (left : WireHistory.Streams.Decodes 0 before leftSlots leftCalls)
+    (right : WireHistory.Streams.Decodes 0 after rightSlots rightCalls) :
+    WireHistory.Streams.Decodes 0 (before ++ after) (leftSlots ++ rightSlots) (leftCalls ++ rightCalls) := by
+  induction left with
+  | nil => exact right
+  | cons frame parsed _ ih => simpa only [List.append_assoc, List.cons_append] using
+      WireHistory.DecodesWith.cons frame parsed ih
 
 set_option maxHeartbeats 4000000 in
+private theorem noMkDecodedLog (inline : Bool) :
+    WireHistory.Streams.Decodes 0 (noMkBytes inline) noMkSlots noMkCalls := by
+  -- Compose the two decoded segments at a complete frame boundary.
+  have front : WireHistory.Streams.Decodes 0 (((noMkFrames inline).take 14).flatMap Prod.fst)
+      (noMkSlots.take 14) (noMkCalls.take 14) :=
+    (WireHistory.Streams.decodeLog_iff ..).mp (by cases inline <;> cbv)
+  have back : WireHistory.Streams.Decodes 0 (((noMkFrames inline).drop 14).flatMap Prod.fst)
+      (noMkSlots.drop 14) (noMkCalls.drop 14) :=
+    (WireHistory.Streams.decodeLog_iff ..).mp (by cases inline <;> cbv)
+  simpa only [← List.flatMap_append, List.take_append_drop, noMkBytes] using appendStreamLogs front back
+
 private theorem noMkDecoded (inline : Bool) :
     decodeClient (noMkTransaction inline) = some ⟨[], some noMkBatch, []⟩ := by
-  cases inline <;> cbv
+  obtain ⟨wire, framed, bytes⟩ := (Wire.readFrame_iff (multiBytes inline) [ascii "mUlTi"] []).mp
+    (by cases inline <;> cbv)
+  rw [List.append_nil] at bytes
+  have multi : Control.multi.Prefix ((multiBytes inline ++ noMkBytes inline) ++ execBytes inline)
+      (noMkBytes inline ++ execBytes inline) :=
+    ⟨multiBytes inline, ascii "mUlTi", bytes ▸ framed, rfl, List.append_assoc ..⟩
+  have exec : Control.exec.Prefix (execBytes inline) [] :=
+    (control_read_iff ..).mp (by cases inline <;> cbv)
+  exact (decodeClient_iff ..).mpr
+    (.transaction ⟨[], .nil, rfl⟩ multi ⟨noMkBytes inline, noMkDecodedLog inline, rfl⟩ exec .nil)
 
 set_option maxHeartbeats 4000000 in
 theorem noMkstreamUnbatchedReplay (inline : Bool) :
     ∃ choices, WireHistory.Streams.wireReplay limits (addTrimEnding false)
       [⟨0, noMkBytes inline, noMkSlots⟩] noMkReplyAt choices
-      (serialLog noMkReplyAt noMkCalls, noMkEnding false) := by
+      (serialLog noMkReplyAt noMkCalls, postMinEnding false) := by
   apply (WireHistory.Streams.wireOutcomes_iff ..).mpr
   refine ⟨⟨noMkCalls, noMkReplyAt⟩, ?_, noMkCalls, ?_, rfl, ?_, noMkFifoLegal⟩
-  · cases inline <;> cbv
+  · have decoded := (WireHistory.Streams.decodeLog_iff ..).mpr (noMkDecodedLog inline)
+    have ordered : noMkSlots.Pairwise (fun a b => a.invoked < b.invoked) := of_decide_eq_true (by cbv)
+    simp [WireHistory.completeWithAt, ordered, decoded, bind, Option.bind, pure]
   · have scheduled : Trace.scSchedule? noMkCalls (List.replicate noMkOperations.length 0) =
         some noMkCalls := by cbv
     exact (Trace.scSchedule_sound scheduled).1
@@ -605,8 +676,28 @@ theorem noMkstreamUnbatchedReplay (inline : Bool) :
 
 theorem noMkstreamExecReplay (inline : Bool) :
     wireReplay limits (addTrimEnding false) [noMkTransaction inline] noMkExecReplyAt [0]
-      (serialLog noMkExecHistory.reply [noMkBatch.call 0], noMkEnding false) := by
-  have clean : Clean [noMkTransaction inline] noMkExecReplyAt := of_decide_eq_true (by cbv)
+      (serialLog noMkExecHistory.reply [noMkBatch.call 0], postMinEnding false) := by
+  have clean : Clean [noMkTransaction inline] noMkExecReplyAt := by
+    refine ⟨by simp [noMkTransaction], ⟨?_, ?_, ?_⟩, ?_⟩
+    · exact of_decide_eq_true (by cbv)
+    · exact of_decide_eq_true (by cbv)
+    · intro request member
+      change request ∈ (multiSlot :: noMkSlots ++ [noMkExecSlot]).map (fun slot => invoke 0 slot ()) at member
+      obtain ⟨slot, present, rfl⟩ := List.mem_map.mp member
+      rcases List.mem_cons.mp present with rfl | present
+      · decide
+      rcases List.mem_append.mp present with queued | exec
+      · obtain ⟨i, _, rfl⟩ := List.mem_map.mp queued
+        change 2 + 2 * i < 3 + 2 * i
+        omega
+      · rw [List.mem_singleton.mp exec]
+        exact Nat.lt_succ_self _
+    · intro log member
+      rw [List.mem_singleton.mp member]
+      constructor
+      · unfold ClientLog.inOrder
+        exact of_decide_eq_true (by cbv)
+      · rfl
   have completeNoMk : complete [noMkTransaction inline] noMkExecReplyAt = some noMkExecHistory :=
     (complete_iff ..).mpr ⟨clean, _, .cons
       ⟨_, (decodeClient_iff ..).mp (noMkDecoded inline), rfl⟩ .nil, rfl⟩
@@ -637,6 +728,23 @@ theorem noMkstreamOccurrences :
       some (359, ⟨9, .inr (.xaddNoMkstream maxKey (.minID .min) twelfth), .ok twelfth.id.reply⟩) := by
   cbv
 
+/-- The added spellings keep their own origins through clean EXEC, including when
+distinct argv orders select the same typed transition. -/
+theorem noMkstreamPostAndBareOccurrences :
+    (noMkBatch.occurrences noMkReplies)[14]? =
+      some (374, ⟨14, stream (.xadd absent thirteenth true), .ok .null⟩) ∧
+    (noMkBatch.occurrences noMkReplies)[17]? =
+      some (383, ⟨17, .inr (.xaddNoMkstream absent (.maxLen 0) eleventh), .ok .null⟩) ∧
+    (noMkBatch.occurrences noMkReplies)[19]? =
+      some (389, ⟨19, .inr (.xaddNoMkstream maxKey (.maxLen 0) thirteenth), .ok thirteenth.id.reply⟩) ∧
+    (noMkBatch.occurrences noMkReplies)[20]? =
+      some (392, ⟨20, stream (.xadd maxKey thirteenth true), .error .streamIDNotIncreasing⟩) ∧
+    (noMkBatch.occurrences noMkReplies)[21]? =
+      some (395, ⟨21, stream (.xadd maxKey fourteenth true), .ok fourteenth.id.reply⟩) ∧
+    (noMkBatch.occurrences noMkReplies)[22]? =
+      some (398, ⟨22, .inr (.xaddNoMkstream minKey (.minID fifteenth.id) fifteenth), .ok fifteenth.id.reply⟩) := by
+  cbv
+
 open StreamArgv (Error)
 
 private abbrev Boundary := List Bytes × Error × Except String Data.Reply
@@ -655,7 +763,8 @@ private def zero : Except String Data.Reply := .ok (.integer 0)
 private def shortRange := [ascii "XRANGE", stable, ascii "5", ascii "5"]
 private def shortTrim := [ascii "XTRIM", stable, ascii "MINID", ascii "5"]
 private def noMkShortID := ["XADD", "absent", "NOMKSTREAM", "MAXLEN", "=", "1", "1", "f", "v"]
-private def noMkMin := ["XADD", "absent", "MINID", "=", "0-0", "NOMKSTREAM", "1-0", "f", "v"]
+private def repeatedNoMk :=
+  ["XADD", "absent", "MINID", "=", "0-0", "NOMKSTREAM", "NOMKSTREAM", "1-0", "f", "v"]
 private def seededRange : Data.Reply := .array [seedEntry.reply]
 
 private def boundaries : List Boundary :=
@@ -681,7 +790,6 @@ private def boundaries : List Boundary :=
    boundary ["XADD", "wrong", "*", "f", "v"] .invalidID typeError,
    boundary ["XADD", "wrong", "ACKED", "1-0", "f", "v"] .invalidID typeError,
    boundary ["XADD", "wrong", "IDMP", "p", "i", "*", "f", "v"] .invalidID typeError,
-   boundary ["XADD", "absent", "NOMKSTREAM", "1-0", "f", "v"] .invalidID (.ok .null),
    boundary ["XADD", "wrong", "+", "f", "v"] .invalidID idError,
    boundary ["XADD", "wrong", "18446744073709551616-0", "f", "v"] .invalidID idError,
    boundary ["XADD", "wrong", "1-18446744073709551616", "f", "v"] .invalidID idError,
@@ -801,8 +909,7 @@ private def noMkBoundaries : List Boundary :=
    boundary ["XADD", "absent", "NOMKSTREAM", "MINID", "1-*", "0-0", "f", "v"] .invalidID idError,
    boundary ["XADD", "absent", "NOMKSTREAM", "MINID", "1", "1-0", "f", "v"] .invalidID (.ok .null),
    boundary noMkShortID .invalidID (.ok .null),
-   boundary noMkMin .invalidID (.ok .null),
-   boundary ["XADD", "absent", "NOMKSTREAM", "1-0", "f", "v"] .invalidID (.ok .null),
+   boundary repeatedNoMk .invalidID (.ok .null),
    boundary ["XADD", "absent", "NOMKSTREAM", "MINID", "0-0", "bad", "f"] .invalidID idError,
    boundary ["XADD", "absent", "NOMKSTREAM", "MINID", "0-0", "0-0", "f"]
      (.wrongArity .xadd) (wrongArity "xadd"),
@@ -825,7 +932,37 @@ private def noMkBoundaries : List Boundary :=
    ([ascii "XADD", absent, ascii "NOMKSTREAM", ascii "MAXLEN", ascii "=" ++ [0, 255],
      ascii "1", ascii "1-0", a, b], .trimInteger, .ok .null)]
 
-private def allBoundaries := boundaries ++ trimBoundaries ++ addTrimBoundaries ++ noMkBoundaries
+private def noMkstreamOrderBoundaries : List Boundary :=
+  [boundary ["XADD", "wrong", "NOMKSTREAM", "bad"] (.wrongArity .xadd) (wrongArity "xadd"),
+   boundary ["XADD", "wrong", "NOMKSTREAM", "bad", "f"] .invalidID idError,
+   boundary ["XADD", "wrong", "NOMKSTREAM", "0-0", "f"] (.wrongArity .xadd) (wrongArity "xadd"),
+   boundary ["XADD", "wrong", "NOMKSTREAM", "0-0", "f", "v", "LIMIT"]
+     (.wrongArity .xadd) (wrongArity "xadd"),
+   boundary ["XADD", "absent", "NOMKSTREAM", "1", "f", "v"] .invalidID (.ok .null),
+   boundary ["XADD", "absent", "NOMKSTREAM", "*", "f", "v"] .invalidID (.ok .null),
+   boundary ["XADD", "absent", "NOMKSTREAM", "1-*", "f", "v"] .invalidID (.ok .null),
+   boundary ["XADD", "wrong", "MAXLEN", "=", "NOMKSTREAM", "1-0", "f", "v"] .trimInteger numberError,
+   boundary ["XADD", "wrong", "MAXLEN", "-1", "NOMKSTREAM", "bad", "f", "v"] .trimNegative negativeTrim,
+   boundary ["XADD", "wrong", "MINID", "bad", "NOMKSTREAM", "0-0", "f", "v"] .invalidID idError,
+   boundary ["XADD", "wrong", "MINID", "0-0", "NOMKSTREAM"] (.wrongArity .xadd) (wrongArity "xadd"),
+   boundary ["XADD", "wrong", "MINID", "0-0", "NOMKSTREAM", "bad", "f"] .invalidID idError,
+   boundary ["XADD", "wrong", "MINID", "0-0", "NOMKSTREAM", "0-0", "f"]
+     (.wrongArity .xadd) (wrongArity "xadd"),
+   boundary ["XADD", "absent", "MAXLEN", "1", "NOMKSTREAM", "MAXLEN", "2", "1-0", "f", "v"] .invalidID
+     (.error "ERR syntax error, MAXLEN and MINID options at the same time are not compatible"),
+   boundary ["XADD", "absent", "MINID", "0-0", "NOMKSTREAM", "MAXLEN", "2", "1-0", "f", "v"] .invalidID
+     (.error "ERR syntax error, MAXLEN and MINID options at the same time are not compatible"),
+   boundary ["XADD", "absent", "NOMKSTREAM", "MAXLEN", "1", "NOMKSTREAM", "1-0", "f", "v"]
+     .invalidID (.ok .null),
+   boundary ["XADD", "absent", "MAXLEN", "1", "NOMKSTREAM", "LIMIT", "0", "1-0", "f", "v"]
+     .invalidID (.error "ERR syntax error, LIMIT cannot be used without the special ~ option"),
+   boundary ["XADD", "absent", "MAXLEN", "~", "1", "NOMKSTREAM", "1-0", "f", "v"] .trimInteger (.ok .null),
+   boundary ["XADD", "absent", "MAXLEN", "1", "NOMKSTREAM", "KEEPREF", "1-0", "f", "v"]
+     .invalidID (.ok .null),
+   ([ascii "XADD", absent, ascii "MAXLEN", ascii "1", ascii "NOMKSTREAM" ++ [0, 255], ascii "1-0", a, b],
+     .invalidID, .ok .null)]
+
+private def allBoundaries := boundaries ++ trimBoundaries ++ addTrimBoundaries ++ noMkBoundaries ++ noMkstreamOrderBoundaries
 
 private def boundaryMatches (inline : Bool) (item : Boundary) : Bool :=
   match WireHistory.Streams.decodeFrame (frame inline item.1 ++ readBytes inline) with
@@ -852,14 +989,10 @@ theorem rejectionBoundaries (inline : Bool) :
   have checkedTrim : trimBoundaries.all (boundaryMatches inline) = true := by cases inline <;> cbv
   have checkedAddTrim : addTrimBoundaries.all (boundaryMatches inline) = true := by cases inline <;> cbv
   have checkedNoMk : noMkBoundaries.all (boundaryMatches inline) = true := by cases inline <;> cbv
-  intro item member
-  rcases List.mem_append.mp member with earlier | noMk
-  · rcases List.mem_append.mp earlier with earlier | addTrim
-    · rcases List.mem_append.mp earlier with inherited | trim
-      · exact boundaryMatches_sound (List.all_eq_true.mp checked item inherited)
-      · exact boundaryMatches_sound (List.all_eq_true.mp checkedTrim item trim)
-    · exact boundaryMatches_sound (List.all_eq_true.mp checkedAddTrim item addTrim)
-  · exact boundaryMatches_sound (List.all_eq_true.mp checkedNoMk item noMk)
+  have checkedOrder : noMkstreamOrderBoundaries.all (boundaryMatches inline) = true := by
+    cases inline <;> cbv
+  apply fun item member => boundaryMatches_sound (List.all_eq_true.mp ?_ item member)
+  simp [allBoundaries, List.all_append, checked, checkedTrim, checkedAddTrim, checkedNoMk, checkedOrder]
 
 private def rejectedQueue (inline : Bool) (argv : List Bytes) :=
   multiBytes inline ++ frame inline argv ++ execBytes inline
@@ -871,7 +1004,7 @@ theorem framingAndExecRejection (inline : Bool) :
     decodeClient ⟨0, rejectedQueue inline shortRange, oneQueuedSlot⟩ = none ∧
     decodeClient ⟨0, rejectedQueue inline shortTrim, oneQueuedSlot⟩ = none ∧
     decodeClient ⟨0, rejectedQueue inline (noMkShortID.map ascii), oneQueuedSlot⟩ = none ∧
-    decodeClient ⟨0, rejectedQueue inline (noMkMin.map ascii), oneQueuedSlot⟩ = none := by
+    decodeClient ⟨0, rejectedQueue inline (repeatedNoMk.map ascii), oneQueuedSlot⟩ = none := by
   cases inline <;> cbv
 
 theorem excludedRoutes :
@@ -891,7 +1024,7 @@ public def probeObservers : Response × Response := (beforeReply, afterReply)
 private def keys : List Key := [binary, [], stable, wrong, zkey, pool, flipped, absent, maxKey, minKey]
 public def probeInitial : List (Key × Option Data.Value) := keys.map fun key => (key, initial key)
 public def probeStore (chooseB : Bool) : List (Key × Option Data.Value) :=
-  keys.map fun key => (key, noMkEnding chooseB key)
+  keys.map fun key => (key, postMinEnding chooseB key)
 
 public def probeBoundaries (inline : Bool) : List (Bytes × Except String Data.Reply) :=
   allBoundaries.map fun (argv, _, reply) => (frame inline argv ++ readBytes inline, reply)
@@ -900,6 +1033,6 @@ public def probeRejectedExec (inline : Bool) : List (Bytes × Data.Reply) :=
   [(rejectedQueue inline shortRange ++ readBytes inline, .array [seededRange]),
    (rejectedQueue inline shortTrim ++ readBytes inline, .array [.integer 0]),
    (rejectedQueue inline (noMkShortID.map ascii) ++ readBytes inline, .array [.null]),
-   (rejectedQueue inline (noMkMin.map ascii) ++ readBytes inline, .array [.null])]
+   (rejectedQueue inline (repeatedNoMk.map ascii) ++ readBytes inline, .array [.null])]
 
 end Silmaril.Servers.Redis.WireExec.Streams

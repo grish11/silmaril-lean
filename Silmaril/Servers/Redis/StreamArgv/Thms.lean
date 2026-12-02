@@ -43,14 +43,45 @@ theorem decodeAddTrim_eq (args : List Bytes) :
       | _ => none :=
   Proofs.Servers.Redis.StreamArgv.decodeAddTrim_eq args
 
-/-- Any other second token leaves the landed plain and exact XADD dispatch in place,
-including its errors for every trailing argv. -/
+/-- Outside the two NOMKSTREAM positions, the landed XADD dispatch retains its result. -/
 theorem decode_xadd_nonNomkstream (key token : Bytes) (args : List Bytes)
-    (h : ¬ ListArgv.Keyword token "NOMKSTREAM") :
+    (h : ¬ ListArgv.Keyword token "NOMKSTREAM")
+    (post : ∀ first second rest, args = first :: second :: rest →
+      decodeAddPostNoMkstream key token first second rest = none) :
     decodeArgs .xadd (key :: token :: args) =
       (decodeAddTrim (key :: token :: args)).getD
         ((decodeBaseArgs .xadd (key :: token :: args)).map Request.base) :=
-  Proofs.Servers.Redis.StreamArgv.decode_xadd_nonNomkstream key token args h
+  Proofs.Servers.Redis.StreamArgv.decode_xadd_nonNomkstream key token args h post
+
+/-- Every previously admitted exact-trim XADD without NOMKSTREAM still selects its request. -/
+theorem decode_xaddTrim_preserved {args : List Bytes} {request : Request}
+    (admitted : decodeAddTrim args = some (.ok request)) : decodeArgs .xadd args = .ok request :=
+  Proofs.Servers.Redis.StreamArgv.decode_xaddTrim_preserved admitted
+
+/-- Every canonical prefix-trim spelling still selects its existing typed request. -/
+theorem decode_xaddNoMkstream_prefix {key modifier tag : Bytes} {args : List Bytes}
+    {trim : Data.Stream.AddNoMkstream.Trim} {entry : Data.Stream.Entry}
+    (nomk : ListArgv.Keyword modifier "NOMKSTREAM")
+    (parsed : Grammar.AddTrimArguments tag args trim entry) :
+    decodeArgs .xadd (key :: modifier :: tag :: args) = .ok (.xaddNoMkstream key trim entry) :=
+  Proofs.Servers.Redis.StreamArgv.decode_xaddNoMkstream_prefix nomk parsed
+
+theorem decode_xaddBareNoMkstream {key modifier word : Bytes} {payload : List Bytes}
+    {entry : Data.Stream.Entry} (nomk : ListArgv.Keyword modifier "NOMKSTREAM")
+    (parsed : Grammar.EntryArguments word payload entry) :
+    decodeArgs .xadd (key :: modifier :: word :: payload) = .ok (.base (.xadd key entry true)) :=
+  Proofs.Servers.Redis.StreamArgv.decode_xaddBareNoMkstream nomk parsed
+
+/-- Both positions select the same exact-trim request, including parse errors. -/
+theorem decode_xaddNoMkstream_orders (key modifier tag word : Bytes) (tail : List Bytes)
+    (marker : Bool) (strategy : ListArgv.Keyword tag "MAXLEN" ∨ ListArgv.Keyword tag "MINID")
+    (nomk : ListArgv.Keyword modifier "NOMKSTREAM")
+    (unmarked : marker = false → word ≠ ListArgv.ascii "=") :
+    let threshold := (if marker then [ListArgv.ascii "="] else []) ++ [word]
+    decodeArgs .xadd (key :: modifier :: tag :: (threshold ++ tail)) =
+      decodeArgs .xadd (key :: tag :: (threshold ++ modifier :: tail)) :=
+  Proofs.Servers.Redis.StreamArgv.decode_xaddNoMkstream_orders key modifier tag word tail
+    marker strategy nomk unmarked
 
 /-- A canonical entry ID selects the original XADD parser for any field/value tail. -/
 theorem decode_plainXadd {word key token : Bytes} {args : List Bytes} {id : Data.Stream.ID}

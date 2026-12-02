@@ -171,13 +171,31 @@ def decodeAddTrim : List Bytes → Option (Except Error Request)
       Request.addTrim key trim entry)
   | _ => none
 
-/-- Admit NOMKSTREAM immediately before the strategy. The registry minimum
-allows a lone threshold here, in which case an entry ID will still be required. -/
+def readAddNoMkstreamTrim (key tag first : Bytes) (tail : List Bytes) :
+    Option (Except Error Request) :=
+  (readAddTrim? tag first tail).map (·.map fun (trim, entry) => .xaddNoMkstream key trim entry)
+
+/-- Look for NOMKSTREAM exactly after the threshold, consuming an exact marker
+only when a threshold follows. Reuse the prefix order's threshold and entry parser. -/
+def decodeAddPostNoMkstream (key tag first second : Bytes) (rest : List Bytes) :
+    Option (Except Error Request) :=
+  if first = ascii "=" then
+    match rest with
+    | modifier :: tail =>
+      if Keyword modifier "NOMKSTREAM" then readAddNoMkstreamTrim key tag first (second :: tail)
+      else none
+    | [] => none
+  else if Keyword second "NOMKSTREAM" then readAddNoMkstreamTrim key tag first rest
+  else none
+
+/-- One NOMKSTREAM before the ID, optionally on either side of one exact trim.
+The outer pattern enforces the registry minimum before reading options. -/
 def decodeAddNoMkstream : List Bytes → Option (Except Error Request)
-  | key :: modifier :: tag :: first :: tail =>
-    if Keyword modifier "NOMKSTREAM" then
-      (readAddTrim? tag first tail).map (·.map fun (trim, entry) => Request.xaddNoMkstream key trim entry)
-    else none
+  | key :: token :: first :: second :: rest =>
+    if Keyword token "NOMKSTREAM" then
+      readAddNoMkstreamTrim key first second rest <|>
+        some ((readEntry first (second :: rest)).map fun entry => .base (.xadd key entry true))
+    else decodeAddPostNoMkstream key token first second rest
   | _ => none
 
 def decodeArgs : Name → List Bytes → Except Error Request
@@ -260,6 +278,16 @@ inductive Arguments : Name → List Bytes → Request → Prop where
   | xaddNoMkstream {key modifier tag args trim entry} :
       Keyword modifier "NOMKSTREAM" → AddTrimArguments tag args trim entry →
       Arguments .xadd (key :: modifier :: tag :: args) (.xaddNoMkstream key trim entry)
+  | xaddBareNoMkstream {key modifier id payload entry} :
+      Keyword modifier "NOMKSTREAM" → EntryArguments id payload entry →
+      Arguments .xadd (key :: modifier :: id :: payload) (.base (.xadd key entry true))
+  | xaddPostNoMkstream {key tag word modifier tail trim entry} :
+      Keyword modifier "NOMKSTREAM" → word ≠ ascii "=" →
+      AddTrimArguments tag (word :: tail) trim entry →
+      Arguments .xadd (key :: tag :: word :: modifier :: tail) (.xaddNoMkstream key trim entry)
+  | xaddPostNoMkstreamEq {key tag word modifier tail trim entry} :
+      Keyword modifier "NOMKSTREAM" → AddTrimArguments tag (ascii "=" :: word :: tail) trim entry →
+      Arguments .xadd (key :: tag :: ascii "=" :: word :: modifier :: tail) (.xaddNoMkstream key trim entry)
 
 end Grammar
 
