@@ -4,6 +4,7 @@ public import Silmaril.Languages.Rust.Grammar.Visibility.Defs
 public import Silmaril.Languages.Rust.Grammar.AssociatedHead.Defs
 public import Silmaril.Languages.Rust.Syntax.Items
 public import Silmaril.Languages.Rust.Syntax.AssociatedItem.Defs
+public import Silmaril.Languages.Rust.Syntax.GeneralizedItem.Defs
 import Silmaril.Languages.Rust.Grammar.Defs
 import Silmaril.Languages.Rust.Grammar.ExternBlock
 import Silmaril.Languages.Rust.Grammar.Generics
@@ -256,16 +257,20 @@ private def parseUse (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTre
     | .glob .. | .group .. => Item.useTreeItem ⟨span, keywordSpan, tree, semiSpan⟩
   return (item, rest)
 
-private def parseModule (eofByte : Nat)
-    (parseContents : Nat → List TokenTree → Except Diagnostic (List Attribute × List (Decorated Item)))
-    (keywordSpan : Span) (trees : List TokenTree) :
-    Except Diagnostic (ModuleItem Item × List TokenTree) := do
-  let (name, rest) ← parseIdentPrefix eofByte trees
-  let (body, rest) ← parseModuleBodyPrefix eofByte parseContents rest
+/-- Reassemble the module exactly from its written keyword, name and body. -/
+@[expose] public def writtenModule {α : Type} (keywordSpan : Span) (name : Ident) (body : ModuleBody α) : ModuleItem α :=
   let endSpan := match body with
     | .declaration semiSpan => semiSpan
     | .inline _ closeSpan _ _ => closeSpan
-  return (⟨⟨keywordSpan.startByte, endSpan.endByte⟩, keywordSpan, name, body⟩, rest)
+  ⟨⟨keywordSpan.startByte, endSpan.endByte⟩, keywordSpan, name, body⟩
+
+private def parseModule {α : Type} (eofByte : Nat)
+    (parseContents : Nat → List TokenTree → Except Diagnostic (List Attribute × List (Decorated α)))
+    (keywordSpan : Span) (trees : List TokenTree) :
+    Except Diagnostic (ModuleItem α × List TokenTree) := do
+  let (name, rest) ← parseIdentPrefix eofByte trees
+  let (body, rest) ← parseModuleBodyPrefix eofByte parseContents rest
+  return (writtenModule keywordSpan name body, rest)
 
 private def rejectItemVisibility (visibility : Option Visibility) (context : String) :
     Except Diagnostic Unit := do
@@ -310,12 +315,15 @@ private def parseAssociatedBodyWith {α β : Type} (eofByte : Nat)
   let (attrs, members) ← ItemSequence.parseAssociated closeBrace.startByte children (entry closeBrace.startByte)
   return (mkBody openBrace closeBrace attrs members, rest)
 
+private def parseLegacyAssociatedMember (allowDeclaration : Bool) (eof : Nat)
+    (outer : List Attribute) (input : List TokenTree) : Except Diagnostic (Decorated AssociatedFn × List TokenTree) := do
+  let (decoration, input) ← decorate outer input
+  let (fn, rest) ← parseAssociatedFnPrefix eof allowDeclaration input
+  return (⟨decoration, fn⟩, rest)
+
 private def parseAssociatedBody (eofByte : Nat) (allowDeclaration : Bool) (trees : List TokenTree) :
     Except Diagnostic (AssociatedBody × List TokenTree) :=
-  parseAssociatedBodyWith eofByte (fun eof outer input => do
-    let (decoration, input) ← decorate outer input
-    let (fn, rest) ← parseAssociatedFnPrefix eof allowDeclaration input
-    return (⟨decoration, fn⟩, rest)) AssociatedBody.mk trees
+  parseAssociatedBodyWith eofByte (parseLegacyAssociatedMember allowDeclaration) AssociatedBody.mk trees
 
 private def parseAssociatedType (mode : AssociatedItemMode) (eofByte : Nat) (keyword : Span)
     (trees : List TokenTree) : Except Diagnostic (AssociatedTypeItem × List TokenTree) := do
@@ -668,6 +676,61 @@ private def parseItemBody (eofByte : Nat)
   | _ => .error (expectedItemSyntax eofByte trees
       "fn, struct, use, enum, union, mod, impl, trait, unsafe extern block, macro invocation, or macro_rules definition")
 
+/-- Heads that commit before ordinary item dispatch. Raw words never select
+one of these productions. -/
+public inductive ItemHead where
+  | moduleItem (keyword : Span) (tail : List TokenTree)
+  | traitItem (keyword : Span) (tail : List TokenTree)
+  | implItem (keyword : Span) (tail : List TokenTree)
+  | ordinary
+
+/-- Split the committed keyword from its untouched tail. -/
+@[expose] public def splitItemHead : List TokenTree → ItemHead
+  | .leaf span (.word "mod") :: rest => .moduleItem span rest
+  | .leaf span (.word "trait") :: rest => .traitItem span rest
+  | .leaf span (.word "impl") :: rest => .implItem span rest
+  | _ => .ordinary
+
+-- The ordinary branch excludes `mod`, so it cannot enter the unused callback.
+private def parseOrdinaryItem (eofByte : Nat) (visibility : Option Visibility) (trees : List TokenTree) :
+    Except Diagnostic (Item × List TokenTree) :=
+  parseItemBody eofByte (fun childEof children => .error (expectedItemSyntax childEof children "ordinary item"))
+    visibility trees
+
+/-- Exact ordinary-item delegate, called only in the ordinary branch. -/
+public def OrdinaryItemPrefix (eofByte : Nat) (visibility : Option Visibility)
+    (trees : List TokenTree) (item : Item) (rest : List TokenTree) : Prop :=
+  parseOrdinaryItem eofByte visibility trees = .ok (item, rest)
+
+/-- Exact ordered trait delegate after `trait`. Includes the existing header
+and ordered-body parsers and retains their shared diagnostics. -/
+public def OrderedTraitTail (eofByte : Nat) (keyword : Span) (trees : List TokenTree)
+    (item : OrderedAssociatedItem) (rest : List TokenTree) : Prop :=
+  parseTraitWith orderedAssociatedBody eofByte keyword trees =
+    .ok ((item.headerAndFunctions, item.members), rest)
+
+/-- Exact selected ordered impl delegate after `impl`, using the reference
+header profile and the shared ordered-body parser. -/
+public def OrderedImplTail (eofByte : Nat) (keyword : Span) (trees : List TokenTree)
+    (item : OrderedAssociatedItem) (rest : List TokenTree) : Prop :=
+  parseImplUsing parseReferenceImplHeadPrefix orderedAssociatedBody eofByte keyword trees =
+    .ok ((item.headerAndFunctions, item.members), rest)
+
+private def parseGeneralizedItemBody (eofByte : Nat)
+    (parseContents : Nat → List TokenTree → Except Diagnostic (List Attribute × List (Decorated GeneralizedItem)))
+    (visibility : Option Visibility) (trees : List TokenTree) :
+    Except Diagnostic (GeneralizedItem × List TokenTree) :=
+  match splitItemHead trees with
+  | .moduleItem span rest =>
+    (parseModule eofByte parseContents span rest).map fun (item, rest) => (.moduleItem item, rest)
+  | .implItem span rest =>
+    (parseImplUsing parseReferenceImplHeadPrefix orderedAssociatedBody eofByte span rest).map
+      fun ((item, members), suffix) => (.associated ⟨item, members⟩, suffix)
+  | .traitItem span rest =>
+    (parseTraitWith orderedAssociatedBody eofByte span rest).map
+      fun ((item, members), suffix) => (.associated ⟨item, members⟩, suffix)
+  | .ordinary => (parseOrdinaryItem eofByte visibility trees).map fun (item, rest) => (.ordinary item, rest)
+
 private def parseDecoratedItem (eofByte : Nat) :
     Nat → List Attribute → List TokenTree → Except Diagnostic (Decorated Item × List TokenTree)
   | 0, _, trees => .error ⟨.parse, .unsupported,
@@ -701,5 +764,79 @@ public def parseItemFileTrees (eofByte : Nat) (trees : List TokenTree) :
 public def parseItemFile (stream : TokenStream) : Except Diagnostic ItemFile :=
   match stream.profile with
   | .rust2024V1 => parseItemFileTrees stream.eofByte stream.trees
+
+private def parseGeneralizedDecoratedItem (eofByte : Nat) :
+    Nat → List Attribute → List TokenTree → Except Diagnostic (Decorated GeneralizedItem × List TokenTree)
+  | 0, _, trees => .error ⟨.parse, .unsupported,
+      trees.head?.elim ⟨eofByte, eofByte⟩ TokenTree.span, none, "parser recursion budget exhausted"⟩
+  | fuel + 1, attrs, trees => do
+    let (decoration, rest) ← decorate attrs trees
+    let (item, rest) ← parseGeneralizedItemBody eofByte (fun innerEof children =>
+      ItemSequence.parseModule innerEof children (parseGeneralizedDecoratedItem innerEof fuel))
+      decoration.visibility rest
+    return (⟨decoration, item⟩, rest)
+
+/-- Parse one selected generalized item at an explicit module nesting budget. -/
+public def parseGeneralizedItemPrefixWithFuel (fuel eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (Decorated GeneralizedItem × List TokenTree) := do
+  let (attrs, rest) ← ItemSequence.parseOuterAttrs eofByte trees
+  parseGeneralizedDecoratedItem eofByte fuel attrs rest
+
+/-- Parse one selected generalized item, leaving the exact sibling suffix. -/
+public def parseGeneralizedItemPrefix (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (Decorated GeneralizedItem × List TokenTree) :=
+  parseGeneralizedItemPrefixWithFuel (itemBudget eofByte) eofByte trees
+
+/-- Parse a complete selected file. This does not change default admission. -/
+public def parseGeneralizedItemFileTrees (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic GeneralizedItemFile := do
+  let (innerAttrs, items) ← ItemSequence.parse eofByte trees (parseGeneralizedDecoratedItem eofByte (itemBudget eofByte))
+  return ⟨⟨0, eofByte⟩, innerAttrs, items⟩
+
+/-- The selected file entry over a grouped source stream. -/
+public def parseGeneralizedItemFile (stream : TokenStream) : Except Diagnostic GeneralizedItemFile :=
+  match stream.profile with
+  | .rust2024V1 => parseGeneralizedItemFileTrees stream.eofByte stream.trees
+
+private def allFunctions (members : List (Decorated AssociatedItem)) : Bool :=
+  members.all (fun entry => match entry.value with | .function _ => true | _ => false)
+
+private def legacyAssociatedItem (item : OrderedAssociatedItem) : Option Item := do
+  if !allFunctions item.members then none else
+  match item.headerAndFunctions with
+  | .implItem impl => do
+    let _ ← (impl.traitRef.mapM fun tr => requirePlainImplPath tr.path).toOption
+    let _ ← (requirePlainImplPath impl.selfTy).toOption
+    some item.headerAndFunctions
+  | .traitItem _ | .genericTraitItem _ | .genericImplItem _ | .genericTraitImplItem _
+  | .parameterizedImplItem _ => some item.headerAndFunctions
+  | _ => none
+
+mutual
+
+/-- Project without dropping ordered members or silently widening the legacy
+plain impl grammar. Failure anywhere in a module propagates to its parent. -/
+public def projectLegacyItem : GeneralizedItem → Option Item
+  | .ordinary item => some item
+  | .associated item => legacyAssociatedItem item
+  | .moduleItem ⟨span, keyword, name, .declaration semi⟩ =>
+    some (.modItem ⟨span, keyword, name, .declaration semi⟩)
+  | .moduleItem ⟨span, keyword, name, .inline opening closing attrs children⟩ => do
+    let children ← projectLegacyItems children
+    some (.modItem ⟨span, keyword, name, .inline opening closing attrs children⟩)
+
+/-- Project the children in exact source order, failing if any cannot project. -/
+public def projectLegacyItems : List (Decorated GeneralizedItem) → Option (List (Decorated Item))
+  | [] => some []
+  | ⟨decoration, value⟩ :: rest => do
+    let value ← projectLegacyItem value
+    let rest ← projectLegacyItems rest
+    some (⟨decoration, value⟩ :: rest)
+
+end
+
+/-- Project the entire file, preserving its EOF, attributes and item order. -/
+public def projectLegacyItemFile (file : GeneralizedItemFile) : Option ItemFile :=
+  (projectLegacyItems file.items).map fun items => ⟨file.span, file.innerAttrs, items⟩
 
 end Silmaril.Languages.Rust.Grammar

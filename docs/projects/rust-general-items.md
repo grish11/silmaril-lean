@@ -30,7 +30,63 @@ remain opaque.
 The legacy `File`, `FnItem`, `AttributedFile` and their parser entry points
 retain their existing contracts.
 
-## Accepted syntax
+## Additive selected File/Item entry
+
+`Silmaril.Languages.Rust.Frontend.GeneralizedItems` exposes
+`Frontend.parseGeneralizedItemFile`. The token-level entries are
+`Grammar.parseGeneralizedItemPrefix`, `parseGeneralizedItemPrefixWithFuel`,
+`parseGeneralizedItemFileTrees`, and the stream wrapper `parseGeneralizedItemFile`.
+None replaces the default item parser or a legacy function-only facade.
+
+An ordinary item keeps its existing `Item`. A trait or impl keeps its existing
+header and function view **and** all ordered associated members, including each
+member's decoration and punctuation. Only the established ordered-body and
+#6953 selected impl profiles are used; they are not widened here. An inline
+module owns a recursively generalized item list, with its own attrs and brace
+spans. An out-of-line declaration records its semicolon, not an imported file.
+There is no retry as an ordinary item after unraw `mod`, `trait`, or `impl`.
+
+Each enclosing physical inline module spends one unit of nesting fuel;
+siblings share the same budget. A file uses `eofByte + 1`, and each sequence
+uses `children.length + 1` steps, including the empty step. Inline-module EOF
+is the closing brace start, not the file EOF or the closing brace end. A
+prefix leaves the exact sibling list; a file consumes the whole slice and
+retains the original EOF after trivia.
+
+`Grammar.GeneralizedItem.Thms` gives independent forward sequence, decoration,
+dispatch and recursive module correspondence, composing the checked ordinary,
+ordered trait/impl, and module delegates. `generalizedItem_of_legacy` preserves
+exact decoration, AST and suffix; `generalizedFile_of_legacy` proves that every
+default file lifts and projects to the identical `ItemFile`, recursively.
+`projectLegacyItemFile` is partial: a non-function ordered member or a plain
+impl head outside the legacy path fragment makes it return `none`, at any
+nesting depth. On parser-produced trees it never silently filters out a member,
+flattens a module, or skips a child. Use the generalized tree itself to handle
+nodes outside the projection domain without loss.
+
+`Frontend.GeneralizedItemChecks` checks complete AST equality on one mixed
+261-byte file, with two levels of inline modules, outer and leading inner
+attributes, and legacy/selected items interleaved at file and module scope.
+It also checks recursive legacy projection, isolated projection failures,
+suffix, child EOF, exhaustion and committed errors. Run
+`python3 docs/projects/rust-associated-items-probe.py` for the #6113 pinned
+Rust 1.85.0 Edition 2024, stable `proc_macro`, `syn` 2.0.98 and `proc-macro2`
+1.0.107 comparison. The exact mixed file passes root parse; it intentionally
+declares an absent out-of-line `q`, causing E0583 in no-analysis/metadata.
+With built-in lint attrs and inline `q`, all three phases pass. These are
+shape and phase checks, not resolution or API parity.
+
+### Open stable-admission boundary
+
+The pinned probes accept the following forms at crate-root parse and
+`-Zno-analysis`, then reject them in stable metadata with E0658: foreign types,
+auto traits, trait aliases, negative impls, trait associated type defaults,
+and inherent associated types. All remain **OPEN** rubric items, not selected
+syntax and not stable syntax failures at root parse. The adjacent let-chain
+expression boundary is also OPEN (same phase result) and is not item admission.
+There is no experimental production or family promotion in this integration.
+
+## Accepted syntax (default entry)
 
 - Free functions use the existing `Grammar.parseFnPrefix` production after
   the decoration. Its `FnItem` preserves the existing function AST contract.
