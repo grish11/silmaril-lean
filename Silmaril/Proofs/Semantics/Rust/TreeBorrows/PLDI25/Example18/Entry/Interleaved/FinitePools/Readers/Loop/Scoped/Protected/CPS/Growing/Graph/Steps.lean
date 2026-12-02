@@ -24,41 +24,32 @@ open Callee.Read (nestedBind AccessEffect)
 open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body
 open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped (checked)
 
-private theorem weaken {ranks : Ranks} {reads writes : Sparse.Place → Prop} {rel : ScalarRel}
-    {n k : Nat} {a b : Source.Expr} (bound : n ≤ k) (related : Body ranks reads writes rel n a b) :
-    Body ranks reads writes rel k a b := by
-  induction related with
-  | flat body => exact .flat body
-  | invoke lookup less args => exact .invoke lookup (Nat.lt_of_lt_of_le less bound) args
-  | bind _ ih => exact .bind ih
-  | sequence _ _ ih after => exact .sequence ih after
-
-private theorem result_pair {ranks : Ranks} {reads writes : Sparse.Place → Prop} {rel : ScalarRel}
-    {n : Nat} {a b : Source.Expr} {result : Source.Result}
-    (body : Body ranks reads writes rel n a b) (value : a.toResult = some result) :
+private theorem result_pair {names : Helpers} {reads writes : Sparse.Place → Prop} {rel : ScalarRel}
+    {a b : Source.Expr} {result : Source.Result}
+    (body : Body names reads writes rel a b) (value : a.toResult = some result) :
     ∃ v w, a = .val [v] ∧ b = .val [w] ∧ rel v w := by
   cases body with
   | flat body => cases body <;> first | exact ⟨_, _, rfl, rfl, by assumption⟩ | cases value
   | _ => cases value
 
-theorem prim {target source : Program} {ranks : Ranks} {reads writes : Sparse.Place → Prop}
+theorem prim {target source : Program} {names : Helpers} {reads writes : Sparse.Place → Prop}
     {rel : ScalarRel} {view : HeapletView} {owners : CallMap} {loc : Location}
-    {n : Nat} {a b : Source.Expr} {t s : Sparse.State}
-    (tables : Tables target source ranks reads writes rel)
+    {a b : Source.Expr} {t s : Sparse.State}
+    (tables : Tables target source names reads writes rel)
     (world : StateRel rel view owners t s)
     (read : ReadSites reads view owners loc t s)
     (write : ∀ p, writes p → Callee.PublicStore view owners loc t s p)
-    (body : Body ranks reads writes rel n a b) (running : a.toResult = none) :
+    (body : Body names reads writes rel a b) (running : a.toResult = none) :
     ∃ c d t' s', Source.PrimStep (Allocation.Head target) a t c t' [] ∧
       Source.PrimStep (Allocation.Head source) b s d s' [] ∧
-      Body ranks reads writes rel n c d ∧ AccessEffect writes rel t s t' s' := by
+      Body names reads writes rel c d ∧ AccessEffect writes rel t s t' s' := by
   induction body with
   | flat flat =>
     obtain ⟨c, d, t', s', et, es, rest, effect, _⟩ := body_plan (programT := target) (programS := source) (fun impossible => Bool.noConfusion impossible) world read write flat running
     exact ⟨c, d, t', s', et, es, .flat rest, effect⟩
-  | invoke lookup less args =>
-    obtain ⟨ft, fs, ht, hs, pair⟩ := tables.installed lookup
-    exact ⟨_, _, t, s, dispatch_head ht, dispatch_head hs, weaken (Nat.le_of_lt less) (pair args), .pure⟩
+  | invoke member args =>
+    obtain ⟨ft, fs, ht, hs, pair⟩ := tables.installed member
+    exact ⟨_, _, t, s, dispatch_head ht, dispatch_head hs, pair args, .pure⟩
   | @bind a b body ih =>
     cases ready : a.toResult with
     | none =>
@@ -100,8 +91,8 @@ private theorem flat_post {reads writes : Sparse.Place → Prop} {rel : ScalarRe
   | store _ _ _ ih => exact ⟨⟨⟨trivial, trivial⟩, (ih eq).1⟩, ⟨⟨trivial, trivial⟩, (ih eq).2⟩⟩
   | invoke | child => cases eq
 
-private theorem body_post {ranks : Ranks} {reads writes : Sparse.Place → Prop} {rel : ScalarRel}
-    {n : Nat} {a b : Source.Expr} (body : Body ranks reads writes rel n a b) :
+private theorem body_post {names : Helpers} {reads writes : Sparse.Place → Prop} {rel : ScalarRel}
+    {a b : Source.Expr} (body : Body names reads writes rel a b) :
     PostCode a ∧ PostCode b := by
   induction body with
   | flat body => exact flat_post body
@@ -129,22 +120,22 @@ private theorem post_coverage {program : Program} {s t : Sparse.State} {a : Sour
 private theorem rest_post (m : Model) : PostCode m.restGT ∧ PostCode m.restGS :=
   by simp [PhaseScheduler.Model.restGT, PhaseScheduler.Model.restGS, OpenCall.afterG, seq, Example18.exit, PostCode]
 
-theorem advance {m : Model} {reads : Sparse.Place → Prop} {ranks : Ranks} {root : Nat}
+theorem advance {m : Model} {reads : Sparse.Place → Prop} {names : Helpers}
     {a b : Source.Expr} {t s : Sparse.State}
-    (tables : Tables m.targetProgram m.sourceProgram ranks reads m.allowed m.scalarRel)
-    (entry : EntryBodies m.targetProgram m.sourceProgram ranks root m.argGT m.argGS reads m.allowed m.scalarRel)
+    (tables : Tables m.targetProgram m.sourceProgram names reads m.allowed m.scalarRel)
+    (entry : EntryBodies m.targetProgram m.sourceProgram names m.argGT m.argGS reads m.allowed m.scalarRel)
     (separate : ∀ p, m.allowed p → Separate m p) (held : ActiveReaderUsing m reads t s)
-    (pending : Pending m reads ranks root a b) :
-    CallAdvance m (Pending m reads ranks root) (ActiveReaderUsing m reads)
+    (pending : Pending m reads names a b) :
+    CallAdvance m (Pending m reads names) (ActiveReaderUsing m reads)
       m.restGT m.restGS a b t s := by
   have liftSteps {a b c d : Source.Expr} {t' s' : Sparse.State}
       (codeT : PostCode a) (codeS : PostCode b)
       (target : Source.PrimStep (Allocation.Head m.targetProgram) a t c t' [])
       (source : Source.PrimStep (Allocation.Head m.sourceProgram) b s d s' [])
-      (after : ReaderNext (Pending m reads ranks root) m.restGT m.restGS
+      (after : ReaderNext (Pending m reads names) m.restGT m.restGS
         (asThread (seq c m.restGT)) (asThread (seq d m.restGS)))
       (effect : AccessEffect m.allowed m.scalarRel t s t' s') :
-      CallAdvance m (Pending m reads ranks root) (ActiveReaderUsing m reads) m.restGT m.restGS a b t s := by
+      CallAdvance m (Pending m reads names) (ActiveReaderUsing m reads) m.restGT m.restGS a b t s := by
     obtain ⟨step, unique⟩ := checked [.letRhs none m.restGT] target
     have stepS := (checked [.letRhs none m.restGS] source).1
     refine ⟨_, _, _, _, post_coverage ⟨codeT, (rest_post m).1⟩ step,
@@ -184,12 +175,12 @@ theorem advance {m : Model} {reads : Sparse.Place → Prop} {ranks : Ranks} {roo
         post_coverage ⟨trivial, (rest_post m).2⟩ stepS, ?_, held, fun _ _ => ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩⟩
       exact .done
 
-theorem tail_caller {m : Model} {reads : Sparse.Place → Prop} {ranks : Ranks} {root : Nat}
-    (tables : Tables m.targetProgram m.sourceProgram ranks reads m.allowed m.scalarRel)
-    (entry : EntryBodies m.targetProgram m.sourceProgram ranks root m.argGT m.argGS reads m.allowed m.scalarRel)
+theorem tail_caller {m : Model} {reads : Sparse.Place → Prop} {names : Helpers}
+    (tables : Tables m.targetProgram m.sourceProgram names reads m.allowed m.scalarRel)
+    (entry : EntryBodies m.targetProgram m.sourceProgram names m.argGT m.argGS reads m.allowed m.scalarRel)
     (separate : ∀ p, m.allowed p → Separate m p)
     (zero : m.scalarRel (.integer 0) (.integer 0)) :
-    PhysicalCaller m (Tail m reads ranks root) (fun s => PoolSafe (Scheduled.Step m.sourceProgram) (runtimePool s)) :=
+    PhysicalCaller m (Tail m reads names) (fun s => PoolSafe (Scheduled.Step m.sourceProgram) (runtimePool s)) :=
   physical_caller ⟨fun p h => (separate p h).protectedBlock, zero, .dispatch,
     fun _ impossible => impossible.elim, fun held pending => advance tables entry separate held pending⟩
 

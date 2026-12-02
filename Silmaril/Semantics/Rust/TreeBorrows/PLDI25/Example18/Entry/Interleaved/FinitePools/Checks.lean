@@ -3,6 +3,7 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Growing.Graph.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.MultiLoop.Thms
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.MultiLoop.Selection
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.MultiLoop.CPS.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Thms
@@ -5604,12 +5605,12 @@ private theorem transfer_rich_permit {p : Sparse.Place} {t s : Sparse.State}
   obtain ⟨tree, atTree, fixed⟩ := permit.fixedTree
   exact ⟨permit.size, ⟨value, keep.heap.trans atByte⟩, ⟨tree, keep.tree.trans atTree, calls.symm ▸ fixed⟩⟩
 
-private theorem fixture_cyclic_steps {program : OpenCall.Program} {main : PhaseScheduler.Slot}
+private theorem fixture_cyclic_steps {program : OpenCall.Program} {main : PhaseScheduler.Slot} {parent : Thread}
     (installed : program cpsCycle.name = some (cpsCycle.fn true))
     (permit : StablePermit p main.2) :
-    let born := pool main [.inl (Tree.Plan.discard (.val [])), .inl cpsCycle.call, .inr (.val [])]
+    let born := pool main [parent, .inl cpsCycle.call, .inr (.val [])]
     let after := pool (main.1, overwrite (overwrite main.2 p.location (.integer 20)) p.location (.integer 41))
-      [.inl (Tree.Plan.discard (.val [])), .inl cpsCycle.call, .inr (.val [])]
+      [parent, .inl cpsCycle.call, .inr (.val [])]
     Fork.Finite.Steps program born [2, 2, 2, 2, 2] after := by
   have permit41 : StablePermit p (overwrite main.2 p.location (.integer 20)) :=
     ⟨{ permit.toPermit with allocated := ⟨.integer 20, by simp [overwrite]⟩ }, permit.unprotected⟩
@@ -5701,7 +5702,7 @@ private theorem literal_nested_callee_mixed (safe : Fork.Finite.Safe richProgram
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Growing
 open OpenCall (callExpr)
 
-private def rankTable : Graph.Ranks := [("h", 1), ("k", 0)]
+private def graphNames : Graph.Helpers := ["h", "k"]
 
 private def toK : Source.Expr := Callee.Read.nestedBind (callExpr "k" (.val [.integer 61]))
 
@@ -5739,52 +5740,55 @@ private theorem graph_g_applies (arg : Source.Result) : graphG.apply arg = seq t
   simp only [graphG, seq, toH, toK, Callee.Read.nestedBind, callExpr, OpenCall.Function.apply,
     Result.toExpr, Expr.subst.eq_13, Expr.subst.eq_2, Expr.subst.eq_17, Expr.subst.eq_1, Option.some.injEq, distinct, ite_false, ite_self]
 
-private abbrev GraphBody := Graph.Body rankTable (· = p) (· = q) Eq
+private abbrev GraphBody := Graph.Body graphNames (· = p) (· = q) Eq
 
 private theorem graph_k_body (arg arg' : Source.Result) :
-    GraphBody 0 (richH.apply arg) (richH.apply arg') := by
+    GraphBody (richH.apply arg) (richH.apply arg') := by
   rw [rich_h_applies, rich_h_applies]
   exact .flat (.store rfl rfl (.last rfl))
 
 private theorem graph_h_body (arg arg' : Source.Result) :
-    GraphBody 1 (graphH.apply arg) (graphH.apply arg') := by
+    GraphBody (graphH.apply arg) (graphH.apply arg') := by
   rw [graph_h_applies, graph_h_applies]
-  exact .bind (.invoke rfl (by decide) rfl)
+  exact .bind (.invoke (by decide) rfl)
 
 private theorem graph_main_g :
-    Graph.EntryBodies graphProgram graphProgram rankTable 2 (.val []) (.val []) (· = p) (· = q) Eq := by
+    Graph.EntryBodies graphProgram graphProgram graphNames (.val []) (.val []) (· = p) (· = q) Eq := by
   refine ⟨graphG, graphG, rfl, rfl, ?_⟩
   simp only [graph_g_applies]
-  exact .sequence (.bind (.invoke rfl (by decide) rfl)) (.bind (.invoke rfl (by decide) rfl))
+  exact .sequence (.bind (.invoke (by decide) rfl)) (.bind (.invoke (by decide) rfl))
 
 private theorem graph_tables :
-    Graph.Tables graphProgram graphProgram rankTable (· = p) (· = q) Eq := by
-  have rank {name n} (found : rankTable.lookup name = some n) :
-      (name = "h" ∧ n = 1) ∨ (name = "k" ∧ n = 0) := by
-    obtain ⟨prior, rest, shape, _⟩ := List.lookup_eq_some_iff.mp found
-    have member : (name, n) ∈ rankTable := shape.symm ▸ List.mem_append_cons_self
-    simpa only [rankTable, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] using member
+    Graph.Tables graphProgram graphProgram graphNames (· = p) (· = q) Eq := by
+  have lookup {name : String} (member : name ∈ graphNames) : name = "h" ∨ name = "k" := by
+    simpa [graphNames] using member
   refine ⟨?_, ?_⟩
-  · intro name n found
-    rcases rank found with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+  · intro name member
+    rcases lookup member with rfl | rfl
     · exact ⟨_, _, rfl, rfl, fun _ => graph_h_body _ _⟩
     · exact ⟨_, _, rfl, rfl, fun _ => graph_k_body _ _⟩
-  · intro name n fn found lookup v
-    rcases rank found with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-    · cases Option.some.inj (show some graphH = some fn from lookup)
+  · intro name fn member atFn v
+    rcases lookup member with rfl | rfl
+    · cases Option.some.inj (show some graphH = some fn from atFn)
       exact ⟨_, graph_h_body (.val [v]) _⟩
-    · cases Option.some.inj (show some richH = some fn from lookup)
+    · cases Option.some.inj (show some richH = some fn from atFn)
       exact ⟨_, graph_k_body (.val [v]) _⟩
 
-private theorem graph_adequacy (safe : Fork.Finite.Safe graphProgram (cpsCycleStart false)) :
-    ∃ block, Tree.MultiLoop.Adequacy (fixtureModel graphProgram block) cpsCycleLayout
-      (Tree.CallerFrames (fixtureModel graphProgram block)
-        (Tree.EntryPosition (fixtureModel graphProgram block) (Graph.Phase (fixtureModel graphProgram block) richPlan (· = p) rankTable 2))
+private theorem fixture_graph_adequacy {program : OpenCall.Program} {names : Graph.Helpers}
+    (f : CPS.EntryBodies program program (.val []) (.val []) richPlan)
+    (helpers : ∀ node ∈ richPlan, Nested.HelperBodies program program node.helper node.borrow)
+    (g : Graph.EntryBodies program program names (.val []) (.val []) (· = p) (· = q) Eq)
+    (tables : Graph.Tables program program names (· = p) (· = q) Eq)
+    (loopInstalled : ∀ side, program cpsCycle.name = some (cpsCycle.fn side))
+    (safe : Fork.Finite.Safe program (cpsCycleStart false)) :
+    ∃ block, Tree.MultiLoop.Adequacy (fixtureModel program block) cpsCycleLayout
+      (Tree.CallerFrames (fixtureModel program block)
+        (Tree.EntryPosition (fixtureModel program block) (Graph.Phase (fixtureModel program block) richPlan (· = p) names))
         (CPS.Away richPlan))
       cpsForkPlans (cpsCycleStart true) (cpsCycleStart false) := by
   refine Graph.literal_adequacy cps_related cps_wf cps_wf cps_root cps_root
-    (fun v some => ⟨v, some, rfl⟩) (fun _ _ _ _ no => nomatch no) rich_incoming rich_distinct graph_f graph_helpers
-    graph_main_g graph_tables (fun _ eq => eq.symm ▸ rich_site p cps_peer (by decide))
+    (fun v some => ⟨v, some, rfl⟩) (fun _ _ _ _ no => nomatch no) rich_incoming rich_distinct f helpers
+    g tables (fun _ eq => eq.symm ▸ rich_site p cps_peer (by decide))
     (fun _ eq => eq.symm ▸ rich_apart) (fun _ eq => eq.symm ▸ (rich_site q rich_permit (by decide)).store)
     (fun _ eq => eq.symm ▸ (show q.location.1 ≠ 1 by decide)) rfl cps_cycle_initial_peers cps_cycle_initial_loops
     (by decide) (by decide) ?_ ?_ ?_ safe
@@ -5797,8 +5801,16 @@ private theorem graph_adequacy (safe : Fork.Finite.Safe graphProgram (cpsCycleSt
     rcases j with _ | (_ | j)
     · cases found
     · cases Option.some.inj found
-      exact ⟨rfl, rfl, cps_cycle_certified⟩
+      exact ⟨loopInstalled true, loopInstalled false, cps_cycle_certified⟩
     · simp [cpsCycleLayout, Tree.MultiLoop.Layout.at] at found
+
+private theorem graph_adequacy (safe : Fork.Finite.Safe graphProgram (cpsCycleStart false)) :
+    ∃ block, Tree.MultiLoop.Adequacy (fixtureModel graphProgram block) cpsCycleLayout
+      (Tree.CallerFrames (fixtureModel graphProgram block)
+        (Tree.EntryPosition (fixtureModel graphProgram block) (Graph.Phase (fixtureModel graphProgram block) richPlan (· = p) graphNames))
+        (CPS.Away richPlan))
+      cpsForkPlans (cpsCycleStart true) (cpsCycleStart false) :=
+  fixture_graph_adequacy graph_f graph_helpers graph_main_g graph_tables (by intro side; cases side <;> rfl) safe
 
 /-- Slot one forks after g dispatches. Slot two writes 20 and 41 before k loads its byte.
 Slot zero binds the first result at both helper frames, then calls k once more before resuming. -/
@@ -5932,6 +5944,329 @@ private theorem literal_ranked_helpers_mixed (safe : Fork.Finite.Safe graphProgr
     run, source, fair, sourceFair, atDone⟩
   · simp [cut, pool, finalState, spun, overwrite, p, q]
   · simp [cut, pool, finalState, overwrite]
+
+
+private def repeatCall : Source.Expr := callExpr "repeatHelper" (.val [.integer 0])
+
+private def repeatMemory : Source.Expr :=
+  seq (Callee.store q (.integer 61)) (seq (Callee.store q (.integer 62)) (Callee.Read.body p))
+
+private def repeatEntry : OpenCall.Function := ⟨"argument", repeatCall⟩
+
+private def repeatHelper : OpenCall.Function := ⟨"argument", seq repeatMemory repeatCall⟩
+
+private def repeatProgram : OpenCall.Program := fun name =>
+  if name = "g" then some repeatEntry else
+  if name = "repeatHelper" then some repeatHelper else richProgram name
+
+private theorem repeat_f : CPS.EntryBodies repeatProgram repeatProgram (.val []) (.val []) richPlan := by
+  obtain ⟨ft, fs, atT, atS, bodyT, bodyS⟩ := rich_f
+  exact ⟨ft, fs, atT, atS, bodyT, bodyS⟩
+
+private theorem repeat_helpers (node : CPS.ScopeSite) (member : node ∈ richPlan) :
+    Nested.HelperBodies repeatProgram repeatProgram node.helper node.borrow := by
+  obtain ⟨ft, fs, atT, atS, both⟩ := rich_helpers node member
+  have apart : node.helper ≠ "g" ∧ node.helper ≠ "repeatHelper" := by
+    simp only [richPlan, List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl <;> decide
+  exact ⟨ft, fs, by simpa [repeatProgram, apart.1, apart.2] using atT,
+    by simpa [repeatProgram, apart.1, apart.2] using atS, both⟩
+
+private theorem repeat_entry_applies (arg : Source.Result) :
+    repeatEntry.apply arg = repeatCall := by
+  simp only [repeatEntry, repeatCall, callExpr, OpenCall.Function.apply, Result.toExpr,
+    Expr.subst.eq_2, Expr.subst.eq_17]
+
+private theorem repeat_applies (arg : Source.Result) :
+    repeatHelper.apply arg = seq repeatMemory repeatCall := by
+  have read : (Callee.Read.body p).subst "argument" arg = Callee.Read.body p :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.applied [] p arg
+  simp only [repeatHelper, repeatMemory, repeatCall, seq, callExpr, Callee.store, OpenCall.Function.apply,
+    Result.toExpr, Expr.subst.eq_13, Expr.subst.eq_10, Expr.subst.eq_18, Expr.subst.eq_2,
+    Expr.subst.eq_17, read, ite_self]
+
+private abbrev repeatNames : Graph.Helpers := ["repeatHelper"]
+
+private theorem repeat_body (arg arg' : Source.Result) :
+    Graph.Body repeatNames (· = p) (· = q) Eq (repeatHelper.apply arg) (repeatHelper.apply arg') := by
+  rw [repeat_applies, repeat_applies]
+  exact .sequence (.flat (.store rfl rfl (.store rfl rfl (.last rfl))))
+    (.invoke (by simp [repeatNames]) rfl)
+
+private theorem repeat_entry_bodies :
+    Graph.EntryBodies repeatProgram repeatProgram repeatNames (.val []) (.val []) (· = p) (· = q) Eq := by
+  refine ⟨repeatEntry, repeatEntry, rfl, rfl, ?_⟩
+  simp only [repeat_entry_applies]
+  exact .invoke (by simp [repeatNames]) rfl
+
+private theorem repeat_tables :
+    Graph.Tables repeatProgram repeatProgram repeatNames (· = p) (· = q) Eq := by
+  refine ⟨?_, ?_⟩
+  · intro name member
+    cases List.mem_singleton.mp member
+    exact ⟨_, _, rfl, rfl, fun _ => repeat_body _ _⟩
+  · intro name fn member installed arg
+    cases List.mem_singleton.mp member
+    cases Option.some.inj (show some repeatHelper = some fn from installed)
+    exact ⟨_, repeat_body (.val [arg]) _⟩
+
+private theorem restore_overwrite {state : Sparse.State} {loc : Location} (a b : Sparse.Scalar)
+    (atByte : state.heap loc = some b) : overwrite (overwrite state loc a) loc b = state := by
+  cases state with
+  | mk heap blocks calls nextTag nextCall =>
+    suffices same : (fun x => if x = loc then some b else if x = loc then some a else heap x) = heap by
+      exact congrArg (fun bytes => (⟨bytes, blocks, calls, nextTag, nextCall⟩ : Sparse.State)) same
+    funext x
+    by_cases atLoc : x = loc
+    · subst x
+      simpa using atByte.symm
+    · simp only [atLoc, ite_false]
+
+private theorem repeat_memory_round {state : Sparse.State} {rest : Source.Expr} {peers : List Thread}
+    (write : PhaseScheduler.Peer.Permit q state) (read : StablePermit p state)
+    (byte : state.heap p.location = some (.integer 41)) :
+    let start := pool (.inl (seq repeatCall rest), state) peers
+    let written61 := overwrite state q.location (.integer 61)
+    let written62 := overwrite written61 q.location (.integer 62)
+    ∃ observed loaded,
+      Fork.Finite.Steps repeatProgram start [0, 0] observed ∧
+      observed.state.heap q.location = some (.integer 61) ∧
+      Fork.Finite.Steps repeatProgram observed [0, 0, 0, 0] loaded ∧
+      loaded.threads[0]? = some (.inl (seq (seq (Callee.Read.loaded (.integer 41)) repeatCall) rest)) ∧
+      Fork.Finite.Steps repeatProgram loaded [0, 0]
+        (pool (.inl (seq repeatCall rest), written62) peers) := by
+  let first := overwrite state q.location (.integer 61)
+  let second := overwrite first q.location (.integer 62)
+  let memoryFrame := Source.Frame.letRhs none repeatCall
+  let restFrame := Source.Frame.letRhs none rest
+  let frames := [memoryFrame, restFrame]
+  let next := seq (Callee.store q (.integer 62)) (Callee.Read.body p)
+  let observed := pool (asThread (Source.fill frames (seq (.val [.poison]) next)), first) peers
+  let loaded := pool (asThread (Source.fill frames (Callee.Read.loaded (.integer 41))), second) peers
+  have dispatch := (checked [restFrame] (dispatch_head (s := state) (arg := .val [.integer 0])
+    (show repeatProgram "repeatHelper" = some repeatHelper from rfl))).1
+  rw [repeat_applies] at dispatch
+  have store61 := (checked frames (store_head (program := repeatProgram) (t := state)
+    (body := next) (.integer 61) write.size (Option.isSome_iff_exists.mpr write.allocated) write.fixedTree)).1
+  have discard61 := (checked frames (bind_head (program := repeatProgram) (s := first)
+    (v := .poison) (binder := none) (body := next))).1
+  have store62 := (checked frames (store_head (program := repeatProgram) (t := first)
+    (body := Callee.Read.body p) (.integer 62) write.size (by simp [first, overwrite]) write.fixedTree)).1
+  have discard62 := (checked frames (bind_head (program := repeatProgram) (s := second)
+    (v := .poison) (binder := none) (body := Callee.Read.body p))).1
+  obtain ⟨tree, atTree, fixed⟩ := read.fixedTree
+  have copy := (checked frames (copy_head (program := repeatProgram) (s := second) (p := p)
+    (v := .integer 41) (binder := some "loaded") (body := .var "loaded") read.size
+    (by simp [second, first, Source.readMem, overwrite, p, q,
+      show state.heap (2, 0) = some (.integer 41) from byte])
+    (Callee.Read.blocks_read_of_fixed_write read.size atTree fixed))).1
+  have loadedReturn := (checked frames (loaded_return (program := repeatProgram) (s := second) (.integer 41))).1
+  have recur := (checked [restFrame] (bind_head (program := repeatProgram) (s := second)
+    (v := .integer 41) (binder := none) (body := repeatCall))).1
+  refine ⟨observed, loaded, ?_, by simp [observed, pool, first, overwrite], ?_, rfl, ?_⟩
+  · exact .cons (Fork.empty_step_iff.mpr (.run rfl dispatch))
+      (.cons (Fork.empty_step_iff.mpr (.run rfl store61)) .refl)
+  · exact .cons (Fork.empty_step_iff.mpr (.run rfl discard61))
+      (.cons (Fork.empty_step_iff.mpr (.run rfl store62))
+        (.cons (Fork.empty_step_iff.mpr (.run rfl discard62))
+          (.cons (Fork.empty_step_iff.mpr (.run rfl copy)) .refl)))
+  · exact .cons (Fork.empty_step_iff.mpr (.run rfl loadedReturn))
+      (.cons (Fork.empty_step_iff.mpr (.run rfl recur)) .refl)
+
+
+private theorem repeat_position {m : PhaseScheduler.Model} {t s : PhaseScheduler.Slot}
+    {cell : Sparse.Place} {call : CallId}
+    (scalar : m.scalarRel = Eq)
+    (linked : Tree.EntryPosition m (Graph.Phase m richPlan (· = p) repeatNames) t s)
+    (running : t.1 = .inl (seq repeatCall (OpenCall.afterG cell call true))) :
+    s.1 = .inl (seq repeatCall m.restGS) ∧ Readers.ActiveReaderUsing m (· = p) t.2 s.2 := by
+  cases linked with
+  | entry pre =>
+    cases pre with
+    | pair target _ _ =>
+      cases target with
+      | @advance _ _ _ state _ _ step _ =>
+        obtain ⟨frames, redex, out, atFocus, _, head, allowed⟩ := step
+        have dispatch : Scheduled.Head repeatProgram repeatCall state (repeatHelper.apply (.val [.integer 0])) state [] :=
+          .inl (.entry (.openCall (.pure (.callPS (show repeatProgram "repeatHelper" = some repeatHelper from rfl)))))
+        have focus : Source.fill frames redex =
+            Source.fill [.letRhs none (OpenCall.afterG cell call true)] repeatCall := by
+          cases running
+          exact atFocus.symm
+        have equal := (Scheduled.focus_unique (.inl head) dispatch focus).2
+        cases equal
+        exact allowed.elim
+  | phase phase =>
+    rcases phase with before | tail
+    · have different : m.restFT ≠ OpenCall.afterG cell call true := by
+        simp [PhaseScheduler.Model.restFT, OpenCall.afterF, OpenCall.afterG, seq]
+      cases before <;>
+        simp [PhaseScheduler.entryT, CPS.frames, Source.fill, List.foldl_append, Source.Frame.fill, seq,
+          different] at running
+    · cases tail with
+      | f impossible => exact impossible.elim
+      | g pending held =>
+        have same := (Expr.letE.inj (Sum.inl.inj running)).2.1
+        cases pending with
+        | dispatch => simp [repeatCall, callExpr] at same
+        | body body =>
+          cases same
+          cases body with
+          | flat flat => cases flat
+          | invoke _ args =>
+            rw [scalar] at args
+            cases args
+            exact ⟨rfl, held⟩
+      | cleanup after =>
+        cases after <;>
+          simp [PhaseScheduler.Model.restGT, asThread, OpenCall.afterG, Example18.exit,
+            Example18.afterExit, PhaseScheduler.afterFree, repeatCall, seq, callExpr, Expr.toResult] at running
+      | _ =>
+        simp [PhaseScheduler.Model.restFT, OpenCall.afterF, PhaseScheduler.Aliases.afterCopy,
+          PhaseScheduler.Aliases.atStore, PhaseScheduler.Aliases.afterStore, seq, repeatCall, callExpr,
+          Callee.store] at running
+
+private abbrev repeatFirstSchedule : List Nat := List.replicate 35 0 ++ ([1, 1, 2, 2, 2, 2, 2] ++ List.replicate 8 0)
+
+private abbrev repeatSchedule : List Nat := [2, 2, 2, 2, 2] ++ List.replicate 8 0
+
+/-- The periodic part selects the recursive caller and the cyclic peer in
+every round. The initial round includes a real fork and the recursive
+memory prefix. The two resulting fair runs keep slot zero live. -/
+private theorem literal_recursive_helper_fair (safe : Fork.Finite.Safe repeatProgram (cpsCycleStart false)) :
+    ∃ (block sourceBlock : Block) (beforeFork born ready : Example18.Pool)
+      (target : Fork.Fair.Run repeatProgram (cpsCycleStart true))
+      (source : Fork.Fair.Run repeatProgram (cpsCycleStart false)),
+      let m := fixtureModel repeatProgram block
+      Fork.Finite.Steps repeatProgram (cpsCycleStart true) (List.replicate 35 0) beforeFork ∧
+      Fork.Step repeatProgram beforeFork 1 [cpsForkPlan.shallow.childT] born ∧
+      target.Fair ∧ source.Fair ∧ target.schedule 0 = repeatFirstSchedule ∧
+      (∀ n, target.pool (n + 1) = ready ∧ target.schedule (n + 1) = repeatSchedule ∧
+        (source.pool (n + 1)).threads[0]? = some (.inl (seq repeatCall (fixtureModel repeatProgram sourceBlock).restGS)) ∧
+        (source.pool (n + 1)).state.heap q.location = some (.integer 62) ∧ 0 ∈ source.schedule (n + 1)) ∧
+      ready.threads[0]? = some (.inl (seq repeatCall m.restGT)) ∧
+      ready.state.heap q.location = some (.integer 62) ∧
+      ∃ observed loaded,
+        Fork.Finite.Steps repeatProgram ready [2, 2, 2, 2, 2, 0, 0] observed ∧
+        observed.state.heap q.location = some (.integer 61) ∧
+        Fork.Finite.Steps repeatProgram observed [0, 0, 0, 0] loaded ∧
+        loaded.threads[0]? = some (.inl (seq (seq (Callee.Read.loaded (.integer 41)) repeatCall) m.restGT)) ∧
+        Fork.Finite.Steps repeatProgram loaded [0, 0] ready := by
+  have loopInstalled : repeatProgram cpsCycle.name = some (cpsCycle.fn true) := rfl
+  obtain ⟨adequateBlock, adequate⟩ := fixture_graph_adequacy repeat_f repeat_helpers repeat_entry_bodies repeat_tables
+    (by intro side; cases side <;> rfl) safe
+  obtain ⟨block, t, s, held, pPermit, afterF⟩ := fixture_after_f repeat_f repeat_helpers
+  let m := fixtureModel repeatProgram block
+  obtain ⟨active, activated, calls, keeps⟩ := fixture_activate held (Fork.Finite.reachable_safe adequate.targetSafe afterF)
+  let main : PhaseScheduler.Slot := (.inl (seq repeatCall m.restGT), active)
+  let beforeFork := pool main cpsCyclePeers
+  have gStep := (checked [.letRhs none m.restGT] (dispatch_head (s := active) (arg := .val [])
+    (show repeatProgram "g" = some repeatEntry from rfl))).1
+  rw [repeat_entry_applies] at gStep
+  have first : Fork.Finite.Steps repeatProgram (cpsCycleStart true) (List.replicate 35 0) beforeFork :=
+    Fork.Finite.append afterF (Fork.Finite.append activated (.cons (Fork.empty_step_iff.mpr (.run rfl gStep)) .refl))
+  let peers : List Thread := [.inr (.val []), .inl cpsCycle.call, .inr (.val [])]
+  let born := pool main [.inl (Tree.Plan.discard (.val [])), .inl cpsCycle.call, .inr (.val [])]
+  have birth : Fork.Step repeatProgram beforeFork 1 [cpsForkPlan.shallow.childT] born := Fork.fork_selected rfl
+  have retire : Fork.Step repeatProgram born 1 [] (pool main peers) :=
+    Fork.empty_step_iff.mpr (.run rfl (checked [] (bind_head (program := repeatProgram) (s := active)
+      (v := .poison) (binder := none) (body := .val []))).1)
+  let spun := overwrite (overwrite active p.location (.integer 20)) p.location (.integer 41)
+  let written := overwrite (overwrite spun q.location (.integer 61)) q.location (.integer 62)
+  let ready := pool (main.1, written) peers
+  have beforeP := PhaseScheduler.Peer.Reciprocal.preserve_permit (keeps p (by change 2 ≠ 1; decide)) pPermit
+  have spin : Fork.Finite.Steps repeatProgram (pool main peers) [2, 2, 2, 2, 2] (pool (main.1, spun) peers) :=
+    fixture_cyclic_steps (main := main) loopInstalled beforeP
+  have byteP : spun.heap p.location = some (.integer 41) := by simp [spun, overwrite]
+  have spunP : StablePermit p spun :=
+    ⟨{ beforeP.toPermit with allocated := ⟨_, byteP⟩ }, beforeP.unprotected⟩
+  have qFrame : PhaseScheduler.Peer.Keeps q active spun :=
+    ⟨by simp [spun, overwrite, p, q], rfl⟩
+  have qBefore := held.world.writes q rfl
+  have spunQ := transfer_rich_permit
+    (⟨qBefore.size, Option.isSome_iff_exists.mp qBefore.allocatedT, qBefore.treeT⟩ : PhaseScheduler.Peer.Permit q t)
+    ⟨qFrame.heap.trans (keeps q (by change 3 ≠ 1; decide)).heap, qFrame.tree.trans (keeps q (by change 3 ≠ 1; decide)).tree⟩ calls
+  obtain ⟨_, _, store, _, load, _, recur⟩ := repeat_memory_round (rest := m.restGT) (peers := peers) spunQ spunP byteP
+  have start : Fork.Finite.Steps repeatProgram (cpsCycleStart true) repeatFirstSchedule ready :=
+    Fork.Finite.append first (.cons birth (.cons retire (Fork.Finite.append spin
+      (Fork.Finite.append store (Fork.Finite.append load recur)))))
+  have byteQ : written.heap q.location = some (.integer 62) := by simp [written, overwrite]
+  have keepP : PhaseScheduler.Peer.Keeps p spun written :=
+    ⟨by simp [written, overwrite, p, q], rfl⟩
+  have roundP := PhaseScheduler.Peer.Reciprocal.preserve_permit keepP spunP
+  have roundQ : PhaseScheduler.Peer.Permit q written := { spunQ with allocated := ⟨_, byteQ⟩ }
+  have peerRound : Fork.Finite.Steps repeatProgram ready [2, 2, 2, 2, 2] ready := by
+    have round := fixture_cyclic_steps (main := (main.1, written)) (parent := .inr (.val [])) loopInstalled roundP
+    simp only [restore_overwrite (.integer 20) (.integer 41) (keepP.heap.trans byteP)] at round
+    exact round
+  obtain ⟨observed, loaded, storeAgain, value61, loadAgain, loaded41, recurAgain⟩ :=
+    repeat_memory_round (rest := m.restGT) (peers := peers) roundQ roundP (keepP.heap.trans byteP)
+  have finish : Fork.Finite.Steps repeatProgram loaded [0, 0] ready := by
+    simp only [restore_overwrite (.integer 61) (.integer 62) byteQ] at recurAgain
+    exact recurAgain
+  have each : Fork.Finite.Steps repeatProgram ready repeatSchedule ready :=
+    Fork.Finite.append peerRound (Fork.Finite.append storeAgain (Fork.Finite.append loadAgain finish))
+  let pools : Nat → Example18.Pool | 0 => cpsCycleStart true | _ + 1 => ready
+  let schedules : Nat → List Nat | 0 => repeatFirstSchedule | _ + 1 => repeatSchedule
+  let run : Fork.Fair.Run repeatProgram (cpsCycleStart true) :=
+    ⟨pools, schedules, rfl, fun n => by cases n with
+      | zero => exact start
+      | succ n => exact each,
+    fun n => by
+      cases n with
+      | zero => change repeatFirstSchedule ≠ []; decide
+      | succ _ => change repeatSchedule ≠ []; decide⟩
+  have fair : run.Fair := by
+    intro n i ⟨e, atSlot⟩
+    have bound := (List.getElem?_eq_some_iff.mp atSlot).1
+    cases n with
+    | zero =>
+      change i ∈ repeatFirstSchedule
+      change i < 3 at bound
+      have slot : i = 0 ∨ i = 1 ∨ i = 2 := by omega
+      rcases slot with rfl | rfl | rfl <;> decide
+    | succ n =>
+      change i ∈ repeatSchedule
+      change i < 4 at bound
+      have slot : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
+      rcases slot with rfl | rfl | rfl | rfl
+      · decide
+      · change some (.inr (.val []) : Thread) = some (.inl e) at atSlot
+        cases atSlot
+      · decide
+      · change some (.inr (.val []) : Thread) = some (.inl e) at atSlot
+        cases atSlot
+  obtain ⟨source, sourceFair, index, _, linked, aligned, _⟩ := adequate.fair run fair
+  have sourceRepeats (n : Nat) :
+      (source.pool (n + 1)).threads[0]? = some (.inl (seq repeatCall (fixtureModel repeatProgram adequateBlock).restGS)) ∧
+      (source.pool (n + 1)).state.heap q.location = some (.integer 62) ∧ 0 ∈ source.schedule (n + 1) := by
+    obtain ⟨count, positive, grow, _⟩ := aligned n
+    have after : index (n + 1) ≠ 0 := by omega
+    obtain ⟨fs, plans, _, related, _⟩ := linked (n + 1)
+    obtain ⟨targetThread, sourceThread, atT, atS, position⟩ := related.tree.framed.caller
+    change (Tree.MultiLoop.view cpsCycleLayout plans (run.pool (index (n + 1)))).threads[0]? = some targetThread at atT
+    change (Tree.MultiLoop.view cpsCycleLayout plans (source.pool (n + 1))).threads[0]? = some sourceThread at atS
+    rw [Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.MultiLoop.view_main] at atT atS
+    have atReady : run.pool (index (n + 1)) = ready := by
+      cases h : index (n + 1) with
+      | zero => exact (after h).elim
+      | succ n => rfl
+    rw [atReady] at atT
+    change some (.inl (seq repeatCall m.restGT)) = some targetThread at atT
+    cases Option.some.inj atT
+    obtain ⟨thread, held⟩ := repeat_position rfl position rfl
+    have found := atS.trans (congrArg some thread)
+    have write := held.held.world.writes q rfl
+    rcases held.held.world.framed.related.heap q.location write.allocatedT with publicByte | privateByte
+    · have value : (run.pool (index (n + 1))).state.heap q.location = some (.integer 62) := by
+        rw [atReady]
+        exact byteQ
+      obtain ⟨w, matched, equal⟩ := publicByte _ value
+      exact ⟨found, equal ▸ matched, sourceFair (n + 1) 0 ⟨_, found⟩⟩
+    · exact (write.writable privateByte).elim
+  exact ⟨block, adequateBlock, beforeFork, born, ready, run, source, first, birth, fair, sourceFair, rfl,
+    fun n => ⟨rfl, rfl, sourceRepeats n⟩,
+    rfl, byteQ, observed, loaded, Fork.Finite.append peerRound storeAgain, value61, loadAgain, loaded41, finish⟩
 
 end CPSNestedCallee
 
