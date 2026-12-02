@@ -80,4 +80,33 @@ def check (scope : Scope) : (statement : Stmt) →
     (match? scope (.list_ targets) source).map fun checked => ⟨checked.val, .list checked.property⟩
   | _ => none
 
+/-- An unpack destination visits its module names in source order. -/
+inductive Names (scope : Scope) : List Target → List String → Prop where
+  | nil : Names scope [] []
+  | cons {name targets names} (reference : GlobalReference scope name)
+      (remaining : Names scope targets names) :
+      Names scope (.name name :: targets) (name :: names)
+
+def names? (scope : Scope) : (targets : List Target) → Option {names // Names scope targets names}
+  | [] => some ⟨[], .nil⟩
+  | .name name :: rest => do
+    let reference ← globalReference? scope name
+    let remaining ← names? scope rest
+    return ⟨name :: remaining.val, .cons reference remaining.property⟩
+  | _ => none
+
+inductive Site (scope : Scope) : Stmt → Expr → List String → Prop where
+  | tuple {targets source names} (checked : Names scope targets names) :
+      Site scope (.assignTargets [.tuple targets] source) source names
+  | list {targets source names} (checked : Names scope targets names) :
+      Site scope (.assignTargets [.list_ targets] source) source names
+
+def site? (scope : Scope) : (statement : Stmt) → Option {site : Expr × List String //
+    Site scope statement site.1 site.2}
+  | .assignTargets [.tuple targets] source =>
+    (names? scope targets).map fun checked => ⟨(source, checked.val), .tuple checked.property⟩
+  | .assignTargets [.list_ targets] source =>
+    (names? scope targets).map fun checked => ⟨(source, checked.val), .list checked.property⟩
+  | _ => none
+
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Unpack

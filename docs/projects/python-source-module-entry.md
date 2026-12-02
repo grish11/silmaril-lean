@@ -68,8 +68,24 @@ from closed tuple and list displays. Each level must match its target
 arity. The leaves are exact signed integers, Booleans or None assigned
 to checked module names. The plan uses the existing scalar stores in
 left-to-right target order, including repeated names. The intermediate
-displays have no escaping references. Dynamic RHS operands, starred
-targets and arity mismatches are outside this profile.
+displays have no escaping references.
+
+Flat tuple or list targets made up of module names can also unpack a
+checked RHS in a module or its protected suite. The runner evaluates the
+RHS once and checks the reached exact tuple or live list's arity before
+storing any name. The left-to-right stores preserve references to list
+children and allow repeated names. Too few or too many items raise the
+stock `ValueError`, and supported non-iterable primitives raise the
+stock `TypeError`. Reached RHS effects survive either failure and are
+visible to the handler and cleanup. Starred targets, dynamic nested
+targets and arbitrary iterator protocols remain outside this slice.
+
+Unchanged `testassign5.py`, `testassign6.py` and `testassign7.py`
+complete with their exception classes supplied explicitly as module
+globals or builtin bindings. All four fixed profiles reach the unbound
+handler class after unpacking fails. Run the CPython 3.13.5 comparison
+and the ordinary/Finite controls with
+`python3.13 -I scripts/check-python-sequence-unpack.py --upstream /path/to/pinned/rigorous`.
 
 A message-free assertion can combine checked comparisons with `and`.
 Each term uses the existing scalar or call assertion. The first false

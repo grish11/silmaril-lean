@@ -105,6 +105,7 @@ inductive TryStep (scope : Scope) where
   | sequenceRead (destination : Core.Module.Functions.Destination) (read : SequenceIndex)
   | evaluateList (action : ModuleEvaluation)
   | itemMutation (operation : ItemMutation Argument)
+  | sequenceUnpack (plan : SequenceUnpack Argument)
   | enter (plan : ExceptionalTry.Plan (TryStep scope))
   | reraise
   | assertCall (plan : CallAssertionPlan)
@@ -122,6 +123,7 @@ inductive Instruction (scope : Scope) where
   | readDictionary (name : String) (test : Core.Module.Dictionary.Get)
   | clearDictionary (destination : Option String) (call : Core.Module.Dictionary.Clear)
   | itemMutation (operation : ItemMutation Argument)
+  | sequenceUnpack (plan : SequenceUnpack Argument)
   | sequenceRead (destination : Core.Module.Functions.Destination) (read : SequenceIndex)
   | evaluateList (action : ModuleEvaluation)
   | bindTuple (name : String) (items : List Core.Closure.GlobalTupleItem) (trackClosed : Bool := false)
@@ -257,6 +259,9 @@ def lowerTryStep {scope : Scope} : ExceptionalTry.CallStep scope → Except Comp
       .ok (.sequenceRead (destination target) code)
   | .flatList action =>
     (lowerFlatListAction action).elim (.error .callOperand) (fun code => .ok (.evaluateList code))
+  | .sequenceUnpack plan => do
+    let some source := callArgument? plan.source | throw .callOperand
+    return .sequenceUnpack ⟨plan.names, source⟩
   | .itemMutation operation => do
     let some checked := operation.mapM callArgument? | throw .callOperand
     return .itemMutation checked
@@ -317,6 +322,10 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) : L
     let some code := lowerSequenceIndex read | throw .callOperand
     let (instructions, blocks) ← lowerInstructions tree next rest
     return (.sequenceRead (destination target) code :: instructions, blocks)
+  | .sequenceUnpack plan :: rest => do
+    let some source := callArgument? plan.source | throw .callOperand
+    let (instructions, blocks) ← lowerInstructions tree next rest
+    return (.sequenceUnpack ⟨plan.names, source⟩ :: instructions, blocks)
   | .itemMutation operation :: rest => do
     let some checked := operation.mapM callArgument? | throw .callOperand
     let (instructions, blocks) ← lowerInstructions tree next rest
@@ -615,6 +624,20 @@ def prepareItemMutation (session : Session) (operation : ItemMutation Argument) 
   let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
   ⟨session.globals, .discard, .running session.heap frame body [], session.lists, session.classBuilder⟩
 
+/-- Validate the saved sequence before any destination write. The remaining
+stores only read that exact sequence and update the module namespace. -/
+def prepareUnpack (session : Session) (plan : SequenceUnpack Argument) : Invocation :=
+  let layout : Layout := ⟨2, 0, 0⟩
+  let source : Fin layout.locals := ⟨0, by decide⟩
+  let scratch : Fin layout.locals := ⟨1, by decide⟩
+  let saved := Slot.local source
+  let stores := plan.names.zipIdx.foldr (fun (name, index) next =>
+    Body.storeGlobal name (.sequenceIndex (.read saved) (.literal (.int (Int.ofNat index)))) next)
+    (.ret (.literal .none))
+  let body := plan.source.emit source scratch (.store saved (.checkUnpack (.slot saved) plan.names.length) stores)
+  let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+  ⟨session.globals, .discard, .running session.heap frame body [], session.lists, session.classBuilder⟩
+
 /-- Save the left operand before evaluating the right operand in the reached
 heap. The literal conjunction reuses the saved left operand's truth value. -/
 def prepareCallAssertion (session : Session) (plan : CallAssertionPlan) : Invocation :=
@@ -823,6 +846,8 @@ def advanceTry {scope : Scope} (table : CodeTable) : TryState scope → List Eve
       ([], .calling (prepareSequenceRead session destination read) rest phase false)
     | .evaluateList action =>
       ([], .calling (prepareModuleEvaluation session action) rest phase false)
+    | .sequenceUnpack plan =>
+      ([], .calling (prepareUnpack session plan) rest phase false)
     | .itemMutation operation =>
       ([], .calling (prepareItemMutation session operation) rest phase false)
     | .enter plan =>
@@ -983,6 +1008,7 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
       ([], .trying (.suite session plan.body (.body plan.handlers plan.otherwise plan.cleanup)) rest)
     | .bindText name value => ([], .ready (session.bindGlobal name (.text value)) rest)
     | .bindDictionary name display => ([], .ready (bindDictionary session name display) rest)
+    | .sequenceUnpack plan => ([], .calling (prepareUnpack session plan) rest)
     | .itemMutation operation => ([], .calling (prepareItemMutation session operation) rest)
     | .evaluateList action => ([], .calling (prepareModuleEvaluation session action) rest)
     | .sequenceRead destination read => ([], .calling (prepareSequenceRead session destination read) rest)
