@@ -122,8 +122,8 @@ retain their existing contracts.
   semicolon there before rejecting the missing body during validation. The
   default file and item parsers exclude receivers, associated constants,
   associated types and macro invocations. A separate
-  [opt-in ordered prefix](rust-associated-items.md) admits the bounded
-  associated-type forms without changing the file grammar. Both fragments
+  [opt-in ordered prefix](rust-associated-items.md) admits bounded
+  associated-type forms and macro invocations without changing the file grammar. Both fragments
   exclude qualifiers such as `const fn` and `unsafe fn`,
   associated-function generic parameters and `where` clauses, and unsafe and
   negative impls. Supertrait colon bounds, unsafe and auto traits, and trait

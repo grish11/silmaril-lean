@@ -4,6 +4,7 @@ public import Silmaril.Languages.Rust.Grammar.AssociatedItem.Defs
 public import Silmaril.Languages.Rust.Grammar.Items
 import all Silmaril.Languages.Rust.Grammar.Items
 import all Silmaril.Languages.Rust.Grammar.ItemSequence
+import Silmaril.Languages.Rust.Grammar.MacroInvocation.Thms
 
 namespace Silmaril.Languages.Rust.Grammar
 
@@ -40,10 +41,58 @@ private theorem type_iff {mode : AssociatedItemMode} {eofByte : Nat} {keyword : 
             · cases h; exact .definition hi ht
             · contradiction
         · contradiction
+      | inherentImpl => contradiction
   · intro h
     cases h with
     | required hi => simp [parseAssociatedType, hi, bind, Except.bind, pure, Except.pure]
     | definition hi ht => simp [parseAssociatedType, hi, ht, bind, Except.bind, pure, Except.pure]
+
+private theorem macroEnd_iff {eofByte : Nat} {d : Delimiter} {trees rest : List TokenTree} {semi : Option Span} :
+    parseMacroItemTerminator eofByte d trees "macro invocation" = .ok (semi, rest) ↔
+      AssociatedMacroEnd d trees semi rest := by
+  constructor
+  · intro h
+    cases d with
+    | brace => cases h; exact .brace
+    | paren | bracket =>
+      unfold parseMacroItemTerminator at h
+      split at h
+      · contradiction
+      · cases h; apply AssociatedMacroEnd.semi; decide
+      · contradiction
+  · intro h
+    cases h with
+    | brace => rfl
+    | semi hd => cases d <;> first | rfl | contradiction
+
+private theorem macroItem_iff {eofByte : Nat} {vis : Option Visibility}
+    {trees rest : List TokenTree} {item : MacroItem} :
+    parseMacroItem eofByte vis trees = .ok (item, rest) ↔
+      vis = none ∧ ∃ afterGroup, BareMacroInvocationPrefix trees item.invocation afterGroup ∧
+        AssociatedMacroEnd item.invocation.payload.delimiter afterGroup item.semiSpan rest := by
+  constructor
+  · intro h
+    simp only [parseMacroItem, bind, Except.bind, pure, Except.pure] at h
+    cases hi : parseBareMacroInvocationPrefix eofByte trees with
+    | error => simp [hi] at h
+    | ok p =>
+      obtain ⟨invocation, afterGroup⟩ := p
+      simp only [hi] at h
+      cases vis with
+      | some _ => simp [rejectItemVisibility, throw] at h
+      | none =>
+        simp only [rejectItemVisibility, pure, Except.pure] at h
+        cases he : parseMacroItemTerminator eofByte invocation.payload.delimiter afterGroup "macro invocation" with
+        | error => simp [he] at h
+        | ok p =>
+          obtain ⟨semi, suffix⟩ := p
+          simp only [he] at h
+          cases h
+          exact ⟨rfl, afterGroup, parseBareMacroInvocationPrefix_sound hi, macroEnd_iff.mp he⟩
+  · rintro ⟨rfl, afterGroup, hi, he⟩
+    cases item
+    simp [parseMacroItem, parseBareMacroInvocationPrefix_complete (eofByte := eofByte) hi,
+      rejectItemVisibility, macroEnd_iff.mpr he, bind, Except.bind, pure, Except.pure]
 
 public theorem Proofs.parseAssociatedMemberPrefix_iff {mode : AssociatedItemMode} {eofByte : Nat}
     {attrs : List Attribute} {trees rest : List TokenTree} {item : Decorated AssociatedItem} :
@@ -70,21 +119,35 @@ public theorem Proofs.parseAssociatedMemberPrefix_iff {mode : AssociatedItemMode
             simp only [hm] at h
             cases h
             exact .typeItem hv (type_iff.mp hm)
-      · rename_i other
-        cases hf : parseAssociatedFnPrefix eofByte (mode == .traitDecl) input with
+      · rename_i keyword suffix
+        cases hf : parseAssociatedFnPrefix eofByte (mode == .traitDecl) (.leaf keyword (.word "fn") :: suffix) with
         | error => simp [hf] at h
         | ok out =>
           obtain ⟨value, tail⟩ := out
           simp only [hf] at h
           cases h
-          exact .function hv other hf
+          exact .function hv hf
+      · rename_i notType notFn
+        cases hm : parseMacroItem eofByte vis input with
+        | error => simp [hm] at h
+        | ok out =>
+          obtain ⟨value, tail⟩ := out
+          simp only [hm] at h
+          cases h
+          obtain ⟨rfl, _, invocation, ending⟩ := macroItem_iff.mp hm
+          cases value
+          exact .macroItem hv notType notFn invocation ending
   · intro h
     cases h with
     | typeItem hv hm =>
       simp [parseAssociatedMemberPrefix, decorate, hv, rejectItemVisibility, type_iff.mpr hm,
         bind, Except.bind, pure, Except.pure]
-    | function hv _ hf =>
+    | function hv hf =>
       simp only [parseAssociatedMemberPrefix, decorate, hv, bind, Except.bind, pure, Except.pure, hf]
+    | @macroItem _ _ _ value semi hv _ _ invocation ending =>
+      have hm := (macroItem_iff (eofByte := eofByte) (item := ⟨value, semi⟩)).mpr
+        ⟨rfl, _, invocation, ending⟩
+      simp only [parseAssociatedMemberPrefix, decorate, hv, bind, Except.bind, pure, Except.pure, hm]
 
 private theorem entries_iff {mode : AssociatedItemMode} {eofByte fuel : Nat}
     {trees : List TokenTree} {innerRev outerRev : List Attribute}

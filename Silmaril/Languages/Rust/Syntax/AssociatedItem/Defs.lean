@@ -6,10 +6,11 @@ public import Silmaril.Languages.Rust.Syntax.Items
 
 namespace Silmaril.Languages.Rust
 
-/-- The two contexts admitted by the ordered associated-item parser. -/
+/-- Context controls admitted associated members and function bodies. -/
 inductive AssociatedItemMode where
   | traitDecl
   | traitImpl
+  | inherentImpl
   deriving Repr, DecidableEq, BEq
 
 /-- A required associated type or its trait-impl definition. -/
@@ -29,6 +30,7 @@ structure AssociatedTypeItem where
 inductive AssociatedItem where
   | function (value : AssociatedFn)
   | typeItem (value : AssociatedTypeItem)
+  | macroItem (value : MacroItem)
 
 structure OrderedAssociatedBody where
   openBrace : Span
@@ -41,9 +43,9 @@ def OrderedAssociatedBody.functionsOnly (body : OrderedAssociatedBody) : Associa
   ⟨body.openBrace, body.closeBrace, body.innerAttrs, body.members.filterMap fun member =>
     match member.value with
     | .function f => some ⟨member.decoration, f⟩
-    | .typeItem _ => none⟩
+    | .typeItem _ | .macroItem _ => none⟩
 
-/-- The existing trait/trait-impl header carrier (with the function projection
+/-- The existing trait/impl header carrier (with the function projection
 in its body), paired with the complete ordered members. Only the opt-in
 parser constructs this result; general item parsing still returns `Item`. -/
 structure OrderedAssociatedItem where

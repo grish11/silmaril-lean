@@ -9,6 +9,8 @@ import all Silmaril.Languages.Rust.Grammar.Defs
 import all Silmaril.Languages.Rust.Grammar.Generics
 import all Silmaril.Languages.Rust.Grammar.ItemSequence
 import all Silmaril.Languages.Rust.Grammar.Items
+import all Silmaril.Languages.Rust.Grammar.MacroInvocation
+import Silmaril.Languages.Rust.Grammar.MacroInvocation.Thms
 import all Silmaril.Languages.Rust.Grammar.Parser
 import all Silmaril.Languages.Rust.Grammar.SimplePath
 import all Silmaril.Languages.Rust.Source.Defs
@@ -184,13 +186,13 @@ example : orderedIssue "trait T { type A }" = some (.parse, .expected, ⟨17, 17
 example : orderedIssue "impl T for S { type A = u8 }" = some (.parse, .expected, ⟨27, 27⟩, "expected ;") := by cbv
 example : orderedIssue "trait T { type A = u8; }" = some (.parse, .expected, ⟨17, 18⟩, "expected ;") := by cbv
 example : orderedIssue "impl T for S { type A; }" = some (.parse, .expected, ⟨21, 22⟩, "expected =") := by cbv
-example : orderedIssue "impl S { type A = u8; }" = some (.parse, .unsupported, ⟨7, 23⟩,
-    "ordered associated items require a trait or trait impl") := by cbv
+example : orderedIssue "impl S { type A = u8; }" = some (.parse, .unsupported, ⟨9, 13⟩,
+    "inherent associated types are outside this fragment") := by cbv
 example : orderedIssue "trait T { type A; #![a] }" = some (.parse, .unsupported, ⟨18, 23⟩,
     "inner attributes are supported only at the beginning of a trait or impl body") := by cbv
 
 example : ["impl T for S { type A = }", "trait T { #[a] }", "trait T { pub type A; }",
-    "trait T { type A<X>; }", "trait T { type A: Copy; }", "trait T { const N: u8; }", "trait T { m!(); }",
+    "trait T { type A<X>; }", "trait T { type A: Copy; }", "trait T { const N: u8; }",
     "trait T { r#type A; }", "impl T for { type A = u8; }", "impl T for &S { type A = u8; }",
     "impl ::T for S { type A = u8; }", "type A = u8;", "mod m { trait T { type A; } }"].all
       (fun source => !(orderedPrefix source).isOk) = true := by cbv
@@ -208,6 +210,77 @@ example : projectOrdered "impl<X> T for S<X> { #[a] fn f() {} } tail!{}" =
     itemPrefix "impl<X> T for S<X> { #[a] fn f() {} } tail!{}" := by cbv
 example : (parseItemFile "mod m { trait T { type A; } }").isOk = false := by cbv
 example : (parseFile "trait T { type A; }").isOk = false := by cbv
+
+private def macroAt (name : String) (start closing : Nat) (delimiter : Delimiter)
+    (children : List TokenTree) (semi : Option Span) : AssociatedItem :=
+  .macroItem ⟨⟨⟨start, closing + 1⟩,
+    ⟨⟨start, start + 1⟩, none, ⟨⟨start, start + 1⟩, name⟩, []⟩,
+    ⟨start + 1, start + 2⟩, ⟨delimiter, ⟨start + 2, start + 3⟩, ⟨closing, closing + 1⟩, children⟩⟩, semi⟩
+
+private def traitMacroBody : OrderedAssociatedBody :=
+  ⟨⟨8, 9⟩, ⟨62, 63⟩, [],
+    [⟨⟨[bareAttr 10 "m"], none⟩, .macroItem
+        ⟨⟨⟨15, 31⟩, ⟨⟨15, 27⟩, none, ⟨⟨15, 19⟩, "path"⟩,
+          [⟨⟨19, 21⟩, ⟨⟨21, 27⟩, "r#type"⟩⟩]⟩, ⟨27, 28⟩,
+          ⟨.paren, ⟨28, 29⟩, ⟨30, 31⟩, [.leaf ⟨29, 30⟩ (.word "x")]⟩⟩, some ⟨31, 32⟩⟩⟩,
+     undecorated (.function ⟨⟨33, 40⟩, emptyFnHead 33 36 "f", .declaration ⟨39, 40⟩⟩),
+     undecorated (.typeItem ⟨⟨41, 48⟩, ⟨41, 45⟩, identAt 46 47 "A", .required ⟨47, 48⟩⟩),
+     undecorated (macroAt "n" 49 53 .bracket [.leaf ⟨52, 53⟩ (.word "y")] (some ⟨54, 55⟩)),
+     undecorated (macroAt "k" 56 60 .brace [.leaf ⟨59, 60⟩ (.word "z")] none)]⟩
+
+private def tailMacro (start : Nat) : List TokenTree :=
+  [.leaf ⟨start, start + 4⟩ (.word "tail"), .leaf ⟨start + 4, start + 5⟩ (.punct '!' .alone),
+    .group .brace ⟨start + 5, start + 6⟩ ⟨start + 6, start + 7⟩ []]
+
+example : orderedPrefix "trait T { #[m] path::r#type!(x); fn f(); type A; n![y]; k!{z} } tail!{}" =
+    .ok (undecorated ⟨.traitItem ⟨⟨0, 63⟩, ⟨0, 5⟩, identAt 6 7 "T", traitMacroBody.functionsOnly⟩,
+      traitMacroBody.members⟩, tailMacro 64) := by cbv
+
+private def implMacroBody : OrderedAssociatedBody :=
+  ⟨⟨13, 14⟩, ⟨50, 51⟩, [],
+    [undecorated (.function (emptyFnDef 15 18 22 "f")),
+     undecorated (macroAt "m" 25 29 .bracket [.leaf ⟨28, 29⟩ (.word "x")] (some ⟨30, 31⟩)),
+     undecorated (.typeItem ⟨⟨32, 44⟩, ⟨32, 36⟩, identAt 37 38 "A", .definition ⟨39, 40⟩ (typeAt 41 43 "u8") ⟨43, 44⟩⟩),
+     undecorated (macroAt "n" 45 48 .brace [] none)]⟩
+
+example : orderedPrefix "impl T for S { fn f() {} m![x]; type A = u8; n!{} } tail!{}" =
+    .ok (undecorated ⟨.implItem ⟨⟨0, 51⟩, ⟨0, 4⟩, some ⟨typeAt 5 6 "T", ⟨7, 10⟩⟩,
+      typeAt 11 12 "S", implMacroBody.functionsOnly⟩, implMacroBody.members⟩, tailMacro 52) := by cbv
+
+private def inherentMacroBody : OrderedAssociatedBody :=
+  ⟨⟨7, 8⟩, ⟨29, 30⟩, [], [⟨⟨[bareAttr 9 "m"], none⟩, macroAt "m" 14 17 .brace [] none⟩,
+    undecorated (.function (emptyFnDef 19 22 26 "f"))]⟩
+
+example : orderedPrefix "impl S { #[m] m!{} fn f() {} } tail!{}" =
+    .ok (undecorated ⟨.implItem ⟨⟨0, 30⟩, ⟨0, 4⟩, none, typeAt 5 6 "S", inherentMacroBody.functionsOnly⟩,
+      inherentMacroBody.members⟩, tailMacro 31) := by cbv
+
+private def braceMacroTrees : List TokenTree :=
+  [.leaf ⟨1, 2⟩ (.word "m"), .leaf ⟨2, 3⟩ (.punct '!' .alone), .group .brace ⟨3, 4⟩ ⟨4, 5⟩ []]
+
+example (suffix : List TokenTree) : Grammar.parseAssociatedMemberPrefix .inherentImpl 7 [] (braceMacroTrees ++ suffix) =
+    .ok (undecorated (macroAt "m" 1 4 .brace [] none), suffix) := by
+  apply Grammar.parseAssociatedMemberPrefix_iff.mpr
+  unfold undecorated macroAt
+  refine Grammar.AssociatedMemberPrefix.macroItem (head := braceMacroTrees ++ suffix) (afterGroup := suffix)
+    (by rfl) (by simp [braceMacroTrees]) (by simp [braceMacroTrees]) ?_ .brace
+  exact Grammar.parseBareMacroInvocationPrefix_sound (eofByte := 7) (by cbv)
+
+example : (Grammar.ItemSequence.contents "trait or impl body" 5 (Grammar.parseAssociatedMemberPrefix .traitDecl 5)
+    1 braceMacroTrees [] [] []).mapError (fun d => (d.phase, d.code, d.span)) =
+    .error (.parse, .unsupported, ⟨5, 5⟩) := by cbv
+example : Grammar.ItemSequence.contents "trait or impl body" 5 (Grammar.parseAssociatedMemberPrefix .traitDecl 5)
+    2 braceMacroTrees [] [] [] = .ok ([], [undecorated (macroAt "m" 1 4 .brace [] none)]) := by cbv
+
+example : orderedIssue "trait T { m!() }" = some (.parse, .expected, ⟨15, 15⟩, "expected ; after macro invocation") := by cbv
+example : orderedIssue "trait T { pub m!{} }" = some (.parse, .unsupported, ⟨10, 13⟩,
+    "visibility is not allowed on macro invocation items") := by cbv
+example : ["impl S { m!{}; }", "trait T { m! }", "trait T { m![] }", "trait T { m!{} #![x] }",
+    "trait T { macro_rules! m {} }", "trait T { fn!{} }", "trait T { type!{} }", "trait T { let m = n!(); }",
+    "impl T for &S { m!{} }", "trait T { struct S; }", "mod m { trait T { m!{} } }"].all
+      (fun source => !(orderedPrefix source).isOk) = true := by cbv
+example : (parseItemFile "trait T { m!{} } impl S { n!(); }").isOk = false := by cbv
+example : projectOrdered "impl S { fn f() {} } tail!{}" = itemPrefix "impl S { fn f() {} } tail!{}" := by cbv
 
 #print axioms Grammar.parseAssociatedMemberPrefix_iff
 #print axioms Grammar.parseOrderedAssociatedBodyPrefix_iff

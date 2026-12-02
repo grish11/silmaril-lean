@@ -329,9 +329,12 @@ private def parseAssociatedType (mode : AssociatedItemMode) (eofByte : Nat) (key
     let .leaf semi (.punct ';' _) :: suffix := rest
       | throw (expectedItemSyntax eofByte rest ";")
     return (⟨⟨keyword.startByte, semi.endByte⟩, keyword, name, .definition eq ty semi⟩, suffix)
+  | .inherentImpl =>
+    throw ⟨.parse, .unsupported, keyword, none, "inherent associated types are outside this fragment"⟩
 
 /-- Parse one ordered member with outer attributes already collected by the
-body sequence. Only the exact unraw `type` head selects the new production. -/
+body sequence. An unraw `fn` or `type` commits to that production. Other
+heads must form a macro invocation item, not a definition. -/
 public def parseAssociatedMemberPrefix (mode : AssociatedItemMode) (eofByte : Nat)
     (outer : List Attribute) (trees : List TokenTree) :
     Except Diagnostic (Decorated AssociatedItem × List TokenTree) := do
@@ -341,9 +344,12 @@ public def parseAssociatedMemberPrefix (mode : AssociatedItemMode) (eofByte : Na
     rejectItemVisibility decoration.visibility "associated types"
     let (item, suffix) ← parseAssociatedType mode eofByte keyword rest
     return (⟨decoration, .typeItem item⟩, suffix)
-  | _ =>
+  | .leaf _ (.word "fn") :: _ =>
     let (fn, rest) ← parseAssociatedFnPrefix eofByte (mode == .traitDecl) input
     return (⟨decoration, .function fn⟩, rest)
+  | _ =>
+    let (item, rest) ← parseMacroItem eofByte decoration.visibility input
+    return (⟨decoration, .macroItem item⟩, rest)
 
 /-- Parse a physical associated brace group in the chosen context. The child
 EOF is the start of the closing brace; siblings after the group are untouched. -/
@@ -352,17 +358,14 @@ public def parseOrderedAssociatedBodyPrefix (mode : AssociatedItemMode) (eofByte
   parseAssociatedBodyWith eofByte (parseAssociatedMemberPrefix mode) OrderedAssociatedBody.mk trees
 
 private abbrev AssociatedBodyParser (α : Type) :=
-  Option AssociatedItemMode → Nat → List TokenTree → Except Diagnostic ((AssociatedBody × α) × List TokenTree)
+  AssociatedItemMode → Nat → List TokenTree → Except Diagnostic ((AssociatedBody × α) × List TokenTree)
 
 private def legacyAssociatedBody : AssociatedBodyParser Unit := fun mode eofByte trees => do
-  let (body, rest) ← parseAssociatedBody eofByte (mode == some .traitDecl) trees
+  let (body, rest) ← parseAssociatedBody eofByte (mode == .traitDecl) trees
   return ((body, ()), rest)
 
 private def orderedAssociatedBody : AssociatedBodyParser (List (Decorated AssociatedItem)) :=
   fun mode eofByte trees => do
-    let some mode := mode
-      | throw ⟨.parse, .unsupported, trees.head?.elim ⟨eofByte, eofByte⟩ TokenTree.span, none,
-          "ordered associated items require a trait or trait impl"⟩
     let (body, rest) ← parseOrderedAssociatedBodyPrefix mode eofByte trees
     return ((body.functionsOnly, body.members), rest)
 
@@ -436,7 +439,8 @@ private def parseImplWith {α : Type} (parseBody : AssociatedBodyParser α)
     if let some traitRef := traitRef then
       requirePlainImplPath traitRef.path
     requirePlainImplPath selfTy
-  let ((body, extra), rest) ← parseBody (traitRef.map fun _ => .traitImpl) eofByte rest
+  let mode := if traitRef.isSome then AssociatedItemMode.traitImpl else .inherentImpl
+  let ((body, extra), rest) ← parseBody mode eofByte rest
   let span : Span := ⟨keywordSpan.startByte, body.closeBrace.endByte⟩
   if hasClauses then
     let selfTy := implPathSpelling selfTy selfStart
@@ -459,7 +463,7 @@ private def parseTraitWith {α : Type} (parseBody : AssociatedBodyParser α)
   let (name, rest) ← parseIdentPrefix eofByte trees
   let (generics, rest) ← parseGenericParamsPrefix eofByte rest
   let (whereClause, rest) ← parseWhereClausePrefix eofByte rest
-  let ((body, extra), rest) ← parseBody (some .traitDecl) eofByte rest
+  let ((body, extra), rest) ← parseBody .traitDecl eofByte rest
   let span : Span := ⟨keywordSpan.startByte, body.closeBrace.endByte⟩
   let item := if generics.isSome || whereClause.isSome then
     Item.genericTraitItem ⟨span, keywordSpan, name, generics, whereClause, body⟩
@@ -467,7 +471,7 @@ private def parseTraitWith {α : Type} (parseBody : AssociatedBodyParser α)
     Item.traitItem ⟨span, keywordSpan, name, body⟩
   return ((item, extra), rest)
 
-/-- Opt in to ordered associated members on the supported trait and trait-impl
+/-- Opt in to ordered associated members on the supported trait and impl
 heads. All general item, file and module entries remain function-only. -/
 public def parseOrderedAssociatedItemPrefix (eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (Decorated OrderedAssociatedItem × List TokenTree) := do
@@ -476,7 +480,7 @@ public def parseOrderedAssociatedItemPrefix (eofByte : Nat) (trees : List TokenT
     match input with
     | .leaf keyword (.word "trait") :: tail => parseTraitWith orderedAssociatedBody eofByte keyword tail
     | .leaf keyword (.word "impl") :: tail => parseImplWith orderedAssociatedBody eofByte keyword tail
-    | _ => throw (expectedItemSyntax eofByte input "trait or trait impl")
+    | _ => throw (expectedItemSyntax eofByte input "trait or impl")
   return (⟨decoration, ⟨item, members⟩⟩, rest)
 
 private def parseItemBody (eofByte : Nat)
