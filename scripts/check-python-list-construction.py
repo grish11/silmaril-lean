@@ -352,8 +352,7 @@ after = 9
     for source in ("probe([[42]])", "probe([42], [])"):
         assert cpython(source, {}) == "NameError:probe"
         fixtures.append((source, '''#guard ordinaryListState pythonSource (.raised (.nameError "probe")) [] #[]
-#guard listCallState pythonSource .empty "NameError:probe" []
-  [("probe", .error (.raised (.runtime (.nameError "probe"))))] #[]'''))
+#guard listCallState pythonSource .empty "NameError:probe" [] [] #[]'''))
     fixtures.append(("probe([item()])",
                      "#guard (Compile.ModuleEntry.Functions.Run.compile pythonSource).isOk == false"))
     INTAKE["check_lean_batch"](source_path, lean_path, fixtures, LEAN, extra_imports=SUITE["IMPORTS"])
