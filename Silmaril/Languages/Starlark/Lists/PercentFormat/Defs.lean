@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Languages.Starlark.Binary64.Truncation.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Defs
 
 @[expose] public section
@@ -31,12 +32,20 @@ def percentIntegerText (base : Nat) (upper : Bool) (number : Int) : String :=
 def percentExcludedConversion (conversion : UInt8) : Bool :=
   [101, 102, 103, 69, 70, 71].contains conversion
 
+def percentTruncationError (conversion : UInt8) : Binary64.TruncationError → Error
+  | .infinity => .percentFloatInfinity conversion
+  | .nan => .percentFloatNaN conversion
+
+def percentIntegerOperand (conversion : UInt8) : Value → Except Error Int
+  | .scalar (.int number) => .ok number
+  | .scalar (.float bits) => (Binary64.truncateInt bits).mapError (percentTruncationError conversion)
+  | value => .error (.percentIntegerType conversion value)
+
 def percentNumeric (conversion : UInt8) (value : Value) : Except Error FormatPiece :=
   match percentIntegerStyle conversion with
   | some (base, upper) =>
-    match value with
-    | .scalar (.int number) => .ok (.bytes (percentIntegerText base upper number).toUTF8.data)
-    | _ => .error (.percentIntegerType conversion value)
+    (percentIntegerOperand conversion value).map fun number =>
+      .bytes (percentIntegerText base upper number).toUTF8.data
   | none =>
     if percentExcludedConversion conversion then .error (.percentUnsupported conversion)
     else .error (.percentUnknown conversion)

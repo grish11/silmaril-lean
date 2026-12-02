@@ -259,3 +259,24 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 )
 python3 scripts/starlark/unicode/percent-character-cpython.py "$starlark_unicode_check"
 ```
+
+### Float operands in integer percent fields
+
+The source fixtures cover decimal overlap, pinned Go's radix conversions,
+nonfinite errors, and the size bound. The two bit-grid drivers compare
+both signs and eight fractions at each of the 2,048 binary64 exponents.
+Each record gives the unsigned bits followed by the exact signed integer
+or the nonfinite classification.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.PercentFloatIntChecks \
+  +Silmaril.Languages.Starlark.Binary64.Truncation.Thms
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/PercentFloatIntFixtures.lean "$starlark_unicode_check"
+(
+  cd "$starlark_unicode_check/oracle"
+  go run "$starlark_repo/scripts/starlark/unicode/percent-float-int-oracle.go" "$starlark_unicode_check"
+)
+cmp "$starlark_unicode_check/lean-bits.txt" "$starlark_unicode_check/go-bits.txt"
+python3 scripts/starlark/unicode/percent-float-int-cpython.py "$starlark_unicode_check"
+```

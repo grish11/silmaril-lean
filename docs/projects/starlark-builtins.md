@@ -99,9 +99,9 @@ same checked rendering pieces as `format`. `%s` copies string bytes
 and uses the common integer, Boolean and `None` spellings. `%r`
 quotes Starlark strings, including malformed bytes. The integer forms
 `%d`, `%i`, `%o`, `%x`, and `%X` use exact signed integer
-spellings without prefixes. Booleans fault in those forms. Go accepts
-float-to-integer truncation, and that input remains unadmitted here.
-The float forms and aggregate rendering are outside this slice.
+spellings without prefixes. They accept integers and truncate finite
+binary64 values toward zero. Booleans fault in those forms. The float
+forms and aggregate rendering remain open.
 Flags, width, precision and length modifiers are outside the grammar.
 Numeric modulo and the existing augmentation rules retain their dispatch.
 
@@ -130,6 +130,37 @@ precedence of incomplete format text on an exhausted operand. Pinned
 Go and CPython can return the 65,540-byte result that reaches the checked
 cap. Raw-fragment source controls compare byte output with pinned Go.
 [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/PercentFormatChecks.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#string-percent-formatting)
+
+### Float operands in integer percent fields
+
+The written spec allows floats to truncate to integers for integer
+conversions. Pinned Go routes all five integer fields through
+`NumberToInt`, including Go's additional decimal alias `%i`. Its
+signed-64-bit fast path truncates toward zero. Its large-value path
+divides an exact rational using arbitrary-precision integers. Binary64
+values outside the fast path already have integral magnitude because of
+their exponent, so the large-value path gives the same truncation.
+[Pinned interpolation spec][spec-percent] · [Pinned Go parser][go-percent] · [Pinned Go coercion][go-percent-number-to-int]
+
+The checked implementation decodes the stored bits into exact units
+of `2^-1074`. It divides the absolute unit count by `2^1074`
+with arbitrary-precision arithmetic and then restores the sign. Signed
+zeros, subnormals, and all magnitudes below one give integer zero.
+The independent interval rule characterizes the signed truncation for all
+finite encodings and distinguishes NaN from either infinity. Those faults
+keep the reached conversion byte in the diagnostic. Argument selection
+comes first, and a nonfinite fault precedes later fields and the unchanged
+size preflight. The shared sizing and assembly use the resulting integer's
+spelling in the selected radix.
+[Truncation rules and proofs](../../Silmaril/Languages/Starlark/Binary64/Truncation/Thms.lean) · [Interpolation agreement](../../Silmaril/Languages/Starlark/Lists/PercentFormat/Thms.lean)
+
+Same-source controls cover signed fractions, subnormals, the signed-64-bit
+boundary, the greatest finite binary64 value, named fields, and late
+faults before the cap. CPython agrees on finite decimal truncation and
+rejects floating operands in the octal and hex fields. A separate
+32,768-encoding grid compares each exponent, both signs, and eight
+fractions with pinned Go's actual coercion.
+[Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/PercentFloatIntChecks.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#float-operands-in-integer-percent-fields)
 
 ### Percent character conversion
 
@@ -162,9 +193,9 @@ check. The shared renderer keeps the 65,536-byte preflight and preserves
 the full reached state on either exit.
 [Character and interpolation proofs](../../Silmaril/Languages/Starlark/Lists/PercentFormat/Thms.lean)
 
-The next separable numeric slice is float-to-integer truncation in the
-integer format fields, with distinct NaN and infinity faults. Float
-spelling and aggregate or cyclic rendering remain open.
+The next numeric slice is matching pinned Go's float spellings,
+including the explicit float conversions and the default scalar
+representation. Aggregate and cyclic rendering remain open.
 
 ## Materializing ranges
 
@@ -1471,4 +1502,5 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 
 [spec-percent-escapes]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string-literals
 [spec-percent]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string-interpolation
+[go-percent-number-to-int]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/int.go#L427-L466
 [go-percent]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1525-L1646
