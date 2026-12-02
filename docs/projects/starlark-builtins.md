@@ -31,6 +31,8 @@ declaration-stack entry.
 | `bool` | Zero or one | Existing truth rules for all supported values. The zero-argument result is `False`. |
 | `len` | Exactly one | List, tuple or range length, dictionary entry count, or string and element-view byte length. Other represented types give a type error. |
 | `type` | Exactly one | A string naming the existing value tag, including `NoneType`, `function` and `builtin_function_or_method`. |
+| `repr` | Exactly one | Bounded quoted text for UTF-8 or raw Starlark strings and exact spellings for the admitted scalars. |
+| `str` | Exactly one | Passes existing Starlark strings through and shares the admitted scalar spellings with `repr`. |
 | `list` | Zero or one | Allocates a fresh mutable list. The optional iterable is a list, tuple, dictionary, range or string element view. |
 | `tuple` | Zero or one | Returns an immutable tuple over the same iterable domain. The internal tuple cell carries its structural key when hashable. |
 | `range` | One to three | Checks integer parameters in order, rejects a zero step, and returns an immutable range without allocating a heap cell. |
@@ -45,6 +47,41 @@ still shared. The built-ins only read input cells. They run no Starlark code
 while copying, and leave the active-iterator stack alone. The three
 inspection built-ins and `range` leave the heap alone after operand evaluation.
 [Built-in definitions](../../Silmaril/Languages/Starlark/Functions/Builtins/Defs.lean)
+
+## Stock repr and str
+
+The universal bindings use the same lexical resolution and first-class
+callable path as `len` and `type`. Direct calls, aliases and captured
+defaults resolve through that path. A local parameter or module definition
+can shadow the universal spelling. Both calls take exactly one expanded
+positional argument. Reached argument evaluation and spread errors come
+first, then unexpected keywords, then positional arity, then rendering
+and its output-size check. Pinned Go uses different diagnostic wording
+for the two builtins. The checked faults retain the builtin ID and the
+reached keyword or arity. Dispatch adds no language heap cell and
+preserves the full state reached during argument preparation.
+[Pinned repr spec][spec-repr] · [Pinned str spec][spec-str] · [Pinned Go repr][go-repr] · [Pinned Go str][go-str] · [Pinned positional checks][go-positional-unpack]
+
+Both builtins share the decimal integer, Boolean, and `None` spellings
+with `format`. For Starlark strings, `repr` uses the same
+[checked quoting](#bound-string-format) as `!r`. It returns ordinary
+UTF-8 text, including for raw inputs. It escapes malformed bytes and
+preserves the valid encoding of U+FFFD where printable. The quoting
+pass checks the exact byte length before assembly. Scalar spelling is
+measured before returning a new result. The checked cap is 65,536
+bytes for either new result, whereas pinned Go also returns larger
+results. `str` returns its existing string value with the original
+bytes and carrier. No new string is constructed and there is no size
+check on that identity path. A separate host control checks this on a
+65,537-byte raw string. The Starlark `bytes` type and its `str`
+transcoding rule remain outside the admitted domain.
+[Renderer and state theorems](../../Silmaril/Languages/Starlark/Functions/Builtins/StringRender/Thms.lean) · [UTF-8 quote theorem](../../Silmaril/Languages/Starlark/Functions/Builtins/StringQuote/Thms.lean)
+
+Floats, collections including cycles, ranges, views and callables raise
+a typed operand fault in the checked profile. Pinned Go additionally
+renders these inputs. The same-source oracle checks Go's cyclic-list
+and float results alongside the reached operand effects.
+[Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringRenderChecks.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#stock-repr-and-str)
 
 ## Materializing ranges
 
@@ -787,7 +824,8 @@ generated from Go 1.25.14's Unicode 15.0.0 `strconv.IsPrint`.
 
 Float spelling and rendering collections, ranges, views, functions and
 builtins remain open. A reached excluded value raises a format-value
-fault. Stock `str`, stock `repr`, and string `%` remain separate gaps.
+fault. The same renderer serves [stock repr and str](#stock-repr-and-str).
+String `%` formatting remains open.
 
 The executable measures the rendering plan after all reached fields pass,
 then compares its byte length to 65,536 before assembling the output. A
@@ -936,8 +974,8 @@ Each element is a Starlark `string`. Valid UTF-8 uses the existing Lean
 uses an immutable byte array with an invalidity proof, stored directly
 in the value. `Value.stringBytes?` gives the exact contents of either
 representation, including through a published binding or a heap element.
-The language `repr` and `str` builtins are still open. Source literals
-continue to produce valid UTF-8 values. Ordinary text indexing and slicing
+[Stock repr and str](#stock-repr-and-str) accept these values. Source
+literals continue to produce valid UTF-8 values. Ordinary text indexing and slicing
 retain their existing valid-UTF-8 result checks.
 
 Raw strings support type, truth, byte length, indexing, and `elems` itself.
@@ -1193,8 +1231,8 @@ Additional value types include bytes, sets, other iterable views and host values
 The other pinned universal
 functions are `bytes`, `dict`, `dir`,
 `enumerate`, `fail`, `float`, `getattr`, `hasattr`, `hash`, `int`,
-`max`, `min`, `print`, `repr`, `reversed`, `set`,
-`sorted`, `str` and `zip`. The coverage guide lists the remaining methods.
+`max`, `min`, `print`, `reversed`, `set`,
+`sorted` and `zip`. The coverage guide lists the remaining methods.
 [Lazy range subscript reads](starlark-functions.md#lazy-range-subscript-reads) · [Coverage obligations](starlark.md#coverage-obligations)
 
 ## Checks
@@ -1342,3 +1380,8 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [spec-string-format]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7format
 [go-strconv-isprint]: https://github.com/golang/go/blob/go1.25.14/src/strconv/quote.go#L519-L564
 [go-string-format]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1692-L1843
+
+[spec-repr]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#repr
+[spec-str]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#str
+[go-repr]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L966-L973
+[go-str]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1090-L1107

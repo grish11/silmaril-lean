@@ -12,6 +12,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.StringFormat.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringJoin.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringPartition.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringRemoveAffix.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringReplace.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplit.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplitLines.Defs
@@ -42,7 +43,7 @@ def typeName : Lists.Value → String
 def minArity : Builtin → Nat
   | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _
-  | .stringRemoveAffix _ _ | .stringJoin _ => 1
+  | .stringRemoveAffix _ _ | .stringJoin _ | .stringRender _ => 1
   | .bool | .list | .tuple | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .listPop _ | .dictUpdate _ | .stringFormat _ | .stringSplit _ _ | .stringSplitLines _ | .stringStrip _ _
   | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ => 0
@@ -220,6 +221,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .abs, value => absValue value
   | .any, value => quantify .any true value
   | .all, value => quantify .all false value
+  | .stringRender kind, value => stringRenderAt kind value
   | .listAppend address, value => appendAt address value
   | .listExtend address, value => extendAt address value
   | .listPop address, value => popListAt address (some value)
@@ -276,7 +278,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
     | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .listRemove _ | .listIndex _
     | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _ | .stringRemoveAffix _ _ | .stringReplace _
-    | .stringJoin _ =>
+    | .stringJoin _ | .stringRender _ =>
       throw (arityError id 0)
   | _, [], first :: second :: rest =>
     match id with

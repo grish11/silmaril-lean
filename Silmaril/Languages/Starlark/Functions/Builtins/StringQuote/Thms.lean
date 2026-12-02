@@ -28,4 +28,9 @@ theorem quoteString_size_le {source : ByteArray} {bytes : Array UInt8}
   cases (quotesString_iff ..).mpr checked with
   | rendered _ fits => simpa using fits
 
+/-- Quoting produces valid UTF-8 even for a malformed source string. -/
+theorem quoteString_validUTF8 {source : ByteArray} {bytes : Array UInt8}
+    (checked : quoteString source = .ok bytes) : (ByteArray.mk bytes).IsValidUTF8 :=
+  Proofs.Languages.Starlark.Functions.Builtins.quoteString_validUTF8 checked
+
 end Silmaril.Languages.Starlark.Functions.Builtins

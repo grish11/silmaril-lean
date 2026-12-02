@@ -345,6 +345,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | stringRemoveAffix => exact actionExcept _
         | stringSplit => exact stringSplitAtAction _ _ (some value) none
         | stringSplitLines => exact actionBind (actionExcept _) actionAllocate
+        | stringRender => exact actionExcept _
         | stringJoin => exact stringJoinAtAction _ _
         | stringStrip => exact actionExcept _
         | stringPartition =>

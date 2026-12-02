@@ -13,6 +13,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.StringFormat.Operat
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringJoin.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringPartition.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringRemoveAffix.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringReplace.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplit.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplitLines.Operational.Defs
@@ -411,6 +412,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
   | stringSplitLimited {kind : StringSplit} {receiver : String} {sep count : Lists.Value} {out : Outcome Lists.Value} :
       StringSplits state kind receiver (some sep) (some count) out →
       Invokes state (.stringSplit kind receiver) ⟨[sep, count], []⟩ out
+  | stringRender {kind : StringRender} {value : Lists.Value} {out : Except Error Lists.Value} :
+      StringRenders kind value out → Invokes state (.stringRender kind) ⟨[value], []⟩ (fromExcept out state)
   | stringJoin {receiver : Array UInt8} {source : Lists.Value} {out : Outcome Lists.Value} :
       StringJoins state receiver source out → Invokes state (.stringJoin receiver) ⟨[source], []⟩ out
   | stringElems {bytes : Array UInt8} :
