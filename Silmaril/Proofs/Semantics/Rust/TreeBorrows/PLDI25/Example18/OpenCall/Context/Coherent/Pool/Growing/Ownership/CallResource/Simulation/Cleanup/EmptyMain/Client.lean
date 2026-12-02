@@ -13,6 +13,9 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Thms
 
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Program.Thms
 
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Public.Defs
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Public.Thms
+
 public section
 namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain
 
@@ -26,11 +29,15 @@ open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Sim
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup (PublicWorld writerPayload writerView callEntry publish close free_public)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain
-  (address rootTag writerTag protector protectedState written oldTree writtenTree write_run
+  (address rootTag writerTag protector allocated opened protectedState written oldTree writtenTree write_run
     calls openCalls payload protectedTags views position ready start entry_initializes publicArg)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Program renaming Resource → ProgramResource, Names → ProgramNames
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Program
   (denote HasTable TablesAt init function_token lookup)
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Public renaming Resource → PublicCallResource, init → initRegistry
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Public (InterpAt Token Dead Preserves)
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Public (preserve init_call register take_closed)
+
 open Iris Iris.Algebra Iris.BI Iris.Std.PartialMap
 open TagView.Mixed (byteAt writeByte activateKind PrivateSeparated)
 
@@ -143,13 +150,11 @@ private theorem align_world (names : Names) :
   · exact pure_intro state
   · exact pure_intro ⟨interp.1, CallResource.interp_after_write align_leaf interp.2⟩
 
-theorem restored_cleanup :
+/-- Publish the checked writer and recover its now-empty full call fragment. -/
+private theorem acquire_published :
     ⊢ |==> ∃ names : Names,
-      ⌜SuffixStep (written 0) (exit protector) (.inl afterExit) closed ∧
-        protector ∉ closed.calls ∧ closed.heap = (written 0).heap ∧
-        PrefixHead (.free (.place ⟨address, writerTag, 1⟩)) closed (.val [.poison]) freed []⌝ ∗
-      PublicWorld (GF := GF) names Eq ∅ publishedTags freed freed ∗
-      TagView.Fragment names.tags writerTag .publicTag := by
+      PublicWorld (GF := GF) names Eq (callEntry protector ∅) publishedTags (written 0) (written 0) ∗
+      CallResource.Fragment names.calls protector ∅ ∗ TagView.Fragment names.tags writerTag .publicTag := by
   imod (acquire_active (GF := GF)) with ⟨%names, world, token, writer⟩
   imod align_world names $$ [$world $token $writer] with ⟨world, token, writer⟩
   have table : calls = callEntry protector payload := by
@@ -168,6 +173,19 @@ theorem restored_cleanup :
   rw [← tokenPayload, ← table] at publish
   imod publish $$ [world token writer] with ⟨world, token, #tag, _⟩
   · iframe world token writer
+  imodintro
+  iexists names
+  simp only [publishedTags]
+  iframe world token tag
+
+theorem restored_cleanup :
+    ⊢ |==> ∃ names : Names,
+      ⌜SuffixStep (written 0) (exit protector) (.inl afterExit) closed ∧
+        protector ∉ closed.calls ∧ closed.heap = (written 0).heap ∧
+        PrefixHead (.free (.place ⟨address, writerTag, 1⟩)) closed (.val [.poison]) freed []⌝ ∗
+      PublicWorld (GF := GF) names Eq ∅ publishedTags freed freed ∗
+      TagView.Fragment names.tags writerTag .publicTag := by
+  imod (acquire_published (GF := GF)) with ⟨%names, world, token, #tag⟩
   imod (close names covering shape (iprop(True))) $$ [world token] with ⟨_, step⟩
   · iframe world token
   imod step $$ %closed %(.inl afterExit : Thread) %close_leaf with ⟨%back, %physical, world, _⟩
@@ -281,6 +299,49 @@ theorem restored_cleanup_with_tables [ProgramResource GF] :
   iunfold TablesAt
   iframe target source world tag
   exact pure_intro ⟨targetPrefix, sourcePrefix, effects.1, effects.2.2.2⟩
+
+/-- Register the installed writer after publication, then consume its empty
+call fragment at the actual paired close. -/
+theorem public_call_lifecycle [ProgramResource GF] [PublicCallResource GF] :
+    ⊢ |==> ∃ installed : ProgramNames, ∃ names : Names, ∃ registry : GName,
+      TablesAt installed (entryTable 0) (entryTable 10) ∗
+      InterpAt (GF := GF) registry names.calls (Iris.Std.insert ∅ protector ()) closed closed ∗
+      Token registry protector ∗ PublicWorld names Eq ∅ publishedTags closed closed ∗
+      ⌜Concurrent.PoolSteps (Entry.Scheduled.Step (program 0)) start (List.replicate 15 0) afterClose ∧
+        Concurrent.PoolSteps (Entry.Scheduled.Step (program 10)) start (List.replicate 17 0) afterClose ∧
+        Dead closed closed protector⌝ := by
+  imod (init (GF := GF) (entryTable 0) (entryTable 10)) with ⟨%installed, #target, #source⟩
+  ihave %targetPrefix := owned_prefix installed.target 0 $$ target
+  ihave %sourcePrefix := owned_prefix installed.source 10 $$ source
+  imod (acquire_published (GF := GF)) with ⟨%names, world, emptyCall, _⟩
+  imod (initRegistry (GF := GF) names.calls Sparse.empty Sparse.empty) with ⟨%registry, interpretation⟩
+  have entryFrame : Preserves Sparse.empty allocated := ⟨Nat.le_refl _, Or.inr⟩
+  ihave interpretation := preserve entryFrame entryFrame $$ interpretation
+  have targetOpen : Entry.Head (program 0) .initCall allocated (.val [.callId protector]) opened [] :=
+    .initCallIS allocated
+  have sourceOpen : Entry.Head (program 10) .initCall allocated (.val [.callId protector]) opened [] :=
+    .initCallIS allocated
+  ihave interpretation := init_call targetOpen sourceOpen $$ interpretation
+  have writerFrame : Preserves opened (written 0) := ⟨Nat.le_refl _, Or.inr⟩
+  ihave interpretation := preserve writerFrame writerFrame $$ interpretation
+  imod (register (table := (∅ : CallResource.Calls Unit)) (c := protector) (by rfl) (iprop(True))) $$ [interpretation emptyCall] with
+    ⟨interpretation, #publicToken, _⟩
+  · iframe interpretation emptyCall
+  have issued : protector < (written 0).nextCall := by decide
+  ihave ⟨call, interpretation, %dead⟩ :=
+    take_closed close_leaf close_leaf issued issued $$ interpretation publicToken
+  imod (close names covering shape (iprop(True))) $$ [$world $call] with ⟨_, step⟩
+  imod step $$ %closed %(.inl afterExit : Thread) %close_leaf with ⟨%back, %physical, world, _⟩
+  have same := close_canonical physical.2.1
+  subst back
+  imodintro
+  iexists installed, names, registry
+  iunfold TablesAt
+  iframe target source interpretation publicToken world
+  have closeT := Concurrent.PoolSteps.cons (close_selected (program 0) close_leaf) .refl
+  have closeS := Concurrent.PoolSteps.cons (close_selected (program 10) physical.2.1) .refl
+  have alignedSource := Entry.Scheduled.prefix_run align_prefix
+  exact pure_intro ⟨append targetPrefix closeT, append sourcePrefix (append alignedSource closeS), dead⟩
 
 end Iris
 

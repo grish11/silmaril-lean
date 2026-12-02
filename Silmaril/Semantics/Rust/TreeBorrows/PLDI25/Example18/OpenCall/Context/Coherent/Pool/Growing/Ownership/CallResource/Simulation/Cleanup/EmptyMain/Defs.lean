@@ -43,6 +43,9 @@ def checkpoint (v : Int) : Example18.Pool :=
 
 def closed : Sparse.State := { Guarded.EmptyMain.written 0 with calls := [0] }
 
+/-- The actual selected slot immediately after EndCall, before binding poison. -/
+def afterClose : Example18.Pool := ⟨[.inl (seq (.val [.poison]) freeCode)], closed⟩
+
 def freed : Sparse.State := freeCell closed address
 
 def stop : Example18.Pool := ⟨[.inr result], freed⟩

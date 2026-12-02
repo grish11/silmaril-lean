@@ -49,7 +49,7 @@ certified lookup tokens for its fixed tables. A whole-table guarded
 | `call_set_interp` | `CallResource.Interprets` derives live calls, valid tags, uniqueness, and the physical strong ensuring-access condition. The frozen weak no-children and deallocable cases are absent. |
 | `tag_interp` | `TagView.Mixed.Interpretation` checks valid tags, both projections, domain agreement, one block per tag, and represented byte control for the admitted kinds. Full control laws for every frozen physical transition remain open. |
 | Source and target `state_wf` | Sparse well-formedness appears in the individual physical lemmas. A single successor-closed world owning both judgments across all admitted steps remains open. |
-| `pub_cid_interp` | Absent. The frozen authority relates a persistent public-call token to either a dead and previously issued ID on both sides or a full empty-call fragment for a live ID. |
+| `pub_cid_interp` | Implemented for the checked call-resource slice. The [public-call registry](pldi25-example18-public-call-ownership.md) tracks persistent tokens and the live-empty or dead-issued alternatives. |
 | `tag_tainted_interp` | Absent. The frozen source authority supplies persistent taint tokens and disabled-tag evidence per tag and location. The supported cleanup's literal poison does not implement this invariant. |
 
 The combined `sbor_init` and full `state_interp` remain open. Arbitrary closed
