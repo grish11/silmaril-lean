@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.Certified.Thms
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.Certified.Coherent.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.EmptyMain.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation.Thms
@@ -99,6 +100,13 @@ theorem nested_context (ambientT ambientS : Program) : Adequacy (installNested a
   adequacy (installed_calls ambientT ambientS) (compatible ambientT ambientS)
     (installed_main ambientT true) (installed_main ambientS false)
 
+theorem nested_coherent_context (ambientT ambientS : Program) :
+    Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.Certified.Coherent.Adequacy
+      (installNested ambientT true) (installNested ambientS false) :=
+  Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.Certified.Coherent.adequacy
+    (installed_calls ambientT ambientS) (compatible ambientT ambientS)
+    (installed_main ambientT true) (installed_main ambientS false)
+
 private theorem forward_step {table : Program} {name next : String}
     (atName : table name = some (forward next)) (arg : Source.Result) (state : Sparse.State) :
     Source.PrimStep (Entry.Allocation.Head table) (callExpr name arg) state (callExpr next arg) state [] :=
@@ -174,7 +182,7 @@ theorem observes_answer (ambientT ambientS : Program) :
     (show Source.Steps (Entry.Scheduled.Head target) (7 + n + 2 + 1) EmptyMain.startExpr Sparse.empty answer.toExpr state
       from ⟨_, _, allocation_step main, trace⟩)
   have atResult : (PhaseScheduler.runtimePool (asThread answer.toExpr, state)).threads[0]? = some (.inr answer) := rfl
-  obtain ⟨sourceSchedule, lastS, sourceRun, seen⟩ := (nested_context ambientT ambientS).returns run atResult
+  obtain ⟨sourceSchedule, lastS, sourceRun, seen⟩ := (nested_coherent_context ambientT ambientS).toAdequacy.returns run atResult
   exact ⟨_, sourceSchedule, _, lastS, run, sourceRun, atResult, seen⟩
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.Certified

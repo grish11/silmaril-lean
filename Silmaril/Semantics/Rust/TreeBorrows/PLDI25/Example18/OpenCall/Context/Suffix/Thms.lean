@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Suffix.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Defs
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Suffix.Bridge
 
 public section
@@ -8,6 +9,14 @@ namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context
 
 open PhaseScheduler (Model Active CleanupPhase afterFree)
 open Source (PrimStep)
+
+/-- The actual cleanup phase closes under the scheduler's physical
+advance and carries publication and call removal to its unit return. -/
+theorem cleanup_coherent {m : Model} {rel : ResultRel} (zero : m.scalarRel (.integer 0) (.integer 0))
+    (empty : rel (.val []) (.val [])) {a b : Source.Expr} {t s : Sparse.State}
+    (phase : CleanupPhase m (asThread a, t) (asThread b, s)) :
+    Coherent.Relates m.targetProgram m.sourceProgram (CleanupWorld m) rel (a, t) (b, s) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Suffix.cleanup_coherent zero empty phase
 
 /-- Adapt the checked physical scheduler cleanup to the ranked open-context relation. -/
 theorem cleanup_at {m : Model} {rel : ResultRel} (zero : m.scalarRel (.integer 0) (.integer 0))

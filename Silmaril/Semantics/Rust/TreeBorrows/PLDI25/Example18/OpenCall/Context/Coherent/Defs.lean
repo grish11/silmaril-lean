@@ -13,6 +13,8 @@ abbrev Config := Source.Expr × Sparse.State
 
 @[expose] def Config.pool (p : Config) : Pool := PhaseScheduler.runtimePool (asThread p.1, p.2)
 
+@[expose] def Config.fill (p : Config) (k : Source.Frame) : Config := (k.fill p.1, p.2)
+
 /-- Exact no-fork physical steps using the installed table. -/
 abbrev Edge (program : Program) (a b : Config) :=
   Source.PrimStep (Entry.Scheduled.Head program) a.1 a.2 b.1 b.2 []
@@ -31,6 +33,35 @@ structure Simulation (target source : Program) (world : World) (observe : Result
   ready : ∀ {rank t s}, related rank t s → t.1.toResult = none → ∃ t', Edge target t t'
   advance : ∀ {rank t s t'}, related rank t s → Edge target t t' →
     ∃ count rank' s', Trace source count s s' ∧ (count = 0 → rank' < rank) ∧ related rank' t' s'
+
+/-- A proof can choose a local invariant, while keeping the rank explicit
+through every empty source match. -/
+abbrev Witness (target source : Program) (world : World) (observe : ResultRel)
+    (rank : Nat) (t s : Config) : Prop :=
+  ∃ sim : Simulation target source world observe, sim.related rank t s
+
+abbrev Relates (target source : Program) (world : World) (observe : ResultRel) (t s : Config) : Prop :=
+  ∃ rank, Witness target source world observe rank t s
+
+abbrev Closed (target source : Program) (world : World) (observe : ResultRel) (a b : Source.Expr) : Prop :=
+  ∀ t s, world t s → Relates target source world observe (a, t) (b, s)
+
+/-- Actual installed bodies, interpreted under a world chosen by their
+related arguments. The body certificate supplies its own invariant. -/
+@[expose] def Lookup (target source : Program) (name : String) (args results : ResultRel)
+    (bodyWorld : Source.Result → Source.Result → World) : Prop :=
+  ∀ fnS, source name = some fnS →
+    ∃ fnT, target name = some fnT ∧ ∀ v w, args v w →
+      Closed target source (bodyWorld v w) results (fnT.apply v) (fnS.apply w)
+
+/-- At the actual return boundary, the outer continuation receives the
+returned ownership and takes a positive source step. -/
+structure Resume (target source : Program) (inner outer : World) (results observe : ResultRel)
+    (k l : Source.Frame) : Prop where
+  step : ∀ {v w t s}, results v w → inner t s →
+    ∃ a b t' s',
+      Source.PrimStep (Entry.Allocation.Head target) (k.fill v.toExpr) t a t' [] ∧
+      Edge source (l.fill w.toExpr, s) (b, s') ∧ Relates target source outer observe (a, t') (b, s')
 
 /-- Bounded matching at one fixed rank, for all budgets. -/
 abbrev AllBudgets (target source : Program) (world : World) (observe : ResultRel)
