@@ -24,6 +24,10 @@ theorem SumCaseSite.interp_code (site : SumCaseSite Γ) (env : Env GF Γ) :
       (site.arms.map fun arm => closeCaptures env site.bindings arm.2) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.sum_case_code site env
 
+theorem Ty.sumOf_interp (types : List (Ty Γ)) (env : Env GF Γ) :
+    ((Ty.sumOf types).interp env).ty = packedSum (types.map fun ty => (ty.interp env).ty) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.sum_of_interp types env
+
 theorem SumCaseSite.variants_interp (site : SumCaseSite Γ) (env : Env GF Γ) :
     (site.sumType.interp env).ty = packedSum (site.arms.map fun arm => (arm.1.interp env).ty) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.sum_case_variants site env

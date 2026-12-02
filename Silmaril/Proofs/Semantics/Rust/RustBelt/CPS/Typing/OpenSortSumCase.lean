@@ -94,6 +94,10 @@ private theorem variants_interp (types : List (Ty Γ)) (env : Env GF Γ) :
     rw [List.map_cons, ih]
     rfl
 
+theorem sum_of_interp (types : List (Ty Γ)) (env : Env GF Γ) :
+    ((Ty.sumOf types).interp env).ty = packedSum (types.map fun ty => (ty.interp env).ty) :=
+  congrArg packedSum (variants_interp types env)
+
 private theorem forall₂_map_same {α β γ : Type} (xs : List α) (f : α → β) (g : α → γ)
     {R : β → γ → Prop} (each : ∀ a ∈ xs, R (f a) (g a)) :
     List.Forall₂ R (xs.map f) (xs.map g) := by
@@ -104,8 +108,7 @@ private theorem forall₂_map_same {α β γ : Type} (xs : List α) (f : α → 
 
 theorem sum_case_variants (site : SumCaseSite Γ) (env : Env GF Γ) :
     (site.sumType.interp env).ty = packedSum (site.arms.map fun arm => (arm.1.interp env).ty) := by
-  change packedSum (((Types.ofList (site.arms.map Prod.fst)).interp env).toList.map (·.ty)) = _
-  rw [variants_interp, List.map_map]
+  rw [SumCaseSite.sumType, sum_of_interp, List.map_map]
   rfl
 
 theorem sum_case_check_arms (site : SumCaseSite Γ) (env : Env GF Γ)

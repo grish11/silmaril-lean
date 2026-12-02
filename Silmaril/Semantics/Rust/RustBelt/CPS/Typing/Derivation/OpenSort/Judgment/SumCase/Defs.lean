@@ -26,6 +26,9 @@ def Types.ofList : (types : List (Ty Γ)) → Types Γ types.length
   | [] => .nil
   | ty :: types => .cons ty (Types.ofList types)
 
+def Ty.sumOf (types : List (Ty Γ)) : Ty Γ :=
+  .sum (Types.ofList types)
+
 /-- Each arm carries the type at the same tag index. Closing the common
 lexical table also supplies the value at the root of the scrutinee path. -/
 structure SumCaseSite (Γ : List VarSort) where
@@ -44,7 +47,7 @@ def SumCaseSite.code (site : SumCaseSite Γ) : Code Γ :=
     site.bindings site.closed
 
 def SumCaseSite.sumType (site : SumCaseSite Γ) : Ty Γ :=
-  .sum (Types.ofList (site.arms.map Prod.fst))
+  .sumOf (site.arms.map Prod.fst)
 
 private theorem closed_member {scope : List String} {es : List Expr} {e : Expr}
     (closed : Expr.areClosed scope es = true) (member : e ∈ es) : e.Closed scope := by
