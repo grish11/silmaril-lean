@@ -40,6 +40,16 @@ theorem appends_iff_appendAt (state : State) (address : Address) (value : Value)
   ⟨Proofs.Languages.Starlark.Lists.appendAt_eq_of_appends,
     fun h => h ▸ Proofs.Languages.Starlark.Lists.appends_appendAt state address value⟩
 
+/-- A guarded edit computes its replacement only after the receiver checks.
+The field relation describes the exact computation as reached. -/
+theorem listEdits_iff_editList (state : State) (address : Address)
+    {fieldsEdit : List Value → Except Error (List Value) → Prop}
+    {edit : List Value → Except Error (List Value)}
+    (agrees : ∀ elements result, fieldsEdit elements result ↔ edit elements = result)
+    (out : Outcome Unit) : ListEdits state address fieldsEdit out ↔ editList address edit state = out :=
+  ⟨Proofs.Languages.Starlark.Lists.editList_eq_of_edits agrees,
+    fun h => h ▸ Proofs.Languages.Starlark.Lists.edits_editList state address edit agrees⟩
+
 /-- A slice offset maps through its offset descriptor before the original range. -/
 theorem RangeValue.slice_atOffset (span offsets : RangeValue) (index : Int) :
     (span.slice offsets).atOffset index = span.atOffset (offsets.atOffset index) := by

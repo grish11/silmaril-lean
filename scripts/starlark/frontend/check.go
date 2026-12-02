@@ -38,6 +38,7 @@ type moduleControl struct {
 type loaderControl struct {
 	Phase     string
 	Want      string
+	Events    string
 	FloatBits string
 	Sources   map[string]string
 	Requests  []string
@@ -363,6 +364,17 @@ func displayNodes(display syntax.Node, elements []syntax.Expr) []syntax.Node {
 	return nodes
 }
 
+func checkEvents(globals starlark.StringDict, want string) error {
+	if want == "" {
+		return nil
+	}
+	events, ok := globals["events"].(*starlark.List)
+	if !ok || events.String() != want {
+		return fmt.Errorf("want events %s, got %v", want, globals["events"])
+	}
+	return nil
+}
+
 func checkModule(file *syntax.File, control moduleControl) error {
 	program, err := starlark.FileProgram(file, func(string) bool { return false })
 	if control.Phase == "validation" {
@@ -380,11 +392,8 @@ func checkModule(file *syntax.File, control moduleControl) error {
 	if err := checkReachedStore(globals, thread, control.Store); err != nil {
 		return err
 	}
-	if control.Events != "" {
-		events, ok := globals["events"].(*starlark.List)
-		if !ok || events.String() != control.Events {
-			return fmt.Errorf("want events %s, got %v", control.Events, globals["events"])
-		}
+	if err := checkEvents(globals, control.Events); err != nil {
+		return err
 	}
 	for name, want := range control.Bindings {
 		value := globals[name]
@@ -473,6 +482,9 @@ func checkLoader(file *syntax.File, parseError error, control loaderControl) err
 	thread := &starlark.Thread{Load: load, Print: print}
 	globals, err := program.Init(thread, nil)
 	if err := checkReachedStore(globals, thread, control.Store); err != nil {
+		return err
+	}
+	if err := checkEvents(globals, control.Events); err != nil {
 		return err
 	}
 	if !slices.Equal(requested, control.Requests) {

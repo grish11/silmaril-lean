@@ -1,5 +1,7 @@
 module
 
+public import Silmaril.Languages.Starlark.Lists.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.Defs
 import Silmaril.Languages.Starlark.Frontend.Module.Thms
 import Silmaril.Languages.Starlark.Frontend.Module.Loader.Defs
 import all Silmaril.Languages.Starlark.Frontend.Module.Defs
@@ -8,23 +10,30 @@ meta import Silmaril.Languages.Starlark.Frontend.Module.Loader.Defs
 namespace Silmaril.Languages.Starlark.Frontend.Module
 
 open Modules (globalSlot fileSlot)
-open Lists (Address State)
+open Lists (Address Attribute State)
 
-public inductive AppendFailure where
-  | receiver | argument | arity (count : Nat) | keyword | iterating
+public inductive MethodFailure where
+  | receiver | argument
+  | arity (selector : Attribute) (count : Nat)
+  | keyword (selector : Attribute)
+  | iterating (selector : Attribute)
+  | extendType (source : Lists.Value)
   deriving DecidableEq
 
-public def AppendFailure.goMessage : AppendFailure → String
+public def MethodFailure.goMessage : MethodFailure → String
   | .receiver => "int has no .append field or method"
   | .argument => "len: value of type int has no len"
-  | .arity count => s!"append: got {count} arguments, want 1"
-  | .keyword => "append: unexpected keyword arguments"
-  | .iterating => "cannot append to list during iteration"
+  | .arity selector count => s!"{selector.name}: got {count} arguments, want {if selector = .clear then 0 else 1}"
+  | .keyword selector => s!"{selector.name}: unexpected keyword arguments"
+  | .iterating selector =>
+    let verb := if selector = .append then "append to" else selector.name
+    s!"cannot {verb} list during iteration"
+  | .extendType source => s!"extend: for parameter 1: got {Functions.Builtins.typeName source}, want iterable"
 
-public structure AppendControl where
+public structure MethodControl where
   name : String
   source : String
-  expected : Except AppendFailure Int
+  expected : Except MethodFailure Int
   target : List Int
   effects : Int
 
@@ -32,7 +41,7 @@ private def setup :=
   "# 雪\ntarget=[7]\nalias=target\nevents=[0]\n" ++
     "def note(mark,value):\n  events[0]=events[0]*10+mark\n  return value\n"
 
-public def appendControls : List AppendControl := [
+public def appendControls : List MethodControl := [
   ⟨"append-direct-live-receiver", setup ++
     "def receiver():\n  return note(1,alias)\ndef payload():\n  alias[0]=31\n  return note(2,9)\n" ++
     "result=receiver().append(payload())\nout=len(target) if result == None else 0",
@@ -54,30 +63,78 @@ public def appendControls : List AppendControl := [
   ⟨"append-first-argument-error", setup ++
     "out=alias.append(len(note(1,9)),note(2,8))", .error .argument, [7], 1⟩,
   ⟨"append-extra-arguments-after-effects", setup ++
-    "out=note(1,alias).append(note(2,9),note(3,8))", .error (.arity 2), [7], 123⟩,
+    "out=note(1,alias).append(note(2,9),note(3,8))", .error (.arity .append 2), [7], 123⟩,
   ⟨"append-missing-argument", setup ++
-    "out=note(1,alias).append()", .error (.arity 0), [7], 1⟩,
+    "out=note(1,alias).append()", .error (.arity .append 0), [7], 1⟩,
   ⟨"append-saved-active-iterator", setup ++
     "saved=alias.append\ndef run():\n  for item in target:\n    saved(note(1,9))\n    break\n  return len(target)\nout=run()",
-    .error .iterating, [7], 1⟩,
+    .error (.iterating .append), [7], 1⟩,
   ⟨"append-keywords-before-arity-and-guard", setup ++
     "def run():\n  for item in target:\n    alias.append(note(1,8),note(2,9),x=note(3,10))\n    break\n  return 0\nout=run()",
-    .error .keyword, [7], 123⟩]
+    .error (.keyword .append), [7], 123⟩]
+
+public def extendClearControls : List MethodControl := [
+  ⟨"extend-saved-self-through-alias", setup ++
+    "def payload():\n  alias[0]=31\n  return note(2,alias)\n" ++
+    "def run():\n  current=target\n  saved=note(1,current).extend\n  current=[8]\n" ++
+    "  result=saved(payload())\n  return current[0]*100+target[1] if result == None else 0\nout=run()",
+    .ok 831, [31,31], 12⟩,
+  ⟨"extend-supported-iterables-in-order", setup ++
+    "target.extend(note(1,(8,9)))\ntarget.extend(note(2,{11:0,10:0}))\n" ++
+    "target.extend(*[note(3,range(6,1,-2))], **{})\nout=len(target)",
+    .ok 8, [7,8,9,11,10,6,4,2], 123⟩,
+  ⟨"extend-self-retains-child-addresses", setup ++
+    "child=[11]\nother=[child]\nother.extend(other)\nchild[0]=12\nout=other[0][0]*100+other[1][0]",
+    .ok 1212, [7], 0⟩,
+  ⟨"extend-reads-an-iterated-source", setup ++
+    "source=[8,9]\ndef run():\n  for item in source:\n    target.extend(note(1,source))\n    break\n" ++
+    "  return len(source)*10+len(target)\nout=run()", .ok 23, [7,8,9], 1⟩,
+  ⟨"extend-arg-error-before-guard", setup ++
+    "def run():\n  for item in target:\n    target.extend(len(note(1,9)))\n    break\n  return 0\nout=run()",
+    .error .argument, [7], 1⟩,
+  ⟨"extend-reached-active-iterator", setup ++
+    "saved=target.extend\ndef run():\n  for item in target:\n    saved(note(1,alias))\n    break\n" ++
+    "  return len(target)\nout=run()", .error (.iterating .extend), [7], 1⟩,
+  ⟨"extend-active-iterator-even-when-empty-source", setup ++
+    "def run():\n  for item in target:\n    target.extend(note(1,()))\n    break\n  return len(target)\nout=run()",
+    .error (.iterating .extend), [7], 1⟩,
+  ⟨"extend-type-before-iterator-guard", setup ++
+    "def run():\n  for item in target:\n    target.extend(note(1,9))\n    break\n  return 0\nout=run()",
+    .error (.extendType (.scalar (.int 9))), [7], 1⟩,
+  ⟨"extend-plain-string-excluded", setup ++ "result=alias.extend(note(1,'xy'))\nout=len(target)",
+    .error (.extendType (.string "xy")), [7], 1⟩,
+  ⟨"extend-keywords-before-type-and-guard", setup ++
+    "def run():\n  for item in target:\n    alias.extend(note(1,8),note(2,9),x=note(3,10))\n    break\n" ++
+    "  return 0\nout=run()", .error (.keyword .extend), [7], 123⟩,
+  ⟨"clear-saved-survives-rebinding", setup ++
+    "def run():\n  current=alias\n  saved=note(1,current).clear\n  current=[8]\n" ++
+    "  result=saved()\n  return len(target)*10+current[0] if result == None else 0\nout=run()",
+    .ok 8, [], 1⟩,
+  ⟨"clear-reached-active-iterator", setup ++
+    "def run():\n  for item in target:\n    note(1,alias).clear()\n    break\n  return len(target)\nout=run()",
+    .error (.iterating .clear), [7], 1⟩,
+  ⟨"clear-arity-before-guard", setup ++
+    "def run():\n  for item in target:\n    note(1,alias).clear(note(2,9))\n    break\n  return 0\nout=run()",
+    .error (.arity .clear 1), [7], 12⟩]
 
 private def int (n : Int) : Lists.Value := .scalar (.int n)
 
 private def caller : State :=
   ({ heap := #[⟨.list [int 63], false⟩], iterators := [0] } : State).write (globalSlot "marker") (int 42)
 
-private def failureMatches (address : Address) (expected : AppendFailure) : Lists.Error → Bool
-  | .missingAttribute (.scalar (.int 3)) "append" => expected == .receiver
-  | .builtinType .len (.scalar (.int 9)) => expected == .argument
-  | .builtinArity (.listAppend bound) 1 1 supplied => bound == address && expected == .arity supplied
-  | .builtinKeyword (.listAppend bound) "x" => bound == address && expected == .keyword
-  | .activeIteration bound => bound == address && expected == .iterating
-  | _ => false
+private def failureMatches (address : Address) (expected : MethodFailure) (actual : Lists.Error) : Bool :=
+  match expected, actual with
+  | .receiver, .missingAttribute (.scalar (.int 3)) "append"
+  | .argument, .builtinType .len (.scalar (.int 9)) => true
+  | .arity selector count, .builtinArity id minimum maximum supplied =>
+    let arity := if selector = .clear then 0 else 1
+    id == selector.bind address && minimum == arity && maximum == arity && supplied == count
+  | .keyword selector, .builtinKeyword id "x" => id == selector.bind address
+  | .iterating _, .activeIteration bound => bound == address
+  | .extendType input, .builtinType (.listExtend bound) value => bound == address && input == value
+  | _, _ => false
 
-private def runControl (control : AppendControl) : Bool := Id.run do
+private def runControl (control : MethodControl) : Bool := Id.run do
   let .ok parsed := parseUtf8 control.source.toUTF8 | return false
   let .ok resolved := Modules.Resolve.resolve parsed.toCommands | return false
   let result := Modules.initializeModule resolved.program (fun _ => none) resolved.source caller
@@ -98,7 +155,7 @@ private def runControl (control : AppendControl) : Bool := Id.run do
       failureMatches target expected actual && (value "out").toOption.isNone && reaches false
     | _, _ => false
 
-#guard appendControls.all runControl
+#guard appendControls.all runControl && extendClearControls.all runControl
 
 public def appendProducerLabel := "methods"
 public def appendProducer :=
@@ -122,6 +179,70 @@ public def appendFrozenConsumer :=
       final.runtime.heap.toList.getLast? == some ⟨.list [int 9], false⟩ &&
       final.runtime.iterators == caller.iterators
   | _ => return false
+
+public structure FrozenMethodControl where
+  name : String
+  method : Attribute
+  source : String
+  error : Option MethodFailure
+  allocation : Bool
+
+public def FrozenMethodControl.producer (control : FrozenMethodControl) : String :=
+  s!"def make():\n  return [7].{control.method.name}\nsaved=make()"
+
+public def FrozenMethodControl.goMessage (control : FrozenMethodControl) : String :=
+  match control.error with
+  | some error => error.goMessage
+  | none => s!"cannot {control.method.name} frozen list"
+
+private def frozenSetup :=
+  "load('methods','saved')\nevents=[0]\ndef note(mark,value):\n  events[0]=mark\n  return value\n"
+
+public def frozenExtendClearControls : List FrozenMethodControl := [
+  ⟨"extend-frozen-through-bound-export", .extend, frozenSetup ++ "out=saved(note(1,[9]))", none, true⟩,
+  ⟨"extend-type-before-frozen-guard", .extend, frozenSetup ++ "out=saved(note(1,9))",
+    some (.extendType (.scalar (.int 9))), false⟩,
+  ⟨"clear-frozen-through-bound-export", .clear, frozenSetup ++ "out=note(1,saved)()", none, false⟩,
+  ⟨"clear-arity-before-frozen-guard", .clear, frozenSetup ++ "out=saved(note(1,[9]))",
+    some (.arity .clear 1), true⟩]
+
+private def frozenReached (control : FrozenMethodControl) : Bool := Id.run do
+  let entries : Array Loader.TextEntry :=
+    #[⟨control.producer.toUTF8, []⟩, ⟨control.source.toUTF8, [(appendProducerLabel, 0)]⟩]
+  let .ok prepared := Loader.prepare entries | return false
+  match prepared.load 1 ⟨caller, []⟩ with
+  | .error (.initialization 1 (.runtime actual)) final =>
+    let some producer := final.cache.lookup 0 | return false
+    let some (.builtin method) := producer.exports.lookup "saved" | return false
+    let some target := (Lists.Value.builtin method).address? | return false
+    let expected := match control.error with
+      | none => actual == .frozen target
+      | some error => failureMatches target error actual
+    return expected && method == control.method.bind target && final.cache.map Prod.fst == [0] &&
+      final.runtime.heap[target]? == some ⟨.list [int 7], true⟩ &&
+      final.runtime.heap.toList.contains ⟨.list [int 1], false⟩ &&
+      final.runtime.heap.toList.contains ⟨.list [int 9], false⟩ == control.allocation &&
+      final.runtime.iterators == caller.iterators
+  | _ => return false
+
+#guard frozenExtendClearControls.all frozenReached
+
+-- Forged addresses distinguish operand type checking from the reached heap
+-- read. These are internal controls for states ordinary source cannot produce.
+private def extendError (state : State) (value : Lists.Value) (expected : Lists.Error) : Bool :=
+  match Functions.Builtins.invoke (.listExtend 0) ⟨[value], []⟩ state with
+  | .error error final =>
+    error == expected && final.heap == state.heap && final.iterators == state.iterators
+  | .ok .. => false
+
+#guard
+  let both : State := { heap := #[⟨.list [int 7], true⟩], iterators := [0] }
+  let active := { both with heap := #[⟨.list [int 7], false⟩] }
+  let idle := { active with iterators := [] }
+  extendError both (int 9) (.builtinType (.listExtend 0) (int 9)) &&
+    extendError both (.list 1) (.frozen 0) &&
+    extendError active (.list 1) (.activeIteration 0) &&
+    extendError idle (.list 1) (.danglingAddress 1)
 
 public def appendIdentitySource :=
   "target=[]\na=target.append\nb=target.append\nout=1 if a == b else 0"
@@ -148,7 +269,20 @@ private def runtimeError (source : String) : Option Lists.Error := do
       some (.unhashableKey (.builtin (.listAppend _))) => true
   | _, _, _ => false
 
-#guard (parseUtf8 "xs=[]\nxs.clear()".toUTF8).isOk == false &&
+#guard ([.extend, .clear] : List Attribute).all fun selector =>
+  let select := s!"a=[].{selector.name}\n"
+  match runtimeError (select ++ "out=[(a,)] == [(a,)]"), runtimeError (select ++ "out={(a,):1}") with
+  | some (.comparisonType (.builtin left) (.builtin right)), some (.unhashableKey (.tuple _)) =>
+    left == right && left.name == selector.name
+  | _, _ => false
+
+public def dictionaryClearSource := "table={1:2}\ntable.clear()\nout=len(table)"
+
+#guard match runtimeError dictionaryClearSource with
+  | some (.unsupportedAttribute (.dict _) "clear") => true
+  | _ => false
+
+#guard (parseUtf8 "xs=[]\nxs.pop()".toUTF8).isOk == false &&
   (parseUtf8 "xs=[]\nxs.append=0".toUTF8).isOk == false
 
 end Silmaril.Languages.Starlark.Frontend.Module

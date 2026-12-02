@@ -61,7 +61,8 @@ open Silmaril.Languages.Starlark.Frontend.Module
     comprehensionControls recursiveComprehensionControls placedOperandControls comprehensionStatementControls comprehensionDefaultControls
     comprehensionSyntax
     tupleDisplayControls tupleSyntaxControls tupleSpanSource tupleDisplaySpans forControls forSyntaxControls topLevelMixedFor
-    AppendControl appendControls appendProducerLabel appendProducer appendFrozenConsumer appendIdentitySource appendKeySource
+    MethodControl appendControls extendClearControls FrozenMethodControl frozenExtendClearControls dictionaryClearSource
+    appendProducerLabel appendProducer appendFrozenConsumer appendIdentitySource appendKeySource
     patternAssignmentControls patternAssignmentSyntax globalPatternControls globalPatternSyntax
     PatternLoadControl patternProducerLabel patternProducer patternLoadControls patternLoadCollision
     StoreControl StoreResult subscriptControls frozenStoreControls addIndexControls frozenAddIndexControls
@@ -336,7 +337,7 @@ private def headerFixture (control : HeaderControl) : Json :=
   | some message => Json.mkObj (fields ++ [("module",
       Json.mkObj [("phase", toJson "validation"), ("want", toJson message)])])
 
-private def appendFixture (control : AppendControl) : Json :=
+private def methodFixture (control : MethodControl) : Json :=
   let (phase, want) := match control.expected with
     | .ok value => ("publication", toString value)
     | .error error => ("runtime", error.goMessage)
@@ -353,7 +354,14 @@ private def appendFrozenFixture : Json :=
   Json.mkObj [("name", toJson "append-frozen-through-bound-export"), ("source", toJson appendFrozenConsumer),
     ("accepts", toJson true), ("loader", loader)]
 
-private def appendGoOnly (name source : String) (value : Int) : Json :=
+private def frozenMethodFixture (control : FrozenMethodControl) : Json :=
+  let loader := loaderObservation "runtime" control.goMessage "" ""
+    [(appendProducerLabel, control.producer)] [appendProducerLabel]
+    [("published", toJson [appendProducerLabel]), ("events", toJson "[1]")]
+  Json.mkObj [("name", toJson control.name), ("source", toJson control.source),
+    ("accepts", toJson true), ("loader", loader)]
+
+private def methodGoOnly (name source : String) (value : Int) : Json :=
   Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson true),
     ("module", moduleObservation (.exportedInt value))]
 
@@ -463,10 +471,12 @@ public def main (args : List String) : IO Unit := do
   let requiredOnly := Json.mkObj [("name", toJson "required-only-bare-star-without-positionals"),
     ("source", toJson requiredOnlySource), ("accepts", toJson true),
     ("module", moduleObservation (.exportedInt 7))]
-  let methods := appendControls.toArray.map appendFixture ++ #[
+  let methods := (appendControls ++ extendClearControls).toArray.map methodFixture ++
+    frozenExtendClearControls.toArray.map frozenMethodFixture ++ #[
     appendFrozenFixture,
-    appendGoOnly "go-bound-append-fresh-identity" appendIdentitySource 0,
-    appendGoOnly "go-bound-append-fresh-keys" appendKeySource 33]
+    methodGoOnly "go-bound-append-fresh-identity" appendIdentitySource 0,
+    methodGoOnly "go-bound-append-fresh-keys" appendKeySource 33,
+    methodGoOnly "go-bound-dictionary-clear" dictionaryClearSource 0]
   IO.FS.writeFile output
     (Json.arr (entries ++ modules ++ loaders ++ moduleSyntax ++ methods ++
       (headerControls ++ collectorHeaderControls ++ defaultCallHeaderControls ++ kwargsHeaderControls).toArray.map headerFixture ++

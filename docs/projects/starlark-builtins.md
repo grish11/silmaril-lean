@@ -213,7 +213,7 @@ iteration. The same-source controls compare output, reached effects and
 error categories where the profiles overlap.
 [Pinned Go callable](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L830-L877) · [Pinned append](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1333-L1345)
 
-Method discovery, further methods and host attributes are outside the
+Method discovery, attribute stores, and host attributes are outside the
 profile. Internal equality of receiver addresses carries no language-level
 method identity. This slice rejects reached method comparisons, including
 inside aggregate comparisons, and excludes methods from dictionary keys,
@@ -222,6 +222,40 @@ Pinned Go allocates a fresh identity on each lookup and both methods can
 be keys. CPython compares repeated list-method lookups on the same receiver
 equal. Separate oracle controls record those observations.
 [Pinned spec on hashing](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#hashing) · [Pinned Go equality](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1547-L1571)
+
+## Bound list extend and clear
+
+`extend` takes one positional argument. The admitted iterable carriers are
+lists, tuples, dictionaries in key insertion order, and ranges in cursor
+order. Plain strings are rejected, as in the pinned Starlark profile.
+`clear` takes zero arguments. Both return `None`, update the original
+receiver and use its live guard. No new materialization bound is introduced.
+Extension and list `+=` share the existing finite cursor collection path,
+which materializes the snapshot in memory. Host and user-defined iterators,
+sets and string iterable views are outside the profile.
+[Pinned list extend][spec-list-extend] · [Pinned list clear][spec-list-clear] · [Pinned Go implementation][go-list-edit]
+
+The reached argument effects precede keyword and arity validation. For
+`extend`, the iterable type check precedes the receiver guard, then frozen
+rejection precedes active-iterator rejection. Actual source reads follow
+the successful guard. The executable snapshot is shallow, including on
+self-extension, and changes no iterator guards. Pinned Go uses a direct
+append for list sources and iterates the others. The admitted snapshots
+have no callbacks or intermediate observation. `extendList_self` states
+the exact store update for aliasing receiver and source.
+`listEdits_iff_editList`, `extendsFields_iff_extension` and
+`extends_iff_extendAt` connect independent guard, cursor and edit rules to
+the exact call outcome. The zero-argument clear rule uses the same guarded
+edit with an empty replacement.
+[Go extension loop][go-list-extend] · [Edit and iterator theorems](../../Silmaril/Languages/Starlark/Lists/Iteration/Thms.lean)
+
+CPython permits these mutations during list iteration and treats plain
+strings as iterable. The common controls compare results, error categories,
+effects and list contents. Lean distinguishes dictionary `.clear` as an
+unsupported attribute. Pinned Go and CPython both support it, as recorded
+by a separate control. Bound list methods retain the existing exclusion of
+language identity and dictionary keys.
+[Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/BoundMethodChecks.lean)
 
 ## Dialect and coverage
 
@@ -294,3 +328,8 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [go-key-insert]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L78-L143
 [go-key-display]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L473-L486
 [go-key-depth]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1511-L1550
+
+[spec-list-extend]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#list%C2%B7extend
+[spec-list-clear]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#list%C2%B7clear
+[go-list-edit]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1346-L1370
+[go-list-extend]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L620-L634

@@ -466,8 +466,8 @@ mutation control records the effects that survive. A kernel check compares
 three left-associated normalized applications and their original UTF-8
 spans, then checks the following assignment was parsed separately.
 
-Parenthesized scalar expressions, grouped subscripts, and bound `.append`
-selections can serve as callees. The normalized checker and evaluator handle
+Parenthesized scalar expressions, grouped subscripts, and admitted bound
+list methods can serve as callees. The normalized checker and evaluator handle
 callable values, binding, runtime errors, and the existing restriction on
 recursive closure invocation.
 [Computed call checks](../../Silmaril/Languages/Starlark/Frontend/Module/ComputedCallChecks.lean)
@@ -505,9 +505,26 @@ composes these results with full publication and restoration.
 [Frontend theorem](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Call and value limits](starlark-builtins.md#bound-list-append) · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/BoundMethodChecks.lean)
 
 The source slice follows the existing recursive expression placements.
-The standalone scalar grammar, attribute targets, other attribute names,
-and new default-expression placements are outside this change.
+The standalone scalar grammar, attribute targets and new default-expression
+placements retain their existing limits.
 [Dot expressions][spec-dot] · [Pinned list append][spec-append]
+
+### Bound list extend and clear
+
+The same postfix route recognizes `.extend` and `.clear` on lists. Both can
+be saved and called after the receiver variable is rebound. `.extend` takes
+one positional iterable and `.clear` takes zero arguments. Both mutate the
+reached list and return `None`. For example, `xs.extend(xs)` doubles the
+original fields once, retaining their child references. `xs.clear()`
+empties the same heap cell, so existing aliases see the empty list.
+
+`attributeSelection_agrees` covers all three admitted selectors through
+recursive lowering and lexical resolution. The shared builtin call agreement
+preserves the effects of the receiver and each reached argument, including
+when arguments or mutation guards reject. The same-source controls cover
+a changed receiver before the snapshot, an iterated source with a distinct
+receiver, and bound exports whose receiver becomes frozen at publication.
+[Iterable policies and exact rules](starlark-builtins.md#bound-list-extend-and-clear) · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/BoundMethodChecks.lean)
 
 ### Calls in return expressions
 
@@ -1547,7 +1564,7 @@ reports those errors at its source boundary.
   Extend the normalized module adapter with additional call positions.
   Broader load spellings and
   positions can extend the leading-load profile.
-- Extend attribute selection beyond list append, including method discovery.
+- Extend attribute selection beyond list append, extend and clear, including method discovery.
   String formatting, bytes and set carriers, and lambdas have separate
   evaluation and validation prerequisites.
 - Finish literal validation and decoding for strings, bytes, escapes, and

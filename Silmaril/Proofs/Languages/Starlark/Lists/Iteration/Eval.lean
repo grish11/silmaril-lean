@@ -48,6 +48,38 @@ theorem cursorCollects_length {cursor : Cursor} {values : List Value}
     | range current stride count => cases count <;> simp [Cursor.advance, Cursor.remaining] at empty ⊢
   | next step _ ih => exact (congrArg (· + 1) ih).trans (Cursor.advance_remaining step)
 
+theorem extendsFields_iff_extension (state : State) (source : Value) (fields : List Value)
+    (out : Except Error (List Value)) : ExtendsFields state source fields out ↔ extension state source fields = out := by
+  constructor
+  · intro ran
+    cases ran with
+    | readError read => simp [extension, read]
+    | collected read collected => simp [extension, read, (cursorCollects_iff_collect ..).mp collected]
+  · intro equal
+    rw [← equal]
+    unfold extension
+    cases read : acquireIterator source state with
+    | error => exact .readError read
+    | ok iterator =>
+      obtain ⟨guard, cursor⟩ := iterator
+      exact .collected read ((cursorCollects_iff_collect ..).mpr rfl)
+
+private theorem itemCursor_collects (values : List Value) : CursorCollects (.items values) values := by
+  induction values with
+  | nil => exact .done rfl
+  | cons head tail yields => exact .next rfl yields
+
+theorem extendList_of_list {state : State} {address source : Address} {fields lhs : List Value}
+    {frozen : Bool} (left : state.heap[address]? = some ⟨.list lhs, false⟩)
+    (right : state.heap[source]? = some ⟨.list fields, frozen⟩) (idle : address ∉ state.iterators) :
+    extendList address (.list source) state = .ok ()
+      { state with heap := state.heap.setIfInBounds address ⟨.list (lhs ++ fields), false⟩ } := by
+  have read : acquireIterator (.list source) state = .ok (some source, .items fields) state := by
+    simp [acquireIterator, iterationSource, listElements, projectCell, getCell, right,
+      Functor.map, EStateM.map, bind, EStateM.bind, pure, EStateM.pure]
+  exact (listEdits_iff_editList state address (extendsFields_iff_extension state (.list source)) _).mp
+    (.edited left idle (.collected read (itemCursor_collects fields)))
+
 theorem unpackValue_eq_of_unpacks {s : State} {value : Value} {arity : Nat}
     {out : Outcome (List Value)} (ran : UnpacksValue s value arity out) :
     unpackValue arity value s = out := by

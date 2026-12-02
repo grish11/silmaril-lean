@@ -105,6 +105,21 @@ def acquireIterator : Value → Meaning (Option Address × Cursor)
   | .range span => pure (none, .ofRange span)
   | value => (fun (address, items) => (some address, .items items)) <$> iterationSource value
 
+/-- Check whether the value has an admitted iterator, without reading the heap. -/
+def isIterable : Value → Bool
+  | .list _ | .tuple _ | .dict _ | .range _ => true
+  | _ => false
+
+/-- Collect from the reached heap before committing an in-place edit. In
+particular the cursor for self-extension sees exactly the original fields. -/
+def extension (state : State) (source : Value) (fields : List Value) : Except Error (List Value) :=
+  match acquireIterator source state with
+  | .ok (_, cursor) _ => .ok (fields ++ cursor.collect)
+  | .error error _ => .error error
+
+def extendList (address : Address) (source : Value) : Meaning Unit := fun state =>
+  editList address (extension state source) state
+
 def enterIterator (state : State) : Option Address → State
   | none => state
   | some address => pushIterator state address
