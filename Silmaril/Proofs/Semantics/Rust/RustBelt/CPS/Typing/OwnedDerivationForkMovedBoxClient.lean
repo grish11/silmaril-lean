@@ -27,7 +27,7 @@ private theorem worker_derived :
   apply Body.letCall (rest := [runSlot]) scheme () #v["sent"]
     (by decide) (by decide) (by decide) (by decide) (by simp) (by simp)
     (by simp) (by simp [scheme, SignatureScheme.instantiate, Signature.borrowLifetimes,
-      List.filterMap, SignatureArgument.lifetime]) (call_outlives_nil _ _)
+      SignatureArgument.lifetime]) (call_outlives_nil _ _)
   · have input : argumentContext #v["sent"] (scheme.instantiate ()).slots = [sentSlot] := by
       simp [scheme, SignatureScheme.instantiate, Signature.slots, SignatureArgument.contents, argumentContext]
     rw [input]

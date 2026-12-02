@@ -129,12 +129,71 @@ def LifetimeRef.resolve {m : Nat} (selected : Vector Lft m) : LifetimeRef m → 
   | .fixed κ => κ
   | .bound i => selected[i]
 
+/-- A data type in a function contract. References can use bound or
+fixed lifetimes at any depth. Closed layouts embed the scalar types. -/
+inductive SignatureType (α : Type) where
+  | layout (ty : Layout)
+  | owned (allocation : Nat) (ty : SignatureType α)
+  | unique (lifetime : α) (ty : SignatureType α)
+  | shared (lifetime : α) (ty : SignatureType α)
+  | product (fields : List (SignatureType α))
+  | sum (variants : List (SignatureType α))
+
+mutual
+  def SignatureType.mapLifetime {α β : Type} (f : α → β) : SignatureType α → SignatureType β
+    | .layout ty => .layout ty
+    | .owned n ty => .owned n (ty.mapLifetime f)
+    | .unique κ ty => .unique (f κ) (ty.mapLifetime f)
+    | .shared κ ty => .shared (f κ) (ty.mapLifetime f)
+    | .product fields => .product (SignatureType.mapFields f fields)
+    | .sum variants => .sum (SignatureType.mapFields f variants)
+
+  def SignatureType.mapFields {α β : Type} (f : α → β) :
+      List (SignatureType α) → List (SignatureType β)
+    | [] => []
+    | ty :: rest => ty.mapLifetime f :: SignatureType.mapFields f rest
+end
+
+mutual
+  def SignatureType.toCore : SignatureType Lft → CoreType
+    | .layout ty => .layout ty
+    | .owned n ty => .owned n ty.toCore
+    | .unique κ ty => .unique κ ty.toCore
+    | .shared κ ty => .shared κ ty.toCore
+    | .product fields => .product (SignatureType.fieldsToCore fields)
+    | .sum variants => .sum (SignatureType.fieldsToCore variants)
+
+  def SignatureType.fieldsToCore : List (SignatureType Lft) → List CoreType
+    | [] => []
+    | ty :: rest => ty.toCore :: SignatureType.fieldsToCore rest
+end
+
+mutual
+  /-- The ordered `ty_lfts` and `ty_wf_E` of the frozen type constructors. -/
+  def SignatureType.requirements {α : Type} : SignatureType α → List α × List (α × α)
+    | .layout _ => ([], [])
+    | .owned _ ty => ty.requirements
+    | .unique κ ty | .shared κ ty =>
+      let inside := ty.requirements
+      ([κ], inside.2 ++ inside.1.map (fun α => (κ, α)))
+    | .product fields | .sum fields => SignatureType.fieldRequirements fields
+
+  def SignatureType.fieldRequirements {α : Type} :
+      List (SignatureType α) → List α × List (α × α)
+    | [] => ([], [])
+    | ty :: rest =>
+      let first := ty.requirements
+      let more := SignatureType.fieldRequirements rest
+      (first.1 ++ more.1, first.2 ++ more.2)
+end
+
 /-- Boxed arguments and results. The callback parameter determines which
 function types can occur in a signature. -/
 inductive SignatureArgument (α Callback : Type) where
   | owned (layout : Layout)
   | unique (lifetime : α) (pointee : Layout)
   | callback (signature : Callback)
+  | core (ty : SignatureType α)
 
 structure Signature (n : Nat) (α Callback : Type) where
   args : Vector (SignatureArgument α Callback) n
@@ -210,19 +269,41 @@ def SignatureArgument.contents : FunctionArgument → Contents
   | .owned ty => .initialized ty
   | .unique κ ty => .unique κ ty
   | .callback scheme => .callback scheme
+  | .core ty => Contents.ofCore ty.toCore
 
 def SignatureArgument.mapLifetime {α β Callback : Type} (f : α → β) :
     SignatureArgument α Callback → SignatureArgument β Callback
   | .owned ty => .owned ty
   | .unique κ ty => .unique (f κ) ty
   | .callback scheme => .callback scheme
+  | .core ty => .core (ty.mapLifetime f)
 
 def SignatureArgument.lifetime {α Callback : Type} : SignatureArgument α Callback → Option α
-  | .owned _ | .callback _ => none
+  | .owned _ | .callback _ | .core _ => none
   | .unique κ _ => some κ
 
+@[simp] def SignatureArgument.lifetimes {α Callback : Type} : SignatureArgument α Callback → List α
+  | .core ty => ty.requirements.1
+  | .owned ty => (SignatureArgument.owned ty : SignatureArgument α Callback).lifetime.toList
+  | .unique κ ty => (SignatureArgument.unique κ ty : SignatureArgument α Callback).lifetime.toList
+  | .callback scheme => (SignatureArgument.callback scheme : SignatureArgument α Callback).lifetime.toList
+
+@[simp] def SignatureArgument.wfEdges {α Callback : Type} : SignatureArgument α Callback → List (α × α)
+  | .core ty => ty.requirements.2
+  | .owned _ | .unique .. | .callback _ => []
+
+@[simp] def Signature.argLifetimes {n : Nat} {α Callback : Type} (signature : Signature n α Callback) :=
+  signature.args.toList.flatMap SignatureArgument.lifetimes
+
 def Signature.borrowLifetimes {n : Nat} {α Callback : Type} (signature : Signature n α Callback) : List α :=
-  signature.args.toList.filterMap SignatureArgument.lifetime ++ signature.result.lifetime.toList
+  signature.argLifetimes ++ signature.result.lifetimes
+
+@[simp] def Signature.argWf {n : Nat} {α Callback : Type} (signature : Signature n α Callback) :=
+  signature.args.toList.flatMap SignatureArgument.wfEdges
+
+/-- Requirements independent of the freshly generated call lifetime. -/
+@[simp] def Signature.requiredOutlives {n : Nat} {α Callback : Type} (signature : Signature n α Callback) :=
+  signature.declaredOutlives ++ signature.argWf ++ signature.result.wfEdges
 
 theorem FunctionSignature.result_lifetime_mem {n : Nat} {signature : FunctionSignature n}
     {L : LocalCtx} {κ : Lft} {ty : Layout} (result : signature.result = .unique κ ty)
@@ -238,13 +319,15 @@ theorem FunctionSignature.call_local_result_rejected {n : Nat} {signature : Func
     ¬ signature.borrowLifetimes ⊆ L.map Prod.fst :=
   fun borrowsLive => fresh (FunctionSignature.result_lifetime_mem result borrowsLive)
 
-/-- Frozen [`FP_wf`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L13-16)
-prefixes the declared edges. Unique positions contribute fresh-call edges.
-The frozen [`fn_wf`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L40-46)
-gives callback positions empty lifetime and well-formedness lists. -/
+/-- Frozen [`FP_wf`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L13-16).
+Concatenate the declared context, argument well-formedness and outlives,
+then result well-formedness and outlives. Callback types contribute empty
+lists, as in the frozen `fn_wf` instance. -/
 def Signature.external {n : Nat} {Callback : Type} (signature : Signature n Lft Callback)
     (call : Lft) : ExternalCtx :=
-  signature.declaredOutlives ++ (Signature.borrowLifetimes signature).map (fun κ => (call, κ))
+  signature.declaredOutlives ++ signature.argWf ++
+    signature.argLifetimes.map (fun κ => (call, κ)) ++ signature.result.wfEdges ++
+    signature.result.lifetimes.map (fun κ => (call, κ))
 
 def SignatureScheme.Parameter {n : Nat} {Callback : Type} : SignatureScheme n Callback → Type
   | .fixed _ => Unit
@@ -266,6 +349,7 @@ def SignatureArgument.embed {α : Type} : SignatureArgument α Empty → Functio
   | .owned ty => .owned ty
   | .unique κ ty => .unique κ ty
   | .callback impossible => nomatch impossible
+  | .core ty => .core ty
 
 def Signature.embed {n : Nat} {α : Type} (sig : Signature n α Empty) : FunctionSignature n α :=
   ⟨sig.args.map SignatureArgument.embed, sig.result.embed, sig.declaredOutlives⟩
@@ -565,6 +649,53 @@ mutual
         CoreSubtypes L E (a :: sources) (b :: bs)
 end
 
+/-- At each target instantiation, select the source's lifetime arguments.
+Indices can be repeated, permuted, or replaced with fixed lifetimes. -/
+inductive SignatureSelection {n : Nat} :
+    FunctionScheme n → FunctionScheme n → Type where
+  | fixed {source : FunctionSignature n} (target : FunctionScheme n) : SignatureSelection (.fixed source) target
+  | fromFixed {m : Nat} {source : FunctionSignature n (LifetimeRef m)} {target : FunctionSignature n}
+      (selected : Vector Lft m) : SignatureSelection (.forLifetimes source) (.fixed target)
+  | indexed {m p : Nat} {source : FunctionSignature n (LifetimeRef m)}
+      {target : FunctionSignature n (LifetimeRef p)} (indices : Vector (LifetimeRef p) m) :
+      SignatureSelection (.forLifetimes source) (.forLifetimes target)
+
+def SignatureSelection.select {n : Nat} {source target : FunctionScheme n}
+    (selection : SignatureSelection source target) : target.Parameter → source.Parameter :=
+  match selection with
+  | .fixed _ => fun _ => ()
+  | .fromFixed selected => fun _ => selected
+  | .indexed indices => fun chosen => indices.map (LifetimeRef.resolve chosen)
+
+/-- The existing layout and unique positions are data types as well. -/
+def SignatureArgument.dataType : FunctionArgument → Option CoreType
+  | .owned ty => some (.layout ty)
+  | .unique κ ty => some (.unique κ (.layout ty))
+  | .core ty => some ty.toCore
+  | .callback _ => none
+
+/-- Data positions may vary structurally. Callback positions in this rule
+use the same known callback scheme. -/
+inductive ArgumentSubtype (L : LocalCtx) (E : ExternalCtx) : FunctionArgument → FunctionArgument → Prop where
+  | refl (ty : FunctionArgument) : ArgumentSubtype L E ty ty
+  | data {source target : FunctionArgument} {a b : CoreType}
+      (src : source.dataType = some a) (dst : target.dataType = some b)
+      (sub : CoreSubtype L E a b) : ArgumentSubtype L E source target
+
+/-- The same-arity function inclusion rule, with a syntactic specialization
+of the source binder before checking the ordered argument and result types. -/
+inductive FunctionSubtype (L : LocalCtx) (E : ExternalCtx) {n : Nat} :
+    FunctionScheme n → FunctionScheme n → Prop where
+  | variance {source target : FunctionScheme n} (selection : SignatureSelection source target)
+      (check : ∀ (chosen : target.Parameter) (call : Lft),
+        let src := source.instantiate (selection.select chosen)
+        let dst := target.instantiate chosen
+        let EE := E ++ dst.external call
+        CallOutlives L EE (src.external call) ∧
+          List.Forall₂ (ArgumentSubtype L EE) dst.args.toList src.args.toList ∧
+          ArgumentSubtype L EE src.result dst.result) :
+      FunctionSubtype L E source target
+
 /-- Reference modes of the published F-case-bor rule. -/
 inductive BorrowKind where
   | unique
@@ -607,6 +738,8 @@ inductive ContinuationSlotIncl (L : LocalCtx) (E : ExternalCtx) : Slot → Slot 
   | borrowedType (kind : BorrowKind) {a b source target}
       (sub : CoreSubtype L E (kind.type source a) (kind.type target b)) :
       ContinuationSlotIncl L E (kind.coreSlot source a) (kind.coreSlot target b)
+  | function {n : Nat} {source target : FunctionScheme n} (sub : FunctionSubtype L E source target) :
+      ContinuationSlotIncl L E (.function source) (.function target)
   | value {source target} (sub : LayoutIncl source target) :
       ContinuationSlotIncl L E (.value source) (.value target)
   | whole {source target} (sub : LayoutIncl source target) :
@@ -1083,7 +1216,7 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
       (known : (.var fn, .function scheme) ∈ T)
       (live : ∀ κ ∈ current.map Prod.fst, CallLifetime current κ external)
       (borrowsLive : CallBorrowLifetimes current external (scheme.instantiate selected).borrowLifetimes)
-      (declared : CallOutlives current external (scheme.instantiate selected).declaredOutlives)
+      (declared : CallOutlives current external (scheme.instantiate selected).requiredOutlives)
       (take : ExtractInputs T (argumentContext args (scheme.instantiate selected).slots) rest)
       (tail : Body ret returnL (out :: scope) ((.var out, .whole (scheme.instantiate selected).result.contents) :: rest)
         next localCont current returnTy external) :
@@ -1307,7 +1440,7 @@ theorem Body.letCall {ret returnL returnTy external current localCont n scope T 
     (known : (.var fn, .function scheme) ∈ T)
     (live : ∀ κ ∈ current.map Prod.fst, CallLifetime current κ external)
     (borrowsLive : (scheme.instantiate selected).borrowLifetimes ⊆ current.map Prod.fst)
-    (declared : CallOutlives current external (scheme.instantiate selected).declaredOutlives)
+    (declared : CallOutlives current external (scheme.instantiate selected).requiredOutlives)
     (take : ExtractInputs T (argumentContext args (scheme.instantiate selected).slots) rest)
     (tail : Body ret returnL (out :: scope) ((.var out, .whole (scheme.instantiate selected).result.contents) :: rest)
       next localCont current returnTy external) :
@@ -1367,6 +1500,7 @@ noncomputable def SignatureArgument.interpWith {C : Type} (callback : C → Pack
   | .owned ty => ty.interp
   | .unique κ ty => Shared.UniqueRef.packedUniqueRef κ ty.interp
   | .callback scheme => callback scheme
+  | .core ty => ty.toCore.interp
 
 noncomputable def Signature.interpWith {n : Nat} {C : Type} (callback : C → PackedType GF)
     (signature : Signature n Lft C) : FunctionParams GF n :=

@@ -59,11 +59,11 @@ private theorem recursive_arm_derived (borrow call : Lft) :
     exact .fromParents List.mem_cons_self (by simp)
   · intro κ mem
     have same : κ = borrow := by
-      simpa [scheme, SignatureScheme.instantiate, Signature.borrowLifetimes, List.filterMap,
+      simpa [scheme, SignatureScheme.instantiate, Signature.borrowLifetimes,
         SignatureArgument.mapLifetime, LifetimeRef.resolve, SignatureArgument.lifetime] using mem
     subst κ
     exact ⟨call, List.mem_cons_self, .externalEdge List.mem_cons_self⟩
-  · exact call_outlives_nil _ _
+  · simp [scheme, SignatureScheme.instantiate, SignatureArgument.mapLifetime, call_outlives_nil]
   · have inputs : argumentContext #v["baseFlag", "viewBox"] (scheme.instantiate #v[borrow]).slots =
         [(.var "baseFlag", .whole (.initialized (.sum flags))), viewSlot borrow] := by
       simp [scheme, SignatureScheme.instantiate, Signature.slots, SignatureArgument.mapLifetime,
@@ -80,7 +80,7 @@ private theorem callee_derived (selected : Vector Lft 1) (call : Lft) :
       [] [(call, [])] signature.result (signature.external call) := by
   simp [scheme, SignatureScheme.instantiate, Signature.slots, SignatureArgument.mapLifetime,
     LifetimeRef.resolve, SignatureArgument.contents, argumentContext, Signature.external,
-    Signature.borrowLifetimes, SignatureArgument.lifetime]
+    SignatureArgument.lifetime]
   unfold recursiveBody
   apply Body.caseOwn (variants := flags) [(baseArm, .whole), (recursiveArm, .whole)]
     (.var (by decide)) rfl (.perm (.swap _ _ _)) rfl
@@ -126,9 +126,9 @@ theorem recursive_call_derived : MainDerivation "return" body := by
     rcases found with rfl | rfl
     · exact childLive
     · exact .fromParents (List.mem_cons_of_mem _ List.mem_cons_self) (by simp)
-  · simp [scheme, SignatureScheme.instantiate, Signature.borrowLifetimes, List.filterMap,
+  · simp [scheme, SignatureScheme.instantiate, Signature.borrowLifetimes,
       SignatureArgument.mapLifetime, LifetimeRef.resolve, SignatureArgument.lifetime]
-  · exact call_outlives_nil _ _
+  · simp [scheme, SignatureScheme.instantiate, SignatureArgument.mapLifetime, call_outlives_nil]
   · have take : ExtractInputs [flagSlot, (.var "arg", .whole (.unique child tagged)), blocked, frame, runSlot]
         [flagSlot, (.var "arg", .whole (.unique child tagged))] [blocked, frame, runSlot] :=
       .cons (.perm (.refl _)) (.cons (.perm (.refl _)) .nil)
