@@ -632,6 +632,16 @@ scalar cutset. The method returns the retained UTF-8 string and preserves
 the reached store, including when the cutset is rejected.
 [Trim rules and reference differences](starlark-builtins.md#bound-string-strip-lstrip-and-rstrip)
 
+### Bound string splitlines
+
+Direct and saved `.splitlines` accept zero or one positional argument
+through the ordinary checked UTF-8 caller. The optional argument is
+a Boolean. The method follows pinned Go's LF delimiter policy and returns
+a fresh list within the checked slot ceiling. The same source controls
+import strings with line breaks through the catalog. The current literal
+grammar remains limited to unescaped text.
+[Line rules, allocation, and reference differences](starlark-builtins.md#bound-string-splitlines)
+
 ### Bound dictionary get and clear
 
 Ordinary postfix expressions admit `.get` and `.clear` on dictionary

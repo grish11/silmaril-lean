@@ -664,10 +664,43 @@ text. CPython's code-point length can distinguish consumers from Go's
 and the checked profile's byte length. Raw invalid UTF-8 is outside the
 string carrier.
 
-`splitlines` is the next related stock operation. The pinned spec names
-LF, CR, and CRLF. Pinned Go implements an LF-only scan with optional
-Boolean terminator retention.
-[Pinned strip spec][spec-string-strip] · [Pinned lstrip spec][spec-string-lstrip] · [Pinned rstrip spec][spec-string-rstrip] · [Pinned Go strip][go-string-strip] · [Pinned Go splitlines][go-string-splitlines]
+[Pinned strip spec][spec-string-strip] · [Pinned lstrip spec][spec-string-lstrip] · [Pinned rstrip spec][spec-string-rstrip] · [Pinned Go strip][go-string-strip]
+
+## Bound string splitlines
+
+Ordinary UTF-8 source admits direct and saved `splitlines` with stock
+argument preparation and the established spreads. A saved method keeps
+its immutable receiver. After reached operand evaluation, dispatch checks
+keywords, positional arity, and then the optional `keepends` value.
+Omission supplies `False`. An explicit argument must be a Boolean,
+including on an empty receiver.
+
+Pinned Go treats LF as the only delimiter. Each LF emits a line, even
+when its payload is empty, and `True` keeps that LF on the emitted line.
+A nonempty final payload emits a line with no final LF. Empty input
+yields an empty list. A trailing LF terminates its line without adding a
+final empty element. CR stays in the payload, including before LF in CRLF,
+so discarding LF from CRLF leaves the CR. Other scalars, including Unicode
+line separators and multibyte text, stay intact.
+
+The independent line rules and executable scan agree by
+`stringSplitLines_iff_stringSplitLinesAt`. A result within the existing
+65,536-slot ceiling appends one fresh list cell. Type and size errors
+preserve the full dispatch store and allocate no result. The shared
+source and call agreement retains all reached argument effects.
+
+The written spec names LF, CR, and CRLF. Pinned Go's implementation uses
+LF only. CPython also splits at the tested NEL, line separator and paragraph
+separator, accepts `keepends` by keyword and uses truthiness for the tested
+non-Boolean values. Go and CPython accept the fixture with 65,537 lines.
+The controls with embedded CR or LF pass the same UTF-8 inputs through
+fixture imports in all three evaluators. Escape decoding in ordinary
+source string literals and raw invalid UTF-8 remain outside this slice.
+
+The next related stock operation is `join`. Its checked slice needs
+ordered iterable reads, iterator teardown at the first reached non-string,
+and bounded UTF-8 output construction.
+[Proof header](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [UTF-8 source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringSplitLinesChecks.lean) · [Pinned splitlines spec][spec-string-splitlines] · [Pinned Go splitlines][go-string-splitlines] · [Pinned Go positional checks][go-positional-unpack] · [Pinned Go join][go-string-join]
 
 ## Bound dictionary get and clear
 
@@ -991,8 +1024,11 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [go-string-split]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2061-L2165
 [go-split-space]: https://github.com/golang/go/blob/go1.25.14/src/unicode/tables.go#L8570-L8581
 
+[spec-string-splitlines]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7splitlines
 [spec-string-strip]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7strip
 [spec-string-lstrip]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7lstrip
 [spec-string-rstrip]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7rstrip
 [go-string-strip]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1994-L2025
+[go-positional-unpack]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/unpack.go#L207-L277
+[go-string-join]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1853-L1873
 [go-string-splitlines]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2165-L2189

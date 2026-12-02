@@ -267,6 +267,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | dictUpdate => exact updateCallAction _ _
       | dictSnapshot => exact snapshotAtAction _ _
       | stringSplit => exact stringSplitAtAction _ _ none none
+      | stringSplitLines => exact actionBind (actionExcept _) actionAllocate
       | stringStrip => exact actionExcept _
       | _ => exact actionThrow _
     | cons value rest =>
@@ -325,6 +326,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | stringSearch => exact stringSearchAtAction _ _ _ none none
         | stringRemoveAffix => exact actionExcept _
         | stringSplit => exact stringSplitAtAction _ _ (some value) none
+        | stringSplitLines => exact actionBind (actionExcept _) actionAllocate
         | stringStrip => exact actionExcept _
         | stringPartition =>
           exact actionBind (actionExcept _) fun fields =>
