@@ -20,6 +20,14 @@ variable {ext : ResultRel GF} {site : Site} {slot : Nat}
 
 local bi (IProp GF)
 
+/-- Match the physical let bindings at the selected result slots. -/
+theorem bind_let {p : Position Phase} {rt rs : Source.Result}
+    (found : site.atRhs p.slot p.target p.source rt.toExpr rs.toExpr)
+    (frame : CodeFrame world localResources) :
+    let sim := Sim (Activation.Step target) (Activation.Step source) world localResources post;
+    ⊢ ▷ sim (site.bound p rt rs) -∗ sim p :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External.bind_let found frame
+
 /-- Bind arbitrary related results by a paired physical let step before guarded resumption. -/
 theorem resume_let (frame : CodeFrame world localResources) :
     let sim := Sim (Activation.Step target) (Activation.Step source) world localResources post;

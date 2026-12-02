@@ -1534,14 +1534,66 @@ slot. Its postcondition retains the call and writer
 fragments and derives the live strong protector in both
 return pools.
 
-This slice takes a body proof in one physical let frame.
-A general derivation from an unfilled `func_rel` still needs
-arbitrary evaluation-context transport of the guarded
-judgment. The authoritative program interpretation and
-agreement with `progs_are`, the full `state_interp`,
+### Transport through runtime let frames
+
+The frozen `sim_expr_bind` opens the body under the composed
+source evaluation context. Reducible body steps lift to that
+context, and a physical step of the filled target must
+reduce the running hole. The result clause opens the
+continuation at the filled values after the actual source
+replay. These obligations are separate from table lookup.
+
+The Lean frame theorem composes stacks of runtime let RHS
+frames from the hole outward. Filling modifies only the
+selected slot. It preserves the sparse state and length,
+and commutes with physical selections at sibling slots.
+It lifts a selected body step and inverts every selected
+filled step while the hole runs. A returned hole uses the
+runtime's result thread constructor. At that boundary the
+next selected step binds the innermost let and leaves the
+outer frames around its result.
+
+The projection of reachable source safety uses a canonical
+selected slot: any running thread there contains a non-result.
+The runtime establishes this condition when it installs
+an applied body and preserves it through physical selections.
+The proof lifts arbitrary reachable source schedules into
+the filled pool. Sibling steps use their unchanged lookup,
+and selected steps use running-hole inversion.
+After matched progress, filled safety is derived by prefixing
+with the lifted source replay and physical step.
+
+`Frame.transport` lifts the existing guarded simulation and
+its postcondition with equivalences for the world and linear
+slot resources at corresponding pools. The input uses the
+safety projection. In the target-only case the actual
+source pool stays fixed and the proof uses least induction.
+In the matched case it lifts the finite source prefix and
+the positive source selection and uses the guarded
+hypothesis at that physical successor. Terminal replay
+keeps the target fixed and maps the postcondition at the
+actual source endpoint. Filling carries the logical phase
+and slot through every branch.
+
+`Frame.close_unfilled` derives the existing installed-closing
+interface from a body judgment for the unfilled applied
+functions. Its terminal postcondition requires two actual
+result slots, the external relation and the linear bundle.
+Filling makes those results the caller's RHSs before the
+original resumption consumes them. One unfilled protected
+`f` contract serves both the named caller returning the
+pointer and the anonymous caller discarding it and returning
+17. Both callers retain the live strong call fragment and
+writer ownership.
+
+Transport covers stacks of let RHS frames. Installed
+closing plugs one caller let and uses its existing return
+rule. Further evaluation frames require their physical
+lift, running-hole inversion and return rule. The
+authoritative program interpretation, full `state_interp`,
 open greatest fixpoint, and behavior adequacy remain open.
 
-[Lean external-call lifting](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/CallResource/Simulation/Guarded/External/Thms.lean)
+[Lean runtime frame transport and installed closing](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/CallResource/Simulation/Guarded/External/Frame/Thms.lean)
 
 ## Frozen anchors
 
@@ -1667,3 +1719,7 @@ SHA-256 is
   and `simulation/language.v:922–951,1019–1029` fix the bind
   invariant, the target-only versus positive source case after terminal
   replay, and the locally quantified installed-body contract.
+
+- `simulation/slsls.v:486–605`, `simulation/language.v:198–231,375–384,491–511,847–855`
+  and `tree_borrows/expr_semantics.v:460–463` fix evaluation-context
+  composition, running-hole inversion, the safety lookup and terminal binding.
