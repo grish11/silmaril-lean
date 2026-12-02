@@ -568,6 +568,16 @@ alternative. Calls preserve the full store reached by argument evaluation,
 including when a bound or tuple element raises an error.
 [Byte windows, tuple rules, and oracle differences](starlark-builtins.md#bound-string-startswith-and-endswith)
 
+### Bound string search
+
+Ordinary UTF-8 source admits direct and saved `.find`, `.rfind`,
+`.index` and `.rindex` calls. The same `.index` selector dispatches to
+the string or list implementation based on the receiver. The methods
+reuse recursive call preparation and its admitted spreads. They return
+absolute byte offsets, preserve reached argument effects on success
+and failure, and observe the existing UTF-8 source and checked index bounds.
+[Search order, proof scope and oracle differences](starlark-builtins.md#bound-string-find-rfind-index-and-rindex)
+
 ### Bound dictionary get and clear
 
 Ordinary postfix expressions admit `.get` and `.clear` on dictionary

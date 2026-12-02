@@ -384,9 +384,54 @@ indexes by Unicode code point, accepts Boolean and wider integer bounds,
 and returns `False` for the tested empty affix when the start exceeds the
 length or the window is reversed. The same-source controls distinguish
 those cases. Attribute stores, discovery, host receivers, and bound-method
-identity and keys remain outside this slice. The next missing search
-family is `find`, `rfind`, `index`, and `rindex`.
+identity and keys remain outside this slice.
 [Pinned spec on startswith][spec-string-startswith] · [Pinned spec on endswith][spec-string-endswith] · [Pinned Go predicate][go-string-affix] · [Pinned Go bounds][go-list-index-bounds] · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringAffixChecks.lean)
+
+## Bound string find, rfind, index and rindex
+
+Ordinary calls accept a string needle and up to two positional bounds.
+Saved methods retain the original immutable string across rebinding.
+Call preparation evaluates and expands operands in order. Dispatch rejects
+keywords before checking arity and checks the needle type before validating
+start and end in that order. Tuple alternatives belong to the affix methods.
+Omitted or explicit `None` bounds select the endpoints. The shared checked
+window rule converts signed 32-bit Starlark integers, adds the byte length
+to negative bounds, and clips the results.
+
+An occurrence fits entirely within the half-open UTF-8 byte window.
+`find` and `index` select the first occurrence, and `rfind` and `rindex`
+select the last, including overlapping occurrences. Results are absolute
+byte offsets. A miss yields `-1` from `find` and `rfind` and a
+substring-not-found error from `index` and `rindex`. An empty needle
+matches at every boundary, including the end. When the window is reversed
+it is empty, so either direction returns the clipped start for an empty
+needle. A window can cut a UTF-8 code point. The methods allocate no language
+values on the heap and preserve the entire state reached at dispatch.
+
+The independent byte rules characterize extremal prefix matches at offsets.
+`byteSearches_iff_byteSearch` connects those rules to the executable scan.
+`stringSearches_iff_stringSearchAt` lifts the agreement to the argument
+checks, result or error, and reached state. The ordinary builtin invocation,
+frame, and module agreement theorems compose the rules with argument
+preparation, including an operand error that prevents dispatch.
+[Proof headers](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [UTF-8 source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringSearchChecks.lean)
+
+The pinned spec describes the indexing convention, first or last occurrence,
+and the two miss policies. Its string elements may be bytes or UTF-16 code
+units. Pinned Go supplies the concrete UTF-8 byte offsets, signed bound
+width, validation order, and empty-needle behavior. CPython uses code point
+indices and accepts the tested wider and Boolean bounds. With an empty
+needle and a start beyond the end or a reversed window, CPython reports a
+miss. The differential controls compare source-visible results and reached
+effects. The checked representation continues to admit valid UTF-8 strings,
+with byte windows inspected internally. Discovery, attribute stores, host
+receivers, and bound-method identity and keys remain separate.
+
+`count` is the nearest missing search method. It needs non-overlap
+progression and Go's empty-needle rule, which counts UTF-8 runes plus one
+even when the window cuts a code point. The related `partition` and
+`rpartition` methods also need checked result construction.
+[Pinned find spec][spec-string-find] · [Pinned rfind spec][spec-string-rfind] · [Pinned index spec][spec-string-index] · [Pinned rindex spec][spec-string-rindex] · [Pinned Go search][go-string-search] · [Pinned Go bounds][go-list-index-bounds] · [Pinned Go count][go-string-count]
 
 ## Bound dictionary get and clear
 
@@ -681,3 +726,10 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [go-update-sequence]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2410-L2466
 [go-dict-mutate]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1257-L1307
 [go-dict-delete]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L285-L339
+
+[spec-string-find]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7find
+[spec-string-rfind]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7rfind
+[spec-string-index]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7index
+[spec-string-rindex]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7rindex
+[go-string-search]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2375-L2407
+[go-string-count]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1542-L1560

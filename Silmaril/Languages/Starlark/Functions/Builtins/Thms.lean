@@ -7,6 +7,7 @@ import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryUpdate
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListIndexMutation
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListSearch
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringAffix
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Snapshots
 
 public section
@@ -136,6 +137,17 @@ theorem stringAffixes_iff_stringAffixAt (state : State) (kind : StringAffix) (re
     (pattern : Lists.Value) (start stop : Option Lists.Value) (out : Outcome Lists.Value) :
     StringAffixes state kind receiver pattern start stop out ↔ stringAffixAt kind receiver pattern start stop state = out :=
   Proofs.Languages.Starlark.Functions.Builtins.stringAffixes_iff_stringAffixAt state kind receiver pattern start stop out
+
+/-- Search selects the extremal whole-byte occurrence, including overlaps. -/
+theorem byteSearches_iff_byteSearch (reverse : Bool) (window needle : ByteArray) (out : Option Nat) :
+    ByteSearches reverse window needle out ↔ byteSearch reverse window needle = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.byteSearches_iff_byteSearch reverse window needle out
+
+/-- Search agrees on validation order, match or miss, and the exact reached state. -/
+theorem stringSearches_iff_stringSearchAt (state : State) (kind : StringSearch) (receiver : String)
+    (needle : Lists.Value) (start stop : Option Lists.Value) (out : Outcome Lists.Value) :
+    StringSearches state kind receiver needle start stop out ↔ stringSearchAt kind receiver needle start stop state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.stringSearches_iff_stringSearchAt state kind receiver needle start stop out
 
 /-- The built-in rules account for the exact value or error and final store. -/
 theorem invokes_iff_invoke (state : State) (id : Builtin) (args : Actual) (out : Outcome Lists.Value) :

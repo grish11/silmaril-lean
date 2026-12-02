@@ -27,6 +27,24 @@ def StringAffix.name : StringAffix → String
   | .prefix => "startswith"
   | .suffix => "endswith"
 
+inductive StringSearch where
+  | find | rfind | index | rindex
+  deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
+
+def StringSearch.name : StringSearch → String
+  | .find => "find"
+  | .rfind => "rfind"
+  | .index => "index"
+  | .rindex => "rindex"
+
+def StringSearch.reverse : StringSearch → Bool
+  | .rfind | .rindex => true
+  | .find | .index => false
+
+def StringSearch.requiresMatch : StringSearch → Bool
+  | .index | .rindex => true
+  | .find | .rfind => false
+
 /-- Built-in callables supported by the resolved shared-store profile. Only
 receiver-free entries can be resolved as universal names. -/
 inductive Builtin where
@@ -46,6 +64,7 @@ inductive Builtin where
   | dictClear (receiver : Address)
   | dictSnapshot (kind : DictSnapshot) (receiver : Address)
   | stringAffix (kind : StringAffix) (receiver : String)
+  | stringSearch (kind : StringSearch) (receiver : String)
   deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
 
 def Builtin.name : Builtin → String
@@ -71,6 +90,7 @@ def Builtin.name : Builtin → String
   | .dictUpdate _ => "update"
   | .dictSnapshot kind _ => kind.name
   | .stringAffix kind _ => kind.name
+  | .stringSearch kind _ => kind.name
 
 /-- Resolve a name after lexical lookup has ruled out a shadowing binding. -/
 def Builtin.resolve (name : String) : Option Builtin :=
@@ -231,6 +251,10 @@ inductive Error where
   | stringAffixBoundOverflow (start : Bool) (index : Int)
   | stringAffixType (kind : StringAffix) (value : Value)
   | stringAffixElementType (kind : StringAffix) (position : Nat) (value : Value)
+  | stringSearchNeedleType (kind : StringSearch) (value : Value)
+  | stringSearchBoundType (kind : StringSearch) (start : Bool) (value : Value)
+  | stringSearchBoundOverflow (kind : StringSearch) (start : Bool) (index : Int)
+  | substringNotFound (kind : StringSearch)
   | listValueNotFound (method : Builtin) (value : Value)
   | invalidIndexUTF8
   | sliceTarget
@@ -387,7 +411,7 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
   | .builtin (.listRemove _) | .builtin (.listIndex _)
   | .builtin (.dictClear _) | .builtin (.dictSnapshot _ _) | .builtin (.dictPop _)
   | .builtin (.dictSetDefault _) | .builtin (.dictPopItem _) | .builtin (.dictUpdate _)
-  | .builtin (.stringAffix _ _) =>
+  | .builtin (.stringAffix _ _) | .builtin (.stringSearch _ _) =>
     .error (.unhashableKey value)
   | .builtin id => .ok [.builtin id]
   | .string text => .ok [.string text]
@@ -467,6 +491,7 @@ inductive Attribute where
   | append | extend | clear | get | pop | insert | remove | index | popitem | setdefault | update
   | snapshot (kind : DictSnapshot)
   | affix (kind : StringAffix)
+  | find | rfind | rindex
   deriving DecidableEq, Repr
 
 def Attribute.bind : Attribute → Value → Option Builtin
@@ -480,6 +505,10 @@ def Attribute.bind : Attribute → Value → Option Builtin
   | .insert, .list address => some (.listInsert address)
   | .remove, .list address => some (.listRemove address)
   | .index, .list address => some (.listIndex address)
+  | .index, .string text => some (.stringSearch .index text)
+  | .find, .string text => some (.stringSearch .find text)
+  | .rfind, .string text => some (.stringSearch .rfind text)
+  | .rindex, .string text => some (.stringSearch .rindex text)
   | .popitem, .dict address => some (.dictPopItem address)
   | .setdefault, .dict address => some (.dictSetDefault address)
   | .update, .dict address => some (.dictUpdate address)
@@ -496,6 +525,9 @@ def Attribute.name : Attribute → String
   | .insert => "insert"
   | .remove => "remove"
   | .index => "index"
+  | .find => "find"
+  | .rfind => "rfind"
+  | .rindex => "rindex"
   | .popitem => "popitem"
   | .setdefault => "setdefault"
   | .update => "update"
@@ -505,7 +537,8 @@ def Attribute.name : Attribute → String
 def Attribute.resolve (name : String) : Option Attribute :=
   let selectors : List Attribute :=
     [.append, .extend, .clear, .get, .pop, .insert, .remove, .index, .popitem, .setdefault, .update,
-     .snapshot .keys, .snapshot .values, .snapshot .items, .affix .prefix, .affix .suffix]
+     .snapshot .keys, .snapshot .values, .snapshot .items, .affix .prefix, .affix .suffix,
+     .find, .rfind, .rindex]
   selectors.find? (fun selector => selector.name == name)
 
 /-- Bind a receiver by address. The cell's contents and mutation guards are
