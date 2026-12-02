@@ -39,10 +39,12 @@ private theorem layout_contents_subst (contents : LayoutContents Γ) (σ : Subst
   | typed ty => simp only [LayoutContents.subst, LayoutContents.interp, Ty.interp_subst]
   | uninit width => simp only [LayoutContents.subst, LayoutContents.interp, layout_width_subst]
 
-private theorem layout_resource_subst (entry : LayoutResource Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
+theorem layout_resource_subst (entry : LayoutResource Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
     (entry.subst σ).interp env = entry.interp (σ.environment env) := by
   cases entry with
   | plain entry => exact Resource.interp_subst entry σ env
+  | hasty path ty => simp only [LayoutResource.subst, LayoutResource.interp,
+      layout_path_subst, Ty.interp_subst]
   | owned path allocation contents =>
     simp only [LayoutResource.subst, LayoutResource.interp, layout_path_subst,
       layout_width_subst, layout_contents_subst]
@@ -56,11 +58,30 @@ theorem layout_continuation_subst (k : LayoutContinuation Γ) (σ : Substitution
   simp only [LayoutContinuation.subst, LayoutContinuation.interp, Env.resolveVal_subst,
     LocalLifetimes.interp_subst, layout_resources_subst, Substitution.environment_liftVals]
 
+theorem layout_code_subst (code : LayoutCode Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
+    (code.subst σ).interp env = code.interp (σ.environment env) := by
+  induction code with
+  | plain code => exact code.interp_subst σ env
+  | readOne address => exact congrArg (Expr.read .na1) (layout_path_subst address σ env)
+  | letIn rhs tail ih =>
+    simp only [LayoutCode.subst, LayoutCode.interp, LetTail.subst, LetTail.interp,
+      closeCaptures_reindex, ih]
+
 theorem layout_body_subst (body : LayoutBodyJudgment Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
     (body.subst σ).at env = body.at (σ.environment env) := by
   simp only [LayoutBodyJudgment.at, LayoutBodyJudgment.subst, Edges.interp_subst,
     LocalLifetimes.interp_subst, LayoutContinuations.interp, List.map_map, Function.comp_def,
-    layout_continuation_subst, layout_resources_subst, Code.interp_subst]
+    layout_continuation_subst, layout_resources_subst, layout_code_subst]
+
+theorem layout_instruction_subst (instr : LayoutInstructionJudgment Γ) (σ : Substitution Γ Δ)
+    (env : Env GF Δ) :
+    (instr.subst σ).at env = instr.at (σ.environment env) := by
+  simp only [LayoutInstructionJudgment.at, LayoutInstructionJudgment.subst, Edges.interp_subst,
+    LocalLifetimes.interp_subst, layout_resources_subst, layout_code_subst]
+  congr 1
+  funext result
+  exact congrArg (fun extended => instr.output.interp extended)
+    (Substitution.environment_lift (b := .val) σ env result)
 
 theorem layout_jump_values {E : Edges Γ} {C : LayoutContinuations Γ} {T : LayoutResources Γ}
     (target : LayoutContinuation Γ) (values : Vector (Val Γ) target.arity) (member : target ∈ C)

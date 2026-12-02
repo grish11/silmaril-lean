@@ -34,8 +34,8 @@ def LayoutWidth.subst (σ : Substitution Γ Δ) : LayoutWidth Γ → LayoutWidth
   | .add a b => .add (a.subst σ) (b.subst σ)
   | .sub a b => .sub (a.subst σ) (b.subst σ)
 
-/-- The optional width is an extra offset in a resource path. Executable
-code continues to use the existing CPS syntax and literal offsets. -/
+/-- A width-dependent offset lowers to the existing CPS offset with an
+integer literal computed in the sorted valuation. -/
 structure LayoutPath (Γ : List VarSort) where
   base : Path Γ
   offset : Option (LayoutWidth Γ)
@@ -64,16 +64,19 @@ def LayoutContents.subst (σ : Substitution Γ Δ) : LayoutContents Γ → Layou
 own width. A plain entry keeps its original sorted interpretation. -/
 inductive LayoutResource (Γ : List VarSort) where
   | plain : Resource Γ → LayoutResource Γ
+  | hasty : LayoutPath Γ → Ty Γ → LayoutResource Γ
   | owned : LayoutPath Γ → LayoutWidth Γ → LayoutContents Γ → LayoutResource Γ
 
 noncomputable def LayoutResource.interp (env : Env GF Γ) : LayoutResource Γ → TypeCtxEntry GF
   | .plain entry => entry.interp env
+  | .hasty path ty => .hasty (path.interp env) (ty.interp env).ty.own
   | .owned path allocation contents =>
     let (width, own) := contents.interp env
     .hasty (path.interp env) (ownPtrOwnership (allocation.interp env) width own)
 
 def LayoutResource.subst (σ : Substitution Γ Δ) : LayoutResource Γ → LayoutResource Δ
   | .plain entry => .plain (entry.subst σ)
+  | .hasty path ty => .hasty (path.subst σ) (ty.subst σ)
   | .owned path allocation contents => .owned (path.subst σ) (allocation.subst σ) (contents.subst σ)
 
 abbrev LayoutResources (Γ : List VarSort) := List (LayoutResource Γ)
@@ -104,12 +107,34 @@ abbrev LayoutContinuations (Γ : List VarSort) := List (LayoutContinuation Γ)
 noncomputable def LayoutContinuations.interp (entries : LayoutContinuations Γ) (env : Env GF Γ) : ContCtx GF :=
   entries.map (·.interp env)
 
+/-- Model-internal elaboration into the existing CPS expressions. Only the
+read address needs an operand computed from layout in this fragment. -/
+inductive LayoutCode (Γ : List VarSort) where
+  | plain : Code Γ → LayoutCode Γ
+  | readOne : LayoutPath Γ → LayoutCode Γ
+  | letIn : LayoutCode Γ → LetTail Γ → LayoutCode Γ
+
+def LayoutCode.jump {n : Nat} (target : Val Γ) (args : Vector (Path Γ) n) : LayoutCode Γ :=
+  .plain (.jump target args)
+
+noncomputable def LayoutCode.interp (code : LayoutCode Γ) (env : Env GF Γ) : Expr :=
+  match code with
+  | .plain code => code.interp env
+  | .readOne address => .read .na1 (address.interp env)
+  | .letIn rhs tail => .letIn tail.binder (rhs.interp env) (tail.interp env)
+
+def LayoutCode.subst (code : LayoutCode Γ) (σ : Substitution Γ Δ) : LayoutCode Δ :=
+  match code with
+  | .plain code => .plain (code.subst σ)
+  | .readOne address => .readOne (address.subst σ)
+  | .letIn rhs tail => .letIn (rhs.subst σ) (tail.subst σ)
+
 structure LayoutBodyJudgment (Γ : List VarSort) where
   external : Edges Γ
   localLifetimes : LocalLifetimes Γ
   continuations : LayoutContinuations Γ
   input : LayoutResources Γ
-  code : Code Γ
+  code : LayoutCode Γ
 
 noncomputable def LayoutBodyJudgment.at (body : LayoutBodyJudgment Γ) (env : Env GF Γ) : IProp GF :=
   typedBody (body.external.interp env) (body.localLifetimes.interp env)
@@ -121,5 +146,28 @@ def LayoutBodyJudgment.Valid (body : LayoutBodyJudgment Γ) (GF : BundledGFuncto
 def LayoutBodyJudgment.subst (body : LayoutBodyJudgment Γ) (σ : Substitution Γ Δ) : LayoutBodyJudgment Δ :=
   ⟨body.external.replace σ, body.localLifetimes.replace σ, body.continuations.map (·.subst σ),
     body.input.subst σ, body.code.subst σ⟩
+
+/-- Layout instruction output is scoped under its actual result value. -/
+structure LayoutInstructionJudgment (Γ : List VarSort) where
+  external : Edges Γ
+  localLifetimes : LocalLifetimes Γ
+  input : LayoutResources Γ
+  code : LayoutCode Γ
+  output : LayoutResources (.val :: Γ)
+
+noncomputable def LayoutInstructionJudgment.at (instr : LayoutInstructionJudgment Γ)
+    (env : Env GF Γ) : IProp GF :=
+  typedInstruction (instr.external.interp env) (instr.localLifetimes.interp env)
+    (instr.input.interp env) (instr.code.interp env)
+    (fun result => instr.output.interp (env.extend (s := .val) result))
+
+def LayoutInstructionJudgment.Valid (instr : LayoutInstructionJudgment Γ) (GF : BundledGFunctors)
+    [TypeG GF] : Prop :=
+  ∀ env : Env GF Γ, ⊢ instr.at env
+
+def LayoutInstructionJudgment.subst (instr : LayoutInstructionJudgment Γ) (σ : Substitution Γ Δ) :
+    LayoutInstructionJudgment Δ :=
+  ⟨instr.external.replace σ, instr.localLifetimes.replace σ, instr.input.subst σ,
+    instr.code.subst σ, instr.output.subst (σ.lift .val)⟩
 
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OpenSort

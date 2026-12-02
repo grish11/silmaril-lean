@@ -35,7 +35,7 @@ def SumCaseSite.OwnedArmsValid (site : SumCaseSite Γ) (allocation : LayoutWidth
     (frame : LayoutResources Γ) (GF : BundledGFunctors) [TypeG GF] : Prop :=
   ∀ arm (member : arm ∈ site.arms),
     (LayoutBodyJudgment.mk E L C (ownedSumLayout site.path allocation site.sumType arm.1 ++ frame)
-      (site.armCode arm member)).Valid GF ∨
-    (LayoutBodyJudgment.mk E L C (site.ownedWhole allocation :: frame) (site.armCode arm member)).Valid GF
+      (.plain (site.armCode arm member))).Valid GF ∨
+    (LayoutBodyJudgment.mk E L C (site.ownedWhole allocation :: frame) (.plain (site.armCode arm member))).Valid GF
 
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OpenSort

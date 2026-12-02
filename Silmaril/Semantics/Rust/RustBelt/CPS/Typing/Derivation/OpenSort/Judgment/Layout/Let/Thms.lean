@@ -1,0 +1,41 @@
+module
+
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Layout.Let.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Layout.Thms
+
+import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSortLayoutLet
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Context.Thms
+
+public section
+
+namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OpenSort
+
+open Iris
+
+variable {Γ : List VarSort}
+variable {GF : BundledGFunctors} [TypeG GF]
+
+/-- Open layout F-let at the exact extraction premise of frozen
+[`type_let`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L130-139).
+The frame, lifetime and continuation contexts retain their caller
+interpretations while the instruction output sees the value actually returned. -/
+theorem layout_let_extract (instr : LayoutInstructionJudgment Γ) (tail : LetTail Γ)
+    (C : LayoutContinuations Γ) (input frame : LayoutResources Γ)
+    (checked : instr.Valid GF) (body : (tail.layoutJudgment instr C frame).Valid GF)
+    (extract : ∀ env : Env GF Γ,
+      TypeCtxExtractCtx (instr.external.interp env) (instr.localLifetimes.interp env)
+        (instr.input.interp env) (input.interp env) (frame.interp env)) :
+    (instr.letBody tail C input).Valid GF :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.layout_let_extract instr tail C input frame checked body extract
+
+/-- Layout F-let with exact source extraction and an ordered residual frame. -/
+theorem layout_let (instr : LayoutInstructionJudgment Γ) (tail : LetTail Γ)
+    (C : LayoutContinuations Γ) (input frame : LayoutResources Γ)
+    (checked : instr.Valid GF) (body : (tail.layoutJudgment instr C frame).Valid GF)
+    (extract : input.Perm (instr.input ++ frame)) :
+    (instr.letBody tail C input).Valid GF :=
+  layout_let_extract instr tail C input frame checked body fun env =>
+    tctx_extract_ctx_perm _ _ (by
+      simpa only [LayoutResources.interp, List.map_append] using extract.map (LayoutResource.interp env))
+
+end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OpenSort

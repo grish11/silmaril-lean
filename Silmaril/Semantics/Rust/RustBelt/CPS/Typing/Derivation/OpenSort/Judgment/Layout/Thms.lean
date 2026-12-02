@@ -19,6 +19,10 @@ theorem LayoutWidth.interp_subst (width : LayoutWidth Γ) (σ : Substitution Γ 
     (width.subst σ).interp env = width.interp (σ.environment env) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.layout_width_subst width σ env
 
+theorem LayoutResource.interp_subst (entry : LayoutResource Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
+    (entry.subst σ).interp env = entry.interp (σ.environment env) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.layout_resource_subst entry σ env
+
 theorem LayoutResources.interp_subst (T : LayoutResources Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
     (T.subst σ).interp env = T.interp (σ.environment env) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.layout_resources_subst T σ env
@@ -26,6 +30,10 @@ theorem LayoutResources.interp_subst (T : LayoutResources Γ) (σ : Substitution
 theorem LayoutContinuation.interp_subst (k : LayoutContinuation Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
     (k.subst σ).interp env = k.interp (σ.environment env) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.layout_continuation_subst k σ env
+
+theorem LayoutCode.interp_subst (code : LayoutCode Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
+    (code.subst σ).interp env = code.interp (σ.environment env) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.layout_code_subst code σ env
 
 theorem LayoutBodyJudgment.at_subst (body : LayoutBodyJudgment Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
     (body.subst σ).at env = body.at (σ.environment env) :=
@@ -37,6 +45,19 @@ theorem LayoutBodyJudgment.Valid.subst {body : LayoutBodyJudgment Γ} (valid : b
 
 theorem LayoutBodyJudgment.Valid.instantiate {body : LayoutBodyJudgment Γ} (valid : body.Valid GF)
     (env : Env GF Γ) : ⊢ body.at env :=
+  valid env
+
+theorem LayoutInstructionJudgment.at_subst (instr : LayoutInstructionJudgment Γ) (σ : Substitution Γ Δ)
+    (env : Env GF Δ) :
+    (instr.subst σ).at env = instr.at (σ.environment env) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.layout_instruction_subst instr σ env
+
+theorem LayoutInstructionJudgment.Valid.subst {instr : LayoutInstructionJudgment Γ} (valid : instr.Valid GF)
+    (σ : Substitution Γ Δ) : (instr.subst σ).Valid GF :=
+  fun env => (instr.at_subst σ env).symm ▸ valid (σ.environment env)
+
+theorem LayoutInstructionJudgment.Valid.instantiate {instr : LayoutInstructionJudgment Γ}
+    (valid : instr.Valid GF) (env : Env GF Γ) : ⊢ instr.at env :=
   valid env
 
 /-- F-jump at an existing layout demand, instantiated by the actual
