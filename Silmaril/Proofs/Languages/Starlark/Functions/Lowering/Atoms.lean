@@ -147,10 +147,10 @@ private theorem selectAction (selector : Attribute) (values : List Value) :
     FrameAction (selector.select values) := by
   rcases values with _ | ⟨value, _ | ⟨_, _⟩⟩
   · exact actionThrow _
-  · cases value with
-    | list => exact actionPure _
-    | dict => cases selector <;> exact actionThrow _
-    | _ => exact actionThrow _
+  · rw [Attribute.select]
+    cases selector.bind value
+    · exact actionThrow _
+    · exact actionPure _
   · exact actionThrow _
 
 theorem scalarOpAction (op : ScalarOp) (operands : List Value) : FrameAction (op.apply operands) := by
@@ -165,7 +165,7 @@ theorem scalarOpAction (op : ScalarOp) (operands : List Value) : FrameAction (op
   | exact repeatAction actionList actionAllocate _ _
   | exact repeatAction actionTuple actionAllocateTuple _ _
 
-private theorem editAction (address : Address) (edit : Contents → Except Error Contents) :
+theorem editAction (address : Address) (edit : Contents → Except Error Contents) :
     FrameAction (editCell address edit) := by
   unfold editCell
   have getScope : KeepsScope (getCell address) := by

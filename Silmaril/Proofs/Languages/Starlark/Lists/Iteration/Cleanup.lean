@@ -165,10 +165,10 @@ private theorem keeps_attributeSelect (selector : Attribute) (values : List Valu
     Preserves (selector.select values) := by
   rcases values with _ | ⟨value, _ | ⟨_, _⟩⟩
   · exact keeps_throw _
-  · cases value with
-    | list => exact keeps_pure _
-    | dict => cases selector <;> exact keeps_throw _
-    | _ => exact keeps_throw _
+  · rw [Attribute.select]
+    cases selector.bind value
+    · exact keeps_throw _
+    · exact keeps_pure _
   · exact keeps_throw _
 
 private theorem keeps_scalarOp (op : ScalarOp) (values : List Value) : Preserves (op.apply values) := by

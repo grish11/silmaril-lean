@@ -251,11 +251,46 @@ edit with an empty replacement.
 
 CPython permits these mutations during list iteration and treats plain
 strings as iterable. The common controls compare results, error categories,
-effects and list contents. Lean distinguishes dictionary `.clear` as an
-unsupported attribute. Pinned Go and CPython both support it, as recorded
-by a separate control. Bound list methods retain the existing exclusion of
-language identity and dictionary keys.
+effects and list contents. Bound list methods retain the existing exclusion of language identity
+and dictionary keys. Dictionary receivers use the separate clear rule
+below.
 [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/BoundMethodChecks.lean)
+
+## Bound dictionary get and clear
+
+`get` accepts one or two positional arguments. Call preparation evaluates
+the receiver, key and any supplied default in order. It rejects keywords
+before arity, then reads the live dictionary and validates the key. The
+canonical key-code lookup yields the stored value on a hit, including a
+stored `None`. A miss yields the supplied default or `None`. An unhashable
+key fails even in an empty dictionary. The returned value or default
+retains its references, and the lookup preserves the reached store.
+[Canonical lookup rules](../../Silmaril/Languages/Starlark/Lists/Comparison/Operational/Defs.lean) · [Builtin agreement](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean)
+
+`clear` accepts zero arguments and returns `None`. It checks frozen status
+before active iterators even when the dictionary is already empty. A
+successful call empties the existing receiver cell, so saved receivers and
+their aliases see the same update and can use the dictionary again.
+Publication follows the receiver edge through either bound method.
+`dictClears_iff_clearDict` gives the complete guarded update, and
+`dictGets_iff_getAt` relates each lookup result and its exact state.
+[Guarded edit theorem](../../Silmaril/Languages/Starlark/Lists/Thms.lean) · [UTF-8 entry point](starlark-frontend.md#bound-dictionary-get-and-clear)
+
+The pinned spec says `get` fails on frozen dictionaries and those with
+active iterators. Pinned Go permits both reads, as does the canonical Lean
+profile. Pinned Go can also fail on a deeply nested tuple candidate after
+hashing. The canonical profile uses cached key codes and can return a hit
+for that key. The checked methods use canonical lookup, including its
+existing key constraints. The standalone [Go lookup profile](starlark-lists.md#dictionary-membership-and-lookup-profiles)
+has separate candidate rules. CPython permits the tested clear during
+iteration when the loop breaks before advancing again.
+[Pinned spec on get][spec-dict-get] · [Pinned spec on clear][spec-dict-clear] · [Pinned Go methods][go-dict-methods] · [Pinned Go lookup][go-dict-lookup]
+
+Dictionary `items`, `keys`, `pop`, `popitem`, `setdefault`, `update` and
+`values` remain outside the profile. Discovery, other receiver families,
+attribute stores, bound-method identity and bound-method keys remain
+excluded, including method keys reached through tuples.
+[Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/DictionaryMethodChecks.lean)
 
 ## Dialect and coverage
 
@@ -333,3 +368,8 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [spec-list-clear]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#list%C2%B7clear
 [go-list-edit]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1346-L1370
 [go-list-extend]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L620-L634
+
+[spec-dict-get]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7get
+[spec-dict-clear]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7clear
+[go-dict-methods]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1212-L1235
+[go-dict-lookup]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L177-L203

@@ -27,6 +27,11 @@ theorem extends_iff_extendAt (state : State) (address : Address) (source : Lists
     (out : Outcome Lists.Value) : Extends state address source out ↔ extendAt address source state = out :=
   Proofs.Languages.Starlark.Functions.Builtins.extends_iff_extendAt state address source out
 
+/-- Canonical hits, misses and errors give the exact outcome of a bound get. -/
+theorem dictGets_iff_getAt (state : State) (address : Address) (key fallback : Lists.Value)
+    (out : Outcome Lists.Value) : DictGets state address key fallback out ↔ getAt address key fallback state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.dictGets_iff_getAt state address key fallback out
+
 /-- The built-in rules account for the exact value or error and final store. -/
 theorem invokes_iff_invoke (state : State) (id : Builtin) (args : Actual) (out : Outcome Lists.Value) :
     Invokes state id args out ↔ invoke id args state = out :=
