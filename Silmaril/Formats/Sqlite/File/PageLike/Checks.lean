@@ -256,7 +256,8 @@ example : (parse? source4096).map (·.header.pageSize) = some 4096 := by decide 
 example : (parse? source4096).map (·.pageCount) = some 1 := by decide +kernel
 
 -- Page 1 view has length 4096 (sentinel-only: no data-section byte reduction)
-example : (parse? source4096).bind (·.page? 1) |>.map (·.length) = some 4096 := by
+-- Avoid |> here: its precedence is below = so a |>.f b = c parses as a |> (.f b = c).
+example : ((parse? source4096).bind (·.page? 1)).map (·.length) = some 4096 := by
   decide +kernel
 
 -- -------------------------------------------------------------------------
