@@ -7,6 +7,11 @@ import Silmaril.Logic.Milawa.Level4.CaseSplit.Thms
 import Silmaril.Logic.Milawa.Level4.LimsplitCutoff.Thms
 import Silmaril.Logic.Milawa.Level4.ReplaceLiteral.Thms
 import Silmaril.Logic.Milawa.Level4.SplitExtensions.Thms
+import Silmaril.Logic.Milawa.Level4.IffLiteral.Thms
+import Silmaril.Logic.Milawa.Level4.NegativeTerm.Thms
+import Silmaril.Logic.Milawa.Level4.CCStepLemmas.Thms
+import Silmaril.Logic.Milawa.Level4.EvalLemmas.Thms
+import Silmaril.Logic.Milawa.Level4.ObviousTerm.Thms
 
 public section
 
@@ -19,7 +24,9 @@ theorem step_iff_source (ctx : Context) (method : Level1.Method) (claim : Formul
   case inherited => cases extras <;> simp [step, SourceStep, h, Level3.step_iff_source]
   all_goals
     simp [step, SourceStep, h, AuxSplit.sourceOk_iff, ReplaceLiteral.sourceOk_iff,
-      CaseSplit.sourceOk_iff, LimsplitCutoff.sourceOk_iff, SplitExtensions.sourceOk_iff]
+      CaseSplit.sourceOk_iff, LimsplitCutoff.sourceOk_iff, SplitExtensions.sourceOk_iff,
+      IffLiteral.sourceOk_iff, NegativeTerm.sourceOk_iff, CCStepLemmas.sourceOk_iff,
+      EvalLemmas.sourceOk_iff, ObviousTerm.sourceOk_iff]
 
 theorem step_derives {ctx : Context} {method : Level1.Method} {claim : Formula}
     {premises : List Formula} {extras : Extras} (ready : SourceContext ctx)
@@ -32,6 +39,11 @@ theorem step_derives {ctx : Context} {method : Level1.Method} {claim : Formula}
   · exact LimsplitCutoff.derives accepted.2 children
   · exact CaseSplit.derives ready.caseSplit accepted.2 children
   · exact SplitExtensions.derives ready accepted.2 children
+  · exact IffLiteral.derives ready accepted.2 children
+  · exact NegativeTerm.derives ready accepted.2
+  · exact CCStepLemmas.derives ready accepted.2 children
+  · exact EvalLemmas.derives ready accepted.2 children
+  · exact ObviousTerm.derives ready accepted.2
   · contradiction
   · cases extras
     · exact Level3.step_derives (SourceContext.toLevel3 ready) accepted children

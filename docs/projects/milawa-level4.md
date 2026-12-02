@@ -107,8 +107,8 @@ rules. `sourceOk_iff`, `derives` and `witness` give the local contracts.
 ## Draft recursive checker
 
 `Silmaril.Logic.Milawa.Level4.Draft.Thms` exposes the typed checker for
-14 of the 34 Level 4 arms, including the [cutoff](milawa-level4-limsplit-cutoff.md)
-and the [case-splitting rules](milawa-level4-case-split.md). The 20 unported
+27 of the 34 Level 4 arms, including the [cutoff](milawa-level4-limsplit-cutoff.md)
+and the [case-splitting rules](milawa-level4-case-split.md). The seven unported
 Level 4 tags are listed as `.unported` in `Draft.dispatch` and reject at
 their own dispatch arm. Other methods delegate to
 `Level3.step`, and every immediate child is checked recursively by Level 4.

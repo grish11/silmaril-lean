@@ -29,7 +29,7 @@ private def checks (tag : String) (claim : Formula) (premises : List Formula)
 
 #guard dispatch.length == 34
 #guard (dispatch.map Prod.fst).eraseDups == dispatch.map Prod.fst
-#guard (dispatch.filter (fun entry => decide (entry.2 = .unported))).length == 20
+#guard (dispatch.filter (fun entry => decide (entry.2 = .unported))).length == 7
 #guard (dispatch.filter (fun entry => decide (entry.2 = .unported))).all (fun (tag, _) =>
   !step (context []) (.ofName tag) pa [pa] .none)
 

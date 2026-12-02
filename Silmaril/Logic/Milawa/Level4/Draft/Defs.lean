@@ -5,6 +5,11 @@ public import Silmaril.Logic.Milawa.Level4.Defs
 public import Silmaril.Logic.Milawa.Level4.AuxSplit.Defs
 public import Silmaril.Logic.Milawa.Level4.ReplaceLiteral.Defs
 public import Silmaril.Logic.Milawa.Level4.SplitExtensions.Defs
+public import Silmaril.Logic.Milawa.Level4.IffLiteral.Defs
+public import Silmaril.Logic.Milawa.Level4.NegativeTerm.Defs
+public import Silmaril.Logic.Milawa.Level4.CCStepLemmas.Defs
+public import Silmaril.Logic.Milawa.Level4.EvalLemmas.Defs
+public import Silmaril.Logic.Milawa.Level4.ObviousTerm.Defs
 
 @[expose] public section
 
@@ -13,16 +18,17 @@ namespace Silmaril.Milawa.Level4.Draft
 inductive Route where
   | auxSplit | replaceLiteral | cutoff | caseSplit
   | splitExtension (rule : SplitExtensions.Rule)
+  | iffLiteral | negativeTerm | ccstep | evalLemma | obviousTerm
   | unported | inherited
   deriving DecidableEq
 
 /-- All 34 active source arms in order. The unported arms reject locally
 until their guards and witness theorems are available. -/
 def dispatch : List (String × Route) :=
-  [ ("CLAUSE.SUBSTITUTE-IFF-INTO-LITERAL-BLDR", .unported)
-  , ("CLAUSE.DISJOINED-SUBSTITUTE-IFF-INTO-LITERAL-BLDR", .unported)
-  , ("CLAUSE.STANDARDIZE-NEGATIVE-TERM-BLDR", .unported)
-  , ("CLAUSE.STANDARDIZE-DOUBLE-NEGATIVE-TERM-BLDR", .unported)
+  [ ("CLAUSE.SUBSTITUTE-IFF-INTO-LITERAL-BLDR", .iffLiteral)
+  , ("CLAUSE.DISJOINED-SUBSTITUTE-IFF-INTO-LITERAL-BLDR", .iffLiteral)
+  , ("CLAUSE.STANDARDIZE-NEGATIVE-TERM-BLDR", .negativeTerm)
+  , ("CLAUSE.STANDARDIZE-DOUBLE-NEGATIVE-TERM-BLDR", .negativeTerm)
   , (SplitExtensions.Rule.doubleNegateOne.tag, .splitExtension .doubleNegateOne)
   , (SplitExtensions.Rule.doubleNegateTwo.tag, .splitExtension .doubleNegateTwo)
   , ("CLAUSE.AUX-SPLIT-POSITIVE-BLDR", .auxSplit)
@@ -37,15 +43,15 @@ def dispatch : List (String × Route) :=
   , (CaseSplit.disjoinedName, .caseSplit)
   , ("CLAUSE.AUX-UPDATE-CLAUSE-LEMMA1-BLDR", .replaceLiteral)
   , ("CLAUSE.AUX-UPDATE-CLAUSE-LEMMA2-BLDR", .replaceLiteral)
-  , ("CLAUSE.AUX-UPDATE-CLAUSE-IFF-LEMMA1-BLDR", .unported)
-  , ("CLAUSE.AUX-UPDATE-CLAUSE-IFF-LEMMA2-BLDR", .unported)
-  , ("RW.CCSTEP-LEMMA-1", .unported)
-  , ("RW.CCSTEP-LEMMA-2", .unported)
-  , ("RW.CCSTEP-LEMMA-3", .unported)
-  , ("RW.CCSTEP-LEMMA-4", .unported)
-  , ("CLAUSE.OBVIOUS-TERM-BLDR", .unported)
-  , ("EVAL-LEMMA-1-BLDR", .unported)
-  , ("EVAL-LEMMA-2-BLDR", .unported)
+  , ("CLAUSE.AUX-UPDATE-CLAUSE-IFF-LEMMA1-BLDR", .iffLiteral)
+  , ("CLAUSE.AUX-UPDATE-CLAUSE-IFF-LEMMA2-BLDR", .iffLiteral)
+  , ("RW.CCSTEP-LEMMA-1", .ccstep)
+  , ("RW.CCSTEP-LEMMA-2", .ccstep)
+  , ("RW.CCSTEP-LEMMA-3", .ccstep)
+  , ("RW.CCSTEP-LEMMA-4", .ccstep)
+  , ("CLAUSE.OBVIOUS-TERM-BLDR", .obviousTerm)
+  , ("EVAL-LEMMA-1-BLDR", .evalLemma)
+  , ("EVAL-LEMMA-2-BLDR", .evalLemma)
   , ("RW.COMPILE-CREWRITE-RULE-TRACE-LEMMA1", .unported)
   , ("RW.COMPILE-CREWRITE-RULE-TRACE-LEMMA2", .unported)
   , ("CLAUSE.FACTOR-BLDR-LEMMA-1", .unported)
@@ -72,6 +78,11 @@ def step (ctx : Context) (method : Level1.Method) (claim : Formula)
   | .caseSplit => claim.syntaxOk && CaseSplit.sourceOk tag claim premises extras.isNil
   | .cutoff => claim.syntaxOk && LimsplitCutoff.sourceOk ⟨tag, claim, premises, extras.cutoff⟩
   | .splitExtension rule => claim.syntaxOk && SplitExtensions.sourceOk rule claim premises extras.isNil
+  | .iffLiteral => claim.syntaxOk && IffLiteral.sourceOk tag claim premises extras.isNil
+  | .negativeTerm => claim.syntaxOk && NegativeTerm.sourceOk ctx tag claim premises extras.isNil
+  | .ccstep => claim.syntaxOk && CCStepLemmas.sourceOk tag claim premises extras.isNil
+  | .evalLemma => claim.syntaxOk && EvalLemmas.sourceOk ctx tag claim premises extras.isNil
+  | .obviousTerm => claim.syntaxOk && ObviousTerm.sourceOk ctx tag claim premises extras.isNil
   | .unported => false
   | .inherited => match extras with
     | .inherited lower => Level3.step ctx method claim premises lower
@@ -88,6 +99,11 @@ def SourceStep (ctx : Context) (method : Level1.Method) (claim : Formula)
   | .cutoff => claim.syntaxOk = true ∧ LimsplitCutoff.SourceGuard ⟨tag, claim, premises, extras.cutoff⟩
   | .splitExtension rule =>
     claim.syntaxOk = true ∧ SplitExtensions.SourceGuard rule claim premises extras.isNil
+  | .iffLiteral => claim.syntaxOk = true ∧ IffLiteral.SourceGuard tag claim premises extras.isNil
+  | .negativeTerm => claim.syntaxOk = true ∧ NegativeTerm.SourceGuard ctx tag claim premises extras.isNil
+  | .ccstep => claim.syntaxOk = true ∧ CCStepLemmas.SourceGuard tag claim premises extras.isNil
+  | .evalLemma => claim.syntaxOk = true ∧ EvalLemmas.SourceGuard ctx tag claim premises extras.isNil
+  | .obviousTerm => claim.syntaxOk = true ∧ ObviousTerm.SourceGuard ctx tag claim premises extras.isNil
   | .unported => False
   | .inherited => match extras with
     | .inherited lower => Level3.SourceStep ctx method claim premises lower
