@@ -9,6 +9,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.StringSearch.Operat
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringCase.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringCaseConversion.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringCharacter.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringFormat.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringJoin.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringPartition.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringRemoveAffix.Operational.Defs
@@ -291,7 +292,7 @@ store premises. Collection allocation reuses the shared heap primitives. -/
 inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value → Prop where
   | keyword {id : Builtin} {values : List Lists.Value} {name : String}
       {value : Lists.Value} {rest : List (String × Lists.Value)} :
-      (∀ address, id ≠ .dictUpdate address) →
+      (∀ address, id ≠ .dictUpdate address) → (∀ template, id ≠ .stringFormat template) →
       Invokes state id ⟨values, (name, value) :: rest⟩ (.error (.builtinKeyword id name) state)
   | missing {id : Builtin} : 0 < minArity id →
       Invokes state id ⟨[], []⟩ (.error (arityError id 0) state)
@@ -299,6 +300,7 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       Invokes state id ⟨[value], []⟩ (.error (arityError id 1) state)
   | extra {id : Builtin} {first second : Lists.Value} {rest : List Lists.Value} :
       id ≠ .range → maxArity id < (first :: second :: rest).length →
+      (∀ template, id ≠ .stringFormat template) →
       Invokes state id ⟨first :: second :: rest, []⟩
         (.error (arityError id (first :: second :: rest).length) state)
   | rangeExtra {a b c d : Lists.Value} {rest : List Lists.Value} :
@@ -451,6 +453,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       DictPopItems state address out → Invokes state (.dictPopItem address) ⟨[], []⟩ out
   | dictUpdate {address : Address} {actual : Actual} {out : Outcome Lists.Value} :
       DictUpdates address state actual out → Invokes state (.dictUpdate address) actual out
+  | stringFormat {template : Array UInt8} {actual : Actual} {out : Except Error Lists.Value} :
+      Formats template actual out → Invokes state (.stringFormat template) actual (fromExcept out state)
   | dictClear {address : Address} {out : Outcome Unit} :
       DictClears state address out →
       Invokes state (.dictClear address) ⟨[], []⟩ (Outcome.resume out fun () => pure (.scalar .none))

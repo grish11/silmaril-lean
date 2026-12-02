@@ -742,6 +742,56 @@ and differ on plain string iteration and the tested iterator mutation.
 Sets and host iterables remain outside the checked join profile.
 [Pinned join spec][spec-string-join] · [Pinned Go join][go-string-join] · [Pinned Go argument checks][go-positional-unpack] · [Raw bytes oracle](../../scripts/starlark/unicode/raw-join-oracle.go)
 
+## Bound string format
+
+The written spec covers escaped braces, automatic positional fields,
+decimal positional indices, and keyword fields. Pinned Go also accepts
+`!s`, `!r`, and an empty `:` suffix. Named fields leave positional
+numbering unchanged. Switching between automatic and explicit numbering
+fails at the conflicting field. The checked profile follows pinned
+amd64 Go's signed 64-bit selector scan, including fallback to a keyword on
+a negative intermediate and wrap when all intermediates stay nonnegative.
+[Pinned spec][spec-string-format] · [Pinned Go parser][go-string-format]
+
+The ordinary stock call path evaluates the receiver and all reached argument
+operands, then expands supported `*` and `**` operands. A saved method retains
+the original template bytes. Within the method, a field ends at the first
+closing brace. The first `!` separates the conversion before the parser
+considers `:`. Selection precedes specification validation, which precedes
+conversion validation and rendering. Exact keyword lookup runs in expanded
+argument order, including unusual keys supplied through `**`. On a miss,
+the field diagnostics check attribute syntax, then element syntax, then a
+nested opening brace. Nonempty specifications and conversions other than
+`s` and `r` raise typed faults.
+
+Default substitution and `!s` copy Starlark strings byte for byte, including
+raw fragments. Both conversions admit `None`, Booleans, and integers.
+`!r` additionally admits ASCII strings with the pinned Go double quotes and
+control escapes. A reached excluded value raises a format-value fault.
+Float spelling, Unicode and invalid-byte quoting, and rendering
+collections, ranges, views, functions and builtins remain open. General
+`str`, `repr`, and string `%` are separate gaps.
+[Pinned Go quoting][go-string-quote]
+
+The executable measures the rendering plan after all reached fields pass,
+then compares its byte length to 65,536 before assembling the output. A
+later field error can thus take precedence over an oversized output. The
+complete result uses the text carrier when valid UTF-8 and the raw Starlark
+string carrier otherwise. Dispatch leaves the entire reached store
+unchanged on success and on fault. The independent rules describe field
+selection, rendering and ordered scanning. Their agreement theorem proves
+the exact result or first fault, and the stock call and module theorems
+carry this through argument evaluation, frame restoration and publication.
+[Format rules and proof](../../Silmaril/Languages/Starlark/Functions/Builtins/StringFormat/Thms.lean) · [Call agreement](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [Module agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean)
+
+Pinned Go also renders excluded values and returns over-cap strings. The
+same UTF-8 controls show CPython allowing nonempty format specifications,
+`!a` and element access, choosing different repr quotes, and evaluating a
+starred argument before an earlier explicit keyword in the tested call.
+Raw-fragment controls compare Lean and Go byte observations. Pinned Go's
+`elem_ords`, `codepoints`, and `codepoint_ords` remain unchecked.
+[Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringFormatChecks.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#string-format)
+
 ## Bound string isspace
 
 Ordinary UTF-8 source admits direct and saved `isspace` through stock
@@ -1272,3 +1322,6 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [go-string-character-predicates]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1563-L1680
 [go-string-join]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1853-L1873
 [go-string-splitlines]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2165-L2189
+
+[spec-string-format]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7format
+[go-string-format]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1692-L1843

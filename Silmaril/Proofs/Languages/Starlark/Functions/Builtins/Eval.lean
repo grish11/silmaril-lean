@@ -15,6 +15,7 @@ import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringCase
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringCaseConversion
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringCharacter
+import Silmaril.Languages.Starlark.Functions.Builtins.StringFormat.Thms
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringJoin
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringPartition
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringRemoveAffix
@@ -202,11 +203,12 @@ private theorem clearEdits (state : State) (address : Address) (out : Outcome Un
 theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out : Outcome Value}
     (h : Invokes state id args out) : invoke id args state = out := by
   cases h with
-  | keyword allowed => cases id <;> first | rfl | exact (allowed _ rfl).elim
+  | keyword allowed noFormat => cases id <;> first | rfl | exact (allowed _ rfl).elim | exact (noFormat _ rfl).elim
   | missing h => cases id <;> simp_all [minArity] <;> rfl
   | unaryMissing h => cases id <;> simp_all [minArity] <;> rfl
-  | @extra id first second rest excluded arity =>
+  | @extra id first second rest excluded arity noFormat =>
     cases id with
+    | stringFormat => exact (noFormat _ rfl).elim
     | listIndex | stringAffix | stringSearch | stringReplace =>
       rcases rest with _ | ⟨_, _ | ⟨_, _⟩⟩ <;> simp_all [invoke, maxArity]
       rfl
@@ -263,11 +265,17 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | dictSetDefault ran | dictSetDefaultValue ran => exact (dictSetDefaults_iff_setDefaultAt ..).mp ran
   | dictPopItem ran => exact (dictPopItems_iff_popItemAt ..).mp ran
   | dictUpdate ran => exact (dictUpdates_iff_updateCall ..).mp ran
+  | stringFormat ran => exact formatAt_eq_of_formats state ran
   | dictSnapshot ran => exact (snapshots_iff_snapshotAt ..).mp ran
   | _ => rfl
 
 theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
     Invokes state id args (invoke id args state) := by
+  by_cases format : ∃ template, id = .stringFormat template
+  · obtain ⟨template, rfl⟩ := format
+    exact .stringFormat ((formats_iff_formatQuery ..).mpr rfl)
+  have noFormat (template : Array UInt8) : id ≠ .stringFormat template :=
+    fun equality => format ⟨template, equality⟩
   by_cases update : ∃ address, id = .dictUpdate address
   · obtain ⟨address, rfl⟩ := update
     exact .dictUpdate ((dictUpdates_iff_updateCall ..).mpr rfl)
@@ -276,7 +284,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
   cases keywords with
   | cons entry rest =>
     cases entry
-    cases id <;> first | exact .keyword regular | exact (regular _ rfl).elim
+    cases id <;> first | exact .keyword regular noFormat | exact (regular _ rfl).elim | exact (noFormat _ rfl).elim
   | nil =>
     cases positional with
     | nil =>
@@ -293,6 +301,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         exact .dictClear ((dictClears_iff_clearDict ..).mpr rfl)
       | dictPopItem => exact .dictPopItem ((dictPopItems_iff_popItemAt ..).mpr rfl)
       | dictUpdate => exact (regular _ rfl).elim
+      | stringFormat => exact (noFormat _ rfl).elim
       | dictSnapshot => exact .dictSnapshot ((snapshots_iff_snapshotAt ..).mpr rfl)
       | stringSplit => exact .stringSplitDefault ((stringSplits_iff_stringSplitAt ..).mpr rfl)
       | stringSplitLines => exact .stringSplitLinesDefault ((stringSplitLines_iff_stringSplitLinesAt ..).mpr rfl)
@@ -317,67 +326,68 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
           rcases rest with _ | ⟨_, _ | ⟨_, _⟩⟩
           · exact .listIndexFrom ((listIndexes_iff_indexListAt ..).mpr rfl)
           · exact .listIndexBetween ((listIndexes_iff_indexListAt ..).mpr rfl)
-          · refine .extra ?_ ?_
+          · refine .extra ?_ ?_ noFormat
             · intro h; cases h
             · simp [maxArity]
         | stringAffix =>
           rcases rest with _ | ⟨_, _ | ⟨_, _⟩⟩
           · exact .stringAffixFrom ((stringAffixes_iff_stringAffixAt ..).mpr rfl)
           · exact .stringAffixBetween ((stringAffixes_iff_stringAffixAt ..).mpr rfl)
-          · refine .extra ?_ ?_
+          · refine .extra ?_ ?_ noFormat
             · intro h; cases h
             · simp [maxArity]
         | stringSearch =>
           rcases rest with _ | ⟨_, _ | ⟨_, _⟩⟩
           · exact .stringSearchFrom ((stringSearches_iff_stringSearchAt ..).mpr rfl)
           · exact .stringSearchBetween ((stringSearches_iff_stringSearchAt ..).mpr rfl)
-          · refine .extra ?_ ?_
+          · refine .extra ?_ ?_ noFormat
             · intro h; cases h
             · simp [maxArity]
         | stringReplace =>
           rcases rest with _ | ⟨_, _ | ⟨_, _⟩⟩
           · exact .stringReplace ((stringReplaces_iff_stringReplaceAt ..).mpr rfl)
           · exact .stringReplaceLimited ((stringReplaces_iff_stringReplaceAt ..).mpr rfl)
-          · refine .extra ?_ ?_
+          · refine .extra ?_ ?_ noFormat
             · intro h; cases h
             · simp [maxArity]
         | stringSplit =>
           cases rest with
           | nil => exact .stringSplitLimited ((stringSplits_iff_stringSplitAt ..).mpr rfl)
           | cons =>
-            refine .extra ?_ ?_
+            refine .extra ?_ ?_ noFormat
             · intro h; cases h
             · simp [maxArity]
         | dictGet =>
           cases rest with
           | nil => exact .dictGetDefault ((dictGets_iff_getAt ..).mpr rfl)
           | cons =>
-            refine .extra ?_ ?_
+            refine .extra ?_ ?_ noFormat
             · intro h; cases h
             · simp [maxArity]
         | dictPop =>
           cases rest with
           | nil => exact .dictPopDefault ((dictPops_iff_popAt ..).mpr rfl)
           | cons =>
-            refine .extra ?_ ?_
+            refine .extra ?_ ?_ noFormat
             · intro h; cases h
             · simp [maxArity]
         | dictSetDefault =>
           cases rest with
           | nil => exact .dictSetDefaultValue ((dictSetDefaults_iff_setDefaultAt ..).mpr rfl)
           | cons =>
-            refine .extra ?_ ?_
+            refine .extra ?_ ?_ noFormat
             · intro h; cases h
             · simp [maxArity]
         | listInsert =>
           cases rest with
           | nil => exact .listInsert ((listInserts_iff_insertListAt ..).mpr rfl)
           | cons =>
-            refine .extra ?_ ?_
+            refine .extra ?_ ?_ noFormat
             · intro h; cases h
             · simp [maxArity]
+        | stringFormat => exact (noFormat _ rfl).elim
         | _ =>
-          refine .extra ?_ ?_
+          refine .extra ?_ ?_ noFormat
           · intro h; cases h
           · simp [maxArity]
       | nil =>
@@ -420,6 +430,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | dictPop => exact .dictPop ((dictPops_iff_popAt ..).mpr rfl)
         | dictSetDefault => exact .dictSetDefault ((dictSetDefaults_iff_setDefaultAt ..).mpr rfl)
         | dictUpdate => exact (regular _ rfl).elim
+        | stringFormat => exact (noFormat _ rfl).elim
         | abs =>
           cases value with
           | scalar value =>

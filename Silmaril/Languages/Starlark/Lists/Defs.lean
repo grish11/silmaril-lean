@@ -131,6 +131,7 @@ inductive Builtin where
   | stringPartition (kind : StringPartition) (receiver : String)
   | stringReplace (receiver : String)
   | stringJoin (separator : Array UInt8)
+  | stringFormat (template : Array UInt8)
   | stringIsSpace (receiver : String)
   | stringCharacter (kind : StringCharacterClass) (receiver : String)
   | stringCase (kind : StringCasePredicate) (receiver : String)
@@ -169,6 +170,7 @@ def Builtin.name : Builtin → String
   | .stringPartition kind _ => kind.name
   | .stringReplace _ => "replace"
   | .stringJoin _ => "join"
+  | .stringFormat _ => "format"
   | .stringIsSpace _ => "isspace"
   | .stringCharacter kind _ => kind.name
   | .stringCase kind _ => kind.name
@@ -381,6 +383,18 @@ inductive Error where
   | invalidSplitUTF8
   | stringSplitLinesKeepEndsType (value : Value)
   | stringJoinElementType (value : Value)
+  | formatUnmatchedOpen
+  | formatSingleClose
+  | formatAutomaticAfterManual
+  | formatManualAfterAutomatic
+  | formatIndex (index : Nat)
+  | formatMissingKeyword (name : List UInt8)
+  | formatAttribute (name : List UInt8)
+  | formatElement (name : List UInt8)
+  | formatNested
+  | formatSpec (specification : List UInt8)
+  | formatConversion (conversion : List UInt8)
+  | formatValue (value : Value) (quoted : Bool)
   | stringStripCutsetType (kind : StringStrip) (value : Value)
   | listValueNotFound (method : Builtin) (value : Value)
   | invalidIndexUTF8
@@ -541,7 +555,7 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
   | .builtin (.stringAffix _ _) | .builtin (.stringRemoveAffix _ _)
   | .builtin (.stringSearch _ _) | .builtin (.stringPartition _ _) | .builtin (.stringReplace _)
   | .builtin (.stringSplit _ _) | .builtin (.stringSplitLines _) | .builtin (.stringStrip _ _)
-  | .builtin (.stringJoin _) | .builtin (.stringIsSpace _) | .builtin (.stringCharacter _ _)
+  | .builtin (.stringJoin _) | .builtin (.stringFormat _) | .builtin (.stringIsSpace _) | .builtin (.stringCharacter _ _)
   | .builtin (.stringCase _ _) | .builtin (.stringCaseConversion _ _) | .builtin (.stringElems _) =>
     .error (.unhashableKey value)
   | .builtin id => .ok [.builtin id]
@@ -639,7 +653,7 @@ inductive Attribute where
   | character (kind : StringCharacterClass)
   | stringCase (kind : StringCasePredicate)
   | stringCaseConversion (kind : StringCaseConversion)
-  | find | rfind | rindex | count | replace | splitlines | join | isspace | elems
+  | find | rfind | rindex | count | replace | splitlines | join | format | isspace | elems
   deriving DecidableEq, Repr
 
 def Attribute.bind : Attribute → Value → Option Builtin
@@ -670,6 +684,8 @@ def Attribute.bind : Attribute → Value → Option Builtin
   | .splitlines, .string text => some (.stringSplitLines text)
   | .join, .string text => some (.stringJoin text.toUTF8.data)
   | .join, .rawString text => some (.stringJoin text.bytes)
+  | .format, .string text => some (.stringFormat text.toUTF8.data)
+  | .format, .rawString text => some (.stringFormat text.bytes)
   | .isspace, .string text => some (.stringIsSpace text)
   | .character kind, .string text => some (.stringCharacter kind text)
   | .stringCase kind, .string text => some (.stringCase kind text)
@@ -703,6 +719,7 @@ def Attribute.name : Attribute → String
   | .split kind => kind.name
   | .splitlines => "splitlines"
   | .join => "join"
+  | .format => "format"
   | .isspace => "isspace"
   | .elems => "elems"
   | .character kind => kind.name
@@ -716,7 +733,7 @@ def Attribute.resolve (name : String) : Option Attribute :=
      .snapshot .keys, .snapshot .values, .snapshot .items, .affix .prefix, .affix .suffix,
      .find, .rfind, .rindex, .count, .partition .first, .partition .last,
      .removeAffix .prefix, .removeAffix .suffix, .replace, .split .left, .split .right,
-     .strip .both, .strip .left, .strip .right, .splitlines, .join, .isspace, .elems,
+     .strip .both, .strip .left, .strip .right, .splitlines, .join, .format, .isspace, .elems,
      .character .alpha, .character .digit, .character .alnum,
      .stringCase .lower, .stringCase .upper, .stringCase .title,
      .stringCaseConversion .lower, .stringCaseConversion .upper,

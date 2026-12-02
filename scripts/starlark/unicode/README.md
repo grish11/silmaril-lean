@@ -151,3 +151,21 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
   go run "$starlark_repo/scripts/starlark/unicode/raw-join-oracle.go" "$starlark_unicode_check"
 )
 ```
+
+## String format
+
+The same exported files exercise field selection, conversions, reached
+effects and exact output bytes. The Go driver checks the raw fragments
+and amd64 selector arithmetic. The CPython driver runs the common syntax
+and checks the specified differences without rewriting source.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.StringFormatChecks
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/FormatFixtures.lean "$starlark_unicode_check"
+(
+  cd "$starlark_unicode_check/oracle"
+  go run "$starlark_repo/scripts/starlark/unicode/format-oracle.go" "$starlark_unicode_check"
+)
+python3 scripts/starlark/unicode/format-cpython.py "$starlark_unicode_check"
+```

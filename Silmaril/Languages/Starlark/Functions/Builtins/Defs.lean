@@ -8,6 +8,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.StringSearch.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringCase.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringCaseConversion.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringCharacter.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringFormat.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringJoin.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringPartition.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringRemoveAffix.Defs
@@ -43,7 +44,7 @@ def minArity : Builtin → Nat
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _
   | .stringRemoveAffix _ _ | .stringJoin _ => 1
   | .bool | .list | .tuple | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
-  | .listPop _ | .dictUpdate _ | .stringSplit _ _ | .stringSplitLines _ | .stringStrip _ _
+  | .listPop _ | .dictUpdate _ | .stringFormat _ | .stringSplit _ _ | .stringSplitLines _ | .stringStrip _ _
   | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ => 0
   | .listInsert _ | .stringReplace _ => 2
 
@@ -236,17 +237,20 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .dictPop address, key => popAt address key none
   | .dictSetDefault address, key => setDefaultAt address key (.scalar .none)
   | .dictUpdate address, source => updateAt address (some source) []
+  | .stringFormat template, value => formatAt template ⟨[value], []⟩
   | id@(.listClear _), _ | id@(.dictClear _), _ | id@(.listInsert _), _
   | id@(.dictPopItem _), _ | id@(.dictSnapshot _ _), _ | id@(.stringReplace _), _
   | id@(.stringIsSpace _), _ | id@(.stringCharacter _ _), _
   | id@(.stringCase _ _), _ | id@(.stringCaseConversion _ _), _
   | id@(.stringElems _), _ => throw (arityError id 1)
 
-/-- Apply a built-in callable to expanded arguments. Update accepts
-keywords. The other builtins reject them before checking positional arity. -/
+/-- Apply a built-in callable to expanded arguments. Dictionary update and
+string format handle their complete argument lists. The other builtins reject
+keywords before checking positional arity. -/
 def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
   match id, actual.keywords, actual.positional with
   | .dictUpdate address, _, _ => updateCall address actual
+  | .stringFormat template, _, _ => formatAt template actual
   | _, (name, _) :: _, _ => throw (.builtinKeyword id name)
   | _, [], [value] => unary id value
   | _, [], [] =>
@@ -259,6 +263,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .dictClear address => clearDictAt address
     | .dictPopItem address => popItemAt address
     | .dictUpdate address => updateAt address none []
+    | .stringFormat template => formatAt template ⟨[], []⟩
     | .dictSnapshot kind address => snapshotAt kind address
     | .stringSplit kind receiver => stringSplitAt kind receiver none none
     | .stringSplitLines receiver => stringSplitLinesAt receiver none

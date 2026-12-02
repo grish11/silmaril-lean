@@ -267,7 +267,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
   cases keywords with
   | cons entry rest =>
     cases entry
-    cases id <;> first | exact actionThrow _ | exact updateCallAction _ _
+    cases id <;> first | exact actionThrow _ | exact updateCallAction _ _ | exact actionExcept _
   | nil =>
     cases positional with
     | nil =>
@@ -280,6 +280,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | dictClear => exact actionBind (editAction _ _) fun () => actionPure _
       | dictPopItem => exact popItemAtAction _
       | dictUpdate => exact updateCallAction _ _
+      | stringFormat => exact actionExcept _
       | dictSnapshot => exact snapshotAtAction _ _
       | stringSplit => exact stringSplitAtAction _ _ none none
       | stringSplitLines => exact actionBind (actionExcept _) actionAllocate
@@ -353,6 +354,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | dictPop => exact popAtAction _ _ none
         | dictSetDefault => exact setDefaultAtAction _ _ _
         | dictUpdate => exact updateCallAction _ _
+        | stringFormat => exact actionExcept _
         | listClear | dictClear | dictPopItem | dictSnapshot | listInsert | stringReplace
         | stringIsSpace | stringCharacter | stringCase | stringCaseConversion | stringElems =>
           exact actionThrow _
