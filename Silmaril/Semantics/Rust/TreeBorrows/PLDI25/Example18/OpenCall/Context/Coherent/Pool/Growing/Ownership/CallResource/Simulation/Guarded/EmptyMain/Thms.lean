@@ -23,6 +23,22 @@ theorem installed_closed {value : Int} {name : String} {body : OpenCall.Function
     ∀ x ∈ OpenCall.Context.freeNames body.body, x = body.parameter :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.installed_closed found
 
+/-- Execute the installed writer's allocation and retag body inside an enclosing frame. -/
+theorem body_trace (table : OpenCall.Program) :
+    Source.Steps (Entry.Allocation.Head table) 8 mainBody Sparse.empty (atF publicArg.toExpr) protectedState :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.body_trace table
+
+/-- Dispatch and execute an installed writer whose actual result is the public root. -/
+theorem effect_trace {table : OpenCall.Program} (value : Int) (found : table "f" = some (callee value)) :
+    Source.Steps (OpenCall.Head table) 4 (atF publicArg.toExpr) protectedState
+      publicArg.toExpr (written value) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.effect_trace value found
+
+/-- The original Reserved write selects the checked tree effect. -/
+theorem write_run :
+    ProtectedWrite.write oldTree protectedState.calls ⟨address, writerTag, 1⟩ = some writtenTree :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.write_run
+
 /-- Every reachable running source slot from the installed empty main is reducible. -/
 theorem source_safe : Concurrent.PoolSafe (Entry.Scheduled.Step (program 10)) start :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.source_safe

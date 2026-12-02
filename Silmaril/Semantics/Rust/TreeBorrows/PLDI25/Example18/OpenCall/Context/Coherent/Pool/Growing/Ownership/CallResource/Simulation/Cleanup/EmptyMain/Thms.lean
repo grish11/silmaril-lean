@@ -1,0 +1,65 @@
+module
+
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.Defs
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.Client
+
+public section
+namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain
+
+open Example18
+open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership
+open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation (Names)
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded (Replay)
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain (address writerTag protector start written)
+open Iris Iris.BI
+
+/-- Every reachable running slot of the source is reducible after entering at empty main. -/
+theorem source_safe : Concurrent.PoolSafe (Entry.Scheduled.Step (program 10)) start :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.source_safe
+
+/-- Every reachable running slot of the target is reducible after entering at empty main. -/
+theorem target_safe : Concurrent.PoolSafe (Entry.Scheduled.Step (program 0)) start :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.target_safe
+
+/-- Check the eighteen actual target selections through the public return. -/
+theorem sample_target :
+    Concurrent.PoolSteps (Entry.Scheduled.Step (program 0)) start (List.replicate 18 0) stop :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.sample_target
+
+/-- Match every returning target schedule. The unequal bytes are observed before cleanup. -/
+theorem match_return (GF : BundledGFunctors.{0, 0, 0}) [CallResource.Resource GF]
+    [TagView.Resource GF] [HeapView.Resource GF] {schedule : List Nat} {last : Example18.Pool}
+    {value : Source.Result}
+    (run : Concurrent.PoolSteps (Entry.Scheduled.Step (program 0)) start schedule last)
+    (returned : last.threads[0]? = some (.inr value)) :
+    value = result ∧ last = stop ∧
+      (∃ rest, schedule = List.replicate 14 0 ++ rest ∧
+        Concurrent.PoolSteps (Entry.Scheduled.Step (program 0)) start (List.replicate 14 0) (checkpoint 0) ∧
+        Concurrent.PoolSteps (Entry.Scheduled.Step (program 0)) (checkpoint 0) rest last) ∧
+      Concurrent.PoolSteps (Entry.Scheduled.Step (program 10)) start (List.replicate 14 0) (checkpoint 10) ∧
+      Replay (Entry.Scheduled.Step (program 10)) 0 (checkpoint 10) stop ∧
+      Replay (Entry.Scheduled.Step (program 10)) 0 start stop ∧
+      (checkpoint 0).state.heap address = some (.integer 0) ∧
+      (checkpoint 10).state.heap address = some (.integer 10) ∧
+      CallResource.ProtectedAt (checkpoint 0).state protector writerTag address ∧
+      CallResource.ProtectedAt (checkpoint 10).state protector writerTag address ∧
+      stop.state.heap = Sparse.empty.heap ∧ stop.state.blocks = Sparse.empty.blocks ∧
+      protector ∉ stop.state.calls :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.match_return GF run returned
+
+variable {GF : BundledGFunctors.{0, 0, 0}} [CallResource.Resource GF]
+  [TagView.Resource GF] [HeapView.Resource GF]
+
+local bi (IProp GF)
+
+/-- Consume initialized writer ownership through publication, close, and free on the actual heaps. -/
+theorem restored_cleanup :
+    ⊢ |==> ∃ names : Names,
+      ⌜SuffixStep (written 0) (exit protector) (.inl afterExit) closed ∧
+        protector ∉ closed.calls ∧ closed.heap = (written 0).heap ∧
+        PrefixHead (.free (.place ⟨address, writerTag, 1⟩)) closed (.val [.poison]) freed []⌝ ∗
+      PublicWorld (GF := GF) names Eq ∅ publishedTags freed freed ∗
+      TagView.Fragment names.tags writerTag .publicTag :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.restored_cleanup (GF := GF)
+
+end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain
