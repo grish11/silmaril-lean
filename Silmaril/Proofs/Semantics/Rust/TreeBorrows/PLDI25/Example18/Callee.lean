@@ -130,6 +130,38 @@ theorem call_inv {program : Program} {s s' : Sparse.State} {name : String} {arg 
     | copyBind h => cases h <;> contradiction
     | derefPS => contradiction
 
+theorem call_let_step_iff {program : Program} {s s' : Sparse.State} {name : String}
+    {arg : Source.Result} {binder : Option String} {rest : Source.Expr} {next : Thread} :
+    Activation.Step program s (.letE binder (callExpr name arg) rest) next s' ↔
+      ∃ fn, program name = some fn ∧ next = asThread (.letE binder (fn.apply arg) rest) ∧ s' = s := by
+  constructor
+  · intro step
+    obtain ⟨out, prim, rfl⟩ := prim_iff.mp step
+    rcases (Source.prim_step_let_iff (bounds program) binder _ rest out s s' []).mp prim with
+      ⟨_, impossible, _⟩ | ⟨_, _, inner, rfl⟩
+    · cases impossible
+    · obtain ⟨fn, found, rfl, rfl⟩ := call_inv inner
+      exact ⟨fn, found, rfl, rfl⟩
+  · rintro ⟨fn, found, rfl, rfl⟩
+    exact Or.inl ⟨_, ⟨[.letRhs binder rest], _, _, rfl, rfl, .pure (.callPS found)⟩, rfl⟩
+
+theorem result_let_step_iff {program : Program} {s s' : Sparse.State} {r : Source.Result}
+    {binder : Option String} {rest : Source.Expr} {next : Thread} :
+    Activation.Step program s (.letE binder r.toExpr rest) next s' ↔
+      next = asThread (rest.bindResult binder r) ∧ s' = s := by
+  constructor
+  · intro step
+    obtain ⟨out, prim, rfl⟩ := prim_iff.mp step
+    rcases (Source.prim_step_let_iff (bounds program) binder _ rest out s s' []).mp prim with
+      ⟨res, found, eq, state, _⟩ | ⟨_, impossible, _⟩
+    · rw [result_lookup] at found
+      cases found
+      exact ⟨congrArg asThread eq, state⟩
+    · rw [result_lookup] at impossible
+      cases impossible
+  · rintro ⟨rfl, rfl⟩
+    exact Or.inl ⟨_, ⟨[], _, _, rfl, rfl, .pure (.letPS (result_lookup _))⟩, rfl⟩
+
 private theorem store_inv {program : Program} {s s' : Sparse.State} {p : Sparse.Place} {v : Sparse.Scalar}
     {tree : Sparse.Tree} {e' : Source.Expr}
     (look : s.blocks p.location.1 = some tree)

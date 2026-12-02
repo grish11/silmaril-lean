@@ -1,0 +1,97 @@
+module
+
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.Defs
+
+@[expose] public section
+namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External
+
+open OpenCall (Program Function callExpr)
+open Iris Iris.BI
+
+variable {GF : BundledGFunctors} {Phase : Type}
+
+local bi (IProp GF)
+
+/-- External ownership is indexed by the physical continuation slot. -/
+abbrev ResultRel (GF : BundledGFunctors) := Nat → Source.Result → Source.Result → IProp GF
+
+section Public
+
+variable [TagView.Resource GF]
+
+/-- The public scalar slice of the frozen relation. Public call IDs need a
+separate persistent resource and are supported here only against source poison. -/
+def publicScalar (tags : GName) : Sparse.Scalar → Sparse.Scalar → IProp GF
+  | _, .poison => iprop(True)
+  | .integer x, .integer y => iprop(⌜x = y⌝)
+  | .function f, .function g => iprop(⌜f = g⌝)
+  | .pointer l t, .pointer m u => iprop(⌜l = m ∧ t = u⌝ ∗ TagView.Fragment tags t .publicTag)
+  | _, _ => iprop(False)
+
+def publicValues (tags : GName) : Sparse.Value → Sparse.Value → IProp GF
+  | [], [] => iprop(True)
+  | a :: xs, b :: ys => iprop(publicScalar tags a b ∗ publicValues tags xs ys)
+  | _, _ => iprop(False)
+
+/-- Values are related pointwise. Places carry the public pointer relation
+and equal sizes. This Tree Borrows slice does not use the slot index. -/
+def publicResult (tags : GName) : ResultRel GF
+  | _, .val v, .val w => publicValues tags v w
+  | _, .place p, .place q => iprop(⌜p.size = q.size⌝ ∗
+      publicScalar tags (.pointer p.location p.tag) (.pointer q.location q.tag))
+  | _, _, _ => iprop(False)
+
+end Public
+
+/-- A literal `CallPS` in the RHS of the two caller let frames. -/
+structure Site where
+  name : String
+  binder : Option String
+  targetTail : Source.Expr
+  sourceTail : Source.Expr
+
+def Site.atRhs (site : Site) (slot : Nat) (t s : Example18.Pool)
+    (rhsT rhsS : Source.Expr) : Prop :=
+  t.threads[slot]? = some (.inl (.letE site.binder rhsT site.targetTail)) ∧
+  s.threads[slot]? = some (.inl (.letE site.binder rhsS site.sourceTail))
+
+def replaceCode (p : Position Phase) (t s : Source.Expr) : Position Phase :=
+  p.after p.phase (p.target.replace p.slot (asThread t) p.target.state)
+    (p.source.replace p.slot (asThread s) p.source.state)
+
+def Site.bound (site : Site) (p : Position Phase) (rt rs : Source.Result) : Position Phase :=
+  replaceCode p (site.targetTail.bindResult site.binder rt) (site.sourceTail.bindResult site.binder rs)
+
+/-- Only the selected code changes in a pure dispatch or result binding. -/
+def CodeFrame (world localResources : Assertion GF Phase) : Prop :=
+  ∀ p t s, (world p ∗ localResources p) ⊢
+    world (replaceCode p t s) ∗ localResources (replaceCode p t s)
+
+/-- Return to the same caller slot under the same simulation/postcondition.
+The consumer supplies the actual pair of pools with results in the let RHSs. -/
+def Resume (ext : ResultRel GF) (site : Site) (slot : Nat) (sim : Assertion GF Phase) : IProp GF :=
+  iprop(∀ p : Position Phase, ∀ rt : Source.Result, ∀ rs : Source.Result,
+    ⌜p.slot = slot ∧ site.atRhs slot p.target p.source rt.toExpr rs.toExpr⌝ -∗
+      ext slot rt rs -∗ sim p)
+
+/-- Open-call handoff at iteration entry, before callee lookup. After source
+replay it exposes the actual arguments, the restored input and the linear
+continuation for arbitrary related results. -/
+def Request (sourceStep : Step) (world localResources : Assertion GF Phase)
+    (ext : ResultRel GF) (site : Site) (sim : Assertion GF Phase) (p : Position Phase) : IProp GF :=
+  iprop(∃ phase : Phase, ∃ ready : Example18.Pool, ∃ vt vs : Source.Result,
+    ⌜Replay sourceStep p.slot p.source ready ∧
+      site.atRhs p.slot p.target ready (callExpr site.name vt) (callExpr site.name vs)⌝ ∗
+    Input sourceStep world localResources (p.after phase p.target ready) ∗
+    ext p.slot vt vs ∗ Resume ext site p.slot sim)
+
+/-- Local installed-table contract for functions whose substituted bodies
+are immediate results. Lookup is source-indexed, and applying the bodies
+transfers argument ownership to result ownership. -/
+def Returning (target source : Program) (ext : ResultRel GF) (site : Site) (slot : Nat) : Prop :=
+  ∀ fnS : Function, source site.name = some fnS →
+    ∃ fnT : Function, target site.name = some fnT ∧ ∀ vt vs,
+      ext slot vt vs ⊢ iprop(∃ rt : Source.Result, ∃ rs : Source.Result,
+        ⌜fnT.apply vt = rt.toExpr ∧ fnS.apply vs = rs.toExpr⌝ ∗ ext slot rt rs)
+
+end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External

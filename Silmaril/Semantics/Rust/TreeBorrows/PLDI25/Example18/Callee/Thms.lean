@@ -66,6 +66,20 @@ theorem call_inv {program : Program} {s s' : Sparse.State} {name : String} {arg 
     ∃ fn, program name = some fn ∧ e' = fn.apply arg ∧ s' = s :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.call_inv prim
 
+/-- A literal filled call dispatches the actual installed body, preserving state. -/
+theorem call_let_step_iff {program : Program} {s s' : Sparse.State} {name : String}
+    {arg : Source.Result} {binder : Option String} {rest : Source.Expr} {next : Thread} :
+    Activation.Step program s (.letE binder (callExpr name arg) rest) next s' ↔
+      ∃ fn, program name = some fn ∧ next = asThread (.letE binder (fn.apply arg) rest) ∧ s' = s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.call_let_step_iff
+
+/-- Returning a result to the frozen let frame performs its physical binding. -/
+theorem result_let_step_iff {program : Program} {s s' : Sparse.State} {r : Source.Result}
+    {binder : Option String} {rest : Source.Expr} {next : Thread} :
+    Activation.Step program s (.letE binder r.toExpr rest) next s' ↔
+      next = asThread (rest.bindResult binder r) ∧ s' = s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.result_let_step_iff
+
 /-- Source reducibility at the filled call supplies source table lookup.
 The matching installed target and admitted bodies give target progress. -/
 theorem framed_callee_progress {programT programS : Program} {allowed : Sparse.Place → Prop}

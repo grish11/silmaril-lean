@@ -1430,11 +1430,71 @@ existing no-fork runtime. The unrestricted
 `csim_step_source` composition across an arbitrary
 target-only continuation would require the corresponding
 last-source-step conversion between the least and guarded
-outer layers. Guarded external calls still need the
-argument and result ownership relation, installed-table
-lookup and resumed continuations. Full `state_interp`,
-fresh-child judgments and behavior adequacy for this Iris
-judgment remain open.
+outer layers. Full `state_interp`, fresh-child judgments and
+behavior adequacy for this Iris judgment remain open.
+
+### External-call handoff and closing
+
+Frozen `sim_expr_inner` opens an external call before looking
+up the body. It extracts the target function name, evaluation
+context and actual argument, replays the source to a call to
+the same function, and exposes `ext_rel π` on the arguments with
+the restored interpretation. Its continuation consumes the
+relation on arbitrary results at the original slot and
+postcondition. The outer operator there is a BI greatest
+fixpoint. In `open_to_closed`, physical source safety supplies
+source lookup. The source-indexed `prog_rel` supplies the target
+lookup and an Iris body relation from related arguments to
+related results. The closing proof matches the pure dispatch
+and uses `sim_expr_bind` to run the applied bodies with the
+original evaluation contexts as their continuation.
+
+Lean's `External.Request` is a handoff from the existing
+no-fork judgment's input. For two literal calls in let RHSs,
+`expose_call` derives safety at the actual source replay
+endpoint and carries the restored world and linear slot
+resources there. It records the related actual arguments and
+the original slot's linear `External.Resume` continuation.
+`resume_let` accepts arbitrary related results at physical
+pools with those results in the RHSs. It matches every actual
+target binding with a positive source binding at that slot,
+then resumes the original postcondition under the existing
+guard. The proof uses the same runtime for dispatch and
+binding. Its target-only layer keeps the same rules.
+
+`close_returning` closes this handoff for installed bodies
+whose applications are immediate results. It obtains the
+source entry from reachable pool safety and the target entry
+from the local source-indexed contract. That contract
+transfers the argument relation to the returned values.
+The two physical `CallPS` reductions preserve the states,
+and the matched successor is the actual pair of filled
+result lets. The caller's subsequent binding is a separate
+physical pair of steps. The protected `g` client passes a
+public pointer through the two installed identity bodies
+and the named result binder. Its postcondition observes both
+physical result slots, retains the writer and call fragments,
+and derives the live strong protectors from the call
+authority and the ensuring-access fragment at the return
+pools.
+
+The public Iris result slice includes integers, function
+pointers, public-tag pointers and places of equal size,
+and the directional source-poison case. The frozen public
+call-ID case still needs its persistent public-call resource.
+Closing effectful installed bodies needs the Iris
+`func_rel` transport through the runtime let frame. It must
+thread the argument-indexed world and linear fragments through
+each actual body step, return them with `ext_rel` at the
+actual result pools, and compose with the outer postcondition.
+The existing Prop body and lookup certificates do not provide
+that Iris-level resource transport. The current judgment
+indexes its steps by explicit programs. The authoritative
+installed-program interpretation and its agreement with
+`progs_are`, general evaluation contexts, the open greatest
+fixpoint, and closed behavior adequacy remain open.
+
+[Lean external-call lifting](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/CallResource/Simulation/Guarded/External/Thms.lean)
 
 ## Frozen anchors
 
@@ -1546,3 +1606,12 @@ SHA-256 is
   fix the terminal and per-successor replay quantifiers, the same-slot
   no-fork schedule, source safety transport, and decomposition at the
   last source step.
+
+- `simulation/slsls.v:47–58,62–90,177–178,215–239,718–755`,
+  `simulation/gen_log_rel.v:28–38`,
+  `simulation/closed_sim.v:629–693`,
+  `simulation/language.v:240–246,465–478,769–784,973–980`,
+  `tree_borrows/expr_semantics.v:460–472` and
+  `tree_borrows/logical_state.v:1253–1289,1480–1489`
+  fix the open handoff, the source-indexed installed-body contract,
+  the physical closing proof and the public result interpretation.
