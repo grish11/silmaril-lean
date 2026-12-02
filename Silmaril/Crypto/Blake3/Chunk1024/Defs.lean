@@ -16,6 +16,7 @@ bytes in **stream order**, little-endian:
 |---|---|---|
 | `compress1024` | one `Nat` `v` (byte `i` is `v / 256 ^ i % 256`; the `KBytes` leaf form) | `v >>> 512 t` |
 | `compress1024Packed` | one `Packed8192` (the canonical bounded 8192-bit chunk) | `val >>> 512 t` |
+| `compress1024Split` | one `Packed8192`, split by `Packed8192.toSectors` | as `compress1024Sectors` |
 | `compress1024Div` | one `Nat`, arithmetic form | `v / 2 ^ (512 t) % 2 ^ 512` |
 | `compress1024Sectors`, `compress1024Page` | two `Sector`s, bytes `0 … 511` then `512 … 1023` | from `s0` for `t < 8`, else from `s1` (never joined) |
 | `compress1024Words32` | 32 `O256` arguments (32 bytes each, little-endian) | `pair w_(2t) w_(2t+1)` |
@@ -24,6 +25,11 @@ bytes in **stream order**, little-endian:
 | `compress1024Tree` | `WordTree`, a balanced tree of 32 words | four projections per block |
 | `compress1024Lines16` | sixteen `CacheLine`s (64-byte bounded `Nat`s) | `l_t.val` |
 | `compress1024Lines` | `Vector CacheLine 16` | read front to back |
+
+**One core, thin adapters.** The core is `compress1024` on a `Nat`. The 8192-bit entry points
+(`compress1024Packed`, `compress1024Split`) are adapters on `main`'s canonical `Packed8192` that read
+only `.val` or the canonical `toSectors`. This module defines no 8192-bit type of its own, and
+these adapters follow the canonical concrete fixed-width name if it changes.
 
 * `root = false`: the chunk's **chaining value**, with chunk counter `chunk`, for use as a leaf of
   a larger tree.
