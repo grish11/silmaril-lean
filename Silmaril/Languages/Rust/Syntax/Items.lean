@@ -36,10 +36,20 @@ structure StructField where
   commaSpan : Option Span
   deriving Repr
 
-/-- The two admitted struct forms. Braces are retained even for an empty field list. -/
+/-- An unnamed field shared by structs and enum variants. Its span covers
+its type; decoration and the following comma are separate. -/
+structure TupleField where
+  span : Span
+  ty : Ty
+  commaSpan : Option Span
+  deriving Repr
+
+/-- The admitted nongeneric struct forms. Empty braces, empty parentheses and
+an unadorned semicolon remain distinct. -/
 inductive StructBody where
   | named (openSpan closeSpan : Span) (fields : List (Decorated StructField))
   | unit (semiSpan : Span)
+  | tuple (openSpan closeSpan : Span) (fields : List (Decorated TupleField)) (semiSpan : Span)
   deriving Repr
 
 /-- A struct with neither a generic parameter list nor a `where` clause, from
@@ -62,13 +72,6 @@ structure GenericStructItem where
   openSpan : Span
   closeSpan : Span
   fields : List (Decorated StructField)
-  deriving Repr
-
-/-- An unnamed field. The span covers its type and the following comma is separate. -/
-structure TupleField where
-  span : Span
-  ty : Ty
-  commaSpan : Option Span
   deriving Repr
 
 /-- Parentheses and braces distinguish empty tuple and named variants from a unit variant. -/

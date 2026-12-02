@@ -53,19 +53,24 @@ private def parseNamedField (context : String) (eofByte : Nat) (trees : List Tok
   let declarationSpan : Span := ⟨name.span.startByte, ty.span.endByte⟩
   return (⟨decoration, ⟨declarationSpan, name, colonSpan, ty, comma⟩⟩, rest)
 
+/-- Tuple-field decoration, distinguishing restricted visibility from bare `pub`
+followed by a parenthesized type. Shared by structs and enum variants. -/
+public def parseTupleFieldDecorationPrefix (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (ItemDecoration × List TokenTree) := do
+  let (attrs, rest) ← ItemSequence.parseOuterAttrs eofByte trees
+  match rest with
+  -- A tuple field may start with a parenthesized type after bare `pub`.
+  | .leaf pubSpan (.word "pub") :: afterPub@(.group .paren _ _ children :: _) =>
+    let isRestriction := match children with
+      | .leaf _ (.word "in") :: _ => true
+      | [.leaf _ (.word scope)] => isVisibilityPathRoot scope
+      | _ => false
+    if isRestriction then decorate attrs rest else .ok (⟨attrs, some (.pub pubSpan)⟩, afterPub)
+  | _ => decorate attrs rest
+
 private def parseTupleField (eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (Decorated TupleField × List TokenTree) := do
-  let (attrs, rest) ← ItemSequence.parseOuterAttrs eofByte trees
-  let (decoration, rest) ←
-    match rest with
-    -- A tuple field may start with a parenthesized type after bare `pub`.
-    | .leaf pubSpan (.word "pub") :: afterPub@(.group .paren _ _ children :: _) =>
-      let isRestriction := match children with
-        | .leaf _ (.word "in") :: _ => true
-        | [.leaf _ (.word scope)] => isVisibilityPathRoot scope
-        | _ => false
-      if isRestriction then decorate attrs rest else .ok (⟨attrs, some (.pub pubSpan)⟩, afterPub)
-    | _ => decorate attrs rest
+  let (decoration, rest) ← parseTupleFieldDecorationPrefix eofByte trees
   let (ty, rest) ← parseTyPrefix eofByte rest
   let (comma, rest) ← parseComma eofByte rest "tuple fields"
   return (⟨decoration, ⟨ty.span, ty, comma⟩⟩, rest)
@@ -87,9 +92,31 @@ private def parseGroupList {α : Type}
     (closeSpan : Span) (children : List TokenTree) : Except Diagnostic (List α) :=
   parseGroupEntries closeSpan.startByte parseEntry children.length children []
 
+private def parseTupleStructAfterName (eofByte : Nat) (keywordSpan : Span) (name : Ident)
+    (trees : List TokenTree) : Except Diagnostic (StructItem × List TokenTree) := do
+  let .group .paren openSpan closeSpan children :: rest := trees
+    | throw (expectedItemSyntax eofByte trees "tuple field parentheses")
+  let fields ← parseGroupList parseTupleField closeSpan children
+  let .leaf semiSpan (.punct ';' _) :: suffix := rest
+    | throw (expectedItemSyntax eofByte rest ";")
+  return (⟨⟨keywordSpan.startByte, semiSpan.endByte⟩, keywordSpan, name,
+    .tuple openSpan closeSpan fields semiSpan⟩, suffix)
+
+/-- Parse one nongeneric tuple struct starting at the unraw `struct` keyword.
+Outer item decoration is handled by `parseItemPrefix`, not this entry point. -/
+public def parseTupleStructPrefix (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (StructItem × List TokenTree) := do
+  let .leaf keywordSpan (.word "struct") :: rest := trees
+    | throw (expectedItemSyntax eofByte trees "struct")
+  let (name, rest) ← parseIdentPrefix eofByte rest
+  parseTupleStructAfterName eofByte keywordSpan name rest
+
 private def parseStruct (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTree) :
     Except Diagnostic (Item × List TokenTree) := do
   let (name, rest) ← parseIdentPrefix eofByte trees
+  if let .group .paren .. :: _ := rest then
+    let (item, suffix) ← parseTupleStructAfterName eofByte keywordSpan name rest
+    return (.structItem item, suffix)
   let (generics, rest) ← parseGenericParamsPrefix eofByte rest
   let (whereClause, rest) ← parseWhereClausePrefix eofByte rest
   match rest, generics.isSome || whereClause.isSome with
@@ -104,7 +131,7 @@ private def parseStruct (eofByte : Nat) (keywordSpan : Span) (trees : List Token
   | .leaf semiSpan (.punct ';' _) :: rest, false =>
     return (.structItem ⟨⟨keywordSpan.startByte, semiSpan.endByte⟩, keywordSpan, name, .unit semiSpan⟩, rest)
   | _, hasClauses =>
-    let expected := if hasClauses then "struct field braces" else "struct field braces or ;"
+    let expected := if hasClauses then "struct field braces" else "struct field braces, parentheses or ;"
     throw (expectedItemSyntax eofByte rest expected)
 
 private def parseVariant (eofByte : Nat) (trees : List TokenTree) :

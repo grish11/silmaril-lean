@@ -48,8 +48,9 @@ retain their existing contracts.
   semicolon. A named struct with a written generic parameter list, a `where`
   clause, or both uses `Item.genericStructItem`. It retains both optional
   clauses in their shared ASTs and uses the same field and decoration
-  productions. This applies at file scope and in inline modules. Tuple structs
-  and unit structs with either header clause are outside this fragment.
+  productions. This applies at file scope and in inline modules. Nongeneric
+  [tuple structs](rust-tuple-structs.md) are also admitted there. Tuple or unit
+  structs with either header clause remain outside this fragment.
   [Rust generics contract and probes](rust-generics.md#named-field-struct-integration)
   [Rust Reference, structs](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/structs.md)
 - Enums preserve the name and braces and accept empty variant lists. Each
