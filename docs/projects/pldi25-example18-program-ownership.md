@@ -50,7 +50,7 @@ certified lookup tokens for its fixed tables. A whole-table guarded
 | `tag_interp` | `TagView.Mixed.Interpretation` checks valid tags, both projections, domain agreement, one block per tag, and represented byte control for the admitted kinds. Full control laws for every frozen physical transition remain open. |
 | Source and target `state_wf` | Sparse well-formedness appears in the individual physical lemmas. A single successor-closed world owning both judgments across all admitted steps remains open. |
 | `pub_cid_interp` | Implemented for the checked call-resource slice. The [public-call registry](pldi25-example18-public-call-ownership.md) tracks persistent tokens and the live-empty or dead-issued alternatives. |
-| `tag_tainted_interp` | Absent. The frozen source authority supplies persistent taint tokens and disabled-tag evidence per tag and location. The supported cleanup's literal poison does not implement this invariant. |
+| `tag_tainted_interp` | Implemented for the [source taint slice](pldi25-example18-taint-ownership.md). The registry tracks persistent tokens and physical disabled evidence through literal stores and singleton free. |
 
 The combined `sbor_init` and full `state_interp` remain open. Arbitrary closed
 contexts, unrestricted guarded external continuations, divergence,

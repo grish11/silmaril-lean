@@ -5,6 +5,9 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coh
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Aliases.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Thms
 
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint.Defs
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint.Thms
+
 public section
 namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView.Mixed.Client
 
@@ -313,5 +316,40 @@ theorem allocated_run :
   iframe world writer sourceFull tagTwo tagThree targetFull targetTwo targetThree aliasTwo aliasThree
   ipureintro
   exact ⟨disabled.1, disabled.2, rfl, rfl, rfl, rfl⟩
+
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint
+  renaming Resource → TaintResource, Interp → TaintInterp, Token → TaintToken
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint
+  renaming init → initTaint, store → preserveTaint, register_store → registerTaint, sound → taintSound
+
+omit [TagView.Resource GF] [HeapView.Resource GF] in
+/-- Check a readable public Frozen alias, its physical invalidation by the
+protected activation, and its failed copies before and after a second store. -/
+theorem tainted_alias [TaintResource GF] (frame : IProp GF) :
+    ⊢ frame ==∗ ∃ name : GName, TaintInterp name final ∗ TaintToken name 2 address ∗ frame ∗
+      ⌜(incoming.copy ⟨address, 2, 1⟩).isSome = true ∧
+        sourceActivated.copy ⟨address, 2, 1⟩ = none ∧
+        final.heap address = some (.integer 23) ∧ final.copy ⟨address, 2, 1⟩ = none⌝ := by
+  iintro frame
+  imod (initTaint (GF := GF) incoming) with ⟨%name, emptyRegistry⟩
+  ihave registry : TaintInterp name incoming $$ [emptyRegistry]
+  · iunfold TaintInterp
+    iexists (∅ : Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint.Table)
+    iexact emptyRegistry
+  imod (registerTaint (tag := 2) (tree := tree) (writer := writer) (alias := aliasItem 2)
+    physical_run.1 rfl rfl rfl rfl (by intro h; cases h) (by decide) frame) $$
+      [$registry $frame] with ⟨registry, #token, frame⟩
+  ihave ⟨%firstFails, registry, _⟩ := taintSound $$ [$registry $token]
+  ihave registry := preserveTaint physical_run.2.2 $$ registry
+  ihave ⟨%lastFails, registry, _⟩ := taintSound $$ [$registry $token]
+  imodintro
+  iexists name
+  iframe registry token frame
+  refine pure_intro ⟨?_, firstFails, rfl, lastFails⟩
+  simp [Sparse.State.copy, Sparse.Place.locations, Sparse.Place.offsets, Sparse.Blocks.read,
+    Sparse.Item.read, Sparse.Item.readAt, Sparse.tagPath, incoming, tree, writer, aliasItem,
+    Entry.Allocation.withCell, Entry.Allocation.root, replaceBlock, Sparse.empty, Sparse.Item.effective,
+    Sparse.ItemInfo.path, applyAccessPerm, applyAccessPermInner, afterAccessInit, accessRelation,
+    Relation.isLocal, protectorActive, List.mapM_cons]
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView.Mixed.Client
