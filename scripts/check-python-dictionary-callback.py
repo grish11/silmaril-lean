@@ -62,9 +62,9 @@ private def observed {scope : Source.Scope} (table : Core.Closure.Executor.CodeT
     else none
   | fuel + 1, state => observed table rows fuel (advance table state).2
 
-private def verifyBound (source : Source.Module) (ordinary : Completion)
+private def verifyCells (source : Source.Module) (ordinary : Completion)
     (completion : Except Seeded.ModuleFailure Unit) (invocations : Nat)
-    (objects : List (List Core.Module.Dictionary.Entry)) (bindings : Bindings)
+    (cells : List (Option Value)) (bindings : Bindings)
     (calls : List (String × Result × Option Raised)) (absent : List String := [])
     (supplied : Seeded.SeedPlacement → Namespace := boundSeed) : Bool := Id.run do
   let .ok compiled := compile source | return false
@@ -75,8 +75,7 @@ private def verifyBound (source : Source.Module) (ordinary : Completion)
     let (_, final) := runPrefix compiled.table 512 initial
     let .finished residual outcome := final | return false
     let seeded := Seeded.run space compiled startingHeap
-    let cells := some (.int 37 : Value) :: objects.map (some ∘ Value.dictionaryData)
-    return outcome == ordinary && observed compiled.table rows 512 initial == some invocations &&
+      return outcome == ordinary && observed compiled.table rows 512 initial == some invocations &&
       seeded.completion == completion && heapView residual.heap == cells && heapView seeded.heap == cells &&
       seeded.residual.builtins == space.builtins &&
       bindings.all (fun (name, value) => (residual.globals name).map Seeded.seededValue == some value &&
@@ -84,6 +83,14 @@ private def verifyBound (source : Source.Module) (ordinary : Completion)
       absent.all (fun name => (residual.globals name).isNone &&
         (seeded.residual.lookupGlobal name).isNone) &&
       seeded.calls.map (fun call => (call.callee, call.observation.result, call.observation.caught)) == calls
+
+private def verifyBound (source : Source.Module) (ordinary : Completion)
+    (completion : Except Seeded.ModuleFailure Unit) (invocations : Nat)
+    (objects : List (List Core.Module.Dictionary.Entry)) (bindings : Bindings)
+    (calls : List (String × Result × Option Raised)) (absent : List String := [])
+    (supplied : Seeded.SeedPlacement → Namespace := boundSeed) : Bool :=
+  verifyCells source ordinary completion invocations
+    (some (.int 37 : Value) :: objects.map (some ∘ Value.dictionaryData)) bindings calls absent supplied
 
 private def fixedBound (source : Source.Module) : Bool := Id.run do
   let .ok compiled := compile source | return false

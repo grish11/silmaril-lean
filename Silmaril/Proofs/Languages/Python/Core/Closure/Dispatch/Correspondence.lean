@@ -44,11 +44,11 @@ theorem dispatch_sound (launched : dispatch table callee arguments heap caller s
   | bool value => simp [dispatch] at launched
   | float64 value => simp [dispatch] at launched
   | text value => simp [dispatch] at launched
-  | updateSequence items | exceptionTypeTuple items | tuple items | tupleObject items | dictionary items | dictionaryData items => simp [dispatch] at launched
+  | flatList items | updateSequence items | exceptionTypeTuple items | tuple items | tupleObject items | dictionary items | dictionaryData items => simp [dispatch] at launched
   | linkedInstanceData _ _ | tupleIterator _ | tupleIteratorData _ => simp [dispatch] at launched
   | exceptionClass kind => simp [dispatch] at launched
   | exceptionInstance value | stockObject value | linkedInstance value | linkedClass value | boundMethod value => simp [dispatch] at launched
-  | stockObjectClass | stockTypeClass | assertEqualHelper | assertIsHelper | assertTrueHelper | assertFalseHelper | assertFailHelper | stockHasattr | stockIsinstance | stockStrClass | stockBoolClass | assertInHelper | assertNotInHelper | stockIterator _ | boundIteratorNext _ | boundDictionary _ _ | assertRaisesHelper _ => simp [dispatch] at launched
+  | stockObjectClass | stockTypeClass | assertEqualHelper | assertIsHelper | assertTrueHelper | assertFalseHelper | assertFailHelper | stockHasattr | stockIsinstance | stockStrClass | stockBoolClass | stockListClass | assertInHelper | assertNotInHelper | stockIterator _ | boundIteratorNext _ | boundDictionary _ _ | assertRaisesHelper _ => simp [dispatch] at launched
   | function fn =>
     cases resolved : resolve table fn.code with
     | error error => simp [dispatch, resolved] at launched

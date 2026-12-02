@@ -270,10 +270,11 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .tuple _ | .tupleObject _ | .exceptionTypeTuple _ => some "tuple"
   | .updateSequence sequence => some (match sequence.kind with | .list => "list" | .tuple => "tuple")
   | .dictionary _ => some "dict"
+  | .flatList _ => some "list"
   | .stockHasattr | .stockIsinstance | .stockIterator _ => some "builtin_function_or_method"
   | .tupleIterator _ => some "tuple_iterator"
   | .stockObject _ => some "object"
-  | .stockObjectClass | .stockTypeClass | .stockStrClass | .stockBoolClass | .linkedClass _ | .exceptionClass _ => some "type"
+  | .stockObjectClass | .stockTypeClass | .stockStrClass | .stockBoolClass | .stockListClass | .linkedClass _ | .exceptionClass _ => some "type"
   | .linkedInstance instanceValue => (instanceParts heap instanceValue).toOption.map
       fun (definition, _, _) => definition.name
   | .exceptionInstance exception => some (exceptionTypeName exception.classify)

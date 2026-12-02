@@ -68,6 +68,7 @@ inductive Operand (layout : Layout) where
   | binaryInt (op : IntegerOp) (left right : Operand layout)
   | tuple (items : List (TupleItem layout))
   | argumentTuple (items : List (TupleItem layout))
+  | flatListDisplay (items : List (TupleItem layout))
   | updateSequence (value : Core.Module.Dictionary.UpdateSequence (TupleItem layout))
   | textSlice (receiver : Core.Text) (bounds : Core.SliceBounds)
   | closure (code : CodeRef) (select : Fin code.layout.captures → CaptureSlot layout)
@@ -237,10 +238,10 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       match field.select definition with
       | some names => .ok names
       | none => .error (field.unavailable fn.code definition)
-  | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .exceptionInstance _ | .tuple _ | .tupleObject _
+  | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .exceptionInstance _ | .tuple _ | .tupleObject _
   | .tupleIterator _ | .tupleIteratorData _ => .error .nonFunction
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
-  | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
+  | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
 
 abbrev readFreevars := readMetadata .freevars
 abbrev readCellvars := readMetadata .cellvars
@@ -407,6 +408,39 @@ def prepareBoundDictionaryClear (heap : Heap) (object : Core.Module.Dictionary.O
   else if arity = 0 then .ok ⟨⟨object.address⟩, .dictionaryData [], none⟩
   else .error (.defined (Class.typeError s!"dict.clear() takes no arguments ({arity} given)"))
 
+def allocateFlatList {H : Type} (ops : Preparation H) (heap : H)
+    (contents : List Core.Module.TupleDispatch.Element) : EStateM.Result Failure H Value :=
+  let value := Value.flatList ⟨(ops.project heap).next, contents⟩
+  .ok value (ops.allocate heap value)
+
+def applyFlatList {H : Type} (ops : Preparation H) (heap : H) :
+    Except Failure (List Core.Module.TupleDispatch.Element) → EStateM.Result Failure H Value
+  | .ok contents => allocateFlatList ops heap contents
+  | .error failure => .error failure heap
+
+/-- The stock list profile snapshots the ordered keys of a live exact
+dictionary after call preparation, or allocates an empty list. -/
+def prepareStockList {Input : Type} (project : Input → Option Value) (heap : Heap)
+    (arguments : List Input) : Except Failure (List Core.Module.TupleDispatch.Element) :=
+  match arguments with
+  | [] => .ok []
+  | [input] =>
+    match project input with
+    | some (.dictionary receiver) =>
+      match heap.dictionaryEntries? receiver with
+      | some entries => .ok (entries.map Prod.fst)
+      | none => .error .unsupportedDictionaryOperand
+    | some (value@(.int _)) | some (value@(.bool _)) | some (value@(.none)) =>
+      match Class.valueTypeName heap value with
+      | some name => .error (.defined (Class.typeError s!"'{name}' object is not iterable"))
+      | none => .error .unsupportedPreparedCall
+    | _ => .error .unsupportedPreparedCall
+  | _ => .error (.defined (Class.typeError s!"list expected at most 1 argument, got {arguments.length}"))
+
+def invokeStockList {H Input : Type} (ops : Preparation H) (heap : H)
+    (project : Input → Option Value) (arguments : List Input) : EStateM.Result Failure H Value :=
+  applyFlatList ops heap (prepareStockList project (ops.project heap) arguments)
+
 def clearBoundDictionary {H : Type} (ops : Preparation H) (heap : H)
     (object : Core.Module.Dictionary.Object) (arity : Nat) : EStateM.Result Failure H Value :=
   match prepareBoundDictionaryClear (ops.project heap) object arity with
@@ -549,6 +583,7 @@ def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : Lis
     | some (instanceValue, name) => linkedHasattrWith ops heap instanceValue name
     | none => withHeap heap (invokeStockHasattr (ops.project heap) arguments)
   | .stockIsinstance => withHeap heap (Class.invokeStockIsinstance (ops.project heap) arguments)
+  | .stockList => invokeStockList ops heap some arguments
   | .stockIterator operation => applyIteratorAction ops heap (Iterator.prepare (ops.project heap) operation arguments)
   | .boundIteratorNext receiver =>
     applyIteratorAction ops heap (Iterator.prepareBoundNext (ops.project heap) receiver arguments)
@@ -664,6 +699,8 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     first.compareScalar second
   | .tuple items => readHeap ops (evalTupleIn globals · frame items)
   | .argumentTuple items => readHeap ops (evalArgumentTupleIn globals · frame items)
+  | .flatListDisplay items => fun heap =>
+    applyFlatList ops heap (evalTupleContentsIn globals (ops.project heap) frame items)
   | .updateSequence value => readHeap ops (evalUpdateSequenceIn globals · frame value)
   | .textSlice receiver bounds => fun heap =>
     withHeap heap ((receiver.slice? bounds).elim (.error (.defined .zeroSliceStep)) (fun result => .ok (.text result)))
@@ -1039,6 +1076,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | updateSequence (heap : Heap) (value : Core.Module.Dictionary.UpdateSequence (TupleItem layout)) :
       EvaluatesIn globals frame heap (.updateSequence value)
         (withHeap heap (evalUpdateSequenceIn globals heap frame value))
+  | flatListDisplay (heap : Heap) (items : List (TupleItem layout)) :
+      EvaluatesIn globals frame heap (.flatListDisplay items)
+        (applyFlatList Preparation.ordinary heap (evalTupleContentsIn globals heap frame items))
   | argumentTuple (heap : Heap) (items : List (TupleItem layout)) :
       EvaluatesIn globals frame heap (.argumentTuple items)
         (withHeap heap (evalArgumentTupleIn globals heap frame items))
@@ -1087,6 +1127,8 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
       Rejects table arguments heap (.float64 value) (.call (.defined .notCallable))
   | nonCallableText (value : Core.Text) :
       Rejects table arguments heap (.text value) (.call (.defined .notCallable))
+  | nonCallableFlatList (object : FlatList) :
+      Rejects table arguments heap (.flatList object) (.call (.defined .notCallable))
   | nonCallableUpdateSequence (value : Core.Module.Dictionary.UpdateSequence Core.Module.Dictionary.Atom) :
       Rejects table arguments heap (.updateSequence value) (.call (.defined .notCallable))
   | nonCallableExceptionTuple (classes : List ExceptionClass) :
