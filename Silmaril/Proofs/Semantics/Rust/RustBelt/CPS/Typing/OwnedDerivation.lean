@@ -132,7 +132,7 @@ theorem instruction_closed {scope L required input rhs output}
   | derefCoreOwner _ bound _ | derefCoreUnique _ bound _ _ =>
     simp [Expr.Closed, path_closed bound]
   | memcpy dst src _ _ => simp [Expr.Closed, path_closed dst, path_closed src, value_closed]
-  | sumUnit bound _ _ => simp [Expr.Closed, path_closed bound]
+  | sumUnit bound _ _ | coreSumUnit bound _ _ => simp [Expr.Closed, path_closed bound]
   | sumAssign _ dst src _ _ =>
     simp [Expr.Closed, sumAssignExpr, sumUnitExpr, sumPayloadPath, path_closed dst, path_closed src]
   | sumMemcpy dst src _ _ _ =>
@@ -850,6 +850,7 @@ mutual
     cases ty with
     | layout ty => exact interp_width ty
     | owned | unique | shared => rfl
+    | recursive body guarded => exact body.fixed_width guarded
     | product fields => exact (packed_product_size (CoreType.interpList fields)).trans (core_total_width fields)
     | sum variants => exact congrArg (1 + ·) (core_max_width variants)
 
@@ -881,7 +882,7 @@ theorem core_contents_own (ty : CoreType) : (Contents.ofCore ty).own (GF := GF) 
       Borrow.ownPtrOwnership n ty.interp.size ty.interp.own
     rw [interp_width]
   | unique _ ty => cases ty <;> rfl
-  | layout | shared | product | sum => rfl
+  | layout | shared | product | sum | recursive => rfl
 
 private theorem nested_pointer_own (pointer : NestedPointer) :
     (pointer.interp (GF := GF)).own = pointer.contents.own :=
@@ -902,7 +903,7 @@ theorem core_slot_entry (kind : BorrowKind) (κ : Lft) (ty : CoreType) (p : Expr
   | owned n ty => exact nested_slot_entry kind κ (.ownedType n ty) p
   | unique inner ty => exact nested_slot_entry kind κ (.uniqueType inner ty) p
   | layout ty => cases kind <;> rfl
-  | shared | product | sum => rfl
+  | shared | product | sum | recursive => rfl
 
 mutual
   theorem layout_send (layout : Layout) : Packed.Send (layout.interp (GF := GF)) := by
@@ -1142,6 +1143,7 @@ private theorem instruction_retained_bound {scope L E input rhs output}
   case deref _ bound _ => exact scoped_with_head bound (by simp)
   case memcpy dst src _ _ => exact scoped_with_head dst (scoped_with_head src (by simp))
   case sumUnit dst _ _ => exact scoped_with_head dst (by simp)
+  case coreSumUnit dst _ _ => exact scoped_with_head dst (by simp)
   case sumAssign _ dst _ _ _ => exact scoped_with_head dst (by simp)
   case sumMemcpy dst src _ _ _ => exact scoped_with_head dst (scoped_with_head src (by simp))
   all_goals simp
@@ -1677,13 +1679,33 @@ theorem lifetime_inclusion_interp (E : ExternalCtx) {required : ExternalCtx} {L 
   | externalEdge edge => exact lctx_lft_incl_external E L (available edge)
   | trans _ _ first second => exact lctx_lft_incl_trans E L first second
 
+mutual
+  theorem unfold_body_interp (self : CoreType) (body : RecursiveBody) :
+      (unfoldBody self body).interp (GF := GF) = body.interp self.interp := by
+    cases body with
+    | self | unit | integer | boolean => rfl
+    | owned n body => exact congrArg (Shared.OwnedPointer.packedOwnPtr n) (unfold_body_interp self body)
+    | unique κ body => exact congrArg (Shared.UniqueRef.packedUniqueRef κ) (unfold_body_interp self body)
+    | shared κ body => exact congrArg (sharedRef κ) (unfold_body_interp self body)
+    | product fields => exact congrArg packedProduct (unfold_bodies_interp self fields)
+    | sum variants => exact congrArg packedSum (unfold_bodies_interp self variants)
+
+  private theorem unfold_bodies_interp (self : CoreType) (types : List RecursiveBody) :
+      CoreType.interpList (GF := GF) (unfoldBodies self types) = RecursiveBody.interpList self.interp types := by
+    cases types with
+    | nil => rfl
+    | cons ty types =>
+      simp only [unfoldBodies, CoreType.interpList, RecursiveBody.interpList,
+        unfold_body_interp self ty, unfold_bodies_interp self types]
+end
+
 /-- Interpret structural inclusion without assuming a semantic subtype at any node. -/
 theorem core_subtype_interp (E : ExternalCtx) (L : LocalCtx) {required : ExternalCtx}
     (available : required ⊆ E) {a b : CoreType} (sub : CoreSubtype L required a b) :
     subtype E L (a.interp (GF := GF)) b.interp := by
   refine CoreSubtype.rec (motive_1 := fun a b _ => subtype E L (a.interp (GF := GF)) b.interp)
     (motive_2 := fun sources bs _ => List.Forall₂ (subtype E L) (CoreType.interpList (GF := GF) sources)
-      (CoreType.interpList bs)) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ sub
+      (CoreType.interpList bs)) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ sub
   · intro ty
     exact subtype_refl E L ty.interp
   · intro a b c _ _ first second
@@ -1697,6 +1719,12 @@ theorem core_subtype_interp (E : ExternalCtx) (L : LocalCtx) {required : Externa
   · intro a b source target incl _ _ forward backward
     exact Shared.UniqueRef.uniq_mono E L source target a.interp b.interp
       (lifetime_inclusion_interp E available incl) ⟨forward, backward⟩
+  · intro body guarded
+    rw [unfold_body_interp]
+    exact (body.fixed_unfold_eqtype E L guarded).2
+  · intro body guarded
+    rw [unfold_body_interp]
+    exact (body.fixed_unfold_eqtype E L guarded).1
   · intro sources bs _ fields
     exact product_mono' E L (CoreType.interpList sources) (CoreType.interpList bs) fields
   · intro sources bs _ variants
@@ -1722,6 +1750,13 @@ theorem slot_incl_interp (E : ExternalCtx) (L : LocalCtx) (p : Expr) {required :
   | @typed a b sub =>
     exact subtype_tctx_incl E L p a.interp.own b.interp.own
       (subtype_ownership E L a.interp b.interp (core_subtype_interp E L available sub))
+  | @wholeType a b sub =>
+    let src := Shared.OwnedPointer.packedBox (a.interp (GF := GF))
+    let dst := Shared.OwnedPointer.packedBox (b.interp (GF := GF))
+    have boxed := Shared.OwnedPointer.box_mono E L a.interp b.interp (core_subtype_interp (GF := GF) E L available sub)
+    have convert := subtype_tctx_incl E L p src.own dst.own (subtype_ownership E L src dst boxed)
+    rw [Shared.OwnedPointer.packedBox_own, Shared.OwnedPointer.packedBox_own, core_type_width, core_type_width] at convert
+    simpa only [Slot.entry, Slot.own, core_contents_width, core_contents_own] using convert
   | @borrowedType kind a b source target sub =>
     rw [core_slot_entry, core_slot_entry]
     exact subtype_tctx_incl E L p _ _ (subtype_ownership E L _ _ (core_subtype_interp E L available sub))
@@ -2216,6 +2251,12 @@ theorem write_access_interp (E : ExternalCtx) {required : ExternalCtx} {L : Loca
   | unique κ ty live =>
     exact write_uniq E L κ ty.width ty.interp.own (sized (.initialized ty)) (call_lifetime_interp E available live)
 
+private theorem core_interp_list_map (types : List CoreType) :
+    CoreType.interpList (GF := GF) types = types.map (fun ty => ty.interp) := by
+  induction types with
+  | nil => rfl
+  | cons ty rest ih => exact congrArg (ty.interp :: ·) ih
+
 private theorem borrowed_type_result (env : Environment) (kind : BorrowKind) (κ : Lft) (ty : CoreType) :
     (⟨[], some (kind.coreSlot κ ty)⟩ : InstructionOutput).interp (GF := GF) env =
       fun v => [.hasty v.toExpr (kind.type κ ty).interp.own] :=
@@ -2325,6 +2366,23 @@ theorem instruction_typed {scope L required input rhs output}
     rw [funext output]
     exact type_sum_unit_instr E L tag (interpVariants variants) dstIn.own dstOut.own (env.close dst)
       (interp_variant lookup) access
+  | @coreSumUnit dst dstIn dstOut variants tag _ lookup write =>
+    rw [close_sum_unit, hasty_interp_cons env dst dstIn [] (by cases write <;> rfl)]
+    let types := CoreType.interpList (GF := GF) variants
+    have access := write_access_interp (GF := GF) E available write
+    have width := core_type_width (GF := GF) (.sum variants)
+    change ⊢ typedWrite E L dstIn.own (CoreType.sum variants).width (packedSum types).own dstOut.own at access
+    rw [← width] at access
+    have result (v : Value) : (⟨[(dst, dstOut)], none⟩ : InstructionOutput).interp (GF := GF) env v =
+        [.hasty (env.close dst) dstOut.own] := by
+      simp only [InstructionOutput.interp, Option.toList_none, List.map_nil, List.append_nil]
+      exact hasty_interp_cons env dst dstOut [] (write_output_hasty write)
+    have selected : types[tag]? = some packedUnit := by
+      change (CoreType.interpList (GF := GF) variants)[tag]? = some packedUnit
+      rw [core_interp_list_map, List.getElem?_map, lookup]
+      rfl
+    rw [funext result]
+    exact type_sum_unit_instr E L tag types dstIn.own dstOut.own (env.close dst) selected access
   | @sumAssign dst src dstIn dstOut slot payload variants tag value _ _ lookup write =>
     rw [close_sum_assign, hasty_interp_cons env dst dstIn _ (by cases write <;> rfl),
       hasty_interp_cons env src slot [] value.hasty, boxable_own value]
