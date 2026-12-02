@@ -1258,6 +1258,77 @@ state relation. This store rule covers the existing strong
 ensuring-access activation slice. Guarded `ext_rel` resumption
 and its adequacy connection remain open.
 
+### Protected store step and continuation
+
+The frozen `sim_lift_base_step_both` opens `state_interp`
+under the selected source lookup in a filled expression and
+source-pool safety. It first proves target reducibility. For
+every actual target step it then returns an actual source base
+step, the interpretation with the updated source slot and
+appended children, and the recursive simulation at the same
+index and postcondition. The protected write returns poison on
+both sides, produces an empty spawn list, and passes to that
+continuation the Active tag fragment, both updated byte views,
+and the full call fragment. The interpretation contains both
+program resources and the full `bor_interp`.
+
+The frozen open-call arm has a distinct continuation. It
+supplies `ext_rel π` for the call arguments, and after paired
+lookup and dispatch it accepts arbitrary results with
+`ext_rel π` and resumes the filled continuations in the
+greatest recursive relation. In Tree Borrows `ext_rel π`
+specializes to the persistent `rrel` on values and places,
+including public tag or public call-ID ownership where
+required. The call-closing proof composes this continuation
+with the installed program relation. The closed paired step
+arm recurs through the greatest fixpoint after source progress,
+whereas a target-only step recurs through the least fixpoint.
+
+`CallResource.Simulation.World` combines the checked call
+authority, mixed views and the existing pure `StateRel`.
+The latter's path-indexed call payload and private heaplet
+predicates are projections of the same tables. The exact
+nested call lookup yields membership in the projected payload.
+Actual writes preserve the layout used for that projection.
+The resulting Active private witness comes from the updated
+tag kind and target view, while the other private witnesses
+retain their entries. `match_write` closes this combined
+world after an actual source write and a derived target write.
+It returns the updated writer fragments, the unchanged full
+call fragment, and the arbitrary Iris frame.
+
+`selected_write` takes actual reachable source pool safety
+and the two selected literal redexes. It gives target
+reducibility and a linear handler for every actual target
+selection at that slot. Inverting the target write pins its
+unique physical successor. The handler constructs the source
+selection and derives the poison continuation lookups at the
+same index, lookup preservation for the other slots, and
+unchanged pool lengths. The restored world and fragments are
+available at those exact successors. The checked consumer
+`write_then_resume` supplies a physical target selection to
+this handler and takes the actual anonymous let on both sides,
+obtaining each tail at the same index with the restored world.
+[Lean rule](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/CallResource/Simulation/Thms.lean)
+[Checked consumer](../../Silmaril/Proofs/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/CallResource/Simulation/Client.lean)
+
+The supported redex is a literal one-byte integer store under
+an anonymous let in the no-fork activation runtime. The Iris
+world uses strong ensuring access, mixed-view separation and
+the existing pure scalar relation and equal-call-set clause.
+The output is an Iris update with a physical step handler.
+The missing bridge is an Iris-valued simulation whose
+unfolding takes the full interpretation at the source lookup,
+accepts all target primitive successors, and consumes the
+restored world and linear continuation resources to establish
+the greatest-recursive judgment for the new expressions at
+the same slot and postcondition. Lean's successor-closed
+`Coherent.Simulation` and pool adequacy operate on pure
+relations and do not expose such a resource-taking unfolding.
+The full interpretation, external result relation and
+program closure would then be needed to connect that judgment
+to empty-main adequacy.
+
 ## Frozen anchors
 
 Paths are relative to `coq_artifact/simuliris/theories/`. The archive
@@ -1348,3 +1419,9 @@ SHA-256 is
   and `tree_borrows/trees_equal/trees_equal_preserved_by_access.v:169–192,420–429`
   fix the disabled-ancestor and protected-cousin witnesses and the use of
   the same ancestor and matching initialization after access.
+- `simulation/lifting.v:273–290`, `simulation/closed_sim.v:35–54,629–693`,
+  `simulation/slsls.v:62–90,177–178,232–235`,
+  `tree_borrows/logical_state.v:799–828,1253–1289,1480–1489`
+  and `tree_borrows/step_laws/steps_unique.v:375–395,583–599`
+  fix the two-step lifting interface, the protected poison continuation,
+  call result ownership and the open-to-closed simulation argument.
