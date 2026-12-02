@@ -53,6 +53,61 @@ private theorem resume_typed {callee : MemoryTarget} {types : List NumType} {lab
   simpa only [Typed, Prefix.stackTypes, List.map_append,
     List.reverse_append, arguments, typed, kept] using resume
 
+theorem loop_typed {callee : MemoryTarget} {types : List NumType} {labels : List MemoryLabel}
+    {stack : List Value} {type : LoopType} {body rest : List Graph.Memory32.Op}
+    (typed : Typed callee types (targetTypes callee labels) stack (type.op body :: rest)) :
+    ∃ saved params, stack = saved ++ params ∧ params.map Value.type = type.signature.params ∧
+      LoopReady callee types labels saved type body rest := by
+  cases type with
+  | unindexed result =>
+    have regions := Graph.Memory32.Function.loop_typed typed
+    have resolved : (LoopType.unindexed result).Resolved callee := by cases result <;> rfl
+    exact ⟨stack, [], (List.append_nil _).symm, rfl, resolved, regions⟩
+  | indexed index signature =>
+    unfold Typed at typed
+    simp only [LoopType.op, Graph.Memory32.Function.checkRegion, Graph.Memory32.Function.checkRegionOp,
+      Bool.and_eq_true_iff, decide_eq_true_eq] at typed
+    obtain ⟨⟨⟨resolved, suffix⟩, bodyTyped⟩, tailTyped⟩ := typed
+    obtain ⟨saved, params, rfl, argsTyped⟩ := Graph.SuffixTyped.split suffix
+    exact ⟨saved, params, rfl, argsTyped, resolved, bodyTyped, resume_typed argsTyped tailTyped⟩
+
+private theorem loop_reentry_typed {callee : MemoryTarget} {types : List NumType} {labels : List MemoryLabel}
+    {saved params : List Value} {type : LoopType} {body rest : List Graph.Memory32.Op}
+    (argsTyped : params.map Value.type = type.signature.params)
+    (ready : LoopReady callee types labels saved type body rest) :
+    Typed callee types (targetTypes callee labels) (saved ++ params) (type.op body :: rest) := by
+  obtain ⟨resolved, bodyTyped, resume⟩ := ready
+  have valuesTyped (ts : List NumType) : (ts.map Value.zero).map Value.type = ts := by
+    simp [List.map_map, Function.comp_def, Value.zero]
+  have tail (results : List NumType) (same : results = type.signature.results) :
+      callee.fn.checkRegion (results.reverse ++ Prefix.stackTypes saved) types rest
+        (targetTypes callee labels) = true := by
+    have typed := resume (results.map Value.zero) ((valuesTyped _).trans same)
+    simpa only [Typed, Prefix.stackTypes, List.map_append, List.reverse_append, valuesTyped] using typed
+  cases type with
+  | unindexed result =>
+    simp only [LoopType.signature] at argsTyped
+    have nil : params = [] := List.map_eq_nil_iff.mp argsTyped
+    subst params
+    exact Bool.and_eq_true_iff.mpr ⟨bodyTyped, by simpa only [List.append_nil] using tail result.toList rfl⟩
+  | indexed index signature =>
+    have count : signature.params.reverse.length = signature.params.length := List.length_reverse
+    have takes : (signature.params.reverse ++ Prefix.stackTypes saved).take signature.params.length =
+        signature.params.reverse := by rw [← count, List.take_left]
+    have drops : (signature.params.reverse ++ Prefix.stackTypes saved).drop signature.params.length =
+        Prefix.stackTypes saved := by rw [← count, List.drop_left]
+    change callee.fn.declaration.module.types[index.toNat]? = some signature at resolved
+    simp only [Typed, LoopType.op, Prefix.stackTypes, List.map_append, List.reverse_append, argsTyped]
+    change (decide (callee.fn.declaration.module.types[index.toNat]? = some signature ∧
+        (signature.params.reverse ++ Prefix.stackTypes saved).take signature.params.length = signature.params.reverse) &&
+      callee.fn.checkRegion signature.params.reverse signature.results body
+        (signature.params :: targetTypes callee labels) &&
+      callee.fn.checkRegion (signature.results.reverse ++ (signature.params.reverse ++ Prefix.stackTypes saved).drop
+        signature.params.length) types rest (targetTypes callee labels)) = true
+    change callee.fn.checkRegion signature.params.reverse signature.results body
+      (signature.params :: targetTypes callee labels) = true at bodyTyped
+    simp only [resolved, takes, drops, true_and, decide_true, Bool.true_and, bodyTyped, tail signature.results rfl]
+
 theorem call_typed {callee : MemoryTarget} {types : List NumType} {labels : List (List NumType)} {stack : List Value} {target : CallTarget}
     {ops : List Graph.Memory32.Op} (typed : Typed callee types labels stack (.ranked (.call target) :: ops)) :
     ∃ saved operands, stack = saved ++ operands ∧ operands.map Value.type = target.declaration.params ∧
@@ -129,7 +184,7 @@ private theorem tail_fromCode {callee : MemoryTarget} {op : Graph.Memory32.Op} {
 inductive LabelSuccessor {H : Type} (args : List Value) : Phase H → Prop where
   | active {phase} (inside : InLabel args phase) : LabelSuccessor args phase
   | exit (out : Result) : LabelSuccessor args (.exit args out)
-  | restart : LabelSuccessor args (.restart args)
+  | restart (payload : List Value) : LabelSuccessor args (.restart args payload)
   | lowered (stack : List Value) (depth : LabelIdx) (result : List NumType) :
       LabelSuccessor args (.lowered args stack depth result)
 
@@ -142,7 +197,7 @@ theorem inLabel_next {H : Type} {base : Store H} {mem : Memory32 base} {host : H
     unfold afterBrIf
     split <;> exact .active entered
   case branchLower => cases entered; exact .lowered ..
-  case loopRestart => cases entered; exact .restart
+  case loopRestart => cases entered; exact .restart _
   case branchDone => cases entered; exact .exit _
   case labelDone => cases entered; exact .exit _
   case labelTrap => cases entered; exact .exit _
@@ -309,34 +364,43 @@ theorem ready_step_at {H : Type} {base : Store H} {mem : Memory32 base} {scope :
       | trap => exact argsTyped
     | lowered operands depth declared =>
       exact ⟨argsTyped, branch_prepend saved advanced.2⟩
-    | restart =>
-      exact (advanced.2 rfl).elim
-  | @loopEnter scope callee bytes args saved type body rest =>
-    have regions := Graph.Memory32.Function.loop_typed ready.2.2.1
-    have supported : MemoryTarget.supportedCodeAt mem.extent.growthEnabled (false :: exitLabels labels) body = true :=
-      List.all_eq_true.mp ready.2.1 (.loop type body) (List.mem_cons_self ..)
-    have inBody : FromCode callee body :=
-      fun _ member => ready.2.2.2 (by simp [MemoryTarget.sourceOps, MemoryTarget.descendants, member])
-    exact ⟨ready.1, rfl, ⟨ready.1, supportedCode_eq_all _ _ _ ▸ supported, regions.1, inBody⟩, ready.2⟩
-  | loopRestart => exact ⟨ready.1, by intro eq; cases eq⟩
+    | restart => exact advanced.2.elim
+  | @loopEnter scope callee bytes args saved params type body rest typed =>
+    obtain ⟨kept, used, split, usedTyped, regions⟩ := loop_typed ready.2.2.1
+    have count : params.length = used.length := by
+      simpa using congrArg List.length (typed.trans usedTyped.symm)
+    obtain ⟨rfl, rfl⟩ := List.append_inj' split count
+    have supported := List.all_eq_true.mp ready.2.1 (type.op body) (List.mem_cons_self ..)
+    have inBody : FromCode callee body := by
+      cases type <;>
+        exact fun _ member => ready.2.2.2 (by simp [LoopType.op, MemoryTarget.sourceOps, MemoryTarget.descendants, member])
+    have bodySupported : MemoryTarget.supportedCodeAt mem.extent.growthEnabled (false :: exitLabels labels) body = true := by
+      cases type with
+      | unindexed => exact supported
+      | indexed => exact (Bool.and_eq_true_iff.mp supported).2
+    have bodyTyped : Typed callee type.signature.results
+        (type.signature.params :: targetTypes callee labels) params body := by
+      simpa only [Typed, Prefix.stackTypes, typed] using regions.2.1
+    exact ⟨ready.1, rfl, ⟨ready.1, supportedCode_eq_all _ _ _ ▸ bodySupported, bodyTyped, inBody⟩,
+      ready.2.1, regions, ready.2.2.2⟩
+  | loopRestart typed => exact ⟨ready.1, typed⟩
   | @loopStep scope callee bytes written args saved type body phase next rest entered move ih =>
-    obtain ⟨argsTyped, _, active, supported, typed, inCode⟩ := ready
+    obtain ⟨argsTyped, _, active, supported, regions, inCode⟩ := ready
     have advanced := ih registered rfl active
     cases inLabel_next entered move with
     | active inside =>
       cases next <;> first
-        | exact ⟨argsTyped, inside, advanced, supported, typed, inCode⟩
+        | exact ⟨argsTyped, inside, advanced, supported, regions, inCode⟩
         | change False at inside
           exact inside.elim
     | exit out =>
       cases out with
       | values vs =>
-        exact ⟨argsTyped, tail_supported supported, (Graph.Memory32.Function.loop_typed typed).2 vs advanced.2,
-          tail_fromCode inCode⟩
+        exact ⟨argsTyped, tail_supported supported, regions.2.2 vs advanced.2, tail_fromCode inCode⟩
       | trap => exact argsTyped
     | lowered operands depth declared =>
       exact ⟨argsTyped, branch_prepend saved advanced.2⟩
-    | restart => exact ⟨argsTyped, supported, typed, inCode⟩
+    | restart payload => exact ⟨argsTyped, supported, loop_reentry_typed advanced.2 regions, inCode⟩
   | @child scope callee child bytes written args saved phase next rest move ih =>
     obtain ⟨argsTyped, found, allocated, _, childReady, supported, inCode, resume⟩ := ready
     have after := ih found rfl childReady

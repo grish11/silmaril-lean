@@ -52,10 +52,11 @@ operands for the next step. The target label
 then delivers the typed payload. An explicit label resumes above its
 saved operands. The function label leaves the payload inside the frame
 until a separate frame exit restores the caller's saved operands and
-continuation. A parameterless loop opens a native label with arity zero.
-Its depth-zero branch discards the active operands and yields the source
-loop above the saved prefix. Reopening the label is a separate step.
-Normal fallthrough instead delivers the declared result. A child's frame
+continuation. A checked loop opens a label with its declared input arity.
+An indexed loop resolves the signature in the live frame's module. Its
+depth-zero branch delivers the parameter suffix above the saved prefix
+and leaves the source loop for a separate entry step. Normal fallthrough
+delivers the declared result. A child's frame
 exit can also expose a trap for cleanup. -/
 theorem step_iff (linked : site.MemoryLinked mem host .recursive)
     (registered : site.memoryLookup callee.address = some callee.fn) (allocated : callee.Allocated base)

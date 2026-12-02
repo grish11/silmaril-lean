@@ -287,7 +287,7 @@ example : Steps host launch ⟨mem.store written, caller, values [i32 42]⟩ :=
   observeOnce ((delivered loweredToFunction).step .frameDone) rfl rfl (.inl ⟨rfl, rfl, rfl⟩)
 
 private def runningLoop (phase : MemoryCallee.Phase Nat) : MemoryCallee.Phase Nat :=
-  .loop (args 0 0) scratch loopType loopBody phase []
+  .loop (args 0 0) scratch (.unindexed loopType) loopBody phase []
 
 -- Each iteration consumes the live guard loaded before clearing its bytes.
 -- The bottom zero is only used as an address on fallthrough.
@@ -321,7 +321,7 @@ private theorem loopSource :
   exact fallthrough.step (.store (saved := scratch) (MemoryWrite.fact_at (.write 0 word loopSeed (by decide))))
 
 private theorem loopPending : CalleePath afterFallthrough (runningLoop (.branch (args 0 0) [i32 0] ⟨0⟩ [] [.load 5])) := by
-  have opened : CalleePath loopSeed (runningLoop (.body (args 0 0) [] loopBody)) := loopSource.step .loopEnter
+  have opened : CalleePath loopSeed (runningLoop (.body (args 0 0) [] loopBody)) := loopSource.step (.loopEnter (saved := scratch) (params := []) (type := .unindexed loopType) (body := loopBody) (rest := []) rfl)
   have tested := atLoopTest opened
     (MemoryQuery.fact_at (.load 0 0x03020100 (by decide)))
     (MemoryWrite.fact_at (.write 0 0 afterFallthrough (by decide)))
@@ -335,7 +335,7 @@ private def nativeLoop : Wasm.Lime1.Instr :=
 example : Steps host launch ⟨mem.store loopSeed, caller, program.functionCode 7
     (values keep ++ MemoryWrite.limeActivationCode 2 (decl.frame (args 0 0)) [] []
       (values scratch ++ [.label 0 [nativeLoop] (MemoryCallee.code loopBody)]) ++ Continuation.code observeTail)⟩ :=
-  (call_run_iff (arg := 7) programChecked programContract).mpr ⟨_, loopSource.step .loopEnter, rfl, rfl⟩
+  (call_run_iff (arg := 7) programChecked programContract).mpr ⟨_, loopSource.step (.loopEnter (saved := scratch) (params := []) (type := .unindexed loopType) (body := loopBody) (rest := []) rfl), rfl, rfl⟩
 
 -- The pending branch sits in an arity-zero label even though the loop returns i32.
 example : Steps host launch ⟨mem.store afterFallthrough, caller, program.functionCode 7
@@ -345,7 +345,7 @@ example : Steps host launch ⟨mem.store afterFallthrough, caller, program.funct
   (call_run_iff (arg := 7) programChecked programContract).mpr ⟨_, loopPending, rfl, rfl⟩
 
 private theorem loopRestarted : CalleePath afterFallthrough (.body (args 0 0) scratch [.loop loopType loopBody]) :=
-  loopPending.step (.loopStep rfl .loopRestart)
+  loopPending.step (.loopStep rfl (.loopRestart (scratch := [i32 0]) (payload := []) rfl))
 
 -- Restart leaves a source loop. Reopening its label takes another native step.
 example : Steps host launch ⟨mem.store afterFallthrough, caller, program.functionCode 7
@@ -354,7 +354,7 @@ example : Steps host launch ⟨mem.store afterFallthrough, caller, program.funct
   (call_run_iff (arg := 7) programChecked programContract).mpr ⟨_, loopRestarted, rfl, rfl⟩
 
 example : Steps host launch ⟨mem.store afterFallthrough, caller, values [i32 43]⟩ := by
-  have opened : CalleePath afterFallthrough (runningLoop (.body (args 0 0) [] loopBody)) := loopRestarted.step .loopEnter
+  have opened : CalleePath afterFallthrough (runningLoop (.body (args 0 0) [] loopBody)) := loopRestarted.step (.loopEnter (saved := scratch) (params := []) (type := .unindexed loopType) (body := loopBody) (rest := []) rfl)
   have tested := atLoopTest opened
     (MemoryQuery.fact_at (.load 0 0 (by decide)))
     (MemoryWrite.fact_at (.write 0 0 afterFallthrough (by decide)))
