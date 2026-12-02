@@ -5,6 +5,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSearch.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringCase.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringCaseConversion.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringCharacter.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringJoin.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringPartition.Defs
@@ -41,13 +42,13 @@ def minArity : Builtin → Nat
   | .stringRemoveAffix _ _ | .stringJoin _ => 1
   | .bool | .list | .tuple | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .listPop _ | .dictUpdate _ | .stringSplit _ _ | .stringSplitLines _ | .stringStrip _ _
-  | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ => 0
+  | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ => 0
   | .listInsert _ | .stringReplace _ => 2
 
 def maxArity : Builtin → Nat
   | .range | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringReplace _ => 3
   | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
-  | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ => 0
+  | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ => 0
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .stringSplit _ _ => 2
   | _ => 1
 
@@ -233,7 +234,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | id@(.listClear _), _ | id@(.dictClear _), _ | id@(.listInsert _), _
   | id@(.dictPopItem _), _ | id@(.dictSnapshot _ _), _ | id@(.stringReplace _), _
   | id@(.stringIsSpace _), _ | id@(.stringCharacter _ _), _
-  | id@(.stringCase _ _), _ => throw (arityError id 1)
+  | id@(.stringCase _ _), _ | id@(.stringCaseConversion _ _), _ => throw (arityError id 1)
 
 /-- Apply a built-in callable to expanded arguments. Update accepts
 keywords. The other builtins reject them before checking positional arity. -/
@@ -259,6 +260,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .stringIsSpace receiver => pure (boolValue (stringIsSpace receiver))
     | .stringCharacter kind receiver => pure (boolValue (stringHasCharacterClass kind receiver))
     | .stringCase kind receiver => pure (boolValue (stringCasePredicate kind receiver))
+    | .stringCaseConversion kind receiver => stringCaseConversionAt kind receiver
     | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
     | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .listRemove _ | .listIndex _
     | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _ | .stringRemoveAffix _ _ | .stringReplace _

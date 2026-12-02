@@ -678,6 +678,11 @@ The checked caller retains reached argument effects on keyword, arity
 and earlier operand failures.
 [Case rules, proof and reference differences](starlark-builtins.md#bound-string-islower-isupper-and-istitle)
 
+### Bound string lower, upper, capitalize and title
+
+Direct and saved case conversion methods use the checked UTF-8 caller and return immutable strings within the byte ceiling. Title follows the first-scalar and emitted-scalar policies of pinned Go.
+[Conversion rules and mapping controls](starlark-builtins.md#bound-string-lower-upper-capitalize-and-title)
+
 ### Bound dictionary get and clear
 
 Ordinary postfix expressions admit `.get` and `.clear` on dictionary

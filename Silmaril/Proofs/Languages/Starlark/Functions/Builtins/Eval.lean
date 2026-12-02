@@ -12,6 +12,7 @@ import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListSearch
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringAffix
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringCase
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringCaseConversion
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringCharacter
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringJoin
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringPartition
@@ -244,6 +245,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | stringIsSpace ran => exact (stringSpaceTests_iff_stringIsSpace ..).mp ran
   | stringCharacter ran => exact (stringCharacterTests_iff_stringHasCharacterClass ..).mp ran
   | stringCase ran => exact (stringCaseTests_iff_stringCasePredicate ..).mp ran
+  | stringCaseConversion ran => exact (stringCaseConversions_iff_stringCaseConversionAt ..).mp ran
   | stringSplitLinesDefault ran | stringSplitLinesKeepEnds ran =>
     exact (stringSplitLines_iff_stringSplitLinesAt ..).mp ran
   | stringStripDefault ran | stringStripCutset ran => exact (stringStrips_iff_stringStripAt ..).mp ran
@@ -291,6 +293,8 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | stringIsSpace => exact .stringIsSpace ((stringSpaceTests_iff_stringIsSpace ..).mpr rfl)
       | stringCharacter => exact .stringCharacter ((stringCharacterTests_iff_stringHasCharacterClass ..).mpr rfl)
       | stringCase => exact .stringCase ((stringCaseTests_iff_stringCasePredicate ..).mpr rfl)
+      | stringCaseConversion =>
+        exact .stringCaseConversion ((stringCaseConversions_iff_stringCaseConversionAt ..).mpr rfl)
       | _ => exact .missing (by simp [minArity])
     | cons value tail =>
       cases tail with
@@ -401,7 +405,8 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | stringStrip => exact .stringStripCutset ((stringStrips_iff_stringStripAt ..).mpr rfl)
         | stringRemoveAffix =>
           exact .stringRemoveAffix ((stringAffixRemovals_iff_stringRemoveAffixAt ..).mpr rfl)
-        | listClear | dictClear | dictPopItem | dictSnapshot | stringIsSpace | stringCharacter | stringCase =>
+        | listClear | dictClear | dictPopItem | dictSnapshot | stringIsSpace | stringCharacter
+        | stringCase | stringCaseConversion =>
           exact .unaryExtra rfl
         | dictGet => exact .dictGet ((dictGets_iff_getAt ..).mpr rfl)
         | dictPop => exact .dictPop ((dictPops_iff_popAt ..).mpr rfl)

@@ -45,6 +45,8 @@ import Silmaril.Languages.Starlark.Frontend.Module.StringAffixChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.StringAffixChecks
 import Silmaril.Languages.Starlark.Frontend.Module.StringSearchChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.StringSearchChecks
+import Silmaril.Languages.Starlark.Frontend.Module.StringCaseConversionChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.StringCaseConversionChecks
 import Silmaril.Languages.Starlark.Frontend.Module.StringCaseChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.StringCaseChecks
 import Silmaril.Languages.Starlark.Frontend.Module.StringCharacterChecks
@@ -108,7 +110,8 @@ open Silmaril.Languages.Starlark.Frontend.Module
     stringRemoveAffixControls removeAffixRawByteControl
     stringReplaceControls replaceSizeControl stringSplitControls splitSizeControl splitCapacityControl
     stringJoinControls joinSizeControl joinReleaseControl joinOuterGuardControl
-    stringIsSpaceControls isSpaceInputLabel isSpaceInputs stringCharacterControls stringCaseControls
+    stringIsSpaceControls isSpaceInputLabel isSpaceInputs stringCharacterControls stringCaseControls stringCaseConversionControls
+    caseConversionSizeControls caseConversionShrinkControl caseConversionInputLabel caseConversionInputs
     stringStripControls splitLinesLabel splitLinesInputs splitLinesOverLimit splitLinesControls splitLinesSizeControl
     appendProducerLabel appendProducer appendFrozenConsumer appendIdentitySource appendKeySource
     DictMethodControl FrozenDictControl dictionaryMethodControls frozenDictControls
@@ -628,6 +631,9 @@ public def main (args : List String) : IO Unit := do
   let spaces := stringIsSpaceControls.toArray.map (stringInputsFixture isSpaceInputLabel isSpaceInputs)
   let characterClasses := stringCharacterControls.toArray.map methodFixture
   let casePredicates := stringCaseControls.toArray.map methodFixture
+  let caseConversions := stringCaseConversionControls.toArray.map methodFixture ++
+    (caseConversionSizeControls.toArray.map fun control => methodFixture { control with expected := .ok 7 }) ++
+    #[stringInputsFixture caseConversionInputLabel caseConversionInputs caseConversionShrinkControl]
   let dictionaries := dictionaryMethodControls.toArray.map dictMethodFixture ++
     frozenDictControls.toArray.map frozenDictFixture ++ #[deepDictGetFixture]
   let snapshots := snapshotControls.toArray.map dictMethodFixture ++
@@ -652,7 +658,7 @@ public def main (args : List String) : IO Unit := do
   let updates := dictUpdateControls.toArray.map dictUpdateFixture ++ frozenDictUpdateControls.toArray.map frozenDictFixture
   IO.FS.writeFile output
     (Json.arr (entries ++ modules ++ loaders ++ moduleSyntax ++ methods ++ listSearches ++ stringMethods ++ partitions ++
-      affixRemovals ++ replacements ++ splits ++ strips ++ lineSplits ++ joins ++ spaces ++ characterClasses ++ casePredicates ++ dictionaries ++ snapshots ++ mutations ++
+      affixRemovals ++ replacements ++ splits ++ strips ++ lineSplits ++ joins ++ spaces ++ characterClasses ++ casePredicates ++ caseConversions ++ dictionaries ++ snapshots ++ mutations ++
       popItems ++ updates ++
       (headerControls ++ collectorHeaderControls ++ defaultCallHeaderControls ++ kwargsHeaderControls).toArray.map headerFixture ++
       #[branchSpans, listSpans, tupleSpans, headerSpans, requiredOnlySpans, collectorSpans, defaultSpans,
