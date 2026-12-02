@@ -109,6 +109,14 @@ theorem discard_selected {program : Program} {pool : Example18.Pool} {i : Nat}
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.discard_selected
     lookup
 
+/-- Invert an actual selection at a ready anonymous let in the growing runtime. -/
+theorem discard_inv {program : Program} {pool out : Example18.Pool} {i : Nat}
+    {result : Source.Result} {tail : Source.Expr} {spawned : List Source.Expr}
+    (lookup : pool.threads[i]? = some (.inl (seq result.toExpr tail)))
+    (actual : Fork.Step program pool i spawned out) :
+    spawned = [] ∧ out = pool.replace i (asThread tail) pool.state :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.discard_inv lookup actual
+
 /-- Match every actual selected step on the growing physical pools. An unmatched selection
 strictly decreases its original slot rank and cannot spawn. A birth preserves all old
 ranks. -/
