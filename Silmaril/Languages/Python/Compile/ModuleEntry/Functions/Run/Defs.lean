@@ -40,6 +40,7 @@ inductive Argument where
   | scalar (operand : Core.Module.Functions.Operand)
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
+  | dictionaryMembership (negated : Bool) (key receiver : Core.Module.Functions.Operand)
   | call (name : String) (arguments : List Core.Module.Functions.Operand)
   | attribute (read : Attribute)
   | attributeCall (read : Attribute) (arguments : List Core.Module.Functions.Operand)
@@ -122,6 +123,12 @@ def callValue? {scope : Scope} : CallValue scope → Option Core.Module.Function
 def callArgument? {scope : Scope} : CallArgument scope → Option Argument
   | .dictionaryGet test => some (.dictionaryGet test)
   | .dictionaryDisplay entries => some (.dictionaryDisplay entries)
+  | .dictionaryMembership negated key receiver => do
+    let first ← match key with
+      | .scalar .none_ => some (.literal .none)
+      | _ => callValue? key
+    let second ← callValue? receiver
+    return .dictionaryMembership negated first second
   | .value (.scalar .none_) => some (.scalar (.literal .none))
   | .value operand => (callValue? operand).map .scalar
   | .call name _ operands => (operands.mapM callValue?).map (.call name)
@@ -320,7 +327,7 @@ def tupleBinding (session : Session) : Option Core.Module.TupleDispatch.TypeBind
     | .int _ | .bool _ | .float64 _ | .text _ | .tuple _ | .tupleObject _
     | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObject _ => .nonCallable
     | .linkedInstance _ | .tupleIterator _ | .tupleIteratorData _ => .nonCallable
-    | .exceptionClass _ | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .outsideProfile
+    | .exceptionClass _ | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .outsideProfile
 
 def tupleLookup (session : Session) : TupleChain.Lookup :=
   ⟨fun _ => tupleBinding session, fun name => (session.globals name).map TupleChain.Compared.ofClosure⟩
@@ -380,6 +387,8 @@ def Argument.emit {layout : Layout} (destination : Fin layout.locals) (next : Bo
   | .scalar operand => .store (.local destination) operand.lower next
   | .dictionaryGet test => .store (.local destination) (.dictionaryGet test) next
   | .dictionaryDisplay entries => .storeDictionary destination entries next
+  | .dictionaryMembership negated key receiver =>
+    .store (.local destination) (.dictionaryMembership negated key.lower receiver.lower) next
   | .call name arguments => .call (.local destination) (.readGlobal name)
       (arguments.map Core.Module.Functions.Operand.lower) next
   | .attribute read => .store (.local destination) read.lower next
@@ -520,7 +529,7 @@ def TryPhase.active? {scope : Scope} : TryPhase scope → Option Completion
 def raiseValue : Value → ExceptionalTry.RaiseValue
   | .exceptionClass kind => .stockClass kind
   | .exceptionInstance value => .exceptionInstance value
-  | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .otherCallable
+  | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .otherCallable
   | _ => .nonCallable
 
 def raiseText? : Value → Option Core.Text

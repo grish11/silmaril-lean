@@ -53,6 +53,7 @@ inductive Helper where
   | assertFalse
   | assertFail
   | assertIn
+  | assertNotIn
   | assertIs
   | assertIsNot
   | assertRaises (onReturn : AssertionArgument)

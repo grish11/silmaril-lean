@@ -206,11 +206,11 @@ private theorem clearBoundDictionary_project (heap : HeapTable) (object : Core.M
 
 private theorem invokeBoundDictionary_project (heap : HeapTable) (method : Core.Module.Dictionary.Method)
     (object : Core.Module.Dictionary.Object) (arguments : List Value) :
-    Try.mapReached HeapTable.project (invokeBoundDictionary preparation heap Value.tupleElement? method object arguments) =
-      invokeBoundDictionary Preparation.ordinary heap.project Value.tupleElement? method object arguments := by
+    Try.mapReached HeapTable.project (invokeBoundDictionary preparation heap some method object arguments) =
+      invokeBoundDictionary Preparation.ordinary heap.project some method object arguments := by
   cases method with
   | clear => exact clearBoundDictionary_project heap object _
-  | get | getItem => exact withHeap_project heap _
+  | get | getItem | contains => exact withHeap_project heap _
 
 private theorem settleDictionaryExpectation_project (expected : ExceptionClass) (onReturn : Option String)
     (result : EStateM.Result Failure HeapTable Value) :
@@ -342,7 +342,8 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     | ok inputs reached =>
       obtain ⟨saved, values⟩ := inputs
       exact invokePrepared_project reached saved values
-  | binaryInt op left right ihLeft ihRight =>
+  | binaryInt op left right ihLeft ihRight
+  | dictionaryMembership op left right ihLeft ihRight =>
     simp only [Operand.prepareIn, Operand.evalWith, bind, EStateM.bind] at ihLeft ihRight ⊢
     rw [← ihLeft]
     cases left.evalWith preparation globals frame heap with
@@ -516,6 +517,7 @@ private theorem invokeNative_project (rows : CodeRows) (heap : HeapTable) (calle
   | stockIsinstance => exact immediateCall_project heap caller stack arguments .stockIsinstance
   | stockStr => exact immediateCall_project heap caller stack arguments .stockStr
   | assertIn => exact immediateCall_project heap caller stack arguments .assertIn
+  | assertNotIn => exact immediateCall_project heap caller stack arguments .assertNotIn
   | stockIterator operation => exact immediateCall_project heap caller stack arguments (.stockIterator operation)
   | boundIteratorNext receiver => exact immediateCall_project heap caller stack arguments (.boundIteratorNext receiver)
   | assertIs => exact immediateCall_project heap caller stack arguments .assertIs

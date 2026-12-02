@@ -53,12 +53,14 @@ inductive Method where
   | clear
   | get
   | getItem
+  | contains
   deriving DecidableEq, Repr
 
 def method? (field : String) : Option Method :=
   if field == clearAttribute then some .clear
   else if field == "get" then some .get
   else if field == getItemAttribute then some .getItem
+  else if field == "__contains__" then some .contains
   else none
 
 structure Clear where

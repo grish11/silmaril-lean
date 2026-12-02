@@ -366,6 +366,23 @@ The fixed ordinary and empty-seeded profiles stop at missing
 Run the differential with
 `python3.13 -I scripts/check-python-dictionary-reads.py --upstream /path/to/pinned/rigorous`.
 
+Checked positional arguments admit a single `in` or `not in` comparison
+with a flat key operand and a name introduced by a checked dictionary
+display or alias. The key is prepared before the receiver and both are
+reached before membership checks the live dictionary. The same lookup serves the bound stock `__contains__`
+and the explicitly supplied pinned `___assertIn` and `___assertNotIn`.
+It compares keys using the same equivalence as indexed reads and writes.
+An exact dictionary used as a key raises the stock unhashable TypeError.
+A failed membership assertion carries the probe key and live receiver.
+Other key types and user-defined membership remain outside this profile.
+
+The unchanged `dict-contains.py` completes with the pinned membership
+and truth helpers in both supplemental placements. All four fixed runs
+stop at missing `___assertNotIn` on line 2. The nearby `dict-bool.py`
+still stops at its first positional `not {}` expression.
+Run the differential with
+`python3.13 -I scripts/check-python-dictionary-membership.py --upstream /path/to/pinned/rigorous`.
+
 The function-aware checker can omit an `if` whose closed guard selects an
 empty arm or an arm of `pass` statements. The otherwise unsupported arm
 must contain only passes or syntactically checked raises. Its exception
