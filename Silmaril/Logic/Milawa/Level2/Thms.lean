@@ -34,6 +34,22 @@ def refinement : level.Refines Level1.level :=
 theorem level_contract : level.Contract :=
   refinement.contract Level1.level_contract
 
+/-- Lower one accepted step using checked child appeals, in the original order. -/
+theorem reduceStep_spec {ctx : Context} {method : Level1.Method} {claim : Formula}
+    {children : List Level1.Appeal} {extras : Level1.Extras}
+    (accepted : step ctx method claim (children.map Level1.Appeal.claim) extras = true)
+    (checked : Level1.Appeal.checkForest ctx children = true) :
+    ∃ witness, reduceStep ctx method claim children extras = some witness ∧
+      Level1.level.Accepts ctx witness claim :=
+  Proofs.reduce_step accepted checked
+
+/-- A Level 2 step can be used with children already derived in the same context. -/
+theorem step_derives {ctx : Context} {method : Level1.Method} {claim : Formula}
+    {premises : List Formula} {extras : Level1.Extras}
+    (accepted : step ctx method claim premises extras = true)
+    (derived : ∀ f ∈ premises, Level1.Derives ctx f) : Level1.Derives ctx claim :=
+  Proofs.step_derives accepted derived
+
 /-- A checked Level 2 conclusion holds in every compatible model of the supplied context. -/
 theorem check_sound {ctx : Context} {appeal : Level1.Appeal} {claim : Formula}
     {interpret : Interpretation} (accepted : level.Accepts ctx appeal claim)
