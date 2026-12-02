@@ -228,6 +228,35 @@ theorem elaboratesPlacedSetIndex (block : BlockContext) (receiver subscript rhs 
   simp [elaborateCommand, compileBody, resolveSetIndexCompExpr, rhsResolved, targetResolved, keyResolved,
     bind, StateT.bind, Except.bind, pure, StateT.pure, Except.pure]
 
+open Functions in
+/-- Placed indexed augmentation elaborates the operands in target-first order
+and uses the same checked body for module commands and function statements. -/
+theorem elaboratesPlacedAugmentIndex (block : BlockContext) (op : AugmentedOp)
+    (receiver subscript rhs : CompExpr) (initial afterReceiver afterSubscript final : Program)
+    (target key value : Comprehensions.Expression) (targetReads keyReads rhsReads : List Binding)
+    (targetResolved : elaborateAssignmentRhs block.reads receiver initial = .ok ((target, targetReads), afterReceiver))
+    (keyResolved : elaborateAssignmentRhs block.reads subscript afterReceiver = .ok ((key, keyReads), afterSubscript))
+    (rhsResolved : elaborateAssignmentRhs block.reads rhs afterSubscript = .ok ((value, rhsReads), final)) :
+    elaborateCommand block (.augmentIndexCompExpr op receiver subscript rhs) initial =
+        .ok (.exec (.augmentIndexCompExpr op target key value), final) ∧
+      compileBody block (.augmentIndexCompExpr op receiver subscript rhs) initial =
+        .ok (⟨Comprehensions.augmentIndexCode op target key value Comprehensions.directStages,
+          targetReads ++ keyReads ++ rhsReads⟩, final) := by
+  simp only [elaborateAssignmentRhs] at targetResolved keyResolved rhsResolved
+  simp [elaborateCommand, compileBody, resolveAugmentIndexCompExpr, targetResolved, keyResolved, rhsResolved,
+    bind, StateT.bind, Except.bind, pure, StateT.pure, Except.pure]
+
+open Functions in
+/-- Placed local augmentation records the old binding read before the RHS reads. -/
+theorem elaboratesPlacedAugmentName (block : BlockContext) (op : AugmentedOp) (name : String)
+    (rhs : CompExpr) (initial final : Program) (value : Comprehensions.Expression) (reads : List Binding)
+    (resolved : elaborateAssignmentRhs block.reads rhs initial = .ok ((value, reads), final)) :
+    compileBody block (.augmentNameCompExpr op name rhs) initial =
+      .ok (⟨Comprehensions.augmentNameCode op (fileSlot name) value Comprehensions.directStages,
+        fileSlot name :: reads⟩, final) := by
+  simp only [elaborateAssignmentRhs] at resolved
+  simp [compileBody, resolved, bind, StateT.bind, Except.bind, pure, StateT.pure, Except.pure]
+
 open Functions Lowering.Resolve in
 /-- Resolve the three operands with the ordinary module read environment. -/
 theorem elaborateCommand_setIndex (block : BlockContext) (receiver subscript rhs : Lowering.Resolve.SourceExpr)

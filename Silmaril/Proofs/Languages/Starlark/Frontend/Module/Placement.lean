@@ -31,8 +31,22 @@ theorem lowerIndexedAssignment_ordinary {Assignment : Type}
     lowerIndexedAssignment plain placed receiver subscript value =
       .ok (plain target.expression key.expression rhs.expression,
         target.applications ++ key.applications ++ rhs.applications) := by
-  simp [lowerIndexedAssignment, lowerPlacement_of_lowerOperand _ _ rhsLowered,
+  simp [lowerIndexedAssignment, finishIndexedAssignment, lowerPlacement_of_lowerOperand _ _ rhsLowered,
     lowerPlacement_of_lowerOperand _ _ targetLowered, lowerPlacement_of_lowerOperand _ _ keyLowered,
+    bind, Except.bind, pure, Except.pure]
+
+theorem lowerIndexedAugmentation_ordinary {Assignment : Type}
+    (plain : Functions.Lowering.Resolve.SourceExpr → Functions.Lowering.Resolve.SourceExpr →
+      Functions.Lowering.Resolve.SourceExpr → Assignment)
+    (placed : Modules.Resolve.CompExpr → Modules.Resolve.CompExpr → Modules.Resolve.CompExpr → Assignment)
+    (receiver subscript value : CallOperand) (target key rhs : LoweredOperand)
+    (targetLowered : lowerOperand receiver = .ok target) (keyLowered : lowerOperand subscript = .ok key)
+    (rhsLowered : lowerOperand value = .ok rhs) :
+    lowerIndexedAugmentation plain placed receiver subscript value =
+      .ok (plain target.expression key.expression rhs.expression,
+        target.applications ++ key.applications ++ rhs.applications) := by
+  simp [lowerIndexedAugmentation, finishIndexedAssignment, lowerPlacement_of_lowerOperand _ _ targetLowered,
+    lowerPlacement_of_lowerOperand _ _ keyLowered, lowerPlacement_of_lowerOperand _ _ rhsLowered,
     bind, Except.bind, pure, Except.pure]
 
 end Silmaril.Proofs.Languages.Starlark.Frontend.Module

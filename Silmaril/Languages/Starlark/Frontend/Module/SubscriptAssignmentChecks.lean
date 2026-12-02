@@ -1040,6 +1040,71 @@ public def frozenImmutableAugmentControls : List StoreControl := [
       "note(1,alias)[note(2,0)]+=note(3,([8],))\nout=7",
     .guarded true, .sequenceContents "[([7],)]", [1,2,3], false⟩]
 
+private def comprehensionAugment (receiver subscript op rhs : String) : String :=
+  comprehensionOperand receiver ++ "[" ++ comprehensionOperand subscript ++ "]" ++ op ++
+    comprehensionOperand rhs
+
+private def placedTupleWrite :=
+  boxedSetup "[(value,)]" ++
+    "def count():\n  value[0]=9\n  return note(3,2)\n" ++
+    "def store():\n  for item in target:\n    " ++
+    comprehensionAugment "note(1,alias)" "note(2,0)" "*=" "count()" ++
+    "\n    break\n  return len(alias[0])\nout=store()"
+
+public def comprehensionAugmentControls : List StoreControl := [
+  ⟨"comprehension-augment-indexed-string-captures-old-value", setup "['é']" ++
+    "def rhs():\n  alias[0]='changed'\n  return note(3,'雪')\n" ++
+    comprehensionAugment "note(1,alias)" "note(2,0)" "+=" "rhs()" ++ "\nout=7",
+    .published 7, .sequenceContents "[\"é雪\"]", [1,2,3], false⟩,
+  ⟨"comprehension-augment-local-string-repetition", setup listTarget ++
+    "def store(text):\n  text *= " ++ comprehensionOperand "note(1,2)" ++
+    "\n  return 7 if text=='éé' else 0\nout=store('é')",
+    .published 7, listContents, [1], false⟩,
+  ⟨"comprehension-augment-local-tuple-shares-child", boxedSetup "[value]" ++
+    "def store():\n  item=(value,)\n  old=item\n  item += " ++
+    comprehensionOperand "note(1,(value,))" ++ "\n  item *= " ++
+    comprehensionOperand "note(2,2)" ++
+    "\n  item[3][0]=9\n  return len(item) if len(old)==1 and old[0][0]==9 else 0\nout=store()",
+    .published 4, .listValue [.inl 9], [1,2], false⟩,
+  ⟨"comprehension-augment-local-list-in-place", setup listTarget ++
+    "def store(xs):\n  xs += " ++ comprehensionOperand "note(1,(9,))" ++
+    "\n  return len(xs)\nout=store(alias)",
+    .published 3, .list [7,8,9], [1], false⟩,
+  ⟨"comprehension-augment-indexed-dict-keeps-old-reference", setup dictTarget ++
+    "outer={'d':alias}\ndef rhs():\n  outer['d']={}\n  return note(3,{'a':99,'c':10})\n" ++
+    comprehensionAugment "note(1,outer)" "note(2,'d')" "|=" "rhs()" ++
+    "\nalias['b']=70\nout=outer['d']['c'] if outer['d']['b']==70 else 0",
+    .published 10, .dict [("b",70),("a",99),("c",10)], [1,2,3], false⟩,
+  ⟨"comprehension-augment-indexed-raw-negative-index", setup "[7]" ++
+    "holder=[alias]\ndef rhs():\n  alias[0]=100\n  holder[0]+=[77]\n  return note(3,2)\n" ++
+    comprehensionAugment "note(1,alias)" "note(2,-1)" "*=" "rhs()" ++ "\nout=alias[-1]",
+    .published 14, .list [100,14], [1,2,3], false⟩,
+  ⟨"comprehension-augment-old-read-fails-before-rhs", setup listTarget ++
+    comprehensionAugment "note(1,alias)" "note(2,7)" "*=" "note(3,2)" ++ "\nout=note(4,7)",
+    .bounds 7 2, listContents, [1,2], true⟩,
+  ⟨"comprehension-augment-local-uninitialized-before-rhs", setup listTarget ++ "n=27\n" ++
+    runStore ("n += " ++ comprehensionOperand "note(1,9)"),
+    .unboundLocal "n", listContents, [], false⟩,
+  ⟨"comprehension-augment-rhs-failure-retains-mutation", setup listTarget ++
+    "def rhs():\n  alias[0]=100\n  return len(note(3,9))\n" ++
+    comprehensionAugment "note(1,alias)" "note(2,0)" "*=" "rhs()" ++ "\nout=note(4,7)",
+    .operandFailure, .list [100,8], [1,2,3], true⟩,
+  ⟨"comprehension-augment-count-outside-int32", setup "[(7,)]" ++
+    comprehensionAugment "note(1,alias)" "note(2,0)" "*=" "note(3,-2147483649)" ++ "\nout=len(alias[0])",
+    .repeatCountOutOfRange (-2147483649), .sequenceContents "[(7,)]", [1,2,3], false⟩,
+  ⟨"comprehension-augment-tuple-allocation-survives-active-store", placedTupleWrite,
+    .guarded false, .sequenceContents "[([9],)]", [1,2,3], true⟩,
+  ⟨"comprehension-augment-list-extension-survives-active-store", boxedSetup "[value]" ++
+    "def store():\n  for item in target:\n    " ++
+    comprehensionAugment "note(1,alias)" "note(2,0)" "+=" "note(3,[9])" ++
+    "\n    break\n  return len(value)\nout=store()",
+    .guarded false, .listValue [.inl 7,.inl 9], [1,2,3], true⟩]
+
+public def frozenComprehensionAugmentControls : List StoreControl := [
+  ⟨"comprehension-augment-frozen-indexed-write", loadedSetup "items" ++
+    comprehensionAugment "note(1,alias)" "note(2,0)" "*=" "note(3,2)" ++ "\nout=note(4,7)",
+    .guarded true, listContents, [1,2,3], false⟩]
+
 private def immutableAugmentSize : StoreControl :=
   ⟨"immutable-augment-utf8-byte-limit", setup "['é']" ++
     "note(1,alias)[note(2,0)]*=note(3,32769)\nout=7 if len(target[0])==65538 else 0",
@@ -1234,6 +1299,23 @@ private def runLoadedModuleIndex (control : StoreControl) (preload : Bool) : Boo
 
 #guard immutableAugmentControls.all runPlain && runPlain immutableAugmentSize
 #guard frozenImmutableAugmentControls.all (runFrozenWith frozenImmutableLabel frozenImmutableSource)
+
+#guard comprehensionAugmentControls.all runPlain && frozenComprehensionAugmentControls.all runFrozen
+
+-- The fresh tuple is still allocated after the failing source-level write.
+-- Its two fields share the original child cell, which the RHS has updated.
+#guard (Id.run do
+  let .ok parsed := parseUtf8 placedTupleWrite.toUTF8 | return false
+  let .ok resolved := Modules.Resolve.resolve parsed.toCommands | return false
+  let .error (.runtime (.activeIteration outer)) final :=
+    Modules.initializeModule resolved.program (fun _ => none) resolved.source caller | return false
+  let frame := { final with slots := (Modules.enter resolved.source caller).slots }
+  let .ok (.list child) := frame.bindingValue (globalSlot "value") | return false
+  let some ⟨.list [.tuple old], false⟩ := final.heap[outer]? | return false
+  return old + 1 < final.heap.size &&
+    final.heap[old]? == some ⟨.tuple [.list child] none, false⟩ &&
+    final.heap.back? == some ⟨.tuple [.list child, .list child] none, false⟩ &&
+    listMatches final child [int 9] false && final.iterators == caller.iterators : Bool)
 
 -- The failed commit retains both RHS allocations and the fresh concatenation cell.
 private def retainedTupleWrite (frozen : Bool) : Bool :=

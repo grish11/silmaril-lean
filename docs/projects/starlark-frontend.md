@@ -709,8 +709,8 @@ self-extension, mutation through an alias during the RHS, and release
 of a loop guard on failure.
 
 The operand family and pinned-Go carrier differences are the same as for
-indexed augmentation. Module-level name augmentation and staged
-comprehension operands have separate policies.
+indexed augmentation. The recursive comprehension path uses the same
+operator dispatcher. Module-level name augmentation remains excluded.
 [UTF-8 agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Core lexical rule](starlark-functions.md#lexical-name-augmentation) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean)
 
 ### Call expression statements
@@ -1147,8 +1147,9 @@ block except for the first iterable.
 
 The same recursive lowering works in module and function expression
 statements, in the RHS of a name-only tuple or list assignment pattern,
-and in all three operands of a simple indexed assignment. Ordinary
-operands keep their existing lowering when the statement needs no placement.
+in all three operands of simple and augmented indexed assignments, and
+in the RHS of function-local augmentation. Ordinary operands keep their
+existing lowering when the statement needs no placement.
 
 An expression statement evaluates once, discards its value, and retains
 the reached heap on either exit. Destructuring evaluates the RHS before
@@ -1165,12 +1166,39 @@ Lean and Go reject list assignment during active iteration. CPython
 performs the same assignment and the alias sees the change. Lean also
 checks the retained private heap and restores the caller's iterator
 context. The fresh-local comprehension policy still applies.
-
-Parameter defaults, comprehension-bearing augmented assignment, and
-subscript or attribute leaves in destructuring and generator targets
-remain outside this UTF-8 slice. The staged integer-addition path has a
-narrower carrier profile than ordinary augmentation.
 [Pinned assignments][assignment-spec] · [Pinned mutation rules][mutation-spec] · [Runtime theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [Expression and pattern controls](../../Silmaril/Languages/Starlark/Frontend/Module/ComprehensionChecks.lean) · [Indexed controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean)
+
+### Augmented stores containing comprehensions
+
+Indexed augmentation evaluates receiver and raw subscript once, then
+reads the old value before the RHS. Name augmentation reads the
+function-local binding before the RHS, including when it is uninitialized.
+The checked operation consumes the saved operands. The final indexed
+write uses the original receiver and raw subscript in the reached heap.
+For example, a negative subscript is interpreted against the current
+list length at write-back, even if the RHS changed that length.
+
+Placed augmentation uses the ordinary carrier and size checks, including
+string and tuple `+=` and `*=`, in-place list `+=` and dictionary `|=`.
+The exact theorems cover the first error, frame restoration and the reached
+heap. A write-back failure can retain RHS mutation, a fresh tuple whose fields
+share the original child references, or an in-place extension of the saved list.
+
+The same UTF-8 inputs check successful operations, old-value read failure
+before the RHS, an effectful RHS failure, count bounds, and frozen or actively
+iterated targets. Lean and pinned Go reject the indexed list writes during
+active iteration. CPython permits both writes. The core arithmetic spec treats
+negative repetition counts like zero, as CPython does for the tested count.
+Lean and pinned Go check the signed 32-bit count before testing its sign on
+nonempty tuples. The frozen-import check uses the Starlark module loader, and the
+fresh-local comprehension distinction still applies. External comparisons
+observe source behavior. Exact heap agreement is between Lean's independent
+operational rules and its denotation.
+
+Comprehension-bearing parameter defaults and subscript or attribute leaves
+in mixed destructuring or generator targets remain outside the UTF-8 slice.
+Module names retain the existing rebinding policy.
+[Pinned augmentation][augmented-spec] · [Pinned mutation rules][mutation-spec] · [Pinned repetition][repetition-spec] · [Go tuple repetition][go-tuple-repeat] · [Exact outcomes](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [Controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean)
 
 ### Leading loads and UTF-8 graphs
 
@@ -1354,8 +1382,6 @@ reports those errors at its source boundary.
   Broader load spellings and
   positions can extend the leading-load profile.
 - Extend comprehension text to defaults and mixed assignment patterns.
-  Align staged augmentation with the ordinary carrier rules before
-  admitting comprehension-bearing augmented targets or right-hand sides.
 - Add attribute selection with bound-method values and call agreement.
   String formatting, bytes and set carriers, and lambdas have separate
   evaluation and validation prerequisites.
@@ -1368,6 +1394,9 @@ reports those errors at its source boundary.
 [dict-display-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dictionary-expressions
 [comp-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#comprehensions
 [assignment-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#assignments
+[augmented-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#augmented-assignments
+[repetition-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#arithmetic-operations
+[go-tuple-repeat]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1145-L1155
 [mutation-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#iteration
 [go-comp-resolve]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/resolve/resolve.go#L686-L712
 [layout-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#special-tokens
