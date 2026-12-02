@@ -309,6 +309,882 @@ uses exact Python key and value equivalence, including Boolean and integer
 equivalence. Reached allocations and call effects survive a false
 comparison or a later operand failure.
 
+An explicitly supplied stock `dict` binding admits one positional live
+exact dictionary. Ordinary call preparation resolves the current
+callee, then its argument. The copy allocates a new address with the
+same ordered entries and key representatives. It preserves every
+earlier heap cell and the source aliases. Subsequent writes to either
+dictionary use its own address. The profile represents exact scalar
+and text entries. Iterable pairs, general mappings, custom equality,
+keyword arguments, and other constructor arities remain outside it.
+
+Subscription of a reached dictionary uses the stock item read, including
+a discarded read inside a protected suite and the checked indexed read
+of a direct `dict(x)` result. A failed key read retains any preceding
+copy allocation. The unchanged `testdicts1.py` completes with explicit
+stock `KeyError` and `dict` bindings in either placement. The fixed
+profiles stop at lookup of the missing `KeyError` on line 13. Supplying
+only that class reaches the missing `dict` on line 16.
+Run the CPython 3.13.5 differential with
+`python3.13 -I scripts/check-python-dictionary-equality-copy.py --upstream /path/to/pinned/rigorous`.
+
+A direct named `get` can assign its result or supply a positional argument.
+The runner resolves the current receiver before preparing the key and
+default from literals or live global reads. It reads the explicit default
+even on a hit, then returns the stored value or the exact fallback.
+A receiver outside the exact dictionary profile stops before argument
+preparation. The seeded runner records the reached method operation and
+uses its existing helper dispatch, including the exact `None is None`
+case. The ordinary runner and empty seed stop at the missing helper on
+line 2 of `dict-get.py`. Both supplied helper placements complete its
+unchanged first eight lines with twelve receipts. The bound callback below
+handles line 9.
+Run the pinned differential with
+`python3.13 -I scripts/check-python-persistent-dictionary.py --upstream /path/to/pinned/rigorous`.
+
+A direct named `clear` with zero positional arguments keeps the same
+handle, replaces the live entries with an empty list, and returns None.
+The ordinary runner reports completion and the seeded runner records the
+method receipt. The direct call may discard or bind the result. Flat
+positional arguments are looked up in order before a stock arity error.
+A missing or unsupported receiver stops before argument preparation.
+Failure leaves the reached heap and namespace intact. The unchanged
+`dict-clear.py` prefix through line 2 completes in all four fixed runner
+profiles.
+Keyword or expanded arguments remain outside the checked clear slice.
+Run the pinned differential with
+`python3.13 -I scripts/check-python-dictionary-clear.py --upstream /path/to/pinned/rigorous`.
+
+Exact dictionary displays can also supply a direct positional call
+argument. Both runners resolve the callee first and allocate an admitted
+display when its operand is reached. Earlier allocations survive a later
+argument or invocation failure. A named argument retains its dictionary
+handle. The live stock equality helper reads the reached entries behind
+both handles. It compares exact key/value pairs independent of insertion
+order and retains both ordered entry lists on an assertion failure.
+
+Both stock helper placements complete the unchanged `dict-clear.py`
+prefix through line 3. Ordinary and empty-seeded execution clear the
+original handle and stop at the missing helper before allocating the
+second display. The equality rule covers flat exact dictionaries.
+Run the pinned differential with
+`python3.13 -I scripts/check-python-dictionary-arguments.py --upstream /path/to/pinned/rigorous`.
+
+A live exact dictionary's `clear` attribute yields a bound callable
+carrying the validated receiver handle. A saved method continues to address
+that dictionary after a name is rebound. Calls prepare the actual callee
+and positional arguments left to right. The bound call checks its arity
+before writing the receiver. Ordinary execution and its Finite projection
+use the same checked heap update.
+
+An explicitly supplied pinned `___assertRaises` descriptor accepts a stock
+exception class and this bound dictionary callable. A match returns `None`
+and the seeded runner records the caught error. An unmatched callback
+exception propagates. Normal callback completion raises the configured
+assertion with the cleared dictionary still visible. Other callable
+profiles remain outside this native helper path. The existing fixed
+namespaces keep their supplied bindings.
+
+The full unchanged `dict-clear.py` completes with the pinned helpers and
+stock `TypeError` supplied in either placement. Line 5 passes `None` as a
+positional argument. The callback raises CPython's exact arity error and
+keeps the reached receiver. The fixed ordinary and empty-seeded runs
+still stop at missing `___assertEqual`. The fixed builtin and preamble
+runs reach missing `TypeError` after the equality assertion.
+Run the differential with
+`python3.13 -I scripts/check-python-dictionary-callback.py --upstream /path/to/pinned/rigorous`.
+
+The same bound operation path supports `get` and `__getitem__` on a live
+exact dictionary. The receiver is saved at lookup, and dispatch reads the
+entries after all reached arguments. Keys and explicit defaults use the
+flat atom profile. `get` returns its default or None on a miss, and
+`__getitem__` raises KeyError with the original key. Both check stock
+arity before interpreting operands. A positional argument `d[key]` with a
+named exact dictionary and a checked key uses the same item read.
+
+The full unchanged `dict-get.py` completes in ordinary, Finite and seeded
+practice with the pinned helpers and stock TypeError supplied in either
+placement. The ordinary helper projection admits the None singleton
+identity used by this pin. Line 9 delivers the stock zero-argument
+`get` TypeError to the helper. The four fixed profiles stop at missing
+`___assertIs` before the first read.
+
+A checked list or tuple subscript can stand alone or bind a result at
+module entry or in a checked protected suite. It prepares the exact flat
+receiver before the key. The index uses the common signed offset rule for
+integer and Boolean keys. Negative indices count from the end, and a
+64-bit index overflow or out-of-range access raises the corresponding
+stock `IndexError` with its message. The stock scalar key checks distinguish
+`TypeError`. Ordinary and Finite project both completion and the reached heap.
+
+The unchanged `testlists3.py`, `testlists4.py`, and `testtuples10.py`
+complete with an explicit stock `IndexError` binding in either supplemental
+placement. The fixed namespace leaves that name unbound. Its runs reach
+handler lookup and retain earlier allocation. The profile covers flat
+displays and witnessed list/tuple values. Slices, arbitrary `__index__`
+dispatch, and list mutation are outside this slice. Run the differential with
+`python3.13 -I scripts/check-python-sequence-index.py --upstream /path/to/pinned/rigorous`.
+
+A flat list display bound at module entry allocates once after reading its
+items in order. Names retain the original allocation witness and reads
+validate it against the current contents at the same address. Two equal
+displays allocate distinct lists. Flat list equality reads both reached
+payloads and uses stock scalar/text equality for each corresponding item.
+
+Checked named receiver calls admit one positional argument for `append`
+and `extend`. The receiver is checked before the argument. Append adds
+one scalar/text item. Extend copies the reached contents of a flat tuple
+or list, including self-extension, and raises the stock `TypeError` for
+checked non-iterable scalars. Indexed module assignments can replace a
+flat list item using the shared signed index rule. Failure retains the
+prior heap and does not perform the failed write. Ordinary and Finite use
+the same preparation and heap update.
+
+Unchanged `test_list_assign.py` and `testlists10.py` complete in all
+fixed profiles, and `simple-append.py` and `simple-extend.py` complete in
+both fixed legacy placements. `testlists9.py` completes with an explicit stock `TypeError`
+binding. The protected indexed stores and nested handler in unchanged
+`testlists11.py` complete with only the stock `IndexError` supplied in
+either placement. Its fixed profiles reach the first failed store and
+stop at missing `IndexError` during handler lookup.
+
+A direct named list append can retain a witnessed flat child list.
+A child display allocates once at its source position, and indexing the
+parent returns the saved child reference. Rebinding a name leaves the
+parent and existing aliases linked to the original child. The checked
+list comparison uses identity or the live flat contents of reached
+children. It checks lengths and stops at the first unequal element.
+Comparisons of distinct deeper children and cyclic appends are outside
+the profile. Ordered display preparation and the ordinary/Finite
+projection retain any earlier child allocations and writes on failure.
+
+Run the differential with
+`python3.13 -I scripts/check-python-module-lists.py --upstream /path/to/pinned/rigorous`.
+
+A single indexed module assignment prepares the right-hand expression,
+receiver and key once, in that order. A single indexed deletion prepares
+the receiver and key. The reached operands go to the existing ordinary and
+Finite dictionary mutation. The write uses the live exact dictionary's
+handle and retains an equal key's original tag and position. Aliases
+observe the write. A missing deletion raises KeyError with the original
+key. Operand failures and unsupported mutations leave the effects already
+reached, and seeded runs retain receipts from reached operand calls.
+Multiple targets, augmented assignment and non-exact dictionary targets
+remain outside this profile.
+
+The full unchanged `dict-getitem.py` finishes with the pinned equality
+and exception helpers and stock TypeError in either supplemental
+placement. It inserts and replaces items, deletes one key, checks the
+reached dictionary, and catches the zero-argument item method error.
+The fixed ordinary and empty-seeded profiles stop at missing
+`___assertEqual` on line 2. Both fixed legacy placements reach missing
+`TypeError` on line 11 with the earlier mutations in place.
+Run the differential with
+`python3.13 -I scripts/check-python-dictionary-reads.py --upstream /path/to/pinned/rigorous`.
+
+Checked positional arguments admit a single `in` or `not in` comparison
+with a flat key operand and a name introduced by a checked dictionary
+display or alias. The key is prepared before the receiver and both are
+reached before membership checks the live dictionary. The same lookup serves the bound stock `__contains__`
+and the explicitly supplied pinned `___assertIn` and `___assertNotIn`.
+It compares keys using the same equivalence as indexed reads and writes.
+An exact dictionary used as a key raises the stock unhashable TypeError.
+A failed membership assertion carries the probe key and live receiver.
+Other key types and user-defined membership remain outside this profile.
+
+The unchanged `dict-contains.py` completes with the pinned membership
+and truth helpers in both supplemental placements. All four fixed runs
+stop at missing `___assertNotIn` on line 2.
+Run the differential with
+`python3.13 -I scripts/check-python-dictionary-membership.py --upstream /path/to/pinned/rigorous`.
+
+Checked positional `not` accepts an exact dictionary display or a name
+introduced by a checked dictionary display or alias. It evaluates the
+operand once and validates the live handle before testing emptiness.
+The explicitly supplied stock `bool` descriptor and pinned truth helper
+share that query. A nested named call with a checked dictionary display
+resolves the actual callee before allocating its argument. Argument
+allocation and earlier effects survive a later call or assertion error.
+A dictionary truth assertion retains the reached dictionary as its error
+payload. The pinned identity helper also compares Boolean singletons and
+retains the pair on failure.
+
+The full unchanged `dict-bool.py` completes with the pinned identity and
+truth helpers and stock `bool` in either supplemental placement. All four
+fixed profiles stop at missing `___assertIs` before the first display.
+User-defined truth and broader expression forms remain outside this
+profile.
+Run the differential with
+`python3.13 -I scripts/check-python-dictionary-truth.py --upstream /path/to/pinned/rigorous`.
+
+The bound stock `update` uses the saved exact-dictionary receiver and its
+reached entries after positional argument preparation. With one live exact
+dictionary source, insertion follows source order and keeps the target
+key's original tag and position on a replacement. No arguments leave the
+receiver intact. A `None` operand or excess arguments raise the stock
+TypeError and retain reached operand effects.
+
+A checked positional tuple can carry stock exception classes from ordered
+live name reads. The explicitly supplied pinned `___assertRaises` uses the
+same stock ancestry rule for a single class or a tuple when its callback is
+a checked bound dictionary method. It records the matched error and
+propagates an unmatched error. A normal callback result leaves its effects
+in place before the helper assertion.
+
+The full unchanged `dict-update.py` completes with stock helpers and
+exception classes in either supplemental placement. Fixed ordinary and
+empty-seeded runs stop at missing `___assertEqual` on line 5. Both fixed
+legacy placements proceed to missing `TypeError` on line 10.
+Run the differential with
+`python3.13 -I scripts/check-python-dictionary-update.py --upstream /path/to/pinned/rigorous`.
+
+Bound `update` also accepts checked two-level list and tuple displays.
+The source checker recognizes a nested sequence display and prepares
+its scalar literals and live name reads in display order before invoking
+the saved method. The native update validates each item at its turn.
+Exact inner lists and tuples supply their ordered fields, and an exact
+text item supplies its Unicode code points. A nonsequence scalar raises
+TypeError and a sequence of the wrong length raises ValueError, with
+CPython's zero-based item index. Every completed pair uses the existing
+dictionary insertion and retains its write on a later failure. Ordinary
+and Finite agree on the reached heap and seeded execution retains the
+call result or caught error.
+
+The full unchanged `dict-update-iterable.py` completes with the pinned
+equality helper in either supplemental placement. Ordinary and
+empty-seeded execution stop at missing `___assertEqual` on line 5 after
+all three updates. The two fixed legacy placements also complete the
+equality assertion. The profile covers temporary displays and flat exact
+tuple values. Arbitrary iterators and mapping protocols, keywords, and
+general list or tuple identity and escape remain outside this slice.
+Run the differential with
+`python3.13 -I scripts/check-python-dictionary-update-pairs.py --upstream /path/to/pinned/rigorous`.
+
+An explicitly supplied stock `list` descriptor allocates a fresh flat list
+from an exact flat tuple, the ordered keys of a live exact dictionary,
+or zero arguments. A heap-backed tuple requires its existing witness.
+Conversion reads the tuple's ordered contents and keeps any saved tuple
+or list aliases intact. Equal-key dictionary replacements retain the
+original key representative, and later dictionary mutations leave earlier
+list copies intact. Flat scalar and text argument displays use the same
+ordinary and Finite allocator. The pinned equality helper compares ordered
+list elements and retains both list identities on mismatch.
+
+The unary stock `type` descriptor validates the allocated flat list and
+returns the stock `list` class. The pinned helper compares the supported
+stock `list` and `object` class tokens and retains both tokens on mismatch.
+General iterable conversion, list mutation, and tuple identity observation
+through conversion remain outside this profile.
+
+The unchanged `dict-list.py` and `tuple-to-list.py` complete with their
+stock descriptors and pinned helper supplied explicitly in either placement.
+The fixed tuple profile stops at the unbound `list` name on line 1.
+Run the differential with
+`python3.13 -I scripts/check-python-dictionary-list.py --upstream /path/to/pinned/rigorous`.
+
+The bound exact `dict.keys` method saves its dictionary receiver. Each
+nullary invocation allocates a fresh view that refers to that receiver,
+so deletion and insertion through any alias are visible
+after rebinding the original name. Stock `set(view)` reads the dictionary
+at conversion and allocates a separate set. `set()` allocates an empty
+set. The exact dictionary key profile already validates hashable scalar
+and text keys and retains the original key when an equal key replaces it.
+Set comparison in the pinned equality helper is independent of insertion
+order and uses the same key equivalence. On mismatch its payload retains
+the two allocated sets in operand order.
+
+The module argument checker also admits a named call with one positional
+argument produced by a checked bound dictionary call. It saves the outer
+callable before evaluating that argument, and preserves the reached heap
+if lookup, preparation or invocation fails. Ordinary and Finite execution
+share the new view and set allocation and check the same stock arity
+errors. General view iteration and set algebra, arbitrary iterable set
+construction, and set mutation remain outside this profile.
+
+The unchanged `dict-keys.py` completes with stock `set` and the pinned
+helpers supplied explicitly in either supplemental placement. The four
+fixed profiles keep their existing bindings. Run the differential with
+`python3.13 -I scripts/check-python-dictionary-keys.py --upstream /path/to/pinned/rigorous`.
+
+The exact `dict.values` method uses the same live view handle and stores
+the values kind with the saved receiver. Conversion walks the current
+entries in dictionary insertion order and selects their values. Stock
+`set(view)` deduplicates equal atoms, including equal Boolean and integer
+values, keeping the first representative. Later writes through a
+dictionary alias affect subsequent conversions from the same view.
+A previously constructed set retains its own members.
+
+The source bridge recognizes set displays. In checked module call
+arguments, a flat set display accepts the same ordered scalar and text
+leaves and name reads as the flat list display. All its members are read
+before hash validation and allocation, and a failure keeps the effects
+of earlier call operands. The stock diagnostic is represented for a
+live dictionary, flat list, set or keys view used as an unhashable member.
+General iteration and hashing, and dictionary values containing child
+object handles remain outside this exact atom profile.
+
+The unchanged `dict-values.py` completes with the stock `set` descriptor
+and pinned helpers supplied in either supplemental placement. Run the
+differential with
+`python3.13 -I scripts/check-python-dictionary-values.py --upstream /path/to/pinned/rigorous`.
+
+The bound exact `dict.items` method uses the same live view handle. Stock
+`set(view)` reads the reached dictionary in insertion order and projects
+each entry as an ordered key-value tuple. Checked set displays can also
+prepare one tuple layer of scalar and text components. A previously
+allocated flat tuple can be supplied by name with a live heap witness.
+Stock set equality uses exact tuple length and component order, and
+deduplicates equal tuples with the same Boolean and integer equivalence
+used for dictionary keys. Atoms and tuples are distinct set members.
+
+The display reads its operands before checking hashability. An unhashable
+component inside a tuple raises the stock error and retains earlier call
+effects. Nested tuples, arbitrary hashing and set algebra, and
+observation of set-member object identity remain outside this profile.
+The full unchanged `dict-items.py` completes with stock `set` and the
+pinned helpers in either supplemental placement. Run the differential with
+`python3.13 -I scripts/check-python-dictionary-items.py --upstream /path/to/pinned/rigorous`.
+
+A checked dictionary display can be the receiver of a stock dictionary
+view method. The operand evaluator allocates the receiver once before resolving
+the attribute. A saved method or returned view retains that dictionary's
+address. A call prepares the receiver and bound method before its arguments,
+and the reached heap carries the receiver and completed argument effects
+if a later lookup or arity check fails. An enclosing call resolves its own
+callee before evaluating a literal-receiver argument. Ordinary and Finite
+project both successful receiver reads and failures through the reached heap.
+
+Difference, intersection, union and symmetric difference work on live
+keys and items views and exact stock sets in module assignments and call
+arguments. The evaluator saves the left operand, evaluates the right
+operand once, and reads both live payloads at dispatch. A successful
+operation allocates a fresh set, and a failed operation retains all
+reached operand effects. The checked members are integers, Booleans,
+`None`, text, and flat tuples of these members. The result records membership and the
+retained representative for each member, with no set iteration order
+claim. Union keeps the left representative. Intersection takes the
+representative from the smaller operand and, on equal sizes, from the
+view in a mixed pair or the right operand when both are sets or both are
+views.
+
+Both full unchanged `dict-set-keys.py` and `dict-values-set.py` complete
+when supplemented with stock `set` and the pinned helpers. The fixed
+namespaces are unchanged. The receiver profile checks exact dictionary
+display entries. Computed entries, general iterable operands and
+values-view algebra are outside this profile. Run the fixture and
+reached-state differential with
+`python3.13 -I scripts/check-python-dictionary-view-receivers.py --upstream /path/to/pinned/rigorous`.
+
+The function-aware checker can omit an `if` whose closed guard selects an
+empty arm or an arm of `pass` statements. The otherwise unsupported arm
+must contain only passes or syntactically checked raises. Its exception
+names and calls are unreachable. A selected raise or a guard whose
+evaluation falls outside the checked profile reports `statementProfile`.
+The existing literal-arm lowering handles assignments and assertions.
+
+Closed guards compose integer operations, exact singleton identity,
+Boolean selection, and ordered comparisons. Finite float addition and
+comparison use the library's binary64 semantics. Text comparison follows
+Unicode code-point order, and truth of a literal dictionary requires a
+checked text key and literal value at every entry. Boolean selection
+retains the selected value's tag. The checker validates every operand and
+comparison link, including skipped ones. Bitwise inversion requires an
+integer because CPython 3.13.5 warns on Boolean inversion. Emission adds no
+instructions, runtime allocations or receipts. Run the four pinned inputs and the
+CPython 3.13.5 controls with
+`python3.13 -I scripts/check-python-closed-guards.py --upstream /path/to/pinned/rigorous`.
+
+A module `try` can be lowered to its normally reached statements when the
+protected and else suites contain only `pass` and exact scalar literal
+writes. The checked shape has one bare handler with the same grammar, or
+a finally-only clause. The handler contributes no writes. The protected
+writes precede the else writes, and the cleanup sees both. The cleanup
+uses the existing scalar assignment and assertion rules. A reached
+cleanup failure preserves earlier writes, stops the remaining cleanup
+and module statements, and leaves both heaps and prior receipts intact.
+Boolean literal assignment uses the existing tagged scalar result in
+both runners.
+
+The five unchanged no-exception `try` fixtures exercise the handler,
+else, and finally combinations. Their fixed profiles stop at the
+missing assertion helper after producing the exact Boolean flags.
+`try-finally-no-exception.py` also completes in both opt-in placements
+of the stock truth helper. Run the CPython 3.13.5 controls and exact
+pins with `python3.13 -I scripts/check-python-normal-try.py --upstream /path/to/pinned/rigorous`.
+
+Checked exceptional cleanup admits suites of passes, literal or name-read
+assignments, and assertions over the same atoms and single scalar equality
+or inequality comparisons. A checked `try` can have a `finally` suite,
+ordered named handlers followed by an optional bare handler, or both.
+Both module runners commit
+successful actions in order. A reached Python error skips `else` and selects
+the bare handler when present. Cleanup starts from the reached namespace.
+Normal cleanup restores the pending completion and a cleanup error replaces it.
+Profile failures stop outside Python exception transfer.
+
+Both runners settle the reached bindings before returning the final completion.
+Scalar and raise suites preserve both heaps, seeded builtins and earlier call receipts.
+
+A module try suite also admits a checked named positional call at an
+assignment, expression, or assertion site. The ordinary module stepper
+keeps the active call continuation in its suite state. The seeded runner
+uses the existing named call dispatcher and transfers the reached heap,
+namespace, and receipts even when the call raises. A failed call leaves
+its assignment target as it was. The protected suite alone selects
+handlers. A handler or else failure proceeds to cleanup with its reached
+state. The pinned fail helper raises an assertion with an empty text
+message by default, or with its one supplied exact text argument.
+
+In the standalone module runner, a directly reached nullary stock
+`__next__` assertion on an exhausted tuple iterator in a protected suite
+witnesses a fresh `StopIteration` with no active exception. The runner
+retains the reached cursor and allocates one exception identity in the
+shared heap. The handler binds that object. Reading `name.__context__`
+in a checked call suite returns `None` only for a live exception witness
+of absence. The assertion forms `name.__context__ is None` and
+`name.__context__ is not None` use the native attribute query and the
+existing singleton identity evaluator. Payload-only exceptions have
+untracked context and fail this observation outside Python exception
+transfer. Explicit re-chaining of a tracked exception remains outside
+the checked profile.
+
+A checked module suite can use the same indexed store or deletion as a
+top-level statement. It prepares a store's RHS, receiver, and key in
+that order. Earlier writes and any effects of reached operands survive
+a failed mutation. The reached Python error then uses the existing
+handler lookup, target binding, cleanup and propagation rules.
+
+The module checker admits one nested try using the same checked leaf
+suite. The inner try inherits any active exception, replaces it while
+an inner handler or exceptional cleanup is active, and restores the
+enclosing exception on normal resumption. An unhandled inner failure
+reaches the outer phase with the resulting heap and namespace. A
+direct iterator exhaustion only witnesses absent context when no
+enclosing exception is active. General exception chaining observation
+and a second nested try remain outside this profile.
+
+Bare raise in a reached handler or exceptional cleanup carries the
+pending exception unchanged. An inactive bare raise still produces the
+checked `RuntimeError`. Handler targets are deleted on exit, and normal
+cleanup retains the carried exception and all earlier effects.
+
+The unchanged `testtuples5.py` completes with explicit stock `iter` and
+`StopIteration` in both placements. The left operand on line 6 exhausts
+the iterator. The handler sets `z = 7`, observes absent context on line 10,
+and removes its target binding before the final assertion. The ordinary,
+Finite, and seeded differential checks the reached cursor and call
+receipts and covers bare reraise and the untracked/nested boundaries.
+Run it with
+`python3.13 -I scripts/check-python-bound-iterator-assertions.py --upstream /path/to/pinned/rigorous`.
+
+An exceptional suite can raise a named stock exception class, call that
+class with zero positional arguments and immediately raise the result, or
+raise an already supplied exact exception instance. Class normalization and
+the explicit zero-argument constructor deliver the same class and empty
+argument tuple. A supplied instance carries its exact payload through name
+reads and aliases. The checked instance payload covers empty arguments for
+the supported stock classes and one exact text argument for `Exception`.
+General exception identity comparisons and traceback observations remain outside the profile.
+
+The runner saves the live callee before evaluating any argument. A module
+binding masks the builtin fallback, and a saved alias survives rebinding.
+A missing name or invalid named raise operand produces its defined error.
+A standalone module-level `raise name` uses the same live lookup and
+normalization and delivers its exact error with the reached namespace.
+In unchanged `support_exception.py`, each fixed profile retains `s = 1`
+and reports missing `TypeError`. Supplying the stock class separately
+delivers a `TypeError` with empty arguments. The raise emits no call
+receipt.
+An explicit call to a known noncallable value produces the call's own
+defined error. Immediate constructors emit no separate module receipt.
+General callable constructors, standalone instance construction, nontext
+stock arguments and explicit causes remain outside this checked path.
+
+The unchanged `testassert1.py` uses the existing scalar truth rule for
+its opening direct Boolean assertion. The protected assertion failure
+precedes the named raise. The ordinary and empty seeded profiles reach
+`NameError:AssertionError` during handler lookup, and both fixed supplied
+profiles finish with `x = 5`. Run the differential with
+`python3.13 -I scripts/check-python-named-exception-raise.py --upstream /path/to/pinned/rigorous`.
+
+A named handler resolves its class from the reached namespace only after a
+defined error. Lookup stops at the first matching arm or first failed class
+lookup. The checked ancestry relation uses the represented stock classes.
+Missing names and invalid class bindings replace the pending error. If
+every class misses, the original error and payload remain pending. Cleanup
+runs with that reached state and can replace the pending error. Tuple
+filters, general handler expressions and exception chaining are outside
+this observation profile.
+
+A selected named handler can bind an explicit stock exception instance,
+an empty `AssertionError`, or a missing-name `NameError` with its message
+to its module target. Reads and aliases carry
+the exact class and arguments. On either exit from the handler, the runner
+removes the module target before cleanup, even if the handler assigned it
+again. Earlier bindings of that name are discarded, aliases retain their
+payloads, and the seeded lookup resumes builtin fallback. A selected
+target for a runtime error with no represented instance is outside the
+execution profile. The checked rules make no instance identity observation.
+In unchanged `testtry1.py`, the protected suite completes, both handlers
+are skipped, and else and cleanup leave `x = 5`, `y = 6`, `z = 7`. Run
+`python3.13 -I scripts/check-python-handler-targets.py --upstream /path/to/pinned/rigorous`.
+
+The protected suite of a standalone module-level try can use bare
+`raise` when no exception is active. It produces Python's no-active-exception
+`RuntimeError`. If the suite inherits an active exception, bare re-raise
+carries that exception unchanged.
+The unchanged `testtry2.py` reaches `NameError:x` in cleanup under the fixed
+profiles after lookup of `RuntimeError` fails. It finishes normally when the
+stock class is supplied separately. Run the differential with
+`python3.13 -I scripts/check-python-typed-handlers.py --upstream /path/to/pinned/rigorous`.
+
+
+Both unchanged raise pins reach their bare handler and cleanup. Under the
+fixed profiles they stop at the first missing `___assertTrue`. A separate
+seed supplying stock `Exception` and the Boolean assertion helpers exercises
+normal completion. The opt-in `___assertFalse` rule accepts an exact Boolean
+and retains it in a failed assertion's payload.
+Run the CPython 3.13.5 checks with
+`python3.13 -I scripts/check-python-stock-exception-raise.py --upstream /path/to/pinned/rigorous`
+and
+`python3.13 -I scripts/check-python-exceptional-cleanup.py --upstream /path/to/pinned/rigorous`.
+
+Checked call operands can carry exact text code points, including
+surrogates. The ordinary executor transports that tag through argument
+preparation. The seeded runner uses its existing live module-first lookup
+and call order. The `legacyTextSeed` profile supplies stock `str` and
+`bool` alongside the equality and Boolean identity helpers.
+
+Stock conversion covers zero arguments or one scalar or text argument.
+Text and Boolean results retain their exact tags. An integer rendered by
+`str` must fit within 640 decimal digits, the minimum enabled CPython
+3.13.5 digit limit. Text helper equality compares code points and a failure
+carries both exact text operands.
+
+A module assignment can bind a checked text literal. A name assignment
+reads the live binding and keeps its exact text value across subsequent
+rebinding of the source name. An unsuccessful alias read keeps the
+destination's prior binding. These assignments leave the closure and
+list heaps intact and produce zero receipts. The text carrier represents
+contents. Identity on text aliases and on separately evaluated literals
+requires provenance outside this profile.
+
+The complete unchanged `immutable-alias.py` finishes with the legacy
+equality helper in either stock placement. Each run keeps all six user
+bindings and ten successful helper receipts. The ordinary and empty seeded
+profiles reach the first missing equality helper with `x = 2` and
+`y = 1` still bound.
+
+Run the unchanged conversion pins and CPython 3.13.5 lookup and diagnostic
+controls with
+`python3.13 -I scripts/check-python-text-conversions.py --upstream /path/to/pinned/rigorous`.
+
+A checked module guard of the form `if not (left == right): raise E("message")`
+can compare exact text operands when at least one is a slice. Receivers and
+plain operands are live module names or validated text literals. Bounds and
+step are omitted, `None`, or integer literals with optional unary minus.
+Negative explicit bounds are relative to the code-point length and clip to the direction's
+valid endpoints. A negative step has default stop `-1`, which differs from
+an explicit `-1`. Selection keeps the indices at exact stride offsets from
+the normalized start, in increasing or decreasing order.
+
+The guard evaluates operands from left to right. A reached zero step on
+text raises `ValueError("slice step cannot be zero")` before later operands.
+Equality skips the entire raise arm. Inequality checks the exception name
+and reports a missing name. A reached exception constructor remains outside
+the profile. The checked operation changes neither heap and creates zero
+receipts. It uses code-point indices and exact content equality.
+
+Both runners complete the unchanged `test_string_slices.py` through its
+last comparison with only `a` bound. The pinned replay and CPython 3.13.5
+controls also check clipping, reverse defaults and explicit stops, non-ASCII
+code points, and the residual state after a failed read or zero step.
+
+A checked stock assertion can use integer subscripts and literal slices
+on exact text. The same module and protected suite path accepts
+`partition` and `rpartition` on literal text with one prepared positional
+separator. Partition searches code points from the selected end and
+returns the stock flat tuple, including the direction-specific result
+when no separator matches. Empty separators and non-string arguments
+raise their stock errors. Flat tuple comparisons reuse exact element
+equality. Supported scalar, text and live list comparisons share the
+existing stock value rules.
+
+Binary `and` and `or` keep the selected operand and skip the other
+operand when its evaluation is unnecessary. The final condition uses
+the reached stock truth value. A checked text message is evaluated only
+after a false condition. Its own error takes precedence and its reached
+heap is kept. Otherwise the existing assertion error carries the exact
+text. The ordinary and Finite rules agree on outcomes and reached heap.
+
+The unchanged `teststrings7.py` completes in all fixed profiles.
+`teststrings4.py` and `teststrings9.py` complete when their standard
+`TypeError` handler has an explicit binding. The fixed profiles reach
+that missing handler after the stock partition error. Run the full pins
+and CPython 3.13.5 reached-effect controls with
+`python3.13 -I scripts/check-python-text-assertions.py --upstream /path/to/pinned/rigorous`.
+
+A positional call operand can use the same slice core with a validated
+literal text receiver and the same literal bounds and step. Both runners
+evaluate the operand after the live callee lookup, within the usual
+left-to-right argument scan. Successful evaluation delivers the exact
+text tag and code points. A reached zero step keeps previous argument
+receipts and stops before later operands or invocation. The operand itself
+leaves both heaps intact and emits zero receipts.
+
+The unchanged `slice1.py` completes all seven equality-helper calls in
+both stock helper placements. Each emits one successful `None` receipt.
+Ordinary and empty seeded execution reach the first missing helper with
+no user bindings or receipts. Live slice receivers in call operands,
+slice assignment and composition remain outside this profile. Live text
+receivers in a slice equality guard use the existing guard rule.
+
+A message-free assertion can use `bool()` or `bool(scalar)` on the left
+of a single `is` or `is not` link. The checker certifies the optional
+positional operand in the shared scalar profile and the right operand in
+the singleton profile. Seeded execution reads the live module-first
+`bool` binding before preparing the argument. The existing
+`legacyBoolIsinstanceSeed` supplies the exact stock type in both
+placements. A noncallable mask fails after argument preparation. The
+ordinary runner uses its explicit namespace and the same error order.
+
+The stock descriptor uses scalar truth and returns an exact Boolean.
+The receipt records that value before the right operand is evaluated.
+The identity test uses the existing singleton rule. A failure retains
+the caller bindings and both heaps, and skips the tail. Run the exact
+CPython 3.13.5 pin and controls with
+`python3.13 -I scripts/check-python-bool-identity.py --upstream /path/to/pinned/rigorous`.
+
+A message-free module assertion can compare a stock `list` construction
+with an exact flat list literal on either side of equality. The call
+accepts zero arguments or one positional flat list or tuple literal.
+The checker preserves the scalar tags and order of all elements, and
+requires a module global reference for the constructor. The independent
+`legacyListSeed` supplies the stock descriptor in both harness placements.
+
+The seeded runner evaluates the operands in source order. It looks up
+`list` before allocating a list argument and tests callability after
+preparing that argument. A stock call appends a fresh object to the list
+allocation table even when the result is empty or matches a prior list.
+The receipt records its address and contents. The comparison uses the
+closed sequence equality above. The table records reached allocations,
+including temporary lists, and keeps the closure-cell heap separate.
+An error retains the reached table and skips the tail. In the fixed
+ordinary namespace this assertion stops at the missing constructor name
+or a noncallable mask with the same reached cell heap.
+
+Run the unchanged pin and CPython 3.13.5 identity and error-order controls
+with `python3.13 -I scripts/check-python-list-construction.py --upstream /path/to/pinned/rigorous`.
+
+A checked tuple equality assertion can contain bound `__add__` on an
+exact flat tuple literal or unbound `tuple.__add__` with two such positional
+literals. The other operands are exact flat tuple literals or the addition
+of two such literals. Every link must be equality and the checker validates the
+whole chain. The runner evaluates reached operands from left to right
+and carries the middle object into the next link. A false link or error
+ends evaluation before the next operand.
+
+The unbound path resolves the live module-first `tuple` binding and its
+exact stock descriptor before preparing arguments. The separate
+`legacyTupleSeed` supplies this type. The runners raise the defined missing
+name and stop outside the profile for other bindings. The tuple evaluator
+records the absent method on a `None` mask before preparing arguments.
+The typed dispatch model returns the nonempty input when adding an
+empty tuple, uses the empty singleton for two empty operands, and records
+a fresh result for two nonempty inputs. Direct `__eq__` on an exact tuple
+with a list returns `NotImplemented`, while operator equality returns
+false. The source checker admits the exact `__add__` calls as tuple
+operands. The evaluator's literal representatives and reached operands
+are local to the assertion, and its equality compares scalar contents. The
+existing caller namespaces, closure heap, list heap and generic call
+receipts keep their separate observation rules.
+
+The same assertion accepts `tuple()` and `tuple((...))` with one exact
+flat scalar literal. The constructor resolves the live `tuple` binding
+before preparing its argument. A missing binding raises `NameError`. A
+modeled noncallable mask raises `TypeError` after argument preparation.
+The stock descriptor delivers the canonical empty tuple or the exact
+prepared object and reached tuple heap. The result keeps the argument's
+address and incurs no second allocation. These addresses belong to the
+assertion. The module binding path tracks addresses for nonempty displays
+with live item reads in the shared closure heap.
+
+A reached module name can also supply a comparison operand or the sole
+positional operand of stock `tuple`. The constructor reads its callee before
+its argument. A missing operand takes precedence over dispatch of a present
+mask. A stock call on a known noniterable scalar raises TypeError. For exact
+flat tuples the chain carries the live scalar contents directly, with no
+projected object address or allocation. These assertions retain the ordinary
+and seeded tuple-chain receipt convention. `testtuples11.py` completes when
+stock `tuple` is supplied and reaches the defined missing-name error when it
+is absent.
+
+Run the unchanged pin and CPython 3.13.5 dispatch and sequencing controls
+with `python3.13 -I scripts/check-python-tuple-chain.py --upstream /path/to/pinned/rigorous`.
+
+A named module call can take a single positional tuple identity test, with
+one `is` or `is not` link. Its operands are live global reads or the
+canonical empty tuple. The runner resolves the callee, reads both operands
+from left to right, and delivers an exact Boolean before invoking the saved
+callee. Allocated descriptors must resolve in the reached closure heap.
+Stock `tuple(existing)` and module aliases retain the original descriptor,
+so two tracked tuples with the same contents can still have distinct
+identities. Two reads of the same live tuple binding also establish identity.
+A module with a checked tuple identity operand retains an origin witness
+when binding a closed nonempty display. The witness occupies a slot in the
+same closure heap and follows the descriptor through assignment and stock
+`tuple(existing)`. Equal witnesses prove positive identity. Different
+closed origins leave both identity operators undefined in this profile,
+since CPython can share a constant across literal sites.
+
+The opt-in `legacyTupleIdentitySeed` supplies the stock `___assertTrue`
+helper. For a Boolean argument, the helper's receipt records `None` on success
+and `AssertionError(False)` on a false result. A failed callee or operand read
+preserves the reached heaps and prior receipts. The exact four-statement
+prefix of `tuple-constructors.py` completes with the stock constructor and
+helper, including the positive identity on line 5. The tuple-chain regression
+checks the retained descriptor, exact helper receipts, rebound aliases,
+independent equal-content closed origins, and the canonical empty case.
+
+
+A checked stock `tuple` call can consume a new closed flat list
+display, either as a direct module call or as the first positional
+argument of a named module call. Each element is an exact integer or
+Boolean literal, or the singleton `None`. The constructor resolves the callee before it allocates
+the display. A present noncallable mask retains that allocation and
+reports `TypeError` before any later argument is evaluated. A missing
+callee leaves the list heap as it was.
+
+Stock conversion reads the freshly allocated list at its address in the
+reached list heap. Empty contents return the canonical empty tuple.
+Nonempty contents create a fresh tuple in the closure heap with the
+same ordered scalar tags. The result is a tuple reference, and separate
+nonempty conversions have distinct addresses. This rule reads the fresh
+display immediately. The source profile leaves named lists and mutation
+out of this conversion. Seeded execution retains the constructor receipt
+and both reached heaps if a later operand fails. Ordinary execution
+retains any reached list on a mask in its explicit namespace.
+
+A resolved stock `tuple` descriptor also accepts one checked text value.
+Empty text returns the canonical empty tuple without allocating. Nonempty
+text creates a fresh tuple in the closure heap with one singleton text
+value for each stored Python code point, in order. The checked carrier
+covers U+0000 through U+10FFFF, including lone surrogates represented by
+escapes in Python source. The source adapter passes code points from the
+decoded Python AST. This conversion does not decode bytes, normalize
+text, or segment grapheme clusters.
+
+Checked flat tuple displays and the equality helper accept these text
+elements alongside the existing scalar tags. Text elements compare by
+code-point sequence, and text and scalar elements compare unequal.
+The literal's source site provides no separate identity evidence. When
+a later argument fails, seeded execution preserves the conversion's
+reached heap and receipt, with no outer helper receipt.
+
+The unchanged `tuple-constructors.py` completes in both opt-in
+`legacyTupleIdentitySeed` placements. It reaches the missing equality
+helper in ordinary and empty seeded execution, and the missing stock
+`tuple` in the two legacy helper placements that omit it. The
+CPython 3.13.5 differential also exercises separate fresh conversions,
+constructor aliases, masks, combining marks, a non-BMP point, and
+a lone surrogate.
+
+A checked Boolean equality on two literal Booleans can be lowered to
+a Boolean positional operand. This includes the canonical Boolean result
+of a checked `not` expression, such as `not ()`. A tuple display in a
+positional operand delivers an exact tuple. The live seeded
+`___assertTrue` descriptor tests the contents' nonemptiness for either
+a tuple payload or a tracked tuple reference. A false Boolean retains
+`False` as its assertion payload, and a false tuple retains `()`.
+
+The unchanged `tuple-truth.py` sends `True` and then `(42,)` to the
+existing stock helper in both `legacyTupleIdentitySeed` placements.
+Both calls settle successful `None` receipts. Profiles without the
+helper reach its first missing-name lookup. The two statements leave
+both modeled heaps intact and add no user bindings.
+
+A direct named call can take one flat list display or its negation as
+its sole positional argument. Entries are checked integer, Boolean, and
+`None` literals and live names that read those exact scalar values. Callee
+lookup comes first. Entries evaluate left to right before the existing list
+table allocates the display. A failed entry leaves that table intact. A
+noncallable binding reports its error after the argument is prepared.
+Negation allocates the display and supplies its Boolean emptiness result.
+
+The stock `___assertTrue` descriptor accepts the existing list carrier. It
+tests nonemptiness, and a failed assertion carries the same empty list
+descriptor as its argument. A saved helper alias remains callable after
+rebinding its original name. An alias of a supplied list retains its
+descriptor and incurs no allocation on read. This profile covers direct
+operand construction and seeded list values with their reached list tables.
+Ordinary linked functions can receive the Boolean negation. Raw list values
+remain outside ordinary closure binding.
+
+The two calls in unchanged `test_list_truth.py` complete with the stock
+helper in both opt-in placements. Their allocations are ordered as `[]`
+and `[42]`. They deliver `True` and `[42]` and settle two `None` receipts.
+Without the helper, the first name lookup fails before allocating a list.
+
+A scalar comparison chain has at least two links. Every link uses one of
+`==`, `!=`, `<`, `<=`, `>` or `>=` and every operand is an exact
+Boolean or integer literal, including unary minus on an integer literal.
+The checker validates the whole chain before folding. Each reached right
+value becomes the next comparison's left value. The first false comparison
+ends the scan. The result uses the same Boolean operand as a folded tuple
+comparison, with no runtime lookup, call, or allocation.
+
+Singleton identity has a separate checked chain for `is` and `is not`.
+Each operand must produce `None` or an exact Boolean if evaluation succeeds.
+This includes Boolean results of admitted scalar comparisons and nested
+identity tests. The checker validates every link and operand, including a
+suffix that execution will skip. The runners evaluate reached operands
+left to right, carry the middle singleton into the next link, and stop at
+the first false comparison or operand error. A successful test produces
+a Boolean. Integer and text identities are outside this profile.
+
+Reached operands of a checked `and` or `or` are Boolean or signed integer
+literals. The source certificate records the first false value for
+`and`, the first true value for `or`, or the last value at the end of
+the sequence. A deciding operand permits the checker to use a separate
+syntax check on the whole dead suffix. That grammar accepts integer,
+Boolean and `None` literals, recursive unary and binary expressions, and
+nested Boolean expressions with at least two operands. Names, calls,
+and constructs introducing scopes are outside the dead-suffix grammar.
+The module still runs full source scope analysis. A reached true division
+remains an expression-profile rejection. Skipped true division has no
+runtime instruction. The emitted result retains its integer or Boolean tag.
+
+A closed `not` or assertion can also test `None` or a flat literal list or
+tuple whose elements pass the scalar check. These tests use only falsity
+or emptiness and emit no container value.
+
+`None` can also be bound, read and copied as a module value. It has its
+own tag and is false in a truth test. Scalar `==` and `!=` evaluate
+their operands from left to right. Two `None` values compare equal, and
+`None` compares unequal to an integer or Boolean. The integer
+projection used by arithmetic and closed numeric chains applies to
+integers and Booleans. Reached scalar arithmetic on `None` stops at the
+arithmetic profile boundary. Object identity requires separate evidence
+about the objects compared.
+
+The regression emits Lean from Python source and verifies the global
+access witnesses, action order and the diagnostic for an assertion
+message.
+
+The source runner accepts an initial namespace and builds the Core module
+entry using the analyzed spelling of each name. Its correspondence law
+matches the exact completion, visible trace and residual namespace.
+The execution regression compares CPython and Lean on initialized reads,
+overwrites, assertion failure, an unbound read and arithmetic failure.
+[Runner contract](../../Silmaril/Languages/Python/Compile/ModuleEntry/Run/Thms.lean)
+
+```sh
+make check CHECK_TARGETS=+Silmaril.Languages.Python.Compile.ModuleEntry.Thms
+make check CHECK_TARGETS=+Silmaril.Languages.Python.Compile.ModuleEntry.Run.Thms
+```
+
+## Explicit-globals stock `exec`
+
 The seeded module runner can pass an explicitly supplied, already allocated
 frame builtins dictionary to stock `exec` via `runWithFrameBuiltins`. The
 call carries the same handle through argument evaluation and heap updates
