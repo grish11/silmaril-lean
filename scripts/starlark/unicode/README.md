@@ -122,7 +122,7 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 The consumer controls execute the exact UTF-8 sources checked by Lean.
 The Go oracle uses `Program.Init` so it can check the reached globals on
 error and verify that a list guard was released after a nested unpack
-failure. The join control records the difference for raw fragments.
+failure. The join control checks raw-fragment reassembly.
 
 ```bash
 lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.StringElemsCursorChecks
@@ -131,5 +131,23 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 (
   cd "$starlark_unicode_check/oracle"
   go run "$starlark_repo/scripts/starlark/unicode/elems-cursor-oracle.go" "$starlark_unicode_check"
+)
+```
+
+
+## Raw string `join`
+
+The same-source join controls compare exact bytes, including results that
+remain invalid UTF-8, and inspect reached operand effects and Go iterator
+cleanup after a type fault. The over-cap source succeeds in Go and reaches
+the checked size error in Lean.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.RawStringJoinChecks
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/RawJoinFixtures.lean "$starlark_unicode_check"
+(
+  cd "$starlark_unicode_check/oracle"
+  go run "$starlark_repo/scripts/starlark/unicode/raw-join-oracle.go" "$starlark_unicode_check"
 )
 ```

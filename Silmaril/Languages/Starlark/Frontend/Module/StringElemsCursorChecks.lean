@@ -118,7 +118,7 @@ public def elemsPlainStringFault : String := elemsFaultSetup ++
 public def elemsUpdateFault : String := elemsFaultSetup ++
   "out = {}.update(note('é'.elems()))\n"
 
-public def elemsJoinBoundary : String :=
+public def elemsJoinReassembly : String :=
   "out = ''.join('é'.elems())\n"
 
 private def readFields (state : State) (name : String) : Option (List Lists.Value) := do
@@ -161,7 +161,8 @@ private def checksFault (source : String) (check : Error → State → Bool) : B
   error == .dictionaryUpdatePairType 0 (Lists.Value.ofStringBytes #[195]) &&
     readFields state "events" == some [.stringElems #[195,169]]
 
-#guard checksFault elemsJoinBoundary fun error _ =>
-  error == .stringJoinElementType (Lists.Value.ofStringBytes #[195])
+#guard match runUtf8 elemsJoinReassembly.toUTF8 with
+  | .ok (.ok published _) => published.exports.lookup "out" == some (.string "é")
+  | _ => false
 
 end Silmaril.Languages.Starlark.Frontend.Module

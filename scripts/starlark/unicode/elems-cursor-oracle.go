@@ -90,5 +90,5 @@ func main() {
 
 	joined, err := run(dir, "join")
 	require(err == nil && joined["out"] == starlark.String("é"), "Go join must preserve and recombine the fragments")
-	fmt.Printf("join boundary: Go result %s\n", joined["out"])
+	fmt.Printf("join reassembly: Go result %s\n", joined["out"])
 }

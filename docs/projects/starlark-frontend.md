@@ -644,12 +644,12 @@ grammar remains limited to unescaped text.
 
 ### Bound string join
 
-Direct and saved `.join` admit one positional checked iterable. Calls
-evaluate arguments before reading list or tuple fields, dictionary keys,
-or range values. The ordered scan stops at the first non-string and
-restores the incoming iterator stack. A successful join returns an
-immutable UTF-8 string within the checked byte ceiling.
-[Iterator order, result size, and reference differences](starlark-builtins.md#bound-string-join)
+Direct and saved `.join` admit one positional checked iterable. The
+ordered scan reads each yielded string's bytes and restores the incoming
+iterator stack. Raw separators and raw elements participate in the same
+concatenation. A result within the byte ceiling is stored as ordinary
+UTF-8 text or as a raw string according to the complete output bytes.
+[Iterator order, result size, and reference differences](starlark-builtins.md#bound-string-join) · [Exact-byte source controls](../../Silmaril/Languages/Starlark/Frontend/Module/RawStringJoinChecks.lean)
 
 ### Bound string isspace
 
@@ -690,7 +690,7 @@ Checked `list(view)`, `tuple(view)` and indexing preserve each one-byte
 string, including invalid standalone UTF-8 bytes from a multibyte receiver.
 Function loops, comprehensions, unpacking and positional spreading read
 the same byte cursor. Each acquisition starts at the first byte.
-Additional byte-aware operators and raw-fragment joining remain open.
+Checked [`join`](#bound-string-join) can reassemble the fragments. Further byte-aware operators remain open.
 [Runtime rules and limits](starlark-builtins.md#bound-string-elems) · [Shared UTF-8 source](../../Silmaril/Languages/Starlark/Frontend/Module/StringElemsCursorChecks.lean)
 
 ### Bound dictionary get and clear

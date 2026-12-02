@@ -228,10 +228,11 @@ private def caller : State :=
 
 private def methodMatches (address : Address) (selector : Attribute) (method : Lists.Builtin) : Bool :=
   let receiver := match method with
+    | .stringJoin bytes => Lists.Value.ofStringBytes bytes
     | .stringAffix _ text | .stringSearch _ text | .stringPartition _ text | .stringRemoveAffix _ text =>
       Lists.Value.string text
     | .stringReplace text | .stringSplit _ text | .stringStrip _ text | .stringSplitLines text
-    | .stringJoin text | .stringIsSpace text | .stringCharacter _ text | .stringCase _ text
+    | .stringIsSpace text | .stringCharacter _ text | .stringCase _ text
     | .stringCaseConversion _ text =>
       Lists.Value.string text
     | _ => Lists.Value.list address
