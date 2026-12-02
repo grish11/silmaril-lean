@@ -57,3 +57,23 @@ example : compress1024Words false (2 ^ 40 + 7) patternWords = compress1024Page f
   decide +kernel
 
 end Silmaril.Crypto.Blake3.Chunk1024.Tests
+
+namespace Silmaril.Crypto.Blake3.Chunk1024.Tests
+
+open Silmaril Silmaril.Crypto.Blake3 Silmaril.Crypto.Blake3.Chunk1024
+
+/-- The pattern chunk as sixteen cache lines, stream order. -/
+def patternLines : Vector CacheLine 16 :=
+  ⟨((List.range 16).map fun t => CacheLine.ofNatWrap (pattern >>> (512 * t))).toArray, by simp⟩
+
+/-- The official singleton digest through the cache lines. -/
+example : compress1024Lines true 0 patternLines =
+    111881208524973610802214738455996712697215643049112372884268304962471508517186 := by
+  decide +kernel
+
+/-- Lines, page and words agree on a chaining value with a counter above `2^32`. -/
+example : compress1024Lines false (2 ^ 40 + 7) patternLines = compress1024Page false (2 ^ 40 + 7) patternPage ∧
+    compress1024Lines false (2 ^ 40 + 7) patternLines = compress1024Words false (2 ^ 40 + 7) patternWords := by
+  decide +kernel
+
+end Silmaril.Crypto.Blake3.Chunk1024.Tests

@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Crypto.Blake3.Wide.Defs
 public import Silmaril.Prelude.Sector.Page.Defs
+public import Silmaril.Prelude.CacheLine.Defs
 
 /-! # `compress1024`: one full 1024-byte BLAKE3 chunk in the kernel
 
@@ -17,6 +18,8 @@ bytes in **stream order**, little-endian:
 | `compress1024Words` | `Vector O256 32` | read front to back, two words at a time |
 | `compress1024Blocks` | `Vector (O256 × O256) 16` (sixteen 64-byte blocks) | read front to back |
 | `compress1024Tree` | `WordTree`, a balanced tree of 32 words | four projections per block |
+| `compress1024Lines16` | sixteen `CacheLine`s (64-byte bounded `Nat`s) | `l_t.val` |
+| `compress1024Lines` | `Vector CacheLine 16` | read front to back |
 
 * `root = false`: the chunk's **chaining value**, with chunk counter `chunk`, for use as a leaf of
   a larger tree.
@@ -206,12 +209,12 @@ def compress1024Blocks (root : Bool) (chunk : Nat) (bs : Vector (O256 × O256) 1
   let p15 := peel1 p14.2
   chunk16 root chunk p0.1 p1.1 p2.1 p3.1 p4.1 p5.1 p6.1 p7.1 p8.1 p9.1 p10.1 p11.1 p12.1 p13.1 p14.1 p15.1
 
-/-- A balanced binary tree of 32 `O256` words: `Block64` is one 64-byte block (two words); four
+/-- A balanced binary tree of 32 `O256` words: `WordPair` is one 64-byte block (two words); four
 more levels of pairs give the sixteen blocks, left before right (stream order). -/
-abbrev Block64 := O256 × O256
+abbrev WordPair := O256 × O256
 
-abbrev WordTree := (((Block64 × Block64) × (Block64 × Block64)) × ((Block64 × Block64) × (Block64 × Block64))) ×
-  (((Block64 × Block64) × (Block64 × Block64)) × ((Block64 × Block64) × (Block64 × Block64)))
+abbrev WordTree := (((WordPair × WordPair) × (WordPair × WordPair)) × ((WordPair × WordPair) × (WordPair × WordPair))) ×
+  (((WordPair × WordPair) × (WordPair × WordPair)) × ((WordPair × WordPair) × (WordPair × WordPair)))
 
 /-- The words of a `WordTree` in stream order. -/
 def WordTree.words (t : WordTree) : List O256 :=
@@ -221,12 +224,50 @@ def WordTree.words (t : WordTree) : List O256 :=
 def compress1024Tree (root : Bool) (chunk : Nat) (t : WordTree) : Nat :=
   chunk16 root chunk (pair t.1.1.1.1.1 t.1.1.1.1.2) (pair t.1.1.1.2.1 t.1.1.1.2.2) (pair t.1.1.2.1.1 t.1.1.2.1.2) (pair t.1.1.2.2.1 t.1.1.2.2.2) (pair t.1.2.1.1.1 t.1.2.1.1.2) (pair t.1.2.1.2.1 t.1.2.1.2.2) (pair t.1.2.2.1.1 t.1.2.2.1.2) (pair t.1.2.2.2.1 t.1.2.2.2.2) (pair t.2.1.1.1.1 t.2.1.1.1.2) (pair t.2.1.1.2.1 t.2.1.1.2.2) (pair t.2.1.2.1.1 t.2.1.2.1.2) (pair t.2.1.2.2.1 t.2.1.2.2.2) (pair t.2.2.1.1.1 t.2.2.1.1.2) (pair t.2.2.1.2.1 t.2.2.1.2.2) (pair t.2.2.2.1.1 t.2.2.2.1.2) (pair t.2.2.2.2.1 t.2.2.2.2.2)
 
+/-- The chunk as sixteen 64-byte blocks, each a `CacheLine` (one bounded `Nat`, `val < 2 ^ 512`),
+in stream order, as fixed arguments. Block `t` is `l_t.val` directly: no halves are rebuilt. -/
+def compress1024Lines16 (root : Bool) (chunk : Nat) (l0 l1 l2 l3 l4 l5 l6 l7 l8 l9 l10 l11 l12 l13 l14 l15 : CacheLine) : Nat :=
+  chunk16 root chunk l0.val l1.val l2.val l3.val l4.val l5.val l6.val l7.val l8.val l9.val l10.val l11.val l12.val l13.val l14.val l15.val
+
+/-- One block from the front of a list of cache lines. -/
+def peelLine : List CacheLine → Nat × List CacheLine
+  | l :: rest => (l.val, rest)
+  | [] => (0, [])
+
+/-- The chunk as `Vector CacheLine 16` in stream order, read front to back. -/
+def compress1024Lines (root : Bool) (chunk : Nat) (ls : Vector CacheLine 16) : Nat :=
+  let p0 := peelLine ls.toList
+  let p1 := peelLine p0.2
+  let p2 := peelLine p1.2
+  let p3 := peelLine p2.2
+  let p4 := peelLine p3.2
+  let p5 := peelLine p4.2
+  let p6 := peelLine p5.2
+  let p7 := peelLine p6.2
+  let p8 := peelLine p7.2
+  let p9 := peelLine p8.2
+  let p10 := peelLine p9.2
+  let p11 := peelLine p10.2
+  let p12 := peelLine p11.2
+  let p13 := peelLine p12.2
+  let p14 := peelLine p13.2
+  let p15 := peelLine p14.2
+  chunk16 root chunk p0.1 p1.1 p2.1 p3.1 p4.1 p5.1 p6.1 p7.1 p8.1 p9.1 p10.1 p11.1 p12.1 p13.1 p14.1 p15.1
+
 /-! ## Reference views (specification side; not on the hot path) -/
 
 /-- The little-endian value of words in stream order: `w_0 + 2^256 w_1 + …`. -/
 def wordsVal : List O256 → Nat
   | [] => 0
   | w :: ws => Nat.add w.toNat (Nat.mul (2 ^ 256) (wordsVal ws))
+
+/-- The little-endian value of cache lines in stream order: `l_0.val + 2^512 l_1.val + …`. -/
+def linesVal : List CacheLine → Nat
+  | [] => 0
+  | l :: ls => Nat.add l.val (Nat.mul (2 ^ 512) (linesVal ls))
+
+/-- The bytes of cache lines in stream order. -/
+def linesBytes (ls : List CacheLine) : List UInt8 := (ls.map CacheLine.toListLE).flatten
 
 /-- The bytes of words in stream order (each word little-endian). -/
 def wordsBytes (ws : List O256) : List UInt8 := (ws.map fun w => KBytes.unpack 32 w.toNat).flatten

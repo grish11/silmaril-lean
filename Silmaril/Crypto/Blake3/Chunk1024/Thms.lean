@@ -2,8 +2,9 @@ module
 
 public import Silmaril.Crypto.Blake3.Chunk1024.Defs
 public import Silmaril.Crypto.Blake3.Swar.Thms
-import Silmaril.Proofs.Crypto.Blake3.Chunk1024.Entries
+import Silmaril.Proofs.Crypto.Blake3.Chunk1024.Lines
 public import Silmaril.Prelude.Sector.Page.Thms
+public import Silmaril.Prelude.CacheLine.Thms
 
 /-! # `compress1024` is BLAKE3 on one full chunk, for every input
 
@@ -24,8 +25,12 @@ sixteen blocks follow the specification chain and meet #6961's `Swar.chunkOutput
     `compress1024Page_spec`), value `Blake3Page.toNat`;
   * 32 `O256` words (fixed arguments, `Vector O256 32`, sixteen pairs, balanced tree): bytes
     `wordsBytes` (each word's 32 bytes little-endian, words in order), value `wordsVal`.
-* `compress1024Page_eq_words`: a page and a word vector holding the same 1024 bytes give the same
-  output.
+  * sixteen `CacheLine`s (fixed arguments or `Vector CacheLine 16`): bytes `linesBytes` (each line's
+    64 bytes, lines in order), value `linesVal`.
+* `compress1024Page_eq_words`, `compress1024Lines_eq_page`, `compress1024Lines_eq_words`: any two
+  of the three representations holding the same 1024 bytes give the same output;
+  `compress1024Lines16_ofHalves`: packing each adjacent word pair into a line
+  (`CacheLine.ofHalves`) gives the word entry point's output.
 -/
 
 set_option exponentiation.threshold 8192
@@ -157,5 +162,59 @@ theorem compress1024Page_eq_words_of_toNat (root : Bool) (chunk : Nat) (p : Blak
     (ws : Vector O256 32) (h : p.toNat = wordsVal ws.toList) :
     compress1024Page root chunk p = compress1024Words root chunk ws := by
   rw [compress1024Page_eq, compress1024Words_eq, h]
+
+/-! ## Cache lines -/
+
+theorem linesBytes_spec (l : List CacheLine) (h : l.length = 16) (root : Bool) (chunk : Nat) :
+    compress1024 root chunk (linesVal l) = (CV.toO256 (chunkOutput compress32 root ⟨chunk, linesBytes l⟩)).toNat := by
+  rw [← Proofs.Crypto.Blake3.Chunk1024.leVal_linesBytes,
+    compress1024_leVal _ _ _ (by rw [Proofs.Crypto.Blake3.Chunk1024.length_linesBytes, h])]
+
+/-- Sixteen lines as fixed arguments are the chunk with value `linesVal [l0, …, l15]`. -/
+theorem compress1024Lines16_eq (root : Bool) (chunk : Nat) (l0 l1 l2 l3 l4 l5 l6 l7 l8 l9 l10 l11 l12 l13 l14 l15 : CacheLine) :
+    compress1024Lines16 root chunk l0 l1 l2 l3 l4 l5 l6 l7 l8 l9 l10 l11 l12 l13 l14 l15 = compress1024 root chunk (linesVal [l0, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15]) := by
+  rw [Proofs.Crypto.Blake3.Chunk1024.lines16_eq, compress1024_eq]
+
+/-- **Lines, bytes.** The specification on the lines' bytes in stream order. -/
+theorem compress1024Lines16_spec (root : Bool) (chunk : Nat) (l0 l1 l2 l3 l4 l5 l6 l7 l8 l9 l10 l11 l12 l13 l14 l15 : CacheLine) :
+    compress1024Lines16 root chunk l0 l1 l2 l3 l4 l5 l6 l7 l8 l9 l10 l11 l12 l13 l14 l15 =
+      (CV.toO256 (chunkOutput compress32 root ⟨chunk, linesBytes [l0, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15]⟩)).toNat := by
+  rw [compress1024Lines16_eq, linesBytes_spec _ rfl]
+
+theorem compress1024Lines_eq (root : Bool) (chunk : Nat) (ls : Vector CacheLine 16) :
+    compress1024Lines root chunk ls = compress1024 root chunk (linesVal ls.toList) := by
+  rw [Proofs.Crypto.Blake3.Chunk1024.lines_eq_lines16, compress1024Lines16_eq,
+    ← Proofs.Crypto.Blake3.Chunk1024.vector16_toList]
+
+theorem compress1024Lines_spec (root : Bool) (chunk : Nat) (ls : Vector CacheLine 16) :
+    compress1024Lines root chunk ls =
+      (CV.toO256 (chunkOutput compress32 root ⟨chunk, linesBytes ls.toList⟩)).toNat := by
+  rw [compress1024Lines_eq, linesBytes_spec _ (by simp)]
+
+/-- Lines and a page with the same bytes give the same output. -/
+theorem compress1024Lines_eq_page (root : Bool) (chunk : Nat) (ls : Vector CacheLine 16) (p : Blake3Page)
+    (h : linesBytes ls.toList = p.toListLE) :
+    compress1024Lines root chunk ls = compress1024Page root chunk p := by
+  rw [compress1024Lines_spec, compress1024Page_spec, h]
+
+/-- Lines and words with the same bytes give the same output. -/
+theorem compress1024Lines_eq_words (root : Bool) (chunk : Nat) (ls : Vector CacheLine 16) (ws : Vector O256 32)
+    (h : linesBytes ls.toList = wordsBytes ws.toList) :
+    compress1024Lines root chunk ls = compress1024Words root chunk ws := by
+  rw [compress1024Lines_spec, compress1024Words_spec, h]
+
+/-- The same, stated on values (`linesVal = Blake3Page.toNat`). -/
+theorem compress1024Lines_eq_page_of_toNat (root : Bool) (chunk : Nat) (ls : Vector CacheLine 16)
+    (p : Blake3Page) (h : linesVal ls.toList = p.toNat) :
+    compress1024Lines root chunk ls = compress1024Page root chunk p := by
+  rw [compress1024Lines_eq, compress1024Page_eq, h]
+
+/-- **Two `O256` words per line.** Packing each adjacent pair with `CacheLine.ofHalves` (low word
+first) and hashing the lines is hashing the words. -/
+theorem compress1024Lines16_ofHalves (root : Bool) (chunk : Nat) (w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28 w29 w30 w31 : O256) :
+    compress1024Lines16 root chunk (CacheLine.ofHalves w0 w1) (CacheLine.ofHalves w2 w3) (CacheLine.ofHalves w4 w5) (CacheLine.ofHalves w6 w7) (CacheLine.ofHalves w8 w9) (CacheLine.ofHalves w10 w11) (CacheLine.ofHalves w12 w13) (CacheLine.ofHalves w14 w15) (CacheLine.ofHalves w16 w17) (CacheLine.ofHalves w18 w19) (CacheLine.ofHalves w20 w21) (CacheLine.ofHalves w22 w23) (CacheLine.ofHalves w24 w25) (CacheLine.ofHalves w26 w27) (CacheLine.ofHalves w28 w29) (CacheLine.ofHalves w30 w31) = compress1024Words32 root chunk w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28 w29 w30 w31 := by
+  rw [compress1024Lines16_spec, compress1024Words32_spec]
+  congr 4
+  simp [linesBytes, wordsBytes, CacheLine.toListLE_ofHalves]
 
 end Silmaril.Crypto.Blake3.Chunk1024
