@@ -33,12 +33,12 @@ structure CodedModel (Φ : Type u) [HasTy Φ Syntax.Ty] (A : Syntax.Ty) where
   caller : Payload A
   handler : StatePrimitives Φ store
 
-def CodedModel.raw (M : CodedModel.{u,v} Φ A) : Institution.Observational.Model.{u,0,v} Φ 1 :=
+abbrev CodedModel.raw (M : CodedModel.{u,v} Φ A) : Institution.Observational.Model.{u,0,v} Φ 1 :=
   (model M.handler (emptyBindings.push M.caller)).raw
 
 /-- Rebind only the captured value of the existing observational model.
 Both endpoint models use the same handler and machine-state carrier. -/
-def CodedModel.atEntry (M : CodedModel.{u,v} Φ A) (e : CodedEntry Φ A L) :
+abbrev CodedModel.atEntry (M : CodedModel.{u,v} Φ A) (e : CodedEntry Φ A L) :
     Institution.Observational.Model.{u,0,v} Φ 1 :=
   { M.raw with bound := fun i => (emptyBindings.push (e.decode M.caller) i).val }
 
