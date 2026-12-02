@@ -133,4 +133,12 @@ theorem fixpoint_sync (T : PackedType GF → PackedType GF) (guard : TypeContrac
     (step : ∀ ty, Sync ty → Sync (T ty)) : Sync (type_fixpoint T guard) :=
   fixpoint_trait T guard Sync bool_sync step sync_limit_preserving
 
+theorem fixpoint_send_sync (T : PackedType GF → PackedType GF) (guard : TypeContractive T)
+    (sendStep : ∀ ty, Send ty → Sync ty → Send (T ty))
+    (syncStep : ∀ ty, Sync ty → Sync (T ty)) :
+    Send (type_fixpoint T guard) ∧ Sync (type_fixpoint T guard) :=
+  fixpoint_trait T guard (fun ty => Send ty ∧ Sync ty) ⟨bool_send, bool_sync⟩
+    (fun ty h => ⟨sendStep ty h.1 h.2, syncStep ty h.2⟩)
+    (LimitPreserving.and send_limit_preserving sync_limit_preserving)
+
 end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Packed
