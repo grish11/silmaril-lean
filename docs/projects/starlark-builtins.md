@@ -83,6 +83,54 @@ renders these inputs. The same-source oracle checks Go's cyclic-list
 and float results alongside the reached operand effects.
 [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringRenderChecks.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#stock-repr-and-str)
 
+## String percent formatting
+
+The written interpolation grammar uses a single conversion byte after
+`%` and treats adjacent `%%` as a literal percent without consuming
+an operand. A tuple on the right supplies its immediate fields in order.
+Every other value supplies one positional argument. To use a tuple as a
+single conversion argument, the source must wrap it in a singleton tuple.
+The inner tuple then reaches the rendering rule, where aggregate values
+remain outside the checked profile.
+[Pinned interpolation spec][spec-percent] · [Pinned Go parser][go-percent]
+
+Ordinary `%` with a text or raw Starlark string on the left uses the
+same checked rendering pieces as `format`. `%s` copies string bytes
+and uses the common integer, Boolean and `None` spellings. `%r`
+quotes Starlark strings, including malformed bytes. The integer forms
+`%d`, `%i`, `%o`, `%x`, and `%X` use exact signed integer
+spellings without prefixes. Booleans fault in those forms. Go accepts
+float-to-integer truncation, and that input remains unadmitted here.
+The float forms, `%c`, and aggregate rendering are outside this slice.
+Flags, width, precision and length modifiers are outside the grammar.
+Numeric modulo and the existing augmentation rules retain their dispatch.
+
+Pinned Go adds `%(key)` to the written positional grammar. The checked
+route reads a live canonical dictionary by the exact Starlark string
+bytes in the field name. Names end at the first closing parenthesis.
+Key parsing and lookup precede conversion validation. A reached named
+conversion advances the positional index and may itself be `%`.
+A dictionary operand bypasses the final surplus-argument check. For
+positional fields, exhaustion precedes validation of the conversion,
+including a trailing `%`. Without a dictionary, leftover arguments
+fault after the scan. Host mappings are outside the checked value model.
+
+Both operand expressions run left to right before the parser reads any
+operand fields. It stops at the first reached failure. After the scan and
+surplus check, the exact 65,536-byte size limit is tested before output
+assembly. The result uses ordinary UTF-8 text or a raw Starlark string
+according to the assembled bytes. Neither exit adds a language heap cell.
+The independent rules agree with the executable on the exact result or
+fault and preserve the full reached state.
+[Interpolation rules and proof](../../Silmaril/Languages/Starlark/Lists/PercentFormat/Thms.lean) · [Operator agreement](../../Silmaril/Languages/Starlark/Lists/Thms.lean)
+
+The same-source CPython controls distinguish padding and sign flags,
+Boolean numeric formatting, single-quote repr, named `%`, and the
+precedence of incomplete format text on an exhausted operand. Pinned
+Go and CPython can return the 65,540-byte result that reaches the checked
+cap. Raw-fragment source controls compare byte output with pinned Go.
+[Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/PercentFormatChecks.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#string-percent-formatting)
+
 ## Materializing ranges
 
 `list(range(...))` and `tuple(range(...))` consume the same exact cursor as
@@ -825,7 +873,7 @@ generated from Go 1.25.14's Unicode 15.0.0 `strconv.IsPrint`.
 Float spelling and rendering collections, ranges, views, functions and
 builtins remain open. A reached excluded value raises a format-value
 fault. The same renderer serves [stock repr and str](#stock-repr-and-str).
-String `%` formatting remains open.
+[String `%`](#string-percent-formatting) also uses the shared rendering pieces.
 
 The executable measures the rendering plan after all reached fields pass,
 then compares its byte length to 65,536 before assembling the output. A
@@ -1385,3 +1433,6 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [spec-str]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#str
 [go-repr]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L966-L973
 [go-str]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1090-L1107
+
+[spec-percent]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string-interpolation
+[go-percent]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1525-L1646

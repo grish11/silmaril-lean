@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringFormat.Operational.Defs
-import Silmaril.Languages.Starlark.Functions.Builtins.StringQuote.Thms
+import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Thms
 
 public section
 
@@ -72,45 +72,6 @@ private theorem selection_run (args numbering name) :
       | manual => simpa [selectFormat, decimal] using SelectsFormat.manual (Or.inr rfl) decimal (position_run ..)
       | automatic => simpa [selectFormat, decimal] using SelectsFormat.manualAfterAutomatic decimal
 
-private theorem render_string {quoted value bytes} (read : Value.stringBytes? value = some bytes) :
-    renderFormat quoted value = .ok (if quoted then .quoted bytes else .bytes bytes) := by
-  cases value <;> cases read <;> cases quoted <;> rfl
-
-private theorem render_eq {quoted value out} (ran : RendersFormat quoted value out) :
-    renderFormat quoted value = out := by
-  cases ran with
-  | plain bytes mode => simp [render_string bytes, mode]
-  | quote bytes mode => simp [render_string bytes, mode]
-  | excluded bytes notNone notBool notInt =>
-    cases value with
-    | scalar scalar =>
-      cases scalar with
-      | none => exact (notNone rfl).elim
-      | bool => exact (notBool _ rfl).elim
-      | int => exact (notInt _ rfl).elim
-      | float => rfl
-    | string | rawString => cases bytes
-    | _ => rfl
-  | _ => rfl
-
-private theorem rendersString {value : Value} {bytes : Array UInt8} (quoted : Bool)
-    (read : value.stringBytes? = some bytes) : RendersFormat quoted value (renderFormat quoted value) := by
-  cases quoted
-  · exact render_eq (.plain read rfl) ▸ RendersFormat.plain read rfl
-  · exact render_eq (.quote read rfl) ▸ RendersFormat.quote read rfl
-
-private theorem render_run (quoted : Bool) (value : Value) :
-    RendersFormat quoted value (renderFormat quoted value) := by
-  cases value with
-  | scalar scalar =>
-    cases scalar with
-    | none => exact .none
-    | bool flag => exact .boolean flag
-    | int number => exact .integer number
-    | float => exact .excluded rfl (by simp) (by simp) (by simp)
-  | string | rawString => exact rendersString quoted rfl
-  | _ => exact .excluded rfl (by simp) (by simp) (by simp)
-
 private theorem field_eq {args : Actual} {numbering : FormatNumbering} {body : List UInt8}
     {out : Except Error (FormatNumbering × FormatPiece)}
     (ran : FormatsField args numbering (parseFormatField body) out) :
@@ -122,9 +83,9 @@ private theorem field_eq {args : Actual} {numbering : FormatNumbering} {body : L
   | badConversion h spec plain quoted =>
     simp [formatField, selection_eq h, bind, Except.bind, spec, beq_iff_eq, plain, quoted]
   | plain h spec conv rendered =>
-    simp [formatField, selection_eq h, bind, Except.bind, spec, conv, render_eq rendered, Functor.map]
+    simp [formatField, selection_eq h, bind, Except.bind, spec, conv, (rendersFormat_iff ..).mp rendered, Functor.map]
   | quoted h spec conv rendered =>
-    simp [formatField, selection_eq h, bind, Except.bind, spec, conv, render_eq rendered, Functor.map]
+    simp [formatField, selection_eq h, bind, Except.bind, spec, conv, (rendersFormat_iff ..).mp rendered, Functor.map]
 
 private theorem field_total (args : Actual) (numbering : FormatNumbering) (field : FormatField) :
     ∃ out, FormatsField args numbering field out := by
@@ -135,9 +96,9 @@ private theorem field_total (args : Actual) (numbering : FormatNumbering) (field
     obtain ⟨next, value⟩ := result
     by_cases spec : field.specification = []
     · by_cases plain : field.conversion = [115]
-      · exact ⟨_, .plain (selected ▸ ran) spec plain (render_run ..)⟩
+      · exact ⟨_, .plain (selected ▸ ran) spec plain ((rendersFormat_iff ..).mpr rfl)⟩
       · by_cases quoted : field.conversion = [114]
-        · exact ⟨_, .quoted (selected ▸ ran) spec quoted (render_run ..)⟩
+        · exact ⟨_, .quoted (selected ▸ ran) spec quoted ((rendersFormat_iff ..).mpr rfl)⟩
         · exact ⟨_, .badConversion (selected ▸ ran) spec plain quoted⟩
     · exact ⟨_, .badSpec (selected ▸ ran) spec⟩
 
@@ -218,15 +179,9 @@ private theorem scan_total (args : Actual) (input : List UInt8) (numbering : For
       | none => exact ⟨_, .skip step ran⟩
       | some => exact ⟨_, .emit step ran⟩
 
-private theorem piece_size (piece : FormatPiece) : piece.size = piece.contents.length := by
-  cases piece with
-  | byte => rfl
-  | bytes => simp [FormatPiece.size, FormatPiece.contents]
-  | quoted => exact quoteStringSize_eq_length _
-
 private theorem plan_size (pieces : List FormatPiece) :
     (pieces.map FormatPiece.size).sum = (pieces.flatMap FormatPiece.contents).length := by
-  simp only [List.length_flatMap, ← piece_size]
+  simp only [List.length_flatMap, ← formatPiece_size_eq_length]
 
 private theorem format_eq {template : Array UInt8} {args : Actual} {out : Except Error Value}
     (ran : Formats template args out) : formatQuery template args = out := by

@@ -1,0 +1,224 @@
+module
+
+public import Silmaril.Languages.Starlark.Lists.PercentFormat.Operational.Defs
+import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Thms
+
+public section
+
+namespace Silmaril.Proofs.Languages.Starlark.Lists
+
+open Silmaril.Languages.Starlark.Lists
+open Silmaril.Languages.Starlark.Functions.Builtins
+
+private theorem numeric_eq {byte} {value : Value} {out} (ran : NumericPercents byte value out) :
+    percentNumeric byte value = out := by
+  cases ran with
+  | integer style valueEq => simp [percentNumeric, style, valueEq]
+  | badInteger style noInt =>
+    cases value with
+    | scalar scalar =>
+      cases scalar with
+      | int => exact (noInt _ rfl).elim
+      | _ => simp [percentNumeric, style]
+    | _ => simp [percentNumeric, style]
+  | excluded style supported | unknown style supported => simp [percentNumeric, style, supported]
+
+private theorem numeric_run (byte : UInt8) (value : Value) :
+    NumericPercents byte value (percentNumeric byte value) := by
+  cases style : percentIntegerStyle byte with
+  | none =>
+    cases excluded : percentExcludedConversion byte
+    · exact numeric_eq (.unknown style excluded) ▸ NumericPercents.unknown style excluded
+    · exact numeric_eq (.excluded style excluded) ▸ NumericPercents.excluded style excluded
+  | some kind =>
+    obtain ⟨base, upper⟩ := kind
+    by_cases integer : ∃ number, value = .scalar (.int number)
+    · obtain ⟨_, rfl⟩ := integer
+      exact numeric_eq (.integer style rfl) ▸ NumericPercents.integer style rfl
+    · have rejected : ∀ number, value ≠ .scalar (.int number) := fun number h => integer ⟨number, h⟩
+      exact numeric_eq (.badInteger style rejected) ▸ NumericPercents.badInteger style rejected
+
+private theorem converts_eq {byte} {value : Value} {out} (ran : PercentConverts value byte out) :
+    percentConversion byte value = out := by
+  cases ran with
+  | plain rendered | quoted rendered => exact (rendersFormat_iff ..).mp rendered
+  | percent => rfl
+  | numeric notPlain notQuote notPercent numeric =>
+    simp [percentConversion, notPlain, notQuote, notPercent, numeric_eq numeric]
+
+private theorem converts_run (byte : UInt8) (value : Value) :
+    PercentConverts value byte (percentConversion byte value) := by
+  by_cases plain : byte = 115
+  · subst byte
+    exact .plain ((rendersFormat_iff ..).mpr rfl)
+  · by_cases quoted : byte = 114
+    · subst byte
+      exact .quoted ((rendersFormat_iff ..).mpr rfl)
+    · by_cases percent : byte = 37
+      · subst byte; exact .percent
+      · simpa only [percentConversion, ite_eq_right plain, ite_eq_right quoted, ite_eq_right percent] using
+          PercentConverts.numeric plain quoted percent (numeric_run byte value)
+
+private theorem names_eq {heap rhs key out} (ran : PercentNames heap rhs key out) :
+    percentNamed heap rhs key = out := by
+  cases ran with
+  | hit mapping read | miss mapping read => rw [mapping, percentNamed, read]
+  | fault mapping read notMissing =>
+    rw [mapping, percentNamed, read]
+    rename_i error _
+    cases error <;> first | rfl | exact (notMissing _ rfl).elim
+  | unmapped notDict => cases rhs <;> first | rfl | exact (notDict _ rfl).elim
+
+private theorem names_run (heap : Heap) (rhs : Value) (key : List UInt8) :
+    PercentNames heap rhs key (percentNamed heap rhs key) := by
+  by_cases mapped : ∃ address, rhs = .dict address
+  · obtain ⟨address, rfl⟩ := mapped
+    cases read : readDict address (Value.ofStringBytes key.toArray) { heap := heap } with
+    | ok => exact names_eq (.hit rfl read) ▸ PercentNames.hit rfl read
+    | error error reached =>
+      by_cases miss : ∃ operand, error = .missingKey operand
+      · obtain ⟨_, rfl⟩ := miss
+        exact names_eq (.miss rfl read) ▸ PercentNames.miss rfl read
+      · have other : ∀ operand, error ≠ .missingKey operand := fun operand h => miss ⟨operand, h⟩
+        exact names_eq (.fault rfl read other) ▸ PercentNames.fault rfl read other
+  · have unmapped : ∀ address, rhs ≠ .dict address := fun address h => mapped ⟨address, h⟩
+    exact names_eq (.unmapped unmapped) ▸ PercentNames.unmapped unmapped
+
+private theorem advance_eq {heap rhs args mode byte out} (ran : AdvancesPercent heap rhs args mode byte out) :
+    advancePercent heap rhs args mode byte = out := by
+  cases ran with
+  | literal notPercent => simp [advancePercent, notPercent]
+  | missing notPercent notKey => simp [advancePercent, notPercent, notKey]
+  | positional notPercent notKey converted =>
+    simp [advancePercent, notPercent, notKey, converts_eq converted, Functor.map]
+  | keyByte notClose => simp [advancePercent, notClose]
+  | keyEnd lookup => simp [advancePercent, names_eq lookup, Functor.map]
+  | named converted => simp [advancePercent, converts_eq converted, Functor.map]
+  | _ => rfl
+
+private theorem advance_total (heap : Heap) (rhs : Value) (args : List Value) (mode : PercentMode) (byte : UInt8) :
+    ∃ out, AdvancesPercent heap rhs args mode byte out := by
+  cases mode with
+  | literal =>
+    by_cases marker : byte = 37
+    · subst byte; exact ⟨_, .start⟩
+    · exact ⟨_, .literal marker⟩
+  | percent =>
+    by_cases marker : byte = 37
+    · subst byte; exact ⟨_, .escape⟩
+    · by_cases key : byte = 40
+      · subst byte; exact ⟨_, .keyStart⟩
+      · cases args with
+        | nil => exact ⟨_, .missing marker key⟩
+        | cons value _ => exact ⟨_, .positional marker key (converts_run byte value)⟩
+  | key reversed =>
+    by_cases closes : byte = 41
+    · subst byte
+      exact ⟨_, .keyEnd (names_run heap rhs reversed.reverse)⟩
+    · exact ⟨_, .keyByte closes⟩
+  | named value => exact ⟨_, .named (converts_run byte value)⟩
+
+private theorem finish_eq {rhs args mode out} (ran : FinishesPercent rhs args mode out) :
+    finishPercent rhs args mode = out := by
+  cases ran with
+  | mapping mapping => simp [finishPercent, mapping, percentMapping]
+  | surplus notMapping => cases rhs <;> first | rfl | exact (notMapping _ rfl).elim
+  | _ => rfl
+
+private theorem finish_total (rhs : Value) (args : List Value) (mode : PercentMode) :
+    ∃ out, FinishesPercent rhs args mode out := by
+  cases mode with
+  | literal =>
+    cases args with
+    | nil => exact ⟨_, .exhausted⟩
+    | cons =>
+      by_cases mapped : ∃ address, rhs = .dict address
+      · obtain ⟨_, rfl⟩ := mapped
+        exact ⟨_, .mapping rfl⟩
+      · exact ⟨_, .surplus fun address h => mapped ⟨address, h⟩⟩
+  | percent => cases args <;> first | exact ⟨_, .missing⟩ | exact ⟨_, .incomplete⟩
+  | key => exact ⟨_, .incompleteKey⟩
+  | named => exact ⟨_, .incompleteNamed⟩
+
+private theorem scan_eq {heap rhs input args mode out} (ran : ScansPercent heap rhs input args mode out)
+    (reversed : List FormatPiece) :
+    scanPercent heap rhs input args mode reversed = out.map (reversed.reverse ++ ·) := by
+  induction ran generalizing reversed with
+  | @done args mode finishedOut finished =>
+    rw [scanPercent, finish_eq finished]
+    cases finishedOut with
+    | error => rfl
+    | ok result => cases result; simp [Functor.map, Except.map]
+  | error step => simp [scanPercent, advance_eq step, bind, Except.bind, Except.map]
+  | skip step _ ih => simpa [scanPercent, advance_eq step, bind, Except.bind] using ih reversed
+  | @emit byte rest args remaining mode next piece out step _ ih =>
+    rw [scanPercent, advance_eq step]
+    change scanPercent heap rhs rest remaining next (piece :: reversed) = _
+    rw [ih]
+    cases out <;> simp [Except.map, List.reverse_cons, List.append_assoc]
+
+private theorem scan_total (heap : Heap) (rhs : Value) (input : List UInt8) (args : List Value)
+    (mode : PercentMode) : ∃ out, ScansPercent heap rhs input args mode out := by
+  induction input generalizing args mode with
+  | nil =>
+    obtain ⟨_, finished⟩ := finish_total rhs args mode
+    exact ⟨_, .done finished⟩
+  | cons byte rest ih =>
+    obtain ⟨result, step⟩ := advance_total heap rhs args mode byte
+    cases result with
+    | error => exact ⟨_, .error step⟩
+    | ok transition =>
+      obtain ⟨remaining, next, piece⟩ := transition
+      obtain ⟨_, ran⟩ := ih remaining next
+      cases piece with
+      | none => exact ⟨_, .skip step ran⟩
+      | some => exact ⟨_, .emit step ran⟩
+
+private theorem arguments_eq {heap rhs out} (ran : PercentArguments heap rhs out) :
+    percentArguments heap rhs = out := by
+  cases ran with
+  | tuple read => exact read
+  | single notTuple => cases rhs <;> first | rfl | exact (notTuple _ rfl).elim
+
+private theorem arguments_run (heap : Heap) (rhs : Value) : PercentArguments heap rhs (percentArguments heap rhs) := by
+  cases rhs <;> first | exact .tuple rfl | exact .single (by intro _ h; cases h)
+
+private theorem plan_size (pieces : List FormatPiece) :
+    (pieces.map FormatPiece.size).sum = (pieces.flatMap FormatPiece.contents).length := by
+  simp only [List.length_flatMap, ← formatPiece_size_eq_length]
+
+private theorem query_eq {heap template rhs out} (ran : PercentFormats heap template rhs out) :
+    percentQuery heap template rhs = out := by
+  cases ran with
+  | argumentsError read => simp [percentQuery, arguments_eq read, bind, Except.bind]
+  | scanError read scan =>
+    simp [percentQuery, arguments_eq read, scan_eq scan [], Except.map, bind, Except.bind]
+  | oversized read scan size =>
+    simp only [percentQuery, arguments_eq read, scan_eq scan [], Except.map, List.reverse_nil, List.nil_append,
+      bind, Except.bind, plan_size, checkSequenceSize, ite_eq_right (Nat.not_le.mpr size)]
+  | rendered read scan size =>
+    simp only [percentQuery, arguments_eq read, scan_eq scan [], Except.map, List.reverse_nil, List.nil_append,
+      bind, Except.bind, plan_size, checkSequenceSize, ite_eq_left size]
+    rfl
+
+theorem percentFormats_iff (heap : Heap) (template : Array UInt8) (rhs : Value) (out : Except Error Value) :
+    PercentFormats heap template rhs out ↔ percentQuery heap template rhs = out := by
+  constructor
+  · exact query_eq
+  · intro computed
+    suffices ∃ result, PercentFormats heap template rhs result by
+      obtain ⟨_, ran⟩ := this
+      exact ((query_eq ran).symm.trans computed) ▸ ran
+    have args := arguments_run heap rhs
+    cases unpacked : percentArguments heap rhs with
+    | error => exact ⟨_, .argumentsError (unpacked ▸ args)⟩
+    | ok values =>
+      obtain ⟨result, scanned⟩ := scan_total heap rhs template.toList values .literal
+      cases result with
+      | error => exact ⟨_, .scanError (unpacked ▸ args) scanned⟩
+      | ok pieces =>
+        by_cases fits : (pieces.flatMap FormatPiece.contents).length ≤ sequenceSizeLimit
+        · exact ⟨_, .rendered (unpacked ▸ args) scanned fits⟩
+        · exact ⟨_, .oversized (unpacked ▸ args) scanned (Nat.lt_of_not_ge fits)⟩
+
+end Silmaril.Proofs.Languages.Starlark.Lists

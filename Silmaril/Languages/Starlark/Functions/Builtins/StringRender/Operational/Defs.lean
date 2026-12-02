@@ -9,6 +9,21 @@ namespace Silmaril.Languages.Starlark.Functions.Builtins
 
 open Lists
 
+inductive RendersFormat (quoted : Bool) : Lists.Value → Except Error FormatPiece → Prop where
+  | none : RendersFormat quoted (.scalar .none) (.ok (.bytes "None".toUTF8.data))
+  | boolean (flag : Bool) :
+      RendersFormat quoted (.scalar (.bool flag)) (.ok (.bytes (if flag then "True" else "False").toUTF8.data))
+  | integer (number : Int) :
+      RendersFormat quoted (.scalar (.int number)) (.ok (.bytes (toString number).toUTF8.data))
+  | plain {value bytes} :
+      value.stringBytes? = some bytes → quoted = false → RendersFormat quoted value (.ok (.bytes bytes))
+  | quote {value bytes} :
+      value.stringBytes? = some bytes → quoted = true → RendersFormat quoted value (.ok (.quoted bytes))
+  | excluded {value : Lists.Value} :
+      value.stringBytes? = none → value ≠ .scalar .none →
+      (∀ flag, value ≠ .scalar (.bool flag)) → (∀ number, value ≠ .scalar (.int number)) →
+      RendersFormat quoted value (.error (.formatValue value quoted))
+
 inductive ScalarRenderings : Lists.Value → String → Prop where
   | none : ScalarRenderings (.scalar .none) "None"
   | boolean (flag : Bool) : ScalarRenderings (.scalar (.bool flag)) (if flag then "True" else "False")

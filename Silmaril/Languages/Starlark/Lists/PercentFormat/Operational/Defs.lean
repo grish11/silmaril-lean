@@ -1,0 +1,122 @@
+module
+
+public import Silmaril.Languages.Starlark.Lists.PercentFormat.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Operational.Defs
+
+public section
+
+namespace Silmaril.Languages.Starlark.Lists
+
+open Functions.Builtins (FormatPiece RendersFormat)
+
+inductive NumericPercents (conversion : UInt8) (value : Value) : Except Error FormatPiece → Prop where
+  | integer {base : Nat} {upper : Bool} {number : Int} :
+      percentIntegerStyle conversion = some (base, upper) → value = .scalar (.int number) →
+      NumericPercents conversion value (.ok (.bytes (percentIntegerText base upper number).toUTF8.data))
+  | badInteger {base : Nat} {upper : Bool} :
+      percentIntegerStyle conversion = some (base, upper) → (∀ number, value ≠ .scalar (.int number)) →
+      NumericPercents conversion value (.error (.percentIntegerType conversion value))
+  | excluded : percentIntegerStyle conversion = none → percentExcludedConversion conversion = true →
+      NumericPercents conversion value (.error (.percentUnsupported conversion))
+  | unknown : percentIntegerStyle conversion = none → percentExcludedConversion conversion = false →
+      NumericPercents conversion value (.error (.percentUnknown conversion))
+
+inductive PercentConverts (value : Value) : UInt8 → Except Error FormatPiece → Prop where
+  | plain {out : Except Error FormatPiece} : RendersFormat false value out → PercentConverts value 115 out
+  | quoted {out : Except Error FormatPiece} : RendersFormat true value out → PercentConverts value 114 out
+  | percent : PercentConverts value 37 (.ok (.byte 37))
+  | numeric {byte : UInt8} {out : Except Error FormatPiece} :
+      byte ≠ 115 → byte ≠ 114 → byte ≠ 37 →
+      NumericPercents byte value out → PercentConverts value byte out
+
+/-- Use the canonical checked dictionary read, with a separate interpolation
+fault on absence. Host mappings are outside the value language. -/
+inductive PercentNames (heap : Heap) (rhs : Value) (key : List UInt8) : Except Error Value → Prop where
+  | hit {address : Address} {value : Value} {reached : State} :
+      rhs = .dict address →
+      readDict address (Value.ofStringBytes key.toArray) { heap := heap } = .ok value reached →
+      PercentNames heap rhs key (.ok value)
+  | miss {address : Address} {missing : Value} {reached : State} :
+      rhs = .dict address →
+      readDict address (Value.ofStringBytes key.toArray) { heap := heap } = .error (.missingKey missing) reached →
+      PercentNames heap rhs key (.error (.percentMissingKey key))
+  | fault {address : Address} {error : Error} {reached : State} :
+      rhs = .dict address →
+      readDict address (Value.ofStringBytes key.toArray) { heap := heap } = .error error reached →
+      (∀ missing, error ≠ .missingKey missing) → PercentNames heap rhs key (.error error)
+  | unmapped : (∀ address, rhs ≠ .dict address) → PercentNames heap rhs key (.error .percentMapping)
+
+inductive AdvancesPercent (heap : Heap) (rhs : Value) :
+    List Value → PercentMode → UInt8 → Except Error PercentTransition → Prop where
+  | literal {args : List Value} {byte : UInt8} : byte ≠ 37 →
+      AdvancesPercent heap rhs args .literal byte (.ok (args, .literal, some (.byte byte)))
+  | start {args : List Value} :
+      AdvancesPercent heap rhs args .literal 37 (.ok (args, .percent, none))
+  | escape {args : List Value} :
+      AdvancesPercent heap rhs args .percent 37 (.ok (args, .literal, some (.byte 37)))
+  | keyStart {args : List Value} :
+      AdvancesPercent heap rhs args .percent 40 (.ok (args, .key [], none))
+  | missing {byte : UInt8} : byte ≠ 37 → byte ≠ 40 →
+      AdvancesPercent heap rhs [] .percent byte (.error .percentNotEnough)
+  | positional {value : Value} {rest : List Value} {byte : UInt8} {out : Except Error FormatPiece} :
+      byte ≠ 37 → byte ≠ 40 → PercentConverts value byte out →
+      AdvancesPercent heap rhs (value :: rest) .percent byte (out.map fun piece => (rest, .literal, some piece))
+  | keyByte {args : List Value} {reversed : List UInt8} {byte : UInt8} : byte ≠ 41 →
+      AdvancesPercent heap rhs args (.key reversed) byte (.ok (args, .key (byte :: reversed), none))
+  | keyEnd {args : List Value} {reversed : List UInt8} {out : Except Error Value} :
+      PercentNames heap rhs reversed.reverse out →
+      AdvancesPercent heap rhs args (.key reversed) 41 (out.map fun value => (args, .named value, none))
+  | named {args : List Value} {value : Value} {byte : UInt8} {out : Except Error FormatPiece} :
+      PercentConverts value byte out →
+      AdvancesPercent heap rhs args (.named value) byte (out.map fun piece => (args.drop 1, .literal, some piece))
+
+inductive FinishesPercent (rhs : Value) : List Value → PercentMode → Except Error Unit → Prop where
+  | exhausted : FinishesPercent rhs [] .literal (.ok ())
+  | mapping {args : List Value} {address : Address} : rhs = .dict address →
+      FinishesPercent rhs args .literal (.ok ())
+  | surplus {value : Value} {rest : List Value} :
+      (∀ address, rhs ≠ .dict address) → FinishesPercent rhs (value :: rest) .literal (.error .percentTooMany)
+  | missing : FinishesPercent rhs [] .percent (.error .percentNotEnough)
+  | incomplete {value : Value} {rest : List Value} :
+      FinishesPercent rhs (value :: rest) .percent (.error .percentIncomplete)
+  | incompleteKey {args : List Value} {reversed : List UInt8} :
+      FinishesPercent rhs args (.key reversed) (.error .percentIncompleteKey)
+  | incompleteNamed {args : List Value} {value : Value} :
+      FinishesPercent rhs args (.named value) (.error .percentIncomplete)
+
+inductive ScansPercent (heap : Heap) (rhs : Value) :
+    List UInt8 → List Value → PercentMode → Except Error (List FormatPiece) → Prop where
+  | done {args : List Value} {mode : PercentMode} {out : Except Error Unit} :
+      FinishesPercent rhs args mode out → ScansPercent heap rhs [] args mode (out.map fun () => [])
+  | error {byte : UInt8} {rest : List UInt8} {args : List Value} {mode : PercentMode} {error : Error} :
+      AdvancesPercent heap rhs args mode byte (.error error) →
+      ScansPercent heap rhs (byte :: rest) args mode (.error error)
+  | skip {byte : UInt8} {rest : List UInt8} {args remaining : List Value} {mode next : PercentMode}
+      {out : Except Error (List FormatPiece)} :
+      AdvancesPercent heap rhs args mode byte (.ok (remaining, next, none)) →
+      ScansPercent heap rhs rest remaining next out → ScansPercent heap rhs (byte :: rest) args mode out
+  | emit {byte : UInt8} {rest : List UInt8} {args remaining : List Value} {mode next : PercentMode}
+      {piece : FormatPiece} {out : Except Error (List FormatPiece)} :
+      AdvancesPercent heap rhs args mode byte (.ok (remaining, next, some piece)) →
+      ScansPercent heap rhs rest remaining next out → ScansPercent heap rhs (byte :: rest) args mode (out.map (piece :: ·))
+
+inductive PercentArguments (heap : Heap) : Value → Except Error (List Value) → Prop where
+  | tuple {address : Address} {out : Except Error (List Value)} :
+      heap.tupleFields address = out → PercentArguments heap (.tuple address) out
+  | single {value : Value} : (∀ address, value ≠ .tuple address) → PercentArguments heap value (.ok [value])
+
+inductive PercentFormats (heap : Heap) (template : Array UInt8) (rhs : Value) : Except Error Value → Prop where
+  | argumentsError {error : Error} : PercentArguments heap rhs (.error error) →
+      PercentFormats heap template rhs (.error error)
+  | scanError {args : List Value} {error : Error} : PercentArguments heap rhs (.ok args) →
+      ScansPercent heap rhs template.toList args .literal (.error error) → PercentFormats heap template rhs (.error error)
+  | oversized {args : List Value} {pieces : List FormatPiece} : PercentArguments heap rhs (.ok args) →
+      ScansPercent heap rhs template.toList args .literal (.ok pieces) →
+      sequenceSizeLimit < (pieces.flatMap FormatPiece.contents).length →
+      PercentFormats heap template rhs (.error (.sequenceSizeLimit (pieces.flatMap FormatPiece.contents).length))
+  | rendered {args : List Value} {pieces : List FormatPiece} : PercentArguments heap rhs (.ok args) →
+      ScansPercent heap rhs template.toList args .literal (.ok pieces) →
+      (pieces.flatMap FormatPiece.contents).length ≤ sequenceSizeLimit →
+      PercentFormats heap template rhs (.ok (Value.ofStringBytes (pieces.flatMap FormatPiece.contents).toArray))
+
+end Silmaril.Languages.Starlark.Lists

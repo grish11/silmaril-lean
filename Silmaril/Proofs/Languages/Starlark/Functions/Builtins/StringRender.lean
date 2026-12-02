@@ -10,6 +10,55 @@ namespace Silmaril.Proofs.Languages.Starlark.Functions.Builtins
 open Silmaril.Languages.Starlark.Functions.Builtins
 open Silmaril.Languages.Starlark.Lists
 
+private theorem render_string {quoted value bytes} (read : Value.stringBytes? value = some bytes) :
+    renderFormat quoted value = .ok (if quoted then .quoted bytes else .bytes bytes) := by
+  cases value <;> cases read <;> cases quoted <;> rfl
+
+theorem renderFormat_eq {quoted value out} (ran : RendersFormat quoted value out) :
+    renderFormat quoted value = out := by
+  cases ran with
+  | plain bytes mode => simp [render_string bytes, mode]
+  | quote bytes mode => simp [render_string bytes, mode]
+  | excluded bytes notNone notBool notInt =>
+    cases value with
+    | scalar scalar =>
+      cases scalar with
+      | none => exact (notNone rfl).elim
+      | bool => exact (notBool _ rfl).elim
+      | int => exact (notInt _ rfl).elim
+      | float => rfl
+    | string | rawString => cases bytes
+    | _ => rfl
+  | _ => rfl
+
+private theorem rendersString {value : Value} {bytes : Array UInt8} (quoted : Bool)
+    (read : value.stringBytes? = some bytes) : RendersFormat quoted value (renderFormat quoted value) := by
+  cases quoted
+  · exact renderFormat_eq (.plain read rfl) ▸ RendersFormat.plain read rfl
+  · exact renderFormat_eq (.quote read rfl) ▸ RendersFormat.quote read rfl
+
+theorem rendersFormat_run (quoted : Bool) (value : Value) :
+    RendersFormat quoted value (renderFormat quoted value) := by
+  cases value with
+  | scalar scalar =>
+    cases scalar with
+    | none => exact .none
+    | bool flag => exact .boolean flag
+    | int number => exact .integer number
+    | float => exact .excluded rfl (by simp) (by simp) (by simp)
+  | string | rawString => exact rendersString quoted rfl
+  | _ => exact .excluded rfl (by simp) (by simp) (by simp)
+
+theorem rendersFormat_iff (quoted : Bool) (value : Value) (out : Except Error FormatPiece) :
+    RendersFormat quoted value out ↔ renderFormat quoted value = out :=
+  ⟨renderFormat_eq, fun computed => computed ▸ rendersFormat_run quoted value⟩
+
+theorem formatPiece_size_eq_length (piece : FormatPiece) : piece.size = piece.contents.length := by
+  cases piece with
+  | byte => rfl
+  | bytes => simp [FormatPiece.size, FormatPiece.contents]
+  | quoted => exact quoteStringSize_eq_length _
+
 private theorem scalar_eq {value : Value} {text : String} (ran : ScalarRenderings value text) :
     scalarRenderText value = some text := by
   cases ran <;> rfl
