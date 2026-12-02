@@ -187,38 +187,72 @@ mutual
       (first.1 ++ more.1, first.2 ++ more.2)
 end
 
-/-- Boxed arguments and results. The callback parameter determines which
-function types can occur in a signature. -/
-inductive SignatureArgument (α Callback : Type) where
-  | owned (layout : Layout)
-  | unique (lifetime : α) (pointee : Layout)
-  | callback (signature : Callback)
-  | core (ty : SignatureType α)
+/-- The lifetime vocabulary of one signature. -/
+inductive SignatureBinder where
+  | concrete
+  | indexed (count : Nat)
 
-structure Signature (n : Nat) (α Callback : Type) where
-  args : Vector (SignatureArgument α Callback) n
-  result : SignatureArgument α Callback
+abbrev SignatureBinder.Ref : SignatureBinder → Type
+  | .concrete => Lft
+  | .indexed count => LifetimeRef count
+
+mutual
+  /-- A boxed callable signature can itself accept and return callables.
+  Each signature binds its own lifetime parameters. -/
+  inductive CallbackScheme where
+    | fixed {n : Nat} (args : SignatureArguments .concrete n) (result : SignatureArgument .concrete)
+        (declaredOutlives : ExternalCtx := [])
+    | forLifetimes {n m : Nat} (args : SignatureArguments (.indexed m) n)
+        (result : SignatureArgument (.indexed m))
+        (declaredOutlives : List (LifetimeRef m × LifetimeRef m) := [])
+
+  /-- A single boxed argument or result type. -/
+  inductive SignatureArgument : SignatureBinder → Type where
+    | owned {binder : SignatureBinder} (layout : Layout) : SignatureArgument binder
+    | unique {binder : SignatureBinder} (lifetime : binder.Ref) (pointee : Layout) : SignatureArgument binder
+    | callback {binder : SignatureBinder} (signature : CallbackScheme) : SignatureArgument binder
+    | core {binder : SignatureBinder} (ty : SignatureType binder.Ref) : SignatureArgument binder
+
+  /-- The recursive argument sequence carries its arity. Conversion to
+  the existing CPS vector preserves the order of appended arguments. -/
+  inductive SignatureArguments : SignatureBinder → Nat → Type where
+    | nil {binder : SignatureBinder} : SignatureArguments binder 0
+    | push {binder : SignatureBinder} {n : Nat} : SignatureArguments binder n → SignatureArgument binder → SignatureArguments binder (n + 1)
+end
+
+def SignatureArguments.toVector {binder : SignatureBinder} {n : Nat} : SignatureArguments binder n → Vector (SignatureArgument binder) n
+  | .nil => #v[]
+  | .push args arg => args.toVector.push arg
+
+structure Signature (n : Nat) (binder : SignatureBinder) where
+  args : Vector (SignatureArgument binder) n
+  result : SignatureArgument binder
   /-- In each pair, the second lifetime outlives the first. -/
-  declaredOutlives : List (α × α) := []
+  declaredOutlives : List (binder.Ref × binder.Ref) := []
 
 /-- An ordered signature with fixed lifetimes or an indexed lifetime binder. -/
-inductive SignatureScheme (n : Nat) (Callback : Type) where
-  | fixed (signature : Signature n Lft Callback)
-  | forLifetimes {m : Nat} (signature : Signature n (LifetimeRef m) Callback)
+inductive SignatureScheme (n : Nat) where
+  | fixed (signature : Signature n .concrete)
+  | forLifetimes {m : Nat} (signature : Signature n (.indexed m))
 
 /-- Outer variables visible in a function body after installing its own binders. -/
 def visibleScope (outer binders : List String) : List String :=
   outer.filter (fun name => !binders.contains name)
 
-/-- An argument can carry a first-order function type with its own independent binder. -/
-abbrev FirstOrderScheme (n : Nat) := SignatureScheme n Empty
-abbrev CallbackScheme := Σ n, FirstOrderScheme n
-abbrev FunctionArgument (α : Type := Lft) := SignatureArgument α CallbackScheme
-abbrev FunctionSignature (n : Nat) (α : Type := Lft) := Signature n α CallbackScheme
-abbrev FunctionScheme (n : Nat) := SignatureScheme n CallbackScheme
+abbrev FunctionArgument (binder : SignatureBinder := .concrete) := SignatureArgument binder
+abbrev FunctionSignature (n : Nat) (binder : SignatureBinder := .concrete) := Signature n binder
+abbrev FunctionScheme (n : Nat) := SignatureScheme n
 
-abbrev FunctionScheme.fixed {n : Nat} := @SignatureScheme.fixed n CallbackScheme
-abbrev FunctionScheme.forLifetimes {n : Nat} := @SignatureScheme.forLifetimes n CallbackScheme
+abbrev FunctionScheme.fixed {n : Nat} := @SignatureScheme.fixed n
+abbrev FunctionScheme.forLifetimes {n : Nat} := @SignatureScheme.forLifetimes n
+
+def CallbackScheme.arity : CallbackScheme → Nat
+  | .fixed (n := n) .. | .forLifetimes (n := n) .. => n
+
+def CallbackScheme.toScheme (callback : CallbackScheme) : FunctionScheme callback.arity :=
+  match callback with
+  | .fixed args result edges => .fixed ⟨args.toVector, result, edges⟩
+  | .forLifetimes args result edges => .forLifetimes ⟨args.toVector, result, edges⟩
 
 /-- The pointee of an owning entry. Boxed unique views and callback values each occupy one cell. -/
 inductive Contents where
@@ -271,38 +305,38 @@ def SignatureArgument.contents : FunctionArgument → Contents
   | .callback scheme => .callback scheme
   | .core ty => Contents.ofCore ty.toCore
 
-def SignatureArgument.mapLifetime {α β Callback : Type} (f : α → β) :
-    SignatureArgument α Callback → SignatureArgument β Callback
+def SignatureArgument.mapLifetime {source target : SignatureBinder} (f : source.Ref → target.Ref) :
+    SignatureArgument source → SignatureArgument target
   | .owned ty => .owned ty
   | .unique κ ty => .unique (f κ) ty
   | .callback scheme => .callback scheme
   | .core ty => .core (ty.mapLifetime f)
 
-def SignatureArgument.lifetime {α Callback : Type} : SignatureArgument α Callback → Option α
+def SignatureArgument.lifetime {binder : SignatureBinder} : SignatureArgument binder → Option binder.Ref
   | .owned _ | .callback _ | .core _ => none
   | .unique κ _ => some κ
 
-@[simp] def SignatureArgument.lifetimes {α Callback : Type} : SignatureArgument α Callback → List α
+@[simp] def SignatureArgument.lifetimes {binder : SignatureBinder} : SignatureArgument binder → List binder.Ref
   | .core ty => ty.requirements.1
-  | .owned ty => (SignatureArgument.owned ty : SignatureArgument α Callback).lifetime.toList
-  | .unique κ ty => (SignatureArgument.unique κ ty : SignatureArgument α Callback).lifetime.toList
-  | .callback scheme => (SignatureArgument.callback scheme : SignatureArgument α Callback).lifetime.toList
+  | .owned ty => (SignatureArgument.owned ty : SignatureArgument binder).lifetime.toList
+  | .unique κ ty => (SignatureArgument.unique κ ty : SignatureArgument binder).lifetime.toList
+  | .callback scheme => (SignatureArgument.callback scheme : SignatureArgument binder).lifetime.toList
 
-@[simp] def SignatureArgument.wfEdges {α Callback : Type} : SignatureArgument α Callback → List (α × α)
+@[simp] def SignatureArgument.wfEdges {binder : SignatureBinder} : SignatureArgument binder → List (binder.Ref × binder.Ref)
   | .core ty => ty.requirements.2
   | .owned _ | .unique .. | .callback _ => []
 
-@[simp] def Signature.argLifetimes {n : Nat} {α Callback : Type} (signature : Signature n α Callback) :=
+@[simp] def Signature.argLifetimes {n : Nat} {binder : SignatureBinder} (signature : Signature n binder) :=
   signature.args.toList.flatMap SignatureArgument.lifetimes
 
-def Signature.borrowLifetimes {n : Nat} {α Callback : Type} (signature : Signature n α Callback) : List α :=
+def Signature.borrowLifetimes {n : Nat} {binder : SignatureBinder} (signature : Signature n binder) : List binder.Ref :=
   signature.argLifetimes ++ signature.result.lifetimes
 
-@[simp] def Signature.argWf {n : Nat} {α Callback : Type} (signature : Signature n α Callback) :=
+@[simp] def Signature.argWf {n : Nat} {binder : SignatureBinder} (signature : Signature n binder) :=
   signature.args.toList.flatMap SignatureArgument.wfEdges
 
 /-- Requirements independent of the freshly generated call lifetime. -/
-@[simp] def Signature.requiredOutlives {n : Nat} {α Callback : Type} (signature : Signature n α Callback) :=
+@[simp] def Signature.requiredOutlives {n : Nat} {binder : SignatureBinder} (signature : Signature n binder) :=
   signature.declaredOutlives ++ signature.argWf ++ signature.result.wfEdges
 
 theorem FunctionSignature.result_lifetime_mem {n : Nat} {signature : FunctionSignature n}
@@ -323,20 +357,20 @@ theorem FunctionSignature.call_local_result_rejected {n : Nat} {signature : Func
 Concatenate the declared context, argument well-formedness and outlives,
 then result well-formedness and outlives. Callback types contribute empty
 lists, as in the frozen `fn_wf` instance. -/
-def Signature.external {n : Nat} {Callback : Type} (signature : Signature n Lft Callback)
+def Signature.external {n : Nat} (signature : Signature n .concrete)
     (call : Lft) : ExternalCtx :=
   signature.declaredOutlives ++ signature.argWf ++
     signature.argLifetimes.map (fun κ => (call, κ)) ++ signature.result.wfEdges ++
     signature.result.lifetimes.map (fun κ => (call, κ))
 
-def SignatureScheme.Parameter {n : Nat} {Callback : Type} : SignatureScheme n Callback → Type
+def SignatureScheme.Parameter {n : Nat} : SignatureScheme n → Type
   | .fixed _ => Unit
   | .forLifetimes (m := m) _ => Vector Lft m
 
 /-- Instantiate from the explicitly selected vector before introducing the
 fresh call lifetime. Callback binders remain independent of this vector. -/
-def SignatureScheme.instantiate {n : Nat} {Callback : Type} (scheme : SignatureScheme n Callback) :
-    SignatureScheme.Parameter scheme → Signature n Lft Callback :=
+def SignatureScheme.instantiate {n : Nat} (scheme : SignatureScheme n) :
+    SignatureScheme.Parameter scheme → Signature n .concrete :=
   match scheme with
   | .fixed signature => fun _ => signature
   | .forLifetimes signature => fun selected =>
@@ -344,20 +378,6 @@ def SignatureScheme.instantiate {n : Nat} {Callback : Type} (scheme : SignatureS
     ⟨signature.args.map (SignatureArgument.mapLifetime resolve),
       signature.result.mapLifetime resolve,
       signature.declaredOutlives.map (fun (short, long) => (resolve short, resolve long))⟩
-
-def SignatureArgument.embed {α : Type} : SignatureArgument α Empty → FunctionArgument α
-  | .owned ty => .owned ty
-  | .unique κ ty => .unique κ ty
-  | .callback impossible => nomatch impossible
-  | .core ty => .core ty
-
-def Signature.embed {n : Nat} {α : Type} (sig : Signature n α Empty) : FunctionSignature n α :=
-  ⟨sig.args.map SignatureArgument.embed, sig.result.embed, sig.declaredOutlives⟩
-
-/-- A first-order callback uses the same function and call syntax as other known callees. -/
-def FirstOrderScheme.embed {n : Nat} : FirstOrderScheme n → FunctionScheme n
-  | .fixed sig => .fixed sig.embed
-  | .forLifetimes sig => .forLifetimes sig.embed
 
 /-- Owning paths, borrowing views, blocked owners, and known functions. -/
 inductive Slot where
@@ -400,7 +420,7 @@ inductive Boxable : Slot → Contents → Prop where
   | ownedSlice (allocation : Nat) (ty : Layout) :
       Boxable (.slice allocation (.initialized ty)) (.ownedPointer allocation ty)
   | callback (scheme : CallbackScheme) :
-      Boxable (.function scheme.2.embed) (.callback scheme)
+      Boxable (.function scheme.toScheme) (.callback scheme)
 
 /-- Blocked entries cannot be selected by hasty extraction. -/
 def Slot.isHasty : Slot → Bool
@@ -654,10 +674,10 @@ Indices can be repeated, permuted, or replaced with fixed lifetimes. -/
 inductive SignatureSelection {n : Nat} :
     FunctionScheme n → FunctionScheme n → Type where
   | fixed {source : FunctionSignature n} (target : FunctionScheme n) : SignatureSelection (.fixed source) target
-  | fromFixed {m : Nat} {source : FunctionSignature n (LifetimeRef m)} {target : FunctionSignature n}
+  | fromFixed {m : Nat} {source : FunctionSignature n (.indexed m)} {target : FunctionSignature n}
       (selected : Vector Lft m) : SignatureSelection (.forLifetimes source) (.fixed target)
-  | indexed {m p : Nat} {source : FunctionSignature n (LifetimeRef m)}
-      {target : FunctionSignature n (LifetimeRef p)} (indices : Vector (LifetimeRef p) m) :
+  | indexed {m p : Nat} {source : FunctionSignature n (.indexed m)}
+      {target : FunctionSignature n (.indexed p)} (indices : Vector (LifetimeRef p) m) :
       SignatureSelection (.forLifetimes source) (.forLifetimes target)
 
 def SignatureSelection.select {n : Nat} {source target : FunctionScheme n}
@@ -674,27 +694,48 @@ def SignatureArgument.dataType : FunctionArgument → Option CoreType
   | .core ty => some ty.toCore
   | .callback _ => none
 
-/-- Data positions may vary structurally. Callback positions in this rule
-use the same known callback scheme. -/
-inductive ArgumentSubtype (L : LocalCtx) (E : ExternalCtx) : FunctionArgument → FunctionArgument → Prop where
-  | refl (ty : FunctionArgument) : ArgumentSubtype L E ty ty
-  | data {source target : FunctionArgument} {a b : CoreType}
-      (src : source.dataType = some a) (dst : target.dataType = some b)
-      (sub : CoreSubtype L E a b) : ArgumentSubtype L E source target
+mutual
+  /-- Structural subtyping of data and function contracts in boxed
+  argument and result positions. -/
+  inductive ArgumentSubtype (L : LocalCtx) : ExternalCtx → FunctionArgument → FunctionArgument → Prop where
+    | refl {E : ExternalCtx} (ty : FunctionArgument) : ArgumentSubtype L E ty ty
+    | data {E : ExternalCtx} {source target : FunctionArgument} {a b : CoreType}
+        (src : source.dataType = some a) (dst : target.dataType = some b)
+        (sub : CoreSubtype L E a b) : ArgumentSubtype L E source target
+    | callback {E : ExternalCtx} {source target : CallbackScheme}
+        (arity : source.arity = target.arity)
+        (sub : FunctionSubtype L E (arity ▸ source.toScheme) target.toScheme) :
+        ArgumentSubtype L E (.callback source) (.callback target)
 
-/-- The same-arity function inclusion rule, with a syntactic specialization
-of the source binder before checking the ordered argument and result types. -/
-inductive FunctionSubtype (L : LocalCtx) (E : ExternalCtx) {n : Nat} :
-    FunctionScheme n → FunctionScheme n → Prop where
-  | variance {source target : FunctionScheme n} (selection : SignatureSelection source target)
-      (check : ∀ (chosen : target.Parameter) (call : Lft),
-        let src := source.instantiate (selection.select chosen)
-        let dst := target.instantiate chosen
-        let EE := E ++ dst.external call
-        CallOutlives L EE (src.external call) ∧
-          List.Forall₂ (ArgumentSubtype L EE) dst.args.toList src.args.toList ∧
-          ArgumentSubtype L EE src.result dst.result) :
-      FunctionSubtype L E source target
+  /-- Pair boxed arguments in vector order. -/
+  inductive ArgumentSubtypes (L : LocalCtx) : ExternalCtx → List FunctionArgument → List FunctionArgument → Prop where
+    | nil {E : ExternalCtx} : ArgumentSubtypes L E [] []
+    | cons {E : ExternalCtx} {a b : FunctionArgument} {as₁ as₂ : List FunctionArgument}
+        (head : ArgumentSubtype L E a b) (tail : ArgumentSubtypes L E as₁ as₂) :
+        ArgumentSubtypes L E (a :: as₁) (b :: as₂)
+
+  /-- Specialize the source binder, then check its external assumptions,
+  contravariant inputs and covariant result under the target contract. -/
+  inductive FunctionSubtype (L : LocalCtx) : ExternalCtx →
+      {n : Nat} → FunctionScheme n → FunctionScheme n → Prop where
+    | variance {E : ExternalCtx} {n : Nat} {source target : FunctionScheme n}
+        (selection : SignatureSelection source target)
+        (constraints : ∀ (chosen : target.Parameter) (call : Lft),
+          let src := source.instantiate (selection.select chosen)
+          CallOutlives L (E ++ (target.instantiate chosen).external call) (src.external call))
+        (inputs : ∀ (chosen : target.Parameter) (call : Lft),
+          let src := source.instantiate (selection.select chosen)
+          let dst := target.instantiate chosen
+          ArgumentSubtypes L (E ++ dst.external call) dst.args.toList src.args.toList)
+        (result : ∀ (chosen : target.Parameter) (call : Lft),
+          let src := source.instantiate (selection.select chosen)
+          let dst := target.instantiate chosen
+          ArgumentSubtype L (E ++ dst.external call) src.result dst.result) :
+        FunctionSubtype L E source target
+    | refl {E : ExternalCtx} {n : Nat} (scheme : FunctionScheme n) : FunctionSubtype L E scheme scheme
+    | trans {E : ExternalCtx} {n : Nat} {a b c : FunctionScheme n} :
+        FunctionSubtype L E a b → FunctionSubtype L E b c → FunctionSubtype L E a c
+end
 
 /-- Reference modes of the published F-case-bor rule. -/
 inductive BorrowKind where
@@ -740,6 +781,9 @@ inductive ContinuationSlotIncl (L : LocalCtx) (E : ExternalCtx) : Slot → Slot 
       ContinuationSlotIncl L E (kind.coreSlot source a) (kind.coreSlot target b)
   | function {n : Nat} {source target : FunctionScheme n} (sub : FunctionSubtype L E source target) :
       ContinuationSlotIncl L E (.function source) (.function target)
+  | boxedFunction {source target : CallbackScheme}
+      (sub : ArgumentSubtype L E (.callback source) (.callback target)) :
+      ContinuationSlotIncl L E (.whole (.callback source)) (.whole (.callback target))
   | value {source target} (sub : LayoutIncl source target) :
       ContinuationSlotIncl L E (.value source) (.value target)
   | whole {source target} (sub : LayoutIncl source target) :
@@ -1495,27 +1539,34 @@ mutual
     | ty :: rest => ty.interp :: CoreType.interpList rest
 end
 
-noncomputable def SignatureArgument.interpWith {C : Type} (callback : C → PackedType GF) :
-    SignatureArgument Lft C → PackedType GF
-  | .owned ty => ty.interp
-  | .unique κ ty => Shared.UniqueRef.packedUniqueRef κ ty.interp
-  | .callback scheme => callback scheme
+mutual
+  noncomputable def CallbackScheme.interp : CallbackScheme → PackedType GF
+    | .fixed args result edges => packedFunction (fun _ : Unit =>
+        ⟨(Signature.mk args.toVector result edges).external, args.interp id, result.interpAt id⟩)
+    | .forLifetimes args result edges => packedFunction (fun selected =>
+        let scheme := SignatureScheme.forLifetimes (Signature.mk args.toVector result edges)
+        let resolve := LifetimeRef.resolve selected
+        ⟨(scheme.instantiate selected).external, args.interp resolve, result.interpAt resolve⟩)
+
+  noncomputable def SignatureArgument.interpAt {binder : SignatureBinder} (resolve : binder.Ref → Lft) :
+      SignatureArgument binder → PackedType GF
+    | .owned ty => ty.interp
+    | .unique κ ty => Shared.UniqueRef.packedUniqueRef (resolve κ) ty.interp
+    | .callback scheme => scheme.interp
+    | .core ty => (ty.mapLifetime resolve).toCore.interp
+
+  noncomputable def SignatureArguments.interp {binder : SignatureBinder} (resolve : binder.Ref → Lft) {n : Nat} :
+      SignatureArguments binder n → Vector (PackedType GF) n
+    | .nil => #v[]
+    | .push args arg => (args.interp resolve).push (arg.interpAt resolve)
+end
+
+noncomputable def SignatureArgument.interp : FunctionArgument → PackedType GF
   | .core ty => ty.toCore.interp
-
-noncomputable def Signature.interpWith {n : Nat} {C : Type} (callback : C → PackedType GF)
-    (signature : Signature n Lft C) : FunctionParams GF n :=
-  ⟨Signature.external signature, signature.args.map (SignatureArgument.interpWith callback),
-    signature.result.interpWith callback⟩
-
-noncomputable def CallbackScheme.interp (scheme : CallbackScheme) : PackedType GF :=
-  packedFunction (fun x : SignatureScheme.Parameter scheme.2 =>
-    Signature.interpWith Empty.elim (SignatureScheme.instantiate scheme.2 x))
-
-noncomputable def SignatureArgument.interp : FunctionArgument → PackedType GF :=
-  SignatureArgument.interpWith CallbackScheme.interp
+  | arg => arg.interpAt id
 
 noncomputable def Signature.interp {n : Nat} (signature : FunctionSignature n) : FunctionParams GF n :=
-  Signature.interpWith CallbackScheme.interp signature
+  ⟨signature.external, signature.args.map SignatureArgument.interp, signature.result.interp⟩
 
 noncomputable def SignatureScheme.interp {n : Nat} (scheme : FunctionScheme n)
     (x : SignatureScheme.Parameter scheme) : FunctionParams GF n :=

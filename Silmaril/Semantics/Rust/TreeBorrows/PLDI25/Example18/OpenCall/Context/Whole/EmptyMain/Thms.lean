@@ -50,6 +50,13 @@ theorem singleton_project {table : OpenCall.Program} {first last : Pool} {schedu
       last.threads = [asThread out] ∧ schedule = List.replicate schedule.length 0 :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.EmptyMain.project run single
 
+/-- Retain the exact no-fork thread trace so it can be replayed at any
+matching slot in a larger physical pool. -/
+theorem local_replay {table : OpenCall.Program} {n : Nat} {e out : Source.Expr} {s t : Sparse.State}
+    (run : Source.Steps (Entry.Scheduled.Head table) n e s out t) :
+    Concurrent.LocalSteps (Entry.Scheduled.Step table) n (asThread e) s (asThread out) t :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.EmptyMain.lift run
+
 /-- Lift the exact primitive trace back to real slot-zero selections. -/
 theorem singleton_replay {table : OpenCall.Program} {n : Nat} {e out : Source.Expr} {s t : Sparse.State}
     (run : Source.Steps (Entry.Scheduled.Head table) n e s out t) :

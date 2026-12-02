@@ -9,14 +9,11 @@ namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.CallbackCl
 def tagged : Layout := .sum [.unit]
 
 /-- The first index is the borrowed input and result. The second outlives it. -/
-def callbackSignature : Signature 1 (LifetimeRef 2) Empty where
-  args := #v[.unique (.bound 0) tagged]
-  result := .unique (.bound 0) tagged
-  declaredOutlives := [(.bound 0, .bound 1)]
+def callback : CallbackScheme :=
+  .forLifetimes (m := 2) (.push .nil (.unique (.bound 0) tagged)) (.unique (.bound 0) tagged)
+    [(.bound 0, .bound 1)]
 
-def callbackScheme : FirstOrderScheme 1 := .forLifetimes callbackSignature
-
-abbrev callback : CallbackScheme := ⟨1, callbackScheme⟩
+abbrev callbackScheme : FunctionScheme 1 := callback.toScheme
 
 def invokeScheme : FunctionScheme 1 :=
   .fixed { args := #v[.callback callback], result := .owned .unit }

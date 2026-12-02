@@ -10,11 +10,11 @@ open Silmaril.Semantics.Rust.RustBelt
 open CPS Typing OwnedDerivation OwnedDerivation.CallbackClient Lifetime
 
 private theorem callback_derived (selected : Vector Lft 2) (call : Lft) :
-    let signature := callbackScheme.embed.instantiate selected
+    let signature := callbackScheme.instantiate selected
     Body "calleeReturn" [(call, [])] ["calleeReturn", "input"]
       (argumentContext #v["input"] signature.slots) returnedBorrowFunctionBody
       [] [(call, [])] signature.result (signature.external call) := by
-  simp [callbackScheme, callbackSignature, FirstOrderScheme.embed, Signature.embed, SignatureArgument.embed,
+  simp [callbackScheme, callback, CallbackScheme.toScheme, CallbackScheme.arity, SignatureArguments.toVector,
     SignatureScheme.instantiate, SignatureArgument.mapLifetime, LifetimeRef.resolve, Signature.slots,
     SignatureArgument.contents, argumentContext]
   unfold returnedBorrowFunctionBody
@@ -24,7 +24,7 @@ private theorem callback_derived (selected : Vector Lft 2) (call : Lft) :
   apply Body.packUnique (κ := selected[0]) (ty := tagged) (by decide) (by decide) (.refl _)
   exact Body.returnBox (by decide) (by decide) (.perm (.refl _))
 
-private abbrev received : Expr × Slot := (.var "received", .function callback.2.embed)
+private abbrev received : Expr × Slot := (.var "received", .function callbackScheme)
 
 private theorem invoke_derived (call : Lft) :
     Body "invokeReturn" [(call, [])] ["invokeReturn", "callbackBox"]
@@ -46,7 +46,7 @@ private theorem invoke_derived (call : Lft) :
   apply Body.borrowBox (κ := child) (ty := tagged) (.var (by decide)) (.perm (.swap _ _ _))
   apply Body.packUnique (κ := child) (ty := tagged) (by decide) (by decide)
     ((List.Perm.cons _ (.swap _ _ _)).trans (.swap _ _ _))
-  apply Body.letCall (rest := [blocked, received]) callback.2.embed #v[child, call] #v["arg"]
+  apply Body.letCall (rest := [blocked, received]) callbackScheme #v[child, call] #v["arg"]
     (by decide) (by decide) (by decide) (by decide) (by simp)
     (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
   · intro k found
@@ -54,18 +54,18 @@ private theorem invoke_derived (call : Lft) :
     rcases same with rfl | rfl
     · exact childLive
     · exact callLive
-  · simp [callback, callbackScheme, callbackSignature, FirstOrderScheme.embed, Signature.embed, SignatureArgument.embed,
+  · simp [callbackScheme, callback, CallbackScheme.toScheme, CallbackScheme.arity, SignatureArguments.toVector,
       SignatureScheme.instantiate, SignatureArgument.mapLifetime, LifetimeRef.resolve,
       Signature.borrowLifetimes, SignatureArgument.lifetime]
   · intro edge member
     have same : edge = (child, call) := by
-      simpa [callback, callbackScheme, callbackSignature, FirstOrderScheme.embed, Signature.embed,
-        SignatureScheme.instantiate, SignatureArgument.embed, SignatureArgument.mapLifetime, LifetimeRef.resolve] using member
+      simpa [callbackScheme, callback, CallbackScheme.toScheme, CallbackScheme.arity, SignatureArguments.toVector,
+        SignatureScheme.instantiate, SignatureArgument.mapLifetime, LifetimeRef.resolve] using member
     cases same
     exact .localParent (parents := [call]) List.mem_cons_self List.mem_cons_self
-  · have inputs : argumentContext #v["arg"] (callback.2.embed.instantiate #v[child, call]).slots =
+  · have inputs : argumentContext #v["arg"] (callbackScheme.instantiate #v[child, call]).slots =
         [(.var "arg", .whole (.unique child tagged))] := by
-      simp [callback, callbackScheme, callbackSignature, FirstOrderScheme.embed, Signature.embed, SignatureArgument.embed,
+      simp [callbackScheme, callback, CallbackScheme.toScheme, CallbackScheme.arity, SignatureArguments.toVector,
         SignatureScheme.instantiate, SignatureArgument.mapLifetime, LifetimeRef.resolve, Signature.slots,
         SignatureArgument.contents, argumentContext]
     rw [inputs]
@@ -87,7 +87,7 @@ private theorem invoke_derived (call : Lft) :
       apply Body.endLifetime
       simp [unblockContext, Slot.unblock, blocked, received]
       apply Body.delete (ty := .initialized tagged) (by decide) (.perm (.refl _))
-      apply Body.forgetFunction (p := .var "received") (scheme := callbackScheme.embed) (.perm (.refl _))
+      apply Body.forgetFunction (p := .var "received") (scheme := callbackScheme) (.perm (.refl _))
       apply Body.new (n := 0) (by decide)
       exact Body.jump (ty := .uninit 0) (by decide) (by decide) (.inr rfl) (.refl _)
     | succ i => simp at lookup
@@ -95,7 +95,7 @@ private theorem invoke_derived (call : Lft) :
 theorem callback_call_derived : MainDerivation "return" body := by
   intro root
   unfold body
-  apply Body.letFunction #v["input"] callbackScheme.embed (by decide) (by decide) (by decide)
+  apply Body.letFunction #v["input"] callbackScheme (by decide) (by decide) (by decide)
   · exact callback_derived
   apply Body.letFunction #v["callbackBox"] invokeScheme (by decide) (by decide) (by decide)
   · intro _ call

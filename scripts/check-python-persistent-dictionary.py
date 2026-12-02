@@ -255,7 +255,6 @@ tail = 9
     fixtures.extend((source, rejected) for source in (
         "d = {1: missing}\n",
         "d = {}; d[1] = 4\n",
-        "d = {}; callback = d.get\n",
         "d = {}; found = d.get(1, default=9)\n",
     ))
     if upstream is not None:
@@ -265,12 +264,8 @@ tail = 9
         fixture, outcome = case("".join(lines[:8]), None, pin=True)
         assert all(len(outcome[profile]["receipts"]) == 12 for profile in ("builtin", "preamble"))
         fixtures.append(fixture)
-        fixtures.append((full, """#guard (match compile pythonSource with
-  | .error (.source (.scalar .expressionProfile)) => true
-  | _ => false)"""))
         assert cpython(full, "builtin")[0] == "normal"
-        observed["unchanged pin prefix"] = {"sha256": SHA256, "completed_through": 8, "profiles": outcome,
-                                            "next_line": lines[8].rstrip(), "cutoff": "scalar.expressionProfile"}
+        observed["unchanged pin prefix"] = {"sha256": SHA256, "completed_through": 8, "profiles": outcome}
     return fixtures, observed
 
 

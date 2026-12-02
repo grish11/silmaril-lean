@@ -145,10 +145,12 @@ private theorem repeatAction {elements : Address → Meaning (List Value)}
 
 private theorem selectAction (selector : Attribute) (values : List Value) :
     FrameAction (selector.select values) := by
-  cases selector
   rcases values with _ | ⟨value, _ | ⟨_, _⟩⟩
   · exact actionThrow _
-  · cases value <;> first | exact actionPure _ | exact actionThrow _
+  · rw [Attribute.select]
+    cases selector.bind value
+    · exact actionThrow _
+    · exact actionPure _
   · exact actionThrow _
 
 theorem scalarOpAction (op : ScalarOp) (operands : List Value) : FrameAction (op.apply operands) := by
@@ -163,7 +165,7 @@ theorem scalarOpAction (op : ScalarOp) (operands : List Value) : FrameAction (op
   | exact repeatAction actionList actionAllocate _ _
   | exact repeatAction actionTuple actionAllocateTuple _ _
 
-private theorem editAction (address : Address) (edit : Contents → Except Error Contents) :
+theorem editAction (address : Address) (edit : Contents → Except Error Contents) :
     FrameAction (editCell address edit) := by
   unfold editCell
   have getScope : KeepsScope (getCell address) := by
@@ -194,6 +196,23 @@ private theorem editAction (address : Address) (edit : Contents → Except Error
       · split
         · exact ⟨rfl, rfl⟩
         · split <;> exact ⟨rfl, rfl⟩
+
+theorem editListAction (address : Address) (edit : List Value → Except Error (List Value)) :
+    FrameAction (editList address edit) :=
+  editAction address _
+
+theorem extendListAction (address : Address) (source : Value) :
+    FrameAction (Iteration.extendList address source) := by
+  constructor
+  · intro state bindings
+    have same : Iteration.extension (rebind state bindings) source = Iteration.extension state source := by
+      funext fields
+      simp only [Iteration.extension, (acquireAction source).1 state bindings]
+      cases Iteration.acquireIterator source state <;> rfl
+    simp only [Iteration.extendList, same]
+    exact (editListAction address (Iteration.extension state source)).1 state bindings
+  · intro state
+    exact (editListAction address (Iteration.extension state source)).2 state
 
 theorem writeIndexScope (receiver index value : Value) : KeepsScope (writeIndex receiver index value) := by
   cases receiver with

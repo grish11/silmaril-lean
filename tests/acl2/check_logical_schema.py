@@ -10,6 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/acl2-x86isa"
 import check_app_view as app_view
 import check_app_view_reader as reader
 import check_boolean_readers as boolean_readers
+import check_inhibit_writer as inhibit_writer
+import check_ms_writer as ms_writer
 from check_logical_schema import FIXTURE, NIL, SOURCE, TRUTH, check, read_pinned, render_source, sym
 
 
@@ -164,9 +166,59 @@ def test_inhibit_reader():
         print(f"Rejected inhibit reader {label} mutation")
 
 
+def test_inhibit_writer():
+    data = inhibit_writer.FIXTURE.read_bytes()
+    document = inhibit_writer.read_pinned(data)
+    generated = inhibit_writer.generate(document)
+    assert inhibit_writer.SOURCE.read_text(encoding="utf-8") == generated
+    mutations = [
+        ("wrapper target", (0, 1, 0, 2), "!APP-VIEW$A"),
+        ("scalar index", (1, 1, 2, 1), 0),
+        ("key construction", (2, 1, 1, 0, 2), "CDR"),
+        ("repair call", (3, 1, 1, 0, 2), "X86REC-P"),
+        ("fix lift", (4, 1, 1, 0, 2), "CDR"),
+    ]
+    for label, path, value in mutations:
+        changed = deepcopy(document)
+        parent = changed["definitions"]
+        for index in path[:-1]:
+            parent = parent[index]
+        assert parent[path[-1]] != value, label
+        parent[path[-1]] = value
+        reject(inhibit_writer.check, changed, "pinned inhibit writer bodies")
+        reject(inhibit_writer.read_pinned, json.dumps(changed).encode(), "fixture digest")
+        print(f"Rejected inhibit writer {label} mutation")
+
+
+def test_ms_writer():
+    data = ms_writer.FIXTURE.read_bytes()
+    document = ms_writer.read_pinned(data)
+    assert ms_writer.SOURCE.read_text(encoding="utf-8") == ms_writer.generate(document)
+    mutations = [
+        ("wrapper target", ("definitions", 0, 1, 0, 2), "!FAULT$A", "public MS writer body"),
+        ("scalar key", ("definitions", 1, 1, 1, 1, 2), "FAULT", "logical MS writer body"),
+        ("scalar index", ("definitions", 1, 1, 2, 1), 0, "logical MS writer body"),
+        ("fix key", ("fix_first_arm", 1, 1, 2, 1, 2), "FAULT", "first element-fix arm"),
+        ("fix result", ("fix_first_arm", 1, 2), [sym("ACL2", "BOOL-FIX$INLINE"), sym("ACL2", "X")],
+         "first element-fix arm"),
+    ]
+    for label, path, value, expected in mutations:
+        changed = deepcopy(document)
+        parent = changed
+        for index in path[:-1]:
+            parent = parent[index]
+        assert parent[path[-1]] != value, label
+        parent[path[-1]] = value
+        reject(ms_writer.check, changed, expected)
+        reject(ms_writer.read_pinned, json.dumps(changed).encode(), "fixture digest")
+        print(f"Rejected MS writer {label} mutation")
+
+
 if __name__ == "__main__":
     main()
     test_app_view()
     test_app_view_reader()
     test_boolean_readers()
     test_inhibit_reader()
+    test_inhibit_writer()
+    test_ms_writer()

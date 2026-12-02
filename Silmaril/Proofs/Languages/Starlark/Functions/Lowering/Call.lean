@@ -66,6 +66,29 @@ private theorem quantifyAction (id : Builtin) (stop : Bool) (value : Value) :
     rw [Builtins.quantify_finishState]
     exact ⟨rfl, rfl⟩
 
+private theorem extendAtAction (address : Address) (source : Value) :
+    FrameAction (Builtins.extendAt address source) := by
+  unfold Builtins.extendAt
+  split
+  · exact actionBind (extendListAction address source) fun () => actionPure _
+  · exact actionThrow _
+
+private theorem getAtAction (address : Address) (key fallback : Value) :
+    FrameAction (Builtins.getAt address key fallback) := by
+  constructor
+  · intro state bindings
+    change Builtins.getAt address key fallback (rebind state bindings) =
+      mapFrame (rebind · bindings) (Builtins.getAt address key fallback state)
+    simp only [Builtins.getAt, rebind]
+    cases Comparison.lookupDictionary state.heap address key with
+    | error => rfl
+    | ok result => cases result <;> rfl
+  · intro state
+    unfold Builtins.getAt
+    cases Comparison.lookupDictionary state.heap address key with
+    | error => exact ⟨rfl, rfl⟩
+    | ok result => cases result <;> exact ⟨rfl, rfl⟩
+
 private theorem builtinAction (id : Builtin) (actual : Actual) :
     FrameAction (Builtins.invoke id actual) := by
   have truthAction (value : Value) : FrameAction (Iteration.truth value) := by
@@ -92,11 +115,15 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | bool => exact actionPure _
       | list => exact actionAllocate _
       | tuple => exact actionAllocateTuple _
+      | listClear => exact actionBind (editListAction _ _) fun () => actionPure _
+      | dictClear => exact actionBind (editAction _ _) fun () => actionPure _
       | _ => exact actionThrow _
     | cons value rest =>
       cases rest with
-      | cons =>
-        cases id <;> first | exact actionThrow _ | exact actionExcept _
+      | cons second tail =>
+        cases id with
+        | dictGet => cases tail <;> first | exact getAtAction _ _ _ | exact actionThrow _
+        | _ => first | exact actionThrow _ | exact actionExcept _
       | nil =>
         cases id with
         | bool => exact actionMap _ (truthAction value)
@@ -112,6 +139,9 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
           | _ => exact actionThrow _
         | any | all => exact quantifyAction _ _ _
         | listAppend => exact appendAction _ _
+        | listExtend => exact extendAtAction _ _
+        | dictGet => exact getAtAction _ _ _
+        | listClear | dictClear => exact actionThrow _
 
 private def transportPlan (bindings : Binding → Option Value) {available : List DeclarationId} :
     Outcome (CallPlan available) → Outcome (CallPlan available)

@@ -213,7 +213,7 @@ iteration. The same-source controls compare output, reached effects and
 error categories where the profiles overlap.
 [Pinned Go callable](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L830-L877) · [Pinned append](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1333-L1345)
 
-Method discovery, further methods and host attributes are outside the
+Method discovery, attribute stores, and host attributes are outside the
 profile. Internal equality of receiver addresses carries no language-level
 method identity. This slice rejects reached method comparisons, including
 inside aggregate comparisons, and excludes methods from dictionary keys,
@@ -222,6 +222,75 @@ Pinned Go allocates a fresh identity on each lookup and both methods can
 be keys. CPython compares repeated list-method lookups on the same receiver
 equal. Separate oracle controls record those observations.
 [Pinned spec on hashing](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#hashing) · [Pinned Go equality](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1547-L1571)
+
+## Bound list extend and clear
+
+`extend` takes one positional argument. The admitted iterable carriers are
+lists, tuples, dictionaries in key insertion order, and ranges in cursor
+order. Plain strings are rejected, as in the pinned Starlark profile.
+`clear` takes zero arguments. Both return `None`, update the original
+receiver and use its live guard. No new materialization bound is introduced.
+Extension and list `+=` share the existing finite cursor collection path,
+which materializes the snapshot in memory. Host and user-defined iterators,
+sets and string iterable views are outside the profile.
+[Pinned list extend][spec-list-extend] · [Pinned list clear][spec-list-clear] · [Pinned Go implementation][go-list-edit]
+
+The reached argument effects precede keyword and arity validation. For
+`extend`, the iterable type check precedes the receiver guard, then frozen
+rejection precedes active-iterator rejection. Actual source reads follow
+the successful guard. The executable snapshot is shallow, including on
+self-extension, and changes no iterator guards. Pinned Go uses a direct
+append for list sources and iterates the others. The admitted snapshots
+have no callbacks or intermediate observation. `extendList_self` states
+the exact store update for aliasing receiver and source.
+`listEdits_iff_editList`, `extendsFields_iff_extension` and
+`extends_iff_extendAt` connect independent guard, cursor and edit rules to
+the exact call outcome. The zero-argument clear rule uses the same guarded
+edit with an empty replacement.
+[Go extension loop][go-list-extend] · [Edit and iterator theorems](../../Silmaril/Languages/Starlark/Lists/Iteration/Thms.lean)
+
+CPython permits these mutations during list iteration and treats plain
+strings as iterable. The common controls compare results, error categories,
+effects and list contents. Bound list methods retain the existing exclusion of language identity
+and dictionary keys. Dictionary receivers use the separate clear rule
+below.
+[Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/BoundMethodChecks.lean)
+
+## Bound dictionary get and clear
+
+`get` accepts one or two positional arguments. Call preparation evaluates
+the receiver, key and any supplied default in order. It rejects keywords
+before arity, then reads the live dictionary and validates the key. The
+canonical key-code lookup yields the stored value on a hit, including a
+stored `None`. A miss yields the supplied default or `None`. An unhashable
+key fails even in an empty dictionary. The returned value or default
+retains its references, and the lookup preserves the reached store.
+[Canonical lookup rules](../../Silmaril/Languages/Starlark/Lists/Comparison/Operational/Defs.lean) · [Builtin agreement](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean)
+
+`clear` accepts zero arguments and returns `None`. It checks frozen status
+before active iterators even when the dictionary is already empty. A
+successful call empties the existing receiver cell, so saved receivers and
+their aliases see the same update and can use the dictionary again.
+Publication follows the receiver edge through either bound method.
+`dictClears_iff_clearDict` gives the complete guarded update, and
+`dictGets_iff_getAt` relates each lookup result and its exact state.
+[Guarded edit theorem](../../Silmaril/Languages/Starlark/Lists/Thms.lean) · [UTF-8 entry point](starlark-frontend.md#bound-dictionary-get-and-clear)
+
+The pinned spec says `get` fails on frozen dictionaries and those with
+active iterators. Pinned Go permits both reads, as does the canonical Lean
+profile. Pinned Go can also fail on a deeply nested tuple candidate after
+hashing. The canonical profile uses cached key codes and can return a hit
+for that key. The checked methods use canonical lookup, including its
+existing key constraints. The standalone [Go lookup profile](starlark-lists.md#dictionary-membership-and-lookup-profiles)
+has separate candidate rules. CPython permits the tested clear during
+iteration when the loop breaks before advancing again.
+[Pinned spec on get][spec-dict-get] · [Pinned spec on clear][spec-dict-clear] · [Pinned Go methods][go-dict-methods] · [Pinned Go lookup][go-dict-lookup]
+
+Dictionary `items`, `keys`, `pop`, `popitem`, `setdefault`, `update` and
+`values` remain outside the profile. Discovery, other receiver families,
+attribute stores, bound-method identity and bound-method keys remain
+excluded, including method keys reached through tuples.
+[Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/DictionaryMethodChecks.lean)
 
 ## Dialect and coverage
 
@@ -294,3 +363,13 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [go-key-insert]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L78-L143
 [go-key-display]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L473-L486
 [go-key-depth]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1511-L1550
+
+[spec-list-extend]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#list%C2%B7extend
+[spec-list-clear]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#list%C2%B7clear
+[go-list-edit]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1346-L1370
+[go-list-extend]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L620-L634
+
+[spec-dict-get]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7get
+[spec-dict-clear]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7clear
+[go-dict-methods]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1212-L1235
+[go-dict-lookup]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L177-L203

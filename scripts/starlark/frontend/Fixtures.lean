@@ -35,6 +35,8 @@ import Silmaril.Languages.Starlark.Frontend.Module.ForChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.ForChecks
 import Silmaril.Languages.Starlark.Frontend.Module.BoundMethodChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.BoundMethodChecks
+import Silmaril.Languages.Starlark.Frontend.Module.DictionaryMethodChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.DictionaryMethodChecks
 import Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks
 import Silmaril.Languages.Starlark.Frontend.Module.TupleDisplayChecks
@@ -61,7 +63,10 @@ open Silmaril.Languages.Starlark.Frontend.Module
     comprehensionControls recursiveComprehensionControls placedOperandControls comprehensionStatementControls comprehensionDefaultControls
     comprehensionSyntax
     tupleDisplayControls tupleSyntaxControls tupleSpanSource tupleDisplaySpans forControls forSyntaxControls topLevelMixedFor
-    AppendControl appendControls appendProducerLabel appendProducer appendFrozenConsumer appendIdentitySource appendKeySource
+    MethodControl appendControls extendClearControls FrozenMethodControl frozenExtendClearControls dictionaryClearSource
+    appendProducerLabel appendProducer appendFrozenConsumer appendIdentitySource appendKeySource
+    DictMethodControl FrozenDictControl dictionaryMethodControls frozenDictControls
+    dictionaryMethodProducerLabel dictionaryDeepGetSource
     patternAssignmentControls patternAssignmentSyntax globalPatternControls globalPatternSyntax
     PatternLoadControl patternProducerLabel patternProducer patternLoadControls patternLoadCollision
     StoreControl StoreResult subscriptControls frozenStoreControls addIndexControls frozenAddIndexControls
@@ -336,7 +341,7 @@ private def headerFixture (control : HeaderControl) : Json :=
   | some message => Json.mkObj (fields ++ [("module",
       Json.mkObj [("phase", toJson "validation"), ("want", toJson message)])])
 
-private def appendFixture (control : AppendControl) : Json :=
+private def methodFixture (control : MethodControl) : Json :=
   let (phase, want) := match control.expected with
     | .ok value => ("publication", toString value)
     | .error error => ("runtime", error.goMessage)
@@ -353,7 +358,41 @@ private def appendFrozenFixture : Json :=
   Json.mkObj [("name", toJson "append-frozen-through-bound-export"), ("source", toJson appendFrozenConsumer),
     ("accepts", toJson true), ("loader", loader)]
 
-private def appendGoOnly (name source : String) (value : Int) : Json :=
+private def frozenMethodFixture (control : FrozenMethodControl) : Json :=
+  let loader := loaderObservation "runtime" control.goMessage "" ""
+    [(appendProducerLabel, control.producer)] [appendProducerLabel]
+    [("published", toJson [appendProducerLabel]), ("events", toJson "[1]")]
+  Json.mkObj [("name", toJson control.name), ("source", toJson control.source),
+    ("accepts", toJson true), ("loader", loader)]
+
+private def dictMethodFixture (control : DictMethodControl) : Json :=
+  let (phase, want) := match control.expected with
+    | .ok value => ("publication", toString value)
+    | .error error => ("runtime", error.goMessage)
+  let rows := control.entries.map fun (key, value) => s!"{key}: {value}"
+  let target := "{" ++ String.intercalate ", " rows ++ "}"
+  let bindings := Json.mkObj [("target", toJson target), ("alias", toJson target)]
+  Json.mkObj [("name", toJson control.name), ("source", toJson control.source), ("accepts", toJson true),
+    ("module", Json.mkObj [("phase", toJson phase), ("want", toJson want),
+      ("bindings", bindings), ("events", toJson s!"[{control.effects}]")])]
+
+private def frozenDictFixture (control : FrozenDictControl) : Json :=
+  let (phase, want, observations) := match control.expected with
+    | .published value => ("publication", toString value, [])
+    | .frozen => ("runtime", "cannot clear frozen hash table", [("events", toJson "[1]")])
+    | .arity => ("runtime", "clear: got 1 arguments, want 0", [("events", toJson "[1]")])
+  let label := dictionaryMethodProducerLabel
+  let loader := loaderObservation phase want "" "" [(label, control.producer)] [label]
+    ([("published", toJson [label])] ++ observations)
+  Json.mkObj [("name", toJson control.name), ("source", toJson control.source),
+    ("accepts", toJson true), ("loader", loader)]
+
+private def deepDictGetFixture : Json :=
+  Json.mkObj [("name", toJson "go-dict-get-deep-candidate"), ("source", toJson dictionaryDeepGetSource),
+    ("accepts", toJson true), ("module", Json.mkObj [("phase", toJson "runtime"),
+      ("want", toJson "comparison exceeded maximum recursion depth")])]
+
+private def methodGoOnly (name source : String) (value : Int) : Json :=
   Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson true),
     ("module", moduleObservation (.exportedInt value))]
 
@@ -463,12 +502,16 @@ public def main (args : List String) : IO Unit := do
   let requiredOnly := Json.mkObj [("name", toJson "required-only-bare-star-without-positionals"),
     ("source", toJson requiredOnlySource), ("accepts", toJson true),
     ("module", moduleObservation (.exportedInt 7))]
-  let methods := appendControls.toArray.map appendFixture ++ #[
+  let methods := (appendControls ++ extendClearControls).toArray.map methodFixture ++
+    frozenExtendClearControls.toArray.map frozenMethodFixture ++ #[
     appendFrozenFixture,
-    appendGoOnly "go-bound-append-fresh-identity" appendIdentitySource 0,
-    appendGoOnly "go-bound-append-fresh-keys" appendKeySource 33]
+    methodGoOnly "go-bound-append-fresh-identity" appendIdentitySource 0,
+    methodGoOnly "go-bound-append-fresh-keys" appendKeySource 33,
+    methodGoOnly "go-bound-dictionary-clear" dictionaryClearSource 0]
+  let dictionaries := dictionaryMethodControls.toArray.map dictMethodFixture ++
+    frozenDictControls.toArray.map frozenDictFixture ++ #[deepDictGetFixture]
   IO.FS.writeFile output
-    (Json.arr (entries ++ modules ++ loaders ++ moduleSyntax ++ methods ++
+    (Json.arr (entries ++ modules ++ loaders ++ moduleSyntax ++ methods ++ dictionaries ++
       (headerControls ++ collectorHeaderControls ++ defaultCallHeaderControls ++ kwargsHeaderControls).toArray.map headerFixture ++
       #[branchSpans, listSpans, tupleSpans, headerSpans, requiredOnlySpans, collectorSpans, defaultSpans,
         kwargsSpans, requiredOnly])).compress

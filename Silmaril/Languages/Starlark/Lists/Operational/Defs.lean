@@ -9,10 +9,12 @@ namespace Silmaril.Languages.Starlark.Lists
 
 /-- Selection binds the list address without inspecting or modifying its cell. -/
 inductive Attribute.Selects (state : State) : Attribute → List Value → Outcome Value → Prop where
-  | append (address : Address) :
-      Selects state .append [.list address] (.ok (.builtin (.listAppend address)) state)
-  | missing {value : Value} : (∀ address, value ≠ .list address) →
-      Selects state .append [value] (.error (.missingAttribute value "append") state)
+  | bound {selector : Attribute} {receiver : Value} {method : Builtin} :
+      selector.bind receiver = some method →
+      Selects state selector [receiver] (.ok (.builtin method) state)
+  | missing {selector : Attribute} {receiver : Value} :
+      selector.bind receiver = none →
+      Selects state selector [receiver] (.error (.missingAttribute receiver selector.name) state)
   | malformed {selector : Attribute} {values : List Value} :
       (∀ value, values ≠ [value]) →
       Selects state selector values (.error .attributeOperands state)
@@ -46,6 +48,46 @@ inductive Appends (state : State) (address : Address) (value : Value) : Outcome 
       address ∉ state.iterators →
       Appends state address value (.ok (.scalar .none)
         { state with heap := state.heap.setIfInBounds address ⟨.list (elements ++ [value]), false⟩ })
+
+/-- An edit reaches its field computation only after the receiver's guards.
+A successful edit updates exactly one list cell. -/
+inductive ListEdits (state : State) (address : Address)
+    (fieldsEdit : List Value → Except Error (List Value) → Prop) : Outcome Unit → Prop where
+  | dangling : state.heap[address]? = none →
+      ListEdits state address fieldsEdit (.error (.danglingAddress address) state)
+  | frozen {contents : Contents} : state.heap[address]? = some ⟨contents, true⟩ →
+      ListEdits state address fieldsEdit (.error (.frozen address) state)
+  | active {contents : Contents} : state.heap[address]? = some ⟨contents, false⟩ →
+      address ∈ state.iterators →
+      ListEdits state address fieldsEdit (.error (.activeIteration address) state)
+  | wrongKind {contents : Contents} : state.heap[address]? = some ⟨contents, false⟩ →
+      address ∉ state.iterators → (∀ elements, contents ≠ .list elements) →
+      ListEdits state address fieldsEdit (.error (.wrongCellKind address) state)
+  | editError {elements : List Value} {error : Error} :
+      state.heap[address]? = some ⟨.list elements, false⟩ → address ∉ state.iterators →
+      fieldsEdit elements (.error error) →
+      ListEdits state address fieldsEdit (.error error state)
+  | edited {elements replacement : List Value} :
+      state.heap[address]? = some ⟨.list elements, false⟩ → address ∉ state.iterators →
+      fieldsEdit elements (.ok replacement) → ListEdits state address fieldsEdit
+        (.ok () { state with heap := state.heap.setIfInBounds address ⟨.list replacement, false⟩ })
+
+/-- Dictionary clear checks the reached receiver and changes only its live
+entry storage. The guard also applies to an empty table. -/
+inductive DictClears (state : State) (address : Address) : Outcome Unit → Prop where
+  | dangling : state.heap[address]? = none →
+      DictClears state address (.error (.danglingAddress address) state)
+  | frozen {contents : Contents} : state.heap[address]? = some ⟨contents, true⟩ →
+      DictClears state address (.error (.frozen address) state)
+  | active {contents : Contents} : state.heap[address]? = some ⟨contents, false⟩ →
+      address ∈ state.iterators →
+      DictClears state address (.error (.activeIteration address) state)
+  | wrongKind {contents : Contents} : state.heap[address]? = some ⟨contents, false⟩ →
+      address ∉ state.iterators → (∀ entries, contents ≠ .dict entries) →
+      DictClears state address (.error (.wrongCellKind address) state)
+  | cleared {entries : List Entry} : state.heap[address]? = some ⟨.dict entries, false⟩ →
+      address ∉ state.iterators →
+      DictClears state address (.ok () { state with heap := state.heap.setIfInBounds address ⟨.dict [], false⟩ })
 
 /-- Big-step rules for resolved list operations. Each operand premise starts in
 the state left by the preceding premise. A failed premise retains its state. -/

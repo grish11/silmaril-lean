@@ -260,23 +260,25 @@ theorem scalarOp_agrees (span : Span) (op : Lists.ScalarOp) (operands : List Cal
     execExpr_scalarOp_iff_denoteExpr _ _ _ _ _ _⟩
   simp [Resolve.resolveExpr_scalarOp, bind, StateT.bind, Except.bind, resolved, pure, StateT.pure, Except.pure]
 
-/-- UTF-8 `.append` selection uses one receiver and keeps its lexical reads
+/-- UTF-8 stock method selection uses one receiver and keeps its lexical reads
 and nested applications. The resolved expression has the same exact outcome
 as the independent selection rule after that receiver runs. -/
-theorem appendSelection_agrees (span : Span) (receiver : CallOperand) (target : LoweredOperand)
+theorem attributeSelection_agrees (span : Span) (selector : Lists.Attribute) (receiver : CallOperand) (target : LoweredOperand)
     (lowered : lowerOperand receiver = .ok target)
     (context : Resolve.Context) (code : Functions.Lowering.Expr) (before after : List Binding)
     (resolved : Resolve.resolveExpr context target.expression before = .ok (code, after))
     (program : Functions.Program) (available : List Functions.DeclarationId)
     (state : Lists.State) (out : Lists.Outcome Lists.Value) :
-    let op : Lists.ScalarOp := .select .append
+    let op : Lists.ScalarOp := .select selector
     let source := Resolve.SourceExpr.scalarOp op [target.expression]
     lowerOperand (.scalarOp span op [receiver]) = .ok ⟨source, target.applications⟩ ∧
       Resolve.resolveExpr context source before = .ok (.scalarOp op [code], after) ∧
       (Functions.ExecExpr program available state (.scalarOp op [code]) out ↔
         op.Runs ([code].mapM (denoteExpr program available) state) out) :=
-  Proofs.Languages.Starlark.Frontend.Module.appendSelection_agrees span receiver target
+  Proofs.Languages.Starlark.Frontend.Module.attributeSelection_agrees span selector receiver target
     lowered context code before after resolved program available state out
+
+abbrev appendSelection_agrees (span : Span) := attributeSelection_agrees span .append
 
 /-- Slice elaboration preserves omission and threads lexical reads in
 operand order. The reached outcome is the exact checked slice denotation. -/

@@ -9,7 +9,7 @@ public section
 namespace Silmaril.Languages.Starlark.Functions.Builtins
 
 open Lists
-open Lists.Iteration (Cursor CursorCollects acquireIterator truth)
+open Lists.Iteration (Cursor CursorCollects ExtendsFields acquireIterator isIterable truth)
 
 @[expose] def IsCollection : Lists.Value → Prop
   | .list _ | .tuple _ | .dict _ | .range _ => True
@@ -55,6 +55,27 @@ inductive Quantifies (id : Builtin) (stop : Bool) (state : State) (value : Lists
       acquireIterator value state = .error error next → error ≠ .notIterable →
       Quantifies id stop state value (.error error next)
 
+/-- Validate the iterable carrier before any receiver cell check. The guarded
+list edit handles reading and collecting the source after that check. -/
+inductive Extends (state : State) (address : Address) (source : Lists.Value) :
+    Outcome Lists.Value → Prop where
+  | type : isIterable source = false →
+      Extends state address source (.error (.builtinType (.listExtend address) source) state)
+  | edit {out : Outcome Unit} : isIterable source = true →
+      ListEdits state address (ExtendsFields state source) out →
+      Extends state address source (Outcome.resume out fun () => pure (.scalar .none))
+
+/-- The reached canonical lookup distinguishes a hit, a miss and an error.
+It has no mutation guard and preserves the store. -/
+inductive DictGets (state : State) (address : Address) (key fallback : Lists.Value) :
+    Outcome Lists.Value → Prop where
+  | hit {entry : Entry} : Comparison.DictionaryLookup state.heap address key (.ok (some entry)) →
+      DictGets state address key fallback (.ok entry.value state)
+  | miss : Comparison.DictionaryLookup state.heap address key (.ok none) →
+      DictGets state address key fallback (.ok fallback state)
+  | failed {error : Error} : Comparison.DictionaryLookup state.heap address key (.error error) →
+      DictGets state address key fallback (.error error state)
+
 /-- Built-in calls on expanded arguments, with independent arity, type and
 store premises. Collection allocation reuses the shared heap primitives. -/
 inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value → Prop where
@@ -64,7 +85,7 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
   | missing {id : Builtin} : minArity id = 1 →
       Invokes state id ⟨[], []⟩ (.error (arityError id 0) state)
   | extra {id : Builtin} {first second : Lists.Value} {rest : List Lists.Value} :
-      id ≠ .range →
+      id ≠ .range → maxArity id < (first :: second :: rest).length →
       Invokes state id ⟨first :: second :: rest, []⟩
         (.error (arityError id (first :: second :: rest).length) state)
   | rangeExtra {a b c d : Lists.Value} {rest : List Lists.Value} :
@@ -109,6 +130,20 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       Quantifies .any true state value out → Invokes state .any ⟨[value], []⟩ out
   | all {value : Lists.Value} {out : Outcome Lists.Value} :
       Quantifies .all false state value out → Invokes state .all ⟨[value], []⟩ out
+  | listExtend {address : Address} {value : Lists.Value} {out : Outcome Lists.Value} :
+      Extends state address value out → Invokes state (.listExtend address) ⟨[value], []⟩ out
+  | listClear {address : Address} {out : Outcome Unit} :
+      ListEdits state address (fun _ replacement => replacement = .ok []) out →
+      Invokes state (.listClear address) ⟨[], []⟩ (Outcome.resume out fun () => pure (.scalar .none))
+  | dictGet {address : Address} {key : Lists.Value} {out : Outcome Lists.Value} :
+      DictGets state address key (.scalar .none) out → Invokes state (.dictGet address) ⟨[key], []⟩ out
+  | dictGetDefault {address : Address} {key fallback : Lists.Value} {out : Outcome Lists.Value} :
+      DictGets state address key fallback out → Invokes state (.dictGet address) ⟨[key, fallback], []⟩ out
+  | dictClear {address : Address} {out : Outcome Unit} :
+      DictClears state address out →
+      Invokes state (.dictClear address) ⟨[], []⟩ (Outcome.resume out fun () => pure (.scalar .none))
+  | unaryExtra {id : Builtin} {value : Lists.Value} : maxArity id = 0 →
+      Invokes state id ⟨[value], []⟩ (.error (arityError id 1) state)
   | listAppend {address : Address} {value : Lists.Value} {out : Outcome Lists.Value} :
       Appends state address value out → Invokes state (.listAppend address) ⟨[value], []⟩ out
 

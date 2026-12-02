@@ -273,8 +273,8 @@ preparation. The seeded runner records the reached method operation and
 uses its existing helper dispatch, including the exact `None is None`
 case. The ordinary runner and empty seed stop at the missing helper on
 line 2 of `dict-get.py`. Both supplied helper placements complete its
-unchanged first eight lines with twelve receipts. Line 9 passes a bound
-method as a callback and remains a compiler cutoff.
+unchanged first eight lines with twelve receipts. The bound callback below
+handles line 9.
 Run the pinned differential with
 `python3.13 -I scripts/check-python-persistent-dictionary.py --upstream /path/to/pinned/rigorous`.
 
@@ -329,6 +329,27 @@ still stop at missing `___assertEqual`. The fixed builtin and preamble
 runs reach missing `TypeError` after the equality assertion.
 Run the differential with
 `python3.13 -I scripts/check-python-dictionary-callback.py --upstream /path/to/pinned/rigorous`.
+
+The same bound operation path supports `get` and `__getitem__` on a live
+exact dictionary. The receiver is saved at lookup, and dispatch reads the
+entries after all reached arguments. Keys and explicit defaults use the
+flat atom profile. `get` returns its default or None on a miss, and
+`__getitem__` raises KeyError with the original key. Both check stock
+arity before interpreting operands. A positional argument `d[key]` with a
+named exact dictionary and a checked key uses the same item read.
+
+The full unchanged `dict-get.py` completes in ordinary, Finite and seeded
+practice with the pinned helpers and stock TypeError supplied in either
+placement. The ordinary helper projection admits the None singleton
+identity used by this pin. Line 9 delivers the stock zero-argument
+`get` TypeError to the helper. The four fixed profiles stop at missing
+`___assertIs` before the first read. The unchanged `dict-getitem.py` prefix
+through line 3 completes with the supplied equality helper, and its
+bound-method arity callback is checked separately. Its line-4 module item
+assignment remains the first source cutoff. Module item mutation and
+general identity assertions are outside this slice.
+Run the differential with
+`python3.13 -I scripts/check-python-dictionary-reads.py --upstream /path/to/pinned/rigorous`.
 
 The function-aware checker can omit an `if` whose closed guard selects an
 empty arm or an arm of `pass` statements. The otherwise unsupported arm

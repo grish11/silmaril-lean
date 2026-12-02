@@ -9,7 +9,7 @@ namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.DeclaredCa
 def tagged : Layout := .sum [.unit]
 
 /-- Index 0 outlives index 1. Both lifetimes also appear in the boxed argument types. -/
-def signature : FunctionSignature 2 (LifetimeRef 2) where
+def signature : FunctionSignature 2 (.indexed 2) where
   args := #v[.unique (.bound 0) tagged, .unique (.bound 1) tagged]
   result := .unique (.bound 0) tagged
   declaredOutlives := [(.bound 1, .bound 0)]

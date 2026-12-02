@@ -507,6 +507,81 @@ root and arguments, and the existing certified wrapper class.
 [Whole-program statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Whole/Certified/Coherent/Thms.lean)
 [Literal recursive client](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Whole/Certified/Coherent/Checks.lean)
 
+## Coherent witnesses in fixed physical pools
+
+The frozen `csim_expr_inner` quantifies over both physical states,
+both installed tables, the actual source pool and the source
+evaluation context at slot `π`. It uses the state interpretation,
+that slot's lookup, and reachable source pool safety. The
+observation branch permits finite source-only completion. The
+running branch quantifies over every selected target primitive.
+An empty source match stays in the least fixpoint, with an empty
+target fork list. A positive match returns to the greatest
+fixpoint and can relate newly appended slots. The pool return
+theorem observes returned threads after finishing their source
+peers, and `prog_ref` exposes the main result under the external
+observation relation.
+
+The existing MultiLoop and Relational proofs supply physical
+selected-slot matches for specialized caller, cyclic, ordinary
+and birth phases. Relational cyclic frames retain scalar-related
+bytes and stable store permits, and other peers retain their exact
+frames. Their growing-pool fairness theorem reblocks coherent
+physical rounds by eventual selection of each active source slot
+using target round coverage and the relevant physical syntax rank.
+For an arbitrary coherent witness, a slot rank may depend on both
+states or the witness selected at the last match. The fixed-pool
+scheduler now carries that rank vector with the physical pool
+relation. The original local scheduler specializes this interface
+with its old syntax ranks and transports reachable source safety
+in the relation.
+
+`Coherent.Pool.Component` exposes the effect of a chosen physical
+match and of source-only completion. The local compatibility
+requirement transports another slot's expression relation at its
+same rank and also transports the world of an already completed
+pair. `Coherent.Pool.selected` inverts the selected physical step,
+replays the component's exact source trace at the same index, and
+uses that compatibility to preserve the unselected slots. An
+empty source match decreases the selected rank. Finite matching
+keeps the rank nonincreasing for each slot omitted by the source,
+and strictly decreases it if the target selected that slot.
+
+The fixed scheduler uses these bounds even if other source slots
+take steps in the meantime. If an active source slot keeps being
+omitted while its target peer is still running, target fairness
+selects that peer in each round and the owed slot's rank decreases.
+If the target peer has returned, framed source completion supplies
+the owed selection. If an entire source interval is empty, the sum
+of the valid slot ranks decreases. The same scheduler groups
+positive source intervals covering the finitely many active slots.
+`Coherent.Pool.adequacy` obtains target safety, any selected finite
+return, and fair-divergence transfer from this physical argument.
+The coherent component interface proves its closure directly,
+so this specialization carries no extra source-safety premise.
+
+The two-slot client starts actual empty main next to a live
+installed `spinPeer`. The peer takes real call and let steps on the
+target and real call steps on the source. Its administrative let
+has an empty source match and rank `1 → 0`. The first target round
+selects the peer, main and the peer again before completing the
+caller. The peer preserves both complete physical states, so its
+steps preserve the caller's ownership. Its own relation depends
+only on its code and rank, and survives each caller state update.
+The target returns `42` with slot one still live, and the same
+physical-pool theorem supplies the matching source observation and
+a fair infinite source run.
+
+The fixed-pool theorem accepts other effects when their local
+transport obligations are proved. The checked client uses a
+state-preserving peer. A memory-writing peer beside the coherent
+whole caller still needs a proof that its particular disjoint
+updates preserve every caller phase at the existing rank.
+Arbitrary spawning contexts additionally require birth alignment
+and dynamic active-slot coverage.
+[Fixed-pool statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Thms.lean)
+[Two-slot client](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Checks.lean)
+
 ## Remaining obligations
 
 The Graph continuation rule covers singleton scalar results and replay-safe
@@ -518,8 +593,8 @@ related arguments and ownership across their permitted interference.
 The checked literal call inversion can consume progress at the source
 slot. A contextual theorem also needs to obtain such progress under
 reachable source safety for general surrounding programs and contexts.
-A multi-thread lift needs rank and ownership transport across other
-slots and coverage for active source peers. General syntactic
+Applying the fixed-pool lift to more effectful peers needs proofs
+of the local frame obligations. Arbitrary spawning and general syntactic
 context compatibility and empty-main adequacy for arbitrary
 well-formed surrounding programs with the frozen observation
 relation remain open. The certified empty-main theorems use

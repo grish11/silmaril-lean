@@ -161,15 +161,20 @@ private theorem keeps_repeat {elements : Address → Meaning (List Value)}
   unfold repeatContainer
   exact keeps_bind (readPreserves address) fun _ => keeps_bind (keeps_except _) fun _ => packPreserves _
 
+private theorem keeps_attributeSelect (selector : Attribute) (values : List Value) :
+    Preserves (selector.select values) := by
+  rcases values with _ | ⟨value, _ | ⟨_, _⟩⟩
+  · exact keeps_throw _
+  · rw [Attribute.select]
+    cases selector.bind value
+    · exact keeps_throw _
+    · exact keeps_pure _
+  · exact keeps_throw _
+
 private theorem keeps_scalarOp (op : ScalarOp) (values : List Value) : Preserves (op.apply values) := by
   unfold ScalarOp.apply
   split <;> first
-  | rename_i selector
-    cases selector
-    rcases values with _ | ⟨value, _ | ⟨_, _⟩⟩
-    · exact keeps_throw _
-    · cases value <;> first | exact keeps_pure _ | exact keeps_throw _
-    · exact keeps_throw _
+  | exact keeps_attributeSelect _ _
   | exact keeps_except _
   | exact keeps_bind (keeps_except _) fun _ => keeps_pure _
   | exact keeps_bind (keeps_project _ _) fun _ => keeps_bind (keeps_project _ _) fun _ _ => rfl

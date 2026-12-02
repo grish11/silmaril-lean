@@ -65,11 +65,12 @@ private def observed {scope : Source.Scope} (table : Core.Closure.Executor.CodeT
 private def verifyBound (source : Source.Module) (ordinary : Completion)
     (completion : Except Seeded.ModuleFailure Unit) (invocations : Nat)
     (objects : List (List Core.Module.Dictionary.Entry)) (bindings : Bindings)
-    (calls : List (String × Result × Option Raised)) (absent : List String := []) : Bool := Id.run do
+    (calls : List (String × Result × Option Raised)) (absent : List String := [])
+    (supplied : Seeded.SeedPlacement → Namespace := boundSeed) : Bool := Id.run do
   let .ok compiled := compile source | return false
   let rows := compiled.entries.zipIdx.foldl (fun (rows : CodeRows) (entry, key) => rows.insert key entry) ∅
   return [Seeded.SeedPlacement.builtin, .preamble].all fun placement => Id.run do
-    let space := boundSeed placement
+    let space := supplied placement
     let initial := State.ready (Seeded.callbackSession space startingHeap) compiled.instructions
     let (_, final) := runPrefix compiled.table 512 initial
     let .finished residual outcome := final | return false
@@ -105,7 +106,7 @@ open Core.Closure in
 """
 
 
-def helpers(upstream):
+def helpers(upstream, names=("___assertEqual", "___assertRaises")):
     path = upstream / HELPERS
     raw = path.read_bytes()
     assert hashlib.sha256(raw).hexdigest() == HELPERS_SHA
@@ -114,7 +115,6 @@ def helpers(upstream):
                  if isinstance(node, ast.Assign) and any(
                      isinstance(target, ast.Name) and target.id == "LAMBDA_PY_PREAMBLE"
                      for target in node.targets)]
-    names = ("___assertEqual", "___assertRaises")
     chosen = [node for node in ast.parse(preamble).body if isinstance(node, ast.FunctionDef) and node.name in names]
     assert {function.name for function in chosen} == set(names)
     scope = {"__builtins__": {}}
@@ -122,8 +122,8 @@ def helpers(upstream):
     return {name: scope[name] for name in names}
 
 
-def execute(source, definitions, preamble):
-    supplied = dict(definitions, TypeError=TypeError, ValueError=ValueError, Exception=Exception)
+def execute(source, definitions, preamble, methods=("clear",), **classes):
+    supplied = dict(definitions, TypeError=TypeError, ValueError=ValueError, Exception=Exception, **classes)
     scope = {"__builtins__": {}}
     (scope if preamble else scope["__builtins__"]).update(supplied)
     filename = "<dictionary callback>"
@@ -133,7 +133,7 @@ def execute(source, definitions, preamble):
     def profile(frame, event, callee):
         if frame.f_code.co_filename != filename and frame.f_code is not helper_code:
             return
-        if (event in ("c_return", "c_exception") and getattr(callee, "__name__", None) == "clear"
+        if (event in ("c_return", "c_exception") and getattr(callee, "__name__", None) in methods
                 and type(getattr(callee, "__self__", None)) is dict):
             calls.append((event, callee.__self__))
 
@@ -181,7 +181,7 @@ check(Exception, saved, 17)
 """, """
 #guard verifyBound pythonSource .normal (.ok ()) 1
   [[(.scalar (.int 1), .scalar (.int 2))], [(.scalar (.int 3), .scalar (.int 4))]]
-  [("alias", .dictionary ⟨1⟩), ("d", .dictionary ⟨2⟩), ("saved", .boundDictionaryClear ⟨1⟩)]
+  [("alias", .dictionary ⟨1⟩), ("d", .dictionary ⟨2⟩), ("saved", .boundDictionary .clear ⟨1⟩)]
   [("check", .ok .none, some (.runtime arityError))]
 """)
     yield Case("unexpected exception", """d = {1: 2}
@@ -202,7 +202,7 @@ late = 9
 """, """
 #guard verifyBound pythonSource (.raised noRaise) (.error (.raised (.assertionError (.text "did not raise exception")))) 1
   [[], [(.scalar (.int 3), .scalar (.int 4))]]
-  [("d", .dictionary ⟨2⟩), ("alias", .dictionary ⟨1⟩), ("saved", .boundDictionaryClear ⟨1⟩)]
+  [("d", .dictionary ⟨2⟩), ("alias", .dictionary ⟨1⟩), ("saved", .boundDictionary .clear ⟨1⟩)]
   [("___assertRaises", .error (.raised (.assertionError (.text "did not raise exception"))), none)] ["late"]
 """)
     yield Case("ordered later argument failure", """d = {1: 2}

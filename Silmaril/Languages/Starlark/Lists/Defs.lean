@@ -14,6 +14,10 @@ receiver-free entries can be resolved as universal names. -/
 inductive Builtin where
   | bool | len | type | list | tuple | range | abs | any | all
   | listAppend (receiver : Address)
+  | listExtend (receiver : Address)
+  | listClear (receiver : Address)
+  | dictGet (receiver : Address)
+  | dictClear (receiver : Address)
   deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
 
 def Builtin.name : Builtin → String
@@ -27,6 +31,9 @@ def Builtin.name : Builtin → String
   | .any => "any"
   | .all => "all"
   | .listAppend _ => "append"
+  | .listExtend _ => "extend"
+  | .listClear _ | .dictClear _ => "clear"
+  | .dictGet _ => "get"
 
 /-- Resolve a name after lexical lookup has ruled out a shadowing binding. -/
 def Builtin.resolve (name : String) : Option Builtin :=
@@ -75,7 +82,9 @@ inductive Value where
 /-- The heap edge followed when a value is published or frozen. -/
 def Value.address? : Value → Option Address
   | .list address | .tuple address | .dict address | .function address => some address
-  | .builtin (.listAppend receiver) => some receiver
+  | .builtin (.listAppend receiver) | .builtin (.listExtend receiver)
+  | .builtin (.listClear receiver) | .builtin (.dictGet receiver)
+  | .builtin (.dictClear receiver) => some receiver
   | .scalar _ | .builtin _ | .string _ | .range _ => none
 
 /-- Canonical scalar dictionary codes. Integers and floats share the numeric tag. -/
@@ -320,7 +329,9 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
     | some _ => .error (.wrongCellKind address)
   | .list _ | .dict _ | .range _ => .error (.unhashableKey value)
   | .function address => .ok [.function address]
-  | .builtin (.listAppend _) => .error (.unhashableKey value)
+  | .builtin (.listAppend _) | .builtin (.listExtend _)
+  | .builtin (.listClear _) | .builtin (.dictGet _)
+  | .builtin (.dictClear _) => .error (.unhashableKey value)
   | .builtin id => .ok [.builtin id]
   | .string text => .ok [.string text]
 
@@ -378,19 +389,33 @@ def fromExcept {α : Type} : Except Error α → Meaning α
 
 /-- Stock attributes admitted by the checked heap language. -/
 inductive Attribute where
-  | append
+  | append | extend | clear | get
   deriving DecidableEq, Repr
+
+def Attribute.bind : Attribute → Value → Option Builtin
+  | .append, .list address => some (.listAppend address)
+  | .extend, .list address => some (.listExtend address)
+  | .clear, .list address => some (.listClear address)
+  | .clear, .dict address => some (.dictClear address)
+  | .get, .dict address => some (.dictGet address)
+  | _, _ => none
 
 def Attribute.name : Attribute → String
   | .append => "append"
+  | .extend => "extend"
+  | .clear => "clear"
+  | .get => "get"
+
+def Attribute.resolve (name : String) : Option Attribute :=
+  ([.append, .extend, .clear, .get] : List Attribute).find? (fun selector => selector.name == name)
 
 /-- Bind a receiver by address. The list's contents and mutation guards are
 read only when the callable is applied. -/
 def Attribute.select (selector : Attribute) : List Value → Meaning Value
   | [receiver] =>
-    match selector, receiver with
-    | .append, .list address => pure (.builtin (.listAppend address))
-    | _, _ => throw (.missingAttribute receiver selector.name)
+    match selector.bind receiver with
+    | some method => pure (.builtin method)
+    | none => throw (.missingAttribute receiver selector.name)
   | _ => throw .attributeOperands
 
 /-- Shared ordinary operators, including the heap operations on values. -/
@@ -576,6 +601,16 @@ def editCell (address : Address) (edit : Contents → Except Error Contents) : M
         if cell.contents.sameMutableKind contents then
           .ok () { state with heap := state.heap.setIfInBounds address { cell with contents } }
         else .error (.wrongCellKind address) state
+
+/-- Guard a primitive list edit before computing its replacement fields. -/
+def editList (address : Address) (edit : List Value → Except Error (List Value)) : Meaning Unit :=
+  editCell address fun
+    | .list elements => Contents.list <$> edit elements
+    | _ => .error (.wrongCellKind address)
+
+/-- Empty the live dictionary while retaining its address. -/
+def clearDict (address : Address) : Meaning Unit :=
+  editCell address fun _ => .ok (.dict [])
 
 /-- Check the left guard even for an empty or aliased right table. The
 already validated right rows are read from the reached heap and copied by

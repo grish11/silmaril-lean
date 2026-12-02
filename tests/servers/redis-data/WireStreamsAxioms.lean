@@ -14,6 +14,10 @@ open Silmaril.Servers.Redis
 #print axioms StreamArgv.decode_nontrim
 #print axioms StreamArgv.decodeAddTrim_eq
 #print axioms StreamArgv.decode_xadd_nonNomkstream
+#print axioms StreamArgv.decode_xaddTrim_preserved
+#print axioms StreamArgv.decode_xaddNoMkstream_prefix
+#print axioms StreamArgv.decode_xaddBareNoMkstream
+#print axioms StreamArgv.decode_xaddNoMkstream_orders
 #print axioms StreamArgv.decode_plainXadd
 #print axioms StreamArgv.decode_iff
 
@@ -58,6 +62,7 @@ open Silmaril.Servers.Redis
 #print axioms WireExec.Streams.noMkstreamExecReplay
 #print axioms WireExec.Streams.noMkstreamFifoOrigins
 #print axioms WireExec.Streams.noMkstreamOccurrences
+#print axioms WireExec.Streams.noMkstreamPostAndBareOccurrences
 #print axioms WireExec.Streams.fifoOccurrences
 #print axioms WireExec.Streams.rejectionBoundaries
 #print axioms WireExec.Streams.framingAndExecRejection

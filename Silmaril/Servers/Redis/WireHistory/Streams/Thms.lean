@@ -40,12 +40,14 @@ theorem decode_plainXadd {word key token : Bytes} {args : List Bytes} {id : Data
 
 theorem decode_xadd_nonNomkstream {word key token : Bytes} (args : List Bytes)
     (name : foldName word = StreamArgv.Name.xadd.token)
-    (h : ¬ ListArgv.Keyword token "NOMKSTREAM") :
+    (h : ¬ ListArgv.Keyword token "NOMKSTREAM")
+    (post : ∀ first second rest, args = first :: second :: rest →
+      StreamArgv.decodeAddPostNoMkstream key token first second rest = none) :
     decode (word :: key :: token :: args) =
       Except.mapError Sum.inr (Except.map Sum.inr
         ((StreamArgv.decodeAddTrim (key :: token :: args)).getD
           ((StreamArgv.decodeBaseArgs .xadd (key :: token :: args)).map StreamArgv.Request.base))) := by
-  rw [decode_selected name, StreamArgv.decode_xadd_nonNomkstream key token args h]
+  rw [decode_selected name, StreamArgv.decode_xadd_nonNomkstream key token args h post]
 
 theorem inherited_unselected {argv : List Bytes} {request : SortedSets.Request}
     (h : SortedSets.Parses argv request) : StreamArgv.decode argv = none :=
@@ -61,7 +63,7 @@ theorem decodeFrame_iff (bytes rest : Bytes) (result : Except Error Request) :
       ∃ frame argv, Wire.Frame frame argv ∧ bytes = frame ++ rest ∧ decode argv = result :=
   Proofs.Servers.Redis.WireHistory.Streams.decodeFrame_iff bytes rest result
 
-/-- A rejected NOMKSTREAM trim owns its XADD frame, leaving an arbitrary suffix. -/
+/-- A rejected selected NOMKSTREAM request owns its XADD frame, leaving an arbitrary suffix. -/
 theorem decodeFrame_xaddNoMkstream_error {frame rest word : Bytes} {args : List Bytes}
     {reason : StreamArgv.Error} (framed : Wire.Frame frame (word :: args))
     (name : foldName word = StreamArgv.Name.xadd.token)

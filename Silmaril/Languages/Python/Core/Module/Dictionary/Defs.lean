@@ -47,6 +47,20 @@ inductive Argument where
 
 def clearAttribute : String := "clear"
 
+def getItemAttribute : String := "__getitem__"
+
+inductive Method where
+  | clear
+  | get
+  | getItem
+  deriving DecidableEq, Repr
+
+def method? (field : String) : Option Method :=
+  if field == clearAttribute then some .clear
+  else if field == "get" then some .get
+  else if field == getItemAttribute then some .getItem
+  else none
+
 structure Clear where
   receiver : String
   arguments : List Argument
