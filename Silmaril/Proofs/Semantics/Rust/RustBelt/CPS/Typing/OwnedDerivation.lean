@@ -2076,6 +2076,12 @@ private theorem function_and_argument_sound (L : LocalCtx) :
     intro E available
     rw [← recursive_callable_scheme_interp, ← recursive_callable_scheme_interp]
     exact ScopedType.fixed_function_subtype E L available sub
+  have specializeRecursive {required n} {source target : RecursiveCallable n}
+      (sub : RecursiveCallable.Specializes L required source target) :
+      FunctionSound (GF := GF) L required (.recursiveCallable source) (.recursiveCallable target) := by
+    intro E available
+    rw [← recursive_callable_scheme_interp source, ← recursive_callable_scheme_interp target]
+    exact RecursiveCallable.specialization_interp E L available sub
   have functionRefl {required n} (scheme : FunctionScheme n) : FunctionSound (GF := GF) L required scheme scheme :=
     fun E _ => subtype_refl E L _
   have functionTrans {required n} {a b c : FunctionScheme n}
@@ -2087,11 +2093,11 @@ private theorem function_and_argument_sound (L : LocalCtx) :
   · exact ArgumentSubtype.rec (motive_1 := fun E a b _ => ArgumentSound (GF := GF) L E a b)
       (motive_2 := fun E a b _ => ArgumentsSound (GF := GF) L E a b)
       (motive_3 := fun E _ a b _ => FunctionSound (GF := GF) L E a b)
-      reflexive data callback empty cons variance recursive functionRefl functionTrans
+      reflexive data callback empty cons variance recursive specializeRecursive functionRefl functionTrans
   · exact FunctionSubtype.rec (motive_1 := fun E a b _ => ArgumentSound (GF := GF) L E a b)
       (motive_2 := fun E a b _ => ArgumentsSound (GF := GF) L E a b)
       (motive_3 := fun E _ a b _ => FunctionSound (GF := GF) L E a b)
-      reflexive data callback empty cons variance recursive functionRefl functionTrans
+      reflexive data callback empty cons variance recursive specializeRecursive functionRefl functionTrans
 
 theorem argument_subtype_interp (E : ExternalCtx) (L : LocalCtx) {required : ExternalCtx}
     (available : required ⊆ E) {a b : FunctionArgument} (sub : ArgumentSubtype L required a b) :

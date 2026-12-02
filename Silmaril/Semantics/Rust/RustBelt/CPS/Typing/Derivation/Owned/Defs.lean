@@ -783,6 +783,9 @@ mutual
         FunctionSubtype L E
           (.recursiveCallable ⟨scope, env, binders, args₁, result₁, edges₁⟩)
           (.recursiveCallable ⟨scope, env, binders, args₂, result₂, edges₂⟩)
+    | specializeRecursiveCallable {E : ExternalCtx} {n : Nat} {source target : RecursiveCallable n} :
+        RecursiveCallable.Specializes L E source target →
+        FunctionSubtype L E (.recursiveCallable source) (.recursiveCallable target)
     | refl {E : ExternalCtx} {n : Nat} (scheme : FunctionScheme n) : FunctionSubtype L E scheme scheme
     | trans {E : ExternalCtx} {n : Nat} {a b c : FunctionScheme n} :
         FunctionSubtype L E a b → FunctionSubtype L E b c → FunctionSubtype L E a c
