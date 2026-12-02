@@ -1595,6 +1595,68 @@ open greatest fixpoint, and behavior adequacy remain open.
 
 [Lean runtime frame transport and installed closing](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/CallResource/Simulation/Guarded/External/Frame/Thms.lean)
 
+### Finite adequacy of the guarded no-fork simulation
+
+Frozen `msim_step` uses the simulation at the selected
+thread to build a physical source prefix. `msim_steps`
+concatenates those prefixes. The safety proof uses the
+terminal-or-reducible split, and `msim_return` finishes
+the source threads whose targets have returned. The final
+observation projection in `slsls_adequacy` consumes the
+returned relation under the interpretation. The frozen
+proof uses satisfaction for a whole pool of local
+simulations. Its fair-divergence clause has its own
+pool argument.
+
+The Lean theorem takes an actual finite schedule that
+selects the original simulated slot, an initialized
+`Input` and `Sim`, and a projection from the logical
+postcondition to a pure terminal observation. The initial
+basic update may allocate existential ghost names. The
+source-safety premise is the physical `PoolSafe` in that
+input. A postcondition used for termination must exclude
+a further physical target step at the selected slot.
+
+`extract` uses least induction for target-only selections.
+It uses a smaller natural-number budget under the later
+after an actual positive source match. It composes the
+source replay and positive selection before appending the
+inductively obtained suffix. At the target endpoint, the
+terminal case contributes the actual source-only replay.
+The progress case exposes the next actual target selection.
+`UPred.modal_soundness` consumes the basic updates and
+laters around the resulting plain assertion, and
+`UPred.pure_soundness` gives the physical outcome. The
+proof threads the world and local resources through the
+Iris handlers while reducing the finite budget. The
+UPred rules apply directly to this basic-update judgment.
+Lean's separate WP adequacy theorem threads its language
+state interpretation and later credits.
+
+An actual target return excludes the progress branch.
+`singleton_adequacy` covers every physical target schedule
+from a singleton because all selections there use slot
+zero. It derives reachable target safety and matches
+finite returns. The initialized client allocates tag
+authority and checks a run over `Sparse.empty` with a
+target-only binding, a paired binding, and a final
+source-only binding. The installed protected `f` consumer
+uses the same extraction with an explicit initialized
+write world and public-tag input. Its pure observation
+retains related returned values and live strong protectors
+in both physical endpoint heaps.
+
+Empty-main program initialization still needs to construct
+the world and simulation from the installed entry program.
+Finite extraction covers the designated slot and gives
+full target safety for a singleton. Arbitrary interleavings
+require a logical pool invariant containing the other
+threads' simulations. Coherent divergence, growing pools,
+and the full frozen `state_interp` remain open on this Iris
+path.
+
+[Lean finite adequacy](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/CallResource/Simulation/Guarded/Adequacy/Thms.lean)
+
 ## Frozen anchors
 
 Paths are relative to `coq_artifact/simuliris/theories/`. The archive
@@ -1723,3 +1785,11 @@ SHA-256 is
 - `simulation/slsls.v:486–605`, `simulation/language.v:198–231,375–384,491–511,847–855`
   and `tree_borrows/expr_semantics.v:460–463` fix evaluation-context
   composition, running-hole inversion, the safety lookup and terminal binding.
+
+- `simulation/adequacy.v:111–177,191–214,237–294,311–354` and
+  `logic/satisfiable.v:14–20,107–125` fix finite source schedules,
+  safety, return projection and satisfaction. Lean Iris
+  `Iris/Instances/UPred/Instance.lean:706–710,770–822` gives pure
+  and modal soundness for the initialized fragment.
+  `Iris/ProgramLogic/Adequacy.lean:39–61,119–159,304–328` fixes
+  the separate WP step and finite-adequacy interfaces.

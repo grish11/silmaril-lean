@@ -43,6 +43,18 @@ def publicResult (tags : GName) : ResultRel GF
 
 end Public
 
+/-- Erase public-tag ownership and retain the scalar observation.
+Source poison permits any corresponding target scalar. -/
+def publicValueObservation : Sparse.Value → Sparse.Value → Prop
+  | [], [] => True
+  | a :: xs, b :: ys => (a = b ∨ b = .poison) ∧ publicValueObservation xs ys
+  | _, _ => False
+
+def publicObservation : OpenCall.ResultRel
+  | .val v, .val w => publicValueObservation v w
+  | .place p, .place q => p = q
+  | _, _ => False
+
 /-- A literal `CallPS` in the RHS of the two caller let frames. -/
 structure Site where
   name : String
