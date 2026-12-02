@@ -108,6 +108,16 @@ theorem prim {target source : Program} {names : Helpers} {reads writes : Sparse.
     | some result =>
       obtain ⟨v, w, rfl, rfl, values⟩ := result_pair body ready
       exact ⟨_, _, t, s, child_return v, child_return w, .flat (.ret values), .pure⟩
+  | @letResult name a b kT kS body templateT templateS continuation ih _ =>
+    cases ready : a.toResult with
+    | none =>
+      obtain ⟨c, d, t', s', et, es, after, effect⟩ :=
+        ih ready (ready_rhs sourceReady (source_running body ready))
+      exact ⟨_, _, t', s', Source.prim_step_fill (.letRhs (some name) kT) et,
+        Source.prim_step_fill (.letRhs (some name) kS) es, .letResult after templateT templateS continuation, effect⟩
+    | some result =>
+      obtain ⟨v, w, rfl, rfl, values⟩ := result_pair body ready
+      exact ⟨_, _, t, s, bind_head, bind_head, continuation values, .pure⟩
   | @sequence a b kT kS body rest ih _ =>
     cases ready : a.toResult with
     | none =>
@@ -145,6 +155,15 @@ private def PostCode : Source.Expr → Prop
   | .val _ | .place _ | .var _ => True
   | _ => False
 
+private theorem template_post {names : Helpers} {e : Source.Expr} (template : Template names e) :
+    PostCode e := by
+  induction template with
+  | value | place | var => trivial
+  | invoke _ => exact ⟨trivial, trivial⟩
+  | copy _ ih => exact ih
+  | write _ _ lhs rhs | letE _ _ lhs rhs => exact ⟨lhs, rhs⟩
+  | caseE _ _ _ arg zero one => exact ⟨arg, zero, one⟩
+
 private theorem value_code (arg : Source.Result) : PostCode arg.toExpr := by
   cases arg <;> trivial
 
@@ -167,6 +186,7 @@ private theorem body_post {names : Helpers} {reads writes : Sparse.Place → Pro
   | flat body => exact flat_post body
   | invoke => exact ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩
   | bind _ ih => exact ⟨⟨ih.1, trivial⟩, ⟨ih.2, trivial⟩⟩
+  | letResult _ target source _ ih _ => exact ⟨⟨ih.1, template_post target⟩, ⟨ih.2, template_post source⟩⟩
   | sequence _ _ ih next => exact ⟨⟨ih.1, next.1⟩, ⟨ih.2, next.2⟩⟩
   | store _ _ _ ih => exact ⟨⟨⟨trivial, trivial⟩, ih.1⟩, ⟨⟨trivial, trivial⟩, ih.2⟩⟩
   | stored _ ih => exact ⟨⟨trivial, ih.1⟩, ⟨trivial, ih.2⟩⟩

@@ -6664,6 +6664,145 @@ private theorem literal_loaded_branch_schedules (safe : Fork.Finite.Safe branchP
     ⟨recursive, sourceRecursive, recursiveAgrees, recursiveRun⟩, fair, sourceFair, rfl,
     fun n => ⟨rfl, rfl, sourceLive n, sourceFair (n + 1) 0 (sourceLive n)⟩⟩
 
+private def capturedBody : Source.Expr :=
+  .letE (some "saved") (Callee.Read.body p) (Graph.capturedStores "saved" [q, q])
+
+private def capturedFn : OpenCall.Function := ⟨"saved", capturedBody⟩
+
+private def capturedProgram : OpenCall.Program := fun name =>
+  if name = "g" then some capturedFn else richProgram name
+
+private theorem captured_applied (arg : Source.Result) : capturedFn.apply arg = capturedBody := by
+  have read : (Callee.Read.body p).subst "saved" arg = Callee.Read.body p := by
+    simp [Callee.Read.body, Expr.subst.eq_13, Expr.subst.eq_9, Expr.subst.eq_18, Expr.subst.eq_1]
+  simp [capturedFn, capturedBody, OpenCall.Function.apply, Expr.subst.eq_13, read]
+
+private theorem captured_entry :
+    Graph.EntryBodies capturedProgram capturedProgram [] (.val []) (.val []) (· = p) (· = q) Eq := by
+  refine ⟨capturedFn, capturedFn, rfl, rfl, ?_⟩
+  simp only [captured_applied]
+  have load : Graph.Body [] (· = p) (· = q) Eq (Callee.Read.body p) (Callee.Read.body p) :=
+    .flat (.last rfl)
+  exact Graph.bind_captured_stores (sites := [q, q]) load "saved"
+    (fun _ member => by simpa using member)
+
+private theorem captured_f : CPS.EntryBodies capturedProgram capturedProgram (.val []) (.val []) richPlan := by
+  obtain ⟨ft, fs, atT, atS, bodyT, bodyS⟩ := rich_f
+  exact ⟨ft, fs, atT, atS, bodyT, bodyS⟩
+
+private theorem captured_helpers (node : CPS.ScopeSite) (member : node ∈ richPlan) :
+    Nested.HelperBodies capturedProgram capturedProgram node.helper node.borrow := by
+  obtain ⟨ft, fs, atT, atS, both⟩ := rich_helpers node member
+  have apart : node.helper ≠ "g" := by
+    simp only [richPlan, List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl <;> decide
+  exact ⟨ft, fs, by simpa [capturedProgram, apart] using atT,
+    by simpa [capturedProgram, apart] using atS, both⟩
+
+/-- The inner binder shadows the formal argument. The physical fork and loop
+run before the load; the loop then overwrites the input before either
+captured store. The source trace is extracted by finite adequacy. -/
+private theorem literal_captured_stores (safe : Fork.Finite.Safe capturedProgram (cpsCycleStart false)) :
+    ∃ (block : Block) (beforeFork born first last source : Example18.Pool) (matched : List Nat),
+      let m := fixtureModel capturedProgram block
+      let entry := List.replicate 35 0
+      let rest := [2, 2, 2, 2, 2, 0, 0, 0, 2, 2, 0]
+      Fork.Finite.Steps capturedProgram (cpsCycleStart true) entry beforeFork ∧
+      Fork.Step capturedProgram beforeFork 1 [cpsForkPlan.shallow.childT] born ∧
+      Fork.Finite.Steps capturedProgram born rest first ∧
+      first.state.heap q.location = some (.integer 41) ∧
+      Fork.Finite.Steps capturedProgram first [0, 0, 0] last ∧
+      last.state.heap p.location = some (.integer 20) ∧
+      last.state.heap q.location = some (.integer 41) ∧
+      last.threads[0]? = some (.inl (seq (.val [.integer 41]) m.restGT)) ∧
+      MatchesSchedule (entry ++ 1 :: rest ++ [0, 0, 0]) matched ∧
+      Fork.Finite.Steps capturedProgram (cpsCycleStart false) matched source := by
+  have installed : capturedProgram cpsCycle.name = some (cpsCycle.fn true) := rfl
+  have tables : Graph.Tables capturedProgram capturedProgram [] (· = p) (· = q) Eq :=
+    by
+      constructor
+      · intro name member
+        simp at member
+      · intro name fn member
+        simp at member
+  obtain ⟨_, adequate⟩ := fixture_graph_adequacy captured_f captured_helpers captured_entry tables
+    (by intro side; cases side <;> rfl) safe
+  obtain ⟨block, t, s, held, pPermit, afterF⟩ := fixture_after_f captured_f captured_helpers
+  let m := fixtureModel capturedProgram block
+  obtain ⟨active, activated, calls, keeps⟩ := fixture_activate held (Fork.Finite.reachable_safe adequate.targetSafe afterF)
+  let main : PhaseScheduler.Slot := (.inl (seq capturedBody m.restGT), active)
+  let beforeFork := pool main cpsCyclePeers
+  have dispatch := (checked [.letRhs none m.restGT] (dispatch_head (s := active) (arg := .val [])
+    (show capturedProgram "g" = some capturedFn from rfl))).1
+  rw [captured_applied] at dispatch
+  have entry : Fork.Finite.Steps capturedProgram (cpsCycleStart true) (List.replicate 35 0) beforeFork :=
+    Fork.Finite.append afterF (Fork.Finite.append activated (.cons (Fork.empty_step_iff.mpr (.run rfl dispatch)) .refl))
+  let parent : Thread := .inl (Tree.Plan.discard (.val []))
+  let peers : List Thread := [parent, .inl cpsCycle.call, .inr (.val [])]
+  let born := pool main peers
+  have birth : Fork.Step capturedProgram beforeFork 1 [cpsForkPlan.shallow.childT] born := Fork.fork_selected rfl
+  let spun := overwrite (overwrite active p.location (.integer 20)) p.location (.integer 41)
+  have beforeP := PhaseScheduler.Peer.Reciprocal.preserve_permit (keeps p (by change 2 ≠ 1; decide)) pPermit
+  have spin : Fork.Finite.Steps capturedProgram born [2, 2, 2, 2, 2] (pool (main.1, spun) peers) :=
+    fixture_cyclic_steps (main := main) installed beforeP
+  have byteP : spun.heap p.location = some (.integer 41) := by simp [spun, overwrite]
+  have spunP : StablePermit p spun :=
+    ⟨{ beforeP.toPermit with allocated := ⟨_, byteP⟩ }, beforeP.unprotected⟩
+  let template := Graph.capturedStores "saved" [q, q]
+  let outer := Source.Frame.letRhs none m.restGT
+  let frames := [Source.Frame.letRhs (some "saved") template, outer]
+  obtain ⟨_, atTree, fixed⟩ := spunP.fixedTree
+  have copy := (checked frames (copy_head (program := capturedProgram) (s := spun) (p := p)
+    (v := .integer 41) (binder := some "loaded") (body := .var "loaded") spunP.size
+    (by simp [Source.readMem, spun, overwrite, p])
+    (Callee.Read.blocks_read_of_fixed_write spunP.size atTree fixed))).1
+  have innerBind := (checked frames (loaded_return (program := capturedProgram) (s := spun) (.integer 41))).1
+  have outerBind := (checked [outer] (bind_head (program := capturedProgram) (s := spun)
+    (v := .integer 41) (binder := some "saved") (body := template))).1
+  rw [show template = Graph.capturedStores "saved" [q, q] from rfl, Graph.capturedStores_bind] at outerBind
+  let second := seq (Callee.store q (.integer 41)) (.val [.integer 41])
+  let chain := seq (Callee.store q (.integer 41)) second
+  let res : Thread := .inl (seq chain m.restGT)
+  have capture : Fork.Finite.Steps capturedProgram (pool (main.1, spun) peers) [0, 0, 0] (pool (res, spun) peers) :=
+    .cons (Fork.empty_step_iff.mpr (.run rfl copy)) (.cons (Fork.empty_step_iff.mpr (.run rfl innerBind))
+      (.cons (Fork.empty_step_iff.mpr (.run rfl outerBind)) .refl))
+  let changed := overwrite spun p.location (.integer 20)
+  let paused : List Thread := [parent, .inl (cpsCycle.discard true cpsCycle.rest), .inr (.val [])]
+  have changeInput : Fork.Finite.Steps capturedProgram (pool (res, spun) peers) [2, 2] (pool (res, changed) paused) :=
+    .cons (Fork.empty_step_iff.mpr (.run rfl (Tree.MultiLoop.dispatch installed _)))
+      (.cons (Fork.empty_step_iff.mpr (.run rfl (Tree.MultiLoop.store (op := cpsCycle.first) spunP))) .refl)
+  have qb := held.world.writes q rfl
+  have keepQ : PhaseScheduler.Peer.Keeps q active changed :=
+    ⟨by simp [changed, spun, overwrite, p, q], rfl⟩
+  have aq := keeps q (by change 3 ≠ 1; decide)
+  have permit := transfer_rich_permit
+    (⟨qb.size, Option.isSome_iff_exists.mp qb.allocatedT, qb.treeT⟩ : PhaseScheduler.Peer.Permit q t)
+    ⟨keepQ.heap.trans aq.heap, keepQ.tree.trans aq.tree⟩ calls
+  let written := overwrite changed q.location (.integer 41)
+  let wroteTwice := overwrite written q.location (.integer 41)
+  let first := pool (.inl (seq (seq (.val [.poison]) second) m.restGT), written) paused
+  let last := pool (.inl (seq (.val [.integer 41]) m.restGT), wroteTwice) paused
+  have store1 := (checked [outer] (store_head (program := capturedProgram) (t := changed)
+    (body := second) (.integer 41) permit.size (Option.isSome_iff_exists.mpr permit.allocated) permit.fixedTree)).1
+  have bind1 := (checked [outer] (bind_head (program := capturedProgram) (s := written)
+    (v := .poison) (binder := none) (body := second))).1
+  have store2 := (checked [outer] (store_head (program := capturedProgram) (t := written)
+    (body := .val [.integer 41]) (.integer 41) permit.size (by simp [written, overwrite]) permit.fixedTree)).1
+  have bind2 := (checked [outer] (bind_head (program := capturedProgram) (s := wroteTwice)
+    (v := .poison) (binder := none) (body := .val [.integer 41]))).1
+  have middle : Fork.Finite.Steps capturedProgram born [2, 2, 2, 2, 2, 0, 0, 0, 2, 2, 0] first :=
+    Fork.Finite.append spin (Fork.Finite.append capture (Fork.Finite.append changeInput
+      (.cons (Fork.empty_step_iff.mpr (.run rfl store1)) .refl)))
+  have suffix : Fork.Finite.Steps capturedProgram first [0, 0, 0] last :=
+    .cons (Fork.empty_step_iff.mpr (.run rfl bind1)) (.cons (Fork.empty_step_iff.mpr (.run rfl store2))
+      (.cons (Fork.empty_step_iff.mpr (.run rfl bind2)) .refl))
+  obtain ⟨matched, _, _, source, agrees, run, _, _, _, _⟩ :=
+    adequate.finite (Fork.Finite.append entry (.cons birth (Fork.Finite.append middle suffix)))
+  exact ⟨block, beforeFork, born, first, last, source, matched, entry, birth, middle,
+    by simp [first, pool, written, overwrite], suffix,
+    by simp [last, pool, wroteTwice, written, changed, overwrite, p, q],
+    by simp [last, pool, wroteTwice, overwrite], rfl, agrees, run⟩
+
 section SharedWriterChecks
 
 open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools (lift_step overwrite_permit)
