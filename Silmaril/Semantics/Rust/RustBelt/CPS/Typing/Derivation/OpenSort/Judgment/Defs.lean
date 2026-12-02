@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Substitution.Thms
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Continuation.Consequence.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Function.Borrowed.Defs
 
 @[expose] public section
 
@@ -59,12 +60,13 @@ noncomputable def Continuations.interp (entries : Continuations Γ) (env : Env G
 def Continuations.subst (entries : Continuations Γ) (σ : Substitution Γ Δ) : Continuations Δ :=
   entries.map (·.subst σ)
 
-/-- A named CPS term can use the value slots named by its capture table.
-The path jump form supplies its arguments directly as sorted paths. -/
+/-- Named CPS templates close over their sorted capture table. Raw jumps
+and calls use an ordered vector of sorted paths. -/
 inductive Code (Γ : List VarSort) where
   | template (expr : Expr) (captures : List (String × Val Γ))
       (closed : expr.Closed (captures.map Prod.fst))
   | jump {n : Nat} (target : Val Γ) (args : Vector (Path Γ) n)
+  | call {n : Nat} (callee : Path Γ) (args : Vector (Path Γ) n) (ret : Val Γ)
 
 def closeCaptures (env : Env GF Γ) (captures : List (String × Val Γ)) (expr : Expr) : Expr :=
   captures.foldr (fun (name, a) body => body.subst name (env.resolveVal a).toExpr) expr
@@ -73,6 +75,8 @@ def Code.interp (code : Code Γ) (env : Env GF Γ) : Expr :=
   match code with
   | .template expr captures _ => closeCaptures env captures expr
   | .jump target args => .app (env.resolveVal target).toExpr (args.toList.map (Path.interp env))
+  | .call callee args ret => callPaths (callee.interp env) (args.toList.map (Path.interp env))
+      (env.resolveVal ret)
 
 def Code.subst (code : Code Γ) (σ : Substitution Γ Δ) : Code Δ :=
   match code with
@@ -80,6 +84,7 @@ def Code.subst (code : Code Γ) (σ : Substitution Γ Δ) : Code Δ :=
     .template expr (captures.map (fun (name, a) => (name, a.replace σ))) (by
       simpa only [List.map_map, Function.comp_def] using closed)
   | .jump target args => .jump (target.replace σ) (args.map (Path.subst σ))
+  | .call callee args ret => .call (callee.subst σ) (args.map (Path.subst σ)) (ret.replace σ)
 
 structure BodyJudgment (Γ : List VarSort) where
   external : Edges Γ

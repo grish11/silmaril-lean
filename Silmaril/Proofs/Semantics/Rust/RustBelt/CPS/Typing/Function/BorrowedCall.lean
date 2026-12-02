@@ -297,17 +297,19 @@ theorem type_call'_paths {A : Type} (E : ExternalCtx) (L : LocalCtx)
   icases Hr with ⟨Hr, _⟩
   iexact Hr
 
-theorem type_call {A : Type} (x : A) (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
-    (T rest : TypeCtx GF) (p : Expr) (ps : List Expr) (fp : A → FunctionParams GF ps.length)
+theorem type_call_with_lifetimes {A : Type} {n : Nat} (x : A) (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
+    (T rest : TypeCtx GF) (p : Expr) (ps : List Expr) (fp : A → FunctionParams GF n)
+    (arity : ps.length = n) (lent : List Lft)
     (k : Value) (out : Vector Value 1 → TypeCtx GF)
     (memFn : .hasty p (functionOwnership fp) ∈ T)
-    (alive : ∀ κ ∈ L.map Prod.fst, LocalLifetimeAlive (GF := GF) E L κ)
-    (env : ∀ κ, ExternalCtxSat (GF := GF) (callExternal E (L.map Prod.fst) κ) L ((fp x).external κ))
+    (alive : ∀ κ ∈ lent, LocalLifetimeAlive (GF := GF) E L κ)
+    (env : ∀ κ, ExternalCtxSat (GF := GF) (callExternal E lent κ) L ((fp x).external κ))
     (extract : TypeCtxExtractCtx E L (callPathInputs (fp x) ps) T rest)
     (memK : (⟨k, L, 1, out⟩ : ContCtxEntry GF) ∈ C)
     (result : ∀ r : Value, TypeCtxIncl E L (.hasty r.toExpr (packedBox (fp x).result) :: rest)
       (out (Vector.singleton r))) :
     ⊢ typedBody E L C T (callPaths p ps k) := by
+  subst n
   let received := fun (vs : Vector Value 1) => .hasty vs[0].toExpr (packedBox (fp x).result) :: rest
   have convert (args : Vector Value 1) : TypeCtxIncl E L (received args) (out args) := by
     have single : Vector.singleton args[0] = args := by
@@ -324,7 +326,7 @@ theorem type_call {A : Type} (x : A) (E : ExternalCtx) (L : LocalCtx) (C : ContC
   have dup := copy_elem_of_tctx_incl E L T p (functionOwnership fp) copy memFn
   have arguments : TypeCtxIncl E L T (.hasty p (functionOwnership fp) :: (callPathInputs (fp x) ps ++ rest)) :=
     tctx_extract_ctx_hasty E L p (functionOwnership fp) dup extract
-  exact .trans (type_call'_paths E L (L.map Prod.fst) rest p ps fp k x alive env)
+  exact .trans (type_call'_paths E L lent rest p ps fp k x alive env)
     (typed_body_mono E L continuation arguments _)
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing

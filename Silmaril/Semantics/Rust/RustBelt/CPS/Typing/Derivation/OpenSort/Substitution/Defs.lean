@@ -42,6 +42,7 @@ mutual
     | .integer => .integer
     | .uninit width => .uninit width
     | .owned allocation pointee => .owned allocation (pointee.rename ρ)
+    | .box pointee => .box (pointee.rename ρ)
     | .unique κ pointee => .unique (κ.rename ρ) (pointee.rename ρ)
     | .shared κ pointee => .shared (κ.rename ρ) (pointee.rename ρ)
     | .product fields => .product (fields.rename ρ)
@@ -103,6 +104,7 @@ mutual
     | .integer => .integer
     | .uninit width => .uninit width
     | .owned allocation pointee => .owned allocation (pointee.subst σ)
+    | .box pointee => .box (pointee.subst σ)
     | .unique κ pointee => .unique (κ.replace σ) (pointee.subst σ)
     | .shared κ pointee => .shared (κ.replace σ) (pointee.subst σ)
     | .product fields => .product (fields.subst σ)

@@ -94,6 +94,8 @@ mutual
     | integer {Γ : List VarSort} : Ty Γ
     | uninit {Γ : List VarSort} : Nat → Ty Γ
     | owned {Γ : List VarSort} : Nat → Ty Γ → Ty Γ
+    /-- The frozen `box τ` uses the size of the interpreted pointee. -/
+    | box {Γ : List VarSort} : Ty Γ → Ty Γ
     | unique {Γ : List VarSort} : LftTerm Γ → Ty Γ → Ty Γ
     | shared {Γ : List VarSort} : LftTerm Γ → Ty Γ → Ty Γ
     | product {Γ : List VarSort} {n : Nat} : Types Γ n → Ty Γ
@@ -144,6 +146,9 @@ mutual
     | .owned allocation pointee =>
       let inner := pointee.interp env
       ⟨packedOwnPtr allocation inner.ty, inner.requirements⟩
+    | .box pointee =>
+      let inner := pointee.interp env
+      ⟨Shared.OwnedPointer.packedBox inner.ty, inner.requirements⟩
     | .unique κ pointee =>
       let inner := pointee.interp env
       let lifetime := env.resolveLft κ

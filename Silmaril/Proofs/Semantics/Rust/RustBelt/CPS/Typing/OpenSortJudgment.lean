@@ -69,6 +69,9 @@ theorem code_subst (code : Code Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) 
   | jump target args =>
     simp only [Code.subst, Code.interp, Vector.toList_map, List.map_map, Function.comp_def,
       resolve_val_subst, Path.interp_subst]
+  | call callee args ret =>
+    simp only [Code.subst, Code.interp, Vector.toList_map, List.map_map, Function.comp_def,
+      resolve_val_subst, Path.interp_subst]
 
 theorem captures_closed (env : Env GF Γ) (captures : List (String × Val Γ))
     (expr : Expr) (scope : List String) (closed : expr.Closed (captures.map Prod.fst ++ scope)) :
@@ -105,6 +108,10 @@ theorem code_closed (code : Code Γ) (env : Env GF Γ) : (code.interp env).Close
     exact captures_closed env captures expr [] (by simpa only [List.append_nil] using closed)
   | jump target args =>
     simp only [Expr.Closed, Code.interp, Expr.isClosed, (env.resolveVal target).closed,
+      args_closed env args.toList, Bool.and_true]
+  | call callee args ret =>
+    simp only [Expr.Closed, Code.interp, callPaths, Expr.isClosed, Expr.areClosed,
+      path_closed env callee, (endCallCont (env.resolveVal ret)).closed,
       args_closed env args.toList, Bool.and_true]
 
 theorem body_at_subst (j : BodyJudgment Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :

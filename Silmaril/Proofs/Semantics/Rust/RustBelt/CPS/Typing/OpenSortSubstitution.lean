@@ -89,7 +89,7 @@ mutual
       (ty.rename ρ).interp env = ty.interp (ρ.environment env) :=
     match ty with
     | .var _ | .boolean | .integer | .uninit _ => rfl
-    | .owned _ ty => by
+    | .owned _ ty | .box ty => by
       simp only [Ty.rename, Ty.interp, ty_interp_rename ty ρ env]
     | .unique κ ty | .shared κ ty => by
       simp only [Ty.rename, Ty.interp, lft_interp_rename, ty_interp_rename ty ρ env]
@@ -184,7 +184,7 @@ mutual
       (ty.subst σ).interp env = ty.interp (σ.environment env) :=
     match ty with
     | .var _ | .boolean | .integer | .uninit _ => rfl
-    | .owned _ ty => by
+    | .owned _ ty | .box ty => by
       simp only [Ty.subst, Ty.interp, ty_interp_subst ty σ env]
     | .unique κ ty | .shared κ ty => by
       simp only [Ty.subst, Ty.interp, lft_interp_subst, ty_interp_subst ty σ env]
