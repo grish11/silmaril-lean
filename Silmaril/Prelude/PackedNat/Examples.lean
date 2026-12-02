@@ -3,6 +3,7 @@ module
 import Silmaril.Prelude.PackedNat.Words.Thms
 import Silmaril.Prelude.PackedNat.Sector.Thms
 import Silmaril.Prelude.PackedNat.Bytes.Thms
+import Silmaril.Prelude.PackedNat.Named.Thms
 
 /-! # Fixed-width bounded naturals: kernel-checked examples
 
@@ -149,6 +150,21 @@ example : (seven.toSectors.2).val = seven.val >>> 4096 ∧
     (Packed8192.ofSectors (Sector.ofNatWrap 1) (Sector.ofNatWrap 2)).getByte 512 = 2 ∧
     (0 : Packed8192).toSectors = (Sector.zero, Sector.zero) := by
   decide +kernel
+
+/-! ## The named API -/
+
+-- Halves are concrete shifts and masks, at the named types.
+example : seven.lowHalf.val = seven.val % 2 ^ 4096 ∧ seven.highHalf.val = seven.val >>> 4096 ∧
+    Packed8192.ofHalves seven.lowHalf seven.highHalf = seven ∧
+    (Packed8192.ofHalves (ofNatWrap 1) (ofNatWrap 2)).getByte 512 = 2 ∧
+    (Packed256.ofHalves (ofNatWrap 0xAB) 0).toListLE.take 2 = [0xAB, 0] ∧
+    Packed128.highHalf ((Packed128.ofHalves (ofNatWrap 1) (ofNatWrap 2)).setByte 8 7) =
+      ofNatWrap 7 := by
+  decide +kernel
+
+example (lo hi : Packed4096) : (Packed8192.ofHalves lo hi).highHalf = hi := by simp
+
+example (x : Packed32768) : x.toListLE.length = 4096 := Packed32768.length_toListLE x
 
 /-! ## Bridges -/
 

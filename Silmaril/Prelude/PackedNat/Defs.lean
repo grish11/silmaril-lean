@@ -24,8 +24,11 @@ unchanged (`Silmaril.Prelude.PackedNat.Sector.Thms` and `Silmaril.Crypto.Blake3.
 | `Packed16384` | 16384 | 2048 |
 | `Packed32768` | 32768 | 4096 (a storage page) |
 
-Each is an `abbrev` for `PackedNat n`, so the whole API below applies to it. Other widths use
-`PackedNat n` directly; no further names are planned.
+These are the public types. Each is an `abbrev` for `PackedNat n`, so the whole API below
+applies to it by dot notation (`x.getByte i`, `x.setByte i b`, `x ^^^ y`, `x.toListLE`). The
+concrete halves `PackedW.lowHalf`, `highHalf` and `ofHalves` (`PackedW ↔ PackedW/2 × PackedW/2`)
+are in `Silmaril.Prelude.PackedNat.Named`, which also explains why these are aliases rather
+than nominal wrappers. Other widths use `PackedNat n` directly; no further names are planned.
 
 ## Two levels
 
