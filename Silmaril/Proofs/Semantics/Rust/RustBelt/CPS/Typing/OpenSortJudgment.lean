@@ -74,6 +74,8 @@ theorem code_subst (code : Code Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) 
       resolve_val_subst, Path.interp_subst]
   | letIn rhs tail ih =>
     exact congr (congrArg (Expr.letIn tail.binder) ih) (captures_subst env σ tail.captures tail.body)
+  | newLifetime _ ih => exact congrArg (Expr.letIn .anon newLifetimeExpr) ih
+  | endLifetime _ ih => exact congrArg (Expr.letIn .anon endLifetimeExpr) ih
 
 theorem captures_closed (env : Env GF Γ) (captures : List (String × Val Γ))
     (expr : Expr) (scope : List String) (closed : expr.Closed (captures.map Prod.fst ++ scope)) :
@@ -125,6 +127,12 @@ theorem code_closed (code : Code Γ) (env : Env GF Γ) : (code.interp env).Close
       ((rhs.interp env).isClosed [] && true)) = true
     rw [List.append_nil, let_tail_closed tail env, ih]
     rfl
+  | newLifetime _ ih =>
+    simpa only [Code.interp, Expr.Closed, Expr.letIn, Expr.isClosed, Expr.areClosed, Binder.names,
+      Binder.name?, List.filterMap, List.nil_append, newLifetimeExpr, Bool.and_true] using ih
+  | endLifetime _ ih =>
+    simpa only [Code.interp, Expr.Closed, Expr.letIn, Expr.isClosed, Expr.areClosed, Binder.names,
+      Binder.name?, List.filterMap, List.nil_append, endLifetimeExpr, Bool.and_true] using ih
 
 theorem environment_weaken_val (env : Env GF Γ) (result : Value) :
     Substitution.environment Substitution.weakenVal (env.extend (s := .val) result) = env := by

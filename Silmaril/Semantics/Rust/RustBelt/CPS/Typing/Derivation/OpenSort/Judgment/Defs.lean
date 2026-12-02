@@ -3,6 +3,8 @@ module
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Substitution.Thms
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Continuation.Consequence.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Function.Borrowed.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.BeginLifetime.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.EndLifetime.Defs
 
 @[expose] public section
 
@@ -64,6 +66,10 @@ def Continuations.subst (entries : Continuations Γ) (σ : Substitution Γ Δ) :
 def Substitution.weakenVal : Substitution Γ (.val :: Γ) :=
   fun {s} (i : Var Γ s) => Term.var s (.there i)
 
+/-- Preserve ambient variables under one lifetime binder. -/
+def Substitution.weakenLft : Substitution Γ (.lft :: Γ) :=
+  fun {s} (i : Var Γ s) => Term.var s (.there i)
+
 def reindexCaptures (σ : Substitution Γ Δ) (captures : List (String × Val Γ)) :
     List (String × Val Δ) :=
   captures.map (fun (x, a) => (x, a.replace σ))
@@ -100,6 +106,8 @@ inductive Code (Γ : List VarSort) where
   | jump {n : Nat} (target : Val Γ) (args : Vector (Path Γ) n)
   | call {n : Nat} (callee : Path Γ) (args : Vector (Path Γ) n) (ret : Val Γ)
   | letIn (rhs : Code Γ) (tail : LetTail Γ)
+  | newLifetime (tail : Code Γ)
+  | endLifetime (tail : Code Γ)
 
 def LetTail.code (tail : LetTail Γ) : Code (.val :: Γ) :=
   .template tail.body (LetTail.boundCapture tail.binder ++ reindexCaptures Substitution.weakenVal tail.captures) (by
@@ -120,6 +128,8 @@ def Code.interp (code : Code Γ) (env : Env GF Γ) : Expr :=
   | .call callee args ret => callPaths (callee.interp env) (args.toList.map (Path.interp env))
       (env.resolveVal ret)
   | .letIn rhs tail => .letIn tail.binder (rhs.interp env) (tail.interp env)
+  | .newLifetime tail => .letIn .anon newLifetimeExpr (tail.interp env)
+  | .endLifetime tail => .letIn .anon endLifetimeExpr (tail.interp env)
 
 def Code.subst (code : Code Γ) (σ : Substitution Γ Δ) : Code Δ :=
   match code with
@@ -129,6 +139,8 @@ def Code.subst (code : Code Γ) (σ : Substitution Γ Δ) : Code Δ :=
   | .jump target args => .jump (target.replace σ) (args.map (Path.subst σ))
   | .call callee args ret => .call (callee.subst σ) (args.map (Path.subst σ)) (ret.replace σ)
   | .letIn rhs tail => .letIn (rhs.subst σ) (tail.subst σ)
+  | .newLifetime tail => .newLifetime (tail.subst σ)
+  | .endLifetime tail => .endLifetime (tail.subst σ)
 
 structure BodyJudgment (Γ : List VarSort) where
   external : Edges Γ
