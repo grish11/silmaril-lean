@@ -202,18 +202,19 @@ inductive Slot where
   | shared (lifetime : Lft) (layout : Layout)
   | blockedBox (lifetime : Lft) (layout : Layout)
   | blockedUnique (blocker parent : Lft) (layout : Layout)
+  | blockedShared (lifetime : Lft) (layout : Layout)
   | function {n : Nat} (scheme : FunctionScheme n)
 
 /-- The layout of a slot. Only owning slots supply pointer freeability. -/
 def Slot.contents : Slot → Contents
   | .whole ty | .slice _ ty => ty
-  | .value ty | .unique _ ty | .shared _ ty | .blockedBox _ ty | .blockedUnique _ _ ty => .initialized ty
+  | .value ty | .unique _ ty | .shared _ ty | .blockedBox _ ty | .blockedUnique _ _ ty | .blockedShared _ ty => .initialized ty
   | .function _ => .uninit 1
 
 def Slot.allocation : Slot → Nat
   | .whole ty => ty.width
   | .slice n _ => n
-  | .value ty | .unique _ ty | .shared _ ty | .blockedBox _ ty | .blockedUnique _ _ ty => ty.width
+  | .value ty | .unique _ ty | .shared _ ty | .blockedBox _ ty | .blockedUnique _ _ ty | .blockedShared _ ty => ty.width
   | .function _ => 1
 
 /-- Connect a one-cell value slot to the corresponding boxed contents. -/
@@ -225,7 +226,7 @@ inductive Boxable : Slot → Contents → Prop where
 
 /-- Blocked entries cannot be selected by hasty extraction. -/
 def Slot.isHasty : Slot → Bool
-  | .blockedBox .. | .blockedUnique .. => false
+  | .blockedBox .. | .blockedUnique .. | .blockedShared .. => false
   | _ => true
 
 /-- Product splitting and owned case require an owning pointer's freeability. -/
@@ -241,6 +242,8 @@ def Slot.unblock (κ : Lft) : Slot → Slot
     if intersectionKey κ' = intersectionKey κ then .whole (.initialized ty) else .blockedBox κ' ty
   | .blockedUnique blocker parent ty =>
     if intersectionKey blocker = intersectionKey κ then .unique parent ty else .blockedUnique blocker parent ty
+  | .blockedShared κ' ty =>
+    if intersectionKey κ' = intersectionKey κ then .shared κ' ty else .blockedShared κ' ty
   | slot => slot
 
 /-- Supported Send entries for detached forks. The layout grammar contains
@@ -271,8 +274,15 @@ def productUniqueParts (p : Expr) (κ : Lft) : List Layout → Nat → Context
   | ty :: rest, off => (productOffsetPath p off, .unique κ ty) ::
       productUniqueParts p κ rest (off + ty.width)
 
-/-- A linear extraction can permute the context, project a split product
-field, or join a nonempty product from its exact field places. -/
+/-- Shared fields at the frozen prefix-sum offsets. Zero-width fields
+keep their place in the list and contribute zero to the next offset. -/
+def productSharedParts (p : Expr) (κ : Lft) : List Layout → Nat → Context
+  | [], _ => []
+  | ty :: rest, off => (productOffsetPath p off, .shared κ ty) ::
+      productSharedParts p κ rest (off + ty.width)
+
+/-- Select a hasty entry. Owned and unique projections keep linear fields
+separate. Shared extraction can keep the original context in order. -/
 inductive Extract : Expr → Slot → Context → Context → Prop where
   | perm {p slot T rest} (take : T.Perm ((p, slot) :: rest)) (hasty : slot.isHasty := by rfl) :
       Extract p slot T rest
@@ -288,6 +298,15 @@ inductive Extract : Expr → Slot → Context → Context → Prop where
       (take : T.Perm ((p, .unique κ (.product fields)) :: frame))
       (field : (productUniqueParts p κ fields 0).Perm ((q, .unique κ ty) :: rest)) :
       Extract q (.unique κ ty) T (rest ++ frame)
+  /-- Shared hasty extraction may keep the original context in order. -/
+  | copyShared {p κ ty T} (member : (p, .shared κ ty) ∈ T) :
+      Extract p (.shared κ ty) T T
+  /-- Frozen persistent projection. The entire input context survives
+  in order, including the original shared product. -/
+  | projectSharedProduct {p q κ ty fields T frame rest}
+      (take : T.Perm ((p, .shared κ (.product fields)) :: frame))
+      (field : (productSharedParts p κ fields 0).Perm ((q, .shared κ ty) :: rest)) :
+      Extract q (.shared κ ty) T T
   | mergeProduct {p owner fields T rest}
       (layout : owner.contents = .initialized (.product fields)) (nonempty : fields ≠ [])
       (take : T.Perm (productParts p owner.allocation fields 0 ++ rest))
@@ -505,12 +524,20 @@ inductive ContextIncl (L : LocalCtx) (E : ExternalCtx) : Context → Context →
       ContextIncl L E [(p, .unique κ (.product fields))] (productUniqueParts p κ fields 0)
   | mergeUnique (p : Expr) (κ : Lft) (fields : List Layout) (nonempty : fields ≠ []) :
       ContextIncl L E (productUniqueParts p κ fields 0) [(p, .unique κ (.product fields))]
+  | splitShared (p : Expr) (κ : Lft) (fields : List Layout) :
+      ContextIncl L E [(p, .shared κ (.product fields))] (productSharedParts p κ fields 0)
+  | mergeShared (p : Expr) (κ : Lft) (fields : List Layout) (nonempty : fields ≠ []) :
+      ContextIncl L E (productSharedParts p κ fields 0) [(p, .shared κ (.product fields))]
   | borrow (p : Expr) (κ : Lft) (ty : Layout) :
       ContextIncl L E [(p, .whole (.initialized ty))] [(p, .unique κ ty), (p, .blockedBox κ ty)]
   | share (p : Expr) (κ : Lft) (ty : Layout) (live : CallLifetime L κ E) :
       ContextIncl L E [(p, .unique κ ty)] [(p, .shared κ ty)]
   | reborrow (p : Expr) (ty : Layout) {short long : Lft} (incl : LifetimeInclusion L E short long) :
       ContextIncl L E [(p, .unique long ty)] [(p, .unique short ty), (p, .blockedUnique short long ty)]
+
+  /-- The frozen shared reborrow blocks the original at its own lifetime. -/
+  | reborrowShared (p : Expr) (ty : Layout) {short long : Lft} (incl : LifetimeInclusion L E short long) :
+      ContextIncl L E [(p, .shared long ty)] [(p, .shared short ty), (p, .blockedShared long ty)]
 
 /-- The three linear entries of the split branch of frozen owned case. -/
 def caseParts (p : Expr) (n : Nat) (types : List Layout) (payload : Layout) : Context :=
@@ -528,6 +555,23 @@ def caseContext (p : Expr) (owner : Slot) (types : List Layout) (payload : Layou
     (rest : Context) : CaseMode → Context
   | .split => caseParts p owner.allocation types payload ++ rest
   | .whole => (p, owner) :: rest
+
+/-- Reference modes of the published F-case-bor rule. -/
+inductive BorrowKind where
+  | unique
+  | shared
+
+def BorrowKind.slot (kind : BorrowKind) (κ : Lft) (ty : Layout) : Slot :=
+  match kind with
+  | .unique => .unique κ ty
+  | .shared => .shared κ ty
+
+/-- A borrowed branch uses the selected payload at offset one or retains
+the whole sum view. The remaining slots stay in their original order. -/
+def borrowCaseContext (kind : BorrowKind) (p : Expr) (κ : Lft)
+    (variants : List Layout) (payload : Layout) (rest : Context) : CaseMode → Context
+  | .split => (sumPayloadPath p, kind.slot κ payload) :: rest
+  | .whole => (p, kind.slot κ (.sum variants)) :: rest
 
 /-- Install the child's local return continuation. It frees the returned box
 and terminates the child with poison. -/
@@ -685,6 +729,17 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
       (branches : ∀ (i : Nat) payload e, variants[i]? = some payload → arms[i]? = some e →
         Body ret returnL scope ((p, .unique κ (.sum variants)) :: rest) e localCont current returnTy external) :
       Body ret returnL scope T (.case (.read .na1 p) arms) localCont current returnTy external
+  /-- Frozen F-case-bor. One index selects the payload, branch, and whether
+  the branch receives that payload view or the original sum view. -/
+  | caseBorrow {ret returnL returnTy external current localCont scope T rest p κ variants}
+      (kind : BorrowKind) (arms : List (Expr × CaseMode))
+      (bound : PathBound scope p) (live : CallLifetime current κ external)
+      (take : Extract p (kind.slot κ (.sum variants)) T rest)
+      (length : variants.length = arms.length)
+      (branches : ∀ (i : Nat) payload e mode, variants[i]? = some payload → arms[i]? = some (e, mode) →
+        Body ret returnL scope (borrowCaseContext kind p κ variants payload rest mode) e
+          localCont current returnTy external) :
+      Body ret returnL scope T (.case (.read .na1 p) (arms.map Prod.fst)) localCont current returnTy external
   /-- Affine weakening discharges the view; the blocked owner's death wand remains. -/
   | releaseUnique {ret returnL returnTy external current localCont scope T rest p κ ty e}
       (take : Extract p (.unique κ ty) T rest)
@@ -1141,13 +1196,13 @@ noncomputable def Slot.own : Slot → Ownership GF
   | .slice n ty => Borrow.ownPtrOwnership n ty.width ty.own
   | .value ty => ty.interp.own
   | .unique κ ty | .blockedUnique _ κ ty => uniqOwnership κ ty.interp.own
-  | .shared κ ty => (sharedRef κ ty.interp).own
+  | .shared κ ty | .blockedShared κ ty => (sharedRef κ ty.interp).own
   | .blockedBox _ ty => boxOwnership ty.width ty.interp.own
   | .function scheme => functionOwnership scheme.interp
 
 noncomputable def Slot.entry (slot : Slot) (p : Expr) : TypeCtxEntry GF :=
   match slot with
-  | .blockedBox κ _ | .blockedUnique κ _ _ => .blocked p κ slot.own
+  | .blockedBox κ _ | .blockedUnique κ _ _ | .blockedShared κ _ => .blocked p κ slot.own
   | _ => .hasty p slot.own
 
 noncomputable def Context.interp (env : Environment) (T : Context) : TypeCtx GF :=

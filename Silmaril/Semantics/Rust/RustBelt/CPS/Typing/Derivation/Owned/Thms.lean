@@ -61,6 +61,13 @@ theorem product_unique_parts_interp (env : Environment) (p : Expr) (κ : Lft)
       hastyPtrOffsets (env.close p) (uniqueProductPointer κ) (interpVariants fields) off :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.product_unique_parts_interp env p κ fields off
 
+/-- Interpret the ordered shared fields at their prefix-sum paths. -/
+theorem product_shared_parts_interp (env : Environment) (p : Expr) (κ : Lft)
+    (fields : List Layout) (off : Nat) :
+    Context.interp (GF := GF) env (productSharedParts p κ fields off) =
+      hastyPtrOffsets (env.close p) (sharedProductPointer κ) (interpVariants fields) off :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.product_shared_parts_interp env p κ fields off
+
 /-- Interpret permutation, owned and unique split-field projection, and
 nonempty owned product merge as the existing hasty extraction judgment. -/
 theorem extract_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
@@ -105,6 +112,17 @@ omit GF in
 theorem blocked_unique_not_extractable {p : Expr} {short long : Lft} {ty : Layout}
     {T rest : Context} : ¬ Extract p (.blockedUnique short long ty) T rest :=
   fun take => Bool.noConfusion (extract_hasty take)
+
+omit GF in
+/-- The original shared view stays out of hasty extraction while blocked. -/
+theorem blocked_shared_not_extractable {p : Expr} {long : Lft} {ty : Layout}
+    {T rest : Context} : ¬ Extract p (.blockedShared long ty) T rest :=
+  fun take => Bool.noConfusion (extract_hasty take)
+
+/-- The retained original appears only when its own blocker ends. -/
+theorem unblock_shared_self (long : Lft) (ty : Layout) :
+    Slot.unblock long (.blockedShared long ty) = .shared long ty := by
+  simp [Slot.unblock]
 
 /-- Lower initialized-box borrowing to frozen `tctx_borrow` with its frame. -/
 theorem borrow_box_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
