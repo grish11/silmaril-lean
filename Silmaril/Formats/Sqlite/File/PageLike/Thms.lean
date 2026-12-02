@@ -176,8 +176,10 @@ theorem Image.toPageColl_get_get (image : Image) (k : Nat) (hk : k < image.pageC
   have hB : (PageLike.toList (image.toPageColl.toList[k]'hpage))[i.val]? =
       view.materialize.toList[i.val]? := by rw [hlist_page]
   -- hC: via View.materialize_get? and hb.
+  -- View.materialize_get? : view.materialize.toList[i]? = view.get? i
+  -- so .trans hb (not .symm.trans hb) gives view.materialize.toList[i]? = some b.
   have hC : view.materialize.toList[i.val]? = some b :=
-    (View.materialize_get? view i.val hi).symm.trans hb
+    (View.materialize_get? view i.val hi).trans hb
   exact Option.some.inj (hA.symm.trans (hB.trans hC))
 
 -- -------------------------------------------------------------------------
