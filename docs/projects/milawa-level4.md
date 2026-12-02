@@ -90,14 +90,26 @@ the replaced literal to the required position using Level 1 propositional
 rules. `sourceOk_iff`, `derives` and `witness` give the local contracts.
 [Substitution theorem][substitution]
 
-Together with the [cutoff](milawa-level4-limsplit-cutoff.md) and
-[case-splitting rules](milawa-level4-case-split.md), eleven local arms have
-typed guard and derivability proofs. The remaining 23 local arms, the
-recursive dispatcher, and its Level 3 fallback and soundness theorem
-remain integration work.
+## Draft recursive checker
+
+`Silmaril.Logic.Milawa.Level4.Draft.Thms` exposes the typed checker for
+eleven of the 34 Level 4 arms, including the [cutoff](milawa-level4-limsplit-cutoff.md)
+and the [case-splitting rules](milawa-level4-case-split.md). The 23 unported
+Level 4 tags reject at their own dispatch arm. Other methods delegate to
+`Level3.step`, and every immediate child is checked recursively by Level 4.
+The wrapper checks its context once. `Level4.SourceContext.toLevel3` proves
+that the same context has all the inherited Level 3 memberships and
+first-binding arities needed by `Level3.step_derives`.
+
+`Draft.step_iff_source` and `Draft.accepts_iff_source` describe acceptance
+for the implemented arms and the inherited steps. `Draft.checked_witness`
+gives a checked Level 1 appeal in the supplied context, independently of
+the guard computation. `Draft.check_sound` applies with an explicit
+compatible interpretation satisfying that context. The draft acceptance
+theorems cover just the implemented arms and fallback. [Dispatcher][dispatcher]
 
 ```sh
-lake build --wfail +Silmaril.Logic.Milawa.Level4.Wrapper.Tests +Silmaril.Logic.Milawa.Level4.CaseSplit.Tests +Silmaril.Logic.Milawa.Level4.AuxSplit.Tests +Silmaril.Logic.Milawa.Level4.ReplaceLiteral.Tests
+lake build --wfail +Silmaril.Logic.Milawa.Level4.Draft.Tests
 ```
 
 [dispatcher]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/levels/level4.lisp#L47-L113
