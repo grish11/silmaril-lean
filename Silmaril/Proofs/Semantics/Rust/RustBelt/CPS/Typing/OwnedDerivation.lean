@@ -114,8 +114,8 @@ theorem body_closed {ret returnL scope T e localCont L returnTy required} (deriv
   | sumUnitSlice bound _ _ _ ih => simpa [Expr.Closed, path_closed bound] using ih
   | sumMove dstBound srcBound _ _ _ ih =>
     simpa [Expr.Closed, dstBound, srcBound, value_closed] using ih
-  | move dstBound srcBound _ _ ih =>
-    simpa [Expr.Closed, dstBound, srcBound, value_closed] using ih
+  | memcpy dstBound srcBound _ _ _ _ ih =>
+    simpa [Expr.Closed, path_closed dstBound, path_closed srcBound, value_closed] using ih
   | @caseOwn ret returnL returnTy required L localCont scope T rest p owner variants arms bound _ _ length _ _ ih =>
     simp only [Expr.Closed, Expr.isClosed, path_closed bound, Bool.true_and]
     apply are_closed_of_members
@@ -124,8 +124,6 @@ theorem body_closed {ret returnL scope T e localCont L returnTy required} (deriv
     obtain ⟨i, arm⟩ := List.mem_iff_getElem?.mp member
     obtain ⟨payload, lookup⟩ := paired_lookup length arm
     exact ih i payload branch mode lookup arm
-  | copyShared dst src _ _ _ ih =>
-    simpa [Expr.Closed, path_closed dst, path_closed src, value_closed] using ih
   | shareUnique _ _ _ _ ih => exact ih
   | aliasShared _ bound _ _ ih => simpa [Expr.Closed, path_closed bound] using ih
   | releaseShared _ _ ih => exact ih
@@ -157,8 +155,9 @@ theorem body_closed {ret returnL scope T e localCont L returnTy required} (deriv
   | letCont _ _ _ _ _ _ _ contIH tailIH =>
     exact let_cont_closed (closed_weaken _ contIH (fun _ mem => List.mem_cons_of_mem _ mem)) tailIH
   | letContRec _ _ _ _ _ _ _ contIH tailIH => exact let_cont_closed contIH tailIH
-  | packValue _ dstBound srcBound _ _ ih => simpa [Expr.Closed, dstBound, srcBound] using ih
-  | unpackValue _ _ bound _ _ ih => simpa [Expr.Closed, bound] using ih
+  | assign _ dstBound srcBound _ _ _ ih =>
+    simpa [Expr.Closed, path_closed dstBound, path_closed srcBound] using ih
+  | deref _ _ bound _ _ _ ih => simpa [Expr.Closed, path_closed bound] using ih
   | returnBox retBound bound _ => simp [Expr.Closed, retBound, bound]
   | @letFunction _ _ _ _ _ _ _ scope _ _ calleeRet _ _ params scheme _ _ _ _ _ calleeIH tailIH =>
     have closed := closed_weaken _ (calleeIH (closureParameter scheme) static)
@@ -900,16 +899,10 @@ theorem callback_own (scheme : CallbackScheme) :
     exact ((congrArg (Signature.interp (GF := GF)) (signature_embed_instantiate sig x)).trans
       (signature_embed_interp _)).symm
 
-private theorem boxable_width {slot : Slot} {contents : Contents} (value : Boxable slot contents) :
-    contents.width = 1 := by cases value <;> rfl
-
-private theorem boxable_hasty {slot : Slot} {contents : Contents} (value : Boxable slot contents) :
-    slot.isHasty := by cases value <;> rfl
-
 private theorem boxable_own {slot : Slot} {contents : Contents} (value : Boxable slot contents) :
     slot.own (GF := GF) = contents.own := by
   cases value with
-  | unique => rfl
+  | unique | layout => rfl
   | callback scheme => exact (callback_own scheme).symm
 
 private theorem sized (ty : Contents) : OwnershipHasSize (ty.own (GF := GF)) ty.width := by
@@ -1052,7 +1045,7 @@ private theorem slot_own_ptr (slot : Slot) (owning : slot.isOwner) :
   cases slot with
   | whole ty => exact (Borrow.own_ptr_box ty.width ty.own).symm
   | slice n ty => rfl
-  | unique | shared | blockedBox | blockedUnique | function => contradiction
+  | value | unique | shared | blockedBox | blockedUnique | function => contradiction
 
 private theorem product_unique_parts_bound {scope : List String} {p : Expr} {κ : Lft}
     (fields : List Layout) (off : Nat) (bound : PathBound scope p) :
@@ -1493,7 +1486,7 @@ theorem unblock_context_interp (κ : Lft) (env : Environment) (T : OwnedDerivati
       by_cases h : intersectionKey blocker = intersectionKey κ <;>
         simp [unblockContext, Slot.unblock, Context.interp, Slot.entry, Slot.own,
           unblockEntries, h] at ih ⊢ <;> rw [ih]
-    | whole | slice | unique | shared | function =>
+    | whole | slice | value | unique | shared | function =>
       exact congrArg (_ :: ·) ih
 
 private theorem unblocked_paths {scope : List String} {T : OwnedDerivation.Context} (κ : Lft)
@@ -1796,31 +1789,62 @@ theorem share_unique_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
   exact tctx_incl_trans E L (extract_interp E L env take)
     (tctx_incl_frame_r E L (Context.interp env rest) share)
 
-private theorem copy_shared_body (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
-    (env : Environment) {T rest : OwnedDerivation.Context} {dst src next : Expr} {κ : Lft} {ty : Layout}
-    (closed : (env.close next).Closed []) (alive : LocalLifetimeAlive (GF := GF) E L κ)
-    (take : ExtractInputs T [(dst, .whole (.uninit ty.width)), (src, .shared κ ty)] rest) :
-    typedBody E L C (Context.interp env ((dst, .whole (.initialized ty)) :: (src, .shared κ ty) :: rest))
+private theorem read_output_hasty {L : LocalCtx} {E : ExternalCtx} {src out : Slot} {ty : Contents}
+    (read : ReadAccess L E src ty out) : out.isHasty := by
+  cases read <;> rfl
+
+private theorem write_output_hasty {L : LocalCtx} {E : ExternalCtx} {dst out : Slot} {ty : Contents}
+    (write : WriteAccess L E dst ty out) : out.isHasty := by
+  cases write <;> rfl
+
+theorem read_access_interp (E : ExternalCtx) {required : ExternalCtx} {L : LocalCtx}
+    {src out : Slot} {ty : Contents} (available : required ⊆ E) (read : ReadAccess L required src ty out) :
+    ⊢ typedRead E L (src.own (GF := GF)) ty.own out.own := by
+  cases read with
+  | moveWhole ty => exact read_box_move E L ty.width ty.own (sized ty)
+  | moveSlice n ty => exact read_own_move E L n ty.width ty.own (sized ty)
+  | copyWhole ty =>
+    rw [show (Slot.whole (.initialized ty)).own (GF := GF) = Borrow.ownPtrOwnership ty.width ty.width
+      ty.interp.own from (Borrow.own_ptr_box _ _).symm]
+    exact read_own_copy E L ty.width ty.width ty.interp.own (layout_copy ty).own_copy
+  | copySlice n ty => exact read_own_copy E L n ty.width ty.interp.own (layout_copy ty).own_copy
+  | copyUnique κ ty live =>
+    exact read_uniq E L κ ty.interp.own (layout_copy ty).own_copy (call_lifetime_interp E available live)
+  | copyShared κ ty live =>
+    exact Packed.read_shr E L κ ty.interp (layout_copy ty) (call_lifetime_interp E available live)
+
+theorem write_access_interp (E : ExternalCtx) {required : ExternalCtx} {L : LocalCtx}
+    {dst out : Slot} {ty : Contents} (available : required ⊆ E) (write : WriteAccess L required dst ty out) :
+    ⊢ typedWrite E L (dst.own (GF := GF)) ty.width ty.own out.own := by
+  cases write with
+  | whole before _ width =>
+    have beforeSize : OwnershipHasSize (before.own (GF := GF)) ty.width := width ▸ sized before
+    simpa only [Slot.own, width] using write_box E L ty.width before.own ty.own beforeSize (sized ty)
+  | slice n before _ width =>
+    have beforeSize : OwnershipHasSize (before.own (GF := GF)) ty.width := width ▸ sized before
+    simpa only [Slot.own, width] using Borrow.write_own_sized E L n ty.width before.own ty.own beforeSize
+  | unique κ ty live =>
+    exact write_uniq E L κ ty.width ty.interp.own (sized (.initialized ty)) (call_lifetime_interp E available live)
+
+private theorem memcpy_body (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
+    (env : Environment) {required : ExternalCtx} {T rest : OwnedDerivation.Context} {dst src next : Expr}
+    {dstIn dstOut srcIn srcOut : Slot} {ty : Contents}
+    (closed : (env.close next).Closed []) (available : required ⊆ E)
+    (write : WriteAccess L required dstIn ty dstOut) (read : ReadAccess L required srcIn ty srcOut)
+    (take : ExtractInputs T [(dst, dstIn), (src, srcIn)] rest) :
+    typedBody E L C (Context.interp env ((dst, dstOut) :: (src, srcOut) :: rest))
       (env.close next) ⊢
     typedBody E L C (Context.interp env T)
       (.letIn .anon (memcpyExpr (env.close dst) (.lit (.int ty.width)) (env.close src)) (env.close next)) := by
-  let own := (ty.interp (GF := GF)).own
-  let empty := boxOwnership ty.width (uninitOwnership (GF := GF) ty.width)
-  let full := boxOwnership ty.width own
-  let source := (Slot.shared κ ty).own (GF := GF)
-  have size := sized (GF := GF) (.initialized ty)
-  change OwnershipHasSize own ty.width at size
-  have read : ⊢ typedRead E L source own source :=
-    Packed.read_shr E L κ (ty.interp (GF := GF)) (layout_copy ty) alive
-  have write : ⊢ typedWrite E L empty ty.width own full :=
-    write_box E L ty.width (uninitOwnership ty.width) own (uninit_ownership_has_size ty.width) size
+  have writeIn : dstIn.isHasty := by cases write <;> rfl
+  have readIn : srcIn.isHasty := by cases read <;> rfl
   have extract := extract_inputs_frame_interp (GF := GF) E L env take
-  rw [hasty_interp_cons env dst (.whole (.uninit ty.width)) _ rfl,
-    hasty_interp_cons env src (.shared κ ty) [] rfl] at extract
-  rw [hasty_interp_cons env dst (.whole (.initialized ty)) _ rfl,
-    hasty_interp_cons env src (.shared κ ty) rest rfl]
-  exact type_memcpy_extract E L C _ _ ty.width own empty full source source size write
-    read (ty.width : Int) rfl (env.close dst) (env.close src) (env.close next) closed extract
+  rw [hasty_interp_cons env dst dstIn _ writeIn, hasty_interp_cons env src srcIn [] readIn] at extract
+  rw [hasty_interp_cons env dst dstOut _ (write_output_hasty write),
+    hasty_interp_cons env src srcOut rest (read_output_hasty read)]
+  exact type_memcpy_extract E L C _ _ ty.width ty.own dstIn.own dstOut.own srcIn.own srcOut.own (sized ty)
+    (write_access_interp E available write) (read_access_interp E available read)
+    (ty.width : Int) rfl (env.close dst) (env.close src) (env.close next) closed extract
 
 private theorem fork_child_typed (E : ExternalCtx) (T : TypeCtx GF) (ret : String)
     (result : Layout) (child : Expr) (closed : child.Closed [ret])
@@ -1970,25 +1994,10 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
       (Int.natCast_nonneg tag) sumTy rfl takeBoth lookup' write read (congrArg Int.ofNat payloadEq)
     exact ih E available C env names matching (scoped_with_head (.var dstBound) (scoped_with_head (.var srcBound)
       (scoped_remainder (input := [(.var dst, .whole (.uninit width)), (.var src, .whole (.initialized payload))]) take pathsBound)))
-  | @move ret returnL returnTy required L localCont scope T rest dst src ty next dstBound srcBound take tail ih =>
+  | @memcpy ret returnL returnTy required L localCont scope T rest dst src dstIn dstOut srcIn srcOut ty next
+      dstBound srcBound write read take tail ih =>
     rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]), close_copy]
-    let own := ty.own (GF := GF)
-    let empty := boxOwnership ty.width (uninitOwnership (GF := GF) ty.width)
-    let full := boxOwnership ty.width own
-    iapply type_memcpy_extract E L C (Context.interp (GF := GF) env T) (Context.interp (GF := GF) env rest)
-      ty.width own empty full full empty (sized ty)
-      (write_box E L ty.width (uninitOwnership ty.width) own (uninit_ownership_has_size ty.width) (sized ty))
-      (read_box_move E L ty.width own (sized ty)) (ty.width : Int) rfl
-      (env.close (.var dst)) (env.close (.var src)) (env.close next)
-      (scope_after env names (body_closed tail)) (tctx_extract_ctx_perm E L (take.map _))
-    exact ih E available C env names matching (scoped_with_head (.var dstBound) (scoped_with_head (.var srcBound)
-      (scoped_remainder (input := [(.var dst, .whole (.uninit ty.width)), (.var src, .whole ty)]) take pathsBound)))
-  | @copyShared ret returnL returnTy required L localCont scope T rest dst src κ ty next
-      dstBound srcBound live take tail ih =>
-    rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]), close_copy]
-    have rule := copy_shared_body E L C env (scope_after env names (body_closed tail))
-      (call_lifetime_interp E available live) take
-    iapply rule
+    iapply memcpy_body E L C env (scope_after env names (body_closed tail)) available write read take
     exact ih E available C env names matching (scoped_with_head dstBound (scoped_with_head srcBound
       (inputs_frame_bound take pathsBound)))
   | @caseOwn ret returnL returnTy required L localCont scope T rest p owner variants arms bound sum take length _ owning ih =>
@@ -2206,62 +2215,50 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     iapply typed_body_tctx_incl E entryL C extract
     exact typed_body_jump E C (ownedEntry entryL slots k) args present
 
-  | @packValue ret returnL returnTy required L localCont scope T rest dst src slot contents next
-      value dstBound _ take tail ih =>
+  | @assign ret returnL returnTy required L localCont scope T rest dst src dstIn dstOut slot ty next
+      value dstBound _ write take tail ih =>
     rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]), close_write]
-    let own := contents.own (GF := GF)
-    let before := boxOwnership 1 (uninitOwnership (GF := GF) 1)
-    let after := (Slot.whole contents).own (GF := GF)
-    let p := env.close (.var dst)
-    let rhs := env.close (.var src)
-    have arranged := interp_perm (GF := GF) env take
-    rw [hasty_interp_cons env _ _ _ rfl, hasty_interp_cons env _ _ _ (boxable_hasty value),
-      boxable_own value] at arranged
-    have extract : TypeCtxExtractCtx E L [.hasty p before, .hasty rhs own]
-        (Context.interp (GF := GF) env T) (Context.interp env rest) :=
-      tctx_incl_perm E L arranged
-    have width := boxable_width value
-    have ownSized : OwnershipHasSize own 1 := width ▸ sized contents
-    have access : ⊢ typedWrite E L before 1 own after := by
-      simpa only [after, Slot.own, width] using
-        write_box E L 1 (uninitOwnership 1) own (uninit_ownership_has_size 1) ownSized
-    iapply type_seq E L C _ _ _ [.hasty p after] (.write .na1 p rhs) (env.close next)
-      (scope_after env names (body_closed tail)) (type_assign_one_instr E L before own after access p rhs)
+    let p := env.close dst
+    let rhs := env.close src
+    have hasty : dstIn.isHasty := by cases write <;> rfl
+    have extract := extract_inputs_frame_interp (GF := GF) E L env take
+    rw [hasty_interp_cons env dst dstIn _ hasty, hasty_interp_cons env src slot [] value.hasty,
+      boxable_own value] at extract
+    have access := write_access_interp (GF := GF) E available write
+    rw [value.width_eq] at access
+    iapply type_seq E L C _ _ _ [.hasty p dstOut.own] (.write .na1 p rhs) (env.close next)
+      (scope_after env names (body_closed tail)) (type_assign_one_instr E L _ _ _ access p rhs)
       extract
-    exact ih E available C env names matching (scoped_with_head (.var dstBound)
-      (scoped_remainder (input := [(.var dst, .whole (.uninit 1)), (.var src, slot)]) take pathsBound))
-  | @unpackValue ret returnL returnTy required L localCont scope T rest p x slot contents next
-      value fresh bound take tail ih =>
+    have typed := ih E available C env names matching (scoped_with_head dstBound (inputs_frame_bound take pathsBound))
+    rw [hasty_interp_cons _ _ _ _ (write_output_hasty write)] at typed
+    exact typed
+  | @deref ret returnL returnTy required L localCont scope T rest p x slot ty srcIn srcOut next
+      value fresh bound read take tail ih =>
     rw [close_let env _ _ _ (fresh_for_let env names fresh), close_read]
-    let before := (Slot.whole contents).own (GF := GF)
-    let after := boxOwnership 1 (uninitOwnership (GF := GF) 1)
-    let place := env.close (.var p)
-    let input : TypeCtx GF := [.hasty place before]
-    let output : Value → TypeCtx GF := fun v => [.hasty place after, .hasty v.toExpr slot.own]
+    let place := env.close p
+    let input : TypeCtx GF := [.hasty place srcIn.own]
+    let output : Value → TypeCtx GF := fun v => [.hasty place srcOut.own, .hasty v.toExpr slot.own]
     have extract : TypeCtxExtractCtx E L input (Context.interp (GF := GF) env T) (Context.interp env rest) :=
       extract_interp (GF := GF) E L env take
-    have width := boxable_width value
     have ownSized : OwnershipHasSize (slot.own (GF := GF)) 1 := by
       rw [boxable_own value]
-      exact width ▸ sized contents
-    have beforeShape : before = boxOwnership 1 contents.own := by
-      change boxOwnership contents.width contents.own = _
-      rw [width]
-    have access : ⊢ typedRead E L before slot.own after := by
-      rw [beforeShape, boxable_own value]
-      exact read_box_move E L 1 contents.own (width ▸ sized contents)
+      exact value.width_eq ▸ sized ty
+    have access : ⊢ typedRead E L srcIn.own slot.own srcOut.own := by
+      rw [boxable_own value]
+      exact read_access_interp E available read
     iapply type_let E L C _ _ input output (.named x) (.read .na1 place) (env.close next)
       (close_for_binder env x names (body_closed tail))
-      (type_deref_one_instr E L before slot.own after ownSized access place) extract
+      (type_deref_one_instr E L _ _ _ ownSized access place) extract
     iintro %v
-    let remains : OwnedDerivation.Context := (.var p, .whole (.uninit 1)) :: rest
-    have frame := scoped_with_head (slot := .whole (.uninit 1)) (.var bound) (extract_rest_bound take pathsBound)
+    let remains : OwnedDerivation.Context := (p, srcOut) :: rest
+    have frame := scoped_with_head (slot := srcOut) bound (extract_rest_bound take pathsBound)
     have perm : (output v ++ Context.interp env rest).Perm
-        (.hasty v.toExpr slot.own :: Context.interp env remains) :=
-      List.Perm.swap _ _ _
+        (.hasty v.toExpr slot.own :: Context.interp env remains) := by
+      rw [hasty_interp_cons env p srcOut rest (read_output_hasty read)]
+      exact List.Perm.swap _ _ _
     iapply typed_body_tctx_incl E L C (tctx_incl_perm E L perm)
     have result := typed_under_binder E L ret localCont C env scope x remains slot
-      next names matching frame fresh (boxable_hasty value) (ih E available C)
+      next names matching frame fresh value.hasty (ih E available C)
     iapply result $$ %v
   | @returnBox ret returnL returnTy required localCont scope T p _ bound take =>
     obtain ⟨arg, argValue⟩ := close_var_value env p (names.mem_iff.mpr bound)
