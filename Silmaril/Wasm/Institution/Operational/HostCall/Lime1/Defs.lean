@@ -114,6 +114,9 @@ def MemoryTarget.branchSupported (exits : List Bool) (depth : LabelIdx) : Bool :
   decide (depth.toNat < exits.length) &&
     (decide (depth.toNat = 0) || (exits.take (depth.toNat + 1)).all id)
 
+def MemoryTarget.boundedControl (signature : Wasm.V1.FuncType) : Bool :=
+  decide (signature.params.length = 1 ∧ signature.results.length ≤ 1)
+
 mutual
 
 def MemoryTarget.supportedOpAt (growthEnabled : Bool) (labels : List Bool) : Graph.Memory32.Op → Bool
@@ -123,8 +126,12 @@ def MemoryTarget.supportedOpAt (growthEnabled : Bool) (labels : List Bool) : Gra
       supportedCodeAt growthEnabled (true :: labels) right
   | .loop _ body => supportedCodeAt growthEnabled (false :: labels) body
   | .indexedLoop _ signature body =>
-      decide (signature.params.length = 1 ∧ signature.results.length ≤ 1) &&
-        supportedCodeAt growthEnabled (false :: labels) body
+      boundedControl signature && supportedCodeAt growthEnabled (false :: labels) body
+  | .indexedBlock _ signature body =>
+      boundedControl signature && supportedCodeAt growthEnabled (true :: labels) body
+  | .indexedIf _ signature left right =>
+      boundedControl signature && (supportedCodeAt growthEnabled (true :: labels) left &&
+        supportedCodeAt growthEnabled (true :: labels) right)
   | .ranked (.brIf depth _) => branchSupported labels depth
   | .grow => growthEnabled
   | _ => false
@@ -150,8 +157,8 @@ def MemoryTarget.sourceOps : List Graph.Memory32.Op → List Graph.Memory32.Op
   | op :: rest => op :: descendants op ++ sourceOps rest
 
 def MemoryTarget.descendants : Graph.Memory32.Op → List Graph.Memory32.Op
-  | .if_ _ left right => sourceOps left ++ sourceOps right
-  | .loop _ body | .indexedLoop _ _ body => sourceOps body
+  | .if_ _ left right | .indexedIf _ _ left right => sourceOps left ++ sourceOps right
+  | .loop _ body | .indexedLoop _ _ body | .indexedBlock _ _ body => sourceOps body
   | _ => []
 
 end

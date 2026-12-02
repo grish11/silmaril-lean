@@ -29,8 +29,8 @@ private def onZero : List Graph.Memory32.Op := [getZero, .store 0, getResult]
 private def loopTest : Graph.Memory32.Op := .ranked (.brIf ⟨0⟩ signature.params)
 private def loopPrefix : List Graph.Memory32.Op := [.load 0, getZero, .load 0, getZero, getZero, .store 0]
 private def loopBody : List Graph.Memory32.Op := loopPrefix ++ loopTest :: onZero
-private def loopType : MemoryCallee.LoopType := .indexed ⟨1⟩ signature
-private def loopOp : Graph.Memory32.Op := loopType.op loopBody
+private def loopType : MemoryCallee.ControlType := .indexed ⟨1⟩ signature
+private def loopOp : Graph.Memory32.Op := loopType.loopOp loopBody
 
 private def fn : Graph.Memory32.Function := ⟨decl, 0, [i32 23, i32 0], [loopOp]⟩
 private def target : MemoryTarget := ⟨⟨0⟩, fn⟩
@@ -122,11 +122,11 @@ private theorem graphLinked : site.MemoryLinked mem host := by
     exact ⟨rfl, rfl, rfl, rfl⟩
   · intro callee found call used
     obtain rfl := registered found
-    simp [target, fn, loopOp, loopType, MemoryCallee.LoopType.op, loopBody, loopPrefix, loopTest, onZero, getZero, getResult,
+    simp [target, fn, loopOp, loopType, MemoryCallee.ControlType.loopOp, loopBody, loopPrefix, loopTest, onZero, getZero, getResult,
       Graph.Memory32.Function.targets, Graph.Memory32.Op.targets, Graph.Memory32.codeTargets, Graph.Op.targets] at used
   · intro callee found index ty used
     obtain rfl := registered found
-    simp [target, fn, loopOp, loopType, MemoryCallee.LoopType.op, loopBody, loopPrefix, loopTest, onZero, getZero, getResult,
+    simp [target, fn, loopOp, loopType, MemoryCallee.ControlType.loopOp, loopBody, loopPrefix, loopTest, onZero, getZero, getResult,
       MemoryTarget.sourceOps, MemoryTarget.descendants] at used
 
 private theorem programChecked : program.Checked mem caller ⟨0⟩ := by
