@@ -58,7 +58,7 @@ example : ¬ fn.WellTyped fn.initial
   unfold Graph.Memory32.Function.WellTyped
   decide
 
--- Outer transfers involving loops remain outside this profile.
+-- Loop exits to the function label and restarts of an outer loop are rejected.
 example : MemoryTarget.supportedOp false (.loop loopType [branch ⟨1⟩]) = false := by decide
 example : MemoryTarget.supportedOp false (.loop loopType [.if_ none [branch ⟨1⟩] []]) = false := by decide
 

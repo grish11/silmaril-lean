@@ -108,11 +108,15 @@ structure MemoryLabel where
   types : List NumType
   exits : Bool
 
-/-- Depth zero can restart the current loop. Positive depths require exit
-labels at the target and every crossed label, marked `true` in `exits`. -/
+/-- Exit labels are marked `true`, with the implicit function label last.
+Besides transfers through exit labels, the innermost loop may restart
+at depth zero or branch to its immediately enclosing explicit exit label. -/
 def MemoryTarget.branchSupported (exits : List Bool) (depth : LabelIdx) : Bool :=
   decide (depth.toNat < exits.length) &&
-    (decide (depth.toNat = 0) || (exits.take (depth.toNat + 1)).all id)
+    (decide (depth.toNat = 0) || (exits.take (depth.toNat + 1)).all id ||
+      match exits with
+      | false :: true :: _ :: _ => decide (depth.toNat = 1)
+      | _ => false)
 
 def MemoryTarget.boundedControl (signature : Wasm.V1.FuncType) : Bool :=
   decide (signature.params.length = 1 ∧ signature.results.length ≤ 1)

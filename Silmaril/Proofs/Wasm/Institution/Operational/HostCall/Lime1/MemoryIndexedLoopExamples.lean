@@ -60,19 +60,32 @@ example : ¬ fn.WellTyped fn.initial
 example : MemoryTarget.supportedOp false
     (.indexedLoop ⟨1⟩ ⟨[.int .i32, .int .i32], [.int .i64]⟩ loopBody) = false := by decide
 
--- This branch's result shape is valid for the enclosing arm, but the
--- restricted callee profile rejects crossing a loop to reach it.
-private def crossLoop : Graph.Memory32.Op :=
+private def exitLoop (depth : LabelIdx) : Graph.Memory32.Op :=
   .if_ (some (.int .i64))
     [getZero, .indexedLoop ⟨1⟩ signature
-      [getZero, .store 0, getResult, getZero, .ranked (.brIf ⟨1⟩ signature.results)]]
+      [getZero, .store 0, getResult, getZero, .ranked (.brIf depth signature.results)]]
     [getResult]
 
-example : fn.WellTyped fn.initial [crossLoop] := by unfold Graph.Memory32.Function.WellTyped; decide
-example : MemoryTarget.supportedOp false crossLoop = false := by decide
+-- An innermost loop may exit directly to its enclosing explicit arm.
+example : fn.WellTyped fn.initial [exitLoop ⟨1⟩] := by unfold Graph.Memory32.Function.WellTyped; decide
+example : MemoryTarget.supportedOp false (exitLoop ⟨1⟩) = true := by decide
 
-example : MemoryTarget.supportedOp false
-    (.indexedLoop ⟨1⟩ signature [.if_ none [getZero, .ranked (.brIf ⟨1⟩ signature.params)] []]) = false := by decide
+-- The operand types match, but this branch would restart a non-innermost loop.
+private def restartOuterLoop : Graph.Memory32.Op :=
+  .indexedLoop ⟨1⟩ signature
+    [getZero, .store 0, getZero,
+      .if_ none [getZero, getZero, .ranked (.brIf ⟨1⟩ signature.params), getZero, .store 0] [],
+      getResult]
+
+example : fn.WellTyped fn.initial [restartOuterLoop] := by unfold Graph.Memory32.Function.WellTyped; decide
+example : MemoryTarget.supportedOp false restartOuterLoop = false := by decide
+
+-- A deeper exit through the loop remains outside the checked profile.
+private def crossTwoLabels : Graph.Memory32.Op :=
+  .if_ (some (.int .i64)) [getZero, exitLoop ⟨2⟩] [getResult]
+
+example : fn.WellTyped fn.initial [crossTwoLabels] := by unfold Graph.Memory32.Function.WellTyped; decide
+example : MemoryTarget.supportedOp false crossTwoLabels = false := by decide
 
 private def functionResult : List NumType := [.int .i64] ++ calleeType.results
 private def enclosingType : Wasm.Lime1.FuncType := ⟨[.int .i64], functionResult⟩
