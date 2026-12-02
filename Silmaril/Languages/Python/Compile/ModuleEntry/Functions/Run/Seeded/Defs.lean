@@ -289,6 +289,7 @@ def seededValue : Core.Closure.Value → Value
   | .exceptionClass kind => .exceptionClass kind
   | .exceptionTypeTuple classes => .exceptionTypeTuple classes
   | .flatList object => .flatList object
+  | .flatListData origin contents => .flatList ⟨origin.address, contents⟩
   | .stockListClass => .builtin .list
   | .stockSetClass => .builtin .set
   | .dictionaryView identity => .dictionaryView identity
@@ -607,6 +608,7 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok (.float64 _)) | .finished heap (.ok (.exceptionClass _))
   | .finished heap (.ok (.exceptionInstance _)) | .finished heap (.ok (.exceptionTypeTuple _)) | .finished heap (.ok (.updateSequence _))
   | .finished heap (.ok (.text _)) | .finished heap (.ok (.tuple _)) | .finished heap (.ok (.tupleObject _))
+  | .finished heap (.ok (.flatListData ..))
   | .finished heap (.ok (.flatList _)) | .finished heap (.ok .stockListClass) | .finished heap (.ok .stockSetClass)
   | .finished heap (.ok (.dictionaryView _)) | .finished heap (.ok (.dictionaryViewData ..))
   | .finished heap (.ok (.stockSet _)) | .finished heap (.ok (.stockSetData _))
@@ -1482,6 +1484,16 @@ def observeSequenceRead (space : Namespace) (heap : Heap)
       | .error _ => throw .unsupported
     (⟨checked.mapError .ofCall, [], none⟩, reached)
 
+def observeModuleEvaluation (space : Namespace) (heap : Heap) (action : ModuleEvaluation) :
+    Effect × Heap :=
+  let globals name := (space.lookupGlobal name).bind ordinaryValue?
+  let frame : Core.Closure.Frame ⟨0, 0, 0⟩ := ⟨Fin.elim0, Fin.elim0, Fin.elim0⟩
+  match action.operand.prepareIn globals heap frame with
+  | .ok value reached =>
+    (⟨(acceptCall action.destination (seededValue value) reached).mapError .ofCall, [], none⟩, reached)
+  | .error (.defined error) reached => (⟨.error (.ofCall (callbackError space error)), [], none⟩, reached)
+  | .error _ reached => (⟨.error .unsupported, [], none⟩, reached)
+
 def settleTryCall (before : TryReached) (space : Namespace) (recordEscape : Bool)
     (item : Effect) (heap : Heap) : ExceptionalTry.Outcome TryReached ModuleFailure :=
   let reached := item.reachedNamespace space
@@ -1515,6 +1527,9 @@ def tryCallStep {scope : Scope} (space : Namespace) (context : CallContext)
   | .sequenceRead destination read =>
     let (item, heap) := observeSequenceRead current before.heap destination read
     settleTryCall before current false item heap
+  | .evaluateList action =>
+    let (item, reached) := observeModuleEvaluation current before.heap action
+    settleTryCall before current false item reached
   | .reraise => ⟨before, .error (active.getD (.raised (.runtime .noActiveException)))⟩
   | .assertCall plan =>
     let (item, heap) := observeCallAssertionIn current context plan
@@ -1565,6 +1580,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
     let (object, heap) := context.heap.materializeDictionary display
     (⟨.ok (some (name, .dictionary object)), [], none⟩, heap)
   | .itemMutation operation => observeItemMutation space context operation
+  | .evaluateList action => observeModuleEvaluation space context.heap action
   | .sequenceRead destination read => observeSequenceRead space context.heap destination read
   | .readDictionary name test =>
     let event := observeDictionaryGet space context.heap test

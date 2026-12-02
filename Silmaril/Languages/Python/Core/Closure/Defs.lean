@@ -166,6 +166,10 @@ inductive IteratorOperation where
   | next
   deriving DecidableEq, Repr
 
+inductive FlatListMethod where
+  | append
+  | extend
+
 abbrev FlatList := Core.Module.ListObjectOf Core.Module.TupleDispatch.Element
 
 inductive Value where
@@ -183,6 +187,8 @@ inductive Value where
   | dictionary (object : Core.Module.Dictionary.Object)
   | dictionaryData (entries : List Core.Module.Dictionary.Entry)
   | flatList (object : FlatList)
+  /-- A mutated slot validates the original witness and stores current contents. -/
+  | flatListData (origin : FlatList) (contents : List Core.Module.TupleDispatch.Element)
   | dictionaryView (identity : CellId)
   | dictionaryViewData (kind : Core.Module.Dictionary.ViewKind) (receiver : Core.Module.Dictionary.Object)
   | stockSet (identity : CellId)
@@ -298,7 +304,7 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .bool value => some (.bool value)
   | .none => some .none
   | .tupleIterator _ | .tupleIteratorData _ => Option.none
-  | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
+  | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
 
 def Value.ofScalar : Core.Module.Value → Value
@@ -451,7 +457,7 @@ def Value.asInt? : Value → Option Int
   | .bool false => some 0
   | .bool true => some 1
   | .tupleIterator _ | .tupleIteratorData _ => Option.none
-  | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
+  | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
 
 /-- Integer equality is checked before a comparison can consume a float. -/
@@ -460,7 +466,7 @@ def Value.equalInt : Value → Int → Except Failure Value
   | .int value, right => .ok (.bool (decide (value = right)))
   | .bool false, right => .ok (.bool (decide (0 = right)))
   | .bool true, right => .ok (.bool (decide (1 = right)))
-  | .none, _ | .text _, _ | .exceptionClass _, _ | .exceptionTypeTuple _, _ | .updateSequence _, _ | .flatList _, _ | .dictionaryView _, _ | .dictionaryViewData .., _ | .stockSet _, _ | .stockSetData _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .tupleObject _, _
+  | .none, _ | .text _, _ | .exceptionClass _, _ | .exceptionTypeTuple _, _ | .updateSequence _, _ | .flatList _, _ | .flatListData .., _ | .dictionaryView _, _ | .dictionaryViewData .., _ | .stockSet _, _ | .stockSetData _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .tupleObject _, _
   | .dictionary _, _ | .dictionaryData _, _ | .stockObjectClass, _ | .stockTypeClass, _
   | .stockObject _, _ | .linkedClass _, _ | .linkedInstance _, _ | .boundMethod _, _ | .linkedInstanceData .., _
   | .assertEqualHelper, _ | .assertIsHelper, _ | .assertTrueHelper, _ | .assertFalseHelper, _ | .assertFailHelper, _ | .stockHasattr, _ | .stockIsinstance, _ | .stockStrClass, _ | .stockBoolClass, _ | .stockListClass, _ | .stockSetClass, _ | .assertInHelper, _ | .assertNotInHelper, _
@@ -622,13 +628,15 @@ def Heap.dictionaryEntries? (heap : Heap) (object : Core.Module.Dictionary.Objec
   | some (some (.dictionaryData entries)) => some entries
   | _ => none
 
-/-- Flat list snapshots reuse an allocated list identity in the closure
-heap. Their exact scalar/text contents remain immutable in this profile. -/
+/-- Validate the original allocation witness and read the current flat list.
+Aliased names keep the same witness after a write. -/
 def Heap.flatListContents? (heap : Heap) (object : FlatList) :
     Option (List Core.Module.TupleDispatch.Element) :=
   match heap.lookup ⟨object.address⟩ with
   | some (some (.flatList stored)) =>
     if stored = object then some stored.contents else none
+  | some (some (.flatListData origin contents)) =>
+    if origin = object then some contents else none
   | _ => none
 
 def Heap.dictionaryView? (heap : Heap) (identity : CellId) :
@@ -729,10 +737,13 @@ def assertEqualStockClasses (left right : StockClass) : Except Failure Value :=
   if left = right then .ok .none
   else .error (.defined (.raisedInstance (.assertionStockClassPair left right)))
 
-def Heap.compareFlatLists (heap : Heap) (left right : FlatList) : Except Failure Unit := do
+def Heap.flatListEqual (heap : Heap) (left right : FlatList) : Except Failure Bool := do
   let some lhs := heap.flatListContents? left | throw .unsupportedEqualityOperands
   let some rhs := heap.flatListContents? right | throw .unsupportedEqualityOperands
-  if lhs.isEqv rhs Core.Module.TupleDispatch.Element.equal then return ()
+  return lhs.isEqv rhs Core.Module.TupleDispatch.Element.equal
+
+def Heap.compareFlatLists (heap : Heap) (left right : FlatList) : Except Failure Unit := do
+  if ← heap.flatListEqual left right then return ()
   else throw (.defined (.raisedInstance (.assertionListPair ⟨left.address⟩ ⟨right.address⟩)))
 
 def invokeAssertEqual (heap : Heap) (arguments : List Value) : Except Failure Value :=
@@ -886,6 +897,7 @@ def Value.truth (value : Value) (heap : Heap) : Bool :=
   | .exceptionTypeTuple classes => !classes.isEmpty
   | .updateSequence value => !value.items.isEmpty
   | .flatList object => (heap.flatListContents? object).any (!·.isEmpty)
+  | .flatListData .. => false
   | .dictionaryView identity => (heap.dictionaryViewMembers? identity).any (!·.isEmpty)
   | .stockSet identity => (heap.stockSetMembers? identity).any (!·.isEmpty)
   | .dictionaryViewData .. | .stockSetData _ | .dictionaryData .. | .linkedInstanceData .. | .tupleIteratorData _ => false

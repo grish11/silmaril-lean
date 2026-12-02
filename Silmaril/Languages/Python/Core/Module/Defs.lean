@@ -8,10 +8,14 @@ public import Silmaril.Languages.Python.Core.Defs
 
 namespace Silmaril.Languages.Python.Core.Module
 
-/-- Subscript a finite sequence, counting a negative index once from the end. -/
-def sequenceItem? {α : Type} (values : List α) (index : Int) : Option α :=
-  let offset := if index < 0 then (values.length : Int) + index else index
-  if offset < 0 then none else values[offset.toNat]?
+/-- A negative index counts once from the end of the sequence. -/
+def sequenceOffset? (length : Nat) (index : Int) : Option Nat :=
+  let offset := if index < 0 then (length : Int) + index else index
+  if 0 ≤ offset && offset < (length : Int) then some offset.toNat else none
+
+def sequenceItem? {α : Type} (values : List α) (index : Int) : Option α := do
+  let offset ← sequenceOffset? values.length index
+  values[offset]?
 
 open Semantics.Operational
 

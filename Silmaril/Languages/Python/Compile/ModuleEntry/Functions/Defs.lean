@@ -560,6 +560,66 @@ def sequenceReadStatement? (scope : Scope) (statement : Source.Stmt) :
       return ⟨(.discard, read.val), form.symm ▸ .discard read.property⟩
     | _ => none
 
+abbrev FlatListMethod := Core.Closure.FlatListMethod
+
+def flatListMethod? : Name → Option FlatListMethod
+  | "append" => some .append
+  | "extend" => some .extend
+  | _ => none
+
+def isListDisplay : Source.Expr → Bool
+  | .list_ _ => true
+  | _ => false
+
+inductive FlatListAction (scope : Scope) where
+  | bind (name : Name) (reference : GlobalReference scope name) (items : List Core.Closure.GlobalTupleItem)
+  | equal (left right : SequenceReceiver scope)
+  | call (destination : Destination scope) (method : FlatListMethod) (receiver : Name)
+      (reference : GlobalReference scope receiver) (argument : CallValue scope)
+
+inductive FlatListTranslation (scope : Scope) : Source.Stmt → FlatListAction scope → Prop where
+  | bind {statement name source reference items}
+      (binding : Binding statement name (.list_ source)) (checked : FlatTupleItems scope source items) :
+      FlatListTranslation scope statement (.bind name reference items)
+  | equal {left right lhs rhs}
+      (first : SequenceReceiverTranslation scope left lhs) (second : SequenceReceiverTranslation scope right rhs)
+      (display : (isListDisplay left || isListDisplay right) = true) :
+      FlatListTranslation scope (.assert_ (.comparison left [(.eq, right)]) none) (.equal lhs rhs)
+  | call {statement target receiver field input destination method reference argument}
+      (site : CallTargetSite statement target (.attribute (.name receiver) field) [(.positional, input)])
+      (placed : destination.placement = target) (stock : flatListMethod? field = some method)
+      (checked : CallValueTranslation scope input argument) :
+      FlatListTranslation scope statement (.call destination method receiver reference argument)
+
+def flatListAction? (scope : Scope) (instances : List Name) (statement : Source.Stmt) :
+    Option {action // FlatListTranslation scope statement action} := do
+  if let some ⟨(name, .list_ elements), binding⟩ := binding? statement then
+    let reference ← globalReference? scope name
+    let items ← (lowerFlatTupleItems scope elements).toOption
+    return ⟨.bind name reference items.val, .bind binding items.property⟩
+  else
+    match form : statement with
+    | .assert_ (.comparison left [(.eq, right)]) none =>
+      if display : (isListDisplay left || isListDisplay right) = true then
+        guard (!(lowerStatements scope [statement]).isOk)
+        let lhs ← (lowerSequenceReceiver scope left).toOption
+        let rhs ← (lowerSequenceReceiver scope right).toOption
+        match lhs.val, rhs.val with
+        | .tuple _, _ | _, .tuple _ => none
+        | _, _ => return ⟨.equal lhs.val rhs.val, form.symm ▸ .equal lhs.property rhs.property display⟩
+      else none
+    | _ =>
+      let ⟨(target, .attribute (.name receiver) field, [(.positional, input)]), site⟩ ←
+        callTargetSite? statement | none
+      guard (!instances.contains receiver)
+      let reference ← globalReference? scope receiver
+      let destination ← (lowerDestination scope target).toOption
+      let argument ← (lowerCallValue scope input).toOption
+      match stock : flatListMethod? field with
+      | some method => return ⟨.call destination.val method receiver reference argument.val,
+          .call site destination.property stock argument.property⟩
+      | none => none
+
 abbrev SetOperator := Core.Module.StockSet.Algebra
 
 def setOperator? : Source.BinaryOperator → Option SetOperator
@@ -1203,6 +1263,7 @@ inductive CallStep (scope : Scope) where
   | plain (step : Step scope)
   | assertContext (test : ContextTest scope)
   | sequenceRead (destination : Destination scope) (read : SequenceRead scope)
+  | flatList (action : FlatListAction scope)
   | reraise
   | assertCall (plan : CallAssertion.Plan (CallArgument scope) (CallValue scope))
   | flat (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
@@ -1222,6 +1283,9 @@ inductive CallSuite (scope : Scope) (inactive : Bool) : List Source.Stmt → Lis
       (checked : SequenceReadStatement scope source destination read)
       (remaining : CallSuite scope inactive rest tail) :
       CallSuite scope inactive (source :: rest) (.sequenceRead destination read :: tail)
+  | flatList {source rest action tail} (checked : FlatListTranslation scope source action)
+      (remaining : CallSuite scope inactive rest tail) :
+      CallSuite scope inactive (source :: rest) (.flatList action :: tail)
   | reraise {source rest tail} (form : source = .raise_ none none)
       (remaining : CallSuite scope inactive rest tail) :
       CallSuite scope inactive (source :: rest) (.reraise :: tail)
@@ -1246,6 +1310,8 @@ def callSuite? (scope : Scope) (receivers : ModuleReceivers) (inactive : Bool) :
       return ⟨plain.val.map .plain ++ tail.val, .plain plain.property tail.property⟩
     else if let some checked := contextTest? scope statement then
       return ⟨.assertContext checked.val :: tail.val, .assertContext checked.property tail.property⟩
+    else if let some checked := flatListAction? scope receivers.instances statement then
+      return ⟨.flatList checked.val :: tail.val, .flatList checked.property tail.property⟩
     else if let some checked := sequenceReadStatement? scope statement then
       return ⟨.sequenceRead checked.val.1 checked.val.2 :: tail.val, .sequenceRead checked.property tail.property⟩
     else
@@ -1350,6 +1416,7 @@ inductive Action (scope : Scope) where
   | clearDictionary (destination : Option Name) (call : Core.Module.Dictionary.Clear)
   | itemMutation (operation : ItemMutation (CallArgument scope))
   | sequenceRead (destination : Destination scope) (read : SequenceRead scope)
+  | flatList (action : FlatListAction scope)
   | bindTuple (name : Name) (reference : GlobalReference scope name) (items : List Core.Closure.GlobalTupleItem)
   | assertNot (condition : Operand scope)
   | assertIntegerBuiltin (test : IntegerBuiltinTest scope)
@@ -1420,6 +1487,9 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (site : DictionaryClearSite tree.scope statement destination call)
       (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.clearDictionary destination call :: tail)
+  | flatList {index statement rest action tail} (checked : FlatListTranslation tree.scope statement action)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.flatList action :: tail)
   | sequenceRead {index statement rest destination read tail}
       (checked : SequenceReadStatement tree.scope statement destination read)
       (remaining : Translation tree index rest tail) :
@@ -1671,6 +1741,9 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         !receivers.instances.contains checked.val.2.receiver) then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.clearDictionary destination call :: tail.val, .clearDictionary site tail.property⟩
+    else if let some checked := flatListAction? tree.scope receivers.instances statement then
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.flatList checked.val :: tail.val, .flatList checked.property tail.property⟩
     else if let some checked := sequenceReadStatement? tree.scope statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.sequenceRead checked.val.1 checked.val.2 :: tail.val, .sequenceRead checked.property tail.property⟩
