@@ -63,6 +63,7 @@ inductive Instruction (scope : Scope) where
   | bindDictionary (name : String) (display : List Core.Module.Dictionary.Entry)
   | readDictionary (name : String) (test : Core.Module.Dictionary.Get)
   | clearDictionary (destination : Option String) (call : Core.Module.Dictionary.Clear)
+  | itemMutation (operation : ItemMutation Argument)
   | bindTuple (name : String) (items : List Core.Closure.GlobalTupleItem) (trackClosed : Bool := false)
   | assertNot (condition : Operand scope)
   | assertIntegerBuiltin (test : IntegerBuiltinTest scope)
@@ -185,6 +186,10 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) : L
   | .clearDictionary destination call :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest
     return (.clearDictionary destination call :: instructions, blocks)
+  | .itemMutation operation :: rest => do
+    let some checked := operation.mapM callArgument? | throw .callOperand
+    let (instructions, blocks) ← lowerInstructions tree next rest
+    return (.itemMutation checked :: instructions, blocks)
   | .bindTuple name _ items :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest
     return (.bindTuple name items :: instructions, blocks)
@@ -380,6 +385,25 @@ def Argument.emit {layout : Layout} (destination : Fin layout.locals) (next : Bo
   | .attribute read => .store (.local destination) read.lower next
   | .attributeCall read arguments => .call (.local destination) read.lower
       (arguments.map Core.Module.Functions.Operand.lower) next
+
+/-- Evaluate each operand into a private slot before running the existing
+indexed mutation against the reached heap. -/
+def prepareItemMutation (session : Session) (operation : ItemMutation Argument) : Invocation :=
+  let layout : Layout := ⟨3, 0, 0⟩
+  let source : Fin layout.locals := ⟨0, by decide⟩
+  let receiver : Fin layout.locals := ⟨1, by decide⟩
+  let key : Fin layout.locals := ⟨2, by decide⟩
+  let read (slot : Fin layout.locals) : Core.Closure.Executor.Operand layout := .read (.local slot)
+  let finish (prepared : ItemMutation (Core.Closure.Executor.Operand layout)) : Body layout :=
+    .mutate prepared.native (.ret (.literal .none))
+  let body := match operation with
+    | .store value target index =>
+      let store := finish (.store (read source) (read receiver) (read key))
+      value.emit source (target.emit receiver (index.emit key store))
+    | .delete target index =>
+      target.emit receiver (index.emit key (finish (.delete (read receiver) (read key))))
+  let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+  ⟨session.globals, .discard, .running session.heap frame body [], session.lists, session.classBuilder⟩
 
 /-- Evaluate the call once, then read its comparison operand or settle the
 literal conjunction as an ordinary assertion. The scratch slots stay private. -/
@@ -729,6 +753,7 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
       ([], .trying (.suite session plan.body (.body plan.handlers plan.otherwise plan.cleanup)) rest)
     | .bindText name value => ([], .ready (session.bindGlobal name (.text value)) rest)
     | .bindDictionary name display => ([], .ready (bindDictionary session name display) rest)
+    | .itemMutation operation => ([], .calling (prepareItemMutation session operation) rest)
     | .readDictionary name test => ([], match Core.Closure.evalDictionaryGet session.heap session.globals test with
       | .ok value => .ready (session.bindGlobal name value) rest
       | .error error => .finished session (operandFailure error))

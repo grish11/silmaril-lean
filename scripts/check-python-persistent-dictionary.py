@@ -254,7 +254,6 @@ tail = 9
     rejected = "#guard (match compile pythonSource with | .error _ => true | _ => false)"
     fixtures.extend((source, rejected) for source in (
         "d = {1: missing}\n",
-        "d = {}; d[1] = 4\n",
         "d = {}; found = d.get(1, default=9)\n",
     ))
     if upstream is not None:

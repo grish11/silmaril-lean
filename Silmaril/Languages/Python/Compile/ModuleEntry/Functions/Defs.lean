@@ -981,6 +981,51 @@ def checkCalls (scope : Scope) (receivers : List Name) :
 
 end ExceptionalTry
 
+/-- The profile of a single indexed module target. Store operands are
+prepared in Python evaluation order. -/
+inductive ItemMutation (operand : Type) where
+  | store (source receiver key : operand)
+  | delete (receiver key : operand)
+
+def ItemMutation.mapM {α β : Type} {m : Type → Type} [Monad m] (prepare : α → m β) :
+    ItemMutation α → m (ItemMutation β)
+  | .store source receiver key => do
+    let value ← prepare source
+    let target ← prepare receiver
+    let index ← prepare key
+    return .store value target index
+  | .delete receiver key => do
+    let target ← prepare receiver
+    let index ← prepare key
+    return .delete target index
+
+def ItemMutation.native {α : Type} : ItemMutation α → Core.Closure.Class.Mutation α
+  | .store source receiver key => .storeItem receiver key source
+  | .delete receiver key => .deleteItem receiver key
+
+inductive ItemMutationTranslation (scope : Scope) :
+    Source.Stmt → ItemMutation (CallArgument scope) → Prop where
+  | store {source receiver key value target index}
+      (rhs : ArgumentTranslation scope source value) (object : ArgumentTranslation scope receiver target)
+      (subscript : ArgumentTranslation scope key index) :
+      ItemMutationTranslation scope (.assignTargets [.subscript receiver key] source) (.store value target index)
+  | delete {receiver key target index}
+      (object : ArgumentTranslation scope receiver target) (subscript : ArgumentTranslation scope key index) :
+      ItemMutationTranslation scope (.deleteTargets [.subscript receiver key]) (.delete target index)
+
+def lowerItemMutation (scope : Scope) (receivers : List Name) : (statement : Source.Stmt) →
+    Option (Except Error {operation // ItemMutationTranslation scope statement operation})
+  | .assignTargets [.subscript receiver key] source => some do
+    let value ← lowerCallArgument scope receivers source
+    let target ← lowerCallArgument scope receivers receiver
+    let index ← lowerCallArgument scope receivers key
+    return ⟨.store value.val target.val index.val, .store value.property target.property index.property⟩
+  | .deleteTargets [.subscript receiver key] => some do
+    let target ← lowerCallArgument scope receivers receiver
+    let index ← lowerCallArgument scope receivers key
+    return ⟨.delete target.val index.val, .delete target.property index.property⟩
+  | _ => none
+
 inductive Action (scope : Scope) where
   | scalar (action : ModuleEntry.Action scope)
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
@@ -991,6 +1036,7 @@ inductive Action (scope : Scope) where
       (display : List Core.Module.Dictionary.Entry)
   | readDictionary (name : Name) (reference : GlobalReference scope name) (test : Core.Module.Dictionary.Get)
   | clearDictionary (destination : Option Name) (call : Core.Module.Dictionary.Clear)
+  | itemMutation (operation : ItemMutation (CallArgument scope))
   | bindTuple (name : Name) (reference : GlobalReference scope name) (items : List Core.Closure.GlobalTupleItem)
   | assertNot (condition : Operand scope)
   | assertIntegerBuiltin (test : IntegerBuiltinTest scope)
@@ -1059,6 +1105,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (site : DictionaryClearSite tree.scope statement destination call)
       (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.clearDictionary destination call :: tail)
+  | itemMutation {index statement rest operation tail}
+      (checked : ItemMutationTranslation tree.scope statement operation)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.itemMutation operation :: tail)
   | bindTuple {index statement rest name elements reference items tail}
       (binding : Binding statement name (.tuple elements)) (checked : FlatTupleItems tree.scope elements items)
       (remaining : Translation tree index rest tail) :
@@ -1294,6 +1344,10 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         !receivers.contains checked.val.2.receiver) then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.clearDictionary destination call :: tail.val, .clearDictionary site tail.property⟩
+    else if let some checked := lowerItemMutation tree.scope receivers statement then
+      let operation ← checked
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.itemMutation operation.val :: tail.val, .itemMutation operation.property tail.property⟩
     else if let some ⟨(target, name, arguments), site⟩ := callSite? statement then
       let destination ← lowerDestination tree.scope target
       let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)

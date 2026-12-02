@@ -343,11 +343,26 @@ practice with the pinned helpers and stock TypeError supplied in either
 placement. The ordinary helper projection admits the None singleton
 identity used by this pin. Line 9 delivers the stock zero-argument
 `get` TypeError to the helper. The four fixed profiles stop at missing
-`___assertIs` before the first read. The unchanged `dict-getitem.py` prefix
-through line 3 completes with the supplied equality helper, and its
-bound-method arity callback is checked separately. Its line-4 module item
-assignment remains the first source cutoff. Module item mutation and
-general identity assertions are outside this slice.
+`___assertIs` before the first read.
+
+A single indexed module assignment prepares the right-hand expression,
+receiver and key once, in that order. A single indexed deletion prepares
+the receiver and key. The reached operands go to the existing ordinary and
+Finite dictionary mutation. The write uses the live exact dictionary's
+handle and retains an equal key's original tag and position. Aliases
+observe the write. A missing deletion raises KeyError with the original
+key. Operand failures and unsupported mutations leave the effects already
+reached, and seeded runs retain receipts from reached operand calls.
+Multiple targets, augmented assignment and non-exact dictionary targets
+remain outside this profile.
+
+The full unchanged `dict-getitem.py` finishes with the pinned equality
+and exception helpers and stock TypeError in either supplemental
+placement. It inserts and replaces items, deletes one key, checks the
+reached dictionary, and catches the zero-argument item method error.
+The fixed ordinary and empty-seeded profiles stop at missing
+`___assertEqual` on line 2. Both fixed legacy placements reach missing
+`TypeError` on line 11 with the earlier mutations in place.
 Run the differential with
 `python3.13 -I scripts/check-python-dictionary-reads.py --upstream /path/to/pinned/rigorous`.
 
