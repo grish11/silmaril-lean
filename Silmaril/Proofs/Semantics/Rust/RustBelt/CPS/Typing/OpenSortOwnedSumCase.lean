@@ -48,7 +48,7 @@ theorem case_owned_extract (site : SumCaseSite Γ) (allocation : LayoutWidth Γ)
     (take : ∀ env : Env GF Γ, TypeCtxIncl (E.interp env) (L.interp env) (T.interp env)
       (LayoutResources.interp env (site.ownedWhole allocation :: frame)))
     (arms : site.OwnedArmsValid allocation E L C frame GF) :
-    (LayoutBodyJudgment.mk E L C T site.code).Valid GF := by
+    (LayoutBodyJudgment.mk E L C T (.plain site.code)).Valid GF := by
   intro env
   let types := site.arms.map fun arm => (arm.1.interp env).ty
   let es := site.arms.map fun arm => closeCaptures env site.bindings arm.2

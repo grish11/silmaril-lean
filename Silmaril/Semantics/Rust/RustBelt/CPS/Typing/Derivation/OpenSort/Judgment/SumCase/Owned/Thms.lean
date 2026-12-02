@@ -34,7 +34,7 @@ theorem case_owned_extract (site : SumCaseSite Γ) (allocation : LayoutWidth Γ)
     (take : ∀ env : Env GF Γ, TypeCtxIncl (E.interp env) (L.interp env) (T.interp env)
       (LayoutResources.interp env (site.ownedWhole allocation :: frame)))
     (arms : site.OwnedArmsValid allocation E L C frame GF) :
-    (LayoutBodyJudgment.mk E L C T site.code).Valid GF :=
+    (LayoutBodyJudgment.mk E L C T (.plain site.code)).Valid GF :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.case_owned_extract site allocation take arms
 
 /-- Exact-path and exact-type extraction by a source context permutation. -/
@@ -42,7 +42,7 @@ theorem case_owned (site : SumCaseSite Γ) (allocation : LayoutWidth Γ)
     {E : Edges Γ} {L : LocalLifetimes Γ} {C : LayoutContinuations Γ} {T frame : LayoutResources Γ}
     (take : T.Perm (site.ownedWhole allocation :: frame))
     (arms : site.OwnedArmsValid allocation E L C frame GF) :
-    (LayoutBodyJudgment.mk E L C T site.code).Valid GF :=
+    (LayoutBodyJudgment.mk E L C T (.plain site.code)).Valid GF :=
   case_owned_extract site allocation
     (fun env => tctx_incl_perm _ _ (take.map (LayoutResource.interp env))) arms
 

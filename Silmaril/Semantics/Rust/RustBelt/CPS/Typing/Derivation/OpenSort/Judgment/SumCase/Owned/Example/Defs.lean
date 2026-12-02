@@ -42,7 +42,7 @@ def continuations : LayoutContinuations Scope :=
   [receiver variableTarget variableArm.1, receiver fixedTarget fixedArm.1]
 
 def program : LayoutBodyJudgment Scope :=
-  ⟨[], locals, continuations, [frame, site.ownedWhole allocation], site.code⟩
+  ⟨[], locals, continuations, [frame, site.ownedWhole allocation], .plain site.code⟩
 
 variable {GF : BundledGFunctors} [TypeG GF]
 

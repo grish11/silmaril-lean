@@ -40,7 +40,7 @@ private theorem arm_valid {arm : Ty Scope × Expr} (member : arm ∈ site.arms)
     (target : Val Scope) (targetMember : receiver target arm.1 ∈ continuations)
     (code : ∀ env : Env GF Scope, (site.armCode arm member).interp env =
       (Code.jump target (#v[base].map Path.root)).interp env) :
-    (LayoutBodyJudgment.mk [] locals continuations (parts arm.1) (site.armCode arm member)).Valid GF := by
+    (LayoutBodyJudgment.mk [] locals continuations (parts arm.1) (.plain (site.armCode arm member))).Valid GF := by
   intro env
   have typed := (jump_to target arm.1 targetMember).instantiate env
   change ⊢ typedBody _ _ _ _ ((site.armCode arm member).interp env)
