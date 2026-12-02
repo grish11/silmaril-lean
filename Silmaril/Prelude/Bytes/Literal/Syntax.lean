@@ -99,18 +99,9 @@ meta def mkWfKBytesExpr (bs : List UInt8) : Expr :=
   let refl := mkApp2 (Lean.mkConst ``Eq.refl [1]) (Lean.mkConst ``Bool) (Lean.mkConst ``Bool.true)
   mkApp4 (Lean.mkConst ``Subtype.mk [1]) (Lean.mkConst ``KBytes) kbytesWfPredExpr tree refl
 
-/-- Elaborator for scoped `b"..."` byte literals. Reuses `Silmaril.ByteLiteral.parseRawLit`
-as the single checked frontend and constructs canonical typed terms. -/
-@[term_elab byteLit]
-meta def elabByteLit : TermElab := fun stx expectedType? => do
-  let lit := stx[1]
-  let raw ← match lit with
-    | .node _ _ #[.atom _ raw] => pure raw
-    | .atom _ raw => pure raw
-    | _ => throwUnsupportedSyntax
-  let bs ← match Silmaril.ByteLiteral.parseRawLit raw with
-    | .ok bs => pure bs
-    | .error err => throwErrorAt lit "{err.message}"
+/-- Elaborate decoded bytes in the expected carrier, using `OfBytes` when the carrier
+is inferred or supplied by a typeclass instance. -/
+meta def elabBytes (bs : List UInt8) (expectedType? : Option Expr) : TermElabM Expr := do
   if let some expTy := expectedType? then
     let expTy ← instantiateMVars expTy
     if !expTy.hasExprMVar then
@@ -125,9 +116,22 @@ meta def elabByteLit : TermElab := fun stx expectedType? => do
         let wfTy := mkApp2 (Lean.mkConst ``Subtype [1]) (Lean.mkConst ``KBytes) kbytesWfPredExpr
         if ← withReducible (isDefEq ty wfTy) then
           return mkWfKBytesExpr bs
-  withRef lit do
-    let listStx ← Term.exprToSyntax (mkByteListExpr bs)
-    elabTerm (← `(Silmaril.ByteLiteral.OfBytes.ofBytes $listStx)) expectedType?
+  let listStx ← Term.exprToSyntax (mkByteListExpr bs)
+  elabTerm (← `(Silmaril.ByteLiteral.OfBytes.ofBytes $listStx)) expectedType?
+
+/-- Elaborator for scoped `b"..."` byte literals. Reuses `Silmaril.ByteLiteral.parseRawLit`
+as the single checked frontend and constructs canonical typed terms. -/
+@[term_elab byteLit]
+meta def elabByteLit : TermElab := fun stx expectedType? => do
+  let lit := stx[1]
+  let raw ← match lit with
+    | .node _ _ #[.atom _ raw] => pure raw
+    | .atom _ raw => pure raw
+    | _ => throwUnsupportedSyntax
+  let bs ← match Silmaril.ByteLiteral.parseRawLit raw with
+    | .ok bs => pure bs
+    | .error err => throwErrorAt lit "{err.message}"
+  withRef lit <| elabBytes bs expectedType?
 
 end Elab
 
