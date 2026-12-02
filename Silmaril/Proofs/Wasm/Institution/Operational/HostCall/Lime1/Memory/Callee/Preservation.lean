@@ -100,23 +100,23 @@ private theorem indirect_resume {callee : MemoryTarget} {types : List NumType} {
   obtain ⟨rfl, _⟩ := List.append_inj' split count.symm
   exact resume
 
-theorem after_child_render {H : Type} (arity : Nat) (parent child : MemoryTarget) (args saved : List Value)
+theorem after_child_render {H : Type} (scope : Scope) (arity : Nat) (parent child : MemoryTarget) (args saved : List Value)
     (rest : List Graph.Memory32.Op) (phase : Phase H) :
-    renderAt parent arity (afterChild args saved child rest phase) =
+    renderUnder parent arity true scope (afterChild args saved child rest phase) =
       [.frame arity (parent.fn.declaration.frame args)
-        [.label arity [] (values saved ++ render child phase ++ code rest)]] := by
+        [.label (scope.branchArity arity) scope.continuation (values saved ++ render child phase ++ code rest)]] := by
   cases phase <;> try rfl
   case done out =>
     cases out <;>
       simp [afterChild, renderUnder, frameCode, result, values_append, List.append_assoc]
 
-private theorem tail_supported {enabled : Bool} {explicitDepth : Nat} {op : Graph.Memory32.Op} {ops : List Graph.Memory32.Op}
-    (checked : (op :: ops).all (MemoryTarget.supportedOpAt enabled explicitDepth) = true) :
-    ops.all (MemoryTarget.supportedOpAt enabled explicitDepth) = true := by
+private theorem tail_supported {enabled : Bool} {scopes : List Bool} {op : Graph.Memory32.Op} {ops : List Graph.Memory32.Op}
+    (checked : (op :: ops).all (MemoryTarget.supportedOpAt enabled scopes) = true) :
+    ops.all (MemoryTarget.supportedOpAt enabled scopes) = true := by
   exact List.all_eq_true.mpr (fun a member => List.all_eq_true.mp checked a (List.mem_cons_of_mem _ member))
 
-private theorem supportedCode_eq_all (enabled : Bool) (explicitDepth : Nat) (ops : List Graph.Memory32.Op) :
-    MemoryTarget.supportedCodeAt enabled explicitDepth ops = ops.all (MemoryTarget.supportedOpAt enabled explicitDepth) := by
+private theorem supportedCode_eq_all (enabled : Bool) (scopes : List Bool) (ops : List Graph.Memory32.Op) :
+    MemoryTarget.supportedCodeAt enabled scopes ops = ops.all (MemoryTarget.supportedOpAt enabled scopes) := by
   induction ops <;> simp [MemoryTarget.supportedCodeAt, *]
 
 theorem source_head (op : Graph.Memory32.Op) (rest : List Graph.Memory32.Op) :
@@ -129,18 +129,20 @@ private theorem tail_fromCode {callee : MemoryTarget} {op : Graph.Memory32.Op} {
 inductive LabelSuccessor {H : Type} (args : List Value) : Phase H → Prop where
   | active {phase} (inside : InLabel args phase) : LabelSuccessor args phase
   | exit (out : Result) : LabelSuccessor args (.exit args out)
+  | restart : LabelSuccessor args (.restart args)
   | lowered (stack : List Value) (depth : LabelIdx) (result : List NumType) :
       LabelSuccessor args (.lowered args stack depth result)
 
 theorem inLabel_next {H : Type} {base : Store H} {mem : Memory32 base} {host : HostSemantics H} {site : IndirectSite}
-    {callee : MemoryTarget} {bytes written : ByteArray} {args : List Value} {phase next : Phase H}
-    (entered : InLabel args phase) (move : Edge mem host site callee bytes phase written next) :
+    {scope : Scope} {callee : MemoryTarget} {bytes written : ByteArray} {args : List Value} {phase next : Phase H}
+    (entered : InLabel args phase) (move : EdgeIn mem host site scope callee bytes phase written next) :
     LabelSuccessor args next := by
   cases move <;> simp only [InLabel] at entered <;> try exact .active entered
   case brIf =>
     unfold afterBrIf
     split <;> exact .active entered
   case branchLower => cases entered; exact .lowered ..
+  case loopRestart => cases entered; exact .restart
   case branchDone => cases entered; exact .exit _
   case labelDone => cases entered; exact .exit _
   case labelTrap => cases entered; exact .exit _
@@ -150,6 +152,12 @@ theorem inLabel_next {H : Type} {base : Store H} {mem : Memory32 base} {host : H
     | done out => cases out <;> exact .active entered
     | _ => exact .active entered
   case armStep =>
+    rename_i next rest active move
+    cases next with
+    | exit _ out => cases out <;> exact .active entered
+    | _ => exact .active entered
+
+  case loopStep =>
     rename_i next rest active move
     cases next with
     | exit _ out => cases out <;> exact .active entered
@@ -186,17 +194,17 @@ private theorem branch_prepend {labels : List (List NumType)} {depth : LabelIdx}
   simp only [Graph.SuffixTyped, Prefix.stackTypes, List.map_append, List.reverse_append, signature, List.append_assoc]
   rw [← count, List.take_left]
 
-theorem ready_step_at {H : Type} {base : Store H} {mem : Memory32 base} {callee : MemoryTarget}
+theorem ready_step_at {H : Type} {base : Store H} {mem : Memory32 base} {scope : Scope} {callee : MemoryTarget}
     {host : HostSemantics H} {site : IndirectSite} {bytes written : ByteArray} {phase next : Phase H}
     (linked : site.MemoryLinked mem host .recursive) (registered : site.memoryLookup callee.address = some callee.fn)
-    (move : Edge mem host site callee bytes phase written next)
-    {types : List NumType} {labels : List (List NumType)}
-    (label : (labels ++ callee.fn.entryLabels)[0]? = some types)
-    (ready : ReadyAt mem host site callee types labels phase) : ReadyAt mem host site callee types labels next := by
+    (move : EdgeIn mem host site scope callee bytes phase written next)
+    {types : List NumType} {labels : List MemoryLabel}
+    (label : (targetTypes callee labels)[0]? = some (scope.branchTypes types))
+    (ready : ReadyAt mem host site callee scope types labels phase) : ReadyAt mem host site callee scope types labels next := by
   induction move generalizing types labels with
   | enter =>
     have checked := linked.checked _ registered
-    obtain ⟨arguments, rfl, rfl⟩ := ready
+    obtain ⟨arguments, rfl, rfl, _⟩ := ready
     exact ⟨arguments, checked.supported, checked.body, fun _ member => member⟩
   | get found =>
     obtain ⟨v, lookup, typed⟩ := get_typed ready.1 ready.2.2.1
@@ -218,16 +226,16 @@ theorem ready_step_at {H : Type} {base : Store H} {mem : Memory32 base} {callee 
     obtain ⟨kept, delta, split, typed⟩ := Graph.Memory32.Function.region_grow_typed ready.2.2.1
     obtain ⟨rfl, _⟩ := List.append_inj' split rfl
     exact ⟨ready.1, tail_supported ready.2.1, typed _, tail_fromCode ready.2.2.2⟩
-  | @call callee child bytes args saved operands target rest link typed =>
+  | @call scope callee child bytes args saved operands target rest link typed =>
     have resume := direct_resume typed ready.2.2.1
     refine ⟨ready.1, link.registered, link.allocated, by simp, ?_,
       tail_supported ready.2.1, (tail_fromCode ready.2.2.2), ?_⟩
-    · exact ⟨by simpa only [link.declaration] using typed, rfl, rfl⟩
+    · exact ⟨by simpa only [link.declaration] using typed, rfl, rfl, rfl⟩
     · simpa only [link.declaration] using resume
   | callHost link typed =>
     exact ⟨ready.1, link.allocated, typed, link.contract, tail_supported ready.2.1,
       (tail_fromCode ready.2.2.2), direct_resume typed ready.2.2.1⟩
-  | @callIndirect callee child bytes args saved operands index signature selector rest lookup typed =>
+  | @callIndirect scope callee child bytes args saved operands index signature selector rest lookup typed =>
     have resume := indirect_resume typed ready.2.2.1
     cases lookup with
     | memory _ found allocated signatureEq =>
@@ -235,9 +243,9 @@ theorem ready_step_at {H : Type} {base : Store H} {mem : Memory32 base} {callee 
       have results := congrArg (fun (ty : Wasm.Lime1.FuncType) => ty.results) signatureEq
       refine ⟨ready.1, found, allocated, by simp, ?_, tail_supported ready.2.1,
         (tail_fromCode ready.2.2.2), ?_⟩
-      · exact ⟨typed.trans params.symm, rfl, rfl⟩
+      · exact ⟨typed.trans params.symm, rfl, rfl, rfl⟩
       · exact fun vs typed => resume vs (typed.trans results)
-  | @callIndirectHost callee target bytes args saved operands index signature selector rest lookup typed =>
+  | @callIndirectHost scope callee target bytes args saved operands index signature selector rest lookup typed =>
     have resume := indirect_resume typed ready.2.2.1
     cases lookup with
     | @host address hostCode entry allocated =>
@@ -254,7 +262,7 @@ theorem ready_step_at {H : Type} {base : Store H} {mem : Memory32 base} {callee 
     exact ⟨argsTyped, supported, resume _ typed, inCode⟩
   | hostTrapped => exact ready.1
   | hostDiverged => exact ready
-  | @brIf callee bytes args stack depth result rest guard =>
+  | @brIf scope callee bytes args stack depth result rest guard =>
     obtain ⟨kept, condition, split, target, payload, resume⟩ :=
       Graph.Memory32.Function.br_if_typed ready.2.2.1
     obtain ⟨rfl, _⟩ := List.append_inj' split (by simp)
@@ -264,14 +272,14 @@ theorem ready_step_at {H : Type} {base : Store H} {mem : Memory32 base} {callee 
     · exact ⟨ready.1, target, payload⟩
   | branchDone typed => exact ⟨ready.1, typed.trans (branch_result label ready.2)⟩
   | branchLower positive => exact ⟨ready.1, branch_lower positive ready.2⟩
-  | @ifSelect callee bytes args saved type left right rest guard =>
+  | @ifSelect scope callee bytes args saved type left right rest guard =>
     obtain ⟨kept, condition, split, leftTyped, rightTyped, resume⟩ :=
       Graph.Memory32.Function.if_typed ready.2.2.1
     obtain ⟨rfl, _⟩ := List.append_inj' split (by simp)
-    have arms : MemoryTarget.supportedCodeAt mem.extent.growthEnabled (labels.length + 1) left = true ∧
-        MemoryTarget.supportedCodeAt mem.extent.growthEnabled (labels.length + 1) right = true :=
+    have arms : MemoryTarget.supportedCodeAt mem.extent.growthEnabled (true :: exitLabels labels) left = true ∧
+        MemoryTarget.supportedCodeAt mem.extent.growthEnabled (true :: exitLabels labels) right = true :=
       Bool.and_eq_true_iff.mp (List.all_eq_true.mp ready.2.1 (.if_ type left right) (List.mem_cons_self ..))
-    change ReadyAt mem host site callee types labels (.ifBlock args saved type (selectArm guard left right) rest)
+    change ReadyAt mem host site callee scope types labels (.ifBlock args saved type (selectArm guard left right) rest)
     by_cases zero : guard = (0 : BitVec 32)
     · have chosen : selectArm guard left right = right := ite_eq_left zero
       rw [chosen]
@@ -286,7 +294,7 @@ theorem ready_step_at {H : Type} {base : Store H} {mem : Memory32 base} {callee 
   | ifEnter =>
     obtain ⟨argsTyped, supported, armSource, armTyped, tailSupported, tailSource, resume⟩ := ready
     exact ⟨argsTyped, rfl, ⟨argsTyped, supported, armTyped, armSource⟩, tailSupported, tailSource, resume⟩
-  | @armStep callee bytes written args saved type phase next rest entered move ih =>
+  | @armStep scope callee bytes written args saved type phase next rest entered move ih =>
     obtain ⟨argsTyped, _, active, supported, inCode, resume⟩ := ready
     have advanced := ih registered rfl active
     cases inLabel_next entered move with
@@ -301,7 +309,35 @@ theorem ready_step_at {H : Type} {base : Store H} {mem : Memory32 base} {callee 
       | trap => exact argsTyped
     | lowered operands depth declared =>
       exact ⟨argsTyped, branch_prepend saved advanced.2⟩
-  | @child callee child bytes written args saved phase next rest move ih =>
+    | restart =>
+      exact (advanced.2 rfl).elim
+  | @loopEnter scope callee bytes args saved type body rest =>
+    have regions := Graph.Memory32.Function.loop_typed ready.2.2.1
+    have supported : MemoryTarget.supportedCodeAt mem.extent.growthEnabled (false :: exitLabels labels) body = true :=
+      List.all_eq_true.mp ready.2.1 (.loop type body) (List.mem_cons_self ..)
+    have inBody : FromCode callee body :=
+      fun _ member => ready.2.2.2 (by simp [MemoryTarget.sourceOps, MemoryTarget.descendants, member])
+    exact ⟨ready.1, rfl, ⟨ready.1, supportedCode_eq_all _ _ _ ▸ supported, regions.1, inBody⟩, ready.2⟩
+  | loopRestart => exact ⟨ready.1, by intro eq; cases eq⟩
+  | @loopStep scope callee bytes written args saved type body phase next rest entered move ih =>
+    obtain ⟨argsTyped, _, active, supported, typed, inCode⟩ := ready
+    have advanced := ih registered rfl active
+    cases inLabel_next entered move with
+    | active inside =>
+      cases next <;> first
+        | exact ⟨argsTyped, inside, advanced, supported, typed, inCode⟩
+        | change False at inside
+          exact inside.elim
+    | exit out =>
+      cases out with
+      | values vs =>
+        exact ⟨argsTyped, tail_supported supported, (Graph.Memory32.Function.loop_typed typed).2 vs advanced.2,
+          tail_fromCode inCode⟩
+      | trap => exact argsTyped
+    | lowered operands depth declared =>
+      exact ⟨argsTyped, branch_prepend saved advanced.2⟩
+    | restart => exact ⟨argsTyped, supported, typed, inCode⟩
+  | @child scope callee child bytes written args saved phase next rest move ih =>
     obtain ⟨argsTyped, found, allocated, _, childReady, supported, inCode, resume⟩ := ready
     have after := ih found rfl childReady
     cases next <;> try exact ⟨argsTyped, found, allocated, by simp, after, supported, inCode, resume⟩
@@ -315,21 +351,21 @@ theorem ready_step_at {H : Type} {base : Store H} {mem : Memory32 base} {callee 
   | labelTrap => exact ⟨ready, trivial⟩
   | frameDone => exact ready.2
 
-theorem live_step {H : Type} {base : Store H} {mem : Memory32 base} {callee : MemoryTarget}
+theorem live_step {H : Type} {base : Store H} {mem : Memory32 base} {scope : Scope} {callee : MemoryTarget}
     {host : HostSemantics H} {site : IndirectSite} {bytes written : ByteArray} {phase next : Phase H}
-    (move : Edge mem host site callee bytes phase written next) (live : mem.Live bytes) : mem.Live written := by
+    (move : EdgeIn mem host site scope callee bytes phase written next) (live : mem.Live bytes) : mem.Live written := by
   induction move with
-  | child _ ih | armStep _ _ ih => exact ih live
+  | child _ ih | armStep _ _ ih | loopStep _ _ ih => exact ih live
   | hostReturned nextLive _ _ | hostTrapped nextLive _ => exact nextLive
   | store write => exact mem.live_same_size live (MemoryWrite.closed_at write)
   | grow enabled edge => exact mem.live_grow enabled live edge
   | _ => exact live
 
-theorem extent_mono {H : Type} {base : Store H} {mem : Memory32 base} {callee : MemoryTarget}
+theorem extent_mono {H : Type} {base : Store H} {mem : Memory32 base} {scope : Scope} {callee : MemoryTarget}
     {site : IndirectSite} {bytes written : ByteArray} {phase next : Phase H}
-    (move : Edge mem Execution.Runtime.noHostCalls site callee bytes phase written next) : bytes.size ≤ written.size := by
+    (move : EdgeIn mem Execution.Runtime.noHostCalls site scope callee bytes phase written next) : bytes.size ≤ written.size := by
   induction move with
-  | child _ ih | armStep _ _ ih => exact ih
+  | child _ ih | armStep _ _ ih | loopStep _ _ ih => exact ih
   | hostReturned _ _ answer | hostTrapped _ answer => exact answer.elim
   | store write => exact Nat.le_of_eq (MemoryWrite.closed_at write).symm
   | grow _ edge =>
