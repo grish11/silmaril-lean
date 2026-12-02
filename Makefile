@@ -218,6 +218,18 @@ CHECK_TARGETS += +Silmaril.Formats.Tokenization.MonadicPolyThms +Silmaril.Format
 check-proof-solvers:
 	$(MAKE) check CHECK_TARGETS='$(PROOF_SOLVER_TARGETS)'
 
+SQLITE_SEAM_CHECK_TARGETS := \
+	+Silmaril.Elf.Corpus.SqliteRead.Checks \
+	+Silmaril.Elf.Corpus.SqliteMutex.Checks \
+	+Silmaril.Machine.SQLite.CommandProcessor.Checks \
+	+Silmaril.Machine.SQLite.CommandProcessor.Execute.Checks \
+	+Silmaril.Elf.BindEq.Thms
+CHECK_TARGETS += $(SQLITE_SEAM_CHECK_TARGETS)
+
+.PHONY: check-sqlite-seams
+check-sqlite-seams:
+	$(MAKE) check CHECK_TARGETS='$(SQLITE_SEAM_CHECK_TARGETS)'
+
 # The release suites run when CHECK_TARGETS holds the executables. A change scoped to a library
 # that wasm-opt imports puts only wasm-opt in scope, so the other release binaries are built first.
 RELEASE_BINARIES := wasm-opt wasm-as wasm-dis wasm-merge wasm-shell wasm-ctor-eval wasm-metadce wasm-shell-lean
