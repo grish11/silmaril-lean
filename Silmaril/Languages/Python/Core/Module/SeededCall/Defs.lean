@@ -44,6 +44,7 @@ def Raised.classify : Raised → ExceptionClass
 
 def Raised.handlerInstance? : Raised → Option Core.Closure.ExceptionInstance
   | .assertionError .empty => some (.empty .assertionError)
+  | .assertionError (.numericPair left right) => some (.assertionNumericPair left right)
   | .runtime error => error.handlerInstance?
   | .assertionError _ => none
 

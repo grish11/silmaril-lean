@@ -267,6 +267,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .exceptionInstance value => some (.exceptionInstance value)
   | .helper .assertEqual => some .assertEqualHelper
   | .helper .assertIs => some .assertIsHelper
+  | .helper .assertIsNot => some .assertIsNotHelper
   | .helper (.assertRaises .empty) => some (.assertRaisesHelper none)
   | .helper (.assertRaises (.text message)) => some (.assertRaisesHelper (some message))
   | .helper .assertTrue => some .assertTrueHelper
@@ -330,6 +331,7 @@ def seededValue : Core.Closure.Value → Value
   | .boundMethod value => .boundMethod value
   | .assertEqualHelper => .helper .assertEqual
   | .assertIsHelper => .helper .assertIs
+  | .assertIsNotHelper => .helper .assertIsNot
   | .assertRaisesHelper onReturn => .helper (.assertRaises (onReturn.elim .empty .text))
   | .assertTrueHelper => .helper .assertTrue
   | .assertFalseHelper => .helper .assertFalse
@@ -392,6 +394,7 @@ def callbackError (space : Namespace) (error : Core.Closure.RuntimeError) : Fail
       if (ordinaryValue? value).isNone then .unsupported else .raised (.runtime error)
   | .assertionError => .raised (.assertionError .empty)
   | .assertionBoolean value => .raised (.assertionError (.boolean value))
+  | .raisedInstance (.assertionNumericPair left right) => .raised (.assertionError (.numericPair left right))
   | .raisedInstance (.assertionBooleanPair left right) => .raised (.assertionError (.booleanPair left right))
   | .unequalIntegers left right => .raised (.assertionError (.integerPair left right))
   | .unequalDictionaries left right => .raised (.assertionError (.dictionaryPair left right))
@@ -578,6 +581,13 @@ def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value) : C
     (⟨observeNativeValue (Core.Closure.invokeAssertEqual heap [.stockSet left, .dictionaryView right]), none⟩, heap)
   | .helper .assertEqual, [.flatList left, .flatList right] =>
     (⟨observeNativeValue (Core.Closure.invokeAssertEqual heap [.flatList left, .flatList right]), none⟩, heap)
+  | .builtin .float, values =>
+    (⟨observeNativeValue (Core.Closure.invokeStockFloat ordinaryValue? values), none⟩, heap)
+  | .helper .assertIsNot, values =>
+    let result := match values.mapM ordinaryValue? with
+      | some operands => observeNativeValue (Core.Closure.invokeAssertIsNot operands)
+      | none => .error .unsupported
+    (⟨result, none⟩, heap)
   | .builtin .len, values =>
     (⟨observeNativeValue (Core.Closure.Executor.invokeStockLen heap ordinaryValue? values), none⟩, heap)
   | .builtin .bool, values =>
@@ -659,7 +669,7 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok .stockObjectClass) | .finished heap (.ok (.stockObject _))
   | .finished heap (.ok .assertEqualHelper) | .finished heap (.ok .assertIsHelper) | .finished heap (.ok .assertTrueHelper)
   | .finished heap (.ok .stockTypeClass) | .finished heap (.ok .stockHasattr) | .finished heap (.ok .stockIsinstance)
-  | .finished heap (.ok .assertFalseHelper) | .finished heap (.ok .assertFailHelper)
+  | .finished heap (.ok .assertIsNotHelper) | .finished heap (.ok .assertFalseHelper) | .finished heap (.ok .assertFailHelper)
   | .finished heap (.ok (.linkedClass _)) | .finished heap (.ok (.linkedInstance _))
   | .finished heap (.ok (.stockBuiltin _))
   | .finished heap (.ok (.stockIterator _)) | .finished heap (.ok (.tupleIterator _))

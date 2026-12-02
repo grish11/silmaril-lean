@@ -76,6 +76,35 @@ open Core.Closure in
   | .error .unsupportedPreparedCall => true
   | _ => false
 
+private def booleanFloatEvidence (placement : SeedPlacement) : Bool := Id.run do
+  let source : Source.Module := ⟨[false, true].flatMap fun value =>
+    let converted := Source.Expr.call (.name "float") [.boolean value]
+    [.expression (.call (.name "___assertEqual")
+      [converted, .floatDecimal value.toNat 0]),
+     .expression (.call (.name "___assertIsNot") [converted, .boolean value])]⟩
+  let .ok compiled := Run.compile source | return false
+  let legacy := legacySeed placement
+  let extra : Core.Module.SeededCall.Bindings :=
+    [("float", .builtin .float), ("___assertIsNot", .helper .assertIsNot)]
+  let space := match placement with
+    | .builtin => { legacy with builtins := extra ++ legacy.builtins }
+    | .preamble => { legacy with moduleGlobals := extra ++ legacy.moduleGlobals }
+  let reached := run space compiled
+  let expected := [false, true].flatMap fun value =>
+    let converted : Result := .ok (.float64 (Core.Closure.floatOfBool value))
+    [("float", converted), ("___assertEqual", .ok .none),
+     ("float", converted), ("___assertIsNot", .ok .none)]
+  return reached.completion == .ok () && reached.heap.next == 0 &&
+    (reached.calls.map fun call => (call.callee, call.observation.result)) == expected
+
+#guard booleanFloatEvidence .builtin
+#guard booleanFloatEvidence .preamble
+
+open Core.Closure in
+#guard match invokeStockFloat some [.int 1] with
+  | .error .unsupportedPreparedCall => true
+  | _ => false
+
 private def listIteratorEvidence (placement : SeedPlacement) (grow : Bool) : Bool := Id.run do
   let nextValue := Source.Expr.call (.attribute (.name "cursor") "__next__") []
   let setup : List Source.Stmt := if grow then [
