@@ -8,6 +8,8 @@ public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Product.Borrow.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.PackedType.Recursive.Traits.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Cell.Copy.Defs
 
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.RecursiveType.Subtype.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.ScopedType.Subtype.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Context.Thms
@@ -1911,15 +1913,6 @@ theorem continuation_context_interp {returnTy : FunctionArgument} {returnL : Loc
     exact ⟨targetEntry env target k :: D, .cons resolved bound interpreted,
       List.cons_subset.mpr ⟨member, included⟩⟩
 
-theorem lifetime_inclusion_interp (E : ExternalCtx) {required : ExternalCtx} {L : LocalCtx}
-    {short long : Lft} (available : required ⊆ E) (incl : LifetimeInclusion L required short long) :
-    Borrow.LocalLifetimeIncl (GF := GF) E L short long := by
-  induction incl with
-  | refl κ => exact lctx_lft_incl_refl E L κ
-  | localParent entry member => exact lctx_lft_incl_local E L _ _ _ entry member
-  | externalEdge edge => exact lctx_lft_incl_external E L (available edge)
-  | trans _ _ first second => exact lctx_lft_incl_trans E L first second
-
 mutual
   theorem unfold_body_interp (self : CoreType) (body : RecursiveBody) :
       (unfoldBody self body).interp (GF := GF) = body.interp self.interp := by
@@ -1946,7 +1939,7 @@ theorem core_subtype_interp (E : ExternalCtx) (L : LocalCtx) {required : Externa
     subtype E L (a.interp (GF := GF)) b.interp := by
   refine CoreSubtype.rec (motive_1 := fun a b _ => subtype E L (a.interp (GF := GF)) b.interp)
     (motive_2 := fun sources bs _ => List.Forall₂ (subtype E L) (CoreType.interpList (GF := GF) sources)
-      (CoreType.interpList bs)) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ sub
+      (CoreType.interpList bs)) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ sub
   · intro ty
     exact subtype_refl E L ty.interp
   · intro a b c _ _ first second
@@ -1960,6 +1953,8 @@ theorem core_subtype_interp (E : ExternalCtx) (L : LocalCtx) {required : Externa
   · intro a b source target incl _ _ forward backward
     exact Shared.UniqueRef.uniq_mono E L source target a.interp b.interp
       (lifetime_inclusion_interp E available incl) ⟨forward, backward⟩
+  · intro a b guardA guardB sub
+    exact RecursiveBody.fixed_subtype E L available guardA guardB sub
   · intro body guarded
     rw [unfold_body_interp]
     exact (body.fixed_unfold_eqtype E L guarded).2
@@ -2070,6 +2065,17 @@ private theorem function_and_argument_sound (L : LocalCtx) :
       (src.args.map SignatureArgument.interp).toList
     rw [Vector.toList_map, Vector.toList_map]
     exact args x call EE includes
+  have recursive {required scope binders n} {env : Vector Lft scope}
+      {args₁ args₂ : ScopedArguments (scope + binders) n} {result₁ result₂ : ScopedType (scope + binders)}
+      {edges₁ edges₂ : List (LifetimeRef (scope + binders) × LifetimeRef (scope + binders))}
+      (sub : ScopedType.Subtype L ⟨[], []⟩ env required .positive
+        (.function binders args₁ result₁ edges₁) (.function binders args₂ result₂ edges₂)) :
+      FunctionSound (GF := GF) L required
+        (.recursiveCallable ⟨scope, env, binders, args₁, result₁, edges₁⟩)
+        (.recursiveCallable ⟨scope, env, binders, args₂, result₂, edges₂⟩) := by
+    intro E available
+    rw [← recursive_callable_scheme_interp, ← recursive_callable_scheme_interp]
+    exact ScopedType.fixed_function_subtype E L available sub
   have functionRefl {required n} (scheme : FunctionScheme n) : FunctionSound (GF := GF) L required scheme scheme :=
     fun E _ => subtype_refl E L _
   have functionTrans {required n} {a b c : FunctionScheme n}
@@ -2081,11 +2087,11 @@ private theorem function_and_argument_sound (L : LocalCtx) :
   · exact ArgumentSubtype.rec (motive_1 := fun E a b _ => ArgumentSound (GF := GF) L E a b)
       (motive_2 := fun E a b _ => ArgumentsSound (GF := GF) L E a b)
       (motive_3 := fun E _ a b _ => FunctionSound (GF := GF) L E a b)
-      reflexive data callback empty cons variance functionRefl functionTrans
+      reflexive data callback empty cons variance recursive functionRefl functionTrans
   · exact FunctionSubtype.rec (motive_1 := fun E a b _ => ArgumentSound (GF := GF) L E a b)
       (motive_2 := fun E a b _ => ArgumentsSound (GF := GF) L E a b)
       (motive_3 := fun E _ a b _ => FunctionSound (GF := GF) L E a b)
-      reflexive data callback empty cons variance functionRefl functionTrans
+      reflexive data callback empty cons variance recursive functionRefl functionTrans
 
 theorem argument_subtype_interp (E : ExternalCtx) (L : LocalCtx) {required : ExternalCtx}
     (available : required ⊆ E) {a b : FunctionArgument} (sub : ArgumentSubtype L required a b) :

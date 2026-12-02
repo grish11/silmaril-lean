@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.LifetimeInclusion.Thms
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Continuation.Consequence.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Thms
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Case.Owned.Defs
@@ -232,6 +233,14 @@ theorem function_subtype_interp (E : ExternalCtx) (L : LocalCtx) {required : Ext
     Packed.subtype E L (packedFunction (source.interp (GF := GF))) (packedFunction target.interp) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.function_subtype_interp E L available sub
 
+/-- A recursive callable conversion can be used at the folded value's type. -/
+theorem recursive_callable_subtype_interp (E : ExternalCtx) (L : LocalCtx) {required : ExternalCtx}
+    (available : required ⊆ E) {n : Nat} {source target : RecursiveCallable n}
+    (sub : FunctionSubtype L required (.recursiveCallable source) (.recursiveCallable target)) :
+    Packed.subtype E L (source.interp (GF := GF)) target.interp := by
+  rw [recursive_callable_scheme_interp source, recursive_callable_scheme_interp target]
+  exact function_subtype_interp E L available sub
+
 /-- The finite rule derivation establishes full packed subtyping, including sharing. -/
 theorem core_subtype_interp (E : ExternalCtx) (L : LocalCtx) {required : ExternalCtx}
     (available : required ⊆ E) {a b : CoreType} (sub : CoreSubtype L required a b) :
@@ -293,13 +302,6 @@ theorem typed_body_lifetime_incl (E : ExternalCtx) {L U : LocalCtx} (incl : Loca
     (C : ContCtx GF) (T : TypeCtx GF) (e : Expr) :
     typedBody E U C T e ⊢ typedBody E L C T e :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.typed_body_lifetime_incl E incl C T e
-
-/-- Interpret a syntactic path through the local parent and external
-inclusion edges as frozen `lctx_lft_incl`. -/
-theorem lifetime_inclusion_interp (E : ExternalCtx) {required : ExternalCtx} {L : LocalCtx}
-    {short long : Lft} (available : required ⊆ E) (incl : LifetimeInclusion L required short long) :
-    Borrow.LocalLifetimeIncl (GF := GF) E L short long :=
-  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.lifetime_inclusion_interp E available incl
 
 /-- Reborrow at the selected path and keep the exact original borrow in a
 blocked entry. The remaining context passes through the inclusion. -/
