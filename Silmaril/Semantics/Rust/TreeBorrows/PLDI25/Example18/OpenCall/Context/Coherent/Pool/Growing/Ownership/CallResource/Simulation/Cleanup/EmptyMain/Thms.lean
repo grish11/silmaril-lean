@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Public.Defs
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.Client
 
 public section
@@ -12,6 +13,10 @@ open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Sim
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded (Replay)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain (address writerTag protector start written)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Program renaming Resource → ProgramResource, Names → ProgramNames
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Public renaming Resource → PublicCallResource
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Public (InterpAt Token Dead Preserves)
+
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Program (TablesAt)
 open Iris Iris.BI
 
 /-- Every reachable running slot of the source is reducible after entering at empty main. -/
@@ -75,5 +80,17 @@ theorem restored_cleanup_with_tables [ProgramResource GF] :
       PublicWorld (GF := GF) names Eq ∅ publishedTags freed freed ∗
       TagView.Fragment names.tags writerTag .publicTag :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.restored_cleanup_with_tables
+
+/-- Register the installed writer after publication, then consume its empty
+call fragment at the actual paired close. -/
+theorem public_call_lifecycle [ProgramResource GF] [PublicCallResource GF] :
+    ⊢ |==> ∃ installed : ProgramNames, ∃ names : Names, ∃ registry : GName,
+      TablesAt installed (entryTable 0) (entryTable 10) ∗
+      InterpAt (GF := GF) registry names.calls (Iris.Std.insert ∅ protector ()) closed closed ∗
+      Token registry protector ∗ PublicWorld names Eq ∅ publishedTags closed closed ∗
+      ⌜Concurrent.PoolSteps (Entry.Scheduled.Step (program 0)) start (List.replicate 15 0) afterClose ∧
+        Concurrent.PoolSteps (Entry.Scheduled.Step (program 10)) start (List.replicate 17 0) afterClose ∧
+        Dead closed closed protector⌝ :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.public_call_lifecycle
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain

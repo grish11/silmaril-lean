@@ -399,6 +399,13 @@ private theorem forced_effect {table : OpenCall.Program} {redex tail : Source.Ex
   obtain ⟨rfl, rfl⟩ := inv actual
   rfl
 
+theorem close_selected (table : OpenCall.Program)
+    (closedStep : SuffixStep (written 0) (exit protector) (.inl afterExit) closed) :
+    Concurrent.PoolStep (Entry.Scheduled.Step table) (checkpoint 0) 0 afterClose := by
+  have selected := (forced_effect (table := table) (tail := freeCode)
+    (.inr (.inl (.inr (end_head closedStep)))) end_invert).1
+  exact .run rfl selected
+
 theorem cleanup_prefix (table : OpenCall.Program)
     (closedStep : SuffixStep (written 0) (exit protector) (.inl afterExit) closed)
     (freeStep : PrefixHead (.free (.place ⟨address, writerTag, 1⟩)) closed (.val [.poison]) freed []) :
