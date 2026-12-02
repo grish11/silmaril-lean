@@ -24,6 +24,11 @@ public import Silmaril.Prelude.PackedNat.Defs
 `join`/`low`/`high` value rather than casting it. The left (first) half is the low half: bytes
 `0 … 2 ^ h - 1` (`PackedLog.getByte_join`).
 
+At the named heights `join`, `low` and `high` agree with the named API in
+`Silmaril.Prelude.PackedNat.Named`. For example, `PackedLog.join_eq_ofHalves_8192 :
+join a b = Packed8192.ofHalves a b` and `low_eq_lowHalf_8192`. The family is a layer over the
+named types: named code never needs it.
+
 `PackedLog.uniform h b` is `2 ^ h` copies of the byte `b`, built by `h` joins. Laws are in
 `Silmaril.Prelude.PackedNat.Log.Thms`.
 -/

@@ -114,4 +114,17 @@ theorem getElem?_toListLE_toPacked {h : Nat} (p : Page h) {i : Nat} (hi : i < 2 
     p.toPacked.toListLE[i]? = some (p.read i) := by
   rw [PackedNat.getElem?_toListLE _ (by omega), getByte_toPacked p hi]
 
+theorem toListLE_toPacked {h : Nat} (p : Page h) :
+    p.toPacked.toListLE = (List.range (2 ^ h)).map p.read := by
+  apply List.ext_getElem
+  · rw [PackedNat.length_toListLE, List.length_map, List.length_range]; omega
+  · intro i h1 h2
+    rw [PackedNat.getElem_toListLE, List.getElem_map, List.getElem_range,
+      getByte_toPacked p (by simpa using h2)]
+
+theorem read_ofPacked_of_ofListLE? {h : Nat} {bs : List UInt8} {x : PackedLog h}
+    (hx : PackedNat.ofListLE? bs = some x) {i : Nat} (hi : i < 2 ^ h) :
+    (Page.ofPacked h x).read i = bs[i]?.getD 0 := by
+  rw [read_ofPacked h x hi, PackedNat.getByte_of_ofListLE? hx]
+
 end Silmaril.Proofs.Machine.Page.Packed
