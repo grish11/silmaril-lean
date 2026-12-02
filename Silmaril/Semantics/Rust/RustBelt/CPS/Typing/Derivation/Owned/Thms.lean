@@ -267,6 +267,18 @@ theorem shared_context_no_write_destination {T rest : Context} {p : Expr} {slot 
     ¬ Extract p slot T rest :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.shared_context_no_write_destination onlyShared owning
 
+/-- Interpret any certified source transition using the frozen Read contract. -/
+theorem read_access_interp (E : ExternalCtx) {required : ExternalCtx} {L : LocalCtx}
+    {src out : Slot} {ty : Contents} (available : required ⊆ E) (read : ReadAccess L required src ty out) :
+    ⊢ typedRead E L (src.own (GF := GF)) ty.own out.own :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.read_access_interp E available read
+
+/-- Interpret any certified destination transition using the frozen Write contract. -/
+theorem write_access_interp (E : ExternalCtx) {required : ExternalCtx} {L : LocalCtx}
+    {dst out : Slot} {ty : Contents} (available : required ⊆ E) (write : WriteAccess L required dst ty out) :
+    ⊢ typedWrite E L (dst.own (GF := GF)) ty.width ty.own out.own :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.write_access_interp E available write
+
 /-- Interpret a body under its ordered lexical continuation context. -/
 theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy required} (derivation : Body ret returnL scope T e localCont L returnTy required)
     (E : ExternalCtx) (C : ContCtx GF) (env : Environment) (names : env.names.Perm scope)
