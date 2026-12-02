@@ -60,7 +60,7 @@ theorem body_contractive (targetStep sourceStep : Step) (world localResources po
     refine BI.wand_ne.ne .rfl (BIUpdate.bupd_ne.ne ?_)
     refine BI.or_ne.ne .rfl (BI.sep_ne.ne .rfl ?_)
     refine BI.forall_ne fun next => BI.wand_ne.ne .rfl (BIUpdate.bupd_ne.ne ?_)
-    refine BI.or_ne.ne .rfl (BI.exists_ne fun phase => BI.exists_ne fun back => BI.sep_ne.ne .rfl ?_)
+    refine BI.or_ne.ne .rfl (BI.exists_ne fun phase => BI.exists_ne fun _ => BI.exists_ne fun back => BI.sep_ne.ne .rfl ?_)
     refine Contractive.distLater_dist fun m earlier => BI.sep_ne.ne .rfl ?_
     exact aligned m earlier (q.after phase next back)⟩
 

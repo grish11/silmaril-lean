@@ -43,12 +43,24 @@ def Select (targetStep : Step) (p : Position Phase)
   iprop(⌜∃ next, Concurrent.PoolStep targetStep p.target p.slot next⌝ ∗
     (∀ next : Example18.Pool, ⌜Concurrent.PoolStep targetStep p.target p.slot next⌝ -∗ |==> handle next))
 
-/-- Positive source progress is outside the guard. The restored input and
-outer recursive assertion stay together under one later. -/
+/-- A finite no-fork source replay selects only the specified physical slot. -/
+def Replay (sourceStep : Step) (slot : Nat) (start stop : Example18.Pool) : Prop :=
+  ∃ count, Concurrent.PoolSteps sourceStep start (List.replicate count slot) stop
+
+/-- The terminal arm may replay before establishing the original postcondition.
+The target pool stays fixed and the postcondition may consume slot resources. -/
+def Finish (sourceStep : Step) (world post : Assertion GF Phase)
+    (p : Position Phase) : IProp GF :=
+  iprop(∃ phase : Phase, ∃ back : Example18.Pool,
+    ⌜Replay sourceStep p.slot p.source back⌝ ∗
+    world (p.after phase p.target back) ∗ post (p.after phase p.target back))
+
+/-- After a particular target selection, choose a finite source replay and
+then one positive source step. Only the latter enters the guarded recursion. -/
 def Matched (sourceStep : Step) (world localResources rec : Assertion GF Phase)
     (p : Position Phase) (next : Example18.Pool) : IProp GF :=
-  iprop(∃ phase : Phase, ∃ back : Example18.Pool,
-    ⌜Concurrent.PoolStep sourceStep p.source p.slot back⌝ ∗
+  iprop(∃ phase : Phase, ∃ ready : Example18.Pool, ∃ back : Example18.Pool,
+    ⌜Replay sourceStep p.slot p.source ready ∧ Concurrent.PoolStep sourceStep ready p.slot back⌝ ∗
     ▷ (Input sourceStep world localResources (p.after phase next back) ∗ rec (p.after phase next back)))
 
 /-- The paired-only handler remains available to the protected write rule. -/
@@ -67,7 +79,7 @@ def TargetOnly (sourceStep : Step) (world localResources least : Assertion GF Ph
 /-- The postcondition or the two branches available per actual target selection. -/
 def LayerOutcome (targetStep sourceStep : Step) (world localResources post rec least : Assertion GF Phase)
     (p : Position Phase) : IProp GF :=
-  iprop((world p ∗ post p) ∨ Select targetStep p
+  iprop(Finish sourceStep world post p ∨ Select targetStep p
     (fun next => iprop(TargetOnly sourceStep world localResources least p next ∨
       Matched sourceStep world localResources rec p next)))
 

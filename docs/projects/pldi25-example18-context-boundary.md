@@ -1347,28 +1347,30 @@ argument occurs only under the matched arm's later.
 
 Opening the least layer takes the world and linear slot
 bundle at the physical pools, with current source-pool
-safety and existing selected slots. The zero-step arm returns
-the world and establishes the given Iris postcondition.
-Otherwise target reducibility precedes a handler for every
-actual target selection. For each successor the handler
-returns either the restored input and least continuation at
-the exact original source pool and slot, or a physical source
-selection and the restored input together with the outer
-continuation under later. The physical source selection sits
-outside the later. The target-only branch uses the least
-induction rule and has no use of the outer recursive
-argument. The preserved postcondition is a parameter of both
-layers.
+safety and existing selected slots. The terminal arm permits
+finite source-only replay before returning the world and
+establishing the given Iris postcondition. Otherwise target
+reducibility precedes a handler for every actual target
+selection. For each successor the handler returns either the
+restored input and least continuation at the exact original
+source pool and slot, or a finite source replay, then a
+positive physical source selection, and the restored input
+together with the outer continuation under later. The source
+replay and positive step sit outside the later. The
+target-only branch uses the least induction rule. The same
+postcondition parameter applies in both layers.
 
 `unfold_least` and `least_iter` give unfolding and induction.
-`least_zero` introduces the zero-step arm and
-`least_stuck_post` extracts it if the actual target has no
-selection at this slot. `least_target` introduces a target
+`least_zero` introduces empty terminal replay and
+`least_stuck_post` extracts the terminal arm if the actual
+target has no selection at this slot. `least_target` introduces a target
 selection, while `select_actual` applies the handler to its
 actual successor and `target_resume` opens the restored
 input without paying a later. For paired progress,
-`advance_resume` uses the restored input to open the
-successor judgment within the same later.
+`advance_resume` exposes the source replay endpoint, the
+positive step, and the combined nonempty same-slot run. It
+uses the restored input to open the successor judgment within
+the same later.
 
 `Guarded.protected_write` consumes `Simulation.selected_write`
 with the exact literal-redex lookups. It keeps the continuation
@@ -1390,11 +1392,49 @@ the Active world. Both pieces quantify over every actual
 target successor and the client supplies no matched trace.
 [Lean guarded judgment and protected rule](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/CallResource/Simulation/Guarded/Thms.lean)
 
-This fragment treats target-only least steps and paired
-single selections in the existing no-fork runtime. The frozen
-source-only replay, fresh-child judgments, external call arm,
-full `state_interp`, and empty-main or concurrent adequacy
-remain open for this Iris judgment.
+### Finite source replay
+
+In frozen `csim_expr_inner`, the terminal replay is chosen
+when opening the interpretation, with the target unchanged.
+In the paired arm, the source replay and its final primitive
+step are existential witnesses inside the handler for each
+actual target successor. In the target-only arm the source
+pool stays exactly the same. The general frozen
+`csim_step_source` rule absorbs a prefix into these arms, and
+uses the last source step to change a later target-only match
+into positive source progress when the prefix is nonempty.
+
+Lean's `Replay` is an actual `PoolSteps` derivation with a
+finite schedule consisting of the selected slot. The replay
+preserves every other thread lookup and the pool length.
+`replay_input` uses a resource update at the exact physical
+endpoint, with the target pool fixed, and derives source-pool
+safety there by prefixing arbitrary reachable runs.
+`least_finish_after` uses the resulting input to establish
+the terminal postcondition. The paired branch quantifies
+over actual target selections before supplying the source
+replay and its separate positive step. Replay has no
+standalone recursive arm.
+
+`protected_source_let` certifies a source-only anonymous
+poison binding while the target store remains selected.
+The binding preserves both heaps and the Reserved resources.
+`protected_replay` then uses the actual source reachability
+witness with the checked paired-write rule. The continuation
+receives the combined source schedule `[i, i]`, the exact
+resumed lookups relative to the original pools, and the
+Active resources at the original postcondition.
+
+This covers replay at the two frozen endpoints in the
+existing no-fork runtime. The unrestricted
+`csim_step_source` composition across an arbitrary
+target-only continuation would require the corresponding
+last-source-step conversion between the least and guarded
+outer layers. Guarded external calls still need the
+argument and result ownership relation, installed-table
+lookup and resumed continuations. Full `state_interp`,
+fresh-child judgments and behavior adequacy for this Iris
+judgment remain open.
 
 ## Frozen anchors
 
@@ -1501,3 +1541,8 @@ SHA-256 is
   Lean Iris `Iris/BI/Lib/Fixpoint.lean:16–31,62–100` supplies
   the monotone least fixpoint, unfolding and induction.
   [Pinned Lean Iris](https://github.com/hiloopai/iris-lean/blob/8b7e85ded4d5a9c560c042362cefdc2f1fb6d18d/Iris/Iris/BI/Lib/Fixpoint.lean)
+- `simulation/closed_sim.v:35–54,230–248,578–606` and
+  `simulation/language.v:840–845,879–881,922–951,962–971,1019–1029`
+  fix the terminal and per-successor replay quantifiers, the same-slot
+  no-fork schedule, source safety transport, and decomposition at the
+  last source step.
