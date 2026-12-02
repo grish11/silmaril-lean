@@ -188,6 +188,42 @@ def cvTree (root : Bool) (q : Nat) (cvs : List Nat) : Nat :=
   let r := reduce root q (cvRows q cvs)
   pack r.a r.b
 
+/-! ## Leaves: `2^q` full chunks at once -/
+
+/-- `Σ_{j<2^q} f j * 2^(64 brev q j)`: `f j` in slot `brev q j`. -/
+def scatterIdx (q : Nat) (f : Nat → Nat) : Nat :=
+  Nat.rec (motive := fun _ => Nat → Nat) (fun acc => acc)
+    (fun j ih acc => ih (Nat.add acc (Nat.shiftLeft (f j) (Nat.mul 64 (brev q j))))) (2 ^ q) 0
+
+/-- The sixteen message planes of block `t` of the interleaved chunks `Z` (word `i` of the chunk
+in slot `s` at bit `S i + 64 s`). -/
+def msgPlanes (S Z t : Nat) : Msg :=
+  let z := Nat.shiftRight Z (Nat.mul (Nat.mul 16 S) t)
+  let M := Nat.sub (2 ^ S) 1
+  let w := fun i => Nat.land (Nat.shiftRight z (Nat.mul S i)) M
+  ⟨w 0, w 1, w 2, w 3, w 4, w 5, w 6, w 7, w 8, w 9, w 10, w 11, w 12, w 13, w 14, w 15⟩
+
+/-- The leaf stage: `2^q` full 1024-byte chunks (`vals[j]` little-endian, chunk counter
+`first + j`) to their chaining values in rows of width `2^q`, chunk `j` in slot `brev q j`.
+Sixteen dependent wide compressions (flags `1`, then `0`, then `2`). -/
+def leafRows (q first : Nat) (vals : List Nat) : Rows :=
+  let p := width (2 ^ q)
+  let S := p.u
+  let Z := scatter q (spread 8 S) vals
+  let c0 := scatterIdx q fun j => Nat.land (Nat.add first j) 0xFFFFFFFF
+  let c1 := scatterIdx q fun j => Nat.land (Nat.shiftRight (Nat.add first j) 32) 0xFFFFFFFF
+  let d := gather S c0 c1 (Nat.mul 64 p.ones) 0
+  let r := stepW p p.ivA p.ivB (Nat.add d (Nat.shiftLeft p.ones p.u3)) (msgPlanes S Z 0)
+  let r := Nat.rec (motive := fun _ => Nat → Rows → Rows) (fun _ r => r)
+    (fun _ ih t r => ih (Nat.succ t) (stepW p r.a r.b d (msgPlanes S Z t))) 14 1 r
+  stepW p r.a r.b (Nat.add d (Nat.shiftLeft (Nat.mul 2 p.ones) p.u3)) (msgPlanes S Z 15)
+
+/-- `2^q` full chunks to their subtree chaining value, or to the root output if `root` (for
+`q ≥ 1`): one leaf stage and `q` wide parent levels. -/
+def tree (root : Bool) (q first : Nat) (vals : List Nat) : Nat :=
+  let r := reduce root q (leafRows q first vals)
+  pack r.a r.b
+
 /-! ## Layout (specification of the packing)
 
 These definitions say where each value sits; the fast functions above never build them. -/

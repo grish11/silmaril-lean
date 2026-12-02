@@ -32,4 +32,10 @@ example : cvTree true 2 ((List.range 4).map fun j =>
     47904808789337287813467810107480543982900246583993210270171338495699841208321 := by
   decide +kernel
 
+/-- The same digest from the four raw chunks by `tree` (one wide leaf stage, two parent levels). -/
+example : tree true 2 0 ((List.range 4).map fun j =>
+      KBytes.leVal ((List.range 1024).map fun i => UInt8.ofNat ((1024 * j + i) % 251))) =
+    47904808789337287813467810107480543982900246583993210270171338495699841208321 := by
+  decide +kernel
+
 end Silmaril.Crypto.Blake3.Wide.Tests

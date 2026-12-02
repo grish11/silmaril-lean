@@ -97,6 +97,7 @@ def cases(args):
             ("chunk", f"cand treeW k=1 (generic wide) [{kind}]", f"ChunkPerf.treeW false 0 {idx} [{v}] = {co}", r),
             ("chunk", f"cand V2.chunk1 inlined G [{kind}]", f"ChunkPerf.V2.chunk1 {idx} {v} = {co}", r),
             ("chunk", f"cand V2.treeZ k=1 [{kind}]", f"ChunkPerf.V2.treeZ false 0 {idx} [{v}] = {co}", r),
+            ("chunk", f"Wide.tree k=1 (proved) [{kind}]", f"Wide.tree false 0 {idx} [{v}] = {co}", r),
         ]
         # Preparation / conversion only.
         out += [
@@ -115,16 +116,18 @@ def cases(args):
             first = 8 * n
             sub = pack(subtree_cv(chunks, first))
             root = le(blake3(d))  # root output, chunk counters from 0
-            rr = r if n <= 16 else max(1, r // 2)
+            rr = r if n <= 16 else 1
             out += [
                 ("tree", f"lib {n} chunks -> subtree CV [{kind}]", f"ChunkPerf.treeLib false {q} {first} {vals} = {sub}", rr),
                 ("tree", f"cand treeW {n} chunks -> subtree CV [{kind}]", f"ChunkPerf.treeW false {q} {first} {vals} = {sub}", rr),
                 ("tree", f"cand treeZ {n} chunks -> subtree CV [{kind}]", f"ChunkPerf.treeZ false {q} {first} {vals} = {sub}", rr),
                 ("tree", f"cand V2.treeZ {n} chunks -> subtree CV [{kind}]", f"ChunkPerf.V2.treeZ false {q} {first} {vals} = {sub}", rr),
+                ("tree", f"Wide.tree {n} chunks -> subtree CV [{kind}]", f"Wide.tree false {q} {first} {vals} = {sub}", rr),
                 ("tree", f"lib {n} chunks -> ROOT [{kind}]", f"ChunkPerf.treeLib true {q} 0 {vals} = {root}", rr),
                 ("tree", f"cand treeW {n} chunks -> ROOT [{kind}]", f"ChunkPerf.treeW true {q} 0 {vals} = {root}", rr),
                 ("tree", f"cand treeZ {n} chunks -> ROOT [{kind}]", f"ChunkPerf.treeZ true {q} 0 {vals} = {root}", rr),
                 ("tree", f"cand V2.treeZ {n} chunks -> ROOT [{kind}]", f"ChunkPerf.V2.treeZ true {q} 0 {vals} = {root}", rr),
+                ("tree", f"Wide.tree {n} chunks -> ROOT [{kind}]", f"Wide.tree true {q} 0 {vals} = {root}", rr),
             ]
             leaves = sum(pack(chunk_output(first + i, c, False)) << (256 * i) for i, c in enumerate(chunks))
             out += [
