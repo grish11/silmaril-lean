@@ -98,6 +98,7 @@ inductive Value where
   | tupleIteratorData (remaining : List Core.Module.TupleDispatch.Element)
   | linkedInstanceData (instanceValue : Core.Closure.LinkedInstance) (dictionary : Option Dictionary.Object)
   | exceptionClass (kind : ExceptionClass)
+  | exceptionTypeTuple (classes : List ExceptionClass)
   | exceptionInstance (value : Core.Closure.ExceptionInstance)
   | helper (descriptor : Helper)
   | builtin (descriptor : Builtin)
@@ -108,7 +109,7 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .int value => some (.int value)
   | .bool value => some (.bool value)
   | .none => some .none
-  | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .helper _ | .builtin _ | .function _ | .listObject _
+  | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .exceptionInstance _ | .helper _ | .builtin _ | .function _ | .listObject _
   | .returnedTuple _ | .tupleObject _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData ..
   | .tupleIterator _ | .tupleIteratorData _ | .boundIteratorNext _ | .boundDictionary ..
   | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ => Option.none
@@ -368,7 +369,7 @@ def Request.decode (callee : Value) (arguments : List Value) : Request arguments
   | .builtin .tuple, [.tupleObject object] => .copyTupleObject object
   | .none, _ | .int _, _ | .bool _, _ | .float64 _, _ | .text _, _ | .listObject _, _ | .returnedTuple _, _
   | .tupleObject _, _ | .exceptionInstance _, _ | .dictionary _, _ | .dictionaryData _, _ | .linkedInstanceData .., _
-  | .stockObject _, _ | .tupleIterator _, _ | .tupleIteratorData _, _ => .nonCallable
+  | .stockObject _, _ | .tupleIterator _, _ | .tupleIteratorData _, _ | .exceptionTypeTuple _, _ => .nonCallable
   | _, _ => .unsupported
 
 /-- Invoking an expectation calls the supplied closed callable using the

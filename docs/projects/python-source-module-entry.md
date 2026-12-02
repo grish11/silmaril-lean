@@ -287,7 +287,7 @@ A missing or unsupported receiver stops before argument preparation.
 Failure leaves the reached heap and namespace intact. The unchanged
 `dict-clear.py` prefix through line 2 completes in all four fixed runner
 profiles.
-Keyword or expanded arguments and `update` remain outside the checked slice.
+Keyword or expanded arguments remain outside the checked clear slice.
 Run the pinned differential with
 `python3.13 -I scripts/check-python-dictionary-clear.py --upstream /path/to/pinned/rigorous`.
 
@@ -400,6 +400,29 @@ User-defined truth and broader expression forms remain outside this
 profile.
 Run the differential with
 `python3.13 -I scripts/check-python-dictionary-truth.py --upstream /path/to/pinned/rigorous`.
+
+The bound stock `update` uses the saved exact-dictionary receiver and its
+reached entries after positional argument preparation. With one live exact
+dictionary source, insertion follows source order and keeps the target
+key's original tag and position on a replacement. No arguments leave the
+receiver intact. A `None` operand or excess arguments raise the stock
+TypeError and retain reached operand effects.
+
+A checked positional tuple can carry stock exception classes from ordered
+live name reads. The explicitly supplied pinned `___assertRaises` uses the
+same stock ancestry rule for a single class or a tuple when its callback is
+a checked bound dictionary method. It records the matched error and
+propagates an unmatched error. A normal callback result leaves its effects
+in place before the helper assertion.
+
+The full unchanged `dict-update.py` completes with stock helpers and
+exception classes in either supplemental placement. Fixed ordinary and
+empty-seeded runs stop at missing `___assertEqual` on line 5. Both fixed
+legacy placements proceed to missing `TypeError` on line 10. Keyword and
+iterable updates remain outside the checked profile. The list of pairs on
+line 2 of `dict-update-iterable.py` is its first cutoff.
+Run the differential with
+`python3.13 -I scripts/check-python-dictionary-update.py --upstream /path/to/pinned/rigorous`.
 
 The function-aware checker can omit an `if` whose closed guard selects an
 empty arm or an arm of `pass` statements. The otherwise unsupported arm

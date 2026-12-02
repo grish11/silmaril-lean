@@ -267,7 +267,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .boundIteratorNext _ => some "method-wrapper"
   | .boundDictionary .. => some "builtin_function_or_method"
   | .assertRaisesHelper _ => some "function"
-  | .tuple _ | .tupleObject _ => some "tuple"
+  | .tuple _ | .tupleObject _ | .exceptionTypeTuple _ => some "tuple"
   | .dictionary _ => some "dict"
   | .stockHasattr | .stockIsinstance | .stockIterator _ => some "builtin_function_or_method"
   | .tupleIterator _ => some "tuple_iterator"
