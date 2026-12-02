@@ -71,11 +71,13 @@ def delete (heap : Heap) (table : Table) (key : Value) : MutationOutcome (Option
 
 /-- A zero-value Go table can represent a live empty canonical dictionary.
 An absent canonical receiver or binding has its own evaluation error. -/
-structure Related (state : State) (address : Lists.Address) (table : Table)
-    (entries : List Entry) : Prop where
+structure RelatedWith (profile : Abstraction.KeyProfile) (state : State) (address : Lists.Address)
+    (table : Table) (entries : List Entry) : Prop where
   cell : state.heap[address]? = some ⟨.dict entries, table.frozen⟩
   active : table.frozen = false → (0 < table.activeIterators ↔ address ∈ state.iterators)
-  rows : Abstraction.Related state.heap Abstraction.scalarProfile table.rows entries
+  rows : Abstraction.Related state.heap profile table.rows entries
+
+abbrev Related := RelatedWith Abstraction.scalarProfile
 
 /-- These key families are unhashable on both sides. -/
 inductive Unhashable : Value → Prop where
@@ -85,16 +87,18 @@ inductive Unhashable : Value → Prop where
 
 /-- Assignment outcomes correspond by reason and reached state. A reached
 hash failure can initialize Go storage while leaving the canonical state intact. -/
-inductive AssignsTogether (state : State) (address : Lists.Address) (table : Table)
+inductive AssignsTogetherWith (profile : Abstraction.KeyProfile) (state : State) (address : Lists.Address) (table : Table)
     (entries : List Entry) : MutationOutcome Unit → Outcome Unit → Prop where
-  | rejected (reason : Rejection) : Related state address table entries →
-      AssignsTogether state address table entries
+  | rejected (reason : Rejection) : RelatedWith profile state address table entries →
+      AssignsTogetherWith profile state address table entries
         (.error (.guard reason) table) (.error (reason.canonicalError address) state)
-  | unhashable (key : Value) : Unhashable key → Related state address table.initialize entries →
-      AssignsTogether state address table entries
+  | unhashable (key : Value) : Unhashable key → RelatedWith profile state address table.initialize entries →
+      AssignsTogetherWith profile state address table entries
         (.error (.table (.unsupportedKey key)) table.initialize) (.error (.unhashableKey key) state)
   | assigned {after : State} {next : Table} {rows : List Entry} :
-      Related after address next rows →
-      AssignsTogether state address table entries (.ok () next) (.ok () after)
+      RelatedWith profile after address next rows →
+      AssignsTogetherWith profile state address table entries (.ok () next) (.ok () after)
+
+abbrev AssignsTogether := AssignsTogetherWith Abstraction.scalarProfile
 
 end Silmaril.Languages.Starlark.Lists.GoDictionary.Guards

@@ -195,18 +195,16 @@ The physical rules still preserve the first reached error. In the
 separating control the canonical cache hits a ten-level tuple alias and
 misses an unequal tuple with the same stored hash. Physical lookup reaches
 a depth error in both cases, and Go membership observes a miss. The
-coherence proof for other tuple families needs stable agreement between
-cached codes and live fields, as well as a bound that makes every reached
-collision comparison total.
+bounded tuple profile below checks cache agreement and the depth
+condition before admitting a key.
 [Paired depth controls](../../scripts/starlark/go-dictionary/check.go) · [Lean controls](../../Silmaril/Languages/Starlark/Lists/GoDictionary/Abstraction/Checks.lean)
 
 The read theorem permits frozen cells. The successful-write theorem
 assumes a live unfrozen dictionary and no active iterator on its address.
-The guard bridge below extends this result to rejected writes. Changing
-key reads across writes requires a stability proof. Strings need the
-pinned short-string hash and a stable seed for longer keys. Functions and
-builtins need identity and hash laws covering their names and bound
-receivers.
+The guard bridge below extends this result to rejected writes. Strings
+need the pinned short-string hash and a stable seed for longer keys.
+Functions and builtins need identity and hash laws covering their names
+and bound receivers.
 [Pinned mutability guards][guards] · [Pinned string hashing][string-hash] · [Pinned function hash][function-hash] · [Pinned builtin hash][builtin-hash]
 
 ## Mutation guards and allocation
@@ -256,9 +254,49 @@ reached by the failing operand or guard. Both fixtures exercise keys
 that fail if hashing or encoding is reached. The Go controls record
 operand and hash calls, and the Lean controls observe allocation effects
 retained on rejection. Canonical and standalone backends remain separate.
-Tuple cache stability, strings and callable keys remain outside the
-guard bridge.
+The bounded tuple profile below also uses the guard bridge. String
+and callable keys remain separate.
 [Pinned RHS compilation][go-assignment] · [Pinned target compilation][go-assignment-target] · [Pinned subscript instruction][go-setindex] · [Lean controls](../../Silmaril/Languages/Starlark/Lists/GoDictionary/Guards/Checks.lean) · [Go controls](../../scripts/starlark/go-dictionary/check.go)
+
+## Bounded tuple coherence
+
+`GoDictionary.Abstraction.Tuple.Thms` admits scalars and tuples built
+from them. `observeAt` reads each live tuple cell, admits every field,
+and checks the stored code against the bracketed concatenation of the
+field codes. Missing or wrong-kind cells, missing or inconsistent
+caches, unsupported leaves, and exhausted paths yield no admission.
+The budget is `min 10 (heap.size + 1)` and each reached node consumes
+one level. This allows nine tuple levels followed by a scalar when the
+heap supplies the reads. Empty tuples also consume one level. A cycle
+cannot finish the all-fields traversal within this budget.
+[Tuple definitions](../../Silmaril/Languages/Starlark/Lists/GoDictionary/Abstraction/Tuple/Defs.lean) · [Pinned tuple comparison](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1200-L1211)
+
+The proof recovers field boundaries from well-bracketed codes. It
+shows that Go's bounded comparison returns the code test for every
+admitted pair, including collisions. Equal codes give equal raw hashes.
+The tuple mixer consumes raw child words, including zero, and the table
+reserves zero only on the final word. There is no agreement claim for
+unadmitted comparisons. The ten-level separating control still reaches
+a raw Go depth error even when the canonical cache can decide.
+[Tuple theorems](../../Silmaril/Languages/Starlark/Lists/GoDictionary/Abstraction/Tuple/Thms.lean) · [Pinned tuple hash][tuple-hash] · [Separating control](../../Silmaril/Languages/Starlark/Lists/GoDictionary/Abstraction/Checks.lean)
+
+`StableReads` requires a nonshrinking heap and preservation of existing
+tuple fields and caches at their original addresses. Freeze flags may
+change. Heap append satisfies the condition and retains every earlier
+observation and related live row, even when the new snapshot admits
+more keys. Editing a dictionary cell preserves the entire profile.
+The profile supports canonical lookup agreement and guarded insertion
+and replacement, including preservation of original key identity and
+iteration order. The guard proof uses the existing post-operand
+mutation rule. The two backends remain separate.
+[Heap and mutation theorems](../../Silmaril/Languages/Starlark/Lists/GoDictionary/Abstraction/Tuple/Thms.lean)
+
+Paired fixtures exercise the nine-level boundary, a signed-zero alias,
+an unequal same-hash tuple, Boolean separation, an empty child tuple,
+and guarded updates. Lean also checks rejection of stale caches, cycles,
+and dangling reads. Seeded strings and callable keys require their own
+coherence laws.
+[Lean controls](../../Silmaril/Languages/Starlark/Lists/GoDictionary/Abstraction/Tuple/Checks.lean) · [Go controls](../../scripts/starlark/go-dictionary/check.go)
 
 ## Reproduction
 
@@ -267,7 +305,8 @@ lake build --wfail +Silmaril.Languages.Starlark.Lists.GoDictionary.Checks \
   +Silmaril.Languages.Starlark.Lists.GoDictionary.Growth.Checks \
   +Silmaril.Languages.Starlark.Lists.GoDictionary.Deletion.Checks \
   +Silmaril.Languages.Starlark.Lists.GoDictionary.Abstraction.Checks \
-  +Silmaril.Languages.Starlark.Lists.GoDictionary.Guards.Checks
+  +Silmaril.Languages.Starlark.Lists.GoDictionary.Guards.Checks \
+  +Silmaril.Languages.Starlark.Lists.GoDictionary.Abstraction.Tuple.Checks
 fixture="$(pwd)/scripts/starlark/go-dictionary/check.go"
 oracle="$(mktemp -d)"
 git clone https://github.com/google/starlark-go.git "$oracle"

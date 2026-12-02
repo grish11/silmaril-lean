@@ -26,6 +26,12 @@ structure Coherent (heap : Heap) (profile : KeyProfile) : Prop where
   sameHash : ∀ left right a b, profile left = some a → profile right = some b →
     a.code = b.code → a.hash = b.hash
 
+/-- The pinned raw hash for a canonical scalar code, before zero reservation. -/
+def codeHash : ScalarKey → UInt32
+  | .none => 0
+  | .bool flag => if flag then 1 else 0
+  | .number value => numberHash value
+
 def scalarProfile : KeyProfile
   | .scalar value => some ⟨[.scalar (ScalarKey.ofValue value)], storedHash (scalarHash value)⟩
   | _ => none
