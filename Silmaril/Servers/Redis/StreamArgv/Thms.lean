@@ -20,7 +20,12 @@ theorem id_iff (word : Bytes) (id : Data.Stream.ID) : id? word = some id ↔
       Grammar.Component ms id.ms ∧ Grammar.Component seq id.seq :=
   Proofs.Servers.Redis.StreamArgv.id_iff word id
 
-theorem decode_iff (argv : List Bytes) (request : Data.Stream.Command) :
+/-- All non-XTRIM names keep the previous admission and rejection, with the old request embedded. -/
+theorem decode_nontrim (word : Bytes) (args : List Bytes) (h : foldName word ≠ Name.xtrim.token) :
+    decode (word :: args) = (decodeBase (word :: args)).map (·.map Request.base) :=
+  Proofs.Servers.Redis.StreamArgv.decode_nontrim word args h
+
+theorem decode_iff (argv : List Bytes) (request : Request) :
     decode argv = some (.ok request) ↔ Parses argv request :=
   Proofs.Servers.Redis.StreamArgv.decode_iff argv request
 

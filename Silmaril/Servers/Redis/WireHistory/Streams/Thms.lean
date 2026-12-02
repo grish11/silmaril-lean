@@ -23,6 +23,12 @@ theorem decode_selected {word : Bytes} {name : StreamArgv.Name}
     decode (word :: args) = ((StreamArgv.decodeArgs name args).map Sum.inr).mapError Sum.inr := by
   simp [decode, routeWith, StreamArgv.decode, (StreamArgv.name_iff ..).mpr token]
 
+theorem decode_nontrim (word : Bytes) (args : List Bytes)
+    (h : foldName word ≠ StreamArgv.Name.xtrim.token) :
+    decode (word :: args) = routeWith SortedSets.decode StreamArgv.decodeBase
+      Sum.inl (Sum.inr ∘ StreamArgv.Request.base) (word :: args) :=
+  Proofs.Servers.Redis.WireHistory.Streams.decode_nontrim word args h
+
 theorem inherited_unselected {argv : List Bytes} {request : SortedSets.Request}
     (h : SortedSets.Parses argv request) : StreamArgv.decode argv = none :=
   Proofs.Servers.Redis.WireHistory.Streams.inherited_unselected h
@@ -51,8 +57,18 @@ theorem inherited_step_iff (limits : Limits) (store next : Data.Store)
 
 theorem stream_step_iff (limits : Limits) (store next : Data.Store)
     (request : Data.Stream.Command) (reply : Response) :
-    observedStep limits store (.inr request) reply next ↔
+    observedStep limits store (.inr (.base request)) reply next ↔
       Data.Stream.step store request = (reply, next) := Iff.rfl
+
+theorem xtrimMaxLen_step_iff (limits : Limits) (now : UInt64) (store next : Data.Store)
+    (key : Key) (maxlen : Nat) (reply : Response) :
+    observedStep limits store (.inr (.xtrimMaxLen key maxlen)) reply next ↔
+      Data.Stream.Trim.step now store (.xtrimMaxLen key maxlen) = (reply, next) := Iff.rfl
+
+theorem xtrimMinID_step_iff (limits : Limits) (now : UInt64) (store next : Data.Store)
+    (key : Key) (cutoff : Data.Stream.ID) (reply : Response) :
+    observedStep limits store (.inr (.xtrimMinID key cutoff)) reply next ↔
+      Data.Stream.TrimMinID.step now store (.xtrimMinID key cutoff) = (reply, next) := Iff.rfl
 
 theorem wireReplay_iff (limits : Limits) (initial : Data.Store) (clients : List ClientLog)
     (reply : Nat → Response) (choices : List Nat) (outcome : Outcome Request Response)

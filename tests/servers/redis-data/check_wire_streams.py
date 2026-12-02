@@ -31,7 +31,15 @@ def check_pins(reference, release_archive, source_archive):
     registry = {row["name"]: row for row in inventory["commands"] if row["family"] == "stream"}
     typed = {row["inventory_entry"]: row for row in bindings["forms"]}
     forms, counts = shard["forms"], shard["counts"]
-    assert forms.keys() == typed.keys() == {"xadd", "xlen", "xdel", "xrange", "xrevrange"}
+    assert typed.keys() == {"xadd", "xlen", "xdel", "xrange", "xrevrange"}
+    assert forms.keys() == typed.keys() | {"xtrim"}
+    trim_bindings = [
+        tomllib.loads((C1 / "experimental" / path).read_text()) for path in forms["xtrim"]["typed"]
+    ]
+    assert forms["xtrim"]["shapes"] == [shape for trim in trim_bindings for shape in trim["semantics"]["forms"]]
+    for trim in trim_bindings:
+        assert (trim["release"], trim["commit"]) == (shard["release"], shard["server_commit"])
+        assert trim["sources"]["src/commands/xtrim.json"]["sha256"] == shard["source_sha256"]["src/commands/xtrim.json"]
     assert counts["added_typed_commands"] == counts["added_frame_encodings"] == 0
     assert counts["first_byte_routes"] == counts["added_mixed_names"] == len(forms)
     assert counts["added_argv_shapes"] == sum(len(form["shapes"]) for form in forms.values())
@@ -39,7 +47,8 @@ def check_pins(reference, release_archive, source_archive):
         assert counts[count] == previous["counts"][count] + len(forms)
     for name, form in forms.items():
         row = registry[name]
-        assert row["source"] in typed[name]["redis_source"]
+        if name in typed:
+            assert row["source"] in typed[name]["redis_source"]
         assert bindings["profile"]["inventory_profile"] in row["profiles"]
         assert (form["handler"], form["registry_arity"]) == (row["handler"], row["arity"])
 
@@ -57,7 +66,7 @@ def check_pins(reference, release_archive, source_archive):
                 command = json.load(source.extractfile(prefix + registry[name]["source"]))[name.upper()]
                 assert (command["function"], command["arity"]) == (form["handler"], form["registry_arity"])
         print(f"Full release SHA-256 and {len(paths)} cited files match the pinned source")
-    print("Release, commit, runtime and five stream registry bindings agree")
+    print(f"Release, commit, runtime and {len(forms)} stream registry bindings agree")
     return shard["empirical"]
 
 
@@ -71,7 +80,7 @@ def check_snapshot(client, rows, final=False):
     counters = {b"stable": (1, b"0-0")}
     if final:
         counters.update({b"\x00\xff": (4, b"18446744073709551615-18446744073709551615"),
-                         b"": (4, b"1-0")})
+                         b"": (7, b"1-0")})
     streams = {bytes(key): value for key, value in rows if value is not None and "stream" in value}
     assert streams.keys() == counters.keys()
     for key, value in streams.items():
@@ -144,7 +153,7 @@ def probe(path, reference, checked, node_limit, bulk_limit):
             check_snapshot(observer, final, final=True)
 
             seed(client, checked["initial"])
-            for case in checked["boundary"] + [checked["rejected_exec"]]:
+            for case in checked["boundary"] + checked["rejected_exec"]:
                 compare(client, case)
                 check_snapshot(client, checked["initial"])
 
@@ -161,7 +170,8 @@ def check_counts(checked, evidence):
     assert len(checked["queue"]["replies"]) + 1 == evidence["exec_frame_replies"]
     assert len(checked["before"]["replies"]) + len(checked["after"]["replies"]) == evidence["observer_reads"]
     assert len(checked["boundary"]) == evidence["boundary_pipelines"]
-    assert len(checked["rejected_exec"]["replies"]) == 4 and evidence["excluded_transactions"] == 1
+    assert len(checked["rejected_exec"]) == evidence["excluded_transactions"]
+    assert all(len(case["replies"]) == 4 for case in checked["rejected_exec"])
 
 
 def main():
@@ -199,7 +209,7 @@ def main():
                           f"{evidence['unbatched_frame_replies']} unbatched, {evidence['exec_frame_replies']} transaction "
                           f"frame replies ({evidence['exec_fifo_replies']} EXEC slots), two complete final stores, "
                           f"two observer reads, {evidence['boundary_pipelines']} two-frame boundary pipelines "
-                          "and one excluded clean-EXEC form matched")
+                          f"and {evidence['excluded_transactions']} excluded clean-EXEC forms matched")
             finally:
                 subprocess.run(["docker", "rm", "-f", container], check=True, stdout=subprocess.DEVNULL)
 
