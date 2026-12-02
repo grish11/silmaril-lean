@@ -64,6 +64,8 @@ theorem layout_code_subst (code : LayoutCode Γ) (σ : Substitution Γ Δ) (env 
   | plain code => exact code.interp_subst σ env
   | readOne address => exact congrArg (Expr.read .na1) (layout_path_subst address σ env)
   | assignOne dst rhs => simp only [LayoutCode.subst, LayoutCode.interp, layout_path_subst]
+  | memcpy dst width src =>
+    simp only [LayoutCode.subst, LayoutCode.interp, layout_path_subst, layout_width_subst]
   | letIn rhs tail ih =>
     simp only [LayoutCode.subst, LayoutCode.interp, LetTail.subst, LetTail.interp,
       closeCaptures_reindex, ih]
