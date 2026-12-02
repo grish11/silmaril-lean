@@ -27,6 +27,8 @@ inductive Builtin where
   | listExtend (receiver : Address)
   | listClear (receiver : Address)
   | dictGet (receiver : Address)
+  | dictPop (receiver : Address)
+  | dictSetDefault (receiver : Address)
   | dictClear (receiver : Address)
   | dictSnapshot (kind : DictSnapshot) (receiver : Address)
   deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
@@ -45,6 +47,8 @@ def Builtin.name : Builtin → String
   | .listExtend _ => "extend"
   | .listClear _ | .dictClear _ => "clear"
   | .dictGet _ => "get"
+  | .dictPop _ => "pop"
+  | .dictSetDefault _ => "setdefault"
   | .dictSnapshot kind _ => kind.name
 
 /-- Resolve a name after lexical lookup has ruled out a shadowing binding. -/
@@ -96,7 +100,8 @@ def Value.address? : Value → Option Address
   | .list address | .tuple address | .dict address | .function address => some address
   | .builtin (.listAppend receiver) | .builtin (.listExtend receiver)
   | .builtin (.listClear receiver) | .builtin (.dictGet receiver)
-  | .builtin (.dictClear receiver) | .builtin (.dictSnapshot _ receiver) => some receiver
+  | .builtin (.dictClear receiver) | .builtin (.dictSnapshot _ receiver)
+  | .builtin (.dictPop receiver) | .builtin (.dictSetDefault receiver) => some receiver
   | .scalar _ | .builtin _ | .string _ | .range _ => none
 
 /-- Canonical scalar dictionary codes. Integers and floats share the numeric tag. -/
@@ -227,6 +232,7 @@ inductive Error where
   | unknownDeclaration (declaration : Nat)
   | missingCapture (binding : Binding)
   | missingAttribute (value : Value) (name : String)
+  | unsupportedAttribute (value : Value) (name : String)
   | attributeOperands
   | notCallable
   | arity (expected supplied : Nat)
@@ -343,7 +349,8 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
   | .function address => .ok [.function address]
   | .builtin (.listAppend _) | .builtin (.listExtend _)
   | .builtin (.listClear _) | .builtin (.dictGet _)
-  | .builtin (.dictClear _) | .builtin (.dictSnapshot _ _) => .error (.unhashableKey value)
+  | .builtin (.dictClear _) | .builtin (.dictSnapshot _ _) | .builtin (.dictPop _)
+  | .builtin (.dictSetDefault _) => .error (.unhashableKey value)
   | .builtin id => .ok [.builtin id]
   | .string text => .ok [.string text]
 
@@ -364,6 +371,13 @@ def putEntry (entry : Entry) : List Entry → List Entry
   | old :: rest =>
     if old.keyCode == entry.keyCode then { old with value := entry.value } :: rest
     else old :: putEntry entry rest
+
+/-- Remove the first entry with the canonical code, retaining every other
+entry and its position relative to the other survivors. -/
+def eraseEntry (code : Key) : List Entry → List Entry
+  | [] => []
+  | entry :: rest =>
+    if entry.keyCode == code then rest else entry :: eraseEntry code rest
 
 /-- Fold the right table in insertion order using the canonical cached key
 codes. On overlap, keep the left key and its position and replace its value. -/
@@ -401,7 +415,7 @@ def fromExcept {α : Type} : Except Error α → Meaning α
 
 /-- Stock attributes admitted by the checked heap language. -/
 inductive Attribute where
-  | append | extend | clear | get
+  | append | extend | clear | get | pop | setdefault
   | snapshot (kind : DictSnapshot)
   deriving DecidableEq, Repr
 
@@ -411,6 +425,8 @@ def Attribute.bind : Attribute → Value → Option Builtin
   | .clear, .list address => some (.listClear address)
   | .clear, .dict address => some (.dictClear address)
   | .get, .dict address => some (.dictGet address)
+  | .pop, .dict address => some (.dictPop address)
+  | .setdefault, .dict address => some (.dictSetDefault address)
   | .snapshot kind, .dict address => some (.dictSnapshot kind address)
   | _, _ => none
 
@@ -419,12 +435,19 @@ def Attribute.name : Attribute → String
   | .extend => "extend"
   | .clear => "clear"
   | .get => "get"
+  | .pop => "pop"
+  | .setdefault => "setdefault"
   | .snapshot kind => kind.name
 
 def Attribute.resolve (name : String) : Option Attribute :=
   let selectors : List Attribute :=
-    [.append, .extend, .clear, .get, .snapshot .keys, .snapshot .values, .snapshot .items]
+    [.append, .extend, .clear, .get, .pop, .setdefault, .snapshot .keys, .snapshot .values, .snapshot .items]
   selectors.find? (fun selector => selector.name == name)
+
+/-- Stock methods whose receiver lies outside the checked profile. -/
+def Attribute.excludedReceiver : Attribute → Value → Bool
+  | .pop, .list _ => true
+  | _, _ => false
 
 /-- Bind a receiver by address. The list's contents and mutation guards are
 read only when the callable is applied. -/
@@ -432,7 +455,9 @@ def Attribute.select (selector : Attribute) : List Value → Meaning Value
   | [receiver] =>
     match selector.bind receiver with
     | some method => pure (.builtin method)
-    | none => throw (.missingAttribute receiver selector.name)
+    | none =>
+      if selector.excludedReceiver receiver then throw (.unsupportedAttribute receiver selector.name)
+      else throw (.missingAttribute receiver selector.name)
   | _ => throw .attributeOperands
 
 /-- Shared ordinary operators, including the heap operations on values. -/
@@ -652,6 +677,14 @@ def writeDict (address : Address) (key value : Value) : Meaning Unit :=
     | .dict entries => do
       let keyCode ← state.keyOf key
       return .dict (putEntry ⟨key, keyCode, value⟩ entries)
+    | _ => .error (.wrongCellKind address)) state
+
+/-- Validate the key after the shared mutation guard, then erase its row. -/
+def eraseDict (address : Address) (key : Value) : Meaning Unit :=
+  fun state => editCell address (fun
+    | .dict entries => do
+      let keyCode ← state.keyOf key
+      return .dict (eraseEntry keyCode entries)
     | _ => .error (.wrongCellKind address)) state
 
 /-- Insert one pair into the dictionary under construction. A duplicate leaves

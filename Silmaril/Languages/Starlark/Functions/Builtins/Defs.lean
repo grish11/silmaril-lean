@@ -24,13 +24,14 @@ def typeName : Lists.Value → String
   | .builtin _ => "builtin_function_or_method"
 
 def minArity : Builtin → Nat
-  | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _ | .dictGet _ => 1
+  | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
+  | .dictGet _ | .dictPop _ | .dictSetDefault _ => 1
   | .bool | .list | .tuple | .listClear _ | .dictClear _ | .dictSnapshot _ _ => 0
 
 def maxArity : Builtin → Nat
   | .range => 3
   | .listClear _ | .dictClear _ | .dictSnapshot _ _ => 0
-  | .dictGet _ => 2
+  | .dictGet _ | .dictPop _ | .dictSetDefault _ => 2
   | _ => 1
 
 def arityError (id : Builtin) (supplied : Nat) : Error :=
@@ -106,6 +107,27 @@ def getAt (address : Address) (key fallback : Lists.Value) : Meaning Lists.Value
   | .ok none => .ok fallback state
   | .error error => .error error state
 
+/-- Deletion runs through the guarded edit. The returned value is read
+from the original reached table. A miss preserves that state exactly. -/
+def popAt (address : Address) (key : Lists.Value) (fallback : Option Lists.Value) : Meaning Lists.Value :=
+  fun state =>
+    Outcome.resume (eraseDict address key state) fun () final =>
+      match Comparison.lookupDictionary state.heap address key with
+      | .error error => .error error state
+      | .ok (some entry) => .ok entry.value final
+      | .ok none =>
+        match fallback with
+        | some value => .ok value state
+        | none => .error (.missingKey key) state
+
+/-- Read before checking mutation guards. A hit returns the stored value
+even when the receiver is frozen or has an active iterator. -/
+def setDefaultAt (address : Address) (key fallback : Lists.Value) : Meaning Lists.Value := fun state =>
+  match Comparison.lookupDictionary state.heap address key with
+  | .error error => .error error state
+  | .ok (some entry) => .ok entry.value state
+  | .ok none => (writeDict address key fallback >>= fun () => pure fallback) state
+
 def clearDictAt (address : Address) : Meaning Lists.Value := do
   clearDict address
   return .scalar .none
@@ -139,6 +161,8 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .listAppend address, value => appendAt address value
   | .listExtend address, value => extendAt address value
   | .dictGet address, key => getAt address key (.scalar .none)
+  | .dictPop address, key => popAt address key none
+  | .dictSetDefault address, key => setDefaultAt address key (.scalar .none)
   | id@(.listClear _), _ | id@(.dictClear _), _ | id@(.dictSnapshot _ _), _ => throw (arityError id 1)
 
 /-- Apply a built-in callable to expanded arguments. All admit only
@@ -155,7 +179,8 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .listClear address => clearAt address
     | .dictClear address => clearDictAt address
     | .dictSnapshot kind address => snapshotAt kind address
-    | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _ | .dictGet _ =>
+    | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
+    | .dictGet _ | .dictPop _ | .dictSetDefault _ =>
       throw (arityError id 0)
   | _, [], first :: second :: rest =>
     match id with
@@ -163,6 +188,14 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .dictGet address =>
       match rest with
       | [] => getAt address first second
+      | _ => throw (arityError id actual.positional.length)
+    | .dictPop address =>
+      match rest with
+      | [] => popAt address first (some second)
+      | _ => throw (arityError id actual.positional.length)
+    | .dictSetDefault address =>
+      match rest with
+      | [] => setDefaultAt address first second
       | _ => throw (arityError id actual.positional.length)
     | _ => throw (arityError id actual.positional.length)
 

@@ -12,7 +12,9 @@ theorem select_eq_of_selects {state : State} {selector : Attribute} {values : Li
     {out : Outcome Value} (ran : selector.Selects state values out) :
     selector.select values state = out := by
   cases ran with
-  | bound selected | missing selected => rw [Attribute.select, selected]; rfl
+  | bound selected => rw [Attribute.select, selected]; rfl
+  | missing selected excluded => simp only [Attribute.select, selected, excluded, Bool.false_eq_true, ite_false]; rfl
+  | excluded selected excluded => simp only [Attribute.select, selected, excluded, ite_true]; rfl
   | malformed noSingle =>
     rcases values with _ | ⟨value, _ | ⟨_, _⟩⟩
     · rfl
@@ -25,7 +27,10 @@ theorem selects_select (selector : Attribute) (state : State) (values : List Val
   · exact .malformed (by intro _ h; cases h)
   · rw [Attribute.select]
     cases selected : selector.bind value with
-    | none => exact .missing selected
+    | none =>
+      cases excluded : selector.excludedReceiver value with
+      | false => exact .missing selected excluded
+      | true => exact .excluded selected excluded
     | some method => exact .bound selected
   · exact .malformed (by intro _ h; cases h)
 

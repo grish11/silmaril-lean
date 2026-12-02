@@ -5,6 +5,7 @@ import Silmaril.Languages.Starlark.Lists.Iteration.Thms
 import Silmaril.Languages.Starlark.Binary64.Thms
 import Silmaril.Languages.Starlark.Lists.Thms
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Snapshots
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryMutation
 
 public section
 
@@ -183,7 +184,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | missing h => cases id <;> simp_all [minArity] <;> rfl
   | extra excluded arity =>
     cases id with
-    | dictGet address =>
+    | dictGet address | dictPop address | dictSetDefault address =>
       rename_i first second rest
       cases rest <;> simp_all [invoke, maxArity]
       rfl
@@ -211,6 +212,8 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | listClear ran => simp only [invoke, clearAt, runBind, (clearEdits ..).mp ran]
   | dictClear ran => simp only [invoke, clearDictAt, runBind, (dictClears_iff_clearDict ..).mp ran]
   | dictGet ran | dictGetDefault ran => exact (dictGets_iff_getAt ..).mp ran
+  | dictPop ran | dictPopDefault ran => exact (dictPops_iff_popAt ..).mp ran
+  | dictSetDefault ran | dictSetDefaultValue ran => exact (dictSetDefaults_iff_setDefaultAt ..).mp ran
   | dictSnapshot ran => exact (snapshots_iff_snapshotAt ..).mp ran
   | _ => rfl
 
@@ -250,6 +253,20 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
             refine .extra ?_ ?_
             · intro h; cases h
             · simp [maxArity]
+        | dictPop =>
+          cases rest with
+          | nil => exact .dictPopDefault ((dictPops_iff_popAt ..).mpr rfl)
+          | cons =>
+            refine .extra ?_ ?_
+            · intro h; cases h
+            · simp [maxArity]
+        | dictSetDefault =>
+          cases rest with
+          | nil => exact .dictSetDefaultValue ((dictSetDefaults_iff_setDefaultAt ..).mpr rfl)
+          | cons =>
+            refine .extra ?_ ?_
+            · intro h; cases h
+            · simp [maxArity]
         | _ =>
           refine .extra ?_ ?_
           · intro h; cases h
@@ -276,6 +293,8 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | listExtend => exact .listExtend ((extends_iff_extendAt ..).mpr rfl)
         | listClear | dictClear | dictSnapshot => exact .unaryExtra rfl
         | dictGet => exact .dictGet ((dictGets_iff_getAt ..).mpr rfl)
+        | dictPop => exact .dictPop ((dictPops_iff_popAt ..).mpr rfl)
+        | dictSetDefault => exact .dictSetDefault ((dictSetDefaults_iff_setDefaultAt ..).mpr rfl)
         | abs =>
           cases value with
           | scalar value =>

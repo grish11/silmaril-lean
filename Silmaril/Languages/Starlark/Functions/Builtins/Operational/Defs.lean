@@ -127,6 +127,61 @@ structure SnapshotLayout (kind : DictSnapshot) (base : Address) (rows : List Ent
     some ⟨.list (snapshotListFields kind base rows), false⟩
   pairs : kind = .items → snapshotPairCells heap base rows
 
+/-- Delete only the first matching row, or retain all rows on a miss. -/
+inductive ErasesEntry (code : Key) : List Entry → Option Entry → List Entry → Prop where
+  | empty : ErasesEntry code [] none []
+  | reached {row : Entry} {rest : List Entry} : row.keyCode = code →
+      ErasesEntry code (row :: rest) (some row) rest
+  | kept {row : Entry} {rest survivors : List Entry} {found : Option Entry} : row.keyCode ≠ code →
+      ErasesEntry code rest found survivors → ErasesEntry code (row :: rest) found (row :: survivors)
+
+/-- Pop checks mutability first, validates the key, then returns or removes
+the reached entry. Only a hit changes dictionary storage. -/
+inductive DictPops (state : State) (address : Address) (key : Lists.Value)
+    (fallback : Option Lists.Value) : Outcome Lists.Value → Prop where
+  | dangling : state.heap[address]? = none →
+      DictPops state address key fallback (.error (.danglingAddress address) state)
+  | frozen {contents : Contents} : state.heap[address]? = some ⟨contents, true⟩ →
+      DictPops state address key fallback (.error (.frozen address) state)
+  | active {contents : Contents} : state.heap[address]? = some ⟨contents, false⟩ →
+      address ∈ state.iterators → DictPops state address key fallback (.error (.activeIteration address) state)
+  | wrongKind {contents : Contents} : state.heap[address]? = some ⟨contents, false⟩ →
+      address ∉ state.iterators → (∀ rows, contents ≠ .dict rows) →
+      DictPops state address key fallback (.error (.wrongCellKind address) state)
+  | keyError {rows : List Entry} {error : Error} : state.heap[address]? = some ⟨.dict rows, false⟩ →
+      address ∉ state.iterators → state.keyOf key = .error error →
+      DictPops state address key fallback (.error error state)
+  | hit {rows survivors : List Entry} {entry : Entry} {code : Key} :
+      state.heap[address]? = some ⟨.dict rows, false⟩ → address ∉ state.iterators →
+      state.keyOf key = .ok code → ErasesEntry code rows (some entry) survivors →
+      DictPops state address key fallback (.ok entry.value
+        { state with heap := state.heap.setIfInBounds address ⟨.dict survivors, false⟩ })
+  | miss {rows survivors : List Entry} {code : Key} :
+      state.heap[address]? = some ⟨.dict rows, false⟩ → address ∉ state.iterators →
+      state.keyOf key = .ok code → ErasesEntry code rows none survivors →
+      DictPops state address key fallback (match fallback with
+        | some value => .ok value state
+        | none => .error (.missingKey key) state)
+
+/-- Setdefault looks up the key first. Only a miss checks the guards and
+inserts the exact supplied key and value at the end of the live rows. -/
+inductive DictSetDefaults (state : State) (address : Address) (key fallback : Lists.Value) :
+    Outcome Lists.Value → Prop where
+  | readError {error : Error} : Comparison.DictionaryLookup state.heap address key (.error error) →
+      DictSetDefaults state address key fallback (.error error state)
+  | hit {entry : Entry} : Comparison.DictionaryLookup state.heap address key (.ok (some entry)) →
+      DictSetDefaults state address key fallback (.ok entry.value state)
+  | frozenMiss {rows : List Entry} : Comparison.DictionaryLookup state.heap address key (.ok none) →
+      state.heap[address]? = some ⟨.dict rows, true⟩ →
+      DictSetDefaults state address key fallback (.error (.frozen address) state)
+  | activeMiss {rows : List Entry} : Comparison.DictionaryLookup state.heap address key (.ok none) →
+      state.heap[address]? = some ⟨.dict rows, false⟩ → address ∈ state.iterators →
+      DictSetDefaults state address key fallback (.error (.activeIteration address) state)
+  | inserted {rows : List Entry} {code : Key} : state.heap[address]? = some ⟨.dict rows, false⟩ →
+      address ∉ state.iterators → state.keyOf key = .ok code → Comparison.LooksUp code rows none →
+      DictSetDefaults state address key fallback (.ok fallback
+        { state with heap := state.heap.setIfInBounds address ⟨.dict (rows ++ [⟨key, code, fallback⟩]), false⟩ })
+
 /-- Built-in calls on expanded arguments, with independent arity, type and
 store premises. Collection allocation reuses the shared heap primitives. -/
 inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value → Prop where
@@ -190,6 +245,14 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       DictGets state address key (.scalar .none) out → Invokes state (.dictGet address) ⟨[key], []⟩ out
   | dictGetDefault {address : Address} {key fallback : Lists.Value} {out : Outcome Lists.Value} :
       DictGets state address key fallback out → Invokes state (.dictGet address) ⟨[key, fallback], []⟩ out
+  | dictPop {address : Address} {key : Lists.Value} {out : Outcome Lists.Value} :
+      DictPops state address key none out → Invokes state (.dictPop address) ⟨[key], []⟩ out
+  | dictPopDefault {address : Address} {key fallback : Lists.Value} {out : Outcome Lists.Value} :
+      DictPops state address key (some fallback) out → Invokes state (.dictPop address) ⟨[key, fallback], []⟩ out
+  | dictSetDefault {address : Address} {key : Lists.Value} {out : Outcome Lists.Value} :
+      DictSetDefaults state address key (.scalar .none) out → Invokes state (.dictSetDefault address) ⟨[key], []⟩ out
+  | dictSetDefaultValue {address : Address} {key fallback : Lists.Value} {out : Outcome Lists.Value} :
+      DictSetDefaults state address key fallback out → Invokes state (.dictSetDefault address) ⟨[key, fallback], []⟩ out
   | dictClear {address : Address} {out : Outcome Unit} :
       DictClears state address out →
       Invokes state (.dictClear address) ⟨[], []⟩ (Outcome.resume out fun () => pure (.scalar .none))

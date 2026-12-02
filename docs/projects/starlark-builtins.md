@@ -286,8 +286,7 @@ has separate candidate rules. CPython permits the tested clear during
 iteration when the loop breaks before advancing again.
 [Pinned spec on get][spec-dict-get] · [Pinned spec on clear][spec-dict-clear] · [Pinned Go methods][go-dict-methods] · [Pinned Go lookup][go-dict-lookup]
 
-Dictionary `pop`, `popitem`, `setdefault` and `update` remain outside the
-profile. Discovery, other receiver families,
+Dictionary `popitem` and `update` remain outside the profile. Discovery, other receiver families,
 attribute stores, bound-method identity and bound-method keys remain
 excluded, including method keys reached through tuples.
 [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/DictionaryMethodChecks.lean)
@@ -325,6 +324,49 @@ all three CPython views, while the Starlark snapshots keep two members.
 The snapshot agreement concerns the internal Lean heap. These controls
 compare source-visible behavior.
 [Pinned spec on keys][spec-dict-keys] · [Pinned spec on values][spec-dict-values] · [Pinned spec on items][spec-dict-items] · [Pinned Go ordered rows][go-dict-ordered] · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/DictionarySnapshotChecks.lean)
+
+## Bound dictionary pop and setdefault
+
+Both methods take one or two positional arguments and retain the dictionary
+address of a saved receiver. The callee, key and supplied default run
+before dispatch. After expansion, keyword rejection precedes arity
+checking. The method then uses the live canonical rows reached by those
+expressions.
+
+`pop` checks the receiver's frozen and active-iterator guards before key
+validation, even for a missing key with a supplied default. On a hit it
+removes the first matching cached key code, returns the original value
+reference, and leaves the survivors in order. On a miss it returns the
+supplied default or raises a missing-key error and preserves the reached
+store. `eraseDict` uses the existing guarded edit and `pop` reads the
+return value from the original reached table.
+[Ordered rule and agreement](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean)
+
+`setdefault` validates the key and looks it up before any mutation guard.
+A hit returns the original value and leaves the table untouched. A miss
+checks the guards, appends the new key and default in insertion order,
+and returns that same value reference. An omitted default inserts
+`None`. Both methods share the ordinary freeze edge for a bound receiver.
+[UTF-8 entry point](starlark-frontend.md#bound-dictionary-pop-and-setdefault) · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/DictionaryMutationChecks.lean)
+
+The pinned spec requires `setdefault` to fail on frozen or actively
+iterated dictionaries. Pinned Go serves hits on both, and the checked
+profile follows that read-first order. Go's pop skips hashing on an
+uninitialized empty table. Canonical pop validates the reached key even
+there, in agreement with the spec's unhashable-key rule. After initialization
+and clear, Go also validates the key. The deep-tuple control distinguishes
+canonical code lookup from Go's depth-limited candidate comparison.
+[Pinned spec on pop][spec-dict-pop] · [Pinned spec on setdefault][spec-dict-setdefault] · [Pinned Go methods][go-dict-mutate] · [Pinned Go deletion][go-dict-delete]
+
+CPython permits the tested mutations before an immediate loop break.
+It returns the fallback on the tested iterated pop miss, and raises a
+type error for an unhashable pop key where Lean and Go first report the
+iteration guard. CPython returns the supplied fallback for the unhashable
+key in both tested empty cases, including after clear. Dictionary
+`popitem` and `update`, other receiver
+families including list pop, discovery, attribute stores and bound-method
+identity and keys remain outside the checked slice.
+[Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/DictionaryMutationChecks.lean)
 
 ## Dialect and coverage
 
@@ -412,3 +454,8 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [spec-dict-values]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7values
 [spec-dict-items]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7items
 [go-dict-ordered]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L256-L284
+
+[spec-dict-pop]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7pop
+[spec-dict-setdefault]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7setdefault
+[go-dict-mutate]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1257-L1307
+[go-dict-delete]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L285-L339

@@ -282,7 +282,7 @@ public def dictionaryClearSource := "table={1:2}\ntable.clear()\nout=len(table)"
   | .ok (.ok published _) => published.exports.lookup "out" == some (int 0)
   | _ => false
 
-#guard (parseUtf8 "xs=[]\nxs.pop()".toUTF8).isOk == false &&
+#guard (parseUtf8 "xs=[]\nxs.insert(0,1)".toUTF8).isOk == false &&
   (parseUtf8 "xs=[]\nxs.append=0".toUTF8).isOk == false
 
 end Silmaril.Languages.Starlark.Frontend.Module

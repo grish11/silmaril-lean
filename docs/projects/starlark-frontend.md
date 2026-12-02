@@ -567,6 +567,21 @@ error. Attribute stores, discovery and bound-method identity or keys
 remain outside the slice.
 [Snapshot rules and oracle comparison](starlark-builtins.md#bound-dictionary-snapshots)
 
+### Bound dictionary pop and setdefault
+
+The stock postfix path admits `.pop` and `.setdefault` on dictionaries.
+A saved method keeps the original table while a receiver variable is
+rebound, and reads the entries after the argument expressions have run.
+Both have checked one- and two-argument cases. Pop distinguishes an
+omitted default from an explicit `None`. Setdefault uses `None` when the
+default is omitted.
+
+The independent guard, lookup and ordered edit rules agree with the
+denotation on the full reached state. The loader controls check
+publication through method-only exports. A separate receiver control
+records the exclusion of list pop.
+[Method agreement and divergences](starlark-builtins.md#bound-dictionary-pop-and-setdefault)
+
 ### Calls in return expressions
 
 Module functions use the same suite parser as the standalone scalar frontend.
@@ -1563,6 +1578,7 @@ lake build --wfail +Silmaril.Languages.Starlark.Frontend.Checks \
   +Silmaril.Languages.Starlark.Frontend.Module.BoundMethodChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.DictionaryMethodChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.DictionarySnapshotChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.DictionaryMutationChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.TupleDisplayChecks +Silmaril.Languages.Starlark.Checks
 scripts/starlark/frontend/run.sh

@@ -167,7 +167,7 @@ private theorem keeps_attributeSelect (selector : Attribute) (values : List Valu
   · exact keeps_throw _
   · rw [Attribute.select]
     cases selector.bind value
-    · exact keeps_throw _
+    · cases selector.excludedReceiver value <;> exact keeps_throw _
     · exact keeps_pure _
   · exact keeps_throw _
 

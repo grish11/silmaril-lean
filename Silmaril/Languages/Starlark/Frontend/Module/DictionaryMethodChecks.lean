@@ -14,21 +14,30 @@ open Lists (Address Attribute State)
 public inductive DictMethodFailure where
   | receiver (selector : Attribute)
   | operand
-  | unhashable
+  | unhashable (selector : Attribute)
+  | missingPop (key : Int)
   | arity (selector : Attribute) (supplied : Nat)
   | keyword (selector : Attribute)
-  | iterating
+  | iterating (selector : Attribute)
   deriving DecidableEq
+
+public def dictMutationVerb : Attribute → String
+  | .pop => "delete from"
+  | .setdefault => "insert into"
+  | selector => selector.name
 
 public def DictMethodFailure.goMessage : DictMethodFailure → String
   | .receiver selector => s!"list has no .{selector.name} field or method"
   | .operand => "len: value of type int has no len"
-  | .unhashable => "get: unhashable type: list"
-  | .arity .get 0 => "get: got 0 arguments, want at least 1"
-  | .arity .get n => s!"get: got {n} arguments, want at most 2"
+  | .unhashable selector => s!"{selector.name}: unhashable type: list"
+  | .missingPop _ => "pop: missing key"
+  | .arity selector@(.get) 0 | .arity selector@(.pop) 0 | .arity selector@(.setdefault) 0 =>
+    s!"{selector.name}: got 0 arguments, want at least 1"
+  | .arity selector@(.get) n | .arity selector@(.pop) n | .arity selector@(.setdefault) n =>
+    s!"{selector.name}: got {n} arguments, want at most 2"
   | .arity selector n => s!"{selector.name}: got {n} arguments, want 0"
   | .keyword selector => s!"{selector.name}: unexpected keyword arguments"
-  | .iterating => "cannot clear hash table during iteration"
+  | .iterating selector => s!"cannot {dictMutationVerb selector} hash table during iteration"
 
 public structure DictMethodControl where
   name : String
@@ -68,9 +77,9 @@ public def dictionaryMethodControls : List DictMethodControl := [
     "saved=alias.get\ndef run():\n  for key in target:\n    return saved(note(1,key))\n  return 0\nout=run()",
     .ok 8, rows, 1⟩,
   ⟨"dict-get-key-rejection-after-default", setup ++
-    "out=note(1,alias).get(note(2,[]),note(3,40))", .error .unhashable, rows, 123⟩,
+    "out=note(1,alias).get(note(2,[]),note(3,40))", .error (.unhashable .get), rows, 123⟩,
   ⟨"dict-get-unhashable-tuple-in-empty-table", setup ++
-    "empty={}\nout=empty.get((note(1,[]),),42)", .error .unhashable, rows, 1⟩,
+    "empty={}\nout=empty.get((note(1,[]),),42)", .error (.unhashable .get), rows, 1⟩,
   ⟨"dict-get-operand-error-before-validation", setup ++
     "out=note(1,alias).get(len(note(2,9)),note(3,40))", .error .operand, rows, 12⟩,
   ⟨"dict-get-receiver-error-before-arguments", setup ++
@@ -87,7 +96,7 @@ public def dictionaryMethodControls : List DictMethodControl := [
     "observed=run()\nalias[12]=41\nout=observed*100+target[12]", .ok 241, [(12,41)], 1⟩,
   ⟨"dict-clear-reached-active-iterator", setup ++
     "def run():\n  for key in target:\n    note(1,alias).clear()\n    break\n  return len(target)\nout=run()",
-    .error .iterating, rows, 1⟩,
+    .error (.iterating .clear), rows, 1⟩,
   ⟨"dict-clear-arity-before-iterator-guard", setup ++
     "def run():\n  for key in target:\n    note(1,alias).clear(note(2,9))\n    break\n  return 0\nout=run()",
     .error (.arity .clear 1), rows, 12⟩]
@@ -101,13 +110,16 @@ private def failureMatches (address : Address) (expected : DictMethodFailure) (a
   match expected, actual with
   | .receiver selector, .missingAttribute (.list _) name => selector.name == name
   | .operand, .builtinType .len (.scalar (.int 9))
-  | .unhashable, .unhashableKey (.list _)
-  | .unhashable, .unhashableKey (.tuple _) => true
+  | .unhashable _, .unhashableKey (.list _)
+  | .unhashable _, .unhashableKey (.tuple _) => true
+  | .missingPop key, .missingKey (.scalar (.int actual)) => key == actual
   | .arity selector count, .builtinArity method minimum maximum supplied =>
-    let (lo, hi) : Nat × Nat := if selector = .get then (1,2) else (0,0)
+    let (lo, hi) : Nat × Nat := match selector with
+      | .get | .pop | .setdefault => (1,2)
+      | _ => (0,0)
     some method == selector.bind (.dict address) && minimum == lo && maximum == hi && supplied == count
   | .keyword selector, .builtinKeyword method "x" => some method == selector.bind (.dict address)
-  | .iterating, .activeIteration bound => bound == address
+  | .iterating _, .activeIteration bound => bound == address
   | _, _ => false
 
 private def runControl (control : DictMethodControl) : Bool := Id.run do
@@ -146,8 +158,8 @@ public def dictionaryDeepGetSource : String :=
 
 public inductive FrozenDictExpected where
   | published (value : Int)
-  | frozen
-  | arity
+  | frozen (operation : Attribute)
+  | rejected (failure : DictMethodFailure)
   deriving DecidableEq
 
 public structure FrozenDictControl where
@@ -160,9 +172,10 @@ public structure FrozenDictControl where
 public def dictionaryMethodProducerLabel := "dictionary_methods"
 
 public def FrozenDictControl.producer (control : FrozenDictControl) : String :=
-  if control.selector = .get then
-    "def make():\n  table={7:37}\n  table[2]=table\n  return table.get\nsaved=make()"
-  else "def make():\n  return {}.clear\nsaved=make()"
+  match control.selector with
+  | .get => "def make():\n  table={7:37}\n  table[2]=table\n  return table.get\nsaved=make()"
+  | .pop | .setdefault => "def make():\n  return {7:37}." ++ control.selector.name ++ "\nsaved=make()"
+  | _ => "def make():\n  return {}.clear\nsaved=make()"
 
 private def frozenSetup :=
   "load('dictionary_methods','saved')\nevents=[0]\ndef note(mark,value):\n  events[0]=mark\n  return value\n"
@@ -170,9 +183,9 @@ private def frozenSetup :=
 public def frozenDictControls : List FrozenDictControl := [
   ⟨"dict-get-frozen-hit-and-miss", .get, "load('dictionary_methods','saved')\nout=saved(7,99)+saved(8,4)",
     .published 41, false⟩,
-  ⟨"dict-get-export-freezes-receiver", .get, frozenSetup ++ "out=saved(note(1,2)).clear()", .frozen, false⟩,
-  ⟨"dict-clear-export-freezes-even-empty-receiver", .clear, frozenSetup ++ "out=note(1,saved)()", .frozen, false⟩,
-  ⟨"dict-clear-arity-before-frozen-guard", .clear, frozenSetup ++ "out=saved(note(1,[9]))", .arity, true⟩]
+  ⟨"dict-get-export-freezes-receiver", .get, frozenSetup ++ "out=saved(note(1,2)).clear()", .frozen .clear, false⟩,
+  ⟨"dict-clear-export-freezes-even-empty-receiver", .clear, frozenSetup ++ "out=note(1,saved)()", .frozen .clear, false⟩,
+  ⟨"dict-clear-arity-before-frozen-guard", .clear, frozenSetup ++ "out=saved(note(1,[9]))", .rejected (.arity .clear 1), true⟩]
 
 private def frozenReached (control : FrozenDictControl) : Bool := Id.run do
   let entries : Array Loader.TextEntry :=
@@ -184,9 +197,11 @@ private def frozenReached (control : FrozenDictControl) : Bool := Id.run do
   let some (.builtin saved) := producer.exports.lookup "saved" | return false
   let some address := (Lists.Value.builtin saved).address? | return false
   let rows :=
-    if control.selector = .get then
-      [Lists.Entry.mk (int 7) [.scalar (.int 7)] (int 37), ⟨int 2, [.scalar (.int 2)], .dict address⟩]
-    else []
+    let first := Lists.Entry.mk (int 7) [.scalar (.int 7)] (int 37)
+    match control.selector with
+    | .get => [first, ⟨int 2, [.scalar (.int 2)], .dict address⟩]
+    | .pop | .setdefault => [first]
+    | _ => []
   let observes (published : Bool) :=
     (published || final.runtime.heap.toList.contains ⟨.list [int 1], false⟩) &&
       final.cache.map Prod.fst == (if published then [1,0] else [0])
@@ -197,10 +212,10 @@ private def frozenReached (control : FrozenDictControl) : Bool := Id.run do
     match control.expected, result with
     | .published value, .ok moduleResult _ =>
       observes true && moduleResult.exports.lookup "out" == some (int value)
-    | .frozen, .error (.initialization 1 (.runtime (.frozen actual))) _ =>
+    | .frozen _, .error (.initialization 1 (.runtime (.frozen actual))) _ =>
       observes false && actual == address
-    | .arity, .error (.initialization 1 (.runtime error)) _ =>
-      observes false && failureMatches address (.arity .clear 1) error
+    | .rejected reason, .error (.initialization 1 (.runtime error)) _ =>
+      observes false && failureMatches address reason error
     | _, _ => false
 
 #guard frozenDictControls.all frozenReached

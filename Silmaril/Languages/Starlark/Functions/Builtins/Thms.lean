@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.Operational.Defs
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Eval
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryMutation
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Snapshots
 
 public section
@@ -58,6 +59,24 @@ theorem SnapshotLayout.after_edit {kind : DictSnapshot} {base : Address} {rows :
     (ran : editCell receiver edit state = .ok () final) :
     SnapshotLayout kind base rows final.heap :=
   Proofs.Languages.Starlark.Functions.Builtins.snapshotLayout_after_edit layout older ran
+
+/-- The ordered deletion judgment matches canonical lookup and the
+survivors left by removing the first matching row. -/
+theorem erasesEntry_iff (code : Key) (rows : List Entry) (found : Option Entry) (survivors : List Entry) :
+    ErasesEntry code rows found survivors ↔
+      findEntry code rows = found ∧ eraseEntry code rows = survivors :=
+  Proofs.Languages.Starlark.Functions.Builtins.erasesEntry_iff code rows found survivors
+
+/-- Pop agrees through guard checks, key validation, ordered removal and default selection. -/
+theorem dictPops_iff_popAt (state : State) (address : Address) (key : Lists.Value)
+    (fallback : Option Lists.Value) (out : Outcome Lists.Value) :
+    DictPops state address key fallback out ↔ popAt address key fallback state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.dictPops_iff_popAt state address key fallback out
+
+/-- Setdefault's read, guards on a miss and retained key order agree exactly with denotation. -/
+theorem dictSetDefaults_iff_setDefaultAt (state : State) (address : Address) (key fallback : Lists.Value)
+    (out : Outcome Lists.Value) : DictSetDefaults state address key fallback out ↔ setDefaultAt address key fallback state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.dictSetDefaults_iff_setDefaultAt state address key fallback out
 
 /-- The built-in rules account for the exact value or error and final store. -/
 theorem invokes_iff_invoke (state : State) (id : Builtin) (args : Actual) (out : Outcome Lists.Value) :

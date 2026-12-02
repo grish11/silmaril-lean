@@ -149,7 +149,7 @@ private theorem selectAction (selector : Attribute) (values : List Value) :
   · exact actionThrow _
   · rw [Attribute.select]
     cases selector.bind value
-    · exact actionThrow _
+    · cases selector.excludedReceiver value <;> exact actionThrow _
     · exact actionPure _
   · exact actionThrow _
 
@@ -196,6 +196,37 @@ theorem editAction (address : Address) (edit : Contents → Except Error Content
       · split
         · exact ⟨rfl, rfl⟩
         · split <;> exact ⟨rfl, rfl⟩
+
+private theorem keyedEditAction (address : Address) (key : Value)
+    (update : Key → List Entry → List Entry) :
+    FrameAction (fun state => editCell address (fun
+      | .dict rows => do
+        let code ← state.keyOf key
+        return .dict (update code rows)
+      | _ => .error (.wrongCellKind address)) state) := by
+  let edit (state : State) : Contents → Except Error Contents
+    | .dict rows => do
+      let code ← state.keyOf key
+      return .dict (update code rows)
+    | _ => .error (.wrongCellKind address)
+  change FrameAction (fun state => editCell address (edit state) state)
+  constructor
+  · intro state bindings
+    have same : edit (rebind state bindings) = edit state := by
+      funext contents
+      cases contents <;> simp [edit, key_rebind]
+    change editCell address (edit (rebind state bindings)) (rebind state bindings) =
+      mapFrame (rebind · bindings) (editCell address (edit state) state)
+    rw [same]
+    exact (editAction address (edit state)).1 state bindings
+  · intro state
+    exact (editAction address (edit state)).2 state
+
+theorem eraseDictAction (address : Address) (key : Value) : FrameAction (eraseDict address key) :=
+  keyedEditAction address key eraseEntry
+
+theorem writeDictAction (address : Address) (key value : Value) : FrameAction (writeDict address key value) :=
+  keyedEditAction address key fun code => putEntry ⟨key, code, value⟩
 
 theorem editListAction (address : Address) (edit : List Value → Except Error (List Value)) :
     FrameAction (editList address edit) :=

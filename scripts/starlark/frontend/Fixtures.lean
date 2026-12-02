@@ -39,6 +39,8 @@ import Silmaril.Languages.Starlark.Frontend.Module.DictionaryMethodChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.DictionaryMethodChecks
 import Silmaril.Languages.Starlark.Frontend.Module.DictionarySnapshotChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.DictionarySnapshotChecks
+import Silmaril.Languages.Starlark.Frontend.Module.DictionaryMutationChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.DictionaryMutationChecks
 import Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks
 import Silmaril.Languages.Starlark.Frontend.Module.TupleDisplayChecks
@@ -69,7 +71,8 @@ open Silmaril.Languages.Starlark.Frontend.Module
     MethodControl appendControls extendClearControls FrozenMethodControl frozenExtendClearControls dictionaryClearSource
     appendProducerLabel appendProducer appendFrozenConsumer appendIdentitySource appendKeySource
     DictMethodControl FrozenDictControl dictionaryMethodControls frozenDictControls
-    dictionaryMethodProducerLabel dictionaryDeepGetSource
+    dictionaryMethodProducerLabel dictionaryDeepGetSource dictMutationVerb
+    dictMutationControls frozenDictMutationControls emptyPopSource deepPopSource excludedListPopSource
     snapshotControls snapshotViewSource snapshotProducerLabel snapshotProducer snapshotFrozenSource
     snapshotSelfProducer snapshotSelfSource
     patternAssignmentControls patternAssignmentSyntax globalPatternControls globalPatternSyntax
@@ -384,8 +387,9 @@ private def dictMethodFixture (control : DictMethodControl) : Json :=
 private def frozenDictFixture (control : FrozenDictControl) : Json :=
   let (phase, want, observations) := match control.expected with
     | .published value => ("publication", toString value, [])
-    | .frozen => ("runtime", "cannot clear frozen hash table", [("events", toJson "[1]")])
-    | .arity => ("runtime", "clear: got 1 arguments, want 0", [("events", toJson "[1]")])
+    | .frozen selector =>
+      ("runtime", s!"cannot {dictMutationVerb selector} frozen hash table", [("events", toJson "[1]")])
+    | .rejected failure => ("runtime", failure.goMessage, [("events", toJson "[1]")])
   let label := dictionaryMethodProducerLabel
   let loader := loaderObservation phase want "" "" [(label, control.producer)] [label]
     ([("published", toJson [label])] ++ observations)
@@ -532,8 +536,15 @@ public def main (args : List String) : IO Unit := do
   let snapshots := snapshotControls.toArray.map dictMethodFixture ++
     (#[.keys, .values, .items] : Array DictSnapshot).map frozenSnapshotFixture ++ #[
       frozenSnapshotSelfFixture, methodGoOnly "dict-snapshot-versus-python-views" snapshotViewSource 222]
+  let mutations := dictMutationControls.toArray.map dictMethodFixture ++
+    frozenDictMutationControls.toArray.map frozenDictFixture ++ #[
+      methodGoOnly "go-dict-pop-uninitialized-skips-hash" emptyPopSource 42,
+      methodGoOnly "go-list-pop-receiver-outside-profile" excludedListPopSource 7,
+      Json.mkObj [("name", toJson "go-dict-pop-deep-candidate"), ("source", toJson deepPopSource),
+        ("accepts", toJson true), ("module", Json.mkObj [("phase", toJson "runtime"),
+          ("want", toJson "comparison exceeded maximum recursion depth")])]]
   IO.FS.writeFile output
-    (Json.arr (entries ++ modules ++ loaders ++ moduleSyntax ++ methods ++ dictionaries ++ snapshots ++
+    (Json.arr (entries ++ modules ++ loaders ++ moduleSyntax ++ methods ++ dictionaries ++ snapshots ++ mutations ++
       (headerControls ++ collectorHeaderControls ++ defaultCallHeaderControls ++ kwargsHeaderControls).toArray.map headerFixture ++
       #[branchSpans, listSpans, tupleSpans, headerSpans, requiredOnlySpans, collectorSpans, defaultSpans,
         kwargsSpans, requiredOnly])).compress
