@@ -270,7 +270,7 @@ private theorem restore_stack (stack : List Address) (out : Outcome Flow) :
 
 private theorem keeps_acquire (value : Value) : Preserves (acquireIterator value) := by
   cases value with
-  | range => exact keeps_pure _
+  | range | stringElems => exact keeps_pure _
   | _ => exact keeps_map _ (keeps_source _)
 
 theorem iterators_denoteForIn (target : LoopTarget) (body : Meaning Flow) (operand : Outcome Value) :

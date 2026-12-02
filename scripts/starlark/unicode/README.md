@@ -117,3 +117,19 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
   go run "$starlark_repo/scripts/starlark/unicode/elems-oracle.go" "$starlark_unicode_check/elems.star"
 )
 ```
+
+
+The consumer controls execute the exact UTF-8 sources checked by Lean.
+The Go oracle uses `Program.Init` so it can check the reached globals on
+error and verify that a list guard was released after a nested unpack
+failure. The join control records the difference for raw fragments.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.StringElemsCursorChecks
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/ElemsCursorFixtures.lean "$starlark_unicode_check"
+(
+  cd "$starlark_unicode_check/oracle"
+  go run "$starlark_repo/scripts/starlark/unicode/elems-cursor-oracle.go" "$starlark_unicode_check"
+)
+```

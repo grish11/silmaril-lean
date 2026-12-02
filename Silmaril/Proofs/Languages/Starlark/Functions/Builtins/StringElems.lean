@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringElems.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Comparison.Defs
+import Silmaril.Languages.Starlark.Lists.Iteration.Thms
 
 public section
 
@@ -9,6 +10,7 @@ namespace Silmaril.Proofs.Languages.Starlark.Functions.Builtins
 
 open Silmaril.Languages.Starlark.Functions.Builtins
 open Silmaril.Languages.Starlark.Lists
+open Silmaril.Languages.Starlark.Lists.Iteration
 
 theorem stringBytes_exact (text : String) : stringBytes text = text.toUTF8 := rfl
 
@@ -62,6 +64,24 @@ theorem stringElements_iff (bytes : List UInt8) (values : List Value) :
     induction bytes with
     | nil => exact .empty
     | cons byte _ ih => exact .next ((element_iff byte _).mpr rfl) ih
+
+private theorem stringElemsCursor_yields (bytes : Array UInt8) (offset : Nat) :
+    CursorCollects (.stringElems bytes offset)
+      ((bytes.toList.drop offset).map fun byte => Value.ofStringBytes #[byte]) := by
+  by_cases inBounds : offset < bytes.size
+  · have inList : offset < bytes.toList.length := by simpa using inBounds
+    rw [List.drop_eq_getElem_cons inList, List.map_cons, Array.getElem_toList]
+    exact .next (by simp [Cursor.advance, inBounds]) (stringElemsCursor_yields bytes (offset + 1))
+  · have exhausted : bytes.toList.length ≤ offset := by simpa using Nat.le_of_not_lt inBounds
+    rw [List.drop_of_length_le exhausted, List.map_nil]
+    exact .done (by simp [Cursor.advance, inBounds])
+termination_by bytes.size - offset
+decreasing_by omega
+
+theorem stringElemsSuffix_iff (bytes : Array UInt8) (offset : Nat) (values : List Value) :
+    StringElements (bytes.toList.drop offset) values ↔
+      (Cursor.stringElems bytes offset).collect = values := by
+  rw [stringElements_iff, (cursorCollects_iff_collect _ _).mp (stringElemsCursor_yields bytes offset)]
 
 theorem stringElements_observe {bytes : List UInt8} {values : List Value}
     (elements : StringElements bytes values) :

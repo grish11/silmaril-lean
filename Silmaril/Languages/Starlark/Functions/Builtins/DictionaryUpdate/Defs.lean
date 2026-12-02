@@ -26,11 +26,13 @@ def updateKeywords (address : Address) (keywords : List (String × Lists.Value))
   | some name => throw (.multipleArgumentValues name)
   | none => return .scalar .none
 
-/-- Read the two fields without materializing an oversized range. -/
-def updatePairFields : Cursor → Option (Lists.Value × Lists.Value)
-  | .items [key, value] => some (key, value)
-  | .range current step 2 => some (.scalar (.int current), .scalar (.int (current + step)))
-  | _ => none
+/-- Check length before reading the two fields from any admitted cursor. -/
+def updatePairFields (cursor : Cursor) : Option (Lists.Value × Lists.Value) := do
+  if cursor.remaining != 2 then none
+  else
+    let (key, rest) ← cursor.advance
+    let (value, _) ← rest.advance
+    return (key, value)
 
 def readUpdatePair (index : Nat) (pair : Lists.Value) : Meaning (Option Address × (Lists.Value × Lists.Value)) :=
   fun state =>

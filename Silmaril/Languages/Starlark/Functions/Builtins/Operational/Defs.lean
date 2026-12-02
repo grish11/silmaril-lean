@@ -28,7 +28,7 @@ open Lists
 open Lists.Iteration (Cursor CursorCollects ExtendsFields acquireIterator isIterable truth)
 
 @[expose] def IsCollection : Lists.Value → Prop
-  | .list _ | .tuple _ | .dict _ | .range _ => True
+  | .list _ | .tuple _ | .dict _ | .range _ | .stringElems _ => True
   | _ => False
 
 /-- Obtain the ordered items of a collection. Dictionaries yield keys;
@@ -44,7 +44,7 @@ inductive Items (id : Builtin) (state : State) :
   | stringElems {bytes : Array UInt8} {values : List Lists.Value} :
       StringElements bytes.toList values → Items id state (.stringElems bytes) (.ok values state)
   | invalid {value : Lists.Value} : ¬ IsCollection value →
-      (∀ bytes, value ≠ .stringElems bytes) → Items id state value (.error (.builtinType id value) state)
+      Items id state value (.error (.builtinType id value) state)
 
 /-- The reached truth tests of one cursor, ending at exhaustion, a decisive item, or an error. -/
 inductive TruthScans (stop : Bool) : Cursor → State → Outcome Lists.Value → Prop where

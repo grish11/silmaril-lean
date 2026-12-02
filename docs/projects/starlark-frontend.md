@@ -688,9 +688,10 @@ Direct and saved case conversion methods use the checked UTF-8 caller and return
 Direct and saved `.elems` calls yield an immutable byte-indexed view.
 Checked `list(view)`, `tuple(view)` and indexing preserve each one-byte
 string, including invalid standalone UTF-8 bytes from a multibyte receiver.
-The UTF-8 literal grammar is unchanged. Generic iteration and additional
-byte-aware string operators remain open.
-[Runtime rules and limits](starlark-builtins.md#bound-string-elems) · [Shared UTF-8 source](../../Silmaril/Languages/Starlark/Frontend/Module/StringElemsChecks.lean)
+Function loops, comprehensions, unpacking and positional spreading read
+the same byte cursor. Each acquisition starts at the first byte.
+Additional byte-aware operators and raw-fragment joining remain open.
+[Runtime rules and limits](starlark-builtins.md#bound-string-elems) · [Shared UTF-8 source](../../Silmaril/Languages/Starlark/Frontend/Module/StringElemsCursorChecks.lean)
 
 ### Bound dictionary get and clear
 

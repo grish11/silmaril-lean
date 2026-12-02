@@ -86,6 +86,8 @@ private def failsWith (code : String) (rejects : Error → Bool) : Bool := Id.ru
 
 #guard failsWith "out=note('é')[0]" (· == .invalidIndexUTF8)
 
-#guard failsWith "out=list(*note('é'.elems()))" (· == .invalidStar)
+#guard failsWith "out=list(*note('é'.elems()))" fun
+  | .builtinArity .list 0 1 2 => true
+  | _ => false
 
 end Silmaril.Languages.Starlark.Frontend.Module

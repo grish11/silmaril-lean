@@ -35,7 +35,7 @@ declaration-stack entry.
 | `tuple` | Zero or one | Returns an immutable tuple over the same iterable domain. The internal tuple cell carries its structural key when hashable. |
 | `range` | One to three | Checks integer parameters in order, rejects a zero step, and returns an immutable range without allocating a heap cell. |
 | `abs` | Exactly one | Returns exact integer magnitude or clears the sign of a binary64 input. Booleans and other nonnumeric arguments give a type error. |
-| `any` | Exactly one | Returns `True` at the first truthy item of a list, tuple, dictionary or range. Exhaustion gives `False`. |
+| `any` | Exactly one | Returns `True` at the first truthy item of a list, tuple, dictionary, range or string element view. Exhaustion gives `False`. |
 | `all` | Exactly one | Returns `False` at the first falsy item of the same iterable types. Exhaustion gives `True`. |
 
 Dictionary iteration yields keys in insertion order. Both constructors make
@@ -71,7 +71,8 @@ a short range with exact endpoints outside Go's host integer width.
 `abs` uses arbitrary-precision integer magnitude. `any` and `all` acquire
 the existing snapshot or range cursor after argument expansion, keyword and
 arity checks. They truth-test one yielded value at a time, using dictionary
-keys in insertion order. A decisive item ends the scan without advancing
+keys in insertion order. String element views yield one truthy string per
+byte, including invalid standalone UTF-8 bytes. A decisive item ends the scan without advancing
 again. The quantifiers read ranges lazily, with work proportional to the
 number of cursor steps reached. String values can be truth-tested as items.
 Plain strings are invalid iterator operands in the spec, Go and this profile.
@@ -93,7 +94,7 @@ Go's positional unpacker rejects expanded keywords before arity and type.
 The spec describes the results in terms of collection elements, while Go
 accepts any value implementing `Iterable`, including element views and host
 types. The checked quantifiers use the shared iterator domain, which excludes
-sets, bytes, string element views and host values. Ranges use exact integers and
+sets, bytes and host values. Ranges use exact integers and
 counts in Lean, and Go's range constructor uses host-width integers.
 The fixtures compare range results within that shared domain and exercise
 a larger lazy range only in Lean.
@@ -226,13 +227,13 @@ equal. Separate oracle controls record those observations.
 ## Bound list extend and clear
 
 `extend` takes one positional argument. The admitted iterable carriers are
-lists, tuples, dictionaries in key insertion order, and ranges in cursor
-order. Plain strings are rejected, as in the pinned Starlark profile.
+lists, tuples, dictionaries in key insertion order, ranges and string
+element views. Plain strings are rejected, as in the pinned Starlark profile.
 `clear` takes zero arguments. Both return `None`, update the original
 receiver and use its live guard. No new materialization bound is introduced.
 Extension and list `+=` share the existing finite cursor collection path,
-which materializes the snapshot in memory. Host and user-defined iterators,
-sets and string element views are outside the extension iterable domain.
+which materializes the snapshot in memory. Host and user-defined iterators
+and sets are outside the extension iterable domain.
 [Pinned list extend][spec-list-extend] · [Pinned list clear][spec-list-clear] · [Pinned Go implementation][go-list-edit]
 
 The reached argument effects precede keyword and arity validation. For
@@ -708,11 +709,12 @@ then acquires the checked iterator from the reached state. This order
 retains edits and any earlier failures from argument preparation.
 
 The admitted iterables are lists and tuples in field order, dictionaries
-in insertion order of their keys, and ranges in yield order. An empty
+in insertion order of their keys, ranges, and string element views.
+An empty
 range returns the empty string. A nonempty range reaches an integer as
 its first invalid element. A plain string is noniterable in Starlark.
-The checked cursor reports the first non-string yield without reaching
-another element. Empty strings count as elements and contribute an
+The checked cursor reports the first yield outside the valid UTF-8 string
+representation without reaching another element. Empty strings count as elements and contribute an
 ordinary separator between each pair of adjacent elements.
 
 After validation, the executable counts string and separator UTF-8 bytes
@@ -728,9 +730,10 @@ The written spec and pinned Go require an iterable of strings. Go calls
 causes an error. The oracle checks subsequent host mutation after a failed
 call, and the checked controls also cover a previously active guard.
 Go and CPython accept the 65,537-byte fixture. CPython iterates plain text
-and permits the tested list mutation during an outer iteration. Go
-element views such as the spec's `str.elems()` example, sets, arbitrary
-host iterables, and raw invalid UTF-8 remain outside the checked join profile.
+and permits the tested list mutation during an outer iteration.
+The checked join admits ASCII element views. It rejects a reached raw
+fragment, where Go accepts it and can reassemble the original text.
+Sets and host iterables remain outside the checked join profile.
 [Pinned join spec][spec-string-join] · [Pinned Go join][go-string-join] · [Pinned Go positional and iterable checks][go-positional-unpack]
 
 ## Bound string isspace
@@ -881,13 +884,40 @@ state left by call preparation. The same UTF-8 source exercises direct
 and saved methods, both constructors, valid ASCII elements, and raw bytes.
 [Checked calls](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [Shared source and Lean controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringElemsChecks.lean) · [Go oracle](../../scripts/starlark/unicode/elems-oracle.go)
 
-Generic cursor acquisition for the view is the next consumer. Loops,
-comprehensions, unpacking, positional spreads from the view, `join`,
-and iterable mutation and quantification methods still reject it. Further
-raw-string operations need byte-aware rules, including concatenation,
-slicing, membership, UTF-8-sensitive methods and keyword-name conversion
-in mapping spreads. The standalone Go dictionary bridge retains its UTF-8
-key family. Starlark `bytes` and other Go string views are separate families.
+### Shared element-view cursor
+
+Acquiring an element view starts a fresh cursor at byte offset zero, with
+no heap guard or eager materialization. Each advance uses the same
+one-byte string constructor as indexing. `stringElemsSuffix_iff` proves
+the independent yield rules for every offset. `stringElemsForIn_iff`
+composes the cursor and the body's rules on exact outcomes after restoring
+the incoming iterator stack, including on break, return, binding failure
+and body failure. The standard source and module agreement covers the
+checked loops and comprehensions.
+[Cursor proof](../../Silmaril/Languages/Starlark/Functions/Builtins/StringElems/Thms.lean) · [Loop agreement](../../Silmaril/Languages/Starlark/Lists/Iteration/Thms.lean) · [UTF-8 module agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean)
+
+Unpacking checks the remaining byte count before writing the target node.
+Pinned Go reads up to the requested count plus one and calls `Done` before
+writing that node. On this immutable view, both report matching counts
+and retain earlier sibling writes on a nested mismatch. Positional
+spreading appends yields in byte order after explicit positional values.
+Both evaluators run all reached operand expressions, validate the mapping
+spread first, and bind arity after successful expansion.
+[Pinned Go unpack](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L508-L532) · [Pinned Go spreads](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L325-L375)
+
+The same cursor serves `list`, `tuple`, `any`, `all`, `list.extend`,
+in-place list `+=` and dictionary update. Update accepts a view of length
+two as a pair. Used as the outer iterator, a nonempty view yields a
+plain string first, which fails the pair iterator check. Plain strings
+in either storage representation remain noniterable.
+[Same-source success and fault controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringElemsCursorChecks.lean) · [Pinned Go observations](../../scripts/starlark/unicode/elems-cursor-oracle.go)
+
+Raw fragment joining and further byte-aware string operations remain open,
+including concatenation, slicing, membership, text methods and raw
+keyword names. The standalone Go dictionary bridge retains its UTF-8 key
+family. Other iterable consumers such as `enumerate`, `zip`, `sorted`
+and `reversed` still need their checked builtin implementations.
+Starlark `bytes` and Go's other string views remain separate families.
 
 ## Bound dictionary get and clear
 
@@ -1035,10 +1065,11 @@ arguments fail before any update write. The saved callable keeps the original
 receiver address and observes the reached heap, including operand effects.
 
 A dictionary input contributes a snapshot of its ordered key/value rows.
-Other inputs must have an existing checked iterator. Lists, tuples and
-ranges can be the positional iterable. Each yielded pair must be a list,
-tuple, dictionary or range of length two. A dictionary used as a pair yields
-its keys. A range only materializes the two fields of an admitted pair.
+Other inputs must have an existing checked iterator. Lists, tuples, ranges
+and string element views can be the positional iterable. Each yielded pair
+must be an admitted iterable of length two. A dictionary used as a pair
+yields its keys. After validating the length, the cursor reads just the two
+fields.
 The outer and successful pair iterators stay active through later reached
 writes, including keywords, then restore the original stack on either exit.
 A dictionary used as the positional mapping acquires no iterator guard.
