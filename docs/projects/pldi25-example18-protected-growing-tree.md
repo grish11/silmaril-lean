@@ -250,3 +250,50 @@ obligations. The earlier fairness anchors apply to the same growing
 scheduler and its start-of-round active sets.
 
 [Helper theorem header](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Readers/Loop/Scoped/Protected/CPS/Growing/Graph/Thms.lean)
+
+## Selecting an arm from a loaded scalar
+
+The pinned Coq `CasePS` rule takes a singleton integer value, checks
+that it is nonnegative, and selects the case list at its natural-number
+index. The rule leaves memory unchanged and spawns no threads.
+`CaseEctx` evaluates the scrutinee before the arm is chosen. The Lean
+`OpenCall.PureHead.casePS` rule and scheduled evaluator use those same
+conditions in the existing runtime. `Scheduled.case_ready` inverts
+an actual scheduled step on a loaded scrutinee, yielding the integer,
+sign condition, and successful lookup.
+
+`Graph.Body.loadCase` admits two certified arms and a public copy site.
+`Graph.prim` reads the current pair of public heaps and records the
+related scalars in the residual case expressions. A later peer write
+can update the heap while the residual expressions keep the copied
+values. At the selection, physical source `Finite.Safe` gives a source
+step through the existing singleton projection. Inversion of the
+enclosing lets exposes the source case. Its successful lookup is the
+evidence that the source scalar is 0 or 1. `Graph.GuardAgreement`
+transports that arm to the target scalar, and the stored certificate
+relates the selected bodies. Scalar equality is one instance of guard
+agreement. The two-arm index requirement follows from source
+reducibility at selection time.
+
+The load and the case each match one physical source selection and
+preserve the active world and peer frames. Source replay checks the
+scrutinee and both arms, transports that syntax through substitution,
+and retains the selected arm using the actual lookup. The replay proof
+then supplies the same physical safety projection and scheduler
+interface used by `Graph.literal_adequacy`.
+
+The regression `literal_loaded_branch_schedules` starts at the same
+aliased `InitCall` under both schedules, with the guard byte initially
+0. One peer forks and the cyclic peer writes 0 then 1. One schedule
+loads 0 between those writes and selects the exit arm after the byte
+has become 1. The other loads 1 and selects a recursive invocation.
+The recursive schedule repeats the peer cycle before each load, giving
+a physical infinite fair run. Both finite schedules have matched
+source executions under source safety. The fair source run keeps the
+caller live and selects it in every later round.
+
+The frozen anchors are `tree_borrows/expr_semantics.v:107–108,131–132`
+for `CaseEctx`, `464–467` for `CasePS`, and `489–491` for
+`CopyBS`. The open-call closure and scheduler fairness use the pinned
+anchors above. The certified branch grammar uses a singleton scalar
+load and two arms indexed by 0 and 1.

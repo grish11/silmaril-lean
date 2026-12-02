@@ -12,6 +12,16 @@ open Callee.Read (BodyUsing nestedBind)
 /-- The finite list of ordinary call names admitted by the certificate. -/
 abbrev Helpers := List String
 
+/-- Boolean arm indices in the frozen two-arm case syntax. -/
+inductive Guard : Sparse.Scalar → Bool → Prop where
+  | zero : Guard (.integer 0) false
+  | one : Guard (.integer 1) true
+
+/-- Safety will justify the source index. This certificate transports the
+source's arm to the related target scalar. -/
+abbrev GuardAgreement (rel : ScalarRel) : Prop :=
+  ∀ {target source choice}, rel target source → Guard source choice → Guard target choice
+
 /-- Finite related syntax at the current evaluation point. The invocation
 rule checks a concrete table name and paired scalar arguments. Expanding
 that call consumes a physical selection on each side. -/
@@ -24,6 +34,13 @@ inductive Body (helpers : Helpers) (reads writes : Sparse.Place → Prop) (rel :
       Body helpers reads writes rel (nestedBind t) (nestedBind s)
   | sequence {t s kT kS} : Body helpers reads writes rel t s → Body helpers reads writes rel kT kS →
       Body helpers reads writes rel (seq t kT) (seq s kS)
+
+  | loadCase {p t0 t1 s0 s1} : reads p → GuardAgreement rel →
+      Body helpers reads writes rel t0 s0 → Body helpers reads writes rel t1 s1 →
+      Body helpers reads writes rel (.caseE (.copy (.place p)) [t0, t1]) (.caseE (.copy (.place p)) [s0, s1])
+  | loadedCase {v w t0 t1 s0 s1} : rel v w → GuardAgreement rel →
+      Body helpers reads writes rel t0 s0 → Body helpers reads writes rel t1 s1 →
+      Body helpers reads writes rel (.caseE (.val [v]) [t0, t1]) (.caseE (.val [w]) [s0, s1])
 
 /-- Each body has a finite syntax certificate. Calls inside a body are
 leaves of that certificate, so installed helpers may call each other. -/

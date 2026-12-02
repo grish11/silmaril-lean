@@ -40,6 +40,7 @@ private theorem head_transport {program other : Program} {a b : Source.Expr}
           cases rule with
           | letPS value => exact .letPS value
           | callPS found => exact .callPS (lookup _ _ _ rfl found)
+          | casePS index found => exact .casePS index found
   · exact .inr (.inl rule)
   · exact .inr (.inr rule)
 
@@ -73,7 +74,7 @@ private theorem head_call_lookup {program : Program} {name : String} {arg : Sour
         | write => cases shape
         | pure rule =>
           cases rule with
-          | letPS => cases shape
+          | letPS | casePS => cases shape
           | @callPS other otherArg fn lookup =>
             have equal := Sparse.Scalar.function.inj
               (List.cons.inj (Expr.val.inj (Expr.call.inj shape).1)).1

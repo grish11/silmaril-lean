@@ -14,6 +14,14 @@ theorem primitive_unique {program : OpenCall.Program} {e a b : Source.Expr} {s t
     (second : Source.PrimStep (Head program) e s b u []) : (a, t) = (b, u) :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.primitive_unique first second
 
+/-- A physical selection of a case on a loaded value requires an
+in-range nonnegative integer scrutinee. -/
+theorem case_ready {program : OpenCall.Program} {s : Sparse.State} {v : Sparse.Scalar}
+    {branches : List Source.Expr}
+    (ready : Concurrent.Reducible (Step program) s (.caseE (.val [v]) branches)) :
+    ∃ i, v = .integer i ∧ 0 ≤ i ∧ ∃ out, branches[i.toNat]? = some out :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.case_ready ready
+
 /-- Every combined step is an Activation step or focuses on one of the
 three entry events. In the latter case Activation has no step at that input. -/
 theorem step_coverage {program : OpenCall.Program} {e : Source.Expr} {s next : Sparse.State}

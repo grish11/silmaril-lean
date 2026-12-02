@@ -12,10 +12,10 @@ import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interle
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Growing.Graph
 
-open OpenCall (Program ScalarRel)
+open OpenCall (Program ScalarRel seq)
 open PhaseScheduler (Model Slot runtimePool)
 open PhaseScheduler.Peer (Separate)
-open Concurrent (PoolSafe)
+open Concurrent (PoolSafe Reducible)
 open Callee.Read (AccessEffect)
 open Readers (ReadSites CallAdvance ActiveReaderUsing)
 open Fork.Family.Spin.Tree (CallerFrames EntryPosition)
@@ -38,11 +38,12 @@ theorem prim {target source : Program} {names : Helpers} {reads writes : Sparse.
     (world : StateRel rel view owners t s)
     (read : ReadSites reads view owners loc t s)
     (write : ∀ p, writes p → Callee.PublicStore view owners loc t s p)
-    (body : Body names reads writes rel a b) (running : a.toResult = none) :
+    (body : Body names reads writes rel a b) (running : a.toResult = none)
+    (sourceReady : Reducible (Scheduled.Step source) s b) :
     ∃ c d t' s', Source.PrimStep (Allocation.Head target) a t c t' [] ∧
       Source.PrimStep (Allocation.Head source) b s d s' [] ∧
       Body names reads writes rel c d ∧ AccessEffect writes rel t s t' s' :=
-  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Growing.Graph.prim tables world read write body running
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Growing.Graph.prim tables world read write body running sourceReady
 
 /-- Any actual scheduled callee selection matches a source selection and preserves
 the active relation and all policy-approved peer bytes and borrow trees. -/
@@ -51,10 +52,11 @@ theorem advance {m : Model} {reads : Sparse.Place → Prop} {names : Helpers}
     (tables : Tables m.targetProgram m.sourceProgram names reads m.allowed m.scalarRel)
     (entry : EntryBodies m.targetProgram m.sourceProgram names m.argGT m.argGS reads m.allowed m.scalarRel)
     (separate : ∀ p, m.allowed p → Separate m p) (held : ActiveReaderUsing m reads t s)
-    (pending : Pending m reads names a b) :
+    (pending : Pending m reads names a b)
+    (sourceReady : Reducible (Scheduled.Step m.sourceProgram) s (seq b m.restGS)) :
     CallAdvance m (Pending m reads names) (ActiveReaderUsing m reads)
       m.restGT m.restGS a b t s :=
-  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Growing.Graph.advance tables entry separate held pending
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Growing.Graph.advance tables entry separate held pending sourceReady
 
 /-- The active grammar plugs into the existing activation and cleanup caller. -/
 theorem tail_caller {m : Model} {reads : Sparse.Place → Prop} {names : Helpers}
