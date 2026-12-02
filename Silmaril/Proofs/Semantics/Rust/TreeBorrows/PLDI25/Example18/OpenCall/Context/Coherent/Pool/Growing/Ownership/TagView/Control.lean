@@ -16,7 +16,7 @@ open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView
 open ProtectedWrite (write writeAt writeItem)
 open Iris.Std.PartialMap
 
-private theorem write_member {α : Type} {f : α → Option α} {old next : List α}
+theorem write_member {α : Type} {f : α → Option α} {old next : List α}
     (run : old.mapM f = some next) :
     ∀ y ∈ next, ∃ x ∈ old, f x = some y := by
   induction old generalizing next with
@@ -39,7 +39,7 @@ private theorem write_member {α : Type} {f : α → Option α} {old next : List
         · obtain ⟨before, mem, step⟩ := ih tail item member
           exact ⟨before, .tail _ mem, step⟩
 
-private theorem item_effect {calls : List CallId} {via : Tag} {offsets : List Int}
+theorem item_effect {calls : List CallId} {via : Tag} {offsets : List Int}
     {before after : Sparse.Item} (step : writeItem calls via offsets before = some after) :
     before.info = after.info ∧
     (∀ off ∉ offsets, before.effective off = after.effective off) ∧

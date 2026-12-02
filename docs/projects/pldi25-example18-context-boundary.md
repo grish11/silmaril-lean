@@ -1063,6 +1063,58 @@ well-formedness, protector, and tag-transition obligations in the
 frozen unique clauses remains open, as do the combined borrow,
 call/program interpretation and guarded `ext_rel` continuations.
 
+## Mixed tag interpretation for source stores
+
+The frozen local source write uses unconditional local control.
+The writer is the only tag in the allocation, so an overlapping
+public view can only be dormant there. The frozen protected Active
+source write uses the unique control clause, a live protector with
+ensuring access, and source well-formedness. It updates only the
+source heap view. The frozen paired activation rule can start with
+a Reserved writer and live public cousins. That rule changes both
+heap views and the writer's tag kind when it activates.
+
+`TagView.Mixed.Views` owns one tag-kind authority and one heap-view
+authority per side. An entry may represent a local root, a
+physically Active live-protected writer, or a public tag. One
+block per tag, tag freshness, nonempty local heaplets, and paired
+location domains are checked. Distinct public aliases may overlap
+the written byte. The store's separation premise keeps other
+private entries off the selected block and admits public entries
+on that block without a byte-separation condition.
+
+`Mixed.store` consumes the full fragment for the written signed
+offset. Agreement recovers the exact tag and the old heaplet.
+The proof inverts an actual one-byte integer store and transports
+the local singleton or the protected Active writer shape through
+the permission-table transitions. It derives conditional public
+control from the actual write, and `alias_disabled` gives the
+initialized Disabled status of any represented public item on the
+written byte. The Iris update replaces just the selected
+`(tag, block)` entry. It retains the target authority, the unchanged
+tag-kind authority and compatible framed fragments, including
+discarded fragments at other keys of the same source authority.
+
+The checked run starts on an incoming allocated block with a
+live-protected Reserved writer and two Frozen cousins. A physical
+write of `17` activates the writer and disables both cousins.
+At that boundary the client allocates the tag authority and both
+mixed heap-view authorities in Iris. A subsequent physical
+source-only store writes `23` with the full Active fragment. The
+target full fragment still records `17`, both public fragments
+still record `11`, and both source aliases are checked Disabled.
+[Mixed statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/TagView/Mixed/Thms.lean)
+[Checked mixed run](../../Silmaril/Proofs/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/TagView/Mixed/Client.lean)
+
+The proved store takes the runtime step as a premise. Its Active
+control uses the physically Active, live-protected shape on both
+sides. The proof leaves the more general conditional unique
+control, Iris ownership through the paired Reserved-to-Active
+transition, wider selected heaplets, and private sibling entries on
+the written block open. It also leaves the ensuring-access call
+fragment, restoration of the full borrow and program
+interpretation, and guarded `ext_rel` continuations open.
+
 ## Frozen anchors
 
 Paths are relative to `coq_artifact/simuliris/theories/`. The archive
@@ -1129,3 +1181,8 @@ SHA-256 is
 - `tree_borrows/tkmap_view.v:65–104,319–369,426–450,729–789`
   gives tag-kind exclusivity, exact authority lookup, and the
   frame-preserving private-kind replacement law.
+- `tree_borrows/loc_controlled_laws.v:2083–2124,2201–2245`,
+  `tree_borrows/step_laws/steps_prot.v:352–413,449–488` and
+  `tree_borrows/step_laws/steps_unique.v:245–265,373–387,564–599`
+  distinguish source-only Active restoration from the paired
+  activation that changes the kind and both heap views.
