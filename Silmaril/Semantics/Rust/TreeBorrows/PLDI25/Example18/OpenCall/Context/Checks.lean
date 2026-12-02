@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Thms
 
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context
@@ -32,11 +33,12 @@ private theorem identity_apply (v : Source.Result) : identityFn.apply v = v.toEx
 
 private theorem open_program (world : World) : Open table table world shifted programExpr programExpr := by
   have bodies {v w} (pair : shifted v w) : Closed table table world shifted (identityFn.apply v) (identityFn.apply w) := by
-    intro n t s held
+    intro t s held
     simp only [identity_apply]
+    refine ⟨0, fun n => ?_⟩
     cases n with
     | zero => exact held
-    | succ n => exact ⟨held, .inl ⟨v, w, by cases v <;> rfl, by cases w <;> rfl, pair⟩⟩
+    | succ n => exact ⟨held, .inl ⟨v, w, 0, s, by cases v <;> rfl, ⟨rfl, rfl⟩, held, pair⟩⟩
   have frames : OpenFrames table table world shifted
       [.callR (.val [.function "f"]), .letRhs (some "saved") shadow]
       [.callR (.val [.function "f"]), .letRhs (some "saved") shadow] :=
@@ -76,10 +78,11 @@ private theorem literal_open_context {rel : ScalarRel} {view : HeapletView} {own
     {call : CallId} {tag : Tag} {cell loc : Location} {t s : Sparse.State}
     (framed : FramedState rel view owners call tag cell loc (.reserved false) t s) :
     Source.Steps (Entry.Scheduled.Head table) 3 (closedExpr (scalar 41)) t (.val [.integer 41]) t ∧
-    ∃ final next, Source.Steps (Entry.Scheduled.Head table) 3 (closedExpr (scalar 40)) s final next ∧
-      final.toResult = some (scalar 40) ∧ FramedState rel view owners call tag cell loc (.reserved false) t next := by
+    ∃ count next, Source.Steps (Entry.Scheduled.Head table) count (closedExpr (scalar 40)) s (.val [.integer 40]) next ∧
+      FramedState rel view owners call tag cell loc (.reserved false) t next := by
   let world := FramedState rel view owners call tag cell loc (.reserved false)
-  have sim := open_program world incoming incoming_related 4 t s framed
+  obtain ⟨_, bounded⟩ := open_program world incoming incoming_related t s framed
+  have sim := bounded 4
   rw [target_subst, source_subst] at sim
   let v := scalar 41
   let e₁ : Source.Expr := .letE (some "saved") v.toExpr shadow
@@ -96,16 +99,65 @@ private theorem literal_open_context {rel : ScalarRel} {view : HeapletView} {own
     refine ⟨[], _, _, rfl, ?_,
       .inl (.entry (.openCall (.pure (.letPS (r := v) rfl))))⟩
     simp [Source.fill, Expr.bindResult, Expr.subst.eq_1]
-  obtain ⟨b₁, s₁, first, sim₁⟩ := match_advance sim rfl one
-  obtain ⟨b₂, s₂, second, sim₂⟩ := match_advance sim₁ rfl two
-  obtain ⟨b₃, s₃, third, sim₃⟩ := match_advance sim₂ rfl three
-  refine ⟨⟨_, _, one, _, _, two, _, _, three, rfl, rfl⟩,
-    b₃, s₃, ⟨_, _, first, _, _, second, _, _, third, rfl, rfl⟩, ?_, sim₃.1⟩
-  rcases sim₃.2 with ⟨u, w, eq, atS, n, eqT, eqS⟩ | impossible
-  · cases Option.some.inj (show some v = some u from eq)
-    have same : (41 : Int) = n := by simpa [v, scalar] using eqT
-    subst n
-    simpa [eqS, scalar] using atS
-  · cases impossible.1
+  obtain ⟨count₁, _, b₁, s₁, first, _, sim₁⟩ := match_advance sim rfl one
+  obtain ⟨count₂, _, b₂, s₂, second, _, sim₂⟩ := match_advance sim₁ rfl two
+  obtain ⟨count₃, _, b₃, s₃, third, _, sim₃⟩ := match_advance sim₂ rfl three
+  obtain ⟨w, count₄, next, finish, held, n, eqT, eqS⟩ := match_return (v := v) sim₃ rfl
+  have same : (41 : Int) = n := by simpa [v, scalar] using eqT
+  subst n
+  refine ⟨⟨_, _, one, _, _, two, _, _, three, rfl, rfl⟩, count₁ + count₂ + count₃ + count₄, next, ?_, held⟩
+  have trace := trace_append (trace_append (trace_append first second) third) finish
+  have value : (41 : Int) - 1 = 40 := by decide
+  simpa only [eqS, scalar, Result.toExpr, value] using trace
+
+private def administrative : Source.Expr := seq (.val []) (.val [])
+
+private theorem administrative_step (program : Program) (state : Sparse.State) :
+    PrimStep (Entry.Allocation.Head program) administrative state (.val []) state [] :=
+  ⟨[], _, _, rfl, rfl, .entry (.openCall (.pure (.letPS (r := .val []) rfl)))⟩
+
+private theorem administrative_scheduled (program : Program) (state : Sparse.State) :
+    PrimStep (Entry.Scheduled.Head program) administrative state (.val []) state [] := by
+  obtain ⟨k, a, b, first, last, head⟩ := administrative_step program state
+  exact ⟨k, a, b, first, last, .inl head⟩
+
+/-- The concrete target let has an empty source match, justified by the
+same expression rank as in the phase scheduler. -/
+private theorem ranked_administrative_stutter (target source : Program) (world : World)
+    {t s : Sparse.State} (held : world t s) (n : Nat) :
+    MatchAt target source world Eq n (Callee.rank (asThread administrative)) administrative t (.val []) s := by
+  cases n with
+  | zero => exact held
+  | succ n =>
+    refine ⟨held, .inr ⟨rfl, ⟨_, t, administrative_scheduled target t⟩, ?_⟩⟩
+    intro out next step
+    cases Entry.Scheduled.primitive_unique (administrative_step target t) step
+    refine ⟨0, 0, .val [], s, ⟨rfl, rfl⟩, fun _ => ?_, ?_⟩
+    · change 0 < 0 + 0 + 1
+      decide
+    · cases n with
+      | zero => exact held
+      | succ _ => exact ⟨held, .inl ⟨.val [], .val [], 0, s, rfl, ⟨rfl, rfl⟩, held, rfl⟩⟩
+
+/-- The target hole has already returned. The source takes a real let step
+in its hole before the enclosing result binding can run. -/
+private theorem framed_source_completion (target source : Program) (world : World)
+    {t s : Sparse.State} (held : world t s) (n : Nat) :
+    MatchAt target source world Eq n 0
+      (seq (.val []) (.val [])) t (seq administrative (.val [])) s := by
+  have frame : FrameRule target source world Eq (.letRhs none (.val [])) (.letRhs none (.val [])) := by
+    apply let_frame
+    intro _ _ _ t s initial
+    refine ⟨0, fun k => ?_⟩
+    cases k with
+    | zero => exact initial
+    | succ _ => exact ⟨initial, .inl ⟨.val [], .val [], 0, s, rfl, ⟨rfl, rfl⟩, initial, rfl⟩⟩
+  have hole : MatchAt target source world Eq n 0 (.val []) t administrative s := by
+    cases n with
+    | zero => exact held
+    | succ _ =>
+      exact ⟨held, .inl ⟨.val [], .val [], 1, s, rfl,
+        ⟨.val [], s, administrative_scheduled source s, rfl, rfl⟩, held, rfl⟩⟩
+  exact closed_frame_at frame hole
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context

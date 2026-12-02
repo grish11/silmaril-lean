@@ -154,6 +154,18 @@ private theorem cleanup_ready {m : Model} {t s : Sparse.State} (zero : m.scalarR
       exact ⟨start, ⟨_, _, free⟩, source', append_run loadRun beforeLet, .published rel pub wf retag,
         fun _ policy => kept _ policy.protectedBlock policy.pointerBlock⟩
 
+theorem cleanup_first_match {m : Model} {t s t' : Sparse.State} {next : Thread}
+    (zero : m.scalarRel (.integer 0) (.integer 0)) (active : Active m t s)
+    (step : Activation.Step m.targetProgram t m.restGT next t') :
+    ∃ s', Concurrent.LocalSteps (Activation.Step m.sourceProgram) 5 (asThread m.restGS) s
+      (.inl (afterFree m.call)) s' ∧ CleanupPhase m (next, t') (.inl (afterFree m.call), s') := by
+  obtain ⟨_, _, s', run, phase, _⟩ := cleanup_ready zero active
+  have same : m.restGT = freeThenExit m.cell.location m.cell.tag m.call :=
+    Sum.inl.inj (target_free_expr (call := m.call) active.size)
+  rw [same] at step
+  obtain ⟨rfl, rfl⟩ := Steps.free_step_inv step
+  exact ⟨s', run, phase⟩
+
 theorem cleanup_target_returns {m : Model} {t s : Sparse.State}
     (zero : m.scalarRel (.integer 0) (.integer 0)) (active : Active m t s) :
     ∃ final, Concurrent.LocalSteps (Activation.Step m.targetProgram) 4 (asThread m.restGT) t
@@ -244,6 +256,15 @@ theorem cleanup_step_separate {m : Model} (zero : m.scalarRel (.integer 0) (.int
     obtain ⟨rfl, rfl⟩ := Steps.let_step_inv step
     exact ⟨1, _, _, .cons (Steps.let_step _ _) .refl, .returned post, nofun, fun _ _ _ _ => ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩⟩
   | returned => cases running
+
+theorem cleanup_match {m : Model} {t s : Slot} {e : Source.Expr} {next : Thread} {t' : Sparse.State}
+    (zero : m.scalarRel (.integer 0) (.integer 0)) (phase : CleanupPhase m t s)
+    (running : t.1 = .inl e) (step : Activation.Step m.targetProgram t.2 e next t') :
+    ∃ n peer s', Concurrent.LocalSteps (Activation.Step m.sourceProgram) n s.1 s.2 peer s' ∧
+      CleanupPhase m (next, t') (peer, s') ∧ (n = 0 → Callee.rank next < Callee.rank t.1) := by
+  obtain ⟨n, peer, s', run, phase', bound, _⟩ :=
+    cleanup_step_separate zero phase running step
+  exact ⟨n, peer, s', run, phase', bound⟩
 
 theorem cleanup_step_effect {m : Model} (zero : m.scalarRel (.integer 0) (.integer 0)) {t s : Slot} {e : Source.Expr}
     {next : Thread} {t' : Sparse.State}

@@ -70,7 +70,7 @@ private theorem scheduled_step {program : Program} {a b : Source.Expr} {t s : Sp
   obtain ⟨frames, e, e', atInput, atOutput, head⟩ := step
   exact ⟨frames, e, e', atInput, atOutput, .inl head⟩
 
-private theorem plug_step {head : Source.HeadRelation} (frame : Source.Frame)
+theorem plug_step {head : Source.HeadRelation} (frame : Source.Frame)
     {a b : Source.Expr} {t s : Sparse.State} (step : PrimStep head a t b s []) :
     PrimStep head (frame.fill a) t (frame.fill b) s [] := by
   obtain ⟨frames, e, e', rfl, rfl, base⟩ := step
@@ -84,50 +84,92 @@ theorem expr_of_result {e : Source.Expr} {r : Source.Result} (atResult : e.toRes
   cases e <;> first | cases atResult; rfl | contradiction
 
 theorem match_advance {target source : Program} {world : World} {rel : ResultRel}
-    {n : Nat} {a b out : Source.Expr} {t s next : Sparse.State}
-    (related : MatchAt target source world rel (n + 1) a t b s)
+    {n rank : Nat} {a b out : Source.Expr} {t s next : Sparse.State}
+    (related : MatchAt target source world rel (n + 1) rank a t b s)
     (running : a.toResult = none) (step : PrimStep (Entry.Scheduled.Head target) a t out next []) :
-    ∃ outS nextS, PrimStep (Entry.Scheduled.Head source) b s outS nextS [] ∧
-      MatchAt target source world rel n out next outS nextS := by
+    ∃ count rank' outS nextS, Source.Steps (Entry.Scheduled.Head source) count b s outS nextS ∧
+      (count = 0 → rank' < rank) ∧ MatchAt target source world rel n rank' out next outS nextS := by
   obtain ⟨_, returns | moving⟩ := related
-  · obtain ⟨_, _, result, _⟩ := returns
+  · obtain ⟨_, _, _, _, result, _⟩ := returns
     rw [running] at result
     cases result
-  · exact moving.2.2.2 step
+  · exact moving.2.2 step
+
+theorem match_return {target source : Program} {world : World} {rel : ResultRel}
+    {n rank : Nat} {a b : Source.Expr} {t s : Sparse.State} {v : Source.Result}
+    (related : MatchAt target source world rel (n + 1) rank a t b s) (ready : a.toResult = some v) :
+    ∃ w count next, Source.Steps (Entry.Scheduled.Head source) count b s w.toExpr next ∧ world t next ∧ rel v w := by
+  obtain ⟨_, returns | moving⟩ := related
+  · obtain ⟨u, w, count, next, atU, run, held, values⟩ := returns
+    cases Option.some.inj (ready.symm.trans atU)
+    exact ⟨w, count, next, run, held, values⟩
+  · rw [ready] at moving
+    cases moving.1
+
+theorem plug_trace {head : Source.HeadRelation} {n : Nat} (frame : Source.Frame)
+    {a b : Source.Expr} {t s : Sparse.State} (run : Source.Steps head n a t b s) :
+    Source.Steps head n (frame.fill a) t (frame.fill b) s := by
+  induction n generalizing a t with
+  | zero =>
+    obtain ⟨rfl, rfl⟩ := run
+    exact ⟨rfl, rfl⟩
+  | succ n ih =>
+    obtain ⟨e, state, first, rest⟩ := run
+    exact ⟨frame.fill e, state, plug_step frame first, ih rest⟩
+
+theorem trace_append {head : Source.HeadRelation} {n m : Nat}
+    {a b c : Source.Expr} {t s next : Sparse.State}
+    (run : Source.Steps head n a t b s) (tail : Source.Steps head m b s c next) :
+    Source.Steps head (n + m) a t c next := by
+  induction n generalizing a t with
+  | zero =>
+    obtain ⟨rfl, rfl⟩ := run
+    simpa only [Nat.zero_add] using tail
+  | succ n ih =>
+    obtain ⟨e, state, first, rest⟩ := run
+    rw [Nat.succ_add]
+    exact ⟨e, state, first, ih rest⟩
+
+theorem focus_under_frame {program : Program} (frame : Source.Frame)
+    {a witness out : Source.Expr} {t witnessState next : Sparse.State}
+    (ready : PrimStep (Entry.Scheduled.Head program) a t witness witnessState [])
+    (action : PrimStep (Entry.Scheduled.Head program) (frame.fill a) t out next []) :
+    ∃ inner, PrimStep (Entry.Scheduled.Head program) a t inner next [] ∧ out = frame.fill inner := by
+  obtain ⟨inner, e, _, input, _, head⟩ := ready
+  obtain ⟨actual, redex, reduct, before, rfl, head'⟩ := action
+  have same : Source.fill actual redex = Source.fill (inner ++ [frame]) e :=
+    before.symm.trans ((congrArg frame.fill input).trans (fill_snoc inner frame e).symm)
+  obtain ⟨rfl, rfl⟩ := focus_unique head' head same
+  exact ⟨_, ⟨inner, _, reduct, input, rfl, head'⟩, fill_snoc ..⟩
 
 theorem closed_frame_at {target source : Program} {world : World} {rel : ResultRel}
     {k l : Source.Frame} (frame : FrameRule target source world rel k l)
-    {n : Nat} {a b : Source.Expr} {t s : Sparse.State}
-    (related : MatchAt target source world rel n a t b s) :
-    MatchAt target source world rel n (k.fill a) t (l.fill b) s := by
-  induction n generalizing a b t s with
+    {n rank : Nat} {a b : Source.Expr} {t s : Sparse.State}
+    (related : MatchAt target source world rel n rank a t b s) :
+    MatchAt target source world rel n rank (k.fill a) t (l.fill b) s := by
+  induction n generalizing a b t s rank with
   | zero => exact related
   | succ n ih =>
     obtain ⟨initial, returns | moving⟩ := related
-    · obtain ⟨v, w, atT, atS, results⟩ := returns
-      rw [expr_of_result atT, expr_of_result atS]
-      obtain ⟨outT, outS, t', s', first, second, later⟩ := frame.resume results initial
-      refine ⟨initial, .inr ⟨frame_running _ _, frame_running _ _, ⟨outT, t', scheduled_step first⟩, ?_⟩⟩
+    · obtain ⟨v, w, count, s', atT, finish, held, results⟩ := returns
+      rw [expr_of_result atT]
+      obtain ⟨outT, outS, t', s'', first, second, rank', later⟩ := frame.resume results held
+      refine ⟨initial, .inr ⟨frame_running _ _, ⟨outT, t', scheduled_step first⟩, ?_⟩⟩
       intro actualT actualState actual
       cases primitive_unique first actual
-      exact ⟨outS, s', second, later n⟩
-    · obtain ⟨_, _, ⟨a', t', ready⟩, matching⟩ := moving
-      refine ⟨initial, .inr ⟨frame_running _ _, frame_running _ _, ⟨_, t', plug_step k ready⟩, ?_⟩⟩
+      exact ⟨count + 1, rank', outS, s'', trace_append (plug_trace l finish) ⟨outS, s'', second, rfl, rfl⟩, nofun, later n⟩
+    · obtain ⟨_, ⟨a', t', ready⟩, matching⟩ := moving
+      refine ⟨initial, .inr ⟨frame_running _ _, ⟨_, t', plug_step k ready⟩, ?_⟩⟩
       intro out next action
-      obtain ⟨inner, e, _, input, _, head⟩ := ready
-      obtain ⟨actual, redex, reduct, before, rfl, head'⟩ := action
-      have same : Source.fill actual redex = Source.fill (inner ++ [k]) e :=
-        before.symm.trans ((congrArg k.fill input).trans (fill_snoc inner k e).symm)
-      obtain ⟨rfl, rfl⟩ := focus_unique head' head same
-      obtain ⟨b', s', follow, later⟩ := matching ⟨inner, _, reduct, input, rfl, head'⟩
-      rw [fill_snoc]
-      exact ⟨_, s', plug_step l follow, ih later⟩
+      obtain ⟨inner, actual, rfl⟩ := focus_under_frame k ready action
+      obtain ⟨count, rank', b', s', follow, decreases, later⟩ := matching actual
+      exact ⟨count, rank', _, s', plug_trace l follow, decreases, ih later⟩
 
 theorem closed_fill {target source : Program} {world : World} {rel : ResultRel}
     {k l : List Source.Frame} (frames : List.Forall₂ (FrameRule target source world rel) k l)
-    {n : Nat} {a b : Source.Expr} {t s : Sparse.State}
-    (related : MatchAt target source world rel n a t b s) :
-    MatchAt target source world rel n (Source.fill k a) t (Source.fill l b) s := by
+    {n rank : Nat} {a b : Source.Expr} {t s : Sparse.State}
+    (related : MatchAt target source world rel n rank a t b s) :
+    MatchAt target source world rel n rank (Source.fill k a) t (Source.fill l b) s := by
   induction frames generalizing a b with
   | nil => exact related
   | cons frame _ ih => exact ih (closed_frame_at frame related)
@@ -143,19 +185,27 @@ theorem let_frame {target source : Program} {world : World} {rel : ResultRel}
         (body.bindResult binder r) state [] := by
     refine ⟨[], _, _, rfl, rfl, .entry (.openCall (.pure (.letPS ?_)))⟩
     cases r <;> rfl
-  exact ⟨_, _, t, s, bound v k t, scheduled_step (bound w l s), fun n => resume related n t s initial⟩
+  exact ⟨_, _, t, s, bound v k t, scheduled_step (bound w l s), resume related t s initial⟩
 
-theorem open_frame {target source : Program} {world : World} {rel : ResultRel}
-    {k l : Source.Frame} {a b : Source.Expr} (frame : OpenFrameRule target source world rel k l)
-    (hole : Open target source world rel a b) :
-    Open target source world rel (k.fill a) (l.fill b) := by
-  intro env related n t s held
+theorem open_frame_from {target source : Program} {initial : Environment → World} {world : World}
+    {rel : ResultRel} {k l : Source.Frame} {a b : Source.Expr}
+    (frame : OpenFrameRule target source world rel k l)
+    (hole : OpenFrom target source initial world rel a b) :
+    OpenFrom target source initial world rel (k.fill a) (l.fill b) := by
+  intro env related t s held
   have holeNames : RelatedEnv rel (freeNames a ++ freeNames b) env :=
     ⟨related.entries, fun x mem => related.covers x (frame.supports a b x (List.mem_append_left _ mem))⟩
   have frameNames : RelatedEnv rel frame.names env :=
     ⟨related.entries, fun x mem => related.covers x (frame.supports a b x (List.mem_append_right _ mem))⟩
+  obtain ⟨rank, matching⟩ := hole env holeNames t s held
   rw [frame.closeTarget, frame.closeSource]
-  exact closed_frame_at (frame.frame env frameNames) (hole env holeNames n t s held)
+  exact ⟨rank, fun n => closed_frame_at (frame.frame env frameNames) (matching n)⟩
+
+theorem open_frame {target source : Program} {world : World} {rel : ResultRel}
+    {k l : Source.Frame} {a b : Source.Expr} (frame : OpenFrameRule target source world rel k l)
+    (hole : Open target source world rel a b) :
+    Open target source world rel (k.fill a) (l.fill b) :=
+  open_frame_from frame hole
 
 def open_let_frame {target source : Program} {world : World} {rel : ResultRel}
     {binder : Option String} {k l : Source.Expr} (body : Open target source world rel k l) :
@@ -172,13 +222,19 @@ def open_let_frame {target source : Program} {world : World} {rel : ResultRel}
   frame env names := let_frame (fun {v w} related => by
     simpa only [close_install] using body (install binder (v, w) env) (related_install names related))
 
+theorem open_let_from {target source : Program} {initial : Environment → World} {world : World}
+    {rel : ResultRel} {binder : Option String} {a b k l : Source.Expr}
+    (rhs : OpenFrom target source initial world rel a b) (body : Open target source world rel k l) :
+    OpenFrom target source initial world rel (.letE binder a k) (.letE binder b l) :=
+  open_frame_from (open_let_frame (binder := binder) body) rhs
+
 theorem open_let {target source : Program} {world : World} {rel : ResultRel}
     {binder : Option String} {a b k l : Source.Expr}
     (rhs : Open target source world rel a b) (body : Open target source world rel k l) :
     Open target source world rel (.letE binder a k) (.letE binder b l) :=
   open_frame (open_let_frame (binder := binder) body) rhs
 
-private theorem close_result (env : List (String × Source.Result)) (v : Source.Result) :
+theorem close_result (env : List (String × Source.Result)) (v : Source.Result) :
     close env v.toExpr = v.toExpr := by
   induction env with
   | nil => rfl
@@ -212,14 +268,15 @@ private theorem close_var_pair {rel : ResultRel} {name : String} {env : Environm
 
 theorem open_variable {target source : Program} {world : World} {rel : ResultRel} (name : String) :
     Open target source world rel (.var name) (.var name) := by
-  intro env related n t s held
+  intro env related t s held
   obtain ⟨v, w, results, left, right⟩ := close_var_pair
     (show RelatedEnv rel [name] env from ⟨related.entries, fun x h =>
       related.covers x (by simp [freeNames] at *; exact h)⟩)
   rw [left, right]
+  refine ⟨0, fun n => ?_⟩
   cases n with
   | zero => exact held
-  | succ n => exact ⟨held, .inl ⟨v, w, by cases v <;> rfl, by cases w <;> rfl, results⟩⟩
+  | succ n => exact ⟨held, .inl ⟨v, w, 0, s, by cases v <;> rfl, ⟨rfl, rfl⟩, held, results⟩⟩
 
 theorem call_frame {target source : Program} {world : World} {rel : ResultRel}
     {name : String} {fnT fnS : Function}
@@ -232,7 +289,7 @@ theorem call_frame {target source : Program} {world : World} {rel : ResultRel}
       (arg : Source.Result) (state : Sparse.State) :
       PrimStep (Entry.Allocation.Head program) (callExpr name arg) state (fn.apply arg) state [] :=
     ⟨[], _, _, rfl, rfl, .entry (.openCall (.pure (.callPS found)))⟩
-  exact ⟨_, _, t, s, dispatch lookupT v t, scheduled_step (dispatch lookupS w s), fun n => bodies related n t s initial⟩
+  exact ⟨_, _, t, s, dispatch lookupT v t, scheduled_step (dispatch lookupS w s), bodies related t s initial⟩
 
 private theorem close_call (env : List (String × Source.Result)) (name : String) (arg : Source.Expr) :
     close env (.call (.val [.function name]) arg) = .call (.val [.function name]) (close env arg) := by
@@ -264,14 +321,20 @@ theorem open_call {target source : Program} {world : World} {rel : ResultRel} {n
     Open target source world rel (.call (.val [.function name]) a) (.call (.val [.function name]) b) :=
   open_frame (open_call_frame lookupT lookupS bodies) arg
 
-theorem open_fill {target source : Program} {world : World} {rel : ResultRel}
-    {a b : Source.Expr} {k l : List Source.Frame}
-    (frames : OpenFrames target source world rel k l) (hole : Open target source world rel a b) :
-    Open target source world rel (Source.fill k a) (Source.fill l b) := by
+theorem open_fill_from {target source : Program} {initial : Environment → World} {world : World}
+    {rel : ResultRel} {a b : Source.Expr} {k l : List Source.Frame}
+    (frames : OpenFrames target source world rel k l) (hole : OpenFrom target source initial world rel a b) :
+    OpenFrom target source initial world rel (Source.fill k a) (Source.fill l b) := by
   induction frames generalizing a b with
   | nil => exact hole
   | cons frame _ ih =>
     obtain ⟨rule⟩ := frame
-    exact ih (open_frame rule hole)
+    exact ih (open_frame_from rule hole)
+
+theorem open_fill {target source : Program} {world : World} {rel : ResultRel}
+    {a b : Source.Expr} {k l : List Source.Frame}
+    (frames : OpenFrames target source world rel k l) (hole : Open target source world rel a b) :
+    Open target source world rel (Source.fill k a) (Source.fill l b) :=
+  open_fill_from frames hole
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context
