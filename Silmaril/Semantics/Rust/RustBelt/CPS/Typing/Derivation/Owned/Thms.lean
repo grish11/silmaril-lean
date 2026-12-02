@@ -176,6 +176,19 @@ theorem continuation_lookup_interp {returnTy : FunctionArgument} {returnL : Loca
     ∃ k : Value, env.close (.var name) = k.toExpr ∧ ownedEntry entryL slots k ∈ C :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.continuation_lookup_interp matching lookup
 
+/-- A source F-call target resolves to a unary member of the interpreted
+continuation context. Its result slot and lexical frame are supplied at invocation. -/
+theorem call_target_interp {ret : String} {returnL L : LocalCtx} {returnTy : FunctionArgument}
+    {K : LocalTargets} {C : ContCtx GF} {env : Environment} {label : String}
+    {slot : Slot} {frame : Context}
+    (matching : ContinuationsInterp returnL ret env K C returnTy)
+    (target : CallTarget ret returnL returnTy K label L slot frame) :
+    ∃ (k : Value) (out : Vector Value 1 → TypeCtx GF),
+      env.close (.var label) = k.toExpr ∧ (⟨k, L, 1, out⟩ : ContCtxEntry GF) ∈ C ∧
+      (∀ a ∈ frame, PathBound env.names a.1) ∧
+      (∀ r, out (Vector.singleton r) = Context.interp env frame ++ [slot.entry r.toExpr]) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.call_target_interp matching target
+
 /-- Interpret the required contracts in their declared order using the available entries. -/
 theorem continuation_context_interp {returnTy : FunctionArgument} {returnL : LocalCtx} {ret : String} {env : Environment}
     {available required : LocalTargets} {C : ContCtx GF}
