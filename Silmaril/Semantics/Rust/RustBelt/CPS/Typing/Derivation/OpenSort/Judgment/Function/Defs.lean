@@ -3,6 +3,7 @@ module
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Call.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Thms
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Function.Recursive.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Traits.Defs
 
 @[expose] public section
 
@@ -22,6 +23,9 @@ mutual
     | integer : CaptureTy Γ .integer
     | uninit (width : Nat) : CaptureTy Γ (.uninit width)
     | function {m n : Nat} (sig : CallSignature Γ m n) : CaptureTy Γ sig.type
+    /-- The reference is Copy and its pointee must support sharing across threads. -/
+    | shared {κ : LftTerm Γ} {ty : Ty Γ} :
+        HasTrait [] .sync ty → CaptureTy Γ (.shared κ ty)
     | product {n : Nat} {fields : Types Γ n} :
         CaptureTypes Γ fields → CaptureTy Γ (.product fields)
     | sum {n : Nat} {variants : Types Γ n} :

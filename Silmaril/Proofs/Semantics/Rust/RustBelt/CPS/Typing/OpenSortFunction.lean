@@ -8,7 +8,7 @@ import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Aggregate.Traits.Thms
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Cell.Copy.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.PackedType.Recursive.Traits.Defs
 
-import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Cell.Copy.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Traits.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Context.Thms
 
@@ -25,30 +25,21 @@ variable {GF : BundledGFunctors} [TypeG GF]
 local bi (IProp GF)
 set_option backward.isDefEq.respectTransparency false
 
-private theorem uninit_cell_copy : PackedCopy (packedUninitCell (GF := GF)) := by
-  unfold packedUninitCell
-  apply packed_copy_of_layout
+private theorem capture_from_traits {ty : Ty Γ} (copy : HasTrait [] .copy ty)
+    (send : HasTrait [] .send ty) (env : Env GF Γ) :
+    PackedCopy (ty.interp env).ty ∧ Send (ty.interp env).ty :=
+  ⟨copy.sound_unconditional env, send.sound_unconditional env⟩
 
 mutual
   theorem capture_ty_sound {Γ : List VarSort} {ty : Ty Γ} (witness : CaptureTy Γ ty) (env : Env GF Γ) :
       PackedCopy (ty.interp env).ty ∧ Send (ty.interp env).ty :=
     match witness with
-    | .boolean => ⟨packed_copy_of_layout boolLayout, fun _ _ _ => .rfl⟩
-    | .integer => ⟨packed_copy_of_layout intLayout, fun _ _ _ => .rfl⟩
-    | .uninit width => by
-      change PackedCopy (packedUninit width (GF := GF)) ∧ Send (packedUninit width (GF := GF))
-      apply And.intro (product_copy _ _) (product_send _ _)
-      · intro t member
-        obtain rfl := List.eq_of_mem_replicate member
-        exact uninit_cell_copy
-      · intro t member
-        obtain rfl := List.eq_of_mem_replicate member
-        exact fun _ _ _ => .rfl
-    | .function sig => by
-      change PackedCopy (packedFunction (sig.interp env)) ∧ Send (packedFunction (sig.interp env))
-      refine ⟨?_, fun _ _ _ => .rfl⟩
-      unfold packedFunction
-      apply packed_copy_of_layout
+    | .boolean => capture_from_traits .boolean .boolean env
+    | .integer => capture_from_traits .integer .integer env
+    | .uninit width => capture_from_traits (.uninit width) (.uninit width) env
+    | .function sig => capture_from_traits
+        (.function sig.args sig.result sig.declared) (.function sig.args sig.result sig.declared) env
+    | .shared sync => capture_from_traits (.sharedCopy _ _) (.sharedSend sync) env
     | .product witnesses => by
       have traits := capture_fields_sound witnesses env
       exact ⟨product_copy _ (fun _ mem => (traits _ mem).1), product_send _ (fun _ mem => (traits _ mem).2)⟩
