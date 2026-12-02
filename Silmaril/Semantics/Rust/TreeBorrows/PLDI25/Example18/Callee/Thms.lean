@@ -66,6 +66,19 @@ theorem call_inv {program : Program} {s s' : Sparse.State} {name : String} {arg 
     ∃ fn, program name = some fn ∧ e' = fn.apply arg ∧ s' = s :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.call_inv prim
 
+/-- Actual runtime steps start at non-result expressions. -/
+theorem step_running {program : Program} {s s' : Sparse.State} {e : Source.Expr} {next : Thread}
+    (step : Activation.Step program s e next s') : e.toResult = none :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.step_running step
+
+/-- Invert and lift all steps under a running let RHS. -/
+theorem let_rhs_step_iff {program : Program} {s s' : Sparse.State} {rhs rest : Source.Expr}
+    {binder : Option String} {next : Thread} (running : rhs.toResult = none) :
+    Activation.Step program s (.letE binder rhs rest) next s' ↔
+      ∃ out : Source.Expr, Activation.Step program s rhs (asThread out) s' ∧
+        next = asThread (.letE binder out rest) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.let_rhs_step_iff running
+
 /-- Invert and lift selections under a running let RHS with a fixed residual shape. -/
 theorem running_let_step_iff {program : Program} {s s' : Sparse.State} {rhs out rest : Source.Expr}
     {binder : Option String} {next : Thread} (running : rhs.toResult = none)

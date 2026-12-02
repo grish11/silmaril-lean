@@ -85,6 +85,26 @@ private theorem paired {p : Position Phase} {phase : Phase} {ready : Example18.P
         exact ⟨safe, by simp [selected (out := outT) atT], by simp [selected (out := outS) atS]⟩
       · iexact continuation
 
+theorem bind_let {p : Position Phase} {rt rs : Source.Result}
+    (found : site.atRhs p.slot p.target p.source rt.toExpr rs.toExpr)
+    (frame : CodeFrame world localResources) :
+    let sim := Sim (Activation.Step target) (Activation.Step source) world localResources post;
+    ⊢ ▷ sim (site.bound p rt rs) -∗ sim p := by
+  intro sim
+  obtain ⟨atT, atS⟩ := found
+  iintro laterSim
+  iapply intro_step
+  iintro input
+  have edgeT := (Callee.result_let_step_iff (program := target)
+    (r := rt) (binder := site.binder) (rest := site.targetTail) (s := p.target.state)).mpr ⟨rfl, rfl⟩
+  have edgeS := (Callee.result_let_step_iff (program := source)
+    (r := rs) (binder := site.binder) (rest := site.sourceTail) (s := p.source.state)).mpr ⟨rfl, rfl⟩
+  have matching := paired (p := p) (phase := p.phase) frame replay_refl atT atS edgeT edgeS
+    (fun step => Callee.result_let_step_iff.mp step) (rec := sim)
+  dsimp only [Position.after] at matching
+  dsimp only [Site.bound] at *
+  iapply matching $$ [$input $laterSim]
+
 theorem resume_let (frame : CodeFrame world localResources) :
     let sim := Sim (Activation.Step target) (Activation.Step source) world localResources post;
     ⊢ (∀ p : Position Phase, ∀ rt : Source.Result, ∀ rs : Source.Result,
@@ -98,17 +118,7 @@ theorem resume_let (frame : CodeFrame world localResources) :
   have present : p.slot = p.slot ∧ site.atRhs p.slot p.target p.source rt.toExpr rs.toExpr :=
     ⟨rfl, atT, atS⟩
   ihave laterSim := next $$ %p %rt %rs %present results
-  iapply intro_step
-  iintro input
-  have edgeT := (Callee.result_let_step_iff (program := target)
-    (r := rt) (binder := site.binder) (rest := site.targetTail) (s := p.target.state)).mpr ⟨rfl, rfl⟩
-  have edgeS := (Callee.result_let_step_iff (program := source)
-    (r := rs) (binder := site.binder) (rest := site.sourceTail) (s := p.source.state)).mpr ⟨rfl, rfl⟩
-  have matching := paired (p := p) (phase := p.phase) frame replay_refl atT atS edgeT edgeS
-    (fun step => Callee.result_let_step_iff.mp step) (rec := sim)
-  dsimp only [Position.after] at matching
-  dsimp only [Site.bound] at *
-  iapply matching $$ [$input $laterSim]
+  iapply bind_let (target := target) (source := source) (post := post) present.2 frame $$ laterSim
 
 theorem bind_body_let {p : Position Phase} {rt rs : Source.Result} {et es : Source.Expr}
     {binder : Option String}

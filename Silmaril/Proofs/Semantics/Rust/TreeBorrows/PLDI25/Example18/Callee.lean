@@ -130,31 +130,48 @@ theorem call_inv {program : Program} {s s' : Sparse.State} {name : String} {arg 
     | copyBind h => cases h <;> contradiction
     | derefPS => contradiction
 
+theorem step_running {program : Program} {s s' : Sparse.State} {e : Source.Expr} {next : Thread}
+    (step : Activation.Step program s e next s') : e.toResult = none := by
+  obtain ⟨_, prim, _⟩ := prim_iff.mp step
+  exact Source.prim_step_result_stuck (bounds program) prim
+
+theorem let_rhs_step_iff {program : Program} {s s' : Sparse.State} {rhs rest : Source.Expr}
+    {binder : Option String} {next : Thread} (running : rhs.toResult = none) :
+    Activation.Step program s (.letE binder rhs rest) next s' ↔
+      ∃ out : Source.Expr, Activation.Step program s rhs (asThread out) s' ∧
+        next = asThread (.letE binder out rest) := by
+  constructor
+  · intro step
+    obtain ⟨whole, prim, rfl⟩ := prim_iff.mp step
+    rcases (Source.prim_step_let_iff (bounds program) binder rhs rest whole s s' []).mp prim with
+      ⟨r, impossible, _⟩ | ⟨out, _, inner, rfl⟩
+    · rw [running] at impossible
+      cases impossible
+    · exact ⟨out, prim_iff.mpr ⟨_, inner, rfl⟩, rfl⟩
+  · rintro ⟨out, inner, rfl⟩
+    obtain ⟨body, prim, same⟩ := prim_iff.mp inner
+    have code (e : Source.Expr) : Sum.elim id Result.toExpr (asThread e) = e := by cases e <;> rfl
+    have eq := congrArg (Sum.elim id Result.toExpr) same
+    rw [code, code] at eq
+    subst body
+    exact prim_iff.mpr ⟨_, (Source.prim_step_let_iff (bounds program) binder rhs rest _ s s' []).mpr
+      (.inr ⟨out, running, prim, rfl⟩), rfl⟩
+
 theorem running_let_step_iff {program : Program} {s s' : Sparse.State} {rhs out rest : Source.Expr}
     {binder : Option String} {next : Thread} (running : rhs.toResult = none)
     (shape : ∀ {s s' next}, Activation.Step program s rhs next s' → next = asThread out) :
     Activation.Step program s (.letE binder rhs rest) next s' ↔
       next = asThread (.letE binder out rest) ∧ Activation.Step program s rhs (asThread out) s' := by
-  have toCode (e : Source.Expr) : Sum.elim id Result.toExpr (asThread e) = e := by cases e <;> rfl
+  rw [let_rhs_step_iff running]
   constructor
-  · intro step
-    obtain ⟨whole, prim, rfl⟩ := prim_iff.mp step
-    rcases (Source.prim_step_let_iff (bounds program) binder rhs rest whole s s' []).mp prim with
-      ⟨r, impossible, _⟩ | ⟨body, _, inner, rfl⟩
-    · rw [running] at impossible
-      cases impossible
-    · have edge : Activation.Step program s rhs (asThread body) s' := prim_iff.mpr ⟨_, inner, rfl⟩
-      have same := congrArg (Sum.elim id Result.toExpr) (shape edge)
-      rw [toCode, toCode] at same
-      subst body
-      exact ⟨rfl, edge⟩
-  · rintro ⟨rfl, edge⟩
-    obtain ⟨body, prim, same⟩ := prim_iff.mp edge
-    have eq := congrArg (Sum.elim id Result.toExpr) same
-    rw [toCode, toCode] at eq
+  · rintro ⟨body, edge, rfl⟩
+    have toCode (e : Source.Expr) : Sum.elim id Result.toExpr (asThread e) = e := by cases e <;> rfl
+    have same := congrArg (Sum.elim id Result.toExpr) (shape edge)
+    rw [toCode, toCode] at same
     subst body
-    exact prim_iff.mpr ⟨_, (Source.prim_step_let_iff (bounds program) binder rhs rest _ s s' []).mpr
-      (.inr ⟨out, running, prim, rfl⟩), rfl⟩
+    exact ⟨rfl, edge⟩
+  · rintro ⟨rfl, edge⟩
+    exact ⟨out, edge, rfl⟩
 
 theorem call_let_step_iff {program : Program} {s s' : Sparse.State} {name : String}
     {arg : Source.Result} {binder : Option String} {rest : Source.Expr} {next : Thread} :
