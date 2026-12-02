@@ -60,17 +60,28 @@ private theorem writes_activate {m : Model} {t s : Sparse.State} {p : Sparse.Pla
   · simpa [Activation.activatedState, overwrite, disjoint] using before.treeT
   · simpa [Activation.activatedState, overwrite, disjoint] using before.treeS
 
+theorem activation_runs {m : Model} {t s : Sparse.State}
+    (outside : ∀ p, m.allowed p → p.location.1 ≠ m.loc.1)
+    (world : Callee.World m.allowed m.scalarRel m.view m.owners m.call m.tag
+      m.cell.location m.loc (.reserved false) t s)
+    (site : Activation.Site m.cell m.loc m.root m.via m.call t s) :
+    ∃ t' s', Concurrent.LocalSteps (Activation.TraceStep m.targetProgram m.cell m.loc) 4
+      (asThread m.restFT) t (.inl m.atGT) t' ∧
+      Concurrent.LocalSteps (Activation.TraceStep m.sourceProgram m.cell m.loc) 4
+        (asThread m.restFS) s (.inl m.atGS) s' ∧ Active m t' s' := by
+  obtain ⟨target, source, activated, owned, cleanup, zero⟩ := Activation.activate_after_f_trace
+    (programT := m.targetProgram) (programS := m.sourceProgram) m.argGT m.argGS world.framed site
+  exact ⟨_, _, target, source,
+    ⟨⟨activated, fun p h => writes_activate (world.writes p h) (outside p h)⟩, owned, cleanup, zero, site.size⟩⟩
+
 private theorem activation_ready {m : Model} {t s : Sparse.State}
     (programs : RelatedPrograms m)
     (world : Callee.World m.allowed m.scalarRel m.view m.owners m.call m.tag
       m.cell.location m.loc (.reserved false) t s)
     (site : Activation.Site m.cell m.loc m.root m.via m.call t s) :
     Phase m (asThread m.restFT, t) (asThread m.restFS, s) := by
-  obtain ⟨target, source, activated, owned, cleanup, zero⟩ := Activation.activate_after_f_trace
-    (programT := m.targetProgram) (programS := m.sourceProgram) m.argGT m.argGS world.framed site
-  exact .activating (n := 3) .copy target source
-    ⟨⟨activated, fun p h => writes_activate (world.writes p h) (programs.otherBlock p h)⟩,
-      owned, cleanup, zero, site.size⟩
+  obtain ⟨_, _, target, source, active⟩ := activation_runs programs.otherBlock world site
+  exact .activating (n := 3) .copy target source active
 
 private theorem lift_run {step bigger : OpenCall.LeafStep} {n : Nat}
     {first last : Thread} {s s' : Sparse.State}

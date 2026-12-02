@@ -1,0 +1,90 @@
+module
+
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.Defs
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.Prefix
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Call.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Suffix.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Simulation.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Complete.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Thms
+
+public section
+namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole
+
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole
+open PhaseScheduler (Model Active)
+
+theorem caller_tail {m : Model}
+    (fContract : LookupRel m.targetProgram m.sourceProgram m.resultRel m.resultRel (fun _ _ _ => Reserved m))
+    (gContract : ∀ entryT entryS, LookupRel m.targetProgram m.sourceProgram m.resultRel m.resultRel
+      (fun _ _ _ => CallOwnership m m.allowed entryT entryS))
+    {fnF fnG : Function}
+    (atF : m.sourceProgram "f" = some fnF) (atG : m.sourceProgram "g" = some fnG)
+    (argsF : m.resultRel m.argFT m.argFS) (argsG : m.resultRel m.argGT m.argGS)
+    (outside : ∀ p, m.allowed p → p.location.1 ≠ m.loc.1)
+    (zero : m.scalarRel (.integer 0) (.integer 0)) (empty : m.resultRel (.val []) (.val []))
+    {t s : Sparse.State} (beforeF : Reserved m t s) :
+    AtAll m.targetProgram m.sourceProgram (CallerWorld m.targetProgram m.sourceProgram m.scalarRel) m.resultRel
+      (Entry.beforeF m.cell m.call m.argFT m.argGT true) t
+      (Entry.beforeF m.cell m.call m.argFS m.argGS false) s := by
+  let outer := CallerWorld m.targetProgram m.sourceProgram m.scalarRel
+  have gThenCleanup {t s : Sparse.State} (held : Active m t s) :
+      AtAll m.targetProgram m.sourceProgram outer m.resultRel m.atGT t m.atGS s := by
+    let entry : CallOwnership m m.allowed t s t s :=
+      ⟨held, fun _ h => h, Callee.keep_pure _ _ _ t s⟩
+    refine resume_lookup (gContract t s) atG argsG
+      (binder := none) (k := m.restGT) (l := m.restGS)
+      (fun h => caller_world (.cleanup ⟨_, _, PhaseScheduler.CleanupPhase.cleanup h.active⟩)) ?_ entry
+    intro _ _ _ _ _ returned
+    let phase := PhaseScheduler.CleanupPhase.cleanup returned.active
+    exact ⟨_, fun n => widen_match (fun h => caller_world (.cleanup h))
+      (cleanup_at zero empty (n := n) phase)⟩
+  have activate {t s : Sparse.State} (held : Reserved m t s) :
+      AtAll m.targetProgram m.sourceProgram outer m.resultRel m.restFT t m.restFS s := by
+    obtain ⟨activeT, activeS, stepsT, stepsS, active⟩ :=
+      PhaseScheduler.activation_runs outside held.framed held.site
+    exact prepend_prefix trace_scheduled trace_scheduled trace_unique
+      (fun first second => caller_world (.activating first second active))
+      (gThenCleanup active) (activation_trace stepsT rfl rfl) (activation_trace stepsS rfl rfl)
+  exact resume_lookup fContract atF argsF (binder := none) (k := m.restFT) (l := m.restFS)
+    (fun held => caller_world (.reserved held)) (fun _ returned => activate returned) beforeF
+
+theorem literal_entry {target source : Program} {allowed : Sparse.Place → Prop}
+    {scalar : ScalarRel} {args : ResultRel} {view : HeapletView} {owners : CallMap}
+    {loc : Location} {old : Sparse.NumericTag} {env : Environment} {t s : Sparse.State}
+    (tables : Tables target source allowed scalar args)
+    (outside : ∀ p, allowed p → p.location.1 ≠ loc.1)
+    (zero : scalar (.integer 0) (.integer 0)) (empty : args (.val []) (.val []))
+    (init : Initial allowed scalar args view owners loc old env t s)
+    {argFT argFS argGT argGS : Source.Result}
+    (argsF : args argFT argFS) (argsG : args argGT argGS) :
+    AtAll target source (CallerWorld target source scalar) args
+      (Entry.Allocation.entryExpr (.pointer loc old) argFT argGT true) t
+      (Entry.Allocation.entryExpr (.pointer loc old) argFS argGS false) s := by
+  obtain ⟨block, atFT, atFS, runT, runS, framed, _, _, _, _, site, fresh, keepT, keepS⟩ :=
+    Entry.Allocation.init_allocate_retag (programT := target) (programS := source)
+      init.related init.wfT init.wfS init.rootT init.rootS init.byte init.bounds argFT argFS argGT argGS
+  let m := Entry.Scheduled.model target source allowed scalar args view owners s loc old block argFT argFS argGT argGS
+  have before : Reserved m atFT atFS := ⟨⟨framed, fun p h =>
+    Entry.public_store_after_entry init.wfT init.wfS fresh keepT keepS (outside p h) (init.writes p h)⟩, site⟩
+  have fContract : LookupRel m.targetProgram m.sourceProgram args args (fun _ _ _ => Reserved m) := by
+    intro name fnS actual
+    obtain ⟨fnT, lookupT, bodies⟩ := tables.related name fnS actual
+    refine ⟨fnT, lookupT, fun v w values => ?_⟩
+    exact framed_body (m := m) (phase := .reserved false) Reserved.framed
+      (fun held framed kept => ⟨framed, PhaseScheduler.preserve_site held.site kept⟩) (bodies v w values)
+  obtain ⟨fnF, atF⟩ := tables.f
+  obtain ⟨fnG, atG⟩ := tables.g
+  have tail := caller_tail fContract
+    (fun entryT entryS => certified_lookup m (fun _ _ _ => m.allowed) entryT entryS tables.related)
+    atF atG argsF argsG outside zero empty before
+  exact prepend_prefix allocation_step allocation_step Entry.Scheduled.primitive_unique
+    (fun entryT entryS => caller_world (.entry entryT entryS before)) tail runT runS
+
+end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole

@@ -46,6 +46,10 @@ private theorem summarize {program : OpenCall.Program} {e e' : Source.Expr} {s s
 theorem bounds (program : OpenCall.Program) : Source.HeadBounds (Head program) :=
   ⟨fun step => Or.inr (Or.inr (.copyBind step)), summarize⟩
 
+theorem running_primitive {program : OpenCall.Program} {e out : Source.Expr}
+    {s next : Sparse.State} (step : Source.PrimStep (Head program) e s out next []) : e.toResult = none :=
+  Source.prim_step_result_stuck (bounds program) step
+
 theorem case_ready {program : OpenCall.Program} {s : Sparse.State} {v : Sparse.Scalar}
     {branches : List Source.Expr}
     (ready : Concurrent.Reducible (Step program) s (.caseE (.val [v]) branches)) :

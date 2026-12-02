@@ -51,6 +51,17 @@ theorem resume_lookup {target source : Program} {args returns observe : ResultRe
       (.letE binder (callExpr name w) l) s :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Call.resume_lookup tables installed related widen resume held
 
+/-- Lift the certified body matcher through a caller invariant transported by its checked frame effects. -/
+theorem framed_body {m : Model} {returns : ResultRel} {world : World} {phase : Permission}
+    (frame : ∀ {t s}, world t s → Callee.World m.allowed m.scalarRel m.view m.owners m.call m.tag
+      m.cell.location m.loc phase t s)
+    (transport : ∀ {t s t' s'}, world t s →
+      Callee.World m.allowed m.scalarRel m.view m.owners m.call m.tag m.cell.location m.loc phase t' s' →
+      PreservesCaller m.view m.owners m.loc t s t' s' → world t' s')
+    {a b : Source.Expr} (body : Callee.Body m.allowed m.scalarRel returns a b) :
+    Closed m.targetProgram m.sourceProgram world returns a b :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Call.framed_body frame transport body
+
 /-- Derive the ranked local body contract from the checked store and administrative grammar. -/
 theorem certified_body {m : Model} {returns : ResultRel} {sites : Sparse.Place → Prop}
     {entryT entryS : Sparse.State} {a b : Source.Expr} (body : Callee.Body sites m.scalarRel returns a b) :
