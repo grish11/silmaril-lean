@@ -937,6 +937,70 @@ block split records where the checked resources go at the append.
 It does not establish those higher-order Iris obligations.
 [Dynamic ownership statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/Dynamic/Thms.lean)
 
+## Iris ownership of the private source heap view
+
+The frozen heap views use two names at the same
+`ghost_mapG (tag * block) (gmap Z scalar)` functor. A heaplet
+fragment holds the offset map for one tag and block. Local and
+unique heaplets use `DfracOwn 1`, and public heaplets use
+`DfracDiscarded`. The map view combines fractional ownership with
+discrete agreement on the whole offset map. Authority and any valid
+fragment give an exact lookup. Replacement needs the full authority
+and the full fragment at the selected key. The local source-write proof
+uses the separate local tag fragment to derive the physical access,
+updates the source view, keeps the target view and other keys, and
+restores both programs and the borrow interpretation before resuming.
+
+`Ownership.HeapView` uses Lean Iris `GhostMapG`, whose `HeapView`
+uses `Agree (DiscreteO V)` over the finite map. Its interpretation
+`Projects` relates a partial source map to the physical source heap
+by exact lookup at represented offsets. In this slice each represented
+block has only one tracked tag. This excludes another view of the byte
+being written. The frozen `tag_interp` instead relates both views to
+tag authority, checks agreement of domains on each tag and confines
+each tag to a block. It requires heap agreement when the tag controls
+the location. Its local write proof uses control and invalidation to
+restore other tag views.
+
+`write` uses the actual Iris basic update for the selected full view
+at offset zero and preserves any separating frame. `fragment_valid`
+derives authority agreement and physical byte validity for any
+compatible fragment, including a fragment framed across the write.
+`excludes_duplicate` rules out any other same-name, same-key fragment
+alongside full ownership. `store_step` uses the physical store and
+discard at the selected slot and returns updated interpretation,
+`WithPlans` (including `StateRel` and source well-formedness), and
+the exact sibling frame. `frame_sibling` transports the sibling's
+physical permit with its existing ghost fragment.
+
+`fork_step` preserves the authoritative map and routes each consumed
+fragment under the split at the actual append index. The assignment
+index selects which continuation receives the fragment. The fork
+entailment uses the original fragment once and preserves an arbitrary
+separating frame. The checked client reuses the physical fork and
+child selection above. It carries the parent's fragment through both
+steps, writes `23` using the transferred fragment at slot two, and
+observes that slot returning `47`.
+[Heap-view statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/HeapView/Thms.lean)
+[Checked resource consumer](../../Silmaril/Proofs/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/Dynamic/Client.lean)
+
+The frozen fork rule keeps `state_interp`, resumes the parent at
+its old index and gives each child a guarded simulation at
+`length T_s + π'` with `lift_post (ext_rel (length T_s + π'))`.
+Tree Borrows defines `ext_rel π r_t r_s := rrel r_t r_s`. Thus
+the index is on the continuation obligation and the generic
+postcondition, with the same result relation at every index in
+this model. Pointer results require public tag ownership and call ID
+results require the persistent `pub_cid` fragment. They have no
+separate thread-index resource algebra. The Lean assignment determines
+where the private fragment goes in the certified plan. Establishing
+the frozen continuation requires proving the guarded parent and child
+simulations with those resources and re-establishing the full
+interpretation under arbitrary source pool fills and reachable source
+safety. The target view, tag-kind authority, call/protector authority,
+public-call and taint interpretations, installed-program agreement,
+and the resource-bearing result relation are outside this slice.
+
 ## Frozen anchors
 
 Paths are relative to `coq_artifact/simuliris/theories/`. The archive
@@ -985,3 +1049,13 @@ SHA-256 is
   `simulation/closed_sim.v:629–693`, `tree_borrows/adequacy.v:31–65`,
   and `simulation/adequacy.v:311–354` locate state interpretation,
   call closure, Iris initialization and behavior extraction.
+- `tree_borrows/logical_state.v:18–76,575–606,616–620,848–859,1224–1235`
+  fixes the separate heap-view names, local/full and public/discarded
+  fragments, heaplet payloads and the source-view update.
+- `tree_borrows/tkmap_view.v:18–35,95–104,580–603` and
+  `base_logic/gen_sim_prog.v:11–15,37–44` fix the separate tag-kind
+  authority and installed-program agreement resource.
+- From the archive's Iris tree,
+  `iris/iris/base_logic/lib/ghost_map.v:14–43,222–231,270–275`
+  and `iris/iris/algebra/lib/gmap_view.v:440–470` give the ghost-map
+  CMRA, validity of lookups, and frame-preserving replacement.
