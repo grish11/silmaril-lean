@@ -107,11 +107,12 @@ abbrev LayoutContinuations (Γ : List VarSort) := List (LayoutContinuation Γ)
 noncomputable def LayoutContinuations.interp (entries : LayoutContinuations Γ) (env : Env GF Γ) : ContCtx GF :=
   entries.map (·.interp env)
 
-/-- Model-internal elaboration into the existing CPS expressions. Only the
-read address needs an operand computed from layout in this fragment. -/
+/-- Model-internal elaboration of layout-dependent operands into the
+existing CPS expressions. -/
 inductive LayoutCode (Γ : List VarSort) where
   | plain : Code Γ → LayoutCode Γ
   | readOne : LayoutPath Γ → LayoutCode Γ
+  | assignOne : LayoutPath Γ → LayoutPath Γ → LayoutCode Γ
   | letIn : LayoutCode Γ → LetTail Γ → LayoutCode Γ
 
 def LayoutCode.jump {n : Nat} (target : Val Γ) (args : Vector (Path Γ) n) : LayoutCode Γ :=
@@ -121,12 +122,14 @@ noncomputable def LayoutCode.interp (code : LayoutCode Γ) (env : Env GF Γ) : E
   match code with
   | .plain code => code.interp env
   | .readOne address => .read .na1 (address.interp env)
+  | .assignOne dst rhs => .write .na1 (dst.interp env) (rhs.interp env)
   | .letIn rhs tail => .letIn tail.binder (rhs.interp env) (tail.interp env)
 
 def LayoutCode.subst (code : LayoutCode Γ) (σ : Substitution Γ Δ) : LayoutCode Δ :=
   match code with
   | .plain code => .plain (code.subst σ)
   | .readOne address => .readOne (address.subst σ)
+  | .assignOne dst rhs => .assignOne (dst.subst σ) (rhs.subst σ)
   | .letIn rhs tail => .letIn (rhs.subst σ) (tail.subst σ)
 
 structure LayoutBodyJudgment (Γ : List VarSort) where
