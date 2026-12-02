@@ -155,7 +155,7 @@ theorem protected_g_identity {names : Names} {scalar : ScalarRel} {calls : CallR
   iapply expose_call (p := p) (phase := p.phase) (sim := sim) (ext := ext)
     atCall replay_refl bupd_intro $$ [$input publicTag]
   isplitl [publicTag]
-  · dsimp only [ext, publicResult, publicValues, publicScalar]
+  · dsimp only [ext, publicResult, publicValues, publicScalar, PublicScalar.withCalls]
     iframe publicTag
     exact pure_intro (by trivial)
   · dsimp only [sim, world, localResources, ext, post, g]
@@ -264,7 +264,7 @@ private theorem close_protected_f {names : Names} {scalar : ScalarRel} {calls : 
   iintro input
   iapply expose_call_where (p := p) (phase := p.phase) (ready := p.source) (ext := ext)
     atCall phase replay_refl bupd_intro $$ [$input $continuation publicTag]
-  dsimp only [ext, publicResult, publicValues, publicScalar]
+  dsimp only [ext, publicResult, publicValues, publicScalar, PublicScalar.withCalls]
   iframe publicTag
   exact pure_intro (by trivial)
 
@@ -297,7 +297,7 @@ private theorem discard_resume {names : Names} {scalar : ScalarRel} {calls : Cal
   dsimp only [world, resources, post, ext] at *
   iapply (live_at_return (names := names) (scalar := scalar) (calls := calls) (call := call)
     (target := target) (source := source) atT atS ensures)
-  dsimp only [result, publicResult, publicValues, publicScalar]
+  dsimp only [result, publicResult, publicValues, publicScalar, PublicScalar.withCalls]
   isplitr []
   · exact pure_intro rfl
   · exact true_intro
@@ -360,7 +360,7 @@ open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Sim
 omit [CallResource.Resource GF] [HeapView.Resource GF] in
 private theorem observe_scalar (tags : GName) (left right : Sparse.Scalar) :
     publicScalar (GF := GF) tags left right ⊢ ⌜left = right ∨ right = .poison⌝ := by
-  cases left <;> cases right <;> dsimp only [publicScalar]
+  cases left <;> cases right <;> dsimp only [publicScalar, PublicScalar.withCalls]
   all_goals first
     | exact pure_intro (.inr rfl)
     | exact false_elim
@@ -397,7 +397,7 @@ theorem observe_public (tags : GName) (i : Nat) (left right : Source.Result) :
     | place q =>
       obtain ⟨loc, tag, bytes⟩ := p
       obtain ⟨loc', tag', bytes'⟩ := q
-      dsimp only [publicResult, publicObservation, publicScalar]
+      dsimp only [publicResult, publicObservation, publicScalar, PublicScalar.withCalls]
       iintro ⟨%size, %same, _⟩
       obtain ⟨rfl, rfl⟩ := same
       subst bytes'

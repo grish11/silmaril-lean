@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.PublicScalar.Defs
 
 @[expose] public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External
@@ -21,12 +22,8 @@ variable [TagView.Resource GF]
 
 /-- The public scalar slice of the frozen relation. Public call IDs need a
 separate persistent resource and are supported here only against source poison. -/
-def publicScalar (tags : GName) : Sparse.Scalar → Sparse.Scalar → IProp GF
-  | _, .poison => iprop(True)
-  | .integer x, .integer y => iprop(⌜x = y⌝)
-  | .function f, .function g => iprop(⌜f = g⌝)
-  | .pointer l t, .pointer m u => iprop(⌜l = m ∧ t = u⌝ ∗ TagView.Fragment tags t .publicTag)
-  | _, _ => iprop(False)
+def publicScalar (tags : GName) : Sparse.Scalar → Sparse.Scalar → IProp GF :=
+  PublicScalar.withCalls tags (fun _ _ => iprop(False))
 
 def publicValues (tags : GName) : Sparse.Value → Sparse.Value → IProp GF
   | [], [] => iprop(True)

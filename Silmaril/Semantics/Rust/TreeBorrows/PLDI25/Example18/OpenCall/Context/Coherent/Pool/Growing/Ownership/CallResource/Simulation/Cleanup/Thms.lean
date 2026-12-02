@@ -24,6 +24,19 @@ theorem free_effect {s next : Sparse.State} {loc : Location} {tag : Sparse.Numer
 variable {GF : BundledGFunctors} [CallResource.Resource GF] [TagView.Resource GF] [HeapView.Resource GF]
 local bi (IProp GF)
 
+/-- Publish the selected byte and expose its exact lookups in both physical heaps. -/
+theorem publish_observed (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Table}
+    {loc : Location} {tag : Sparse.NumericTag} {c : CallId} {entries : ProtectionMap}
+    {t s : Sparse.State} {vt vs : Sparse.Scalar}
+    (agree : scalar vt vs) (frame : IProp GF) :
+    ⊢ World names scalar (callEntry c (writerPayload tag entries)) kinds
+          (writerView tag loc vt) (writerView tag loc vs) t s ∗
+        Fragment names.calls c (writerPayload tag entries) ∗ Writer names .active loc tag vt vs ∗ frame ==∗
+      PublicWorld names scalar (callEntry c ∅) (Iris.Std.insert kinds tag .publicTag) t s ∗
+        Fragment names.calls c ∅ ∗ TagView.Fragment names.tags tag .publicTag ∗ frame ∗
+        ⌜t.heap loc = some vt ∧ s.heap loc = some vs⌝ :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.publish_observed names agree frame
+
 /-- Publish equal or related bytes, consuming both full writer views and emptying the call payload. -/
 theorem publish (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Table}
     {loc : Location} {tag : Sparse.NumericTag} {c : CallId} {entries : ProtectionMap}
