@@ -43,19 +43,20 @@ def freezeRoot : Sparse.Item :=
 
 def freezeChild (perm : Permission) : Sparse.Item :=
   { child false with entries := fun off =>
-      if off = 0 ∨ off = 1 then some ⟨.initialized, perm⟩
-      else if off = 2 then some ⟨.initialized, .frozen⟩ else none }
+      if off = 0 then some ⟨.initialized, perm⟩
+      else if off = 1 ∨ off = 2 then some ⟨.initialized, .frozen⟩ else none }
 
 def freezeTree (perm : Permission) : Sparse.Tree := [freezeRoot, freezeChild perm]
 
-/-- Offset two carries the child's represented public value and is
-outside the read through the root. -/
+/-- The child represents public values at offsets one and two. Only
+offset one intersects the copy range through the root. -/
 def freezeState (source : Bool) (perm : Permission) : Sparse.State :=
   { state source with
       heap := fun loc => if loc = (1, 2) then some (.integer 25) else (state source).heap loc
       blocks := replaceBlock (state source).blocks 1 (freezeTree perm) }
 
-def freezeBytes : HeapView.Contents := TagView.Mixed.byteAt 2 (.integer 25)
+def freezeBytes : HeapView.Contents :=
+  Iris.Std.insert (TagView.Mixed.byteAt 2 (.integer 25)) 1 (.integer 12)
 
 def freezeView : HeapView.Map := Iris.Std.insert ∅ (1, 1) freezeBytes
 

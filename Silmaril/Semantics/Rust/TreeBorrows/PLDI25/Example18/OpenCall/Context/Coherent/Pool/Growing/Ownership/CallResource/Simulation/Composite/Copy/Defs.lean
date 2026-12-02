@@ -72,6 +72,14 @@ structure ReadRangeFrame (maps : Maps) (p : Sparse.Place) : Prop where
     Iris.Std.PartialMap.get? payload tag = some locations →
     Iris.Std.PartialMap.get? locations loc = some kind → loc ∉ p.locations
 
+/-- Only public views may intersect the read. The public-control proof
+needs Active to imply initialized at each such offset of the old tree. -/
+structure ReadPublicControl (maps : Maps) (t : Sparse.State) (p : Sparse.Place) : Prop where
+  touched : ∀ {tag loc value kind}, Iris.Std.PartialMap.get? maps.tags tag = some kind →
+    TagView.viewByte maps.target tag loc = some value → loc ∈ p.locations →
+    kind = .publicTag ∧ ∀ tree, t.blocks loc.1 = some tree → ∀ item ∈ tree,
+      (item.effective loc.2).WellFormed
+
 variable {GF : BundledGFunctors} [TagView.Resource GF] [CallResource.Public.Resource GF]
 local bi (IProp GF)
 
