@@ -15,7 +15,12 @@ Backends:
   `compress1024` (one `Nat`), `compress1024Sectors` (two `Sector` literals), `compress1024Page`,
   `compress1024Words32` (32 `O256` literals), `compress1024Tree` (`WordTree` literal),
   `compress1024Blocks` (`Vector (O256 × O256) 16` literal), `compress1024Words` (`Vector O256 32`);
-* `build:` rows also construct the input inside the check: a page from the `Nat`
+* the same for `compress1024Lines16` (sixteen `CacheLine` literals) and `compress1024Lines`
+  (`Vector CacheLine 16`);
+* `const:` rows read the input from a constant declared (and checked) once before the timed
+  checks: the representation already exists, and only the access and hashing are timed;
+* `build:` rows also construct the input inside the check (lines from the `Nat`, from adjacent
+  `O256` pairs with `CacheLine.ofHalves`, from sixteen 64-byte lists with `CacheLine.ofListLE?`): a page from the `Nat`
   (`Blake3Page.ofNatWrap`), words from the `Nat`, a page or a `Nat` from a 1024-byte `List UInt8`
   literal. Subtracting the matching materialized row gives the conversion cost.
 
@@ -62,6 +67,21 @@ def sec(x):
     return f"(Sector.ofNatLt {x} (by decide))"
 
 
+CONST = {}  # filled in main: backends reading checked constants
+
+
+def lines(v):
+    return [(v >> (512 * t)) % 2 ** 512 for t in range(16)]
+
+
+def line(x):
+    return f"(CacheLine.ofNatLt {x} (by decide))"
+
+
+def blist64(x):
+    return "([" + ", ".join(str(b) for b in x.to_bytes(64, "little")) + "] : List UInt8)"
+
+
 def blist(v):
     return "[" + ", ".join(str(b) for b in v.to_bytes(1024, "little")) + "]"
 
@@ -76,6 +96,15 @@ BACKENDS = {
     "compress1024Blocks": lambda r, c, v: f"Chunk1024.compress1024Blocks {r} {c} #v[" + ", ".join(
         f"({bv(words(v)[2 * i])}, {bv(words(v)[2 * i + 1])})" for i in range(16)) + "]",
     "compress1024Words": lambda r, c, v: f"Chunk1024.compress1024Words {r} {c} #v[" + ", ".join(bv(w) for w in words(v)) + "]",
+    "compress1024Lines16": lambda r, c, v: f"Chunk1024.compress1024Lines16 {r} {c} " + " ".join(line(x) for x in lines(v)),
+    "compress1024Lines16 (ofNatWrap literals)": lambda r, c, v: f"Chunk1024.compress1024Lines16 {r} {c} " + " ".join(f"(CacheLine.ofNatWrap {x})" for x in lines(v)),
+    "compress1024Sectors (ofNatWrap literals)": lambda r, c, v: f"Chunk1024.compress1024Sectors {r} {c} (Sector.ofNatWrap {v % 2 ** 4096}) (Sector.ofNatWrap {v >> 4096})",
+    "compress1024Lines": lambda r, c, v: f"Chunk1024.compress1024Lines {r} {c} #v[" + ", ".join(line(x) for x in lines(v)) + "]",
+    "build: lines from Nat": lambda r, c, v: f"Chunk1024.compress1024Lines {r} {c} (linesOfNat {v})",
+    "build: lines from words (ofHalves)": lambda r, c, v: f"Chunk1024.compress1024Lines16 {r} {c} " + " ".join(
+        f"(CacheLine.ofHalves {bv(words(v)[2 * i])} {bv(words(v)[2 * i + 1])})" for i in range(16)),
+    "build: lines from 64-byte lists (ofListLE?)": lambda r, c, v: f"Chunk1024.compress1024Lines {r} {c} #v[" + ", ".join(
+        f"((CacheLine.ofListLE? {blist64(x)}).getD default)" for x in lines(v)) + "]",
     "build: page from Nat (ofNatWrap)": lambda r, c, v: f"Chunk1024.compress1024Page {r} {c} (Blake3Page.ofNatWrap {v})",
     "build: words from Nat": lambda r, c, v: f"Chunk1024.compress1024Words {r} {c} (wordsOfNat {v})",
     "build: page from List UInt8": lambda r, c, v: f"(Blake3Page.ofList? ({blist(v)} : List UInt8)).elim 0 (Chunk1024.compress1024Page {r} {c})",
@@ -101,16 +130,41 @@ def main():
     src = ("import Lean\nimport Silmaril.Crypto.Blake3.Swar.Defs\nimport Silmaril.Crypto.Blake3.Chunk1024.Defs\n"
            + harness + "\nopen Silmaril Silmaril.Crypto.Blake3\nset_option maxHeartbeats 0\n"
            + "set_option maxRecDepth 100000\nset_option exponentiation.threshold 8192\n"
+           + "def linesOfNat (v : Nat) : Vector CacheLine 16 :=\n"
+           + "  ⟨((List.range 16).map fun t => CacheLine.ofNatWrap (Nat.shiftRight v (512 * t))).toArray, by simp⟩\n"
            + "def wordsOfNat (v : Nat) : Vector O256 32 :=\n"
            + "  ⟨((List.range 32).map fun k => BitVec.ofNat 256 (Nat.shiftRight v (256 * k))).toArray, by simp⟩\n")
-    names = args.backends or list(BACKENDS)
+    names = args.backends or (list(BACKENDS) + ["const: Nat (compress1024)", "const: Blake3Page",
+        "const: Vector O256 32", "const: Vector CacheLine 16", "const: 16 CacheLine args"])
+    # Already-packed inputs as checked constants (one per input value): the checks below only
+    # reference them, so their literals and range proofs are checked once, at declaration.
+    seen = {}
+    for label, root, ctr, data in cases():
+        v = int.from_bytes(data, "little")
+        if v in seen:
+            continue
+        k = seen[v] = f"in{len(seen)}"
+        src += f"def {k}Nat : Nat := {v}\n"
+        src += f"def {k}Page : Blake3Page := ⟨{sec(v % 2 ** 4096)}, {sec(v >> 4096)}⟩\n"
+        src += f"def {k}Words : Vector O256 32 := #v[" + ", ".join(bv(w) for w in words(v)) + "]\n"
+        src += f"def {k}Lines : Vector CacheLine 16 := #v[" + ", ".join(line(x) for x in lines(v)) + "]\n"
+        for t, x in enumerate(lines(v)):
+            src += f"def {k}L{t} : CacheLine := {line(x)}\n"
+    CONST.update({
+        "const: Nat (compress1024)": lambda r, c, v: f"Chunk1024.compress1024 {r} {c} {seen[v]}Nat",
+        "const: Blake3Page": lambda r, c, v: f"Chunk1024.compress1024Page {r} {c} {seen[v]}Page",
+        "const: Vector O256 32": lambda r, c, v: f"Chunk1024.compress1024Words {r} {c} {seen[v]}Words",
+        "const: Vector CacheLine 16": lambda r, c, v: f"Chunk1024.compress1024Lines {r} {c} {seen[v]}Lines",
+        "const: 16 CacheLine args": lambda r, c, v: f"Chunk1024.compress1024Lines16 {r} {c} " + " ".join(
+            f"{seen[v]}L{t}" for t in range(16)),
+    })
     for rep in range(args.reps):
         for label, root, ctr, data in cases():
             v = int.from_bytes(data, "little")
             exp = ref.pack(ref.chunk_output(ctr, data, root))
             rs = "true" if root else "false"
             for name in (names if rep % 2 == 0 else names[::-1]):
-                src += f'#kbench "{rep}\\t{label}\\t{name}" decide {args.runs} : {BACKENDS[name](rs, ctr, v)} = {exp}\n'
+                src += f'#kbench "{rep}\\t{label}\\t{name}" decide {args.runs} : {(BACKENDS.get(name) or CONST[name])(rs, ctr, v)} = {exp}\n'
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "Bench1024.lean")
         open(path, "w").write(src)
@@ -118,14 +172,14 @@ def main():
     print(ref.environment())
     print("rep\tcase\tbackend\tmode\tmedian_ms\tmin_ms\theartbeats_k\truns_ms")
     rows = []
-    lines = res.stdout.splitlines()
-    for i, line in enumerate(lines):
-        if "KBENCH\t" in line:
-            row = line.split("KBENCH\t", 1)[1]
+    out_lines = res.stdout.splitlines()
+    for i, out_line in enumerate(out_lines):
+        if "KBENCH\t" in out_line:
+            row = out_line.split("KBENCH\t", 1)[1]
             j = i
-            while "]" not in row and j + 1 < len(lines):  # the run list may wrap
+            while "]" not in row and j + 1 < len(out_lines):  # the run list may wrap
                 j += 1
-                row += " " + lines[j].strip()
+                row += " " + out_lines[j].strip()
             print(row)
             rows.append(row.split("\t"))
     if res.returncode != 0 or any("error" in l for l in res.stdout.splitlines()):
