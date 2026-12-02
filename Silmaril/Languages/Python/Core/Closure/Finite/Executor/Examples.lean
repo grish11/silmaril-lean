@@ -321,4 +321,53 @@ example : compares (.bool true) 2 = .ok (.bool false) := rfl
 example : compares .none 0 = .ok (.bool false) := rfl
 example : compares (.function (frame.closure ref (fun _ => .owned 0))) 0 = .ok (.bool false) := rfl
 
+private def execInput : HeapTable :=
+  let heap := HeapTable.empty.reserve 3
+  let marker := Core.Text.ofString "marker"
+  let heap := heap.bind ⟨0⟩ (.dictionaryData [(.text marker, .int 17)]) (by decide)
+  let heap := heap.bind ⟨1⟩ (.dictionaryData [(.text marker, .int 17)]) (by decide)
+  heap.bind ⟨2⟩ (.dictionaryData []) (by decide)
+
+private def execResult (source : Core.Text) :=
+  Closure.Executor.invokeStockExecWith preparation execInput (some ⟨0⟩) some
+    [.text source, .dictionary ⟨2⟩]
+
+private def readExecTarget (heap : HeapTable) (key : String) : Except Failure Value :=
+  Closure.Executor.readItemIndex heap.project (.dictionary ⟨2⟩) (.text (Core.Text.ofString key))
+
+#guard match execResult (Core.Text.ofString "x = marker
+saved = __builtins__") with
+  | .ok .none reached =>
+    reached.next == execInput.next &&
+    (match readExecTarget reached "__builtins__", readExecTarget reached "saved", readExecTarget reached "x" with
+      | .ok (.dictionary first), .ok (.dictionary saved), .ok (.int 17) => first == ⟨0⟩ && saved == first
+      | _, _, _ => false)
+  | _ => false
+
+#guard match Core.Text.ofPoints? [120, 61, 49, 10, 0] with
+  | some source =>
+    match execResult source with
+    | .error (.defined (.raisedInstance (.message .syntaxError message))) reached =>
+      reached.next == execInput.next &&
+      message == Core.Text.ofString "source code string cannot contain null bytes" &&
+      (match readExecTarget reached "__builtins__", readExecTarget reached "x" with
+       | .ok (.dictionary object), .error (.defined (.missingDictionaryKey _)) => object == ⟨0⟩
+       | _, _ => false)
+    | _ => false
+  | none => false
+
+#guard match execResult (Core.Text.ofString "x = marker
+y = unknown") with
+  | .error (.defined (.nameError "unknown")) reached =>
+      match readExecTarget reached "__builtins__", readExecTarget reached "x" with
+      | .ok (.dictionary object), .ok (.int 17) => object == ⟨0⟩
+      | _, _ => false
+  | _ => false
+
+#guard match Closure.Executor.invokeStockExecWith preparation execInput (some ⟨3⟩) some
+    [.text (Core.Text.ofString "pass"), .dictionary ⟨2⟩] with
+  | .error .unsupportedPreparedCall reached =>
+    reached.project.dictionaryEntries? ⟨2⟩ == some [] && reached.next == execInput.next
+  | _ => false
+
 end Silmaril.Languages.Python.Core.Closure.Finite.Executor

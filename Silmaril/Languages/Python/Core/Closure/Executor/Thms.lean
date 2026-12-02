@@ -42,6 +42,23 @@ theorem invokeStockBytes_utf8 {heap : Heap} {text : Core.Text} {contents : List 
   simp [invokeImmediate, invokeStockBytes, stockBytesString, encodeStockBytes, encoded,
     withHeap, Bind.bind, Except.bind, Pure.pure, Except.pure]
 
+/-- A source check error leaves the exact captured reference readable
+from the same target dictionary, without advancing the allocation frontier. -/
+theorem invokeStockExecWith_sourceError_keepsBuiltins {heap : Heap}
+    {object caller : Core.Module.Dictionary.Object} {entries callerEntries : List Core.Module.Dictionary.NamespaceEntry}
+    {source : Value} {failure : Failure}
+    (targetLive : heap.namespaceDictionaryEntries? object = some entries)
+    (missing : Core.Module.Dictionary.namespaceLookup entries execBuiltinsKey = none)
+    (callerLive : heap.namespaceDictionaryEntries? caller = some callerEntries)
+    (sourceError : checkExecSource (some source) = .error failure) :
+    ∃ reached, invokeStockExecWith .ordinary heap (some caller) some [source, .dictionary object] =
+        .error failure reached ∧
+      reached.next = heap.next ∧
+      readBoundDictionary some reached object .getItem [Value.ofTupleElement execBuiltinsKey] =
+        .ok (.dictionary caller) :=
+  Proofs.Languages.Python.Core.Closure.Executor.invokeStockExecWith_sourceError_keepsBuiltins
+    targetLive missing callerLive sourceError
+
 theorem clearBoundDictionary_wrongArity {H : Type} (ops : Preparation H) (heap : H)
     (object : Core.Module.Dictionary.Object) {entries : List Core.Module.Dictionary.Entry} {arity : Nat}
     (live : (ops.project heap).dictionaryEntries? object = some entries) (wrong : arity ≠ 0) :
