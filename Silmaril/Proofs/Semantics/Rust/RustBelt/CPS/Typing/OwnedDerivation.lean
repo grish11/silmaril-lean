@@ -112,24 +112,33 @@ private theorem fork_child_closed {ret : String} {scope : List String} {size : N
   apply let_cont_closed (params := ["result"]) _ closed
   simp [Expr.Closed, value_closed]
 
+theorem instruction_closed {scope L required input rhs output}
+    (instr : Instruction scope L required input rhs output) : rhs.Closed scope := by
+  cases instr with
+  | new => simp [Expr.Closed, value_closed]
+  | intLiteral => rfl
+  | boolLiteral => exact value_closed _ _
+  | path bound _ => exact path_closed bound
+  | intOp _ left right => simp [Expr.Closed, path_closed left, path_closed right]
+  | delete _ bound => simp [Expr.Closed, path_closed bound, value_closed]
+  | assign _ dst src _ => simp [Expr.Closed, path_closed dst, path_closed src]
+  | deref _ bound _ => simpa [Expr.Closed] using path_closed bound
+  | memcpy dst src _ _ => simp [Expr.Closed, path_closed dst, path_closed src, value_closed]
+  | sumUnit bound _ _ => simp [Expr.Closed, path_closed bound]
+  | sumAssign _ dst src _ _ =>
+    simp [Expr.Closed, sumAssignExpr, sumUnitExpr, sumPayloadPath, path_closed dst, path_closed src]
+  | sumMemcpy dst src _ _ _ =>
+    simp [Expr.Closed, sumMemcpyExpr, sumUnitExpr, sumPayloadPath, path_closed dst, path_closed src, value_closed]
+
 theorem body_closed {ret returnL scope T e localCont L returnTy required} (derivation : Body ret returnL scope T e localCont L returnTy required) : e.Closed scope := by
   induction derivation with
-  | new _ _ ih => simpa [Expr.Closed, value_closed] using ih
-  | intLiteral _ _ _ ih => simpa [Expr.Closed, value_closed] using ih
-  | boolLiteral _ _ _ ih => simpa [Expr.Closed, value_closed] using ih
-  | intOp _ _ left right _ _ ih =>
-    simpa [Expr.Closed, path_closed left, path_closed right] using ih
+  | letInstr instr _ _ _ ih => simpa [Expr.Closed, instruction_closed instr] using ih
+  | seqInstr instr _ _ ih => simpa [Expr.Closed, instruction_closed instr] using ih
+  | permute _ _ ih => exact ih
   | ifBool bound _ _ _ yes no =>
     simp [Expr.Closed, Expr.isClosed, Expr.areClosed, path_closed bound, yes, no]
   | releaseValue _ _ ih => exact ih
   | letpath _ bound _ _ ih => simpa [Expr.Closed, path_closed bound] using ih
-  | delete bound _ _ ih => simpa [Expr.Closed, bound, value_closed] using ih
-  | sumUnit bound _ _ _ ih => simpa [Expr.Closed, bound] using ih
-  | sumUnitSlice bound _ _ _ ih => simpa [Expr.Closed, path_closed bound] using ih
-  | sumMove dstBound srcBound _ _ _ ih =>
-    simpa [Expr.Closed, dstBound, srcBound, value_closed] using ih
-  | memcpy dstBound srcBound _ _ _ _ ih =>
-    simpa [Expr.Closed, path_closed dstBound, path_closed srcBound, value_closed] using ih
   | @caseOwn ret returnL returnTy required L localCont scope T rest p owner variants arms bound _ _ length _ _ ih =>
     simp only [Expr.Closed, Expr.isClosed, path_closed bound, Bool.true_and]
     apply are_closed_of_members
@@ -171,9 +180,6 @@ theorem body_closed {ret returnL scope T e localCont L returnTy required} (deriv
   | letCont _ _ _ _ _ _ _ contIH tailIH =>
     exact let_cont_closed (closed_weaken _ contIH (fun _ mem => List.mem_cons_of_mem _ mem)) tailIH
   | letContRec _ _ _ _ _ _ _ contIH tailIH => exact let_cont_closed contIH tailIH
-  | assign _ dstBound srcBound _ _ _ ih =>
-    simpa [Expr.Closed, path_closed dstBound, path_closed srcBound] using ih
-  | deref _ _ bound _ _ _ ih => simpa [Expr.Closed, path_closed bound] using ih
   | returnBox retBound bound _ => simp [Expr.Closed, retBound, bound]
   | @letFunction _ _ _ _ _ _ _ scope _ _ calleeRet _ _ params scheme _ _ _ _ _ calleeIH tailIH =>
     have closed := closed_weaken _ (calleeIH (closureParameter scheme) static)
@@ -435,7 +441,7 @@ private theorem scope_after (env : Environment) {scope : List String}
 section Substitution
 
 attribute [local simp] Expr.letIn Expr.subst Expr.substEach Binder.names Binder.name?
-  List.filterMap newExpr deleteExpr memcpyExpr sumUnitExpr sumMemcpyExpr sumPayloadPath value_fixed
+  List.filterMap newExpr deleteExpr memcpyExpr sumUnitExpr sumAssignExpr sumMemcpyExpr sumPayloadPath value_fixed
 
 private theorem close_let (env : Environment) (b : Binder) (rhs body : Expr)
     (fresh : ∀ x ∈ env.names, x ∉ Binder.names [b]) :
@@ -558,6 +564,15 @@ private theorem close_sum_unit (env : Environment) (tag : Int) (p : Expr) :
   induction env generalizing p with
   | nil => rfl
   | cons pair env ih => rcases pair with ⟨x, v⟩; simpa [close_cons] using ih (p.subst x v.toExpr)
+
+private theorem close_sum_assign (env : Environment) (tag : Int) (dst src : Expr) :
+    env.close (sumAssignExpr tag dst src) =
+      sumAssignExpr tag (env.close dst) (env.close src) := by
+  induction env generalizing dst src with
+  | nil => rfl
+  | cons pair env ih =>
+    rcases pair with ⟨x, v⟩
+    simpa [close_cons] using ih (dst.subst x v.toExpr) (src.subst x v.toExpr)
 
 private theorem close_sum_move (env : Environment) (tag n : Int) (dst src : Expr) :
     env.close (sumMemcpyExpr tag n dst src) =
@@ -1027,6 +1042,27 @@ private theorem scoped_with_head {scope : List String} {p : Expr} {slot : Slot} 
   · exact bound
   · exact pathsBound a mem
 
+private theorem instruction_retained_bound {scope L E input rhs output}
+    (instr : Instruction scope L E input rhs output) :
+    ∀ a ∈ output.retained, PathBound scope a.1 := by
+  cases instr
+  case assign _ dst _ _ => exact scoped_with_head dst (by simp)
+  case deref _ bound _ => exact scoped_with_head bound (by simp)
+  case memcpy dst src _ _ => exact scoped_with_head dst (scoped_with_head src (by simp))
+  case sumUnit dst _ _ => exact scoped_with_head dst (by simp)
+  case sumAssign _ dst _ _ _ => exact scoped_with_head dst (by simp)
+  case sumMemcpy dst src _ _ _ => exact scoped_with_head dst (scoped_with_head src (by simp))
+  all_goals simp
+
+private theorem output_bind_bound {scope : List String} {output : InstructionOutput} {x : String}
+    (bound : ∀ a ∈ output.retained, PathBound scope a.1) :
+    ∀ a ∈ output.bind x, PathBound (x :: scope) a.1 := by
+  intro a member
+  rcases List.mem_append.mp member with retained | result
+  · exact path_weaken (bound a retained) (fun _ mem => List.mem_cons_of_mem _ mem)
+  · obtain ⟨slot, _, rfl⟩ := List.mem_map.mp result
+    exact .var List.mem_cons_self
+
 private theorem forall2_mapped_of_lookup {α β α' β' : Type}
     (f : α → α') (g : β → β') (R : α' → β' → Prop) {xs : List α} {ys : List β}
     (length : xs.length = ys.length)
@@ -1113,6 +1149,17 @@ theorem product_parts_interp (env : Environment) (p : Expr) (n : Nat) (fields : 
 private theorem interp_append (env : Environment) (T U : OwnedDerivation.Context) :
     Context.interp (GF := GF) env (T ++ U) = Context.interp env T ++ Context.interp env U :=
   List.map_append
+
+private theorem output_bind_interp (env : Environment) {scope : List String}
+    (names : env.names.Perm scope) (output : InstructionOutput) (x : String) (fresh : x ∉ scope)
+    (bound : ∀ a ∈ output.retained, PathBound scope a.1) (v : Value) :
+    Context.interp (GF := GF) (env ++ [(x, v)]) (output.bind x) = output.interp env v := by
+  unfold InstructionOutput.bind InstructionOutput.interp
+  rw [interp_append, interp_extend env x v output.retained scope names bound]
+  have boundValue : (env ++ [(x, v)] : Environment).close (.var x) = v.toExpr := by
+    rw [close_extend, close_var_fresh env x (fun mem => fresh (names.mem_iff.mp mem))]
+    simp [Expr.subst]
+  cases output.result <;> simp [Context.interp, boundValue]
 
 private theorem interp_perm (env : Environment) {T U : OwnedDerivation.Context} (perm : T.Perm U) :
     (Context.interp (GF := GF) env T).Perm (Context.interp env U) :=
@@ -1822,25 +1869,122 @@ theorem write_access_interp (E : ExternalCtx) {required : ExternalCtx} {L : Loca
   | unique κ ty live =>
     exact write_uniq E L κ ty.width ty.interp.own (sized (.initialized ty)) (call_lifetime_interp E available live)
 
-private theorem memcpy_body (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
-    (env : Environment) {required : ExternalCtx} {T rest : OwnedDerivation.Context} {dst src next : Expr}
-    {dstIn dstOut srcIn srcOut : Slot} {ty : Contents}
-    (closed : (env.close next).Closed []) (available : required ⊆ E)
-    (write : WriteAccess L required dstIn ty dstOut) (read : ReadAccess L required srcIn ty srcOut)
-    (take : ExtractInputs T [(dst, dstIn), (src, srcIn)] rest) :
-    typedBody E L C (Context.interp env ((dst, dstOut) :: (src, srcOut) :: rest))
-      (env.close next) ⊢
-    typedBody E L C (Context.interp env T)
-      (.letIn .anon (memcpyExpr (env.close dst) (.lit (.int ty.width)) (env.close src)) (env.close next)) := by
-  have writeIn : dstIn.isHasty := by cases write <;> rfl
-  have readIn : srcIn.isHasty := by cases read <;> rfl
-  have extract := extract_inputs_frame_interp (GF := GF) E L env take
-  rw [hasty_interp_cons env dst dstIn _ writeIn, hasty_interp_cons env src srcIn [] readIn] at extract
-  rw [hasty_interp_cons env dst dstOut _ (write_output_hasty write),
-    hasty_interp_cons env src srcOut rest (read_output_hasty read)]
-  exact type_memcpy_extract E L C _ _ ty.width ty.own dstIn.own dstOut.own srcIn.own srcOut.own (sized ty)
-    (write_access_interp E available write) (read_access_interp E available read)
-    (ty.width : Int) rfl (env.close dst) (env.close src) (env.close next) closed extract
+/-- Interpret the syntax-directed input/output judgment with the original
+operand order and exact Read and Write transitions. -/
+theorem instruction_typed {scope L required input rhs output}
+    (instr : Instruction scope L required input rhs output) (E : ExternalCtx)
+    (available : required ⊆ E) (env : Environment) :
+    ⊢ typedInstruction E L (Context.interp (GF := GF) env input) (env.close rhs) (output.interp env) := by
+  cases instr with
+  | new n =>
+    rw [close_new]
+    have eq : (⟨[], some (.whole (.uninit n))⟩ : InstructionOutput).interp (GF := GF) env =
+        fun v => [.hasty v.toExpr (boxOwnership (n : Int).toNat (uninitOwnership (n : Int).toNat))] := by
+      funext v
+      rw [Int.toNat_natCast]
+      rfl
+    rw [eq]
+    exact type_new_instr (GF := GF) E L (n : Int) (Int.natCast_nonneg n)
+  | intLiteral z =>
+    rw [close_closed env (.lit (.int z)) (by rfl)]
+    exact type_int_instr z E L
+  | boolLiteral b =>
+    rw [close_closed env _ (value_closed (Typing.boolLiteral b) [])]
+    exact type_bool_instr b E L
+  | path bound hasty =>
+    rename_i slot
+    rw [hasty_interp_cons env rhs slot [] hasty]
+    have result (v : Value) : (⟨[], some slot⟩ : InstructionOutput).interp (GF := GF) env v =
+        [.hasty v.toExpr slot.own] := congrArg List.singleton (slot_entry_hasty slot v.toExpr hasty)
+    rw [funext result]
+    exact type_path_instr E L (env.close rhs) slot.own
+  | @intOp p q op _ _ =>
+    rw [close_bin_op]
+    cases op
+    · exact type_plus_instr E L (env.close p) (env.close q)
+    · exact type_minus_instr E L (env.close p) (env.close q)
+    · exact type_le_instr E L (env.close p) (env.close q)
+  | delete ty _ =>
+    rw [close_delete]
+    exact type_delete_instr E L ty.width ty.own (sized ty) _
+  | @assign dst src dstIn dstOut slot ty value _ _ write =>
+    rw [close_write, hasty_interp_cons env dst dstIn _ (by cases write <;> rfl),
+      hasty_interp_cons env src slot [] value.hasty, boxable_own value]
+    have access := write_access_interp (GF := GF) E available write
+    rw [value.width_eq] at access
+    have output (v : Value) : (⟨[(dst, dstOut)], none⟩ : InstructionOutput).interp (GF := GF) env v =
+        [.hasty (env.close dst) dstOut.own] := by
+      simp only [InstructionOutput.interp, Option.toList_none, List.map_nil, List.append_nil]
+      exact hasty_interp_cons env dst dstOut [] (write_output_hasty write)
+    rw [funext output]
+    exact type_assign_one_instr E L dstIn.own ty.own dstOut.own access (env.close dst) (env.close src)
+  | @deref p slot ty srcIn srcOut value _ read =>
+    rw [close_read, hasty_interp_cons env p srcIn [] (by cases read <;> rfl)]
+    have access := read_access_interp (GF := GF) E available read
+    have output (v : Value) : (⟨[(p, srcOut)], some slot⟩ : InstructionOutput).interp (GF := GF) env v =
+        [.hasty (env.close p) srcOut.own, .hasty v.toExpr slot.own] := by
+      unfold InstructionOutput.interp
+      simp only [Option.toList_some, List.map_cons, List.map_nil]
+      rw [hasty_interp_cons _ _ _ _ (read_output_hasty read), slot_entry_hasty _ _ value.hasty]
+      rfl
+    rw [funext output, boxable_own value]
+    exact type_deref_one_instr E L srcIn.own ty.own srcOut.own (value.width_eq ▸ sized ty) access (env.close p)
+  | @memcpy dst src dstIn dstOut srcIn srcOut ty _ _ write read =>
+    rw [close_copy, hasty_interp_cons env dst dstIn _ (by cases write <;> rfl),
+      hasty_interp_cons env src srcIn [] (by cases read <;> rfl)]
+    have output (v : Value) : (⟨[(dst, dstOut), (src, srcOut)], none⟩ : InstructionOutput).interp (GF := GF) env v =
+        [.hasty (env.close dst) dstOut.own, .hasty (env.close src) srcOut.own] := by
+      unfold InstructionOutput.interp
+      rw [hasty_interp_cons _ _ _ _ (write_output_hasty write), hasty_interp_cons _ _ _ _ (read_output_hasty read)]
+      rfl
+    rw [funext output]
+    exact type_memcpy_instr E L ty.width ty.own dstIn.own dstOut.own srcIn.own srcOut.own (sized ty)
+      (write_access_interp E available write) (read_access_interp E available read)
+      (ty.width : Int) rfl (env.close dst) (env.close src)
+  | @sumUnit dst dstIn dstOut variants tag _ lookup write =>
+    rw [close_sum_unit, hasty_interp_cons env dst dstIn [] (by cases write <;> rfl)]
+    have access := write_access_interp (GF := GF) E available write
+    have width := interp_width (GF := GF) (.sum variants)
+    change ⊢ typedWrite E L dstIn.own (Layout.sum variants).width (packedSum (interpVariants variants)).own dstOut.own at access
+    rw [← width] at access
+    have output (v : Value) : (⟨[(dst, dstOut)], none⟩ : InstructionOutput).interp (GF := GF) env v =
+        [.hasty (env.close dst) dstOut.own] := by
+      simp only [InstructionOutput.interp, Option.toList_none, List.map_nil, List.append_nil]
+      exact hasty_interp_cons env dst dstOut [] (write_output_hasty write)
+    rw [funext output]
+    exact type_sum_unit_instr E L tag (interpVariants variants) dstIn.own dstOut.own (env.close dst)
+      (interp_variant lookup) access
+  | @sumAssign dst src dstIn dstOut slot payload variants tag value _ _ lookup write =>
+    rw [close_sum_assign, hasty_interp_cons env dst dstIn _ (by cases write <;> rfl),
+      hasty_interp_cons env src slot [] value.hasty, boxable_own value]
+    have access := write_access_interp (GF := GF) E available write
+    have width := interp_width (GF := GF) (.sum variants)
+    change ⊢ typedWrite E L dstIn.own (Layout.sum variants).width (packedSum (interpVariants variants)).own dstOut.own at access
+    rw [← width] at access
+    have output (v : Value) : (⟨[(dst, dstOut)], none⟩ : InstructionOutput).interp (GF := GF) env v =
+        [.hasty (env.close dst) dstOut.own] := by
+      simp only [InstructionOutput.interp, Option.toList_none, List.map_nil, List.append_nil]
+      exact hasty_interp_cons env dst dstOut [] (write_output_hasty write)
+    rw [funext output]
+    exact type_sum_assign_instr E L tag (interpVariants variants) payload.interp dstIn.own dstOut.own
+      (env.close dst) (env.close src) (interp_variant lookup) access
+  | @sumMemcpy dst src dstIn dstOut srcIn srcOut payload variants tag _ _ lookup write read =>
+    rw [close_sum_move, hasty_interp_cons env dst dstIn _ (by cases write <;> rfl),
+      hasty_interp_cons env src srcIn [] (by cases read <;> rfl), ← interp_width (GF := GF) payload]
+    have access := write_access_interp (GF := GF) E available write
+    have width := interp_width (GF := GF) (.sum variants)
+    change ⊢ typedWrite E L dstIn.own (Layout.sum variants).width (packedSum (interpVariants variants)).own dstOut.own at access
+    rw [← width] at access
+    have output (v : Value) : (⟨[(dst, dstOut), (src, srcOut)], none⟩ : InstructionOutput).interp (GF := GF) env v =
+        [.hasty (env.close dst) dstOut.own, .hasty (env.close src) srcOut.own] := by
+      unfold InstructionOutput.interp
+      rw [hasty_interp_cons _ _ _ _ (write_output_hasty write), hasty_interp_cons _ _ _ _ (read_output_hasty read)]
+      rfl
+    rw [funext output]
+    have srcAccess := read_access_interp (GF := GF) E available read
+    change ⊢ typedRead E L srcIn.own payload.interp.own srcOut.own at srcAccess
+    exact type_sum_memcpy_instr (GF := GF) E L tag (interpVariants variants) payload.interp dstIn.own dstOut.own
+      srcIn.own srcOut.own (env.close dst) (env.close src) (interp_variant lookup) access srcAccess
 
 private theorem fork_child_typed (E : ExternalCtx) (T : TypeCtx GF) (ret : String)
     (result : Layout) (child : Expr) (closed : child.Closed [ret])
@@ -1888,40 +2032,50 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     (matching : ContinuationsInterp returnL ret env localCont C returnTy) (pathsBound : ∀ a ∈ T, PathBound scope a.1) :
     ⊢ typedBody E L C (Context.interp env T) (env.close e) := by
   induction derivation generalizing E env C with
-  | @new ret returnL returnTy required L localCont scope T x n next fresh tail ih =>
-    rw [close_let env _ _ _ (fresh_for_let env names fresh), close_new]
-    iapply type_new E L C (Context.interp (GF := GF) env T) (.named x) (n : Int)
-      (env.close next) (close_for_binder env x names (body_closed tail)) (Int.natCast_nonneg n)
-    have width : (n : Int).toNat = n := Int.toNat_natCast n
-    isimp only [width]
-    exact typed_under_binder E L ret localCont C env scope x T (.whole (.uninit n)) next names matching pathsBound fresh rfl (ih E available C)
-  | @intLiteral ret returnL returnTy required L localCont scope T x next z fresh tail ih =>
-    rw [close_let env _ _ _ (fresh_for_let env names fresh),
-      close_closed env (.lit (.int z)) (by rfl)]
-    iapply type_int z E L C (Context.interp (GF := GF) env T) (.named x)
-      (env.close next) (close_for_binder env x names (body_closed tail))
-    exact typed_under_binder E L ret localCont C env scope x T (.value .integer) next
-      names matching pathsBound fresh rfl (ih E available C)
-  | @boolLiteral ret returnL returnTy required L localCont scope T x next b fresh tail ih =>
-    rw [close_let env _ _ _ (fresh_for_let env names fresh),
-      close_closed env _ (value_closed (Typing.boolLiteral b) [])]
-    iapply type_bool b E L C (Context.interp (GF := GF) env T) (.named x)
-      (env.close next) (close_for_binder env x names (body_closed tail))
-    exact typed_under_binder E L ret localCont C env scope x T (.value .boolean) next
-      names matching pathsBound fresh rfl (ih E available C)
-  | @intOp ret returnL returnTy required L localCont scope T rest x p q next op fresh _ _ take tail ih =>
-    rw [close_let env _ _ _ (fresh_for_let env names fresh), close_bin_op]
-    have result : op.resultOwnership (GF := GF) = (Slot.value (intOpLayout op)).own := by cases op <;> rfl
-    have extract := extract_inputs_frame_interp (GF := GF) E L env take
-    change TypeCtxExtractCtx E L [.hasty (env.close p) integerOwnership,
-      .hasty (env.close q) integerOwnership]
-      (Context.interp (GF := GF) env T) (Context.interp (GF := GF) env rest) at extract
-    iapply type_int_op op E L C (Context.interp (GF := GF) env T)
-      (Context.interp (GF := GF) env rest) (env.close p) (env.close q) (.named x)
-      (env.close next) (close_for_binder env x names (body_closed tail)) extract
-    isimp only [result]
-    exact typed_under_binder E L ret localCont C env scope x rest (.value (intOpLayout op)) next
-      names matching (inputs_frame_bound take pathsBound) fresh rfl (ih E available C)
+  | @letInstr ret returnL returnTy required L localCont scope T input rest output x rhs next
+      instr fresh take tail ih =>
+    rw [close_let env _ _ _ (fresh_for_let env names fresh)]
+    iapply type_let E L C (Context.interp env T) (Context.interp env rest)
+      (Context.interp env input) (output.interp env) (.named x) (env.close rhs) (env.close next)
+      (close_for_binder env x names (body_closed tail)) (instruction_typed instr E available env)
+      (extract_inputs_frame_interp E L env take)
+    iintro %v
+    have restBound := inputs_frame_bound take pathsBound
+    have outBound := instruction_retained_bound instr
+    have context : ∀ a ∈ output.bind x ++ rest, PathBound (x :: scope) a.1 := by
+      intro a mem
+      rcases List.mem_append.mp mem with mem | mem
+      · exact output_bind_bound outBound a mem
+      · exact path_weaken (restBound a mem) (fun _ h => List.mem_cons_of_mem _ h)
+    have typed := ih E available C (env ++ [(x, v)]) (extended_names env x v names)
+      (continuations_extend matching [(x, v)]) context
+    rw [interp_append, output_bind_interp env names output x fresh outBound v,
+      interp_extend env x v rest scope names restBound, close_extend] at typed
+    exact typed
+  | @seqInstr ret returnL returnTy required L localCont scope T input rest output rhs next
+      instr take tail ih =>
+    rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?])]
+    iapply type_seq E L C (Context.interp env T) (Context.interp env rest)
+      (Context.interp env input) (Context.interp env output) (env.close rhs) (env.close next)
+      (scope_after env names (body_closed tail))
+      (by
+        have eq : (⟨output, none⟩ : InstructionOutput).interp (GF := GF) env = fun _ => Context.interp env output := by
+          funext v
+          exact List.append_nil _
+        rw [← eq]
+        exact instruction_typed instr E available env)
+      (extract_inputs_frame_interp E L env take)
+    have context : ∀ a ∈ output ++ rest, PathBound scope a.1 := by
+      intro a mem
+      rcases List.mem_append.mp mem with mem | mem
+      · exact instruction_retained_bound instr a mem
+      · exact inputs_frame_bound take pathsBound a mem
+    have typed := ih E available C env names matching context
+    rw [interp_append] at typed
+    exact typed
+  | @permute ret returnL returnTy required L localCont scope T U e perm _ ih =>
+    iapply typed_body_tctx_incl E L C (tctx_incl_perm E L (interp_perm env perm))
+    exact ih E available C env names matching (fun a mem => pathsBound a (perm.mem_iff.mpr mem))
   | @ifBool ret returnL returnTy required L localCont scope T p yes no _ condition _ _ ihYes ihNo =>
     rw [close_case_path]
     simp only [List.map_cons, List.map_nil]
@@ -1944,97 +2098,6 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
       (.named x) (env.close next) (close_for_binder env x names (body_closed tail)) extract
     exact typed_under_binder E L ret localCont C env scope x rest slot next names matching
       (extract_rest_bound take pathsBound) fresh (extract_hasty take) (ih E available C)
-  | @delete ret returnL returnTy required L localCont scope T rest p ty next _ take tail ih =>
-    rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]), close_delete]
-    let rest' := Context.interp (GF := GF) env rest
-    let place := env.close (.var p)
-    have extract := extract_interp (GF := GF) E L env take
-    change TypeCtxExtractHasty E L place (boxOwnership ty.width ty.own)
-      (Context.interp (GF := GF) env T) rest' at extract
-    iapply typed_body_tctx_incl E L C extract
-    iapply type_delete E L C _ rest' ty.width ty.own (sized ty) place (env.close next)
-      (scope_after env names (body_closed tail)) (.refl _)
-    exact ih E available C env names matching (extract_rest_bound take pathsBound)
-  | @sumUnit ret returnL returnTy required L localCont scope T rest p variants next tag bound lookup take tail ih =>
-    rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]), close_sum_unit]
-    let types := interpVariants (GF := GF) variants
-    let sumTy := packedSum types
-    let width := (Layout.sum variants).width
-    let before := boxOwnership width (uninitOwnership (GF := GF) width)
-    let after := boxOwnership width sumTy.own
-    have sizeEq : sumTy.size = width := interp_width (.sum variants)
-    have tagNat : (tag : Int).toNat = tag := Int.toNat_natCast tag
-    have sumSized : OwnershipHasSize sumTy.own width := sized (.initialized (.sum variants))
-    have write : ⊢ typedWrite E L before sumTy.size sumTy.own after := by
-      rw [sizeEq]
-      exact write_box E L width (uninitOwnership width) sumTy.own (uninit_ownership_has_size width) sumSized
-    have takeDst : TypeCtxExtractHasty E L (env.close (.var p)) before
-        (Context.interp (GF := GF) env T) (Context.interp (GF := GF) env rest) :=
-      tctx_incl_perm E L (take.map _)
-    have lookup' : types[(tag : Int).toNat]? = some packedUnit := by
-      rw [tagNat]
-      exact interp_variant lookup
-    iapply type_sum_unit E L C (Context.interp (GF := GF) env T) (Context.interp (GF := GF) env rest)
-      (tag : Int) types before after (env.close (.var p)) (env.close next)
-      (scope_after env names (body_closed tail)) (Int.natCast_nonneg tag) sumTy rfl takeDst lookup' write
-    exact ih E available C env names matching (scoped_with_head (.var bound)
-      (scoped_remainder (input := [(.var p, .whole (.uninit width))]) take pathsBound))
-  | @sumUnitSlice ret returnL returnTy required L localCont scope T rest p n variants next tag
-      bound lookup take tail ih =>
-    rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]), close_sum_unit]
-    let types := interpVariants (GF := GF) variants
-    let sumTy := packedSum types
-    let width := (Layout.sum variants).width
-    let before := (Slot.slice n (.uninit width)).own (GF := GF)
-    let after := (Slot.slice n (.initialized (.sum variants))).own (GF := GF)
-    have write : ⊢ typedWrite E L before sumTy.size sumTy.own after := by
-      rw [show sumTy.size = width from interp_width (.sum variants)]
-      exact Borrow.write_own_sized E L n width _ _ (uninit_ownership_has_size width)
-    have lookup' : types[(tag : Int).toNat]? = some packedUnit := by
-      rw [Int.toNat_natCast]
-      exact interp_variant lookup
-    iapply type_sum_unit E L C (Context.interp (GF := GF) env T) (Context.interp (GF := GF) env rest)
-      (tag : Int) types before after (env.close p) (env.close next)
-      (scope_after env names (body_closed tail)) (Int.natCast_nonneg tag) sumTy rfl
-      (extract_interp E L env take) lookup' write
-    exact ih E available C env names matching (scoped_with_head bound (extract_rest_bound take pathsBound))
-  | @sumMove ret returnL returnTy required L localCont scope T rest dst src payload variants next tag dstBound srcBound lookup take tail ih =>
-    rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]), close_sum_move]
-    let types := interpVariants (GF := GF) variants
-    let sumTy := packedSum types
-    let width := (Layout.sum variants).width
-    let payloadTy := payload.interp (GF := GF)
-    let dstIn := boxOwnership width (uninitOwnership (GF := GF) width)
-    let dstOut := boxOwnership width sumTy.own
-    let srcIn := boxOwnership payload.width payloadTy.own
-    let srcOut := boxOwnership payload.width (uninitOwnership (GF := GF) payload.width)
-    have sizeEq : sumTy.size = width := interp_width (.sum variants)
-    have payloadEq : payloadTy.size = payload.width := interp_width payload
-    have tagNat : (tag : Int).toNat = tag := Int.toNat_natCast tag
-    have sumSized : OwnershipHasSize sumTy.own width := sized (.initialized (.sum variants))
-    have payloadSized : OwnershipHasSize payloadTy.own payload.width := sized (.initialized payload)
-    have write : ⊢ typedWrite E L dstIn sumTy.size sumTy.own dstOut := by
-      rw [sizeEq]
-      exact write_box E L width (uninitOwnership width) sumTy.own (uninit_ownership_has_size width) sumSized
-    have read := read_box_move E L payload.width payloadTy.own payloadSized
-    have takeBoth : TypeCtxExtractCtx E L [.hasty (env.close (.var dst)) dstIn, .hasty (env.close (.var src)) srcIn]
-        (Context.interp (GF := GF) env T) (Context.interp (GF := GF) env rest) :=
-      tctx_extract_ctx_perm E L (take.map _)
-    have lookup' : types[(tag : Int).toNat]? = some payloadTy := by
-      rw [tagNat]
-      exact interp_variant lookup
-    iapply type_sum_memcpy E L C (Context.interp (GF := GF) env T) (Context.interp (GF := GF) env rest)
-      (tag : Int) types payloadTy dstIn dstOut srcIn srcOut (env.close (.var dst)) (env.close (.var src))
-      (env.close next) (payload.width : Int) (scope_after env names (body_closed tail))
-      (Int.natCast_nonneg tag) sumTy rfl takeBoth lookup' write read (congrArg Int.ofNat payloadEq)
-    exact ih E available C env names matching (scoped_with_head (.var dstBound) (scoped_with_head (.var srcBound)
-      (scoped_remainder (input := [(.var dst, .whole (.uninit width)), (.var src, .whole (.initialized payload))]) take pathsBound)))
-  | @memcpy ret returnL returnTy required L localCont scope T rest dst src dstIn dstOut srcIn srcOut ty next
-      dstBound srcBound write read take tail ih =>
-    rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]), close_copy]
-    iapply memcpy_body E L C env (scope_after env names (body_closed tail)) available write read take
-    exact ih E available C env names matching (scoped_with_head dstBound (scoped_with_head srcBound
-      (inputs_frame_bound take pathsBound)))
   | @caseOwn ret returnL returnTy required L localCont scope T rest p owner variants arms bound sum take length _ owning ih =>
     rw [close_case, List.map_map]
     let types := interpVariants (GF := GF) variants
@@ -2268,51 +2331,6 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
       | cons _ _ ih => exact .cons (Or.inr rfl) ih
     exact type_jump E C (ownedEntry entryL slots k) _ args (evaluated args.toList) present extract
 
-  | @assign ret returnL returnTy required L localCont scope T rest dst src dstIn dstOut slot ty next
-      value dstBound _ write take tail ih =>
-    rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]), close_write]
-    let p := env.close dst
-    let rhs := env.close src
-    have hasty : dstIn.isHasty := by cases write <;> rfl
-    have extract := extract_inputs_frame_interp (GF := GF) E L env take
-    rw [hasty_interp_cons env dst dstIn _ hasty, hasty_interp_cons env src slot [] value.hasty,
-      boxable_own value] at extract
-    have access := write_access_interp (GF := GF) E available write
-    rw [value.width_eq] at access
-    iapply type_seq E L C _ _ _ [.hasty p dstOut.own] (.write .na1 p rhs) (env.close next)
-      (scope_after env names (body_closed tail)) (type_assign_one_instr E L _ _ _ access p rhs)
-      extract
-    have typed := ih E available C env names matching (scoped_with_head dstBound (inputs_frame_bound take pathsBound))
-    rw [hasty_interp_cons _ _ _ _ (write_output_hasty write)] at typed
-    exact typed
-  | @deref ret returnL returnTy required L localCont scope T rest p x slot ty srcIn srcOut next
-      value fresh bound read take tail ih =>
-    rw [close_let env _ _ _ (fresh_for_let env names fresh), close_read]
-    let place := env.close p
-    let input : TypeCtx GF := [.hasty place srcIn.own]
-    let output : Value → TypeCtx GF := fun v => [.hasty place srcOut.own, .hasty v.toExpr slot.own]
-    have extract : TypeCtxExtractCtx E L input (Context.interp (GF := GF) env T) (Context.interp env rest) :=
-      extract_interp (GF := GF) E L env take
-    have ownSized : OwnershipHasSize (slot.own (GF := GF)) 1 := by
-      rw [boxable_own value]
-      exact value.width_eq ▸ sized ty
-    have access : ⊢ typedRead E L srcIn.own slot.own srcOut.own := by
-      rw [boxable_own value]
-      exact read_access_interp E available read
-    iapply type_let E L C _ _ input output (.named x) (.read .na1 place) (env.close next)
-      (close_for_binder env x names (body_closed tail))
-      (type_deref_one_instr E L _ _ _ ownSized access place) extract
-    iintro %v
-    let remains : OwnedDerivation.Context := (p, srcOut) :: rest
-    have frame := scoped_with_head (slot := srcOut) bound (extract_rest_bound take pathsBound)
-    have perm : (output v ++ Context.interp env rest).Perm
-        (.hasty v.toExpr slot.own :: Context.interp env remains) := by
-      rw [hasty_interp_cons env p srcOut rest (read_output_hasty read)]
-      exact List.Perm.swap _ _ _
-    iapply typed_body_tctx_incl E L C (tctx_incl_perm E L perm)
-    have result := typed_under_binder E L ret localCont C env scope x remains slot
-      next names matching frame fresh value.hasty (ih E available C)
-    iapply result $$ %v
   | @returnBox ret returnL returnTy required localCont scope T p _ bound take =>
     obtain ⟨arg, argValue⟩ := close_var_value env p (names.mem_iff.mpr bound)
     obtain ⟨k, retValue, present⟩ := continuation_return matching

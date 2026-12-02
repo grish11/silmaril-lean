@@ -462,6 +462,64 @@ def forkChild (ret : String) (size : Nat) (body : Expr) : Expr :=
   .letCont (.named ret) [.named "result"]
     (.letIn .anon (deleteExpr (size : Int) (.var "result")) (.lit .poison)) body
 
+/-- An instruction returns its retained paths in order, then optionally owns
+the value returned by the instruction. -/
+structure InstructionOutput where
+  retained : Context
+  result : Option Slot
+
+/-- The syntactic context exposed to the body of a named let. -/
+def InstructionOutput.bind (output : InstructionOutput) (x : String) : Context :=
+  output.retained ++ output.result.toList.map (fun slot => (Expr.var x, slot))
+
+/-- Syntax-only judgment for the frozen returning instructions. The input
+list is in operand order and every layout or access premise is syntactic. -/
+inductive Instruction (scope : List String) (L : LocalCtx) (E : ExternalCtx) :
+    Context → Expr → InstructionOutput → Prop where
+  | new (n : Nat) :
+      Instruction scope L E [] (newExpr (n : Int)) ⟨[], some (.whole (.uninit n))⟩
+  | intLiteral (z : Int) :
+      Instruction scope L E [] (.lit (.int z)) ⟨[], some (.value .integer)⟩
+  | boolLiteral (b : Bool) :
+      Instruction scope L E [] (Typing.boolLiteral b).toExpr ⟨[], some (.value .boolean)⟩
+  | path {p : Expr} {slot : Slot} (bound : PathBound scope p) (hasty : slot.isHasty) :
+      Instruction scope L E [(p, slot)] p ⟨[], some slot⟩
+  | intOp {p q : Expr} (op : IntOp) (left : PathBound scope p) (right : PathBound scope q) :
+      Instruction scope L E [(p, .value .integer), (q, .value .integer)] (.binOp op.binOp p q)
+        ⟨[], some (.value (intOpLayout op))⟩
+  | delete {p : Expr} (ty : Contents) (bound : PathBound scope p) :
+      Instruction scope L E [(p, .whole ty)] (deleteExpr (ty.width : Int) p) ⟨[], none⟩
+  | assign {dst src dstIn dstOut slot ty} (value : Boxable slot ty)
+      (dstBound : PathBound scope dst) (srcBound : PathBound scope src)
+      (write : WriteAccess L E dstIn ty dstOut) :
+      Instruction scope L E [(dst, dstIn), (src, slot)] (.write .na1 dst src) ⟨[(dst, dstOut)], none⟩
+  | deref {p slot ty srcIn srcOut} (value : Boxable slot ty) (bound : PathBound scope p)
+      (read : ReadAccess L E srcIn ty srcOut) :
+      Instruction scope L E [(p, srcIn)] (.read .na1 p) ⟨[(p, srcOut)], some slot⟩
+  | memcpy {dst src dstIn dstOut srcIn srcOut ty}
+      (dstBound : PathBound scope dst) (srcBound : PathBound scope src)
+      (write : WriteAccess L E dstIn ty dstOut) (read : ReadAccess L E srcIn ty srcOut) :
+      Instruction scope L E [(dst, dstIn), (src, srcIn)]
+        (memcpyExpr dst (.lit (.int ty.width)) src) ⟨[(dst, dstOut), (src, srcOut)], none⟩
+  | sumUnit {dst dstIn dstOut variants} {tag : Nat} (bound : PathBound scope dst)
+      (lookup : variants[tag]? = some .unit)
+      (write : WriteAccess L E dstIn (.initialized (.sum variants)) dstOut) :
+      Instruction scope L E [(dst, dstIn)] (sumUnitExpr (tag : Int) dst) ⟨[(dst, dstOut)], none⟩
+  | sumAssign {dst src dstIn dstOut slot payload variants} {tag : Nat}
+      (value : Boxable slot (.initialized payload))
+      (dstBound : PathBound scope dst) (srcBound : PathBound scope src)
+      (lookup : variants[tag]? = some payload)
+      (write : WriteAccess L E dstIn (.initialized (.sum variants)) dstOut) :
+      Instruction scope L E [(dst, dstIn), (src, slot)] (sumAssignExpr (tag : Int) dst src)
+        ⟨[(dst, dstOut)], none⟩
+  | sumMemcpy {dst src dstIn dstOut srcIn srcOut payload variants} {tag : Nat}
+      (dstBound : PathBound scope dst) (srcBound : PathBound scope src)
+      (lookup : variants[tag]? = some payload)
+      (write : WriteAccess L E dstIn (.initialized (.sum variants)) dstOut)
+      (read : ReadAccess L E srcIn (.initialized payload) srcOut) :
+      Instruction scope L E [(dst, dstIn), (src, srcIn)]
+        (sumMemcpyExpr (tag : Int) (payload.width : Int) dst src) ⟨[(dst, dstOut), (src, srcOut)], none⟩
+
 /-- A syntax-directed body derivation with a single unary return
 continuation expecting a boxed layout and a lexical list of local targets.
 Local targets have arbitrary arities and an explicit entry lifetime context.
@@ -472,29 +530,22 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
     List String → Context → Expr → (localCont : LocalTargets := []) →
     (current : LocalCtx := returnL) → (returnTy : FunctionArgument := .owned .unit) →
     (external : ExternalCtx := []) → Prop where
-  /-- Frozen allocation and let. The new box has uninitialized contents. -/
-  | new {ret returnL returnTy external current localCont scope T x n next} (fresh : x ∉ scope)
-      (tail : Body ret returnL (x :: scope) ((.var x, .whole (.uninit n)) :: T) next localCont current returnTy external) :
-      Body ret returnL scope T (.letIn (.named x) (newExpr (n : Int)) next) localCont current returnTy external
-  /-- Frozen literal introduction with no input resources. -/
-  | intLiteral {ret returnL returnTy external current localCont scope T x next} (z : Int)
-      (fresh : x ∉ scope)
-      (tail : Body ret returnL (x :: scope) ((.var x, .value .integer) :: T)
-        next localCont current returnTy external) :
-      Body ret returnL scope T (.letIn (.named x) (.lit (.int z)) next) localCont current returnTy external
-  | boolLiteral {ret returnL returnTy external current localCont scope T x next} (b : Bool)
-      (fresh : x ∉ scope)
-      (tail : Body ret returnL (x :: scope) ((.var x, .value .boolean) :: T)
-        next localCont current returnTy external) :
-      Body ret returnL scope T (.letIn (.named x) (Typing.boolLiteral b).toExpr next) localCont current returnTy external
-  /-- Extract the two integer operands in evaluation order, keeping the residual context. -/
-  | intOp {ret returnL returnTy external current localCont scope T rest x p q next}
-      (op : IntOp) (fresh : x ∉ scope) (left : PathBound scope p) (right : PathBound scope q)
-      (take : ExtractInputs T [(p, .value .integer), (q, .value .integer)] rest)
-      (tail : Body ret returnL (x :: scope) ((.var x, .value (intOpLayout op)) :: rest)
-        next localCont current returnTy external) :
-      Body ret returnL scope T (.letIn (.named x) (.binOp op.binOp p q) next)
-        localCont current returnTy external
+  /-- Frozen F-let, with independently derivable instruction inputs and outputs. -/
+  | letInstr {ret returnL returnTy external current localCont scope T input rest output x rhs next}
+      (instr : Instruction scope current external input rhs output)
+      (fresh : x ∉ scope) (take : ExtractInputs T input rest)
+      (tail : Body ret returnL (x :: scope) (output.bind x ++ rest) next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn (.named x) rhs next) localCont current returnTy external
+  /-- Frozen sequencing for an instruction whose output is independent of its result. -/
+  | seqInstr {ret returnL returnTy external current localCont scope T input rest output rhs next}
+      (instr : Instruction scope current external input rhs ⟨output, none⟩)
+      (take : ExtractInputs T input rest)
+      (tail : Body ret returnL scope (output ++ rest) next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn .anon rhs next) localCont current returnTy external
+  /-- Frozen C-perm preserves the exact context entries. -/
+  | permute {ret returnL returnTy external current localCont scope T U e}
+      (perm : T.Perm U) (tail : Body ret returnL scope U e localCont current returnTy external) :
+      Body ret returnL scope T e localCont current returnTy external
   /-- Frozen Boolean case. Both branches keep the same full context, including the condition. -/
   | ifBool {ret returnL returnTy external current localCont scope T p yes no}
       (bound : PathBound scope p) (condition : (p, .value .boolean) ∈ T)
@@ -511,47 +562,6 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
       (take : Extract p slot T rest)
       (tail : Body ret returnL (x :: scope) ((.var x, slot) :: rest) next localCont current returnTy external) :
       Body ret returnL scope T (.letIn (.named x) p next) localCont current returnTy external
-  /-- Frozen deletion of an exactly sized whole box. -/
-  | delete {ret returnL returnTy external current localCont scope T rest p ty next} (bound : p ∈ scope)
-      (take : Extract (.var p) (.whole ty) T rest) (tail : Body ret returnL scope rest next localCont current returnTy external) :
-      Body ret returnL scope T (.letIn .anon (deleteExpr (ty.width : Int) (.var p)) next) localCont current returnTy external
-  /-- Frozen unit injection. Retype the destination while its unwritten tail
-  becomes padding. -/
-  | sumUnit {ret returnL returnTy external current localCont scope T rest p variants next} {tag : Nat} (bound : p ∈ scope)
-      (lookup : variants[tag]? = some .unit)
-      (take : T.Perm ((.var p, .whole (.uninit (Layout.sum variants).width)) :: rest))
-      (tail : Body ret returnL scope ((.var p, .whole (.initialized (.sum variants))) :: rest) next localCont current returnTy external) :
-      Body ret returnL scope T (.letIn .anon (sumUnitExpr (tag : Int) (.var p)) next) localCont current returnTy external
-  /-- Initialize a unit variant in a slice, keeping its allocation denominator. -/
-  | sumUnitSlice {ret returnL returnTy external current localCont scope T rest p n variants next} {tag : Nat}
-      (bound : PathBound scope p) (lookup : variants[tag]? = some .unit)
-      (take : Extract p (.slice n (.uninit (Layout.sum variants).width)) T rest)
-      (tail : Body ret returnL scope ((p, .slice n (.initialized (.sum variants))) :: rest)
-        next localCont current returnTy external) :
-      Body ret returnL scope T (.letIn .anon (sumUnitExpr (tag : Int) p) next)
-        localCont current returnTy external
-  /-- Frozen sum payload memcpy with an owning move source. The source
-  keeps its allocation and becomes uninitialized. -/
-  | sumMove {ret returnL returnTy external current localCont scope T rest dst src payload variants next} {tag : Nat}
-      (dstBound : dst ∈ scope) (srcBound : src ∈ scope)
-      (lookup : variants[tag]? = some payload)
-      (take : T.Perm ((.var dst, .whole (.uninit (Layout.sum variants).width)) ::
-        (.var src, .whole (.initialized payload)) :: rest))
-      (tail : Body ret returnL scope ((.var dst, .whole (.initialized (.sum variants))) ::
-        (.var src, .whole (.uninit payload.width)) :: rest) next localCont current returnTy external) :
-      Body ret returnL scope T (.letIn .anon (sumMemcpyExpr (tag : Int) (payload.width : Int)
-        (.var dst) (.var src)) next) localCont current returnTy external
-  /-- Frozen block copy with ordered destination/source extraction and
-  syntactically certified Read and Write transitions. -/
-  | memcpy {ret returnL returnTy external current localCont scope T rest dst src
-      dstIn dstOut srcIn srcOut ty next}
-      (dstBound : PathBound scope dst) (srcBound : PathBound scope src)
-      (write : WriteAccess current external dstIn ty dstOut) (read : ReadAccess current external srcIn ty srcOut)
-      (take : ExtractInputs T [(dst, dstIn), (src, srcIn)] rest)
-      (tail : Body ret returnL scope ((dst, dstOut) :: (src, srcOut) :: rest)
-        next localCont current returnTy external) :
-      Body ret returnL scope T (.letIn .anon (memcpyExpr dst (.lit (.int ty.width)) src) next)
-        localCont current returnTy external
   /-- Frozen owned case. The same index selects the layout, expression, and
   choice of branch context. Branches may choose either context independently. -/
   | caseOwn {ret returnL returnTy external current localCont scope T rest p owner variants} (arms : List (Expr × CaseMode))
@@ -681,21 +691,6 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
       (take : ExtractInputs T (argumentContext args slots)) :
       Body ret returnL scope T (.app (.var label) (args.toList.map Expr.var)) localCont current returnTy external
 
-  /-- Frozen single-cell assignment consumes the value and applies Write. -/
-  | assign {ret returnL returnTy external current localCont scope T rest dst src dstIn dstOut slot ty next}
-      (value : Boxable slot ty) (dstBound : PathBound scope dst) (srcBound : PathBound scope src)
-      (write : WriteAccess current external dstIn ty dstOut)
-      (take : ExtractInputs T [(dst, dstIn), (src, slot)] rest)
-      (tail : Body ret returnL scope ((dst, dstOut) :: rest) next localCont current returnTy external) :
-      Body ret returnL scope T (.letIn .anon (.write .na1 dst src) next) localCont current returnTy external
-  /-- Frozen single-cell dereference binds the extracted value and returns
-  the source at the exact Read transition's output slot. -/
-  | deref {ret returnL returnTy external current localCont scope T rest p x slot ty srcIn srcOut next}
-      (value : Boxable slot ty) (fresh : x ∉ scope) (bound : PathBound scope p)
-      (read : ReadAccess current external srcIn ty srcOut) (take : Extract p srcIn T rest)
-      (tail : Body ret returnL (x :: scope) ((.var x, slot) :: (p, srcOut) :: rest)
-        next localCont current returnTy external) :
-      Body ret returnL scope T (.letIn (.named x) (.read .na1 p) next) localCont current returnTy external
   /-- Return the exact declared box, including its borrow lifetime if present. -/
   | returnBox {ret returnL returnTy external localCont scope T p}
       (retBound : ret ∈ scope) (bound : p ∈ scope)
@@ -792,6 +787,97 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
       {scheme : FunctionScheme n} (take : Extract p (.function scheme) T rest)
       (tail : Body ret returnL scope rest e localCont current returnTy external) :
       Body ret returnL scope T e localCont current returnTy external
+
+/-- The existing operation-specific rules elaborate to the generic core let or sequence. -/
+theorem Body.new {ret returnL returnTy external current localCont scope T x n next} (fresh : x ∉ scope)
+      (tail : Body ret returnL (x :: scope) ((.var x, .whole (.uninit n)) :: T) next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn (.named x) (newExpr (n : Int)) next) localCont current returnTy external :=
+  .letInstr (.new n) fresh .nil tail
+
+theorem Body.intLiteral {ret returnL returnTy external current localCont scope T x next} (z : Int)
+      (fresh : x ∉ scope)
+      (tail : Body ret returnL (x :: scope) ((.var x, .value .integer) :: T)
+        next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn (.named x) (.lit (.int z)) next) localCont current returnTy external :=
+  .letInstr (.intLiteral z) fresh .nil tail
+
+theorem Body.boolLiteral {ret returnL returnTy external current localCont scope T x next} (b : Bool)
+      (fresh : x ∉ scope)
+      (tail : Body ret returnL (x :: scope) ((.var x, .value .boolean) :: T)
+        next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn (.named x) (Typing.boolLiteral b).toExpr next) localCont current returnTy external :=
+  .letInstr (.boolLiteral b) fresh .nil tail
+
+theorem Body.intOp {ret returnL returnTy external current localCont scope T rest x p q next}
+      (op : IntOp) (fresh : x ∉ scope) (left : PathBound scope p) (right : PathBound scope q)
+      (take : ExtractInputs T [(p, .value .integer), (q, .value .integer)] rest)
+      (tail : Body ret returnL (x :: scope) ((.var x, .value (intOpLayout op)) :: rest)
+        next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn (.named x) (.binOp op.binOp p q) next)
+        localCont current returnTy external :=
+  .letInstr (.intOp op left right) fresh take tail
+
+theorem Body.delete {ret returnL returnTy external current localCont scope T rest p ty next} (bound : p ∈ scope)
+      (take : Extract (.var p) (.whole ty) T rest) (tail : Body ret returnL scope rest next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn .anon (deleteExpr (ty.width : Int) (.var p)) next) localCont current returnTy external :=
+  .seqInstr (.delete ty (.var bound)) (.cons take .nil) tail
+
+theorem Body.sumUnit {ret returnL returnTy external current localCont scope T rest p variants next} {tag : Nat} (bound : p ∈ scope)
+      (lookup : variants[tag]? = some .unit)
+      (take : T.Perm ((.var p, .whole (.uninit (Layout.sum variants).width)) :: rest))
+      (tail : Body ret returnL scope ((.var p, .whole (.initialized (.sum variants))) :: rest) next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn .anon (sumUnitExpr (tag : Int) (.var p)) next) localCont current returnTy external :=
+  .seqInstr (.sumUnit (.var bound) lookup (.whole (.uninit (Layout.sum variants).width) _ rfl)) (.cons (.perm take) .nil) tail
+
+theorem Body.sumUnitSlice {ret returnL returnTy external current localCont scope T rest p n variants next} {tag : Nat}
+      (bound : PathBound scope p) (lookup : variants[tag]? = some .unit)
+      (take : Extract p (.slice n (.uninit (Layout.sum variants).width)) T rest)
+      (tail : Body ret returnL scope ((p, .slice n (.initialized (.sum variants))) :: rest)
+        next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn .anon (sumUnitExpr (tag : Int) p) next)
+        localCont current returnTy external :=
+  .seqInstr (.sumUnit bound lookup (.slice n (.uninit (Layout.sum variants).width) _ rfl)) (.cons take .nil) tail
+
+theorem Body.sumMove {ret returnL returnTy external current localCont scope T rest dst src payload variants next} {tag : Nat}
+      (dstBound : dst ∈ scope) (srcBound : src ∈ scope)
+      (lookup : variants[tag]? = some payload)
+      (take : T.Perm ((.var dst, .whole (.uninit (Layout.sum variants).width)) ::
+        (.var src, .whole (.initialized payload)) :: rest))
+      (tail : Body ret returnL scope ((.var dst, .whole (.initialized (.sum variants))) ::
+        (.var src, .whole (.uninit payload.width)) :: rest) next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn .anon (sumMemcpyExpr (tag : Int) (payload.width : Int)
+        (.var dst) (.var src)) next) localCont current returnTy external :=
+  .seqInstr (.sumMemcpy (.var dstBound) (.var srcBound) lookup
+    (.whole (.uninit (Layout.sum variants).width) _ rfl) (.moveWhole (.initialized payload)))
+    (.cons (.perm take) (.cons (.perm (.refl _)) .nil)) tail
+
+theorem Body.memcpy {ret returnL returnTy external current localCont scope T rest dst src
+      dstIn dstOut srcIn srcOut ty next}
+      (dstBound : PathBound scope dst) (srcBound : PathBound scope src)
+      (write : WriteAccess current external dstIn ty dstOut) (read : ReadAccess current external srcIn ty srcOut)
+      (take : ExtractInputs T [(dst, dstIn), (src, srcIn)] rest)
+      (tail : Body ret returnL scope ((dst, dstOut) :: (src, srcOut) :: rest)
+        next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn .anon (memcpyExpr dst (.lit (.int ty.width)) src) next)
+        localCont current returnTy external :=
+  .seqInstr (.memcpy dstBound srcBound write read) take tail
+
+theorem Body.assign {ret returnL returnTy external current localCont scope T rest dst src dstIn dstOut slot ty next}
+      (value : Boxable slot ty) (dstBound : PathBound scope dst) (srcBound : PathBound scope src)
+      (write : WriteAccess current external dstIn ty dstOut)
+      (take : ExtractInputs T [(dst, dstIn), (src, slot)] rest)
+      (tail : Body ret returnL scope ((dst, dstOut) :: rest) next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn .anon (.write .na1 dst src) next) localCont current returnTy external :=
+  .seqInstr (.assign value dstBound srcBound write) take tail
+
+theorem Body.deref {ret returnL returnTy external current localCont scope T rest p x slot ty srcIn srcOut next}
+      (value : Boxable slot ty) (fresh : x ∉ scope) (bound : PathBound scope p)
+      (read : ReadAccess current external srcIn ty srcOut) (take : Extract p srcIn T rest)
+      (tail : Body ret returnL (x :: scope) ((.var x, slot) :: (p, srcOut) :: rest)
+        next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn (.named x) (.read .na1 p) next) localCont current returnTy external :=
+  .letInstr (.deref value bound read) fresh (.cons take .nil)
+    (.permute (.swap _ _ _) tail)
 
 /-- Single-function specialization of the Send fork. -/
 theorem Body.forkFunction {ret returnL returnTy external current localCont n scope T rest fn childRet child next}
@@ -984,6 +1070,12 @@ noncomputable def Slot.entry (slot : Slot) (p : Expr) : TypeCtxEntry GF :=
 
 noncomputable def Context.interp (env : Environment) (T : Context) : TypeCtx GF :=
   T.map fun (p, slot) => slot.entry (env.close p)
+
+/-- Interpret retained entries at their original paths and the produced
+entry at the actual returned value. -/
+noncomputable def InstructionOutput.interp (env : Environment) (output : InstructionOutput)
+    (v : Value) : TypeCtx GF :=
+  Context.interp env output.retained ++ output.result.toList.map (fun slot => slot.entry v.toExpr)
 
 /-- The interpreted linear input, in the frozen order of the argument vector. -/
 noncomputable def ownedInputs {n : Nat} (slots : Vector Slot n) (args : Vector Value n) : TypeCtx GF :=
