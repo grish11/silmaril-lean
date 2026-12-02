@@ -1,6 +1,9 @@
 module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.PackedType.Recursive.Traits.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Cell.Copy.Defs
+
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Cell.Copy.Thms
 
 public section
 
@@ -10,9 +13,61 @@ open Silmaril.Semantics.Rust.RustBelt
 open Silmaril.Semantics.Rust.RustBelt.CPS.Typing
 open Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Packed
 open Iris Iris.Std Iris.BI Iris.OFE Lifetime Shared
+open Operational (Location)
 
-variable {GF : BundledGFunctors} [TypeG GF]
+variable {GF : BundledGFunctors} [G : TypeG GF]
 local bi (IProp GF)
+
+private noncomputable def copyAccess (κ : Lft) (tid : NaInvPoolName) (l : Location)
+    (q : Qp) (E F : CoPset) (ty : PackedType GF) : IProp GF :=
+  iprop(lftCtx -∗ ty.shared κ tid l -∗ NonAtomicInvariant.own tid F -∗
+    lft_tok G.atomicName q κ ={E}=∗
+      ∃ r : Qp, NonAtomicInvariant.own tid (F \ shrLocsE l ty.size) ∗
+        (▷ copyCellsAt ty.own l r tid) ∗
+        (NonAtomicInvariant.own tid (F \ shrLocsE l ty.size) -∗
+          (▷ copyCellsAt ty.own l r tid) ={E}=∗
+            NonAtomicInvariant.own tid F ∗ lft_tok G.atomicName q κ))
+
+private theorem copy_access_ne (κ : Lft) (tid : NaInvPoolName) (l : Location)
+    (q : Qp) (E F : CoPset) : NonExpansive (copyAccess (GF := GF) κ tid l q E F) := by
+  constructor
+  intro n a b near
+  unfold copyAccess
+  rw [size_dist near]
+  refine wand_ne.ne .rfl (wand_ne.ne ((shared_ne κ tid l).ne near)
+    (wand_ne.ne .rfl (wand_ne.ne .rfl ?_)))
+  have loan (r : Qp) :
+      iprop(▷ copyCellsAt a.own l r tid) ≡{n}≡ iprop(▷ copyCellsAt b.own l r tid) :=
+    later_ne.ne (exists_ne fun vs => sep_ne.ne .rfl ((own_ne tid vs).ne near))
+  exact BIFUpdate.ne.ne (exists_ne fun r : Qp =>
+    sep_ne.ne .rfl (sep_ne.ne (loan r)
+      (wand_ne.ne .rfl (wand_ne.ne (loan r) (BIFUpdate.ne.ne .rfl)))))
+
+theorem copy_limit_preserving : LimitPreserving (PackedCopy (GF := GF)) := by
+  refine LimitPreserving.ext (P := fun ty : PackedType GF => OwnershipCopy ty.own ∧
+    ∀ κ tid l q E F, ↑lftN ∪ ↑shrN ⊆ E → shrLocsE l (ty.size + 1) ⊆ F →
+      ⊢ copyAccess κ tid l q E F ty) ?_ ?_
+  · exact ⟨fun ⟨own, access⟩ => ⟨own, access⟩, fun h => ⟨h.1, h.2⟩⟩
+  refine .and ?_ ?_
+  · unfold OwnershipCopy
+    exact .forall _ fun tid => .forall _ fun vs =>
+      limitPreserving_persistent (fun ty : PackedType GF => ty.own tid vs)
+  · refine .forall _ fun κ => .forall _ fun tid => .forall _ fun l =>
+      .forall _ fun q => .forall _ fun E => .forall _ fun F => .forall _ fun _ => ?_
+    refine LimitPreserving.impl (fun ty : PackedType GF => shrLocsE l (ty.size + 1) ⊆ F) _ ?_ ?_
+    · intro a b near pool
+      rwa [← size_dist near]
+    · letI := copy_access_ne (GF := GF) κ tid l q E F
+      exact limitPreserving_emp_valid _
+
+theorem shr_copy (κ : Lft) (ty : PackedType GF) : PackedCopy (sharedRef κ ty) := by
+  have persistent : OwnershipCopy (sharedRef κ ty).own := by
+    intro tid vs
+    change Persistent (shrOwnership (ty.shared κ) tid vs)
+    letI (l : Location) := ty.toPointee.shared_persistent κ tid l
+    unfold shrOwnership
+    split <;> infer_instance
+  exact packed_copy_of_layout ⟨1, (sharedRef κ ty).own, owned_size (sharedRef κ ty), persistent⟩
 
 theorem send_limit_preserving : LimitPreserving (Send (GF := GF)) := by
   unfold Send
@@ -65,6 +120,10 @@ private theorem fixpoint_trait (T : PackedType GF → PackedType GF) (guard : Ty
   letI : Inhabited (PackedType GF) := ⟨boolPacked⟩
   letI : Contractive (Nat.repeat T 2) := type_2_contractive guard
   exact fixpointK_ind 2 T trait (fun _ _ eq h => eq ▸ h) boolPacked seed step complete
+
+theorem fixpoint_copy (T : PackedType GF → PackedType GF) (guard : TypeContractive T)
+    (step : ∀ ty, PackedCopy ty → PackedCopy (T ty)) : PackedCopy (type_fixpoint T guard) :=
+  fixpoint_trait T guard PackedCopy (packed_copy_of_layout boolLayout) step copy_limit_preserving
 
 theorem fixpoint_send (T : PackedType GF → PackedType GF) (guard : TypeContractive T)
     (step : ∀ ty, Send ty → Send (T ty)) : Send (type_fixpoint T guard) :=
