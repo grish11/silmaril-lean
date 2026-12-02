@@ -120,6 +120,49 @@ theorem assignPattern_phases (program : Program) (available : List DeclarationId
           | signal => pure signal) :=
   Proofs.Languages.Starlark.Functions.Comprehensions.assign_pattern_phases program available pattern rhs stages state
 
+/-- The operational rules run the single RHS stage before the whole pattern
+and retain the reached outcome while restoring the private RHS binding. -/
+theorem exec_assignPattern_iff_denoteOrder (program : Program) (available : List DeclarationId)
+    (pattern : AssignmentPattern) (rhs : Expression) (stages : ExpressionStages)
+    (state : State) (out : Outcome Flow) :
+    Exec program available state (assignPatternCode pattern rhs stages) out ↔
+      restoreTemporaryBindings [patternSlot 0 0] state
+        (Outcome.resume (denoteBody program available (rhs.compile stages (patternSlot 0 0))
+          (enterTemporaryBindings [patternSlot 0 0] state)) fun
+          | .next => denoteBody program available (pattern.code stages (patternSlot 0 0) 1)
+          | signal => pure signal) = out := by
+  rw [exec_iff_denoteBody, assignPattern_phases]
+
+/-- Each visited node snapshots its immediate values before any child runs.
+A local arity failure skips its children and leaves earlier writes intact. -/
+theorem AssignmentPattern.sequence_denote (program : Program) (available : List DeclarationId)
+    (stages : ExpressionStages) (saved : Binding) (depth : Nat)
+    (children : List AssignmentPattern) (state : State) :
+    let slots := (List.range children.length).map (patternSlot depth)
+    let unpack := Body.assignTargetExpr (.unpack slots) (.atom (readSaved saved))
+    let visit := AssignmentPattern.childCode stages depth 0 children
+    denoteBody program available ((.sequence children : AssignmentPattern).code stages saved depth) state =
+      restoreTemporaryBindings slots state
+        (Outcome.resume (denoteBody program available unpack (enterTemporaryBindings slots state)) fun
+          | .next => denoteBody program available visit
+          | signal => pure signal) := by
+  dsimp only
+  rw [AssignmentPattern.code, denoteBody.eq_def program available (.withTemporaryBindings _ _)]
+  change restoreTemporaryBindings _ _ (denoteBody program available (.seq _ _) _) = _
+  rw [denoteBody.eq_def program available (.seq _ _)] <;> rfl
+
+/-- The next sibling sees the exact state from the previous child. A reached
+error keeps that state and skips the remaining siblings. -/
+theorem AssignmentPattern.children_denote (program : Program) (available : List DeclarationId)
+    (stages : ExpressionStages) (depth index : Nat) (first : AssignmentPattern)
+    (rest : List AssignmentPattern) (state : State) :
+    denoteBody program available (AssignmentPattern.childCode stages depth index (first :: rest)) state =
+      Outcome.resume
+        (denoteBody program available (first.code stages (patternSlot depth index) (depth + 1)) state) fun
+        | .next => denoteBody program available (AssignmentPattern.childCode stages depth (index + 1) rest)
+        | signal => pure signal := by
+  rw [AssignmentPattern.childCode, denoteBody.eq_def program available (.seq _ _)] <;> rfl
+
 /-- A failed RHS never reaches unpacking or a target leaf. -/
 theorem assignPattern_rhs_failure (program : Program) (available : List DeclarationId)
     (pattern : AssignmentPattern) (rhs : Expression) (stages : ExpressionStages)

@@ -16,6 +16,7 @@ public inductive StoreResult where
   | publishedFloat (bits : UInt64)
   | operandFailure | invalidReceiver | indexType | unhashableKey
   | bounds (index : Int) (length : Nat)
+  | unpackArity (want got : Nat)
   | sliceTarget | sliceStartType | sliceStopType | sliceStrideType | zeroSliceStride
   | mixedOrder | scalarMembershipTarget
   | listTupleOrder | dictionaryOrder | comparisonDepth
@@ -1105,6 +1106,43 @@ public def frozenComprehensionAugmentControls : List StoreControl := [
     comprehensionAugment "note(1,alias)" "note(2,0)" "*=" "note(3,2)" ++ "\nout=note(4,7)",
     .guarded true, listContents, [1,2,3], false⟩]
 
+private def mixedUnpackFailure := setup listTarget ++
+  "(a, note(a,alias)[note(3,0)], [b,c]) = note(1,[2,9,[10]])\nout=note(9,0)"
+
+private def mixedStoreFailure := setup listTarget ++
+  "(a, note(a,alias)[note(3,0)], [b, note(b,alias)[note(5,alias[0])]], tail) = " ++
+  "[x for x in note(1,[2,9,[4,11],12])]\nout=note(9,0)"
+
+public def mixedPatternControls : List StoreControl := [
+  ⟨"mixed-pattern-snapshots-immediate-aliased-values", setup "[10,20]" ++
+    "def payload():\n  return note(1,[target,12])\n" ++
+    "[note(2,alias)[note(3,1)], saved], outer = payload()\nout=saved+outer+alias[1]",
+    .published 42, .list [10,10], [1,2,3], false⟩,
+  ⟨"mixed-pattern-comprehension-rhs-and-local-leaves", setup dictTarget ++
+    "def store(xs):\n  i, [selected, note(2,selected)[note(3,i)]] = " ++
+    "[x for x in note(1,['c',[xs,90]])]\n  return xs[i]\nout=store(alias)",
+    .published 90, .dict [("b",7),("a",8),("c",90)], [1,2,3], false⟩,
+  ⟨"mixed-pattern-later-unpack-retains-earlier-writes", mixedUnpackFailure,
+    .unpackArity 2 1, .list [9,8], [1,2,3], true⟩,
+  ⟨"mixed-pattern-later-store-reads-reached-bindings-and-heap", mixedStoreFailure,
+    .bounds 9 2, .list [9,8], [1,2,3,4,5], true⟩,
+  ⟨"mixed-pattern-rhs-failure-skips-all-leaves", setup listTarget ++
+    "a, note(2,alias)[note(3,0)] = [n if n==1 else len(note(1,9)) for n in [1,2]]\nout=note(9,0)",
+    .operandFailure, listContents, [1], true⟩,
+  ⟨"mixed-pattern-receiver-failure-skips-its-index", setup listTarget ++
+    "a, note(2,alias)[note(3,0)], note(4,[])[0][note(5,0)] = note(1,[8,9,10])\nout=note(9,0)",
+    .bounds 0 0, .list [9,8], [1,2,3,4], true⟩,
+  ⟨"mixed-pattern-active-write-retains-earlier-child-update", boxedSetup "[value]" ++
+    "def store():\n  for item in target:\n" ++
+    "    i, [note(2,value)[note(3,i)], note(4,alias)[note(5,i)]] = note(1,(0,[9,value]))\n" ++
+    "    break\n  return value[0]\nout=store()",
+    .guarded false, .listValue [.inl 9], [1,2,3,4,5], true⟩]
+
+public def frozenMixedPatternControls : List StoreControl := [
+  ⟨"mixed-pattern-frozen-write-retains-earlier-store", loadedSetup "items" ++
+    "side=[0]\ni, side[i], note(side[i],alias)[note(3,i)] = note(1,[0,9,100])\nout=note(9,0)",
+    .guarded true, listContents, [1,9,3], false⟩]
+
 private def immutableAugmentSize : StoreControl :=
   ⟨"immutable-augment-utf8-byte-limit", setup "['é']" ++
     "note(1,alias)[note(2,0)]*=note(3,32769)\nout=7 if len(target[0])==65538 else 0",
@@ -1188,6 +1226,7 @@ private def errorMatches (target : Lists.Value) (value : Option Lists.Value)
   | .operandFailure, .builtinType .len (.scalar (.int 9)) => true
   | .invalidReceiver, .assignmentTarget | .indexType, .indexType | .unhashableKey, .unhashableKey (.list _) => true
   | .bounds want size, .indexRange actual length => actual == want && length == size
+  | .unpackArity want got, .unpackArity arity actual => arity == want && actual == got
   | .sliceTarget, .sliceTarget | .zeroSliceStride, .zeroSliceStride => true
   | .sliceStartType, .sliceStartType (.scalar (.bool true))
   | .sliceStopType, .sliceStopType (.scalar (.bool true))
@@ -1296,6 +1335,28 @@ private def runLoadedModuleIndex (control : StoreControl) (preload : Bool) : Boo
         (frame.bindingValue (globalSlot "target")).toOption == some imported &&
         reached control consumer.source (.error error next.runtime) true start.runtime
     | .error .. => false
+
+#guard mixedPatternControls.all runPlain && frozenMixedPatternControls.all runFrozen
+
+private def reachedMixedNames (source : String) (expected : List (String × Option Int)) : Bool := Id.run do
+  let .ok parsed := parseUtf8 source.toUTF8 | return false
+  let .ok resolved := Modules.Resolve.resolve parsed.toCommands | return false
+  let .error (.runtime _) final :=
+    Modules.initializeModule resolved.program (fun _ => none) resolved.source caller | return false
+  let frame := { final with slots := (Modules.enter resolved.source caller).slots }
+  return expected.all fun (name, value) =>
+    (frame.bindingValue (globalSlot name)).toOption == value.map int
+
+#guard reachedMixedNames mixedUnpackFailure [("a", some 2), ("b", none), ("c", none)]
+#guard reachedMixedNames mixedStoreFailure [("a", some 2), ("b", some 4), ("tail", none)]
+
+private def mixedPatternApplications : Bool := Id.run do
+  let .ok parsed := parseUtf8 "(a, row()[key()]) = payload()".toUTF8 | return false
+  let [command] := parsed.commands | return false
+  let some root := command.application | return false
+  return root.callee.start.byte == 20 && command.nestedCalls.map (·.callee.start.byte) == [4,10]
+
+#guard mixedPatternApplications
 
 #guard immutableAugmentControls.all runPlain && runPlain immutableAugmentSize
 #guard frozenImmutableAugmentControls.all (runFrozenWith frozenImmutableLabel frozenImmutableSource)
@@ -1495,14 +1556,14 @@ private def normalizedNumericAugmentation : Bool :=
 example : normalizedNumericAugmentation = true := by decide +kernel
 
 /-- Boundary controls paired with pinned Go syntax acceptance. -/
-public def subscriptAssignmentSyntax : List (String × String × Bool) := [
-  ("name-module-augmented-outside-profile", "n=1\nn+=2", true),
-  ("subscript-mixed-pattern-outside-profile", "def f(xs):\n  a,xs[0]=(1,2)", true),
-  ("subscript-field-outside-profile", "def f(xs):\n  xs.field=2", true),
-  ("slice-too-many-colons", "out=xs[:::]", false),
-  ("subscript-missing-key-expression", "def f(xs):\n  xs[]=2", false)]
+public def subscriptAssignmentSyntax : List (String × String × Bool × Bool) := [
+  ("name-module-augmented-outside-profile", "n=1\nn+=2", true, false),
+  ("subscript-mixed-pattern", "def f(xs):\n  a,xs[0]=(1,2)", true, true),
+  ("subscript-field-outside-profile", "def f(xs):\n  xs.field=2", true, false),
+  ("slice-too-many-colons", "out=xs[:::]", false, false),
+  ("subscript-missing-key-expression", "def f(xs):\n  xs[]=2", false, false)]
 
-#guard subscriptAssignmentSyntax.all fun (_, source, _) => (frontendDiagnostic source).isSome
+#guard subscriptAssignmentSyntax.all fun (_, source, _, accepts) => (frontendDiagnostic source).isNone == accepts
 #guard (frontendDiagnostic moduleNameDivision).isSome
 /-- Go parses these targets and rejects them in resolution. Lean rejects them at intake. -/
 public def sliceTargetControls : List (String × String) := [

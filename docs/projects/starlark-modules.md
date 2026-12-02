@@ -170,6 +170,8 @@ state. This correspondence shares the elaborator and starts at a normalized
 AST with legal identifier spellings. A separate
 [mixed assignment theorem](starlark-functions.md#mixed-name-and-subscript-targets)
 relates accepted targets and a bounded RHS to independent lexical rules.
+[UTF-8 mixed assignments](starlark-frontend.md#mixed-name-and-subscript-destructuring)
+use the same checked elaboration and pattern body.
 The block collection theorem below supplies that environment and write
 scope for its admitted forms. A separate theorem covers capture selection
 and installation along a bounded nested function chain. Whole-module

@@ -474,6 +474,8 @@ public def comprehensionSyntax : List (String × String × Option DiagnosticKind
   ("comprehension-missing-in", "out=[x for x [2]]", some (.unsupported .subscript), false),
   ("comprehension-bare-tuple-iterable", "out=[x for x in 1,2]", some (.expected "']', 'for' or 'if'"), false),
   ("comprehension-trailing-comma", "out={x:x for x in [2],}", some (.expected "'}', 'for' or 'if'"), false),
+  ("comprehension-subscript-binder-outside-profile", "xs=[0]\nout=[i for (i,xs[i]) in [(0,9)]]",
+    some (.unsupported .subscript), true),
   ("comprehension-parameter-default", "def f(x=[y for y in [1]]):\n  return x", none, true),
   ("comprehension-augmented-subscript-store", "d=[0]\nd[0]+=[x for x in [2]][0]", none, true)]
 

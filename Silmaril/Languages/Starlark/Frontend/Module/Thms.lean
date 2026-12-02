@@ -338,6 +338,34 @@ theorem assignModuleTarget_agrees (span : Span) (target : TargetPattern) (value 
   rw [Modules.executes_iff_runCommand]
   simp only [Modules.runCommand, Modules.TopCode.body, Functions.run, Functions.denoteBody, denoteExpr]
 
+open Modules.Resolve Functions in
+/-- A lowered mixed assignment elaborates to the existing pattern plan.
+The independent judgments for the module and suite paths give the exact
+denotational outcomes, including all earlier leaf writes on failure. -/
+theorem mixedAssignment_agrees (span : Span) (target rhs : CallOperand) (pattern : Resolve.SourceExpr)
+    (value : CompExpr) (calls : List ApplicationSpans)
+    (lowered : lowerMixedAssignment target rhs = .ok (pattern, value, calls))
+    (block : BlockContext) (initial final : Program) (result : ResolvedPatternAssignment)
+    (mixed : resolveTarget (fun name => ⟨block.writes, name⟩) .unsupportedAssignmentTarget pattern =
+      .error .unsupportedAssignmentTarget)
+    (resolved : elaboratePatternAssignment block.reads block.writes pattern value initial = .ok (result, final))
+    (available : List DeclarationId) (host : Modules.Catalog) (state : Lists.State)
+    (bodyOut : Lists.Outcome Lists.Iteration.Flow) (moduleOut : Modules.Result Unit) :
+    let command := Modules.Command.exec (.assignPatternCompExpr result.pattern result.rhs)
+    let body := Comprehensions.assignPatternCode result.pattern result.rhs Comprehensions.directStages
+    lowerCommand ⟨span, .assignMixedTarget target rhs⟩ =
+        .ok (some ⟨span, .assignTargetCompExpr pattern value, calls⟩) ∧
+      lowerBodyStmt span (.assignMixedTarget target rhs) = .ok ⟨.assignTargetCompExpr pattern value, calls⟩ ∧
+      elaborateCommand block (.assignTargetCompExpr pattern value) initial = .ok (command, final) ∧
+      compileBody block (.assignTargetCompExpr pattern value) initial =
+        .ok (⟨body, result.rhsReads ++ result.targetReads⟩, final) ∧
+      (Exec final available state body bodyOut ↔ denoteBody final available body state = bodyOut) ∧
+      (Modules.Executes final host state command moduleOut ↔
+        Modules.afterCode (denoteBody final (List.range final.size) body state) = moduleOut) :=
+  let intake := lowerMixedAssignment_commands span target rhs pattern value calls lowered
+  let plan := elaboratesMixedPattern block pattern value initial final result mixed resolved
+  ⟨intake.1, intake.2, plan.1, plan.2, exec_iff_denoteBody _ _ _ _ _, Modules.executes_iff_runCommand _ _ _ _ _⟩
+
 /-- Indexed commands contribute no global or file-local declarations. -/
 theorem moduleIndex_preserves_declarations (before after : List Modules.Resolve.Command)
     (op : Option AugmentedOp) (receiver subscript rhs : Resolve.SourceExpr) :

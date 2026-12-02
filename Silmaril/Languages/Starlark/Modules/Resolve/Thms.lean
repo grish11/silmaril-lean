@@ -212,6 +212,22 @@ theorem elaboratesPlacedPattern (block : BlockContext) (target : Lowering.Resolv
     bind, StateT.bind, Except.bind, pure, StateT.pure, Except.pure]
 
 open Functions in
+/-- A mixed target elaborates through the existing ordered assignment plan
+in both module and function code. Store reads follow the RHS in the plan. -/
+theorem elaboratesMixedPattern (block : BlockContext) (target : Lowering.Resolve.SourceExpr)
+    (rhs : CompExpr) (initial final : Program) (result : ResolvedPatternAssignment)
+    (mixed : resolveTarget (fun name => ⟨block.writes, name⟩) .unsupportedAssignmentTarget target =
+      .error .unsupportedAssignmentTarget)
+    (resolved : elaboratePatternAssignment block.reads block.writes target rhs initial = .ok (result, final)) :
+    elaborateCommand block (.assignTargetCompExpr target rhs) initial =
+        .ok (.exec (.assignPatternCompExpr result.pattern result.rhs), final) ∧
+      compileBody block (.assignTargetCompExpr target rhs) initial =
+        .ok (⟨Comprehensions.assignPatternCode result.pattern result.rhs Comprehensions.directStages,
+          result.rhsReads ++ result.targetReads⟩, final) := by
+  simp [elaborateCommand, compileBody, compileCompAssignment, mixed, resolved,
+    bind, StateT.bind, Except.bind, pure, StateT.pure, Except.pure]
+
+open Functions in
 /-- Placed indexed stores elaborate their RHS, receiver and subscript in runtime order. -/
 theorem elaboratesPlacedSetIndex (block : BlockContext) (receiver subscript rhs : CompExpr)
     (initial afterRhs afterReceiver final : Program) (target key value : Comprehensions.Expression)
