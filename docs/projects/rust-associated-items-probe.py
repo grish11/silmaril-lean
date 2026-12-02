@@ -8,7 +8,26 @@ import tempfile
 
 RUSTC = ["rustc", "+1.85.0"]
 PHASES = ["-Zparse-crate-root-only", "-Zno-analysis", "--emit=metadata"]
+GENERALIZED_FILE = (
+    "#![a] #[b] struct S; trait Tr { type T; fn f(); } #[c] pub mod m { #![d] struct U; "
+    "#[e] impl crate::Tr for &U { type T = U; fn f() {} } mod n { #![g] use crate::S; "
+    "trait K { const N: S; } struct V; } mod q; } impl Tr for &S { type T = S; fn f() {} } struct W;  "
+)
+STABLE_FILE = GENERALIZED_FILE.replace("mod q;", "mod q {}")
+for attr in "abcdeg":
+    STABLE_FILE = STABLE_FILE.replace(f"[{attr}]", "[allow(dead_code)]")
+
 CASES = [
+    ("exact generalized file shape", GENERALIZED_FILE, "100", "E0583"),
+    ("generalized file with built-in attributes and inline q", STABLE_FILE, "111", None),
+    ("malformed selected item inside a module", "mod a { impl Tr for &S { type A = } fn z() {} }",
+        "000", "expected type"),
+    ("OPEN foreign type", 'unsafe extern "C" { type Opaque; }', "110", "error[E0658]"),
+    ("OPEN auto trait", "pub auto trait Marker {}", "110", "error[E0658]"),
+    ("OPEN trait alias", "pub trait Alias = Copy;", "110", "error[E0658]"),
+    ("OPEN negative impl", "pub struct S; impl !Send for S {}", "110", "error[E0658]"),
+    ("OPEN let chain (expression)", "fn f(x: Option<u8>, y: bool) { if let Some(_) = x && y {} }",
+        "110", "error[E0658]"),
     ("mixed trait and impl", "trait T { fn f(); type A; fn g() {} } struct S; "
         "impl T for S { fn f() {} type A = u8; fn g() {} }", "111", None),
     ("generic supported heads", "trait T<X> { type A; } struct S<X>(X); "
@@ -259,6 +278,30 @@ pub fn check_reference_impl(input: TokenStream) -> TokenStream {
     assert!(matches!(im.items.as_slice(), [syn::ImplItem::Type(_), syn::ImplItem::Fn(_)]));
     TokenStream::new()
 }
+
+#[proc_macro]
+pub fn check_generalized_file(input: TokenStream) -> TokenStream {
+    assert!(input.clone().into_iter().any(|tree| match tree {
+        TokenTree::Group(g) => g.span().source_text().is_some_and(|text| text.starts_with("{ #![d]")),
+        _ => false,
+    }));
+    let file: syn::File = syn::parse(input).unwrap();
+    assert!(file.attrs[0].path().is_ident("a"));
+    let [syn::Item::Struct(s), syn::Item::Trait(tr), syn::Item::Mod(m), syn::Item::Impl(im), syn::Item::Struct(w)] =
+        file.items.as_slice() else { panic!() };
+    assert!(s.ident == "S" && w.ident == "W" && tr.ident == "Tr" && m.ident == "m");
+    assert!(matches!(tr.items.as_slice(), [syn::TraitItem::Type(_), syn::TraitItem::Fn(_)]));
+    assert!(matches!(im.self_ty.as_ref(), syn::Type::Reference(_)));
+    assert!(matches!(im.items.as_slice(), [syn::ImplItem::Type(_), syn::ImplItem::Fn(_)]));
+    assert!(m.attrs.iter().any(|a| a.path().is_ident("d") && matches!(a.style, syn::AttrStyle::Inner(_))));
+    let [syn::Item::Struct(u), syn::Item::Impl(imp), syn::Item::Mod(n), syn::Item::Mod(q)] =
+        m.content.as_ref().unwrap().1.as_slice() else { panic!() };
+    assert!(u.ident == "U" && q.ident == "q" && q.content.is_none() && q.semi.is_some());
+    assert!(matches!(imp.self_ty.as_ref(), syn::Type::Reference(_)));
+    assert!(matches!(n.content.as_ref().unwrap().1.as_slice(), [syn::Item::Use(_), syn::Item::Trait(k),
+        syn::Item::Struct(_)] if matches!(k.items.as_slice(), [syn::TraitItem::Const(_)])));
+    TokenStream::new()
+}
 ''')
     (root / "tests/check.rs").write_text('''associated_probe::check!(
         {trait T { fn f(); type A; fn g() {} }}
@@ -268,7 +311,7 @@ pub fn check_reference_impl(input: TokenStream) -> TokenStream {
     associated_probe::check_consts!(trait T { const N: u8; const D: u8 = 42; fn f(); });
     associated_probe::check_rooted_impl!(impl ::pkg::Tr for crate::S { type A = u8; });
     associated_probe::check_reference_impl!(impl Tr for &'static mut &crate::S { type A = u8; fn f() {} });
-''')
+''' + f"associated_probe::check_generalized_file!({GENERALIZED_FILE});\n")
     result = subprocess.run(["cargo", "+1.85.0", "test", "--offline"], text=True, capture_output=True,
         env=env, cwd=root)
     assert result.returncode == 0, result.stdout + result.stderr
