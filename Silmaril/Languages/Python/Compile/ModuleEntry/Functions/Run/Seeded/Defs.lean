@@ -189,7 +189,7 @@ def truth (value : Value) (heap : Heap := .empty) : Bool :=
   | .updateSequence value => !value.items.isEmpty
   | .tupleObject object => !object.contents.isEmpty
   | .dictionary object => (Core.Closure.Value.dictionary object).truth heap
-  | .dictionaryViewData .. | .stockSetData _ | .dictionaryData _ | .linkedInstanceData .. | .tupleIteratorData _ => false
+  | .dictionaryViewData .. | .stockSetData _ | .nestedListData .. | .dictionaryData _ | .linkedInstanceData .. | .tupleIteratorData _ => false
 
 def assertTruthAs (expected : Bool) (value : Value) (heap : Heap := .empty) : Except Failure Unit :=
   if truth value heap = expected then .ok () else .error (.raised (.assertionError .empty))
@@ -257,6 +257,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .exceptionClass kind => some (.exceptionClass kind)
   | .exceptionTypeTuple classes => some (.exceptionTypeTuple classes)
   | .flatList object => some (.flatList object)
+  | .nestedListData .. => none
   | .dictionaryView identity => some (.dictionaryView identity)
   | .dictionaryViewData kind object => some (.dictionaryViewData kind object)
   | .stockSet identity => some (.stockSet identity)
@@ -290,6 +291,7 @@ def seededValue : Core.Closure.Value → Value
   | .exceptionTypeTuple classes => .exceptionTypeTuple classes
   | .flatList object => .flatList object
   | .flatListData origin contents => .flatList ⟨origin.address, contents⟩
+  | .nestedListData origin contents => .nestedListData origin contents
   | .stockListClass => .builtin .list
   | .stockSetClass => .builtin .set
   | .dictionaryView identity => .dictionaryView identity
@@ -608,7 +610,7 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok (.float64 _)) | .finished heap (.ok (.exceptionClass _))
   | .finished heap (.ok (.exceptionInstance _)) | .finished heap (.ok (.exceptionTypeTuple _)) | .finished heap (.ok (.updateSequence _))
   | .finished heap (.ok (.text _)) | .finished heap (.ok (.tuple _)) | .finished heap (.ok (.tupleObject _))
-  | .finished heap (.ok (.flatListData ..))
+  | .finished heap (.ok (.flatListData ..)) | .finished heap (.ok (.nestedListData ..))
   | .finished heap (.ok (.flatList _)) | .finished heap (.ok .stockListClass) | .finished heap (.ok .stockSetClass)
   | .finished heap (.ok (.dictionaryView _)) | .finished heap (.ok (.dictionaryViewData ..))
   | .finished heap (.ok (.stockSet _)) | .finished heap (.ok (.stockSetData _))
@@ -1265,7 +1267,7 @@ def tupleBinding (space : Namespace) : Option Core.Module.TupleDispatch.TypeBind
   (space.lookupGlobal "tuple").map fun
     | .builtin .tuple => .stockTuple
     | .none => .noneValue
-    | .int _ | .bool _ | .float64 _ | .text _ | .returnedTuple _ | .listObject _ | .flatList _
+    | .int _ | .bool _ | .float64 _ | .text _ | .returnedTuple _ | .listObject _ | .flatList _ | .nestedListData ..
     | .tupleObject _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _
     | .tupleIterator _ | .tupleIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ => .nonCallable
     | .exceptionClass _ | .helper _ | .builtin _ | .function _ | .boundMethod _ | .boundIteratorNext _ | .boundDictionary .. | .stockObjectClass | .stockTypeClass | .linkedClass _ => .outsideProfile
@@ -1458,6 +1460,13 @@ def prepareSequenceInput (space : Namespace) (heap : Heap) :
       match ordinaryValue? value with
       | none => .error .unsupported heap
       | some native => .ok native heap
+  | .nestedList items =>
+    let globals name := (space.lookupGlobal name).bind ordinaryValue?
+    let frame : Core.Closure.Frame ⟨0, 0, 0⟩ := ⟨Fin.elim0, Fin.elim0, Fin.elim0⟩
+    match (SequenceInput.nestedList items).lower.prepareIn globals heap frame with
+    | .ok value reached => .ok value reached
+    | .error (.defined error) reached => .error (callbackError space error) reached
+    | .error _ reached => .error .unsupported reached
   | .tuple items =>
     match Core.Module.SeededCall.evalTupleContents space items with
     | .ok contents => .ok (.tuple contents) heap

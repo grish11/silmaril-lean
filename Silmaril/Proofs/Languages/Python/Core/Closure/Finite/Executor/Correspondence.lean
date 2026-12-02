@@ -24,7 +24,8 @@ open Silmaril.Languages.Python.Core.Closure.Executor
     linkedHasattrOperands? linkedHasattrWith applyIteratorAction invokeImmediate
     allocateReference prepareDictionaryView invokeDictionaryView applyStockSet prepareStockSet invokeStockSet
     allocateFlatList applyFlatList invokeStockList clearBoundDictionary prepareBoundDictionaryClear updateBoundDictionary prepareBoundDictionaryUpdate updateDictionaryPairs prepareDictionaryPair invokeBoundDictionary settleDictionaryExpectation
-    expectDictionaryException checkFlatListReceiver prepareFlatListCall commitFlatListCall)
+    expectDictionaryException checkFlatListReceiver prepareFlatListCall commitFlatListCall
+    allocateListMembers applyListDisplay evalNestedListDisplayWith evalListDisplayItemWith prepareListMember)
 open Silmaril.Languages.Python.Core.Closure.Executor renaming advanceWith → coreAdvanceWith, advanceIn → coreAdvance,
   fail → coreFail, failDispatch → coreFailDispatch, failMetadata → coreFailMetadata, resumeStore → coreResumeStore,
   enter → coreEnter, runPrefixIn → coreRunPrefix, runPrefixWith → coreRunPrefixWith, stepIn_iff → coreStepIff,
@@ -417,6 +418,30 @@ private theorem commitFlatListCall_project (heap : HeapTable)
     rw [← applyHeapUpdateWith_project]
     cases applyHeapUpdateWith preparation heap update <;> rfl
 
+private theorem applyListDisplay_project (heap : HeapTable) (values : List Value) :
+    Try.mapReached HeapTable.project (applyListDisplay preparation heap values) =
+      applyListDisplay Preparation.ordinary heap.project values := by
+  have finiteHeap : preparation.project heap = heap.project := rfl
+  have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl
+  simp only [applyListDisplay, finiteHeap, ordinaryHeap]
+  cases values.mapM (prepareListMember heap.project) with
+  | error => rfl
+  | ok members =>
+    simp only [allocateListMembers, finiteHeap, ordinaryHeap]
+    cases members.mapM ListMember.atom? with
+    | none =>
+      exact congrArg (EStateM.Result.ok (ε := Failure) (Value.flatList ⟨heap.next, []⟩))
+        (allocate_project heap (.nestedListData ⟨heap.next, []⟩ members))
+    | some items => exact applyFlatList_project heap (.ok items)
+
+private theorem listDisplayItem_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
+    (item : ListDisplayItem (TupleItem layout)) (heap : HeapTable) :
+    Try.mapReached HeapTable.project (evalListDisplayItemWith preparation globals frame item heap) =
+      evalListDisplayItemWith Preparation.ordinary globals frame item heap.project := by
+  cases item with
+  | item value => exact withHeap_project heap _
+  | child items => exact applyFlatList_project heap _
+
 private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
     (operand : Operand layout) (heap : HeapTable) :
     Try.mapReached HeapTable.project (operand.evalWith preparation globals frame heap) =
@@ -480,6 +505,12 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     | ok _ reached => exact withHeap_project reached _
   | instanceDictionary receiver => exact readDictionaryWith_project globals frame receiver heap
   | setDisplay _ | setAlgebra _ _ _ => exact applyStockSet_project heap _
+  | nestedListDisplay items =>
+    simp only [Operand.prepareIn, Operand.evalWith, evalNestedListDisplayWith]
+    rw [← prepareArguments_project (listDisplayItem_project globals frame) items heap]
+    cases prepareArguments (evalListDisplayItemWith preparation globals frame) items heap with
+    | error => rfl
+    | ok values reached => exact applyListDisplay_project reached values
   | flatListDisplay items => exact applyFlatList_project heap _
   | dictionaryDisplay entries =>
     exact congrArg (EStateM.Result.ok (ε := Failure) (Value.dictionary ⟨heap.next⟩))
