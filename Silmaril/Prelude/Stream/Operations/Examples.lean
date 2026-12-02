@@ -2,6 +2,7 @@ module
 
 import Silmaril.Prelude.Stream.Operations.Alignment.Thms
 import Silmaril.Prelude.Stream.Operations.Packed.Thms
+import Silmaril.Prelude.Stream.Operations.Quotient.Thms
 
 /-! Kernel-checked examples of the finite operation policy and packed boundaries. -/
 
@@ -54,6 +55,11 @@ example : (words.readClipped 2 3).bytes = KBytes.leaf 1 0xA0 := rfl
 example : (words.readClipped 2 3).toKBits.toList = [true, false, true] := by decide
 example : (words.readClipped 10 0).bytes = KBytes.leaf 0 0 := rfl
 
+private def words64 : KBits :=
+  .leaf 64 (Nat.shiftLeft 0xAB 56) ++ .leaf 64 0x12
+
+example : (words64.readClipped 60 8).bytes = KBytes.leaf 1 0xB1 := rfl
+
 private def pages : KBytes :=
   .leaf 4096 (Nat.shiftLeft 0xAB (8 * 4095)) ++ .leaf 4096 0x3412
 
@@ -64,5 +70,35 @@ example : pages.readClipped 4095 3 = KBytes.leaf 3 0x3412AB := rfl
 set_option exponentiation.threshold 32768 in
 example :
     ((KBits.ofKBytes pages).readClipped (8 * 4096 - 4) 8).bytes = KBytes.leaf 1 0xB1 := rfl
+
+private def finiteBits := FiniteValid.ofList [true, false, false, true, false]
+
+example :
+    (finiteBits.slice 2 6).toList = [false, true, false] ∧
+      (finiteBits.slice 2 6).bitLength = 3 ∧
+      (finiteBits.slice 2 6).bits.get 3 = false := by decide
+
+private def finiteBytes := ByteAligned.ofBytes [0x80, 0x7f, 0]
+
+example : (finiteBytes.split.1.byteLength, finiteBytes.split.2.byteLength) = (2, 1) := by decide
+
+example : finiteBytes.val.memcmp 0 finiteBytes.val 8 8 = .gt := by
+  have h := ByteAligned.memcmp_bits finiteBytes finiteBytes 0 1 1
+  change finiteBytes.val.memcmp 0 finiteBytes.val 8 8 = finiteBytes.memcmp 0 finiteBytes 1 1 at h
+  exact h.trans (by decide)
+
+-- A high bit in the raw tail stays outside the concatenated bit prefix.
+private def bitPrefix : FiniteView.Prefix StreamRepresentation.bit :=
+  Quotient.mk _ (FiniteView.ofRaw StreamRepresentation.bit ⟨⟨fun i => i == 0 || i == 4⟩, 2⟩)
+
+example : (bitPrefix.cat bitPrefix).toObserved.toList = [true, false, true, false] := by decide
+
+private def bytePrefix : ByteAlignedView.Prefix :=
+  Quotient.mk _ (ByteAlignedView.ofBytes [0x80, 0x7f, 0])
+
+example : (bytePrefix.memcpy 1 bytePrefix 0 7).toObserved.toList = [0x80, 0x80, 0x7f] := by
+  decide
+
+example : (bytePrefix.slice 2 7).toObserved.toList = [0] := by decide
 
 end Silmaril.Streams

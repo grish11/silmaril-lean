@@ -6,7 +6,7 @@ public import Silmaril.Prelude.Bits.Defs
 /-! # Packed windows of finite bit and byte trees
 
 These operations clamp the window before using the tree's direct packed reads. The reads use
-shifts and low-bit masks in a leaf and combine the two partial reads at a crossing. In a byte
+shifts and power-of-two truncation in a leaf and combine the two partial reads at a crossing. In a byte
 result earlier bytes occupy lower numeric positions. Bit results use the same octet layout,
 with logical offset zero at the most significant bit of the first octet and an explicit bit
 length. Padding in the last octet is zero.
@@ -24,7 +24,7 @@ namespace KBits
 def readClipped (xs : KBits) (start count : Nat) : Padded :=
   xs.window (min start xs.len) (clippedCount xs.len start count)
 
-/-- Form a clipped bit slice, sharing the underlying tree where the slice permits. -/
+/-- Form a clipped bit slice, descending through the relevant branches of the packed tree. -/
 def sliceClipped (xs : KBits) (start count : Nat) : KBits :=
   xs.slice (min start xs.len) (clippedCount xs.len start count)
 
@@ -42,7 +42,7 @@ def readClipped (xs : KBytes) (start count : Nat) : KBytes :=
   let n := clippedCount xs.len start count
   .leaf n (xs.read (min start xs.len) n)
 
-/-- Form a clipped byte slice, sharing the underlying tree where the slice permits. -/
+/-- Form a clipped byte slice, descending through the relevant branches of the packed tree. -/
 def sliceClipped (xs : KBytes) (start count : Nat) : KBytes :=
   xs.slice (min start xs.len) (clippedCount xs.len start count)
 

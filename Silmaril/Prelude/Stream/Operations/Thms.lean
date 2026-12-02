@@ -164,14 +164,22 @@ theorem ofIndexed_memset [Inhabited α] (dst : Indexed α) (start count : Nat) (
     ofIndexed (dst.memset start count value) = (ofIndexed dst).memset start count value :=
   eq_of_toList_eq (by simp [Indexed.toList_memset, toList_memset])
 
-theorem ofIndexed_memchr [BEq α] (xs : Indexed α) (start count : Nat) (value : α) :
-    (ofIndexed xs).memchr start count value = xs.memchr start count value :=
-  (Indexed.toList_memchr xs start count value).symm
+theorem toList_memchr [Inhabited α] [BEq α] (xs : Observed α) (start count : Nat) (value : α) :
+    xs.memchr start count value = ListOps.memchr xs.toList start count value := by
+  simp [memchr, Indexed.toList_memchr]
 
-theorem ofIndexed_memcmp [Ord α] (xs ys : Indexed α) (start otherStart count : Nat) :
+theorem toList_memcmp [Inhabited α] [Ord α] (xs ys : Observed α) (start otherStart count : Nat) :
+    xs.memcmp start ys otherStart count = ListOps.memcmp xs.toList start ys.toList otherStart count :=
+  by simp [memcmp, Indexed.toList_memcmp]
+
+theorem ofIndexed_memchr [Inhabited α] [BEq α] (xs : Indexed α) (start count : Nat) (value : α) :
+    (ofIndexed xs).memchr start count value = xs.memchr start count value := by
+  simp only [toList_memchr, Indexed.toList_memchr, toList_ofIndexed]
+
+theorem ofIndexed_memcmp [Inhabited α] [Ord α] (xs ys : Indexed α) (start otherStart count : Nat) :
     (ofIndexed xs).memcmp start (ofIndexed ys) otherStart count =
-      xs.memcmp start ys otherStart count :=
-  (Indexed.toList_memcmp xs ys start otherStart count).symm
+      xs.memcmp start ys otherStart count := by
+  simp only [toList_memcmp, Indexed.toList_memcmp, toList_ofIndexed]
 
 theorem toList_split [Inhabited α] (xs : Observed α) :
     (xs.split.1.toList, xs.split.2.toList) = ListOps.split xs.toList := by

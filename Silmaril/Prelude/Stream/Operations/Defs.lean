@@ -184,12 +184,12 @@ def memcpy [Inhabited α] (dst : Observed α) (dstStart : Nat) (src : Observed �
 def memset [Inhabited α] (dst : Observed α) (start count : Nat) (value : α) : Observed α :=
   ofIndexed (dst.toIndexed.memset start count value)
 
-def memchr [BEq α] (xs : Observed α) (start count : Nat) (value : α) : Option Nat :=
-  ListOps.memchr xs.toList start count value
+def memchr [Inhabited α] [BEq α] (xs : Observed α) (start count : Nat) (value : α) : Option Nat :=
+  xs.toIndexed.memchr start count value
 
-def memcmp [Ord α] (xs : Observed α) (start : Nat) (ys : Observed α) (otherStart count : Nat) :
-    Ordering :=
-  ListOps.memcmp xs.toList start ys.toList otherStart count
+def memcmp [Inhabited α] [Ord α] (xs : Observed α) (start : Nat) (ys : Observed α)
+    (otherStart count : Nat) : Ordering :=
+  xs.toIndexed.memcmp start ys.toIndexed otherStart count
 
 /-- Split at the tree boundary, without enumerating either prefix. -/
 def split [Inhabited α] (xs : Observed α) : Observed α × Observed α :=
