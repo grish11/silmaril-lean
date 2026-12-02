@@ -48,7 +48,7 @@ theorem lifetime_transport_client_derived : MainDerivation "return" body := by
     apply Body.delete (ty := .uninit 2) (by decide) (.perm (.refl _))
     apply Body.new (n := 0) (by decide)
     exact Body.jump (ty := .uninit 0) (by decide) (by decide) (.inr rfl) (.refl _)
-  · apply Body.contConsequence (offered := [⟨"accept", L, 3, transferSlots aliasLft, []⟩])
+  · apply Body.contConsequence (offered := [LocalTarget.framed "accept" L (transferSlots aliasLft)])
     · intro target member
       rcases List.mem_singleton.mp member with rfl
       exact ⟨transferSlots parent, List.mem_cons_self,

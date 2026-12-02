@@ -13,7 +13,7 @@ open Iris.ProgramLogic
 
 /-- Membership weakening alone cannot offer the caller's actual slot vector. -/
 theorem offered_lookup_requires_conversion (L : LocalCtx) :
-    ¬ LocalTargets.Lookup [⟨"dispose", L, 2, expectedSlots, []⟩] "dispose" L offeredSlots :=
+    ¬ LocalTargets.Lookup [LocalTarget.framed "dispose" L (expectedSlots)] "dispose" L offeredSlots :=
   Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.ConsequenceClient.offered_lookup_requires_conversion L
 
 /-- The selected branch uses contravariant consequence before the local jump. -/
