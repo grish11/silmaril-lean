@@ -1156,6 +1156,28 @@ An implicit or declared global read in a function body retains its module
 name. This supplies lookup in the namespace at call time, including writes
 between a definition and call. Local references continue to use bounded
 frame slots. The regression verifies both kinds of lookup.
+
+An ordinary function body can assign a declared global name from a checked
+operand. The scope witness selects the module namespace before execution.
+The executor evaluates the RHS, then records the module write without
+allocating a cell or changing frame slots. Later reads, nested calls and
+returned closures use the same module binding, with the original builtin
+namespace as fallback. The ordinary and Finite transition and prefix
+theorems carry the same writes. Module delivery applies the reached writes
+on success, Python exceptions, and profile faults. It publishes a
+successful call's result binding after the writes from its body.
+
+The unchanged `testfuncfinally1.py` completes in all fixed profiles. Its
+module handler and cleanup use the binding reached by the function call.
+The unchanged `nesting-plus-free-ref-to-global.py` completes in both legacy
+helper placements and stops at the missing `___assertEqual` in ordinary and
+empty-seeded profiles after the two factory writes. The functions on lines
+1–9 of `dict-keys-effects.py` now lower and execute. Its computed dictionary
+display on line 11 and the subsequent live keys-view/set comparison remain
+separate source and runtime obligations. Function-local try writes,
+global deletion, and cross-module function namespaces remain outside this
+slice. Run the differential with
+`python3.13 -I scripts/check-python-declared-global-writes.py --upstream /path/to/pinned/rigorous`.
 [Function plan](../../Silmaril/Languages/Python/Compile/ModuleEntry/Functions/Thms.lean)
 
 ```sh

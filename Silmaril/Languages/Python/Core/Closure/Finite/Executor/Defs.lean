@@ -167,6 +167,10 @@ def advanceWith (rows : CodeRows) (globals : GlobalLookup) (builder : Class.Buil
     some <| match operand.evalWith preparation globals source.frame source.heap with
     | .ok value reached => resumeStore { source with heap := reached } destination value next stack
     | .error error reached => fail reached stack error
+  | .running source (.storeGlobal name operand next) stack =>
+    some <| match operand.evalWith preparation globals source.frame source.heap with
+    | .ok value reached => (none, .running { source with heap := reached.writeGlobal name value } next stack)
+    | .error error reached => fail reached stack error
   | .running source (.storeDictionary destination entries next) stack =>
     let address := source.heap.next
     let heap := (source.heap.reserve 1).bind ⟨address⟩

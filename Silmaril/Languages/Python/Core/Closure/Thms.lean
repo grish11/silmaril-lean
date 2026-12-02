@@ -102,6 +102,12 @@ theorem Heap.materializeStockObject_distinct (heap : Heap) :
     heap.materializeStockObject.2.materializeStockObject.1 ≠ heap.materializeStockObject.1 := by
   simp [Heap.materializeStockObject, Heap.allocate, Heap.reserve]
 
+theorem Heap.lookupGlobal_writeGlobal (heap : Heap) (base : String → Option Value)
+    (name query : String) (value : Value) :
+    (heap.writeGlobal name value).lookupGlobal base query =
+      if query = name then some value else heap.lookupGlobal base query := by
+  by_cases same : query = name <;> simp [Heap.lookupGlobal, Heap.writeGlobal, same]
+
 theorem Heap.materializeDictionary_frontier (heap : Heap) (display : List Core.Module.Dictionary.Entry) :
     (heap.materializeDictionary display).1.address = heap.next ∧
       (heap.materializeDictionary display).2.next = heap.next + 1 := ⟨rfl, rfl⟩

@@ -23,12 +23,13 @@ inductive Version where
 
 inductive Operation where
   | globalRead (name : Name)
+  | globalWrite (name : Name)
   | attributeRead (name : Name)
   | assertionFailure
   deriving DecidableEq, Repr
 
 def Operation.name? (version : Version) : Operation → Option Name
-  | .globalRead name | .attributeRead name => some name
+  | .globalRead name | .globalWrite name | .attributeRead name => some name
   | .assertionFailure => if version == .cpython373 then some "AssertionError" else none
 
 /-- First interning determines the name's index, including repeated uses
@@ -67,6 +68,9 @@ def operations? {layout : Layout} : Link.Code layout → Option (List Operation)
     let function ← readOperations? callee
     let operands ← arguments.mapM valueOperations?
     return function ++ operands.flatten ++ (← operations? next)
+  | .assignGlobal name value next => do
+    let rhs ← valueOperations? value
+    return rhs ++ [.globalWrite name] ++ (← operations? next)
   | .assign _ value next => do
     let rhs ← valueOperations? value
     return rhs ++ (← operations? next)

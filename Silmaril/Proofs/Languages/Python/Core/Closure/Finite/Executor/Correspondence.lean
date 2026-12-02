@@ -730,6 +730,12 @@ theorem advanceWith_project (rows : CodeRows) (globals : GlobalLookup) (builder 
       cases operand.evalWith preparation globals environment.frame environment.heap with
       | ok value reached => exact congrArg some (resumeStore_project ⟨reached, environment.frame⟩ destination value next stack)
       | error failure reached => exact congrArg some (fail_project reached stack failure)
+    | storeGlobal name operand next =>
+      simp only [advanceWith, coreAdvanceWith, State.project, Option.map_some, ← evalWith_project]
+      cases operand.evalWith preparation globals environment.frame environment.heap with
+      | ok => rfl
+      | error failure reached =>
+        exact congrArg some (fail_project reached stack failure)
     | storeDictionary destination entries next =>
       simp only [advanceWith, coreAdvanceWith, State.project, Option.map_some]
       rw [resumeStore_project, dictionary_heap_project]
