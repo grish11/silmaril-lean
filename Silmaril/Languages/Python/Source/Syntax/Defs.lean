@@ -53,6 +53,7 @@ mutual
     | none_
     | ellipsis
     | list_ (elements : List Expr)
+    | set_ (elements : List Expr)
     | tuple (elements : List Expr)
     | dictionary (entries : List (Option Expr × Expr))
     | unary (operator : UnaryOperator) (operand : Expr)

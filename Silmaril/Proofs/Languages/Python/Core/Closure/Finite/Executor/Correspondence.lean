@@ -22,7 +22,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor
     callLinkedClass prepareLinkedClass initializerCaller evalClassBaseWith evalClassWith afterClass
     evalMutationWith commitMutationWith afterMutation applyHeapUpdateWith dictionaryWith readDictionaryWith
     linkedHasattrOperands? linkedHasattrWith applyIteratorAction invokeImmediate
-    allocateReference prepareDictionaryKeys invokeDictionaryKeys prepareStockSet invokeStockSet
+    allocateReference prepareDictionaryView invokeDictionaryView applyStockSet prepareStockSet invokeStockSet
     allocateFlatList applyFlatList invokeStockList clearBoundDictionary prepareBoundDictionaryClear updateBoundDictionary prepareBoundDictionaryUpdate updateDictionaryPairs prepareDictionaryPair invokeBoundDictionary settleDictionaryExpectation
     expectDictionaryException)
 open Silmaril.Languages.Python.Core.Closure.Executor renaming advanceWith → coreAdvanceWith, advanceIn → coreAdvance,
@@ -248,24 +248,22 @@ private theorem allocateReference_project (heap : HeapTable)
       allocateReference Preparation.ordinary heap.project reference data :=
   congrArg (EStateM.Result.ok (ε := Failure) (reference ⟨heap.next⟩)) (allocate_project heap data)
 
-private theorem invokeDictionaryKeys_project (heap : HeapTable)
-    (object : Core.Module.Dictionary.Object) (arity : Nat) :
-    Try.mapReached HeapTable.project (invokeDictionaryKeys preparation heap object arity) =
-      invokeDictionaryKeys Preparation.ordinary heap.project object arity := by
+private theorem invokeDictionaryView_project (heap : HeapTable)
+    (kind : Core.Module.Dictionary.ViewKind) (object : Core.Module.Dictionary.Object) (arity : Nat) :
+    Try.mapReached HeapTable.project (invokeDictionaryView preparation heap kind object arity) =
+      invokeDictionaryView Preparation.ordinary heap.project kind object arity := by
   have finiteHeap : preparation.project heap = heap.project := rfl
   have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl
-  simp only [invokeDictionaryKeys, finiteHeap, ordinaryHeap]
-  cases prepareDictionaryKeys heap.project object arity with
+  simp only [invokeDictionaryView, finiteHeap, ordinaryHeap]
+  cases prepareDictionaryView heap.project kind object arity with
   | error => rfl
   | ok => exact allocateReference_project heap _ _
 
-private theorem invokeStockSet_project (heap : HeapTable) (arguments : List Value) :
-    Try.mapReached HeapTable.project (invokeStockSet preparation heap some arguments) =
-      invokeStockSet Preparation.ordinary heap.project some arguments := by
-  have finiteHeap : preparation.project heap = heap.project := rfl
-  have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl
-  simp only [invokeStockSet, finiteHeap, ordinaryHeap]
-  cases prepareStockSet some heap.project arguments with
+private theorem applyStockSet_project (heap : HeapTable)
+    (prepared : Except Failure (List Core.Module.Dictionary.Atom)) :
+    Try.mapReached HeapTable.project (applyStockSet preparation heap prepared) =
+      applyStockSet Preparation.ordinary heap.project prepared := by
+  cases prepared with
   | error => rfl
   | ok => exact allocateReference_project heap _ _
 
@@ -276,7 +274,8 @@ private theorem invokeBoundDictionary_project (heap : HeapTable) (method : Core.
   cases method with
   | clear => exact clearBoundDictionary_project heap object _
   | update => exact updateBoundDictionary_project heap object arguments
-  | keys => exact invokeDictionaryKeys_project heap object _
+  | keys => exact invokeDictionaryView_project heap .keys object _
+  | values => exact invokeDictionaryView_project heap .values object _
   | get | getItem | contains => exact withHeap_project heap _
 
 private theorem settleDictionaryExpectation_project (expected : List ExceptionClass) (onReturn : Option String)
@@ -333,7 +332,7 @@ private theorem invokeImmediate_project (heap : HeapTable) (arguments : List Val
       exact linkedHasattrWith_project heap instanceValue name
   | stockIterator | boundIteratorNext => exact applyIteratorAction_project heap _
   | stockList => exact applyFlatList_project heap _
-  | stockSet => exact invokeStockSet_project heap _
+  | stockSet => exact applyStockSet_project heap _
   | boundDictionary method object => exact invokeBoundDictionary_project heap method object arguments
   | assertRaises onReturn => exact expectDictionaryException_project heap onReturn arguments
   | _ => first | rfl | exact withHeap_project heap _
@@ -442,6 +441,7 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     | error => rfl
     | ok _ reached => exact withHeap_project reached _
   | instanceDictionary receiver => exact readDictionaryWith_project globals frame receiver heap
+  | flatSetDisplay items => exact applyStockSet_project heap _
   | flatListDisplay items => exact applyFlatList_project heap _
   | dictionaryDisplay entries =>
     exact congrArg (EStateM.Result.ok (ε := Failure) (Value.dictionary ⟨heap.next⟩))

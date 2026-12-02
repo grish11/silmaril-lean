@@ -43,6 +43,19 @@ def equalKeys (left right : List Atom) : Bool :=
   left.all (fun key => right.any (key.equal ·)) &&
     right.all (fun key => left.any (key.equal ·))
 
+inductive ViewKind where
+  | keys
+  | values
+  deriving DecidableEq, Repr
+
+def ViewKind.name : ViewKind → String
+  | .keys => "keys"
+  | .values => "values"
+
+def ViewKind.project : ViewKind → Entry → Atom
+  | .keys => Prod.fst
+  | .values => Prod.snd
+
 structure Object where
   address : Nat
   deriving DecidableEq, Repr
@@ -93,6 +106,7 @@ inductive Method where
   | contains
   | update
   | keys
+  | values
   deriving DecidableEq, Repr
 
 def method? (field : String) : Option Method :=
@@ -102,6 +116,7 @@ def method? (field : String) : Option Method :=
   else if field == "__contains__" then some .contains
   else if field == "update" then some .update
   else if field == "keys" then some .keys
+  else if field == "values" then some .values
   else none
 
 structure Clear where

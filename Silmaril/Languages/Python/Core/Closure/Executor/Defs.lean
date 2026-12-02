@@ -69,6 +69,7 @@ inductive Operand (layout : Layout) where
   | tuple (items : List (TupleItem layout))
   | argumentTuple (items : List (TupleItem layout))
   | flatListDisplay (items : List (TupleItem layout))
+  | flatSetDisplay (items : List (TupleItem layout))
   | updateSequence (value : Core.Module.Dictionary.UpdateSequence (TupleItem layout))
   | textSlice (receiver : Core.Text) (bounds : Core.SliceBounds)
   | closure (code : CodeRef) (select : Fin code.layout.captures → CaptureSlot layout)
@@ -238,7 +239,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       match field.select definition with
       | some names => .ok names
       | none => .error (field.unavailable fn.code definition)
-  | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .dictionaryKeys _ | .dictionaryKeysData _ | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .tupleObject _
+  | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .tupleObject _
   | .tupleIterator _ | .tupleIteratorData _ => .error .nonFunction
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
   | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
@@ -452,10 +453,8 @@ def prepareStockSet {Input : Type} (project : Input → Option Value) (heap : He
   | [] => .ok []
   | [input] =>
     match project input with
-    | some (.dictionaryKeys identity) =>
-      match heap.dictionaryKeysEntries? identity with
-      | some entries => .ok (entries.map Prod.fst)
-      | none => .error .unsupportedDictionaryOperand
+    | some (.dictionaryView identity) =>
+      (heap.dictionaryViewAtoms? identity).elim (.error .unsupportedDictionaryOperand) .ok
     | some (value@(.int _)) | some (value@(.bool _)) | some (value@(.none)) =>
       match Class.valueTypeName heap value with
       | some name => .error (.defined (Class.typeError s!"'{name}' object is not iterable"))
@@ -463,22 +462,48 @@ def prepareStockSet {Input : Type} (project : Input → Option Value) (heap : He
     | _ => .error .unsupportedPreparedCall
   | _ => .error (.defined (Class.typeError s!"set expected at most 1 argument, got {arguments.length}"))
 
-def invokeStockSet {H Input : Type} (ops : Preparation H) (heap : H)
-    (project : Input → Option Value) (arguments : List Input) : EStateM.Result Failure H Value :=
-  match prepareStockSet project (ops.project heap) arguments with
-  | .ok keys => allocateReference ops heap .stockSet (.stockSetData keys)
+def applyStockSet {H : Type} (ops : Preparation H) (heap : H) :
+    Except Failure (List Core.Module.Dictionary.Atom) → EStateM.Result Failure H Value
+  | .ok atoms => allocateReference ops heap .stockSet (.stockSetData (atoms.eraseDupsBy (·.equal ·)))
   | .error failure => .error failure heap
 
-def prepareDictionaryKeys (heap : Heap) (object : Core.Module.Dictionary.Object)
-    (arity : Nat) : Except Failure Unit :=
+def invokeStockSet {H Input : Type} (ops : Preparation H) (heap : H)
+    (project : Input → Option Value) (arguments : List Input) : EStateM.Result Failure H Value :=
+  applyStockSet ops heap (prepareStockSet project (ops.project heap) arguments)
+
+def prepareSetDisplayAtom (heap : Heap) (value : Value) : Except Failure Core.Module.Dictionary.Atom :=
+  match value.tupleElement? with
+  | some atom => .ok atom
+  | none =>
+    let unhashable : Option String := match value with
+      | .dictionary object => (heap.dictionaryEntries? object).map fun _ => "dict"
+      | .flatList object => (heap.flatListContents? object).map fun _ => "list"
+      | .stockSet identity => (heap.stockSetKeys? identity).map fun _ => "set"
+      | .dictionaryView identity =>
+        (heap.dictionaryView? identity).bind fun (kind, _) =>
+          match kind with
+          | .keys => some "dict_keys"
+          | .values => none
+      | _ => none
+    match unhashable with
+    | some name => .error (.defined (Class.typeError s!"unhashable type: '{name}'"))
+    | none => .error .unsupportedPreparedCall
+
+def prepareSetDisplay (heap : Heap) (values : List Value) :
+    Except Failure (List Core.Module.Dictionary.Atom) :=
+  values.mapM (prepareSetDisplayAtom heap)
+
+def prepareDictionaryView (heap : Heap) (kind : Core.Module.Dictionary.ViewKind)
+    (object : Core.Module.Dictionary.Object) (arity : Nat) : Except Failure Unit :=
   if (heap.dictionaryEntries? object).isNone then .error .unsupportedDictionaryOperand
   else if arity = 0 then .ok ()
-  else .error (.defined (Class.typeError s!"dict.keys() takes no arguments ({arity} given)"))
+  else .error (.defined (Class.typeError s!"dict.{kind.name}() takes no arguments ({arity} given)"))
 
-def invokeDictionaryKeys {H : Type} (ops : Preparation H) (heap : H)
-    (object : Core.Module.Dictionary.Object) (arity : Nat) : EStateM.Result Failure H Value :=
-  match prepareDictionaryKeys (ops.project heap) object arity with
-  | .ok () => allocateReference ops heap .dictionaryKeys (.dictionaryKeysData object)
+def invokeDictionaryView {H : Type} (ops : Preparation H) (heap : H)
+    (kind : Core.Module.Dictionary.ViewKind) (object : Core.Module.Dictionary.Object)
+    (arity : Nat) : EStateM.Result Failure H Value :=
+  match prepareDictionaryView (ops.project heap) kind object arity with
+  | .ok () => allocateReference ops heap .dictionaryView (.dictionaryViewData kind object)
   | .error failure => .error failure heap
 
 def clearBoundDictionary {H : Type} (ops : Preparation H) (heap : H)
@@ -585,7 +610,7 @@ def readBoundDictionary {Input : Type} (project : Input → Option Value)
     (heap.dictionaryMembership object value).map (fun result => .bool result.2)
   | .contains, _ =>
     throw (.defined (Class.typeError s!"dict.__contains__() takes exactly one argument ({arguments.length} given)"))
-  | .clear, _ | .update, _ | .keys, _ => throw .unsupportedPreparedCall
+  | .clear, _ | .update, _ | .keys, _ | .values, _ => throw .unsupportedPreparedCall
 
 def invokeBoundDictionary {H Input : Type} (ops : Preparation H) (heap : H)
     (project : Input → Option Value) (method : Core.Module.Dictionary.Method)
@@ -593,7 +618,8 @@ def invokeBoundDictionary {H Input : Type} (ops : Preparation H) (heap : H)
   match method with
   | .clear => clearBoundDictionary ops heap object arguments.length
   | .update => updateBoundDictionary ops heap project object arguments
-  | .keys => invokeDictionaryKeys ops heap object arguments.length
+  | .keys => invokeDictionaryView ops heap .keys object arguments.length
+  | .values => invokeDictionaryView ops heap .values object arguments.length
   | .get | .getItem | .contains => withHeap heap (readBoundDictionary project (ops.project heap) object method arguments)
 
 /-- A normal callback result raises the configured assertion. A matching
@@ -743,6 +769,10 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .argumentTuple items => readHeap ops (evalArgumentTupleIn globals · frame items)
   | .flatListDisplay items => fun heap =>
     applyFlatList ops heap (evalTupleContentsIn globals (ops.project heap) frame items)
+  | .flatSetDisplay items => fun heap =>
+    let live := ops.project heap
+    let prepared := (items.mapM (TupleItem.evalIn globals live frame)).bind (prepareSetDisplay live)
+    applyStockSet ops heap prepared
   | .updateSequence value => readHeap ops (evalUpdateSequenceIn globals · frame value)
   | .textSlice receiver bounds => fun heap =>
     withHeap heap ((receiver.slice? bounds).elim (.error (.defined .zeroSliceStep)) (fun result => .ok (.text result)))
@@ -1118,6 +1148,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | updateSequence (heap : Heap) (value : Core.Module.Dictionary.UpdateSequence (TupleItem layout)) :
       EvaluatesIn globals frame heap (.updateSequence value)
         (withHeap heap (evalUpdateSequenceIn globals heap frame value))
+  | flatSetDisplay (heap : Heap) (items : List (TupleItem layout)) :
+      EvaluatesIn globals frame heap (.flatSetDisplay items)
+        (applyStockSet .ordinary heap ((items.mapM (TupleItem.evalIn globals heap frame)).bind (prepareSetDisplay heap)))
   | flatListDisplay (heap : Heap) (items : List (TupleItem layout)) :
       EvaluatesIn globals frame heap (.flatListDisplay items)
         (applyFlatList Preparation.ordinary heap (evalTupleContentsIn globals heap frame items))
@@ -1169,12 +1202,12 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
       Rejects table arguments heap (.float64 value) (.call (.defined .notCallable))
   | nonCallableText (value : Core.Text) :
       Rejects table arguments heap (.text value) (.call (.defined .notCallable))
-  | nonCallableDictionaryKeys (identity : CellId) :
-      Rejects table arguments heap (.dictionaryKeys identity) (.call (.defined .notCallable))
+  | nonCallableDictionaryView (identity : CellId) :
+      Rejects table arguments heap (.dictionaryView identity) (.call (.defined .notCallable))
   | nonCallableStockSet (identity : CellId) :
       Rejects table arguments heap (.stockSet identity) (.call (.defined .notCallable))
-  | dictionaryKeysData (receiver : Core.Module.Dictionary.Object) :
-      Rejects table arguments heap (.dictionaryKeysData receiver) (.call (.defined .notCallable))
+  | dictionaryViewData (kind : Core.Module.Dictionary.ViewKind) (receiver : Core.Module.Dictionary.Object) :
+      Rejects table arguments heap (.dictionaryViewData kind receiver) (.call (.defined .notCallable))
   | stockSetData (keys : List Core.Module.Dictionary.Atom) :
       Rejects table arguments heap (.stockSetData keys) (.call (.defined .notCallable))
   | nonCallableFlatList (object : FlatList) :

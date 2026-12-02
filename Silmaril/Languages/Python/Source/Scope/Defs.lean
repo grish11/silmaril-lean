@@ -288,7 +288,7 @@ mutual
 
   private def collectExpr (block : Collecting) : Expr → Except Diagnostic Collecting
     | .name name => .ok (block.readName name)
-    | .list_ elements | .tuple elements | .booleanOp _ elements => collectExprs block elements
+    | .list_ elements | .set_ elements | .tuple elements | .booleanOp _ elements => collectExprs block elements
     | .dictionary entries => do collectDictValues (← collectDictKeys block entries) entries
     | .unary _ operand => collectExpr block operand
     | .binary _ left right => do collectExpr (← collectExpr block left) right

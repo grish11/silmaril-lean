@@ -120,6 +120,8 @@ def expression(node):
         case ast.List(elts=elements) | ast.Tuple(elts=elements):
             kind = "list_" if isinstance(node, ast.List) else "tuple"
             return constructor(kind, lean_list(map(expression, elements)))
+        case ast.Set(elts=elements):
+            return constructor("set_", lean_list(map(expression, elements)))
         case ast.Dict(keys=keys, values=values):
             entries = (pair(option(key, expression), expression(value)) for key, value in zip(keys, values))
             return constructor("dictionary", lean_list(entries))

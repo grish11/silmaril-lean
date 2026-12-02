@@ -42,12 +42,12 @@ private def verifyKeys (source : Source.Module) (ordinary : Completion)
 def cases(pin):
     yield Case("unchanged dict-keys pin", pin, """
 #guard verifyKeys pythonSource .normal (.ok ()) 5
-  [.dictionaryData [], .dictionaryKeysData ⟨1⟩, .stockSetData [], .stockSetData [],
-   .dictionaryData [textEntry "a" 1, textEntry "b" 2], .dictionaryKeysData ⟨5⟩]
-  [("d", .dictionary ⟨5⟩), ("k", .dictionaryKeys ⟨6⟩)]
-  [("d.keys", .ok (.dictionaryKeys ⟨2⟩), none), ("set", .ok (.stockSet ⟨3⟩), none),
+  [.dictionaryData [], .dictionaryViewData .keys ⟨1⟩, .stockSetData [], .stockSetData [],
+   .dictionaryData [textEntry "a" 1, textEntry "b" 2], .dictionaryViewData .keys ⟨5⟩]
+  [("d", .dictionary ⟨5⟩), ("k", .dictionaryView ⟨6⟩)]
+  [("d.keys", .ok (.dictionaryView ⟨2⟩), none), ("set", .ok (.stockSet ⟨3⟩), none),
    ("set", .ok (.stockSet ⟨4⟩), none), ("___assertEqual", .ok .none, none),
-   ("d.keys", .ok (.dictionaryKeys ⟨6⟩), none),
+   ("d.keys", .ok (.dictionaryView ⟨6⟩), none),
    ("___assertIn", .ok .none, none), ("___assertIn", .ok .none, none),
    ("___assertRaises", .ok .none, some (.runtime keysArity))]
 """)
@@ -72,17 +72,17 @@ private def live : List Core.Module.Dictionary.Atom := [kept, atom "new"]
 private def opposite : List Core.Module.Dictionary.Atom := [atom "new", .scalar (.int 1)]
 
 #guard verifyKeys pythonSource .normal (.ok ()) 10
-  [.dictionaryData [(kept, .scalar (.int 4)), textEntry "new" 5], .dictionaryKeysData ⟨1⟩,
+  [.dictionaryData [(kept, .scalar (.int 4)), textEntry "new" 5], .dictionaryViewData .keys ⟨1⟩,
    .stockSetData [kept, atom "old"], .dictionaryData [textEntry "other" 3], .stockSetData live,
-   .dictionaryKeysData ⟨1⟩, .stockSetData live,
+   .dictionaryViewData .keys ⟨1⟩, .stockSetData live,
    .dictionaryData [textEntry "new" 0, (.scalar (.int 1), .scalar (.int 0))],
-   .dictionaryKeysData ⟨8⟩, .stockSetData opposite]
+   .dictionaryViewData .keys ⟨8⟩, .stockSetData opposite]
   [("d", .dictionary ⟨4⟩), ("alias", .dictionary ⟨1⟩), ("saved", .boundDictionary .keys ⟨1⟩),
-   ("v", .dictionaryKeys ⟨2⟩), ("v2", .dictionaryKeys ⟨6⟩), ("before", .stockSet ⟨3⟩),
+   ("v", .dictionaryView ⟨2⟩), ("v2", .dictionaryView ⟨6⟩), ("before", .stockSet ⟨3⟩),
    ("later", .stockSet ⟨5⟩), ("again", .stockSet ⟨7⟩)]
-  [("saved", .ok (.dictionaryKeys ⟨2⟩), none), ("set", .ok (.stockSet ⟨3⟩), none),
-   ("set", .ok (.stockSet ⟨5⟩), none), ("saved", .ok (.dictionaryKeys ⟨6⟩), none),
-   ("set", .ok (.stockSet ⟨7⟩), none), ("expected.keys", .ok (.dictionaryKeys ⟨9⟩), none),
+  [("saved", .ok (.dictionaryView ⟨2⟩), none), ("set", .ok (.stockSet ⟨3⟩), none),
+   ("set", .ok (.stockSet ⟨5⟩), none), ("saved", .ok (.dictionaryView ⟨6⟩), none),
+   ("set", .ok (.stockSet ⟨7⟩), none), ("expected.keys", .ok (.dictionaryView ⟨9⟩), none),
    ("set", .ok (.stockSet ⟨10⟩), none), ("___assertEqual", .ok .none, none),
    ("___assertEqual", .ok .none, none)]
 """)
@@ -118,8 +118,8 @@ late = 7
 private def setArity : RuntimeError := Core.Closure.Class.typeError "set expected at most 1 argument, got 2"
 
 #guard verifyKeys pythonSource (.raised setArity) (.error (.raised (.runtime setArity))) 1
-  [.dictionaryData [], .dictionaryKeysData ⟨1⟩] [("d", .dictionary ⟨1⟩)]
-  [("d.keys", .ok (.dictionaryKeys ⟨2⟩), none), ("d.clear", .ok .none, none),
+  [.dictionaryData [], .dictionaryViewData .keys ⟨1⟩] [("d", .dictionary ⟨1⟩)]
+  [("d.keys", .ok (.dictionaryView ⟨2⟩), none), ("d.clear", .ok .none, none),
    ("set", .error (.raised (.runtime setArity)), none)] ["late"]
 """)
     yield Case("set on a noniterable scalar preserves its reached argument", """d = {'a': 1}
@@ -139,9 +139,9 @@ late = 7
 private def unequal : RuntimeError := .raisedInstance (.assertionSetPair ⟨3⟩ ⟨4⟩)
 
 #guard verifyKeys pythonSource (.raised unequal) (.error (.raised (.runtime unequal))) 1
-  [.dictionaryData [textEntry "a" 1], .dictionaryKeysData ⟨1⟩, .stockSetData [atom "a"], .stockSetData []]
+  [.dictionaryData [textEntry "a" 1], .dictionaryViewData .keys ⟨1⟩, .stockSetData [atom "a"], .stockSetData []]
   [("d", .dictionary ⟨1⟩)]
-  [("d.keys", .ok (.dictionaryKeys ⟨2⟩), none), ("set", .ok (.stockSet ⟨3⟩), none),
+  [("d.keys", .ok (.dictionaryView ⟨2⟩), none), ("set", .ok (.stockSet ⟨3⟩), none),
    ("set", .ok (.stockSet ⟨4⟩), none), ("___assertEqual", .error (.raised (.runtime unequal)), none)] ["late"]
 """)
 
