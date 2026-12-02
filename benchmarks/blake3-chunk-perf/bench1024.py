@@ -89,6 +89,15 @@ def blist(v):
 BACKENDS = {
     "lib Swar.chunkOutputNat": lambda r, c, v: f"Swar.chunkOutputNat {r} {c} 1024 {v}",
     "compress1024 (Nat)": lambda r, c, v: f"Chunk1024.compress1024 {r} {c} {v}",
+    "compress1024Packed (Packed8192 literal)": lambda r, c, v: f"Chunk1024.compress1024Packed {r} {c} (PackedNat.ofNatLt {v} (by decide))",
+    "compress1024Div (/ %)": lambda r, c, v: f"Chunk1024.compress1024Div {r} {c} {v}",
+    "extract: shift+mask (slice)": lambda r, c, v: f"X.slice {r} {c} {v}",
+    "extract: / only": lambda r, c, v: f"X.divOnly {r} {c} {v}",
+    "extract: / % by literal numerals": lambda r, c, v: f"X.divLit {r} {c} {v}",
+    "extract: peel (r >>> 512 chain)": lambda r, c, v: f"X.peel {r} {c} {v}",
+    "extract: balanced split": lambda r, c, v: f"X.balanced {r} {c} {v}",
+    "build: Packed8192 from page (toPacked)": lambda r, c, v: f"Chunk1024.compress1024Packed {r} {c} (Blake3Page.toPacked ⟨{sec(v % 2 ** 4096)}, {sec(v >> 4096)}⟩)",
+    "build: Packed8192 from 1024-byte List (ofListLEWrap)": lambda r, c, v: f"Chunk1024.compress1024Packed {r} {c} (PackedNat.ofListLEWrap {blist(v)})",
     "compress1024Sectors": lambda r, c, v: f"Chunk1024.compress1024Sectors {r} {c} {sec(v % 2 ** 4096)} {sec(v >> 4096)}",
     "compress1024Page": lambda r, c, v: f"Chunk1024.compress1024Page {r} {c} ⟨{sec(v % 2 ** 4096)}, {sec(v >> 4096)}⟩",
     "compress1024Words32": lambda r, c, v: f"Chunk1024.compress1024Words32 {r} {c} " + " ".join(bv(w) for w in words(v)),
@@ -128,13 +137,16 @@ def main():
     args = p.parse_args()
     harness = open(os.path.join(KDIR, "Harness.lean")).read().replace("import Lean\n", "")
     src = ("import Lean\nimport Silmaril.Crypto.Blake3.Swar.Defs\nimport Silmaril.Crypto.Blake3.Chunk1024.Defs\n"
+           + "import Silmaril.Prelude.PackedNat.Bytes.Defs\nimport Silmaril.Prelude.PackedNat.Sector.Defs\n"
            + harness + "\nopen Silmaril Silmaril.Crypto.Blake3\nset_option maxHeartbeats 0\n"
            + "set_option maxRecDepth 100000\nset_option exponentiation.threshold 8192\n"
+           + open(os.path.join(HERE, "Extract1024.lean")).read() + "\n"
            + "def linesOfNat (v : Nat) : Vector CacheLine 16 :=\n"
            + "  ⟨((List.range 16).map fun t => CacheLine.ofNatWrap (Nat.shiftRight v (512 * t))).toArray, by simp⟩\n"
            + "def wordsOfNat (v : Nat) : Vector O256 32 :=\n"
            + "  ⟨((List.range 32).map fun k => BitVec.ofNat 256 (Nat.shiftRight v (256 * k))).toArray, by simp⟩\n")
-    names = args.backends or (list(BACKENDS) + ["const: Nat (compress1024)", "const: Blake3Page",
+    names = args.backends or (list(BACKENDS) + ["const: Nat (compress1024)", "const: Packed8192 (compress1024Packed)",
+        "const: Nat (compress1024Div)", "const: Blake3Page",
         "const: Vector O256 32", "const: Vector CacheLine 16", "const: 16 CacheLine args"])
     # Already-packed inputs as checked constants (one per input value): the checks below only
     # reference them, so their literals and range proofs are checked once, at declaration.
@@ -145,6 +157,7 @@ def main():
             continue
         k = seen[v] = f"in{len(seen)}"
         src += f"def {k}Nat : Nat := {v}\n"
+        src += f"def {k}Packed : Packed8192 := PackedNat.ofNatLt {v} (by decide)\n"
         src += f"def {k}Page : Blake3Page := ⟨{sec(v % 2 ** 4096)}, {sec(v >> 4096)}⟩\n"
         src += f"def {k}Words : Vector O256 32 := #v[" + ", ".join(bv(w) for w in words(v)) + "]\n"
         src += f"def {k}Lines : Vector CacheLine 16 := #v[" + ", ".join(line(x) for x in lines(v)) + "]\n"
@@ -152,6 +165,8 @@ def main():
             src += f"def {k}L{t} : CacheLine := {line(x)}\n"
     CONST.update({
         "const: Nat (compress1024)": lambda r, c, v: f"Chunk1024.compress1024 {r} {c} {seen[v]}Nat",
+        "const: Packed8192 (compress1024Packed)": lambda r, c, v: f"Chunk1024.compress1024Packed {r} {c} {seen[v]}Packed",
+        "const: Nat (compress1024Div)": lambda r, c, v: f"Chunk1024.compress1024Div {r} {c} {seen[v]}Nat",
         "const: Blake3Page": lambda r, c, v: f"Chunk1024.compress1024Page {r} {c} {seen[v]}Page",
         "const: Vector O256 32": lambda r, c, v: f"Chunk1024.compress1024Words {r} {c} {seen[v]}Words",
         "const: Vector CacheLine 16": lambda r, c, v: f"Chunk1024.compress1024Lines {r} {c} {seen[v]}Lines",
