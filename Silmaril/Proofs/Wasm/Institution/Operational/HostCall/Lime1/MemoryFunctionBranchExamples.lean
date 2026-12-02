@@ -58,9 +58,8 @@ example : ¬ fn.WellTyped fn.initial
   unfold Graph.Memory32.Function.WellTyped
   decide
 
--- The function label remains unavailable across a loop.
-example : MemoryTarget.supportedOp false (.loop loopType [branch ⟨1⟩]) = false := by decide
-example : MemoryTarget.supportedOp false (.loop loopType [.if_ none [branch ⟨2⟩] []]) = false := by decide
+-- The depth checker also reaches the function label from within a loop.
+example : MemoryTarget.supportedOp false (.loop loopType [branch ⟨1⟩]) = true := by decide
 
 private def keep : List Value := [i64 23]
 private def prepare : Site Nat :=

@@ -51,8 +51,11 @@ explicit target is checked against its own signature. Each intervening
 label discards its tail and lowers the branch by one, with its saved
 operands prepended to the pending stack. At depth zero an explicit exit
 label discards the active scratch and tail and delivers the results above
-its saved operands. The function label is available across exit labels.
-A separate frame exit restores the caller's saved operands and continuation.
+its saved operands. A branch through any explicit labels to the function
+label delivers the callee's ordered results inside the current frame.
+A separate frame exit restores the caller's saved operands, delivered
+results, live store, and exactly one copy of the checked continuation.
+Any subsequent host outcome uses the embedding contract for that site.
 A loop opens a label with the declared input arity. Indexed loops resolve
 their signatures in the live frame's module. At a loop target, including
 one reached by unwinding other labels, the depth-zero step keeps the
