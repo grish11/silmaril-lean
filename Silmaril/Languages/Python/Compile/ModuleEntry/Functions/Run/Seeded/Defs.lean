@@ -185,6 +185,7 @@ def truth (value : Value) (heap : Heap := .empty) : Bool :=
   | .function closure => (Core.Closure.Value.function closure).truth heap
   | .boundMethod _ | .tupleIterator _ | .listIterator _ | .boundIteratorNext _ | .boundDictionary .. => true
   | .returnedTuple items => !items.isEmpty
+  | .functionTuple .. => true
   | .exceptionTypeTuple classes => !classes.isEmpty
   | .updateSequence value => !value.items.isEmpty
   | .tupleObject object => !object.contents.isEmpty
@@ -228,6 +229,13 @@ structure Effect where
   calls : List CallEvent
   reachedGlobals : Option Bindings := none
 
+/-- Only a reached successful call can publish the descriptors returned
+inside a tuple. A tuple supplied directly by the namespace has no receipt. -/
+def Effect.returnedFunctions (effect : Effect) : List Function :=
+  match effect.calls.getLast? with
+  | some ⟨_, ⟨.ok (.functionTuple first rest), _⟩⟩ => first :: rest
+  | _ => []
+
 @[simp] def Effect.reachedNamespace (effect : Effect) (space : Namespace) : Namespace :=
   match effect.reachedGlobals with
   | none => space
@@ -241,6 +249,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .none => some .none
   | .function closure => some (.function closure)
   | .returnedTuple items => some (.tuple items)
+  | .functionTuple first rest => some (.functionTuple first rest)
   | .tupleObject object => some (.tupleObject object)
   | .dictionary object => some (.dictionary object)
   | .dictionaryData entries => some (.dictionaryData entries)
@@ -319,6 +328,7 @@ def seededValue : Core.Closure.Value → Value
   | .none => .none
   | .function closure => .function closure
   | .tuple items => .returnedTuple items
+  | .functionTuple first rest => .functionTuple first rest
   | .tupleObject object => .tupleObject object
   | .dictionary object => .dictionary object
   | .dictionaryData entries => .dictionaryData entries
@@ -659,6 +669,7 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok (.int _)) | .finished heap (.ok (.bool _)) | .finished heap (.ok .none)
   | .finished heap (.ok (.float64 _)) | .finished heap (.ok (.exceptionClass _))
   | .finished heap (.ok (.exceptionInstance _)) | .finished heap (.ok (.exceptionTypeTuple _)) | .finished heap (.ok (.updateSequence _))
+  | .finished heap (.ok (.functionTuple ..))
   | .finished heap (.ok (.text _)) | .finished heap (.ok (.tuple _)) | .finished heap (.ok (.tupleObject _))
   | .finished heap (.ok (.flatListData ..)) | .finished heap (.ok (.nestedListData ..))
   | .finished heap (.ok (.flatList _)) | .finished heap (.ok .stockListClass)
@@ -684,21 +695,21 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
 
 /-- This result-binding profile recognizes an explicit flat tuple return
 through checked stores and assertions. Generic result dispatch stays separate. -/
-def returnsScalarTuple {layout : Core.Closure.Layout} : Core.Closure.Executor.Body layout → Bool
+def returnsTuple {layout : Core.Closure.Layout} : Core.Closure.Executor.Body layout → Bool
   | .ret (.tuple _) => true
-  | .store _ _ tail | .assert _ tail | .storeGlobal _ _ tail => returnsScalarTuple tail
+  | .store _ _ tail | .assert _ tail | .storeGlobal _ _ tail => returnsTuple tail
   | _ => false
 
 def CallContext.acceptsTupleResult (context : CallContext) (closure : Function) (arity : Nat) : Bool :=
   context.acceptsPublishedCall closure arity &&
     match Core.Closure.Dispatch.resolve context.table closure.code with
-    | .ok definition => returnsScalarTuple definition.body
+    | .ok definition => returnsTuple definition.body
     | .error _ => false
 
 def observeTupleResult (space : Namespace) (state : Core.Closure.Executor.State) :
     Except ModuleFailure CallObservation × Heap :=
   match state with
-  | .finished _ (.ok (.tuple _)) => observeDirectCall space state
+  | .finished _ (.ok (.tuple _)) | .finished _ (.ok (.functionTuple ..)) => observeDirectCall space state
   | .finished heap (.ok _) => (.ok ⟨.error .unsupported, none⟩, heap)
   | _ => observeDirectCall space state
 
@@ -1143,7 +1154,7 @@ def observeComputedDictionary (space : Namespace) (context : CallContext) (name 
 def observeUnpack (space : Namespace) (context : CallContext) (plan : SequenceUnpack Argument) :
     Effect × Heap :=
   let (observed, calls, reached) := observeArgumentIn space context plan.source
-  let values : Except ModuleFailure (List Core.Closure.ListMember) := do
+  let values : Except ModuleFailure (List Core.Closure.Value) := do
     let source ← observed
     let some native := ordinaryValue? source | throw .unsupported
     (Core.Closure.Executor.prepareSequenceUnpack reached plan.names.length native).mapError (.ofCall ∘
@@ -1153,7 +1164,7 @@ def observeUnpack (space : Namespace) (context : CallContext) (plan : SequenceUn
   match values with
   | .error error => (⟨.error error, calls, none⟩, reached)
   | .ok members =>
-    let heap := (plan.names.zip members).foldl (fun heap (name, member) => heap.writeGlobal name member.value) reached
+    let heap := (plan.names.zip members).foldl (fun heap (name, member) => heap.writeGlobal name member) reached
     (⟨.ok none, calls, none⟩, heap)
 
 /-- Use the existing reached argument observations and retain their receipts
@@ -1378,7 +1389,7 @@ def tupleBinding (space : Namespace) : Option Core.Module.TupleDispatch.TypeBind
   (space.lookupGlobal "tuple").map fun
     | .builtin .tuple => .stockTuple
     | .none => .noneValue
-    | .int _ | .bool _ | .float64 _ | .text _ | .returnedTuple _ | .listObject _ | .flatList _ | .nestedListData ..
+    | .int _ | .bool _ | .float64 _ | .text _ | .returnedTuple _ | .functionTuple .. | .listObject _ | .flatList _ | .nestedListData ..
     | .tupleObject _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _
     | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ => .nonCallable
     | .exceptionClass _ | .helper _ | .builtin _ | .function _ | .boundMethod _ | .boundIteratorNext _ | .boundDictionary .. | .stockObjectClass | .stockTypeClass | .linkedClass _ => .outsideProfile
@@ -1519,7 +1530,7 @@ def exceptionalStep {scope : Scope} (heap : Heap) (space : Namespace) : Exceptio
 
 def handlerClass : Value → ExceptionalTry.HandlerClass
   | .exceptionClass kind => .stock kind
-  | .returnedTuple _ | .tupleObject _ => .outsideProfile
+  | .returnedTuple _ | .functionTuple .. | .tupleObject _ => .outsideProfile
   | _ => .invalid
 
 def matchHandler (space : Namespace) (error : ModuleFailure) (name : String) : Except ModuleFailure Bool :=
@@ -1626,7 +1637,7 @@ def observeTextAssertion (space : Namespace) (heap : Heap) :
     | .error _ reached => (⟨.error .unsupported, [], none⟩, reached.1)
 
 def settleTryCall (before : TryReached) (space : Namespace) (recordEscape : Bool)
-    (item : Effect) (heap : Heap) : ExceptionalTry.Outcome TryReached ModuleFailure :=
+    (item : Effect) (heap : Heap) (recordTuple := false) : ExceptionalTry.Outcome TryReached ModuleFailure :=
   let (item, heap) := finishGlobalWrites space (item, heap)
   let reached := item.reachedNamespace space
   let rest := { before with globals := reached.moduleGlobals, heap, calls := before.calls ++ item.calls }
@@ -1635,7 +1646,9 @@ def settleTryCall (before : TryReached) (space : Namespace) (recordEscape : Bool
   | .ok binding =>
     let escaped := match recordEscape, binding with
       | true, some (_, .function closure) => closure :: rest.escaped
+      | true, some (_, .functionTuple first tail) => first :: (tail ++ rest.escaped)
       | _, _ => rest.escaped
+    let escaped := if recordTuple then item.returnedFunctions ++ escaped else escaped
     ⟨{ rest with globals := (applyBinding reached binding).moduleGlobals, escaped }, .ok ()⟩
 
 def tryCallStep {scope : Scope} (space : Namespace) (context : CallContext)
@@ -1669,7 +1682,7 @@ def tryCallStep {scope : Scope} (space : Namespace) (context : CallContext)
     settleTryCall before current false item reached
   | .sequenceUnpack plan =>
     let (item, reached) := observeUnpack current context plan
-    settleTryCall before current false item reached
+    settleTryCall before current false item reached (recordTuple := true)
   | .itemMutation operation =>
     let (item, reached) := observeItemMutation current context operation
     settleTryCall before current false item reached
@@ -1838,6 +1851,8 @@ def runInstructionsIn {scope : Scope} (space : Namespace) (context : CallContext
         | _ => context.published
       let escaped := match instruction, binding with
         | .call (.bindGlobal _) _ _, some (_, .function closure) => closure :: context.escaped
+        | .call (.bindGlobal _) _ _, some (_, .functionTuple first tail) => first :: (tail ++ context.escaped)
+        | .sequenceUnpack _, _ => item.returnedFunctions ++ context.escaped
         | _, _ => context.escaped
       let tail := runInstructionsIn updated { context with heap, published, escaped } rest updatedLists
       { tail with calls := item.calls ++ tail.calls }

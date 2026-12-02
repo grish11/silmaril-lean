@@ -76,6 +76,35 @@ open Core.Closure in
   | .error .unsupportedPreparedCall => true
   | _ => false
 
+private def closureTupleEvidence (placement : SeedPlacement) : Bool := Id.run do
+  let call name := Source.Expr.call (.name name) []
+  let check name expected := Source.Stmt.expression (.call (.name "___assertEqual")
+    [call name, .integer expected])
+  let source : Source.Module := ⟨[
+    .functionDef "maker" [] [
+      .assign "number" (.integer 1),
+      .functionDef "globalRead" [] [
+        .globalDecl ["number"], .return_ (some (.name "number"))] [] none,
+      .functionDef "capturedRead" [] [.return_ (some (.name "number"))] [] none,
+      .return_ (some (.tuple [.name "globalRead", .name "capturedRead"]))] [] none,
+    .assign "number" (.integer 9),
+    .assignTargets [.tuple [.name "g", .name "h"]] (call "maker"),
+    .assign "alias" (.name "h"),
+    .assign "h" (.integer 0),
+    check "g" 9,
+    check "alias" 1]⟩
+  let .ok compiled := Run.compile source | return false
+  let reached := run (legacySeed placement) compiled
+  let some (.function g) := reached.residual.lookupGlobal "g" | return false
+  let some (.function saved) := reached.residual.lookupGlobal "alias" | return false
+  return reached.completion == .ok () && reached.heap.next == 1 &&
+    g.captures.toList.isEmpty && saved.captures.toList.map (·.address) == [0] &&
+    reached.calls.map (·.observation.result) ==
+      [.ok (.functionTuple g [saved]), .ok (.int 9), .ok .none, .ok (.int 1), .ok .none]
+
+#guard closureTupleEvidence .builtin
+#guard closureTupleEvidence .preamble
+
 private def booleanFloatEvidence (placement : SeedPlacement) : Bool := Id.run do
   let source : Source.Module := ⟨[false, true].flatMap fun value =>
     let converted := Source.Expr.call (.name "float") [.boolean value]

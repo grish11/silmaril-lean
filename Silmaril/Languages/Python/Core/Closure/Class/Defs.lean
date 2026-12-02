@@ -355,7 +355,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .boundIteratorNext _ => some "method-wrapper"
   | .boundDictionary .. => some "builtin_function_or_method"
   | .assertRaisesHelper _ => some "function"
-  | .tuple _ | .tupleObject _ | .exceptionTypeTuple _ => some "tuple"
+  | .tuple _ | .functionTuple .. | .tupleObject _ | .exceptionTypeTuple _ => some "tuple"
   | .updateSequence sequence => some (match sequence.kind with | .list => "list" | .tuple => "tuple")
   | .dictionary _ => some "dict"
   | .flatList _ => some "list"

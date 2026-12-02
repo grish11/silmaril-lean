@@ -14,7 +14,7 @@ inductive HandlerClass where
 
 def handlerClass : Value → HandlerClass
   | .exceptionClass kind => .stock kind
-  | .tuple _ | .tupleObject _ => .outsideProfile
+  | .tuple _ | .functionTuple .. | .tupleObject _ => .outsideProfile
   | _ => .invalid
 
 def HandlerClass.checked : HandlerClass → Except (Option RuntimeError) ExceptionClass
