@@ -342,6 +342,9 @@ check-runtime-core:
 		for suite in Regression Soundness Comparisons; do \
 			$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/logic/abstraction/$$suite.lean || exit $$?; \
 		done)
+	$(if $(filter Silmaril +Silmaril.Logic.Milawa.% +Silmaril.Proofs.Logic.Milawa.%,$(CHECK_TARGETS)),\
+		$(LAKE) build --wfail +Silmaril.Logic.Milawa.Level1.Thms && \
+		$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/logic/milawa/Level1.lean)
 	$(if $(filter arrow_ipc_metadata_tests,$(CHECK_TARGETS)),$(MAKE) arrow-ipc-metadata-check)
 	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.Surface.Parser.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-parser/check.py)
 	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.Collections.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-collection-binders/check.py)
