@@ -34,4 +34,20 @@ def maps : Maps := { Maps.empty with tags := Iris.Std.insert ∅ 1 .publicTag }
 /-- The two scalars returned by a physical read of the fixture. -/
 def value (c : Bool) : Sparse.Value := [if c then .poison else .integer 7, .integer 12]
 
+/-- A copy through the root reads the child from its foreign side. -/
+def freezePlace : Sparse.Place := ⟨(1, 0), 0, 2⟩
+
+def freezeChild (perm : Permission) : Sparse.Item :=
+  { child false with entries := fun off =>
+      if off = 0 ∨ off = 1 then some ⟨.initialized, perm⟩ else none }
+
+def freezeTree (perm : Permission) : Sparse.Tree := [root, freezeChild perm]
+
+/-- The heaps are the same as the stable read fixture. Only the selected
+allocation's permission table is different. -/
+def freezeState (source : Bool) (perm : Permission) : Sparse.State :=
+  { state source with blocks := replaceBlock (state source).blocks 1 (freezeTree perm) }
+
+def freezeMaps : Maps := { Maps.empty with tags := Iris.Std.insert ∅ 0 .publicTag }
+
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example
