@@ -427,12 +427,19 @@ def attributeRead? (scope : Scope) (receivers : List Name) : (source : Source.Ex
       else none
   | _ => none
 
+inductive DictionaryInput where
+  | global (name : Name)
+  | display (entries : List Core.Module.Dictionary.Entry)
+
 /-- A module argument can contain one named call with flat value operands. -/
 inductive CallArgument (scope : Scope) where
   | value (operand : CallValue scope)
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
   | dictionaryMembership (negated : Bool) (key receiver : CallValue scope)
+  | dictionaryNot (operand : DictionaryInput)
+  | callDictionary (name : Name) (reference : GlobalReference scope name)
+      (entries : List Core.Module.Dictionary.Entry)
   | call (name : Name) (reference : GlobalReference scope name) (arguments : List (CallValue scope))
   | attribute (read : AttributeRead scope)
   | attributeCall (read : AttributeRead scope) (arguments : List (CallValue scope))
@@ -442,6 +449,14 @@ inductive ArgumentTranslation (scope : Scope) : Source.Expr → CallArgument sco
       ArgumentTranslation scope source (.dictionaryGet test)
   | dictionaryDisplay {source entries} (checked : source.mapM Dictionary.entry? = some entries) :
       ArgumentTranslation scope (.dictionary source) (.dictionaryDisplay entries)
+  | notDictionaryDisplay {source entries} (checked : source.mapM Dictionary.entry? = some entries) :
+      ArgumentTranslation scope (.unary .not_ (.dictionary source)) (.dictionaryNot (.display entries))
+  | notDictionaryName {name} (reference : GlobalReference scope name) :
+      ArgumentTranslation scope (.unary .not_ (.name name)) (.dictionaryNot (.global name))
+  | callDictionary {source name reference entries display}
+      (shape : CallExpression source name [(.positional, .dictionary entries)])
+      (checked : entries.mapM Dictionary.entry? = some display) :
+      ArgumentTranslation scope source (.callDictionary name reference display)
   | dictionaryMembership {negated key receiver needle object}
       (first : CallValueTranslation scope key needle)
       (second : CallValueTranslation scope (.name receiver) object) :
@@ -489,6 +504,16 @@ def lowerCallArgument (scope : Scope) (receivers : ModuleReceivers) : (source : 
     match checked : entries.mapM Dictionary.entry? with
     | some display => .ok ⟨.dictionaryDisplay display, .dictionaryDisplay checked⟩
     | none => .error (.scalar .expressionProfile)
+  | .unary .not_ (.dictionary entries) =>
+    match checked : entries.mapM Dictionary.entry? with
+    | some display => .ok ⟨.dictionaryNot (.display display), .notDictionaryDisplay checked⟩
+    | none => .error (.scalar .expressionProfile)
+  | .unary .not_ (.name name) => do
+    if receivers.dictionaries.contains name then
+      let some reference := globalReference? scope name | throw (.unresolvedGlobal name)
+      return ⟨.dictionaryNot (.global name), .notDictionaryName reference⟩
+    let operand ← lowerCallValue scope (.unary .not_ (.name name))
+    return ⟨.value operand.val, .value operand.property⟩
   | .comparison key [(.in_, .name receiver)] => do
     unless receivers.dictionaries.contains receiver do throw (.scalar .expressionProfile)
     lowerDictionaryMembership scope false key receiver
@@ -504,8 +529,14 @@ def lowerCallArgument (scope : Scope) (receivers : ModuleReceivers) : (source : 
   | source => do
     if let some ⟨(name, arguments), shape⟩ := callExpression? source then
       let some reference := globalReference? scope name | throw (.unresolvedGlobal name)
-      let operands ← lowerCallValues scope arguments
-      return ⟨.call name reference operands.val, .call shape operands.property⟩
+      match shapeArguments : arguments with
+      | [(.positional, .dictionary entries)] =>
+        match checked : entries.mapM Dictionary.entry? with
+        | some display => return ⟨.callDictionary name reference display, .callDictionary (shapeArguments ▸ shape) checked⟩
+        | none => throw (.scalar .expressionProfile)
+      | _ =>
+        let operands ← lowerCallValues scope arguments
+        return ⟨.call name reference operands.val, .call shape operands.property⟩
     else if let some ⟨read, same⟩ := attributeRead? scope receivers.instances source then
       return ⟨.attribute read, same ▸ .attribute read⟩
     else

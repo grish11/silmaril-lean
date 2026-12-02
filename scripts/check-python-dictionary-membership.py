@@ -16,8 +16,6 @@ STOCK = READS["STOCK"]
 Case = READS["Case"]
 PIN = f'{READS["DIRECTORY"]}/dict-contains.py'
 PIN_SHA = "0c332db6fa0a67a1bb17c14e6c29fde320f86631830e2186dfab877bca166f18"
-BOOL_PIN = f'{READS["DIRECTORY"]}/dict-bool.py'
-BOOL_SHA = "21bd9f8111e6b7bcccf2bba6cf8000f02a0adf0d7f135799f1a37b162bd3441d"
 
 LEAN = READS["LEAN"] + """
 private def membershipSeed (placement : Seeded.SeedPlacement) : Namespace :=
@@ -65,7 +63,7 @@ private def reachedMembershipOperand (receiver : String)
 """
 
 
-def cases(pin, bool_pin):
+def cases(pin):
     yield Case("unchanged membership pin", pin, """
 #guard verifyBound pythonSource .normal (.ok ()) 6
   [[], [textEntry "a" 1, textEntry "b" 2]] [("d", .dictionary ⟨2⟩)]
@@ -154,11 +152,6 @@ ___assertTrue(1 in t)
   | .error _ => true
   | .ok _ => false
 """)
-    yield Case("dictionary truth next cutoff", bool_pin.splitlines(keepends=True)[0], """
-#guard match compile pythonSource with
-  | .error _ => true
-  | .ok _ => false
-""")
 
 
 def audit(case, definitions):
@@ -193,8 +186,6 @@ def audit(case, definitions):
                 assert type(result) is TypeError and result.args == ("unhashable type: 'dict'",)
             case "tuple source remains outside dictionary membership":
                 assert result is None and scope["t"] == (1, 2, 3)
-            case "dictionary truth next cutoff":
-                assert result is None
 
 
 def main():
@@ -206,8 +197,7 @@ def main():
     assert revision == STOCK["SUITE"]["UPSTREAM_REVISION"]
     pinned_source = STOCK["SUITE"]["pinned_source"]
     pin = pinned_source(args.upstream, PIN, PIN_SHA)
-    bool_pin = pinned_source(args.upstream, BOOL_PIN, BOOL_SHA)
-    suite = list(cases(pin, bool_pin))
+    suite = list(cases(pin))
     definitions = CALLBACK["helpers"](args.upstream, (
         "___assertEqual", "___assertRaises", "___assertIs", "___assertIn",
         "___assertNotIn", "___assertTrue", "___assertFalse"))

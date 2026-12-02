@@ -49,6 +49,7 @@ inductive Operand (layout : Layout) where
   | intDivMod (op : IntDivModOp) (numerator divisor : Int)
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | dictionaryMembership (negated : Bool) (key receiver : Operand layout)
+  | stockNot (operand : Operand layout)
   | readStockClass (receiver : NameRead layout)
   | instanceDictionary (receiver : NameRead layout)
   | readAttribute (receiver : NameRead layout) (field : String)
@@ -237,7 +238,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
   | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .tuple _ | .tupleObject _
   | .tupleIterator _ | .tupleIteratorData _ => .error .nonFunction
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
-  | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
+  | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
 
 abbrev readFreevars := readMetadata .freevars
 abbrev readCellvars := readMetadata .cellvars
@@ -544,6 +545,9 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     let needle ← key.evalWith ops globals frame
     let object ← receiver.evalWith ops globals frame
     readHeap ops (fun heap => evalDictionaryMembership heap negated needle object)
+  | .stockNot operand => do
+    let value ← operand.evalWith ops globals frame
+    readHeap ops (fun heap => (value.checkedStockTruth heap).map (fun truth => .bool (!truth)))
   | .literal value => pure value
   | .read slot => readHeap ops (frame.read · slot)
   | .readGlobal name => readHeap ops ((NameRead.global name).evalIn globals · frame)
@@ -883,6 +887,13 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
           let needle ← key.evalWith Preparation.ordinary globals frame
           let object ← receiver.evalWith Preparation.ordinary globals frame
           readHeap Preparation.ordinary (fun reached => evalDictionaryMembership reached negated needle object) :
+            EStateM Failure Heap Value) heap)
+  | stockNot (heap : Heap) (operand : Operand layout) :
+      EvaluatesIn globals frame heap (.stockNot operand)
+        ((do
+          let value ← operand.evalWith Preparation.ordinary globals frame
+          readHeap Preparation.ordinary (fun reached =>
+            (value.checkedStockTruth reached).map (fun truth => .bool (!truth))) :
             EStateM Failure Heap Value) heap)
   | readStockClass (heap : Heap) (receiver : NameRead layout) :
       EvaluatesIn globals frame heap (.readStockClass receiver)

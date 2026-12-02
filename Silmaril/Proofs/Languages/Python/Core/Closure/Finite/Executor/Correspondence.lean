@@ -354,6 +354,12 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
       cases right.evalWith preparation globals frame reached with
       | error => rfl
       | ok rhs after => exact withHeap_project after _
+  | stockNot operand ih =>
+    simp only [Operand.prepareIn, Operand.evalWith, bind, EStateM.bind] at ih ⊢
+    rw [← ih]
+    cases operand.evalWith preparation globals frame heap with
+    | error => rfl
+    | ok _ reached => exact withHeap_project reached _
   | instanceDictionary receiver => exact readDictionaryWith_project globals frame receiver heap
   | dictionaryDisplay entries =>
     exact congrArg (EStateM.Result.ok (ε := Failure) (Value.dictionary ⟨heap.next⟩))
@@ -516,6 +522,7 @@ private theorem invokeNative_project (rows : CodeRows) (heap : HeapTable) (calle
   | stockHasattr => exact immediateCall_project heap caller stack arguments .stockHasattr
   | stockIsinstance => exact immediateCall_project heap caller stack arguments .stockIsinstance
   | stockStr => exact immediateCall_project heap caller stack arguments .stockStr
+  | stockBool => exact immediateCall_project heap caller stack arguments .stockBool
   | assertIn => exact immediateCall_project heap caller stack arguments .assertIn
   | assertNotIn => exact immediateCall_project heap caller stack arguments .assertNotIn
   | stockIterator operation => exact immediateCall_project heap caller stack arguments (.stockIterator operation)
