@@ -40,6 +40,7 @@ import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Product.Borrow.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Aggregate.Subtype.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Aggregate.Traits.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.OwnedPointer.Inclusion.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.UniqueRef.Variance.Thms
 
 public section
 
@@ -135,6 +136,7 @@ theorem body_closed {ret returnL scope T e localCont L returnTy required} (deriv
   | letInstr instr _ _ _ ih => simpa [Expr.Closed, instruction_closed instr] using ih
   | seqInstr instr _ _ ih => simpa [Expr.Closed, instruction_closed instr] using ih
   | permute _ _ ih => exact ih
+  | consequence _ _ _ _ ih => exact ih
   | ifBool bound _ _ _ yes no =>
     simp [Expr.Closed, Expr.isClosed, Expr.areClosed, path_closed bound, yes, no]
   | releaseValue _ _ ih => exact ih
@@ -1389,22 +1391,50 @@ theorem argument_context_interp {n : Nat} (env : Environment) (names : Vector St
   intro i hi
   simp [values i hi]
 
-private theorem pack_leading_unit (E : ExternalCtx) (L : LocalCtx) (env : Environment) (p : Expr) (ty : Layout) :
-    TypeCtxIncl E L (Context.interp (GF := GF) env [(p, .whole (.initialized ty))])
-      (Context.interp env [(p, .whole (.initialized (.product [.unit, ty])))]) := by
+private theorem layout_unit_eq (E : ExternalCtx) (L : LocalCtx) (ty : Layout) :
+    eqtype E L (ty.interp (GF := GF)) (Layout.product [.unit, ty]).interp := by
   let source := ty.interp (GF := GF)
   let target := (Layout.product [.unit, ty]).interp (GF := GF)
   let tail := packedProduct2 source packedUnit
-  have toTail : subtype E L source tail := (prod2_unit_rightid E L source).2
-  have toProduct : subtype E L tail target := (prod2_unit_leftid E L tail).2
-  have sub : subtype E L source target := subtype_trans E L source tail target toTail toProduct
-  let sourceBox := Shared.OwnedPointer.packedBox source
-  let targetBox := Shared.OwnedPointer.packedBox target
-  have boxed := Shared.OwnedPointer.box_mono E L source target sub
-  have conv := subtype_tctx_incl E L (env.close p) sourceBox.own targetBox.own
+  have right := prod2_unit_rightid E L source
+  have left := prod2_unit_leftid E L tail
+  exact ⟨subtype_trans E L source tail target right.2 left.2,
+    subtype_trans E L target tail source left.1 right.1⟩
+
+theorem layout_incl_interp (E : ExternalCtx) (L : LocalCtx) {a b : Layout} (sub : LayoutIncl a b) :
+    subtype E L (a.interp (GF := GF)) b.interp := by
+  refine LayoutIncl.rec (motive_1 := fun a b _ => subtype E L (a.interp (GF := GF)) b.interp)
+    (motive_2 := fun a b _ => List.Forall₂ (subtype E L) (interpVariants (GF := GF) a) (interpVariants b))
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ sub
+  · intro ty
+    exact subtype_refl E L ty.interp
+  · intro a b c _ _ first second
+    exact subtype_trans E L a.interp b.interp c.interp first second
+  · intro a b _ fields
+    exact product_mono' E L (interpVariants a) (interpVariants b) fields
+  · intro a b _ variants
+    exact sum_mono' E L (interpVariants a) (interpVariants b) variants
+  · intro ty
+    exact (layout_unit_eq E L ty).1
+  · intro ty
+    exact (layout_unit_eq E L ty).2
+  · exact .nil
+  · intro a b source target _ _ head tail
+    exact .cons head tail
+
+private theorem whole_layout_incl (E : ExternalCtx) (L : LocalCtx) (p : Expr)
+    {source target : Layout} (sub : LayoutIncl source target) :
+    TypeCtxIncl E L [(.whole (.initialized source) : Slot).entry (GF := GF) p]
+      [(.whole (.initialized target) : Slot).entry p] := by
+  let a := source.interp (GF := GF)
+  let b := target.interp (GF := GF)
+  let sourceBox := Shared.OwnedPointer.packedBox a
+  let targetBox := Shared.OwnedPointer.packedBox b
+  have boxed := Shared.OwnedPointer.box_mono E L a b (layout_incl_interp E L sub)
+  have conv := subtype_tctx_incl E L p sourceBox.own targetBox.own
     (subtype_ownership E L sourceBox targetBox boxed)
   rw [Shared.OwnedPointer.packedBox_own, Shared.OwnedPointer.packedBox_own,
-    interp_width (GF := GF) ty, interp_width (GF := GF) (.product [.unit, ty])] at conv
+    interp_width (GF := GF) source, interp_width (GF := GF) target] at conv
   exact conv
 
 theorem product_context_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
@@ -1426,7 +1456,7 @@ theorem product_context_interp (E : ExternalCtx) (L : LocalCtx) (env : Environme
     exact extract_interp E L env (.mergeProduct layout nonempty take owning)
   | @packUnit p ty T frame take =>
     exact tctx_incl_trans E L (tctx_incl_perm E L (interp_perm env take))
-      (tctx_incl_frame_r E L (Context.interp env frame) (pack_leading_unit E L env p ty))
+      (tctx_incl_frame_r E L (Context.interp env frame) (whole_layout_incl E L (env.close p) (.packUnit ty)))
 
 theorem case_parts_interp (env : Environment) (p : Expr) (n : Nat)
     (variants : List Layout) (payload : Layout) (rest : OwnedDerivation.Context) :
@@ -1516,6 +1546,60 @@ theorem lifetime_inclusion_interp (E : ExternalCtx) {required : ExternalCtx} {L 
   | externalEdge edge => exact lctx_lft_incl_external E L (available edge)
   | trans _ _ first second => exact lctx_lft_incl_trans E L first second
 
+private theorem packed_unique_incl (E : ExternalCtx) {L : LocalCtx} {required : ExternalCtx}
+    (available : required ⊆ E) {a b : Layout} {source target : Lft}
+    (incl : LifetimeInclusion L required target source) (same : LayoutEq a b) :
+    subtype E L (Shared.UniqueRef.packedUniqueRef source (a.interp (GF := GF)))
+      (Shared.UniqueRef.packedUniqueRef target b.interp) :=
+  Shared.UniqueRef.uniq_mono E L source target a.interp b.interp (lifetime_inclusion_interp E available incl)
+    ⟨layout_incl_interp E L same.1, layout_incl_interp E L same.2⟩
+
+theorem slot_incl_interp (E : ExternalCtx) (L : LocalCtx) (p : Expr) {required : ExternalCtx}
+    (available : required ⊆ E) {source target : Slot} (sub : ContinuationSlotIncl L required source target) :
+    TypeCtxIncl E L [source.entry (GF := GF) p] [target.entry p] := by
+  induction sub with
+  | refl => exact tctx_incl_perm E L (.refl _)
+  | trans _ _ first second => exact tctx_incl_trans E L first second
+  | @value a b sub =>
+    exact subtype_tctx_incl E L p a.interp.own b.interp.own
+      (subtype_ownership E L a.interp b.interp (layout_incl_interp E L sub))
+  | whole sub => exact whole_layout_incl E L p sub
+  | @slice n a b sub =>
+    let source := Shared.OwnedPointer.packedOwnPtr n (a.interp (GF := GF))
+    let target := Shared.OwnedPointer.packedOwnPtr n (b.interp (GF := GF))
+    have lifted := Shared.OwnedPointer.own_mono (GF := GF) E L n a.interp b.interp (layout_incl_interp E L sub)
+    have converted := subtype_tctx_incl E L p source.own target.own
+      (subtype_ownership E L source target lifted)
+    change TypeCtxIncl E L [.hasty p (Borrow.ownPtrOwnership n a.interp.size a.interp.own)]
+      [.hasty p (Borrow.ownPtrOwnership n b.interp.size b.interp.own)] at converted
+    rw [interp_width, interp_width] at converted
+    exact converted
+  | packUnit ty => exact whole_layout_incl E L p (.packUnit ty)
+  | unique ty incl =>
+    exact tctx_incl_unique_lifetime E L p ty.interp (lifetime_inclusion_interp E available incl)
+  | @uniqueInvariant a b source target incl same =>
+    let src := Shared.UniqueRef.packedUniqueRef source (a.interp (GF := GF))
+    let dst := Shared.UniqueRef.packedUniqueRef target (b.interp (GF := GF))
+    exact subtype_tctx_incl E L p src.own dst.own
+      (subtype_ownership E L src dst (packed_unique_incl E available incl same))
+  | @boxedUnique a b source target incl same =>
+    let src := Shared.UniqueRef.packedUniqueRef source (a.interp (GF := GF))
+    let dst := Shared.UniqueRef.packedUniqueRef target (b.interp (GF := GF))
+    have boxed := Shared.OwnedPointer.box_mono (GF := GF) E L src dst (packed_unique_incl E available incl same)
+    have converted := subtype_tctx_incl E L p (Shared.OwnedPointer.packedBox src).own
+      (Shared.OwnedPointer.packedBox dst).own (subtype_ownership E L _ _ boxed)
+    rw [Shared.OwnedPointer.packedBox_own, Shared.OwnedPointer.packedBox_own] at converted
+    exact converted
+  | shared ty incl =>
+    exact tctx_incl_shared_lifetime E L p ty.interp ty.interp
+      (lifetime_inclusion_interp E available incl) (subtype_refl E L ty.interp)
+  | @sharedCovariant a b source target incl sub =>
+    exact tctx_incl_shared_lifetime E L p a.interp b.interp
+      (lifetime_inclusion_interp E available incl) (layout_incl_interp E L sub)
+  | @blockedBox ty source target incl =>
+    exact tctx_incl_blocked_lifetime E L p ((Slot.blockedBox source ty).own (GF := GF))
+      (lifetime_inclusion_interp E available incl)
+
 private theorem continuation_slots_interp (E : ExternalCtx) (L : LocalCtx)
     {required : ExternalCtx} (available : required ⊆ E) (args : List Value) {offered expected : List Slot}
     (incl : List.Forall₂ (ContinuationSlotIncl L required) offered expected) :
@@ -1529,20 +1613,7 @@ private theorem continuation_slots_interp (E : ExternalCtx) (L : LocalCtx)
     cases args with
     | nil => exact tctx_incl_perm E L (.refl _)
     | cons v args =>
-      let convert := fun (slot : Slot) => Slot.entry (GF := GF) slot v.toExpr
-      have head : TypeCtxIncl E L [convert source] [convert target] := by
-        cases step with
-        | refl => exact tctx_incl_perm E L (.refl _)
-        | packUnit ty => exact pack_leading_unit E L [] v.toExpr ty
-        | unique ty incl =>
-          exact tctx_incl_unique_lifetime E L v.toExpr ty.interp (lifetime_inclusion_interp E available incl)
-        | shared ty incl =>
-          exact tctx_incl_shared_lifetime E L v.toExpr ty.interp ty.interp
-            (lifetime_inclusion_interp E available incl) (subtype_refl E L ty.interp)
-        | @blockedBox ty source target incl =>
-          exact tctx_incl_blocked_lifetime E L v.toExpr ((Slot.blockedBox source ty).own (GF := GF))
-            (lifetime_inclusion_interp E available incl)
-      exact tctx_incl_app E L head (ih args)
+      exact tctx_incl_app E L (slot_incl_interp E L v.toExpr available step) (ih args)
 
 theorem continuation_inputs_interp (E : ExternalCtx) (L : LocalCtx) {n : Nat}
     {required : ExternalCtx} (available : required ⊆ E) {offered expected : Vector Slot n}
@@ -1831,6 +1902,71 @@ theorem share_unique_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
   have share := Borrow.tctx_share E L (env.close p) κ (ty.interp (GF := GF)) (call_lifetime_interp E available live)
   exact tctx_incl_trans E L (extract_interp E L env take)
     (tctx_incl_frame_r E L (Context.interp env rest) share)
+
+/-- Type-context inclusion transforms the actual ordered slots at their
+evaluated paths and returns the caller's original local fraction. -/
+theorem context_incl_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment) {required : ExternalCtx}
+    (available : required ⊆ E) {T U : OwnedDerivation.Context} (incl : ContextIncl L required T U) :
+    TypeCtxIncl E L (Context.interp (GF := GF) env T) (Context.interp env U) := by
+  induction incl with
+  | perm order => exact tctx_incl_perm E L (interp_perm env order)
+  | trans _ _ first second => exact tctx_incl_trans E L first second
+  | drop entry => exact tctx_drop_head E L (entry.2.entry (env.close entry.1)) []
+  | frame suffix _ ih =>
+    rw [interp_append, interp_append]
+    exact tctx_incl_frame_r E L (Context.interp env suffix) ih
+  | slot p sub => exact slot_incl_interp E L (env.close p) available sub
+  | copy p copy =>
+    cases copy with
+    | value ty => exact copy_tctx_incl E L (env.close p) ty.interp.own (layout_copy ty).own_copy
+    | shared κ ty => exact copy_tctx_incl E L (env.close p) (Slot.shared κ ty).own (shared_slot_copy κ ty)
+  | product changeCtx => exact product_context_interp E L env changeCtx
+  | splitUnique p κ fields =>
+    rw [product_unique_parts_interp]
+    exact tctx_split_uniq_prod E L (env.close p) κ (interpVariants fields)
+  | mergeUnique p κ fields nonempty =>
+    rw [product_unique_parts_interp]
+    exact tctx_merge_uniq_prod E L (env.close p) κ (interpVariants fields)
+      (by cases fields with
+          | nil => exact (nonempty rfl).elim
+          | cons => simp [interpVariants])
+  | borrow p κ ty => exact borrow_box_interp E L env κ (.perm (.refl _))
+  | share p κ ty live => exact share_unique_interp E L env available live (.perm (.refl _))
+  | reborrow p ty incl => exact reborrow_unique_interp E L env available incl (.perm (.refl _))
+
+theorem context_incl_bound {scope L E T U} (incl : ContextIncl L E T U)
+    (bound : ∀ a ∈ T, PathBound scope a.1) : ∀ a ∈ U, PathBound scope a.1 := by
+  induction incl with
+  | perm order => exact fun a mem => bound a (order.mem_iff.mpr mem)
+  | trans _ _ first second => exact second (first bound)
+  | drop => simp
+  | frame suffix _ ih =>
+    intro a mem
+    rcases List.mem_append.mp mem with mem | mem
+    · exact ih (fun b hit => bound b (List.mem_append_left suffix hit)) a mem
+    · exact bound a (List.mem_append_right _ mem)
+  | slot p sub =>
+    exact scoped_with_head (bound _ List.mem_cons_self) (by simp)
+  | copy p copy =>
+    have base := bound _ List.mem_cons_self
+    exact scoped_with_head base (scoped_with_head base (by simp))
+  | product step => exact product_context_bound step bound
+  | splitUnique p κ fields => exact product_unique_parts_bound fields 0 (bound _ List.mem_cons_self)
+  | mergeUnique p κ fields nonempty =>
+    cases fields with
+    | nil => exact (nonempty rfl).elim
+    | cons field fields =>
+      have first : PathBound scope (productOffsetPath p 0) := bound _ List.mem_cons_self
+      cases first with
+      | offset base => exact scoped_with_head base (by simp)
+  | borrow p κ ty =>
+    have base := bound _ List.mem_cons_self
+    exact scoped_with_head base (scoped_with_head base (by simp))
+  | share p κ ty live =>
+    exact scoped_with_head (bound _ List.mem_cons_self) (by simp)
+  | reborrow p ty incl =>
+    have base := bound _ List.mem_cons_self
+    exact scoped_with_head base (scoped_with_head base (by simp))
 
 private theorem read_output_hasty {L : LocalCtx} {E : ExternalCtx} {src out : Slot} {ty : Contents}
     (read : ReadAccess L E src ty out) : out.isHasty := by
@@ -2200,6 +2336,11 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
   | @productContext ret returnL returnTy required L localCont scope T U e step _ ih =>
     iapply typed_body_tctx_incl E L C (product_context_interp E L env step)
     exact ih E available C env names matching (product_context_bound step pathsBound)
+  | @consequence ret returnL returnTy required L entryL localCont offered scope T U e
+      lifetimes continuations resources _ ih =>
+    obtain ⟨D, interpreted, included⟩ := continuation_consequence_interp E available matching continuations
+    iapply type_consequence E lifetimes included (context_incl_interp E L env available resources)
+    exact ih E available D env names interpreted (context_incl_bound resources pathsBound)
   | @contContext ret returnL returnTy required L localCont targets scope T e incl _ ih =>
     obtain ⟨D, interpreted, included⟩ := continuation_context_interp matching incl
     iapply typed_body_mono E L (incl_cctx_incl E included) (tctx_incl_perm E L (.refl _))
