@@ -39,8 +39,8 @@ several generated trees in one environment.
   ordered duplicate object members.
 - **Index** exports the `silmaril.multipart/1` manifest with the resolved input
   path, byte count, bounds, parser and format identities, and ordered group
-  addresses. The optional digest field is empty. Index imports only the manifest
-  schema.
+  addresses. The manifest uses the named list `manifestGroups`, built by binary
+  joins. The optional digest field is empty. Index imports only the manifest schema.
 - **Concordance** imports the pages and index. Its elaborator reads the tracked
   input once, then binds named source slices with literal bytes and absolute
   origins. The generated Lake config tracks that path as a binary `input_file`
@@ -58,13 +58,15 @@ still gives the length of `sourceBytes` against the manifest. The source
 elaborator is the host I/O boundary. Lean checks equality against the bytes
 read at elaboration, and Lake checks the input dependency when rebuilding.
 
-The emitter still uses the greedy planner to choose the groups. The generated
-concordance checks the page bounds and each nonfinal LF boundary, along with
-the parser convention and each manifest reference (`pageN_ref`). These named
-reference theorems replace the prior global `groups_eq`. The former
-`layout_eq`, which reran the planner in the kernel, is removed. Greedy
-maximality is a producer property. The checked contract is the exact input
-bytes, contiguous byte spans, bounded pages and their local decodes.
+The emitter uses the greedy planner to choose the groups. Concordance checks
+the page bounds, each nonfinal LF boundary, and the parser convention.
+Each `pageN_ref` checks an index entry against its imported page and module
+name. Binary joins compose those checks into `manifestGroups_eq`, which ties
+the actual `manifest.groups` to the ordered list of checked pages exactly once.
+`manifestGroups_contiguous` certifies that group ordinals and item ranges start
+at zero and have matching endpoints between pages. Its singleton proof checks
+that each page is nonempty, and the page's record-count proof sets the length of
+that page's item range. Greedy maximality remains a producer property.
 
 The emitter reads the whole input and validates the plan and every page before
 creating the output directory. An oversized row is reported by its zero-based
@@ -130,7 +132,10 @@ include startup and imports, using one Lean thread and prebuilt shared imports.
 The reported bytes are public `.olean` files. On the four-row corpus the check
 edits a decimal in place, truncates the source and appends a byte in separate
 rebuilds. It then emits from the edited input, builds again, and checks the
-new decimal and exact source correspondence.
+new decimal and exact source correspondence. Each fixture at the stock page caps
+also rebuilds after index-only edits that remove, add, reorder or change
+entries. The index still compiles independently, and concordance rejects each
+edit while leaving the pages intact.
 
 Generation and source capture each read the entire input into memory. Emitted
 and captured data, local byte comparisons, and the number of proof nodes grow

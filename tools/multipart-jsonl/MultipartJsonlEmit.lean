@@ -242,19 +242,29 @@ private def versionTerm (v : VersionedName) : String :=
 
 private def groupRef (group : Group) : String := s!"groupRef{group.ordinal}"
 
+private structure GroupRange where
+  first : Nat
+  count : Nat
+
+private def GroupRange.join (left right : GroupRange) : GroupRange :=
+  ⟨left.first, left.count + right.count⟩
+
+private def GroupRange.name (range : GroupRange) (stem : String) : String :=
+  s!"{stem}{range.first}_{range.count}"
+
 private def indexSource (root source : String) (size : Nat) (limits : Limits)
     (groups : List Group) : String :=
   let (refs, declarations) := render do
     let refs ← groups.mapM fun group => do
       let ref := groupRef group
       line s!"def {ref} : GroupRef := ⟨{groupTerm group}, `{root}.{pageName group}⟩"
-      let name := s!"refs{group.ordinal}"
-      listDef name "GroupRef" s!"[{ref}]"
-      pure name
+      let range : GroupRange := ⟨group.ordinal, 1⟩
+      listDef (range.name "refs") "GroupRef" s!"[{ref}]"
+      pure range
     joinTree refs fun left right => do
-      let name ← fresh "joinRefs"
-      joinLists name "GroupRef" left right
-      pure name
+      let range := left.join right
+      joinLists (range.name "refs") "GroupRef" (left.name "refs") (right.name "refs")
+      pure range
   header ++ s!"public import Silmaril.Formats.Multipart.Defs
 
 @[expose] public section
@@ -263,6 +273,8 @@ namespace {root}
 open Silmaril.Formats.Multipart
 
 {declarations}
+def manifestGroups : List GroupRef := {(refs.map (·.name "refs")).getD "[]"}
+
 def manifest : Manifest where
   schema := schemaV1
   root := `{root}
@@ -270,7 +282,7 @@ def manifest : Manifest where
   parser := {versionTerm Jsonl.parserV1}
   source := ⟨{source.quote}, {size}, none⟩
   limits := ⟨{limits.maxItems}, {limits.maxWireBytes}⟩
-  groups := {refs.getD "[]"}
+  groups := manifestGroups
 
 end {root}
 "
@@ -295,6 +307,20 @@ private structure CoveredBlock where
   source : String
   pages : String
   proof : String
+  groups : GroupRange
+  itemStart : Nat
+  itemStop : Nat
+
+private def CoveredBlock.refs (block : CoveredBlock) : String :=
+  block.groups.name "checkedRefs"
+
+private def groupProofs (block : CoveredBlock) (equality sequence : String) : Render Unit := do
+  line s!"private theorem {block.refs}_eq : {block.groups.name "refs"} = {block.refs} :=
+  {equality}"
+  line s!"private theorem {block.refs}_sequence :
+    Jsonl.GroupSequence {block.groups.first} {block.groups.first + block.groups.count}
+      {block.itemStart} {block.itemStop} {block.refs} :=
+  {sequence}"
 
 private def coverPage (root : String) (page : PageOutput) (final : Bool) : Render CoveredBlock := do
   let moduleName := pageName page.group
@@ -304,22 +330,34 @@ private def coverPage (root : String) (page : PageOutput) (final : Bool) : Rende
   let group := s!"{moduleName}.page.group"
   line s!"theorem {stem}_covers : Jsonl.Covers {group}.wire.start.value {group}.wire.stop.value
     {wire.sourceName} {moduleName}.page.wire := {wire.cover}"
-  line s!"theorem {stem}_ref : {groupRef page.group} = ⟨{group}, `{root}.{moduleName}⟩ := rfl"
+  let ref := s!"⟨{group}, `{root}.{moduleName}⟩"
+  line s!"theorem {stem}_ref : {groupRef page.group} = {ref} := rfl"
   line s!"theorem {stem}_bounded : {group}.itemCount ≤ manifest.limits.maxItems ∧
     {group}.wire.length ≤ manifest.limits.maxWireBytes := by decide"
   unless final do
     line s!"theorem {stem}_endsLf : {moduleName}.page.wire.getLast? = some 10 := {moduleName}.endsLf"
-  pure ⟨wire.range, wire.sourceName, s!"{moduleName}.page.wire", s!"{stem}_covers"⟩
+  let start := page.group.firstItem.value
+  let block : CoveredBlock :=
+    ⟨wire.range, wire.sourceName, s!"{moduleName}.page.wire", s!"{stem}_covers",
+      ⟨page.group.ordinal, 1⟩, start, start + page.group.itemCount⟩
+  listDef block.refs "GroupRef" s!"[{ref}]"
+  groupProofs block s!"congrArg (fun ref => [ref]) {stem}_ref" s!".single {ref} (by decide)"
+  pure block
 
 private def joinCovers (left right : CoveredBlock) : Render CoveredBlock := do
   let name ← fresh "joined"
   let range : WireSpan := ⟨left.range.start, left.range.length + right.range.length⟩
-  let joined : CoveredBlock := ⟨range, name ++ "Source", name ++ "Pages", name ++ "Cover"⟩
+  let joined : CoveredBlock :=
+    ⟨range, name ++ "Source", name ++ "Pages", name ++ "Cover",
+      left.groups.join right.groups, left.itemStart, right.itemStop⟩
   joinLists joined.source "UInt8" left.source right.source
   joinLists joined.pages "UInt8" left.pages right.pages
   line s!"private theorem {joined.proof} : Jsonl.Covers {range.start.value} {range.stop.value}
     {joined.source} {joined.pages} :=
   Jsonl.Covers.append {left.proof} {right.proof}"
+  joinLists joined.refs "GroupRef" left.refs right.refs
+  groupProofs joined s!"congrArg₂ List.append {left.refs}_eq {right.refs}_eq"
+    s!".append {left.refs}_sequence {right.refs}_sequence"
   pure joined
 
 private def concordanceSource (root source : String) (pages : List PageOutput) : String :=
@@ -327,10 +365,13 @@ private def concordanceSource (root source : String) (pages : List PageOutput) :
   let lengths := pages.foldr (fun page tail => page.block.wire.leafLengths tail) []
   let cuts := termList (lengths.map toString) ",\n  "
   let pageCount := pages.length
-  let (joined, declarations) := render do
+  let (blocks, declarations) := render do
     let parts ← pages.mapM fun page => coverPage root page (page.group.ordinal + 1 == pageCount)
     joinTree parts joinCovers
-  let joined := joined.getD ⟨⟨⟨0⟩, 0⟩, "[]", "[]", "⟨rfl, rfl⟩"⟩
+  let joined := blocks.getD ⟨⟨⟨0⟩, 0⟩, "[]", "[]", "⟨rfl, rfl⟩", ⟨0, 0⟩, 0, 0⟩
+  let checkedRefs := (blocks.map (·.refs)).getD "[]"
+  let groupsEq := (blocks.map fun block => s!"{block.refs}_eq").getD "rfl"
+  let sequence := (blocks.map fun block => s!"{block.refs}_sequence").getD ".empty 0 0"
   header ++ s!"public import {root}.Index
 {imports}public import Silmaril.Formats.Multipart.Jsonl.Concordance.Thms
 import Silmaril.Formats.Multipart.Jsonl.Concordance.Capture
@@ -344,7 +385,19 @@ capture_jsonl_source {source.quote} {cuts}
 
 theorem capturedSize_eq : capturedSize = manifest.source.byteCount := rfl
 
+private theorem manifest_groups_definition : manifest.groups = manifestGroups := rfl
+
 {declarations}
+def checkedGroups : List GroupRef := {checkedRefs}
+
+theorem manifestGroups_eq : manifest.groups = checkedGroups :=
+  manifest_groups_definition.trans {groupsEq}
+
+theorem manifestGroups_contiguous :
+    Jsonl.GroupSequence 0 {pageCount} 0 {joined.itemStop} manifest.groups := by
+  rw [manifestGroups_eq]
+  exact {sequence}
+
 def sourceBytes : List UInt8 := {joined.source}
 
 def pageBytes : List UInt8 := {joined.pages}

@@ -142,6 +142,9 @@ def check_case(sandbox, env, lean_path, repeats):
 
 example : {MODULE}.sourceBytes = {MODULE}.pageBytes := {MODULE}.sourceBytes_eq
 example : {MODULE}.sourceBytes.length = {len(wire)} := {MODULE}.sourceLength_eq
+example : {MODULE}.manifest.groups = {MODULE}.checkedGroups := {MODULE}.manifestGroups_eq
+example : Jsonl.GroupSequence 0 {len(pages)} 0 {4 * repeats} {MODULE}.manifest.groups :=
+  {MODULE}.manifestGroups_contiguous
 example : ({MODULE}.sourceBytes.take 8).map UInt8.toNat = {list(wire[:8])} := by
   rw [{MODULE}.sourceBytes_eq]
   rfl
@@ -161,9 +164,34 @@ example : ({MODULE}.sourceBytes.take 8).map UInt8.toNat = {list(wire[:8])} := by
             "all": {name: path.stat().st_size for name, path in all_oleans.items()},
         },
     }
+    check_index_mutations(all_pages, env, len(pages))
     if repeats == 1:
         check_mutation(sandbox, source, wire, all_pages, env, lean_path, snapshot)
     return report
+
+
+def check_index_mutations(output, env, pages):
+    index = output / MODULE / "Index.lean"
+    original = index.read_text(encoding="utf-8")
+    producers = {name: path.stat().st_mtime_ns for name, path in oleans(output).items()
+                 if name.startswith("Page")}
+    for before, after, diagnostic in (
+        ("groups := manifestGroups", "groups := []", "manifest.groups = manifestGroups"),
+        ("groups := manifestGroups", "groups := groupRef0 :: manifestGroups",
+         "manifest.groups = manifestGroups"),
+        ("refs0_1 ++ refs1_1", "refs1_1 ++ refs0_1", "refs1_1 = checkedRefs0_1"),
+        (f"`{MODULE}.Page0", f"`{MODULE}.Page1", "groupRef0 ="),
+    ):
+        require(original.count(before) == 1, f"Expected one index mutation site: {before}")
+        index.write_text(original.replace(before, after), encoding="utf-8")
+        run([*BUILD, f"+{MODULE}.Index"], output, env=env)
+        run([*BUILD, "Concordance"], output, env=env, reject=diagnostic)
+    index.write_text(original, encoding="utf-8")
+    run([*BUILD, "Concordance"], output, env=env)
+    require(all(oleans(output)[name].stat().st_mtime_ns == stamp
+                for name, stamp in producers.items()), "Index-only edit rebuilt a page")
+    print(f"{pages} pages: concordance rejected missing, extra, reordered and changed manifest entries.",
+          flush=True)
 
 
 def check_mutation(sandbox, source, wire, old, env, lean_path, snapshot):
@@ -237,6 +265,8 @@ def check_high_bound(sandbox, env, lean_path):
 
 example : {MODULE}.sourceBytes.length = 764 := {MODULE}.sourceLength_eq
 example : {MODULE}.sourceBytes = {MODULE}.pageBytes := {MODULE}.sourceBytes_eq
+example : Jsonl.GroupSequence 0 2 0 128 {MODULE}.manifest.groups :=
+  {MODULE}.manifestGroups_contiguous
 example : {MODULE}.Page0.page.records.head?.map (·.text.start.value) = some 0 := rfl
 example : {MODULE}.Page0.row63.text = ⟨⟨315⟩, 64⟩ := rfl
 example : (match {MODULE}.Page0.row63.value with
