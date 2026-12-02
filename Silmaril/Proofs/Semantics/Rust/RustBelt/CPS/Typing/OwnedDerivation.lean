@@ -101,6 +101,7 @@ private def closureParameter {n : Nat} (scheme : FunctionScheme n) : scheme.Para
   match scheme with
   | .fixed _ => ()
   | .forLifetimes (m := m) _ => Vector.replicate m static
+  | .recursiveCallable signature => Vector.replicate signature.binders static
 
 section Closure
 
@@ -999,7 +1000,7 @@ private theorem signature_argument_interp_at {binder : SignatureBinder}
 private theorem signature_argument_interp_id (arg : FunctionArgument) :
     arg.interpAt (GF := GF) id = arg.interp := by
   cases arg with
-  | owned | unique | callback => rfl
+  | owned | unique | callback | recursiveCallable => rfl
   | core ty =>
     simp only [SignatureArgument.interpAt, signature_type_map_id, SignatureArgument.interp]
 
@@ -1046,6 +1047,16 @@ private theorem callback_width (scheme : CallbackScheme) : (scheme.interp (GF :=
   rw [callback_interp]
   rfl
 
+theorem recursive_callable_scheme_interp {n : Nat} (signature : RecursiveCallable n) :
+    signature.interp (GF := GF) = packedFunction (SignatureScheme.recursiveCallable signature).interp := by
+  refine signature.interp_unfold.trans ?_
+  apply congrArg (fun params : Vector Lft signature.binders → FunctionParams GF n => packedFunction params)
+  funext selected
+  simp [SignatureScheme.interp, SignatureScheme.instantiate, Signature.interp,
+    SignatureArgument.interp, SignatureArgument.interpAt]
+  funext call
+  simp [Signature.external, List.flatMap_replicate]
+
 private theorem boxable_own {slot : Slot} {contents : Contents} (value : Boxable slot contents) :
     slot.own (GF := GF) = contents.own := by
   cases value with
@@ -1058,6 +1069,9 @@ private theorem boxable_own {slot : Slot} {contents : Contents} (value : Boxable
     exact (Borrow.own_ptr_box _ _).symm
   | ownedWhole ty => exact (Borrow.own_ptr_box ty.width (ty.interp (GF := GF)).own).symm
   | callback scheme => exact (callback_own scheme).symm
+  | recursiveCallable signature =>
+    change (packedFunction ((SignatureScheme.recursiveCallable signature).interp (GF := GF))).own = signature.interp.own
+    exact congrArg (fun ty : PackedType GF => ty.own) (recursive_callable_scheme_interp signature).symm
 
 private theorem sized (ty : Contents) : OwnershipHasSize (ty.own (GF := GF)) ty.width := by
   cases ty with
@@ -1076,6 +1090,10 @@ private theorem sized (ty : Contents) : OwnershipHasSize (ty.own (GF := GF)) ty.
     change OwnershipHasSize (scheme.interp (GF := GF)).own 1
     rw [← callback_width (GF := GF) scheme]
     exact (scheme.interp (GF := GF)).property.2.1
+  | recursiveCallable signature =>
+    change OwnershipHasSize (signature.interp (GF := GF)).own 1
+    rw [← signature.interp_width (GF := GF)]
+    exact (signature.interp (GF := GF)).property.2.1
 
 private theorem interp_extend (env : Environment) (x : String) (v : Value)
     (T : OwnedDerivation.Context) (scope : List String) (names : env.names.Perm scope)
@@ -1761,7 +1779,7 @@ private theorem argument_data_type_interp {arg : FunctionArgument} {ty : CoreTyp
     (data : arg.dataType = some ty) : arg.interp (GF := GF) = ty.interp := by
   cases arg with
   | owned | unique | core => cases Option.some.inj data; rfl
-  | callback => cases data
+  | callback | recursiveCallable => cases data
 
 theorem callback_subtype_arity {L : LocalCtx} {E : ExternalCtx} {source target : CallbackScheme}
     (sub : ArgumentSubtype L E (.callback source) (.callback target)) : source.arity = target.arity := by
@@ -2087,6 +2105,9 @@ private theorem packed_box_argument (arg : FunctionArgument) :
   | callback scheme =>
     change packedBox (GF := GF) scheme.interp = boxOwnership 1 scheme.interp.own
     rw [packedBox, callback_width]
+  | recursiveCallable signature =>
+    change packedBox (GF := GF) signature.interp = boxOwnership 1 signature.interp.own
+    rw [packedBox, signature.interp_width]
   | core ty =>
     change packedBox (GF := GF) ty.toCore.interp =
       boxOwnership (Contents.ofCore ty.toCore).width (Contents.ofCore ty.toCore).own
@@ -2157,14 +2178,14 @@ private theorem signature_argument_lifetimes_map {source target : SignatureBinde
     (arg : SignatureArgument source) :
     (arg.mapLifetime f).lifetimes = arg.lifetimes.map f := by
   cases arg with
-  | owned | unique | callback => rfl
+  | owned | unique | callback | recursiveCallable => rfl
   | core ty => exact congrArg Prod.fst (signature_type_requirements_map f ty)
 
 private theorem signature_argument_wf_map {source target : SignatureBinder} (f : source.Ref → target.Ref)
     (arg : SignatureArgument source) :
     (arg.mapLifetime f).wfEdges = arg.wfEdges.map (fun (κ, target) => (f κ, f target)) := by
   cases arg with
-  | owned | unique | callback => rfl
+  | owned | unique | callback | recursiveCallable => rfl
   | core ty => exact congrArg Prod.snd (signature_type_requirements_map f ty)
 
 theorem instantiated_borrow_lifetimes {n m : Nat}
