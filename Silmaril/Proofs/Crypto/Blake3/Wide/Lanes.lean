@@ -18,13 +18,6 @@ namespace Silmaril.Proofs.Crypto.Blake3.Wide
 
 open Silmaril.Crypto Silmaril.Crypto.Blake3 Silmaril.Crypto.Blake3.Wide
 
-/-- `n` `UInt32` values in 64-bit slots. -/
-def slots (n : Nat) (f : Nat → UInt32) : Nat := planeP 64 n (fun i => (f i).toNat)
-
-/-- A row of width `k`: lane `l < 4` of instance `j < k` is `f l j`. -/
-def wrow (k : Nat) (f : Nat → Nat → UInt32) : Nat :=
-  gather (64 * k) (slots k (f 0)) (slots k (f 1)) (slots k (f 2)) (slots k (f 3))
-
 /-- The `4 k` slots of a row, in order. -/
 def flat (k : Nat) (f : Nat → Nat → UInt32) (s : Nat) : UInt32 :=
   if s < k then f 0 s else if s < 2 * k then f 1 (s - k) else if s < 3 * k then f 2 (s - 2 * k)

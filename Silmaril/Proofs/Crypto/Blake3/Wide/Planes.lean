@@ -16,11 +16,6 @@ namespace Silmaril.Proofs.Crypto.Blake3.Wide
 
 open Silmaril.Crypto.Blake3.Wide
 
-/-- `Σ_{i<n} f i * 2^(w i)`. -/
-def planeP (w : Nat) : Nat → (Nat → Nat) → Nat
-  | 0, _ => 0
-  | n + 1, f => planeP w n f + 2 ^ (w * n) * f n
-
 theorem planeP_zero (w : Nat) (f : Nat → Nat) : planeP w 0 f = 0 := rfl
 
 theorem planeP_succ (w n : Nat) (f : Nat → Nat) :

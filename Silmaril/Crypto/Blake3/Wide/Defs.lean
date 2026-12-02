@@ -177,17 +177,55 @@ def reduce (root : Bool) (q : Nat) (r : Rows) : Rows :=
     (fun i ih w r => ih (Nat.shiftRight w 1)
       (parents (width (Nat.shiftRight w 1)) (root && i == 0) (Nat.mul 64 w) r)) q (2 ^ q) r
 
-/-- Two rows of one instance to the packed 256-bit chaining value (three halvings). -/
-def pack1 (lo hi : Nat) : Nat :=
-  let z := Nat.lor lo (Nat.shiftLeft hi 256)
-  let z := Nat.land (Nat.lor z (Nat.shiftRight z 32)) (rep (2 ^ 64 - 1) 128 4)
-  let z := Nat.land (Nat.lor z (Nat.shiftRight z 64)) (rep (2 ^ 128 - 1) 256 2)
-  Nat.land (Nat.lor z (Nat.shiftRight z 128)) (2 ^ 256 - 1)
+/-- Two rows of one instance (`k = 1`) to the packed 256-bit chaining value. -/
+def pack (lo hi : Nat) : Nat :=
+  Swar.pack8 (Swar.lane lo 0) (Swar.lane lo 1) (Swar.lane lo 2) (Swar.lane lo 3) (Swar.lane hi 0)
+    (Swar.lane hi 1) (Swar.lane hi 2) (Swar.lane hi 3)
 
 /-- `2 ^ q` packed chaining values (in order) to their subtree chaining value, or to the root
 output if `root` (for `q ≥ 1`): `q` wide parent levels instead of `2 ^ q - 1` parents. -/
 def cvTree (root : Bool) (q : Nat) (cvs : List Nat) : Nat :=
   let r := reduce root q (cvRows q cvs)
-  pack1 r.a r.b
+  pack r.a r.b
+
+/-! ## Layout (specification of the packing)
+
+These definitions say where each value sits; the fast functions above never build them. -/
+
+/-- `Σ_{i<n} f i * 2^(w i)`: `n` values in slots of `w` bits. -/
+def planeP (w : Nat) : Nat → (Nat → Nat) → Nat
+  | 0, _ => 0
+  | n + 1, f => planeP w n f + 2 ^ (w * n) * f n
+
+/-- `n` `UInt32` values in 64-bit slots. -/
+def slots (n : Nat) (f : Nat → UInt32) : Nat := planeP 64 n (fun i => (f i).toNat)
+
+/-- A row of width `k`: lane `l < 4` of instance `j < k` is `f l j`, in slot `l * k + j`. -/
+def wrow (k : Nat) (f : Nat → Nat → UInt32) : Nat :=
+  gather (64 * k) (slots k (f 0)) (slots k (f 1)) (slots k (f 2)) (slots k (f 3))
+
+/-- The sixteen message planes of `k` blocks. -/
+def msgW (k : Nat) (M : Nat → Block) : Msg :=
+  ⟨slots k (fun j => (M j)[0]), slots k (fun j => (M j)[1]), slots k (fun j => (M j)[2]),
+    slots k (fun j => (M j)[3]), slots k (fun j => (M j)[4]), slots k (fun j => (M j)[5]),
+    slots k (fun j => (M j)[6]), slots k (fun j => (M j)[7]), slots k (fun j => (M j)[8]),
+    slots k (fun j => (M j)[9]), slots k (fun j => (M j)[10]), slots k (fun j => (M j)[11]),
+    slots k (fun j => (M j)[12]), slots k (fun j => (M j)[13]), slots k (fun j => (M j)[14]),
+    slots k (fun j => (M j)[15])⟩
+
+/-- Lane `l` of the `d` row of an input: counter low and high words, block length, flags. -/
+def dLane (inp : Input) (l : Nat) : UInt32 :=
+  #v[inp.counter.toUInt32, (inp.counter >>> 32).toUInt32, inp.blockLen, inp.flags][l % 4]'(by omega)
+
+/-- Specification: the perfect tree (non-root) of the `2^ℓ` chaining values `C off, …`. -/
+def perfect (C : Nat → CV) : Nat → Nat → CV
+  | 0, off => C off
+  | ℓ + 1, off => parentOutput compress32 false (perfect C ℓ off) (perfect C ℓ (off + 2 ^ ℓ))
+
+/-- Reference: the perfect tree of `Swar.parentNat` (non-root) over the `2^ℓ` packed chaining
+values `c off, …, c (off + 2^ℓ - 1)`. -/
+def perfectNat (c : Nat → Nat) : Nat → Nat → Nat
+  | 0, off => c off
+  | ℓ + 1, off => Swar.parentNat false (perfectNat c ℓ off) (perfectNat c ℓ (off + 2 ^ ℓ))
 
 end Silmaril.Crypto.Blake3.Wide

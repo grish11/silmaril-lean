@@ -23,15 +23,6 @@ def rowsW (k : Nat) (F : Nat → Block) : Rows :=
   ⟨wrow k (fun l j => (F j)[l % 4]'(by omega)), wrow k (fun l j => (F j)[4 + l % 4]'(by omega)),
     wrow k (fun l j => (F j)[8 + l % 4]'(by omega)), wrow k (fun l j => (F j)[12 + l % 4]'(by omega))⟩
 
-/-- `k` messages as sixteen planes. -/
-def msgW (k : Nat) (M : Nat → Block) : Msg :=
-  ⟨slots k (fun j => (M j)[0]), slots k (fun j => (M j)[1]), slots k (fun j => (M j)[2]),
-    slots k (fun j => (M j)[3]), slots k (fun j => (M j)[4]), slots k (fun j => (M j)[5]),
-    slots k (fun j => (M j)[6]), slots k (fun j => (M j)[7]), slots k (fun j => (M j)[8]),
-    slots k (fun j => (M j)[9]), slots k (fun j => (M j)[10]), slots k (fun j => (M j)[11]),
-    slots k (fun j => (M j)[12]), slots k (fun j => (M j)[13]), slots k (fun j => (M j)[14]),
-    slots k (fun j => (M j)[15])⟩
-
 theorem g_wrow (k : Nat) (a b c d x y : Nat → Nat → UInt32) :
     Wide.g (width k).L ⟨wrow k a, wrow k b, wrow k c, wrow k d⟩ (wrow k x) (wrow k y) =
       ⟨wrow k (fun l j => (Swar.gU (a l j) (b l j) (c l j) (d l j) (x l j) (y l j)).a),
@@ -84,10 +75,6 @@ theorem ivA_eq (k : Nat) : (width k).ivA = wrow k (fun l _ => iv[l % 4]'(by omeg
   simp only [ones_eq, wrow, slots]
   rw [iv32_eq 0 (by decide), iv32_eq 1 (by decide), iv32_eq 2 (by decide), iv32_eq 3 (by decide)]
   rfl
-
-/-- The `d` row of an input: counter words, block length, flags. -/
-def dLane (inp : Input) (l : Nat) : UInt32 :=
-  #v[inp.counter.toUInt32, (inp.counter >>> 32).toUInt32, inp.blockLen, inp.flags][l % 4]'(by omega)
 
 /-- The initial state of `compressWide`, word by word. -/
 def initial (inp : Input) : Block :=
