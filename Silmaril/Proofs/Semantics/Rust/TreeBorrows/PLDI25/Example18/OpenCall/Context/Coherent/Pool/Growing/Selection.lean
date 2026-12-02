@@ -61,6 +61,11 @@ theorem frame_at (compat : Compatible slots) {i j n r : Nat} {t s t' s' : Sparse
   | pending ranks _ _ parent children =>
     exact .pending ranks (parent apart effect) fun k future =>
       children k future (Nat.ne_of_lt (Nat.lt_of_lt_of_le selected future)) effect
+  | replayFork replay ranks parent children _ _ =>
+    let transported : ForkReplay slots _ _ _ t' s' :=
+      ⟨replay.after, fun later => replay.run (.step apart effect later)⟩
+    exact .replayFork transported ranks (fun later => parent (.step apart effect later))
+      (fun later k fresh => children (.step apart effect later) k fresh)
 
 theorem enlarge_at {n n' i r : Nat} {t s : Sparse.State} {a b : Thread}
     (size : n ≤ n') (held : At slots n i r t s a b) : At slots n' i r t s a b := by
@@ -69,6 +74,8 @@ theorem enlarge_at {n n' i r : Nat} {t s : Sparse.State} {a b : Thread}
   | discard v w _ next => exact .discard v w next
   | pending ranks _ _ parent children =>
     exact .pending ranks parent fun j fresh => children j (Nat.le_trans size fresh)
+  | replayFork replay ranks _ _ parent children =>
+    exact .replayFork replay ranks parent fun later j fresh => children later j (Nat.le_trans size fresh)
 
 private def setRank (r : Nat → Nat) (i rank : Nat) (j : Nat) := if j = i then rank else r j
 
@@ -107,21 +114,22 @@ private theorem append_child (p : Example18.Pool) (i : Nat) (parent : Thread) (c
     (replaceAndAppend p i parent p.state [child]).threads[p.threads.length]? = some (asThread child) := by
   simp [replaceAndAppend, Concurrent.Pool.replace]
 
-/-- A real birth preserves all old ranks, including the parent's. The
-child witness uses the pre-birth pool length on both sides. -/
-theorem register_child {r : Nat → Nat} {t s : Example18.Pool} {i rChild : Nat}
+private theorem register_framed_child {r : Nat → Nat} {t s : Example18.Pool} {i rChild : Nat}
     {a b parentT parentS : Thread} {ct cs : Source.Expr}
-    (held : Related slots r t s) (atT : t.threads[i]? = some a) (atS : s.threads[i]? = some b)
+    (aligned : t.threads.length = s.threads.length)
+    (atT : t.threads[i]? = some a) (atS : s.threads[i]? = some b)
+    (others : ∀ {j x y}, j ≠ i → t.threads[j]? = some x → s.threads[j]? = some y →
+      At slots t.threads.length j (r j) t.state s.state x y)
     (parent : At slots t.threads.length i (r i) t.state s.state parentT parentS)
     (child : At slots t.threads.length t.threads.length rChild t.state s.state (asThread ct) (asThread cs)) :
     Related slots (register r t.threads.length rChild)
       (replaceAndAppend t i parentT t.state [ct]) (replaceAndAppend s i parentS s.state [cs]) := by
-  refine ⟨by rw [append_length, append_length, held.1], ?_⟩
+  refine ⟨by rw [append_length, append_length, aligned], ?_⟩
   intro j x y tx sy
   have limit := bound tx
   rw [append_length] at limit
   by_cases old : j < t.threads.length
-  · have oldS := held.1 ▸ old
+  · have oldS := aligned ▸ old
     rw [append_old old] at tx
     rw [append_old oldS] at sy
     have unchanged : register r t.threads.length rChild j = r j := by
@@ -135,18 +143,65 @@ theorem register_child {r : Nat → Nat} {t s : Example18.Pool} {i rChild : Nat}
       cases sy
       exact enlarge_at (Nat.le_succ _) parent
     · rw [List.getElem?_set_ne (Ne.symm selected)] at tx sy
-      exact enlarge_at (Nat.le_succ _) (held.2 j x y tx sy)
+      exact enlarge_at (Nat.le_succ _) (others selected tx sy)
   · have atChild : j = t.threads.length := by omega
     subst j
     rw [append_child] at tx
     have sourceChild := append_child s i parentS cs
-    rw [← held.1] at sourceChild
+    rw [← aligned] at sourceChild
     rw [sourceChild] at sy
     cases tx
     cases sy
     rw [append_length]
     change At slots _ _ (register r t.threads.length rChild t.threads.length) t.state s.state _ _
     simpa [register] using (enlarge_at (Nat.le_succ t.threads.length) child)
+
+/-- A real birth preserves all old ranks, including the parent's. The
+child witness uses the pre-birth pool length on both sides. -/
+theorem register_child {r : Nat → Nat} {t s : Example18.Pool} {i rChild : Nat}
+    {a b parentT parentS : Thread} {ct cs : Source.Expr}
+    (held : Related slots r t s) (atT : t.threads[i]? = some a) (atS : s.threads[i]? = some b)
+    (parent : At slots t.threads.length i (r i) t.state s.state parentT parentS)
+    (child : At slots t.threads.length t.threads.length rChild t.state s.state (asThread ct) (asThread cs)) :
+    Related slots (register r t.threads.length rChild)
+      (replaceAndAppend t i parentT t.state [ct]) (replaceAndAppend s i parentS s.state [cs]) :=
+  register_framed_child held.1 atT atS (fun _ tx sy => held.2 _ _ _ tx sy) parent child
+
+theorem replay_and_append (compat : Compatible slots)
+    {r : Nat → Nat} {t s t' : Example18.Pool} {i n childRank : Nat} {back : Sparse.State}
+    {entry pt ps ct cs : Source.Expr} {spawned : List Source.Expr}
+    (held : Related slots r t s)
+    (atT : t.threads[i]? = some (.inl (seq (.fork ct) pt)))
+    (atS : s.threads[i]? = some (asThread entry))
+    (actual : Step target t i spawned t')
+    (replay : Trace source n (entry, s.state) (seq (.fork cs) ps, back))
+    (effect : (slots i).effect t.state s.state t.state back)
+    (parent : At slots t.threads.length i (r i) t.state back
+      (.inl (seq (.val [.poison]) pt)) (.inl (seq (.val [.poison]) ps)))
+    (child : At slots t.threads.length t.threads.length childRank t.state back (asThread ct) (asThread cs)) :
+    let ready := s.replace i (.inl (seq (.fork cs) ps)) back
+    spawned = [ct] ∧
+      Concurrent.PoolSteps (Entry.Scheduled.Step source) s (List.replicate n i) ready ∧
+      ∃ s', Step source ready i [cs] s' ∧
+        Related slots (register r t.threads.length childRank) t' s' ∧
+        t'.threads[t.threads.length]? = some (asThread ct) ∧
+        s'.threads[t.threads.length]? = some (asThread cs) ∧
+        ∀ j, j < t.threads.length → register r t.threads.length childRank j = r j := by
+  obtain ⟨rfl, rfl⟩ := fork_selected_inv atT actual
+  intro ready
+  have align : t.threads.length = ready.threads.length := by
+    simpa [ready, Concurrent.Pool.replace] using held.1
+  have atReady : ready.threads[i]? = some (.inl (seq (.fork cs) ps)) :=
+    List.getElem?_set_self (bound atS)
+  have paired := register_framed_child align atT atReady (fun apart tx sy => by
+    change (s.threads.set i (.inl (seq (.fork cs) ps)))[_]? = _ at sy
+    rw [List.getElem?_set_ne (Ne.symm apart)] at sy
+    exact frame_at compat (bound atT) (Ne.symm apart) effect (held.2 _ _ _ tx sy)) parent child
+  refine ⟨rfl, (local_replay replay).toPool atS, _, fork_selected atReady, paired, append_child .., ?_, ?_⟩
+  · rw [align]
+    exact append_child ..
+  · intro j old
+    simp [register, Nat.ne_of_lt old]
 
 theorem ordinary_ready {r : Nat} {i : Nat} {a b : Thread} {t s : Sparse.State} {e : Source.Expr}
     (rel : SlotRelated (slots i) r a b t s) (found : a = .inl e) :
@@ -236,6 +291,14 @@ theorem selected (compat : Compatible slots)
       register_child held atT atS parent child, nofun, ?_⟩
     intro j old _
     simp [register, Nat.ne_of_lt old]
+  | replayFork replay ranks parent children =>
+    obtain ⟨n, pre, effect⟩ := replay.run .refl
+    obtain ⟨_, first, last, birth, paired, _, _, kept⟩ :=
+      replay_and_append compat held atT atS actual pre effect (parent .refl)
+        (children .refl t.threads.length (Nat.le_refl _))
+    have steps := Finite.append (Finite.of_scheduled first) (.cons birth .refl)
+    rw [← List.replicate_succ'] at steps
+    exact ⟨n + 1, _, last, steps, paired, nofun, fun j old _ => kept j old⟩
 
 private theorem replace_self {t : Example18.Pool} {i : Nat} {a : Thread}
     (found : t.threads[i]? = some a) : t.replace i a t.state = t := by

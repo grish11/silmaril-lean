@@ -772,21 +772,62 @@ grandchild is born returned; the finite source observation is produced
 by completing its delayed discard and returning `53` at slot three.
 [Checked nested and repeated forks](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Checks.lean)
 
-This certificate admits finite recursive fork plans of paired
-single-child forks and memory-free discards with certified no-fork
-components at the leaves. Leaf effects still require explicit
-`Compatible` transport. The interface does not derive a split of
-permissions for stateful prefixes before a fork, or a bridge from the
-finite tree's footprint-bearing access prefixes. The frozen
-`csim_expr_inner` quantifies over installed programs, an arbitrary
-safe source pool and its evaluation context under `state_interp`.
-It permits a source-only no-fork replay before the matched primitive
-step, pairs its full spawn list under the fresh indices, and relates
-the continuations with the guarded greatest relation under that
-interpretation. The coherent fork constructor uses one immediate
-physical step on each side and pre-certified descendants; it does
-not derive that local premise from an arbitrary context or cover
-unbounded spawning.
+## Source replay before a physical fork
+
+`Growing.replay_and_append` lifts a finite `Scheduled` trace with an
+empty spawn list at every primitive step to repeated selections of the
+same physical source index. It matches the target fork with one source
+fork after that trace. It frames all foreign slots through the actual
+source-state effect and transports every deferred child witness in
+those slots. The parent and newborn certificates are checked against
+the post-replay state. Both children are installed at the common
+pre-birth length, and all old ranks stay fixed. `Fork.spawn_singleton`
+inverts every nonempty physical spawn label, in any admitted
+evaluation context. The scheduled head rules emit the empty list and
+the fork head emits exactly its operand; the primitive fill leaves the
+label unchanged. The singleton match therefore covers the entire
+physical spawn list.
+
+`At.replayFork` records a local replay contract and recursive
+continuation certificates after every finite sequence of compatible
+foreign effects. The quantification includes components at indices
+that can become live later. A foreign update extends the history;
+an append narrows the eligible indices of all deferred children.
+The existing safety, return, and fair-round theorems consume the
+new case through `Growing.selected`. A replay plus fork always takes
+at least one source selection.
+
+`Growing.certify_store_fork` constructs replay from a stable
+operational write permit, the admitted overwrite effect, and parent
+and child certificates in the overwritten world. The checked fixture
+has two pending forks with source prefixes on disjoint initialized
+roots. Before the first source birth its store and poison discard
+change byte `(2, 0)` from `8` to `22`, keep byte `(1, 0)` at `7`,
+and keep the pool length at three. The other source fork then
+writes `21` to `(1, 0)`; the children are appended at slots three
+and four and the original slot runs again. The target bytes remain
+`7` and `8`. The fixture uses memory-independent leaf code and
+observes returned values. It supplies no claim that the unequal
+bytes satisfy the frozen public-scalar relation.
+[Checked replay client](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Checks.lean)
+
+The local certificate still admits only the selected
+`seq (fork child) parent` shape with fixed installed tables and
+certified finite descendants. The frozen clause is quantified over
+programs, a safe source pool, and a filling context. Extracting
+this local contract there would require preserving both
+`has_prog` assertions and rebuilding `bor_interp` after the actual
+source replay and the two primitive steps. In particular it must
+update the authoritative call, tag and heap-view maps with their
+fragments, maintain the call-set, tag and state well-formedness
+relations, and justify any source-only byte change either by the
+public scalar relation or by private heaplet ownership. It must
+then split or retain those resources for the selected continuation
+and the fresh indexed child under the guarded relation and its
+`ext_rel` result obligation. The model certificates require those
+continuation witnesses and their explicit effect stability; a bridge
+from arbitrary `state_interp`, arbitrary filling contexts and
+unbounded spawning remains open.
 [Growing statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Thms.lean)
 [Literal statement](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Literal/Thms.lean)
 [Checked client](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Literal/Checks.lean)
@@ -828,10 +869,10 @@ SHA-256 is
   `simulation/lifting.v:361–373`, and
   `tree_borrows/logical_state.v:1276–1283,1478–1492` give the logical
   call, external result relation, and continuation hypothesis.
-- `simulation/language.v:465–477,905–916,922–950,973–980` gives physical call
+- `simulation/language.v:465–477,840–845,875–881,905–916,922–950,973–980` gives physical call
   inversion, lookup from safe source reachability, no-fork replay, and
   pool append.
-- `tree_borrows/logical_state.v:165–172`,
+- `tree_borrows/logical_state.v:165–172,799–828,1253–1283,1478–1487`,
   `simulation/closed_sim.v:629–693`, `tree_borrows/adequacy.v:31–65`,
   and `simulation/adequacy.v:311–354` locate state interpretation,
   call closure, Iris initialization and behavior extraction.

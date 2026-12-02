@@ -2,12 +2,15 @@ module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Defs
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Selection
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Replay
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Adequacy
 
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing
 
-open OpenCall (Program ResultRel seq)
+open OpenCall (Program ResultRel overwrite seq)
+open PhaseScheduler.Peer (Permit)
+open Coherent (Trace)
 open Entry.Interleaved.FinitePools
 open Entry.Interleaved.FinitePools.Fork
 open PhaseScheduler.Peer.Adapter (MatchesSchedule roundSchedule)
@@ -39,6 +42,64 @@ theorem register_child {r : Nat → Nat} {t s : Example18.Pool} {i rChild : Nat}
       (replaceAndAppend t i parentT t.state [ct]) (replaceAndAppend s i parentS s.state [cs]) :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.register_child
     held atT atS parent child
+
+/-- Replay the source prefix at the selected physical slot, then match the
+singleton fork. Compatibility transports all foreign certificates through
+the source effect, and the append registers only the new slot rank. -/
+theorem replay_and_append (compat : Compatible slots)
+    {r : Nat → Nat} {t s t' : Example18.Pool} {i n childRank : Nat} {back : Sparse.State}
+    {entry pt ps ct cs : Source.Expr} {spawned : List Source.Expr}
+    (held : Related slots r t s)
+    (atT : t.threads[i]? = some (.inl (seq (.fork ct) pt)))
+    (atS : s.threads[i]? = some (asThread entry))
+    (actual : Fork.Step target t i spawned t')
+    (replay : Trace source n (entry, s.state) (seq (.fork cs) ps, back))
+    (effect : (slots i).effect t.state s.state t.state back)
+    (parent : At slots t.threads.length i (r i) t.state back
+      (.inl (seq (.val [.poison]) pt)) (.inl (seq (.val [.poison]) ps)))
+    (child : At slots t.threads.length t.threads.length childRank t.state back (asThread ct) (asThread cs)) :
+    let ready := s.replace i (.inl (seq (.fork cs) ps)) back
+    spawned = [ct] ∧
+      Concurrent.PoolSteps (Entry.Scheduled.Step source) s (List.replicate n i) ready ∧
+      ∃ s', Fork.Step source ready i [cs] s' ∧
+        Related slots (register r t.threads.length childRank) t' s' ∧
+        t'.threads[t.threads.length]? = some (asThread ct) ∧
+        s'.threads[t.threads.length]? = some (asThread cs) ∧
+        ∀ j, j < t.threads.length → register r t.threads.length childRank j = r j :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.replay_and_append
+    compat held atT atS actual replay effect parent child
+
+/-- Lift a local invariant through a finite sequence of admitted foreign changes. -/
+theorem preserve_foreign {i : Nat} {t s u v : Sparse.State}
+    (history : Foreign slots i t s u v) {Inv : Sparse.State → Sparse.State → Prop}
+    (initial : Inv t s)
+    (keeps : ∀ {j a b a' b'}, j ≠ i → (slots j).effect a b a' b' → Inv a b → Inv a' b') :
+    Inv u v :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.preserve_foreign
+    history initial keeps
+
+/-- Execute an authorized tree-preserving store and discard the poison before continuing. -/
+theorem store_trace {program : Program} {p : Sparse.Place} {s : Sparse.State}
+    (permit : Permit p s) (value : Sparse.Scalar) (tail : Source.Expr) :
+    Trace program 2 (seq (Callee.store p value) tail, s) (tail, overwrite s p.location value) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.store_trace
+    permit value tail
+
+/-- Derive the local fork replay from the operational write permit and its stability.
+The continuation and deferred child are certified in the overwritten world. -/
+theorem certify_store_fork {size i rank : Nat} {t s : Sparse.State}
+    {pt ps ct cs : Source.Expr} {p : Sparse.Place} {value : Sparse.Scalar}
+    (permit : ∀ {u v}, Foreign slots i t s u v → Permit p v)
+    (allowed : ∀ {u v}, Foreign slots i t s u v → (slots i).effect u v u (overwrite v p.location value))
+    (parent : ∀ {u v}, Foreign slots i t s u v →
+      At slots size i rank u (overwrite v p.location value) (asThread pt) (asThread ps))
+    (childRank : Nat → Nat)
+    (child : ∀ {u v}, Foreign slots i t s u v → ∀ j, size ≤ j →
+      At slots size j (childRank j) u (overwrite v p.location value) (asThread ct) (asThread cs)) :
+    At slots size i rank t s (.inl (seq (.fork ct) pt))
+      (asThread (seq (Callee.store p value) (seq (.fork cs) ps))) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.certify_store_fork
+    permit allowed parent childRank child
 
 /-- The physical step for a certified pure prefix. -/
 theorem discard_selected {program : Program} {pool : Example18.Pool} {i : Nat}
