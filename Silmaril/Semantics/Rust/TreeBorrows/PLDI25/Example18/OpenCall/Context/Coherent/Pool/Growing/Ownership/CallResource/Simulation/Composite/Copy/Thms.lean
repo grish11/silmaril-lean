@@ -1,0 +1,93 @@
+module
+
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Defs
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy
+
+public section
+namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy
+
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25
+open Example18
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation (World heapletProjection callProjection)
+open Iris Iris.BI
+
+attribute [local instance] lexOrd
+
+/-- The physical read leaves the entire block map unchanged when each entry
+in the selected range already records its post-read permission. -/
+theorem read_blocks {p : Sparse.Place} {blocks : Sparse.Blocks} {calls : List CallId}
+    {tree : Sparse.Tree} (found : blocks p.location.1 = some tree)
+    (present : (tree.map Sparse.Item.info).any (fun info => info.tag == p.tag) = true)
+    (stable : Materialized p calls tree) :
+    blocks.read calls p = some blocks :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.read_blocks found present stable
+
+variable {GF : BundledGFunctors} [TagView.Resource GF] [CallResource.Public.Resource GF]
+local bi (IProp GF)
+
+variable [CallResource.Resource GF] [HeapView.Resource GF]
+  [CallResource.Simulation.Program.Resource GF] [Taint.Resource GF]
+
+/-- Match a successful positive-size public copy. Agreement is required
+only on the selected borrow tree. The directional world supplies call-set
+agreement. The physical accesses and the public heap supply separate
+permission and value witnesses. -/
+theorem match_copy (names : Names)
+    {targetProgram sourceProgram : CallResource.Simulation.Program.Table}
+    {scalar : OpenCall.ScalarRel} {maps : Maps} {t s next : Sparse.State}
+    {p : Sparse.Place} {tree : Sparse.Tree} {vt : Sparse.Value}
+    (positive : p.size ≠ 0) (found : t.blocks p.location.1 = some tree)
+    (common : s.blocks p.location.1 = some tree)
+    (stable : Materialized p t.calls tree) (publicAt : PublicRange maps s p)
+    (actual : t.copy p = some (vt, next)) (frame : IProp GF) :
+    ⊢ WithPublicHeap names targetProgram sourceProgram scalar maps t s ∗ frame -∗
+      ∃ vs : Sparse.Value,
+        ⌜s.copy p = some (vs, s) ∧ next = t⌝ ∗
+        WithPublicHeap names targetProgram sourceProgram scalar maps next s ∗
+        Results names.borrow.tags names.publicCalls vt vs ∗ frame :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.match_copy names positive found common stable publicAt actual frame
+
+/-- Match any actual primitive successor of the literal public copy in
+runtimes bounded by the source rules. The step returns in place and there
+are no spawned threads. -/
+theorem match_primitive (names : Names)
+    {targetProgram sourceProgram : CallResource.Simulation.Program.Table}
+    {scalar : OpenCall.ScalarRel} {maps : Maps} {t s next : Sparse.State}
+    {p : Sparse.Place} {tree : Sparse.Tree} {out : Source.Expr} {spawned : List Source.Expr}
+    {ht hs : Source.HeadRelation} (boundT : Source.HeadBounds ht) (boundS : Source.HeadBounds hs)
+    (positive : p.size ≠ 0) (found : t.blocks p.location.1 = some tree)
+    (common : s.blocks p.location.1 = some tree)
+    (stable : Materialized p t.calls tree) (publicAt : PublicRange maps s p)
+    (actual : Source.PrimStep ht (.copy (.place p)) t out next spawned) (frame : IProp GF) :
+    ⊢ WithPublicHeap names targetProgram sourceProgram scalar maps t s ∗ frame -∗
+      ∃ vt : Sparse.Value, ∃ vs : Sparse.Value,
+        ⌜out = .val vt ∧ spawned = [] ∧ next = t ∧
+          Source.PrimStep hs (.copy (.place p)) s (.val vs) s []⌝ ∗
+        WithPublicHeap names targetProgram sourceProgram scalar maps next s ∗
+        Results names.borrow.tags names.publicCalls vt vs ∗ frame :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.match_primitive names boundT boundS positive found common stable publicAt actual frame
+
+/-- Open the public pointer relation to align the physical place before matching. -/
+theorem match_pointer (names : Names)
+    {targetProgram sourceProgram : CallResource.Simulation.Program.Table}
+    {scalar : OpenCall.ScalarRel} {maps : Maps} {t s next : Sparse.State}
+    {p q : Sparse.Place} {tree : Sparse.Tree} {out : Source.Expr} {spawned : List Source.Expr}
+    {ht hs : Source.HeadRelation} (boundT : Source.HeadBounds ht) (boundS : Source.HeadBounds hs)
+    (size : q.size = p.size) (positive : p.size ≠ 0) (found : t.blocks p.location.1 = some tree)
+    (common : s.blocks p.location.1 = some tree)
+    (stable : Materialized p t.calls tree) (publicAt : PublicRange maps s p)
+    (actual : Source.PrimStep ht (.copy (.place q)) t out next spawned) (frame : IProp GF) :
+    ⊢ WithPublicHeap names targetProgram sourceProgram scalar maps t s ∗
+      PublicScalar.Related names.borrow.tags names.publicCalls
+        (.pointer q.location q.tag) (.pointer p.location p.tag) ∗ frame -∗
+      ∃ vt : Sparse.Value, ∃ vs : Sparse.Value,
+        ⌜out = .val vt ∧ spawned = [] ∧ next = t ∧
+          Source.PrimStep hs (.copy (.place p)) s (.val vs) s []⌝ ∗
+        WithPublicHeap names targetProgram sourceProgram scalar maps next s ∗
+        Results names.borrow.tags names.publicCalls vt vs ∗ frame :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.match_pointer names boundT boundS size positive found common stable publicAt actual frame
+
+end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy
