@@ -33,33 +33,30 @@ open Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.G
 open PhaseScheduler (Model Slot)
 open PhaseScheduler.Peer (Separate)
 
-private abbrev Listed (ranks : Ranks) (name : String) := ∃ rank, ranks.lookup name = some rank
-
-private theorem source_code {ranks : Ranks} {reads writes : Sparse.Place → Prop}
-    {rel : OpenCall.ScalarRel} {n : Nat} {a b : Source.Expr} {m : Model} {plan : List ScopeSite}
-    (body : Body ranks reads writes rel n a b) : Code m plan (Listed ranks) true b := by
+private theorem source_code {names : Helpers} {reads writes : Sparse.Place → Prop}
+    {rel : OpenCall.ScalarRel} {a b : Source.Expr} {m : Model} {plan : List ScopeSite}
+    (body : Body names reads writes rel a b) : Code m plan (· ∈ names) true b := by
   induction body with
   | flat body => exact enable_calls _ (flat_code body)
-  | invoke found _ _ =>
-    exact ⟨rfl, .inr (.inr (.inr ⟨_, ⟨_, found⟩, rfl, _, rfl⟩))⟩
+  | invoke member _ =>
+    exact ⟨rfl, .inr (.inr (.inr ⟨_, member, rfl, _, rfl⟩))⟩
   | bind _ ih => exact ⟨ih, trivial⟩
   | sequence _ _ ih next => exact ⟨ih, next⟩
 
 theorem phase_replay_no_fork {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop}
-    {ranks : Ranks} {root : Nat} {t s : Slot}
+    {names : Helpers} {t s : Slot}
     (scopes : ScopePrograms m plan reads)
-    (tables : Tables m.targetProgram m.sourceProgram ranks reads m.allowed m.scalarRel)
-    (entry : EntryBodies m.targetProgram m.sourceProgram ranks root m.argGT m.argGS reads m.allowed m.scalarRel)
-    (phase : Phase m plan reads ranks root t s) : ReplayNoFork m.sourceProgram s := by
-  have programs : ReplayBodies m plan (Listed ranks) := by
+    (tables : Tables m.targetProgram m.sourceProgram names reads m.allowed m.scalarRel)
+    (entry : EntryBodies m.targetProgram m.sourceProgram names m.argGT m.argGS reads m.allowed m.scalarRel)
+    (phase : Phase m plan reads names t s) : ReplayNoFork m.sourceProgram s := by
+  have programs : ReplayBodies m plan (· ∈ names) := by
     refine ⟨scopes.f, scopes.helpers, ?_, ?_⟩
     · intro fn found
       obtain ⟨_, _, _, lookup, bodies⟩ := entry
       cases Option.some.inj (found.symm.trans lookup)
       exact source_code bodies
     · intro name fn v member found
-      obtain ⟨rank, atRank⟩ := member
-      obtain ⟨_, body⟩ := tables.sourceBody atRank found v
+      obtain ⟨_, body⟩ := tables.sourceBody member found v
       exact source_code body
   apply replay_no_fork programs
   intro e running
@@ -70,12 +67,12 @@ theorem phase_replay_no_fork {m : Model} {plan : List ScopeSite} {reads : Sparse
     | dispatch => exact call_g_code ..
     | body body => exact source_code body
 
-theorem caller {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop} {ranks : Ranks} {root : Nat}
+theorem caller {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop} {names : Helpers}
     (scopes : ScopePrograms m plan reads)
-    (tables : Tables m.targetProgram m.sourceProgram ranks reads m.allowed m.scalarRel)
-    (entry : EntryBodies m.targetProgram m.sourceProgram ranks root m.argGT m.argGS reads m.allowed m.scalarRel)
+    (tables : Tables m.targetProgram m.sourceProgram names reads m.allowed m.scalarRel)
+    (entry : EntryBodies m.targetProgram m.sourceProgram names m.argGT m.argGS reads m.allowed m.scalarRel)
     (separate : ∀ p, m.allowed p → Separate m p) (zero : m.scalarRel (.integer 0) (.integer 0)) :
-    Caller m (Phase m plan reads ranks root) (Away plan) :=
+    Caller m (Phase m plan reads names) (Away plan) :=
   caller_of_replay
     (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.caller_using
       scopes (tail_caller tables entry separate zero))
@@ -83,7 +80,7 @@ theorem caller {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Pro
 
 theorem literal_adequacy {programT programS : OpenCall.Program}
     {rel : OpenCall.ScalarRel} {heapView : HeapletView} {owners : CallMap} {t s : Sparse.State}
-    {loc : Location} {old : Sparse.NumericTag} {reads allowed : Sparse.Place → Prop} {plan : List ScopeSite} {ranks : Ranks} {root : Nat}
+    {loc : Location} {old : Sparse.NumericTag} {reads allowed : Sparse.Place → Prop} {plan : List ScopeSite} {names : Helpers}
     {loops : Layout} {argFT argFS argGT argGS : Source.Result}
     {fs : List Footprint} {plans : Spin.Tree.Plans} {peersT peersS : List Thread}
     (related : StateRel rel heapView owners t s) (wfT : Source.StateWF t) (wfS : Source.StateWF s)
@@ -93,8 +90,8 @@ theorem literal_adequacy {programT programS : OpenCall.Program}
     (distinct : plan.Pairwise (fun a b => b.block ≠ a.block))
     (bodyF : Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.EntryBodies programT programS argFT argFS plan)
     (helpers : ∀ node ∈ plan, Readers.Loop.Scoped.Protected.Nested.HelperBodies programT programS node.helper node.borrow)
-    (bodyG : EntryBodies programT programS ranks root argGT argGS reads allowed rel)
-    (helpersG : Tables programT programS ranks reads allowed rel)
+    (bodyG : EntryBodies programT programS names argGT argGS reads allowed rel)
+    (helpersG : Tables programT programS names reads allowed rel)
     (sites : ReadSites reads heapView owners loc t s) (readApart : ∀ p, reads p → Away plan p)
     (stores : ∀ p, allowed p → Callee.PublicStore heapView owners loc t s p)
     (otherBlocks : ∀ p, allowed p → p.location.1 ≠ loc.1) (zero : rel (.integer 0) (.integer 0))
@@ -118,10 +115,10 @@ theorem literal_adequacy {programT programS : OpenCall.Program}
       let m := model programT programS allowed rel Eq heapView owners s loc old block argFT argFS argGT argGS
       let target := pool (initial t loc old argFT argGT true) peersT
       let source := pool (initial s loc old argFS argGS false) peersS
-      Adequacy m loops (CallerFrames m (EntryPosition m (Phase m plan reads ranks root)) (Away plan)) plans target source := by
+      Adequacy m loops (CallerFrames m (EntryPosition m (Phase m plan reads names)) (Away plan)) plans target source := by
   obtain ⟨block, policy, scopes, separate, linked⟩ :=
     Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.MultiLoop.CPS.literal_related_using
-      (fun m => Pending m reads ranks root)
+      (fun m => Pending m reads names)
       related wfT wfS rootT rootS publicByte bounds incoming distinct bodyF helpers sites readApart stores otherBlocks
       peers cycles targetBound sourceBound publicPeers pairwise
   exact ⟨block, Spin.Tree.MultiLoop.caller_adequacy

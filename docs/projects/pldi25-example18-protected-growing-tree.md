@@ -177,18 +177,27 @@ The entry interface keeps the existing aliased root, finite scope plan,
 disjoint certified fork trees, and cyclic store scripts.
 [Fixed-pool callee proof](pldi25-example18-callee-read.md)
 
-## Finite ranked helper calls inside the active callee
+## Guarded helper calls inside the active callee
 
-`Graph.Body` certifies paired scalar calls to a finite name-to-rank table.
-A call edge must lower the rank of its enclosing function. Each installed
-helper supplies a related substituted body at its table rank for every
-related scalar argument. The body grammar composes the existing public
-read/store traces with nested scalar-return lets and sequencing lets.
-The enclosing let keeps the physical return continuation while dispatch
-expands the helper body. The finite table controls call depth. Each
-callee dispatch, access and return bind consumes a real source selection,
-so the scheduler's existing caller rank still handles the optimized
-caller stutters.
+`Graph.Body` certifies finite related syntax with scalar calls to a
+finite list of helper names. The body grammar composes the existing
+public read/store grammar with nested scalar-return lets and sequencing
+lets. Each installed helper supplies a related substituted body for
+every related scalar argument. The enclosing let keeps the physical
+return continuation.
+
+The former rank decrease was used only to weaken an installed body into
+the enclosing body's rank bound. `Graph.prim` inducts on the current
+finite syntax. In the invocation case it takes a physical dispatch on
+both sides and uses the installed body's certificate directly, so the
+same table can certify self-recursion or mutual recursion. Replay
+closure inducts over the finite physical source trace. Dispatch,
+accesses, and administrative binds in the active body each take one
+physical source selection. The scheduler retains its
+`physicalRank` condition only for matches that omit a source selection.
+The existing caller's entry and activation take one source step per
+target step. Its cleanup takes five source steps at the initial
+cleanup edge and one at each subsequent edge.
 
 `Graph.advance` inverts the actual target selection under the caller's
 let, matches a physical source selection, and preserves the Active world.
@@ -222,6 +231,16 @@ continuation. Under physical source safety, adequacy supplies a matching
 source schedule and transfers the checked infinite fair continuation.
 The mixed prefix covers every slot live at the start of the first round.
 
+The regression `literal_recursive_helper_fair` starts from the same
+aliased `InitCall`, forks after `g` dispatch, and checks a physical
+period that returns to exactly the same target pool. The loop peer
+writes 20 then 41. The recursive helper writes 61 then 62 on its
+disjoint block, reads 41 from the loop peer, and dispatches again in
+the next round. Both live slots are selected in each period. Adequacy
+transfers fair divergence under physical source safety. Every later
+source round begins at the same recursive call with byte 62 on the
+helper’s store block and includes a source selection of that caller.
+
 The same pinned archive gives concrete table dispatch, substitution,
 copy and write at `tree_borrows/expr_semantics.v:460–472,489–504`.
 `simulation/closed_sim.v:647–676,679–693` gives related substituted
@@ -230,4 +249,4 @@ table and physical phase relation provide the corresponding restricted
 obligations. The earlier fairness anchors apply to the same growing
 scheduler and its start-of-round active sets.
 
-[Ranked helper theorem header](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Readers/Loop/Scoped/Protected/CPS/Growing/Graph/Thms.lean)
+[Helper theorem header](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Readers/Loop/Scoped/Protected/CPS/Growing/Graph/Thms.lean)
