@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringQuote.Unicode.Tables
-public import Silmaril.Languages.Starlark.Lists.Defs
+public import Silmaril.Languages.Starlark.Lists.Core.Defs
 
 @[expose] public section
 

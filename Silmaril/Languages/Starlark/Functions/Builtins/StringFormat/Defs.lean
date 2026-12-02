@@ -21,13 +21,6 @@ inductive FormatMode where
   | closeBrace
   | field (reversed : List UInt8)
 
-/-- A fragment of the checked rendering plan. A quoted piece retains
-the input bytes until the complete output size has been checked. -/
-inductive FormatPiece where
-  | byte (value : UInt8)
-  | bytes (value : Array UInt8)
-  | quoted (value : Array UInt8)
-
 /-- Split at the first delimiter, discarding it when present. -/
 def cutFormat (delimiter : UInt8) (input : List UInt8) : List UInt8 × Option (List UInt8) :=
   let (before, suffix) := input.span (· != delimiter)
@@ -90,26 +83,6 @@ def selectFormat (args : Actual) (numbering : FormatNumbering) (name : List UInt
       match numbering with
       | .automatic _ => .error .formatManualAfterAutomatic
       | .unused | .manual => formatPositional args index .manual
-
-def FormatPiece.contents : FormatPiece → List UInt8
-  | .byte value => [value]
-  | .bytes value => value.toList
-  | .quoted value => quoteStringBytes ⟨value⟩
-
-def FormatPiece.size : FormatPiece → Nat
-  | .byte _ => 1
-  | .bytes value => value.size
-  | .quoted value => quoteStringSize ⟨value⟩
-
-/-- The admitted scalar renderings match Go for both conversions. The quote
-plan retains the original bytes of text and raw strings. -/
-def renderFormat (quoted : Bool) (value : Lists.Value) : Except Error FormatPiece :=
-  match scalarRenderText value with
-  | some text => .ok (.bytes text.toUTF8.data)
-  | none =>
-    match value.stringBytes? with
-    | some bytes => .ok (if quoted then .quoted bytes else .bytes bytes)
-    | none => .error (.formatValue value quoted)
 
 /-- Field lookup precedes specification and conversion validation. -/
 def formatField (args : Actual) (numbering : FormatNumbering) (body : List UInt8) :

@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Lists.Operational.Defs
+import Silmaril.Languages.Starlark.Lists.PercentFormat.Thms
 
 public section
 
@@ -29,9 +30,19 @@ theorem selects_select (selector : Attribute) (state : State) (values : List Val
     | some method => exact .bound selected
   · exact .malformed (by intro _ h; cases h)
 
+private theorem apply_eq_of_percentOperands {op : Silmaril.Languages.Starlark.BinaryOp}
+    {args : List Value} {template : Array UInt8} {rhs : Value}
+    (selected : percentOperands op args = some (template, rhs)) :
+    (ScalarOp.binary op).apply args = percentAt template rhs := by
+  cases op <;> try (simp [percentOperands] at selected)
+  rcases args with _ | ⟨left, _ | ⟨right, _ | ⟨_, _⟩⟩⟩ <;> try (cases selected)
+  all_goals cases left <;> cases selected <;> rfl
+
 theorem apply_eq_of_runs {op : ScalarOp} {args : Outcome (List Value)} {out : Outcome Value}
     (ran : op.Runs args out) : Outcome.resume args op.apply = out := by
   cases ran with
+  | percent selected formatted =>
+    exact (congrFun (apply_eq_of_percentOperands selected) _).trans (percentAt_eq_of_formats _ formatted)
   | select selected =>
     simpa only [Outcome.resume, ScalarOp.apply] using select_eq_of_selects selected
   | _ => rfl
@@ -43,7 +54,13 @@ theorem runs_apply (op : ScalarOp) (args : Outcome (List Value)) :
   | ok values state =>
     cases op with
     | unary => exact .unary _ _ _
-    | binary => exact .binary _ _ _
+    | binary op =>
+      cases selected : percentOperands op values with
+      | none => exact .binary _ _ _ selected
+      | some operands =>
+        obtain ⟨template, rhs⟩ := operands
+        simp only [Outcome.resume, apply_eq_of_percentOperands selected]
+        exact .percent selected ((percentFormats_iff ..).mpr rfl)
     | select selector =>
       simpa only [Outcome.resume, ScalarOp.apply] using
         ScalarOp.Runs.select (selects_select selector state values)

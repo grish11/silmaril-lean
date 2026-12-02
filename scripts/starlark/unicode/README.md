@@ -220,3 +220,22 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
   go run "$starlark_repo/scripts/starlark/unicode/render-oracle.go" "$starlark_unicode_check"
 )
 ```
+
+## String percent formatting
+
+Export the same UTF-8 modules used by Lean. Pinned Go checks the exact
+bytes and retained operand effects, including raw templates, keys and
+values. CPython runs the common syntax unchanged and checks selected
+differences in formatting and fault precedence.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.PercentFormatChecks \
+  +Silmaril.Languages.Starlark.Lists.PercentFormat.Thms
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/PercentFixtures.lean "$starlark_unicode_check"
+(
+  cd "$starlark_unicode_check/oracle"
+  go run "$starlark_repo/scripts/starlark/unicode/percent-oracle.go" "$starlark_unicode_check"
+)
+python3 scripts/starlark/unicode/percent-cpython.py "$starlark_unicode_check"
+```

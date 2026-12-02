@@ -153,10 +153,19 @@ private theorem selectAction (selector : Attribute) (values : List Value) :
     · exact actionPure _
   · exact actionThrow _
 
+private theorem percentAction (template : Array UInt8) (rhs : Value) :
+    FrameAction (percentAt template rhs) := by
+  constructor
+  · intro state bindings
+    exact (actionExcept (percentQuery state.heap template rhs)).1 state bindings
+  · intro state
+    exact (actionExcept (percentQuery state.heap template rhs)).2 state
+
 theorem scalarOpAction (op : ScalarOp) (operands : List Value) : FrameAction (op.apply operands) := by
   unfold ScalarOp.apply
   split <;> first
   | exact selectAction _ _
+  | exact percentAction _ _
   | exact actionExcept _
   | exact actionBind (actionExcept _) fun _ => actionPure _
   | exact actionBind (actionDict _) fun _ => actionBind (actionDict _) fun _ => actionAllocateDict _

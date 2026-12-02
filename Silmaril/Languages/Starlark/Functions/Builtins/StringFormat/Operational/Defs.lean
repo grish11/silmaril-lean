@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringFormat.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Operational.Defs
 
 public section
 
@@ -51,21 +52,6 @@ inductive SelectsFormat (args : Actual) : FormatNumbering → List UInt8 →
   | named {numbering first rest out} :
       formatDecimal (first :: rest) 0 = none → FormatNames args (first :: rest) out →
       SelectsFormat args numbering (first :: rest) (out.map (numbering, ·))
-
-inductive RendersFormat (quoted : Bool) : Lists.Value → Except Error FormatPiece → Prop where
-  | none : RendersFormat quoted (.scalar .none) (.ok (.bytes "None".toUTF8.data))
-  | boolean (flag : Bool) :
-      RendersFormat quoted (.scalar (.bool flag)) (.ok (.bytes (if flag then "True" else "False").toUTF8.data))
-  | integer (number : Int) :
-      RendersFormat quoted (.scalar (.int number)) (.ok (.bytes (toString number).toUTF8.data))
-  | plain {value bytes} :
-      value.stringBytes? = some bytes → quoted = false → RendersFormat quoted value (.ok (.bytes bytes))
-  | quote {value bytes} :
-      value.stringBytes? = some bytes → quoted = true → RendersFormat quoted value (.ok (.quoted bytes))
-  | excluded {value : Lists.Value} :
-      value.stringBytes? = none → value ≠ .scalar .none →
-      (∀ flag, value ≠ .scalar (.bool flag)) → (∀ number, value ≠ .scalar (.int number)) →
-      RendersFormat quoted value (.error (.formatValue value quoted))
 
 /-- Selection is completed before the two formatting suffixes are checked. -/
 inductive FormatsField (args : Actual) (numbering : FormatNumbering) (field : FormatField) :

@@ -9,6 +9,13 @@ namespace Silmaril.Languages.Starlark.Functions.Builtins
 
 open Lists
 
+theorem rendersFormat_iff (quoted : Bool) (value : Lists.Value) (out : Except Error FormatPiece) :
+    RendersFormat quoted value out ↔ renderFormat quoted value = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.rendersFormat_iff quoted value out
+
+theorem formatPiece_size_eq_length (piece : FormatPiece) : piece.size = piece.contents.length :=
+  Proofs.Languages.Starlark.Functions.Builtins.formatPiece_size_eq_length piece
+
 theorem stringRenders_iff (kind : StringRender) (value : Lists.Value) (out : Except Error Lists.Value) :
     StringRenders kind value out ↔ stringRenderQuery kind value = out :=
   Proofs.Languages.Starlark.Functions.Builtins.stringRenders_iff kind value out

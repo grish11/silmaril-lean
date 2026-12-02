@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Lists.Defs
 public import Silmaril.Languages.Starlark.Lists.Comparison.Operational.Defs
+public import Silmaril.Languages.Starlark.Lists.PercentFormat.Operational.Defs
 
 public section
 
@@ -40,7 +41,12 @@ inductive ScalarOp.Runs : ScalarOp → Outcome (List Value) → Outcome Value �
   | unary (op : UnaryOp) (state : State) (args : List Value) :
       Runs (.unary op) (.ok args state) ((ScalarOp.unary op).apply args state)
   | binary (op : BinaryOp) (state : State) (args : List Value) :
+      percentOperands op args = none →
       Runs (.binary op) (.ok args state) ((ScalarOp.binary op).apply args state)
+  | percent {op : BinaryOp} {state : State} {args : List Value} {template : Array UInt8}
+      {rhs : Value} {out : Except Error Value} :
+      percentOperands op args = some (template, rhs) → PercentFormats state.heap template rhs out →
+      Runs (.binary op) (.ok args state) (fromExcept out state)
   | select {state : State} {selector : Attribute} {args : List Value} {out : Outcome Value} :
       Attribute.Selects state selector args out → Runs (.select selector) (.ok args state) out
 

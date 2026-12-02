@@ -1319,10 +1319,21 @@ coercion, type and zero-divisor errors. The pinned Go controls compare all
 non-NaN results as raw 64-bit encodings, including signed zeros and
 subnormals. They compare NaNs by classification because the checked model
 uses a canonical encoding for binary arithmetic and Go's NaN sign and payload
-can differ. String `%` formatting and set carriers of bitwise tokens remain
-open. The dictionary pair has a separate dispatch for `|` and `|=`. Indexed
+can differ. [String `%`](#string-percent-formatting) has its own operand
+dispatch. Set carriers of bitwise tokens remain open. The dictionary pair has a separate dispatch for `|` and `|=`. Indexed
 and name augmentation also retain in-place list extension for `+=`.
 [Core spec](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#arithmetic-operations) · [Pinned Go operators](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L748-L1025) · [Pinned Go remainder](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L534-L552) · [Numeric proofs](../../Silmaril/Languages/Starlark/Binary64/Arithmetic/Thms.lean) · [Binary64 value profile](starlark-builtins.md#resolved-binary64-values)
+
+### String percent formatting
+
+The existing `%` expression grammar admits bounded interpolation when
+the evaluated left operand is a UTF-8 or raw Starlark string. The right
+operand supplies a tuple's fields, a single value, or a dictionary for
+pinned Go's named forms. Interpolation starts after both operands run,
+reads their reached store, and preserves raw bytes where the conversion
+copies them. Ordinary numeric modulo uses its existing rules. String
+`%=` is outside this slice.
+[Admitted conversions, priority and proof](starlark-builtins.md#string-percent-formatting) · [Same-source controls](../../Silmaril/Languages/Starlark/Frontend/Module/PercentFormatChecks.lean)
 
 ### Sequence concatenation and repetition
 
