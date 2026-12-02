@@ -25,6 +25,11 @@ theorem run_result {scope : Source.Scope} {space : Namespace} {context : CallCon
         let tail := runInstructionsIn ((applyGlobalWrites space heap).bindGlobal target (.returnedTuple items))
           { context with heap := heap.clearGlobalWrites } rest lists
         { tail with calls := ⟨name, ⟨.ok (.returnedTuple items), none⟩⟩ :: tail.calls }
+      | .finished heap (.ok (.functionTuple first others)) =>
+        let value := Core.Module.SeededCall.Value.functionTuple first others
+        let tail := runInstructionsIn ((applyGlobalWrites space heap).bindGlobal target value)
+          { context with heap := heap.clearGlobalWrites, escaped := first :: (others ++ context.escaped) } rest lists
+        { tail with calls := ⟨name, ⟨.ok value, none⟩⟩ :: tail.calls }
       | .finished heap (.ok _) =>
         ⟨applyGlobalWrites space heap, .error .unsupported, [⟨name, ⟨.error .unsupported, none⟩⟩], heap.clearGlobalWrites, lists⟩
       | .finished heap (.error error) =>
