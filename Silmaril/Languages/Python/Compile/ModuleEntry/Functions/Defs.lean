@@ -442,29 +442,50 @@ def callTargetSite? : (statement : Source.Stmt) →
     let ⟨(callee, arguments), call⟩ ← callTargetExpression? value
     return ⟨(.store name, callee, arguments), .assign binding call⟩
 
+inductive AttributeReceiver (scope : Scope) where
+  | global (name : Name) (reference : GlobalReference scope name)
+  | display (source : List (Option Source.Expr × Source.Expr)) (entries : List Core.Module.Dictionary.Entry)
+      (checked : source.mapM Dictionary.entry? = some entries)
+
+def AttributeReceiver.source {scope : Scope} : AttributeReceiver scope → Source.Expr
+  | .global name _ => .name name
+  | .display source _ _ => .dictionary source
+
+def dictionaryViewMethod (field : Name) : Bool :=
+  match Core.Module.Dictionary.method? field with
+  | some .keys | some .values | some .items => true
+  | _ => false
+
 structure AttributeRead (scope : Scope) where
-  receiver : Name
-  reference : GlobalReference scope receiver
+  receiver : AttributeReceiver scope
   field : Name
-  readable : field = Core.Closure.Iterator.nextAttribute ∨ (Core.Module.Dictionary.method? field).isSome = true ∨
-    Core.Closure.Class.readable field = true
+  readable : match receiver with
+    | .global .. => field = Core.Closure.Iterator.nextAttribute ∨
+        (Core.Module.Dictionary.method? field).isSome = true ∨ Core.Closure.Class.readable field = true
+    | .display .. => dictionaryViewMethod field = true
 
 def AttributeRead.source {scope : Scope} (read : AttributeRead scope) : Source.Expr :=
-  .attribute (.name read.receiver) read.field
+  .attribute read.receiver.source read.field
 
 def attributeRead? (scope : Scope) (receivers : List Name) : (source : Source.Expr) →
     Option {read : AttributeRead scope // read.source = source}
   | .attribute (.name receiver) field => do
     let reference ← globalReference? scope receiver
     if exact : field = Core.Closure.Iterator.nextAttribute then
-      some ⟨⟨receiver, reference, field, .inl exact⟩, rfl⟩
+      some ⟨⟨.global receiver reference, field, .inl exact⟩, rfl⟩
     else if method : (Core.Module.Dictionary.method? field).isSome = true then
-      some ⟨⟨receiver, reference, field, .inr (.inl method)⟩, rfl⟩
+      some ⟨⟨.global receiver reference, field, .inr (.inl method)⟩, rfl⟩
     else
       guard (receivers.contains receiver)
       if readable : Core.Closure.Class.readable field = true then
-        some ⟨⟨receiver, reference, field, .inr (.inr readable)⟩, rfl⟩
+        some ⟨⟨.global receiver reference, field, .inr (.inr readable)⟩, rfl⟩
       else none
+  | .attribute (.dictionary source) field =>
+    if method : dictionaryViewMethod field = true then
+      match checked : source.mapM Dictionary.entry? with
+      | some entries => some ⟨⟨.display source entries checked, field, method⟩, rfl⟩
+      | none => none
+    else none
   | _ => none
 
 inductive DictionaryInput where
@@ -534,7 +555,7 @@ inductive ArgumentTranslation (scope : Scope) : Source.Expr → CallArgument sco
   | dictionaryIndex {read : AttributeRead scope} {key operand}
       (method : read.field = Core.Module.Dictionary.getItemAttribute)
       (index : CallValueTranslation scope key operand) :
-      ArgumentTranslation scope (.subscript (.name read.receiver) key) (.attributeCall read [operand])
+      ArgumentTranslation scope (.subscript read.receiver.source key) (.attributeCall read [operand])
 
 inductive CallArguments (scope : Scope) :
     List (Source.ArgumentKind × Source.Expr) → List (CallArgument scope) → Prop where
@@ -598,7 +619,7 @@ def lowerCallArgument (scope : Scope) (receivers : ModuleReceivers) : (source : 
     let some reference := globalReference? scope receiver | throw (.unresolvedGlobal receiver)
     let checked ← lowerCallValue scope key
     let read : AttributeRead scope :=
-      ⟨receiver, reference, Core.Module.Dictionary.getItemAttribute, .inr (.inl rfl)⟩
+      ⟨.global receiver reference, Core.Module.Dictionary.getItemAttribute, .inr (.inl rfl)⟩
     return ⟨.attributeCall read [checked.val], .dictionaryIndex (read := read) rfl checked.property⟩
   | source => do
     if let some ⟨(name, arguments), shape⟩ := callExpression? source then
@@ -1523,8 +1544,8 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         let tail ← lowerPlan tree index rest receivers
         return ⟨.nestedCall destination.val name reference operands.val :: tail.val,
           .nestedCall site destination.property operands.property tail.property⟩
-    else if let some ⟨(name, .attribute (.name receiver) field), binding⟩ := binding? statement then
-      let some ⟨read, same⟩ := attributeRead? tree.scope receivers.instances (.attribute (.name receiver) field)
+    else if let some ⟨(name, .attribute receiver field), binding⟩ := binding? statement then
+      let some ⟨read, same⟩ := attributeRead? tree.scope receivers.instances (.attribute receiver field)
         | throw (.scalar .expressionProfile)
       let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
       let tail ← lowerPlan tree index rest receivers
@@ -1542,8 +1563,10 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         return ⟨.chainedCall destination.val factory reference first.val operands.val :: tail.val,
           .chainedCall site destination.property factoryCall first.property operands.property tail.property⟩
       else if let some ⟨read, same⟩ := (attributeRead? tree.scope receivers.instances callee).filter
-          (fun checked => checked.val.field != Core.Module.Dictionary.clearAttribute ||
-            receivers.instances.contains checked.val.receiver) then
+          (fun checked => match checked.val.receiver with
+            | .global name _ => checked.val.field != Core.Module.Dictionary.clearAttribute ||
+                receivers.instances.contains name
+            | .display .. => true) then
         let destination ← lowerDestination tree.scope target
         let operands ← lowerCallArguments tree.scope receivers arguments
         let tail ← lowerPlan tree index rest receivers

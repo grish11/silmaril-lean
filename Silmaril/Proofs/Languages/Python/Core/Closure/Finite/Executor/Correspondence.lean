@@ -435,10 +435,10 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
       cases right.evalWith preparation globals frame reached with
       | error => rfl
       | ok rhs after => exact withHeap_project after _
-  | stockNot operand ih =>
+  | stockNot receiver ih | readReceiverAttribute receiver _ ih =>
     simp only [Operand.prepareIn, Operand.evalWith, bind, EStateM.bind] at ih ⊢
     rw [← ih]
-    cases operand.evalWith preparation globals frame heap with
+    cases receiver.evalWith preparation globals frame heap with
     | error => rfl
     | ok _ reached => exact withHeap_project reached _
   | instanceDictionary receiver => exact readDictionaryWith_project globals frame receiver heap
