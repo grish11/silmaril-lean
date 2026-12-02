@@ -97,6 +97,7 @@ BACKENDS = {
     "extract: peel (r >>> 512 chain)": lambda r, c, v: f"X.peel {r} {c} {v}",
     "extract: balanced split": lambda r, c, v: f"X.balanced {r} {c} {v}",
     "build: Packed8192 from page (toPacked)": lambda r, c, v: f"Chunk1024.compress1024Packed {r} {c} (Blake3Page.toPacked ⟨{sec(v % 2 ** 4096)}, {sec(v >> 4096)}⟩)",
+    "build: Packed8192 from two sectors (ofSectors)": lambda r, c, v: f"Chunk1024.compress1024Packed {r} {c} (Packed8192.ofSectors {sec(v % 2 ** 4096)} {sec(v >> 4096)})",
     "build: Packed8192 from 1024-byte List (ofListLEWrap)": lambda r, c, v: f"Chunk1024.compress1024Packed {r} {c} (PackedNat.ofListLEWrap {blist(v)})",
     "compress1024Sectors": lambda r, c, v: f"Chunk1024.compress1024Sectors {r} {c} {sec(v % 2 ** 4096)} {sec(v >> 4096)}",
     "compress1024Page": lambda r, c, v: f"Chunk1024.compress1024Page {r} {c} ⟨{sec(v % 2 ** 4096)}, {sec(v >> 4096)}⟩",
@@ -146,7 +147,7 @@ def main():
            + "def wordsOfNat (v : Nat) : Vector O256 32 :=\n"
            + "  ⟨((List.range 32).map fun k => BitVec.ofNat 256 (Nat.shiftRight v (256 * k))).toArray, by simp⟩\n")
     names = args.backends or (list(BACKENDS) + ["const: Nat (compress1024)", "const: Packed8192 (compress1024Packed)",
-        "const: Nat (compress1024Div)", "const: Blake3Page",
+        "const: Packed8192 split to sectors (compress1024Split)", "const: Nat (compress1024Div)", "const: Blake3Page",
         "const: Vector O256 32", "const: Vector CacheLine 16", "const: 16 CacheLine args"])
     # Already-packed inputs as checked constants (one per input value): the checks below only
     # reference them, so their literals and range proofs are checked once, at declaration.
@@ -166,6 +167,7 @@ def main():
     CONST.update({
         "const: Nat (compress1024)": lambda r, c, v: f"Chunk1024.compress1024 {r} {c} {seen[v]}Nat",
         "const: Packed8192 (compress1024Packed)": lambda r, c, v: f"Chunk1024.compress1024Packed {r} {c} {seen[v]}Packed",
+        "const: Packed8192 split to sectors (compress1024Split)": lambda r, c, v: f"Chunk1024.compress1024Split {r} {c} {seen[v]}Packed",
         "const: Nat (compress1024Div)": lambda r, c, v: f"Chunk1024.compress1024Div {r} {c} {seen[v]}Nat",
         "const: Blake3Page": lambda r, c, v: f"Chunk1024.compress1024Page {r} {c} {seen[v]}Page",
         "const: Vector O256 32": lambda r, c, v: f"Chunk1024.compress1024Words {r} {c} {seen[v]}Words",

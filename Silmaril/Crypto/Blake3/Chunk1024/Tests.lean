@@ -76,4 +76,19 @@ example : compress1024Lines false (2 ^ 40 + 7) patternLines = compress1024Page f
     compress1024Lines false (2 ^ 40 + 7) patternLines = compress1024Words false (2 ^ 40 + 7) patternWords := by
   decide +kernel
 
+/-! One `Packed8192`: direct shifts, and split into two sectors with `Packed8192.toSectors`. -/
+
+def patternPacked : Packed8192 := PackedNat.ofNatWrap pattern
+
+example : compress1024Packed true 0 patternPacked =
+    111881208524973610802214738455996712697215643049112372884268304962471508517186 ∧
+    compress1024Split true 0 patternPacked =
+    111881208524973610802214738455996712697215643049112372884268304962471508517186 := by
+  decide +kernel
+
+/-- Split then concatenate is the identity, and the split sectors are the page's sectors. -/
+example : Packed8192.ofSectors patternPacked.toSectors.1 patternPacked.toSectors.2 = patternPacked ∧
+    patternPacked.toSectors = (patternPage.first, patternPage.second) := by
+  decide +kernel
+
 end Silmaril.Crypto.Blake3.Chunk1024.Tests

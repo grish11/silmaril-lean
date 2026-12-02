@@ -284,6 +284,32 @@ theorem compress1024Packed_toPacked (root : Bool) (chunk : Nat) (p : Blake3Page)
     compress1024Packed root chunk p.toPacked = compress1024Page root chunk p := by
   rw [compress1024Page_eq, compress1024Packed, Blake3Page.val_toPacked]
 
+/-! ### Split into two sectors, and concatenation -/
+
+/-- The bytes of a one-number chunk are the low sector's 512 bytes, then the high sector's
+(from the canonical `PackedNat.toListLE_join` and `Packed8192.ofSectors_toSectors`). -/
+theorem toListLE_eq_toSectors (c : Packed8192) :
+    c.toListLE = c.toSectors.1.toListLE ++ c.toSectors.2.toListLE := by
+  conv_lhs => rw [← Packed8192.ofSectors_toSectors c]
+  exact PackedNat.toListLE_join _ _ (by decide) (by decide)
+
+/-- Concatenation: the chunk of two sectors as one number hashes like the two sectors. -/
+theorem compress1024Packed_ofSectors (root : Bool) (chunk : Nat) (lo hi : Sector) :
+    compress1024Packed root chunk (Packed8192.ofSectors lo hi) = compress1024Sectors root chunk lo hi := by
+  rw [compress1024Sectors_eq, compress1024Packed, Packed8192.val_ofSectors]; rfl
+
+/-- Split: hashing the two sectors of `c.toSectors` is hashing `c`. -/
+theorem compress1024Split_eq (root : Bool) (chunk : Nat) (c : Packed8192) :
+    compress1024Split root chunk c = compress1024Packed root chunk c := by
+  rw [compress1024Split, ← compress1024Packed_ofSectors, Packed8192.ofSectors_toSectors]
+
+/-- The split path meets the full-chunk spec on the sectors' bytes in stream order. -/
+theorem compress1024Split_spec (root : Bool) (chunk : Nat) (c : Packed8192) :
+    compress1024Split root chunk c =
+      (CV.toO256 (chunkOutput compress32 root ⟨chunk, c.toSectors.1.toListLE ++ c.toSectors.2.toListLE⟩)).toNat := by
+  rw [compress1024Split_eq, compress1024Packed_spec, toListLE_eq_toSectors]
+
+
 /-- One `Packed8192` and sixteen cache lines with the same bytes give the same output. -/
 theorem compress1024Packed_eq_lines (root : Bool) (chunk : Nat) (c : Packed8192) (ls : Vector CacheLine 16)
     (h : c.toListLE = linesBytes ls.toList) :

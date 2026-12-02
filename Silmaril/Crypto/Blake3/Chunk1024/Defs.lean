@@ -4,6 +4,7 @@ public import Silmaril.Crypto.Blake3.Wide.Defs
 public import Silmaril.Prelude.Sector.Page.Defs
 public import Silmaril.Prelude.CacheLine.Defs
 public import Silmaril.Prelude.PackedNat.Defs
+public import Silmaril.Prelude.PackedNat.Sector.Defs
 
 /-! # `compress1024`: one full 1024-byte BLAKE3 chunk in the kernel
 
@@ -164,6 +165,13 @@ def compress1024Sectors (root : Bool) (chunk : Nat) (s0 s1 : Sector) : Nat :=
 /-- The chunk as a `Blake3Page` (two sectors, stream order). -/
 def compress1024Page (root : Bool) (chunk : Nat) (p : Blake3Page) : Nat :=
   compress1024Sectors root chunk p.first p.second
+
+/-- The one-number chunk split into its two sectors with the canonical
+`Packed8192.toSectors` (low sector `val &&& mask 4096`, high sector `val >>> 4096`, no mask),
+then the two-sector path. `compress1024Split_eq` proves it equal to `compress1024Packed`;
+`compress1024Packed_ofSectors` is the inverse direction (concatenation, `ofSectors`). -/
+def compress1024Split (root : Bool) (chunk : Nat) (c : Packed8192) : Nat :=
+  compress1024Sectors root chunk c.toSectors.1 c.toSectors.2
 
 /-- A 64-byte block from two 32-byte words in stream order (`lo` = the first 32 bytes; each word
 little-endian, as `O256` holds a digest). -/
