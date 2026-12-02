@@ -72,7 +72,11 @@ def check_trim_bindings(shard, form, paths):
         assert (trim["release"], trim["commit"]) == (shard["release"], shard["server_commit"])
         for source, pin in trim["sources"].items():
             assert pin["sha256"] == paths[source]
-        shapes.extend(trim["semantics"]["forms"])
+        for shape in trim["semantics"]["forms"]:
+            if " [=]" in shape:
+                shapes.extend(shape.replace(" [=]", marker) for marker in ("", " ="))
+            else:
+                shapes.append(shape)
     return shapes
 
 
@@ -88,8 +92,8 @@ def check_snapshot(client, rows, final=False):
         counters.update({
             b"\x00\xff": (4, b"18446744073709551615-18446744073709551615"),
             b"": (11, b"1-0"),
-            b"max-trim": (2, b"0-0"),
-            b"min-trim": (1, b"0-0"),
+            b"max-trim": (4, b"0-0"),
+            b"min-trim": (3, b"0-0"),
         })
     streams = {bytes(key): value for key, value in rows if value is not None and "stream" in value}
     assert streams.keys() == counters.keys()
@@ -215,7 +219,7 @@ def main():
             try:
                 for checked in fixtures:
                     probe(Path(directory) / "redis.sock", reference, checked, node_limit, bulk_limit)
-                    print(f"Redis {reference['release']} {checked['encoding']}, node limit {node_limit}: "
+                    print(f"Redis {reference['release']} {checked['encoding']}-first, node limit {node_limit}: "
                           f"{evidence['unbatched_frame_replies']} unbatched, {evidence['exec_frame_replies']} transaction "
                           f"frame replies ({evidence['exec_fifo_replies']} EXEC slots), two complete final stores, "
                           f"two observer reads, {evidence['boundary_pipelines']} two-frame boundary pipelines "
