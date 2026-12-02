@@ -165,24 +165,6 @@ section Iris
 variable {GF : BundledGFunctors.{0, 0, 0}} [CallResource.Resource GF] [TagView.Resource GF] [HeapView.Resource GF]
 local bi (IProp GF)
 
-private theorem empty_authorities :
-    ⊢ |==> ∃ names : Names, CallResource.Authority (GF := GF) names.calls ∅ ∗
-      TagView.Authority names.tags ∅ ∗ ghost_map_auth names.target (.own 1) (∅ : HeapView.Map) ∗
-      ghost_map_auth names.source (.own 1) (∅ : HeapView.Map) := by
-  have emptyCall : ⊢ |==> ∃ name, CallResource.Authority (GF := GF) name (∅ : CallResource.Table) :=
-    ghost_map_alloc_empty
-  have emptyTag : ⊢ |==> ∃ name, TagView.Authority (GF := GF) name (∅ : TagView.Table) :=
-    ghost_map_alloc_empty
-  have emptyHeap : ⊢ |==> ∃ name, ghost_map_auth (GF := GF) name (.own 1) (∅ : HeapView.Map) :=
-    ghost_map_alloc_empty
-  imod emptyCall with ⟨%callName, callAuth⟩
-  imod emptyTag with ⟨%tagName, tagAuth⟩
-  imod emptyHeap with ⟨%targetName, targetAuth⟩
-  imod emptyHeap with ⟨%sourceName, sourceAuth⟩
-  imodintro
-  iexists ⟨callName, tagName, targetName, sourceName⟩
-  iframe callAuth tagAuth targetAuth sourceAuth
-
 omit [CallResource.Resource GF] [HeapView.Resource GF] in
 /-- The public allocation inserts just the fresh tag, leaving heap views alone. -/
 theorem own_allocation {name : GName} {tags : TagView.Table} {tag : Sparse.NumericTag}
@@ -242,12 +224,14 @@ theorem own_retag (names : Names) {table : CallResource.Table} {prior : CallReso
 
 /-- Initialize the linear input at the physical call boundary. The only
 operational premise is safety of the source at that boundary. -/
-theorem initialized_input (safe : Concurrent.PoolSafe (Activation.Step (program 10)) ready) :
-    ⊢ |==> ∃ names : Names,
+theorem initialize_from_empty (names : Names)
+    (safe : Concurrent.PoolSafe (Activation.Step (program 10)) ready) :
+    ⊢ World (GF := GF) names Eq ∅ ∅ ∅ ∅ Sparse.empty Sparse.empty ==∗
       Input (Activation.Step (program 10)) (writeWorld (GF := GF) names Eq calls)
         (writerResources names protector payload address writerTag) position ∗
       TagView.Fragment names.tags rootTag .publicTag := by
-  imod empty_authorities (GF := GF) with ⟨%names, calls, tags, target, source⟩
+  simp only [World, CallResource.World, TagView.Mixed.Views]
+  iintro ⟨_, ⟨_, calls⟩, ⟨_, tags, target, source⟩⟩
   have publish : ⊢ TagView.Authority (GF := GF) names.tags ∅ ∗ True ==∗
       TagView.Authority names.tags publicTags ∗ TagView.Fragment names.tags rootTag .publicTag ∗ True :=
     own_allocation (by rfl) (iprop(True))
@@ -263,7 +247,6 @@ theorem initialized_input (safe : Concurrent.PoolSafe (Activation.Step (program 
     (by rfl) (by rfl) (by rfl) interprets interprets interpretation related) $$
     calls call tags target source with ⟨world, call, writer⟩
   imodintro
-  iexists names
   simp only [Input, writeWorld, writerResources, position, ready, calls, payload, protectedTags, views]
   iframe rootFrag world call writer
   exact pure_intro ⟨safe, rfl, rfl⟩

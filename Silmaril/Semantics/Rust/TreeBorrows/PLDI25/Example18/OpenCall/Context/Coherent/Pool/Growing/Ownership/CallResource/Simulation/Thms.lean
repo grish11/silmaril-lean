@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Defs
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Initial
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Projection
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Step
 
@@ -134,6 +135,12 @@ theorem selected_write_in_let {t s initial : Example18.Pool} {schedule : List Na
             next.state back.state ∗ CallResource.Fragment names.calls call payload ∗
           Writer names .active loc tag (.integer targetValue) (.integer sourceValue) ∗ frame) :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.selected_write_in_let safe reached targetAt sourceAt ensures separateT separateS frame
+
+/-- Allocate the four authorities and interpret the actual empty physical states. -/
+theorem init_empty (scalar : OpenCall.ScalarRel) :
+    ⊢ |==> ∃ names : Names,
+      World (GF := GF) names scalar ∅ ∅ ∅ ∅ Sparse.empty Sparse.empty :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.init_empty scalar
 
 end IrisRules
 

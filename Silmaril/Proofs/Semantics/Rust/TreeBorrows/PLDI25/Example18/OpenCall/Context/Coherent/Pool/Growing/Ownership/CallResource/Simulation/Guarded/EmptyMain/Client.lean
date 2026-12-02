@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.Defs
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External.Installed.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.Adequacy.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.Thms
@@ -14,7 +15,7 @@ namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.C
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25
 open Example18
 open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership
-open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation (Names)
+open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation (Names World init_empty)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain
 open Iris Iris.BI
@@ -24,6 +25,20 @@ variable {GF : BundledGFunctors.{0, 0, 0}} [CallResource.Resource GF]
 
 local bi (IProp GF)
 
+/-- Reuse the actual empty-main prologue with the names of an existing empty world. -/
+theorem entry_from_world (names : Names) :
+    ⊢ World (GF := GF) names Eq ∅ ∅ ∅ ∅ Sparse.empty Sparse.empty ==∗
+      ⌜Concurrent.PoolSteps (Entry.Scheduled.Step (program 0)) start (List.replicate 9 0) ready ∧
+        Concurrent.PoolSteps (Entry.Scheduled.Step (program 10)) start (List.replicate 9 0) ready⌝ ∗
+      Input (Activation.Step (program 10)) (writeWorld (GF := GF) names Eq calls)
+        (writerResources names protector payload address writerTag) position ∗
+      TagView.Fragment names.tags rootTag .publicTag := by
+  iintro world
+  imod (initialize_from_empty names (suffix_safe 10)) $$ world with ⟨input, root⟩
+  imodintro
+  iframe input root
+  exact pure_intro ⟨reach_ready 0, reach_ready 10⟩
+
 theorem entry_initializes :
     ⊢ |==> ∃ names : Names,
       ⌜Concurrent.PoolSteps (Entry.Scheduled.Step (program 0)) start (List.replicate 9 0) ready ∧
@@ -31,11 +46,11 @@ theorem entry_initializes :
       Input (Activation.Step (program 10)) (writeWorld (GF := GF) names Eq calls)
         (writerResources names protector payload address writerTag) position ∗
       TagView.Fragment names.tags rootTag .publicTag := by
-  imod (initialized_input (GF := GF) (suffix_safe 10)) with ⟨%names, input, root⟩
+  imod (init_empty (GF := GF) Eq) with ⟨%names, world⟩
+  imod (entry_from_world names) $$ world with ready
   imodintro
   iexists names
-  iframe input root
-  exact pure_intro ⟨reach_ready 0, reach_ready 10⟩
+  iexact ready
 
 theorem source_safe : Concurrent.PoolSafe (Entry.Scheduled.Step (program 10)) start :=
   Entry.Scheduled.prefix_safe (entry_prefix 10) (Entry.Scheduled.lift_safe (suffix_safe 10))

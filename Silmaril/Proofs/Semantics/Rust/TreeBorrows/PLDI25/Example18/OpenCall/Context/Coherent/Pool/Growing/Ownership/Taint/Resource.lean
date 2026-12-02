@@ -165,4 +165,20 @@ theorem transport (step : PhysicalStep source next) :
   iapply (preserve_at (preserve step)) $$ registry
 
 
+/-- Keep the exact registered-key map through a supported physical step. -/
+theorem transport_at (step : PhysicalStep source next) :
+    InterpAt (GF := GF) name table source ⊢ InterpAt name table next :=
+  preserve_at (preserve step)
+
+/-- The empty registry contains no physical evidence to transport. -/
+theorem empty_at :
+    InterpAt (GF := GF) name ∅ source ⊢ InterpAt name ∅ next :=
+by
+  iunfold InterpAt
+  iintro ⟨auth, _⟩
+  iframe auth
+  iintro %key %found
+  simp [Iris.Std.get?_empty] at found
+
+
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint

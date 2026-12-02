@@ -217,22 +217,25 @@ private theorem access_of_end {s : Sparse.State} {c : CallId} {plan : EndPlan} {
 /-- Pair every actual closing selection and delete the full empty payload from
 the same authority. The old permissions are folded before the physical call
 is removed. Neither heap nor its freshness counters change. -/
-theorem close (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Table}
+theorem close_with (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Table}
     {c : CallId} {t s : Sparse.State} {plan : EndPlan} {writer : Block → Int → Option Tag}
     (cover : plan.Covers s.blocks c)
     (shape : ∀ b tree, s.blocks b = some tree → ∀ off,
       ActivatedExit (tree.map (Sparse.Item.project off)) s.calls c (writer b off))
-    (frame : IProp GF) :
-    ⊢ PublicWorld names scalar (callEntry c ∅) kinds t s ∗ Fragment names.calls c ∅ ∗ frame ==∗
+    (frame : IProp GF) (post : Sparse.State → Sparse.State → IProp GF)
+    (release : ∀ next back, SuffixStep t (exit c) (.inl afterExit) next →
+      SuffixStep s (exit c) (.inl afterExit) back →
+      ⊢ frame ==∗ Fragment names.calls c ∅ ∗ post next back) :
+    ⊢ PublicWorld names scalar (callEntry c ∅) kinds t s ∗ frame ==∗
       ⌜∃ next, SuffixStep t (exit c) (.inl afterExit) next⌝ ∗
       (∀ next : Sparse.State, ∀ out : Thread, ⌜SuffixStep t (exit c) out next⌝ -∗ |==>
         ∃ back : Sparse.State,
           ⌜out = .inl afterExit ∧ SuffixStep s (exit c) (.inl afterExit) back ∧
             c ∉ next.calls ∧ c ∉ back.calls ∧ next.heap = t.heap ∧ back.heap = s.heap⌝ ∗
-          PublicWorld names scalar ∅ kinds next back ∗ frame) := by
-  simp only [PublicWorld, Simulation.World, CallResource.World, CallResource.Authority, CallResource.Fragment,
+          PublicWorld names scalar ∅ kinds next back ∗ post next back) := by
+  simp only [PublicWorld, Simulation.World, CallResource.World, CallResource.Authority,
     TagView.Mixed.Views]
-  iintro ⟨world, token, frame⟩
+  iintro ⟨world, frame⟩
   icases world with ⟨%related, allCalls, allViews⟩
   icases allCalls with ⟨%interprets, calls⟩
   icases allViews with ⟨%mixed, kinds, left, right⟩
@@ -273,11 +276,13 @@ theorem close (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Tab
   iintro %next %out %actual
   obtain ⟨rfl, plan', blocks, _, covers', access', rfl⟩ := Example18.step_exit_iff.mp (suffix_step_exit_iff.mp actual)
   cases ProtectorEnd.accessAll_eq_of_covers covers' coverT access' targetAccess
+  imod (release afterT afterS redT redS) $$ frame with ⟨token, post⟩
+  iunfold Fragment at token
   imod (ghost_map_delete c (∅ : Payload)) $$ calls token with calls
   ihave calls := call_rewrite names.calls deleted $$ calls
   imodintro
   iexists afterS
-  iframe calls kinds left right frame
+  iframe calls kinds left right post
   isplitr []
   · ipureintro
     exact ⟨rfl, redS, by simp, by simp [afterS], rfl, rfl⟩
@@ -286,6 +291,26 @@ theorem close (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Tab
   isplitr []
   · exact pure_intro ⟨empty_calls afterT, empty_calls afterS⟩
   · exact pure_intro (empty_interpretation mixed.fresh)
+
+theorem close (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Table}
+    {c : CallId} {t s : Sparse.State} {plan : EndPlan} {writer : Block → Int → Option Tag}
+    (cover : plan.Covers s.blocks c)
+    (shape : ∀ b tree, s.blocks b = some tree → ∀ off,
+      ActivatedExit (tree.map (Sparse.Item.project off)) s.calls c (writer b off))
+    (frame : IProp GF) :
+    ⊢ PublicWorld names scalar (callEntry c ∅) kinds t s ∗ Fragment names.calls c ∅ ∗ frame ==∗
+      ⌜∃ next, SuffixStep t (exit c) (.inl afterExit) next⌝ ∗
+      (∀ next : Sparse.State, ∀ out : Thread, ⌜SuffixStep t (exit c) out next⌝ -∗ |==>
+        ∃ back : Sparse.State,
+          ⌜out = .inl afterExit ∧ SuffixStep s (exit c) (.inl afterExit) back ∧
+            c ∉ next.calls ∧ c ∉ back.calls ∧ next.heap = t.heap ∧ back.heap = s.heap⌝ ∗
+          PublicWorld names scalar ∅ kinds next back ∗ frame) := by
+  exact close_with names cover shape (iprop(Fragment names.calls c ∅ ∗ frame)) (fun _ _ => frame)
+    (by
+      intro _ _ _ _
+      iintro ⟨call, rest⟩
+      imodintro
+      iframe call rest)
 
 /-- Recover the exact deallocation effect of the selected physical head. -/
 theorem free_effect {s next : Sparse.State} {loc : Location} {tag : Sparse.NumericTag}
