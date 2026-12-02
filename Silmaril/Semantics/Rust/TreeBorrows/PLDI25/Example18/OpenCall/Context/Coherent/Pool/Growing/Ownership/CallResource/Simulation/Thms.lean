@@ -106,6 +106,35 @@ theorem selected_write {t s initial : Example18.Pool} {schedule : List Nat} {i :
           Writer names .active loc tag (.integer targetValue) (.integer sourceValue) ∗ frame) :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.selected_write safe reached targetAt sourceAt ensures separateT separateS frame
 
+
+/-- Selected protected write under an actual caller let. Its full state and
+ownership update is shared with the bare rule. -/
+theorem selected_write_in_let {t s initial : Example18.Pool} {schedule : List Nat} {i : Nat}
+    {binder : Option String} {outerT outerS : Source.Expr}
+    (safe : Concurrent.PoolSafe (Activation.Step sourceProgram) initial)
+    (reached : Concurrent.PoolSteps (Activation.Step sourceProgram) initial schedule s)
+    (targetAt : t.threads[i]? =
+      some (.inl (.letE binder (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer targetValue])) targetTail) outerT)))
+    (sourceAt : s.threads[i]? =
+      some (.inl (.letE binder (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer sourceValue])) sourceTail) outerS)))
+    (ensures : Ensures payload tag loc)
+    (separateT : PrivateSeparated tags mt tag loc.1) (separateS : PrivateSeparated tags ms tag loc.1)
+    (frame : IProp GF) :
+    ⊢ World names scalar table tags mt ms t.state s.state ∗ CallResource.Fragment names.calls call payload ∗
+        Writer names .reserved loc tag targetOld sourceOld ∗ frame ==∗
+      ⌜∃ next, Concurrent.PoolStep (Activation.Step targetProgram) t i next⌝ ∗
+      (∀ next : Example18.Pool, ⌜Concurrent.PoolStep (Activation.Step targetProgram) t i next⌝ -∗ |==>
+        ∃ back : Example18.Pool,
+          ⌜Concurrent.PoolStep (Activation.Step sourceProgram) s i back ∧
+            Resumed i (.letE binder (seq (.val [.poison]) targetTail) outerT) t next ∧
+            Resumed i (.letE binder (seq (.val [.poison]) sourceTail) outerS) s back ∧
+            PublicAliasesDisabled tags mt loc next.state ∧ PublicAliasesDisabled tags ms loc back.state⌝ ∗
+          World names scalar table (activateKind tags tag)
+            (writeByte mt tag loc (.integer targetValue)) (writeByte ms tag loc (.integer sourceValue))
+            next.state back.state ∗ CallResource.Fragment names.calls call payload ∗
+          Writer names .active loc tag (.integer targetValue) (.integer sourceValue) ∗ frame) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.selected_write_in_let safe reached targetAt sourceAt ensures separateT separateS frame
+
 end IrisRules
 
 /-- Consume the exact post-write slot lookup in the physical anonymous let rule. -/

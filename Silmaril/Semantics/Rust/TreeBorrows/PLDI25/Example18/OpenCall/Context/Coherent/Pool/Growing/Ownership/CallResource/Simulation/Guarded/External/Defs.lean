@@ -59,6 +59,12 @@ def replaceCode (p : Position Phase) (t s : Source.Expr) : Position Phase :=
   p.after p.phase (p.target.replace p.slot (asThread t) p.target.state)
     (p.source.replace p.slot (asThread s) p.source.state)
 
+def Site.callAt (site : Site) (p : Position Phase) (vt vs : Source.Result) : Prop :=
+  site.atRhs p.slot p.target p.source (callExpr site.name vt) (callExpr site.name vs)
+
+def Site.bodyAt (site : Site) (p : Position Phase) (et es : Source.Expr) : Position Phase :=
+  replaceCode p (.letE site.binder et site.targetTail) (.letE site.binder es site.sourceTail)
+
 def Site.bound (site : Site) (p : Position Phase) (rt rs : Source.Result) : Position Phase :=
   replaceCode p (site.targetTail.bindResult site.binder rt) (site.sourceTail.bindResult site.binder rs)
 
@@ -78,10 +84,11 @@ def Resume (ext : ResultRel GF) (site : Site) (slot : Nat) (sim : Assertion GF P
 replay it exposes the actual arguments, the restored input and the linear
 continuation for arbitrary related results. -/
 def Request (sourceStep : Step) (world localResources : Assertion GF Phase)
-    (ext : ResultRel GF) (site : Site) (sim : Assertion GF Phase) (p : Position Phase) : IProp GF :=
+    (ext : ResultRel GF) (site : Site) (sim : Assertion GF Phase) (p : Position Phase)
+    (admit : Position Phase → Source.Result → Source.Result → Prop := fun _ _ _ => True) : IProp GF :=
   iprop(∃ phase : Phase, ∃ ready : Example18.Pool, ∃ vt vs : Source.Result,
     ⌜Replay sourceStep p.slot p.source ready ∧
-      site.atRhs p.slot p.target ready (callExpr site.name vt) (callExpr site.name vs)⌝ ∗
+      site.callAt (p.after phase p.target ready) vt vs ∧ admit (p.after phase p.target ready) vt vs⌝ ∗
     Input sourceStep world localResources (p.after phase p.target ready) ∗
     ext p.slot vt vs ∗ Resume ext site p.slot sim)
 
@@ -93,5 +100,25 @@ def Returning (target source : Program) (ext : ResultRel GF) (site : Site) (slot
     ∃ fnT : Function, target site.name = some fnT ∧ ∀ vt vs,
       ext slot vt vs ⊢ iprop(∃ rt : Source.Result, ∃ rs : Source.Result,
         ⌜fnT.apply vt = rt.toExpr ∧ fnS.apply vs = rs.toExpr⌝ ∗ ext slot rt rs)
+
+/-- The filled body returns related results and its linear slot resources
+at the actual let RHSs. The world is restored by the simulation's finish arm. -/
+def BodyResult (ext : ResultRel GF) (site : Site) (slot : Nat)
+    (localResources : Assertion GF Phase) (p : Position Phase) : IProp GF :=
+  iprop(∃ rt : Source.Result, ∃ rs : Source.Result,
+    ⌜p.slot = slot ∧ site.atRhs slot p.target p.source rt.toExpr rs.toExpr⌝ ∗
+    ext slot rt rs ∗ localResources p)
+
+/-- Source-indexed installed body relation for one let frame. Admission
+can tie the resources' phase to the actual argument pair before dispatch.
+The body proof is Iris-valued over the physical pools containing that frame. -/
+def Installed (target source : Program) (world localResources : Assertion GF Phase)
+    (ext : ResultRel GF) (site : Site) (slot : Nat)
+    (admit : Position Phase → Source.Result → Source.Result → Prop) : Prop :=
+  ∀ fnS : Function, source site.name = some fnS →
+    ∃ fnT : Function, target site.name = some fnT ∧
+      ∀ p vt vs, p.slot = slot → site.callAt p vt vs → admit p vt vs →
+        ext slot vt vs ⊢ Sim (Activation.Step target) (Activation.Step source) world localResources
+          (BodyResult ext site slot localResources) (site.bodyAt p (fnT.apply vt) (fnS.apply vs))
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External

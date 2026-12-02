@@ -66,6 +66,14 @@ theorem call_inv {program : Program} {s s' : Sparse.State} {name : String} {arg 
     ∃ fn, program name = some fn ∧ e' = fn.apply arg ∧ s' = s :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.call_inv prim
 
+/-- Invert and lift selections under a running let RHS with a fixed residual shape. -/
+theorem running_let_step_iff {program : Program} {s s' : Sparse.State} {rhs out rest : Source.Expr}
+    {binder : Option String} {next : Thread} (running : rhs.toResult = none)
+    (shape : ∀ {s s' next}, Activation.Step program s rhs next s' → next = asThread out) :
+    Activation.Step program s (.letE binder rhs rest) next s' ↔
+      next = asThread (.letE binder out rest) ∧ Activation.Step program s rhs (asThread out) s' :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.running_let_step_iff running shape
+
 /-- A literal filled call dispatches the actual installed body, preserving state. -/
 theorem call_let_step_iff {program : Program} {s s' : Sparse.State} {name : String}
     {arg : Source.Result} {binder : Option String} {rest : Source.Expr} {next : Thread} :
