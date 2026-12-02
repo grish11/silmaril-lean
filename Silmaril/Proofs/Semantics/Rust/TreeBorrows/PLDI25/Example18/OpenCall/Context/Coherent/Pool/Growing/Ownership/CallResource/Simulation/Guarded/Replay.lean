@@ -41,6 +41,26 @@ theorem replay_then_step {sourceStep : Step} {i : Nat} {p q r : Example18.Pool}
   rw [← List.replicate_append_replicate (n := n) (m := 1)]
   exact append_steps reached (.cons step .refl)
 
+theorem replay_trans {sourceStep : Step} {i : Nat} {p q r : Example18.Pool}
+    (first : Replay sourceStep i p q) (second : Replay sourceStep i q r) :
+    Replay sourceStep i p r :=
+  let ⟨n, left⟩ := first
+  let ⟨m, right⟩ := second
+  ⟨n + m, List.replicate_append_replicate ▸ append_steps left right⟩
+
+theorem replay_last {sourceStep : Step} {i : Nat} {p q : Example18.Pool}
+    (replay : Replay sourceStep i p q) :
+    p = q ∨ ∃ before, Replay sourceStep i p before ∧ Concurrent.PoolStep sourceStep before i q := by
+  obtain ⟨n, run⟩ := replay
+  induction n generalizing p with
+  | zero => cases run; exact .inl rfl
+  | succ n ih =>
+    cases run with
+    | cons first rest =>
+      rcases ih rest with rfl | ⟨before, ⟨m, prefixRun⟩, last⟩
+      · exact .inr ⟨p, replay_refl, first⟩
+      · exact .inr ⟨before, ⟨m + 1, .cons first prefixRun⟩, last⟩
+
 theorem replay_frame {sourceStep : Step} {i : Nat} {p q : Example18.Pool}
     (replay : Replay sourceStep i p q) :
     q.threads.length = p.threads.length ∧

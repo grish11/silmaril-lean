@@ -1482,17 +1482,64 @@ The public Iris result slice includes integers, function
 pointers, public-tag pointers and places of equal size,
 and the directional source-poison case. The frozen public
 call-ID case still needs its persistent public-call resource.
-Closing effectful installed bodies needs the Iris
-`func_rel` transport through the runtime let frame. It must
-thread the argument-indexed world and linear fragments through
-each actual body step, return them with `ext_rel` at the
-actual result pools, and compose with the outer postcondition.
-The existing Prop body and lookup certificates do not provide
-that Iris-level resource transport. The current judgment
-indexes its steps by explicit programs. The authoritative
-installed-program interpretation and its agreement with
-`progs_are`, general evaluation contexts, the open greatest
-fixpoint, and closed behavior adequacy remain open.
+
+### Effectful installed-body bind
+
+The frozen bind proof composes the two evaluation contexts
+when opening the source interpretation. It handles body
+completion by opening the continuation at the actual replay
+endpoint. If the continuation takes only a target step and
+the source replay was nonempty, the last physical source
+step supplies the positive match. For the body step arm,
+target-only progress stays in the least part, and positive
+source progress permits recursion in the outer part of the
+simulation. The installed-table relation quantifies over
+every related argument pair after fixing the source-indexed
+target entry.
+
+Lean's `bind_post` proves the postcondition composition for
+the guarded no-fork simulation on the actual filled pools.
+Its linear consumer is quantified over every body endpoint
+and must give back the local resource bundle with the caller
+simulation there. It uses least induction for target-only
+body steps and Löb induction for matched steps. The
+`resume_replayed` lemma composes terminal or matched source
+prefixes as physical schedules at the same slot. For a
+target-only continuation after positive source replay it
+uses the last selection as the matched step, then resumes
+the continuation under the guard. Endpoint source safety
+follows by prefixing reachable runs.
+
+`Installed` fixes the target entry for each actual source
+lookup before quantifying over the paired argument values
+and admitted positions. Admission can tie the world and
+resource indices to the argument pair. The local body
+contract proves an Iris simulation of the applied bodies
+inside the caller's let, with `BodyResult` as its postcondition.
+The postcondition holds the related results in the actual
+RHS slots and returns the linear slot resources.
+`close_installed` derives source lookup from physical pool
+safety, matches dispatch, and uses `bind_post` to apply the
+original `Resume` at the result pools. Its continuation uses
+the same slot and caller postcondition.
+
+The `f` client derives this installed-body contract for paired
+protected stores followed by returning the actual argument.
+The physical store under the let uses the existing
+Reserved-to-Active restoration rule. The body carries the
+public argument through the updated world and writer resources,
+then matches the inner poison binding to expose the results.
+The caller subsequently binds the results at the original
+slot. Its postcondition retains the call and writer
+fragments and derives the live strong protector in both
+return pools.
+
+This slice takes a body proof in one physical let frame.
+A general derivation from an unfilled `func_rel` still needs
+arbitrary evaluation-context transport of the guarded
+judgment. The authoritative program interpretation and
+agreement with `progs_are`, the full `state_interp`,
+open greatest fixpoint, and behavior adequacy remain open.
 
 [Lean external-call lifting](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/CallResource/Simulation/Guarded/External/Thms.lean)
 
@@ -1615,3 +1662,8 @@ SHA-256 is
   `tree_borrows/logical_state.v:1253–1289,1480–1489`
   fix the open handoff, the source-indexed installed-body contract,
   the physical closing proof and the public result interpretation.
+
+- `simulation/slsls.v:486–605,718–726`, `simulation/gen_log_rel.v:28–38`
+  and `simulation/language.v:922–951,1019–1029` fix the bind
+  invariant, the target-only versus positive source case after terminal
+  replay, and the locally quantified installed-body contract.

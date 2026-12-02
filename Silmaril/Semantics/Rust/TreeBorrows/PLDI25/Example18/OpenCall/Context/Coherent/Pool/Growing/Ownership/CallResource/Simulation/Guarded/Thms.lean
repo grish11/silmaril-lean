@@ -37,6 +37,18 @@ theorem replay_then_step {sourceStep : Step} {i : Nat} {p q r : Example18.Pool}
     ∃ n : Nat, Concurrent.PoolSteps sourceStep p (List.replicate (n + 1) i) r :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.replay_then_step replay step
 
+/-- Compose two physical replays at the same slot. -/
+theorem replay_trans {sourceStep : Step} {i : Nat} {p q r : Example18.Pool}
+    (first : Replay sourceStep i p q) (second : Replay sourceStep i q r) :
+    Replay sourceStep i p r :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.replay_trans first second
+
+/-- A nonempty replay has a physical last selection at the same slot. -/
+theorem replay_last {sourceStep : Step} {i : Nat} {p q : Example18.Pool}
+    (replay : Replay sourceStep i p q) :
+    p = q ∨ ∃ before, Replay sourceStep i p before ∧ Concurrent.PoolStep sourceStep before i q :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.replay_last replay
+
 /-- A same-slot replay preserves the pool length and every foreign slot lookup. -/
 theorem replay_frame {sourceStep : Step} {i : Nat} {p q : Example18.Pool}
     (replay : Replay sourceStep i p q) :
