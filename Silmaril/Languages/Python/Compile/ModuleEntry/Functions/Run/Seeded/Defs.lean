@@ -866,12 +866,13 @@ def invokeArgumentIn (space : Namespace) (context : CallContext) (allowEscaped :
   | .boundMethod method, _ => invokeOrdinaryValue space context (.boundMethod method) values
   | _, _ => let (result, heap) := invokeDescriptor context.heap callee values; (.ok result, heap)
 
-def resolveAttribute (space : Namespace) (heap : Heap) (read : Attribute) : Except ModuleFailure Value := do
+def resolveAttribute (space : Namespace) (heap : Heap) (read : Attribute) :
+    Except ModuleFailure Value × Heap :=
   let globals name := (space.lookupGlobal name).bind ordinaryValue?
-  let value ← (read.read heap globals).mapError fun
-    | .defined error => .ofCall (callbackError space error)
-    | _ => .unsupported
-  return seededValue value
+  match read.prepareIn heap globals with
+  | .ok value reached => (.ok (seededValue value), reached)
+  | .error (.defined error) reached => (.error (.ofCall (callbackError space error)), reached)
+  | .error _ reached => (.error .unsupported, reached)
 
 def observeDictionaryNot (space : Namespace) (heap : Heap) (operand : DictionaryInput) :
     Except ModuleFailure Value × Heap :=
@@ -901,11 +902,12 @@ def observeAttributeArgument (space : Namespace) (context : CallContext) (allowE
     (read : Attribute) (arguments : List Core.Module.Functions.Operand) :
     Except ModuleFailure Value × List CallEvent × Heap :=
   match resolveAttribute space context.heap read with
-  | .error error => (.error error, [], context.heap)
-  | .ok callee =>
+  | (.error error, heap) => (.error error, [], heap)
+  | (.ok callee, heap) =>
     match Core.Module.SeededCall.Operand.evalList space #v[] (arguments.map lowerCallOperand) with
-    | .error error => (.error (.ofCall error), [], context.heap)
-    | .ok values => argumentObservation read.name (invokeArgumentIn space context allowEscaped callee values)
+    | .error error => (.error (.ofCall error), [], heap)
+    | .ok values =>
+      argumentObservation read.name (invokeArgumentIn space { context with heap } allowEscaped callee values)
 
 def observeSetDisplay (space : Namespace) (heap : Heap)
     (items : List (Core.Module.Dictionary.UpdateItem Core.Closure.GlobalTupleItem)) : Result × Heap :=
@@ -957,7 +959,9 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
   | .dictionaryGet test =>
     let event := observeDictionaryGet space context.heap test
     (event.observation.result.mapError .ofCall, [event], context.heap)
-  | .attribute read => (resolveAttribute space context.heap read, [], context.heap)
+  | .attribute read =>
+    let (value, heap) := resolveAttribute space context.heap read
+    (value, [], heap)
   | .attributeCall read arguments => observeAttributeArgument space context allowEscaped read arguments
   | .callAttribute name read arguments =>
     match space.lookupGlobal name with
@@ -1532,11 +1536,12 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .chainedCall destination factory inputs arguments =>
     observeChainedCallIn space context destination factory inputs arguments
   | .bindAttribute name read =>
-    (⟨(resolveAttribute space context.heap read).map (fun value => some (name, value)), [], none⟩, context.heap)
+    let (result, heap) := resolveAttribute space context.heap read
+    (⟨result.map (fun value => some (name, value)), [], none⟩, heap)
   | .attributeCall destination read arguments =>
     match resolveAttribute space context.heap read with
-    | .ok callee => observeRemainingCallIn space context destination read.name callee [] arguments
-    | .error error => (⟨.error error, [], none⟩, context.heap)
+    | (.ok callee, heap) => observeRemainingCallIn space { context with heap } destination read.name callee [] arguments
+    | (.error error, heap) => (⟨.error error, [], none⟩, heap)
 
 structure Observation where
   residual : Namespace

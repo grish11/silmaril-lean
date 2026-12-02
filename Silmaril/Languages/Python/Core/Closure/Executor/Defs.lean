@@ -53,6 +53,7 @@ inductive Operand (layout : Layout) where
   | readStockClass (receiver : NameRead layout)
   | instanceDictionary (receiver : NameRead layout)
   | readAttribute (receiver : NameRead layout) (field : String)
+  | readReceiverAttribute (receiver : Operand layout) (field : String)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
   | stockObjectNe (left right : NameRead layout)
   | preparedCall (callee : NameRead layout) (arguments : List (PreparedArgument layout))
@@ -762,6 +763,9 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .instanceDictionary receiver => readDictionaryWith ops globals frame receiver
   | .readAttribute receiver field => readHeap ops fun heap =>
     (receiver.evalIn globals heap frame).bind (fun value => readValueAttribute heap value field)
+  | .readReceiverAttribute receiver field => do
+    let value ← receiver.evalWith ops globals frame
+    readHeap ops (fun heap => readValueAttribute heap value field)
   | .dictionaryDisplay entries => fun heap =>
     let value := Value.dictionary ⟨(ops.project heap).next⟩
     .ok value (ops.allocate heap (.dictionaryData (Core.Module.Dictionary.build entries)))
@@ -1114,6 +1118,12 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | readAttribute (heap : Heap) (receiver : NameRead layout) (field : String) :
       EvaluatesIn globals frame heap (.readAttribute receiver field)
         (withHeap heap ((receiver.evalIn globals heap frame).bind fun value => readValueAttribute heap value field))
+  | readReceiverAttribute (heap : Heap) (receiver : Operand layout) (field : String) :
+      EvaluatesIn globals frame heap (.readReceiverAttribute receiver field)
+        ((do
+          let value ← receiver.evalWith Preparation.ordinary globals frame
+          readHeap Preparation.ordinary (fun reached => readValueAttribute reached value field) :
+            EStateM Failure Heap Value) heap)
   | dictionaryDisplay (heap : Heap) (entries : List Core.Module.Dictionary.Entry) :
       EvaluatesIn globals frame heap (.dictionaryDisplay entries)
         (.ok (.dictionary (heap.materializeDictionary entries).1) (heap.materializeDictionary entries).2)

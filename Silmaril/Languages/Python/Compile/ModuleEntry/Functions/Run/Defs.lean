@@ -20,21 +20,33 @@ open Core.Closure.Executor (Body CodeTable Event)
 open Core.Module.Functions (Invocation Session TopFunction)
 
 structure Attribute where
-  receiver : String
+  receiver : DictionaryInput
   field : String
 
 def Attribute.lower {layout : Layout} (read : Attribute) : Core.Closure.Executor.Operand layout :=
-  .readAttribute (.global read.receiver) read.field
+  match read.receiver with
+  | .global name => .readAttribute (.global name) read.field
+  | .display entries => .readReceiverAttribute (.dictionaryDisplay entries) read.field
 
-def Attribute.read (heap : Heap) (globals : Core.Closure.Executor.GlobalLookup) (read : Attribute) :
-    Except Core.Closure.Failure Value := do
-  let some receiver := globals read.receiver | throw (.defined (.nameError read.receiver))
-  Core.Closure.Executor.readValueAttribute heap receiver read.field
+def Attribute.prepareIn (heap : Heap) (globals : Core.Closure.Executor.GlobalLookup) (read : Attribute) :
+    EStateM.Result Core.Closure.Failure Heap Value :=
+  read.lower.prepareIn globals heap (layout := ⟨0, 0, 0⟩) ⟨Fin.elim0, Fin.elim0, Fin.elim0⟩
 
-def Attribute.name (read : Attribute) : String := read.receiver ++ "." ++ read.field
+def readGlobalAttribute (heap : Heap) (globals : Core.Closure.Executor.GlobalLookup) (receiver field : String) :
+    Except Core.Closure.Failure Value :=
+  Core.Closure.Executor.preparationResult (Attribute.prepareIn heap globals ⟨.global receiver, field⟩)
+
+def Attribute.name (read : Attribute) : String :=
+  let receiver := match read.receiver with
+    | .global name => name
+    | .display _ => "dict"
+  receiver ++ "." ++ read.field
 
 def lowerAttribute {scope : Scope} (read : AttributeRead scope) : Attribute :=
-  ⟨read.receiver, read.field⟩
+  let receiver := match read.receiver with
+    | .global name _ => DictionaryInput.global name
+    | .display _ entries _ => DictionaryInput.display entries
+  ⟨receiver, read.field⟩
 
 inductive Argument where
   | scalar (operand : Core.Module.Functions.Operand)
@@ -501,8 +513,8 @@ usable only in the inactive protected module suite. -/
 def directExhaustion (heap : Heap) (globals : Core.Closure.Executor.GlobalLookup)
     (plan : CallAssertionPlan) : Bool :=
   match plan.call with
-  | .attributeCall read [] =>
-    match read.read heap globals with
+  | .attributeCall ⟨.global receiver, field⟩ [] =>
+    match readGlobalAttribute heap globals receiver field with
     | .ok (.boundIteratorNext identity) =>
       Core.Closure.Iterator.remaining? heap identity == some []
     | _ => false
@@ -517,9 +529,8 @@ def recordFreshStop (fresh : Bool) (heap : Heap) : RuntimeError → RuntimeError
 
 def readContextIdentity {scope : Scope} (heap : Heap) (globals : Core.Closure.Executor.GlobalLookup)
     (test : ExceptionalTry.ContextTest scope) : Except Core.Closure.Failure Bool := do
-  let read : Attribute := ⟨test.receiver, Core.Closure.Exception.contextAttribute⟩
   let actual ← Core.Module.Identity.project (fun v => v.scalar?.bind Core.Module.Value.singleton?)
-    .unsupportedExceptionContext (read.read heap globals)
+    .unsupportedExceptionContext (readGlobalAttribute heap globals test.receiver Core.Closure.Exception.contextAttribute)
   Core.Module.Identity.scan actual [(test.operator, fun _ => .ok .none_)]
 
 inductive TryPhase (scope : Scope) where
@@ -860,9 +871,9 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     | .chainedCall destination factory inputs arguments =>
       ([], .calling (prepareChainedCall session destination factory inputs arguments) rest)
     | .bindAttribute name read =>
-      ([], match read.read session.heap session.globals with
-      | .ok value => .ready (session.bindGlobal name value) rest
-      | .error failure => .finished session (operandFailure failure))
+      ([], match read.prepareIn session.heap session.globals with
+      | .ok value heap => .ready ({ session with heap }.bindGlobal name value) rest
+      | .error failure heap => .finished { session with heap } (operandFailure failure))
     | .attributeCall destination read arguments =>
       let invocation := prepareNestedCallWith session destination arguments fun callee body =>
         .store callee read.lower body

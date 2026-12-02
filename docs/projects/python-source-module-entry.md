@@ -529,6 +529,24 @@ The full unchanged `dict-items.py` completes with stock `set` and the
 pinned helpers in either supplemental placement. Run the differential with
 `python3.13 -I scripts/check-python-dictionary-items.py --upstream /path/to/pinned/rigorous`.
 
+A checked dictionary display can be the receiver of a stock dictionary
+view method. The operand evaluator allocates the receiver once before resolving
+the attribute. A saved method or returned view retains that dictionary's
+address. A call prepares the receiver and bound method before its arguments,
+and the reached heap carries the receiver and completed argument effects
+if a later lookup or arity check fails. An enclosing call resolves its own
+callee before evaluating a literal-receiver argument. Ordinary and Finite
+project both successful receiver reads and failures through the reached heap.
+
+The unchanged first three lines of `dict-set-keys.py` and
+`dict-values-set.py` now produce the exact ordered keys and items views.
+Line 5 of each pin still requires subtraction of the views. Intersection,
+union and symmetric difference occur later in both pins. The receiver
+profile checks the existing exact dictionary display entries. Computed
+dictionary entries and general receiver call expressions are outside it.
+Run the prefix and error differential with
+`python3.13 -I scripts/check-python-dictionary-view-receivers.py --upstream /path/to/pinned/rigorous`.
+
 The function-aware checker can omit an `if` whose closed guard selects an
 empty arm or an arm of `pass` statements. The otherwise unsupported arm
 must contain only passes or syntactically checked raises. Its exception
