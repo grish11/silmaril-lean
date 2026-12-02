@@ -1,19 +1,19 @@
 # Milawa Level 8 mixed checker
 
 The typed checker combines the [Level 8 envelope][wrapper-staging], the
-[thirteen-method trace compiler][consolidation], and the
-[nonquoted obvious CCStep witnesses][obvious]. The source pin is ACL2 8.7
-at `bc6f4f49e81a0711214a8d91f0d06e0e084d2204`. The source auxiliary
-checker applies the current step guard, then checks every child using
-Level 8. [Pinned Level 8 dispatcher and recursion][source]
+[nineteen-method trace and CCStep compiler][consolidation], and
+[the cumulative Level 7 checker][level7]. The source pin is ACL2 8.7 at
+`bc6f4f49e81a0711214a8d91f0d06e0e084d2204`. The source auxiliary checker
+applies the current step guard, then checks every child using Level 8.
+[Pinned Level 8 dispatcher and recursion][source]
 
 ## Checking and witnesses
 
 `Mixed.sourceStep` selects a step by method and typed extras. The two
 local guard equalities identify the checks with the existing
 `RuleAppeal.sourceGuard` on the same ordered claims. The other methods
-use the concrete Level 7 step, including its Level 6 dispatch and
-Level 1 fallback. Children always go through `Mixed.checkTree`, so a
+use the landed concrete Level 7 step, with its cumulative Levels 1–6
+dispatch. Children always go through `Mixed.checkTree`, so a
 Level 7 split can consume a Level 8 result, and a local Level 8 node can
 consume an inherited result. The envelope checks the exact outer and
 core claim, the definition list, the fixed axiom and theorem
@@ -37,8 +37,8 @@ theorem tables. [Trace and CCStep contracts](milawa-level8.md)
 `Mixed.check_witness` proves the exact claim has a checked Level 1
 appeal for every success of the wrapped checker. It uses structural
 induction over the active Level 8 tree and its ordered child lists.
-The inherited case discharges the concrete Level 1 step contract
-directly with `Level1.Derives.step`. `Mixed.check_sound` proves model
+The inherited case calls `Level7.step_derives` with the projected
+envelope context and the ordered child derivations. `Mixed.check_sound` proves model
 validity under the Level 1 compatibility and context-satisfaction
 hypotheses.
 
@@ -57,23 +57,30 @@ restriction on acceptance and a remaining completeness obligation.
 The Boolean mixed checker does not run the final Level 1 appeal
 check to accept the input. [EqTrace recipe contracts](milawa-level8-eqtrace.md)
 
-The compiler pin covers 13 of 19 trace methods. This topic excludes
-`UREWRITE-RULE`, `CREWRITE-RULE`, and the four
-`{UREWRITE,CREWRITE}-IF-{SPECIALCASE-SAME,GENERALCASE}` tags.
-The newer consolidation has [recursive rule wiring][rule-wiring]
-outside this pin. Adding those cases here requires the corresponding
-live World or theorem-table facts in the local witness proof.
-The inherited path covers Level 7, Level 6, and Level 1. Full Level 2–5
-dispatch and correspondence to raw ACL2 appeal and context objects
-remain open. [Pinned trace environment dispatcher][trace-dispatch]
+All 19 trace tags have typed guards and witness productions. For
+`UREWRITE-RULE` and `CREWRITE-RULE`, the guard checks the actual rule
+formula in the live theorem table, rule and substitution arities, and
+the ordered instantiated hypotheses when present. The four rewrite-driven
+IF cases check the precise test and arm terms, modes and hypboxes. The
+envelope's ordinary theorem gates supply the static conversion and IF
+schemas. [Pinned trace environment dispatcher][trace-dispatch]
+
+Acceptance is stated for typed appeals. Raw ACL2 symbol identities,
+quote and term representations, table and tuple shapes, and dotted
+list tails need a correspondence theorem. GROUND and inherited base
+evaluation use the Level 1 object domain and its guarded primitive
+arithmetic. The result certifies accepted typed claims in the supplied
+context. [Raw codec obligations](milawa-level8.md#raw-codec-obligations) ·
+[Primitive domain](milawa-level1.md#source-pin-and-rule-coverage)
 
 ## Verification
 
 `Mixed.Tests` exercises both local methods on both sides of inherited
-steps, including a Level 7 split. It also checks exact forced and
-residual order, malformed tags and envelope fields, envelope definition
-selection for GROUND, ASSUMPTIONS, a contradiction head, and nonquoted
-obvious closure.
+steps, including a chain through all inherited levels. It exercises
+both rule tags and all four rewrite-driven IF tags through both local
+builders, exact forced and residual order, malformed tags and envelope
+fields, envelope definition selection for GROUND, ASSUMPTIONS, a
+contradiction head, and nonquoted obvious closure.
 
 ```sh
 lake build --wfail +Silmaril.Logic.Milawa.Level8.Mixed.Tests
@@ -82,8 +89,7 @@ lake env lean --trust=0 -DautoImplicit=false -DwarningAsError=true \
 ```
 
 [wrapper-staging]: https://github.com/hiloopai/silmaril-lean/commit/e623eae74047a1450dcb96c42690930a3becaa3a
-[consolidation]: https://github.com/hiloopai/silmaril-lean/commit/f82918f7260eb4377ef784c1c954f4faed1a06ce
-[obvious]: https://github.com/hiloopai/silmaril-lean/commit/28cd8da26298be074f8aad3abab7924fc3111db1
-[rule-wiring]: https://github.com/hiloopai/silmaril-lean/commit/aeef237aa4
+[consolidation]: https://github.com/hiloopai/silmaril-lean/commit/0292ee72b6d9db836d85538409e661ed4a6aee94
+[level7]: https://github.com/hiloopai/silmaril-lean/commit/8b18f0d09b1921c57d45b1dddfd22797a87630cc
 [source]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/levels/level8.lisp#L42-L131
 [trace-dispatch]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/rewrite/traces/trace-okp.lisp#L43-L81

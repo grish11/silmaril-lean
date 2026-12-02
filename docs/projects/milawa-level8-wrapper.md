@@ -55,11 +55,11 @@ new local branch interfaces. [Obligation registration][dispatch] · [Axiom][delt
 The one-node theorem `step_derives` takes an ordered child-claim
 vector and its same-context derivations. It calls the concrete
 `Level7.step_derives` for inherited methods, using the context
-projection and the supplied Level 6 predecessor contract. The
-two new branches require the corresponding `LocalGuard.Sound`
-proofs. The cumulative mixed Level 8 auxiliary traversal and
-connections to the two concrete rewrite builders remain open.
-[Level 7 proof interface][l7-pr] · [Level 8 local witness guide][l8-guide]
+projection. The two new branches of this generic theorem require the
+corresponding `LocalGuard.Sound` proofs. The concrete mixed checker
+supplies the actual local guards and proves its witness through the
+two Level 1 compilers and the inherited step theorem.
+[Level 7 proof interface][l7-pr] · [Mixed checker](milawa-level8-mixed-checker.md)
 
 ## Typed and raw boundary
 
@@ -73,9 +73,8 @@ even a non-NIL atomic tail can pass the wrapper's definition or
 map tests. The typed lists store the consumed cons spine and
 cannot retain the original atom. Outer ordinary children must
 be NIL, and `LOGIC.APPEALP` requires proper core appeal tuples
-and proper core child lists. The generic core hook leaves
-recognition and recursion for mixed Level 8 cores to their
-implementation. [Source list semantics][deflist] · [Subset and map helpers][utilities] · [Source appeal shape][appeal]
+and proper core child lists. `Mixed.Core` stores the proper child
+spine and checks each child with active Level 8 dispatch. [Source list semantics][deflist] · [Subset and map helpers][utilities] · [Source appeal shape][appeal]
 
 ## Verification
 
@@ -125,4 +124,3 @@ are relative to `books/projects/milawa/ACL2` at the pinned commit.
 [deflist]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/utilities/deflist.lisp#L120
 [utilities]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/utilities/utilities.lisp
 [l7-pr]: https://github.com/hiloopai/silmaril-lean/pull/7020
-[l8-guide]: https://github.com/hiloopai/silmaril-lean/blob/886b87ff4b300493dac6d5673d23facf9e745bae/docs/projects/milawa-level8.md

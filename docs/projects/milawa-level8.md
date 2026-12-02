@@ -112,7 +112,9 @@ The typed EqTrace compiler supplies `RW.EQTRACE-BLDR` relations and
 hypbox. GROUND supplies definition-backed evaluation in the same live
 context as the surrounding trace. The rewrite-driven IF builders reuse
 the checked Level 2 propositional reshaping recipes. The cumulative
-dispatcher needs an ordered Level 7 predecessor child reduction.
+dispatcher delegates inherited nodes to the concrete Level 7 step and
+checks their children at active Level 8.
+[Mixed recursion](milawa-level8-mixed-checker.md)
 [EqTrace contracts](milawa-level8-eqtrace.md) ·
 [GROUND contracts](milawa-level8-ground.md) · [Level 8 dispatcher][dispatcher]
 
@@ -242,7 +244,7 @@ take its default success arm. [Wrapper][wrapper] ·
 [Dispatcher][dispatcher] · [Trace proof contract][trace-builder] ·
 [CCStep proof contract][ccstep-contract] · [Trace environment][traceenv]
 
-## Remaining cases and implementation partitions
+## Typed coverage and boundaries
 
 All 19 pinned `RW.TRACE-STEP-OKP` tags in the coverage table have
 recursive typed guards and same-context Level 1 witness proofs.
@@ -258,11 +260,11 @@ the selected context facts and compatible rewrite tails.
 [EqTrace contracts](milawa-level8-eqtrace.md) ·
 [Nonquoted head contract](milawa-level8-obvious-ccstep.md)
 
-The remaining work is the concrete mixed Level 8 appeal recursion,
-ordered Level 7 fallback, outer `LEVEL8.PROOFP` wrapper and its expanded
-global obligations, and the raw source correspondence below.
-The local rule and CCStep adapters supply the checked child and exact
-result contracts. [Source dispatcher][dispatcher] · [Wrapper][wrapper]
+The cumulative typed checker uses the exact outer `LEVEL8.PROOFP`
+envelope and the landed Levels 1–7 dispatcher. Its local guards use
+the ordered premise contracts above. `Mixed.check_witness` supplies a
+checked Level 1 appeal in the input context, including for mixed trees.
+[Source dispatcher][dispatcher] · [Wrapper and witness](milawa-level8-mixed-checker.md)
 
 ## Raw codec obligations
 
@@ -296,19 +298,23 @@ operations on the covered cases. The outstanding encodings are:
   of forced goals. [CCStep layout][ccstep-layout] · [EqTrace layout][eqtrace-layout] ·
   [Forced collection][forced-recursion]
 
-Source-positive completeness for Level 8 requires both the typed work
-and the raw bridge, including the actual adapter and expanded global
-obligation check. Historical replay is outside this development.
+Source-positive completeness for raw ACL2 inputs requires a decoder and
+correspondence with the source recognizers, expanded obligations, and
+inherited typed coverage. The theorems here establish same-context
+derivability and validity for the accepted typed appeals.
 
 ## Verification
 
-Run the warnings-strict combined build on these fifteen fixture modules.
+Run the warnings-strict combined build on the Level 8 and inherited fixtures.
 
 ```sh
 lake --no-ansi --fail-fast build --wfail \
   +Silmaril.Logic.Milawa.Level1.Tests \
   +Silmaril.Logic.Milawa.Level2.Tests \
   +Silmaril.Logic.Milawa.World.Tests \
+  +Silmaril.Logic.Milawa.ClauseRules.Level7.MixedTests \
+  +Silmaril.Logic.Milawa.Level8.Wrapper.Tests \
+  +Silmaril.Logic.Milawa.Level8.Mixed.Tests \
   +Silmaril.Logic.Milawa.Level8.Tests \
   +Silmaril.Logic.Milawa.Level8.Congruence.Tests \
   +Silmaril.Logic.Milawa.Level8.EqTrace.Tests \
