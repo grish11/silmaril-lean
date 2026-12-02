@@ -64,8 +64,9 @@ variable {Fam : Nat → Type u} [PageFamily Fam] {h c : Nat}
 
 /-- `PageSeq Fam h c` is a `PageColl` with page type `Fam h` and page size `2^h`.
 
-`size` returns the count `c` (O(1)); `get?` indexes directly via `Fin`-bounded
-`pages` (O(1)); `toList` is `List.ofFn` (specification-only).
+`size` returns the count `c` (O(1)); `get?` adds a bounds check and delegates
+to `s.pages ⟨i, _⟩` — complexity depends on the backing `PageFamily`; `toList`
+is `List.ofFn` (specification-only).
 
 Laws use term-mode proofs: `size_eq s := List.length_ofFn.symm` and
 `get?_eq s i := List.getElem?_ofFn.symm`.  Both lemmas have all-implicit args
@@ -123,13 +124,17 @@ instance instPageFamilyKBytesPage : PageFamily (fun k => KBytesPage (2^k)) where
 
 /-- Construct a count-indexed `PageSeq` from a `FramedKBytes (2^h)`.
 
-The count is `KTokens.size f.pages`; each page is taken from the framing's
-`KTokens` list view.  Does not re-frame, re-pad, or slice. -/
+The count is `KTokens.size f.pages`; each page is fetched via
+`KTokens.get?` (O(log n) tree access) — no list materialisation at
+construction time.  Does not re-frame, re-pad, or slice. -/
 def PageSeq.ofFramed (h : Nat) (f : FramedKBytes (2^h)) :
     PageSeq (fun k => KBytesPage (2^k)) h (KTokens.size f.pages) where
   pages := fun i =>
-    (KTokens.toList f.pages)[i.val]'
-      (Nat.lt_of_lt_of_eq i.isLt (KTokens.size_eq f.pages))
+    have hlt : i.val < (KTokens.toList f.pages).length :=
+      KTokens.size_eq f.pages ▸ i.isLt
+    have hget : KTokens.get? f.pages i.val = some ((KTokens.toList f.pages)[i.val]'hlt) := by
+      rw [KTokens.get?_eq f.pages i.val]; exact List.getElem?_eq_getElem hlt
+    (KTokens.get? f.pages i.val).get (hget ▸ rfl)
 
 /-- The page count of `PageSeq.ofFramed h f` equals `KTokens.size f.pages`. -/
 theorem PageSeq.ofFramed_size (h : Nat) (f : FramedKBytes (2^h)) :
@@ -141,12 +146,16 @@ theorem PageSeq.ofFramed_toBytes (h : Nat) (f : FramedKBytes (2^h)) :
     (PageSeq.ofFramed h f).toBytes =
         List.flatten ((KTokens.toList f.pages).map PageLike.toList) := by
   rw [toBytes_eq_coll_flatten, coll_toList_eq]
-  simp only [PageSeq.ofFramed]
   congr 1
   apply List.ext_getElem
   · simp [List.length_ofFn, List.length_map, KTokens.size_eq]
   · intro i hi1 hi2
-    simp [List.getElem_ofFn, List.getElem_map]
+    have h_i : i < KTokens.size f.pages := by
+      have := List.length_ofFn (f := (PageSeq.ofFramed h f).pages); omega
+    have hlt : i < (KTokens.toList f.pages).length := KTokens.size_eq f.pages ▸ h_i
+    have hget : KTokens.get? f.pages i = some ((KTokens.toList f.pages)[i]'hlt) := by
+      rw [KTokens.get?_eq f.pages i]; exact List.getElem?_eq_getElem hlt
+    simp [List.getElem_ofFn, List.getElem_map, PageSeq.ofFramed, hget]
 
 /-- **Framing length via PageSeq**: the byte count of `PageSeq.ofFramed h f`
 equals `KTokens.size f.pages * 2^h`. -/
