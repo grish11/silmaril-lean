@@ -1165,11 +1165,7 @@ item with an active protector would block the write.
 `reserved_reducible_iff` isolates that blocker for a literal
 one-byte integer store. `source_clear_of_safe` proves its
 absence by inverting reducibility at the actual reachable
-source slot. `activate_from_source_safe` transfers that fact
-along equality of the selected block and live call set and
-constructs the physical store on each side from the derived
-control. The old heap bytes and new integers may differ
-between the states.
+source slot.
 
 `frame_writes` restores each interpreted call entry after a
 physical write and preserves the full authority and any Iris
@@ -1181,13 +1177,61 @@ and the public-alias status is derived. The supported mixed
 view separation premises still apply.
 
 Weak ensuring access with the no-children condition and the
-deallocable interpretation are open. The current safety
-transport uses selected-block equality where the frozen
-proof uses directional tree agreement. Full `state_interp`
+deallocable interpretation are open. Full `state_interp`
 still requires the remaining borrow invariants, state
 relation, program resources, and call creation and exit
 updates. The guarded `ext_rel` continuation and its connection
 to the simulation fixpoints and adequacy also remain open.
+
+### Directional protected activation
+
+In the frozen protected activation proof, source pool safety
+supplies the source memory access. The forward
+`trees_equal_allows_more_access` law and borrow well-formedness
+supply the target access. `trees_equal_preserved_by_access`
+restores the relation. Frozen `state_rel` uses equality of
+the live call sets when interpreting both trees. Tree
+agreement preserves tag membership, relatedness, exact
+protector metadata, and initialization, while permitting
+directional differences in permissions.
+
+Lean's `clear_directional` uses `BlocksEqual` to align the
+selected numeric lookup by path and match each foreign item.
+Initialization is equal in every constructor of `PermEqUpTo`.
+`SelectedGuardsAgree` identifies the active flags of the
+protectors in the selected block, permitting additional live
+calls elsewhere. Inverting the actual source access rules out
+each target blocker. `match_activation` constructs the target
+store using this fact and the target Reserved control.
+`activate_from_source_safe` obtains the actual source step at
+the reachable slot and uses that matcher under the full call
+fragment and mixed views.
+
+`blocks_after_activation` derives pointwise permission equality
+at the written byte. Both local effects become Active. A
+successful foreign write disables the old permission, except
+that an unguarded interior-mutable permission stays interior
+mutable. `ForeignInteriorAgree` requires the two unguarded
+foreign items to agree on this one classification beforehand.
+Offsets outside the write are unchanged even when their
+permissions differ. The shared allocation domain and ordered
+paths and protector metadata of `BlocksEqual` remain
+necessary in this proof. General restoration for a mismatch
+in the surviving interior-mutable class would need the
+disabled-ancestor and other borrow well-formedness arguments
+of the frozen law.
+
+`state_after_activation` also restores the existing Lean
+`StateRel` when starting from that interface. It uses its
+original equal-call-set clause to derive the guard agreement,
+and the existing projected call-payload membership to place
+the written byte in the Active private case. The weaker
+`BlocksEqual` Iris interface accepts unequal call sets. Its
+physical client starts with a lazy unguarded cousin represented
+as Frozen in the source and Active in the target, and an extra
+live call in the target. The source writes `19` and the derived
+target step writes `17`.
+[Checked directional client](../../Silmaril/Proofs/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/CallResource/Client.lean)
 
 ## Frozen anchors
 
@@ -1267,3 +1311,9 @@ SHA-256 is
   `tree_borrows/step_laws/steps_unique.v:245–273,319–328,583–599`
   fix the call-map payload, exclusive fragment, strong/weak interpretation,
   and source-safety and target-access premises for protected activation.
+- `tree_borrows/logical_state.v:153–172`,
+  `tree_borrows/trees_equal/trees_equal_base.v:65–154`,
+  `tree_borrows/trees_equal/trees_equal_more_access.v:628–651`,
+  `tree_borrows/trees_equal/trees_equal_preserved_by_access.v:729–750`
+  and `tree_borrows/bor_semantics.v:387–404` fix the forward relation,
+  the well-formedness premises of the two access laws, and the active guard.

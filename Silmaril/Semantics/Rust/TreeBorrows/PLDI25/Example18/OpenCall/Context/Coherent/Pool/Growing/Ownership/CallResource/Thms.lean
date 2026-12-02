@@ -5,11 +5,13 @@ public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Al
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Physical
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Resource
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Activate
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Directional
 
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource
 
 open OpenCall (Program seq)
+open ProtectorEnd (BlocksEqual)
 open TagView (Live)
 open TagView.Mixed (ReservedControl PrivateSeparated Views PublicAliasesDisabled byteAt writeByte activateKind)
 open Iris Iris.Algebra Iris.Std.PartialMap
@@ -88,6 +90,63 @@ theorem interp_after_write {table : Table}
     (held : Interprets table s) : Interprets table s' :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.interp_after_write actual held
 
+/-- Transport the absence of the physical foreign blocker along forward block agreement. -/
+theorem clear_directional {s t : Sparse.State} {loc : Location} {tag : Sparse.NumericTag}
+    {sourceOld targetOld : Sparse.Scalar}
+    (related : BlocksEqual s.calls s.blocks t.blocks)
+    (guards : SelectedGuardsAgree t s loc.1)
+    (sourceControl : ReservedControl s loc tag sourceOld)
+    (targetControl : ReservedControl t loc tag targetOld)
+    (clear : ForeignClear s loc tag) : ForeignClear t loc tag :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.clear_directional related guards sourceControl targetControl clear
+
+/-- Restore the forward block relation after the two actual writes. -/
+theorem blocks_after_activation {sourceProgram targetProgram : Program} {s t s' t' : Sparse.State}
+    {loc : Location} {tag : Sparse.NumericTag} {sourceValue targetValue : Int}
+    {sourceTail targetTail : Source.Expr} {sourceOut targetOut : Thread}
+    (related : BlocksEqual s.calls s.blocks t.blocks)
+    (guards : SelectedGuardsAgree t s loc.1) (interior : ForeignInteriorAgree t s loc tag)
+    (sourceStep : Activation.Step sourceProgram s
+      (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer sourceValue])) sourceTail) sourceOut s')
+    (targetStep : Activation.Step targetProgram t
+      (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer targetValue])) targetTail) targetOut t') :
+    BlocksEqual s'.calls s'.blocks t'.blocks :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.blocks_after_activation related guards interior sourceStep targetStep
+
+/-- Derive the actual target write and restore forward block agreement from a source write. -/
+theorem match_activation {sourceProgram targetProgram : Program} {s t s' : Sparse.State}
+    {loc : Location} {tag : Sparse.NumericTag} {sourceValue targetValue : Int}
+    {sourceTail targetTail : Source.Expr} {sourceOut : Thread}
+    {c : CallId} {sourceOld targetOld : Sparse.Scalar}
+    (related : BlocksEqual s.calls s.blocks t.blocks)
+    (guards : SelectedGuardsAgree t s loc.1) (interior : ForeignInteriorAgree t s loc tag)
+    (targetProtected : ProtectedAt t c tag loc)
+    (sourceControl : ReservedControl s loc tag sourceOld) (targetControl : ReservedControl t loc tag targetOld)
+    (sourceStep : Activation.Step sourceProgram s
+      (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer sourceValue])) sourceTail) sourceOut s') :
+    ∃ next, Activation.Step targetProgram t
+      (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer targetValue])) targetTail)
+      (.inl (seq (.val [.poison]) targetTail)) next ∧
+      BlocksEqual s'.calls s'.blocks next.blocks :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.match_activation related guards interior targetProtected sourceControl targetControl sourceStep
+
+/-- With the existing equal-call-set `StateRel`, restore its heap and
+private-ownership clauses as well as forward block agreement. -/
+theorem state_after_activation {sourceProgram targetProgram : Program} {s t s' t' : Sparse.State}
+    {loc : Location} {tag : Sparse.NumericTag} {sourceValue targetValue : Int}
+    {sourceTail targetTail : Source.Expr} {sourceOut targetOut : Thread}
+    {scalar : Sparse.Scalar → Sparse.Scalar → Prop} {view : HeapletView} {owners : CallMap}
+    {c : CallId} {payload : List (Tag × Location)}
+    (related : StateRel scalar view owners t s)
+    (entry : owners c = some payload) (owned : (s.blocks.layout.path loc.1 tag, loc) ∈ payload)
+    (interior : ForeignInteriorAgree t s loc tag)
+    (sourceStep : Activation.Step sourceProgram s
+      (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer sourceValue])) sourceTail) sourceOut s')
+    (targetStep : Activation.Step targetProgram t
+      (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer targetValue])) targetTail) targetOut t') :
+    StateRel scalar (activatedView view (s.blocks.layout.path loc.1 tag) loc) owners t' s' :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.state_after_activation related entry owned interior sourceStep targetStep
+
 end Physical
 
 section Resource
@@ -142,22 +201,28 @@ variable {targetProgram sourceProgram : Program} {targetTail sourceTail : Source
 
 local bi (IProp GF)
 
-/-- Derive both writes and carry the call resource through the mixed activation update. -/
+/-- Match the actual source write and carry the call resource through mixed activation. -/
 theorem activate_available (ensures : Ensures payload tag loc)
-    (targetClear : ForeignClear t loc tag) (sourceClear : ForeignClear s loc tag)
+    {s' : Sparse.State}
+    (related : BlocksEqual s.calls s.blocks t.blocks)
+    (guards : SelectedGuardsAgree t s loc.1) (interior : ForeignInteriorAgree t s loc tag)
+    (sourceStep : Activation.Step sourceProgram s
+      (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer sourceValue])) sourceTail)
+      (.inl (seq (.val [.poison]) sourceTail)) s')
     (separateT : PrivateSeparated tags mt tag loc.1) (separateS : PrivateSeparated tags ms tag loc.1)
     (frame : IProp GF) :
     ⊢ World callName table t s ∗ Fragment callName c payload ∗
         Views tagName targetName sourceName tags mt ms t s ∗ TagView.Fragment tagName tag .reserved ∗
         ghost_map_elem targetName (.own 1) (tag, loc.1) (byteAt loc.2 targetOld) ∗
         ghost_map_elem sourceName (.own 1) (tag, loc.1) (byteAt loc.2 sourceOld) ∗ frame ==∗
-      ∃ t' s',
+      ∃ t',
         ⌜Activation.Step targetProgram t
           (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer targetValue])) targetTail)
           (.inl (seq (.val [.poison]) targetTail)) t' ∧
           Activation.Step sourceProgram s
           (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer sourceValue])) sourceTail)
           (.inl (seq (.val [.poison]) sourceTail)) s' ∧
+          BlocksEqual s'.calls s'.blocks t'.blocks ∧
           PublicAliasesDisabled tags mt loc t' ∧ PublicAliasesDisabled tags ms loc s'⌝ ∗
         World callName table t' s' ∗ Fragment callName c payload ∗
         Views tagName targetName sourceName (activateKind tags tag)
@@ -165,7 +230,7 @@ theorem activate_available (ensures : Ensures payload tag loc)
         TagView.Fragment tagName tag .active ∗
         ghost_map_elem targetName (.own 1) (tag, loc.1) (byteAt loc.2 (.integer targetValue)) ∗
         ghost_map_elem sourceName (.own 1) (tag, loc.1) (byteAt loc.2 (.integer sourceValue)) ∗ frame :=
-  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.activate_available ensures targetClear sourceClear separateT separateS frame
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.activate_available ensures related guards interior sourceStep separateT separateS frame
 
 /-- Derive both activation steps from reachable source safety with agreement of the selected block and call set. -/
 theorem activate_from_source_safe {initial current : Example18.Pool} {schedule : List Nat} {i : Nat}
@@ -174,7 +239,8 @@ theorem activate_from_source_safe {initial current : Example18.Pool} {schedule :
     (found : current.threads[i]? =
       some (.inl (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer sourceValue])) sourceTail)))
     (ensures : Ensures payload tag loc)
-    (sameBlock : t.blocks loc.1 = current.state.blocks loc.1) (sameCalls : t.calls = current.state.calls)
+    (related : BlocksEqual current.state.calls current.state.blocks t.blocks)
+    (guards : SelectedGuardsAgree t current.state loc.1) (interior : ForeignInteriorAgree t current.state loc tag)
     (separateT : PrivateSeparated tags mt tag loc.1) (separateS : PrivateSeparated tags ms tag loc.1)
     (frame : IProp GF) :
     ⊢ World callName table t current.state ∗ Fragment callName c payload ∗
@@ -188,6 +254,7 @@ theorem activate_from_source_safe {initial current : Example18.Pool} {schedule :
           Activation.Step sourceProgram current.state
           (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer sourceValue])) sourceTail)
           (.inl (seq (.val [.poison]) sourceTail)) s' ∧
+          BlocksEqual s'.calls s'.blocks t'.blocks ∧
           PublicAliasesDisabled tags mt loc t' ∧ PublicAliasesDisabled tags ms loc s'⌝ ∗
         World callName table t' s' ∗ Fragment callName c payload ∗
         Views tagName targetName sourceName (activateKind tags tag)
@@ -195,7 +262,7 @@ theorem activate_from_source_safe {initial current : Example18.Pool} {schedule :
         TagView.Fragment tagName tag .active ∗
         ghost_map_elem targetName (.own 1) (tag, loc.1) (byteAt loc.2 (.integer targetValue)) ∗
         ghost_map_elem sourceName (.own 1) (tag, loc.1) (byteAt loc.2 (.integer sourceValue)) ∗ frame :=
-  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.activate_from_source_safe safe reached found ensures sameBlock sameCalls separateT separateS frame
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.activate_from_source_safe safe reached found ensures related guards interior separateT separateS frame
 
 end Activate
 
