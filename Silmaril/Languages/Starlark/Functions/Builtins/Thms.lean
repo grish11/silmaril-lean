@@ -13,6 +13,7 @@ import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringPartition
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringRemoveAffix
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringReplace
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSplit
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringStrip
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Snapshots
 
 public section
@@ -198,6 +199,12 @@ theorem stringSplits_iff_stringSplitAt (state : State) (kind : StringSplit) (rec
     (sep count : Option Lists.Value) (out : Outcome Lists.Value) :
     StringSplits state kind receiver sep count out ↔ stringSplitAt kind receiver sep count state = out :=
   Proofs.Languages.Starlark.Functions.Builtins.stringSplits_iff_stringSplitAt state kind receiver sep count out
+
+/-- Stripping agrees on the retained scalars, errors and entire reached state. -/
+theorem stringStrips_iff_stringStripAt (state : State) (kind : StringStrip) (receiver : String)
+    (cutset : Option Lists.Value) (out : Outcome Lists.Value) :
+    StringStrips state kind receiver cutset out ↔ stringStripAt kind receiver cutset state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.stringStrips_iff_stringStripAt state kind receiver cutset out
 
 /-- The built-in rules account for the exact value or error and final store. -/
 theorem invokes_iff_invoke (state : State) (id : Builtin) (args : Actual) (out : Outcome Lists.Value) :

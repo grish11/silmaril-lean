@@ -625,10 +625,49 @@ The pinned reverse whitespace implementation computes a native
 overflows and panics in the pinned oracle. The checked profile rejects
 this case with a capacity error. Other host allocation failures belong
 to the Go runtime. Checked planning uses the reached fields. Invalid
-UTF-8 remains outside the checked string carrier. The next family
-is `strip`, `lstrip`, and `rstrip`, which can reuse the whitespace
-classifier and add explicit Unicode cutsets.
+UTF-8 remains outside the checked string carrier.
 [Proof header](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [UTF-8 source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringSplitChecks.lean) · [Pinned split spec][spec-string-split] · [Pinned rsplit spec][spec-string-rsplit] · [Pinned Go split paths][go-string-split] · [Go 1.25.14 whitespace][go-split-space]
+
+## Bound string strip, lstrip and rstrip
+
+Ordinary UTF-8 source admits direct and saved `strip`, `lstrip`, and
+`rstrip` through stock call preparation. A saved method retains the
+original immutable receiver. The caller evaluates and expands reached
+operands in order. Dispatch checks keywords and then arity. The optional
+single positional cutset must be a string. Explicit `None` raises a type
+error, including for empty receivers.
+
+Omitting the cutset uses the same Unicode White_Space classifier as
+checked splitting. In pinned Go, an explicit empty cutset also selects
+whitespace. A nonempty cutset supplies a set of Unicode scalars. Each
+selected edge is trimmed through the maximal run of members and stops at
+the first nonmember. The cutset's order and duplicates have no effect.
+The rules preserve the order and bytes of the remaining scalars, including
+nonmember whitespace and interior members. The result is an ordinary
+immutable UTF-8 string built from the reached scalars.
+
+`stringStrips_iff_stringStripAt` proves exact agreement between the
+independent edge rules and the executable trim, including omission,
+explicit empty cutsets and type errors. The result preserves the full
+store at dispatch and allocates no language heap cell. The shared
+source and call agreement accounts for reached operand effects and an
+earlier operand failure.
+[Proof header](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [UTF-8 source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringStripChecks.lean)
+
+The pinned spec describes an optional string cutset and scalar membership.
+Its explicit cutset rule would give no removals for an empty set.
+Pinned Go's wrapper instead invokes whitespace trimming for that argument.
+The checked profile follows Go. CPython's empty cutset leaves the string
+intact, explicit `None` selects whitespace, and its whitespace includes
+the tested U+001C. The valid nonempty cutset controls agree on the retained
+text. CPython's code-point length can distinguish consumers from Go's
+and the checked profile's byte length. Raw invalid UTF-8 is outside the
+string carrier.
+
+`splitlines` is the next related stock operation. The pinned spec names
+LF, CR, and CRLF. Pinned Go implements an LF-only scan with optional
+Boolean terminator retention.
+[Pinned strip spec][spec-string-strip] · [Pinned lstrip spec][spec-string-lstrip] · [Pinned rstrip spec][spec-string-rstrip] · [Pinned Go strip][go-string-strip] · [Pinned Go splitlines][go-string-splitlines]
 
 ## Bound dictionary get and clear
 
@@ -951,3 +990,9 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [spec-string-rsplit]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7rsplit
 [go-string-split]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2061-L2165
 [go-split-space]: https://github.com/golang/go/blob/go1.25.14/src/unicode/tables.go#L8570-L8581
+
+[spec-string-strip]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7strip
+[spec-string-lstrip]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7lstrip
+[spec-string-rstrip]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7rstrip
+[go-string-strip]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1994-L2025
+[go-string-splitlines]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2165-L2189

@@ -53,6 +53,8 @@ import Silmaril.Languages.Starlark.Frontend.Module.StringReplaceChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.StringReplaceChecks
 import Silmaril.Languages.Starlark.Frontend.Module.StringSplitChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.StringSplitChecks
+import Silmaril.Languages.Starlark.Frontend.Module.StringStripChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.StringStripChecks
 import Silmaril.Languages.Starlark.Frontend.Module.DictionaryMethodChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.DictionaryMethodChecks
 import Silmaril.Languages.Starlark.Frontend.Module.DictionarySnapshotChecks
@@ -95,6 +97,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     stringAffixControls stringSearchControls stringCountControls stringPartitionControls partitionRawByteControl
     stringRemoveAffixControls removeAffixRawByteControl
     stringReplaceControls replaceSizeControl stringSplitControls splitSizeControl splitCapacityControl
+    stringStripControls
     appendProducerLabel appendProducer appendFrozenConsumer appendIdentitySource appendKeySource
     DictMethodControl FrozenDictControl dictionaryMethodControls frozenDictControls
     dictionaryMethodProducerLabel dictionaryDeepGetSource dictMutationVerb
@@ -592,6 +595,7 @@ public def main (args : List String) : IO Unit := do
     #[methodFixture { splitSizeControl with expected := .ok 65537 },
       Json.mkObj [("name", toJson splitCapacityControl.name), ("source", toJson splitCapacityControl.source),
         ("accepts", toJson true)]]
+  let strips := stringStripControls.toArray.map methodFixture
   let dictionaries := dictionaryMethodControls.toArray.map dictMethodFixture ++
     frozenDictControls.toArray.map frozenDictFixture ++ #[deepDictGetFixture]
   let snapshots := snapshotControls.toArray.map dictMethodFixture ++
@@ -616,7 +620,7 @@ public def main (args : List String) : IO Unit := do
   let updates := dictUpdateControls.toArray.map dictUpdateFixture ++ frozenDictUpdateControls.toArray.map frozenDictFixture
   IO.FS.writeFile output
     (Json.arr (entries ++ modules ++ loaders ++ moduleSyntax ++ methods ++ listSearches ++ stringMethods ++ partitions ++
-      affixRemovals ++ replacements ++ splits ++ dictionaries ++ snapshots ++ mutations ++
+      affixRemovals ++ replacements ++ splits ++ strips ++ dictionaries ++ snapshots ++ mutations ++
       popItems ++ updates ++
       (headerControls ++ collectorHeaderControls ++ defaultCallHeaderControls ++ kwargsHeaderControls).toArray.map headerFixture ++
       #[branchSpans, listSpans, tupleSpans, headerSpans, requiredOnlySpans, collectorSpans, defaultSpans,

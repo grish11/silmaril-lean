@@ -623,6 +623,15 @@ preserves the reached remainder when a finite limit is spent.
 Each success returns a fresh list within the checked slot ceiling.
 [Rules, allocation, and reference differences](starlark-builtins.md#bound-string-split-and-rsplit)
 
+### Bound string strip, lstrip and rstrip
+
+Direct and saved `.strip`, `.lstrip`, and `.rstrip` use the ordinary
+UTF-8 caller and its ordered operand preparation. Omission and an empty
+string select pinned Go whitespace. A nonempty string selects a Unicode
+scalar cutset. The method returns the retained UTF-8 string and preserves
+the reached store, including when the cutset is rejected.
+[Trim rules and reference differences](starlark-builtins.md#bound-string-strip-lstrip-and-rstrip)
+
 ### Bound dictionary get and clear
 
 Ordinary postfix expressions admit `.get` and `.clear` on dictionary
