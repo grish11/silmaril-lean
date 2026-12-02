@@ -361,6 +361,31 @@ displays and witnessed list/tuple values. Slices, arbitrary `__index__`
 dispatch, and list mutation are outside this slice. Run the differential with
 `python3.13 -I scripts/check-python-sequence-index.py --upstream /path/to/pinned/rigorous`.
 
+A flat list display bound at module entry allocates once after reading its
+items in order. Names retain the original allocation witness and reads
+validate it against the current contents at the same address. Two equal
+displays allocate distinct lists. Flat list equality reads both reached
+payloads and uses stock scalar/text equality for each corresponding item.
+
+Checked named receiver calls admit one positional argument for `append`
+and `extend`. The receiver is checked before the argument. Append adds
+one scalar/text item. Extend copies the reached contents of a flat tuple
+or list, including self-extension, and raises the stock `TypeError` for
+checked non-iterable scalars. Indexed module assignments can replace a
+flat list item using the shared signed index rule. Failure retains the
+prior heap and does not perform the failed write. Ordinary and Finite use
+the same preparation and heap update.
+
+Unchanged `test_list_assign.py` completes in all fixed profiles and
+`simple-append.py` completes in both fixed legacy placements.
+`testlists9.py` completes with an explicit stock `TypeError` binding.
+The first unadmitted source sites in `testlists10.py` and `testlists11.py`
+are respectively nested list append on line 4 and a protected indexed
+store in the try statement beginning on line 6. The latter also has a
+nested handler. The checked profile covers flat contents and direct
+named method calls. Run the differential with
+`python3.13 -I scripts/check-python-module-lists.py --upstream /path/to/pinned/rigorous`.
+
 A single indexed module assignment prepares the right-hand expression,
 receiver and key once, in that order. A single indexed deletion prepares
 the receiver and key. The reached operands go to the existing ordinary and

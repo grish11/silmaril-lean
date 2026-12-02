@@ -76,16 +76,23 @@ inductive SequenceInput where
   | list (items : List Core.Closure.GlobalTupleItem)
   | tuple (items : List Core.Closure.GlobalTupleItem)
 
+def SequenceInput.lower {layout : Layout} : SequenceInput → Core.Closure.Executor.Operand layout
+  | .global name => .readGlobal name
+  | .list items => .flatListDisplay (items.map Core.Closure.GlobalTupleItem.lower)
+  | .tuple items => .tuple (items.map Core.Closure.GlobalTupleItem.lower)
+
+abbrev ModuleOperand := Core.Closure.Executor.Operand ⟨0, 0, 0⟩
+
+structure ModuleEvaluation where
+  destination : Core.Module.Functions.Destination
+  operand : ModuleOperand
+
 structure SequenceIndex where
   receiver : SequenceInput
   index : Core.Module.Functions.Operand
 
 def SequenceIndex.lower {layout : Layout} (read : SequenceIndex) : Core.Closure.Executor.Operand layout :=
-  let receiver := match read.receiver with
-    | .global name => .readGlobal name
-    | .list items => .flatListDisplay (items.map Core.Closure.GlobalTupleItem.lower)
-    | .tuple items => .tuple (items.map Core.Closure.GlobalTupleItem.lower)
-  .sequenceIndex receiver read.index.lower
+  .sequenceIndex read.receiver.lower read.index.lower
 
 abbrev CallAssertionPlan := CallAssertion.Plan Argument Core.Module.Functions.Operand
 
@@ -93,6 +100,7 @@ inductive TryStep (scope : Scope) where
   | plain (step : ExceptionalTry.Step scope)
   | assertContext (test : ExceptionalTry.ContextTest scope)
   | sequenceRead (destination : Core.Module.Functions.Destination) (read : SequenceIndex)
+  | evaluateList (action : ModuleEvaluation)
   | reraise
   | assertCall (plan : CallAssertionPlan)
   | flat (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Core.Module.Functions.Operand)
@@ -109,6 +117,7 @@ inductive Instruction (scope : Scope) where
   | clearDictionary (destination : Option String) (call : Core.Module.Dictionary.Clear)
   | itemMutation (operation : ItemMutation Argument)
   | sequenceRead (destination : Core.Module.Functions.Destination) (read : SequenceIndex)
+  | evaluateList (action : ModuleEvaluation)
   | bindTuple (name : String) (items : List Core.Closure.GlobalTupleItem) (trackClosed : Bool := false)
   | assertNot (condition : Operand scope)
   | assertIntegerBuiltin (test : IntegerBuiltinTest scope)
@@ -210,15 +219,24 @@ def lowerCallAssertion {scope : Scope}
     | .andBoolean value => some (.andBoolean value)
   return ⟨call, test⟩
 
+def lowerSequenceInput {scope : Scope} : SequenceReceiver scope → SequenceInput
+  | .global name _ => .global name
+  | .list items => .list items
+  | .tuple items => .tuple items
+
+def listOperand? {scope : Scope} : CallValue scope → Option Core.Module.Functions.Operand
+  | .scalar .none_ => some (.literal .none)
+  | value => callValue? value
+
 def lowerSequenceIndex {scope : Scope} (read : SequenceRead scope) : Option SequenceIndex := do
-  let receiver := match read.receiver with
-    | .global name _ => SequenceInput.global name
-    | .list items => SequenceInput.list items
-    | .tuple items => SequenceInput.tuple items
-  let index ← match read.index with
-    | .scalar .none_ => some (.literal .none)
-    | value => callValue? value
-  return ⟨receiver, index⟩
+  return ⟨lowerSequenceInput read.receiver, ← listOperand? read.index⟩
+
+def lowerFlatListAction {scope : Scope} : FlatListAction scope → Option ModuleEvaluation
+  | .bind name _ items => some ⟨.bindGlobal name, (SequenceInput.list items).lower⟩
+  | .equal left right => some ⟨.assert, .flatListEqual (lowerSequenceInput left).lower (lowerSequenceInput right).lower⟩
+  | .call target method receiver _ argument => do
+    let operand ← listOperand? argument
+    return ⟨destination target, .flatListCall method (.readGlobal receiver) operand.lower⟩
 
 def lowerTryStep {scope : Scope} : ExceptionalTry.CallStep scope → Except CompileError (TryStep scope)
   | .plain step => .ok (.plain step)
@@ -226,6 +244,8 @@ def lowerTryStep {scope : Scope} : ExceptionalTry.CallStep scope → Except Comp
   | .sequenceRead target read =>
     (lowerSequenceIndex read).elim (.error .callOperand) fun code =>
       .ok (.sequenceRead (destination target) code)
+  | .flatList action =>
+    (lowerFlatListAction action).elim (.error .callOperand) (fun code => .ok (.evaluateList code))
   | .reraise => .ok .reraise
   | .assertCall plan => (lowerCallAssertion plan).elim (.error .callOperand) (fun code => .ok (.assertCall code))
   | .flat target name _ operands =>
@@ -267,6 +287,10 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) : L
   | .clearDictionary destination call :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest
     return (.clearDictionary destination call :: instructions, blocks)
+  | .flatList action :: rest => do
+    let some code := lowerFlatListAction action | throw .callOperand
+    let (instructions, blocks) ← lowerInstructions tree next rest
+    return (.evaluateList code :: instructions, blocks)
   | .sequenceRead target read :: rest => do
     let some code := lowerSequenceIndex read | throw .callOperand
     let (instructions, blocks) ← lowerInstructions tree next rest
@@ -409,7 +433,7 @@ def tupleBinding (session : Session) : Option Core.Module.TupleDispatch.TypeBind
     | .none => .noneValue
     | .int _ | .bool _ | .float64 _ | .text _ | .tuple _ | .tupleObject _
     | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObject _ => .nonCallable
-    | .linkedInstance _ | .tupleIterator _ | .tupleIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ => .nonCallable
+    | .linkedInstance _ | .tupleIterator _ | .tupleIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ => .nonCallable
     | .exceptionClass _ | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .outsideProfile
 
 def tupleLookup (session : Session) : TupleChain.Lookup :=
@@ -518,12 +542,14 @@ def Argument.emit {layout : Layout} (destination scratch : Fin layout.locals) (n
       .call (.local scratch) read.lower (arguments.map Core.Module.Functions.Operand.lower) <|
         .call (.local destination) (.read (.local destination)) [.read (.local scratch)] next
 
+def prepareModuleEvaluation (session : Session) (action : ModuleEvaluation) : Invocation :=
+  let frame : Frame ⟨0, 0, 0⟩ := ⟨Fin.elim0, Fin.elim0, Fin.elim0⟩
+  ⟨session.globals, action.destination, .running session.heap frame (.ret action.operand) [],
+    session.lists, session.classBuilder⟩
+
 def prepareSequenceRead (session : Session) (destination : Core.Module.Functions.Destination)
     (read : SequenceIndex) : Invocation :=
-  let layout : Layout := ⟨0, 0, 0⟩
-  let frame : Frame layout := ⟨Fin.elim0, Fin.elim0, Fin.elim0⟩
-  ⟨session.globals, destination, .running session.heap frame (.ret read.lower) [],
-    session.lists, session.classBuilder⟩
+  prepareModuleEvaluation session ⟨destination, read.lower⟩
 
 def prepareSetBinding (session : Session) (name : String) (op : SetOperator)
     (left right : SetSide) : Invocation :=
@@ -747,6 +773,8 @@ def advanceTry {scope : Scope} (table : CodeTable) : TryState scope → List Eve
         | .error _ => finishTrySuite session (.executorFault .unsupportedExceptionContext) phase)
     | .sequenceRead destination read =>
       ([], .calling (prepareSequenceRead session destination read) rest phase false)
+    | .evaluateList action =>
+      ([], .calling (prepareModuleEvaluation session action) rest phase false)
     | .reraise =>
       ([], finishTrySuite session (phase.active?.getD (.raised .noActiveException)) phase)
     | .assertCall plan =>
@@ -904,6 +932,7 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     | .bindText name value => ([], .ready (session.bindGlobal name (.text value)) rest)
     | .bindDictionary name display => ([], .ready (bindDictionary session name display) rest)
     | .itemMutation operation => ([], .calling (prepareItemMutation session operation) rest)
+    | .evaluateList action => ([], .calling (prepareModuleEvaluation session action) rest)
     | .sequenceRead destination read => ([], .calling (prepareSequenceRead session destination read) rest)
     | .readDictionary name test => ([], match Core.Closure.evalDictionaryGet session.heap session.globals test with
       | .ok value => .ready (session.bindGlobal name value) rest

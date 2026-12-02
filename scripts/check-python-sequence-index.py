@@ -63,11 +63,12 @@ private def countProjected {scope : Source.Scope} (table : Core.Closure.Executor
 
 private def verifyIndex (source : Source.Module) (error : Option RuntimeError) (invocations : Nat)
     (cells : List Value) (expected : Bindings := []) (absent : List String := [])
-    (exactHeap := true) : Bool := Id.run do
+    (exactHeap := true) (supplied : Seeded.SeedPlacement → Namespace := indexSpace) (calls := 0) :
+    Bool := Id.run do
   let .ok compiled := compile source | return false
   let rows := compiled.entries.zipIdx.foldl (fun (rows : CodeRows) (entry, key) => rows.insert key entry) ∅
   return [Seeded.SeedPlacement.builtin, .preamble].all fun placement => Id.run do
-    let space := indexSpace placement
+    let space := supplied placement
     let initial := State.ready (Seeded.callbackSession space .empty) compiled.instructions
     let (_, .finished reached completion) := runPrefix compiled.table 512 initial | return false
     let seeded := Seeded.run space compiled
@@ -76,7 +77,7 @@ private def verifyIndex (source : Source.Module) (error : Option RuntimeError) (
       countProjected compiled.table rows 512 initial == some invocations &&
       heapView reached.heap == heapView seeded.heap &&
       (!exactHeap || heapView reached.heap == cells.map some) &&
-      seeded.residual.builtins == space.builtins && seeded.calls.isEmpty &&
+      seeded.residual.builtins == space.builtins && seeded.calls.length == calls &&
       expected.all (fun (name, value) => (reached.globals name).map Seeded.seededValue == some value &&
         seeded.residual.lookupGlobal name == some value) &&
       absent.all (fun name => (reached.globals name).isNone && (seeded.residual.lookupGlobal name).isNone)

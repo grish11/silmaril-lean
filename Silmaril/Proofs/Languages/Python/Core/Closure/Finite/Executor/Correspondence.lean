@@ -24,7 +24,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor
     linkedHasattrOperands? linkedHasattrWith applyIteratorAction invokeImmediate
     allocateReference prepareDictionaryView invokeDictionaryView applyStockSet prepareStockSet invokeStockSet
     allocateFlatList applyFlatList invokeStockList clearBoundDictionary prepareBoundDictionaryClear updateBoundDictionary prepareBoundDictionaryUpdate updateDictionaryPairs prepareDictionaryPair invokeBoundDictionary settleDictionaryExpectation
-    expectDictionaryException)
+    expectDictionaryException checkFlatListReceiver prepareFlatListCall commitFlatListCall)
 open Silmaril.Languages.Python.Core.Closure.Executor renaming advanceWith → coreAdvanceWith, advanceIn → coreAdvance,
   fail → coreFail, failDispatch → coreFailDispatch, failMetadata → coreFailMetadata, resumeStore → coreResumeStore,
   enter → coreEnter, runPrefixIn → coreRunPrefix, runPrefixWith → coreRunPrefixWith, stepIn_iff → coreStepIff,
@@ -403,6 +403,20 @@ private theorem preparedArgument_project {layout : Layout} (globals : GlobalLook
     | ok saved => exact invokePrepared_project heap saved []
     | error => rfl
 
+private theorem commitFlatListCall_project (heap : HeapTable)
+    (method : FlatListMethod) (object : FlatList) (argument : Value) :
+    Try.mapReached HeapTable.project (commitFlatListCall preparation heap method object argument) =
+      commitFlatListCall Preparation.ordinary heap.project method object argument := by
+  have finiteHeap : preparation.project heap = heap.project := rfl
+  have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl
+  simp only [commitFlatListCall, finiteHeap, ordinaryHeap]
+  cases prepareFlatListCall heap.project method object argument with
+  | error => rfl
+  | ok update =>
+    simp only []
+    rw [← applyHeapUpdateWith_project]
+    cases applyHeapUpdateWith preparation heap update <;> rfl
+
 private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
     (operand : Operand layout) (heap : HeapTable) :
     Try.mapReached HeapTable.project (operand.evalWith preparation globals frame heap) =
@@ -424,6 +438,7 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
       obtain ⟨saved, values⟩ := inputs
       exact invokePrepared_project reached saved values
   | sequenceIndex left right ihLeft ihRight
+  | flatListEqual left right ihLeft ihRight
   | binaryInt op left right ihLeft ihRight
   | dictionaryMembership op left right ihLeft ihRight =>
     simp only [Operand.prepareIn, Operand.evalWith, bind, EStateM.bind] at ihLeft ihRight ⊢
@@ -436,6 +451,27 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
       cases right.evalWith preparation globals frame reached with
       | error => rfl
       | ok rhs after => exact withHeap_project after _
+  | flatListCall method receiver argument ihReceiver ihArgument =>
+    simp only [Operand.prepareIn, Operand.evalWith, bind, EStateM.bind] at ihReceiver ihArgument ⊢
+    rw [← ihReceiver]
+    cases receiver.evalWith preparation globals frame heap with
+    | error => rfl
+    | ok value reached =>
+      change Try.mapReached HeapTable.project
+        ((readHeap preparation (fun h => checkFlatListReceiver h value) >>= _) reached) =
+        ((readHeap Preparation.ordinary (fun h => checkFlatListReceiver h value) >>= _) reached.project)
+      simp only [readHeap, withHeap, bind, EStateM.bind]
+      have finiteHeap : preparation.project reached = reached.project := rfl
+      have ordinaryHeap : Preparation.ordinary.project reached.project = reached.project := rfl
+      simp only [finiteHeap, ordinaryHeap]
+      cases checkFlatListReceiver reached.project value with
+      | error => rfl
+      | ok saved =>
+        simp only [Try.mapReached]
+        rw [← ihArgument]
+        cases argument.evalWith preparation globals frame reached with
+        | error => rfl
+        | ok input after => exact commitFlatListCall_project after method saved input
   | stockNot receiver ih | readReceiverAttribute receiver _ ih =>
     simp only [Operand.prepareIn, Operand.evalWith, bind, EStateM.bind] at ih ⊢
     rw [← ih]
