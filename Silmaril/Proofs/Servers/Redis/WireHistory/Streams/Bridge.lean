@@ -15,13 +15,22 @@ open Silmaril.Servers.Redis
 open Silmaril.Servers.Redis.WireHistory.Streams
 
 theorem decode_nontrim (word : Bytes) (args : List Bytes)
-    (h : foldName word ≠ StreamArgv.Name.xtrim.token) :
+    (h : foldName word ≠ StreamArgv.Name.xtrim.token)
+    (hadd : foldName word = StreamArgv.Name.xadd.token → StreamArgv.decodeAddTrim args = none) :
     decode (word :: args) = WireHistory.routeWith WireHistory.SortedSets.decode
       StreamArgv.decodeBase Sum.inl (Sum.inr ∘ StreamArgv.Request.base) (word :: args) := by
-  rw [decode, WireHistory.routeWith, StreamArgv.decode_nontrim word args h]
+  rw [decode, WireHistory.routeWith, StreamArgv.decode_nontrim word args h hadd]
   cases base : StreamArgv.decodeBase (word :: args) with
   | none => simp [WireHistory.routeWith, base]
   | some result => cases result <;> simp [WireHistory.routeWith, base, Except.map, Except.mapError]
+
+theorem decode_plainXadd {word key token : Bytes} {args : List Bytes} {id : Data.Stream.ID}
+    (name : foldName word = StreamArgv.Name.xadd.token) (parsed : StreamArgv.id? token = some id) :
+    decode (word :: key :: token :: args) =
+      ((StreamArgv.decodeBaseArgs .xadd (key :: token :: args)).map
+        (Sum.inr ∘ StreamArgv.Request.base)).mapError Sum.inr := by
+  rw [decode, WireHistory.routeWith, StreamArgv.decode_plainXadd name parsed]
+  cases StreamArgv.decodeBaseArgs .xadd (key :: token :: args) <;> rfl
 
 private theorem base_rejects {word : Bytes} {name : StreamArgv.Name}
     (token : foldName word = name.token) (args : List Bytes) (request : WireHistory.SortedSets.Request) :

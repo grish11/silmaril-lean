@@ -24,10 +24,18 @@ theorem decode_selected {word : Bytes} {name : StreamArgv.Name}
   simp [decode, routeWith, StreamArgv.decode, (StreamArgv.name_iff ..).mpr token]
 
 theorem decode_nontrim (word : Bytes) (args : List Bytes)
-    (h : foldName word ≠ StreamArgv.Name.xtrim.token) :
+    (h : foldName word ≠ StreamArgv.Name.xtrim.token)
+    (hadd : foldName word = StreamArgv.Name.xadd.token → StreamArgv.decodeAddTrim args = none) :
     decode (word :: args) = routeWith SortedSets.decode StreamArgv.decodeBase
       Sum.inl (Sum.inr ∘ StreamArgv.Request.base) (word :: args) :=
-  Proofs.Servers.Redis.WireHistory.Streams.decode_nontrim word args h
+  Proofs.Servers.Redis.WireHistory.Streams.decode_nontrim word args h hadd
+
+theorem decode_plainXadd {word key token : Bytes} {args : List Bytes} {id : Data.Stream.ID}
+    (name : foldName word = StreamArgv.Name.xadd.token) (parsed : StreamArgv.id? token = some id) :
+    decode (word :: key :: token :: args) =
+      ((StreamArgv.decodeBaseArgs .xadd (key :: token :: args)).map
+        (Sum.inr ∘ StreamArgv.Request.base)).mapError Sum.inr :=
+  Proofs.Servers.Redis.WireHistory.Streams.decode_plainXadd name parsed
 
 theorem inherited_unselected {argv : List Bytes} {request : SortedSets.Request}
     (h : SortedSets.Parses argv request) : StreamArgv.decode argv = none :=
@@ -69,6 +77,16 @@ theorem xtrimMinID_step_iff (limits : Limits) (now : UInt64) (store next : Data.
     (key : Key) (cutoff : Data.Stream.ID) (reply : Response) :
     observedStep limits store (.inr (.xtrimMinID key cutoff)) reply next ↔
       Data.Stream.TrimMinID.step now store (.xtrimMinID key cutoff) = (reply, next) := Iff.rfl
+
+theorem xaddMaxLen_step_iff (limits : Limits) (now : UInt64) (store next : Data.Store)
+    (key : Key) (maxlen : Nat) (entry : Data.Stream.Entry) (reply : Response) :
+    observedStep limits store (.inr (.xaddMaxLen key maxlen entry)) reply next ↔
+      Data.Stream.AddMaxLen.step now store (.xaddMaxLen key maxlen entry) = (reply, next) := Iff.rfl
+
+theorem xaddMinID_step_iff (limits : Limits) (now : UInt64) (store next : Data.Store)
+    (key : Key) (cutoff : Data.Stream.ID) (entry : Data.Stream.Entry) (reply : Response) :
+    observedStep limits store (.inr (.xaddMinID key cutoff entry)) reply next ↔
+      Data.Stream.AddMinID.step now store (.xaddMinID key cutoff entry) = (reply, next) := Iff.rfl
 
 theorem wireReplay_iff (limits : Limits) (initial : Data.Store) (clients : List ClientLog)
     (reply : Nat → Response) (choices : List Nat) (outcome : Outcome Request Response)

@@ -33,13 +33,9 @@ def check_pins(reference, release_archive, source_archive):
     forms, counts = shard["forms"], shard["counts"]
     assert typed.keys() == {"xadd", "xlen", "xdel", "xrange", "xrevrange"}
     assert forms.keys() == typed.keys() | {"xtrim"}
-    trim_bindings = [
-        tomllib.loads((C1 / "experimental" / path).read_text()) for path in forms["xtrim"]["typed"]
-    ]
-    assert forms["xtrim"]["shapes"] == [shape for trim in trim_bindings for shape in trim["semantics"]["forms"]]
-    for trim in trim_bindings:
-        assert (trim["release"], trim["commit"]) == (shard["release"], shard["server_commit"])
-        assert trim["sources"]["src/commands/xtrim.json"]["sha256"] == shard["source_sha256"]["src/commands/xtrim.json"]
+    paths = bindings["source_sha256"] | shard["source_sha256"]
+    for name, base_shapes in [("xadd", 1), ("xtrim", 0)]:
+        assert forms[name]["shapes"][base_shapes:] == check_trim_bindings(shard, forms[name], paths)
     assert counts["added_typed_commands"] == counts["added_frame_encodings"] == 0
     assert counts["first_byte_routes"] == counts["added_mixed_names"] == len(forms)
     assert counts["added_argv_shapes"] == sum(len(form["shapes"]) for form in forms.values())
@@ -55,7 +51,6 @@ def check_pins(reference, release_archive, source_archive):
     if release_archive is not None:
         with release_archive.open("rb") as archive:
             assert hashlib.file_digest(archive, "sha256").hexdigest() == reference["server"]["full_source_sha256"]
-        paths = bindings["source_sha256"] | shard["source_sha256"]
         with tarfile.open(release_archive) as release, tarfile.open(source_archive) as source:
             prefix = f"redis-{shard['server_commit']}/"
             for path, digest in paths.items():
@@ -70,6 +65,17 @@ def check_pins(reference, release_archive, source_archive):
     return shard["empirical"]
 
 
+def check_trim_bindings(shard, form, paths):
+    shapes = []
+    for path in form["typed"]:
+        trim = tomllib.loads((C1 / "experimental" / path).read_text())
+        assert (trim["release"], trim["commit"]) == (shard["release"], shard["server_commit"])
+        for source, pin in trim["sources"].items():
+            assert pin["sha256"] == paths[source]
+        shapes.extend(trim["semantics"]["forms"])
+    return shapes
+
+
 def bulk(octets):
     return {"bulk": list(octets)}
 
@@ -79,8 +85,12 @@ def check_snapshot(client, rows, final=False):
     # Project the typed stream state and independently check fixture metadata retained by Redis.
     counters = {b"stable": (1, b"0-0")}
     if final:
-        counters.update({b"\x00\xff": (4, b"18446744073709551615-18446744073709551615"),
-                         b"": (7, b"1-0")})
+        counters.update({
+            b"\x00\xff": (4, b"18446744073709551615-18446744073709551615"),
+            b"": (11, b"1-0"),
+            b"max-trim": (2, b"0-0"),
+            b"min-trim": (1, b"0-0"),
+        })
     streams = {bytes(key): value for key, value in rows if value is not None and "stream" in value}
     assert streams.keys() == counters.keys()
     for key, value in streams.items():

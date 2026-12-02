@@ -14,13 +14,21 @@ upstream_refinement = "unproved"
 "src/object.c" = "b4e376746ce9ee20ef74022226b3a947117b7a401afa502911f5b25a2be14268"
 "src/util.c" = "6d86a19f0311ce76e07f30ef6d683132d9aa11e74a40e68542649ed39bc365c4"
 "src/db.c" = "532b26e404da61bdbec2b40ff31e55048bb2693d7cee697a7d95f6fef482035c"
+"src/server.c" = "7f30ba83792e79bbb7d76a493cb33e8b4fcaa60b20add9ae5b23d7cb074fdd9e"
 "src/commands/xinfo-stream.json" = "339b7a0bd93bb2b370f8b22dce1626a0dc909dcabae40e7dbd5c07d4f8299b7b"
 "src/commands/xtrim.json" = "08d72487582a8ccb7c3d0883b62a2000b9ebf6af4381fc9127b73149e60de1b2"
 
 [forms.xadd]
-shapes = ["XADD key ms-seq field value [field value ...]"]
+shapes = [
+  "XADD key ms-seq field value [field value ...]",
+  "XADD key MAXLEN n <ms>-<seq> field value [field value ...]",
+  "XADD key MAXLEN = n <ms>-<seq> field value [field value ...]",
+  "XADD key MINID cutoff <ms>-<seq> field value [field value ...]",
+  "XADD key MINID = cutoff <ms>-<seq> field value [field value ...]",
+]
 handler = "xaddCommand"
 registry_arity = -5
+typed = ["stream-xadd-maxlen.toml", "stream-xadd-minid.toml"]
 
 [forms.xlen]
 shapes = ["XLEN key"]
@@ -51,7 +59,7 @@ typed = ["stream-trim-maxlen.toml", "stream-trim-minid.toml"]
 [counts]
 added_typed_commands = 0
 first_byte_routes = 6
-added_argv_shapes = 11
+added_argv_shapes = 15
 added_frame_encodings = 0
 added_mixed_names = 6
 mixed_unbatched_names = 92
@@ -70,14 +78,27 @@ range_endpoints = ["inclusive full pair", "-", "+"]
 trim_maxlen = "canonical nonnegative signed 64-bit decimal"
 trim_minid = "canonical full UInt64 pair, retained at equality"
 xadd_max_field_value_bytes = 1073741824
+xadd_trim_policy = "default KEEPREF on group-free streams"
+xadd_trim_reply = "canonical appended ID as RESP2 bulk"
+xadd_trim_last_generated = "appended ID, including when trimming removes it"
 logical_stream_state = ["present or absent key", "ordered live entries with ordered field/value occurrences", "last-generated ID"]
 
+[xadd_trim_source]
+registry = "src/commands/xadd.json"
+registry_check = "src/server.c:4669-4679,4821-4829"
+option_loop = "src/t_stream.c:1276-1464"
+command = "src/t_stream.c:2808-2965"
+append = "src/t_stream.c:684-730,930-936"
+trim = "src/t_stream.c:1036-1244"
+validation_order = ["registry minimum", "trim threshold", "entry ID", "field/value arity", "zero entry ID", "key lookup", "ID exhaustion", "non-increasing ID"]
+
 [exclusions]
-xadd_options = ["*", "ms-*", "NOMKSTREAM", "MAXLEN", "MINID", "LIMIT", "KEEPREF", "DELREF", "ACKED", "IDMP", "IDMPAUTO"]
+xadd_options = ["*", "ms-*", "NOMKSTREAM", "~", "LIMIT", "KEEPREF", "DELREF", "ACKED", "IDMP", "IDMPAUTO"]
 other = [
   "Short, noncanonical, overflowing and exclusive IDs, and sentinels on write/delete",
   "Repeated COUNT and any other range option",
   "XTRIM approximate, LIMIT, explicit reference policies and noncanonical thresholds",
+  "XADD repeated or combined trim strategies, noncanonical thresholds and NUL-suffixed option tokens",
   "Other stream commands, including XINFO, groups and reads with cursors or blocking",
   "Stream layout, entry counters and tombstone metadata in the typed state",
   "Timing, expiry, WATCH, DISCARD, dirty or aborted transactions, RESP3, response encoding, transport and VM execution",
@@ -97,14 +118,14 @@ runtime_pin = "../reference.json#runtime.image"
 encodings = ["multibulk", "inline"]
 stream_node_max_entries = [100, 1]
 proto_max_bulk_len = 1048576
-unbatched_frame_replies = 53
-exec_frame_replies = 55
-exec_fifo_replies = 53
+unbatched_frame_replies = 77
+exec_frame_replies = 79
+exec_fifo_replies = 77
 observer_reads = 2
-store_rows = 8
-final_present_keys = 7
+store_rows = 10
+final_present_keys = 9
 sample_pairs = 2
-boundary_pipelines = 83
-excluded_transactions = 2
+boundary_pipelines = 117
+excluded_transactions = 4
 upstream_snapshot = ["TYPE", "DBSIZE", "XRANGE - +", "XINFO STREAM", "XINFO STREAM FULL COUNT 0"]
 additional_fixture_metadata = ["length", "recorded-first-entry-id", "entries-added", "max-deleted-entry-id", "empty group list"]
