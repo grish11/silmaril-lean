@@ -341,6 +341,54 @@ observations. The controls do not compare long raw hash words across
 Lean and Go.
 [Lean controls](../../Silmaril/Languages/Starlark/Lists/GoDictionary/Abstraction/Tuple/Checks.lean) · [Pinned Go controls](../../scripts/starlark/go-dictionary/check.go)
 
+## Checked evaluator reads
+
+`Evaluator.runChecked` accepts a resolved expression with an outer dictionary
+subscript, `in`, or `not in` and uses the ordinary resolved validator.
+`Evaluator.Source.runUtf8` checks a complete UTF-8 file through the existing
+frontend and module resolver. It opts the right-hand side of the final
+top-level assignment into the same operation and runs earlier commands and
+both operands canonically. The source entry point uses an empty import
+catalog. Ordinary checked execution still selects the canonical evaluator.
+[Resolved entry and proofs](../../Silmaril/Languages/Starlark/Lists/GoDictionary/Evaluator/Thms.lean) ·
+[Source entry and proof](../../Silmaril/Languages/Starlark/Lists/GoDictionary/Evaluator/Source/Thms.lean)
+
+A read checks the receiver cell, then the canonical key error, in that
+order. It admits the reached query against the bounded seeded profile and
+replays the live dictionary rows with the same seed. The replay must
+reproduce the canonical rows exactly, including cached codes, original
+keys, values, and order. A stale cache, duplicate row, unsupported leaf,
+or exhausted tuple path can exclude the query or table. Exclusion has
+its own result. A physical lookup on admitted rows is total and selects
+the identical full entry or records a miss. The read preserves the
+reached state. Operand effects, terminal assignment, and ordinary module
+publication use the existing rules. The refinement theorem compares the
+complete result and store to canonical execution, including reached
+runtime errors.
+[Snapshot and lookup theorems](../../Silmaril/Languages/Starlark/Lists/GoDictionary/Evaluator/Thms.lean)
+
+The seed is a stable byte-to-word observation supplied by the caller.
+No initial physical table or external heap proof is required. The
+snapshot rebuilds at each selected read, after operand effects, and
+uses the existing tuple cache checks and depth budget. Maintaining a
+persistent mirror would require synchronization through every path that
+can modify the canonical dictionary. Nested reads in operands, writes,
+and general expression traversal use the canonical evaluator.
+[Seed assumptions](#seeded-text-coherence)
+
+The shared fixture text runs through both Lean evaluators and pinned
+Starlark-Go. It covers a real short-string collision, mixed numeric
+tuple aliases, misses, and a key call that mutates the dictionary.
+It also observes the state after an operand error. Go membership masks
+a reached hash or depth error as a miss. The opt-in evaluator preserves
+the canonical unhashable-key error and explicitly excludes an
+out-of-budget tuple. Lean uses a synthetic observation for long strings,
+while the Go interpreter uses its private process seed. These controls
+compare the observable Starlark results.
+[Same-source Lean controls](../../Silmaril/Languages/Starlark/Lists/GoDictionary/Evaluator/Source/Checks.lean) ·
+[Go fixture runner](../../scripts/starlark/go-dictionary/evaluator/check.go) ·
+[Pinned membership][membership]
+
 ## Reproduction
 
 ```sh
@@ -356,6 +404,16 @@ oracle="$(mktemp -d)"
 git clone https://github.com/google/starlark-go.git "$oracle"
 git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 (cd "$oracle" && go run "$fixture")
+```
+
+To run the shared source cases using the pinned checkout from above:
+
+```sh
+lake build --wfail +Silmaril.Languages.Starlark.Lists.GoDictionary.Evaluator.Source.Checks
+driver="$(pwd)/scripts/starlark/go-dictionary/evaluator"
+fixtures="$(mktemp)"
+lake env lean -DwarningAsError=true --run "$driver/Fixtures.lean" > "$fixtures"
+(cd "$oracle" && go run "$driver/check.go" < "$fixtures")
 ```
 
 [int-hash]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/int.go#L183-L193
