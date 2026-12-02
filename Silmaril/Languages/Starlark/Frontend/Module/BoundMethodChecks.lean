@@ -128,8 +128,8 @@ private def failureMatches (address : Address) (expected : MethodFailure) (actua
   | .argument, .builtinType .len (.scalar (.int 9)) => true
   | .arity selector count, .builtinArity id minimum maximum supplied =>
     let arity := if selector = .clear then 0 else 1
-    id == selector.bind address && minimum == arity && maximum == arity && supplied == count
-  | .keyword selector, .builtinKeyword id "x" => id == selector.bind address
+    some id == selector.bind (.list address) && minimum == arity && maximum == arity && supplied == count
+  | .keyword selector, .builtinKeyword id "x" => some id == selector.bind (.list address)
   | .iterating _, .activeIteration bound => bound == address
   | .extendType input, .builtinType (.listExtend bound) value => bound == address && input == value
   | _, _ => false
@@ -218,7 +218,7 @@ private def frozenReached (control : FrozenMethodControl) : Bool := Id.run do
     let expected := match control.error with
       | none => actual == .frozen target
       | some error => failureMatches target error actual
-    return expected && method == control.method.bind target && final.cache.map Prod.fst == [0] &&
+    return expected && some method == control.method.bind (.list target) && final.cache.map Prod.fst == [0] &&
       final.runtime.heap[target]? == some ⟨.list [int 7], true⟩ &&
       final.runtime.heap.toList.contains ⟨.list [int 1], false⟩ &&
       final.runtime.heap.toList.contains ⟨.list [int 9], false⟩ == control.allocation &&
@@ -278,8 +278,8 @@ private def runtimeError (source : String) : Option Lists.Error := do
 
 public def dictionaryClearSource := "table={1:2}\ntable.clear()\nout=len(table)"
 
-#guard match runtimeError dictionaryClearSource with
-  | some (.unsupportedAttribute (.dict _) "clear") => true
+#guard match runUtf8 dictionaryClearSource.toUTF8 with
+  | .ok (.ok published _) => published.exports.lookup "out" == some (int 0)
   | _ => false
 
 #guard (parseUtf8 "xs=[]\nxs.pop()".toUTF8).isOk == false &&

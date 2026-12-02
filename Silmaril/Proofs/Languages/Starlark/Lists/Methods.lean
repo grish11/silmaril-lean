@@ -12,13 +12,7 @@ theorem select_eq_of_selects {state : State} {selector : Attribute} {values : Li
     {out : Outcome Value} (ran : selector.Selects state values out) :
     selector.select values state = out := by
   cases ran with
-  | list | dictClear => rfl
-  | missing noList noDictClear =>
-    rename_i receiver
-    cases receiver <;> first
-    | rfl
-    | exact (noList _ rfl).elim
-    | cases selector <;> first | rfl | exact (noDictClear rfl _ rfl).elim
+  | bound selected | missing selected => rw [Attribute.select, selected]; rfl
   | malformed noSingle =>
     rcases values with _ | ⟨value, _ | ⟨_, _⟩⟩
     · rfl
@@ -29,14 +23,10 @@ theorem selects_select (selector : Attribute) (state : State) (values : List Val
     selector.Selects state values (selector.select values state) := by
   rcases values with _ | ⟨value, _ | ⟨_, _⟩⟩
   · exact .malformed (by intro _ h; cases h)
-  · cases value with
-    | list address => exact .list selector address
-    | dict address =>
-      cases selector
-      · exact .missing (by intro _ h; cases h) (by intro h; cases h)
-      · exact .missing (by intro _ h; cases h) (by intro h; cases h)
-      · exact .dictClear address
-    | _ => exact .missing (by intro _ h; cases h) (by intro _ _ h; cases h)
+  · rw [Attribute.select]
+    cases selected : selector.bind value with
+    | none => exact .missing selected
+    | some method => exact .bound selected
   · exact .malformed (by intro _ h; cases h)
 
 theorem apply_eq_of_runs {op : ScalarOp} {args : Outcome (List Value)} {out : Outcome Value}
@@ -143,5 +133,38 @@ theorem edits_editList (state : State) (address : Address)
           | error => exact exactEdit _ (.editError found active ((agrees ..).mpr read))
           | ok => exact exactEdit _ (.edited found active ((agrees ..).mpr read))
         | _ => exact exactEdit _ (.wrongKind found active (by intro _ h; cases h))
+
+theorem clearDict_eq_of_clears {state : State} {address : Address}
+    {out : Outcome Unit} (ran : DictClears state address out) : clearDict address state = out := by
+  cases ran with
+  | dangling found =>
+    simp [clearDict, editCell, getCell, found, bind, EStateM.bind]
+  | frozen found =>
+    simp [clearDict, editCell, getCell, found, bind, EStateM.bind]
+  | active found active =>
+    simp [clearDict, editCell, getCell, found, active, bind, EStateM.bind]
+  | @wrongKind contents found idle wrong =>
+    cases contents <;> first
+    | exact (wrong _ rfl).elim
+    | simp [clearDict, editCell, getCell, found, idle, bind, EStateM.bind, Contents.sameMutableKind]
+  | cleared found idle =>
+    simp [clearDict, editCell, getCell, found, idle, bind, EStateM.bind, Contents.sameMutableKind]
+
+theorem clears_clearDict (state : State) (address : Address) :
+    DictClears state address (clearDict address state) := by
+  have total (out : Outcome Unit) (ran : DictClears state address out) :=
+    clearDict_eq_of_clears ran ▸ ran
+  cases found : state.heap[address]? with
+  | none => exact total _ (.dangling found)
+  | some cell =>
+    obtain ⟨contents, frozen⟩ := cell
+    cases frozen with
+    | true => exact total _ (.frozen found)
+    | false =>
+      by_cases active : address ∈ state.iterators
+      · exact total _ (.active found active)
+      · cases contents with
+        | dict => exact total _ (.cleared found active)
+        | _ => exact total _ (.wrongKind found active (by intro _ h; cases h))
 
 end Silmaril.Proofs.Languages.Starlark.Lists

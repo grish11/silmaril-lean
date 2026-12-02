@@ -50,6 +50,12 @@ theorem listEdits_iff_editList (state : State) (address : Address)
   ⟨Proofs.Languages.Starlark.Lists.editList_eq_of_edits agrees,
     fun h => h ▸ Proofs.Languages.Starlark.Lists.edits_editList state address edit agrees⟩
 
+/-- Dictionary clear agrees with the guarded, single-cell edit rules. -/
+theorem dictClears_iff_clearDict (state : State) (address : Address) (out : Outcome Unit) :
+    DictClears state address out ↔ clearDict address state = out :=
+  ⟨Proofs.Languages.Starlark.Lists.clearDict_eq_of_clears,
+    fun h => h ▸ Proofs.Languages.Starlark.Lists.clears_clearDict state address⟩
+
 /-- A slice offset maps through its offset descriptor before the original range. -/
 theorem RangeValue.slice_atOffset (span offsets : RangeValue) (index : Int) :
     (span.slice offsets).atOffset index = span.atOffset (offsets.atOffset index) := by

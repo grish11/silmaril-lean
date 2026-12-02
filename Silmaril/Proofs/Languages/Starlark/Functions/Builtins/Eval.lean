@@ -155,6 +155,22 @@ theorem extends_iff_extendAt (state : State) (address : Address) (source : Value
       rw [← equal, denote admitted]
       exact .edit admitted ((edits _).mpr rfl)
 
+theorem dictGets_iff_getAt (state : State) (address : Address) (key fallback : Value)
+    (out : Outcome Value) : DictGets state address key fallback out ↔ getAt address key fallback state = out := by
+  have agree := Comparison.dictionaryLookup_iff state.heap address key
+  constructor
+  · intro ran
+    cases ran with
+    | hit read | miss read | failed read => rw [getAt, (agree _).mp read]
+  · intro equal
+    rw [← equal, getAt]
+    cases read : Comparison.lookupDictionary state.heap address key with
+    | error => exact .failed ((agree _).mpr read)
+    | ok result =>
+      cases result with
+      | none => exact .miss ((agree _).mpr read)
+      | some => exact .hit ((agree _).mpr read)
+
 private theorem clearEdits (state : State) (address : Address) (out : Outcome Unit) :
     ListEdits state address (fun _ replacement => replacement = .ok []) out ↔
       editList address (fun _ => .ok []) state = out :=
@@ -164,7 +180,14 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
     (h : Invokes state id args out) : invoke id args state = out := by
   cases h with
   | missing h => cases id <;> simp_all [minArity] <;> rfl
-  | extra excluded => cases id <;> simp_all [invoke] <;> rfl
+  | extra excluded arity =>
+    cases id with
+    | dictGet address =>
+      rename_i first second rest
+      cases rest <;> simp_all [invoke, maxArity]
+      rfl
+    | _ => simp_all [invoke] <;> rfl
+  | unaryExtra arity => cases id <;> simp_all [maxArity] <;> rfl
   | bool => exact runMap _ _ _
   | @lenCollection value out noString noRange reads =>
     have read := items_eq_of_reads reads
@@ -185,6 +208,8 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | listAppend ran => exact (appends_iff_appendAt ..).mp ran
   | listExtend ran => exact (extends_iff_extendAt ..).mp ran
   | listClear ran => simp only [invoke, clearAt, runBind, (clearEdits ..).mp ran]
+  | dictClear ran => simp only [invoke, clearDictAt, runBind, (dictClears_iff_clearDict ..).mp ran]
+  | dictGet ran | dictGetDefault ran => exact (dictGets_iff_getAt ..).mp ran
   | _ => rfl
 
 theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
@@ -202,6 +227,9 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | listClear =>
         simp only [invoke, clearAt, runBind]
         exact .listClear ((clearEdits ..).mpr rfl)
+      | dictClear =>
+        simp only [invoke, clearDictAt, runBind]
+        exact .dictClear ((dictClears_iff_clearDict ..).mpr rfl)
       | _ => exact .missing rfl
     | cons value tail =>
       cases tail with
@@ -212,7 +240,17 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
           · exact .rangeTwo
           · exact .rangeThree
           · exact .rangeExtra
-        | _ => exact .extra (by intro h; cases h)
+        | dictGet =>
+          cases rest with
+          | nil => exact .dictGetDefault ((dictGets_iff_getAt ..).mpr rfl)
+          | cons =>
+            refine .extra ?_ ?_
+            · intro h; cases h
+            · simp [maxArity]
+        | _ =>
+          refine .extra ?_ ?_
+          · intro h; cases h
+          · simp [maxArity]
       | nil =>
         cases id with
         | bool =>
@@ -233,7 +271,8 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | all => exact .all (quantifies_quantify .all false state value)
         | listAppend => exact .listAppend ((appends_iff_appendAt ..).mpr rfl)
         | listExtend => exact .listExtend ((extends_iff_extendAt ..).mpr rfl)
-        | listClear => exact .clearExtra
+        | listClear | dictClear => exact .unaryExtra rfl
+        | dictGet => exact .dictGet ((dictGets_iff_getAt ..).mpr rfl)
         | abs =>
           cases value with
           | scalar value =>
