@@ -1,0 +1,22 @@
+module
+
+public import Silmaril.Languages.Starlark.Lists.Defs
+
+@[expose] public section
+
+namespace Silmaril.Languages.Starlark.Functions.Builtins
+
+/-- Raw byte observations of a valid Starlark text string. The bytes are
+kept independently of UTF-8 decoding so interior fragments are never
+replaced or silently decoded. -/
+def stringBytes (text : String) : ByteArray := text.toUTF8
+
+def stringByteElements (text : String) : List UInt8 := stringBytes text |>.toList
+
+def stringByteAt (text : String) (index : Nat) : Option UInt8 :=
+  (stringByteElements text)[index]?
+
+def stringByteLength (text : String) : Nat :=
+  (stringBytes text).size
+
+end Silmaril.Languages.Starlark.Functions.Builtins

@@ -835,6 +835,34 @@ A first pass computes exact UTF-8 output size. The 65,536-byte ceiling is enforc
 
 The written spec describes Unicode case conversion. CPython applies full multi-scalar mappings, while pinned Go applies simple one-scalar mappings. Controls distinguish U+0130, sharp s, and the ligature ffi, and test title transitions after emitted mappings. Exhaustive mapping controls compare every valid scalar with pinned Go. The checked carrier is valid UTF-8. Elems still needs a byte-preserving iterable representation. Format needs checked field parsing, argument selection and bounded rendering.
 
+## String elems byte foundation
+
+The pinned `string.elems()` method is an opaque, indexable iterable whose
+length and iteration order are measured in bytes. Each element is a one-byte
+string fragment. Interior UTF-8 continuation bytes are therefore observable
+as fragments that are not valid standalone UTF-8 text. For example, the
+`"é🙂".elems()` sequence is `[0xC3, 0xA9, 0xF0, 0x9F, 0x99, 0x82]` in
+the pinned Go representation. This follows the written `string·elems`
+description and pinned Go's `stringElems.Len`, `Index` and iterator rules.
+[Pinned spec][spec-string-elems] · [Pinned Go implementation][go-string-elems]
+
+The Lean foundation keeps the source string's `String.toUTF8` byte array
+without decoding fragments. It proves exact byte-array observation, indexed
+lookup, byte length, and decomposition into one-byte list fragments. The
+executable foundation check and pinned-Go oracle compare indexed and iterator
+bytes on empty, ASCII, and multibyte inputs.
+[Foundation definitions](../../Silmaril/Languages/Starlark/Functions/Builtins/StringElems/Defs.lean) · [Foundation proofs](../../Silmaril/Proofs/Languages/Starlark/Functions/Builtins/StringElems.lean) · [Lean check](../../scripts/starlark/unicode/elems-foundation.lean) · [Go oracle](../../scripts/starlark/unicode/elems-oracle.go)
+
+This is a representation prerequisite rather than a checked source method.
+The current Starlark `Value` carrier accepts only valid `String` text, so it
+cannot retain an interior byte as a language value without decoding or
+replacement. Runtime attribute dispatch, `list(string.elems())`, indexed
+fragment reads, generic iteration, and a source-level operational–denotational
+theorem remain closed. The next slice needs a raw-byte or byte-string value
+carrier with explicit type, equality, hashing, indexing, iteration, and error
+rules, then its lowering and denotation consumers can be added. The existing
+UTF-8 string methods and the separate `bytes.elems` family remain unchanged.
+
 ## Bound dictionary get and clear
 
 `get` accepts one or two positional arguments. Call preparation evaluates
@@ -1105,6 +1133,8 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [go-list-index]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1372-L1392
 [go-list-index-bounds]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1339-L1377
 [go-stock-list-methods]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L95-L103
+[spec-string-elems]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7elems
+[go-string-elems]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L619-L666
 [spec-string-startswith]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7startswith
 [spec-string-endswith]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7endswith
 [go-string-affix]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1952-L1990
