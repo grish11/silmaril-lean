@@ -15,13 +15,14 @@ open Example18.Entry.Interleaved.FinitePools.Fork.Fair
 open PhaseScheduler (Model RelatedPrograms)
 open PhaseScheduler.Peer.Adapter (MatchesSchedule physicalRank roundSchedule)
 
-private structure AtRound {tp sp : OpenCall.Program} (sim : RankedSimulation tp sp) (target : Pool) where
+private structure AtRound {tp sp : OpenCall.Program} (sim : IndexedSimulation tp sp) (target : Pool) where
   pool : Pool
-  related : sim.related target pool
-  safe : Finite.Safe sp pool
+  rank : Nat → Nat
+  related : sim.related rank target pool
+  guard : sim.sourceGuard pool
 
 /-- One chosen match for each target round. The source intervals can still be empty. -/
-private structure Trace {tp sp : OpenCall.Program} (sim : RankedSimulation tp sp) {initial : Pool}
+private structure Trace {tp sp : OpenCall.Program} (sim : IndexedSimulation tp sp) {initial : Pool}
     (target : Run tp initial) (source : Pool) where
   atRound : (k : Nat) → AtRound sim (target.pool k)
   schedule : Nat → List Nat
@@ -30,26 +31,27 @@ private structure Trace {tp sp : OpenCall.Program} (sim : RankedSimulation tp sp
   aligned : ∀ k, MatchesSchedule (target.schedule k) (schedule k)
   noGrowth : ∀ k, schedule k = [] → (target.pool (k + 1)).threads.length = (target.pool k).threads.length
   ranks : ∀ k j, j < (target.pool k).threads.length → j ∉ schedule k →
-    physicalRank (target.pool (k + 1)) j ≤ physicalRank (target.pool k) j ∧
-      (j ∈ target.schedule k → physicalRank (target.pool (k + 1)) j < physicalRank (target.pool k) j)
+    (atRound (k + 1)).rank j ≤ (atRound k).rank j ∧
+      (j ∈ target.schedule k → (atRound (k + 1)).rank j < (atRound k).rank j)
 
 private theorem trace_exists {tp sp : OpenCall.Program} {t s : Pool}
-    (sim : RankedSimulation tp sp) (related : sim.related t s)
-    (safe : Finite.Safe sp s) (target : Run tp t) :
-    Nonempty (Trace sim target s) := by
+    (sim : IndexedSimulation tp sp) {r : Nat → Nat} (related : sim.related r t s)
+    (guard : sim.sourceGuard s) (target : Run tp t) :
+    ∃ trace : Trace sim target s, (trace.atRound 0).rank = r := by
   let seed : AtRound sim (target.pool 0) :=
-    ⟨s, target.start.symm ▸ related, safe⟩
+    ⟨s, r, target.start.symm ▸ related, guard⟩
   let witness (k : Nat) (a : AtRound sim (target.pool k)) :=
-    match_ranked_steps_for sim a.related a.safe (target.steps k)
+    match_indexed_steps sim a.related a.guard (target.steps k)
   let next (k : Nat) (a : AtRound sim (target.pool k)) : AtRound sim (target.pool (k + 1)) :=
-    let evidence := (witness k a).choose_spec.choose_spec
-    ⟨(witness k a).choose_spec.choose, evidence.2.2.1, Finite.reachable_safe a.safe evidence.2.1⟩
+    let chosen := (witness k a).choose_spec
+    let evidence := chosen.choose_spec.choose_spec
+    ⟨chosen.choose_spec.choose, chosen.choose, evidence.2.2.1, sim.after a.guard evidence.2.1⟩
   let configs : (k : Nat) → AtRound sim (target.pool k) := Nat.rec seed next
-  let evidence (k : Nat) := (witness k (configs k)).choose_spec.choose_spec
+  let evidence (k : Nat) := (witness k (configs k)).choose_spec.choose_spec.choose_spec
   exact ⟨⟨configs, fun k => (witness k (configs k)).choose, rfl, fun k => (evidence k).2.1,
-    fun k => (evidence k).1, fun k => (evidence k).2.2.2.1, fun k => (evidence k).2.2.2.2⟩⟩
+    fun k => (evidence k).1, fun k => (evidence k).2.2.2.1, fun k => (evidence k).2.2.2.2⟩, rfl⟩
 
-private theorem eventually_slot {tp sp : OpenCall.Program} {sim : RankedSimulation tp sp} {t s : Pool}
+private theorem eventually_slot {tp sp : OpenCall.Program} {sim : IndexedSimulation tp sp} {t s : Pool}
     {target : Run tp t}
     (fair : target.Fair) (trace : Trace sim target s)
     (k i : Nat) (active : activeAt (trace.atRound k).pool i) :
@@ -64,7 +66,7 @@ private theorem eventually_slot {tp sp : OpenCall.Program} {sim : RankedSimulati
       ⟨e, (steps_other (trace.steps k) sourceBound selected).trans lookup⟩
     obtain ⟨offset, covered⟩ := eventually_slot fair trace (k + 1) i active'
     exact ⟨1 + offset, by simpa only [Nat.add_assoc] using covered⟩
-termination_by physicalRank (target.pool k) i
+termination_by (trace.atRound k).rank i
 
 private theorem sum_le {slots : List Nat} {a b : Nat → Nat}
     (bounds : ∀ j ∈ slots, a j ≤ b j) : (slots.map a).sum ≤ (slots.map b).sum := by
@@ -85,7 +87,7 @@ private theorem sum_strict {slots : List Nat} {a b : Nat → Nat}
     · exact Nat.add_lt_add_of_lt_of_le strict (sum_le tailBounds)
     · exact Nat.add_lt_add_of_le_of_lt (bounds j (by simp)) (ih tailBounds inTail)
 
-private def totalRank (p : Pool) : Nat := ((List.range p.threads.length).map (physicalRank p)).sum
+private def totalRank (p : Pool) (rank : Nat → Nat) : Nat := ((List.range p.threads.length).map rank).sum
 
 private theorem first_selection {program : OpenCall.Program} {p q : Pool} {schedule : List Nat}
     (run : Finite.Steps program p schedule q) (nonempty : schedule ≠ []) :
@@ -94,14 +96,15 @@ private theorem first_selection {program : OpenCall.Program} {p q : Pool} {sched
   | refl => exact (nonempty rfl).elim
   | cons edge _ => exact ⟨_, List.mem_cons_self, step_active edge⟩
 
-private theorem eventually_progress {tp sp : OpenCall.Program} {sim : RankedSimulation tp sp} {t s : Pool}
+private theorem eventually_progress {tp sp : OpenCall.Program} {sim : IndexedSimulation tp sp} {t s : Pool}
     {target : Run tp t}
     (trace : Trace sim target s) (k : Nat) : ∃ offset, trace.schedule (k + offset) ≠ [] := by
   by_cases positive : trace.schedule k ≠ []
   · exact ⟨0, positive⟩
   · have empty := Classical.byContradiction positive
     obtain ⟨i, chosen, active⟩ := first_selection (target.steps k) (target.nonempty k)
-    have strict : totalRank (target.pool (k + 1)) < totalRank (target.pool k) := by
+    have strict : totalRank (target.pool (k + 1)) (trace.atRound (k + 1)).rank <
+        totalRank (target.pool k) (trace.atRound k).rank := by
       unfold totalRank
       rw [trace.noGrowth k empty]
       apply sum_strict (i := i)
@@ -111,7 +114,7 @@ private theorem eventually_progress {tp sp : OpenCall.Program} {sim : RankedSimu
       · exact (trace.ranks k i (slot_bound active.choose_spec) (by simp [empty])).2 chosen
     obtain ⟨offset, next⟩ := eventually_progress trace (k + 1)
     exact ⟨1 + offset, by simpa only [Nat.add_assoc] using next⟩
-termination_by totalRank (target.pool k)
+termination_by totalRank (target.pool k) (trace.atRound k).rank
 
 private theorem mem_window {schedule : Nat → List Nat} {k count offset i : Nat}
     (within : offset < count) (selected : i ∈ schedule (k + offset)) :
@@ -125,7 +128,7 @@ private theorem mem_window {schedule : Nat → List Nat} {k count offset i : Nat
       exact List.mem_append_right _ (ih (k := k + 1) (offset := offset) (by omega)
         (by simpa only [Nat.add_assoc, Nat.add_comm 1 offset] using selected))
 
-private theorem slots_bound {tp sp : OpenCall.Program} {sim : RankedSimulation tp sp} {t s : Pool}
+private theorem slots_bound {tp sp : OpenCall.Program} {sim : IndexedSimulation tp sp} {t s : Pool}
     {target : Run tp t}
     (fair : target.Fair) (trace : Trace sim target s)
     (k : Nat) (slots : List Nat) :
@@ -150,7 +153,7 @@ private theorem slots_bound {tp sp : OpenCall.Program} {sim : RankedSimulation t
       · exact (active activeJ).elim
       · exact covered j memTail activeJ
 
-private theorem window_steps {tp sp : OpenCall.Program} {sim : RankedSimulation tp sp} {t s : Pool}
+private theorem window_steps {tp sp : OpenCall.Program} {sim : IndexedSimulation tp sp} {t s : Pool}
     {target : Run tp t} (trace : Trace sim target s)
     (k count : Nat) :
     Finite.Steps sp (trace.atRound k).pool (roundSchedule trace.schedule k count)
@@ -163,7 +166,7 @@ private theorem window_steps {tp sp : OpenCall.Program} {sim : RankedSimulation 
     have eq : k + 1 + n = k + (n + 1) := by omega
     exact ⟨eq ▸ Finite.append (trace.steps k) steps, append_alignment (trace.aligned k) aligned⟩
 
-private theorem cover_window {tp sp : OpenCall.Program} {sim : RankedSimulation tp sp} {t s : Pool}
+private theorem cover_window {tp sp : OpenCall.Program} {sim : IndexedSimulation tp sp} {t s : Pool}
     {target : Run tp t}
     (fair : target.Fair) (trace : Trace sim target s) (k : Nat) :
     ∃ count, count ≠ 0 ∧ roundSchedule trace.schedule k count ≠ [] ∧
@@ -182,6 +185,28 @@ private theorem cover_window {tp sp : OpenCall.Program} {sim : RankedSimulation 
       covered i (List.mem_range.mpr (slot_bound active.choose_spec)) active
     exact mem_window (by dsimp [count]; omega) selected
 
+theorem match_indexed_rounds {tp sp : OpenCall.Program} {t s : Pool}
+    (sim : IndexedSimulation tp sp) {r : Nat → Nat} (related : sim.related r t s)
+    (guard : sim.sourceGuard s) (target : Run tp t) (fair : target.Fair) :
+    ∃ source : Run sp s, source.Fair ∧
+      ∃ (index : Nat → Nat) (ranks : Nat → Nat → Nat), index 0 = 0 ∧ ranks 0 = r ∧
+        (∀ n, sim.related (ranks n) (target.pool (index n)) (source.pool n)) ∧
+        ∀ n, ∃ count, count ≠ 0 ∧ index (n + 1) = index n + count ∧
+          MatchesSchedule (roundSchedule target.schedule (index n) count) (source.schedule n) := by
+  obtain ⟨trace, initialRank⟩ := trace_exists sim related guard target
+  let window (k : Nat) := cover_window fair trace k
+  let count (k : Nat) := (window k).choose
+  let index : Nat → Nat := Nat.rec 0 fun _ k => k + count k
+  let source : Run sp s :=
+    ⟨fun n => (trace.atRound (index n)).pool, fun n => roundSchedule trace.schedule (index n) (count (index n)),
+      trace.start, fun n => (window_steps trace (index n) (count (index n))).1,
+      fun n => (window (index n)).choose_spec.2.1⟩
+  refine ⟨source, (fun n => (window (index n)).choose_spec.2.2), index, (fun n => (trace.atRound (index n)).rank), rfl, initialRank,
+    (fun n => (trace.atRound (index n)).related), ?_⟩
+  intro n
+  exact ⟨count (index n), (window (index n)).choose_spec.1, rfl,
+    (window_steps trace (index n) (count (index n))).2⟩
+
 theorem match_rounds_for {tp sp : OpenCall.Program} {t s : Pool}
     (sim : RankedSimulation tp sp) (related : sim.related t s)
     (safe : Finite.Safe sp s) (target : Run tp t) (fair : target.Fair) :
@@ -190,19 +215,9 @@ theorem match_rounds_for {tp sp : OpenCall.Program} {t s : Pool}
         (∀ n, sim.related (target.pool (index n)) (source.pool n)) ∧
         ∀ n, ∃ count, count ≠ 0 ∧ index (n + 1) = index n + count ∧
           MatchesSchedule (roundSchedule target.schedule (index n) count) (source.schedule n) := by
-  obtain ⟨trace⟩ := trace_exists sim related safe target
-  let window (k : Nat) := cover_window fair trace k
-  let count (k : Nat) := (window k).choose
-  let index : Nat → Nat := Nat.rec 0 fun _ k => k + count k
-  let source : Run sp s :=
-    ⟨fun n => (trace.atRound (index n)).pool, fun n => roundSchedule trace.schedule (index n) (count (index n)),
-      trace.start, fun n => (window_steps trace (index n) (count (index n))).1,
-      fun n => (window (index n)).choose_spec.2.1⟩
-  refine ⟨source, (fun n => (window (index n)).choose_spec.2.2), index, rfl,
-    (fun n => (trace.atRound (index n)).related), ?_⟩
-  intro n
-  exact ⟨count (index n), (window (index n)).choose_spec.1, rfl,
-    (window_steps trace (index n) (count (index n))).2⟩
+  obtain ⟨source, fairS, index, _, start, _, held, aligned⟩ :=
+    match_indexed_rounds (indexed_of_physical sim) (r := physicalRank t) ⟨rfl, related⟩ safe target fair
+  exact ⟨source, fairS, index, start, fun n => (held n).2, aligned⟩
 
 theorem match_rounds {m : Model} {fs : List Footprint} {t s : Pool}
     (programs : RelatedPrograms m) (policy : Policy m fs) (related : Finite.Related m fs t s)

@@ -1,11 +1,12 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Writing.Literal.Thms
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.EmptyMain.Defs
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.EmptyMain.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.Thms
-import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Writing.Client
+public import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Writing.Client
 
 public section
 namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Writing.Literal.Client
@@ -22,13 +23,13 @@ open _root_.Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry
 open Example18.Entry.Interleaved.FinitePools.Readers
 open Concurrent (PoolStep PoolSteps)
 
-def table (side : Bool) : Program := Loop.install (EmptyMain.program side) place new
+@[expose] def table (side : Bool) : Program := Loop.install (EmptyMain.program side) place new
 
-def initialPool (side : Bool) : Example18.Pool :=
+@[expose] def initialPool (side : Bool) : Example18.Pool :=
   initial prepared EmptyMain.referent.location EmptyMain.referent.tag
     EmptyMain.fArg EmptyMain.gArg Loop.call side
 
-private theorem tables : CallTables (table true) (table false) EmptyMain.noWrites Eq Eq := by
+theorem tables : CallTables (table true) (table false) EmptyMain.noWrites Eq Eq := by
   refine ⟨?_, EmptyMain.tables.f, EmptyMain.tables.g⟩
   intro name called source atSource
   have away : name ≠ "spin" := by rcases called with rfl | rfl <;> decide
@@ -46,11 +47,11 @@ theorem adequate : Adequacy (table true) (table false) (initialPool true) (initi
     (by simp [HeapletView.privateAt, EmptyMain.view]) (fun _ no => no.elim)
     rfl rfl rfl .dispatch
 
-def afterInit (side : Bool) : Source.Expr :=
+@[expose] def afterInit (side : Bool) : Source.Expr :=
   .letE (some "c") (.val [.callId prepared.nextCall])
     (Allocation.callBody (.var "c") EmptyMain.pointer EmptyMain.fArg EmptyMain.gArg side)
 
-def afterWrite (side : Bool) : Example18.Pool :=
+@[expose] def afterWrite (side : Bool) : Example18.Pool :=
   physical (afterInit side) Loop.discard (overwrite (Entry.initCall prepared) place.location new)
 
 theorem write_during_entry (side : Bool) :

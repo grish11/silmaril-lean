@@ -671,12 +671,71 @@ safety from the general theorem to select the caller again.
 [Statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Writing/Literal/Thms.lean)
 [Checked client](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Writing/Literal/Checks.lean)
 
-The theorem is for two fixed no-fork slots, a singleton incoming
-root and one cyclic disjoint writer. It starts with the referent and
-peer byte already allocated. Transport for arbitrary interference,
-dynamic spawning at this coherent boundary, and the logical
-interpretation of arbitrary installed bodies and syntactic contexts
-remain open.
+The fixed-pool theorem uses a singleton incoming root and one
+cyclic disjoint writer. It starts with the referent and peer byte
+already allocated.
+
+## Rank-preserving coherent births
+
+The frozen `ForkPS` is pure. It returns poison to the selected
+thread and emits the unevaluated child expression. The physical
+pool rule updates that parent and appends the spawn list in order.
+In `csim_expr_inner` the target-only branch requires an empty spawn
+list. A positive source match relates newly appended expressions
+under the new thread indices and resumes the selected continuations.
+The frozen result clause can finish a source thread after its target
+has returned. The fair-round interface below requires source-live
+coverage at its round boundaries, so it uses a local synchronous-return
+certificate. Finite result matching still allows source-only completion.
+
+The existing `Fork.Family.Spin.Tree` proofs certify finite fork trees,
+including both parent and child continuation plans, with explicit
+footprint splits and a decreasing outstanding-birth count. Their
+physical scheduler uses `physicalRank`, derived from target syntax.
+A coherent component can carry its own natural rank.
+`Fork.Fair.match_indexed_rounds` generalizes the same round
+construction to transport these ranks through successor witnesses.
+The original syntax-ranked theorem specializes it with the same
+reachable physical source-safety premise. If a source round omits
+an old source-live slot, the local coverage condition gives a
+target selection and the slot's rank strictly decreases. An entirely
+empty source match cannot grow the pool and strictly decreases the
+sum over its current slots. Births always consume a real source
+selection. At a round boundary the owed selections are for the slots
+active at that boundary. Thus a newborn still active at the next
+boundary gets an obligation there, even if it already took a step
+during the birth round.
+
+`Coherent.Pool.Growing.At` reuses the ordinary coherent component and
+its effect. A pending peer certifies the post-fork parent at its old
+rank and the child at each still fresh candidate index. Other slots'
+effects transport both certificates at unchanged ranks. The checked
+fork inversion registers the child at the pre-birth pool length on
+each side, consumes the pending certificate, and changes none of the
+old ranks, including the parent's. `Growing.selected` matches
+every actual growing selection from this relation. The finite result
+and safety theorems use the original pools. `Growing.match_rounds`
+uses the indexed scheduler with a trivial source guard because the
+local certificates already construct physical replay. It takes an
+actual fair target run and derives source fairness.
+
+`Growing.Literal.literal_adequacy` lifts the literal Example 18 caller
+and its disjoint cyclic writer with an additional memory-free spawning
+peer. The parent and child have empty footprints and each discards
+poison and returns a certified result. The client checks schedule
+`[0, 1, 1, 2, 3, 2]`: the caller opens its call, the cyclic peer
+writes `23` over `7`, the spawning peer appends slot three before
+activation, and slots three and two return `47` and `31`. The
+growing theorem matches the child's observation on the original
+source pool. The generic relation admits a finite family of
+initially pending immediate forks, with ordinary no-fork components
+after each birth. Descendant and repeated-fork plans still need
+certificate transfer into this coherent interface. Arbitrary
+interference, spawning from arbitrary contexts, and unrestricted
+installed bodies and syntactic contexts remain open.
+[Growing statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Thms.lean)
+[Literal statement](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Literal/Thms.lean)
+[Checked client](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Literal/Checks.lean)
 
 ## Frozen anchors
 
@@ -700,9 +759,9 @@ SHA-256 is
   and retag macros used by the whole expression.
 - `tree_borrows/parallel_subst.v:59–74,111–145` fixes binder masking and
   insertion for simultaneous substitution.
-- `tree_borrows/expr_semantics.v:417–441,456–463,468–472,489–510`
+- `tree_borrows/expr_semantics.v:417–441,456–463,468–479,489–510`
   and `tree_borrows/bor_semantics.v:880–889,918–926,970–978` give allocation,
-  reference, dereference, let, call, copy, write and protector exit.
+  reference, dereference, let, call, fork, copy, write and protector exit.
 - `simulation/closed_sim.v:35–54,133–135,187–192` distinguishes
   finite source completion, target stuttering in the least fixpoint,
   and source progress returning to the greatest fixpoint.
@@ -714,8 +773,8 @@ SHA-256 is
   `simulation/lifting.v:361–373`, and
   `tree_borrows/logical_state.v:1276–1283,1478–1492` give the logical
   call, external result relation, and continuation hypothesis.
-- `simulation/language.v:465–477,973–980` gives physical call inversion
-  and lookup from safe source reachability.
+- `simulation/language.v:465–477,905–916,973–980` gives physical call
+  inversion, lookup from safe source reachability, and pool append.
 - `tree_borrows/logical_state.v:165–172`,
   `simulation/closed_sim.v:629–693`, `tree_borrows/adequacy.v:31–65`,
   and `simulation/adequacy.v:311–354` locate state interpretation,
