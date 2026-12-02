@@ -48,7 +48,7 @@ policies for values outside the corresponding operation laws.
 | Common value carrier, equality, membership, §§6.1–6.2, 16.1.6 | `Data.Model.ext_iff` characterizes equality for every value in the pure-set model. `Tagged.Value.set_eq_iff` characterizes equality of recognized set values. Tagged equality is Lean equality, including on mixed values. [Pure-set laws](tla-data.md) · [Tagged contracts](tla-tagged-values.md) | DataElab lowers equality, inequality, membership and nonmembership using Lean equality and supplied membership. Its evaluation interface imposes no global set extensionality. The tagged adapter gives conditional set extensionality and membership laws. |
 | `TRUE`, `FALSE`, `BOOLEAN`, logical operators and junction lists, §§16.1.1–3 | Tagged Boolean embedding, exact Boolean membership, `isTrue`, proposition reification, negation and conjunction laws. DataElab’s `Booleans` carries true/false, a holds predicate, and invalid-operand policy. | DataElab lowers those constants, negation, conjunction, disjunction, implication, equivalence and aligned junctions. The caller must supply the chosen Boolean interpretation. See the [Boolean audit](#tagged-values-and-reference-fit). |
 | IF, CASE and OTHER, §16.1.4 | DataElab evaluates IF at a Boolean guard. CASE applies the model's choice to the **result values** of all true arms, with OTHER or empty choice when all guards are false. Both forms use a caller policy for ill-typed guards. | The native CASE gate covers overlap, both no-arm results, ill-typed guards and action operands. The original MemQWr lowers through Sequences.Tail. [CASE equations and source gate](tla-data-elab.md#values-and-admitted-syntax) |
-| Set enumeration and algebra, §§6.1, 16.1.6 | The pure-set model covers enumeration, binary union, intersection, difference, subset, `UNION` and `SUBSET`. Tagged sets expose enumeration, subset and bounded powerset, with exact membership laws for binary and unary union. | DataElab lowers enumeration, binary `\cup` and unary `UNION`. The tagged collection profile uses a fixed policy for unrecognized operands. Intersection, difference, subset comparison and `SUBSET` resolve and receive levels. Tagged powerset maps each subset payload back to a tagged set. |
+| Set enumeration and algebra, §§6.1, 16.1.6 | The pure-set model and tagged sets cover enumeration, binary union, intersection, difference, subset, `UNION` and `SUBSET`. The tagged laws characterize extensional membership and inclusion on arbitrary set-valued operands, including empty sets. | Native DataElab collections lower all these operators. The tagged profile uses a fixed policy for unrecognized operands. [Source denotations and premises](#row-1-set-algebra-products-and-case) |
 | Filtering and set image, §16.1.6 | Both value layers supply separation and bounded mathematical image over arbitrary predicates/functions. | The core lowers one-name filters and images. Collections also lower tuple filters and grouped or tuple images. Tuple filters select by exact arity, and images project the fixed no-witness choice when destructuring fails. All domains are evaluated outside the binders. [Binder semantics](tla-data-elab.md#grouped-and-tuple-binders) |
 | Rigid `∀` and `∃`, §§1.3, 16.1.1 | The pure-set model gives bounded and unbounded laws, including empty-domain truth and falsehood. These are rigid witnesses in a common carrier. | DataElab lowers plain-name binders in both forms, including multiple groups and independent names sharing a bound. The collection profile adds bounded tuple patterns with exact tuple membership. Temporal witnesses have a separate row. |
 | `CHOOSE`, §§6.6, 16.1.2, (16.1)–(16.2) | `ChoicePolicy` has a witness law and extensional congruence. All unsatisfiable predicates yield the same model-fixed choice on false. Bounded choice uses the conjunction with membership. | DataElab lowers plain identifier choice with or without a bound. The collection profile also lowers tuple choice in both forms and permits an arbitrary no-witness result. The same policy must serve every valuation. |
@@ -198,7 +198,7 @@ parallel. Keep the source pins and profile premises in each regression.
 
 | Order | Slice and dependency | Acceptance fixture or theorem |
 | --- | --- | --- |
-| 1 | Set algebra, products and CASE (§§16.1.4, 16.1.6, 16.1.9) | Parse and lower definitions using `\cap`, `\`, `\subseteq`, `UNION`, `SUBSET` and `S \X T \X U`. Prove membership laws, flat product keys and the distinct nesting of `S \X (T \X U)`. The CASE portion has landed, including the choice, fallback and endpoint equations and the [Tail source gate](tla-sequences.md#original-tail-body). |
+| 1 | Set algebra, products and CASE (§§16.1.4, 16.1.6, 16.1.9). Complete for the checked tagged collection profile. | Native source denotations check `\cap`, `\`, `\subseteq`, `SUBSET`, `UNION`, and the distinct flat and right-nested keys of `S \X T \X U` and `S \X (T \X U)`. [Fixture, laws and limitations](#row-1-set-algebra-products-and-case) |
 | 2 | Standard numbers (§§16.1.11, 18.4) | Use pinned `Naturals` and `Integers` identities to lower `-(2^3) \div 3` and `(-8) % 3`. Prove quotient/remainder equations and specify the divisor guards. Extend the carrier for `Reals` and `ProtoReals`. Check `1.25 = 5 / 4` and `1.0 = 1` with exact decimal and compatible integer embeddings, then add real exponentiation and the stipulated `Infinity` cases. |
 | 3 | Sequences and `STRING` (§§16.1.10, 18.1) | The direct `SelectSeq` profile proves the ordered filter equation, including `SelectSeq(<<1, 2, 1, 3>>, LAMBDA n : n = 1) = <<1, 1>>`, empty results and a resolved state-dependent predicate. Extend the pinned profile with `\o` and `SubSeq`. Define `STRING` using the chosen character repertoire and check an escaped literal and `""` against `Seq(Char)`. [SelectSeq](tla-sequences.md#selectseq) |
 | 4 | FiniteSets, Bags and mathematical TLC helpers (§§14.7, 18.2–3). Use the remaining set laws from 1 where needed. | Parse `Cardinality({1, 1, 2}) = 2` and `~IsFiniteSet(Nat)` and prove their equations. Prove that `SetToBag({1, 2}) (+) SetToBag({2})` counts `2` twice and has `BagCardinality` 3. Test `@@` at a shared key and at keys found exclusively on each side, using the pinned TLC module identity. |
@@ -213,19 +213,61 @@ parallel. Keep the source pins and profile premises in each regression.
 | 13 | Temporal proof certificates and composed module obligations (TLA+2 §§7.7–8, 8.3). Build on 6, 7, 11 and 12. | Use the original BoundedQueue `QueueSafety` tree to extract initialization, bracket preservation and QED obligations. Preserve the unresolved `OMITTED` leaf in the intact fixture. A separate proof-complete variant should certify the same statement by a sound invariant rule and fail when preservation is missing. Then exercise a temporal citation to an instantiated theorem with all substituted premises. |
 | 14 | Correspondence across the passes. Extend each profile as its denotation and rules land. | Prove that alpha-renaming a parsed binder preserves resolution and lowered satisfaction, starting with a LET under prime and a separately tested lexical hidden coordinate through INSTANCE. Then prove the pass-to-reference denotation theorem by construct for the admitted fragment. |
 
+### Row 1 set algebra, products and CASE
+
+The audit of main at `7c536e8d7578294b5eed52aaab76d01aeffbec77` confirmed
+binary union in the original Memory source, CASE choice, fallback and
+endpoint equations (including Sequences.Tail), and unary union and product
+denotations in the original WriteThroughCache predicates. The earlier
+collection examples already checked a flat product, a left-grouped product,
+an invalid factor, and a product with a primed operand inside `UNION`.
+[#5643](https://github.com/hiloopai/silmaril-lean/pull/5643) ·
+[#5833](https://github.com/hiloopai/silmaril-lean/pull/5833) ·
+[#5983](https://github.com/hiloopai/silmaril-lean/pull/5983) ·
+[Collection examples](../../Silmaril/Logic/Temporal/TLA/DataElab/Collections/Examples.lean)
+
+The set algebra fixture parses both complete modules, resolves the native
+builtins, checks 18 constant-level definitions, one state-level definition
+and the action-level `Step`, and lowers each through the collection
+selectors with empty external level and denotation signatures. The kernel
+checks the selected terms' scope and the denotation equations. The
+intersection and difference laws quantify over arbitrary elements of the
+tagged carrier. The subset comparison has exact TRUE and FALSE laws, with
+an element witnessing failure of inclusion. Powerset membership requires a
+tagged set included in the operand. The fixture includes literal empty-set
+cases and the law `UNION (SUBSET S) = S`. The flat product excludes nested
+pair keys and the nested product excludes flat triple keys.
+`Step` uses the target assignment inside the
+primed difference and powerset, and the source assignment on the other side.
+Unicode `∩`, `⊆` and `×` lower to the same terms as their ASCII spellings.
+[ASCII source](../../tests/semantics/tla-collection-binders/SetAlgebra.tla) ·
+[Unicode source](../../tests/semantics/tla-collection-binders/SetAlgebraUnicode.tla) ·
+[Lean fixture and axiom audit](../../tests/semantics/tla-collection-binders/SetAlgebra.lean)
+
+The equations assume set-tagged operands under a fixed tagged policy.
+`UNION` also requires every member of its operand to carry the set tag.
+The new operators pass unrecognized operands to the caller's fixed
+collection policy. Source admission is scoped to the collection fragment.
+The source gate compares JavaCC syntax and SANY semantic operator levels
+against the pinned revision above. General source adequacy and finite
+execution for the tagged carrier remain open.
+[Tagged set laws](../../Silmaril/Logic/Temporal/TLA/Data/Tagged/Thms.lean) ·
+[Adapter equations and fallback](../../Silmaril/Logic/Temporal/TLA/DataElab/Collections/Tagged.lean) ·
+[Reference §16.1.6](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=317)
+
 ## Reproducing the checks
 
 ```sh
 lake build --wfail +Silmaril.Logic.Temporal.TLA.ProofFrontEnd.Examples
 python3 -I tests/semantics/tla-parser/check.py --sany
 python3 -I tests/semantics/tla-named-functions/check.py --sany
-python3 -I tests/semantics/tla-collection-binders/check.py
+python3 -I tests/semantics/tla-collection-binders/check.py --sany
 python3 -I tests/semantics/tla-temporal-source/check.py
 python3 -I tests/semantics/tla-sequence-source/check.py
 make tla-acp-source-check
 ```
 
-The two `--sany` runs need a JDK and Ant. The intact-source gates verify
+The `--sany` runs need a JDK and Ant. The intact-source gates verify
 fixture hashes and audit the stated Lean axiom closures. Scoped `make check`
 runs the associated source gates for the relevant Lake targets. The additional
 [SANY comparison for ACP_SB](tla-acp-sb-resolution.md) checks frontend levels.
