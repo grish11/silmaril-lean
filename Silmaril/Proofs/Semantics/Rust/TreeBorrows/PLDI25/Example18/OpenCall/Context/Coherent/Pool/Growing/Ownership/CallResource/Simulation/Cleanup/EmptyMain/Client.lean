@@ -14,6 +14,8 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Program.Thms
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Defs
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Heap.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.PublicHeap.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint.Thms
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.PublicScalar.Defs
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.PublicScalar.Thms
@@ -447,6 +449,88 @@ theorem composite_close [ProgramResource GF] [PublicCallResource GF] [Taint.Reso
 
 /-- Relate the public pointer actually returned by both installed writers,
 then publish the aligned byte and recover its resource-valued observation. -/
+theorem composite_publication_heap [ProgramResource GF] [PublicCallResource GF] [Taint.Resource GF] :
+    ⊢ |==> ∃ names : Composite.Names,
+      Composite.WithPublicHeap (GF := GF) names (entryTable 0) (entryTable 10) Eq
+        { Composite.Maps.empty with calls := callEntry protector ∅, tags := publishedTags }
+        (written 0) (written 0) ∗
+      CallResource.Fragment names.borrow.calls protector ∅ ∗
+      PublicScalar.Related names.borrow.tags names.publicCalls (.pointer address rootTag) (.pointer address rootTag) ∗
+      PublicScalar.At names.borrow.tags names.publicCalls (written 0) (written 0) address ∗
+      ⌜Concurrent.PoolSteps (Entry.Scheduled.Step (denote (entryTable 0))) start
+          (List.replicate 13 0) (writerResult 0) ∧
+        Concurrent.PoolSteps (Entry.Scheduled.Step (denote (entryTable 10))) start
+          (List.replicate 13 0) (writerResult 10) ∧
+        Concurrent.PoolSteps (Entry.Scheduled.Step (denote (entryTable 10))) start
+          (List.replicate 16 0) (checkpoint 0) ∧
+        rootTag < (written 0).nextTag ∧
+        ∃ value : Sparse.Scalar, (written 0).heap address = some value ∧
+          PublicScalar.Observation (.integer 0) value⌝ := by
+  imod (Composite.init_public_heap (GF := GF) (entryTable 0) (entryTable 10) Eq) with ⟨%names, interpretation⟩
+  iunfold Composite.WithPublicHeap at interpretation
+  icases interpretation with ⟨interpretation, _⟩
+  isimp only [Composite.Interp, Composite.Maps.empty, TablesAt] at interpretation
+  icases interpretation with ⟨⟨#target, #source⟩, world, registry, taint⟩
+  ihave %targetPaths := owned_writer_paths names.programs.target 0 $$ target
+  ihave %sourcePaths := owned_writer_paths names.programs.source 10 $$ source
+  imod (prepare_publication names.borrow) $$ world with ⟨world, call, writer, #root⟩
+  ihave registry := empty_registry_through_writer names.publicCalls names.borrow.calls $$ registry
+  ihave taint : Taint.InterpAt names.taint ∅ (written 0) $$ [taint]
+  · iapply Taint.empty_at $$ taint
+  let maps : Composite.Maps := { Composite.Maps.empty with tags := activeTags }
+  let before := { maps with
+    calls := callEntry protector (writerPayload writerTag protectedEntries)
+    target := writerView writerTag address (.integer 0)
+    source := writerView writerTag address (.integer 0) }
+  have privateByte : (heapletProjection (written 0).blocks.layout before.tags before.target).privateAt
+      (callProjection (written 0).blocks.layout before.calls) address :=
+    CallResource.Simulation.Cleanup.writer_is_private (by rfl) has_payload
+  ihave #privateHeap : PublicHeap.Related names.borrow.tags names.publicCalls
+      (heapletProjection (written 0).blocks.layout before.tags before.target)
+      (callProjection (written 0).blocks.layout before.calls) (written 0) (written 0) $$ []
+  · iapply PublicHeap.of_private (GF := GF) (tags := names.borrow.tags) (publicCalls := names.publicCalls)
+      (fun _ => rfl) (fun loc present => (written_heap_only 0 present).symm ▸ privateByte)
+  ihave combined : Composite.WithPublicHeap names (entryTable 0) (entryTable 10) Eq
+      before (written 0) (written 0) $$ [world registry taint]
+  · simp only [Composite.WithPublicHeap, Composite.Interp, before, maps, Composite.Maps.empty, TablesAt]
+    iframe target source world registry taint privateHeap
+  ihave #scalars : PublicScalar.Related names.borrow.tags names.publicCalls
+      (.integer 0) (.integer 0) $$ []
+  · simp only [PublicScalar.Related, PublicScalar.withCalls]
+    exact pure_intro True.intro
+  ihave #pointer : PublicScalar.Related names.borrow.tags names.publicCalls
+      (.pointer address rootTag) (.pointer address rootTag) $$ []
+  · simp only [PublicScalar.Related, PublicScalar.withCalls]
+    iframe root
+    exact pure_intro ⟨True.intro, True.intro⟩
+  imod (Composite.publish_heap names (maps := maps) (loc := address) (tag := writerTag)
+    (entries := protectedEntries) (vt := .integer 0) (vs := .integer 0) (fun _ => rfl)
+    (PublicScalar.Related names.borrow.tags names.publicCalls
+      (.pointer address rootTag) (.pointer address rootTag))) $$
+      [$combined $call $writer $scalars $pointer] with ⟨combined, call, _, #returned⟩
+  iunfold Composite.WithPublicHeap at combined
+  icases combined with ⟨world, #heap⟩
+  have noPrivate : ¬ (heapletProjection (written 0).blocks.layout publishedTags ∅).privateAt
+      (callProjection (written 0).blocks.layout (callEntry protector ∅)) address :=
+    CallResource.Simulation.Cleanup.no_private_empty
+  isimp only [maps, Composite.Maps.empty] at heap
+  have published := PublicHeap.at_public (GF := GF) (tags := names.borrow.tags)
+    (publicCalls := names.publicCalls) (t := written 0) (s := written 0) (by rw [written_byte 0]; rfl) noPrivate
+  simp only [publishedTags] at published
+  ihave #byte := published $$ heap
+  ihave ⟨world, %observed⟩ := Composite.observe_pointer names $$ [$world $returned]
+  ihave ⟨%other, %loaded, _⟩ := PublicScalar.read_at (written_byte 0) $$ byte
+  imodintro
+  iexists names
+  simp only [Composite.WithPublicHeap, publishedTags, Composite.Maps.empty]
+  isimp only [maps, Composite.Maps.empty] at world
+  iframe world heap call returned byte
+  rw [denote_entry 0, denote_entry 10]
+  have aligned := append sourcePaths.2 (Entry.Scheduled.prefix_run align_prefix)
+  exact pure_intro ⟨targetPaths.1, sourcePaths.1, aligned, observed.2.2.1, other, loaded⟩
+
+/-- Relate the public pointer actually returned by both installed writers,
+then publish the aligned byte and recover its resource-valued observation. -/
 theorem composite_publication [ProgramResource GF] [PublicCallResource GF] [Taint.Resource GF] :
     ⊢ |==> ∃ names : Composite.Names,
       Composite.Interp (GF := GF) names (entryTable 0) (entryTable 10) Eq
@@ -464,47 +548,71 @@ theorem composite_publication [ProgramResource GF] [PublicCallResource GF] [Tain
         rootTag < (written 0).nextTag ∧
         ∃ value : Sparse.Scalar, (written 0).heap address = some value ∧
           PublicScalar.Observation (.integer 0) value⌝ := by
-  imod (Composite.init (GF := GF) (entryTable 0) (entryTable 10) Eq) with ⟨%names, interpretation⟩
-  isimp only [Composite.Interp, Composite.Maps.empty, TablesAt] at interpretation
-  icases interpretation with ⟨⟨#target, #source⟩, world, registry, taint⟩
-  ihave %targetPaths := owned_writer_paths names.programs.target 0 $$ target
-  ihave %sourcePaths := owned_writer_paths names.programs.source 10 $$ source
-  imod (prepare_publication names.borrow) $$ world with ⟨world, call, writer, #root⟩
-  ihave registry := empty_registry_through_writer names.publicCalls names.borrow.calls $$ registry
-  ihave taint : Taint.InterpAt names.taint ∅ (written 0) $$ [taint]
-  · iapply Taint.empty_at $$ taint
-  let maps : Composite.Maps := { Composite.Maps.empty with tags := activeTags }
-  ihave combined : Composite.Interp names (entryTable 0) (entryTable 10) Eq
-      { maps with
-        calls := callEntry protector (writerPayload writerTag protectedEntries)
-        target := writerView writerTag address (.integer 0)
-        source := writerView writerTag address (.integer 0) } (written 0) (written 0) $$ [world registry taint]
-  · simp only [Composite.Interp, maps, Composite.Maps.empty, TablesAt]
-    iframe target source world registry taint
-  ihave #scalars : PublicScalar.Related names.borrow.tags names.publicCalls
-      (.integer 0) (.integer 0) $$ []
-  · simp only [PublicScalar.Related, PublicScalar.withCalls]
-    exact pure_intro True.intro
-  ihave #pointer : PublicScalar.Related names.borrow.tags names.publicCalls
-      (.pointer address rootTag) (.pointer address rootTag) $$ []
-  · simp only [PublicScalar.Related, PublicScalar.withCalls]
-    iframe root
-    exact pure_intro ⟨True.intro, True.intro⟩
-  imod (Composite.publish_scalar names (maps := maps) (loc := address) (tag := writerTag)
-    (entries := protectedEntries) (vt := .integer 0) (vs := .integer 0) (fun _ => rfl)
-    (PublicScalar.Related names.borrow.tags names.publicCalls
-      (.pointer address rootTag) (.pointer address rootTag))) $$
-      [$combined $call $writer $scalars $pointer] with ⟨combined, call, _, #byte, #returned⟩
-  ihave ⟨combined, %observed⟩ := Composite.observe_pointer names $$ [$combined $returned]
-  ihave ⟨%other, %loaded, _⟩ := PublicScalar.read_at (written_byte 0) $$ byte
+  imod (composite_publication_heap (GF := GF)) with ⟨%names, world, call, #pointer, #byte, %run⟩
+  iunfold Composite.WithPublicHeap at world
+  icases world with ⟨world, _⟩
   imodintro
   iexists names
-  isimp only [maps, Composite.Maps.empty] at combined
-  simp only [publishedTags, Composite.Maps.empty]
-  iframe combined call returned byte
-  rw [denote_entry 0, denote_entry 10]
-  have aligned := append sourcePaths.2 (Entry.Scheduled.prefix_run align_prefix)
-  exact pure_intro ⟨targetPaths.1, sourcePaths.1, aligned, observed.2.2.1, other, loaded⟩
+  iframe world call pointer byte %run
+
+/-- Using the installed publication's pointer result, execute the literal
+follow-on allocation and pointer store. Both public bytes are interpreted,
+including the old writer byte outside the allocation footprint. -/
+theorem publication_pointer_extension [ProgramResource GF] [PublicCallResource GF] [Taint.Resource GF] :
+    ⊢ |==> ∃ names : Composite.Names,
+      PublicHeap.Related (GF := GF) names.borrow.tags names.publicCalls
+        (CallResource.Simulation.heapletProjection pointerExtension.blocks.layout publishedTags ∅)
+        (CallResource.Simulation.callProjection pointerExtension.blocks.layout (callEntry protector ∅))
+        pointerExtension pointerExtension ∗
+      PublicScalar.At names.borrow.tags names.publicCalls pointerExtension pointerExtension address ∗
+      PublicScalar.At names.borrow.tags names.publicCalls pointerExtension pointerExtension (2, 0) ∗
+      ⌜Source.Steps (Entry.Allocation.Head (denote (entryTable 0))) 3 pointerExtensionCode (written 0)
+          (.val [.poison]) pointerExtension ∧
+        Source.Steps (Entry.Allocation.Head (denote (entryTable 10))) 3 pointerExtensionCode (written 0)
+          (.val [.poison]) pointerExtension ∧
+        pointerExtension.heap address = some (.integer 0) ∧
+        pointerExtension.heap (2, 0) = some (.pointer address rootTag)⌝ := by
+  imod (composite_publication_heap (GF := GF)) with ⟨%names, world, _, #pointer, _, _⟩
+  iunfold Composite.WithPublicHeap at world
+  icases world with ⟨_, #heap⟩
+  isimp only [Composite.Maps.empty] at heap
+  have frame (loc : Location) (away : loc ≠ (2, 0)) :
+      pointerExtension.heap loc = (written 0).heap loc := by
+    simp [pointerExtension, Entry.Allocation.withCell, away]
+  have newByte : pointerExtension.heap (2, 0) = some (.pointer address rootTag) := rfl
+  have oldByte : pointerExtension.heap address = some (.integer 0) :=
+    (frame address (by decide)).trans (written_byte 0)
+  have update := PublicHeap.update (GF := GF) (tags := names.borrow.tags) (publicCalls := names.publicCalls)
+    (view := heapletProjection (written 0).blocks.layout publishedTags ∅)
+    (owners := callProjection (written 0).blocks.layout (callEntry protector ∅))
+    (view' := heapletProjection pointerExtension.blocks.layout publishedTags ∅)
+    (owners' := callProjection pointerExtension.blocks.layout (callEntry protector ∅))
+    (fun loc => loc = (2, 0)) (fun _ => rfl) frame frame
+    (fun _ _ held => (CallResource.Simulation.Cleanup.no_private_empty held).elim)
+  ihave #patch : iprop(□ ∀ loc : Location,
+      ⌜loc = (2, 0) ∧ (pointerExtension.heap loc).isSome = true⌝ -∗
+      PublicScalar.At names.borrow.tags names.publicCalls pointerExtension pointerExtension loc ∨
+        ⌜(heapletProjection pointerExtension.blocks.layout publishedTags ∅).privateAt
+          (callProjection pointerExtension.blocks.layout (callEntry protector ∅)) loc⌝) $$ []
+  · imodintro
+    iintro %loc %present
+    have same := present.1
+    subst loc
+    ileft
+    iapply (PublicScalar.at_of_lookup newByte newByte) $$ pointer
+  ihave #extended := update $$ heap patch
+  have publicAt {loc : Location} (present : (pointerExtension.heap loc).isSome = true) :=
+    PublicHeap.at_public (GF := GF) (tags := names.borrow.tags) (publicCalls := names.publicCalls)
+      (t := pointerExtension) (s := pointerExtension)
+      (view := heapletProjection pointerExtension.blocks.layout publishedTags ∅)
+      (owners := callProjection pointerExtension.blocks.layout (callEntry protector ∅))
+      present CallResource.Simulation.Cleanup.no_private_empty
+  ihave #old := publicAt (loc := address) (by rw [oldByte]; rfl) $$ extended
+  ihave #new := publicAt (loc := (2, 0)) (by rw [newByte]; rfl) $$ extended
+  imodintro
+  iexists names
+  iframe extended old new
+  exact pure_intro ⟨pointer_extension_steps _, pointer_extension_steps _, oldByte, newByte⟩
 
 end Iris
 

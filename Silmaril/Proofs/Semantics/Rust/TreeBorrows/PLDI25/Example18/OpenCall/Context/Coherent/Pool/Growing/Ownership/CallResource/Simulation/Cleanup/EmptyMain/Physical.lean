@@ -4,6 +4,7 @@ public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Cont
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Suffix.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.ProtectorEnd.Thms
@@ -103,6 +104,35 @@ private theorem written_blocks (value : Int) (b : Block) :
 theorem written_byte (value : Int) :
     (written value).heap address = some (.integer value) := by
   simp [written, OpenCall.overwrite]
+
+/-- The fixed installed writer has allocated exactly its writer address. -/
+theorem written_heap_only (value : Int) {loc : Location}
+    (present : ((written value).heap loc).isSome = true) : loc = address := by
+  by_cases same : loc = address
+  · exact same
+  · simp [written, OpenCall.overwrite, protectedState, Entry.retagRoot, opened,
+      Entry.initCall, allocated, Entry.Allocation.withCell, Sparse.empty, same] at present
+
+theorem pointer_extension_steps (table : OpenCall.Program) :
+    Source.Steps (Entry.Allocation.Head table) 3 pointerExtensionCode (written 0)
+      (.val [.poison]) pointerExtension := by
+  have fresh : Entry.Allocation.FreshBlock (written 0).heap 2 := by
+    refine ⟨?_, .inr ⟨address, by rw [written_byte 0]; rfl, rfl⟩⟩
+    intro loc present
+    rw [written_heap_only 0 present]
+    decide
+  have missing : (written 0).blocks 2 = none := by rw [written_blocks]; rfl
+  let p := Entry.Allocation.cell (written 0) 2
+  let value := Sparse.Scalar.pointer address rootTag
+  let body : Source.Expr := .write (.var "x") (.val [value])
+  let allocated := Entry.Allocation.withCell (written 0) 2 .poison
+  refine ⟨.letE (some "x") (.place p) body, allocated,
+    ⟨[.letRhs (some "x") body], _, _, rfl, rfl, .alloc fresh missing⟩, ?_⟩
+  have substituted : body.bindResult (some "x") (.place p) = .write (.place p) (.val [value]) := by
+    simp [body, Expr.bindResult, Expr.subst, Result.toExpr]
+  refine ⟨.write (.place p) (.val [value]), allocated,
+    ⟨[], _, _, rfl, substituted.symm, .entry (.copyBind (.bind rfl))⟩, ?_⟩
+  exact ⟨_, pointerExtension, ⟨[], _, _, rfl, rfl, Entry.Allocation.write_cell .poison value⟩, rfl, rfl⟩
 
 theorem checkpoint_protected (value : Int) :
     CallResource.ProtectedAt (checkpoint value).state protector writerTag address := by

@@ -46,6 +46,15 @@ def writerResult (value : Int) : Example18.Pool :=
 def checkpoint (v : Int) : Example18.Pool :=
   ⟨[.inl (cleanup v)], Guarded.EmptyMain.written v⟩
 
+/-- A follow-on command at the publication endpoint stores the returned
+pointer in an additional scalar allocation. -/
+def pointerExtensionCode : Source.Expr :=
+  .letE (some "x") (.alloc 1) (.write (.var "x") Guarded.EmptyMain.publicArg.toExpr)
+
+def pointerExtension : Sparse.State :=
+  Entry.Allocation.withCell (Guarded.EmptyMain.written 0) 2
+    (.pointer address Guarded.EmptyMain.rootTag)
+
 def closed : Sparse.State := { Guarded.EmptyMain.written 0 with calls := [0] }
 
 /-- The actual selected slot immediately after EndCall, before binding poison. -/

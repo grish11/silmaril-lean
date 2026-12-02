@@ -10,10 +10,32 @@ open Example18
 open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership
 open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource
 open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation
-open Iris Iris.Algebra Iris.BI
+open Iris Iris.Algebra Iris.BI Iris.Std.PartialMap
 open ProtectorEnd (EndPlan ActivatedExit)
 
 attribute [local instance] lexOrd
+
+/-- The represented singleton writer can only justify privacy at its own
+byte, regardless of the physical heap domain. -/
+theorem writer_private_at {layout : Sparse.Layout} {kinds : TagView.Table} {owners : CallMap}
+    {tag : Sparse.NumericTag} {loc other : Location} {value : Sparse.Scalar}
+    (held : (heapletProjection layout kinds (writerView tag loc value)).privateAt owners other) :
+    other = loc :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.writer_private_at held
+
+/-- Empty represented target views cannot support a private location. -/
+theorem no_private_empty {layout : Sparse.Layout} {kinds : TagView.Table} {owners : CallMap}
+    {loc : Location} : ¬ (heapletProjection layout kinds ∅).privateAt owners loc :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.no_private_empty
+
+/-- The active view and the selected ensuring-access entry give the
+directional private witness used before publication. -/
+theorem writer_is_private {layout : Sparse.Layout} {kinds : TagView.Table} {c : CallId} {payload : Payload}
+    {tag : Sparse.NumericTag} {loc : Location} {value : Sparse.Scalar}
+    (kind : get? kinds tag = some .active) (ensures : Ensures payload tag loc) :
+    (heapletProjection layout kinds (writerView tag loc value)).privateAt
+      (callProjection layout (callEntry c payload)) loc :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.writer_is_private kind ensures
 
 /-- The physical free deletes exactly the selected allocation. -/
 theorem free_effect {s next : Sparse.State} {loc : Location} {tag : Sparse.NumericTag}
