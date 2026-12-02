@@ -39,7 +39,7 @@ private def checkOrdinary (source : Source.Module) (completion : Completion) (ou
     | _ => false
 
 private def initialHeap : Core.Closure.Heap :=
-  ⟨1, fun index => if index = 0 then some (.int 37) else none⟩
+  ⟨1, fun index => if index = 0 then some (.int 37) else none, []⟩
 
 private def heapInts (heap : Core.Closure.Heap) : List (Option Int) :=
   (List.range heap.next).map (integerGlobal ∘ heap.contents)

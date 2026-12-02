@@ -93,6 +93,7 @@ or discard their returned value. -/
 inductive Body (layout : Layout) where
   | ret (value : Operand layout)
   | store (destination : Slot layout) (value : Operand layout) (next : Body layout)
+  | storeGlobal (name : String) (value : Operand layout) (next : Body layout)
   | storeDictionary (destination : Fin layout.locals) (entries : List Core.Module.Dictionary.Entry) (next : Body layout)
   | assert (test : Operand layout) (next : Body layout)
   | assertFreevars (test : FreevarsTest layout) (next : Body layout)
@@ -232,7 +233,7 @@ def NameRead.evalIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout
     NameRead layout → Except Failure Value
   | .slot location => frame.read heap location
   | .global name =>
-    match globals name with
+    match heap.lookupGlobal globals name with
     | some value => .ok value
     | none => .error (.defined (.nameError name))
 
@@ -957,7 +958,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .readGlobal name => readHeap ops ((NameRead.global name).evalIn globals · frame)
   | .intDivMod op numerator divisor => fun heap =>
     withHeap heap ((op.eval numerator divisor).map Value.int |>.mapError .defined)
-  | .dictionaryGet test => readHeap ops (evalDictionaryGet · globals test)
+  | .dictionaryGet test => readHeap ops (fun heap => evalDictionaryGet heap (heap.lookupGlobal globals) test)
   | .instanceDictionary receiver => readDictionaryWith ops globals frame receiver
   | .readAttribute receiver field => readHeap ops fun heap =>
     (receiver.evalIn globals heap frame).bind (fun value => readValueAttribute heap value field)
@@ -1223,6 +1224,10 @@ def advanceWith (table : CodeTable) (globals : GlobalLookup) (builder : Class.Bu
     some <| match operand.prepareIn globals heap frame with
     | .ok value reached => resumeStore reached frame destination value next stack
     | .error error reached => fail reached stack error
+  | .running heap frame (.storeGlobal name operand next) stack =>
+    some <| match operand.prepareIn globals heap frame with
+    | .ok value reached => (none, .running (reached.writeGlobal name value) frame next stack)
+    | .error error reached => fail reached stack error
   | .running heap frame (.storeDictionary destination entries next) stack =>
     let (object, reached) := heap.materializeDictionary entries
     some (resumeStore reached frame (.local destination) (.dictionary object) next stack)
@@ -1300,15 +1305,15 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | literal (heap : Heap) (value : Value) : EvaluatesIn globals frame heap (.literal value) (.ok value heap)
   | read (heap : Heap) (slot : Slot layout) :
       EvaluatesIn globals frame heap (.read slot) (withHeap heap (frame.read heap slot))
-  | globalFound {heap name value} : globals name = some value →
+  | globalFound {heap name value} : heap.lookupGlobal globals name = some value →
       EvaluatesIn globals frame heap (.readGlobal name) (.ok value heap)
-  | globalMissing {heap name} : globals name = none →
+  | globalMissing {heap name} : heap.lookupGlobal globals name = none →
       EvaluatesIn globals frame heap (.readGlobal name) (.error (.defined (.nameError name)) heap)
   | intDivMod (heap : Heap) (op : IntDivModOp) (numerator divisor : Int) :
       EvaluatesIn globals frame heap (.intDivMod op numerator divisor)
         (withHeap heap ((op.eval numerator divisor).map Value.int |>.mapError .defined))
   | dictionaryGet (heap : Heap) (test : Core.Module.Dictionary.Get) :
-      EvaluatesIn globals frame heap (.dictionaryGet test) (withHeap heap (evalDictionaryGet heap globals test))
+      EvaluatesIn globals frame heap (.dictionaryGet test) (withHeap heap (evalDictionaryGet heap (heap.lookupGlobal globals) test))
   | dictionaryMembership (heap : Heap) (negated : Bool) (key receiver : Operand layout) :
       EvaluatesIn globals frame heap (.dictionaryMembership negated key receiver)
         ((do
@@ -1550,6 +1555,14 @@ inductive StepWith (table : CodeTable) (globals : GlobalLookup) (builder : Class
   | storeError {heap reached stack layout} {frame : Frame layout} {destination operand next error} :
       EvaluatesIn globals frame heap operand (.error error reached) →
       StepWith table globals builder (.running heap frame (.store destination operand next) stack)
+        (fail reached stack error).1 (fail reached stack error).2
+  | storeGlobal {heap reached stack layout} {frame : Frame layout} {name operand next value} :
+      EvaluatesIn globals frame heap operand (.ok value reached) →
+      StepWith table globals builder (.running heap frame (.storeGlobal name operand next) stack) none
+        (.running (reached.writeGlobal name value) frame next stack)
+  | storeGlobalError {heap reached stack layout} {frame : Frame layout} {name operand next error} :
+      EvaluatesIn globals frame heap operand (.error error reached) →
+      StepWith table globals builder (.running heap frame (.storeGlobal name operand next) stack)
         (fail reached stack error).1 (fail reached stack error).2
   | storeDictionary {heap stack layout} {frame : Frame layout} {destination entries next transition} :
       Stores (heap.materializeDictionary entries).2 frame (.local destination)

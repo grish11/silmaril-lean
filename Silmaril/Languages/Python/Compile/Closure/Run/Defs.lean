@@ -32,6 +32,7 @@ def nameRead? {layout : Layout} : (source : Body.Expr layout) →
 inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand layout → Prop where
   | none : OperandTranslation .none (.literal .none)
   | integer (value : Int) : OperandTranslation (.integer value) (.literal (.int value))
+  | text (value : Core.Text) : OperandTranslation (.text value) (.literal (.text value))
   | boolean (value : Bool) : OperandTranslation (.boolean value) (.literal (.bool value))
   | read (slot : Core.Closure.Slot layout) : OperandTranslation (.read slot) (.read slot)
   | tuple (items : List (Core.Closure.TupleItem layout)) : OperandTranslation (.tuple items) (.tuple items)
@@ -62,6 +63,7 @@ def operand? {layout : Layout} : (source : Body.Expr layout) →
   | .tuple items => some ⟨.tuple items, .tuple items⟩
   | .none => some ⟨.literal .none, .none⟩
   | .integer value => some ⟨.literal (.int value), .integer value⟩
+  | .text value => some ⟨.literal (.text value), .text value⟩
   | .boolean value => some ⟨.literal (.bool value), .boolean value⟩
   | .read slot => some ⟨.read slot, .read slot⟩
   | .globalName name => some ⟨.readGlobal name, .globalName name⟩
@@ -301,6 +303,9 @@ inductive Translation {layout : Layout} :
       Translation (.mutate source rest) (.mutate target next)
   | tryExcept {source target rest next} (plan : TryPlanTranslation source target) (tail : Translation rest next) :
       Translation (.tryExcept source rest) (.tryExcept target next)
+  | assignGlobal {name source target rest next}
+      (value : OperandTranslation source target) (tail : Translation rest next) :
+      Translation (.assignGlobal name source rest) (.storeGlobal name target next)
   | assign {slot source target rest next}
       (value : OperandTranslation source target) (tail : Translation rest next) :
       Translation (.assign slot source rest) (.store slot target next)
@@ -371,6 +376,10 @@ def lowerCode {layout : Layout} : (code : Link.Code layout) →
     let plan ← tryPlan? source
     let tail ← lowerCode rest
     return ⟨.tryExcept plan.val tail.val, .tryExcept plan.property tail.property⟩
+  | .assignGlobal name expression rest => do
+    let operand ← operand? expression
+    let tail ← lowerCode rest
+    return ⟨.storeGlobal name operand.val tail.val, .assignGlobal operand.property tail.property⟩
   | .assign slot (.call callee arguments) rest => do
     let function ← operand? callee
     let operands ← arguments? arguments

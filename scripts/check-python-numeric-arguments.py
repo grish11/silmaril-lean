@@ -24,7 +24,7 @@ PINS = (
 
 LEAN = SUITE["LEAN"] + """
 private def argumentHeap : Core.Closure.Heap :=
-  ⟨1, fun address => if address = 0 then some (.int 23) else none⟩
+  ⟨1, fun address => if address = 0 then some (.int 23) else none, []⟩
 
 private def literalArgument : Core.Module.Functions.Operand → Option Value
   | .literal (.int value) => some (.int value)

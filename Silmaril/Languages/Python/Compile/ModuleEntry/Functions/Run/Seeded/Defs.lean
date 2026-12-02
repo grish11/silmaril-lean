@@ -346,6 +346,17 @@ def linkedClassSeed (space : Namespace) (moduleName : Core.Text) : Namespace :=
     builtins := ("__build_class__", .builtin .buildClass) ::
       space.builtins.filter (fun entry => entry.1 != "__build_class__") }
 
+/-- Replay the invocation's writes in their original order in the module
+namespace. Builtins are only the fallback and are never written by a function. -/
+def applyGlobalWrites (space : Namespace) (heap : Heap) : Namespace :=
+  let reached := heap.globalWrites.foldr (fun (name, value) reached => reached.bindGlobal name (seededValue value)) space
+  { space with moduleGlobals := reached.moduleGlobals }
+
+def finishGlobalWrites (space : Namespace) (outcome : Effect × Heap) : Effect × Heap :=
+  let (effect, heap) := outcome
+  let reached := applyGlobalWrites (effect.reachedNamespace space) heap
+  ({ effect with reachedGlobals := some reached.moduleGlobals }, heap.clearGlobalWrites)
+
 def callbackSession (space : Namespace) (heap : Heap) : Core.Module.Functions.Session :=
   ⟨fun name => (space.lookupGlobal name).bind ordinaryValue?, heap, .empty, classBuilder space⟩
 
@@ -375,7 +386,7 @@ All ordinary states carry the exact heap at that point in execution. -/
 def observeCallback (space : Namespace) (expectation : Expectation) :
     Core.Closure.Executor.State → Except ModuleFailure CallObservation × Heap
   | .finished heap result =>
-    let inner := (result.map seededValue).mapError (callbackError space)
+    let inner := (result.map seededValue).mapError (callbackError (applyGlobalWrites space heap))
     (.ok ⟨expectation.deliver inner, expectation.caught? inner⟩, heap)
   | .faulted heap _ fault => (.error (.callbackFault fault), heap)
   | .running heap .. | .delivering heap .. | .receiving heap .. =>
@@ -412,7 +423,8 @@ def returnsClosure {layout : Core.Closure.Layout} (forwards : CodeRef → Bool) 
       | .closure ref _ => some ref
       | _ => none
     returnsClosure forwards rest (fun key => if key = slot then ref else locals key)
-  | .store _ _ rest, locals | .assert _ rest, locals | .callTo .discard _ _ rest, locals =>
+  | .store _ _ rest, locals | .storeGlobal _ _ rest, locals
+  | .assert _ rest, locals | .callTo .discard _ _ rest, locals =>
     returnsClosure forwards rest locals
   | .callTo (.store (.local destination)) (.read (.local callee)) arguments (.ret (.read (.local result))), locals =>
     decide (destination = result ∧ arguments.length ≤ 1) && (locals callee).any forwards
@@ -575,7 +587,7 @@ carry the exact heap reached by ordinary execution. -/
 def observeDirectCall (space : Namespace) :
     Core.Closure.Executor.State → Except ModuleFailure CallObservation × Heap
   | .finished heap result =>
-    (.ok ⟨(result.map seededValue).mapError (callbackError space), none⟩, heap)
+    (.ok ⟨(result.map seededValue).mapError (callbackError (applyGlobalWrites space heap)), none⟩, heap)
   | .faulted heap _ fault => (.error (.directCallFault fault), heap)
   | .running heap .. | .delivering heap .. | .receiving heap .. =>
     (.error .directCallFuelExhausted, heap)
@@ -640,7 +652,7 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
 through checked stores and assertions. Generic result dispatch stays separate. -/
 def returnsScalarTuple {layout : Core.Closure.Layout} : Core.Closure.Executor.Body layout → Bool
   | .ret (.tuple _) => true
-  | .store _ _ tail | .assert _ tail => returnsScalarTuple tail
+  | .store _ _ tail | .assert _ tail | .storeGlobal _ _ tail => returnsScalarTuple tail
   | _ => false
 
 def CallContext.acceptsTupleResult (context : CallContext) (closure : Function) (arity : Nat) : Bool :=
@@ -680,7 +692,7 @@ def resultOrigin {layout : Core.Closure.Layout} :
       | .read source => known source
       | _ => .other
     resultOrigin next (Origin.bind known slot kind)
-  | .assert _ next, known | .mutate _ next, known => resultOrigin next known
+  | .assert _ next, known | .mutate _ next, known | .storeGlobal _ _ next, known => resultOrigin next known
   | .invoke (.read callee) _ none, known =>
     if known callee == .classValue then .instanceValue else .other
   | .invoke (.read callee) _ (some (.store destination, next)), known =>
@@ -959,7 +971,7 @@ def observeSetAlgebra (space : Namespace) (context : CallContext) (op : SetOpera
   match observeSetSide space context left with
   | (.error error, calls, heap) => (.error error, calls, heap)
   | (.ok lhs, leftCalls, heap) =>
-    let (result, rightCalls, reached) := observeSetSide space { context with heap } right
+    let (result, rightCalls, reached) := observeSetSide (applyGlobalWrites space heap) { context with heap } right
     let calls := leftCalls ++ rightCalls
     match result with
     | .error error => (.error error, calls, reached)
@@ -1039,7 +1051,7 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
     let checked : Except ModuleFailure Value := do
       let value ← result
       let some receiver := ordinaryValue? value | throw .unsupported
-      (readIndexIn space reached receiver index).mapError .ofCall
+      (readIndexIn (applyGlobalWrites space reached) reached receiver index).mapError .ofCall
     (checked, calls, reached)
 
 def observeCallAssertionIn (space : Namespace) (context : CallContext)
@@ -1054,10 +1066,10 @@ def observeCallAssertionIn (space : Namespace) (context : CallContext)
     match result, plan.test with
       | .error failure, _ => (.error failure, calls, heap)
       | .ok lhs, .equal operand =>
-        let right := ((lowerCallOperand operand).eval space #v[]).mapError ModuleFailure.ofCall
+        let right := ((lowerCallOperand operand).eval (applyGlobalWrites space heap) #v[]).mapError ModuleFailure.ofCall
         (right.bind (equal Core.Closure.Value.compareScalar lhs), calls, heap)
       | .ok lhs, .dictionaryEqual operand =>
-        let (right, events, reached) := observeArgumentIn space { context with heap } operand
+        let (right, events, reached) := observeArgumentIn (applyGlobalWrites space heap) { context with heap } operand
         let compared := right.bind (equal (Core.Closure.Executor.compareDictionaryValues reached) lhs)
         (compared, calls ++ events, reached)
       | .ok value, .andBoolean right => (.ok (if right then value else .bool false), calls, heap)
@@ -1074,7 +1086,7 @@ def observeArgumentsIn (space : Namespace) (context : CallContext) (arguments : 
     match result with
     | .error error => (.error error, calls, heap)
     | .ok value =>
-      let (values, later, residual) := observeArgumentsIn space { context with heap } rest allowEscaped
+      let (values, later, residual) := observeArgumentsIn (applyGlobalWrites space heap) { context with heap } rest allowEscaped
       (values.map (value :: ·), calls ++ later, residual)
 
 /-- Use the existing reached argument observations and retain their receipts
@@ -1083,7 +1095,7 @@ def observeItemMutation (space : Namespace) (context : CallContext) (operation :
     Effect × Heap :=
   let prepare (argument : Argument) : EStateM ModuleFailure (Heap × List CallEvent) Value :=
     fun (heap, calls) =>
-      let (result, events, reached) := observeArgumentIn space { context with heap } argument
+      let (result, events, reached) := observeArgumentIn (applyGlobalWrites space heap) { context with heap } argument
       match result with
       | .ok value => .ok value (reached, calls ++ events)
       | .error error => .error error (reached, calls ++ events)
@@ -1125,7 +1137,7 @@ def observeRemainingCallIn (space : Namespace) (context : CallContext)
   match values with
   | .error error => (⟨.error error, calls, none⟩, heap)
   | .ok values =>
-    match invokeNestedTarget space { context with heap } callee (initial ++ values) with
+    match invokeNestedTarget (applyGlobalWrites space heap) { context with heap } callee (initial ++ values) with
     | (.ok result, residual) =>
       let observed := acceptObservation destination name result residual
       ({ observed with calls := calls ++ observed.calls }, residual)
@@ -1152,7 +1164,7 @@ def observeChainedCallIn (space : Namespace) (context : CallContext)
   match argumentObservation factory observed with
   | (.error error, calls, heap) => (⟨.error error, calls, none⟩, heap)
   | (.ok callee, calls, heap) =>
-    let (effect, reached) := observeRemainingCallIn space { context with heap } destination (factory ++ "()")
+    let (effect, reached) := observeRemainingCallIn (applyGlobalWrites space heap) { context with heap } destination (factory ++ "()")
       callee [] arguments
     ({ effect with calls := calls ++ effect.calls }, reached)
 
@@ -1532,6 +1544,7 @@ def observeModuleEvaluation (space : Namespace) (heap : Heap) (action : ModuleEv
 
 def settleTryCall (before : TryReached) (space : Namespace) (recordEscape : Bool)
     (item : Effect) (heap : Heap) : ExceptionalTry.Outcome TryReached ModuleFailure :=
+  let (item, heap) := finishGlobalWrites space (item, heap)
   let reached := item.reachedNamespace space
   let rest := { before with globals := reached.moduleGlobals, heap, calls := before.calls ++ item.calls }
   match item.binding with
@@ -1629,7 +1642,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .bindDictionary name display =>
     let (object, heap) := context.heap.materializeDictionary display
     (⟨.ok (some (name, .dictionary object)), [], none⟩, heap)
-  | .itemMutation operation => observeItemMutation space context operation
+  | .itemMutation operation => finishGlobalWrites space (observeItemMutation space context operation)
   | .evaluateList action => observeModuleEvaluation space context.heap action
   | .sequenceRead destination read => observeSequenceRead space context.heap destination read
   | .readDictionary name test =>
@@ -1648,7 +1661,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
       let (value, reached) := context.heap.materializeModuleTuple items contents trackClosed
       (⟨.ok (some (name, seededValue value)), [], none⟩, reached)
   | .assertNot operand => (assertOperand space operand false context.heap, context.heap)
-  | .assertCall plan => observeCallAssertionIn space context plan
+  | .assertCall plan => finishGlobalWrites space (observeCallAssertionIn space context plan)
   | .assertIntegerBuiltin test => (assertIntegerBuiltin space test, context.heap)
   | .assertBoolIdentity test => (assertBoolIdentity space test, context.heap)
   | .assertListConstruction test => ((evaluateListConstruction space lists test).effect, context.heap)
@@ -1661,28 +1674,28 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .publish name function =>
     let resolved := Core.Closure.Dispatch.resolve context.table function.ref
     (⟨(resolved.map fun _ => some (name, .function function.closure)).mapError .publicationFault, [], none⟩, context.heap)
-  | .call destination name arguments => observeFlatCallIn space context destination name arguments
-  | .callTupleIdentity destination name test => observeTupleIdentityCall space context destination name test
+  | .call destination name arguments => finishGlobalWrites space (observeFlatCallIn space context destination name arguments)
+  | .callTupleIdentity destination name test => finishGlobalWrites space (observeTupleIdentityCall space context destination name test)
   | .callTupleFromListDisplay destination contents outer =>
     (observeTupleFromListDisplayCall space context destination contents outer lists).1
   | .callListDisplay destination name display =>
     (observeListDisplayCall space context destination name display lists).1
   | .adjacentKeywordDiscard name value =>
-    match invokeAdjacentKeywordDiscard space context name value with
+    finishGlobalWrites space <| match invokeAdjacentKeywordDiscard space context name value with
     | (.ok observed, heap) => (acceptObservation .discard name observed, heap)
     | (.error error, heap) => (⟨.error error, [], none⟩, heap)
-  | .nestedCall destination name arguments => observeNestedCallIn space context destination name arguments
+  | .nestedCall destination name arguments => finishGlobalWrites space (observeNestedCallIn space context destination name arguments)
   | .chainedCall destination factory inputs arguments =>
-    observeChainedCallIn space context destination factory inputs arguments
+    finishGlobalWrites space (observeChainedCallIn space context destination factory inputs arguments)
   | .bindSetAlgebra name op left right =>
     let (result, calls, heap) := observeSetAlgebra space context op left right
-    (⟨result.map (fun value => some (name, value)), calls, none⟩, heap)
+    finishGlobalWrites space (⟨result.map (fun value => some (name, value)), calls, none⟩, heap)
   | .bindAttribute name read =>
     let (result, heap) := resolveAttribute space context.heap read
     (⟨result.map (fun value => some (name, value)), [], none⟩, heap)
   | .attributeCall destination read arguments =>
     match resolveAttribute space context.heap read with
-    | (.ok callee, heap) => observeRemainingCallIn space { context with heap } destination read.name callee [] arguments
+    | (.ok callee, heap) => finishGlobalWrites space (observeRemainingCallIn space { context with heap } destination read.name callee [] arguments)
     | (.error error, heap) => (⟨.error error, [], none⟩, heap)
 
 structure Observation where
@@ -1699,9 +1712,11 @@ def effectWithLists {scope : Scope} (space : Namespace) (context : CallContext)
     let outcome := evaluateListConstruction space lists test
     ((outcome.effect, context.heap), outcome.lists)
   | .callTupleFromListDisplay destination contents outer =>
-    observeTupleFromListDisplayCall space context destination contents outer lists
+    let (outcome, reached) := observeTupleFromListDisplayCall space context destination contents outer lists
+    (finishGlobalWrites space outcome, reached)
   | .callListDisplay destination name display =>
-    observeListDisplayCall space context destination name display lists
+    let (outcome, reached) := observeListDisplayCall space context destination name display lists
+    (finishGlobalWrites space outcome, reached)
   | instruction => (effect space context instruction lists, lists)
 
 /-- Settle reached effects before choosing whether to continue.

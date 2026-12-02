@@ -20,6 +20,7 @@ inductive Code (layout : Layout) where
       (next : Code layout) : Code layout
   | mutate (mutation : Core.Closure.Class.Mutation (Body.Expr layout)) (next : Code layout)
   | tryExcept (plan : Body.TryPlan layout) (next : Code layout)
+  | assignGlobal (name : Source.Name) (value : Body.Expr layout) (next : Code layout)
   | assign (destination : Slot layout) (value : Body.Expr layout) (next : Code layout)
   | closure (destination : Slot layout) (path : BlockPath) (ref : CodeRef)
       (captures : Fin ref.layout.captures → CaptureSlot layout) (next : Code layout)
@@ -28,7 +29,7 @@ inductive Code (layout : Layout) where
 
 def Code.references {layout : Layout} : Code layout → List (BlockPath × CodeRef)
   | .ret _ => []
-  | .assign _ _ next | .assert _ next | .assertFreeVars _ _ _ next
+  | .assign _ _ next | .assignGlobal _ _ next | .assert _ next | .assertFreeVars _ _ _ next
   | .assertCellVars _ _ next | .assertCodeNames _ _ next | .discardCall _ _ next
   | .tryExcept _ next | .mutate _ next => next.references
   | .defineClass _ _ method next => method.toList ++ next.references

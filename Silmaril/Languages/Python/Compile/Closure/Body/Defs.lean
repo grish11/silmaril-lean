@@ -278,6 +278,7 @@ inductive Code : Core.Closure.Layout → Type where
       (body : Code methodLayout) (next : Code layout) : Code layout
   | mutate {layout} (mutation : Class.Mutation (Expr layout)) (next : Code layout) : Code layout
   | tryExcept {layout} (plan : TryPlan layout) (next : Code layout) : Code layout
+  | assignGlobal {layout} (name : Name) (value : Expr layout) (next : Code layout) : Code layout
   | assign {layout} (destination : Slot layout) (value : Expr layout) (next : Code layout) : Code layout
   | closure {layout} (destination : Slot layout) (path : BlockPath) (childLayout : Core.Closure.Layout)
       (parameters : Parameters childLayout) (captures : Fin childLayout.captures → CaptureSlot layout)
@@ -291,7 +292,7 @@ inductive Code : Core.Closure.Layout → Type where
 /-- Child code paths in lexical preorder. -/
 def Code.childPaths {layout : Core.Closure.Layout} : Code layout → List BlockPath
   | .ret _ => []
-  | .assign _ _ next | .assert _ next | .assertFreeVars _ _ _ next
+  | .assign _ _ next | .assignGlobal _ _ next | .assert _ next | .assertFreeVars _ _ _ next
   | .assertCellVars _ _ next | .assertCodeNames _ _ next | .discardCall _ _ next
   | .tryExcept _ next | .defineClass _ _ next | .mutate _ next => next.childPaths
   | .closure _ path _ _ _ child next | .defineClassMethod _ _ _ _ path _ _ _ child next =>
@@ -649,6 +650,11 @@ inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
   | fallthrough {tree index} (ordinary : tree.scope.context.containsYield = false)
       (complete : index = tree.children.length) :
       Translation tree index [] (.ret .none)
+  | assignGlobal {tree index statement name source rest target next}
+      (assignment : Assignment statement name source)
+      (destination : tree.scope.access name = some .declaredGlobal)
+      (value : ExprTranslation tree.scope source target) (tail : Translation tree index rest next) :
+      Translation tree index (statement :: rest) (.assignGlobal name target next)
   | assign {tree index statement name source rest slot target next}
       (assignment : Assignment statement name source) (destination : SlotTranslation tree.scope name slot)
       (value : ExprTranslation tree.scope source target) (tail : Translation tree index rest next) :
@@ -893,11 +899,17 @@ private def lowerOrdinaryBody (tree : ScopeTree) (allowGlobals : Bool)
       return ⟨.mutate mutation tail.val, .mutate found tail.property⟩
     | none =>
       let some ⟨(name, value), assignment⟩ := assignment? statement | throw .bodyShape
-      let destination ← lowerSlot tree.scope name
-      let target ← lowerExprWith tree.scope allowGlobals value
-      let next ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
-      return ⟨.assign destination.val target.val next.val,
-        .assign assignment destination.property target.property next.property⟩
+      if declared : allowGlobals = true ∧ tree.scope.access name = some .declaredGlobal then
+        let target ← lowerExprWith tree.scope allowGlobals value
+        let next ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
+        return ⟨.assignGlobal name target.val next.val,
+          .assignGlobal assignment declared.2 target.property next.property⟩
+      else
+        let destination ← lowerSlot tree.scope name
+        let target ← lowerExprWith tree.scope allowGlobals value
+        let next ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
+        return ⟨.assign destination.val target.val next.val,
+          .assign assignment destination.property target.property next.property⟩
   | [] =>
     if complete : childIndex = tree.children.length then
       .ok ⟨.ret .none, .fallthrough ordinary complete⟩

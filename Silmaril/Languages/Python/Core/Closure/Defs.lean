@@ -584,18 +584,30 @@ def floatMul (operands : Core.Binary64.FloatOperands) : Except Failure Value :=
 structure Heap where
   next : Nat
   contents : Nat → Option Value
+  /-- Writes in the current module invocation, newest first. They share
+  the reached state across frames without occupying heap addresses. -/
+  globalWrites : List (String × Value)
 
-def Heap.empty : Heap := ⟨0, fun _ => none⟩
+def Heap.empty : Heap := ⟨0, fun _ => none, []⟩
+
+def Heap.writeGlobal (heap : Heap) (name : String) (value : Value) : Heap :=
+  { heap with globalWrites := (name, value) :: heap.globalWrites }
+
+def Heap.clearGlobalWrites (heap : Heap) : Heap := { heap with globalWrites := [] }
+
+def Heap.lookupGlobal (heap : Heap) (base : String → Option Value) (name : String) : Option Value :=
+  (heap.globalWrites.findSome? fun (key, value) => if name = key then some value else none).orElse (fun _ => base name)
 
 def Heap.lookup (heap : Heap) (identity : CellId) : Option (Option Value) :=
   if identity.address < heap.next then some (heap.contents identity.address) else none
 
 def Heap.reserve (heap : Heap) (count : Nat) : Heap :=
-  ⟨heap.next + count, fun address => if address < heap.next then heap.contents address else none⟩
+  { heap with next := heap.next + count, contents := fun address =>
+      if address < heap.next then heap.contents address else none }
 
 def Heap.write (heap : Heap) (identity : CellId) (value : Value) : Option Heap :=
   if identity.address < heap.next then
-    some ⟨heap.next, fun address => if address = identity.address then some value else heap.contents address⟩
+    some { heap with contents := fun address => if address = identity.address then some value else heap.contents address }
   else none
 
 /-- Append one initialized slot using the same monotone frontier as

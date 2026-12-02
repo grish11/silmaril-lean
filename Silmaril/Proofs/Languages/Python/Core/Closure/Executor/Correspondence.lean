@@ -110,8 +110,8 @@ theorem eval_prepared_call (callee : NameRead layout) (arguments : List (Prepare
 private theorem eval_eq {operand : Operand layout} {result : EStateM.Result Failure Heap Value}
     (eval : EvaluatesIn globals frame heap operand result) : operand.prepareIn globals heap frame = result := by
   induction eval with
-  | globalFound found => simp [Operand.prepareIn, Operand.evalWith, readHeap, NameRead.evalIn, found, withHeap]
-  | globalMissing missing => simp [Operand.prepareIn, Operand.evalWith, readHeap, NameRead.evalIn, missing, withHeap]
+  | globalFound found => simp [Operand.prepareIn, Operand.evalWith, readHeap, Preparation.ordinary, NameRead.evalIn, found, withHeap]
+  | globalMissing missing => simp [Operand.prepareIn, Operand.evalWith, readHeap, Preparation.ordinary, NameRead.evalIn, missing, withHeap]
   | binaryLeftError _ first =>
     simp only [Operand.prepareIn] at first
     simp [Operand.prepareIn, Operand.evalWith, bind, EStateM.bind, first]
@@ -127,10 +127,10 @@ private theorem eval_rule (operand : Operand layout) :
     EvaluatesIn globals frame heap operand (operand.prepareIn globals heap frame) := by
   induction operand generalizing heap with
   | readGlobal name =>
-    cases found : globals name with
-    | none => simpa [Operand.prepareIn, Operand.evalWith, readHeap, NameRead.evalIn, found, withHeap] using
+    cases found : heap.lookupGlobal globals name with
+    | none => simpa [Operand.prepareIn, Operand.evalWith, readHeap, Preparation.ordinary, NameRead.evalIn, found, withHeap] using
         (EvaluatesIn.globalMissing (heap := heap) (frame := frame) found)
-    | some value => simpa [Operand.prepareIn, Operand.evalWith, readHeap, NameRead.evalIn, found, withHeap] using
+    | some value => simpa [Operand.prepareIn, Operand.evalWith, readHeap, Preparation.ordinary, NameRead.evalIn, found, withHeap] using
         (EvaluatesIn.globalFound (heap := heap) (frame := frame) found)
   | binaryInt op left right ihLeft ihRight =>
     have leftRule := ihLeft (heap := heap)
@@ -427,6 +427,8 @@ theorem advance_of_step {builder : Class.Builder} {source target : State} {label
   | retError eval => simp [advanceWith, eval_eq eval]
   | store eval wrote => simp [advanceWith, eval_eq eval, store_eq wrote]
   | storeError eval => simp [advanceWith, eval_eq eval]
+  | storeGlobal eval => simp [advanceWith, eval_eq eval]
+  | storeGlobalError eval => simp [advanceWith, eval_eq eval]
   | storeDictionary wrote => simp [advanceWith, store_eq wrote]
   | assertTrue eval holds => simp [advanceWith, eval_eq eval, holds]
   | assertFalse eval fails => simp [advanceWith, eval_eq eval, fails]
@@ -483,6 +485,16 @@ theorem step_of_advance {builder : Class.Builder} {source : State} {transition :
         simp only [advanceWith, evaluated, Option.some.injEq] at advanced
         subst transition
         exact .storeError (evaluated ▸ eval_rule operand)
+    | storeGlobal name operand next =>
+      cases tested : operand.prepareIn globals heap frame with
+      | ok value reached =>
+        simp only [advanceWith, tested, Option.some.injEq] at advanced
+        subst transition
+        exact .storeGlobal (tested ▸ eval_rule operand)
+      | error error reached =>
+        simp only [advanceWith, tested, Option.some.injEq] at advanced
+        subst transition
+        exact .storeGlobalError (tested ▸ eval_rule operand)
     | storeDictionary destination entries next =>
       simp only [advanceWith, Option.some.injEq] at advanced
       subst transition
