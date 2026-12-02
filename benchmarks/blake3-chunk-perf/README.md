@@ -14,14 +14,87 @@ Everything else in `Candidates.lean` is **benchmark-only and unproved**. Each ca
 checked by the kernel against the independent Python reference on every run, so a wrong candidate
 fails instead of reporting a time.
 
+## `compress1024`: one full 1024-byte chunk (proved, about 2.0×)
+
+`Silmaril.Crypto.Blake3.Chunk1024.compress1024 root chunk v` computes one full chunk.
+
+**Arguments.**
+* `v`: the chunk as a packed little-endian `Nat`; byte `i` is `v / 256^i % 256`.
+* `chunk`: the explicit chunk counter.
+* `root = false`: the chunk's chaining value.
+* `root = true`: the root output of a one-chunk input. Blocks 0–14 use counter `chunk`; the last
+  block uses counter 0 and ROOT, exactly as `Swar.chunkOutputNat true` does. For a real one-chunk
+  hash the counter is 0.
+
+**Theorems** (all inputs; axioms `propext`, `Classical.choice`, `Quot.sound`):
+
+| Theorem | Statement |
+|---|---|
+| `compress1024_eq` | `compress1024 root chunk v = Swar.chunkOutputNat root chunk 1024 v` |
+| `compress1024_unpack` | equals `(chunkOutput compress32 root ⟨chunk, unpack 1024 v⟩).toO256.toNat`: the bytes of the packed `Nat` |
+| `compress1024_leVal` | for any `bytes` with `bytes.length = 1024`, `compress1024 root chunk (leVal bytes)` is the specification on those bytes |
+| `hashSwar_eq_compress1024`, `hash_compress1024` | for a 1024-byte input, `hash? (some ∘ compress32) bytes` is the digest of `compress1024 true 0 (leVal bytes)` |
+
+**Proof structure.** The inlined round is definitionally the proved wide round at width 1
+(`Wide.stepW_eq`), so the proof reuses that theorem. The sixteen blocks follow the specification
+chain and meet #6961's `chunkOutputNat` on both the CV and the ROOT path.
+
+**Kernel tests** (`Chunk1024/Tests.lean`):
+* the official 1024-byte digest (`42214739f095a406…`);
+* a CV with counter 5;
+* a counter above 2^32 against the library;
+* ROOT ≠ CV for the same chunk.
+
+**Measurement.** `bench1024.py`, raw output [`results-1024-2026-12-02.tsv`](results-1024-2026-12-02.tsv),
+commit `10d04e3aba`:
+* both backends run in the same `lean` process, with the same input and expected value from the
+  Python reference;
+* 4 repetitions in alternating order, each with 10 kernel checks per case.
+
+| Case | #6961 `chunkOutputNat` (pooled median) | `compress1024` | Ratio (per-repetition range) |
+|---|---:|---:|---:|
+| pattern, CV, counter 5 | 20.58 ms | 10.38 ms | 1.98× (1.98–1.99) |
+| pattern, CV, counter 2^32 + 0x23456789 | 20.53 ms | 10.41 ms | 1.97× (1.98–1.99) |
+| pattern, singleton ROOT, counter 0 | 20.39 ms | 10.33 ms | 1.97× (1.94–2.12) |
+| random, CV, counter 5 | 20.62 ms | 10.34 ms | 1.99× (1.97–2.04) |
+| random, CV, counter 2^32 + 0x23456789 | 20.58 ms | 10.38 ms | 1.98× (1.97–2.01) |
+| random, singleton ROOT, counter 0 | 20.53 ms | 10.35 ms | 1.98× (1.97–2.07) |
+
+* Heartbeats fall from 208k to 113k.
+* Two earlier full runs on the uncommitted tree gave 1.96–2.04× and 1.96–1.98×
+  (per repetition 1.94–2.26×).
+* The old single sample of the baseline was 20.8 ms; now it is 20.3–20.6 ms.
+
+**Where the time went.** `variants1024.py` with `Variants1024.lean`, raw output
+[`results-variants1024-2026-12-02.tsv`](results-variants1024-2026-12-02.tsv); median of the
+per-case medians:
+
+| Variant | ms |
+|---|---:|
+| #6961 library | 20.9 |
+| proved generic `Wide.tree` at width 1 | 17.9 |
+| `Wide.stepW` with literal width-1 constants (`B`) | 18.1 |
+| no `Msg` structure: the 16 words passed in permuted order to each round (`C`, `D`) | 13.5 |
+| one definition per round, both `G`s inlined (`E`) | 11.5 |
+| gathers and lane rotations inlined too (`G1` = `compress1024`) | 10.1 |
+| two rounds per definition (`G2`) / continuation passing (`G3`) | 11.3 / 11.1 |
+| `G1` with continuation passing (`G4`, unproved) | 9.85 |
+
+* The 16 dependent block compressions remain; the gain is removing kernel overhead around the
+  roughly 800 `Nat` operations of each block.
+* In the variant run itself, `G1` (10.1 ms) and `G4` (9.85 ms) differ by about 3%, under this
+  study's 10% noise bar, so `G4` was not adopted.
+
 ## How to run
 
 ```sh
-lake build Silmaril.Crypto.Blake3.Swar.Defs Silmaril.Crypto.Blake3.Wide.Defs
+lake build Silmaril.Crypto.Blake3.Swar.Defs Silmaril.Crypto.Blake3.Wide.Defs Silmaril.Crypto.Blake3.Chunk1024.Defs
 python3 -I benchmarks/blake3-chunk-perf/bench.py --runs 5 --tree-q 2 4 6 --cv-q 1 2 4 6 8   # candidates + baselines
 python3 -I benchmarks/blake3-chunk-perf/bench.py --runs 5 --groups chunk tree --tree-q 2 4 6  # proved path
 python3 -I benchmarks/blake3-chunk-perf/bench.py --runs 5 --groups setup --tree-q 0 2 4 6 --cv-q 1 2 4 6 8
 python3 -I benchmarks/blake3-chunk-perf/micro.py --runs 5                                      # cost model
+python3 -I benchmarks/blake3-chunk-perf/bench1024.py --runs 10 --reps 4                        # compress1024 vs #6961
+python3 -I benchmarks/blake3-chunk-perf/variants1024.py                                        # compress1024 variant ladder
 ```
 
 `bench.py` reuses the kernel-only harness of `benchmarks/blake3-kernel` (`Harness.lean`) and its
