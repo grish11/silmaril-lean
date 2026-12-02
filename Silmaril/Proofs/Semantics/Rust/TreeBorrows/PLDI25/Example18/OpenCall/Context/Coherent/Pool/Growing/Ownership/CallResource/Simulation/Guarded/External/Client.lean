@@ -25,9 +25,6 @@ variable {GF : BundledGFunctors}
 
 local bi (IProp GF)
 
-@[expose] def identitySite (name : String) : Site :=
-  ⟨name, some "returned", .var "returned", .var "returned"⟩
-
 @[expose] def g : Site := identitySite "g"
 
 private theorem identity_returning {target source : Program} {site : Site} {i : Nat}
@@ -164,11 +161,6 @@ theorem protected_g_identity {names : Names} {scalar : ScalarRel} {calls : CallR
   · dsimp only [sim, world, localResources, ext, post, g]
     iapply identity_resume (names := names) (scalar := scalar) (calls := calls)
       (call := call) (target := target) (source := source) "g" p.slot ensures
-
-/-- This installed body performs the certified store and returns its actual argument. -/
-@[expose] def storeThenReturn (parameter : String) (loc : Location) (tag : Sparse.NumericTag)
-    (value : Int) : Function :=
-  ⟨parameter, seq (Callee.store ⟨loc, tag, 1⟩ (.integer value)) (.var parameter)⟩
 
 private theorem apply_storeThenReturn (x : String) (loc : Location) (tag : Sparse.NumericTag)
     (value : Int) (r : Source.Result) :

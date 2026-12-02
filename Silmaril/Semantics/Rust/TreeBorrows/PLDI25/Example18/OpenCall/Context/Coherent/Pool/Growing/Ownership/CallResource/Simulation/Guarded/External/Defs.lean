@@ -133,4 +133,13 @@ def Installed (target source : Program) (world localResources : Assertion GF Pha
         ext slot vt vs ⊢ Sim (Activation.Step target) (Activation.Step source) world localResources
           (BodyResult ext site slot localResources) (site.bodyAt p (fnT.apply vt) (fnS.apply vs))
 
+def identitySite (name : String) : Site :=
+  ⟨name, some "returned", .var "returned", .var "returned"⟩
+
+/-- This installed body performs the certified store and returns its actual argument. -/
+def storeThenReturn (parameter : String) (loc : Location) (tag : Sparse.NumericTag)
+    (value : Int) : OpenCall.Function :=
+  ⟨parameter, OpenCall.seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer value])) (.var parameter)⟩
+
+
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External
