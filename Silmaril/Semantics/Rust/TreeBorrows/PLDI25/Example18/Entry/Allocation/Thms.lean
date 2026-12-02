@@ -17,6 +17,14 @@ theorem state_with_cell_wf {s : Sparse.State} {b : Block} (wf : Source.StateWF s
     (fresh : FreshBlock s.heap b) (value : Sparse.Scalar) : Source.StateWF (withCell s b value) :=
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation.state_with_cell_wf wf fresh value
 
+/-- An ordinary write to the allocated root keeps its tree and changes the
+selected scalar, independently of the previous byte. -/
+theorem write_cell {program : OpenCall.Program} {s : Sparse.State} {b : Block}
+    (old value : Sparse.Scalar) :
+    Head program (.write (.place (cell s b)) (.val [value])) (withCell s b old)
+      (.val [.poison]) (withCell s b value) [] :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation.write_cell old value
+
 /-- Run the allocation, initialization and result binding of the literal macro. -/
 theorem steps_new_place {program : OpenCall.Program} {s : Sparse.State} {b : Block}
     (fresh : FreshBlock s.heap b) (wf : Source.StateWF s) (value : Sparse.Scalar) :

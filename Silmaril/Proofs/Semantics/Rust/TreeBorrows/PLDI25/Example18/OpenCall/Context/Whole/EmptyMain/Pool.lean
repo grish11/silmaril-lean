@@ -28,13 +28,13 @@ private theorem returned {e : Source.Expr} {v : Source.Result} (eq : asThread e 
   cases h : e.toResult <;> simp_all [asThread]
 
 /-- Invert each actual selection in a physical singleton pool. -/
-private theorem project {table : OpenCall.Program} {first last : Pool} {schedule : List Nat}
+theorem project {table : OpenCall.Program} {first last : Pool} {schedule : List Nat}
     {e : Source.Expr} (run : Concurrent.PoolSteps (Entry.Scheduled.Step table) first schedule last)
     (single : first.threads = [asThread e]) :
     ∃ out, Source.Steps (Entry.Scheduled.Head table) schedule.length e first.state out last.state ∧
-      last.threads = [asThread out] := by
+      last.threads = [asThread out] ∧ schedule = List.replicate schedule.length 0 := by
   induction run generalizing e with
-  | refl => exact ⟨e, ⟨rfl, rfl⟩, single⟩
+  | refl => exact ⟨e, ⟨rfl, rfl⟩, single, rfl⟩
   | @cons first next last i schedule selected _ ih =>
     cases selected with
     | run atSlot step =>
@@ -45,8 +45,9 @@ private theorem project {table : OpenCall.Program} {first last : Pool} {schedule
       have eq := Option.some.inj atSlot
       obtain ⟨rfl, _⟩ := running eq
       obtain ⟨out, step, rfl⟩ := step
-      obtain ⟨final, tail, threads⟩ := ih (e := out) (by simp [Concurrent.Pool.replace, single])
-      exact ⟨final, ⟨out, _, step, tail⟩, threads⟩
+      obtain ⟨final, tail, threads, indices⟩ := ih (e := out) (by simp [Concurrent.Pool.replace, single])
+      refine ⟨final, ⟨out, _, step, tail⟩, threads, ?_⟩
+      simpa only [List.length_cons, List.replicate_succ] using congrArg (0 :: ·) indices
 
 private theorem lift {table : OpenCall.Program} {n : Nat} {e out : Source.Expr} {s t : Sparse.State}
     (run : Source.Steps (Entry.Scheduled.Head table) n e s out t) :
@@ -104,10 +105,12 @@ theorem singleton_safe {target source : OpenCall.Program} {world : World} {obser
     {a b : Source.Expr} {t s : Sparse.State} (sim : AtAll target source world observe a t b s) :
     Concurrent.PoolSafe (Entry.Scheduled.Step target) (runtimePool (asThread a, t)) := by
   intro schedule last run i e atSlot
-  obtain ⟨out, trace, threads⟩ := project (e := a) run rfl
+  obtain ⟨out, trace, threads, _⟩ := project (e := a) run rfl
   rw [threads] at atSlot
   have index : i = 0 := by
-    cases i <;> simp_all
+    cases i with
+    | zero => rfl
+    | succ i => simp at atSlot
   subst i
   have eq : asThread out = .inl e := by simpa using atSlot
   obtain ⟨rfl, live⟩ := running eq
@@ -122,7 +125,7 @@ theorem singleton_return {target source : OpenCall.Program} {world : World} {obs
     ∃ schedule' last' value',
       Concurrent.PoolSteps (Entry.Scheduled.Step source) (runtimePool (asThread b, s)) schedule' last' ∧
       last'.threads[0]? = some (.inr value') ∧ world last.state last'.state ∧ observe value value' := by
-  obtain ⟨out, trace, threads⟩ := project (e := a) run rfl
+  obtain ⟨out, trace, threads, _⟩ := project (e := a) run rfl
   rw [threads] at result
   have eq : asThread out = .inr value := by simpa using result
   obtain ⟨w, count, state, sourceRun, owned, seen⟩ := finite_returns sim trace (returned eq)

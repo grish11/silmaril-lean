@@ -41,6 +41,22 @@ theorem main_match :
     AtAll (program true) (program false) MainWorld Eq startExpr Sparse.empty startExpr Sparse.empty :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.EmptyMain.main_match
 
+/-- Project actual physical singleton selections, preserving the exact
+expression and state trace. Every selected index is zero. -/
+theorem singleton_project {table : OpenCall.Program} {first last : Pool} {schedule : List Nat}
+    {e : Source.Expr} (run : Concurrent.PoolSteps (Entry.Scheduled.Step table) first schedule last)
+    (single : first.threads = [asThread e]) :
+    ∃ out, Source.Steps (Entry.Scheduled.Head table) schedule.length e first.state out last.state ∧
+      last.threads = [asThread out] ∧ schedule = List.replicate schedule.length 0 :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.EmptyMain.project run single
+
+/-- Lift the exact primitive trace back to real slot-zero selections. -/
+theorem singleton_replay {table : OpenCall.Program} {n : Nat} {e out : Source.Expr} {s t : Sparse.State}
+    (run : Source.Steps (Entry.Scheduled.Head table) n e s out t) :
+    Concurrent.PoolSteps (Entry.Scheduled.Step table) (PhaseScheduler.runtimePool (asThread e, s))
+      (List.replicate n 0) (PhaseScheduler.runtimePool (asThread out, t)) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.EmptyMain.replay run
+
 /-- The open matcher gives progress after every actual singleton schedule. -/
 theorem singleton_safe {target source : OpenCall.Program} {world : World} {observe : OpenCall.ResultRel}
     {a b : Source.Expr} {t s : Sparse.State} (sim : AtAll target source world observe a t b s) :
