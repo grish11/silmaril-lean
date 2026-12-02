@@ -38,7 +38,7 @@ local bi (IProp GF)
 theorem activate_available (ensures : Ensures payload tag loc)
     {s' : Sparse.State}
     (related : BlocksEqual s.calls s.blocks t.blocks)
-    (guards : SelectedGuardsAgree t s loc.1) (interior : ForeignInteriorAgree t s loc tag)
+    (guards : SelectedGuardsAgree t s loc.1)
     (sourceStep : Activation.Step sourceProgram s
       (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer sourceValue])) sourceTail)
       (.inl (seq (.val [.poison]) sourceTail)) s')
@@ -76,7 +76,7 @@ theorem activate_available (ensures : Ensures payload tag loc)
     interp.source.control kind (selected_byte lookupS)
   obtain ⟨t', targetStep, after⟩ := match_activation
     (targetProgram := targetProgram) (targetValue := targetValue) (targetTail := targetTail)
-    related guards interior located.2.1 sourceControl targetControl sourceStep
+    related guards located.2.1 sourceControl targetControl sourceStep
   ihave views : Views tagName targetName sourceName tags mt ms t s $$ [tags target source]
   · iunfold Views
     iframe tags target source %interp
@@ -99,7 +99,7 @@ theorem activate_from_source_safe {initial current : Example18.Pool} {schedule :
       some (.inl (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer sourceValue])) sourceTail)))
     (ensures : Ensures payload tag loc)
     (related : BlocksEqual current.state.calls current.state.blocks t.blocks)
-    (guards : SelectedGuardsAgree t current.state loc.1) (interior : ForeignInteriorAgree t current.state loc tag)
+    (guards : SelectedGuardsAgree t current.state loc.1)
     (separateT : PrivateSeparated tags mt tag loc.1) (separateS : PrivateSeparated tags ms tag loc.1)
     (frame : IProp GF) :
     ⊢ World callName table t current.state ∗ Fragment callName c payload ∗
@@ -125,7 +125,7 @@ theorem activate_from_source_safe {initial current : Example18.Pool} {schedule :
   obtain ⟨rfl, _⟩ := Activation.literal_store_step_iff.mp step
   iintro resources
   imod activate_available (targetProgram := targetProgram) (targetValue := targetValue)
-    (targetTail := targetTail) ensures related guards interior step separateT separateS frame
+    (targetTail := targetTail) ensures related guards step separateT separateS frame
     $$ resources with ⟨%targetNext, restored⟩
   imodintro
   iexists targetNext, next
