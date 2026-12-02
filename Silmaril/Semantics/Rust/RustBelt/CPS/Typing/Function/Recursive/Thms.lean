@@ -33,6 +33,23 @@ theorem type_rec_captures {A : Type} {n : Nat} (E : ExternalCtx) (L : LocalCtx)
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_rec_captures E L fp self ret params body closed captures
     copy send typed
 
+/-- Frozen [`type_fn`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L424-439).
+An anonymous self binder weakens away the recursive entry, retaining the
+same evaluated capture context and its Copy and Send obligations. -/
+theorem type_fn_captures {A : Type} {n : Nat} (E : ExternalCtx) (L : LocalCtx)
+    (fp : A → FunctionParams GF n) (ret : String) (params : Vector Binder n) (body : Expr)
+    (closed : body.Closed (Binder.names (.anon :: .named ret :: params.toList)))
+    (captures : TypeCtx GF)
+    (copy : ∀ tid, Persistent (typeCtx tid captures))
+    (send : ∀ source target, typeCtx source captures ⊢ typeCtx target captures)
+    (typed : ∀ (x : A) (κ : Lft) (k : Value) (args : Vector Value n),
+      ⊢ typedBody ((fp x).external κ) [(κ, [])] [returnCont κ k (packedBox (fp x).result)]
+        (functionInputs (fp x) args ++ captures)
+        (functionBody .anon (.named ret) params body closed k args)) :
+    ⊢ typedInstruction E L captures (.recursive .anon (.named ret :: params.toList) body)
+      (fun v => [.hasty v.toExpr (functionOwnership fp)]) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_fn_captures E L fp ret params body closed captures copy send typed
+
 /-- Capture-free frozen
 [`type_rec`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L399-422).
 The body premise is specialized to the recursive value that the CPS beta
