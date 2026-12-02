@@ -1075,8 +1075,8 @@ a Reserved writer and live public cousins. That rule changes both
 heap views and the writer's tag kind when it activates.
 
 `TagView.Mixed.Views` owns one tag-kind authority and one heap-view
-authority per side. An entry may represent a local root, a
-physically Active live-protected writer, or a public tag. One
+authority per side. An entry may represent a local root, a physically Reserved or
+Active live-protected writer, or a public tag. One
 block per tag, tag freshness, nonempty local heaplets, and paired
 location domains are checked. Distinct public aliases may overlap
 the written byte. The store's separation premise keeps other
@@ -1095,25 +1095,56 @@ written byte. The Iris update replaces just the selected
 tag-kind authority and compatible framed fragments, including
 discarded fragments at other keys of the same source authority.
 
-The checked run starts on an incoming allocated block with a
-live-protected Reserved writer and two Frozen cousins. A physical
-write of `17` activates the writer and disables both cousins.
-At that boundary the client allocates the tag authority and both
-mixed heap-view authorities in Iris. A subsequent physical
-source-only store writes `23` with the full Active fragment. The
-target full fragment still records `17`, both public fragments
-still record `11`, and both source aliases are checked Disabled.
 [Mixed statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/TagView/Mixed/Thms.lean)
+
+The source-only store takes the runtime step as a premise. For an
+Active tag, both sides use the physically Active, live-protected
+shape. Wider selected heaplets, private sibling entries on the
+written block, and the general conditional unique control remain
+open.
+
+## Paired Reserved-to-Active ownership update
+
+The protected branch of frozen `sim_write_activate_general`
+first extracts both selected heaplets and the tag kind from
+authority agreement. Its nonempty paired write updates both
+heaplet fragments and their two authorities, then changes the
+unique kind to Active. The later `source_write_protected_active`
+uses the resulting Active kind and only updates the source.
+
+`Mixed.activate` starts with the Reserved fragment and two full
+one-byte heaplet fragments under the original names. The two
+actual runtime steps yield the Active writer shape on both sides.
+The item inversion retains the writer and protector metadata and
+uses the physical permission table for Reserved activation.
+The public invalidation theorem checks every represented public
+item at the written byte on each side. The mixed interpretation
+restores all the other keys under the existing separation policy
+and preserves location domains. The three authority updates
+compose into one framed Iris entailment. Its result is directly
+accepted by `Mixed.store`.
+
+The checked run allocates the tag authority and both mixed views
+at the incoming Reserved state, with two live Frozen cousins on
+the written byte. The actual target and source activation stores
+write `17` and `19` respectively and both disable the cousins.
+The next source-only store changes the same full source fragment
+to `23`. The target full fragment still records `17` and all
+four persistent public fragments retain `11`.
 [Checked mixed run](../../Silmaril/Proofs/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/TagView/Mixed/Client.lean)
 
-The proved store takes the runtime step as a premise. Its Active
-control uses the physically Active, live-protected shape on both
-sides. The proof leaves the more general conditional unique
-control, Iris ownership through the paired Reserved-to-Active
-transition, wider selected heaplets, and private sibling entries on
-the written block open. It also leaves the ensuring-access call
-fragment, restoration of the full borrow and program
-interpretation, and guarded `ext_rel` continuations open.
+The protected Rocq rule also requires the full call-map fragment
+`c @@ M`. For each written byte it requires an ensuring-access
+entry. In the one-byte case this is `M !! tag = Some L` and
+`L !! loc = Some (EnsuringAccess ae)` for some `L` and `ae`,
+interpreted by `call_set_interp`. The supported Lean Reserved
+shape records an unconflicted initialized writer with a live
+physical protector and Active ancestors. The theorem takes both
+physical stores as premises. The call-map fragment, its
+ensuring-access interpretation, derivation of step availability
+from that resource and source safety, the full `state_interp`
+with program resources, and guarded `ext_rel` continuations
+remain open.
 
 ## Frozen anchors
 
@@ -1186,3 +1217,6 @@ SHA-256 is
   `tree_borrows/step_laws/steps_unique.v:245–265,373–387,564–599`
   distinguish source-only Active restoration from the paired
   activation that changes the kind and both heap views.
+- `tree_borrows/logical_state.v:141–148,320–357` and
+  `tree_borrows/step_laws/steps_unique.v:373–393` fix the exact
+  ensuring-access evidence and the three authority updates at activation.

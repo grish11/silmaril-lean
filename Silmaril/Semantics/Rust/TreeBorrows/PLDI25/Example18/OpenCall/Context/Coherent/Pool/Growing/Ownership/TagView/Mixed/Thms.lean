@@ -4,6 +4,7 @@ public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Cont
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Aliases.Defs
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView.Mixed.Control
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView.Mixed.Store
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView.Mixed.Activate
 
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView.Mixed
@@ -24,6 +25,12 @@ theorem active_after_store
     (actual : Activation.Step program s (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer stored])) tail) out s')
     (control : ActiveControl s loc tag old) : ActiveControl s' loc tag (.integer stored) :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView.Mixed.active_after_store actual control
+
+/-- The checked protected Reserved write establishes Active control. -/
+theorem reserved_after_store
+    (actual : Activation.Step program s (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer stored])) tail) out s')
+    (control : ReservedControl s loc tag old) : ActiveControl s' loc tag (.integer stored) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView.Mixed.reserved_after_store actual control
 
 /-- Restore the physical local root and the newly written scalar. -/
 theorem local_after_store
@@ -80,5 +87,68 @@ theorem store
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView.Mixed.store separated writable actual frame
 
 end Iris
+
+section Activation
+
+variable {tags : Table} {mt ms : HeapView.Map} {t s t' s' : Sparse.State}
+variable {loc : Location} {tag : Sparse.NumericTag}
+variable {targetOld sourceOld : Sparse.Scalar} {targetValue sourceValue : Int}
+variable {targetProgram sourceProgram : Program} {targetTail sourceTail : Source.Expr}
+variable {targetOut sourceOut : Thread}
+
+/-- The selected writer has the Active kind after activation. -/
+theorem kind_activated : get? (activateKind tags tag) tag = some .active :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView.Mixed.kind_activated
+
+/-- Other authoritative kind lookups are unchanged. -/
+theorem kind_untouched {other : Sparse.NumericTag} (apart : other ≠ tag) :
+    get? (activateKind tags tag) other = get? tags other :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView.Mixed.kind_untouched apart
+
+/-- The same private separation policy holds after replacing the writer kind and view. -/
+theorem activation_separated (separated : PrivateSeparated tags ms tag loc.1) :
+    PrivateSeparated (activateKind tags tag) (writeByte ms tag loc (.integer sourceValue)) tag loc.1 :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView.Mixed.activation_separated separated
+
+/-- Restore the mixed interpretation and derive public-alias status from both physical stores. -/
+theorem restore_activation (held : Interpretation tags mt ms t s)
+    (separatedT : PrivateSeparated tags mt tag loc.1) (separatedS : PrivateSeparated tags ms tag loc.1)
+    (writer : get? tags tag = some .reserved)
+    (selectedT : get? mt (tag, loc.1) = some (byteAt loc.2 targetOld))
+    (selectedS : get? ms (tag, loc.1) = some (byteAt loc.2 sourceOld))
+    (targetStep : Activation.Step targetProgram t
+      (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer targetValue])) targetTail) targetOut t')
+    (sourceStep : Activation.Step sourceProgram s
+      (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer sourceValue])) sourceTail) sourceOut s') :
+    Interpretation (activateKind tags tag) (writeByte mt tag loc (.integer targetValue))
+      (writeByte ms tag loc (.integer sourceValue)) t' s' ∧
+      PublicAliasesDisabled tags mt loc t' ∧ PublicAliasesDisabled tags ms loc s' :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView.Mixed.restore_activation held separatedT separatedS writer selectedT selectedS targetStep sourceStep
+
+variable {GF : BundledGFunctors} [Resource GF] [HeapView.Resource GF]
+variable {tagName targetName sourceName : GName}
+
+local bi (IProp GF)
+
+/-- Update the Reserved tag and both selected full heaplets under one framed Iris update. -/
+theorem activate
+    (separatedT : PrivateSeparated tags mt tag loc.1) (separatedS : PrivateSeparated tags ms tag loc.1)
+    (targetStep : Activation.Step targetProgram t
+      (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer targetValue])) targetTail) targetOut t')
+    (sourceStep : Activation.Step sourceProgram s
+      (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer sourceValue])) sourceTail) sourceOut s')
+    (frame : IProp GF) :
+    ⊢ Views tagName targetName sourceName tags mt ms t s ∗ Fragment tagName tag .reserved ∗
+        ghost_map_elem targetName (.own 1) (tag, loc.1) (byteAt loc.2 targetOld) ∗
+        ghost_map_elem sourceName (.own 1) (tag, loc.1) (byteAt loc.2 sourceOld) ∗ frame ==∗
+      ⌜PublicAliasesDisabled tags mt loc t' ∧ PublicAliasesDisabled tags ms loc s'⌝ ∗
+        Views tagName targetName sourceName (activateKind tags tag)
+          (writeByte mt tag loc (.integer targetValue)) (writeByte ms tag loc (.integer sourceValue)) t' s' ∗
+        Fragment tagName tag .active ∗
+        ghost_map_elem targetName (.own 1) (tag, loc.1) (byteAt loc.2 (.integer targetValue)) ∗
+        ghost_map_elem sourceName (.own 1) (tag, loc.1) (byteAt loc.2 (.integer sourceValue)) ∗ frame :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView.Mixed.activate separatedT separatedS targetStep sourceStep frame
+
+end Activation
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView.Mixed

@@ -61,37 +61,77 @@ private def pointwiseShape (relation : Relation) (guard : Bool) (p : LazyPermiss
     | .reservedIM => guard = false
     | _ => p.init = .lazy
 
+private theorem cousin_after_write {guard : Bool} {before after : LazyPermission}
+    (step : applyAccessPerm .write .cousin guard before = some after) :
+    pointwiseShape .cousin guard after := by
+  have perm := ((applyAccessPerm_eq_some_iff ..).mp step).1
+  cases p : before.permission with
+  | reservedIM =>
+    cases guard with
+    | false =>
+      have h : after.permission = .reservedIM := by
+        simpa [applyAccessPermInner, Relation.isLocal, p] using perm.symm
+      simp [pointwiseShape, h]
+    | true =>
+      have h : after.permission = .disabled := by
+        simpa [applyAccessPermInner, Relation.isLocal, p] using perm.symm
+      simp [pointwiseShape, h]
+  | reserved _ | active | frozen | disabled =>
+    have h : after.permission = .disabled := by
+      simpa [applyAccessPermInner, Relation.isLocal, p] using perm.symm
+    simp [pointwiseShape, h]
+
+private theorem ancestor_after_write {immediate guard : Bool} {before after : LazyPermission}
+    (step : applyAccessPerm .write (.ancestor immediate) guard before = some after)
+    (disabled : immediate = true → before.permission = .disabled) :
+    pointwiseShape (.ancestor immediate) guard after := by
+  cases immediate
+  · trivial
+  · have perm := ((applyAccessPerm_eq_some_iff ..).mp step).1
+    change after.permission = .disabled
+    simpa [applyAccessPermInner, Relation.isLocal, disabled rfl] using perm.symm
+
 private theorem write_keeps_shape {relation : Relation} {guard : Bool}
     {before after : LazyPermission}
     (step : applyAccessPerm .write relation guard before = some after)
     (shape : pointwiseShape relation guard before) :
     pointwiseShape relation guard after := by
-  obtain ⟨perm, _, _⟩ := (applyAccessPerm_eq_some_iff ..).mp step
   cases relation with
   | self => exact write_active_of_local rfl shape step
   | descendant _ => exact write_active_of_local rfl shape step
-  | ancestor immediate =>
-    cases immediate
-    · trivial
-    · change before.permission = .disabled at shape
-      change after.permission = .disabled
-      simpa [applyAccessPermInner, Relation.isLocal, shape] using perm.symm
-  | cousin =>
-    cases p : before.permission with
-    | reservedIM =>
-      have unprotected : guard = false := by simpa [pointwiseShape, p] using shape
-      have retained : after.permission = .reservedIM := by
-        simpa [applyAccessPermInner, Relation.isLocal, p, unprotected] using perm.symm
-      simpa [pointwiseShape, retained] using unprotected
-    | reserved _ | active | frozen | disabled =>
-      have killed : after.permission = .disabled := by
-        simpa [applyAccessPermInner, Relation.isLocal, p] using perm.symm
-      simp [pointwiseShape, killed]
+  | ancestor immediate => exact ancestor_after_write step (fun h => by subst immediate; exact shape)
+  | cousin => exact cousin_after_write step
 
-private theorem write_preserves_shape {old new : Sparse.Tree} {calls : List CallId}
+private def reservedPermission (relation : Relation) (p : LazyPermission) : Prop :=
+  match relation with
+  | .self => p = ⟨.initialized, .reserved false⟩
+  | .descendant _ => p = ⟨.initialized, .active⟩
+  | .ancestor true => p.permission = .disabled
+  | .ancestor false => True
+  | .cousin => p.init = .lazy ∨ p.permission ≠ .active
+
+private theorem write_promotes_shape {relation : Relation} {guard : Bool}
+    {before after : LazyPermission}
+    (step : applyAccessPerm .write relation guard before = some after)
+    (shape : reservedPermission relation before) :
+    pointwiseShape relation guard after := by
+  cases relation with
+  | self =>
+    change before = ⟨.initialized, .reserved false⟩ at shape
+    have evaluated : applyAccessPerm .write .self guard before = some ⟨.initialized, .active⟩ := by
+      cases guard <;> simp [applyAccessPerm, applyAccessPermInner, afterAccessInit, Relation.isLocal, shape]
+    exact Option.some.inj (step.symm.trans evaluated)
+  | descendant _ => exact write_active_of_local rfl shape step
+  | ancestor immediate => exact ancestor_after_write step (fun h => by subst immediate; exact shape)
+  | cousin => exact cousin_after_write step
+
+private theorem write_establishes_shape {old new : Sparse.Tree} {calls : List CallId}
     {loc : Location} {tag : Sparse.NumericTag} {writer : Sparse.Item}
     (found : old.find? (fun it => it.info.tag == tag) = some writer)
-    (shape : WriteShape calls (old.map (Sparse.Item.project loc.2)) writer.info.path)
+    (effect : ∀ prior ∈ old, ∀ value,
+      writeAt calls writer.info.path prior loc.2 = some value →
+      pointwiseShape (accessRelation prior.info.path writer.info.path)
+        (protectorActive calls prior.info.protector) value)
     (written : write old calls ⟨loc, tag, 1⟩ = some new) :
     ∃ next, new.find? (fun it => it.info.tag == tag) = some next ∧
       next.info = writer.info ∧ WriteShape calls (new.map (Sparse.Item.project loc.2)) next.info.path := by
@@ -103,12 +143,9 @@ private theorem write_preserves_shape {old new : Sparse.Tree} {calls : List Call
   intro node mem
   obtain ⟨item, member, rfl⟩ := List.mem_map.mp mem
   obtain ⟨prior, oldMember, update⟩ := write_member mapped item member
-  obtain ⟨info, _, effect⟩ := item_effect update
+  obtain ⟨info, _, itemWrite⟩ := item_effect update
   have covered : loc.2 ∈ (⟨loc, tag, 1⟩ : Sparse.Place).offsets := by simp [Sparse.Place.offsets]
-  have side := shape (prior.project loc.2) (List.mem_map_of_mem oldMember)
-  have actual := effect loc.2 covered
-  unfold writeAt at actual
-  have preserved := write_keeps_shape actual side
+  have preserved := effect prior oldMember _ (itemWrite loc.2 covered)
   simp only [Sparse.Item.project, ← nextInfo, ← info]
   cases related : accessRelation prior.info.path writer.info.path with
   | ancestor immediate =>
@@ -134,8 +171,23 @@ theorem active_after_store
   obtain ⟨_, tree, writer, block, found, live, shape⟩ := control
   rw [atBlock] at block
   cases block
-  obtain ⟨next, picked, same, shape'⟩ := write_preserves_shape found shape written
+  obtain ⟨next, picked, same, shape'⟩ := write_establishes_shape found
+    (fun previous member _ step => write_keeps_shape step
+      (shape (previous.project loc.2) (List.mem_map_of_mem member))) written
   exact ⟨by simp [overwrite], after, next, by simp [replaceBlock], picked, by simpa [same, overwrite] using live, shape'⟩
+
+theorem reserved_after_store
+    (actual : Activation.Step program s (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer stored])) tail) out s')
+    (control : ReservedControl s loc tag old) : ActiveControl s' loc tag (.integer stored) := by
+  obtain ⟨_, _, before, after, atBlock, written, rfl⟩ := Activation.literal_store_step_iff.mp actual
+  obtain ⟨_, tree, writer, block, found, live, shape⟩ := control
+  rw [atBlock] at block
+  cases block
+  obtain ⟨next, picked, same, shape'⟩ := write_establishes_shape found
+    (fun previous member _ step => write_promotes_shape step
+      (shape (previous.project loc.2) (List.mem_map_of_mem member))) written
+  exact ⟨by simp [overwrite], after, next, by simp [replaceBlock], picked,
+    by simpa [same, overwrite] using live, shape'⟩
 
 theorem local_after_store
     (actual : Activation.Step program s (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer stored])) tail) out s')
@@ -166,11 +218,10 @@ theorem other_control {watched : Location} {other : Sparse.NumericTag} {kind : K
     (apart : watched.1 ≠ loc.1) (held : Control kind s watched other old) :
     Control kind s' watched other old := by
   cases kind with
-  | reserved => exact held
   | publicTag => exact public_after_store actual held
-  | localTag | active =>
+  | localTag | active | reserved =>
     obtain ⟨_, _, _, _, _, _, rfl⟩ := Activation.literal_store_step_iff.mp actual
     have different : watched ≠ loc := fun h => apart (congrArg Prod.fst h)
-    simpa [Control, LocalRootControl, ActiveControl, overwrite, replaceBlock, apart, different] using held
+    simpa [Control, LocalRootControl, ActiveControl, ReservedControl, overwrite, replaceBlock, apart, different] using held
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView.Mixed
