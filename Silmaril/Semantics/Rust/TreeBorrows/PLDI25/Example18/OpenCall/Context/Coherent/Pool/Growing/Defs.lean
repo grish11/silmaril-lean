@@ -8,6 +8,25 @@ namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.
 
 open OpenCall (Program ResultRel seq)
 
+/-- Finite changes admitted by components at other indices. The contract
+ranges over all other indices so it remains valid as the pool grows. -/
+inductive Foreign {target source : Program} {observe : ResultRel}
+    (slots : Nat → Component target source observe) (i : Nat) :
+    Sparse.State → Sparse.State → Sparse.State → Sparse.State → Prop where
+  | refl {t s} : Foreign slots i t s t s
+  | step {j : Nat} {t s u v t' s' : Sparse.State} : j ≠ i →
+      (slots j).effect t s u v → Foreign slots i u v t' s' → Foreign slots i t s t' s'
+
+/-- A source-only prefix to the ready fork under every admitted foreign
+change. Its effect summarizes the actual no-fork trace. The target state
+is unchanged during that trace. -/
+structure ForkReplay {target source : Program} {observe : ResultRel}
+    (slots : Nat → Component target source observe) (i : Nat) (entry ready : Source.Expr)
+    (t s : Sparse.State) where
+  after : Sparse.State → Sparse.State → Sparse.State
+  run : ∀ {u v}, Foreign slots i t s u v →
+    ∃ n, Trace source n (entry, v) (ready, after u v) ∧ (slots i).effect u v u (after u v)
+
 /-- An ordinary slot keeps its coherent witness. A discard is a paired,
 state-preserving binding step into another certificate. A pending fork
 certifies both continuations recursively, with the child available at
@@ -23,6 +42,15 @@ inductive At {target source : Program} {observe : ResultRel}
       At slots size i rank t s (.inl (seq (.val [.poison]) pt)) (.inl (seq (.val [.poison]) ps)) →
       (∀ j, size ≤ j → At slots size j (childRank j) t s (asThread ct) (asThread cs)) →
       At slots size i rank t s (.inl (seq (.fork ct) pt)) (.inl (seq (.fork cs) ps))
+
+  | replayFork {i rank t s} {pt ps ct cs entry : Source.Expr}
+      (replay : ForkReplay slots i entry (seq (.fork cs) ps) t s) (childRank : Nat → Nat) :
+      (∀ {u v}, Foreign slots i t s u v →
+        At slots size i rank u (replay.after u v)
+          (.inl (seq (.val [.poison]) pt)) (.inl (seq (.val [.poison]) ps))) →
+      (∀ {u v}, Foreign slots i t s u v → ∀ j, size ≤ j →
+        At slots size j (childRank j) u (replay.after u v) (asThread ct) (asThread cs)) →
+      At slots size i rank t s (.inl (seq (.fork ct) pt)) (asThread entry)
 
 /-- Compose a paired fork directly from the parent's residual code and
 child certificates. The actual poison discard remains a physical step. -/

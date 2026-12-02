@@ -93,6 +93,7 @@ theorem target_safe (compat : Compatible slots) {r : Nat → Nat} {t s : Example
     exact ⟨[], _, empty_step_iff.mpr (.run atT actual)⟩
   | discard v w tail => exact ⟨[], _, discard_selected atT⟩
   | pending rank parent child => exact ⟨_, _, fork_selected atT⟩
+  | replayFork replay ranks parent children => exact ⟨_, _, fork_selected atT⟩
 
 theorem match_return (compat : Compatible slots) {r : Nat → Nat} {t s last : Example18.Pool}
     {schedule : List Nat} {i : Nat} {v : Source.Result}

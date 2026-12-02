@@ -3,6 +3,7 @@ module
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Thms
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Delayed
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Nested
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.ReplayClient
 
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing
 
@@ -42,6 +43,27 @@ example :
     ∃ js last, Finite.Steps (program false) (nestedInitial false) js last ∧
       last.threads[3]? = some (.inr (.val [.integer 53])) :=
   observes_grandchild
+
+end
+
+section
+
+open Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.ReplayClient (checked_execution)
+open Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.ReplayClient renaming initial → replayInitial, table → replayTable
+
+example :
+    ∃ ready t s,
+      Concurrent.PoolSteps (Entry.Scheduled.Step replayTable) (replayInitial false) [2, 2] ready ∧
+      ready.threads.length = 3 ∧
+      ready.state.heap (1, 0) = some (.integer 7) ∧ ready.state.heap (2, 0) = some (.integer 22) ∧
+      Finite.Steps replayTable (replayInitial true) [2, 1, 0] t ∧
+      Finite.Steps replayTable (replayInitial false) [2, 2, 2, 1, 1, 1, 0] s ∧
+      t.state.heap (1, 0) = some (.integer 7) ∧ t.state.heap (2, 0) = some (.integer 8) ∧
+      s.state.heap (1, 0) = some (.integer 21) ∧ s.state.heap (2, 0) = some (.integer 22) ∧
+      s.threads[0]? = some (.inr (.val [.integer 0])) ∧
+      s.threads[3]? = some (.inr (.val [.integer 12])) ∧
+      s.threads[4]? = some (.inr (.val [.integer 11])) :=
+  checked_execution
 
 end
 

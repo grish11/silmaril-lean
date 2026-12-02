@@ -88,7 +88,8 @@ private theorem finish {r : Nat} {t s : Config} {v : Source.Result}
     obtain ⟨n, replay⟩ := completion body s
     exact ⟨n, r, s, replay, trivial, rfl, rfl, rfl⟩
 
-private def component : Component target source Eq where
+private def componentWith (effect : Sparse.State → Sparse.State → Sparse.State → Sparse.State → Prop)
+    (unchanged : ∀ t s, effect t s t s) : Component target source Eq where
   world _ _ := True
   sim := {
     related := RelatedExpr
@@ -111,11 +112,42 @@ private def component : Component target source Eq where
       intro _ _ _ _ held actual
       obtain ⟨n, r, back, run, rank, state, _, _⟩ := next held actual
       exact ⟨n, r, back, run, rank, state⟩ }
-  effect t s t' s' := t' = t ∧ s' = s
-  advance := next
+  effect := effect
+  advance := by
+    intro _ t s _ held actual
+    obtain ⟨n, rank, back, trace, smaller, later, sameT, sameS⟩ := next held actual
+    exact ⟨n, rank, back, trace, smaller, later, sameT.symm ▸ sameS.symm ▸ unchanged t.2 s.2⟩
   finish := by
-    intro rank _ _ _ held ready
-    exact finish (r := rank) held ready
+    intro rank t s _ held ready
+    obtain ⟨n, w, back, trace, world, seen, _, same⟩ := finish (r := rank) held ready
+    exact ⟨n, w, back, trace, world, seen, same.symm ▸ unchanged t.2 s.2⟩
+
+private def component : Component target source Eq :=
+  componentWith (fun t s t' s' => t' = t ∧ s' = s) fun _ _ => ⟨rfl, rfl⟩
+
+/-- All indices use the checked administrative code relation. An ambient
+effect can also account for local replay performed by the fork certificate. -/
+def withEffects (effects : Nat → Sparse.State → Sparse.State → Sparse.State → Sparse.State → Prop)
+    (unchanged : ∀ i t s, effects i t s t s) (i : Nat) : Component target source Eq :=
+  componentWith (effects i) (unchanged i)
+
+theorem withEffects_compatible
+    (effects : Nat → Sparse.State → Sparse.State → Sparse.State → Sparse.State → Prop)
+    (unchanged : ∀ i t s, effects i t s t s) : Compatible (withEffects (target := target) (source := source) effects unchanged) := by
+  exact ⟨fun _ _ held => held, fun _ _ _ => trivial⟩
+
+theorem withEffects_code
+    (effects : Nat → Sparse.State → Sparse.State → Sparse.State → Sparse.State → Prop)
+    (unchanged : ∀ i t s, effects i t s t s) {i r : Nat} {t s : Sparse.State} {e : Source.Expr}
+    (code : Code e) :
+    SlotRelated (withEffects (target := target) (source := source) effects unchanged i) r (asThread e) (asThread e) t s :=
+  .inl ⟨e, e, rfl, rfl, .same code⟩
+
+theorem withEffects_effect
+    (effects : Nat → Sparse.State → Sparse.State → Sparse.State → Sparse.State → Prop)
+    (unchanged : ∀ i t s, effects i t s t s) {i : Nat} {t s t' s' : Sparse.State} :
+    (withEffects (target := target) (source := source) effects unchanged i).effect t s t' s' ↔ effects i t s t' s' :=
+  Iff.rfl
 
 /-- Keep the original finite component prefix. Every appended position
 can host a closed memory-free parent continuation or child. -/
