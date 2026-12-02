@@ -53,29 +53,89 @@ private theorem resume_typed {callee : MemoryTarget} {types : List NumType} {lab
   simpa only [Typed, Prefix.stackTypes, List.map_append,
     List.reverse_append, arguments, typed, kept] using resume
 
+private theorem input_split_unique {saved params kept used : List Value} {types : List NumType}
+    (split : saved ++ params = kept ++ used) (typed : params.map Value.type = types)
+    (usedTyped : used.map Value.type = types) :
+    saved = kept ∧ params = used := by
+  apply List.append_inj' split
+  simpa using congrArg List.length (typed.trans usedTyped.symm)
+
+theorem block_typed {callee : MemoryTarget} {types : List NumType} {labels : List MemoryLabel}
+    {stack : List Value} {type : ControlType} {body rest : List Graph.Memory32.Op}
+    (typed : Typed callee types (targetTypes callee labels) stack (type.blockOp body :: rest)) :
+    ∃ saved params, stack = saved ++ params ∧ params.map Value.type = type.signature.params ∧
+      ArmReady callee types labels saved type body rest := by
+  cases type with
+  | unindexed result =>
+    have regions := Graph.Memory32.Function.block_typed typed
+    have resolved : (ControlType.unindexed result).Resolved callee := by cases result <;> rfl
+    exact ⟨stack, [], (List.append_nil _).symm, rfl, resolved, regions⟩
+  | indexed index signature =>
+    unfold Typed at typed
+    simp only [ControlType.blockOp, Graph.Memory32.Function.checkRegion, Graph.Memory32.Function.checkRegionOp,
+      Bool.and_eq_true_iff, decide_eq_true_eq] at typed
+    obtain ⟨⟨⟨resolved, suffix⟩, bodyTyped⟩, tailTyped⟩ := typed
+    obtain ⟨saved, params, rfl, argsTyped⟩ := Graph.SuffixTyped.split suffix
+    exact ⟨saved, params, rfl, argsTyped, resolved, bodyTyped, resume_typed argsTyped tailTyped⟩
+
+theorem if_typed {callee : MemoryTarget} {types : List NumType} {labels : List MemoryLabel}
+    {stack : List Value} {type : ControlType} {left right rest : List Graph.Memory32.Op}
+    (typed : Typed callee types (targetTypes callee labels) stack (type.ifOp left right :: rest)) :
+    ∃ (saved params : List Value) (guard : BitVec 32),
+      stack = (saved ++ params) ++ [Value.int .i32 guard] ∧ params.map Value.type = type.signature.params ∧
+      ArmReady callee types labels saved type left rest ∧ ArmReady callee types labels saved type right rest := by
+  cases type with
+  | unindexed result =>
+    obtain ⟨saved, guard, split, leftTyped, rightTyped, resume⟩ := Graph.Memory32.Function.if_typed typed
+    have resolved : (ControlType.unindexed result).Resolved callee := by cases result <;> rfl
+    exact ⟨saved, [], guard, by simpa only [List.append_nil] using split, rfl,
+      ⟨resolved, leftTyped, resume⟩, ⟨resolved, rightTyped, resume⟩⟩
+  | indexed index signature =>
+    obtain ⟨stack, guard, rfl, checks⟩ := Graph.Memory32.split_i32 typed
+    simp only [Bool.and_eq_true_iff, decide_eq_true_eq] at checks
+    obtain ⟨⟨⟨⟨resolved, suffix⟩, leftTyped⟩, rightTyped⟩, tailTyped⟩ := checks
+    obtain ⟨saved, params, rfl, argsTyped⟩ := Graph.SuffixTyped.split suffix
+    have resume := resume_typed argsTyped tailTyped
+    exact ⟨saved, params, guard, rfl, argsTyped, ⟨resolved, leftTyped, resume⟩, ⟨resolved, rightTyped, resume⟩⟩
+
+private theorem arm_ready_enter {H : Type} {base : Store H} {mem : Memory32 base} {host : HostSemantics H}
+    {site : IndirectSite} {callee : MemoryTarget} {scope : Scope} {types : List NumType} {labels : List MemoryLabel}
+    {args saved params : List Value} {type : ControlType} {body rest : List Graph.Memory32.Op}
+    (argsTyped : args.map Value.type = callee.fn.declaration.params)
+    (paramsTyped : params.map Value.type = type.signature.params)
+    (bodySupported : body.all (MemoryTarget.supportedOpAt mem.extent.growthEnabled (true :: exitLabels labels)) = true)
+    (bodySource : FromCode callee body)
+    (tailSupported : rest.all (MemoryTarget.supportedOpAt mem.extent.growthEnabled (exitLabels labels)) = true)
+    (tailSource : FromCode callee rest)
+    (region : ArmReady callee types labels saved type body rest) :
+    ReadyAt mem host site callee scope types labels (.arm args saved type (.body args params body) rest) := by
+  have bodyTyped : Typed callee type.signature.results (type.signature.results :: targetTypes callee labels) params body := by
+    simpa only [Typed, Prefix.stackTypes, paramsTyped] using region.2.1
+  exact ⟨argsTyped, rfl, ⟨argsTyped, bodySupported, bodyTyped, bodySource⟩, tailSupported, tailSource, region.2.2⟩
+
 theorem loop_typed {callee : MemoryTarget} {types : List NumType} {labels : List MemoryLabel}
-    {stack : List Value} {type : LoopType} {body rest : List Graph.Memory32.Op}
-    (typed : Typed callee types (targetTypes callee labels) stack (type.op body :: rest)) :
+    {stack : List Value} {type : ControlType} {body rest : List Graph.Memory32.Op}
+    (typed : Typed callee types (targetTypes callee labels) stack (type.loopOp body :: rest)) :
     ∃ saved params, stack = saved ++ params ∧ params.map Value.type = type.signature.params ∧
       LoopReady callee types labels saved type body rest := by
   cases type with
   | unindexed result =>
     have regions := Graph.Memory32.Function.loop_typed typed
-    have resolved : (LoopType.unindexed result).Resolved callee := by cases result <;> rfl
+    have resolved : (ControlType.unindexed result).Resolved callee := by cases result <;> rfl
     exact ⟨stack, [], (List.append_nil _).symm, rfl, resolved, regions⟩
   | indexed index signature =>
     unfold Typed at typed
-    simp only [LoopType.op, Graph.Memory32.Function.checkRegion, Graph.Memory32.Function.checkRegionOp,
+    simp only [ControlType.loopOp, Graph.Memory32.Function.checkRegion, Graph.Memory32.Function.checkRegionOp,
       Bool.and_eq_true_iff, decide_eq_true_eq] at typed
     obtain ⟨⟨⟨resolved, suffix⟩, bodyTyped⟩, tailTyped⟩ := typed
     obtain ⟨saved, params, rfl, argsTyped⟩ := Graph.SuffixTyped.split suffix
     exact ⟨saved, params, rfl, argsTyped, resolved, bodyTyped, resume_typed argsTyped tailTyped⟩
 
 private theorem loop_reentry_typed {callee : MemoryTarget} {types : List NumType} {labels : List MemoryLabel}
-    {saved params : List Value} {type : LoopType} {body rest : List Graph.Memory32.Op}
+    {saved params : List Value} {type : ControlType} {body rest : List Graph.Memory32.Op}
     (argsTyped : params.map Value.type = type.signature.params)
     (ready : LoopReady callee types labels saved type body rest) :
-    Typed callee types (targetTypes callee labels) (saved ++ params) (type.op body :: rest) := by
+    Typed callee types (targetTypes callee labels) (saved ++ params) (type.loopOp body :: rest) := by
   obtain ⟨resolved, bodyTyped, resume⟩ := ready
   have valuesTyped (ts : List NumType) : (ts.map Value.zero).map Value.type = ts := by
     simp [List.map_map, Function.comp_def, Value.zero]
@@ -86,7 +146,7 @@ private theorem loop_reentry_typed {callee : MemoryTarget} {types : List NumType
     simpa only [Typed, Prefix.stackTypes, List.map_append, List.reverse_append, valuesTyped] using typed
   cases type with
   | unindexed result =>
-    simp only [LoopType.signature] at argsTyped
+    simp only [ControlType.signature] at argsTyped
     have nil : params = [] := List.map_eq_nil_iff.mp argsTyped
     subst params
     exact Bool.and_eq_true_iff.mpr ⟨bodyTyped, by simpa only [List.append_nil] using tail result.toList rfl⟩
@@ -97,7 +157,7 @@ private theorem loop_reentry_typed {callee : MemoryTarget} {types : List NumType
     have drops : (signature.params.reverse ++ Prefix.stackTypes saved).drop signature.params.length =
         Prefix.stackTypes saved := by rw [← count, List.drop_left]
     change callee.fn.declaration.module.types[index.toNat]? = some signature at resolved
-    simp only [Typed, LoopType.op, Prefix.stackTypes, List.map_append, List.reverse_append, argsTyped]
+    simp only [Typed, ControlType.loopOp, Prefix.stackTypes, List.map_append, List.reverse_append, argsTyped]
     change (decide (callee.fn.declaration.module.types[index.toNat]? = some signature ∧
         (signature.params.reverse ++ Prefix.stackTypes saved).take signature.params.length = signature.params.reverse) &&
       callee.fn.checkRegion signature.params.reverse signature.results body
@@ -327,28 +387,49 @@ theorem ready_step_at {H : Type} {base : Store H} {mem : Memory32 base} {scope :
     · exact ⟨ready.1, target, payload⟩
   | branchDone typed => exact ⟨ready.1, typed.trans (branch_result label ready.2)⟩
   | branchLower positive => exact ⟨ready.1, branch_lower positive ready.2⟩
-  | @ifSelect scope callee bytes args saved type left right rest guard =>
-    obtain ⟨kept, condition, split, leftTyped, rightTyped, resume⟩ :=
-      Graph.Memory32.Function.if_typed ready.2.2.1
+  | @ifSelect scope callee bytes args stack type left right rest guard =>
+    obtain ⟨saved, params, condition, split, argsTyped, leftTyped, rightTyped⟩ := if_typed ready.2.2.1
     obtain ⟨rfl, _⟩ := List.append_inj' split (by simp)
+    have supported := List.all_eq_true.mp ready.2.1 (type.ifOp left right) (List.mem_cons_self ..)
     have arms : MemoryTarget.supportedCodeAt mem.extent.growthEnabled (true :: exitLabels labels) left = true ∧
-        MemoryTarget.supportedCodeAt mem.extent.growthEnabled (true :: exitLabels labels) right = true :=
-      Bool.and_eq_true_iff.mp (List.all_eq_true.mp ready.2.1 (.if_ type left right) (List.mem_cons_self ..))
-    change ReadyAt mem host site callee scope types labels (.ifBlock args saved type (selectArm guard left right) rest)
+        MemoryTarget.supportedCodeAt mem.extent.growthEnabled (true :: exitLabels labels) right = true := by
+      cases type with
+      | unindexed => exact Bool.and_eq_true_iff.mp supported
+      | indexed => exact Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp supported).2
+    have leftSource : FromCode callee left := by
+      cases type <;>
+        exact fun _ member => ready.2.2.2 (by simp [ControlType.ifOp, MemoryTarget.sourceOps, MemoryTarget.descendants, member])
+    have rightSource : FromCode callee right := by
+      cases type <;>
+        exact fun _ member => ready.2.2.2 (by simp [ControlType.ifOp, MemoryTarget.sourceOps, MemoryTarget.descendants, member])
+    change ReadyAt mem host site callee scope types labels
+      (.ifBlock args (saved ++ params) type (selectArm guard left right) rest)
     by_cases zero : guard = (0 : BitVec 32)
-    · have chosen : selectArm guard left right = right := ite_eq_left zero
-      rw [chosen]
-      exact ⟨ready.1, (supportedCode_eq_all _ _ _ ▸ arms.2), (fun _ member =>
-        ready.2.2.2 (by simp [MemoryTarget.sourceOps, MemoryTarget.descendants, member])),
-        rightTyped, tail_supported ready.2.1, tail_fromCode ready.2.2.2, resume⟩
-    · have chosen : selectArm guard left right = left := ite_eq_right zero
-      rw [chosen]
-      exact ⟨ready.1, (supportedCode_eq_all _ _ _ ▸ arms.1), (fun _ member =>
-        ready.2.2.2 (by simp [MemoryTarget.sourceOps, MemoryTarget.descendants, member])),
-        leftTyped, tail_supported ready.2.1, tail_fromCode ready.2.2.2, resume⟩
-  | ifEnter =>
-    obtain ⟨argsTyped, supported, armSource, armTyped, tailSupported, tailSource, resume⟩ := ready
-    exact ⟨argsTyped, rfl, ⟨argsTyped, supported, armTyped, armSource⟩, tailSupported, tailSource, resume⟩
+    · rw [show selectArm guard left right = right from ite_eq_left zero]
+      exact ⟨ready.1, supportedCode_eq_all _ _ _ ▸ arms.2, rightSource,
+        tail_supported ready.2.1, tail_fromCode ready.2.2.2, saved, params, rfl, argsTyped, rightTyped⟩
+    · rw [show selectArm guard left right = left from ite_eq_right zero]
+      exact ⟨ready.1, supportedCode_eq_all _ _ _ ▸ arms.1, leftSource,
+        tail_supported ready.2.1, tail_fromCode ready.2.2.2, saved, params, rfl, argsTyped, leftTyped⟩
+  | @ifEnter scope callee bytes args saved params type arm rest typed =>
+    obtain ⟨argsTyped, supported, armSource, tailSupported, tailSource, kept, used, split, usedTyped, region⟩ := ready
+    obtain ⟨rfl, rfl⟩ := input_split_unique split typed usedTyped
+    exact arm_ready_enter argsTyped typed supported armSource tailSupported tailSource region
+  | @blockEnter scope callee bytes args saved params type body rest typed =>
+    obtain ⟨kept, used, split, usedTyped, region⟩ := block_typed ready.2.2.1
+    obtain ⟨rfl, rfl⟩ := input_split_unique split typed usedTyped
+    have supported := List.all_eq_true.mp ready.2.1 (type.blockOp body) (List.mem_cons_self ..)
+    have bodySupported : MemoryTarget.supportedCodeAt mem.extent.growthEnabled (true :: exitLabels labels) body = true := by
+      cases type with
+      | unindexed => contradiction
+      | indexed => exact (Bool.and_eq_true_iff.mp supported).2
+    have bodySource : FromCode callee body := by
+      cases type with
+      | unindexed => contradiction
+      | indexed =>
+        exact fun _ member => ready.2.2.2 (by simp [ControlType.blockOp, MemoryTarget.sourceOps, MemoryTarget.descendants, member])
+    exact arm_ready_enter ready.1 typed (supportedCode_eq_all _ _ _ ▸ bodySupported) bodySource
+      (tail_supported ready.2.1) (tail_fromCode ready.2.2.2) region
   | @armStep scope callee bytes written args saved type phase next rest entered move ih =>
     obtain ⟨argsTyped, _, active, supported, inCode, resume⟩ := ready
     have advanced := ih registered rfl active
@@ -367,13 +448,11 @@ theorem ready_step_at {H : Type} {base : Store H} {mem : Memory32 base} {scope :
     | restart => exact advanced.2.elim
   | @loopEnter scope callee bytes args saved params type body rest typed =>
     obtain ⟨kept, used, split, usedTyped, regions⟩ := loop_typed ready.2.2.1
-    have count : params.length = used.length := by
-      simpa using congrArg List.length (typed.trans usedTyped.symm)
-    obtain ⟨rfl, rfl⟩ := List.append_inj' split count
-    have supported := List.all_eq_true.mp ready.2.1 (type.op body) (List.mem_cons_self ..)
+    obtain ⟨rfl, rfl⟩ := input_split_unique split typed usedTyped
+    have supported := List.all_eq_true.mp ready.2.1 (type.loopOp body) (List.mem_cons_self ..)
     have inBody : FromCode callee body := by
       cases type <;>
-        exact fun _ member => ready.2.2.2 (by simp [LoopType.op, MemoryTarget.sourceOps, MemoryTarget.descendants, member])
+        exact fun _ member => ready.2.2.2 (by simp [ControlType.loopOp, MemoryTarget.sourceOps, MemoryTarget.descendants, member])
     have bodySupported : MemoryTarget.supportedCodeAt mem.extent.growthEnabled (false :: exitLabels labels) body = true := by
       cases type with
       | unindexed => exact supported

@@ -179,7 +179,7 @@ private def args (mode guard : BitVec 32) : List Value := [i32 mode, i32 guard]
 private def scratch : List Value := [i32 4]
 
 private theorem atSelect (mode guard : BitVec 32) :
-    CalleePath written (.ifBlock (args mode guard) scratch none (MemoryCallee.selectArm mode inner []) direct) := by
+    CalleePath written (.ifBlock (args mode guard) scratch (.unindexed none) (MemoryCallee.selectArm mode inner []) direct) := by
   have producer : Path ⟨empty, .producerInvoke 7⟩ :=
     ((((Relation.ReflTransGen.single (.control .resolve)).tail (.control .enter)).tail
       (.control .readLocal)).tail (.control (.openLoop 7))).tail (.control (.resolveProducer 7))
@@ -200,12 +200,12 @@ private theorem atSelect (mode guard : BitVec 32) :
     entered.step (.store (saved := scratch) (MemoryWrite.fact_at (.write 0 word written (by decide))))
   have test : CalleePath written (.body (args mode guard) (scratch ++ [i32 mode]) (.if_ none inner [] :: direct)) :=
     stored.step (.get (v := i32 mode) rfl)
-  exact test.step .ifSelect
+  exact test.step (.ifSelect (type := .unindexed none))
 
 private theorem atDirect (guard : BitVec 32) :
     CalleePath written (.body (args 0 guard) (scratch ++ payload ++ [i32 guard]) (branch ⟨0⟩ :: functionTail)) := by
-  have opened : CalleePath written (.arm (args 0 guard) scratch none (.body (args 0 guard) [] []) direct) :=
-    (atSelect 0 guard).step .ifEnter
+  have opened : CalleePath written (.arm (args 0 guard) scratch (.unindexed none) (.body (args 0 guard) [] []) direct) :=
+    (atSelect 0 guard).step (.ifEnter (saved := scratch) (params := []) (type := .unindexed none) rfl)
   have resumed : CalleePath written (.body (args 0 guard) scratch direct) := opened.step (.armStep rfl .labelDone)
   have first : CalleePath written (.body (args 0 guard) (scratch ++ [i32 0])
       (getZero :: .load 5 :: getGuard :: branch ⟨0⟩ :: functionTail)) :=
@@ -219,11 +219,11 @@ private theorem atDirect (guard : BitVec 32) :
   exact loaded.step (.get (v := i32 guard) rfl)
 
 private def inArm (phase : MemoryCallee.Phase Nat) : MemoryCallee.Phase Nat :=
-  .arm (args 1 1) scratch none phase direct
+  .arm (args 1 1) scratch (.unindexed none) phase direct
 
 private theorem pendingNested :
     CalleePath written (inArm (.branch (args 1 1) payload ⟨1⟩ signature.results [.store 1])) := by
-  have opened : CalleePath written (inArm (.body (args 1 1) [] inner)) := (atSelect 1 1).step .ifEnter
+  have opened : CalleePath written (inArm (.body (args 1 1) [] inner)) := (atSelect 1 1).step (.ifEnter (saved := scratch) (params := []) (type := .unindexed none) rfl)
   have first : CalleePath written (inArm (.body (args 1 1) [i32 0]
       [getZero, .load 5, getGuard, branch ⟨1⟩, .store 1])) :=
     opened.step (.armStep rfl (.get (v := i32 0) rfl))

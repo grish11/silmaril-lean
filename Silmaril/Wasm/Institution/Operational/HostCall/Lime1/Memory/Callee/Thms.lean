@@ -42,9 +42,11 @@ rank descent. Direct resolution uses the checked function index to leave a
 pending invocation. Indirect lookup also consumes the live selector and can
 trap with the current bytes. Both host paths share a pending phase that uses
 the embedding contract to recover the returned store, with a self-step for
-declared divergence. Parameterless conditionals select a source block and
-enter its arm label in distinct native steps. The arm uses its own result
-signature and the same live frame and store. A checked `br_if` can target
+declared divergence. A conditional selects a source block before a separate
+entry step moves the typed inputs into its label. Indexed blocks use the
+same entry rule and resolve their signature in the active module. The
+label's branch arity comes from the declared results. The active frame and
+store are shared throughout. A checked `br_if` can target
 an explicit arm label or the implicit function result label. Zero consumes
 only the guard. A nonzero guard leaves a pending native branch. Each
 crossed label lowers the depth and skips its own suffix, keeping the live
