@@ -144,10 +144,6 @@ theorem compile_ccsteps_witness {ctx : Context} {defs : List Definition}
     ((level1Forest_local ctx defs children).trans checked)
   exact ⟨proof, compiled, local_accepts_iff.mp accepts⟩
 
-private theorem level1Step_sound : Level6.PriorStep.Sound (prior := Level1.step) := by
-  intro ctx method claim children extras _ accepted proved
-  exact .step accepted proved
-
 theorem check_step_derives {ctx : Context} {defs : List Definition} (ready : Wrapper.SourceContext ctx)
     {method : Level1.Method} {claim : Formula} {children : List Formula} {extras : Extras}
     (accepted : checkStep ctx defs method claim children extras = true)
@@ -174,7 +170,7 @@ theorem check_step_derives {ctx : Context} {defs : List Definition} (ready : Wra
     | _ => contradiction
   · cases extras with
     | inherited value =>
-      exact Level7.step_derives level1Step_sound ready.toLevel7.toLevel6 guard proved
+      exact Level7.step_derives ready.toLevel7.toLevel6 guard proved
     | _ => contradiction
 
 mutual

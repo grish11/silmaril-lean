@@ -40,13 +40,12 @@ def localChecks (ctx : Context) : Wrapper.LocalChecks Trace (List CcStep) :=
     ccstepList := fun env => compileCcstepsGuard
       { ctx with definitions := env.defs, arities := env.arities, theorems := env.theorems } }
 
-abbrev Extras := Wrapper.StepExtras Level1.Extras Trace (List CcStep)
+abbrev Extras := Wrapper.StepExtras Trace (List CcStep)
 
-/-- The lower fallback is the concrete Level 7 dispatcher, whose
-predecessor here is the actual Level 1 primitive step. -/
+/-- Untagged steps delegate through the concrete cumulative Level 7 dispatcher. -/
 def sourceStep (ctx : Context) (defs : List Definition) (method : Level1.Method)
     (claim : Formula) (children : List Formula) (extras : Extras) : Bool :=
-  Wrapper.step Level1.step (localChecks ctx) ctx defs method claim children extras
+  Wrapper.step (localChecks ctx) ctx defs method claim children extras
 
 /-- The independent EqTrace recipe-input checks cover membership,
 arity and substitution premises at the selected primitive rule sites.
@@ -63,12 +62,14 @@ def contradictionInputsOk (ctx : Context) (box : Hypbox) (extras : EqTrace.Tree)
 
 mutual
   def traceInputsOk (ctx : Context) : Trace → Bool
-    | .leaf .. | .negativeIf .. | .ground .. => true
-    | .transitivity _ first second | .specialIf _ _ first second =>
+    | .leaf .. | .negativeIf .. | .ground .. | .unconditionalRule .. => true
+    | .transitivity _ first second | .specialIf _ _ first second | .unconditionalIfSame _ _ first second =>
       traceInputsOk ctx first && traceInputsOk ctx second
     | .weakening _ child | .not _ child _ => traceInputsOk ctx child
+    | .rewriteIf _ _ test yes no =>
+      traceInputsOk ctx test && traceInputsOk ctx yes && traceInputsOk ctx no
     | .assumptions h extras => assumptionsInputsOk ctx h extras
-    | .congruence _ _ children => traceListInputsOk ctx children
+    | .congruence _ _ children | .conditionalRule _ children => traceListInputsOk ctx children
 
   def traceListInputsOk (ctx : Context) : List Trace → Bool
     | [] => true

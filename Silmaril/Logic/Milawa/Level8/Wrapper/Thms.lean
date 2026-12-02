@@ -37,25 +37,24 @@ theorem proofp_context_toLevel7 {Core : Type u} {checks : CoreChecks Core}
 
 /-- A wrapper specialized to inherited cores projects checking of that
 same core and claim to the concrete typed Level 7 wrapper. -/
-theorem proofp_level7 {Prior : Type u} {prior : Level6.PriorStep Prior}
-    {ctx : Context} {input : Appeal (Level7.Appeal Prior)}
-    (accepted : proofp (CoreChecks.level7 prior) ctx input = true) :
+theorem proofp_level7 {ctx : Context} {input : Appeal Level7.Appeal}
+    (accepted : proofp CoreChecks.level7 ctx input = true) :
     ∃ defs core, input.extras = some (defs, core) ∧
-      (Level7.level prior).Accepts ctx core input.claim :=
+      Level7.level.Accepts ctx core input.claim :=
   Proofs.proofpLevel7 accepted
 
 /-- One-step composition with ordered child derivations. The two new
 branches require their own local contracts. The inherited branch invokes
 the concrete Level 7 theorem after the context projection. -/
-theorem step_derives {Prior : Type u} {Trace : Type v} {Ccsteps : Type w}
-    {prior : Level6.PriorStep Prior} {checks : LocalChecks Trace Ccsteps}
-    (inherited : prior.Sound) (traceSound : checks.compileTrace.Sound)
+theorem step_derives {Trace : Type v} {Ccsteps : Type w}
+    {checks : LocalChecks Trace Ccsteps}
+    (traceSound : checks.compileTrace.Sound)
     (ccstepSound : checks.ccstepList.Sound) {ctx : Context} {defs : List Definition}
     (ready : SourceContext ctx) (definitions : DefinitionsOk ctx defs)
     {method : Level1.Method} {claim : Formula} {children : List Formula}
-    {extras : StepExtras Prior Trace Ccsteps}
-    (accepted : step prior checks ctx defs method claim children extras = true)
+    {extras : StepExtras Trace Ccsteps}
+    (accepted : step checks ctx defs method claim children extras = true)
     (proved : ∀ f ∈ children, Level1.Derives ctx f) : Level1.Derives ctx claim :=
-  Proofs.stepDerives inherited traceSound ccstepSound ready definitions accepted proved
+  Proofs.stepDerives traceSound ccstepSound ready definitions accepted proved
 
 end Silmaril.Milawa.Level8.Wrapper

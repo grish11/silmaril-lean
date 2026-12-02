@@ -5,6 +5,7 @@ import Silmaril.Logic.Milawa.Level8.ObviousTerm.Thms
 import all Silmaril.Logic.Milawa.Level8.Mixed.Defs
 import all Silmaril.Logic.Milawa.Defs
 import all Silmaril.Logic.Milawa.Level8.TraceStep.Defs
+import all Silmaril.Logic.Milawa.Level8.RewriteIf.Defs
 import all Silmaril.Logic.Milawa.Level8.Inference.Defs
 import all Silmaril.Logic.Milawa.Level8.Witness.Defs
 
@@ -73,6 +74,25 @@ private theorem notFacts {ctx : Context} (ready : Wrapper.SourceContext ctx) (mo
     fun _ => ⟨sourceTheorem ready (by decide +kernel), sourceAxiom ready (by decide +kernel),
       sourceTheorem ready (by decide +kernel)⟩⟩
 
+private theorem ruleOutputFacts {ctx : Context} (ready : Wrapper.SourceContext ctx)
+    (app : RuleTrace.Application) : app.OutputFacts ctx := by
+  refine ⟨?_, fun _ => ⟨ready.arities.iffArity, sourceTheorem ready (by decide +kernel)⟩⟩
+  change RuleTrace.truthCases app.ruleMode ∈ ctx.theorems
+  cases app.ruleMode <;> exact sourceTheorem ready (by decide +kernel)
+
+private theorem ruleHypothesisFacts {ctx : Context} (ready : Wrapper.SourceContext ctx)
+    (step : RuleTrace.ConditionalStep) : step.HypothesisFacts ctx :=
+  fun _ => ⟨ready.arities.iffArity, ready.arities.notArity, sourceTheorem ready (by decide +kernel)⟩
+
+private theorem rewriteIfFacts {ctx : Context} (ready : Wrapper.SourceContext ctx)
+    (step : RewriteIf.Step) : step.Facts ctx := by
+  refine ⟨?_, ?_⟩
+  · cases step.test.same <;> cases step.target.iffp <;>
+      exact sourceTheorem ready (by decide +kernel)
+  · cases step.test
+    · exact sourceTheorem ready (by decide +kernel)
+    · trivial
+
 theorem assumptionsInputsOk_iff (ctx : Context) (h : TraceHeader) (extras : EqTrace.Tree) :
     assumptionsInputsOk ctx h extras = true ↔ AssumptionsFacts ctx h extras := by
   cases recipe : assumptionsRecipe h extras <;> simp [assumptionsInputsOk, AssumptionsFacts, recipe]
@@ -125,6 +145,19 @@ mutual
         sourceTheorem ready (by decide +kernel)⟩
     | assumptions h extras => exact (assumptionsInputsOk_iff ctx h extras).mp checked
     | ground _ _ => exact groundFacts ready
+    | unconditionalRule app => exact ruleOutputFacts ready app
+    | conditionalRule app children =>
+      exact ⟨ruleOutputFacts ready app, ruleHypothesisFacts ready (conditionalRuleStep app children),
+        traceListFacts ready children checked⟩
+    | unconditionalIfSame h term yes no =>
+      obtain ⟨thenOk, elseOk⟩ := Bool.and_eq_true_iff.mp checked
+      exact ⟨rewriteIfFacts ready (rewriteIfStep h (.reflexive term) yes no),
+        traceFacts ready yes thenOk, traceFacts ready no elseOk⟩
+    | rewriteIf h kind test yes no =>
+      obtain ⟨testThenOk, elseOk⟩ := Bool.and_eq_true_iff.mp checked
+      obtain ⟨testOk, thenOk⟩ := Bool.and_eq_true_iff.mp testThenOk
+      exact ⟨rewriteIfFacts ready (rewriteIfStep h (.rewritten kind test.header) yes no),
+        traceFacts ready test testOk, traceFacts ready yes thenOk, traceFacts ready no elseOk⟩
     | congruence h kind children =>
       exact ⟨congruenceFacts ready (congruenceStep h kind children), traceListFacts ready children checked⟩
   termination_by structural trace

@@ -69,18 +69,18 @@ structure LocalChecks (Trace : Type v) (Ccsteps : Type w) where
   compileTrace : LocalGuard Trace
   ccstepList : LocalGuard Ccsteps
 
-inductive StepExtras (Prior : Type u) (Trace : Type v) (Ccsteps : Type w) where
-  | inherited (value : Level7.StepExtras Prior)
+inductive StepExtras (Trace : Type v) (Ccsteps : Type w) where
+  | inherited (value : Level7.StepExtras)
   | compileTrace (value : Trace)
   | ccstepList (value : Ccsteps)
   | malformed
 
 /-- A known Level 8 tag selects its own guard. Every other method can
 delegate through the matching inherited extras. -/
-def step {Prior : Type u} {Trace : Type v} {Ccsteps : Type w}
-    (prior : Level6.PriorStep Prior) (localChecks : LocalChecks Trace Ccsteps)
+def step {Trace : Type v} {Ccsteps : Type w}
+    (localChecks : LocalChecks Trace Ccsteps)
     (ctx : Context) (defs : List Definition) (method : Level1.Method) (claim : Formula)
-    (children : List Formula) (extras : StepExtras Prior Trace Ccsteps) : Bool :=
+    (children : List Formula) (extras : StepExtras Trace Ccsteps) : Bool :=
   match method with
   | .unsupported "RW.CCSTEP-LIST-BLDR" =>
     match extras with
@@ -92,7 +92,7 @@ def step {Prior : Type u} {Trace : Type v} {Ccsteps : Type w}
     | _ => false
   | _ =>
     match extras with
-    | .inherited value => Level7.step prior ctx method claim children value
+    | .inherited value => Level7.step ctx method claim children value
     | _ => false
 
 def LocalGuard.Sound {Payload : Type v} (guard : LocalGuard Payload) : Prop :=
@@ -135,18 +135,17 @@ def SourceGuard {Core : Type u} (checks : CoreChecks Core) (ctx : Context)
 mutual
   /-- LOGIC.APPEALP on a Level 7 typed tree. Symbol methods, proper tuples
   and proper subproof lists are represented by the constructors. -/
-  def level7Appealp {Prior : Type u} : Level7.Appeal Prior → Bool
+  def level7Appealp : Level7.Appeal → Bool
     | .node _ claim children _ => claim.syntaxOk && level7AppealListp children
 
-  def level7AppealListp {Prior : Type u} : List (Level7.Appeal Prior) → Bool
+  def level7AppealListp : List Level7.Appeal → Bool
     | [] => true
     | first :: rest => level7Appealp first && level7AppealListp rest
 end
 
 /-- The inherited-core specialization uses the actual Level 7 auxiliary
 checker. Level 7 has no wrapper definition parameter. -/
-def CoreChecks.level7 {Prior : Type u} (prior : Level6.PriorStep Prior) :
-    CoreChecks (Level7.Appeal Prior) :=
-  ⟨Level7.Appeal.claim, level7Appealp, fun ctx _ core => Level7.checkTree prior ctx core⟩
+def CoreChecks.level7 : CoreChecks Level7.Appeal :=
+  ⟨Level7.Appeal.claim, level7Appealp, fun ctx _ core => Level7.checkTree ctx core⟩
 
 end Silmaril.Milawa.Level8.Wrapper
