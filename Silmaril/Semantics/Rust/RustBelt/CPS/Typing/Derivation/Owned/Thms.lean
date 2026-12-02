@@ -169,6 +169,18 @@ theorem unfold_body_interp (self : CoreType) (body : RecursiveBody) :
     (unfoldBody self body).interp (GF := GF) = body.interp self.interp :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.unfold_body_interp self body
 
+/-- Argument and result conversions preserve the callable's actual arity. -/
+theorem callback_subtype_arity {L : LocalCtx} {E : ExternalCtx} {source target : CallbackScheme}
+    (sub : ArgumentSubtype L E (.callback source) (.callback target)) : source.arity = target.arity :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.callback_subtype_arity sub
+
+/-- The ordered function judgment recurses through callable argument and
+result positions, interpreting each in both packed fields. -/
+theorem argument_subtype_interp (E : ExternalCtx) (L : LocalCtx) {required : ExternalCtx}
+    (available : required ⊆ E) {a b : FunctionArgument} (sub : ArgumentSubtype L required a b) :
+    Packed.subtype E L (a.interp (GF := GF)) b.interp :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.argument_subtype_interp E L available sub
+
 /-- Interpret syntactic function variance and specialization in both packed fields. -/
 theorem function_subtype_interp (E : ExternalCtx) (L : LocalCtx) {required : ExternalCtx} {n : Nat}
     (available : required ⊆ E) {source target : FunctionScheme n} (sub : FunctionSubtype L required source target) :
@@ -263,14 +275,14 @@ theorem call_lifetime_interp (E : ExternalCtx) {required : ExternalCtx} {L : Loc
 /-- Substitution resolves the ordered argument and result lifetimes used by
 `FP_wf`, including repeated indices and fixed lifetimes. -/
 theorem instantiated_borrow_lifetimes {n m : Nat}
-    (signature : FunctionSignature n (LifetimeRef m)) (selected : Vector Lft m) :
+    (signature : FunctionSignature n (.indexed m)) (selected : Vector Lft m) :
     ((FunctionScheme.forLifetimes signature).instantiate selected).borrowLifetimes =
       signature.borrowLifetimes.map (LifetimeRef.resolve selected) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.instantiated_borrow_lifetimes signature selected
 
 /-- The resolved declarations, well-formedness and outlives edges occur in
 the order required by frozen `FP_wf`. -/
-theorem instantiated_external {n m : Nat} (signature : FunctionSignature n (LifetimeRef m))
+theorem instantiated_external {n m : Nat} (signature : FunctionSignature n (.indexed m))
     (selected : Vector Lft m) (call : Lft) :
     ((FunctionScheme.forLifetimes signature).instantiate selected).external call =
       let resolve := LifetimeRef.resolve selected
@@ -281,7 +293,7 @@ theorem instantiated_external {n m : Nat} (signature : FunctionSignature n (Life
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.instantiated_external signature selected call
 
 /-- A unique result at an absent lifetime fails the instantiated call-site witness. -/
-theorem instantiated_result_rejects_fresh {n m : Nat} {signature : FunctionSignature n (LifetimeRef m)}
+theorem instantiated_result_rejects_fresh {n m : Nat} {signature : FunctionSignature n (.indexed m)}
     (selected : Vector Lft m) {L : LocalCtx} {ref : LifetimeRef m} {ty : Layout}
     (fresh : LifetimeRef.resolve selected ref ∉ L.map Prod.fst) (result : signature.result = .unique ref ty) :
     ¬ ((FunctionScheme.forLifetimes signature).instantiate selected).borrowLifetimes ⊆ L.map Prod.fst :=
@@ -290,7 +302,7 @@ theorem instantiated_result_rejects_fresh {n m : Nat} {signature : FunctionSigna
 
 /-- A singleton box at a different resolved lifetime cannot supply the declared
 return slot. The comparison uses the selected vector, regardless of caller order. -/
-theorem instantiated_result_rejects_mismatch {n m : Nat} {signature : FunctionSignature n (LifetimeRef m)}
+theorem instantiated_result_rejects_mismatch {n m : Nat} {signature : FunctionSignature n (.indexed m)}
     (selected : Vector Lft m) {p : Expr} {i j : Fin m} {ty : Layout}
     (result : signature.result = .unique (.bound i) ty) (different : selected[i] ≠ selected[j]) :
     ¬ Extract p (.whole ((FunctionScheme.forLifetimes signature).instantiate selected).result.contents)
@@ -298,10 +310,16 @@ theorem instantiated_result_rejects_mismatch {n m : Nat} {signature : FunctionSi
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.instantiated_result_rejects_mismatch
     selected result different
 
+/-- A boxed callable and the CPS contract recovered by unpacking it
+have identical size, ownership and sharing interpretations. -/
+theorem callback_interp (scheme : CallbackScheme) :
+    scheme.interp (GF := GF) = packedFunction scheme.toScheme.interp :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.callback_interp scheme
+
 /-- The boxed callback and its unboxed callee slot interpret the same
 guarded function contract at every instantiation of its own binder. -/
 theorem callback_own (scheme : CallbackScheme) :
-    (scheme.interp (GF := GF)).own = functionOwnership scheme.2.embed.interp :=
+    (scheme.interp (GF := GF)).own = functionOwnership scheme.toScheme.interp :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.callback_own scheme
 
 /-- Frozen [`type_letcall`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L364-373)

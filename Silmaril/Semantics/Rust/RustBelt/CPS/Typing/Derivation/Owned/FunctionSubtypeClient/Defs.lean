@@ -51,7 +51,7 @@ def body : Expr :=
 
 /-- A bound lifetime in an owning pointer's nested pointee contributes
 the inner well-formedness edge and the outer call outlives edge. -/
-def nestedBorrowSignature (fixed : Lft) : FunctionSignature 1 (LifetimeRef 1) :=
+def nestedBorrowSignature (fixed : Lft) : FunctionSignature 1 (.indexed 1) :=
   let ty := SignatureType.owned 1 (.unique (.bound 0) (.shared (.fixed fixed) (.layout .integer)))
   ⟨#v[.core ty], .core ty, []⟩
 
