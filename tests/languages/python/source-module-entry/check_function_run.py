@@ -62,6 +62,9 @@ def probe(value):
 probe(**{"value": 3})
 observed = 9
 """, "AssertionError", ".raised .assertionError", None, 5),
+    ("true_assertion_skips_text_message", """assert not 0, "message"
+observed = 9
+""", "normal", ".normal", 9, None),
     ("literal_if_selected_order", """kept = 1
 if True:
     kept = 4
@@ -484,7 +487,7 @@ if __name__ == "__main__":
         for source, error in (
             ("assert not f()", ".source (.scalar .expressionProfile)"),
             ("assert not (left is right)", ".source (.scalar .expressionProfile)"),
-            ('assert not 0, "message"', ".source (.scalar .assertionMessage)"),
+            ("assert not 0, make_message()", ".source (.scalar .assertionMessage)"),
             ("outer(inner(child(1)))", ".source (.scalar .expressionProfile)"),
             ("outer(inner(value=1))", ".source (.scalar .expressionProfile)"),
             ("outer(inner(*values))", ".source (.scalar .expressionProfile)"),

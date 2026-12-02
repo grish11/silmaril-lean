@@ -8,6 +8,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Exceptiona
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ListDisplay.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.NormalTry.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.NumericArgument.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TextAssertion.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TextSlice.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TupleChain.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TupleIdentity.Defs
@@ -1455,6 +1456,7 @@ inductive CallStep (scope : Scope) where
   | flatList (action : FlatListAction scope)
   | itemMutation (operation : ItemMutation (CallArgument scope))
   | sequenceUnpack (plan : SequenceUnpack (CallArgument scope))
+  | textAssertion (plan : TextAssertion.Plan)
   | reraise
   | assertCall (plan : CallAssertion.Plan (CallArgument scope) (CallValue scope))
   | flat (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
@@ -1489,6 +1491,10 @@ inductive CallSuite (scope : Scope) (inactive : Bool) : List Source.Stmt → Lis
       (checked : SequenceUnpackTranslation scope source plan)
       (remaining : CallSuite scope inactive rest tail) :
       CallSuite scope inactive (source :: rest) (.sequenceUnpack plan :: tail)
+  | textAssertion {source rest plan tail}
+      (checked : TextAssertion.Translation scope source plan)
+      (remaining : CallSuite scope inactive rest tail) :
+      CallSuite scope inactive (source :: rest) (.textAssertion plan :: tail)
   | reraise {source rest tail} (form : source = .raise_ none none)
       (remaining : CallSuite scope inactive rest tail) :
       CallSuite scope inactive (source :: rest) (.reraise :: tail)
@@ -1535,6 +1541,8 @@ def callSuite? (scope : Scope) (receivers : ModuleReceivers) (inactive : Bool) :
       return ⟨.assertCall checked.val :: tail.val, .assertCall checked.property tail.property⟩
     else if let some checked := ComparisonConjunction.check scope receivers statement then
       return ⟨checked.val.map CallStep.conjunct ++ tail.val, .assertConjunction checked.property tail.property⟩
+    else if let some checked := TextAssertion.check scope statement then
+      return ⟨.textAssertion checked.val :: tail.val, .textAssertion checked.property tail.property⟩
     else
       let ⟨(target, name, args), site⟩ ← callSite? statement
       let destination ← (lowerDestination scope target).toOption
@@ -1649,6 +1657,7 @@ inductive Action (scope : Scope) where
   | clearDictionary (destination : Option Name) (call : Core.Module.Dictionary.Clear)
   | itemMutation (operation : ItemMutation (CallArgument scope))
   | sequenceUnpack (plan : SequenceUnpack (CallArgument scope))
+  | textAssertion (plan : TextAssertion.Plan)
   | sequenceRead (destination : Destination scope) (read : SequenceRead scope)
   | flatList (action : FlatListAction scope)
   | bindTuple (name : Name) (reference : GlobalReference scope name) (items : List Core.Closure.GlobalTupleItem)
@@ -1753,6 +1762,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : SequenceUnpackTranslation tree.scope statement plan)
       (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.sequenceUnpack plan :: tail)
+  | textAssertion {index statement rest plan tail}
+      (checked : TextAssertion.Translation tree.scope statement plan)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.textAssertion plan :: tail)
   | bindTuple {index statement rest name elements reference items tail}
       (binding : Binding statement name (.tuple elements)) (checked : FlatTupleItems tree.scope elements items)
       (remaining : Translation tree index rest tail) :
@@ -1913,9 +1926,15 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
     return ⟨.scalar (ModuleEntry.Action.assertion (.boolean value)).inLiteralArm :: tail.val,
       .literalBooleanAssertion tail.property⟩
   | .assert_ (.unary .not_ condition) none :: rest => do
-    let operand ← (lowerTest tree.scope condition).mapError .scalar
-    let tail ← lowerPlan tree index rest receivers
-    return ⟨.assertNot operand.val :: tail.val, .assertNot operand.property tail.property⟩
+    match lowerTest tree.scope condition with
+    | .ok operand =>
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.assertNot operand.val :: tail.val, .assertNot operand.property tail.property⟩
+    | .error error =>
+      let some checked := TextAssertion.check tree.scope (.assert_ (.unary .not_ condition) none)
+        | throw (.scalar error)
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.textAssertion checked.val :: tail.val, .textAssertion checked.property tail.property⟩
   | statement :: rest => do
     if let some checked := ClosedGuard.omitted? statement then
       let tail ← lowerPlan tree index rest receivers
@@ -2101,6 +2120,10 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
           let tail ← lowerPlan tree index rest receivers
           return ⟨.bindSetAlgebra name reference operator lhs.val rhs.val :: tail.val,
             .bindSetAlgebra binding checked lhs.property rhs.property tail.property⟩
+    else if let some checked := (TextAssertion.check tree.scope statement).filter
+        (fun _ => !(lowerStatements tree.scope [statement]).isOk) then
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.textAssertion checked.val :: tail.val, .textAssertion checked.property tail.property⟩
     else
       let first ← (lowerStatements tree.scope [statement]).mapError .scalar
       let reached := match (binding? statement).map Subtype.val with

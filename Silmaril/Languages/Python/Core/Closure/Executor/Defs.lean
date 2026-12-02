@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Python.Core.Closure.Dispatch.Defs
 public import Silmaril.Languages.Python.Core.Closure.Iterator.Defs
 public import Silmaril.Languages.Python.Core.Closure.Try.Defs
+public import Silmaril.Languages.Python.Core.Text.Partition.Defs
 public import Silmaril.Languages.Python.Core.Text.Slice.Defs
 
 /-! # Stepping fixed positional Python closure bodies -/
@@ -50,6 +51,11 @@ inductive Operand (layout : Layout) where
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | sequenceIndex (receiver index : Operand layout)
   | checkUnpack (source : NameRead layout) (expected : Nat)
+  | textIndex (receiver : Core.Text) (index : Int)
+  | textPartition (reverse : Bool) (receiver : Core.Text) (separator : Operand layout)
+  | stockEquality (negated : Bool) (left right : Operand layout)
+  | shortCircuit (isOr : Bool) (left right : Operand layout)
+  | checkedTruth (negated : Bool) (operand : Operand layout)
   | dictionaryMembership (negated : Bool) (key receiver : Operand layout)
   | stockNot (operand : Operand layout)
   | readStockClass (receiver : NameRead layout)
@@ -871,6 +877,38 @@ def checkUnpackIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
   let _ ← prepareSequenceUnpack heap expected value
   return value
 
+def readTextIndex (receiver : Core.Text) (index : Int) : Except Failure Value := do
+  let position ← checkedSequenceIndex "str" (.int index)
+  let some item := Core.Module.sequenceItem? receiver.singletons position
+    | throw (sequenceIndexError "string index out of range")
+  return .text item
+
+def callTextPartition (heap : Heap) (receiver : Core.Text) (reverse : Bool)
+    (argument : Value) : Except Failure Value := do
+  let .text separator := argument
+    | match Class.valueTypeName heap argument with
+      | some name => throw (.defined (Class.typeError s!"must be str, not {name}"))
+      | none => throw .unsupportedPreparedCall
+  let some (left, middle, right) := receiver.partition? separator reverse
+    | throw (.defined (.raisedInstance (.message .valueError (Core.Text.ofString "empty separator"))))
+  return .tuple [.text left, .text middle, .text right]
+
+def compareStockFlatEquality (heap : Heap) (left right : Value) : Except Failure Bool :=
+  match left, right with
+  | .flatList first, .flatList second => heap.listEqual first second
+  | _, _ =>
+    match heap.flatTupleContents? left, heap.flatTupleContents? right with
+    | some first, some second => .ok (Core.Module.TupleDispatch.equalContents first second)
+    | _, _ => do
+      let some first := left.tupleElement? | throw .unsupportedEqualityOperands
+      let some second := right.tupleElement? | throw .unsupportedEqualityOperands
+      return first.equal second
+
+def checkedOperandTruth (heap : Heap) (value : Value) : Except Failure Bool :=
+  match sequenceMembers? heap value with
+  | some (_, members) => .ok (!members.isEmpty)
+  | none => value.checkedStockTruth heap
+
 def readSequenceIndex (heap : Heap) (receiver index : Value) : Except Failure Value := do
   let some (kind, values) := sequenceMembers? heap receiver | throw .unsupportedPreparedCall
   let position ← checkedSequenceIndex kind index
@@ -991,10 +1029,25 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     let key ← index.evalWith ops globals frame
     readHeap ops (fun heap => readItemIndex heap target key)
   | .checkUnpack source expected => readHeap ops (fun heap => checkUnpackIn globals heap frame source expected)
+  | .textIndex receiver index => fun heap => withHeap heap (readTextIndex receiver index)
+  | .textPartition reverse receiver separator => do
+    let argument ← separator.evalWith ops globals frame
+    readHeap ops (fun heap => callTextPartition heap receiver reverse argument)
+  | .stockEquality negated left right => do
+    let lhs ← left.evalWith ops globals frame
+    let rhs ← right.evalWith ops globals frame
+    readHeap ops (fun heap => (compareStockFlatEquality heap lhs rhs).map (fun equal => .bool (equal != negated)))
+  | .shortCircuit isOr left right => do
+    let value ← left.evalWith ops globals frame
+    let taken ← readHeap ops (fun heap => checkedOperandTruth heap value)
+    if taken = isOr then pure value else right.evalWith ops globals frame
   | .dictionaryMembership negated key receiver => do
     let needle ← key.evalWith ops globals frame
     let object ← receiver.evalWith ops globals frame
     readHeap ops (fun heap => evalDictionaryMembership heap negated needle object)
+  | .checkedTruth negated operand => do
+    let value ← operand.evalWith ops globals frame
+    readHeap ops (fun heap => (checkedOperandTruth heap value).map (fun truth => .bool (truth != negated)))
   | .stockNot operand => do
     let value ← operand.evalWith ops globals frame
     readHeap ops (fun heap => (value.checkedStockTruth heap).map (fun truth => .bool (!truth)))
@@ -1362,12 +1415,43 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | checkUnpack (heap : Heap) (source : NameRead layout) (expected : Nat) :
       EvaluatesIn globals frame heap (.checkUnpack source expected)
         (withHeap heap (checkUnpackIn globals heap frame source expected))
+  | textIndex (heap : Heap) (receiver : Core.Text) (index : Int) :
+      EvaluatesIn globals frame heap (.textIndex receiver index)
+        (withHeap heap (readTextIndex receiver index))
+  | textPartition (heap : Heap) (reverse : Bool) (receiver : Core.Text) (separator : Operand layout) :
+      EvaluatesIn globals frame heap (.textPartition reverse receiver separator)
+        ((do
+          let argument ← separator.evalWith Preparation.ordinary globals frame
+          readHeap Preparation.ordinary (fun reached => callTextPartition reached receiver reverse argument) :
+            EStateM Failure Heap Value) heap)
+  | stockEquality (heap : Heap) (negated : Bool) (left right : Operand layout) :
+      EvaluatesIn globals frame heap (.stockEquality negated left right)
+        ((do
+          let lhs ← left.evalWith Preparation.ordinary globals frame
+          let rhs ← right.evalWith Preparation.ordinary globals frame
+          readHeap Preparation.ordinary (fun reached =>
+            (compareStockFlatEquality reached lhs rhs).map (fun equal => .bool (equal != negated))) :
+            EStateM Failure Heap Value) heap)
+  | shortCircuit (heap : Heap) (isOr : Bool) (left right : Operand layout) :
+      EvaluatesIn globals frame heap (.shortCircuit isOr left right)
+        ((do
+          let value ← left.evalWith Preparation.ordinary globals frame
+          let taken ← readHeap Preparation.ordinary (fun reached => checkedOperandTruth reached value)
+          if taken = isOr then pure value else right.evalWith Preparation.ordinary globals frame :
+            EStateM Failure Heap Value) heap)
   | dictionaryMembership (heap : Heap) (negated : Bool) (key receiver : Operand layout) :
       EvaluatesIn globals frame heap (.dictionaryMembership negated key receiver)
         ((do
           let needle ← key.evalWith Preparation.ordinary globals frame
           let object ← receiver.evalWith Preparation.ordinary globals frame
           readHeap Preparation.ordinary (fun reached => evalDictionaryMembership reached negated needle object) :
+            EStateM Failure Heap Value) heap)
+  | checkedTruth (heap : Heap) (negated : Bool) (operand : Operand layout) :
+      EvaluatesIn globals frame heap (.checkedTruth negated operand)
+        ((do
+          let value ← operand.evalWith Preparation.ordinary globals frame
+          readHeap Preparation.ordinary (fun reached =>
+            (checkedOperandTruth reached value).map (fun truth => .bool (truth != negated))) :
             EStateM Failure Heap Value) heap)
   | stockNot (heap : Heap) (operand : Operand layout) :
       EvaluatesIn globals frame heap (.stockNot operand)

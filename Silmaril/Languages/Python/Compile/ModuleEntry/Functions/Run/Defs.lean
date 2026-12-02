@@ -106,6 +106,7 @@ inductive TryStep (scope : Scope) where
   | evaluateList (action : ModuleEvaluation)
   | itemMutation (operation : ItemMutation Argument)
   | sequenceUnpack (plan : SequenceUnpack Argument)
+  | textAssertion (plan : TextAssertion.Plan)
   | enter (plan : ExceptionalTry.Plan (TryStep scope))
   | reraise
   | assertCall (plan : CallAssertionPlan)
@@ -124,6 +125,7 @@ inductive Instruction (scope : Scope) where
   | clearDictionary (destination : Option String) (call : Core.Module.Dictionary.Clear)
   | itemMutation (operation : ItemMutation Argument)
   | sequenceUnpack (plan : SequenceUnpack Argument)
+  | textAssertion (plan : TextAssertion.Plan)
   | sequenceRead (destination : Core.Module.Functions.Destination) (read : SequenceIndex)
   | evaluateList (action : ModuleEvaluation)
   | bindTuple (name : String) (items : List Core.Closure.GlobalTupleItem) (trackClosed : Bool := false)
@@ -259,6 +261,7 @@ def lowerTryStep {scope : Scope} : ExceptionalTry.CallStep scope → Except Comp
       .ok (.sequenceRead (destination target) code)
   | .flatList action =>
     (lowerFlatListAction action).elim (.error .callOperand) (fun code => .ok (.evaluateList code))
+  | .textAssertion plan => .ok (.textAssertion plan)
   | .sequenceUnpack plan => do
     let some source := callArgument? plan.source | throw .callOperand
     return .sequenceUnpack ⟨plan.names, source⟩
@@ -322,6 +325,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) : L
     let some code := lowerSequenceIndex read | throw .callOperand
     let (instructions, blocks) ← lowerInstructions tree next rest
     return (.sequenceRead (destination target) code :: instructions, blocks)
+  | .textAssertion plan :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest
+    return (.textAssertion plan :: instructions, blocks)
   | .sequenceUnpack plan :: rest => do
     let some source := callArgument? plan.source | throw .callOperand
     let (instructions, blocks) ← lowerInstructions tree next rest
@@ -580,6 +586,15 @@ def prepareModuleEvaluation (session : Session) (action : ModuleEvaluation) : In
   let frame : Frame ⟨0, 0, 0⟩ := ⟨Fin.elim0, Fin.elim0, Fin.elim0⟩
   ⟨session.globals, action.destination, .running session.heap frame (.ret action.operand) [],
     session.lists, session.classBuilder⟩
+
+def prepareTextAssertion (session : Session) : TextAssertion.Plan → Invocation
+  | .discard call => prepareModuleEvaluation session ⟨.discard, call⟩
+  | .assertion test none => prepareModuleEvaluation session ⟨.assert, TextAssertion.checkedTruth test⟩
+  | .assertion test (some message) =>
+    let frame : Frame ⟨0, 0, 0⟩ := ⟨Fin.elim0, Fin.elim0, Fin.elim0⟩
+    let body := Body.tryExcept ⟨[.assert (TextAssertion.checkedTruth test) (some message)], [], []⟩
+      (.ret (.literal .none))
+    ⟨session.globals, .discard, .running session.heap frame body [], session.lists, session.classBuilder⟩
 
 def prepareSequenceRead (session : Session) (destination : Core.Module.Functions.Destination)
     (read : SequenceIndex) : Invocation :=
@@ -846,6 +861,8 @@ def advanceTry {scope : Scope} (table : CodeTable) : TryState scope → List Eve
       ([], .calling (prepareSequenceRead session destination read) rest phase false)
     | .evaluateList action =>
       ([], .calling (prepareModuleEvaluation session action) rest phase false)
+    | .textAssertion plan =>
+      ([], .calling (prepareTextAssertion session plan) rest phase false)
     | .sequenceUnpack plan =>
       ([], .calling (prepareUnpack session plan) rest phase false)
     | .itemMutation operation =>
@@ -1008,6 +1025,7 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
       ([], .trying (.suite session plan.body (.body plan.handlers plan.otherwise plan.cleanup)) rest)
     | .bindText name value => ([], .ready (session.bindGlobal name (.text value)) rest)
     | .bindDictionary name display => ([], .ready (bindDictionary session name display) rest)
+    | .textAssertion plan => ([], .calling (prepareTextAssertion session plan) rest)
     | .sequenceUnpack plan => ([], .calling (prepareUnpack session plan) rest)
     | .itemMutation operation => ([], .calling (prepareItemMutation session operation) rest)
     | .evaluateList action => ([], .calling (prepareModuleEvaluation session action) rest)

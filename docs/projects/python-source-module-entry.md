@@ -900,6 +900,30 @@ last comparison with only `a` bound. The pinned replay and CPython 3.13.5
 controls also check clipping, reverse defaults and explicit stops, non-ASCII
 code points, and the residual state after a failed read or zero step.
 
+A checked stock assertion can use integer subscripts and literal slices
+on exact text. The same module and protected suite path accepts
+`partition` and `rpartition` on literal text with one prepared positional
+separator. Partition searches code points from the selected end and
+returns the stock flat tuple, including the direction-specific result
+when no separator matches. Empty separators and non-string arguments
+raise their stock errors. Flat tuple comparisons reuse exact element
+equality. Supported scalar, text and live list comparisons share the
+existing stock value rules.
+
+Binary `and` and `or` keep the selected operand and skip the other
+operand when its evaluation is unnecessary. The final condition uses
+the reached stock truth value. A checked text message is evaluated only
+after a false condition. Its own error takes precedence and its reached
+heap is kept. Otherwise the existing assertion error carries the exact
+text. The ordinary and Finite rules agree on outcomes and reached heap.
+
+The unchanged `teststrings7.py` completes in all fixed profiles.
+`teststrings4.py` and `teststrings9.py` complete when their standard
+`TypeError` handler has an explicit binding. The fixed profiles reach
+that missing handler after the stock partition error. Run the full pins
+and CPython 3.13.5 reached-effect controls with
+`python3.13 -I scripts/check-python-text-assertions.py --upstream /path/to/pinned/rigorous`.
+
 A positional call operand can use the same slice core with a validated
 literal text receiver and the same literal bounds and step. Both runners
 evaluate the operand after the live callee lookup, within the usual
