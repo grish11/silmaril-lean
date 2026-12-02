@@ -1,0 +1,121 @@
+module
+
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Defs
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Compatibility
+
+public section
+namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context
+
+open Source (PrimStep)
+
+/-- Close a let, masking its bound name only in the body. -/
+theorem close_let (pick : Source.Result × Source.Result → Source.Result) (env : Environment)
+    (binder : Option String) (rhs body : Source.Expr) :
+    close (side pick env) (.letE binder rhs body) =
+      .letE binder (close (side pick env) rhs) (close (side pick (without binder env)) body) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.close_let pick env binder rhs body
+
+/-- Closing with the result installed agrees with the executable binder substitution. -/
+theorem close_install (pick : Source.Result × Source.Result → Source.Result) (env : Environment)
+    (binder : Option String) (results : Source.Result × Source.Result) (body : Source.Expr) :
+    close (side pick (install binder results env)) body =
+      (close (side pick (without binder env)) body).bindResult binder (pick results) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.close_install pick env binder results body
+
+/-- Install related results after deleting the old assignment. -/
+theorem related_install {rel : ResultRel} {env : Environment} {names : List String}
+    {binder : Option String} {v w : Source.Result}
+    (original : RelatedEnv rel (names.filter (fun x => binder != some x)) env)
+    (pair : rel v w) : RelatedEnv rel names (install binder (v, w) env) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.related_install original pair
+
+/-- Follow an actual target primitive step using the smaller-index match. -/
+theorem match_advance {target source : Program} {world : World} {rel : ResultRel}
+    {n : Nat} {a b out : Source.Expr} {t s next : Sparse.State}
+    (related : MatchAt target source world rel (n + 1) a t b s)
+    (running : a.toResult = none) (step : PrimStep (Entry.Scheduled.Head target) a t out next []) :
+    ∃ outS nextS, PrimStep (Entry.Scheduled.Head source) b s outS nextS [] ∧
+      MatchAt target source world rel n out next outS nextS :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.match_advance related running step
+
+/-- A compatible frame preserves the simulation at the same index. -/
+theorem closed_frame_at {target source : Program} {world : World} {rel : ResultRel}
+    {k l : Source.Frame} (frame : FrameRule target source world rel k l)
+    {n : Nat} {a b : Source.Expr} {t s : Sparse.State}
+    (related : MatchAt target source world rel n a t b s) :
+    MatchAt target source world rel n (k.fill a) t (l.fill b) s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.closed_frame_at frame related
+
+/-- Compose compatible pairs of physical evaluation frames from the hole out. -/
+theorem closed_fill {target source : Program} {world : World} {rel : ResultRel}
+    {k l : List Source.Frame} (frames : List.Forall₂ (FrameRule target source world rel) k l)
+    {n : Nat} {a b : Source.Expr} {t s : Sparse.State}
+    (related : MatchAt target source world rel n a t b s) :
+    MatchAt target source world rel n (Source.fill k a) t (Source.fill l b) s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.closed_fill frames related
+
+/-- At a real LetPS reduction, the bound results enter the certified continuation. -/
+theorem let_frame {target source : Program} {world : World} {rel : ResultRel}
+    {binder : Option String} {k l : Source.Expr}
+    (resume : ∀ {v w}, rel v w → Closed target source world rel (k.bindResult binder v) (l.bindResult binder w)) :
+    FrameRule target source world rel (.letRhs binder k) (.letRhs binder l) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.let_frame resume
+
+/-- Lift an open term through a frame whose closing and physical resumption laws are certified. -/
+theorem open_frame {target source : Program} {world : World} {rel : ResultRel}
+    {k l : Source.Frame} {a b : Source.Expr} (frame : OpenFrameRule target source world rel k l)
+    (hole : Open target source world rel a b) :
+    Open target source world rel (k.fill a) (l.fill b) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.open_frame frame hole
+
+/-- Close a let frame while masking exactly its binder. -/
+def open_let_frame {target source : Program} {world : World} {rel : ResultRel}
+    {binder : Option String} {k l : Source.Expr} (body : Open target source world rel k l) :
+    OpenFrameRule target source world rel (.letRhs binder k) (.letRhs binder l) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.open_let_frame body
+
+/-- Close an argument frame for a call with a literal function name. -/
+def open_call_frame {target source : Program} {world : World} {rel : ResultRel} {name : String}
+    {fnT fnS : Function}
+    (lookupT : target name = some fnT) (lookupS : source name = some fnS)
+    (bodies : ∀ {v w}, rel v w → Closed target source world rel (fnT.apply v) (fnS.apply w)) :
+    OpenFrameRule target source world rel (.callR (.val [.function name])) (.callR (.val [.function name])) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.open_call_frame lookupT lookupS bodies
+
+/-- Closing the open RHS and body relations proves the frozen let compatibility rule. -/
+theorem open_let {target source : Program} {world : World} {rel : ResultRel}
+    {binder : Option String} {a b k l : Source.Expr}
+    (rhs : Open target source world rel a b) (body : Open target source world rel k l) :
+    Open target source world rel (.letE binder a k) (.letE binder b l) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.open_let rhs body
+
+/-- An open variable returns the two related results supplied by the closing environment. -/
+theorem open_variable {target source : Program} {world : World} {rel : ResultRel} (name : String) :
+    Open target source world rel (.var name) (.var name) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.open_variable name
+
+/-- Dispatch the installed bodies at related actual arguments. -/
+theorem call_frame {target source : Program} {world : World} {rel : ResultRel}
+    {name : String} {fnT fnS : Function}
+    (lookupT : target name = some fnT) (lookupS : source name = some fnS)
+    (bodies : ∀ {v w}, rel v w → Closed target source world rel (fnT.apply v) (fnS.apply w)) :
+    FrameRule target source world rel (.callR (.val [.function name])) (.callR (.val [.function name])) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.call_frame lookupT lookupS bodies
+
+/-- Lift an open argument under a supported named call. -/
+theorem open_call {target source : Program} {world : World} {rel : ResultRel} {name : String}
+    {fnT fnS : Function} {a b : Source.Expr}
+    (lookupT : target name = some fnT) (lookupS : source name = some fnS)
+    (bodies : ∀ {v w}, rel v w → Closed target source world rel (fnT.apply v) (fnS.apply w))
+    (arg : Open target source world rel a b) :
+    Open target source world rel (.call (.val [.function name]) a) (.call (.val [.function name]) b) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.open_call lookupT lookupS bodies arg
+
+/-- Lift an open term through paired stacks of admitted evaluation frames. -/
+theorem open_fill {target source : Program} {world : World} {rel : ResultRel}
+    {a b : Source.Expr} {k l : List Source.Frame}
+    (frames : OpenFrames target source world rel k l) (hole : Open target source world rel a b) :
+    Open target source world rel (Source.fill k a) (Source.fill l b) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.open_fill frames hole
+
+end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context
