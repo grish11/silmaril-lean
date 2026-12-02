@@ -57,7 +57,7 @@ func main() {
 			{"recovered", "é"}, {"raw_keyword", "\xa9"},
 		}},
 		{"too_large", [][2]string{{"out", strings.Repeat("a", 65536) + "z"}}},
-		{"unsupported", [][2]string{{"out", `"é"`}}},
+		{"unicode_repr", [][2]string{{"out", `"é"`}}},
 		{"aggregate", [][2]string{{"out", "[None]"}}},
 	} {
 		globals, err := run(dir, tc.source)
@@ -70,7 +70,7 @@ func main() {
 			require(globals["events"].String() == "[1, 2, 3, 4]", "saved argument order differed")
 		case "raw":
 			require(globals["ok"] == starlark.True, "raw type or length differed")
-		case "too_large", "unsupported", "aggregate":
+		case "too_large", "unicode_repr", "aggregate":
 			require(globals["events"].String() == "[1, 2]", tc.source+" reached effects differed")
 		}
 	}

@@ -37,7 +37,7 @@ for name, result in [
     ("spec", "'value'"),
     ("ascii_conversion", "'value'"),
     ("too_large", "a" * 65536 + "z"),
-    ("unsupported", "'é'"),
+    ("unicode_repr", "'é'"),
     ("aggregate", "[None]"),
 ]:
     assert run(name, events=[1, 2])["out"] == result

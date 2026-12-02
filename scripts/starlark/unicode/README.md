@@ -169,3 +169,35 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 )
 python3 scripts/starlark/unicode/format-cpython.py "$starlark_unicode_check"
 ```
+
+## String quoting
+
+The printability tree contains 711 inclusive intervals generated from
+Go 1.25.14's `strconv.IsPrint` over all Unicode 15.0.0 scalars. Its source
+SHA-256 is `256263e5f4f5bb1b3332114a6751404ab979e8c0dc0dd5cb8beb578a06174103`.
+The proof checks tree ordering and proves the runtime search agrees with
+interval membership. The external oracle compares exact output bytes to
+pinned Starlark-Go's bound `!r` and `syntax.Quote`.
+[Go printability implementation](https://github.com/golang/go/blob/go1.25.14/src/strconv/quote.go#L519-L564) · [Go printability tables](https://github.com/golang/go/blob/go1.25.14/src/strconv/isprint.go) · [Starlark-Go quoting](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/syntax/quote.go#L236-L312)
+
+Each binary record holds a one-byte length followed by its quote.
+Records enumerate all valid Unicode scalars, all two-byte inputs in
+lexicographic order, and three longer malformed inputs. The source
+controls separately run direct and saved calls, mixed byte runs and raw
+templates, and check the result cap and precedence of a later missing
+field over the size fault.
+
+```bash
+go run scripts/starlark/unicode/generate.go print > "$starlark_unicode_check/PrintTables.lean"
+cmp "$starlark_unicode_check/PrintTables.lean" \
+  Silmaril/Languages/Starlark/Functions/Builtins/StringQuote/Unicode/Tables.lean
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.StringQuoteChecks \
+  +Silmaril.Languages.Starlark.Functions.Builtins.StringQuote.Thms
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/QuoteFixtures.lean "$starlark_unicode_check"
+(
+  cd "$starlark_unicode_check/oracle"
+  go run "$starlark_repo/scripts/starlark/unicode/quote-oracle.go" "$starlark_unicode_check"
+)
+cmp "$starlark_unicode_check/lean-quotes.bin" "$starlark_unicode_check/go-quotes.bin"
+```

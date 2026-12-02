@@ -766,12 +766,28 @@ nested opening brace. Nonempty specifications and conversions other than
 
 Default substitution and `!s` copy Starlark strings byte for byte, including
 raw fragments. Both conversions admit `None`, Booleans, and integers.
-`!r` additionally admits ASCII strings with the pinned Go double quotes and
-control escapes. A reached excluded value raises a format-value fault.
-Float spelling, Unicode and invalid-byte quoting, and rendering
-collections, ranges, views, functions and builtins remain open. General
-`str`, `repr`, and string `%` are separate gaps.
-[Pinned Go quoting][go-string-quote]
+`!r` quotes ordinary UTF-8 and raw-byte Starlark strings using the pinned
+Go rules. It always escapes double quotes and backslashes. Printable
+scalars retain their UTF-8. Named controls use the corresponding
+short escapes, other ASCII controls and DEL use `\xNN`, and nonprintable
+scalars use lowercase hexadecimal in four-digit `\uNNNN` or eight-digit
+`\UNNNNNNNN` escapes. Each failed UTF-8 decode consumes one byte and
+renders it as `\xNN`. A valid encoding of U+FFFD is copied as a printable
+scalar. The resulting spelling can contain escapes that the current
+source literal parser cannot read back.
+[Pinned Go quoting][go-string-quote] · [Pinned printability][go-strconv-isprint]
+
+The reusable quote renderer has independent rules for valid scalar prefixes,
+malformed bytes, and each escape class. The proof checks the printability
+tree's ordering and relates its search to interval membership. The exact
+measurement theorem connects its sizing pass to the byte assembly, and
+standalone checked quotes obey the same 65,536-byte cap. The data is
+generated from Go 1.25.14's Unicode 15.0.0 `strconv.IsPrint`.
+[Renderer and proof](../../Silmaril/Languages/Starlark/Functions/Builtins/StringQuote/Thms.lean) · [Table reproduction and exact-byte oracle](../../scripts/starlark/unicode/README.md#string-quoting)
+
+Float spelling and rendering collections, ranges, views, functions and
+builtins remain open. A reached excluded value raises a format-value
+fault. Stock `str`, stock `repr`, and string `%` remain separate gaps.
 
 The executable measures the rendering plan after all reached fields pass,
 then compares its byte length to 65,536 before assembling the output. A
@@ -790,7 +806,7 @@ same UTF-8 controls show CPython allowing nonempty format specifications,
 starred argument before an earlier explicit keyword in the tested call.
 Raw-fragment controls compare Lean and Go byte observations. Pinned Go's
 `elem_ords`, `codepoints`, and `codepoint_ords` remain unchecked.
-[Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringFormatChecks.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#string-format)
+[Format controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringFormatChecks.lean) · [Unicode and raw quote controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringQuoteChecks.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#string-format)
 
 ## Bound string isspace
 
@@ -892,7 +908,7 @@ The checked implementation uses pinned Go simple mapping targets for each scalar
 A first pass computes exact UTF-8 output size. The 65,536-byte ceiling is enforced before the second pass builds the result. Oversize errors retain reached effects and allocate no language heap cell. Independent scalar conversion rules prove the exact result or size error and complete store.
 [Proof header](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [UTF-8 controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringCaseConversionChecks.lean) · [Mapping provenance](../../scripts/starlark/unicode/README.md#simple-mappings) · [Pinned Go conversion paths][go-string-capitalize] · [Pinned Go title and upper][go-string-title-upper]
 
-The written spec describes Unicode case conversion. CPython applies full multi-scalar mappings, while pinned Go applies simple one-scalar mappings. Controls distinguish U+0130, sharp s, and the ligature ffi, and test title transitions after emitted mappings. Exhaustive mapping controls compare every valid scalar with pinned Go. The checked conversion methods take valid UTF-8 receivers. Format needs checked field parsing, argument selection and bounded rendering.
+The written spec describes Unicode case conversion. CPython applies full multi-scalar mappings, while pinned Go applies simple one-scalar mappings. Controls distinguish U+0130, sharp s, and the ligature ffi, and test title transitions after emitted mappings. Exhaustive mapping controls compare every valid scalar with pinned Go. The checked conversion methods take valid UTF-8 receivers.
 
 ## Bound string elems
 
@@ -1324,4 +1340,5 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [go-string-splitlines]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2165-L2189
 
 [spec-string-format]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7format
+[go-strconv-isprint]: https://github.com/golang/go/blob/go1.25.14/src/strconv/quote.go#L519-L564
 [go-string-format]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1692-L1843
