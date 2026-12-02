@@ -806,10 +806,63 @@ change byte `(2, 0)` from `8` to `22`, keep byte `(1, 0)` at `7`,
 and keep the pool length at three. The other source fork then
 writes `21` to `(1, 0)`; the children are appended at slots three
 and four and the original slot runs again. The target bytes remain
-`7` and `8`. The fixture uses memory-independent leaf code and
-observes returned values. It supplies no claim that the unequal
-bytes satisfy the frozen public-scalar relation.
+`7` and `8`. The fixture now classifies both footprints as private
+and restores `StateRel Eq` at the final pair of states.
 [Checked replay client](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Checks.lean)
+
+## Private write restoration and fork ownership
+
+The frozen `source_write_local` opens the interpreted program and
+borrow states, the selected source lookup and reachable source
+safety. It reconciles the local tag and source heaplet fragments
+with the authoritative maps, performs the actual in-range store
+with unchanged trees, updates the authoritative source heaplet
+and its fragment, and returns the tag and updated fragment when
+closing. The protected Example 18 store instead uses the Active
+tag, its ensuring-access call fragment, and the corresponding
+tree-simulation and protector reasoning. The closest Lean data
+for the local case are `StateRel`, its `HeapletView` local
+classifier, source well-formedness, and the concrete rooted
+byte. For the protected case they are `ProtectedScalar` and
+`ActivatedRetag`, with `store_protected_zero` covering the existing
+tree-changing Example 18 step.
+
+`Ownership.restore_write` inverts an actual scheduled store
+under the sequencing let using the owned rooted byte. It
+derives the exact source overwrite, restores `StateRel` and
+source well-formedness, updates the selected fragment's value,
+and preserves the exact trees and bytes of every sibling-owned
+block. It uses the private classification at the written byte
+and carries the public scalar relation elsewhere. `Ownership.replay_owned_write`
+adds the actual poison discard and produces the scheduler
+effect from that proof. The owned fork adapter derives
+interference compatibility, including preservation of pending
+siblings' permits, from the disjoint indexed block assignment
+and that restoration. The replay client uses the derived
+effects and restored world for both physical forks.
+
+At the fork, the frozen `sim_fork` closes the state
+interpretation around the pure append and uses separate
+continuation proofs for the parent's poison and the child at
+its fresh thread index. The Lean `split_at_fork` proves
+well-indexed ownership at the physical append, and
+`split_byte` and `split_sibling` move or retain actual byte
+fragments according to the selected parent's block split.
+The fixture splits block two to appended slot three while
+preserving block one's fragment at slot one. The scheduler
+adapter uses a fixed assignment, so this split is a resource
+rule at the physical fork. Running stateful continuations
+under a dynamically reassigned component policy remains open.
+
+The local-byte projection has no Iris authority, linear
+fragment updates, program ghost assertions, taint or
+public-call ghost state, or general `tag_interp` and
+`call_set_interp` proof. The split proves exclusive block
+assignment in the model and the indexed byte evidence. A
+guarded simulation of each continuation that consumes the
+corresponding Iris resources and proves its `ext_rel` result
+obligation is still needed for arbitrary contexts.
+[Ownership statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/Thms.lean)
 
 The local certificate still admits only the selected
 `seq (fork child) parent` shape with fixed installed tables and
@@ -865,8 +918,12 @@ SHA-256 is
   `simulation/adequacy.v:206–234,261–286` give weak fairness, the
   safe-pool round and delay characterizations, and the extraction
   of safety, fair divergence, and finite result observations.
-- `tree_borrows/step_laws/steps_refl.v:287–293`,
-  `simulation/lifting.v:361–373`, and
+- `tree_borrows/step_laws/steps_refl.v:287–293,311–325`,
+  `tree_borrows/refl.v:432–439`,
+  `tree_borrows/step_laws/steps_local.v:219–320`, and
+  `tree_borrows/step_laws/steps_prot.v:352–488` fix the fork rule
+  and the local and protected source-write ownership restoration.
+- `simulation/lifting.v:361–373` and
   `tree_borrows/logical_state.v:1276–1283,1478–1492` give the logical
   call, external result relation, and continuation hypothesis.
 - `simulation/language.v:465–477,840–845,875–881,905–916,922–950,973–980` gives physical call

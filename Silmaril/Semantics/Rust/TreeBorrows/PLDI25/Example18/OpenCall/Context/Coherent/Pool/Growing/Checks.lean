@@ -48,7 +48,8 @@ end
 
 section
 
-open Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.ReplayClient (checked_execution)
+open Ownership (AssignedWithin LocalByte)
+open Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.ReplayClient (checked_execution view owners)
 open Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.ReplayClient renaming initial → replayInitial, table → replayTable
 
 example :
@@ -62,7 +63,12 @@ example :
       s.state.heap (1, 0) = some (.integer 21) ∧ s.state.heap (2, 0) = some (.integer 22) ∧
       s.threads[0]? = some (.inr (.val [.integer 0])) ∧
       s.threads[3]? = some (.inr (.val [.integer 12])) ∧
-      s.threads[4]? = some (.inr (.val [.integer 11])) :=
+      s.threads[4]? = some (.inr (.val [.integer 11])) ∧
+      StateRel Eq view owners t.state s.state ∧
+      ∃ born transferred,
+        Fork.Step replayTable ready 2 [.val [.integer 12]] born ∧ AssignedWithin transferred born ∧
+        LocalByte view transferred 3 2 1 (.integer 22) born.state ∧
+        LocalByte view transferred 1 1 0 (.integer 7) born.state :=
   checked_execution
 
 end
