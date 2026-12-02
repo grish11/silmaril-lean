@@ -257,6 +257,29 @@ theorem getByte_join {lo hi : Nat} (a : PackedNat lo) (b : PackedNat hi) (h8 : l
     (join a b).getByte i = if i < lo / 8 then a.getByte i else b.getByte (i - lo / 8) :=
   Proofs.Prelude.PackedNat.getByte_join a b h8 i
 
+/-- Updating a byte of the low part of a join updates the low part. -/
+theorem setByte_join_low {lo hi : Nat} (a : PackedNat lo) (b : PackedNat hi) (h8 : lo % 8 = 0)
+    (i : Fin ((lo + hi) / 8)) (h : i.val < lo / 8) (v : UInt8) :
+    (join a b).setByte i v = join (a.setByte ⟨i.val, h⟩ v) b :=
+  Proofs.Prelude.PackedNat.setByte_join_low a b h8 i h v
+
+/-- Updating a byte of the high part of a join updates the high part. -/
+theorem setByte_join_high {lo hi : Nat} (a : PackedNat lo) (b : PackedNat hi) (h8 : lo % 8 = 0)
+    (i : Fin ((lo + hi) / 8)) (h : lo / 8 ≤ i.val) (v : UInt8) :
+    (join a b).setByte i v = join a (b.setByte ⟨i.val - lo / 8, by have := i.isLt; omega⟩ v) :=
+  Proofs.Prelude.PackedNat.setByte_join_high a b h8 i h v
+
+/-- Bytes of the low part (byte-aligned `lo`). -/
+theorem getByte_low (lo hi : Nat) (x : PackedNat (lo + hi)) (h8 : lo % 8 = 0) {i : Nat}
+    (h : i < lo / 8) : (low lo hi x).getByte i = x.getByte i := by
+  conv => rhs; rw [← join_low_high lo hi x, getByte_join _ _ h8, ite_eq_left h]
+
+/-- Bytes of the high part (byte-aligned `lo`). -/
+theorem getByte_high (lo hi : Nat) (x : PackedNat (lo + hi)) (h8 : lo % 8 = 0) (i : Nat) :
+    (high lo hi x).getByte i = x.getByte (lo / 8 + i) := by
+  conv => rhs; rw [← join_low_high lo hi x, getByte_join _ _ h8, ite_eq_right (by omega),
+    Nat.add_sub_cancel_left]
+
 /-! ### Lanes -/
 
 theorem val_getLane (w : Nat) (x : PackedNat bits) (i : Nat) :

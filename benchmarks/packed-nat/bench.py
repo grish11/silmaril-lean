@@ -13,7 +13,7 @@ top bit set), the same for every workload of that width. Split representations h
 bits as a perfect binary tree of `L`-bit leaves (`L = 512` or `4096`), written as a literal
 tree, so their rows measure access only; `promote_*`/`demote_*` rows measure the conversion.
 
-Usage, from the repository root, after `lake build Silmaril.Prelude.PackedNat.Sector.Thms`:
+Usage, from the repository root, after `lake build Silmaril.Prelude.PackedNat.Sector.Thms Silmaril.Prelude.PackedNat.Named.Thms`:
 
     python3 -I benchmarks/packed-nat/bench.py [--widths 128,256,...] [--runs 3] [--reps 5]
         [--cap-s 600] [--only REGEX] [--raw raw.tsv] > summary.tsv
@@ -32,11 +32,14 @@ from pathlib import Path
 
 WIDTHS = [128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536]
 LEAVES = [512, 4096]
+NAMED = [128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768]
 M64 = (1 << 64) - 1
 sys.set_int_max_str_digits(0)
 
 HEADER = r"""import Lean.Elab.Command
 import Silmaril.Prelude.PackedNat.Sector.Thms
+import Silmaril.Prelude.PackedNat.Named.Thms
+import Silmaril.Prelude.PackedNat.Bytes.Thms
 open Lean Elab Command Term Meta
 set_option Elab.async false
 set_option maxRecDepth 100000
@@ -288,6 +291,18 @@ def cases(width):
     out.append(("join_halves/add_mul_lit", f"Nat.beq (Nat.add LO (Nat.mul POWH HI)) X = true"))
     out.append(("join_halves/add_mul_inst", f"Nat.beq (LO + 2 ^ {half} * HI) X = true"))
     out.append(("join_halves/api_join", f"Nat.beq (PackedNat.join PLO PHI).val X = true"))
+    # The public named API (`PackedW.lowHalf`/`highHalf`/`ofHalves`, `getByte`, `setByte`, bytes).
+    if width in NAMED:
+        nm = f"Packed{width}"
+        out.append(("named_lowHalf/api", f"Nat.beq ({nm}.lowHalf PX).val LO = true"))
+        out.append(("named_highHalf/api", f"Nat.beq ({nm}.highHalf PX).val HI = true"))
+        out.append(("named_ofHalves/api", f"Nat.beq ({nm}.ofHalves PLO PHI).val X = true"))
+        j = byte_ix["mid"]
+        out.append(("named_getByte_mid/api", f"Nat.beq ((PX : {nm}).getByte {j}).toNat {(x >> (8 * j)) & 255} = true"))
+        bj = 0xA5 ^ ((x >> (8 * j)) & 255)
+        out.append(("named_setByte_mid/api", f"Nat.beq ((PX : {nm}).setByte {j} {bj}).val {setslice(x, 8 * j, 8, bj)} = true"))
+        out.append(("named_bytes/toListLE_leVal", f"Nat.beq (KBytes.leVal (PX : {nm}).toListLE) X = true"))
+        out.append(("named_bytes/ofListLE?_roundtrip", f"decide ((PackedNat.ofListLE? (PX : {nm}).toListLE : Option {nm}) = some PX) = true"))
     # 64-bit lane update in the middle.
     lane = lanes // 2 if lanes > 1 else 0
     y = 0x0123456789ABCDEF

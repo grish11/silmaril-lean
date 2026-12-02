@@ -57,7 +57,7 @@ Only the **Lean kernel** is measured. No native (compiled) code is timed here.
 ## Reproduce
 
 ```sh
-lake build Silmaril.Prelude.PackedNat.Sector.Thms
+lake build Silmaril.Prelude.PackedNat.Sector.Thms Silmaril.Prelude.PackedNat.Named.Thms
 python3 -I benchmarks/packed-nat/bench.py --runs 5 --reps 7 --raw raw.tsv > summary.tsv
 python3 -I benchmarks/packed-nat/summarize.py raw.tsv > tables.md
 ```
@@ -263,6 +263,50 @@ What it shows:
   forms.
 - **Where this leaves `Packed8192.toSectors`.** It is `low`/`high` (mask, constant shift); its
   division views are the theorems `Packed8192.toSectors_val` and `PackedNat.val_low`/`val_high`.
+
+## The public named API (third run)
+
+A third run, with the same method and 35 samples per cell, times the public operations exactly as
+a consumer writes them, on the named types `Packed128` … `Packed32768`. It covers the named halves
+from `Silmaril.Prelude.PackedNat.Named`, `getByte`/`setByte` by dot notation (with a `UInt8`
+value and a `Fin` index), and the byte-list encoding.
+
+```sh
+python3 -I benchmarks/packed-nat/bench.py --widths 128,256,512,1024,2048,4096,8192,16384,32768 \
+  --runs 5 --reps 7 --only "named_" --raw raw-named.tsv > summary-named.tsv
+```
+
+The raw samples are in [`raw-named-2026-12-02.tsv`](raw-named-2026-12-02.tsv).
+
+| width (bits) | 128 | 256 | 512 | 1024 | 2048 | 4096 | 8192 | 16384 | 32768 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| control (µs, absolute) | 109 | 115 | 114 | 111 | 108 | 114 | 112 | 110 | 110 |
+| samples per cell | 35 | 35 | 35 | 35 | 35 | 35 | 35 | 35 | 35 |
+| **named_bytes** | | | | | | | | | |
+| ofListLE?_roundtrip | 1371 | 2273 | 4088 | 7894 | 16017 | 32841 | 78012 | 182395 | 427976 |
+| toListLE_leVal | 841 | 1514 | 2877 | 5659 | 11397 | 22626 | 52159 | 124097 | 290016 |
+| **named_getByte_mid** | | | | | | | | | |
+| api | 59 | 60 | 59 | 61 | 67 | 60 | 59 | 63 | 64 |
+| **named_highHalf** | | | | | | | | | |
+| api | 14 | 7 | 9 | 13 | 20 | 9 | 11 | 21 | 22 |
+| **named_lowHalf** | | | | | | | | | |
+| api | 18 | 13 | 17 | 23 | 20 | 14 | 23 | 22 | 25 |
+| **named_ofHalves** | | | | | | | | | |
+| api | 24 | 20 | 21 | 26 | 31 | 20 | 23 | 33 | 27 |
+| **named_setByte_mid** | | | | | | | | | |
+| api | 157 | 151 | 156 | 167 | 165 | 168 | 165 | 166 | 172 |
+
+What it shows:
+- **Halves.** `lowHalf`, `highHalf` and `ofHalves` cost 7–33 µs at every named width. That is
+  the cost of the shift forms: the named layer adds nothing measurable.
+- **Byte reads and writes.** `getByte` costs about 60 µs and `setByte` about 160 µs at every
+  width, against 20–35 µs for the `Nat`-level `slice`/`setSlice` in the first table. The
+  difference is the `UInt8` and `Fin` unfolding, not the width. Kernel-heavy code that touches
+  many bytes should stay with `slice`/`setSlice` and convert once.
+- **Byte lists.** `toListLE` costs the kernel 50–110 µs per byte: 0.8 ms for 16 bytes and
+  290 ms for 4096 bytes, with `leVal` back. The checked round trip `ofListLE? x.toListLE = some x`
+  costs 1.4 ms to 430 ms. Keep values as numbers in kernel proofs, and use byte lists for
+  specifications and I/O.
 
 ## What the numbers say
 

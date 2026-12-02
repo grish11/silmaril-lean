@@ -3,6 +3,7 @@ module
 public import Silmaril.Prelude.PackedNat.Sector.Defs
 public import Silmaril.Prelude.PackedNat.Thms
 public import Silmaril.Prelude.Sector.ChunkPage.Thms
+public import Silmaril.Prelude.PackedNat.Named.Defs
 import Silmaril.Proofs.Prelude.PackedNat.Sector
 
 /-! # Sectors, BLAKE3 chunks and chunk pages as packed numbers: theorems
@@ -146,5 +147,17 @@ theorem Packed8192.getByte_eq_toSectors (x : Packed8192) (i : Fin 1024) :
 theorem Blake3Page.toSectors_toPacked (c : Blake3Chunk) :
     c.toPacked.toSectors = (c.first, c.second) := by
   rw [Blake3Page.toPacked, ← Packed8192.ofSectors, Packed8192.toSectors_ofSectors]
+
+/-- The sector split is the named halves, viewed as sectors. -/
+theorem Packed8192.toSectors_eq_halves (x : Packed8192) :
+    x.toSectors = (Sector.ofPacked x.lowHalf, Sector.ofPacked x.highHalf) := rfl
+
+theorem Packed8192.ofSectors_eq_ofHalves (lo hi : Sector) :
+    Packed8192.ofSectors lo hi = Packed8192.ofHalves lo.toPacked hi.toPacked := rfl
+
+/-- A chunk page is its 4096-byte number, as halves of 2048 bytes. -/
+theorem ChunkPage.toPacked_eq_ofHalves (p : ChunkPage) :
+    p.toPacked = Packed32768.ofHalves (Packed16384.ofHalves p.c0.toPacked p.c1.toPacked)
+      (Packed16384.ofHalves p.c2.toPacked p.c3.toPacked) := rfl
 
 end Silmaril

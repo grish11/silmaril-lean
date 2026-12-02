@@ -347,4 +347,30 @@ theorem join_xor {lo hi : Nat} (a c : PackedNat lo) (b d : PackedNat hi) :
     testBit_join (Nat.xor_lt_two_pow a.isLt c.isLt)]
   split <;> rw [Nat.testBit_xor]
 
+/-! ## Byte updates of a join -/
+
+theorem setByte_join_low {lo hi : Nat} (a : PackedNat lo) (b : PackedNat hi) (h8 : lo % 8 = 0)
+    (i : Fin ((lo + hi) / 8)) (h : i.val < lo / 8) (v : UInt8) :
+    (join a b).setByte i v = join (a.setByte ⟨i.val, h⟩ v) b :=
+  ext_getByte fun j => by
+    rw [getByte_join _ _ h8]
+    by_cases hij : i.val = j
+    · subst hij; rw [getByte_setByte_self, ite_eq_left h, getByte_setByte_self]
+    · rw [getByte_setByte_of_ne _ hij, getByte_join _ _ h8]
+      split
+      · rw [getByte_setByte_of_ne _ (i := ⟨i.val, h⟩) hij]
+      · rfl
+
+theorem setByte_join_high {lo hi : Nat} (a : PackedNat lo) (b : PackedNat hi) (h8 : lo % 8 = 0)
+    (i : Fin ((lo + hi) / 8)) (h : lo / 8 ≤ i.val) (v : UInt8) :
+    (join a b).setByte i v = join a (b.setByte ⟨i.val - lo / 8, by have := i.isLt; omega⟩ v) :=
+  ext_getByte fun j => by
+    rw [getByte_join _ _ h8]
+    by_cases hij : i.val = j
+    · subst hij; rw [getByte_setByte_self, ite_eq_right (by omega), getByte_setByte_self]
+    · rw [getByte_setByte_of_ne _ hij, getByte_join _ _ h8]
+      split
+      · rfl
+      · rw [getByte_setByte_of_ne _ (i := ⟨i.val - lo / 8, _⟩) (by simp only; omega)]
+
 end Silmaril.Proofs.Prelude.PackedNat
