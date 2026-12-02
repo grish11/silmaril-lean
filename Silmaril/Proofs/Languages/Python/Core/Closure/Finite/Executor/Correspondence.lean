@@ -22,7 +22,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor
     callLinkedClass prepareLinkedClass initializerCaller evalClassBaseWith evalClassWith afterClass
     evalMutationWith commitMutationWith afterMutation applyHeapUpdateWith dictionaryWith readDictionaryWith
     linkedHasattrOperands? linkedHasattrWith applyIteratorAction invokeImmediate
-    clearBoundDictionary prepareBoundDictionaryClear updateBoundDictionary prepareBoundDictionaryUpdate invokeBoundDictionary settleDictionaryExpectation
+    clearBoundDictionary prepareBoundDictionaryClear updateBoundDictionary prepareBoundDictionaryUpdate updateDictionaryPairs prepareDictionaryPair invokeBoundDictionary settleDictionaryExpectation
     expectDictionaryException)
 open Silmaril.Languages.Python.Core.Closure.Executor renaming advanceWith → coreAdvanceWith, advanceIn → coreAdvance,
   fail → coreFail, failDispatch → coreFailDispatch, failMetadata → coreFailMetadata, resumeStore → coreResumeStore,
@@ -204,6 +204,25 @@ private theorem clearBoundDictionary_project (heap : HeapTable) (object : Core.M
     rw [← applyHeapUpdateWith_project]
     cases applyHeapUpdateWith preparation heap update <;> rfl
 
+private theorem updateDictionaryPairs_project (object : Core.Module.Dictionary.Object) (index : Nat)
+    (items : List (Core.Module.Dictionary.UpdateItem Core.Module.Dictionary.Atom)) (heap : HeapTable) :
+    Try.mapReached HeapTable.project (updateDictionaryPairs preparation object index items heap) =
+      updateDictionaryPairs Preparation.ordinary object index items heap.project := by
+  induction items generalizing index heap with
+  | nil => rfl
+  | cons item rest ih =>
+    have finiteHeap : preparation.project heap = heap.project := rfl
+    have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl
+    simp only [updateDictionaryPairs, finiteHeap, ordinaryHeap]
+    cases prepareDictionaryPair heap.project object index item with
+    | error => rfl
+    | ok change =>
+      simp only []
+      rw [← applyHeapUpdateWith_project]
+      cases applyHeapUpdateWith preparation heap change with
+      | error => rfl
+      | ok _ reached => exact ih (index + 1) reached
+
 private theorem updateBoundDictionary_project (heap : HeapTable) (object : Core.Module.Dictionary.Object)
     (arguments : List Value) :
     Try.mapReached HeapTable.project (updateBoundDictionary preparation heap some object arguments) =
@@ -215,8 +234,9 @@ private theorem updateBoundDictionary_project (heap : HeapTable) (object : Core.
   | error => rfl
   | ok update =>
     cases update with
-    | none => rfl
-    | some change =>
+    | unchanged => rfl
+    | pairs items => exact updateDictionaryPairs_project object 0 items heap
+    | merge change =>
       simp only []
       rw [← applyHeapUpdateWith_project]
       cases applyHeapUpdateWith preparation heap change <;> rfl

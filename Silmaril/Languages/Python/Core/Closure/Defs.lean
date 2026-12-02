@@ -167,6 +167,7 @@ inductive Value where
   | tupleObject (object : Core.Module.TupleDispatch.Object)
   | dictionary (object : Core.Module.Dictionary.Object)
   | dictionaryData (entries : List Core.Module.Dictionary.Entry)
+  | updateSequence (value : Core.Module.Dictionary.UpdateSequence Core.Module.Dictionary.Atom)
   | stockObjectClass
   | stockTypeClass
   | stockObject (identity : CellId)
@@ -269,7 +270,7 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .bool value => some (.bool value)
   | .none => some .none
   | .tupleIterator _ | .tupleIteratorData _ => Option.none
-  | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
+  | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
 
 def Value.ofScalar : Core.Module.Value → Value
@@ -422,7 +423,7 @@ def Value.asInt? : Value → Option Int
   | .bool false => some 0
   | .bool true => some 1
   | .tupleIterator _ | .tupleIteratorData _ => Option.none
-  | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
+  | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
 
 /-- Integer equality is checked before a comparison can consume a float. -/
@@ -431,7 +432,7 @@ def Value.equalInt : Value → Int → Except Failure Value
   | .int value, right => .ok (.bool (decide (value = right)))
   | .bool false, right => .ok (.bool (decide (0 = right)))
   | .bool true, right => .ok (.bool (decide (1 = right)))
-  | .none, _ | .text _, _ | .exceptionClass _, _ | .exceptionTypeTuple _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .tupleObject _, _
+  | .none, _ | .text _, _ | .exceptionClass _, _ | .exceptionTypeTuple _, _ | .updateSequence _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .tupleObject _, _
   | .dictionary _, _ | .dictionaryData _, _ | .stockObjectClass, _ | .stockTypeClass, _
   | .stockObject _, _ | .linkedClass _, _ | .linkedInstance _, _ | .boundMethod _, _ | .linkedInstanceData .., _
   | .assertEqualHelper, _ | .assertIsHelper, _ | .assertTrueHelper, _ | .assertFalseHelper, _ | .assertFailHelper, _ | .stockHasattr, _ | .stockIsinstance, _ | .stockStrClass, _ | .stockBoolClass, _ | .assertInHelper, _ | .assertNotInHelper, _
@@ -797,6 +798,7 @@ def Value.truth (value : Value) (heap : Heap) : Bool :=
   | .dictionary object => (heap.dictionaryTruth? object).getD false
   | .tupleIterator _ => true
   | .exceptionTypeTuple classes => !classes.isEmpty
+  | .updateSequence value => !value.items.isEmpty
   | .dictionaryData .. | .linkedInstanceData .. | .tupleIteratorData _ => false
 
 def dictionaryFailure : Core.Module.Dictionary.Failure → Failure

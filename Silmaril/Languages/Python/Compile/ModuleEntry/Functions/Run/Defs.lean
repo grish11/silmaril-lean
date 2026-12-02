@@ -40,6 +40,7 @@ inductive Argument where
   | scalar (operand : Core.Module.Functions.Operand)
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
+  | updateSequence (value : Core.Module.Dictionary.UpdateSequence Core.Closure.GlobalTupleItem)
   | argumentTuple (items : List Core.Closure.GlobalTupleItem)
   | dictionaryMembership (negated : Bool) (key receiver : Core.Module.Functions.Operand)
   | dictionaryNot (operand : DictionaryInput)
@@ -126,6 +127,7 @@ def callValue? {scope : Scope} : CallValue scope → Option Core.Module.Function
 def callArgument? {scope : Scope} : CallArgument scope → Option Argument
   | .dictionaryGet test => some (.dictionaryGet test)
   | .dictionaryDisplay entries => some (.dictionaryDisplay entries)
+  | .updateSequence value => some (.updateSequence value)
   | .dictionaryNot operand => some (.dictionaryNot operand)
   | .callDictionary name _ entries => some (.callDictionary name entries)
   | .dictionaryMembership negated key receiver => do
@@ -332,7 +334,7 @@ def tupleBinding (session : Session) : Option Core.Module.TupleDispatch.TypeBind
     | .none => .noneValue
     | .int _ | .bool _ | .float64 _ | .text _ | .tuple _ | .tupleObject _
     | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObject _ => .nonCallable
-    | .linkedInstance _ | .tupleIterator _ | .tupleIteratorData _ | .exceptionTypeTuple _ => .nonCallable
+    | .linkedInstance _ | .tupleIterator _ | .tupleIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ => .nonCallable
     | .exceptionClass _ | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .outsideProfile
 
 def tupleLookup (session : Session) : TupleChain.Lookup :=
@@ -397,6 +399,9 @@ def Argument.emit {layout : Layout} (destination : Fin layout.locals) (next : Bo
   | .scalar operand => .store (.local destination) operand.lower next
   | .dictionaryGet test => .store (.local destination) (.dictionaryGet test) next
   | .dictionaryDisplay entries => .storeDictionary destination entries next
+  | .updateSequence value =>
+    let lowered := Id.run (value.mapM (pure ∘ Core.Closure.GlobalTupleItem.lower))
+    .store (.local destination) (.updateSequence lowered) next
   | .argumentTuple items => .store (.local destination) (.argumentTuple (items.map Core.Closure.GlobalTupleItem.lower)) next
   | .dictionaryNot operand => .store (.local destination) (.stockNot (lowerDictionaryInput operand)) next
   | .callDictionary name entries =>
