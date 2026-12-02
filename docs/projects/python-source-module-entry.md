@@ -1185,39 +1185,32 @@ make check CHECK_TARGETS=+Silmaril.Languages.Python.Compile.ModuleEntry.Run.Thms
 
 ## Explicit-globals stock `exec`
 
-An explicitly supplied stock `exec` can execute ASCII text against an exact
-live dictionary that already contains `__builtins__: None`. A small Lean
-parser checks the full suite of blank lines, `pass`, and unindented assignments
-from bounded decimal literals or names. The dictionary supplies both globals
-and locals. Assignments see the reached entries and keep replacement order.
-The call returns `None` or retains earlier assignments on a failed lookup.
+The seeded module runner can pass an explicitly supplied, already allocated
+frame builtins dictionary to stock `exec` via `runWithFrameBuiltins`. The
+call carries the same handle through argument evaluation and heap updates
+independently of the module's mutable `__builtins__` entry. The native
+inserts that reference into an explicit globals dictionary only when its
+own builtins entry is absent. An existing `None` or represented dictionary
+takes precedence. The insertion happens before checking the source.
 
-The native entry `Executor.invokeStockExecWith` also accepts the actual
-captured caller builtins dictionary as a live heap object. If the target
-lacks `__builtins__`, the entry appends that exact reference to the target
-before checking the source. An existing `None` or represented dictionary
-entry takes precedence. The captured lookup policy stays in force when the
-suite assigns to `__builtins__` itself. Lookup misses raise `NameError` for a
-dictionary fallback and `TypeError` for a None fallback. An embedded NUL raises
-the stock syntax error. Other syntax outside the checked text profile faults
-before executing any assignment. Both errors and faults keep a preceding
-builtin insertion. Indexed reads expose the inserted reference through any
-alias of the target. The ordinary and Finite native entries agree on the
-result or failure and the full reached heap.
+The parser checks the whole ASCII suite before executing any assignment or
+class declaration. It accepts blank lines, `pass`, unindented single-name
+assignments from decimals or names, one-line `class Name: pass` declarations,
+and assertions comparing a linked class's `__module__` with a simple quoted
+ASCII string. Class declarations read the stock builder from the captured
+fallback and use `Class.build`. The implicit module name uses the explicit
+globals dictionary first and then its fallback. A declaration allocates one
+class and publishes its reference in the same dictionary in statement order.
+Indexed reads return that live class reference. Defined errors and profile
+faults retain the reached heap, including previous publications and builtin
+insertion. Ordinary and Finite agree on the native result and heap.
 
-The native namespace representation stores atom values and dictionary
-references. General execution text, custom builtin lookup, separate locals,
-code objects and implicit namespaces are outside this profile. The source
-runner's ambient lookup still carries flattened bindings, so it cannot yet
-supply a captured builtin object to the native entry. The supplemental
-replay supplies the stock call binding without changing the fixed profiles.
-
-The unchanged `testclasses4.py` reaches that source-runner boundary.
-Completing it requires threading the actual frame builtins handle through
-source entry, then reusing checked class construction with that builtin
-lookup and publishing the class reference in the same live globals
-dictionary. The class's implicit module-name read must use those globals
-and builtins, including the builtin `__name__` fallback.
+The supplemental replay supplies a live represented builtin dictionary
+with the stock class builder and builtin module name. It completes unchanged
+`testclasses4.py`. Cross-frame builtin capture for arbitrary function
+invocations, general class suites and assertions, custom builtin mappings
+and class builders, and general operations on class-valued dictionaries
+remain outside the profile.
 
 ## Function bindings and calls
 

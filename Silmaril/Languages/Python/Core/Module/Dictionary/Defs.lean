@@ -59,6 +59,8 @@ stock scalar or text value. The referenced contents stay in the heap. -/
 inductive NamespaceValue where
   | atom (value : Atom)
   | dictionary (object : Object)
+  | linkedClass (address : Nat)
+  | buildClass
   deriving DecidableEq, Repr
 
 abbrev NamespaceEntry := Atom × NamespaceValue
@@ -68,7 +70,7 @@ def namespaceLookup (entries : List NamespaceEntry) (key : Atom) : Option Namesp
 
 def NamespaceValue.atom? : NamespaceValue → Option Atom
   | .atom value => some value
-  | .dictionary _ => none
+  | .dictionary _ | .linkedClass _ | .buildClass => none
 
 inductive Argument where
   | literal (value : Atom)

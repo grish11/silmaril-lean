@@ -61,14 +61,14 @@ theorem invokeStockExecWith_sourceError_keepsBuiltins {heap : Heap}
   · have written : heap.write ⟨object.address⟩ (namespaceDictionaryData entries') = some reached := by
       simp [Heap.write, allocated, data, reached]
     have prepared : prepareExecNamespace heap (some caller) object =
-        .ok ⟨entries', some caller, some (execNamespaceUpdate object entries')⟩ := by
+        .ok ⟨some caller, some (execNamespaceUpdate object entries')⟩ := by
       simp [prepareExecNamespace, targetLive, missing, callerLive, entries', Pure.pure, Except.pure]
     simp [invokeStockExecWith, stockExecTarget, Preparation.ordinary, prepared,
       applyHeapUpdateWith, execNamespaceUpdate, written, executeStockExecText, sourceError,
       Pure.pure, Except.pure]
   · simp [readBoundDictionary, reachedEntries, entries', execBuiltinsKey, Value.ofTupleElement,
       Core.Module.Dictionary.namespaceLookup, Core.Module.dictionaryLookup, Core.Module.TupleDispatch.Element.equal,
-      Value.tupleElement?, Value.ofNamespaceValue, Pure.pure, Except.pure]
+      Value.tupleElement?, Heap.readNamespaceValue]
 
 private theorem readMetadata_iff {field : MetadataField} {table : CodeTable} {fn : Function}
     {names : List String} : readMetadata field table (.function fn) = .ok names ↔

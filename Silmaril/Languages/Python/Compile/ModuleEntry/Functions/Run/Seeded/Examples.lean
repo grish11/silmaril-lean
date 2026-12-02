@@ -643,4 +643,41 @@ open Core.Closure in
     reached.dictionaryEntries? ⟨0⟩ == some [(.text (Core.Text.ofString "__builtins__"), .none)]
   | _ => false
 
+private def frameExecEvidence (placement : SeedPlacement) (suite : String)
+    (completion : Except ModuleFailure Unit) : Bool := Id.run do
+  let text (value : String) := Source.Expr.text (value.toList.map Char.val)
+  let source : Source.Module := ⟨[
+    .assign "g" (.dictionary [(some (text "Example"), .integer 1), (some (text "tail"), .integer 4)]),
+    .assign "alias" (.name "g"),
+    .assign "__builtins__" (.none_),
+    .assign "result" (.call (.name "execute") [text suite, .name "g"])]⟩
+  let .ok compiled := Run.compile source | return false
+  let field (name : String) (value : Core.Module.Dictionary.NamespaceValue) :
+      Core.Module.Dictionary.NamespaceEntry := (.text (Core.Text.ofString name), value)
+  let initial := Core.Closure.Heap.empty.allocate
+    (.namespaceDictionaryData [field "__name__" (.atom (.text (Core.Text.ofString "example_module"))),
+      field "__build_class__" .buildClass])
+  let extra : Core.Module.SeededCall.Bindings := [("execute", .builtin .exec)]
+  let space : Namespace := match placement with
+    | .builtin => ⟨[], extra⟩
+    | .preamble => ⟨extra, []⟩
+  let reached := runWithFrameBuiltins space compiled initial.2 ⟨initial.1.address⟩
+  let .ok (.linkedClass definition) :=
+    Core.Closure.Executor.readItemIndex reached.heap (.dictionary ⟨1⟩)
+      (.text (Core.Text.ofString "Example")) | return false
+  return reached.completion == completion && reached.heap.next == 3 &&
+    definition.identity.address == 2 && definition.moduleName == Core.Text.ofString "example_module" &&
+    reached.residual.lookupGlobal "alias" == some (.dictionary ⟨1⟩) &&
+    reached.residual.lookupGlobal "__builtins__" == some .none &&
+    reached.residual.lookupGlobal "result" == (if completion.isOk then some .none else none) &&
+    reached.heap.namespaceDictionaryEntries? ⟨1⟩ ==
+      some [field "Example" (.linkedClass 2), field "tail" (.atom (.int 4)),
+        field "__builtins__" (.dictionary ⟨0⟩), field "saved" (.linkedClass 2)]
+
+#guard frameExecEvidence .builtin
+  "class Example: pass\nsaved = Example\nassert Example.__module__ == 'example_module'" (.ok ())
+#guard frameExecEvidence .preamble
+  "class Example: pass\nsaved = Example\nassert Example.__module__ == 'wrong'"
+  (.error (.raised (.runtime .assertionError)))
+
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded

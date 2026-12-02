@@ -438,6 +438,8 @@ structure CallContext where
   fuel : Nat
   published : List Function := []
   escaped : List Function := []
+  /-- The frame-owned builtins object used by explicit-globals exec. -/
+  frameBuiltins : Option Core.Module.Dictionary.Object := none
 
 /-- A bad reference is left to the ordinary executor after the descriptor
 has passed the same-run ledger check. -/
@@ -545,7 +547,8 @@ def observeDictionaryExpectation (classes : List Core.Closure.ExceptionClass)
 
 /-- A stock text conversion materializes one tuple element per stored
 Python code point. Scalar helper dispatch keeps its existing receipts. -/
-def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value) : CallObservation × Heap :=
+def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value)
+    (frameBuiltins : Option Core.Module.Dictionary.Object := none) : CallObservation × Heap :=
   match callee, arguments with
   | .builtin (.iterator operation), values => invokeIterator heap (.stockIterator operation) values
   | .boundIteratorNext receiver, values => invokeIterator heap (.boundIteratorNext receiver) values
@@ -610,7 +613,7 @@ def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value) : C
       | none => .error .unsupported
     (⟨result, none⟩, heap)
   | .builtin .exec, values =>
-    match Core.Closure.Executor.invokeStockExec .ordinary heap ordinaryValue? values with
+    match Core.Closure.Executor.invokeStockExecWith .ordinary heap frameBuiltins ordinaryValue? values with
     | .ok value reached => (⟨.ok (seededValue value), none⟩, reached)
     | .error (.defined error) reached => (⟨.error (.raised (.runtime error)), none⟩, reached)
     | .error _ reached => (⟨.error .unsupported, none⟩, reached)
@@ -642,7 +645,7 @@ def invokeCall (space : Namespace) (context : CallContext) (callee : Value) (arg
   | .expect expectation (.function closure) [] _ =>
     if context.acceptsPublishedCall closure then invokeCallback space context expectation closure
     else (.ok ⟨.error .unsupported, none⟩, context.heap)
-  | _ => let (result, heap) := invokeDescriptor context.heap callee arguments; (.ok result, heap)
+  | _ => let (result, heap) := invokeDescriptor context.heap callee arguments context.frameBuiltins; (.ok result, heap)
 
 /-- Only a finished invocation issues a receipt. Faults and live prefixes
 carry the exact heap reached by ordinary execution. -/
@@ -954,7 +957,7 @@ def invokeArgumentIn (space : Namespace) (context : CallContext) (allowEscaped :
   | .linkedClass definition, _ => invokeOrdinaryValue space context (.linkedClass definition) values
   | .linkedInstance instanceValue, _ => invokeLinkedInstance space context instanceValue values
   | .boundMethod method, _ => invokeOrdinaryValue space context (.boundMethod method) values
-  | _, _ => let (result, heap) := invokeDescriptor context.heap callee values; (.ok result, heap)
+  | _, _ => let (result, heap) := invokeDescriptor context.heap callee values context.frameBuiltins; (.ok result, heap)
 
 def resolveAttribute (space : Namespace) (heap : Heap) (read : Attribute) :
     Except ModuleFailure Value × Heap :=
@@ -1225,7 +1228,7 @@ def invokeNestedTarget (space : Namespace) (context : CallContext)
   | .linkedClass definition, _ => invokeOrdinaryValue space context (.linkedClass definition) values
   | .linkedInstance instanceValue, _ => invokeLinkedInstance space context instanceValue values
   | .boundMethod method, _ => invokeOrdinaryValue space context (.boundMethod method) values
-  | _, _ => let (result, heap) := invokeDescriptor context.heap callee values; (.ok result, heap)
+  | _, _ => let (result, heap) := invokeDescriptor context.heap callee values context.frameBuiltins; (.ok result, heap)
 
 /-- The callee and any earlier argument values have already been resolved.
 Later arguments retain the closure heap reached by the existing executor. -/
@@ -1880,13 +1883,21 @@ def runInstructionsIn {scope : Scope} (space : Namespace) (context : CallContext
 
 def runInstructions {scope : Scope} (space : Namespace) (instructions : List (Instruction scope))
     (table : CodeTable := fun _ => none) (heap : Heap := .empty) (callbackFuel : Nat := 1000)
-    (lists : ListHeap := .empty) : Observation :=
-  runInstructionsIn space { table, heap, fuel := callbackFuel } instructions lists
+    (lists : ListHeap := .empty)
+    (frameBuiltins : Option Core.Module.Dictionary.Object := none) : Observation :=
+  runInstructionsIn space { table, heap, fuel := callbackFuel, frameBuiltins } instructions lists
 
 /-- Seeded execution starts from the same compiled instruction stream as
 ordinary module execution. The caller supplies the namespace explicitly. -/
 def run {source : Source.Module} (space : Namespace) (compiled : Compiled source)
     (heap : Heap := .empty) (callbackFuel : Nat := 1000) (lists : ListHeap := .empty) : Observation :=
   runInstructions space compiled.instructions compiled.table heap callbackFuel lists
+
+/-- Source entry with an explicitly captured frame builtins object. The
+object must already be present in the initial heap. -/
+def runWithFrameBuiltins {source : Source.Module} (space : Namespace) (compiled : Compiled source)
+    (heap : Heap) (builtins : Core.Module.Dictionary.Object)
+    (callbackFuel : Nat := 1000) (lists : ListHeap := .empty) : Observation :=
+  runInstructions space compiled.instructions compiled.table heap callbackFuel lists (some builtins)
 
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded

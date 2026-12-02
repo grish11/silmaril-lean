@@ -105,7 +105,11 @@ private def withHelpers (placement : Seeded.SeedPlacement) : Namespace :=
   | .preamble => { base with moduleGlobals := base.moduleGlobals ++ extra }
 
 private def result {source : Source.Module} (compiled : Compiled source) (space : Namespace) : Json :=
-  toJson (reprStr (Seeded.run space compiled).completion)
+  let key name : Core.Module.Dictionary.Atom := .text (Core.Text.ofString name)
+  let mapping := Core.Closure.namespaceDictionaryData
+    [(key "__name__", .atom (.text (Core.Text.ofString "builtins"))), (key "__build_class__", .buildClass)]
+  let (identity, heap) := Core.Closure.Heap.empty.allocate mapping
+  toJson (reprStr (Seeded.runWithFrameBuiltins space compiled heap ⟨identity.address⟩).completion)
 
 private def profiles {source : Source.Module} (compiled : Compiled source) (_names : List String) :
     List (String × Json) :=
