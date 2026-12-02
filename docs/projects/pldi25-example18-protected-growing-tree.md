@@ -176,3 +176,58 @@ schedule from the original physical source pool under `Finite.Safe`.
 The entry interface keeps the existing aliased root, finite scope plan,
 disjoint certified fork trees, and cyclic store scripts.
 [Fixed-pool callee proof](pldi25-example18-callee-read.md)
+
+## Finite ranked helper calls inside the active callee
+
+`Graph.Body` certifies paired scalar calls to a finite name-to-rank table.
+A call edge must lower the rank of its enclosing function. Each installed
+helper supplies a related substituted body at its table rank for every
+related scalar argument. The body grammar composes the existing public
+read/store traces with nested scalar-return lets and sequencing lets.
+The enclosing let keeps the physical return continuation while dispatch
+expands the helper body. The finite table controls call depth. Each
+callee dispatch, access and return bind consumes a real source selection,
+so the scheduler's existing caller rank still handles the optimized
+caller stutters.
+
+`Graph.advance` inverts the actual target selection under the caller's
+let, matches a physical source selection, and preserves the Active world.
+A write uses the existing public store permit. Block-disjointness keeps
+every peer byte and borrow tree fixed. A read takes its scalar from the
+current related heaps, including after a cyclic peer's overwrite.
+`Graph.phase_replay_no_fork` checks all actual singleton source
+reductions. Its table certificate includes source-only body evidence for
+every concrete scalar argument so replay needs neither a paired target
+execution nor matching heap evidence. The existing replay proof
+handles the named protected-scope helpers and the surrounding caller
+syntax. `Graph.caller` then obtains singleton source safety by replay
+from reachable safety of the original growing source pool.
+
+`Graph.literal_adequacy` derives literal aliased entry with the
+existing physical initializer and passes the resulting caller to
+`MultiLoop.caller_adequacy`. It gives target progress and safety,
+per-slot finite return observations and fair-round transfer under
+physical source `Finite.Safe`. The scope is the finite protected CPS
+plan at `f`, certified scalar helper bodies at `g`, finite certified
+peer fork trees, and cyclic store scripts under the existing footprint
+policy. The certificate and scheduler are model-local.
+
+The regression `literal_ranked_helpers_mixed` starts at literal aliased
+`InitCall`. Slot one forks after `g` dispatches, then slot two writes
+20 and 41 on its cyclic footprint. Slot zero dispatches `h` and `k`.
+`k` writes 61 to the disjoint permitted block and reads 41 from the
+loop. The run binds 41 through both helper-return frames, makes a second
+sequential call directly to `k`, and reaches the physical post-`g`
+continuation. Under physical source safety, adequacy supplies a matching
+source schedule and transfers the checked infinite fair continuation.
+The mixed prefix covers every slot live at the start of the first round.
+
+The same pinned archive gives concrete table dispatch, substitution,
+copy and write at `tree_borrows/expr_semantics.v:460–472,489–504`.
+`simulation/closed_sim.v:647–676,679–693` gives related substituted
+bodies and continuation closure in the Iris proof. Here the finite named
+table and physical phase relation provide the corresponding restricted
+obligations. The earlier fairness anchors apply to the same growing
+scheduler and its start-of-round active sets.
+
+[Ranked helper theorem header](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Readers/Loop/Scoped/Protected/CPS/Growing/Graph/Thms.lean)
