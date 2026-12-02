@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Logic.Milawa.Level10.Mixed.Defs
 import Silmaril.Logic.Milawa.Level10.Live.Thms
+import Silmaril.Logic.Milawa.Level10.Fail.Thms
 import Silmaril.Logic.Milawa.Level10.Wrapper.Thms
 import Silmaril.Logic.Milawa.Level9.Mixed.Thms
 import Silmaril.Logic.Milawa.Level8.Mixed.Thms
@@ -58,8 +59,10 @@ theorem checkStepDerives {ctx : Context} (ready : Wrapper.SourceContext ctx)
   unfold sourceStep Wrapper.step at guard
   split at guard
   · cases extras <;> try contradiction
-    obtain ⟨_, _, _, _, _, accepted⟩ := crewriteWitness ready guard proved
-    exact Level1.level_contract accepted
+    · obtain ⟨_, _, _, _, _, accepted⟩ := crewriteWitness ready guard proved
+      exact Level1.level_contract accepted
+    · obtain ⟨_, _, _, accepted⟩ := Fail.build_from_claims guard proved
+      exact Level1.level_contract accepted
   · cases extras <;> try contradiction
     exact Level9.Mixed.check_step_derives ready guard proved
 

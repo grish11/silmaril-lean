@@ -84,7 +84,8 @@ one-step theorem with children checked at the active level.
 | Local tag | Payload and source-visible arguments |
 | --- | --- |
 | `RW.WORLD-UREWRITE-LIST-BLDR` | Original and result clauses, theory name, and world index. The live guard recomputes the forward result and takes its single forward residual claim. The witness compiler restores every literal from that forward proof. |
-| `RW.CREWRITE-CLAUSE-PLAN-COMPILER` | World index and live plan. The guard checks the recomputed summary and the exact decoded reverse record when one is supplied. An open head takes the residual first, followed by forced claims in last-occurrence order. A closed head consumes only the ordered forced claims. |
+| `RW.CREWRITE-CLAUSE-PLAN-COMPILER`, FAST or SLOW | World index and live plan. The guard checks the recomputed summary and the exact decoded reverse record when one is supplied. An open head takes the residual first, followed by forced claims in last-occurrence order. A closed head consumes only the ordered forced claims. |
+| `RW.CREWRITE-CLAUSE-PLAN-COMPILER`, FAIL | The typed `.crewriteFail` extras hold a world index and the original clause from `(world-index (FAIL clause))`. The first matching world must exist. The nonempty clause passes live term arities, the conclusion is its exact clause formula, and the sole child claims that same formula. |
 
 The world-rewrite adapter keeps the caller's axiom and theorem tables and
 first-binding arities. It supplies the selected world's definition spine
@@ -124,9 +125,18 @@ assumptions, caches, and slow trace extras. Level 9 requires one proof of
 the entire forward result even when a literal in that result is obvious. [World urewrite guard][guard9] · [Plan compiler guard][guard10] ·
 [Supported live rewrite fragment](milawa-live-rewrite.md)
 
+The FAIL arm uses `World.find` at the local step. The envelope still
+validates every world and checks the inherited context gates. The local
+guard reads the caller's arities. `Fail.claimsGuard_iff` states the
+decoded acceptance conditions, and `Fail.build_from_claims` proves the
+compiler returns its sole checked Level 1 child in the caller context.
+The source compiler has no progress test or rewrite evaluation in this arm.
+[FAIL shape and accessors][fail-shape] · [FAIL compiler][fail-compiler]
+· [First-index lookup][world-lookup]
+
 The FAST summary and exact typed guard theorems apply to the live
 evaluator and its per-trace checks. The source tactic's progress test
-and FAIL plan are separate from the typed FAST/SLOW proof guard.
+and construction of FAIL remain separate from proof acceptance.
 [FAST guard and evaluator scope](milawa-level10-fast-guard.md)
 
 The exact envelope and predecessor results are over typed appeals and
@@ -165,7 +175,11 @@ syntax-restricted slow record with two forces. They check fall-through
 after quoted NIL, first-match world definitions, definition depth,
 the selected slow rule and exact forced order.
 GROUND fixtures exercise the world and envelope
-definition spines, including shadowed equations. The tests audit
+definition spines, including shadowed equations. The FAIL fixtures
+test exact clause order and one child, missing world, first arity
+binding, invalid shadowed worlds, and a supplied FAIL plan whose
+terms would abort live evaluation. They check the forwarded child
+and an inherited witness. The tests audit
 the public wrapper and witness theorems.
 The inventory audit reads the source's registrations and formula forms,
 including the supporting book prelude, and checks equality of membership
@@ -202,3 +216,7 @@ in both directions in Lean.
 [crewrite]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/rewrite/crewrite-clause.lisp#L642-L644
 [guard9]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/tactics/rewrite-world.lisp#L332-L357
 [guard10]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/tactics/crewrite-world.lisp#L873-L900
+
+[fail-shape]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/tactics/crewrite-world.lisp#L154-L270
+[fail-compiler]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/tactics/crewrite-world.lisp#L273-L289
+[world-lookup]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/tactics/worldp.lisp#L267-L275

@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Logic.Milawa.Level10.Mixed.Defs
 public import Silmaril.Logic.Milawa.Level1.Thms
+public import Silmaril.Logic.Milawa.Level10.Fail.Thms
 import Silmaril.Logic.Milawa.Level10.Live.Thms
 import Silmaril.Logic.Milawa.Level8.Mixed.Thms
 import Silmaril.Proofs.Logic.Milawa.Level10.Mixed
@@ -39,6 +40,14 @@ theorem crewrite_witness {ctx : Context} (ready : Wrapper.SourceContext ctx)
       Live.build (worldContext ctx worlds e.worldIndex) worlds e.worldIndex e.plan goal children =
         some proof ∧ Level1.level.Accepts ctx proof goal :=
   Proofs.crewriteWitness ready guard proved
+
+/-- The plan compiler's FAIL arm uses the caller's tables and the decoded
+world index and original clause. -/
+theorem step_crewriteFail (ctx : Context) (worlds : List World) (defs : List Definition)
+    (claim : Formula) (children : List Formula) (e : Wrapper.PlanExtras Fail.Plan) :
+    sourceStep ctx worlds defs Wrapper.localMethod claim children (.crewriteFail e) =
+      Fail.claimsGuard ctx worlds e.worldIndex e.plan claim children := by
+  simp [sourceStep, Wrapper.step]
 
 theorem step_inherited {ctx : Context} {worlds : List World} {defs : List Definition}
     {method : Level1.Method} {claim : Formula} {children : List Formula}

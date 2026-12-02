@@ -21,10 +21,12 @@ The pin is ACL2 8.7 at `bc6f4f49e81a0711214a8d91f0d06e0e084d2204`.
 The local guard accepts a manually supplied FAST plan whose result is
 unchanged. The tactic constructor compares the reversal of the open prime
 with the original clause and emits a different plan, FAIL, when they are
-equal. A decoded FAIL plan would forward the sole original-clause proof,
-without running the rewriter. The typed FAST/SLOW plan representation has
-no FAIL constructor. Raw tuple and symbol decoding, including atomic Lisp
-tails and package-aware symbol identity, are separate codec work.
+equal. The mixed compiler accepts a supplied FAIL plan through
+`.crewriteFail` and forwards the sole original-clause proof. That guard
+checks world lookup, clause arities and exact formula equality.
+[FAIL compiler contract](milawa-levels-9-10-wrappers.md#predecessor-and-local-boundaries)
+Raw tuple and symbol decoding, including atomic Lisp tails and
+package-aware symbol identity, are separate codec work.
 [Plan constructor][make] · [Plan checks][plan] · [Compiler guard][guard]
 
 ## Verified computation

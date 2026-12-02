@@ -221,8 +221,9 @@ evaluator.
   inherited Level 8 GROUND. Level 10 callers with landed Level 8
   `SourceContext` can use `build_from_live_claims`. Level 11 can
   supply the forced formula derivations from its ordered clause bridge.
-  The tactic-level plan constructor's exact FAIL and progress decisions
-  are outside the compiler guard.
+  The separate FAIL compiler forwards one checked proof of the original
+  clause. The tactic-level constructor owns the progress test and the
+  decision to emit FAIL.
 
 ## Verification
 

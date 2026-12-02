@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Logic.Milawa.Level10.Wrapper.Defs
 import Silmaril.Logic.Milawa.Level9.Wrapper.Thms
+import Silmaril.Logic.Milawa.Level10.Fail.Thms
 
 public section
 
@@ -34,7 +35,8 @@ theorem stepDerives {Trace : Type v} {Ccsteps : Type w} {Plan : Type p}
   unfold step at accepted
   split at accepted
   · cases extras <;> try contradiction
-    exact localSound ready worldsReady accepted proved
+    · exact localSound ready worldsReady accepted proved
+    · exact Fail.derives_of_guard accepted proved
   · cases extras <;> try contradiction
     exact Level9.Wrapper.step_derives traceSound ccstepSound level9Sound ready
       defsOk worldsReady accepted proved

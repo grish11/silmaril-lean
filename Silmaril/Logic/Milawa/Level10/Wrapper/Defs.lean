@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Logic.Milawa.Level9.Wrapper.Defs
+public import Silmaril.Logic.Milawa.Level10.Fail.Defs
 
 /-! The typed ACL2 8.7 Level 10 envelope and one-step dispatcher. -/
 
@@ -46,6 +47,7 @@ def localMethod : Level1.Method := .unsupported "RW.CREWRITE-CLAUSE-PLAN-COMPILE
 inductive StepExtras (Trace : Type v) (Ccsteps : Type w) (Plan : Type p) where
   | inherited (value : Level9.Wrapper.StepExtras Trace Ccsteps)
   | crewrite (value : PlanExtras Plan)
+  | crewriteFail (value : PlanExtras Fail.Plan)
   | malformed
 
 def step {Trace : Type v} {Ccsteps : Type w} {Plan : Type p}
@@ -56,6 +58,7 @@ def step {Trace : Type v} {Ccsteps : Type w} {Plan : Type p}
   if method = localMethod then
     match extras with
     | .crewrite value => localCheck worlds ctx claim children value
+    | .crewriteFail value => Fail.claimsGuard ctx worlds value.worldIndex value.plan claim children
     | _ => false
   else
     match extras with
