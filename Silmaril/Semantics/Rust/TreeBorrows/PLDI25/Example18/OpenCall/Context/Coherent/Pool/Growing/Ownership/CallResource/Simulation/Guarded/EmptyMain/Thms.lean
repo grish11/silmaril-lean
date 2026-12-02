@@ -74,6 +74,16 @@ theorem own_retag (names : Names) {table : CallResource.Table} {prior : CallReso
       CallResource.Fragment names.calls c (addEnsuringAccess prior tag loc) ∗ Writer names .reserved loc tag vt vs :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.own_retag names missingTag missingT missingS callT callS interpret states
 
+/-- Reuse the actual empty-main prologue with the names of an existing empty world. -/
+theorem entry_from_world (names : Names) :
+    ⊢ World (GF := GF) names Eq ∅ ∅ ∅ ∅ Sparse.empty Sparse.empty ==∗
+      ⌜Concurrent.PoolSteps (Entry.Scheduled.Step (program 0)) start (List.replicate 9 0) ready ∧
+        Concurrent.PoolSteps (Entry.Scheduled.Step (program 10)) start (List.replicate 9 0) ready⌝ ∗
+      Input (Activation.Step (program 10)) (writeWorld (GF := GF) names Eq calls)
+        (writerResources names protector payload address writerTag) position ∗
+      TagView.Fragment names.tags rootTag .publicTag :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.entry_from_world names
+
 /-- The actual paired empty-main prologues yield the Iris input of the installed call. -/
 theorem entry_initializes :
     ⊢ |==> ∃ names : Names,

@@ -36,6 +36,26 @@ theorem publish (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.T
         Fragment names.calls c ∅ ∗ TagView.Fragment names.tags tag .publicTag ∗ frame :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.publish names agree frame
 
+/-- At the actual close endpoints, reclaim the full empty fragment from a
+linear frame, delete the authority entry, and return the restored frame. -/
+theorem close_with (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Table}
+    {c : CallId} {t s : Sparse.State} {plan : EndPlan} {writer : Block → Int → Option Tag}
+    (cover : plan.Covers s.blocks c)
+    (shape : ∀ b tree, s.blocks b = some tree → ∀ off,
+      ActivatedExit (tree.map (Sparse.Item.project off)) s.calls c (writer b off))
+    (frame : IProp GF) (post : Sparse.State → Sparse.State → IProp GF)
+    (release : ∀ next back, SuffixStep t (exit c) (.inl afterExit) next →
+      SuffixStep s (exit c) (.inl afterExit) back →
+      ⊢ frame ==∗ Fragment names.calls c ∅ ∗ post next back) :
+    ⊢ PublicWorld names scalar (callEntry c ∅) kinds t s ∗ frame ==∗
+      ⌜∃ next, SuffixStep t (exit c) (.inl afterExit) next⌝ ∗
+      (∀ next : Sparse.State, ∀ out : Thread, ⌜SuffixStep t (exit c) out next⌝ -∗ |==>
+        ∃ back : Sparse.State,
+          ⌜out = .inl afterExit ∧ SuffixStep s (exit c) (.inl afterExit) back ∧
+            c ∉ next.calls ∧ c ∉ back.calls ∧ next.heap = t.heap ∧ back.heap = s.heap⌝ ∗
+          PublicWorld names scalar ∅ kinds next back ∗ post next back) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.close_with names cover shape frame post release
+
 /-- Match every actual target close and delete the full empty call fragment with its authority entry. -/
 theorem close (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Table}
     {c : CallId} {t s : Sparse.State} {plan : EndPlan} {writer : Block → Int → Option Tag}

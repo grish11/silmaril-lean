@@ -175,4 +175,15 @@ theorem transport (step : PhysicalStep source next) :
     Interp (GF := GF) name source ⊢ Interp name next :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint.transport step
 
+/-- Keep the exact registered-key map through a supported physical step. -/
+theorem transport_at (step : PhysicalStep source next) :
+    InterpAt (GF := GF) name table source ⊢ InterpAt name table next :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint.transport_at step
+
+/-- The empty registry contains no physical evidence to transport. -/
+theorem empty_at :
+    InterpAt (GF := GF) name ∅ source ⊢ InterpAt name ∅ next :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint.empty_at
+
+
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint
