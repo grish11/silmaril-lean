@@ -85,6 +85,71 @@ per-case medians:
 * In the variant run itself, `G1` (10.1 ms) and `G4` (9.85 ms) differ by about 3%, under this
   study's 10% noise bar, so `G4` was not adopted.
 
+## Typed entry points: two `Sector`s and 32 `O256` words (proved)
+
+**Shared core.** All entry points share `chunk16 root chunk b0 … b15`: one fixed straight-line
+sequence of the sixteen block compressions, with the blocks as arguments.
+* `chunk16_eq` proves for all inputs: if block `t` has words `16t … 16t+15` of `V`, the result is
+  `Swar.chunkOutputNat root chunk 1024 V`.
+* `compress1024` now uses this core too. It measures 10.4 ms as before, so the core is no slower
+  than the original loop.
+* Each entry point only decides where the blocks come from, in stream order. No entry point joins
+  its pieces into one 8192-bit `Nat` or goes through a 1024-byte list on its hot path.
+
+| Entry point | Input | Block `t` | Proved against |
+|---|---|---|---|
+| `compress1024Sectors`, `compress1024Page` | two `Sector`s, `s0` = bytes 0–511 | `s0.val >>> 512t` (t < 8), else from `s1` | spec on `s0.toListLE ++ s1.toListLE`; `compress1024` on `Blake3Page.toNat` |
+| `compress1024Words32` | 32 `O256` arguments, word `k` = bytes `32k…32k+31` LE | `pair w_(2t) w_(2t+1)` (adjacent pair = 64-byte block) | spec on `wordsBytes [w0, …, w31]`; `compress1024` on `wordsVal` |
+| `compress1024Tree` | `WordTree`: balanced tree of 32 words, `Block64 = O256 × O256` leaves | four projections per block | same, on `t.words` |
+| `compress1024Blocks` | `Vector (O256 × O256) 16` | read front to back (`peel1`) | same, on the flattened pairs |
+| `compress1024Words` | `Vector O256 32` | read front to back, two at a time (`peel2`) | same, on `ws.toList` |
+
+**Representation equalities.**
+* `compress1024Page_eq_words` (`p.toListLE = wordsBytes ws.toList`) and
+  `compress1024Page_eq_words_of_toNat` (`p.toNat = wordsVal ws.toList`): a page and a word vector
+  holding the same bytes give the same CV and the same ROOT, for every counter.
+* Kernel tests check the official 1024-byte digest through both the page and the word vector,
+  plus a CV with a counter above 2^32.
+
+**Measurement.** `bench1024.py`, raw output
+[`results-typed-2026-12-02.tsv`](results-typed-2026-12-02.tsv) (all backends) and a second
+independent run [`results-typed-b-2026-12-02.tsv`](results-typed-b-2026-12-02.tsv) (hot paths),
+commit `183bb8b23f`:
+* both runs used the same inputs and the same expected value;
+* each had 4 interleaved repetitions × 10 kernel checks × 6 cases (pattern / random × CV
+  counter 5 / CV counter above 2^32 / singleton ROOT);
+* inputs are literals of their own type in the checked statement ("materialized").
+
+| Input (already materialized) | Median ms | Speedup vs `chunkOutputNat` (20.5–20.9 ms), run 1 / run 2 | Per-repetition range |
+|---|---:|---:|---:|
+| `Nat` (`compress1024`) | 10.36–10.44 | 1.97–2.01× / 1.98–2.00× | 1.83–2.08× |
+| two `Sector`s | 10.53–10.62 | 1.94–1.98× / 1.94–1.97× | 1.70–2.10× |
+| `Blake3Page` | 10.58–10.62 | 1.94–1.97× / 1.93–1.97× | 1.82–2.11× |
+| 32 fixed `O256` arguments | 10.84–10.94 | 1.88–1.92× / 1.89–1.91× | 1.78–2.03× |
+| `WordTree` (balanced pairs) | 11.00–11.09 | 1.86–1.89× / 1.86–1.88× | 1.72–1.99× |
+| `Vector (O256 × O256) 16` | 11.86–12.02 | 1.72–1.76× / 1.72–1.75× | 1.66–1.86× |
+| `Vector O256 32` | 12.10–12.27 | 1.67–1.73× / 1.69–1.70× | 1.58–1.80× |
+
+| Conversion inside the check | Median ms | Cost over the materialized input |
+|---|---:|---:|
+| page from the `Nat` (`Blake3Page.ofNatWrap`) | 10.39–10.46 | none measurable |
+| `Vector O256 32` from the `Nat` (list map) | 12.23–12.37 | ≈ 0.1 ms |
+| `Nat` from a 1024-byte `List UInt8` (`leVal`) then `compress1024` | 37.3–38.5 | ≈ 27 ms |
+| page from a 1024-byte `List UInt8` (`Blake3Page.ofList?`) | 56.7–58.6 | ≈ 46 ms (length check plus `leVal`) |
+
+**Reading.**
+* **Sectors cost almost nothing over one `Nat`** (+0.1–0.2 ms). The sector literals also carry a
+  range proof the kernel checks. Building the page from a `Nat` inside the check costs nothing
+  measurable.
+* **Word organization matters through access, not hashing.** The compressions are identical:
+  * 32 fixed arguments add 0.4–0.5 ms.
+  * The balanced tree adds 0.6 ms: four projections per block.
+  * Literal vectors add 1.5–1.8 ms. They are read front to back; indexing a literal vector
+    instead walks the list per access and measured about 28 ms in the exploration.
+  * Pairs (`Vector (O256 × O256) 16`) read slightly faster than single words.
+* **Byte lists dominate.** From a 1024-element `List UInt8`, the conversion costs more than the
+  hash. Keep chunks as `Nat`s, sectors or words, not lists.
+
 ## How to run
 
 ```sh
@@ -93,7 +158,7 @@ python3 -I benchmarks/blake3-chunk-perf/bench.py --runs 5 --tree-q 2 4 6 --cv-q 
 python3 -I benchmarks/blake3-chunk-perf/bench.py --runs 5 --groups chunk tree --tree-q 2 4 6  # proved path
 python3 -I benchmarks/blake3-chunk-perf/bench.py --runs 5 --groups setup --tree-q 0 2 4 6 --cv-q 1 2 4 6 8
 python3 -I benchmarks/blake3-chunk-perf/micro.py --runs 5                                      # cost model
-python3 -I benchmarks/blake3-chunk-perf/bench1024.py --runs 10 --reps 4                        # compress1024 vs #6961
+python3 -I benchmarks/blake3-chunk-perf/bench1024.py --runs 10 --reps 4                        # typed entry points vs #6961
 python3 -I benchmarks/blake3-chunk-perf/variants1024.py                                        # compress1024 variant ladder
 ```
 
