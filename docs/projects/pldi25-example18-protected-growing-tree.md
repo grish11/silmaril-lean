@@ -444,3 +444,6 @@ fair target run. The theorem produces its fair source run from
 `Finite.Safe` on the original source pool.
 
 [Shared-writer adequacy theorem](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Readers/Loop/Scoped/Protected/CPS/Growing/Graph/SharedWriters/Thms.lean)
+
+The frozen contextual theorem and the scalar continuation extension are
+compared in the [Example 18 contextual boundary note](pldi25-example18-context-boundary.md).
