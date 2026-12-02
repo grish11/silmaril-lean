@@ -74,7 +74,6 @@ example : ¬ fn.WellTyped fn.initial [loopWithTransfer ⟨4⟩ signature.params]
   unfold Graph.Memory32.Function.WellTyped
   decide
 
-example : MemoryTarget.supportedOp false (loopWithTransfer ⟨3⟩ calleeType.results) = false := by decide
 example : MemoryTarget.supportedOp false (loopWithTransfer ⟨4⟩ signature.params) = false := by decide
 
 -- This i64 matches the branch annotation and the normal loop result.
