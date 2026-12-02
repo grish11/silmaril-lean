@@ -3887,8 +3887,7 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     obtain ⟨k, resolved, _, member⟩ := continuation_member matching (target := target) lookup
     change env.close (.var label) = k.toExpr at resolved
     rw [close_app, resolved, ← Vector.toList_map]
-    iapply typed_body_lifetime_incl E lifetimes C
-    apply type_jump_paths E C (targetEntry env target k) (paths.map env.close) ?_ member ?_
+    apply type_jump_paths_permute E L C (targetEntry env target k) (paths.map env.close) lifetimes ?_ member ?_
     · intro i
       change Fin n at i
       change (∃ v, evalPath (paths.map env.close)[i.val] = some v) ∨

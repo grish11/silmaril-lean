@@ -5,6 +5,7 @@ public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Context.Defs
 public import Batteries.Data.List.Basic
 
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Context.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Continuation.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Thms
 
 public section
@@ -218,5 +219,49 @@ theorem type_jump (E : ExternalCtx) (C : ContCtx GF) (x : ContCtxEntry GF)
   rw [appArgs evaluated]
   exact .trans (typed_body_jump E C x values member)
     (typed_body_mono E x.lifetimes (cctx_incl_refl E C) inputs _)
+
+theorem type_cont_norec_consequence {n : Nat} (E : ExternalCtx) (entryL bodyL : LocalCtx)
+    (C : ContCtx GF) (T : TypeCtx GF) (expected offered : Vector Value n → TypeCtx GF)
+    (name : Binder) (params : Vector Binder n) (cont body : Expr)
+    (closedCont : cont.Closed (Binder.names (name :: params.toList)))
+    (closedBody : body.Closed (Binder.names [name]))
+    (inputs : ∀ args, TypeCtxIncl E entryL (offered args) (expected args)) :
+    (∀ k : Value, typedBody E bodyL (⟨k, entryL, n, offered⟩ :: C) T
+      (Expr.substBinder name k.toExpr body)) ⊢
+    (∀ (k : Value) (args : Vector Value n), typedBody E entryL
+      C (expected args) (continuationBody name params cont k args)) -∗
+    typedBody E bodyL C T (Expr.letCont name params.toList cont body) := by
+  iintro Hbody Hcont
+  iapply CPS.Typing.type_cont_norec E entryL bodyL C T expected name params cont body closedCont closedBody $$ [Hbody] [Hcont]
+  · iintro %k
+    iapply typed_body_mono E bodyL
+      (cctx_incl_cons_match E k entryL expected offered (cctx_incl_refl E C) inputs)
+      (tctx_incl_perm E bodyL (.refl T)) _
+    iapply Hbody $$ %k
+  · iexact Hcont
+
+theorem type_cont_consequence {n : Nat} (E : ExternalCtx) (entryL bodyL : LocalCtx)
+    (C : ContCtx GF) (T : TypeCtx GF) (expected offered : Vector Value n → TypeCtx GF)
+    (name : Binder) (params : Vector Binder n) (cont body : Expr)
+    (closedCont : cont.Closed (Binder.names (name :: params.toList)))
+    (closedBody : body.Closed (Binder.names [name]))
+    (inputs : ∀ args, TypeCtxIncl E entryL (offered args) (expected args)) :
+    (∀ k : Value, typedBody E bodyL (⟨k, entryL, n, offered⟩ :: C) T
+      (Expr.substBinder name k.toExpr body)) ⊢
+    (□ ∀ (k : Value) (args : Vector Value n), typedBody E entryL
+      (⟨k, entryL, n, offered⟩ :: C) (expected args) (continuationBody name params cont k args)) -∗
+    typedBody E bodyL C T (Expr.letCont name params.toList cont body) := by
+  iintro Hbody #Hcont
+  iapply CPS.Typing.type_cont E entryL bodyL C T expected name params cont body closedCont closedBody $$ [Hbody] [Hcont]
+  · iintro %k
+    iapply typed_body_mono E bodyL
+      (cctx_incl_cons_match E k entryL expected offered (cctx_incl_refl E C) inputs)
+      (tctx_incl_perm E bodyL (.refl T)) _
+    iapply Hbody $$ %k
+  · iintro !> %k %args
+    iapply typed_body_mono E entryL
+      (cctx_incl_cons_match E k entryL expected offered (cctx_incl_refl E C) inputs)
+      (tctx_incl_perm E entryL (.refl (expected args))) _
+    iapply Hcont $$ %k %args
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing

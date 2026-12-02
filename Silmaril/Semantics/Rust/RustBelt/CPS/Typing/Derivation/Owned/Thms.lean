@@ -196,6 +196,13 @@ theorem context_template_eval_interp {n : Nat} (template : ContextTemplate n) (e
       typeCtx tid (template.interp env values) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.context_template_eval_interp template env paths values tid args
 
+/-- Source contracts can substitute evaluated paths, but retain their number
+of resource entries for every argument vector. -/
+theorem LocalContract.interp_length_eq {n : Nat} (contract : LocalContract n) (env : Environment)
+    (first second : Vector Value n) :
+    (contract.interp (GF := GF) env first).length = (contract.interp (GF := GF) env second).length := by
+  cases contract <;> simp [LocalContract.interp, ContextTemplate.interp, ownedInputs, Context.interp]
+
 /-- A fresh symbolic return can be replaced by the actual F-call result. -/
 theorem result_template_interp (template : ContextTemplate 1) (env : Environment)
     (name : String) (result : Value) (fresh : name ∉ env.names)
