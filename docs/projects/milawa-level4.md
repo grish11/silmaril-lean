@@ -13,6 +13,9 @@ The local modules start from the typed appeal view. [Dispatcher][dispatcher] · 
 | [`clauses/aux-split-support.lisp`][positive] | `8ed56d0c0b7c4560910d3000af39b1d92e6d582ae44593f476d3ce48a68980a7` |
 | [`clauses/update-clause-bldr.lisp`][updates] | `7bb1cb15d636d90cb3236ab5cdc16d27eaaebfb100101dc7635cf6aa5fee4bbe` |
 | [`build/pequal.lisp`][substitution] | `20a421d59cfc8e6ce18adb5e0ae0e6fa1acf4603cd8a2fc45eeb8af1384dcbc2` |
+| [`rewrite/rulep.lisp`][rules] | `521c9d758f0873266a15de6936e58efa7c54af463d73242563668548e76db987` |
+| [`logic/substitute-term.lisp`][sigma] | `3476bff1324fb93a897379272549cefbfa1da9de7fa3aee5bb964c2e90a3035f` |
+| [`rewrite/traces/crewrite-rule-compiler.lisp`][trace] | `6aea7da0fc0a5c2109bbc9df26e2e669e567d3d8cf83e63d64d68b02452622ef` |
 
 ## Wrapper context gate
 
@@ -104,11 +107,31 @@ the replaced literal to the required position using Level 1 propositional
 rules. `sourceOk_iff`, `derives` and `witness` give the local contracts.
 [Substitution theorem][substitution]
 
+## Conditional rewrite trace rules
+
+`RewriteTrace.sourceOk_iff` characterizes the two typed `RW.COMPILE-CREWRITE-RULE-TRACE-LEMMA`
+guards. Lemma 1 takes a rule and a substitution. Lemma 2 takes those and a
+prefix formula, which must pass the live arity check even with no children.
+`Extras.rewriteTrace` carries these fields. The guard requires the exact
+unsubstituted rule clause in `ctx.theorems`. It arity-checks the rule's
+binary relation, all hypothesis terms, both sides of the rule, the
+critical terms, and every substitution value. Syntax restrictions require
+only term syntax. Sigma uses simultaneous, first-match substitution,
+including when keys repeat. [Rule recognizer][rules] · [Sigma recognizer][sigma]
+
+If the substituted hypotheses are `h₁, …, hₙ`, the expected child
+conclusions are `IFF(h₁,'T) = 'T, …, IFF(hₙ,'T) = 'T` in that order.
+Lemma 2 prefixes each child and the conclusion with the same `P ∨`.
+The conclusion uses the rule's binary relation on the substituted left
+and right terms. Witnesses instantiate the live rule theorem, apply
+`rw.crewrite-rule-lemma` to the checked hypotheses and discharge them in
+order. [Lemma 1 guard][trace-one] · [Lemma 2 guard][trace-two]
+
 ## Draft recursive checker
 
 `Silmaril.Logic.Milawa.Level4.Draft.Thms` exposes the typed checker for
-27 of the 34 Level 4 arms, including the [cutoff](milawa-level4-limsplit-cutoff.md)
-and the [case-splitting rules](milawa-level4-case-split.md). The seven unported
+29 of the 34 Level 4 arms, including the [cutoff](milawa-level4-limsplit-cutoff.md)
+and the [case-splitting rules](milawa-level4-case-split.md). The five unported
 Level 4 tags are listed as `.unported` in `Draft.dispatch` and reject at
 their own dispatch arm. Other methods delegate to
 `Level3.step`, and every immediate child is checked recursively by Level 4.
@@ -122,6 +145,10 @@ gives a checked Level 1 appeal in the supplied context, independently of
 the guard computation. `Draft.check_sound` applies with an explicit
 compatible interpretation satisfying that context. The draft acceptance
 theorems cover just the implemented arms and fallback. [Dispatcher][dispatcher]
+
+This correspondence starts with typed appeals, terms, and contexts. Raw
+Lisp decoding, admitted-event evaluator correspondence, and checker switch
+execution are outside its scope.
 
 ```sh
 lake build --wfail +Silmaril.Logic.Milawa.Level4.Draft.Tests
@@ -141,3 +168,8 @@ lake build --wfail +Silmaril.Logic.Milawa.Level4.Draft.Tests
 [defaults]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/clauses/aux-split-support.lisp#L412-L439
 [updates]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/clauses/update-clause-bldr.lisp#L88-L111
 [substitution]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/build/pequal.lisp#L112-L120
+[rules]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/rewrite/rulep.lisp
+[sigma]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/logic/substitute-term.lisp
+[trace]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/rewrite/traces/crewrite-rule-compiler.lisp
+[trace-one]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/rewrite/traces/crewrite-rule-compiler.lisp#L376-L409
+[trace-two]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/rewrite/traces/crewrite-rule-compiler.lisp#L648-L688

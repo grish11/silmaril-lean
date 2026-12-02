@@ -19,6 +19,7 @@ inductive Route where
   | auxSplit | replaceLiteral | cutoff | caseSplit
   | splitExtension (rule : SplitExtensions.Rule)
   | iffLiteral | negativeTerm | ccstep | evalLemma | obviousTerm
+  | rewriteTrace (mode : RewriteTrace.Mode)
   | unported | inherited
   deriving DecidableEq
 
@@ -52,8 +53,8 @@ def dispatch : List (String × Route) :=
   , ("CLAUSE.OBVIOUS-TERM-BLDR", .obviousTerm)
   , ("EVAL-LEMMA-1-BLDR", .evalLemma)
   , ("EVAL-LEMMA-2-BLDR", .evalLemma)
-  , ("RW.COMPILE-CREWRITE-RULE-TRACE-LEMMA1", .unported)
-  , ("RW.COMPILE-CREWRITE-RULE-TRACE-LEMMA2", .unported)
+  , (RewriteTrace.Mode.plain.tag, .rewriteTrace .plain)
+  , (RewriteTrace.Mode.disjoined.tag, .rewriteTrace .disjoined)
   , ("CLAUSE.FACTOR-BLDR-LEMMA-1", .unported)
   , ("CLAUSE.FACTOR-BLDR-LEMMA-2", .unported)
   , ("BUILD.EQUAL-BY-ARGS", .unported)
@@ -83,10 +84,11 @@ def step (ctx : Context) (method : Level1.Method) (claim : Formula)
   | .ccstep => claim.syntaxOk && CCStepLemmas.sourceOk tag claim premises extras.isNil
   | .evalLemma => claim.syntaxOk && EvalLemmas.sourceOk ctx tag claim premises extras.isNil
   | .obviousTerm => claim.syntaxOk && ObviousTerm.sourceOk ctx tag claim premises extras.isNil
+  | .rewriteTrace mode => claim.syntaxOk && RewriteTrace.sourceOk ctx mode claim premises extras.trace
   | .unported => false
   | .inherited => match extras with
     | .inherited lower => Level3.step ctx method claim premises lower
-    | .limsplitCutoff _ => false
+    | _ => false
 
 /-- Typed source conditions for the implemented arms and the Level 3 fallback. -/
 def SourceStep (ctx : Context) (method : Level1.Method) (claim : Formula)
@@ -104,10 +106,12 @@ def SourceStep (ctx : Context) (method : Level1.Method) (claim : Formula)
   | .ccstep => claim.syntaxOk = true ∧ CCStepLemmas.SourceGuard tag claim premises extras.isNil
   | .evalLemma => claim.syntaxOk = true ∧ EvalLemmas.SourceGuard ctx tag claim premises extras.isNil
   | .obviousTerm => claim.syntaxOk = true ∧ ObviousTerm.SourceGuard ctx tag claim premises extras.isNil
+  | .rewriteTrace mode =>
+    claim.syntaxOk = true ∧ RewriteTrace.SourceGuard ctx mode claim premises extras.trace
   | .unported => False
   | .inherited => match extras with
     | .inherited lower => Level3.SourceStep ctx method claim premises lower
-    | .limsplitCutoff _ => False
+    | _ => False
 
 inductive SourceTree (ctx : Context) : Appeal → Prop where
   | node {method : Level1.Method} {claim : Formula} {extras : Extras} {children : List Appeal} :

@@ -32,6 +32,10 @@ def negativeSplitTheorem : Formula :=
   por (pnot (por (ne (notTerm x) nil) (ne (notTerm y) nil)))
     (por (pnot (por (ne x nil) (ne (notTerm z) nil))) (ne (notTerm (ifTerm x y z)) nil))
 
+/-- The `rw.crewrite-rule-lemma` entry in the source theorem table. -/
+def rewriteTraceTheorem : Formula :=
+  por (ne (iffTerm x t) t) (pequal (notTerm x) nil)
+
 /-- The axiom membership added by Level 4. -/
 def addedAxioms : List Formula := [pequal (notTerm x) (ifTerm x nil t)] -- definition-of-not
 
@@ -44,7 +48,7 @@ def addedTheorems : List Formula :=
   , pequal (equalTerm x nil) (notTerm x)                    -- clause.theorem-standardize-equal-x-nil
   , pequal (iffTerm nil x) (notTerm x)                      -- clause.theorem-standardize-iff-nil-x
   , pequal (iffTerm x nil) (notTerm x)                      -- clause.theorem-standardize-iff-x-nil
-  , por (ne (iffTerm x t) t) (pequal (notTerm x) nil)        -- rw.crewrite-rule-lemma
+  , rewriteTraceTheorem
   , pequal (ifTerm nil y z) z                               -- theorem-if-redux-nil
   , por (ne y z) (pequal (ifTerm x y z) y) ]                -- theorem-if-when-same
 

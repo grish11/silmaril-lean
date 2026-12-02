@@ -29,9 +29,20 @@ private def checks (tag : String) (claim : Formula) (premises : List Formula)
 
 #guard dispatch.length == 34
 #guard (dispatch.map Prod.fst).eraseDups == dispatch.map Prod.fst
-#guard (dispatch.filter (fun entry => decide (entry.2 = .unported))).length == 7
+#guard (dispatch.filter (fun entry => decide (entry.2 = .unported))).length == 5
 #guard (dispatch.filter (fun entry => decide (entry.2 = .unported))).all (fun (tag, _) =>
   !step (context []) (.ofName tag) pa [pa] .none)
+
+#guard checkContext (context [])
+#guard (List.range Wrapper.requiredAxioms.length).all (fun i =>
+  !checkContext { context [] with axioms := Wrapper.requiredAxioms.eraseIdx i })
+#guard (List.range Wrapper.requiredTheorems.length).all (fun i =>
+  !checkContext { context [] with theorems := Wrapper.requiredTheorems.eraseIdx i })
+#guard (List.range Level3.requiredArities.length).all (fun i =>
+  !checkContext { context [] with arities := Level3.requiredArities.eraseIdx i })
+#guard Level3.requiredArities.all (fun (name, arity) =>
+  !checkContext { context [] with arities := (name, arity + 1) :: Level3.requiredArities } &&
+  checkContext { context [] with arities := Level3.requiredArities ++ [(name, arity + 1)] })
 
 private def branches : AuxSplit.Branches := ⟨a, b, c⟩
 
@@ -72,6 +83,31 @@ private def positivePremises : List Formula :=
 #guard !(checks SplitExtensions.Rule.positiveOne.tag (por (lit ifABC) (por pa pb)) positivePremises)
 #guard step {} (.ofName SplitExtensions.Rule.positiveOne.tag) (por (por (lit ifABC) pa) pb)
   positivePremises .none
+
+#guard checks "CLAUSE.SUBSTITUTE-IFF-INTO-LITERAL-BLDR" la [lb, iffAB]
+#guard checks "CLAUSE.DISJOINED-SUBSTITUTE-IFF-INTO-LITERAL-BLDR" (por pa la)
+  [por pa lb, por pa iffAB]
+#guard checks "CLAUSE.AUX-UPDATE-CLAUSE-IFF-LEMMA1-BLDR" (por la pa) [por pa lb, iffAB]
+#guard checks "CLAUSE.AUX-UPDATE-CLAUSE-IFF-LEMMA2-BLDR" (por (por la pa) pb)
+  [por pa (por lb pb), iffAB]
+
+private def qnil : Term := .quote .nil
+private def qt : Term := .quote .truth
+private def invert (t : Term) : Term := AuxSplit.ifTerm ⟨t, qnil, qt⟩
+
+#guard checks "CLAUSE.STANDARDIZE-NEGATIVE-TERM-BLDR" (pequal (invert a) notA) []
+#guard checks "CLAUSE.STANDARDIZE-DOUBLE-NEGATIVE-TERM-BLDR"
+  (pequal (invert notA) (AuxSplit.notTerm notA)) []
+
+#guard checks "RW.CCSTEP-LEMMA-1" (por (por la pa) pb)
+  [por pa (por lb pb), por (por pa pb) iffAB]
+#guard checks "RW.CCSTEP-LEMMA-2" (por la pa) [por pa lb, por pa iffAB]
+#guard checks "RW.CCSTEP-LEMMA-3" (por la pb) [por lb pb, por pb iffAB]
+#guard checks "RW.CCSTEP-LEMMA-4" (por la pb) [lb, por pb iffAB]
+
+#guard checks "CLAUSE.OBVIOUS-TERM-BLDR" (lit (AuxSplit.notTerm qnil)) []
+#guard checks "EVAL-LEMMA-1-BLDR" (pequal ifABC c) [pequal a qt, pequal b c]
+#guard checks "EVAL-LEMMA-2-BLDR" (pequal ifABC b) [pequal a qnil, pequal c b]
 
 #guard checks "BUILD.GENERIC-SUBSET" (por lb la) [la] (.inherited (.subset [la] [lb, la]))
 
