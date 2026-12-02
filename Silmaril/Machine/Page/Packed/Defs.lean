@@ -22,6 +22,8 @@ A `Page` may have several trees for one byte string (`branch (uniform b) (unifor
 
 Named heights: `Page512`, `Page1K`, `Page2K` and `Page4K` convert to `Packed4096`, `Packed8192`,
 `Packed16384` and `Packed32768` (the types are equal by `rfl`).
+At those heights `compose`, `left` and `right` are the named `ofHalves`, `lowHalf` and
+`highHalf`, with the left subtree as the low half (`Page4K.toPacked_compose` and its siblings).
 -/
 
 -- `Page` is both the namespace and the type, as in `Silmaril.Machine.Page.Defs`; dot notation

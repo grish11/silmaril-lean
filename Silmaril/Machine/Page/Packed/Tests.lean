@@ -34,4 +34,15 @@ example : (Page.xor ((Page.zero : Page 4).update 5 0xF0) (.uniform 0x0F)).toPack
     ((Page.zero : Page 4).update 5 0xF0).toPacked ^^^ (Page.uniform 0x0F : Page 4).toPacked := by
   decide +kernel
 
+-- Named types: orientation (left = low half), update = setByte, zero padding from bytes.
+example : (Page.compose (.uniform 1) (.uniform 2) : Page 4).toPacked =
+      Packed128.ofHalves (PackedLog.uniform 3 1) (PackedLog.uniform 3 2) ∧
+    Packed128.lowHalf (Page.compose (.uniform 1) (.uniform 2) : Page 4).toPacked =
+      PackedLog.uniform 3 1 ∧
+    ((Page.zero : Page4K).update 3000 7).toPacked = (0 : Packed32768).setByte 3000 7 ∧
+    (Page.ofPacked 4 (PackedNat.ofListLEWrap [1, 2, 3])).read 2 = 3 ∧
+    (Page.ofPacked 4 (PackedNat.ofListLEWrap [1, 2, 3])).read 3 = 0 ∧
+    ((Page.zero : Page1K).update 700 9).toPacked.toListLE.length = 1024 := by
+  decide +kernel
+
 end Silmaril.Machine.Page.Packed.Tests
