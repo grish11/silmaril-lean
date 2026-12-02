@@ -11,6 +11,13 @@ namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.CaptureCli
 
 open Iris.ProgramLogic
 
+/-- Interpret the common syntax-directed prefix producing the recursive closure. -/
+theorem with_recursive_capture_derived {root : Lifetime.Lft} {tail : Expr}
+    (derived : Body "return" [(root, [])] ["run", "flag", "finish", "return"]
+      [(.var "run", .function scheme), (.var "flag", .whole (.uninit 2)), (.var "finish", .function scheme)] tail) :
+    Body "return" [(root, [])] ["return"] [] (withRecursiveCapture tail) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.CaptureClient.with_recursive_capture_derived derived
+
 /-- A recursive call selects the base arm, which calls the captured function.
 The caller also calls the original function slot and frees both allocations. -/
 theorem capture_call_derived : MainDerivation "return" body :=

@@ -16,6 +16,8 @@ import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Owned.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Function.LetCall.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Function.Recursive.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Function.Packed.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Spawn.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.BoxAccess.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Memcpy.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Construction.Thms
@@ -92,6 +94,11 @@ private theorem let_cont_closed {label : String} {params scope : List String} {c
   simp only [Expr.letCont, Expr.Closed, Expr.letIn, Expr.isClosed, Expr.areClosed,
     named_cont_binders, List.cons_append, closedCont]
   simpa using closedNext
+
+private theorem fork_child_closed {ret fn : String} {size : Nat} {child : Expr}
+    (closed : child.Closed [ret, fn]) : (forkChild ret size child).Closed [fn] := by
+  apply let_cont_closed (params := ["result"]) _ closed
+  simp [Expr.Closed, value_closed]
 
 theorem body_closed {ret returnL scope T e localCont L returnTy required} (derivation : Body ret returnL scope T e localCont L returnTy required) : e.Closed scope := by
   induction derivation with
@@ -194,6 +201,9 @@ theorem body_closed {ret returnL scope T e localCont L returnTy required} (deriv
         (_ && Expr.areClosed ("_k" :: scope) (args.toList.map Expr.var))) = true
       exact Bool.and_eq_true_iff.mpr ⟨path_closed (.var (List.mem_cons_of_mem _ fnBound)),
         Bool.and_eq_true_iff.mpr ⟨wrapper, argClosed⟩⟩
+  | forkFunction _ result bound _ _ _ _ workerIH tailIH =>
+    have child := closed_weaken _ (fork_child_closed (size := result.width) workerIH) (by simpa using bound)
+    simpa [Expr.Closed, child] using tailIH
   | forgetFunction _ _ ih => exact ih
 
 end Closure
@@ -228,6 +238,22 @@ private theorem close_scoped (env : Environment) (e : Expr) {scope : List String
 private theorem close_closed (env : Environment) (e : Expr) (closed : e.Closed []) :
     env.close e = e :=
   close_scoped env e closed (by simp)
+
+private theorem close_single_free (env : Environment) (x : String) (v : Value) (e : Expr)
+    (closed : e.Closed [x]) (resolved : env.close (.var x) = v.toExpr) :
+    env.close e = e.subst x v.toExpr := by
+  induction env with
+  | nil => cases v <;> cases resolved
+  | cons pair env ih =>
+    obtain ⟨y, w⟩ := pair
+    by_cases eq : x = y
+    · subst y
+      have value : w.toExpr = v.toExpr := by
+        simpa only [close_cons, Expr.subst, ite_true, close_value] using resolved
+      rw [close_cons, close_closed, value]
+      exact closed_subst _ _ _ w.closed closed
+    · rw [close_cons, subst_eq_self_of_closed _ _ _ closed (by simpa using Ne.symm eq)]
+      exact ih (by simpa only [close_cons, Expr.subst, ite_eq_right eq] using resolved)
 
 private theorem close_var_fresh (env : Environment) (p : String) (fresh : p ∉ env.names) :
     env.close (.var p) = .var p := by
@@ -1617,6 +1643,47 @@ private theorem typed_continuation_tail {returnTy : FunctionArgument} {ret : Str
   rw [interp_extend env target.name k T scope names pathsBound, close_extend] at typed
   exact typed
 
+private theorem fork_child_typed (E : ExternalCtx) (T : TypeCtx GF) (ret : String)
+    (result : Layout) (child : Expr) (closed : child.Closed [ret])
+    (typed : ∀ k : Value, ⊢ typedBody E [] [returnEntry [] k (.owned result)] T
+      (child.subst ret k.toExpr)) :
+    ⊢ typedBody E [] [] T (forkChild ret result.width child) := by
+  let params : Vector Binder 1 := #v[.named "result"]
+  let finish := Expr.letIn .anon (deleteExpr (result.width : Int) (.var "result")) (.lit .poison)
+  let inputs : Vector Value 1 → TypeCtx GF := (returnEntry (GF := GF) [] exitCont (.owned result)).inputs
+  have finishClosed : finish.Closed (Binder.names (.named ret :: params.toList)) := by
+    simp [finish, params, Expr.Closed, Expr.letIn, Expr.isClosed, Expr.areClosed,
+      Binder.names, Binder.name?, deleteExpr, value_closed]
+  change ⊢ typedBody E [] [] T (.letCont (.named ret) params.toList finish child)
+  iapply type_cont_norec E [] [] [] T inputs (.named ret) params finish child finishClosed closed $$ [] []
+  · iintro %k
+    exact typed k
+  · iintro %k %args
+    have step : continuationBody (.named ret) params finish k args =
+        .letIn .anon (deleteExpr (result.width : Int) args[0].toExpr) (.lit .poison) := by
+      have singleton : args.toList = [args[0]] := by
+        apply List.ext_getElem (by simp)
+        intro i hi hj
+        have zero : i = 0 := by simpa using hi
+        subst i
+        simp
+      unfold continuationBody
+      rw [singleton]
+      simp [params, finish, Expr.substValues, Expr.substList, Expr.substBinder, Expr.letIn,
+        Expr.subst, Expr.substEach, deleteExpr, value_fixed]
+    rw [step]
+    have size := interp_width (GF := GF) result
+    have ownSize := sized (GF := GF) (.initialized result)
+    have perm : (inputs args).Perm
+        [.hasty args[0].toExpr (boxOwnership result.width result.interp.own)] := by
+      change [TypeCtxEntry.hasty args[0].toExpr (boxOwnership result.interp.size result.interp.own)].Perm _
+      rw [size]
+    iapply type_delete E [] [] _ [] result.width result.interp.own ownSize _ _ (by rfl) perm
+    iunfold typedBody
+    iintro %tid _ _ _ _ _ _
+    iapply wp_value (show Language.IntoVal (.lit .poison) (.lit .poison : Value) from ⟨rfl⟩)
+    itrivial
+
 theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy required} (derivation : Body ret returnL scope T e localCont L returnTy required)
     (E : ExternalCtx) (available : required ⊆ E) (C : ContCtx GF) (env : Environment) (names : env.names.Perm scope)
     (matching : ContinuationsInterp returnL ret env localCont C returnTy) (pathsBound : ∀ a ∈ T, PathBound scope a.1) :
@@ -2185,6 +2252,55 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
       (close_for_binder env out names (body_closed tail)) closedP closedPs memFn available alive borrowsLive declared extract
     exact typed_under_binder E L ret localCont C env scope out rest (.whole signature.result.contents)
       next names matching (inputs_frame_bound take pathsBound) fresh rfl (ih E available C)
+  | @forkFunction ret returnL returnTy required L localCont n scope T rest fn childRet child next
+      scheme result bound distinct take worker tail workerIH tailIH =>
+    obtain ⟨f, resolved⟩ := close_var_value env fn (names.mem_iff.mpr bound)
+    let bindings : Environment := [(fn, f)]
+    have bindingNames : bindings.names.Perm [fn] := .refl _
+    have childClosed := close_for_binder bindings childRet bindingNames (body_closed worker)
+    have closedFork : (Expr.fork (forkChild childRet result.width child)).Closed [fn] :=
+      fork_child_closed (body_closed worker)
+    have closeFork : env.close (.fork (forkChild childRet result.width child)) =
+        .fork (forkChild childRet result.width (bindings.close child)) := by
+      rw [close_single_free env fn f _ closedFork resolved]
+      let exit := Expr.recursive (.named childRet) [.named "result"]
+        (.letIn .anon (deleteExpr (result.width : Int) (.var "result")) (.lit .poison))
+      have fixed : exit.Closed [] := by
+        simp [exit, Expr.Closed, Expr.isClosed, Expr.areClosed, Expr.letIn, Binder.names, Binder.name?,
+          deleteExpr, value_closed]
+      change (Expr.fork ((Expr.recursive .anon [.named childRet] child).app [exit])).subst fn f.toExpr =
+        Expr.fork ((Expr.recursive .anon [.named childRet] (bindings.close child)).app [exit])
+      rw [Expr.subst, Expr.subst, Expr.substEach, Expr.substEach,
+        subst_eq_self_of_closed _ fn f.toExpr fixed (by simp)]
+      simp only [Expr.subst, Binder.names, List.filterMap_cons, Binder.name?, List.filterMap_nil,
+        List.mem_singleton, ite_eq_right (Ne.symm distinct)]
+      rfl
+    let own := (Slot.function scheme).own (GF := GF)
+    let input : TypeCtx GF := [.hasty f.toExpr own]
+    have childTyped : ⊢ typedBody E [] [] input (forkChild childRet result.width (bindings.close child)) := by
+      apply fork_child_typed E input childRet result _ childClosed
+      intro k
+      let childEnv : Environment := bindings ++ [(childRet, k)]
+      have retValue : childEnv.close (.var childRet) = k.toExpr := by
+        simp [childEnv, bindings, Expr.subst, distinct, Environment.close]
+      have fnValue : childEnv.close (.var fn) = f.toExpr := by
+        change (bindings ++ [(childRet, k)] : Environment).close (.var fn) = _
+        rw [close_extend, show bindings.close (.var fn) = f.toExpr by simp [bindings, Environment.close, Expr.subst],
+          value_fixed]
+      have bodyTyped := workerIH E available [returnEntry [] k (.owned result)] childEnv
+        (extended_names bindings childRet k bindingNames) (.nil retValue)
+        (scoped_with_head (.var (by simp)) (by simp))
+      rw [hasty_interp_cons childEnv (.var fn) (.function scheme) [] rfl, fnValue, close_extend] at bodyTyped
+      exact bodyTyped
+    have extract := extract_interp (GF := GF) E L env take
+    rw [resolved] at extract
+    have split := tctx_extract_ctx_hasty E L f.toExpr own extract
+      (tctx_extract_ctx_nil E L (Context.interp env rest))
+    have fork := type_fork_instr E L [] f own _ (function_ownership_send scheme.interp) childTyped
+    rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]), closeFork]
+    iapply type_seq E L C _ (Context.interp env rest) input []
+      (.fork _) (env.close next) (scope_after env names (body_closed tail)) fork split
+    exact tailIH E available C env names matching (extract_rest_bound take pathsBound)
   | @forgetFunction ret returnL returnTy required L localCont n scope T rest p e scheme take tail ih =>
     have extract := extract_interp (GF := GF) E L env take
     iapply typed_body_tctx_incl E L C (tctx_incl_trans E L extract (tctx_drop_head E L _ _))

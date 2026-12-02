@@ -383,6 +383,12 @@ def caseContext (p : Expr) (owner : Slot) (types : List Layout) (payload : Layou
   | .split => caseParts p owner.allocation types payload ++ rest
   | .whole => (p, owner) :: rest
 
+/-- Install the child's local return continuation. It frees the returned box
+and terminates the child with poison. -/
+def forkChild (ret : String) (size : Nat) (body : Expr) : Expr :=
+  .letCont (.named ret) [.named "result"]
+    (.letIn .anon (deleteExpr (size : Int) (.var "result")) (.lit .poison)) body
+
 /-- A syntax-directed body derivation with a single unary return
 continuation expecting a boxed layout and a lexical list of local targets.
 Local targets have arbitrary arities and an explicit entry lifetime context.
@@ -634,6 +640,17 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
       (tail : Body ret returnL (out :: scope) ((.var out, .whole (scheme.instantiate selected).result.contents) :: rest)
         next localCont current returnTy external) :
       Body ret returnL scope T (Typing.letCall (.var fn) (args.toList.map Expr.var) (.named out) next)
+        localCont current returnTy external
+
+  /-- Transfer a single function value to a child with its own return
+  continuation and no inherited local lifetimes or linear frame. -/
+  | forkFunction {ret returnL returnTy external current localCont n scope T rest fn childRet child next}
+      (scheme : FunctionScheme n) (result : Layout)
+      (bound : fn ∈ scope) (distinct : childRet ≠ fn)
+      (take : Extract (.var fn) (.function scheme) T rest)
+      (worker : Body childRet [] [childRet, fn] [(.var fn, .function scheme)] child [] [] (.owned result) external)
+      (tail : Body ret returnL scope rest next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn .anon (.fork (forkChild childRet result.width child)) next)
         localCont current returnTy external
 
   /-- Frozen weakening for a persistent function value. -/

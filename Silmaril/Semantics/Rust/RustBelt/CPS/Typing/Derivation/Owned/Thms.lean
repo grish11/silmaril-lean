@@ -253,6 +253,9 @@ end
 def mainValue {ret : String} {e : Expr} (derivation : MainDerivation ret e) : Value :=
   .recursive .anon [.named ret] e (body_closed (derivation static))
 
+theorem main_value_to_expr {ret : String} {e : Expr} (derivation : MainDerivation ret e) :
+    (mainValue derivation).toExpr = .recursive .anon [.named ret] e := by rfl
+
 /-- A derivation with only the return binder and an empty input context
 inhabits the frozen main type. -/
 theorem main_typed {GF : BundledGFunctors} [TypeG GF] {ret : String} {e : Expr}
