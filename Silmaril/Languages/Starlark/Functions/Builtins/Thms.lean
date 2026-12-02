@@ -9,6 +9,7 @@ import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListSearch
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringAffix
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch.Count
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringJoin
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringPartition
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringRemoveAffix
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringReplace
@@ -200,6 +201,17 @@ theorem stringSplits_iff_stringSplitAt (state : State) (kind : StringSplit) (rec
     (sep count : Option Lists.Value) (out : Outcome Lists.Value) :
     StringSplits state kind receiver sep count out ↔ stringSplitAt kind receiver sep count state = out :=
   Proofs.Languages.Starlark.Functions.Builtins.stringSplits_iff_stringSplitAt state kind receiver sep count out
+
+/-- Join agrees on ordered yields, the first reached error and the complete store. -/
+theorem stringJoins_iff_stringJoinAt (state : State) (separator : String) (source : Lists.Value)
+    (out : Outcome Lists.Value) :
+    StringJoins state separator source out ↔ stringJoinAt separator source state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.stringJoins_iff_stringJoinAt state separator source out
+
+/-- Every exit retains the dispatch store, including all preexisting iterator guards. -/
+theorem stringJoinAt_finishState (separator : String) (source : Lists.Value) (state : State) :
+    Lists.Iteration.finishState (stringJoinAt separator source state) = state :=
+  Proofs.Languages.Starlark.Functions.Builtins.stringJoinAt_finishState separator source state
 
 /-- Line splitting agrees on exact UTF-8 fields, errors and the reached store. -/
 theorem stringSplitLines_iff_stringSplitLinesAt (state : State) (text : String)

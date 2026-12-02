@@ -45,6 +45,8 @@ import Silmaril.Languages.Starlark.Frontend.Module.StringAffixChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.StringAffixChecks
 import Silmaril.Languages.Starlark.Frontend.Module.StringSearchChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.StringSearchChecks
+import Silmaril.Languages.Starlark.Frontend.Module.StringJoinChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.StringJoinChecks
 import Silmaril.Languages.Starlark.Frontend.Module.StringPartitionChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.StringPartitionChecks
 import Silmaril.Languages.Starlark.Frontend.Module.StringRemoveAffixChecks
@@ -99,6 +101,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     stringAffixControls stringSearchControls stringCountControls stringPartitionControls partitionRawByteControl
     stringRemoveAffixControls removeAffixRawByteControl
     stringReplaceControls replaceSizeControl stringSplitControls splitSizeControl splitCapacityControl
+    stringJoinControls joinSizeControl joinReleaseControl joinOuterGuardControl
     stringStripControls splitLinesLabel splitLinesInputs splitLinesOverLimit splitLinesControls splitLinesSizeControl
     appendProducerLabel appendProducer appendFrozenConsumer appendIdentitySource appendKeySource
     DictMethodControl FrozenDictControl dictionaryMethodControls frozenDictControls
@@ -382,17 +385,22 @@ private def headerFixture (control : HeaderControl) : Json :=
   | some message => Json.mkObj (fields ++ [("module",
       Json.mkObj [("phase", toJson "validation"), ("want", toJson message)])])
 
-private def methodFixtureWith (extra : List (String × Json)) (control : MethodControl) : Json :=
+private def methodFixtureWith (extra : List (String × Json)) (control : MethodControl)
+    (probeRelease : Bool := false) : Json :=
   let (phase, want) := match control.expected with
     | .ok value => ("publication", toString value)
     | .error error => ("runtime", error.goMessage)
   let target := "[" ++ String.intercalate ", " (control.target.map toString) ++ "]"
-  let bindings := Json.mkObj [("target", toJson target), ("alias", toJson target)]
+  let events := toJson s!"[{control.effects}]"
+  let reached := if probeRelease then
+    ("store", Json.mkObj [("trace", events), ("contents", toJson target), ("released", toJson true)])
+  else
+    ("bindings", Json.mkObj [("target", toJson target), ("alias", toJson target)])
   Json.mkObj [("name", toJson control.name), ("source", toJson control.source), ("accepts", toJson true),
     ("module", Json.mkObj ([("phase", toJson phase), ("want", toJson want),
-      ("bindings", bindings), ("events", toJson s!"[{control.effects}]")] ++ extra))]
+      reached, ("events", events)] ++ extra))]
 
-private def methodFixture := methodFixtureWith []
+private def methodFixture (control : MethodControl) : Json := methodFixtureWith [] control
 
 private def splitLinesFixture (inputs : List (String × String)) (control : MethodControl) : Json :=
   methodFixtureWith [("stringLoads", Json.mkObj [(splitLinesLabel,
@@ -604,6 +612,9 @@ public def main (args : List String) : IO Unit := do
       Json.mkObj [("name", toJson splitCapacityControl.name), ("source", toJson splitCapacityControl.source),
         ("accepts", toJson true)]]
   let strips := stringStripControls.toArray.map methodFixture
+  let joins := stringJoinControls.toArray.map methodFixture ++
+    #[methodFixture { joinSizeControl with expected := .ok 65537 },
+      methodFixtureWith [] joinReleaseControl true, methodFixtureWith [] joinOuterGuardControl true]
   let lineSplits := splitLinesControls.toArray.map (splitLinesFixture splitLinesInputs) ++
     #[splitLinesFixture splitLinesOverLimit { splitLinesSizeControl with expected := .ok 65537 }]
   let dictionaries := dictionaryMethodControls.toArray.map dictMethodFixture ++
@@ -630,7 +641,7 @@ public def main (args : List String) : IO Unit := do
   let updates := dictUpdateControls.toArray.map dictUpdateFixture ++ frozenDictUpdateControls.toArray.map frozenDictFixture
   IO.FS.writeFile output
     (Json.arr (entries ++ modules ++ loaders ++ moduleSyntax ++ methods ++ listSearches ++ stringMethods ++ partitions ++
-      affixRemovals ++ replacements ++ splits ++ strips ++ lineSplits ++ dictionaries ++ snapshots ++ mutations ++
+      affixRemovals ++ replacements ++ splits ++ strips ++ lineSplits ++ joins ++ dictionaries ++ snapshots ++ mutations ++
       popItems ++ updates ++
       (headerControls ++ collectorHeaderControls ++ defaultCallHeaderControls ++ kwargsHeaderControls).toArray.map headerFixture ++
       #[branchSpans, listSpans, tupleSpans, headerSpans, requiredOnlySpans, collectorSpans, defaultSpans,

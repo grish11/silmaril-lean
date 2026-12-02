@@ -232,6 +232,21 @@ private theorem stringSplitAtAction (kind : StringSplit) (receiver : String) (se
     FrameAction (Builtins.stringSplitAt kind receiver sep count) :=
   actionBind (actionExcept _) actionAllocate
 
+private theorem stringJoinAtAction (separator : String) (source : Value) :
+    FrameAction (Builtins.stringJoinAt separator source) := by
+  constructor
+  · intro state bindings
+    simp only [Builtins.stringJoinAt, (acquireAction source).1 state bindings]
+    cases acquireIterator source state with
+    | error => rfl
+    | ok acquired reached =>
+      obtain ⟨guard, cursor⟩ := acquired
+      cases guard <;> cases query : Builtins.stringJoinQuery separator cursor <;>
+        simp only [mapFrame, query] <;> rfl
+  · intro state
+    rw [Builtins.stringJoinAt_finishState]
+    exact ⟨rfl, rfl⟩
+
 private theorem builtinAction (id : Builtin) (actual : Actual) :
     FrameAction (Builtins.invoke id actual) := by
   have truthAction (value : Value) : FrameAction (Iteration.truth value) := by
@@ -327,6 +342,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | stringRemoveAffix => exact actionExcept _
         | stringSplit => exact stringSplitAtAction _ _ (some value) none
         | stringSplitLines => exact actionBind (actionExcept _) actionAllocate
+        | stringJoin => exact stringJoinAtAction _ _
         | stringStrip => exact actionExcept _
         | stringPartition =>
           exact actionBind (actionExcept _) fun fields =>

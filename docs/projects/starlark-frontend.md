@@ -642,6 +642,15 @@ import strings with line breaks through the catalog. The current literal
 grammar remains limited to unescaped text.
 [Line rules, allocation, and reference differences](starlark-builtins.md#bound-string-splitlines)
 
+### Bound string join
+
+Direct and saved `.join` admit one positional checked iterable. Calls
+evaluate arguments before reading list or tuple fields, dictionary keys,
+or range values. The ordered scan stops at the first non-string and
+restores the incoming iterator stack. A successful join returns an
+immutable UTF-8 string within the checked byte ceiling.
+[Iterator order, result size, and reference differences](starlark-builtins.md#bound-string-join)
+
 ### Bound dictionary get and clear
 
 Ordinary postfix expressions admit `.get` and `.clear` on dictionary
