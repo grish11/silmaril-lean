@@ -16,6 +16,15 @@ theorem prepared_initial :
 theorem tables : CallTables (program true) (program false) noWrites Eq Eq :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.EmptyMain.tables
 
+/-- Substituting the unused main argument leaves the allocation driver unchanged. -/
+theorem body_subst (target : Bool) (arg : Source.Result) : (body target).subst "main_arg" arg = body target :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.EmptyMain.body_subst target arg
+
+/-- The allocation and reference prefix is independent of the installed table. -/
+theorem prepare (table : OpenCall.Program) (target : Bool) :
+    Source.Steps (Entry.Allocation.Head table) 7 (body target) Sparse.empty (caller target) prepared :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.EmptyMain.prepare table target
+
 /-- The physical singleton pool dispatches main, allocates and initializes the
 referent, and binds the incoming pointer through the reference rule. -/
 theorem bootstrap_pool (target : Bool) :
@@ -31,6 +40,23 @@ theorem main_closed (target : Bool) : freeNames (main target).body = [] :=
 theorem main_match :
     AtAll (program true) (program false) MainWorld Eq startExpr Sparse.empty startExpr Sparse.empty :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.EmptyMain.main_match
+
+/-- The open matcher gives progress after every actual singleton schedule. -/
+theorem singleton_safe {target source : OpenCall.Program} {world : World} {observe : OpenCall.ResultRel}
+    {a b : Source.Expr} {t s : Sparse.State} (sim : AtAll target source world observe a t b s) :
+    Concurrent.PoolSafe (Entry.Scheduled.Step target) (PhaseScheduler.runtimePool (asThread a, t)) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.EmptyMain.singleton_safe sim
+
+/-- Project and replay singleton traces, keeping the final world and observation. -/
+theorem singleton_return {target source : OpenCall.Program} {world : World} {observe : OpenCall.ResultRel}
+    {a b : Source.Expr} {t s : Sparse.State} (sim : AtAll target source world observe a t b s)
+    {schedule : List Nat} {last : Pool} {value : Source.Result}
+    (run : Concurrent.PoolSteps (Entry.Scheduled.Step target) (PhaseScheduler.runtimePool (asThread a, t)) schedule last)
+    (result : last.threads[0]? = some (.inr value)) :
+    ∃ schedule' last' value',
+      Concurrent.PoolSteps (Entry.Scheduled.Step source) (PhaseScheduler.runtimePool (asThread b, s)) schedule' last' ∧
+      last'.threads[0]? = some (.inr value') ∧ world last.state last'.state ∧ observe value value' :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.EmptyMain.singleton_return sim run result
 
 /-- Every reachable running target slot has a physical next step. -/
 theorem target_safe : Concurrent.PoolSafe (Entry.Scheduled.Step (program true)) start :=

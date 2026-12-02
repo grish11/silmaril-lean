@@ -61,14 +61,14 @@ private theorem lift {table : OpenCall.Program} {n : Nat} {e out : Source.Expr} 
     simpa only [asThread, Entry.Scheduled.running_primitive first] using
       (Concurrent.LocalSteps.cons localStep (ih tail))
 
-private theorem replay {table : OpenCall.Program} {n : Nat} {e out : Source.Expr} {s t : Sparse.State}
+theorem replay {table : OpenCall.Program} {n : Nat} {e out : Source.Expr} {s t : Sparse.State}
     (run : Source.Steps (Entry.Scheduled.Head table) n e s out t) :
     Concurrent.PoolSteps (Entry.Scheduled.Step table) (runtimePool (asThread e, s))
       (List.replicate n 0) (runtimePool (asThread out, t)) := by
   simpa [runtimePool, Concurrent.Pool.replace] using
     (Concurrent.LocalSteps.toPool (pool := runtimePool (asThread e, s)) (i := 0) rfl (lift run))
 
-private theorem scheduled_trace {table : OpenCall.Program} {n : Nat} {e out : Source.Expr} {s t : Sparse.State}
+theorem scheduled_trace {table : OpenCall.Program} {n : Nat} {e out : Source.Expr} {s t : Sparse.State}
     (run : Source.Steps (Entry.Allocation.Head table) n e s out t) :
     Source.Steps (Entry.Scheduled.Head table) n e s out t := by
   induction n generalizing e s with
@@ -100,17 +100,37 @@ private theorem progress_after {target source : OpenCall.Program} {world : World
     obtain ⟨_, _, _, _, _, _, later⟩ := match_advance sim (Entry.Scheduled.running_primitive step) step
     exact ih later tail
 
-theorem target_safe : Concurrent.PoolSafe (Entry.Scheduled.Step (program true)) start := by
+theorem singleton_safe {target source : OpenCall.Program} {world : World} {observe : ResultRel}
+    {a b : Source.Expr} {t s : Sparse.State} (sim : AtAll target source world observe a t b s) :
+    Concurrent.PoolSafe (Entry.Scheduled.Step target) (runtimePool (asThread a, t)) := by
   intro schedule last run i e atSlot
-  obtain ⟨out, trace, threads⟩ := project (e := startExpr) run rfl
+  obtain ⟨out, trace, threads⟩ := project (e := a) run rfl
   rw [threads] at atSlot
   have index : i = 0 := by
     cases i <;> simp_all
   subst i
   have eq : asThread out = .inl e := by simpa using atSlot
   obtain ⟨rfl, live⟩ := running eq
-  obtain ⟨_, atBudget⟩ := main_match
+  obtain ⟨_, atBudget⟩ := sim
   exact progress_after (atBudget (schedule.length + 1)) trace live
+
+theorem singleton_return {target source : OpenCall.Program} {world : World} {observe : ResultRel}
+    {a b : Source.Expr} {t s : Sparse.State} (sim : AtAll target source world observe a t b s)
+    {schedule : List Nat} {last : Pool} {value : Source.Result}
+    (run : Concurrent.PoolSteps (Entry.Scheduled.Step target) (runtimePool (asThread a, t)) schedule last)
+    (result : last.threads[0]? = some (.inr value)) :
+    ∃ schedule' last' value',
+      Concurrent.PoolSteps (Entry.Scheduled.Step source) (runtimePool (asThread b, s)) schedule' last' ∧
+      last'.threads[0]? = some (.inr value') ∧ world last.state last'.state ∧ observe value value' := by
+  obtain ⟨out, trace, threads⟩ := project (e := a) run rfl
+  rw [threads] at result
+  have eq : asThread out = .inr value := by simpa using result
+  obtain ⟨w, count, state, sourceRun, owned, seen⟩ := finite_returns sim trace (returned eq)
+  refine ⟨List.replicate count 0, runtimePool (asThread w.toExpr, state), w, replay sourceRun, ?_, owned, seen⟩
+  cases w <;> rfl
+
+theorem target_safe : Concurrent.PoolSafe (Entry.Scheduled.Step (program true)) start :=
+  singleton_safe main_match
 
 theorem match_return {schedule : List Nat} {last : Pool} {value : Source.Result}
     (run : Concurrent.PoolSteps (Entry.Scheduled.Step (program true)) start schedule last)
@@ -118,13 +138,8 @@ theorem match_return {schedule : List Nat} {last : Pool} {value : Source.Result}
     ∃ schedule' last',
       Concurrent.PoolSteps (Entry.Scheduled.Step (program false)) start schedule' last' ∧
       last'.threads[0]? = some (.inr value) := by
-  obtain ⟨out, trace, threads⟩ := project (e := startExpr) run rfl
-  rw [threads] at result
-  have eq : asThread out = .inr value := by simpa using result
-  obtain ⟨w, count, state, sourceRun, _, rfl⟩ :=
-    finite_returns main_match trace (returned eq)
-  refine ⟨List.replicate count 0, runtimePool (asThread value.toExpr, state), replay sourceRun, ?_⟩
-  cases value <;> rfl
+  obtain ⟨schedule', last', _, trace, observed, _, rfl⟩ := singleton_return main_match run result
+  exact ⟨schedule', last', trace, observed⟩
 
 /-- Extending an installed table without changing any existing lookup
 preserves every already justified scheduled reduction. -/

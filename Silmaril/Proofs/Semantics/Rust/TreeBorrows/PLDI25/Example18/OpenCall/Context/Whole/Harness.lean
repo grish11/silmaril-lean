@@ -5,6 +5,7 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Thm
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Complete.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.AfterG.Thms
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.Prefix
 
 public section
@@ -72,6 +73,19 @@ private theorem scheduled_allocation {program : Program} {n : Nat} {e b : Source
   | succ n ih =>
     obtain ⟨out, next, step, tail⟩ := run
     exact ⟨out, next, allocation_step step, ih tail⟩
+
+/-- The checked post-g suffix reaches the target unit result in four selections. -/
+theorem cleanup_terminates {m : PhaseScheduler.Model} {t s : Sparse.State}
+    (active : PhaseScheduler.Active m t s) (zero : m.scalarRel (.integer 0) (.integer 0)) :
+    ∃ done, Source.Steps (Entry.Scheduled.Head m.targetProgram) 4 m.restGT t (.val []) done := by
+  have kept := Callee.keep_pure m.activeView m.owners m.loc t s
+  obtain ⟨⟨next, state, step⟩, matchesStep⟩ :=
+    post_g_suffix_of_resume active.world.framed kept active.owned active.cleanup active.zero active.size zero
+  obtain ⟨_, _, _, suffix⟩ := matchesStep step
+  obtain ⟨done, tail⟩ := suffix_finishes suffix
+  have localRun := Concurrent.LocalSteps.cons step tail
+  exact ⟨done, expression_trace
+    (fun edge => scheduled_continuation (Activation.after_g_to_step (.inl edge))) localRun rfl rfl⟩
 
 theorem closed_terminates {target source : Program} {allowed : Sparse.Place → Prop}
     {scalar : ScalarRel} {args : ResultRel} {view : HeapletView} {owners : CallMap}

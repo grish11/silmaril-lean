@@ -87,6 +87,24 @@ theorem closed_terminates {target source : Program} {allowed : Sparse.Place → 
       (Entry.Allocation.entryExpr (.pointer loc old) argFT argGT true) t (.val []) finalT :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.closed_terminates tables outside zero init argsF argsG
 
+/-- Run the concrete entry and close the calls using the local contracts at
+the model chosen by allocation. The premises certify only the two callees. -/
+theorem literal_entry_with {target source : Program} {allowed : Sparse.Place → Prop}
+    {scalar : ScalarRel} {args : ResultRel} {view : HeapletView} {owners : CallMap}
+    {loc : Location} {old : Sparse.NumericTag} {env : Environment} {t s : Sparse.State}
+    (outside : ∀ p, allowed p → p.location.1 ≠ loc.1)
+    (zero : scalar (.integer 0) (.integer 0)) (empty : args (.val []) (.val []))
+    (init : Initial allowed scalar args view owners loc old env t s)
+    {argFT argFS argGT argGS : Source.Result}
+    (argsF : args argFT argFS) (argsG : args argGT argGS)
+    (contracts : ∀ block, Entry.Allocation.FreshBlock s.heap block →
+      LocalCalls (Entry.Scheduled.model target source allowed scalar args view owners
+        s loc old block argFT argFS argGT argGS)) :
+    AtAll target source (CallerWorld target source scalar) args
+      (Entry.Allocation.entryExpr (.pointer loc old) argFT argGT true) t
+      (Entry.Allocation.entryExpr (.pointer loc old) argFS argGS false) s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.literal_entry_with outside zero empty init argsF argsG contracts
+
 /-- Match literal entry with contracts for f and g in the original tables. -/
 theorem literal_entry_at {target source : Program} {allowed : Sparse.Place → Prop}
     {scalar : ScalarRel} {args : ResultRel} {view : HeapletView} {owners : CallMap}

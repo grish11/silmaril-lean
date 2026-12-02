@@ -70,6 +70,33 @@ theorem caller_tail {m : Model}
       (Entry.beforeF m.cell m.call m.argFS m.argGS false) s :=
   caller_tail_at (fContract "f") (fun t s => gContract t s "g") atF atG argsF argsG outside zero empty beforeF
 
+theorem literal_entry_with {target source : Program} {allowed : Sparse.Place → Prop}
+    {scalar : ScalarRel} {args : ResultRel} {view : HeapletView} {owners : CallMap}
+    {loc : Location} {old : Sparse.NumericTag} {env : Environment} {t s : Sparse.State}
+    (outside : ∀ p, allowed p → p.location.1 ≠ loc.1)
+    (zero : scalar (.integer 0) (.integer 0)) (empty : args (.val []) (.val []))
+    (init : Initial allowed scalar args view owners loc old env t s)
+    {argFT argFS argGT argGS : Source.Result}
+    (argsF : args argFT argFS) (argsG : args argGT argGS)
+    (contracts : ∀ block, Entry.Allocation.FreshBlock s.heap block →
+      LocalCalls (Entry.Scheduled.model target source allowed scalar args view owners
+        s loc old block argFT argFS argGT argGS)) :
+    AtAll target source (CallerWorld target source scalar) args
+      (Entry.Allocation.entryExpr (.pointer loc old) argFT argGT true) t
+      (Entry.Allocation.entryExpr (.pointer loc old) argFS argGS false) s := by
+  obtain ⟨block, atFT, atFS, runT, runS, framed, _, _, _, _, site, fresh, keepT, keepS⟩ :=
+    Entry.Allocation.init_allocate_retag (programT := target) (programS := source)
+      init.related init.wfT init.wfS init.rootT init.rootS init.byte init.bounds argFT argFS argGT argGS
+  let m := Entry.Scheduled.model target source allowed scalar args view owners s loc old block argFT argFS argGT argGS
+  have before : Reserved m atFT atFS := ⟨⟨framed, fun p h =>
+    Entry.public_store_after_entry init.wfT init.wfS fresh keepT keepS (outside p h) (init.writes p h)⟩, site⟩
+  have calls : LocalCalls m := contracts block fresh
+  obtain ⟨fnF, atF⟩ := calls.f
+  obtain ⟨fnG, atG⟩ := calls.g
+  have tail := caller_tail_at calls.reserved calls.active atF atG argsF argsG outside zero empty before
+  exact prepend_prefix allocation_step allocation_step Entry.Scheduled.primitive_unique
+    (fun entryT entryS => caller_world (.entry entryT entryS before)) tail runT runS
+
 theorem literal_entry_at {target source : Program} {allowed : Sparse.Place → Prop}
     {scalar : ScalarRel} {args : ResultRel} {view : HeapletView} {owners : CallMap}
     {loc : Location} {old : Sparse.NumericTag} {env : Environment} {t s : Sparse.State}
@@ -82,28 +109,21 @@ theorem literal_entry_at {target source : Program} {allowed : Sparse.Place → P
     AtAll target source (CallerWorld target source scalar) args
       (Entry.Allocation.entryExpr (.pointer loc old) argFT argGT true) t
       (Entry.Allocation.entryExpr (.pointer loc old) argFS argGS false) s := by
-  obtain ⟨block, atFT, atFS, runT, runS, framed, _, _, _, _, site, fresh, keepT, keepS⟩ :=
-    Entry.Allocation.init_allocate_retag (programT := target) (programS := source)
-      init.related init.wfT init.wfS init.rootT init.rootS init.byte init.bounds argFT argFS argGT argGS
+  apply literal_entry_with outside zero empty init argsF argsG
+  intro block _
   let m := Entry.Scheduled.model target source allowed scalar args view owners s loc old block argFT argFS argGT argGS
-  have before : Reserved m atFT atFS := ⟨⟨framed, fun p h =>
-    Entry.public_store_after_entry init.wfT init.wfS fresh keepT keepS (outside p h) (init.writes p h)⟩, site⟩
   have fContract : LookupRelAt m.targetProgram m.sourceProgram "f" args args (fun _ _ => Reserved m) := by
     intro fnS actual
     obtain ⟨fnT, lookupT, bodies⟩ := tables.related "f" (.inl rfl) fnS actual
     refine ⟨fnT, lookupT, fun v w values => ?_⟩
     exact framed_body (m := m) (phase := .reserved false) Reserved.framed
       (fun held framed kept => ⟨framed, PhaseScheduler.preserve_site held.site kept⟩) (bodies v w values)
-  obtain ⟨fnF, atF⟩ := tables.f
-  obtain ⟨fnG, atG⟩ := tables.g
   have gContract (entryT entryS : Sparse.State) :
       LookupRelAt m.targetProgram m.sourceProgram "g" args args (fun _ _ => CallOwnership m m.allowed entryT entryS) := by
     intro fnS actual
     obtain ⟨fnT, lookupT, bodies⟩ := tables.related "g" (.inr rfl) fnS actual
     exact ⟨fnT, lookupT, fun v w related => certified_body (bodies v w related)⟩
-  have tail := caller_tail_at fContract gContract atF atG argsF argsG outside zero empty before
-  exact prepend_prefix allocation_step allocation_step Entry.Scheduled.primitive_unique
-    (fun entryT entryS => caller_world (.entry entryT entryS before)) tail runT runS
+  exact ⟨tables.f, tables.g, fContract, gContract⟩
 
 theorem literal_entry {target source : Program} {allowed : Sparse.Place → Prop}
     {scalar : ScalarRel} {args : ResultRel} {view : HeapletView} {owners : CallMap}

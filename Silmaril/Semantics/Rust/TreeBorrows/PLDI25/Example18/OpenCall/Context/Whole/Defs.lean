@@ -34,6 +34,17 @@ scope token, at the instantiated entry. -/
 @[expose] def CallerWorld (target source : Program) (scalar : ScalarRel) : World :=
   fun t s => ∃ m : Model, m.targetProgram = target ∧ m.sourceProgram = source ∧ m.scalarRel = scalar ∧ Phase m t s
 
+/-- The local semantic contracts of the two actual callers. At f the
+callee returns the Reserved activation site. At g it returns the Active
+protector and the caller heaplets retained from the call snapshot. -/
+structure LocalCalls (m : Model) : Prop where
+  f : ∃ fn, m.sourceProgram "f" = some fn
+  g : ∃ fn, m.sourceProgram "g" = some fn
+  reserved : LookupRelAt m.targetProgram m.sourceProgram "f" m.resultRel m.resultRel
+    (fun _ _ => Reserved m)
+  active : ∀ entryT entryS, LookupRelAt m.targetProgram m.sourceProgram "g" m.resultRel m.resultRel
+    (fun _ _ => CallOwnership m m.allowed entryT entryS)
+
 /-- Checked source-indexed table contract and the two actual source entries. -/
 structure Tables (target source : Program) (allowed : Sparse.Place → Prop) (scalar : ScalarRel)
     (args : ResultRel) : Prop where
