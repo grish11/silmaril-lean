@@ -1110,6 +1110,22 @@ def observeComputedDictionary (space : Namespace) (context : CallContext) (name 
     | .error error => (⟨.error error, calls, none⟩, reached)
   finishGlobalWrites space result
 
+def observeUnpack (space : Namespace) (context : CallContext) (plan : SequenceUnpack Argument) :
+    Effect × Heap :=
+  let (observed, calls, reached) := observeArgumentIn space context plan.source
+  let values : Except ModuleFailure (List Core.Closure.ListMember) := do
+    let source ← observed
+    let some native := ordinaryValue? source | throw .unsupported
+    (Core.Closure.Executor.prepareSequenceUnpack reached plan.names.length native).mapError (.ofCall ∘
+      fun error => match error with
+      | .defined failure => callbackError (applyGlobalWrites space reached) failure
+      | _ => .unsupported)
+  match values with
+  | .error error => (⟨.error error, calls, none⟩, reached)
+  | .ok members =>
+    let heap := (plan.names.zip members).foldl (fun heap (name, member) => heap.writeGlobal name member.value) reached
+    (⟨.ok none, calls, none⟩, heap)
+
 /-- Use the existing reached argument observations and retain their receipts
 before applying the same native mutation as ordinary execution. -/
 def observeItemMutation (space : Namespace) (context : CallContext) (operation : ItemMutation Argument) :
@@ -1602,6 +1618,9 @@ def tryCallStep {scope : Scope} (space : Namespace) (context : CallContext)
   | .evaluateList action =>
     let (item, reached) := observeModuleEvaluation current before.heap action
     settleTryCall before current false item reached
+  | .sequenceUnpack plan =>
+    let (item, reached) := observeUnpack current context plan
+    settleTryCall before current false item reached
   | .itemMutation operation =>
     let (item, reached) := observeItemMutation current context operation
     settleTryCall before current false item reached
@@ -1664,6 +1683,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
     let (object, heap) := context.heap.materializeDictionary display
     (⟨.ok (some (name, .dictionary object)), [], none⟩, heap)
   | .bindComputedDictionary name items => observeComputedDictionary space context name items
+  | .sequenceUnpack plan => finishGlobalWrites space (observeUnpack space context plan)
   | .itemMutation operation => finishGlobalWrites space (observeItemMutation space context operation)
   | .evaluateList action => observeModuleEvaluation space context.heap action
   | .sequenceRead destination read => observeSequenceRead space context.heap destination read

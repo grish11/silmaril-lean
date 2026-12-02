@@ -49,6 +49,7 @@ inductive Operand (layout : Layout) where
   | intDivMod (op : IntDivModOp) (numerator divisor : Int)
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | sequenceIndex (receiver index : Operand layout)
+  | checkUnpack (source : NameRead layout) (expected : Nat)
   | dictionaryMembership (negated : Bool) (key receiver : Operand layout)
   | stockNot (operand : Operand layout)
   | readStockClass (receiver : NameRead layout)
@@ -844,11 +845,34 @@ def checkedSequenceIndex (kind : String) (index : Value) : Except Failure Int :=
     throw (sequenceIndexError "cannot fit 'int' into an index-sized integer")
   return position
 
+def sequenceMembers? (heap : Heap) : Value → Option (String × List ListMember)
+  | .flatList object => (heap.listMembers? object).map ("list", ·)
+  | value => (heap.flatTupleContents? value).map fun items => ("tuple", items.map ListMember.atom)
+
+/-- Exact list or tuple unpacking checks arity before any name is stored.
+Fail with the stock diagnostic for supported non-iterable primitives. -/
+def prepareSequenceUnpack (heap : Heap) (expected : Nat) (source : Value) :
+    Except Failure (List ListMember) := do
+  let some (_, members) := sequenceMembers? heap source
+    | match nonIterableSetOperandName? source with
+      | some name => throw (.defined (Class.typeError s!"cannot unpack non-iterable {name} object"))
+      | none => throw .unsupportedPreparedCall
+  let arityError (message : String) := Failure.defined (.raisedInstance
+    (.message .valueError (Core.Text.ofString message)))
+  if members.length < expected then
+    throw (arityError s!"not enough values to unpack (expected {expected}, got {members.length})")
+  if expected < members.length then
+    throw (arityError s!"too many values to unpack (expected {expected})")
+  return members
+
+def checkUnpackIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (source : NameRead layout) (expected : Nat) : Except Failure Value := do
+  let value ← source.evalIn globals heap frame
+  let _ ← prepareSequenceUnpack heap expected value
+  return value
+
 def readSequenceIndex (heap : Heap) (receiver index : Value) : Except Failure Value := do
-  let input : Option (String × List ListMember) := match receiver with
-    | .flatList object => (heap.listMembers? object).map ("list", ·)
-    | _ => (heap.flatTupleContents? receiver).map fun items => ("tuple", items.map ListMember.atom)
-  let some (kind, values) := input | throw .unsupportedPreparedCall
+  let some (kind, values) := sequenceMembers? heap receiver | throw .unsupportedPreparedCall
   let position ← checkedSequenceIndex kind index
   let some value := Core.Module.sequenceItem? values position
     | throw (sequenceIndexError s!"{kind} index out of range")
@@ -966,6 +990,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     let target ← receiver.evalWith ops globals frame
     let key ← index.evalWith ops globals frame
     readHeap ops (fun heap => readItemIndex heap target key)
+  | .checkUnpack source expected => readHeap ops (fun heap => checkUnpackIn globals heap frame source expected)
   | .dictionaryMembership negated key receiver => do
     let needle ← key.evalWith ops globals frame
     let object ← receiver.evalWith ops globals frame
@@ -1334,6 +1359,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
         (withHeap heap ((op.eval numerator divisor).map Value.int |>.mapError .defined))
   | dictionaryGet (heap : Heap) (test : Core.Module.Dictionary.Get) :
       EvaluatesIn globals frame heap (.dictionaryGet test) (withHeap heap (evalDictionaryGet heap (heap.lookupGlobal globals) test))
+  | checkUnpack (heap : Heap) (source : NameRead layout) (expected : Nat) :
+      EvaluatesIn globals frame heap (.checkUnpack source expected)
+        (withHeap heap (checkUnpackIn globals heap frame source expected))
   | dictionaryMembership (heap : Heap) (negated : Bool) (key receiver : Operand layout) :
       EvaluatesIn globals frame heap (.dictionaryMembership negated key receiver)
         ((do

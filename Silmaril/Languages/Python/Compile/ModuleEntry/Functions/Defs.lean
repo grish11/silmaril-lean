@@ -918,6 +918,23 @@ def lowerCallArguments (scope : Scope) (receivers : ModuleReceivers) : (source :
     return ⟨argument.val :: tail.val, .cons argument.property tail.property⟩
   | _ => .error .argumentProfile
 
+structure SequenceUnpack (argument : Type) where
+  names : List String
+  source : argument
+
+inductive SequenceUnpackTranslation (scope : Scope) :
+    Source.Stmt → SequenceUnpack (CallArgument scope) → Prop where
+  | checked {statement source names argument}
+      (site : Unpack.Site scope statement source names)
+      (prepared : ArgumentTranslation scope source argument) :
+      SequenceUnpackTranslation scope statement ⟨names, argument⟩
+
+def lowerSequenceUnpack (scope : Scope) (receivers : ModuleReceivers) (statement : Source.Stmt) :
+    Option {code // SequenceUnpackTranslation scope statement code} := do
+  let ⟨(source, names), site⟩ ← Unpack.site? scope statement
+  let argument ← (lowerCallArgument scope receivers source).toOption
+  return ⟨⟨names, argument.val⟩, .checked site argument.property⟩
+
 namespace CallAssertion
 
 inductive Test (argument operand : Type) where
@@ -1437,6 +1454,7 @@ inductive CallStep (scope : Scope) where
   | sequenceRead (destination : Destination scope) (read : SequenceRead scope)
   | flatList (action : FlatListAction scope)
   | itemMutation (operation : ItemMutation (CallArgument scope))
+  | sequenceUnpack (plan : SequenceUnpack (CallArgument scope))
   | reraise
   | assertCall (plan : CallAssertion.Plan (CallArgument scope) (CallValue scope))
   | flat (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
@@ -1467,6 +1485,10 @@ inductive CallSuite (scope : Scope) (inactive : Bool) : List Source.Stmt → Lis
       (checked : ItemMutationTranslation scope source operation)
       (remaining : CallSuite scope inactive rest tail) :
       CallSuite scope inactive (source :: rest) (.itemMutation operation :: tail)
+  | sequenceUnpack {source rest plan tail}
+      (checked : SequenceUnpackTranslation scope source plan)
+      (remaining : CallSuite scope inactive rest tail) :
+      CallSuite scope inactive (source :: rest) (.sequenceUnpack plan :: tail)
   | reraise {source rest tail} (form : source = .raise_ none none)
       (remaining : CallSuite scope inactive rest tail) :
       CallSuite scope inactive (source :: rest) (.reraise :: tail)
@@ -1507,6 +1529,8 @@ def callSuite? (scope : Scope) (receivers : ModuleReceivers) (inactive : Bool) :
     else if let some result := lowerItemMutation scope receivers statement then
       let checked ← result.toOption
       return ⟨.itemMutation checked.val :: tail.val, .itemMutation checked.property tail.property⟩
+    else if let some checked := lowerSequenceUnpack scope receivers statement then
+      return ⟨.sequenceUnpack checked.val :: tail.val, .sequenceUnpack checked.property tail.property⟩
     else if let some checked := CallAssertion.check scope receivers statement then
       return ⟨.assertCall checked.val :: tail.val, .assertCall checked.property tail.property⟩
     else if let some checked := ComparisonConjunction.check scope receivers statement then
@@ -1624,6 +1648,7 @@ inductive Action (scope : Scope) where
   | readDictionary (name : Name) (reference : GlobalReference scope name) (test : Core.Module.Dictionary.Get)
   | clearDictionary (destination : Option Name) (call : Core.Module.Dictionary.Clear)
   | itemMutation (operation : ItemMutation (CallArgument scope))
+  | sequenceUnpack (plan : SequenceUnpack (CallArgument scope))
   | sequenceRead (destination : Destination scope) (read : SequenceRead scope)
   | flatList (action : FlatListAction scope)
   | bindTuple (name : Name) (reference : GlobalReference scope name) (items : List Core.Closure.GlobalTupleItem)
@@ -1724,6 +1749,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : ItemMutationTranslation tree.scope statement operation)
       (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.itemMutation operation :: tail)
+  | sequenceUnpack {index statement rest plan tail}
+      (checked : SequenceUnpackTranslation tree.scope statement plan)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.sequenceUnpack plan :: tail)
   | bindTuple {index statement rest name elements reference items tail}
       (binding : Binding statement name (.tuple elements)) (checked : FlatTupleItems tree.scope elements items)
       (remaining : Translation tree index rest tail) :
@@ -1924,6 +1953,9 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
     else if let some checked := Unpack.check tree.scope statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨checked.val.map .scalar ++ tail.val, .unpack checked.property tail.property⟩
+    else if let some checked := lowerSequenceUnpack tree.scope receivers statement then
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.sequenceUnpack checked.val :: tail.val, .sequenceUnpack checked.property tail.property⟩
     else if let some ⟨(name, .text points), binding⟩ := binding? statement then
       let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
       match checked : Core.Text.ofPoints? points with
