@@ -42,6 +42,8 @@ private theorem source_code {names : Helpers} {reads writes : Sparse.Place → P
     exact ⟨rfl, .inr (.inr (.inr ⟨_, member, rfl, _, rfl⟩))⟩
   | bind _ ih => exact ⟨ih, trivial⟩
   | sequence _ _ ih next => exact ⟨ih, next⟩
+  | store _ _ _ ih => exact ⟨⟨trivial, trivial⟩, ih⟩
+  | stored _ ih => exact ⟨trivial, ih⟩
   | loadCase _ _ _ _ zero one | loadedCase _ _ _ _ zero one => exact ⟨trivial, zero, one⟩
 
 theorem phase_replay_no_fork {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop}

@@ -67,6 +67,9 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Th
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Thms
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Steps
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Caller
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Pool
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Init
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Client
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Pool
@@ -6993,13 +6996,15 @@ private theorem shared_literal_related :
       Tree.MultiLoop.Relational.Footprints m sharedLayout sharedOrdinary ∧
       Tree.MultiLoop.Relational.Related m sharedLayout
         (Tree.CallerFrames m (Tree.EntryPosition m (Graph.Phase m [] (· = p) branchNames)) (CPS.Away []))
-        sharedOrdinary cpsForkPlans (sharedStart true) (sharedStart false) := by
+        sharedOrdinary cpsForkPlans (sharedStart true) (sharedStart false) ∧
+      CPS.ScopePrograms m [] (· = p) ∧
+      (∀ q, m.allowed q → PhaseScheduler.Peer.Separate m q) := by
   let f : OpenCall.Function := ⟨"arg", .val [.poison]⟩
   have applies : f.apply (.val []) = CPS.body [] := by
     simp only [f, OpenCall.Function.apply, Expr.subst.eq_17, CPS.body]
   have fCode : CPS.EntryBodies sharedProgram sharedProgram (.val []) (.val []) [] :=
     ⟨f, f, rfl, rfl, applies, applies⟩
-  obtain ⟨block, policy, _, _, related, _⟩ :=
+  obtain ⟨block, policy, scopes, separate, related, _⟩ :=
     Tree.MultiLoop.Relational.literal_related_using (fun m => Graph.Pending m (· = p) branchNames)
       (loops := sharedLayout) (reads := (· = p)) (allowed := (· = p)) aliased_related aliased_wf aliased_wf incoming incoming
       (fun _ found => ⟨_, found, rfl⟩) (fun _ _ _ _ impossible => nomatch impossible)
@@ -7031,7 +7036,7 @@ private theorem shared_literal_related :
         intro i j left right atL atR _ a b memA memB
         rcases shared_ordinary_empty atL with rfl
         exact (List.not_mem_nil memA).elim)
-  exact ⟨block, policy, related⟩
+  exact ⟨block, policy, related, scopes, separate⟩
 
 private theorem shared_loop_tables (block : Block) : Tree.MultiLoop.Tables (sharedModel block) sharedLayout := by
   have lookup {j loop} (found : sharedLayout.at j = some loop) := (shared_loop_lookup found).2
@@ -7067,7 +7072,7 @@ private theorem shared_literal_peer_first :
       Tree.MultiLoop.Relational.Related m sharedLayout
         (Tree.CallerFrames m (Tree.EntryPosition m (Graph.Phase m [] (· = p) branchNames)) (CPS.Away []))
         sharedOrdinary cpsForkPlans lastT lastS := by
-  obtain ⟨block, policy, related⟩ := shared_literal_related
+  obtain ⟨block, policy, related, _, _⟩ := shared_literal_related
   let ready := (sharedStart true).replace 2 (.inl (sharedCycle.body true)) aliased
   let written := ready.replace 2 (.inl (sharedCycle.discard true [])) (overwrite aliased p.location (.integer 1))
   have dispatch : Fork.Step sharedProgram (sharedStart true) 2 [] ready :=
@@ -7093,6 +7098,92 @@ private theorem shared_literal_peer_first :
     (unchanged'.1 1 (by decide)).1.trans ((unchanged.1 1 (by decide)).1),
     (unchanged'.1 1 (by decide)).2.trans ((unchanged.1 1 (by decide)).2),
     byteAfter, sourceByte, after⟩
+
+private theorem shared_helper_body :
+    Graph.Body branchNames (· = p) (· = p) Eq branchBody branchBody :=
+  .loadCase rfl (fun same arm => same.symm ▸ arm) (.flat (.ret rfl)) (.invoke (by simp [branchNames]) rfl)
+
+private theorem shared_helper_tables :
+    Graph.Tables sharedProgram sharedProgram branchNames (· = p) (· = p) Eq := by
+  constructor
+  · intro name member
+    cases List.mem_singleton.mp member
+    exact ⟨branchFn, branchFn, rfl, rfl, fun _ => by simpa only [branch_fn_applies] using shared_helper_body⟩
+  · intro name fn member installed value
+    cases List.mem_singleton.mp member
+    cases Option.some.inj (show some branchFn = some fn from installed)
+    exact ⟨branchBody, by simpa only [branch_fn_applies] using shared_helper_body⟩
+
+private theorem shared_g_body :
+    Graph.EntryBodies sharedProgram sharedProgram branchNames (.val []) (.val []) (· = p) (· = p) Eq := by
+  refine ⟨sharedG, sharedG, rfl, rfl, ?_⟩
+  rw [shared_applies]
+  exact .store rfl rfl shared_helper_body
+
+private theorem shared_literal_adequacy (safe : Fork.Finite.Safe sharedProgram (sharedStart false)) :
+    ∃ block, let m := sharedModel block
+      Tree.MultiLoop.Relational.Adequacy m sharedLayout
+        (Tree.CallerFrames m (Tree.EntryPosition m (Graph.Phase m [] (· = p) branchNames)) (CPS.Away []))
+        cpsForkPlans (sharedStart true) (sharedStart false) := by
+  obtain ⟨block, policy, related, scopes, separate⟩ := shared_literal_related
+  exact ⟨block, Graph.SharedWriters.adequacy scopes shared_helper_tables shared_g_body separate rfl
+    (shared_loop_tables block) policy related (fun _ _ _ _ member => (List.not_mem_nil member).elim) safe⟩
+
+private theorem shared_exit_returns (safe : Fork.Finite.Safe sharedProgram (sharedStart false)) :
+    ∃ lastT, Fork.Finite.Steps sharedProgram (sharedStart true)
+      (List.replicate 19 0 ++ [1, 1, 0, 0, 0, 2, 2, 2, 0] ++ List.replicate 5 0) lastT ∧
+      lastT.threads[0]? = some (.inr (.val [])) ∧ lastT.threads[3]? = some (.inr (.val [])) ∧
+      Fork.activeAt lastT 2 := by
+  obtain ⟨block, t, s, separate, held, pt, ps, startT, _⟩ := shared_ready safe
+  let m := sharedModel block
+  obtain ⟨exit, _⟩ := shared_active_schedules m.restGT pt
+  obtain ⟨_, atT⟩ := pt.allocated
+  obtain ⟨_, atS⟩ := ps.allocated
+  have sep : PhaseScheduler.Peer.Separate m p := separate p rfl
+  have cleared : Readers.ActiveReaderUsing m (· = p)
+      (overwrite t p.location (.integer 0)) (overwrite s p.location (.integer 0)) :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.overwrite_active_sites
+      sep rfl atT atS held
+  let after := fun u => overwrite (overwrite u p.location (.integer 0)) p.location (.integer 1)
+  have activeAfter : Readers.ActiveReaderUsing m (· = p) (after t) (after s) :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.overwrite_active_sites
+      (oldT := .integer 0) (oldS := .integer 0) sep rfl (by simp [overwrite]) (by simp [overwrite]) cleared
+  obtain ⟨last, cleanup⟩ :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.cleanup_target_returns rfl activeAfter.held
+  have first : Scheduled.Step sharedProgram (after t) (seq branchExit m.restGT) (asThread m.restGT) (after t) :=
+    (checked [] (bind_head (program := sharedProgram) (s := after t)
+      (binder := none) (v := .integer 7) (body := m.restGT))).1
+  have run : Fork.Finite.Steps sharedProgram (pool (.inl (seq branchExit m.restGT), after t) sharedBranchPeers)
+      (List.replicate 5 0) (pool (.inr (.val []), last) sharedBranchPeers) := by
+    exact .cons (Fork.empty_step_iff.mpr (.run rfl first)) (Fork.Finite.of_scheduled
+      (Concurrent.LocalSteps.toPool rfl
+        (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.lift_local cleanup)))
+  exact ⟨_, Fork.Finite.append (Fork.Finite.append startT exit) run, rfl, rfl, ⟨_, rfl⟩⟩
+
+/-- The original shared-writer program consumes the universal theorem.
+The finite exit schedule observes the newly born child, and the recursive
+schedule supplies a physical infinite target run to the ranked scheduler. -/
+private theorem shared_writer_scheduler_client (safe : Fork.Finite.Safe sharedProgram (sharedStart false)) :
+    (∃ matched lastS, MatchesSchedule
+      (List.replicate 19 0 ++ [1, 1, 0, 0, 0, 2, 2, 2, 0] ++ List.replicate 5 0) matched ∧
+      Fork.Finite.Steps sharedProgram (sharedStart false) matched lastS ∧
+      lastS.threads[0]? = some (.inr (.val [])) ∧ lastS.threads[3]? = some (.inr (.val []))) ∧
+    (∃ (target : Fork.Fair.Run sharedProgram (sharedStart true))
+        (source : Fork.Fair.Run sharedProgram (sharedStart false)) (index : Nat → Nat),
+      target.Fair ∧ source.Fair ∧ index 0 = 0 ∧
+      ∀ n, ∃ count, count ≠ 0 ∧ index (n + 1) = index n + count ∧
+        MatchesSchedule (PhaseScheduler.Peer.Adapter.roundSchedule target.schedule (index n) count) (source.schedule n)) := by
+  obtain ⟨block, adequacy⟩ := shared_literal_adequacy safe
+  obtain ⟨_, exitT, caller, child, _⟩ := shared_exit_returns safe
+  obtain ⟨_, _, _, _, _, _, _, _, _, ⟨target, targetFair, _⟩, _⟩ := literal_shared_writer_schedules safe
+  obtain ⟨matched, _, _, lastS, aligned, source, _, _, _, returns⟩ := adequacy.finite exitT
+  obtain ⟨callerValue, atCaller, callerObs⟩ := returns caller
+  obtain ⟨childValue, atChild, childObs⟩ := returns child
+  have resultCaller : callerValue = .val [] := callerObs.2.1
+  have resultChild : childValue = .val [] := childObs.2.1
+  obtain ⟨sourceRun, sourceFair, index, start, _, rounds, _⟩ := adequacy.fair target targetFair
+  exact ⟨⟨matched, lastS, aligned, source, resultCaller ▸ atCaller, resultChild ▸ atChild⟩,
+    ⟨target, sourceRun, index, targetFair, sourceFair, start, rounds⟩⟩
 
 end SharedWriterChecks
 
