@@ -187,7 +187,7 @@ private def source512 : Bytes :=
     0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0,          -- 72–91
     0, 0, 0, 1,  0, 0, 0, 0                                                  -- 92–99
   ]⟩
-  ⟨hdr ++ ByteArray.replicate 412 0⟩
+  ⟨hdr ++ ByteArray.mk (Array.mkArray 412 0)⟩
 
 -- parse? succeeds for the 512-byte image
 example : (parse? source512).isSome = true := by decide +kernel
@@ -202,22 +202,26 @@ example : (parse? source512).map (·.pageCount) = some 1 := by decide +kernel
 example : (parse? source512).map (·.toPageColl.size) = some 1 := by decide +kernel
 
 -- Page 0 starts with 'S' (byte 83), the first byte of the SQLite magic
-example : (parse? source512).bind (fun im =>
-    im.toPageColl.get? 0 |>.map (PageLike.get · ⟨0, by decide⟩)) = some 83 := by
+-- Use pg.bytes.byte (Nat) to avoid a dependent Fin bound in the lambda.
+example : ((parse? source512) >>= fun im =>
+    im.toPageColl.get? 0 >>= fun pg =>
+    some (UInt8.ofNat (pg.bytes.byte 0))) = some 83 := by
   decide +kernel
 
 -- Page 0 byte 1 is 'Q' (byte 81)
-example : (parse? source512).bind (fun im =>
-    im.toPageColl.get? 0 |>.map (PageLike.get · ⟨1, by decide⟩)) = some 81 := by
+example : ((parse? source512) >>= fun im =>
+    im.toPageColl.get? 0 >>= fun pg =>
+    some (UInt8.ofNat (pg.bytes.byte 1))) = some 81 := by
   decide +kernel
 
 -- A padding byte (position 200, > 100) is 0
-example : (parse? source512).bind (fun im =>
-    im.toPageColl.get? 0 |>.map (PageLike.get · ⟨200, by decide⟩)) = some 0 := by
+example : ((parse? source512) >>= fun im =>
+    im.toPageColl.get? 0 >>= fun pg =>
+    some (UInt8.ofNat (pg.bytes.byte 200))) = some 0 := by
   decide +kernel
 
 -- Out-of-range page index returns none
-example : (parse? source512).bind (fun im => im.toPageColl.get? 1) = none := by
+example : (parse? source512).map (fun im => (im.toPageColl.get? 1).isNone) = some true := by
   decide +kernel
 
 -- -------------------------------------------------------------------------
@@ -240,7 +244,7 @@ private def source4096 : Bytes :=
     0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0,          -- 72–91
     0, 0, 0, 1,  0, 0, 0, 0                                                  -- 92–99
   ]⟩
-  ⟨hdr ++ ByteArray.replicate 3996 0⟩
+  ⟨hdr ++ ByteArray.mk (Array.mkArray 3996 0)⟩
 
 -- parse? succeeds for the 4096-byte image
 example : (parse? source4096).isSome = true := by decide +kernel
@@ -262,18 +266,19 @@ example : (parse? source4096).bind (·.page? 1) |>.map (·.length) = some 4096 :
 -- -------------------------------------------------------------------------
 
 -- `toPageColl_size` holds for any valid image regardless of page size.
-example (image : Image) (h : image.header.pageSize = 4096) :
+example (image : Image) (_h : image.header.pageSize = 4096) :
     image.toPageColl.size = image.pageCount :=
   Image.toPageColl_size image
 
 -- For any valid page, its KBytesPage PageLike.toList agrees with the view materialization.
-example (image : Image) (h : image.header.pageSize = 4096)
+example (image : Image) (_h : image.header.pageSize = 4096)
     (view : View) (hv : image.page? 1 = some view) :
     PageLike.toList (image.toPageColl.toList[0]'(by
-        have := Image.toPageColl_size image
+        have hsize := Image.toPageColl_size image
         have hk : 0 < image.pageCount := by
           have := (Image.page?_spec image 1 view hv).2.1; omega
-        rw [KTokens.size_eq]; simp [this, hk])) =
+        -- rw [← KTokens.size_eq] rewrites toList.length to size, then omega closes.
+        rw [← KTokens.size_eq]; omega)) =
       view.materialize.toList := by
   obtain ⟨_, hlist⟩ := Image.toPageColl_get_toList image 0 (by
     have := (Image.page?_spec image 1 view hv).2.1; omega) view hv
