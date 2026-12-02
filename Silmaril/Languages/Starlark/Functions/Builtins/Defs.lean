@@ -7,6 +7,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.StringSearch.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringPartition.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringRemoveAffix.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringReplace.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplit.Defs
 
 @[expose] public section
 
@@ -33,13 +34,13 @@ def minArity : Builtin → Nat
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _
   | .stringRemoveAffix _ _ => 1
   | .bool | .list | .tuple | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
-  | .listPop _ | .dictUpdate _ => 0
+  | .listPop _ | .dictUpdate _ | .stringSplit _ _ => 0
   | .listInsert _ | .stringReplace _ => 2
 
 def maxArity : Builtin → Nat
   | .range | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringReplace _ => 3
   | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _ => 0
-  | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ => 2
+  | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .stringSplit _ _ => 2
   | _ => 1
 
 def arityError (id : Builtin) (supplied : Nat) : Error :=
@@ -213,6 +214,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .stringSearch kind receiver, value => stringSearchAt kind receiver value none none
   | .stringPartition kind receiver, value => stringPartitionAt kind receiver value
   | .stringRemoveAffix kind receiver, value => stringRemoveAffixAt kind receiver value
+  | .stringSplit kind receiver, sep => stringSplitAt kind receiver (some sep) none
   | .dictGet address, key => getAt address key (.scalar .none)
   | .dictPop address, key => popAt address key none
   | .dictSetDefault address, key => setDefaultAt address key (.scalar .none)
@@ -238,6 +240,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .dictPopItem address => popItemAt address
     | .dictUpdate address => updateAt address none []
     | .dictSnapshot kind address => snapshotAt kind address
+    | .stringSplit kind receiver => stringSplitAt kind receiver none none
     | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
     | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .listRemove _ | .listIndex _
     | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _ | .stringRemoveAffix _ _ | .stringReplace _ =>
@@ -259,6 +262,10 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
       match rest with
       | [] => stringReplaceAt receiver first second none
       | [count] => stringReplaceAt receiver first second (some count)
+      | _ => throw (arityError id actual.positional.length)
+    | .stringSplit kind receiver =>
+      match rest with
+      | [] => stringSplitAt kind receiver (some first) (some second)
       | _ => throw (arityError id actual.positional.length)
     | .listIndex address =>
       match rest with

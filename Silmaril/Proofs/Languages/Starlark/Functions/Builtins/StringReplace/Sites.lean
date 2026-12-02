@@ -91,7 +91,7 @@ inductive ValidReplacementSites (source : String) (width : Nat) : Nat → List N
       ValidReplacementSites source width (offset + width) sites →
       ValidReplacementSites source width cursor (offset :: sites)
 
-private theorem weaken {source : String} {width earlier cursor : Nat} {sites : List Nat}
+theorem sites_weaken {source : String} {width earlier cursor : Nat} {sites : List Nat}
     (prior : earlier ≤ cursor) (valid : ValidReplacementSites source width cursor sites) :
     ValidReplacementSites source width earlier sites := by
   cases valid with
@@ -104,7 +104,7 @@ private theorem nonempty_valid {source old : String} (nonempty : old ≠ "")
     ValidReplacementSites source old.toUTF8.size offset sites := by
   induction selected with
   | exhausted | pastEnd => exact .done
-  | skipped _ _ _ _ ih => exact weaken (Nat.le_succ _) ih
+  | skipped _ _ _ _ ih => exact sites_weaken (Nat.le_succ _) ih
   | selected _ occurs _ ih =>
     obtain ⟨first, last⟩ := partitionMatch_boundaries nonempty occurs
     exact .next (Nat.le_refl _) first last ih
@@ -127,7 +127,7 @@ private theorem insertion_valid {source : String} {chars : List Char} {budget : 
       rfl
     have nextAt : offset + c.utf8Size = (left ++ String.singleton c).utf8ByteSize := by
       rw [atOffset, String.utf8ByteSize_append, String.utf8ByteSize_singleton]
-    exact .next (Nat.le_refl _) valid (by simpa using valid) (weaken (by omega) (ih _ nextSplit nextAt))
+    exact .next (Nat.le_refl _) valid (by simpa using valid) (sites_weaken (by omega) (ih _ nextSplit nextAt))
 
 theorem sites_valid {source old : String} {count : Int} {sites : List Nat}
     (ran : ReplacementSites source old count sites) : ValidReplacementSites source old.toUTF8.size 0 sites := by

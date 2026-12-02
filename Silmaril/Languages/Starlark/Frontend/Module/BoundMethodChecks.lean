@@ -41,6 +41,12 @@ public inductive MethodFailure where
   | replaceCountType (source : Lists.Value)
   | replaceCountOverflow (count : Int)
   | replaceSize (bytes : Nat)
+  | splitCountType (kind : Lists.StringSplit) (source : Lists.Value)
+  | splitCountOverflow (kind : Lists.StringSplit) (count : Int)
+  | splitSeparatorType (source : Lists.Value)
+  | emptySplitSeparator
+  | splitCapacityOverflow
+  | splitSize (fields : Nat)
   deriving DecidableEq
 
 private def listMutationVerb : Attribute → String
@@ -59,6 +65,7 @@ public def MethodFailure.goMessage : MethodFailure → String
       | .pop => "at most 1"
       | .insert => "2"
       | .replace => if count < 2 then "at least 2" else "at most 3"
+      | .split _ => "at most 2"
       | .index | .find | .rfind | .rindex | .count | .affix _ =>
         if count = 0 then "at least 1" else "at most 3"
       | _ => "1"
@@ -103,6 +110,15 @@ public def MethodFailure.goMessage : MethodFailure → String
   | .replaceCountType source => s!"replace: for parameter 3: got {Functions.Builtins.typeName source}, want int"
   | .replaceCountOverflow count => s!"replace: for parameter 3: {count} out of range (want value in signed 64-bit range)"
   | .replaceSize bytes => s!"replacement result exceeds the checked sequence limit: {bytes} bytes"
+
+  | .splitCountType kind source =>
+    s!"{kind.name}: for parameter 2: got {Functions.Builtins.typeName source}, want int"
+  | .splitCountOverflow kind count =>
+    s!"{kind.name}: for parameter 2: {count} out of range (want value in signed 64-bit range)"
+  | .splitSeparatorType source => s!"split: got {Functions.Builtins.typeName source} for separator, want string"
+  | .emptySplitSeparator => "split: empty separator"
+  | .splitCapacityOverflow => "reverse whitespace split exceeds the native capacity range"
+  | .splitSize fields => s!"split result exceeds the checked sequence limit: {fields} fields"
 
 public structure MethodControl where
   name : String
@@ -200,7 +216,7 @@ private def methodMatches (address : Address) (selector : Attribute) (method : L
   let receiver := match method with
     | .stringAffix _ text | .stringSearch _ text | .stringPartition _ text | .stringRemoveAffix _ text =>
       Lists.Value.string text
-    | .stringReplace text => Lists.Value.string text
+    | .stringReplace text | .stringSplit _ text => Lists.Value.string text
     | _ => Lists.Value.list address
   selector.bind receiver == some method
 
@@ -219,10 +235,12 @@ private def failureMatches (address : Address) (expected : MethodFailure) (actua
       | .pop => (0, 1)
       | .insert => (2, 2)
       | .replace => (2, 3)
+      | .split _ => (0, 2)
       | .index | .find | .rfind | .rindex | .count | .affix _ => (1, 3)
       | _ => (1, 1)
     methodMatches address selector id && minimum == lo && maximum == hi && supplied == count
   | .keyword .replace, .builtinKeyword (.stringReplace _) "count" => true
+  | .keyword (.split kind), .builtinKeyword (.stringSplit actual _) "sep" => kind == actual
   | .keyword selector, .builtinKeyword id "x" => methodMatches address selector id
   | .iterating _, .activeIteration bound => bound == address
   | .extendType input, .builtinType (.listExtend bound) value => bound == address && input == value
@@ -262,6 +280,12 @@ private def failureMatches (address : Address) (expected : MethodFailure) (actua
   | .replaceCountType input, .stringReplaceCountType value => input == value
   | .replaceCountOverflow count, .stringReplaceCountOverflow actual => count == actual
   | .replaceSize bytes, .sequenceSizeLimit actual => bytes == actual
+  | .splitCountType _ input, .stringSplitCountType value => input == value
+  | .splitCountOverflow _ count, .stringSplitCountOverflow actual => count == actual
+  | .splitSeparatorType input, .stringSplitSeparatorType value => sameArgument input value
+  | .emptySplitSeparator, .emptySplitSeparator => true
+  | .splitCapacityOverflow, .splitWhitespaceCapacityOverflow => true
+  | .splitSize fields, .sequenceSizeLimit actual => fields == actual
   | _, _ => false
 
 private def runControl (control : MethodControl) : Bool := Id.run do

@@ -8,6 +8,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.StringSearch.Operat
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringPartition.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringRemoveAffix.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringReplace.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplit.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Iteration.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Operational.Defs
 
@@ -386,6 +387,13 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
   | stringReplaceLimited {receiver : String} {old new count : Lists.Value} {out : Outcome Lists.Value} :
       StringReplaces state receiver old new (some count) out →
       Invokes state (.stringReplace receiver) ⟨[old, new, count], []⟩ out
+  | stringSplitDefault {kind : StringSplit} {receiver : String} {out : Outcome Lists.Value} :
+      StringSplits state kind receiver none none out → Invokes state (.stringSplit kind receiver) ⟨[], []⟩ out
+  | stringSplitSeparator {kind : StringSplit} {receiver : String} {sep : Lists.Value} {out : Outcome Lists.Value} :
+      StringSplits state kind receiver (some sep) none out → Invokes state (.stringSplit kind receiver) ⟨[sep], []⟩ out
+  | stringSplitLimited {kind : StringSplit} {receiver : String} {sep count : Lists.Value} {out : Outcome Lists.Value} :
+      StringSplits state kind receiver (some sep) (some count) out →
+      Invokes state (.stringSplit kind receiver) ⟨[sep, count], []⟩ out
   | listClear {address : Address} {out : Outcome Unit} :
       ListEdits state address (fun _ replacement => replacement = .ok []) out →
       Invokes state (.listClear address) ⟨[], []⟩ (Outcome.resume out fun () => pure (.scalar .none))
