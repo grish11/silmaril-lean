@@ -58,8 +58,12 @@ continuation. A checked loop opens a label with its declared input arity.
 An indexed loop resolves the signature in the live frame's module. Its
 depth-zero branch delivers the parameter suffix above the saved prefix
 and leaves the source loop for a separate entry step. Normal fallthrough
-delivers the declared result. A child's frame
-exit can also expose a trap for cleanup. -/
+delivers the declared result. A depth-one branch from the innermost loop
+to its immediately enclosing explicit label uses that label's result
+types. One native step discards the loop suffix and lowers the pending
+branch. A separate step discards the target label's suffix and delivers its
+results above its saved operands. A child's frame exit can also expose a trap
+for cleanup. -/
 theorem step_iff (linked : site.MemoryLinked mem host .recursive)
     (registered : site.memoryLookup callee.address = some callee.fn) (allocated : callee.Allocated base)
     (ready : Ready mem host site callee phase) (live : mem.Live bytes) (notDone : ∀ out, phase ≠ .done out) :
