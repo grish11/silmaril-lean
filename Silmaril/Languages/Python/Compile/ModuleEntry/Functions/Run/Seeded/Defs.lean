@@ -259,6 +259,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .helper .assertFalse => some .assertFalseHelper
   | .helper .assertFail => some .assertFailHelper
   | .helper .assertIn => some .assertInHelper
+  | .helper .assertNotIn => some .assertNotInHelper
   | .builtin .hasattr => some .stockHasattr
   | .builtin .isinstance => some .stockIsinstance
   | .builtin .str => some .stockStrClass
@@ -292,6 +293,7 @@ def seededValue : Core.Closure.Value → Value
   | .assertFalseHelper => .helper .assertFalse
   | .assertFailHelper => .helper .assertFail
   | .assertInHelper => .helper .assertIn
+  | .assertNotInHelper => .helper .assertNotIn
   | .stockHasattr => .builtin .hasattr
   | .stockIsinstance => .builtin .isinstance
   | .stockStrClass => .builtin .str
@@ -428,10 +430,22 @@ def invokeIterator (heap : Heap) (native : Core.Closure.NativeCallable)
 checked arity and heap update as the ordinary executor. -/
 def observeBoundDictionary (heap : Heap) (method : Core.Module.Dictionary.Method)
     (object : Core.Module.Dictionary.Object) (arguments : List Value) : Result × Heap :=
-  match Core.Closure.Executor.invokeBoundDictionary .ordinary heap Value.tupleElement? method object arguments with
+  match Core.Closure.Executor.invokeBoundDictionary .ordinary heap ordinaryValue? method object arguments with
   | .ok value reached => (.ok (seededValue value), reached)
   | .error (.defined error) reached => (.error (.raised (.runtime error)), reached)
   | .error _ reached => (.error .unsupported, reached)
+
+def membershipResult (checked : Except Core.Closure.Failure Core.Closure.Value) : Result :=
+  checked.map seededValue |>.mapError fun
+    | .defined error => .raised (.runtime error)
+    | _ => .unsupported
+
+def assertDictionaryMembership (heap : Heap) (expected : Bool) (key : Value)
+    (object : Core.Module.Dictionary.Object) : CallObservation :=
+  let result := match ordinaryValue? key with
+    | some value => membershipResult (Core.Closure.assertDictionaryMembership heap expected value object)
+    | none => .error .unsupported
+  ⟨result, none⟩
 
 /-- A stock text conversion materializes one tuple element per stored
 Python code point. Scalar helper dispatch keeps its existing receipts. -/
@@ -472,6 +486,8 @@ def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value) : C
           | .defined error => .raised (.runtime error)
           | _ => .unsupported
     (⟨result, none⟩, heap)
+  | .helper .assertIn, [key, .dictionary object] => (assertDictionaryMembership heap true key object, heap)
+  | .helper .assertNotIn, [key, .dictionary object] => (assertDictionaryMembership heap false key object, heap)
   | .helper .assertEqual, [.dictionary left, .dictionary right] =>
     (⟨Core.Module.SeededCall.assertDictionaryEqual heap left right, none⟩, heap)
   | _, _ => (Core.Module.SeededCall.invokeObserved callee arguments, heap)
@@ -540,6 +556,7 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok (.tupleIteratorData _)) | .finished heap (.ok (.boundIteratorNext _))
   | .finished heap (.ok (.boundDictionary ..)) | .finished heap (.ok (.assertRaisesHelper _))
   | .finished heap (.ok .stockStrClass) | .finished heap (.ok .assertInHelper)
+  | .finished heap (.ok .assertNotInHelper)
   | .finished heap (.ok (.boundMethod _)) =>
     (.ok ⟨.error .unsupported, none⟩, heap)
   | _ => observeDirectCall space state
@@ -695,11 +712,20 @@ def evalDictionaryGet (space : Namespace) (heap : Heap) (test : Core.Module.Dict
   (test.eval (fun name => (space.lookupGlobal name).map Value.dictionaryRead) heap.dictionaryEntries?).map
     Value.ofTupleElement |>.mapError dictionaryFailure
 
+def evalDictionaryMembership (space : Namespace) (heap : Heap) (negated : Bool)
+    (key receiver : Core.Module.Functions.Operand) : Result := do
+  let needle ← (lowerCallOperand key).eval space #v[]
+  let object ← (lowerCallOperand receiver).eval space #v[]
+  let some first := ordinaryValue? needle | throw .unsupported
+  let some second := ordinaryValue? object | throw .unsupported
+  membershipResult (Core.Closure.evalDictionaryMembership heap negated first second)
+
 def observeDictionaryGet (space : Namespace) (heap : Heap) (test : Core.Module.Dictionary.Get) : CallEvent :=
   ⟨test.receiver ++ ".get", ⟨evalDictionaryGet space heap test, none⟩⟩
 
 def observeArgument (space : Namespace) : Argument → Result × List CallEvent
   | .dictionaryDisplay _ => (.error .unsupported, [])
+  | .dictionaryMembership negated key receiver => (evalDictionaryMembership space .empty negated key receiver, [])
   | .dictionaryGet test =>
     let event := observeDictionaryGet space .empty test
     (event.observation.result, [event])
@@ -787,6 +813,8 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
   | .dictionaryDisplay entries =>
     let (object, heap) := context.heap.materializeDictionary entries
     (.ok (.dictionary object), [], heap)
+  | .dictionaryMembership negated key receiver =>
+    ((evalDictionaryMembership space context.heap negated key receiver).mapError .ofCall, [], context.heap)
   | .dictionaryGet test =>
     let event := observeDictionaryGet space context.heap test
     (event.observation.result.mapError .ofCall, [event], context.heap)

@@ -432,6 +432,7 @@ inductive CallArgument (scope : Scope) where
   | value (operand : CallValue scope)
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
+  | dictionaryMembership (negated : Bool) (key receiver : CallValue scope)
   | call (name : Name) (reference : GlobalReference scope name) (arguments : List (CallValue scope))
   | attribute (read : AttributeRead scope)
   | attributeCall (read : AttributeRead scope) (arguments : List (CallValue scope))
@@ -441,6 +442,11 @@ inductive ArgumentTranslation (scope : Scope) : Source.Expr → CallArgument sco
       ArgumentTranslation scope source (.dictionaryGet test)
   | dictionaryDisplay {source entries} (checked : source.mapM Dictionary.entry? = some entries) :
       ArgumentTranslation scope (.dictionary source) (.dictionaryDisplay entries)
+  | dictionaryMembership {negated key receiver needle object}
+      (first : CallValueTranslation scope key needle)
+      (second : CallValueTranslation scope (.name receiver) object) :
+      ArgumentTranslation scope (.comparison key [(if negated then .notIn else .in_, .name receiver)])
+        (.dictionaryMembership negated needle object)
   | value {source operand} (translated : CallValueTranslation scope source operand) :
       ArgumentTranslation scope source (.value operand)
   | call {source name arguments reference operands}
@@ -463,12 +469,32 @@ inductive CallArguments (scope : Scope) :
       (tail : CallArguments scope rest targets) :
       CallArguments scope ((.positional, source) :: rest) (argument :: targets)
 
-def lowerCallArgument (scope : Scope) (receivers : List Name) : (source : Source.Expr) →
+/-- Syntactic receiver candidates. Every operation still checks the live
+receiver before using its profiled semantics. -/
+structure ModuleReceivers where
+  instances : List Name := []
+  dictionaries : List Name := []
+
+def lowerDictionaryMembership (scope : Scope) (negated : Bool) (key : Source.Expr) (receiver : Name) :
+    Except Error {argument // ArgumentTranslation scope
+      (.comparison key [(if negated then .notIn else .in_, .name receiver)]) argument} := do
+  let first ← lowerCallValue scope key
+  let second ← lowerCallValue scope (.name receiver)
+  return ⟨.dictionaryMembership negated first.val second.val,
+    .dictionaryMembership (negated := negated) first.property second.property⟩
+
+def lowerCallArgument (scope : Scope) (receivers : ModuleReceivers) : (source : Source.Expr) →
     Except Error {argument // ArgumentTranslation scope source argument}
   | .dictionary entries =>
     match checked : entries.mapM Dictionary.entry? with
     | some display => .ok ⟨.dictionaryDisplay display, .dictionaryDisplay checked⟩
     | none => .error (.scalar .expressionProfile)
+  | .comparison key [(.in_, .name receiver)] => do
+    unless receivers.dictionaries.contains receiver do throw (.scalar .expressionProfile)
+    lowerDictionaryMembership scope false key receiver
+  | .comparison key [(.notIn, .name receiver)] => do
+    unless receivers.dictionaries.contains receiver do throw (.scalar .expressionProfile)
+    lowerDictionaryMembership scope true key receiver
   | .subscript (.name receiver) key => do
     let some reference := globalReference? scope receiver | throw (.unresolvedGlobal receiver)
     let checked ← lowerCallValue scope key
@@ -480,20 +506,20 @@ def lowerCallArgument (scope : Scope) (receivers : List Name) : (source : Source
       let some reference := globalReference? scope name | throw (.unresolvedGlobal name)
       let operands ← lowerCallValues scope arguments
       return ⟨.call name reference operands.val, .call shape operands.property⟩
-    else if let some ⟨read, same⟩ := attributeRead? scope receivers source then
+    else if let some ⟨read, same⟩ := attributeRead? scope receivers.instances source then
       return ⟨.attribute read, same ▸ .attribute read⟩
     else
       match checked : Dictionary.checkedGet? scope source with
       | some test => return ⟨.dictionaryGet test, .dictionaryGet checked⟩
       | none =>
         if let some ⟨(callee, arguments), shape⟩ := callTargetExpression? source then
-          let some ⟨read, same⟩ := attributeRead? scope receivers callee | throw (.scalar .expressionProfile)
+          let some ⟨read, same⟩ := attributeRead? scope receivers.instances callee | throw (.scalar .expressionProfile)
           let operands ← lowerCallValues scope arguments
           return ⟨.attributeCall read operands.val, .attributeCall (same.symm ▸ shape) operands.property⟩
         let operand ← lowerCallValue scope source
         return ⟨.value operand.val, .value operand.property⟩
 
-def lowerCallArguments (scope : Scope) (receivers : List Name) : (source : List (Source.ArgumentKind × Source.Expr)) →
+def lowerCallArguments (scope : Scope) (receivers : ModuleReceivers) : (source : List (Source.ArgumentKind × Source.Expr)) →
     Except Error {target // CallArguments scope source target}
   | [] => .ok ⟨[], .nil⟩
   | (.positional, source) :: rest => do
@@ -526,7 +552,7 @@ inductive Translation (scope : Scope) :
       (lhs : ArgumentTranslation scope left call) (called : isCall call = true) :
       Translation scope (.assert_ (.booleanOp .and_ [left, .boolean right]) none) ⟨call, .andBoolean right⟩
 
-def check (scope : Scope) (receivers : List Name) :
+def check (scope : Scope) (receivers : ModuleReceivers) :
     (statement : Source.Stmt) → Option {plan // Translation scope statement plan}
   | .assert_ (.comparison left [(.eq, right)]) none => do
     let call ← (lowerCallArgument scope receivers left).toOption
@@ -573,7 +599,7 @@ def tupleListDisplayArguments? (scope : Scope) (name : Name)
   | (.positional, source) :: rest => do
     let ⟨("tuple", [(.positional, .list_ elements)]), constructor⟩ ← callExpression? source | none
     let reference ← globalReference? scope "tuple"
-    let operands ← (lowerCallArguments scope [] rest).toOption
+    let operands ← (lowerCallArguments scope {} rest).toOption
     match checked : elements.mapM tupleListDisplayScalar? with
     | some contents => some ⟨(contents, some operands.val), .nested constructor checked reference operands.property⟩
     | none => none
@@ -927,7 +953,7 @@ inductive CallSuite (scope : Scope) (inactive : Bool) : List Source.Stmt → Lis
       (arguments : CallArguments scope args inputs) (remaining : CallSuite scope inactive rest tail) :
       CallSuite scope inactive (source :: rest) (.nested destination callee reference inputs :: tail)
 
-def callSuite? (scope : Scope) (receivers : List Name) (inactive : Bool) :
+def callSuite? (scope : Scope) (receivers : ModuleReceivers) (inactive : Bool) :
     (source : List Source.Stmt) → Option {steps // CallSuite scope inactive source steps}
   | [] => some ⟨[], .nil⟩
   | statement :: rest => do
@@ -963,7 +989,7 @@ inductive CallTranslation (scope : Scope) : Source.Stmt → Plan (CallStep scope
       (elseCode : CallSuite scope false otherwise normal) (cleanupCode : CallSuite scope false cleanup final) :
       CallTranslation scope (.try_ body handlers otherwise cleanup) ⟨first, handler, normal, final⟩
 
-def checkCalls (scope : Scope) (receivers : List Name) :
+def checkCalls (scope : Scope) (receivers : ModuleReceivers) :
     (source : Source.Stmt) → Option {plan // CallTranslation scope source plan}
   | .try_ body handlers otherwise cleanup =>
     if present : body.isEmpty = false then do
@@ -1013,7 +1039,7 @@ inductive ItemMutationTranslation (scope : Scope) :
       (object : ArgumentTranslation scope receiver target) (subscript : ArgumentTranslation scope key index) :
       ItemMutationTranslation scope (.deleteTargets [.subscript receiver key]) (.delete target index)
 
-def lowerItemMutation (scope : Scope) (receivers : List Name) : (statement : Source.Stmt) →
+def lowerItemMutation (scope : Scope) (receivers : ModuleReceivers) : (statement : Source.Stmt) →
     Option (Except Error {operation // ItemMutationTranslation scope statement operation})
   | .assignTargets [.subscript receiver key] source => some do
     let value ← lowerCallArgument scope receivers source
@@ -1213,7 +1239,7 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
 
 /-- Attribute sites in the module profile use names introduced by chained
 construction or their aliases. Runtime reads still check the live receiver. -/
-def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (receivers : List Name := []) :
+def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (receivers : ModuleReceivers := {}) :
     Except Error {actions // Translation tree index source actions} :=
   match source with
   | [] =>
@@ -1308,7 +1334,9 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
       let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
       match checked : entries.mapM Dictionary.entry? with
       | some display =>
-        let tail ← lowerPlan tree index rest (receivers.filter (· != name))
+        let tail ← lowerPlan tree index rest { receivers with
+          instances := receivers.instances.filter (· != name)
+          dictionaries := name :: receivers.dictionaries }
         return ⟨.bindDictionary name reference display :: tail.val, .bindDictionary binding checked tail.property⟩
       | none => throw (.scalar .expressionProfile)
     else if let some ⟨(name, .tuple elements), binding⟩ := binding? statement then
@@ -1335,13 +1363,13 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
             .defineLambda binding definition tail.property⟩
         else throw (.functionScope path)
     else if let some get := (dictionaryBinding? tree.scope statement).filter (fun binding =>
-        !receivers.contains binding.test.receiver) then
+        !receivers.instances.contains binding.test.receiver) then
       let some reference := globalReference? tree.scope get.name | throw (.unresolvedGlobal get.name)
       let tail ← lowerPlan tree index rest receivers
       return ⟨.readDictionary get.name reference get.test :: tail.val,
         .readDictionary get.binding get.checked tail.property⟩
     else if let some ⟨(destination, call), site⟩ := (dictionaryClearSite? tree.scope statement).filter (fun checked =>
-        !receivers.contains checked.val.2.receiver) then
+        !receivers.instances.contains checked.val.2.receiver) then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.clearDictionary destination call :: tail.val, .clearDictionary site tail.property⟩
     else if let some checked := lowerItemMutation tree.scope receivers statement then
@@ -1380,7 +1408,7 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         return ⟨.nestedCall destination.val name reference operands.val :: tail.val,
           .nestedCall site destination.property operands.property tail.property⟩
     else if let some ⟨(name, .attribute (.name receiver) field), binding⟩ := binding? statement then
-      let some ⟨read, same⟩ := attributeRead? tree.scope receivers (.attribute (.name receiver) field)
+      let some ⟨read, same⟩ := attributeRead? tree.scope receivers.instances (.attribute (.name receiver) field)
         | throw (.scalar .expressionProfile)
       let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
       let tail ← lowerPlan tree index rest receivers
@@ -1392,14 +1420,14 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         let first ← lowerCallValues tree.scope inputs
         let operands ← lowerCallArguments tree.scope receivers arguments
         let reached := match target with
-          | .store name => name :: receivers
+          | .store name => { receivers with instances := name :: receivers.instances }
           | _ => receivers
         let tail ← lowerPlan tree index rest reached
         return ⟨.chainedCall destination.val factory reference first.val operands.val :: tail.val,
           .chainedCall site destination.property factoryCall first.property operands.property tail.property⟩
-      else if let some ⟨read, same⟩ := (attributeRead? tree.scope receivers callee).filter
+      else if let some ⟨read, same⟩ := (attributeRead? tree.scope receivers.instances callee).filter
           (fun checked => checked.val.field != Core.Module.Dictionary.clearAttribute ||
-            receivers.contains checked.val.receiver) then
+            receivers.instances.contains checked.val.receiver) then
         let destination ← lowerDestination tree.scope target
         let operands ← lowerCallArguments tree.scope receivers arguments
         let tail ← lowerPlan tree index rest receivers
@@ -1412,7 +1440,10 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
     else
       let first ← (lowerStatements tree.scope [statement]).mapError .scalar
       let reached := match (binding? statement).map Subtype.val with
-        | some (name, .name original) => if receivers.contains original then name :: receivers else receivers
+        | some (name, .name original) =>
+          { instances := if receivers.instances.contains original then name :: receivers.instances else receivers.instances
+            dictionaries := if receivers.dictionaries.contains original then
+              name :: receivers.dictionaries else receivers.dictionaries }
         | _ => receivers
       let tail ← lowerPlan tree index rest reached
       return ⟨first.val.map .scalar ++ tail.val, .scalar first.property tail.property⟩
