@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Lists.GoDictionary.Evaluator.Source.Checks
 import Silmaril.Languages.Starlark.Lists.GoDictionary.Evaluator.Source.Thms
+public import Silmaril.Languages.Starlark.Lists.GoDictionary.Evaluator.Source.Defs
 meta import Silmaril.Languages.Starlark.Lists.GoDictionary.Evaluator.Source.Defs
 
 namespace Silmaril.Languages.Starlark.Lists.GoDictionary.Evaluator.Source
@@ -72,7 +73,7 @@ private def render (heap : Heap) : Nat → Value → String
     | _ => "<dict>"
   | _, _ => "<value>"
 
-private def observeModule : Modules.Result Modules.Published → String
+public def observeModule : Modules.Result Modules.Published → String
   | .ok published state =>
     (published.exports.lookup "out").elim "unexpected publication" (render state.heap 12)
   | .error (.runtime (.frozen _)) _ => "frozen write"
@@ -80,7 +81,7 @@ private def observeModule : Modules.Result Modules.Published → String
   | .error (.runtime (.unhashableKey (.list _))) _ => "unhashable list"
   | .error error _ => s!"unexpected error: {reprStr error}"
 
-private def observeOptIn (res : Result Modules.Published) : String :=
+public def observeOptIn (res : Result Modules.Published) : String :=
   match res.toCanonical with
   | some canonical => observeModule canonical
   | none =>
@@ -107,7 +108,7 @@ private def runBoth (source : String) : Option (Modules.Result Modules.Published
 private def sameStore (left right : State) : Bool :=
   decide (left.heap = right.heap ∧ left.iterators = right.iterators)
 
-private def sameResult (canonical : Modules.Result Modules.Published) (opted : Result Modules.Published) : Bool :=
+public def sameResult (canonical : Modules.Result Modules.Published) (opted : Result Modules.Published) : Bool :=
   match canonical, opted.toCanonical with
   | .ok a left, some (.ok b right) => decide (a.exports = b.exports) && sameStore left right
   | .error a left, some (.error b right) => decide (a = b) && sameStore left right

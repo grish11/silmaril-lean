@@ -433,6 +433,48 @@ with fresh physical replay on the open path. Its temporary bucket layout,
 Go host allocation, and runtime seed internals are outside the canonical
 store observation.
 
+## Checked top-level sequences
+
+`Evaluator.Source.Sequence.runUtf8` validates a complete UTF-8 module and
+selects commands in source order. A named assignment selects a read
+when its outer expression is a subscript, `in`, or `not in`. An ordinary
+subscript assignment selects the checked write. Read admission still
+requires a dictionary receiver. A list write is excluded and an
+invalid assignment target reaches the usual runtime error. A reached
+profile rejection stops the sequence. Other commands execute
+canonically, including loads, expression statements, function bodies,
+compound commands, and augmented assignments. The selected commands
+evaluate their operands canonically. The terminal-only entry point
+remains available for its narrower selection policy.
+[Dispatch definitions](../../Silmaril/Languages/Starlark/Lists/GoDictionary/Evaluator/Source/Sequence/Defs.lean)
+
+The entire run uses one explicit stable hash observation. Each selected
+operation rebuilds its snapshot from the live rows reached after its
+operands. There is no persistent physical table carried across commands.
+`runCommand_refines` compares each projected result and full state with
+the canonical command. `runCommands_refines` lifts that agreement to
+the sequence. `first_failure` identifies the successful canonical
+prefix and first failing command at the same store, including when the
+failing command is excluded by this profile. The suffix is unreached
+on either kind of failure. Source refinement includes successful
+publication and runtime errors. Parsing and validation errors agree
+before execution. Profile rejection skips publication and restores the
+caller's frame with the reached heap.
+[Sequence theorems](../../Silmaril/Languages/Starlark/Lists/GoDictionary/Evaluator/Source/Sequence/Thms.lean)
+
+Four shared source cases exercise writes and reads through dictionary
+aliases, an unequal short-hash collision and replacement, seeded text
+replay, and a later runtime error or profile rejection after observable
+writes. The prior read and write fixture sources also run unchanged.
+Lean compares the projected outcomes and reached heaps, checks shared
+addresses, and checks caller restoration on success and both failures.
+Pinned Go observes the same admitted source results. It continues past
+the callable-key membership that the opt-in profile excludes, so that
+case records the Go result and the exact Lean stopping point separately.
+The long-hash observation in Lean is synthetic.
+[Same-source controls](../../Silmaril/Languages/Starlark/Lists/GoDictionary/Evaluator/Source/Sequence/Checks.lean) ·
+[Pinned Go runner](../../scripts/starlark/go-dictionary/evaluator/check.go)
+
 ## Reproduction
 
 ```sh
@@ -453,7 +495,7 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 To run the shared source cases using the pinned checkout from above:
 
 ```sh
-lake build --wfail +Silmaril.Languages.Starlark.Lists.GoDictionary.Evaluator.Source.WriteChecks
+lake build --wfail +Silmaril.Languages.Starlark.Lists.GoDictionary.Evaluator.Source.Sequence.Checks
 driver="$(pwd)/scripts/starlark/go-dictionary/evaluator"
 fixtures="$(mktemp)"
 lake env lean -DwarningAsError=true --run "$driver/Fixtures.lean" > "$fixtures"
