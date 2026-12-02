@@ -56,12 +56,12 @@ theorem source : InstructionMainDerivation imports "ret" code := by
         exact List.mem_cons_self
       · unfold finish
         apply InstructionClient.letInstr
-          (.imported (readDecl L) List.mem_cons_self (by simp [readDecl, List.subset_def]) rfl (by simp [readDecl]))
+          (.imported (readDecl L) (.fixed List.mem_cons_self) (by simp [readDecl, List.subset_def]) rfl (by simp [readDecl]))
           (by decide) (.cons (.perm (.refl _)) .nil)
         change InstructionClient (imports κ) "ret" L ["result", "loop", "p", "flag", "frame", "ret"]
           [(box, vacant), (result, integer), frame] _ [LocalTarget.withTemplate "loop" L loopInput]
         apply InstructionClient.seqInstr
-          (.imported (storeDecl L) (List.mem_cons_of_mem _ List.mem_cons_self) (by simp [storeDecl, List.subset_def])
+          (.imported (storeDecl L) (.fixed (List.mem_cons_of_mem _ List.mem_cons_self)) (by simp [storeDecl, List.subset_def])
             rfl (by simp [storeDecl]))
           (.cons (.perm (.refl _)) (.cons (.perm (.refl _)) .nil))
         apply InstructionClient.body
@@ -136,10 +136,13 @@ private theorem store_cert (L : LocalCtx) : InstructionCertificate (GF := GF) (s
   exact type_assign_one_instr [] L vacant.own integer.own full.own typedAccess (env.close box) (env.close result)
 
 theorem certificates (κ : Lft) : InstructionCertificates (GF := GF) (imports κ) := by
-  intro decl mem
-  rcases List.mem_cons.mp mem with rfl | mem
-  · exact read_cert _
-  · cases List.mem_singleton.mp mem
-    exact store_cert _
+  intro decl member
+  cases member with
+  | fixed mem =>
+    rcases List.mem_cons.mp mem with rfl | mem
+    · exact read_cert _
+    · cases List.mem_singleton.mp mem
+      exact store_cert _
+  | instantiate _ mem _ _ => cases mem
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.InstructionLinkClient

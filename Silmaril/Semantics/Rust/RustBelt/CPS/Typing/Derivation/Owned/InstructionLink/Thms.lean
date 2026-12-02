@@ -29,6 +29,22 @@ theorem instruction_client_typed {GF : BundledGFunctors} [TypeG GF]
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.instruction_client_typed client
     certificates E available C env names matching pathsBound
 
+/-- Lift a linked body to the instruction judgment for frozen named
+[`type_rec`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L399-422).
+The source proof supplies the body at every signature instantiation. Copy
+and Send apply to the exact lexical capture context. -/
+theorem linked_function_instruction_typed {GF : BundledGFunctors} [TypeG GF] {imports scope n input}
+    (fn : FunctionIntro n) (distinct : fn.params.toList.Nodup)
+    (returnFresh : fn.ret ∉ fn.params.toList) (selfFresh : fn.self ∉ fn.ret :: fn.params.toList)
+    (captures : CaptureContext (visibleScope scope fn.binders) input)
+    (callee : LinkedFunctionBody imports fn scope input)
+    (certificates : InstructionCertificates (GF := GF) imports)
+    (E : ExternalCtx) (L : LocalCtx) (env : Environment) (names : env.names.Perm scope) :
+    ⊢ typedInstruction E L (Context.interp (GF := GF) env input) (env.close fn.expr)
+      ((⟨[], some (.function fn.scheme)⟩ : InstructionOutput).interp env) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.linked_function_instruction_typed
+    fn distinct returnFresh selfFresh captures callee certificates E L env names
+
 /-- The linked entry executes the original declared RHSs as ordinary CPS
 expressions under the client's lexical binders. -/
 def instructionMainValue {imports ret e}

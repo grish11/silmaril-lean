@@ -55,7 +55,8 @@ def storeDecl (localL : LocalCtx) : InstructionDecl where
     rw [eq]
     exact .var (by decide)
 
-def imports (κ : Lft) : List InstructionDecl := [readDecl [(κ, [])], storeDecl [(κ, [])]]
+def imports (κ : Lft) : InstructionImports :=
+  ([readDecl [(κ, [])], storeDecl [(κ, [])]] : List InstructionDecl)
 
 def flag (name : String) : Expr × Slot := (.var name, .value .boolean)
 

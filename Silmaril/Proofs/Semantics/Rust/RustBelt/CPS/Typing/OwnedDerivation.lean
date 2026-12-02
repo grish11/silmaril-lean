@@ -3546,6 +3546,26 @@ private theorem source_letcont_rec_typed (E : ExternalCtx) (L entryL : LocalCtx)
     rw [input, ← instantiate_continuation env label params cont k args] at typed
     exact typed
 
+private theorem source_function_let_typed (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
+    (env : Environment) {n : Nat} {scope : List String} {T input rest : OwnedDerivation.Context}
+    {ret returnL returnTy localCont name next} (fn : FunctionIntro n)
+    (names : env.names.Perm scope) (matching : ContinuationsInterp returnL ret env localCont C returnTy)
+    (pathsBound : ∀ a ∈ T, PathBound scope a.1) (fresh : name ∉ scope) (take : ExtractInputs T input rest)
+    (closedTail : next.Closed (name :: scope))
+    (instruction : ⊢ typedInstruction E L (Context.interp env input) (env.close fn.expr)
+      ((⟨[], some (.function fn.scheme)⟩ : InstructionOutput).interp env))
+    (tail : ∀ (bodyEnv : Environment), bodyEnv.names.Perm (name :: scope) →
+      ContinuationsInterp returnL ret bodyEnv localCont C returnTy →
+      (∀ a ∈ (.var name, .function fn.scheme) :: rest, PathBound (name :: scope) a.1) →
+      ⊢ typedBody E L C (Context.interp bodyEnv ((.var name, .function fn.scheme) :: rest)) (bodyEnv.close next)) :
+    ⊢ typedBody E L C (Context.interp env T) (env.close (.letIn (.named name) fn.expr next)) := by
+  rw [close_let env _ _ _ (fresh_for_let env names fresh)]
+  iapply type_let E L C (Context.interp env T) (Context.interp env rest) (Context.interp env input)
+    (fun v => [.hasty v.toExpr (Slot.function fn.scheme).own]) (.named name) (env.close fn.expr) (env.close next)
+    (close_for_binder env name names closedTail) instruction (extract_inputs_frame_interp E L env take)
+  exact typed_under_binder E L ret localCont C env scope name rest (.function fn.scheme)
+    next names matching (inputs_frame_bound take pathsBound) fresh rfl tail
+
 theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy required} (derivation : Body ret returnL scope T e localCont L returnTy required)
     (E : ExternalCtx) (available : required ⊆ E) (C : ContCtx GF) (env : Environment) (names : env.names.Perm scope)
     (matching : ContinuationsInterp returnL ret env localCont C returnTy) (pathsBound : ∀ a ∈ T, PathBound scope a.1) :
@@ -3578,12 +3598,8 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
       (fun x κ k bodyEnv bodyNames retValue bound =>
         calleeIH x κ _ (fun _ h => h) _ bodyEnv bodyNames (.nil retValue) bound)
       E L env names
-    rw [close_let env _ _ _ (fresh_for_let env names fresh)]
-    iapply type_let E L C (Context.interp env T) (Context.interp env rest) (Context.interp env input)
-      (fun v => [.hasty v.toExpr (Slot.function fn.scheme).own]) (.named name) (env.close fn.expr) (env.close next)
-      (close_for_binder env name names (body_closed tail)) instruction (extract_inputs_frame_interp E L env take)
-    exact typed_under_binder E L ret localCont C env scope name rest (.function fn.scheme)
-      next names matching (inputs_frame_bound take pathsBound) fresh rfl (tailIH E available C)
+    exact source_function_let_typed E L C env fn names matching pathsBound fresh take
+      (body_closed tail) instruction (tailIH E available C)
   | @seqInstr ret returnL returnTy required L localCont scope T input rest output rhs next
       instr take tail ih =>
     rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?])]
@@ -4162,6 +4178,9 @@ theorem instruction_client_closed {imports ret returnL scope T e localCont L ret
   | letInstr instruction _ _ _ ih =>
     simpa [Expr.Closed, Expr.letIn, Expr.isClosed, Expr.areClosed, Binder.names, Binder.name?, List.filterMap,
       client_instruction_closed instruction] using ih
+  | letFunctionInstr fn _ _ _ _ _ _ _ _ calleeIH tailIH =>
+    simpa [Expr.Closed, Expr.letIn, Expr.isClosed, Expr.areClosed, Binder.names, Binder.name?, List.filterMap,
+      function_intro_closed fn (calleeIH (closureParameter fn.scheme) static)] using tailIH
   | seqInstr instruction _ _ ih =>
     simpa [Expr.Closed, Expr.letIn, Expr.isClosed, Expr.areClosed, Binder.names, Binder.name?, List.filterMap,
       client_instruction_closed instruction] using ih
@@ -4285,7 +4304,7 @@ theorem instruction_client_typed {imports ret returnL scope T e localCont L retu
     ⊢ typedBody E L C (Context.interp env T) (env.close e) := by
   induction client generalizing E C env with
   | body derivation => exact body_typed_with_locals derivation E available C env names matching pathsBound
-  | @letInstr scope T input rest rhs output x next localCont L returnTy required
+  | @letInstr ret returnL scope T input rest rhs output x next localCont L returnTy required
       instr fresh take tail ih =>
     rw [close_let env _ _ _ (fresh_for_let env names fresh)]
     iapply type_let E L C (Context.interp env T) (Context.interp env rest) (Context.interp env input)
@@ -4307,7 +4326,16 @@ theorem instruction_client_typed {imports ret returnL scope T e localCont L retu
       (fun p mem => path_weaken (captures p mem) (fun _ found => names.mem_iff.mpr found)),
       interp_extend env x v rest scope names restBound, close_extend] at typed
     exact typed
-  | @seqInstr scope T input rest rhs output next localCont L returnTy required
+  | @letFunctionInstr ret returnL scope T input rest name next localCont L returnTy required n
+      fn distinct returnFresh selfFresh captures callee fresh take tail calleeIH tailIH =>
+    have instruction := typed_function_intro fn distinct returnFresh selfFresh captures
+      (instruction_client_closed (callee (closureParameter fn.scheme) static))
+      (fun x κ k bodyEnv bodyNames retValue bound =>
+        calleeIH x κ _ (fun _ h => h) _ bodyEnv bodyNames (.nil retValue) bound)
+      E L env names
+    exact source_function_let_typed E L C env fn names matching pathsBound fresh take
+      (instruction_client_closed tail) instruction (tailIH E available C)
+  | @seqInstr ret returnL scope T input rest rhs output next localCont L returnTy required
       instr take tail ih =>
     rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?])]
     have instruction := client_instruction_typed instr certificates E available env names
@@ -4328,27 +4356,43 @@ theorem instruction_client_typed {imports ret returnL scope T e localCont L retu
   | consequence lifetimes continuations resources _ ih =>
     exact source_consequence_typed E C env available lifetimes continuations resources matching pathsBound
       (fun D => ih E available D env names)
-  | @ifBool scope T p yes no localCont L returnTy required _ condition _ _ ihYes ihNo =>
+  | @ifBool ret returnL scope T p yes no localCont L returnTy required _ condition _ _ ihYes ihNo =>
     exact source_if_typed E L C env condition (ihYes E available C env names matching pathsBound)
       (ihNo E available C env names matching pathsBound)
-  | @caseOwn scope T rest p owner variants localCont L returnTy required
+  | @caseOwn ret returnL scope T rest p owner variants localCont L returnTy required
       arms bound sum take length _ owning ih =>
     exact source_case_own_typed E L C env bound sum take length owning pathsBound
       (fun i payload e mode lookup arm => ih i payload e mode lookup arm E available C env names matching)
-  | @caseBorrow scope T rest p κ variants localCont L returnTy required
+  | @caseBorrow ret returnL scope T rest p κ variants localCont L returnTy required
       kind arms bound live take length _ ih =>
     exact source_case_borrow_typed E L C env bound (call_lifetime_interp E available live) take length pathsBound
       (fun i payload e mode lookup arm => ih i payload e mode lookup arm E available C env names matching)
-  | @letContWithContract scope T label cont next localCont L entryL returnTy required n
+  | @letContWithContract ret returnL scope T label cont next localCont L entryL returnTy required n
       params contract labelFresh distinct paramFresh capturesBound contDeriv nextDeriv contIH nextIH =>
     exact source_letcont_typed E L entryL C env params contract labelFresh distinct paramFresh capturesBound
       (instruction_client_closed contDeriv) (instruction_client_closed nextDeriv) names matching pathsBound
       (contIH E available) (nextIH E available)
-  | @letContRecWithContract scope T label cont next localCont L entryL returnTy required n
+  | @letContRecWithContract ret returnL scope T label cont next localCont L entryL returnTy required n
       params contract labelFresh distinct paramFresh capturesBound contDeriv nextDeriv contIH nextIH =>
     exact source_letcont_rec_typed E L entryL C env params contract labelFresh distinct paramFresh capturesBound
       (instruction_client_closed contDeriv) (instruction_client_closed nextDeriv) names matching pathsBound
       (contIH E available) (nextIH E available)
+
+theorem linked_function_instruction_typed {imports scope n input}
+    (fn : FunctionIntro n) (distinct : fn.params.toList.Nodup)
+    (returnFresh : fn.ret ∉ fn.params.toList) (selfFresh : fn.self ∉ fn.ret :: fn.params.toList)
+    (captures : CaptureContext (visibleScope scope fn.binders) input)
+    (callee : LinkedFunctionBody imports fn scope input)
+    (certificates : InstructionCertificates (GF := GF) imports)
+    (E : ExternalCtx) (L : LocalCtx) (env : Environment) (names : env.names.Perm scope) :
+    ⊢ typedInstruction E L (Context.interp env input) (env.close fn.expr)
+      ((⟨[], some (.function fn.scheme)⟩ : InstructionOutput).interp env) :=
+  typed_function_intro fn distinct returnFresh selfFresh captures
+    (instruction_client_closed (callee (closureParameter fn.scheme) static))
+    (fun selected call _ bodyEnv bodyNames retValue bound =>
+      instruction_client_typed (callee selected call) certificates _ (fun _ h => h) _
+        bodyEnv bodyNames (.nil retValue) bound)
+    E L env names
 
 theorem instruction_main_typed {imports ret e}
     (derivation : InstructionMainDerivation imports ret e)
