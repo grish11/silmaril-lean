@@ -406,7 +406,7 @@ structure AttributeRead (scope : Scope) where
   receiver : Name
   reference : GlobalReference scope receiver
   field : Name
-  readable : field = Core.Closure.Iterator.nextAttribute ∨ field = Core.Module.Dictionary.clearAttribute ∨
+  readable : field = Core.Closure.Iterator.nextAttribute ∨ (Core.Module.Dictionary.method? field).isSome = true ∨
     Core.Closure.Class.readable field = true
 
 def AttributeRead.source {scope : Scope} (read : AttributeRead scope) : Source.Expr :=
@@ -418,8 +418,8 @@ def attributeRead? (scope : Scope) (receivers : List Name) : (source : Source.Ex
     let reference ← globalReference? scope receiver
     if exact : field = Core.Closure.Iterator.nextAttribute then
       some ⟨⟨receiver, reference, field, .inl exact⟩, rfl⟩
-    else if clear : field = Core.Module.Dictionary.clearAttribute then
-      some ⟨⟨receiver, reference, field, .inr (.inl clear)⟩, rfl⟩
+    else if method : (Core.Module.Dictionary.method? field).isSome = true then
+      some ⟨⟨receiver, reference, field, .inr (.inl method)⟩, rfl⟩
     else
       guard (receivers.contains receiver)
       if readable : Core.Closure.Class.readable field = true then
@@ -451,6 +451,10 @@ inductive ArgumentTranslation (scope : Scope) : Source.Expr → CallArgument sco
   | attributeCall {source arguments read operands}
       (shape : CallTargetExpression source read.source arguments) (translated : PositionalValues scope arguments operands) :
       ArgumentTranslation scope source (.attributeCall read operands)
+  | dictionaryIndex {read : AttributeRead scope} {key operand}
+      (method : read.field = Core.Module.Dictionary.getItemAttribute)
+      (index : CallValueTranslation scope key operand) :
+      ArgumentTranslation scope (.subscript (.name read.receiver) key) (.attributeCall read [operand])
 
 inductive CallArguments (scope : Scope) :
     List (Source.ArgumentKind × Source.Expr) → List (CallArgument scope) → Prop where
@@ -465,6 +469,12 @@ def lowerCallArgument (scope : Scope) (receivers : List Name) : (source : Source
     match checked : entries.mapM Dictionary.entry? with
     | some display => .ok ⟨.dictionaryDisplay display, .dictionaryDisplay checked⟩
     | none => .error (.scalar .expressionProfile)
+  | .subscript (.name receiver) key => do
+    let some reference := globalReference? scope receiver | throw (.unresolvedGlobal receiver)
+    let checked ← lowerCallValue scope key
+    let read : AttributeRead scope :=
+      ⟨receiver, reference, Core.Module.Dictionary.getItemAttribute, .inr (.inl rfl)⟩
+    return ⟨.attributeCall read [checked.val], .dictionaryIndex (read := read) rfl checked.property⟩
   | source => do
     if let some ⟨(name, arguments), shape⟩ := callExpression? source then
       let some reference := globalReference? scope name | throw (.unresolvedGlobal name)
@@ -472,14 +482,14 @@ def lowerCallArgument (scope : Scope) (receivers : List Name) : (source : Source
       return ⟨.call name reference operands.val, .call shape operands.property⟩
     else if let some ⟨read, same⟩ := attributeRead? scope receivers source then
       return ⟨.attribute read, same ▸ .attribute read⟩
-    else if let some ⟨(callee, arguments), shape⟩ := callTargetExpression? source then
-      let some ⟨read, same⟩ := attributeRead? scope receivers callee | throw (.scalar .expressionProfile)
-      let operands ← lowerCallValues scope arguments
-      return ⟨.attributeCall read operands.val, .attributeCall (same.symm ▸ shape) operands.property⟩
     else
       match checked : Dictionary.checkedGet? scope source with
       | some test => return ⟨.dictionaryGet test, .dictionaryGet checked⟩
       | none =>
+        if let some ⟨(callee, arguments), shape⟩ := callTargetExpression? source then
+          let some ⟨read, same⟩ := attributeRead? scope receivers callee | throw (.scalar .expressionProfile)
+          let operands ← lowerCallValues scope arguments
+          return ⟨.attributeCall read operands.val, .attributeCall (same.symm ▸ shape) operands.property⟩
         let operand ← lowerCallValue scope source
         return ⟨.value operand.val, .value operand.property⟩
 

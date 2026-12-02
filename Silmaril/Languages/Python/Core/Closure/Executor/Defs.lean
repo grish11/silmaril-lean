@@ -236,7 +236,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
   | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .tuple _ | .tupleObject _
   | .tupleIterator _ | .tupleIteratorData _ => .error .nonFunction
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
-  | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionaryClear _ | .assertRaisesHelper _ => .error .nonFunction
+  | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
 
 abbrev readFreevars := readMetadata .freevars
 abbrev readCellvars := readMetadata .cellvars
@@ -367,9 +367,9 @@ def readValueAttribute (heap : Heap) (receiver : Value) (field : String) : Excep
   if field = Iterator.nextAttribute then Iterator.bindNext heap receiver
   else if field = Exception.contextAttribute then Exception.readContext heap receiver
   else
-    match receiver, field == Core.Module.Dictionary.clearAttribute with
-    | .dictionary object, true =>
-      if (heap.dictionaryEntries? object).isSome then .ok (.boundDictionaryClear object)
+    match receiver, Core.Module.Dictionary.method? field with
+    | .dictionary object, some method =>
+      if (heap.dictionaryEntries? object).isSome then .ok (.boundDictionary method object)
       else .error .unsupportedDictionaryOperand
     | _, _ => Class.readAttribute heap receiver field
 
@@ -402,6 +402,39 @@ def clearBoundDictionary {H : Type} (ops : Preparation H) (heap : H)
     | .ok _ reached => .ok .none reached
     | .error failure reached => .error failure reached
 
+/-- Read an exact dictionary after arity checking. The key and default
+already reflect all reached argument effects. -/
+def readBoundDictionary {Input : Type} (atom? : Input → Option Core.Module.Dictionary.Atom)
+    (heap : Heap) (object : Core.Module.Dictionary.Object)
+    (method : Core.Module.Dictionary.Method) (arguments : List Input) : Except Failure Value := do
+  let some entries := heap.dictionaryEntries? object | throw .unsupportedDictionaryOperand
+  match method, arguments with
+  | .get, [] => throw (.defined (Class.typeError "get expected at least 1 argument, got 0"))
+  | .get, [key] =>
+    let some needle := atom? key | throw .unsupportedDictionaryOperand
+    return (Core.Module.Dictionary.lookup entries needle).elim .none Value.ofTupleElement
+  | .get, [key, fallback] =>
+    let some needle := atom? key | throw .unsupportedDictionaryOperand
+    let some defaultValue := atom? fallback | throw .unsupportedDictionaryOperand
+    return Value.ofTupleElement ((Core.Module.Dictionary.lookup entries needle).getD defaultValue)
+  | .get, _ =>
+    throw (.defined (Class.typeError s!"get expected at most 2 arguments, got {arguments.length}"))
+  | .getItem, [key] =>
+    let some needle := atom? key | throw .unsupportedDictionaryOperand
+    let some value := Core.Module.Dictionary.lookup entries needle |
+      throw (.defined (.missingDictionaryKey needle))
+    return Value.ofTupleElement value
+  | .getItem, _ =>
+    throw (.defined (Class.typeError s!"dict.__getitem__() takes exactly one argument ({arguments.length} given)"))
+  | .clear, _ => throw .unsupportedPreparedCall
+
+def invokeBoundDictionary {H Input : Type} (ops : Preparation H) (heap : H)
+    (atom? : Input → Option Core.Module.Dictionary.Atom) (method : Core.Module.Dictionary.Method)
+    (object : Core.Module.Dictionary.Object) (arguments : List Input) : EStateM.Result Failure H Value :=
+  match method with
+  | .clear => clearBoundDictionary ops heap object arguments.length
+  | .get | .getItem => withHeap heap (readBoundDictionary atom? (ops.project heap) object method arguments)
+
 /-- A normal callback result raises the configured assertion. A matching
 exception returns None. Other failures leave with their reached heap. -/
 def settleDictionaryExpectation {H : Type} (expected : ExceptionClass) (onReturn : Option String) :
@@ -413,8 +446,8 @@ def settleDictionaryExpectation {H : Type} (expected : ExceptionClass) (onReturn
 
 def expectDictionaryException {H : Type} (ops : Preparation H) (heap : H) (onReturn : Option String) :
     List Value → EStateM.Result Failure H Value
-  | .exceptionClass expected :: .boundDictionaryClear object :: arguments =>
-    settleDictionaryExpectation expected onReturn (clearBoundDictionary ops heap object arguments.length)
+  | .exceptionClass expected :: .boundDictionary method object :: arguments =>
+    settleDictionaryExpectation expected onReturn (invokeBoundDictionary ops heap Value.tupleElement? method object arguments)
   | _ => .error .unsupportedPreparedCall heap
 
 /-- Immediate natives can mutate the reached heap without entering a
@@ -429,7 +462,7 @@ def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : Lis
   | .stockIterator operation => applyIteratorAction ops heap (Iterator.prepare (ops.project heap) operation arguments)
   | .boundIteratorNext receiver =>
     applyIteratorAction ops heap (Iterator.prepareBoundNext (ops.project heap) receiver arguments)
-  | .boundDictionaryClear object => clearBoundDictionary ops heap object arguments.length
+  | .boundDictionary method object => invokeBoundDictionary ops heap Value.tupleElement? method object arguments
   | .assertRaises onReturn => expectDictionaryException ops heap onReturn arguments
   | native => withHeap heap (native.invokePure (ops.project heap) arguments)
 
