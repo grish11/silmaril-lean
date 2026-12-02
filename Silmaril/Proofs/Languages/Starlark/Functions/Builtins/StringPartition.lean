@@ -32,7 +32,7 @@ theorem partitionMatch_boundaries {receiver separator : String} {offset : Nat}
     omega
   · exact boundaries
 
-private theorem decode_of_encoding {text : String} {bytes : ByteArray} (encoded : text.toUTF8 = bytes) :
+theorem fromUTF8?_of_encoding {text : String} {bytes : ByteArray} (encoded : text.toUTF8 = bytes) :
     String.fromUTF8? bytes = some text := by
   have valid : bytes.IsValidUTF8 := encoded ▸ text.isValidUTF8
   rw [String.fromUTF8?, dite_eq_left valid]
@@ -48,7 +48,7 @@ private theorem parts_eq {kind : StringPartition} {receiver : String} {separator
   | empty => rfl
   | hit nonempty found left right =>
     simp only [stringPartitionParts, ite_eq_right nonempty,
-      (byteSearches_iff_byteSearch ..).mp found, decode_of_encoding left, decode_of_encoding right]
+      (byteSearches_iff_byteSearch ..).mp found, fromUTF8?_of_encoding left, fromUTF8?_of_encoding right]
     rfl
   | firstMiss tag nonempty absent =>
     subst kind

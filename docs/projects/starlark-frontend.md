@@ -594,6 +594,15 @@ miss. An admitted match cuts the receiver only at UTF-8 boundaries.
 A failed argument or separator check preserves the reached effects.
 [Partition rules, allocation, and oracle scope](starlark-builtins.md#bound-string-partition-and-rpartition)
 
+### Bound string removeprefix and removesuffix
+
+Ordinary UTF-8 source admits direct and saved `.removeprefix` and
+`.removesuffix` calls with ordered operand preparation and spreads.
+A nonempty match at the selected edge removes one affix and returns
+an ordinary UTF-8 string. Empty and missing affixes return the receiver.
+The result or error preserves the state reached before dispatch.
+[Removal rules, representation, and oracle scope](starlark-builtins.md#bound-string-removeprefix-and-removesuffix)
+
 ### Bound dictionary get and clear
 
 Ordinary postfix expressions admit `.get` and `.clear` on dictionary

@@ -499,10 +499,48 @@ contents for valid UTF-8 operands. Subsequent length queries observe
 bytes in checked Starlark and Go and code points in CPython. The separate
 raw-byte receiver control reaches a partition in Go and uses a whole Unicode
 code point in CPython. In the checked evaluator, indexing stops before
-separator evaluation. The next related family is `removeprefix` and
-`removesuffix`, which can reuse the boundary argument for anchored
-matches and need a rule for the empty affix.
-[Pinned partition spec][spec-string-partition] · [Pinned rpartition spec][spec-string-rpartition] · [Pinned Go partition][go-string-partition] · [Pinned Go affix removal][go-string-removefix]
+separator evaluation.
+[Pinned partition spec][spec-string-partition] · [Pinned rpartition spec][spec-string-rpartition] · [Pinned Go partition][go-string-partition]
+
+## Bound string removeprefix and removesuffix
+
+Direct and saved calls use ordinary stock call preparation and take one
+positional string. Saved methods retain the original immutable receiver.
+The caller evaluates and expands operands in order. Dispatch checks
+keywords, arity, and affix type in that order. The tuple alternatives
+and optional bounds belong to the Boolean affix tests.
+
+The empty argument and a nonmatching affix return the receiver. A
+nonempty match at the selected edge removes exactly its byte width once.
+A match for the whole receiver yields the empty string. The checked
+remainder is an ordinary immutable UTF-8 value and neither success nor
+failure changes the reached language store. The result uses no language
+heap cell or sequence-growth check.
+
+`affixRemainder_valid` turns a nonempty prefix or suffix into an anchored
+byte occurrence and uses the partition boundary theorem to prove the
+remainder's UTF-8 validity. Independent removal rules specify the type
+error, empty and missing cases, and the exact retained bytes.
+`stringAffixRemovals_iff_stringRemoveAffixAt` gives agreement for the
+result or error and the full reached state. The stock call agreement
+preserves prior operand effects, and an operand error stops dispatch.
+[Proof headers](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [UTF-8 source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringRemoveAffixChecks.lean)
+
+The pinned spec specifies removal at most once and the string type.
+Pinned Go supplies positional validation and implements the empty and
+missing behavior with byte affix trimming. CPython agrees on the tested
+valid-text remainders. A later length query counts code points in
+CPython and bytes in the checked evaluator and Go. The raw-byte affix
+control distinguishes all three profiles. Go can remove the first byte
+of an encoded scalar and return an invalid fragment. CPython indexes
+the complete scalar and removes it. Checked Starlark rejects the
+fragment-producing index before dispatch. The checked string carrier
+contains well-formed UTF-8.
+
+`replace` is the next related stock operation. It needs nonoverlapping
+match progression, an empty-needle insertion rule, and a checked bound
+on the constructed result.
+[Pinned removeprefix spec][spec-string-removeprefix] · [Pinned removesuffix spec][spec-string-removesuffix] · [Pinned Go affix removal][go-string-removefix] · [Go 1.25.14 trimming][go-stdlib-removefix]
 
 ## Bound dictionary get and clear
 
@@ -812,3 +850,7 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [spec-string-rpartition]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7rpartition
 [go-string-partition]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1884-L1910
 [go-string-removefix]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1913-L1926
+
+[spec-string-removeprefix]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7removeprefix
+[spec-string-removesuffix]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7removesuffix
+[go-stdlib-removefix]: https://github.com/golang/go/blob/go1.25.14/src/internal/stringslite/strings.go#L129-L142

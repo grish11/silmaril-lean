@@ -5,6 +5,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSearch.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringPartition.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringRemoveAffix.Defs
 
 @[expose] public section
 
@@ -28,7 +29,8 @@ def typeName : Lists.Value → String
 
 def minArity : Builtin → Nat
   | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
-  | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _ => 1
+  | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _
+  | .stringRemoveAffix _ _ => 1
   | .bool | .list | .tuple | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .listPop _ | .dictUpdate _ => 0
   | .listInsert _ => 2
@@ -213,6 +215,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .stringAffix kind receiver, value => stringAffixAt kind receiver value none none
   | .stringSearch kind receiver, value => stringSearchAt kind receiver value none none
   | .stringPartition kind receiver, value => stringPartitionAt kind receiver value
+  | .stringRemoveAffix kind receiver, value => stringRemoveAffixAt kind receiver value
   | .dictGet address, key => getAt address key (.scalar .none)
   | .dictPop address, key => popAt address key none
   | .dictSetDefault address, key => setDefaultAt address key (.scalar .none)
@@ -240,7 +243,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .dictSnapshot kind address => snapshotAt kind address
     | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
     | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .listRemove _ | .listIndex _
-    | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _ =>
+    | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _ | .stringRemoveAffix _ _ =>
       throw (arityError id 0)
   | _, [], first :: second :: rest =>
     match id with

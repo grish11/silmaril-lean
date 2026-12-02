@@ -10,7 +10,7 @@ namespace Silmaril.Proofs.Languages.Starlark.Functions.Builtins
 open Silmaril.Languages.Starlark.Functions.Builtins
 open Silmaril.Languages.Starlark.Lists
 
-private theorem test_agrees (kind : StringAffix) (window candidate : List UInt8) (flag : Bool) :
+theorem affixTests_iff_affixTest (kind : StringAffix) (window candidate : List UInt8) (flag : Bool) :
     AffixTests kind window candidate flag ↔ affixTest kind window candidate = flag := by
   have tested : AffixTests kind window candidate (affixTest kind window candidate) := by
     cases kind
@@ -28,9 +28,9 @@ private theorem alternatives_eq {kind : StringAffix} {window : List UInt8} {posi
     affixAlternatives kind window position fields = out := by
   induction ran with
   | empty => rfl
-  | matched tested => simp only [affixAlternatives, (test_agrees ..).mp tested, ite_true]
+  | matched tested => simp only [affixAlternatives, (affixTests_iff_affixTest ..).mp tested, ite_true]
   | skipped tested _ ih =>
-    simp only [affixAlternatives, (test_agrees ..).mp tested, Bool.false_eq_true, ite_false, ih]
+    simp only [affixAlternatives, (affixTests_iff_affixTest ..).mp tested, Bool.false_eq_true, ite_false, ih]
   | @invalid position candidate rest notString =>
     cases candidate <;> first | exact (notString _ rfl).elim | rfl
 
@@ -43,16 +43,16 @@ private theorem alternatives_run (kind : StringAffix) (window : List UInt8) (pos
     case string text =>
       cases checked : affixTest kind window text.toUTF8.toList with
       | true => simpa only [affixAlternatives, checked, ite_true] using
-          (AffixAlternatives.matched (position := position) (rest := rest) ((test_agrees ..).mpr checked))
+          (AffixAlternatives.matched (position := position) (rest := rest) ((affixTests_iff_affixTest ..).mpr checked))
       | false => simpa only [affixAlternatives, checked, Bool.false_eq_true, ite_false] using
-          (AffixAlternatives.skipped ((test_agrees ..).mpr checked) (ih (position + 1)))
+          (AffixAlternatives.skipped ((affixTests_iff_affixTest ..).mpr checked) (ih (position + 1)))
     all_goals exact .invalid (by intro _ eq; cases eq)
 
 private theorem patterns_eq {heap : Heap} {kind : StringAffix} {window : List UInt8}
     {value : Value} {out : Except Error Bool} (ran : AffixPatterns heap kind window value out) :
     affixPattern heap kind window value = out := by
   cases ran with
-  | single tested => simp only [affixPattern, (test_agrees ..).mp tested]
+  | single tested => simp only [affixPattern, (affixTests_iff_affixTest ..).mp tested]
   | tupleError read => simp [affixPattern, bind, Except.bind, read]
   | tuple read ran => simp [affixPattern, bind, Except.bind, read, alternatives_eq ran]
   | @invalid value notString notTuple =>
@@ -61,7 +61,7 @@ private theorem patterns_eq {heap : Heap} {kind : StringAffix} {window : List UI
 private theorem patterns_run (heap : Heap) (kind : StringAffix) (window : List UInt8) (value : Value) :
     AffixPatterns heap kind window value (affixPattern heap kind window value) := by
   cases value
-  case string => exact .single ((test_agrees ..).mpr rfl)
+  case string => exact .single ((affixTests_iff_affixTest ..).mpr rfl)
   case tuple address =>
     simp only [affixPattern, bind, Except.bind]
     cases read : heap.tupleFields address with

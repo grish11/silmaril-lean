@@ -27,6 +27,10 @@ def StringAffix.name : StringAffix → String
   | .prefix => "startswith"
   | .suffix => "endswith"
 
+def StringAffix.removeName : StringAffix → String
+  | .prefix => "removeprefix"
+  | .suffix => "removesuffix"
+
 inductive StringSearch where
   | find | rfind | index | rindex | count
   deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
@@ -77,6 +81,7 @@ inductive Builtin where
   | dictClear (receiver : Address)
   | dictSnapshot (kind : DictSnapshot) (receiver : Address)
   | stringAffix (kind : StringAffix) (receiver : String)
+  | stringRemoveAffix (kind : StringAffix) (receiver : String)
   | stringSearch (kind : StringSearch) (receiver : String)
   | stringPartition (kind : StringPartition) (receiver : String)
   deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
@@ -104,6 +109,7 @@ def Builtin.name : Builtin → String
   | .dictUpdate _ => "update"
   | .dictSnapshot kind _ => kind.name
   | .stringAffix kind _ => kind.name
+  | .stringRemoveAffix kind _ => kind.removeName
   | .stringSearch kind _ => kind.name
   | .stringPartition kind _ => kind.name
 
@@ -273,6 +279,8 @@ inductive Error where
   | stringPartitionSeparatorType (kind : StringPartition) (value : Value)
   | emptyPartitionSeparator (kind : StringPartition)
   | invalidPartitionUTF8 (kind : StringPartition)
+  | stringRemoveAffixType (kind : StringAffix) (value : Value)
+  | invalidRemovedAffixUTF8 (kind : StringAffix)
   | listValueNotFound (method : Builtin) (value : Value)
   | invalidIndexUTF8
   | sliceTarget
@@ -429,7 +437,8 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
   | .builtin (.listRemove _) | .builtin (.listIndex _)
   | .builtin (.dictClear _) | .builtin (.dictSnapshot _ _) | .builtin (.dictPop _)
   | .builtin (.dictSetDefault _) | .builtin (.dictPopItem _) | .builtin (.dictUpdate _)
-  | .builtin (.stringAffix _ _) | .builtin (.stringSearch _ _) | .builtin (.stringPartition _ _) =>
+  | .builtin (.stringAffix _ _) | .builtin (.stringRemoveAffix _ _)
+  | .builtin (.stringSearch _ _) | .builtin (.stringPartition _ _) =>
     .error (.unhashableKey value)
   | .builtin id => .ok [.builtin id]
   | .string text => .ok [.string text]
@@ -509,6 +518,7 @@ inductive Attribute where
   | append | extend | clear | get | pop | insert | remove | index | popitem | setdefault | update
   | snapshot (kind : DictSnapshot)
   | affix (kind : StringAffix)
+  | removeAffix (kind : StringAffix)
   | partition (kind : StringPartition)
   | find | rfind | rindex | count
   deriving DecidableEq, Repr
@@ -534,6 +544,7 @@ def Attribute.bind : Attribute → Value → Option Builtin
   | .update, .dict address => some (.dictUpdate address)
   | .snapshot kind, .dict address => some (.dictSnapshot kind address)
   | .affix kind, .string text => some (.stringAffix kind text)
+  | .removeAffix kind, .string text => some (.stringRemoveAffix kind text)
   | .partition kind, .string text => some (.stringPartition kind text)
   | _, _ => none
 
@@ -555,13 +566,15 @@ def Attribute.name : Attribute → String
   | .update => "update"
   | .snapshot kind => kind.name
   | .affix kind => kind.name
+  | .removeAffix kind => kind.removeName
   | .partition kind => kind.name
 
 def Attribute.resolve (name : String) : Option Attribute :=
   let selectors : List Attribute :=
     [.append, .extend, .clear, .get, .pop, .insert, .remove, .index, .popitem, .setdefault, .update,
      .snapshot .keys, .snapshot .values, .snapshot .items, .affix .prefix, .affix .suffix,
-     .find, .rfind, .rindex, .count, .partition .first, .partition .last]
+     .find, .rfind, .rindex, .count, .partition .first, .partition .last,
+     .removeAffix .prefix, .removeAffix .suffix]
   selectors.find? (fun selector => selector.name == name)
 
 /-- Bind a receiver by address. The cell's contents and mutation guards are
