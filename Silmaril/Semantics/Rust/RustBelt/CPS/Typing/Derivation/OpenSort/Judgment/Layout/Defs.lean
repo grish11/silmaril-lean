@@ -3,6 +3,7 @@ module
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Owned.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Operational.Iris.Memcpy.Defs
 
 @[expose] public section
 
@@ -113,6 +114,7 @@ inductive LayoutCode (Γ : List VarSort) where
   | plain : Code Γ → LayoutCode Γ
   | readOne : LayoutPath Γ → LayoutCode Γ
   | assignOne : LayoutPath Γ → LayoutPath Γ → LayoutCode Γ
+  | memcpy : LayoutPath Γ → LayoutWidth Γ → LayoutPath Γ → LayoutCode Γ
   | letIn : LayoutCode Γ → LetTail Γ → LayoutCode Γ
 
 def LayoutCode.jump {n : Nat} (target : Val Γ) (args : Vector (Path Γ) n) : LayoutCode Γ :=
@@ -123,6 +125,8 @@ noncomputable def LayoutCode.interp (code : LayoutCode Γ) (env : Env GF Γ) : E
   | .plain code => code.interp env
   | .readOne address => .read .na1 (address.interp env)
   | .assignOne dst rhs => .write .na1 (dst.interp env) (rhs.interp env)
+  | .memcpy dst width src =>
+    memcpyExpr (dst.interp env) (.lit (.int (width.interp env : Int))) (src.interp env)
   | .letIn rhs tail => .letIn tail.binder (rhs.interp env) (tail.interp env)
 
 def LayoutCode.subst (code : LayoutCode Γ) (σ : Substitution Γ Δ) : LayoutCode Δ :=
@@ -130,6 +134,7 @@ def LayoutCode.subst (code : LayoutCode Γ) (σ : Substitution Γ Δ) : LayoutCo
   | .plain code => .plain (code.subst σ)
   | .readOne address => .readOne (address.subst σ)
   | .assignOne dst rhs => .assignOne (dst.subst σ) (rhs.subst σ)
+  | .memcpy dst width src => .memcpy (dst.subst σ) (width.subst σ) (src.subst σ)
   | .letIn rhs tail => .letIn (rhs.subst σ) (tail.subst σ)
 
 structure LayoutBodyJudgment (Γ : List VarSort) where
