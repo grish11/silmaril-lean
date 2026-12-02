@@ -316,4 +316,35 @@ theorem ofBitVec_toBitVec (x : PackedNat bits) : ofBitVec x.toBitVec = x := rfl
 
 theorem toNat_toBitVec (x : PackedNat bits) : x.toBitVec.toNat = x.val := rfl
 
+/-! ## Zero and exclusive or -/
+
+theorem slice_zero (off w : Nat) : slice 0 off w = 0 := by
+  rw [slice_eq, Nat.zero_div, Nat.zero_mod]
+
+theorem slice_xor (a b off w : Nat) : slice (a ^^^ b) off w = slice a off w ^^^ slice b off w := by
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [Nat.testBit_xor, testBit_slice, testBit_slice, testBit_slice, Nat.testBit_xor]
+  cases decide (i < w) <;> simp
+
+theorem getByte_zero (i : Nat) : (0 : PackedNat bits).getByte i = 0 := by
+  rw [← UInt8.toNat_inj, getByte, toNat_byte_eq_slice]; exact slice_zero _ _
+
+theorem getByte_xor (x y : PackedNat bits) (i : Nat) :
+    (x ^^^ y).getByte i = x.getByte i ^^^ y.getByte i := by
+  rw [← UInt8.toNat_inj, UInt8.toNat_xor, getByte, getByte, getByte, toNat_byte_eq_slice,
+    toNat_byte_eq_slice, toNat_byte_eq_slice]
+  exact slice_xor _ _ _ _
+
+theorem join_xor {lo hi : Nat} (a c : PackedNat lo) (b d : PackedNat hi) :
+    join a b ^^^ join c d = join (a ^^^ c) (b ^^^ d) := by
+  apply ext
+  apply Nat.eq_of_testBit_eq
+  intro j
+  show (Nat.lor a.val (Nat.shiftLeft b.val lo) ^^^ Nat.lor c.val (Nat.shiftLeft d.val lo)).testBit j
+    = (Nat.lor (a.val ^^^ c.val) (Nat.shiftLeft (b.val ^^^ d.val) lo)).testBit j
+  rw [Nat.testBit_xor, testBit_join a.isLt, testBit_join c.isLt,
+    testBit_join (Nat.xor_lt_two_pow a.isLt c.isLt)]
+  split <;> rw [Nat.testBit_xor]
+
 end Silmaril.Proofs.Prelude.PackedNat

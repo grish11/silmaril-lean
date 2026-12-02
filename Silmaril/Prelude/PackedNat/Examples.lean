@@ -2,6 +2,7 @@ module
 
 import Silmaril.Prelude.PackedNat.Words.Thms
 import Silmaril.Prelude.PackedNat.Sector.Thms
+import Silmaril.Prelude.PackedNat.Bytes.Thms
 
 /-! # Fixed-width bounded naturals: kernel-checked examples
 
@@ -51,6 +52,23 @@ example : page.getByte 0 = 0x55 ∧ page.getByte 4095 = 0x55 ∧ page.getByte 40
     (page.setByte 4000 0xAB).getByte 3999 = 0x55 ∧
     (page.setLane 64 511 0x0123456789ABCDEF).getLane 64 511 = ofNatWrap 0x0123456789ABCDEF ∧
     (page.getLane 8192 3).val = 2 ^ 8192 / 3 := by
+  decide +kernel
+
+/-! ## Zero, exclusive or, and bytes -/
+
+example : (0 : Packed128).val = 0 ∧ (0 : Packed8192).getByte 1000 = 0 ∧
+    (page ^^^ page) = 0 ∧ (page ^^^ 0) = page ∧
+    (page ^^^ ofNatWrap 0xFF).getByte 0 = 0x55 ^^^ 0xFF := by
+  decide +kernel
+
+/-- Short lists are zero-padded at the high end, long ones are rejected by the checked
+constructor, and only the wrapping constructor truncates. -/
+example : (ofListLE? [1, 2, 3] : Option (PackedNat 32)) = some (ofNatWrap 0x030201) ∧
+    (ofListLE? [1, 2, 3] : Option (PackedNat 32)).map toListLE = some [1, 2, 3, 0] ∧
+    (ofListLE? [1, 2, 3, 4, 5] : Option (PackedNat 32)) = none ∧
+    (ofListLEWrap [1, 2, 3, 4, 5] : PackedNat 32) = ofNatWrap 0x04030201 ∧
+    (ofListLE? (ofNatWrap 0x0123456789ABCDEF : PackedNat 64).toListLE : Option (PackedNat 64)) =
+      some (ofNatWrap 0x0123456789ABCDEF) := by
   decide +kernel
 
 /-! ## Split and join -/

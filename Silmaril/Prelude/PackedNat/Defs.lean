@@ -79,7 +79,8 @@ agree by a theorem rather than being duplicated:
 
 The bridges are in `Silmaril.Prelude.PackedNat.Sector` and
 `Silmaril.Crypto.Blake3.O256.Packed`; native words (`UInt8` … `UInt64`, `Bool`) and the
-split/join ladder below 128 bits are in `Silmaril.Prelude.PackedNat.Words`.
+split/join ladder below 128 bits are in `Silmaril.Prelude.PackedNat.Words`; little-endian byte
+lists (checked, zero-padded and wrapping) are in `Silmaril.Prelude.PackedNat.Bytes`.
 
 ## Elaborating `2 ^ bits`
 
@@ -150,6 +151,9 @@ def ofNatLt (n : Nat) (h : n < 2 ^ bits) : PackedNat bits := ⟨n, h⟩
 def zero : PackedNat bits := ⟨0, Nat.two_pow_pos bits⟩
 
 instance : Inhabited (PackedNat bits) := ⟨zero⟩
+
+/-- `0 : PackedNat bits` is `zero` (through core's `Zero.toOfNat0`). -/
+instance : Zero (PackedNat bits) := ⟨zero⟩
 
 theorem mask_lt_two_pow (w : Nat) : mask w < 2 ^ w := by
   show 1 <<< w - 1 < 2 ^ w
