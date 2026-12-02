@@ -652,11 +652,20 @@ theorem lowerBodyStmt_forIn (span : Span) (target : TargetPattern) (iterable : C
   rw [List.mapM_subtype (g := fun stmt => lowerBodyStmt stmt.span stmt.stmt) (fun _ _ => rfl),
     List.unattach_attach]
 
-private def lowerParameter (parameter : LocatedParameter) :
+/-- Lower a default through the same recursive placement as other module operands. -/
+def lowerParameter (parameter : LocatedParameter) :
     Except Diagnostic (Modules.Resolve.SourceParameter × List ApplicationSpans) := do
-  let defaultValue ← parameter.defaultValue.mapM lowerOperand
-  return (⟨parameter.name, defaultValue.map (Modules.Resolve.CompExpr.plain ∘ LoweredOperand.expression)⟩,
-    defaultValue.toList.flatMap LoweredOperand.applications)
+  let defaultValue ← parameter.defaultValue.mapM lowerPlacement
+  return (⟨parameter.name, defaultValue.map placedExpr⟩, defaultValue.toList.flatMap Prod.snd)
+
+/-- A placed header operand retains its recursively lowered plan and applications. -/
+theorem lowerParameter_placed (parameter : LocatedParameter) (operand : CallOperand)
+    (rhs : Modules.Resolve.CompExpr) (applications : List ApplicationSpans)
+    (present : parameter.defaultValue = some operand)
+    (lowered : lowerPlacement operand = .ok (.inr rhs, applications)) :
+    lowerParameter parameter = .ok (⟨parameter.name, some rhs⟩, applications) := by
+  simp [lowerParameter, present, lowered, Option.mapM, Functor.map, Except.map,
+    bind, Except.bind, pure, Except.pure, placedExpr]
 
 private def lowerFunction (fn : LocatedFunction FunctionStmt) :
     Except Diagnostic (Modules.Resolve.Command × List ApplicationSpans) := do
@@ -703,6 +712,24 @@ def lowerCommand (source : LocatedFileCommand) :
     let (command, calls) ← lowerIndexedAugmentation (.augmentIndex op) (.augmentIndexCompExpr op)
       receiver subscript value
     return some ⟨source.span, command, calls⟩
+
+/-- Header applications precede body applications. Each default uses the
+placement result associated with its source formal. -/
+theorem lowerCommand_define (span : Span) (fn : LocatedFunction FunctionStmt)
+    (positional keywordOnly : List (Modules.Resolve.SourceParameter × List ApplicationSpans))
+    (body : List LoweredBody)
+    (positionalLowered : fn.parameters.mapM lowerParameter = .ok positional)
+    (keywordLowered : (fn.keywordOnly.map LocatedKeywordOnly.parameters |>.getD []).mapM lowerParameter =
+      .ok keywordOnly)
+    (bodyLowered : (fn.body.mapM fun stmt => lowerBodyStmt stmt.span stmt.stmt) = .ok body) :
+    let signature : Modules.Resolve.SourceSignature :=
+      { positional := positional.map Prod.fst, keywordOnly := keywordOnly.map Prod.fst
+        varargs := (fn.keywordOnly.bind LocatedKeywordOnly.collector).map LocatedPositionalCollector.name
+        kwargs := fn.kwargs.map LocatedKeywordCollector.name }
+    lowerCommand ⟨span, .define fn⟩ = .ok (some ⟨span, .define fn.name signature (LoweredBody.sequence body),
+      (positional ++ keywordOnly).flatMap Prod.snd ++ body.flatMap LoweredBody.applications⟩) := by
+  simp [lowerCommand, lowerFunction, positionalLowered, keywordLowered, bodyLowered,
+    bind, Except.bind, pure, Except.pure]
 
 /-- A name assignment with a placed expression selects the checked comprehension command. -/
 theorem lowerCommand_assignPlacement (span : Span) (name : String) (value : CallOperand)

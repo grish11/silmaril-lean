@@ -56,7 +56,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     conditionalCallControls branchCallControls branchSyntaxControls branchSpanSource branchTestSpans
     listDisplayControls listSyntaxControls listSpanSource listDisplaySpans
     dictionaryDisplayControls dictionaryDisplaySyntax
-    comprehensionControls recursiveComprehensionControls placedOperandControls comprehensionStatementControls
+    comprehensionControls recursiveComprehensionControls placedOperandControls comprehensionStatementControls comprehensionDefaultControls
     comprehensionSyntax
     tupleDisplayControls tupleSyntaxControls tupleSpanSource tupleDisplaySpans forControls forSyntaxControls
     patternAssignmentControls patternAssignmentSyntax globalPatternControls globalPatternSyntax
@@ -138,7 +138,7 @@ open Silmaril.Languages.Starlark.Frontend.Module.Loader
     requiredOnlyWrapper requiredOnlyControls requiredOnlyFormalSpans
     CollectorControl collectorProducerLabel collectorWrapperLabel collectorProducer collectorWrapper
     collectorControls collectorHeaderControls collectorModuleControls collectorFormalSpans
-    defaultProducerLabel defaultWrapperLabel defaultProducer tracedDefaultProducer defaultWrapper failingDefaultWrapper
+    defaultProducerLabel defaultWrapperLabel defaultProducer tracedDefaultProducer defaultWrapper comprehensionDefaultWrapper failingDefaultWrapper
     defaultConsumer failingDefaultConsumer defaultHeaderSource defaultFormalSpans defaultCallHeaderControls
     KwargsControl kwargsProducerLabel kwargsWrapperLabel kwargsProducer kwargsWrapper
     kwargsControls kwargsHeaderControls kwargsModuleControls kwargsFormalSpans
@@ -172,7 +172,7 @@ private def collectorLoaderFixture (control : CollectorControl) : Json :=
   Json.mkObj [("name", toJson control.name), ("source", toJson control.source),
     ("accepts", toJson true), ("loader", loader)]
 
-private def defaultLoaderFixture (name : String) (fail trace : Bool) : Json :=
+private def defaultLoaderFixture (name : String) (fail trace : Bool) (wrapperOverride : Option String := none) : Json :=
   let (phase, want, wrapper, consumer, published) := if fail then
     ("runtime", "missing 1 argument (required)", failingDefaultWrapper, failingDefaultConsumer, [defaultProducerLabel])
   else
@@ -183,7 +183,7 @@ private def defaultLoaderFixture (name : String) (fail trace : Bool) : Json :=
   let effects := if trace then [("prints", toJson (["11", "22"] : List String))] else []
   let producer := if trace then tracedDefaultProducer else defaultProducer
   let loader := loaderObservation phase want "" ""
-    [(defaultProducerLabel, producer), (defaultWrapperLabel, wrapper)]
+    [(defaultProducerLabel, producer), (defaultWrapperLabel, wrapperOverride.getD wrapper)]
     [defaultWrapperLabel, defaultProducerLabel] ([("published", toJson published)] ++ aliases ++ effects)
   Json.mkObj [("name", toJson name), ("source", toJson consumer), ("accepts", toJson true), ("loader", loader)]
 
@@ -362,7 +362,7 @@ public def main (args : List String) : IO Unit := do
       ("module", Json.mkObj
         [("phase", toJson phase), ("want", toJson want),
           ("events", toJson (if events.isEmpty then "" else "[" ++ events ++ "]"))])]
-  let modules := modules ++ comprehensionStatementControls.toArray.map
+  let modules := modules ++ (comprehensionStatementControls ++ comprehensionDefaultControls).toArray.map
     fun (name, source, phase, want, events, bindings) =>
       Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson true),
         ("module", Json.mkObj [("phase", toJson phase), ("want", toJson want), ("events", toJson ("[" ++ events ++ "]")),
@@ -375,6 +375,8 @@ public def main (args : List String) : IO Unit := do
     requiredOnlyControls.toArray.map (keywordLoaderFixture requiredOnlyWrapper) ++
     collectorControls.toArray.map collectorLoaderFixture ++ #[
       defaultLoaderFixture "imported-default-call-reuse-and-override" false false,
+      defaultLoaderFixture "imported-comprehension-default-reuse-and-override" false false
+        (some comprehensionDefaultWrapper),
       defaultLoaderFixture "imported-default-call-failure-preempts-publication" true false,
       defaultLoaderFixture "go-default-call-effects-once-in-source-order" false true,
       defaultLoaderFixture "go-default-call-failure-retains-prefix-effects" true true] ++

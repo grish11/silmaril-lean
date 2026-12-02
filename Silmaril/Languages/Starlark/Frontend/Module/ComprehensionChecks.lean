@@ -385,6 +385,83 @@ private def reachedBindings (source : String) (state : Lists.State)
   (fun | .unpackArity 2 1 => true | _ => false)).any fun state =>
   reachedBindings partialDestructuring state [("a", some 7), ("b", none), ("c", none), ("d", none)]
 
+private def placedDefaults := setup ++
+  "seed=[7,8]\ndef f(seed=list(([mark(2,seed) for seed in mark(1,seed)])),\n" ++
+  "      flag=mark(3,True), *, data={n:mark(5,n+1) for n in mark(4,seed)}):\n" ++
+  "  if flag:\n    seed[0]+=data[7]\n  return seed\n" ++
+  "seed[0]=99\na=f()\nb=f()\nc=f(seed=[10],data={7:2})\n" ++
+  "out=a[0]+b[1]+c[0] if seed[0]==99 else 0"
+
+private def failedDefault := setup ++
+  "bag=[1,2]\ndef rejected(first=[mark(1,41) for n in [0]],\n" ++
+  "             bad={mark(2,n if n==1 else []):mark(3,n) for n in bag}, *, later=mark(9,0)):\n" ++
+  "  return first\nout=mark(10,99)"
+
+private def revisitedDefault := setup ++
+  "def size(value=[[y for x in source if mark(x,x) or y for y in [2]] for source in [[1],[0]]],\n" ++
+  "         *, later=mark(3,0)):\n  return len(value)\nout=size()"
+
+/-- The pinned Go revisit observation records its reused comprehension locals. -/
+public def comprehensionDefaultControls :
+    List (String × String × String × String × String × List (String × Option Int)) := [
+  ("comprehension-default-enclosing-scope-order-and-reuse", placedDefaults, "publication", "43",
+    historyText [1,2,2,3,4,5,5], [("n", none)]),
+  ("comprehension-default-failure-retains-effects", failedDefault, "runtime", "unhashable type: list",
+    historyText [1,2,3,2,3], [("rejected", none), ("out", none)]),
+  ("comprehension-default-go-reuses-locals-on-revisit", revisitedDefault, "publication", "2",
+    historyText [1,0,3], [])]
+
+#guard published placedDefaults 43 [1,2,2,3,4,5,5]
+#guard (failureState failedDefault [1,2,3,2,3] (fun | .unhashableKey (.list _) => true | _ => false)).any
+  fun state => reachedBindings failedDefault state [("rejected", none), ("out", none)]
+#guard (failureState revisitedDefault [1,0] (fun | .uninitialized slot => slot == fileSlot "y" | _ => false)).any
+  fun state => reachedBindings revisitedDefault state [("size", none), ("out", none)]
+
+-- Omitted arguments receive the original default list. Both a positional
+-- and a keyword-only comprehension result remain reachable through the closure.
+#guard (Id.run do
+  let .ok (.ok published state) := runUtf8 placedDefaults.toUTF8 | return false
+  let some (.function address) := published.exports.lookup "f" | return false
+  let .ok closure _ := Functions.getClosure address state | return false
+  let [(seed, .list saved), (flag, .scalar (.bool true)), (data, .dict dictionary)] :=
+    closure.defaults | return false
+  let some (.list override) := published.exports.lookup "c" | return false
+  return [seed, flag, data] == (["seed", "flag", "data"].map fileSlot) &&
+    published.exports.lookup "a" == some (.list saved) && published.exports.lookup "b" == some (.list saved) &&
+    override != saved && state.heap[saved]? == some ⟨.list [int 23, int 8], true⟩ &&
+    (state.heap[dictionary]?.any Lists.Cell.frozen) : Bool)
+
+-- Revisit the same lowered definition in a reached frame after changing its
+-- input. The previous successful closure and enclosing iterator survive the error.
+#guard (Id.run do
+  let .ok parsed := parseUtf8 failedDefault.toUTF8 | return false
+  let .ok resolved := Modules.Resolve.resolve parsed.toCommands | return false
+  let _ :: .exec (.defineWithDefaults name id defaults) :: earlierCommands :=
+    resolved.source.commands.reverse | return false
+  let host : Modules.Catalog := fun _ => none
+  let .ok () entered := Modules.runCommands resolved.program host earlierCommands.reverse (Modules.enter resolved.source {}) |
+    return false
+  let bagSlot := globalSlot "bag"
+  let .ok (.list bag) := entered.bindingValue bagSlot | return false
+  let .ok goodBag ready := Lists.allocate [int 1] entered | return false
+  let target := globalSlot name
+  let run := Modules.runCommand resolved.program host (.exec (.defineWithDefaults name id defaults))
+  let .ok () earlier := run (ready.write bagSlot goodBag) | return false
+  let .ok (.function old) := earlier.bindingValue target | return false
+  let before := { earlier.write bagSlot (.list bag) with iterators := [bag] }
+  let .error (.runtime (.unhashableKey (.list _))) reached := run before | return false
+  let added := reached.heap.toList.drop before.heap.size
+  return (reached.bindingValue target).toOption == some (.function old) &&
+    reached.slots target == before.slots target && reached.iterators == [bag] &&
+    observesEvents reached [1,2,3,9,1,2,3,2,3] &&
+    added.any (fun cell => cell.contents == .list [int 41]) &&
+    added.all (fun cell => match cell.contents with
+      | .function closure => closure.declaration != id
+      | _ => true) &&
+    defaults.all (fun (slot, _) =>
+      let saved := Functions.Comprehensions.defaultSlot slot
+      (reached.slots saved).isNone && (reached.bindings saved).isNone) : Bool)
+
 private def patternCallLocations : Bool := Id.run do
   let .ok parsed := parseUtf8 "a,b=take([f(x) for x in g()])".toUTF8 | return false
   let [command] := parsed.commands | return false
@@ -397,7 +474,7 @@ public def comprehensionSyntax : List (String × String × Option DiagnosticKind
   ("comprehension-missing-in", "out=[x for x [2]]", some (.unsupported .subscript), false),
   ("comprehension-bare-tuple-iterable", "out=[x for x in 1,2]", some (.expected "']', 'for' or 'if'"), false),
   ("comprehension-trailing-comma", "out={x:x for x in [2],}", some (.expected "'}', 'for' or 'if'"), false),
-  ("comprehension-parameter-default", "def f(x=[y for y in [1]]):\n  return x", some (.unsupported .collection), true),
+  ("comprehension-parameter-default", "def f(x=[y for y in [1]]):\n  return x", none, true),
   ("comprehension-augmented-subscript-store", "d=[0]\nd[0]+=[x for x in [2]][0]", none, true)]
 
 #guard comprehensionSyntax.all fun (_, source, expected, _) =>

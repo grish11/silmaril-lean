@@ -137,6 +137,42 @@ wrapper trace for lexical defaults and the standalone scalar parser
 retain their existing scope.
 [Default-call checks](../../Silmaril/Languages/Starlark/Frontend/Module/Loader/DefaultCallChecks.lean)
 
+### Comprehension-bearing defaults
+
+A UTF-8 module definition can use a recursive comprehension expression in
+a positional or keyword-only default. The same expression grammar and
+placement lowering handle grouping, nested comprehensions and enclosing
+operators or calls. The scalar and direct-call header profile still applies
+to defaults without comprehensions. File-local imports and existing
+collector signatures use the same checked path.
+
+The header resolves its reads in the enclosing module scope, including
+when a parameter or comprehension binder has the same name. The body
+resolves separately against the function layout. Evaluation proceeds
+through the positional and then keyword-only defaults in declaration
+order. Only after all defaults succeed does closure installation read the
+saved values and bind the function. Omitted arguments reuse those values
+and preserve their references across calls. Publication freezes reachable
+defaults.
+
+`moduleDefinitionDefaults_agrees` links located lowering and checked
+elaboration to the exact operational and denotational command result.
+`definition_exec_iff_denoteOrder` makes the per-default sequence and first
+failure explicit. A failed revisit of the same resolved definition keeps
+the previous closure and the effects of the reached default stages. The
+checks also observe retained allocations, frame restoration, and iterator
+release. The revisit runs the UTF-8 command against a reached Lean store.
+The default Go module policy rejects global redefinition.
+
+Pinned Go and CPython match the successful omission and override results
+and the effects of a failing middle default. When an inner comprehension
+site is revisited within a default, Lean and CPython report an uninitialized
+later binder. Go reuses that binder's old value and reaches the following
+default. The loader control checks file-local access and saved identity in
+Lean and Go. Nested definition syntax and the standalone scalar function
+parser retain their existing scope.
+[Core functions][functions-spec] · [Definition scope](starlark-functions.md#comprehensions-in-parameter-defaults) · [Source theorem](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Same-source controls](../../Silmaril/Languages/Starlark/Frontend/Module/ComprehensionChecks.lean)
+
 ### Bare-star keyword-only formals
 
 In a module function header, a bare `*` separates ordinary positional
@@ -1003,8 +1039,8 @@ display and immediate element positions on the same CRLF input. Shared
 controls cover nested lists and calls, function bodies, spreads, invalid
 separators, and a reached binding error. Lean inspects the allocation
 prefix. Go-only mutation traces check element order and skipped effects.
-The standalone scalar parser stays call-free. Collection displays at the
-root of parameter defaults remain outside the frontend profile.
+The standalone scalar parser stays call-free. Header displays are admitted
+when they contain a [comprehension](#comprehension-bearing-defaults).
 [List display checks](../../Silmaril/Languages/Starlark/Frontend/Module/ListDisplayChecks.lean) · [Theorems](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean)
 
 ### Calls in tuple displays
@@ -1195,8 +1231,8 @@ fresh-local comprehension distinction still applies. External comparisons
 observe source behavior. Exact heap agreement is between Lean's independent
 operational rules and its denotation.
 
-Comprehension-bearing parameter defaults and subscript or attribute leaves
-in mixed destructuring or generator targets remain outside the UTF-8 slice.
+Subscript or attribute leaves in mixed destructuring or generator targets
+remain outside the UTF-8 slice.
 Module names retain the existing rebinding policy.
 [Pinned augmentation][augmented-spec] · [Pinned mutation rules][mutation-spec] · [Pinned repetition][repetition-spec] · [Go tuple repetition][go-tuple-repeat] · [Exact outcomes](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [Controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean)
 
@@ -1381,7 +1417,7 @@ reports those errors at its source boundary.
   Extend the normalized module adapter with additional call positions.
   Broader load spellings and
   positions can extend the leading-load profile.
-- Extend comprehension text to defaults and mixed assignment patterns.
+- Extend comprehension text to mixed assignment patterns.
 - Add attribute selection with bound-method values and call agreement.
   String formatting, bytes and set carriers, and lambdas have separate
   evaluation and validation prerequisites.
@@ -1397,6 +1433,7 @@ reports those errors at its source boundary.
 [augmented-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#augmented-assignments
 [repetition-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#arithmetic-operations
 [go-tuple-repeat]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1145-L1155
+[functions-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#functions
 [mutation-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#iteration
 [go-comp-resolve]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/resolve/resolve.go#L686-L712
 [layout-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#special-tokens

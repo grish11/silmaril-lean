@@ -587,9 +587,15 @@ structure ResolvedBody where
   (reads.eraseDups.filter fun binding => binding.scope == .global || !owned.contains binding.name).map
     fun binding => ⟨binding, binding⟩
 
-private def compileDefinition (parent : Context) (parameters : SourceSignature) (layout : FunctionLayout)
-    (compile : BlockContext → Build ResolvedBody) :
-    Build (DeclarationId × Option (List (Binding × Comprehensions.Expression)) × List Binding) := do
+/-- A resolved header carries the call signature and any definition-time stages. -/
+structure ResolvedDefinitionSignature where
+  signature : Functions.Signature
+  stagedDefaults : Option (List (Binding × Comprehensions.Expression))
+  reads : List Binding
+
+/-- Resolve positional then keyword-only defaults in the defining context. -/
+def elaborateDefinitionSignature (parent : Context) (parameters : SourceSignature) :
+    StateT Program (Except Error) ResolvedDefinitionSignature := do
   let positional ← parameters.positional.mapM (readParameter parent)
   let keywords ← parameters.keywordOnly.mapM (readParameter parent)
   let named := positional ++ keywords
@@ -602,12 +608,18 @@ private def compileDefinition (parent : Context) (parameters : SourceSignature) 
   let signature : Functions.Signature :=
     ⟨positionalSlots, keywordSlots,
     parameters.varargs.map fileSlot, parameters.kwargs.map fileSlot⟩
+  return ⟨signature, stagedDefaults, named.flatMap ResolvedParameter.reads⟩
+
+private def compileDefinition (parent : Context) (parameters : SourceSignature) (layout : FunctionLayout)
+    (compile : BlockContext → Build ResolvedBody) :
+    Build (DeclarationId × Option (List (Binding × Comprehensions.Expression)) × List Binding) := do
+  let header ← elaborateDefinitionSignature parent parameters
   let body ← compile layout.block
   let captures := captureNames (parameters.parameterNames ++ layout.locals) body.reads
   let program ← get
-  set (program.push ⟨signature, layout.locals.map fileSlot, captures, body.code⟩)
+  set (program.push ⟨header.signature, layout.locals.map fileSlot, captures, body.code⟩)
   -- A child needs its captures when it is defined. Its defaults also read the parent.
-  return (program.size, stagedDefaults, named.flatMap ResolvedParameter.reads ++ captures.map FreeName.source)
+  return (program.size, header.stagedDefaults, header.reads ++ captures.map FreeName.source)
 
 def compileBody (block : BlockContext) (statement : Statement) : StateT Program (Except Error) ResolvedBody :=
   let context := block.reads
@@ -795,7 +807,7 @@ theorem compileBody_requiredDefinition (parent : BlockContext) (name : String) (
       .ok (⟨.define (fileSlot name) next.size, captures.map FreeName.source⟩,
         next.push ⟨requiredSignature parameters, layout.locals.map fileSlot, captures, resolved.code⟩) := by
   simp only [SourceSignature.required] at collected
-  simp [compileBody, collected, compileDefinition, SourceSignature.required, required_names,
+  simp [compileBody, collected, compileDefinition, elaborateDefinitionSignature, SourceSignature.required, required_names,
     bind, StateT.bind, lift_ok, get_build, set_build, read_required, plain_required, required_reads,
     Except.bind, pure, StateT.pure, Except.pure, compiled, requiredSignature]
 
@@ -852,6 +864,22 @@ def elaborateCommand (block : BlockContext) (command : Command) :
   | .augmentIndexCompExpr op receiver subscript rhs => do
     let (code, _) ← resolveAugmentIndexCompExpr context receiver subscript rhs (TopCode.augmentIndexCompExpr op)
     return .exec code
+
+/-- Default resolution uses the enclosing block reads, while body resolution
+uses the function layout. The staged header installs one declaration. -/
+theorem elaborateCommand_stagedDefinition (block : BlockContext) (name : String) (source : SourceSignature)
+    (body : Statement) (initial afterDefaults finalBody : Program)
+    (layout : FunctionLayout) (signature : Functions.Signature)
+    (defaults : List (Binding × Comprehensions.Expression)) (reads : List Binding) (compiled : ResolvedBody)
+    (collected : collectFunctionLayout block.reads source body = .ok layout)
+    (header : elaborateDefinitionSignature block.reads source initial = .ok (⟨signature, some defaults, reads⟩, afterDefaults))
+    (bodyCode : compileBody layout.block body afterDefaults = .ok (compiled, finalBody)) :
+    let captures := captureNames (source.parameterNames ++ layout.locals) compiled.reads
+    elaborateCommand block (.define name source body) initial =
+      .ok (.exec (.defineWithDefaults name finalBody.size defaults),
+        finalBody.push ⟨signature, layout.locals.map fileSlot, captures, compiled.code⟩) := by
+  simp [elaborateCommand, compileDefinition, collected, header, bodyCode, lift_ok, get_build, set_build,
+    bind, StateT.bind, Except.bind, pure, StateT.pure, Except.pure]
 
 theorem elaborateCommand_load (block : BlockContext) (label : String) (first : Modules.Import)
     (rest : List Modules.Import) (program : Program) :
@@ -983,7 +1011,7 @@ theorem elaborateCommand_plainPositionalDefinition (block : BlockContext) (name 
   have optionalPlain := plain_optional defaults
   rw [List.mapM_map] at optionalPlain
   have requiredPlain := plain_required required
-  simp [elaborateCommand, collected, compileDefinition, List.mapM_append, List.mapM_map,
+  simp [elaborateCommand, collected, compileDefinition, elaborateDefinitionSignature, List.mapM_append, List.mapM_map,
     read_required, optionalRead, requiredPlain, optionalPlain, requiredSignature,
     bind, StateT.bind, Except.bind, lift_ok, get_build, set_build, pure, StateT.pure, Except.pure, bodyCode]
 
@@ -1073,7 +1101,7 @@ theorem compileBody_plainParameterDefinition (block : BlockContext) (name : Stri
   rw [List.mapM_map] at keywordPlain
   have reads := keyword_reads keywords
   rw [List.flatMap_map] at reads
-  simp [compileBody, collected, compileDefinition, List.mapM_append, List.mapM_map,
+  simp [compileBody, collected, compileDefinition, elaborateDefinitionSignature, List.mapM_append, List.mapM_map,
     read_required, optionalRead, keywordRead, plain_required, keywordPlain, requiredSignature,
     required_reads, optionalPlain, bind, StateT.bind, Except.bind, lift_ok, get_build, set_build,
     pure, StateT.pure, Except.pure, bodyCode]

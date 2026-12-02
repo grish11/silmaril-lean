@@ -903,7 +903,7 @@ private def parseModuleExpr (exprFuel : Nat) (s : Stream) : Except Diagnostic (C
   parseModuleOperand exprFuel (4 * exprFuel) 0 s
 
 -- Keep the scalar default grammar and admit one direct call at its root.
-private def parseModuleDefault : DefaultParser := fun fuel s => do
+private def parsePlainModuleDefault : DefaultParser := fun fuel s => do
   match s.remaining with
   | ⟨.name _, _⟩ :: ⟨.symbol "(", _⟩ :: _ =>
     let (value, rest) ← parseModuleExpr fuel s
@@ -916,6 +916,20 @@ private def parseModuleDefault : DefaultParser := fun fuel s => do
   | _ =>
     let (value, rest) ← parseLocatedExpr fuel s
     return (.scalar value, rest)
+
+-- Select recursive expression parsing only for a comprehension-bearing default.
+-- In a parsed module expression, the reserved keyword 'for' occurs only in a
+-- comprehension clause. Restrict the check to tokens consumed by this expression.
+private def parseModuleDefault : DefaultParser := fun fuel s => do
+  let ordinary := parsePlainModuleDefault fuel s
+  if ordinary.toOption.any (fun (_, rest) =>
+      rest.peek.kind == .symbol "," || rest.peek.kind == .symbol ")") then
+    return ← ordinary
+  if let .ok (value, rest) := parseModuleExpr fuel s then
+    let consumed := s.remaining.takeWhile (fun token => token.span.start.byte < rest.lastEnd.byte)
+    if consumed.any (fun token => token.kind == .keyword "for") then
+      return (value, rest)
+  ordinary
 
 private def startsModuleExpr : TokenKind → Bool
   | .name _ | .integer _ | .float _ | .plainString _ => true

@@ -68,6 +68,35 @@ theorem lowerPlacement_of_lowerOperand (operand : CallOperand) (value : LoweredO
     lowerPlacement operand = .ok (.inl value.expression, value.applications) :=
   Silmaril.Proofs.Languages.Starlark.Frontend.Module.lowerPlacement_of_lowerOperand operand value ran
 
+open Modules.Resolve in
+/-- After UTF-8 parsing, a successfully lowered definition uses the enclosing
+read environment for its header and the collected function layout for its body.
+The independent module judgment gives the complete reached definition outcome. -/
+theorem moduleDefinitionDefaults_agrees (span : Span) (fn : LocatedFunction FunctionStmt)
+    (source : SourceSignature) (body : Statement) (applications : List ApplicationSpans)
+    (lowered : lowerCommand ⟨span, .define fn⟩ = .ok (some ⟨span, .define fn.name source body, applications⟩))
+    (block : BlockContext) (initial afterDefaults finalBody : Functions.Program)
+    (layout : FunctionLayout) (signature : Functions.Signature)
+    (defaults : List (Binding × Functions.Comprehensions.Expression))
+    (reads : List Binding) (compiled : ResolvedBody)
+    (collected : collectFunctionLayout block.reads source body = .ok layout)
+    (header : elaborateDefinitionSignature block.reads source initial = .ok (⟨signature, some defaults, reads⟩, afterDefaults))
+    (bodyCode : compileBody layout.block body afterDefaults = .ok (compiled, finalBody))
+    (host : Modules.Catalog) (state : Lists.State) (out : Modules.Result Unit) :
+    let captures := captureNames (source.parameterNames ++ layout.locals) compiled.reads
+    let final := finalBody.push ⟨signature, layout.locals.map Modules.fileSlot, captures, compiled.code⟩
+    let command := Modules.Command.exec (.defineWithDefaults fn.name finalBody.size defaults)
+    (lowerCommand ⟨span, .define fn⟩).map (Option.map LocatedCommand.command) =
+        .ok (some (.define fn.name source body)) ∧
+      elaborateCommand block (.define fn.name source body) initial = .ok (command, final) ∧
+      (Modules.Executes final host state command out ↔
+        Modules.afterCode (Functions.denoteBody final (List.range final.size)
+          (Functions.Comprehensions.definitionWithDefaults Functions.Comprehensions.directStages
+            (Modules.globalSlot fn.name) finalBody.size defaults) state) = out) :=
+  ⟨by rw [lowered]; rfl,
+    elaborateCommand_stagedDefinition _ _ _ _ _ _ _ _ _ _ _ _ collected header bodyCode,
+    Modules.executes_iff_runCommand _ _ _ _ _⟩
+
 /-- A successfully lowered and resolved expression statement keeps its effects
 in the exact module command outcome without a language destination. -/
 theorem moduleEvalPlacement_agrees (span : Span) (operand : CallOperand)
