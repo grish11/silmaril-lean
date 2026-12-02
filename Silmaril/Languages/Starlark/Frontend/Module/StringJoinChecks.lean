@@ -75,12 +75,12 @@ public def joinOuterGuardControl : MethodControl :=
 
 private def guardedState : Lists.State := {
   heap := #[⟨.list [.string "é", .string "雪"], true⟩,
-    ⟨.list [.string "é", int 7, .scalar .none], false⟩]
+    ⟨.list [Lists.Value.ofStringBytes #[195], int 7, .scalar .none], false⟩]
   iterators := [1, 0] }
 
 -- The result and full state include any guards held before dispatch.
 #guard
-  let join := Functions.Builtins.stringJoinAt "🙂"
+  let join := Functions.Builtins.stringJoinAt "🙂".toUTF8.data
   let keeps (reached : Lists.State) :=
     reached.heap == guardedState.heap && reached.iterators == guardedState.iterators
   (match join (.list 0) guardedState with

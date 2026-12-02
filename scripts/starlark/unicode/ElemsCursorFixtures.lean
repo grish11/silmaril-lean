@@ -10,5 +10,5 @@ public def main (args : List String) : IO Unit := do
   let dir : System.FilePath := output
   for (name, source) in [("iteration", elemsIterationSource), ("unpack-short", elemsUnpackFault),
       ("unpack-long", elemsLongUnpackFault), ("arity", elemsArityFault), ("mapping", elemsMappingFault),
-      ("plain", elemsPlainStringFault), ("update", elemsUpdateFault), ("join", elemsJoinBoundary)] do
+      ("plain", elemsPlainStringFault), ("update", elemsUpdateFault), ("join", elemsJoinReassembly)] do
     IO.FS.writeFile (dir / (name ++ ".star")) source

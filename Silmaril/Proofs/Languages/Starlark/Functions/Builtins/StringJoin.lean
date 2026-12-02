@@ -2,7 +2,6 @@ module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringJoin.Operational.Defs
 import Silmaril.Languages.Starlark.Lists.Iteration.Thms
-import Init.Data.String.Lemmas.Intercalate
 
 public section
 
@@ -12,70 +11,93 @@ open Silmaril.Languages.Starlark.Functions.Builtins
 open Silmaril.Languages.Starlark.Lists
 open Silmaril.Languages.Starlark.Lists.Iteration
 
-private theorem texts_eq {cursor : Cursor} {out : Except Error (List String)}
-    (ran : JoinTexts cursor out) (reversed : List String) :
-    collectJoinTexts cursor reversed = out.map (reversed.reverse ++ ·) := by
+private theorem pieces_eq {cursor : Cursor} {out : Except Error (List (Array UInt8))}
+    (ran : JoinPieces cursor out) (reversed : List (Array UInt8)) :
+    collectJoinPieces cursor reversed = out.map (reversed.reverse ++ ·) := by
   induction ran generalizing reversed with
   | done step =>
-    rw [collectJoinTexts, step]
+    rw [collectJoinPieces, step]
     simp [Except.map]
-  | @badType cursor rest value step invalid =>
-    rw [collectJoinTexts, step]
-    cases value <;> first | exact (invalid _ rfl).elim | rfl
-  | @text cursor rest text out step _ ih =>
-    rw [collectJoinTexts, step]
-    change collectJoinTexts rest (text :: reversed) = _
+  | badType step invalid =>
+    rw [collectJoinPieces, step]
+    simp [invalid, Except.map]
+  | @part cursor rest value bytes out step observed _ ih =>
+    rw [collectJoinPieces, step]
+    simp only [observed]
+    change collectJoinPieces rest (bytes :: reversed) = _
     rw [ih]
     cases out <;> simp [Except.map, List.reverse_cons, List.append_assoc]
 
-private theorem texts_total (cursor : Cursor) : ∃ out, JoinTexts cursor out := by
+private theorem pieces_total (cursor : Cursor) : ∃ out, JoinPieces cursor out := by
   cases step : cursor.advance with
   | none => exact ⟨_, .done step⟩
   | some item =>
     obtain ⟨value, rest⟩ := item
-    cases value with
-    | string text =>
-      obtain ⟨_, ran⟩ := texts_total rest
-      exact ⟨_, .text step ran⟩
-    | _ => exact ⟨_, .badType step (by intro _ eq; cases eq)⟩
+    cases observed : value.stringBytes? with
+    | none => exact ⟨_, .badType step observed⟩
+    | some bytes =>
+      obtain ⟨_, ran⟩ := pieces_total rest
+      exact ⟨_, .part step observed ran⟩
 termination_by cursor.remaining
 decreasing_by exact Cursor.advance_decreases step
 
-private theorem byte_size (separator : String) (texts : List String) :
-    joinedByteSize separator texts = (separator.intercalate texts).utf8ByteSize := by
-  induction texts with
+private theorem join_fold (separator first : Array UInt8) (rest : List (Array UInt8)) :
+    (rest.foldl (fun out piece => (out ++ separator) ++ piece) first).toList =
+      separator.toList.intercalate ((first :: rest).map Array.toList) := by
+  induction rest generalizing first with
+  | nil => simp
+  | cons next rest ih =>
+    rw [List.foldl_cons, ih]
+    cases rest <;> simp [List.intercalate_cons_cons, List.append_assoc]
+
+theorem joinedBytes_toList (separator : Array UInt8) (pieces : List (Array UInt8)) :
+    (joinedBytes separator pieces).toList = separator.toList.intercalate (pieces.map Array.toList) := by
+  cases pieces with
+  | nil => rfl
+  | cons first rest => exact join_fold separator first rest
+
+private theorem byte_size (separator : Array UInt8) (pieces : List (Array UInt8)) :
+    joinedByteSize separator pieces =
+      (separator.toList.intercalate (pieces.map Array.toList)).length := by
+  induction pieces with
   | nil => simp [joinedByteSize]
   | cons first rest ih =>
     cases rest with
     | nil => simp [joinedByteSize]
     | cons next tail =>
-      rw [String.intercalate_cons_cons, String.utf8ByteSize_append, String.utf8ByteSize_append, ← ih]
+      simp only [List.map_cons] at ih ⊢
+      rw [List.intercalate_cons_cons]
+      simp only [List.length_append, Array.length_toList, ← ih]
       simp [joinedByteSize, Nat.mul_succ]
       omega
 
-private theorem result_eq {separator : String} {cursor : Cursor} {out : Except Error String}
+private theorem result_eq {separator : Array UInt8} {cursor : Cursor} {out : Except Error Value}
     (ran : JoinResults separator cursor out) : stringJoinQuery separator cursor = out := by
   cases ran with
-  | elementError texts =>
-    simp [stringJoinQuery, texts_eq texts [], Except.map, bind, Except.bind]
-  | tooLarge texts size =>
-    simp [stringJoinQuery, texts_eq texts [], Except.map, bind, Except.bind, checkSequenceSize,
-      byte_size, Nat.not_le.mpr size]
-  | joined texts size =>
-    simp [stringJoinQuery, texts_eq texts [], Except.map, bind, Except.bind, checkSequenceSize,
-      byte_size, size]
+  | elementError pieces =>
+    simp [stringJoinQuery, pieces_eq pieces [], Except.map, bind, Except.bind]
+  | tooLarge pieces bytes size =>
+    simp [stringJoinQuery, pieces_eq pieces [], Except.map, bind, Except.bind, checkSequenceSize,
+      byte_size, bytes, Nat.not_le.mpr size]
+  | @joined pieces bytes collected intercalated size =>
+    have rendered : joinedBytes separator pieces = bytes.toArray := by
+      apply Array.ext'
+      simpa using (joinedBytes_toList separator pieces).trans intercalated
+    simp [stringJoinQuery, pieces_eq collected [], Except.map, bind, Except.bind, checkSequenceSize,
+      byte_size, intercalated, size, rendered]
     rfl
 
-private theorem result_total (separator : String) (cursor : Cursor) : ∃ out, JoinResults separator cursor out := by
-  obtain ⟨result, texts⟩ := texts_total cursor
+private theorem result_total (separator : Array UInt8) (cursor : Cursor) :
+    ∃ out, JoinResults separator cursor out := by
+  obtain ⟨result, pieces⟩ := pieces_total cursor
   cases result with
-  | error => exact ⟨_, .elementError texts⟩
+  | error => exact ⟨_, .elementError pieces⟩
   | ok parts =>
-    by_cases fits : (separator.intercalate parts).utf8ByteSize ≤ sequenceSizeLimit
-    · exact ⟨_, .joined texts fits⟩
-    · exact ⟨_, .tooLarge texts (Nat.lt_of_not_ge fits)⟩
+    by_cases fits : (separator.toList.intercalate (parts.map Array.toList)).length ≤ sequenceSizeLimit
+    · exact ⟨_, .joined pieces rfl fits⟩
+    · exact ⟨_, .tooLarge pieces rfl (Nat.lt_of_not_ge fits)⟩
 
-private theorem join_eq {state : State} {separator : String} {source : Value} {out : Outcome Value}
+private theorem join_eq {state : State} {separator : Array UInt8} {source : Value} {out : Outcome Value}
     (ran : StringJoins state separator source out) : stringJoinAt separator source state = out := by
   cases ran with
   | notIterable read => simp [stringJoinAt, read]
@@ -83,11 +105,11 @@ private theorem join_eq {state : State} {separator : String} {source : Value} {o
   | @cursor guard cursor reached result read scan =>
     rw [stringJoinAt, read]
     change restoreIterators reached.iterators
-      (fromExcept ((stringJoinQuery separator cursor).map Value.string) (enterIterator reached guard)) = _
+      (fromExcept (stringJoinQuery separator cursor) (enterIterator reached guard)) = _
     rw [result_eq scan]
     cases result <;> cases guard <;> rfl
 
-theorem stringJoins_iff_stringJoinAt (state : State) (separator : String) (source : Value) (out : Outcome Value) :
+theorem stringJoins_iff_stringJoinAt (state : State) (separator : Array UInt8) (source : Value) (out : Outcome Value) :
     StringJoins state separator source out ↔ stringJoinAt separator source state = out := by
   constructor
   · exact join_eq
@@ -106,7 +128,7 @@ theorem stringJoins_iff_stringJoinAt (state : State) (separator : String) (sourc
       obtain ⟨_, ran⟩ := result_total separator cursor
       exact ⟨_, .cursor read ran⟩
 
-theorem stringJoinAt_finishState (separator : String) (source : Value) (state : State) :
+theorem stringJoinAt_finishState (separator : Array UInt8) (source : Value) (state : State) :
     finishState (stringJoinAt separator source state) = state := by
   have unchanged : finishState (acquireIterator source state) = state := by
     cases source <;> simp [acquireIterator, iterationSource, map_finishState, listElements,

@@ -409,7 +409,7 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
   | stringSplitLimited {kind : StringSplit} {receiver : String} {sep count : Lists.Value} {out : Outcome Lists.Value} :
       StringSplits state kind receiver (some sep) (some count) out →
       Invokes state (.stringSplit kind receiver) ⟨[sep, count], []⟩ out
-  | stringJoin {receiver : String} {source : Lists.Value} {out : Outcome Lists.Value} :
+  | stringJoin {receiver : Array UInt8} {source : Lists.Value} {out : Outcome Lists.Value} :
       StringJoins state receiver source out → Invokes state (.stringJoin receiver) ⟨[source], []⟩ out
   | stringElems {bytes : Array UInt8} :
       Invokes state (.stringElems bytes) ⟨[], []⟩ (.ok (.stringElems bytes) state)

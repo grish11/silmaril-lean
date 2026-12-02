@@ -702,39 +702,45 @@ source string literals and raw invalid UTF-8 remain outside this slice.
 
 ## Bound string join
 
-Ordinary UTF-8 source admits direct and saved `join` with the existing
-stock call and spread semantics. Selection captures the separator.
-Dispatch rejects keywords, then checks for one positional argument,
-then acquires the checked iterator from the reached state. This order
-retains edits and any earlier failures from argument preparation.
+Direct and saved `join` capture the separator's bytes. Receivers and
+yielded strings can use either the valid UTF-8 or raw string carrier.
+Dispatch rejects keywords, checks for one positional argument, then
+acquires the iterator from the reached state. All earlier argument
+effects and failures follow the ordinary call rules.
 
 The admitted iterables are lists and tuples in field order, dictionaries
-in insertion order of their keys, ranges, and string element views.
-An empty
-range returns the empty string. A nonempty range reaches an integer as
-its first invalid element. A plain string is noniterable in Starlark.
-The checked cursor reports the first yield outside the valid UTF-8 string
-representation without reaching another element. Empty strings count as elements and contribute an
-ordinary separator between each pair of adjacent elements.
+in key insertion order, ranges, and string element views. The scan stops
+at the first non-string without reaching another element. Empty strings
+count as elements. An empty iterable returns the empty string and a
+single element contributes its bytes without any separator. Plain
+strings themselves are noniterable.
 
-After validation, the executable counts string and separator UTF-8 bytes
-and applies the 65,536-byte output ceiling before construction. A reached
-non-string therefore takes precedence over a size error. The independent
-rules agree with the executable on the actual output byte length, the
-string or error, and the full reached state. The call restores the incoming
-iterator stack on every exit and allocates no language heap cell.
-[Proof header](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [UTF-8 source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringJoinChecks.lean)
+After validating the yields, the executable computes the exact byte
+length and applies the 65,536-byte ceiling before assembly. A reached
+type error therefore takes precedence over an oversized result. Assembly
+copies each fragment's bytes and inserts the separator between successive
+fragments. The complete output uses the ordinary text carrier when the
+bytes form valid UTF-8 and the raw Starlark string carrier otherwise.
+For example, `"".join("é".elems())` returns `"é"`, and joining
+`["A","z"]` with its first element as separator preserves bytes
+`41 c3 7a`.
 
-The written spec and pinned Go require an iterable of strings. Go calls
-`Done` after acquiring its iterator, including when the first non-string
-causes an error. The oracle checks subsequent host mutation after a failed
-call, and the checked controls also cover a previously active guard.
-Go and CPython accept the 65,537-byte fixture. CPython iterates plain text
-and permits the tested list mutation during an outer iteration.
-The checked join admits ASCII element views. It rejects a reached raw
-fragment, where Go accepts it and can reassemble the original text.
+`joinedBytes_toList` proves exact ordered intercalation. The independent
+join rules test the length of that byte list and agree with the executable
+on the exact value or first error and the full reached state. The call
+restores the incoming iterator stack on every exit and allocates no
+language heap cell.
+[Proofs](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [UTF-8 controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringJoinChecks.lean) · [Raw fragment controls](../../Silmaril/Languages/Starlark/Frontend/Module/RawStringJoinChecks.lean)
+
+Pinned Go appends raw bytes for every string and separator, so both valid
+reassembly and invalid output agree with the checked byte observation.
+It calls `Done` after iterator acquisition on success and on an element
+error. The same-source oracle checks the retained edit and subsequent host
+mutation after a type error. Go accepts the 65,537-byte raw result that the
+checked cap rejects. CPython's text controls share valid UTF-8 results
+and differ on plain string iteration and the tested iterator mutation.
 Sets and host iterables remain outside the checked join profile.
-[Pinned join spec][spec-string-join] · [Pinned Go join][go-string-join] · [Pinned Go positional and iterable checks][go-positional-unpack]
+[Pinned join spec][spec-string-join] · [Pinned Go join][go-string-join] · [Pinned Go argument checks][go-positional-unpack] · [Raw bytes oracle](../../scripts/starlark/unicode/raw-join-oracle.go)
 
 ## Bound string isspace
 
@@ -905,15 +911,15 @@ Both evaluators run all reached operand expressions, validate the mapping
 spread first, and bind arity after successful expansion.
 [Pinned Go unpack](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L508-L532) · [Pinned Go spreads](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L325-L375)
 
-The same cursor serves `list`, `tuple`, `any`, `all`, `list.extend`,
+The same cursor serves `list`, `tuple`, `any`, `all`, `join`, `list.extend`,
 in-place list `+=` and dictionary update. Update accepts a view of length
 two as a pair. Used as the outer iterator, a nonempty view yields a
 plain string first, which fails the pair iterator check. Plain strings
 in either storage representation remain noniterable.
 [Same-source success and fault controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringElemsCursorChecks.lean) · [Pinned Go observations](../../scripts/starlark/unicode/elems-cursor-oracle.go)
 
-Raw fragment joining and further byte-aware string operations remain open,
-including concatenation, slicing, membership, text methods and raw
+Further byte-aware string operations remain open, including ordinary
+concatenation, slicing, membership, text methods and raw
 keyword names. The standalone Go dictionary bridge retains its UTF-8 key
 family. Other iterable consumers such as `enumerate`, `zip`, `sorted`
 and `reversed` still need their checked builtin implementations.

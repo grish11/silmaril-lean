@@ -207,14 +207,20 @@ theorem stringSplits_iff_stringSplitAt (state : State) (kind : StringSplit) (rec
     StringSplits state kind receiver sep count out ↔ stringSplitAt kind receiver sep count state = out :=
   Proofs.Languages.Starlark.Functions.Builtins.stringSplits_iff_stringSplitAt state kind receiver sep count out
 
+/-- Byte assembly preserves fragment order and inserts exactly one separator
+between successive fragments. -/
+theorem joinedBytes_toList (separator : Array UInt8) (pieces : List (Array UInt8)) :
+    (joinedBytes separator pieces).toList = separator.toList.intercalate (pieces.map Array.toList) :=
+  Proofs.Languages.Starlark.Functions.Builtins.joinedBytes_toList separator pieces
+
 /-- Join agrees on ordered yields, the first reached error and the complete store. -/
-theorem stringJoins_iff_stringJoinAt (state : State) (separator : String) (source : Lists.Value)
+theorem stringJoins_iff_stringJoinAt (state : State) (separator : Array UInt8) (source : Lists.Value)
     (out : Outcome Lists.Value) :
     StringJoins state separator source out ↔ stringJoinAt separator source state = out :=
   Proofs.Languages.Starlark.Functions.Builtins.stringJoins_iff_stringJoinAt state separator source out
 
 /-- Every exit retains the dispatch store, including all preexisting iterator guards. -/
-theorem stringJoinAt_finishState (separator : String) (source : Lists.Value) (state : State) :
+theorem stringJoinAt_finishState (separator : Array UInt8) (source : Lists.Value) (state : State) :
     Lists.Iteration.finishState (stringJoinAt separator source state) = state :=
   Proofs.Languages.Starlark.Functions.Builtins.stringJoinAt_finishState separator source state
 

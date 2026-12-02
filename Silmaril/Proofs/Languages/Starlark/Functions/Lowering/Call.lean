@@ -232,7 +232,7 @@ private theorem stringSplitAtAction (kind : StringSplit) (receiver : String) (se
     FrameAction (Builtins.stringSplitAt kind receiver sep count) :=
   actionBind (actionExcept _) actionAllocate
 
-private theorem stringJoinAtAction (separator : String) (source : Value) :
+private theorem stringJoinAtAction (separator : Array UInt8) (source : Value) :
     FrameAction (Builtins.stringJoinAt separator source) := by
   constructor
   · intro state bindings
