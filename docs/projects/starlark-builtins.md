@@ -286,7 +286,7 @@ has separate candidate rules. CPython permits the tested clear during
 iteration when the loop breaks before advancing again.
 [Pinned spec on get][spec-dict-get] · [Pinned spec on clear][spec-dict-clear] · [Pinned Go methods][go-dict-methods] · [Pinned Go lookup][go-dict-lookup]
 
-Dictionary `popitem` and `update` remain outside the profile. Discovery, other receiver families,
+Dictionary `update` remains outside the profile. Discovery, other receiver families,
 attribute stores, bound-method identity and bound-method keys remain
 excluded, including method keys reached through tuples.
 [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/DictionaryMethodChecks.lean)
@@ -363,10 +363,38 @@ It returns the fallback on the tested iterated pop miss, and raises a
 type error for an unhashable pop key where Lean and Go first report the
 iteration guard. CPython returns the supplied fallback for the unhashable
 key in both tested empty cases, including after clear. Dictionary
-`popitem` and `update`, other receiver
+`update`, other receiver
 families including list pop, discovery, attribute stores and bound-method
 identity and keys remain outside the checked slice.
 [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/DictionaryMutationChecks.lean)
+
+## Bound dictionary popitem
+
+`popitem()` takes no arguments. The ordinary call path evaluates and expands
+the reached operands before dispatch. A saved method reads the original
+receiver's live rows, including edits made by an argument expression.
+
+The method selects the first insertion-order row, even when that row's value
+has been replaced. An empty table fails before the frozen and active-iterator
+guards. For a nonempty table the frozen guard comes first. After successful
+guarded deletion, the method allocates one fresh tuple with the original key
+and value references and the ordinary tuple cache policy. Every other row
+retains its position relative to the other survivors. Failure allocates no
+result tuple and preserves the store reached by operand evaluation.
+[Independent rules and exact agreement](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean)
+
+The pinned spec specifies first-in selection. Pinned Go checks for an empty
+table first and deletes by hashing and comparing the selected key again. The
+canonical path removes the selected row directly. The deep tuple key control
+therefore returns the pair in Lean and reaches a comparison-depth error in Go.
+CPython removes the last inserted row, permits the tested removal during
+iteration before an immediate break, and raises `KeyError` on an empty table.
+[Pinned spec][spec-dict-popitem] · [Pinned Go][go-dict-popitem] · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/DictionaryMutationChecks.lean)
+
+Dictionary `update` remains separate. It needs ordered mapping and iterable
+pair writes, keyword writes, and retention of successful writes on a later
+failure. Discovery, attribute stores, bound-method identity and keys, and
+other receiver families remain excluded from this slice.
 
 ## Dialect and coverage
 
@@ -457,5 +485,7 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 
 [spec-dict-pop]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7pop
 [spec-dict-setdefault]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7setdefault
+[spec-dict-popitem]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#dict%C2%B7popitem
+[go-dict-popitem]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1274-L1288
 [go-dict-mutate]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1257-L1307
 [go-dict-delete]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L285-L339

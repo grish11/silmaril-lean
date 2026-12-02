@@ -78,6 +78,12 @@ theorem dictSetDefaults_iff_setDefaultAt (state : State) (address : Address) (ke
     (out : Outcome Lists.Value) : DictSetDefaults state address key fallback out ↔ setDefaultAt address key fallback state = out :=
   Proofs.Languages.Starlark.Functions.Builtins.dictSetDefaults_iff_setDefaultAt state address key fallback out
 
+/-- Popitem agrees on head selection, guard errors, and the allocated pair
+in the exact post-deletion store. -/
+theorem dictPopItems_iff_popItemAt (state : State) (address : Address) (out : Outcome Lists.Value) :
+    DictPopItems state address out ↔ popItemAt address state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.dictPopItems_iff_popItemAt state address out
+
 /-- The built-in rules account for the exact value or error and final store. -/
 theorem invokes_iff_invoke (state : State) (id : Builtin) (args : Actual) (out : Outcome Lists.Value) :
     Invokes state id args out ↔ invoke id args state = out :=

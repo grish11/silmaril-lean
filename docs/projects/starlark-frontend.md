@@ -582,6 +582,17 @@ publication through method-only exports. A separate receiver control
 records the exclusion of list pop.
 [Method agreement and divergences](starlark-builtins.md#bound-dictionary-pop-and-setdefault)
 
+### Bound dictionary popitem
+
+The ordinary stock attribute path admits `.popitem` on dictionaries, including
+saved methods. It uses the same checked source call path and reads the live
+receiver after argument effects. A successful call removes the first ordered
+row and returns a fresh pair with its original references. Empty, frozen and
+active-iteration errors preserve the reached heap. Same-source controls cover
+rebinding, spread effects, numeric key replacement, shared children, guards,
+and CPython's last-in selection.
+[Method agreement and divergences](starlark-builtins.md#bound-dictionary-popitem)
+
 ### Calls in return expressions
 
 Module functions use the same suite parser as the standalone scalar frontend.
