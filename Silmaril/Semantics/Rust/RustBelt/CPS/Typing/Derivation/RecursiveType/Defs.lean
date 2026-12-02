@@ -15,18 +15,37 @@ open Iris Lifetime Packed
 
 /-- The body of a single source `μ` binder. The only free type variable
 is `self`. Products and sums do not guard it. -/
-inductive RecursiveBody where
+inductive RecursiveBody (α : Type := Lft) where
   | self
   | unit
   | integer
   | boolean
-  | owned (allocation : Nat) (pointee : RecursiveBody)
-  | unique (lifetime : Lft) (pointee : RecursiveBody)
-  | shared (lifetime : Lft) (pointee : RecursiveBody)
-  | product (fields : List RecursiveBody)
-  | sum (variants : List RecursiveBody)
+  | owned (allocation : Nat) (pointee : RecursiveBody α)
+  | unique (lifetime : α) (pointee : RecursiveBody α)
+  | shared (lifetime : α) (pointee : RecursiveBody α)
+  | product (fields : List (RecursiveBody α))
+  | sum (variants : List (RecursiveBody α))
 
 namespace RecursiveBody
+
+mutual
+  /-- Substitute the lifetime vocabulary in an open data body. The type
+  variable remains bound by the enclosing fixpoint. -/
+  def mapLifetime {α β : Type} (f : α → β) : RecursiveBody α → RecursiveBody β
+    | .self => .self
+    | .unit => .unit
+    | .integer => .integer
+    | .boolean => .boolean
+    | .owned n body => .owned n (body.mapLifetime f)
+    | .unique κ body => .unique (f κ) (body.mapLifetime f)
+    | .shared κ body => .shared (f κ) (body.mapLifetime f)
+    | .product fields => .product (mapLifetimes f fields)
+    | .sum variants => .sum (mapLifetimes f variants)
+
+  def mapLifetimes {α β : Type} (f : α → β) : List (RecursiveBody α) → List (RecursiveBody β)
+    | [] => []
+    | body :: rest => body.mapLifetime f :: mapLifetimes f rest
+end
 
 mutual
   /-- Source guardedness. Every occurrence of the bound variable is
@@ -49,14 +68,14 @@ end
 theorem Guarded.self_rejected : ¬ Guarded .self := fun guard => nomatch guard
 
 mutual
-  def width (selfWidth : Nat) : RecursiveBody → Nat
+  def width {α : Type} (selfWidth : Nat) : RecursiveBody α → Nat
     | .self => selfWidth
     | .unit => 0
     | .integer | .boolean | .owned .. | .unique .. | .shared .. => 1
     | .product fields => (widths selfWidth fields).sum
     | .sum variants => 1 + (widths selfWidth variants).foldr max 0
 
-  def widths (selfWidth : Nat) : List RecursiveBody → List Nat
+  def widths {α : Type} (selfWidth : Nat) : List (RecursiveBody α) → List Nat
     | [] => []
     | ty :: types => width selfWidth ty :: widths selfWidth types
 end

@@ -3,6 +3,7 @@ module
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Owned.Defs
 public import Batteries.Data.List.Basic
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Equalization.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.LifetimeRef.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.RecursiveType.Thms
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Primitive.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.BeginLifetime.Defs
@@ -119,15 +120,6 @@ end
 def intOpLayout : IntOp → Layout
   | .plus | .minus => .integer
   | .le => .boolean
-
-/-- A lifetime in a signature is fixed or names one of its bound indices. -/
-inductive LifetimeRef (m : Nat) where
-  | fixed (lifetime : Lft)
-  | bound (index : Fin m)
-
-def LifetimeRef.resolve {m : Nat} (selected : Vector Lft m) : LifetimeRef m → Lft
-  | .fixed κ => κ
-  | .bound i => selected[i]
 
 /-- A data type in a function contract. References can use bound or
 fixed lifetimes at any depth. Closed layouts embed the scalar types. -/
