@@ -1317,17 +1317,54 @@ an anonymous let in the no-fork activation runtime. The Iris
 world uses strong ensuring access, mixed-view separation and
 the existing pure scalar relation and equal-call-set clause.
 The output is an Iris update with a physical step handler.
-The missing bridge is an Iris-valued simulation whose
-unfolding takes the full interpretation at the source lookup,
-accepts all target primitive successors, and consumes the
-restored world and linear continuation resources to establish
-the greatest-recursive judgment for the new expressions at
-the same slot and postcondition. Lean's successor-closed
-`Coherent.Simulation` and pool adequacy operate on pure
-relations and do not expose such a resource-taking unfolding.
-The full interpretation, external result relation and
-program closure would then be needed to connect that judgment
-to empty-main adequacy.
+
+### Guarded paired-step judgment
+
+The frozen `csim_expr` nests a least fixpoint for target-only
+steps inside a greatest fixpoint for matched progress. Its
+paired arm takes the interpretation and the selected source
+lookup under a fill, proves target reducibility, and handles
+every actual target step. A finite source-only replay may
+precede a source primitive step. The parent resumes at its
+original index with the same postcondition, while each child
+gets a fresh index and an external-result postcondition.
+The lifting rule for paired base steps uses an empty replay.
+The frozen greatest-recursive premise is given directly in
+the matched arm of the BI fixpoint. The explicit Iris later
+in Lean is part of the local contractive formulation below.
+
+`Guarded.Sim` is an Iris OFE fixpoint indexed by a logical
+phase, physical slot and the two no-fork pools. Its unfolding
+opens the supplied world and linear slot bundle with current
+source-pool safety and existing selected slots. The post branch
+returns the world and establishes the given Iris postcondition.
+In the step branch, target reducibility precedes the handler
+for every actual target selection. Each such handler produces
+an actual source selection at the same physical slot. That
+step is asserted outside the later. The restored input and
+recursive judgment at the actual successor pools are together
+inside it. This single delayed occurrence gives contractivity.
+`unfold_sim`, `intro_step`, `intro_post` and `advance_resume`
+expose the introduction and elimination rules. In particular,
+`advance_resume` uses the restored input to open the successor
+judgment within the same later.
+
+`Guarded.protected_write` consumes `Simulation.selected_write`
+with the exact literal-redex lookups. It keeps the continuation
+as a linear frame until an actual target selection, obtains
+the actual paired source step, and passes the restored world
+and Active fragments to the guarded continuation at the same
+postcondition. The next source safety follows by prefixing its
+reachable runs with the matched physical step. The rule works
+for any guarded continuation that accepts the two actual
+poison-resumption lookups and derived alias status.
+[Lean guarded judgment and protected rule](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/CallResource/Simulation/Guarded/Thms.lean)
+
+This fragment treats paired single selections in the existing
+no-fork runtime. The frozen source-only replay, target-only
+least recursion, fresh-child judgments, external call arm,
+full `state_interp`, and empty-main or concurrent adequacy
+remain open for this Iris judgment.
 
 ## Frozen anchors
 
@@ -1425,3 +1462,6 @@ SHA-256 is
   and `tree_borrows/step_laws/steps_unique.v:375–395,583–599`
   fix the two-step lifting interface, the protected poison continuation,
   call result ownership and the open-to-closed simulation argument.
+- `simulation/closed_sim.v:115–134,187–194,230–251` and
+  `simulation/lifting.v:185–203,273–290` fix the nested fixpoints,
+  positive source-step branch and paired primitive and base-step lifting.
