@@ -105,7 +105,8 @@ theorem PageSeq.coll_get?_eq (s : PageSeq Fam h c) {i : Nat} (hi : i < c) :
 byte lists in `PageColl.toList` order. -/
 theorem PageSeq.toBytes_eq_coll_flatten (s : PageSeq Fam h c) :
     s.toBytes = List.flatten ((PageColl.toList (P := Fam h) s).map PageLike.toList) := by
-  simp [PageSeq.toBytes, PageSeq.coll_toList_eq, List.map_ofFn, Function.comp]
+  simp only [PageSeq.toBytes, PageSeq.coll_toList_eq, List.map_ofFn]
+  rfl
 
 /-- **Framing length**: the flat byte count equals `PageColl.size s * 2^h`. -/
 theorem PageSeq.toBytes_length_coll (s : PageSeq Fam h c) :
@@ -151,7 +152,8 @@ theorem PageSeq.ofFramed_toBytes (h : Nat) (f : FramedKBytes (2^h)) :
   · simp [List.length_ofFn, List.length_map, KTokens.size_eq]
   · intro i hi1 hi2
     have h_i : i < KTokens.size f.pages := by
-      have := List.length_ofFn (f := (PageSeq.ofFramed h f).pages); omega
+      have hlen := List.length_ofFn (f := (PageSeq.ofFramed h f).pages)
+      simp only [List.length_map] at hi1; omega
     have hlt : i < (KTokens.toList f.pages).length := KTokens.size_eq f.pages ▸ h_i
     have hget : KTokens.get? f.pages i = some ((KTokens.toList f.pages)[i]'hlt) := by
       rw [KTokens.get?_eq f.pages i]; exact List.getElem?_eq_getElem hlt
