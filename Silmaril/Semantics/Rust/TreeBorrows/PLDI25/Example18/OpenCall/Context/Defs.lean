@@ -48,22 +48,27 @@ structure RelatedEnv (rel : ResultRel) (names : List String) (env : Environment)
   entries : ∀ x ∈ env, rel x.2.1 x.2.2
   covers : ∀ x ∈ names, x ∈ env.map Prod.fst
 
-/-- Bounded lockstep simulation in the actual no-fork primitive runtime.
-Positive indices expose paired returns or physical progress and a match for
-every target step, at a smaller index. The world holds even at index zero. -/
+/-- Each target selection consumes one index. A source match is a finite
+physical trace, with a strictly smaller rank if the trace is empty.
+At a target return, the source may still have finite work to do. -/
 @[expose] def MatchAt (target source : Program) (world : World) (rel : ResultRel) :
-    Nat → Source.Expr → Sparse.State → Source.Expr → Sparse.State → Prop
-  | 0, _, t, _, s => world t s
-  | n + 1, a, t, b, s => world t s ∧
-      ((∃ v w, a.toResult = some v ∧ b.toResult = some w ∧ rel v w) ∨
-        (a.toResult = none ∧ b.toResult = none ∧
+    Nat → Nat → Source.Expr → Sparse.State → Source.Expr → Sparse.State → Prop
+  | 0, _, _, t, _, s => world t s
+  | n + 1, rank, a, t, b, s => world t s ∧
+      ((∃ v w count s', a.toResult = some v ∧
+        Source.Steps (Entry.Scheduled.Head source) count b s w.toExpr s' ∧ world t s' ∧ rel v w) ∨
+        (a.toResult = none ∧
           (∃ a' t', Source.PrimStep (Entry.Scheduled.Head target) a t a' t' []) ∧
           (∀ {a' t'}, Source.PrimStep (Entry.Scheduled.Head target) a t a' t' [] →
-            ∃ b' s', Source.PrimStep (Entry.Scheduled.Head source) b s b' s' [] ∧
-              MatchAt target source world rel n a' t' b' s')))
+            ∃ count rank' b' s', Source.Steps (Entry.Scheduled.Head source) count b s b' s' ∧
+              (count = 0 → rank' < rank) ∧ MatchAt target source world rel n rank' a' t' b' s')))
+
+abbrev AtAll (target source : Program) (world : World) (rel : ResultRel)
+    (a : Source.Expr) (t : Sparse.State) (b : Source.Expr) (s : Sparse.State) :=
+  ∃ rank : Nat, ∀ n : Nat, MatchAt target source world rel n rank a t b s
 
 abbrev Closed (target source : Program) (world : World) (rel : ResultRel) (a b : Source.Expr) :=
-  ∀ (n : Nat) t s, world t s → MatchAt target source world rel n a t b s
+  ∀ t s, world t s → AtAll target source world rel a t b s
 
 /-- A pair of closed evaluation frames must resume from related results
 by checked primitive reductions into a related continuation. While
@@ -74,13 +79,19 @@ structure FrameRule (target source : Program) (world : World) (rel : ResultRel)
     ∃ a b t' s',
       Source.PrimStep (Entry.Allocation.Head target) (k.fill v.toExpr) t a t' [] ∧
       Source.PrimStep (Entry.Scheduled.Head source) (l.fill w.toExpr) s b s' [] ∧
-      ∀ n, MatchAt target source world rel n a t' b s'
+      AtAll target source world rel a t' b s'
 
-/-- Open terms are tested under every related environment that closes their
-free names, at every step index and every state satisfying the world. -/
-@[expose] def Open (target source : Program) (world : World) (rel : ResultRel) (a b : Source.Expr) : Prop :=
+/-- Open terms are tested under every related environment covering their
+free names. The incoming state may specialize the world to a starting phase,
+and may depend on the supplied results. The initial rank is independent of
+the target step budget. -/
+@[expose] def OpenFrom (target source : Program) (initial : Environment → World)
+    (world : World) (rel : ResultRel) (a b : Source.Expr) : Prop :=
   ∀ env, RelatedEnv rel (freeNames a ++ freeNames b) env →
-    Closed target source world rel (close (side Prod.fst env) a) (close (side Prod.snd env) b)
+    ∀ t s, initial env t s → AtAll target source world rel (close (side Prod.fst env) a) t (close (side Prod.snd env) b) s
+
+abbrev Open (target source : Program) (world : World) (rel : ResultRel) (a b : Source.Expr) : Prop :=
+  OpenFrom target source (fun _ => world) world rel a b
 
 /-- Closing an open evaluation frame commutes with plugging its hole.
 The frame can require related assignments to its own free names and must

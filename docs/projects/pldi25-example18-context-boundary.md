@@ -97,24 +97,35 @@ residual produced by the runtime bind. These implement the substitution
 seams at `parallel_subst.v:59–74,111–145` and
 `gen_log_rel.v:130–167`.
 
-The runtime relation is indexed by a budget for paired no-fork primitive
-steps of `Entry.Scheduled.Head`. A positive index exposes either related
-results or physical progress and a source step for every target
-primitive step. The successor remains related at the smaller index,
-including the shared-state world at zero. `OpenCall.PublicRun` certifies
-a chosen terminating pair of executions. `Callee.ProgramRel` supplies
-certified program bodies for its own grammar, and the growing scheduler
-relates already-instantiated caller phases. The open rule uses their
-existing operand, runtime, and frame vocabulary. Its tests use per-step
-matching and have no input execution traces.
+The runtime relation is indexed by a target-step budget and an explicit
+stutter rank. A positive budget exposes either a target result with
+finite source completion, or physical target progress and a finite
+source trace for every target primitive step. An empty source trace
+requires a strictly lower successor rank. One initial rank works at
+every budget for a given closing environment and state pair. The world
+holds at matched boundaries, including at budget zero and after source
+completion. `OpenFrom` allows an incoming world specialized to the
+closing environment and starting phase. Its uniform specialization is
+`Open`.
+
+`OpenCall.PublicRun` certifies a chosen terminating pair of executions.
+`Callee.ProgramRel` supplies certified program bodies for its own
+grammar, and the growing scheduler relates already-instantiated caller
+phases. The open rule reuses the runtime and frame vocabulary and
+supplies per-step matching. Its premises contain no matched execution
+traces.
 
 `open_fill` composes arbitrary finite lists of paired evaluation frames
 with an `OpenFrameRule` for each pair. A frame supplies its free-name
 coverage, commutation with closing substitution, and a local resumption
 rule at paired values or places. The physical theorem `closed_frame_at`
-derives the running-hole case from `Scheduled.focus_unique`. At related
-results, it executes the frame's certified primitive successors and
-uses `Scheduled.primitive_unique` to cover all actual target successors.
+derives the running-hole case from `Scheduled.focus_unique` and lifts
+each step of the source trace through the source frame with the same
+length. Empty matches pass the original strict rank inequality through
+the frame. At a target result, it runs the finite source completion
+under the frame before executing the source frame's own resumption.
+`Scheduled.primitive_unique` covers all actual target successors on
+resumption.
 The target resumption certificate currently uses the `Allocation.Head`
 branch of the combined runtime. The let instance proves `LetPS` from
 a related RHS and an independently open-related body. The call-argument
@@ -130,22 +141,46 @@ The conclusion retains the logical payload and runtime protector
 through that same invariant. [Compatibility statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Thms.lean)
 [Physical fixture](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Checks.lean)
 
-The next compatibility theorem for the whole Example 18 pair needs a
-world and a rank that support the source-only suffix and other
-non-lockstep moves while threading caller ownership. Its call rule must
-use the related installed program and actual source lookup under
-reachable safety, with a world-transition rule for unknown callees.
-The current call instance uses named lookups and relates a supplied
-pair of installed bodies. The stack theorem is for evaluation contexts
-and leaves the general syntactic-context and empty `main` adequacy
-obligations below.
+## Physical non-lockstep suffix
+
+`open_cleanup` applies the open relation to the exact post-`g` syntax
+with free names `x` and `c`. The related closing environment supplies the
+caller cell and call ID. The incoming physical hypothesis is
+`PhaseScheduler.Active`, including the related state, runtime
+protector, protected scalar, local cleanup and target zero. The
+scheduler's cleanup progress and match theorems supply the actual
+local steps. The adapter converts their `Activation.Step` traces to
+`Source.Steps` of the combined no-fork runtime. It carries
+`CleanupPhase` across every match, reusing the scheduler's
+`Callee.rank` bound. This retains the Active ownership, the published
+empty payload with a live protector, and the erased token and public
+byte at the corresponding phases. The world projects away residual
+syntax for use by the enclosing continuation.
+
+The first target free matches five physical source reductions. The
+source copies and dereferences the local pointer, stores zero through
+the protected tag, discards the store result, and frees the local
+cell. The residuals match the free's let, the call exit and the final
+let. The fixture checks an actual first selection under a named let
+after closing the open suffix. `cleanup_first_in_frame` supplies the
+five source steps under that very frame and relates the resumed pair
+at every budget. Separate checks exercise source completion underneath
+a let and a target-only administrative let whose `Callee.rank` drops
+from one to zero.
+[Open suffix statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Suffix/Thms.lean)
+[Physical suffix fixture](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Suffix/Checks.lean)
 
 ## Remaining obligations
 
 The Graph continuation rule covers singleton scalar results and replay-safe
 templates with literal helper operands. A contextual theorem still
 needs arbitrary related closing maps over the entire transformation,
-including the closure arguments and results at the unknown calls. It
+including the closure arguments and results at the unknown calls. Its
+call rule must use the related installed program and actual source
+lookup under reachable safety, with a world-transition rule for the
+unknown callees. The checked suffix starts after those calls. The
+budget-indexed relation also leaves coherent infinite matching and
+fair adequacy for this open interface to prove. A contextual theorem
 needs a logical state interpretation for arbitrary admitted memory and
 thread interference, including the private heaplet and runtime
 protector ownership through `f`, `g`, and cleanup. It also needs
@@ -173,8 +208,12 @@ SHA-256 is
   and evaluation-context and syntactic-context lifting.
 - `tree_borrows/parallel_subst.v:59–74,111–145` fixes binder masking and
   insertion for simultaneous substitution.
-- `tree_borrows/expr_semantics.v:460–463,468–472,489–504` gives the executable
-  `LetPS`, `CallPS`, `CopyBS`, and `WriteBS` rules used by the scalar example.
+- `tree_borrows/expr_semantics.v:458–463,468–472,489–504` gives the executable
+  dereference, let, call, copy and write rules used in the examples.
+- `simulation/closed_sim.v:35–54` distinguishes finite source completion,
+  target stuttering, and source preparation followed by a real matched
+  step. The natural rank here is the model-local bound for empty
+  matches. The frozen clause uses its least recursive branch.
 - `tree_borrows/logical_state.v:165–172`,
   `simulation/closed_sim.v:629–693`, `tree_borrows/adequacy.v:31–65`,
   and `simulation/adequacy.v:311–354` locate state interpretation,

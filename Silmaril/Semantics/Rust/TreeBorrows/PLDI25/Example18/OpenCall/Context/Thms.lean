@@ -29,29 +29,29 @@ theorem related_install {rel : ResultRel} {env : Environment} {names : List Stri
     (pair : rel v w) : RelatedEnv rel names (install binder (v, w) env) :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.related_install original pair
 
-/-- Follow an actual target primitive step using the smaller-index match. -/
+/-- Follow an actual target primitive step with its finite source trace and stutter bound. -/
 theorem match_advance {target source : Program} {world : World} {rel : ResultRel}
-    {n : Nat} {a b out : Source.Expr} {t s next : Sparse.State}
-    (related : MatchAt target source world rel (n + 1) a t b s)
+    {n rank : Nat} {a b out : Source.Expr} {t s next : Sparse.State}
+    (related : MatchAt target source world rel (n + 1) rank a t b s)
     (running : a.toResult = none) (step : PrimStep (Entry.Scheduled.Head target) a t out next []) :
-    ∃ outS nextS, PrimStep (Entry.Scheduled.Head source) b s outS nextS [] ∧
-      MatchAt target source world rel n out next outS nextS :=
+    ∃ count rank' outS nextS, Source.Steps (Entry.Scheduled.Head source) count b s outS nextS ∧
+      (count = 0 → rank' < rank) ∧ MatchAt target source world rel n rank' out next outS nextS :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.match_advance related running step
 
-/-- A compatible frame preserves the simulation at the same index. -/
+/-- A compatible frame retains the selected rank and lifts the physical source trace. -/
 theorem closed_frame_at {target source : Program} {world : World} {rel : ResultRel}
     {k l : Source.Frame} (frame : FrameRule target source world rel k l)
-    {n : Nat} {a b : Source.Expr} {t s : Sparse.State}
-    (related : MatchAt target source world rel n a t b s) :
-    MatchAt target source world rel n (k.fill a) t (l.fill b) s :=
+    {n rank : Nat} {a b : Source.Expr} {t s : Sparse.State}
+    (related : MatchAt target source world rel n rank a t b s) :
+    MatchAt target source world rel n rank (k.fill a) t (l.fill b) s :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.closed_frame_at frame related
 
 /-- Compose compatible pairs of physical evaluation frames from the hole out. -/
 theorem closed_fill {target source : Program} {world : World} {rel : ResultRel}
     {k l : List Source.Frame} (frames : List.Forall₂ (FrameRule target source world rel) k l)
-    {n : Nat} {a b : Source.Expr} {t s : Sparse.State}
-    (related : MatchAt target source world rel n a t b s) :
-    MatchAt target source world rel n (Source.fill k a) t (Source.fill l b) s :=
+    {n rank : Nat} {a b : Source.Expr} {t s : Sparse.State}
+    (related : MatchAt target source world rel n rank a t b s) :
+    MatchAt target source world rel n rank (Source.fill k a) t (Source.fill l b) s :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.closed_fill frames related
 
 /-- At a real LetPS reduction, the bound results enter the certified continuation. -/
@@ -117,5 +117,66 @@ theorem open_fill {target source : Program} {world : World} {rel : ResultRel}
     (frames : OpenFrames target source world rel k l) (hole : Open target source world rel a b) :
     Open target source world rel (Source.fill k a) (Source.fill l b) :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.open_fill frames hole
+
+/-- Observe a target return after completing any finite source tail. -/
+theorem match_return {target source : Program} {world : World} {rel : ResultRel}
+    {n rank : Nat} {a b : Source.Expr} {t s : Sparse.State} {v : Source.Result}
+    (related : MatchAt target source world rel (n + 1) rank a t b s) (ready : a.toResult = some v) :
+    ∃ w count next, Source.Steps (Entry.Scheduled.Head source) count b s w.toExpr next ∧ world t next ∧ rel v w :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.match_return related ready
+
+/-- Run one no-fork primitive step under an additional evaluation frame. -/
+theorem plug_step {head : Source.HeadRelation} (frame : Source.Frame)
+    {a b : Source.Expr} {t s : Sparse.State} (step : PrimStep head a t b s []) :
+    PrimStep head (frame.fill a) t (frame.fill b) s [] :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.plug_step frame step
+
+/-- Lift every physical source step through the same evaluation frame. -/
+theorem plug_trace {head : Source.HeadRelation} {n : Nat} (frame : Source.Frame)
+    {a b : Source.Expr} {t s : Sparse.State} (run : Source.Steps head n a t b s) :
+    Source.Steps head n (frame.fill a) t (frame.fill b) s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.plug_trace frame run
+
+/-- Concatenate exact no-fork physical traces. -/
+theorem trace_append {head : Source.HeadRelation} {n m : Nat}
+    {a b c : Source.Expr} {t s next : Sparse.State}
+    (run : Source.Steps head n a t b s) (tail : Source.Steps head m b s c next) :
+    Source.Steps head (n + m) a t c next :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.trace_append run tail
+
+/-- Invert an actual framed selection when the hole is enabled. -/
+theorem focus_under_frame {program : Program} (frame : Source.Frame)
+    {a witness out : Source.Expr} {t witnessState next : Sparse.State}
+    (ready : PrimStep (Entry.Scheduled.Head program) a t witness witnessState [])
+    (action : PrimStep (Entry.Scheduled.Head program) (frame.fill a) t out next []) :
+    ∃ inner, PrimStep (Entry.Scheduled.Head program) a t inner next [] ∧ out = frame.fill inner :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.focus_under_frame frame ready action
+
+/-- Lift a framed open expression with a specialized incoming world. -/
+theorem open_frame_from {target source : Program} {initial : Environment → World} {world : World}
+    {rel : ResultRel} {k l : Source.Frame} {a b : Source.Expr}
+    (frame : OpenFrameRule target source world rel k l)
+    (hole : OpenFrom target source initial world rel a b) :
+    OpenFrom target source initial world rel (k.fill a) (l.fill b) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.open_frame_from frame hole
+
+/-- The open let rule accepts an RHS with a specialized incoming world. -/
+theorem open_let_from {target source : Program} {initial : Environment → World} {world : World}
+    {rel : ResultRel} {binder : Option String} {a b k l : Source.Expr}
+    (rhs : OpenFrom target source initial world rel a b) (body : Open target source world rel k l) :
+    OpenFrom target source initial world rel (.letE binder a k) (.letE binder b l) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.open_let_from rhs body
+
+/-- Lift stacks of paired evaluation frames from a specialized incoming world. -/
+theorem open_fill_from {target source : Program} {initial : Environment → World} {world : World}
+    {rel : ResultRel} {a b : Source.Expr} {k l : List Source.Frame}
+    (frames : OpenFrames target source world rel k l) (hole : OpenFrom target source initial world rel a b) :
+    OpenFrom target source initial world rel (Source.fill k a) (Source.fill l b) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.open_fill_from frames hole
+
+/-- Closing leaves a literal result unchanged. -/
+theorem close_result (env : List (String × Source.Result)) (v : Source.Result) :
+    close env v.toExpr = v.toExpr :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.close_result env v
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context

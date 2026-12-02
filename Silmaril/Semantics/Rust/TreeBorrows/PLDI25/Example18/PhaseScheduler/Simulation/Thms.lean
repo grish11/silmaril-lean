@@ -26,6 +26,28 @@ theorem phase_step {m : Model} (programs : RelatedPrograms m) {t s : Slot} {e : 
       Phase m (next, t') (peer, s') ∧ (n = 0 → Callee.rank next < Callee.rank t.1) :=
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.phase_step programs phase running sourceReady step
 
+/-- The call-free cleanup has physical progress from each running phase. -/
+theorem cleanup_progress {m : Model} {t s : Slot} {e : Source.Expr}
+    (zero : m.scalarRel (.integer 0) (.integer 0)) (phase : CleanupPhase m t s)
+    (running : t.1 = .inl e) : Concurrent.Reducible (Activation.Step m.targetProgram) t.2 e :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.cleanup_progress zero phase running
+
+/-- Every physical cleanup selection has its checked source trace and next ownership phase. -/
+theorem cleanup_match {m : Model} {t s : Slot} {e : Source.Expr} {next : Thread} {t' : Sparse.State}
+    (zero : m.scalarRel (.integer 0) (.integer 0)) (phase : CleanupPhase m t s)
+    (running : t.1 = .inl e) (step : Activation.Step m.targetProgram t.2 e next t') :
+    ∃ n peer s', Concurrent.LocalSteps (Activation.Step m.sourceProgram) n s.1 s.2 peer s' ∧
+      CleanupPhase m (next, t') (peer, s') ∧ (n = 0 → Callee.rank next < Callee.rank t.1) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.cleanup_match zero phase running step
+
+/-- At the literal post-g entry, the target free matches five source steps. -/
+theorem cleanup_first_match {m : Model} {t s t' : Sparse.State} {next : Thread}
+    (zero : m.scalarRel (.integer 0) (.integer 0)) (active : Active m t s)
+    (step : Activation.Step m.targetProgram t m.restGT next t') :
+    ∃ s', Concurrent.LocalSteps (Activation.Step m.sourceProgram) 5 (asThread m.restGS) s
+      (.inl (afterFree m.call)) s' ∧ CleanupPhase m (next, t') (.inl (afterFree m.call), s') :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.cleanup_first_match zero active step
+
 /-- A closed simulation with one slot at index zero. Carrying the physical
 state in that slot makes phase evidence available to the scheduler's thread
 relation. The singleton representation preserves the original reductions. -/
