@@ -76,6 +76,39 @@ open Core.Closure in
   | .error .unsupportedPreparedCall => true
   | _ => false
 
+private def listIteratorEvidence (placement : SeedPlacement) (grow : Bool) : Bool := Id.run do
+  let nextValue := Source.Expr.call (.attribute (.name "cursor") "__next__") []
+  let setup : List Source.Stmt := if grow then [
+    .assign "items" (.list_ [.integer 5]),
+    .assign "cursor" (.call (.name "iter") [.name "items"]),
+    .expression (.call (.attribute (.name "items") "append") [.integer 6])]
+    else [.assign "cursor" (.call (.name "iter") [.list_ [.integer 5, .integer 6]])]
+  let source : Source.Module := ⟨setup ++ [
+    .assert_ (.comparison nextValue [(.eq, .integer 5)]) none,
+    .assert_ (.comparison nextValue [(.eq, .integer 6)]) none,
+    .try_ [.assert_ (.booleanOp .and_ [nextValue, .boolean false]) none]
+      [⟨some (.name "StopIteration"), none, [.assign "caught" (.integer 5)]⟩] [] [],
+    .assert_ (.comparison (.name "caught") [(.eq, .integer 5)]) none]⟩
+  let .ok compiled := Run.compile source | return false
+  let legacy := legacySeed placement
+  let bindings : Core.Module.SeededCall.Bindings :=
+    [("iter", .builtin (.iterator .iter)), ("StopIteration", .exceptionClass .stopIteration)]
+  let space := match placement with
+    | .builtin => { legacy with builtins := bindings ++ legacy.builtins }
+    | .preamble => { legacy with moduleGlobals := bindings ++ legacy.moduleGlobals }
+  let reached := run space compiled
+  let some (some (.listIteratorData .exhausted)) := reached.heap.lookup ⟨1⟩ | return false
+  return reached.completion == .ok () && reached.heap.next == 2 &&
+    reached.residual.lookupGlobal "cursor" == some (.listIterator ⟨1⟩) &&
+    reached.residual.lookupGlobal "caught" == some (.int 5) &&
+    reached.calls.map (·.observation.result) ==
+      [.ok (.listIterator ⟨1⟩), .ok (.int 5), .ok (.int 6),
+       .error (.raised (.runtime (.raisedInstance (.empty .stopIteration))))]
+
+#guard listIteratorEvidence .builtin false
+#guard listIteratorEvidence .preamble false
+#guard listIteratorEvidence .builtin true
+
 private def moduleTextEvidence (placement : SeedPlacement) : Bool := Id.run do
   let source : Source.Module := ⟨[
     .assign "text" (.text [233, 128512, 55296]),

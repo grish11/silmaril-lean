@@ -470,7 +470,7 @@ def tupleBinding (session : Session) : Option Core.Module.TupleDispatch.TypeBind
     | .none => .noneValue
     | .int _ | .bool _ | .float64 _ | .text _ | .tuple _ | .tupleObject _
     | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObject _ => .nonCallable
-    | .linkedInstance _ | .tupleIterator _ | .tupleIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ => .nonCallable
+    | .linkedInstance _ | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ => .nonCallable
     | .exceptionClass _ | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .outsideProfile
 
 def tupleLookup (session : Session) : TupleChain.Lookup :=
@@ -991,22 +991,32 @@ def readListItem (session : Session) (name : String) : Except Completion Core.Mo
   let some scalar := scalar? value | throw .scalarProfile
   return scalar
 
+def usesLiveList (display : ListDisplay.Display) (callee : Value) : Bool :=
+  !display.negated && (match callee with
+    | .stockIterator .iter => true
+    | _ => false)
+
 def advanceListDisplayCall {scope : Scope} (session : Session) (destination : Core.Module.Functions.Destination)
     (name : String) (display : ListDisplay.Display) (rest : List (Instruction scope)) : State scope :=
   match session.globals name with
   | none => .finished session (.raised (.nameError name))
   | some callee =>
-    let (result, lists) := display.prepare (readListItem session) session.lists
-    let reached := { session with lists }
-    match result with
-    | .error error => .finished reached error
-    | .ok object =>
-      if display.negated then
-        .calling (reached.prepareCall destination (.literal callee) [.literal (.bool object.contents.isEmpty)]) rest
-      else
-        .finished reached (match callee with
-          | .exceptionClass _ | .function _ => .scalarProfile
-          | _ => .raised .notCallable)
+    if usesLiveList display callee then
+      let invocation := prepareNestedCallWith session destination [.flatListDisplay display.liveItems]
+        fun slot body => .store slot (.literal callee) body
+      .calling invocation rest
+    else
+      let (result, lists) := display.prepare (readListItem session) session.lists
+      let reached := { session with lists }
+      match result with
+      | .error error => .finished reached error
+      | .ok object =>
+        if display.negated then
+          .calling (reached.prepareCall destination (.literal callee) [.literal (.bool object.contents.isEmpty)]) rest
+        else
+          .finished reached (match callee with
+            | .exceptionClass _ | .function _ => .scalarProfile
+            | _ => .raised .notCallable)
 
 def advance {scope : Scope} (table : CodeTable) : State scope → List Event × State scope
   | .finished session completion => ([], .finished session completion)

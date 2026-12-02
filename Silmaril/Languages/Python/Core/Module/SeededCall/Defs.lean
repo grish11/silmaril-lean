@@ -103,6 +103,8 @@ inductive Value where
   | linkedInstance (value : Core.Closure.LinkedInstance)
   | boundMethod (value : Core.Closure.BoundMethod)
   | tupleIterator (identity : Core.Closure.CellId)
+  | listIterator (identity : Core.Closure.CellId)
+  | listIteratorData (cursor : Core.Closure.ListIteratorCursor)
   | boundIteratorNext (receiver : Core.Closure.CellId)
   | boundDictionary (method : Core.Module.Dictionary.Method) (receiver : Dictionary.Object)
   | tupleIteratorData (remaining : List Core.Module.TupleDispatch.Element)
@@ -121,7 +123,7 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .none => some .none
   | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .exceptionInstance _ | .helper _ | .builtin _ | .function _ | .listObject _ | .flatList _ | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _
   | .returnedTuple _ | .tupleObject _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData ..
-  | .tupleIterator _ | .tupleIteratorData _ | .boundIteratorNext _ | .boundDictionary ..
+  | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .boundIteratorNext _ | .boundDictionary ..
   | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ => Option.none
 
 def Value.ofScalar : Core.Module.Value → Value
@@ -379,7 +381,7 @@ def Request.decode (callee : Value) (arguments : List Value) : Request arguments
   | .builtin .tuple, [.tupleObject object] => .copyTupleObject object
   | .none, _ | .int _, _ | .bool _, _ | .float64 _, _ | .text _, _ | .listObject _, _ | .flatList _, _ | .nestedListData .., _ | .dictionaryView _, _ | .dictionaryViewData .., _ | .stockSet _, _ | .stockSetData _, _ | .returnedTuple _, _
   | .tupleObject _, _ | .exceptionInstance _, _ | .dictionary _, _ | .dictionaryData _, _ | .linkedInstanceData .., _
-  | .stockObject _, _ | .tupleIterator _, _ | .tupleIteratorData _, _ | .exceptionTypeTuple _, _ | .updateSequence _, _ => .nonCallable
+  | .stockObject _, _ | .tupleIterator _, _ | .listIterator _, _ | .tupleIteratorData _, _ | .listIteratorData _, _ | .exceptionTypeTuple _, _ | .updateSequence _, _ => .nonCallable
   | _, _ => .unsupported
 
 /-- Invoking an expectation calls the supplied closed callable using the

@@ -2,11 +2,11 @@ module
 
 public import Silmaril.Languages.Python.Core.Closure.Class.Defs
 
-/-! # Stock tuple iterator protocol
+/-! # Stock tuple and list iterator protocol
 
-A fresh iterator gets one heap slot. Its aliases carry the same address; the
-slot holds the remaining exact tuple elements. Preparation checks the live
-slot before reuse or advancement.
+A fresh iterator gets one heap slot. Tuple slots hold remaining immutable
+items. List slots hold the live receiver and the next index until an attempted
+read reaches the end. A bound wrapper and iterator aliases share the slot.
 -/
 
 @[expose] public section
@@ -19,11 +19,19 @@ inductive Action where
   | allocate (items : Elements)
   | reuse (identity : CellId)
   | advance (identity : CellId) (first : Core.Module.TupleDispatch.Element) (rest : Elements)
+  | allocateList (receiver : FlatList)
+  | reuseList (identity : CellId)
+  | advanceList (identity : CellId) (cursor : ListIteratorCursor) (item : Option ListMember)
   deriving DecidableEq, Repr
 
 def remaining? (heap : Heap) (identity : CellId) : Option Elements :=
   match heap.lookup identity with
   | some (some (.tupleIteratorData items)) => some items
+  | _ => none
+
+def listCursor? (heap : Heap) (identity : CellId) : Option ListIteratorCursor :=
+  match heap.lookup identity with
+  | some (some (.listIteratorData cursor)) => some cursor
   | _ => none
 
 def operationName : IteratorOperation → String
@@ -46,11 +54,15 @@ def bindNext (heap : Heap) (receiver : Value) : Except Failure Value :=
   | .tupleIterator identity =>
     if (remaining? heap identity).isSome then .ok (.boundIteratorNext identity)
     else .error .unsupportedPreparedCall
+  | .listIterator identity =>
+    if (listCursor? heap identity).isSome then .ok (.boundIteratorNext identity)
+    else .error .unsupportedPreparedCall
   | value =>
     let exactType := match value with
       | .tuple _ | .tupleObject ⟨none, []⟩ => some "tuple"
       | .tupleObject descriptor => (heap.tupleWitness? descriptor).map fun _ => "tuple"
       | .text _ => some "str"
+      | .flatList receiver => (heap.listMembers? receiver).map fun _ => "list"
       | _ => nonIterableType? heap value
     exactType.elim (.error .unsupportedClass) (fun name => .error (Class.missingAttribute name nextAttribute))
 
@@ -64,10 +76,28 @@ def acquire (heap : Heap) (value : Value) : Except Failure Action :=
   | .tupleIterator identity =>
     if (remaining? heap identity).isSome then .ok (.reuse identity)
     else .error .unsupportedPreparedCall
+  | .flatList receiver =>
+    if (heap.listMembers? receiver).isSome then .ok (.allocateList receiver)
+    else .error .unsupportedPreparedCall
+  | .listIterator identity =>
+    if (listCursor? heap identity).isSome then .ok (.reuseList identity)
+    else .error .unsupportedPreparedCall
   | value =>
     match nonIterableType? heap value with
     | some name => .error (.defined (Class.typeError s!"'{name}' object is not iterable"))
     | none => .error .unsupportedPreparedCall
+
+/-- The first failed bounds check detaches the receiver. An unsupported
+heap witness leaves the active cursor untouched. -/
+def advanceList (heap : Heap) (identity : CellId) : Except Failure Action := do
+  match listCursor? heap identity with
+  | none => throw .unsupportedPreparedCall
+  | some .exhausted => throw (.defined (.raisedInstance (.empty .stopIteration)))
+  | some (.active receiver index) =>
+    let some items := heap.listMembers? receiver | throw .unsupportedPreparedCall
+    match items[index]? with
+    | some item => return .advanceList identity (.active receiver (index + 1)) (some item)
+    | none => return .advanceList identity .exhausted none
 
 def advance (heap : Heap) (value : Value) : Except Failure Action :=
   match value with
@@ -76,17 +106,21 @@ def advance (heap : Heap) (value : Value) : Except Failure Action :=
     | some (first :: rest) => .ok (.advance identity first rest)
     | some [] => .error (.defined (.raisedInstance (.empty .stopIteration)))
     | none => .error .unsupportedPreparedCall
+  | .listIterator identity => advanceList heap identity
   | value =>
     let typeName? := match value with
       | .tuple _ | .tupleObject ⟨none, []⟩ => some "tuple"
       | .tupleObject descriptor => (heap.tupleWitness? descriptor).map fun _ => "tuple"
+      | .flatList receiver => (heap.listMembers? receiver).map fun _ => "list"
       | _ => nonIterableType? heap value
     match typeName? with
     | some name => .error (.defined (Class.typeError s!"'{name}' object is not an iterator"))
     | none => .error .unsupportedPreparedCall
 
 def prepareBoundNext (heap : Heap) (receiver : CellId) (arguments : List Value) : Except Failure Action :=
-  if arguments.isEmpty then advance heap (.tupleIterator receiver)
+  if arguments.isEmpty then
+    if (listCursor? heap receiver).isSome then advanceList heap receiver
+    else advance heap (.tupleIterator receiver)
   else .error (.defined (Class.typeError s!"expected 0 arguments, got {arguments.length}"))
 
 /-- Check arity after operand preparation. The two-argument protocols are

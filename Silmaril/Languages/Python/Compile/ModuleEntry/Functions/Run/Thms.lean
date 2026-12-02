@@ -42,7 +42,8 @@ theorem advanceListDisplayCall_negated {scope : Source.Scope}
     advanceListDisplayCall session destination name ⟨items, true⟩ rest =
       .calling ({ session with lists := (session.lists.allocate contents).2 }.prepareCall
         destination (.literal callee) [.literal (.bool contents.isEmpty)]) rest := by
-  simp [advanceListDisplayCall, resolved, ListDisplay.Display.prepare, evaluated, Core.Module.ListHeap.allocate]
+  simp [advanceListDisplayCall, usesLiveList, resolved, ListDisplay.Display.prepare,
+    evaluated, Core.Module.ListHeap.allocate]
 
 theorem retainTupleOrigins_unobserved {scope : Source.Scope} (instructions : List (Instruction scope))
     (unobserved : instructions.any Instruction.observesTupleIdentity = false) :

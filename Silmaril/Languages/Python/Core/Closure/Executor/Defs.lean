@@ -259,7 +259,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       | some names => .ok names
       | none => .error (field.unavailable fn.code definition)
   | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .tupleObject _
-  | .tupleIterator _ | .tupleIteratorData _ => .error .nonFunction
+  | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ => .error .nonFunction
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
   | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
 
@@ -419,6 +419,17 @@ def applyIteratorAction {H : Type} (ops : Preparation H) (heap : H) :
     match ops.write heap identity (.tupleIteratorData rest) with
     | some reached => .ok (Value.ofTupleElement first) reached
     | none => .error .unsupportedPreparedCall heap
+  | .ok (.reuseList identity) => .ok (.listIterator identity) heap
+  | .ok (.allocateList receiver) =>
+    let identity : CellId := ⟨(ops.project heap).next⟩
+    .ok (.listIterator identity) (ops.allocate heap (.listIteratorData (.active receiver 0)))
+  | .ok (.advanceList identity cursor item) =>
+    match ops.write heap identity (.listIteratorData cursor) with
+    | none => .error .unsupportedPreparedCall heap
+    | some reached =>
+      match item with
+      | some value => .ok value.value reached
+      | none => .error (.defined (.raisedInstance (.empty .stopIteration))) reached
 
 /-- The saved receiver is checked against the reached heap. Arity is decided
 after argument evaluation and before any dictionary write. -/
@@ -1700,6 +1711,10 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
       Rejects table arguments heap (.tupleIterator identity) (.call (.defined .notCallable))
   | tupleIteratorData (items : Iterator.Elements) :
       Rejects table arguments heap (.tupleIteratorData items) (.call (.defined .notCallable))
+  | nonCallableListIterator (identity : CellId) :
+      Rejects table arguments heap (.listIterator identity) (.call (.defined .notCallable))
+  | listIteratorData (cursor : ListIteratorCursor) :
+      Rejects table arguments heap (.listIteratorData cursor) (.call (.defined .notCallable))
   | dictionaryData (entries : List Core.Module.Dictionary.Entry) :
       Rejects table arguments heap (.dictionaryData entries) (.call (.defined .notCallable))
   | linkedInstanceData (instanceValue : LinkedInstance) (dictionary : Option Core.Module.Dictionary.Object) :
