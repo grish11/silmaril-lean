@@ -5,6 +5,8 @@ public import Silmaril.Crypto.Blake3.Swar.Thms
 import Silmaril.Proofs.Crypto.Blake3.Chunk1024.Lines
 public import Silmaril.Prelude.Sector.Page.Thms
 public import Silmaril.Prelude.CacheLine.Thms
+public import Silmaril.Prelude.PackedNat.Sector.Thms
+public import Silmaril.Prelude.PackedNat.Bytes.Thms
 
 /-! # `compress1024` is BLAKE3 on one full chunk, for every input
 
@@ -216,5 +218,82 @@ theorem compress1024Lines16_ofHalves (root : Bool) (chunk : Nat) (w0 w1 w2 w3 w4
   rw [compress1024Lines16_spec, compress1024Words32_spec]
   congr 4
   simp [linesBytes, wordsBytes, CacheLine.toListLE_ofHalves]
+
+/-! ## One bounded 8192-bit number (`Packed8192`) and the arithmetic form -/
+
+/-- Block extraction by a constant right shift is division by a power of two. -/
+theorem block_shiftRight_eq (v t : Nat) : Nat.shiftRight v (512 * t) = v / 2 ^ (512 * t) := by
+  rw [Nat.shiftRight_eq', Nat.shiftRight_eq_div_pow]
+
+/-- The masked block (`PackedNat.slice`, shift then `land`) is `/` then `%`. -/
+theorem block_slice_eq (v t : Nat) : PackedNat.slice v (512 * t) 512 = v / 2 ^ (512 * t) % 2 ^ 512 :=
+  PackedNat.slice_eq v (512 * t) 512
+
+/-- `step` reads only words `0 … 16` of its block. -/
+theorem step_congr (a b d blk blk' : Nat) (h : ∀ i < 16, Swar.word blk i = Swar.word blk' i) :
+    step a b d blk = step a b d blk' := by
+  simp only [step]
+  rw [h 0 (by decide), h 1 (by decide), h 2 (by decide), h 3 (by decide), h 4 (by decide),
+    h 5 (by decide), h 6 (by decide), h 7 (by decide), h 8 (by decide), h 9 (by decide),
+    h 10 (by decide), h 11 (by decide), h 12 (by decide), h 13 (by decide), h 14 (by decide),
+    h 15 (by decide)]
+
+/-- `chunk16` reads only words `0 … 16` of each block. -/
+theorem chunk16_congr (root : Bool) (chunk b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 c0 c1 c2 c3 c4 c5 c6 c7 c8 c9 c10 c11 c12 c13 c14 c15 : Nat) (h0 : ∀ i < 16, Swar.word b0 i = Swar.word c0 i) (h1 : ∀ i < 16, Swar.word b1 i = Swar.word c1 i) (h2 : ∀ i < 16, Swar.word b2 i = Swar.word c2 i) (h3 : ∀ i < 16, Swar.word b3 i = Swar.word c3 i) (h4 : ∀ i < 16, Swar.word b4 i = Swar.word c4 i) (h5 : ∀ i < 16, Swar.word b5 i = Swar.word c5 i) (h6 : ∀ i < 16, Swar.word b6 i = Swar.word c6 i) (h7 : ∀ i < 16, Swar.word b7 i = Swar.word c7 i) (h8 : ∀ i < 16, Swar.word b8 i = Swar.word c8 i) (h9 : ∀ i < 16, Swar.word b9 i = Swar.word c9 i) (h10 : ∀ i < 16, Swar.word b10 i = Swar.word c10 i) (h11 : ∀ i < 16, Swar.word b11 i = Swar.word c11 i) (h12 : ∀ i < 16, Swar.word b12 i = Swar.word c12 i) (h13 : ∀ i < 16, Swar.word b13 i = Swar.word c13 i) (h14 : ∀ i < 16, Swar.word b14 i = Swar.word c14 i) (h15 : ∀ i < 16, Swar.word b15 i = Swar.word c15 i) :
+    chunk16 root chunk b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 = chunk16 root chunk c0 c1 c2 c3 c4 c5 c6 c7 c8 c9 c10 c11 c12 c13 c14 c15 := by
+  simp only [chunk16]
+  rw [step_congr _ _ _ _ _ h0, step_congr _ _ _ _ _ h1, step_congr _ _ _ _ _ h2, step_congr _ _ _ _ _ h3, step_congr _ _ _ _ _ h4, step_congr _ _ _ _ _ h5, step_congr _ _ _ _ _ h6, step_congr _ _ _ _ _ h7, step_congr _ _ _ _ _ h8, step_congr _ _ _ _ _ h9, step_congr _ _ _ _ _ h10, step_congr _ _ _ _ _ h11, step_congr _ _ _ _ _ h12, step_congr _ _ _ _ _ h13, step_congr _ _ _ _ _ h14, step_congr _ _ _ _ _ h15]
+
+theorem word_div_mod (v k i : Nat) (hi : i < 16) :
+    Swar.word (v / 2 ^ k % 2 ^ 512) i = Swar.word (Nat.shiftRight v k) i := by
+  rw [Proofs.Crypto.Blake3.Swar.word_mod_two_pow (by omega), Nat.shiftRight_eq', Nat.shiftRight_eq_div_pow]
+
+/-- **Arithmetic form.** `compress1024Div` (blocks by `/` and `%`) is `compress1024`. -/
+theorem compress1024Div_eq (root : Bool) (chunk v : Nat) :
+    compress1024Div root chunk v = compress1024 root chunk v := by
+  unfold compress1024Div compress1024
+  apply chunk16_congr
+  · intro i hi; exact Proofs.Crypto.Blake3.Swar.word_mod_two_pow (by omega)
+  · exact fun i hi => word_div_mod v 512 i hi
+  · exact fun i hi => word_div_mod v 1024 i hi
+  · exact fun i hi => word_div_mod v 1536 i hi
+  · exact fun i hi => word_div_mod v 2048 i hi
+  · exact fun i hi => word_div_mod v 2560 i hi
+  · exact fun i hi => word_div_mod v 3072 i hi
+  · exact fun i hi => word_div_mod v 3584 i hi
+  · exact fun i hi => word_div_mod v 4096 i hi
+  · exact fun i hi => word_div_mod v 4608 i hi
+  · exact fun i hi => word_div_mod v 5120 i hi
+  · exact fun i hi => word_div_mod v 5632 i hi
+  · exact fun i hi => word_div_mod v 6144 i hi
+  · exact fun i hi => word_div_mod v 6656 i hi
+  · exact fun i hi => word_div_mod v 7168 i hi
+  · exact fun i hi => word_div_mod v 7680 i hi
+
+theorem compress1024Packed_eq (root : Bool) (chunk : Nat) (c : Packed8192) :
+    compress1024Packed root chunk c = Swar.chunkOutputNat root chunk 1024 c.val :=
+  compress1024_eq root chunk c.val
+
+/-- **One `Packed8192`, bytes.** The specification on its 1024 little-endian bytes. -/
+theorem compress1024Packed_spec (root : Bool) (chunk : Nat) (c : Packed8192) :
+    compress1024Packed root chunk c = (CV.toO256 (chunkOutput compress32 root ⟨chunk, c.toListLE⟩)).toNat := by
+  rw [compress1024Packed_eq, Swar.chunkOutputNat_unpack]; rfl
+
+/-- One `Packed8192` and the two-sector page with the same value give the same output. -/
+theorem compress1024Packed_toPacked (root : Bool) (chunk : Nat) (p : Blake3Page) :
+    compress1024Packed root chunk p.toPacked = compress1024Page root chunk p := by
+  rw [compress1024Page_eq, compress1024Packed, Blake3Page.val_toPacked]
+
+/-- One `Packed8192` and sixteen cache lines with the same bytes give the same output. -/
+theorem compress1024Packed_eq_lines (root : Bool) (chunk : Nat) (c : Packed8192) (ls : Vector CacheLine 16)
+    (h : c.toListLE = linesBytes ls.toList) :
+    compress1024Packed root chunk c = compress1024Lines root chunk ls := by
+  rw [compress1024Packed_spec, compress1024Lines_spec, h]
+
+/-- One `Packed8192` and 32 words with the same bytes give the same output. -/
+theorem compress1024Packed_eq_words (root : Bool) (chunk : Nat) (c : Packed8192) (ws : Vector O256 32)
+    (h : c.toListLE = wordsBytes ws.toList) :
+    compress1024Packed root chunk c = compress1024Words root chunk ws := by
+  rw [compress1024Packed_spec, compress1024Words_spec, h]
 
 end Silmaril.Crypto.Blake3.Chunk1024

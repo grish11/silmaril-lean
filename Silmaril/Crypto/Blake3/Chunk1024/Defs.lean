@@ -3,6 +3,7 @@ module
 public import Silmaril.Crypto.Blake3.Wide.Defs
 public import Silmaril.Prelude.Sector.Page.Defs
 public import Silmaril.Prelude.CacheLine.Defs
+public import Silmaril.Prelude.PackedNat.Defs
 
 /-! # `compress1024`: one full 1024-byte BLAKE3 chunk in the kernel
 
@@ -13,6 +14,8 @@ bytes in **stream order**, little-endian:
 | Entry point | Input | Block `t` |
 |---|---|---|
 | `compress1024` | one `Nat` `v` (byte `i` is `v / 256 ^ i % 256`; the `KBytes` leaf form) | `v >>> 512 t` |
+| `compress1024Packed` | one `Packed8192` (the canonical bounded 8192-bit chunk) | `val >>> 512 t` |
+| `compress1024Div` | one `Nat`, arithmetic form | `v / 2 ^ (512 t) % 2 ^ 512` |
 | `compress1024Sectors`, `compress1024Page` | two `Sector`s, bytes `0 … 511` then `512 … 1023` | from `s0` for `t < 8`, else from `s1` (never joined) |
 | `compress1024Words32` | 32 `O256` arguments (32 bytes each, little-endian) | `pair w_(2t) w_(2t+1)` |
 | `compress1024Words` | `Vector O256 32` | read front to back, two words at a time |
@@ -139,6 +142,19 @@ its chaining value (`root = false`, chunk counter `chunk`), or the root output o
 (`root = true`). Block `t` is `v >>> 512 t`. -/
 def compress1024 (root : Bool) (chunk v : Nat) : Nat :=
   chunk16 root chunk v (Nat.shiftRight v 512) (Nat.shiftRight v 1024) (Nat.shiftRight v 1536) (Nat.shiftRight v 2048) (Nat.shiftRight v 2560) (Nat.shiftRight v 3072) (Nat.shiftRight v 3584) (Nat.shiftRight v 4096) (Nat.shiftRight v 4608) (Nat.shiftRight v 5120) (Nat.shiftRight v 5632) (Nat.shiftRight v 6144) (Nat.shiftRight v 6656) (Nat.shiftRight v 7168) (Nat.shiftRight v 7680)
+
+/-- The chunk as **one** bounded 8192-bit number, the canonical `Packed8192`
+(`Silmaril.PackedNat 8192`): `compress1024` on its value. Block `t` is `val >>> 512 t`, a
+constant right shift; the block's high bits are never masked off because compression reads
+only words `0 … 16` of each block. -/
+def compress1024Packed (root : Bool) (chunk : Nat) (c : Packed8192) : Nat :=
+  compress1024 root chunk c.val
+
+/-- The same chunk function written with `/` and `%` by powers of two (block `t` is
+`v / 2 ^ (512 t) % 2 ^ 512`). This is the arithmetic form for symbolic reasoning;
+`compress1024Div_eq` proves it equal to `compress1024`, and `bench1024.py` measures both. -/
+def compress1024Div (root : Bool) (chunk v : Nat) : Nat :=
+  chunk16 root chunk (v % 2 ^ 512) (v / 2 ^ 512 % 2 ^ 512) (v / 2 ^ 1024 % 2 ^ 512) (v / 2 ^ 1536 % 2 ^ 512) (v / 2 ^ 2048 % 2 ^ 512) (v / 2 ^ 2560 % 2 ^ 512) (v / 2 ^ 3072 % 2 ^ 512) (v / 2 ^ 3584 % 2 ^ 512) (v / 2 ^ 4096 % 2 ^ 512) (v / 2 ^ 4608 % 2 ^ 512) (v / 2 ^ 5120 % 2 ^ 512) (v / 2 ^ 5632 % 2 ^ 512) (v / 2 ^ 6144 % 2 ^ 512) (v / 2 ^ 6656 % 2 ^ 512) (v / 2 ^ 7168 % 2 ^ 512) (v / 2 ^ 7680 % 2 ^ 512)
 
 /-- The chunk as two 512-byte sectors in stream order (`s0` = bytes `0 … 511`). Blocks `0 … 7`
 come from `s0`, blocks `8 … 15` from `s1`; the sectors are never joined. -/
