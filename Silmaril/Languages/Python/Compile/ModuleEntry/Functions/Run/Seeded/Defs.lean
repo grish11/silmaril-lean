@@ -179,6 +179,8 @@ def truth (value : Value) (heap : Heap := .empty) : Bool :=
   | .none => false
   | .listObject object => !object.contents.isEmpty
   | .flatList object => (Core.Closure.Value.flatList object).truth heap
+  | .dictionaryKeys identity => (Core.Closure.Value.dictionaryKeys identity).truth heap
+  | .stockSet identity => (Core.Closure.Value.stockSet identity).truth heap
   | .exceptionClass _ | .exceptionInstance _ | .helper _ | .builtin _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ => true
   | .function closure => (Core.Closure.Value.function closure).truth heap
   | .boundMethod _ | .tupleIterator _ | .boundIteratorNext _ | .boundDictionary .. => true
@@ -187,7 +189,7 @@ def truth (value : Value) (heap : Heap := .empty) : Bool :=
   | .updateSequence value => !value.items.isEmpty
   | .tupleObject object => !object.contents.isEmpty
   | .dictionary object => (Core.Closure.Value.dictionary object).truth heap
-  | .dictionaryData _ | .linkedInstanceData .. | .tupleIteratorData _ => false
+  | .dictionaryKeysData _ | .stockSetData _ | .dictionaryData _ | .linkedInstanceData .. | .tupleIteratorData _ => false
 
 def assertTruthAs (expected : Bool) (value : Value) (heap : Heap := .empty) : Except Failure Unit :=
   if truth value heap = expected then .ok () else .error (.raised (.assertionError .empty))
@@ -255,6 +257,10 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .exceptionClass kind => some (.exceptionClass kind)
   | .exceptionTypeTuple classes => some (.exceptionTypeTuple classes)
   | .flatList object => some (.flatList object)
+  | .dictionaryKeys identity => some (.dictionaryKeys identity)
+  | .dictionaryKeysData object => some (.dictionaryKeysData object)
+  | .stockSet identity => some (.stockSet identity)
+  | .stockSetData keys => some (.stockSetData keys)
   | .updateSequence value => some (.updateSequence value)
   | .exceptionInstance value => some (.exceptionInstance value)
   | .helper .assertEqual => some .assertEqualHelper
@@ -271,6 +277,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .builtin .str => some .stockStrClass
   | .builtin .bool => some .stockBoolClass
   | .builtin .list => some .stockListClass
+  | .builtin .set => some .stockSetClass
   | .builtin (.iterator operation) => some (.stockIterator operation)
   | .helper _ | .builtin _ | .listObject _ => none
 
@@ -283,6 +290,11 @@ def seededValue : Core.Closure.Value → Value
   | .exceptionTypeTuple classes => .exceptionTypeTuple classes
   | .flatList object => .flatList object
   | .stockListClass => .builtin .list
+  | .stockSetClass => .builtin .set
+  | .dictionaryKeys identity => .dictionaryKeys identity
+  | .dictionaryKeysData object => .dictionaryKeysData object
+  | .stockSet identity => .stockSet identity
+  | .stockSetData keys => .stockSetData keys
   | .updateSequence value => .updateSequence value
   | .exceptionInstance value => .exceptionInstance value
   | .none => .none
@@ -522,6 +534,13 @@ def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value) : C
     | .ok value reached => (⟨.ok (seededValue value), none⟩, reached)
     | .error (.defined error) reached => (⟨.error (.raised (.runtime error)), none⟩, reached)
     | .error _ reached => (⟨.error .unsupported, none⟩, reached)
+  | .builtin .set, values =>
+    match Core.Closure.Executor.invokeStockSet .ordinary heap ordinaryValue? values with
+    | .ok value reached => (⟨.ok (seededValue value), none⟩, reached)
+    | .error (.defined error) reached => (⟨.error (.raised (.runtime error)), none⟩, reached)
+    | .error _ reached => (⟨.error .unsupported, none⟩, reached)
+  | .helper .assertEqual, [.stockSet left, .stockSet right] =>
+    (⟨observeNativeValue (Core.Closure.invokeAssertEqual heap [.stockSet left, .stockSet right]), none⟩, heap)
   | .helper .assertEqual, [.flatList left, .flatList right] =>
     (⟨observeNativeValue (Core.Closure.invokeAssertEqual heap [.flatList left, .flatList right]), none⟩, heap)
   | .builtin .bool, values =>
@@ -588,7 +607,9 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok (.float64 _)) | .finished heap (.ok (.exceptionClass _))
   | .finished heap (.ok (.exceptionInstance _)) | .finished heap (.ok (.exceptionTypeTuple _)) | .finished heap (.ok (.updateSequence _))
   | .finished heap (.ok (.text _)) | .finished heap (.ok (.tuple _)) | .finished heap (.ok (.tupleObject _))
-  | .finished heap (.ok (.flatList _)) | .finished heap (.ok .stockListClass)
+  | .finished heap (.ok (.flatList _)) | .finished heap (.ok .stockListClass) | .finished heap (.ok .stockSetClass)
+  | .finished heap (.ok (.dictionaryKeys _)) | .finished heap (.ok (.dictionaryKeysData _))
+  | .finished heap (.ok (.stockSet _)) | .finished heap (.ok (.stockSetData _))
   | .finished heap (.ok (.dictionary _)) | .finished heap (.ok (.dictionaryData _)) | .finished heap (.ok (.linkedInstanceData ..))
   | .finished heap (.ok .stockObjectClass) | .finished heap (.ok (.stockObject _))
   | .finished heap (.ok .assertEqualHelper) | .finished heap (.ok .assertIsHelper) | .finished heap (.ok .assertTrueHelper)
@@ -784,7 +805,7 @@ def observeArgument (space : Namespace) : Argument → Result × List CallEvent
     let event := observeDictionaryGet space .empty test
     (event.observation.result, [event])
   | .scalar operand => ((lowerCallOperand operand).eval space #v[], [])
-  | .attribute _ | .attributeCall .. => (.error .unsupported, [])
+  | .attribute _ | .attributeCall .. | .callAttribute .. => (.error .unsupported, [])
   | .call name arguments =>
     let event := observeNamedCall space name arguments
     (event.observation.result, [event])
@@ -876,6 +897,16 @@ def argumentObservation (name : String) :
   | (.ok observed, heap) => (observed.result.mapError .ofCall, [⟨name, observed⟩], heap)
   | (.error error, heap) => (.error error, [], heap)
 
+def observeAttributeArgument (space : Namespace) (context : CallContext) (allowEscaped : Bool)
+    (read : Attribute) (arguments : List Core.Module.Functions.Operand) :
+    Except ModuleFailure Value × List CallEvent × Heap :=
+  match resolveAttribute space context.heap read with
+  | .error error => (.error error, [], context.heap)
+  | .ok callee =>
+    match Core.Module.SeededCall.Operand.evalList space #v[] (arguments.map lowerCallOperand) with
+    | .error error => (.error (.ofCall error), [], context.heap)
+    | .ok values => argumentObservation read.name (invokeArgumentIn space context allowEscaped callee values)
+
 def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Argument)
     (allowEscaped : Bool := false) : Except ModuleFailure Value × List CallEvent × Heap :=
   match argument with
@@ -909,13 +940,18 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
     let event := observeDictionaryGet space context.heap test
     (event.observation.result.mapError .ofCall, [event], context.heap)
   | .attribute read => (resolveAttribute space context.heap read, [], context.heap)
-  | .attributeCall read arguments =>
-    match resolveAttribute space context.heap read with
-    | .error error => (.error error, [], context.heap)
-    | .ok callee =>
-      match Core.Module.SeededCall.Operand.evalList space #v[] (arguments.map lowerCallOperand) with
-      | .error error => (.error (.ofCall error), [], context.heap)
-      | .ok values => argumentObservation read.name (invokeArgumentIn space context allowEscaped callee values)
+  | .attributeCall read arguments => observeAttributeArgument space context allowEscaped read arguments
+  | .callAttribute name read arguments =>
+    match space.lookupGlobal name with
+    | none => (.error (.ofCall (.raised (.runtime (.nameError name)))), [], context.heap)
+    | some callee =>
+      let (result, calls, heap) := observeAttributeArgument space context allowEscaped read arguments
+      match result with
+      | .error error => (.error error, calls, heap)
+      | .ok value =>
+        let (outcome, finalCalls, reached) := argumentObservation name
+          (invokeArgumentIn space { context with heap } allowEscaped callee [value])
+        (outcome, calls ++ finalCalls, reached)
   | .call name arguments =>
     argumentObservation name <|
       match Core.Module.SeededCall.resolveCall space #v[] (.global name) (arguments.map lowerCallOperand) with
@@ -1173,7 +1209,7 @@ def tupleBinding (space : Namespace) : Option Core.Module.TupleDispatch.TypeBind
     | .none => .noneValue
     | .int _ | .bool _ | .float64 _ | .text _ | .returnedTuple _ | .listObject _ | .flatList _
     | .tupleObject _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _
-    | .tupleIterator _ | .tupleIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ => .nonCallable
+    | .tupleIterator _ | .tupleIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .dictionaryKeys _ | .dictionaryKeysData _ | .stockSet _ | .stockSetData _ => .nonCallable
     | .exceptionClass _ | .helper _ | .builtin _ | .function _ | .boundMethod _ | .boundIteratorNext _ | .boundDictionary .. | .stockObjectClass | .stockTypeClass | .linkedClass _ => .outsideProfile
 
 def tupleLookup (space : Namespace) : TupleChain.Lookup :=

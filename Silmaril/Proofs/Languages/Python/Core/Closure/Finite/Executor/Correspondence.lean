@@ -22,6 +22,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor
     callLinkedClass prepareLinkedClass initializerCaller evalClassBaseWith evalClassWith afterClass
     evalMutationWith commitMutationWith afterMutation applyHeapUpdateWith dictionaryWith readDictionaryWith
     linkedHasattrOperands? linkedHasattrWith applyIteratorAction invokeImmediate
+    allocateReference prepareDictionaryKeys invokeDictionaryKeys prepareStockSet invokeStockSet
     allocateFlatList applyFlatList invokeStockList clearBoundDictionary prepareBoundDictionaryClear updateBoundDictionary prepareBoundDictionaryUpdate updateDictionaryPairs prepareDictionaryPair invokeBoundDictionary settleDictionaryExpectation
     expectDictionaryException)
 open Silmaril.Languages.Python.Core.Closure.Executor renaming advanceWith → coreAdvanceWith, advanceIn → coreAdvance,
@@ -241,6 +242,33 @@ private theorem updateBoundDictionary_project (heap : HeapTable) (object : Core.
       rw [← applyHeapUpdateWith_project]
       cases applyHeapUpdateWith preparation heap change <;> rfl
 
+private theorem allocateReference_project (heap : HeapTable)
+    (reference : CellId → Value) (data : Value) :
+    Try.mapReached HeapTable.project (allocateReference preparation heap reference data) =
+      allocateReference Preparation.ordinary heap.project reference data :=
+  congrArg (EStateM.Result.ok (ε := Failure) (reference ⟨heap.next⟩)) (allocate_project heap data)
+
+private theorem invokeDictionaryKeys_project (heap : HeapTable)
+    (object : Core.Module.Dictionary.Object) (arity : Nat) :
+    Try.mapReached HeapTable.project (invokeDictionaryKeys preparation heap object arity) =
+      invokeDictionaryKeys Preparation.ordinary heap.project object arity := by
+  have finiteHeap : preparation.project heap = heap.project := rfl
+  have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl
+  simp only [invokeDictionaryKeys, finiteHeap, ordinaryHeap]
+  cases prepareDictionaryKeys heap.project object arity with
+  | error => rfl
+  | ok => exact allocateReference_project heap _ _
+
+private theorem invokeStockSet_project (heap : HeapTable) (arguments : List Value) :
+    Try.mapReached HeapTable.project (invokeStockSet preparation heap some arguments) =
+      invokeStockSet Preparation.ordinary heap.project some arguments := by
+  have finiteHeap : preparation.project heap = heap.project := rfl
+  have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl
+  simp only [invokeStockSet, finiteHeap, ordinaryHeap]
+  cases prepareStockSet some heap.project arguments with
+  | error => rfl
+  | ok => exact allocateReference_project heap _ _
+
 private theorem invokeBoundDictionary_project (heap : HeapTable) (method : Core.Module.Dictionary.Method)
     (object : Core.Module.Dictionary.Object) (arguments : List Value) :
     Try.mapReached HeapTable.project (invokeBoundDictionary preparation heap some method object arguments) =
@@ -248,6 +276,7 @@ private theorem invokeBoundDictionary_project (heap : HeapTable) (method : Core.
   cases method with
   | clear => exact clearBoundDictionary_project heap object _
   | update => exact updateBoundDictionary_project heap object arguments
+  | keys => exact invokeDictionaryKeys_project heap object _
   | get | getItem | contains => exact withHeap_project heap _
 
 private theorem settleDictionaryExpectation_project (expected : List ExceptionClass) (onReturn : Option String)
@@ -304,6 +333,7 @@ private theorem invokeImmediate_project (heap : HeapTable) (arguments : List Val
       exact linkedHasattrWith_project heap instanceValue name
   | stockIterator | boundIteratorNext => exact applyIteratorAction_project heap _
   | stockList => exact applyFlatList_project heap _
+  | stockSet => exact invokeStockSet_project heap _
   | boundDictionary method object => exact invokeBoundDictionary_project heap method object arguments
   | assertRaises onReturn => exact expectDictionaryException_project heap onReturn arguments
   | _ => first | rfl | exact withHeap_project heap _
@@ -576,6 +606,7 @@ private theorem invokeNative_project (rows : CodeRows) (heap : HeapTable) (calle
   | stockStr => exact immediateCall_project heap caller stack arguments .stockStr
   | stockBool => exact immediateCall_project heap caller stack arguments .stockBool
   | stockList => exact immediateCall_project heap caller stack arguments .stockList
+  | stockSet => exact immediateCall_project heap caller stack arguments .stockSet
   | assertIn => exact immediateCall_project heap caller stack arguments .assertIn
   | assertNotIn => exact immediateCall_project heap caller stack arguments .assertNotIn
   | stockIterator operation => exact immediateCall_project heap caller stack arguments (.stockIterator operation)

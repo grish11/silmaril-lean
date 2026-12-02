@@ -271,14 +271,16 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .updateSequence sequence => some (match sequence.kind with | .list => "list" | .tuple => "tuple")
   | .dictionary _ => some "dict"
   | .flatList _ => some "list"
+  | .dictionaryKeys _ => some "dict_keys"
+  | .stockSet _ => some "set"
   | .stockHasattr | .stockIsinstance | .stockIterator _ => some "builtin_function_or_method"
   | .tupleIterator _ => some "tuple_iterator"
   | .stockObject _ => some "object"
-  | .stockObjectClass | .stockTypeClass | .stockStrClass | .stockBoolClass | .stockListClass | .linkedClass _ | .exceptionClass _ => some "type"
+  | .stockObjectClass | .stockTypeClass | .stockStrClass | .stockBoolClass | .stockListClass | .stockSetClass | .linkedClass _ | .exceptionClass _ => some "type"
   | .linkedInstance instanceValue => (instanceParts heap instanceValue).toOption.map
       fun (definition, _, _) => definition.name
   | .exceptionInstance exception => some (exceptionTypeName exception.classify)
-  | .dictionaryData _ | .linkedInstanceData .. | .tupleIteratorData _ => none
+  | .dictionaryData _ | .dictionaryKeysData _ | .stockSetData _ | .linkedInstanceData .. | .tupleIteratorData _ => none
 
 def finishInitializer (heap : Heap) (instanceValue : LinkedInstance) :
     Value → Except Failure Value

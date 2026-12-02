@@ -37,6 +37,12 @@ def equalContents (left right : List Entry) : Bool :=
   left.all (fun entry => right.any (entry.equal ·)) &&
     right.all (fun entry => left.any (entry.equal ·))
 
+/-- Compare the members of two stock sets in the exact dictionary key
+profile. In particular a Boolean and its equal integer denote one member. -/
+def equalKeys (left right : List Atom) : Bool :=
+  left.all (fun key => right.any (key.equal ·)) &&
+    right.all (fun key => left.any (key.equal ·))
+
 structure Object where
   address : Nat
   deriving DecidableEq, Repr
@@ -86,6 +92,7 @@ inductive Method where
   | getItem
   | contains
   | update
+  | keys
   deriving DecidableEq, Repr
 
 def method? (field : String) : Option Method :=
@@ -94,6 +101,7 @@ def method? (field : String) : Option Method :=
   else if field == getItemAttribute then some .getItem
   else if field == "__contains__" then some .contains
   else if field == "update" then some .update
+  else if field == "keys" then some .keys
   else none
 
 structure Clear where

@@ -462,6 +462,30 @@ Its first conversion, `list((1,2,3))`, is outside the checked stock list
 profile. Run the differential with
 `python3.13 -I scripts/check-python-dictionary-list.py --upstream /path/to/pinned/rigorous`.
 
+The bound exact `dict.keys` method saves its dictionary receiver. Each
+nullary invocation allocates a fresh view that refers to that receiver,
+so deletion and insertion through any alias are visible
+after rebinding the original name. Stock `set(view)` reads the dictionary
+at conversion and allocates a separate set. `set()` allocates an empty
+set. The exact dictionary key profile already validates hashable scalar
+and text keys and retains the original key when an equal key replaces it.
+Set comparison in the pinned equality helper is independent of insertion
+order and uses the same key equivalence. On mismatch its payload retains
+the two allocated sets in operand order.
+
+The module argument checker also admits a named call with one positional
+argument produced by a checked bound dictionary call. It saves the outer
+callable before evaluating that argument, and preserves the reached heap
+if lookup, preparation or invocation fails. Ordinary and Finite execution
+share the new view and set allocation and check the same stock arity
+errors. General view iteration and set algebra, arbitrary iterable set
+construction, and set mutation remain outside this profile.
+
+The unchanged `dict-keys.py` completes with stock `set` and the pinned
+helpers supplied explicitly in either supplemental placement. The four
+fixed profiles keep their existing bindings. Run the differential with
+`python3.13 -I scripts/check-python-dictionary-keys.py --upstream /path/to/pinned/rigorous`.
+
 The function-aware checker can omit an `if` whose closed guard selects an
 empty arm or an arm of `pass` statements. The otherwise unsupported arm
 must contain only passes or syntactically checked raises. Its exception

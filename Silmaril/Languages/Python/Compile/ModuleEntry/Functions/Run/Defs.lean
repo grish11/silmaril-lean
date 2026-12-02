@@ -49,6 +49,7 @@ inductive Argument where
   | call (name : String) (arguments : List Core.Module.Functions.Operand)
   | attribute (read : Attribute)
   | attributeCall (read : Attribute) (arguments : List Core.Module.Functions.Operand)
+  | callAttribute (name : String) (read : Attribute) (arguments : List Core.Module.Functions.Operand)
 
 abbrev CallAssertionPlan := CallAssertion.Plan Argument Core.Module.Functions.Operand
 
@@ -144,6 +145,8 @@ def callArgument? {scope : Scope} : CallArgument scope → Option Argument
   | .call name _ operands => (operands.mapM callValue?).map (.call name)
   | .attribute read => some (.attribute (lowerAttribute read))
   | .attributeCall read operands => (operands.mapM callValue?).map (.attributeCall (lowerAttribute read))
+  | .callAttribute name _ read operands =>
+    (operands.mapM callValue?).map (.callAttribute name (lowerAttribute read))
 
 def destination {scope : Scope} : Functions.Destination scope → Core.Module.Functions.Destination
   | .discard => .discard
@@ -336,8 +339,8 @@ def tupleBinding (session : Session) : Option Core.Module.TupleDispatch.TypeBind
     | .none => .noneValue
     | .int _ | .bool _ | .float64 _ | .text _ | .tuple _ | .tupleObject _
     | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObject _ => .nonCallable
-    | .linkedInstance _ | .tupleIterator _ | .tupleIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ => .nonCallable
-    | .exceptionClass _ | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .outsideProfile
+    | .linkedInstance _ | .tupleIterator _ | .tupleIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .dictionaryKeys _ | .dictionaryKeysData _ | .stockSet _ | .stockSetData _ => .nonCallable
+    | .exceptionClass _ | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .outsideProfile
 
 def tupleLookup (session : Session) : TupleChain.Lookup :=
   ⟨fun _ => tupleBinding session, fun name => (session.globals name).map TupleChain.Compared.ofClosure⟩
@@ -396,7 +399,7 @@ def lowerDictionaryInput {layout : Layout} : DictionaryInput → Core.Closure.Ex
   | .global name => .readGlobal name
   | .display entries => .dictionaryDisplay entries
 
-def Argument.emit {layout : Layout} (destination : Fin layout.locals) (next : Body layout) :
+def Argument.emit {layout : Layout} (destination scratch : Fin layout.locals) (next : Body layout) :
     Argument → Body layout
   | .scalar operand => .store (.local destination) operand.lower next
   | .dictionaryGet test => .store (.local destination) (.dictionaryGet test) next
@@ -418,22 +421,28 @@ def Argument.emit {layout : Layout} (destination : Fin layout.locals) (next : Bo
   | .attributeCall read arguments => .call (.local destination) read.lower
       (arguments.map Core.Module.Functions.Operand.lower) next
 
+  | .callAttribute name read arguments =>
+    .store (.local destination) (.readGlobal name) <|
+      .call (.local scratch) read.lower (arguments.map Core.Module.Functions.Operand.lower) <|
+        .call (.local destination) (.read (.local destination)) [.read (.local scratch)] next
+
 /-- Evaluate each operand into a private slot before running the existing
 indexed mutation against the reached heap. -/
 def prepareItemMutation (session : Session) (operation : ItemMutation Argument) : Invocation :=
-  let layout : Layout := ⟨3, 0, 0⟩
+  let layout : Layout := ⟨4, 0, 0⟩
   let source : Fin layout.locals := ⟨0, by decide⟩
   let receiver : Fin layout.locals := ⟨1, by decide⟩
   let key : Fin layout.locals := ⟨2, by decide⟩
+  let scratch : Fin layout.locals := ⟨3, by decide⟩
   let read (slot : Fin layout.locals) : Core.Closure.Executor.Operand layout := .read (.local slot)
   let finish (prepared : ItemMutation (Core.Closure.Executor.Operand layout)) : Body layout :=
     .mutate prepared.native (.ret (.literal .none))
   let body := match operation with
     | .store value target index =>
       let store := finish (.store (read source) (read receiver) (read key))
-      value.emit source (target.emit receiver (index.emit key store))
+      value.emit source scratch (target.emit receiver scratch (index.emit key scratch store))
     | .delete target index =>
-      target.emit receiver (index.emit key (finish (.delete (read receiver) (read key))))
+      target.emit receiver scratch (index.emit key scratch (finish (.delete (read receiver) (read key))))
   let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
   ⟨session.globals, .discard, .running session.heap frame body [], session.lists, session.classBuilder⟩
 
@@ -442,14 +451,15 @@ literal conjunction as an ordinary assertion. The scratch slots stay private. -/
 def prepareCallAssertion (session : Session) (plan : CallAssertionPlan) : Invocation :=
   let layout : Layout := ⟨2, 0, 0⟩
   let left : Fin layout.locals := ⟨0, by decide⟩
-  let right : Slot layout := .local ⟨1, by decide⟩
+  let scratch : Fin layout.locals := ⟨1, by decide⟩
+  let right : Slot layout := .local scratch
   let tail := match plan.test with
     | .equal operand => Body.store right operand.lower
         (.ret (.scalarEquality (.slot (.local left)) (.slot right)))
     | .andBoolean true => .ret (.read (.local left))
     | .andBoolean false => .ret (.literal (.bool false))
   let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
-  ⟨session.globals, .assert, .running session.heap frame (plan.call.emit left tail) [],
+  ⟨session.globals, .assert, .running session.heap frame (plan.call.emit left scratch tail) [],
     session.lists, session.classBuilder⟩
 
 /-- Save the outer callable first and evaluate each argument once in source
@@ -459,11 +469,12 @@ def prepareNestedCallWith (session : Session) (destination : Core.Module.Functio
     (prepare : {layout : Layout} → Slot layout → Body layout → Body layout) : Invocation :=
   let layout : Layout := ⟨arguments.length + 2, 0, 0⟩
   let callee : Slot layout := .local ⟨0, by change 0 < arguments.length + 2; omega⟩
-  let result : Slot layout := .local ⟨1, by change 1 < arguments.length + 2; omega⟩
+  let scratch : Fin layout.locals := ⟨1, by change 1 < arguments.length + 2; omega⟩
+  let result : Slot layout := .local scratch
   let slots : List (Fin layout.locals) := (List.finRange arguments.length).map fun i =>
     ⟨i.val + 2, Nat.add_lt_add_right i.isLt 2⟩
   let invoke := Body.call result (.read callee) (slots.map fun slot => .read (.local slot)) (.ret (.read result))
-  let body := (slots.zip arguments).foldr (fun (slot, argument) next => argument.emit slot next) invoke
+  let body := (slots.zip arguments).foldr (fun (slot, argument) next => argument.emit slot scratch next) invoke
   let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
   ⟨session.globals, destination, .running session.heap frame (prepare callee body) [],
     session.lists, session.classBuilder⟩
@@ -552,7 +563,7 @@ def TryPhase.active? {scope : Scope} : TryPhase scope → Option Completion
 def raiseValue : Value → ExceptionalTry.RaiseValue
   | .exceptionClass kind => .stockClass kind
   | .exceptionInstance value => .exceptionInstance value
-  | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .otherCallable
+  | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .otherCallable
   | _ => .nonCallable
 
 def raiseText? : Value → Option Core.Text

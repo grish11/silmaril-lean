@@ -102,6 +102,7 @@ inductive ExceptionInstance where
   | assertionDictionary (receiver : Core.Module.Dictionary.Object)
   | assertionBooleanPair (left right : Bool)
   | assertionListPair (left right : CellId)
+  | assertionSetPair (left right : CellId)
   /-- The pinned membership assertion retains the key and live receiver. -/
   | assertionDictionaryPair (key : Core.Module.Dictionary.Atom) (receiver : Core.Module.Dictionary.Object)
   /-- A fresh tuple-iterator exception with a witnessed absent context. The
@@ -114,7 +115,7 @@ def ExceptionInstance.classify : ExceptionInstance → ExceptionClass
   | .text _ => .exception
   | .message kind _ => kind
   | .assertionTextPair .. | .assertionDictionary .. | .assertionBooleanPair ..
-  | .assertionListPair .. | .assertionDictionaryPair .. =>
+  | .assertionListPair .. | .assertionSetPair .. | .assertionDictionaryPair .. =>
     .assertionError
   | .unchainedStopIteration _ => .stopIteration
 
@@ -124,7 +125,7 @@ def ExceptionInstance.stockStr? : ExceptionInstance → Option Core.Text
   | .empty _ | .unchainedStopIteration _ => some (Core.Text.ofString "")
   | .text payload => some payload
   | .message .keyError _ | .assertionTextPair .. | .assertionDictionary ..
-  | .assertionBooleanPair .. | .assertionListPair .. | .assertionDictionaryPair .. => none
+  | .assertionBooleanPair .. | .assertionListPair .. | .assertionSetPair .. | .assertionDictionaryPair .. => none
   | .message _ payload => some payload
 
 /-- Immutable class data for the ordinary linked class profile. The heap
@@ -173,6 +174,10 @@ inductive Value where
   | dictionary (object : Core.Module.Dictionary.Object)
   | dictionaryData (entries : List Core.Module.Dictionary.Entry)
   | flatList (object : FlatList)
+  | dictionaryKeys (identity : CellId)
+  | dictionaryKeysData (receiver : Core.Module.Dictionary.Object)
+  | stockSet (identity : CellId)
+  | stockSetData (keys : List Core.Module.Dictionary.Atom)
   | updateSequence (value : Core.Module.Dictionary.UpdateSequence Core.Module.Dictionary.Atom)
   | stockObjectClass
   | stockTypeClass
@@ -193,6 +198,7 @@ inductive Value where
   | stockStrClass
   | stockBoolClass
   | stockListClass
+  | stockSetClass
   | assertInHelper
   | assertNotInHelper
   | stockIterator (operation : IteratorOperation)
@@ -220,6 +226,7 @@ inductive NativeCallable where
   | stockStr
   | stockBool
   | stockList
+  | stockSet
   | assertIn
   | assertNotIn
   | stockIterator (operation : IteratorOperation)
@@ -243,6 +250,7 @@ def NativeCallable.value : NativeCallable → Value
   | .stockStr => .stockStrClass
   | .stockBool => .stockBoolClass
   | .stockList => .stockListClass
+  | .stockSet => .stockSetClass
   | .assertIn => .assertInHelper
   | .assertNotIn => .assertNotInHelper
   | .stockIterator operation => .stockIterator operation
@@ -266,6 +274,7 @@ def Value.nativeCallable? : Value → Option NativeCallable
   | .stockStrClass => some .stockStr
   | .stockBoolClass => some .stockBool
   | .stockListClass => some .stockList
+  | .stockSetClass => some .stockSet
   | .assertInHelper => some .assertIn
   | .assertNotInHelper => some .assertNotIn
   | .stockIterator operation => some (.stockIterator operation)
@@ -280,8 +289,8 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .bool value => some (.bool value)
   | .none => some .none
   | .tupleIterator _ | .tupleIteratorData _ => Option.none
-  | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
-  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
+  | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .dictionaryKeys _ | .dictionaryKeysData _ | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
+  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
 
 def Value.ofScalar : Core.Module.Value → Value
   | .int value => .int value
@@ -433,8 +442,8 @@ def Value.asInt? : Value → Option Int
   | .bool false => some 0
   | .bool true => some 1
   | .tupleIterator _ | .tupleIteratorData _ => Option.none
-  | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
-  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
+  | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .dictionaryKeys _ | .dictionaryKeysData _ | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
+  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
 
 /-- Integer equality is checked before a comparison can consume a float. -/
 def Value.equalInt : Value → Int → Except Failure Value
@@ -442,10 +451,10 @@ def Value.equalInt : Value → Int → Except Failure Value
   | .int value, right => .ok (.bool (decide (value = right)))
   | .bool false, right => .ok (.bool (decide (0 = right)))
   | .bool true, right => .ok (.bool (decide (1 = right)))
-  | .none, _ | .text _, _ | .exceptionClass _, _ | .exceptionTypeTuple _, _ | .updateSequence _, _ | .flatList _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .tupleObject _, _
+  | .none, _ | .text _, _ | .exceptionClass _, _ | .exceptionTypeTuple _, _ | .updateSequence _, _ | .flatList _, _ | .dictionaryKeys _, _ | .dictionaryKeysData _, _ | .stockSet _, _ | .stockSetData _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .tupleObject _, _
   | .dictionary _, _ | .dictionaryData _, _ | .stockObjectClass, _ | .stockTypeClass, _
   | .stockObject _, _ | .linkedClass _, _ | .linkedInstance _, _ | .boundMethod _, _ | .linkedInstanceData .., _
-  | .assertEqualHelper, _ | .assertIsHelper, _ | .assertTrueHelper, _ | .assertFalseHelper, _ | .assertFailHelper, _ | .stockHasattr, _ | .stockIsinstance, _ | .stockStrClass, _ | .stockBoolClass, _ | .stockListClass, _ | .assertInHelper, _ | .assertNotInHelper, _
+  | .assertEqualHelper, _ | .assertIsHelper, _ | .assertTrueHelper, _ | .assertFalseHelper, _ | .assertFailHelper, _ | .stockHasattr, _ | .stockIsinstance, _ | .stockStrClass, _ | .stockBoolClass, _ | .stockListClass, _ | .stockSetClass, _ | .assertInHelper, _ | .assertNotInHelper, _
   | .stockIterator _, _ | .boundIteratorNext _, _ | .boundDictionary .., _ | .assertRaisesHelper _, _ | .tupleIterator _, _ | .tupleIteratorData _, _ => .ok (.bool false)
 
 /-- Equality reuses the exact flat scalar and text comparison. Evaluate the
@@ -613,6 +622,19 @@ def Heap.flatListContents? (heap : Heap) (object : FlatList) :
     if stored = object then some stored.contents else none
   | _ => none
 
+/-- A view stores only the receiver. Its keys come from the reached heap. -/
+def Heap.dictionaryKeysEntries? (heap : Heap) (identity : CellId) :
+    Option (List Core.Module.Dictionary.Entry) :=
+  match heap.lookup identity with
+  | some (some (.dictionaryKeysData receiver)) => heap.dictionaryEntries? receiver
+  | _ => none
+
+def Heap.stockSetKeys? (heap : Heap) (identity : CellId) :
+    Option (List Core.Module.Dictionary.Atom) :=
+  match heap.lookup identity with
+  | some (some (.stockSetData keys)) => some keys
+  | _ => none
+
 /-- Validate the live handle before testing emptiness. -/
 def Heap.dictionaryTruth? (heap : Heap) (object : Core.Module.Dictionary.Object) : Option Bool :=
   (heap.dictionaryEntries? object).map (!·.isEmpty)
@@ -690,6 +712,11 @@ def invokeAssertEqual (heap : Heap) (arguments : List Value) : Except Failure Va
     (assertEqualIntegers left right).map (fun _ => Value.none) |>.mapError .defined
   | [.dictionary left, .dictionary right] => (heap.compareDictionaries left right).map fun _ => .none
   | [.flatList left, .flatList right] => (heap.compareFlatLists left right).map fun _ => .none
+  | [.stockSet left, .stockSet right] => do
+    let some lhs := heap.stockSetKeys? left | throw .unsupportedEqualityOperands
+    let some rhs := heap.stockSetKeys? right | throw .unsupportedEqualityOperands
+    if Core.Module.Dictionary.equalKeys lhs rhs then return .none
+    else throw (.defined (.raisedInstance (.assertionSetPair left right)))
   | [.stockObjectClass, .stockObjectClass] =>
     assertEqualStockClass.map (fun _ => Value.none) |>.mapError .defined
   | [_, _] => .error .unsupportedEqualityOperands
@@ -808,7 +835,7 @@ def NativeCallable.invokePure (heap : Heap) (arguments : List Value) : NativeCal
     match arguments with
     | [key, .dictionary object] => assertDictionaryMembership heap false key object
     | _ => .error .unsupportedPreparedCall
-  | .stockObject | .stockIsinstance | .stockList | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaises _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ => .error .unsupportedPreparedCall
+  | .stockObject | .stockIsinstance | .stockList | .stockSet | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaises _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ => .error .unsupportedPreparedCall
 
 def Value.truth (value : Value) (heap : Heap) : Bool :=
   match value with
@@ -818,7 +845,7 @@ def Value.truth (value : Value) (heap : Heap) : Bool :=
   | .float64 value => !value.val.isZero
   | .text value => value.truth
   | .exceptionClass _ | .exceptionInstance _ | .function _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _
-  | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => true
+  | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => true
   | .tuple items => !items.isEmpty
   | .tupleObject object => !object.contents.isEmpty
   | .dictionary object => (heap.dictionaryTruth? object).getD false
@@ -826,7 +853,9 @@ def Value.truth (value : Value) (heap : Heap) : Bool :=
   | .exceptionTypeTuple classes => !classes.isEmpty
   | .updateSequence value => !value.items.isEmpty
   | .flatList object => (heap.flatListContents? object).any (!·.isEmpty)
-  | .dictionaryData .. | .linkedInstanceData .. | .tupleIteratorData _ => false
+  | .dictionaryKeys identity => (heap.dictionaryKeysEntries? identity).any (!·.isEmpty)
+  | .stockSet identity => (heap.stockSetKeys? identity).any (!·.isEmpty)
+  | .dictionaryKeysData _ | .stockSetData _ | .dictionaryData .. | .linkedInstanceData .. | .tupleIteratorData _ => false
 
 def dictionaryFailure : Core.Module.Dictionary.Failure → Failure
   | .missingName name => .defined (.nameError name)
