@@ -31,7 +31,7 @@ def cases(pin):
     yield Case("unchanged dict-values pin", pin, """
 #guard verifyKeys pythonSource .normal (.ok ()) 3
   [.dictionaryData [], valuesView 1, .stockSetData [], .stockSetData [],
-   .dictionaryData [(number 1, number 2)], valuesView 5, .stockSetData [number 2], .stockSetData [number 2]]
+   .dictionaryData [(number 1, number 2)], valuesView 5, .stockSetData [.atom (number 2)], .stockSetData [.atom (number 2)]]
   [("d", .dictionary ⟨5⟩)]
   [("d.values", .ok (.dictionaryView ⟨2⟩), none), ("set", .ok (.stockSet ⟨3⟩), none),
    ("set", .ok (.stockSet ⟨4⟩), none), ("___assertEqual", .ok .none, none),
@@ -57,9 +57,9 @@ private def live : List Core.Module.Dictionary.Atom := [number 9, number 1, atom
 
 #guard verifyKeys pythonSource .normal (.ok ()) 10
   [.dictionaryData [textEntry "first" 9, textEntry "duplicate" 1, (atom "new", atom "added")],
-   valuesView 1, .stockSetData [.scalar (.bool true), atom "value"],
-   .dictionaryData [textEntry "other" 0], .stockSetData live,
-   valuesView 1, .stockSetData live, .stockSetData [atom "added", number 1, number 9]]
+   valuesView 1, .stockSetData [.atom (.scalar (.bool true)), .atom (atom "value")],
+   .dictionaryData [textEntry "other" 0], .stockSetData (live.map .atom),
+   valuesView 1, .stockSetData (live.map .atom), .stockSetData ([atom "added", number 1, number 9].map .atom)]
   [("d", .dictionary ⟨4⟩), ("alias", .dictionary ⟨1⟩), ("saved", .boundDictionary .values ⟨1⟩),
    ("v", .dictionaryView ⟨2⟩), ("fresh", .dictionaryView ⟨6⟩),
    ("before", .stockSet ⟨3⟩), ("after", .stockSet ⟨5⟩), ("again", .stockSet ⟨7⟩)]
@@ -108,7 +108,7 @@ late = 7
 private def failure : RuntimeError := .raisedInstance (.assertionSetPair ⟨1⟩ ⟨2⟩)
 
 #guard verifyKeys pythonSource (.raised failure) (.error (.raised (.runtime failure))) 1
-  [.stockSetData [.scalar (.bool true)], .stockSetData []]
+  [.stockSetData [.atom (.scalar (.bool true))], .stockSetData []]
   [("first", .bool true), ("second", .int 1)]
   [("set", .ok (.stockSet ⟨2⟩), none), ("___assertEqual", .error (.raised (.runtime failure)), none)] ["late"]
 """)

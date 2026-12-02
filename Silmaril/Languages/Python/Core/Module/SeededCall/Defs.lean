@@ -87,7 +87,7 @@ inductive Value where
   | dictionaryView (identity : Core.Closure.CellId)
   | dictionaryViewData (kind : Core.Module.Dictionary.ViewKind) (receiver : Core.Module.Dictionary.Object)
   | stockSet (identity : Core.Closure.CellId)
-  | stockSetData (keys : List Core.Module.Dictionary.Atom)
+  | stockSetData (members : List Core.Module.StockSet.Member)
   | returnedTuple (items : List Core.Module.TupleDispatch.Element)
   | tupleObject (object : Core.Module.TupleDispatch.Object)
   | dictionary (object : Core.Module.Dictionary.Object)

@@ -500,14 +500,30 @@ leaves and name reads as the flat list display. All its members are read
 before hash validation and allocation, and a failure keeps the effects
 of earlier call operands. The stock diagnostic is represented for a
 live dictionary, flat list, set or keys view used as an unhashable member.
-General iteration and hashing, tuple-valued set elements, and dictionary
-values containing child object handles remain outside this exact atom
-profile.
+General iteration and hashing, and dictionary values containing child
+object handles remain outside this exact atom profile.
 
 The unchanged `dict-values.py` completes with the stock `set` descriptor
 and pinned helpers supplied in either supplemental placement. Run the
 differential with
 `python3.13 -I scripts/check-python-dictionary-values.py --upstream /path/to/pinned/rigorous`.
+
+The bound exact `dict.items` method uses the same live view handle. Stock
+`set(view)` reads the reached dictionary in insertion order and projects
+each entry as an ordered key-value tuple. Checked set displays can also
+prepare one tuple layer of scalar and text components. A previously
+allocated flat tuple can be supplied by name with a live heap witness.
+Stock set equality uses exact tuple length and component order, and
+deduplicates equal tuples with the same Boolean and integer equivalence
+used for dictionary keys. Atoms and tuples are distinct set members.
+
+The display reads its operands before checking hashability. An unhashable
+component inside a tuple raises the stock error and retains earlier call
+effects. Nested tuples, arbitrary hashing and set algebra, and
+observation of set-member object identity remain outside this profile.
+The full unchanged `dict-items.py` completes with stock `set` and the
+pinned helpers in either supplemental placement. Run the differential with
+`python3.13 -I scripts/check-python-dictionary-items.py --upstream /path/to/pinned/rigorous`.
 
 The function-aware checker can omit an `if` whose closed guard selects an
 empty arm or an arm of `pass` statements. The otherwise unsupported arm

@@ -41,7 +41,7 @@ inductive Argument where
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
   | flatListDisplay (items : List Core.Closure.GlobalTupleItem)
-  | flatSetDisplay (items : List Core.Closure.GlobalTupleItem)
+  | setDisplay (items : List (Core.Module.Dictionary.UpdateItem Core.Closure.GlobalTupleItem))
   | updateSequence (value : Core.Module.Dictionary.UpdateSequence Core.Closure.GlobalTupleItem)
   | argumentTuple (items : List Core.Closure.GlobalTupleItem)
   | dictionaryMembership (negated : Bool) (key receiver : Core.Module.Functions.Operand)
@@ -131,7 +131,7 @@ def callArgument? {scope : Scope} : CallArgument scope → Option Argument
   | .dictionaryGet test => some (.dictionaryGet test)
   | .dictionaryDisplay entries => some (.dictionaryDisplay entries)
   | .flatListDisplay items => some (.flatListDisplay items)
-  | .flatSetDisplay items => some (.flatSetDisplay items)
+  | .setDisplay items => some (.setDisplay items)
   | .updateSequence value => some (.updateSequence value)
   | .dictionaryNot operand => some (.dictionaryNot operand)
   | .callDictionary name _ entries => some (.callDictionary name entries)
@@ -408,8 +408,10 @@ def Argument.emit {layout : Layout} (destination scratch : Fin layout.locals) (n
   | .dictionaryDisplay entries => .storeDictionary destination entries next
   | .flatListDisplay items =>
     .store (.local destination) (.flatListDisplay (items.map Core.Closure.GlobalTupleItem.lower)) next
-  | .flatSetDisplay items =>
-    .store (.local destination) (.flatSetDisplay (items.map Core.Closure.GlobalTupleItem.lower)) next
+  | .setDisplay items =>
+    let lowered := Id.run (items.mapM (Core.Module.Dictionary.UpdateItem.mapM
+      (pure ∘ Core.Closure.GlobalTupleItem.lower)))
+    .store (.local destination) (.setDisplay lowered) next
   | .updateSequence value =>
     let lowered := Id.run (value.mapM (pure ∘ Core.Closure.GlobalTupleItem.lower))
     .store (.local destination) (.updateSequence lowered) next

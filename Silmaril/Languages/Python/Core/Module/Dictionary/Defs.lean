@@ -37,24 +37,16 @@ def equalContents (left right : List Entry) : Bool :=
   left.all (fun entry => right.any (entry.equal ·)) &&
     right.all (fun entry => left.any (entry.equal ·))
 
-/-- Compare the members of two stock sets in the exact dictionary key
-profile. In particular a Boolean and its equal integer denote one member. -/
-def equalKeys (left right : List Atom) : Bool :=
-  left.all (fun key => right.any (key.equal ·)) &&
-    right.all (fun key => left.any (key.equal ·))
-
 inductive ViewKind where
   | keys
   | values
+  | items
   deriving DecidableEq, Repr
 
 def ViewKind.name : ViewKind → String
   | .keys => "keys"
   | .values => "values"
-
-def ViewKind.project : ViewKind → Entry → Atom
-  | .keys => Prod.fst
-  | .values => Prod.snd
+  | .items => "items"
 
 structure Object where
   address : Nat
@@ -80,12 +72,14 @@ structure UpdateSequence (element : Type) where
   items : List (UpdateItem element)
   deriving DecidableEq, Repr
 
+def UpdateItem.mapM {m : Type → Type} [Monad m] {α β : Type}
+    (read : α → m β) : UpdateItem α → m (UpdateItem β)
+  | .element item => do return .element (← read item)
+  | .sequence kind items => do return .sequence kind (← items.mapM read)
+
 def UpdateSequence.mapM {m : Type → Type} [Monad m] {α β : Type}
     (read : α → m β) (value : UpdateSequence α) : m (UpdateSequence β) := do
-  let items ← value.items.mapM fun
-    | .element item => do return .element (← read item)
-    | .sequence kind items => do return .sequence kind (← items.mapM read)
-  return ⟨value.kind, items⟩
+  return ⟨value.kind, ← value.items.mapM (UpdateItem.mapM read)⟩
 
 /-- Read every operand in display order before checking its represented atom
 profile. Pair shape and length are checked during update, after preparation. -/
@@ -107,6 +101,7 @@ inductive Method where
   | update
   | keys
   | values
+  | items
   deriving DecidableEq, Repr
 
 def method? (field : String) : Option Method :=
@@ -117,6 +112,7 @@ def method? (field : String) : Option Method :=
   else if field == "update" then some .update
   else if field == "keys" then some .keys
   else if field == "values" then some .values
+  else if field == "items" then some .items
   else none
 
 structure Clear where

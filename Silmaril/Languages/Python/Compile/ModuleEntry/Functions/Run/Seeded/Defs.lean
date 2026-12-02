@@ -797,7 +797,7 @@ def observeUpdateSequence (space : Namespace)
   (value.prepare (Core.Module.SeededCall.readTupleItem space) Value.tupleElement? .unsupported).map .updateSequence
 
 def observeArgument (space : Namespace) : Argument → Result × List CallEvent
-  | .flatSetDisplay _ | .flatListDisplay _ | .dictionaryDisplay _ | .dictionaryNot _ | .callDictionary .. => (.error .unsupported, [])
+  | .setDisplay _ | .flatListDisplay _ | .dictionaryDisplay _ | .dictionaryNot _ | .callDictionary .. => (.error .unsupported, [])
   | .argumentTuple items => (observeArgumentTuple space items, [])
   | .updateSequence value => (observeUpdateSequence space value, [])
   | .dictionaryMembership negated key receiver => (evalDictionaryMembership space .empty negated key receiver, [])
@@ -907,12 +907,13 @@ def observeAttributeArgument (space : Namespace) (context : CallContext) (allowE
     | .error error => (.error (.ofCall error), [], context.heap)
     | .ok values => argumentObservation read.name (invokeArgumentIn space context allowEscaped callee values)
 
-def observeSetDisplay (space : Namespace) (heap : Heap) (items : List Core.Closure.GlobalTupleItem) :
-    Result × Heap :=
-  match items.mapM (Core.Module.SeededCall.readTupleItem space) with
+def observeSetDisplay (space : Namespace) (heap : Heap)
+    (items : List (Core.Module.Dictionary.UpdateItem Core.Closure.GlobalTupleItem)) : Result × Heap :=
+  let read := Core.Module.Dictionary.UpdateItem.mapM (Core.Module.SeededCall.readTupleItem space)
+  match items.mapM read with
   | .error error => (.error error, heap)
   | .ok values =>
-    match values.mapM ordinaryValue? with
+    match values.mapM (Core.Module.Dictionary.UpdateItem.mapM ordinaryValue?) with
     | none => (.error .unsupported, heap)
     | some operands =>
       let prepared := Core.Closure.Executor.prepareSetDisplay heap operands
@@ -936,7 +937,7 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
       match Core.Closure.Executor.allocateFlatList .ordinary context.heap contents with
       | .ok value reached => (.ok (seededValue value), [], reached)
       | .error _ reached => (.error (.ofCall .unsupported), [], reached)
-  | .flatSetDisplay items =>
+  | .setDisplay items =>
     let (result, reached) := observeSetDisplay space context.heap items
     (result.mapError .ofCall, [], reached)
   | .argumentTuple items => ((observeArgumentTuple space items).mapError .ofCall, [], context.heap)
