@@ -230,6 +230,7 @@ private theorem rejected_eq (rejected : Rejects table args heap callee failure) 
   | nonCallableBool value => rfl
   | nonCallableFloat value => rfl
   | nonCallableText value => rfl
+  | nonCallableDictionaryKeys _ | nonCallableStockSet _ | dictionaryKeysData _ | stockSetData _ => rfl
   | nonCallableFlatList items | nonCallableUpdateSequence items | nonCallableExceptionTuple items | nonCallableTuple items | nonCallableTupleObject items | nonCallableDictionary items | dictionaryData items => rfl
   | linkedInstanceData _ _ | nonCallableIterator _ | tupleIteratorData _ => rfl
   | unsupportedCallable kind | nonCallableInstance value | nonCallableStockObject value => rfl
@@ -275,6 +276,22 @@ private theorem rejected_rule (native : callee.nativeCallable? = none)
     simp [Dispatch.dispatch] at rejected
     subst failure
     exact .nonCallableTuple items
+  | dictionaryKeys identity =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .nonCallableDictionaryKeys identity
+  | stockSet identity =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .nonCallableStockSet identity
+  | dictionaryKeysData receiver =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .dictionaryKeysData receiver
+  | stockSetData keys =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .stockSetData keys
   | flatList object =>
     simp [Dispatch.dispatch] at rejected
     subst failure
@@ -315,7 +332,7 @@ private theorem rejected_rule (native : callee.nativeCallable? = none)
     simp [Dispatch.dispatch] at rejected
     subst failure
     exact .linkedInstanceData instanceValue dictionary
-  | linkedClass _ | stockObjectClass | stockTypeClass | assertEqualHelper | assertIsHelper | assertTrueHelper | assertFalseHelper | assertFailHelper | stockHasattr | stockIsinstance | stockStrClass | stockBoolClass | stockListClass | assertInHelper | assertNotInHelper | stockIterator _ | boundIteratorNext _ | boundDictionary _ _ | assertRaisesHelper _ => simp [Value.nativeCallable?] at native
+  | linkedClass _ | stockObjectClass | stockTypeClass | assertEqualHelper | assertIsHelper | assertTrueHelper | assertFalseHelper | assertFailHelper | stockHasattr | stockIsinstance | stockStrClass | stockBoolClass | stockListClass | stockSetClass | assertInHelper | assertNotInHelper | stockIterator _ | boundIteratorNext _ | boundDictionary _ _ | assertRaisesHelper _ => simp [Value.nativeCallable?] at native
   | linkedInstance _ | boundMethod _ => simp [Value.nativeCallable?] at native
   | stockObject identity =>
     simp [Dispatch.dispatch] at rejected

@@ -238,10 +238,10 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       match field.select definition with
       | some names => .ok names
       | none => .error (field.unavailable fn.code definition)
-  | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .exceptionInstance _ | .tuple _ | .tupleObject _
+  | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .dictionaryKeys _ | .dictionaryKeysData _ | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .tupleObject _
   | .tupleIterator _ | .tupleIteratorData _ => .error .nonFunction
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
-  | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
+  | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
 
 abbrev readFreevars := readMetadata .freevars
 abbrev readCellvars := readMetadata .cellvars
@@ -408,6 +408,11 @@ def prepareBoundDictionaryClear (heap : Heap) (object : Core.Module.Dictionary.O
   else if arity = 0 then .ok ⟨⟨object.address⟩, .dictionaryData [], none⟩
   else .error (.defined (Class.typeError s!"dict.clear() takes no arguments ({arity} given)"))
 
+/-- Allocate a reference and store its payload at the same fresh address. -/
+def allocateReference {H : Type} (ops : Preparation H) (heap : H)
+    (reference : CellId → Value) (data : Value) : EStateM.Result Failure H Value :=
+  .ok (reference ⟨(ops.project heap).next⟩) (ops.allocate heap data)
+
 def allocateFlatList {H : Type} (ops : Preparation H) (heap : H)
     (contents : List Core.Module.TupleDispatch.Element) : EStateM.Result Failure H Value :=
   let value := Value.flatList ⟨(ops.project heap).next, contents⟩
@@ -440,6 +445,41 @@ def prepareStockList {Input : Type} (project : Input → Option Value) (heap : H
 def invokeStockList {H Input : Type} (ops : Preparation H) (heap : H)
     (project : Input → Option Value) (arguments : List Input) : EStateM.Result Failure H Value :=
   applyFlatList ops heap (prepareStockList project (ops.project heap) arguments)
+
+def prepareStockSet {Input : Type} (project : Input → Option Value) (heap : Heap)
+    (arguments : List Input) : Except Failure (List Core.Module.Dictionary.Atom) :=
+  match arguments with
+  | [] => .ok []
+  | [input] =>
+    match project input with
+    | some (.dictionaryKeys identity) =>
+      match heap.dictionaryKeysEntries? identity with
+      | some entries => .ok (entries.map Prod.fst)
+      | none => .error .unsupportedDictionaryOperand
+    | some (value@(.int _)) | some (value@(.bool _)) | some (value@(.none)) =>
+      match Class.valueTypeName heap value with
+      | some name => .error (.defined (Class.typeError s!"'{name}' object is not iterable"))
+      | none => .error .unsupportedPreparedCall
+    | _ => .error .unsupportedPreparedCall
+  | _ => .error (.defined (Class.typeError s!"set expected at most 1 argument, got {arguments.length}"))
+
+def invokeStockSet {H Input : Type} (ops : Preparation H) (heap : H)
+    (project : Input → Option Value) (arguments : List Input) : EStateM.Result Failure H Value :=
+  match prepareStockSet project (ops.project heap) arguments with
+  | .ok keys => allocateReference ops heap .stockSet (.stockSetData keys)
+  | .error failure => .error failure heap
+
+def prepareDictionaryKeys (heap : Heap) (object : Core.Module.Dictionary.Object)
+    (arity : Nat) : Except Failure Unit :=
+  if (heap.dictionaryEntries? object).isNone then .error .unsupportedDictionaryOperand
+  else if arity = 0 then .ok ()
+  else .error (.defined (Class.typeError s!"dict.keys() takes no arguments ({arity} given)"))
+
+def invokeDictionaryKeys {H : Type} (ops : Preparation H) (heap : H)
+    (object : Core.Module.Dictionary.Object) (arity : Nat) : EStateM.Result Failure H Value :=
+  match prepareDictionaryKeys (ops.project heap) object arity with
+  | .ok () => allocateReference ops heap .dictionaryKeys (.dictionaryKeysData object)
+  | .error failure => .error failure heap
 
 def clearBoundDictionary {H : Type} (ops : Preparation H) (heap : H)
     (object : Core.Module.Dictionary.Object) (arity : Nat) : EStateM.Result Failure H Value :=
@@ -545,7 +585,7 @@ def readBoundDictionary {Input : Type} (project : Input → Option Value)
     (heap.dictionaryMembership object value).map (fun result => .bool result.2)
   | .contains, _ =>
     throw (.defined (Class.typeError s!"dict.__contains__() takes exactly one argument ({arguments.length} given)"))
-  | .clear, _ | .update, _ => throw .unsupportedPreparedCall
+  | .clear, _ | .update, _ | .keys, _ => throw .unsupportedPreparedCall
 
 def invokeBoundDictionary {H Input : Type} (ops : Preparation H) (heap : H)
     (project : Input → Option Value) (method : Core.Module.Dictionary.Method)
@@ -553,6 +593,7 @@ def invokeBoundDictionary {H Input : Type} (ops : Preparation H) (heap : H)
   match method with
   | .clear => clearBoundDictionary ops heap object arguments.length
   | .update => updateBoundDictionary ops heap project object arguments
+  | .keys => invokeDictionaryKeys ops heap object arguments.length
   | .get | .getItem | .contains => withHeap heap (readBoundDictionary project (ops.project heap) object method arguments)
 
 /-- A normal callback result raises the configured assertion. A matching
@@ -584,6 +625,7 @@ def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : Lis
     | none => withHeap heap (invokeStockHasattr (ops.project heap) arguments)
   | .stockIsinstance => withHeap heap (Class.invokeStockIsinstance (ops.project heap) arguments)
   | .stockList => invokeStockList ops heap some arguments
+  | .stockSet => invokeStockSet ops heap some arguments
   | .stockIterator operation => applyIteratorAction ops heap (Iterator.prepare (ops.project heap) operation arguments)
   | .boundIteratorNext receiver =>
     applyIteratorAction ops heap (Iterator.prepareBoundNext (ops.project heap) receiver arguments)
@@ -1127,6 +1169,14 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
       Rejects table arguments heap (.float64 value) (.call (.defined .notCallable))
   | nonCallableText (value : Core.Text) :
       Rejects table arguments heap (.text value) (.call (.defined .notCallable))
+  | nonCallableDictionaryKeys (identity : CellId) :
+      Rejects table arguments heap (.dictionaryKeys identity) (.call (.defined .notCallable))
+  | nonCallableStockSet (identity : CellId) :
+      Rejects table arguments heap (.stockSet identity) (.call (.defined .notCallable))
+  | dictionaryKeysData (receiver : Core.Module.Dictionary.Object) :
+      Rejects table arguments heap (.dictionaryKeysData receiver) (.call (.defined .notCallable))
+  | stockSetData (keys : List Core.Module.Dictionary.Atom) :
+      Rejects table arguments heap (.stockSetData keys) (.call (.defined .notCallable))
   | nonCallableFlatList (object : FlatList) :
       Rejects table arguments heap (.flatList object) (.call (.defined .notCallable))
   | nonCallableUpdateSequence (value : Core.Module.Dictionary.UpdateSequence Core.Module.Dictionary.Atom) :

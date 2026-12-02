@@ -485,6 +485,8 @@ inductive CallArgument (scope : Scope) where
   | call (name : Name) (reference : GlobalReference scope name) (arguments : List (CallValue scope))
   | attribute (read : AttributeRead scope)
   | attributeCall (read : AttributeRead scope) (arguments : List (CallValue scope))
+  | callAttribute (name : Name) (reference : GlobalReference scope name)
+      (read : AttributeRead scope) (arguments : List (CallValue scope))
 
 inductive ArgumentTranslation (scope : Scope) : Source.Expr → CallArgument scope → Prop where
   | dictionaryGet {source test} (checked : Dictionary.checkedGet? scope source = some test) :
@@ -520,6 +522,12 @@ inductive ArgumentTranslation (scope : Scope) : Source.Expr → CallArgument sco
   | attributeCall {source arguments read operands}
       (shape : CallTargetExpression source read.source arguments) (translated : PositionalValues scope arguments operands) :
       ArgumentTranslation scope source (.attributeCall read operands)
+  | callAttribute {source inner name reference read arguments operands}
+      (outer : CallExpression source name [(.positional, inner)])
+      (shape : CallTargetExpression inner read.source arguments)
+      (method : (Core.Module.Dictionary.method? read.field).isSome = true)
+      (translated : PositionalValues scope arguments operands) :
+      ArgumentTranslation scope source (.callAttribute name reference read operands)
   | dictionaryIndex {read : AttributeRead scope} {key operand}
       (method : read.field = Core.Module.Dictionary.getItemAttribute)
       (index : CallValueTranslation scope key operand) :
@@ -594,6 +602,17 @@ def lowerCallArgument (scope : Scope) (receivers : ModuleReceivers) : (source : 
         match checked : entries.mapM Dictionary.entry? with
         | some display => return ⟨.callDictionary name reference display, .callDictionary (shapeArguments ▸ shape) checked⟩
         | none => throw (.scalar .expressionProfile)
+      | [(.positional, inner)] =>
+        if let some ⟨(callee, fields), innerShape⟩ := callTargetExpression? inner then
+          let some ⟨read, same⟩ := attributeRead? scope receivers.instances callee |
+            throw (.scalar .expressionProfile)
+          if method : (Core.Module.Dictionary.method? read.field).isSome = true then
+            let operands ← lowerCallValues scope fields
+            return ⟨.callAttribute name reference read operands.val,
+              .callAttribute (shapeArguments ▸ shape) (same.symm ▸ innerShape) method operands.property⟩
+          else throw (.scalar .expressionProfile)
+        let operands ← lowerCallValues scope arguments
+        return ⟨.call name reference operands.val, .call shape operands.property⟩
       | _ =>
         let operands ← lowerCallValues scope arguments
         return ⟨.call name reference operands.val, .call shape operands.property⟩
