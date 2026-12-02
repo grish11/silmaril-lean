@@ -16,6 +16,8 @@ import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Conditional.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Cell.Copy.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Continuation.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Continuation.Consequence.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Equalization.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Equalization.Transport.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.BeginLifetime.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.EndLifetime.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Case.Unique.Thms
@@ -154,6 +156,7 @@ theorem body_closed {ret returnL scope T e localCont L returnTy required} (deriv
   | contContext _ _ ih => exact ih
   | contConsequence _ _ ih => exact ih
   | lifetimeContext _ _ ih => exact ih
+  | equalizeLifetime _ ih => exact ih
   | newLifetime _ _ ih => simpa [Expr.Closed, newLifetimeExpr] using ih static
   | newLifetimeWithAtom _ _ ih => simpa [Expr.Closed, newLifetimeExpr] using ih 1
   | endLifetime _ ih => simpa [Expr.Closed, endLifetimeExpr] using ih
@@ -1457,9 +1460,18 @@ theorem continuation_context_interp {returnTy : FunctionArgument} {returnL : Loc
     obtain ⟨D, interpreted, included⟩ := ih tailSubset
     exact ⟨ownedEntry target.entryL target.slots k :: D, .cons resolved interpreted, List.cons_subset.mpr ⟨member, included⟩⟩
 
+theorem lifetime_inclusion_interp (E : ExternalCtx) {required : ExternalCtx} {L : LocalCtx}
+    {short long : Lft} (available : required ⊆ E) (incl : LifetimeInclusion L required short long) :
+    Borrow.LocalLifetimeIncl (GF := GF) E L short long := by
+  induction incl with
+  | refl κ => exact lctx_lft_incl_refl E L κ
+  | localParent entry member => exact lctx_lft_incl_local E L _ _ _ entry member
+  | externalEdge edge => exact lctx_lft_incl_external E L (available edge)
+  | trans _ _ first second => exact lctx_lft_incl_trans E L first second
+
 private theorem continuation_slots_interp (E : ExternalCtx) (L : LocalCtx)
-    (args : List Value) {offered expected : List Slot}
-    (incl : List.Forall₂ ContinuationSlotIncl offered expected) :
+    {required : ExternalCtx} (available : required ⊆ E) (args : List Value) {offered expected : List Slot}
+    (incl : List.Forall₂ (ContinuationSlotIncl L required) offered expected) :
     TypeCtxIncl E L
       (args.zipWith (fun v slot => Slot.entry (GF := GF) slot v.toExpr) offered)
       (args.zipWith (fun v slot => Slot.entry (GF := GF) slot v.toExpr) expected) := by
@@ -1475,20 +1487,28 @@ private theorem continuation_slots_interp (E : ExternalCtx) (L : LocalCtx)
         cases step with
         | refl => exact tctx_incl_perm E L (.refl _)
         | packUnit ty => exact pack_leading_unit E L [] v.toExpr ty
-      exact tctx_incl_trans E L (tctx_incl_frame_r E L _ head)
-        (tctx_incl_cons E L (convert target) (ih args))
+        | unique ty incl =>
+          exact tctx_incl_unique_lifetime E L v.toExpr ty.interp (lifetime_inclusion_interp E available incl)
+        | shared ty incl =>
+          exact tctx_incl_shared_lifetime E L v.toExpr ty.interp ty.interp
+            (lifetime_inclusion_interp E available incl) (subtype_refl E L ty.interp)
+        | @blockedBox ty source target incl =>
+          exact tctx_incl_blocked_lifetime E L v.toExpr ((Slot.blockedBox source ty).own (GF := GF))
+            (lifetime_inclusion_interp E available incl)
+      exact tctx_incl_app E L head (ih args)
 
 theorem continuation_inputs_interp (E : ExternalCtx) (L : LocalCtx) {n : Nat}
-    {offered expected : Vector Slot n} (incl : List.Forall₂ ContinuationSlotIncl offered.toList expected.toList)
+    {required : ExternalCtx} (available : required ⊆ E) {offered expected : Vector Slot n}
+    (incl : List.Forall₂ (ContinuationSlotIncl L required) offered.toList expected.toList)
     (args : Vector Value n) :
     TypeCtxIncl E L (ownedInputs (GF := GF) offered args) (ownedInputs expected args) := by
-  simpa only [ownedInputs, Vector.toList_zipWith] using continuation_slots_interp (GF := GF) E L args.toList incl
+  simpa only [ownedInputs, Vector.toList_zipWith] using continuation_slots_interp (GF := GF) E L available args.toList incl
 
 theorem continuation_consequence_interp (E : ExternalCtx) {returnTy : FunctionArgument}
     {returnL : LocalCtx} {ret : String} {env : Environment}
-    {available offered : LocalTargets} {C : ContCtx GF}
-    (matching : ContinuationsInterp returnL ret env available C returnTy)
-    (incl : LocalTargets.Consequence available offered) :
+    {available offered : LocalTargets} {C : ContCtx GF} {required : ExternalCtx}
+    (edges : required ⊆ E) (matching : ContinuationsInterp returnL ret env available C returnTy)
+    (incl : LocalTargets.Consequence available offered required) :
     ∃ D : ContCtx GF, ContinuationsInterp returnL ret env offered D returnTy ∧ ContCtxIncl E C D := by
   induction offered with
   | nil =>
@@ -1503,7 +1523,7 @@ theorem continuation_consequence_interp (E : ExternalCtx) {returnTy : FunctionAr
     obtain ⟨D, interpreted, included⟩ := ih (fun x mem => incl x (List.mem_cons_of_mem _ mem))
     exact ⟨ownedEntry target.entryL target.slots k :: D, .cons resolved interpreted,
       cctx_incl_cons E k target.entryL (ownedInputs expected) (ownedInputs target.slots) member
-        (continuation_inputs_interp E target.entryL inputs) included⟩
+        (continuation_inputs_interp E target.entryL edges inputs) included⟩
 
 theorem cont_ctx_subset (tid : NaInvPoolName) {C D : ContCtx GF} (included : D ⊆ C) :
     contCtx tid C ⊢ contCtx tid D :=
@@ -1590,45 +1610,6 @@ private theorem call_paths_interp {n : Nat} (signature : FunctionSignature n) (e
     List.zipWith_map_left, List.zipWith_map_right]
   simp only [packed_box_argument, Slot.entry]
 
-private theorem external_member (E : ExternalCtx) (short long : Lft) (edge : (short, long) ∈ E) :
-    externalCtx E ⊢ lft_incl (GF := GF) (TypeG.atomicName GF) short long := by
-  induction E with
-  | nil => exact (List.not_mem_nil edge).elim
-  | cons entry rest ih =>
-    obtain ⟨κ, κ'⟩ := entry
-    change iprop(lifetimeIncl κ κ' ∗ externalCtx rest) ⊢ _
-    iintro ⟨Hedge, Hrest⟩
-    rcases List.mem_cons.mp edge with head | tail
-    · cases head
-      have same : lifetimeIncl (GF := GF) short long = lft_incl (TypeG.atomicName GF) short long := rfl
-      isimp only [same] at Hedge
-      iexact Hedge
-    · iapply ih tail $$ Hrest
-
-theorem lifetime_inclusion_interp (E : ExternalCtx) {required : ExternalCtx} {L : LocalCtx}
-    {short long : Lft} (available : required ⊆ E) (incl : LifetimeInclusion L required short long) :
-    Borrow.LocalLifetimeIncl (GF := GF) E L short long := by
-  induction incl with
-  | refl κ =>
-    intro q
-    iintro _ !> _
-    iapply lft_incl_refl (TypeG.atomicName GF) κ
-  | localParent entry member =>
-    exact lctx_lft_incl_local E L _ _ _ entry member
-  | @externalEdge short long edge =>
-    intro q
-    iintro _ !> HE
-    iapply external_member E short long (available edge) $$ HE
-  | @trans short middle long _ _ first second =>
-    intro q
-    iintro HL
-    ihave #Hfirst := first q $$ HL
-    ihave #Hsecond := second q $$ HL
-    iintro !> #HE
-    iapply lft_incl_trans (TypeG.atomicName GF) short middle long
-    · iapply Hfirst $$ HE
-    · iapply Hsecond $$ HE
-
 theorem reborrow_unique_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
     {p : Expr} {ty : Layout} {T rest : OwnedDerivation.Context} {short long : Lft} {required : ExternalCtx}
     (available : required ⊆ E) (incl : LifetimeInclusion L required short long)
@@ -1647,17 +1628,8 @@ theorem call_lifetime_interp (E : ExternalCtx) {required : ExternalCtx} {L : Loc
   | fromParents mem _ ih =>
     exact lctx_lft_alive_local E L _ _ mem (fun parent member => ih parent member available)
   | @fromExternal short long _ edge _ ih =>
-    intro F qL hF
-    iintro #HE HL
-    ihave #Hincl := external_member (GF := GF) E short long (available edge) $$ HE
-    imod ih available F qL hF $$ HE HL with ⟨%q, Htok, Hreturn⟩
-    imod lft_incl_acc (TypeG.atomicName GF) short long q F hF $$ Hincl Htok with ⟨%r, Htok, Hback⟩
-    imodintro
-    iexists r
-    iframe Htok
-    iintro Htok
-    imod Hback $$ Htok with Htok
-    iapply Hreturn $$ Htok
+    exact lctx_lft_alive_incl E L (ih available)
+      (lctx_lft_incl_external E L (available edge))
 
 theorem instantiated_borrow_lifetimes {n m : Nat}
     (signature : FunctionSignature n (LifetimeRef m)) (selected : Vector Lft m) :
@@ -1681,29 +1653,6 @@ theorem instantiated_result_rejects_mismatch {n m : Nat} {signature : FunctionSi
   have member := extract_boxed_unique_mem take
   have same : selected[i] = selected[j] := by simpa using member
   exact different same
-
-private theorem external_sat_of_inclusions (E : ExternalCtx) (L : LocalCtx) (target : ExternalCtx)
-    (incl : ∀ edge ∈ target, Borrow.LocalLifetimeIncl (GF := GF) E L edge.1 edge.2) :
-    ExternalCtxSat (GF := GF) E L target := by
-  induction target with
-  | nil =>
-    intro q
-    iintro _ !> _
-    iunfold externalCtx
-    itrivial
-  | cons edge rest ih =>
-    obtain ⟨short, long⟩ := edge
-    intro q
-    iintro HL
-    have head : Borrow.LocalLifetimeIncl (GF := GF) E L short long := incl (short, long) List.mem_cons_self
-    ihave #Hedge := head q $$ HL
-    ihave #Hrest := ih (fun e mem => incl e (List.mem_cons_of_mem _ mem)) q $$ HL
-    iintro !> #HE
-    have same : lifetimeIncl (GF := GF) short long = lft_incl (TypeG.atomicName GF) short long := rfl
-    isimp only [externalCtx, same]
-    isplitl []
-    · iapply Hedge $$ HE
-    · iapply Hrest $$ HE
 
 private theorem lifetime_inclusion_weaken {E E' : ExternalCtx} {L : LocalCtx} {short long : Lft}
     (available : E ⊆ E') (incl : LifetimeInclusion L E short long) :
@@ -2193,12 +2142,22 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     iapply typed_body_mono E L (incl_cctx_incl E included) (tctx_incl_perm E L (.refl _))
     exact ih E available D env names interpreted pathsBound
   | @contConsequence ret returnL returnTy required L localCont offered scope T e incl _ ih =>
-    obtain ⟨D, interpreted, included⟩ := continuation_consequence_interp E matching incl
+    obtain ⟨D, interpreted, included⟩ := continuation_consequence_interp E available matching incl
     iapply type_consequence E (.refl L) included (tctx_incl_perm E L (.refl _))
     exact ih E available D env names interpreted pathsBound
   | @lifetimeContext ret returnL returnTy required L U localCont scope T e incl _ ih =>
     iapply typed_body_lifetime_incl E incl C
     exact ih E available C env names matching pathsBound
+  | @equalizeLifetime ret returnL returnTy required L localCont scope T e κ parent _ ih =>
+    have edges : equalizedExternal required κ parent ⊆ equalizedExternal E κ parent := by
+      intro edge mem
+      rcases List.mem_cons.mp mem with rfl | tail
+      · exact List.mem_cons_self
+      · rcases List.mem_cons.mp tail with rfl | tail
+        · exact List.mem_cons_of_mem _ List.mem_cons_self
+        · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (available tail))
+    iapply typed_body_equalize_lft E L C (Context.interp env T) κ parent (env.close e)
+    exact ih (equalizedExternal E κ parent) edges C env names matching pathsBound
   | @newLifetime ret returnL returnTy required L localCont scope T next parents tail ih =>
     rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]),
       close_closed env newLifetimeExpr (by rfl)]
