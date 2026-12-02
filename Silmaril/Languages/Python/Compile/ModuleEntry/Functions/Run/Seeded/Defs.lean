@@ -1516,6 +1516,8 @@ def settleTryCall (before : TryReached) (space : Namespace) (recordEscape : Bool
     ⟨{ rest with globals := (applyBinding reached binding).moduleGlobals, escaped }, .ok ()⟩
 
 def tryCallStep {scope : Scope} (space : Namespace) (context : CallContext)
+    (enter : TryReached → Option ModuleFailure → ExceptionalTry.Plan (TryStep scope) →
+      ExceptionalTry.Outcome TryReached ModuleFailure)
     (inactiveBody : Bool) (active : Option ModuleFailure) (before : TryReached) :
     TryStep scope → ExceptionalTry.Outcome TryReached ModuleFailure :=
   let current := before.namespaceIn space
@@ -1539,13 +1541,17 @@ def tryCallStep {scope : Scope} (space : Namespace) (context : CallContext)
   | .evaluateList action =>
     let (item, reached) := observeModuleEvaluation current before.heap action
     settleTryCall before current false item reached
+  | .itemMutation operation =>
+    let (item, reached) := observeItemMutation current context operation
+    settleTryCall before current false item reached
+  | .enter plan => enter before active plan
   | .reraise => ⟨before, .error (active.getD (.raised (.runtime .noActiveException)))⟩
   | .assertCall plan =>
     let (item, heap) := observeCallAssertionIn current context plan
     let globals name := (current.lookupGlobal name).bind ordinaryValue?
     match item.binding with
     | .error (.raised (.runtime error)) =>
-      let (raised, reached) := recordFreshStop (inactiveBody && directExhaustion before.heap globals plan) heap error
+      let (raised, reached) := recordFreshStop (inactiveBody && active.isNone && directExhaustion before.heap globals plan) heap error
       settleTryCall before current false { item with binding := .error (.raised (.runtime raised)) } reached
     | _ => settleTryCall before current false item heap
   | .flat destination name arguments =>
@@ -1555,7 +1561,9 @@ def tryCallStep {scope : Scope} (space : Namespace) (context : CallContext)
     let (item, heap) := observeNestedCallIn current context destination name arguments
     settleTryCall before current false item heap
 
-def runTryCalls {scope : Scope} (space : Namespace) (context : CallContext)
+def runTryPlan {scope : Scope} (space : Namespace)
+    (step : Bool → Option ModuleFailure → TryReached → TryStep scope → ExceptionalTry.Outcome TryReached ModuleFailure)
+    (inherited : Option ModuleFailure) (initial : TryReached)
     (plan : ExceptionalTry.Plan (TryStep scope)) : ExceptionalTry.Outcome TryReached ModuleFailure :=
   let operations : ExceptionalTry.HandlerOperations TryReached ModuleFailure :=
     { testClass := fun before => matchHandler (before.namespaceIn space)
@@ -1564,14 +1572,20 @@ def runTryCalls {scope : Scope} (space : Namespace) (context : CallContext)
           (fun reached => { before with globals := reached.moduleGlobals })
       unbind := fun before name =>
         { before with globals := ((before.namespaceIn space).unbindGlobal name).moduleGlobals } }
-  let body := ExceptionalTry.runReachedSuite (tryCallStep space context true none)
-    ⟨space.moduleGlobals, context.heap, context.escaped, []⟩ plan.body
-  let suite active := ExceptionalTry.runReachedSuite (tryCallStep space context false active)
+  let body := ExceptionalTry.runReachedSuite (step true inherited) initial plan.body
+  let suite active := ExceptionalTry.runReachedSuite (step false (active.orElse fun _ => inherited))
   let pending := ExceptionalTry.afterBodyWith suite ModuleFailure.isPythonError operations body plan.handlers plan.otherwise
   let active := match pending.completion with
     | .ok () => none
     | .error failure => some failure
   ExceptionalTry.runCleanup (suite active) ModuleFailure.isPythonError pending plan.cleanup
+
+def runTryCalls {scope : Scope} (space : Namespace) (context : CallContext)
+    (plan : ExceptionalTry.Plan (TryStep scope)) : ExceptionalTry.Outcome TryReached ModuleFailure :=
+  let step := tryCallStep space context
+  let leaf := runTryPlan space (step (fun before _ _ => ⟨before, .error .unsupported⟩))
+  runTryPlan space (step (fun before active nested => leaf active before nested)) none
+    ⟨space.moduleGlobals, context.heap, context.escaped, []⟩ plan
 
 def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruction : Instruction scope)
     (lists : ListHeap := .empty) : Effect × Heap :=

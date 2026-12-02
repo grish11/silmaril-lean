@@ -103,6 +103,8 @@ inductive TryStep (scope : Scope) where
   | assertContext (test : ExceptionalTry.ContextTest scope)
   | sequenceRead (destination : Core.Module.Functions.Destination) (read : SequenceIndex)
   | evaluateList (action : ModuleEvaluation)
+  | itemMutation (operation : ItemMutation Argument)
+  | enter (plan : ExceptionalTry.Plan (TryStep scope))
   | reraise
   | assertCall (plan : CallAssertionPlan)
   | flat (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Core.Module.Functions.Operand)
@@ -251,6 +253,9 @@ def lowerTryStep {scope : Scope} : ExceptionalTry.CallStep scope → Except Comp
       .ok (.sequenceRead (destination target) code)
   | .flatList action =>
     (lowerFlatListAction action).elim (.error .callOperand) (fun code => .ok (.evaluateList code))
+  | .itemMutation operation => do
+    let some checked := operation.mapM callArgument? | throw .callOperand
+    return .itemMutation checked
   | .reraise => .ok .reraise
   | .assertCall plan => (lowerCallAssertion plan).elim (.error .callOperand) (fun code => .ok (.assertCall code))
   | .flat target name _ operands =>
@@ -259,6 +264,10 @@ def lowerTryStep {scope : Scope} : ExceptionalTry.CallStep scope → Except Comp
   | .nested target name _ operands =>
     (operands.mapM callArgument?).elim (.error .callOperand) fun arguments =>
       .ok (.nested (destination target) name arguments)
+
+def lowerProtectedStep {scope : Scope} : ExceptionalTry.ProtectedStep scope → Except CompileError (TryStep scope)
+  | .leaf step => lowerTryStep step
+  | .enter plan => (plan.mapM lowerTryStep).map .enter
 
 /-- The literal belongs to the function's linked entry. The zero-positional
 binder must succeed before this store initializes the keyword-only local. -/
@@ -277,7 +286,7 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) : L
     let (instructions, blocks) ← lowerInstructions tree next rest
     return (.exceptionalTry plan :: instructions, blocks)
   | .tryCalls plan :: rest => do
-    let lowered ← plan.mapM lowerTryStep
+    let lowered ← plan.mapM lowerProtectedStep
     let (instructions, blocks) ← lowerInstructions tree next rest
     return (.tryCalls lowered :: instructions, blocks)
   | .bindText name _ value :: rest => do
@@ -656,9 +665,11 @@ inductive TryPhase (scope : Scope) where
   | body (handlers : List (ExceptionalTry.Arm (TryStep scope))) (otherwise cleanup : List (TryStep scope))
   | arm (cleanup : List (TryStep scope)) (target : Option String) (active : Option Completion)
   | cleanup (pending : Completion)
+  | resume (inner : TryPhase scope) (remaining : List (TryStep scope)) (outer : TryPhase scope)
 
 def TryPhase.inactiveBody {scope : Scope} : TryPhase scope → Bool
   | .body .. => true
+  | .resume inner _ _ => inner.inactiveBody
   | _ => false
 
 inductive TryState (scope : Scope) where
@@ -695,6 +706,7 @@ def TryPhase.active? {scope : Scope} : TryPhase scope → Option Completion
   | .arm _ _ active => active
   | .cleanup pending => if pending.isPythonError then some pending else none
   | .body .. => none
+  | .resume inner _ outer => inner.active?.orElse fun _ => outer.active?
 
 def raiseValue : Value → ExceptionalTry.RaiseValue
   | .exceptionClass kind => .stockClass kind
@@ -760,6 +772,12 @@ def finishTrySuite {scope : Scope} (session : Session) (completion : Completion)
     else .done session completion
   | .arm cleanup target _ => tryCleanup (target.elim session session.unbindGlobal) completion cleanup
   | .cleanup pending => .done session (if completion == .normal then pending else completion)
+  | .resume inner rest outer =>
+    match finishTrySuite session completion inner with
+    | .suite reached steps phase => .suite reached steps (.resume phase rest outer)
+    | .calling invocation steps phase fresh => .calling invocation steps (.resume phase rest outer) fresh
+    | .done reached .normal => .suite reached rest outer
+    | .done reached failed => finishTrySuite reached failed outer
 
 def advanceTry {scope : Scope} (table : CodeTable) : TryState scope → List Event × TryState scope
   | .done session completion => ([], .done session completion)
@@ -780,10 +798,14 @@ def advanceTry {scope : Scope} (table : CodeTable) : TryState scope → List Eve
       ([], .calling (prepareSequenceRead session destination read) rest phase false)
     | .evaluateList action =>
       ([], .calling (prepareModuleEvaluation session action) rest phase false)
+    | .itemMutation operation =>
+      ([], .calling (prepareItemMutation session operation) rest phase false)
+    | .enter plan =>
+      ([], .suite session plan.body (.resume (.body plan.handlers plan.otherwise plan.cleanup) rest phase))
     | .reraise =>
       ([], finishTrySuite session (phase.active?.getD (.raised .noActiveException)) phase)
     | .assertCall plan =>
-      let fresh := phase.inactiveBody && directExhaustion session.heap session.globals plan
+      let fresh := phase.inactiveBody && phase.active?.isNone && directExhaustion session.heap session.globals plan
       ([], .calling (prepareCallAssertion session plan) rest phase fresh)
     | .flat destination name arguments =>
       ([], .calling (session.prepareCall destination (.readGlobal name) arguments) rest phase false)

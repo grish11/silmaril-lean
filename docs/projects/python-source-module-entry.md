@@ -379,9 +379,10 @@ the same preparation and heap update.
 Unchanged `test_list_assign.py` and `testlists10.py` complete in all
 fixed profiles, and `simple-append.py` and `simple-extend.py` complete in
 both fixed legacy placements. `testlists9.py` completes with an explicit stock `TypeError`
-binding. The first unadmitted source site in `testlists11.py` remains the
-indexed store on line 7 in the try beginning on line 6. Its nested
-handler is also outside this profile.
+binding. The protected indexed stores and nested handler in unchanged
+`testlists11.py` complete with only the stock `IndexError` supplied in
+either placement. Its fixed profiles reach the first failed store and
+stop at missing `IndexError` during handler lookup.
 
 A direct named list append can retain a witnessed flat child list.
 A child display allocates once at its source position, and indexing the
@@ -680,8 +681,23 @@ of absence. The assertion forms `name.__context__ is None` and
 `name.__context__ is not None` use the native attribute query and the
 existing singleton identity evaluator. Payload-only exceptions have
 untracked context and fail this observation outside Python exception
-transfer. The profile does not admit nested module try suites or explicit
-re-chaining of a tracked exception.
+transfer. Explicit re-chaining of a tracked exception remains outside
+the checked profile.
+
+A checked module suite can use the same indexed store or deletion as a
+top-level statement. It prepares a store's RHS, receiver, and key in
+that order. Earlier writes and any effects of reached operands survive
+a failed mutation. The reached Python error then uses the existing
+handler lookup, target binding, cleanup and propagation rules.
+
+The module checker admits one nested try using the same checked leaf
+suite. The inner try inherits any active exception, replaces it while
+an inner handler or exceptional cleanup is active, and restores the
+enclosing exception on normal resumption. An unhandled inner failure
+reaches the outer phase with the resulting heap and namespace. A
+direct iterator exhaustion only witnesses absent context when no
+enclosing exception is active. General exception chaining observation
+and a second nested try remain outside this profile.
 
 Bare raise in a reached handler or exceptional cleanup carries the
 pending exception unchanged. An inactive bare raise still produces the
@@ -751,7 +767,8 @@ are skipped, and else and cleanup leave `x = 5`, `y = 6`, `z = 7`. Run
 
 The protected suite of a standalone module-level try can use bare
 `raise` when no exception is active. It produces Python's no-active-exception
-`RuntimeError`. Bare re-raise from a handler or cleanup remains separate.
+`RuntimeError`. If the suite inherits an active exception, bare re-raise
+carries that exception unchanged.
 The unchanged `testtry2.py` reaches `NameError:x` in cleanup under the fixed
 profiles after lookup of `RuntimeError` fails. It finishes normally when the
 stock class is supplied separately. Run the differential with
