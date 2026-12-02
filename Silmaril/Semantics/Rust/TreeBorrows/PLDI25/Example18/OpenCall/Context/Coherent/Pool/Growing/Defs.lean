@@ -8,17 +8,32 @@ namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.
 
 open OpenCall (Program ResultRel seq)
 
-/-- An ordinary slot keeps its coherent witness. A pending peer certifies
-the parent after the poison-producing fork and the child at any still
-fresh index. The parent retains its rank at birth. -/
+/-- An ordinary slot keeps its coherent witness. A discard is a paired,
+state-preserving binding step into another certificate. A pending fork
+certifies both continuations recursively, with the child available at
+each still fresh physical index. -/
 inductive At {target source : Program} {observe : ResultRel}
-    (slots : Nat → Component target source observe) (size i rank : Nat) (t s : Sparse.State) :
-    Thread → Thread → Prop where
-  | ordinary {a b} : SlotRelated (slots i) rank a b t s → At slots size i rank t s a b
-  | pending {pt ps ct cs : Source.Expr} :
-      SlotRelated (slots i) rank (.inl (seq (.val [.poison]) pt)) (.inl (seq (.val [.poison]) ps)) t s →
-      (∀ j, size ≤ j → ∃ childRank, SlotRelated (slots j) childRank (asThread ct) (asThread cs) t s) →
+    (slots : Nat → Component target source observe) (size : Nat) :
+    Nat → Nat → Sparse.State → Sparse.State → Thread → Thread → Prop where
+  | ordinary {i rank t s a b} : SlotRelated (slots i) rank a b t s → At slots size i rank t s a b
+  | discard {i rank t s} {a b : Source.Expr} (v w : Source.Result) :
+      At slots size i rank t s (asThread a) (asThread b) →
+      At slots size i rank t s (.inl (seq v.toExpr a)) (.inl (seq w.toExpr b))
+  | pending {i rank t s} {pt ps ct cs : Source.Expr} (childRank : Nat → Nat) :
+      At slots size i rank t s (.inl (seq (.val [.poison]) pt)) (.inl (seq (.val [.poison]) ps)) →
+      (∀ j, size ≤ j → At slots size j (childRank j) t s (asThread ct) (asThread cs)) →
       At slots size i rank t s (.inl (seq (.fork ct) pt)) (.inl (seq (.fork cs) ps))
+
+/-- Compose a paired fork directly from the parent's residual code and
+child certificates. The actual poison discard remains a physical step. -/
+theorem At.fork {target source : Program} {observe : ResultRel}
+    {slots : Nat → Component target source observe} {size i rank : Nat} {t s : Sparse.State}
+    {pt ps ct cs : Source.Expr}
+    (parent : At slots size i rank t s (asThread pt) (asThread ps))
+    (childRank : Nat → Nat)
+    (child : ∀ j, size ≤ j → At slots size j (childRank j) t s (asThread ct) (asThread cs)) :
+    At slots size i rank t s (.inl (seq (.fork ct) pt)) (.inl (seq (.fork cs) ps)) :=
+  .pending childRank (.discard (.val [.poison]) (.val [.poison]) parent) child
 
 @[expose] def Related {target source : Program} {observe : ResultRel}
     (slots : Nat → Component target source observe) (r : Nat → Nat) (t s : Example18.Pool) : Prop :=

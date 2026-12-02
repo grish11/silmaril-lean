@@ -2,6 +2,9 @@ module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Defs
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.EmptyMain.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Finite.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Concurrent.Thms
@@ -12,6 +15,7 @@ namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.C
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25
 open Example18
 open Example18.OpenCall (Program ResultRel seq)
+open Example18.OpenCall.Context (allocation_step)
 open Example18.OpenCall.Context.Coherent
 open Example18.OpenCall.Context.Coherent.Pool (Component Compatible SlotRelated)
 open Example18.OpenCall.Context.Coherent.Pool.Growing
@@ -48,30 +52,32 @@ private theorem slot_frame (compat : Compatible slots) {i j r : Nat} {t s t' s' 
   · exact .inl ⟨e, f, rfl, rfl, compat.related apart effect rel⟩
   · exact .inr ⟨v, w, rfl, rfl, zero, compat.world apart effect world, seen⟩
 
-private theorem frame (compat : Compatible slots) {i j n r : Nat} {t s t' s' : Sparse.State}
+theorem frame_at (compat : Compatible slots) {i j n r : Nat} {t s t' s' : Sparse.State}
     {a b : Thread} (selected : i < n) (apart : i ≠ j) (effect : (slots i).effect t s t' s')
     (held : At slots n j r t s a b) : At slots n j r t' s' a b := by
-  cases held with
+  induction held with
   | ordinary held => exact .ordinary (slot_frame compat apart effect held)
-  | pending parent child =>
-    refine .pending (slot_frame compat apart effect parent) ?_
-    intro k future
-    obtain ⟨rank, held⟩ := child k future
-    exact ⟨rank, slot_frame compat (Nat.ne_of_lt (Nat.lt_of_lt_of_le selected future)) effect held⟩
+  | discard v w _ next => exact .discard v w (next apart effect)
+  | pending ranks _ _ parent children =>
+    exact .pending ranks (parent apart effect) fun k future =>
+      children k future (Nat.ne_of_lt (Nat.lt_of_lt_of_le selected future)) effect
 
-private theorem enlarge {n n' i r : Nat} {t s : Sparse.State} {a b : Thread}
+theorem enlarge_at {n n' i r : Nat} {t s : Sparse.State} {a b : Thread}
     (size : n ≤ n') (held : At slots n i r t s a b) : At slots n' i r t s a b := by
-  cases held with
+  induction held with
   | ordinary rel => exact .ordinary rel
-  | pending parent child => exact .pending parent (fun j fresh => child j (Nat.le_trans size fresh))
+  | discard v w _ next => exact .discard v w next
+  | pending ranks _ _ parent children =>
+    exact .pending ranks parent fun j fresh => children j (Nat.le_trans size fresh)
 
 private def setRank (r : Nat → Nat) (i rank : Nat) (j : Nat) := if j = i then rank else r j
 
-private theorem replace (compat : Compatible slots)
+private theorem replace
     {r : Nat → Nat} {t s : Example18.Pool} {i rank : Nat} {a b a' b' : Thread} {t' s' : Sparse.State}
     (held : Related slots r t s) (atT : t.threads[i]? = some a) (atS : s.threads[i]? = some b)
-    (effect : (slots i).effect t.state s.state t' s')
-    (next : SlotRelated (slots i) rank a' b' t' s') :
+    (next : At slots t.threads.length i rank t' s' a' b')
+    (keep : ∀ {j k : Nat} {x y : Thread}, i ≠ j →
+      At slots t.threads.length j k t.state s.state x y → At slots t.threads.length j k t' s' x y) :
     Related slots (setRank r i rank) (t.replace i a' t') (s.replace i b' s') := by
   refine ⟨by simpa [Concurrent.Pool.replace] using held.1, ?_⟩
   intro j x y tx sy
@@ -83,11 +89,10 @@ private theorem replace (compat : Compatible slots)
     rw [List.getElem?_set_self (bound atS)] at sy
     cases tx
     cases sy
-    simpa [Concurrent.Pool.replace, setRank] using
-      (At.ordinary (size := t.threads.length) next)
+    simpa [Concurrent.Pool.replace, setRank] using next
   · rw [List.getElem?_set_ne (Ne.symm same)] at tx sy
     simpa [Concurrent.Pool.replace, setRank, same] using
-      frame compat (bound atT) (Ne.symm same) effect (held.2 j x y tx sy)
+      keep (Ne.symm same) (held.2 j x y tx sy)
 
 private theorem append_length (p : Example18.Pool) (i : Nat) (parent : Thread) (child : Source.Expr) :
     (replaceAndAppend p i parent p.state [child]).threads.length = p.threads.length + 1 := by
@@ -107,8 +112,8 @@ child witness uses the pre-birth pool length on both sides. -/
 theorem register_child {r : Nat → Nat} {t s : Example18.Pool} {i rChild : Nat}
     {a b parentT parentS : Thread} {ct cs : Source.Expr}
     (held : Related slots r t s) (atT : t.threads[i]? = some a) (atS : s.threads[i]? = some b)
-    (parent : SlotRelated (slots i) (r i) parentT parentS t.state s.state)
-    (child : SlotRelated (slots t.threads.length) rChild (asThread ct) (asThread cs) t.state s.state) :
+    (parent : At slots t.threads.length i (r i) t.state s.state parentT parentS)
+    (child : At slots t.threads.length t.threads.length rChild t.state s.state (asThread ct) (asThread cs)) :
     Related slots (register r t.threads.length rChild)
       (replaceAndAppend t i parentT t.state [ct]) (replaceAndAppend s i parentS s.state [cs]) := by
   refine ⟨by rw [append_length, append_length, held.1], ?_⟩
@@ -128,9 +133,9 @@ theorem register_child {r : Nat → Nat} {t s : Example18.Pool} {i rChild : Nat}
       rw [List.getElem?_set_self (bound atS)] at sy
       cases tx
       cases sy
-      exact .ordinary parent
+      exact enlarge_at (Nat.le_succ _) parent
     · rw [List.getElem?_set_ne (Ne.symm selected)] at tx sy
-      exact enlarge (Nat.le_succ _) (held.2 j x y tx sy)
+      exact enlarge_at (Nat.le_succ _) (held.2 j x y tx sy)
   · have atChild : j = t.threads.length := by omega
     subst j
     rw [append_child] at tx
@@ -141,7 +146,7 @@ theorem register_child {r : Nat → Nat} {t s : Example18.Pool} {i rChild : Nat}
     cases sy
     rw [append_length]
     change At slots _ _ (register r t.threads.length rChild t.threads.length) t.state s.state _ _
-    simpa [register] using (At.ordinary (size := t.threads.length + 1) child)
+    simpa [register] using (enlarge_at (Nat.le_succ t.threads.length) child)
 
 theorem ordinary_ready {r : Nat} {i : Nat} {a b : Thread} {t s : Sparse.State} {e : Source.Expr}
     (rel : SlotRelated (slots i) r a b t s) (found : a = .inl e) :
@@ -169,12 +174,35 @@ private theorem advance_ordinary (compat : Compatible slots)
       obtain ⟨n, rank, after, trace, strict, nextRel, effect⟩ :=
         (slots i).advance (next := (out, state)) rel edge
       refine ⟨n, setRank r i rank, _, Finite.of_scheduled ((local_replay trace).toPool atS),
-        replace compat held atT atS effect (.inl ⟨out, after.1, rfl, rfl, nextRel⟩), ?_, ?_⟩
+        replace held atT atS (.ordinary (.inl ⟨out, after.1, rfl, rfl, nextRel⟩))
+          (fun apart other => frame_at compat (bound atT) apart effect other), ?_, ?_⟩
       · intro zero
         simpa [setRank] using strict zero
       · intro j other
         simp [setRank, other]
     · cases impossible
+
+/-- A paired discard uses the ordinary scheduled binding rule on both sides. -/
+theorem discard_selected {program : Program} {pool : Example18.Pool} {i : Nat}
+    {result : Source.Result} {tail : Source.Expr}
+    (lookup : pool.threads[i]? = some (.inl (seq result.toExpr tail))) :
+    Step program pool i [] (pool.replace i (asThread tail) pool.state) :=
+  empty_step_iff.mpr (.run lookup ⟨tail, allocation_step (bind_edge none result tail _), rfl⟩)
+
+private theorem discard_inv {program : Program} {pool out : Example18.Pool} {i : Nat}
+    {result : Source.Result} {tail : Source.Expr} {spawned : List Source.Expr}
+    (lookup : pool.threads[i]? = some (.inl (seq result.toExpr tail)))
+    (actual : Step program pool i spawned out) :
+    spawned = [] ∧ out = pool.replace i (asThread tail) pool.state := by
+  have edge := allocation_step (bind_edge (program := program) none result tail pool.state)
+  have empty := Finite.empty_of_ready lookup ⟨asThread tail, pool.state, tail, edge, rfl⟩ actual
+  subst spawned
+  cases empty_step_iff.mp actual with
+  | @run input next state found chosen =>
+    cases Option.some.inj (found.symm.trans lookup)
+    obtain ⟨other, step, rfl⟩ := chosen
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Entry.Scheduled.primitive_unique (bind_edge none result tail _) step)
+    exact ⟨rfl, rfl⟩
 
 theorem selected (compat : Compatible slots)
     {r : Nat → Nat} {t s t' : Example18.Pool} {i : Nat} {spawned : List Source.Expr}
@@ -193,10 +221,18 @@ theorem selected (compat : Compatible slots)
       advance_ordinary compat held atT atS slot (empty_step_iff.mp actual)
     exact ⟨n, r', s', run, next, fun zero => ⟨rfl, strict zero⟩,
       fun j _ h => other j (h.resolve_right (fun bad => bad rfl))⟩
-  | pending parent children =>
+  | discard v w tail =>
+    obtain ⟨rfl, rfl⟩ := discard_inv atT actual
+    refine ⟨1, r, _, .cons (discard_selected atS) .refl, ?_, nofun, fun _ _ _ => rfl⟩
+    have sameRank : setRank r i (r i) = r := by
+      funext j
+      by_cases same : j = i <;> simp [setRank, same]
+    rw [← sameRank]
+    exact replace held atT atS tail (fun _ other => other)
+  | pending rank parent children =>
     obtain ⟨rfl, rfl⟩ := fork_selected_inv atT actual
-    obtain ⟨rank, child⟩ := children t.threads.length (Nat.le_refl _)
-    refine ⟨1, register r t.threads.length rank, _, .cons (fork_selected atS) .refl,
+    have child := children t.threads.length (Nat.le_refl _)
+    refine ⟨1, register r t.threads.length (rank t.threads.length), _, .cons (fork_selected atS) .refl,
       register_child held atT atS parent child, nofun, ?_⟩
     intro j old _
     simp [register, Nat.ne_of_lt old]
@@ -224,8 +260,9 @@ theorem finish (compat : Compatible slots) {r : Nat → Nat} {t s : Example18.Po
       have replay := local_replay trace
       rw [result] at replay
       have actual := replay.toPool atS
-      have paired := replace compat held atT atS effect
-        (.inr ⟨v, w, rfl, rfl, rfl, world, seen⟩)
+      have paired := replace held atT atS
+        (.ordinary (.inr ⟨v, w, rfl, rfl, rfl, world, seen⟩))
+        (fun apart other => frame_at compat (bound atT) apart effect other)
       rw [replace_self atT] at paired
       exact ⟨n, _, _, w, actual, paired, List.getElem?_set_self (bound atS),
         seen, fun j other => by simp [setRank, other]⟩
