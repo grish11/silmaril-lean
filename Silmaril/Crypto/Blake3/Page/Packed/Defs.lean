@@ -26,6 +26,16 @@ counter `0`; the empty string has no pages and is the one empty chunk).
 (`Blake3Page.ofPacked`), indexed by position in a `BinTree.balanced` tree. Theorem
 `blake3HashPacked_eq` proves the direct hash equal to it for every input, hence to
 `hashFold compress32 x.toBytes`.
+
+**Short tails.** A leaf of logical length `len < 1024` hashes exactly its `len` bytes: the zero
+padding above them is never hashed, and its value does not matter (`PackedPage.leafOutput_spec`,
+`leafOutput_mod`, `leafOutput_padTo`).
+
+**Bridge to two sectors per chunk.** It reuses the canonical split and concatenation
+(`Packed8192.toSectors`: low sector `val &&& mask 4096`, high sector `val >>> 4096`;
+`Packed8192.ofSectors`/`Blake3Page.toPacked`). `toPackedChunks` and `toSectorChunks` convert
+page by page in both directions and are mutually inverse; both keep the bytes, and so the digest
+(`blake3HashPacked_toPackedChunks`, `blake3HashSwar_toSectorChunks`).
 -/
 
 set_option exponentiation.threshold 8192
@@ -65,7 +75,9 @@ instance packedChunkView : ChunkView Packed8192 1024 where
 namespace PackedPage
 
 /-- Chunk `index` with logical length `len`, held in `v`: `compress1024` for a full chunk,
-`chunkOutputNat` (only `len` bytes read) for a partial one. -/
+`chunkOutputNat` for a partial one. A partial chunk is hashed as exactly its `len` logical
+bytes: the zero padding above them is never hashed, and its value does not matter
+(`leafOutput_spec`, `leafOutput_mod`). -/
 def leafOutput (root : Bool) (index len v : Nat) : Nat :=
   if 1024 ≤ len then Chunk1024.compress1024 root index v else Swar.chunkOutputNat root index len v
 
@@ -85,6 +97,16 @@ def treeRoot (size : Nat) : {n : Nat} → LBTree Packed8192 n → Nat
 def pagesRoot (size : Nat) : {n : Nat} → PageTree Packed8192 n → Nat
   | _, .empty => Swar.chunkOutputNat true 0 0 0
   | _, .tree t => treeRoot size t
+
+/-- Concatenating a chunk's two sectors keeps its bytes. -/
+theorem toListLE_toPacked (p : Blake3Page) : p.toPacked.toListLE = p.toListLE := by
+  rw [Blake3Page.toListLE_eq_unpack,
+    show PackedNat.toListLE p.toPacked = KBytes.unpack (8192 / 8) p.toPacked.val from rfl,
+    Blake3Page.val_toPacked]
+
+/-- Splitting a chunk into two sectors keeps its bytes. -/
+theorem toListLE_ofPacked (x : Packed8192) : (Blake3Page.ofPacked x).toListLE = x.toListLE := by
+  rw [← toListLE_toPacked, Blake3Page.toPacked_ofPacked]
 
 end PackedPage
 
@@ -112,20 +134,26 @@ times faster than `digestBytes` through `Vector.ofFn`; `digestBytes_eq_unpack` p
 def blake3HashPacked (x : PagedBytes Packed8192) : Crypto.Blake3.Bytes :=
   KBytes.unpack 32 (PackedPage.pagesRoot x.size x.pages)
 
-/-- A two-sector-per-chunk paged string as one number per chunk (same size, same bytes). -/
+/-- A two-sector-per-chunk paged string as one number per chunk (same size, same bytes):
+each chunk is concatenated, `Blake3Page.toPacked p = Packed8192.ofSectors p.first p.second`. -/
 def toPackedChunks (x : PagedBytes Blake3Page) : PagedBytes Packed8192 where
   size := x.size
   pages := x.pages.map Blake3Page.toPacked
   zero_suffix := by
-    have e : ((x.pages.map Blake3Page.toPacked).toList.flatMap ByteView.bytes) =
-        x.pages.toList.flatMap ByteView.bytes := by
-      rw [PageTree.toList_map', List.flatMap_map]
-      congr 1; funext p
-      show (Blake3Page.toPacked p).toListLE = p.toListLE
-      rw [Blake3Page.toListLE_eq_unpack,
-        show PackedNat.toListLE p.toPacked = KBytes.unpack (8192 / 8) p.toPacked.val from rfl,
-        Blake3Page.val_toPacked]
-    rw [e]; exact x.zero_suffix
+    rw [PageTree.toList_map', List.flatMap_map]
+    exact (congrArg (fun f => (x.pages.toList.flatMap f).drop x.size)
+      (funext Crypto.Blake3.PackedPage.toListLE_toPacked)).trans x.zero_suffix
+
+/-- A one-number-per-chunk paged string as two sectors per chunk (same size, same bytes): each
+chunk is split by `Packed8192.toSectors` (low sector `val &&& mask 4096`, high sector
+`val >>> 4096`), which is `Blake3Page.ofPacked`. -/
+def toSectorChunks (x : PagedBytes Packed8192) : PagedBytes Blake3Page where
+  size := x.size
+  pages := x.pages.map Blake3Page.ofPacked
+  zero_suffix := by
+    rw [PageTree.toList_map', List.flatMap_map]
+    exact (congrArg (fun f => (x.pages.toList.flatMap f).drop x.size)
+      (funext Crypto.Blake3.PackedPage.toListLE_ofPacked)).trans x.zero_suffix
 
 end PagedBytes
 

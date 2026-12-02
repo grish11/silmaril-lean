@@ -214,4 +214,42 @@ theorem blake3HashPacked_eq (x : PagedBytes Packed8192) : x.blake3HashPacked = x
     simp only [chunkFn, PagedInput.chunkAt, PagedBytes.blake3Input, hchunks,
       List.take_of_length_le (le_of_eq hlen)]
 
+/-! ## Short tails: exactly the logical bytes are hashed -/
+
+theorem leafOutput_spec (root : Bool) (index : Nat) {len : Nat} (h : len ≤ 1024) (v : Nat) :
+    leafOutput root index len v =
+      (CV.toO256 (chunkOutput compress32 root ⟨index, KBytes.unpack len v⟩)).toNat := by
+  unfold leafOutput
+  split
+  · obtain rfl : len = 1024 := by omega
+    exact Chunk1024.compress1024_unpack root index v
+  · exact Swar.chunkOutputNat_unpack root index len v
+
+theorem unpack_mod_of_le {k n : Nat} (h : k ≤ n) (v : Nat) :
+    KBytes.unpack k (v % 256 ^ n) = KBytes.unpack k v := by
+  rw [← Base256.unpack_mod_pow k (v % 256 ^ n),
+    Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow 256 h), Base256.unpack_mod_pow]
+
+theorem unpack_add_mul (k a b : Nat) : KBytes.unpack k (a + 256 ^ k * b) = KBytes.unpack k a := by
+  rw [← Base256.unpack_mod_pow k (a + _), Nat.add_mul_mod_self_left, Base256.unpack_mod_pow]
+
+theorem leVal_replicate_zero : ∀ n : Nat, KBytes.leVal (List.replicate n 0) = 0
+  | 0 => rfl
+  | n + 1 => by
+    rw [List.replicate_succ, ← List.singleton_append, KBytes.leVal_append, leVal_replicate_zero n]
+    rfl
+
+theorem leafOutput_padded (root : Bool) (index : Nat) (bs : List UInt8) (h : bs.length ≤ 1024)
+    (pad : Nat) :
+    leafOutput root index bs.length (KBytes.leVal (bs ++ List.replicate pad 0) % 2 ^ 8192) =
+      (CV.toO256 (chunkOutput compress32 root ⟨index, bs⟩)).toNat := by
+  rw [leafOutput_spec root index h, show (2 : Nat) ^ 8192 = 256 ^ 1024 by norm_num,
+    unpack_mod_of_le h, KBytes.leVal_append, unpack_add_mul, KBytes.unpack_leVal]
+
+theorem toSectors_snd_eq_zero {c : Packed8192} (h : c.val < 2 ^ 4096) : c.toSectors.2 = Sector.zero := by
+  apply Sector.ext
+  rw [Packed8192.val_toSectors_snd]
+  show c.val >>> 4096 = 0
+  rw [Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt h]
+
 end Silmaril.Proofs.Crypto.Blake3.Page.Packed

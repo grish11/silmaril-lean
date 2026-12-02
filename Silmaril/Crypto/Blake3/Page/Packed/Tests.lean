@@ -42,4 +42,19 @@ example : (PagedBytes.ofBytes (input 4097) : PagedBytes Packed8192).blake3HashPa
     [155, 64, 82, 179, 143, 28, 95, 200, 177, 249, 255, 122, 199, 178, 124, 210, 66, 72, 123, 61, 137, 13, 21, 201, 106, 28, 37, 184, 170, 15, 185, 149] := by
   decide +kernel
 
+/-! Short tails: a 100-byte tail with arbitrary bits above byte 100 hashes like the clean tail,
+and differs from hashing the 1024 padded bytes as a full chunk. -/
+
+def tail : Nat := KBytes.leVal (input 100)
+
+example : PackedPage.leafOutput false 3 100 (tail + 2 ^ 800 * 0xDEADBEEF) = PackedPage.leafOutput false 3 100 tail ∧
+    PackedPage.leafOutput true 0 100 tail ≠ Chunk1024.compress1024 true 0 tail := by
+  decide +kernel
+
+/-- Split each chunk into two sectors (`toSectorChunks`) and hash with the existing path: 1025
+bytes (official vector). -/
+example : (PagedBytes.ofBytes (input 1025) : PagedBytes Packed8192).toSectorChunks.blake3HashSwar =
+    [208, 2, 120, 174, 71, 235, 39, 179, 79, 174, 207, 103, 180, 254, 38, 63, 130, 213, 65, 41, 22, 193, 255, 217, 124, 140, 183, 251, 129, 75, 132, 68] := by
+  decide +kernel
+
 end Silmaril.Crypto.Blake3.Page.Packed.Tests
