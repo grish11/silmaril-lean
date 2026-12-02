@@ -486,8 +486,26 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.body_typed_with_locals derivation E available C env
     names matching pathsBound
 
-/-- Theorem 7.1 for the owned derivation fragment. Interpret the exact variable
-scope and linear context with the outer return as the only initial target. -/
+/-- Interpret a client derivation using separate value-typing proofs for its
+named import prefix. The frame and lexical continuation context stay in
+the body judgment. -/
+theorem body_typed_with_imports {ret returnL scope T e localCont L returnTy required}
+    (bindings : List (ImportDecl × Value))
+    (derivation : Body ret returnL scope (importContext (bindings.map Prod.fst) ++ T)
+      e localCont L returnTy required)
+    (E : ExternalCtx) (C : ContCtx GF) (env : Environment) (names : env.names.Perm scope)
+    (matching : ContinuationsInterp returnL ret env localCont C returnTy)
+    (pathsBound : ∀ a ∈ T, PathBound scope a.1)
+    (importsBound : ∀ binding ∈ bindings, binding.1.name ∈ scope)
+    (resolved : ∀ binding ∈ bindings, env.close (.var binding.1.name) = binding.2.toExpr)
+    (hasty : ∀ binding ∈ bindings, binding.1.slot.isHasty)
+    (typed : TypedImports (GF := GF) bindings) (available : required ⊆ E := by simp) :
+    ⊢ typedBody E L C (Context.interp env T) (env.close e) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.body_typed_with_imports bindings
+    derivation E C env names matching pathsBound importsBound resolved hasty typed available
+
+/-- Interpret the supported source body with the outer return as its only
+initial target, at the same local lifetime context. -/
 theorem body_typed {ret scope T e L returnTy required}
     (derivation : Body ret L scope T e [] L returnTy required) (E : ExternalCtx)
     (k : Value) (env : Environment) (names : env.names.Perm scope)
@@ -524,5 +542,45 @@ theorem main_adequate {ret : String} {e : Expr} (derivation : MainDerivation ret
     adequate .NotStuck (entry (mainValue derivation)) Heap.empty (fun _ _ => True) :=
   ⟨fun _ _ _ _ => trivial, fun t σ thread _ reach mem =>
     (main_sound derivation (reached := (t, σ)) reach).2 thread mem⟩
+
+theorem linked_main_closed {bindings : List (ImportDecl × Value)} {ret : String} {e : Expr}
+    (derivation : OpenMainDerivation (bindings.map Prod.fst) ret e) :
+    ((importEnvironment bindings).close e).Closed [ret] :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.linked_main_closed derivation
+
+/-- Link the supplied closed values by capture-avoiding CPS substitution. -/
+def linkedMainValue {bindings : List (ImportDecl × Value)} {ret : String} {e : Expr}
+    (derivation : OpenMainDerivation (bindings.map Prod.fst) ret e) : Value :=
+  .recursive .anon [.named ret] ((importEnvironment bindings).close e) (linked_main_closed derivation)
+
+/-- A source-derived client and separately checked imports establish the
+frozen semantic main premise. -/
+theorem linked_main_typed {GF : BundledGFunctors} [TypeG GF]
+    {bindings : List (ImportDecl × Value)} {ret : String} {e : Expr}
+    (derivation : OpenMainDerivation (bindings.map Prod.fst) ret e)
+    (typed : TypedImports (GF := GF) bindings) :
+    TypedVal (GF := GF) (linkedMainValue derivation) mainType :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.linked_main_typed derivation typed
+
+/-- Empty-heap safety and race freedom for every reachable linked-client
+configuration, in any bundle supporting the frozen entry and the imports. -/
+theorem linked_main_sound {GF : BundledGFunctors} [TypePreG GF]
+    {bindings : List (ImportDecl × Value)} {ret : String} {e : Expr}
+    (derivation : OpenMainDerivation (bindings.map Prod.fst) ret e)
+    (typed : ∀ [TypeG GF], TypedImports (GF := GF) bindings)
+    {reached : Config} (reach : Reaches ([entry (linkedMainValue derivation)], Heap.empty) reached) :
+    NonracingThreadpool reached.1 reached.2 ∧
+      ∀ thread ∈ reached.1, PrimStep.NotStuck (thread, reached.2) :=
+  typed_val_soundness (fun [inst : TypeG GF] => linked_main_typed derivation (@typed inst)) reach
+
+/-- Empty-heap non-stuck adequacy for the linked entry with the frozen
+trivial postcondition. -/
+theorem linked_main_adequate {GF : BundledGFunctors} [TypePreG GF]
+    {bindings : List (ImportDecl × Value)} {ret : String} {e : Expr}
+    (derivation : OpenMainDerivation (bindings.map Prod.fst) ret e)
+    (typed : ∀ [TypeG GF], TypedImports (GF := GF) bindings) :
+    adequate .NotStuck (entry (linkedMainValue derivation)) Heap.empty (fun _ _ => True) :=
+  ⟨fun _ _ _ _ => trivial, fun t σ thread _ reach mem =>
+    (linked_main_sound (GF := GF) derivation typed (reached := (t, σ)) reach).2 thread mem⟩
 
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation

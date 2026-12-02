@@ -18,6 +18,7 @@ import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Conditional.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Cell.Copy.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Continuation.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Continuation.PathJump.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Linking.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Continuation.Consequence.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Equalization.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Equalization.Transport.Thms
@@ -3972,6 +3973,85 @@ theorem main_typed {ret : String} {e : Expr} (derivation : MainDerivation ret e)
   have bound : Environment.close [(ret, k)] (.var ret) = k.toExpr := by
     simp [Environment.close, Expr.subst]
   exact body_typed (derivation κ) [] k [(ret, k)] (.refl _) bound (by simp)
+
+/-- Eliminate the imported entries from the client precondition using their
+separate value typing proofs. -/
+theorem body_typed_with_imports {ret returnL scope T e localCont L returnTy required}
+    (bindings : List (ImportDecl × Value))
+    (derivation : Body ret returnL scope (importContext (bindings.map Prod.fst) ++ T)
+      e localCont L returnTy required)
+    (E : ExternalCtx) (C : ContCtx GF) (env : Environment) (names : env.names.Perm scope)
+    (matching : ContinuationsInterp returnL ret env localCont C returnTy)
+    (pathsBound : ∀ a ∈ T, PathBound scope a.1)
+    (importsBound : ∀ binding ∈ bindings, binding.1.name ∈ scope)
+    (resolved : ∀ binding ∈ bindings, env.close (.var binding.1.name) = binding.2.toExpr)
+    (hasty : ∀ binding ∈ bindings, binding.1.slot.isHasty)
+    (typed : TypedImports (GF := GF) bindings) (available : required ⊆ E) :
+    ⊢ typedBody E L C (Context.interp env T) (env.close e) := by
+  let values := bindings.map fun (decl, value) => (value, decl.slot.own (GF := GF))
+  have entries : Context.interp (GF := GF) env (importContext (bindings.map Prod.fst)) =
+      valueImportCtx values := by
+    simp only [Context.interp, importContext, valueImportCtx, values, List.map_map, Function.comp_def]
+    apply List.map_congr_left
+    intro binding mem
+    rcases binding with ⟨decl, value⟩
+    change decl.slot.entry (env.close (.var decl.name)) = .hasty value.toExpr decl.slot.own
+    rw [resolved (decl, value) mem, slot_entry_hasty _ _ (hasty (decl, value) mem)]
+  have bound : ∀ a ∈ importContext (bindings.map Prod.fst) ++ T, PathBound scope a.1 := by
+    intro a mem
+    rcases List.mem_append.mp mem with imported | framed
+    · obtain ⟨decl, member, rfl⟩ := List.mem_map.mp imported
+      obtain ⟨binding, bindingMem, rfl⟩ := List.mem_map.mp member
+      exact .var (importsBound binding bindingMem)
+    · exact pathsBound a framed
+  have rule := body_typed_with_locals derivation E available C env names matching bound
+  have contexts : Context.interp (GF := GF) env (importContext (bindings.map Prod.fst) ++ T) =
+      valueImportCtx values ++ Context.interp env T := by
+    rw [← entries]
+    simp only [Context.interp, List.map_append]
+  rw [contexts] at rule
+  have typedValues (entry : Value × Ownership GF) (mem : entry ∈ values) : TypedVal entry.1 entry.2 := by
+    obtain ⟨binding, bindingMem, rfl⟩ := List.mem_map.mp mem
+    exact typed binding bindingMem
+  iapply typed_body_link_values E L C (Context.interp env T) (env.close e) values typedValues
+  exact rule
+
+private theorem import_environment_names (bindings : List (ImportDecl × Value)) :
+    (importEnvironment bindings).names = (bindings.map Prod.fst).map ImportDecl.name := by
+  simp [importEnvironment, Environment.names, List.map_map, Function.comp_def]
+
+theorem linked_main_closed {bindings : List (ImportDecl × Value)} {ret : String} {e : Expr}
+    (derivation : OpenMainDerivation (bindings.map Prod.fst) ret e) :
+    ((importEnvironment bindings).close e).Closed [ret] :=
+  close_for_binder (importEnvironment bindings) ret (import_environment_names bindings ▸ .refl _)
+    (body_closed (derivation.body static))
+
+theorem linked_main_typed {bindings : List (ImportDecl × Value)} {ret : String} {e : Expr}
+    (derivation : OpenMainDerivation (bindings.map Prod.fst) ret e)
+    (typed : TypedImports (GF := GF) bindings) :
+    TypedVal (GF := GF) (.recursive .anon [.named ret] ((importEnvironment bindings).close e)
+      (linked_main_closed derivation)) mainType := by
+  apply typed_val_nullary (A := Unit) (fun _ _ => []) (fun _ => 0) (fun _ => unitOwnership)
+  intro _ κ k
+  let env := importEnvironment bindings ++ [(ret, k)]
+  have importNames : (importEnvironment bindings).names.Perm ((bindings.map Prod.fst).map ImportDecl.name) := by
+    rw [import_environment_names]
+  have names := extended_names (importEnvironment bindings) ret k importNames
+  have distinct : (Environment.names env).Nodup := names.nodup_iff.mpr derivation.distinct
+  have retValue : Environment.close env (.var ret) = k.toExpr :=
+    close_var_of_mem env distinct (List.mem_append_right _ List.mem_cons_self)
+  have resolved (binding) (mem : binding ∈ bindings) :
+      Environment.close env (.var binding.1.name) = binding.2.toExpr :=
+    close_var_of_mem env distinct (List.mem_append_left _ (List.mem_map_of_mem mem))
+  have code : unaryBody .anon (.named ret) ((importEnvironment bindings).close e) k =
+      Environment.close env e := by
+    rw [close_extend]
+    rfl
+  rw [code]
+  exact body_typed_with_imports (T := []) bindings (by simpa using derivation.body κ)
+    [] [returnEntry [(κ, [])] k (.owned .unit)] env names (.nil retValue) (by simp)
+    (fun binding mem => List.mem_cons_of_mem _ (List.mem_map_of_mem (List.mem_map_of_mem mem))) resolved
+    (fun binding mem => derivation.hasty _ (List.mem_map_of_mem mem)) typed (by simp)
 
 end Interpretation
 
