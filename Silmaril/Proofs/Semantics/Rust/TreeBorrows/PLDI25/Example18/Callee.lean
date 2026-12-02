@@ -357,18 +357,16 @@ private theorem relate_dispatch {programT programS : Program} {allowed : Sparse.
   obtain ⟨fnT, foundT, bodies⟩ := tables name fnS foundS
   exact ⟨fnT, fnS, foundT, foundS, bodies argT argS args⟩
 
-theorem framed_callee_progress {programT programS : Program} {allowed : Sparse.Place → Prop}
+theorem installed_progress {programT programS : Program} {allowed : Sparse.Place → Prop}
     {scalarRel : ScalarRel} {resultRel : ResultRel} {view : HeapletView} {owners : CallMap}
     {call : CallId} {tag : Tag} {cell loc : Location} {phase : Permission}
-    {eT eS restT restS : Source.Expr} {t s : Sparse.State}
-    (tables : ProgramRel programT programS allowed scalarRel resultRel)
-    (pending : Pending allowed scalarRel resultRel eT eS)
+    {eT eS restT : Source.Expr} {t s : Sparse.State}
+    (pending : Installed programT programS allowed scalarRel resultRel eT eS)
     (world : World allowed scalarRel view owners call tag cell loc phase t s)
-    (sourceReady : Concurrent.Reducible (Activation.Step programS) s (seq eS restS)) :
+ :
     Concurrent.Reducible (Activation.Step programT) t (seq eT restT) := by
   cases pending with
-  | call args =>
-    obtain ⟨_, _, foundT, _, _⟩ := relate_dispatch tables args sourceReady
+  | call _ foundT _ _ =>
     exact ⟨_, t, prim_iff.mpr ⟨_, under_seq (head_prim (.pure (.callPS foundT))), rfl⟩⟩
   | body related =>
     cases h : eT.toResult with
@@ -380,24 +378,22 @@ theorem framed_callee_progress {programT programS : Program} {allowed : Sparse.P
       subst eT
       exact ⟨_, _, prim_iff.mpr ⟨restT, let_prim, rfl⟩⟩
 
-theorem framed_callee_step_effect {programT programS : Program} {allowed : Sparse.Place → Prop}
+theorem installed_step_effect {programT programS : Program} {allowed : Sparse.Place → Prop}
     {scalarRel : ScalarRel} {resultRel : ResultRel} {view : HeapletView} {owners : CallMap}
     {call : CallId} {tag : Tag} {cell loc : Location} {phase : Permission}
     {eT eS restT restS : Source.Expr} {t s t' : Sparse.State} {next : Thread}
-    (tables : ProgramRel programT programS allowed scalarRel resultRel)
-    (pending : Pending allowed scalarRel resultRel eT eS)
+    (pending : Installed programT programS allowed scalarRel resultRel eT eS)
     (world : World allowed scalarRel view owners call tag cell loc phase t s)
-    (sourceReady : Concurrent.Reducible (Activation.Step programS) s (seq eS restS))
+
     (targetStep : Activation.Step programT t (seq eT restT) next t') :
     ∃ n peer s', Concurrent.LocalSteps (Activation.Step programS) n (.inl (seq eS restS)) s peer s' ∧
       World allowed scalarRel view owners call tag cell loc phase t' s' ∧
       PreservesCaller view owners loc t s t' s' ∧
-      CallNext allowed scalarRel resultRel restT restS next peer ∧
+      CallNextUsing (Installed programT programS allowed scalarRel resultRel) resultRel restT restS next peer ∧
       (n = 0 → rank next < rank (.inl (seq eT restT))) ∧ Effect allowed t s t' s' := by
   obtain ⟨out, step, rfl⟩ := prim_iff.mp targetStep
   cases pending with
-  | @call name argT argS args =>
-    obtain ⟨fnT, fnS, foundT, foundS, bodies⟩ := relate_dispatch tables args sourceReady
+  | @call name argT argS fnT fnS _ foundT foundS bodies =>
     obtain ⟨_, actual, nextEq, sameState⟩ := call_seq_inv step
     subst out
     subst t'
@@ -421,6 +417,53 @@ theorem framed_callee_step_effect {programT programS : Program} {allowed : Spars
       change exprRank (seq nextT restT) < exprRank (seq eT restT)
       simp only [seq, exprRank.eq_1]
       omega
+
+private theorem installed_of_ready {programT programS : Program} {allowed : Sparse.Place → Prop}
+    {scalarRel : ScalarRel} {resultRel : ResultRel} {eT eS restS : Source.Expr} {s : Sparse.State}
+    (tables : ProgramRel programT programS allowed scalarRel resultRel)
+    (pending : Pending allowed scalarRel resultRel eT eS)
+    (ready : Concurrent.Reducible (Activation.Step programS) s (seq eS restS)) :
+    Installed programT programS allowed scalarRel resultRel eT eS := by
+  cases pending with
+  | call args =>
+    obtain ⟨_, _, foundT, foundS, body⟩ := relate_dispatch tables args ready
+    exact .call args foundT foundS body
+  | body body => exact .body body
+
+theorem framed_callee_progress {programT programS : Program} {allowed : Sparse.Place → Prop}
+    {scalarRel : ScalarRel} {resultRel : ResultRel} {view : HeapletView} {owners : CallMap}
+    {call : CallId} {tag : Tag} {cell loc : Location} {phase : Permission}
+    {eT eS restT restS : Source.Expr} {t s : Sparse.State}
+    (tables : ProgramRel programT programS allowed scalarRel resultRel)
+    (pending : Pending allowed scalarRel resultRel eT eS)
+    (world : World allowed scalarRel view owners call tag cell loc phase t s)
+    (sourceReady : Concurrent.Reducible (Activation.Step programS) s (seq eS restS)) :
+    Concurrent.Reducible (Activation.Step programT) t (seq eT restT) :=
+  installed_progress (installed_of_ready tables pending sourceReady) world
+
+theorem framed_callee_step_effect {programT programS : Program} {allowed : Sparse.Place → Prop}
+    {scalarRel : ScalarRel} {resultRel : ResultRel} {view : HeapletView} {owners : CallMap}
+    {call : CallId} {tag : Tag} {cell loc : Location} {phase : Permission}
+    {eT eS restT restS : Source.Expr} {t s t' : Sparse.State} {next : Thread}
+    (tables : ProgramRel programT programS allowed scalarRel resultRel)
+    (pending : Pending allowed scalarRel resultRel eT eS)
+    (world : World allowed scalarRel view owners call tag cell loc phase t s)
+    (sourceReady : Concurrent.Reducible (Activation.Step programS) s (seq eS restS))
+    (targetStep : Activation.Step programT t (seq eT restT) next t') :
+    ∃ n peer s', Concurrent.LocalSteps (Activation.Step programS) n (.inl (seq eS restS)) s peer s' ∧
+      World allowed scalarRel view owners call tag cell loc phase t' s' ∧
+      PreservesCaller view owners loc t s t' s' ∧
+      CallNext allowed scalarRel resultRel restT restS next peer ∧
+      (n = 0 → rank next < rank (.inl (seq eT restT))) ∧ Effect allowed t s t' s' := by
+  obtain ⟨n, peer, next, run, held, kept, residual, rank, effect⟩ :=
+    installed_step_effect (installed_of_ready tables pending sourceReady) world targetStep
+  refine ⟨n, peer, next, run, held, kept, ?_, rank, effect⟩
+  cases residual with
+  | pending pending =>
+    cases pending with
+    | call args _ _ _ => exact .pending (.call args)
+    | body body => exact .pending (.body body)
+  | resumed result => exact .resumed result
 
 theorem framed_callee_step {programT programS : Program} {allowed : Sparse.Place → Prop}
     {scalarRel : ScalarRel} {resultRel : ResultRel} {view : HeapletView} {owners : CallMap}

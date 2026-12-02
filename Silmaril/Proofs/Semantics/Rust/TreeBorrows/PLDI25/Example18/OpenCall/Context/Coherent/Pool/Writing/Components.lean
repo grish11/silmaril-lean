@@ -22,7 +22,7 @@ open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context (asTh
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Writing
-open _root_.Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler (Model Phase CleanupPhase)
+open _root_.Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler (Model PhaseUsing CleanupPhase)
 open _root_.Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer (Separate StablePermit Keeps)
 open Example18.Entry.Interleaved.FinitePools.Readers
 open Concurrent (PoolSteps PoolSafe FairDiverges)
@@ -33,7 +33,7 @@ theorem overwrite_permit {s : Sparse.State} (permit : StablePermit p s) (value :
     StablePermit p (overwrite s p.location value) :=
   ⟨⟨permit.size, ⟨value, by simp [overwrite]⟩, permit.fixedTree⟩, permit.unprotected⟩
 
-private theorem kept_permits {t s t' s' : Sparse.State}
+theorem kept_permits {t s t' s' : Sparse.State}
     (held : Permits p t s) (effects : Keeps p t t' ∧ Keeps p s s') : Permits p t' s' :=
   ⟨PhaseScheduler.Peer.Reciprocal.preserve_permit effects.1 held.1,
     PhaseScheduler.Peer.Reciprocal.preserve_permit effects.2 held.2⟩
@@ -44,10 +44,10 @@ theorem effect_permits {t s t' s' : Sparse.State} (held : Permits p t s)
   | pure => exact held
   | store => exact ⟨overwrite_permit held.1 _, overwrite_permit held.2 _⟩
 
-theorem phase_frame (sep : Separate m p) (values : m.scalarRel v w)
+theorem phase_frame {pending : Source.Expr → Source.Expr → Prop} (sep : Separate m p) (values : m.scalarRel v w)
     {a b : Thread} {t s t' s' : Sparse.State} (held : Permits p t s)
-    (phase : Phase m (a, t) (b, s)) (effect : Effect p v w t s t' s') :
-    Phase m (a, t') (b, s') := by
+    (phase : PhaseUsing m pending (a, t) (b, s)) (effect : Effect p v w t s t' s') :
+    PhaseUsing m pending (a, t') (b, s') := by
   cases effect with
   | pure => exact phase
   | store =>
@@ -198,8 +198,11 @@ private def peer (tables : Loop.Tables m p v w) : Component m.targetProgram m.so
       intro _ _ _ _ held actual
       obtain ⟨n, r, back, run, dec, next, _⟩ := peer_advance tables held actual
       exact ⟨n, r, back, run, dec, next⟩ }
-  effect := Effect p v w
-  advance := peer_advance tables
+  effect t s t' s' := Permits p t s ∧ Effect p v w t s t' s'
+  advance := by
+    intro _ _ _ _ held actual
+    obtain ⟨n, r, back, run, dec, next, effect⟩ := peer_advance tables held actual
+    exact ⟨n, r, back, run, dec, next, held.2.1, effect⟩
   finish := fun held done => (peer_never_returns held.2.2 done).elim
 
 private def absent : Component m.targetProgram m.sourceProgram Eq where
@@ -214,45 +217,69 @@ private def absent : Component m.targetProgram m.sourceProgram Eq where
   advance := fun held => held.elim
   finish := fun held => held.elim
 
-def components (sep : Separate m p) (zero : m.scalarRel (.integer 0) (.integer 0))
+def componentsWith (caller : Component m.targetProgram m.sourceProgram Eq)
     (tables : Loop.Tables m p v w) : Nat → Component m.targetProgram m.sourceProgram Eq
-  | 0 => caller sep zero
+  | 0 => caller
   | 1 => peer tables
   | _ + 2 => absent
 
-theorem compatible (sep : Separate m p) (zero : m.scalarRel (.integer 0) (.integer 0))
-    (tables : Loop.Tables m p v w) : Compatible (components sep zero tables) := by
+theorem compatibleWith (caller : Component m.targetProgram m.sourceProgram Eq)
+    (tables : Loop.Tables m p v w)
+    (keeps : ∀ {t s t' s'}, caller.effect t s t' s' → Keeps p t t' ∧ Keeps p s s')
+    (transport : ∀ {r a b t s t' s'}, Permits p t s → Effect p v w t s t' s' →
+      caller.sim.related r (a, t) (b, s) → caller.sim.related r (a, t') (b, s'))
+    (transportWorld : ∀ {t s t' s'}, Effect p v w t s t' s' → caller.world t s → caller.world t' s') :
+    Compatible (componentsWith caller tables) := by
   constructor
   · intro i j _ _ _ _ _ _ _ different effect held
     match i, j with
     | 0, 0 | 1, 1 => exact (different rfl).elim
-    | 0, 1 => exact ⟨held.1, kept_permits held.2.1 effect, held.2.2⟩
-    | 1, 0 => exact ⟨held.1, effect_permits held.2.1 effect,
-        cleanup_frame sep tables.values held.2.1 held.2.2 effect⟩
+    | 0, 1 => exact ⟨held.1, kept_permits held.2.1 (keeps effect), held.2.2⟩
+    | 1, 0 =>
+      -- The writer's effect includes the permits at its input.
+      exact transport effect.1 effect.2 held
     | _ + 2, _ => exact effect.elim
     | _, _ + 2 => exact held.elim
   · intro i j _ _ _ _ different effect held
     match i, j with
     | 0, 0 | 1, 1 => exact (different rfl).elim
-    | 0, 1 => exact kept_permits held effect
-    | 1, 0 =>
-      obtain ⟨permits, a, b, phase⟩ := held
-      exact ⟨effect_permits permits effect, a, b, cleanup_frame sep tables.values permits phase effect⟩
+    | 0, 1 => exact kept_permits held (keeps effect)
+    | 1, 0 => exact transportWorld effect.2 held
     | _ + 2, _ => exact effect.elim
     | _, _ + 2 => exact held.elim
+
+theorem mixed_relatedWith (caller : Component m.targetProgram m.sourceProgram Eq)
+    (tables : Loop.Tables m p v w) {a b peerT peerS : Source.Expr} {t s : Sparse.State} {rank : Nat}
+    (phase : caller.sim.related rank (a, t) (b, s))
+    (permits : Permits p t s) (cycle : Cycle p v w peerT peerS) :
+    Related (componentsWith caller tables) (fun i => if i = 0 then rank else 0)
+      (physical a peerT t) (physical b peerS s) := by
+  refine ⟨rfl, ?_⟩
+  intro i x y atT atS
+  match i with
+  | 0 => exact .inl ⟨a, b, (Option.some.inj atT).symm, (Option.some.inj atS).symm, phase⟩
+  | 1 => exact .inl ⟨peerT, peerS, (Option.some.inj atT).symm, (Option.some.inj atS).symm, rfl, permits, cycle⟩
+  | i + 2 => simp [physical] at atT
+
+def components (sep : Separate m p) (zero : m.scalarRel (.integer 0) (.integer 0))
+    (tables : Loop.Tables m p v w) : Nat → Component m.targetProgram m.sourceProgram Eq :=
+  componentsWith (caller sep zero) tables
+
+theorem compatible (sep : Separate m p) (zero : m.scalarRel (.integer 0) (.integer 0))
+    (tables : Loop.Tables m p v w) : Compatible (components sep zero tables) := by
+  refine compatibleWith (caller sep zero) tables (fun h => h) ?_ ?_
+  · intro _ _ _ _ _ _ _ permits effect held
+    exact ⟨held.1, effect_permits permits effect, cleanup_frame sep tables.values permits held.2.2 effect⟩
+  · intro _ _ _ _ effect ⟨permits, a, b, phase⟩
+    exact ⟨effect_permits permits effect, a, b, cleanup_frame sep tables.values permits phase effect⟩
 
 theorem mixed_related (sep : Separate m p) (zero : m.scalarRel (.integer 0) (.integer 0))
     (tables : Loop.Tables m p v w) {a b peerT peerS : Source.Expr} {t s : Sparse.State}
     (phase : CleanupPhase m (asThread a, t) (asThread b, s))
     (permits : Permits p t s) (cycle : Cycle p v w peerT peerS) :
     Related (components sep zero tables) (fun i => if i = 0 then Callee.rank (asThread a) else 0)
-      (physical a peerT t) (physical b peerS s) := by
-  refine ⟨rfl, ?_⟩
-  intro i x y atT atS
-  match i with
-  | 0 => exact .inl ⟨a, b, (Option.some.inj atT).symm, (Option.some.inj atS).symm, rfl, permits, phase⟩
-  | 1 => exact .inl ⟨peerT, peerS, (Option.some.inj atT).symm, (Option.some.inj atS).symm, rfl, permits, cycle⟩
-  | i + 2 => simp [physical] at atT
+      (physical a peerT t) (physical b peerS s) :=
+  mixed_relatedWith (caller sep zero) tables ⟨rfl, permits, phase⟩ permits cycle
 
 theorem mixed_adequacy (sep : Separate m p) (zero : m.scalarRel (.integer 0) (.integer 0))
     (tables : Loop.Tables m p v w) {a b peerT peerS : Source.Expr} {t s : Sparse.State}
