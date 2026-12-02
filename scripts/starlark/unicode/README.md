@@ -45,3 +45,54 @@ cmp "$starlark_unicode_check/go.bin" "$starlark_unicode_check/lean.bin"
 The binary search theorem proves membership in the generated intervals.
 The exhaustive experiment checks the correspondence of those intervals
 and the bound method results to the pinned Go reference.
+
+## Casing predicates
+
+The same pinned generator's `case` mode uses Go 1.25.14's Unicode
+15.0.0 classification, simple upper/lower identity, and SimpleFold
+identity. Each interval has a five-bit mask. Bits 0, 1, and 2 record the
+fold-cased witness, change under simple lowercase, and change under
+simple uppercase respectively. Bits 3–4 identify the title transition
+class. The values 0, 1, 2, and 3 mean boundary, starter, lowercase
+continuation, and remaining uppercase respectively. The generator
+coalesces adjacent equal masks and omits the zero default. It records
+identity observations without storing mapping targets. The generated
+source SHA-256 is
+`619948646bdb31efb1bfbb8389693c8275341de168b8bc6f04863f9d7330cd2a`.
+[Go Unicode implementation](https://github.com/golang/go/blob/go1.25.14/src/unicode/letter.go) · [Pinned Starlark-Go method rules](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1605-L1684)
+
+Run the following in the same shell after the setup and verification
+above. Each pair of bytes represents one Unicode scalar in ascending
+order, skipping surrogates. The first byte is its observation mask. The
+second byte records actual predicate outputs, from bit 0 to bit 7 in
+this order, where `S` is the singleton.
+
+| Bit | Call |
+|---|---|
+| 0 | `S.islower()` |
+| 1 | `S.isupper()` |
+| 2 | `S.istitle()` |
+| 3 | `("a" + S).islower()` |
+| 4 | `("A" + S).isupper()` |
+| 5 | `("A" + S).istitle()` |
+| 6 | `(S + "B").istitle()` |
+| 7 | `("A" + S + "b").istitle()` |
+
+The prefixed lower and upper calls supply a known fold-cased witness.
+The three title contexts distinguish boundaries, starters, continuations
+and unconditional rejection.
+
+```bash
+go run scripts/starlark/unicode/generate.go case > "$starlark_unicode_check/CaseTables.lean"
+cmp "$starlark_unicode_check/CaseTables.lean" \
+  Silmaril/Languages/Starlark/Functions/Builtins/StringCase/Unicode/Tables.lean
+lake build --wfail +Silmaril.Languages.Starlark.Functions.Builtins.StringCase.Defs
+lake env lean -DautoImplicit=false -DwarningAsError=true --run scripts/starlark/unicode/CasePredicates.lean \
+  "$starlark_unicode_check/lean-case.bin"
+(
+  cd "$starlark_unicode_check/oracle"
+  go run "$starlark_repo/scripts/starlark/unicode/oracle-case.go"
+) > "$starlark_unicode_check/go-case.bin"
+test "$(wc -c < "$starlark_unicode_check/go-case.bin")" -eq 2224128
+cmp "$starlark_unicode_check/go-case.bin" "$starlark_unicode_check/lean-case.bin"
+```

@@ -9,6 +9,7 @@ import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListSearch
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringAffix
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch.Count
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringCase
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringCharacter
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringJoin
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringPartition
@@ -230,6 +231,17 @@ theorem stringCharacterTests_iff_stringHasCharacterClass (kind : StringCharacter
     (state : State) (text : String) (out : Outcome Lists.Value) :
     StringCharacterTests kind state text out ↔ .ok (boolValue (stringHasCharacterClass kind text)) state = out :=
   Proofs.Languages.Starlark.Functions.Builtins.stringCharacterTests_iff_stringHasCharacterClass kind state text out
+
+/-- The casing observations come from the unique reached interval or the zero default. -/
+theorem caseScalarMask_eq_iff (c : Char) (mask : UInt8) :
+    caseScalarMask c = mask ↔ ReadsCaseMask c mask :=
+  Proofs.Languages.Starlark.Functions.Builtins.caseScalarMask_eq_iff c mask
+
+/-- The independent case scans determine the Boolean and the complete dispatch state. -/
+theorem stringCaseTests_iff_stringCasePredicate (kind : StringCasePredicate) (state : State)
+    (text : String) (out : Outcome Lists.Value) : StringCaseTests state text kind out ↔
+      .ok (boolValue (stringCasePredicate kind text)) state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.stringCaseTests_iff_stringCasePredicate kind state text out
 
 /-- Line splitting agrees on exact UTF-8 fields, errors and the reached store. -/
 theorem stringSplitLines_iff_stringSplitLinesAt (state : State) (text : String)

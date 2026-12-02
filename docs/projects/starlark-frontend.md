@@ -669,6 +669,15 @@ no store effect. The checked caller retains reached argument effects on
 keyword, arity and earlier operand failures.
 [Class definitions, proof and reference differences](starlark-builtins.md#bound-string-isalpha-isdigit-and-isalnum)
 
+### Bound string islower, isupper and istitle
+
+Direct and saved `.islower`, `.isupper` and `.istitle` accept no
+arguments. The first two test the pinned fold-cased witness and simple
+mapping stability. The title test uses the pinned Go scalar transitions.
+The checked caller retains reached argument effects on keyword, arity
+and earlier operand failures.
+[Case rules, proof and reference differences](starlark-builtins.md#bound-string-islower-isupper-and-istitle)
+
 ### Bound dictionary get and clear
 
 Ordinary postfix expressions admit `.get` and `.clear` on dictionary

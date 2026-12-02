@@ -787,12 +787,51 @@ singleton. Valid UTF-8 is the checked carrier. Bound callable identity
 and dictionary keys remain outside this slice.
 [Proof header](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [UTF-8 source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringCharacterChecks.lean) · [Table provenance and reproduction](../../scripts/starlark/unicode/README.md) · [Pinned isalpha spec][spec-string-isalpha] · [Pinned isdigit spec][spec-string-isdigit] · [Pinned isalnum spec][spec-string-isalnum] · [Pinned Go character predicates][go-string-character-predicates]
 
-The next stock family is `islower`, `isupper` and `istitle`. It needs
-pinned simple case and fold tables and Go's cased-rune and title-transition
-rules. `lower`, `upper`, `capitalize` and `title` need the corresponding
-mappings and byte-size rules. `elems` needs a byte-preserving iterable
-representation. `format` needs checked field parsing, argument selection
-and bounded rendering.
+## Bound string islower, isupper and istitle
+
+The three zero-argument predicates use stock direct and saved method
+calls. The caller evaluates and expands reached arguments before dispatch.
+Dispatch rejects keywords before positional arity. The result is a Boolean
+and the full reached store is preserved.
+
+Pinned Go's `islower` and `isupper` first require a fold-cased witness,
+defined as an ASCII letter or a scalar changed by `unicode.SimpleFold`.
+The selected simple mapping must then leave every scalar fixed. Empty
+and entirely uncased input returns False. The checked predicate uses
+identity flags for the simple mapping instead of constructing mapped text.
+
+The `istitle` scan tracks whether it has seen a cased scalar and whether
+the preceding scalar was cased. ASCII uppercase and titlecase-category
+scalars may start a run after a boundary. Lowercase-category scalars
+must follow a cased scalar. The remaining uppercase-category scalars
+fail immediately. Other scalars reset the preceding flag. The final
+seen flag determines the result after a successful traversal.
+
+The written spec describes cased Unicode letters and word-initial title
+case. Pinned Go uses the rules above. The differential controls separate
+ordinary non-ASCII uppercase title input, the fold-fixed ligature ﬃ,
+the simple uppercase mapping of ß, and a combining mark that acts as a
+boundary in Go. The independent lookup and scan rules agree with the
+executable on the Boolean and full dispatch store. The source and call
+theorems cover invalid arguments and reached operand effects.
+[Proof header](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [UTF-8 source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringCaseChecks.lean) · [Pinned casing implementation][go-string-casing] · [Pinned islower spec][spec-string-islower] · [Pinned isupper spec][spec-string-isupper] · [Pinned istitle spec][spec-string-istitle]
+
+The Unicode 15.0.0 table combines the fold-cased bit, two mapping identity
+observations and the title transition class in labelled intervals. It
+uses the same proved interval search as Letter and Decimal Digit.
+Exhaustive verification covers every valid Unicode singleton in all
+three methods and in the contexts that distinguish title transitions and
+mapping stability.
+[Table provenance and reproduction](../../scripts/starlark/unicode/README.md#casing-predicates)
+
+The next family is `lower`, `upper`, `capitalize` and `title`.
+It can reuse the labelled interval lookup, the scalar traversal, and the
+fold-cased flag used by Go's title conversion. It needs the actual simple
+mapping targets and bounded UTF-8 render rules. The title converter
+advances its cased flag from the emitted scalar. `elems` still needs a
+byte-preserving iterable representation. `format` needs checked field
+parsing, argument selection and bounded rendering.
+[Pinned Go conversion paths][go-string-capitalize] · [Pinned Go title and upper][go-string-title-upper]
 
 ## Bound dictionary get and clear
 
@@ -1119,6 +1158,9 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [spec-string-isalpha]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7isalpha
 [spec-string-isdigit]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7isdigit
 [spec-string-isalnum]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7isalnum
+[spec-string-islower]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7islower
+[spec-string-isupper]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7isupper
+[spec-string-istitle]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7istitle
 [spec-string-isspace]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7isspace
 [spec-string-join]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7join
 [spec-string-splitlines]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7splitlines
@@ -1127,6 +1169,9 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [spec-string-rstrip]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7rstrip
 [go-string-strip]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1994-L2025
 [go-positional-unpack]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/unpack.go#L207-L310
+[go-string-casing]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1605-L1684
+[go-string-capitalize]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1469-L1486
+[go-string-title-upper]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2027-L2062
 [go-string-character-predicates]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1563-L1680
 [go-string-join]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1853-L1873
 [go-string-splitlines]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2165-L2189
