@@ -6,6 +6,7 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Aliases.T
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Thms
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView.Control
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Physical
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Disabled
 
 public section
 namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource
@@ -118,8 +119,7 @@ private theorem successful_local {rel : Relation} {guard : Bool} {before after :
 
 private theorem written_permission {rel : Relation} {guard : Bool} {a b a' b' : LazyPermission}
     (init : a.init = b.init)
-    (interior : rel.isLocal = false → guard = false →
-      (a.permission = .reservedIM ↔ b.permission = .reservedIM))
+    (sameInterior : a.permission = .reservedIM ↔ b.permission = .reservedIM)
     (sourceStep : applyAccessPerm .write rel guard a = some a')
     (targetStep : applyAccessPerm .write rel guard b = some b') : a' = b' := by
   cases localAccess : rel.isLocal with
@@ -130,7 +130,7 @@ private theorem written_permission {rel : Relation} {guard : Bool} {a b a' b' : 
         (if b.permission == .reservedIM then Permission.reservedIM else .disabled) ∨ guard = true := by
       cases guard with
       | true => exact .inr rfl
-      | false => exact .inl (by simp only [beq_iff_eq, (interior localAccess rfl)])
+      | false => exact .inl (by simp only [beq_iff_eq, sameInterior])
     have access :
         applyAccessPerm .write rel guard a = applyAccessPerm .write rel guard b := by
       rw [Activation.foreign_write localAccess, Activation.foreign_write localAccess]
@@ -139,17 +139,37 @@ private theorem written_permission {rel : Relation} {guard : Bool} {a b a' b' : 
       · simp [guarded, init]
     exact Option.some.inj (sourceStep.symm.trans (access.trans targetStep))
 
+private theorem written_init {rel : Relation} {guard : Bool} {a b a' b' : LazyPermission}
+    (init : a.init = b.init)
+    (sourceStep : applyAccessPerm .write rel guard a = some a')
+    (targetStep : applyAccessPerm .write rel guard b = some b') : a'.init = b'.init := by
+  have sourceInit := ((applyAccessPerm_eq_some_iff ..).mp sourceStep).2.1
+  have targetInit := ((applyAccessPerm_eq_some_iff ..).mp targetStep).2.1
+  rw [init] at sourceInit
+  have aligned := sourceInit.trans targetInit.symm
+  cases hA : a'.init <;> cases hB : b'.init <;> simp_all
+
 private theorem restore_tree {s t : Sparse.State} {loc : Location} {tag : Sparse.NumericTag}
     {st tt sn tn : Sparse.Tree} {sw tw : Sparse.Item}
     (related : SparseTreeEqual s.calls .forwards st tt)
-    (guards : SelectedGuardsAgree t s loc.1) (interior : ForeignInteriorAgree t s loc tag)
-    (sourceBlock : s.blocks loc.1 = some st) (targetBlock : t.blocks loc.1 = some tt)
+    (guards : SelectedGuardsAgree t s loc.1)
+    (sourceBlock : s.blocks loc.1 = some st)
     (sourceFound : st.find? (fun item => item.info.tag == tag) = some sw)
     (targetFound : tt.find? (fun item => item.info.tag == tag) = some tw)
     (sourceRun : st.mapM (writeItem s.calls sw.info.path [loc.2]) = some sn)
     (targetRun : tt.mapM (writeItem t.calls tw.info.path [loc.2]) = some tn) :
     SparseTreeEqual s.calls .forwards sn tn := by
-  have via := writer_path (path_from_metadata (metadata related)) sourceFound targetFound
+  have aligned := metadata related
+  have via := writer_path (path_from_metadata aligned) sourceFound targetFound
+  have targetGuards : ∀ item ∈ tt, protectorActive t.calls item.info.protector =
+      protectorActive s.calls item.info.protector := by
+    intro item mem
+    have member := List.mem_map_of_mem (f := fun z : Sparse.Item => (z.info.path, z.info.protector)) mem
+    rw [← aligned] at member
+    obtain ⟨before, sourceMem, sameNode⟩ := List.mem_map.mp member
+    have sameProtector := (Prod.mk.inj sameNode).2
+    rw [← sameProtector]
+    exact guards sourceBlock sourceMem
   intro off
   by_cases selected : off = loc.2
   · subst off
@@ -169,18 +189,26 @@ private theorem restore_tree {s t : Sparse.State} {loc : Location} {tag : Sparse
       obtain ⟨bInfo, _, bResult⟩ := item_effect bStep
       have oldPath : ao.info.path = bo.info.path := by
         simpa only [Sparse.Item.project, aInfo, bInfo] using path
-      obtain ⟨prot, init⟩ := init_as_related related (off := loc.2) aoMem boMem oldPath
+      obtain ⟨prot, oldPerm⟩ := (related loc.2).permissions
+        (ao.project loc.2) (List.mem_map_of_mem aoMem) (bo.project loc.2) (List.mem_map_of_mem boMem) oldPath
+      have init := perm_init oldPerm
       have active := guards sourceBlock aoMem
       have effectA := aResult loc.2 (.head _)
       have effectB := bResult loc.2 (.head _)
       unfold writeAt at effectA effectB
+      change ao.info.protector = bo.info.protector at prot
       rw [← oldPath, ← via, ← prot, active] at effectB
-      have samePerm := written_permission init
-        (interior sourceBlock targetBlock sourceFound aoMem boMem oldPath) effectA effectB
       refine ⟨by simpa only [Sparse.Item.project, aInfo, bInfo] using prot, ?_⟩
-      change PermEqUpTo _ _ _ _ _ _ (an.effective loc.2) (bn.effective loc.2)
-      rw [samePerm]
-      exact .refl _
+      change PermEqUpTo _ _ _ an.info.path an.info.protector _ (an.effective loc.2) (bn.effective loc.2)
+      rw [← aInfo]
+      rcases interior_or_disabled oldPerm with equalClass | ⟨witness, leftOff, rightOff⟩
+      · have samePerm := written_permission init equalClass effectA effectB
+        rw [samePerm]
+        exact .refl _
+      · exact .disabledParent witness
+          (disabled_after_mapped_write (fun _ _ => rfl) sourceRun leftOff)
+          (disabled_after_mapped_write targetGuards targetRun rightOff)
+          (written_init init effectA effectB)
   · have outside : off ∉ [loc.2] := by simpa using selected
     have sourceSame := mapM_projection sourceRun (Sparse.Item.project off) (fun step => by
       obtain ⟨info, untouched, _⟩ := item_effect step
@@ -205,7 +233,7 @@ variable {loc : Location} {tag : Sparse.NumericTag} {targetValue sourceValue : I
 variable {targetTail sourceTail : Source.Expr} {targetOut sourceOut : Thread}
 
 theorem blocks_after_activation (related : BlocksEqual s.calls s.blocks t.blocks)
-    (guards : SelectedGuardsAgree t s loc.1) (interior : ForeignInteriorAgree t s loc tag)
+    (guards : SelectedGuardsAgree t s loc.1)
     (sourceStep : Activation.Step sourceProgram s
       (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer sourceValue])) sourceTail) sourceOut s')
     (targetStep : Activation.Step targetProgram t
@@ -219,13 +247,13 @@ theorem blocks_after_activation (related : BlocksEqual s.calls s.blocks t.blocks
   by_cases hit : block = loc.1
   · subst block
     simpa [overwrite, replaceBlock, BlockEqual] using
-      restore_tree (selected_relation related atSource atTarget) guards interior atSource atTarget
+      restore_tree (selected_relation related atSource atTarget) guards atSource
         sourceFound targetFound snRun tnRun
   · simpa [overwrite, replaceBlock, hit] using related block
 
 theorem match_activation {c : CallId} {sourceOld targetOld : Sparse.Scalar}
     (related : BlocksEqual s.calls s.blocks t.blocks)
-    (guards : SelectedGuardsAgree t s loc.1) (interior : ForeignInteriorAgree t s loc tag)
+    (guards : SelectedGuardsAgree t s loc.1)
     (targetProtected : ProtectedAt t c tag loc)
     (sourceControl : ReservedControl s loc tag sourceOld) (targetControl : ReservedControl t loc tag targetOld)
     (sourceStep : Activation.Step sourceProgram s
@@ -237,20 +265,20 @@ theorem match_activation {c : CallId} {sourceOld targetOld : Sparse.Scalar}
   have clear : ForeignClear t loc tag :=
     clear_directional related guards sourceControl targetControl (clear_of_step sourceStep)
   obtain ⟨next, step⟩ := reserved_step targetProtected targetControl clear
-  exact ⟨next, step, blocks_after_activation related guards interior sourceStep step⟩
+  exact ⟨next, step, blocks_after_activation related guards sourceStep step⟩
 
 theorem state_after_activation {scalar : Sparse.Scalar → Sparse.Scalar → Prop} {view : HeapletView} {owners : CallMap}
     {c : CallId} {payload : List (Tag × Location)}
     (related : StateRel scalar view owners t s)
     (entry : owners c = some payload) (owned : (s.blocks.layout.path loc.1 tag, loc) ∈ payload)
-    (interior : ForeignInteriorAgree t s loc tag)
+
     (sourceStep : Activation.Step sourceProgram s
       (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer sourceValue])) sourceTail) sourceOut s')
     (targetStep : Activation.Step targetProgram t
       (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer targetValue])) targetTail) targetOut t') :
     StateRel scalar (activatedView view (s.blocks.layout.path loc.1 tag) loc) owners t' s' := by
   have guards : SelectedGuardsAgree t s loc.1 := fun _ _ => by rw [related.calls]
-  have blocks := blocks_after_activation related.blocks guards interior sourceStep targetStep
+  have blocks := blocks_after_activation related.blocks guards sourceStep targetStep
   obtain ⟨_, _, _, _, _, _, rfl⟩ := Activation.literal_store_step_iff.mp sourceStep
   obtain ⟨_, _, _, _, _, _, rfl⟩ := Activation.literal_store_step_iff.mp targetStep
   refine ⟨?_, blocks, related.nextTag, related.nextCall, related.calls, ?_, related.live, related.uniqueOwner⟩

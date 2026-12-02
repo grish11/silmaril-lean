@@ -1207,31 +1207,56 @@ store using this fact and the target Reserved control.
 the reachable slot and uses that matcher under the full call
 fragment and mixed views.
 
-`blocks_after_activation` derives pointwise permission equality
-at the written byte. Both local effects become Active. A
-successful foreign write disables the old permission, except
-that an unguarded interior-mutable permission stays interior
-mutable. `ForeignInteriorAgree` requires the two unguarded
-foreign items to agree on this one classification beforehand.
-Offsets outside the write are unchanged even when their
-permissions differ. The shared allocation domain and ordered
-paths and protector metadata of `BlocksEqual` remain
-necessary in this proof. General restoration for a mismatch
-in the surviving interior-mutable class would need the
-disabled-ancestor and other borrow well-formedness arguments
-of the frozen law.
+`blocks_after_activation` restores `PermEqUpTo` at the written
+byte from the two actual effects. The relation's constructors
+agree on whether a permission is interior-mutable except
+for the shared disabled-ancestor constructor. For that case
+the frozen proof preserves the same ancestor tag in each
+post-tree and proves that the resulting initialization flags
+agree. Its general access theorem assumes well-formed trees,
+parents at least as active as their children, and the
+no-active-cousins condition on both sides. The narrower
+disabled-ancestor lemma assumes a present accessing tag and
+a successful access on a well-formed tree.
+
+`disabled_after_mapped_write` proves the corresponding
+irreversibility for a full one-byte sparse write. A literal
+Disabled ancestor rejects local writes. If the ancestor is
+lazy and pseudo-disabled, its witness is an initialized
+protected Active cousin. Both paths cannot be prefixes of
+the accessing path, so a local write to the ancestor would
+apply a foreign write to the cousin and be rejected. The
+successful write therefore acts on the ancestor as a foreign
+write. That effect turns non-interior-mutable permissions
+into Disabled, so the resulting ancestor is literally
+Disabled. The preserved paths, actual per-item effects, and
+protector-guard agreement discharge this branch without an
+additional `StateWF` premise. Offsets outside the write keep their effective
+permissions and witnesses. The shared allocation domain,
+ordered paths and exact protector metadata of `BlocksEqual`
+remain in force.
 
 `state_after_activation` also restores the existing Lean
 `StateRel` when starting from that interface. It uses its
-original equal-call-set clause to derive the guard agreement,
-and the existing projected call-payload membership to place
-the written byte in the Active private case. The weaker
-`BlocksEqual` Iris interface accepts unequal call sets. Its
-physical client starts with a lazy unguarded cousin represented
-as Frozen in the source and Active in the target, and an extra
-live call in the target. The source writes `19` and the derived
-target step writes `17`.
+frozen equal-call-set clause to derive guard agreement and the
+existing projected call-payload membership to make the
+written byte private. The Iris rule keeps the call fragment
+and the existing mixed-view separation conditions.
+The physical client has equal call sets and a descendant of a
+shared disabled ancestor. The source writes `19` and keeps the
+descendant's `ReservedIM` permission. The target writes `17`
+and keeps the descendant's `Disabled` permission. Its
+post-states satisfy `StateRel` with the new Active heaplet.
 [Checked directional client](../../Silmaril/Proofs/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/CallResource/Client.lean)
+
+The full frozen access law also treats reads and accesses
+that skip strict descendants. Full `state_interp` still
+requires combining both state well-formedness proofs, program
+resources, tainted tags and public call IDs with the
+authorities, the complete tag and call interpretations, and
+state relation. This store rule covers the existing strong
+ensuring-access activation slice. Guarded `ext_rel` resumption
+and its adequacy connection remain open.
 
 ## Frozen anchors
 
@@ -1317,3 +1342,9 @@ SHA-256 is
   `tree_borrows/trees_equal/trees_equal_preserved_by_access.v:729–750`
   and `tree_borrows/bor_semantics.v:387–404` fix the forward relation,
   the well-formedness premises of the two access laws, and the active guard.
+- `tree_borrows/defs.v:31–54,112–125`,
+  `tree_borrows/trees_equal/disabled_in_practice.v:18–49`,
+  `tree_borrows/trees_equal/trees_equal_preserved_by_access_base.v:87–200,296–310`
+  and `tree_borrows/trees_equal/trees_equal_preserved_by_access.v:169–192,420–429`
+  fix the disabled-ancestor and protected-cousin witnesses and the use of
+  the same ancestor and matching initialization after access.
