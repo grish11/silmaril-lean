@@ -80,10 +80,8 @@ retain effects reached before the short circuit or error.
 
 Unchanged `testassign2.py`, `testassign3.py` and `testassign4.py` now
 complete in ordinary execution and all three fixed seeded profiles.
-The first two lines of `testdicts1.py` complete using the indexed-read
-conjunction. Its first unsupported statement is direct dictionary
-equality on line 3. The later `dict(x)` conversion is a separate cutoff.
-Run the CPython 3.13.5 comparison and the ordinary/Finite controls with
+The first two lines of `testdicts1.py` exercise the indexed-read
+conjunction. Run the CPython 3.13.5 comparison and the ordinary/Finite controls with
 `python3.13 -I scripts/check-python-unpack-conjunction.py --upstream /path/to/pinned/rigorous`.
 
 The same integer-result assertion path accepts `ord` with one positional
@@ -286,6 +284,33 @@ tag and position. Every display, including an empty one, allocates a fresh
 handle. Aliasing copies the handle and rebinding preserves the old object
 for aliases. The shared heap validates each handle and supplies the live
 entries for lookup and truth.
+
+A message-free direct equality assertion at module entry compares two live
+exact dictionaries after evaluating both operands from left to right. A
+display, stock copy call, or tracked dictionary name identifies the
+comparison site. The native equality rule ignores insertion order and
+uses exact Python key and value equivalence, including Boolean and integer
+equivalence. Reached allocations and call effects survive a false
+comparison or a later operand failure.
+
+An explicitly supplied stock `dict` binding admits one positional live
+exact dictionary. Ordinary call preparation resolves the current
+callee, then its argument. The copy allocates a new address with the
+same ordered entries and key representatives. It preserves every
+earlier heap cell and the source aliases. Subsequent writes to either
+dictionary use its own address. The profile represents exact scalar
+and text entries. Iterable pairs, general mappings, custom equality,
+keyword arguments, and other constructor arities remain outside it.
+
+Subscription of a reached dictionary uses the stock item read, including
+a discarded read inside a protected suite and the checked indexed read
+of a direct `dict(x)` result. A failed key read retains any preceding
+copy allocation. The unchanged `testdicts1.py` completes with explicit
+stock `KeyError` and `dict` bindings in either placement. The fixed
+profiles stop at lookup of the missing `KeyError` on line 13. Supplying
+only that class reaches the missing `dict` on line 16.
+Run the CPython 3.13.5 differential with
+`python3.13 -I scripts/check-python-dictionary-equality-copy.py --upstream /path/to/pinned/rigorous`.
 
 A direct named `get` can assign its result or supply a positional argument.
 The runner resolves the current receiver before preparing the key and

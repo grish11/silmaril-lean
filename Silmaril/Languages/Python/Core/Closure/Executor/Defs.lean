@@ -67,6 +67,7 @@ inductive Operand (layout : Layout) where
   | floatMul (operands : Core.Binary64.FloatOperands)
   | eqInt (left : NameRead layout) (right : Int)
   | scalarEquality (left right : NameRead layout)
+  | dictionaryEquality (left right : NameRead layout)
   | binaryInt (op : IntegerOp) (left right : Operand layout)
   | tuple (items : List (TupleItem layout))
   | argumentTuple (items : List (TupleItem layout))
@@ -248,7 +249,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
   | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .tupleObject _
   | .tupleIterator _ | .tupleIteratorData _ => .error .nonFunction
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
-  | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
+  | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
 
 abbrev readFreevars := readMetadata .freevars
 abbrev readCellvars := readMetadata .cellvars
@@ -453,6 +454,20 @@ def prepareStockList {Input : Type} (project : Input → Option Value) (heap : H
 def invokeStockList {H Input : Type} (ops : Preparation H) (heap : H)
     (project : Input → Option Value) (arguments : List Input) : EStateM.Result Failure H Value :=
   applyFlatList ops heap (prepareStockList project (ops.project heap) arguments)
+
+/-- Copy one live exact dictionary into a fresh cell. The reached entries
+are already ordered and retain their original key representatives. -/
+def invokeStockDict {H Input : Type} (ops : Preparation H) (heap : H)
+    (project : Input → Option Value) (arguments : List Input) : EStateM.Result Failure H Value :=
+  match arguments with
+  | [input] =>
+    match project input with
+    | some (.dictionary object) =>
+      match (ops.project heap).dictionaryEntries? object with
+      | some entries => allocateReference ops heap (fun cell => .dictionary ⟨cell.address⟩) (.dictionaryData entries)
+      | none => .error .unsupportedDictionaryOperand heap
+    | _ => .error .unsupportedDictionaryOperand heap
+  | _ => .error .unsupportedPreparedCall heap
 
 def prepareStockSet {Input : Type} (project : Input → Option Value) (heap : Heap)
     (arguments : List Input) : Except Failure (List Core.Module.StockSet.Member) :=
@@ -717,6 +732,7 @@ def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : Lis
     | none => withHeap heap (invokeStockHasattr (ops.project heap) arguments)
   | .stockIsinstance => withHeap heap (Class.invokeStockIsinstance (ops.project heap) arguments)
   | .stockList => invokeStockList ops heap some arguments
+  | .stockDict => invokeStockDict ops heap some arguments
   | .stockSet => invokeStockSet ops heap some arguments
   | .stockIterator operation => applyIteratorAction ops heap (Iterator.prepare (ops.project heap) operation arguments)
   | .boundIteratorNext receiver =>
@@ -817,6 +833,13 @@ def readSequenceIndex (heap : Heap) (receiver index : Value) : Except Failure Va
     | throw (sequenceIndexError s!"{kind} index out of range")
   return value.value
 
+/-- Checked subscription uses the live exact dictionary payload, or the
+existing signed sequence index. Both operands have already been evaluated. -/
+def readItemIndex (heap : Heap) (receiver index : Value) : Except Failure Value :=
+  match receiver with
+  | .dictionary object => readBoundDictionary some heap object .getItem [index]
+  | _ => readSequenceIndex heap receiver index
+
 def prepareItemStore (heap : Heap) (receiver key source : Value) : Except Failure Class.HeapUpdate :=
   match receiver with
   | .flatList object => do
@@ -827,6 +850,18 @@ def prepareItemStore (heap : Heap) (receiver key source : Value) : Except Failur
     let some item := source.tupleElement? | throw .unsupportedPreparedCall
     return ⟨⟨object.address⟩, listData object (contents.set offset (.atom item)), none⟩
   | _ => (Class.storeItem heap receiver key source).map Class.DictionaryUpdate.heapUpdate
+
+/-- A failed comparison of two exact dictionary contents is a Boolean.
+A stale handle remains a profile fault. Scalar values can still use the
+checked scalar equality when a syntactic dictionary candidate was rebound. -/
+def compareDictionaryValues (heap : Heap) (left right : Value) : Except Failure Value :=
+  match left, right with
+  | .dictionary first, .dictionary second =>
+    match heap.compareDictionaries first second with
+    | .ok () => .ok (.bool true)
+    | .error (.defined (.unequalDictionaries ..)) => .ok (.bool false)
+    | .error failure => .error failure
+  | _, _ => left.compareScalar right
 
 def compareListValues (heap : Heap) (left right : Value) : Except Failure Value :=
   match left, right with
@@ -909,7 +944,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .sequenceIndex receiver index => do
     let target ← receiver.evalWith ops globals frame
     let key ← index.evalWith ops globals frame
-    readHeap ops (fun heap => readSequenceIndex heap target key)
+    readHeap ops (fun heap => readItemIndex heap target key)
   | .dictionaryMembership negated key receiver => do
     let needle ← key.evalWith ops globals frame
     let object ← receiver.evalWith ops globals frame
@@ -951,6 +986,10 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     let first ← left.evalIn globals heap frame
     let second ← right.evalIn globals heap frame
     first.compareScalar second
+  | .dictionaryEquality left right => readHeap ops fun heap => do
+    let first ← left.evalIn globals heap frame
+    let second ← right.evalIn globals heap frame
+    compareDictionaryValues heap first second
   | .tuple items => readHeap ops (evalTupleIn globals · frame items)
   | .argumentTuple items => readHeap ops (evalArgumentTupleIn globals · frame items)
   | .nestedListDisplay items => evalNestedListDisplayWith ops globals frame items
@@ -1335,6 +1374,12 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
           let first ← left.evalIn globals heap frame
           let second ← right.evalIn globals heap frame
           first.compareScalar second))
+  | dictionaryEquality (heap : Heap) (left right : NameRead layout) :
+      EvaluatesIn globals frame heap (.dictionaryEquality left right)
+        (withHeap heap (do
+          let first ← left.evalIn globals heap frame
+          let second ← right.evalIn globals heap frame
+          compareDictionaryValues heap first second))
   | binaryLeftError {heap reached op left right error} :
       EvaluatesIn globals frame heap left (.error error reached) →
       EvaluatesIn globals frame heap (.binaryInt op left right) (.error error reached)
@@ -1354,7 +1399,7 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
         ((do
           let target ← receiver.evalWith Preparation.ordinary globals frame
           let key ← index.evalWith Preparation.ordinary globals frame
-          readHeap Preparation.ordinary (fun reached => readSequenceIndex reached target key) :
+          readHeap Preparation.ordinary (fun reached => readItemIndex reached target key) :
             EStateM Failure Heap Value) heap)
   | setAlgebra (heap : Heap) (op : Core.Module.StockSet.Algebra) (left right : NameRead layout) :
       EvaluatesIn globals frame heap (.setAlgebra op left right)

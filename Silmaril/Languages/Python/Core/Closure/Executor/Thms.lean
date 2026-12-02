@@ -38,6 +38,23 @@ theorem clearBoundDictionary_wrongArity {H : Type} (ops : Preparation H) (heap :
       .error (.defined (Class.typeError s!"dict.clear() takes no arguments ({arity} given)")) heap := by
   simp [clearBoundDictionary, prepareBoundDictionaryClear, live, wrong]
 
+theorem invokeStockDict_live (heap : Heap) (object : Core.Module.Dictionary.Object)
+    (entries : List Core.Module.Dictionary.Entry) (live : heap.dictionaryEntries? object = some entries) :
+    let copy : Core.Module.Dictionary.Object := ⟨heap.next⟩
+    let reached := (heap.allocate (.dictionaryData entries)).2
+    invokeStockDict Preparation.ordinary heap some [.dictionary object] = .ok (.dictionary copy) reached ∧
+      copy ≠ object ∧ reached.dictionaryEntries? copy = some entries ∧
+      ∀ cell : CellId, cell.address < heap.next → reached.lookup cell = heap.lookup cell :=
+  Proofs.Languages.Python.Core.Closure.Executor.invokeStockDict_live heap object entries live
+
+theorem compareDictionaryValues_live {heap : Heap} {left right : Core.Module.Dictionary.Object}
+    {lhs rhs : List Core.Module.Dictionary.Entry}
+    (first : heap.dictionaryEntries? left = some lhs) (second : heap.dictionaryEntries? right = some rhs) :
+    compareDictionaryValues heap (.dictionary left) (.dictionary right) =
+      .ok (.bool (Core.Module.Dictionary.equalContents lhs rhs)) := by
+  cases equal : Core.Module.Dictionary.equalContents lhs rhs <;>
+    simp [compareDictionaryValues, Heap.compareDictionaries, first, second, equal]
+
 theorem stepWith_iff {table : CodeTable} {globals : GlobalLookup} {builder : Class.Builder}
     {source target : State} {label : Option Event} :
     StepWith table globals builder source label target ↔ advanceWith table globals builder source = some (label, target) :=

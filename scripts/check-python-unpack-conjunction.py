@@ -55,13 +55,6 @@ private def contents : List Core.Module.Dictionary.Entry :=
 #guard verifyIndex pythonSource none 2 [.dictionaryData contents] [("x", .dictionary ⟨0⟩)]
   [] true emptySpace 2
 """, {"x": {"5": "6", "6": "7"}})
-    yield Case("testdicts1.py through line 3", "".join(dictionary_lines[:3]), """
-#guard notAdmitted pythonSource
-""", {"x": {"5": "6", "6": "7"}})
-    yield Case("testdicts1.py full reference", pins["testdicts1.py"], """
-#guard notAdmitted pythonSource
-""", {"x": {"6": "7", "7": "8"}})
-
     yield Case("unpack follows target order and preserves scalar tags", """\
 x, [x, flag, absent], y = [1, (2, True, None), -3]
 assert x == 2 and flag == True and absent == None and y != 0
@@ -116,9 +109,7 @@ x, y = (d.clear(), 1)
 
 
 def audit(case):
-    if case.label == "testdicts1.py full reference":
-        supplements = {"KeyError": KeyError, "dict": dict}
-    elif case.label == "protected conjunction uses stock handler selection":
+    if case.label == "protected conjunction uses stock handler selection":
         supplements = {"KeyError": KeyError}
     else:
         supplements = {}

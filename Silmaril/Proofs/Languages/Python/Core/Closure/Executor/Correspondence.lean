@@ -3,15 +3,37 @@ module
 public import Silmaril.Languages.Python.Core.Closure.Executor.Defs
 public import Silmaril.Languages.Python.Core.Closure.Dispatch.Thms
 public import Silmaril.Languages.Python.Core.Closure.Call.Thms
+import Silmaril.Languages.Python.Core.Closure.Thms
 
 public section
 
 namespace Silmaril.Proofs.Languages.Python.Core.Closure.Executor
 
+open Silmaril.Languages.Python
 open Silmaril.Languages.Python.Core.Closure
 open Silmaril.Languages.Python.Core.Closure.Executor
 
 variable {globals : GlobalLookup} {layout : Layout} {heap : Heap} {frame : Frame layout}
+
+theorem invokeStockDict_live (heap : Heap) (object : Core.Module.Dictionary.Object)
+    (entries : List Core.Module.Dictionary.Entry) (live : heap.dictionaryEntries? object = some entries) :
+    let copy : Core.Module.Dictionary.Object := ⟨heap.next⟩
+    let reached := (heap.allocate (.dictionaryData entries)).2
+    invokeStockDict Preparation.ordinary heap some [.dictionary object] = .ok (.dictionary copy) reached ∧
+      copy ≠ object ∧ reached.dictionaryEntries? copy = some entries ∧
+      ∀ cell : CellId, cell.address < heap.next → reached.lookup cell = heap.lookup cell := by
+  have below : object.address < heap.next := by
+    by_contra! notLive
+    simp [Heap.dictionaryEntries?, Heap.lookup, Nat.not_lt.mpr notLive] at live
+  have fresh : (⟨heap.next⟩ : Core.Module.Dictionary.Object) ≠ object := by
+    intro equal
+    have address : heap.next = object.address := congrArg Core.Module.Dictionary.Object.address equal
+    exact (Nat.ne_of_lt below) address.symm
+  refine ⟨?_, fresh, ?_, fun cell liveCell => Heap.lookup_allocate_old heap _ cell liveCell⟩
+  · simp [invokeStockDict, Preparation.ordinary, allocateReference, live]
+  · have found : (heap.allocate (.dictionaryData entries)).2.lookup ⟨heap.next⟩ =
+        some (some (.dictionaryData entries)) := Heap.lookup_allocate_new heap _
+    simp [Heap.dictionaryEntries?, found]
 
 private theorem readMetadata_iff {field : MetadataField} {table : CodeTable} {fn : Function}
     {names : List String} : readMetadata field table (.function fn) = .ok names ↔
@@ -341,7 +363,7 @@ private theorem rejected_rule (native : callee.nativeCallable? = none)
     simp [Dispatch.dispatch] at rejected
     subst failure
     exact .linkedInstanceData instanceValue dictionary
-  | linkedClass _ | stockObjectClass | stockTypeClass | assertEqualHelper | assertIsHelper | assertTrueHelper | assertFalseHelper | assertFailHelper | stockHasattr | stockIsinstance | stockStrClass | stockBoolClass | stockListClass | stockSetClass | assertInHelper | assertNotInHelper | stockIterator _ | boundIteratorNext _ | boundDictionary _ _ | assertRaisesHelper _ => simp [Value.nativeCallable?] at native
+  | linkedClass _ | stockObjectClass | stockTypeClass | assertEqualHelper | assertIsHelper | assertTrueHelper | assertFalseHelper | assertFailHelper | stockHasattr | stockIsinstance | stockStrClass | stockBoolClass | stockListClass | stockDictClass | stockSetClass | assertInHelper | assertNotInHelper | stockIterator _ | boundIteratorNext _ | boundDictionary _ _ | assertRaisesHelper _ => simp [Value.nativeCallable?] at native
   | linkedInstance _ | boundMethod _ => simp [Value.nativeCallable?] at native
   | stockObject identity =>
     simp [Dispatch.dispatch] at rejected
