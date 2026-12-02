@@ -30,17 +30,17 @@ theorem installed_closed {value : Int} {name : String} {body : OpenCall.Function
       simp [callee, storeThenReturn, OpenCall.seq, OpenCall.Context.freeNames]
     · simp [program, atMain, atCallee] at found
 
-private theorem pure {n : Int} {s : Sparse.State} {e e' : Source.Expr}
-    (red : OpenCall.PureHead (program n) e e') : Head (program n) e s e' s [] :=
+private theorem pure {table : OpenCall.Program} {s : Sparse.State} {e e' : Source.Expr}
+    (red : OpenCall.PureHead table e e') : Head table e s e' s [] :=
   .entry (.openCall (.pure red))
 
-private theorem prim {n : Int} {s s' : Sparse.State} {e e' : Source.Expr}
-    (red : Head (program n) e s e' s' []) : PrimStep (Head (program n)) e s e' s' [] :=
+private theorem prim {table : OpenCall.Program} {s s' : Sparse.State} {e e' : Source.Expr}
+    (red : Head table e s e' s' []) : PrimStep (Head table) e s e' s' [] :=
   ⟨[], _, _, rfl, rfl, red⟩
 
-private theorem under_let {n : Int} {s s' : Sparse.State} {e e' : Source.Expr}
-    (binder : Option String) (tail : Source.Expr) (red : Head (program n) e s e' s' []) :
-    PrimStep (Head (program n)) (.letE binder e tail) s (.letE binder e' tail) s' [] :=
+private theorem under_let {table : OpenCall.Program} {s s' : Sparse.State} {e e' : Source.Expr}
+    (binder : Option String) (tail : Source.Expr) (red : Head table e s e' s' []) :
+    PrimStep (Head table) (.letE binder e tail) s (.letE binder e' tail) s' [] :=
   ⟨[.letRhs binder tail], _, _, rfl, rfl, red⟩
 
 /-- The implicit read physically initializes the protected child of the fresh root. -/
@@ -98,9 +98,8 @@ private def refTail : Source.Expr :=
 private def callTail : Source.Expr :=
   .letE none (.retag publicArg.toExpr (.var "call") .mutable false 1 .fnEntry) (atF publicArg.toExpr)
 
-private theorem prologue (value : Int) :
-    Steps (Head (program value)) 9 (callExpr "main" (.val [.poison])) Sparse.empty
-      (atF publicArg.toExpr) protectedState := by
+theorem body_trace (table : OpenCall.Program) :
+    Steps (Head table) 8 mainBody Sparse.empty (atF publicArg.toExpr) protectedState := by
   let p := cell Sparse.empty 1
   let allocTail : Source.Expr := .letE (some "ptr") (.ref (.var "cell")) refTail
   let atAlloc : Source.Expr := .letE (some "cell") (.place p) allocTail
@@ -112,45 +111,50 @@ private theorem prologue (value : Int) :
   let retag : Source.Expr := .retag publicArg.toExpr callValue .mutable false 1 .fnEntry
   let atRetag := seq retag (atF publicArg.toExpr)
   let atDiscard := seq (.val [.pointer address writerTag]) (atF publicArg.toExpr)
+  have alloc : PrimStep (Head table) mainBody Sparse.empty atAlloc allocated [] :=
+    under_let _ _ (.alloc ⟨by simp [Sparse.empty], .inl rfl⟩ rfl)
+  have bindPlace : PrimStep (Head table) atAlloc allocated atRef allocated [] := by
+    have red : OpenCall.PureHead table atAlloc (allocTail.bindResult (some "cell") (.place p)) :=
+      .letPS rfl
+    have bound : allocTail.bindResult (some "cell") (.place p) = atRef := by
+      simp [allocTail, atRef, refTail, atF, Expr.bindResult, Expr.subst, Result.toExpr]
+    rw [bound] at red
+    exact prim (pure red)
+  have reference : PrimStep (Head table) atRef allocated atPtr allocated [] :=
+    under_let _ _ (pure (.refPS p))
+  have bindPointer : PrimStep (Head table) atPtr allocated atInit allocated [] := by
+    have red : OpenCall.PureHead table atPtr (refTail.bindResult (some "ptr") publicArg) :=
+      .letPS rfl
+    have bound : refTail.bindResult (some "ptr") publicArg = atInit := by
+      simp [refTail, callTail, atInit, atF, Expr.bindResult, Expr.subst, publicArg, Result.toExpr]
+    rw [bound] at red
+    exact prim (pure red)
+  have openCall : PrimStep (Head table) atInit allocated atCall opened [] :=
+    under_let _ _ (.entry (.initCallIS allocated))
+  have bindCall : PrimStep (Head table) atCall opened atRetag opened [] := by
+    have red : OpenCall.PureHead table atCall
+        (callTail.bindResult (some "call") (.val [.callId protector])) := .letPS rfl
+    have bound : callTail.bindResult (some "call") (.val [.callId protector]) = atRetag := by
+      simp [callTail, atRetag, retag, callValue, atF, seq, Expr.bindResult, Expr.subst, publicArg, Result.toExpr]
+    rw [bound] at red
+    exact prim (pure red)
+  have protect : PrimStep (Head table) atRetag opened atDiscard protectedState [] :=
+    under_let _ _ (.entry (.retagIS retag_run))
+  have discard : PrimStep (Head table) atDiscard protectedState (atF publicArg.toExpr)
+      protectedState [] := prim (pure (.letPS (r := .val [.pointer address writerTag]) rfl))
+  exact ⟨_, _, alloc, _, _, bindPlace, _, _, reference, _, _, bindPointer,
+    _, _, openCall, _, _, bindCall, _, _, protect, _, _, discard, rfl, rfl⟩
+
+private theorem prologue (value : Int) :
+    Steps (Head (program value)) 9 (callExpr "main" (.val [.poison])) Sparse.empty
+      (atF publicArg.toExpr) protectedState := by
   have dispatch : PrimStep (Head (program value)) (callExpr "main" (.val [.poison]))
       Sparse.empty mainBody Sparse.empty [] := by
     have applied : main.apply (.val [.poison]) = mainBody := by
       simp [OpenCall.Function.apply, main, mainBody, atF, Expr.subst]
     rw [← applied]
     exact prim (pure (.callPS (fn := main) rfl))
-  have alloc : PrimStep (Head (program value)) mainBody Sparse.empty atAlloc allocated [] :=
-    under_let _ _ (.alloc ⟨by simp [Sparse.empty], .inl rfl⟩ rfl)
-  have bindPlace : PrimStep (Head (program value)) atAlloc allocated atRef allocated [] := by
-    have red : OpenCall.PureHead (program value) atAlloc (allocTail.bindResult (some "cell") (.place p)) :=
-      .letPS rfl
-    have bound : allocTail.bindResult (some "cell") (.place p) = atRef := by
-      simp [allocTail, atRef, refTail, atF, Expr.bindResult, Expr.subst, Result.toExpr]
-    rw [bound] at red
-    exact prim (pure red)
-  have reference : PrimStep (Head (program value)) atRef allocated atPtr allocated [] :=
-    under_let _ _ (pure (.refPS p))
-  have bindPointer : PrimStep (Head (program value)) atPtr allocated atInit allocated [] := by
-    have red : OpenCall.PureHead (program value) atPtr (refTail.bindResult (some "ptr") publicArg) :=
-      .letPS rfl
-    have bound : refTail.bindResult (some "ptr") publicArg = atInit := by
-      simp [refTail, callTail, atInit, atF, Expr.bindResult, Expr.subst, publicArg, Result.toExpr]
-    rw [bound] at red
-    exact prim (pure red)
-  have openCall : PrimStep (Head (program value)) atInit allocated atCall opened [] :=
-    under_let _ _ (.entry (.initCallIS allocated))
-  have bindCall : PrimStep (Head (program value)) atCall opened atRetag opened [] := by
-    have red : OpenCall.PureHead (program value) atCall
-        (callTail.bindResult (some "call") (.val [.callId protector])) := .letPS rfl
-    have bound : callTail.bindResult (some "call") (.val [.callId protector]) = atRetag := by
-      simp [callTail, atRetag, retag, callValue, atF, seq, Expr.bindResult, Expr.subst, publicArg, Result.toExpr]
-    rw [bound] at red
-    exact prim (pure red)
-  have protect : PrimStep (Head (program value)) atRetag opened atDiscard protectedState [] :=
-    under_let _ _ (.entry (.retagIS retag_run))
-  have discard : PrimStep (Head (program value)) atDiscard protectedState (atF publicArg.toExpr)
-      protectedState [] := prim (pure (.letPS (r := .val [.pointer address writerTag]) rfl))
-  exact ⟨_, _, dispatch, _, _, alloc, _, _, bindPlace, _, _, reference, _, _, bindPointer,
-    _, _, openCall, _, _, bindCall, _, _, protect, _, _, discard, rfl, rfl⟩
+  exact ⟨_, _, dispatch, body_trace (program value)⟩
 
 theorem entry_prefix (value : Int) :
     Prefix (program value) 9 (.inl (callExpr "main" (.val [.poison])), Sparse.empty)
@@ -246,7 +250,7 @@ private theorem tail_from_trace {program : OpenCall.Program} {e : Source.Expr}
         obtain ⟨_, rfl⟩ := invert first
         exact terminal rest returned
 
-private theorem write_run :
+theorem write_run :
     ProtectedWrite.write oldTree protectedState.calls ⟨address, writerTag, 1⟩ = some writtenTree := by
   have present : (ProtectedWrite.write oldTree protectedState.calls ⟨address, writerTag, 1⟩).isSome = true := by
     simp [ProtectedWrite.write, ProtectedWrite.writeItem, ProtectedWrite.writeAt, oldTree,
@@ -256,31 +260,32 @@ private theorem write_run :
   obtain ⟨next, found⟩ := Option.isSome_iff_exists.mp present
   simp [writtenTree, found]
 
-private theorem effect_trace (value : Int) :
-    Source.Steps (OpenCall.Head (program value)) 4 (atF publicArg.toExpr) protectedState
+theorem effect_trace {table : OpenCall.Program} (value : Int)
+    (found : table "f" = some (callee value)) :
+    Source.Steps (OpenCall.Head table) 4 (atF publicArg.toExpr) protectedState
       publicArg.toExpr (written value) := by
   let site := fun rhs => (show Source.Expr from .letE (some "returned") rhs (.var "returned"))
   let store : Source.Expr := .write (.place ⟨address, writerTag, 1⟩) (.val [.integer value])
   let out := publicArg.toExpr
   let body := seq store out
   let rest := seq (.val [.poison]) out
-  have dispatch : Source.PrimStep (OpenCall.Head (program value)) (atF out) protectedState
+  have dispatch : Source.PrimStep (OpenCall.Head table) (atF out) protectedState
       (site body) protectedState [] := by
-    have red : OpenCall.PureHead (program value) (callExpr "f" publicArg) ((callee value).apply publicArg) :=
-      .callPS rfl
+    have red : OpenCall.PureHead table (callExpr "f" publicArg) ((callee value).apply publicArg) :=
+      .callPS found
     have applied : (callee value).apply publicArg = body := by
       simp [callee, storeThenReturn, OpenCall.Function.apply, Expr.subst, OpenCall.seq, body, store, out]
     exact ⟨[.letRhs (some "returned") (.var "returned")], _, _, rfl, rfl, .pure (applied ▸ red)⟩
-  have write : Source.PrimStep (OpenCall.Head (program value)) (site body) protectedState
+  have write : Source.PrimStep (OpenCall.Head table) (site body) protectedState
       (site rest) (written value) [] :=
     ⟨[.letRhs none out, .letRhs (some "returned") (.var "returned")], _, _, rfl, rfl,
       .write rfl (old := .poison) rfl (tree := oldTree) rfl write_run⟩
-  have discard : Source.PrimStep (OpenCall.Head (program value)) (site rest) (written value)
+  have discard : Source.PrimStep (OpenCall.Head table) (site rest) (written value)
       (site out) (written value) [] :=
     ⟨[.letRhs (some "returned") (.var "returned")], _, _, rfl, rfl, .pure (.letPS (r := .val [.poison]) rfl)⟩
-  have finish : Source.PrimStep (OpenCall.Head (program value)) (site out) (written value)
+  have finish : Source.PrimStep (OpenCall.Head table) (site out) (written value)
       out (written value) [] := by
-    have red : OpenCall.PureHead (program value) (site out)
+    have red : OpenCall.PureHead table (site out)
         ((.var "returned" : Source.Expr).bindResult (some "returned") publicArg) := .letPS rfl
     have bound : (.var "returned" : Source.Expr).bindResult (some "returned") publicArg = out := by
       simp [Expr.bindResult, Expr.subst, out]
@@ -290,15 +295,15 @@ private theorem effect_trace (value : Int) :
 
 theorem suffix_run (value : Int) :
     Concurrent.PoolSteps (Activation.Step (program value)) ready (List.replicate 4 0) (stop value) :=
-  (tail_from_trace (effect_trace value)).1
+  (tail_from_trace (effect_trace (table := program value) value rfl)).1
 
 theorem suffix_safe (value : Int) : Concurrent.PoolSafe (Activation.Step (program value)) ready :=
-  (tail_from_trace (effect_trace value)).2.1
+  (tail_from_trace (effect_trace (table := program value) value rfl)).2.1
 
 theorem suffix_return (value : Int) {schedule : List Nat} {last : Example18.Pool} {result : Source.Result}
     (run : Concurrent.PoolSteps (Activation.Step (program value)) ready schedule last)
     (returned : last.threads[0]? = some (.inr result)) : last = stop value :=
-  (tail_from_trace (effect_trace value)).2.2 run returned
+  (tail_from_trace (effect_trace (table := program value) value rfl)).2.2 run returned
 
 theorem stored_value (value : Int) : (stop value).state.heap address = some (.integer value) := by
   simp [stop, written, OpenCall.overwrite]

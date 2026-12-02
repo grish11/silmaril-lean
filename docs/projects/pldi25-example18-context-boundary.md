@@ -1703,6 +1703,54 @@ concurrent scheduling remain outside this Iris client.
 
 [Lean empty-main interface](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/CallResource/Simulation/Guarded/EmptyMain/Thms.lean)
 
+### Closing and freeing the installed protected writer
+
+The cleanup variant uses the same allocation, retag, and installed
+writer under an anonymous outer let. After the call returns, the
+target byte is 0 and the source byte is 10. The protector is still
+live at that checkpoint. The source then physically rewrites its
+byte to 0 using the full Active view. This is where the scalar
+relation needed by frozen `sim_make_unique_public` is established.
+
+`Cleanup.publish` changes the writer tag to public on the original
+authority, consumes both full view fragments, and deletes their
+entries. It empties the full call payload by relinquishing its one
+tag's ensuring-access entries, as in
+`sim_protected_unprotect_public`. The physical call and permissions
+remain live at this ghost update. The rule derives public byte
+agreement from the held views and does not equate the earlier writes.
+
+`Cleanup.close` uses the actual activated snapshot and its covering
+plan to match every target `EndCall` successor. The permission fold
+runs under the old call set. The rule consumes the empty full
+`c @@ ∅` fragment and deletes the corresponding authoritative entry,
+then restores the interpretation and `StateRel` at the physical
+endpoints. The reusable slice allows a frame compatible with this
+update. Its public world has no represented heaplets and its call
+authority has one owned payload. The frozen rule also restores
+other represented heaplets and unrelated call entries.
+
+The two physical frees use the now-public writer tag. The actual
+deallocation checks the whole one-byte allocation and excludes
+live strong protectors. `Cleanup.free_public` restores the public
+world after the heap and tree are removed. Persistent tag ownership
+can survive deallocation in the frozen public-free rule. The
+program returns the integer 17 and never returns a pointer into
+the deleted block.
+
+For the fixed installed tables, the existing forced-prefix
+scheduler proves reachable safety and decomposes every returning
+target schedule at the still-protected write checkpoint. The
+matched source run uses the close and free effects extracted from
+the Iris update. Both final heaps and trees are empty, and the
+opened call is absent. The observed 0 and 10 are at the intermediate
+heaps. This covers finite singleton, no-fork schedules. Arbitrary
+contexts, divergence, concurrency, program ghost ownership, and
+the full frozen `state_interp` remain open here.
+
+[Lean cleanup rules](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/CallResource/Simulation/Cleanup/Thms.lean)
+[Lean empty-main cleanup](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/CallResource/Simulation/Cleanup/EmptyMain/Thms.lean)
+
 ## Frozen anchors
 
 Paths are relative to `coq_artifact/simuliris/theories/`. The archive
@@ -1710,6 +1758,14 @@ SHA-256 is
 `13f8d9320f228e29eb41cfb72166bf5a8ba542f2b92da330d76d324e794a7b9b`.
 [PLDI 2025 artifact](https://zenodo.org/records/15002703/files/coq_artifact.zip)
 
+- `tree_borrows/step_laws/steps_opt.v:33–76,311–344,422–433` gives
+  Active publication, view deletion and logical unprotecting.
+  `steps_refl_endcall.v:25–95` and
+  `steps_refl_delete.v:23–89` in the same directory give owned
+  call-close and public free.
+  `tree_borrows/expr_semantics.v:486–490,521–528` and
+  `tree_borrows/bor_semantics.v:918–926,965–978` give their
+  physical event rules.
 - `tree_borrows/behavior.v:9–34`, `simulation/behavior.v:16–25`,
   `tree_borrows/logical_state.v:1507–1546`, and
   `tree_borrows/adequacy.v:30–48` fix empty program entry, observation,

@@ -1,0 +1,65 @@
+module
+
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.Defs
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.Ownership
+
+public section
+namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup
+
+open Example18
+open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership
+open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource
+open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation
+open Iris Iris.Algebra Iris.BI
+open ProtectorEnd (EndPlan ActivatedExit)
+
+attribute [local instance] lexOrd
+
+/-- The physical free deletes exactly the selected allocation. -/
+theorem free_effect {s next : Sparse.State} {loc : Location} {tag : Sparse.NumericTag}
+    (actual : PrefixHead (.free (.place ⟨loc, tag, 1⟩)) s (.val [.poison]) next []) :
+    next = freeCell s loc :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.free_effect actual
+
+variable {GF : BundledGFunctors} [CallResource.Resource GF] [TagView.Resource GF] [HeapView.Resource GF]
+local bi (IProp GF)
+
+/-- Publish equal or related bytes, consuming both full writer views and emptying the call payload. -/
+theorem publish (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Table}
+    {loc : Location} {tag : Sparse.NumericTag} {c : CallId} {entries : ProtectionMap}
+    {t s : Sparse.State} {vt vs : Sparse.Scalar}
+    (agree : scalar vt vs) (frame : IProp GF) :
+    ⊢ Simulation.World names scalar (callEntry c (writerPayload tag entries)) kinds
+          (writerView tag loc vt) (writerView tag loc vs) t s ∗
+        Fragment names.calls c (writerPayload tag entries) ∗ Writer names .active loc tag vt vs ∗ frame ==∗
+      PublicWorld names scalar (callEntry c ∅) (Iris.Std.insert kinds tag .publicTag) t s ∗
+        Fragment names.calls c ∅ ∗ TagView.Fragment names.tags tag .publicTag ∗ frame :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.publish names agree frame
+
+/-- Match every actual target close and delete the full empty call fragment with its authority entry. -/
+theorem close (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Table}
+    {c : CallId} {t s : Sparse.State} {plan : EndPlan} {writer : Block → Int → Option Tag}
+    (cover : plan.Covers s.blocks c)
+    (shape : ∀ b tree, s.blocks b = some tree → ∀ off,
+      ActivatedExit (tree.map (Sparse.Item.project off)) s.calls c (writer b off))
+    (frame : IProp GF) :
+    ⊢ PublicWorld names scalar (callEntry c ∅) kinds t s ∗ Fragment names.calls c ∅ ∗ frame ==∗
+      ⌜∃ next, SuffixStep t (exit c) (.inl afterExit) next⌝ ∗
+      (∀ next : Sparse.State, ∀ out : Thread, ⌜SuffixStep t (exit c) out next⌝ -∗ |==>
+        ∃ back : Sparse.State,
+          ⌜out = .inl afterExit ∧ SuffixStep s (exit c) (.inl afterExit) back ∧
+            c ∉ next.calls ∧ c ∉ back.calls ∧ next.heap = t.heap ∧ back.heap = s.heap⌝ ∗
+          PublicWorld names scalar ∅ kinds next back ∗ frame) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.close names cover shape frame
+
+/-- Restore the public world after the physical frees with no private heaplets left. -/
+theorem free_public (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Table}
+    {t s next back : Sparse.State} {loc : Location} {tag : Sparse.NumericTag}
+    (target : PrefixHead (.free (.place ⟨loc, tag, 1⟩)) t (.val [.poison]) next [])
+    (source : PrefixHead (.free (.place ⟨loc, tag, 1⟩)) s (.val [.poison]) back [])
+    (frame : IProp GF) :
+    ⊢ PublicWorld names scalar ∅ kinds t s ∗ TagView.Fragment names.tags tag .publicTag ∗ frame -∗
+      PublicWorld names scalar ∅ kinds next back ∗ TagView.Fragment names.tags tag .publicTag ∗ frame :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.free_public names target source frame
+
+end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup

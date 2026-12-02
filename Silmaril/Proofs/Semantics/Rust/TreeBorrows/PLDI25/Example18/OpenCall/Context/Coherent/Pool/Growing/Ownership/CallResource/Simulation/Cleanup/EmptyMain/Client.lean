@@ -1,0 +1,263 @@
+module
+
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.Defs
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.Thms
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.Physical
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView.Mixed.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Aliases.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Thms
+
+public section
+namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain
+
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25
+open Example18
+open Example18.OpenCall (seq callExpr)
+open Example18.PhaseScheduler (runtimePool)
+open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership
+open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation
+open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup (PublicWorld writerPayload writerView callEntry publish close free_public)
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain
+  (address rootTag writerTag protector protectedState written oldTree writtenTree write_run
+    calls openCalls payload protectedTags views position ready start entry_initializes publicArg)
+open Iris Iris.Algebra Iris.BI Iris.Std.PartialMap
+open TagView.Mixed (byteAt writeByte activateKind PrivateSeparated)
+
+attribute [local instance] lexOrd
+
+private theorem only_writer (kinds : TagView.Table) (v : Sparse.Scalar) :
+    PrivateSeparated kinds (writerView writerTag address v) writerTag address.1 := by
+  intro other bytes apart found
+  simp [writerView, writeByte, Iris.Std.LawfulPartialMap.get?_insert, Ne.symm apart, Iris.Std.get?_empty] at found
+
+private theorem rewrite_view (v : Sparse.Scalar) :
+    writeByte (writerView writerTag address v) writerTag address (.integer 0) =
+      writerView writerTag address (.integer 0) := by
+  apply Std.ExtTreeMap.ext_getElem?
+  intro key
+  change get? (writeByte (writerView writerTag address v) writerTag address (.integer 0)) key =
+    get? (writerView writerTag address (.integer 0)) key
+  by_cases atWriter : (writerTag, address.1) = key <;> simp [writeByte, writerView, Iris.Std.LawfulPartialMap.get?_insert, atWriter]
+
+private theorem initial_view (v : Sparse.Scalar) :
+    writeByte views writerTag address v = writerView writerTag address v := by
+  apply Std.ExtTreeMap.ext_getElem?
+  intro key
+  change get? (writeByte views writerTag address v) key = get? (writerView writerTag address v) key
+  by_cases atWriter : (writerTag, address.1) = key <;> simp [writeByte, writerView, views, Iris.Std.LawfulPartialMap.get?_insert, atWriter]
+
+private theorem has_payload : CallResource.Ensures payload writerTag address := ⟨_, rfl, rfl⟩
+
+private theorem original_write (v : Int) :
+    Activation.Step (program v) protectedState
+      (seq (.write (.place ⟨address, writerTag, 1⟩) (.val [.integer v])) publicArg.toExpr)
+      (.inl (seq (.val [.poison]) publicArg.toExpr)) (written v) :=
+  Activation.literal_store_step_iff.mpr ⟨rfl, rfl, oldTree, writtenTree, rfl, write_run, rfl⟩
+
+private theorem actual_selected {v : Int} {next : Sparse.State}
+    (edge : Activation.Step (program v) protectedState
+      (seq (.write (.place ⟨address, writerTag, 1⟩) (.val [.integer v])) publicArg.toExpr)
+      (.inl (seq (.val [.poison]) publicArg.toExpr)) next) : next = written v :=
+  (Activation.literal_store_deterministic edge (original_write v)).2
+
+section Iris
+
+variable {GF : BundledGFunctors.{0, 0, 0}} [CallResource.Resource GF]
+  [TagView.Resource GF] [HeapView.Resource GF]
+
+local bi (IProp GF)
+
+private theorem acquire_active :
+    ⊢ |==> ∃ names : Names,
+      World (GF := GF) names Eq calls activeTags
+        (writerView writerTag address (.integer 0)) (writerView writerTag address (.integer 10))
+        (written 0) (written 10) ∗ CallResource.Fragment names.calls protector payload ∗
+      Writer names .active address writerTag (.integer 0) (.integer 10) := by
+  imod (entry_initializes (GF := GF)) with ⟨%names, _, input, _⟩
+  simp only [Input, writeWorld, writerResources, position, ready] at *
+  icases input with ⟨_, world, call, writer⟩
+  have applyWrite := match_write (GF := GF) (names := names) (scalar := Eq) (table := calls)
+    (call := protector) (tags := protectedTags) (mt := views) (ms := views)
+    (targetProgram := program 0) (targetTail := publicArg.toExpr) (targetValue := 0) (t := protectedState)
+    (targetOld := .poison) (sourceOld := .poison) has_payload (original_write 10)
+    (only_writer protectedTags .poison) (only_writer protectedTags .poison) (iprop(True))
+  imod applyWrite $$ [world call writer] with ⟨%next, %effects, world, call, writer, _⟩
+  · iframe world call writer
+  have determined := actual_selected effects.1
+  subst next
+  imodintro
+  iexists names
+  simp only [← initial_view, activeTags]
+  iframe world call writer
+
+private theorem align_world (names : Names) :
+    ⊢ World (GF := GF) names Eq calls activeTags
+        (writerView writerTag address (.integer 0)) (writerView writerTag address (.integer 10))
+        (written 0) (written 10) ∗ CallResource.Fragment names.calls protector payload ∗
+      Writer names .active address writerTag (.integer 0) (.integer 10) ==∗
+      World names Eq calls activeTags (writerView writerTag address (.integer 0))
+        (writerView writerTag address (.integer 0)) (written 0) (written 0) ∗
+      CallResource.Fragment names.calls protector payload ∗
+      Writer names .active address writerTag (.integer 0) (.integer 0) := by
+  simp only [World, CallResource.World, Writer]
+  iintro ⟨world, token, selected⟩
+  icases world with ⟨%related, calls, views⟩
+  icases calls with ⟨%interp, authority⟩
+  icases selected with ⟨kind, target, source⟩
+  have heap : ∀ loc value, (written 0).heap loc = some value → ∃ v, (written 0).heap loc = some v ∧ value = v :=
+    fun _ v lookup => ⟨v, lookup, rfl⟩
+  have state : StateRel Eq (heapletProjection (written 0).blocks.layout activeTags
+      (writerView writerTag address (.integer 0))) (callProjection (written 0).blocks.layout calls)
+        (written 0) (written 0) :=
+    ⟨fun _ => rfl, related.blocks, rfl, rfl, rfl, fun loc _ => .inl (heap loc),
+      related.live, related.uniqueOwner⟩
+  have write := TagView.Mixed.store (GF := GF) (tagName := names.tags) (targetName := names.target)
+    (sourceName := names.source) (mt := writerView writerTag address (.integer 0))
+    (t := written 0) (old := .integer 10) (kind := .active)
+    (only_writer activeTags (.integer 10)) (.inr rfl) align_leaf (iprop(True))
+  imod write $$ [views kind source] with ⟨views, kind, source, _⟩
+  · iframe views kind source
+  have normalized : TagView.Mixed.Views (GF := GF) names.tags names.target names.source activeTags
+      (writerView writerTag address (.integer 0))
+      (writeByte (writerView writerTag address (.integer 10)) writerTag address (.integer 0))
+      (written 0) (written 0) ⊢
+    TagView.Mixed.Views names.tags names.target names.source activeTags
+      (writerView writerTag address (.integer 0)) (writerView writerTag address (.integer 0))
+      (written 0) (written 0) := by
+    rw [rewrite_view]
+  ihave views := normalized $$ views
+  imodintro
+  iframe views authority token kind target source
+  isplitr []
+  · exact pure_intro state
+  · exact pure_intro ⟨interp.1, CallResource.interp_after_write align_leaf interp.2⟩
+
+theorem restored_cleanup :
+    ⊢ |==> ∃ names : Names,
+      ⌜SuffixStep (written 0) (exit protector) (.inl afterExit) closed ∧
+        protector ∉ closed.calls ∧ closed.heap = (written 0).heap ∧
+        PrefixHead (.free (.place ⟨address, writerTag, 1⟩)) closed (.val [.poison]) freed []⌝ ∗
+      PublicWorld (GF := GF) names Eq ∅ publishedTags freed freed ∗
+      TagView.Fragment names.tags writerTag .publicTag := by
+  imod (acquire_active (GF := GF)) with ⟨%names, world, token, writer⟩
+  imod align_world names $$ [$world $token $writer] with ⟨world, token, writer⟩
+  have table : calls = callEntry protector payload := by
+    apply Std.ExtTreeMap.ext_getElem?
+    intro k
+    change get? calls k = get? (callEntry protector payload) k
+    by_cases same : protector = k <;>
+      simp [calls, openCalls, callEntry, same,
+        Iris.Std.LawfulPartialMap.get?_insert]
+  have tokenPayload : payload = writerPayload writerTag
+      (Iris.Std.insert ∅ address (.ensuringAccess .strongly)) := rfl
+  have publish := publish (GF := GF) names (c := protector) (loc := address)
+    (scalar := Eq) (tag := writerTag) (kinds := activeTags) (t := written 0) (s := written 0)
+    (vt := .integer 0) (vs := .integer 0)
+    (entries := Iris.Std.insert ∅ address (.ensuringAccess .strongly)) rfl (iprop(True))
+  rw [← tokenPayload, ← table] at publish
+  imod publish $$ [world token writer] with ⟨world, token, #tag, _⟩
+  · iframe world token writer
+  imod (close names covering shape (iprop(True))) $$ [world token] with ⟨_, step⟩
+  · iframe world token
+  imod step $$ %closed %(.inl afterExit : Thread) %close_leaf with ⟨%back, %physical, world, _⟩
+  have same := close_canonical physical.2.1
+  subst back
+  ihave ⟨world, _⟩ := free_public names free_head free_head (iprop(True)) $$ [world]
+  · iframe world tag
+  imodintro
+  iexists names
+  simp only [publishedTags]
+  iframe world tag
+  exact pure_intro ⟨physical.2.1, physical.2.2.1, physical.2.2.2.2.1, free_head⟩
+
+private theorem append {step : OpenCall.LeafStep} {a b c : Example18.Pool} {is js : List Nat}
+    (first : Concurrent.PoolSteps step a is b) (next : Concurrent.PoolSteps step b js c) :
+    Concurrent.PoolSteps step a (is ++ js) c := by
+  induction first with
+  | refl => exact next
+  | cons choose _ ih => exact .cons choose (ih next)
+
+theorem source_finish (GF : BundledGFunctors.{0, 0, 0}) [CallResource.Resource GF]
+    [TagView.Resource GF] [HeapView.Resource GF] :
+    ∃ n, Concurrent.PoolSteps (Entry.Scheduled.Step (program 10))
+      (checkpoint 10) (List.replicate n 0) stop := by
+  apply UPred.pure_soundness (M := IResUR GF)
+  apply UPred.bupd_soundness
+  imod (restored_cleanup (GF := GF)) with ⟨%names, %effects, world, _⟩
+  imodintro
+  ipureintro
+  have tail := Entry.Scheduled.prefix_run (cleanup_prefix (program 10) effects.1 effects.2.2.2)
+  exact ⟨6, append (Entry.Scheduled.prefix_run align_prefix) tail⟩
+
+private theorem stop_lookup {i : Nat} {e : Source.Expr}
+    (found : stop.threads[i]? = some (.inl e)) : False := by
+  cases i <;> simp [stop] at found
+
+theorem stop_fixed {table : OpenCall.Program} {schedule : List Nat} {next : Example18.Pool}
+    (steps : Concurrent.PoolSteps (Entry.Scheduled.Step table) stop schedule next) :
+    schedule = [] ∧ next = stop := by
+  cases steps with
+  | refl => exact ⟨rfl, rfl⟩
+  | cons chosen _ =>
+    cases chosen with
+    | run selected _ => exact (stop_lookup selected).elim
+
+private theorem stop_safe (table : OpenCall.Program) : Concurrent.PoolSafe (Entry.Scheduled.Step table) stop := by
+  intro _ _ run i e found
+  obtain ⟨_, rfl⟩ := stop_fixed run
+  exact (stop_lookup found).elim
+
+omit [CallResource.Resource GF] [TagView.Resource GF] [HeapView.Resource GF] in
+theorem source_safe : Concurrent.PoolSafe (Entry.Scheduled.Step (program 10)) start :=
+  Entry.Scheduled.prefix_safe (writer_prefix 10) (Entry.Scheduled.prefix_safe align_prefix
+    (Entry.Scheduled.prefix_safe (cleanup_prefix _ close_leaf free_head) (stop_safe _)))
+
+omit [CallResource.Resource GF] [TagView.Resource GF] [HeapView.Resource GF] in
+theorem target_safe : Concurrent.PoolSafe (Entry.Scheduled.Step (program 0)) start :=
+  Entry.Scheduled.prefix_safe (writer_prefix 0)
+    (Entry.Scheduled.prefix_safe (cleanup_prefix _ close_leaf free_head) (stop_safe _))
+
+omit [CallResource.Resource GF] [TagView.Resource GF] [HeapView.Resource GF] in
+theorem sample_target :
+    Concurrent.PoolSteps (Entry.Scheduled.Step (program 0)) start (List.replicate 18 0) stop :=
+  append (Entry.Scheduled.prefix_run (writer_prefix 0))
+    (Entry.Scheduled.prefix_run (cleanup_prefix _ close_leaf free_head))
+
+end Iris
+
+/-- The forced writer and cleanup paths cover every actual returning target schedule. -/
+theorem match_return (GF : BundledGFunctors.{0, 0, 0}) [CallResource.Resource GF]
+    [TagView.Resource GF] [HeapView.Resource GF] {schedule : List Nat} {last : Example18.Pool}
+    {value : Source.Result}
+    (run : Concurrent.PoolSteps (Entry.Scheduled.Step (program 0)) start schedule last)
+    (returned : last.threads[0]? = some (.inr value)) :
+    value = result ∧ last = stop ∧
+      (∃ rest, schedule = List.replicate 14 0 ++ rest ∧
+        Concurrent.PoolSteps (Entry.Scheduled.Step (program 0)) start (List.replicate 14 0) (checkpoint 0) ∧
+        Concurrent.PoolSteps (Entry.Scheduled.Step (program 0)) (checkpoint 0) rest last) ∧
+      Concurrent.PoolSteps (Entry.Scheduled.Step (program 10)) start (List.replicate 14 0) (checkpoint 10) ∧
+      Replay (Entry.Scheduled.Step (program 10)) 0 (checkpoint 10) stop ∧
+      Replay (Entry.Scheduled.Step (program 10)) 0 start stop ∧
+      (checkpoint 0).state.heap address = some (.integer 0) ∧
+      (checkpoint 10).state.heap address = some (.integer 10) ∧
+      CallResource.ProtectedAt (checkpoint 0).state protector writerTag address ∧
+      CallResource.ProtectedAt (checkpoint 10).state protector writerTag address ∧
+      stop.state.heap = Sparse.empty.heap ∧ stop.state.blocks = Sparse.empty.blocks ∧
+      protector ∉ stop.state.calls := by
+  obtain ⟨rest, schedule, tail⟩ := Entry.Scheduled.prefix_return (writer_prefix 0) run returned
+  obtain ⟨_, _, remaining⟩ := Entry.Scheduled.prefix_return (cleanup_prefix _ close_leaf free_head) tail returned
+  obtain ⟨_, rfl⟩ := stop_fixed remaining
+  have ret : value = result := Sum.inr.inj (Option.some.inj returned.symm)
+  have sourceWriter := Entry.Scheduled.prefix_run (writer_prefix 10)
+  have sourceTail := source_finish GF
+  exact ⟨ret, rfl, ⟨rest, schedule, Entry.Scheduled.prefix_run (writer_prefix 0), tail⟩,
+    sourceWriter, sourceTail, replay_trans ⟨14, sourceWriter⟩ sourceTail,
+    written_byte 0, written_byte 10, checkpoint_protected 0, checkpoint_protected 10, final_empty⟩
+
+end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain
