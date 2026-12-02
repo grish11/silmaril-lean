@@ -127,13 +127,28 @@ theorem decodeAddTrim_eq (args : List Bytes) :
     · rfl
 
 theorem decode_xadd_nonNomkstream (key token : Bytes) (args : List Bytes)
-    (h : ¬ ListArgv.Keyword token "NOMKSTREAM") :
+    (h : ¬ ListArgv.Keyword token "NOMKSTREAM")
+    (post : ∀ first second rest, args = first :: second :: rest →
+      decodeAddPostNoMkstream key token first second rest = none) :
     decodeArgs .xadd (key :: token :: args) =
       (decodeAddTrim (key :: token :: args)).getD
         ((decodeBaseArgs .xadd (key :: token :: args)).map Request.base) := by
   cases args with
   | nil => rfl
-  | cons tag tail => cases tail <;> simp [decodeArgs, decodeAddNoMkstream, h]
+  | cons first tail =>
+    cases tail with
+    | nil => rfl
+    | cons second rest => simp [decodeArgs, decodeAddNoMkstream, h, post first second rest rfl]
+
+private theorem readAddNoMkstreamTrim_unselected (key tag first : Bytes) (tail : List Bytes)
+    (notMax : ¬ ListArgv.Keyword tag "MAXLEN") (notMin : ¬ ListArgv.Keyword tag "MINID") :
+    readAddNoMkstreamTrim key tag first tail = none := by
+  simp [readAddNoMkstreamTrim, readAddTrim?, notMax, notMin]
+
+private theorem decodeAddPostNoMkstream_unselected (key tag first second : Bytes) (rest : List Bytes)
+    (notMax : ¬ ListArgv.Keyword tag "MAXLEN") (notMin : ¬ ListArgv.Keyword tag "MINID") :
+    decodeAddPostNoMkstream key tag first second rest = none := by
+  cases rest <;> simp [decodeAddPostNoMkstream, readAddNoMkstreamTrim_unselected, notMax, notMin]
 
 theorem decode_plainXadd {word key token : Bytes} {args : List Bytes} {id : ID}
     (name : foldName word = Name.xadd.token) (parsed : id? token = some id) :
@@ -143,7 +158,8 @@ theorem decode_plainXadd {word key token : Bytes} {args : List Bytes} {id : ID}
   have minid := id_not_keyword parsed (tag := "MINID") (by decide)
   rw [decode, (name_iff ..).mpr name]
   simp only [Option.map_some, decode_xadd_nonNomkstream key token args
-    (id_not_keyword parsed (tag := "NOMKSTREAM") (by decide))]
+    (id_not_keyword parsed (tag := "NOMKSTREAM") (by decide))
+    (fun _ _ _ _ => decodeAddPostNoMkstream_unselected _ _ _ _ _ maxlen minid)]
   cases args with
   | nil => rfl
   | cons first rest =>
@@ -347,24 +363,55 @@ private theorem decodeAddTrim_sound {args : List Bytes} {request : Request}
           exact .xaddMinID selected form cutoff fields
   · cases h
 
+private theorem readAddNoMkstreamTrim_sound {key tag first : Bytes} {tail : List Bytes}
+    {request : Request} (h : readAddNoMkstreamTrim key tag first tail = some (.ok request)) :
+    ∃ trim entry, Grammar.AddTrimArguments tag (first :: tail) trim entry ∧
+      request = .xaddNoMkstream key trim entry := by
+  unfold readAddNoMkstreamTrim at h
+  cases read : readAddTrim? tag first tail with
+  | none => simp [read] at h
+  | some result =>
+    cases result with
+    | error reason => simp [read, Except.map] at h
+    | ok pair =>
+      obtain ⟨trim, entry⟩ := pair
+      simp [read, Except.map] at h
+      exact ⟨trim, entry, readAddTrim_sound read, h.symm⟩
+
 private theorem decodeAddNoMkstream_sound {args : List Bytes} {request : Request}
     (h : decodeAddNoMkstream args = some (.ok request)) : Grammar.Arguments .xadd args request := by
   unfold decodeAddNoMkstream at h
   split at h
-  · rename_i key modifier tag first tail
+  · rename_i key token first second rest
     split at h
     · rename_i nomk
-      cases read : readAddTrim? tag first tail with
-      | none => simp [read] at h
+      cases trim : readAddNoMkstreamTrim key first second rest with
       | some result =>
-        cases result with
-        | error reason => simp [read, Except.map] at h
-        | ok pair =>
-          obtain ⟨trim, entry⟩ := pair
-          simp [read, Except.map] at h
-          subst request
-          exact .xaddNoMkstream nomk (readAddTrim_sound read)
-    · cases h
+        have equal : result = .ok request := by simpa [trim] using h
+        rw [equal] at trim
+        obtain ⟨_, _, parsed, rfl⟩ := readAddNoMkstreamTrim_sound trim
+        exact .xaddNoMkstream nomk parsed
+      | none =>
+        cases entry : readEntry first (second :: rest) <;> simp [trim, entry, Except.map] at h
+        subst request
+        exact .xaddBareNoMkstream nomk (readEntry_iff.mp entry)
+    · unfold decodeAddPostNoMkstream at h
+      split at h
+      · rename_i marker
+        subst first
+        split at h
+        · split at h
+          · rename_i nomk
+            obtain ⟨_, _, parsed, rfl⟩ := readAddNoMkstreamTrim_sound h
+            exact .xaddPostNoMkstreamEq nomk parsed
+          · cases h
+        · cases h
+      · rename_i unmarked
+        split at h
+        · rename_i nomk
+          obtain ⟨_, _, parsed, rfl⟩ := readAddNoMkstreamTrim_sound h
+          exact .xaddPostNoMkstream nomk unmarked parsed
+        · cases h
   · cases h
 
 private theorem decodeArgs_sound {name : Name} {args : List Bytes} {request : Request}
@@ -390,6 +437,44 @@ private theorem not_nomkstream_of_keyword {tag : Bytes} {strategy : String}
     (h : ListArgv.Keyword tag strategy) (different : ListArgv.ascii strategy ≠ ListArgv.ascii "NOMKSTREAM") :
     ¬ ListArgv.Keyword tag "NOMKSTREAM" := fun nomk => different (h.symm.trans nomk)
 
+private theorem addTrim_keyword {tag : Bytes} {args : List Bytes} {trim : Trim} {entry : Entry}
+    (parsed : Grammar.AddTrimArguments tag args trim entry) :
+    ListArgv.Keyword tag "MAXLEN" ∨ ListArgv.Keyword tag "MINID" := by
+  cases parsed with
+  | maxLen selected => exact .inl selected
+  | minID selected => exact .inr selected
+
+private theorem trim_not_nomkstream {tag : Bytes}
+    (strategy : ListArgv.Keyword tag "MAXLEN" ∨ ListArgv.Keyword tag "MINID") :
+    ¬ ListArgv.Keyword tag "NOMKSTREAM" :=
+  strategy.elim (not_nomkstream_of_keyword · (by decide)) (not_nomkstream_of_keyword · (by decide))
+
+theorem decode_xaddNoMkstream_orders (key modifier tag word : Bytes) (tail : List Bytes)
+    (marker : Bool) (strategy : ListArgv.Keyword tag "MAXLEN" ∨ ListArgv.Keyword tag "MINID")
+    (nomk : ListArgv.Keyword modifier "NOMKSTREAM")
+    (unmarked : marker = false → word ≠ ListArgv.ascii "=") :
+    let threshold := (if marker then [ListArgv.ascii "="] else []) ++ [word]
+    decodeArgs .xadd (key :: modifier :: tag :: (threshold ++ tail)) =
+      decodeArgs .xadd (key :: tag :: (threshold ++ modifier :: tail)) := by
+  have notNomk := trim_not_nomkstream strategy
+  cases marker <;> rcases strategy with maxlen | minid
+  all_goals
+    simp [decodeArgs, decodeAddNoMkstream, decodeAddPostNoMkstream,
+      readAddNoMkstreamTrim, readAddTrim?, *]
+  all_goals simp [keyword_not_maxlen minid]
+
+private theorem decodeAddNoMkstream_plainTrim {key tag word id : Bytes}
+    {threshold payload : List Bytes} {entry : Entry}
+    (form : Grammar.ExactThreshold threshold word) (parsed : Grammar.EntryArguments id payload entry)
+    (nonMarker : word ≠ ListArgv.ascii "=") (notNomk : ¬ ListArgv.Keyword tag "NOMKSTREAM") :
+    decodeAddNoMkstream (key :: tag :: (threshold ++ id :: payload)) = none := by
+  cases parsed with
+  | entry idRead =>
+    have noModifier := id_not_keyword idRead (tag := "NOMKSTREAM") (by decide)
+    rcases form with rfl | rfl
+    · simp [decodeAddNoMkstream, decodeAddPostNoMkstream, notNomk, nonMarker, noModifier]
+    · simp [decodeAddNoMkstream, decodeAddPostNoMkstream, notNomk, noModifier]
+
 private theorem decodeArgs_complete {name : Name} {args : List Bytes} {request : Request}
     (h : Grammar.Arguments name args request) : decodeArgs name args = .ok request := by
   cases h with
@@ -406,7 +491,10 @@ private theorem decodeArgs_complete {name : Name} {args : List Bytes} {request :
       rintro rfl
       cases parsed with
       | xadd idRead =>
-        simp [decodeAddNoMkstream, id_not_keyword idRead (tag := "NOMKSTREAM") (by decide)]
+        rw [decodeAddNoMkstream, ite_eq_right (id_not_keyword idRead (tag := "NOMKSTREAM") (by decide))]
+        exact decodeAddPostNoMkstream_unselected _ _ _ _ _
+          (id_not_keyword idRead (tag := "MAXLEN") (by decide))
+          (id_not_keyword idRead (tag := "MINID") (by decide))
     rw [decodeArgs_of_ne different args unselected noNomk, decodeBaseArgs_complete parsed]
     rfl
   | xtrimMaxLen maxlen form signed nonnegative =>
@@ -419,14 +507,20 @@ private theorem decodeArgs_complete {name : Name} {args : List Bytes} {request :
         require, Option.elim, bind, Except.bind, pure, Except.pure]
   | @xaddMaxLen key tag threshold word count id payload entry maxlen form signed nonnegative parsed =>
     have grammar := Grammar.AddTrimArguments.maxLen maxlen form signed nonnegative parsed
-    rw [decode_xadd_nonNomkstream _ _ _ (not_nomkstream_of_keyword maxlen (by decide))]
+    have nonMarker : word ≠ ListArgv.ascii "=" := fun same => by
+      have read := readMaxLen_iff.mpr ⟨_, signed, nonnegative, rfl⟩
+      rw [same] at read
+      cases read
+    rw [decodeArgs, decodeAddNoMkstream_plainTrim form parsed nonMarker (trim_not_nomkstream (.inl maxlen))]
     rcases form with rfl | rfl
     all_goals
       simp only [List.cons_append, List.nil_append] at grammar
       simp [decodeAddTrim, readAddTrim_complete grammar, Request.addTrim, Except.map]
   | @xaddMinID key tag threshold word cutoffID id payload entry minid form cutoff parsed =>
     have grammar := Grammar.AddTrimArguments.minID minid form cutoff parsed
-    rw [decode_xadd_nonNomkstream _ _ _ (not_nomkstream_of_keyword minid (by decide))]
+    have nonMarker : word ≠ ListArgv.ascii "=" := fun same =>
+      id_not_keyword cutoff (tag := "=") (by decide) (same ▸ rfl)
+    rw [decodeArgs, decodeAddNoMkstream_plainTrim form parsed nonMarker (trim_not_nomkstream (.inr minid))]
     rcases form with rfl | rfl
     all_goals
       simp only [List.cons_append, List.nil_append] at grammar
@@ -438,13 +532,45 @@ private theorem decodeArgs_complete {name : Name} {args : List Bytes} {request :
       rcases form with rfl | rfl
       all_goals
         simp only [List.cons_append, List.nil_append] at grammar
-        simp [decodeArgs, decodeAddNoMkstream, nomk, readAddTrim_complete grammar, Except.map]
+        simp [decodeArgs, decodeAddNoMkstream, nomk, readAddNoMkstreamTrim,
+          readAddTrim_complete grammar, Except.map]
     | minID selected form cutoff parsed =>
       have grammar := Grammar.AddTrimArguments.minID selected form cutoff parsed
       rcases form with rfl | rfl
       all_goals
         simp only [List.cons_append, List.nil_append] at grammar
-        simp [decodeArgs, decodeAddNoMkstream, nomk, readAddTrim_complete grammar, Except.map]
+        simp [decodeArgs, decodeAddNoMkstream, nomk, readAddNoMkstreamTrim,
+          readAddTrim_complete grammar, Except.map]
+  | xaddBareNoMkstream nomk parsed =>
+    have read := readEntry_iff.mpr parsed
+    cases parsed with
+    | entry idRead =>
+      simp [decodeArgs, decodeAddNoMkstream, nomk, readAddNoMkstreamTrim_unselected,
+        id_not_keyword idRead (tag := "MAXLEN") (by decide),
+        id_not_keyword idRead (tag := "MINID") (by decide), read, Except.map]
+  | xaddPostNoMkstream nomk unmarked grammar =>
+    simp [decodeArgs, decodeAddNoMkstream, decodeAddPostNoMkstream, unmarked, nomk,
+      trim_not_nomkstream (addTrim_keyword grammar), readAddNoMkstreamTrim,
+      readAddTrim_complete grammar, Except.map]
+  | xaddPostNoMkstreamEq nomk grammar =>
+    simp [decodeArgs, decodeAddNoMkstream, decodeAddPostNoMkstream, nomk,
+      trim_not_nomkstream (addTrim_keyword grammar), readAddNoMkstreamTrim,
+      readAddTrim_complete grammar, Except.map]
+
+theorem decode_xaddTrim_preserved {args : List Bytes} {request : Request}
+    (admitted : decodeAddTrim args = some (.ok request)) : decodeArgs .xadd args = .ok request :=
+  decodeArgs_complete (decodeAddTrim_sound admitted)
+
+theorem decode_xaddNoMkstream_prefix {key modifier tag : Bytes} {args : List Bytes}
+    {trim : Trim} {entry : Entry} (nomk : ListArgv.Keyword modifier "NOMKSTREAM")
+    (parsed : Grammar.AddTrimArguments tag args trim entry) :
+    decodeArgs .xadd (key :: modifier :: tag :: args) = .ok (.xaddNoMkstream key trim entry) :=
+  decodeArgs_complete (.xaddNoMkstream nomk parsed)
+
+theorem decode_xaddBareNoMkstream {key modifier word : Bytes} {payload : List Bytes} {entry : Entry}
+    (nomk : ListArgv.Keyword modifier "NOMKSTREAM") (parsed : Grammar.EntryArguments word payload entry) :
+    decodeArgs .xadd (key :: modifier :: word :: payload) = .ok (.base (.xadd key entry true)) :=
+  decodeArgs_complete (.xaddBareNoMkstream nomk parsed)
 
 theorem decode_iff (argv : List Bytes) (request : Request) :
     decode argv = some (.ok request) ↔ Parses argv request := by

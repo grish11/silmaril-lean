@@ -34,8 +34,15 @@ def check_pins(reference, release_archive, source_archive):
     assert typed.keys() == {"xadd", "xlen", "xdel", "xrange", "xrevrange"}
     assert forms.keys() == typed.keys() | {"xtrim"}
     paths = bindings["source_sha256"] | shard["source_sha256"]
-    for name, base_shapes in [("xadd", 1), ("xtrim", 0)]:
-        assert forms[name]["shapes"][base_shapes:] == check_trim_bindings(shard, forms[name], paths)
+    add = forms["xadd"]
+    landed_add = check_trim_bindings(shard, add, paths)
+    assert add["shapes"] == [
+        "XADD key ms-seq field value [field value ...]",
+        *landed_add,
+        "XADD key NOMKSTREAM <ms>-<seq> field value [field value ...]",
+        *(post_trim_no_mkstream(shape) for shape in landed_add if " NOMKSTREAM " in shape),
+    ]
+    assert forms["xtrim"]["shapes"] == check_trim_bindings(shard, forms["xtrim"], paths)
     assert counts["added_typed_commands"] == counts["added_frame_encodings"] == 0
     assert counts["first_byte_routes"] == counts["added_mixed_names"] == len(forms)
     assert counts["added_argv_shapes"] == sum(len(form["shapes"]) for form in forms.values())
@@ -80,6 +87,11 @@ def check_trim_bindings(shard, form, paths):
     return shapes
 
 
+def post_trim_no_mkstream(shape):
+    options, entry = shape.split(" <ms>-<seq>", 1)
+    return options.replace(" NOMKSTREAM", "", 1) + " NOMKSTREAM <ms>-<seq>" + entry
+
+
 def bulk(octets):
     return {"bulk": list(octets)}
 
@@ -92,8 +104,8 @@ def check_snapshot(client, rows, final=False):
         counters.update({
             b"\x00\xff": (4, b"18446744073709551615-18446744073709551615"),
             b"": (11, b"1-0"),
-            b"max-trim": (4, b"0-0"),
-            b"min-trim": (3, b"0-0"),
+            b"max-trim": (6, b"0-0"),
+            b"min-trim": (4, b"0-0"),
         })
     streams = {bytes(key): value for key, value in rows if value is not None and "stream" in value}
     assert streams.keys() == counters.keys()
