@@ -56,6 +56,7 @@ inductive Operand (layout : Layout) where
   | readAttribute (receiver : NameRead layout) (field : String)
   | readReceiverAttribute (receiver : Operand layout) (field : String)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
+  | computedDictionary (items : List (NameRead layout))
   | stockObjectNe (left right : NameRead layout)
   | preparedCall (callee : NameRead layout) (arguments : List (PreparedArgument layout))
   | intTrueDiv (numerator divisor : Int)
@@ -496,11 +497,8 @@ def invokeStockSet {H Input : Type} (ops : Preparation H) (heap : H)
 
 def setAlgebraOperand? (heap : Heap) : Value → Option Core.Module.StockSet.AlgebraOperand
   | .stockSet identity => (heap.stockSetMembers? identity).map fun members => ⟨members, false⟩
-  | .dictionaryView identity => do
-    let (kind, _) ← heap.dictionaryView? identity
-    match kind with
-    | .values => none
-    | .keys | .items => (heap.dictionaryViewMembers? identity).map fun members => ⟨members, true⟩
+  | .dictionaryView identity =>
+    (heap.dictionarySetMembers? identity).map fun members => ⟨members, true⟩
   | _ => none
 
 def nonIterableSetOperandName? : Value → Option String
@@ -553,6 +551,28 @@ def prepareSetDisplayAtom (heap : Heap) (value : Value) : Except Failure Core.Mo
     match unhashable with
     | some name => .error (.defined (Class.typeError s!"unhashable type: '{name}'"))
     | none => .error .unsupportedPreparedCall
+
+/-- Pair already evaluated keys and values in display order. Hashability is
+checked during construction, after every expression has been evaluated. -/
+def prepareDictionaryEntries (heap : Heap) : List Value → Except Failure (List Core.Module.Dictionary.Entry)
+  | [] => .ok []
+  | key :: value :: rest => do
+    let atom ← prepareSetDisplayAtom heap key
+    let some item := value.tupleElement? | throw .unsupportedDictionaryOperand
+    return (atom, item) :: (← prepareDictionaryEntries heap rest)
+  | [_] => .error .unsupportedDictionaryOperand
+
+def applyDictionaryDisplay {H : Type} (ops : Preparation H) (heap : H) :
+    Except Failure (List Core.Module.Dictionary.Entry) → EStateM.Result Failure H Value
+  | .ok entries =>
+    allocateReference ops heap (fun cell => .dictionary ⟨cell.address⟩)
+      (.dictionaryData (Core.Module.Dictionary.build entries))
+  | .error error => .error error heap
+
+def evalComputedDictionaryIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (items : List (NameRead layout)) : Except Failure (List Core.Module.Dictionary.Entry) := do
+  let values ← items.mapM (NameRead.evalIn globals heap frame)
+  prepareDictionaryEntries heap values
 
 def prepareSetMember (heap : Heap) (value : Value) : Except Failure Core.Module.StockSet.Member :=
   match heap.flatTupleContents? value with
@@ -965,9 +985,9 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .readReceiverAttribute receiver field => do
     let value ← receiver.evalWith ops globals frame
     readHeap ops (fun heap => readValueAttribute heap value field)
-  | .dictionaryDisplay entries => fun heap =>
-    let value := Value.dictionary ⟨(ops.project heap).next⟩
-    .ok value (ops.allocate heap (.dictionaryData (Core.Module.Dictionary.build entries)))
+  | .dictionaryDisplay entries => fun heap => applyDictionaryDisplay ops heap (.ok entries)
+  | .computedDictionary items => fun heap =>
+    applyDictionaryDisplay ops heap (evalComputedDictionaryIn globals (ops.project heap) frame items)
   | .readStockClass receiver => readHeap ops fun heap =>
     (receiver.evalIn globals heap frame).bind (Value.readStockClass heap)
   | .stockObjectNe left right => readHeap ops fun heap =>
@@ -1346,6 +1366,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | dictionaryDisplay (heap : Heap) (entries : List Core.Module.Dictionary.Entry) :
       EvaluatesIn globals frame heap (.dictionaryDisplay entries)
         (.ok (.dictionary (heap.materializeDictionary entries).1) (heap.materializeDictionary entries).2)
+  | computedDictionary (heap : Heap) (items : List (NameRead layout)) :
+      EvaluatesIn globals frame heap (.computedDictionary items)
+        (applyDictionaryDisplay Preparation.ordinary heap (evalComputedDictionaryIn globals heap frame items))
   | stockObjectNe (heap : Heap) (left right : NameRead layout) :
       EvaluatesIn globals frame heap (.stockObjectNe left right)
         (withHeap heap ((left.evalIn globals heap frame).bind fun a =>

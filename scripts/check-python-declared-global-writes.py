@@ -33,10 +33,6 @@ private def emptySpace (_ : Seeded.SeedPlacement) : Namespace := .empty
 
 private def shadowSpace (_ : Seeded.SeedPlacement) : Namespace := ⟨[], [("x", .int 3)]⟩
 
-private def displayCutoff (source : Source.Module) : Bool :=
-  match compile source with
-  | .error (.source (.scalar .expressionProfile)) => true
-  | _ => false
 """
 
 
@@ -61,9 +57,125 @@ assert x == 4 and y == 5
 #guard verifyIndex pythonSource none 2 [] [("x", .int 4), ("y", .int 5)] [] true emptySpace 2
 """, {"x": 4, "y": 5})
 
-    yield Case("unchanged dictionary reference and checked display cutoff", raw, """
-#guard displayCutoff pythonSource
+    yield Case("unchanged dictionary effects with computed keys and live view equality", raw, """
+private def key1 := Core.Text.ofString "key1"
+private def key2 := Core.Text.ofString "key2"
+private def display : List Core.Module.Dictionary.Entry :=
+  [(.text key1, .text (Core.Text.ofString "fval")), (.text key2, .text (Core.Text.ofString "gval"))]
+private def reachedBindings : Bindings := [("x", .int 4), ("y", .int 5), ("o", .dictionary ⟨0⟩)]
+#guard verifyIndex pythonSource none 4
+  [.dictionaryData display, .dictionaryViewData .keys ⟨0⟩, .stockSetData [.atom (.text key1), .atom (.text key2)]]
+  reachedBindings [] true Seeded.legacySeed 6
+#guard verifyIndex pythonSource (some (.nameError "___assertEqual")) 2 [.dictionaryData display]
+  reachedBindings [] true emptySpace 2
 """, {"x": 4, "y": 5, "o": {"key1": "fval", "key2": "gval"}})
+
+    yield Case("computed keys and values run in source order and keep the first equal key", """\
+trace = 0
+def key():
+    global trace
+    trace = trace + 1
+    return 1
+def value():
+    global trace
+    assert trace == 1
+    trace = trace + 2
+    return 11
+def last():
+    global trace
+    assert trace == 3
+    trace = trace + 4
+    return 99
+d = {key(): value(), 8: 80, True: last()}
+""", """
+private def orderedEntries : List Core.Module.Dictionary.Entry :=
+  [(.scalar (.int 1), .scalar (.int 99)), (.scalar (.int 8), .scalar (.int 80))]
+#guard verifyIndex pythonSource none 1 [.dictionaryData orderedEntries]
+  [("trace", .int 7), ("d", .dictionary ⟨0⟩)] [] true emptySpace 3
+""", {"trace": 7, "d": {1: 99, 8: 80}})
+
+    yield Case("later key exception retains writes and skips its value and publication", """\
+trace = 0
+d = 41
+def first():
+    global trace
+    trace = 1
+    return 1
+def fail():
+    global trace
+    trace = 2
+    return missing
+def skipped():
+    global trace
+    trace = 9
+    return 2
+d = {first(): 1, fail(): skipped()}
+late = 5
+""", """
+#guard verifyIndex pythonSource (some (.nameError "missing")) 1 []
+  [("trace", .int 2), ("d", .int 41)] ["late"] true emptySpace 2
+""", {"trace": 2, "d": 41}, (NameError, "name 'missing' is not defined"), ("late",))
+
+    yield Case("construction checks hashability after every expression has run", """\
+key = {}
+trace = 0
+def last():
+    global trace
+    trace = 2
+    return 99
+d = {key: 1, 2: last()}
+late = 5
+""", """
+private def hashError : RuntimeError :=
+  .raisedInstance (.message .typeError (Core.Text.ofString "unhashable type: 'dict'"))
+#guard verifyIndex pythonSource (some hashError) 1 [.dictionaryData []]
+  [("trace", .int 2), ("key", .dictionary ⟨0⟩)] ["d", "late"] true emptySpace 1
+""", {"trace": 2, "key": {}}, (TypeError, "unhashable type: 'dict'"), ("d", "late"))
+
+    entries = ", ".join(f"key(): {n}" for n in range(1, 16))
+    yield Case("fifteen computed pairs use one checked construction",
+               f"def key():\n    return 1\nd = {{{entries}}}\n", """
+#guard verifyIndex pythonSource none 1 [.dictionaryData [(.scalar (.int 1), .scalar (.int 15))]]
+  [("d", .dictionary ⟨0⟩)] [] true emptySpace 15
+""", {"d": {1: 15}})
+
+    entries = ", ".join(f"key(): {n}" for n in range(1, 17))
+    yield Case("sixteen computed pairs exceed the single-build profile",
+               f"def key():\n    return 1\nd = {{{entries}}}\n", """
+#guard match compile pythonSource with
+  | .error (.source (.scalar .expressionProfile)) => true
+  | _ => false
+""", {"d": {1: 16}})
+
+    for added in (2, 3):
+        source = f"""\
+d = {{1: 10}}
+saved = d.keys()
+alias = d
+rhs = {{1}} | {{2}}
+d = {{9: 90}}
+def change():
+    global entered
+    alias[{added}] = 20
+    entered = 1
+    return rhs
+___assertEqual(saved, change())
+___assertEqual(rhs, saved)
+late = 5
+"""
+        if added == 2:
+            yield Case("comparison reads the saved view after the right operand mutates it", source, """
+#guard verifyIndex pythonSource none 4 []
+  [("entered", .int 1), ("late", .int 5), ("saved", .dictionaryView ⟨1⟩), ("rhs", .stockSet ⟨4⟩), ("alias", .dictionary ⟨0⟩), ("d", .dictionary ⟨5⟩)]
+  [] false Seeded.legacySeed 4
+""", {"d": {9: 90}, "alias": {1: 10, 2: 20}, "entered": 1, "late": 5})
+        else:
+            yield Case("comparison failure retains the live view and right operand's writes", source, """
+private def mismatch : RuntimeError := .raisedInstance (.assertionSetPair ⟨1⟩ ⟨4⟩)
+#guard verifyIndex pythonSource (some mismatch) 3 []
+  [("entered", .int 1), ("saved", .dictionaryView ⟨1⟩), ("rhs", .stockSet ⟨4⟩), ("alias", .dictionary ⟨0⟩), ("d", .dictionary ⟨5⟩)]
+  ["late"] false Seeded.legacySeed 3
+""", {"d": {9: 90}, "alias": {1: 10, 3: 20}, "entered": 1}, (AssertionError, None), ("late",))
 
     yield Case("module writes shadow builtin fallback and see later module rebinding", """\
 def f():
@@ -164,11 +276,21 @@ def run_python(case, bindings, placement, error):
     try:
         exec(compile(case.source, case.label, "exec", dont_inherit=True, optimize=0), namespace)
     except Exception as exc:
-        observed = type(exc), str(exc)
+        if error == (AssertionError, None):
+            observed = type(exc), None
+            assert len(exc.args) == 1
+            left, right = exc.args[0]
+            assert left is namespace["saved"] and right is namespace["rhs"]
+        else:
+            observed = type(exc), str(exc)
     assert observed == error, (case.label, placement, observed, error)
     for name, value in case.bindings.items():
         actual = namespace[name]
         assert type(actual) is type(value) and actual == value, (case.label, name, actual)
+        if isinstance(value, dict):
+            assert [(type(key), key, item) for key, item in actual.items()] == [
+                (type(key), key, item) for key, item in value.items()
+            ], (case.label, name, actual)
     assert all(name not in namespace for name in case.absent)
     if case.label.startswith("a global write"):
         assert namespace["a"] is namespace["d"]

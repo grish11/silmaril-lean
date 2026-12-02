@@ -556,6 +556,10 @@ def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value) : C
     | .error _ reached => (⟨.error .unsupported, none⟩, reached)
   | .helper .assertEqual, [.stockSet left, .stockSet right] =>
     (⟨observeNativeValue (Core.Closure.invokeAssertEqual heap [.stockSet left, .stockSet right]), none⟩, heap)
+  | .helper .assertEqual, [.dictionaryView left, .stockSet right] =>
+    (⟨observeNativeValue (Core.Closure.invokeAssertEqual heap [.dictionaryView left, .stockSet right]), none⟩, heap)
+  | .helper .assertEqual, [.stockSet left, .dictionaryView right] =>
+    (⟨observeNativeValue (Core.Closure.invokeAssertEqual heap [.stockSet left, .dictionaryView right]), none⟩, heap)
   | .helper .assertEqual, [.flatList left, .flatList right] =>
     (⟨observeNativeValue (Core.Closure.invokeAssertEqual heap [.flatList left, .flatList right]), none⟩, heap)
   | .builtin .bool, values =>
@@ -1088,6 +1092,23 @@ def observeArgumentsIn (space : Namespace) (context : CallContext) (arguments : 
     | .ok value =>
       let (values, later, residual) := observeArgumentsIn (applyGlobalWrites space heap) { context with heap } rest allowEscaped
       (values.map (value :: ·), calls ++ later, residual)
+
+def observeComputedDictionary (space : Namespace) (context : CallContext) (name : String)
+    (items : List Argument) : Effect × Heap :=
+  let (observed, calls, reached) := observeArgumentsIn space context items
+  let entries : Except ModuleFailure (List Core.Module.Dictionary.Entry) := do
+    let values ← observed
+    let some native := values.mapM ordinaryValue? | throw .unsupported
+    (Core.Closure.Executor.prepareDictionaryEntries reached native).mapError (.ofCall ∘
+      fun error => match error with
+      | .defined failure => callbackError (applyGlobalWrites space reached) failure
+      | _ => .unsupported)
+  let result := match entries with
+    | .ok display =>
+      let (object, heap) := reached.materializeDictionary display
+      (⟨.ok (some (name, .dictionary object)), calls, none⟩, heap)
+    | .error error => (⟨.error error, calls, none⟩, reached)
+  finishGlobalWrites space result
 
 /-- Use the existing reached argument observations and retain their receipts
 before applying the same native mutation as ordinary execution. -/
@@ -1642,6 +1663,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .bindDictionary name display =>
     let (object, heap) := context.heap.materializeDictionary display
     (⟨.ok (some (name, .dictionary object)), [], none⟩, heap)
+  | .bindComputedDictionary name items => observeComputedDictionary space context name items
   | .itemMutation operation => finishGlobalWrites space (observeItemMutation space context operation)
   | .evaluateList action => observeModuleEvaluation space context.heap action
   | .sequenceRead destination read => observeSequenceRead space context.heap destination read

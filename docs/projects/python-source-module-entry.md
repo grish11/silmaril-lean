@@ -1171,12 +1171,29 @@ The unchanged `testfuncfinally1.py` completes in all fixed profiles. Its
 module handler and cleanup use the binding reached by the function call.
 The unchanged `nesting-plus-free-ref-to-global.py` completes in both legacy
 helper placements and stops at the missing `___assertEqual` in ordinary and
-empty-seeded profiles after the two factory writes. The functions on lines
-1–9 of `dict-keys-effects.py` now lower and execute. Its computed dictionary
-display on line 11 and the subsequent live keys-view/set comparison remain
-separate source and runtime obligations. Function-local try writes,
-global deletion, and cross-module function namespaces remain outside this
-slice. Run the differential with
+empty-seeded profiles after the two factory writes. Function-local try
+writes, global deletion, and cross-module function namespaces remain
+outside this slice.
+
+A dictionary display assigned to a module name can use checked expressions,
+including calls, for its keys and values. Each key is evaluated before its
+value, and the next entry uses the state reached by both. Construction
+checks the prepared keys after the last expression succeeds. It uses the
+stock ordered insertion rule, which preserves the first equal key and its
+position while replacing its value. A failing expression or hashability
+check retains prior effects and leaves the assignment's destination
+unpublished. Computed displays cover up to fifteen explicit pairs of stock
+atoms. Larger computed displays can interleave insertion with expression
+evaluation in CPython 3.13.5. Dictionary unpacking and general hash or
+equality dispatch remain outside this profile.
+
+The pinned equality helper compares live keys or items views with exact
+sets using the same set member equality in either operand order. It reads
+the view after both operands have been evaluated and retains the original
+operand handles on mismatch. The unchanged `dict-keys-effects.py` completes
+in both legacy helper placements. The ordinary and empty-seeded profiles
+construct its dictionary and then reach the missing `___assertEqual`.
+Run the differential with
 `python3.13 -I scripts/check-python-declared-global-writes.py --upstream /path/to/pinned/rigorous`.
 [Function plan](../../Silmaril/Languages/Python/Compile/ModuleEntry/Functions/Thms.lean)
 
