@@ -1795,9 +1795,27 @@ theorem Body.letCall {ret returnL returnTy external current localCont n scope T 
 abbrev MainDerivation (ret : String) (e : Expr) : Prop :=
   ∀ κ : Lft, Body ret [(κ, [])] [ret] [] e
 
+/-- A named source import and its exact slot. The implementation is supplied
+during linking. -/
+structure ImportDecl where
+  name : String
+  slot : Slot
+
+def importContext (imports : List ImportDecl) : Context :=
+  imports.map fun decl => (.var decl.name, decl.slot)
+
+/-- A nullary source main with named imports and the frozen return contract. -/
+structure OpenMainDerivation (imports : List ImportDecl) (ret : String) (e : Expr) : Prop where
+  distinct : (ret :: imports.map ImportDecl.name).Nodup
+  hasty : ∀ decl ∈ imports, decl.slot.isHasty
+  body : ∀ κ : Lft, Body ret [(κ, [])] (ret :: imports.map ImportDecl.name) (importContext imports) e
+
 abbrev Environment := List (String × Value)
 
 def Environment.names (env : Environment) : List String := env.map Prod.fst
+
+def importEnvironment (bindings : List (ImportDecl × Value)) : Environment :=
+  bindings.map fun (decl, value) => (decl.name, value)
 
 /-- Close variables using the existing CPS substitution. The newest
 binding is installed last, after closing the surrounding scope. -/
@@ -1900,6 +1918,11 @@ noncomputable def Slot.entry (slot : Slot) (p : Expr) : TypeCtxEntry GF :=
   match slot with
   | .blockedBox κ _ | .blockedUnique κ _ _ | .blockedShared κ _ | .blockedNestedBox κ _ => .blocked p κ slot.own
   | _ => .hasty p slot.own
+
+/-- Separate semantic obligations of a link. In each functor bundle,
+each supplied value must own the exact interpretation of its source slot. -/
+def TypedImports (bindings : List (ImportDecl × Value)) : Prop :=
+  ∀ binding ∈ bindings, TypedVal binding.2 (binding.1.slot.own (GF := GF))
 
 noncomputable def Context.interp (env : Environment) (T : Context) : TypeCtx GF :=
   T.map fun (p, slot) => slot.entry (env.close p)
