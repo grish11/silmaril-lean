@@ -107,6 +107,18 @@ theorem nested_coherent_context (ambientT ambientS : Program) :
     (installed_calls ambientT ambientS) (compatible ambientT ambientS)
     (installed_main ambientT true) (installed_main ambientS false)
 
+theorem nested_coherent_witness (ambientT ambientS : Program) :
+    Context.Coherent.Relates (installNested ambientT true) (installNested ambientS false)
+      (EmptyMain.BootWorld (installNested ambientT true) (installNested ambientS false)) Eq
+      (EmptyMain.startExpr, Sparse.empty) (EmptyMain.startExpr, Sparse.empty) :=
+  Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.Certified.Coherent.main_match_with
+    (fun _ _ => Certified.Coherent.pure_calls (installed_calls ambientT ambientS)) (compatible ambientT ambientS)
+    (installed_main ambientT true) (installed_main ambientS false)
+
+theorem peer_lookup (ambient : Program) (side : Bool) :
+    installNested ambient side "spinPeer" = ambient "spinPeer" :=
+  by simp [installNested]
+
 private theorem forward_step {table : Program} {name next : String}
     (atName : table name = some (forward next)) (arg : Source.Result) (state : Sparse.State) :
     Source.PrimStep (Entry.Allocation.Head table) (callExpr name arg) state (callExpr next arg) state [] :=
