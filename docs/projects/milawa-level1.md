@@ -116,12 +116,12 @@ result.
 ## Checks
 
 ```sh
-lake build --wfail +Silmaril.Logic.Milawa.Level1.Thms
-lake env lean -DautoImplicit=false -DwarningAsError=true tests/logic/milawa/Level1.lean
-make check CHECK_TARGETS='+Silmaril.Logic.Milawa.Level1.Thms'
+lake build --wfail +Silmaril.Logic.Milawa.Level1.Tests
+lake env lean -DautoImplicit=false -DwarningAsError=true Silmaril/Logic/Milawa/Level1/Tests.lean
+make check CHECK_TARGETS='+Silmaril.Logic.Milawa.Level1.Tests'
 ```
 
-The Lean regression checks successful cases for all 12 methods, rejection of
+The Lean regression module checks successful cases for all 12 methods, rejection of
 malformed or missing premises, the runtime addition boundary, and the reuse of
 the refinement contract. It prints kernel axiom dependencies for the public
 theorems.
