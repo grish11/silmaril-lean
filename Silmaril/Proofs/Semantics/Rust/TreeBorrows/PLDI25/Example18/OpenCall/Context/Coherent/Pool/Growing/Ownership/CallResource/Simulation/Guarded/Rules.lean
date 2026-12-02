@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.Defs
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.Replay
 
 public section
 namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded
@@ -55,7 +56,7 @@ theorem open_least {rec : Assertion GF Phase} :
 theorem least_stuck_post {rec : Assertion GF Phase}
     (stuck : ∀ next, ¬ Concurrent.PoolStep targetStep p.target p.slot next) :
     ⊢ body targetStep sourceStep world localResources post rec p ∗
-        Input sourceStep world localResources p ==∗ world p ∗ post p := by
+        Input sourceStep world localResources p ==∗ Finish sourceStep world post p := by
   iintro start
   imod open_least $$ start with outcome
   iunfold Outcome at outcome
@@ -94,8 +95,8 @@ theorem least_target {rec : Assertion GF Phase} :
   iright
   iapply select_mono (fun _ => or_intro_l) $$ next
 
-theorem least_zero {rec : Assertion GF Phase} :
-    ⊢ (Input sourceStep world localResources p -∗ |==> (world p ∗ post p)) -∗
+theorem least_finish {rec : Assertion GF Phase} :
+    ⊢ (Input sourceStep world localResources p -∗ |==> Finish sourceStep world post p) -∗
       body targetStep sourceStep world localResources post rec p := by
   iintro finish
   iapply unfold_least.mpr
@@ -106,6 +107,59 @@ theorem least_zero {rec : Assertion GF Phase} :
   iunfold LayerOutcome
   ileft
   iexact result
+
+theorem least_zero {rec : Assertion GF Phase} :
+    ⊢ (Input sourceStep world localResources p -∗ |==> (world p ∗ post p)) -∗
+      body targetStep sourceStep world localResources post rec p := by
+  iintro finish
+  iapply least_finish
+  iintro input
+  imod finish $$ input with ⟨world, post⟩
+  imodintro
+  iunfold Finish
+  iexists p.phase, p.source
+  dsimp only [Position.after]
+  iframe world post
+  ipureintro
+  exact replay_refl
+
+theorem replay_input {phase : Phase} {ready : Example18.Pool}
+    (replay : Replay sourceStep p.slot p.source ready)
+    (restore : (world p ∗ localResources p) ⊢ |==>
+      (world (p.after phase p.target ready) ∗ localResources (p.after phase p.target ready))) :
+    ⊢ Input sourceStep world localResources p ==∗
+      Input sourceStep world localResources (p.after phase p.target ready) := by
+  iunfold Input
+  iintro ⟨%valid, world, resources⟩
+  imod restore $$ [$world $resources] with ⟨world, resources⟩
+  imodintro
+  iframe world resources
+  ipureintro
+  exact ⟨replay_safe replay valid.1, valid.2.1, replay_present replay valid.2.2⟩
+
+theorem least_finish_after {rec : Assertion GF Phase} {phase : Phase} {ready : Example18.Pool}
+    (replay : Replay sourceStep p.slot p.source ready)
+    (restore : (world p ∗ localResources p) ⊢ |==>
+      (world (p.after phase p.target ready) ∗ localResources (p.after phase p.target ready))) :
+    ⊢ (Input sourceStep world localResources (p.after phase p.target ready) -∗ |==>
+        (world (p.after phase p.target ready) ∗ post (p.after phase p.target ready))) -∗
+      body targetStep sourceStep world localResources post rec p := by
+  iintro post
+  iapply least_finish
+  iintro input
+  imod replay_input replay restore $$ input with after
+  imod post $$ after with ⟨world, done⟩
+  imodintro
+  iunfold Finish
+  iexists phase, ready
+  iframe world done %replay
+
+theorem intro_finish :
+    ⊢ (Input sourceStep world localResources p -∗ |==> Finish sourceStep world post p) -∗
+      Sim targetStep sourceStep world localResources post p := by
+  iintro finish
+  iapply unfold_sim.mpr
+  iapply least_finish $$ finish
 
 theorem intro_step :
     ⊢ (Input sourceStep world localResources p -∗ |==>
@@ -158,20 +212,22 @@ theorem advance_resume {next : Example18.Pool}
     (targetPhysical : Concurrent.PoolStep targetStep p.target p.slot next) :
     ⊢ Advance targetStep sourceStep world localResources
         (Sim targetStep sourceStep world localResources post) p ==∗
-      ∃ phase : Phase, ∃ back : Example18.Pool,
-        ⌜Concurrent.PoolStep sourceStep p.source p.slot back⌝ ∗
+      ∃ phase : Phase, ∃ ready : Example18.Pool, ∃ back : Example18.Pool,
+        ⌜Replay sourceStep p.slot p.source ready ∧
+          Concurrent.PoolStep sourceStep ready p.slot back ∧
+          (∃ n : Nat, Concurrent.PoolSteps sourceStep p.source (List.replicate (n + 1) p.slot) back)⌝ ∗
         ▷ |==> Outcome targetStep sourceStep world localResources post
           (Sim targetStep sourceStep world localResources post) (p.after phase next back) := by
   iintro advance
   iunfold Advance at advance
-  iunfold Select at advance
-  icases advance with ⟨_, handle⟩
-  imod handle $$ %next %targetPhysical with paired
+  imod select_actual targetPhysical $$ advance with paired
   iunfold Matched at paired
-  icases paired with ⟨%phase, %back, %sourcePhysical, delayed⟩
+  icases paired with ⟨%phase, %ready, %back, %sourcePhysical, delayed⟩
   ihave continuation := resume $$ delayed
   imodintro
-  iexists phase, back
-  iframe continuation %sourcePhysical
+  iexists phase, ready, back
+  iframe continuation
+  ipureintro
+  exact ⟨sourcePhysical.1, sourcePhysical.2, replay_then_step sourcePhysical.1 sourcePhysical.2⟩
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded
