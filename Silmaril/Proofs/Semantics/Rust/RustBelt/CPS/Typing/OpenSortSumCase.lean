@@ -102,6 +102,19 @@ private theorem forall₂_map_same {α β γ : Type} (xs : List α) (f : α → 
   | cons a xs ih =>
     exact .cons (each a List.mem_cons_self) (ih fun b mem => each b (List.mem_cons_of_mem _ mem))
 
+theorem sum_case_variants (site : SumCaseSite Γ) (env : Env GF Γ) :
+    (site.sumType.interp env).ty = packedSum (site.arms.map fun arm => (arm.1.interp env).ty) := by
+  change packedSum (((Types.ofList (site.arms.map Prod.fst)).interp env).toList.map (·.ty)) = _
+  rw [variants_interp, List.map_map]
+  rfl
+
+theorem sum_case_check_arms (site : SumCaseSite Γ) (env : Env GF Γ)
+    {R : PackedType GF → Expr → Prop}
+    (each : ∀ arm ∈ site.arms, R (arm.1.interp env).ty (closeCaptures env site.bindings arm.2)) :
+    List.Forall₂ R (site.arms.map fun arm => (arm.1.interp env).ty)
+      (site.arms.map fun arm => closeCaptures env site.bindings arm.2) :=
+  forall₂_map_same site.arms _ _ each
+
 private noncomputable def refOwn (kind : CaseBorrow) (κ : Lft) (ty : PackedType GF) : Ownership GF :=
   match kind with
   | .unique => uniqOwnership κ ty.own
@@ -117,17 +130,14 @@ private theorem whole_interp (site : SumCaseSite Γ) (kind : CaseBorrow) (κ : L
     (env : Env GF Γ) :
     (site.whole kind κ).interp env = .hasty (site.path.interp env)
       (refOwn kind (env.resolveLft κ) (packedSum (site.arms.map fun a => (a.1.interp env).ty))) := by
-  let packed := ((Types.ofList (site.arms.map Prod.fst)).interp env).toList.map (·.ty)
-  have types : packed = site.arms.map (fun a => (a.1.interp env).ty) := by
-    simp only [packed, variants_interp, List.map_map, Function.comp_def]
   cases kind with
   | unique =>
-    change TypeCtxEntry.hasty _ (uniqOwnership _ (packedSum packed).own) = _
-    rw [types]
+    change TypeCtxEntry.hasty _ (uniqOwnership _ (site.sumType.interp env).ty.own) = _
+    rw [sum_case_variants]
     rfl
   | shared =>
-    change TypeCtxEntry.hasty _ (sharedRef _ (packedSum packed)).own = _
-    rw [types]
+    change TypeCtxEntry.hasty _ (sharedRef _ (site.sumType.interp env).ty).own = _
+    rw [sum_case_variants]
     rfl
 
 theorem case_borrowed (site : SumCaseSite Γ) (kind : CaseBorrow) (κ : LftTerm Γ)
@@ -149,7 +159,7 @@ theorem case_borrowed (site : SumCaseSite Γ) (kind : CaseBorrow) (κ : LftTerm 
   have each : List.Forall₂ (fun ty e =>
       (⊢ typedBody ext locals cont (.hasty (sumPayloadPath p) (refOwn kind k ty) :: rest) e) ∨
       (⊢ typedBody ext locals cont (whole :: rest) e)) types es := by
-    apply forall₂_map_same
+    apply sum_case_check_arms
     intro arm member
     rcases arms arm member with split | keep
     · left
@@ -184,7 +194,7 @@ theorem case_shared_keep (site : SumCaseSite Γ) (κ : LftTerm Γ)
     rw [whole_interp] at source
     exact source
   · exact lifetime_alive_interp alive env
-  · apply forall₂_map_same
+  · apply sum_case_check_arms
     intro arm member
     have typed := (arms arm member).instantiate env
     change ⊢ typedBody _ _ _ ((site.payload .shared κ arm.1).interp env :: T.interp env) _

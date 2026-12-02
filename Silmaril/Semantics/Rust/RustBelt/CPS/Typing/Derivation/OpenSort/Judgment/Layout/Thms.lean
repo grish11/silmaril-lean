@@ -1,0 +1,52 @@
+module
+
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Layout.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Thms
+
+import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSortLayout
+
+public section
+
+namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OpenSort
+
+open Iris Iris.BI
+
+variable {Γ Δ : List VarSort}
+variable {GF : BundledGFunctors} [TypeG GF]
+local bi (IProp GF)
+
+theorem LayoutWidth.interp_subst (width : LayoutWidth Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
+    (width.subst σ).interp env = width.interp (σ.environment env) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.layout_width_subst width σ env
+
+theorem LayoutResources.interp_subst (T : LayoutResources Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
+    (T.subst σ).interp env = T.interp (σ.environment env) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.layout_resources_subst T σ env
+
+theorem LayoutContinuation.interp_subst (k : LayoutContinuation Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
+    (k.subst σ).interp env = k.interp (σ.environment env) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.layout_continuation_subst k σ env
+
+theorem LayoutBodyJudgment.at_subst (body : LayoutBodyJudgment Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
+    (body.subst σ).at env = body.at (σ.environment env) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.layout_body_subst body σ env
+
+theorem LayoutBodyJudgment.Valid.subst {body : LayoutBodyJudgment Γ} (valid : body.Valid GF)
+    (σ : Substitution Γ Δ) : (body.subst σ).Valid GF :=
+  fun env => (body.at_subst σ env).symm ▸ valid (σ.environment env)
+
+theorem LayoutBodyJudgment.Valid.instantiate {body : LayoutBodyJudgment Γ} (valid : body.Valid GF)
+    (env : Env GF Γ) : ⊢ body.at env :=
+  valid env
+
+/-- F-jump at an existing layout demand, instantiated by the actual
+arguments at the continuation's entry lifetime context. -/
+theorem layout_jump_values {E : Edges Γ} {C : LayoutContinuations Γ} {T : LayoutResources Γ}
+    (target : LayoutContinuation Γ) (values : Vector (Val Γ) target.arity) (member : target ∈ C)
+    (transfer : ∀ env : Env GF Γ,
+      TypeCtxIncl (E.interp env) (target.entry.interp env) (T.interp env)
+        (target.demand.interp (env.extendVals (values.map env.resolveVal)))) :
+    (LayoutBodyJudgment.mk E target.entry C T (.jump target.target (values.map Path.root))).Valid GF :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.layout_jump_values target values member transfer
+
+end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OpenSort
