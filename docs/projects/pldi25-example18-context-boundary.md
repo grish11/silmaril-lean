@@ -314,6 +314,70 @@ trace through the extension of the helper table with `main`.
 [Empty-main statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Whole/EmptyMain/Thms.lean)
 [Physical return client](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Whole/EmptyMain/Checks.lean)
 
+## Certified installed contexts from empty main
+
+The frozen Example 18 corollary quantifies over a single syntactic
+context, an insertion name and parameter, and a surrounding program.
+It requires the surrounding bodies and context to be well formed, and
+the filled terms to have no free names outside the parameter. The
+program theorem compares the two resulting tables from empty main
+under source safety. In `open_to_closed`, the open call case uses
+safety at the actual source continuation to obtain its lookup, then
+instantiates the source-indexed `prog_rel` under the installed table
+resources and related arguments. Target call inversion yields the
+actual resolved body. After source dispatch, the body simulation
+returns to the logical continuation under the state interpretation.
+`open_to_closed_call` is the top-level specialization that takes
+source lookup as a premise. `log_rel_adequacy` derives `prog_rel` for
+the arbitrary surrounding functions by reflexivity plus insertion of
+the context-filled expression.
+
+`Certified.adequacy_with` takes actual installed tables and
+`Whole.LocalCalls` at the model chosen by the existing fresh allocator.
+The contract for `f` preserves the Reserved world and activation
+site, and the contract for `g` works under the Active world with a
+snapshot of the private heaplets and protected byte. They quantify over
+the actual installed lookup and related arguments to that callee. The
+contract premises cover the two local call boundaries. The allocation
+prefix, caller between the calls, scope close, and scheduler projection
+are derived. The seven-step allocation and reference prefix is
+independent of the table and establishes the same `Whole.Initial`
+from physical empty memory. The lookup of `main` on poison must expose
+the allocated caller under the supplied closing frames. The theorem
+inverts that real dispatch and matches every finite physical schedule
+from the singleton pool. It derives target progress and matches its
+slot-zero returns with equal source results.
+
+`Certified.adequacy` derives the `LocalCalls` premises for arbitrary
+tables whose installed `f` and `g` have finite `PurePlan` certificates.
+Each nested call certifies the actually installed entries and their
+bodies after parameter substitution. Each let continuation is checked
+for all related values. The induction gives `Closed` in any incoming
+world because these physical steps preserve each state's heap, trees
+and call set. Additional source lets prepend actual source work.
+Additional target lets consume a unit of rank if the source takes
+zero steps. The wrapper class is any finite stack of let-RHS or
+installed-call argument frames with certified pure resumptions. The
+existing frame rule plugs the actual caller steps under those frames.
+The checked instance is parameterized by both ambient tables. It
+runs the nested `f → helper → leaf` calls and the postlude let and
+`observe` call from literal empty main, and observes integer `42`
+on both sides.
+[Certified statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Whole/Certified/Thms.lean)
+[Checked client](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Whole/Certified/Checks.lean)
+
+The empty entry still uses the same one-root referent, seed and equal
+closure arguments. The certified pure class has finite nested call
+derivations, and the wrappers act on the result of a single hole.
+For the frozen theorem the missing interface is a derivation of the
+argument-indexed local ownership contracts from the logical
+interpretation of arbitrary well-formed installed bodies, along with
+compatibility for arbitrary well-formed closing contexts. General
+source-safety lookup and coherent infinite matching would then be
+needed at the whole-program boundary. The current scheduler result
+covers finite safety and returns with equality on the existing
+singleton, no-fork runtime.
+
 ## Remaining obligations
 
 The Graph continuation rule covers singleton scalar results and replay-safe
@@ -329,8 +393,8 @@ The budget-indexed relation leaves coherent infinite matching and
 fair adequacy for this open interface to prove. General syntactic
 context compatibility and empty-main adequacy for arbitrary
 well-formed surrounding programs with the frozen observation
-relation remain open. The certified empty-main theorem uses a
-singleton, no-fork pool and equality of returned results. The
+relation remain open. The certified empty-main theorems use
+singleton, no-fork pools and equality of returned results. The
 growing-pool proofs use supplied starting states and finite peer
 certificates.
 

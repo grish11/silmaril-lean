@@ -60,8 +60,8 @@ private theorem closed_body_subst (target : Bool) {name : String} (r : Source.Re
       Expr.subst.eq_9, Expr.subst.eq_10, Expr.subst.eq_11, Expr.subst.eq_12, Expr.subst.eq_13,
       Expr.subst.eq_17, Expr.subst.eq_19, Expr.subst.eq_20]
 
-private theorem main_apply (target : Bool) : (main target).apply (.val [.poison]) = body target := by
-  simp [main, OpenCall.Function.apply, body, newPlace, OpenCall.seq, Expr.subst.eq_1, Expr.subst.eq_8,
+theorem body_subst (target : Bool) (arg : Source.Result) : (body target).subst "main_arg" arg = body target := by
+  simp [body, newPlace, OpenCall.seq, Expr.subst.eq_1, Expr.subst.eq_8,
     Expr.subst.eq_10, Expr.subst.eq_13, Expr.subst.eq_17, Expr.subst.eq_20, closed_body_subst target _ (.inl rfl)]
 
 private theorem finish_binding (target : Bool) :
@@ -80,29 +80,35 @@ private theorem finish_binding (target : Bool) :
     exact targetClose
   · exact targetClose
 
-theorem bootstrap (target : Bool) :
-    Source.Steps (Head (program target)) 8 startExpr Sparse.empty (caller target) prepared := by
+theorem prepare (table : OpenCall.Program) (target : Bool) :
+    Source.Steps (Head table) 7 (body target) Sparse.empty (caller target) prepared := by
   let rest : Source.Expr := .letE (some "i") (.ref (.var "referent")) (closedBody target)
   let atRef : Source.Expr := .letE (some "i") (.ref (.place referent)) (closedBody target)
   let atBind : Source.Expr := .letE (some "i") (.val [pointer]) (closedBody target)
-  have entry : Source.PrimStep (Head (program target)) startExpr Sparse.empty (body target) Sparse.empty [] :=
-    ⟨[], _, _, rfl, (main_apply target).symm, .entry (.openCall (.pure (.callPS rfl)))⟩
   have allocation := plug_trace (.letRhs (some "referent") rest)
-    (Entry.Allocation.steps_new_place (program := program target) referent_fresh empty_wf seed)
+    (Entry.Allocation.steps_new_place (program := table) referent_fresh empty_wf seed)
   have next : rest.bindResult (some "referent") (.place referent) = atRef := by
     simp [rest, atRef, Expr.bindResult, Expr.subst.eq_13, Expr.subst.eq_8, Expr.subst.eq_1,
       Result.toExpr, closed_body_subst target _ (.inr rfl)]
-  have bindPlace : Source.PrimStep (Head (program target))
+  have bindPlace : Source.PrimStep (Head table)
       (.letE (some "referent") (.place referent) rest) prepared atRef prepared [] :=
     ⟨[], _, _, rfl, next.symm, .entry (.copyBind (.bind rfl))⟩
-  have refPlace : Source.PrimStep (Head (program target)) atRef prepared atBind prepared [] :=
+  have refPlace : Source.PrimStep (Head table) atRef prepared atBind prepared [] :=
     ⟨[.letRhs (some "i") (closedBody target)], _, _, rfl, rfl, .entry (.openCall (.pure (.refPS referent)))⟩
-  have bindPointer : Source.PrimStep (Head (program target)) atBind prepared (caller target) prepared [] :=
+  have bindPointer : Source.PrimStep (Head table) atBind prepared (caller target) prepared [] :=
     ⟨[], _, _, rfl, (finish_binding target).symm, .entry (.copyBind (.bind rfl))⟩
-  have tail : Source.Steps (Head (program target)) 3
+  have tail : Source.Steps (Head table) 3
       (.letE (some "referent") (.place referent) rest) prepared (caller target) prepared :=
     ⟨_, _, bindPlace, _, _, refPlace, _, _, bindPointer, rfl, rfl⟩
-  exact ⟨_, _, entry, trace_append allocation tail⟩
+  exact trace_append allocation tail
+
+theorem bootstrap (target : Bool) :
+    Source.Steps (Head (program target)) 8 startExpr Sparse.empty (caller target) prepared := by
+  have applied : (main target).apply (.val [.poison]) = body target :=
+    body_subst target (.val [.poison])
+  have entry : Source.PrimStep (Head (program target)) startExpr Sparse.empty (body target) Sparse.empty [] :=
+    ⟨[], _, _, rfl, applied.symm, .entry (.openCall (.pure (.callPS rfl)))⟩
+  exact ⟨_, _, entry, prepare (program target) target⟩
 
 private theorem callee_apply (extra : Bool) (v : Source.Result) :
     (callee extra).apply v = if extra then OpenCall.seq (.val []) v.toExpr else v.toExpr := by

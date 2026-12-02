@@ -55,9 +55,11 @@ They preserve all memory. Their arguments are supplied by the harness. -/
 
 /-- The bootstrap reaches the actual allocated caller operand before the
 whole-expression world takes over. -/
-@[expose] def MainWorld : World :=
-  fun t s => CallerWorld (program true) (program false) Eq t s ∨
-    ∃ n a b, Source.Steps (Entry.Allocation.Head (program true)) n a t (caller true) prepared ∧
-      Source.Steps (Entry.Allocation.Head (program false)) n b s (caller false) prepared
+@[expose] def BootWorld (target source : Program) : World :=
+  fun t s => CallerWorld target source Eq t s ∨
+    ∃ n a b, Source.Steps (Entry.Allocation.Head target) n a t (caller true) prepared ∧
+      Source.Steps (Entry.Allocation.Head source) n b s (caller false) prepared
+
+abbrev MainWorld : World := BootWorld (program true) (program false)
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Whole.EmptyMain
