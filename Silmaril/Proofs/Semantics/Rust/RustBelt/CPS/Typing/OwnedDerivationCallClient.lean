@@ -26,7 +26,7 @@ theorem ordinary_call_derived : MainDerivation "return" ordinaryCallBody := by
     exact Body.returnBox (by decide) (by decide) (.perm (.refl _))
   · apply Body.newLifetime [parent]
     intro child
-    apply Body.letCall
+    apply Body.letCall (declared := call_outlives_nil _ _)
       (rest := [(.var "moveBox", .function (.fixed moveBoxSignature)), (.var "frame", .whole (.uninit 2))])
       (.fixed moveBoxSignature) () #v["arg"] (by decide) (by decide) (by decide)
       (by simp) (by simp) List.mem_cons_self
@@ -88,7 +88,7 @@ theorem borrowed_call_derived : MainDerivation "return" borrowedCallBody := by
         (.var "readBox", .function (.fixed sig)), (.var "frame", .whole (.uninit 2))]) (l₂ := [])))
     apply Body.packUnique (κ := child) (ty := .sum [.unit]) (by decide) (by decide)
       ((List.Perm.cons _ (.swap _ _ _)).trans (.swap _ _ _))
-    apply Body.letCall
+    apply Body.letCall (declared := call_outlives_nil _ _)
       (rest := [(.var "owner", .blockedBox child (.sum [.unit])), (.var "readBox", .function (.fixed sig)),
         (.var "frame", .whole (.uninit 2))])
       (.fixed sig) () #v["argument"] (by decide) (by decide) (by decide) (by simp) (by simp) (by simp)
@@ -135,7 +135,7 @@ theorem returned_borrow_derived : MainDerivation "return" returnedBorrowBody := 
         (.var "roundTrip", .function (.fixed sig)), (.var "frame", .whole (.uninit 2))]) (l₂ := [])))
     apply Body.packUnique (κ := child) (ty := .sum [.unit]) (by decide) (by decide)
       ((List.Perm.cons _ (.swap _ _ _)).trans (.swap _ _ _))
-    apply Body.letCall
+    apply Body.letCall (declared := call_outlives_nil _ _)
       (rest := [(.var "owner", .blockedBox child (.sum [.unit])), (.var "roundTrip", .function (.fixed sig)),
         (.var "frame", .whole (.uninit 2))])
       (.fixed sig) () #v["argument"] (by decide) (by decide) (by decide) (by simp) (by simp) (by simp)
@@ -227,7 +227,7 @@ theorem lifetime_instantiation_derived : MainDerivation "return" lifetimeInstant
       .fromParents (List.mem_cons_of_mem _ List.mem_cons_self) (by simp)
     have rightLive : CallLifetime [(right, [left]), (left, []), (parent, [])] right :=
       .fromParents List.mem_cons_self (by simpa using leftLive)
-    apply Body.letCall (rest := [rightBlocked, leftInput, leftBlocked, fn])
+    apply Body.letCall (declared := call_outlives_nil _ _) (rest := [rightBlocked, leftInput, leftBlocked, fn])
       lifetimeRoundTrip #v[right] #v["rightArg"] (by decide) (by decide) (by decide) (by simp) (by simp) (by simp [fn])
     · intro κ member
       have found : κ = right ∨ κ = left ∨ κ = parent := by simpa using member
@@ -254,7 +254,7 @@ theorem lifetime_instantiation_derived : MainDerivation "return" lifetimeInstant
         apply Body.endLifetime
         simp [unblockContext, Slot.unblock, rightBlocked, leftInput, leftBlocked, fn, distinctKeys]
         apply Body.delete (ty := .initialized tag) (by decide) (.perm (.refl _))
-        apply Body.letCall (rest := [leftBlocked, fn])
+        apply Body.letCall (declared := call_outlives_nil _ _) (rest := [leftBlocked, fn])
           lifetimeRoundTrip #v[left] #v["leftArg"] (by decide) (by decide) (by decide) (by simp) (by simp) (by simp)
         · intro κ member
           have found : κ = left ∨ κ = parent := by simpa using member
@@ -345,7 +345,7 @@ theorem indexed_borrow_call_derived : MainDerivation "return" indexedBorrowCallB
       .fromParents (List.mem_cons_of_mem _ List.mem_cons_self) (by simp)
     have rightLive : CallLifetime [(right, [left]), (left, []), (parent, [])] right :=
       .fromParents List.mem_cons_self (by simpa using leftLive)
-    apply Body.letCall (rest := [rightBlocked, leftBlocked, fn])
+    apply Body.letCall (declared := call_outlives_nil _ _) (rest := [rightBlocked, leftBlocked, fn])
       indexedBorrowScheme #v[left, right] #v["leftArg", "rightArg"]
       (by decide) (by decide) (by decide) (by simp) (by simp) (by simp [fn])
     · intro κ member

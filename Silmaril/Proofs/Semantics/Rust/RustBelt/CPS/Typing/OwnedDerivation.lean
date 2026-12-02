@@ -152,7 +152,7 @@ theorem body_closed {ret returnL scope T e localCont L returnTy required} (deriv
         · exact List.mem_cons_of_mem _ (List.mem_append_left _ member))
     simpa [Expr.Closed, List.filterMap_map, Function.comp_def] using
       Bool.and_eq_true_iff.mpr ⟨tailIH, closed⟩
-  | @letCall _ _ _ _ _ _ _ scope _ _ fn out next _ _ args _ _ _ fnBound bound _ _ _ _ _ ih =>
+  | @letCall _ _ _ _ _ _ _ scope _ _ fn out next _ _ args _ _ _ fnBound bound _ _ _ _ _ _ ih =>
     apply let_cont_closed (params := [out])
     · exact closed_weaken _ ih (fun _ mem => List.mem_cons_of_mem _ mem)
     · have argClosed : Expr.areClosed ("_k" :: scope) (args.toList.map Expr.var) = true := by
@@ -1198,23 +1198,6 @@ private theorem external_member (E : ExternalCtx) (short long : Lft) (edge : (sh
       iexact Hedge
     · iapply ih tail $$ Hrest
 
-private theorem external_subset {E required : ExternalCtx} (available : required ⊆ E) :
-    externalCtx (GF := GF) E ⊢ externalCtx required := by
-  induction required with
-  | nil =>
-    iintro _
-    iunfold externalCtx
-    itrivial
-  | cons edge rest ih =>
-    obtain ⟨short, long⟩ := edge
-    change externalCtx E ⊢ iprop(lifetimeIncl short long ∗ externalCtx rest)
-    iintro #HE
-    isplitl []
-    · have own : externalCtx E ⊢ lifetimeIncl (GF := GF) short long :=
-        external_member E short long (available List.mem_cons_self)
-      iapply own $$ HE
-    · iapply ih (fun edge mem => available (List.mem_cons_of_mem _ mem)) $$ HE
-
 theorem lifetime_inclusion_interp (E : ExternalCtx) {required : ExternalCtx} {L : LocalCtx}
     {short long : Lft} (available : required ⊆ E) (incl : LifetimeInclusion L required short long) :
     Borrow.LocalLifetimeIncl (GF := GF) E L short long := by
@@ -1292,16 +1275,42 @@ theorem instantiated_result_rejects_mismatch {n m : Nat} {signature : FunctionSi
   have same : selected[i] = selected[j] := by simpa using member
   exact different same
 
+private theorem external_sat_of_inclusions (E : ExternalCtx) (L : LocalCtx) (target : ExternalCtx)
+    (incl : ∀ edge ∈ target, Borrow.LocalLifetimeIncl (GF := GF) E L edge.1 edge.2) :
+    ExternalCtxSat (GF := GF) E L target := by
+  induction target with
+  | nil =>
+    intro q
+    iintro _ !> _
+    iunfold externalCtx
+    itrivial
+  | cons edge rest ih =>
+    obtain ⟨short, long⟩ := edge
+    intro q
+    iintro HL
+    have head : Borrow.LocalLifetimeIncl (GF := GF) E L short long := incl (short, long) List.mem_cons_self
+    ihave #Hedge := head q $$ HL
+    ihave #Hrest := ih (fun e mem => incl e (List.mem_cons_of_mem _ mem)) q $$ HL
+    iintro !> #HE
+    have same : lifetimeIncl (GF := GF) short long = lft_incl (TypeG.atomicName GF) short long := rfl
+    isimp only [externalCtx, same]
+    isplitl []
+    · iapply Hedge $$ HE
+    · iapply Hrest $$ HE
+
 theorem call_external_sat {n : Nat} (signature : FunctionSignature n) (E : ExternalCtx) (L : LocalCtx)
-    (borrowsLive : signature.borrowLifetimes ⊆ L.map Prod.fst) (fresh : Lft) :
+    {required : ExternalCtx} (available : required ⊆ E)
+    (borrowsLive : signature.borrowLifetimes ⊆ L.map Prod.fst)
+    (declared : CallOutlives L required signature.declaredOutlives) (fresh : Lft) :
     ExternalCtxSat (GF := GF) (callExternal E (L.map Prod.fst) fresh) L (signature.external fresh) := by
-  have included : signature.external fresh ⊆ callExternal E (L.map Prod.fst) fresh := by
-    intro edge mem
-    obtain ⟨κ, member, rfl⟩ := List.mem_map.mp mem
-    exact List.mem_append_left _ (List.mem_map_of_mem (borrowsLive member))
-  intro q
-  iintro _ !> HE
-  iapply external_subset included $$ HE
+  apply external_sat_of_inclusions
+  intro edge mem
+  rcases List.mem_append.mp mem with declaredEdge | generatedEdge
+  · exact lifetime_inclusion_interp _ (fun e member => List.mem_append_right _ (available member))
+      (declared edge declaredEdge)
+  · obtain ⟨κ, member, rfl⟩ := List.mem_map.mp generatedEdge
+    exact lifetime_inclusion_interp _ (fun _ h => h)
+      (.externalEdge (List.mem_append_left _ (List.mem_map_of_mem (borrowsLive member))))
 
 private theorem closed_function_instruction {n : Nat} (E : ExternalCtx) (L : LocalCtx)
     (scheme : FunctionScheme n) (ret : String) (params : Vector String n) (body : Expr)
@@ -1342,6 +1351,7 @@ private theorem typed_let_call {n : Nat} (E : ExternalCtx) {required : ExternalC
     (available : required ⊆ E)
     (alive : ∀ κ ∈ L.map Prod.fst, CallLifetime L κ required)
     (borrowsLive : (scheme.instantiate x).borrowLifetimes ⊆ L.map Prod.fst)
+    (declared : CallOutlives L required (scheme.instantiate x).declaredOutlives)
     (extract : TypeCtxExtractCtx E L (callPathInputs (scheme.instantiate x).interp ps) T rest) :
     (∀ r : Value, typedBody E L C (.hasty r.toExpr (Slot.whole (scheme.instantiate x).result.contents).own :: rest)
       (Expr.substBinder (.named out) r.toExpr next)) ⊢
@@ -1350,7 +1360,7 @@ private theorem typed_let_call {n : Nat} (E : ExternalCtx) {required : ExternalC
   rw [← packed_box_argument]
   exact type_letcall x E L C T rest p ps scheme.interp
     (.named out) next closed closedP closedPs known (fun κ mem => call_lifetime_interp E available (alive κ mem))
-    (call_external_sat (scheme.instantiate x) E L borrowsLive) extract
+    (call_external_sat (scheme.instantiate x) E L available borrowsLive declared) extract
 
 private theorem typed_under_binder {returnTy : FunctionArgument} (E : ExternalCtx) (L : LocalCtx) {returnL : LocalCtx} (ret : String)
     (localCont : LocalTargets) (C : ContCtx GF)
@@ -1804,7 +1814,7 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     exact typed_under_binder E L ret localCont C env scope name T (.function scheme)
       next names matching pathsBound fresh rfl (tailIH E available C)
   | @letCall ret returnL returnTy required L localCont n scope T rest fn out next scheme x args
-      fresh labelFresh distinct fnBound bound known alive borrowsLive take tail ih =>
+      fresh labelFresh distinct fnBound bound known alive borrowsLive declared take tail ih =>
     rw [close_let_call env _ _ _ _ names fresh labelFresh distinct]
     have closedP := scope_after env names (path_closed (.var fnBound))
     have closedPs : ∀ p ∈ (args.toList.map Expr.var).map env.close, p.Closed [] := by
@@ -1819,7 +1829,7 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     have extract := extract_inputs_frame_interp (GF := GF) E L env take
     rw [← call_paths_interp signature env args] at extract
     iapply typed_let_call E L C _ _ _ _ (by simp) scheme x out (env.close next)
-      (close_for_binder env out names (body_closed tail)) closedP closedPs memFn available alive borrowsLive extract
+      (close_for_binder env out names (body_closed tail)) closedP closedPs memFn available alive borrowsLive declared extract
     exact typed_under_binder E L ret localCont C env scope out rest (.whole signature.result.contents)
       next names matching (inputs_frame_bound take pathsBound) fresh rfl (ih E available C)
   | @forgetFunction ret returnL returnTy required L localCont n scope T rest p e scheme take tail ih =>
