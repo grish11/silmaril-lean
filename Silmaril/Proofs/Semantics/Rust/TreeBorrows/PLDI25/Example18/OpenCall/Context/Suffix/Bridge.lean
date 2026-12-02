@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Suffix.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Defs
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Simulation.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Thms
@@ -12,6 +13,7 @@ open Silmaril.Semantics.Rust.TreeBorrows.PLDI25
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent
 open PhaseScheduler (Model Active CleanupPhase PostExit afterFree)
 open Source (PrimStep Steps)
 
@@ -41,31 +43,61 @@ private theorem cleanup_return {m : Model} {t s : PhaseScheduler.Slot} {v : Sour
   | ended => cases done
   | returned post => cases done; exact ⟨rfl, rfl, post⟩
 
+def cleanup_simulation {m : Model} {rel : ResultRel}
+    (zero : m.scalarRel (.integer 0) (.integer 0)) (empty : rel (.val []) (.val [])) :
+    Simulation m.targetProgram m.sourceProgram (CleanupWorld m) rel where
+  related rank t s := rank = Callee.rank (asThread t.1) ∧
+    CleanupPhase m (asThread t.1, t.2) (asThread s.1, s.2)
+  state h := ⟨_, _, h.2⟩
+  finish := by
+    rintro _ ⟨a, t⟩ ⟨b, s⟩ v ⟨_, phase⟩ ready
+    obtain ⟨rfl, atB, _⟩ := cleanup_return (v := v) phase (by simp [asThread, ready])
+    have eq : b = (.val [] : Source.Expr) := asThread_injective atB
+    subst b
+    exact ⟨.val [], 0, s, ⟨rfl, rfl⟩, ⟨_, _, phase⟩, empty⟩
+  ready := by
+    rintro _ ⟨a, t⟩ ⟨b, s⟩ ⟨_, phase⟩ running
+    have atA : asThread a = .inl a := by simp [asThread, running]
+    obtain ⟨out, next, act⟩ := PhaseScheduler.cleanup_progress zero phase atA
+    obtain ⟨c, edge, _⟩ := (Entry.Scheduled.activation_step_iff ⟨out, next, act⟩).mpr act
+    exact ⟨(c, next), edge⟩
+  advance := by
+    rintro _ ⟨a, t⟩ ⟨b, s⟩ ⟨out, next⟩ ⟨rfl, phase⟩ actual
+    have running := Entry.Scheduled.running_primitive actual
+    have atA : asThread a = .inl a := by simp [asThread, running]
+    have progress := PhaseScheduler.cleanup_progress zero phase atA
+    have leaf := (Entry.Scheduled.activation_step_iff progress).mp ⟨out, actual, rfl⟩
+    obtain ⟨count, peer, nextS, run, rest, rank⟩ := PhaseScheduler.cleanup_match zero phase atA leaf
+    obtain ⟨outS, rfl, trace⟩ := trace_of_activation run rfl
+    exact ⟨count, _, (outS, nextS), trace, rank, rfl, rest⟩
+
+theorem cleanup_coherent {m : Model} {rel : ResultRel} (zero : m.scalarRel (.integer 0) (.integer 0))
+    (empty : rel (.val []) (.val [])) {a b : Source.Expr} {t s : Sparse.State}
+    (phase : CleanupPhase m (asThread a, t) (asThread b, s)) :
+    Relates m.targetProgram m.sourceProgram (CleanupWorld m) rel (a, t) (b, s) :=
+  ⟨_, cleanup_simulation zero empty, rfl, phase⟩
+
 theorem cleanup_at {m : Model} {rel : ResultRel} (zero : m.scalarRel (.integer 0) (.integer 0))
     (empty : rel (.val []) (.val [])) {n : Nat} {a b : Source.Expr} {t s : Sparse.State}
     (phase : CleanupPhase m (asThread a, t) (asThread b, s)) :
     MatchAt m.targetProgram m.sourceProgram (CleanupWorld m) rel n (Callee.rank (asThread a)) a t b s := by
+  let sim := cleanup_simulation zero empty
   induction n generalizing a b t s with
-  | zero => exact ⟨_, _, phase⟩
+  | zero => exact sim.state (t := (a, t)) (s := (b, s)) ⟨rfl, phase⟩
   | succ n ih =>
-    refine ⟨⟨_, _, phase⟩, ?_⟩
+    have held : sim.related (Callee.rank (asThread a)) (a, t) (b, s) := ⟨rfl, phase⟩
+    refine ⟨sim.state held, ?_⟩
     cases ready : a.toResult with
     | some v =>
-      obtain ⟨rfl, atB, _⟩ := cleanup_return (v := v) phase (by simp [asThread, ready])
-      have eq : b = (.val [] : Source.Expr) := asThread_injective atB
-      subst b
-      exact .inl ⟨_, .val [], 0, s, rfl, ⟨rfl, rfl⟩, ⟨_, _, phase⟩, empty⟩
+      obtain ⟨w, count, back, trace, kept, values⟩ := sim.finish held ready
+      exact .inl ⟨v, w, count, back, rfl, trace, kept, values⟩
     | none =>
-      have atA : asThread a = .inl a := by simp [asThread, ready]
-      obtain ⟨out, next, act⟩ := PhaseScheduler.cleanup_progress zero phase atA
-      have progress : Concurrent.Reducible (Activation.Step m.targetProgram) t a := ⟨out, next, act⟩
-      obtain ⟨c, edge, _⟩ := (Entry.Scheduled.activation_step_iff progress).mpr act
-      refine .inr ⟨rfl, ⟨c, next, edge⟩, ?_⟩
-      intro outT nextT actual
-      have leaf := (Entry.Scheduled.activation_step_iff progress).mp ⟨outT, actual, rfl⟩
-      obtain ⟨count, peer, nextS, run, rest, rank⟩ := PhaseScheduler.cleanup_match zero phase atA leaf
-      obtain ⟨outS, rfl, trace⟩ := trace_of_activation run rfl
-      exact ⟨count, _, outS, nextS, trace, rank, ih rest⟩
+      obtain ⟨⟨out, next⟩, chosen⟩ := sim.ready held ready
+      refine .inr ⟨rfl, ⟨out, next, chosen⟩, ?_⟩
+      intro a' t' actual
+      obtain ⟨count, _, ⟨b', s'⟩, trace, decrease, rfl, phase'⟩ :=
+        sim.advance (t' := (a', t')) held actual
+      exact ⟨count, _, b', s', trace, decrease, ih phase'⟩
 
 private theorem close_suffixWith (env : List (String × Source.Result)) (cell token : Source.Expr) (target : Bool) :
     close env (suffixWith cell token target) = suffixWith (close env cell) (close env token) target := by

@@ -213,6 +213,11 @@ theorem close_call (env : List (String × Source.Result)) (name : String) (arg :
     close env (.call (.val [.function name]) arg) = .call (.val [.function name]) (close env arg) :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.close_call env name arg
 
+/-- A recognized result is the expression of that result. -/
+theorem expr_of_result {e : Source.Expr} {r : Source.Result} (atResult : e.toResult = some r) :
+    e = r.toExpr :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.expr_of_result atResult
+
 /-- Recover exact primitive syntax from the thread representation. -/
 theorem asThread_injective {a b : Source.Expr} (same : asThread a = asThread b) : a = b :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.asThread_injective same

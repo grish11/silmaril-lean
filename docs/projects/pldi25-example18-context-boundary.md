@@ -405,8 +405,9 @@ all-budgets relation under actual successors. The generic
 `Coherent.Simulation` also accepts a smaller independently proved
 successor-closed invariant. Its natural-number rank supplies the
 well-founded stutter branch. The proof derives every finite
-`MatchAt` budget from that invariant. Uniform closure for the
-full #7129 interface has not been established by this argument.
+`MatchAt` budget from that invariant. The full all-budgets relation would still need a proof of
+uniform closure. The certified interface below uses its physical
+phase invariants directly.
 
 `Coherent.match_stream` follows a supplied infinite physical
 target stream of positive finite chunks. At each boundary it extends
@@ -441,6 +442,71 @@ cyclic call on allocated memory.
 [Coherent statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Thms.lean)
 [Recursive client](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Checks.lean)
 
+## Coherent certified contexts from literal empty main
+
+The coherent entry theorem builds the witness phase by phase. The
+actual main dispatch uses the installed lookup on the poison
+argument and the checked application into the frame stack.
+The allocation driver takes its seven checked steps on each side,
+including the reference to the allocated root. The next twelve
+checked steps choose the private caller cell, start the call and
+retag, producing the Reserved site. The four checked activation
+steps produce the Active site for the actual `g` call. At each
+prefix position, the target primitive is inverted against the
+known edge and one physical source edge is consumed. The suffix
+of the prefix and the continuation are independent of any target
+budget.
+
+`Certified.Coherent.LocalCalls` gives the source-indexed actual
+lookup and a successor-closed witness for the applied bodies at
+their related arguments. At `f` the witness carries the Reserved
+site. At `g` it carries `CallOwnership` with the Active protector
+and the entry snapshot of the private heaplets and protected byte.
+On return, the frame rule passes the ownership recovered after
+the actual source completion to the continuation. For a running
+hole, it inverts the selected step under the frame, lifts the
+matched source trace under the source frame, and retains the
+witness and rank. At a return, the physical let or call dispatch
+supplies a positive source step so the next continuation can use
+its own rank.
+
+The checked cleanup phase already supplies budget-independent
+progress and matching of each selected primitive. Its coherent
+adapter uses the same `cleanup_match` trace, rank and next phase as
+the finite proof, retaining publication and call removal through
+the unit observation. The finite cleanup theorem now uses the
+same adapter. The wrapper proof composes these frame rules for the
+existing let-RHS and installed-call argument frames.
+
+The finite `PurePlan` class derives the local coherent contracts
+by induction. A source-only let is prepended to the physical source
+trace, a target-only let spends one unit of rank, and each nested
+installed dispatch takes one paired step. The older
+`Callee.Body` certificates also give pure plans on the empty-main
+footprint, which provides no external write permits.
+`Certified.Coherent.adequacy` therefore accepts the original
+certified pure interface and packages target safety, matched
+finite returns, and conditional fair-divergence transfer on the
+original singleton pools. The existing nested-call and wrapper
+client uses this theorem to match its physical return of `42`.
+
+`Certified.Coherent.adequacy_with` also accepts local invariants
+for bodies that diverge. The checked `g` instance repeatedly
+dispatches the installed entry at a literal argument and keeps
+the Active ownership world across each paired physical step.
+A 27-step target round from literal empty main reaches this loop
+after activation. Repeated slot-zero selections give a fair
+infinite target run, and the coherent whole-program theorem gives
+a fair infinite source run from its own empty main.
+
+The general bounded `Certified.CallsAtEntry` contract still needs
+a local successor-closure argument for each body before it can
+supply `Certified.Coherent.CallsAtEntry`. The current runtime
+result is for singleton no-fork pools, the original allocated
+root and arguments, and the existing certified wrapper class.
+[Whole-program statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Whole/Certified/Coherent/Thms.lean)
+[Literal recursive client](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Whole/Certified/Coherent/Checks.lean)
+
 ## Remaining obligations
 
 The Graph continuation rule covers singleton scalar results and replay-safe
@@ -452,10 +518,8 @@ related arguments and ownership across their permitted interference.
 The checked literal call inversion can consume progress at the source
 slot. A contextual theorem also needs to obtain such progress under
 reachable source safety for general surrounding programs and contexts.
-The full certified-context interface still needs a derivation of
-successor closure to consume the coherent singleton theorem. A
-multi-thread lift also needs rank and ownership transport across
-other slots, and coverage for active source peers. General syntactic
+A multi-thread lift needs rank and ownership transport across other
+slots and coverage for active source peers. General syntactic
 context compatibility and empty-main adequacy for arbitrary
 well-formed surrounding programs with the frozen observation
 relation remain open. The certified empty-main theorems use
