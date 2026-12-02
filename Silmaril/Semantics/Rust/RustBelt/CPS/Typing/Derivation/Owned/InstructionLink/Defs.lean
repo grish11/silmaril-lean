@@ -37,20 +37,23 @@ structure InstructionFamily where
   instantiate : scheme.Parameter → Lft → InstructionDecl
 
 /-- A linking catalog contains fixed declarations and families that can be
-instantiated under function binders. -/
+instantiated under function or local lifetime binders. -/
 structure InstructionImports where
   fixed : List InstructionDecl := []
   families : List InstructionFamily := []
+  lifetimeFamilies : List (Lft → InstructionDecl) := []
 
 instance : Coe (List InstructionDecl) InstructionImports where
-  coe decls := ⟨decls, []⟩
+  coe decls := { fixed := decls }
 
 /-- An imported leaf selects either a fixed declaration or one instance of
-a listed family. Selection depends only on source signature syntax. -/
+a listed family at the source signature or local lifetime index. -/
 inductive InstructionImports.Contains (imports : InstructionImports) : InstructionDecl → Prop where
   | fixed {decl : InstructionDecl} (member : decl ∈ imports.fixed) : imports.Contains decl
   | instantiate (family : InstructionFamily) (member : family ∈ imports.families)
       (selected : family.scheme.Parameter) (call : Lft) : imports.Contains (family.instantiate selected call)
+  | atLifetime (family : Lft → InstructionDecl) (member : family ∈ imports.lifetimeFamilies)
+      (κ : Lft) : imports.Contains (family κ)
 
 /-- A client instruction comes from the ordinary source judgment or a
 syntactically scoped declaration at its exact local lifetime context. -/
@@ -110,6 +113,16 @@ inductive InstructionClient (imports : InstructionImports) :
       (resources : ContextIncl L E T U)
       (tail : InstructionClient imports ret returnL scope U e offered entryL returnTy E) :
       InstructionClient imports ret returnL scope T e localCont L returnTy E
+  /-- Frozen Newlft. Check the linked tail at every fresh local lifetime index. -/
+  | newLifetime {ret returnL scope T next localCont L returnTy E} (parents : List Lft)
+      (tail : ∀ κ : Lft,
+        InstructionClient imports ret returnL scope T next localCont ((κ, parents) :: L) returnTy E) :
+      InstructionClient imports ret returnL scope T (.letIn .anon newLifetimeExpr next) localCont L returnTy E
+  /-- Frozen Endlft. The linked tail receives the exact context after unblocking. -/
+  | endLifetime {ret returnL scope T next localCont L returnTy E κ parents}
+      (tail : InstructionClient imports ret returnL scope (unblockContext κ T) next localCont L returnTy E) :
+      InstructionClient imports ret returnL scope T (.letIn .anon endLifetimeExpr next)
+        localCont ((κ, parents) :: L) returnTy E
   | ifBool {ret returnL scope T p yes no localCont L returnTy E}
       (bound : PathBound scope p) (condition : (p, .value .boolean) ∈ T)
       (whenTrue : InstructionClient imports ret returnL scope T yes localCont L returnTy E)

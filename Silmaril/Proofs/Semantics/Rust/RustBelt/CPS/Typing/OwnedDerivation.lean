@@ -3326,6 +3326,29 @@ private theorem typed_function_intro {n : Nat} {scope : List String} {input : Ow
   exact type_rec_captures E L fn.scheme.interp fn.self fn.ret (fn.params.map Binder.named) code closed closedCaptures
     (capture_context_copy env input captures.copy) (send_context_interp env input captures.send) lowered
 
+private theorem source_new_lifetime_typed (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
+    (env : Environment) {scope T next} (parents : List Lft) (names : env.names.Perm scope)
+    (closed : next.Closed scope)
+    (tail : ∀ κ : Lft, ⊢ typedBody E ((κ, parents) :: L) C (Context.interp env T) (env.close next)) :
+    ⊢ typedBody E L C (Context.interp env T) (env.close (.letIn .anon newLifetimeExpr next)) := by
+  rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]),
+    close_closed env newLifetimeExpr (by rfl)]
+  iapply type_newlft E L C (Context.interp env T) parents (env.close next) (scope_after env names closed)
+  iintro %κ
+  exact tail κ
+
+private theorem source_end_lifetime_typed (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
+    (env : Environment) {scope T next} (κ : Lft) (parents : List Lft) (names : env.names.Perm scope)
+    (closed : next.Closed scope)
+    (tail : ⊢ typedBody E L C (Context.interp env (unblockContext κ T)) (env.close next)) :
+    ⊢ typedBody E ((κ, parents) :: L) C (Context.interp env T)
+      (env.close (.letIn .anon endLifetimeExpr next)) := by
+  rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]),
+    close_closed env endLifetimeExpr (by rfl)]
+  iapply type_endlft_unblock_entries E L C _ κ parents (env.close next) (scope_after env names closed)
+  isimp only [← unblock_context_interp κ env T]
+  exact tail
+
 private theorem source_if_typed (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
     (env : Environment) {T : OwnedDerivation.Context} {p yes no : Expr}
     (condition : (p, .value .boolean) ∈ T)
@@ -3815,12 +3838,8 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     iapply typed_body_equalize_lft E L C (Context.interp env T) κ parent (env.close e)
     exact ih (equalizedExternal E κ parent) edges C env names matching pathsBound
   | @newLifetime ret returnL returnTy required L localCont scope T next parents tail ih =>
-    rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]),
-      close_closed env newLifetimeExpr (by rfl)]
-    iapply type_newlft E L C (Context.interp env T) parents (env.close next)
-      (scope_after env names (body_closed (tail static)))
-    iintro %κ
-    exact ih κ E available C env names matching pathsBound
+    exact source_new_lifetime_typed E L C env parents names (body_closed (tail static))
+      (fun κ => ih κ E available C env names matching pathsBound)
   | @newLifetimeWithAtom ret returnL returnTy required L localCont scope T next parents tail ih =>
     rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]),
       close_closed env newLifetimeExpr (by rfl)]
@@ -3829,12 +3848,8 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     iintro %a
     exact ih a E available C env names matching pathsBound
   | @endLifetime ret returnL returnTy required L localCont scope T next κ parents tail ih =>
-    rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]),
-      close_closed env endLifetimeExpr (by rfl)]
-    iapply type_endlft_unblock_entries E L C _ κ parents (env.close next)
-      (scope_after env names (body_closed tail))
-    isimp only [← unblock_context_interp κ env T]
-    exact ih E available C env names matching (unblocked_paths κ pathsBound)
+    exact source_end_lifetime_typed E L C env κ parents names (body_closed tail)
+      (ih E available C env names matching (unblocked_paths κ pathsBound))
   | @jump ret returnL required localCont scope T p ty _ bound unit take =>
     obtain ⟨arg, argValue⟩ := close_var_value env p (names.mem_iff.mpr bound)
     have unitBox : boxOwnership ty.width (ty.own (GF := GF)) = boxOwnership 0 unitOwnership := by
@@ -4208,6 +4223,12 @@ theorem instruction_client_closed {imports ret returnL scope T e localCont L ret
       client_instruction_closed instruction] using ih
 
   | consequence _ _ _ _ ih => exact ih
+  | newLifetime _ _ ih =>
+    simpa [Expr.Closed, Expr.letIn, Expr.isClosed, Expr.areClosed, Binder.names, Binder.name?,
+      List.filterMap, newLifetimeExpr] using ih static
+  | endLifetime _ ih =>
+    simpa [Expr.Closed, Expr.letIn, Expr.isClosed, Expr.areClosed, Binder.names, Binder.name?,
+      List.filterMap, endLifetimeExpr] using ih
   | ifBool bound _ _ _ yes no =>
     simp [Expr.Closed, Expr.isClosed, Expr.areClosed, path_closed bound, yes, no]
   | caseOwn _ bound _ _ length _ _ ih => exact sum_case_closed bound length ih
@@ -4381,6 +4402,12 @@ theorem instruction_client_typed {imports ret returnL scope T e localCont L retu
   | consequence lifetimes continuations resources _ ih =>
     exact source_consequence_typed E C env available lifetimes continuations resources matching pathsBound
       (fun D => ih E available D env names)
+  | @newLifetime ret returnL scope T next localCont L returnTy required parents tail ih =>
+    exact source_new_lifetime_typed E L C env parents names (instruction_client_closed (tail static))
+      (fun κ => ih κ E available C env names matching pathsBound)
+  | @endLifetime ret returnL scope T next localCont L returnTy required κ parents tail ih =>
+    exact source_end_lifetime_typed E L C env κ parents names (instruction_client_closed tail)
+      (ih E available C env names matching (unblocked_paths κ pathsBound))
   | @ifBool ret returnL scope T p yes no localCont L returnTy required _ condition _ _ ihYes ihNo =>
     exact source_if_typed E L C env condition (ihYes E available C env names matching pathsBound)
       (ihNo E available C env names matching pathsBound)
