@@ -201,6 +201,69 @@ leaves smaller than the width; `repo_*` rows exist only at 4096, 8192 and 32768 
 | div_pow2 | 36 | 35 | 35 | 35 | 31 | 27 | 29 | 34 | 53 | 103 |
 | shift | 26 | 29 | 21 | 26 | 23 | 22 | 22 | 30 | 23 | 24 |
 
+## Splitting and joining halves (second run)
+
+A second run, with the same method, 35 samples per cell and the same data, times the split of a
+`W`-bit number into two `W/2`-bit halves and the join back:
+
+```sh
+python3 -I benchmarks/packed-nat/bench.py --runs 5 --reps 7 \
+  --only "split_lo|split_hi|join_halves" --raw raw-split.tsv > summary-split.tsv
+```
+
+The raw samples are in [`raw-split-2026-12-02.tsv`](raw-split-2026-12-02.tsv). Rows:
+
+- **Low half.** `mask` is `Nat.land X (PackedNat.mask h)`; `mask_lit` uses a precomputed
+  mask numeral. `mod_pow2` is `Nat.mod X (Nat.pow 2 h)`, `mod_lit` uses a precomputed `2 ^ h`
+  numeral, and `mod_inst` is `X % 2 ^ h`.
+- **High half.** `shift` is `Nat.shiftRight X h`. `div_*` are the same three division forms.
+- **Join.** `lor_shift` is `Nat.lor LO (Nat.shiftLeft HI h)`. `add_mul_*` is
+  `LO + 2 ^ h * HI` in the same three forms.
+- **API.** `api_low`, `api_high` and `api_join` are `PackedNat.low`, `high` and `join` on
+  structure values (including projections and the bound's structure).
+
+Median µs per check, minus `control`:
+
+| width (bits) | 128 | 256 | 512 | 1024 | 2048 | 4096 | 8192 | 16384 | 32768 | 65536 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| control (µs, absolute) | 112 | 111 | 114 | 110 | 111 | 111 | 112 | 110 | 112 | 114 |
+| samples per cell | 35 | 35 | 35 | 35 | 35 | 35 | 35 | 35 | 35 | 35 |
+| **join_halves** | | | | | | | | | | |
+| add_mul_inst | 83 | 87 | 83 | 87 | 86 | 90 | 92 | 96 | 106 | 142 |
+| add_mul_lit | 5 | 6 | 4 | 7 | 7 | 7 | 9 | 17 | 25 | 58 |
+| add_mul_pow2 | 21 | 26 | 20 | 22 | 23 | 25 | 28 | 36 | 43 | 77 |
+| api_join | 38 | 39 | 36 | 38 | 37 | 39 | 38 | 40 | 39 | 43 |
+| lor_shift | 18 | 18 | 11 | 22 | 15 | 18 | 20 | 20 | 20 | 25 |
+| **split_hi** | | | | | | | | | | |
+| api_high | 35 | 33 | 33 | 38 | 38 | 36 | 35 | 42 | 34 | 44 |
+| div_inst | 60 | 65 | 62 | 70 | 66 | 68 | 70 | 76 | 93 | 138 |
+| div_lit | 1 | 1 | -2 | 0 | 2 | 2 | 2 | 7 | 26 | 80 |
+| div_pow2 | 18 | 21 | 17 | 19 | 18 | 16 | 19 | 31 | 44 | 90 |
+| shift | 13 | 9 | 9 | 10 | 9 | 10 | 11 | 15 | 9 | 8 |
+| **split_lo** | | | | | | | | | | |
+| api_low | 44 | 43 | 45 | 42 | 41 | 41 | 41 | 42 | 40 | 45 |
+| mask | 14 | 15 | 11 | 14 | 13 | 14 | 16 | 18 | 17 | 18 |
+| mask_lit | -0 | 6 | -2 | 2 | -1 | -1 | -3 | 3 | 0 | 3 |
+| mod_inst | 67 | 69 | 62 | 65 | 63 | 65 | 68 | 79 | 69 | 74 |
+| mod_lit | 0 | 3 | -3 | 2 | 1 | 0 | 2 | 4 | 4 | 5 |
+| mod_pow2 | 18 | 20 | 15 | 21 | 17 | 22 | 22 | 25 | 21 | 24 |
+
+What it shows:
+- **High half.** The constant right shift costs 8–15 µs at every width. Division by `2 ^ h`
+  ties with it up to 8 Kbit when the divisor is a numeral, then grows: 26 µs at 32 Kbit and
+  80 µs at 64 Kbit. When the kernel also computes the power, it costs 18–90 µs. So the shift
+  wins from about 16 Kbit, and always when the power must be computed.
+- **Low half.** The mask and the remainder by a power of two cost the same. Both are at the
+  noise floor once the mask or the power is a numeral. Computing it (`PackedNat.mask`,
+  `Nat.pow`) adds 10–25 µs at any width.
+- **Join.** `lor`/`shiftLeft` stays at 11–25 µs. `LO + 2 ^ h * HI` grows from 8 Kbit: 58 µs at
+  64 Kbit with a numeral power, 77 µs when the power is computed.
+- **Overheads.** Notation forms (`%`, `/`, `^`, `+`, `*`) add 60–90 µs of instance unfolding at
+  every width. The structure API (`low`, `high`, `join`) adds a flat 20–30 µs over the raw shift
+  forms.
+- **Where this leaves `Packed8192.toSectors`.** It is `low`/`high` (mask, constant shift); its
+  division views are the theorems `Packed8192.toSectors_val` and `PackedNat.val_low`/`val_high`.
+
 ## What the numbers say
 
 **Single reads and updates: shifts are flat, and division starts to cost from 16 Kbit.**

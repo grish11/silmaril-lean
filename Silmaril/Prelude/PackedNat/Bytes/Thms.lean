@@ -72,4 +72,29 @@ theorem ofListLE?_eq_some_ofListLEWrap {bs : List UInt8} (h : bs.length ≤ bits
   (ofListLE?_eq_some_iff _ _).2
     ⟨h, by rw [val_ofListLEWrap, Nat.mod_eq_of_lt (leVal_lt_of_length_le h)]⟩
 
+theorem getElem_toListLE (x : PackedNat bits) {i : Nat} (h : i < x.toListLE.length) :
+    x.toListLE[i] = x.getByte i :=
+  Proofs.Prelude.PackedNat.Bytes.getElem_toListLE x h
+
+/-- For byte-aligned widths, the bytes of a join are the low part's bytes, then the high
+part's. -/
+theorem toListLE_join {lo hi : Nat} (a : PackedNat lo) (b : PackedNat hi) (hlo : lo % 8 = 0)
+    (hhi : hi % 8 = 0) : (join a b).toListLE = a.toListLE ++ b.toListLE :=
+  Proofs.Prelude.PackedNat.Bytes.toListLE_join a b hlo hhi
+
+/-- Exclusive or is bytewise on the fixed-length byte lists. -/
+theorem toListLE_xor (x y : PackedNat bits) :
+    (x ^^^ y).toListLE = List.zipWith (· ^^^ ·) x.toListLE y.toListLE :=
+  Proofs.Prelude.PackedNat.Bytes.toListLE_xor x y
+
+/-- Joining byte lists is joining numbers (byte-aligned widths, lists that fit). -/
+theorem ofListLE?_append {lo hi : Nat} (hlo : lo % 8 = 0) (hhi : hi % 8 = 0) {as bs : List UInt8}
+    {a : PackedNat lo} {b : PackedNat hi} (ha : ofListLE? as = some a) (hb : ofListLE? bs = some b)
+    (hal : as.length = lo / 8) : ofListLE? (as ++ bs) = some (join a b) := by
+  obtain ⟨-, hva⟩ := (ofListLE?_eq_some_iff _ _).1 ha
+  obtain ⟨hbl, hvb⟩ := (ofListLE?_eq_some_iff _ _).1 hb
+  refine (ofListLE?_eq_some_iff _ _).2 ⟨by rw [List.length_append]; omega, ?_⟩
+  rw [val_join, KBytes.leVal_append, hva, hvb, hal,
+    Proofs.Prelude.PackedNat.Bytes.two_pow_eq_pow256 hlo]
+
 end Silmaril.PackedNat

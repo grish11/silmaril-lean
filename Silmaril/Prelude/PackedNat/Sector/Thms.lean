@@ -93,4 +93,58 @@ theorem ChunkPage.toListLE_eq_getByte_toPacked (p : ChunkPage) (i : Fin 4096) :
     p.toListLE[i.val]? = some (p.toPacked.getByte i) := by
   rw [ChunkPage.getByte_toPacked]; exact ChunkPage.getElem?_toListLE p i
 
+/-! ## One 1024-byte number as two sectors -/
+
+/-- The low sector is the masked value. -/
+theorem Packed8192.val_toSectors_fst (x : Packed8192) :
+    (x.toSectors.1).val = Nat.land x.val (PackedNat.mask 4096) := by
+  show (PackedNat.low 4096 4096 x).val = _; rfl
+
+/-- The high sector is the value shifted right by 4096 bits, with no mask. -/
+theorem Packed8192.val_toSectors_snd (x : Packed8192) :
+    (x.toSectors.2).val = Nat.shiftRight x.val 4096 := by
+  show (PackedNat.high 4096 4096 x).val = _; rfl
+
+/-- The same halves as remainder and quotient by `2 ^ 4096`. -/
+theorem Packed8192.toSectors_val (x : Packed8192) :
+    (x.toSectors.1).val = x.val % 2 ^ 4096 ∧ (x.toSectors.2).val = x.val / 2 ^ 4096 :=
+  ⟨PackedNat.val_low 4096 4096 x, PackedNat.val_high 4096 4096 x⟩
+
+theorem Packed8192.val_ofSectors (lo hi : Sector) :
+    (Packed8192.ofSectors lo hi).val = lo.val + 2 ^ 4096 * hi.val :=
+  PackedNat.val_join _ _
+
+@[simp] theorem Packed8192.toSectors_ofSectors (lo hi : Sector) :
+    (Packed8192.ofSectors lo hi).toSectors = (lo, hi) := by
+  rw [Packed8192.toSectors, Packed8192.ofSectors, PackedNat.low_join, PackedNat.high_join]; rfl
+
+@[simp] theorem Packed8192.ofSectors_toSectors (x : Packed8192) :
+    Packed8192.ofSectors x.toSectors.1 x.toSectors.2 = x :=
+  PackedNat.join_low_high 4096 4096 x
+
+/-- Two 1024-byte numbers with the same sectors are equal. -/
+theorem Packed8192.toSectors_injective {x y : Packed8192} (h : x.toSectors = y.toSectors) :
+    x = y := by
+  rw [← Packed8192.ofSectors_toSectors x, ← Packed8192.ofSectors_toSectors y, h]
+
+@[simp] theorem Packed8192.ofSectors_zero : Packed8192.ofSectors Sector.zero Sector.zero = 0 :=
+  PackedNat.join_zero_zero
+
+@[simp] theorem Packed8192.toSectors_zero :
+    (0 : Packed8192).toSectors = (Sector.zero, Sector.zero) := by
+  rw [← Packed8192.ofSectors_zero, Packed8192.toSectors_ofSectors]
+
+/-- Little-endian order: bytes `0 … 511` are the low sector, bytes `512 … 1023` the high one. -/
+theorem Packed8192.getByte_eq_toSectors (x : Packed8192) (i : Fin 1024) :
+    x.getByte i = if h : i.val < 512 then x.toSectors.1.getByte ⟨i.val, h⟩
+      else x.toSectors.2.getByte ⟨i.val - 512, by omega⟩ := by
+  have e := Blake3Page.getByte_toPacked (Blake3Page.ofPacked x) i
+  rw [Blake3Page.toPacked_ofPacked] at e
+  rw [e, Blake3Page.getByte]; rfl
+
+/-- The sectors of a chunk are its `toSectors`. -/
+theorem Blake3Page.toSectors_toPacked (c : Blake3Chunk) :
+    c.toPacked.toSectors = (c.first, c.second) := by
+  rw [Blake3Page.toPacked, ← Packed8192.ofSectors, Packed8192.toSectors_ofSectors]
+
 end Silmaril
