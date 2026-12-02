@@ -86,6 +86,26 @@ at the start of the closing brace. Parameterized path recovery remains
 grammar, carrier layout, or local dispatch changed. Exact fixtures check
 both facades and member forms rejected in the opposite mode.
 
+### Selected rooted impl heads
+
+`parseRootedImplHeadPrefix` and `parseRootedOrderedAssociatedItemPrefix`
+opt in to an extension of the plain (no angles and no clauses) impl branch.
+The selected path forms are absolute `::` followed by identifiers,
+`crate::` followed by identifiers, and `self::` or leading `super::` with
+zero or more additional `super::` steps followed by identifiers. The run of
+identifiers must be nonempty. Neither `Self`, bare module keywords, nor
+keywords in the identifier run are added. The same rule is used in inherent
+self, positive trait, and positive self positions. No names are resolved.
+
+Both entries reuse the existing type parser and header partition; only the
+plain type gate changes. The independent `RootedImplNames` relation checks
+the already parsed names, without parsing paths again. The header theorem
+preserves the exact type AST and body input, and the plain-body handoff
+preserves the selected mode, projected functions and full ordered members.
+Existing generic and parameterized admission is unchanged (including already
+admitted rooted examples). The old ordered entry, default item/file/module
+entries and `ImplItem` layout remain unchanged. There is no local admission.
+
 ### Pinned probes
 
 Run `python3 docs/projects/rust-associated-items-probe.py` with Rust 1.85.0 and

@@ -82,24 +82,60 @@ def ExtendedImplType : Ty → Prop
 def ImplHasClauses (generics : Option GenericParams) (clause : Option WhereClause) : Prop :=
   generics ≠ none ∨ clause ≠ none
 
+/-- A nonempty run of identifier segments. -/
+inductive ImplIdentifierRun : List PathName → Prop where
+  | last {name : Ident} : ImplIdentifierRun [.ident name]
+  | next {name : Ident} {rest : List PathName} (tail : ImplIdentifierRun rest) :
+      ImplIdentifierRun (.ident name :: rest)
+
+/-- Zero or more parent-module segments, followed by a nonempty identifier run. -/
+inductive ImplParentRun : List PathName → Prop where
+  | names {rest : List PathName} (tail : ImplIdentifierRun rest) : ImplParentRun rest
+  | parent {span : Span} {rest : List PathName} (tail : ImplParentRun rest) :
+      ImplParentRun (.keyword span .super :: rest)
+
+/-- Selected roots. A crate keyword or an absolute root cannot introduce a
+parent chain. A relative `self` can, as can a leading `super`. -/
+inductive RootedImplNames : Option Span → List PathName → Prop where
+  | absolute {root : Span} {names : List PathName} (tail : ImplIdentifierRun names) :
+      RootedImplNames (some root) names
+  | cratePath {span : Span} {names : List PathName} (tail : ImplIdentifierRun names) :
+      RootedImplNames none (.keyword span .crate :: names)
+  | selfPath {span : Span} {names : List PathName} (tail : ImplParentRun names) :
+      RootedImplNames none (.keyword span .self :: names)
+  | superPath {span : Span} {names : List PathName} (tail : ImplParentRun names) :
+      RootedImplNames none (.keyword span .super :: names)
+
+/-- Exact AST predicate over the existing type/path delegate, not a second
+path parser. Written empty angles also fail the angle-less gate. -/
+def RootedImplType : Ty → Prop
+  | .sourcePath path =>
+      RootedImplNames path.leadingColonColon (path.first.name :: path.rest.map (·.segment.name)) ∧
+      path.first.arguments = none ∧ ∀ step ∈ path.rest, step.segment.arguments = none
+  | _ => False
+
+def SelectedPlainImplType (ty : Ty) : Prop := PlainImplType ty ∨ RootedImplType ty
+
 /-- Generic clauses take precedence over written path arguments. -/
-inductive ImplHeadBranch (generics : Option GenericParams) (clause : Option WhereClause)
+inductive ImplHeadBranchWith (plain : Ty → Prop) (generics : Option GenericParams) (clause : Option WhereClause)
     (first self : Ty) (traitRef : Option ImplTrait) : ImplHeadKind → Prop where
   | generic (written : ImplHasClauses generics clause)
       (target : ExtendedImplType self) (traitPath : ∀ tr, traitRef = some tr → ExtendedImplType tr.path) :
-      ImplHeadBranch generics clause first self traitRef .generic
+      ImplHeadBranchWith plain generics clause first self traitRef .generic
   | parameterized (bare : ¬ ImplHasClauses generics clause)
       (args : WrittenImplArgs first ∨ (traitRef ≠ none ∧ WrittenImplArgs self))
       (target : ExtendedImplType self) (traitPath : ∀ tr, traitRef = some tr → ExtendedImplType tr.path) :
-      ImplHeadBranch generics clause first self traitRef .parameterized
+      ImplHeadBranchWith plain generics clause first self traitRef .parameterized
   | plain (bare : ¬ ImplHasClauses generics clause)
       (args : ¬ (WrittenImplArgs first ∨ (traitRef ≠ none ∧ WrittenImplArgs self)))
-      (target : PlainImplType self) (traitPath : ∀ tr, traitRef = some tr → PlainImplType tr.path) :
-      ImplHeadBranch generics clause first self traitRef .plain
+      (target : plain self) (traitPath : ∀ tr, traitRef = some tr → plain tr.path) :
+      ImplHeadBranchWith plain generics clause first self traitRef .plain
+
+abbrev ImplHeadBranch := ImplHeadBranchWith PlainImplType
 
 /-- A successful initial qualification probe excludes both ordinary arms.
 A failed probe reads no input: the parameters delegate sees `input` again. -/
-inductive ImplHeadPrefix
+inductive ImplHeadPrefixWith (plain : Ty → Prop)
     (qualified : List TokenTree → Prop)
     (params : List TokenTree → Option GenericParams → List TokenTree → Prop)
     (ty : List TokenTree → Ty → List TokenTree → Prop)
@@ -112,8 +148,15 @@ inductive ImplHeadPrefix
       (paramsRead : params input generics firstStart) (firstRead : ty firstStart first afterFirst)
       (target : ImplTargetPrefix ty first firstStart afterFirst traitRef self selfStart afterTarget)
       (whereRead : where_ afterTarget clause body)
-      (branch : ImplHeadBranch generics clause first self traitRef kind) :
-      ImplHeadPrefix qualified params ty where_ input
+      (branch : ImplHeadBranchWith plain generics clause first self traitRef kind) :
+      ImplHeadPrefixWith plain qualified params ty where_ input
         ⟨generics, firstStart, traitRef, self, selfStart, clause, kind⟩ body
+
+abbrev ImplHeadPrefix := ImplHeadPrefixWith PlainImplType
+
+abbrev ImplHeadBranch.generic := @ImplHeadBranchWith.generic PlainImplType
+abbrev ImplHeadBranch.parameterized := @ImplHeadBranchWith.parameterized PlainImplType
+abbrev ImplHeadBranch.plain := @ImplHeadBranchWith.plain PlainImplType
+abbrev ImplHeadPrefix.written := @ImplHeadPrefixWith.written PlainImplType
 
 end Silmaril.Languages.Rust.Grammar

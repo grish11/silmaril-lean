@@ -86,6 +86,27 @@ CASES = [
     ("qualified trait side parse rejection", "trait A { type B; } struct S; impl A for S { type B = S; } "
         "impl <S as A>::B for S {}", "000", "expected a trait, found type"),
     ("rooted after angles", "struct S<T>(T); impl<T> ::pkg::S<T> {}", "100", "E0433"),
+    ("resolved absolute inherent root", "extern crate self as pkg; pub struct S; impl ::pkg::S {}", "111", None),
+    ("self keyword in both positions", "mod m { struct S; trait T {} impl self::T for self::S {} impl self::S {} }",
+        "111", None),
+    ("self parent and repeated parents", "struct S; mod a { mod m { pub trait T {} } mod b { "
+        "impl self::super::m::T for super::super::S {} impl super::super::S {} } }", "111", None),
+    ("rooted trait impl with members", "extern crate self as pkg; pub trait Tr { type A; fn f(); } "
+        "struct S; impl ::pkg::Tr for crate::S { type A = u8; fn f() {} }", "111", None),
+    ("rooted inherent visibility", "struct S; impl crate::S { pub const N: u8 = 1; }", "111", None),
+    ("bare module keyword", "impl crate {}", "100", "E0573"),
+    ("keyword in path interior", "mod m {} impl m::crate::S {}", "100", "only be used in start position"),
+    ("parent keyword in path interior", "mod m {} impl m::super::S {}", "100", "only be used in start position"),
+    ("absolute root before keyword", "impl ::crate::S {}", "100", "global paths cannot start with `crate`"),
+    ("absolute root before Self", "impl ::Self {}", "100", "global paths cannot start with `Self`"),
+    ("Self not impl self", "impl Self {}", "110", "`Self` is not valid in the self type"),
+    ("Self not impl trait", "struct S; impl Self for S {}", "100", "E0411"),
+    ("crate not parent prefix", "impl crate::super::S {}", "100", "only be used in start position"),
+    ("parent not self prefix", "mod m { impl super::self::S {} }", "100", "only be used in start position"),
+    ("dollar crate excluded", "impl $crate::S {}", "000", "expected type, found `$`"),
+    ("malformed rooted target", "trait Tr {} impl crate::Tr for {}", "000", "expected type"),
+    ("malformed rooted where", "struct S; impl crate::S where S {}", "000", "found `{`"),
+    ("pre-existing angle arguments", "struct S<T>(T); impl crate::S<u8> {}", "111", None),
 ]
 
 
@@ -103,7 +124,7 @@ proc-macro2 = "=1.0.107"
     (root / "src").mkdir()
     (root / "tests").mkdir()
     (root / "src/lib.rs").write_text(r'''
-use proc_macro::{Delimiter, TokenStream, TokenTree};
+use proc_macro::{Delimiter, Spacing, TokenStream, TokenTree};
 
 #[proc_macro]
 pub fn check(input: TokenStream) -> TokenStream {
@@ -183,6 +204,27 @@ pub fn check_consts(input: TokenStream) -> TokenStream {
     assert!(matches!(im.items.as_slice(), [syn::ImplItem::Fn(f)] if f.sig.constness.is_some()));
     TokenStream::new()
 }
+
+#[proc_macro]
+pub fn check_rooted_impl(input: TokenStream) -> TokenStream {
+    let ts: Vec<_> = input.clone().into_iter().collect();
+    for i in [1, 2, 4, 5, 9, 10] {
+        let TokenTree::Punct(p) = &ts[i] else { panic!() };
+        assert_eq!(p.as_char(), ':');
+        assert_eq!(p.span().source_text().as_deref(), Some(":"));
+        assert_eq!(p.spacing(), if [1, 4, 9].contains(&i) { Spacing::Joint } else { Spacing::Alone });
+    }
+    let im: syn::ItemImpl = syn::parse(input).unwrap();
+    let Some((None, tr, _)) = im.trait_ else { panic!() };
+    assert!(tr.leading_colon.is_some());
+    assert_eq!(tr.segments.iter().map(|s| s.ident.to_string()).collect::<Vec<_>>(), ["pkg", "Tr"]);
+    let syn::Type::Path(target) = *im.self_ty else { panic!() };
+    assert!(target.qself.is_none() && target.path.leading_colon.is_none());
+    assert_eq!(target.path.segments.iter().map(|s| s.ident.to_string()).collect::<Vec<_>>(), ["crate", "S"]);
+    assert!(tr.segments.iter().chain(target.path.segments.iter()).all(|s| s.arguments.is_none()));
+    assert!(matches!(im.items.as_slice(), [syn::ImplItem::Type(_)]));
+    TokenStream::new()
+}
 ''')
     (root / "tests/check.rs").write_text('''associated_probe::check!(
         {trait T { fn f(); type A; fn g() {} }}
@@ -190,6 +232,7 @@ pub fn check_consts(input: TokenStream) -> TokenStream {
     );
     associated_probe::check_macros!(trait T { m!(a); m![b]; m!{c} type A; fn f(); });
     associated_probe::check_consts!(trait T { const N: u8; const D: u8 = 42; fn f(); });
+    associated_probe::check_rooted_impl!(impl ::pkg::Tr for crate::S { type A = u8; });
 ''')
     result = subprocess.run(["cargo", "+1.85.0", "test", "--offline"], text=True, capture_output=True,
         env=env, cwd=root)
