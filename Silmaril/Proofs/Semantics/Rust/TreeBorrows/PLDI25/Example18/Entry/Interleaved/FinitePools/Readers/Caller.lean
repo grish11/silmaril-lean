@@ -52,7 +52,9 @@ private theorem activation_store {m : Model} {t s : Sparse.State}
 private theorem progress {m : Model} {t s : Slot} {e : Source.Expr}
     (programs : CallSteps m f g sitesF sitesG) (phase : PhaseUsing m f g sitesF sitesG t s) (running : t.1 = .inl e)
     (ready : s.1 = .inl (atStore m false) →
-      Reducible (Activation.Step m.sourceProgram) s.2 (atStore m false)) :
+      Reducible (Activation.Step m.sourceProgram) s.2 (atStore m false))
+    (readyG : ∀ {body}, s.1 = .inl (seq body m.restGS) →
+      Reducible (Scheduled.Step m.sourceProgram) s.2 (seq body m.restGS)) :
     Reducible (Activation.Step m.targetProgram) t.2 e := by
   cases phase with
   | f pending held =>
@@ -74,7 +76,7 @@ private theorem progress {m : Model} {t s : Slot} {e : Source.Expr}
     exact ⟨_, _, PhaseScheduler.Steps.let_step _ _⟩
   | g pending held =>
     cases running
-    obtain ⟨_, _, _, _, step, _⟩ := programs.nextG held pending
+    obtain ⟨_, _, _, _, step, _⟩ := programs.nextG held pending (readyG rfl)
     exact ⟨_, _, step⟩
   | cleanup phase => exact PhaseScheduler.cleanup_progress programs.zero phase running
 
@@ -83,6 +85,8 @@ private theorem match_step {m : Model} {t s : Slot} {e : Source.Expr}
     (programs : CallSteps m f g sitesF sitesG) (phase : PhaseUsing m f g sitesF sitesG t s) (running : t.1 = .inl e)
     (ready : s.1 = .inl (atStore m false) →
       Reducible (Activation.Step m.sourceProgram) s.2 (atStore m false))
+    (readyG : ∀ {body}, s.1 = .inl (seq body m.restGS) →
+      Reducible (Scheduled.Step m.sourceProgram) s.2 (seq body m.restGS))
     (actual : Activation.Step m.targetProgram t.2 e next t') :
     ∃ n peer s', LocalSteps (Activation.Step m.sourceProgram) n s.1 s.2 peer s' ∧
       PhaseUsing m f g sitesF sitesG (next, t') (peer, s') ∧ (n = 0 → Callee.rank next < Callee.rank t.1) ∧
@@ -122,7 +126,7 @@ private theorem match_step {m : Model} {t s : Slot} {e : Source.Expr}
       nofun, fun _ _ _ _ => ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩⟩
   | g pending held =>
     cases running
-    obtain ⟨_, _, _, _, _, unique, source, after, heldAfter, keeps⟩ := programs.nextG held pending
+    obtain ⟨_, _, _, _, _, unique, source, after, heldAfter, keeps⟩ := programs.nextG held pending (readyG rfl)
     obtain ⟨rfl, rfl⟩ := unique actual
     refine ⟨1, _, _, .cons source .refl, ?_, nofun, fun p policy _ _ => keeps p policy⟩
     cases after with
@@ -180,11 +184,17 @@ private theorem returned {m : Model} {t s : Slot} {v : Source.Result}
   | _ => cases hasReturned
 
 theorem callerUsing {m : Model} (programs : CallSteps m f g sitesF sitesG) :
-    Caller m (PhaseUsing m f g sitesF sitesG) :=
-  ⟨fun phase running safe => progress programs phase running
-      (fun equal => safe .refl (i := 0) (congrArg some equal)),
+    Caller m (PhaseUsing m f g sitesF sitesG) := by
+  have readyG {s : Slot} {body : Source.Expr}
+      (safe : PoolSafe (Activation.Step m.sourceProgram) (runtimePool s))
+      (source : s.1 = .inl (seq body m.restGS)) :
+      Reducible (Scheduled.Step m.sourceProgram) s.2 (seq body m.restGS) := by
+    obtain ⟨_, _, actual⟩ := safe .refl (i := 0) (congrArg some source)
+    exact ⟨_, _, lift_step actual⟩
+  exact ⟨fun phase running safe => progress programs phase running
+      (fun equal => safe .refl (i := 0) (congrArg some equal)) (readyG safe),
     fun phase running safe => match_step programs phase running
-      (fun equal => safe .refl (i := 0) (congrArg some equal)), overwrite_phase, returned⟩
+      (fun equal => safe .refl (i := 0) (congrArg some equal)) (readyG safe), overwrite_phase, returned⟩
 
 private theorem store_ready {m : Model} {s : Slot}
     (safe : PoolSafe (Scheduled.Step m.sourceProgram) (runtimePool s))
@@ -199,14 +209,18 @@ private theorem store_ready {m : Model} {s : Slot}
 theorem physical_caller {m : Model} (programs : CallSteps m f g sitesF sitesG) :
     PhysicalCaller m (PhaseUsing m f g sitesF sitesG)
       (fun s => PoolSafe (Scheduled.Step m.sourceProgram) (runtimePool s)) := by
+  have readyG {s : Slot} {body : Source.Expr} (safe : PoolSafe (Scheduled.Step m.sourceProgram) (runtimePool s))
+      (found : s.1 = .inl (seq body m.restGS)) :
+      Reducible (Scheduled.Step m.sourceProgram) s.2 (seq body m.restGS) :=
+    safe .refl (i := 0) (congrArg some found)
   refine ⟨?_, ?_, fun _ => overwrite_phase, returned⟩
   · intro _ _ _ phase running safe
-    obtain ⟨_, _, edge⟩ := progress programs phase running (store_ready safe)
+    obtain ⟨_, _, edge⟩ := progress programs phase running (store_ready safe) (readyG safe)
     exact ⟨_, _, lift_step edge⟩
   · intro _ _ _ _ _ phase running safe actual
     have ready := store_ready safe
-    obtain ⟨n, peer, s', run, after, rank, keeps⟩ := match_step programs phase running ready
-      ((Scheduled.activation_step_iff (progress programs phase running ready)).mp actual)
+    obtain ⟨n, peer, s', run, after, rank, keeps⟩ := match_step programs phase running ready (readyG safe)
+      ((Scheduled.activation_step_iff (progress programs phase running ready (readyG safe))).mp actual)
     exact ⟨n, peer, s', lift_local run, after, rank, fun p _ => keeps p⟩
 
 theorem pure_advance {m : Model} {pending : Source.Expr → Source.Expr → Prop}
@@ -225,7 +239,7 @@ theorem caller {m : Model} {pF pG : Sparse.Place} (programs : Programs m pF pG) 
     exact reader_next (Or.inl rfl) programs.target.installedF programs.source.installedF
       (Scheduled.Read.after_f_code _ _ _ true) (Scheduled.Read.after_f_code _ _ _ false)
       rfl rfl held.held.world.framed.related (held.f pF rfl) pending
-  · intro _ _ _ _ held pending
+  · intro _ _ _ _ held pending _
     apply pure_advance held
     exact reader_next (Or.inr rfl) programs.target.installedG programs.source.installedG
       (Scheduled.Read.after_g_code _ _ true) (Scheduled.Read.after_g_code _ _ false)

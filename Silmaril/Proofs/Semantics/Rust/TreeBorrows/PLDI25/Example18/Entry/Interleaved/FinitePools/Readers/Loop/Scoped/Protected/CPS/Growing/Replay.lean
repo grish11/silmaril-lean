@@ -30,6 +30,8 @@ scalars. -/
   | .val _ | .place _ | .var _ | .initCall | .alloc _ => True
   | .copy e | .deref e _ | .free e | .endCall e => Code m plan extra calls e
   | .write a b | .retag a b _ _ _ _ | .letE _ a b => Code m plan extra calls a ∧ Code m plan extra calls b
+  | .caseE guard [zero, one] => Code m plan extra calls guard ∧
+      Code m plan extra calls zero ∧ Code m plan extra calls one
   | .call fn arg => calls = true ∧
       ((fn = .val [.function "f"] ∧ arg = m.argFS.toExpr) ∨
        (fn = .val [.function "g"] ∧ arg = m.argGS.toExpr) ∨
@@ -54,6 +56,13 @@ private theorem call_free_subst {m : Model} {plan : List ScopeSite} {extra : Str
   cases e <;> simp only [Expr.subst, Code, Bool.false_eq_true, false_and]
   case var x =>
     split <;> first | exact iff_of_true (closed_code value) trivial | rfl
+  case caseE guard arms =>
+    rcases arms with _ | ⟨zero, _ | ⟨one, _ | ⟨_, _⟩⟩⟩
+    all_goals simp only [List.map_nil, List.map_cons, Code]
+    all_goals first
+      | exact and_congr (call_free_subst guard name value)
+          (and_congr (call_free_subst zero name value) (call_free_subst one name value))
+      | rfl
   case endCall e | deref e _ | copy e | free e => exact call_free_subst e name value
   case write a b | retag a b _ _ _ _ =>
     exact and_congr (call_free_subst a name value) (call_free_subst b name value)
@@ -66,7 +75,12 @@ termination_by structural e
 
 theorem enable_calls {m : Model} {plan : List ScopeSite} {extra : String → Prop} (e : Source.Expr)
     (h : Code m plan extra false e) : Code m plan extra true e := by
-  cases e <;> simp only [Code, Bool.false_eq_true, false_and] at h ⊢
+  cases e <;> simp (config := { failIfUnchanged := false }) only [Code, Bool.false_eq_true, false_and] at h ⊢
+  case caseE guard arms =>
+    rcases arms with _ | ⟨zero, _ | ⟨one, _ | ⟨_, _⟩⟩⟩
+    all_goals first
+      | exact ⟨enable_calls guard h.1, enable_calls zero h.2.1, enable_calls one h.2.2⟩
+      | exact h.elim
   case endCall e | deref e _ | copy e | free e => exact enable_calls e h
   case write a b | retag a b _ _ _ _ | letE _ a b =>
     exact ⟨enable_calls a h.1, enable_calls b h.2⟩
@@ -83,6 +97,13 @@ private theorem code_subst {m : Model} {plan : List ScopeSite} {extra : String �
     · exact .inr (.inl ⟨by simp only [Expr.subst], result_subst ..⟩)
     · exact .inr (.inr (.inl ⟨⟨node, member, by simp only [Expr.subst]⟩, code_subst arg code name value⟩))
     · exact .inr (.inr (.inr ⟨name, admitted, by simp only [Expr.subst], v, by simp only [Expr.subst]⟩))
+  case caseE guard arms =>
+    rcases arms with _ | ⟨zero, _ | ⟨one, _ | ⟨_, _⟩⟩⟩
+    all_goals simp only [List.map_nil, List.map_cons, Code]
+    all_goals first
+      | exact ⟨code_subst guard h.1 name value, code_subst zero h.2.1 name value,
+          code_subst one h.2.2 name value⟩
+      | exact h.elim
   case endCall e | deref e _ | copy e | free e => exact code_subst e h name value
   case write a b | retag a b _ _ _ _ =>
     exact ⟨code_subst a h.1 name value, code_subst b h.2 name value⟩
@@ -112,6 +133,9 @@ private theorem frame_code {m : Model} {plan : List ScopeSite} {extra : String �
     · rw [eq, result_ready] at running; cases running
     · exact ⟨ha, fun hb => .inr (.inr (.inl ⟨eq, hb⟩))⟩
     · rw [eq] at running; cases running
+  case caseScrutinee arms =>
+    rcases arms with _ | ⟨zero, _ | ⟨one, _ | ⟨_, _⟩⟩⟩
+    all_goals first | exact ⟨h.1, fun after => ⟨after, h.2⟩⟩ | exact h.elim
   all_goals first
     | exact h.elim
     | exact ⟨h.1, fun hb => ⟨hb, h.2⟩⟩
@@ -244,6 +268,17 @@ private theorem copy_info {m : Model} {plan : List ScopeSite} {extra : String �
   | bind => exact ⟨rfl, rfl, fun code => code_bind code.2 _⟩
   | copyPositive | copyZero => exact ⟨rfl, rfl, fun _ => trivial⟩
 
+private theorem selected_code {m : Model} {plan : List ScopeSite} {extra : String → Prop}
+    {guard out : Source.Expr} {arms : List Source.Expr}
+    (code : Code m plan extra true (.caseE guard arms)) (member : out ∈ arms) :
+    Code m plan extra true out := by
+  rcases arms with _ | ⟨zero, _ | ⟨one, _ | ⟨_, _⟩⟩⟩
+  all_goals try exact code.elim
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with rfl | rfl
+  · exact code.2.1
+  · exact code.2.2
+
 private theorem scheduled_head_info {m : Model} {plan : List ScopeSite} {extra : String → Prop}
     (programs : ReplayBodies m plan extra) {a b : Source.Expr} {s s' : Sparse.State}
     {spawned : List Source.Expr} (rule : Scheduled.Head m.sourceProgram a s b s' spawned) :
@@ -261,6 +296,7 @@ private theorem scheduled_head_info {m : Model} {plan : List ScopeSite} {extra :
           cases step with
           | callPS found => exact ⟨rfl, rfl, dispatch_code programs found⟩
           | letPS => exact ⟨rfl, rfl, fun code => code_bind code.2 _⟩
+          | casePS _ found => exact ⟨rfl, rfl, fun code => selected_code code (List.mem_of_getElem? found)⟩
         | write => exact ⟨rfl, rfl, fun _ => trivial⟩
   · cases rule with
     | letPS => exact ⟨rfl, rfl, fun code => code_bind code.2 _⟩

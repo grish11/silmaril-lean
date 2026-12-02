@@ -105,6 +105,7 @@ structure CallSteps (m : Model) (f g : Source.Expr → Source.Expr → Prop)
     CallAdvance m f (ReservedReadersUsing m sitesF sitesG) m.restFT m.restFS eT eS t s
   nextG : ∀ {eT eS : Source.Expr} {t s : Sparse.State},
     ActiveReaderUsing m sitesG t s → g eT eS →
+    Concurrent.Reducible (Scheduled.Step m.sourceProgram) s (seq eS m.restGS) →
     CallAdvance m g (ActiveReaderUsing m sitesG) m.restGT m.restGS eT eS t s
 
 abbrev Related (m : Model) (pF pG : Sparse.Place) :=

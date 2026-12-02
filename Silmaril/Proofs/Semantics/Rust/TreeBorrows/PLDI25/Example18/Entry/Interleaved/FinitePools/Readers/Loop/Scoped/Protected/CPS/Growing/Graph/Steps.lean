@@ -2,6 +2,9 @@ module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Growing.Graph.Defs
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Source.Thms
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Basic
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Steps
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Steps
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Caller
@@ -19,7 +22,7 @@ open Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.G
 open OpenCall (Program ScalarRel seq overwrite)
 open PhaseScheduler (Model runtimePool)
 open PhaseScheduler.Peer (Separate)
-open Concurrent (PoolSafe)
+open Concurrent (PoolSafe Reducible)
 open Callee.Read (nestedBind AccessEffect)
 open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body
 open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped (checked)
@@ -32,6 +35,51 @@ private theorem result_pair {names : Helpers} {reads writes : Sparse.Place → P
   | flat body => cases body <;> first | exact ⟨_, _, rfl, rfl, by assumption⟩ | cases value
   | _ => cases value
 
+private theorem source_running {names : Helpers} {reads writes : Sparse.Place → Prop} {rel : ScalarRel}
+    {a b : Source.Expr} (body : Body names reads writes rel a b) (running : a.toResult = none) :
+    b.toResult = none := by
+  cases body with
+  | flat flat => cases flat <;> first | rfl | cases running
+  | _ => rfl
+
+private theorem ready_rhs {program : Program} {s : Sparse.State} {binder : Option String} {a k : Source.Expr}
+    (ready : Reducible (Scheduled.Step program) s (.letE binder a k)) (running : a.toResult = none) :
+    Reducible (Scheduled.Step program) s a := by
+  obtain ⟨_, after, _, actual, _⟩ := ready
+  have alternatives := (Source.prim_step_let_iff (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.bounds program)
+    binder a k _ s after []).mp actual
+  rcases alternatives with ⟨result, impossible, _⟩ | ⟨out, _, step, _⟩
+  · cases (running.symm.trans impossible)
+  · exact ⟨asThread out, after, out, step, rfl⟩
+
+private theorem loaded_guard {program : Program} {s : Sparse.State} {v : Sparse.Scalar} {zero one : Source.Expr}
+    (ready : Reducible (Scheduled.Step program) s (.caseE (.val [v]) [zero, one])) :
+    ∃ arm, Guard v arm := by
+  obtain ⟨i, rfl, nonnegative, out, branch⟩ := Scheduled.case_ready ready
+  have upper := (List.getElem?_eq_some_iff.mp branch).1
+  change i.toNat < 2 at upper
+  have index : i = 0 ∨ i = 1 := by omega
+  rcases index with rfl | rfl
+  · exact ⟨false, .zero⟩
+  · exact ⟨true, .one⟩
+
+private theorem branch_head {program : Program} {s : Sparse.State} {v : Sparse.Scalar} {arm : Bool}
+    (guard : Guard v arm) (zero one : Source.Expr) :
+    Source.PrimStep (Allocation.Head program) (.caseE (.val [v]) [zero, one]) s
+      (if arm then one else zero) s [] := by
+  cases guard
+  · exact ⟨[], _, _, rfl, rfl, .entry (.openCall (.pure (.casePS (by decide) rfl)))⟩
+  · exact ⟨[], _, _, rfl, rfl, .entry (.openCall (.pure (.casePS (by decide) rfl)))⟩
+
+private theorem branch_copy {program : Program} {s : Sparse.State} {p : Sparse.Place} {v : Sparse.Scalar}
+    (zero one : Source.Expr) (size : p.size = 1)
+    (memory : Source.readMem s.heap p.location.1 p.location.2 p.size = some [v])
+    (access : s.blocks.read s.calls p = some s.blocks) :
+    Source.PrimStep (Allocation.Head program) (.caseE (.copy (.place p)) [zero, one]) s
+      (.caseE (.val [v]) [zero, one]) s [] :=
+  ⟨[.caseScrutinee [zero, one]], _, _, rfl, rfl,
+    .entry (.copyBind (.copyPositive (by simp [size]) memory access))⟩
+
 theorem prim {target source : Program} {names : Helpers} {reads writes : Sparse.Place → Prop}
     {rel : ScalarRel} {view : HeapletView} {owners : CallMap} {loc : Location}
     {a b : Source.Expr} {t s : Sparse.State}
@@ -39,7 +87,8 @@ theorem prim {target source : Program} {names : Helpers} {reads writes : Sparse.
     (world : StateRel rel view owners t s)
     (read : ReadSites reads view owners loc t s)
     (write : ∀ p, writes p → Callee.PublicStore view owners loc t s p)
-    (body : Body names reads writes rel a b) (running : a.toResult = none) :
+    (body : Body names reads writes rel a b) (running : a.toResult = none)
+    (sourceReady : Reducible (Scheduled.Step source) s b) :
     ∃ c d t' s', Source.PrimStep (Allocation.Head target) a t c t' [] ∧
       Source.PrimStep (Allocation.Head source) b s d s' [] ∧
       Body names reads writes rel c d ∧ AccessEffect writes rel t s t' s' := by
@@ -53,7 +102,7 @@ theorem prim {target source : Program} {names : Helpers} {reads writes : Sparse.
   | @bind a b body ih =>
     cases ready : a.toResult with
     | none =>
-      obtain ⟨c, d, t', s', et, es, after, effect⟩ := ih ready
+      obtain ⟨c, d, t', s', et, es, after, effect⟩ := ih ready (ready_rhs sourceReady (source_running body ready))
       exact ⟨_, _, t', s', Source.prim_step_fill (.letRhs (some "nested") (.var "nested")) et,
         Source.prim_step_fill (.letRhs (some "nested") (.var "nested")) es, .bind after, effect⟩
     | some result =>
@@ -62,17 +111,31 @@ theorem prim {target source : Program} {names : Helpers} {reads writes : Sparse.
   | @sequence a b kT kS body rest ih _ =>
     cases ready : a.toResult with
     | none =>
-      obtain ⟨c, d, t', s', et, es, after, effect⟩ := ih ready
+      obtain ⟨c, d, t', s', et, es, after, effect⟩ := ih ready (ready_rhs sourceReady (source_running body ready))
       exact ⟨_, _, t', s', Source.prim_step_fill (.letRhs none kT) et,
         Source.prim_step_fill (.letRhs none kS) es, .sequence after rest, effect⟩
     | some result =>
       obtain ⟨v, w, rfl, rfl, _⟩ := result_pair body ready
       exact ⟨kT, kS, t, s, bind_head (binder := none), bind_head (binder := none), rest, .pure⟩
 
+  | @loadCase p t0 t1 s0 s1 member agrees z o _ _ =>
+    obtain ⟨v, w, values, memT, memS, accessT, accessS⟩ := read_values world (read p member)
+    have size := (read p member).store.size
+    exact ⟨_, _, t, s, branch_copy t0 t1 size memT accessT, branch_copy s0 s1 size memS accessS,
+      .loadedCase values agrees z o, .pure⟩
+  | @loadedCase v w t0 t1 s0 s1 values agrees z o _ _ =>
+    obtain ⟨choice, guardS⟩ := loaded_guard sourceReady
+    have guardT := agrees values guardS
+    refine ⟨_, _, t, s, branch_head guardT t0 t1, branch_head guardS s0 s1, ?_, .pure⟩
+    cases choice
+    · exact z
+    · exact o
+
 private def PostCode : Source.Expr → Prop
   | .initCall | .alloc _ | .retag .. => False
   | .letE _ a b | .write a b | .call a b => PostCode a ∧ PostCode b
   | .copy a | .deref a _ | .free a | .endCall a => PostCode a
+  | .caseE guard [zero, one] => PostCode guard ∧ PostCode zero ∧ PostCode one
   | .val _ | .place _ | .var _ => True
   | _ => False
 
@@ -99,6 +162,8 @@ private theorem body_post {names : Helpers} {reads writes : Sparse.Place → Pro
   | invoke => exact ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩
   | bind _ ih => exact ⟨⟨ih.1, trivial⟩, ⟨ih.2, trivial⟩⟩
   | sequence _ _ ih next => exact ⟨⟨ih.1, next.1⟩, ⟨ih.2, next.2⟩⟩
+  | loadCase _ _ _ _ ih0 ih1 | loadedCase _ _ _ _ ih0 ih1 =>
+    exact ⟨⟨trivial, ih0.1, ih1.1⟩, ⟨trivial, ih0.2, ih1.2⟩⟩
 
 private theorem focus_post (frames : List Source.Frame) {e : Source.Expr}
     (code : PostCode (Source.fill frames e)) : PostCode e := by
@@ -107,6 +172,9 @@ private theorem focus_post (frames : List Source.Frame) {e : Source.Expr}
   | cons frame frames ih =>
     have inside := ih code
     cases frame <;> simp only [Source.Frame.fill, PostCode] at inside
+    case caseScrutinee branches =>
+      rcases branches with _ | ⟨zero, _ | ⟨one, _ | ⟨_, _⟩⟩⟩
+      all_goals first | exact inside.1 | exact False.elim inside
     all_goals first | exact inside | exact inside.1 | exact inside.2 | exact False.elim inside
 
 private theorem post_coverage {program : Program} {s t : Sparse.State} {a : Source.Expr} {out : Thread}
@@ -125,7 +193,8 @@ theorem advance {m : Model} {reads : Sparse.Place → Prop} {names : Helpers}
     (tables : Tables m.targetProgram m.sourceProgram names reads m.allowed m.scalarRel)
     (entry : EntryBodies m.targetProgram m.sourceProgram names m.argGT m.argGS reads m.allowed m.scalarRel)
     (separate : ∀ p, m.allowed p → Separate m p) (held : ActiveReaderUsing m reads t s)
-    (pending : Pending m reads names a b) :
+    (pending : Pending m reads names a b)
+    (sourceReady : Reducible (Scheduled.Step m.sourceProgram) s (seq b m.restGS)) :
     CallAdvance m (Pending m reads names) (ActiveReaderUsing m reads)
       m.restGT m.restGS a b t s := by
   have liftSteps {a b c d : Source.Expr} {t' s' : Sparse.State}
@@ -162,6 +231,7 @@ theorem advance {m : Model} {reads : Sparse.Place → Prop} {names : Helpers}
     | none =>
       obtain ⟨c, d, t', s', stepT, stepS, next, effect⟩ :=
         prim tables held.held.world.framed.related held.g held.held.world.writes body ready
+          (ready_rhs sourceReady (source_running body ready))
       exact liftSteps (body_post body).1 (body_post body).2 stepT stepS (.same (.body next)) effect
     | some result =>
       obtain ⟨v, w, rfl, rfl, _⟩ := result_pair body ready
@@ -182,6 +252,6 @@ theorem tail_caller {m : Model} {reads : Sparse.Place → Prop} {names : Helpers
     (zero : m.scalarRel (.integer 0) (.integer 0)) :
     PhysicalCaller m (Tail m reads names) (fun s => PoolSafe (Scheduled.Step m.sourceProgram) (runtimePool s)) :=
   physical_caller ⟨fun p h => (separate p h).protectedBlock, zero, .dispatch,
-    fun _ impossible => impossible.elim, fun held pending => advance tables entry separate held pending⟩
+    fun _ impossible => impossible.elim, fun held pending ready => advance tables entry separate held pending ready⟩
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Growing.Graph
