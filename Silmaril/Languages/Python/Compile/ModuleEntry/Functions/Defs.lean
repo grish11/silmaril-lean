@@ -723,6 +723,7 @@ inductive CallArgument (scope : Scope) where
   | callDictionary (name : Name) (reference : GlobalReference scope name)
       (entries : List Core.Module.Dictionary.Entry)
   | call (name : Name) (reference : GlobalReference scope name) (arguments : List (CallValue scope))
+  | callIndex (name : Name) (reference : GlobalReference scope name) (argument key : CallValue scope)
   | attribute (read : AttributeRead scope)
   | attributeCall (read : AttributeRead scope) (arguments : List (CallValue scope))
   | callAttribute (name : Name) (reference : GlobalReference scope name)
@@ -774,6 +775,10 @@ inductive ArgumentTranslation (scope : Scope) : Source.Expr → CallArgument sco
       (method : (Core.Module.Dictionary.method? read.field).isSome = true)
       (translated : PositionalValues scope arguments operands) :
       ArgumentTranslation scope source (.callAttribute name reference read operands)
+  | dictionaryCallIndex {receiver name reference input key argument index}
+      (site : CallExpression receiver name [(.positional, input)]) (constructor : name = "dict")
+      (first : CallValueTranslation scope input argument) (second : CallValueTranslation scope key index) :
+      ArgumentTranslation scope (.subscript receiver key) (.callIndex name reference argument index)
   | dictionaryIndex {read : AttributeRead scope} {key operand}
       (method : read.field = Core.Module.Dictionary.getItemAttribute)
       (index : CallValueTranslation scope key operand) :
@@ -860,6 +865,15 @@ def lowerCallArgument (scope : Scope) (receivers : ModuleReceivers) : (source : 
     let read : AttributeRead scope :=
       ⟨.global receiver reference, Core.Module.Dictionary.getItemAttribute, .inr (.inl rfl)⟩
     return ⟨.attributeCall read [checked.val], .dictionaryIndex (read := read) rfl checked.property⟩
+  | .subscript receiver key => do
+    if let some ⟨("dict", [(.positional, input)]), site⟩ := callExpression? receiver then
+      let some reference := globalReference? scope "dict" | throw (.unresolvedGlobal "dict")
+      let argument ← lowerCallValue scope input
+      let index ← lowerCallValue scope key
+      return ⟨.callIndex "dict" reference argument.val index.val,
+        .dictionaryCallIndex site rfl argument.property index.property⟩
+    let operand ← lowerCallValue scope (.subscript receiver key)
+    return ⟨.value operand.val, .value operand.property⟩
   | source => do
     if let some ⟨(name, arguments), shape⟩ := callExpression? source then
       let some reference := globalReference? scope name | throw (.unresolvedGlobal name)
@@ -906,20 +920,43 @@ def lowerCallArguments (scope : Scope) (receivers : ModuleReceivers) : (source :
 
 namespace CallAssertion
 
-inductive Test (operand : Type) where
+inductive Test (argument operand : Type) where
   | equal (right : operand)
+  | dictionaryEqual (right : argument)
   | andBoolean (right : Bool)
 
 structure Plan (argument operand : Type) where
   call : argument
-  test : Test operand
+  test : Test argument operand
 
 def isCall {scope : Scope} : CallArgument scope → Bool
-  | .call _ _ [] | .attributeCall .. => true
+  | .call _ _ [] | .attributeCall .. | .callIndex .. => true
   | _ => false
+
+inductive DictionarySide where
+  | candidate
+  | global
+
+/-- A display or copy site identifies dictionary equality. A live global
+can supply the other operand. Two globals need a known dictionary site. -/
+def dictionarySide? {scope : Scope} (receivers : ModuleReceivers) : CallArgument scope → Option DictionarySide
+  | .dictionaryDisplay _ | .call "dict" _ [_] | .callDictionary "dict" _ _ => some .candidate
+  | .value (.scalar (.read name _)) =>
+    some (if receivers.dictionaries.contains name then .candidate else .global)
+  | _ => none
+
+def isDictionaryComparison {scope : Scope} (receivers : ModuleReceivers)
+    (left right : CallArgument scope) : Bool :=
+  match dictionarySide? receivers left, dictionarySide? receivers right with
+  | some .candidate, some _ | some _, some .candidate => true
+  | _, _ => false
 
 inductive Translation (scope : Scope) :
     Source.Stmt → Plan (CallArgument scope) (CallValue scope) → Prop where
+  | dictionaryEqual {left right lhs rhs receivers}
+      (first : ArgumentTranslation scope left lhs) (second : ArgumentTranslation scope right rhs)
+      (profile : isDictionaryComparison receivers lhs rhs = true) :
+      Translation scope (.assert_ (.comparison left [(.eq, right)]) none) ⟨lhs, .dictionaryEqual rhs⟩
   | equal {left right call operand}
       (lhs : ArgumentTranslation scope left call) (called : isCall call = true)
       (rhs : CallValueTranslation scope right operand) :
@@ -932,6 +969,9 @@ def check (scope : Scope) (receivers : ModuleReceivers) :
     (statement : Source.Stmt) → Option {plan // Translation scope statement plan}
   | .assert_ (.comparison left [(.eq, right)]) none => do
     let call ← (lowerCallArgument scope receivers left).toOption
+    if let some rhs := (lowerCallArgument scope receivers right).toOption then
+      if profile : isDictionaryComparison receivers call.val rhs.val = true then
+        return ⟨⟨call.val, .dictionaryEqual rhs.val⟩, .dictionaryEqual call.property rhs.property profile⟩
     let operand ← (lowerCallValue scope right).toOption
     if called : isCall call.val = true then
       return ⟨⟨call.val, .equal operand.val⟩, .equal call.property called operand.property⟩

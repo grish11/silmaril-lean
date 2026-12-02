@@ -67,6 +67,7 @@ inductive Builtin where
   | len
   | ord
   | list
+  | dict
   | set
   | tuple
   | isinstance

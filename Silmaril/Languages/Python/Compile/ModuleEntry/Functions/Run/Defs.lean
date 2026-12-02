@@ -67,6 +67,7 @@ inductive Argument where
   | dictionaryNot (operand : DictionaryInput)
   | callDictionary (name : String) (entries : List Core.Module.Dictionary.Entry)
   | call (name : String) (arguments : List Core.Module.Functions.Operand)
+  | callIndex (name : String) (argument key : Core.Module.Functions.Operand)
   | attribute (read : Attribute)
   | attributeCall (read : Attribute) (arguments : List Core.Module.Functions.Operand)
   | callAttribute (name : String) (read : Attribute) (arguments : List Core.Module.Functions.Operand)
@@ -204,6 +205,7 @@ def callArgument? {scope : Scope} : CallArgument scope → Option Argument
   | .value (.tuple items) => some (.argumentTuple items)
   | .value operand => (callValue? operand).map .scalar
   | .call name _ operands => (operands.mapM callValue?).map (.call name)
+  | .callIndex name _ argument key => return .callIndex name (← callValue? argument) (← callValue? key)
   | .attribute read => some (.attribute (lowerAttribute read))
   | .attributeCall read operands => (operands.mapM callValue?).map (.attributeCall (lowerAttribute read))
   | .callAttribute name _ read operands =>
@@ -220,6 +222,7 @@ def lowerCallAssertion {scope : Scope}
   let test ← match plan.test with
     | .equal (.scalar .none_) => some (.equal (.literal .none))
     | .equal operand => (callValue? operand).map CallAssertion.Test.equal
+    | .dictionaryEqual operand => (callArgument? operand).map CallAssertion.Test.dictionaryEqual
     | .andBoolean value => some (.andBoolean value)
   return ⟨call, test⟩
 
@@ -448,7 +451,7 @@ def tupleBinding (session : Session) : Option Core.Module.TupleDispatch.TypeBind
     | .int _ | .bool _ | .float64 _ | .text _ | .tuple _ | .tupleObject _
     | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObject _ => .nonCallable
     | .linkedInstance _ | .tupleIterator _ | .tupleIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ => .nonCallable
-    | .exceptionClass _ | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .outsideProfile
+    | .exceptionClass _ | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .outsideProfile
 
 def tupleLookup (session : Session) : TupleChain.Lookup :=
   ⟨fun _ => tupleBinding session, fun name => (session.globals name).map TupleChain.Compared.ofClosure⟩
@@ -547,6 +550,9 @@ def Argument.emit {layout : Layout} (destination scratch : Fin layout.locals) (n
     .store (.local destination) (.dictionaryMembership negated key.lower receiver.lower) next
   | .call name arguments => .call (.local destination) (.readGlobal name)
       (arguments.map Core.Module.Functions.Operand.lower) next
+  | .callIndex name argument key =>
+    let saved := Slot.local destination
+    .call saved (.readGlobal name) [argument.lower] (.store saved (.sequenceIndex (.read saved) key.lower) next)
   | .attribute read => .store (.local destination) read.lower next
   | .attributeCall read arguments => .call (.local destination) read.lower
       (arguments.map Core.Module.Functions.Operand.lower) next
@@ -592,16 +598,18 @@ def prepareItemMutation (session : Session) (operation : ItemMutation Argument) 
   let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
   ⟨session.globals, .discard, .running session.heap frame body [], session.lists, session.classBuilder⟩
 
-/-- Evaluate the call once, then read its comparison operand or settle the
-literal conjunction as an ordinary assertion. The scratch slots stay private. -/
+/-- Save the left operand before evaluating the right operand in the reached
+heap. The literal conjunction reuses the saved left operand's truth value. -/
 def prepareCallAssertion (session : Session) (plan : CallAssertionPlan) : Invocation :=
-  let layout : Layout := ⟨2, 0, 0⟩
+  let layout : Layout := ⟨3, 0, 0⟩
   let left : Fin layout.locals := ⟨0, by decide⟩
-  let scratch : Fin layout.locals := ⟨1, by decide⟩
-  let right : Slot layout := .local scratch
+  let right : Fin layout.locals := ⟨1, by decide⟩
+  let scratch : Fin layout.locals := ⟨2, by decide⟩
+  let lhs := Core.Closure.Executor.NameRead.slot (.local left)
+  let rhs := Core.Closure.Executor.NameRead.slot (.local right)
   let tail := match plan.test with
-    | .equal operand => Body.store right operand.lower
-        (.ret (.scalarEquality (.slot (.local left)) (.slot right)))
+    | .equal operand => Body.store (.local right) operand.lower (.ret (.scalarEquality lhs rhs))
+    | .dictionaryEqual operand => operand.emit right scratch (.ret (.dictionaryEquality lhs rhs))
     | .andBoolean true => .ret (.read (.local left))
     | .andBoolean false => .ret (.literal (.bool false))
   let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
@@ -711,7 +719,7 @@ def TryPhase.active? {scope : Scope} : TryPhase scope → Option Completion
 def raiseValue : Value → ExceptionalTry.RaiseValue
   | .exceptionClass kind => .stockClass kind
   | .exceptionInstance value => .exceptionInstance value
-  | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .otherCallable
+  | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertIsHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .otherCallable
   | _ => .nonCallable
 
 def raiseText? : Value → Option Core.Text

@@ -277,7 +277,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .stockHasattr | .stockIsinstance | .stockIterator _ => some "builtin_function_or_method"
   | .tupleIterator _ => some "tuple_iterator"
   | .stockObject _ => some "object"
-  | .stockObjectClass | .stockTypeClass | .stockStrClass | .stockBoolClass | .stockListClass | .stockSetClass | .linkedClass _ | .exceptionClass _ => some "type"
+  | .stockObjectClass | .stockTypeClass | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .linkedClass _ | .exceptionClass _ => some "type"
   | .linkedInstance instanceValue => (instanceParts heap instanceValue).toOption.map
       fun (definition, _, _) => definition.name
   | .exceptionInstance exception => some (exceptionTypeName exception.classify)

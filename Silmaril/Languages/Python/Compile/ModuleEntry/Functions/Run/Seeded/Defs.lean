@@ -278,6 +278,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .builtin .str => some .stockStrClass
   | .builtin .bool => some .stockBoolClass
   | .builtin .list => some .stockListClass
+  | .builtin .dict => some .stockDictClass
   | .builtin .set => some .stockSetClass
   | .builtin (.iterator operation) => some (.stockIterator operation)
   | .helper _ | .builtin _ | .listObject _ => none
@@ -293,6 +294,7 @@ def seededValue : Core.Closure.Value → Value
   | .flatListData origin contents => .flatList ⟨origin.address, contents⟩
   | .nestedListData origin contents => .nestedListData origin contents
   | .stockListClass => .builtin .list
+  | .stockDictClass => .builtin .dict
   | .stockSetClass => .builtin .set
   | .dictionaryView identity => .dictionaryView identity
   | .dictionaryViewData kind object => .dictionaryViewData kind object
@@ -531,6 +533,10 @@ def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value) : C
     | .ok value reached => (⟨.ok (seededValue value), none⟩, reached)
     | .error (.defined error) reached => (⟨.error (.raised (.runtime error)), none⟩, reached)
     | .error _ reached => (⟨.error .unsupported, none⟩, reached)
+  | .builtin .dict, values =>
+    match Core.Closure.Executor.invokeStockDict .ordinary heap ordinaryValue? values with
+    | .ok value reached => (⟨.ok (seededValue value), none⟩, reached)
+    | .error _ reached => (⟨.error .unsupported, none⟩, reached)
   | .builtin .set, values =>
     match Core.Closure.Executor.invokeStockSet .ordinary heap ordinaryValue? values with
     | .ok value reached => (⟨.ok (seededValue value), none⟩, reached)
@@ -611,7 +617,8 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok (.exceptionInstance _)) | .finished heap (.ok (.exceptionTypeTuple _)) | .finished heap (.ok (.updateSequence _))
   | .finished heap (.ok (.text _)) | .finished heap (.ok (.tuple _)) | .finished heap (.ok (.tupleObject _))
   | .finished heap (.ok (.flatListData ..)) | .finished heap (.ok (.nestedListData ..))
-  | .finished heap (.ok (.flatList _)) | .finished heap (.ok .stockListClass) | .finished heap (.ok .stockSetClass)
+  | .finished heap (.ok (.flatList _)) | .finished heap (.ok .stockListClass)
+  | .finished heap (.ok .stockDictClass) | .finished heap (.ok .stockSetClass)
   | .finished heap (.ok (.dictionaryView _)) | .finished heap (.ok (.dictionaryViewData ..))
   | .finished heap (.ok (.stockSet _)) | .finished heap (.ok (.stockSetData _))
   | .finished heap (.ok (.dictionary _)) | .finished heap (.ok (.dictionaryData _)) | .finished heap (.ok (.linkedInstanceData ..))
@@ -801,7 +808,8 @@ def observeUpdateSequence (space : Namespace)
   (value.prepare (Core.Module.SeededCall.readTupleItem space) Value.tupleElement? .unsupported).map .updateSequence
 
 def observeArgument (space : Namespace) : Argument → Result × List CallEvent
-  | .setAlgebra .. | .setDisplay _ | .flatListDisplay _ | .dictionaryDisplay _ | .dictionaryNot _ | .callDictionary .. => (.error .unsupported, [])
+  | .setAlgebra .. | .setDisplay _ | .flatListDisplay _ | .dictionaryDisplay _ | .dictionaryNot _ | .callDictionary .. | .callIndex .. =>
+    (.error .unsupported, [])
   | .argumentTuple items => (observeArgumentTuple space items, [])
   | .updateSequence value => (observeUpdateSequence space value, [])
   | .dictionaryMembership negated key receiver => (evalDictionaryMembership space .empty negated key receiver, [])
@@ -965,6 +973,15 @@ def observeSetAlgebra (space : Namespace) (context : CallContext) (op : SetOpera
         | .error _ heap => (.error .unsupported, calls, heap)
       | _, _ => (.error .unsupported, calls, reached)
 
+def readIndexIn (space : Namespace) (heap : Heap) (receiver : Core.Closure.Value)
+    (index : Core.Module.Functions.Operand) : Result := do
+  let value ← (lowerCallOperand index).eval space #v[]
+  let some key := ordinaryValue? value | throw .unsupported
+  match Core.Closure.Executor.readItemIndex heap receiver key with
+  | .ok value => return seededValue value
+  | .error (.defined error) => throw (callbackError space error)
+  | .error _ => throw .unsupported
+
 def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Argument)
     (allowEscaped : Bool := false) : Except ModuleFailure Value × List CallEvent × Heap :=
   match argument with
@@ -1017,21 +1034,36 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
           (invokeArgumentIn space { context with heap } allowEscaped callee [value])
         (outcome, calls ++ finalCalls, reached)
   | .call name arguments => observeNamedArgument space context allowEscaped name arguments
+  | .callIndex name argument index =>
+    let (result, calls, reached) := observeNamedArgument space context allowEscaped name [argument]
+    let checked : Except ModuleFailure Value := do
+      let value ← result
+      let some receiver := ordinaryValue? value | throw .unsupported
+      (readIndexIn space reached receiver index).mapError .ofCall
+    (checked, calls, reached)
 
 def observeCallAssertionIn (space : Namespace) (context : CallContext)
     (plan : CallAssertionPlan) : Effect × Heap :=
   let (result, calls, heap) := observeArgumentIn space context plan.call
-  let checked : Except ModuleFailure Unit := do
-    let value ← result
-    let test ← match plan.test with
-      | .equal operand => do
-        let right ← ((lowerCallOperand operand).eval space #v[]).mapError ModuleFailure.ofCall
-        let some left := ordinaryValue? value | throw ModuleFailure.unsupported
-        let some right := ordinaryValue? right | throw ModuleFailure.unsupported
-        (left.compareScalar right).map seededValue |>.mapError fun _ => ModuleFailure.unsupported
-      | .andBoolean right => pure (if right then value else .bool false)
-    (assertTruthAs true test heap).mapError ModuleFailure.ofCall
-  (⟨checked.map (fun _ => none), calls, none⟩, heap)
+  let equal (compare : Core.Closure.Value → Core.Closure.Value → Except Core.Closure.Failure Core.Closure.Value)
+      (left right : Value) : Except ModuleFailure Value := do
+    let some first := ordinaryValue? left | throw .unsupported
+    let some second := ordinaryValue? right | throw .unsupported
+    (compare first second).map seededValue |>.mapError fun _ => .unsupported
+  let observation : Except ModuleFailure Value × List CallEvent × Heap :=
+    match result, plan.test with
+      | .error failure, _ => (.error failure, calls, heap)
+      | .ok lhs, .equal operand =>
+        let right := ((lowerCallOperand operand).eval space #v[]).mapError ModuleFailure.ofCall
+        (right.bind (equal Core.Closure.Value.compareScalar lhs), calls, heap)
+      | .ok lhs, .dictionaryEqual operand =>
+        let (right, events, reached) := observeArgumentIn space { context with heap } operand
+        let compared := right.bind (equal (Core.Closure.Executor.compareDictionaryValues reached) lhs)
+        (compared, calls ++ events, reached)
+      | .ok value, .andBoolean right => (.ok (if right then value else .bool false), calls, heap)
+  let (test, receipts, reached) := observation
+  let checked := test.bind fun value => (assertTruthAs true value reached).mapError ModuleFailure.ofCall
+  (⟨checked.map (fun _ => none), receipts, none⟩, reached)
 
 def observeArgumentsIn (space : Namespace) (context : CallContext) (arguments : List Argument)
     (allowEscaped : Bool := false) : Except ModuleFailure (List Value) × List CallEvent × Heap :=
@@ -1484,13 +1516,8 @@ def observeSequenceRead (space : Namespace) (heap : Heap)
   match prepareSequenceInput space heap read.receiver with
   | .error error reached => (⟨.error (.ofCall error), [], none⟩, reached)
   | .ok receiver reached =>
-    let checked : Except Failure (Option (String × Value)) := do
-      let index ← (lowerCallOperand read.index).eval space #v[]
-      let some key := ordinaryValue? index | throw .unsupported
-      match Core.Closure.Executor.readSequenceIndex reached receiver key with
-      | .ok value => acceptCall destination (seededValue value) reached
-      | .error (.defined error) => throw (callbackError space error)
-      | .error _ => throw .unsupported
+    let checked := (readIndexIn space reached receiver read.index).bind fun value =>
+      acceptCall destination value reached
     (⟨checked.mapError .ofCall, [], none⟩, reached)
 
 def observeModuleEvaluation (space : Namespace) (heap : Heap) (action : ModuleEvaluation) :
