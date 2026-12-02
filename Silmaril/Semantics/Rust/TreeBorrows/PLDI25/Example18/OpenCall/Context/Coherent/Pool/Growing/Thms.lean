@@ -7,7 +7,7 @@ import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Cont
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing
 
-open OpenCall (Program ResultRel)
+open OpenCall (Program ResultRel seq)
 open Entry.Interleaved.FinitePools
 open Entry.Interleaved.FinitePools.Fork
 open PhaseScheduler.Peer.Adapter (MatchesSchedule roundSchedule)
@@ -15,17 +15,38 @@ open PhaseScheduler.Peer.Adapter (MatchesSchedule roundSchedule)
 variable {target source : Program} {observe : ResultRel}
 variable {slots : Nat → Component target source observe}
 
+/-- Transport the slot and all of its deferred continuations through a
+foreign component effect at their original ranks. -/
+theorem frame_at (compat : Compatible slots) {i j n r : Nat} {t s t' s' : Sparse.State}
+    {a b : Thread} (selected : i < n) (apart : i ≠ j) (effect : (slots i).effect t s t' s')
+    (held : At slots n j r t s a b) : At slots n j r t' s' a b :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.frame_at compat selected apart effect held
+
+/-- A physical append narrows the set of fresh indices in every deferred
+child certificate. The slot's current rank and threads are preserved. -/
+theorem enlarge_at {n n' i r : Nat} {t s : Sparse.State} {a b : Thread}
+    (size : n ≤ n') (held : At slots n i r t s a b) : At slots n' i r t s a b :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.enlarge_at size held
+
 /-- Register the child witness only at the fresh index. Every old rank, including the
 selected parent rank, stays fixed. -/
 theorem register_child {r : Nat → Nat} {t s : Example18.Pool} {i rChild : Nat}
     {a b parentT parentS : Thread} {ct cs : Source.Expr}
     (held : Related slots r t s) (atT : t.threads[i]? = some a) (atS : s.threads[i]? = some b)
-    (parent : SlotRelated (slots i) (r i) parentT parentS t.state s.state)
-    (child : SlotRelated (slots t.threads.length) rChild (asThread ct) (asThread cs) t.state s.state) :
+    (parent : At slots t.threads.length i (r i) t.state s.state parentT parentS)
+    (child : At slots t.threads.length t.threads.length rChild t.state s.state (asThread ct) (asThread cs)) :
     Related slots (register r t.threads.length rChild)
       (replaceAndAppend t i parentT t.state [ct]) (replaceAndAppend s i parentS s.state [cs]) :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.register_child
     held atT atS parent child
+
+/-- The physical step for a certified pure prefix. -/
+theorem discard_selected {program : Program} {pool : Example18.Pool} {i : Nat}
+    {result : Source.Result} {tail : Source.Expr}
+    (lookup : pool.threads[i]? = some (.inl (seq result.toExpr tail))) :
+    Fork.Step program pool i [] (pool.replace i (asThread tail) pool.state) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.discard_selected
+    lookup
 
 /-- Match every actual selected step on the growing physical pools. An unmatched selection
 strictly decreases its original slot rank and cannot spawn. A birth preserves all old

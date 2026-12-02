@@ -717,15 +717,28 @@ the original exact schedule alignment when finishes are disabled.
 The existing syntax-ranked clients retain reachable physical
 source safety.
 
-`Coherent.Pool.Growing.At` reuses the ordinary coherent component and
-its effect. A pending peer certifies the post-fork parent at its old
-rank and the child at each still fresh candidate index. Other slots'
-effects transport both certificates at unchanged ranks. The checked
-fork inversion registers the child at the pre-birth pool length on
-each side, consumes the pending certificate, and changes none of the
-old ranks, including the parent's. `Growing.selected` matches
-every actual growing selection from this relation. The finite result
-and safety theorems use the original pools. `Growing.finish`
+The finite fork-tree calculus transfers the residual parent plan and
+child plan separately through `Tree.parent_certificate` and
+`Tree.child_certificate`. It narrows the relevant footprint at each
+birth and charges one birth to its counter, which includes both
+subplans. The coherent relation uses the same parent/child split in a
+local certificate. `Coherent.Pool.Growing.At.fork` takes the parent's
+residual certificate and a child certificate and initial rank for each
+still-fresh physical index. Both can certify another fork. The parent
+keeps the actual poison-producing sequence after the birth. A
+certified discard inverts the physical binding step and takes one
+source binding step into a residual certificate with the same states
+and rank. Paired discards can precede a fork or a leaf.
+`Growing.frame_at` transports the component relation and completed
+world at every leaf under an authorized foreign effect. It can apply
+this transport to each future child index because that index is
+distinct from the selecting slot. `Growing.enlarge_at` narrows the
+available indices recursively on physical append. The checked fork
+inversion installs the child at the pre-birth length on both sides and
+preserves all old ranks, including the parent's. The scheduler charges
+births to real matched selections and needs no separate birth counter.
+`Growing.selected` matches every actual growing selection, and the
+finite result and safety theorems use the original pools. `Growing.finish`
 replays the coherent component's certified source-only suffix at
 the actual selected index. It records the resulting observation
 and transports every other slot and deferred child certificate
@@ -750,12 +763,30 @@ poison and returns a certified result. The client checks schedule
 writes `23` over `7`, the spawning peer appends slot three before
 activation, and slots three and two return `47` and `31`. The
 growing theorem matches the child's observation on the original
-source pool. The generic relation admits a finite family of
-initially pending immediate forks, with ordinary no-fork components
-after each birth. Descendant and repeated-fork plans still need
-certificate transfer into this coherent interface. Arbitrary
-interference, spawning from arbitrary contexts, and unrestricted
-installed bodies and syntactic contexts remain open.
+source pool. The recursive-certificate client uses the same growing
+theorem with the installed recursive peer in slot zero. Slot one
+spawns slot two, slot two spawns slot three, and slot one later spawns
+slot four. The original slot zero steps after the first two births
+and keeps producing actual fair rounds after all three. The target
+grandchild is born returned; the finite source observation is produced
+by completing its delayed discard and returning `53` at slot three.
+[Checked nested and repeated forks](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Checks.lean)
+
+This certificate admits finite recursive fork plans of paired
+single-child forks and memory-free discards with certified no-fork
+components at the leaves. Leaf effects still require explicit
+`Compatible` transport. The interface does not derive a split of
+permissions for stateful prefixes before a fork, or a bridge from the
+finite tree's footprint-bearing access prefixes. The frozen
+`csim_expr_inner` quantifies over installed programs, an arbitrary
+safe source pool and its evaluation context under `state_interp`.
+It permits a source-only no-fork replay before the matched primitive
+step, pairs its full spawn list under the fresh indices, and relates
+the continuations with the guarded greatest relation under that
+interpretation. The coherent fork constructor uses one immediate
+physical step on each side and pre-certified descendants; it does
+not derive that local premise from an arbitrary context or cover
+unbounded spawning.
 [Growing statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Thms.lean)
 [Literal statement](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Literal/Thms.lean)
 [Checked client](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Literal/Checks.lean)
@@ -785,9 +816,10 @@ SHA-256 is
 - `tree_borrows/expr_semantics.v:417–441,456–463,468–479,489–510`
   and `tree_borrows/bor_semantics.v:880–889,918–926,970–978` give allocation,
   reference, dereference, let, call, fork, copy, write and protector exit.
-- `simulation/closed_sim.v:35–54,133–135,187–192` distinguishes
+- `simulation/closed_sim.v:35–54,133–135,187–192,230–249` distinguishes
   finite source completion, target stuttering in the least fixpoint,
-  and source progress returning to the greatest fixpoint.
+  and source progress returning to the greatest fixpoint with a fresh
+  indexed relation for each spawned child.
 - `simulation/fairness.v:17–46,198–205,743–774` and
   `simulation/adequacy.v:206–234,261–286` give weak fairness, the
   safe-pool round and delay characterizations, and the extraction
@@ -796,8 +828,9 @@ SHA-256 is
   `simulation/lifting.v:361–373`, and
   `tree_borrows/logical_state.v:1276–1283,1478–1492` give the logical
   call, external result relation, and continuation hypothesis.
-- `simulation/language.v:465–477,905–916,973–980` gives physical call
-  inversion, lookup from safe source reachability, and pool append.
+- `simulation/language.v:465–477,905–916,922–950,973–980` gives physical call
+  inversion, lookup from safe source reachability, no-fork replay, and
+  pool append.
 - `tree_borrows/logical_state.v:165–172`,
   `simulation/closed_sim.v:629–693`, `tree_borrows/adequacy.v:31–65`,
   and `simulation/adequacy.v:311–354` locate state interpretation,

@@ -43,11 +43,10 @@ private theorem add_fork {target source : Program} {slots : Nat → Component ta
     simp [withFork] at atB
     cases atA
     cases atB
-    refine .pending (Administrative.new_slot slots (Nat.le_refl _)
-      (.discard (.val [.poison]) (.result parent))) ?_
+    refine .fork (.ordinary (Administrative.new_slot slots (Nat.le_refl _) (.result parent))) (fun _ => 1) ?_
     intro j fresh
-    exact ⟨1, Administrative.new_slot slots (Nat.le_trans (Nat.le_succ _) fresh)
-      (.discard (.val [.poison]) (.result child))⟩
+    exact .ordinary (Administrative.new_slot slots (Nat.le_trans (Nat.le_succ _) fresh)
+      (.discard (.val [.poison]) (.result child)))
 
 theorem literal_adequacy {programT programS : Program} {allowed : Sparse.Place → Prop}
     {scalar : ScalarRel} {args : ResultRel} {view : HeapletView} {owners : CallMap} {t s : Sparse.State}

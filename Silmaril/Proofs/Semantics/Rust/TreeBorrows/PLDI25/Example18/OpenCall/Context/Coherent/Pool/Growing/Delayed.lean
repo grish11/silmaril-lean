@@ -61,11 +61,10 @@ private theorem initial_related : Related slots (fun _ => 0) (initial true) (ini
   | 1 =>
     cases Option.some.inj atT
     cases Option.some.inj atS
-    refine .pending (Administrative.new_slot _ (by decide : 1 ≤ 1)
-      (.discard (.val [.poison]) (.result parentResult))) ?_
+    refine .fork (.ordinary (Administrative.new_slot _ (by decide : 1 ≤ 1) (.result parentResult))) (fun _ => 1) ?_
     intro j fresh
-    exact ⟨1, Administrative.delayed_slot (fun _ => peer) (v := childResult) (show 1 ≤ j from Nat.le_trans (by decide : 1 ≤ 2) fresh)
-      (.discard (.val [.poison]) .result)⟩
+    exact .ordinary (Administrative.delayed_slot (fun _ => peer) (v := childResult)
+      (show 1 ≤ j from Nat.le_trans (by decide : 1 ≤ 2) fresh) (.discard (.val [.poison]) .result))
   | i + 2 => simp [initial, physical] at atT
 
 theorem birth (side : Bool) : Fork.Step (program side) (initial side) 1 [childCode side] (born side) :=
@@ -73,8 +72,10 @@ theorem birth (side : Bool) : Fork.Step (program side) (initial side) 1 [childCo
 
 private theorem registered : Related slots (register (fun _ => 0) 2 1) (born true) (born false) :=
   register_child (i := 1) (t := initial true) (s := initial false) initial_related rfl rfl
-    (Administrative.new_slot _ (by decide : 1 ≤ 1) (.discard (.val [.poison]) (.result parentResult)))
-    (Administrative.delayed_slot (fun _ => peer) (v := childResult) (by decide : 1 ≤ 2) (.discard (.val [.poison]) .result))
+    (.discard (.val [.poison]) (.val [.poison])
+      (.ordinary (Administrative.new_slot _ (by decide : 1 ≤ 1) (.result parentResult))))
+    (.ordinary (Administrative.delayed_slot (fun _ => peer) (v := childResult) (by decide : 1 ≤ 2)
+      (.discard (.val [.poison]) .result)))
 
 private theorem cycle_at (tail : List Thread) :
     Finite.Steps (program true) (physical tail) [0, 0] (physical tail) :=
