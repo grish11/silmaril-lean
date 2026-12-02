@@ -849,10 +849,9 @@ well-indexed ownership at the physical append, and
 `split_byte` and `split_sibling` move or retain actual byte
 fragments according to the selected parent's block split.
 The fixture splits block two to appended slot three while
-preserving block one's fragment at slot one. The scheduler
-adapter uses a fixed assignment, so this split is a resource
-rule at the physical fork. Running stateful continuations
-under a dynamically reassigned component policy remains open.
+preserving block one's fragment at slot one. That component
+adapter keeps a fixed assignment. The assignment-changing
+scheduler below incorporates the split directly.
 
 The local-byte projection has no Iris authority, linear
 fragment updates, program ghost assertions, taint or
@@ -884,6 +883,59 @@ unbounded spawning remains open.
 [Growing statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Thms.lean)
 [Literal statement](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Literal/Thms.lean)
 [Checked client](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Literal/Checks.lean)
+
+## Assignment changes in the growing scheduler
+
+`Ownership.Dynamic.WithPlans` carries the current block assignment,
+the two physical pools, `StateRel`, source well-formedness, and
+the private roots needed by each residual plan. At a certified
+fork the existing physical inversion identifies the singleton
+child and the exact poison continuation of the parent. The
+child's residual plan lists the roots it and its descendants
+need. `fork_step` transfers those blocks to the actual pre-birth
+pool length, retains the parent's disjoint roots, and frames every
+other slot, including roots promised for later births. The heaps
+and trees remain identical to their respective pre-birth states.
+`AssignmentStep` records that exact split on birth and preserves
+the old assignment on other steps.
+
+`store_step` matches the actual target discard with a source
+write and discard on the selected slot. It takes the write
+permit from the **current** assignment. It restores the world
+and source well-formedness through `replay_owned_write` and
+preserves the byte and tree of each foreign root. The unchanged
+scheduler runtime receives the matched physical steps.
+`selected_ranked` preserves all old ranks and gives the newborn
+rank zero. Every match has a positive source selection. The
+existing `Fair.match_indexed_rounds` is used with the current
+assignment existentially carried in the pool relation at each
+boundary. Its coverage premise follows from both sides having
+live or returned code at the same indices. The protected caller
+component, target stutter, and asynchronous completion are
+outside this adapter's certified plan grammar.
+
+The checked run starts with two initialized private roots
+assigned to the parent. The child at slot two takes its first
+selection through the root for block one. Its physical source
+schedule writes `23` and then discards poison at slot two,
+returns `47`, and leaves the parent's root for block two at `8`.
+The checked target fair run includes that child selection and
+a later parent store. An actual installed memory-free self-call
+then keeps the old slot zero running, giving a nonempty infinite
+suffix for the existing fair matcher.
+[Checked assignment-changing client](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/Dynamic/Checks.lean)
+
+The user of this adapter supplies the initial pure world, rooted
+fragments, and finite separated plans over fixed tables. In the
+frozen proof the guarded continuations must be established for
+arbitrary installed programs and source evaluation contexts under
+reachable source safety. Deriving those continuations still needs
+Iris authority and fragment updates for the call, tag and heap-view
+maps, the program assertions and full borrow interpretation, and
+the postcondition for each child at its `ext_rel` index. The pure
+block split records where the checked resources go at the append.
+It does not establish those higher-order Iris obligations.
+[Dynamic ownership statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/Dynamic/Thms.lean)
 
 ## Frozen anchors
 

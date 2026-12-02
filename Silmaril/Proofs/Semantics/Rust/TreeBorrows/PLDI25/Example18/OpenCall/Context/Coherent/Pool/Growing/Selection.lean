@@ -244,7 +244,7 @@ theorem discard_selected {program : Program} {pool : Example18.Pool} {i : Nat}
     Step program pool i [] (pool.replace i (asThread tail) pool.state) :=
   empty_step_iff.mpr (.run lookup ⟨tail, allocation_step (bind_edge none result tail _), rfl⟩)
 
-private theorem discard_inv {program : Program} {pool out : Example18.Pool} {i : Nat}
+theorem discard_inv {program : Program} {pool out : Example18.Pool} {i : Nat}
     {result : Source.Result} {tail : Source.Expr} {spawned : List Source.Expr}
     (lookup : pool.threads[i]? = some (.inl (seq result.toExpr tail)))
     (actual : Step program pool i spawned out) :
