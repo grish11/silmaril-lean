@@ -1219,6 +1219,26 @@ lookup and publishing the class reference in the same live globals
 dictionary. The class's implicit module-name read must use those globals
 and builtins, including the builtin `__name__` fallback.
 
+## Captured builtins at source entry
+
+The source runner now carries an optional frame-owned builtins object in its
+call context. A seeded source entry may supply an object already allocated in
+the heap through `runWithFrameBuiltins`. Stock `exec` receives that identity
+directly. It installs the object only when the explicit globals dictionary has
+no `__builtins__` entry. Existing dictionary and `None` entries remain in
+place, and rebinding the globals entry during the suite does not change the
+captured object.
+
+The namespace representation prerequisite is checked by
+`CapturedBuiltins.installAbsent` and its preservation theorem. It stores the
+object reference with the existing namespace entries and does not synthesize
+a mapping from flattened names. The source runner still does not construct
+the caller builtins object or thread it from the surrounding module frame.
+The unchanged `testclasses4.py` therefore remains at the source-entry
+transport cutoff. Its next slice must capture the live caller mapping while
+establishing the module invocation, then use the existing checked class
+builder and publication path.
+
 ## Function bindings and calls
 
 The function plan keeps the source order of top-level assignments,

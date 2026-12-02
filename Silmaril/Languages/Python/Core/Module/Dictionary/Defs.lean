@@ -70,6 +70,27 @@ def NamespaceValue.atom? : NamespaceValue → Option Atom
   | .atom value => some value
   | .dictionary _ => none
 
+/-- The frame-owned builtins object captured by a source invocation. Its
+object identity is retained separately from namespace entries that may later
+be rebound. -/
+structure CapturedBuiltins where
+  object : Object
+  entries : List NamespaceEntry
+  deriving DecidableEq, Repr
+
+def CapturedBuiltins.lookup (captured : CapturedBuiltins) (key : Atom) :
+    Option NamespaceValue :=
+  namespaceLookup captured.entries key
+
+/-- Install the captured object only when the explicit namespace has no
+builtins entry. Existing entries, including None, remain untouched. -/
+def CapturedBuiltins.installAbsent (captured : CapturedBuiltins)
+    (entries : List NamespaceEntry) : List NamespaceEntry :=
+  if (namespaceLookup entries (.text (Core.Text.ofString "__builtins__"))).isSome then
+    entries
+  else
+    entries ++ [(.text (Core.Text.ofString "__builtins__"), .dictionary captured.object)]
+
 inductive Argument where
   | literal (value : Atom)
   | global (name : String)

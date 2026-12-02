@@ -18,6 +18,23 @@ theorem insert_keeps {first entry : Entry} (rest : List Entry)
 theorem build_snoc (display : List Entry) (entry : Entry) :
     build (display ++ [entry]) = insert entry (build display) := by simp [build, List.foldl_append]
 
+
+theorem CapturedBuiltins.installAbsent_existing
+    (captured : CapturedBuiltins) (entries : List NamespaceEntry)
+    {value : NamespaceValue}
+    (present : namespaceLookup entries
+      (.text (Core.Text.ofString "__builtins__")) = some value) :
+    captured.installAbsent entries = entries := by
+  simp [CapturedBuiltins.installAbsent, present]
+
+theorem CapturedBuiltins.installAbsent_preserves
+    (captured : CapturedBuiltins) (entries : List NamespaceEntry)
+    (missing : namespaceLookup entries
+      (.text (Core.Text.ofString "__builtins__")) = none) :
+    captured.installAbsent entries =
+      entries ++ [(.text (Core.Text.ofString "__builtins__"), .dictionary captured.object)] := by
+  simp [CapturedBuiltins.installAbsent, missing]
+
 theorem equalContents_iff {left right : List Entry} :
     equalContents left right = true ↔
       (∀ entry ∈ left, ∃ other ∈ right, entry.equal other = true) ∧
