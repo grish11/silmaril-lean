@@ -146,11 +146,11 @@ private theorem lift_open {table : OpenCall.Program} {n : Nat} {a b : Source.Exp
     obtain ⟨next, mem, ⟨frames, redex, out, inp, result, h⟩, rest⟩ := r
     exact ⟨next, mem, ⟨frames, redex, out, inp, result, .entry (.openCall h)⟩, ih rest⟩
 
-theorem writer_prefix_of_lookup (value : Int) {table : OpenCall.Program}
+private theorem writer_result_steps (value : Int) {table : OpenCall.Program}
     (entryLookup : table "main" = some (main value))
     (writerLookup : table "f" = some (callee value)) :
-    Entry.Scheduled.Prefix table 14 (.inl (callExpr "main" (.val [.poison])), Sparse.empty)
-      (.inl (cleanup value), written value) := by
+    Source.Steps (Entry.Allocation.Head table) 13 (callExpr "main" (.val [.poison])) Sparse.empty
+      (seq publicArg.toExpr (cleanup value)) (written value) := by
   let k := Source.Frame.letRhs none (cleanup value)
   have prologue := plug_trace k (body_trace table)
   have installed := plug_trace k (lift_open (effect_trace value writerLookup))
@@ -162,12 +162,27 @@ theorem writer_prefix_of_lookup (value : Int) {table : OpenCall.Program}
           closeCode, freeCode, atF, result, Expr.subst, Result.toExpr]
     rw [← applyMain]
     exact ⟨[], _, _, rfl, rfl, .entry (.openCall (.pure (.callPS entryLookup)))⟩
+  exact ⟨_, _, opened, trace_append prologue installed⟩
+
+theorem writer_result_prefix (value : Int) {table : OpenCall.Program}
+    (entryLookup : table "main" = some (main value))
+    (writerLookup : table "f" = some (callee value)) :
+    Entry.Scheduled.Prefix table 13 (.inl (callExpr "main" (.val [.poison])), Sparse.empty)
+      (.inl (seq publicArg.toExpr (cleanup value)), written value) := by
+  apply Entry.Scheduled.of_steps (writer_result_steps value entryLookup writerLookup)
+  rfl
+
+theorem writer_prefix_of_lookup (value : Int) {table : OpenCall.Program}
+    (entryLookup : table "main" = some (main value))
+    (writerLookup : table "f" = some (callee value)) :
+    Entry.Scheduled.Prefix table 14 (.inl (callExpr "main" (.val [.poison])), Sparse.empty)
+      (.inl (cleanup value), written value) := by
   have finish : PrimStep (Entry.Allocation.Head table) (seq publicArg.toExpr (cleanup value))
       (written value) (cleanup value) (written value) [] :=
     ⟨[], _, _, rfl, rfl, .entry (.openCall (.pure (.letPS (r := publicArg) rfl)))⟩
-  have run := trace_append prologue (trace_append installed (show Source.Steps _ 1 _ _ _ _ from
-    ⟨_, _, finish, rfl, rfl⟩))
-  refine Entry.Scheduled.of_steps (n := 14) ⟨_, _, opened, run⟩ ?_
+  have run := trace_append (writer_result_steps value entryLookup writerLookup)
+    (show Source.Steps _ 1 _ _ _ _ from ⟨_, _, finish, rfl, rfl⟩)
+  refine Entry.Scheduled.of_steps (n := 14) run ?_
   by_cases zero : value = 0 <;> simp [cleanup, zero, closeCode, alignCode, seq, Expr.toResult]
 
 theorem writer_prefix (value : Int) :

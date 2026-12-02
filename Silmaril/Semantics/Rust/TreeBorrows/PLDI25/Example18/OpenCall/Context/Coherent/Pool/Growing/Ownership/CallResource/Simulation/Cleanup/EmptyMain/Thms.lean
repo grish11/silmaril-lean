@@ -1,5 +1,7 @@
 module
 
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.PublicScalar.Defs
+
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Defs
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.Defs
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Public.Defs
@@ -12,7 +14,7 @@ open Example18
 open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership
 open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation (Names)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded (Replay)
-open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain (address writerTag protector start written)
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain (address rootTag writerTag protector start written)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Program renaming Resource → ProgramResource, Names → ProgramNames
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Public renaming Resource → PublicCallResource
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Public (InterpAt Token Dead Preserves)
@@ -107,5 +109,26 @@ theorem composite_close [ProgramResource GF] [PublicCallResource GF] [Taint.Reso
         Concurrent.PoolSteps (Entry.Scheduled.Step (denote (entryTable 10))) start
           (List.replicate 17 0) afterClose ∧ Dead afterClose.state afterClose.state protector⌝ :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.composite_close
+
+/-- Relate the public pointer actually returned by both installed writers,
+then publish the aligned byte and recover its resource-valued observation. -/
+theorem composite_publication [ProgramResource GF] [PublicCallResource GF] [Taint.Resource GF] :
+    ⊢ |==> ∃ names : Composite.Names,
+      Composite.Interp (GF := GF) names (entryTable 0) (entryTable 10) Eq
+        { Composite.Maps.empty with calls := callEntry protector ∅, tags := publishedTags }
+        (written 0) (written 0) ∗
+      CallResource.Fragment names.borrow.calls protector ∅ ∗
+      PublicScalar.Related names.borrow.tags names.publicCalls (.pointer address rootTag) (.pointer address rootTag) ∗
+      PublicScalar.At names.borrow.tags names.publicCalls (written 0) (written 0) address ∗
+      ⌜Concurrent.PoolSteps (Entry.Scheduled.Step (denote (entryTable 0))) start
+          (List.replicate 13 0) (writerResult 0) ∧
+        Concurrent.PoolSteps (Entry.Scheduled.Step (denote (entryTable 10))) start
+          (List.replicate 13 0) (writerResult 10) ∧
+        Concurrent.PoolSteps (Entry.Scheduled.Step (denote (entryTable 10))) start
+          (List.replicate 16 0) (checkpoint 0) ∧
+        rootTag < (written 0).nextTag ∧
+        ∃ value : Sparse.Scalar, (written 0).heap address = some value ∧
+          PublicScalar.Observation (.integer 0) value⌝ :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.composite_publication
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain

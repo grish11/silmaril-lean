@@ -1,12 +1,16 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.PublicScalar.Defs
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Program.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Public.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Suffix.Thms
+
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.PublicScalar.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView.Thms
 
 public section
 namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite
@@ -17,7 +21,7 @@ open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coher
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource (Fragment)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation (init_empty World)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite
-open Iris Iris.BI
+open Iris Iris.Algebra Iris.BI Iris.Std.PartialMap
 open ProtectorEnd (EndPlan ActivatedExit)
 
 attribute [local instance] lexOrd
@@ -87,5 +91,61 @@ theorem end_call (names : Names) {targetProgram sourceProgram : CallResource.Sim
   iexists back
   iframe programs world calls taint token frame
   exact pure_intro ⟨edges.1, edges.2.1, dead⟩
+
+/-- A scalar observed at the public pointer interface carries an exact public
+kind and an issued tag in both physical states. The composite is retained. -/
+theorem observe_pointer (names : Names) {targetProgram sourceProgram : CallResource.Simulation.Program.Table}
+    {scalar : OpenCall.ScalarRel} {maps : Maps} {t s : Sparse.State}
+    {target : Sparse.Scalar} {loc : Location} {tag : Sparse.NumericTag} :
+    ⊢ Interp names targetProgram sourceProgram scalar maps t s ∗
+      PublicScalar.Related names.borrow.tags names.publicCalls target (.pointer loc tag) -∗
+      Interp names targetProgram sourceProgram scalar maps t s ∗
+      ⌜target = .pointer loc tag ∧ get? maps.tags tag = some .publicTag ∧
+        tag < t.nextTag ∧ tag < s.nextTag⌝ := by
+  iintro ⟨world, value⟩
+  ihave ⟨%same, #tag⟩ := PublicScalar.pointer_source $$ value
+  iunfold Interp at world
+  icases world with ⟨programs, world, registry, taint⟩
+  iunfold World at world
+  icases world with ⟨%related, calls, views⟩
+  iunfold TagView.Mixed.Views at views
+  icases views with ⟨%permissions, kinds, target, source⟩
+  ihave ⟨%kind, kinds, _⟩ := TagView.lookup $$ [$kinds $tag]
+  simp only [Interp, World, TagView.Mixed.Views]
+  iframe programs %related calls %permissions kinds target source registry taint
+  exact pure_intro ⟨same, kind, permissions.fresh kind⟩
+
+/-- Publish a singleton protected byte using the Iris scalar relation and
+retain its physical public-byte assertion in the restored composite. -/
+theorem publish_scalar (names : Names) {targetProgram sourceProgram : CallResource.Simulation.Program.Table}
+    {scalar : OpenCall.ScalarRel} {maps : Maps} {loc : Location}
+    {tag : Sparse.NumericTag} {c : CallId} {entries : CallResource.ProtectionMap}
+    {t s : Sparse.State} {vt vs : Sparse.Scalar}
+    (project : PublicScalar.Observation vt vs → scalar vt vs) (frame : IProp GF) :
+    ⊢ Interp names targetProgram sourceProgram scalar
+        { maps with
+          calls := CallResource.Simulation.Cleanup.callEntry c (CallResource.Simulation.Cleanup.writerPayload tag entries)
+          target := CallResource.Simulation.Cleanup.writerView tag loc vt
+          source := CallResource.Simulation.Cleanup.writerView tag loc vs } t s ∗
+      Fragment names.borrow.calls c (CallResource.Simulation.Cleanup.writerPayload tag entries) ∗
+      CallResource.Simulation.Writer names.borrow .active loc tag vt vs ∗
+      PublicScalar.Related names.borrow.tags names.publicCalls vt vs ∗ frame ==∗
+      Interp names targetProgram sourceProgram scalar
+        { maps with
+          calls := CallResource.Simulation.Cleanup.callEntry c ∅
+          tags := Iris.Std.insert maps.tags tag .publicTag
+          target := ∅
+          source := ∅ } t s ∗
+      Fragment names.borrow.calls c ∅ ∗ TagView.Fragment names.borrow.tags tag .publicTag ∗
+      PublicScalar.At names.borrow.tags names.publicCalls t s loc ∗ frame := by
+  simp only [Interp]
+  iintro ⟨⟨#programs, world, registry, taint⟩, call, writer, #related, frame⟩
+  ihave %observe := PublicScalar.observe $$ related
+  imod (CallResource.Simulation.Cleanup.publish_observed names.borrow (project observe) frame) $$
+    [$world $call $writer $frame] with ⟨world, call, #tag, frame, %lookups⟩
+  ihave #address := PublicScalar.at_of_lookup lookups.1 lookups.2 $$ related
+  imodintro
+  iunfold CallResource.Simulation.Cleanup.PublicWorld at world
+  iframe programs world registry taint call tag address frame
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite

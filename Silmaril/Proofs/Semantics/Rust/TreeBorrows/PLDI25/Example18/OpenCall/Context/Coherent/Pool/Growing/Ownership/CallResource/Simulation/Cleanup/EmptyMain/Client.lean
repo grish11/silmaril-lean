@@ -15,6 +15,8 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coh
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Defs
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint.Thms
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.PublicScalar.Defs
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.PublicScalar.Thms
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Public.Defs
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Public.Thms
@@ -93,9 +95,10 @@ private theorem activate_from_empty (names : Names) :
       World (GF := GF) names Eq calls activeTags
         (writerView writerTag address (.integer 0)) (writerView writerTag address (.integer 10))
         (written 0) (written 10) ∗ CallResource.Fragment names.calls protector payload ∗
-      Writer names .active address writerTag (.integer 0) (.integer 10) := by
+      Writer names .active address writerTag (.integer 0) (.integer 10) ∗
+      TagView.Fragment names.tags rootTag .publicTag := by
   iintro world
-  imod (entry_from_world names) $$ world with ⟨_, input, _⟩
+  imod (entry_from_world names) $$ world with ⟨_, input, #root⟩
   simp only [Input, writeWorld, writerResources, position, ready] at *
   icases input with ⟨_, world, call, writer⟩
   have applyWrite := match_write (GF := GF) (names := names) (scalar := Eq) (table := calls)
@@ -109,7 +112,7 @@ private theorem activate_from_empty (names : Names) :
   subst next
   imodintro
   simp only [← initial_view, activeTags]
-  iframe world call writer
+  iframe world call writer root
 
 private theorem align_world (names : Names) :
     ⊢ World (GF := GF) names Eq calls activeTags
@@ -153,13 +156,19 @@ private theorem align_world (names : Names) :
   · exact pure_intro state
   · exact pure_intro ⟨interp.1, CallResource.interp_after_write align_leaf interp.2⟩
 
-/-- Publish the checked writer and recover its now-empty full call fragment. -/
-private theorem publish_from_empty (names : Names) :
+private abbrev protectedEntries : CallResource.ProtectionMap :=
+  Iris.Std.insert ∅ address (.ensuringAccess .strongly)
+
+private theorem prepare_publication (names : Names) :
     ⊢ World (GF := GF) names Eq ∅ ∅ ∅ ∅ Sparse.empty Sparse.empty ==∗
-      PublicWorld (GF := GF) names Eq (callEntry protector ∅) publishedTags (written 0) (written 0) ∗
-      CallResource.Fragment names.calls protector ∅ ∗ TagView.Fragment names.tags writerTag .publicTag := by
+      World names Eq (callEntry protector (writerPayload writerTag protectedEntries)) activeTags
+        (writerView writerTag address (.integer 0)) (writerView writerTag address (.integer 0))
+        (written 0) (written 0) ∗
+      CallResource.Fragment names.calls protector (writerPayload writerTag protectedEntries) ∗
+      Writer names .active address writerTag (.integer 0) (.integer 0) ∗
+      TagView.Fragment names.tags rootTag .publicTag := by
   iintro world
-  imod (activate_from_empty names) $$ world with ⟨world, token, writer⟩
+  imod (activate_from_empty names) $$ world with ⟨world, token, writer, #root⟩
   imod align_world names $$ [$world $token $writer] with ⟨world, token, writer⟩
   have table : calls = callEntry protector payload := by
     apply Std.ExtTreeMap.ext_getElem?
@@ -170,13 +179,20 @@ private theorem publish_from_empty (names : Names) :
         Iris.Std.LawfulPartialMap.get?_insert]
   have tokenPayload : payload = writerPayload writerTag
       (Iris.Std.insert ∅ address (.ensuringAccess .strongly)) := rfl
-  have publish := publish (GF := GF) names (c := protector) (loc := address)
-    (scalar := Eq) (tag := writerTag) (kinds := activeTags) (t := written 0) (s := written 0)
-    (vt := .integer 0) (vs := .integer 0)
-    (entries := Iris.Std.insert ∅ address (.ensuringAccess .strongly)) rfl (iprop(True))
-  rw [← tokenPayload, ← table] at publish
-  imod publish $$ [world token writer] with ⟨world, token, #tag, _⟩
-  · iframe world token writer
+  rw [← tokenPayload, ← table]
+  imodintro
+  iframe world token writer root
+
+/-- Publish the checked writer and recover its now-empty full call fragment. -/
+private theorem publish_from_empty (names : Names) :
+    ⊢ World (GF := GF) names Eq ∅ ∅ ∅ ∅ Sparse.empty Sparse.empty ==∗
+      PublicWorld (GF := GF) names Eq (callEntry protector ∅) publishedTags (written 0) (written 0) ∗
+      CallResource.Fragment names.calls protector ∅ ∗ TagView.Fragment names.tags writerTag .publicTag := by
+  iintro world
+  imod (prepare_publication names) $$ world with ⟨world, token, writer, _⟩
+  imod (publish names (c := protector) (loc := address) (tag := writerTag)
+    (entries := protectedEntries) (show (.integer 0 : Sparse.Scalar) = .integer 0 from rfl) (iprop(True))) $$
+    [$world $token $writer] with ⟨world, token, #tag, _⟩
   imodintro
   simp only [publishedTags]
   iframe world token tag
@@ -277,10 +293,12 @@ private theorem denote_entry (value : Int) : denote (entryTable value) = program
     Ne.symm mainName, Ne.symm writerName]
 
 omit [CallResource.Resource GF] [TagView.Resource GF] [HeapView.Resource GF] in
-private theorem owned_prefix [ProgramResource GF] (name : GName) (value : Int) :
+private theorem owned_writer_paths [ProgramResource GF] (name : GName) (value : Int) :
     HasTable (GF := GF) name (entryTable value) ⊢
-      ⌜Concurrent.PoolSteps (Entry.Scheduled.Step (program value)) start (List.replicate 14 0)
-        (checkpoint value)⌝ := by
+      ⌜Concurrent.PoolSteps (Entry.Scheduled.Step (program value)) start (List.replicate 13 0)
+          (writerResult value) ∧
+        Concurrent.PoolSteps (Entry.Scheduled.Step (program value)) start (List.replicate 14 0)
+          (checkpoint value)⌝ := by
   iintro #owned
   ihave #mainFn := function_token (name := name)
     (show denote (entryTable value) "main" = some (main value) by rfl) $$ owned
@@ -290,7 +308,17 @@ private theorem owned_prefix [ProgramResource GF] (name : GName) (value : Int) :
   ihave %foundMain := lookup $$ owned mainFn
   ihave %foundWriter := lookup $$ owned writerFn
   rw [← denote_entry value]
-  exact pure_intro (Entry.Scheduled.prefix_run (writer_prefix_of_lookup value foundMain foundWriter))
+  exact pure_intro ⟨Entry.Scheduled.prefix_run (writer_result_prefix value foundMain foundWriter),
+    Entry.Scheduled.prefix_run (writer_prefix_of_lookup value foundMain foundWriter)⟩
+
+omit [CallResource.Resource GF] [TagView.Resource GF] [HeapView.Resource GF] in
+private theorem owned_prefix [ProgramResource GF] (name : GName) (value : Int) :
+    HasTable (GF := GF) name (entryTable value) ⊢
+      ⌜Concurrent.PoolSteps (Entry.Scheduled.Step (program value)) start (List.replicate 14 0)
+        (checkpoint value)⌝ := by
+  iintro #owned
+  ihave %paths := owned_writer_paths name value $$ owned
+  exact pure_intro paths.2
 
 /-- Use the owned entry and writer functions to dispatch from empty main through
 both protected stores, then carry those same program resources through cleanup. -/
@@ -416,6 +444,67 @@ theorem composite_close [ProgramResource GF] [PublicCallResource GF] [Taint.Reso
   have sourceStep := Concurrent.PoolSteps.cons (close_selected (program 10) edges.2.1) .refl
   exact pure_intro ⟨append targetPrefix targetStep,
     append sourcePrefix (append (Entry.Scheduled.prefix_run align_prefix) sourceStep), edges.2.2⟩
+
+/-- Relate the public pointer actually returned by both installed writers,
+then publish the aligned byte and recover its resource-valued observation. -/
+theorem composite_publication [ProgramResource GF] [PublicCallResource GF] [Taint.Resource GF] :
+    ⊢ |==> ∃ names : Composite.Names,
+      Composite.Interp (GF := GF) names (entryTable 0) (entryTable 10) Eq
+        { Composite.Maps.empty with calls := callEntry protector ∅, tags := publishedTags }
+        (written 0) (written 0) ∗
+      CallResource.Fragment names.borrow.calls protector ∅ ∗
+      PublicScalar.Related names.borrow.tags names.publicCalls (.pointer address rootTag) (.pointer address rootTag) ∗
+      PublicScalar.At names.borrow.tags names.publicCalls (written 0) (written 0) address ∗
+      ⌜Concurrent.PoolSteps (Entry.Scheduled.Step (denote (entryTable 0))) start
+          (List.replicate 13 0) (writerResult 0) ∧
+        Concurrent.PoolSteps (Entry.Scheduled.Step (denote (entryTable 10))) start
+          (List.replicate 13 0) (writerResult 10) ∧
+        Concurrent.PoolSteps (Entry.Scheduled.Step (denote (entryTable 10))) start
+          (List.replicate 16 0) (checkpoint 0) ∧
+        rootTag < (written 0).nextTag ∧
+        ∃ value : Sparse.Scalar, (written 0).heap address = some value ∧
+          PublicScalar.Observation (.integer 0) value⌝ := by
+  imod (Composite.init (GF := GF) (entryTable 0) (entryTable 10) Eq) with ⟨%names, interpretation⟩
+  isimp only [Composite.Interp, Composite.Maps.empty, TablesAt] at interpretation
+  icases interpretation with ⟨⟨#target, #source⟩, world, registry, taint⟩
+  ihave %targetPaths := owned_writer_paths names.programs.target 0 $$ target
+  ihave %sourcePaths := owned_writer_paths names.programs.source 10 $$ source
+  imod (prepare_publication names.borrow) $$ world with ⟨world, call, writer, #root⟩
+  ihave registry := empty_registry_through_writer names.publicCalls names.borrow.calls $$ registry
+  ihave taint : Taint.InterpAt names.taint ∅ (written 0) $$ [taint]
+  · iapply Taint.empty_at $$ taint
+  let maps : Composite.Maps := { Composite.Maps.empty with tags := activeTags }
+  ihave combined : Composite.Interp names (entryTable 0) (entryTable 10) Eq
+      { maps with
+        calls := callEntry protector (writerPayload writerTag protectedEntries)
+        target := writerView writerTag address (.integer 0)
+        source := writerView writerTag address (.integer 0) } (written 0) (written 0) $$ [world registry taint]
+  · simp only [Composite.Interp, maps, Composite.Maps.empty, TablesAt]
+    iframe target source world registry taint
+  ihave #scalars : PublicScalar.Related names.borrow.tags names.publicCalls
+      (.integer 0) (.integer 0) $$ []
+  · simp only [PublicScalar.Related, PublicScalar.withCalls]
+    exact pure_intro True.intro
+  ihave #pointer : PublicScalar.Related names.borrow.tags names.publicCalls
+      (.pointer address rootTag) (.pointer address rootTag) $$ []
+  · simp only [PublicScalar.Related, PublicScalar.withCalls]
+    iframe root
+    exact pure_intro ⟨True.intro, True.intro⟩
+  imod (Composite.publish_scalar names (maps := maps) (loc := address) (tag := writerTag)
+    (entries := protectedEntries) (vt := .integer 0) (vs := .integer 0) (fun _ => rfl)
+    (PublicScalar.Related names.borrow.tags names.publicCalls
+      (.pointer address rootTag) (.pointer address rootTag))) $$
+      [$combined $call $writer $scalars $pointer] with ⟨combined, call, _, #byte, #returned⟩
+  ihave ⟨combined, %observed⟩ := Composite.observe_pointer names $$ [$combined $returned]
+  ihave ⟨%other, %loaded, _⟩ := PublicScalar.read_at (written_byte 0) $$ byte
+  imodintro
+  iexists names
+  isimp only [maps, Composite.Maps.empty] at combined
+  simp only [publishedTags, Composite.Maps.empty]
+  iframe combined call returned byte
+  rw [denote_entry 0, denote_entry 10]
+  have aligned := append sourcePaths.2 (Entry.Scheduled.prefix_run align_prefix)
+  exact pure_intro ⟨targetPaths.1, sourcePaths.1, aligned, observed.2.2.1, other, loaded⟩
 
 end Iris
 

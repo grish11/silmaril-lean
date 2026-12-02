@@ -38,6 +38,11 @@ def entryTable (value : Int) : Simulation.Program.Table :=
   (Std.ExtTreeMap.empty : Simulation.Program.Table).insert "f" (Guarded.EmptyMain.callee value)
     |>.insert "main" (main value)
 
+/-- The installed writer has returned its actual public pointer to the
+caller's anonymous let, which has yet to discard it. -/
+def writerResult (value : Int) : Example18.Pool :=
+  ⟨[.inl (seq Guarded.EmptyMain.publicArg.toExpr (cleanup value))], Guarded.EmptyMain.written value⟩
+
 def checkpoint (v : Int) : Example18.Pool :=
   ⟨[.inl (cleanup v)], Guarded.EmptyMain.written v⟩
 

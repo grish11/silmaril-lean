@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.PublicScalar.Defs
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Restore
 
 public section
@@ -8,7 +9,8 @@ namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.
 
 open Example18
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership
-open Iris Iris.BI
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource (Fragment)
+open Iris Iris.Algebra Iris.BI Iris.Std.PartialMap
 open ProtectorEnd (EndPlan ActivatedExit)
 
 attribute [local instance] lexOrd
@@ -43,5 +45,42 @@ theorem end_call (names : Names) {targetProgram sourceProgram : CallResource.Sim
           Interp names targetProgram sourceProgram scalar { maps with calls := ∅ } next back ∗
           CallResource.Public.Token names.publicCalls c ∗ frame) :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.end_call names singleton noTargetViews noSourceViews cover shape issuedT issuedS frame
+
+/-- A scalar observed at the public pointer interface carries an exact public
+kind and an issued tag in both physical states. The composite is retained. -/
+theorem observe_pointer (names : Names) {targetProgram sourceProgram : CallResource.Simulation.Program.Table}
+    {scalar : OpenCall.ScalarRel} {maps : Maps} {t s : Sparse.State}
+    {target : Sparse.Scalar} {loc : Location} {tag : Sparse.NumericTag} :
+    ⊢ Interp names targetProgram sourceProgram scalar maps t s ∗
+      PublicScalar.Related names.borrow.tags names.publicCalls target (.pointer loc tag) -∗
+      Interp names targetProgram sourceProgram scalar maps t s ∗
+      ⌜target = .pointer loc tag ∧ get? maps.tags tag = some .publicTag ∧
+        tag < t.nextTag ∧ tag < s.nextTag⌝ :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.observe_pointer names
+
+/-- Publish a singleton protected byte using the Iris scalar relation and
+retain its physical public-byte assertion in the restored composite. -/
+theorem publish_scalar (names : Names) {targetProgram sourceProgram : CallResource.Simulation.Program.Table}
+    {scalar : OpenCall.ScalarRel} {maps : Maps} {loc : Location}
+    {tag : Sparse.NumericTag} {c : CallId} {entries : CallResource.ProtectionMap}
+    {t s : Sparse.State} {vt vs : Sparse.Scalar}
+    (project : PublicScalar.Observation vt vs → scalar vt vs) (frame : IProp GF) :
+    ⊢ Interp names targetProgram sourceProgram scalar
+        { maps with
+          calls := CallResource.Simulation.Cleanup.callEntry c (CallResource.Simulation.Cleanup.writerPayload tag entries)
+          target := CallResource.Simulation.Cleanup.writerView tag loc vt
+          source := CallResource.Simulation.Cleanup.writerView tag loc vs } t s ∗
+      Fragment names.borrow.calls c (CallResource.Simulation.Cleanup.writerPayload tag entries) ∗
+      CallResource.Simulation.Writer names.borrow .active loc tag vt vs ∗
+      PublicScalar.Related names.borrow.tags names.publicCalls vt vs ∗ frame ==∗
+      Interp names targetProgram sourceProgram scalar
+        { maps with
+          calls := CallResource.Simulation.Cleanup.callEntry c ∅
+          tags := Iris.Std.insert maps.tags tag .publicTag
+          target := ∅
+          source := ∅ } t s ∗
+      Fragment names.borrow.calls c ∅ ∗ TagView.Fragment names.borrow.tags tag .publicTag ∗
+      PublicScalar.At names.borrow.tags names.publicCalls t s loc ∗ frame :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.publish_scalar names project frame
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite

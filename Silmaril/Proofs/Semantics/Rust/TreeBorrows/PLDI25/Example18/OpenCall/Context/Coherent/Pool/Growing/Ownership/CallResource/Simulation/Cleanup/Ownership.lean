@@ -127,7 +127,7 @@ private theorem call_rewrite (name : GName) {a b : Table} (eq : a = b) :
   rw [eq]
 
 
-theorem publish (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Table}
+theorem publish_observed (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Table}
     {loc : Location} {tag : Sparse.NumericTag} {c : CallId} {entries : ProtectionMap}
     {t s : Sparse.State} {vt vs : Sparse.Scalar}
     (agree : scalar vt vs) (frame : IProp GF) :
@@ -135,7 +135,8 @@ theorem publish (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.T
           (writerView tag loc vt) (writerView tag loc vs) t s ∗
         Fragment names.calls c (writerPayload tag entries) ∗ Writer names .active loc tag vt vs ∗ frame ==∗
       PublicWorld names scalar (callEntry c ∅) (Iris.Std.insert kinds tag .publicTag) t s ∗
-        Fragment names.calls c ∅ ∗ TagView.Fragment names.tags tag .publicTag ∗ frame := by
+        Fragment names.calls c ∅ ∗ TagView.Fragment names.tags tag .publicTag ∗ frame ∗
+        ⌜t.heap loc = some vt ∧ s.heap loc = some vs⌝ := by
   simp only [Simulation.World, CallResource.World, CallResource.Authority, CallResource.Fragment, Writer,
     TagView.Mixed.Views, PublicWorld]
   iintro ⟨world, token, selected, frame⟩
@@ -195,13 +196,28 @@ theorem publish (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.T
   ihave left := view_rewrite names.target (dropView vt) $$ left
   ihave right := view_rewrite names.source (dropView vs) $$ right
   ihave calls := call_rewrite names.calls changeCall $$ calls
+  have lookups := And.intro byteT byteS
   imodintro
-  iframe calls token kinds published left right frame
+  iframe calls token kinds published left right frame %lookups
   isplitr []
   · exact pure_intro state
   isplitr []
   · exact pure_intro ⟨empty_payload liveT, empty_payload liveS⟩
   · exact pure_intro valid
+
+theorem publish (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Table}
+    {loc : Location} {tag : Sparse.NumericTag} {c : CallId} {entries : ProtectionMap}
+    {t s : Sparse.State} {vt vs : Sparse.Scalar}
+    (agree : scalar vt vs) (frame : IProp GF) :
+    ⊢ World names scalar (callEntry c (writerPayload tag entries)) kinds
+          (writerView tag loc vt) (writerView tag loc vs) t s ∗
+        Fragment names.calls c (writerPayload tag entries) ∗ Writer names .active loc tag vt vs ∗ frame ==∗
+      PublicWorld names scalar (callEntry c ∅) (Iris.Std.insert kinds tag .publicTag) t s ∗
+        Fragment names.calls c ∅ ∗ TagView.Fragment names.tags tag .publicTag ∗ frame := by
+  iintro resources
+  imod (publish_observed names agree frame) $$ resources with ⟨world, call, tag, frame, _⟩
+  imodintro
+  iframe world call tag frame
 
 private theorem access_of_end {s : Sparse.State} {c : CallId} {plan : EndPlan} {b : Sparse.Blocks}
     (live : c ∈ s.calls)
