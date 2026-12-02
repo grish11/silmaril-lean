@@ -3,6 +3,7 @@ module
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Defs
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.PublicHeap.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.PublicScalar.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Public.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Sparse.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Source.Thms
 
@@ -162,6 +163,169 @@ theorem read_transfer {p : Sparse.Place} {sc tc : List CallId} {sb tb sb' : Spar
     simpa only [Sparse.Item.readAt, ← samePath, ← sameProtector, ← paths, targetEffective] using access
   exact ⟨Option.some.inj (sourceRead.symm.trans (read_blocks sourceAt sourceTag sourceStable)),
     read_blocks targetAt targetTag targetStable⟩
+
+private theorem stable_entry_rel {calls : List CallId} {left right : Tree}
+    {tag : Tag} {protector : Option Protector} {rel : Relation} {a b : LazyPermission}
+    (entry : ReadEntry rel (protectorActive calls protector) a b) :
+    ProtectedWrite.PermEqUpTo calls left right tag protector .forwards a b := by
+  cases entry with
+  | same => exact .refl _
+  | inactiveReserved init a b inactive => exact .postProtector init a b inactive
+  | localDirectional init _ ordered => exact .directional init ordered
+
+private theorem step_entry {calls : List CallId}
+    (tag : Tag) {protector : Option Protector} {rel : Relation} {a b : LazyPermission}
+    (entry : UpdatingEntry rel (protectorActive calls protector) a b)
+    (source : applyAccessPerm .read rel (protectorActive calls protector) a = some a) :
+    ∃ new, applyAccessPerm .read rel (protectorActive calls protector) b = some new ∧
+      ∀ left right, ProtectedWrite.PermEqUpTo calls left right tag protector .forwards a new := by
+  cases entry with
+  | stable related => exact ⟨_, read_entry related source, fun _ _ => stable_entry_rel related⟩
+  | freeze foreign inactive =>
+    refine ⟨⟨.initialized, .frozen⟩, ?_, fun _ _ => .refl _⟩
+    simp [applyAccessPerm, applyAccessPermInner, afterAccessInit, foreign, inactive]
+
+private def updatedItem (calls : List CallId) (via : Tag) (offsets : List Int)
+    (item : Sparse.Item) : Sparse.Item :=
+  { item with entries := fun off => if off ∈ offsets then item.readAt calls via off else item.entries off }
+
+private theorem mapped_reads (calls : List CallId) (via : Tag) (offsets : List Int) (tree : Sparse.Tree)
+    (access : ∀ item ∈ tree, ∀ off ∈ offsets, ∃ entry, item.readAt calls via off = some entry) :
+    tree.mapM (fun item => item.read calls via offsets) =
+      some (tree.map (updatedItem calls via offsets)) := by
+  induction tree with
+  | nil => rfl
+  | cons item rest ih =>
+    have someAt : offsets.all (fun off => (item.readAt calls via off).isSome) = true := by
+      apply List.all_eq_true.mpr
+      intro off inside
+      obtain ⟨entry, read⟩ := access item List.mem_cons_self off inside
+      simp [read]
+    have tail := ih (fun i mem off inside => access i (List.mem_cons_of_mem _ mem) off inside)
+    have headRead : item.read calls via offsets = some (updatedItem calls via offsets item) := by
+      simp only [Sparse.Item.read, someAt, ite_true, updatedItem]
+    simp [List.mapM_cons, headRead, tail]
+
+private theorem source_fixed_at {p : Sparse.Place} {calls : List CallId} {tree : Sparse.Tree}
+    (sourceStable : Materialized p calls tree) {a : Sparse.Item} (ha : a ∈ tree)
+    {off : Int} (inside : off ∈ p.offsets) :
+    a.readAt calls (Sparse.tagPath (tree.map Sparse.Item.info) p.tag) off = some (a.effective off) := by
+  obtain ⟨old, present, step⟩ := sourceStable a ha off inside
+  simpa [Sparse.Item.effective, present] using step
+
+theorem read_freezing_transfer {p : Sparse.Place} {sc tc : List CallId} {sb tb sb' : Sparse.Blocks}
+    {st tt : Sparse.Tree} (callEq : sc = tc)
+    (sourceAt : sb p.location.1 = some st) (targetAt : tb p.location.1 = some tt)
+    (related : ProtectedWrite.SparseTreeEqual sc .forwards st tt)
+    (sourceStable : Materialized p sc st) (entries : UpdatingEntries p sc st tt)
+    (sourceRead : sb.read sc p = some sb') :
+    sb' = sb ∧ ∃ updated : Sparse.Tree,
+      tb.read tc p = some (replaceBlock tb p.location.1 updated) ∧
+      ProtectorEnd.BlockEqual sc (some st) (some updated) := by
+  subst tc
+  have sourceTag := tag_present sourceAt sourceRead
+  have keys := metadata related
+  have targetTag : (tt.map Sparse.Item.info).any (fun info => info.tag == p.tag) = true := by
+    rw [(tag_queries p.tag (tt.map Sparse.Item.info)).1, ← keys,
+      ← (tag_queries p.tag (st.map Sparse.Item.info)).1, sourceTag]
+  let via := Sparse.tagPath (tt.map Sparse.Item.info) p.tag
+  have paths : Sparse.tagPath (st.map Sparse.Item.info) p.tag = via := by
+    dsimp [via]
+    rw [(tag_queries p.tag (st.map Sparse.Item.info)).2,
+      (tag_queries p.tag (tt.map Sparse.Item.info)).2, keys]
+  let after := updatedItem sc via p.offsets
+  let updated := tt.map after
+  have pair (a b : Sparse.Item) (ha : a ∈ st) (hb : b ∈ tt) (same : a.info.path = b.info.path)
+      (prot : a.info.protector = b.info.protector) (off : Int) (inside : off ∈ p.offsets) :
+      ∃ new, b.readAt sc via off = some new ∧
+        ∀ left right, ProtectedWrite.PermEqUpTo sc left right a.info.path
+          a.info.protector .forwards (a.effective off) new := by
+    obtain ⟨old, oldAt, rel⟩ := entries a ha b hb same off inside
+    have effective : b.effective off = old := by simp [Sparse.Item.effective, oldAt]
+    have source := source_fixed_at sourceStable ha inside
+    obtain ⟨new, read, post⟩ := step_entry a.info.path rel source
+    have targetRead : b.readAt sc via off = some new := by
+      simpa only [Sparse.Item.readAt, ← same, ← prot, ← paths, effective] using read
+    exact ⟨new, targetRead, post⟩
+  have targetItems := mapped_reads sc via p.offsets tt (by
+    intro b hb off inside
+    obtain ⟨a, ha, path, prot⟩ := target_item keys hb
+    obtain ⟨new, read, _⟩ := pair a b ha hb path prot off inside
+    exact ⟨new, read⟩)
+  have targetRead : tb.read sc p = some (replaceBlock tb p.location.1 updated) := by
+    unfold Sparse.Blocks.read
+    simp only [targetAt, bind, Option.bind_some, targetTag, ite_true]
+    change (tt.mapM (fun item => item.read sc via p.offsets) >>= _) = _
+    rw [targetItems]
+    rfl
+  refine ⟨Option.some.inj (sourceRead.symm.trans (read_blocks sourceAt sourceTag sourceStable)),
+    updated, targetRead, ?_⟩
+  intro off
+  have afterInfo (b : Sparse.Item) : (after b).info = b.info := rfl
+  have stateMeta := (related off).metadata
+  refine ⟨?_, ?_⟩
+  · simpa only [updated, List.map_map, Function.comp_def, Sparse.Item.project, afterInfo] using stateMeta
+  · intro a ha b hb same
+    obtain ⟨a0, ha0, rfl⟩ := List.mem_map.mp ha
+    rw [show updated = tt.map after from rfl, List.map_map] at hb
+    obtain ⟨b0, hb0, rfl⟩ := List.mem_map.mp hb
+    have oldPair := (related off).permissions _ (List.mem_map_of_mem ha0) _
+      (List.mem_map_of_mem hb0) same
+    refine ⟨oldPair.1, ?_⟩
+    by_cases inside : off ∈ p.offsets
+    · obtain ⟨new, read, post⟩ := pair a0 b0 ha0 hb0 same oldPair.1 off inside
+      have effective : (after b0).effective off = new := by
+        simp [after, updatedItem, Sparse.Item.effective, inside, read]
+      change ProtectedWrite.PermEqUpTo sc _ _ _ _ .forwards (a0.effective off) ((after b0).effective off)
+      rw [effective]
+      exact post _ _
+    · have projected : updated.map (Sparse.Item.project off) = tt.map (Sparse.Item.project off) := by
+        rw [show updated = tt.map after from rfl, List.map_map]
+        apply List.map_congr_left
+        intro item _
+        simp [after, updatedItem, Sparse.Item.project, Sparse.Item.effective, inside]
+      have perm : (after b0).effective off = b0.effective off := by
+        simp [after, updatedItem, Sparse.Item.effective, inside]
+      rw [projected]
+      change ProtectedWrite.PermEqUpTo sc _ _ _ _ .forwards (a0.effective off) ((after b0).effective off)
+      rw [perm]
+      exact oldPair.2
+
+private theorem read_calls_frame {maps : Maps} {t : Sparse.State} {block : Block}
+    (frame : ReadFrame maps block) (updated : Sparse.Tree)
+    (old : CallResource.Interprets maps.calls t) :
+    CallResource.Interprets maps.calls
+      { t with blocks := replaceBlock t.blocks block updated } := by
+  refine ⟨old.live, old.fresh, ?_, old.unique⟩
+  intro c payload tag locations loc kind callAt tagAt locAt
+  obtain ⟨kindEq, actual⟩ := old.entries callAt tagAt locAt
+  refine ⟨kindEq, ⟨actual.live, actual.fresh, ?_⟩⟩
+  simpa only [replaceBlock, frame.calls callAt tagAt locAt, ite_false] using actual.item
+
+private theorem read_views_frame {maps : Maps} {t s : Sparse.State} {block : Block}
+    (frame : ReadFrame maps block) (updated : Sparse.Tree)
+    (old : TagView.Mixed.Interpretation maps.tags maps.target maps.source t s) :
+    TagView.Mixed.Interpretation maps.tags maps.target maps.source
+      { t with blocks := replaceBlock t.blocks block updated } s := by
+  refine ⟨old.fresh, ⟨old.target.kind, old.target.oneBlock, ?_⟩, old.source, old.domains⟩
+  intro tag loc value kind tagAt byteAt
+  have away : loc.1 ≠ block := fun same => by rw [frame.views tag loc same] at byteAt; contradiction
+  have held := old.target.control tagAt byteAt
+  cases kind <;>
+    simpa only [TagView.Mixed.Control, TagView.Mixed.LocalRootControl,
+      TagView.Mixed.ActiveControl, TagView.Mixed.ReservedControl, TagView.PublicControl,
+      replaceBlock, away, ite_false] using held
+
+private theorem read_blocks_relation {t s : Sparse.State} {p : Sparse.Place}
+    {sourceTree updated : Sparse.Tree} (sourceAt : s.blocks p.location.1 = some sourceTree)
+    (relation : ProtectorEnd.BlockEqual s.calls (some sourceTree) (some updated))
+    (old : ProtectorEnd.BlocksEqual s.calls s.blocks t.blocks) :
+    ProtectorEnd.BlocksEqual s.calls s.blocks (replaceBlock t.blocks p.location.1 updated) := by
+  intro block
+  by_cases same : block = p.location.1
+  · subst block
+    simpa only [replaceBlock, ite_true, sourceAt] using relation
+  · simpa only [replaceBlock, same, ite_false] using old block
 
 variable {GF : BundledGFunctors} [TagView.Resource GF] [CallResource.Public.Resource GF]
 local bi (IProp GF)
@@ -340,5 +504,78 @@ theorem match_directional (names : Names)
   iexists vt, vs, s
   iframe programs %state calls views publicCalls taint heap results frame
   exact pure_intro ⟨rfl, rfl, rfl, rfl, sourceStep⟩
+
+theorem match_freezing (names : Names)
+    {targetProgram sourceProgram : CallResource.Simulation.Program.Table}
+    {scalar : OpenCall.ScalarRel} {maps : Maps} {t s next : Sparse.State}
+    {p q : Sparse.Place} {st tt : Sparse.Tree} {out : Source.Expr} {spawned : List Source.Expr}
+    {ht hs : Source.HeadRelation} (boundT : Source.HeadBounds ht) (boundS : Source.HeadBounds hs)
+    (size : q.size = p.size) (positive : p.size ≠ 0)
+    (sourceAt : s.blocks p.location.1 = some st) (targetAt : t.blocks p.location.1 = some tt)
+    (sourceStable : Materialized p s.calls st) (entries : UpdatingEntries p s.calls st tt)
+    (publicAt : PublicRange maps s p) (disjoint : ReadFrame maps p.location.1)
+    (safe : ∃ result after children, Source.PrimStep hs (.copy (.place p)) s result after children)
+    (actual : Source.PrimStep ht (.copy (.place q)) t out next spawned) (frame : IProp GF) :
+    ⊢ WithPublicHeap names targetProgram sourceProgram scalar maps t s ∗
+      PublicScalar.Related names.borrow.tags names.publicCalls
+        (.pointer q.location q.tag) (.pointer p.location p.tag) ∗ frame -∗
+      ∃ vt : Sparse.Value, ∃ vs : Sparse.Value, ∃ back : Sparse.State,
+        ⌜out = .val vt ∧ spawned = [] ∧ back = s ∧
+          Source.PrimStep hs (.copy (.place p)) s (.val vs) back []⌝ ∗
+        WithPublicHeap names targetProgram sourceProgram scalar maps next back ∗
+        Results names.borrow.tags names.publicCalls vt vs ∗ frame := by
+  simp only [WithPublicHeap, Interp, World, CallResource.World, TagView.Mixed.Views]
+  iintro ⟨⟨⟨#programs, ⟨%state, ⟨%calls, callAuth⟩, ⟨%views, tagAuth, targetAuth, sourceAuth⟩⟩,
+    publicCalls, taint⟩, #heap⟩, #pointer, frame⟩
+  ihave ⟨%same, _⟩ := PublicScalar.pointer_source $$ pointer
+  have samePlace : q = p := by
+    cases p
+    cases q
+    cases same
+    cases size
+    rfl
+  subst q
+  obtain ⟨outS, back, spawnedS, sourceStep⟩ := safe
+  obtain ⟨vs, sourceCopy, rfl, rfl⟩ :=
+    (Source.prim_step_copy_iff boundS _ _ _ outS spawnedS).mp sourceStep
+  obtain ⟨vt, targetCopy, rfl, rfl⟩ := (Source.prim_step_copy_iff boundT _ _ _ out spawned).mp actual
+  obtain ⟨scanS, sb, borrowS, backEq⟩ :=
+    (Sparse.State.copy_positive_iff _ _ _ _ positive).mp sourceCopy
+  obtain ⟨scanT, tb, borrowT, rfl⟩ :=
+    (Sparse.State.copy_positive_iff _ _ _ _ positive).mp targetCopy
+  have trees : ProtectedWrite.SparseTreeEqual s.calls .forwards st tt := by
+    simpa only [sourceAt, targetAt, ProtectorEnd.BlockEqual] using state.blocks p.location.1
+  obtain ⟨rfl, updated, targetBorrow, directional⟩ :=
+    read_freezing_transfer state.calls sourceAt targetAt trees sourceStable entries borrowS
+  cases Option.some.inj (borrowT.symm.trans targetBorrow)
+  have backEq' : back = s := backEq
+  subst back
+  let t' : Sparse.State := { t with blocks := replaceBlock t.blocks p.location.1 updated }
+  have state' : StateRel scalar (heapletProjection s.blocks.layout maps.tags maps.target)
+      (callProjection s.blocks.layout maps.calls) t' s :=
+    { state with blocks := read_blocks_relation sourceAt directional state.blocks }
+  have calls' : CallResource.Interprets maps.calls t' ∧ CallResource.Interprets maps.calls s :=
+    ⟨read_calls_frame disjoint updated calls.1, calls.2⟩
+  have views' := read_views_frame disjoint updated views
+  have targetPublic : CallResource.Public.Preserves t t' := ⟨Nat.le_refl _, Or.inr⟩
+  have sourcePublic : CallResource.Public.Preserves s s := ⟨Nat.le_refl _, Or.inr⟩
+  ihave publicCalls := CallResource.Public.preserve targetPublic sourcePublic $$ publicCalls
+  ihave ⟨%other, %scan, results⟩ := read_range (GF := GF)
+    (tags := names.borrow.tags) (publicCalls := names.publicCalls) publicAt scanT $$ heap
+  cases Option.some.inj (scan.symm.trans scanS)
+  have restoreHeap : PublicHeap.Related (GF := GF) names.borrow.tags names.publicCalls
+      (heapletProjection s.blocks.layout maps.tags maps.target)
+      (callProjection s.blocks.layout maps.calls) t s ⊢
+    PublicHeap.Related (GF := GF) names.borrow.tags names.publicCalls
+      (heapletProjection s.blocks.layout maps.tags maps.target)
+      (callProjection s.blocks.layout maps.calls) t' s := by
+    simp only [PublicHeap.Related, PublicScalar.At, t']
+    exact .rfl
+  ihave #heap' := restoreHeap $$ heap
+  isimp only [t'] at heap' publicCalls
+  dsimp only [t'] at state' calls'
+  iexists vt, vs, s
+  iframe programs %state' %calls' %views' callAuth tagAuth targetAuth sourceAuth publicCalls taint heap' results frame
+  exact pure_intro ⟨rfl, rfl, rfl, sourceStep⟩
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy

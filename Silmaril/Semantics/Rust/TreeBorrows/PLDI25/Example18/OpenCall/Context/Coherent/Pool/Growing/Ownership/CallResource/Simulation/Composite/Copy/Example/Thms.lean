@@ -35,4 +35,20 @@ theorem copy_two_bytes :
           (state true) []⌝ :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example.copy_two_bytes
 
+/-- A root read physically freezes the target child's two Active entries.
+The source child stays Frozen, and the other allocation keeps its observation. -/
+theorem copy_freezes_child :
+    ⊢ |==> ∃ names : Composite.Names,
+      WithPublicHeap (GF := GF) names ∅ ∅ PublicScalar.Observation freezeMaps
+        (freezeState false .frozen) (freezeState true .frozen) ∗
+      Results names.borrow.tags names.publicCalls (value false) (value true) ∗
+      PublicScalar.At names.borrow.tags names.publicCalls (freezeState false .frozen)
+        (freezeState true .frozen) (2, 0) ∗
+      ⌜(freezeState false .frozen).blocks 1 ≠ (freezeState false .active).blocks 1 ∧
+        Source.PrimStep Source.CopyBindHead (.copy (.place freezePlace))
+          (freezeState false .active) (.val (value false)) (freezeState false .frozen) [] ∧
+        Source.PrimStep Source.CopyBindHead (.copy (.place freezePlace))
+          (freezeState true .frozen) (.val (value true)) (freezeState true .frozen) []⌝ :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example.copy_freezes_child
+
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example

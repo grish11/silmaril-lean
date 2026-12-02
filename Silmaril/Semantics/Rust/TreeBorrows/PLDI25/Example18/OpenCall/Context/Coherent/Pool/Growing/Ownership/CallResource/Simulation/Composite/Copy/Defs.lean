@@ -41,6 +41,29 @@ def ReadEntries (p : Sparse.Place) (calls : List CallId) (source target : Sparse
       ReadEntry (accessRelation a.info.path (Sparse.tagPath (source.map Sparse.Item.info) p.tag))
         (protectorActive calls a.info.protector) (a.effective off) physical
 
+/-- Stable entry pairs and the forward Frozen/Active pair on an unprotected
+foreign read. The latter leaves the source Frozen and freezes the target. -/
+inductive UpdatingEntry (rel : Relation) (liveProt : Bool) : LazyPermission → LazyPermission → Prop where
+  | stable {a b : LazyPermission} : ReadEntry rel liveProt a b → UpdatingEntry rel liveProt a b
+  | freeze (foreign : rel.isLocal = false) (inactive : liveProt = false) :
+      UpdatingEntry rel liveProt ⟨.initialized, .frozen⟩ ⟨.initialized, .active⟩
+
+/-- At every covered offset the target's explicit entry admits either
+the stable directional cases or a foreign read freezing Active. -/
+def UpdatingEntries (p : Sparse.Place) (calls : List CallId) (source target : Sparse.Tree) : Prop :=
+  ∀ a ∈ source, ∀ b ∈ target, a.info.path = b.info.path → ∀ off ∈ p.offsets,
+    ∃ old, b.entries off = some old ∧
+      UpdatingEntry (accessRelation a.info.path (Sparse.tagPath (source.map Sparse.Item.info) p.tag))
+        (protectorActive calls a.info.protector) (a.effective off) old
+
+/-- The changed allocation carries no represented target view byte or
+strong-call location. Entries at other blocks may remain represented. -/
+structure ReadFrame (maps : Maps) (block : Block) : Prop where
+  views : ∀ tag loc, loc.1 = block → TagView.viewByte maps.target tag loc = none
+  calls : ∀ {c payload tag locations loc kind}, Iris.Std.PartialMap.get? maps.calls c = some payload →
+    Iris.Std.PartialMap.get? payload tag = some locations →
+    Iris.Std.PartialMap.get? locations loc = some kind → loc.1 ≠ block
+
 variable {GF : BundledGFunctors} [TagView.Resource GF] [CallResource.Public.Resource GF]
 local bi (IProp GF)
 
