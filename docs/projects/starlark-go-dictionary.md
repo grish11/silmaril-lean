@@ -389,6 +389,50 @@ compare the observable Starlark results.
 [Go fixture runner](../../scripts/starlark/go-dictionary/evaluator/check.go) ·
 [Pinned membership][membership]
 
+## Checked evaluator writes
+
+The opt-in source runner also selects a final ordinary subscript assignment.
+It uses canonical operand evaluation in RHS, receiver, key order and
+takes the snapshot from the state these operands reach. On a dictionary
+target it checks the receiver address, freeze and iterator guards, cell
+kind, and canonical key validity in that order. An operand error
+precedes these checks. Freeze wins over iteration. Guards and key
+validation errors retain the post-operand state. Excluded queries and
+rows have distinct profile results. The final augmented assignment
+remains outside this opt-in entry point.
+[Write entry and theorems](../../Silmaril/Languages/Starlark/Lists/GoDictionary/Evaluator/Write/Thms.lean)
+
+After admission the checked physical set returns the successor snapshot.
+The evaluator projects its ordered live rows back into the original
+dictionary address. Refinement identifies that cell update with canonical
+`putEntry`, preserving original stored key bits and position on replacement
+and appending a new key on insertion. It preserves other cells and the
+reached bindings, slots, and iterator stack, so references to the same
+dictionary and values retain their identity. The source theorem also
+covers publication and caller restoration. Its catalog form handles a
+previously frozen dictionary from a loaded module.
+[Source refinement](../../Silmaril/Languages/Starlark/Lists/GoDictionary/Evaluator/Source/Thms.lean)
+
+The same source text exercises operand order and allocation, the first
+growth boundary, a short-hash collision, and typed observation of the
+original signed-zero key in a seeded tuple. Earlier read cases run
+unchanged. Frozen and earlier key-expression failures use an identical
+source fixture with a host-supplied frozen dictionary. A Lean check
+compares the reached heap and iterator stack and inspects retained
+allocations and shared references. The active-iterator path is tested
+with explicit reached state since a terminal source assignment starts
+outside iteration. The pinned Go controls check observable errors and
+ordered entries. Lean supplies a synthetic observation of the long
+hash, and the theorem is parametric in the caller-supplied seed.
+[Same-source write controls](../../Silmaril/Languages/Starlark/Lists/GoDictionary/Evaluator/Source/WriteChecks.lean) ·
+[Pinned assignment and mutation][go-setindex]
+
+The scope is one terminal operation. Operand reads and mutations execute
+on the canonical path. The snapshot models logical rows and guards,
+with fresh physical replay on the open path. Its temporary bucket layout,
+Go host allocation, and runtime seed internals are outside the canonical
+store observation.
+
 ## Reproduction
 
 ```sh
@@ -409,7 +453,7 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 To run the shared source cases using the pinned checkout from above:
 
 ```sh
-lake build --wfail +Silmaril.Languages.Starlark.Lists.GoDictionary.Evaluator.Source.Checks
+lake build --wfail +Silmaril.Languages.Starlark.Lists.GoDictionary.Evaluator.Source.WriteChecks
 driver="$(pwd)/scripts/starlark/go-dictionary/evaluator"
 fixtures="$(mktemp)"
 lake env lean -DwarningAsError=true --run "$driver/Fixtures.lean" > "$fixtures"

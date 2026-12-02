@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Languages.Starlark.Lists.GoDictionary.Evaluator.Defs
+public import Silmaril.Languages.Starlark.Lists.GoDictionary.Evaluator.Write.Defs
 public import Silmaril.Languages.Starlark.Frontend.Module.Defs
 
 @[expose] public section
@@ -29,11 +29,19 @@ def assign (program : Program) (seed : TextHash.Seed) (name : String)
   | .error (.runtime error) reached => .error (.inl (.runtime error)) reached
   | .error (.outside reason) reached => .error (.inr reason) reached
 
+def assignIndex (program : Program) (seed : TextHash.Seed)
+    (receiver subscript rhs : Functions.Lowering.Expr) (state : State) : Result Unit :=
+  match Write.eval program seed receiver subscript rhs state with
+  | .ok () reached => .ok () reached
+  | .error (.runtime error) reached => .error (.inl (.runtime error)) reached
+  | .error (.outside reason) reached => .error (.inr reason) reached
+
 /-- Only the last command is eligible. Prefix commands use the existing module
 evaluator, which may change the heap before the terminal expression is reached. -/
 def runCommands (program : Program) (host : Catalog) (seed : TextHash.Seed) :
     List Command → State → Result Unit
   | [.exec (.assignExpr name expression)], state => assign program seed name expression state
+  | [.exec (.setIndexExpr receiver subscript rhs)], state => assignIndex program seed receiver subscript rhs state
   | [], state | [_], state => .error (.inr .terminalAssignment) state
   | first :: second :: rest, state =>
     match Modules.runCommand program host first state with
@@ -53,7 +61,7 @@ def initializeModule (program : Program) (host : Catalog) (seed : TextHash.Seed)
   | .ok () => finish source caller (runCommands program host seed source.commands (Modules.enter source caller))
 
 /-- Parse and validate the entire file using checked intake, then opt its final
-assignment into dictionary reads. This source entry point uses an empty catalog. -/
+assignment into a dictionary read or ordinary subscript write. This entry point uses an empty catalog. -/
 def runUtf8 (seed : TextHash.Seed) (source : ByteArray) : Except IntakeError (Result Published) := do
   let parsed ← (Frontend.Module.parseUtf8 source).mapError .frontend
   let resolved ← (Modules.Resolve.resolve parsed.toCommands).mapError .validation
