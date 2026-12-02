@@ -167,4 +167,33 @@ theorem match_primitive (names : Names)
   iframe world results frame
   exact pure_intro ⟨rfl, rfl, matched.2, source⟩
 
+theorem match_pointer (names : Names)
+    {targetProgram sourceProgram : CallResource.Simulation.Program.Table}
+    {scalar : OpenCall.ScalarRel} {maps : Maps} {t s next : Sparse.State}
+    {p q : Sparse.Place} {tree : Sparse.Tree} {out : Source.Expr} {spawned : List Source.Expr}
+    {ht hs : Source.HeadRelation} (boundT : Source.HeadBounds ht) (boundS : Source.HeadBounds hs)
+    (size : q.size = p.size) (positive : p.size ≠ 0) (found : t.blocks p.location.1 = some tree)
+    (common : s.blocks p.location.1 = some tree)
+    (stable : Materialized p t.calls tree) (publicAt : PublicRange maps s p)
+    (actual : Source.PrimStep ht (.copy (.place q)) t out next spawned) (frame : IProp GF) :
+    ⊢ WithPublicHeap names targetProgram sourceProgram scalar maps t s ∗
+      PublicScalar.Related names.borrow.tags names.publicCalls
+        (.pointer q.location q.tag) (.pointer p.location p.tag) ∗ frame -∗
+      ∃ vt : Sparse.Value, ∃ vs : Sparse.Value,
+        ⌜out = .val vt ∧ spawned = [] ∧ next = t ∧
+          Source.PrimStep hs (.copy (.place p)) s (.val vs) s []⌝ ∗
+        WithPublicHeap names targetProgram sourceProgram scalar maps next s ∗
+        Results names.borrow.tags names.publicCalls vt vs ∗ frame := by
+  iintro ⟨world, #pointer, frame⟩
+  ihave ⟨%same, _⟩ := PublicScalar.pointer_source $$ pointer
+  have samePlace : q = p := by
+    cases p
+    cases q
+    cases same
+    cases size
+    rfl
+  subst q
+  iapply (match_primitive names boundT boundS positive found common stable publicAt actual frame) $$
+    [$world $frame]
+
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy

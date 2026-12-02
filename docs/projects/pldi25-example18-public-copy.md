@@ -1,10 +1,11 @@
 # Public range copy in the Tree Borrows Iris composite
 
-`Composite.Copy.match_primitive` inverts every actual primitive successor of
-a positive-size literal copy in a runtime with `Source.HeadBounds`. Its two
-places have the same location, numeric tag and size, and the caller supplies
-the persistent public tag fragment for that pointer. The target transition
-supplies tag presence and the actual heap scan. The source scan follows by
+`Composite.Copy.match_pointer` takes an Iris relation between the two
+pointer operands. It obtains location and numeric tag equality from that
+resource, combines it with size equality, and uses
+`Composite.Copy.match_primitive` to invert any actual primitive successor
+of the positive-size literal copy. The runtime supplies `Source.HeadBounds`.
+The target transition supplies tag presence and the actual heap scan. The source scan follows by
 opening the Iris public-heap clause at each address in order. This produces
 `Copy.Results`, including the source-poison case of `PublicScalar.Related`.
 
@@ -20,9 +21,11 @@ caller-supplied Iris frame. Whole-state or unrelated-block equality is
 unnecessary.
 
 `Cleanup.EmptyMain.publication_pointer_copy` uses the composite from the
-installed publication and pointer extension. It physically dereferences
+installed publication and pointer extension. It uses the fresh public tag
+fragment to construct the input pointer relation, physically dereferences
 the second allocation's fresh public root and copies the byte under the
-actual pair of installed tables. The copy returns the earlier public
+actual pair of installed tables. The source step is obtained from the
+generic matcher. The copy returns the earlier public
 pointer with its tag fragment. The proof retains the full empty call
 fragment and the public observation at the first allocation. The instance
 has size one. The reusable rule scans any positive-size range in the

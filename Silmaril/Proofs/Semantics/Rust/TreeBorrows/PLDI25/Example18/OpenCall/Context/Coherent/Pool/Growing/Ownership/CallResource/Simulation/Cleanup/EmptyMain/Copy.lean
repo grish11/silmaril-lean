@@ -75,7 +75,7 @@ private theorem materialized :
   subst item off
   exact ⟨⟨.initialized, .active⟩, rfl, rfl⟩
 
-def copyMaps : Composite.Maps :=
+private def copyMaps : Composite.Maps :=
   { Composite.Maps.empty with
       calls := callEntry protector ∅
       tags := Iris.Std.insert publishedTags (written 0).nextTag .publicTag }
@@ -98,17 +98,54 @@ private theorem through_pointer {program : OpenCall.Program} {v : Sparse.Value}
 variable {GF : BundledGFunctors} [CallResource.Resource GF] [TagView.Resource GF] [HeapView.Resource GF]
 local bi (IProp GF)
 
-theorem publication_pointer_copy_trace :
-    Source.Steps (Entry.Scheduled.Head (denote (entryTable 0))) 2 pointerCopyCode pointerExtension
-        (.val [.pointer address rootTag]) pointerExtension ∧
-      Source.Steps (Entry.Scheduled.Head (denote (entryTable 10))) 2 pointerCopyCode pointerExtension
-        (.val [.pointer address rootTag]) pointerExtension := by
-  have target := (Source.prim_step_copy_iff (scheduled_bounds (denote (entryTable 0))) _ _ _ _ _).mpr
-    ⟨_, target_copy, rfl, rfl⟩
-  have source : Source.PrimStep (Entry.Scheduled.Head (denote (entryTable 10)))
-      (.copy (.place place)) pointerExtension (.val [.pointer address rootTag]) pointerExtension [] := by
-    apply (Source.prim_step_copy_iff (scheduled_bounds (denote (entryTable 10))) _ _ _ _ _).mpr
-    exact ⟨_, target_copy, rfl, rfl⟩
-  exact ⟨through_pointer target, through_pointer source⟩
+theorem publication_pointer_copy [ProgramResource GF] [CallResource.Public.Resource GF] [Taint.Resource GF] :
+    ⊢ |==> ∃ names : Composite.Names,
+      Composite.WithPublicHeap (GF := GF) names (entryTable 0) (entryTable 10) Eq
+        { Composite.Maps.empty with
+          calls := callEntry protector ∅
+          tags := Iris.Std.insert publishedTags (written 0).nextTag .publicTag }
+        pointerExtension pointerExtension ∗
+      CallResource.Fragment names.borrow.calls protector ∅ ∗
+      TagView.Fragment names.borrow.tags rootTag .publicTag ∗
+      PublicScalar.At names.borrow.tags names.publicCalls pointerExtension pointerExtension address ∗
+      ⌜Source.Steps (Entry.Scheduled.Head (denote (entryTable 0))) 2 pointerCopyCode pointerExtension
+          (.val [.pointer address rootTag]) pointerExtension ∧
+        Source.Steps (Entry.Scheduled.Head (denote (entryTable 10))) 2 pointerCopyCode pointerExtension
+          (.val [.pointer address rootTag]) pointerExtension ∧
+        pointerExtension.heap address = some (.integer 0)⌝ := by
+  have boundT := scheduled_bounds (denote (entryTable 0))
+  have boundS := scheduled_bounds (denote (entryTable 10))
+  have target : Source.PrimStep (Entry.Scheduled.Head (denote (entryTable 0)))
+      (.copy (.place place)) pointerExtension (.val [.pointer address rootTag]) pointerExtension [] :=
+    (Source.prim_step_copy_iff boundT _ _ _ _ _).mpr ⟨_, target_copy, rfl, rfl⟩
+  imod (publication_pointer_extension_world (GF := GF)) with ⟨%names, world, #tag, call, #old, _, %initial⟩
+  ihave #pointer : PublicScalar.Related names.borrow.tags names.publicCalls
+      (.pointer place.location place.tag) (.pointer place.location place.tag) $$ []
+  · simp only [PublicScalar.Related, PublicScalar.withCalls]
+    isimp only [place, cell]
+    iframe tag
+    exact pure_intro ⟨trivial, trivial⟩
+  have simulation := Composite.Copy.match_pointer (GF := GF) names
+    (targetProgram := entryTable 0) (sourceProgram := entryTable 10) (scalar := Eq)
+    boundT boundS rfl (by decide) at_tree at_tree materialized range_public target
+    iprop(CallResource.Fragment names.borrow.calls protector ∅ ∗
+      PublicScalar.At names.borrow.tags names.publicCalls pointerExtension pointerExtension address)
+  dsimp only [copyMaps] at simulation
+  ihave ⟨%vt, %vs, %steps, world, results, call, #oldByte⟩ :=
+    simulation $$ [$world $pointer $call $old]
+  obtain ⟨same, _, _, source⟩ := steps
+  cases same
+  obtain ⟨raw, rawCopy, resultEq, _⟩ := (Source.prim_step_copy_iff boundS _ _ _ _ _).mp source
+  have sameRaw : [.pointer address rootTag] = raw :=
+    congrArg Prod.fst (Option.some.inj (target_copy.symm.trans rawCopy))
+  subst raw
+  cases resultEq
+  iunfold Composite.Copy.Results at results
+  icases results with ⟨#value, _⟩
+  ihave ⟨_, #returnedTag⟩ := PublicScalar.pointer_source $$ value
+  imodintro
+  iexists names
+  iframe world call returnedTag oldByte
+  exact pure_intro ⟨through_pointer target, through_pointer source, initial.2.2.1⟩
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain
