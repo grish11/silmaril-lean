@@ -680,4 +680,42 @@ private def frameExecEvidence (placement : SeedPlacement) (suite : String)
   "class Example: pass\nsaved = Example\nassert Example.__module__ == 'wrong'"
   (.error (.raised (.runtime .assertionError)))
 
+private def superErrorEvidence (placement : SeedPlacement) : Bool := Id.run do
+  let text := Source.Expr.text ("sample".toList.map Char.val)
+  let call args := Source.Stmt.expression (.call (.name "probe") args)
+  let source : Source.Module := ⟨[
+    .try_ [call [.name "int", text]]
+      [⟨some (.name "TypeError"), none,
+        [.try_ [call [text]]
+          [⟨some (.name "TypeError"), some "caught", [.assign "reached" (.integer 5)]⟩] [] []]⟩] [] [],
+    .assert_ (.comparison (.name "reached") [(.eq, .integer 5)]) none]⟩
+  let .ok compiled := Run.compile source | return false
+  let extra : Core.Module.SeededCall.Bindings :=
+    [("probe", .builtin .super), ("int", .builtin .int), ("TypeError", .exceptionClass .typeError)]
+  let space : Namespace := match placement with
+    | .builtin => ⟨[], extra⟩
+    | .preamble => ⟨extra, []⟩
+  let reached := run space compiled
+  let mismatch := Core.Closure.Class.typeError
+    "super(type, obj): obj (instance of str) is not an instance or subtype of type (int)."
+  let first := Core.Closure.Class.typeError "super() argument 1 must be a type, not str"
+  return reached.completion == .ok () && reached.heap.next == 0 &&
+    reached.residual.lookupGlobal "reached" == some (.int 5) &&
+    (reached.residual.lookupGlobal "caught").isNone &&
+    reached.calls.map (·.observation.result) ==
+      [.error (.raised (.runtime mismatch)), .error (.raised (.runtime first))]
+
+#guard superErrorEvidence .builtin
+#guard superErrorEvidence .preamble
+
+open Core.Closure in
+#guard match Class.invokeStockSuper Heap.empty some [.stockBuiltin .int, .bool false] with
+  | .error .unsupportedPreparedCall => true
+  | _ => false
+
+open Core.Closure in
+#guard match Class.invokeStockSuper Heap.empty some [.stockTypeClass, .stockBuiltin .int] with
+  | .error .unsupportedPreparedCall => true
+  | _ => false
+
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded

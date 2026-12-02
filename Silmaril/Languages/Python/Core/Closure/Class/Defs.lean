@@ -347,6 +347,57 @@ def exceptionTypeName : ExceptionClass → String
   | .syntaxError => "SyntaxError"
   | .stopIteration => "StopIteration"
 
+def ExactClass.name : ExactClass → String
+  | .object => "object"
+  | .type => "type"
+  | .noneType => "NoneType"
+  | .bool => "bool"
+  | .int => "int"
+  | .float => "float"
+  | .str => "str"
+  | .bytes => "bytes"
+  | .tuple => "tuple"
+  | .list => "list"
+  | .dict => "dict"
+  | .set => "set"
+  | .exception kind => exceptionTypeName kind
+
+/-- Validate the explicit first argument after positional arity checking. -/
+def superType (heap : Heap) (value : Value) : Except Failure ExactClass := do
+  if let some cls := exactClassToken? value then return cls
+  let some kind := exactInstanceClass? heap value | throw .unsupportedPreparedCall
+  throw (.defined (typeError s!"super() argument 1 must be a type, not {kind.name}"))
+
+/-- The stock two-argument check tries subclass binding first, then
+instance binding. Exact stock objects have no custom __class__ lookup. -/
+def rejectStockSuper (heap : Heap) (expected : ExactClass) (receiver : Value) :
+    Except Failure Value := do
+  let some kind := exactInstanceClass? heap receiver | throw .unsupportedPreparedCall
+  let cls := exactClassToken? receiver
+  if kind = .noneType || kind.derivesFrom expected || cls.any (·.derivesFrom expected) then
+    throw .unsupportedPreparedCall
+  let actual := cls.elim s!"instance of {kind.name}" (fun cls => s!"type {cls.name}")
+  throw (.defined (typeError
+    s!"super(type, obj): obj ({actual}) is not an instance or subtype of type ({expected.name})."))
+
+/-- The represented profile observes explicit stock rejections only.
+Successful bound and unbound super objects and implicit frame lookup
+are outside this entry point. -/
+def invokeStockSuper {Input : Type} (heap : Heap) (project : Input → Option Value) :
+    List Input → Except Failure Value
+  | [] => .error .unsupportedPreparedCall
+  | [input] => do
+    let some value := project input | throw .unsupportedPreparedCall
+    let _ ← superType heap value
+    throw .unsupportedPreparedCall
+  | [input, receiver] => do
+    let some kind := project input | throw .unsupportedPreparedCall
+    let expected ← superType heap kind
+    let some value := project receiver | throw .unsupportedPreparedCall
+    rejectStockSuper heap expected value
+  | arguments =>
+    .error (.defined (typeError s!"super() expected at most 2 arguments, got {arguments.length}"))
+
 def valueTypeName (heap : Heap) : Value → Option String
   | .int _ => some "int"
   | .bool _ => some "bool"
@@ -372,7 +423,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .stockObject _ => some "object"
   | .stockObjectClass | .stockTypeClass | .stockStrClass | .stockBoolClass | .stockListClass
   | .stockDictClass | .stockSetClass | .linkedClass _ | .exceptionClass _
-  | .stockBuiltin .int | .stockBuiltin .float | .stockBuiltin .tuple | .stockBuiltin .bytes => some "type"
+  | .stockBuiltin .int | .stockBuiltin .float | .stockBuiltin .tuple | .stockBuiltin .super | .stockBuiltin .bytes => some "type"
   | .linkedInstance instanceValue => (instanceParts heap instanceValue).toOption.map
       fun (definition, _, _) => definition.name
   | .exceptionInstance exception => some (exceptionTypeName exception.classify)
