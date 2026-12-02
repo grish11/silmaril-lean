@@ -593,14 +593,55 @@ related arguments and ownership across their permitted interference.
 The checked literal call inversion can consume progress at the source
 slot. A contextual theorem also needs to obtain such progress under
 reachable source safety for general surrounding programs and contexts.
-Applying the fixed-pool lift to more effectful peers needs proofs
-of the local frame obligations. Arbitrary spawning and general syntactic
-context compatibility and empty-main adequacy for arbitrary
-well-formed surrounding programs with the frozen observation
-relation remain open. The certified empty-main theorems use
-singleton, no-fork pools and equality of returned results. The
-growing-pool proofs use supplied starting states and finite peer
-certificates.
+The certified empty-main theorems use singleton, no-fork pools and
+equality of returned results. The growing-pool proofs use supplied
+starting states and finite peer certificates.
+
+## Physical cyclic writer during Example 18 cleanup
+
+`Coherent.Pool.Writing.phase_frame` transports the explicit
+`PhaseScheduler.Phase` at unchanged thread positions across a paired
+public overwrite. It covers the Reserved and Active call worlds,
+unfinished activation traces, publication, call exit and return.
+The byte must already be allocated on both sides and public in the
+incoming view. Its block must be disjoint from the protected referent
+and the private pointer cell. The new scalars must be related. The peer
+permit checks that the one-byte write leaves the sparse tree exactly
+unchanged and that the block's tree is unprotected. This last premise
+lets the caller end its call without invalidating the peer's permit.
+
+`Coherent.Pool.Writing.mixed_adequacy` starts at any checked post-`g`
+cleanup cursor with one live, installed store loop. The actual dispatch,
+overwrite and poison bind each match one physical source step. During
+cleanup the caller keeps the peer byte and tree, including across the
+source-only zero write, the frees and `EndCall`. The compatibility
+proof restores the unselected slot at its existing rank and preserves
+the completed world. It feeds the existing fixed-pool scheduler to
+derive target safety, equal finite return values and fair divergence
+transfer on the original pools. The local certificates supply progress
+directly. The client uses actual entry, calls and activation to reach
+the certified cursor. It then selects the peer for dispatch, selects the
+caller for its free, and selects the peer for a store changing the
+public byte from `7` to `23` while the caller still has to end its
+call. The caller returns and the peer continues in a fair infinite
+run. The same adequacy theorem supplies the source return and fair
+continuation.
+[Statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Writing/Thms.lean)
+[Checked client](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Writing/Checks.lean)
+
+The universal result starts after `g`. The earlier selections in the
+client construct a concrete cursor with the writer parked at dispatch.
+Starting that universal result before `f` requires a coherent
+caller-step and peer-frame proof using the two actual local call lookup
+contracts, each stable under the peer effect, and a frame-preserving
+literal-entry lift to those contracts. The global
+`PhaseScheduler.RelatedPrograms` certificate quantifies over the
+entire source table, including the recursive peer whose body is
+outside `Callee.Body`. The scoped `Whole.CallTables` contract covers
+the call sites but needs an effect-annotated, successor-closed lift
+for this pool. Arbitrary interference, spawning, general syntactic
+contexts and empty-main adequacy for arbitrary well-formed tables
+with the frozen observation relation remain open.
 
 ## Frozen anchors
 
@@ -625,8 +666,8 @@ SHA-256 is
 - `tree_borrows/parallel_subst.v:59–74,111–145` fixes binder masking and
   insertion for simultaneous substitution.
 - `tree_borrows/expr_semantics.v:417–441,456–463,468–472,489–510`
-  and `tree_borrows/bor_semantics.v:880–889` give allocation,
-  reference, dereference, let, call, copy and write.
+  and `tree_borrows/bor_semantics.v:880–889,918–926,970–978` give allocation,
+  reference, dereference, let, call, copy, write and protector exit.
 - `simulation/closed_sim.v:35–54,133–135,187–192` distinguishes
   finite source completion, target stuttering in the least fixpoint,
   and source progress returning to the greatest fixpoint.

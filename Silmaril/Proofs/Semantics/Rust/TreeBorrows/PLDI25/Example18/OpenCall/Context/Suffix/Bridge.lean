@@ -17,7 +17,7 @@ open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coher
 open PhaseScheduler (Model Active CleanupPhase PostExit afterFree)
 open Source (PrimStep Steps)
 
-private theorem trace_of_activation {program : Program} {n : Nat} {first last : Thread}
+theorem trace_of_activation {program : Program} {n : Nat} {first last : Thread}
     {s next : Sparse.State} (run : Concurrent.LocalSteps (Activation.Step program) n first s last next)
     {a : Source.Expr} (input : asThread a = first) :
     ∃ b, asThread b = last ∧ Steps (Entry.Scheduled.Head program) n a s b next := by
@@ -33,7 +33,7 @@ private theorem trace_of_activation {program : Program} {n : Nat} {first last : 
     obtain ⟨b, atB, run⟩ := ih nextAt.symm
     exact ⟨b, atB, nextExpr, state', step, run⟩
 
-private theorem cleanup_return {m : Model} {t s : PhaseScheduler.Slot} {v : Source.Result}
+theorem cleanup_return {m : Model} {t s : PhaseScheduler.Slot} {v : Source.Result}
     (phase : CleanupPhase m t s) (done : t.1 = .inr v) :
     v = .val [] ∧ s.1 = .inr (.val []) ∧ PostExit m t.2 s.2 := by
   cases phase with
