@@ -223,6 +223,11 @@ private theorem stringAffixAtAction (kind : StringAffix) (receiver : String) (pa
     fun flag => Value.scalar (.bool flag))
   exact ⟨fun state bindings => (tested state.heap).1 state bindings, fun state => (tested state.heap).2 state⟩
 
+private theorem stringSearchAtAction (kind : StringSearch) (receiver : String) (needle : Value)
+    (start stop : Option Value) : FrameAction (Builtins.stringSearchAt kind receiver needle start stop) :=
+  actionExcept ((Builtins.stringSearchQuery kind receiver needle start stop).map fun offset =>
+    Value.scalar (.int offset))
+
 private theorem builtinAction (id : Builtin) (actual : Actual) :
     FrameAction (Builtins.invoke id actual) := by
   have truthAction (value : Value) : FrameAction (Iteration.truth value) := by
@@ -276,6 +281,11 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
           · exact stringAffixAtAction _ _ _ (some second) none
           · exact stringAffixAtAction _ _ _ (some second) (some last)
           · exact actionThrow _
+        | stringSearch =>
+          rcases tail with _ | ⟨last, _ | _⟩
+          · exact stringSearchAtAction _ _ _ (some second) none
+          · exact stringSearchAtAction _ _ _ (some second) (some last)
+          · exact actionThrow _
         | _ => first | exact actionThrow _ | exact actionExcept _
       | nil =>
         cases id with
@@ -297,6 +307,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | listRemove => exact removeListAtAction _ _
         | listIndex => exact indexListAtAction _ _ none none
         | stringAffix => exact stringAffixAtAction _ _ _ none none
+        | stringSearch => exact stringSearchAtAction _ _ _ none none
         | dictGet => exact getAtAction _ _ _
         | dictPop => exact popAtAction _ _ none
         | dictSetDefault => exact setDefaultAtAction _ _ _

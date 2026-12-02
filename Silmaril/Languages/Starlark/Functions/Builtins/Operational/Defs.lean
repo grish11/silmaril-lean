@@ -4,6 +4,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.DictionaryUpdate.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringSearch.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Iteration.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Operational.Defs
 
@@ -357,6 +358,17 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       {out : Outcome Lists.Value} :
       StringAffixes state kind receiver pattern (some start) (some stop) out →
       Invokes state (.stringAffix kind receiver) ⟨[pattern, start, stop], []⟩ out
+  | stringSearch {kind : StringSearch} {receiver : String} {needle : Lists.Value} {out : Outcome Lists.Value} :
+      StringSearches state kind receiver needle none none out →
+      Invokes state (.stringSearch kind receiver) ⟨[needle], []⟩ out
+  | stringSearchFrom {kind : StringSearch} {receiver : String} {needle start : Lists.Value}
+      {out : Outcome Lists.Value} :
+      StringSearches state kind receiver needle (some start) none out →
+      Invokes state (.stringSearch kind receiver) ⟨[needle, start], []⟩ out
+  | stringSearchBetween {kind : StringSearch} {receiver : String} {needle start stop : Lists.Value}
+      {out : Outcome Lists.Value} :
+      StringSearches state kind receiver needle (some start) (some stop) out →
+      Invokes state (.stringSearch kind receiver) ⟨[needle, start, stop], []⟩ out
   | listClear {address : Address} {out : Outcome Unit} :
       ListEdits state address (fun _ replacement => replacement = .ok []) out →
       Invokes state (.listClear address) ⟨[], []⟩ (Outcome.resume out fun () => pure (.scalar .none))

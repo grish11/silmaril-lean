@@ -29,6 +29,10 @@ public inductive MethodFailure where
   | affixBoundOverflow (start : Bool) (index : Int)
   | affixPatternType (kind : Lists.StringAffix) (source : Lists.Value)
   | affixElementType (kind : Lists.StringAffix) (position : Nat) (source : Lists.Value)
+  | stringNeedleType (kind : Lists.StringSearch) (source : Lists.Value)
+  | stringBoundType (kind : Lists.StringSearch) (start : Bool) (source : Lists.Value)
+  | stringBoundOverflow (kind : Lists.StringSearch) (start : Bool) (index : Int)
+  | missingSubstring (kind : Lists.StringSearch)
   deriving DecidableEq
 
 private def listMutationVerb : Attribute → String
@@ -41,13 +45,15 @@ private def listMutationVerb : Attribute → String
 public def MethodFailure.goMessage : MethodFailure → String
   | .receiver => "int has no .append field or method"
   | .argument => "len: value of type int has no len"
-  | .arity .pop count => s!"pop: got {count} arguments, want at most 1"
-  | .arity .insert count => s!"insert: got {count} arguments, want 2"
-  | .arity .index 0 => "index: got 0 arguments, want at least 1"
-  | .arity .index count => s!"index: got {count} arguments, want at most 3"
-  | .arity (.affix kind) 0 => s!"{kind.name}: got 0 arguments, want at least 1"
-  | .arity (.affix kind) count => s!"{kind.name}: got {count} arguments, want at most 3"
-  | .arity selector count => s!"{selector.name}: got {count} arguments, want {if selector = .clear then 0 else 1}"
+  | .arity selector count =>
+    let want := match selector with
+      | .clear => "0"
+      | .pop => "at most 1"
+      | .insert => "2"
+      | .index | .find | .rfind | .rindex | .affix _ =>
+        if count = 0 then "at least 1" else "at most 3"
+      | _ => "1"
+    s!"{selector.name}: got {count} arguments, want {want}"
   | .keyword selector => s!"{selector.name}: unexpected keyword arguments"
   | .iterating selector => s!"cannot {listMutationVerb selector} list during iteration"
   | .extendType source => s!"extend: for parameter 1: got {Functions.Builtins.typeName source}, want iterable"
@@ -68,6 +74,14 @@ public def MethodFailure.goMessage : MethodFailure → String
     s!"{kind.name}: got {Functions.Builtins.typeName source}, want string or tuple of string"
   | .affixElementType kind position source =>
     s!"{kind.name}: want string, got {Functions.Builtins.typeName source}, for element {position}"
+
+  | .stringNeedleType kind source =>
+    s!"{kind.name}: for parameter 1: got {Functions.Builtins.typeName source}, want string"
+  | .stringBoundType kind start source =>
+    s!"{kind.name}: invalid {if start then "start" else "end"} index: got {Functions.Builtins.typeName source}, want int"
+  | .stringBoundOverflow kind start index =>
+    s!"{kind.name}: invalid {if start then "start" else "end"} index: {index} out of range"
+  | .missingSubstring kind => s!"{kind.name}: substring not found"
 
 public structure MethodControl where
   name : String
@@ -163,7 +177,7 @@ private def caller : State :=
 
 private def methodMatches (address : Address) (selector : Attribute) (method : Lists.Builtin) : Bool :=
   let receiver := match method with
-    | .stringAffix _ text => Lists.Value.string text
+    | .stringAffix _ text | .stringSearch _ text => Lists.Value.string text
     | _ => Lists.Value.list address
   selector.bind receiver == some method
 
@@ -181,7 +195,7 @@ private def failureMatches (address : Address) (expected : MethodFailure) (actua
       | .clear => (0, 0)
       | .pop => (0, 1)
       | .insert => (2, 2)
-      | .index | .affix _ => (1, 3)
+      | .index | .find | .rfind | .rindex | .affix _ => (1, 3)
       | _ => (1, 1)
     methodMatches address selector id && minimum == lo && maximum == hi && supplied == count
   | .keyword selector, .builtinKeyword id "x" => methodMatches address selector id
@@ -205,6 +219,13 @@ private def failureMatches (address : Address) (expected : MethodFailure) (actua
     kind == actualKind && sameArgument expected actual
   | .affixElementType kind position expected, .stringAffixElementType actualKind actualPosition actual =>
     kind == actualKind && position == actualPosition && sameArgument expected actual
+  | .stringNeedleType kind expected, .stringSearchNeedleType actualKind actual =>
+    kind == actualKind && sameArgument expected actual
+  | .stringBoundType kind start expected, .stringSearchBoundType actualKind actualStart actual =>
+    kind == actualKind && start == actualStart && sameArgument expected actual
+  | .stringBoundOverflow kind start expected, .stringSearchBoundOverflow actualKind actualStart actual =>
+    kind == actualKind && start == actualStart && expected == actual
+  | .missingSubstring kind, .substringNotFound actualKind => kind == actualKind
   | _, _ => false
 
 private def runControl (control : MethodControl) : Bool := Id.run do
