@@ -66,6 +66,7 @@ inductive Builtin where
   | float
   | callable
   | len
+  | eval
   | ord
   | list
   | dict

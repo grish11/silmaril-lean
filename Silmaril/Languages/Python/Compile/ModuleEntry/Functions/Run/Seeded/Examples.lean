@@ -76,6 +76,38 @@ open Core.Closure in
   | .error .unsupportedPreparedCall => true
   | _ => false
 
+private def evalSyntaxEvidence (placement : SeedPlacement) : Bool := Id.run do
+  let diagnostic := Core.Closure.ExceptionInstance.invalidEvalSyntax (Core.Text.ofString "41 ; 73 ") 4
+  let source : Source.Module := ⟨[
+    .try_ [.expression (.call (.name "evaluate") [.text ((" 41 ; 73 ").toList.map Char.val)]),
+        .assert_ (.boolean false) none]
+      [⟨some (.name "SyntaxError"), some "caught", [.assign "saved" (.name "caught")]⟩] [] []]⟩
+  let .ok compiled := Run.compile source | return false
+  let extra : Core.Module.SeededCall.Bindings :=
+    [("evaluate", .builtin .eval), ("SyntaxError", .exceptionClass .syntaxError)]
+  let space : Namespace := match placement with
+    | .builtin => ⟨[], extra⟩
+    | .preamble => ⟨extra, []⟩
+  let reached := run space compiled
+  return reached.completion == .ok () && reached.heap.next == 0 &&
+    reached.residual.lookupGlobal "saved" == some (.exceptionInstance diagnostic) &&
+    (reached.residual.lookupGlobal "caught").isNone &&
+    reached.calls.map (·.observation.result) ==
+      [.error (.raised (.runtime (.raisedInstance diagnostic)))]
+
+#guard evalSyntaxEvidence .builtin
+#guard evalSyntaxEvidence .preamble
+
+open Core.Closure in
+#guard match invokeStockEval some [.text (Core.Text.ofString "1 + 2")] with
+  | .error .unsupportedPreparedCall => true
+  | _ => false
+
+open Core.Closure in
+#guard match invokeStockEval some [.text (Core.Text.ofString "1;02")] with
+  | .error .unsupportedPreparedCall => true
+  | _ => false
+
 private def closureTupleEvidence (placement : SeedPlacement) : Bool := Id.run do
   let call name := Source.Expr.call (.name name) []
   let check name expected := Source.Stmt.expression (.call (.name "___assertEqual")

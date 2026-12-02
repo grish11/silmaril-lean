@@ -288,6 +288,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .builtin .isinstance => some .stockIsinstance
   | .builtin .issubclass => some (.stockBuiltin .issubclass)
   | .builtin .len => some (.stockBuiltin .len)
+  | .builtin .eval => some (.stockBuiltin .eval)
   | .builtin .int => some (.stockBuiltin .int)
   | .builtin .float => some (.stockBuiltin .float)
   | .builtin .tuple => some (.stockBuiltin .tuple)
@@ -305,6 +306,7 @@ def seededStockBuiltin : Core.Closure.StockBuiltin → Core.Module.SeededCall.Bu
   | .tuple => .tuple
   | .issubclass => .issubclass
   | .len => .len
+  | .eval => .eval
 
 def seededValue : Core.Closure.Value → Value
   | .int value => .int value
@@ -598,6 +600,8 @@ def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value) : C
       | some operands => observeNativeValue (Core.Closure.invokeAssertIsNot operands)
       | none => .error .unsupported
     (⟨result, none⟩, heap)
+  | .builtin .eval, values =>
+    (⟨observeNativeValue (Core.Closure.invokeStockEval ordinaryValue? values), none⟩, heap)
   | .builtin .len, values =>
     (⟨observeNativeValue (Core.Closure.Executor.invokeStockLen heap ordinaryValue? values), none⟩, heap)
   | .builtin .bool, values =>
