@@ -21,7 +21,7 @@ open Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Contex
   (installNested answer observes_answer nested_coherent_witness peer_lookup)
 open Concurrent (PoolStep PoolSteps PoolSafe FairDiverges ScheduledRun)
 
-private def call : Source.Expr := callExpr "spinPeer" (.val [])
+@[expose] def call : Source.Expr := callExpr "spinPeer" (.val [])
 private def delay : Source.Expr := seq (.val []) call
 private def peerBody (target : Bool) : Source.Expr := if target then delay else call
 private def peerFn (target : Bool) : Function := ⟨"unused", peerBody target⟩
@@ -74,7 +74,7 @@ private theorem never_return {r : Nat} {t s : Config} {v : Source.Result}
     (held : peerRel r t s) (ready : t.1.toResult = some v) : False := by
   rcases held.2 with ⟨eq, _⟩ | ⟨eq, _⟩ <;> rw [eq] at ready <;> cases ready
 
-private def peer : Component (program true) (program false) Eq where
+def peer : Component (program true) (program false) Eq where
   world := fun _ _ => True
   sim := {
     related := peerRel
@@ -92,6 +92,23 @@ private def peer : Component (program true) (program false) Eq where
   effect t s t' s' := t' = t ∧ s' = s
   advance := peer_advance
   finish := fun held ready => (never_return held ready).elim
+
+theorem peer_seed (t s : Sparse.State) :
+    SlotRelated peer 0 (.inl call) (.inl call) t s :=
+  .inl ⟨call, call, rfl, rfl, rfl, .inl ⟨rfl, rfl⟩⟩
+
+theorem loop_compatible : Compatible (fun _ => peer) := by
+  constructor
+  · intro _ _ _ _ _ _ _ _ _ _ effect held
+    obtain ⟨rfl, rfl⟩ := effect
+    exact held
+  · intros
+    trivial
+
+/-- Two actual target reductions of the installed recursive peer. The
+second is the administrative stutter matched by zero source steps. -/
+theorem target_cycle (s : Sparse.State) : Trace (program true) 2 (call, s) (call, s) :=
+  ⟨delay, s, allocation_step (dispatch true s), call, s, allocation_step (discard s), rfl, rfl⟩
 
 private def components (main : Component (program true) (program false) Eq) : Nat → Component (program true) (program false) Eq
   | 0 => main

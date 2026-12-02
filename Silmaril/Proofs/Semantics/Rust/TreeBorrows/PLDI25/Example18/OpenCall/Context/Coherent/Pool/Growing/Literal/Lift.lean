@@ -80,7 +80,6 @@ theorem literal_adequacy {programT programS : Program} {allowed : Sparse.Place â
     (b := Allocation.entryExpr (.pointer loc old) argFS argGS false) cursor permits cycle
   exact Example18.OpenCall.Context.Coherent.Pool.Growing.adequacy
     (Administrative.compatible (Writing.Literal.compatible policy calls writer) 2)
-    (Administrative.synchronous (Writing.Literal.synchronous policy calls writer) 2)
     (add_fork pair parent child)
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Literal

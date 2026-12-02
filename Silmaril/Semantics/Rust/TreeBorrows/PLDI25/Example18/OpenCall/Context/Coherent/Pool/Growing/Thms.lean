@@ -61,27 +61,45 @@ theorem match_return (compat : Compatible slots) {r : Nat → Nat} {t s last : E
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.match_return
     compat held run found
 
-/-- Reblock actual fair growing rounds. A child is owed a selection from the first boundary
-at which it is active. The local synchronous-return condition supplies coverage of the
-source slots. -/
-theorem match_rounds (compat : Compatible slots) (sync : Synchronous slots)
+/-- Physically finish one source slot, retain all other ranks and transport
+the finish effect through every other slot and deferred child witness. -/
+theorem finish (compat : Compatible slots) {r : Nat → Nat} {t s : Example18.Pool}
+    {i : Nat} {v : Source.Result} (held : Related slots r t s)
+    (atT : t.threads[i]? = some (.inr v)) :
+    ∃ n r' s' w, Concurrent.PoolSteps (Entry.Scheduled.Step source) s (List.replicate n i) s' ∧
+      Related slots r' t s' ∧ s'.threads[i]? = some (.inr w) ∧ observe v w ∧
+      ∀ j, j ≠ i → r' j = r j :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.finish compat held atT
+
+/-- The actual results of two already returned slots satisfy the observation. -/
+theorem observe_returned (compat : Compatible slots) {r : Nat → Nat} {t s : Example18.Pool}
+    {i : Nat} {v w : Source.Result} (held : Related slots r t s)
+    (atT : t.threads[i]? = some (.inr v)) (atS : s.threads[i]? = some (.inr w)) :
+    observe v w :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.observe_returned
+    compat held atT atS
+
+/-- Reblock actual growing rounds, with a selected source completion when
+an owed slot's target has returned. Boundaries advance through nonempty
+intervals of target rounds and retain the physical schedule provenance. -/
+theorem match_rounds (compat : Compatible slots)
     {r : Nat → Nat} {t s : Example18.Pool} (held : Related slots r t s)
     (run : Fair.Run target t) (fair : run.Fair) :
     ∃ matched : Fair.Run source s, matched.Fair ∧
       ∃ (index : Nat → Nat) (ranks : Nat → Nat → Nat), index 0 = 0 ∧ ranks 0 = r ∧
         (∀ n, Related slots (ranks n) (run.pool (index n)) (matched.pool n)) ∧
-        ∀ n, ∃ count, count ≠ 0 ∧ index (n + 1) = index n + count ∧
-          MatchesSchedule (roundSchedule run.schedule (index n) count) (matched.schedule n) :=
-  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.match_rounds
-    compat sync held run fair
+        ∀ n, index n < index (n + 1) ∧
+          Fair.Segment (sp := source) run true (index n) (matched.pool n)
+            (index (n + 1)) (matched.pool (n + 1)) (matched.schedule n) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.match_rounds compat held run fair
 
 /-- Combine the finite and fair consequences for the same related physical pools. -/
-theorem adequacy (compat : Compatible slots) (sync : Synchronous slots)
+theorem adequacy (compat : Compatible slots)
     {r : Nat → Nat} {t s : Example18.Pool} (held : Related slots r t s) :
     Adequacy target source observe t s := by
   refine ⟨target_safe compat held, fun run found => match_return compat held run found, ?_⟩
   rintro ⟨run, fair⟩
-  obtain ⟨source, fairS, _⟩ := match_rounds compat sync held run fair
+  obtain ⟨source, fairS, _⟩ := match_rounds compat held run fair
   exact ⟨source, fairS⟩
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing

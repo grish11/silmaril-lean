@@ -201,4 +201,54 @@ theorem selected (compat : Compatible slots)
     intro j old _
     simp [register, Nat.ne_of_lt old]
 
+private theorem replace_self {t : Example18.Pool} {i : Nat} {a : Thread}
+    (found : t.threads[i]? = some a) : t.replace i a t.state = t := by
+  obtain ⟨index, same⟩ := List.getElem?_eq_some_iff.mp found
+  rcases t with ⟨threads, state⟩
+  simp only [Concurrent.Pool.replace, Concurrent.Pool.mk.injEq, and_true]
+  exact same ▸ List.set_getElem_self index
+
+theorem finish (compat : Compatible slots) {r : Nat → Nat} {t s : Example18.Pool}
+    {i : Nat} {v : Source.Result} (held : Related slots r t s)
+    (atT : t.threads[i]? = some (.inr v)) :
+    ∃ n r' s' w, Concurrent.PoolSteps (Entry.Scheduled.Step source) s (List.replicate n i) s' ∧
+      Related slots r' t s' ∧ s'.threads[i]? = some (.inr w) ∧ observe v w ∧
+      ∀ j, j ≠ i → r' j = r j := by
+  obtain ⟨b, atS⟩ := source_at held atT
+  have slot := held.2 i _ b atT atS
+  cases slot with
+  | ordinary slot =>
+    rcases slot with ⟨a, b, atA, rfl, rel⟩ | ⟨_, w, eq, rfl, _, _, seen⟩
+    · obtain ⟨n, w, back, trace, world, seen, effect⟩ := (slots i).finish rel (is_return atA)
+      have result : asThread w.toExpr = .inr w := by cases w <;> rfl
+      have replay := local_replay trace
+      rw [result] at replay
+      have actual := replay.toPool atS
+      have paired := replace compat held atT atS effect
+        (.inr ⟨v, w, rfl, rfl, rfl, world, seen⟩)
+      rw [replace_self atT] at paired
+      exact ⟨n, _, _, w, actual, paired, List.getElem?_set_self (bound atS),
+        seen, fun j other => by simp [setRank, other]⟩
+    · cases eq
+      exact ⟨0, r, s, w, .refl, held, atS, seen, fun _ _ => rfl⟩
+
+theorem observe_returned (compat : Compatible slots) {r : Nat → Nat} {t s : Example18.Pool}
+    {i : Nat} {v w : Source.Result} (held : Related slots r t s)
+    (atT : t.threads[i]? = some (.inr v)) (atS : s.threads[i]? = some (.inr w)) :
+    observe v w := by
+  obtain ⟨n, _, _, v', replay, _, found, seen, _⟩ := finish compat held atT
+  cases n with
+  | zero =>
+    cases replay
+    have equal := Option.some.inj (atS.symm.trans found)
+    cases equal
+    exact seen
+  | succ n =>
+    cases replay with
+    | cons first _ =>
+      cases first with
+      | run running _ =>
+        rw [atS] at running
+        cases running
+
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing

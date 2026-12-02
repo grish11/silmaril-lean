@@ -76,7 +76,7 @@ theorem source_active {m : Model} {fs : List Footprint} {t s : Pool}
 /-- The rank bound ranges over slots present at the start. An index born
 later can acquire its initial rank, and any matched birth takes a source step. -/
 theorem match_indexed_steps {tp sp : OpenCall.Program} {t s t' : Pool} {is : List Nat}
-    (sim : IndexedSimulation tp sp) {r : Nat → Nat} (related : sim.related r t s)
+    (sim : IndexedSteps tp sp) {r : Nat → Nat} (related : sim.related r t s)
     (guard : sim.sourceGuard s) (run : Finite.Steps tp t is t') :
     ∃ js r' s', MatchesSchedule is js ∧ Finite.Steps sp s js s' ∧ sim.related r' t' s' ∧
       (js = [] → t'.threads.length = t.threads.length) ∧
@@ -134,7 +134,7 @@ theorem match_ranked_steps_for {tp sp : OpenCall.Program} {t s t' : Pool} {is : 
       ∀ j, j < t.threads.length → j ∉ js → physicalRank t' j ≤ physicalRank t j ∧
         (j ∈ is → physicalRank t' j < physicalRank t j) := by
   obtain ⟨js, _, s', aligned, steps, ⟨rfl, held⟩, growth, ranks⟩ :=
-    match_indexed_steps (indexed_of_physical sim) (r := physicalRank t) ⟨rfl, related⟩ safe run
+    match_indexed_steps (indexed_of_physical sim).toIndexedSteps (r := physicalRank t) ⟨rfl, related⟩ safe run
   exact ⟨js, s', aligned, steps, held, growth, ranks⟩
 
 @[expose] def finite_ranked {m : Model} (programs : RelatedPrograms m) :
