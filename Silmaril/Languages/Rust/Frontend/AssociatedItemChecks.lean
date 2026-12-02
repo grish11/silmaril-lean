@@ -457,6 +457,98 @@ example : lowWhereFuel.mapError (fun d => (d.code, d.span, d.message)) =
     .error (.unsupported, ⟨19, 21⟩, "generics parser recursion budget exhausted") := by cbv
 example : implHeadShape "impl S where S: T, {}" = .ok (.generic, .inherentImpl) := by cbv
 
+private def rootedOrdered (source : String) : Except Diagnostic (Decorated OrderedAssociatedItem × List TokenTree) := do
+  let stream ← tokenize source
+  Grammar.parseRootedOrderedAssociatedItemPrefix stream.eofByte stream.trees
+
+private def pathId (a b : Nat) (name : String) : PathSegment Ty PathName := ⟨.ident (identAt a b name), none⟩
+private def pathKw (a b : Nat) (name : PathKeyword) : PathSegment Ty PathName := ⟨.keyword ⟨a, b⟩ name, none⟩
+private def crateSelfTy (start : Nat) : Ty :=
+  .sourcePath ⟨⟨start, start + 8⟩, none, pathKw start (start + 5) .crate,
+    [⟨⟨start + 5, start + 7⟩, pathId (start + 7) (start + 8) "S"⟩]⟩
+
+example : rootedOrdered "#[a] impl crate::S { pub const N: u8 = 1; } tail!{}" =
+    .ok (⟨⟨[bareAttr 0 "a"], none⟩, ⟨.implItem ⟨⟨5, 43⟩, ⟨5, 9⟩, none, crateSelfTy 10,
+      ⟨⟨19, 20⟩, ⟨42, 43⟩, [], []⟩⟩,
+      [⟨⟨[], some (.pub ⟨21, 24⟩)⟩, constAt "N" 25 ⟨40, 41⟩
+        (.initialized ⟨37, 38⟩ (.natLit ⟨39, 40⟩ "1") ⟨40, 41⟩)⟩]⟩⟩, tailMacro 44) := by cbv
+
+-- This shape parses independently of whether a crate called `S` resolves.
+example : rootedOrdered "impl ::S {} tail!{}" =
+    .ok (undecorated ⟨.implItem ⟨⟨0, 11⟩, ⟨0, 4⟩, none,
+      .sourcePath ⟨⟨5, 8⟩, some ⟨5, 7⟩, pathId 7 8 "S", []⟩, ⟨⟨9, 10⟩, ⟨10, 11⟩, [], []⟩⟩,
+      []⟩, tailMacro 12) := by cbv
+
+private def rootedTraitTy : Ty :=
+  .sourcePath ⟨⟨5, 14⟩, some ⟨5, 7⟩, pathId 7 10 "pkg", [⟨⟨10, 12⟩, pathId 12 14 "Tr"⟩]⟩
+
+private def rootedTypeMember : Decorated AssociatedItem :=
+  undecorated (.typeItem ⟨⟨23, 35⟩, ⟨23, 27⟩, identAt 28 29 "A", .definition ⟨30, 31⟩ (typeAt 32 34 "u8") ⟨34, 35⟩⟩)
+
+example : rootedOrdered "impl ::pkg::Tr for S { type A = u8; fn f() {} } tail!{}" =
+    .ok (undecorated ⟨.implItem ⟨⟨0, 47⟩, ⟨0, 4⟩, some ⟨rootedTraitTy, ⟨15, 18⟩⟩, typeAt 19 20 "S",
+      ⟨⟨21, 22⟩, ⟨46, 47⟩, [], [undecorated (emptyFnDef 36 39 43 "f")]⟩⟩,
+      [rootedTypeMember, undecorated (.function (emptyFnDef 36 39 43 "f"))]⟩, tailMacro 48) := by cbv
+
+example : rootedOrdered "impl Tr for crate::S { type A = u8; } tail!{}" =
+    .ok (undecorated ⟨.implItem ⟨⟨0, 37⟩, ⟨0, 4⟩, some ⟨typeAt 5 7 "Tr", ⟨8, 11⟩⟩, crateSelfTy 12,
+      ⟨⟨21, 22⟩, ⟨36, 37⟩, [], []⟩⟩, [rootedTypeMember]⟩, tailMacro 38) := by cbv
+
+example : rootedOrdered "impl self::super::m::Tr for super::super::S {} tail!{}" =
+    .ok (undecorated ⟨.implItem ⟨⟨0, 46⟩, ⟨0, 4⟩,
+      some ⟨.sourcePath ⟨⟨5, 23⟩, none, pathKw 5 9 .self,
+        [⟨⟨9, 11⟩, pathKw 11 16 .super⟩, ⟨⟨16, 18⟩, pathId 18 19 "m"⟩, ⟨⟨19, 21⟩, pathId 21 23 "Tr"⟩]⟩,
+        ⟨24, 27⟩⟩,
+      .sourcePath ⟨⟨28, 43⟩, none, pathKw 28 33 .super,
+        [⟨⟨33, 35⟩, pathKw 35 40 .super⟩, ⟨⟨40, 42⟩, pathId 42 43 "S"⟩]⟩,
+      ⟨⟨44, 45⟩, ⟨45, 46⟩, [], []⟩⟩, []⟩, tailMacro 47) := by cbv
+
+private def rootedIssue (source : String) : Option (Phase × ErrorCode × Span × String) :=
+  match rootedOrdered source with
+  | .error d => some (d.phase, d.code, d.span, d.message)
+  | _ => none
+
+example : rootedIssue "impl crate::Tr for {} tail!{}" =
+    some (.parse, .expected, ⟨19, 21⟩, "expected identifier") := by cbv
+example : rootedIssue "impl crate::S where S {} tail!{}" =
+    some (.parse, .expected, ⟨22, 24⟩, "expected :") := by cbv
+example : rootedIssue "impl crate::Tr for crate::S { type A = } tail!{}" =
+    some (.parse, .expected, ⟨39, 39⟩, "expected identifier") := by cbv
+example : rootedIssue "impl crate::S { type A = u8; }" =
+    some (.parse, .unsupported, ⟨16, 20⟩, "inherent associated types are outside this fragment") := by cbv
+
+example : ["impl ::crate::S {}", "impl ::super::S {}", "impl ::Self {}", "impl self::super {}",
+    "impl crate {}", "impl Self for S {}", "impl m::crate::S {}", "impl m::self::S {}", "impl m::super::S {}",
+    "impl m::Self {}", "impl crate::super::S {}", "impl super::self::S {}", "impl $crate::S {}",
+    "impl crate:: {}", "impl crate::T for &S {}", "impl crate::T for <S as A>::B {}", "impl &S for crate::T {}",
+    "impl !crate::T for S {}", "unsafe impl crate::T for S {}", "mod m { impl crate::S {} }"].all
+    (fun source => (rootedIssue source).isSome) = true := by cbv
+
+example : ["impl ::S {}", "impl crate::S {}", "impl ::pkg::Tr for S {}", "impl Tr for crate::S {}"].all
+    (fun source => !(itemPrefix source).isOk && !(orderedPrefix source).isOk && !(parseItemFile source).isOk) = true := by cbv
+example : (parseItemFile "mod m { impl self::S {} }").isOk = false := by cbv
+
+-- These were already admitted. The opted-in parser selects the same branch.
+example : rootedOrdered "impl crate::S<u8> {}" = orderedPrefix "impl crate::S<u8> {}" := by cbv
+example : rootedOrdered "impl crate::T for self::S where {}" = orderedPrefix "impl crate::T for self::S where {}" := by cbv
+example : rootedOrdered "impl<T> ::pkg::S<T> {}" = orderedPrefix "impl<T> ::pkg::S<T> {}" := by cbv
+
+private def rootedLong : String := "impl ::A::A::A::A::A::A::A::A::A::A::A::A::A::A::A::A::A::A::A::Z {}"
+private def longImplWithEOF (eof : Option Nat) : Except Diagnostic (Grammar.ImplHeadKind × AssociatedItemMode) := do
+  let stream ← tokenize rootedLong
+  let (head, _) ← Grammar.parseRootedImplHeadPrefix (eof.getD stream.eofByte) stream.trees.tail
+  return (head.kind, head.mode)
+
+example : longImplWithEOF none = .ok (.plain, .inherentImpl) := by cbv
+example : (longImplWithEOF (some 0)).mapError (fun d => (d.code, d.message)) =
+    .error (.unsupported, "parser recursion budget exhausted") := by cbv
+
+#print axioms Grammar.parseRootedImplHeadPrefix_iff
+#print axioms Grammar.rootedImplHead_of_legacy
+#print axioms Grammar.legacyImplHead_of_rooted_nonplain
+#print axioms Grammar.rootedOrderedImpl_plain
+#print axioms Grammar.rootedImplHead_for_commit
+#print axioms Grammar.rootedImplHead_where_commit
 #print axioms Grammar.parseImplHeadPrefix_iff
 #print axioms Grammar.parseTraitHeadPrefix_iff
 #print axioms Grammar.implHead_for_commit

@@ -425,6 +425,32 @@ private def requirePlainImplPath (ty : Ty) : Except Diagnostic Unit := do
   unless isPlain do
     throw ⟨.parse, .unsupported, ty.span, none, "expected an identifier path without type arguments"⟩
 
+private def isImplIdentifier : PathName → Bool
+  | .ident _ => true
+  | _ => false
+
+private def implIdentifierRun : List PathName → Bool
+  | [] => false
+  | first :: rest => isImplIdentifier first && rest.all isImplIdentifier
+
+private def implParentRun : List PathName → Bool
+  | .keyword _ .super :: rest => implParentRun rest
+  | names => implIdentifierRun names
+
+private def rootedImplNames : Option Span → List PathName → Bool
+  | some _, names => implIdentifierRun names
+  | none, .keyword _ .crate :: rest => implIdentifierRun rest
+  | none, .keyword _ .self :: rest | none, .keyword _ .super :: rest => implParentRun rest
+  | _, _ => false
+
+private def requireSelectedPlainImplType (ty : Ty) : Except Diagnostic Unit :=
+  match ty with
+  | .sourcePath path =>
+    if rootedImplNames path.leadingColonColon (path.first.name :: path.rest.map (·.segment.name)) &&
+        path.first.arguments.isNone && path.rest.all (·.segment.arguments.isNone) then .ok ()
+    else throw ⟨.parse, .unsupported, ty.span, none, "expected an angle-less rooted impl path"⟩
+  | _ => requirePlainImplPath ty
+
 private def isUnqualifiedImplPath : Ty → Bool
   | .path .. | .multiPath .. | .sourcePath .. => true
   | _ => false
@@ -462,7 +488,8 @@ private def parseImplTarget (eofByte : Nat) (firstTy : Ty) (firstStart rest : Li
     return (some ⟨firstTy, forSpan⟩, selfTy, afterFor, rest)
   | _ => .ok (none, firstTy, firstStart, rest)
 
-private def checkImplTypes (extended : Bool) (traitRef : Option ImplTrait) (selfTy : Ty) :
+private def checkImplTypes (plain : Ty → Except Diagnostic Unit)
+    (extended : Bool) (traitRef : Option ImplTrait) (selfTy : Ty) :
     Except Diagnostic Unit := do
   if extended then
     if let some traitRef := traitRef then
@@ -475,11 +502,10 @@ private def checkImplTypes (extended : Bool) (traitRef : Option ImplTrait) (self
         "expected an unqualified type path for impl self type"⟩
   else
     if let some traitRef := traitRef then
-      requirePlainImplPath traitRef.path
-    requirePlainImplPath selfTy
-/-- Parse the current impl head after `impl`, leaving the body input intact.
-The parameterized carrier's path recovery still runs after the body. -/
-public def parseImplHeadPrefix (eofByte : Nat) (trees : List TokenTree) :
+      plain traitRef.path
+    plain selfTy
+
+private def parseImplHeadUsing (plain : Ty → Except Diagnostic Unit) (eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (ImplHead × List TokenTree) := do
   checkInitialImplQualification eofByte trees
   let (generics, firstStart) ← parseGenericParamsPrefix eofByte trees
@@ -489,14 +515,26 @@ public def parseImplHeadPrefix (eofByte : Nat) (trees : List TokenTree) :
   let hasClauses := generics.isSome || whereClause.isSome
   let hasPathArguments := hasImplPathArguments firstTy ||
     (traitRef.isSome && hasImplPathArguments selfTy)
-  checkImplTypes (hasClauses || hasPathArguments) traitRef selfTy
+  checkImplTypes plain (hasClauses || hasPathArguments) traitRef selfTy
   let kind := if hasClauses then .generic else if hasPathArguments then .parameterized else .plain
   return (⟨generics, firstStart, traitRef, selfTy, selfStart, whereClause, kind⟩, rest)
 
-private def parseImplWith {α : Type} (parseBody : AssociatedBodyParser α)
-    (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTree) :
+/-- Parse the existing impl head after `impl`, leaving the body input intact. -/
+public def parseImplHeadPrefix (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (ImplHead × List TokenTree) :=
+  parseImplHeadUsing requirePlainImplPath eofByte trees
+
+/-- Opt in to selected rooted/keyword clause-free, angle-less paths.
+All other branches keep the existing impl head grammar. -/
+public def parseRootedImplHeadPrefix (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (ImplHead × List TokenTree) :=
+  parseImplHeadUsing requireSelectedPlainImplType eofByte trees
+
+private def parseImplUsing {α : Type}
+    (parseHead : Nat → List TokenTree → Except Diagnostic (ImplHead × List TokenTree))
+    (parseBody : AssociatedBodyParser α) (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTree) :
     Except Diagnostic ((Item × α) × List TokenTree) := do
-  let (head, rest) ← parseImplHeadPrefix eofByte trees
+  let (head, rest) ← parseHead eofByte trees
   let ((body, extra), rest) ← parseBody head.mode eofByte rest
   let ⟨generics, firstStart, traitRef, selfTy, selfStart, whereClause, kind⟩ := head
   let span : Span := ⟨keywordSpan.startByte, body.closeBrace.endByte⟩
@@ -514,6 +552,9 @@ private def parseImplWith {α : Type} (parseBody : AssociatedBodyParser α)
       pure (⟨path, traitRef.forSpan⟩ : ParameterizedImplTrait)
     return ((.parameterizedImplItem ⟨span, keywordSpan, traitRef, selfTy, body⟩, extra), rest)
   return ((.implItem ⟨span, keywordSpan, traitRef, selfTy, body⟩, extra), rest)
+
+private def parseImplWith {α : Type} (parseBody : AssociatedBodyParser α) :=
+  parseImplUsing parseImplHeadPrefix parseBody
 
 /-- Parse the current trait head after `trait`, leaving the body input intact. -/
 public def parseTraitHeadPrefix (eofByte : Nat) (trees : List TokenTree) :
@@ -536,17 +577,28 @@ private def parseTraitWith {α : Type} (parseBody : AssociatedBodyParser α)
     Item.traitItem ⟨span, keywordSpan, name, body⟩
   return ((item, extra), rest)
 
-/-- Opt in to ordered associated members on the supported trait and impl
-heads. All general item, file and module entries remain function-only. -/
-public def parseOrderedAssociatedItemPrefix (eofByte : Nat) (trees : List TokenTree) :
+private def parseOrderedAssociatedItemUsing
+    (parseHead : Nat → List TokenTree → Except Diagnostic (ImplHead × List TokenTree))
+    (eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (Decorated OrderedAssociatedItem × List TokenTree) := do
   let (decoration, input) ← parseItemDecorationPrefix eofByte trees
   let ((item, members), rest) ←
     match input with
     | .leaf keyword (.word "trait") :: tail => parseTraitWith orderedAssociatedBody eofByte keyword tail
-    | .leaf keyword (.word "impl") :: tail => parseImplWith orderedAssociatedBody eofByte keyword tail
+    | .leaf keyword (.word "impl") :: tail => parseImplUsing parseHead orderedAssociatedBody eofByte keyword tail
     | _ => throw (expectedItemSyntax eofByte input "trait or impl")
   return (⟨decoration, ⟨item, members⟩⟩, rest)
+
+/-- Opt in to ordered members without changing the legacy impl head profile. -/
+public def parseOrderedAssociatedItemPrefix (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (Decorated OrderedAssociatedItem × List TokenTree) :=
+  parseOrderedAssociatedItemUsing parseImplHeadPrefix eofByte trees
+
+/-- Ordered members with the selected rooted impl extension. No change to the
+legacy ordered entry, or to file, module, or local dispatch. -/
+public def parseRootedOrderedAssociatedItemPrefix (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (Decorated OrderedAssociatedItem × List TokenTree) :=
+  parseOrderedAssociatedItemUsing parseRootedImplHeadPrefix eofByte trees
 
 private def parseItemBody (eofByte : Nat)
     (parseContents : Nat → List TokenTree → Except Diagnostic (List Attribute × List (Decorated Item)))
