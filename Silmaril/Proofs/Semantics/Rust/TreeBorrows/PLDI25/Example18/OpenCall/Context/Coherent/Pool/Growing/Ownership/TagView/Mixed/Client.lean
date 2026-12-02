@@ -49,7 +49,10 @@ private def activeTree : Sparse.Tree := [root', writer', firstAlias', secondAlia
 def activated : Sparse.State :=
   { overwrite incoming address (.integer 17) with blocks := replaceBlock incoming.blocks 1 activeTree }
 
-def final : Sparse.State := overwrite activated address (.integer 23)
+def sourceActivated : Sparse.State :=
+  { overwrite incoming address (.integer 19) with blocks := replaceBlock incoming.blocks 1 activeTree }
+
+def final : Sparse.State := overwrite sourceActivated address (.integer 23)
 
 private theorem writeItem_zero {calls : List CallId} {item : Sparse.Item} {perm : Permission}
     (step : ProtectedWrite.writeAt calls [0, 1] item 0 = some ⟨.initialized, perm⟩) :
@@ -112,106 +115,123 @@ def privateStore (v : Int) (tail : Source.Expr) : Source.Expr :=
 /-- Check both actual steps of the selected thread. The activation advances to
 the poison binding, followed by the ordinary binding and source-only store. -/
 theorem physical_run :
-    Activation.Step program incoming (privateStore 17 (privateStore 23 doneExpr))
-      (.inl (seq (.val [.poison]) (privateStore 23 doneExpr))) activated ∧
-    Activation.Step program activated (seq (.val [.poison]) (privateStore 23 doneExpr))
-      (.inl (privateStore 23 doneExpr)) activated ∧
-    Activation.Step program activated (privateStore 23 doneExpr)
+    Activation.Step program incoming (privateStore 19 (privateStore 23 doneExpr))
+      (.inl (seq (.val [.poison]) (privateStore 23 doneExpr))) sourceActivated ∧
+    Activation.Step program sourceActivated (seq (.val [.poison]) (privateStore 23 doneExpr))
+      (.inl (privateStore 23 doneExpr)) sourceActivated ∧
+    Activation.Step program sourceActivated (privateStore 23 doneExpr)
       (.inl (seq (.val [.poison]) doneExpr)) final := by
   refine ⟨Activation.literal_store_step_iff.mpr ⟨rfl, rfl, tree, activeTree, rfl, initial_write, rfl⟩,
     ?_, Activation.literal_store_step_iff.mpr ⟨rfl, rfl, activeTree, activeTree, rfl, active_write, ?_⟩⟩
   · exact Or.inl ⟨privateStore 23 doneExpr,
       ⟨[], _, _, rfl, rfl, .pure (.letPS (r := .val [.poison]) rfl)⟩, rfl⟩
-  · suffices replaceBlock activated.blocks 1 activeTree = activated.blocks by
+  · suffices replaceBlock sourceActivated.blocks 1 activeTree = sourceActivated.blocks by
       simp [final, this, overwrite]
     funext block
-    by_cases atBlock : block = 1 <;> simp [activated, replaceBlock, atBlock]
+    by_cases atBlock : block = 1 <;> simp [sourceActivated, replaceBlock, atBlock]
 
-private theorem active_owns : ActiveControl activated address 1 (.integer 17) := by
-  refine ⟨rfl, activeTree, writer', rfl, rfl, rfl, ?_⟩
+theorem target_activates :
+    Activation.Step program incoming (privateStore 17 doneExpr)
+      (.inl (seq (.val [.poison]) doneExpr)) activated :=
+  Activation.literal_store_step_iff.mpr ⟨rfl, rfl, tree, activeTree, rfl, initial_write, rfl⟩
+
+private theorem reserved_owns : ReservedControl incoming address 1 (.integer 11) := by
+  refine ⟨rfl, tree, writer, rfl, rfl, rfl, ?_⟩
   intro item mem
-  change _ ∈ ([root', writer', firstAlias', secondAlias'] : Sparse.Tree).map _ at mem
-  simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, _root_.or_false] at mem
-  rcases mem with rfl | rfl | rfl | rfl <;> first | rfl | exact True.intro
+  simp only [tree, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, _root_.or_false] at mem
+  rcases mem with rfl | rfl | rfl | rfl
+  · rfl
+  · rfl
+  all_goals exact Or.inr (fun h => Permission.noConfusion h)
 
 private theorem public_owns {tag : Sparse.NumericTag} (aliasTag : tag = 2 ∨ tag = 3) :
-    PublicControl activated address tag (.integer 11) := by
-  intro t atTree item mem tagAt live
-  have atBlock : activated.blocks address.1 = some activeTree := rfl
+    PublicControl incoming address tag (.integer 11) := by
+  intro t atTree item mem tagAt _
+  have atBlock : incoming.blocks address.1 = some tree := rfl
   rw [atBlock] at atTree
   cases atTree
-  change _ ∈ ([root', writer', firstAlias', secondAlias'] : Sparse.Tree) at mem
-  simp only [List.mem_cons, List.not_mem_nil, _root_.or_false] at mem
+  simp only [tree, List.mem_cons, List.not_mem_nil, _root_.or_false] at mem
   rcases mem with rfl | rfl | rfl | rfl
   · change 0 = tag at tagAt
     rcases aliasTag with rfl | rfl <;> cases tagAt
   · change 1 = tag at tagAt
     rcases aliasTag with rfl | rfl <;> cases tagAt
-  all_goals exact (live rfl rfl).elim
+  all_goals
+    refine ⟨⟨rfl, ?_⟩, rfl⟩
+    intro other otherMem
+    simp only [tree, List.mem_cons, List.not_mem_nil, _root_.or_false] at otherMem
+    rcases otherMem with rfl | rfl | rfl | rfl <;>
+      first
+      | exact True.intro
+      | exact (show Permission.active ≠ .disabled from fun h => Permission.noConfusion h)
+      | exact (show Permission.reserved false ≠ .active from fun h => Permission.noConfusion h)
+      | exact (show Permission.frozen ≠ .active from fun h => Permission.noConfusion h)
 
-abbrev firstTag : Table := Iris.Std.insert ∅ 1 .active
+abbrev firstTag : Table := Iris.Std.insert ∅ 1 .reserved
 abbrev secondTag : Table := Iris.Std.insert firstTag 2 .publicTag
-abbrev tags : Table := Iris.Std.insert secondTag 3 .publicTag
+abbrev initialTags : Table := Iris.Std.insert secondTag 3 .publicTag
+abbrev tags : Table := activateKind initialTags 1
 
 abbrev selected : HeapView.Contents := byteAt 0 (.integer 17)
 abbrev aliases : HeapView.Contents := byteAt 0 (.integer 11)
 
-abbrev firstView : HeapView.Map := Iris.Std.insert ∅ (1, 1) selected
+abbrev firstView : HeapView.Map := Iris.Std.insert ∅ (1, 1) aliases
 abbrev secondView : HeapView.Map := Iris.Std.insert firstView (2, 1) aliases
-abbrev views : HeapView.Map := Iris.Std.insert secondView (3, 1) aliases
+abbrev initialViews : HeapView.Map := Iris.Std.insert secondView (3, 1) aliases
+abbrev views : HeapView.Map := writeByte initialViews 1 address (.integer 17)
+abbrev sourceViews : HeapView.Map := writeByte initialViews 1 address (.integer 19)
 
 private theorem key_data {tag : Sparse.NumericTag} {block : Block} {bytes : HeapView.Contents}
-    (atKey : get? views (tag, block) = some bytes) :
-    block = 1 ∧ ((tag = 1 ∧ bytes = selected) ∨ ((tag = 2 ∨ tag = 3) ∧ bytes = aliases)) := by
-  simp [views, secondView, firstView, LawfulPartialMap.get?_insert_some_iff, get?_empty] at atKey
+    (atKey : get? initialViews (tag, block) = some bytes) :
+    block = 1 ∧ (tag = 1 ∨ tag = 2 ∨ tag = 3) ∧ bytes = aliases := by
+  simp [initialViews, secondView, firstView, LawfulPartialMap.get?_insert_some_iff, get?_empty] at atKey
   rcases atKey with ⟨⟨t, b⟩, h⟩ | ⟨_, ⟨⟨t, b⟩, h⟩ | ⟨_, ⟨t, b⟩, h⟩⟩
-  · exact ⟨b.symm, .inr ⟨.inr t.symm, h.symm⟩⟩
-  · exact ⟨b.symm, .inr ⟨.inl t.symm, h.symm⟩⟩
-  · exact ⟨b.symm, .inl ⟨t.symm, h.symm⟩⟩
+  · exact ⟨b.symm, .inr (.inr t.symm), h.symm⟩
+  · exact ⟨b.symm, .inr (.inl t.symm), h.symm⟩
+  · exact ⟨b.symm, .inl t.symm, h.symm⟩
 
-private theorem byte_data {off : Int} {value byte : Sparse.Scalar}
-    (seen : get? (byteAt 0 byte) off = some value) : off = 0 ∧ value = byte := by
+private theorem byte_data {off : Int} {value : Sparse.Scalar}
+    (seen : get? aliases off = some value) : off = 0 ∧ value = .integer 11 := by
   by_cases same : off = 0
   · subst off
     exact ⟨rfl, (Option.some.inj ((get?_insert_eq rfl).symm.trans seen)).symm⟩
-  · rw [byteAt, get?_insert_ne (Ne.symm same), get?_empty] at seen
-    contradiction
+  · simp [aliases, byteAt, get?_insert_ne (Ne.symm same), get?_empty] at seen
 
-private theorem projected : Projects tags views activated := by
+private theorem projected : Projects initialTags initialViews incoming := by
   constructor
   · intro tag block bytes seen
-    obtain ⟨_, ⟨rfl, _⟩ | ⟨rfl | rfl, _⟩⟩ := key_data seen
-    · exact ⟨.active, rfl, by simp⟩
+    obtain ⟨_, rfl | rfl | rfl, _⟩ := key_data seen
+    · exact ⟨.reserved, rfl, by simp⟩
     · exact ⟨.publicTag, rfl, by simp⟩
     · exact ⟨.publicTag, rfl, by simp⟩
   · intro _ _ _ _ _ one two
     exact (key_data one).1.trans (key_data two).1.symm
   · intro tag loc value kind atKind seen
     rcases loc with ⟨b, off⟩
-    cases atKey : get? views (tag, b) with
+    cases atKey : get? initialViews (tag, b) with
     | none => simp [viewByte, atKey] at seen
     | some bytes =>
       have entry : get? bytes off = some value := by simpa [viewByte, atKey] using seen
-      obtain ⟨rfl, ⟨rfl, rfl⟩ | ⟨aliasTag, rfl⟩⟩ := key_data atKey
-      · obtain ⟨rfl, rfl⟩ := byte_data entry
-        cases Option.some.inj (atKind.symm.trans (show get? tags 1 = some .active from rfl))
-        exact active_owns
-      · obtain ⟨rfl, rfl⟩ := byte_data entry
-        have pub : get? tags tag = some .publicTag := by rcases aliasTag with rfl | rfl <;> rfl
+      obtain ⟨rfl, distinct, rfl⟩ := key_data atKey
+      obtain ⟨rfl, rfl⟩ := byte_data entry
+      rcases distinct with rfl | aliases
+      · cases Option.some.inj (atKind.symm.trans (show get? initialTags 1 = some .reserved from rfl))
+        exact reserved_owns
+      · have pub : get? initialTags tag = some .publicTag := by rcases aliases with rfl | rfl <;> rfl
         cases Option.some.inj (atKind.symm.trans pub)
-        exact public_owns aliasTag
+        exact public_owns aliases
 
-private theorem interpreted : Interpretation tags views views activated activated := by
+private theorem interpreted : Interpretation initialTags initialViews initialViews incoming incoming := by
   refine ⟨?_, projected, projected, fun _ _ => rfl⟩
   intro tag kind found
-  have bound : tag < activated.nextTag := by
-    simp [tags, secondTag, firstTag, LawfulPartialMap.get?_insert_some_iff, get?_empty] at found
+  have bound : tag < incoming.nextTag := by
+    simp [initialTags, secondTag, firstTag, LawfulPartialMap.get?_insert_some_iff, get?_empty] at found
     rcases found with ⟨rfl, _⟩ | ⟨_, ⟨rfl, _⟩ | ⟨_, rfl, _⟩⟩ <;> decide
   exact ⟨bound, bound⟩
 
-private theorem separated : PrivateSeparated tags views 1 address.1 := by
+private theorem separated : PrivateSeparated initialTags initialViews 1 address.1 := by
   intro tag bytes different found
-  obtain ⟨_, ⟨same, _⟩ | ⟨aliasTag, _⟩⟩ := key_data found
+  obtain ⟨_, same | aliasTag, _⟩ := key_data found
   · exact (different same).elim
   · rcases aliasTag with rfl | rfl <;> rfl
 
@@ -220,72 +240,78 @@ local bi (IProp GF)
 
 omit [HeapView.Resource GF] in
 private theorem allocate_tags :
-    ⊢ |==> ∃ name, Authority (GF := GF) name tags ∗ Fragment name 1 .active ∗
+    ⊢ |==> ∃ name, Authority (GF := GF) name initialTags ∗ Fragment name 1 .reserved ∗
       Fragment name 2 .publicTag ∗ Fragment name 3 .publicTag := by
   have empty : ⊢ |==> ∃ name, Authority (GF := GF) name (∅ : Table) := ghost_map_alloc_empty
   imod empty with ⟨%name, auth⟩
-  imod TagView.insert (tag := 1) (next := .active) (kinds := ∅) rfl iprop(emp)
-    $$ [$auth] with ⟨auth, active, _⟩
+  imod TagView.insert (tag := 1) (next := .reserved) (kinds := ∅) rfl iprop(emp)
+    $$ [$auth] with ⟨auth, reserved, _⟩
   imod TagView.insert (tag := 2) (next := .publicTag) (kinds := firstTag) rfl iprop(emp)
     $$ [$auth] with ⟨auth, first, _⟩
   imod TagView.insert (tag := 3) (next := .publicTag) (kinds := secondTag) rfl iprop(emp)
     $$ [$auth] with ⟨auth, second, _⟩
   imodintro
   iexists name
-  iframe auth active first second
+  iframe auth reserved first second
 
 omit [TagView.Resource GF] in
 private theorem allocate_views :
-    ⊢ |==> ∃ name, ghost_map_auth (GF := GF) name (.own 1) views ∗
-      ghost_map_elem name (.own 1) (1, 1) selected ∗ ghost_map_elem name .discard (2, 1) aliases ∗
+    ⊢ |==> ∃ name, ghost_map_auth (GF := GF) name (.own 1) initialViews ∗
+      ghost_map_elem name (.own 1) (1, 1) aliases ∗ ghost_map_elem name .discard (2, 1) aliases ∗
       ghost_map_elem name .discard (3, 1) aliases := by
   imod (ghost_map_alloc_empty (H := HeapView.ViewMap) (V := HeapView.Contents)) with ⟨%name, auth⟩
-  imod ghost_map_insert (m := (∅ : HeapView.Map)) (1, 1) selected rfl $$ auth with ⟨auth, full⟩
+  imod ghost_map_insert (m := (∅ : HeapView.Map)) (1, 1) aliases rfl $$ auth with ⟨auth, full⟩
   imod ghost_map_insert_persist (m := firstView) (2, 1) aliases rfl $$ auth with ⟨auth, first⟩
   imod ghost_map_insert_persist (m := secondView) (3, 1) aliases rfl $$ auth with ⟨auth, second⟩
   imodintro
   iexists name
   iframe auth full first second
 
-/-- Allocate the mixed authorities and fragments at the physically Active
-state. The source-only store changes the full fragment at the single selected
-key and retains both stale public fragments on that same address. -/
+/-- Allocate the mixed authorities before the paired activation. The upgraded
+source fragment goes directly into the later source-only store. -/
 theorem allocated_run :
     ⊢ |==> ∃ tn gt gs,
-      ⌜activated.heap address = some (.integer 17) ∧ final.heap address = some (.integer 23) ∧
+      ⌜PublicAliasesDisabled initialTags initialViews address activated ∧
+        PublicAliasesDisabled initialTags initialViews address sourceActivated ∧
+        activated.heap address = some (.integer 17) ∧ sourceActivated.heap address = some (.integer 19) ∧
+        final.heap address = some (.integer 23) ∧
         (final.blocks 1).map (fun items => items.map (·.effective 0)) =
           some [⟨.initialized, .active⟩, ⟨.initialized, .active⟩,
             ⟨.initialized, .disabled⟩, ⟨.initialized, .disabled⟩]⌝ ∗
-      Views (GF := GF) tn gt gs tags views (writeByte views 1 address (.integer 23)) activated final ∗
+      Views (GF := GF) tn gt gs tags views (writeByte sourceViews 1 address (.integer 23)) activated final ∗
       Fragment tn 1 .active ∗ Fragment tn 2 .publicTag ∗ Fragment tn 3 .publicTag ∗
       ghost_map_elem gt (.own 1) (1, 1) selected ∗
       ghost_map_elem gs (.own 1) (1, 1) (byteAt 0 (.integer 23)) ∗
+      ghost_map_elem gt .discard (2, 1) aliases ∗ ghost_map_elem gt .discard (3, 1) aliases ∗
       ghost_map_elem gs .discard (2, 1) aliases ∗ ghost_map_elem gs .discard (3, 1) aliases := by
   imod allocate_tags with ⟨%tn, tags, writer, tagTwo, tagThree⟩
-  imod allocate_views with ⟨%gt, target, targetFull, _, _⟩
+  imod allocate_views with ⟨%gt, target, targetFull, targetTwo, targetThree⟩
   imod allocate_views with ⟨%gs, source, sourceFull, aliasTwo, aliasThree⟩
   have valid := interpreted
-  ihave world : Views tn gt gs tags views views activated activated $$ [tags target source]
+  ihave world : Views tn gt gs initialTags initialViews initialViews incoming incoming $$ [tags target source]
   · iunfold Views
     iframe tags target source %valid
-  imod store (loc := address) separated (Or.inr rfl) physical_run.2.2
+  imod activate (loc := address) separated separated target_activates physical_run.1
     iprop(Fragment tn 2 .publicTag ∗ Fragment tn 3 .publicTag ∗
-      ghost_map_elem gt (.own 1) (1, 1) selected ∗ ghost_map_elem gs .discard (2, 1) aliases ∗
+      ghost_map_elem gt .discard (2, 1) aliases ∗ ghost_map_elem gt .discard (3, 1) aliases ∗
+      ghost_map_elem gs .discard (2, 1) aliases ∗ ghost_map_elem gs .discard (3, 1) aliases)
+    $$ [$world $writer $targetFull $sourceFull $tagTwo $tagThree $targetTwo $targetThree $aliasTwo $aliasThree]
+    with ⟨%disabled, world, writer, targetFull, sourceFull, tagTwo, tagThree,
+      targetTwo, targetThree, aliasTwo, aliasThree⟩
+  have apart : PrivateSeparated tags sourceViews 1 address.1 :=
+    activation_separated (loc := address) (sourceValue := 19) separated
+  imod store (loc := address) apart (Or.inr rfl) physical_run.2.2
+    iprop(Fragment tn 2 .publicTag ∗ Fragment tn 3 .publicTag ∗
+      ghost_map_elem gt (.own 1) (1, 1) selected ∗
+      ghost_map_elem gt .discard (2, 1) aliases ∗ ghost_map_elem gt .discard (3, 1) aliases ∗
+      ghost_map_elem gs .discard (2, 1) aliases ∗
       ghost_map_elem gs .discard (3, 1) aliases)
-    $$ [$world $writer $sourceFull $tagTwo $tagThree $targetFull $aliasTwo $aliasThree]
-    with ⟨world, writer, sourceFull, tagTwo, tagThree, targetFull, aliasTwo, aliasThree⟩
+    $$ [$world $writer $sourceFull $tagTwo $tagThree $targetFull $targetTwo $targetThree $aliasTwo $aliasThree]
+    with ⟨world, writer, sourceFull, tagTwo, tagThree, targetFull, targetTwo, targetThree, aliasTwo, aliasThree⟩
   imodintro
   iexists tn, gt, gs
-  iframe world writer sourceFull tagTwo tagThree targetFull aliasTwo aliasThree
+  iframe world writer sourceFull tagTwo tagThree targetFull targetTwo targetThree aliasTwo aliasThree
   ipureintro
-  refine ⟨rfl, rfl, ?_⟩
-  have two : firstAlias'.effective 0 = ⟨.initialized, .disabled⟩ :=
-    alias_disabled interpreted (other := 2) rfl rfl physical_run.2.2 rfl (by simp [activeTree]) rfl
-  have three : secondAlias'.effective 0 = ⟨.initialized, .disabled⟩ :=
-    alias_disabled interpreted (other := 3) rfl rfl physical_run.2.2 rfl (by simp [activeTree]) rfl
-  change some [root'.effective 0, writer'.effective 0, firstAlias'.effective 0,
-    secondAlias'.effective 0] = _
-  rw [two, three]
-  rfl
+  exact ⟨disabled.1, disabled.2, rfl, rfl, rfl, rfl⟩
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView.Mixed.Client

@@ -40,7 +40,7 @@ private theorem old_view {key : HeapView.Key} {bytes : HeapView.Contents}
     exact ⟨_, selected⟩
   · exact ⟨_, (untouched same).symm.trans found⟩
 
-private theorem same_domain
+theorem same_domain
     (selected : get? ms (tag, loc.1) = some (byteAt loc.2 old))
     (other : Sparse.NumericTag) (observed : Location) :
     (viewByte (writeByte ms tag loc (.integer stored)) other observed).isSome =
@@ -52,25 +52,43 @@ private theorem same_domain
       simp [byteAt, LawfulPartialMap.get?_insert, get?_empty, sameOffset]
   · rw [viewByte, viewByte, untouched same]
 
-private theorem restore_source (held : Projects tags ms s)
-    (separated : PrivateSeparated tags ms tag loc.1)
-    (writer : get? tags tag = some kind)
+theorem selected_byte (selected : get? ms (tag, loc.1) = some (byteAt loc.2 old)) :
+    viewByte ms tag loc = some old := by
+  rw [viewByte, selected]
+  exact get?_insert_eq rfl
+
+private theorem other_of_key {other : Sparse.NumericTag} {block : Block} {bytes : HeapView.Contents}
+    (held : Projects tags ms s)
     (selected : get? ms (tag, loc.1) = some (byteAt loc.2 old))
-    (writable : kind = .localTag ∨ kind = .active)
-    (actual : Activation.Step program s (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer stored])) tail) out s') :
-    Projects tags (writeByte ms tag loc (.integer stored)) s' := by
+    (found : get? ms (other, block) = some bytes) (apart : (tag, loc.1) ≠ (other, block)) :
+    other ≠ tag := by
+  intro same
+  subst other
+  exact apart (Prod.ext rfl (held.oneBlock selected found))
+
+/-- Restore one side once the physical control of the selected byte has been
+derived. The other keys use the actual store's public or disjoint frame. -/
+theorem restore_side {nextTags : Table} (held : Projects tags ms s)
+    (separated : PrivateSeparated tags ms tag loc.1)
+    (writer : get? nextTags tag = some kind)
+    (siblings : ∀ {other : Sparse.NumericTag}, other ≠ tag → get? nextTags other = get? tags other)
+    (selected : get? ms (tag, loc.1) = some (byteAt loc.2 old))
+    (actual : Activation.Step program s (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer stored])) tail) out s')
+    (control : Control kind s' loc tag (.integer stored)) :
+    Projects nextTags (writeByte ms tag loc (.integer stored)) s' := by
   constructor
   · intro observed block bytes found
     by_cases same : (tag, loc.1) = (observed, block)
     · cases same
-      obtain ⟨kind, exactKind, supported, _⟩ := held.kind selected
-      refine ⟨kind, exactKind, supported, fun _ empty => ?_⟩
+      refine ⟨kind, writer, fun _ empty => ?_⟩
       have eq := Option.some.inj ((written_view rfl).symm.trans found)
       have entry : get? (byteAt loc.2 (.integer stored)) loc.2 = some (.integer stored) :=
         get?_insert_eq rfl
       rw [eq.trans empty, get?_empty] at entry
       contradiction
-    · exact held.kind ((untouched same).symm.trans found)
+    · have before := (untouched same).symm.trans found
+      obtain ⟨priorKind, atKind, nonempty⟩ := held.kind before
+      exact ⟨priorKind, (siblings (other_of_key held selected before same)).trans atKind, nonempty⟩
   · intro tag first second xs ys x y
     obtain ⟨_, xOld⟩ := old_view selected x
     obtain ⟨_, yOld⟩ := old_view selected y
@@ -95,24 +113,27 @@ private theorem restore_source (held : Projects tags ms s)
         (Option.some.inj ((get?_insert_eq rfl).symm.trans seen)).symm
       subst value
       cases Option.some.inj (writer.symm.trans exactKind)
-      have previous : viewByte ms tag loc = some old := by
-        rw [viewByte, selected]
-        exact get?_insert_eq rfl
-      have control := held.control writer previous
-      rcases writable with rfl | rfl
-      · exact local_after_store actual control
-      · exact active_after_store actual control
+      exact control
     · rw [viewByte, untouched same] at seen
-      have previous : Control tk s watched other value := held.control exactKind seen
+      have oldKey : ∃ bytes, get? ms (other, watched.1) = some bytes := by
+        cases h : get? ms (other, watched.1) with
+        | none => simp [h] at seen
+        | some bytes => exact ⟨bytes, rfl⟩
+      obtain ⟨_, before⟩ := oldKey
+      have otherTag := other_of_key held selected before same
+      have exactBefore := (siblings otherTag).symm.trans exactKind
+      have previous : Control tk s watched other value := held.control exactBefore seen
       by_cases block : watched.1 = loc.1
-      · have otherTag : other ≠ tag := fun eq => same (Prod.ext eq.symm block.symm)
-        have isPublic : get? tags other = some .publicTag := by
-          cases lookup : get? ms (other, watched.1) with
-          | none => simp [lookup] at seen
-          | some bytes => exact separated otherTag (block ▸ lookup)
-        cases Option.some.inj (isPublic.symm.trans exactKind)
+      · have isPublic := separated otherTag (block ▸ before)
+        cases Option.some.inj (isPublic.symm.trans exactBefore)
         exact TagView.public_after_store actual previous
       · exact other_control actual block previous
+
+theorem store_counter
+    (actual : Activation.Step program s (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer stored])) tail) out s') :
+    s'.nextTag = s.nextTag := by
+  obtain ⟨_, _, _, _, _, _, rfl⟩ := Activation.literal_store_step_iff.mp actual
+  rfl
 
 theorem restore (held : Interpretation tags mt ms t s)
     (separated : PrivateSeparated tags ms tag loc.1)
@@ -120,23 +141,26 @@ theorem restore (held : Interpretation tags mt ms t s)
     (selected : get? ms (tag, loc.1) = some (byteAt loc.2 old))
     (actual : Activation.Step program s (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer stored])) tail) out s') :
     Interpretation tags mt (writeByte ms tag loc (.integer stored)) t s' := by
-  have counter : s'.nextTag = s.nextTag := by
-    obtain ⟨_, _, _, _, _, _, rfl⟩ := Activation.literal_store_step_iff.mp actual
-    rfl
-  refine ⟨?_, held.target, restore_source held.source separated writer selected writable actual, ?_⟩
+  have control : Control kind s' loc tag (.integer stored) := by
+    have before := held.source.control writer (selected_byte selected)
+    rcases writable with rfl | rfl
+    · exact local_after_store actual before
+    · exact active_after_store actual before
+  refine ⟨?_, held.target, restore_side held.source separated writer (fun _ => rfl)
+    selected actual control, ?_⟩
   · intro tg tk found
-    rw [counter]
+    rw [store_counter actual]
     exact held.fresh found
   · intro tg watched
     exact (held.domains tg watched).trans (same_domain selected tg watched).symm
 
-theorem alias_disabled {other : Sparse.NumericTag} {value : Sparse.Scalar} {tree : Sparse.Tree}
-    {item : Sparse.Item} (held : Interpretation tags mt ms t s)
+theorem projected_alias_disabled {other : Sparse.NumericTag} {value : Sparse.Scalar} {tree : Sparse.Tree}
+    {item : Sparse.Item} (held : Projects tags ms s)
     (publicKind : get? tags other = some .publicTag) (byte : viewByte ms other loc = some value)
     (actual : Activation.Step program s (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer stored])) tail) out s')
     (atBlock : s'.blocks loc.1 = some tree) (member : item ∈ tree) (tagAt : item.info.tag = other) :
     item.effective loc.2 = ⟨.initialized, .disabled⟩ := by
-  have control : PublicControl s loc other value := held.source.control publicKind byte
+  have control : PublicControl s loc other value := held.control publicKind byte
   obtain ⟨_, _, before, next, beforeAt, writing, rfl⟩ := Activation.literal_store_step_iff.mp actual
   have same : next = tree := Option.some.inj (by simpa [replaceBlock] using atBlock)
   subst tree
@@ -150,6 +174,14 @@ theorem alias_disabled {other : Sparse.NumericTag} {value : Sparse.Scalar} {tree
       | initialized => rfl
       | lazy => exact (notLive (by simp [Live, h])).elim
     · exact (notLive (fun _ => by simpa [h] using isDisabled)).elim
+
+theorem alias_disabled {other : Sparse.NumericTag} {value : Sparse.Scalar} {tree : Sparse.Tree}
+    {item : Sparse.Item} (held : Interpretation tags mt ms t s)
+    (publicKind : get? tags other = some .publicTag) (byte : viewByte ms other loc = some value)
+    (actual : Activation.Step program s (seq (.write (.place ⟨loc, tag, 1⟩) (.val [.integer stored])) tail) out s')
+    (atBlock : s'.blocks loc.1 = some tree) (member : item ∈ tree) (tagAt : item.info.tag = other) :
+    item.effective loc.2 = ⟨.initialized, .disabled⟩ :=
+  projected_alias_disabled held.source publicKind byte actual atBlock member tagAt
 
 section Iris
 
