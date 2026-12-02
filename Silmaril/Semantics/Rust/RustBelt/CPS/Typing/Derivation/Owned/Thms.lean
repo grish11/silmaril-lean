@@ -91,6 +91,12 @@ theorem extract_hasty {p : Expr} {slot : Slot} {T rest : Context}
     (take : Extract p slot T rest) : slot.isHasty :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.extract_hasty take
 
+omit GF in
+/-- A blocked unique loan cannot be selected by any hasty extraction. -/
+theorem blocked_unique_not_extractable {p : Expr} {short long : Lft} {ty : Layout}
+    {T rest : Context} : ¬ Extract p (.blockedUnique short long ty) T rest :=
+  fun take => Bool.noConfusion (extract_hasty take)
+
 /-- Lower initialized-box borrowing to frozen `tctx_borrow` with its frame. -/
 theorem borrow_box_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
     {p : Expr} {ty : Layout} {T rest : Context} (κ : Lft)
@@ -134,6 +140,23 @@ theorem typed_body_lifetime_incl (E : ExternalCtx) {L U : LocalCtx} (incl : Loca
     (C : ContCtx GF) (T : TypeCtx GF) (e : Expr) :
     typedBody E U C T e ⊢ typedBody E L C T e :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.typed_body_lifetime_incl E incl C T e
+
+/-- Interpret a syntactic path through the local parent and external
+inclusion edges as frozen `lctx_lft_incl`. -/
+theorem lifetime_inclusion_interp (E : ExternalCtx) {required : ExternalCtx} {L : LocalCtx}
+    {short long : Lft} (available : required ⊆ E) (incl : LifetimeInclusion L required short long) :
+    Borrow.LocalLifetimeIncl (GF := GF) E L short long :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.lifetime_inclusion_interp E available incl
+
+/-- Reborrow at the selected path and keep the exact original borrow in a
+blocked entry. The remaining context passes through the inclusion. -/
+theorem reborrow_unique_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
+    {p : Expr} {ty : Layout} {T rest : Context} {short long : Lft} {required : ExternalCtx}
+    (available : required ⊆ E) (incl : LifetimeInclusion L required short long)
+    (take : Extract p (.unique long ty) T rest) :
+    TypeCtxIncl E L (Context.interp (GF := GF) env T)
+      (Context.interp env ((p, .unique short ty) :: (p, .blockedUnique short long ty) :: rest)) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.reborrow_unique_interp E L env available incl take
 
 /-- A finite lifetime witness lends a semantic token and returns the local fraction. -/
 theorem call_lifetime_interp (E : ExternalCtx) {required : ExternalCtx} {L : LocalCtx} {κ : Lft}

@@ -21,4 +21,15 @@ theorem projected_call_adequate :
     adequate .NotStuck (entry (mainValue projected_call_derived)) Heap.empty (fun _ _ => True) :=
   main_adequate projected_call_derived
 
+/-- Reborrow the field at offset one for a strict child lifetime and
+pass the short view through an indexed ordinary call. The first lifetime
+end restores the long field loan alongside its siblings. The second
+restores the owning product so the caller can free it and its frame. -/
+theorem reborrow_call_derived : MainDerivation "return" reborrowCallBody :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.ProjectionClient.reborrow_call_derived
+
+theorem reborrow_call_adequate :
+    adequate .NotStuck (entry (mainValue reborrow_call_derived)) Heap.empty (fun _ _ => True) :=
+  main_adequate reborrow_call_derived
+
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.ProjectionClient

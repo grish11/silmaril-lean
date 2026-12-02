@@ -113,6 +113,7 @@ theorem body_closed {ret returnL scope T e localCont L returnTy required} (deriv
     exact ih i payload branch mode lookup arm
   | borrowBox _ _ _ ih => exact ih
   | releaseUnique _ _ ih => exact ih
+  | reborrowUnique _ _ _ _ ih => exact ih
   | @caseUnique ret returnL returnTy required L localCont scope T rest p κ variants arms bound _ _ length _ ih =>
     simp only [Expr.Closed, Expr.isClosed, path_closed bound, Bool.true_and]
     apply are_closed_of_members
@@ -684,7 +685,7 @@ private theorem slot_own_ptr (slot : Slot) (owning : slot.isOwner) :
   cases slot with
   | whole ty => exact (Borrow.own_ptr_box ty.width ty.own).symm
   | slice n ty => rfl
-  | unique | blockedBox | function => contradiction
+  | unique | blockedBox | blockedUnique | function => contradiction
 
 private theorem product_unique_parts_bound {scope : List String} {p : Expr} {κ : Lft}
     (fields : List Layout) (off : Nat) (bound : PathBound scope p) :
@@ -1121,6 +1122,10 @@ theorem unblock_context_interp (κ : Lft) (env : Environment) (T : OwnedDerivati
       by_cases h : intersectionKey κ' = intersectionKey κ <;>
         simp [unblockContext, Slot.unblock, Context.interp, Slot.entry, Slot.own, Contents.width,
           Contents.own, unblockEntries, h] at ih ⊢ <;> rw [ih]
+    | blockedUnique blocker parent ty =>
+      by_cases h : intersectionKey blocker = intersectionKey κ <;>
+        simp [unblockContext, Slot.unblock, Context.interp, Slot.entry, Slot.own,
+          unblockEntries, h] at ih ⊢ <;> rw [ih]
     | whole | slice | unique | function =>
       exact congrArg (_ :: ·) ih
 
@@ -1209,6 +1214,41 @@ private theorem external_subset {E required : ExternalCtx} (available : required
         external_member E short long (available List.mem_cons_self)
       iapply own $$ HE
     · iapply ih (fun edge mem => available (List.mem_cons_of_mem _ mem)) $$ HE
+
+theorem lifetime_inclusion_interp (E : ExternalCtx) {required : ExternalCtx} {L : LocalCtx}
+    {short long : Lft} (available : required ⊆ E) (incl : LifetimeInclusion L required short long) :
+    Borrow.LocalLifetimeIncl (GF := GF) E L short long := by
+  induction incl with
+  | refl κ =>
+    intro q
+    iintro _ !> _
+    iapply lft_incl_refl (TypeG.atomicName GF) κ
+  | localParent entry member =>
+    exact lctx_lft_incl_local E L _ _ _ entry member
+  | @externalEdge short long edge =>
+    intro q
+    iintro _ !> HE
+    iapply external_member E short long (available edge) $$ HE
+  | @trans short middle long _ _ first second =>
+    intro q
+    iintro HL
+    ihave #Hfirst := first q $$ HL
+    ihave #Hsecond := second q $$ HL
+    iintro !> #HE
+    iapply lft_incl_trans (TypeG.atomicName GF) short middle long
+    · iapply Hfirst $$ HE
+    · iapply Hsecond $$ HE
+
+theorem reborrow_unique_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
+    {p : Expr} {ty : Layout} {T rest : OwnedDerivation.Context} {short long : Lft} {required : ExternalCtx}
+    (available : required ⊆ E) (incl : LifetimeInclusion L required short long)
+    (take : Extract p (.unique long ty) T rest) :
+    TypeCtxIncl E L (Context.interp (GF := GF) env T)
+      (Context.interp env ((p, .unique short ty) :: (p, .blockedUnique short long ty) :: rest)) :=
+  tctx_incl_trans E L (extract_interp E L env take)
+    (tctx_incl_frame_r E L (Context.interp env rest)
+      (Borrow.tctx_reborrow_uniq E L (env.close p) ty.interp.own long short
+        (lifetime_inclusion_interp E available incl)))
 
 theorem call_lifetime_interp (E : ExternalCtx) {required : ExternalCtx} {L : LocalCtx} {κ : Lft}
     (available : required ⊆ E) (proof : CallLifetime L κ required) :
@@ -1505,6 +1545,11 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     exact type_case_own E L C _ rest' (env.close p) owner.allocation types _ extract checked
   | @borrowBox ret returnL returnTy required L localCont scope T rest p ty κ e bound take _ ih =>
     iapply typed_body_tctx_incl E L C (borrow_box_interp E L env κ take)
+    exact ih E available C env names matching (scoped_with_head bound
+      (scoped_with_head bound (extract_rest_bound take pathsBound)))
+  | @reborrowUnique ret returnL returnTy required L localCont scope T rest p ty short long e
+      bound incl take _ ih =>
+    iapply typed_body_tctx_incl E L C (reborrow_unique_interp E L env available incl take)
     exact ih E available C env names matching (scoped_with_head bound
       (scoped_with_head bound (extract_rest_bound take pathsBound)))
   | @releaseUnique ret returnL returnTy required L localCont scope T rest p κ ty e take _ ih =>
