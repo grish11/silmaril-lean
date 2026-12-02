@@ -70,24 +70,23 @@ theorem kbytesPageOfList_toList (n : Nat) (bs : List UInt8) (hn : bs.length = n)
 theorem kbytesPageOfList_get (n : Nat) (bs : List UInt8) (hn : bs.length = n)
     (k : Fin n) :
     PageLike.get (kbytesPageOfList n bs) k = bs[k.val]'(hn ▸ k.isLt) := by
-  -- Avoid dependent `rw [← getElem_toList]` (motive `fun _a => _a[k] = bs[k]` is ill-typed).
-  -- Instead route through KBytes.get? (Option form, no dependent bound).
-  have hk_n : k.val < n := k.isLt
-  have hk_bs : k.val < bs.length := hn ▸ hk_n
-  -- (1) KBytes.get? definition: leaf.get? k = some (get p k)
-  have h_get? : (KBytes.leaf n (KBytes.leVal bs)).get? k.val =
+  have hk_bs : k.val < bs.length := hn ▸ k.isLt
+  have hlen : k.val < (PageLike.toList (kbytesPageOfList n bs)).length := by
+    rw [PageLike.length_toList]; exact k.isLt
+  -- Chain via List.getElem? (Option form, no dependent bounds):
+  --   hA : (PageLike.toList p)[k]? = some (get p k)
+  --        via getElem?_eq_getElem (motive `fun _x => _x = some (...)`) and
+  --           getElem_toList (motive `fun _x => some _x = some (...)`) — both fine.
+  --   hB : (PageLike.toList p)[k]? = bs[k]?
+  --        via kbytesPageOfList_toList (motive `fun _l => _l[k]? = bs[k]?`,
+  --        uses getElem? Option — no bound dependency).
+  have hA : (PageLike.toList (kbytesPageOfList n bs))[k.val]? =
       some (PageLike.get (kbytesPageOfList n bs) k) := by
-    simp only [KBytes.get?, KBytes.len]
-    split_ifs with h
-    · rfl
-    · exact absurd hk_n h
-  -- (2) KBytes.get?_eq: .get? = .toList[·]? for well-formed trees
-  rw [KBytes.get?_eq _ rfl k.val] at h_get?
-  -- (3) KBytes.toList (leaf n (leVal bs)) = unpack n (leVal bs) = bs
-  have htolist : (KBytes.leaf n (KBytes.leVal bs)).toList = bs := by
-    simp only [KBytes.toList, hn.symm]; exact KBytes.unpack_leVal bs
-  rw [htolist, List.getElem?_eq_getElem hk_bs] at h_get?
-  exact (Option.some.inj h_get?).symm
+    rw [List.getElem?_eq_getElem hlen,
+        PageLike.getElem_toList (kbytesPageOfList n bs) k]
+  have hB : (PageLike.toList (kbytesPageOfList n bs))[k.val]? = bs[k.val]? := by
+    rw [kbytesPageOfList_toList n bs hn]
+  exact Option.some.inj (hA.symm.trans (hB.trans (List.getElem?_eq_getElem hk_bs)))
 
 -- -------------------------------------------------------------------------
 -- Collection size
@@ -159,35 +158,27 @@ theorem Image.toPageColl_get_get (image : Image) (k : Nat) (hk : k < image.pageC
   obtain ⟨b, hb⟩ := View.get?_some_of_lt view i.val hi
   rw [hb, Option.getD_some]
   -- Goal: PageLike.get page i = b
-  -- Avoid `rw [← getElem_toList]`: motive `fun _a => _a[i] = b` is ill-typed.
-  -- Instead route through KBytes.get? (Option, no dependent bound).
+  -- Chain via List.getElem? (Option form, no dependent bounds):
+  --   hA : (PageLike.toList page)[i]? = some (get page i)
+  --   hB : (PageLike.toList page)[i]? = view.materialize.toList[i]?
+  --   hC : view.materialize.toList[i]? = some b
   have hpage : k < image.toPageColl.toList.length := by rw [← KTokens.size_eq]; exact hk'
-  -- hlist_page : PageLike.toList page = view.materialize.toList (proof-irrel of bounds)
   have hlist_page : PageLike.toList (image.toPageColl.toList[k]'hpage) =
       view.materialize.toList := hlist
-  -- (1) KBytes.get? definition: page.bytes.get? i = some (get page i)
-  have h_get? : (image.toPageColl.toList[k]'hpage).bytes.get? i.val =
+  have hlen_i : i.val < (PageLike.toList (image.toPageColl.toList[k]'hpage)).length := by
+    rw [PageLike.length_toList]; exact i.isLt
+  -- hA: motives `fun _x => _x = some (...)` and `fun _x => some _x = some (...)`; fine.
+  have hA : (PageLike.toList (image.toPageColl.toList[k]'hpage))[i.val]? =
       some (PageLike.get (image.toPageColl.toList[k]'hpage) i) := by
-    simp only [KBytes.get?]
-    split_ifs with h
-    · rfl
-    · exact absurd ((image.toPageColl.toList[k]'hpage).index_lt i) h
-  -- (2) KBytes.get?_eq: .get? = .toList[·]?
-  rw [KBytes.get?_eq _ (image.toPageColl.toList[k]'hpage).bytes_wf i.val] at h_get?
-  -- (3) .bytes.toList = PageLike.toList page = view.materialize.toList
-  have h_bytes_tolist : (image.toPageColl.toList[k]'hpage).bytes.toList =
-      view.materialize.toList :=
-    (KBytesPage.toList_eq_bytesToList (image.toPageColl.toList[k]'hpage)).symm.trans
-      hlist_page
-  rw [h_bytes_tolist] at h_get?
-  -- h_get? : view.materialize.toList[i.val]? = some (get page i)
-  have h_mat_len : i.val < view.materialize.toList.length := by
-    rw [Bytes.length_toList, View.materialize_length, hlen]; exact i.isLt
-  have hkey : view.materialize.toList[i.val]? = some b :=
-    (View.materialize_get? view i.val hi).trans hb
-  rw [List.getElem?_eq_getElem h_mat_len] at h_get? hkey
-  rw [hkey] at h_get?
-  exact (Option.some.inj h_get?).symm
+    rw [List.getElem?_eq_getElem hlen_i,
+        PageLike.getElem_toList (image.toPageColl.toList[k]'hpage) i]
+  -- hB: motive `fun _l => _l[i]? = view.materialize.toList[i]?`; uses getElem?, no bound.
+  have hB : (PageLike.toList (image.toPageColl.toList[k]'hpage))[i.val]? =
+      view.materialize.toList[i.val]? := by rw [hlist_page]
+  -- hC: via View.materialize_get? and hb.
+  have hC : view.materialize.toList[i.val]? = some b :=
+    (View.materialize_get? view i.val hi).symm.trans hb
+  exact Option.some.inj (hA.symm.trans (hB.trans hC))
 
 -- -------------------------------------------------------------------------
 -- Consequence: pageKBytesPage? agrees with toPageColl
