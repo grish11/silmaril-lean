@@ -58,4 +58,12 @@ theorem fixpoint_sync (T : PackedType GF → PackedType GF) (guard : TypeContrac
     (step : ∀ ty, Sync ty → Sync (T ty)) : Sync (type_fixpoint T guard) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.Packed.fixpoint_sync T guard step
 
+/-- Joint guarded induction for a Send body that uses self Sync. Sync has
+its own preservation premise. Both traits are closed under OFE limits. -/
+theorem fixpoint_send_sync (T : PackedType GF → PackedType GF) (guard : TypeContractive T)
+    (sendStep : ∀ ty, Send ty → Sync ty → Send (T ty))
+    (syncStep : ∀ ty, Sync ty → Sync (T ty)) :
+    Send (type_fixpoint T guard) ∧ Sync (type_fixpoint T guard) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.Packed.fixpoint_send_sync T guard sendStep syncStep
+
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Packed
