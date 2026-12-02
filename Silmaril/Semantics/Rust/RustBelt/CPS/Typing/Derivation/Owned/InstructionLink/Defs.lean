@@ -29,14 +29,37 @@ structure InstructionDecl where
   inputScoped : ∀ entry ∈ input, PathBound scope entry.1
   outputScoped : ∀ path ∈ output.captures, PathBound scope path
 
+/-- One instruction declaration at each instantiation of a function
+signature and each fresh call lifetime. -/
+structure InstructionFamily where
+  arity : Nat
+  scheme : FunctionScheme arity
+  instantiate : scheme.Parameter → Lft → InstructionDecl
+
+/-- A linking catalog contains fixed declarations and families that can be
+instantiated under function binders. -/
+structure InstructionImports where
+  fixed : List InstructionDecl := []
+  families : List InstructionFamily := []
+
+instance : Coe (List InstructionDecl) InstructionImports where
+  coe decls := ⟨decls, []⟩
+
+/-- An imported leaf selects either a fixed declaration or one instance of
+a listed family. Selection depends only on source signature syntax. -/
+inductive InstructionImports.Contains (imports : InstructionImports) : InstructionDecl → Prop where
+  | fixed {decl : InstructionDecl} (member : decl ∈ imports.fixed) : imports.Contains decl
+  | instantiate (family : InstructionFamily) (member : family ∈ imports.families)
+      (selected : family.scheme.Parameter) (call : Lft) : imports.Contains (family.instantiate selected call)
+
 /-- A client instruction comes from the ordinary source judgment or a
 syntactically scoped declaration at its exact local lifetime context. -/
-inductive ClientInstruction (imports : List InstructionDecl)
+inductive ClientInstruction (imports : InstructionImports)
     (scope : List String) (L : LocalCtx) (E : ExternalCtx) :
     Context → Expr → ContextTemplate 1 → Prop where
   | source {input rhs output} (derivation : Instruction scope L E input rhs output) :
       ClientInstruction imports scope L E input rhs output.toTemplate
-  | imported (decl : InstructionDecl) (member : decl ∈ imports)
+  | imported (decl : InstructionDecl) (member : imports.Contains decl)
       (captures : decl.scope ⊆ scope) (locals : decl.localCtx = L)
       (externalBound : decl.external ⊆ E) :
       ClientInstruction imports scope L E decl.input decl.rhs decl.output
@@ -48,7 +71,7 @@ theorem ClientInstruction.sourceSeq {imports scope L E input rhs output}
 
 /-- Compose declared and ordinary instructions with source control flow.
 Existing source derivations can discharge any subtree via `body`. -/
-inductive InstructionClient (imports : List InstructionDecl) :
+inductive InstructionClient (imports : InstructionImports) :
     (ret : String) → (returnL : LocalCtx) → List String → Context → Expr →
     (localCont : LocalTargets := []) → (current : LocalCtx := returnL) →
     (returnTy : FunctionArgument := .owned .unit) → (external : ExternalCtx := []) → Prop where
@@ -61,6 +84,20 @@ inductive InstructionClient (imports : List InstructionDecl) :
       (tail : InstructionClient imports ret returnL (x :: scope) (output.plug #v[.var x] ++ rest)
         next localCont L returnTy E) :
       InstructionClient imports ret returnL scope T (.letIn (.named x) rhs next) localCont L returnTy E
+  /-- Named S-fn and F-let. The callee is checked afresh at each exact
+  instantiation of its ordered signature, using the same import catalog. -/
+  | letFunctionInstr {ret returnL scope T input rest name next localCont L returnTy E n}
+      (fn : FunctionIntro n) (distinct : fn.params.toList.Nodup)
+      (returnFresh : fn.ret ∉ fn.params.toList) (selfFresh : fn.self ∉ fn.ret :: fn.params.toList)
+      (captures : CaptureContext (visibleScope scope fn.binders) input)
+      (callee : ∀ (selected : fn.scheme.Parameter) (call : Lft),
+        let signature := fn.scheme.instantiate selected
+        InstructionClient imports fn.ret [(call, [])] (fn.bodyScope scope)
+          (fn.bodyContext signature input) fn.body [] [(call, [])] signature.result (signature.external call))
+      (fresh : name ∉ scope) (take : ExtractInputs T input rest)
+      (tail : InstructionClient imports ret returnL (name :: scope) ((.var name, .function fn.scheme) :: rest)
+        next localCont L returnTy E) :
+      InstructionClient imports ret returnL scope T (.letIn (.named name) fn.expr next) localCont L returnTy E
   | seqInstr {ret returnL scope T input rest rhs output next localCont L returnTy E}
       (instr : ClientInstruction imports scope L E input rhs (capturedOutput output))
       (take : ExtractInputs T input rest)
@@ -122,9 +159,17 @@ inductive InstructionClient (imports : List InstructionDecl) :
       InstructionClient imports ret returnL scope T (.letCont (.named label) (params.toList.map Binder.named) cont next)
         localCont L returnTy E
 
+/-- The source body interface of a linked named function instruction. -/
+abbrev LinkedFunctionBody (imports : InstructionImports) {n : Nat} (fn : FunctionIntro n)
+    (scope : List String) (input : Context) : Prop :=
+  ∀ (selected : fn.scheme.Parameter) (call : Lft),
+    let signature := fn.scheme.instantiate selected
+    InstructionClient imports fn.ret [(call, [])] (fn.bodyScope scope) (fn.bodyContext signature input)
+      fn.body [] [(call, [])] signature.result (signature.external call)
+
 /-- A declaration family may refer to the actual entry lifetime in its slots
 and lifetime contexts. The executable expression is uniform in that lifetime. -/
-abbrev InstructionMainDerivation (imports : Lft → List InstructionDecl) (ret : String) (e : Expr) : Prop :=
+abbrev InstructionMainDerivation (imports : Lft → InstructionImports) (ret : String) (e : Expr) : Prop :=
   ∀ κ, InstructionClient (imports κ) ret [(κ, [])] [ret] [] e
 
 /-- The link certificate is the frozen instruction judgment at the exact
@@ -136,7 +181,7 @@ def InstructionCertificate {GF : BundledGFunctors} [TypeG GF] (decl : Instructio
 
 /-- Semantic certificates are supplied at the link, independently of the
 syntax derivation and without a certificate for its tail. -/
-abbrev InstructionCertificates {GF : BundledGFunctors} [TypeG GF] (imports : List InstructionDecl) : Prop :=
-  ∀ decl ∈ imports, InstructionCertificate (GF := GF) decl
+abbrev InstructionCertificates {GF : BundledGFunctors} [TypeG GF] (imports : InstructionImports) : Prop :=
+  ∀ decl, imports.Contains decl → InstructionCertificate (GF := GF) decl
 
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation
