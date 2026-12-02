@@ -3,6 +3,8 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"slices"
 
 	"go.starlark.net/starlark"
 )
@@ -46,4 +48,41 @@ func main() {
 
 		fmt.Printf("%q len=%d index=%v iter=%v\n", input, seq.Len(), indexed, iterated)
 	}
+	if len(os.Args) == 2 {
+		checkSource(thread, os.Args[1])
+	}
+}
+
+func checkSource(thread *starlark.Thread, source string) {
+	globals, err := starlark.ExecFile(thread, source, nil, nil)
+	if err != nil {
+		panic(err)
+	}
+	if globals["ok"] != starlark.True || globals["fields"] == globals["again"] {
+		panic("source observations differ")
+	}
+	for _, check := range []struct {
+		name string
+		want []int
+	}{
+		{"fields", []int{65, 195, 169, 240, 159, 153, 130, 122}},
+		{"empty", nil},
+		{"ascii", []int{65, 90}},
+		{"raw_fields", []int{169}},
+	} {
+		list := globals[check.name].(*starlark.List)
+		bytes := make([]int, list.Len())
+		for i := range bytes {
+			fragment, ok := list.Index(i).(starlark.String)
+			if !ok || len(fragment) != 1 {
+				panic("source result is not a one-byte string")
+			}
+			bytes[i] = int(fragment[0])
+		}
+		if !slices.Equal(bytes, check.want) {
+			panic(fmt.Sprintf("%s: got %v, want %v", check.name, bytes, check.want))
+		}
+		fmt.Printf("%s bytes=%v repr=%s\n", check.name, bytes, list)
+	}
+	fmt.Printf("raw type=%s repr=%s\n", globals["raw"].Type(), globals["raw"])
 }

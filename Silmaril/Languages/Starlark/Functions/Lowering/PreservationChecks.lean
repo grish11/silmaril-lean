@@ -49,7 +49,8 @@ private theorem lenMark_fails {s t : State} {n : Int}
   · exact .cons (.atom (.builtin _) .builtin) (.cons runs .empty)
   · exact .expanded (.success rfl .empty)
       (.builtin rfl (.lenCollection (by intro _ equal; cases equal) (by intro _ equal; cases equal)
-        (.invalid (by intro h; cases h))))
+        (by intro _ equal; cases equal) (by intro _ equal; cases equal)
+        (.invalid (by intro h; cases h) (by intro _ equal; cases equal))))
 
 private theorem nested_fails :
     Evaluates #[] [] input nestedFailure (.error (.builtinType .len (.scalar .none)) afterAppend) :=

@@ -1,12 +1,14 @@
 module
 
-public import Silmaril.Languages.Starlark.Functions.Builtins.StringElems.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringElems.Operational.Defs
+public import Silmaril.Languages.Starlark.Lists.Comparison.Defs
 
 public section
 
 namespace Silmaril.Proofs.Languages.Starlark.Functions.Builtins
 
 open Silmaril.Languages.Starlark.Functions.Builtins
+open Silmaril.Languages.Starlark.Lists
 
 theorem stringBytes_exact (text : String) : stringBytes text = text.toUTF8 := rfl
 
@@ -30,5 +32,96 @@ theorem stringByteElements_flatten (text : String) :
     | nil => simp
     | cons byte bytes ih => simp [ih]
   exact flatten_singletons _
+
+theorem ofStringBytes_observation (bytes : Array UInt8) :
+    (Value.ofStringBytes bytes).stringBytes? = some bytes := by
+  unfold Value.ofStringBytes
+  split <;> rfl
+
+private theorem element_iff (byte : UInt8) (value : Value) :
+    StringElement byte value ↔ Value.ofStringBytes #[byte] = value := by
+  constructor
+  · intro element
+    cases element with
+    | text valid => simp [Value.ofStringBytes, valid]
+    | raw invalid => simp [Value.ofStringBytes, invalid]
+  · rintro rfl
+    unfold Value.ofStringBytes
+    split
+    · exact .text ‹_›
+    · exact .raw ‹_›
+
+theorem stringElements_iff (bytes : List UInt8) (values : List Value) :
+    StringElements bytes values ↔ bytes.map (fun byte => Value.ofStringBytes #[byte]) = values := by
+  constructor
+  · intro elements
+    induction elements with
+    | empty => rfl
+    | next first _ ih => simp [(element_iff ..).mp first, ih]
+  · rintro rfl
+    induction bytes with
+    | nil => exact .empty
+    | cons byte _ ih => exact .next ((element_iff byte _).mpr rfl) ih
+
+theorem stringElements_observe {bytes : List UInt8} {values : List Value}
+    (elements : StringElements bytes values) :
+    values.map Value.stringBytes? = bytes.map (fun byte => some (#[byte] : Array UInt8)) := by
+  induction elements with
+  | empty => rfl
+  | next first _ ih =>
+    rw [← (element_iff ..).mp first]
+    simp [ofStringBytes_observation, ih]
+
+theorem rawString_ne_text_bytes (raw : RawString) (text : String) :
+    raw.bytes ≠ text.toUTF8.data := by
+  intro same
+  exact raw.invalid (same ▸ text.isValidUTF8)
+
+theorem rawString_key_eq_iff (state : State) (left right : RawString) :
+    (state.keyOf (.rawString left) = state.keyOf (.rawString right)) ↔
+      left.bytes = right.bytes := by
+  cases left
+  cases right
+  simp [State.keyOf]
+
+/-- Within the string type, language equality and canonical key equality both
+observe the exact bytes, across either storage representation. -/
+theorem stringEquality_observation (state : State) (depth : Nat) (left right : Value)
+    (lhs rhs : Array UInt8) (observedLeft : left.stringBytes? = some lhs)
+    (observedRight : right.stringBytes? = some rhs) :
+    Comparison.equalAt state.heap (depth + 1) left right = .ok (decide (lhs = rhs)) ∧
+      (state.keyOf left = state.keyOf right ↔ lhs = rhs) := by
+  cases left <;> cases right <;> simp only [Value.stringBytes?, Option.some.injEq] at observedLeft observedRight
+  all_goals try contradiction
+  all_goals subst lhs; subst rhs
+  · rename_i a b
+    have bytesEq : a.toByteArray.data = b.toByteArray.data ↔ a = b := by
+      constructor
+      · intro same
+        exact String.toByteArray_inj.mp (congrArg ByteArray.mk same)
+      · rintro rfl
+        rfl
+    simp [Comparison.equalAt, Comparison.Pair.ofValues, State.keyOf, bytesEq]
+  · rename_i a b
+    have different : a.toByteArray.data ≠ b.bytes := Ne.symm (rawString_ne_text_bytes b a)
+    simp [Comparison.equalAt, Comparison.Pair.ofValues, State.keyOf, different]
+  · rename_i a b
+    have different : a.bytes ≠ b.toByteArray.data := rawString_ne_text_bytes a b
+    simp [Comparison.equalAt, Comparison.Pair.ofValues, State.keyOf, different]
+  · simp [Comparison.equalAt, Comparison.Pair.ofValues, rawString_key_eq_iff]
+
+theorem readStringElems_iff (state : State) (bytes : Array UInt8) (index : Value)
+    (out : Outcome Value) :
+    (match normalizeIndex bytes.size index with
+      | .error error => out = .error error state
+      | .ok offset => ∃ value, StringElement (bytes[offset.val]'(offset.isLt)) value ∧
+          out = .ok value state) ↔ readIndex (.stringElems bytes) index state = out := by
+  cases checked : normalizeIndex bytes.size index with
+  | error =>
+    simp only [readIndex, checked, bind, Except.bind, fromExcept]
+    exact eq_comm
+  | ok offset =>
+    simp [readIndex, checked, bind, Except.bind, pure, Except.pure, fromExcept, EStateM.pure,
+      element_iff, eq_comm]
 
 end Silmaril.Proofs.Languages.Starlark.Functions.Builtins

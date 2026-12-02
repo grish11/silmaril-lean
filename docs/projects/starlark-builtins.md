@@ -29,9 +29,9 @@ declaration-stack entry.
 | Built-in | Positional arguments | Values and store |
 | --- | --- | --- |
 | `bool` | Zero or one | Existing truth rules for all supported values. The zero-argument result is `False`. |
-| `len` | Exactly one | List, tuple or range length, dictionary entry count, or string byte length. Other represented types give a type error. |
+| `len` | Exactly one | List, tuple or range length, dictionary entry count, or string and element-view byte length. Other represented types give a type error. |
 | `type` | Exactly one | A string naming the existing value tag, including `NoneType`, `function` and `builtin_function_or_method`. |
-| `list` | Zero or one | Allocates a fresh mutable list. The optional iterable is a list, tuple, dictionary or range. |
+| `list` | Zero or one | Allocates a fresh mutable list. The optional iterable is a list, tuple, dictionary, range or string element view. |
 | `tuple` | Zero or one | Returns an immutable tuple over the same iterable domain. The internal tuple cell carries its structural key when hashable. |
 | `range` | One to three | Checks integer parameters in order, rejects a zero step, and returns an immutable range without allocating a heap cell. |
 | `abs` | Exactly one | Returns exact integer magnitude or clears the sign of a binary64 input. Booleans and other nonnumeric arguments give a type error. |
@@ -92,8 +92,8 @@ The pinned spec and Go agree on the results for the common input domain.
 Go's positional unpacker rejects expanded keywords before arity and type.
 The spec describes the results in terms of collection elements, while Go
 accepts any value implementing `Iterable`, including element views and host
-types. Sets, bytes, iterable views such as `string.elems()`, and host
-values are absent from the Lean profile. Ranges use exact integers and
+types. The checked quantifiers use the shared iterator domain, which excludes
+sets, bytes, string element views and host values. Ranges use exact integers and
 counts in Lean, and Go's range constructor uses host-width integers.
 The fixtures compare range results within that shared domain and exercise
 a larger lazy range only in Lean.
@@ -232,7 +232,7 @@ order. Plain strings are rejected, as in the pinned Starlark profile.
 receiver and use its live guard. No new materialization bound is introduced.
 Extension and list `+=` share the existing finite cursor collection path,
 which materializes the snapshot in memory. Host and user-defined iterators,
-sets and string iterable views are outside the profile.
+sets and string element views are outside the extension iterable domain.
 [Pinned list extend][spec-list-extend] · [Pinned list clear][spec-list-clear] · [Pinned Go implementation][go-list-edit]
 
 The reached argument effects precede keyword and arity validation. For
@@ -730,7 +730,7 @@ call, and the checked controls also cover a previously active guard.
 Go and CPython accept the 65,537-byte fixture. CPython iterates plain text
 and permits the tested list mutation during an outer iteration. Go
 element views such as the spec's `str.elems()` example, sets, arbitrary
-host iterables, and raw invalid UTF-8 remain outside the checked profile.
+host iterables, and raw invalid UTF-8 remain outside the checked join profile.
 [Pinned join spec][spec-string-join] · [Pinned Go join][go-string-join] · [Pinned Go positional and iterable checks][go-positional-unpack]
 
 ## Bound string isspace
@@ -833,35 +833,61 @@ The checked implementation uses pinned Go simple mapping targets for each scalar
 A first pass computes exact UTF-8 output size. The 65,536-byte ceiling is enforced before the second pass builds the result. Oversize errors retain reached effects and allocate no language heap cell. Independent scalar conversion rules prove the exact result or size error and complete store.
 [Proof header](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [UTF-8 controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringCaseConversionChecks.lean) · [Mapping provenance](../../scripts/starlark/unicode/README.md#simple-mappings) · [Pinned Go conversion paths][go-string-capitalize] · [Pinned Go title and upper][go-string-title-upper]
 
-The written spec describes Unicode case conversion. CPython applies full multi-scalar mappings, while pinned Go applies simple one-scalar mappings. Controls distinguish U+0130, sharp s, and the ligature ffi, and test title transitions after emitted mappings. Exhaustive mapping controls compare every valid scalar with pinned Go. The checked carrier is valid UTF-8. Elems still needs a byte-preserving iterable representation. Format needs checked field parsing, argument selection and bounded rendering.
+The written spec describes Unicode case conversion. CPython applies full multi-scalar mappings, while pinned Go applies simple one-scalar mappings. Controls distinguish U+0130, sharp s, and the ligature ffi, and test title transitions after emitted mappings. Exhaustive mapping controls compare every valid scalar with pinned Go. The checked conversion methods take valid UTF-8 receivers. Format needs checked field parsing, argument selection and bounded rendering.
 
-## String elems byte foundation
+## Bound string elems
 
-The pinned `string.elems()` method is an opaque, indexable iterable whose
-length and iteration order are measured in bytes. Each element is a one-byte
-string fragment. Interior UTF-8 continuation bytes are therefore observable
-as fragments that are not valid standalone UTF-8 text. For example, the
-`"é🙂".elems()` sequence is `[0xC3, 0xA9, 0xF0, 0x9F, 0x99, 0x82]` in
-the pinned Go representation. This follows the written `string·elems`
-description and pinned Go's `stringElems.Len`, `Index` and iterator rules.
-[Pinned spec][spec-string-elems] · [Pinned Go implementation][go-string-elems]
+The pinned spec gives `S.elems()` an opaque result of type `string.elems`
+whose elements are successive one-element strings. Pinned Go uses UTF-8
+bytes and exposes length, negative and nonnegative indexing, and iteration
+over the view. It rejects slicing and hashing the view and treats even the
+empty view as truthy. For `"é🙂"`, the yielded strings carry bytes
+`c3 a9 f0 9f 99 82`, one per string. Go renders the invalid standalone
+bytes as quoted hexadecimal escapes. Such escapes in its display are
+outside the Go text-literal grammar.
+[Pinned spec][spec-string-elems] · [Pinned Go method][go-string-elems-call] · [Pinned Go view][go-string-elems] · [Go display][go-string-quote]
 
-The Lean foundation keeps the source string's `String.toUTF8` byte array
-without decoding fragments. It proves exact byte-array observation, indexed
-lookup, byte length, and decomposition into one-byte list fragments. The
-executable foundation check and pinned-Go oracle compare indexed and iterator
-bytes on empty, ASCII, and multibyte inputs.
-[Foundation definitions](../../Silmaril/Languages/Starlark/Functions/Builtins/StringElems/Defs.lean) · [Foundation proofs](../../Silmaril/Proofs/Languages/Starlark/Functions/Builtins/StringElems.lean) · [Lean check](../../scripts/starlark/unicode/elems-foundation.lean) · [Go oracle](../../scripts/starlark/unicode/elems-oracle.go)
+The checked caller binds the receiver's immutable bytes and accepts zero
+expanded arguments. A reached keyword wins over positional arity. The
+view allocates no language heap cell and has no address to freeze. It
+supports `type`, `bool`, `len`, indexing, and fresh materialization by
+`list` or `tuple`. Materialization uses the existing constructor policy
+and takes time and storage proportional to byte length. The view uses the
+ordinary checked index normalizer, which accepts exact integer operands.
+Pinned Go converts subscripts to signed 32 bits before checking bounds.
 
-This is a representation prerequisite rather than a checked source method.
-The current Starlark `Value` carrier accepts only valid `String` text, so it
-cannot retain an interior byte as a language value without decoding or
-replacement. Runtime attribute dispatch, `list(string.elems())`, indexed
-fragment reads, generic iteration, and a source-level operational–denotational
-theorem remain closed. The next slice needs a raw-byte or byte-string value
-carrier with explicit type, equality, hashing, indexing, iteration, and error
-rules, then its lowering and denotation consumers can be added. The existing
-UTF-8 string methods and the separate `bytes.elems` family remain unchanged.
+Each element is a Starlark `string`. Valid UTF-8 uses the existing Lean
+`String` representation, including for ASCII elements. Invalid UTF-8
+uses an immutable byte array with an invalidity proof, stored directly
+in the value. `Value.stringBytes?` gives the exact contents of either
+representation, including through a published binding or a heap element.
+The language `repr` and `str` builtins are still open. Source literals
+continue to produce valid UTF-8 values. Ordinary text indexing and slicing
+retain their existing valid-UTF-8 result checks.
+
+Raw strings support type, truth, byte length, indexing, and `elems` itself.
+Equality in the admitted domain and canonical dictionary codes agree with
+exact string bytes, including for members reached inside collections.
+Raw string ordering compares unsigned bytes lexicographically. The view
+compares by its bytes with another view and is unhashable. Bound-method
+equality and keys follow the existing exclusion.
+[Carrier and key encoding](../../Silmaril/Languages/Starlark/Lists/Defs.lean) · [Byte and key agreement](../../Silmaril/Languages/Starlark/Functions/Builtins/StringElems/Thms.lean)
+
+Independent byte rules characterize every emitted string and the order of
+materialization. `readStringElems_iff` covers index failure and the exact
+byte and reached store on success. `invokes_iff_invoke` composes the rules
+with stock argument errors, the exact fresh list or tuple cell, and the
+state left by call preparation. The same UTF-8 source exercises direct
+and saved methods, both constructors, valid ASCII elements, and raw bytes.
+[Checked calls](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [Shared source and Lean controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringElemsChecks.lean) · [Go oracle](../../scripts/starlark/unicode/elems-oracle.go)
+
+Generic cursor acquisition for the view is the next consumer. Loops,
+comprehensions, unpacking, positional spreads from the view, `join`,
+and iterable mutation and quantification methods still reject it. Further
+raw-string operations need byte-aware rules, including concatenation,
+slicing, membership, UTF-8-sensitive methods and keyword-name conversion
+in mapping spreads. The standalone Go dictionary bridge retains its UTF-8
+key family. Starlark `bytes` and other Go string views are separate families.
 
 ## Bound dictionary get and clear
 
@@ -1060,7 +1086,7 @@ guides.
 
 Calls can [spread ranges as positional arguments](starlark-functions.md#argument-binding).
 Loops can [unpack items into nested name patterns](starlark-functions.md#loop-target-patterns).
-Additional value types include bytes, sets, iterable views and host values.
+Additional value types include bytes, sets, other iterable views and host values.
 The other pinned universal
 functions are `bytes`, `dict`, `dir`,
 `enumerate`, `fail`, `float`, `getattr`, `hasattr`, `hash`, `int`,
@@ -1134,6 +1160,8 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [go-list-index-bounds]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1339-L1377
 [go-stock-list-methods]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L95-L103
 [spec-string-elems]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7elems
+[go-string-elems-call]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1488-L1504
+[go-string-quote]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/syntax/quote.go#L235-L259
 [go-string-elems]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L619-L666
 [spec-string-startswith]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7startswith
 [spec-string-endswith]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#string%C2%B7endswith

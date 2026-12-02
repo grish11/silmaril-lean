@@ -19,4 +19,8 @@ def stringByteAt (text : String) (index : Nat) : Option UInt8 :=
 def stringByteLength (text : String) : Nat :=
   (stringBytes text).size
 
+/-- Materialize one Starlark string for each byte of the immutable view. -/
+def stringElemsValues (bytes : Array UInt8) : List Lists.Value :=
+  bytes.toList.map fun byte => Lists.Value.ofStringBytes #[byte]
+
 end Silmaril.Languages.Starlark.Functions.Builtins

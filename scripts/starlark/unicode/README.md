@@ -101,26 +101,19 @@ cmp "$starlark_unicode_check/go-case.bin" "$starlark_unicode_check/lean-case.bin
 
 Go 1.25.14 unicode.ToLower, unicode.ToUpper and unicode.ToTitle are enumerated for every valid scalar as signed mapping deltas in labelled intervals. The generator checks that every target remains a valid scalar. The Go mapping oracle calls all four pinned methods for each scalar and compares the one-scalar result with the standard-library target.
 
-## String `elems` byte foundation
+## String `elems` bytes
 
-Pinned starlark-go revision `4f4267fb140d1e8b91c9bce55cee2f809e8840dd`
-under Go `1.25.14` exposes `string.elems()` as a byte-length, indexable
-iterable. Its one-byte string fragments can be invalid standalone UTF-8 when
-they are interior bytes of a multibyte source string. The checked-in
-`elems-oracle.go` records the exact `Len`, `Index` and iterator bytes for
-empty, ASCII, and multibyte inputs. Run it from the repository root with the
-pinned toolchain and source checkout:
+The Go driver checks raw indexed and iterator bytes and uses the checked
+Lean source fixture to compare materialization, indexing, type, truth,
+equality and key lookup with pinned Starlark-Go. Run in the same shell
+after the pinned checkout procedure above.
 
 ```bash
-docker run --rm --network host \
-  -v "$PWD:/repo:ro" \
-  -v /work/starlark-tools/go-oracle:/oracle \
-  -w /oracle golang:1.25 \
-  sh -c 'cp /repo/scripts/starlark/unicode/elems-oracle.go /tmp/elems-oracle.go && \
-    go run /tmp/elems-oracle.go'
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.StringElemsChecks
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/ElemsFixture.lean > "$starlark_unicode_check/elems.star"
+(
+  cd "$starlark_unicode_check/oracle"
+  go run "$starlark_repo/scripts/starlark/unicode/elems-oracle.go" "$starlark_unicode_check/elems.star"
+)
 ```
-
-The Lean foundation has exact byte-array, length and indexed/list
-observations. It deliberately stops before `Value` integration. A raw-byte
-carrier is required before a checked `elems` method, list materialization,
-indexed fragments, or generic iteration can be admitted.
