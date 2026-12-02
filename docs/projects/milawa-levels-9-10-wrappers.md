@@ -76,20 +76,45 @@ The one-step dispatcher reserves each new source tag for its own typed
 extras. Fallback equations preserve the method, claim, ordered immediate
 child conclusions, and original context with the predecessor extras.
 Level 10 passes both data lists to Level 9. Level 9 passes the definitions
-to Level 8. `step_inherited_derives` uses the predecessor's contract without
-a soundness premise for the active level's local hook. General
-`step_derives` also takes that hook's soundness proof.
+to landed Level 8. The concrete entry points are
+`Silmaril.Logic.Milawa.Level9.Mixed.Thms` and
+`Silmaril.Logic.Milawa.Level10.Mixed.Thms`. They use the checked Level 8
+one-step theorem with children checked at the active level.
 
 | Local tag | Payload and source-visible arguments |
 | --- | --- |
-| `RW.WORLD-UREWRITE-LIST-BLDR` | Original and result clauses, theory name, and world index. The guard receives the ordered world list, ambient arities, claim, and child vector. Its remaining work includes first-world lookup, the fast rewrite result, and the single residual child. |
-| `RW.CREWRITE-CLAUSE-PLAN-COMPILER` | World index and a parameterized plan. The hook receives the same arguments as the Level 9 hook. The source checks plan shape, recomputation and arities. If the plan is proved, the children are exactly its forced goals. Otherwise the residual claim is first, followed by the same ordered forced goals. |
+| `RW.WORLD-UREWRITE-LIST-BLDR` | Original and result clauses, theory name, and world index. The live guard recomputes the forward result and takes its single forward residual claim. The witness compiler supplies the reverse CCStep residual internally. |
+| `RW.CREWRITE-CLAUSE-PLAN-COMPILER` | World index and live plan. The guard checks the recomputed summary and the exact decoded reverse record when one is supplied. An open head takes the residual first, followed by forced claims in last-occurrence order. A closed head consumes only the ordered forced claims. |
 
-The local hooks take the two source environment arguments, worlds and
-arities. Their soundness contracts use the global context, per-world facts,
-and same-context derivations of their ordered children. The concrete
-rewrite algorithms, plan representation, and cumulative mixed-core
-auxiliary traversal remain open at this interface. [World urewrite guard][guard9] · [Plan compiler guard][guard10]
+The world-rewrite adapter keeps the caller's axiom and theorem tables and
+first-binding arities. It supplies the selected world's definition spine
+in its original order, as `tactic.world->control` does. It validates the
+same world list and uses the same first-index selection as the caller
+context. Inherited Level 8 GROUND uses the envelope's definition spine.
+The two projections are independent of the caller's
+`Context.definitions` field. [World control][world-control]
+
+An accepted Level 10 batch gives a checked head, checked tail entries,
+and the exact residual compatibility chain. Every tail entry has rewrite
+evidence. For a rewrite head, the wrapper memberships and accepted trace
+guards give each rewrite's recipe facts. For a contradiction head, the
+Level 6 memberships inherited through Level 8 supply the selected EqTrace
+facts. The Level 9 batch has a residual at its head and uses the rewrite
+case. Both use the primitive arities from the same caller tables.
+`crewrite_record_of_guard` exposes the recomputed batch and its
+`BuildFacts`. `urewrite_witness` and `crewrite_witness` produce the
+compiler result from the ordered child claims and their Level 1 derivations.
+Replacing the definition spine for computation preserves Level 1 checking,
+so each witness checks in the caller's original context.
+
+`Mixed.check_witness` proves that every appeal accepted by the concrete
+checker has a same-context Level 1 witness. `Mixed.check_sound` applies
+the resulting Level contract to a compatible model of that context.
+The live guards gate the restricted rewrite fragment, including unsupported
+rule restrictions, IF/NOT recurrences where applicable, and general
+assumption joins. The Level 9 builder still needs a residual through
+each CCStep. [World urewrite guard][guard9] · [Plan compiler guard][guard10] ·
+[Supported live rewrite fragment](milawa-live-rewrite.md)
 
 The exact envelope and predecessor results are over typed appeals and
 contexts. Decoded method symbols, shape of ambient tables, proper child
@@ -97,23 +122,29 @@ lists, and definitions and worlds represent their source domains.
 Raw ACL2 symbol packages, malformed records, non-symbol theory keys,
 and non-NIL atomic tails of list or map spines are outside the typed
 representation. The source list predicates can stop at such a tail.
-The core callback must supply its appropriate appeal recognizer and
-auxiliary check. The wrapper proofs characterize that interface.
+The concrete checkers supply the typed core recognizer and traverse
+the entire tree with the active dispatcher.
 
 ## Verification
 
 ```sh
 lake build --wfail +Silmaril.Logic.Milawa.World.Tests \
-  +Silmaril.Logic.Milawa.Level8.Wrapper.Tests +Silmaril.Logic.Milawa.Level10.Wrapper.Tests
+  +Silmaril.Logic.Milawa.Level8.Mixed.Tests +Silmaril.Logic.Milawa.Level10.Wrapper.Tests \
+  +Silmaril.Logic.Milawa.Level10.Live.Tests +Silmaril.Logic.Milawa.Level10.Mixed.Tests
 lake env lean --trust=0 -DautoImplicit=false -DwarningAsError=true \
-  Silmaril/Logic/Milawa/Level10/Wrapper/Tests.lean
+  Silmaril/Logic/Milawa/Level10/Mixed/Tests.lean
 ```
 
 The fixtures exercise the two outer tags and predecessor projections,
 deletion of every registered formula, first arity lookup, separate
 definition and world failures, shadowed world validation, ordered
 child and local extras forwarding, and inherited same-context
-derivability. They audit the public wrapper and one-step theorems.
+derivability. The mixed tests include a Level 1 node above a Level 10
+slow plan whose residual is supplied by Level 9, both fast and slow
+plan fields, forced order and multiplicity, a closed rewrite and a
+contradiction head. GROUND fixtures exercise the world and envelope
+definition spines, including shadowed equations. The tests audit
+the public wrapper and witness theorems.
 The inventory audit reads the source's registrations and formula forms,
 including the supporting book prelude, and checks equality of membership
 in both directions in Lean.
@@ -144,6 +175,7 @@ in both directions in Lean.
 [world-env]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/tactics/world-check.lisp#L580
 [prelude]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/tactics/make-image.lsp
 [obligations]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/defderiv/context.lisp#L922-L993
+[world-control]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/tactics/rewrite-world.lisp#L71-L83
 [urewrite]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/rewrite/urewrite-clause.lisp#L63-L65
 [crewrite]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/rewrite/crewrite-clause.lisp#L642-L644
 [guard9]: https://github.com/acl2/acl2/blob/bc6f4f49e81a0711214a8d91f0d06e0e084d2204/books/projects/milawa/ACL2/tactics/rewrite-world.lisp#L332-L357
