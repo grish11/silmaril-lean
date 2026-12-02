@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Servers.Redis.StreamArgv.Defs
+import Silmaril.Servers.Redis.ListArgv.Thms
 import Silmaril.Servers.Redis.StringArgv.Thms
 
 public section
@@ -15,10 +16,27 @@ theorem name_iff (word : Bytes) (name : Name) :
     name? word = some name ↔ word = name.token := by
   constructor
   · intro h
-    exact beq_iff_eq.mp (List.find?_some (p := fun n : Name => word == n.token) h)
+    by_cases trim : word = Name.xtrim.token
+    · have selected : Name.xtrim = name := by simpa [name?, trim] using h
+      exact trim.trans (congrArg Name.token selected)
+    · have found : baseName? word = some name := by simpa [name?, trim] using h
+      exact beq_iff_eq.mp (List.find?_some (p := fun n : Name => word == n.token) found)
   · intro h
     rw [h]
     cases name <;> rfl
+
+private theorem decodeArgs_of_ne {name : Name} (h : name ≠ .xtrim) (args : List Bytes) :
+    decodeArgs name args = (decodeBaseArgs name args).map Request.base := by
+  cases name <;> simp_all [decodeArgs]
+
+theorem decode_nontrim (word : Bytes) (args : List Bytes) (h : foldName word ≠ Name.xtrim.token) :
+    decode (word :: args) = (decodeBase (word :: args)).map (·.map Request.base) := by
+  cases found : baseName? (foldName word) with
+  | none => simp [decode, decodeBase, name?, h, found]
+  | some name =>
+    have token := beq_iff_eq.mp (List.find?_some (p := fun n : Name => foldName word == n.token) found)
+    have different : name ≠ .xtrim := fun same => h (same ▸ token)
+    simp [decode, decodeBase, name?, h, found, decodeArgs_of_ne different]
 
 theorem component_iff (word : Bytes) (value : UInt64) :
     component? word = some value ↔ Grammar.Component word value := by
@@ -70,9 +88,9 @@ private theorem readRange_sound {key lo hi : Bytes} {opts : List Bytes} {rev : B
       Except.pure] at h
   exact ⟨_, _, _, rfl, rfl, rfl, h.symm⟩
 
-private theorem decodeArgs_sound {name : Name} {args : List Bytes} {request : Data.Stream.Command}
-    (h : decodeArgs name args = .ok request) : Grammar.Arguments name args request := by
-  unfold decodeArgs at h
+private theorem decodeBaseArgs_sound {name : Name} {args : List Bytes} {request : Data.Stream.Command}
+    (h : decodeBaseArgs name args = .ok request) : Grammar.BaseArguments name args request := by
+  unfold decodeBaseArgs at h
   split at h
   · rename_i key word field value rest
     cases pairs : StringArgv.Internal.readPairs rest [] <;> cases idRead : id? word <;>
@@ -94,15 +112,83 @@ private theorem decodeArgs_sound {name : Name} {args : List Bytes} {request : Da
     exact .xrevrange lo hi count
   · cases h
 
-private theorem decodeArgs_complete {name : Name} {args : List Bytes} {request : Data.Stream.Command}
-    (h : Grammar.Arguments name args request) : decodeArgs name args = .ok request := by
+private theorem decodeBaseArgs_complete {name : Name} {args : List Bytes} {request : Data.Stream.Command}
+    (h : Grammar.BaseArguments name args request) : decodeBaseArgs name args = .ok request := by
   cases h with
   | xadd idRead pairs within =>
-    simp [decodeArgs, idRead, StringArgv.pairs_iff.mpr pairs, Nat.not_lt_of_ge within,
+    simp [decodeBaseArgs, idRead, StringArgv.pairs_iff.mpr pairs, Nat.not_lt_of_ge within,
       require, Option.elim, bind, Except.bind]
-  | _ => simp [decodeArgs, readRange, *, require, Option.elim, bind, Except.bind, pure, Except.pure]
+  | _ => simp [decodeBaseArgs, readRange, *, require, Option.elim, bind, Except.bind, pure, Except.pure]
 
-theorem decode_iff (argv : List Bytes) (request : Data.Stream.Command) :
+private theorem readTrimThreshold_sound {args : List Bytes} {word : Bytes}
+    (h : readTrimThreshold args = .ok word) : Grammar.ExactThreshold args word := by
+  unfold readTrimThreshold at h
+  split at h
+  · cases h
+    exact .inl rfl
+  · split at h
+    · rename_i marker
+      cases h
+      exact .inr (by rw [marker])
+    · cases h
+  · cases h
+
+private theorem readTrim_sound {key tag : Bytes} {args : List Bytes} {request : Request}
+    (h : readTrim key tag args = .ok request) :
+    Grammar.Arguments .xtrim (key :: tag :: args) request := by
+  cases threshold : readTrimThreshold args with
+  | error reason => simp [readTrim, threshold, bind, Except.bind] at h
+  | ok word =>
+    have exactForm := readTrimThreshold_sound threshold
+    simp only [readTrim, threshold, bind, Except.bind] at h
+    split at h
+    · rename_i maxlen
+      cases count : ListArgv.signed? word with
+      | none => simp [require, count, Option.elim] at h
+      | some n =>
+        simp only [require, count, Option.elim] at h
+        split at h
+        · rename_i nonnegative
+          cases h
+          exact .xtrimMaxLen maxlen exactForm ((ListArgv.signed_iff ..).mp count) nonnegative
+        · cases h
+    · split at h
+      · rename_i minid
+        cases cutoff : id? word <;> simp [require, cutoff, Option.elim, pure, Except.pure] at h
+        subst request
+        exact .xtrimMinID minid exactForm cutoff
+      · cases h
+
+private theorem decodeArgs_sound {name : Name} {args : List Bytes} {request : Request}
+    (h : decodeArgs name args = .ok request) : Grammar.Arguments name args request := by
+  unfold decodeArgs at h
+  split at h
+  · exact readTrim_sound h
+  · cases h
+  · cases base : decodeBaseArgs name args <;> simp [Except.map, base] at h
+    subst request
+    exact .base (decodeBaseArgs_sound base)
+
+private theorem decodeArgs_complete {name : Name} {args : List Bytes} {request : Request}
+    (h : Grammar.Arguments name args request) : decodeArgs name args = .ok request := by
+  cases h with
+  | base parsed =>
+    have different : name ≠ .xtrim := by cases parsed <;> decide
+    simp [decodeArgs_of_ne different, decodeBaseArgs_complete parsed, Except.map]
+  | xtrimMaxLen maxlen form signed nonnegative =>
+    have count := (ListArgv.signed_iff ..).mpr signed
+    rcases form with rfl | rfl <;>
+      simp [decodeArgs, readTrim, readTrimThreshold, maxlen, count, nonnegative,
+        require, Option.elim, bind, Except.bind, pure, Except.pure]
+  | xtrimMinID minid form cutoff =>
+    have notMax : ¬ ListArgv.Keyword _ "MAXLEN" := fun h => by
+      have impossible := h.symm.trans minid
+      exact (by decide : ListArgv.ascii "MAXLEN" ≠ ListArgv.ascii "MINID") impossible
+    rcases form with rfl | rfl <;>
+      simp [decodeArgs, readTrim, readTrimThreshold, minid, notMax, cutoff,
+        require, Option.elim, bind, Except.bind, pure, Except.pure]
+
+theorem decode_iff (argv : List Bytes) (request : Request) :
     decode argv = some (.ok request) ↔ Parses argv request := by
   constructor
   · cases argv with

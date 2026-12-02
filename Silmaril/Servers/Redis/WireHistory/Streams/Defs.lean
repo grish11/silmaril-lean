@@ -10,7 +10,7 @@ namespace Silmaril.Servers.Redis.WireHistory.Streams
 open Data (Limits Response)
 open Data.AdmissibleHistory (Outcome)
 
-abbrev Request := Sum SortedSets.Request Data.Stream.Command
+abbrev Request := Sum SortedSets.Request StreamArgv.Request
 abbrev Error := Sum SortedSets.Error StreamArgv.Error
 
 def decode : List Bytes → Except Error Request :=
@@ -26,10 +26,10 @@ abbrev Decodes := WireHistory.DecodesWith Parses
 abbrev complete := WireHistory.completeWith (Resp := Response) decode
 
 def observedStep (limits : Limits) : State.Atomic Data.Store Request Response :=
-  Data.Sequential.sumAtomic (SortedSets.observedStep limits) Data.Stream.atomic
+  Data.Sequential.sumAtomic (SortedSets.observedStep limits) (State.Atomic.ofFun StreamArgv.Request.step)
 
 def atomic (limits : Limits) : State.Atomic Data.Store Request Response :=
-  Data.Sequential.sumAtomic (SortedSets.atomic limits) Data.Stream.atomic
+  Data.Sequential.sumAtomic (SortedSets.atomic limits) (State.Atomic.ofFun StreamArgv.Request.step)
 
 def wireReplay (limits : Limits) : Data.Store → List WireHistory.ClientLog →
     (Nat → Response) → List Nat → Outcome Request Response → Prop :=

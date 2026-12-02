@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Servers.Redis.Data.Stream.Defs
+public import Silmaril.Servers.Redis.Data.Stream.TrimMinID.Defs
 public import Silmaril.Servers.Redis.ListArgv.Defs
 public import Silmaril.Servers.Redis.StringArgv.Defs
 
@@ -12,7 +12,7 @@ open Data.Stream (ID Bound)
 open ListArgv (Keyword ascii signed?)
 
 inductive Name where
-  | xadd | xlen | xdel | xrange | xrevrange
+  | xadd | xlen | xdel | xrange | xrevrange | xtrim
   deriving DecidableEq, Repr
 
 def Name.token : Name → Bytes
@@ -21,9 +21,26 @@ def Name.token : Name → Bytes
   | .xdel => ascii "XDEL"
   | .xrange => ascii "XRANGE"
   | .xrevrange => ascii "XREVRANGE"
+  | .xtrim => ascii "XTRIM"
+
+def baseName? (word : Bytes) : Option Name :=
+  ([.xadd, .xlen, .xdel, .xrange, .xrevrange] : List Name).find? (fun name => word == name.token)
 
 def name? (word : Bytes) : Option Name :=
-  ([.xadd, .xlen, .xdel, .xrange, .xrevrange] : List Name).find? (fun name => word == name.token)
+  if word = Name.xtrim.token then some .xtrim else baseName? word
+
+/-- The stream requests in the unclocked byte profile. -/
+inductive Request where
+  | base (command : Data.Stream.Command)
+  | xtrimMaxLen (key : Key) (maxlen : Nat)
+  | xtrimMinID (key : Key) (cutoff : ID)
+  deriving DecidableEq, Repr
+
+/-- Neither exact trim reads its typed handler's time argument. -/
+def Request.step (store : Data.Store) : Request → Data.Response × Data.Store
+  | .base command => Data.Stream.step store command
+  | .xtrimMaxLen key maxlen => Data.Stream.Trim.step 0 store (.xtrimMaxLen key maxlen)
+  | .xtrimMinID key cutoff => Data.Stream.TrimMinID.step 0 store (.xtrimMinID key cutoff)
 
 inductive Error where
   | wrongArity (name : Name)
@@ -31,6 +48,9 @@ inductive Error where
   | entryTooLarge
   | rangeOptions
   | rangeInteger
+  | trimOptions
+  | trimInteger
+  | trimNegative
   deriving DecidableEq, Repr
 
 /-- Read one canonical unsigned 64-bit decimal component before converting to UInt64. -/
@@ -75,7 +95,7 @@ def readRange (key lo hi : Bytes) (options : List Bytes) (reverse : Bool) : Exce
   let count ← readCount options
   return if reverse then .xrevrange key stop start count else .xrange key start stop count
 
-def decodeArgs : Name → List Bytes → Except Error Data.Stream.Command
+def decodeBaseArgs : Name → List Bytes → Except Error Data.Stream.Command
   | .xadd, key :: word :: field :: value :: rest => do
     let id ← require .invalidID (id? word)
     let fields ← require (.wrongArity .xadd) (StringArgv.Internal.readPairs rest [])
@@ -90,8 +110,32 @@ def decodeArgs : Name → List Bytes → Except Error Data.Stream.Command
   | .xrevrange, key :: hi :: lo :: opts => readRange key lo hi opts true
   | name, _ => .error (.wrongArity name)
 
+def readTrimThreshold : List Bytes → Except Error Bytes
+  | [word] => .ok word
+  | [marker, word] => if marker = ascii "=" then .ok word else .error .trimOptions
+  | _ => .error .trimOptions
+
+def readTrim (key tag : Bytes) (threshold : List Bytes) : Except Error Request := do
+  let word ← readTrimThreshold threshold
+  if Keyword tag "MAXLEN" then
+    let count ← require .trimInteger (signed? word)
+    if 0 ≤ count then return .xtrimMaxLen key count.toNat
+    else .error .trimNegative
+  else if Keyword tag "MINID" then
+    return .xtrimMinID key (← require .invalidID (id? word))
+  else .error .trimOptions
+
+def decodeArgs : Name → List Bytes → Except Error Request
+  | .xtrim, key :: tag :: word :: rest => readTrim key tag (word :: rest)
+  | .xtrim, _ => .error (.wrongArity .xtrim)
+  | name, args => (decodeBaseArgs name args).map Request.base
+
+def decodeBase : List Bytes → Option (Except Error Data.Stream.Command)
+  | [] => none
+  | word :: args => (baseName? (foldName word)).map fun name => decodeBaseArgs name args
+
 /-- A selected name owns even its rejected arguments. None means an absent route. -/
-def decode : List Bytes → Option (Except Error Data.Stream.Command)
+def decode : List Bytes → Option (Except Error Request)
   | [] => none
   | word :: args => (name? (foldName word)).map fun name => decodeArgs name args
 
@@ -102,25 +146,38 @@ def Component (word : Bytes) (component : UInt64) : Prop :=
   ∃ n, Resp.Grammar.Decimal word n ∧ word.length ≤ 20 ∧ n < UInt64.size ∧
     component = UInt64.ofNat n
 
-inductive Arguments : Name → List Bytes → Data.Stream.Command → Prop where
+inductive BaseArguments : Name → List Bytes → Data.Stream.Command → Prop where
   | xadd {key word field value rest id fields} :
       id? word = some id → StringArgv.Grammar.Pairs rest fields →
       payloadSize (field :: value :: rest) ≤ maxEntryBytes →
-      Arguments .xadd (key :: word :: field :: value :: rest)
+      BaseArguments .xadd (key :: word :: field :: value :: rest)
         (.xadd key ⟨id, (field, value), fields⟩ false)
-  | xlen {key} : Arguments .xlen [key] (.xlen key)
+  | xlen {key} : BaseArguments .xlen [key] (.xlen key)
   | xdel {key word rest id ids} : id? word = some id → rest.mapM id? = some ids →
-      Arguments .xdel (key :: word :: rest) (.xdel key id ids)
+      BaseArguments .xdel (key :: word :: rest) (.xdel key id ids)
   | xrange {key lo hi opts start stop count} :
       bound? lo = some start → bound? hi = some stop → readCount opts = .ok count →
-      Arguments .xrange (key :: lo :: hi :: opts) (.xrange key start stop count)
+      BaseArguments .xrange (key :: lo :: hi :: opts) (.xrange key start stop count)
   | xrevrange {key hi lo opts start stop count} :
       bound? lo = some start → bound? hi = some stop → readCount opts = .ok count →
-      Arguments .xrevrange (key :: hi :: lo :: opts) (.xrevrange key stop start count)
+      BaseArguments .xrevrange (key :: hi :: lo :: opts) (.xrevrange key stop start count)
+
+def ExactThreshold (args : List Bytes) (word : Bytes) : Prop :=
+  args = [word] ∨ args = [ascii "=", word]
+
+inductive Arguments : Name → List Bytes → Request → Prop where
+  | base {name args command} :
+      BaseArguments name args command → Arguments name args (.base command)
+  | xtrimMaxLen {key tag args word count} :
+      Keyword tag "MAXLEN" → ExactThreshold args word → ListArgv.Grammar.Signed word count →
+      0 ≤ count → Arguments .xtrim (key :: tag :: args) (.xtrimMaxLen key count.toNat)
+  | xtrimMinID {key tag args word cutoff} :
+      Keyword tag "MINID" → ExactThreshold args word → id? word = some cutoff →
+      Arguments .xtrim (key :: tag :: args) (.xtrimMinID key cutoff)
 
 end Grammar
 
-inductive Parses : List Bytes → Data.Stream.Command → Prop where
+inductive Parses : List Bytes → Request → Prop where
   | command {word args name request} : foldName word = name.token →
       Grammar.Arguments name args request → Parses (word :: args) request
 
