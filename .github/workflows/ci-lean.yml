@@ -25,7 +25,18 @@ env:
     scope: SCOPE_EXCLUDE += ".github/workflows/ci-lean.yml"
     ".github/workflows/sqlite-replay-ledger.yml" "tools/sqlite-replay-ledger/**"
     "examples/sqlite-named-bag/**"
-    "benchmarks/json-kernel-bench/**"
+    "benchmarks/json-kernel-bench/**" "tools/python-source/source_ast.py"
+  # The Python source and module-entry integration recipes in make check
+  # consume the emitter.
+  PYTHON_SOURCE_TARGETS: >-
+    +Silmaril.Languages.Python.Source.Scope.Thms
+    +Silmaril.Languages.Python.Compile.Closed.Thms
+    +Silmaril.Languages.Python.Compile.Closure.Body.Thms
+    +Silmaril.Languages.Python.Compile.Closure.Run.Thms
+    +Silmaril.Languages.Python.Compile.ModuleEntry.Thms
+    +Silmaril.Languages.Python.Compile.ModuleEntry.Run.Thms
+    +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Thms
+    +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Thms
   SQLITE_NAMED_BAG_TARGET: +Silmaril.Semantics.FunctionBag.Spec.Typed.Defs
   # Narrowly scoped target injected when benchmarks/json-kernel-bench/** changes.
   # benchmarks/json-kernel-bench/** is excluded from the scope glob above so
@@ -84,6 +95,14 @@ jobs:
         run: |
           base="${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}"
           targets=$(make -s scope BASE="$base" --eval="$SCOPE_WORKFLOW_EXCLUSIONS")
+          if [[ -n "$base" && " $targets " != *" Silmaril "* ]] &&
+             ! git diff --quiet "$base" -- tools/python-source/source_ast.py; then
+            for target in $PYTHON_SOURCE_TARGETS; do
+              if [[ " $targets " != *" $target "* ]]; then
+                targets="${targets:+$targets }$target"
+              fi
+            done
+          fi
           if [[ -n "$base" && " $targets " != *" $SQLITE_NAMED_BAG_TARGET "* ]] &&
              { [[ " $targets " == *" +Silmaril.Elf.Corpus.SqliteLinkedFatalCall.Thms "* ]] ||
                ! git diff --quiet "$base" -- examples/sqlite-named-bag; }; then
@@ -153,6 +172,14 @@ jobs:
         run: |
           base="${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}"
           targets=$(make -s scope BASE="$base" --eval="$SCOPE_WORKFLOW_EXCLUSIONS")
+          if [[ -n "$base" && " $targets " != *" Silmaril "* ]] &&
+             ! git diff --quiet "$base" -- tools/python-source/source_ast.py; then
+            for target in $PYTHON_SOURCE_TARGETS; do
+              if [[ " $targets " != *" $target "* ]]; then
+                targets="${targets:+$targets }$target"
+              fi
+            done
+          fi
           if [[ -n "$base" && " $targets " != *" $SQLITE_NAMED_BAG_TARGET "* ]] &&
              { [[ " $targets " == *" +Silmaril.Elf.Corpus.SqliteLinkedFatalCall.Thms "* ]] ||
                ! git diff --quiet "$base" -- examples/sqlite-named-bag; }; then
