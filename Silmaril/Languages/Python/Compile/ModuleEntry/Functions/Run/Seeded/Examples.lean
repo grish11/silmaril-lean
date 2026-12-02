@@ -50,6 +50,32 @@ private def stock : Namespace := legacyBoolCallableSeed .builtin
 #guard lengthRun .empty (.name "missing_right")
   (.error (.raised (.runtime (.nameError "len")))) (.error (.raised (.runtime (.nameError "len"))))
 
+private def tupleLengthCallEvidence (placement : SeedPlacement) (expected : Nat) : Bool := Id.run do
+  let call := Source.Expr.call (.name "len") [.tuple [.integer 7, .boolean false]]
+  let source : Source.Module := ⟨[.expression (.call (.name "___assertEqual") [call, .integer expected])]⟩
+  let .ok compiled := Run.compile source | return false
+  let space := legacyBoolCallableSeed placement
+  let result := run space compiled
+  let expectedResult := if expected == 2 then .ok ()
+    else .error (.raised (.assertionError (.integerPair 2 expected)))
+  return result.completion == expectedResult && result.heap.next == 0 &&
+    result.calls.map (·.callee) == ["len", "___assertEqual"] &&
+    (result.calls.head?).map (·.observation.result) == some (.ok (.int 2))
+
+#guard tupleLengthCallEvidence .builtin 2
+#guard tupleLengthCallEvidence .preamble 2
+#guard tupleLengthCallEvidence .preamble 1
+
+open Core.Closure in
+#guard match Executor.invokeStockLen Heap.empty some [.tupleObject ⟨some 0, [.int 1]⟩] with
+  | .error .unsupportedPreparedCall => true
+  | _ => false
+
+open Core.Closure in
+#guard match Executor.invokeStockLen Heap.empty some [.text (Core.Text.ofString "a")] with
+  | .error .unsupportedPreparedCall => true
+  | _ => false
+
 private def moduleTextEvidence (placement : SeedPlacement) : Bool := Id.run do
   let source : Source.Module := ⟨[
     .assign "text" (.text [233, 128512, 55296]),

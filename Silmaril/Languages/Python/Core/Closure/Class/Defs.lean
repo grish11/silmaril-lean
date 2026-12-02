@@ -361,7 +361,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .flatList _ => some "list"
   | .dictionaryView identity => (heap.dictionaryView? identity).map fun (kind, _) => "dict_" ++ kind.name
   | .stockSet _ => some "set"
-  | .stockHasattr | .stockIsinstance | .stockBuiltin .issubclass | .stockIterator _ =>
+  | .stockHasattr | .stockIsinstance | .stockBuiltin .issubclass | .stockBuiltin .len | .stockIterator _ =>
     some "builtin_function_or_method"
   | .tupleIterator _ => some "tuple_iterator"
   | .stockObject _ => some "object"
