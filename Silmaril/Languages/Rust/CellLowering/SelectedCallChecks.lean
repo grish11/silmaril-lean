@@ -1,6 +1,6 @@
 module
 
-import Silmaril.Languages.Rust.CellLowering.Lower
+import Silmaril.Languages.Rust.CellLowering.SelectedCall.Thms
 meta import Silmaril.Languages.Rust.CellLowering.Defs
 meta import Silmaril.Languages.Rust.CellLowering.Lower
 meta import Silmaril.Languages.Rust.Frontend.Defs
@@ -119,5 +119,76 @@ private def rangeArg : RangeEnabledExpr :=
 example : Frontend.parseExprWith .ranges "put(c, 1..2,)" =
     .ok (.group (.call putName ⟨3, 4⟩ ⟨12, 13⟩
       [.operand (.path cellName.span cellName []), rangeArg] [⟨5, 6⟩, ⟨11, 12⟩])) := by cbv
+
+private def peekSource := "r#peek(c);"
+private def peekName : Ident := ⟨⟨0, 6⟩, "peek", true⟩
+private def peekOperand : Expr := .path ⟨7, 8⟩ ⟨⟨7, 8⟩, "c", false⟩ []
+private def peekCall : Expr := .call ⟨0, 9⟩ (.path peekName.span peekName []) [peekOperand]
+private def peekChildren : List TokenTree := [.leaf ⟨7, 8⟩ (.word "c")]
+private def peekSuffix : List TokenTree := [.leaf ⟨9, 10⟩ (.punct ';' .alone)]
+private def peekTrees : List TokenTree :=
+  .leaf peekName.span (.word "r#peek") :: .group .paren ⟨6, 7⟩ ⟨8, 9⟩ peekChildren :: peekSuffix
+
+private def peekStream : TokenStream := ((lex peekSource).bind group).toOption.get (by cbv)
+
+private theorem peekSelected : SelectedExprPrefix 10 10 peekTrees (.operand peekCall) peekSuffix := by
+  refine .operand (by rintro ⟨_, _, h, _⟩; cases h) (.legacy ⟨?_, ?_, ?_⟩ ?_)
+    (by rintro ⟨_, _, h, _⟩; cases h) (by rintro ⟨_, h⟩; cases h)
+  · rintro ⟨_, _, _, _, h, _⟩; cases h
+  · rintro ⟨_, _, _, _, _, _, h, marked⟩; cases h
+    change ParenRangeDot [_] at marked
+    cases marked with
+    | here dot => obtain ⟨_, _, p, _⟩ := dot; cases p
+    | later rest => cases rest with
+      | here dot => obtain ⟨_, _, p, _⟩ := dot; cases p
+  · intro h; cases h
+  · refine .atomWithSuffix (atom := .path peekName.span peekName [])
+      (by rintro ⟨_, _, _, h⟩; cases h) (by rintro ⟨_, _, _, h⟩; cases h) ?_
+      (.call (op := ⟨6, 7⟩) (cl := ⟨8, 9⟩) (args := [peekOperand]) (children := peekChildren)
+        (afterCall := peekSuffix) ?_ (.stop ?_ ?_))
+    · cbv
+    · cbv
+    · rintro ⟨_, _, _, _, h⟩; cases h
+    · rintro ⟨⟨_, _, _, h⟩, _⟩; cases h
+
+private def peekBinding : Binding := ⟨"peek", .get⟩
+private def peekLinkage : Linkage :=
+  ⟨((Frontend.parseFile "fn peek(c: &Cell<i32>) -> i32 { c.get() }").toOption.map
+    (·.items)).getD [], [peekBinding]⟩
+private def peekLocals : Locals := [("c", .cellRef 3)]
+
+/-- A raw-spelled callee resolves by identifier text; unlike the write fixture,
+this is a one-argument read and lowers to `.get` without a word operand. -/
+theorem selectedRawPeek_handoff :
+    (do let input ← (lex peekSource).bind group
+        Parser.expressionPrefix .ranges 10 input.eofByte input.trees) = .ok (.operand peekCall, peekSuffix) ∧
+    Parser.expressionPrefix .legacy 10 10 peekTrees = .ok (peekCall, peekSuffix) ∧
+    (lowerCall peekLinkage peekLocals peekCall).map Subtype.val =
+      .ok ⟨⟨0, 9⟩, peekBinding, [.cellRef 3], ⟨3, .get⟩⟩ := by
+  have layout : (peekStream.eofByte, peekStream.trees) = (10, peekTrees) := by cbv
+  have eof : peekStream.eofByte = 10 := congrArg Prod.fst layout
+  have treesEq : peekStream.trees = peekTrees := congrArg Prod.snd layout
+  have grouped : (lex peekSource).bind group = .ok peekStream := by cbv
+  have selected : SelectedExprPrefix peekStream.eofByte 10 peekStream.trees (.operand peekCall) peekSuffix := by
+    rw [eof, treesEq]
+    exact peekSelected
+  obtain ⟨ranges, legacy, lowered⟩ := selectedBareCall_lower (linkage := peekLinkage) (locals := peekLocals)
+    (binding := peekBinding) (args := [.cellRef 3]) (action := ⟨3, .get⟩)
+    grouped selected (by cbv) (by cbv) rfl
+  exact ⟨ranges, by simpa only [eof, treesEq, peekCall] using legacy, lowered⟩
+
+-- The same parsed call still resolves and reads a local when that local is
+-- an ordinary shared reference. It fails the typed action, not syntax or lookup.
+private def sharedLocals : Locals := [("c", .sharedRef 3)]
+example : peekLinkage.resolve sharedLocals peekName = .ok peekBinding := by cbv
+example : [peekOperand].mapM (readOperand sharedLocals) = .ok [.sharedRef 3] := by cbv
+
+#guard match lowerCall peekLinkage sharedLocals peekCall with
+  | .error err => decide (err = ⟨⟨0, 9⟩, .wrongArgumentType⟩)
+  | .ok _ => false
+
+#print axioms lowerCall_eq_ok_iff
+#print axioms selectedBareCall_lower
+#print axioms selectedRawPeek_handoff
 
 end Silmaril.Languages.Rust.CellLowering
