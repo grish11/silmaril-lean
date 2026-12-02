@@ -121,8 +121,8 @@ private theorem fork_child_closed {ret : String} {scope : List String} {size : N
   apply let_cont_closed (params := ["result"]) _ closed
   simp [Expr.Closed, value_closed]
 
-theorem instruction_closed {scope L required input rhs output}
-    (instr : Instruction scope L required input rhs output) : rhs.Closed scope := by
+theorem primitive_instruction_closed {scope L required input rhs output}
+    (instr : PrimitiveInstruction scope L required input rhs output) : rhs.Closed scope := by
   cases instr with
   | new => simp [Expr.Closed, value_closed]
   | intLiteral => rfl
@@ -141,10 +141,25 @@ theorem instruction_closed {scope L required input rhs output}
   | sumMemcpy dst src _ _ _ =>
     simp [Expr.Closed, sumMemcpyExpr, sumUnitExpr, sumPayloadPath, path_closed dst, path_closed src, value_closed]
 
+private theorem function_intro_closed {scope : List String} {n : Nat} (fn : FunctionIntro n)
+    (closed : fn.body.Closed (fn.bodyScope scope)) : fn.expr.Closed scope := by
+  have weakened : fn.body.Closed (fn.self :: fn.ret :: (fn.params.toList ++ scope)) := by
+    apply closed_weaken _ closed
+    simp only [FunctionIntro.bodyScope, List.mem_cons, List.mem_append]
+    intro p mem
+    rcases mem with h | h | h | h
+    · exact .inl h
+    · exact .inr (.inl h)
+    · exact .inr (.inr (.inl h))
+    · exact .inr (.inr (.inr (List.mem_filter.mp h).1))
+  simpa [FunctionIntro.expr, Expr.Closed, List.filterMap_map, Function.comp_def] using weakened
+
 theorem body_closed {ret returnL scope T e localCont L returnTy required} (derivation : Body ret returnL scope T e localCont L returnTy required) : e.Closed scope := by
   induction derivation with
-  | letInstr instr _ _ _ ih => simpa [Expr.Closed, instruction_closed instr] using ih
-  | seqInstr instr _ _ ih => simpa [Expr.Closed, instruction_closed instr] using ih
+  | letInstr instr _ _ _ ih => simpa [Expr.Closed, primitive_instruction_closed instr] using ih
+  | letFunctionInstr fn _ _ _ _ _ _ _ _ calleeIH tailIH =>
+    simpa [Expr.Closed, function_intro_closed fn (calleeIH (closureParameter fn.scheme) static)] using tailIH
+  | seqInstr instr _ _ ih => simpa [Expr.Closed, primitive_instruction_closed instr] using ih
   | permute _ _ ih => exact ih
   | consequence _ _ _ _ ih => exact ih
   | ifBool bound _ _ _ yes no =>
@@ -260,6 +275,13 @@ theorem body_closed {ret returnL scope T e localCont L returnTy required} (deriv
     have child := closed_weaken _ (fork_child_closed (size := result.width) workerIH) bound
     simpa [Expr.Closed, child] using tailIH
   | forgetFunction _ _ ih => exact ih
+
+theorem instruction_closed {scope L required input rhs output}
+    (instr : Instruction scope L required input rhs output) : rhs.Closed scope := by
+  cases instr with
+  | primitive derivation => exact primitive_instruction_closed derivation
+  | function fn _ _ _ _ callee =>
+    exact function_intro_closed fn (body_closed (callee (closureParameter fn.scheme) static))
 
 end Closure
 
@@ -620,6 +642,14 @@ private theorem subst_each_map (es : List Expr) (x : String) (v : Expr) :
   induction es with
   | nil => rfl
   | cons e es ih => simp [ih]
+
+private theorem close_visible_path (env : Environment) {scope binders : List String} {p : Expr}
+    (bound : PathBound (visibleScope scope binders) p) :
+    (visibleEnv env binders).close p = env.close p := by
+  induction bound with
+  | var member =>
+    exact close_visible_var env binders _ (by simpa using (List.mem_filter.mp member).2)
+  | offset _ ih => rw [close_offset, close_offset, ih]
 
 private theorem close_read (env : Environment) (p : Expr) :
     env.close (.read .na1 p) = .read .na1 (env.close p) := by
@@ -1024,6 +1054,20 @@ private theorem shared_slot_copy (κ : Lft) (ty : Layout) :
     OwnershipCopy ((Slot.shared κ ty).own (GF := GF)) :=
   shared_ref_copy κ ty.interp
 
+private theorem copy_slot_hasty {slot : Slot} (witness : CopySlot slot) : slot.isHasty := by
+  cases witness <;> rfl
+
+private theorem copy_slot_own {slot : Slot} (witness : CopySlot slot) :
+    OwnershipCopy (slot.own (GF := GF)) := by
+  cases witness with
+  | value ty => exact (layout_copy ty).own_copy
+  | function scheme =>
+    intro tid vs
+    unfold Slot.own functionOwnership
+    infer_instance
+  | shared κ ty => exact shared_slot_copy κ ty
+  | sharedNested κ pointer => exact shared_ref_copy κ pointer.interp
+
 private theorem send_slot_hasty {slot : Slot} (witness : SendSlot slot) : slot.isHasty := by
   cases witness <;> rfl
 
@@ -1032,6 +1076,7 @@ private theorem send_slot_own {slot : Slot} (witness : SendSlot slot) :
   cases witness with
   | function scheme => exact function_ownership_send scheme.interp
   | box ty => exact box_ownership_send ty.width ty.interp.own (layout_send ty)
+  | value ty => exact layout_send ty
 
 private theorem interp_variant {types : List Layout} {tag : Nat} {ty : Layout}
     (lookup : types[tag]? = some ty) :
@@ -1241,6 +1286,21 @@ theorem send_context_excludes_loans {input : OwnedDerivation.Context} {p : Expr}
       (p, .blockedBox κ ty) ∉ input ∧ (p, .blockedUnique κ parent ty) ∉ input := by
   refine ⟨?_, ?_, ?_, ?_⟩ <;> intro mem <;> cases send _ mem
 
+theorem capture_context_copy (env : Environment) (input : OwnedDerivation.Context)
+    (copy : ∀ entry ∈ input, CopySlot entry.2) (tid : NaInvPoolName) :
+    Persistent (typeCtx tid (Context.interp (GF := GF) env input)) := by
+  induction input with
+  | nil => change Persistent (iprop(True) : IProp GF); infer_instance
+  | cons entry rest ih =>
+    obtain ⟨p, slot⟩ := entry
+    have witness := copy (p, slot) List.mem_cons_self
+    rw [hasty_interp_cons _ _ _ _ (copy_slot_hasty witness)]
+    letI (vs : List Value) : Persistent (slot.own (GF := GF) tid vs) := copy_slot_own witness tid vs
+    letI : Persistent (typeCtx tid (Context.interp (GF := GF) env rest)) :=
+      ih (fun a mem => copy a (List.mem_cons_of_mem _ mem))
+    unfold typeCtx typeCtxEntry
+    infer_instance
+
 theorem send_context_interp (env : Environment) (input : OwnedDerivation.Context)
     (send : ∀ entry ∈ input, SendSlot entry.2) (sender receiver : NaInvPoolName) :
     typeCtx sender (Context.interp (GF := GF) env input) ⊢ typeCtx receiver (Context.interp env input) := by
@@ -1293,7 +1353,7 @@ private theorem scoped_with_head {scope : List String} {p : Expr} {slot : Slot} 
   · exact pathsBound a mem
 
 private theorem instruction_retained_bound {scope L E input rhs output}
-    (instr : Instruction scope L E input rhs output) :
+    (instr : PrimitiveInstruction scope L E input rhs output) :
     ∀ a ∈ output.retained, PathBound scope a.1 := by
   cases instr
   case assign _ dst _ _ => exact scoped_with_head dst (by simp)
@@ -2604,11 +2664,9 @@ theorem context_incl_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
     exact tctx_incl_frame_r E L (Context.interp env suffix) ih
   | slot p sub => exact slot_incl_interp E L (env.close p) available sub
   | copy p copy =>
-    cases copy with
-    | value ty => exact copy_tctx_incl E L (env.close p) ty.interp.own (layout_copy ty).own_copy
-    | shared κ ty => exact copy_tctx_incl E L (env.close p) (Slot.shared κ ty).own (shared_slot_copy κ ty)
-    | sharedNested κ pointer =>
-      exact copy_tctx_incl E L (env.close p) (Slot.sharedNested κ pointer).own (shared_ref_copy κ pointer.interp)
+    rw [hasty_interp_cons _ _ _ _ (copy_slot_hasty copy),
+      hasty_interp_cons _ _ _ _ (copy_slot_hasty copy), hasty_interp_cons _ _ _ _ (copy_slot_hasty copy)]
+    exact copy_tctx_incl E L (env.close p) _ (copy_slot_own copy)
   | product changeCtx => exact product_context_interp E L env changeCtx
   | splitUnique p κ fields =>
     rw [product_unique_parts_interp]
@@ -2743,8 +2801,8 @@ private theorem borrowed_type_result (env : Environment) (kind : BorrowKind) (κ
 
 /-- Interpret the syntax-directed input/output judgment with the original
 operand order and exact Read and Write transitions. -/
-theorem instruction_typed {scope L required input rhs output}
-    (instr : Instruction scope L required input rhs output) (E : ExternalCtx)
+theorem primitive_instruction_typed {scope L required input rhs output}
+    (instr : PrimitiveInstruction scope L required input rhs output) (E : ExternalCtx)
     (available : required ⊆ E) (env : Environment) :
     ⊢ typedInstruction E L (Context.interp (GF := GF) env input) (env.close rhs) (output.interp env) := by
   cases instr with
@@ -2962,6 +3020,78 @@ private theorem borrowed_case_dispatch (E : ExternalCtx) (L : LocalCtx) (C : Con
     iapply typed_body_tctx_incl E L C take
     exact type_case_shr' E L C rest p κ types branches live checked
 
+private theorem typed_function_intro {n : Nat} {scope : List String} {input : OwnedDerivation.Context}
+    (fn : FunctionIntro n) (distinct : fn.params.toList.Nodup)
+    (returnFresh : fn.ret ∉ fn.params.toList) (selfFresh : fn.self ∉ fn.ret :: fn.params.toList)
+    (captures : CaptureContext (visibleScope scope fn.binders) input)
+    (bodyClosed : fn.body.Closed (fn.bodyScope scope))
+    (checked : ∀ (x : fn.scheme.Parameter) (κ : Lft) (k : Value) (bodyEnv : Environment),
+      let sig := fn.scheme.instantiate x
+      bodyEnv.names.Perm (fn.bodyScope scope) → bodyEnv.close (.var fn.ret) = k.toExpr →
+      (∀ a ∈ fn.bodyContext sig input, PathBound (fn.bodyScope scope) a.1) →
+      ⊢ typedBody (sig.external κ) [(κ, [])] [returnEntry [(κ, [])] k sig.result]
+        (Context.interp bodyEnv (fn.bodyContext sig input)) (bodyEnv.close fn.body))
+    (E : ExternalCtx) (L : LocalCtx) (env : Environment) (names : env.names.Perm scope) :
+    ⊢ typedInstruction E L (Context.interp env input) (env.close fn.expr)
+      ((⟨[], some (.function fn.scheme)⟩ : InstructionOutput).interp env) := by
+  let outer := visibleEnv env fn.binders
+  let outerScope := visibleScope scope fn.binders
+  have outerNames : outer.names.Perm outerScope := by
+    rw [visible_env_names]
+    exact names.filter (fun x => !fn.binders.contains x)
+  have binderFresh : ∀ p ∈ fn.binders, p ∉ outerScope := by
+    intro p binder mem
+    have keep := (List.mem_filter.mp mem).2
+    simp [binder] at keep
+  let code := outer.close fn.body
+  have closed : code.Closed (Binder.names (.named fn.self :: .named fn.ret :: (fn.params.map Binder.named).toList)) := by
+    rw [function_binder_names]
+    exact close_for_params outer outerNames bodyClosed
+  let f := Value.recursive (.named fn.self) (.named fn.ret :: (fn.params.map Binder.named).toList) code closed
+  let closedCaptures := Context.interp (GF := GF) env input
+  have lowered (x : fn.scheme.Parameter) (κ : Lft) (k : Value) (args : Vector Value n) :
+      let fp := fn.scheme.interp (GF := GF);
+      ⊢ typedBody ((fp x).external κ) [(κ, [])] [returnCont κ k (packedBox (fp x).result)]
+        (.hasty f.toExpr (functionOwnership fp) :: (functionInputs (fp x) args ++ closedCaptures))
+        (functionBody (.named fn.self) (.named fn.ret) (fn.params.map Binder.named) code closed k args) := by
+    let sig := fn.scheme.instantiate x
+    let bindings : Environment := (((fn.params.zip args).toList.reverse ++ [(fn.ret, k)]) ++ [(fn.self, f)])
+    let bodyEnv : Environment := ((outer ++ (fn.params.zip args).toList.reverse) ++ [(fn.ret, k)]) ++ [(fn.self, f)]
+    have append : bodyEnv = outer ++ bindings := by simp [bodyEnv, bindings, List.append_assoc]
+    obtain ⟨bodyNames, retValue, selfValue, values⟩ :=
+      close_recursive_binders outer outerNames fn.self fn.ret fn.params distinct returnFresh selfFresh binderFresh f k args
+    have context : Context.interp (GF := GF) bodyEnv input = closedCaptures := by
+      rw [append, interp_extend_env outer bindings input outerScope outerNames captures.paths]
+      unfold closedCaptures Context.interp
+      apply List.map_congr_left
+      intro a member
+      obtain ⟨p, slot⟩ := a
+      change slot.entry (GF := GF) ((visibleEnv env fn.binders).close p) = slot.entry (env.close p)
+      rw [close_visible_path env (captures.paths (p, slot) member)]
+    have bodyCode : bodyEnv.close fn.body =
+        functionBody (.named fn.self) (.named fn.ret) (fn.params.map Binder.named) code closed k args := by
+      rw [append, close_append, instantiate_recursive_function fn.self fn.ret fn.params code closed k args]
+    have tailBound : ∀ a ∈ argumentContext fn.params sig.slots ++ input, PathBound (fn.bodyScope scope) a.1 := by
+      intro a mem
+      rcases List.mem_append.mp mem with arg | capture
+      · exact argument_paths fn.params sig.slots
+          (fun p hp => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_append_left _ hp))) a arg
+      · exact path_weaken (captures.paths a capture)
+          (fun _ hp => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_append_right _ hp)))
+    have typed := checked x κ k bodyEnv bodyNames retValue (scoped_with_head (.var List.mem_cons_self) tailBound)
+    change ⊢ typedBody (sig.external κ) [(κ, [])] [returnEntry [(κ, [])] k sig.result]
+      (.hasty f.toExpr (Slot.function fn.scheme).own :: (functionInputs sig.interp args ++ closedCaptures))
+      (functionBody (.named fn.self) (.named fn.ret) (fn.params.map Binder.named) code closed k args)
+    rw [function_inputs_interp]
+    change ⊢ typedBody _ _ _ (Context.interp bodyEnv
+      ((.var fn.self, .function fn.scheme) :: (argumentContext fn.params sig.slots ++ input))) _ at typed
+    rw [hasty_interp_cons bodyEnv (.var fn.self) (.function fn.scheme) _ rfl, selfValue, interp_append,
+      argument_context_interp _ _ _ _ values, context, bodyCode] at typed
+    exact typed
+  rw [FunctionIntro.expr, ← Vector.toList_map, close_rec_visible, function_binder_names]
+  exact type_rec_captures E L fn.scheme.interp fn.self fn.ret (fn.params.map Binder.named) code closed closedCaptures
+    (capture_context_copy env input captures.copy) (send_context_interp env input captures.send) lowered
+
 theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy required} (derivation : Body ret returnL scope T e localCont L returnTy required)
     (E : ExternalCtx) (available : required ⊆ E) (C : ContCtx GF) (env : Environment) (names : env.names.Perm scope)
     (matching : ContinuationsInterp returnL ret env localCont C returnTy) (pathsBound : ∀ a ∈ T, PathBound scope a.1) :
@@ -2972,7 +3102,7 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     rw [close_let env _ _ _ (fresh_for_let env names fresh)]
     iapply type_let E L C (Context.interp env T) (Context.interp env rest)
       (Context.interp env input) (output.interp env) (.named x) (env.close rhs) (env.close next)
-      (close_for_binder env x names (body_closed tail)) (instruction_typed instr E available env)
+      (close_for_binder env x names (body_closed tail)) (primitive_instruction_typed instr E available env)
       (extract_inputs_frame_interp E L env take)
     iintro %v
     have restBound := inputs_frame_bound take pathsBound
@@ -2987,6 +3117,19 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     rw [interp_append, output_bind_interp env names output x fresh outBound v,
       interp_extend env x v rest scope names restBound, close_extend] at typed
     exact typed
+  | @letFunctionInstr ret returnL returnTy required L localCont scope T input rest name next n
+      fn distinct returnFresh selfFresh captures callee fresh take tail calleeIH tailIH =>
+    have instruction := typed_function_intro fn distinct returnFresh selfFresh captures
+      (body_closed (callee (closureParameter fn.scheme) static))
+      (fun x κ k bodyEnv bodyNames retValue bound =>
+        calleeIH x κ _ (fun _ h => h) _ bodyEnv bodyNames (.nil retValue) bound)
+      E L env names
+    rw [close_let env _ _ _ (fresh_for_let env names fresh)]
+    iapply type_let E L C (Context.interp env T) (Context.interp env rest) (Context.interp env input)
+      (fun v => [.hasty v.toExpr (Slot.function fn.scheme).own]) (.named name) (env.close fn.expr) (env.close next)
+      (close_for_binder env name names (body_closed tail)) instruction (extract_inputs_frame_interp E L env take)
+    exact typed_under_binder E L ret localCont C env scope name rest (.function fn.scheme)
+      next names matching (inputs_frame_bound take pathsBound) fresh rfl (tailIH E available C)
   | @seqInstr ret returnL returnTy required L localCont scope T input rest output rhs next
       instr take tail ih =>
     rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?])]
@@ -2998,7 +3141,7 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
           funext v
           exact List.append_nil _
         rw [← eq]
-        exact instruction_typed instr E available env)
+        exact primitive_instruction_typed instr E available env)
       (extract_inputs_frame_interp E L env take)
     have context : ∀ a ∈ output ++ rest, PathBound scope a.1 := by
       intro a mem
@@ -3409,86 +3552,37 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
       next names matching pathsBound fresh rfl (tailIH E available C)
   | @letRecFunctionCapture ret returnL returnTy required L localCont n m scope T name self calleeRet capture fn next
       params scheme capturedScheme fresh distinct returnFresh selfFresh visible captured callee tail calleeIH tailIH =>
-    let binders := self :: calleeRet :: params.toList
-    let outer := visibleEnv env binders
-    let outerScope := visibleScope scope binders
-    have outerNames : outer.names.Perm outerScope := by
-      rw [show outer.names = visibleScope env.names binders from visible_env_names env binders]
-      exact names.filter (fun x => !binders.contains x)
-    have binderFresh : ∀ p ∈ binders, p ∉ outerScope := by
-      intro p binder mem
-      have keep := (List.mem_filter.mp mem).2
-      simp [binder] at keep
-    let code := outer.close fn
-    have closed : code.Closed (Binder.names (.named self :: .named calleeRet :: (params.map Binder.named).toList)) := by
-      rw [function_binder_names]
-      exact close_for_params outer outerNames (body_closed (callee (closureParameter scheme) static))
-    let f := Value.recursive (.named self) (.named calleeRet :: (params.map Binder.named).toList) code closed
-    let captures : OwnedDerivation.Context := [(.var capture, .function capturedScheme)]
-    let closedCaptures := Context.interp (GF := GF) env captures
+    let declaration : FunctionIntro n := ⟨self, calleeRet, params, scheme, fn⟩
+    let input : OwnedDerivation.Context := [(.var capture, .function capturedScheme)]
     have capturePath := pathsBound _ captured
     have captureInScope : capture ∈ scope := by cases capturePath; assumption
-    have captureInOuter : capture ∈ outerScope := List.mem_filter.mpr ⟨captureInScope, by simp [binders, visible]⟩
-    have closedPath : (env.close (.var capture)).Closed [] := scope_after env names (path_closed capturePath)
-    have copy (tid : NaInvPoolName) : Persistent (typeCtx tid closedCaptures) := by
-      simp only [closedCaptures, captures, Context.interp, List.map_cons, List.map_nil, Slot.entry,
-        Slot.own, typeCtx, typeCtxEntry, functionOwnership]
-      infer_instance
-    have send (source target : NaInvPoolName) : typeCtx source closedCaptures ⊢ typeCtx target closedCaptures := by
-      have same : typeCtx source closedCaptures = typeCtx target closedCaptures := rfl
-      rw [same]
-    have checked (x : scheme.Parameter) (κ : Lft) (k : Value) (args : Vector Value n) :
-        let fp := scheme.interp (GF := GF);
-        ⊢ typedBody ((fp x).external κ) [(κ, [])] [returnCont κ k (packedBox (fp x).result)]
-          (.hasty f.toExpr (functionOwnership fp) :: (functionInputs (fp x) args ++ closedCaptures))
-          (functionBody (.named self) (.named calleeRet) (params.map Binder.named) code closed k args) := by
-      let signature := scheme.instantiate x
-      let bindings : Environment := (((params.zip args).toList.reverse ++ [(calleeRet, k)]) ++ [(self, f)])
-      let bodyEnv : Environment := ((outer ++ (params.zip args).toList.reverse) ++ [(calleeRet, k)]) ++ [(self, f)]
-      have append : bodyEnv = outer ++ bindings := by simp [bodyEnv, bindings, List.append_assoc]
-      obtain ⟨bodyNames, retValue, selfValue, values⟩ :=
-        close_recursive_binders outer outerNames self calleeRet params distinct returnFresh selfFresh binderFresh f k args
-      have captureValue : bodyEnv.close (.var capture) = env.close (.var capture) := by
-        rw [append, close_append, close_visible_var env binders capture visible, close_closed _ _ closedPath]
-      have context : Context.interp (GF := GF) bodyEnv captures = closedCaptures := by
-        simp only [captures, closedCaptures, Context.interp, List.map_cons, List.map_nil, captureValue]
-      have bodyCode : bodyEnv.close fn =
-          functionBody (.named self) (.named calleeRet) (params.map Binder.named) code closed k args := by
-        rw [append, close_append, instantiate_recursive_function self calleeRet params code closed k args]
-      have bound : ∀ a ∈ (argumentContext params signature.slots ++ captures),
-          PathBound (self :: calleeRet :: (params.toList ++ outerScope)) a.1 := by
-        intro a mem
-        rcases List.mem_append.mp mem with arg | frame
-        · exact argument_paths params signature.slots
-            (fun p hp => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_append_left _ hp))) a arg
-        · rcases List.mem_singleton.mp frame with rfl
-          exact .var (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_append_right _ captureInOuter)))
-      have typed := calleeIH x κ (signature.external κ) (fun _ h => h) _ bodyEnv
-        bodyNames (.nil retValue) (scoped_with_head (.var List.mem_cons_self) bound)
-      rw [hasty_interp_cons bodyEnv (.var self) (.function scheme) _ rfl, selfValue, interp_append, argument_context_interp _ _ _ _ values,
-        context, bodyCode] at typed
-      change ⊢ typedBody (signature.external κ) [(κ, [])] [returnEntry [(κ, [])] k signature.result]
-        (.hasty f.toExpr (Slot.function scheme).own :: (functionInputs signature.interp args ++ closedCaptures))
-        (functionBody (.named self) (.named calleeRet) (params.map Binder.named) code closed k args)
-      rw [function_inputs_interp]
-      exact typed
+    have traits : CaptureContext (visibleScope scope declaration.binders) input := by
+      constructor
+      · intro a mem
+        rcases List.mem_singleton.mp mem with rfl
+        exact .var (List.mem_filter.mpr ⟨captureInScope, by simpa [declaration, FunctionIntro.binders] using visible⟩)
+      · intro a mem
+        rcases List.mem_singleton.mp mem with rfl
+        exact .function capturedScheme
+      · intro a mem
+        rcases List.mem_singleton.mp mem with rfl
+        exact .function capturedScheme
+    have instruction := typed_function_intro declaration distinct returnFresh selfFresh traits
+      (body_closed (callee (closureParameter scheme) static))
+      (fun x κ k bodyEnv bodyNames retValue bound =>
+        calleeIH x κ _ (fun _ h => h) _ bodyEnv bodyNames (.nil retValue) bound)
+      E L env names
     let own := (Slot.function capturedScheme).own (GF := GF)
-    have ownCopy : OwnershipCopy own := by
-      intro tid vs
-      unfold own Slot.own functionOwnership
-      infer_instance
-    have member : .hasty (env.close (.var capture)) own ∈ Context.interp (GF := GF) env T :=
+    have member : .hasty (env.close (.var capture)) own ∈ Context.interp env T :=
       List.mem_map_of_mem (f := fun a : Expr × Slot => a.2.entry (env.close a.1)) captured
-    have extract : TypeCtxExtractCtx E L closedCaptures (Context.interp (GF := GF) env T) (Context.interp env T) :=
-      copy_elem_of_tctx_incl E L _ _ own ownCopy member
-    rw [close_let env _ _ _ (fresh_for_let env names fresh), ← Vector.toList_map,
-      close_rec_visible, function_binder_names]
-    iapply type_let E L C (Context.interp env T) (Context.interp env T) closedCaptures
+    have extract : TypeCtxExtractCtx E L (Context.interp env input) (Context.interp env T) (Context.interp env T) :=
+      copy_elem_of_tctx_incl E L _ _ own (copy_slot_own (.function capturedScheme)) member
+    rw [close_let env _ _ _ (fresh_for_let env names fresh)]
+    change ⊢ typedBody E L C (Context.interp env T)
+      (.letIn (.named name) (env.close declaration.expr) (env.close next))
+    iapply type_let E L C (Context.interp env T) (Context.interp env T) (Context.interp env input)
       (fun v => [.hasty v.toExpr (Slot.function scheme).own]) (.named name) _ (env.close next)
-      (close_for_binder env name names (body_closed tail))
-      (type_rec_captures E L scheme.interp self calleeRet (params.map Binder.named) code closed
-        closedCaptures copy send checked)
-      extract
+      (close_for_binder env name names (body_closed tail)) instruction extract
     exact typed_under_binder E L ret localCont C env scope name T (.function scheme)
       next names matching pathsBound fresh rfl (tailIH E available C)
   | @call ret returnL returnTy required L localCont n scope T rest fn label resultName slot frame
@@ -3591,6 +3685,20 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     have extract := extract_interp (GF := GF) E L env take
     iapply typed_body_tctx_incl E L C (tctx_incl_trans E L extract (tctx_drop_head E L _ _))
     exact ih E available C env names matching (extract_rest_bound take pathsBound)
+
+/-- Soundness for an independent instruction, including source S-fn. -/
+theorem instruction_typed {scope L required input rhs output}
+    (instr : Instruction scope L required input rhs output) (E : ExternalCtx)
+    (available : required ⊆ E) (env : Environment) (names : env.names.Perm scope) :
+    ⊢ typedInstruction E L (Context.interp (GF := GF) env input) (env.close rhs) (output.interp env) := by
+  cases instr with
+  | primitive derivation => exact primitive_instruction_typed derivation E available env
+  | function fn distinct returnFresh selfFresh captures callee =>
+    exact typed_function_intro fn distinct returnFresh selfFresh captures
+      (body_closed (callee (closureParameter fn.scheme) static))
+      (fun x κ k bodyEnv bodyNames retValue bound =>
+        body_typed_with_locals (callee x κ) _ (fun _ h => h) _ bodyEnv bodyNames (.nil retValue) bound)
+      E L env names
 
 theorem body_typed {ret scope T e L returnTy required}
     (derivation : Body ret L scope T e [] L returnTy required) (E : ExternalCtx)

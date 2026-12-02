@@ -496,11 +496,12 @@ def Slot.unblock (κ : Lft) : Slot → Slot
     if intersectionKey κ' = intersectionKey κ then .whole pointer.contents else .blockedNestedBox κ' pointer
   | slot => slot
 
-/-- Supported Send entries for detached forks. The layout grammar contains
-only units, products and sums, so an initialized layout carries no local loan. -/
+/-- Structural Send witnesses for capture and fork. The layout grammar
+contains only scalars, products and sums, so an initialized layout carries no local loan. -/
 inductive SendSlot : Slot → Prop where
   | function {n : Nat} (scheme : FunctionScheme n) : SendSlot (.function scheme)
   | box (layout : Layout) : SendSlot (.whole (.initialized layout))
+  | value (layout : Layout) : SendSlot (.value layout)
 
 /-- Recover matching blocked entries in place. All other entries keep their paths and slots. -/
 def unblockContext (κ : Lft) (T : Context) : Context :=
@@ -907,6 +908,7 @@ inductive ProductContext : Context → Context → Prop where
 /-- Slots that supply the Copy ownership law without opening a borrow. -/
 inductive CopySlot : Slot → Prop where
   | value (ty : Layout) : CopySlot (.value ty)
+  | function {n : Nat} (scheme : FunctionScheme n) : CopySlot (.function scheme)
   | shared (κ : Lft) (ty : Layout) : CopySlot (.shared κ ty)
   | sharedNested (κ : Lft) (pointer : NestedPointer) : CopySlot (.sharedNested κ pointer)
 
@@ -989,81 +991,110 @@ def InstructionOutput.bind (output : InstructionOutput) (x : String) : Context :
 
 /-- Syntax-only judgment for the frozen returning instructions. The input
 list is in operand order and every layout or access premise is syntactic. -/
-inductive Instruction (scope : List String) (L : LocalCtx) (E : ExternalCtx) :
+inductive PrimitiveInstruction (scope : List String) (L : LocalCtx) (E : ExternalCtx) :
     Context → Expr → InstructionOutput → Prop where
   | new (n : Nat) :
-      Instruction scope L E [] (newExpr (n : Int)) ⟨[], some (.whole (.uninit n))⟩
+      PrimitiveInstruction scope L E [] (newExpr (n : Int)) ⟨[], some (.whole (.uninit n))⟩
   | intLiteral (z : Int) :
-      Instruction scope L E [] (.lit (.int z)) ⟨[], some (.value .integer)⟩
+      PrimitiveInstruction scope L E [] (.lit (.int z)) ⟨[], some (.value .integer)⟩
   | boolLiteral (b : Bool) :
-      Instruction scope L E [] (Typing.boolLiteral b).toExpr ⟨[], some (.value .boolean)⟩
+      PrimitiveInstruction scope L E [] (Typing.boolLiteral b).toExpr ⟨[], some (.value .boolean)⟩
   | path {p : Expr} {slot : Slot} (bound : PathBound scope p) (hasty : slot.isHasty) :
-      Instruction scope L E [(p, slot)] p ⟨[], some slot⟩
+      PrimitiveInstruction scope L E [(p, slot)] p ⟨[], some slot⟩
   | intOp {p q : Expr} (op : IntOp) (left : PathBound scope p) (right : PathBound scope q) :
-      Instruction scope L E [(p, .value .integer), (q, .value .integer)] (.binOp op.binOp p q)
+      PrimitiveInstruction scope L E [(p, .value .integer), (q, .value .integer)] (.binOp op.binOp p q)
         ⟨[], some (.value (intOpLayout op))⟩
   | delete {p : Expr} (ty : Contents) (bound : PathBound scope p) :
-      Instruction scope L E [(p, .whole ty)] (deleteExpr (ty.width : Int) p) ⟨[], none⟩
+      PrimitiveInstruction scope L E [(p, .whole ty)] (deleteExpr (ty.width : Int) p) ⟨[], none⟩
   | assign {dst src dstIn dstOut slot ty} (value : Boxable slot ty)
       (dstBound : PathBound scope dst) (srcBound : PathBound scope src)
       (write : WriteAccess L E dstIn ty dstOut) :
-      Instruction scope L E [(dst, dstIn), (src, slot)] (.write .na1 dst src) ⟨[(dst, dstOut)], none⟩
+      PrimitiveInstruction scope L E [(dst, dstIn), (src, slot)] (.write .na1 dst src) ⟨[(dst, dstOut)], none⟩
   | deref {p slot ty srcIn srcOut} (value : Boxable slot ty) (bound : PathBound scope p)
       (read : ReadAccess L E srcIn ty srcOut) :
-      Instruction scope L E [(p, srcIn)] (.read .na1 p) ⟨[(p, srcOut)], some slot⟩
+      PrimitiveInstruction scope L E [(p, srcIn)] (.read .na1 p) ⟨[(p, srcOut)], some slot⟩
   /-- Frozen S-deref-bor-own. The input view is consumed. The final
   continuation may still use any separately extracted shared copy. -/
   | derefCoreOwner {p κ allocation} {ty : CoreType} (kind : BorrowKind)
       (bound : PathBound scope p) (live : CallLifetime L κ E) :
-      Instruction scope L E [(p, kind.nestedSlot κ (.ownedType allocation ty))] (.read .na1 p)
+      PrimitiveInstruction scope L E [(p, kind.nestedSlot κ (.ownedType allocation ty))] (.read .na1 p)
         ⟨[], some (kind.coreSlot κ ty)⟩
   /-- Frozen S-deref-bor-bor. The inner pointer is unique, and the outer
   lifetime must be included in the inner lifetime. -/
   | derefCoreUnique {p outer inner} {ty : CoreType} (kind : BorrowKind)
       (bound : PathBound scope p) (live : CallLifetime L outer E)
       (incl : LifetimeInclusion L E outer inner) :
-      Instruction scope L E [(p, kind.nestedSlot outer (.uniqueType inner ty))] (.read .na1 p)
+      PrimitiveInstruction scope L E [(p, kind.nestedSlot outer (.uniqueType inner ty))] (.read .na1 p)
         ⟨[], some (kind.coreSlot outer ty)⟩
   | memcpy {dst src dstIn dstOut srcIn srcOut ty}
       (dstBound : PathBound scope dst) (srcBound : PathBound scope src)
       (write : WriteAccess L E dstIn ty dstOut) (read : ReadAccess L E srcIn ty srcOut) :
-      Instruction scope L E [(dst, dstIn), (src, srcIn)]
+      PrimitiveInstruction scope L E [(dst, dstIn), (src, srcIn)]
         (memcpyExpr dst (.lit (.int ty.width)) src) ⟨[(dst, dstOut), (src, srcOut)], none⟩
   | sumUnit {dst dstIn dstOut variants} {tag : Nat} (bound : PathBound scope dst)
       (lookup : variants[tag]? = some .unit)
       (write : WriteAccess L E dstIn (.initialized (.sum variants)) dstOut) :
-      Instruction scope L E [(dst, dstIn)] (sumUnitExpr (tag : Int) dst) ⟨[(dst, dstOut)], none⟩
+      PrimitiveInstruction scope L E [(dst, dstIn)] (sumUnitExpr (tag : Int) dst) ⟨[(dst, dstOut)], none⟩
   /-- The frozen unit injection for a sum with general finite payload types. -/
   | coreSumUnit {dst dstIn dstOut variants} {tag : Nat} (bound : PathBound scope dst)
       (lookup : variants[tag]? = some (.layout .unit))
       (write : WriteAccess L E dstIn (.typed (.sum variants)) dstOut) :
-      Instruction scope L E [(dst, dstIn)] (sumUnitExpr (tag : Int) dst) ⟨[(dst, dstOut)], none⟩
+      PrimitiveInstruction scope L E [(dst, dstIn)] (sumUnitExpr (tag : Int) dst) ⟨[(dst, dstOut)], none⟩
   | sumAssign {dst src dstIn dstOut slot payload variants} {tag : Nat}
       (value : Boxable slot (.initialized payload))
       (dstBound : PathBound scope dst) (srcBound : PathBound scope src)
       (lookup : variants[tag]? = some payload)
       (write : WriteAccess L E dstIn (.initialized (.sum variants)) dstOut) :
-      Instruction scope L E [(dst, dstIn), (src, slot)] (sumAssignExpr (tag : Int) dst src)
+      PrimitiveInstruction scope L E [(dst, dstIn), (src, slot)] (sumAssignExpr (tag : Int) dst src)
         ⟨[(dst, dstOut)], none⟩
   | sumMemcpy {dst src dstIn dstOut srcIn srcOut payload variants} {tag : Nat}
       (dstBound : PathBound scope dst) (srcBound : PathBound scope src)
       (lookup : variants[tag]? = some payload)
       (write : WriteAccess L E dstIn (.initialized (.sum variants)) dstOut)
       (read : ReadAccess L E srcIn (.initialized payload) srcOut) :
-      Instruction scope L E [(dst, dstIn), (src, srcIn)]
+      PrimitiveInstruction scope L E [(dst, dstIn), (src, srcIn)]
         (sumMemcpyExpr (tag : Int) (payload.width : Int) dst src) ⟨[(dst, dstOut), (src, srcOut)], none⟩
 
-theorem Instruction.derefBorrowedOwner {scope L E p κ allocation ty} (kind : BorrowKind)
+theorem PrimitiveInstruction.derefBorrowedOwner {scope L E p κ allocation ty} (kind : BorrowKind)
     (bound : PathBound scope p) (live : CallLifetime L κ E) :
-    Instruction scope L E [(p, kind.nestedSlot κ (.owned allocation ty))] (.read .na1 p)
+    PrimitiveInstruction scope L E [(p, kind.nestedSlot κ (.owned allocation ty))] (.read .na1 p)
       ⟨[], some (kind.slot κ ty)⟩ :=
   .derefCoreOwner (ty := .layout ty) kind bound live
 
-theorem Instruction.derefBorrowedUnique {scope L E p outer inner ty} (kind : BorrowKind)
+theorem PrimitiveInstruction.derefBorrowedUnique {scope L E p outer inner ty} (kind : BorrowKind)
     (bound : PathBound scope p) (live : CallLifetime L outer E) (incl : LifetimeInclusion L E outer inner) :
-    Instruction scope L E [(p, kind.nestedSlot outer (.unique inner ty))] (.read .na1 p)
+    PrimitiveInstruction scope L E [(p, kind.nestedSlot outer (.unique inner ty))] (.read .na1 p)
       ⟨[], some (kind.slot outer ty)⟩ :=
   .derefCoreUnique (ty := .layout ty) kind bound live incl
+
+/-- A captured path is visible outside the function's binders and
+supplies both of the frozen capture traits. -/
+structure CaptureContext (scope : List String) (input : Context) : Prop where
+  paths : ∀ entry ∈ input, PathBound scope entry.1
+  copy : ∀ entry ∈ input, CopySlot entry.2
+  send : ∀ entry ∈ input, SendSlot entry.2
+
+/-- A source function instruction with guarded, named self and an ordered
+parameter vector. The caller supplies the capture context separately. -/
+structure FunctionIntro (arity : Nat) where
+  self : String
+  ret : String
+  params : Vector String arity
+  scheme : FunctionScheme arity
+  body : Expr
+
+def FunctionIntro.binders {n : Nat} (intro : FunctionIntro n) : List String :=
+  intro.self :: intro.ret :: intro.params.toList
+
+def FunctionIntro.bodyScope {n : Nat} (intro : FunctionIntro n) (scope : List String) : List String :=
+  intro.self :: intro.ret :: (intro.params.toList ++ visibleScope scope intro.binders)
+
+def FunctionIntro.bodyContext {n : Nat} (intro : FunctionIntro n) (signature : FunctionSignature n)
+    (captures : Context) : Context :=
+  (.var intro.self, .function intro.scheme) :: (argumentContext intro.params signature.slots ++ captures)
+
+def FunctionIntro.expr {n : Nat} (intro : FunctionIntro n) : Expr :=
+  .recursive (.named intro.self) (.named intro.ret :: intro.params.toList.map Binder.named) intro.body
 
 /-- A syntax-directed body derivation with a single unary return
 continuation expecting a boxed layout and a lexical list of local targets.
@@ -1077,13 +1108,26 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
     (external : ExternalCtx := []) → Prop where
   /-- Frozen F-let, with independently derivable instruction inputs and outputs. -/
   | letInstr {ret returnL returnTy external current localCont scope T input rest output x rhs next}
-      (instr : Instruction scope current external input rhs output)
+      (instr : PrimitiveInstruction scope current external input rhs output)
       (fresh : x ∉ scope) (take : ExtractInputs T input rest)
       (tail : Body ret returnL (x :: scope) (output.bind x ++ rest) next localCont current returnTy external) :
       Body ret returnL scope T (.letIn (.named x) rhs next) localCont current returnTy external
+  /-- Bind a separately checked S-fn using the same context extraction as F-let. -/
+  | letFunctionInstr {ret returnL returnTy external current localCont scope T input rest x next n}
+      (intro : FunctionIntro n) (distinct : intro.params.toList.Nodup)
+      (returnFresh : intro.ret ∉ intro.params.toList) (selfFresh : intro.self ∉ intro.ret :: intro.params.toList)
+      (captures : CaptureContext (visibleScope scope intro.binders) input)
+      (callee : ∀ (selected : intro.scheme.Parameter) (call : Lft),
+        let signature := intro.scheme.instantiate selected
+        Body intro.ret [(call, [])] (intro.bodyScope scope) (intro.bodyContext signature input) intro.body
+          [] [(call, [])] signature.result (signature.external call))
+      (fresh : x ∉ scope) (take : ExtractInputs T input rest)
+      (tail : Body ret returnL (x :: scope) ((.var x, .function intro.scheme) :: rest) next localCont
+        current returnTy external) :
+      Body ret returnL scope T (.letIn (.named x) intro.expr next) localCont current returnTy external
   /-- Frozen sequencing for an instruction whose output is independent of its result. -/
   | seqInstr {ret returnL returnTy external current localCont scope T input rest output rhs next}
-      (instr : Instruction scope current external input rhs ⟨output, none⟩)
+      (instr : PrimitiveInstruction scope current external input rhs ⟨output, none⟩)
       (take : ExtractInputs T input rest)
       (tail : Body ret returnL scope (output ++ rest) next localCont current returnTy external) :
       Body ret returnL scope T (.letIn .anon rhs next) localCont current returnTy external
@@ -1375,6 +1419,34 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
       {scheme : FunctionScheme n} (take : Extract p (.function scheme) T rest)
       (tail : Body ret returnL scope rest e localCont current returnTy external) :
       Body ret returnL scope T e localCont current returnTy external
+
+/-- Independent instruction derivations include the nonrecursive
+primitive rules and S-fn, whose premise is a source body derivation. -/
+inductive Instruction (scope : List String) (L : LocalCtx) (E : ExternalCtx) :
+    Context → Expr → InstructionOutput → Prop where
+  | primitive {input rhs output} (derivation : PrimitiveInstruction scope L E input rhs output) :
+      Instruction scope L E input rhs output
+  /-- Published S-fn and frozen `type_rec`. Function creation consumes its
+  capture input; Copy can supply another occurrence to the caller's frame. -/
+  | function {input n} (intro : FunctionIntro n) (distinct : intro.params.toList.Nodup)
+      (returnFresh : intro.ret ∉ intro.params.toList) (selfFresh : intro.self ∉ intro.ret :: intro.params.toList)
+      (captures : CaptureContext (visibleScope scope intro.binders) input)
+      (callee : ∀ (selected : intro.scheme.Parameter) (call : Lft),
+        let signature := intro.scheme.instantiate selected
+        Body intro.ret [(call, [])] (intro.bodyScope scope) (intro.bodyContext signature input) intro.body
+          [] [(call, [])] signature.result (signature.external call)) :
+      Instruction scope L E input intro.expr ⟨[], some (.function intro.scheme)⟩
+
+/-- The common F-let interface for independent instructions. -/
+theorem Body.letInstruction {ret returnL returnTy external current localCont scope T input rest output x rhs next}
+    (instr : Instruction scope current external input rhs output)
+    (fresh : x ∉ scope) (take : ExtractInputs T input rest)
+    (tail : Body ret returnL (x :: scope) (output.bind x ++ rest) next localCont current returnTy external) :
+    Body ret returnL scope T (.letIn (.named x) rhs next) localCont current returnTy external := by
+  cases instr with
+  | primitive derivation => exact .letInstr derivation fresh take tail
+  | function intro distinct returnFresh selfFresh captures callee =>
+    exact .letFunctionInstr intro distinct returnFresh selfFresh captures callee fresh take tail
 
 /-- The standard nonrecursive binding has no additional captured paths. -/
 theorem Body.letCont {ret returnL returnTy external current entryL localCont n scope T label cont next}

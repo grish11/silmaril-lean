@@ -399,6 +399,12 @@ theorem send_context_excludes_loans {input : OwnedDerivation.Context} {p : Expr}
 theorem layout_send (layout : Layout) : Packed.Send (layout.interp (GF := GF)) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.layout_send layout
 
+/-- Every structurally copyable ordered capture list has persistent semantic ownership. -/
+theorem capture_context_copy (env : Environment) (input : Context)
+    (copy : ∀ entry ∈ input, CopySlot entry.2) (tid : NaInvPoolName) :
+    Persistent (typeCtx tid (Context.interp (GF := GF) env input)) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.capture_context_copy env input copy tid
+
 /-- Transport exactly the certified child entries to the receiving pool index. -/
 theorem send_context_interp (env : Environment) (input : Context)
     (send : ∀ entry ∈ input, SendSlot entry.2) (sender receiver : NaInvPoolName) :
@@ -439,9 +445,9 @@ theorem write_access_interp (E : ExternalCtx) {required : ExternalCtx} {L : Loca
 /-- Interpret the source input/output judgment from its syntax-only proof. -/
 theorem instruction_typed {scope L required input rhs output}
     (instr : Instruction scope L required input rhs output) (E : ExternalCtx)
-    (available : required ⊆ E) (env : Environment) :
+    (available : required ⊆ E) (env : Environment) (names : env.names.Perm scope) :
     ⊢ typedInstruction E L (Context.interp (GF := GF) env input) (env.close rhs) (output.interp env) :=
-  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.instruction_typed instr E available env
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.instruction_typed instr E available env names
 
 /-- Interpret a body under its ordered lexical continuation context. -/
 theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy required} (derivation : Body ret returnL scope T e localCont L returnTy required)
