@@ -88,9 +88,11 @@ private theorem callee_derived (call : Lft) :
       exact recursive_arm_derived call
     | succ i => simp [variants] at lookup
 
-theorem capture_call_derived : MainDerivation "return" body := by
-  intro root
-  unfold body finishCode recursiveCode
+theorem with_recursive_capture_derived {root : Lifetime.Lft} {tail : Expr}
+    (derived : Body "return" [(root, [])] ["run", "flag", "finish", "return"]
+      [(.var "run", .function scheme), (.var "flag", .whole (.uninit 2)), (.var "finish", .function scheme)] tail) :
+    Body "return" [(root, [])] ["return"] [] (withRecursiveCapture tail) := by
+  unfold withRecursiveCapture finishCode recursiveCode
   apply Body.letFunction #v["input"] scheme (by decide) (by decide) (by decide)
   · intro _ call
     simpa [scheme, SignatureScheme.instantiate, Signature.slots, SignatureArgument.contents, argumentContext,
@@ -102,6 +104,12 @@ theorem capture_call_derived : MainDerivation "return" body := by
     simpa [scheme, SignatureScheme.instantiate, Signature.slots, SignatureArgument.contents, argumentContext,
       Signature.external, Signature.borrowLifetimes, List.filterMap, SignatureArgument.lifetime,
       visibleScope, calleeScope, selfSlot, flagSlot, finishSlot] using callee_derived call
+  exact derived
+
+theorem capture_call_derived : MainDerivation "return" body := by
+  intro root
+  unfold body
+  apply with_recursive_capture_derived
   apply Body.new (n := 1) (by decide)
   apply Body.sumUnit (variants := variants) (tag := 1) (by decide) rfl (.refl _)
   let saved : OwnedDerivation.Context := [runSlot, shadowed, finishSlot]
