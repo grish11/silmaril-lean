@@ -282,6 +282,11 @@ and the key being read. -/
 def loc (ix sk bk rem key : Nat) : Ctr → List Unit :=
   wst (rsts ix sk bk) key 0 0 0 0 0 0 0 0 rem
 
+/-- **The verdict's counter state**: the round's own counters, the key, and the flag the scan
+left. -/
+def vfl (ix fl key : Nat) : Ctr → List Unit :=
+  wst (rsts ix 0 0) key 0 0 0 0 0 0 0 fl 0
+
 /-! ## The bounds -/
 
 /-- One round: a scan per declared state — the quadratic part — plus a traversal of the

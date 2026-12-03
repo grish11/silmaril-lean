@@ -381,7 +381,7 @@ theorem locate_run (ix : Nat) :
     ∀ (as : List RuleTuple) (sk : Nat) (r : RuleTuple) (x y o : List Bool),
       decCountB fRRule.spec as.length x = some (as, y) → as[sk]? = some r →
       ∃ (j : Nat) (c inp : List Bool),
-        j ≤ 3 * x.length + 3 * as.length + 6 ∧ x = c ++ inp ∧
+        j ≤ 3 * x.length + 3 * as.length + 6 ∧ x = c ++ inp ∧ 2 * r.1 + 2 ≤ x.length ∧
         RunsTo tabProgram j
           (cfg .start (QLbl.lst ListSite.rrules LPos.loop) x o (loc ix sk 0 as.length 0))
           (cfg .start (QLbl.val VPos.park) inp (c.reverse ++ o) (loc ix 0 0 0 r.1)) := by
@@ -454,9 +454,11 @@ theorem locate_run (ix : Nat) :
           have hxl : 2 * a.1 + 2 ≤ x.length := by
             rw [hm1, List.length_append, Grammar.length_encNum]
             omega
-          refine ⟨1 + 1 + (2 * a.1 + 2) + (as.length + 1), encNum a.1, m1, ?_, hm1, ?_⟩
+          refine ⟨1 + 1 + (2 * a.1 + 2) + (as.length + 1), encNum a.1, m1, ?_, hm1, ?_, ?_⟩
           · simp only [List.length_cons]
             omega
+          · rw [← har] at *
+            exact hxl
           · rw [← har]
             exact RunsTo.trans (RunsTo.trans (RunsTo.trans hpop hdsp) hkey) hclr
         | succ sk' =>
@@ -472,14 +474,14 @@ theorem locate_run (ix : Nat) :
             exact RunsTo.one h
           have hrule := fRRule_valid.run a x w.2 o (loc ix sk' 0 as.length 0) h1'
             (fun d hd => loc_uses ix sk' 0 as.length 0 d hd)
-          obtain ⟨j', c', inp, hj', hsplit', hrun'⟩ :=
+          obtain ⟨j', c', inp, hj', hsplit', hsrc', hrun'⟩ :=
             ih sk' r w.2 y ((fRRule.enc a).reverse ++ o) h2' (by simpa using hr)
           have hsound : x = fRRule.enc a ++ w.2 := fRRule_valid.sound a x w.2 h1'
           have hcost : fRRule.cost a ≤ 2 * (fRRule.enc a).length := fRRule_valid.cost_le a
-          refine ⟨1 + 1 + fRRule.cost a + j', fRRule.enc a ++ c', inp, ?_, ?_, ?_⟩
-          · have hxlen : x.length = (fRRule.enc a).length + w.2.length := by
-              rw [hsound, List.length_append]
-            simp only [List.length_cons]
+          have hxlen : x.length = (fRRule.enc a).length + w.2.length := by
+            rw [hsound, List.length_append]
+          refine ⟨1 + 1 + fRRule.cost a + j', fRRule.enc a ++ c', inp, ?_, ?_, by omega, ?_⟩
+          · simp only [List.length_cons]
             omega
           · rw [hsound, hsplit', List.append_assoc]
           · have hchain := RunsTo.trans (RunsTo.trans (RunsTo.trans hpop hdsp) hrule) hrun'
@@ -494,7 +496,7 @@ count is loaded onto the subject list's counter. -/
 theorem passA_run {bs : List Bool} {t : QueryTuple} {rest : List Bool}
     (h : specQuery bs = some (t, rest)) (ix sk : Nat) (o : List Bool) :
     ∃ (j : Nat) (c x y : List Bool),
-      j ≤ 4 * bs.length + 2 ∧ bs = c ++ x ∧
+      j ≤ 4 * bs.length + 2 ∧ bs = c ++ x ∧ t.2.2.1.length ≤ bs.length ∧
       decCountB fRRule.spec t.2.2.1.length x = some (t.2.2.1, y) ∧
       RunsTo tabProgram j
         (cfg .start (QLbl.lst ListSite.rstates LPos.l1) bs o (loc ix sk 0 0 0))
@@ -533,7 +535,7 @@ theorem passA_run {bs : List Bool} {t : QueryTuple} {rest : List Bool}
         = List.replicate v.1 () from List.append_nil _, loc_c0] at h'
       exact h'
     refine ⟨fRStates.cost t.1 + fRLetters.cost t.2.1 + (2 * v.1 + 2),
-      fRStates.enc t.1 ++ (fRLetters.enc t.2.1 ++ encNum v.1), v.2, b3, ?_, ?_, ?_, ?_⟩
+      fRStates.enc t.1 ++ (fRLetters.enc t.2.1 ++ encNum v.1), v.2, b3, ?_, ?_, ?_, ?_, ?_⟩
     · have hc1 : fRStates.cost t.1 ≤ 2 * (fRStates.enc t.1).length := fRStates_valid.cost_le t.1
       have hc2 : fRLetters.cost t.2.1 ≤ 2 * (fRLetters.enc t.2.1).length :=
         fRLetters_valid.cost_le t.2.1
@@ -546,6 +548,13 @@ theorem passA_run {bs : List Bool} {t : QueryTuple} {rest : List Bool}
       omega
     · rw [hsound1, hsound2, hb2]
       simp only [List.append_assoc]
+    · have hl1 : bs.length = (fRStates.enc t.1).length + b1.length := by
+        rw [hsound1, List.length_append]
+      have hl2 : b1.length = (fRLetters.enc t.2.1).length + b2.length := by
+        rw [hsound2, List.length_append]
+      have hl3 : b2.length = 2 * v.1 + 2 + v.2.length := by
+        rw [hb2, List.length_append, Grammar.length_encNum]
+      omega
     · rw [hlen]
       exact hs3
     · rw [hlen]
@@ -642,5 +651,243 @@ theorem skip_all (ix : Nat) :
         · have hchain := RunsTo.trans (RunsTo.trans (RunsTo.trans hpop hdsp) hrule) hrun'
           rw [List.reverse_append, List.append_assoc]
           exact hchain
+
+/-! ## One round
+
+The traversal locates the item, the scan decides it, and the round either advances the index
+or rejects. -/
+
+theorem vfl_flag_val (ix fl key : Nat) : vfl ix fl key .flag = List.replicate fl () := rfl
+
+theorem vfl_flag (ix fl key m : Nat) :
+    Function.update (vfl ix fl key) .flag (List.replicate m ()) = vfl ix m key := by
+  funext d; cases d <;> simp [vfl, wst, rsts]
+
+theorem countMatches_le (k : Nat ⊕ Nat) (ss : List (Nat ⊕ Nat)) :
+    countMatches k ss ≤ ss.length := by
+  induction ss with
+  | nil => simp [countMatches]
+  | cons x xs ih =>
+    rw [Silmaril.Proofs.Computability.Pds.Work.countMatches_cons]
+    by_cases hx : x = k <;> simp [hx] <;> omega
+
+/-- The configuration a round reaches once its item has been read and the table scanned: the
+whole encoding is back on the output stack and the flag holds the matches. -/
+theorem round_scan {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (ix : Nat) (r : RuleTuple) (hr : t.2.2.1[ix]? = some r) :
+    ∃ (j : Nat), j ≤ (t.1.length + 1) * (10 * bs.length + 44) + (20 * bs.length + 20) ∧
+      ix ≤ bs.length ∧ r.1 ≤ bs.length ∧
+      RunsTo tabProgram j
+        (cfg .start (QLbl.lst ListSite.rstates LPos.l1) bs [] (loc ix ix 0 0 0))
+        (cfg .start (QLbl.val VPos.rvd) [] bs.reverse
+          (vfl ix (countMatches (Sum.inl r.1) t.1) r.1)) := by
+  obtain ⟨jA, cA, x, y, hjA, hbsA, hrl, hdc, hrunA⟩ := passA_run h ix ix []
+  obtain ⟨jL, cL, inp, hjL, hxL, hsrc, hrunL⟩ :=
+    locate_run ix t.2.2.1 ix r x y (cA.reverse ++ []) hdc hr
+  have hix : ix < t.2.2.1.length := by
+    by_contra hc
+    rw [List.getElem?_eq_none (by omega)] at hr
+    simp at hr
+  have hxlen : x.length ≤ bs.length := by
+    rw [hbsA, List.length_append]
+    omega
+  obtain ⟨r1, hdec0⟩ := Silmaril.Proofs.Computability.Pds.Integrate.states_decomp h
+  have hst : (toQuery t).states = t.1 := rfl
+  rw [hst] at hdec0
+  have hsplit : ((cA ++ cL).reverse).reverse ++ inp = bs := by
+    rw [List.reverse_reverse, hbsA, hxL, List.append_assoc]
+  have hout : cL.reverse ++ (cA.reverse ++ ([] : List Bool)) = (cA ++ cL).reverse := by
+    simp only [List.reverse_append, List.append_nil]
+  rw [hout] at hrunL
+  obtain ⟨jS, hjS, hrunS⟩ := table_scan_run (base := rsts ix 0 0) tabSite tabSite_ok
+    (Sum.inl r.1) t.1 bs r1 inp ((cA ++ cL).reverse) hdec0 hsplit 0
+  have hstlen : t.1.length ≤ bs.length := by
+    have h1 := Silmaril.Proofs.Computability.Pds.Work.length_le_elemsBits t.1
+    rw [hdec0]
+    simp only [List.length_append]
+    omega
+  have hsb : scanBound (idxOf (Sum.inl r.1)) t.1 ≤ (t.1.length + 1) * (10 * bs.length + 44) := by
+    refine Silmaril.Proofs.Computability.Pds.Work.scanBound_le _ bs.length (by
+      show r.1 ≤ bs.length
+      omega) t.1 ?_
+    intro z hz
+    have h1 := Silmaril.Proofs.Computability.Pds.Work.idx_le_elemsBits t.1 z hz
+    rw [hdec0]
+    simp only [List.length_append]
+    omega
+  refine ⟨jA + jL + jS, ?_, by omega, by omega, ?_⟩
+  · omega
+  · have hchain := RunsTo.trans (RunsTo.trans hrunA hrunL) hrunS
+    rw [Nat.zero_add] at hchain
+    exact hchain
+
+theorem round_pass {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (ix : Nat) (r : RuleTuple) (hr : t.2.2.1[ix]? = some r)
+    (hmem : (Sum.inl r.1 : Nat ⊕ Nat) ∈ t.1) :
+    ∃ (j : Nat), j ≤ roundBound bs.length ∧
+      RunsTo tabProgram j
+        (cfg .start (QLbl.lst ListSite.rstates LPos.l1) bs [] (loc ix ix 0 0 0))
+        (cfg .start (QLbl.lst ListSite.rstates LPos.l1) bs [] (loc (ix + 1) (ix + 1) 0 0 0)) := by
+  obtain ⟨j0, hj0, hixle, hr1le, hrun0⟩ := round_scan h ix r hr
+  have hstlen : t.1.length ≤ bs.length := by
+    obtain ⟨r1, hdec0⟩ := Silmaril.Proofs.Computability.Pds.Integrate.states_decomp h
+    have h1 := Silmaril.Proofs.Computability.Pds.Work.length_le_elemsBits (toQuery t).states
+    rw [hdec0]
+    simp only [List.length_append]
+    show (toQuery t).states.length ≤ _
+    omega
+  obtain ⟨m, hm⟩ : ∃ m, countMatches (Sum.inl r.1) t.1 = m + 1 :=
+    ⟨countMatches (Sum.inl r.1) t.1 - 1, by
+      have := (Silmaril.Proofs.Computability.Pds.Work.countMatches_pos_iff
+        (Sum.inl r.1) t.1).2 hmem
+      omega⟩
+  have hmle : m ≤ bs.length := by
+    have h1 := countMatches_le (Sum.inl r.1) t.1
+    omega
+  rw [hm] at hrun0
+  -- the verdict
+  have hv1 : RunsTo tabProgram 1
+      (cfg .start (QLbl.val VPos.rvd) [] bs.reverse (vfl ix (m + 1) r.1))
+      (cfg .start (QLbl.val VPos.clrF) [] bs.reverse (vfl ix m r.1)) := by
+    have h' := step_flagCont_cons (M := tabProgram) (QLbl.val VPos.rvd) (QLbl.val VPos.clrF)
+      rfl .start [] bs.reverse (vfl ix (m + 1) r.1) (List.replicate m ())
+      (by rw [vfl_flag_val]; exact List.replicate_succ ..)
+    rw [vfl_flag] at h'
+    exact RunsTo.one h'
+  have hv2 : RunsTo tabProgram (m + 1)
+      (cfg .start (QLbl.val VPos.clrF) [] bs.reverse (vfl ix m r.1))
+      (cfg .start (QLbl.val VPos.clrK) [] bs.reverse (loc ix 0 0 0 r.1)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := tabProgram)
+      (L := QLbl.val VPos.clrF) (cont := QLbl.val VPos.clrK) (d := Ctr.flag) rfl m .start []
+      bs.reverse (vfl ix m r.1) rfl
+    rw [show ([] : List Unit) = List.replicate 0 () from rfl, vfl_flag] at h'
+    exact h'
+  have hv3 : RunsTo tabProgram (r.1 + 1)
+      (cfg .start (QLbl.val VPos.clrK) [] bs.reverse (loc ix 0 0 0 r.1))
+      (cfg .start (QLbl.val VPos.inc) [] bs.reverse (loc ix 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := tabProgram)
+      (L := QLbl.val VPos.clrK) (cont := QLbl.val VPos.inc) (d := Ctr.key) rfl r.1 .start []
+      bs.reverse (loc ix 0 0 0 r.1) rfl
+    rw [show ([] : List Unit) = List.replicate 0 () from rfl, loc_key] at h'
+    exact h'
+  have hv4 : RunsTo tabProgram 1
+      (cfg .start (QLbl.val VPos.inc) [] bs.reverse (loc ix 0 0 0 0))
+      (cfg .start (QLbl.val VPos.rstA) [] bs.reverse (loc (ix + 1) 0 0 0 0)) := by
+    have h' := step_push (M := tabProgram) (QLbl.val VPos.inc) (QLbl.val VPos.rstA)
+      (d := Ctr.idx) rfl .start [] bs.reverse (loc ix 0 0 0 0)
+    rw [show (() :: loc ix 0 0 0 0 Ctr.idx) = List.replicate (ix + 1) () from by
+      rw [loc_idx_val]; exact (List.replicate_succ ..).symm, loc_idx] at h'
+    exact RunsTo.one h'
+  have hv5 : RunsTo tabProgram (bs.reverse.length + 1)
+      (cfg .start (QLbl.val VPos.rstA) [] bs.reverse (loc (ix + 1) 0 0 0 0))
+      (cfg .start (QLbl.val VPos.dupI) bs [] (loc (ix + 1) 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.restore_run (M := tabProgram)
+      (L := QLbl.val VPos.rstA) (cont := QLbl.val VPos.dupI) rfl bs.reverse .start []
+      (loc (ix + 1) 0 0 0 0)
+    rw [List.reverse_reverse, List.append_nil] at h'
+    exact h'
+  have hv6 : RunsTo tabProgram (ix + 1 + 1)
+      (cfg .start (QLbl.val VPos.dupI) bs [] (loc (ix + 1) 0 0 0 0))
+      (cfg .start (QLbl.val VPos.cpI) bs [] (loc 0 (ix + 1) (ix + 1) 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.dup_run (M := tabProgram)
+      (L := QLbl.val VPos.dupI) (cont := QLbl.val VPos.cpI) (src := Ctr.idx) (d₁ := Ctr.skip)
+      (d₂ := Ctr.bk3) rfl (by decide) (by decide) (by decide) (ix + 1) .start bs []
+      (loc (ix + 1) 0 0 0 0) rfl
+    simp only [show loc (ix + 1) 0 0 0 0 Ctr.skip = ([] : List Unit) from rfl,
+      show loc (ix + 1) 0 0 0 0 Ctr.bk3 = ([] : List Unit) from rfl, List.append_nil] at h'
+    rw [show ([] : List Unit) = List.replicate 0 () from rfl, loc_idx, loc_skip, loc_bk3] at h'
+    exact h'
+  have hv7 : RunsTo tabProgram (ix + 1 + 1)
+      (cfg .start (QLbl.val VPos.cpI) bs [] (loc 0 (ix + 1) (ix + 1) 0 0))
+      (cfg .start (QLbl.lst ListSite.rstates LPos.l1) bs [] (loc (ix + 1) (ix + 1) 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.copy_run (M := tabProgram)
+      (L := QLbl.val VPos.cpI) (cont := QLbl.lst ListSite.rstates LPos.l1) (src := Ctr.bk3)
+      (dst := Ctr.idx) rfl (by decide) (ix + 1) .start bs [] (loc 0 (ix + 1) (ix + 1) 0 0) rfl
+    simp only [show loc 0 (ix + 1) (ix + 1) 0 0 Ctr.idx = ([] : List Unit) from rfl,
+      List.append_nil] at h'
+    rw [show ([] : List Unit) = List.replicate 0 () from rfl, loc_bk3, loc_idx] at h'
+    exact h'
+  refine ⟨j0 + 1 + (m + 1) + (r.1 + 1) + 1 + (bs.reverse.length + 1) + (ix + 1 + 1) +
+    (ix + 1 + 1), ?_, ?_⟩
+  · rw [roundBound, List.length_reverse]
+    have hmul : (t.1.length + 1) * (10 * bs.length + 44)
+        ≤ (bs.length + 1) * (10 * bs.length + 44) := Nat.mul_le_mul_right _ (by omega)
+    omega
+  · exact RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans
+      (RunsTo.trans (RunsTo.trans hrun0 hv1) hv2) hv3) hv4) hv5) hv6) hv7
+
+theorem round_fail {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (ix : Nat) (r : RuleTuple) (hr : t.2.2.1[ix]? = some r)
+    (hmem : (Sum.inl r.1 : Nat ⊕ Nat) ∉ t.1) :
+    ∃ (j : Nat) (c : TM2.Cfg alph QLbl St), j ≤ roundBound bs.length ∧
+      RunsTo tabProgram j
+        (cfg .start (QLbl.lst ListSite.rstates LPos.l1) bs [] (loc ix ix 0 0 0)) c ∧
+      Halted tabProgram c ∧ accepts c = false := by
+  obtain ⟨j0, hj0, hixle, hr1le, hrun0⟩ := round_scan h ix r hr
+  have hcm : countMatches (Sum.inl r.1) t.1 = 0 := by
+    by_contra hne
+    exact hmem ((Silmaril.Proofs.Computability.Pds.Work.countMatches_pos_iff
+      (Sum.inl r.1) t.1).1 (by omega))
+  rw [hcm] at hrun0
+  have hstlen : t.1.length ≤ bs.length := by
+    obtain ⟨r1, hdec0⟩ := Silmaril.Proofs.Computability.Pds.Integrate.states_decomp h
+    have h1 := Silmaril.Proofs.Computability.Pds.Work.length_le_elemsBits (toQuery t).states
+    rw [hdec0]
+    simp only [List.length_append]
+    show (toQuery t).states.length ≤ _
+    omega
+  refine ⟨j0 + 1, hlt .reject [] bs.reverse (vfl ix 0 r.1), ?_,
+    RunsTo.trans hrun0 (RunsTo.one (step_flagCont_nil (M := tabProgram) (QLbl.val VPos.rvd)
+      (QLbl.val VPos.clrF) rfl .start [] bs.reverse (vfl ix 0 r.1) rfl)),
+    Silmaril.Proofs.Computability.Pds.Grammar.halted_hlt _ _ _ _, ?_⟩
+  · rw [roundBound]
+    have hmul : (t.1.length + 1) * (10 * bs.length + 44)
+        ≤ (bs.length + 1) * (10 * bs.length + 44) := Nat.mul_le_mul_right _ (by omega)
+    omega
+  · rw [Silmaril.Proofs.Computability.Pds.Grammar.accepts_hlt]
+    simp
+
+/-- **The last round**: the index has caught up with the subject list, every item is read
+plainly, and the machine accepts with the whole encoding reversed on the output stack. -/
+theorem round_exh {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) (ix : Nat)
+    (hix : t.2.2.1.length ≤ ix) :
+    ∃ (j : Nat) (cs : Ctr → List Unit), j ≤ roundBound bs.length ∧
+      RunsTo tabProgram j
+        (cfg .start (QLbl.lst ListSite.rstates LPos.l1) bs [] (loc ix ix 0 0 0))
+        (hlt .accept [] bs.reverse cs) := by
+  obtain ⟨jA, cA, x, y, hjA, hbsA, hrl, hdc, hrunA⟩ := passA_run h ix ix []
+  have hcs : loc ix ix 0 t.2.2.1.length 0
+      = loc ix ((ix - t.2.2.1.length) + t.2.2.1.length) 0 t.2.2.1.length 0 := by
+    rw [show (ix - t.2.2.1.length) + t.2.2.1.length = ix from by omega]
+  rw [hcs] at hrunA
+  obtain ⟨jK, cK, hjK, hxK, hrunK⟩ :=
+    skip_all ix t.2.2.1 (ix - t.2.2.1.length) x y (cA.reverse ++ []) hdc
+  have hbs : bs = (cA ++ cK) ++ y := by rw [hbsA, hxK, List.append_assoc]
+  have hshift : RunsTo tabProgram (y.length + 1)
+      (cfg .start (QLbl.val VPos.exh) y (cK.reverse ++ (cA.reverse ++ []))
+        (loc ix (ix - t.2.2.1.length) 0 0 0))
+      (cfg .start (QLbl.val VPos.acc) [] bs.reverse (loc ix (ix - t.2.2.1.length) 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.shift_run (M := tabProgram)
+      (L := QLbl.val VPos.exh) (cont := QLbl.val VPos.acc) rfl y .start
+      (cK.reverse ++ (cA.reverse ++ [])) (loc ix (ix - t.2.2.1.length) 0 0 0)
+    rw [show y.reverse ++ (cK.reverse ++ (cA.reverse ++ ([] : List Bool))) = bs.reverse from by
+      rw [hbs]; simp only [List.reverse_append, List.append_assoc, List.append_nil]] at h'
+    exact h'
+  have hacc : RunsTo tabProgram 1
+      (cfg .start (QLbl.val VPos.acc) [] bs.reverse (loc ix (ix - t.2.2.1.length) 0 0 0))
+      (hlt .accept [] bs.reverse (loc ix (ix - t.2.2.1.length) 0 0 0)) :=
+    RunsTo.one (step_accept (M := tabProgram) (QLbl.val VPos.acc) rfl .start [] bs.reverse
+      (loc ix (ix - t.2.2.1.length) 0 0 0))
+  have hylen : y.length ≤ bs.length := by
+    rw [hbs]
+    simp only [List.length_append]
+    omega
+  have hxlen : x.length ≤ bs.length := by
+    rw [hbsA, List.length_append]
+    omega
+  refine ⟨jA + jK + (y.length + 1) + 1, loc ix (ix - t.2.2.1.length) 0 0 0, ?_, ?_⟩
+  · rw [roundBound]
+    omega
+  · exact RunsTo.trans (RunsTo.trans (RunsTo.trans hrunA hrunK) hshift) hacc
 
 end Silmaril.Proofs.Computability.Pds.Table
