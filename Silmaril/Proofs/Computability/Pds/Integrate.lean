@@ -1,0 +1,232 @@
+module
+
+public import Silmaril.Computability.Pds.Integrate.Defs
+public import Silmaril.Proofs.Computability.Pds.Work
+
+@[expose] public section
+
+namespace Silmaril.Proofs.Computability.Pds.Integrate
+
+open Silmaril.Computability.Pds
+open Silmaril.Computability.Pds.Encode
+open Silmaril.Computability.Pds.Machine
+open Silmaril.Computability.Pds.Stage
+open Silmaril.Computability.Pds.Grammar
+open Silmaril.Computability.Pds.Work
+open Silmaril.Computability.Pds.Integrate
+open Silmaril.Proofs.Computability.Pds.Work
+open Turing
+
+/-! ## The decoder's fields are valid for the integrated machine
+
+Only the queried state's two labels and the finish were changed, so every other field's
+validity is the compiler's own combinator re-applied here — each hypothesis `rfl`. -/
+
+theorem iNum_valid (i : NumSite)
+    (h1 : intProgram (QLbl.num i .p1) = pairFirst (QLbl.num i .p2))
+    (h2 : intProgram (QLbl.num i .p2) = numSecond (QLbl.num i .p1) (numCont i)) :
+    Valid intProgram (fNumAt i) :=
+  Grammar.unaryF_valid (QLbl.num i .p1) (QLbl.num i .p2) (numCont i) h1 h2
+
+theorem iState_valid (tg : TagSite) (i : NumSite) (hv : Valid intProgram (fNumAt i))
+    (h1 : intProgram (QLbl.tag tg .p1) = pairFirst (QLbl.tag tg .p2))
+    (h2 : intProgram (QLbl.tag tg .p2)
+      = tagSecond (fNumAt i).entry (fNumAt i).entry) :
+    Valid intProgram (fStateAt tg i) :=
+  Grammar.tagF_valid (fNumAt i) hv (fNumAt i) hv (QLbl.tag tg .p1) (QLbl.tag tg .p2) rfl h1 h2
+
+theorem iList_valid {α : Type} (i : ListSite) (E : Field QLbl α)
+    (hV : Valid intProgram E)
+    (h1 : intProgram (QLbl.lst i .l1) = pairFirst (QLbl.lst i .l2))
+    (h2 : intProgram (QLbl.lst i .l2) = numSecondCtr (lstCtr i) (QLbl.lst i .l1)
+      (QLbl.lst i .loop))
+    (hp : intProgram (QLbl.lst i .loop) = loopCtr (lstCtr i) E.entry (lstCont i))
+    (hE : E.exit = QLbl.lst i .loop) (hd : E.uses (lstCtr i) = false) :
+    Valid intProgram (fListAt i E) :=
+  Grammar.listF_valid E hV (lstCtr i) (QLbl.lst i .l1) (QLbl.lst i .l2) (QLbl.lst i .loop)
+    (lstCont i) h1 h2 hp hE hd
+
+theorem iStates_valid : Valid intProgram fQStates :=
+  iList_valid .states _ (iState_valid .st .sn (iNum_valid .sn rfl rfl) rfl rfl) rfl rfl rfl
+    rfl (by decide)
+
+theorem iLetters_valid : Valid intProgram fQLetters :=
+  iList_valid .letters _ (iNum_valid .le rfl rfl) rfl rfl rfl rfl (by decide)
+
+theorem iRules_valid : Valid intProgram fQRules := by
+  have hpu : Valid intProgram (fNumAt .pu) := iNum_valid .pu rfl rfl
+  have hpush : Valid intProgram (fListAt .push (fNumAt .pu)) :=
+    iList_valid .push _ hpu rfl rfl rfl rfl (by decide)
+  have htarget : Valid intProgram fQTarget :=
+    Grammar.prodF_valid (fNumAt .lc) (iNum_valid .lc rfl rfl) _ hpush rfl
+  have htargets : Valid intProgram fQTargets :=
+    iList_valid .targets _ htarget rfl rfl rfl rfl (by decide)
+  have hrule : Valid intProgram fQRule :=
+    Grammar.prodF_valid (fNumAt .rs) (iNum_valid .rs rfl rfl) _
+      (Grammar.prodF_valid (fNumAt .rp) (iNum_valid .rp rfl rfl) _ htargets rfl) rfl
+  exact iList_valid .rules _ hrule rfl rfl rfl rfl (by decide)
+
+theorem iEdges_valid : Valid intProgram fQEdges := by
+  have hetn : Valid intProgram (fNumAt .etn) := iNum_valid .etn rfl rfl
+  have hets : Valid intProgram (fStateAt .ets .etn) :=
+    iState_valid .ets .etn hetn rfl rfl
+  have hetargets : Valid intProgram fQEdgeTargets :=
+    iList_valid .etargets _ hets rfl rfl rfl rfl (by decide)
+  have hedge : Valid intProgram fQEdge :=
+    Grammar.prodF_valid (fStateAt .es .en) (iState_valid .es .en (iNum_valid .en rfl rfl)
+      rfl rfl) _ (Grammar.prodF_valid (fNumAt .ew) (iNum_valid .ew rfl rfl) _ hetargets rfl)
+      rfl
+  exact iList_valid .edges _ hedge rfl rfl rfl rfl (by decide)
+
+theorem iFinal_valid : Valid intProgram fQFinal :=
+  iList_valid .final _ (iState_valid .fs .fn (iNum_valid .fn rfl rfl) rfl rfl) rfl rfl rfl
+    rfl (by decide)
+
+theorem iStack_valid : Valid intProgram fQStack :=
+  iList_valid .stack _ (iNum_valid .ku rfl rfl) rfl rfl rfl rfl (by decide)
+
+/-! ## The scan site -/
+
+theorem intSite_ok : ScanOk intProgram intSite where
+  hloop := rfl
+  hit1 := rfl
+  hit2 := rfl
+  hin1 := rfl
+  hin2 := rfl
+  hdupK := rfl
+  hdupKT := rfl
+  hrstK := rfl
+  hrstKT := rfl
+  heqI := rfl
+  heqT := rfl
+  hsetF := rfl
+  hclrI := rfl
+  hclrA := rfl
+  hclrIT := rfl
+  hclrAT := rfl
+
+/-- The stack field uses only the top-level counter. -/
+theorem fQStack_uses (d : Ctr) (hd : fQStack.uses d = true) : d = Ctr.c0 := by
+  revert hd
+  cases d <;> decide
+
+/-! ## Pass one: the decoder, teed at the queried state -/
+
+/-- The queried state's field, read with the tallying statements: its tag lands on `keyTag`
+and its index on `key`, and control continues to the stack field. -/
+theorem iQState_run (x : Nat ⊕ Nat) (bs o : List Bool) :
+    RunsTo intProgram (2 * idxOf x + 4)
+      (cfg .start (QLbl.tag TagSite.qs NPos.p1) (encStateB x ++ bs) o noCtr)
+      (cfg .start (QLbl.lst ListSite.stack LPos.l1) bs ((encStateB x).reverse ++ o)
+        (wkey x 0 0)) := by
+  rw [noCtr_eq, wkey_eq]
+  have h := Silmaril.Proofs.Computability.Pds.Work.stateTally_run (M := intProgram)
+    (T1 := QLbl.tag TagSite.qs NPos.p1)
+    (T2 := QLbl.tag TagSite.qs NPos.p2) (N1 := QLbl.num NumSite.qn NPos.p1)
+    (N2 := QLbl.num NumSite.qn NPos.p2) (cont := numCont .qn) (dTag := Ctr.keyTag)
+    (dNum := Ctr.key) rfl rfl rfl rfl (by decide) x bs o (wst 0 0 0 0 0 0 0 0 0 0)
+  have e1 : wst 0 0 0 0 0 0 0 0 0 0 Ctr.keyTag = [] := rfl
+  have e2 : wst 0 0 0 0 0 0 0 0 0 0 Ctr.key = [] := rfl
+  rw [e1, e2, List.append_nil, List.append_nil, wst_keyTag, wst_key] at h
+  exact h
+
+/-- **Pass one.** On a parse — complete or not — the seven fields are read, the queried
+state's tag and index are tallied onto the key stacks, the echoed output is the consumed bits
+reversed, and control reaches the finish label with the suffix unread. -/
+theorem pass1_run {bs : List Bool} {t : QueryTuple} {rest : List Bool}
+    (h : specQuery bs = some (t, rest)) :
+    ∃ (j : Nat) (pre : List Bool), j ≤ 2 * pre.length ∧ bs = pre ++ rest ∧
+      RunsTo intProgram j
+        (cfg .start (QLbl.lst ListSite.states LPos.l1) bs [] noCtr)
+        (cfg .start QLbl.done rest pre.reverse
+          (wkey (toQuery t).queryState 0 0)) := by
+  rw [← Grammar.fQuery_spec] at h
+  -- unfold the seven-fold product
+  rw [show fQuery.spec = prodSpec fQStates.spec (prodSpec fQLetters.spec
+      (prodSpec fQRules.spec (prodSpec fQEdges.spec (prodSpec fQFinal.spec
+        (prodSpec fQState.spec fQStack.spec))))) from rfl, prodSpec] at h
+  cases h1 : fQStates.spec bs with
+  | none => simp [h1] at h
+  | some u1 =>
+    simp only [h1, prodSpec] at h
+    cases h2 : fQLetters.spec u1.2 with
+    | none => simp [h2] at h
+    | some u2 =>
+      simp only [h2] at h
+      cases h3 : fQRules.spec u2.2 with
+      | none => simp [h3] at h
+      | some u3 =>
+        simp only [h3] at h
+        cases h4 : fQEdges.spec u3.2 with
+        | none => simp [h4] at h
+        | some u4 =>
+          simp only [h4] at h
+          cases h5 : fQFinal.spec u4.2 with
+          | none => simp [h5] at h
+          | some u5 =>
+            simp only [h5] at h
+            cases h6 : fQState.spec u5.2 with
+            | none => simp [h6] at h
+            | some u6 =>
+              simp only [h6] at h
+              cases h7 : fQStack.spec u6.2 with
+              | none => simp [h7] at h
+              | some u7 =>
+                simp only [h7, Option.some.injEq, Prod.mk.injEq] at h
+                obtain ⟨ht, hrest⟩ := h
+                -- the five plain fields, the teed state, and the stack field
+                have r1 := iStates_valid.run u1.1 bs u1.2 [] noCtr h1 (fun _ _ => rfl)
+                have r2 := iLetters_valid.run u2.1 u1.2 u2.2
+                  ((fQStates.enc u1.1).reverse ++ []) noCtr h2 (fun _ _ => rfl)
+                have r3 := iRules_valid.run u3.1 u2.2 u3.2
+                  ((fQLetters.enc u2.1).reverse ++ ((fQStates.enc u1.1).reverse ++ [])) noCtr h3 (fun _ _ => rfl)
+                have r4 := iEdges_valid.run u4.1 u3.2 u4.2
+                  ((fQRules.enc u3.1).reverse ++ ((fQLetters.enc u2.1).reverse ++ ((fQStates.enc u1.1).reverse ++ []))) noCtr h4 (fun _ _ => rfl)
+                have r5 := iFinal_valid.run u5.1 u4.2 u5.2
+                  ((fQEdges.enc u4.1).reverse ++ ((fQRules.enc u3.1).reverse ++ ((fQLetters.enc u2.1).reverse ++ ((fQStates.enc u1.1).reverse ++ [])))) noCtr h5 (fun _ _ => rfl)
+                have hs6 : u5.2 = encStateB u6.1 ++ u6.2 :=
+                  Silmaril.Proofs.Computability.Pds.Work.specState_sound u6.1 u5.2 u6.2 h6
+                have r6 := iQState_run u6.1 u6.2
+                  ((fQFinal.enc u5.1).reverse ++ ((fQEdges.enc u4.1).reverse ++ ((fQRules.enc u3.1).reverse ++ ((fQLetters.enc u2.1).reverse ++ ((fQStates.enc u1.1).reverse ++ [])))))
+                rw [← hs6] at r6
+                have r7 := iStack_valid.run u7.1 u6.2 u7.2
+                  ((encStateB u6.1).reverse ++ ((fQFinal.enc u5.1).reverse ++ ((fQEdges.enc u4.1).reverse ++ ((fQRules.enc u3.1).reverse ++ ((fQLetters.enc u2.1).reverse ++ ((fQStates.enc u1.1).reverse ++ [])))))) (wkey u6.1 0 0) h7
+                  (fun d hd => by
+                    rw [fQStack_uses d hd, wkey_eq]
+                    rfl)
+                have hq : (toQuery t).queryState = u6.1 := by
+                  rw [← ht]
+                  rfl
+                have hchain := RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans
+                  (RunsTo.trans (RunsTo.trans r1 r2) r3) r4) r5) r6) r7
+                rw [hrest] at hchain
+                refine ⟨fQStates.cost u1.1 + fQLetters.cost u2.1 + fQRules.cost u3.1 +
+                  fQEdges.cost u4.1 + fQFinal.cost u5.1 + (2 * idxOf u6.1 + 4) +
+                  fQStack.cost u7.1, fQStates.enc u1.1 ++ (fQLetters.enc u2.1 ++ (fQRules.enc u3.1 ++
+                  (fQEdges.enc u4.1 ++ (fQFinal.enc u5.1 ++ (encStateB u6.1 ++
+                    fQStack.enc u7.1))))), ?_, ?_, ?_⟩
+                · have c1 := iStates_valid.cost_le u1.1
+                  have c2 := iLetters_valid.cost_le u2.1
+                  have c3 := iRules_valid.cost_le u3.1
+                  have c4 := iEdges_valid.cost_le u4.1
+                  have c5 := iFinal_valid.cost_le u5.1
+                  have c7 := iStack_valid.cost_le u7.1
+                  have c6 : 2 * idxOf u6.1 + 4 = (encStateB u6.1).length :=
+                    (Silmaril.Proofs.Computability.Pds.Work.length_encStateB u6.1).symm
+                  simp only [List.length_append]
+                  omega
+                · rw [iStates_valid.sound u1.1 bs u1.2 h1,
+                    iLetters_valid.sound u2.1 u1.2 u2.2 h2,
+                    iRules_valid.sound u3.1 u2.2 u3.2 h3,
+                    iEdges_valid.sound u4.1 u3.2 u4.2 h4,
+                    iFinal_valid.sound u5.1 u4.2 u5.2 h5, hs6,
+                    iStack_valid.sound u7.1 u6.2 u7.2 h7, hrest]
+                  simp only [List.append_assoc]
+                · have hout : (fQStates.enc u1.1 ++ (fQLetters.enc u2.1 ++ (fQRules.enc u3.1 ++
+                  (fQEdges.enc u4.1 ++ (fQFinal.enc u5.1 ++ (encStateB u6.1 ++
+                    fQStack.enc u7.1)))))).reverse = ((fQStack.enc u7.1).reverse ++ ((encStateB u6.1).reverse ++ ((fQFinal.enc u5.1).reverse ++ ((fQEdges.enc u4.1).reverse ++ ((fQRules.enc u3.1).reverse ++ ((fQLetters.enc u2.1).reverse ++ ((fQStates.enc u1.1).reverse ++ []))))))) := by
+                    simp only [List.reverse_append, List.append_assoc, List.append_nil]
+                  rw [hq, hout]
+                  exact hchain
+
+end Silmaril.Proofs.Computability.Pds.Integrate
