@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Layout.Call.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Call.External.Thms
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Layout.Inclusion.Thms
 
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSortLayoutCall
@@ -35,7 +36,7 @@ theorem LayoutCallSite.result_interp (site : LayoutCallSite Γ m n) (sig : CallS
 /-- Frozen [open F-call](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L324-362)
 with checked layout extraction and return inclusion. The external
 obligations are those of the specialized signature at the fresh call lifetime. -/
-theorem layout_call {E : Edges Γ} {L : LocalLifetimes Γ} {C : LayoutContinuations Γ}
+theorem layout_call_of_external_sat {E : Edges Γ} {L : LocalLifetimes Γ} {C : LayoutContinuations Γ}
     {T rest : LayoutResources Γ} (sig : CallSignature Γ m n) (site : LayoutCallSite Γ m n)
     (lent : List (LftTerm Γ)) (demand : LayoutResources (.val :: Γ))
     (callable : site.callee.hasty sig.type ∈ T)
@@ -50,5 +51,20 @@ theorem layout_call {E : Edges Γ} {L : LocalLifetimes Γ} {C : LayoutContinuati
     (LayoutBodyJudgment.mk E L C T site.code).Valid GF :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.layout_call_valid
     sig site lent demand callable alive satisfies extract target transfer
+
+/-- Layout F-call with syntax certificates for the specialized external
+context, argument extraction, and continuation resource transfer. -/
+theorem layout_call {E : Edges Γ} {L : LocalLifetimes Γ} {C : LayoutContinuations Γ}
+    {T rest : LayoutResources Γ} (sig : CallSignature Γ m n) (site : LayoutCallSite Γ m n)
+    (lent : List (LftTerm Γ)) (demand : LayoutResources (.val :: Γ))
+    (callable : site.callee.hasty sig.type ∈ T)
+    (alive : ∀ κ ∈ lent, LifetimeAlive E L κ)
+    (certificate : sig.ExternalCertificate site.selected E L lent)
+    (extract : LayoutExtract E L (site.inputs sig) T rest)
+    (target : ⟨site.target, L, 1, demand⟩ ∈ C)
+    (transfer : LayoutIncl (E.replace Substitution.weakenVal) (L.replace Substitution.weakenVal)
+      (site.result sig :: rest.subst Substitution.weakenVal) demand) :
+    (LayoutBodyJudgment.mk E L C T site.code).Valid GF :=
+  layout_call_of_external_sat sig site lent demand callable alive certificate.interp extract target transfer
 
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OpenSort

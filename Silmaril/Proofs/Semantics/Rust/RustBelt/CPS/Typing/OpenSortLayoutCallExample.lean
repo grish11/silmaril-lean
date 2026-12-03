@@ -3,13 +3,10 @@ module
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Layout.Call.Example.Defs
 
 import Silmaril.Semantics.Rust.RustBelt.CPS.Thms
-import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Call.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Layout.Call.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Layout.Let.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Layout.Read.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Let.Thms
-import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Equalization.Transport.Thms
-import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Equalization.Thms
 
 public section
 
@@ -21,16 +18,16 @@ open Iris Iris.BI Lifetime Packed
 
 variable {GF : BundledGFunctors} [TypeG GF]
 
-theorem read_extract : LayoutExtract [] locals readInstruction.input readSource readFrame := by
+theorem read_extract : LayoutExtract external locals readInstruction.input readSource readFrame := by
   let field : LayoutResource Scope := .hastyLayout fieldPath (.owned allocation (.plain (.box .integer)))
-  have unfoldProduct : LayoutIncl [] locals readSource [callable, firstField, field, otherOwner, flagOwner] :=
+  have unfoldProduct : LayoutIncl external locals readSource [callable, firstField, field, otherOwner, flagOwner] :=
     .frameLeft [callable] (.frameRight [otherOwner, flagOwner] (.split mode productPath fields))
   have select : [callable, firstField, field, otherOwner, flagOwner].Perm (field :: readFrame) :=
     List.perm_middle (a := field) (l₁ := [callable, firstField]) (l₂ := [otherOwner, flagOwner])
   exact unfoldProduct.trans (.trans (.perm select)
     (.frameRight readFrame (.ownedContents fieldPath allocation (.box .integer))))
 
-theorem call_extract : LayoutExtract [] (locals.replace Substitution.weakenVal) (site.inputs callSignature)
+theorem call_extract : LayoutExtract (external.replace Substitution.weakenVal) (locals.replace Substitution.weakenVal) (site.inputs callSignature)
     (readInstruction.output ++ readFrame.subst Substitution.weakenVal) (callFrame.subst Substitution.weakenVal) := by
   let argument : LayoutResource ReadScope := .plain (.hasty (.root (.var .here)) (.box .integer))
   let rest := [callable, readAccess.output fieldPath, firstField].map (LayoutResource.subst Substitution.weakenVal)
@@ -45,38 +42,40 @@ theorem call_extract : LayoutExtract [] (locals.replace Substitution.weakenVal) 
       ((List.Perm.swap fnEntry emptyField _).cons argument)).trans
       ((List.perm_middle (a := flagEntry) (l₁ := [fnEntry, emptyField, firstEntry, otherEntry])
         (l₂ := [])).cons argument)
-  have borrow := (LayoutIncl.borrow (E := ([] : Edges Scope)) (L := locals)
+  have borrow := (LayoutIncl.borrow (E := external) (L := locals)
     otherPath (.cells 1) (.plain .integer) lifetime).subst Substitution.weakenVal
+  have inputs : site.inputs callSignature = [argument, flagEntry] := rfl
+  unfold LayoutExtract
+  rw [inputs]
   exact LayoutIncl.trans (.perm order) (.frameLeft (argument :: flagEntry :: rest) borrow)
+
+theorem external_certificate : signature.ExternalCertificate selection external locals [lifetime] := by
+  let child := lifetime.replace Substitution.weakenLft
+  let target := parent.replace Substitution.weakenLft
+  have callerEdge : LifetimeIncl (freshCallEdges [lifetime] ++ external.replace Substitution.weakenLft)
+      (locals.replace Substitution.weakenLft) child target :=
+    .externalEdge (List.mem_cons_of_mem _ List.mem_cons_self)
+  refine ⟨[(child, target), (.var .here, target)], rfl, .cons callerEdge (.cons (.trans ?_ callerEdge) .nil)⟩
+  exact .externalEdge List.mem_cons_self
 
 private theorem call_tail_valid :
     (readInstruction.tailJudgment [receiver] readFrame site.code).Valid GF := by
   let k := receiver.subst Substitution.weakenVal
   let live := lifetime.replace Substitution.weakenVal
-  have alive : ∀ κ ∈ [live], LifetimeAlive [] (locals.replace Substitution.weakenVal) κ := by
+  have alive : ∀ κ ∈ [live], LifetimeAlive (external.replace Substitution.weakenVal)
+      (locals.replace Substitution.weakenVal) κ := by
     intro κ mem
     exact (List.mem_singleton.mp mem).symm ▸
       .localEntry List.mem_cons_self (fun _ impossible => nomatch impossible)
-  apply layout_call (GF := GF) (E := ([] : Edges ReadScope)) (L := locals.replace Substitution.weakenVal)
+  have checked : callSignature.ExternalCertificate site.selected (external.replace Substitution.weakenVal)
+      (locals.replace Substitution.weakenVal) [live] := by
+    simpa only [callSignature, site, live, selection, Vector.map_singleton, List.map_cons, List.map_nil] using
+      external_certificate.subst Substitution.weakenVal
+  apply layout_call (GF := GF) (E := external.replace Substitution.weakenVal)
+    (L := locals.replace Substitution.weakenVal)
     (C := [k]) (rest := callFrame.subst Substitution.weakenVal)
-    callSignature site [live] k.demand _ alive _ call_extract List.mem_cons_self (.perm (.refl _))
-  · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)
-  · intro env fresh
-    let κ := env.resolveLft live
-    let localCtx := (locals.replace Substitution.weakenVal).interp env
-    have selection : site.selected.map env.resolveLft = Vector.singleton κ := by
-      apply Vector.toList_inj.mp
-      rw [Vector.toList_map]
-      rfl
-    have needs : (callSignature.interp env (site.selected.map env.resolveLft)).external fresh =
-        [(fresh, κ)] := by
-      rw [selection, callSignature, CallSignature.interp_subst]
-      simp only [CallSignature.interp, signature, functionParams, Types.interp, Vector.toList_cast,
-        Vector.toList_append, aggregateRequirements]
-      rfl
-    rw [needs]
-    change ExternalCtxSat (GF := GF) [(fresh, κ)] localCtx [(fresh, κ)]
-    exact elctx_sat_lft_incl _ _ [] (lctx_lft_incl_external _ _ List.mem_cons_self) (elctx_sat_nil _ _)
+    callSignature site [live] k.demand _ alive checked call_extract List.mem_cons_self (.perm (.refl _))
+  exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)
 
 private theorem tail_code (env : Env GF Scope) (result : Value) :
     site.code.interp (env.extend (s := .val) result) =

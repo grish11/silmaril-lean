@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Call.External.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Layout.Call.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Layout.Let.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Layout.Read.Defs
@@ -10,7 +11,7 @@ namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.LayoutCallExample
 
 open Iris
 
-abbrev Ambient : List VarSort := [.val, .val, .val, .val, .val, .lft]
+abbrev Ambient : List VarSort := [.val, .val, .val, .val, .val, .lft, .lft]
 abbrev Scope := .type :: Ambient
 abbrev ReadScope := .val :: Scope
 
@@ -20,12 +21,17 @@ def other : Val Scope := .var (.there (.there (.there .here)))
 def flag : Val Scope := .var (.there (.there (.there (.there .here))))
 def caller : Val Scope := .var (.there (.there (.there (.there (.there .here)))))
 def lifetime : LftTerm Scope := .var (.there (.there (.there (.there (.there (.there .here))))))
+def parent : LftTerm Scope := .var (.there (.there (.there (.there (.there (.there (.there .here)))))))
+def external : Edges Scope := [(lifetime, parent)]
 def locals : LocalLifetimes Scope := [(lifetime, [])]
 
+def selection : Vector (LftTerm Scope) 1 := #v[parent]
+
 def signature : CallSignature Scope 1 2 :=
-  ⟨.cons .integer (.cons (.unique (.var .here) .boolean) .nil), .integer, []⟩
+  ⟨.cons .integer (.cons (.unique (.var .here) .boolean) .nil), .integer,
+    [(lifetime.replace Substitution.weakenLft |>.replace Substitution.weakenLft, .var (.there .here))]⟩
 def callable : LayoutResource Scope := .plain (.hasty (.root fn) signature.type)
-def flagOwner : LayoutResource Scope := .plain (.hasty (.root flag) (.box (.unique lifetime .boolean)))
+def flagOwner : LayoutResource Scope := .plain (.hasty (.root flag) (.box (.unique parent .boolean)))
 
 def fields : LayoutTypes Scope := .cons (.plain (.var .here)) (.cons (.plain (.box .integer)) .nil)
 def allocation : LayoutWidth Scope := fields.width
@@ -39,7 +45,7 @@ def otherPath : LayoutPath Scope := ⟨.root other, none⟩
 def otherOwner : LayoutResource Scope := .hastyLayout otherPath (.owned (.cells 1) (.plain .integer))
 def afterBorrow : LayoutResources Scope := layoutBorrowOutput otherPath (.cells 1) (.plain .integer) lifetime
 
-def readAccess : LayoutRead [] [] locals (.box .integer) := .ownMove allocation
+def readAccess : LayoutRead [] external locals (.box .integer) := .ownMove allocation
 def readInstruction : LayoutInstructionJudgment Scope := readAccess.instruction fieldPath
 def readSource : LayoutResources Scope := [callable, whole, otherOwner, flagOwner]
 def readFrame : LayoutResources Scope := [callable, firstField, otherOwner, flagOwner]
@@ -54,7 +60,7 @@ def receiver : LayoutContinuation Scope :=
 def site : LayoutCallSite ReadScope 1 2 :=
   ⟨⟨.root (fn.replace Substitution.weakenVal), none⟩,
     #v[⟨.root (.var .here), none⟩, ⟨.root (flag.replace Substitution.weakenVal), none⟩],
-    caller.replace Substitution.weakenVal, #v[lifetime.replace Substitution.weakenVal]⟩
+    caller.replace Substitution.weakenVal, #v[parent.replace Substitution.weakenVal]⟩
 
 def callSignature : CallSignature ReadScope 1 2 := signature.subst Substitution.weakenVal
 
