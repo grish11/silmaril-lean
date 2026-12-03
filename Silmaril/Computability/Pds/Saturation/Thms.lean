@@ -1,0 +1,220 @@
+module
+
+public import Silmaril.Computability.Pds.Saturation.Defs
+import Silmaril.Proofs.Computability.Pds.Saturation
+
+public section
+
+namespace Silmaril.Computability.Pds.Saturation
+
+universe u v
+
+variable {S : Type u} {Γ : Type v}
+
+/-! ## Obligation sets
+
+Everything about an obligation set is by membership, so duplicates and order never
+matter. -/
+
+theorem acceptsAll_congr {A : Automaton S Γ} {T T' : List S} {w : List Γ}
+    (h : ∀ q, q ∈ T ↔ q ∈ T') : A.AcceptsAll T w ↔ A.AcceptsAll T' w :=
+  Proofs.Computability.Pds.Saturation.acceptsAll_congr h
+
+theorem acceptsAll_flatten_iff {A : Automaton S Γ} {parts : List (List S)} {w : List Γ} :
+    A.AcceptsAll parts.flatten w ↔ ∀ T ∈ parts, A.AcceptsAll T w :=
+  Proofs.Computability.Pds.Saturation.acceptsAll_flatten_iff
+
+/-- **An empty obligation set accepts whatever follows.** The vacuous obligation, which is
+what the system's vacuous rule becomes. -/
+theorem Automaton.accepts_of_targets_nil {A : Automaton S Γ} {q : S} {γ : Γ} {w : List Γ}
+    {e : Edge S Γ} (he : e ∈ A.edges) (hsource : e.source = q) (hletter : e.letter = γ)
+    (hnil : e.targets = []) : A.Accepts q (γ :: w) :=
+  Proofs.Computability.Pds.Saturation.accepts_of_targets_nil he hsource hletter hnil
+
+/-! ## Monotonicity in the edges -/
+
+theorem Automaton.Accepts.mono {A B : Automaton S Γ}
+    (hedges : ∀ e ∈ A.edges, e ∈ B.edges) (hfinal : ∀ q ∈ A.final, q ∈ B.final)
+    {q : S} {w : List Γ} (h : A.Accepts q w) : B.Accepts q w :=
+  Proofs.Computability.Pds.Saturation.accepts_mono hedges hfinal h
+
+/-! ## Prefix composition
+
+`LeadsEach` is `List.Forall₂`; the mutual definition only dodges Lean's restriction on
+nesting an inductive inside `List.Forall₂`. -/
+
+theorem leadsEach_iff_forall₂ {A : Automaton S Γ} {w : List Γ} {qs : List S}
+    {parts : List (List S)} :
+    A.LeadsEach qs w parts ↔ List.Forall₂ (fun q T => A.Leads q w T) qs parts :=
+  Proofs.Computability.Pds.Saturation.leadsEach_iff_forall₂
+
+theorem Automaton.leads_nil_iff {A : Automaton S Γ} {q : S} {T : List S} :
+    A.Leads q [] T ↔ T = [q] :=
+  Proofs.Computability.Pds.Saturation.leads_nil_iff
+
+/-- **Composition.** Reading `w` from `q` into `T`, with all of `T` accepting `v`, is `q`
+accepting `w ++ v`. -/
+theorem Automaton.accepts_append_of_leads {A : Automaton S Γ} {v w : List Γ} {q : S}
+    {T : List S} (h : A.Leads q w T) (hall : A.AcceptsAll T v) : A.Accepts q (w ++ v) :=
+  Proofs.Computability.Pds.Saturation.accepts_append_of_leads w q T h hall
+
+/-- **Factoring.** If `q` accepts `w ++ v` then reading `w` leaves some obligation set all
+of which accepts `v`. Together with composition this says `Leads` is the prefix composition
+of the automaton. -/
+theorem Automaton.exists_leads_of_accepts_append {A : Automaton S Γ} {v w : List Γ} {q : S}
+    (h : A.Accepts q (w ++ v)) : ∃ T, A.Leads q w T ∧ A.AcceptsAll T v :=
+  Proofs.Computability.Pds.Saturation.exists_leads_of_accepts_append w q h
+
+/-! ## Computing the obligation sets -/
+
+section Executable
+
+variable [DecidableEq S] [DecidableEq Γ]
+
+/-- **`leadSets` computes `Leads` exactly.** -/
+theorem mem_leadSets_iff {A : Automaton S Γ} {w : List Γ} {q : S} {T : List S} :
+    T ∈ leadSets A q w ↔ A.Leads q w T :=
+  Proofs.Computability.Pds.Saturation.mem_leadSets_iff w q T
+
+theorem mem_canon_iff {states T : List S} {q : S} :
+    q ∈ canon states T ↔ q ∈ states ∧ q ∈ T :=
+  Proofs.Computability.Pds.Saturation.mem_canon_iff
+
+theorem canon_sublist {states T : List S} : List.Sublist (canon states T) states :=
+  Proofs.Computability.Pds.Saturation.canon_sublist
+
+theorem mem_canon_iff_of_subset {states T : List S} (h : ∀ q ∈ T, q ∈ states) (q : S) :
+    q ∈ canon states T ↔ q ∈ T :=
+  Proofs.Computability.Pds.Saturation.mem_canon_iff_of_subset h q
+
+omit [DecidableEq S] [DecidableEq Γ] in
+/-- **The size of the candidate universe**: one edge per source, letter and obligation set
+drawn from the sublists of the states. -/
+theorem length_candidateEdges (states : List S) (letters : List Γ) :
+    (candidateEdges states letters).length
+      = states.length * (letters.length * 2 ^ states.length) :=
+  Proofs.Computability.Pds.Saturation.length_candidateEdges states letters
+
+omit [DecidableEq S] [DecidableEq Γ] in
+theorem mem_candidateEdges {states : List S} {letters : List Γ} {e : Edge S Γ}
+    (hsource : e.source ∈ states) (hletter : e.letter ∈ letters)
+    (htargets : List.Sublist e.targets states) : e ∈ candidateEdges states letters :=
+  Proofs.Computability.Pds.Saturation.mem_candidateEdges hsource hletter htargets
+
+omit [DecidableEq S] [DecidableEq Γ] in
+/-- **The edge bound** for an automaton whose edges are distinct candidates. -/
+theorem length_edges_le {A : Automaton S Γ} {states : List S} {letters : List Γ}
+    (hnodup : A.edges.Nodup) (hsub : ∀ e ∈ A.edges, e ∈ candidateEdges states letters) :
+    A.edges.length ≤ states.length * (letters.length * 2 ^ states.length) :=
+  Proofs.Computability.Pds.Saturation.length_edges_le hnodup hsub
+
+end Executable
+
+/-! ## The saturation round -/
+
+variable {P : Type u} {X : Type u}
+
+section Saturation
+
+variable [DecidableEq P] [DecidableEq X] [DecidableEq Γ]
+
+/-- What one round proposes: an edge per rule and per choice of obligation sets for its
+replacement words, into the canonicalized union. -/
+theorem mem_satCandidates_iff {states : List (P ⊕ X)} {s : System P Γ}
+    {A : Automaton (P ⊕ X) Γ} {e : Edge (P ⊕ X) Γ} :
+    e ∈ satCandidates states s A ↔
+      ∃ r ∈ s.rules, ∃ parts,
+        List.Forall₂ (fun tg T => A.Leads (Sum.inl (Target.location tg))
+          (Target.push tg) T) r.targets parts ∧
+        e = ⟨Sum.inl r.source, r.pop, canon states parts.flatten⟩ :=
+  Proofs.Computability.Pds.Saturation.mem_satCandidates_iff
+
+/-- **The empty branch set, explicitly.** A rule with no targets contributes an edge with an
+empty obligation set, which accepts whatever follows — matching the rule's own vacuous
+reachability. -/
+theorem mem_satCandidates_of_targets_nil {states : List (P ⊕ X)} {s : System P Γ}
+    {A : Automaton (P ⊕ X) Γ} {r : Rule P Γ} (hr : r ∈ s.rules) (hnil : r.targets = []) :
+    (⟨Sum.inl r.source, r.pop, []⟩ : Edge (P ⊕ X) Γ) ∈ satCandidates states s A :=
+  Proofs.Computability.Pds.Saturation.mem_satCandidates_of_targets_nil hr hnil
+
+theorem edges_subset_satStep {states : List (P ⊕ X)} {s : System P Γ}
+    {A : Automaton (P ⊕ X) Γ} : ∀ e ∈ A.edges, e ∈ (satStep states s A).edges :=
+  Proofs.Computability.Pds.Saturation.edges_subset_satStep
+
+theorem final_satStep {states : List (P ⊕ X)} {s : System P Γ}
+    {A : Automaton (P ⊕ X) Γ} : (satStep states s A).final = A.final := rfl
+
+theorem satStep_nodup {states : List (P ⊕ X)} {s : System P Γ}
+    {A : Automaton (P ⊕ X) Γ} (h : A.edges.Nodup) : (satStep states s A).edges.Nodup :=
+  Proofs.Computability.Pds.Saturation.satStep_nodup h
+
+/-- **A round that adds nothing is saturated.** This is the bridge from the executable
+round to the specification `SatClosed` the correctness direction is stated for. -/
+theorem satClosed_of_satStep_subset {states : List (P ⊕ X)} {s : System P Γ}
+    {A : Automaton (P ⊕ X) Γ}
+    (hstates : ∀ e ∈ A.edges, ∀ q ∈ e.targets, q ∈ states)
+    (hroots : ∀ r ∈ s.rules, ∀ tg ∈ r.targets, (Sum.inl tg.location : P ⊕ X) ∈ states)
+    (h : ∀ e ∈ (satStep states s A).edges, e ∈ A.edges) : SatClosed s A :=
+  Proofs.Computability.Pds.Saturation.satClosed_of_satStep_subset hstates hroots h
+
+/-! ### Iterating the round -/
+
+theorem edges_subset_saturate {states : List (P ⊕ X)} {s : System P Γ}
+    {A : Automaton (P ⊕ X) Γ} (n : Nat) :
+    ∀ e ∈ A.edges, e ∈ (saturate states s A n).edges :=
+  Proofs.Computability.Pds.Saturation.edges_subset_saturate n
+
+theorem final_saturate {states : List (P ⊕ X)} {s : System P Γ}
+    {A : Automaton (P ⊕ X) Γ} (n : Nat) : (saturate states s A n).final = A.final :=
+  Proofs.Computability.Pds.Saturation.final_saturate n
+
+theorem saturate_nodup {states : List (P ⊕ X)} {s : System P Γ}
+    {A : Automaton (P ⊕ X) Γ} (h : A.edges.Nodup) (n : Nat) :
+    (saturate states s A n).edges.Nodup :=
+  Proofs.Computability.Pds.Saturation.saturate_nodup h n
+
+/-- **Every round's edge count is bounded** by the candidate universe. -/
+theorem length_edges_saturate_le {states : List (P ⊕ X)} {letters : List Γ}
+    {s : System P Γ} {A : Automaton (P ⊕ X) Γ} (hnodup : A.edges.Nodup)
+    (hA : ∀ e ∈ A.edges, e ∈ candidateEdges states letters)
+    (hsource : ∀ r ∈ s.rules, (Sum.inl r.source : P ⊕ X) ∈ states)
+    (hpop : ∀ r ∈ s.rules, r.pop ∈ letters) (n : Nat) :
+    (saturate states s A n).edges.length
+      ≤ states.length * (letters.length * 2 ^ states.length) :=
+  Proofs.Computability.Pds.Saturation.length_edges_saturate_le hnodup hA hsource hpop n
+
+/-- **The round bound.** Saturation reaches a saturated automaton within
+`|states| · |letters| · 2 ^ |states|` rounds: the edge set grows strictly at every round
+that adds anything, and is bounded by the candidate universe.
+
+This bounds **rounds**, nothing else. It says nothing about the work inside a round, about
+the size of the encoding, or about any machine model, so it is not a time bound and no
+complexity-class claim follows from it. -/
+theorem exists_satClosed_saturate {states : List (P ⊕ X)} {letters : List Γ}
+    {s : System P Γ} {A : Automaton (P ⊕ X) Γ} (hnodup : A.edges.Nodup)
+    (hA : ∀ e ∈ A.edges, e ∈ candidateEdges states letters)
+    (hsource : ∀ r ∈ s.rules, (Sum.inl r.source : P ⊕ X) ∈ states)
+    (hpop : ∀ r ∈ s.rules, r.pop ∈ letters)
+    (hroots : ∀ r ∈ s.rules, ∀ tg ∈ r.targets, (Sum.inl tg.location : P ⊕ X) ∈ states) :
+    ∃ n ≤ states.length * (letters.length * 2 ^ states.length),
+      SatClosed s (saturate states s A n) :=
+  Proofs.Computability.Pds.Saturation.exists_satClosed_saturate hnodup hA hsource hpop hroots
+
+end Saturation
+
+/-! ## The correctness direction that is proved
+
+**Completeness of saturation.** Everything the system can reach the target set from is
+accepted by a saturated automaton. The converse — soundness, that everything a saturated
+automaton accepts does reach the target set — is **not** proved; see
+[docs/projects/apds-saturation.md](../../../../docs/projects/apds-saturation.md) for the
+exact missing lemma. -/
+
+theorem accepts_of_reaches {s : System P Γ} {A A₀ : Automaton (P ⊕ X) Γ}
+    (hclosed : SatClosed s A) (hedges : ∀ e ∈ A₀.edges, e ∈ A.edges)
+    (hfinal : ∀ q ∈ A₀.final, q ∈ A.final) {tgt : Config P Γ → Prop}
+    (htarget : ∀ c, tgt c → configSet A₀ c) {c : Config P Γ} (h : s.Reaches tgt c) :
+    configSet A c :=
+  Proofs.Computability.Pds.Saturation.accepts_of_reaches hclosed hedges hfinal htarget h
+
+end Silmaril.Computability.Pds.Saturation

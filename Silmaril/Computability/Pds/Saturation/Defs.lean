@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Computability.Pds.Thms
 public import Mathlib.Data.List.Sections
+public import Mathlib.Data.List.Sublists
 
 /-!
 # Alternating word automata and the saturation round
@@ -215,7 +216,7 @@ def satCandidates (states : List (P ⊕ X)) (s : System P Γ)
 /-- One executable saturation round. -/
 def satStep (states : List (P ⊕ X)) (s : System P Γ) (A : Automaton (P ⊕ X) Γ) :
     Automaton (P ⊕ X) Γ :=
-  { A with edges := A.edges ∪ satCandidates states s A }
+  { A with edges := satCandidates states s A ∪ A.edges }
 
 /-- `n` rounds of saturation. -/
 def saturate (states : List (P ⊕ X)) (s : System P Γ) (A : Automaton (P ⊕ X) Γ) :
