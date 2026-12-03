@@ -480,38 +480,258 @@ private theorem frozen_changed :
     blocks.bind (fun items => items[1]?.bind (fun i => i.entries 0))) eq
   cases (show some (⟨.initialized, .frozen⟩ : LazyPermission) = some ⟨.initialized, .active⟩ from entries)
 
-private theorem freeze_children :
-    ∀ item ∈ freezeTree .active,
-      ProtectedWrite.HasImmediateChildren ((freezeTree .active).map (·.info.path)) item.info.path := by
-  intro item member path existsPath strict
-  obtain ⟨descendant, descendantMem, rfl⟩ := List.mem_map.mp existsPath
-  simp only [freezeTree, List.mem_cons, List.not_mem_nil, _root_.or_false] at member descendantMem
-  rcases member with rfl | rfl <;> rcases descendantMem with rfl | rfl
-  · cases (show false = true from strict)
-  · exact ⟨(freezeChild .active).info.path, List.mem_map_of_mem (by simp [freezeTree]),
-      rfl, List.prefix_rfl⟩
-  · cases (show false = true from strict)
-  · cases (show false = true from strict)
+private theorem freeze_block {c : Bool} {perm : Permission} {b : Block} {tree : Sparse.Tree}
+    (found : (freezeState c perm).blocks b = some tree) :
+    (b = 1 ∧ tree = freezeTree perm) ∨
+    (b = 2 ∧ tree = [Entry.Allocation.root 2]) ∨
+    (b = 3 ∧ tree = [Entry.Allocation.root 3]) := by
+  by_cases h1 : b = 1
+  · exact Or.inl ⟨h1, by simpa [freezeState, replaceBlock, h1] using found.symm⟩
+  by_cases h2 : b = 2
+  · exact Or.inr (Or.inl ⟨h2, by simpa [freezeState, replaceBlock, state, h2] using found.symm⟩)
+  by_cases h3 : b = 3
+  · exact Or.inr (Or.inr ⟨h3, by simpa [freezeState, replaceBlock, h3] using found.symm⟩)
+  simp [freezeState, replaceBlock, state, h1, h2, h3] at found
 
-private theorem freezing_support : ReadViewSupport freezeMaps (freezeState false .active) freezePlace := by
-  constructor
-  · intro tag loc kindAt inside
-    cases found : TagView.viewByte (freezeView false) tag loc with
-    | none => exact found
-    | some value =>
-      rcases mixed_view_byte found with ⟨rfl, _⟩ | ⟨rfl, _, _⟩
-      · cases (show some TagView.Kind.publicTag = some .reserved from kindAt)
-      · cases (show some TagView.Kind.localTag = some .reserved from kindAt)
-  · intro tag loc value byteAt inside tree found item member
-    rcases mixed_view_byte byteAt with ⟨_, same | outside⟩ | ⟨_, privateLoc, _⟩
-    · obtain ⟨rfl, rfl⟩ := same
-      cases Option.some.inj (show some (freezeTree .active) = some tree from found)
-      simp only [freezeTree, List.mem_cons, List.not_mem_nil, _root_.or_false] at member
-      rcases member with rfl | rfl <;> intro _ <;> rfl
-    · obtain ⟨rfl, _⟩ := outside
-      exact (show ((1, 2) : Location) ∉ freezePlace.locations by decide) inside |>.elim
-    · subst loc
-      exact (show ((3, 0) : Location) ∉ freezePlace.locations by decide) inside |>.elim
+private theorem freeze_heap_domain (c : Bool) (perm : Permission) (loc : Location) :
+    (freezeState c perm).heap loc ≠ none ↔
+      loc ∈ ([(1, 0), (1, 1), (1, 2), (2, 0), (3, 0)] : List Location) := by
+  simp only [freezeState, state, List.mem_cons, List.not_mem_nil, _root_.or_false]
+  split <;> try simp_all
+  split <;> try simp_all
+  split <;> try simp_all
+  split <;> try simp_all
+
+private theorem entry_none {item : Sparse.Item} {off : Int} (noneAt : item.entries off = none)
+    (lazyDisabled : item.info.defaultPerm = .disabled) :
+    item.effective off = ⟨.lazy, .disabled⟩ := by
+  simp [Sparse.Item.effective, noneAt, lazyDisabled]
+
+private theorem singleton_root_valid (tag : Sparse.NumericTag) : (Entry.Allocation.root tag).Valid := by
+  refine ⟨⟨[0], ?_⟩, fun h => Permission.noConfusion h, ?_, ?_, ?_⟩
+  · intro off hit
+    by_cases h : off = 0
+    · simp [h]
+    · simp [Entry.Allocation.root, h] at hit
+  · intro _ prot
+    simp [Entry.Allocation.root] at prot
+  · intro off value hit
+    by_cases h : off = 0 <;> simp [Entry.Allocation.root, h] at hit
+    subst value
+    exact fun _ => rfl
+  · intro _ _ _ disabled
+    exact (disabled rfl).elim
+
+private theorem freeze_items {c : Bool} {perm : Permission} {b : Block} {tree : Sparse.Tree}
+    (found : (freezeState c perm).blocks b = some tree) (item : Sparse.Item) (mem : item ∈ tree) :
+    item.Valid := by
+  rcases freeze_block found with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+  · simp only [freezeTree, List.mem_cons, List.not_mem_nil, _root_.or_false] at mem
+    rcases mem with rfl | rfl
+    · refine ⟨⟨[0, 1, 2], ?_⟩, fun h => Permission.noConfusion h, ?_, ?_, ?_⟩
+      · intro off hit
+        by_cases h2 : off = 2 <;> by_cases h01 : off = 0 ∨ off = 1 <;>
+          simp_all [freezeRoot, root, List.mem_cons]
+      · intro _ prot
+        simp [freezeRoot, root, Entry.Allocation.root] at prot
+      · intro off value hit
+        by_cases h2 : off = 2 <;> by_cases h01 : off = 0 ∨ off = 1 <;>
+          simp [freezeRoot, root, h2, h01] at hit <;> subst value <;> exact fun _ => rfl
+      · intro _ _ _ disabled
+        exact (disabled rfl).elim
+    · refine ⟨⟨[0, 1, 2], ?_⟩, fun h => Permission.noConfusion h, ?_, ?_, ?_⟩
+      · intro off hit
+        by_cases h0 : off = 0 <;> by_cases h12 : off = 1 ∨ off = 2 <;>
+          simp_all [freezeChild, List.mem_cons]
+      · intro _ prot
+        simp [freezeChild, child] at prot
+      · intro off value hit
+        by_cases h0 : off = 0 <;> by_cases h12 : off = 1 ∨ off = 2 <;>
+          simp [freezeChild, h0, h12] at hit <;> subst value <;> exact fun _ => rfl
+      · intro _ _ _ disabled
+        exact (disabled rfl).elim
+  · cases List.mem_singleton.mp mem
+    exact singleton_root_valid 2
+  · cases List.mem_singleton.mp mem
+    exact singleton_root_valid 3
+
+private theorem singleton_meta (tag : Sparse.NumericTag) (positive : 0 < tag) (fresh : tag < 4) :
+    let info := (Entry.Allocation.root tag).info
+    0 < tag ∧ ([info].map Sparse.ItemInfo.tag).Nodup ∧
+      (∃ root ∈ [info], root.ancestors = [] ∧ root.protector = none ∧ root.defaultPerm = .disabled ∧
+        ∀ i ∈ [info], i = root ∨ root.tag ∈ i.ancestors) ∧
+      ∀ i ∈ [info], i.tag < 4 ∧
+        (∀ prot, i.protector = some prot → prot.call < 1) ∧
+        ∀ parents parent rest, i.ancestors = parents ++ parent :: rest →
+          ∃ ancestor ∈ [info], ancestor.tag = parent ∧ ancestor.ancestors = parents := by
+  exact ⟨positive, by simp, ⟨_, List.mem_cons_self, rfl, rfl, rfl, by simp⟩, by
+    simpa [Entry.Allocation.root] using fresh⟩
+
+private theorem freeze_metadata (c : Bool) (perm : Permission) :
+    let s := freezeState c perm
+    Sparse.MetadataValid s.blocks.layout s.heap s.calls s.nextTag s.nextCall := by
+  dsimp only
+  have locate {b : Block} {infos : List Sparse.ItemInfo}
+      (found : (freezeState c perm).blocks.layout b = some infos) :
+      (b = 1 ∧ infos = (freezeTree perm).map Sparse.Item.info) ∨
+      (b = 2 ∧ infos = [(Entry.Allocation.root 2).info]) ∨
+      (b = 3 ∧ infos = [(Entry.Allocation.root 3).info]) := by
+    unfold Sparse.Blocks.layout at found
+    cases h : (freezeState c perm).blocks b with
+    | none => simp [h] at found
+    | some tree =>
+      simp only [h, Option.map_some, Option.some.injEq] at found
+      rcases freeze_block h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · exact Or.inl ⟨rfl, found.symm⟩
+      · exact Or.inr (Or.inl ⟨rfl, found.symm⟩)
+      · exact Or.inr (Or.inr ⟨rfl, found.symm⟩)
+  refine ⟨⟨[1, 2, 3], ?_⟩, ⟨_, fun loc hit => (freeze_heap_domain c perm loc).mp hit⟩,
+    (by change ([0] : List Nat).Nodup; simp), (by change ∀ call ∈ ([0] : List Nat), call < 1; decide), ?_, ?_, ?_⟩
+  · intro b hit
+    cases h : (freezeState c perm).blocks.layout b with
+    | none => exact (hit h).elim
+    | some infos => rcases locate h with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide
+  · intro b infos h
+    rcases locate h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · refine ⟨by decide, by change ([0, 1] : List Nat).Nodup; decide, ?_, ?_⟩
+      · refine ⟨freezeRoot.info, by simp [freezeTree], rfl, rfl, rfl, ?_⟩
+        intro item mem
+        simp only [freezeTree, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, _root_.or_false] at mem
+        rcases mem with rfl | rfl
+        · exact Or.inl rfl
+        · exact Or.inr List.mem_cons_self
+      · intro item mem
+        simp only [freezeTree, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, _root_.or_false] at mem
+        rcases mem with rfl | rfl
+        · refine ⟨by change 0 < (4 : Nat); decide, ?_, ?_⟩
+          · intro prot impossible
+            cases (show none = some prot from impossible)
+          · intro parents tag rest impossible
+            change [] = parents ++ tag :: rest at impossible
+            simp at impossible
+        · refine ⟨by change 1 < (4 : Nat); decide, ?_, ?_⟩
+          · intro prot impossible
+            cases (show none = some prot from impossible)
+          · intro parents tag rest anc
+            change [0] = parents ++ tag :: rest at anc
+            cases parents with
+            | nil =>
+              simp at anc
+              rcases anc with ⟨rfl, rfl⟩
+              exact ⟨freezeRoot.info, by simp [freezeTree], rfl, rfl⟩
+            | cons parent parents =>
+              simp at anc
+    · exact singleton_meta 2 (by decide) (by decide)
+    · exact singleton_meta 3 (by decide) (by decide)
+  · intro b d xs ys i j hb hd hi hj tag
+    rcases locate hb with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+      rcases locate hd with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+      first | rfl | simp only [freezeTree, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil,
+        _root_.or_false] at hi hj
+    all_goals
+      rcases hi with rfl | rfl <;> rcases hj with rfl | rfl <;>
+        exact False.elim (by
+          simp [freezeRoot, root, freezeChild, child, Entry.Allocation.root] at tag)
+  · intro b
+    constructor
+    · intro someBlock
+      obtain ⟨infos, h⟩ := Option.isSome_iff_exists.mp someBlock
+      rcases locate h with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> exact ⟨0, by simp [freeze_heap_domain]⟩
+    · rintro ⟨off, hit⟩
+      have covered := (freeze_heap_domain c perm (b, off)).mp hit
+      simp only [List.mem_cons, List.not_mem_nil, _root_.or_false, Prod.mk.injEq] at covered
+      rcases covered with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> rfl
+
+private theorem freeze_root_initialized {off : Int} (covered : off = 0 ∨ off = 1 ∨ off = 2) :
+    freezeRoot.effective off = ⟨.initialized, .active⟩ := by
+  rcases covered with rfl | rfl | rfl <;> rfl
+
+private theorem freeze_child_covered {perm : Permission} {off : Int}
+    (initialized : ((freezeChild perm).effective off).init = .initialized) :
+    off = 0 ∨ off = 1 ∨ off = 2 := by
+  by_cases h0 : off = 0
+  · exact Or.inl h0
+  by_cases h12 : off = 1 ∨ off = 2
+  · exact Or.inr h12
+  have absent : (freezeChild perm).entries off = none := by simp [freezeChild, h0, h12]
+  rw [entry_none absent rfl] at initialized
+  cases initialized
+
+private theorem freeze_child_parent {perm : Permission} :
+    ¬ Source.childOrSelf (freezeChild perm) freezeRoot := by
+  rintro (eq | desc)
+  · cases (show 1 = 0 from congrArg (fun (item : Sparse.Item) => item.info.tag) eq)
+  · exact (List.not_mem_nil desc)
+
+private theorem freeze_wf (c : Bool) (perm : Permission) : Source.StateWF (freezeState c perm) := by
+  refine ⟨⟨freeze_metadata c perm, fun _ _ found item mem => freeze_items found item mem⟩,
+    ?_, ?_, ?_, ?_, ?_⟩
+  · intro b tree found rootItem mem ancestors off
+    rcases freeze_block found with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · simp only [freezeTree, List.mem_cons, List.not_mem_nil, _root_.or_false] at mem
+      rcases mem with rfl | rfl
+      · by_cases h2 : off = 2 <;> by_cases h0 : off = 0 <;> by_cases h1 : off = 1 <;>
+          simp [freezeRoot, root, h2, h0, h1, freezeState, state]
+      · cases (show [0] = ([] : List Nat) from ancestors)
+    · cases List.mem_singleton.mp mem
+      by_cases h : off = 0 <;> simp [Entry.Allocation.root, h, freezeState, state]
+    · cases List.mem_singleton.mp mem
+      by_cases h : off = 0 <;> simp [Entry.Allocation.root, h, freezeState, state]
+  · intro b tree found parent hp child hc rel off initialized
+    rcases freeze_block found with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+    · simp only [freezeTree, List.mem_cons, List.not_mem_nil, _root_.or_false] at hp hc
+      rcases hp with rfl | rfl <;> rcases hc with rfl | rfl
+      · exact initialized
+      · rw [freeze_root_initialized (freeze_child_covered initialized)]
+      · exact (freeze_child_parent rel).elim
+      · exact initialized
+    · rw [List.mem_singleton.mp hp, ← List.mem_singleton.mp hc]
+      exact initialized
+    · rw [List.mem_singleton.mp hp, ← List.mem_singleton.mp hc]
+      exact initialized
+  · intro b tree found parent hp child hc rel off active
+    rcases freeze_block found with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+    · simp only [freezeTree, List.mem_cons, List.not_mem_nil, _root_.or_false] at hp hc
+      rcases hp with rfl | rfl <;> rcases hc with rfl | rfl
+      · exact active
+      · have initialized := Source.effective_wf
+          (freeze_items found _ (by simp [freezeTree])) off active
+        rw [freeze_root_initialized (freeze_child_covered initialized)]
+      · exact (freeze_child_parent rel).elim
+      · exact active
+    · rw [List.mem_singleton.mp hp, ← List.mem_singleton.mp hc]
+      exact active
+    · rw [List.mem_singleton.mp hp, ← List.mem_singleton.mp hc]
+      exact active
+  · intro b tree found parent hp child hc rel off initialized live
+    rcases freeze_block found with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+    · simp only [freezeTree, List.mem_cons, List.not_mem_nil, _root_.or_false] at hc
+      rcases hc with rfl | rfl <;> cases (show false = true from live)
+    · cases List.mem_singleton.mp hc
+      cases (show false = true from live)
+    · cases List.mem_singleton.mp hc
+      cases (show false = true from live)
+  · intro b tree found first hf second hs rel off active
+    rcases freeze_block found with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+    · simp only [freezeTree, List.mem_cons, List.not_mem_nil, _root_.or_false] at hf hs
+      rcases hf with rfl | rfl <;> rcases hs with rfl | rfl <;>
+        simp [accessRelation, Sparse.ItemInfo.path, freezeRoot, root, freezeChild, child, Entry.Allocation.root] at rel
+    · cases List.mem_singleton.mp hf
+      cases List.mem_singleton.mp hs
+      simp [accessRelation] at rel
+    · cases List.mem_singleton.mp hf
+      cases List.mem_singleton.mp hs
+      simp [accessRelation] at rel
+
+private theorem freezing_reserved {tag : Sparse.NumericTag} {loc : Location}
+    (kindAt : get? freezeMaps.tags tag = some .reserved) (_inside : loc ∈ freezePlace.locations) :
+    TagView.viewByte freezeMaps.target tag loc = none := by
+  cases found : TagView.viewByte (freezeView false) tag loc with
+  | none => exact found
+  | some value =>
+    rcases mixed_view_byte found with ⟨rfl, _⟩ | ⟨rfl, _, _⟩
+    · cases (show some TagView.Kind.publicTag = some .reserved from kindAt)
+    · cases (show some TagView.Kind.localTag = some .reserved from kindAt)
 
 private theorem freeze_calls :
     CallResource.Interprets ∅ (freezeState false .active) ∧
@@ -666,7 +886,8 @@ theorem copy_freezes_child :
         TagView.PublicControl (freezeState false .frozen) (1, 1) 1 (.integer 12) ∧
         TagView.PublicControl (freezeState false .frozen) (1, 2) 1 (.integer 25) ∧
         TagView.Mixed.LocalRootControl (freezeState false .frozen) (3, 0) 3 (privateValue false) ∧
-        TagView.Mixed.LocalRootControl (freezeState true .frozen) (3, 0) 3 (privateValue true)⌝ := by
+        TagView.Mixed.LocalRootControl (freezeState true .frozen) (3, 0) 3 (privateValue true) ∧
+        Source.StateWF (freezeState false .frozen) ∧ Source.StateWF (freezeState true .frozen)⌝ := by
   have init := CallResource.Simulation.init_empty (GF := GF) PublicScalar.Observation
   simp only [World, CallResource.World, TagView.Mixed.Views] at init
   imod init with ⟨%borrow, _, ⟨_, callAuth⟩, ⟨_, tagAuth, targetAuth, sourceAuth⟩⟩
@@ -720,17 +941,18 @@ theorem copy_freezes_child :
     simp only [PublicScalar.At, target, freezeState]
     exact .rfl
   ihave #other := keep $$ other
-  have matchStep := match_freezing_public (GF := GF) names (maps := freezeMaps)
+  have matchStep := match_freezing_public_wf (GF := GF) names (maps := freezeMaps)
     (targetProgram := ∅) (sourceProgram := ∅) (scalar := PublicScalar.Observation)
     Source.HeadBounds.copyBind Source.HeadBounds.copyBind rfl (by decide) rfl rfl freeze_stable
-    freeze_entries freeze_children freezing_support ⟨_, _, _, freezing_step frozen_source_read⟩
+    freeze_entries freezing_reserved (freeze_wf false .active)
+    (freeze_wf true .frozen) ⟨_, _, _, freezing_step frozen_source_read⟩
     (freezing_step frozen_target_read)
     iprop(ghost_map_elem names.borrow.target .discard (1, 1) freezeBytes ∗
       PublicScalar.At names.borrow.tags names.publicCalls (freezeState false .frozen) source (2, 0))
   isimp only [target, source] at world other
   ihave ⟨%vt, %vs, %back, %matched, world, results, #viewFragment, #framed⟩ :=
     matchStep $$ [$world $pointer $targetView $other]
-  rcases matched with ⟨out, _, rfl, sourceStep⟩
+  rcases matched with ⟨out, _, rfl, sourceStep, targetWF, sourceWF⟩
   cases out
   obtain ⟨actual, copy, result, _⟩ := (Source.prim_step_copy_iff Source.HeadBounds.copyBind _ _ _ _ _).mp sourceStep
   have physical : (freezeState true .frozen).copy freezePlace = some (value true, freezeState true .frozen) :=
@@ -755,6 +977,6 @@ theorem copy_freezes_child :
   iframe programs %st callWorld %viewInterp tagWorld mt ms publicCalls taint heap results viewFragment framed
     localTag localTarget localSource
   exact pure_intro ⟨frozen_changed, freezing_step frozen_target_read, sourceStep,
-    insideControl, outsideControl, privateTarget, privateSource⟩
+    insideControl, outsideControl, privateTarget, privateSource, targetWF, sourceWF⟩
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example

@@ -8,6 +8,7 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Public.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Sparse.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Source.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Prefix.Thms
 
 public section
 namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy
@@ -1017,6 +1018,43 @@ theorem match_freezing_public (names : Names)
   match_freezing_core names boundT boundS size positive sourceAt targetAt sourceStable entries
     (fun read tag views => ⟨public_range_of_read targetAt children read tag views,
       public_view_control_of_read targetAt children read tag views support⟩) safe actual frame
+
+theorem match_freezing_public_wf (names : Names)
+    {targetProgram sourceProgram : CallResource.Simulation.Program.Table}
+    {scalar : OpenCall.ScalarRel} {maps : Maps} {t s next : Sparse.State}
+    {p q : Sparse.Place} {st tt : Sparse.Tree} {out : Source.Expr} {spawned : List Source.Expr}
+    {ht hs : Source.HeadRelation} (boundT : Source.HeadBounds ht) (boundS : Source.HeadBounds hs)
+    (size : q.size = p.size) (positive : p.size ≠ 0)
+    (sourceAt : s.blocks p.location.1 = some st) (targetAt : t.blocks p.location.1 = some tt)
+    (sourceStable : Materialized p s.calls st) (entries : UpdatingEntries p s.calls st tt)
+    (reserved : ∀ {tag loc}, get? maps.tags tag = some .reserved →
+      loc ∈ p.locations → TagView.viewByte maps.target tag loc = none)
+    (targetWF : Source.StateWF t) (sourceWF : Source.StateWF s)
+    (safe : ∃ result after children, Source.PrimStep hs (.copy (.place p)) s result after children)
+    (actual : Source.PrimStep ht (.copy (.place q)) t out next spawned) (frame : IProp GF) :
+    ⊢ WithPublicHeap names targetProgram sourceProgram scalar maps t s ∗
+      PublicScalar.Related names.borrow.tags names.publicCalls
+        (.pointer q.location q.tag) (.pointer p.location p.tag) ∗ frame -∗
+      ∃ vt : Sparse.Value, ∃ vs : Sparse.Value, ∃ back : Sparse.State,
+        ⌜out = .val vt ∧ spawned = [] ∧ back = s ∧
+          Source.PrimStep hs (.copy (.place p)) s (.val vs) back [] ∧
+          Source.StateWF next ∧ Source.StateWF back⌝ ∗
+        WithPublicHeap names targetProgram sourceProgram scalar maps next back ∗
+        Results names.borrow.tags names.publicCalls vt vs ∗ frame := by
+  obtain ⟨_, copy, _, _⟩ := (Source.prim_step_copy_iff boundT _ _ _ _ _).mp actual
+  have nextWF := Source.copy_preserves_wf targetWF copy
+  have support : ReadViewSupport maps t p :=
+    ⟨reserved, fun _ _ _ found item mem => Source.effective_wf (targetWF.items _ _ found item mem) _⟩
+  iintro input
+  ihave ⟨%vt, %vs, %back, %matched, world, results, framed⟩ :=
+    match_freezing_public names boundT boundS size positive sourceAt targetAt sourceStable
+      entries (fun item _ => Example18.immediate_children targetWF targetAt item.info.path)
+      support safe actual frame $$ input
+  obtain ⟨outEq, noSpawn, backEq, sourceStep⟩ := matched
+  subst back
+  iexists vt, vs, s
+  iframe world results framed
+  exact pure_intro ⟨outEq, noSpawn, rfl, sourceStep, nextWF, sourceWF⟩
 
 theorem match_freezing_range (names : Names)
     {targetProgram sourceProgram : CallResource.Simulation.Program.Table}

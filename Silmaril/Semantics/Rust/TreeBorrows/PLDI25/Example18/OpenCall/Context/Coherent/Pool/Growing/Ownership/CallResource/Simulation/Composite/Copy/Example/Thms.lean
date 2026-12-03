@@ -57,7 +57,8 @@ theorem copy_freezes_child :
         TagView.PublicControl (freezeState false .frozen) (1, 1) 1 (.integer 12) ∧
         TagView.PublicControl (freezeState false .frozen) (1, 2) 1 (.integer 25) ∧
         TagView.Mixed.LocalRootControl (freezeState false .frozen) (3, 0) 3 (privateValue false) ∧
-        TagView.Mixed.LocalRootControl (freezeState true .frozen) (3, 0) 3 (privateValue true)⌝ :=
+        TagView.Mixed.LocalRootControl (freezeState true .frozen) (3, 0) 3 (privateValue true) ∧
+        Source.StateWF (freezeState false .frozen) ∧ Source.StateWF (freezeState true .frozen)⌝ :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example.copy_freezes_child
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example
