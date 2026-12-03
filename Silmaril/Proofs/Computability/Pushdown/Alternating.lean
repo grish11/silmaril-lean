@@ -252,6 +252,21 @@ theorem accepts_of_checkAll {m : Alternating.Machine Q T Γ}
 
 end
 
+/-- Dead end, by computation: no existential transition applies and every group of the
+right source has a member that does not, both as `apply?` equations, which are decidable
+for decidable alphabets. -/
+theorem not_accepts_of_apply?_eq_none {m : Alternating.Machine Q T Γ}
+    {accept : Config Q T Γ → Prop} {c : Config Q T Γ} (hfinal : ¬ accept c)
+    (hex : ∀ t ∈ m.existential, t.apply? c = none)
+    (huniv : ∀ g ∈ m.universal, g.source = c.state →
+      ∃ t ∈ g.members, t.apply? c = none) :
+    ¬ m.Accepts accept c := by
+  refine not_accepts_of_deadEnd hfinal (fun t ht c' happly => ?_) fun g hg hsource => ?_
+  · exact absurd ((hex t ht).symm.trans (Transition.apply?_eq_some_iff.2 happly)) (by simp)
+  · obtain ⟨t, ht, hnone⟩ := huniv g hg hsource
+    exact ⟨t, ht, fun c' happly =>
+      absurd (hnone.symm.trans (Transition.apply?_eq_some_iff.2 happly)) (by simp)⟩
+
 theorem exists_children_of_forall₂ {m : Alternating.Machine Q T Γ}
     {accept : Config Q T Γ → Bool} {c : Config Q T Γ} (ts : List (Transition Q T Γ)) :
     ∀ succ : List (Config Q T Γ),

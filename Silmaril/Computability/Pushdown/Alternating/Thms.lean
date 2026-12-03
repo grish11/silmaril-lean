@@ -172,6 +172,17 @@ section Trees
 
 variable [DecidableEq Q] [DecidableEq T] [DecidableEq Γ]
 
+/-- **Dead ends reject, by computation.** The same as
+`Machine.not_accepts_of_deadEnd` with the "does not apply" obligations as `apply?`
+equations, which `decide` can discharge for a concrete machine. -/
+theorem Machine.not_accepts_of_apply?_eq_none {m : Machine Q T Γ}
+    {accept : Config Q T Γ → Prop} {c : Config Q T Γ} (hfinal : ¬ accept c)
+    (hex : ∀ t ∈ m.existential, t.apply? c = none)
+    (huniv : ∀ g ∈ m.universal, g.source = c.state →
+      ∃ t ∈ g.members, t.apply? c = none) :
+    ¬ m.Accepts accept c :=
+  Proofs.Computability.Pushdown.Alternating.not_accepts_of_apply?_eq_none hfinal hex huniv
+
 theorem accepts_of_check {m : Machine Q T Γ} {accept : Config Q T Γ → Bool}
     (τ : Tree Q T Γ) (c : Config Q T Γ) (h : Tree.check m accept τ c = true) :
     m.Accepts (fun c => accept c = true) c :=

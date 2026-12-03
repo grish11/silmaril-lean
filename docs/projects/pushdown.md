@@ -197,8 +197,13 @@ TM2 programs and the `2^(n^O(1))` clocks of
 a model with *universal* branching as well. Naming the intended targets, with what the
 literature says about them and an explicit note that **none of it is proved here**:
 
-- **Alternating pushdown automata (APDA).** The control states are split into existential
-  and universal ones, and acceptance is an accepting *tree* of configurations rather than a
+- **Alternating pushdown automata (APDA).** Now partly built, in
+  [Alternating pushdown automata](pushdown-alternating.md): existential transitions and
+  universal branching groups over this topic's transition data, with a proved conservative
+  embedding of the automata here. That topic proves no complexity statement either, and
+  its presentation is deliberately not the state-partitioned one described next. In the
+  state-partitioned presentation the control states are split into existential and
+  universal ones, and acceptance is an accepting *tree* of configurations rather than a
   path. The model is due to Chandra, Kozen and Stockmeyer (*Alternation*, JACM 28(1),
   1981, 114–133). Ladner, Lipton and Stockmeyer (*Alternating Pushdown and Stack
   Automata*, SIAM J. Comput. 13(1), February 1984, 135–155, doi:10.1137/0213010; earlier
