@@ -672,6 +672,75 @@ the wiring is four small functions, so the program itself is seven clauses. The 
 carry the three nesting depths: the query's own lists on `c0`, a rule's target list and an
 edge's state list on `c1`, a target's push list on `c2`. -/
 
+/-- **The sweeps of a validator's clause**: one repeated check each, with its own copy of the
+traversal and its own scan. -/
+inductive Sweep where
+  /-- The first repeated check. -/
+  | s1
+  /-- The second. -/
+  | s2
+  /-- The third. -/
+  | s3
+  deriving DecidableEq, Repr
+
+instance : Fintype Sweep where
+  elems := {.s1, .s2, .s3}
+  complete := by intro x; cases x <;> simp
+
+/-- The lists a sweep's traversal re-reads. -/
+inductive RLst where
+  /-- The declared states. -/
+  | states
+  /-- The declared letters. -/
+  | letters
+  /-- The system's rules. -/
+  | rules
+  /-- A rule's targets. -/
+  | targets
+  /-- A target's push word. -/
+  | push
+  /-- The declared states again, as a **table scan's prelude**: read to reach the alphabet. -/
+  | pstates
+  deriving DecidableEq, Repr
+
+instance : Fintype RLst where
+  elems := {.states, .letters, .rules, .targets, .push, .pstates}
+  complete := by intro x; cases x <;> simp
+
+/-- The number fields a sweep's traversal reads. -/
+inductive RNum where
+  /-- The number inside a declared state. -/
+  | sn
+  /-- A declared letter. -/
+  | le
+  /-- A rule's source. -/
+  | rs
+  /-- A rule's popped symbol. -/
+  | rp
+  /-- A target's location. -/
+  | lc
+  /-- A symbol of a target's push word. -/
+  | pu
+  /-- The number inside a prelude state. -/
+  | psn
+  deriving DecidableEq, Repr
+
+instance : Fintype RNum where
+  elems := {.sn, .le, .rs, .rp, .lc, .pu, .psn}
+  complete := by intro x; cases x <;> simp
+
+/-- The tagged branches a sweep's traversal reads. -/
+inductive RTag where
+  /-- A declared state. -/
+  | st
+  /-- A prelude state. -/
+  | pst
+  deriving DecidableEq, Repr
+
+instance : Fintype RTag where
+  elems := {.st, .pst}
+  complete := by intro x; cases x <;> simp
+
 /-- The sites of the grammar's number fields. -/
 inductive NumSite where
   /-- The number inside a declared state. -/
@@ -710,12 +779,21 @@ inductive NumSite where
   | rlc
   /-- A symbol of a target's push word, on a repeated check's traversal. -/
   | rpu
+  /-- A number field of a **clause sweep's** traversal. -/
+  | sn' (s : Sweep) (i : RNum)
   deriving DecidableEq, Repr
 
 instance : Fintype NumSite where
   elems := {.sn, .le, .rs, .rp, .lc, .pu, .en, .ew, .etn, .fn, .qn, .ku, .rsn, .rle, .rrs,
-    .rrp, .rlc, .rpu}
-  complete := by intro x; cases x <;> simp
+      .rrp, .rlc, .rpu} ∪
+    (Finset.univ.image fun p : Sweep × RNum => NumSite.sn' p.1 p.2)
+  complete := by
+    intro x
+    cases x with
+    | sn' s i =>
+      simp only [Finset.mem_union, Finset.mem_image]
+      exact Or.inr ⟨(s, i), by simp⟩
+    | _ => simp
 
 /-- The sites of the grammar's tagged branches. -/
 inductive TagSite where
@@ -731,11 +809,20 @@ inductive TagSite where
   | qs
   /-- A declared state, on a **repeated check's** traversal. -/
   | rst
+  /-- A tagged branch of a **clause sweep's** traversal. -/
+  | st' (s : Sweep) (i : RTag)
   deriving DecidableEq, Repr
 
 instance : Fintype TagSite where
-  elems := {.st, .es, .ets, .fs, .qs, .rst}
-  complete := by intro x; cases x <;> simp
+  elems := {.st, .es, .ets, .fs, .qs, .rst} ∪
+    (Finset.univ.image fun p : Sweep × RTag => TagSite.st' p.1 p.2)
+  complete := by
+    intro x
+    cases x with
+    | st' s i =>
+      simp only [Finset.mem_union, Finset.mem_image]
+      exact Or.inr ⟨(s, i), by simp⟩
+    | _ => simp
 
 /-- The sites of the grammar's lists. -/
 inductive ListSite where
@@ -767,12 +854,21 @@ inductive ListSite where
   | rtargets
   /-- A target's push word, on a repeated check's traversal. -/
   | rpush
+  /-- A list of a **clause sweep's** traversal. -/
+  | ls' (s : Sweep) (i : RLst)
   deriving DecidableEq, Repr
 
 instance : Fintype ListSite where
   elems := {.states, .letters, .rules, .targets, .push, .edges, .etargets, .final, .stack,
-    .rstates, .rletters, .rrules, .rtargets, .rpush}
-  complete := by intro x; cases x <;> simp
+      .rstates, .rletters, .rrules, .rtargets, .rpush} ∪
+    (Finset.univ.image fun p : Sweep × RLst => ListSite.ls' p.1 p.2)
+  complete := by
+    intro x
+    cases x with
+    | ls' s i =>
+      simp only [Finset.mem_union, Finset.mem_image]
+      exact Or.inr ⟨(s, i), by simp⟩
+    | _ => simp
 
 /-- A pair-reading field's two labels. -/
 inductive NPos where
@@ -925,6 +1021,105 @@ instance : Fintype VPos where
     .rstA, .dupI, .cpI, .exh, .acc}
   complete := by intro x; cases x <;> decide
 
+/-- The labels a **clause sweep** reserves: its traversal's dispatchers and tees, its table
+scan, its verdict, and the handover to the next pass. `queryProgram` halts at all of them. -/
+inductive SPos where
+  /-- The subject list's dispatcher: skip this item, or check it. -/
+  | dsp
+  /-- The checked item's key, first bit. -/
+  | kn1
+  /-- The checked item's key, second bit. -/
+  | kn2
+  /-- A second number field of the checked item, first bit. -/
+  | pn1
+  /-- A second number field of the checked item, second bit. -/
+  | pn2
+  /-- Drop the subject list's remaining count. -/
+  | clr0
+  /-- Drop an inner list's remaining count. -/
+  | clr1
+  /-- An inner list's dispatcher. -/
+  | tdsp
+  /-- An inner item's key, first bit. -/
+  | tkn1
+  /-- An inner item's key, second bit. -/
+  | tkn2
+  /-- Park what is left of the input. -/
+  | park
+  /-- Restore the encoding for the table scan. -/
+  | rst2
+  /-- The table's length prefix, first bit. -/
+  | tl1
+  /-- The table's length prefix, second bit. -/
+  | tl2
+  /-- The table scan's loop. -/
+  | tloop
+  /-- A table item's tag pair, first bit. -/
+  | ti1
+  /-- A table item's tag pair, second bit. -/
+  | ti2
+  /-- A table item's number, first bit. -/
+  | tn1
+  /-- A table item's number, second bit. -/
+  | tn2
+  /-- Duplicate the key. -/
+  | tdupK
+  /-- Duplicate the key's tag. -/
+  | tdupKT
+  /-- Restore the key. -/
+  | trstK
+  /-- Restore the key's tag. -/
+  | trstKT
+  /-- Compare the indices. -/
+  | teqI
+  /-- Compare the tags. -/
+  | teqT
+  /-- Record a match. -/
+  | tsetF
+  /-- Clear the item's index. -/
+  | tclrI
+  /-- Clear the key's copy. -/
+  | tclrA
+  /-- Clear the item's tag. -/
+  | tclrIT
+  /-- Clear the key's tag copy. -/
+  | tclrAT
+  /-- Park what the table scan left unread. -/
+  | tfin
+  /-- The round's verdict. -/
+  | rvd
+  /-- Clear the flag. -/
+  | clrF
+  /-- Clear the key. -/
+  | clrK
+  /-- Advance the round index. -/
+  | inc
+  /-- Restore the encoding for the next round. -/
+  | rstA
+  /-- Copy the round index onto the skip countdown. -/
+  | dupI
+  /-- Put the round index back. -/
+  | cpI
+  /-- Nothing left to check. -/
+  | exh
+  /-- Clear the round index. -/
+  | xclr
+  /-- Restore the encoding for the next pass. -/
+  | xrst
+  /-- Restore the encoding for the **first** pass. -/
+  | erst
+  /-- Accept. -/
+  | acc
+  deriving DecidableEq, Repr
+
+set_option maxRecDepth 8000 in
+instance : Fintype SPos where
+  elems := {.dsp, .kn1, .kn2, .pn1, .pn2, .clr0, .clr1, .tdsp, .tkn1, .tkn2, .park, .rst2,
+    .tl1, .tl2, .tloop, .ti1, .ti2, .tn1, .tn2, .tdupK, .tdupKT, .trstK, .trstKT, .teqI,
+    .teqT, .tsetF, .tclrI, .tclrA, .tclrIT, .tclrAT, .tfin, .rvd, .clrF, .clrK, .inc, .rstA,
+    .dupI, .cpI, .exh, .xclr, .xrst, .erst, .acc}
+  complete := by intro x; cases x <;> decide
+
 /-- The query machine's labels, indexed by site. -/
 inductive QLbl where
   /-- A number field's label. -/
@@ -937,6 +1132,8 @@ inductive QLbl where
   | done
   /-- A label reserved for a validating traversal. -/
   | val (v : VPos)
+  /-- A label reserved for a clause sweep. -/
+  | sw (s : Sweep) (v : SPos)
   deriving DecidableEq, Repr
 
 instance : Fintype QLbl where
@@ -944,23 +1141,27 @@ instance : Fintype QLbl where
     (Finset.univ.image fun p : NumSite × NPos => QLbl.num p.1 p.2) ∪
       (Finset.univ.image fun p : TagSite × NPos => QLbl.tag p.1 p.2) ∪
         (Finset.univ.image fun p : ListSite × LPos => QLbl.lst p.1 p.2) ∪
-          (Finset.univ.image QLbl.val) ∪ {QLbl.done}
+          (Finset.univ.image QLbl.val) ∪
+            (Finset.univ.image fun p : Sweep × SPos => QLbl.sw p.1 p.2) ∪ {QLbl.done}
   complete := by
     intro x
     cases x with
     | num i p =>
       simp only [Finset.mem_union, Finset.mem_image]
-      exact Or.inl (Or.inl (Or.inl (Or.inl ⟨(i, p), by simp⟩)))
+      exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl ⟨(i, p), by simp⟩))))
     | tag i p =>
       simp only [Finset.mem_union, Finset.mem_image]
-      exact Or.inl (Or.inl (Or.inl (Or.inr ⟨(i, p), by simp⟩)))
+      exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr ⟨(i, p), by simp⟩))))
     | lst i p =>
       simp only [Finset.mem_union, Finset.mem_image]
-      exact Or.inl (Or.inl (Or.inr ⟨(i, p), by simp⟩))
+      exact Or.inl (Or.inl (Or.inl (Or.inr ⟨(i, p), by simp⟩)))
     | done => simp
     | val v =>
       simp only [Finset.mem_union, Finset.mem_image]
-      exact Or.inl (Or.inr ⟨v, by simp⟩)
+      exact Or.inl (Or.inl (Or.inr ⟨v, by simp⟩))
+    | sw s v =>
+      simp only [Finset.mem_union, Finset.mem_image]
+      exact Or.inl (Or.inr ⟨(s, v), by simp⟩)
 
 /-! ### The wiring
 
@@ -987,6 +1188,13 @@ def numCont : NumSite → QLbl
   | .rrp => .lst .rtargets .l1
   | .rlc => .lst .rpush .l1
   | .rpu => .lst .rpush .loop
+  | .sn' s .sn => .lst (.ls' s .states) .loop
+  | .sn' s .le => .lst (.ls' s .letters) .loop
+  | .sn' s .rs => .num (.sn' s .rp) .p1
+  | .sn' s .rp => .lst (.ls' s .targets) .l1
+  | .sn' s .lc => .lst (.ls' s .push) .l1
+  | .sn' s .pu => .lst (.ls' s .push) .loop
+  | .sn' s .psn => .lst (.ls' s .pstates) .loop
 
 /-- The number field a tagged branch enters — the same for both tags, since both branches of
 `Encode.encState` are a unary number. -/
@@ -997,6 +1205,8 @@ def tagBranch : TagSite → QLbl
   | .fs => .num .fn .p1
   | .qs => .num .qn .p1
   | .rst => .num .rsn .p1
+  | .st' s .st => .num (.sn' s .sn) .p1
+  | .st' s .pst => .num (.sn' s .psn) .p1
 
 /-- Each list's counter: the query's own lists at depth zero, a rule's targets and an edge's
 obligations at depth one, a target's push word at depth two. -/
@@ -1015,6 +1225,12 @@ def lstCtr : ListSite → Ctr
   | .rrules => .c0
   | .rtargets => .c1
   | .rpush => .c2
+  | .ls' _ .states => .c0
+  | .ls' _ .letters => .c0
+  | .ls' _ .rules => .c0
+  | .ls' _ .pstates => .c0
+  | .ls' _ .targets => .c1
+  | .ls' _ .push => .c2
 
 /-- Each list's element field. -/
 def lstElem : ListSite → QLbl
@@ -1032,6 +1248,14 @@ def lstElem : ListSite → QLbl
   | .rrules => .val .dsp
   | .rtargets => .num .rlc .p1
   | .rpush => .num .rpu .p1
+  | .ls' s .states => .tag (.st' s .st) .p1
+  | .ls' s .letters => .num (.sn' s .le) .p1
+  | .ls' .s3 .rules => .num (.sn' .s3 .rs) .p1
+  | .ls' s .rules => .sw s .dsp
+  | .ls' .s3 .targets => .sw .s3 .tdsp
+  | .ls' s .targets => .num (.sn' s .lc) .p1
+  | .ls' s .push => .num (.sn' s .pu) .p1
+  | .ls' s .pstates => .tag (.st' s .pst) .p1
 
 /-- Each list's continuation: the next field of the query, or the enclosing loop. -/
 def lstCont : ListSite → QLbl
@@ -1049,6 +1273,12 @@ def lstCont : ListSite → QLbl
   | .rrules => .val .exh
   | .rtargets => .lst .rrules .loop
   | .rpush => .lst .rtargets .loop
+  | .ls' s .states => .lst (.ls' s .letters) .l1
+  | .ls' s .letters => .lst (.ls' s .rules) .l1
+  | .ls' s .rules => .sw s .exh
+  | .ls' s .targets => .lst (.ls' s .rules) .loop
+  | .ls' s .push => .lst (.ls' s .targets) .loop
+  | .ls' s .pstates => .sw s .tl1
 
 /-- **The query machine's program**: seven clauses, because the wiring is data. -/
 def queryProgram : QLbl → TM2.Stmt alph QLbl St
@@ -1061,12 +1291,14 @@ def queryProgram : QLbl → TM2.Stmt alph QLbl St
   | .lst i .loop => loopCtr (lstCtr i) (lstElem i) (lstCont i)
   | .done => finishStmt
   | .val _ => TM2.Stmt.halt
+  | .sw _ _ => TM2.Stmt.halt
 
 /-- The labels a validating traversal controls: the finish, and the labels reserved for a
 validator's own stages. `queryProgram` halts at all of them. -/
 def ctrlLbl : QLbl → Bool
   | .done => true
   | .val _ => true
+  | .sw _ _ => true
   | _ => false
 
 /-- **A machine reads the query** when it agrees with `queryProgram` at every label of the

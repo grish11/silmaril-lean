@@ -30,6 +30,7 @@ theorem readsQuery_tab : ReadsQuery tabProgram := by
   | lst i p => rfl
   | done => simp [ctrlLbl] at hl
   | val v => simp [ctrlLbl] at hl
+  | sw s v => simp [ctrlLbl] at hl
 
 /-! ## The round traversal's fields are valid -/
 
