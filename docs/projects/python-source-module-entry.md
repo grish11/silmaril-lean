@@ -1183,6 +1183,26 @@ make check CHECK_TARGETS=+Silmaril.Languages.Python.Compile.ModuleEntry.Thms
 make check CHECK_TARGETS=+Silmaril.Languages.Python.Compile.ModuleEntry.Run.Thms
 ```
 
+## Stock print lookup and unbound arguments
+
+The supplemental replay can resolve the stock `print` descriptor. The
+ordinary and Finite executors resolve the callee before evaluating
+arguments from left to right. A defined argument error delivers the
+exception with the reached heap in a silent step. Both a missing callee
+and an argument failure stop preparation at the reached operand.
+
+Unchanged `unbound-local.py` completes under both represented-helper
+placements. The first callback faults on an uninitialized owned cell
+before invoking `print`. The second faults on a free read of the
+enclosing cell. The linked diagnostic readback takes the failing code
+key and uses its source scope to render the CPython exception class and
+message. Execution and helper receipts retain their typed slot errors.
+
+Fully prepared stock `print` calls reach a profile fault with the
+prepared heap. Stream output, formatting, and keyword handling remain
+outside this profile. The four fixed replay namespaces retain their
+existing bindings.
+
 ## Stock range validation
 
 The supplemental runner binds stock `range`. Direct calls and the

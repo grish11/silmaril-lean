@@ -370,4 +370,30 @@ y = unknown") with
     reached.project.dictionaryEntries? ⟨2⟩ == some [] && reached.next == execInput.next
   | _ => false
 
+private def printLookup : Closure.Executor.GlobalLookup :=
+  fun name => if name == "print" then some (.stockBuiltin .print) else none
+
+private def printArguments (arguments : List (Closure.Executor.Operand callerLayout)) : State :=
+  .running ⟨heap, frame⟩ (.invoke (.readGlobal "print") arguments none) []
+
+private def earlierDictionary : Closure.Executor.Operand callerLayout :=
+  .dictionaryDisplay [(.int 1, .int 2)]
+
+#guard match advanceIn ∅ printLookup
+    (printArguments [earlierDictionary, .read (.owned 0), .dictionaryDisplay []]) with
+  | some (none, .delivering reached [] (.error (.unboundOwned 0))) =>
+    reached.next == 2 && reached.project.dictionaryEntries? ⟨1⟩ == some [(.int 1, .int 2)]
+  | _ => false
+
+#guard match advanceIn ∅ Closure.Executor.emptyGlobals
+    (printArguments [earlierDictionary, .read (.owned 0)]) with
+  | some (none, .delivering reached [] (.error (.nameError "print"))) =>
+    reached.next == 1
+  | _ => false
+
+#guard match advanceIn ∅ printLookup (printArguments [earlierDictionary]) with
+  | some (some (.fault .unsupportedPreparedCall), .faulted reached [] .unsupportedPreparedCall) =>
+    reached.next == 2 && reached.project.dictionaryEntries? ⟨1⟩ == some [(.int 1, .int 2)]
+  | _ => false
+
 end Silmaril.Languages.Python.Core.Closure.Finite.Executor

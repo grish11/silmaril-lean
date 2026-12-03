@@ -112,6 +112,9 @@ inductive StockBuiltin where
   | exec
   | super
   | range
+  /-- Lookup can select the stock print callable before operand preparation.
+  Its stream effects are outside the checked invocation profile. -/
+  | print
   | bytes
   deriving DecidableEq, Repr
 

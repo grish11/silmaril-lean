@@ -293,6 +293,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .builtin .len => some (.stockBuiltin .len)
   | .builtin .eval => some (.stockBuiltin .eval)
   | .builtin .range => some (.stockBuiltin .range)
+  | .builtin .print => some (.stockBuiltin .print)
   | .builtin .super => some (.stockBuiltin .super)
   | .builtin .exec => some (.stockBuiltin .exec)
   | .builtin .bytes => some (.stockBuiltin .bytes)
@@ -316,6 +317,7 @@ def seededStockBuiltin : Core.Closure.StockBuiltin → Core.Module.SeededCall.Bu
   | .eval => .eval
   | .super => .super
   | .range => .range
+  | .print => .print
   | .exec => .exec
   | .bytes => .bytes
 
