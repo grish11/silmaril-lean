@@ -272,6 +272,120 @@ structure ScanOk {Λ : Type} (M : Λ → TM2.Stmt alph Λ St) (site : ScanSite �
   /-- The key's tag copy is cleared, and the loop resumes. -/
   hclrAT : M site.clrAT = clearStmt .auxTag site.clrAT site.sloop
 
+/-! ## The comparison pipeline, and the item reader
+
+A scan's loop body is the same whatever the table holds: tally the item, duplicate and restore
+the key, compare index and tag, record a match, clear. Only **reading one item** depends on
+the table — a serialized state for the declared states, a bare unary number for the alphabet —
+so that is the one thing the scan is parameterized by. `ScanSite` above is the instance for a
+table of serialized states. -/
+
+/-- The labels of the comparison pipeline: a scan's loop body, without the item reader. -/
+structure CmpSite (Λ : Type) where
+  /-- The counted loop over the table. -/
+  sloop : Λ
+  /-- The item reader's entry. -/
+  entry : Λ
+  /-- Duplicate the key. -/
+  dupK : Λ
+  /-- Duplicate the key's tag. -/
+  dupKT : Λ
+  /-- Restore the key. -/
+  rstK : Λ
+  /-- Restore the key's tag. -/
+  rstKT : Λ
+  /-- Compare the indices. -/
+  eqI : Λ
+  /-- Compare the tags. -/
+  eqT : Λ
+  /-- Record a match. -/
+  setF : Λ
+  /-- Clear the item's index. -/
+  clrI : Λ
+  /-- Clear the key's copy. -/
+  clrA : Λ
+  /-- Clear the item's tag. -/
+  clrIT : Λ
+  /-- Clear the key's tag copy. -/
+  clrAT : Λ
+  /-- Where the loop goes when the table is exhausted. -/
+  fin : Λ
+
+/-- **A machine implements the comparison pipeline**: every hypothesis is `rfl` for a program
+written as the site dictates. -/
+structure CmpOk {Λ : Type} (M : Λ → TM2.Stmt alph Λ St) (site : CmpSite Λ) : Prop where
+  /-- The loop dispatches an item or finishes. -/
+  hloop : M site.sloop = loopCtr .c0 site.entry site.fin
+  /-- The key is duplicated. -/
+  hdupK : M site.dupK = dupStmt .key .aux .bak site.dupK site.dupKT
+  /-- The key's tag is duplicated. -/
+  hdupKT : M site.dupKT = dupStmt .keyTag .auxTag .bakTag site.dupKT site.rstK
+  /-- The key is restored. -/
+  hrstK : M site.rstK = copyStmt .bak .key site.rstK site.rstKT
+  /-- The key's tag is restored. -/
+  hrstKT : M site.rstKT = copyStmt .bakTag .keyTag site.rstKT site.eqI
+  /-- The indices are compared. -/
+  heqI : M site.eqI = eqStmt .item .aux site.eqI site.eqT site.clrI
+  /-- The tags are compared. -/
+  heqT : M site.eqT = eqStmt .itemTag .auxTag site.eqT site.setF site.clrI
+  /-- A match is recorded. -/
+  hsetF : M site.setF = setFlagStmt site.clrI
+  /-- The item's index is cleared. -/
+  hclrI : M site.clrI = clearStmt .item site.clrI site.clrA
+  /-- The key's copy is cleared. -/
+  hclrA : M site.clrA = clearStmt .aux site.clrA site.clrIT
+  /-- The item's tag is cleared. -/
+  hclrIT : M site.clrIT = clearStmt .itemTag site.clrIT site.clrAT
+  /-- The key's tag copy is cleared, and the loop resumes. -/
+  hclrAT : M site.clrAT = clearStmt .auxTag site.clrAT site.sloop
+
+/-- The comparison pipeline of a scan over serialized states. -/
+def cmpOf {Λ : Type} (site : ScanSite Λ) : CmpSite Λ where
+  sloop := site.sloop
+  entry := site.it1
+  dupK := site.dupK
+  dupKT := site.dupKT
+  rstK := site.rstK
+  rstKT := site.rstKT
+  eqI := site.eqI
+  eqT := site.eqT
+  setF := site.setF
+  clrI := site.clrI
+  clrA := site.clrA
+  clrIT := site.clrIT
+  clrAT := site.clrAT
+  fin := site.fin
+
+/-- **Reading one table item**: `cost x` transitions leave the item's index on `item` and its
+tag on `itemTag`, the consumed bits echoed and the suffix unread. The tag is a bit and the
+cost is linear in the index, which is all a scan's bound needs. -/
+structure ItemOk {Λ α : Type} (M : Λ → TM2.Stmt alph Λ St) (entry cont : Λ)
+    (enc : α → List Bool) (cost : α → Nat) (ix tg : α → Nat) : Prop where
+  /-- The read. -/
+  run : ∀ (x : α) (bs o : List Bool) (cs : Ctr → List Unit),
+    RunsTo M (cost x) (cfg .start entry (enc x ++ bs) o cs)
+      (cfg .start cont bs ((enc x).reverse ++ o)
+        (Function.update (Function.update cs .itemTag (List.replicate (tg x) () ++ cs .itemTag))
+          .item (List.replicate (ix x) () ++ cs .item)))
+  /-- The cost is linear in the index. -/
+  cost_le : ∀ x, cost x ≤ 2 * ix x + 4
+  /-- The tag is a bit. -/
+  tag_le : ∀ x, tg x ≤ 1
+
+/-- One item's transitions, as a bound: reading it, duplicating and restoring the key twice,
+comparing, and clearing. -/
+def itemBoundG (kk ii : Nat) : Nat := 4 * ii + 6 * kk + 32
+
+/-- A scan's transitions, as a bound, from the table items' indices. -/
+def scanBoundG (kk : Nat) : List Nat → Nat
+  | [] => 1
+  | i :: is => itemBoundG kk i + scanBoundG kk is
+
+/-- How many of the table's items have the key's index **and** tag. -/
+def countHits {α : Type} (ki kt : Nat) (ix tg : α → Nat) : List α → Nat
+  | [] => 0
+  | x :: xs => (if ix x = ki ∧ tg x = kt then 1 else 0) + countHits ki kt ix tg xs
+
 /-! ## The validator's data -/
 
 /-- A tagged index's number. -/
