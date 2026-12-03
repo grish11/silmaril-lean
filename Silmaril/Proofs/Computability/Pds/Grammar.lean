@@ -1544,13 +1544,13 @@ variable {M : QLbl → TM2.Stmt alph QLbl St}
 
 theorem fNumAt_valid (hM : ReadsQuery M) (i : NumSite) : Valid M (fNumAt i) :=
   unaryF_valid (QLbl.num i .p1) (QLbl.num i .p2) (numCont i)
-    (by rw [hM _ (by simp)]; rfl) (by rw [hM _ (by simp)]; rfl)
+    (by rw [hM (QLbl.num i .p1) rfl]; rfl) (by rw [hM (QLbl.num i .p2) rfl]; rfl)
 
 theorem fStateAt_valid (hM : ReadsQuery M) (tg : TagSite) (i : NumSite)
     (h : tagBranch tg = QLbl.num i .p1) : Valid M (fStateAt tg i) := by
   refine tagF_valid (fNumAt i) (fNumAt_valid hM i) (fNumAt i) (fNumAt_valid hM i)
-    (QLbl.tag tg .p1) (QLbl.tag tg .p2) rfl (by rw [hM _ (by simp)]; rfl) ?_
-  rw [hM _ (by simp)]
+    (QLbl.tag tg .p1) (QLbl.tag tg .p2) rfl (by rw [hM (QLbl.tag tg .p1) rfl]; rfl) ?_
+  rw [hM (QLbl.tag tg .p2) rfl]
   show tagSecond (tagBranch tg) (tagBranch tg)
     = tagSecond (fNumAt i).entry (fNumAt i).entry
   rw [h]
@@ -1561,8 +1561,9 @@ theorem fListAt_valid {α : Type} (hM : ReadsQuery M) (i : ListSite) (E : Field 
     (hexit : E.exit = QLbl.lst i .loop) (hd : E.uses (lstCtr i) = false) :
     Valid M (fListAt i E) := by
   refine listF_valid E hV (lstCtr i) (QLbl.lst i .l1) (QLbl.lst i .l2) (QLbl.lst i .loop)
-    (lstCont i) (by rw [hM _ (by simp)]; rfl) (by rw [hM _ (by simp)]; rfl) ?_ hexit hd
-  rw [hM _ (by simp)]
+    (lstCont i) (by rw [hM (QLbl.lst i .l1) rfl]; rfl) (by rw [hM (QLbl.lst i .l2) rfl]; rfl)
+    ?_ hexit hd
+  rw [hM (QLbl.lst i .loop) rfl]
   show loopCtr (lstCtr i) (lstElem i) (lstCont i)
     = loopCtr (lstCtr i) E.entry (lstCont i)
   rw [helem]
