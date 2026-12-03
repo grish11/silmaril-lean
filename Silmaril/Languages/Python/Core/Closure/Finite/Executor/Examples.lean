@@ -439,4 +439,46 @@ private def childImport : State :=
       (lookup "unreached").isNone && reached.next == heap.next + 1
   | _ => false
 
+private def coldPlan (writes : ColdPackage.Bindings) : ColdPackage.Plan :=
+  ⟨"package", "/manifest/package/__init__.py", "leaf", "/manifest/package/leaf.py",
+    writes, [.assign "earlier" 9, .readParent "x" "seen", .assertInteger "seen" 5],
+    "y", 5, "y", true⟩
+
+private def coldImport (writes : ColdPackage.Bindings) : State :=
+  let operand := Closure.Executor.Operand.localModuleRead (.resolveCold (coldPlan writes))
+  .running ⟨heap, frame⟩ (.storeGlobal "parent" operand
+    (.storeGlobal "again" operand (.ret (.literal .none)))) []
+
+#guard match runPrefix (∅ : CodeRows) 8 (coldImport [("x", 1), ("x", 5)]) with
+  | (_, .finished reached (.ok .none)) =>
+    let lookup := reached.project.lookupGlobal Closure.Executor.emptyGlobals
+    match lookup "parent", lookup "again" with
+    | some (.localModule first), some (.localModule second) =>
+      first == second && first.exports.lookup "y" == some (.int 5) && reached.next == heap.next + 2 &&
+        (match Closure.Executor.readLocalModuleMember reached.project (.localModule first) "leaf" false with
+        | .ok (.localModule child) => child.exports.lookup "seen" == some (.int 5)
+        | _ => false)
+    | _, _ => false
+  | _ => false
+
+#guard match runPrefix (∅ : CodeRows) 8 (coldImport []) with
+  | (_, .finished reached (.error (.raisedInstance (.message .importError _)))) =>
+    reached.next == heap.next &&
+      ((reached.project.lookupGlobal Closure.Executor.emptyGlobals) "parent").isNone
+  | _ => false
+
+#guard match (coldPlan []).initialize with
+  | .error (.missingParentMember "x") reached =>
+    reached.parent.isNone && reached.child.isNone && !reached.published &&
+      reached.trace.reverse == [.register .parent, .register .child, .write .child "earlier" 9,
+        .readParent "x" none, .remove .child, .remove .parent]
+  | _ => false
+
+#guard match (coldPlan [("x", 5)]).initialize with
+  | .ok () reached => reached.published && reached.trace.reverse == [
+      .register .parent, .write .parent "x" 5, .register .child, .write .child "earlier" 9,
+      .readParent "x" (some 5), .write .child "seen" 5, .check .child "seen" 5,
+      .write .child "y" 5, .publishChild, .readChild "y" 5, .write .parent "y" 5, .check .parent "y" 5]
+  | _ => false
+
 end Silmaril.Languages.Python.Core.Closure.Finite.Executor
