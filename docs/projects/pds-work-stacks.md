@@ -100,15 +100,11 @@ and the decoder's restore continuation.
    (each rule's source and popped symbol declared) are *the same machinery applied per item of
    a nested list*, but none of them is built here. Pairwise deduplication additionally needs a
    nested scan.
-2. **The validator's conjunct is checked on its own input shape**, `encState x ++
-   encListWith encState ss`, not yet in place inside a query traversal. Embedding it needs two
-   things, both named precisely: a **key-extraction stage** that pops the queried state's
-   reversed bits off the output stack into `key`/`keyTag` (the reversed encoding is
-   pair-parseable: a reversed terminator, then the unit pairs, then the reversed tag pair), and
-   **embedding-generic field data** — `Grammar.fNumAt`/`fStateAt`/`fListAt` and their validity
-   lemmas parameterized by a label embedding `QLbl → Λ`, so the decoder's labels and the
-   validator's can live in one machine. The current lemmas are `QLbl`-specific, which is why
-   `query_restore` stops at the restore.
+2. ~~**The validator's conjunct is checked on its own input shape**~~ — done in
+   [the integration](pds-integrate.md), by a cheaper route than the key-extraction stage this
+   topic sketched: the decoder is **teed** at the queried state's two labels, and the scan
+   machinery here was generalized to a `ScanSite`/`ScanOk` interface so the same loop runs
+   inside the decoder's own machine.
 3. **The solver.** Nothing here saturates anything. The machinery is chosen to be what a
    saturation machine will need (copying tallies, comparing indices, scanning sets), but no
    reachability computation is attempted.

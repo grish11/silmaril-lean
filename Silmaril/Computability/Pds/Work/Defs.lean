@@ -133,6 +133,28 @@ def restoreStmt (again cont : Λ) : TM2.Stmt alph Λ St :=
       (TM2.Stmt.push .inp (fun s => match s with | .got b => b | _ => false)
         (TM2.Stmt.goto fun _ => again)))
 
+/-- Discard whatever is left on the input stack. -/
+def clearInpStmt (again cont : Λ) : TM2.Stmt alph Λ St :=
+  TM2.Stmt.pop .inp
+    (fun _ v => match v with
+      | none => .accept
+      | some _ => .start)
+    (TM2.Stmt.branch (fun s => s == .accept)
+      (TM2.Stmt.load (fun _ => St.start) (TM2.Stmt.goto fun _ => cont))
+      (TM2.Stmt.goto fun _ => again))
+
+/-- Move whatever is left of the input onto the output stack, so the whole encoding is
+available again for a further pass. -/
+def shiftStmt (again cont : Λ) : TM2.Stmt alph Λ St :=
+  TM2.Stmt.pop .inp
+    (fun _ v => match v with
+      | none => .accept
+      | some b => .got b)
+    (TM2.Stmt.branch (fun s => s == .accept)
+      (TM2.Stmt.load (fun _ => St.start) (TM2.Stmt.goto fun _ => cont))
+      (TM2.Stmt.push .out (fun s => match s with | .got b => b | _ => false)
+        (TM2.Stmt.goto fun _ => again)))
+
 /-- `Grammar.tagSecond` with the `r` tag recorded as a tick on counter `d`. -/
 def tagSecondTally (d : Ctr) (left right : Λ) : TM2.Stmt alph Λ St :=
   TM2.Stmt.pop .inp
@@ -169,6 +191,86 @@ def flagStmt : TM2.Stmt alph Λ St :=
     TM2.Stmt.halt
 
 end Stmts
+
+/-! ## A scan site: the labels a membership scan needs
+
+The scan machinery below is proved for **any** machine that carries these seventeen labels
+with the right statements, so the same loop serves a standalone validator and a traversal
+embedded in the decoder's own machine — the field-routing interface an edge or rule scan
+reuses. -/
+
+/-- The labels of a membership scan. -/
+structure ScanSite (Λ : Type) where
+  /-- The counted loop over the list. -/
+  sloop : Λ
+  /-- An item's tag pair, first bit. -/
+  it1 : Λ
+  /-- An item's tag pair, second bit. -/
+  it2 : Λ
+  /-- An item's number, first bit. -/
+  in1 : Λ
+  /-- An item's number, second bit. -/
+  in2 : Λ
+  /-- Duplicate the key. -/
+  dupK : Λ
+  /-- Duplicate the key's tag. -/
+  dupKT : Λ
+  /-- Restore the key. -/
+  rstK : Λ
+  /-- Restore the key's tag. -/
+  rstKT : Λ
+  /-- Compare the indices. -/
+  eqI : Λ
+  /-- Compare the tags. -/
+  eqT : Λ
+  /-- Record a match. -/
+  setF : Λ
+  /-- Clear the item's index. -/
+  clrI : Λ
+  /-- Clear the key's copy. -/
+  clrA : Λ
+  /-- Clear the item's tag. -/
+  clrIT : Λ
+  /-- Clear the key's tag copy. -/
+  clrAT : Λ
+  /-- Where the loop goes when the list is exhausted. -/
+  fin : Λ
+
+/-- **A machine implements a scan site**: each of its labels carries the statement the scan's
+theorems assume. Every hypothesis is `rfl` for a program written as the site dictates. -/
+structure ScanOk {Λ : Type} (M : Λ → TM2.Stmt alph Λ St) (site : ScanSite Λ) : Prop where
+  /-- The loop dispatches an item or finishes. -/
+  hloop : M site.sloop = loopCtr .c0 site.it1 site.fin
+  /-- The item's tag pair. -/
+  hit1 : M site.it1 = pairFirst site.it2
+  /-- The item's tag, tallied. -/
+  hit2 : M site.it2 = tagSecondTally .itemTag site.in1 site.in1
+  /-- The item's number. -/
+  hin1 : M site.in1 = pairFirst site.in2
+  /-- The item's number, tallied. -/
+  hin2 : M site.in2 = numSecondCtr .item site.in1 site.dupK
+  /-- The key is duplicated. -/
+  hdupK : M site.dupK = dupStmt .key .aux .bak site.dupK site.dupKT
+  /-- The key's tag is duplicated. -/
+  hdupKT : M site.dupKT = dupStmt .keyTag .auxTag .bakTag site.dupKT site.rstK
+  /-- The key is restored. -/
+  hrstK : M site.rstK = copyStmt .bak .key site.rstK site.rstKT
+  /-- The key's tag is restored. -/
+  hrstKT : M site.rstKT = copyStmt .bakTag .keyTag site.rstKT site.eqI
+  /-- The indices are compared. -/
+  heqI : M site.eqI = eqStmt .item .aux site.eqI site.eqT site.clrI
+  /-- The tags are compared. -/
+  heqT : M site.eqT = eqStmt .itemTag .auxTag site.eqT site.setF site.clrI
+  /-- A match is recorded. -/
+  hsetF : M site.setF = setFlagStmt site.clrI
+  /-- The item's index is cleared. -/
+  hclrI : M site.clrI = clearStmt .item site.clrI site.clrA
+  /-- The key's copy is cleared. -/
+  hclrA : M site.clrA = clearStmt .aux site.clrA site.clrIT
+  /-- The item's tag is cleared. -/
+  hclrIT : M site.clrIT = clearStmt .itemTag site.clrIT site.clrAT
+  /-- The key's tag copy is cleared, and the loop resumes. -/
+  hclrAT : M site.clrAT = clearStmt .auxTag site.clrAT site.sloop
 
 /-! ## The validator's data -/
 

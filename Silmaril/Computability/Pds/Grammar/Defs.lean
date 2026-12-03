@@ -768,6 +768,59 @@ instance : Fintype LPos where
   elems := {.l1, .l2, .loop}
   complete := by intro x; cases x <;> simp
 
+/-- The labels a **validating traversal** reserves: a second pass over the declared states,
+the comparison pipeline of [the work stacks](../Work/Defs.lean), and the verdict.
+`queryProgram` halts at all of them; an instrumented machine uses them. -/
+inductive VPos where
+  /-- Restore the echoed input for the second pass. -/
+  | rst
+  /-- The second pass's length prefix, first bit. -/
+  | sl1
+  /-- The second pass's length prefix, second bit. -/
+  | sl2
+  /-- The second pass's loop. -/
+  | sloop
+  /-- An item's tag pair, first bit. -/
+  | it1
+  /-- An item's tag pair, second bit. -/
+  | it2
+  /-- An item's number, first bit. -/
+  | in1
+  /-- An item's number, second bit. -/
+  | in2
+  /-- Duplicate the key. -/
+  | dupK
+  /-- Duplicate the key's tag. -/
+  | dupKT
+  /-- Restore the key. -/
+  | rstK
+  /-- Restore the key's tag. -/
+  | rstKT
+  /-- Compare the indices. -/
+  | eqI
+  /-- Compare the tags. -/
+  | eqT
+  /-- Record a match. -/
+  | setF
+  /-- Clear the item's index. -/
+  | clrI
+  /-- Clear the key's copy. -/
+  | clrA
+  /-- Clear the item's tag. -/
+  | clrIT
+  /-- Clear the key's tag copy. -/
+  | clrAT
+  /-- Discard whatever input is left. -/
+  | fin
+  /-- The verdict. -/
+  | verdict
+  deriving DecidableEq, Repr
+
+instance : Fintype VPos where
+  elems := {.rst, .sl1, .sl2, .sloop, .it1, .it2, .in1, .in2, .dupK, .dupKT, .rstK, .rstKT, .eqI,
+    .eqT, .setF, .clrI, .clrA, .clrIT, .clrAT, .fin, .verdict}
+  complete := by intro x; cases x <;> simp
+
 /-- The query machine's labels, indexed by site. -/
 inductive QLbl where
   /-- A number field's label. -/
@@ -778,20 +831,32 @@ inductive QLbl where
   | lst (i : ListSite) (p : LPos)
   /-- The finish. -/
   | done
+  /-- A label reserved for a validating traversal. -/
+  | val (v : VPos)
   deriving DecidableEq, Repr
 
 instance : Fintype QLbl where
   elems :=
     (Finset.univ.image fun p : NumSite × NPos => QLbl.num p.1 p.2) ∪
       (Finset.univ.image fun p : TagSite × NPos => QLbl.tag p.1 p.2) ∪
-        (Finset.univ.image fun p : ListSite × LPos => QLbl.lst p.1 p.2) ∪ {QLbl.done}
+        (Finset.univ.image fun p : ListSite × LPos => QLbl.lst p.1 p.2) ∪
+          (Finset.univ.image QLbl.val) ∪ {QLbl.done}
   complete := by
     intro x
     cases x with
-    | num i p => simp only [Finset.mem_union, Finset.mem_image]; exact Or.inl (Or.inl (Or.inl ⟨(i, p), by simp⟩))
-    | tag i p => simp only [Finset.mem_union, Finset.mem_image]; exact Or.inl (Or.inl (Or.inr ⟨(i, p), by simp⟩))
-    | lst i p => simp only [Finset.mem_union, Finset.mem_image]; exact Or.inl (Or.inr ⟨(i, p), by simp⟩)
+    | num i p =>
+      simp only [Finset.mem_union, Finset.mem_image]
+      exact Or.inl (Or.inl (Or.inl (Or.inl ⟨(i, p), by simp⟩)))
+    | tag i p =>
+      simp only [Finset.mem_union, Finset.mem_image]
+      exact Or.inl (Or.inl (Or.inl (Or.inr ⟨(i, p), by simp⟩)))
+    | lst i p =>
+      simp only [Finset.mem_union, Finset.mem_image]
+      exact Or.inl (Or.inl (Or.inr ⟨(i, p), by simp⟩))
     | done => simp
+    | val v =>
+      simp only [Finset.mem_union, Finset.mem_image]
+      exact Or.inl (Or.inr ⟨v, by simp⟩)
 
 /-! ### The wiring
 
@@ -869,6 +934,7 @@ def queryProgram : QLbl → TM2.Stmt alph QLbl St
   | .lst i .l2 => numSecondCtr (lstCtr i) (.lst i .l1) (.lst i .loop)
   | .lst i .loop => loopCtr (lstCtr i) (lstElem i) (lstCont i)
   | .done => finishStmt
+  | .val _ => TM2.Stmt.halt
 
 /-- **A machine reads the query** when it agrees with `queryProgram` at every label of the
 grammar — it may do anything at the finish. This is the hook a validation stage uses: it
