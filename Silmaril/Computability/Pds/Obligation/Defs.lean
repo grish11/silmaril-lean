@@ -66,7 +66,9 @@ section Executable
 variable [DecidableEq S]
 
 /-- The entry of a state, or no obligation set at all when the state is absent. -/
-def tableLookup (tab : Table S) (q : S) : List (List S) := (tab.lookup q).getD []
+def tableLookup : Table S → S → List (List S)
+  | [], _ => []
+  | (p, Ts) :: rest, q => if p = q then Ts else tableLookup rest q
 
 /-- Join one item's obligation sets into the accumulator: every pairwise union,
 canonicalized against the state list and deduplicated. Canonicalization and deduplication
