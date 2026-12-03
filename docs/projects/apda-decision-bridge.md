@@ -159,11 +159,12 @@ path.
 
 Nothing here is a cost model, and neither decision may be read as an exponential algorithm.
 The two enumerations are gone from the executable path — mechanically checked, see
-[the fast solver](pds-fast-solver.md) — and that is still not a complexity statement: no
-round scan, canonicalization, acceptance table or loop iteration is charged anywhere, no
-encoding with a size measure is fixed, and nothing connects any of this to
-`Silmaril.Computability.Complexity` or a charged machine semantics. **None of that is
-claimed here.**
+[the fast solver](pds-fast-solver.md) — and the path's charge is bounded, in
+[the charged cost model](pds-charged-cost.md), by a fixed power of a size parameter times a
+single exponential in the number of solver states times the atom-comparison charge. That is
+still **not** a complexity statement: no machine is charged, no bit-level encoding is fixed,
+and the compilation of a machine and a word into the system and the target automaton is not
+itself charged. **No EXPTIME membership is claimed here.**
 
 ## What remains for an EXPTIME statement
 

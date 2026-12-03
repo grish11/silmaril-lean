@@ -150,17 +150,21 @@ a complexity statement. Nothing here is costed:
 
 - this slice charges nothing at all — the cost recurrence of
   [the obligation table](pds-obligation-table.md) covers one table, not a round scan, not a
-  canonicalization, not the acceptance table, and not the loop;
+  canonicalization, not the acceptance table, and not the loop. A charged model of this
+  whole path, with erasure theorems and a proved single-exponential bound, is
+  [the charged cost model](pds-charged-cost.md) — which is still **not** a complexity-class
+  statement, for the reasons listed there;
 - no encoding of machines, words, systems or automata into bits is fixed, and no size
   measure exists;
 - nothing connects any of this to `Silmaril.Computability.Complexity` or to a charged
   machine semantics.
 
-**No EXPTIME membership is claimed, and none follows.** What a later slice would have to
-cost: the per-round scan over rules and edges, the canonicalizations and deduplications
-(including their comparison model), the final-membership dynamic program, the loop's
-iterations as a function of the input, and a finite input encoding with a size measure —
-then a simulation of the whole pipeline by a charged machine.
+**No EXPTIME membership is claimed, and none follows.** The per-round scan, the
+canonicalizations and deduplications, the final-membership dynamic program and the loop are
+now charged and bounded in [the charged cost model](pds-charged-cost.md). What remains for a
+complexity-class statement is what that page lists: a machine that is charged, a bit-level
+encoding that `cmp` would come from, and an input measure for the decision problem rather
+than for the solver's own input.
 
 ## Still open
 
