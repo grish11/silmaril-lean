@@ -1212,4 +1212,222 @@ theorem scan_fail (k : Nat ⊕ Nat) (L : Nat) (hk : idxOf k ≤ L) :
       · rw [hbs]
         exact RunsTo.trans hrun1 hrun2
 
+/-! ### The decision -/
+
+theorem specList_sound (ss : List (Nat ⊕ Nat)) (bs rest : List Bool)
+    (h : decListB specState bs = some (ss, rest)) :
+    bs = encListB encStateB ss ++ rest :=
+  (Grammar.fQStates_valid Grammar.readsQuery_self).sound ss bs rest h
+
+theorem encListB_eq (ss : List (Nat ⊕ Nat)) :
+    encListB encStateB ss = encNum ss.length ++ elemsBitsOf ss := rfl
+
+theorem specScope_sound {bs : List Bool} {k : Nat ⊕ Nat} {ss : List (Nat ⊕ Nat)}
+    {rest : List Bool} (h : specScope bs = some ((k, ss), rest)) :
+    bs = encStateB k ++ (encNum ss.length ++ (elemsBitsOf ss ++ rest)) := by
+  rw [specScope, prodSpec] at h
+  cases hk : specState bs with
+  | none => simp [hk] at h
+  | some u =>
+    simp only [hk] at h
+    cases hl : decListB specState u.2 with
+    | none => simp [hl] at h
+    | some v =>
+      simp only [hl, Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨⟨hk1, hv1⟩, hrest⟩ := h
+      subst hk1
+      subst hv1
+      subst hrest
+      rw [specState_sound u.1 bs u.2 hk, specList_sound v.1 u.2 v.2 hl, encListB_eq,
+        List.append_assoc]
+
+theorem length_le_elemsBits (ss : List (Nat ⊕ Nat)) : ss.length ≤ (elemsBitsOf ss).length := by
+  induction ss with
+  | nil => simp [elemsBitsOf]
+  | cons x xs ih =>
+    rw [elemsBitsOf_cons, List.length_append, List.length_cons, length_encStateB]
+    omega
+
+theorem idx_le_elemsBits (ss : List (Nat ⊕ Nat)) :
+    ∀ x ∈ ss, 2 * idxOf x + 4 ≤ (elemsBitsOf ss).length := by
+  induction ss with
+  | nil => simp
+  | cons y ys ih =>
+    intro x hx
+    rw [elemsBitsOf_cons, List.length_append, length_encStateB]
+    cases List.mem_cons.1 hx with
+    | inl he => rw [he]; omega
+    | inr hm => have := ih x hm; omega
+
+theorem scanBound_le (kk L : Nat) (hk : kk ≤ L) :
+    ∀ (ss : List (Nat ⊕ Nat)), (∀ x ∈ ss, idxOf x ≤ L) →
+      scanBound kk ss ≤ (ss.length + 1) * (10 * L + 44) := by
+  intro ss
+  induction ss with
+  | nil =>
+    intro _
+    rw [scanBound]
+    have : 1 * (10 * L + 44) = 10 * L + 44 := by rw [Nat.one_mul]
+    simp only [List.length_nil, Nat.zero_add]
+    omega
+  | cons x xs ih =>
+    intro hmem
+    have hx : idxOf x ≤ L := hmem x (by simp)
+    have hrest : ∀ y ∈ xs, idxOf y ≤ L := fun y hy => hmem y (by simp [hy])
+    have hih := ih hrest
+    rw [scanBound, itemBound, List.length_cons]
+    have hA : (xs.length + 1 + 1) * (10 * L + 44)
+        = (xs.length + 1) * (10 * L + 44) + (10 * L + 44) :=
+      Nat.succ_mul (xs.length + 1) (10 * L + 44)
+    omega
+
+/-- **The validator decides the root-scope conjunct, on every bit string.** It halts within
+`scopeBound` transitions — quadratic in the input length — and accepts **iff** the bits are a
+complete encoding of a tagged index together with a list containing it. Malformed input fails
+inside a field; a complete encoding whose index is absent fails at the verdict. -/
+theorem scopeReader_decides (bs : List Bool) :
+    ∃ (j : Nat) (c : TM2.Cfg alph WLbl St), j ≤ scopeBound bs.length ∧
+      runSteps scopeProgram j (cfg .start WLbl.kt1 bs [] noCtr) = some c ∧
+      Halted scopeProgram c ∧ (accepts c = true ↔ scopeOk bs = true) := by
+  have hBig : (bs.length + 2) * 44 ≤ (bs.length + 2) * (10 * bs.length + 44) :=
+    Nat.mul_le_mul_left _ (by omega)
+  cases hk : specState bs with
+  | none =>
+    -- the key is malformed
+    obtain ⟨j, bs', o', cs', hj, hrun⟩ :=
+      stateTally_fail (M := scopeProgram) (T1 := WLbl.kt1) (T2 := WLbl.kt2) (N1 := WLbl.kn1)
+        (N2 := WLbl.kn2) (cont := WLbl.sl1) (dTag := Ctr.keyTag) (dNum := Ctr.key) rfl rfl
+        rfl rfl bs hk [] noCtr
+    refine ⟨j, hlt .reject bs' o' cs', ?_, hrun, halted_hlt _ _ _ _, ?_⟩
+    · rw [scopeBound]
+      omega
+    · rw [accepts_hlt, scopeOk, specScope, prodSpec, hk]
+      simp
+  | some u =>
+    have hkey : bs = encStateB u.1 ++ u.2 := specState_sound u.1 bs u.2 hk
+    have hidxk : idxOf u.1 ≤ bs.length := by
+      have h2 : (encStateB u.1).length ≤ bs.length := by
+        rw [hkey, List.length_append]
+        omega
+      rw [length_encStateB] at h2
+      omega
+    have hu2 : u.2.length ≤ bs.length := by
+      rw [hkey, List.length_append]
+      omega
+    have hkeyrun := key_run u.1 u.2 []
+    rw [← hkey] at hkeyrun
+    cases hn : specNum u.2 with
+    | none =>
+      have hnD : Stage.decNatBits u.2 = none := hn
+      -- the list's length prefix is malformed
+      obtain ⟨j, bs', o', cs', hj, hrun⟩ :=
+        numCtr_fail (M := scopeProgram) (L1 := WLbl.sl1) (L2 := WLbl.sl2) (cont := WLbl.sloop)
+          (d := Ctr.c0) rfl rfl u.2.length u.2 le_rfl hn ((encStateB u.1).reverse ++ [])
+          (wkey u.1 0 0)
+      refine ⟨2 * idxOf u.1 + 4 + j, hlt .reject bs' o' cs', ?_,
+        RunsTo.trans hkeyrun hrun, halted_hlt _ _ _ _, ?_⟩
+      · rw [scopeBound]
+        omega
+      · rw [accepts_hlt, scopeOk, specScope, prodSpec, hk]
+        simp [decListB, hnD]
+    | some v =>
+      have hnD : Stage.decNatBits u.2 = some v := hn
+      have hnum : u.2 = encNum v.1 ++ v.2 := Grammar.specNum_sound u.2 v.1 v.2 hn
+      have hv2 : v.2.length ≤ bs.length := by
+        rw [hnum, List.length_append] at hu2
+        omega
+      have hvn : v.1 ≤ bs.length := by
+        have h2 : (encNum v.1).length ≤ u.2.length := by
+          rw [hnum, List.length_append]
+          omega
+        rw [Grammar.length_encNum] at h2
+        omega
+      have hpre := prefix_run u.1 v.1 v.2 ((encStateB u.1).reverse ++ [])
+      rw [← hnum] at hpre
+      cases hc : decCountB specState v.1 v.2 with
+      | none =>
+        -- an item is malformed
+        obtain ⟨j, bs', o', cs', hj, hrun⟩ := scan_fail u.1 bs.length hidxk v.1 v.2 hv2 hc
+          ((encNum v.1).reverse ++ ((encStateB u.1).reverse ++ [])) 0
+        refine ⟨2 * idxOf u.1 + 4 + (2 * v.1 + 2) + j, hlt .reject bs' o' cs', ?_,
+          RunsTo.trans (RunsTo.trans hkeyrun hpre) hrun, halted_hlt _ _ _ _, ?_⟩
+        · have hmul : (v.1 + 1) * (10 * bs.length + 44)
+              ≤ (bs.length + 1) * (10 * bs.length + 44) :=
+            Nat.mul_le_mul_right _ (by omega)
+          have hA : (bs.length + 2) * (10 * bs.length + 44)
+              = (bs.length + 1) * (10 * bs.length + 44) + (10 * bs.length + 44) :=
+            Nat.succ_mul (bs.length + 1) (10 * bs.length + 44)
+          rw [scopeBound]
+          omega
+        · rw [accepts_hlt, scopeOk, specScope, prodSpec, hk]
+          simp [decListB, hnD, hc]
+      | some w =>
+        -- the whole input parses
+        have hlenw : w.1.length = v.1 := Grammar.decCountB_length specState v.1 v.2 w.1 w.2 hc
+        have hitems : v.2 = elemsBitsOf w.1 ++ w.2 := by
+          have h := Grammar.decCountB_sound specState encStateB
+            (fun a bs' rest' hh => specState_sound a bs' rest' hh) v.1 v.2 w.1 w.2 hc
+          rw [elemsBitsOf]
+          exact h
+        have hmemidx : ∀ x ∈ w.1, idxOf x ≤ bs.length := by
+          intro x hx
+          have h1 := idx_le_elemsBits w.1 x hx
+          have h2 : (elemsBitsOf w.1).length ≤ bs.length := by
+            rw [hitems, List.length_append] at hv2
+            omega
+          omega
+        have hlen1 : w.1.length ≤ bs.length := by
+          have h1 := length_le_elemsBits w.1
+          have h2 : (elemsBitsOf w.1).length ≤ bs.length := by
+            rw [hitems, List.length_append] at hv2
+            omega
+          omega
+        obtain ⟨j3, hj3, hrun3⟩ := scan_run u.1 w.1 w.2
+          ((encNum v.1).reverse ++ ((encStateB u.1).reverse ++ [])) 0
+        have hsb := scanBound_le (idxOf u.1) bs.length hidxk w.1 hmemidx
+        have hscan : RunsTo scopeProgram j3
+            (cfg .start WLbl.sloop v.2 ((encNum v.1).reverse ++ ((encStateB u.1).reverse ++ []))
+              (wkey u.1 0 v.1))
+            (cfg .start WLbl.fin w.2
+              ((elemsBitsOf w.1).reverse ++ ((encNum v.1).reverse
+                ++ ((encStateB u.1).reverse ++ []))) (wkey u.1 (0 + countMatches u.1 w.1) 0)) := by
+          rw [hitems]
+          rw [hlenw] at hrun3
+          exact hrun3
+        have hspec : specScope bs = some ((u.1, w.1), w.2) := by
+          rw [specScope, prodSpec, hk]
+          simp only [decListB, hnD, hc]
+        have hmul : (w.1.length + 1) * (10 * bs.length + 44)
+            ≤ (bs.length + 1) * (10 * bs.length + 44) :=
+          Nat.mul_le_mul_right _ (by omega)
+        have hA : (bs.length + 2) * (10 * bs.length + 44)
+            = (bs.length + 1) * (10 * bs.length + 44) + (10 * bs.length + 44) :=
+          Nat.succ_mul (bs.length + 1) (10 * bs.length + 44)
+        match hrest : w.2 with
+        | [] =>
+          obtain ⟨c, hvr, hvh, hviff⟩ := verdict_run u.1 (0 + countMatches u.1 w.1)
+            ((elemsBitsOf w.1).reverse ++ ((encNum v.1).reverse
+              ++ ((encStateB u.1).reverse ++ [])))
+          refine ⟨2 * idxOf u.1 + 4 + (2 * v.1 + 2) + j3 + 2, c, ?_,
+            RunsTo.trans (RunsTo.trans (RunsTo.trans hkeyrun hpre) hscan) ?_, hvh, ?_⟩
+          · rw [scopeBound]
+            omega
+          · rw [hrest]
+            exact hvr
+          · rw [hviff, scopeOk, hspec, hrest]
+            simp only [Nat.zero_add, decide_eq_true_iff]
+            exact countMatches_pos_iff u.1 w.1
+        | b :: rest =>
+          refine ⟨2 * idxOf u.1 + 4 + (2 * v.1 + 2) + j3 + 1,
+            hlt .reject rest ((elemsBitsOf w.1).reverse ++ ((encNum v.1).reverse
+              ++ ((encStateB u.1).reverse ++ []))) (wkey u.1 (0 + countMatches u.1 w.1) 0), ?_,
+            RunsTo.trans (RunsTo.trans (RunsTo.trans hkeyrun hpre) hscan) ?_,
+            halted_hlt _ _ _ _, ?_⟩
+          · rw [scopeBound]
+            omega
+          · rw [hrest]
+            exact fin_reject u.1 (0 + countMatches u.1 w.1) b rest _
+          · rw [accepts_hlt, scopeOk, hspec, hrest]
+            simp
+
 end Silmaril.Proofs.Computability.Pds.Work

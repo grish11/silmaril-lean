@@ -236,6 +236,10 @@ def scanBound (kk : Nat) : List (Nat ⊕ Nat) → Nat
 
 /-! ## The machine -/
 
+/-- The validator's transition bound, quadratic in the input length: one pass per listed
+index, each costing a linear amount of copying and comparing. -/
+def scopeBound (L : Nat) : Nat := (L + 2) * (10 * L + 44)
+
 /-- The validator's labels. -/
 inductive WLbl where
   /-- The key's tag pair, first bit. -/
