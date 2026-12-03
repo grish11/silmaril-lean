@@ -17,7 +17,7 @@ open Silmaril.Languages.Python.Core.Closure
 open Silmaril.Languages.Python.Core.Closure.Finite
 open Silmaril.Languages.Python.Core.Closure.Finite.Executor
 open Silmaril.Languages.Python.Core.Closure.Executor
-  (Continuation Event GlobalLookup MetadataFailure MetadataField Stack Operand NameRead PreparedArgument Preparation
+  (Continuation Event GlobalLookup MetadataFailure MetadataField Stack Operand NameRead PreparedArgument Preparation LocalModuleRead loadedLocalModule? coldLoad
     evalCallIn evalCallWith evalPreparedCall evalPreparedWith prepareArguments prepareCall invokePrepared withHeap readHeap
     callLinkedClass prepareLinkedClass initializerCaller evalClassBaseWith evalClassWith afterClass
     evalMutationWith commitMutationWith afterMutation applyHeapUpdateWith dictionaryWith readDictionaryWith
@@ -648,6 +648,32 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     cases receiver.evalWith preparation globals frame heap with
     | error => rfl
     | ok _ reached => exact withHeap_project reached _
+  | localModuleRead operation =>
+    cases operation with
+    | resolveChild link bindLeaf =>
+      have finiteHeap : preparation.project heap = heap.project := rfl
+      have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl
+      simp only [Operand.prepareIn, Operand.evalWith, LocalModuleRead.prepareWith, finiteHeap, ordinaryHeap]
+      cases link.resolve with
+      | error => rfl
+      | ok modules =>
+        rcases modules with ⟨parent, child⟩
+        simp only [Try.mapReached]
+        by_cases loaded : (loadedLocalModule? heap.project child.name).isSome = true
+        · simp only [loaded, ite_true]
+        · simp only [loaded, Bool.false_eq_true, ite_false, allocate_project]
+    | resolveCold plan =>
+      have finiteHeap : preparation.project heap = heap.project := rfl
+      have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl
+      simp only [Operand.prepareIn, Operand.evalWith, LocalModuleRead.prepareWith, finiteHeap, ordinaryHeap]
+      cases coldLoad heap.project plan with
+      | error => rfl
+      | ok imported =>
+        rcases imported with ⟨parent, child⟩
+        cases child with
+        | none => rfl
+        | some => simp only [Try.mapReached, allocate_project]
+    | _ => exact withHeap_project heap _
   | instanceDictionary receiver => exact readDictionaryWith_project globals frame receiver heap
   | setDisplay _ | setAlgebra _ _ _ => exact applyStockSet_project heap _
   | nestedListDisplay items =>

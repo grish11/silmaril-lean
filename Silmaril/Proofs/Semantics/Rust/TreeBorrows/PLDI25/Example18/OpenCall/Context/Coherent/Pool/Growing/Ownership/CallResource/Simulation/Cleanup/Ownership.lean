@@ -157,15 +157,15 @@ private theorem call_rewrite (name : GName) {a b : Table} (eq : a = b) :
   rw [eq]
 
 
-theorem publish_observed (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Table}
+theorem publish_observed_keep (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Table}
     {loc : Location} {tag : Sparse.NumericTag} {c : CallId} {entries : ProtectionMap}
     {t s : Sparse.State} {vt vs : Sparse.Scalar}
     (agree : scalar vt vs) (frame : IProp GF) :
     ⊢ World names scalar (callEntry c (writerPayload tag entries)) kinds
           (writerView tag loc vt) (writerView tag loc vs) t s ∗
         Fragment names.calls c (writerPayload tag entries) ∗ Writer names .active loc tag vt vs ∗ frame ==∗
-      PublicWorld names scalar (callEntry c ∅) (Iris.Std.insert kinds tag .publicTag) t s ∗
-        Fragment names.calls c ∅ ∗ TagView.Fragment names.tags tag .publicTag ∗ frame ∗
+      PublicWorld names scalar (callEntry c (writerPayload tag entries)) (Iris.Std.insert kinds tag .publicTag) t s ∗
+        Fragment names.calls c (writerPayload tag entries) ∗ TagView.Fragment names.tags tag .publicTag ∗ frame ∗
         ⌜t.heap loc = some vt ∧ s.heap loc = some vs⌝ := by
   simp only [Simulation.World, CallResource.World, CallResource.Authority, CallResource.Fragment, Writer,
     TagView.Mixed.Views, PublicWorld]
@@ -174,8 +174,6 @@ theorem publish_observed (names : Names) {scalar : OpenCall.ScalarRel} {kinds : 
   icases allCalls with ⟨%oldCalls, calls⟩
   icases allViews with ⟨%mixed, kinds, left, right⟩
   icases selected with ⟨writer, leftByte, rightByte⟩
-  have liveT : c ∈ t.calls := oldCalls.1.live (show get? (callEntry c (writerPayload tag entries)) c = some (writerPayload tag entries) from Iris.Std.get?_insert_eq rfl)
-  have liveS : c ∈ s.calls := related.calls.symm ▸ liveT
   have oldKind : ⊢ TagView.Authority (GF := GF) names.tags kinds ∗ TagView.Fragment names.tags tag .active -∗
       ⌜get? kinds tag = some .active⌝ ∗ TagView.Authority names.tags kinds ∗ TagView.Fragment names.tags tag .active :=
     TagView.lookup
@@ -192,10 +190,8 @@ theorem publish_observed (names : Names) {scalar : OpenCall.ScalarRel} {kinds : 
     · exact pubAt
     · exact (writer_private_at privateAt).symm ▸ watched
   have state : StateRel scalar (heapletProjection s.blocks.layout (Iris.Std.insert kinds tag .publicTag) ∅)
-      (callProjection s.blocks.layout (callEntry c ∅)) t s :=
-    calls_of_public related publicBytes (fun found => (projection_of_empty_payload found).symm ▸ liveT)
-      (fun i j _ _ _ _ _ found₁ found₂ _ _ =>
-        (projection_of_empty_payload found₁).trans (projection_of_empty_payload found₂).symm)
+      (callProjection s.blocks.layout (callEntry c (writerPayload tag entries))) t s :=
+    calls_of_public related publicBytes (fun h => related.live _ _ h) related.uniqueOwner
   have valid := empty_interpretation (kinds := Iris.Std.insert kinds tag .publicTag) (t := t) (s := s) (by
     intro another kind found
     by_cases same : tag = another
@@ -207,7 +203,6 @@ theorem publish_observed (names : Names) {scalar : OpenCall.ScalarRel} {kinds : 
   · iframe kinds writer
   imod (ghost_map_delete (tag, loc.1) (byteAt loc.2 vt)) $$ left leftByte with left
   imod (ghost_map_delete (tag, loc.1) (byteAt loc.2 vs)) $$ right rightByte with right
-  imod (ghost_map_update (∅ : Payload)) $$ calls token with ⟨calls, token⟩
   have dropView (v : Sparse.Scalar) : Iris.Std.delete (writerView tag loc v) (tag, loc.1) = ∅ := by
     apply Std.ExtTreeMap.ext_getElem?
     intro key
@@ -215,22 +210,53 @@ theorem publish_observed (names : Names) {scalar : OpenCall.ScalarRel} {kinds : 
     by_cases same : (tag, loc.1) = key <;>
       simp [writerView, writeByte, Iris.Std.LawfulPartialMap.get?_delete,
         Iris.Std.LawfulPartialMap.get?_insert, same, Iris.Std.get?_empty]
-  have changeCall : Iris.Std.insert (callEntry c (writerPayload tag entries)) c (∅ : Payload) = callEntry c ∅ := by
-    apply Std.ExtTreeMap.ext_getElem?
-    intro i
-    change get? (Iris.Std.insert (callEntry c (writerPayload tag entries)) c (∅ : Payload)) i = get? (callEntry c ∅) i
-    by_cases same : c = i <;> simp [callEntry, Iris.Std.LawfulPartialMap.get?_insert, same]
   ihave left := view_rewrite names.target (dropView vt) $$ left
   ihave right := view_rewrite names.source (dropView vs) $$ right
-  ihave calls := call_rewrite names.calls changeCall $$ calls
   have lookups := And.intro byteT byteS
   imodintro
   iframe calls token kinds published left right frame %lookups
   isplitr []
   · exact pure_intro state
   isplitr []
-  · exact pure_intro ⟨empty_payload liveT, empty_payload liveS⟩
+  · exact pure_intro oldCalls
   · exact pure_intro valid
+
+theorem publish_observed (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Table}
+    {loc : Location} {tag : Sparse.NumericTag} {c : CallId} {entries : ProtectionMap}
+    {t s : Sparse.State} {vt vs : Sparse.Scalar}
+    (agree : scalar vt vs) (frame : IProp GF) :
+    ⊢ World names scalar (callEntry c (writerPayload tag entries)) kinds
+          (writerView tag loc vt) (writerView tag loc vs) t s ∗
+        Fragment names.calls c (writerPayload tag entries) ∗ Writer names .active loc tag vt vs ∗ frame ==∗
+      PublicWorld names scalar (callEntry c ∅) (Iris.Std.insert kinds tag .publicTag) t s ∗
+        Fragment names.calls c ∅ ∗ TagView.Fragment names.tags tag .publicTag ∗ frame ∗
+        ⌜t.heap loc = some vt ∧ s.heap loc = some vs⌝ := by
+  iintro resources
+  imod (publish_observed_keep names agree frame) $$ resources with ⟨world, token, published, frame, %lookups⟩
+  isimp only [PublicWorld, Simulation.World, CallResource.World, CallResource.Authority] at world
+  icases world with ⟨%related, ⟨%oldCalls, calls⟩, views⟩
+  have liveT : c ∈ t.calls := oldCalls.1.live
+    (show get? (callEntry c (writerPayload tag entries)) c = some (writerPayload tag entries) from Iris.Std.get?_insert_eq rfl)
+  have liveS : c ∈ s.calls := related.calls.symm ▸ liveT
+  have state : StateRel scalar (heapletProjection s.blocks.layout (Iris.Std.insert kinds tag .publicTag) ∅)
+      (callProjection s.blocks.layout (callEntry c ∅)) t s :=
+    calls_of_public related (public_of_empty_view related)
+      (fun found => (projection_of_empty_payload found).symm ▸ liveT)
+      (fun _ _ _ _ _ _ _ found₁ found₂ _ _ =>
+        (projection_of_empty_payload found₁).trans (projection_of_empty_payload found₂).symm)
+  iunfold Fragment at token
+  imod (ghost_map_update (∅ : Payload)) $$ calls token with ⟨calls, token⟩
+  have changeCall : Iris.Std.insert (callEntry c (writerPayload tag entries)) c (∅ : Payload) = callEntry c ∅ := by
+    apply Std.ExtTreeMap.ext_getElem?
+    intro i
+    change get? (Iris.Std.insert (callEntry c (writerPayload tag entries)) c (∅ : Payload)) i = get? (callEntry c ∅) i
+    by_cases same : c = i <;> simp [callEntry, Iris.Std.LawfulPartialMap.get?_insert, same]
+  ihave calls := call_rewrite names.calls changeCall $$ calls
+  imodintro
+  simp only [PublicWorld, Simulation.World, CallResource.World, CallResource.Authority, Fragment]
+  have live := And.intro (empty_payload liveT) (empty_payload liveS)
+  iframe %state %live calls views token published frame %lookups
+
 
 theorem publish (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Table}
     {loc : Location} {tag : Sparse.NumericTag} {c : CallId} {entries : ProtectionMap}
@@ -257,19 +283,20 @@ private theorem access_of_end {s : Sparse.State} {c : CallId} {plan : EndPlan} {
     cases run
     rfl
 
-/-- Pair every actual closing selection and delete the full empty payload from
+/-- Pair every actual closing selection and delete the full selected payload from
 the same authority. The old permissions are folded before the physical call
 is removed. Neither heap nor its freshness counters change. -/
-theorem close_with (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Table}
-    {c : CallId} {t s : Sparse.State} {plan : EndPlan} {writer : Block → Int → Option Tag}
+theorem close_payload_with (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Table}
+    {reservedAt : Sparse.State → Location → Sparse.NumericTag → Sparse.Scalar → Prop}
+    {c : CallId} {payload : Payload} {t s : Sparse.State} {plan : EndPlan} {writer : Block → Int → Option Tag}
     (cover : plan.Covers s.blocks c)
     (shape : ∀ b tree, s.blocks b = some tree → ∀ off,
       ActivatedExit (tree.map (Sparse.Item.project off)) s.calls c (writer b off))
     (frame : IProp GF) (post : Sparse.State → Sparse.State → IProp GF)
     (release : ∀ next back, SuffixStep t (exit c) (.inl afterExit) next →
       SuffixStep s (exit c) (.inl afterExit) back →
-      ⊢ frame ==∗ Fragment names.calls c ∅ ∗ post next back) :
-    ⊢ PublicWorld names scalar (callEntry c ∅) kinds t s ∗ frame ==∗
+      ⊢ frame ==∗ Fragment names.calls c payload ∗ post next back) :
+    ⊢ World names scalar (callEntry c payload) kinds ∅ ∅ t s reservedAt ∗ frame ==∗
       ⌜∃ next, SuffixStep t (exit c) (.inl afterExit) next⌝ ∗
       (∀ next : Sparse.State, ∀ out : Thread, ⌜SuffixStep t (exit c) out next⌝ -∗ |==>
         ∃ back : Sparse.State,
@@ -282,7 +309,7 @@ theorem close_with (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagVie
   icases world with ⟨%related, allCalls, allViews⟩
   icases allCalls with ⟨%interprets, calls⟩
   icases allViews with ⟨%mixed, kinds, left, right⟩
-  have liveS : c ∈ s.calls := interprets.2.live (show get? (callEntry c ∅) c = some (∅ : Payload) from Iris.Std.get?_insert_eq rfl)
+  have liveS : c ∈ s.calls := interprets.2.live (show get? (callEntry c payload) c = some payload from Iris.Std.get?_insert_eq rfl)
   have liveT : c ∈ t.calls := related.calls ▸ liveS
   have coverT := ProtectorEnd.target_covers (call := c) related.blocks cover shape
   obtain ⟨lb, rb, sourceEnd, targetEnd, closedBlocks, _⟩ :=
@@ -295,10 +322,10 @@ theorem close_with (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagVie
     suffix_step_exit_iff.mpr (Example18.step_exit_iff.mpr ⟨rfl, plan, rb, liveT, coverT, targetAccess, rfl⟩)
   have redS : SuffixStep s (exit c) (.inl afterExit) afterS :=
     suffix_step_exit_iff.mpr (Example18.step_exit_iff.mpr ⟨rfl, plan, lb, liveS, cover, sourceAccess, rfl⟩)
-  have deleted : Iris.Std.delete (callEntry c ∅) c = (∅ : Table) := by
+  have deleted : Iris.Std.delete (callEntry c payload) c = (∅ : Table) := by
     apply Std.ExtTreeMap.ext_getElem?
     intro i
-    change get? (Iris.Std.delete (callEntry c ∅) c) i = get? (∅ : Table) i
+    change get? (Iris.Std.delete (callEntry c payload) c) i = get? (∅ : Table) i
     by_cases same : c = i <;>
       simp [callEntry, Iris.Std.LawfulPartialMap.get?_delete, Iris.Std.LawfulPartialMap.get?_insert, same, Iris.Std.get?_empty]
   have state : StateRel scalar (heapletProjection afterS.blocks.layout kinds ∅)
@@ -321,7 +348,7 @@ theorem close_with (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagVie
   cases ProtectorEnd.accessAll_eq_of_covers covers' coverT access' targetAccess
   imod (release afterT afterS redT redS) $$ frame with ⟨token, post⟩
   iunfold Fragment at token
-  imod (ghost_map_delete c (∅ : Payload)) $$ calls token with calls
+  imod (ghost_map_delete c payload) $$ calls token with calls
   ihave calls := call_rewrite names.calls deleted $$ calls
   imodintro
   iexists afterS
@@ -334,6 +361,24 @@ theorem close_with (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagVie
   isplitr []
   · exact pure_intro ⟨empty_calls afterT, empty_calls afterS⟩
   · exact pure_intro (empty_interpretation mixed.fresh)
+
+theorem close_with (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Table}
+    {c : CallId} {t s : Sparse.State} {plan : EndPlan} {writer : Block → Int → Option Tag}
+    (cover : plan.Covers s.blocks c)
+    (shape : ∀ b tree, s.blocks b = some tree → ∀ off,
+      ActivatedExit (tree.map (Sparse.Item.project off)) s.calls c (writer b off))
+    (frame : IProp GF) (post : Sparse.State → Sparse.State → IProp GF)
+    (release : ∀ next back, SuffixStep t (exit c) (.inl afterExit) next →
+      SuffixStep s (exit c) (.inl afterExit) back →
+      ⊢ frame ==∗ Fragment names.calls c ∅ ∗ post next back) :
+    ⊢ PublicWorld names scalar (callEntry c ∅) kinds t s ∗ frame ==∗
+      ⌜∃ next, SuffixStep t (exit c) (.inl afterExit) next⌝ ∗
+      (∀ next : Sparse.State, ∀ out : Thread, ⌜SuffixStep t (exit c) out next⌝ -∗ |==>
+        ∃ back : Sparse.State,
+          ⌜out = .inl afterExit ∧ SuffixStep s (exit c) (.inl afterExit) back ∧
+            c ∉ next.calls ∧ c ∉ back.calls ∧ next.heap = t.heap ∧ back.heap = s.heap⌝ ∗
+          PublicWorld names scalar ∅ kinds next back ∗ post next back) :=
+  close_payload_with names cover shape frame post release
 
 theorem close (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Table}
     {c : CallId} {t s : Sparse.State} {plan : EndPlan} {writer : Block → Int → Option Tag}

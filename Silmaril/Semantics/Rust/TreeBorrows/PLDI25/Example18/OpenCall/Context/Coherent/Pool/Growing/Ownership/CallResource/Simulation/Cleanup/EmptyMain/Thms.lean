@@ -6,6 +6,7 @@ public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Cont
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.Defs
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Public.Defs
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.Client
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.Physical
 
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain
@@ -14,6 +15,7 @@ open Example18
 open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership
 open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation (Names)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded (Replay)
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External (publicObservation)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain (address rootTag writerTag protector start written)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Program renaming Resource → ProgramResource, Names → ProgramNames
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Public renaming Resource → PublicCallResource
@@ -56,10 +58,87 @@ theorem match_return (GF : BundledGFunctors.{0, 0, 0}) [CallResource.Resource GF
       protector ∉ stop.state.calls :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.match_return GF run returned
 
+/-- Pure finite refinement of the installed writer, public read, and cleanup
+entry. The first conjunct records the guarded finite-return extraction at the
+writer call, while the second records the complete empty-main replay. -/
+theorem finite_return_refinement (GF : BundledGFunctors.{0, 0, 0})
+    [CallResource.Resource GF] [TagView.Resource GF] [HeapView.Resource GF]
+    {schedule : List Nat} {last : Example18.Pool} {value : Source.Result}
+    (run : Concurrent.PoolSteps (Entry.Scheduled.Step (program 0)) start schedule last)
+    (returned : last.threads[0]? = some (.inr value)) :
+    (∃ writerEnd writerValue,
+      Replay (Activation.Step (Guarded.EmptyMain.program 10)) 0 Guarded.EmptyMain.ready writerEnd ∧
+      writerEnd.threads[0]? = some (.inr writerValue) ∧
+      publicObservation Guarded.EmptyMain.publicArg writerValue ∧
+      CallResource.ProtectedAt (Guarded.EmptyMain.stop 0).state protector writerTag address ∧
+      CallResource.ProtectedAt writerEnd.state protector writerTag address) ∧
+    ∃ sourceEnd sourceValue,
+      Replay (Entry.Scheduled.Step (program 10)) 0 start sourceEnd ∧
+      sourceEnd.threads[0]? = some (.inr sourceValue) ∧
+      publicObservation value sourceValue ∧
+      Source.StateWF last.state ∧ Source.StateWF sourceEnd.state ∧
+      Dead last.state sourceEnd.state protector ∧
+      last.state.heap address = Sparse.empty.heap address ∧
+      sourceEnd.state.heap address = Sparse.empty.heap address :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.finite_return_refinement GF run returned
+
+/-- The checked eighteen-selection target schedule is a nonvacuous instance
+of the pure finite-return refinement. -/
+theorem finite_sample (GF : BundledGFunctors.{0, 0, 0})
+    [CallResource.Resource GF] [TagView.Resource GF] [HeapView.Resource GF] :
+    ∃ sourceEnd sourceValue,
+      Replay (Entry.Scheduled.Step (program 10)) 0 start sourceEnd ∧
+      sourceEnd.threads[0]? = some (.inr sourceValue) ∧
+      publicObservation result sourceValue ∧
+      Source.StateWF stop.state ∧ Source.StateWF sourceEnd.state ∧
+      Dead stop.state sourceEnd.state protector ∧
+      stop.state.heap address = Sparse.empty.heap address ∧
+      sourceEnd.state.heap address = Sparse.empty.heap address :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.finite_sample GF
+
 variable {GF : BundledGFunctors.{0, 0, 0}} [CallResource.Resource GF]
   [TagView.Resource GF] [HeapView.Resource GF]
 
 local bi (IProp GF)
+
+/-- The isolated two-tag write preserves physical well-formedness. -/
+theorem written_wf (value : Int) : Source.StateWF (Guarded.EmptyMain.written value) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.written_wf value
+
+theorem closed_wf : Source.StateWF closed :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.closed_wf
+
+theorem closed_dead : Dead closed closed protector :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.closed_dead
+
+/-- Actual writer-tag copy of the stored byte with the physical protector live. -/
+theorem written_copy (value : Int) :
+    (Guarded.EmptyMain.written value).copy ⟨address, writerTag, 1⟩ =
+      some ([.integer value], Guarded.EmptyMain.written value) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.written_copy value
+
+/-- The activated one-byte snapshot executes its implicit write without
+changing either explicit block entry. -/
+theorem close_snapshot :
+    plan.Covers (Guarded.EmptyMain.written 0).blocks protector ∧
+    (∀ b tree, (Guarded.EmptyMain.written 0).blocks b = some tree → ∀ off,
+      ProtectorEnd.ActivatedExit (tree.map (Sparse.Item.project off)) (Guarded.EmptyMain.written 0).calls
+        protector (writerAt b off)) ∧
+    ProtectorEnd.accessAll (Guarded.EmptyMain.written 0).blocks (Guarded.EmptyMain.written 0).calls
+      protector plan = some (Guarded.EmptyMain.written 0).blocks :=
+  ⟨Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.covering,
+    Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.shape,
+    Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.close_access_stable⟩
+
+/-- The actual close of the activated fixture. -/
+theorem close_leaf :
+    SuffixStep (Guarded.EmptyMain.written 0) (exit protector) (.inl afterExit) closed :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.close_leaf
+
+/-- Every physical close of this snapshot reaches the same state. -/
+theorem close_canonical {next : Sparse.State} {out : Thread}
+    (actual : SuffixStep (Guarded.EmptyMain.written 0) (exit protector) out next) : next = closed :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.close_canonical actual
 
 /-- Consume initialized writer ownership through publication, close, and free on the actual heaps. -/
 theorem restored_cleanup :
