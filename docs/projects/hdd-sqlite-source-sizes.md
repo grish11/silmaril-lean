@@ -131,17 +131,18 @@ metadata and not `F`-listed.
 
 #### Size-bucket distribution — `F`-listed, excluding test fuzz `.db` files (2,277 files)
 
-The 10 test fuzz `.db` binary files (`test/fuzzdata*.db`) are `F`-listed with
+The 10 `.db` binary files in `test/` (`test/fuzzdata{1–8}.db`,
+`test/dbfuzz2-seed1.db`, `test/sessionfuzz-data1.db`) are `F`-listed with
 Fossil and are part of the tracked repository. They account for 65,627,648 bytes
 (58.1% of `F`-listed bytes) but are irrelevant to compile-time analysis. Removing
 them gives a cleaner picture of the textual source:
 
 | Bucket | Count | % files | Bytes | % bytes |
 |---|---:|---:|---:|---:|
-| `< 512 B` | 37 | 1.6% | 11,019 | 0.03% |
-| `512 B – < 4096 B` | 1,021 | 44.8% | 2,249,605 | 4.73% |
-| `4 KiB – < 32 KiB` | 1,018 | 44.7% | 11,340,903 | 23.86% |
-| `32 KiB – < 128 KiB` | 151 | 6.6% | 9,135,653 | 19.22% |
+| `< 512 B` | 37 | 1.6% | 11,019 | 0.02% |
+| `512 B – < 4096 B` | 1,021 | 44.8% | 2,249,605 | 4.75% |
+| `4 KiB – < 32 KiB` | 1,018 | 44.7% | 11,340,903 | 23.96% |
+| `32 KiB – < 128 KiB` | 151 | 6.6% | 9,135,653 | 19.30% |
 | `128 KiB – < 1 MiB` | 45 | 2.0% | 13,822,624 | 29.20% |
 | `>= 1 MiB` | 5 | 0.2% | 10,770,286 | 22.76% |
 | **Total** | **2,277** | | **47,330,090** | |
@@ -151,7 +152,7 @@ them gives a cleaner picture of the textual source:
 | Threshold | Files | % files | Bytes | % bytes |
 |---|---:|---:|---:|---:|
 | `< 512 B` | 37 | 1.6% | 11,019 | 0.02% |
-| `< 4096 B` | 1,058 | 46.5% | 2,260,624 | 4.77% |
+| `< 4096 B` | 1,058 | 46.5% | 2,260,624 | 4.78% |
 | `>= 4096 B` | 1,219 | 53.5% | 45,069,466 | 95.2% |
 
 The 5 largest files in the excl.-fuzz view:
@@ -191,10 +192,11 @@ are mutually exclusive; every `F`-listed file belongs to exactly one row.
 | `.fossil-settings/` | 3 | 20 | 0.1% | <0.1% |
 | **Total** | **2,287** | **112,957,738** | | |
 
-**Binary DB contribution:** 10 `.db` files, all in `test/` (`test/fuzzdata1.db`
-through `test/fuzzdata10.db`), account for 65,627,648 bytes — **58.1% of all
-`F`-listed bytes**. These are AFL/libFuzzer corpus databases. Excluding them
-reduces the tracked byte total to 47,330,090 B (see the excl.-fuzz bucket table
+**Binary DB contribution:** 10 `.db` files, all in `test/`
+(`test/fuzzdata{1–8}.db`, `test/dbfuzz2-seed1.db`, `test/sessionfuzz-data1.db`),
+account for 65,627,648 bytes — **58.1% of all `F`-listed bytes**. These are
+AFL/libFuzzer corpus databases. Excluding them reduces the tracked byte total to
+47,330,090 B (see the excl.-fuzz bucket table
 above).
 
 ### C and header source counts by directory
