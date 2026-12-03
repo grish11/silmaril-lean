@@ -19,6 +19,10 @@ theorem LayoutWidth.interp_subst (width : LayoutWidth Γ) (σ : Substitution Γ 
     (width.subst σ).interp env = width.interp (σ.environment env) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.layout_width_subst width σ env
 
+theorem LayoutType.interp_subst (ty : LayoutType Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
+    (ty.subst σ).interp env = ty.interp (σ.environment env) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.layout_type_subst ty σ env
+
 theorem LayoutResource.interp_subst (entry : LayoutResource Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
     (entry.subst σ).interp env = entry.interp (σ.environment env) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.layout_resource_subst entry σ env

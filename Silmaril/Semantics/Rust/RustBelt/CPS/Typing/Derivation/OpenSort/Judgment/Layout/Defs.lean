@@ -61,16 +61,39 @@ def LayoutContents.subst (σ : Substitution Γ Δ) : LayoutContents Γ → Layou
   | .typed ty => .typed (ty.subst σ)
   | .uninit width => .uninit (width.subst σ)
 
+/-- Packed pointees for layout paths. An owning pointer can carry an
+evaluated denominator even when nested under a reference. Each pointer
+constructor itself occupies one cell. -/
+inductive LayoutType (Γ : List VarSort) where
+  | plain : Ty Γ → LayoutType Γ
+  | owned : LayoutWidth Γ → LayoutType Γ → LayoutType Γ
+  | unique : LftTerm Γ → LayoutType Γ → LayoutType Γ
+  | shared : LftTerm Γ → LayoutType Γ → LayoutType Γ
+
+noncomputable def LayoutType.interp (env : Env GF Γ) : LayoutType Γ → Packed.PackedType GF
+  | .plain ty => (ty.interp env).ty
+  | .owned allocation ty => Shared.OwnedPointer.packedOwnPtr (allocation.interp env) (ty.interp env)
+  | .unique κ ty => Shared.UniqueRef.packedUniqueRef (env.resolveLft κ) (ty.interp env)
+  | .shared κ ty => Packed.sharedRef (env.resolveLft κ) (ty.interp env)
+
+def LayoutType.subst (σ : Substitution Γ Δ) : LayoutType Γ → LayoutType Δ
+  | .plain ty => .plain (ty.subst σ)
+  | .owned allocation ty => .owned (allocation.subst σ) (ty.subst σ)
+  | .unique κ ty => .unique (κ.replace σ) (ty.subst σ)
+  | .shared κ ty => .shared (κ.replace σ) (ty.subst σ)
+
 /-- An owned slice carries its allocation denominator independently of its
 own width. A plain entry keeps its original sorted interpretation. -/
 inductive LayoutResource (Γ : List VarSort) where
   | plain : Resource Γ → LayoutResource Γ
   | hasty : LayoutPath Γ → Ty Γ → LayoutResource Γ
+  | hastyLayout : LayoutPath Γ → LayoutType Γ → LayoutResource Γ
   | owned : LayoutPath Γ → LayoutWidth Γ → LayoutContents Γ → LayoutResource Γ
 
 noncomputable def LayoutResource.interp (env : Env GF Γ) : LayoutResource Γ → TypeCtxEntry GF
   | .plain entry => entry.interp env
   | .hasty path ty => .hasty (path.interp env) (ty.interp env).ty.own
+  | .hastyLayout path ty => .hasty (path.interp env) (ty.interp env).own
   | .owned path allocation contents =>
     let (width, own) := contents.interp env
     .hasty (path.interp env) (ownPtrOwnership (allocation.interp env) width own)
@@ -78,6 +101,7 @@ noncomputable def LayoutResource.interp (env : Env GF Γ) : LayoutResource Γ �
 def LayoutResource.subst (σ : Substitution Γ Δ) : LayoutResource Γ → LayoutResource Δ
   | .plain entry => .plain (entry.subst σ)
   | .hasty path ty => .hasty (path.subst σ) (ty.subst σ)
+  | .hastyLayout path ty => .hastyLayout (path.subst σ) (ty.subst σ)
   | .owned path allocation contents => .owned (path.subst σ) (allocation.subst σ) (contents.subst σ)
 
 abbrev LayoutResources (Γ : List VarSort) := List (LayoutResource Γ)
