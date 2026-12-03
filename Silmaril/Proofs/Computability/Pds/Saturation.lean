@@ -430,6 +430,36 @@ theorem length_edges_saturate_le {states : List (P ⊕ X)} {letters : List Γ}
       ≤ states.length * (letters.length * 2 ^ states.length) :=
   length_edges_le (saturate_nodup hnodup n) (saturate_subset_candidateEdges hA hsource hpop n)
 
+/-- Within the candidate count some round adds nothing. -/
+theorem exists_satStep_subset {states : List (P ⊕ X)} {letters : List Γ}
+    {s : System P Γ} {A : Automaton (P ⊕ X) Γ} (hnodup : A.edges.Nodup)
+    (hA : ∀ e ∈ A.edges, e ∈ candidateEdges states letters)
+    (hsource : ∀ r ∈ s.rules, (Sum.inl r.source : P ⊕ X) ∈ states)
+    (hpop : ∀ r ∈ s.rules, r.pop ∈ letters) :
+    ∃ n ≤ states.length * (letters.length * 2 ^ states.length),
+      ∀ e ∈ (satStep states s (saturate states s A n)).edges,
+        e ∈ (saturate states s A n).edges := by
+  set N := states.length * (letters.length * 2 ^ states.length) with hN
+  by_contra hcon
+  push Not at hcon
+  have hstrict : ∀ n, n < N + 1 →
+      (saturate states s A n).edges.length < (saturate states s A (n + 1)).edges.length := by
+    intro n hn
+    obtain ⟨x, hx, hx'⟩ := hcon n (by omega)
+    exact length_lt_of_mem_not_mem (saturate_nodup hnodup n) hx hx'
+  have hgrow := add_le_of_strictMono
+    (f := fun n => (saturate states s A n).edges.length) (N + 1) hstrict
+  have hbound := length_edges_saturate_le (letters := letters) hnodup hA hsource hpop (N + 1)
+  omega
+
+theorem targets_states_saturate {states : List (P ⊕ X)} {letters : List Γ}
+    {s : System P Γ} {A : Automaton (P ⊕ X) Γ}
+    (hA : ∀ e ∈ A.edges, e ∈ candidateEdges states letters)
+    (hsource : ∀ r ∈ s.rules, (Sum.inl r.source : P ⊕ X) ∈ states)
+    (hpop : ∀ r ∈ s.rules, r.pop ∈ letters) (n : Nat) :
+    ∀ e ∈ (saturate states s A n).edges, ∀ q ∈ e.targets, q ∈ states := fun e he =>
+  targets_subset_of_mem_candidateEdges (saturate_subset_candidateEdges hA hsource hpop n e he)
+
 /-- **The round bound.** A saturated automaton is reached within
 `|states| · |letters| · 2 ^ |states|` rounds. -/
 theorem exists_satClosed_saturate {states : List (P ⊕ X)} {letters : List Γ}
@@ -440,25 +470,55 @@ theorem exists_satClosed_saturate {states : List (P ⊕ X)} {letters : List Γ}
     (hroots : ∀ r ∈ s.rules, ∀ tg ∈ r.targets, (Sum.inl tg.location : P ⊕ X) ∈ states) :
     ∃ n ≤ states.length * (letters.length * 2 ^ states.length),
       SatClosed s (saturate states s A n) := by
-  set N := states.length * (letters.length * 2 ^ states.length) with hN
-  have hstable : ∃ n ≤ N, ∀ e ∈ (satStep states s (saturate states s A n)).edges,
-      e ∈ (saturate states s A n).edges := by
-    by_contra hcon
-    push Not at hcon
-    have hstrict : ∀ n, n < N + 1 →
-        (saturate states s A n).edges.length < (saturate states s A (n + 1)).edges.length := by
-      intro n hn
-      obtain ⟨x, hx, hx'⟩ := hcon n (by omega)
-      exact length_lt_of_mem_not_mem (saturate_nodup hnodup n) hx hx'
-    have hgrow := add_le_of_strictMono
-      (f := fun n => (saturate states s A n).edges.length) (N + 1) hstrict
-    have hbound := length_edges_saturate_le (letters := letters) hnodup hA hsource hpop (N + 1)
-    omega
-  obtain ⟨n, hn, hsub⟩ := hstable
-  refine ⟨n, hn, satClosed_of_satStep_subset ?_ hroots hsub⟩
-  intro e he
-  exact targets_subset_of_mem_candidateEdges
-    (saturate_subset_candidateEdges hA hsource hpop n e he)
+  obtain ⟨n, hn, hsub⟩ := exists_satStep_subset (letters := letters) hnodup hA hsource hpop
+  exact ⟨n, hn, satClosed_of_satStep_subset
+    (targets_states_saturate hA hsource hpop n) hroots hsub⟩
+
+/-! ### A round that adds nothing is a literal fixed point -/
+
+theorem union_eq_right {α : Type*} [DecidableEq α] :
+    ∀ {l₁ l₂ : List α}, (∀ x ∈ l₁, x ∈ l₂) → l₁ ∪ l₂ = l₂
+  | [], _, _ => rfl
+  | a :: l₁, l₂, h => by
+      rw [List.cons_union, union_eq_right fun x hx => h x (List.mem_cons_of_mem _ hx),
+        List.insert_of_mem (h a (by simp))]
+
+theorem satStep_eq_self {states : List (P ⊕ X)} {s : System P Γ}
+    {A : Automaton (P ⊕ X) Γ} (h : ∀ e ∈ (satStep states s A).edges, e ∈ A.edges) :
+    satStep states s A = A := by
+  have hcand : ∀ e ∈ satCandidates states s A, e ∈ A.edges := fun e he =>
+    h e (List.mem_union_iff.2 (Or.inl he))
+  rw [satStep, union_eq_right hcand]
+
+theorem saturate_eq_of_stable {states : List (P ⊕ X)} {s : System P Γ}
+    {A : Automaton (P ⊕ X) Γ} {k : Nat}
+    (hk : satStep states s (saturate states s A k) = saturate states s A k) :
+    ∀ n, k ≤ n → saturate states s A n = saturate states s A k := by
+  intro n
+  induction n with
+  | zero =>
+    intro h
+    obtain rfl : k = 0 := Nat.le_zero.1 h
+    rfl
+  | succ n ih =>
+    intro h
+    rcases Nat.eq_or_lt_of_le h with hkn | hkn
+    · rw [← hkn]
+    · rw [saturate, ih (by omega), hk]
+
+/-- **The fixed point at the bound.** Every round at or past the candidate count is
+saturated for the system. -/
+theorem satClosed_saturate_of_le {states : List (P ⊕ X)} {letters : List Γ}
+    {s : System P Γ} {A : Automaton (P ⊕ X) Γ} (hnodup : A.edges.Nodup)
+    (hA : ∀ e ∈ A.edges, e ∈ candidateEdges states letters)
+    (hsource : ∀ r ∈ s.rules, (Sum.inl r.source : P ⊕ X) ∈ states)
+    (hpop : ∀ r ∈ s.rules, r.pop ∈ letters)
+    (hroots : ∀ r ∈ s.rules, ∀ tg ∈ r.targets, (Sum.inl tg.location : P ⊕ X) ∈ states)
+    {n : Nat} (hn : states.length * (letters.length * 2 ^ states.length) ≤ n) :
+    SatClosed s (saturate states s A n) := by
+  obtain ⟨k, hk, hsub⟩ := exists_satStep_subset (letters := letters) hnodup hA hsource hpop
+  rw [saturate_eq_of_stable (satStep_eq_self hsub) n (by omega)]
+  exact satClosed_of_satStep_subset (targets_states_saturate hA hsource hpop k) hroots hsub
 
 end Saturation
 
@@ -488,5 +548,244 @@ theorem accepts_of_reaches {s : System P Γ} {A A₀ : Automaton (P ⊕ X) Γ}
     rw [hstack]
     exact Automaton.Accepts.cons e he (by rw [hesource, hsource]) hletter
       fun q hq => hpall q ((htargets q).1 hq)
+
+/-! ## Executable acceptance -/
+
+section Check
+
+variable [DecidableEq S] [DecidableEq Γ]
+
+omit [DecidableEq S] [DecidableEq Γ] in
+theorem accepts_nil_iff {A : Automaton S Γ} {q : S} : A.Accepts q [] ↔ q ∈ A.final := by
+  constructor
+  · intro h; cases h with | nil h => exact h
+  · exact Automaton.Accepts.nil
+
+omit [DecidableEq S] [DecidableEq Γ] in
+theorem accepts_cons_iff {A : Automaton S Γ} {q : S} {γ : Γ} {w : List Γ} :
+    A.Accepts q (γ :: w) ↔
+      ∃ e ∈ A.edges, e.source = q ∧ e.letter = γ ∧ ∀ t ∈ e.targets, A.Accepts t w := by
+  constructor
+  · intro h
+    cases h with
+    | cons e he hsource hletter hrest => exact ⟨e, he, hsource, hletter, hrest⟩
+  · rintro ⟨e, he, hsource, hletter, hrest⟩
+    exact .cons e he hsource hletter hrest
+
+/-- **The executable acceptance check is correct.** -/
+theorem acceptsCheck_eq_true_iff {A : Automaton S Γ} :
+    ∀ (w : List Γ) (q : S), acceptsCheck A q w = true ↔ A.Accepts q w := by
+  intro w
+  induction w with
+  | nil =>
+    intro q
+    rw [acceptsCheck, accepts_nil_iff]
+    simp
+  | cons γ w ih =>
+    intro q
+    rw [acceptsCheck, accepts_cons_iff]
+    simp only [List.any_eq_true, List.mem_filter, List.all_eq_true, Bool.and_eq_true,
+      beq_iff_eq]
+    constructor
+    · rintro ⟨e, ⟨he, hsource, hletter⟩, hall⟩
+      exact ⟨e, he, hsource, hletter, fun t ht => (ih t).1 (hall t ht)⟩
+    · rintro ⟨e, he, hsource, hletter, hall⟩
+      exact ⟨e, ⟨he, hsource, hletter⟩, fun t ht => (ih t).2 (hall t ht)⟩
+
+end Check
+
+/-! ## Soundness: acceptance implies reachability
+
+The argument fixes a semantic interpretation of the automaton's states and shows every edge
+is *locally valid* for it, which avoids any index on how old an edge is. The interpretation
+sends a control root to the reachability question and an auxiliary state to acceptance by
+the input automaton; local validity of an edge `q --γ--> T` says that if every obligation
+in `T` holds of `rest`, then `q` holds of `γ :: rest`. Validity of the initial edges is
+`NoRootTargets` together with the exact denotation of the target set; validity is preserved
+by a round because a new root edge composes the previous round's `Leads` on each replacement
+word with one `Reaches` step; and acceptance then transfers by a plain induction. -/
+
+section Soundness
+
+variable {P : Type u} {X : Type u}
+
+/-- The semantic interpretation: a control root asks the reachability question, an auxiliary
+state asks acceptance by the input automaton. -/
+def Interp (s : System P Γ) (tgt : Config P Γ → Prop) (A₀ : Automaton (P ⊕ X) Γ) :
+    (P ⊕ X) → List Γ → Prop
+  | Sum.inl p, w => s.Reaches tgt ⟨p, w⟩
+  | Sum.inr x, w => A₀.Accepts (Sum.inr x) w
+
+/-- An edge is locally valid for the interpretation: if every obligation holds of the rest
+of the word, the source holds of the letter followed by that rest. -/
+def EdgeValid (s : System P Γ) (tgt : Config P Γ → Prop) (A₀ : Automaton (P ⊕ X) Γ)
+    (e : Edge (P ⊕ X) Γ) : Prop :=
+  ∀ rest : List Γ, (∀ t ∈ e.targets, Interp s tgt A₀ t rest) →
+    Interp s tgt A₀ e.source (e.letter :: rest)
+
+/-- Acceptance by the input automaton gives the interpretation everywhere, using the exact
+denotation of the target set at the roots. -/
+theorem interp_of_accepts_base {s : System P Γ} {tgt : Config P Γ → Prop}
+    {A₀ : Automaton (P ⊕ X) Γ} (hdenote : ∀ c, configSet A₀ c → tgt c) :
+    ∀ (q : P ⊕ X) (w : List Γ), A₀.Accepts q w → Interp s tgt A₀ q w := by
+  intro q w h
+  cases q with
+  | inl p => exact System.Reaches.leaf (hdenote ⟨p, w⟩ h)
+  | inr x => exact h
+
+/-- **The base case, including the final states.** -/
+theorem interp_final_base {s : System P Γ} {tgt : Config P Γ → Prop}
+    {A₀ : Automaton (P ⊕ X) Γ} (hdenote : ∀ c, configSet A₀ c → tgt c) :
+    ∀ q ∈ A₀.final, Interp s tgt A₀ q [] := fun q hq =>
+  interp_of_accepts_base hdenote q [] (.nil hq)
+
+/-- **The initial edges are valid**, by `NoRootTargets` — every obligation of an initial
+edge is an auxiliary state, where the interpretation is exactly acceptance — together with
+the exact denotation of the target set. -/
+theorem edgeValid_base {s : System P Γ} {tgt : Config P Γ → Prop}
+    {A₀ : Automaton (P ⊕ X) Γ} (hroot : NoRootTargets A₀)
+    (hdenote : ∀ c, configSet A₀ c → tgt c) {e : Edge (P ⊕ X) Γ} (he : e ∈ A₀.edges) :
+    EdgeValid s tgt A₀ e := by
+  intro rest hobl
+  refine interp_of_accepts_base hdenote _ _ (.cons e he rfl rfl fun t ht => ?_)
+  obtain ⟨x, hx⟩ := hroot e he t ht
+  subst hx
+  exact hobl _ ht
+
+/-- **Acceptance transfers to the interpretation**, by induction on the acceptance tree. -/
+theorem interp_of_accepts {s : System P Γ} {tgt : Config P Γ → Prop}
+    {A₀ A : Automaton (P ⊕ X) Γ} (hvalid : ∀ e ∈ A.edges, EdgeValid s tgt A₀ e)
+    (hfinal : ∀ q ∈ A.final, Interp s tgt A₀ q []) {q : P ⊕ X} {w : List Γ}
+    (h : A.Accepts q w) : Interp s tgt A₀ q w := by
+  induction h with
+  | nil hq => exact hfinal _ hq
+  | cons e he hsource hletter _ ih =>
+    subst hsource
+    subst hletter
+    exact hvalid e he _ ih
+
+/-- **Validity composes along `Leads`**, by induction on the word. -/
+theorem interp_of_leads {s : System P Γ} {tgt : Config P Γ → Prop}
+    {A₀ A : Automaton (P ⊕ X) Γ} (hvalid : ∀ e ∈ A.edges, EdgeValid s tgt A₀ e) :
+    ∀ (w : List Γ) (q : P ⊕ X) (T : List (P ⊕ X)) (rest : List Γ), A.Leads q w T →
+      (∀ t ∈ T, Interp s tgt A₀ t rest) → Interp s tgt A₀ q (w ++ rest) := by
+  intro w
+  induction w with
+  | nil =>
+    intro q T rest h hobl
+    rw [leads_nil_iff] at h
+    subst h
+    exact hobl q (by simp)
+  | cons γ w ih =>
+    intro q T rest h hobl
+    cases h with
+    | cons e he hsource hletter hparts =>
+      subst hsource
+      subst hletter
+      refine hvalid e he (w ++ rest) fun t ht => ?_
+      obtain ⟨T', hT', hleads⟩ := forall₂_exists_of_mem (leadsEach_forall₂ _ _ hparts) ht
+      exact ih t T' rest hleads fun u hu =>
+        hobl u (List.mem_flatten.2 ⟨T', hT', hu⟩)
+
+section Rounds
+
+variable [DecidableEq P] [DecidableEq X] [DecidableEq Γ]
+
+/-- **A round preserves validity.** A newly added root edge is valid by composing the
+previous round's `Leads` on each replacement word and taking one `Reaches` step; a rule with
+no targets gives an edge with no obligations and a step with nothing to discharge. -/
+theorem edgeValid_satStep {states : List (P ⊕ X)} {s : System P Γ}
+    {tgt : Config P Γ → Prop} {A₀ A : Automaton (P ⊕ X) Γ}
+    (hstates : ∀ e ∈ A.edges, ∀ q ∈ e.targets, q ∈ states)
+    (hroots : ∀ r ∈ s.rules, ∀ tg ∈ r.targets, (Sum.inl tg.location : P ⊕ X) ∈ states)
+    (hvalid : ∀ e ∈ A.edges, EdgeValid s tgt A₀ e) :
+    ∀ e ∈ (satStep states s A).edges, EdgeValid s tgt A₀ e := by
+  intro e he
+  rcases List.mem_union_iff.1 he with he | he
+  · obtain ⟨r, hr, parts, hparts, rfl⟩ := mem_satCandidates_iff.1 he
+    intro rest hobl
+    show s.Reaches tgt ⟨r.source, r.pop :: rest⟩
+    refine System.Reaches.rule r hr rfl rest rfl fun tg htg => ?_
+    obtain ⟨T, hT, hleads⟩ := forall₂_exists_of_mem hparts htg
+    refine interp_of_leads hvalid _ _ T rest hleads fun t ht => ?_
+    refine hobl t (mem_canon_iff.2 ⟨?_, List.mem_flatten.2 ⟨T, hT, ht⟩⟩)
+    exact leadSets_subset hstates _ _ (hroots r hr tg htg) T
+      ((mem_leadSets_iff _ _ _).2 hleads) t ht
+  · exact hvalid e he
+
+/-- Every round's edges are valid. -/
+theorem edgeValid_saturate {states : List (P ⊕ X)} {letters : List Γ} {s : System P Γ}
+    {tgt : Config P Γ → Prop} {A₀ : Automaton (P ⊕ X) Γ} (hroot : NoRootTargets A₀)
+    (hdenote : ∀ c, configSet A₀ c → tgt c)
+    (hA : ∀ e ∈ A₀.edges, e ∈ candidateEdges states letters)
+    (hsource : ∀ r ∈ s.rules, (Sum.inl r.source : P ⊕ X) ∈ states)
+    (hpop : ∀ r ∈ s.rules, r.pop ∈ letters)
+    (hroots : ∀ r ∈ s.rules, ∀ tg ∈ r.targets, (Sum.inl tg.location : P ⊕ X) ∈ states) :
+    ∀ (n : Nat), ∀ e ∈ (saturate states s A₀ n).edges, EdgeValid s tgt A₀ e := by
+  intro n
+  induction n with
+  | zero => exact fun e he => edgeValid_base hroot hdenote he
+  | succ n ih =>
+    exact edgeValid_satStep (targets_states_saturate hA hsource hpop n) hroots ih
+
+/-- **Soundness of saturation.** Every configuration a saturated round accepts is one from
+which the system reaches the target set. -/
+theorem reaches_of_accepts {states : List (P ⊕ X)} {letters : List Γ} {s : System P Γ}
+    {tgt : Config P Γ → Prop} {A₀ : Automaton (P ⊕ X) Γ} (hroot : NoRootTargets A₀)
+    (hdenote : ∀ c, configSet A₀ c → tgt c)
+    (hA : ∀ e ∈ A₀.edges, e ∈ candidateEdges states letters)
+    (hsource : ∀ r ∈ s.rules, (Sum.inl r.source : P ⊕ X) ∈ states)
+    (hpop : ∀ r ∈ s.rules, r.pop ∈ letters)
+    (hroots : ∀ r ∈ s.rules, ∀ tg ∈ r.targets, (Sum.inl tg.location : P ⊕ X) ∈ states)
+    (n : Nat) {c : Config P Γ} (h : configSet (saturate states s A₀ n) c) :
+    s.Reaches tgt c := by
+  have hfinal : ∀ q ∈ (saturate states s A₀ n).final, Interp s tgt A₀ q [] := by
+    rw [final_saturate n]
+    exact interp_final_base hdenote
+  exact interp_of_accepts
+    (edgeValid_saturate (letters := letters) hroot hdenote hA hsource hpop hroots n) hfinal h
+
+/-! ### The decision procedure -/
+
+/-- **Reachability is exactly acceptance by the saturated automaton**, at any round at or
+past the candidate count. -/
+theorem reaches_iff_configSet_saturate {states : List (P ⊕ X)} {letters : List Γ}
+    {s : System P Γ} {tgt : Config P Γ → Prop} {A₀ : Automaton (P ⊕ X) Γ}
+    (hnodup : A₀.edges.Nodup) (hroot : NoRootTargets A₀)
+    (hdenote : ∀ c, configSet A₀ c → tgt c) (hdenote' : ∀ c, tgt c → configSet A₀ c)
+    (hA : ∀ e ∈ A₀.edges, e ∈ candidateEdges states letters)
+    (hsource : ∀ r ∈ s.rules, (Sum.inl r.source : P ⊕ X) ∈ states)
+    (hpop : ∀ r ∈ s.rules, r.pop ∈ letters)
+    (hroots : ∀ r ∈ s.rules, ∀ tg ∈ r.targets, (Sum.inl tg.location : P ⊕ X) ∈ states)
+    {n : Nat} (hn : states.length * (letters.length * 2 ^ states.length) ≤ n)
+    {c : Config P Γ} :
+    configSet (saturate states s A₀ n) c ↔ s.Reaches tgt c := by
+  refine ⟨reaches_of_accepts (letters := letters) hroot hdenote hA hsource hpop hroots n,
+    fun h => ?_⟩
+  exact accepts_of_reaches
+    (satClosed_saturate_of_le (letters := letters) hnodup hA hsource hpop hroots hn)
+    (edges_subset_saturate n) (by rw [final_saturate n]; exact fun q hq => hq) hdenote' h
+
+/-- **The executable decision procedure.** The Boolean check on the saturated automaton
+decides whether the system reaches the target set. -/
+theorem reaches_iff_acceptsCheck {states : List (P ⊕ X)} {letters : List Γ}
+    {s : System P Γ} {tgt : Config P Γ → Prop} {A₀ : Automaton (P ⊕ X) Γ}
+    (hnodup : A₀.edges.Nodup) (hroot : NoRootTargets A₀)
+    (hdenote : ∀ c, configSet A₀ c → tgt c) (hdenote' : ∀ c, tgt c → configSet A₀ c)
+    (hA : ∀ e ∈ A₀.edges, e ∈ candidateEdges states letters)
+    (hsource : ∀ r ∈ s.rules, (Sum.inl r.source : P ⊕ X) ∈ states)
+    (hpop : ∀ r ∈ s.rules, r.pop ∈ letters)
+    (hroots : ∀ r ∈ s.rules, ∀ tg ∈ r.targets, (Sum.inl tg.location : P ⊕ X) ∈ states)
+    {n : Nat} (hn : states.length * (letters.length * 2 ^ states.length) ≤ n)
+    {c : Config P Γ} :
+    acceptsCheck (saturate states s A₀ n) (Sum.inl c.location) c.stack = true ↔
+      s.Reaches tgt c := by
+  rw [acceptsCheck_eq_true_iff]
+  exact reaches_iff_configSet_saturate (letters := letters) hnodup hroot hdenote hdenote'
+    hA hsource hpop hroots hn
+
+end Rounds
+
+end Soundness
 
 end Silmaril.Proofs.Computability.Pds.Saturation

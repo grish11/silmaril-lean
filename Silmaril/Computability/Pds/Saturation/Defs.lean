@@ -173,6 +173,14 @@ def leadSets (A : Automaton S Γ) : S → List Γ → List (List S)
       (A.edges.filter fun e => e.source == q && e.letter == γ).flatMap fun e =>
         ((e.targets.map fun s => leadSets A s w).sections).map List.flatten
 
+/-- Executable acceptance: from `q`, reading the word, some edge's whole obligation set must
+accept the rest. `Thms.acceptsCheck_eq_true_iff` proves this decides `Automaton.Accepts`. -/
+def acceptsCheck (A : Automaton S Γ) : S → List Γ → Bool
+  | q, [] => A.final.contains q
+  | q, γ :: w =>
+      (A.edges.filter fun e => e.source == q && e.letter == γ).any fun e =>
+        e.targets.all fun t => acceptsCheck A t w
+
 /-- Canonicalize an obligation set against an ambient state list: keep the states of
 `states` that occur in it. The result is a sublist of `states` and has the same members as
 `T` whenever `T`'s members all lie in `states`. -/
