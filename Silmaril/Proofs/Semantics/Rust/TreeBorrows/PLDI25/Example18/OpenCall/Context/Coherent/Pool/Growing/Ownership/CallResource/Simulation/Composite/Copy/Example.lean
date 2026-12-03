@@ -38,7 +38,7 @@ private theorem tree_related :
   intro off
   refine ⟨rfl, ?_⟩
   intro a am b bm tag
-  simp only [tree, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at am bm
+  simp only [tree, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, _root_.or_false] at am bm
   rcases am with rfl | rfl <;> rcases bm with rfl | rfl
   · exact ⟨rfl, .refl _⟩
   · cases tag
@@ -76,7 +76,7 @@ private theorem covered {off : Int} (inside : off ∈ place.offsets) : off = 0 �
 private theorem stable : Materialized place [0] (tree true) := by
   intro item member off inside
   have inRange := covered inside
-  simp only [tree, List.mem_cons, List.not_mem_nil, or_false] at member
+  simp only [tree, List.mem_cons, List.not_mem_nil, _root_.or_false] at member
   rcases member with rfl | rfl
   · exact ⟨⟨.initialized, .active⟩, by simp [root, inRange],
       by simp [root, Sparse.Item.readAt, Sparse.Item.effective, inRange]; rfl⟩
@@ -86,7 +86,7 @@ private theorem stable : Materialized place [0] (tree true) := by
 private theorem entries : ReadEntries place [0] (tree true) (tree false) := by
   intro a am b bm same off inside
   have inRange := covered inside
-  simp only [tree, List.mem_cons, List.not_mem_nil, or_false] at am bm
+  simp only [tree, List.mem_cons, List.not_mem_nil, _root_.or_false] at am bm
   rcases am with rfl | rfl <;> rcases bm with rfl | rfl
   · exact ⟨⟨.initialized, .active⟩, by simp [root, inRange],
       by simpa [root, Sparse.Item.effective, inRange] using ReadEntry.same _⟩
@@ -248,18 +248,18 @@ theorem copy_two_bytes :
   exact pure_intro ⟨trees_differ, step target_read, source⟩
 
 private theorem freeze_view_key {key : Sparse.NumericTag × Block} {bytes : HeapView.Contents}
-    (found : get? freezeView key = some bytes) : key = (1, 1) ∧ bytes = freezeBytes := by
+    (found : get? freezePublicView key = some bytes) : key = (1, 1) ∧ bytes = freezeBytes := by
   by_cases same : key = (1, 1)
   · subst key
     exact ⟨rfl, Option.some.inj found |>.symm⟩
-  · rw [freezeView, Iris.Std.get?_insert_ne (Ne.symm same), Iris.Std.get?_empty] at found
+  · rw [freezePublicView, Iris.Std.get?_insert_ne (Ne.symm same), Iris.Std.get?_empty] at found
     contradiction
 
 private theorem freeze_view_byte {tag : Sparse.NumericTag} {loc : Location} {value : Sparse.Scalar}
-    (found : TagView.viewByte freezeView tag loc = some value) :
+    (found : TagView.viewByte freezePublicView tag loc = some value) :
     tag = 1 ∧ ((loc = (1, 1) ∧ value = .integer 12) ∨ (loc = (1, 2) ∧ value = .integer 25)) := by
   unfold TagView.viewByte at found
-  cases atKey : get? freezeView (tag, loc.1) with
+  cases atKey : get? freezePublicView (tag, loc.1) with
   | none => simp [atKey] at found
   | some bytes =>
     obtain ⟨key, rfl⟩ := freeze_view_key atKey
@@ -282,17 +282,49 @@ private theorem freeze_view_byte {tag : Sparse.NumericTag} {loc : Location} {val
             Iris.Std.get?_empty] at atOff
           contradiction
 
-private theorem freeze_no_private (loc : Location) :
+private theorem mixed_view_key {side : Bool} {key : Sparse.NumericTag × Block}
+    {bytes : HeapView.Contents} (found : get? (freezeView side) key = some bytes) :
+    (key = (1, 1) ∧ bytes = freezeBytes) ∨ (key = (3, 3) ∧ bytes = privateBytes side) := by
+  by_cases same : key = (3, 3)
+  · subst key
+    exact Or.inr ⟨rfl, (Option.some.inj found).symm⟩
+  · rw [freezeView, Iris.Std.get?_insert_ne (Ne.symm same)] at found
+    exact Or.inl (freeze_view_key found)
+
+private theorem mixed_view_byte {side : Bool} {tag : Sparse.NumericTag} {loc : Location}
+    {value : Sparse.Scalar} (found : TagView.viewByte (freezeView side) tag loc = some value) :
+    (tag = 1 ∧ ((loc = (1, 1) ∧ value = .integer 12) ∨ (loc = (1, 2) ∧ value = .integer 25))) ∨
+      (tag = 3 ∧ loc = (3, 0) ∧ value = privateValue side) := by
+  by_cases same : (tag, loc.1) = (3, 3)
+  · obtain ⟨tagEq, blockEq⟩ := Prod.mk.inj same
+    subst tag
+    unfold TagView.viewByte at found
+    rw [blockEq] at found
+    have atOff : get? (privateBytes side) loc.2 = some value := found
+    by_cases zero : loc.2 = 0
+    · rw [zero] at atOff
+      exact Or.inr ⟨rfl, Prod.ext blockEq zero, (Option.some.inj atOff).symm⟩
+    · rw [privateBytes, TagView.Mixed.byteAt, Iris.Std.get?_insert_ne (Ne.symm zero),
+        Iris.Std.get?_empty] at atOff
+      contradiction
+  · have old : TagView.viewByte freezePublicView tag loc = some value := by
+      simpa only [TagView.viewByte, freezeView, Iris.Std.get?_insert_ne (Ne.symm same)] using found
+    exact Or.inl (freeze_view_byte old)
+
+private theorem freeze_private :
+    (heapletProjection (freezeState true .frozen).blocks.layout freezeMaps.tags freezeMaps.target).privateAt
+      (callProjection (freezeState true .frozen).blocks.layout freezeMaps.calls) (3, 0) :=
+  Or.inl ⟨3, rfl, rfl⟩
+
+private theorem freeze_no_private (loc : Location) (away : loc ≠ (3, 0)) :
     ¬ (heapletProjection (freezeState true .frozen).blocks.layout freezeMaps.tags freezeMaps.target).privateAt
       (callProjection (freezeState true .frozen).blocks.layout freezeMaps.calls) loc := by
   intro held
   rcases held with ⟨tag, kind, present⟩ | ⟨c, tag, payload, _, owner, _⟩
-  · cases found : TagView.viewByte freezeView tag loc with
-    | none => simp [freezeMaps, found] at present
-    | some value =>
-      have tagEq := (freeze_view_byte found).1
-      subst tag
-      cases (show some TagView.Kind.publicTag = some .localTag from kind)
+  · obtain ⟨value, byteAt⟩ := Option.isSome_iff_exists.mp present
+    rcases mixed_view_byte byteAt with ⟨rfl, _⟩ | ⟨_, same, _⟩
+    · cases (show some TagView.Kind.publicTag = some .localTag from kind)
+    · exact away same
   · simp [freezeMaps, Maps.empty, callProjection, Iris.Std.get?_empty] at owner
 
 private theorem freeze_covered {off : Int} (inside : off ∈ freezePlace.offsets) : off = 0 ∨ off = 1 := by
@@ -303,7 +335,7 @@ private theorem freeze_related :
   intro off
   refine ⟨rfl, ?_⟩
   intro a am b bm tag
-  simp only [freezeTree, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at am bm
+  simp only [freezeTree, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, _root_.or_false] at am bm
   rcases am with rfl | rfl <;> rcases bm with rfl | rfl
   · exact ⟨rfl, .refl _⟩
   · cases tag
@@ -323,30 +355,42 @@ private theorem freeze_state_related :
       (freezeState false .active) (freezeState true .frozen) := by
   refine ⟨?_, ?_, rfl, rfl, rfl, ?_, ?_, ?_⟩
   · intro loc
-    by_cases extra : loc = (1, 2)
-    · simp [freezeState, extra]
-    · simpa [freezeState, extra] using state_related.heapDomain loc
+    by_cases privateLoc : loc = (3, 0)
+    · simp [freezeState, privateLoc]
+    · by_cases extra : loc = (1, 2)
+      · simp [freezeState, extra]
+      · simpa [freezeState, privateLoc, extra] using state_related.heapDomain loc
   · intro block
     by_cases first : block = 1
     · subst block
       exact freeze_related
-    · change ProtectorEnd.BlockEqual [0] _ _
-      simpa only [freezeState, replaceBlock, first, ite_false] using block_rel block
+    · by_cases privateBlock : block = 3
+      · subst block
+        intro off
+        refine ⟨rfl, ?_⟩
+        intro a am b bm _
+        have ea : a = (Entry.Allocation.root 3).project off := by simpa using am
+        have eb : b = (Entry.Allocation.root 3).project off := by simpa using bm
+        subst a b
+        exact ⟨rfl, .refl _⟩
+      · change ProtectorEnd.BlockEqual [0] _ _
+        simpa only [freezeState, replaceBlock, privateBlock, first, ite_false] using block_rel block
   · intro loc present
-    left
-    by_cases extra : loc = (1, 2)
+    by_cases privateLoc : loc = (3, 0)
     · subst loc
-      intro byte lookup
-      cases lookup
-      exact ⟨.integer 25, rfl, Or.inl rfl⟩
-    · have presentOld : ((state false).heap loc).isSome = true := by
-        simpa [freezeState, extra] using present
-      rcases state_related.heap loc presentOld with publicByte | privateAt
-      · simpa only [PublicAt, freezeState, extra, ite_false] using publicByte
-      · have noViews : ¬ (heapletProjection (state true).blocks.layout maps.tags maps.target).privateAt
-            (callProjection (state true).blocks.layout maps.calls) loc := by
-          simp [maps, Maps.empty, heapletProjection, HeapletView.privateAt, TagView.viewByte, Iris.Std.get?_empty]
-        exact (noViews privateAt).elim
+      exact Or.inr freeze_private
+    · left
+      by_cases extra : loc = (1, 2)
+      · subst loc
+        intro byte lookup
+        cases lookup
+        exact ⟨.integer 25, rfl, Or.inl rfl⟩
+      · have presentOld : ((state false).heap loc).isSome = true := by
+          simpa [freezeState, privateLoc, extra] using present
+        rcases state_related.heap loc presentOld with publicByte | privateAt
+        · simpa only [PublicAt, freezeState, privateLoc, extra, ite_false] using publicByte
+        · simp [maps, Maps.empty, heapletProjection, HeapletView.privateAt,
+            TagView.viewByte, Iris.Std.get?_empty] at privateAt
   · simp [freezeMaps, Maps.empty, callProjection, Iris.Std.get?_empty]
   · intro c d p q tag loc _ first
     simp [freezeMaps, Maps.empty, callProjection, Iris.Std.get?_empty] at first
@@ -355,7 +399,7 @@ private theorem freeze_stable : Materialized freezePlace [0] (freezeTree .frozen
   intro item member off inside
   have inRange := freeze_covered inside
   have notExtra : off ≠ 2 := by omega
-  simp only [freezeTree, List.mem_cons, List.not_mem_nil, or_false] at member
+  simp only [freezeTree, List.mem_cons, List.not_mem_nil, _root_.or_false] at member
   rcases member with rfl | rfl
   · exact ⟨⟨.initialized, .active⟩, by simp [freezeRoot, root, inRange, notExtra],
       by simp [freezeRoot, root, Sparse.Item.readAt, Sparse.Item.effective, inRange, notExtra]; rfl⟩
@@ -365,7 +409,7 @@ private theorem freeze_entries : UpdatingEntries freezePlace [0] (freezeTree .fr
   intro a am b bm same off inside
   have inRange := freeze_covered inside
   have notExtra : off ≠ 2 := by omega
-  simp only [freezeTree, List.mem_cons, List.not_mem_nil, or_false] at am bm
+  simp only [freezeTree, List.mem_cons, List.not_mem_nil, _root_.or_false] at am bm
   rcases am with rfl | rfl <;> rcases bm with rfl | rfl
   · exact ⟨⟨.initialized, .active⟩, by simp [freezeRoot, root, inRange, notExtra],
       by simpa [freezeRoot, root, Sparse.Item.effective, inRange, notExtra] using UpdatingEntry.stable (ReadEntry.same _)⟩
@@ -436,21 +480,38 @@ private theorem frozen_changed :
     blocks.bind (fun items => items[1]?.bind (fun i => i.entries 0))) eq
   cases (show some (⟨.initialized, .frozen⟩ : LazyPermission) = some ⟨.initialized, .active⟩ from entries)
 
-private theorem freezing_control : ReadPublicControl freezeMaps (freezeState false .active) freezePlace := by
-  constructor
-  intro tag loc value kind tagAt byteAt inside
-  obtain ⟨rfl, same | outside⟩ := freeze_view_byte byteAt
-  · obtain ⟨rfl, rfl⟩ := same
-    refine ⟨(Option.some.inj tagAt).symm, ?_⟩
-    intro tree found item member
-    cases Option.some.inj (show some (freezeTree .active) = some tree from found)
-    simp only [freezeTree, List.mem_cons, List.not_mem_nil, or_false] at member
-    rcases member with rfl | rfl <;> intro _ <;> rfl
-  · obtain ⟨rfl, _⟩ := outside
-    exact (show ((1, 2) : Location) ∉ freezePlace.locations by decide) inside |>.elim
+private theorem freeze_children :
+    ∀ item ∈ freezeTree .active,
+      ProtectedWrite.HasImmediateChildren ((freezeTree .active).map (·.info.path)) item.info.path := by
+  intro item member path existsPath strict
+  obtain ⟨descendant, descendantMem, rfl⟩ := List.mem_map.mp existsPath
+  simp only [freezeTree, List.mem_cons, List.not_mem_nil, _root_.or_false] at member descendantMem
+  rcases member with rfl | rfl <;> rcases descendantMem with rfl | rfl
+  · cases (show false = true from strict)
+  · exact ⟨(freezeChild .active).info.path, List.mem_map_of_mem (by simp [freezeTree]),
+      rfl, List.prefix_rfl⟩
+  · cases (show false = true from strict)
+  · cases (show false = true from strict)
 
-private theorem freeze_public : PublicRange freezeMaps (freezeState true .frozen) freezePlace :=
-  fun loc _ => freeze_no_private loc
+private theorem freezing_support : ReadViewSupport freezeMaps (freezeState false .active) freezePlace := by
+  constructor
+  · intro tag loc kindAt inside
+    cases found : TagView.viewByte (freezeView false) tag loc with
+    | none => exact found
+    | some value =>
+      rcases mixed_view_byte found with ⟨rfl, _⟩ | ⟨rfl, _, _⟩
+      · cases (show some TagView.Kind.publicTag = some .reserved from kindAt)
+      · cases (show some TagView.Kind.localTag = some .reserved from kindAt)
+  · intro tag loc value byteAt inside tree found item member
+    rcases mixed_view_byte byteAt with ⟨_, same | outside⟩ | ⟨_, privateLoc, _⟩
+    · obtain ⟨rfl, rfl⟩ := same
+      cases Option.some.inj (show some (freezeTree .active) = some tree from found)
+      simp only [freezeTree, List.mem_cons, List.not_mem_nil, _root_.or_false] at member
+      rcases member with rfl | rfl <;> intro _ <;> rfl
+    · obtain ⟨rfl, _⟩ := outside
+      exact (show ((1, 2) : Location) ∉ freezePlace.locations by decide) inside |>.elim
+    · subst loc
+      exact (show ((3, 0) : Location) ∉ freezePlace.locations by decide) inside |>.elim
 
 private theorem freeze_calls :
     CallResource.Interprets ∅ (freezeState false .active) ∧
@@ -471,12 +532,12 @@ private theorem freeze_control (c : Bool) (perm : Permission) {loc : Location} {
   rw [block] at found
   have eq : freezeTree perm = tree := Option.some.inj found
   subst tree
-  simp only [freezeTree, List.mem_cons, List.not_mem_nil, or_false] at mem
+  simp only [freezeTree, List.mem_cons, List.not_mem_nil, _root_.or_false] at mem
   rcases mem with rfl | rfl
   · cases (show 0 = 1 from tag)
   · refine ⟨⟨childFrozen, ?_⟩, byte⟩
     intro other member
-    simp only [freezeTree, List.mem_cons, List.not_mem_nil, or_false] at member
+    simp only [freezeTree, List.mem_cons, List.not_mem_nil, _root_.or_false] at member
     rcases member with rfl | rfl
     · change (freezeRoot.effective loc.2).permission ≠ Permission.disabled
       rw [rootActive]
@@ -484,37 +545,67 @@ private theorem freeze_control (c : Bool) (perm : Permission) {loc : Location} {
       cases impossible
     · exact True.intro
 
+private theorem freeze_local_control (c : Bool) (perm : Permission) :
+    TagView.Mixed.LocalRootControl (freezeState c perm) (3, 0) 3 (privateValue c) :=
+  ⟨rfl, Entry.Allocation.root 3, rfl, rfl, rfl, rfl⟩
+
 private theorem freeze_views :
-    TagView.Mixed.Interpretation freezeMaps.tags freezeView freezeView
+    TagView.Mixed.Interpretation freezeMaps.tags (freezeView false) (freezeView true)
       (freezeState false .active) (freezeState true .frozen) := by
   have projects (c : Bool) (perm : Permission) :
-      TagView.Mixed.Projects freezeMaps.tags freezeView (freezeState c perm) := by
+      TagView.Mixed.Projects freezeMaps.tags (freezeView c) (freezeState c perm) := by
     constructor
     · intro tag block bytes found
-      have tagEq := congrArg Prod.fst (freeze_view_key found).1
-      change tag = 1 at tagEq
-      subst tag
-      exact ⟨.publicTag, rfl, by intro impossible; cases impossible⟩
+      rcases mixed_view_key found with ⟨key, _⟩ | ⟨key, rfl⟩
+      · have same : tag = 1 := congrArg Prod.fst key
+        subst tag
+        exact ⟨.publicTag, rfl, by intro impossible; cases impossible⟩
+      · have same : tag = 3 := congrArg Prod.fst key
+        subst tag
+        refine ⟨.localTag, rfl, fun _ empty => ?_⟩
+        have read := congrArg (fun map : HeapView.Contents => get? map 0) empty
+        cases (show some (privateValue c) = none from read)
     · intro tag first second xs ys old new
-      exact (congrArg Prod.snd (freeze_view_key old).1).trans
-        (congrArg Prod.snd (freeze_view_key new).1).symm
+      rcases mixed_view_key old with ⟨l, _⟩ | ⟨l, _⟩ <;>
+        rcases mixed_view_key new with ⟨r, _⟩ | ⟨r, _⟩
+      · exact congrArg Prod.snd (l.trans r.symm)
+      · cases (show (1 : Nat) = 3 from (congrArg Prod.fst l).symm.trans (congrArg Prod.fst r))
+      · cases (show (3 : Nat) = 1 from (congrArg Prod.fst l).symm.trans (congrArg Prod.fst r))
+      · exact congrArg Prod.snd (l.trans r.symm)
     · intro tag loc value kind tagAt byteAt
-      obtain ⟨rfl, covered⟩ := freeze_view_byte byteAt
-      have kindEq : .publicTag = kind := Option.some.inj tagAt
-      subst kind
-      exact freeze_control c perm covered
-  refine ⟨?_, projects false .active, projects true .frozen, fun _ _ => rfl⟩
-  intro tag kind found
-  by_cases one : tag = 1
-  · subst tag
-    decide
-  · by_cases zero : tag = 0
+      rcases mixed_view_byte byteAt with ⟨rfl, covered⟩ | ⟨rfl, rfl, rfl⟩
+      · have kindEq : .publicTag = kind := Option.some.inj tagAt
+        subst kind
+        exact freeze_control c perm covered
+      · have kindEq : .localTag = kind := Option.some.inj tagAt
+        subst kind
+        exact freeze_local_control c perm
+  refine ⟨?_, projects false .active, projects true .frozen, ?_⟩
+  · intro tag kind found
+    by_cases three : tag = 3
     · subst tag
       decide
-    · change get? freezeTags tag = some kind at found
-      rw [freezeTags, Iris.Std.get?_insert_ne (Ne.symm one),
-        Iris.Std.get?_insert_ne (Ne.symm zero), Iris.Std.get?_empty] at found
-      contradiction
+    · by_cases one : tag = 1
+      · subst tag
+        decide
+      · by_cases zero : tag = 0
+        · subst tag
+          decide
+        · change get? freezeTags tag = some kind at found
+          rw [freezeTags, freezePublicTags, Iris.Std.get?_insert_ne (Ne.symm three),
+            Iris.Std.get?_insert_ne (Ne.symm one), Iris.Std.get?_insert_ne (Ne.symm zero),
+            Iris.Std.get?_empty] at found
+          contradiction
+  · intro tag loc
+    unfold TagView.viewByte freezeView
+    by_cases same : (tag, loc.1) = (3, 3)
+    · simp only [same, Iris.Std.get?_insert_eq rfl]
+      by_cases zero : loc.2 = 0
+      · rw [zero]
+        rfl
+      · simp only [Option.bind_some, privateBytes, TagView.Mixed.byteAt,
+          Iris.Std.get?_insert_ne (Ne.symm zero), Iris.Std.get?_empty]
+    · simp only [Iris.Std.get?_insert_ne (Ne.symm same)]
 
 omit [CallResource.Resource GF] [HeapView.Resource GF]
   [CallResource.Simulation.Program.Resource GF] [Taint.Resource GF] in
@@ -532,8 +623,15 @@ private theorem freeze_heap {names : Composite.Names} :
     (t := state false) (s := state true) (t' := freezeState false .active) (s' := freezeState true .frozen)
     (view' := heapletProjection (freezeState true .frozen).blocks.layout freezeMaps.tags freezeMaps.target)
     (owners' := callProjection (freezeState true .frozen).blocks.layout freezeMaps.calls)
-    (fun loc => loc = (1, 2)) freeze_state_related.heapDomain
-    (fun loc away => by simp [freezeState, away]) (fun loc away => by simp [freezeState, away])
+    (fun loc => loc = (1, 2) ∨ loc = (3, 0)) freeze_state_related.heapDomain
+    (fun loc away => by
+      have extra : loc ≠ (1, 2) := fun eq => away (Or.inl eq)
+      have privateLoc : loc ≠ (3, 0) := fun eq => away (Or.inr eq)
+      simp [freezeState, extra, privateLoc])
+    (fun loc away => by
+      have extra : loc ≠ (1, 2) := fun eq => away (Or.inl eq)
+      have privateLoc : loc ≠ (3, 0) := fun eq => away (Or.inr eq)
+      simp [freezeState, extra, privateLoc])
     (by
       intro loc _ old
       simp [view, maps, Maps.empty, heapletProjection, HeapletView.privateAt,
@@ -541,11 +639,13 @@ private theorem freeze_heap {names : Composite.Names} :
   iapply restore $$ heap
   imodintro
   iintro %loc %hit
-  obtain ⟨rfl, _⟩ := hit
-  ileft
-  iapply (PublicScalar.at_of_lookup (target := .integer 25) (source := .integer 25) rfl rfl)
-  simp only [PublicScalar.Related, PublicScalar.withCalls]
-  exact pure_intro trivial
+  rcases hit with ⟨rfl | rfl, _⟩
+  · ileft
+    iapply (PublicScalar.at_of_lookup (target := .integer 25) (source := .integer 25) rfl rfl)
+    simp only [PublicScalar.Related, PublicScalar.withCalls]
+    exact pure_intro trivial
+  · iright
+    exact pure_intro freeze_private
 
 theorem copy_freezes_child :
     ⊢ |==> ∃ names : Composite.Names,
@@ -553,6 +653,9 @@ theorem copy_freezes_child :
         (freezeState false .frozen) (freezeState true .frozen) ∗
       Results names.borrow.tags names.publicCalls (value false) (value true) ∗
       ghost_map_elem names.borrow.target .discard (1, 1) freezeBytes ∗
+      TagView.Fragment names.borrow.tags 3 .localTag ∗
+      ghost_map_elem names.borrow.target (.own 1) (3, 3) (privateBytes false) ∗
+      ghost_map_elem names.borrow.source (.own 1) (3, 3) (privateBytes true) ∗
       PublicScalar.At names.borrow.tags names.publicCalls (freezeState false .frozen)
         (freezeState true .frozen) (2, 0) ∗
       ⌜(freezeState false .frozen).blocks 1 ≠ (freezeState false .active).blocks 1 ∧
@@ -561,7 +664,9 @@ theorem copy_freezes_child :
         Source.PrimStep Source.CopyBindHead (.copy (.place freezePlace))
           (freezeState true .frozen) (.val (value true)) (freezeState true .frozen) [] ∧
         TagView.PublicControl (freezeState false .frozen) (1, 1) 1 (.integer 12) ∧
-        TagView.PublicControl (freezeState false .frozen) (1, 2) 1 (.integer 25)⌝ := by
+        TagView.PublicControl (freezeState false .frozen) (1, 2) 1 (.integer 25) ∧
+        TagView.Mixed.LocalRootControl (freezeState false .frozen) (3, 0) 3 (privateValue false) ∧
+        TagView.Mixed.LocalRootControl (freezeState true .frozen) (3, 0) 3 (privateValue true)⌝ := by
   have init := CallResource.Simulation.init_empty (GF := GF) PublicScalar.Observation
   simp only [World, CallResource.World, TagView.Mixed.Views] at init
   imod init with ⟨%borrow, _, ⟨_, callAuth⟩, ⟨_, tagAuth, targetAuth, sourceAuth⟩⟩
@@ -578,6 +683,13 @@ theorem copy_freezes_child :
     $$ targetAuth with ⟨targetAuth, #targetView⟩
   imod ghost_map_insert_persist (m := (∅ : HeapView.Map)) (1, 1) freezeBytes rfl
     $$ sourceAuth with ⟨sourceAuth, #sourceView⟩
+  imod (TagView.insert (tag := 3) (next := .localTag) (by
+    rw [Iris.Std.get?_insert_ne (by decide), Iris.Std.get?_insert_ne (by decide), Iris.Std.get?_empty])
+    iprop(True)) $$ [$tagAuth] with ⟨tagAuth, localTag, _⟩
+  imod ghost_map_insert (m := Iris.Std.insert (∅ : HeapView.Map) (1, 1) freezeBytes) (3, 3) (privateBytes false) rfl
+    $$ targetAuth with ⟨targetAuth, localTarget⟩
+  imod ghost_map_insert (m := Iris.Std.insert (∅ : HeapView.Map) (1, 1) freezeBytes) (3, 3) (privateBytes true) rfl
+    $$ sourceAuth with ⟨sourceAuth, localSource⟩
   let names : Composite.Names := ⟨programs, borrow, calls, taint⟩
   let target := freezeState false .active
   let source := freezeState true .frozen
@@ -586,16 +698,16 @@ theorem copy_freezes_child :
   ihave #heap := freeze_heap (GF := GF) (names := names)
   ihave #other := (PublicHeap.at_public (GF := GF) (t := target) (s := source)
     (tags := names.borrow.tags) (publicCalls := names.publicCalls)
-    (view := view) (owners := owners) (loc := (2, 0)) (by rfl) (freeze_no_private (2, 0))) $$ heap
+    (view := view) (owners := owners) (loc := (2, 0)) (by rfl) (freeze_no_private (2, 0) (by decide))) $$ heap
   have related := freeze_state_related
   have views := freeze_views
   have heldCalls := freeze_calls
-  simp only [freezeMaps, Maps.empty, freezeView, freezeTags] at related views
-  isimp only [names, target, source, view, owners, freezeMaps, Maps.empty, freezeView, freezeTags] at heap
+  simp only [freezeMaps, Maps.empty, freezeView, freezePublicView, freezeTags, freezePublicTags] at related views
+  isimp only [names, target, source, view, owners, freezeMaps, Maps.empty, freezeView, freezePublicView, freezeTags, freezePublicTags] at heap
   ihave world : WithPublicHeap (GF := GF) names ∅ ∅ PublicScalar.Observation freezeMaps target source
       $$ [callAuth tagAuth targetAuth sourceAuth registry taintAuth]
   · simp only [names, target, source, WithPublicHeap, Interp, World, CallResource.World,
-      TagView.Mixed.Views, freezeMaps, Maps.empty, freezeView, freezeTags]
+      TagView.Mixed.Views, freezeMaps, Maps.empty, freezeView, freezePublicView, freezeTags, freezePublicTags]
     iframe tables %related %heldCalls callAuth tagAuth targetAuth sourceAuth registry taintAuth heap %views
   ihave #pointer : PublicScalar.Related names.borrow.tags names.publicCalls
       (.pointer freezePlace.location freezePlace.tag) (.pointer freezePlace.location freezePlace.tag) $$ []
@@ -608,10 +720,10 @@ theorem copy_freezes_child :
     simp only [PublicScalar.At, target, freezeState]
     exact .rfl
   ihave #other := keep $$ other
-  have matchStep := match_freezing_control (GF := GF) names (maps := freezeMaps)
+  have matchStep := match_freezing_public (GF := GF) names (maps := freezeMaps)
     (targetProgram := ∅) (sourceProgram := ∅) (scalar := PublicScalar.Observation)
     Source.HeadBounds.copyBind Source.HeadBounds.copyBind rfl (by decide) rfl rfl freeze_stable
-    freeze_entries freeze_public freezing_control ⟨_, _, _, freezing_step frozen_source_read⟩
+    freeze_entries freeze_children freezing_support ⟨_, _, _, freezing_step frozen_source_read⟩
     (freezing_step frozen_target_read)
     iprop(ghost_map_elem names.borrow.target .discard (1, 1) freezeBytes ∗
       PublicScalar.At names.borrow.tags names.publicCalls (freezeState false .frozen) source (2, 0))
@@ -632,10 +744,17 @@ theorem copy_freezes_child :
     viewInterp.target.control (kind := .publicTag) rfl rfl
   have outsideControl : TagView.PublicControl (freezeState false .frozen) (1, 2) 1 (.integer 25) :=
     viewInterp.target.control (kind := .publicTag) rfl rfl
+  have privateTarget : TagView.Mixed.LocalRootControl (freezeState false .frozen) (3, 0) 3 (privateValue false) :=
+    viewInterp.target.control (kind := .localTag) rfl rfl
+  have privateSource : TagView.Mixed.LocalRootControl (freezeState true .frozen) (3, 0) 3 (privateValue true) :=
+    viewInterp.source.control (kind := .localTag) rfl rfl
   imodintro
   iexists names
   simp only [WithPublicHeap, Interp, World, TagView.Mixed.Views]
+  simp only [names]
   iframe programs %st callWorld %viewInterp tagWorld mt ms publicCalls taint heap results viewFragment framed
-  exact pure_intro ⟨frozen_changed, freezing_step frozen_target_read, sourceStep, insideControl, outsideControl⟩
+    localTag localTarget localSource
+  exact pure_intro ⟨frozen_changed, freezing_step frozen_target_read, sourceStep,
+    insideControl, outsideControl, privateTarget, privateSource⟩
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example

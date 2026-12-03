@@ -48,21 +48,33 @@ def freezeChild (perm : Permission) : Sparse.Item :=
 
 def freezeTree (perm : Permission) : Sparse.Tree := [freezeRoot, freezeChild perm]
 
-/-- The child represents public values at offsets one and two. Only
-offset one intersects the copy range through the root. -/
+def privateValue (source : Bool) : Sparse.Scalar := .integer (if source then 66 else 55)
+
+/-- The child represents public values at offsets one and two. A private
+local root at block three carries distinct target and source bytes. -/
 def freezeState (source : Bool) (perm : Permission) : Sparse.State :=
   { state source with
-      heap := fun loc => if loc = (1, 2) then some (.integer 25) else (state source).heap loc
-      blocks := replaceBlock (state source).blocks 1 (freezeTree perm) }
+      heap := fun loc => if loc = (3, 0) then some (privateValue source)
+        else if loc = (1, 2) then some (.integer 25) else (state source).heap loc
+      blocks := replaceBlock (replaceBlock (state source).blocks 1 (freezeTree perm)) 3
+        [Example18.Entry.Allocation.root 3]
+      nextTag := 4 }
 
 def freezeBytes : HeapView.Contents :=
   Iris.Std.insert (TagView.Mixed.byteAt 2 (.integer 25)) 1 (.integer 12)
 
-def freezeView : HeapView.Map := Iris.Std.insert ∅ (1, 1) freezeBytes
+def freezePublicView : HeapView.Map := Iris.Std.insert ∅ (1, 1) freezeBytes
 
-def freezeTags : TagView.Table := Iris.Std.insert (Iris.Std.insert ∅ 0 .publicTag) 1 .publicTag
+def privateBytes (source : Bool) : HeapView.Contents := TagView.Mixed.byteAt 0 (privateValue source)
+
+def freezeView (source : Bool) : HeapView.Map :=
+  Iris.Std.insert freezePublicView (3, 3) (privateBytes source)
+
+def freezePublicTags : TagView.Table := Iris.Std.insert (Iris.Std.insert ∅ 0 .publicTag) 1 .publicTag
+
+def freezeTags : TagView.Table := Iris.Std.insert freezePublicTags 3 .localTag
 
 def freezeMaps : Maps :=
-  { Maps.empty with tags := freezeTags, target := freezeView, source := freezeView }
+  { Maps.empty with tags := freezeTags, target := freezeView false, source := freezeView true }
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example

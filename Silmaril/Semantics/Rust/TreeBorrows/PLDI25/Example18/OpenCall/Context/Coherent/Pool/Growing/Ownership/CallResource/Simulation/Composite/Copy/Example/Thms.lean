@@ -36,14 +36,17 @@ theorem copy_two_bytes :
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example.copy_two_bytes
 
 /-- The root read freezes the target child at offset zero. The represented
-public views at offsets one and two retain control, and the other allocation
-keeps its observation. -/
+public views at offsets one and two retain control. A separate public
+observation and the private local heaplet both survive. -/
 theorem copy_freezes_child :
     ⊢ |==> ∃ names : Composite.Names,
       WithPublicHeap (GF := GF) names ∅ ∅ PublicScalar.Observation freezeMaps
         (freezeState false .frozen) (freezeState true .frozen) ∗
       Results names.borrow.tags names.publicCalls (value false) (value true) ∗
       ghost_map_elem names.borrow.target .discard (1, 1) freezeBytes ∗
+      TagView.Fragment names.borrow.tags 3 .localTag ∗
+      ghost_map_elem names.borrow.target (.own 1) (3, 3) (privateBytes false) ∗
+      ghost_map_elem names.borrow.source (.own 1) (3, 3) (privateBytes true) ∗
       PublicScalar.At names.borrow.tags names.publicCalls (freezeState false .frozen)
         (freezeState true .frozen) (2, 0) ∗
       ⌜(freezeState false .frozen).blocks 1 ≠ (freezeState false .active).blocks 1 ∧
@@ -52,7 +55,9 @@ theorem copy_freezes_child :
         Source.PrimStep Source.CopyBindHead (.copy (.place freezePlace))
           (freezeState true .frozen) (.val (value true)) (freezeState true .frozen) [] ∧
         TagView.PublicControl (freezeState false .frozen) (1, 1) 1 (.integer 12) ∧
-        TagView.PublicControl (freezeState false .frozen) (1, 2) 1 (.integer 25)⌝ :=
+        TagView.PublicControl (freezeState false .frozen) (1, 2) 1 (.integer 25) ∧
+        TagView.Mixed.LocalRootControl (freezeState false .frozen) (3, 0) 3 (privateValue false) ∧
+        TagView.Mixed.LocalRootControl (freezeState true .frozen) (3, 0) 3 (privateValue true)⌝ :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example.copy_freezes_child
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example

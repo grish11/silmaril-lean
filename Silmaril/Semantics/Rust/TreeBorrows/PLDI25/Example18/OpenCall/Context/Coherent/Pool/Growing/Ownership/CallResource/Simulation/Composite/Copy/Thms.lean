@@ -12,7 +12,7 @@ open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coher
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation (World heapletProjection callProjection)
-open Iris Iris.BI
+open Iris Iris.BI Iris.Std.PartialMap
 
 attribute [local instance] lexOrd
 
@@ -262,5 +262,53 @@ theorem match_freezing_control (names : Names)
         WithPublicHeap names targetProgram sourceProgram scalar maps next back ∗
         Results names.borrow.tags names.publicCalls vt vs ∗ frame :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.match_freezing_control names boundT boundS size positive sourceAt targetAt sourceStable entries publicAt control safe actual frame
+
+/-- A successful public-tag read excludes overlapping represented local
+and protected Active views. -/
+theorem public_read_excludes_private_kinds {maps : Maps} {t : Sparse.State} {p : Sparse.Place}
+    {next : Sparse.Blocks} {selected : Sparse.Tree} {loc : Location}
+    {tag : Sparse.NumericTag} {kind : TagView.Kind} {value : Sparse.Scalar}
+    (targetAt : t.blocks p.location.1 = some selected)
+    (children : ∀ item ∈ selected, ProtectedWrite.HasImmediateChildren (selected.map (·.info.path)) item.info.path)
+    (read : t.blocks.read t.calls p = some next) (publicTag : get? maps.tags p.tag = some .publicTag)
+    (views : TagView.Mixed.Projects maps.tags maps.target t)
+    (inside : loc ∈ p.locations) (kindAt : get? maps.tags tag = some kind)
+    (byteAt : TagView.viewByte maps.target tag loc = some value) :
+    kind ≠ .localTag ∧ kind ≠ .active :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.public_read_excludes_private_kinds targetAt children read publicTag views inside kindAt byteAt
+
+/-- Obtain the old public heap classification from physical access and
+pre-read ownership. -/
+theorem public_range_of_read {maps : Maps} {t s : Sparse.State} {p : Sparse.Place}
+    {selected : Sparse.Tree} {next : Sparse.Blocks}
+    (targetAt : t.blocks p.location.1 = some selected)
+    (children : ∀ item ∈ selected, ProtectedWrite.HasImmediateChildren (selected.map (·.info.path)) item.info.path)
+    (read : t.blocks.read t.calls p = some next) (publicTag : get? maps.tags p.tag = some .publicTag)
+    (views : TagView.Mixed.Projects maps.tags maps.target t) : PublicRange maps s p :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.public_range_of_read targetAt children read publicTag views
+
+/-- Match a freezing copy and derive its public range using the authoritative
+public kind, actual target access, and pre-read view control. -/
+theorem match_freezing_public (names : Names)
+    {targetProgram sourceProgram : CallResource.Simulation.Program.Table}
+    {scalar : OpenCall.ScalarRel} {maps : Maps} {t s next : Sparse.State}
+    {p q : Sparse.Place} {st tt : Sparse.Tree} {out : Source.Expr} {spawned : List Source.Expr}
+    {ht hs : Source.HeadRelation} (boundT : Source.HeadBounds ht) (boundS : Source.HeadBounds hs)
+    (size : q.size = p.size) (positive : p.size ≠ 0)
+    (sourceAt : s.blocks p.location.1 = some st) (targetAt : t.blocks p.location.1 = some tt)
+    (sourceStable : Materialized p s.calls st) (entries : UpdatingEntries p s.calls st tt)
+    (children : ∀ item ∈ tt, ProtectedWrite.HasImmediateChildren (tt.map (·.info.path)) item.info.path)
+    (support : ReadViewSupport maps t p)
+    (safe : ∃ result after children, Source.PrimStep hs (.copy (.place p)) s result after children)
+    (actual : Source.PrimStep ht (.copy (.place q)) t out next spawned) (frame : IProp GF) :
+    ⊢ WithPublicHeap names targetProgram sourceProgram scalar maps t s ∗
+      PublicScalar.Related names.borrow.tags names.publicCalls
+        (.pointer q.location q.tag) (.pointer p.location p.tag) ∗ frame -∗
+      ∃ vt : Sparse.Value, ∃ vs : Sparse.Value, ∃ back : Sparse.State,
+        ⌜out = .val vt ∧ spawned = [] ∧ back = s ∧
+          Source.PrimStep hs (.copy (.place p)) s (.val vs) back []⌝ ∗
+        WithPublicHeap names targetProgram sourceProgram scalar maps next back ∗
+        Results names.borrow.tags names.publicCalls vt vs ∗ frame :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.match_freezing_public names boundT boundS size positive sourceAt targetAt sourceStable entries children support safe actual frame
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy
