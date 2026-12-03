@@ -13,10 +13,11 @@ Model-Checking*, CONCUR 1997, LNCS 1243, 135–150), in the alternating form use
 [`Thms`](../../Silmaril/Computability/Pds/Saturation/Thms.lean) ·
 [`Examples`](../../Silmaril/Computability/Pds/Saturation/Examples.lean)
 
-This slice builds the automaton, its semantics, an executable saturation round with its
-termination and size bounds, and **one** of the two correctness directions. The other is
-named exactly below and is not proved. **No complexity claim is made anywhere**, and in
-particular the round bound is not a time bound.
+This topic builds the automaton, its semantics, an executable saturation round with its
+termination and size bounds, **both** correctness directions, and the executable decision
+procedure they give. **No complexity claim is made anywhere**, and in particular the round
+bound is not a time bound: the runtime accounting that is still missing is listed at the
+end.
 
 ## The automaton
 
@@ -90,7 +91,7 @@ of `states`, which is what puts the edges inside the finite candidate universe.
 which is what lets `canon` canonicalize freely; acceptance only ever reads obligation sets
 by membership, so this is not a weakening.
 
-## The correctness direction that is proved
+## Both correctness directions
 
 ```
 theorem accepts_of_reaches (hclosed : SatClosed s A)
@@ -99,77 +100,147 @@ theorem accepts_of_reaches (hclosed : SatClosed s A)
 ```
 
 **Completeness**: everything from which the system reaches the target set is accepted by a
-saturated automaton. The proof is an induction on the reachability AND-tree. At a leaf the
-configuration is in the target set, so the input automaton accepts it and monotonicity
-carries that to the saturated one. At a rule node the induction hypothesis gives acceptance
-of each `wᵢ ++ rest` from `pᵢ`; factoring turns each into `pᵢ --wᵢ--> Tᵢ` with all of `Tᵢ`
-accepting `rest`; `SatClosed` then supplies the edge `p --γ--> ⋃Tᵢ`, and that edge accepts
-`γ :: rest`. The empty-rule case needs nothing special: the union of no obligation sets is
-empty, and an empty obligation set accepts anything.
-
-`Examples` runs the whole chain on a one-rule system: the round is computed and its single
-edge checked by `decide`, a second round is checked to add nothing, `satClosed_saturated`
-follows from that check, and `accepts_saturated` is the acceptance obtained from a
-reachability proof through `accepts_of_reaches`.
-
-## The exact missing lemma
-
-**Soundness is not proved**: there is no theorem of the form
+saturated automaton. Induction on the reachability AND-tree. At a leaf the configuration is
+in the target set, so the input automaton accepts it and monotonicity carries that over. At
+a rule node the induction hypothesis gives acceptance of each `wᵢ ++ rest` from `pᵢ`;
+factoring turns each into `pᵢ --wᵢ--> Tᵢ` with all of `Tᵢ` accepting `rest`; `SatClosed`
+then supplies the edge `p --γ--> ⋃Tᵢ`, and that edge accepts `γ :: rest`. The empty-rule
+case needs nothing special: the union of no obligation sets is empty, and an empty
+obligation set accepts anything.
 
 ```
-theorem reaches_of_accepts (hA : ∀ n, A = saturate states s A₀ n) (hroots : NoRootTargets A₀)
-    (htarget : ∀ c, configSet A₀ c → tgt c) : configSet A c → s.Reaches tgt c
+theorem reaches_of_accepts (hroot : NoRootTargets A₀) (hdenote : ∀ c, configSet A₀ c → tgt c)
+    (hA : ∀ e ∈ A₀.edges, e ∈ candidateEdges states letters) (hsource …) (hpop …) (hroots …)
+    (n : Nat) (h : configSet (saturate states s A₀ n) c) : s.Reaches tgt c
 ```
 
-— that everything a saturated automaton accepts does reach the target set. This is the
-converse of `accepts_of_reaches` and the direction that justifies reading the saturated
-automaton as *the* reachability set rather than an over-approximation. What it needs, and
-what this slice does not have:
+**Soundness**: everything a round accepts does reach the target set. The proof carries **no
+index on the age of an edge**. Instead it fixes a semantic interpretation of the automaton's
+states,
 
-1. **An age-indexed induction.** The standard proof assigns to each edge the round at which
-   it was added and inducts on the sum of the ages of the edges used in an acceptance tree,
-   peeling the youngest edge and replacing it by the rule and the obligation sets it came
-   from. The library has no notion of an edge's age: `satStep` is a plain union, and
-   `saturate … n` does not record which round produced which edge. A `satAge` function, or
-   an inductive presentation of the saturated edge relation indexed by round, is the missing
-   definition.
-2. **`NoRootTargets A₀` actually used.** `NoRootTargets` — no edge of the input automaton
-   leads into a control root — is defined in `Defs` and used **nowhere**. It is the standard
-   hypothesis of the construction and it is what the age induction needs, to know that an
-   acceptance tree of the input automaton cannot re-enter a root and so cannot be confused
-   with one that uses a saturated edge. It is **not** an invariant of saturation: a rule
-   target with an empty replacement word produces an edge into a root, as
-   `Examples.saturated` shows. So the hypothesis belongs on `A₀`, and the induction has to
-   be arranged around the fact that it fails for the output.
-3. **A target-set reading in the other direction.** `accepts_of_reaches` needs
-   `tgt c → configSet A₀ c`; soundness needs the converse `configSet A₀ c → tgt c`, i.e.
-   that the input automaton denotes the target set *exactly* rather than under-approximating
-   it.
+```
+Interp (Sum.inl p) w = s.Reaches tgt ⟨p, w⟩          -- a control root
+Interp (Sum.inr x) w = A₀.Accepts (Sum.inr x) w      -- an auxiliary state
+```
 
-Until that exists, the saturated automaton is proved to accept **at least** the
-configurations that reach the target set, and nothing bounds it from above.
+and calls an edge `q --γ--> T` **locally valid** when `(∀ t ∈ T, Interp t rest) →
+Interp q (γ :: rest)` for every `rest` (`EdgeValid`). Then:
+
+- `interp_of_accepts` — acceptance transfers to the interpretation, by a plain induction on
+  the acceptance tree: a leaf uses the final-state case, a node uses local validity of the
+  edge it took. Because `Automaton.Accepts` is a single inductive this is the `induction`
+  tactic, with nothing to measure.
+- `edgeValid_base`, `interp_final_base` — **the initial edges and finals are valid**. This is
+  exactly where `NoRootTargets` is used: every obligation of an initial edge is an auxiliary
+  state, where the interpretation *is* acceptance by `A₀`, so the obligations rebuild an
+  `A₀` acceptance; and `hdenote` turns that acceptance into target membership, hence into
+  `Reaches` by `leaf`, at a root. The final-state base case is the same argument at the
+  empty word.
+- `interp_of_leads` — **validity composes along `Leads`**, by induction on the word with the
+  per-target obligation sets taken from `LeadsEach`, exactly mirroring
+  `accepts_append_of_leads`.
+- `edgeValid_satStep` — **a round preserves validity**. An old edge is valid by hypothesis. A
+  newly added root edge `p --γ--> canon(⋃Tᵢ)` is valid because each `pᵢ --wᵢ--> Tᵢ` of the
+  previous round composes to `Interp (Sum.inl pᵢ) (wᵢ ++ rest)`, which is exactly the
+  obligation `System.Reaches.rule` needs of each replacement word, so one `Reaches` step
+  concludes. With `r.targets = []` the obligation set is empty and the step has nothing to
+  discharge.
+- `edgeValid_saturate` — induction on rounds.
+
+So soundness needs `NoRootTargets A₀` on the **input** automaton only, which is where the
+construction puts it; it is not needed, and is not true, of the output.
+
+## The decision procedure
+
+`acceptsCheck` is the executable acceptance check and `acceptsCheck_eq_true_iff` proves it
+decides `Automaton.Accepts`. A round that adds nothing is a **literal** fixed point
+(`satStep_eq_self`, because `List.union` is a no-op on elements already present), so
+`saturate_eq_of_stable` makes every later round equal to it and
+`satClosed_saturate_of_le` upgrades the round bound from "some round" to "every round at or
+past the candidate count". Putting the three together:
+
+```
+theorem reaches_iff_acceptsCheck (hnodup) (hroot : NoRootTargets A₀)
+    (hdenote : ∀ c, configSet A₀ c → tgt c) (hdenote' : ∀ c, tgt c → configSet A₀ c)
+    (hA) (hsource) (hpop) (hroots)
+    (hn : |states| · |letters| · 2 ^ |states| ≤ n) :
+    acceptsCheck (saturate states s A₀ n) (Sum.inl c.location) c.stack = true
+      ↔ s.Reaches tgt c
+```
+
+— a `Bool` with a proved `iff`, under the finite regular-target hypotheses: the input
+automaton denotes the target set **exactly** (both `hdenote` and `hdenote'`), has no edge
+into a control root, has distinct edges drawn from the candidates, and the state and letter
+lists cover the system.
+
+`Examples` runs it on a one-rule system: the round and the fixed point are checked by
+`decide`, `reaches_of_check` concludes reachability **from a computation** rather than from
+an exhibited run, and `not_reaches_of_check` concludes non-reachability the same way.
+
+## What the APDA reduction still needs: compiling its target set
+
+[The reduction](alternating-pushdown-systems.md) produces a system over control locations
+`Q × Nat` and the predicate
+
+```
+target m w accept c = accept (machineConfig w c) ∨ (⟨c.location.1, []⟩ ∈ m.universal)
+```
+
+To feed that to the procedure above it must be presented as an automaton `A₀` over
+`(Q × Nat) ⊕ X` satisfying every hypothesis. **That compilation does not exist yet.** What
+each hypothesis asks of it:
+
+- `hdenote` and `hdenote'` — `A₀` must denote `target m w accept` **exactly**, in both
+  directions. The two disjuncts have to be combined, and the second is a condition on the
+  location alone with no constraint on the stack.
+- `NoRootTargets A₀` — no edge of `A₀` into a root `Sum.inl (q, i)`.
+- `hA`, `hsource`, `hpop`, `hroots` — a `states` list containing every root the rules use
+  and every state the edges mention, a `letters` list containing every popped symbol, and
+  `A₀`'s edges nodup and inside `candidateEdges states letters`.
+
+How hard each case is:
+
+- **Empty-stack acceptance** (`Config.EmptyStack`, the condition the grammar bridge uses) is
+  easy: the target configurations are `⟨(q, i), ε⟩` with `w.drop i = []`, so `A₀` has **no
+  edges** and `final` the list of those roots. `NoRootTargets` and the candidate conditions
+  hold trivially, and the denotation is exact because an edgeless automaton accepts only the
+  empty word.
+- **Final-state acceptance** (`Config.FinalState F`, any stack) needs an auxiliary state
+  that accepts every word: `⊤ ∈ final` with an edge `⊤ --γ--> [⊤]` for each `γ` in
+  `letters`, and an edge `(q, i) --γ--> [⊤]` for each accepting root and each `γ`.
+  `NoRootTargets` still holds, since every obligation is `Sum.inr ⊤`. This needs the stack
+  alphabet enumerated, which the reduction has as `letters`.
+- **The empty-group disjunct** of `target` is again a condition on the location alone, so it
+  joins the final-state shape: those roots get the accept-everything edges too, and go into
+  `final`.
+
+Writing those three and proving the exact denotation is the next slice. Until then the
+procedure applies to systems whose target set is *given* as an automaton, which is how
+`Examples` uses it, and not yet to the output of the APDA reduction.
 
 ## What is not claimed, and what a complexity statement would still need
 
-No statement in this topic is about time, space or any complexity class, and the bounds
-above must not be read as one:
+No statement in this topic is about time, space or any complexity class. There is now a
+decision *procedure*, which makes it more important to say what it is not:
 
-- `exists_satClosed_saturate` bounds the **number of rounds**. It says nothing about the
-  work inside a round — a round calls `leadSets`, which is itself an exponential search
-  over the choices of one obligation set per target, and the enumeration is nowhere
-  analysed.
+- `satClosed_saturate_of_le` bounds the **number of rounds**. It says nothing about the work
+  inside a round — a round calls `leadSets`, which is itself an exponential search over the
+  choices of one obligation set per target, and that enumeration is nowhere analysed.
 - The bounds count **list elements**, not bits. The encoding of a system, an automaton and a
   configuration is not fixed, and `|states|`, `|letters|` and the rule sizes are not related
   to the length of any input word.
-- There is **no charged machine semantics**. Nothing connects `satStep`, `saturate` or
-  `leadSets` to `Silmaril.Computability.Complexity`, to the clocked TM2 programs of
-  `UniformHaltingClock`, or to any cost model at all.
+- There is **no charged machine semantics**. Nothing connects `satStep`, `saturate`,
+  `leadSets` or `acceptsCheck` to `Silmaril.Computability.Complexity`, to the clocked TM2
+  programs of `UniformHaltingClock`, or to any cost model at all. `reaches_iff_acceptsCheck`
+  is a `Bool` with a proved `iff`, which is decidability in the logical sense and nothing
+  more.
 
 So the chain that would be needed for an EXPTIME statement is still: the pop-one and
-bottom-marker normalizations of [the reduction](alternating-pushdown-systems.md); soundness
-of saturation above; a cost accounting for a round and for `leadSets`; an encoding with a
-size measure; and a simulation of the whole thing by a charged machine. **Each is
-outstanding**, and the round bound here is one small input to the third of them.
+bottom-marker normalizations of [the reduction](alternating-pushdown-systems.md); the target
+automaton compilation named above; a cost accounting for a round, for `leadSets` and for
+`acceptsCheck`; an encoding with a size measure; and a simulation of the whole thing by a
+charged machine. **Each is outstanding**, and the round bound here is one small input to the
+third of them.
 
 ## Kept separate
 

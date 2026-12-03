@@ -90,7 +90,8 @@ example : states.length * (letters.length * 2 ^ states.length) = 8 := by decide
 
 /-! ## Reachability, and then acceptance -/
 
-/-- The target set of the query, as a predicate on configurations. -/
+/-- The target set of the query, as a predicate on configurations: exactly what the target
+automaton denotes. -/
 def targetSet (c : Config Loc Sym) : Prop := configSet targetAutomaton c
 
 /-- The system reaches the target set from `⟨q₀, X⟩` in one step. -/
@@ -100,11 +101,49 @@ theorem reaches_target : system.Reaches targetSet ⟨.q₀, [.X]⟩ := by
   obtain rfl : tg = ⟨Loc.q₁, []⟩ := by simpa [rule] using htg
   exact System.Reaches.leaf (Automaton.Accepts.nil (by simp [targetAutomaton]))
 
-/-- **The end of the chain.** Since the system reaches the target set from `⟨q₀, X⟩` and the
-automaton is saturated, the saturated automaton accepts that configuration — it accepts the
-stack `X` from the root of `q₀`, along the edge the round added. -/
+/-- Since the system reaches the target set from `⟨q₀, X⟩` and the automaton is saturated,
+the saturated automaton accepts that configuration. -/
 theorem accepts_saturated : configSet saturated ⟨Loc.q₀, [Sym.X]⟩ :=
   accepts_of_reaches satClosed_saturated (by decide) (by decide) (fun _ hc => hc)
     reaches_target
+
+/-! ## The decision procedure, run
+
+The hypotheses of `reaches_iff_acceptsCheck` all hold here: the target automaton has no
+edges, so it has no edge into a root and no edge outside the candidates, and it denotes
+`targetSet` by definition. The candidate count is `2 · 1 · 2 ^ 2 = 8`, so eight rounds is
+at or past the fixed point. -/
+
+/-- The automaton after the bound-many rounds. -/
+def solved : Automaton (Loc ⊕ Aux) Sym := saturate states system targetAutomaton 8
+
+theorem noRootTargets_targetAutomaton : NoRootTargets targetAutomaton := by
+  intro e he
+  simp [targetAutomaton] at he
+
+/-- **The decision procedure at this system.** -/
+theorem reaches_iff_check {c : Config Loc Sym} :
+    acceptsCheck solved (Sum.inl c.location) c.stack = true ↔ system.Reaches targetSet c :=
+  reaches_iff_acceptsCheck (letters := letters) (by decide) noRootTargets_targetAutomaton
+    (fun _ hc => hc) (fun _ hc => hc) (by decide) (by decide) (by decide) (by decide)
+    (by decide)
+
+/-- Checked by computation: the procedure says yes at `⟨q₀, X⟩`. -/
+example : acceptsCheck solved (Sum.inl Loc.q₀) [Sym.X] = true := by decide
+
+/-- …so the system reaches the target set from there — **this is soundness**: the
+conclusion comes out of a computation, not out of an exhibited run. -/
+theorem reaches_of_check : system.Reaches targetSet ⟨.q₀, [.X]⟩ :=
+  reaches_iff_check.1 (by decide)
+
+/-- Checked by computation: the procedure says no at `⟨q₁, X⟩`. -/
+example : acceptsCheck solved (Sum.inl Loc.q₁) [Sym.X] = false := by decide
+
+/-- …so the system does **not** reach the target set from there. -/
+theorem not_reaches_of_check : ¬ system.Reaches targetSet ⟨.q₁, [.X]⟩ := by
+  intro h
+  have := reaches_iff_check.2 h
+  revert this
+  decide
 
 end Silmaril.Computability.Pds.Saturation.Examples
