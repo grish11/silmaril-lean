@@ -171,6 +171,109 @@ The 5 largest files in the excl.-fuzz view:
 | `sqlite.org` hash | SHA3-256 on download page | Not published on download page |
 | VCS | — | Fossil (no Git tag, no submodule path) |
 
+### Source tree directory and file-type census
+
+All counts are from `F`-listed files only (2,287 total). Top-level directories
+are mutually exclusive; every `F`-listed file belongs to exactly one row.
+
+| Directory | Files | Bytes | % files | % bytes |
+|---|---:|---:|---:|---:|
+| `test/` | 1,303 | 87,948,787 | 57.0% | 77.9% |
+| `ext/` | 654 | 13,187,650 | 28.6% | 11.7% |
+| `src/` | 154 | 8,641,510 | 6.7% | 7.7% |
+| `autosetup/` | 22 | 1,140,484 | 1.0% | 1.0% |
+| `tool/` | 95 | 1,028,041 | 4.2% | 0.9% |
+| `art/` | 6 | 471,575 | 0.3% | 0.4% |
+| `.` (root-level) | 15 | 234,902 | 0.7% | 0.2% |
+| `doc/` | 13 | 140,069 | 0.6% | 0.1% |
+| `autoconf/` | 15 | 87,262 | 0.7% | 0.1% |
+| `mptest/` | 6 | 58,620 | 0.3% | 0.1% |
+| `contrib/` | 1 | 18,818 | <0.1% | <0.1% |
+| `.fossil-settings/` | 3 | 20 | 0.1% | <0.1% |
+| **Total** | **2,287** | **112,957,738** | | |
+
+**Binary DB contribution:** 10 `.db` files, all in `test/` (`test/fuzzdata1.db`
+through `test/fuzzdata10.db`), account for 65,627,648 bytes — **58.1% of all
+`F`-listed bytes**. These are AFL/libFuzzer corpus databases. Excluding them
+reduces the tracked byte total to 47,330,090 B (see the excl.-fuzz bucket table
+above).
+
+### C and header source counts by directory
+
+The 2,287 `F`-listed files include 317 `.c` files and 42 `.h` files.
+
+| Directory | `.c` files | `.h` files | Note |
+|---|---:|---:|---|
+| `src/` (all) | 125 | 24 | Includes 44 `test*.c` helpers and `tclsqlite.c` |
+| `src/` (non-`test*` names) | 81 | 24 | Excludes the 44 `test*.c` helpers |
+| `src/` (non-`test*`, non-`tclsqlite`) | 80 | 24 | Also excludes the Tcl binding |
+| `ext/` (all, 14 subdirs) | 120 | 18 | `ext/misc/` alone holds 60 of the 120 |
+| `tool/` | 36 | 0 | Standalone developer utilities |
+| `autosetup/` | 1 | 0 | `jimsh0.c` (Jim Tcl bootstrap) |
+| `mptest/` | 1 | 0 | Multi-process test driver |
+| **Total** | **317** | **42** | |
+
+`ext/` subdirectory `.c` breakdown:
+
+| Subdirectory | `.c` files | Bytes |
+|---|---:|---:|
+| `ext/misc/` | 60 | 1,107,666 |
+| `ext/fts3/` | 16 | 685,574 |
+| `ext/fts5/` | 15 | 838,585 |
+| `ext/wasm/` | 5 | 729,289 |
+| `ext/session/` | 5 | 368,749 |
+| `ext/expert/` | 3 | 73,613 |
+| `ext/rbu/` | 3 | 194,131 |
+| `ext/recover/` | 3 | 128,476 |
+| `ext/rtree/` | 3 | 206,667 |
+| `ext/vec1/` | 2 | 400,791 |
+| `ext/intck/` | 2 | 34,953 |
+| `ext/jni/` | 1 | 210,050 |
+| `ext/icu/` | 1 | 18,847 |
+| `ext/qrf/` | 1 | 99,502 |
+| **Total** | **120** | **5,096,893** |
+
+#### Claims of 111 C files or 133 "main files"
+
+No filter on the `F`-listed SQLite 3.54.1 tree yields exactly 111 `.c` files
+or 133 "main files." The exhaustive check over all naturally motivated subsets
+found no match for either number:
+
+| Combination | Count |
+|---|---:|
+| `src/` non-`test*` `.c` | 81 |
+| `src/` non-`test*` `.c` + `src/` `.h` | 105 |
+| `src/` non-`test*` `.c` + all `.h` | 123 |
+| `src/` all `.c` | 125 |
+| `ext/` all `.c` | 120 |
+| `src/` all `.c` + `src/` `.h` | 149 |
+| `src/` all `.c` + all `.h` | 167 |
+| `src/` + `ext/` all `.c` | 245 |
+| All `.c` + all `.h` | 359 |
+
+The closest naturally motivated set is `src/` non-`test*` `.c` (81 files) —
+the core engine sources excluding in-tree test helpers. Neither 111 nor 133
+matches any subset of this 3.54.1 Fossil tree under any tested filter. Any
+external reference using those numbers is either from a different version,
+a different directory scope, or a count over a generated product (such as the
+amalgamation) rather than the full Fossil source.
+
+#### Generated amalgamation vs full source
+
+The vendored amalgamation is a **generated product** that does not appear in
+the `F`-record manifest:
+
+- `sqlite3.c` (9.6 MB) concatenates most `src/` and selected `ext/` `.c`
+  files into a single translation unit. It has no corresponding `F`-listed
+  file.
+- `shell.c` (1.3 MB) is a generated CLI driver. There is no `F`-listed
+  `tool/shell.c` or top-level `shell.c` in the full source tree.
+- None of the 3 vendored amalgamation files appear anywhere in the `manifest`
+  `F`-records.
+
+Counting files in or measuring the size of the amalgamation is a separate
+exercise. This document counts only the `F`-listed Fossil source tree.
+
 ---
 
 ## Part 2 — Lean HDD store: per-leaf source sizes
