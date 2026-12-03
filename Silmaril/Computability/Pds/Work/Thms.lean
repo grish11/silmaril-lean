@@ -151,10 +151,20 @@ theorem itemOk_num {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {L1 L2 cont : Λ
     ItemOk M L1 cont encNum (fun n => 2 * n + 2) id (fun _ => 0) :=
   Proofs.Computability.Pds.Work.itemOk_num h1 h2
 
+/-- At most one hit per table item. -/
+theorem countHits_le {α : Type} (ki kt : Nat) (ix tg : α → Nat) (as : List α) :
+    countHits ki kt ix tg as ≤ as.length :=
+  Proofs.Computability.Pds.Work.countHits_le ki kt ix tg as
+
 /-- A number table's hits are positive exactly when the key's index occurs in it. -/
 theorem countHits_num_pos (n : Nat) (ls : List Nat) :
     0 < countHits n 0 id (fun _ => 0) ls ↔ n ∈ ls :=
   Proofs.Computability.Pds.Work.countHits_num_pos n ls
+
+/-- **A scan's bound**, from the table items' indices: one pass per item. -/
+theorem scanBoundG_le (kk L : Nat) (hk : kk ≤ L) (is : List Nat) (h : ∀ i ∈ is, i ≤ L) :
+    scanBoundG kk is ≤ (is.length + 1) * (10 * L + 44) :=
+  Proofs.Computability.Pds.Work.scanBoundG_le kk L hk is h
 
 /-- A state table's hits are the key's matches. -/
 theorem countHits_state (k : Nat ⊕ Nat) (ss : List (Nat ⊕ Nat)) :

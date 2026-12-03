@@ -1275,6 +1275,19 @@ theorem itemOk_num {L1 L2 cont : Λ} (h1 : M L1 = pairFirst L2)
   cost_le := fun n => by simp only [id]; omega
   tag_le := fun _ => by omega
 
+/-- At most one hit per table item. -/
+theorem countHits_le {α : Type} (ki kt : Nat) (ix tg : α → Nat) :
+    ∀ (as : List α), countHits ki kt ix tg as ≤ as.length := by
+  intro as
+  induction as with
+  | nil => simp [countHits]
+  | cons x xs ih =>
+    rw [show countHits ki kt ix tg (x :: xs)
+      = (if ix x = ki ∧ tg x = kt then 1 else 0) + countHits ki kt ix tg xs from rfl,
+      List.length_cons]
+    have h1 : (if ix x = ki ∧ tg x = kt then 1 else 0) ≤ 1 := by split_ifs <;> omega
+    omega
+
 /-- A number table's hits are positive exactly when the key's index occurs in it. -/
 theorem countHits_num_pos (n : Nat) :
     ∀ (ls : List Nat), 0 < countHits n 0 id (fun _ => 0) ls ↔ n ∈ ls := by
@@ -1579,6 +1592,27 @@ theorem idx_le_elemsBits (ss : List (Nat ⊕ Nat)) :
     cases List.mem_cons.1 hx with
     | inl he => rw [he]; omega
     | inr hm => have := ih x hm; omega
+
+theorem scanBoundG_le (kk L : Nat) (hk : kk ≤ L) :
+    ∀ (is : List Nat), (∀ i ∈ is, i ≤ L) →
+      scanBoundG kk is ≤ (is.length + 1) * (10 * L + 44) := by
+  intro is
+  induction is with
+  | nil =>
+    intro _
+    rw [scanBoundG]
+    simp only [List.length_nil, Nat.zero_add]
+    omega
+  | cons x xs ih =>
+    intro hmem
+    have hx : x ≤ L := hmem x (by simp)
+    have hrest : ∀ y ∈ xs, y ≤ L := fun y hy => hmem y (by simp [hy])
+    have hih := ih hrest
+    rw [scanBoundG, itemBoundG, List.length_cons]
+    have hA : (xs.length + 1 + 1) * (10 * L + 44)
+        = (xs.length + 1) * (10 * L + 44) + (10 * L + 44) :=
+      Nat.succ_mul (xs.length + 1) (10 * L + 44)
+    omega
 
 theorem scanBound_le (kk L : Nat) (hk : kk ≤ L) :
     ∀ (ss : List (Nat ⊕ Nat)), (∀ x ∈ ss, idxOf x ≤ L) →
