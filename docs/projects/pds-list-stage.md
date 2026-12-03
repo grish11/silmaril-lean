@@ -102,20 +102,18 @@ embedded in a machine with an extra label and run there — same fifteen transit
 
 ## What is still missing
 
-1. **Acceptance completeness for the field machine.** `listReader_success` proves the machine
-   accepts and produces the framed output **when the specification succeeds**, and
-   `listReader_halts` proves it always halts; the converse — accepting *only* when the
-   specification succeeds — is not proved for this machine, and needs a decoder-state
-   invariant through the loop. [The bit stage](pds-bit-stage.md)'s `bitReader_halts` has that
-   iff for the single number reader. Rejection is pinned down here only by the rejecting
-   transition lemmas and the computed examples.
+1. ~~**Acceptance completeness for the field machine**~~ — done in
+   [the field schema](pds-field-schema.md): `halt_unique` (a run reaches at most one halted
+   configuration, at one step count) plus rejection theorems wherever the specification fails
+   give `listReader_decides`, the observation equivalence, with this topic's uniform bound and
+   exact success count unchanged.
 2. **Composition across differing stacks and states.** `Extends` lifts labels; a stage with a
    different stack family or state type still needs an embedding of those, which is not
    built.
-3. **The rest of the grammar.** The field machine reads `decListWith decNat`. The target,
-   rule, edge and query productions — nested length-prefixed fields — are not assembled,
-   though they are the same two builders plus this loop; what they need is the label-disjoint
-   union of several copies, which is exactly what `runSteps_relabel` supports.
+3. **The rest of the grammar.** The field machine reads `decListWith decNat`; the target
+   production `decTarget` is assembled from it in
+   [the field schema](pds-field-schema.md) through `runSteps_relabel`. The rule, edge and
+   query productions — which need a tag shape and lists of compound elements — are not.
 4. **The validator, the work lists and the solver core as machines**: untouched.
 5. **The number-to-word adapter**, **fuel arithmetic, allocation and simulation overhead**,
    and **a charged clock** (`Complexity.EXPTIME` is `HasTimeDecider .exponential`, which
