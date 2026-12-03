@@ -182,8 +182,9 @@ and Combinatorics, 2001) are the synchronized variant: Aizikowitz and Kaminski
 doi:10.1007/978-3-540-69937-8_6; journal version Acta Informatica 50(3), 2013, 175–197)
 show they correspond to *synchronized* alternating pushdown automata, a more restricted
 device. So conjunctive grammars are **not** a grammar form of the arbitrary alternating
-automaton here, and the library makes no such identification. No grammar formalism with
-conjunction is defined in this topic.
+automaton here, and the library makes no such identification. Positive conjunctive grammars
+are now defined, in [Conjunctive grammars](conjunctive-grammar.md), with no theorem
+relating them to this topic; alternating context-free grammars are not defined.
 
 ## What is not proved
 
