@@ -414,4 +414,29 @@ private def partialImport : State :=
       (lookup "missing").isNone && (lookup "late").isNone && reached.next == heap.next
   | _ => false
 
+private def childImport : State :=
+  let parent : LocalModule := ⟨"package", "/manifest/package/__init__.py", []⟩
+  let child : LocalModule := ⟨"package.leaf", "/manifest/package/leaf.py", [("x", .int 5)]⟩
+  let link : Closure.Executor.LocalModuleChild :=
+    ⟨"package", "package.leaf", some (parent, true), some child⟩
+  let missing : Closure.Executor.LocalModuleChild :=
+    ⟨"package", "package.missing", link.parent, none⟩
+  .running ⟨heap, frame⟩
+    (.storeGlobal "package" (.localModuleRead (.resolveChild link false))
+      (.storeGlobal "leaf" (.localModuleRead (.resolveChild link true))
+        (.storeGlobal "unreached" (.localModuleRead (.resolveChild missing true))
+          (.ret (.literal .none))))) []
+
+#guard match runPrefix (∅ : CodeRows) 8 childImport with
+  | (_, .finished reached (.error (.raisedInstance (.message .moduleNotFoundError message)))) =>
+    let lookup := reached.project.lookupGlobal Closure.Executor.emptyGlobals
+    let read := (lookup "package").elim (.error .unsupportedPreparedCall) fun value =>
+      Closure.Executor.readLocalModuleMember reached.project value "leaf" false
+    message == Core.Text.ofString "No module named 'package.missing'" &&
+      (match read, lookup "leaf" with
+        | .ok (.localModule left), some (.localModule right) => left == right
+        | _, _ => false) &&
+      (lookup "unreached").isNone && reached.next == heap.next + 1
+  | _ => false
+
 end Silmaril.Languages.Python.Core.Closure.Finite.Executor

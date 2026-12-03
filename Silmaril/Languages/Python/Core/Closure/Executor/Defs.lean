@@ -45,12 +45,25 @@ structure CodeNamesTest (layout : Layout) where
   receiver : NameRead layout
   needle : List UInt32
 
-/-- Reads in the closed, immutable local-module profile. The resolver receives
-only the manifest entry for the requested name. -/
+/-- Each field is read through the module object reached by the previous read. -/
+structure LocalModulePath (layout : Layout) where
+  receiver : NameRead layout
+  fields : List String
+
+/-- A linked child carries its immutable manifest payload. The reached heap
+records its publication independently of consumer global bindings. -/
+structure LocalModuleChild where
+  parentName : String
+  fullName : String
+  parent : Option (LocalModule × Bool)
+  child : Option LocalModule
+
 inductive LocalModuleRead (layout : Layout) where
   | resolve (requested : String) (entry : Option LocalModule)
+  | resolveChild (link : LocalModuleChild) (bindLeaf : Bool)
   | member (receiver : NameRead layout) (field : String) (fromImport : Bool)
-  | identity (left right : NameRead layout) (negated : Bool)
+  | path (read : LocalModulePath layout)
+  | identity (left right : LocalModulePath layout) (negated : Bool)
 
 inductive Operand (layout : Layout) where
   | localModuleRead (operation : LocalModuleRead layout)
@@ -415,29 +428,73 @@ def linkedHasattrWith {H : Type} (ops : Preparation H) (heap : H)
   else withHeap heap ((Class.instanceAttribute (ops.project heap) instanceValue name).map
     fun (_, value) => .bool value.isSome)
 
+/-- A qualified module reference can first enter the checked heap only
+after a successful child import. Other references to that module, such as
+captured aliases, carry the same manifest entry. -/
+def loadedLocalModule? (heap : Heap) (name : String) : Option LocalModule :=
+  (List.range heap.next).findSome? fun address =>
+    match heap.contents address with
+    | some (.localModule value) => if value.name == name then some value else none
+    | _ => none
+
+def missingLocalModule (name : String) (suffix : String := "") : Failure :=
+  .defined (.raisedInstance (.message .moduleNotFoundError
+    (Core.Text.ofString (s!"No module named '{name}'" ++ suffix))))
+
+def LocalModuleChild.resolve (link : LocalModuleChild) : Except Failure (LocalModule × LocalModule) := do
+  let some (parent, isPackage) := link.parent | throw (missingLocalModule link.parentName)
+  if !isPackage then
+    throw (missingLocalModule link.fullName s!"; '{link.parentName}' is not a package")
+  let some child := link.child | throw (missingLocalModule link.fullName)
+  return (parent, child)
+
+def readLocalModuleMember (heap : Heap) (receiver : Value) (field : String)
+    (fromImport : Bool) : Except Failure Value := do
+  let .localModule value := receiver | throw .unsupportedPreparedCall
+  if let some child := loadedLocalModule? heap (value.name ++ "." ++ field) then
+    return .localModule child
+  match value.exports.lookup field with
+  | some exported => return Value.ofTupleElement exported
+  | none =>
+    let (kind, message) := if fromImport then
+      (ExceptionClass.importError, s!"cannot import name '{field}' from '{value.name}' ({value.origin})")
+    else (ExceptionClass.attributeError, s!"module '{value.name}' has no attribute '{field}'")
+    throw (.defined (.raisedInstance (.message kind (Core.Text.ofString message))))
+
+def LocalModulePath.evalIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (read : LocalModulePath layout) : Except Failure Value := do
+  let first ← read.receiver.evalIn globals heap frame
+  read.fields.foldlM (fun receiver field => readLocalModuleMember heap receiver field false) first
+
 def LocalModuleRead.evalIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout) :
     LocalModuleRead layout → Except Failure Value
   | .resolve requested entry =>
     match entry with
     | some value => .ok (.localModule value)
-    | none =>
-      .error (.defined (.raisedInstance (.message .moduleNotFoundError
-        (Core.Text.ofString s!"No module named '{requested}'"))))
+    | none => .error (missingLocalModule requested)
+  | .resolveChild link bindLeaf =>
+    link.resolve.map fun (parent, child) => .localModule (if bindLeaf then child else parent)
   | .member receiver field fromImport => do
-    let .localModule value ← receiver.evalIn globals heap frame | throw .unsupportedPreparedCall
-    match value.exports.lookup field with
-    | some exported => return Value.ofTupleElement exported
-    | none =>
-      let (kind, message) := if fromImport then
-        (ExceptionClass.importError, s!"cannot import name '{field}' from '{value.name}' ({value.origin})")
-      else (ExceptionClass.attributeError, s!"module '{value.name}' has no attribute '{field}'")
-      throw (.defined (.raisedInstance (.message kind (Core.Text.ofString message))))
+    let value ← receiver.evalIn globals heap frame
+    readLocalModuleMember heap value field fromImport
+  | .path read => read.evalIn globals heap frame
   | .identity left right negated => do
     let lhs ← left.evalIn globals heap frame
     let rhs ← right.evalIn globals heap frame
     match lhs, rhs with
     | .localModule first, .localModule second => return .bool ((decide (first = second)) != negated)
     | _, _ => throw .unsupportedEqualityOperands
+
+def LocalModuleRead.prepareWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
+    (frame : Frame layout) (heap : H) : LocalModuleRead layout → EStateM.Result Failure H Value
+  | .resolveChild link bindLeaf =>
+    match link.resolve with
+    | .error failure => .error failure heap
+    | .ok (parent, child) =>
+      let reached := if (loadedLocalModule? (ops.project heap) child.name).isSome then heap
+        else ops.allocate heap (.localModule child)
+      .ok (.localModule (if bindLeaf then child else parent)) reached
+  | operation => withHeap heap (operation.evalIn globals (ops.project heap) frame)
 
 def readValueAttribute (heap : Heap) (receiver : Value) (field : String) : Except Failure Value :=
   if field = Iterator.nextAttribute then Iterator.bindNext heap receiver
@@ -1487,7 +1544,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .augment op left right => fun heap => evalAugmentWith ops heap frame op left right
   | .dictionaryGet test => readHeap ops (fun heap => evalDictionaryGet heap (heap.lookupGlobal globals) test)
   | .instanceDictionary receiver => readDictionaryWith ops globals frame receiver
-  | .localModuleRead operation => readHeap ops (fun heap => operation.evalIn globals heap frame)
+  | .localModuleRead operation => fun heap => operation.prepareWith ops globals frame heap
   | .readAttribute receiver field => readHeap ops fun heap =>
     (receiver.evalIn globals heap frame).bind (fun value => readValueAttribute heap value field)
   | .readReceiverAttribute receiver field => do
@@ -1906,7 +1963,7 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
         (readDictionaryWith Preparation.ordinary globals frame receiver heap)
   | localModuleRead (heap : Heap) (operation : LocalModuleRead layout) :
       EvaluatesIn globals frame heap (.localModuleRead operation)
-        (withHeap heap (operation.evalIn globals heap frame))
+        (operation.prepareWith Preparation.ordinary globals frame heap)
   | readAttribute (heap : Heap) (receiver : NameRead layout) (field : String) :
       EvaluatesIn globals frame heap (.readAttribute receiver field)
         (withHeap heap ((receiver.evalIn globals heap frame).bind fun value => readValueAttribute heap value field))

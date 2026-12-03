@@ -1696,34 +1696,49 @@ its existing [seeded operands](python-seeded-module-runner.md).
 make check CHECK_TARGETS=+Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Thms
 ```
 
-### Checked local-module imports
+### Checked local-module and direct-child imports
 
 `Run.compileWithLocalModules` accepts an explicit, closed
 `LocalModules.Manifest`. Its checker takes module names, origin strings and
-source ASTs. It accepts up to 32 distinct flat names and up to 32 distinct
-scalar or text literal assignments per support module. The checked exports
-are preinitialized. The profile assumes stock imports in an isolated module
-registry with these entries, and a single manifest per source run.
+source ASTs. It admits up to 32 entries and up to 32 distinct scalar or text
+literal assignments per entry. Package inputs are supplied separately as
+already initialized literal namespace snapshots. Each two-component module
+name requires its declared top-level package. The profile assumes one
+manifest per source run, a stock import binding, and an initially empty
+registry of reached children. The modeled runner resolves from the manifest
+without consulting the host.
 
-The consumer admits a single flat `import name [as alias]` and absolute
-`from name import member [as alias], ...`, including in the checked
-module-level protected suite. All imports of one entry share its nominal
-identity. The checker supports direct equality assertions over a known
-module receiver's export and identity assertions between profiled module
-bindings. Named imports resolve once and bind each member in source order.
-A missing member raises `ImportError` with the supplied origin in its
-message. A missing manifest entry raises `ModuleNotFoundError`. Earlier
-bindings survive either a caught or propagated failure. The native
-Ordinary and Finite prefix theorem covers the reached writes and error
-delivery.
+A flat import binds its module. A direct dotted import resolves the full
+child name before binding the top-level package or the leaf when an alias
+is supplied. First resolution of the child publishes its stable module
+identity on the parent. Earlier parent aliases see the publication.
+The reached child remains available for repeated imports and protected
+suite continuations. An unresolved child leaves the caller's existing
+binding and reached registry intact. The native Ordinary and Finite
+prefix correspondence covers publication, ordered writes and error delivery.
 
-The default compiler requires an explicit manifest at import sites.
-The legacy replay links unchanged `testimport1.py` to unchanged
-`module1.py` by an explicit recipe with both source hashes checked.
-Its fixed namespaces leave the handler name `ImportError` unbound. The
-supplemental stock recipe supplies that class explicitly.
+Absolute named imports from a flat module or direct child resolve once and
+publish members in source order. A missing member raises `ImportError`
+with the supplied origin in its message. A missing manifest entry raises
+`ModuleNotFoundError`. For wildcard imports the module must supply an
+explicit `__all__` with up to 32 checked literal names in a list or tuple.
+Each named attribute is read and bound in that order. A missing listed
+attribute raises `AttributeError` after the earlier writes, and leaves
+later destinations alone. Module paths can be observed in the checked
+member-equality and identity assertions.
 
-The profile excludes packages, relative and wildcard imports, comma-separated
-plain imports, function-level imports, module metadata and mutation,
-custom import hooks, cache manipulation and general module initialization.
-Exception observations cover the checked class and message.
+The default compiler requires an explicit manifest at the supported
+import sites. The legacy replay links unchanged `testimport1.py` to
+unchanged `module1.py`. For unchanged `testimport2.py` it links the original
+`package1/module2.py` as a child of a prepared package snapshot with the
+observed scalar exports. CPython 3.13.5 executes the real package
+initializer and its relative `module3` cycle from a cold registry.
+That initialization remains outside the checked runner. The fixed
+namespaces leave `ImportError` and `NameError` unavailable to the respective
+fixture handlers. The supplemental stock recipe supplies both explicitly.
+
+The profile excludes deeper package paths, relative and function-level
+imports, comma-separated plain imports, implicit child loads from
+`from package import ...`, wildcard imports of packages or modules
+without explicit `__all__`, module metadata and mutation, custom import
+hooks, cache manipulation, and general initialization.

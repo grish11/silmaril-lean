@@ -272,8 +272,11 @@ mutual
     | .try_ body handlers otherwise cleanup => do
       let afterHandlers ← collectHandlers (← collect block body) handlers
       collect (← collect afterHandlers otherwise) cleanup
-    | .importModule name => block.importName name
+    | .importModule name => .ok (block.bindName name.moduleBinding .import_)
     | .importFrom _ _ names => names.foldlM Collecting.importName block
+    | .importStar _ _ =>
+      if block.context.kind = .module_ then .ok block
+      else .error ⟨block.context.path, .starImport⟩
     | .functionDef name parameters body decorators returnAnnotation => do
       let outer ← collectDefaults block parameters
       let outer ← if block.annotationMode == .eager then do
