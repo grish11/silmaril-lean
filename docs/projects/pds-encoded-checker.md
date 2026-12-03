@@ -147,6 +147,10 @@ string. The gap to a class membership is the one
 alphabet adapter exists, and `Complexity.Language` is a predicate on `Nat` rather than on
 strings. The fuel arithmetic above is a further, concrete item on that list.
 
+The first stage of the decoder now **exists as a real machine**, with its transition count
+proved: see [the machine bridge](pds-machine-bridge.md), which also lists in order what
+separates one verified stage from a decider.
+
 ## Kept separate
 
 Classical and generalized APDA normalization stays in
