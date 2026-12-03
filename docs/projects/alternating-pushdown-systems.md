@@ -158,11 +158,15 @@ The reason to land in this model is that alternating pushdown-system reachabilit
 *saturation* algorithm: Bouajjani–Esparza–Maler compute, for a regular target set given as
 an automaton over the stack alphabet, the set of configurations that reach it, by saturating
 that automaton with new transitions until closure — and the alternating case produces an
-alternating automaton over the stack alphabet. A verified version of that algorithm, with a
-proved termination and a proved bound on the saturated automaton's size, is the next slice
-and is what would finally give an upper bound to quote. **None of it exists yet**, and the
-complexity statements recorded in [the alternating topic](pushdown-alternating.md) remain
-unproved and unrelated to anything here.
+alternating automaton over the stack alphabet. A first layer of that algorithm now exists,
+in [Saturation](apds-saturation.md): the alternating word automaton with its semantics and
+prefix composition, an executable saturation round with proved edge and round bounds, and
+the **completeness** direction of its correctness. Soundness — that the saturated automaton
+accepts nothing beyond the reachability set — is **not** proved, and that document names
+exactly what it needs. Even with it, a quotable bound would still need a cost accounting for
+a round, an encoding and a charged machine semantics, so the complexity statements recorded
+in [the alternating topic](pushdown-alternating.md) remain unproved and unrelated to
+anything here.
 
 ## Kept separate, deliberately
 
