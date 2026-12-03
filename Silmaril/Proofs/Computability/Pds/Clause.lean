@@ -1302,4 +1302,132 @@ theorem s3_tee (L : Nat) (r : RuleTuple) (x x' o : List Bool) (sk rem i ki : Nat
   rw [List.reverse_append, List.append_assoc]
   exact hchain
 
+/-- **The third sweep is a pass**: it decides that every target of every rule has a declared
+control location. -/
+theorem pass3 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    Pass clProgram bs (QLbl.lst (.ls' .s3 .states) LPos.l1) (QLbl.sw .s3 .acc)
+      (clSweep bs.length)
+      ((t.2.2.1.flatMap locKeys).all fun ki => decide ((Sum.inl ki : Nat ⊕ Nat) ∈ t.1)) := by
+  obtain ⟨r1, hdec⟩ := statesTable h
+  obtain ⟨hitems, hasle⟩ := states_idx_le h
+  have hbits : ∀ ki ∈ t.2.2.1.flatMap locKeys, ki ≤ bs.length := by
+    intro ki hki
+    obtain ⟨r, hr, hmem⟩ := List.mem_flatMap.1 hki
+    obtain ⟨tg, htg, hval⟩ := List.mem_map.1 (by rw [locKeys] at hmem; exact hmem)
+    have h1 := rules_bits h r hr
+    have h2 := tgt_bits r tg htg
+    omega
+  have hks : (t.2.2.1.flatMap locKeys).length ≤ bs.length := by
+    have hlen : ∀ ki ∈ t.2.2.1.flatMap locKeys, 2 * ki + 2 ≤ bs.length := by
+      intro ki hki
+      obtain ⟨r, hr, hmem⟩ := List.mem_flatMap.1 hki
+      obtain ⟨tg, htg, hval⟩ := List.mem_map.1 (by rw [locKeys] at hmem; exact hmem)
+      have h1 := rules_bits h r hr
+      have h2 := tgt_bits r tg htg
+      omega
+    -- each key is a target, and each target costs at least four bits of the encoding
+    obtain ⟨j1, cA, x, y, hj1, hbsA, hrl, hdc, hrun1⟩ := clPassA .s3 h 0 0 []
+    have hsound : x = t.2.2.1.flatMap (fRule .s3).enc ++ y :=
+      Silmaril.Proofs.Computability.Pds.Grammar.decCountB_sound fQRule.spec fQRule.enc
+        (fun a bs' rest' hh => fQRule_valid.sound a bs' rest' hh) t.2.2.1.length x t.2.2.1 y hdc
+    have hflat : (t.2.2.1.flatMap locKeys).length
+        ≤ (t.2.2.1.flatMap (fRule .s3).enc).length := by
+      clear hsound hdc hrun1 hbsA hj1 hlen
+      induction t.2.2.1 with
+      | nil => simp
+      | cons r rs ih =>
+        rw [List.flatMap_cons, List.flatMap_cons, List.length_append, List.length_append]
+        have h1 : (locKeys r).length ≤ ((fRule .s3).enc r).length := by
+          have h2 : ((fRule .s3).enc r).length = (fQRule.enc r).length := rfl
+          have h3 : (fQRule.enc r).length
+              = (encNum r.1).length
+                + ((encNum r.2.1).length + (encListB encTargetB r.2.2).length) := by
+            show (encNum r.1 ++ (encNum r.2.1 ++ encListB encTargetB r.2.2)).length = _
+            simp only [List.length_append]
+          have h4 : (encListB encTargetB r.2.2).length
+              = (encNum r.2.2.length).length + (r.2.2.flatMap encTargetB).length := by
+            show (encNum r.2.2.length ++ r.2.2.flatMap encTargetB).length = _
+            simp only [List.length_append]
+          have h5 : r.2.2.length ≤ (r.2.2.flatMap encTargetB).length :=
+            len_le_flat encTargetB (fun tg => by
+              show 1 ≤ (encNum tg.1 ++ encListB encNum tg.2).length
+              rw [List.length_append, Grammar.length_encNum]
+              omega) r.2.2
+          rw [locKeys, List.length_map, h2, h3, h4]
+          omega
+        omega
+    have h2 : bs.length = cA.length + x.length := by rw [hbsA, List.length_append]
+    have h3 : x.length = (t.2.2.1.flatMap (fRule .s3).enc).length + y.length := by
+      rw [hsound, List.length_append]
+    omega
+  have hp := Table.sweep_pass sw3 sw3_ok (tblStates_ok .s3 (by decide)) bs [] bs r1 t.1 0
+    (by rw [List.nil_append]) hdec
+    (fun i ki => by
+      rw [List.reverse_nil]
+      exact RunsTo.refl clProgram _)
+    hasle hitems (clLoc bs.length) (t.2.2.1.flatMap locKeys)
+    (fun ki => decide ((Sum.inl ki : Nat ⊕ Nat) ∈ t.1)) hks hbits (hits_states t)
+    (fun i ki hki =>
+      clLocate .s3 locKeys (QLbl.num (.sn' .s3 .rs) NPos.p1) (QLbl.sw .s3 .park)
+        (bs.length * (2 * bs.length + 3) + (4 * bs.length + 5))
+        (bs.length * (2 * bs.length + 3) + (6 * bs.length + 11))
+        (by
+          rw [clStep]
+          have h' : bs.length * (2 * bs.length + 3)
+              ≤ (bs.length + 1) * (2 * bs.length + 2) + bs.length :=
+            by
+              have h'' : (bs.length + 1) * (2 * bs.length + 2)
+                  = bs.length * (2 * bs.length + 2) + (2 * bs.length + 2) :=
+                Nat.succ_mul bs.length (2 * bs.length + 2)
+              have h3 : bs.length * (2 * bs.length + 3)
+                  = bs.length * (2 * bs.length + 2) + bs.length := by
+                rw [show 2 * bs.length + 3 = (2 * bs.length + 2) + 1 from by omega,
+                  Nat.mul_add, Nat.mul_one]
+              omega
+          omega)
+        (by
+          rw [clStep]
+          have h3 : bs.length * (2 * bs.length + 3)
+              = bs.length * (2 * bs.length + 2) + bs.length := by
+            rw [show 2 * bs.length + 3 = (2 * bs.length + 2) + 1 from by omega,
+              Nat.mul_add, Nat.mul_one]
+          have h'' : (bs.length + 1) * (2 * bs.length + 2)
+              = bs.length * (2 * bs.length + 2) + (2 * bs.length + 2) :=
+            Nat.succ_mul bs.length (2 * bs.length + 2)
+          omega)
+        rfl
+        (fun r x x' o sk rem i hxL hrem hspec' =>
+          s3_skip bs.length r x x' o sk rem i hxL hrem hspec')
+        (fun r x x' o sk rem i ki hxL hrem hspec' hki' =>
+          s3_tee bs.length r x x' o sk rem i ki hxL hrem hspec' hki')
+        h rfl i ki hki)
+    (clExhaust .s3 locKeys (QLbl.num (.sn' .s3 .rs) NPos.p1)
+      (bs.length * (2 * bs.length + 3) + (4 * bs.length + 5))
+      (by
+        rw [clStep]
+        have h3 : bs.length * (2 * bs.length + 3)
+            = bs.length * (2 * bs.length + 2) + bs.length := by
+          rw [show 2 * bs.length + 3 = (2 * bs.length + 2) + 1 from by omega,
+            Nat.mul_add, Nat.mul_one]
+        have h'' : (bs.length + 1) * (2 * bs.length + 2)
+            = bs.length * (2 * bs.length + 2) + (2 * bs.length + 2) :=
+          Nat.succ_mul bs.length (2 * bs.length + 2)
+        omega)
+      rfl
+      (fun r x x' o sk rem i hxL hrem hspec' =>
+        s3_skip bs.length r x x' o sk rem i hxL hrem hspec') h rfl)
+  have hp2 : Pass clProgram bs (QLbl.lst (.ls' .s3 .states) LPos.l1) (QLbl.sw .s3 .acc)
+      (((t.2.2.1.flatMap locKeys).length + 1) *
+        (swRound bs.length (clLoc bs.length) 0 + (3 * bs.length + 4)))
+      ((t.2.2.1.flatMap locKeys).all fun ki => decide ((Sum.inl ki : Nat ⊕ Nat) ∈ t.1)) := hp
+  refine Table.Pass.mono hp2 ?_
+  have hmul : ((t.2.2.1.flatMap locKeys).length + 1) *
+      (swRound bs.length (clLoc bs.length) 0 + (3 * bs.length + 4))
+      ≤ (bs.length + 1) * (clRound bs.length + (3 * bs.length + 4)) := by
+    refine Nat.mul_le_mul (by omega) ?_
+    rw [clRound, swRound, swRound]
+    omega
+  rw [clSweep]
+  omega
+
 end Silmaril.Proofs.Computability.Pds.Clause
