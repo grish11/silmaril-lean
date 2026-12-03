@@ -234,9 +234,8 @@ The 2,287 `F`-listed files include 317 `.c` files and 42 `.h` files.
 
 #### Claims of 111 C files or 133 "main files"
 
-No filter on the `F`-listed SQLite 3.54.1 tree yields exactly 111 `.c` files
-or 133 "main files." The exhaustive check over all naturally motivated subsets
-found no match for either number:
+The following filters were checked against the `F`-listed 3.54.1 tree; none
+yields 111 `.c` files or 133 "main files":
 
 | Combination | Count |
 |---|---:|
