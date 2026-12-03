@@ -49,6 +49,15 @@ theorem Ty.callRequirements_interp_of_slots (ty : Ty Γ) {slots : SlotRequiremen
     required.interp env = (ty.interp env).requirements :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.ty_call_requirements_interp ty slots env valid reified
 
+/-- Reifying after a compatible substitution transports both passes of
+recursive metadata. The bound self and outer parameter slots are distinct. -/
+theorem Ty.callRequirements_subst_of_slots (ty : Ty Γ)
+    {source : SlotRequirements Γ} (σ : Substitution Γ Δ) {target : SlotRequirements Δ}
+    (compatible : source.Compatible σ target) {required : CallRequirements Γ}
+    (reified : ty.callRequirements source = some required) :
+    (ty.subst σ).callRequirements target = some (required.subst σ) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.ty_call_requirements_subst ty σ compatible reified
+
 /-- Interpreting a compatible substitution preserves the slot metadata
 relation for the induced valuation. -/
 theorem SlotRequirements.Compatible.valid_environment {source : SlotRequirements Γ}

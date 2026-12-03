@@ -65,7 +65,7 @@ theorem slots_valid_lift_lfts {slots : SlotRequirements Γ} {env : Env GF Γ} (v
 
 private theorem borrow_interp (κ : LftTerm Γ) (inside : CallRequirements Γ) (env : Env GF Γ) :
     (CallRequirements.borrowed κ inside).interp env =
-      ⟨[env.resolveLft κ], inside.external.interp env ++
+      ⟨[env.resolveLft κ], Edges.interp env inside.external ++
         (inside.lifetimes.map env.resolveLft).map (env.resolveLft κ, ·)⟩ := by
   simp only [CallRequirements.interp, CallRequirements.borrowed, Edges.interp, List.map_append,
     List.map_map, Function.comp_def, List.map_cons, List.map_nil, Env.resolveLft]
@@ -76,6 +76,26 @@ private abbrev TyRequirementsInterp (ty : Ty Γ) (slots : SlotRequirements Γ) (
 private abbrev TypesRequirementsInterp (types : Types Γ n) (slots : SlotRequirements Γ) (env : Env GF Γ) : Prop :=
   ∀ {required}, types.callRequirements slots = some required →
     required.interp env = aggregateRequirements (types.interp env).toList
+
+private abbrev ParameterRequirementsInterp (types : Types Γ n) (slots : SlotRequirements Γ)
+    (env : Env GF Γ) : Prop :=
+  ∀ {parameters}, types.parameterRequirements slots = some parameters → ∀ i,
+    CallRequirements.interp (parameters i) env = ((types.interp env).get i).requirements
+
+private theorem cons_parameter_requirements_interp (ty : Ty Γ) (rest : Types Γ n)
+    (slots : SlotRequirements Γ) (env : Env GF Γ)
+    (ihFirst : TyRequirementsInterp ty slots env) (ihRest : ParameterRequirementsInterp rest slots env) :
+    ParameterRequirementsInterp (.cons ty rest) slots env := by
+  intro parameters reified i
+  cases first : ty.callRequirements slots <;> cases tail : rest.parameterRequirements slots <;>
+    simp [Types.parameterRequirements, first, tail] at reified
+  subst parameters
+  rw [Types.get_interp]
+  refine Fin.cases ?_ (fun j => ?_) i
+  · exact ihFirst first
+  · have tailEq := ihRest tail j
+    rw [Types.get_interp] at tailEq
+    exact tailEq
 
 private theorem borrow_requirements_interp (κ : LftTerm Γ) (ty : Ty Γ) (slots : SlotRequirements Γ) (env : Env GF Γ)
     (ih : TyRequirementsInterp ty slots env) {required : CallRequirements Γ}
@@ -115,22 +135,42 @@ theorem ty_call_requirements_interp (ty : Ty Γ) (slots : SlotRequirements Γ) (
     required.interp env = (ty.interp env).requirements := by
   refine Ty.rec
     (motive_1 := fun _ ty => ∀ slots (env : Env GF _), slots.Valid env → TyRequirementsInterp ty slots env)
-    (motive_2 := fun _ _ types => ∀ slots (env : Env GF _), slots.Valid env → TypesRequirementsInterp types slots env)
+    (motive_2 := fun _ _ types => ∀ slots (env : Env GF _), slots.Valid env →
+      TypesRequirementsInterp types slots env ∧ ParameterRequirementsInterp types slots env)
     ?var ?bool ?int ?uninit ?owned ?box ?unique ?shared ?product ?sum ?fn ?mu ?muOpen ?nil ?cons
     ty slots env valid reified
   case var => intro _ i _ _ wf required h; exact wf i required h
-  case mu | muOpen => intros; unfold TyRequirementsInterp; intro _ h; cases h
+  case mu =>
+    intro _ body guard _ env _ required reified
+    change some body.fixedRequirements = some required at reified
+    cases reified
+    exact RecursiveBody.fixed_requirements_map env.resolveLft body
+  case muOpen =>
+    intro _ _ body guard types ih slots env wf required reified
+    cases found : types.parameterRequirements slots with
+    | none => simp [Ty.callRequirements, found] at reified
+    | some parameters =>
+      simp only [Ty.callRequirements, found, Option.map_some, Option.some.injEq] at reified
+      subst required
+      exact (ParametricRecursiveBody.fixed_requirements_map env.resolveLft parameters body).trans
+        (congrArg (body.mapLifetime env.resolveLft).fixedRequirements
+          (funext fun i => (ih slots env wf).2 found i))
   case bool | int | uninit | fn => intros; unfold TyRequirementsInterp; intro _ h; cases h; rfl
-  case nil => intros; unfold TypesRequirementsInterp; intro _ h; cases h; rfl
+  case nil =>
+    intro _ _ _ _
+    constructor
+    · intro _ h; cases h; rfl
+    · intro _ _ i; exact Fin.elim0 i
   case owned => intro _ _ _ ih slots env wf _ h; exact ih slots env wf h
   case box => intro _ _ ih slots env wf _ h; exact ih slots env wf h
   case unique | shared =>
     intro _ κ ty ih slots env wf _ h
     exact borrow_requirements_interp κ ty slots env (ih slots env wf) h
-  case product | sum => intro _ _ _ ih slots env wf _ h; exact ih slots env wf h
+  case product | sum => intro _ _ _ ih slots env wf _ h; exact (ih slots env wf).1 h
   case cons =>
     intro _ _ ty rest ihFirst ihRest slots env wf
-    exact cons_requirements_interp ty rest slots env (ihFirst slots env wf) (ihRest slots env wf)
+    exact ⟨cons_requirements_interp ty rest slots env (ihFirst slots env wf) (ihRest slots env wf).1,
+      cons_parameter_requirements_interp ty rest slots env (ihFirst slots env wf) (ihRest slots env wf).2⟩
 
 private theorem types_call_requirements_interp (types : Types Γ n) (slots : SlotRequirements Γ) (env : Env GF Γ)
     (valid : slots.Valid env) {required : CallRequirements Γ} (reified : types.callRequirements slots = some required) :

@@ -8,6 +8,7 @@ public section
 
 namespace Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort
 
+open Silmaril.Semantics.Rust.RustBelt.CPS.Typing
 open Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OpenSort
 set_option backward.isDefEq.respectTransparency false
 
@@ -39,6 +40,11 @@ private def renameSub (ρ : Renaming Γ Δ) : Substitution Γ Δ :=
 private abbrev SlotRenaming (source : SlotRequirements Γ) (ρ : Renaming Γ Δ) (target : SlotRequirements Δ) : Prop :=
   ∀ i, target (ρ i) = (source i).map (CallRequirements.subst (renameSub ρ))
 
+private theorem fin_cases_map {α β : Type} {k : Nat} (f : α → β) (head : α) (tail : Fin k → α) :
+    (fun i => f (Fin.cases head tail i)) = Fin.cases (f head) (fun i => f (tail i)) := by
+  funext i
+  exact Fin.cases rfl (fun _ => rfl) i
+
 private theorem requirements_rename (ty : Ty Γ) (source : SlotRequirements Γ) (ρ : Renaming Γ Δ)
     (target : SlotRequirements Δ) (compatible : SlotRenaming source ρ target) :
     (ty.rename ρ).callRequirements target = (ty.callRequirements source).map (CallRequirements.subst (renameSub ρ)) := by
@@ -48,10 +54,27 @@ private theorem requirements_rename (ty : Ty Γ) (source : SlotRequirements Γ) 
       (ty.rename ρ).callRequirements target = (ty.callRequirements source).map (CallRequirements.subst (renameSub ρ)))
     (motive_2 := fun Γ _ tys => ∀ (source : SlotRequirements Γ) (ρ : Renaming Γ Δ),
       SlotRenaming source ρ target →
-      (tys.rename ρ).callRequirements target = (tys.callRequirements source).map (CallRequirements.subst (renameSub ρ)))
+      ((tys.rename ρ).callRequirements target =
+        (tys.callRequirements source).map (CallRequirements.subst (renameSub ρ))) ∧
+      ((tys.rename ρ).parameterRequirements target =
+        (tys.parameterRequirements source).map (fun req i => (req i).subst (renameSub ρ))))
     ?var ?bool ?int ?uninit ?owned ?box ?unique ?shared ?product ?sum ?fn ?mu ?muOpen ?nil ?cons ty source ρ compatible
   case var => intro _ i _ _ valid; exact valid i
-  case bool | int | uninit | fn | mu | muOpen | nil => intros; rfl
+  case bool | int | uninit | fn => intros; rfl
+  case nil =>
+    intros
+    exact ⟨rfl, congrArg some (funext fun i => Fin.elim0 i)⟩
+  case mu =>
+    intro _ body guard source ρ _
+    exact congrArg some (RecursiveBody.fixed_requirements_map (Atom.rename ρ) body).symm
+  case muOpen =>
+    intro _ _ body guard types ih source ρ checked
+    have mapped := (ih source ρ checked).2
+    cases part : types.parameterRequirements source with
+    | none => simp [Ty.rename, Ty.callRequirements, mapped, part]
+    | some req =>
+      simp only [Ty.rename, Ty.callRequirements, mapped, part, Option.map_some]
+      exact congrArg some (ParametricRecursiveBody.fixed_requirements_map (Atom.rename ρ) req body).symm
   case owned => intro _ _ _ ih source ρ valid; exact ih source ρ valid
   case box => intro _ _ ih source ρ valid; exact ih source ρ valid
   case unique | shared =>
@@ -59,12 +82,16 @@ private theorem requirements_rename (ty : Ty Γ) (source : SlotRequirements Γ) 
     change ((ty.rename ρ).callRequirements target).map (CallRequirements.borrowed (κ.replace (renameSub ρ))) = _
     rw [ih source ρ valid]
     simp only [Ty.callRequirements, Option.map_map, Function.comp_def, borrow_subst]
-  case product | sum => intro _ _ _ ih source ρ valid; exact ih source ρ valid
+  case product | sum => intro _ _ _ ih source ρ valid; exact (ih source ρ valid).1
   case cons =>
     intro _ _ ty rest ihFirst ihRest source ρ valid
-    cases first : ty.callRequirements source <;> cases tail : rest.callRequirements source <;>
-      simp [Types.rename, Types.callRequirements, ihFirst source ρ valid, ihRest source ρ valid,
-        first, tail, append_subst]
+    constructor
+    · cases first : ty.callRequirements source <;> cases tail : rest.callRequirements source <;>
+        simp [Types.rename, Types.callRequirements, ihFirst source ρ valid, (ihRest source ρ valid).1,
+          first, tail, append_subst]
+    · cases first : ty.callRequirements source <;> cases tail : rest.parameterRequirements source <;>
+        simp [Types.rename, Types.parameterRequirements, ihFirst source ρ valid, (ihRest source ρ valid).2,
+          first, tail, fin_cases_map]
 
 private abbrev TyRequirementsSubst (ty : Ty Γ) (source : SlotRequirements Γ) (σ : Substitution Γ Δ)
     (target : SlotRequirements Δ) : Prop :=
@@ -75,6 +102,22 @@ private abbrev TypesRequirementsSubst (tys : Types Γ n) (source : SlotRequireme
     (target : SlotRequirements Δ) : Prop :=
   ∀ {required}, tys.callRequirements source = some required →
     (tys.subst σ).callRequirements target = some (required.subst σ)
+
+private abbrev ParameterRequirementsSubst (tys : Types Γ n) (source : SlotRequirements Γ)
+    (σ : Substitution Γ Δ) (target : SlotRequirements Δ) : Prop :=
+  ∀ {required}, tys.parameterRequirements source = some required →
+    (tys.subst σ).parameterRequirements target = some (fun i => (required i).subst σ)
+
+private theorem cons_parameters_subst (ty : Ty Γ) (rest : Types Γ n)
+    (source : SlotRequirements Γ) (σ : Substitution Γ Δ) (target : SlotRequirements Δ)
+    (ihFirst : TyRequirementsSubst ty source σ target)
+    (ihRest : ParameterRequirementsSubst rest source σ target) :
+    ParameterRequirementsSubst (.cons ty rest) source σ target := by
+  intro required reified
+  cases first : ty.callRequirements source <;> cases tail : rest.parameterRequirements source <;>
+    simp [Types.parameterRequirements, first, tail] at reified
+  subst required
+  simp [Types.subst, Types.parameterRequirements, ihFirst first, ihRest tail, fin_cases_map]
 
 private theorem borrow_requirements_subst (κ : LftTerm Γ) (ty : Ty Γ)
     (source : SlotRequirements Γ) (σ : Substitution Γ Δ) (target : SlotRequirements Δ)
@@ -106,22 +149,43 @@ theorem ty_call_requirements_subst (ty : Ty Γ) {source : SlotRequirements Γ}
   refine Ty.rec (motive_1 := fun Γ ty => ∀ (source : SlotRequirements Γ) (σ : Substitution Γ Δ),
     source.Compatible σ target → TyRequirementsSubst ty source σ target)
     (motive_2 := fun Γ _ types => ∀ (source : SlotRequirements Γ) (σ : Substitution Γ Δ),
-      source.Compatible σ target → TypesRequirementsSubst types source σ target)
+      source.Compatible σ target →
+      TypesRequirementsSubst types source σ target ∧ ParameterRequirementsSubst types source σ target)
     ?var ?bool ?int ?uninit ?owned ?box ?unique ?shared ?product ?sum ?fn ?mu ?muOpen ?nil ?cons
     ty source σ compatible reified
   case var => intro _ i _ _ checked required h; exact checked i required h
-  case mu | muOpen => intros; unfold TyRequirementsSubst; intro _ h; cases h
+  case mu =>
+    intro _ body guard source σ _ required reified
+    change some body.fixedRequirements = some required at reified
+    cases reified
+    exact congrArg some (RecursiveBody.fixed_requirements_map (Atom.replace σ) body).symm
+  case muOpen =>
+    intro _ _ body guard types ih source σ checked required reified
+    cases found : types.parameterRequirements source with
+    | none => simp [Ty.callRequirements, found] at reified
+    | some parameters =>
+      simp only [Ty.callRequirements, found, Option.map_some, Option.some.injEq] at reified
+      subst required
+      have mapped := (ih source σ checked).2 found
+      simp only [Ty.subst, Ty.callRequirements, mapped, Option.map_some]
+      exact congrArg some (ParametricRecursiveBody.fixed_requirements_map (Atom.replace σ) parameters body).symm
   case bool | int | uninit | fn => intros; unfold TyRequirementsSubst; intro _ h; cases h; rfl
-  case nil => intros; unfold TypesRequirementsSubst; intro _ h; cases h; rfl
+  case nil =>
+    intro _ _ _ _
+    constructor
+    · intro _ h; cases h; rfl
+    · intro _ h; cases h
+      exact congrArg some (funext fun i => Fin.elim0 i)
   case owned => intro _ _ _ ih source σ checked _ h; exact ih source σ checked h
   case box => intro _ _ ih source σ checked _ h; exact ih source σ checked h
   case unique | shared =>
     intro _ κ ty ih source σ checked _ h
     exact borrow_requirements_subst κ ty source σ target (ih source σ checked) h
-  case product | sum => intro _ _ _ ih source σ checked _ h; exact ih source σ checked h
+  case product | sum => intro _ _ _ ih source σ checked _ h; exact (ih source σ checked).1 h
   case cons =>
     intro _ _ ty rest ihFirst ihRest source σ checked
-    exact cons_requirements_subst ty rest source σ target (ihFirst source σ checked) (ihRest source σ checked)
+    exact ⟨cons_requirements_subst ty rest source σ target (ihFirst source σ checked) (ihRest source σ checked).1,
+      cons_parameters_subst ty rest source σ target (ihFirst source σ checked) (ihRest source σ checked).2⟩
 
 private theorem types_call_requirements_subst (tys : Types Γ n) {source : SlotRequirements Γ}
     (σ : Substitution Γ Δ) {target : SlotRequirements Δ} (compatible : source.Compatible σ target)
