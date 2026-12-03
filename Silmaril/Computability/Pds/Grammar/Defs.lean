@@ -76,13 +76,34 @@ inductive Ctr where
   | c1
   /-- Depth two: a list inside that. -/
   | c2
+  /-- Work stack: a key index, as a tally. -/
+  | key
+  /-- Work stack: the key's tag — empty for `l`, one tick for `r`. -/
+  | keyTag
+  /-- Work stack: the current item's index. -/
+  | item
+  /-- Work stack: the current item's tag. -/
+  | itemTag
+  /-- Work stack: a copy of the key, to compare against. -/
+  | aux
+  /-- Work stack: a copy of the key's tag. -/
+  | auxTag
+  /-- Work stack: a copy of the key, to restore it from. -/
+  | bak
+  /-- Work stack: a copy of the key's tag, to restore it from. -/
+  | bakTag
+  /-- Work stack: nonempty once a match has been found. -/
+  | flag
   deriving DecidableEq, Repr
 
 instance : Fintype Ctr where
-  elems := {.c0, .c1, .c2}
+  elems := {.c0, .c1, .c2, .key, .keyTag, .item, .itemTag, .aux, .auxTag, .bak, .bakTag,
+    .flag}
   complete := by intro x; cases x <;> simp
 
-/-- The machine's stacks: the input, the echoed output, and the counters. -/
+/-- The machine's stacks: the input, the echoed output, and the counter and work stacks. The
+first three counters carry the grammar's nesting depths; the rest are the work stacks
+[the validator](../Work/Defs.lean) uses. -/
 inductive Stk where
   /-- The input, as bits. -/
   | inp
@@ -93,13 +114,13 @@ inductive Stk where
   deriving DecidableEq, Repr
 
 instance : Fintype Stk where
-  elems := {.inp, .out, .ctr .c0, .ctr .c1, .ctr .c2}
+  elems := (Finset.univ.image Stk.ctr) ∪ {Stk.inp, Stk.out}
   complete := by
     intro x
     cases x with
     | inp => simp
     | out => simp
-    | ctr d => cases d <;> simp
+    | ctr d => simp only [Finset.mem_union, Finset.mem_image]; exact Or.inl ⟨d, by simp⟩
 
 /-- The stack alphabets: bits in, bits out, ticks on the counters. -/
 @[reducible] def alph : Stk → Type
