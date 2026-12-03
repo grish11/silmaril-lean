@@ -30,6 +30,12 @@ below are instances rather than special cases.
   `stop (a % d)`. A counter machine cannot store the remainder in a counter it is also
   using, and the finite control has room for it, which is what makes the Minsky
   division argument work.
+* `DivBranch m d` composes the two: it divides counter `a` by `d` when `d` divides it,
+  and otherwise restores the counter from the quotient and the remainder it read off
+  the control state. With `d` prime this is the increment and branch-on-zero/decrement
+  of one Gödel-encoded counter. It is a fragment contract, not a simulation: nothing
+  here composes these into a two-counter machine simulating a `k`-counter one, and no
+  claim of that reduction, or of universality, is made.
 
 ## Counter swap
 
@@ -123,6 +129,41 @@ structure DivMod {Q : Type} (m : Machine Q) (d : Nat) where
   /-- `tick` counts the completed round and starts the next one. -/
   tick_spec : m.transition tick = .incB (test 0)
 
+/-- A fragment that branches on divisibility of counter `a` by the fixed positive `d`,
+dividing on the positive branch and restoring the counter on the negative one.
+
+This is the shape a Gödel-encoded counter needs: with `d` a prime, dividing by `d`
+decrements the exponent that encodes one counter, and failing to divide says that
+counter is zero — but only if the attempt leaves the encoded value untouched, which is
+what the restore path is for. Division leaves the quotient in counter `b` and the
+remainder `r` in the control state, so the negative branch rebuilds `d * (a / d)` in
+counter `a` and adds the `r` it already knows. -/
+structure DivBranch {Q : Type} (m : Machine Q) (d : Nat) where
+  /-- The division that drives the branch. -/
+  core : DivMod m d
+  /-- Where a divisible counter leaves, holding the quotient. -/
+  positive : Q
+  /-- Where an indivisible counter leaves, holding its original value. -/
+  negative : Q
+  /-- Remainder zero: move the quotient back into counter `a`. -/
+  quotient : DrainB m 1
+  /-- The zero-remainder exit enters the move. -/
+  quotient_loop : core.stop 0 = quotient.loop
+  /-- The move leaves on the positive branch. -/
+  quotient_exit : quotient.exit = positive
+  /-- A nonzero remainder `r`: rebuild `d` per quotient unit in counter `a`. -/
+  restore : ∀ r, 0 < r → r < d → DrainB m d
+  /-- Each nonzero-remainder exit enters its rebuild. -/
+  restore_loop : ∀ r (hpos : 0 < r) (hlt : r < d), core.stop r = (restore r hpos hlt).loop
+  /-- Entry of the chain that adds the remainder back. -/
+  remainder : Nat → Q
+  /-- The rebuild hands over to that chain. -/
+  restore_exit : ∀ r (hpos : 0 < r) (hlt : r < d), (restore r hpos hlt).exit = remainder r
+  /-- The chain adds exactly `r` to counter `a` in exactly `r` instructions and leaves
+  on the negative branch. -/
+  remainder_spec : ∀ r, 0 < r → r < d → ∀ a b,
+    m.runFrom r ⟨remainder r, a, b⟩ = some ⟨negative, a + r, b⟩
+
 /-! ## Costs
 
 Each macro's instruction count, as an explicit function of its input. These are exact:
@@ -139,6 +180,15 @@ def mulCost (k a b : Nat) : Nat := drainCost k a + drainCost 1 (b + k * a)
 /-- Instructions used by `DivMod m d` on `a`: a test per unit removed plus one `tick`
 per completed round, then the round that runs out. -/
 def divModCost (d a : Nat) : Nat := a / d * (d + 1) + a % d + 1
+
+/-- Instructions used by the positive branch of `DivBranch m d` on `a`: the division,
+then the move of the quotient back into counter `a`. -/
+def divisibleCost (d a : Nat) : Nat := divModCost d a + drainCost 1 (a / d)
+
+/-- Instructions used by the negative branch of `DivBranch m d` on `a`: the division,
+the rebuild of `d` per quotient unit, then the `a % d` instructions that add the
+remainder back. -/
+def indivisibleCost (d a : Nat) : Nat := divModCost d a + drainCost d (a / d) + a % d
 
 /-! ## Concrete machines
 
@@ -196,5 +246,46 @@ def divModMachine (n : Nat) : Machine (DivQ n) where
 
 /-- The index of a layout state in a concrete machine: `r` itself while `r < n + 1`. -/
 def index (n r : Nat) : Fin (n + 1) := ⟨r % (n + 1), Nat.mod_lt _ (Nat.succ_pos n)⟩
+
+/-- Control states of `branchMachine n`, which branches on divisibility of counter `a`
+by `n + 1`. Division reuses the states of `divModMachine`, with each `stop` state
+continuing into the path that restores or keeps the quotient. -/
+inductive BranchQ (n : Nat) where
+  /-- `taken` units of the current round have been removed from counter `a`. -/
+  | test (taken : Fin (n + 1))
+  /-- Count the completed round in counter `b`. -/
+  | tick
+  /-- Counter `a` ran out with remainder `rem`: drain the quotient back. -/
+  | restore (rem : Fin (n + 1))
+  /-- Owes `owed + 1` more increments of counter `a` on the rebuild of remainder
+  `rem`. -/
+  | push (rem : Fin (n + 1)) (owed : Fin (n + 1))
+  /-- Owes `owed + 1` more increments of counter `a` to put remainder `rem` back. -/
+  | add (rem : Fin (n + 1)) (owed : Fin (n + 1))
+  /-- Counter `a` was divisible; it now holds the quotient. -/
+  | divisible
+  /-- Counter `a` was not divisible; it holds its original value again. -/
+  | indivisible
+  deriving DecidableEq, Repr
+
+/-- The standalone divisibility-branch machine for the divisor `n + 1`. -/
+def branchMachine (n : Nat) : Machine (BranchQ n) where
+  start := .test 0
+  transition := fun
+    | .test i =>
+      .decAOrJump
+        (if h : i.val + 1 = n + 1 then .tick else .test ⟨i.val + 1, by omega⟩)
+        (.restore i)
+    | .tick => .incB (.test 0)
+    | .restore r =>
+      .decBOrJump
+        (.push r (if r.val = 0 then 0 else Fin.last n))
+        (if h : r.val = 0 then .divisible else .add r ⟨r.val - 1, by have := r.isLt; omega⟩)
+    | .push r i =>
+      .incA (if i.val = 0 then .restore r else .push r ⟨i.val - 1, by have := i.isLt; omega⟩)
+    | .add r i =>
+      .incA (if i.val = 0 then .indivisible else .add r ⟨i.val - 1, by have := i.isLt; omega⟩)
+    | .divisible => .halt
+    | .indivisible => .halt
 
 end Silmaril.Computability.CounterMachine.Two.Macros

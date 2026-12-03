@@ -95,4 +95,57 @@ example : (swapMachine (mulMachine 2)).runFrom (drainCost 3 4) ⟨.drain, 0, 4�
   have h := runFrom_swap (mulMachine_drain_runs 2 4 0)
   simpa using h
 
+/-! ## Branching on divisibility -/
+
+-- `12 = 4 * 3`: the branch divides and keeps the quotient, in
+-- `divisibleCost 3 12 = 26` instructions.
+#guard divisibleCost 3 12 == 26
+#guard (branchMachine 2).run 12 0 (divisibleCost 3 12) == some ⟨.divisible, 4, 0⟩
+#guard (branchMachine 2).haltWithin 12 0 500 == some 27
+
+-- `14` is not divisible by three, so the branch puts the counter back, in
+-- `indivisibleCost 3 14 = 38` instructions.
+#guard indivisibleCost 3 14 == 38
+#guard (branchMachine 2).run 14 0 (indivisibleCost 3 14) == some ⟨.indivisible, 14, 0⟩
+#guard (branchMachine 2).haltWithin 14 0 500 == some 39
+
+-- Both branches, with their costs, over a range of counters and two divisors.
+#guard [0, 1, 2, 3, 4, 5, 6, 7, 9, 12, 14, 20].all fun a =>
+  if a % 3 == 0 then
+    (branchMachine 2).run a 0 (divisibleCost 3 a) == some ⟨.divisible, a / 3, 0⟩
+  else
+    (branchMachine 2).run a 0 (indivisibleCost 3 a) == some ⟨.indivisible, a, 0⟩
+#guard [0, 1, 2, 3, 8, 9, 15].all fun a =>
+  if a % 2 == 0 then
+    (branchMachine 1).run a 0 (divisibleCost 2 a) == some ⟨.divisible, a / 2, 0⟩
+  else
+    (branchMachine 1).run a 0 (indivisibleCost 2 a) == some ⟨.indivisible, a, 0⟩
+
+/-- The proved positive branch, specialized and evaluated. -/
+example : (branchMachine 2).runFrom (divisibleCost 3 12) ⟨.test (index 2 0), 12, 0⟩
+    = some ⟨.divisible, 4, 0⟩ := by
+  simpa using branchMachine_positive 2 12 (by decide)
+
+/-- The proved negative branch, specialized and evaluated. -/
+example : (branchMachine 2).runFrom (indivisibleCost 3 14) ⟨.test (index 2 0), 14, 0⟩
+    = some ⟨.indivisible, 14, 0⟩ := by
+  simpa using branchMachine_negative 2 14 (by decide)
+
+/-! ## What the branch is for
+
+Read a single counter as `2 ^ x * 3 ^ y`, the Gödel encoding of two counters. Then
+multiplying by a prime increments that counter's exponent, dividing by it decrements,
+and failing to divide reports the exponent zero while leaving the encoded pair intact.
+These runs are that reading, on the encoded pairs `(2, 1)`, `(1, 1)` and `(0, 2)`;
+nothing here composes them into a simulation of a `k`-counter machine. -/
+
+-- `12 = 2 ^ 2 * 3 ^ 1`. Dividing by two decrements `x`, leaving `6 = 2 ^ 1 * 3 ^ 1`.
+#guard (branchMachine 1).run 12 0 (divisibleCost 2 12) == some ⟨.divisible, 6, 0⟩
+-- Dividing the same counter by three decrements `y`, leaving `4 = 2 ^ 2 * 3 ^ 0`.
+#guard (branchMachine 2).run 12 0 (divisibleCost 3 12) == some ⟨.divisible, 4, 0⟩
+-- Multiplying by two increments `x` again: `6 ↦ 12`.
+#guard (mulMachine 1).run 6 0 (mulCost 2 6 0) == some ⟨.done, 12, 0⟩
+-- `9 = 2 ^ 0 * 3 ^ 2` has `x = 0`: the branch reports it and restores the counter.
+#guard (branchMachine 1).run 9 0 (indivisibleCost 2 9) == some ⟨.indivisible, 9, 0⟩
+
 end Silmaril.Computability.CounterMachine.Two.Macros.Examples

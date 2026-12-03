@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Computability.CounterMachine.Two.Macros.Defs
-import Silmaril.Proofs.Computability.CounterMachine.Two.Macros.Instances
+import Silmaril.Proofs.Computability.CounterMachine.Two.Macros.Branch
 
 /-!
 # Contracts of the two-counter arithmetic macros
@@ -111,6 +111,26 @@ theorem divMod_runs (l : DivMod m d) (hd : 0 < d) (a b : Nat) :
       = some ⟨l.stop (a % d), 0, b + a / d⟩ :=
   Proofs.Computability.CounterMachine.Two.Macros.divMod_runs l hd a b
 
+/-! ## Branching on divisibility
+
+The two macros compose into the primitive a Gödel-encoded counter needs. With `d` a
+prime, dividing counter `a` by `d` decrements the exponent encoding one counter, and
+failing to divide says that counter is zero. The negative branch must leave no trace,
+and it does not: it rebuilds `d * (a / d) + a % d`, which is `a` again, using the
+remainder it read off the control state. -/
+
+/-- A counter divisible by `d`: the branch divides it and leaves holding the quotient,
+in exactly `divisibleCost d a` instructions. -/
+theorem divBranch_positive (l : DivBranch m d) (hd : 0 < d) (a : Nat) (hdvd : d ∣ a) :
+    m.runFrom (divisibleCost d a) ⟨l.core.test 0, a, 0⟩ = some ⟨l.positive, a / d, 0⟩ :=
+  Proofs.Computability.CounterMachine.Two.Macros.divBranch_positive l hd a hdvd
+
+/-- A counter not divisible by `d`: the branch leaves holding that same value, in
+exactly `indivisibleCost d a` instructions. The failed division is undone. -/
+theorem divBranch_negative (l : DivBranch m d) (hd : 0 < d) (a : Nat) (hdvd : ¬ d ∣ a) :
+    m.runFrom (indivisibleCost d a) ⟨l.core.test 0, a, 0⟩ = some ⟨l.negative, a, 0⟩ :=
+  Proofs.Computability.CounterMachine.Two.Macros.divBranch_negative l hd a hdvd
+
 /-! ## The concrete machines are instances -/
 
 /-- The first phase of `mulMachine n` is the drain macro for the constant `n + 1`. -/
@@ -147,5 +167,22 @@ theorem divModMachine_runs (n a b : Nat) :
     (divModMachine n).runFrom (divModCost (n + 1) a) ⟨.test (index n 0), a, b⟩
       = some ⟨.stop (index n (a % (n + 1))), 0, b + a / (n + 1)⟩ :=
   Proofs.Computability.CounterMachine.Two.Macros.divModMachine_runs n a b
+
+/-- `branchMachine n` carries the divisibility branch for the divisor `n + 1`. -/
+def branchLayout (n : Nat) : DivBranch (branchMachine n) (n + 1) :=
+  Proofs.Computability.CounterMachine.Two.Macros.branchLayout n
+
+/-- The executable positive branch: a counter divisible by `n + 1` is divided. -/
+theorem branchMachine_positive (n a : Nat) (hdvd : (n + 1) ∣ a) :
+    (branchMachine n).runFrom (divisibleCost (n + 1) a) ⟨.test (index n 0), a, 0⟩
+      = some ⟨.divisible, a / (n + 1), 0⟩ :=
+  Proofs.Computability.CounterMachine.Two.Macros.branchMachine_positive n a hdvd
+
+/-- The executable negative branch: a counter not divisible by `n + 1` comes back
+unchanged. -/
+theorem branchMachine_negative (n a : Nat) (hdvd : ¬ (n + 1) ∣ a) :
+    (branchMachine n).runFrom (indivisibleCost (n + 1) a) ⟨.test (index n 0), a, 0⟩
+      = some ⟨.indivisible, a, 0⟩ :=
+  Proofs.Computability.CounterMachine.Two.Macros.branchMachine_negative n a hdvd
 
 end Silmaril.Computability.CounterMachine.Two.Macros
