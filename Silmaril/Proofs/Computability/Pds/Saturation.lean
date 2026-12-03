@@ -903,6 +903,34 @@ theorem reaches_iff_acceptsCheck {states : List (P ⊕ X)} {letters : List Γ}
   exact reaches_iff_configSet_saturate (letters := letters) hnodup hroot hdenote hdenote'
     hA hsource hpop hroots hn
 
+/-- **The relativized decision procedure, from a stability check.** The round bound is
+astronomically large, so this form takes instead a check that one more round adds nothing,
+which is decidable for a concrete machine. -/
+theorem reaches_iff_acceptsCheck_dom_of_stable {states : List (P ⊕ X)} {letters : List Γ}
+    {s : System P Γ} {tgt : Config P Γ → Prop} {A₀ : Automaton (P ⊕ X) Γ}
+    {Dom : (P ⊕ X) → Prop} (hroot : NoRootTargets A₀)
+    (hdenote : ∀ p : P, Dom (Sum.inl p) → ∀ β, A₀.Accepts (Sum.inl p) β → tgt ⟨p, β⟩)
+    (hdenote' : ∀ c, Dom (Sum.inl c.location) → tgt c → configSet A₀ c)
+    (hsrc : ∀ e ∈ A₀.edges, Dom e.source) (hfin : ∀ q ∈ A₀.final, Dom q)
+    (hA : ∀ e ∈ A₀.edges, e ∈ candidateEdges states letters)
+    (hsource : ∀ r ∈ s.rules, (Sum.inl r.source : P ⊕ X) ∈ states)
+    (hpop : ∀ r ∈ s.rules, r.pop ∈ letters)
+    (hroots : ∀ r ∈ s.rules, ∀ tg ∈ r.targets, (Sum.inl tg.location : P ⊕ X) ∈ states)
+    (hdomRule : ∀ r ∈ s.rules, ∀ tg ∈ r.targets, Dom (Sum.inl (Target.location tg)))
+    {n : Nat}
+    (hstable : ∀ e ∈ (satStep states s (saturate states s A₀ n)).edges,
+      e ∈ (saturate states s A₀ n).edges)
+    {c : Config P Γ} (hc : Dom (Sum.inl c.location)) :
+    acceptsCheck (saturate states s A₀ n) (Sum.inl c.location) c.stack = true ↔
+      s.Reaches tgt c := by
+  rw [acceptsCheck_eq_true_iff]
+  refine ⟨reaches_of_accepts_dom (letters := letters) hroot hdenote hsrc hfin hA hsource
+    hpop hroots n, fun h => ?_⟩
+  exact accepts_of_reaches_dom
+    (satClosed_of_satStep_subset (targets_states_saturate hA hsource hpop n) hroots hstable)
+    (edges_subset_saturate n) (by rw [final_saturate n]; exact fun q hq => hq) hdenote'
+    hdomRule h hc
+
 end Rounds
 
 end Soundness
