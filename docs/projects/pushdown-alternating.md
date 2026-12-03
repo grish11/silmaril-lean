@@ -161,7 +161,14 @@ problems in the neighbourhood — alternating reachability in pushdown systems, 
 for alternating pushdown devices — are again different problems about different objects,
 and are not interchangeable with full-input one-way APDA acceptance.
 
-**What a bridge here would have to do first.** Even the language-level statement is about
+**A first step, now built.** [Alternating pushdown systems](alternating-pushdown-systems.md)
+defines the standard input-free single-symbol-pop model and proves, in both directions, that
+full-input acceptance of **one fixed word** by a machine in the pop-one class is
+reachability in a compiled system, with the head position baked into the control. That
+removes the input from the question. It proves no cost, no polynomial-time bound and no
+complexity-class statement, and it names the normalizations it does not do.
+
+**What a bridge here would still have to do.** Even the language-level statement is about
 the state-partitioned model with its vacuous-dead-end convention, so relating it to this
 formalization needs, in order: the state-partitioned presentation defined; a proved
 simulation between it and the group presentation here; and only then a simulation against

@@ -134,7 +134,7 @@ variable {Q : Type u} {T : Type v}
 /-- Every transition pops exactly one stack symbol, as a classical pushdown transition and
 an alternating pushdown system rule do. This is a restriction on the machine, not a claim
 that the generalized pop can be normalized away. -/
-def PopsOne {Γ' : Type v} (m : Alternating.Machine Q T Γ') : Prop :=
+def PopsOne (m : Alternating.Machine Q T Γ) : Prop :=
   ∀ t ∈ m.transitions, ∃ γ, t.pop = [γ]
 
 /-! ## The reduction of full-input acceptance for a fixed word -/
@@ -159,32 +159,36 @@ position after it, pushing what it pushes. -/
 def targetAt (i : Nat) (t : Transition Q T Γ) : Target (Q × Nat) Γ :=
   { location := (t.target, positionAfter i t), push := t.push }
 
+/-- The single stack symbol a transition pops, if it pops exactly one. -/
+def popSymbol? (t : Transition Q T Γ) : Option Γ :=
+  match t.pop with
+  | [γ] => some γ
+  | _ => none
+
 /-- The rule an existential transition becomes at position `i`, if it pops a single symbol
 and can read there. -/
 def existRule? (w : List T) (i : Nat) (t : Transition Q T Γ) :
     Option (Rule (Q × Nat) Γ) :=
-  match t.pop with
-  | [γ] => if readsAt w i t then some ⟨(t.source, i), γ, [targetAt i t]⟩ else none
-  | _ => none
+  (popSymbol? t).bind fun γ =>
+    if readsAt w i t then some ⟨(t.source, i), γ, [targetAt i t]⟩ else none
 
-/-- The rule a universal branching group becomes at position `i`. It exists only when the
-group has a member, every member leaves the group's own source, every member pops the same
-single symbol, and every member can read at `i` — exactly the conditions under which the
-group is usable in the automaton. A group with no members contributes **no rule**: it is
-carried by the target set instead, because a rule of an alternating pushdown system must
-pop a symbol. -/
+/-- Whether every member of the group is usable at position `i` against the popped symbol
+`γ`: it leaves the group's own source, pops that same single symbol, and can read there.
+These are exactly the conditions under which the group is usable in the automaton. -/
+def groupUsable (w : List T) (i : Nat) (g : Alternating.Universal Q T Γ) (γ : Γ) : Bool :=
+  g.members.all fun t => t.source == g.source && t.pop == [γ] && readsAt w i t
+
+/-- The rule a universal branching group becomes at position `i`. The popped symbol is read
+off the first member, and every member must agree with it. A group with no members
+contributes **no rule**: it is carried by the target set instead, because a rule of an
+alternating pushdown system must pop a symbol. -/
 def groupRule? (w : List T) (i : Nat) (g : Alternating.Universal Q T Γ) :
     Option (Rule (Q × Nat) Γ) :=
-  match g.members with
-  | [] => none
-  | t₀ :: _ =>
-    match t₀.pop with
-    | [γ] =>
-      if g.members.all fun t => t.source == g.source && t.pop == [γ] && readsAt w i t then
-        some ⟨(g.source, i), γ, g.members.map (targetAt i)⟩
-      else
-        none
-    | _ => none
+  (g.members.head?.bind popSymbol?).bind fun γ =>
+    if groupUsable w i g γ then
+      some ⟨(g.source, i), γ, g.members.map (targetAt i)⟩
+    else
+      none
 
 /-- The alternating pushdown system of a machine and **one fixed word**: the input is gone,
 and the head position rides in the control location. -/
