@@ -3,10 +3,13 @@
 Read-only size measurements for two related questions:
 
 1. **SQLite 3.54.1 full source tree** — file-size distribution of the official
-   upstream source, with the vendored amalgamation identified separately.
-2. **Lean HDD store sizes** — per-leaf Lean source and `.olean` byte counts for
-   the pinned 4 KiB-sector SQLite ELF at the 32 KiB (37-leaf) and 2 MiB (1-leaf)
-   baselines, with 128 KiB and 256 KiB partial data.
+   upstream source, census of Fossil-tracked `F`-record files, with the vendored
+   amalgamation identified separately.
+2. **Lean HDD store sizes** — per-leaf Lean source byte counts for the pinned
+   4 KiB-sector SQLite ELF at the 32 KiB (37-leaf) and 2 MiB (1-leaf) baselines,
+   from the committed Git tree at `origin/codex/hdd-sqlite-integration`.
+   `.olean` individual sizes are not in the existing inventory; the section notes
+   what is available and what would need scoped reproduction.
 
 This document records existing measurements; it makes no changes to source, build
 configuration, or the baseline. All sizes are raw `stat` bytes unless noted.
@@ -17,9 +20,16 @@ configuration, or the baseline. All sizes are raw `stat` bytes unless noted.
 
 ### Identity and verification
 
-SQLite uses **Fossil**, not Git. There are no Git submodules, no untracked files,
-and no symlinks in the released archives. The Fossil check-in hash is the
-`manifest.uuid` file, which is identical to the second field of `SQLITE_SOURCE_ID`.
+SQLite uses **Fossil** as its upstream VCS. Fossil archives record a
+`manifest.uuid` file containing the check-in hash, which also appears verbatim
+in `SQLITE_SOURCE_ID`. The archive also includes an `F`-record manifest listing
+every tracked file with its content hash; this is the authoritative file list.
+
+There is no Git repository for the upstream SQLite source, so there is no Git
+tag or submodule. The Fossil check-in hash is the release identifier. The
+`manifest` itself uses SHA3-256 (64 hex chars) for newer files and SHA1 (40 hex
+chars) for older ones; all 2,287 `F`-record files pass checksum verification
+against the extracted archive.
 
 | Field | Value |
 |---|---|
@@ -27,9 +37,8 @@ and no symlinks in the released archives. The Fossil check-in hash is the
 | `SQLITE_SOURCE_ID` | `2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76` |
 | Fossil check-in hash (`manifest.uuid`) | `555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76` |
 
-The two entries above are identical, confirming the archive is the genuine
-3.54.1 Fossil snapshot. No Git tag or submodule path exists; Fossil is the
-upstream VCS.
+The two entries above are identical, confirming the archive is the genuine 3.54.1
+Fossil check-in snapshot.
 
 ### What this repository vendors
 
@@ -41,7 +50,7 @@ does **not** appear in the full source tree:
 | `corpus/sqlite/upstream/sqlite-amalgamation-3540100/sqlite3.c` | 9,582,521 | `0c657666d819f261cc4007526ad57e1669de9949df7a8ea847aa284a2bf0ee52` |
 | `corpus/sqlite/upstream/sqlite-amalgamation-3540100/sqlite3.h` | 695,729 | `d6c84557261893439b341d2e6c35187ae3ea24fbfd843ad94616f72d89242b8c` |
 | `corpus/sqlite/upstream/sqlite-amalgamation-3540100/shell.c` | 1,270,623 | `00c5cba13701f8c02771f147190aca4faacdf6f6b0def48246fc6c2af656e9ee` |
-| **Archive** `sqlite-amalgamation-3540100.zip` | 2,984,000 est. | SHA-256 `0a9c8e34352dad46006aa82836d5383bff9dc6bc9ce5a60553c05aa30e6ad1f9` |
+| **Archive** `sqlite-amalgamation-3540100.zip` | — | SHA-256 `0a9c8e34352dad46006aa82836d5383bff9dc6bc9ce5a60553c05aa30e6ad1f9` |
 | Archive SHA3-256 (published on `sqlite.org/download.html`) | — | `92281c86e2957f9b9305890f9ac04204caa7b677cc868dc326d942689df28e30` |
 
 Pins are in [corpus/sqlite/releases.toml](../../corpus/sqlite/releases.toml).
@@ -60,88 +69,92 @@ separate archive that is **not** vendored here:
 | SHA3-256 (measured) | `877c6f4996ce7adb368686bce21638de9e3d91534832ad3d9d119037d1bc22ad` |
 
 > **Note:** `sqlite.org/download.html` publishes SHA3-256 for the amalgamation
-> and autoconf bundles but **not** for `sqlite-src-3540100.zip`. Identity is
-> verified here via `manifest.uuid` matching `SQLITE_SOURCE_ID`. The measured
-> hashes above are the first published record for this archive.
+> and autoconf bundles but **not** for `sqlite-src-3540100.zip`. The measured
+> hashes above are the first published record for this archive; identity is
+> independently verified via `manifest.uuid` = `555e07ef…` matching the
+> vendored `SQLITE_SOURCE_ID`.
 
-### Extracted tree statistics
+### Manifest `F`-record census (tracked files only)
 
-Measured from the extracted `sqlite-src-3540100/` tree. No symlinks, no
-submodules, no empty files. Autoconf-generated files (`configure`, `Makefile.in`,
-etc.) are included; the archive is a Fossil snapshot of everything tracked.
+The `manifest` file inside the archive lists every Fossil-tracked file via
+`F` records. Three files in the archive are **not** `F`-listed (they are added
+by the Fossil export process itself):
+
+| File | Bytes | Note |
+|---|---:|---|
+| `manifest` | 192,242 | Fossil artifact manifest (the file list itself) |
+| `manifest.tags` | 66 | Fossil tag metadata |
+| `manifest.uuid` | 65 | Fossil check-in hash (= `SQLITE_SOURCE_ID`) |
 
 | Metric | Value |
 |---|---|
-| Regular files | 2,290 |
-| Directories | 59 |
-| Symlinks | 0 |
-| Submodules | 0 |
-| Total bytes (all regular files) | 113,150,111 |
+| `F`-record files total | 2,287 |
+| Regular (no permission bit) | 2,263 |
+| Executable (`x` permission) | 24 |
+| Symlink (`l` permission) | 0 |
+| Total bytes (`F`-listed) | 112,957,738 |
+| Hash algorithm | SHA3-256 (64 hex, 1,831 files) or SHA1 (40 hex, 456 files) |
+| Checksum verification | **All 2,287 files pass** |
 
-#### File classification
+The archive has 2,290 regular files total: 2,287 `F`-listed + 3 Fossil metadata
+files above. No symlinks in the archive; no submodules (Fossil, not Git).
 
-| Class | Files | Bytes | Notes |
-|---|---:|---:|---|
-| C source (`.c`, `.h`) | 325 | 14,332,583 | Includes `shell.c`, not the amalgamation |
-| Tcl source (`.tcl`) | 75 | 686,481 | |
-| Test source (`.test` etc., non-binary) | 1,637 | 26,565,576 | |
-| Test fuzz DB (`.db` in `test/`) | 10 | 65,627,648 | Binary; 10 files, 58.0% of total bytes |
-| Documentation (`.txt`, `.md`, `.1`) | 40 | 1,766,590 | Incl. `ext/fts3/unicode/UnicodeData.txt` (1.4 MB) |
-| Build system (`Makefile.in`, `configure`, etc.) | 35 | 1,333,650 | |
-| Fossil metadata (`manifest*`, `VERSION`) | 4 | 192,380 | `manifest` = 192,242 B |
-| Other | 164 | 2,645,203 | |
+#### Size-bucket distribution — `F`-listed files (2,287; 112,957,738 bytes)
 
-The 10 test fuzz `.db` binary files dominate total bytes but are irrelevant to
-compile-time size analysis. The five largest individual files are all in this
-class (> 1 MiB each).
-
-#### Size-bucket distribution — all 2,290 regular files
+This is the authoritative count for the tracked source tree.
 
 | Bucket | Count | % files | Bytes | % bytes |
 |---|---:|---:|---:|---:|
-| `< 512 B` | 39 | 1.7% | 11,150 | 0.01% |
-| `512 B – < 4096 B` | 1,022 | 44.6% | 2,253,189 | 2.0% |
-| `4 KiB – < 32 KiB` | 1,018 | 44.5% | 11,340,903 | 10.0% |
-| `32 KiB – < 128 KiB` | 151 | 6.6% | 9,135,653 | 8.1% |
-| `128 KiB – < 1 MiB` | 47 | 2.1% | 14,272,914 | 12.6% |
-| `>= 1 MiB` | 13 | 0.6% | 76,136,302 | 67.3% |
-| **Total** | **2,290** | | **113,150,111** | |
+| `< 512 B` | 37 | 1.6% | 11,019 | 0.01% |
+| `512 B – < 4096 B` | 1,022 | 44.7% | 2,253,189 | 1.99% |
+| `4 KiB – < 32 KiB` | 1,018 | 44.5% | 11,340,903 | 10.04% |
+| `32 KiB – < 128 KiB` | 151 | 6.6% | 9,135,653 | 8.09% |
+| `128 KiB – < 1 MiB` | 46 | 2.0% | 14,080,672 | 12.47% |
+| `>= 1 MiB` | 13 | 0.6% | 76,136,302 | 67.40% |
+| **Total** | **2,287** | | **112,957,738** | |
 
-**Cumulative strict thresholds:**
+**Cumulative strict thresholds (tracked files):**
 
 | Threshold | Files | % files | Bytes | % bytes |
 |---|---:|---:|---:|---:|
-| `< 512 B` | 39 | 1.7% | 11,150 | 0.01% |
-| `< 4096 B` | 1,061 | 46.3% | 2,264,339 | 2.00% |
-| `>= 4096 B` | 1,229 | 53.7% | 110,885,772 | 98.0% |
+| `< 512 B` | 37 | 1.6% | 11,019 | 0.01% |
+| `< 4096 B` | 1,059 | 46.3% | 2,264,208 | 2.00% |
+| `>= 4096 B` | 1,228 | 53.7% | 110,693,530 | 98.0% |
 
-Summary: **46.3% of files are smaller than 4 KiB** but account for only 2.0% of
-total bytes. The `< 512 B` class has 39 files totalling 11,150 bytes (0.01%).
+Summary: **46.3% of tracked files are smaller than 4 KiB** but account for
+only 2.0% of tracked bytes. The `< 512 B` class has 37 files totalling 11,019
+bytes (0.01%).
 
-#### Size-bucket distribution — excluding test fuzz `.db` files (2,280 files)
+The two files dropped from the `< 512 B` class relative to the full archive are
+`manifest.uuid` (65 B) and `manifest.tags` (66 B), which are Fossil export
+metadata and not `F`-listed.
 
-Removing the 10 binary fuzz databases (65.6 MB) gives a cleaner picture of the
-textual source tree:
+#### Size-bucket distribution — `F`-listed, excluding test fuzz `.db` files (2,277 files)
+
+The 10 test fuzz `.db` binary files (`test/fuzzdata*.db`) are `F`-listed with
+Fossil and are part of the tracked repository. They account for 65,627,648 bytes
+(58.1% of `F`-listed bytes) but are irrelevant to compile-time analysis. Removing
+them gives a cleaner picture of the textual source:
 
 | Bucket | Count | % files | Bytes | % bytes |
 |---|---:|---:|---:|---:|
-| `< 512 B` | 39 | 1.7% | 11,150 | 0.02% |
-| `512 B – < 4096 B` | 1,021 | 44.8% | 2,249,605 | 4.7% |
-| `4 KiB – < 32 KiB` | 1,018 | 44.6% | 11,340,903 | 23.9% |
-| `32 KiB – < 128 KiB` | 151 | 6.6% | 9,135,653 | 19.2% |
-| `128 KiB – < 1 MiB` | 46 | 2.0% | 14,014,866 | 29.5% |
-| `>= 1 MiB` | 5 | 0.2% | 10,770,286 | 22.7% |
-| **Total** | **2,280** | | **47,522,463** | |
+| `< 512 B` | 37 | 1.6% | 11,019 | 0.03% |
+| `512 B – < 4096 B` | 1,021 | 44.8% | 2,249,605 | 4.73% |
+| `4 KiB – < 32 KiB` | 1,018 | 44.7% | 11,340,903 | 23.86% |
+| `32 KiB – < 128 KiB` | 151 | 6.6% | 9,135,653 | 19.22% |
+| `128 KiB – < 1 MiB` | 45 | 2.0% | 13,852,544 | 29.15% |
+| `>= 1 MiB` | 5 | 0.2% | 10,768,566 | 22.66% |
+| **Total** | **2,277** | | **47,330,090** | |
 
 **Cumulative (excl. fuzz DB):**
 
 | Threshold | Files | % files | Bytes | % bytes |
 |---|---:|---:|---:|---:|
-| `< 512 B` | 39 | 1.7% | 11,150 | 0.02% |
-| `< 4096 B` | 1,060 | 46.5% | 2,260,755 | 4.76% |
-| `>= 4096 B` | 1,220 | 53.5% | 45,261,708 | 95.2% |
+| `< 512 B` | 37 | 1.6% | 11,019 | 0.02% |
+| `< 4096 B` | 1,058 | 46.5% | 2,260,624 | 4.77% |
+| `>= 4096 B` | 1,219 | 53.5% | 45,069,466 | 95.2% |
 
-The remaining 5 files ≥ 1 MiB are:
+The 5 largest files in the excl.-fuzz view:
 `test/window3.test` (5.2 MB), `test/randexpr1.test` (1.8 MB),
 `ext/fts3/unicode/UnicodeData.txt` (1.4 MB), `test/joinD.test` (1.2 MB),
 `ext/fts5/test/fts5corrupt3.test` (1.2 MB).
@@ -150,16 +163,23 @@ The remaining 5 files ≥ 1 MiB are:
 
 | Dimension | Amalgamation (vendored) | Full source (not vendored) |
 |---|---|---|
-| Files in repo | 3 (`.c`, `.c`, `.h`) | 2,290 (full tree) |
-| Origin | Generated from `src/` | Fossil snapshot, the "urtext" |
+| Files in repo | 3 (`.c`, `.c`, `.h`) | 2,287 tracked + 3 Fossil metadata |
+| Origin | Generated from `src/` | Fossil check-in snapshot, the "urtext" |
 | Compile input | Yes (single TU) | No (not built directly) |
 | Hash pinned here | Yes (`releases.toml`) | No (measured above) |
-| sqlite.org hash | SHA3-256 on download page | Not published on download page |
-| Excludes | Tests, extensions, build scripts | Nothing (Fossil snapshot) |
+| `sqlite.org` hash | SHA3-256 on download page | Not published on download page |
+| VCS | — | Fossil (no Git tag, no submodule path) |
 
 ---
 
-## Part 2 — Lean HDD store: per-leaf source and `.olean` sizes
+## Part 2 — Lean HDD store: per-leaf source sizes
+
+### Authoritative source: committed Git tree
+
+The 4 KiB-sector 32 KiB-leaf generated Lean store is committed on
+`origin/codex/hdd-sqlite-integration` (PR #7424). Per-leaf source byte counts
+are read directly from the Git tree at commit `8dcc5007f085da832f91dd5289e45cf3fb6a4123`
+using `git ls-tree -r --long`. These are exact `stat` sizes and require no build.
 
 ### Pinned inputs
 
@@ -167,132 +187,113 @@ The remaining 5 files ≥ 1 MiB are:
 |---|---|
 | ELF artifact | SQLite 3.54.1 `libsqlite3.so`, 1,208,128 bytes |
 | ELF SHA-256 | `1efaf671514d15be08b5670868438c3f5b22c9a140d3cac9b39c6d9cf439d660` |
+| Integration branch | `origin/codex/hdd-sqlite-integration` @ `8dcc5007f085da832f91dd5289e45cf3fb6a4123` |
 | Generator | `origin/codex/hdd-generator` @ `42cb7b489459d17adf0f68f653e5465a50a4ec84` |
-| Integration | `origin/codex/hdd-sqlite-integration` @ `ec2009fecfe90fd73639d3a895b6c847e7b3e2bf` |
 | Lean toolchain | `leanprover/lean4:nightly-2026-11-05` (`67dafde4`) |
 | Sector size | 4 KiB |
 | Fanout | 4 |
 | Layout | Hierarchical |
 | Shared pre-built | `+Silmaril.Machine.HDD.Thms` and `+Silmaril.Formats.ELF.HeaderSlice.Thms` only |
 
-Machine-readable timing data: [`scripts/hdd-bench/sqlite-one-leaf/timings.jsonl`](../../scripts/hdd-bench/sqlite-one-leaf/timings.jsonl) on branch `origin/codex/hdd-sqlite-one-leaf-bench`.
-Full benchmark narrative: [`docs/projects/hdd-sqlite-one-leaf.md`](hdd-sqlite-one-leaf.md) on the same branch.
+Machine-readable timing data: [`scripts/hdd-bench/sqlite-one-leaf/timings.jsonl`](../../scripts/hdd-bench/sqlite-one-leaf/timings.jsonl) on branch `origin/codex/hdd-sqlite-one-leaf-bench` (PR #7428).
 
-### Tree topology (all configs encode the same 1,208,128-byte ELF)
+### Tree topology — 32 KiB and 2 MiB baselines
+
+Both baselines encode the same 1,208,128-byte ELF at 4 KiB pages, fanout 4,
+hierarchical layout. All results for 32 KiB come from the committed tree; 2 MiB
+results come from `timings.jsonl` `generator` records.
 
 | Config | leaf_bytes | Modules | Leaves | Branches | Root height | Nonzero pages | Pad pages |
 |---|---|---:|---:|---:|---:|---:|---:|
 | **32 KiB** | 32,768 | 51 | 37 | 13 | 9 | 295 | 217 |
-| **128 KiB** | 131,072 | 14 | 10 | 3 | 9 | 295 | 217 |
-| **256 KiB** | 262,144 | 8 | 5 | 2 | 10 | 295 | 729 |
 | **2 MiB** | 2,097,152 | 2 | 1 | 0 | 11 | 295 | 1,753 |
 
-### Lean source bytes per leaf
+For completeness, `timings.jsonl` also covers 128 KiB (10 leaves, 14 modules)
+and 256 KiB (5 leaves, 8 modules); those have only range data, noted below.
 
-Sources: `generator` records in `timings.jsonl` for totals; per-leaf values
-from `docs/projects/hdd-sqlite-one-leaf.md` on `origin/codex/hdd-sqlite-one-leaf-bench`.
+### 32 KiB baseline — exact per-leaf source sizes (from Git tree `8dcc5007`)
 
-#### 32 KiB baseline (37 leaves, the primary baseline)
+The leaves are **not uniform**. The table below summarises all 37 leaf
+`.lean` files at `examples/lean-hdd-sqlite/stores/4096/`.
 
-| Statistic | Leaf source (B) | Notes |
-|---|---:|---|
-| Min | 73,619 | Stated uniform; individual file verification not in timings.jsonl |
-| p50 | 73,619 | |
-| Max | 73,619 | |
-| **Sum (37 leaves)** | **2,723,903** | |
-| Non-leaf modules (14: 13 branches + 1 root) | 29,203 total | Avg 2,086 B each; branches/root are 2–4 KiB |
-| **Grand total (51 modules)** | **2,753,106** | From `timings.jsonl` generator record |
-
-> The per-leaf source size is stated as uniform at 73,619 B across all 37 leaves.
-> Individual per-leaf `stat` sizes are not separately recorded in `timings.jsonl`;
-> the uniformity claim is from the benchmark documentation and would need
-> individual file measurement to confirm.
-
-#### 2 MiB leaf (single leaf, the alternative)
-
-| Module | Source (B) | Notes |
-|---|---:|---|
-| Leaf (1 module) | 2,993,312 | Single leaf covering the full 2 MiB span |
-| Root (1 module) | 2,700 | Routing + range bindings only |
-| **Total (2 modules)** | **2,996,012** | From `timings.jsonl` generator record |
-
-Min = p50 = max = 2,993,312 B for the single leaf.
-
-#### 128 KiB (10 leaves, partial data)
-
-| Statistic | Leaf source (B) |
+| Statistic | Leaf `.lean` bytes |
 |---|---:|
-| Min | 302,722 |
-| Max | 304,893 |
-| p50 | Not recorded in timings.jsonl |
-| **Total (14 modules)** | **2,817,789** |
+| Min | **64,873** |
+| p25 | 73,619 |
+| p50 | **73,670** |
+| p75 | 73,679 |
+| Max | **73,680** |
+| Mean | 73,259 |
+| **Sum (37 leaves)** | **2,710,577** |
 
-Non-leaf (3 branches + 1 root): 2,817,789 − (sum of 10 leaves) bytes.
+Full sorted list (37 values):
 
-#### 256 KiB (5 leaves, partial data)
+```
+64,873  70,461  71,575  72,712  73,582  73,619  73,637  73,654  73,657
+73,657  73,660  73,660  73,660  73,663  73,665  73,667  73,668  73,669
+73,670  73,671  73,672  73,672  73,672  73,673  73,673  73,674  73,676
+73,676  73,676  73,677  73,678  73,679  73,679  73,680  73,680  73,680
+73,680
+```
 
-| Statistic | Leaf source (B) |
+Three leaves are notably smaller than the main cluster: 64,873 B, 70,461 B,
+and 71,575 B. These correspond to leaves near the end of the file or leaves
+with fewer nonzero pages (sparse sectors that generate no `Nat` declarations).
+
+Branch and root sizes (also from `git ls-tree`):
+
+| Module kind | Count | Sum bytes | Min | Max |
+|---|---:|---:|---:|---:|
+| Branch (Tile modules) | 13 | 38,786 | 2,025 | 3,216 |
+| Root (`SqliteS4096.lean`) | 1 | 3,743 | — | — |
+| **All non-leaf** | **14** | **42,529** | | |
+
+**Grand total (51 `.lean` files):** 2,710,577 + 42,529 = **2,753,106 bytes**
+(consistent with the `timings.jsonl` `generator` record for the 32 KiB config).
+
+### 2 MiB leaf (single leaf, from `timings.jsonl` generator record)
+
+| Module | Source (B) |
 |---|---:|
-| Min | 375,429 |
-| Max | 620,402 |
-| p50 | Not recorded in timings.jsonl |
-| **Total (8 modules)** | **2,861,941** |
+| Leaf (1 module) | 2,993,312 |
+| Root (1 module) | 2,700 |
+| **Total (2 modules)** | **2,996,012** |
 
-Non-leaf (2 branches + 1 root): 2,861,941 − (sum of 5 leaves) bytes.
+### 128 KiB and 256 KiB (partial data from `timings.jsonl`)
 
-### `.olean` bytes per leaf
+| Config | Leaves | Leaf source min (B) | Leaf source max (B) | Total source (B) |
+|---|---:|---:|---:|---:|
+| 128 KiB | 10 | 302,722 | 304,893 | 2,817,789 |
+| 256 KiB | 5 | 375,429 | 620,402 | 2,861,941 |
 
-#### 32 KiB baseline (37 leaves)
+Exact per-leaf sizes and p50 for these configs are not in `timings.jsonl`; the
+min/max are from the benchmark narrative on `origin/codex/hdd-sqlite-one-leaf-bench`.
 
-| Statistic | Leaf `.olean` (B) | Notes |
-|---|---:|---|
-| Min | ≈ 67,000 | Approximate; stated as uniform |
-| p50 | ≈ 67,000 | |
-| Max | ≈ 67,000 | |
-| **Sum (37 leaves, approx)** | **≈ 2,479,000** | |
-| Non-leaf `.olean` (14 modules, approx) | ≈ 176,128 | Avg ≈ 12,581 B each |
-| **Grand total (51 `.olean` files)** | **2,655,128** | Exact; from `timings.jsonl` |
+### `.olean` individual sizes — not in the committed inventory
 
-> **Individual `.olean` sizes per leaf are absent from the committed inventory.**
-> `timings.jsonl` records `olean_bytes_total` for the 32 KiB config (2,655,128 B,
-> 51 files) but not individual file sizes. The "≈ 67,000 each" estimate is from
-> the benchmark narrative; individual sizes would need to be reproduced.
+> **Individual per-leaf `.olean` sizes are absent for all configs.**
 
-#### 2 MiB leaf
+The `timings.jsonl` `generator` records include `olean_bytes_total` for the
+32 KiB config (2,655,128 B, 51 files) and 2 MiB config (2,068,168 B, 2 files),
+but not individual `.olean` sizes. For the 2 MiB config, the benchmark narrative
+records exact module-level values: leaf = 2,050,872 B, root = 17,296 B.
 
-| Module | `.olean` (B) | Notes |
-|---|---:|---|
-| Leaf | 2,050,872 | Exact; from benchmark narrative |
-| Root | 17,296 | Exact; from benchmark narrative |
-| **Total (2 files)** | **2,068,168** | Exact; from `timings.jsonl` |
+For the 32 KiB config, the narrative approximated leaf `.olean` sizes as
+"≈ 67,000 each"; given the non-uniform source sizes shown above, this was an
+overestimate for some leaves. The exact breakdown requires scoped reproduction.
+No approximate per-leaf `.olean` values are recorded here.
 
-#### 128 KiB — olean total absent
+| Config | Total `.olean` (B) | Files | Per-leaf status |
+|---|---:|---:|---|
+| 32 KiB | 2,655,128 (exact) | 51 | ✗ absent |
+| 2 MiB | 2,068,168 (exact) | 2 | ✓ leaf=2,050,872; root=17,296 |
+| 128 KiB | absent | 14 | ✗ absent |
+| 256 KiB | absent | 8 | ✗ absent |
 
-The `timings.jsonl` `generator` record for 128 KiB **does not include
-`olean_bytes_total`**. The benchmark narrative estimates ≈ 2,344,000 bytes for
-14 files (range per file: 63,232–233,032 bytes; approximate).
+#### Reproducing the full `.olean` inventory
 
-#### 256 KiB — olean total absent
-
-The `timings.jsonl` `generator` record for 256 KiB **does not include
-`olean_bytes_total`**. The benchmark narrative estimates ≈ 2,114,000 bytes for
-8 files (range per file: 282,736–454,128 bytes; approximate).
-
-### What is and is not in the committed inventory
-
-| Quantity | 32 KiB | 2 MiB | 128 KiB | 256 KiB |
-|---|---|---|---|---|
-| Total source bytes | ✓ exact | ✓ exact | ✓ exact | ✓ exact |
-| Per-leaf source min/max | documented as uniform | trivial (1 leaf) | ✓ range | ✓ range |
-| Per-leaf source p50 | documented as uniform | trivial | ✗ absent | ✗ absent |
-| Total `.olean` bytes | ✓ exact | ✓ exact | ✗ absent | ✗ absent |
-| Per-leaf `.olean` min/max | ✗ absent (≈ only) | ✓ exact | ✗ absent (≈ only) | ✗ absent (≈ only) |
-
-### Reproducing the missing inventory
-
-To obtain exact individual source and `.olean` sizes for all configs, run the
-bench against the pinned generator and integration branches with only the
-narrow shared pre-built set. No private cache, no full-repo build.
+Build from the pinned generator with only the narrow shared pre-built set;
+no full-repo build, no private cache.
 
 ```sh
 # 1. Build the pinned ELF
@@ -301,32 +302,35 @@ bash tools/hdd-sqlite/build.sh build/sqlite-hdd/pilot
 # 2. Pre-build shared dependencies only (not timed)
 lake build +Silmaril.Machine.HDD.Thms +Silmaril.Formats.ELF.HeaderSlice.Thms
 
-# 3. Run the leaf-layout benchmark (all four configs)
+# 3. Generate and build (run from origin/codex/hdd-generator for the generator)
 bash scripts/hdd-bench/sqlite-one-leaf/bench.sh \
     --elf       build/sqlite-hdd/pilot/libsqlite3.so \
     --out       build/hdd-bench/one-leaf \
     --samples   1 \
-    --generator tools/lean-hdd/lean_hdd.py   # from origin/codex/hdd-generator
+    --generator tools/lean-hdd/lean_hdd.py
 
-# 4. Compute per-leaf and per-module sizes from Registry.jsonl
-python3 - <<'PY'
-import json, os, tomllib, sys
+# 4. Per-leaf source and .olean sizes from Registry.jsonl + built oleans
+python3 -I - <<'PY'
+import json, os, statistics
 
-for config, name in [("32kib", "S4096L32768"), ("2mib", "S4096L2097152"),
-                     ("128kib", "S4096L131072"), ("256kib", "S4096L262144")]:
+for config, name in [("32kib","S4096L32768"), ("2mib","S4096L2097152"),
+                     ("128kib","S4096L131072"), ("256kib","S4096L262144")]:
     gen_dir = f"build/hdd-bench/one-leaf/generated/{name}"
     build_dir = f"build/hdd-bench/one-leaf/build/{name}"
     if not os.path.exists(gen_dir):
         continue
     records = [json.loads(l) for l in open(f"{gen_dir}/Registry.jsonl")]
-    print(f"\n=== {config} ===")
+    leaf_src, leaf_olean = [], []
     for r in records:
-        src_path = f"{gen_dir}/{r['source_path']}"
-        m_parts = r['module'].split('.')
-        olean_path = f"{build_dir}/{'/'.join(m_parts)}.olean"
-        src_size = os.path.getsize(src_path) if os.path.exists(src_path) else -1
-        olean_size = os.path.getsize(olean_path) if os.path.exists(olean_path) else -1
-        print(f"  {r['kind']:10s}  {r['module']:<50s}  src={src_size:>9,}  olean={olean_size:>9,}")
+        src = os.path.getsize(f"{gen_dir}/{r['source_path']}")
+        olean = os.path.join(build_dir, *r['module'].split('.')) + '.olean'
+        ol = os.path.getsize(olean) if os.path.exists(olean) else -1
+        if r['kind'] == 'leaf_blob':
+            leaf_src.append(src); leaf_olean.append(ol)
+    if leaf_src:
+        print(f"{config} leaves={len(leaf_src)}  src min={min(leaf_src)} p50={statistics.median(leaf_src):.0f} max={max(leaf_src)} sum={sum(leaf_src)}")
+        if all(x >= 0 for x in leaf_olean):
+            print(f"         olean min={min(leaf_olean)} p50={statistics.median(leaf_olean):.0f} max={max(leaf_olean)} sum={sum(leaf_olean)}")
 PY
 ```
 
@@ -335,28 +339,26 @@ Pinned generator commit: `42cb7b489459d17adf0f68f653e5465a50a4ec84`
 
 ### Notes on raw byte size vs other size concepts
 
-- All sizes above are raw `stat` bytes (physical file size as reported by the OS).
+- All sizes above are raw `stat` bytes.
 - **Git packed size** will be smaller; Lean source files compress well (repetitive
   decimal literals). Do not substitute Git object sizes for `stat` sizes.
-- **OLean files** contain compiled term representations and are not compressible
-  to the same degree; their `stat` sizes are the relevant import-time cost.
+- **OLean files** contain compiled term representations. Their `stat` sizes are
+  the relevant import-time cost; at 4 KiB sector granularity, the on-disk
+  footprint is `ceil(olean_bytes / 4096) × 4096` bytes.
 - **Warm vs cold**: the import timing in `timings.jsonl` measures OS-cache-warm
-  deserialization. Cold import reads all `.olean` bytes from storage; at 4 KiB
-  sector granularity, an `.olean` occupying `ceil(size/4096) × 4096` bytes of
-  actual storage.
+  deserialization. Cold import reads all `.olean` bytes from storage.
 
 ### Cheap entry path for small modules
 
-Branch and root modules are uniformly 2–4 KiB each across all leaf sizes. These
-are independent artifact units well below the 4 KiB sector boundary:
+Branch and root modules are individually importable after their leaf deps and are
+small:
 
-- 32 KiB config: 14 non-leaf modules totalling 29,203 B source (avg 2,086 B) and
-  ≈ 176,128 B `.olean` (avg ≈ 12,581 B, confirmed exact for 2 MiB root at 17,296 B)
-- Each non-leaf module is independently importable after its dependency leaves
-  are built; no baseline change is needed to treat them as separate units.
-- For contexts where only a header proof or a single slice proof is needed, the
-  first-leaf import plus `HeaderSlice.Thms` completes in ≈ 0.14 s wall at
-  ≈ 547 MiB RSS (see `timings.jsonl` `firstleaf_proof` and `header_proof` records).
+- **32 KiB**: 14 non-leaf modules, 42,529 B source total (branches 2,025–3,216 B;
+  root 3,743 B). Every branch and root is well under 4 KiB source; no baseline
+  change is needed to treat them as separate units.
+- **2 MiB root**: 17,296 B `.olean` (exact). A first-leaf proof importing only
+  one leaf's `.olean` and `HeaderSlice.Thms` completes in ≈ 0.14 s wall at ≈ 547
+  MiB RSS (see `timings.jsonl` `firstleaf_proof` and `header_proof` records).
 
 ---
 
@@ -366,7 +368,10 @@ are independent artifact units well below the 4 KiB sector boundary:
 |---|---|
 | SQLite full source download | `https://sqlite.org/2026/sqlite-src-3540100.zip`, retrieved 2026-12-03 |
 | Archive identity | `manifest.uuid` = `555e07ef…` matching vendored `SQLITE_SOURCE_ID` |
-| SQLite source tree analysis | Extracted in sandbox, `find -type f -printf "%s\n"`, Python 3 buckets |
-| Lean source / `.olean` totals | `timings.jsonl` `generator` records, `origin/codex/hdd-sqlite-one-leaf-bench` |
-| Lean per-leaf source / `.olean` | `docs/projects/hdd-sqlite-one-leaf.md`, same branch |
+| Manifest `F`-record census | Python parse of extracted `manifest`, SHA3-256/SHA1 checksum verify |
+| `F`-record checksum result | 2,287 / 2,287 pass |
+| SQLite source tree buckets | `find -type f` sizes, Python bucket script |
+| Lean per-leaf source sizes | `git ls-tree -r --long 8dcc5007 examples/lean-hdd-sqlite/stores/4096/` |
+| Lean source totals | `timings.jsonl` `generator` records, `origin/codex/hdd-sqlite-one-leaf-bench` |
+| 2 MiB `.olean` per-module | `docs/projects/hdd-sqlite-one-leaf.md`, same branch |
 | ELF producer | Described in [hdd-sqlite.md](hdd-sqlite.md); SHA-256 and size confirmed |
