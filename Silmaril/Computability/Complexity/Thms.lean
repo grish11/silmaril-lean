@@ -3,6 +3,7 @@ module
 public import Silmaril.Computability.Complexity.Defs
 public import Silmaril.Computability.CappedSpace.Thms
 public import Silmaril.Computability.UniformHaltingClock.Thms
+import Silmaril.Proofs.Computability.Complexity.Certificate
 
 @[expose] public section
 
@@ -22,6 +23,25 @@ theorem p_subset_exptime {encoding : InputEncoding} {language : Language}
 
 theorem coNP_def (encoding : InputEncoding) (language : Language) :
     coNP encoding language ↔ NP encoding (fun n => ¬ language n) := Iff.rfl
+
+/-- Compile a total checker for acceptance by the inclusive deadline, charging
+both clock construction and simulation in TM2 transitions. -/
+theorem hasPolynomialDecider_acceptsWithin {encoding : InputEncoding}
+    (verifier : Program) (deadline : PolynomialClock) :
+    HasTimeDecider .polynomial encoding (fun m =>
+      ∃ steps, verifier.Returns encoding m true steps ∧ steps ≤ deadline.budget (encoding.size m)) :=
+  Proofs.Computability.Complexity.boundedVerifier verifier deadline
+
+/-- Totalize an NP verifier while keeping its original cap on the encoded pair.
+The checker's runtime has its own polynomial bound. -/
+theorem np_has_total_certificate_checker {encoding : InputEncoding} {language : Language}
+    (accepting : NP encoding language) :
+    ∃ cap : PolynomialClock, ∃ verified : Language,
+      HasTimeDecider .polynomial encoding verified ∧
+      ∀ n, language n ↔ ∃ certificate,
+        encoding.size (Nat.pair n certificate) ≤ cap.budget (encoding.size n) ∧
+        verified (Nat.pair n certificate) :=
+  Proofs.Computability.Complexity.npHasTotalCertificateChecker accepting
 
 theorem np_total_subset_np {encoding : InputEncoding} {language : Language}
     (total : NP_total encoding language) : NP encoding language := by
