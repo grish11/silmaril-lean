@@ -69,6 +69,17 @@ witness list of the machine's own transitions replays from one configuration to 
 proved equivalent to membership in the language by
 `Thms.mem_languageWith_iff_exists_witness`. So a concrete acceptance is a finite object
 that can be exhibited and checked by computation rather than by a proof search.
+
+## What is not here
+
+Acceptance by empty stack and acceptance by final state are **not** proved to define the
+same languages, there is no pushdown-to-grammar direction, no deterministic pushdown
+automaton, and no closure property. There is also no alternating or conjunctive model and
+no connection to `Silmaril.Computability.Complexity`: the generalized transition shape and
+the separation of the final condition from the machine are meant to be reused by a later
+alternating automaton, but nothing here asserts a characterization of any complexity
+class. See [docs/projects/pushdown.md](../../../docs/projects/pushdown.md) for the
+intended targets and their literature.
 -/
 
 @[expose] public section
