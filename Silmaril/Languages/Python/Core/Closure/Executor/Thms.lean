@@ -136,4 +136,9 @@ theorem delivers_saved (table : CodeTable) (residual : Heap) (caller : Call.Save
     advance table (.delivering residual (caller :: older) result) =
       some (some (.resume result), .receiving residual caller older result) := rfl
 
+theorem allocateTrackedTuple_fresh (heap : Heap) (items : List Core.Module.TupleDispatch.Element) :
+    allocateTrackedTuple .ordinary heap false items =
+      .ok (heap.materializeFreshTuple items).1 (heap.materializeFreshTuple items).2 := by
+  cases items <;> rfl
+
 end Silmaril.Languages.Python.Core.Closure.Executor

@@ -1035,7 +1035,10 @@ when binding a closed nonempty display. The witness occupies a slot in the
 same closure heap and follows the descriptor through assignment and stock
 `tuple(existing)`. Equal witnesses prove positive identity. Different
 closed origins leave both identity operators undefined in this profile,
-since CPython can share a constant across literal sites.
+since CPython can share a constant across literal sites. A fresh runtime
+allocation at a different address is distinct from a saved constant.
+An origin witness always describes a nonempty tuple, so it is also
+distinct from the canonical empty tuple.
 
 The opt-in `legacyTupleIdentitySeed` supplies the stock `___assertTrue`
 helper. For a Boolean argument, the helper's receipt records `None` on success
@@ -1183,7 +1186,7 @@ make check CHECK_TARGETS=+Silmaril.Languages.Python.Compile.ModuleEntry.Thms
 make check CHECK_TARGETS=+Silmaril.Languages.Python.Compile.ModuleEntry.Run.Thms
 ```
 
-## Module-level integer augmented assignment
+## Module-level augmented assignment
 
 The source runner accepts augmented assignment to a bare name in the
 module body. It reads the target through the live module and builtin
@@ -1194,21 +1197,35 @@ failure, including writes to the target. Ordinary and Finite execution
 share the same body, with the existing projection preserving its event
 sequence and reached state.
 
-The arithmetic profile accepts exact integers for addition, subtraction,
+The numeric profile accepts exact integers for addition, subtraction,
 multiplication, true division, floor division, remainder, power, shifts
 and bitwise operations. True division uses the checked binary64 result.
 Zero divisors and negative shift counts raise their stock exceptions.
 Powers require a nonnegative exponent and a conservative 4096-bit
-result bound. Shifts accept counts up to 4096. Non-integer and
-out-of-profile operands stop at an explicit profile
-fault after preparation. Attribute and indexed targets, nested augmented
-statements, matrix multiplication, and mutable or custom in-place
-dispatch are outside this profile.
+result bound. Shifts accept counts up to 4096. Attribute and indexed
+targets, nested augmented statements, matrix multiplication, and mutable
+or custom in-place dispatch are outside this profile.
 
 The unchanged `testaugassign1.py` through `testaugassign11.py` family
 uses only module bindings and exact integer operands. It needs no
 supplemental names. The division fixture checks its result with a
 finite decimal literal using the stock numerical equality rules.
+
+Flat exact tuples share this preparation path for `+=` and `*=`.
+Concatenation reuses the other operand when either side is empty.
+Repetition admits an exact integer or Boolean count on either side of
+the tuple. It checks the signed 64-bit index range before the empty
+shortcut, returns the canonical empty tuple for nonpositive counts,
+and reuses a nonempty tuple for a count of one. Both operators cap
+new results at 4096 elements before allocating. New nonempty results
+use the existing fresh tuple witness. With an identity observation,
+a direct tuple display on the RHS keeps its own witness even if
+concatenation reuses it. Nested tuple elements and custom index
+protocols remain outside the checked tuple profile.
+
+The unchanged `tuple-add.py` and `tuple-mul.py` complete with the
+represented `___assertTrue` helper. The fixed profiles complete the
+assignment and reach the missing helper on line 4.
 
 ## Stock print lookup and unbound arguments
 

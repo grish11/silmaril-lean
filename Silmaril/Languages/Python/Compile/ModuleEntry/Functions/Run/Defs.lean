@@ -115,7 +115,7 @@ inductive TryStep (scope : Scope) where
 
 inductive Instruction (scope : Scope) where
   | scalar (action : ModuleEntry.Action scope)
-  | augAssign (name : String) (operator : Core.Closure.IntegerAugment) (right : Argument)
+  | augAssign (name : String) (operator : Core.Closure.IntegerAugment) (right : Argument) (trackTuple : Bool := false)
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
   | tryCalls (plan : ExceptionalTry.Plan (TryStep scope))
   | assertCall (plan : CallAssertionPlan)
@@ -431,6 +431,7 @@ def retainTupleOrigins {scope : Scope} (instructions : List (Instruction scope))
   if instructions.any Instruction.observesTupleIdentity then
     instructions.map fun
       | .bindTuple name items _ => .bindTuple name items true
+      | .augAssign name op right _ => .augAssign name op right true
       | instruction => instruction
   else instructions
 
@@ -603,12 +604,16 @@ def prepareModuleEvaluation (session : Session) (action : ModuleEvaluation) : In
 /-- Save the target value before starting the RHS. The result is published
 by the module invocation only after the arithmetic returns. -/
 def prepareAugmentedAssignment (session : Session) (name : String) (op : Core.Closure.IntegerAugment)
-    (right : Argument) : Invocation :=
+    (right : Argument) (trackTuple : Bool := false) : Invocation :=
   let layout : Layout := ⟨3, 0, 0⟩
   let left : Slot layout := .local 0
   let rhs : Fin layout.locals := 1
-  let body := Body.store left (.readGlobal name)
-    (right.emit rhs 2 (.ret (.integerAugment op left (.local rhs))))
+  let finish := Body.ret (.augment op left (.local rhs))
+  let evaluate := match trackTuple, right with
+    | true, .argumentTuple items => Body.store (.local rhs)
+        (.trackedTuple (items.map Core.Closure.GlobalTupleItem.lower) (!(items.any Core.Closure.GlobalTupleItem.isRead))) finish
+    | _, _ => right.emit rhs 2 finish
+  let body := Body.store left (.readGlobal name) evaluate
   let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
   ⟨session.globals, .bindGlobal name, .running session.heap frame body [], session.lists, session.classBuilder⟩
 
@@ -1052,7 +1057,7 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     | .scalar action => ([], match scalarStep session action with
       | .ok reached => .ready reached rest
       | .error error => .finished session error)
-    | .augAssign name op right => ([], .calling (prepareAugmentedAssignment session name op right) rest)
+    | .augAssign name op right trackTuple => ([], .calling (prepareAugmentedAssignment session name op right trackTuple) rest)
     | .exceptionalTry plan =>
       let outcome := runExceptionalTry session plan
       ([], match outcome.completion with

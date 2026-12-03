@@ -26,6 +26,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor
     allocateReference applyDictionaryDisplay prepareDictionaryView invokeDictionaryView applyStockSet prepareStockSet invokeStockSet
     allocateFlatList applyFlatList invokeStockList invokeStockDict clearBoundDictionary prepareBoundDictionaryClear updateBoundDictionary prepareBoundDictionaryUpdate updateDictionaryPairs prepareDictionaryPair invokeBoundDictionary settleNativeExpectation
     expectNativeException checkFlatListReceiver prepareFlatListCall commitFlatListCall
+    allocateTrackedTuple evalAugmentWith evalTrackedTupleWith prepareAugment AugmentResult
     allocateListMembers applyListDisplay evalNestedListDisplayWith evalListDisplayItemWith prepareListMember)
 open Silmaril.Languages.Python.Core.Closure.Executor renaming advanceWith → coreAdvanceWith, advanceIn → coreAdvance,
   fail → coreFail, failDispatch → coreFailDispatch, failMetadata → coreFailMetadata, resumeStore → coreResumeStore,
@@ -566,6 +567,17 @@ private theorem evalPreparedWith_project {layout : Layout} (globals : GlobalLook
   | error => rfl
   | ok inputs reached => exact agrees reached inputs.1 inputs.2
 
+private theorem allocateTrackedTuple_project (heap : HeapTable)
+    (items : List Core.Module.TupleDispatch.Element) (origin : Bool) :
+    Try.mapReached HeapTable.project (allocateTrackedTuple preparation heap origin items) =
+      allocateTrackedTuple Preparation.ordinary heap.project origin items := by
+  cases items with
+  | nil => rfl
+  | cons head tail =>
+    simp only [allocateTrackedTuple, Try.mapReached]
+    rw [allocate_project]
+    rfl
+
 private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
     (operand : Operand layout) (heap : HeapTable) :
     Try.mapReached HeapTable.project (operand.evalWith preparation globals frame heap) =
@@ -645,6 +657,27 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     | error => rfl
     | ok values reached => exact applyListDisplay_project reached values
   | flatListDisplay items => exact applyFlatList_project heap _
+  | augment op left right =>
+    have finiteHeap : preparation.project heap = heap.project := rfl
+    have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl
+    simp only [Operand.prepareIn, Operand.evalWith, evalAugmentWith, finiteHeap, ordinaryHeap]
+    generalize h : (do
+      let lhs ← frame.read heap.project left
+      let rhs ← frame.read heap.project right
+      prepareAugment heap.project op lhs rhs : Except Failure AugmentResult) = result
+    cases result with
+    | error => rfl
+    | ok prepared =>
+      cases prepared with
+      | inl => rfl
+      | inr contents => exact allocateTrackedTuple_project heap contents false
+  | trackedTuple items origin =>
+    have finiteHeap : preparation.project heap = heap.project := rfl
+    have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl
+    simp only [Operand.prepareIn, Operand.evalWith, evalTrackedTupleWith, finiteHeap, ordinaryHeap]
+    cases Silmaril.Languages.Python.Core.Closure.Executor.evalTupleContentsIn globals heap.project frame items with
+    | error => rfl
+    | ok contents => exact allocateTrackedTuple_project heap contents origin
   | dictionaryDisplay entries =>
     simpa only [Operand.prepareIn, Operand.evalWith] using applyDictionaryDisplay_project heap (.ok entries)
   | computedDictionary items =>
