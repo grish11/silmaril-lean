@@ -646,52 +646,52 @@ theorem unit_replicate (l : List Unit) : l = List.replicate l.length () :=
 theorem wst_key (nk nkt ni nit na nat nb nbt fl rem m : Nat) :
     Function.update (wst nk nkt ni nit na nat nb nbt fl rem) .key (List.replicate m ())
       = wst m nkt ni nit na nat nb nbt fl rem := by
-  funext d; cases d <;> simp [wst, Function.update_apply]
+  funext d; cases d <;> simp [wst]
 
 theorem wst_keyTag (nk nkt ni nit na nat nb nbt fl rem m : Nat) :
     Function.update (wst nk nkt ni nit na nat nb nbt fl rem) .keyTag (List.replicate m ())
       = wst nk m ni nit na nat nb nbt fl rem := by
-  funext d; cases d <;> simp [wst, Function.update_apply]
+  funext d; cases d <;> simp [wst]
 
 theorem wst_item (nk nkt ni nit na nat nb nbt fl rem m : Nat) :
     Function.update (wst nk nkt ni nit na nat nb nbt fl rem) .item (List.replicate m ())
       = wst nk nkt m nit na nat nb nbt fl rem := by
-  funext d; cases d <;> simp [wst, Function.update_apply]
+  funext d; cases d <;> simp [wst]
 
 theorem wst_itemTag (nk nkt ni nit na nat nb nbt fl rem m : Nat) :
     Function.update (wst nk nkt ni nit na nat nb nbt fl rem) .itemTag (List.replicate m ())
       = wst nk nkt ni m na nat nb nbt fl rem := by
-  funext d; cases d <;> simp [wst, Function.update_apply]
+  funext d; cases d <;> simp [wst]
 
 theorem wst_aux (nk nkt ni nit na nat nb nbt fl rem m : Nat) :
     Function.update (wst nk nkt ni nit na nat nb nbt fl rem) .aux (List.replicate m ())
       = wst nk nkt ni nit m nat nb nbt fl rem := by
-  funext d; cases d <;> simp [wst, Function.update_apply]
+  funext d; cases d <;> simp [wst]
 
 theorem wst_auxTag (nk nkt ni nit na nat nb nbt fl rem m : Nat) :
     Function.update (wst nk nkt ni nit na nat nb nbt fl rem) .auxTag (List.replicate m ())
       = wst nk nkt ni nit na m nb nbt fl rem := by
-  funext d; cases d <;> simp [wst, Function.update_apply]
+  funext d; cases d <;> simp [wst]
 
 theorem wst_bak (nk nkt ni nit na nat nb nbt fl rem m : Nat) :
     Function.update (wst nk nkt ni nit na nat nb nbt fl rem) .bak (List.replicate m ())
       = wst nk nkt ni nit na nat m nbt fl rem := by
-  funext d; cases d <;> simp [wst, Function.update_apply]
+  funext d; cases d <;> simp [wst]
 
 theorem wst_bakTag (nk nkt ni nit na nat nb nbt fl rem m : Nat) :
     Function.update (wst nk nkt ni nit na nat nb nbt fl rem) .bakTag (List.replicate m ())
       = wst nk nkt ni nit na nat nb m fl rem := by
-  funext d; cases d <;> simp [wst, Function.update_apply]
+  funext d; cases d <;> simp [wst]
 
 theorem wst_flag (nk nkt ni nit na nat nb nbt fl rem m : Nat) :
     Function.update (wst nk nkt ni nit na nat nb nbt fl rem) .flag (List.replicate m ())
       = wst nk nkt ni nit na nat nb nbt m rem := by
-  funext d; cases d <;> simp [wst, Function.update_apply]
+  funext d; cases d <;> simp [wst]
 
 theorem wst_c0 (nk nkt ni nit na nat nb nbt fl rem m : Nat) :
     Function.update (wst nk nkt ni nit na nat nb nbt fl rem) .c0 (List.replicate m ())
       = wst nk nkt ni nit na nat nb nbt fl m := by
-  funext d; cases d <;> simp [wst, Function.update_apply]
+  funext d; cases d <;> simp [wst]
 
 theorem wkey_eq (k : Nat ⊕ Nat) (fl rem : Nat) :
     wkey k fl rem = wst (idxOf k) (tagOf k) 0 0 0 0 0 0 fl rem := rfl
@@ -950,5 +950,75 @@ theorem item_run (k x : Nat ⊕ Nat) (bs o : List Bool) (fl rem : Nat) :
     refine ⟨_, ?_, RunsTo.trans (RunsTo.trans hpre hrun) hclr⟩
     rw [itemBound]
     omega
+
+/-! ## The membership scan -/
+
+theorem countMatches_cons (k x : Nat ⊕ Nat) (xs : List (Nat ⊕ Nat)) :
+    countMatches k (x :: xs) = (if x = k then 1 else 0) + countMatches k xs := by
+  rw [countMatches, countMatches, List.filter_cons]
+  by_cases h : x = k
+  · simp [h]
+    omega
+  · simp [h]
+
+theorem countMatches_pos_iff (k : Nat ⊕ Nat) (ss : List (Nat ⊕ Nat)) :
+    0 < countMatches k ss ↔ k ∈ ss := by
+  induction ss with
+  | nil => simp [countMatches]
+  | cons x xs ih =>
+    rw [countMatches_cons]
+    by_cases h : x = k
+    · simp [h]
+    · have h' : k ≠ x := Ne.symm h
+      simp [h, h', ih]
+
+theorem elemsBitsOf_cons (x : Nat ⊕ Nat) (xs : List (Nat ⊕ Nat)) :
+    elemsBitsOf (x :: xs) = encStateB x ++ elemsBitsOf xs := by
+  rw [elemsBitsOf, elemsBitsOf, List.flatMap_cons]
+
+/-- **The scan**: one pass over the list, the key preserved across every comparison, the flag
+counting the matches — in at most `scanBound` transitions. -/
+theorem scan_run (k : Nat ⊕ Nat) :
+    ∀ (ss : List (Nat ⊕ Nat)) (bs o : List Bool) (fl : Nat),
+      ∃ (j : Nat), j ≤ scanBound (idxOf k) ss ∧
+        RunsTo scopeProgram j
+          (cfg .start WLbl.sloop (elemsBitsOf ss ++ bs) o (wkey k fl ss.length))
+          (cfg .start WLbl.fin bs ((elemsBitsOf ss).reverse ++ o)
+            (wkey k (fl + countMatches k ss) 0)) := by
+  intro ss
+  induction ss with
+  | nil =>
+    intro bs o fl
+    refine ⟨1, by rw [scanBound], ?_⟩
+    have h := step_loopCtr_nil (M := scopeProgram) WLbl.sloop WLbl.it1 WLbl.fin Ctr.c0 rfl
+      .start bs o (wkey k fl 0) rfl
+    have he : elemsBitsOf ([] : List (Nat ⊕ Nat)) = [] := rfl
+    have hc : countMatches k ([] : List (Nat ⊕ Nat)) = 0 := rfl
+    rw [he, hc, List.nil_append, List.reverse_nil, List.nil_append, Nat.add_zero]
+    have hlen : ([] : List (Nat ⊕ Nat)).length = 0 := rfl
+    rw [hlen]
+    exact RunsTo.one h
+  | cons x xs ih =>
+    intro bs o fl
+    obtain ⟨j1, hj1, hrun1⟩ := item_run k x (elemsBitsOf xs ++ bs) o fl xs.length
+    obtain ⟨j2, hj2, hrun2⟩ :=
+      ih bs ((encStateB x).reverse ++ o) (if x = k then fl + 1 else fl)
+    refine ⟨j1 + j2, ?_, ?_⟩
+    · rw [scanBound]
+      omega
+    · have hbits : elemsBitsOf (x :: xs) ++ bs = encStateB x ++ (elemsBitsOf xs ++ bs) := by
+        rw [elemsBitsOf_cons, List.append_assoc]
+      have hlen : (x :: xs).length = xs.length + 1 := by simp
+      have hout : (elemsBitsOf (x :: xs)).reverse ++ o
+          = (elemsBitsOf xs).reverse ++ ((encStateB x).reverse ++ o) := by
+        rw [elemsBitsOf_cons, List.reverse_append, List.append_assoc]
+      have hfl : (if x = k then fl + 1 else fl) + countMatches k xs
+          = fl + countMatches k (x :: xs) := by
+        rw [countMatches_cons]
+        by_cases h : x = k
+        · simp [h]
+        · simp [h]
+      rw [hbits, hlen, hout, ← hfl]
+      exact RunsTo.trans hrun1 hrun2
 
 end Silmaril.Proofs.Computability.Pds.Work
