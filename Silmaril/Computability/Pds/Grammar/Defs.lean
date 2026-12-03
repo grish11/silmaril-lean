@@ -1,0 +1,547 @@
+module
+
+public import Silmaril.Computability.Pds.Schema.Thms
+
+/-!
+# A verified compiler for the encoded grammar's schema
+
+[The field schema](../Schema/Defs.lean) read one production by hand-wiring a number field to
+the list-field machine. This module replaces the hand-wiring with a **compiler** for the
+fixed, non-recursive schema [the encoded grammar](../Encode/Defs.lean) is built from:
+
+```
+unary                    encNat
+tag α β                  encState: `l` then α, or `r` then β
+product α β              concatenation, as in encTarget / encRule / encEdge
+list α                   encListWith: a unary count, then that many compiled α
+```
+
+Each shape compiles to statements over the **ambient** label type, and what it provides is
+packaged as a `Compiled` record: a specification on bits, an encoder, a transition cost, an
+entry and an exit label, the counter stacks it uses, and four obligations — soundness, a cost
+bound, an exact success run to the exit, and rejection. The combinators take `Compiled`
+values and return `Compiled` values, so a production is assembled from its shape and its
+theorems come with it.
+
+## Counter stacks, one per nesting depth
+
+A list counts its remaining elements on a unary stack. Nested lists need **distinct** stacks,
+or an inner loop would pop the outer count and never see its own end; the schema is fixed and
+shallow, so a finite family `Ctr` of counters suffices (three for the whole query grammar:
+the query's lists, a rule's target list, a target's push list). `Compiled.uses` records which
+counters a field touches, `listC` requires its own counter to be unused by its element, and
+every field's run theorem **preserves** all counters. That is the whole frame discipline —
+no dynamic counter-frame invariant is needed.
+
+## The output stack: consumed bits, reversed
+
+Every field echoes the bits it consumes onto the output stack, so a run leaves
+`(enc a).reverse ++ o` there and nothing else, and `Compiled.sound` gives
+`bs = enc a ++ rest`. The denotation is therefore the specification itself: what is on the
+output stack, reversed, is a string the field's own decoder maps to the value it read. The
+unread suffix is preserved on the input stack, and the counters come back as they were, which
+is what a later validation pass needs.
+
+## The complete-input policy
+
+`finishStmt` is the top-level continuation: pop the input stack once — empty means **accept**,
+anything left means **reject**. So a top-level machine accepts exactly the bit strings that
+are a complete encoding with nothing left over, which is what `Encode.decQuery` demands. Odd
+and truncated strings fail inside a pair read and reject there.
+
+**No complexity-class claim.** This compiles and verifies *reading*; it does not validate a
+query, does not solve reachability, and proves nothing about any complexity class. See
+[docs/projects/pds-grammar-compiler.md](../../../../docs/projects/pds-grammar-compiler.md).
+-/
+
+@[expose] public section
+
+namespace Silmaril.Computability.Pds.Grammar
+
+open Silmaril.Computability.Pds
+open Silmaril.Computability.Pds.Encode
+open Silmaril.Computability.Pds.Machine
+open Silmaril.Computability.Pds.Stage
+open Turing
+
+/-! ## Stacks and states -/
+
+/-- The counter stacks: one per nesting depth of the schema. Three are enough for the whole
+query grammar — its own lists, a rule's target list, a target's push list. -/
+inductive Ctr where
+  /-- Depth zero: a top-level list. -/
+  | c0
+  /-- Depth one: a list inside a top-level list's element. -/
+  | c1
+  /-- Depth two: a list inside that. -/
+  | c2
+  deriving DecidableEq, Repr
+
+instance : Fintype Ctr where
+  elems := {.c0, .c1, .c2}
+  complete := by intro x; cases x <;> simp
+
+/-- The machine's stacks: the input, the echoed output, and the counters. -/
+inductive Stk where
+  /-- The input, as bits. -/
+  | inp
+  /-- The output: the consumed bits, reversed. -/
+  | out
+  /-- A counter stack. -/
+  | ctr (d : Ctr)
+  deriving DecidableEq, Repr
+
+instance : Fintype Stk where
+  elems := {.inp, .out, .ctr .c0, .ctr .c1, .ctr .c2}
+  complete := by
+    intro x
+    cases x with
+    | inp => simp
+    | out => simp
+    | ctr d => cases d <;> simp
+
+/-- The stack alphabets: bits in, bits out, ticks on the counters. -/
+@[reducible] def alph : Stk → Type
+  | .inp => Bool
+  | .out => Bool
+  | .ctr _ => Unit
+
+instance : Fintype (alph .inp) := inferInstanceAs (Fintype Bool)
+
+/-- The machine's state: at a pair boundary, one bit of a pair in hand, at a terminator, or a
+verdict. -/
+inductive St where
+  /-- At a pair boundary. -/
+  | start
+  /-- The first bit of a pair has been read. -/
+  | got (b : Bool)
+  /-- The pair just read was a terminator or a right tag. -/
+  | term
+  /-- Accept. -/
+  | accept
+  /-- Reject. -/
+  | reject
+  deriving DecidableEq, Repr
+
+instance : Fintype St where
+  elems := {.start, .got false, .got true, .term, .accept, .reject}
+  complete := by
+    intro x
+    cases x with
+    | start => simp
+    | got b => cases b <;> simp
+    | term => simp
+    | accept => simp
+    | reject => simp
+
+/-- The stacks, as a family. -/
+def stks (bs : List Bool) (o : List Bool) (cs : Ctr → List Unit) : ∀ k, List (alph k)
+  | .inp => bs
+  | .out => o
+  | .ctr d => cs d
+
+/-- A running configuration. -/
+def cfg {Λ : Type} (s : St) (l : Λ) (bs : List Bool) (o : List Bool)
+    (cs : Ctr → List Unit) : TM2.Cfg alph Λ St where
+  l := some l
+  var := s
+  stk := stks bs o cs
+
+/-- A halted configuration. -/
+def hlt {Λ : Type} (s : St) (bs : List Bool) (o : List Bool) (cs : Ctr → List Unit) :
+    TM2.Cfg alph Λ St where
+  l := none
+  var := s
+  stk := stks bs o cs
+
+/-- The answer. -/
+def accepts {Λ : Type} (c : TM2.Cfg alph Λ St) : Bool := c.var == St.accept
+
+/-- No counters. -/
+def noCtr : Ctr → List Unit := fun _ => []
+
+/-! ## The statements the compiler emits -/
+
+section Stmts
+
+variable {Λ : Type}
+
+/-- Read the first bit of a pair, echo it, and continue; reject at the end of input. -/
+def pairFirst (next : Λ) : TM2.Stmt alph Λ St :=
+  TM2.Stmt.pop .inp
+    (fun _ v => match v with
+      | none => .reject
+      | some b => .got b)
+    (TM2.Stmt.branch (fun s => s == .reject) TM2.Stmt.halt
+      (TM2.Stmt.push .out (fun s => match s with | .got b => b | _ => false)
+        (TM2.Stmt.goto fun _ => next)))
+
+/-- The second bit of a unary pair, with nothing to tick: `00` echoes and loops back to
+`again`, `01` echoes, resets the state and goes to `cont`, anything else rejects. -/
+def numSecond (again cont : Λ) : TM2.Stmt alph Λ St :=
+  TM2.Stmt.pop .inp
+    (fun s v => match s, v with
+      | .got false, some false => .start
+      | .got false, some true => .term
+      | _, _ => .reject)
+    (TM2.Stmt.branch (fun s => s == .start)
+      (TM2.Stmt.push .out (fun _ => false) (TM2.Stmt.goto fun _ => again))
+      (TM2.Stmt.branch (fun s => s == .term)
+        (TM2.Stmt.push .out (fun _ => true)
+          (TM2.Stmt.load (fun _ => St.start) (TM2.Stmt.goto fun _ => cont)))
+        TM2.Stmt.halt))
+
+/-- The second bit of a unary pair that **ticks counter `d`**: this is a list's length
+prefix. -/
+def numSecondCtr (d : Ctr) (again cont : Λ) : TM2.Stmt alph Λ St :=
+  TM2.Stmt.pop .inp
+    (fun s v => match s, v with
+      | .got false, some false => .start
+      | .got false, some true => .term
+      | _, _ => .reject)
+    (TM2.Stmt.branch (fun s => s == .start)
+      (TM2.Stmt.push .out (fun _ => false)
+        (TM2.Stmt.push (.ctr d) (fun _ => ()) (TM2.Stmt.goto fun _ => again)))
+      (TM2.Stmt.branch (fun s => s == .term)
+        (TM2.Stmt.push .out (fun _ => true)
+          (TM2.Stmt.load (fun _ => St.start) (TM2.Stmt.goto fun _ => cont)))
+        TM2.Stmt.halt))
+
+/-- The counted loop on counter `d`: one tick popped dispatches the element at `el`, no ticks
+left resets the state and goes to `cont`. -/
+def loopCtr (d : Ctr) (el cont : Λ) : TM2.Stmt alph Λ St :=
+  TM2.Stmt.pop (.ctr d)
+    (fun _ v => match v with
+      | none => .accept
+      | some _ => .start)
+    (TM2.Stmt.branch (fun s => s == .accept)
+      (TM2.Stmt.load (fun _ => St.start) (TM2.Stmt.goto fun _ => cont))
+      (TM2.Stmt.goto fun _ => el))
+
+/-- The second bit of a **tag** pair: `10` is the left branch, `11` the right, anything else
+rejects. -/
+def tagSecond (left right : Λ) : TM2.Stmt alph Λ St :=
+  TM2.Stmt.pop .inp
+    (fun s v => match s, v with
+      | .got true, some false => .start
+      | .got true, some true => .term
+      | _, _ => .reject)
+    (TM2.Stmt.branch (fun s => s == .start)
+      (TM2.Stmt.push .out (fun _ => false) (TM2.Stmt.goto fun _ => left))
+      (TM2.Stmt.branch (fun s => s == .term)
+        (TM2.Stmt.push .out (fun _ => true)
+          (TM2.Stmt.load (fun _ => St.start) (TM2.Stmt.goto fun _ => right)))
+        TM2.Stmt.halt))
+
+/-- **The complete-input policy**: accept iff the input stack is empty. -/
+def finishStmt : TM2.Stmt alph Λ St :=
+  TM2.Stmt.pop .inp
+    (fun _ v => match v with
+      | none => .accept
+      | some _ => .reject)
+    TM2.Stmt.halt
+
+end Stmts
+
+/-! ## What a compiled field provides -/
+
+/-- **A compiled field.** `spec` reads a value and a remainder from bits, `enc` is its
+encoder, `cost` its exact transition count, `entry`/`exit` its labels, and `uses` the counters
+it touches. The four obligations are soundness, the cost bound, the success run — which
+preserves the counters and leaves the consumed bits reversed on the output stack — and
+rejection within a linear bound. -/
+structure Compiled (Λ : Type) (M : Λ → TM2.Stmt alph Λ St) (α : Type) where
+  /-- What the field reads, as a function of the bits. -/
+  spec : List Bool → Option (α × List Bool)
+  /-- The encoder the specification inverts. -/
+  enc : α → List Bool
+  /-- The exact transitions a value costs. -/
+  cost : α → Nat
+  /-- Where the field starts. -/
+  entry : Λ
+  /-- Where it goes when it has read a value. -/
+  exit : Λ
+  /-- The counters it touches. -/
+  uses : Ctr → Bool
+  /-- Parsing determines the consumed bits. -/
+  sound : ∀ (a : α) (bs rest : List Bool), spec bs = some (a, rest) → bs = enc a ++ rest
+  /-- The cost is linear in the bits consumed. -/
+  cost_le : ∀ a : α, cost a ≤ 2 * (enc a).length
+  /-- **The success run**: exactly `cost a` transitions to the exit label in state `start`,
+  the consumed bits reversed on the output stack, the suffix unread, the counters restored. -/
+  run : ∀ (a : α) (bs rest : List Bool) (o : List Bool) (cs : Ctr → List Unit),
+    spec bs = some (a, rest) → (∀ d, uses d = true → cs d = []) →
+      RunsTo M (cost a) (cfg .start entry bs o cs)
+        (cfg .start exit rest ((enc a).reverse ++ o) cs)
+  /-- **Rejection**: when the specification fails the field halts in `reject`, within
+  `2 * |bits| + 2` transitions. -/
+  rej : ∀ (bs : List Bool) (o : List Bool) (cs : Ctr → List Unit),
+    spec bs = none → (∀ d, uses d = true → cs d = []) →
+      ∃ (j : Nat) (bs' : List Bool) (o' : List Bool) (cs' : Ctr → List Unit),
+        j ≤ 2 * bs.length + 2 ∧
+          RunsTo M j (cfg .start entry bs o cs) (hlt .reject bs' o' cs')
+
+/-! ## The data the combinators compute
+
+Specifications, encoders and costs, separately from the machine, so the statements below are
+about concrete functions. -/
+
+section Data
+
+variable {α β : Type}
+
+/-- A unary number, on bits. -/
+def specNum : List Bool → Option (Nat × List Bool) := Stage.decNatBits
+
+/-- The bits of a unary number. -/
+def encNum (m : Nat) : List Bool := ListStage.numBits m
+
+/-- A unary number's exact cost: two transitions per pair. -/
+def costNum (m : Nat) : Nat := 2 * m + 2
+
+/-- One field after another. -/
+def prodSpec (A : List Bool → Option (α × List Bool))
+    (B : List Bool → Option (β × List Bool)) : List Bool → Option ((α × β) × List Bool) :=
+  fun bs =>
+    match A bs with
+    | none => none
+    | some (a, bs') =>
+        match B bs' with
+        | none => none
+        | some (b, bs'') => some ((a, b), bs'')
+
+/-- The encoder of a product. -/
+def encProd (ea : α → List Bool) (eb : β → List Bool) : α × β → List Bool :=
+  fun p => ea p.1 ++ eb p.2
+
+/-- The cost of a product. -/
+def costProd (ca : α → Nat) (cb : β → Nat) : α × β → Nat := fun p => ca p.1 + cb p.2
+
+/-- A tagged branch: `10` then the left field, `11` then the right. -/
+def tagSpec (A : List Bool → Option (α × List Bool))
+    (B : List Bool → Option (β × List Bool)) : List Bool → Option ((α ⊕ β) × List Bool)
+  | true :: false :: bs => (A bs).map fun p => (Sum.inl p.1, p.2)
+  | true :: true :: bs => (B bs).map fun p => (Sum.inr p.1, p.2)
+  | _ => none
+
+/-- The encoder of a tagged branch. -/
+def encTag (ea : α → List Bool) (eb : β → List Bool) : α ⊕ β → List Bool
+  | .inl a => [true, false] ++ ea a
+  | .inr b => [true, true] ++ eb b
+
+/-- The cost of a tagged branch: the tag pair, then the branch. -/
+def costTag (ca : α → Nat) (cb : β → Nat) : α ⊕ β → Nat
+  | .inl a => 2 + ca a
+  | .inr b => 2 + cb b
+
+/-- Read exactly `n` elements. -/
+def decCountB (D : List Bool → Option (α × List Bool)) :
+    Nat → List Bool → Option (List α × List Bool)
+  | 0, bs => some ([], bs)
+  | n + 1, bs =>
+      match D bs with
+      | none => none
+      | some (a, bs') =>
+          match decCountB D n bs' with
+          | none => none
+          | some (as, bs'') => some (a :: as, bs'')
+
+/-- A length-prefixed list of compiled elements. -/
+def decListB (D : List Bool → Option (α × List Bool)) (bs : List Bool) :
+    Option (List α × List Bool) :=
+  match Stage.decNatBits bs with
+  | none => none
+  | some (n, bs') => decCountB D n bs'
+
+/-- The encoder of a list. -/
+def encListB (e : α → List Bool) (as : List α) : List Bool :=
+  encNum as.length ++ as.flatMap e
+
+/-- The elements' cost: each element plus the loop step that dispatched it. -/
+def elemsCost (c : α → Nat) : List α → Nat
+  | [] => 0
+  | a :: as => (c a + 1) + elemsCost c as
+
+/-- A list's exact cost: the length prefix, the elements, and the loop step that ends it. -/
+def costListB (c : α → Nat) (as : List α) : Nat :=
+  2 * as.length + 2 + elemsCost c as + 1
+
+/-- No counters. -/
+def usesNone : Ctr → Bool := fun _ => false
+
+/-- The counters of two fields. -/
+def usesOr (f g : Ctr → Bool) : Ctr → Bool := fun x => f x || g x
+
+/-- A list's counters: its own, and its element's. -/
+def usesAdd (d : Ctr) (f : Ctr → Bool) : Ctr → Bool := fun x => (x == d) || f x
+
+end Data
+
+/-! ## The rule production
+
+```
+rule   = unary × unary × list target
+target = unary × list unary
+```
+
+the shape of [`Encode.encRule`](../Encode/Defs.lean), with the target list on counter `c0` and
+each target's push list on counter `c1`. -/
+
+/-- A target, on bits: a location and a replacement word. -/
+def specTarget : List Bool → Option ((Nat × List Nat) × List Bool) :=
+  prodSpec specNum (decListB specNum)
+
+/-- The encoder of a target. -/
+def encTargetB : Nat × List Nat → List Bool := encProd encNum (encListB encNum)
+
+/-- The cost of a target. -/
+def costTargetB : Nat × List Nat → Nat := costProd costNum (costListB costNum)
+
+/-- A rule, on bits: a source, a popped symbol, and a list of targets. -/
+def specRule : List Bool → Option ((Nat × (Nat × List (Nat × List Nat))) × List Bool) :=
+  prodSpec specNum (prodSpec specNum (decListB specTarget))
+
+/-- The encoder of a rule. -/
+def encRuleB : Nat × (Nat × List (Nat × List Nat)) → List Bool :=
+  encProd encNum (encProd encNum (encListB encTargetB))
+
+/-- The cost of a rule. -/
+def costRuleB : Nat × (Nat × List (Nat × List Nat)) → Nat :=
+  costProd costNum (costProd costNum (costListB costTargetB))
+
+/-- **The language of the rule machine**: the bit strings that are a complete encoding of a
+rule, with nothing left over. -/
+def ruleLang (bs : List Bool) : Bool :=
+  match specRule bs with
+  | some (_, []) => true
+  | _ => false
+
+/-- The rule machine's labels: two per number field, three per list, and the finish. -/
+inductive RLbl where
+  /-- The source number, first bit. -/
+  | src1
+  /-- The source number, second bit. -/
+  | src2
+  /-- The popped symbol, first bit. -/
+  | pop1
+  /-- The popped symbol, second bit. -/
+  | pop2
+  /-- The target list's length, first bit. -/
+  | tl1
+  /-- The target list's length, second bit. -/
+  | tl2
+  /-- The target list's loop. -/
+  | tloop
+  /-- A target's location, first bit. -/
+  | loc1
+  /-- A target's location, second bit. -/
+  | loc2
+  /-- A target's push list's length, first bit. -/
+  | pl1
+  /-- A target's push list's length, second bit. -/
+  | pl2
+  /-- A target's push list's loop. -/
+  | ploop
+  /-- A push-list element, first bit. -/
+  | pu1
+  /-- A push-list element, second bit. -/
+  | pu2
+  /-- The finish: accept iff the input is exhausted. -/
+  | done
+  deriving DecidableEq, Repr
+
+instance : Fintype RLbl where
+  elems := {.src1, .src2, .pop1, .pop2, .tl1, .tl2, .tloop, .loc1, .loc2, .pl1, .pl2,
+    .ploop, .pu1, .pu2, .done}
+  complete := by intro x; cases x <;> simp
+
+/-- **The rule machine's program is the schema, wired.** Each field's continuation is the next
+field's entry; a list's element continues back to that list's loop. -/
+def ruleProgram : RLbl → TM2.Stmt alph RLbl St
+  | .src1 => pairFirst .src2
+  | .src2 => numSecond .src1 .pop1
+  | .pop1 => pairFirst .pop2
+  | .pop2 => numSecond .pop1 .tl1
+  | .tl1 => pairFirst .tl2
+  | .tl2 => numSecondCtr .c0 .tl1 .tloop
+  | .tloop => loopCtr .c0 .loc1 .done
+  | .loc1 => pairFirst .loc2
+  | .loc2 => numSecond .loc1 .pl1
+  | .pl1 => pairFirst .pl2
+  | .pl2 => numSecondCtr .c1 .pl1 .ploop
+  | .ploop => loopCtr .c1 .pu1 .tloop
+  | .pu1 => pairFirst .pu2
+  | .pu2 => numSecond .pu1 .ploop
+  | .done => finishStmt
+
+/-- **The rule reader, as a bundled machine.** Its input alphabet is `Bool`, so
+`Turing.initList` starts it directly. -/
+def ruleReader : FinTM2 where
+  K := Stk
+  k₀ := .inp
+  k₁ := .out
+  Γ := alph
+  Λ := RLbl
+  main := .src1
+  σ := St
+  initialState := .start
+  m := ruleProgram
+
+/-! ## The state production
+
+`encState` is the schema's tagged branch, with both branches a unary number. -/
+
+/-- A state, on bits: a tag and a number. -/
+def specState : List Bool → Option ((Nat ⊕ Nat) × List Bool) := tagSpec specNum specNum
+
+/-- The encoder of a state. -/
+def encStateB : (Nat ⊕ Nat) → List Bool := encTag encNum encNum
+
+/-- The cost of a state. -/
+def costStateB : (Nat ⊕ Nat) → Nat := costTag costNum costNum
+
+/-- **The language of the state machine**: complete encodings of a tagged state. -/
+def stateLang (bs : List Bool) : Bool :=
+  match specState bs with
+  | some (_, []) => true
+  | _ => false
+
+/-- The state machine's labels. -/
+inductive SLbl where
+  /-- The tag pair, first bit. -/
+  | t1
+  /-- The tag pair, second bit. -/
+  | t2
+  /-- The number, first bit. -/
+  | n1
+  /-- The number, second bit. -/
+  | n2
+  /-- The finish. -/
+  | done
+  deriving DecidableEq, Repr
+
+instance : Fintype SLbl where
+  elems := {.t1, .t2, .n1, .n2, .done}
+  complete := by intro x; cases x <;> simp
+
+/-- The state machine: a tag pair, then the number both branches share. -/
+def stateProgram : SLbl → TM2.Stmt alph SLbl St
+  | .t1 => pairFirst .t2
+  | .t2 => tagSecond .n1 .n1
+  | .n1 => pairFirst .n2
+  | .n2 => numSecond .n1 .done
+  | .done => finishStmt
+
+/-- **The state reader, as a bundled machine.** -/
+def stateReader : FinTM2 where
+  K := Stk
+  k₀ := .inp
+  k₁ := .out
+  Γ := alph
+  Λ := SLbl
+  main := .t1
+  σ := St
+  initialState := .start
+  m := stateProgram
+
+end Silmaril.Computability.Pds.Grammar
