@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Python.Compile.Closure.Body.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ClosedGuard.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.DecimalLiteral.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Dictionary.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ExceptionalTry.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ListDisplay.Defs

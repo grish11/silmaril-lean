@@ -1,7 +1,7 @@
 module
 
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.DecimalLiteral.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Dictionary.Defs
-public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.NumericArgument.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TextSlice.Defs
 public import Silmaril.Languages.Python.Core.Closure.Executor.Defs
 
