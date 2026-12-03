@@ -11,8 +11,8 @@ open Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run
 open Core.Closure.Executor in
 theorem augAssign_missing_target (session : Core.Module.Functions.Session)
     (table : CodeTable) (name : String) (op : Core.Closure.IntegerAugment) (right : Argument)
-    (missing : session.heap.lookupGlobal session.globals name = none) :
-    ((prepareAugmentedAssignment session name op right).runPrefix table 1).2.state =
+    (trackTuple : Bool) (missing : session.heap.lookupGlobal session.globals name = none) :
+    ((prepareAugmentedAssignment session name op right trackTuple).runPrefix table 1).2.state =
       .delivering session.heap [] (.error (.nameError name)) := by
   simp [prepareAugmentedAssignment, Core.Module.Functions.Invocation.runPrefix, runPrefixWith, advanceWith,
     Operand.prepareIn, Operand.evalWith, readHeap, Preparation.ordinary, NameRead.evalIn, withHeap, fail, missing]

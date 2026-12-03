@@ -809,4 +809,27 @@ private def augAssignEvidence (divisor : Int) (expected : Int) (completion : Exc
   | .ok compiled => (run Namespace.empty compiled).completion.isOk
   | .error _ => false
 
+private def tupleAugmentEvidence (op : Source.BinaryOperator) (right : Source.Expr)
+    (items : List Core.Module.TupleDispatch.Element) : Bool := Id.run do
+  let source : Source.Module := ⟨[
+    .assign "value" (.tuple [.integer 1, .integer 2]),
+    .assign "saved" (.name "value"),
+    .augAssign "value" op right,
+    .expression (.call (.name "check") [.comparison (.name "value") [(.isNot, .name "saved")]])]⟩
+  let .ok compiled := Run.compile source | return false
+  return [SeedPlacement.builtin, .preamble].all fun placement => Id.run do
+    let extra : Core.Module.SeededCall.Bindings := [("check", .helper .assertTrue)]
+    let space : Namespace := match placement with
+      | .builtin => ⟨[], extra⟩
+      | .preamble => ⟨extra, []⟩
+    let reached := run space compiled
+    let some (.tupleObject result) := reached.residual.lookupGlobal "value" | return false
+    return reached.completion == .ok () && result.contents == items &&
+      reached.heap.tupleWitness? result == some .allocated &&
+      reached.residual.lookupGlobal "saved" == some (.tupleObject ⟨some 0, [.int 1, .int 2]⟩) &&
+      reached.calls.map (fun call => (call.callee, call.observation.result)) == [("check", .ok .none)]
+
+#guard tupleAugmentEvidence .add (.tuple [.integer 3]) [.int 1, .int 2, .int 3]
+#guard tupleAugmentEvidence .mul (.integer 2) [.int 1, .int 2, .int 1, .int 2]
+
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded

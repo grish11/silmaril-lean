@@ -81,8 +81,9 @@ inductive Operand (layout : Layout) where
   | scalarEquality (left right : NameRead layout)
   | dictionaryEquality (left right : NameRead layout)
   | binaryInt (op : IntegerOp) (left right : Operand layout)
-  | integerAugment (op : IntegerAugment) (left right : Slot layout)
+  | augment (op : IntegerAugment) (left right : Slot layout)
   | tuple (items : List (TupleItem layout))
+  | trackedTuple (items : List (TupleItem layout)) (origin : Bool)
   | argumentTuple (items : List (TupleItem layout))
   | nestedListDisplay (items : List (ListDisplayItem (TupleItem layout)))
   | flatListEqual (left right : Operand layout)
@@ -250,12 +251,6 @@ def NameRead.evalIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout
     match heap.lookupGlobal globals name with
     | some value => .ok value
     | none => .error (.defined (.nameError name))
-
-def evalIntegerAugmentIn (heap : Heap) (frame : Frame layout) (op : IntegerAugment)
-    (left right : Slot layout) : Except Failure Value := do
-  let lhs ← frame.read heap left
-  let rhs ← frame.read heap right
-  op.eval lhs rhs
 
 /-- Resolve the current function's checked definition. Its captured cells
 do not participate in this read. -/
@@ -457,6 +452,74 @@ def prepareBoundDictionaryClear (heap : Heap) (object : Core.Module.Dictionary.O
 def allocateReference {H : Type} (ops : Preparation H) (heap : H)
     (reference : CellId → Value) (data : Value) : EStateM.Result Failure H Value :=
   .ok (reference ⟨(ops.project heap).next⟩) (ops.allocate heap data)
+
+open Core.Module.TupleDispatch (Element) in
+/-- Use the existing tuple witness convention. A fresh object's cell stores
+its contents, while a closed constant's cell stores its origin descriptor. -/
+def allocateTrackedTuple {H : Type} (ops : Preparation H) (heap : H) (origin : Bool)
+    (contents : List Element) : EStateM.Result Failure H Value :=
+  match contents with
+  | [] => .ok (.tuple []) heap
+  | _ :: _ =>
+    let value := Value.tupleObject ⟨some (ops.project heap).next, contents⟩
+    .ok value (ops.allocate heap (if origin then value else .tuple contents))
+
+abbrev AugmentResult := Value ⊕ List Core.Module.TupleDispatch.Element
+
+def augmentTupleLimit : Nat := 4096
+
+def prepareTupleConcat (heap : Heap) (left right : Value)
+    (contents : List Core.Module.TupleDispatch.Element) : Except Failure AugmentResult := do
+  let some suffix := heap.flatTupleContents? right | do
+    let some cls := Class.exactInstanceClass? heap right | throw .unsupportedAugmentedAssignment
+    throw (.defined (Class.typeError s!"can only concatenate tuple (not \"{cls.name}\") to tuple"))
+  Core.Module.TupleDispatch.concatWith contents suffix (.ok (.inl left)) (.ok (.inl right)) fun lhs rhs =>
+    if lhs.length + rhs.length ≤ augmentTupleLimit then .ok (.inr (lhs ++ rhs))
+    else .error .unsupportedAugmentedAssignment
+
+def prepareTupleRepeat (heap : Heap) (tuple count : Value)
+    (contents : List Core.Module.TupleDispatch.Element) : Except Failure AugmentResult := do
+  let some copies := count.asInt? | do
+    let some cls := Class.exactInstanceClass? heap count | throw .unsupportedAugmentedAssignment
+    throw (.defined (Class.typeError s!"can't multiply sequence by non-int of type '{cls.name}'"))
+  unless -(2 ^ 63 : Int) ≤ copies ∧ copies < 2 ^ 63 do
+    throw (.defined (.raisedInstance (.message .overflowError
+      (Core.Text.ofString "cannot fit 'int' into an index-sized integer"))))
+  if contents.isEmpty || copies ≤ 0 then return .inl (.tuple [])
+  if copies = 1 then return .inl tuple
+  unless contents.length * copies.toNat ≤ augmentTupleLimit do throw .unsupportedAugmentedAssignment
+  return .inr (List.replicate copies.toNat contents).flatten
+
+def prepareAugment (heap : Heap) (op : IntegerAugment) (lhs rhs : Value) : Except Failure AugmentResult :=
+  match op with
+  | .add =>
+    match heap.flatTupleContents? lhs with
+    | some contents => prepareTupleConcat heap lhs rhs contents
+    | none => (op.eval lhs rhs).map .inl
+  | .mul =>
+    match heap.flatTupleContents? lhs, lhs.asInt?.bind (fun _ => heap.flatTupleContents? rhs) with
+    | some contents, _ => prepareTupleRepeat heap lhs rhs contents
+    | none, some contents => prepareTupleRepeat heap rhs lhs contents
+    | none, none => (op.eval lhs rhs).map .inl
+  | _ => (op.eval lhs rhs).map .inl
+
+def evalAugmentWith {H : Type} (ops : Preparation H) (heap : H) (frame : Frame layout)
+    (op : IntegerAugment) (left right : Slot layout) : EStateM.Result Failure H Value :=
+  let source := ops.project heap
+  let checked := do
+    let lhs ← frame.read source left
+    let rhs ← frame.read source right
+    prepareAugment source op lhs rhs
+  match checked with
+  | .ok (.inl value) => .ok value heap
+  | .ok (.inr contents) => allocateTrackedTuple ops heap false contents
+  | .error failure => .error failure heap
+
+def evalTrackedTupleWith {H : Type} (ops : Preparation H) (heap : H) (globals : GlobalLookup)
+    (frame : Frame layout) (items : List (TupleItem layout)) (origin : Bool) : EStateM.Result Failure H Value :=
+  match evalTupleContentsIn globals (ops.project heap) frame items with
+  | .ok contents => allocateTrackedTuple ops heap origin contents
+  | .error failure => .error failure heap
 
 def allocateFlatList {H : Type} (ops : Preparation H) (heap : H)
     (contents : List Core.Module.TupleDispatch.Element) : EStateM.Result Failure H Value :=
@@ -1389,7 +1452,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .readGlobal name => readHeap ops ((NameRead.global name).evalIn globals · frame)
   | .intDivMod op numerator divisor => fun heap =>
     withHeap heap ((op.eval numerator divisor).map Value.int |>.mapError .defined)
-  | .integerAugment op left right => readHeap ops (fun heap => evalIntegerAugmentIn heap frame op left right)
+  | .augment op left right => fun heap => evalAugmentWith ops heap frame op left right
   | .dictionaryGet test => readHeap ops (fun heap => evalDictionaryGet heap (heap.lookupGlobal globals) test)
   | .instanceDictionary receiver => readDictionaryWith ops globals frame receiver
   | .readAttribute receiver field => readHeap ops fun heap =>
@@ -1424,6 +1487,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     let second ← right.evalIn globals heap frame
     compareDictionaryValues heap first second
   | .tuple items => readHeap ops (evalTupleIn globals · frame items)
+  | .trackedTuple items origin => fun heap => evalTrackedTupleWith ops heap globals frame items origin
   | .argumentTuple items => readHeap ops (evalArgumentTupleIn globals · frame items)
   | .nestedListDisplay items => evalNestedListDisplayWith ops globals frame items
   | .flatListEqual left right => do
@@ -1745,9 +1809,12 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | intDivMod (heap : Heap) (op : IntDivModOp) (numerator divisor : Int) :
       EvaluatesIn globals frame heap (.intDivMod op numerator divisor)
         (withHeap heap ((op.eval numerator divisor).map Value.int |>.mapError .defined))
-  | integerAugment (heap : Heap) (op : IntegerAugment) (left right : Slot layout) :
-      EvaluatesIn globals frame heap (.integerAugment op left right)
-        (withHeap heap (evalIntegerAugmentIn heap frame op left right))
+  | augment (heap : Heap) (op : IntegerAugment) (left right : Slot layout) :
+      EvaluatesIn globals frame heap (.augment op left right)
+        (evalAugmentWith Preparation.ordinary heap frame op left right)
+  | trackedTuple (heap : Heap) (items : List (TupleItem layout)) (origin : Bool) :
+      EvaluatesIn globals frame heap (.trackedTuple items origin)
+        (evalTrackedTupleWith Preparation.ordinary heap globals frame items origin)
   | dictionaryGet (heap : Heap) (test : Core.Module.Dictionary.Get) :
       EvaluatesIn globals frame heap (.dictionaryGet test) (withHeap heap (evalDictionaryGet heap (heap.lookupGlobal globals) test))
   | checkUnpack (heap : Heap) (source : NameRead layout) (expected : Nat) :
