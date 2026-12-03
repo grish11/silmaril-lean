@@ -1430,4 +1430,155 @@ theorem pass3 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])
   rw [clSweep]
   omega
 
+/-! ## The clause is the conjunction of the three sweeps -/
+
+theorem all_split {α : Type} (f g k : α → Bool) :
+    ∀ (as : List α), as.all (fun a => f a && g a && k a) = (as.all f && as.all g && as.all k) := by
+  intro as
+  induction as with
+  | nil => rfl
+  | cons a as ih =>
+    rw [List.all_cons, List.all_cons, List.all_cons, List.all_cons, ih]
+    cases f a <;> cases g a <;> cases k a <;> simp
+
+theorem all_flatMap {α β : Type} (keys : α → List β) (p : β → Bool) :
+    ∀ (as : List α), (as.flatMap keys).all p = as.all (fun a => (keys a).all p) := by
+  intro as
+  induction as with
+  | nil => rfl
+  | cons a as ih => rw [List.flatMap_cons, List.all_append, List.all_cons, ih]
+
+/-- **The clause is what the three sweeps decide.** -/
+theorem tupleClause_eq (t : QueryTuple) :
+    tupleClause t =
+      (((t.2.2.1.flatMap srcKeys).all fun ki => decide ((Sum.inl ki : Nat ⊕ Nat) ∈ t.1)) &&
+        ((t.2.2.1.flatMap popKeys).all fun ki => decide (ki ∈ t.2.1)) &&
+          ((t.2.2.1.flatMap locKeys).all fun ki =>
+            decide ((Sum.inl ki : Nat ⊕ Nat) ∈ t.1))) := by
+  rw [all_flatMap, all_flatMap, all_flatMap, tupleClause, all_split]
+  simp only [srcKeys, popKeys, locKeys, List.all_map, List.all_cons, List.all_nil,
+    Bool.and_true]
+  rfl
+
+/-- One rule's conditions, on the tuple and on the rule it denotes. -/
+theorem ruleOk_tuple (t : QueryTuple) (r : RuleTuple) :
+    Checker.ruleOk (toQuery t).states (toQuery t).letters (toRule r)
+      = (decide ((Sum.inl r.1 : Nat ⊕ Nat) ∈ t.1) && decide (r.2.1 ∈ t.2.1) &&
+        r.2.2.all fun tg => decide ((Sum.inl tg.1 : Nat ⊕ Nat) ∈ t.1)) := by
+  rw [Checker.ruleOk]
+  simp only [toRule, toQuery, List.all_map]
+  rfl
+
+/-- And the clause is `Checker.ruleOk` for every rule of the query the tuple denotes. -/
+theorem tupleClause_rulesClause (t : QueryTuple) :
+    tupleClause t = rulesClause (toQuery t) := by
+  rw [tupleClause, rulesClause]
+  show _ = (t.2.2.1.map toRule).all _
+  rw [List.all_map]
+  induction t.2.2.1 with
+  | nil => rfl
+  | cons r rs ih =>
+    rw [List.all_cons, List.all_cons, ih,
+      show (Checker.ruleOk (toQuery t).states (toQuery t).letters ∘ toRule) r
+        = Checker.ruleOk (toQuery t).states (toQuery t).letters (toRule r) from rfl,
+      ruleOk_tuple t r]
+
+/-! ## The decision -/
+
+/-- The syntax pass hands the first sweep the restored encoding. -/
+theorem clEnter {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    RunsTo clProgram (costQueryB t + 1 + (bs.length + 1))
+      (cfg .start (QLbl.lst ListSite.states LPos.l1) bs [] noCtr)
+      (cfg .start (QLbl.lst (.ls' .s1 .states) LPos.l1) bs [] (loc 0 0 0 0 0)) := by
+  have hdec := Grammar.queryReader_hook readsQuery_cl h
+  have hdone : RunsTo clProgram 1 (cfg .start QLbl.done [] bs.reverse noCtr)
+      (cfg .start (QLbl.sw .s1 .erst) [] bs.reverse noCtr) :=
+    RunsTo.one (Silmaril.Proofs.Computability.Pds.Work.step_inputDone_nil (M := clProgram)
+      QLbl.done (QLbl.sw .s1 .erst) rfl .start bs.reverse noCtr)
+  have hrst : RunsTo clProgram (bs.length + 1)
+      (cfg .start (QLbl.sw .s1 .erst) [] bs.reverse noCtr)
+      (cfg .start (QLbl.lst (.ls' .s1 .states) LPos.l1) bs [] noCtr) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.restore_run (M := clProgram)
+      (L := QLbl.sw .s1 .erst) (cont := QLbl.lst (.ls' .s1 .states) LPos.l1) rfl bs.reverse
+      .start [] noCtr
+    rw [List.reverse_reverse, List.append_nil, List.length_reverse] at h'
+    exact h'
+  have hrst2 : RunsTo clProgram (bs.length + 1)
+      (cfg .start (QLbl.sw .s1 .erst) [] bs.reverse noCtr)
+      (cfg .start (QLbl.lst (.ls' .s1 .states) LPos.l1) bs [] (loc 0 0 0 0 0)) := by
+    rw [loc_noCtr]
+    exact hrst
+  exact RunsTo.trans (RunsTo.trans hdec hdone) hrst2
+
+/-- **The machine decides the clause on every bit string.** It halts within
+`clBound |bits|` transitions and accepts **iff** the bits are a complete query encoding all of
+whose rules satisfy `Checker.ruleOk`. On acceptance the **encoding is intact** on the input
+stack with every counter clear — the configuration a further clause's first pass expects. -/
+theorem clReader_decides (bs : List Bool) :
+    ∃ (j : Nat) (c : TM2.Cfg alph QLbl St), j ≤ clBound bs.length ∧
+      runSteps clProgram j (cfg .start (QLbl.lst ListSite.states LPos.l1) bs [] noCtr)
+          = some c ∧
+        Halted clProgram c ∧ (accepts c = true ↔ clLang bs = true) ∧
+        (accepts c = true → c = hlt .accept bs [] noCtr) := by
+  have hrb : 10 * bs.length + 20 ≤ clBound bs.length := by
+    rw [clBound]
+    omega
+  cases hq : specQuery bs with
+  | none =>
+    obtain ⟨j, bs', o', cs', hj, hrun⟩ :=
+      (Grammar.fQuery_valid_of readsQuery_cl).rej bs [] noCtr hq (fun _ _ => rfl)
+    refine ⟨j, hlt .reject bs' o' cs', by omega, hrun,
+      Silmaril.Proofs.Computability.Pds.Grammar.halted_hlt _ _ _ _, ?_,
+      fun hx => absurd hx (by
+        rw [Silmaril.Proofs.Computability.Pds.Grammar.accepts_hlt]; simp)⟩
+    rw [Silmaril.Proofs.Computability.Pds.Grammar.accepts_hlt, clLang, hq]
+    simp
+  | some u =>
+    obtain ⟨t, rest⟩ := u
+    cases rest with
+    | cons b rest =>
+      have hrun1 := (Grammar.fQuery_valid_of readsQuery_cl).run t bs (b :: rest) [] noCtr hq
+        (fun _ _ => rfl)
+      have hcost : costQueryB t ≤ 2 * bs.length := by
+        have h1 := (Grammar.fQuery_valid_of readsQuery_cl).cost_le t
+        have h2 := (Grammar.fQuery_valid_of readsQuery_cl).sound t bs (b :: rest) hq
+        rw [show fQuery.enc = encQueryB from rfl] at h1 h2
+        rw [show fQuery.cost = costQueryB from rfl] at h1
+        have h3 : bs.length = (encQueryB t).length + (b :: rest).length := by
+          rw [h2, List.length_append]
+        omega
+      refine ⟨costQueryB t + 1, hlt .reject rest ((encQueryB t).reverse ++ []) noCtr,
+        by omega, RunsTo.trans hrun1 (RunsTo.one
+          (Silmaril.Proofs.Computability.Pds.Work.step_inputDone_cons (M := clProgram)
+            QLbl.done (QLbl.sw .s1 .erst) rfl .start b rest
+            ((fQuery.enc t).reverse ++ []) noCtr)),
+        Silmaril.Proofs.Computability.Pds.Grammar.halted_hlt _ _ _ _, ?_,
+        fun hx => absurd hx (by
+          rw [Silmaril.Proofs.Computability.Pds.Grammar.accepts_hlt]; simp)⟩
+      rw [Silmaril.Proofs.Computability.Pds.Grammar.accepts_hlt, clLang, hq]
+      simp
+    | nil =>
+      have hcost : costQueryB t ≤ 2 * bs.length := by
+        have h1 := (Grammar.fQuery_valid_of readsQuery_cl).cost_le t
+        have h2 := (Grammar.fQuery_valid_of readsQuery_cl).sound t bs [] hq
+        rw [show fQuery.enc = encQueryB from rfl] at h1 h2
+        rw [show fQuery.cost = costQueryB from rfl] at h1
+        have h3 : bs.length = (encQueryB t).length := by
+          rw [h2, List.length_append]
+          simp
+        omega
+      -- the three sweeps, composed
+      have hs12 := Table.Pass.seq (pass1 hq) (pass2 hq)
+      have hs123 := Table.Pass.seq hs12 (pass3 hq)
+      obtain ⟨j2, c, hj2, hrun2, hhalt, hiff, hfmt⟩ := Table.Pass.decides hs123 rfl
+      refine ⟨costQueryB t + 1 + (bs.length + 1) + j2, c, ?_,
+        RunsTo.trans (clEnter hq) hrun2, hhalt, ?_, ?_⟩
+      · rw [clBound]
+        omega
+      · rw [hiff]
+        simp only [clLang, hq]
+        rw [tupleClause_eq]
+      · intro hx
+        rw [hfmt hx, ← loc_noCtr]
+
 end Silmaril.Proofs.Computability.Pds.Clause
