@@ -185,6 +185,96 @@ theorem acceptsWith_iff_decideFinalStateEmptyStack {m : Alternating.Machine Q T 
   Proofs.Computability.Pds.Bridge.acceptsWith_iff_decideFinalStateEmptyStack hpop hletters
     hstable
 
+/-! ## The bridge, on the optimized path
+
+The same `iff`, with [the fast solver](../Solver/Defs.lean) in place of the specification
+one: the optimized round of [the obligation-set dynamic program](../Obligation/Defs.lean),
+iterated with an early stop, and acceptance evaluated as one Boolean per state per stack
+suffix. Nothing on this path calls `Saturation.leadSets` or `Saturation.acceptsCheck`.
+
+The hypotheses are the specification bridge's, unchanged: the covering invariants the
+optimized rounds need are **proved**, not assumed
+(`Solver.targets_states_saturateDp`, and for the loop through
+`Solver.exists_mem_saturateFix_iff`), and the relativization predicate is again membership
+in `solverStates m w`, which is also what the tabulated check needs of the queried state. -/
+
+theorem acceptsWith_iff_decideAcceptsFast_of_stable {m : Alternating.Machine Q T Γ}
+    {w : List T} {letters : List Γ} {nilRoots anyRoots : List (Q × Nat)}
+    {accept : Pushdown.Config Q T Γ → Prop} (hpop : PopsOne m)
+    (hletters : ∀ γ : Γ, γ ∈ letters)
+    (hnil : ∀ r ∈ nilRoots, (Sum.inl r : (Q × Nat) ⊕ Unit) ∈ solverStates m w)
+    (hany : ∀ r ∈ anyRoots, (Sum.inl r : (Q × Nat) ⊕ Unit) ∈ solverStates m w)
+    (hchar : ∀ r : Q × Nat, (Sum.inl r : (Q × Nat) ⊕ Unit) ∈ solverStates m w →
+      ∀ β : List Γ,
+        (((r ∈ nilRoots ∧ β = []) ∨ r ∈ anyRoots) ↔ target m w accept ⟨r, β⟩))
+    {fuel : Nat}
+    (hstable : StableFast m w (targetAutomatonOf letters nilRoots anyRoots) fuel) :
+    decideAcceptsFast m w (targetAutomatonOf letters nilRoots anyRoots) fuel = true ↔
+      m.AcceptsWith accept w :=
+  Proofs.Computability.Pds.Bridge.acceptsWith_iff_decideAcceptsFast_of_stable hpop hletters
+    hnil hany hchar hstable
+
+/-- **The optimized decision at a fuel the loop provably never exhausts**, so this form
+takes no stability witness at all. -/
+theorem acceptsWith_iff_decideAcceptsFast_of_fuel {m : Alternating.Machine Q T Γ}
+    {w : List T} {letters : List Γ} {nilRoots anyRoots : List (Q × Nat)}
+    {accept : Pushdown.Config Q T Γ → Prop} (hpop : PopsOne m)
+    (hletters : ∀ γ : Γ, γ ∈ letters)
+    (hnil : ∀ r ∈ nilRoots, (Sum.inl r : (Q × Nat) ⊕ Unit) ∈ solverStates m w)
+    (hany : ∀ r ∈ anyRoots, (Sum.inl r : (Q × Nat) ⊕ Unit) ∈ solverStates m w)
+    (hchar : ∀ r : Q × Nat, (Sum.inl r : (Q × Nat) ⊕ Unit) ∈ solverStates m w →
+      ∀ β : List Γ,
+        (((r ∈ nilRoots ∧ β = []) ∨ r ∈ anyRoots) ↔ target m w accept ⟨r, β⟩)) :
+    decideAcceptsFast m w (targetAutomatonOf letters nilRoots anyRoots)
+        (fastFuel m w letters) = true ↔
+      m.AcceptsWith accept w :=
+  Proofs.Computability.Pds.Bridge.acceptsWith_iff_decideAcceptsFast_of_fuel hpop hletters
+    hnil hany hchar
+
+/-- **Acceptance by empty stack is decided on the optimized path.** -/
+theorem acceptsWith_iff_decideEmptyStackFast {m : Alternating.Machine Q T Γ} {w : List T}
+    {letters : List Γ} (hpop : PopsOne m) (hletters : ∀ γ : Γ, γ ∈ letters) {fuel : Nat}
+    (hstable : StableFast m w (targetEmptyStack m w letters) fuel) :
+    decideEmptyStackFast m w letters fuel = true ↔ m.AcceptsWith Config.EmptyStack w :=
+  Proofs.Computability.Pds.Bridge.acceptsWith_iff_decideEmptyStackFast hpop hletters hstable
+
+/-- **Acceptance by final state is decided on the optimized path.** -/
+theorem acceptsWith_iff_decideFinalStateFast {m : Alternating.Machine Q T Γ} {w : List T}
+    {letters : List Γ} {F : List Q} (hpop : PopsOne m) (hletters : ∀ γ : Γ, γ ∈ letters)
+    {fuel : Nat} (hstable : StableFast m w (targetFinalState m w letters F) fuel) :
+    decideFinalStateFast m w letters F fuel = true ↔
+      m.AcceptsWith (Config.FinalState {q | q ∈ F}) w :=
+  Proofs.Computability.Pds.Bridge.acceptsWith_iff_decideFinalStateFast hpop hletters hstable
+
+/-- **Acceptance by final state and empty stack is decided on the optimized path.** -/
+theorem acceptsWith_iff_decideFinalStateEmptyStackFast {m : Alternating.Machine Q T Γ}
+    {w : List T} {letters : List Γ} {F : List Q} (hpop : PopsOne m)
+    (hletters : ∀ γ : Γ, γ ∈ letters) {fuel : Nat}
+    (hstable : StableFast m w (targetFinalStateEmptyStack m w letters F) fuel) :
+    decideFinalStateEmptyStackFast m w letters F fuel = true ↔
+      m.AcceptsWith (Config.FinalStateEmptyStack {q | q ∈ F}) w :=
+  Proofs.Computability.Pds.Bridge.acceptsWith_iff_decideFinalStateEmptyStackFast hpop
+    hletters hstable
+
+/-- **The two solvers decide the same thing.** Wherever both stability checks hold, the
+optimized decision and the specification decision are the same Boolean — the optimized path
+is a substitution, not a different procedure. -/
+theorem decideAcceptsFast_eq_decideAccepts {m : Alternating.Machine Q T Γ} {w : List T}
+    {letters : List Γ} {nilRoots anyRoots : List (Q × Nat)}
+    {accept : Pushdown.Config Q T Γ → Prop} (hpop : PopsOne m)
+    (hletters : ∀ γ : Γ, γ ∈ letters)
+    (hnil : ∀ r ∈ nilRoots, (Sum.inl r : (Q × Nat) ⊕ Unit) ∈ solverStates m w)
+    (hany : ∀ r ∈ anyRoots, (Sum.inl r : (Q × Nat) ⊕ Unit) ∈ solverStates m w)
+    (hchar : ∀ r : Q × Nat, (Sum.inl r : (Q × Nat) ⊕ Unit) ∈ solverStates m w →
+      ∀ β : List Γ,
+        (((r ∈ nilRoots ∧ β = []) ∨ r ∈ anyRoots) ↔ target m w accept ⟨r, β⟩))
+    {n fuel : Nat} (hstable : Stable m w (targetAutomatonOf letters nilRoots anyRoots) n)
+    (hstableFast : StableFast m w (targetAutomatonOf letters nilRoots anyRoots) fuel) :
+    decideAcceptsFast m w (targetAutomatonOf letters nilRoots anyRoots) fuel =
+      decideAccepts m w (targetAutomatonOf letters nilRoots anyRoots) n :=
+  Proofs.Computability.Pds.Bridge.decideAcceptsFast_eq_decideAccepts hpop hletters hnil
+    hany hchar hstable hstableFast
+
 end Target
 
 end Silmaril.Computability.Pds.Bridge

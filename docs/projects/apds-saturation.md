@@ -232,13 +232,17 @@ All three are built and their exact denotation at the in-scope roots is proved, 
 No statement in this topic is about time, space or any complexity class. There is now a
 decision *procedure*, which makes it more important to say what it is not:
 
-- The enumeration itself is replaced, with proofs, in
-  [the obligation-set dynamic program](pds-obligation-table.md) — including an optimized
-  round proved to propose the same edges. The solver here has **not** been switched over to
-  it, so what follows still describes this topic's own implementation.
+- **This topic is now the specification, not what runs.** The enumeration is replaced in
+  [the obligation-set dynamic program](pds-obligation-table.md) and wired in end to end by
+  [the fast solver](pds-fast-solver.md), which iterates the optimized round with an early
+  stop and evaluates acceptance as one Boolean per state per stack suffix. Everything proved
+  here still holds and is what the optimized path is proved against; `leadSets`,
+  `satStep`, `saturate` and `acceptsCheck` are no longer on the executable path of
+  [the decision](apda-decision-bridge.md). What follows describes this topic's own
+  implementation, and the fast solver is **also** uncosted — see its own page.
 - `satClosed_saturate_of_le` bounds the **number of rounds**. It says nothing about the work
-  inside a round — a round calls `leadSets`, which is itself an exponential search over the
-  choices of one obligation set per target, and that enumeration is nowhere analysed.
+  inside a round — a round here calls `leadSets`, which is itself an exponential search over
+  the choices of one obligation set per target, and that enumeration is nowhere analysed.
 - The bounds count **list elements**, not bits. The encoding of a system, an automaton and a
   configuration is not fixed, and `|states|`, `|letters|` and the rule sizes are not related
   to the length of any input word.
@@ -250,9 +254,10 @@ decision *procedure*, which makes it more important to say what it is not:
 
 So the chain that would be needed for an EXPTIME statement is still: the pop-one and
 bottom-marker normalizations of [the reduction](alternating-pushdown-systems.md); the target
-automaton compilation named above; a cost accounting for a round, for `leadSets` and for
-`acceptsCheck`; an encoding with a size measure; and a simulation of the whole thing by a
-charged machine. **Each is outstanding**, and the round bound here is one small input to the
+automaton compilation named above; a cost accounting for a round scan, for the
+canonicalizations and for the final-membership dynamic program of
+[the fast solver](pds-fast-solver.md); an encoding with a size measure; and a simulation of
+the whole thing by a charged machine. **Each is outstanding**, and the round bound here is one small input to the
 third of them.
 
 ## Kept separate

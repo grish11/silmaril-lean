@@ -399,6 +399,64 @@ theorem acceptsWith_iff_decideAccepts_of_bound {m : Alternating.Machine Q T Γ}
     rule_target_mem_solverStates hn hstart
   exact key.trans (reaches_iff_acceptsWith hpop)
 
+/-! ## The generic bridge, on the optimized path
+
+The same hypotheses and the same conclusion, with the fast solver in place of the
+specification one: the optimized round iterated with an early stop, and the tabulated
+acceptance check. The denotation and covering hypotheses are reused verbatim — the
+relativization predicate is again membership in `solverStates m w`, which is also exactly
+what the tabulated check needs of the queried state. -/
+
+theorem acceptsWith_iff_decideAcceptsFast_of_stable {m : Alternating.Machine Q T Γ}
+    {w : List T} {letters : List Γ} {nilRoots anyRoots : List (Q × Nat)}
+    {accept : Config Q T Γ → Prop} (hpop : PopsOne m)
+    (hletters : ∀ γ : Γ, γ ∈ letters)
+    (hnil : ∀ r ∈ nilRoots, (Sum.inl r : (Q × Nat) ⊕ Unit) ∈ solverStates m w)
+    (hany : ∀ r ∈ anyRoots, (Sum.inl r : (Q × Nat) ⊕ Unit) ∈ solverStates m w)
+    (hchar : ∀ r : Q × Nat, (Sum.inl r : (Q × Nat) ⊕ Unit) ∈ solverStates m w →
+      ∀ β : List Γ,
+        (((r ∈ nilRoots ∧ β = []) ∨ r ∈ anyRoots) ↔ target m w accept ⟨r, β⟩))
+    {fuel : Nat}
+    (hstable : StableFast m w (targetAutomatonOf letters nilRoots anyRoots) fuel) :
+    decideAcceptsFast m w (targetAutomatonOf letters nilRoots anyRoots) fuel = true ↔
+      m.AcceptsWith accept w := by
+  have hdenote : ∀ p : Q × Nat, (Sum.inl p : (Q × Nat) ⊕ Unit) ∈ solverStates m w →
+      ∀ β, (targetAutomatonOf letters nilRoots anyRoots).Accepts (Sum.inl p) β →
+        target m w accept ⟨p, β⟩ := fun p hp β hacc =>
+    (hchar p hp β).1 ((accepts_inl_iff hletters).1 hacc)
+  have hdenote' : ∀ c : Config (Q × Nat) Γ,
+      (Sum.inl c.location : (Q × Nat) ⊕ Unit) ∈ solverStates m w →
+      target m w accept c → configSet (targetAutomatonOf letters nilRoots anyRoots) c :=
+    fun c hc htgt => (accepts_inl_iff hletters).2 ((hchar c.location hc c.stack).2 htgt)
+  have hstart : (Sum.inl (configAt m.start 0 m.initialStack).location :
+      (Q × Nat) ⊕ Unit) ∈ solverStates m w :=
+    mem_solverStates_inl_iff.2 ⟨start_mem_controlStates, Nat.zero_le _⟩
+  have key := Solver.reaches_iff_acceptsCheckDp_fix_dom
+    (letters := letters) (Dom := fun x => x ∈ solverStates m w)
+    noRootTargets_targetAutomatonOf hdenote hdenote' (source_mem_solverStates hany)
+    (final_mem_solverStates hnil hany) (edges_mem_candidateEdges hany)
+    rule_source_mem_solverStates (rule_pop_mem_letters hletters)
+    rule_target_mem_solverStates rule_target_mem_solverStates hstable hstart hstart
+  exact key.trans (reaches_iff_acceptsWith hpop)
+
+/-- The same at the fuel the loop provably never exhausts, with no stability witness. -/
+theorem acceptsWith_iff_decideAcceptsFast_of_fuel {m : Alternating.Machine Q T Γ}
+    {w : List T} {letters : List Γ} {nilRoots anyRoots : List (Q × Nat)}
+    {accept : Config Q T Γ → Prop} (hpop : PopsOne m)
+    (hletters : ∀ γ : Γ, γ ∈ letters)
+    (hnil : ∀ r ∈ nilRoots, (Sum.inl r : (Q × Nat) ⊕ Unit) ∈ solverStates m w)
+    (hany : ∀ r ∈ anyRoots, (Sum.inl r : (Q × Nat) ⊕ Unit) ∈ solverStates m w)
+    (hchar : ∀ r : Q × Nat, (Sum.inl r : (Q × Nat) ⊕ Unit) ∈ solverStates m w →
+      ∀ β : List Γ,
+        (((r ∈ nilRoots ∧ β = []) ∨ r ∈ anyRoots) ↔ target m w accept ⟨r, β⟩)) :
+    decideAcceptsFast m w (targetAutomatonOf letters nilRoots anyRoots)
+        (fastFuel m w letters) = true ↔
+      m.AcceptsWith accept w :=
+  acceptsWith_iff_decideAcceptsFast_of_stable hpop hletters hnil hany hchar
+    (Solver.satStableDp_saturateFix_fixFuel (letters := letters)
+      edges_nodup_targetAutomatonOf (edges_mem_candidateEdges hany)
+      rule_source_mem_solverStates (rule_pop_mem_letters hletters))
+
 /-! ## The three modes -/
 
 theorem acceptsWith_iff_decideEmptyStack {m : Alternating.Machine Q T Γ} {w : List T}
@@ -431,6 +489,61 @@ theorem acceptsWith_iff_decideFinalStateEmptyStack {m : Alternating.Machine Q T 
     (fun _ hr => inl_mem_solverStates_of_mem_endRootsIn hr)
     (fun _ hr => inl_mem_solverStates_of_mem_vacuousRoots hr) char_finalStateEmptyStack
     hstable
+
+/-! ## The three modes, on the optimized path -/
+
+theorem acceptsWith_iff_decideEmptyStackFast {m : Alternating.Machine Q T Γ} {w : List T}
+    {letters : List Γ} (hpop : PopsOne m) (hletters : ∀ γ : Γ, γ ∈ letters) {fuel : Nat}
+    (hstable : StableFast m w (targetEmptyStack m w letters) fuel) :
+    decideEmptyStackFast m w letters fuel = true ↔ m.AcceptsWith Config.EmptyStack w :=
+  acceptsWith_iff_decideAcceptsFast_of_stable hpop hletters
+    (fun _ hr => inl_mem_solverStates_of_mem_endRoots hr)
+    (fun _ hr => inl_mem_solverStates_of_mem_vacuousRoots hr) char_emptyStack hstable
+
+theorem acceptsWith_iff_decideFinalStateFast {m : Alternating.Machine Q T Γ} {w : List T}
+    {letters : List Γ} {F : List Q} (hpop : PopsOne m) (hletters : ∀ γ : Γ, γ ∈ letters)
+    {fuel : Nat} (hstable : StableFast m w (targetFinalState m w letters F) fuel) :
+    decideFinalStateFast m w letters F fuel = true ↔
+      m.AcceptsWith (Config.FinalState {q | q ∈ F}) w :=
+  acceptsWith_iff_decideAcceptsFast_of_stable hpop hletters (fun _ hr => absurd hr (by simp))
+    (fun r hr => by
+      rcases List.mem_append.1 hr with hr | hr
+      · exact inl_mem_solverStates_of_mem_endRootsIn hr
+      · exact inl_mem_solverStates_of_mem_vacuousRoots hr)
+    char_finalState hstable
+
+theorem acceptsWith_iff_decideFinalStateEmptyStackFast {m : Alternating.Machine Q T Γ}
+    {w : List T} {letters : List Γ} {F : List Q} (hpop : PopsOne m)
+    (hletters : ∀ γ : Γ, γ ∈ letters) {fuel : Nat}
+    (hstable : StableFast m w (targetFinalStateEmptyStack m w letters F) fuel) :
+    decideFinalStateEmptyStackFast m w letters F fuel = true ↔
+      m.AcceptsWith (Config.FinalStateEmptyStack {q | q ∈ F}) w :=
+  acceptsWith_iff_decideAcceptsFast_of_stable hpop hletters
+    (fun _ hr => inl_mem_solverStates_of_mem_endRootsIn hr)
+    (fun _ hr => inl_mem_solverStates_of_mem_vacuousRoots hr) char_finalStateEmptyStack
+    hstable
+
+/-! ## The two solvers agree
+
+Both decisions are equivalent to the same statement about the machine, so wherever both
+stability checks hold they are the same Boolean. -/
+
+theorem decideAcceptsFast_eq_decideAccepts {m : Alternating.Machine Q T Γ} {w : List T}
+    {letters : List Γ} {nilRoots anyRoots : List (Q × Nat)}
+    {accept : Config Q T Γ → Prop} (hpop : PopsOne m)
+    (hletters : ∀ γ : Γ, γ ∈ letters)
+    (hnil : ∀ r ∈ nilRoots, (Sum.inl r : (Q × Nat) ⊕ Unit) ∈ solverStates m w)
+    (hany : ∀ r ∈ anyRoots, (Sum.inl r : (Q × Nat) ⊕ Unit) ∈ solverStates m w)
+    (hchar : ∀ r : Q × Nat, (Sum.inl r : (Q × Nat) ⊕ Unit) ∈ solverStates m w →
+      ∀ β : List Γ,
+        (((r ∈ nilRoots ∧ β = []) ∨ r ∈ anyRoots) ↔ target m w accept ⟨r, β⟩))
+    {n fuel : Nat} (hstable : Stable m w (targetAutomatonOf letters nilRoots anyRoots) n)
+    (hstableFast : StableFast m w (targetAutomatonOf letters nilRoots anyRoots) fuel) :
+    decideAcceptsFast m w (targetAutomatonOf letters nilRoots anyRoots) fuel =
+      decideAccepts m w (targetAutomatonOf letters nilRoots anyRoots) n := by
+  rw [Bool.eq_iff_iff,
+    acceptsWith_iff_decideAcceptsFast_of_stable hpop hletters hnil hany hchar hstableFast]
+  exact (acceptsWith_iff_decideAccepts_of_stable hpop hletters hnil hany hchar hstable).symm
 
 end Target
 
