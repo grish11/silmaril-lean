@@ -346,4 +346,66 @@ theorem reaches_iff_acceptsCheck {states : List (P ⊕ X)} {letters : List Γ}
 
 end Soundness
 
+/-! ## Relativized to a domain of states
+
+A target automaton built from finite data cannot describe a target set that is unbounded in
+the control locations. These variants ask the denotation hypotheses only at the roots the
+construction can look at, named by `Dom`. They are what the
+[decision bridge](../Bridge/Thms.lean) uses. -/
+
+section Dom
+
+variable [DecidableEq P] [DecidableEq X] [DecidableEq Γ]
+
+/-- **Soundness, relativized.** -/
+theorem reaches_of_accepts_dom {states : List (P ⊕ X)} {letters : List Γ} {s : System P Γ}
+    {tgt : Config P Γ → Prop} {A₀ : Automaton (P ⊕ X) Γ} {Dom : (P ⊕ X) → Prop}
+    (hroot : NoRootTargets A₀)
+    (hdenote : ∀ p : P, Dom (Sum.inl p) → ∀ β, A₀.Accepts (Sum.inl p) β → tgt ⟨p, β⟩)
+    (hsrc : ∀ e ∈ A₀.edges, Dom e.source) (hfin : ∀ q ∈ A₀.final, Dom q)
+    (hA : ∀ e ∈ A₀.edges, e ∈ candidateEdges states letters)
+    (hsource : ∀ r ∈ s.rules, (Sum.inl r.source : P ⊕ X) ∈ states)
+    (hpop : ∀ r ∈ s.rules, r.pop ∈ letters)
+    (hroots : ∀ r ∈ s.rules, ∀ tg ∈ r.targets, (Sum.inl tg.location : P ⊕ X) ∈ states)
+    (n : Nat) {c : Config P Γ} (h : configSet (saturate states s A₀ n) c) :
+    s.Reaches tgt c :=
+  Proofs.Computability.Pds.Saturation.reaches_of_accepts_dom (letters := letters) hroot
+    hdenote hsrc hfin hA hsource hpop hroots n h
+
+omit [DecidableEq P] [DecidableEq X] [DecidableEq Γ] in
+/-- **Completeness, relativized.** -/
+theorem accepts_of_reaches_dom {s : System P Γ} {A A₀ : Automaton (P ⊕ X) Γ}
+    {Dom : (P ⊕ X) → Prop} (hclosed : SatClosed s A)
+    (hedges : ∀ e ∈ A₀.edges, e ∈ A.edges) (hfinal : ∀ q ∈ A₀.final, q ∈ A.final)
+    {tgt : Config P Γ → Prop}
+    (htarget : ∀ c, Dom (Sum.inl c.location) → tgt c → configSet A₀ c)
+    (hdomRule : ∀ r ∈ s.rules, ∀ tg ∈ r.targets, Dom (Sum.inl (Target.location tg)))
+    {c : Config P Γ} (h : s.Reaches tgt c) (hc : Dom (Sum.inl c.location)) :
+    configSet A c :=
+  Proofs.Computability.Pds.Saturation.accepts_of_reaches_dom hclosed hedges hfinal htarget
+    hdomRule h hc
+
+/-- **The relativized decision procedure.** The Boolean check decides reachability at every
+configuration whose control location satisfies `Dom`, assuming the target automaton
+describes the target set exactly at the `Dom` roots. -/
+theorem reaches_iff_acceptsCheck_dom {states : List (P ⊕ X)} {letters : List Γ}
+    {s : System P Γ} {tgt : Config P Γ → Prop} {A₀ : Automaton (P ⊕ X) Γ}
+    {Dom : (P ⊕ X) → Prop} (hnodup : A₀.edges.Nodup) (hroot : NoRootTargets A₀)
+    (hdenote : ∀ p : P, Dom (Sum.inl p) → ∀ β, A₀.Accepts (Sum.inl p) β → tgt ⟨p, β⟩)
+    (hdenote' : ∀ c, Dom (Sum.inl c.location) → tgt c → configSet A₀ c)
+    (hsrc : ∀ e ∈ A₀.edges, Dom e.source) (hfin : ∀ q ∈ A₀.final, Dom q)
+    (hA : ∀ e ∈ A₀.edges, e ∈ candidateEdges states letters)
+    (hsource : ∀ r ∈ s.rules, (Sum.inl r.source : P ⊕ X) ∈ states)
+    (hpop : ∀ r ∈ s.rules, r.pop ∈ letters)
+    (hroots : ∀ r ∈ s.rules, ∀ tg ∈ r.targets, (Sum.inl tg.location : P ⊕ X) ∈ states)
+    (hdomRule : ∀ r ∈ s.rules, ∀ tg ∈ r.targets, Dom (Sum.inl (Target.location tg)))
+    {n : Nat} (hn : states.length * (letters.length * 2 ^ states.length) ≤ n)
+    {c : Config P Γ} (hc : Dom (Sum.inl c.location)) :
+    acceptsCheck (saturate states s A₀ n) (Sum.inl c.location) c.stack = true ↔
+      s.Reaches tgt c :=
+  Proofs.Computability.Pds.Saturation.reaches_iff_acceptsCheck_dom (letters := letters)
+    hnodup hroot hdenote hdenote' hsrc hfin hA hsource hpop hroots hdomRule hn hc
+
+end Dom
+
 end Silmaril.Computability.Pds.Saturation

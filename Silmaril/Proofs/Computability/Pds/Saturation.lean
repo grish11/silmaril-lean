@@ -549,6 +549,30 @@ theorem accepts_of_reaches {s : System P Γ} {A A₀ : Automaton (P ⊕ X) Γ}
     exact Automaton.Accepts.cons e he (by rw [hesource, hsource]) hletter
       fun q hq => hpall q ((htargets q).1 hq)
 
+/-- **Completeness, relativized to a domain of states.** The target-set hypothesis is
+needed only at configurations whose control location satisfies `Dom`, which is enough when
+`Dom` holds of every location a rule can enter. -/
+theorem accepts_of_reaches_dom {s : System P Γ} {A A₀ : Automaton (P ⊕ X) Γ}
+    {Dom : (P ⊕ X) → Prop} (hclosed : SatClosed s A)
+    (hedges : ∀ e ∈ A₀.edges, e ∈ A.edges) (hfinal : ∀ q ∈ A₀.final, q ∈ A.final)
+    {tgt : Config P Γ → Prop}
+    (htarget : ∀ c, Dom (Sum.inl c.location) → tgt c → configSet A₀ c)
+    (hdomRule : ∀ r ∈ s.rules, ∀ tg ∈ r.targets, Dom (Sum.inl (Target.location tg)))
+    {c : Config P Γ} (h : s.Reaches tgt c) : Dom (Sum.inl c.location) → configSet A c := by
+  induction h with
+  | @leaf c hc => exact fun hdom => accepts_mono hedges hfinal (htarget c hdom hc)
+  | @rule c r hr hsource rest hstack _ ih =>
+    intro _
+    obtain ⟨parts, hparts, hpall⟩ :=
+      exists_parts (A := A) (f := fun tg => (Sum.inl (Target.location tg) : P ⊕ X))
+        (g := Target.push) (v := rest) r.targets
+        fun tg htg => exists_leads_of_accepts_append _ _ (ih tg htg (hdomRule r hr tg htg))
+    obtain ⟨e, he, hesource, hletter, htargets⟩ := hclosed r hr parts hparts
+    show A.Accepts (Sum.inl c.location) c.stack
+    rw [hstack]
+    exact Automaton.Accepts.cons e he (by rw [hesource, hsource]) hletter
+      fun q hq => hpall q ((htargets q).1 hq)
+
 /-! ## Executable acceptance -/
 
 section Check
@@ -744,6 +768,101 @@ theorem reaches_of_accepts {states : List (P ⊕ X)} {letters : List Γ} {s : Sy
     exact interp_final_base hdenote
   exact interp_of_accepts
     (edgeValid_saturate (letters := letters) hroot hdenote hA hsource hpop hroots n) hfinal h
+
+/-! ### Relativized to a domain of states
+
+The target-set hypotheses are needed only at the control roots the construction can ever
+look at. `Dom` names those; the solver then applies to a target set that is described
+exactly only there, which is what a target automaton built from finite data can achieve. -/
+
+omit [DecidableEq P] [DecidableEq X] [DecidableEq Γ] in
+theorem interp_of_accepts_base_dom {s : System P Γ} {tgt : Config P Γ → Prop}
+    {A₀ : Automaton (P ⊕ X) Γ} {Dom : (P ⊕ X) → Prop}
+    (hdenote : ∀ p : P, Dom (Sum.inl p) → ∀ β, A₀.Accepts (Sum.inl p) β → tgt ⟨p, β⟩) :
+    ∀ (q : P ⊕ X), Dom q → ∀ (w : List Γ), A₀.Accepts q w → Interp s tgt A₀ q w := by
+  intro q hq w h
+  cases q with
+  | inl p => exact System.Reaches.leaf (hdenote p hq w h)
+  | inr x => exact h
+
+omit [DecidableEq P] [DecidableEq X] [DecidableEq Γ] in
+theorem interp_final_base_dom {s : System P Γ} {tgt : Config P Γ → Prop}
+    {A₀ : Automaton (P ⊕ X) Γ} {Dom : (P ⊕ X) → Prop}
+    (hdenote : ∀ p : P, Dom (Sum.inl p) → ∀ β, A₀.Accepts (Sum.inl p) β → tgt ⟨p, β⟩)
+    (hfin : ∀ q ∈ A₀.final, Dom q) : ∀ q ∈ A₀.final, Interp s tgt A₀ q [] := fun q hq =>
+  interp_of_accepts_base_dom hdenote q (hfin q hq) [] (.nil hq)
+
+omit [DecidableEq P] [DecidableEq X] [DecidableEq Γ] in
+theorem edgeValid_base_dom {s : System P Γ} {tgt : Config P Γ → Prop}
+    {A₀ : Automaton (P ⊕ X) Γ} {Dom : (P ⊕ X) → Prop} (hroot : NoRootTargets A₀)
+    (hdenote : ∀ p : P, Dom (Sum.inl p) → ∀ β, A₀.Accepts (Sum.inl p) β → tgt ⟨p, β⟩)
+    (hsrc : ∀ e ∈ A₀.edges, Dom e.source) {e : Edge (P ⊕ X) Γ} (he : e ∈ A₀.edges) :
+    EdgeValid s tgt A₀ e := by
+  intro rest hobl
+  refine interp_of_accepts_base_dom hdenote _ (hsrc e he) _
+    (.cons e he rfl rfl fun t ht => ?_)
+  obtain ⟨x, hx⟩ := hroot e he t ht
+  subst hx
+  exact hobl _ ht
+
+theorem edgeValid_saturate_dom {states : List (P ⊕ X)} {letters : List Γ} {s : System P Γ}
+    {tgt : Config P Γ → Prop} {A₀ : Automaton (P ⊕ X) Γ} {Dom : (P ⊕ X) → Prop}
+    (hroot : NoRootTargets A₀)
+    (hdenote : ∀ p : P, Dom (Sum.inl p) → ∀ β, A₀.Accepts (Sum.inl p) β → tgt ⟨p, β⟩)
+    (hsrc : ∀ e ∈ A₀.edges, Dom e.source)
+    (hA : ∀ e ∈ A₀.edges, e ∈ candidateEdges states letters)
+    (hsource : ∀ r ∈ s.rules, (Sum.inl r.source : P ⊕ X) ∈ states)
+    (hpop : ∀ r ∈ s.rules, r.pop ∈ letters)
+    (hroots : ∀ r ∈ s.rules, ∀ tg ∈ r.targets, (Sum.inl tg.location : P ⊕ X) ∈ states) :
+    ∀ (n : Nat), ∀ e ∈ (saturate states s A₀ n).edges, EdgeValid s tgt A₀ e := by
+  intro n
+  induction n with
+  | zero => exact fun e he => edgeValid_base_dom hroot hdenote hsrc he
+  | succ n ih =>
+    exact edgeValid_satStep (targets_states_saturate hA hsource hpop n) hroots ih
+
+/-- **Soundness, relativized to a domain of states.** -/
+theorem reaches_of_accepts_dom {states : List (P ⊕ X)} {letters : List Γ} {s : System P Γ}
+    {tgt : Config P Γ → Prop} {A₀ : Automaton (P ⊕ X) Γ} {Dom : (P ⊕ X) → Prop}
+    (hroot : NoRootTargets A₀)
+    (hdenote : ∀ p : P, Dom (Sum.inl p) → ∀ β, A₀.Accepts (Sum.inl p) β → tgt ⟨p, β⟩)
+    (hsrc : ∀ e ∈ A₀.edges, Dom e.source) (hfin : ∀ q ∈ A₀.final, Dom q)
+    (hA : ∀ e ∈ A₀.edges, e ∈ candidateEdges states letters)
+    (hsource : ∀ r ∈ s.rules, (Sum.inl r.source : P ⊕ X) ∈ states)
+    (hpop : ∀ r ∈ s.rules, r.pop ∈ letters)
+    (hroots : ∀ r ∈ s.rules, ∀ tg ∈ r.targets, (Sum.inl tg.location : P ⊕ X) ∈ states)
+    (n : Nat) {c : Config P Γ} (h : configSet (saturate states s A₀ n) c) :
+    s.Reaches tgt c := by
+  have hfinal : ∀ q ∈ (saturate states s A₀ n).final, Interp s tgt A₀ q [] := by
+    rw [final_saturate n]
+    exact interp_final_base_dom hdenote hfin
+  exact interp_of_accepts
+    (edgeValid_saturate_dom (letters := letters) hroot hdenote hsrc hA hsource hpop hroots n)
+    hfinal h
+
+/-- **The relativized decision procedure.** -/
+theorem reaches_iff_acceptsCheck_dom {states : List (P ⊕ X)} {letters : List Γ}
+    {s : System P Γ} {tgt : Config P Γ → Prop} {A₀ : Automaton (P ⊕ X) Γ}
+    {Dom : (P ⊕ X) → Prop} (hnodup : A₀.edges.Nodup) (hroot : NoRootTargets A₀)
+    (hdenote : ∀ p : P, Dom (Sum.inl p) → ∀ β, A₀.Accepts (Sum.inl p) β → tgt ⟨p, β⟩)
+    (hdenote' : ∀ c, Dom (Sum.inl c.location) → tgt c → configSet A₀ c)
+    (hsrc : ∀ e ∈ A₀.edges, Dom e.source) (hfin : ∀ q ∈ A₀.final, Dom q)
+    (hA : ∀ e ∈ A₀.edges, e ∈ candidateEdges states letters)
+    (hsource : ∀ r ∈ s.rules, (Sum.inl r.source : P ⊕ X) ∈ states)
+    (hpop : ∀ r ∈ s.rules, r.pop ∈ letters)
+    (hroots : ∀ r ∈ s.rules, ∀ tg ∈ r.targets, (Sum.inl tg.location : P ⊕ X) ∈ states)
+    (hdomRule : ∀ r ∈ s.rules, ∀ tg ∈ r.targets, Dom (Sum.inl (Target.location tg)))
+    {n : Nat} (hn : states.length * (letters.length * 2 ^ states.length) ≤ n)
+    {c : Config P Γ} (hc : Dom (Sum.inl c.location)) :
+    acceptsCheck (saturate states s A₀ n) (Sum.inl c.location) c.stack = true ↔
+      s.Reaches tgt c := by
+  rw [acceptsCheck_eq_true_iff]
+  refine ⟨reaches_of_accepts_dom (letters := letters) hroot hdenote hsrc hfin hA hsource
+    hpop hroots n, fun h => ?_⟩
+  exact accepts_of_reaches_dom
+    (satClosed_saturate_of_le (letters := letters) hnodup hA hsource hpop hroots hn)
+    (edges_subset_saturate n) (by rw [final_saturate n]; exact fun q hq => hq) hdenote'
+    hdomRule h hc
 
 /-! ### The decision procedure -/
 
