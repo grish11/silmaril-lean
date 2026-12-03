@@ -450,7 +450,7 @@ private theorem end_tree :
     · have cmp : (off == (0 : Int)) = false := beq_eq_false_iff_ne.mpr here
       simp [List.lookup, cmp]; rfl
 
-private theorem access_run :
+theorem close_access_stable :
     accessAll (written 0).blocks (written 0).calls protector plan = some (written 0).blocks := by
   have selected : (written 0).blocks address.1 = some activeTree := by rw [written_blocks, ite_eq_left rfl]
   unfold accessAll
@@ -476,12 +476,12 @@ private theorem live : protector ∈ (written 0).calls := by decide
 theorem close_leaf :
     SuffixStep (written 0) (exit protector) (.inl afterExit) closed :=
   suffix_step_exit_iff.mpr (step_exit_iff.mpr
-    ⟨rfl, plan, (written 0).blocks, live, covering, access_run, rfl⟩)
+    ⟨rfl, plan, (written 0).blocks, live, covering, close_access_stable, rfl⟩)
 
 theorem close_canonical {next : Sparse.State} {out : Thread}
     (actual : SuffixStep (written 0) (exit protector) out next) : next = closed := by
   obtain ⟨_, p, b, _, cover, computed, rfl⟩ := step_exit_iff.mp (suffix_step_exit_iff.mp actual)
-  cases accessAll_eq_of_covers cover covering computed access_run
+  cases accessAll_eq_of_covers cover covering computed close_access_stable
   rfl
 
 theorem freed_cell : SingletonCell closed.heap address := by
@@ -526,7 +526,7 @@ private theorem end_invert {table : OpenCall.Program} {out : Source.Expr} {next 
       cases expr
       cases bor with
       | endCallIS _ cover computed =>
-        cases accessAll_eq_of_covers cover covering computed access_run
+        cases accessAll_eq_of_covers cover covering computed close_access_stable
         exact ⟨rfl, rfl⟩
   · cases load with
     | copyBind red => cases red

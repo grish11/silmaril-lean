@@ -26,9 +26,9 @@ def writerMaps (base : Maps) (c : CallId) (entries : CallResource.ProtectionMap)
               source := writerView tag loc vs }
 
 /-- Publication turns the represented writer into a public tag and returns
-the call fragment with an empty payload. The physical call is still live. -/
-def publishedMaps (base : Maps) (c : CallId) (tag : Sparse.NumericTag) : Maps :=
-  { base with calls := callEntry c ∅
+the full strong payload. The physical call is still live. -/
+def publishedMaps (base : Maps) (c : CallId) (payload : CallResource.Payload) (tag : Sparse.NumericTag) : Maps :=
+  { base with calls := callEntry c payload
               tags := Iris.Std.insert base.tags tag .publicTag
               target := ∅
               source := ∅ }

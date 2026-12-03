@@ -28,9 +28,9 @@ theorem source_safe :
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example.source_safe
 
 /-- Dispatch, activate, discard the store's administrative poison, physically
-copy through the writer, and bind the actual observed scalar. -/
+copy through the writer, bind the observed scalar, and close before returning. -/
 theorem physical_run :
-    Concurrent.PoolSteps (Activation.Step (Program.denote table)) start [0, 0, 0, 0, 0] done :=
+    Concurrent.PoolSteps (Activation.Step (Program.denote table)) start [0, 0, 0, 0, 0, 0, 0] done :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example.physical_run
 
 variable {GF : BundledGFunctors.{0, 0, 0}} [CallResource.Resource GF] [TagView.Resource GF] [HeapView.Resource GF]
@@ -39,7 +39,7 @@ variable {GF : BundledGFunctors.{0, 0, 0}} [CallResource.Resource GF] [TagView.R
 local bi (IProp GF)
 
 /-- One guarded proof covers the actual installed dispatch, protected store,
-publication handoff, contextual copy and the value-binding continuation. -/
+publication handoff, contextual copy, EndCall and the public return. -/
 theorem guarded_sequence (names : Composite.Names) :
     ⊢ simulation (GF := GF) names (position .ready start) :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example.guarded_sequence names

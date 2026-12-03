@@ -3,6 +3,8 @@ module
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Defs
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.Defs
 
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.Defs
+
 @[expose] public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example
 
@@ -23,7 +25,10 @@ open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coher
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External.Frame (Let fillPool)
 
 def place : Sparse.Place := ⟨address, writerTag, 1⟩
-def copyLet : Let := ⟨some "loaded", .var "loaded"⟩
+def closeCode (value : Source.Expr) : Source.Expr :=
+  OpenCall.seq (.endCall (.val [.callId protector])) value
+
+def copyLet : Let := ⟨some "loaded", closeCode (.var "loaded")⟩
 def copyCode : Source.Expr := .letE copyLet.binder (.copy (.place place)) copyLet.tail
 def writeCode : Source.Expr := OpenCall.seq (.write (.place place) (.val [.integer 0])) copyCode
 
@@ -42,16 +47,22 @@ def discard : Example18.Pool := singleton (OpenCall.seq (.val [.poison]) copyCod
 def hole : Example18.Pool := singleton (.copy (.place place)) (written 0)
 def atCopy : Example18.Pool := fillPool [copyLet] 0 hole
 def bound : Example18.Pool := Copy.Selected.returned [copyLet] 0 hole [.integer 0] (written 0)
-def done : Example18.Pool := ⟨[.inr (.val [.integer 0])], written 0⟩
+def atClose : Example18.Pool := singleton (closeCode (.val [.integer 0])) (written 0)
+def closeResult : Example18.Pool :=
+  singleton (OpenCall.seq (.val [.poison]) (.val [.integer 0])) Cleanup.EmptyMain.closed
+def done : Example18.Pool := ⟨[.inr (.val [.integer 0])], Cleanup.EmptyMain.closed⟩
 
 def entries : CallResource.ProtectionMap := Iris.Std.insert ∅ address (.ensuringAccess .strongly)
 def base : Maps := { Maps.empty with tags := protectedTags }
 def preMaps : Maps := writerMaps base protector entries writerTag address .poison .poison
-def postMaps : Maps := publishedMaps { base with tags := TagView.Mixed.activateKind base.tags writerTag } protector writerTag
+def postMaps : Maps := publishedMaps { base with tags := TagView.Mixed.activateKind base.tags writerTag } protector payload writerTag
+
+def closedMaps : Maps := { postMaps with calls := ∅ }
 
 inductive Phase where
   | ready
   | published
+  | closed
 
 def position (phase : Phase) (pool : Example18.Pool) : Position Phase :=
   ⟨phase, 0, pool, pool⟩
@@ -65,6 +76,7 @@ def world (names : Composite.Names) : Assertion GF Phase :=
   fun pos => match pos.phase with
   | .ready => WithPublicHeap names table table Eq preMaps pos.target.state pos.source.state
   | .published => Copy.Selected.world names table table Eq postMaps pos
+  | .closed => Copy.Selected.world names table table Eq closedMaps pos
 
 /-- The caller keeps its separate public root token across both effects. -/
 def caller (names : Composite.Names) : IProp GF :=
@@ -75,17 +87,19 @@ instance (names : Composite.Names) : Persistent (caller (GF := GF) names) := by
   infer_instance
 
 def publishedResources (names : Composite.Names) : IProp GF :=
-  iprop(CallResource.Fragment names.borrow.calls protector ∅ ∗ caller names)
+  iprop(CallResource.Fragment names.borrow.calls protector payload ∗ caller names)
 
 def localResources (names : Composite.Names) : Assertion GF Phase :=
   fun pos => match pos.phase with
   | .ready => iprop(CallResource.Fragment names.borrow.calls protector payload ∗
       Writer names.borrow .reserved address writerTag .poison .poison ∗ caller names)
   | .published => publishedResources names
+  | .closed => caller names
 
 def post (names : Composite.Names) : Assertion GF Phase :=
-  fun pos => iprop(⌜pos.target = done ∧ pos.source = done⌝ ∗
-    Results names.borrow.tags names.publicCalls [.integer 0] [.integer 0] ∗ publishedResources names)
+  fun pos => iprop(⌜pos.target = done ∧ pos.source = done ∧
+      CallResource.Public.Dead pos.target.state pos.source.state protector⌝ ∗
+    Results names.borrow.tags names.publicCalls [.integer 0] [.integer 0] ∗ caller names)
 
 def simulation (names : Composite.Names) : Assertion GF Phase :=
   Sim (Activation.Step (Program.denote table)) (Activation.Step (Program.denote table))
