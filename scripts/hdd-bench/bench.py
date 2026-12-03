@@ -2,6 +2,7 @@
 """Measure matched Lean slice checks against one raw input on Linux."""
 
 import argparse
+from contextlib import suppress
 from dataclasses import dataclass
 import hashlib
 import json
@@ -195,7 +196,8 @@ class Run:
                     exit_code = child.wait(timeout=timeout)
                     status = "ok" if exit_code == 0 else "error"
                 except subprocess.TimeoutExpired:
-                    os.killpg(child.pid, signal.SIGKILL)
+                    with suppress(ProcessLookupError):
+                        os.killpg(child.pid, signal.SIGKILL)
                     exit_code = child.wait()
                     status = "timeout"
             wall = time.perf_counter() - started
