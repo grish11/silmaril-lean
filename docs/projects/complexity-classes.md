@@ -10,11 +10,13 @@ Inputs are natural numbers encoded as finite Boolean words. `InputEncoding.binar
 
 `HasClockedRecognizer` remains available for accepts-by-deadline semantics. Its bound applies to true instances only. The theorem `hasClockedRecognizer_iff_hasTimeDecider` requires a certified clock compiler before treating it as equivalent to a total decider.
 
-`NP` is currently the polynomial-certificate formulation. A witness is a natural number `w` and the verifier receives `Nat.pair input w`. The API charges both the certificate word length and the verifier's accepting transition count. It does not assert an equivalence with a nondeterministic TM.
+`NP` is the accepting polynomial-certificate formulation with independent clocks for pair length and runtime. For an input `n` and a certificate `w`, the verifier receives the word for `Nat.pair n w`. The cap bounds the length of that entire word in terms of the word length of `n`. The runtime clock bounds transitions to an accepting halt in terms of the pair word length.
 
-`NP_total` adds a charged total-checker formulation. It supplies a Boolean result for every encoded input within the same polynomial clock, and a language specification tied to those results. `np_total_subset_np` proves that this all-input checker implies the existing accepting-certificate formulation. The proof uses `Program.Returns.result_unique` to connect an accepting result to the total checker result. The `verified` predicate is constrained by that TM2 contract and carries no independent computation cost.
+`HasTotalPolynomialVerifier` keeps the pair-length cap and requires a Boolean result on every encoded input within an independent polynomial runtime clock. The `verified` predicate is the acceptance specification of that fixed TM2 program. `np_iff_hasTotalPolynomialVerifier` proves the equivalence. In the reverse direction, a certificate is verified exactly when its run has an accepting halt within the verifier's runtime clock, by totality and `Program.Returns.result_unique`.
 
-`hasPolynomialDecider_acceptsWithin` is the simulation-backed primitive for totalization. It invokes the existing `PolynomialTally.compiler`, which constructs the deadline as a unary TM2 fuel stack and runs the bounded source simulator. Its Boolean result is equivalent to an accepting first halt within the inclusive deadline, and its runtime pays the setup and simulation overhead through a polynomial clock. `np_has_total_certificate_checker` applies this primitive to an NP verifier. It preserves the original certificate-length cap and returns a separately quantified polynomial runtime clock for the total checker.
+`hasPolynomialDecider_acceptsWithin` invokes `PolynomialTally.compiler`, which constructs the deadline as a unary TM2 fuel stack and runs the bounded source simulator. Its Boolean result detects an accepting first halt within the inclusive deadline, and its runtime clock charges setup and simulation. `np_has_total_certificate_checker` applies that construction while preserving the original cap on pair length.
+
+`HasPolynomialCertificate` and `NP_total` retain their original one-clock definitions. `HasPolynomialCertificate.toNP` and `hasTotalPolynomialVerifier_of_np_total` reuse the legacy clock in both positions. `hasPolynomialCertificate_of_np_total` preserves the one-clock implication.
 
 `coNP` is defined by complementing the language in the `NP` predicate. `coNP_def` exposes that definition as a theorem.
 
@@ -26,7 +28,9 @@ Inputs are natural numbers encoded as finite Boolean words. `InputEncoding.binar
 
 ## Deferred obligations
 
-The result does not yet inhabit the older `NP_total` predicate, whose current record requires one clock to bound both verifier runtime and permitted pair size. A follow-up can either strengthen that predicate to carry separate clocks or prove a polynomial clock domination lemma that combines the two clocks. An explicit TM2 embedding that takes a deterministic decider and constructs a verifier which reads and ignores a one-branch certificate remains open. A nondeterministic TM equivalence still requires a branching machine and a simulation theorem. Resource-preserving composition lemmas are needed before claiming closure under reductions, union, intersection, or polynomial-time many-one transformations. A canonical binary concatenation codec with a proved size bound is still needed if `Nat.pair` is replaced.
+The converse for the legacy one-clock predicates remains open. Raising the size cap to dominate the compiled runtime can admit new accepting pairs. A proof along that route would need a charged size filter enforcing the original cap, or a simulation that fits the original shared clock.
+
+An explicit TM2 embedding of deterministic deciders into certificate verifiers remains open. A nondeterministic TM equivalence requires a branching machine and a simulation theorem. Resource-preserving composition lemmas are needed for closure under reductions, union, intersection, or polynomial-time many-one transformations. Replacing `Nat.pair` with a canonical binary concatenation codec would require a size bound for that codec.
 
 PSPACE-to-time consequences require a model-specific configuration cardinality theorem and a clock for the exhaustive bounded simulation. EXPTIME and PSPACE comparisons therefore remain open. Alternating pushdown complexity is a planned view-level bridge and does not belong in the automata or grammar modules in this change.
 
