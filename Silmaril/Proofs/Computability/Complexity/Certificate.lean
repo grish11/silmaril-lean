@@ -22,13 +22,20 @@ theorem boundedVerifier {encoding : InputEncoding} (verifier : Program) (deadlin
     (exists_congr fun steps => and_congr_left' (verifier.firstHalt_acceptOnly encoding m steps))⟩
 
 theorem npHasTotalCertificateChecker {encoding : InputEncoding} {language : Language}
-    (accepting : NP encoding language) :
-    ∃ cap : PolynomialClock, ∃ verified : Language,
-      HasTimeDecider .polynomial encoding verified ∧
-      ∀ n, language n ↔ ∃ certificate,
-        encoding.size (Nat.pair n certificate) ≤ cap.budget (encoding.size n) ∧
-        verified (Nat.pair n certificate) := by
-  obtain ⟨verifier, cap, specification⟩ := accepting
-  exact ⟨cap, _, boundedVerifier verifier cap, specification⟩
+    (accepting : NP encoding language) : HasTotalPolynomialVerifier encoding language := by
+  obtain ⟨verifier, cap, deadline, specification⟩ := accepting
+  exact ⟨cap, _, boundedVerifier verifier deadline, specification⟩
+
+theorem npOfTotalPolynomialVerifier {encoding : InputEncoding} {language : Language}
+    (total : HasTotalPolynomialVerifier encoding language) : NP encoding language := by
+  obtain ⟨cap, verified, ⟨verifier, runtime, runs⟩, specification⟩ := total
+  refine ⟨verifier, cap, runtime, fun n => (specification n).trans ?_⟩
+  refine exists_congr fun certificate => and_congr_right' ?_
+  obtain ⟨result, steps, returns, within, correct⟩ := runs (Nat.pair n certificate)
+  constructor
+  · intro valid
+    exact ⟨steps, (correct.mpr valid) ▸ returns, within⟩
+  · rintro ⟨_, accepts, _⟩
+    exact correct.mp (Program.Returns.result_unique returns accepts)
 
 end Silmaril.Proofs.Computability.Complexity

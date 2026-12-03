@@ -31,9 +31,8 @@ def EXPTIME (encoding : InputEncoding) (language : Language) : Prop :=
 
 def EXPTIME_binary (language : Language) : Prop := EXPTIME .binary language
 
-/-! A verifier reads the encoded pair `Nat.pair input certificate`.  The
-certificate bound is measured in the same finite word encoding as the input.
-Both the witness length and verifier transitions are charged explicitly. -/
+/-- The original accepting verifier formulation with one clock for both pair
+length and runtime. -/
 def HasPolynomialCertificate (encoding : InputEncoding) (language : Language) : Prop :=
   ∃ verifier : Program, ∃ clock : PolynomialClock, ∀ n,
     language n ↔ ∃ certificate,
@@ -41,10 +40,8 @@ def HasPolynomialCertificate (encoding : InputEncoding) (language : Language) : 
       ∃ steps, verifier.Returns encoding (Nat.pair n certificate) true steps ∧
         steps ≤ clock.budget (encoding.size (Nat.pair n certificate))
 
-/-! This formulation additionally requires the verifier to return a Boolean on
-every encoded input within the same charged clock. The language `verified` is
-tied to that machine contract below, so it is a specification of a total
-checker rather than an uncharged host-language computation. -/
+/-- The original total verifier formulation with one clock for both pair
+length and runtime. -/
 def HasPolynomialCertificateDecider (encoding : InputEncoding) (language : Language) : Prop :=
   ∃ verifier : Program, ∃ clock : PolynomialClock, ∃ verified : Language,
     (∀ m, ∃ result steps,
@@ -55,9 +52,26 @@ def HasPolynomialCertificateDecider (encoding : InputEncoding) (language : Langu
       encoding.size (Nat.pair n certificate) ≤ clock.budget (encoding.size n) ∧
       verified (Nat.pair n certificate)
 
+/-- The cap bounds the encoded pair length as a function of the original
+input length. The runtime clock bounds transitions to an accepting halt as a
+function of the encoded pair length. -/
 def NP (encoding : InputEncoding) (language : Language) : Prop :=
-  HasPolynomialCertificate encoding language
+  ∃ verifier : Program, ∃ cap runtime : PolynomialClock, ∀ n,
+    language n ↔ ∃ certificate,
+      encoding.size (Nat.pair n certificate) ≤ cap.budget (encoding.size n) ∧
+      ∃ steps, verifier.Returns encoding (Nat.pair n certificate) true steps ∧
+        steps ≤ runtime.budget (encoding.size (Nat.pair n certificate))
 
+/-- A total TM2 verifier with its own polynomial runtime clock, quantified in
+`HasTimeDecider`. The cap on encoded pair length is independent. -/
+def HasTotalPolynomialVerifier (encoding : InputEncoding) (language : Language) : Prop :=
+  ∃ cap : PolynomialClock, ∃ verified : Language,
+    HasTimeDecider .polynomial encoding verified ∧
+    ∀ n, language n ↔ ∃ certificate,
+      encoding.size (Nat.pair n certificate) ≤ cap.budget (encoding.size n) ∧
+      verified (Nat.pair n certificate)
+
+/-- Compatibility name for the original total verifier with one clock. -/
 def NP_total (encoding : InputEncoding) (language : Language) : Prop :=
   HasPolynomialCertificateDecider encoding language
 

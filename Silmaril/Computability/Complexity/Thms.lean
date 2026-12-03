@@ -43,23 +43,25 @@ theorem np_has_total_certificate_checker {encoding : InputEncoding} {language : 
         verified (Nat.pair n certificate) :=
   Proofs.Computability.Complexity.npHasTotalCertificateChecker accepting
 
+/-- Both formulations use the same encoded-pair cap. Clocked simulation
+supplies the total verifier's runtime bound. -/
+theorem np_iff_hasTotalPolynomialVerifier {encoding : InputEncoding} {language : Language} :
+    NP encoding language ↔ HasTotalPolynomialVerifier encoding language :=
+  ⟨np_has_total_certificate_checker, Proofs.Computability.Complexity.npOfTotalPolynomialVerifier⟩
+
+theorem HasPolynomialCertificate.toNP {encoding : InputEncoding} {language : Language}
+    (accepting : HasPolynomialCertificate encoding language) : NP encoding language :=
+  let ⟨verifier, clock, specification⟩ := accepting
+  ⟨verifier, clock, clock, specification⟩
+
+theorem hasTotalPolynomialVerifier_of_np_total {encoding : InputEncoding} {language : Language}
+    (total : NP_total encoding language) : HasTotalPolynomialVerifier encoding language :=
+  let ⟨verifier, clock, verified, runs, specification⟩ := total
+  ⟨clock, verified, ⟨verifier, clock, runs⟩, specification⟩
+
 theorem np_total_subset_np {encoding : InputEncoding} {language : Language}
-    (total : NP_total encoding language) : NP encoding language := by
-  obtain ⟨verifier, clock, verified, total, specification⟩ := total
-  refine ⟨verifier, clock, fun n => ?_⟩
-  constructor
-  · intro member
-    obtain ⟨certificate, size, valid⟩ := (specification n).mp member
-    obtain ⟨result, steps, returns, within, result_spec⟩ := total (Nat.pair n certificate)
-    have result_true : result = true := result_spec.mpr valid
-    refine ⟨certificate, size, steps, ?_, within⟩
-    simpa [result_true] using returns
-  · rintro ⟨certificate, size, steps, returns, within⟩
-    apply (specification n).mpr
-    obtain ⟨result, _, totalReturns, _, result_spec⟩ := total (Nat.pair n certificate)
-    have result_true : result = true :=
-      (Program.Returns.result_unique returns totalReturns).symm
-    exact ⟨certificate, size, result_spec.mp result_true⟩
+    (total : NP_total encoding language) : NP encoding language :=
+  np_iff_hasTotalPolynomialVerifier.mpr (hasTotalPolynomialVerifier_of_np_total total)
 
 theorem SpaceDecider.decide_correct {encoding : InputEncoding} {language : Language}
     (decider : SpaceDecider encoding language) (n : Nat) :
