@@ -1191,6 +1191,16 @@ def observeComputedDictionary (space : Namespace) (context : CallContext) (name 
     | .error error => (⟨.error error, calls, none⟩, reached)
   finishGlobalWrites space result
 
+def observeAugmentedAssignment (space : Namespace) (context : CallContext) (name : String)
+    (op : Core.Closure.IntegerAugment) (right : Argument) : Effect × Heap :=
+  let invocation := prepareAugmentedAssignment (callbackSession space context.heap) name op right
+  let (observed, reached) := observeDirectCall space (invocation.runPrefix context.table context.fuel).2.state
+  let binding := do
+    let observation ← observed
+    let value ← observation.result.mapError .ofCall
+    return some (name, value)
+  finishGlobalWrites space (⟨binding, [], none⟩, reached)
+
 def observeUnpack (space : Namespace) (context : CallContext) (plan : SequenceUnpack Argument) :
     Effect × Heap :=
   let (observed, calls, reached) := observeArgumentIn space context plan.source
@@ -1785,6 +1795,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
     let (object, heap) := context.heap.materializeDictionary display
     (⟨.ok (some (name, .dictionary object)), [], none⟩, heap)
   | .bindComputedDictionary name items => observeComputedDictionary space context name items
+  | .augAssign name op right => observeAugmentedAssignment space context name op right
   | .textAssertion plan => observeTextAssertion space context.heap plan
   | .sequenceUnpack plan => finishGlobalWrites space (observeUnpack space context plan)
   | .itemMutation operation => finishGlobalWrites space (observeItemMutation space context operation)

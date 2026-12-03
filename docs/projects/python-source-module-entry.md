@@ -1183,6 +1183,33 @@ make check CHECK_TARGETS=+Silmaril.Languages.Python.Compile.ModuleEntry.Thms
 make check CHECK_TARGETS=+Silmaril.Languages.Python.Compile.ModuleEntry.Run.Thms
 ```
 
+## Module-level integer augmented assignment
+
+The source runner accepts augmented assignment to a bare name in the
+module body. It reads the target through the live module and builtin
+lookup, saves that value, and prepares the RHS once with the existing
+argument evaluator. A successful operation binds the result in the
+module. Any RHS writes already reached survive an operand or arithmetic
+failure, including writes to the target. Ordinary and Finite execution
+share the same body, with the existing projection preserving its event
+sequence and reached state.
+
+The arithmetic profile accepts exact integers for addition, subtraction,
+multiplication, true division, floor division, remainder, power, shifts
+and bitwise operations. True division uses the checked binary64 result.
+Zero divisors and negative shift counts raise their stock exceptions.
+Powers require a nonnegative exponent and a conservative 4096-bit
+result bound. Shifts accept counts up to 4096. Non-integer and
+out-of-profile operands stop at an explicit profile
+fault after preparation. Attribute and indexed targets, nested augmented
+statements, matrix multiplication, and mutable or custom in-place
+dispatch are outside this profile.
+
+The unchanged `testaugassign1.py` through `testaugassign11.py` family
+uses only module bindings and exact integer operands. It needs no
+supplemental names. The division fixture checks its result with a
+finite decimal literal using the stock numerical equality rules.
+
 ## Stock print lookup and unbound arguments
 
 The supplemental replay can resolve the stock `print` descriptor. The

@@ -97,6 +97,7 @@ mutual
   inductive Stmt where
     | assign (target : Name) (value : Expr)
     | assignTargets (targets : List Target) (value : Expr)
+    | augAssign (target : Name) (operator : BinaryOperator) (value : Expr)
     | delete (target : Name)
     | deleteTargets (targets : List Target)
     | expression (value : Expr)

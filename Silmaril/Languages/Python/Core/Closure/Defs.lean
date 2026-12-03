@@ -6,6 +6,7 @@ public import Silmaril.Languages.Python.Core.Module.ListObject.Defs
 public import Silmaril.Languages.Python.Core.Module.StockSet.Defs
 public import Silmaril.Languages.Python.Core.Text.Defs
 public import Silmaril.Languages.Python.Core.EvalText.Defs
+public import Mathlib.Data.Int.Bitwise
 
 /-! # Slot and cell interfaces for lowered Python closures -/
 
@@ -511,6 +512,7 @@ inductive Failure where
   | unsupportedStockClassReceiver
   | unsupportedEqualityOperands
   | unsupportedStockComparisonOperands
+  | unsupportedAugmentedAssignment
   | unsupportedPreparedCall
   | unsupportedExceptionContext
   | unsupportedHandlerFilter
@@ -598,6 +600,44 @@ def trueDivideInt (numerator divisor : Int) : Except RuntimeError Silmaril.Numer
   (Core.Binary64.trueDivide numerator divisor).mapError fun
     | .zeroDivisionError => .arithmetic .zeroDivisionError
     | .overflowError => .overflowError
+
+/-- Arithmetic used by an augmented assignment after both exact integer
+operands have been saved. The divisor and shift errors retain their stock payloads. -/
+inductive IntegerAugment where
+  | add | sub | mul | trueDiv | floorDiv | modulo | pow
+  | bitAnd | bitOr | bitXor | shiftLeft | shiftRight
+
+def IntegerAugment.eval (op : IntegerAugment) (left right : Value) : Except Failure Value := do
+  let .int lhs := left | throw .unsupportedAugmentedAssignment
+  let .int rhs := right | throw .unsupportedAugmentedAssignment
+  match op with
+  | .add => return .int (IntegerOp.add.eval lhs rhs)
+  | .sub => return .int (lhs - rhs)
+  | .mul => return .int (IntegerOp.mul.eval lhs rhs)
+  | .trueDiv =>
+    (trueDivideInt lhs rhs).map .float64 |>.mapError fun
+      | .arithmetic .zeroDivisionError => error .zeroDivisionError "division by zero"
+      | .overflowError => error .overflowError "integer division result too large for a float"
+      | other => .defined other
+  | .floorDiv => divide .floorDiv "integer division or modulo by zero" lhs rhs
+  | .modulo => divide .modulo "integer modulo by zero" lhs rhs
+  | .bitAnd => return .int (Int.land lhs rhs)
+  | .bitOr => return .int (Int.lor lhs rhs)
+  | .bitXor => return .int (Int.xor lhs rhs)
+  | .pow =>
+    unless 0 ≤ rhs ∧ (lhs.natAbs.log2 + 1) * rhs.toNat ≤ 4096 do throw .unsupportedAugmentedAssignment
+    return .int (lhs ^ rhs.toNat)
+  | .shiftLeft | .shiftRight =>
+    if rhs < 0 then throw (error .valueError "negative shift count")
+    unless rhs ≤ 4096 do throw .unsupportedAugmentedAssignment
+    return .int (match op with
+      | .shiftLeft => lhs <<< rhs.toNat
+      | _ => lhs >>> rhs.toNat)
+where
+  error (cls : ExceptionClass) (message : String) : Failure :=
+    .defined (.raisedInstance (.message cls (Core.Text.ofString message)))
+  divide (op : IntDivModOp) (message : String) (lhs rhs : Int) : Except Failure Value :=
+    (op.eval lhs rhs).map .int |>.mapError fun _ => error .zeroDivisionError message
 
 def floatDivisionResult
     (result : Except Core.Binary64.FloatDivisionError Silmaril.Numeric.Ieee754.F64.Finite) :
