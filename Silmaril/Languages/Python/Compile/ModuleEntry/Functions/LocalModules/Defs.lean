@@ -86,7 +86,7 @@ inductive Translation (scope : Scope) : Stmt → Statement → Prop where
       Translation scope (.assert_ (.comparison (.name left) [(.isNot, .name right)]) none)
         (.assertIdentity left right true)
 
-def check (scope : Scope) (moduleNames : List Name) : (source : Stmt) → Option {statement // Translation scope source statement}
+@[expose] def check (scope : Scope) (moduleNames : List Name) : (source : Stmt) → Option {statement // Translation scope source statement}
   | .importModule binding =>
     if requested : flatName binding.member then
       if bound : flatName (binding.alias.getD binding.member) then
