@@ -20,6 +20,8 @@ open Silmaril.Proofs.Computability.Pds.Table (loc_c0 loc_c0_val loc_key loc_skip
   loc_idx loc_idx_val loc_bk3 loc_noCtr)
 open Turing
 
+variable {L : Nat}
+
 /-! ## The machine reads the query
 
 Only the finish and the reserved `sw` labels differ from `queryProgram`, so every field of the
@@ -221,14 +223,14 @@ theorem loc_uses_rule (s : Sweep) (i sk bk rem key : Nat) (d : Ctr)
     (hd : (fRule s).uses d = true) : loc i sk bk rem key d = [] := by
   revert hd
   cases d <;>
-    simp [loc, locT, wst, rsts, Clause.fRule, Clause.fTargets, Clause.fTarget, Clause.fPush, fListAt, fNumAt, prodF, listF,
+    simp [loc, locT, wst, rsts, Clause.fRule, Clause.fTargets, Clause.fTarget, fListAt, fNumAt, prodF, listF,
       unaryF, usesOr, usesAdd, usesNone, lstCtr]
 
 theorem loc_uses_target (s : Sweep) (i sk bk rem key : Nat) (d : Ctr)
     (hd : (fTarget s).uses d = true) : loc i sk bk rem key d = [] := by
   revert hd
   cases d <;>
-    simp [loc, locT, wst, rsts, Clause.fTarget, Clause.fPush, fListAt, fNumAt, prodF, listF, unaryF, usesOr,
+    simp [loc, locT, wst, rsts, Clause.fTarget, fListAt, fNumAt, prodF, listF, unaryF, usesOr,
       usesAdd, usesNone, lstCtr]
 
 /-! ## A sweep's traversal prefix
@@ -240,7 +242,7 @@ theorem clPassA (s : Sweep) {bs : List Bool} {t : QueryTuple} {rest : List Bool}
     (h : specQuery bs = some (t, rest)) (i sk : Nat) (o : List Bool) :
     ∃ (j : Nat) (c x y : List Bool),
       j ≤ 4 * bs.length + 2 ∧ bs = c ++ x ∧ t.2.2.1.length ≤ bs.length ∧
-      x = t.2.2.1.flatMap (fRule s).enc ++ y ∧
+      decCountB (fRule s).spec t.2.2.1.length x = some (t.2.2.1, y) ∧
       RunsTo clProgram j
         (cfg .start (QLbl.lst (.ls' s .states) LPos.l1) bs o (loc i sk 0 0 0))
         (cfg .start (QLbl.lst (.ls' s .rules) LPos.loop) x (c.reverse ++ o)
@@ -260,11 +262,6 @@ theorem clPassA (s : Sweep) {bs : List Bool} {t : QueryTuple} {rest : List Bool}
     have hlen : t.2.2.1.length = v.1 :=
       Silmaril.Proofs.Computability.Pds.Grammar.decCountB_length fQRule.spec v.1 v.2 _ _ hs3
     have hb2 : b2 = encNum v.1 ++ v.2 := Grammar.specNum_sound b2 v.1 v.2 hn
-    have hflat : v.2 = t.2.2.1.flatMap (fRule s).enc ++ b3 := by
-      have h' := Silmaril.Proofs.Computability.Pds.Grammar.decCountB_sound fQRule.spec
-        fQRule.enc (fun a bs' rest' hh => (fQRule_valid).sound a bs' rest' hh) v.1 v.2
-        t.2.2.1 b3 hs3
-      exact h'
     have hpref : RunsTo clProgram (2 * v.1 + 2)
         (cfg .start (QLbl.lst (.ls' s .rules) LPos.l1) b2
           (((fLetters s).enc t.2.1).reverse ++ (((fStates s).enc t.1).reverse ++ o))
@@ -305,7 +302,8 @@ theorem clPassA (s : Sweep) {bs : List Bool} {t : QueryTuple} {rest : List Bool}
       have hl3 : b2.length = 2 * v.1 + 2 + v.2.length := by
         rw [hb2, List.length_append, Grammar.length_encNum]
       omega
-    · exact hflat
+    · rw [hlen]
+      exact hs3
     · rw [hlen]
       have hchain := RunsTo.trans (RunsTo.trans hr1 hr2) hpref
       have hout : (encNum v.1).reverse ++
@@ -314,5 +312,234 @@ theorem clPassA (s : Sweep) {bs : List Bool} {t : QueryTuple} {rest : List Bool}
         simp only [List.reverse_append, List.append_assoc]
       rw [hout] at hchain
       exact hchain
+
+/-! ## The first sweep: every rule's source is a declared state
+
+Skipping a rule is the compiled rule field; checking one reads its source as the key. -/
+
+/-- Skipping a rule, on the first two sweeps. -/
+theorem skipRule (s : Sweep) (hs : s ≠ .s3) (L : Nat) (r : RuleTuple) (x x' o : List Bool)
+    (sk rem i : Nat) (hxL : x.length ≤ L) (_hrem : rem ≤ L)
+    (hspec : (fRule s).spec x = some (r, x')) :
+    ∃ (j : Nat) (c : List Bool), j ≤ 2 * L + 1 ∧ x = c ++ x' ∧ RunsTo clProgram j
+      (cfg .start (QLbl.sw s .dsp) x o (loc i (sk + 1) 0 rem 0))
+      (cfg .start (QLbl.lst (.ls' s .rules) LPos.loop) x' (c.reverse ++ o)
+        (loc i sk 0 rem 0)) := by
+  have hdsp : RunsTo clProgram 1 (cfg .start (QLbl.sw s .dsp) x o (loc i (sk + 1) 0 rem 0))
+      (cfg .start (QLbl.num (.sn' s .rs) NPos.p1) x o (loc i sk 0 rem 0)) := by
+    have h := Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_cons (M := clProgram)
+      (QLbl.sw s .dsp) (QLbl.num (.sn' s .rs) NPos.p1) (QLbl.sw s .kn1) Ctr.skip
+      (by cases s with
+        | s1 => rfl
+        | s2 => rfl
+        | s3 => exact absurd rfl hs)
+      .start x o (loc i (sk + 1) 0 rem 0) (List.replicate sk ())
+      (by rw [loc_skip_val]; exact List.replicate_succ ..)
+    rw [loc_skip] at h
+    exact RunsTo.one h
+  have hrule := (fRule_valid s hs).run r x x' o (loc i sk 0 rem 0) hspec
+    (fun d hd => loc_uses_rule s i sk 0 rem 0 d hd)
+  have hsound : x = (fRule s).enc r ++ x' := (fRule_valid s hs).sound r x x' hspec
+  have hcost : (fRule s).cost r ≤ 2 * ((fRule s).enc r).length := (fRule_valid s hs).cost_le r
+  have hlen : ((fRule s).enc r).length ≤ L := by
+    rw [hsound, List.length_append] at hxL
+    omega
+  refine ⟨1 + (fRule s).cost r, (fRule s).enc r, by omega, hsound, ?_⟩
+  exact RunsTo.trans hdsp hrule
+
+/-- Reading a rule's source as the key, on the first sweep. -/
+theorem teeSrc (L : Nat) (r : RuleTuple) (x x' o : List Bool) (sk rem i ki : Nat)
+    (hxL : x.length ≤ L) (hrem : rem ≤ L) (hspec : (fRule .s1).spec x = some (r, x'))
+    (hki : (srcKeys r)[sk]? = some ki) :
+    ∃ (j : Nat) (c inp : List Bool), j ≤ 2 * L + 2 ∧ x = c ++ inp ∧
+      RunsTo clProgram j
+        (cfg .start (QLbl.sw .s1 .dsp) x o (loc i sk 0 rem 0))
+        (cfg .start (QLbl.sw .s1 .park) inp (c.reverse ++ o) (loc i 0 0 0 ki)) := by
+  -- the key is the rule's source, and `sk` must be zero
+  have hsk : sk = 0 := by
+    by_contra hne
+    rw [srcKeys, List.getElem?_eq_none (by simp; omega)] at hki
+    simp at hki
+  subst hsk
+  have hkey : ki = r.1 := by
+    rw [srcKeys] at hki
+    simpa using hki.symm
+  subst hkey
+  -- the source's bits are a prefix
+  obtain ⟨m1, hm1⟩ := Table.rule_source_bits (r := r) (x := x) (rest := x')
+    (by rw [show fRRule.spec = (fRule .s1).spec from rfl]; exact hspec)
+  have hdsp : RunsTo clProgram 1 (cfg .start (QLbl.sw .s1 .dsp) x o (loc i 0 0 rem 0))
+      (cfg .start (QLbl.sw .s1 .kn1) x o (loc i 0 0 rem 0)) :=
+    RunsTo.one (Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_nil (M := clProgram)
+      (QLbl.sw .s1 .dsp) (QLbl.num (.sn' .s1 .rs) NPos.p1) (QLbl.sw .s1 .kn1) Ctr.skip rfl
+      .start x o (loc i 0 0 rem 0) rfl)
+  have hread : RunsTo clProgram (2 * r.1 + 2)
+      (cfg .start (QLbl.sw .s1 .kn1) x o (loc i 0 0 rem 0))
+      (cfg .start (QLbl.sw .s1 .clr0) m1 ((encNum r.1).reverse ++ o) (loc i 0 0 rem r.1)) := by
+    rw [hm1]
+    have h := numCtr_run (M := clProgram) (L1 := QLbl.sw .s1 .kn1) (L2 := QLbl.sw .s1 .kn2)
+      (cont := QLbl.sw .s1 .clr0) (d := Ctr.key) rfl rfl r.1 m1 o (loc i 0 0 rem 0)
+    have hk0 : loc i 0 0 rem 0 Ctr.key = ([] : List Unit) := rfl
+    rw [hk0, show List.replicate r.1 () ++ ([] : List Unit)
+      = List.replicate r.1 () from List.append_nil _, loc_key] at h
+    exact h
+  have hclr : RunsTo clProgram (rem + 1)
+      (cfg .start (QLbl.sw .s1 .clr0) m1 ((encNum r.1).reverse ++ o) (loc i 0 0 rem r.1))
+      (cfg .start (QLbl.sw .s1 .park) m1 ((encNum r.1).reverse ++ o) (loc i 0 0 0 r.1)) := by
+    have h := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s1 .clr0) (cont := QLbl.sw .s1 .park) (d := Ctr.c0) rfl rem .start m1
+      ((encNum r.1).reverse ++ o) (loc i 0 0 rem r.1) rfl
+    rw [show ([] : List Unit) = List.replicate 0 () from rfl, loc_c0] at h
+    exact h
+  have hrle : 2 * r.1 + 2 ≤ L := by
+    rw [hm1, List.length_append, Grammar.length_encNum] at hxL
+    omega
+  exact ⟨1 + (2 * r.1 + 2) + (rem + 1), encNum r.1, m1, by omega, hm1,
+    RunsTo.trans (RunsTo.trans hdsp hread) hclr⟩
+
+/-! ## From a traversal to a sweep's hypotheses
+
+The prefix, the walk over the rules and the item's own read, assembled into what `sweep_pass`
+asks for. Every sweep uses this; only `keys`, the dispatcher and the item's read differ. -/
+
+theorem clLocate (s : Sweep) (keys : RuleTuple → List Nat) (dsp park : QLbl)
+    (hloop : clProgram (QLbl.lst (.ls' s .rules) LPos.loop) = loopCtr .c0 dsp (QLbl.sw s .exh))
+    (hskip : ∀ (r : RuleTuple) (x x' o : List Bool) (sk rem i : Nat), x.length ≤ L → rem ≤ L →
+      (fRule s).spec x = some (r, x') →
+      ∃ (j : Nat) (c : List Bool), j ≤ 2 * L + 1 ∧ x = c ++ x' ∧ RunsTo clProgram j
+        (cfg .start dsp x o (loc i (sk + (keys r).length) 0 rem 0))
+        (cfg .start (QLbl.lst (.ls' s .rules) LPos.loop) x' (c.reverse ++ o)
+          (loc i sk 0 rem 0)))
+    (htee : ∀ (r : RuleTuple) (x x' o : List Bool) (sk rem i ki : Nat), x.length ≤ L →
+      rem ≤ L → (fRule s).spec x = some (r, x') → (keys r)[sk]? = some ki →
+      ∃ (j : Nat) (c inp : List Bool), j ≤ 2 * L + 2 ∧ x = c ++ inp ∧ RunsTo clProgram j
+        (cfg .start dsp x o (loc i sk 0 rem 0))
+        (cfg .start park inp (c.reverse ++ o) (loc i 0 0 0 ki)))
+    {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) (hL : bs.length = L)
+    (i ki : Nat) (hki : (t.2.2.1.flatMap keys)[i]? = some ki) :
+    ∃ (j : Nat) (inp o : List Bool), j ≤ clLoc L ∧ o.reverse ++ inp = bs ∧
+      RunsTo clProgram j
+        (cfg .start (QLbl.lst (.ls' s .states) LPos.l1) bs [] (loc i i 0 0 0))
+        (cfg .start park inp o (loc i 0 0 0 ki)) := by
+  obtain ⟨j1, cA, x, y, hj1, hbsA, hrl, hdc, hrun1⟩ := clPassA s h i i []
+  have hxL : x.length ≤ L := by
+    rw [← hL, hbsA, List.length_append]
+    omega
+  obtain ⟨j2, c2, inp, hj2, hsplit2, hrun2⟩ :=
+    Table.locate_gen (QLbl.lst (.ls' s .rules) LPos.loop) dsp park (QLbl.sw s .exh) keys
+      (fRule s).spec L (2 * L + 1) (2 * L + 2) hloop hskip htee t.2.2.1 x y (cA.reverse ++ [])
+      i ki i hxL (by omega) hdc hki
+  have hout : c2.reverse ++ (cA.reverse ++ ([] : List Bool)) = (cA ++ c2).reverse := by
+    simp only [List.reverse_append, List.append_nil]
+  rw [hout] at hrun2
+  refine ⟨j1 + j2, inp, (cA ++ c2).reverse, ?_, ?_, RunsTo.trans hrun1 hrun2⟩
+  · have hmul : t.2.2.1.length * (2 * L + 1 + 1) ≤ (L + 1) * (4 * L + 8) :=
+      Nat.mul_le_mul (by omega) (by omega)
+    rw [clLoc]
+    omega
+  · rw [List.reverse_reverse, hbsA, hsplit2, List.append_assoc]
+
+theorem clExhaust (s : Sweep) (keys : RuleTuple → List Nat) (dsp : QLbl)
+    (hloop : clProgram (QLbl.lst (.ls' s .rules) LPos.loop) = loopCtr .c0 dsp (QLbl.sw s .exh))
+    (hskip : ∀ (r : RuleTuple) (x x' o : List Bool) (sk rem i : Nat), x.length ≤ L → rem ≤ L →
+      (fRule s).spec x = some (r, x') →
+      ∃ (j : Nat) (c : List Bool), j ≤ 2 * L + 1 ∧ x = c ++ x' ∧ RunsTo clProgram j
+        (cfg .start dsp x o (loc i (sk + (keys r).length) 0 rem 0))
+        (cfg .start (QLbl.lst (.ls' s .rules) LPos.loop) x' (c.reverse ++ o)
+          (loc i sk 0 rem 0)))
+    {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) (hL : bs.length = L) :
+    ∃ (j : Nat) (inp o : List Bool), j ≤ clLoc L ∧ o.reverse ++ inp = bs ∧
+      RunsTo clProgram j
+        (cfg .start (QLbl.lst (.ls' s .states) LPos.l1) bs []
+          (loc (t.2.2.1.flatMap keys).length (t.2.2.1.flatMap keys).length 0 0 0))
+        (cfg .start (QLbl.sw s .exh) inp o
+          (loc (t.2.2.1.flatMap keys).length 0 0 0 0)) := by
+  obtain ⟨j1, cA, x, y, hj1, hbsA, hrl, hdc, hrun1⟩ :=
+    clPassA s h (t.2.2.1.flatMap keys).length (t.2.2.1.flatMap keys).length []
+  have hxL : x.length ≤ L := by
+    rw [← hL, hbsA, List.length_append]
+    omega
+  obtain ⟨j2, c2, hj2, hsplit2, hrun2⟩ :=
+    Table.exhaust_gen (QLbl.lst (.ls' s .rules) LPos.loop) dsp (QLbl.sw s .exh) keys
+      (fRule s).spec L (2 * L + 1) hloop hskip t.2.2.1 x y (cA.reverse ++ [])
+      (t.2.2.1.flatMap keys).length (t.2.2.1.flatMap keys).length hxL (by omega) hdc le_rfl
+  rw [Nat.sub_self] at hrun2
+  have hout : c2.reverse ++ (cA.reverse ++ ([] : List Bool)) = (cA ++ c2).reverse := by
+    simp only [List.reverse_append, List.append_nil]
+  rw [hout] at hrun2
+  refine ⟨j1 + j2, y, (cA ++ c2).reverse, ?_, ?_, RunsTo.trans hrun1 hrun2⟩
+  · have hmul : t.2.2.1.length * (2 * L + 1 + 1) ≤ (L + 1) * (4 * L + 8) :=
+      Nat.mul_le_mul (by omega) (by omega)
+    rw [clLoc]
+    omega
+  · rw [List.reverse_reverse, hbsA, hsplit2, List.append_assoc]
+
+/-! ## The sizes the bounds need
+
+Every key a sweep checks is a unary number inside the encoding, so it is bounded by the input
+length — which is what makes the scan's bound uniform. -/
+
+theorem flat_len_le {α : Type} (enc : α → List Bool) :
+    ∀ (as : List α) (a : α), a ∈ as → (enc a).length ≤ (as.flatMap enc).length := by
+  intro as
+  induction as with
+  | nil => intro a ha; simp at ha
+  | cons x xs ih =>
+    intro a ha
+    rw [List.flatMap_cons, List.length_append]
+    rcases List.mem_cons.1 ha with hx | hx
+    · rw [hx]
+      omega
+    · have := ih a hx
+      omega
+
+theorem rules_bits {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    ∀ r ∈ t.2.2.1, (fQRule.enc r).length ≤ bs.length := by
+  intro r hr
+  obtain ⟨j1, cA, x, y, hj1, hbsA, hrl, hdc, hrun1⟩ := clPassA .s1 h 0 0 []
+  have hsound : x = t.2.2.1.flatMap (fRule .s1).enc ++ y :=
+    Silmaril.Proofs.Computability.Pds.Grammar.decCountB_sound (fRule .s1).spec (fRule .s1).enc
+      (fun a bs' rest' hh => (fRule_valid .s1 (by decide)).sound a bs' rest' hh)
+      t.2.2.1.length x t.2.2.1 y hdc
+  have h1 := flat_len_le (fRule .s1).enc t.2.2.1 r hr
+  have h2 : bs.length = cA.length + x.length := by rw [hbsA, List.length_append]
+  have h3 : x.length = (t.2.2.1.flatMap (fRule .s1).enc).length + y.length := by
+    rw [hsound, List.length_append]
+  have h4 : (fQRule.enc r).length = ((fRule .s1).enc r).length := rfl
+  omega
+
+theorem src_bits (r : RuleTuple) : 2 * r.1 + 2 ≤ (fQRule.enc r).length := by
+  have h : (fQRule.enc r).length
+      = (encNum r.1).length + ((encNum r.2.1).length + (encListB encTargetB r.2.2).length) := by
+    show (encNum r.1 ++ (encNum r.2.1 ++ encListB encTargetB r.2.2)).length = _
+    simp only [List.length_append]
+  rw [h, Grammar.length_encNum]
+  omega
+
+theorem pop_bits (r : RuleTuple) : 2 * r.2.1 + 2 ≤ (fQRule.enc r).length := by
+  have h : (fQRule.enc r).length
+      = (encNum r.1).length + ((encNum r.2.1).length + (encListB encTargetB r.2.2).length) := by
+    show (encNum r.1 ++ (encNum r.2.1 ++ encListB encTargetB r.2.2)).length = _
+    simp only [List.length_append]
+  rw [h, Grammar.length_encNum, Grammar.length_encNum]
+  omega
+
+theorem tgt_bits (r : RuleTuple) (tg : TargetTuple) (htg : tg ∈ r.2.2) :
+    2 * tg.1 + 2 ≤ (fQRule.enc r).length := by
+  have h : (fQRule.enc r).length
+      = (encNum r.1).length + ((encNum r.2.1).length + (encListB encTargetB r.2.2).length) := by
+    show (encNum r.1 ++ (encNum r.2.1 ++ encListB encTargetB r.2.2)).length = _
+    simp only [List.length_append]
+  have h2 : (encListB encTargetB r.2.2).length
+      = (encNum r.2.2.length).length + (r.2.2.flatMap encTargetB).length := by
+    show (encNum r.2.2.length ++ r.2.2.flatMap encTargetB).length = _
+    simp only [List.length_append]
+  have h3 := flat_len_le encTargetB r.2.2 tg htg
+  have h4 : (encTargetB tg).length = (encNum tg.1).length + (encListB encNum tg.2).length := by
+    show (encNum tg.1 ++ encListB encNum tg.2).length = _
+    simp only [List.length_append]
+  rw [h, h2]
+  rw [Grammar.length_encNum] at h4
+  omega
 
 end Silmaril.Proofs.Computability.Pds.Clause

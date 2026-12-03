@@ -271,6 +271,12 @@ section Passes
 
 variable {Λ : Type} {M : Λ → TM2.Stmt alph Λ St}
 
+/-- A pass's bound is an upper bound: it may be weakened to a common one. -/
+theorem Pass.mono {bs : List Bool} {e1 e2 : Λ} {B B' : Nat} {P : Bool}
+    (h : Pass M bs e1 e2 B P) (hB : B ≤ B') : Pass M bs e1 e2 B' P := by
+  obtain ⟨j, c, hj, hr, hok, hbad⟩ := h
+  exact ⟨j, c, by omega, hr, hok, hbad⟩
+
 /-- **Two passes in sequence decide their conjunction.** The first hands the second exactly
 the configuration it was given, so nothing but the bounds has to be re-proved. -/
 theorem Pass.seq {bs : List Bool} {e1 e2 e3 : Λ} {B1 B2 : Nat} {P Q : Bool}
@@ -608,26 +614,27 @@ nothing needs a round-trip: each item's own read is a hypothesis. -/
 theorem locate_gen {α : Type} (loop dsp park cont : Λ) (keys : α → List Nat)
     (spec : List Bool → Option (α × List Bool)) (L sb tb : Nat)
     (hloop : M loop = loopCtr .c0 dsp cont)
-    (hskip : ∀ (a : α) (x x' o : List Bool) (s rem i : Nat), x.length ≤ L →
+    (hskip : ∀ (a : α) (x x' o : List Bool) (s rem i : Nat), x.length ≤ L → rem ≤ L →
       spec x = some (a, x') →
       ∃ (j : Nat) (c : List Bool), j ≤ sb ∧ x = c ++ x' ∧ RunsTo M j
         (cfg .start dsp x o (loc i (s + (keys a).length) 0 rem 0))
         (cfg .start loop x' (c.reverse ++ o) (loc i s 0 rem 0)))
-    (htee : ∀ (a : α) (x x' o : List Bool) (s rem i ki : Nat), x.length ≤ L →
+    (htee : ∀ (a : α) (x x' o : List Bool) (s rem i ki : Nat), x.length ≤ L → rem ≤ L →
       spec x = some (a, x') → (keys a)[s]? = some ki →
       ∃ (j : Nat) (c inp : List Bool), j ≤ tb ∧ x = c ++ inp ∧ RunsTo M j
         (cfg .start dsp x o (loc i s 0 rem 0))
         (cfg .start park inp (c.reverse ++ o) (loc i 0 0 0 ki))) :
-    ∀ (as : List α) (x y o : List Bool) (s ki i : Nat), x.length ≤ L →
+    ∀ (as : List α) (x y o : List Bool) (s ki i : Nat), x.length ≤ L → as.length ≤ L →
       decCountB spec as.length x = some (as, y) → (as.flatMap keys)[s]? = some ki →
       ∃ (j : Nat) (c inp : List Bool), j ≤ as.length * (sb + 1) + (tb + 1) ∧ x = c ++ inp ∧
         RunsTo M j (cfg .start loop x o (loc i s 0 as.length 0))
           (cfg .start park inp (c.reverse ++ o) (loc i 0 0 0 ki)) := by
   intro as
   induction as with
-  | nil => intro x y o s ki i _ _ hk; simp at hk
+  | nil => intro x y o s ki i _ _ _ hk; simp at hk
   | cons a as ih =>
-    intro x y o s ki i hxL hc hk
+    intro x y o s ki i hxL hasL hc hk
+    simp only [List.length_cons] at hasL
     rw [List.flatMap_cons] at hk
     have hlen : (a :: as).length = as.length + 1 := by simp
     rw [hlen, decCountB] at hc
@@ -658,7 +665,7 @@ theorem locate_gen {α : Type} (loop dsp park cont : Λ) (keys : α → List Nat
             rw [List.getElem?_append_left hs] at hk
             exact hk
           obtain ⟨j, c, inp, hj, hsplit, hrun⟩ :=
-            htee a x w.2 o s as.length i ki hxL h1' hka
+            htee a x w.2 o s as.length i ki hxL (by omega) h1' hka
           exact ⟨1 + j, c, inp, by omega, hsplit, RunsTo.trans hpop hrun⟩
         · -- skip it
           have hge : (keys a).length ≤ s := by omega
@@ -666,13 +673,13 @@ theorem locate_gen {α : Type} (loop dsp park cont : Λ) (keys : α → List Nat
             rw [List.getElem?_append_right hge] at hk
             exact hk
           obtain ⟨j1, c1, hj1, hsp1, hrun1⟩ :=
-            hskip a x w.2 o (s - (keys a).length) as.length i hxL h1'
+            hskip a x w.2 o (s - (keys a).length) as.length i hxL (by omega) h1'
           rw [show s - (keys a).length + (keys a).length = s from by omega] at hrun1
           have hw2L : w.2.length ≤ L := by
             rw [hsp1, List.length_append] at hxL
             omega
           obtain ⟨j2, c2, inp, hj2, hsplit2, hrun2⟩ :=
-            ih w.2 y (c1.reverse ++ o) (s - (keys a).length) ki i hw2L h2' hk'
+            ih w.2 y (c1.reverse ++ o) (s - (keys a).length) ki i hw2L (by omega) h2' hk'
           refine ⟨1 + j1 + j2, c1 ++ c2, inp, by omega, ?_, ?_⟩
           · rw [hsp1, hsplit2, List.append_assoc]
           · have hchain := RunsTo.trans (RunsTo.trans hpop hrun1) hrun2
@@ -683,12 +690,12 @@ theorem locate_gen {α : Type} (loop dsp park cont : Λ) (keys : α → List Nat
 theorem exhaust_gen {α : Type} (loop dsp cont : Λ) (keys : α → List Nat)
     (spec : List Bool → Option (α × List Bool)) (L sb : Nat)
     (hloop : M loop = loopCtr .c0 dsp cont)
-    (hskip : ∀ (a : α) (x x' o : List Bool) (s rem i : Nat), x.length ≤ L →
+    (hskip : ∀ (a : α) (x x' o : List Bool) (s rem i : Nat), x.length ≤ L → rem ≤ L →
       spec x = some (a, x') →
       ∃ (j : Nat) (c : List Bool), j ≤ sb ∧ x = c ++ x' ∧ RunsTo M j
         (cfg .start dsp x o (loc i (s + (keys a).length) 0 rem 0))
         (cfg .start loop x' (c.reverse ++ o) (loc i s 0 rem 0))) :
-    ∀ (as : List α) (x y o : List Bool) (s i : Nat), x.length ≤ L →
+    ∀ (as : List α) (x y o : List Bool) (s i : Nat), x.length ≤ L → as.length ≤ L →
       decCountB spec as.length x = some (as, y) → (as.flatMap keys).length ≤ s →
       ∃ (j : Nat) (c : List Bool), j ≤ as.length * (sb + 1) + 1 ∧ x = c ++ y ∧
         RunsTo M j (cfg .start loop x o (loc i s 0 as.length 0))
@@ -697,7 +704,7 @@ theorem exhaust_gen {α : Type} (loop dsp cont : Λ) (keys : α → List Nat)
   intro as
   induction as with
   | nil =>
-    intro x y o s i _ hc _
+    intro x y o s i _ _ hc _
     simp only [List.length_nil] at hc
     rw [decCountB] at hc
     simp only [Option.some.injEq, Prod.mk.injEq] at hc
@@ -709,7 +716,8 @@ theorem exhaust_gen {α : Type} (loop dsp cont : Λ) (keys : α → List Nat)
     rw [hz, List.reverse_nil, List.nil_append, Nat.sub_zero]
     exact RunsTo.one h
   | cons a as ih =>
-    intro x y o s i hxL hc hlen
+    intro x y o s i hxL hasL hc hlen
+    simp only [List.length_cons] at hasL
     rw [List.flatMap_cons, List.length_append] at hlen
     have hlenc : (a :: as).length = as.length + 1 := by simp
     rw [hlenc, decCountB] at hc
@@ -735,13 +743,13 @@ theorem exhaust_gen {α : Type} (loop dsp cont : Λ) (keys : α → List Nat)
           rw [loc_c0] at h
           exact RunsTo.one h
         obtain ⟨j1, c1, hj1, hsp1, hrun1⟩ :=
-          hskip a x w.2 o (s - (keys a).length) as.length i hxL h1'
+          hskip a x w.2 o (s - (keys a).length) as.length i hxL (by omega) h1'
         rw [show s - (keys a).length + (keys a).length = s from by omega] at hrun1
         have hw2L : w.2.length ≤ L := by
           rw [hsp1, List.length_append] at hxL
           omega
         obtain ⟨j2, c2, hj2, hsp2, hrun2⟩ :=
-          ih w.2 y (c1.reverse ++ o) (s - (keys a).length) i hw2L h2' (by omega)
+          ih w.2 y (c1.reverse ++ o) (s - (keys a).length) i hw2L (by omega) h2' (by omega)
         refine ⟨1 + j1 + j2, c1 ++ c2, by omega, by rw [hsp1, hsp2, List.append_assoc], ?_⟩
         rw [show s - ((a :: as).flatMap keys).length
             = s - (keys a).length - (as.flatMap keys).length from by
