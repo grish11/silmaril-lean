@@ -70,6 +70,7 @@ inductive Builtin where
   | exec
   | super
   | range
+  | print
   | bytes
   | ord
   | list

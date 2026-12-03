@@ -439,6 +439,14 @@ structure Compiled (source : Source.Module) where
 def Compiled.table {source : Source.Module} (compiled : Compiled source) : CodeTable :=
   fun key => compiled.entries[key]?
 
+/-- Recover an unbound-name diagnostic at the indicated failing code key.
+Only linked ordinary function scopes with matching layouts participate. -/
+def Compiled.unboundException? {source : Source.Module} (compiled : Compiled source)
+    (key : Nat) (error : RuntimeError) : Option Core.Closure.ExceptionInstance := do
+  let block ← compiled.linked[key]?
+  let scope ← Compile.Closure.Link.blockScope? compiled.checked.tree block
+  Compile.Closure.unboundException? scope.val error
+
 def compile (source : Source.Module) : Except CompileError (Compiled source) := do
   let checked ← (Functions.check source).mapError .source
   let (instructions, blocks) ← lowerInstructions checked.tree 0 checked.actions

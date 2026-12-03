@@ -756,4 +756,30 @@ open Core.Closure in
   | .error .unsupportedPreparedCall => true
   | _ => false
 
+private def unboundPrintEvidence (placement : SeedPlacement) : Bool := Id.run do
+  let source : Source.Module := ⟨[
+    .functionDef "probe" [] [
+      .expression (.call (.name "print") [.name "local_value"]),
+      .assign "local_value" (.integer 1)] [] none,
+    .expression (.call (.name "expect") [.name "UnboundLocalError", .name "probe"])]⟩
+  let .ok compiled := Run.compile source | return false
+  let extra : Core.Module.SeededCall.Bindings := [
+    ("print", .builtin .print), ("UnboundLocalError", .exceptionClass .unboundLocalError),
+    ("expect", .helper (.assertRaises (.text "did not raise exception")))]
+  let space : Namespace := match placement with
+    | .builtin => ⟨[], extra⟩
+    | .preamble => ⟨extra, []⟩
+  let reached := run space compiled
+  let some (.function probe) := reached.residual.lookupGlobal "probe" | return false
+  let error := Core.Closure.RuntimeError.unboundLocal 0
+  let diagnostic := Core.Closure.ExceptionInstance.message .unboundLocalError
+    (Core.Text.ofString "cannot access local variable 'local_value' where it is not associated with a value")
+  return reached.completion == .ok () && reached.heap.next == 0 &&
+    reached.calls.map (fun call => (call.observation.result, call.observation.caught)) ==
+      [(.ok .none, some (.runtime error))] &&
+    compiled.unboundException? probe.code.key error == some diagnostic
+
+#guard unboundPrintEvidence .builtin
+#guard unboundPrintEvidence .preamble
+
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded

@@ -31,6 +31,18 @@ theorem eval_prepared_call {layout : Layout} {globals : GlobalLookup} {heap : He
       | .error failure reached => .error failure reached :=
   Proofs.Languages.Python.Core.Closure.Executor.eval_prepared_call callee arguments
 
+/-- A defined argument error follows successful callee resolution. The
+call step delivers the error with the reached heap and no invocation label. -/
+theorem defined_call_argument_error {table : CodeTable} {globals : GlobalLookup} {builder : Class.Builder}
+    {layout : Layout} {frame : Frame layout} {before afterCallee reached : Heap}
+    {callee : Operand layout} {value : Value} {arguments : List (Operand layout)}
+    {error : RuntimeError} (continuation : Continuation layout) (stack : Stack)
+    (resolved : EvaluatesIn globals frame before callee (.ok value afterCallee))
+    (failed : ArgumentsIn globals frame afterCallee arguments (.error (.defined error) reached)) :
+    StepWith table globals builder (.running before frame (.invoke callee arguments continuation) stack)
+      none (.delivering reached stack (.error error)) :=
+  .callError (.argumentError resolved failed)
+
 theorem invokeStockBytes_omitted (heap : Heap) (text : Core.Text) :
     invokeImmediate Preparation.ordinary heap [.text text] (.stockBuiltin .bytes) =
       .error (.defined (Class.typeError "string argument without an encoding")) heap := rfl
