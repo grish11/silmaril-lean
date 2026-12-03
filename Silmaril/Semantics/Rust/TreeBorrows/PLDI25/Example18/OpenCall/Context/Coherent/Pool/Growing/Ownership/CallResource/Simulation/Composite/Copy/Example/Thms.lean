@@ -35,9 +35,9 @@ theorem copy_two_bytes :
           (state true) []⌝ :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example.copy_two_bytes
 
-/-- A root read physically freezes the target child's two Active entries.
-The source child stays Frozen. Its paired public view at offset two retains
-control, and the other allocation keeps its observation. -/
+/-- The root read freezes the target child at offset zero. The represented
+public views at offsets one and two retain control, and the other allocation
+keeps its observation. -/
 theorem copy_freezes_child :
     ⊢ |==> ∃ names : Composite.Names,
       WithPublicHeap (GF := GF) names ∅ ∅ PublicScalar.Observation freezeMaps
@@ -51,6 +51,7 @@ theorem copy_freezes_child :
           (freezeState false .active) (.val (value false)) (freezeState false .frozen) [] ∧
         Source.PrimStep Source.CopyBindHead (.copy (.place freezePlace))
           (freezeState true .frozen) (.val (value true)) (freezeState true .frozen) [] ∧
+        TagView.PublicControl (freezeState false .frozen) (1, 1) 1 (.integer 12) ∧
         TagView.PublicControl (freezeState false .frozen) (1, 2) 1 (.integer 25)⌝ :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example.copy_freezes_child
 
