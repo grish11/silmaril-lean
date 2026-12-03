@@ -382,3 +382,67 @@ Archive `coq_artifact.zip`, SHA-256
 Language-level source safety beyond the copy head, general private
 tag control, writes, EndCall, full `state_interp`, and adequacy
 remain separate obligations.
+
+## Recover the head read from the selected pool
+
+The frozen anchors below refer to the same [artifact](https://zenodo.org/records/15002703)
+with archive SHA-256
+`13f8d9320f228e29eb41cfb72166bf5a8ba542f2b92da330d76d324e794a7b9b`.
+
+- `simulation/language.v:847` and `:890` project safety first to
+  the selected thread and then through its evaluation context.
+  `simulation/lifting.v:95` combines them as `pool_safe_implies`.
+  `tree_borrows/step_laws/steps_read_write_simple.v:87–216` uses
+  this at the source copy to obtain the heap scan and borrow read.
+  It derives target reducibility, handles every actual target head
+  successor, restores the interpretation, and supplies the related
+  returned lists to the continuation.
+- `simulation/lifting.v:273–292` supplies the source thread lookup and
+  pool safety when opening the interpretation. Its updated pool
+  replaces the selected slot with the filled source reduct and
+  appends the spawned threads. The copy branch has an empty spawn
+  list. `simulation/closed_sim.v:35–55,427–438` gives the closed
+  step interface and binds the simulation of filled results as its
+  postcondition. `simulation/slsls.v:502` gives the corresponding
+  expression bind rule.
+
+`Copy.Selected.head_of_safe` uses `Concurrent.PoolSafe` at the
+actual filled source pool. `Frame.safe_unfilled` projects safety
+through a stack of runtime let RHSs by inversion. The empty schedule
+and selected lookup then give a physical selection of the hole. `Callee.prim_iff` identifies the
+physical head relation of `Activation.Step`, and
+`Source.prim_step_copy_iff` identifies the actual read, values and
+empty spawn list. The selected slot may be anywhere in the pool.
+
+`Copy.Selected.reducible` lifts the derived target copy from
+`public_copy_reducible` through the target's own frame stack.
+`Copy.Selected.match_selected` inverts the supplied actual target
+selection and uses `match_public_read_preserved_wf`. Its source
+witness is replugged at the same slot in the actual source pool. The
+postcondition records both physical states' WF, the same read-mode
+composite indexed by these states and the tables that define the
+runtime step relations, the pointwise Iris scalar relation, and the
+original frame. These assertions also support
+`Copy.Selected.guarded_copy`. Its `Guarded.Select` branch handles
+every actual target selection, and the positive source selection
+feeds the same-phase, same-slot continuation under `later`.
+Prefixing the matched step derives safety of the source successor.
+The continuation receives the actual related results before it
+establishes the guarded judgment at the original postcondition.
+
+`Copy.Example.contextual_copy` checks the protected-root read in
+slot one of a two-slot pool. The source pool safety proof covers
+every reachable pool. Target progress comes from the contextual
+rule. The next physical selection substitutes the actual copied
+value into the named let body and returns it. The parked slot,
+changed reservation, composite interpretation, and live full
+call fragment are observable at the corresponding endpoints.
+
+This layer covers no-fork `Activation.Step` after initialization,
+under runtime let-RHS stacks. Entry uses `Entry.Scheduled.Step`,
+which also admits initialization and allocation. Connecting a
+larger entry schedule requires simulation rules for those selections
+and their resource handoffs. The copy rule uses the supported
+read-mode interpretation and leaves general writes, EndCall,
+arbitrary contexts and interference, full frozen `state_interp`,
+and whole-program adequacy open.
