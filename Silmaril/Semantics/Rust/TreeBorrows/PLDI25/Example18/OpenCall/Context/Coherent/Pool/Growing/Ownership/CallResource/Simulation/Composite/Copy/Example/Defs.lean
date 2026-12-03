@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Defs
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.Defs
 
 @[expose] public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example
@@ -76,5 +77,27 @@ def freezeTags : TagView.Table := Iris.Std.insert freezePublicTags 3 .localTag
 
 def freezeMaps : Maps :=
   { Maps.empty with tags := freezeTags, target := freezeView false, source := freezeView true }
+
+open CallResource.Simulation.Guarded.EmptyMain
+  (protectedState protectedTags views calls address rootTag writerTag protector)
+
+/-- Read the prologue's protected allocation through its public root. -/
+def reservedCopyPlace : Sparse.Place := ⟨address, rootTag, 1⟩
+
+def reservedWriter : Sparse.Item := Entry.reservedChild [rootTag] writerTag protector address.2
+
+def conflictedWriter : Sparse.Item :=
+  { reservedWriter with entries := fun off =>
+      if off = address.2 then some ⟨.initialized, .reserved true⟩ else reservedWriter.entries off }
+
+def conflictedTree : Sparse.Tree := [Entry.Allocation.root rootTag, conflictedWriter]
+
+def conflictedBlocks : Sparse.Blocks := replaceBlock protectedState.blocks address.1 conflictedTree
+
+/-- The source has already taken the physical public read once. -/
+def conflictedState : Sparse.State := { protectedState with blocks := conflictedBlocks }
+
+def reservedMaps : Maps :=
+  { Maps.empty with calls := calls, tags := protectedTags, target := views, source := views }
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example

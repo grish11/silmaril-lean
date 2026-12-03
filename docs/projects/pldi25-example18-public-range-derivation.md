@@ -136,30 +136,64 @@ represented ensuring-access entries. This slice uses a live
 physical protector. It leaves the general frozen
 `bor_state_pre` implication and other unique kinds separate.
 
-`Copy.updating_read_excludes_reserved` shows why the current
-directional matcher cannot run that transition. With a
-materialized source, `UpdatingEntries` admits stable reads and
-the foreign Active-to-Frozen update. Its unconflicted Reserved
-case must be stable. `match_freezing_public_wf` now derives the
-exclusion using that fact and the old view, with no caller
-footprint premise for Reserved. Its world and frame outputs
-are unchanged.
+`Copy.updating_read_excludes_reserved` remains the proof for
+the activation-ready world. Its `UpdatingEntries` uses the
+default stable and freezing arms. An unconflicted Reserved
+target has to be stable in that fragment.
+`match_freezing_public_wf` derives this exclusion from the
+entries and the old view, with no caller footprint premise.
 
 `Copy.Example.copy_conflicts_represented_reserved` copies
-through the installed prologue's public root, with a live
-Reserved view actually represented at the read byte. The
-physical successor keeps WF and the strong call entry and
-satisfies the read slice. It fails the activation-ready clause
-at the conflicted writer. The existing freezing matcher client
-still checks the public result and independent private frame.
+through the installed prologue's public root. That physical
+successor keeps WF and the strong call entry and satisfies
+the read slice. The conflicted writer fails the
+activation-ready clause.
 
-To match this read with a stable source, a next rule can admit
-initialized source `Reserved true` against target
-`Reserved false` under a common live protector and foreign
-read. The physical results then agree at `Reserved true`.
-That direction needs an explicit `UpdatingEntries` arm and a
-composite view interpretation admitting the read slice.
-Activation readiness would then require separate evidence.
+## Directional matching of the conflict
+
+The forward relation takes the source tree on the left and the
+target on the right. Frozen `one_sided_sim_res_confl` relates
+`Reserved ResConflicted` to `Reserved ResActivable` for a live
+protector. The directional constructor of `perm_eq_up_to_C`
+keeps the initialization status equal. Lean's
+`OneSidedSim.conflicted` and `PermEqUpTo.directional` already
+represent this pair in `SparseTreeEqual`. The symmetric
+pseudo-conflict, disabled-parent, and frozen-parent witnesses
+are unnecessary for this case.
+
+`Copy.reserved_conflict_entry` establishes that entry relation
+and computes both successful physical reads. At a foreign
+access, the initialized source stays `Reserved true` and the
+initialized target changes from `Reserved false` to
+`Reserved true`. The touched entries become reflexively
+related. The range theorem still requires `Materialized` on
+the source and explicit target `UpdatingEntries`. The new
+conflict arm is enabled for the read rule. Shared paths and
+protector descriptors come from the old `SparseTreeEqual`;
+the composite supplies common live calls. Untouched offsets
+retain their original directional witnesses.
+
+`WithReadPublicHeap` uses the same program tables, directional
+state relation, call and tag authorities, heap-view authorities,
+public-call registry, taint and public heap. Its Reserved
+projection uses `ReadReservedControl`. The other tag clauses
+keep their existing control. Outside the actual range, the
+read carries the original projected permissions. Inside the
+range, the public-tag rule excludes the represented local and
+Active cases and restores public and Reserved views using
+input WF. The default interpretation used by protected
+writers still requires `TagView.Mixed.ReservedControl`.
+
+`Copy.match_public_read_wf` takes independent source
+reducibility and an actual target primitive step. It restores
+the read interpretation at both physical successors and
+returns their WF, pointwise scalar resources and its Iris
+frame. `Copy.Example.match_conflicts_represented_reserved`
+uses the prologue and its physical read successor as unequal
+inputs. Both literal copies return poison and converge at the
+conflicted writer. The full strong call fragment passes through
+as a linear frame and agrees with the restored physical
+protector at both endpoints.
 
 ## Frozen anchors
 
@@ -195,6 +229,17 @@ Archive `coq_artifact.zip`, SHA-256
   conditional control, including both Reserved conflict bits.
 - `tree_borrows/bor_semantics.v:340–367,452–463` computes
   the foreign Reserved conflict and the protector guard.
+- `tree_borrows/trees_equal/trees_equal_base.v:68–81,131–143`
+  gives the forward live Reserved pair, equal initialization,
+  and the common protector descriptor.
+- `tree_borrows/trees_equal/trees_equal_preserved_by_access.v:526–556`
+  restores asymmetric entries at covered offsets using each
+  physical update and preserves the old directional witness
+  outside the range.
+- `tree_borrows/step_laws/steps_read_write_simple.v:96–104,122–150`
+  uses source safety and WF to obtain a source read and transfer
+  access to the target, inverts the actual target step, and frames
+  both installed programs and the same ownership authorities.
 
 General private tag control, writes, EndCall, full
 `state_interp`, and adequacy remain separate obligations.
