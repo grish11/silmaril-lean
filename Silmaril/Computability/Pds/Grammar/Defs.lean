@@ -629,4 +629,382 @@ def stateReader : FinTM2 where
   initialState := .start
   m := stateProgram
 
+/-! ## The whole query grammar
+
+`Encode.encQuery` is seven fields and then the end of input:
+
+```
+query = list state × list unary × list rule × list edge × list state × state × list unary
+rule  = unary × unary × list target        target = unary × list unary
+edge  = state × unary × list state         state  = tag unary unary
+```
+
+Every one is an instance of the four shapes. The labels are indexed by **site**: a number
+field has two, a tag pair two, a list three, and there is one finish — sixty-two in all — and
+the wiring is four small functions, so the program itself is seven clauses. The three counters
+carry the three nesting depths: the query's own lists on `c0`, a rule's target list and an
+edge's state list on `c1`, a target's push list on `c2`. -/
+
+/-- The sites of the grammar's number fields. -/
+inductive NumSite where
+  /-- The number inside a declared state. -/
+  | sn
+  /-- A declared letter. -/
+  | le
+  /-- A rule's source. -/
+  | rs
+  /-- A rule's popped symbol. -/
+  | rp
+  /-- A target's location. -/
+  | lc
+  /-- A symbol of a target's push word. -/
+  | pu
+  /-- The number inside an edge's source state. -/
+  | en
+  /-- An edge's letter. -/
+  | ew
+  /-- The number inside an edge's obligation state. -/
+  | etn
+  /-- The number inside a final state. -/
+  | fn
+  /-- The number inside the queried state. -/
+  | qn
+  /-- A symbol of the queried stack. -/
+  | ku
+  deriving DecidableEq, Repr
+
+instance : Fintype NumSite where
+  elems := {.sn, .le, .rs, .rp, .lc, .pu, .en, .ew, .etn, .fn, .qn, .ku}
+  complete := by intro x; cases x <;> simp
+
+/-- The sites of the grammar's tagged branches. -/
+inductive TagSite where
+  /-- A declared state. -/
+  | st
+  /-- An edge's source state. -/
+  | es
+  /-- An edge's obligation state. -/
+  | ets
+  /-- A final state. -/
+  | fs
+  /-- The queried state. -/
+  | qs
+  deriving DecidableEq, Repr
+
+instance : Fintype TagSite where
+  elems := {.st, .es, .ets, .fs, .qs}
+  complete := by intro x; cases x <;> simp
+
+/-- The sites of the grammar's lists. -/
+inductive ListSite where
+  /-- The declared states. -/
+  | states
+  /-- The declared letters. -/
+  | letters
+  /-- The system's rules. -/
+  | rules
+  /-- A rule's targets. -/
+  | targets
+  /-- A target's push word. -/
+  | push
+  /-- The automaton's edges. -/
+  | edges
+  /-- An edge's obligation states. -/
+  | etargets
+  /-- The automaton's final states. -/
+  | final
+  /-- The queried stack. -/
+  | stack
+  deriving DecidableEq, Repr
+
+instance : Fintype ListSite where
+  elems := {.states, .letters, .rules, .targets, .push, .edges, .etargets, .final, .stack}
+  complete := by intro x; cases x <;> simp
+
+/-- A pair-reading field's two labels. -/
+inductive NPos where
+  /-- The first bit of a pair. -/
+  | p1
+  /-- The second bit of a pair. -/
+  | p2
+  deriving DecidableEq, Repr
+
+instance : Fintype NPos where
+  elems := {.p1, .p2}
+  complete := by intro x; cases x <;> simp
+
+/-- A list's three labels. -/
+inductive LPos where
+  /-- The length prefix's first bit. -/
+  | l1
+  /-- The length prefix's second bit. -/
+  | l2
+  /-- The counted loop. -/
+  | loop
+  deriving DecidableEq, Repr
+
+instance : Fintype LPos where
+  elems := {.l1, .l2, .loop}
+  complete := by intro x; cases x <;> simp
+
+/-- The query machine's labels, indexed by site. -/
+inductive QLbl where
+  /-- A number field's label. -/
+  | num (i : NumSite) (p : NPos)
+  /-- A tag pair's label. -/
+  | tag (i : TagSite) (p : NPos)
+  /-- A list's label. -/
+  | lst (i : ListSite) (p : LPos)
+  /-- The finish. -/
+  | done
+  deriving DecidableEq, Repr
+
+instance : Fintype QLbl where
+  elems :=
+    (Finset.univ.image fun p : NumSite × NPos => QLbl.num p.1 p.2) ∪
+      (Finset.univ.image fun p : TagSite × NPos => QLbl.tag p.1 p.2) ∪
+        (Finset.univ.image fun p : ListSite × LPos => QLbl.lst p.1 p.2) ∪ {QLbl.done}
+  complete := by
+    intro x
+    cases x with
+    | num i p => simp only [Finset.mem_union, Finset.mem_image]; exact Or.inl (Or.inl (Or.inl ⟨(i, p), by simp⟩))
+    | tag i p => simp only [Finset.mem_union, Finset.mem_image]; exact Or.inl (Or.inl (Or.inr ⟨(i, p), by simp⟩))
+    | lst i p => simp only [Finset.mem_union, Finset.mem_image]; exact Or.inl (Or.inr ⟨(i, p), by simp⟩)
+    | done => simp
+
+/-! ### The wiring
+
+Four functions say where each field continues, which field a tag enters, and which counter,
+element and continuation each list has. This **is** the grammar. -/
+
+/-- Where each number field continues. -/
+def numCont : NumSite → QLbl
+  | .sn => .lst .states .loop
+  | .le => .lst .letters .loop
+  | .rs => .num .rp .p1
+  | .rp => .lst .targets .l1
+  | .lc => .lst .push .l1
+  | .pu => .lst .push .loop
+  | .en => .num .ew .p1
+  | .ew => .lst .etargets .l1
+  | .etn => .lst .etargets .loop
+  | .fn => .lst .final .loop
+  | .qn => .lst .stack .l1
+  | .ku => .lst .stack .loop
+
+/-- The number field a tagged branch enters — the same for both tags, since both branches of
+`Encode.encState` are a unary number. -/
+def tagBranch : TagSite → QLbl
+  | .st => .num .sn .p1
+  | .es => .num .en .p1
+  | .ets => .num .etn .p1
+  | .fs => .num .fn .p1
+  | .qs => .num .qn .p1
+
+/-- Each list's counter: the query's own lists at depth zero, a rule's targets and an edge's
+obligations at depth one, a target's push word at depth two. -/
+def lstCtr : ListSite → Ctr
+  | .states => .c0
+  | .letters => .c0
+  | .rules => .c0
+  | .edges => .c0
+  | .final => .c0
+  | .stack => .c0
+  | .targets => .c1
+  | .etargets => .c1
+  | .push => .c2
+
+/-- Each list's element field. -/
+def lstElem : ListSite → QLbl
+  | .states => .tag .st .p1
+  | .letters => .num .le .p1
+  | .rules => .num .rs .p1
+  | .targets => .num .lc .p1
+  | .push => .num .pu .p1
+  | .edges => .tag .es .p1
+  | .etargets => .tag .ets .p1
+  | .final => .tag .fs .p1
+  | .stack => .num .ku .p1
+
+/-- Each list's continuation: the next field of the query, or the enclosing loop. -/
+def lstCont : ListSite → QLbl
+  | .states => .lst .letters .l1
+  | .letters => .lst .rules .l1
+  | .rules => .lst .edges .l1
+  | .edges => .lst .final .l1
+  | .final => .tag .qs .p1
+  | .stack => .done
+  | .targets => .lst .rules .loop
+  | .push => .lst .targets .loop
+  | .etargets => .lst .edges .loop
+
+/-- **The query machine's program**: seven clauses, because the wiring is data. -/
+def queryProgram : QLbl → TM2.Stmt alph QLbl St
+  | .num i .p1 => pairFirst (.num i .p2)
+  | .num i .p2 => numSecond (.num i .p1) (numCont i)
+  | .tag i .p1 => pairFirst (.tag i .p2)
+  | .tag i .p2 => tagSecond (tagBranch i) (tagBranch i)
+  | .lst i .l1 => pairFirst (.lst i .l2)
+  | .lst i .l2 => numSecondCtr (lstCtr i) (.lst i .l1) (.lst i .loop)
+  | .lst i .loop => loopCtr (lstCtr i) (lstElem i) (lstCont i)
+  | .done => finishStmt
+
+/-- **The query reader, as a bundled machine.** Its input alphabet is `Bool`, so
+`Turing.initList` starts it directly. -/
+def queryReader : FinTM2 where
+  K := Stk
+  k₀ := .inp
+  k₁ := .out
+  Γ := alph
+  Λ := QLbl
+  main := .lst .states .l1
+  σ := St
+  initialState := .start
+  m := queryProgram
+
+/-! ### The compiled fields -/
+
+/-- A number field at a site. -/
+def fNumAt (i : NumSite) : Field QLbl Nat := unaryF (.num i .p1) (numCont i)
+
+/-- A tagged state at a site, both branches the same number field. -/
+def fStateAt (tg : TagSite) (i : NumSite) : Field QLbl (Nat ⊕ Nat) :=
+  tagF (fNumAt i) (fNumAt i) (.tag tg .p1)
+
+/-- A list at a site, over a compiled element. -/
+def fListAt {α : Type} (i : ListSite) (E : Field QLbl α) : Field QLbl (List α) :=
+  listF E (lstCtr i) (.lst i .l1) (lstCont i)
+
+/-- What a target reads: a location and a push word. -/
+abbrev TargetTuple := Nat × List Nat
+
+/-- What a rule reads: a source, a popped symbol, and targets. -/
+abbrev RuleTuple := Nat × (Nat × List TargetTuple)
+
+/-- What an edge reads: a source state, a letter, and obligation states. -/
+abbrev EdgeTuple := (Nat ⊕ Nat) × (Nat × List (Nat ⊕ Nat))
+
+/-- What the whole query reads. -/
+abbrev QueryTuple :=
+  List (Nat ⊕ Nat) × (List Nat × (List RuleTuple × (List EdgeTuple ×
+    (List (Nat ⊕ Nat) × ((Nat ⊕ Nat) × List Nat)))))
+
+/-- The declared states. -/
+def fQStates : Field QLbl (List (Nat ⊕ Nat)) := fListAt .states (fStateAt .st .sn)
+
+/-- The declared letters. -/
+def fQLetters : Field QLbl (List Nat) := fListAt .letters (fNumAt .le)
+
+/-- A target. -/
+def fQTarget : Field QLbl TargetTuple := prodF (fNumAt .lc) (fListAt .push (fNumAt .pu))
+
+/-- A rule's targets, on counter `c1`. -/
+def fQTargets : Field QLbl (List TargetTuple) := fListAt .targets fQTarget
+
+/-- A rule. -/
+def fQRule : Field QLbl RuleTuple := prodF (fNumAt .rs) (prodF (fNumAt .rp) fQTargets)
+
+/-- The system's rules, on counter `c0`. -/
+def fQRules : Field QLbl (List RuleTuple) := fListAt .rules fQRule
+
+/-- An edge's obligation states, on counter `c1`. -/
+def fQEdgeTargets : Field QLbl (List (Nat ⊕ Nat)) := fListAt .etargets (fStateAt .ets .etn)
+
+/-- An edge. -/
+def fQEdge : Field QLbl EdgeTuple :=
+  prodF (fStateAt .es .en) (prodF (fNumAt .ew) fQEdgeTargets)
+
+/-- The automaton's edges. -/
+def fQEdges : Field QLbl (List EdgeTuple) := fListAt .edges fQEdge
+
+/-- The automaton's final states. -/
+def fQFinal : Field QLbl (List (Nat ⊕ Nat)) := fListAt .final (fStateAt .fs .fn)
+
+/-- The queried state. -/
+def fQState : Field QLbl (Nat ⊕ Nat) := fStateAt .qs .qn
+
+/-- The queried stack. -/
+def fQStack : Field QLbl (List Nat) := fListAt .stack (fNumAt .ku)
+
+/-- **The whole query production, compiled from its shape.** -/
+def fQuery : Field QLbl QueryTuple :=
+  prodF fQStates (prodF fQLetters (prodF fQRules (prodF fQEdges
+    (prodF fQFinal (prodF fQState fQStack)))))
+
+/-- The query specification on bits. -/
+def specQuery : List Bool → Option (QueryTuple × List Bool) := fQuery.spec
+
+/-- The query encoder on bits. -/
+def encQueryB : QueryTuple → List Bool := fQuery.enc
+
+/-- The exact transitions a query's fields cost. -/
+def costQueryB : QueryTuple → Nat := fQuery.cost
+
+/-- **The language of the query machine**: the bit strings that are a complete encoding of a
+query, with nothing left over. -/
+def queryLang : List Bool → Bool := langOf fQuery
+
+/-! ### From tuples to the query structure
+
+The machine reads tuples; `Encode.decQuery` returns a `Query`. These are the translations,
+and `Thms.specQuery_decQuery` proves they agree. -/
+
+/-- The target a tuple denotes. -/
+def toTarget (t : TargetTuple) : Target Nat Nat := ⟨t.1, t.2⟩
+
+/-- The rule a tuple denotes. -/
+def toRule (r : RuleTuple) : Rule Nat Nat := ⟨r.1, r.2.1, r.2.2.map toTarget⟩
+
+/-- The edge a tuple denotes. -/
+def toEdge (e : EdgeTuple) : Saturation.Edge (Nat ⊕ Nat) Nat := ⟨e.1, e.2.1, e.2.2⟩
+
+/-- The query a tuple denotes. -/
+def toQuery (t : QueryTuple) : Query where
+  states := t.1
+  letters := t.2.1
+  rules := t.2.2.1.map toRule
+  edges := t.2.2.2.1.map toEdge
+  final := t.2.2.2.2.1
+  queryState := t.2.2.2.2.2.1
+  stack := t.2.2.2.2.2.2
+
+/-! ### The token-level product
+
+`prodD` is the product of two token decoders — the shape `Encode.decQuery` is written out by
+hand. `Thms.prodSpec_tokensBits` carries a compiled product onto it, and
+`Thms.decQuery_parts` identifies `Encode.decQuery` with the seven-fold product plus the
+end-of-input check. -/
+
+/-- The product of two token decoders. -/
+def prodD {α β : Type} (A : List Tok → Option (α × List Tok))
+    (B : List Tok → Option (β × List Tok)) : List Tok → Option ((α × β) × List Tok) :=
+  fun ts =>
+    match A ts with
+    | none => none
+    | some (a, ts') =>
+        match B ts' with
+        | none => none
+        | some (b, ts'') => some ((a, b), ts'')
+
+/-- A target, at the token level. -/
+def decTargetD : List Tok → Option (TargetTuple × List Tok) :=
+  prodD Encode.decNat (Encode.decListWith Encode.decNat)
+
+/-- A rule, at the token level. -/
+def decRuleD : List Tok → Option (RuleTuple × List Tok) :=
+  prodD Encode.decNat (prodD Encode.decNat (Encode.decListWith decTargetD))
+
+/-- An edge, at the token level. -/
+def decEdgeD : List Tok → Option (EdgeTuple × List Tok) :=
+  prodD Encode.decState (prodD Encode.decNat (Encode.decListWith Encode.decState))
+
+/-- The seven fields of a query, at the token level, **without** the end-of-input check. -/
+def decQueryD : List Tok → Option (QueryTuple × List Tok) :=
+  prodD (Encode.decListWith Encode.decState)
+    (prodD (Encode.decListWith Encode.decNat)
+      (prodD (Encode.decListWith decRuleD)
+        (prodD (Encode.decListWith decEdgeD)
+          (prodD (Encode.decListWith Encode.decState)
+            (prodD Encode.decState (Encode.decListWith Encode.decNat))))))
+
 end Silmaril.Computability.Pds.Grammar
