@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Selected.Defs
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation.Defs
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.Defs
 
@@ -99,5 +99,20 @@ def conflictedState : Sparse.State := { protectedState with blocks := conflicted
 
 def reservedMaps : Maps :=
   { Maps.empty with calls := calls, tags := protectedTags, target := views, source := views }
+
+open CallResource.Simulation.Guarded.External.Frame (Let fillPool)
+
+/-- Slot one binds and returns the copied value. Slot zero has already
+returned and stays in the pool throughout the example. -/
+def copyLet : Let := ⟨some "byte", .var "byte"⟩
+
+def copyPool : Example18.Pool :=
+  ⟨[.inr (.val [.integer 41]), .inl (.copy (.place reservedCopyPlace))], protectedState⟩
+
+def copyStart : Example18.Pool := fillPool [copyLet] 1 copyPool
+
+def copyResult : Example18.Pool := Selected.returned [copyLet] 1 copyPool [.poison] conflictedState
+
+def copyDone : Example18.Pool := copyPool.replace 1 (.inr (.val [.poison])) conflictedState
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example

@@ -132,4 +132,21 @@ theorem related_read_without_protected_parents :
       target.applyAccess [0] [0] .read = none :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example.related_read_without_protected_parents
 
+/-- A scheduled copy changes the protected reservation underneath a named let.
+The next selection binds the actual result, with the parked slot and live
+call fragment still present. -/
+theorem contextual_copy :
+    ⊢ |==> ∃ names : Composite.Names,
+      WithReadPublicHeap (GF := GF) names ∅ ∅ Eq reservedMaps copyDone.state copyDone.state ∗
+      Results names.borrow.tags names.publicCalls [.poison] [.poison] ∗
+      CallResource.Fragment names.borrow.calls
+        Guarded.EmptyMain.protector Guarded.EmptyMain.payload ∗
+      ⌜Concurrent.PoolSafe (Activation.Step (Program.denote ∅)) copyStart ∧
+        Concurrent.PoolSteps (Activation.Step (Program.denote ∅)) copyStart [1, 1] copyDone ∧
+        Source.StateWF copyDone.state ∧
+        conflictedWriter.effective Guarded.EmptyMain.address.2 = ⟨.initialized, .reserved true⟩ ∧
+        copyDone.threads[1]? = some (.inr (.val [.poison])) ∧
+        copyDone.threads[0]? = copyStart.threads[0]?⌝ :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example.contextual_copy
+
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example

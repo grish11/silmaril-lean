@@ -2,6 +2,9 @@ module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example.Defs
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Selected.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External.Frame.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Program.Thms
@@ -1207,25 +1210,19 @@ private theorem reserved_heap (names : Composite.Names) {source : Sparse.State}
     simp only [PublicScalar.Related, PublicScalar.withCalls]
     exact pure_intro trivial
 
-private theorem match_reserved_source (source : Sparse.State)
+private theorem init_reserved_source (source : Sparse.State)
     (sameHeap : source.heap = protectedState.heap)
     (states : StateRel Eq (heapletProjection source.blocks.layout protectedTags views)
       (callProjection source.blocks.layout calls) protectedState source)
     (callInput : CallResource.Interprets calls source)
     (viewInterp : TagView.Mixed.Interpretation protectedTags views views protectedState source ReadReservedControl)
-    (sourceWF : Source.StateWF source) (sourceCopy : source.copy reservedCopyPlace = some ([.poison], conflictedState)) :
+    :
     ⊢ |==> ∃ names : Composite.Names,
-      WithReadPublicHeap (GF := GF) names ∅ ∅ Eq reservedMaps conflictedState conflictedState ∗
-      Results names.borrow.tags names.publicCalls [.poison] [.poison] ∗
-      CallResource.Fragment names.borrow.calls protector payload ∗
-      ⌜Source.PrimStep Source.CopyBindHead (.copy (.place reservedCopyPlace))
-          protectedState (.val [.poison]) conflictedState [] ∧
-        Source.PrimStep Source.CopyBindHead (.copy (.place reservedCopyPlace))
-          source (.val [.poison]) conflictedState [] ∧
-        Source.StateWF conflictedState ∧ Source.StateWF conflictedState ∧
-        CallResource.ProtectedAt conflictedState protector writerTag address ∧
-        ReadReservedControl conflictedState address writerTag .poison ∧
-        conflictedWriter.effective address.2 = ⟨.initialized, .reserved true⟩⌝ := by
+      WithReadPublicHeap (GF := GF) names ∅ ∅ Eq reservedMaps protectedState source ∗
+      PublicScalar.Related names.borrow.tags names.publicCalls
+        (.pointer reservedCopyPlace.location reservedCopyPlace.tag)
+        (.pointer reservedCopyPlace.location reservedCopyPlace.tag) ∗
+      CallResource.Fragment names.borrow.calls protector payload := by
   have init := CallResource.Simulation.init_empty (GF := GF) Eq
   simp only [World, CallResource.World, TagView.Mixed.Views] at init
   imod init with ⟨%borrow, _, ⟨_, callAuth⟩, ⟨_, tagAuth, targetAuth, sourceAuth⟩⟩
@@ -1268,12 +1265,36 @@ private theorem match_reserved_source (source : Sparse.State)
   · isimp only [names, reservedCopyPlace, PublicScalar.Related, PublicScalar.withCalls]
     iframe tag
     exact pure_intro ⟨trivial, trivial⟩
+  imodintro
+  iexists names
+  iframe world pointer
+  simp only [names, CallResource.Fragment]
+  iframe call
+
+private theorem match_reserved_source (source : Sparse.State)
+    (sameHeap : source.heap = protectedState.heap)
+    (states : StateRel Eq (heapletProjection source.blocks.layout protectedTags views)
+      (callProjection source.blocks.layout calls) protectedState source)
+    (callInput : CallResource.Interprets calls source)
+    (viewInterp : TagView.Mixed.Interpretation protectedTags views views protectedState source ReadReservedControl)
+    (sourceWF : Source.StateWF source) (sourceCopy : source.copy reservedCopyPlace = some ([.poison], conflictedState)) :
+    ⊢ |==> ∃ names : Composite.Names,
+      WithReadPublicHeap (GF := GF) names ∅ ∅ Eq reservedMaps conflictedState conflictedState ∗
+      Results names.borrow.tags names.publicCalls [.poison] [.poison] ∗
+      CallResource.Fragment names.borrow.calls protector payload ∗
+      ⌜Source.PrimStep Source.CopyBindHead (.copy (.place reservedCopyPlace))
+          protectedState (.val [.poison]) conflictedState [] ∧
+        Source.PrimStep Source.CopyBindHead (.copy (.place reservedCopyPlace))
+          source (.val [.poison]) conflictedState [] ∧
+        Source.StateWF conflictedState ∧ Source.StateWF conflictedState ∧
+        CallResource.ProtectedAt conflictedState protector writerTag address ∧
+        ReadReservedControl conflictedState address writerTag .poison ∧
+        conflictedWriter.effective address.2 = ⟨.initialized, .reserved true⟩⌝ := by
+  imod (init_reserved_source source sameHeap states callInput viewInterp)
+    with ⟨%names, world, #pointer, callFragment⟩
+  let accessFrame := CallResource.Fragment (GF := GF) names.borrow.calls protector payload
   have sourceRun := (Source.prim_step_copy_iff Source.HeadBounds.copyBind _ _ _ _ _).mpr
     ⟨_, sourceCopy, rfl, rfl⟩
-  let accessFrame := CallResource.Fragment (GF := GF) names.borrow.calls protector payload
-  ihave callFragment : accessFrame $$ [call]
-  · simp only [accessFrame, names, CallResource.Fragment]
-    iframe call
   have matchStep := match_public_read_from_source names (maps := reservedMaps) (scalar := Eq)
     (targetProgram := ∅) (sourceProgram := ∅)
     Source.HeadBounds.copyBind Source.HeadBounds.copyBind rfl
@@ -1354,6 +1375,153 @@ theorem match_changes_represented_source :
   iexists names
   iframe world results frame
   exact pure_intro ⟨target, source, changed, wt, ws, protector, control, entry⟩
+
+private theorem copy_slot {threads : List Example18.Thread} {i : Nat} {e : Source.Expr}
+    (length : threads.length = 2) (peer : threads[0]? = some (.inr (.val [.integer 41])))
+    (atCode : threads[i]? = some (.inl e)) : i = 1 := by
+  have inside := (List.getElem?_eq_some_iff.mp atCode).1
+  rw [length] at inside
+  have nonzero : i ≠ 0 := by
+    rintro rfl
+    rw [peer] at atCode
+    cases atCode
+  omega
+
+private theorem copy_start_iff {program : OpenCall.Program} {i : Nat} {next : Example18.Pool} :
+    Concurrent.PoolStep (Activation.Step program) copyStart i next ↔ i = 1 ∧ next = copyResult := by
+  have selected := Selected.selected_copy_iff (program := program) (frames := [copyLet])
+    (pool := copyPool) (i := 1) (place := reservedCopyPlace) (next := next) rfl
+  constructor
+  · intro step
+    have same : i = 1 := by
+      cases step with
+      | run atCode _ => exact copy_slot rfl rfl atCode
+    subst i
+    obtain ⟨v, state, head, rfl⟩ := selected.mp step
+    obtain ⟨value, actual, shape, _⟩ :=
+      (Source.prim_step_copy_iff (Callee.bounds program) _ _ _ _ _).mp head
+    cases Option.some.inj (actual.symm.trans reserved_copy)
+    cases Expr.val.inj shape
+    exact ⟨rfl, rfl⟩
+  · rintro ⟨rfl, rfl⟩
+    exact selected.mpr ⟨[.poison], conflictedState,
+      (Source.prim_step_copy_iff (Callee.bounds program) _ _ _ _ _).mpr ⟨_, reserved_copy, rfl, rfl⟩,
+      rfl⟩
+
+private theorem copy_result_iff {program : OpenCall.Program} {i : Nat} {next : Example18.Pool} :
+    Concurrent.PoolStep (Activation.Step program) copyResult i next ↔ i = 1 ∧ next = copyDone := by
+  have selected := Guarded.External.Frame.selected_return_iff (program := program) copyLet []
+    (p := copyPool.replace 1 (.inr (.val [.poison])) conflictedState) (i := 1)
+    (next := next) (r := .val [.poison]) rfl
+  have output :
+      Guarded.External.Frame.fillPool [] 1
+        ((copyPool.replace 1 (.inr (.val [.poison])) conflictedState).replace 1
+          (asThread (copyLet.tail.bindResult copyLet.binder (.val [.poison]))) conflictedState) = copyDone := by
+    simp [copyDone, copyPool, copyLet, Guarded.External.Frame.fillPool,
+      Guarded.External.Frame.fillThread, Concurrent.Pool.replace, asThread, Expr.bindResult,
+      Expr.subst, Result.toExpr, Expr.toResult]
+  constructor
+  · intro step
+    have same : i = 1 := by
+      cases step with
+      | run atCode _ => exact copy_slot rfl rfl atCode
+    subst i
+    exact ⟨rfl, (selected.mp step).trans output⟩
+  · rintro ⟨rfl, done⟩
+    exact selected.mpr (done.trans output.symm)
+
+private theorem copy_done_stuck {i : Nat} {e : Source.Expr} :
+    copyDone.threads[i]? ≠ some (.inl e) := by
+  intro atCode
+  have same := copy_slot rfl rfl atCode
+  subst i
+  cases atCode
+
+private theorem copy_safe (program : OpenCall.Program) :
+    Concurrent.PoolSafe (Activation.Step program) copyStart := by
+  have closed {pool last : Example18.Pool} {steps : List Nat}
+      (run : Concurrent.PoolSteps (Activation.Step program) pool steps last)
+      (current : pool = copyStart ∨ pool = copyResult ∨ pool = copyDone) :
+      last = copyStart ∨ last = copyResult ∨ last = copyDone := by
+    induction run with
+    | refl => exact current
+    | cons step _ ih =>
+      apply ih
+      rcases current with rfl | rfl | rfl
+      · exact Or.inr (Or.inl (copy_start_iff.mp step).2)
+      · exact Or.inr (Or.inr (copy_result_iff.mp step).2)
+      · cases step with
+        | run atCode _ => exact (copy_done_stuck atCode).elim
+  intro _ last run i e atCode
+  rcases closed run (.inl rfl) with rfl | rfl | rfl
+  · obtain rfl := copy_slot rfl rfl atCode
+    have step : Concurrent.PoolStep (Activation.Step program) copyStart 1 copyResult :=
+      copy_start_iff.mpr ⟨rfl, rfl⟩
+    cases step with
+    | run lookup leaf =>
+      cases Sum.inl.inj (Option.some.inj (lookup.symm.trans atCode))
+      exact ⟨_, _, leaf⟩
+  · obtain rfl := copy_slot rfl rfl atCode
+    have step : Concurrent.PoolStep (Activation.Step program) copyResult 1 copyDone :=
+      copy_result_iff.mpr ⟨rfl, rfl⟩
+    cases step with
+    | run lookup leaf =>
+      cases Sum.inl.inj (Option.some.inj (lookup.symm.trans atCode))
+      exact ⟨_, _, leaf⟩
+  · exact (copy_done_stuck atCode).elim
+
+/-- A scheduled copy changes the protected reservation underneath a named let.
+The next selection binds the actual result, with the parked slot and live
+call fragment still present. -/
+theorem contextual_copy :
+    ⊢ |==> ∃ names : Composite.Names,
+      WithReadPublicHeap (GF := GF) names ∅ ∅ Eq reservedMaps copyDone.state copyDone.state ∗
+      Results names.borrow.tags names.publicCalls [.poison] [.poison] ∗
+      CallResource.Fragment names.borrow.calls
+        Guarded.EmptyMain.protector Guarded.EmptyMain.payload ∗
+      ⌜Concurrent.PoolSafe (Activation.Step (Program.denote ∅)) copyStart ∧
+        Concurrent.PoolSteps (Activation.Step (Program.denote ∅)) copyStart [1, 1] copyDone ∧
+        Source.StateWF copyDone.state ∧
+        conflictedWriter.effective Guarded.EmptyMain.address.2 = ⟨.initialized, .reserved true⟩ ∧
+        copyDone.threads[1]? = some (.inr (.val [.poison])) ∧
+        copyDone.threads[0]? = copyStart.threads[0]?⌝ := by
+  imod (init_reserved_source protectedState rfl Guarded.EmptyMain.state_related
+    Guarded.EmptyMain.call_interpretation reserved_prologue_views)
+    with ⟨%names, world, #pointer, call⟩
+  have found : copyPool.threads[1]? = some (.inl (.copy (.place reservedCopyPlace))) := rfl
+  have safe : Concurrent.PoolSafe (Activation.Step (Program.denote ∅)) copyStart :=
+    copy_safe _
+  let frame := CallResource.Fragment (GF := GF) names.borrow.calls protector payload
+  ihave progressRule := Selected.reducible names (kt := [copyLet]) (ks := [copyLet])
+    (target := ∅) (source := ∅) found found rfl prologue_wf safe frame
+  isimp only [copyPool] at progressRule
+  ihave ⟨%progress, world, _, call⟩ := progressRule $$ [$world $pointer $call]
+  obtain ⟨next, actual⟩ := progress
+  ihave matchRule := Selected.match_selected names (target := ∅) (source := ∅) found found rfl
+    prologue_wf prologue_wf safe actual frame
+  isimp only [copyPool] at matchRule
+  ihave ⟨%vt, %vs, %back, %matched, world, results, call⟩ := matchRule $$ [$world $pointer $call]
+  obtain ⟨shapeT, shapeS, sourceStep, wt, ws⟩ := matched
+  obtain ⟨_, targetEndpoint⟩ := copy_start_iff.mp actual
+  obtain ⟨_, sourceEndpoint⟩ := copy_start_iff.mp sourceStep
+  subst next back
+  have resulting (v : Sparse.Value) (h : copyResult = Selected.returned [copyLet] 1 copyPool v copyResult.state) :
+      v = [.poison] := by
+    have slot := congrArg (fun pool : Example18.Pool => pool.threads[1]?) h
+    change some (.inl (.letE (some "byte") (.val [.poison]) (.var "byte")) : Example18.Thread) =
+      some (.inl (.letE (some "byte") (.val v) (.var "byte"))) at slot
+    injection slot with eq
+    cases eq
+    rfl
+  cases resulting vt shapeT
+  cases resulting vs shapeS
+  have bindStep := (copy_result_iff (program := Program.denote ∅) (i := 1) (next := copyDone)).mpr ⟨rfl, rfl⟩
+  imodintro
+  iexists names
+  have finalState : copyDone.state = copyResult.state := rfl
+  isimp only [finalState]
+  iframe world results call
+  exact pure_intro ⟨safe, .cons actual (.cons bindStep .refl), wt, rfl, rfl, rfl⟩
 
 end ReservedCopy
 
