@@ -975,6 +975,12 @@ hand. `Thms.prodSpec_tokensBits` carries a compiled product onto it, and
 `Thms.decQuery_parts` identifies `Encode.decQuery` with the seven-fold product plus the
 end-of-input check. -/
 
+/-- **A bit-level specification and a token-level decoder agree through the coding**: the same
+value, the remainder re-encoded. This is the relation the shape combinators carry. -/
+def Agree {α : Type} (S : List Bool → Option (α × List Bool))
+    (D : List Tok → Option (α × List Tok)) : Prop :=
+  ∀ ts, S (tokensBits ts) = (D ts).map fun p => (p.1, tokensBits p.2)
+
 /-- The product of two token decoders. -/
 def prodD {α β : Type} (A : List Tok → Option (α × List Tok))
     (B : List Tok → Option (β × List Tok)) : List Tok → Option ((α × β) × List Tok) :=

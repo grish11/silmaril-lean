@@ -1533,4 +1533,250 @@ theorem stateReader_initList (bs : List Bool) :
   | out => simp [Turing.initList, stateReader, stks]
   | ctr d => simp [Turing.initList, stateReader, stks, noCtr]
 
+/-! ## The query machine's fields are valid
+
+One lemma per shape-at-a-site, then one application per field of the grammar. Every label
+hypothesis is `rfl` and every counter side condition is `decide`. -/
+
+theorem fNumAt_valid (i : NumSite) : Valid queryProgram (fNumAt i) :=
+  unaryF_valid (QLbl.num i .p1) (QLbl.num i .p2) (numCont i) rfl rfl
+
+theorem fStateAt_valid (tg : TagSite) (i : NumSite) (h : tagBranch tg = QLbl.num i .p1) :
+    Valid queryProgram (fStateAt tg i) := by
+  refine tagF_valid (fNumAt i) (fNumAt_valid i) (fNumAt i) (fNumAt_valid i) (QLbl.tag tg .p1)
+    (QLbl.tag tg .p2) rfl rfl ?_
+  show tagSecond (tagBranch tg) (tagBranch tg)
+    = tagSecond (fNumAt i).entry (fNumAt i).entry
+  rw [h]
+  rfl
+
+theorem fListAt_valid {α : Type} (i : ListSite) (E : Field QLbl α)
+    (hV : Valid queryProgram E) (helem : lstElem i = E.entry)
+    (hexit : E.exit = QLbl.lst i .loop) (hd : E.uses (lstCtr i) = false) :
+    Valid queryProgram (fListAt i E) := by
+  refine listF_valid E hV (lstCtr i) (QLbl.lst i .l1) (QLbl.lst i .l2) (QLbl.lst i .loop)
+    (lstCont i) rfl rfl ?_ hexit hd
+  show loopCtr (lstCtr i) (lstElem i) (lstCont i)
+    = loopCtr (lstCtr i) E.entry (lstCont i)
+  rw [helem]
+
+theorem fQStates_valid : Valid queryProgram fQStates :=
+  fListAt_valid .states _ (fStateAt_valid .st .sn rfl) rfl rfl (by decide)
+
+theorem fQLetters_valid : Valid queryProgram fQLetters :=
+  fListAt_valid .letters _ (fNumAt_valid .le) rfl rfl (by decide)
+
+theorem fQTarget_valid : Valid queryProgram fQTarget :=
+  prodF_valid (fNumAt .lc) (fNumAt_valid .lc) _
+    (fListAt_valid .push _ (fNumAt_valid .pu) rfl rfl (by decide)) rfl
+
+/-- **The rule's target list**: a counted list whose element is a product that itself contains
+a list, on the next counter down. -/
+theorem fQTargets_valid : Valid queryProgram fQTargets :=
+  fListAt_valid .targets _ fQTarget_valid rfl rfl (by decide)
+
+theorem fQRule_valid : Valid queryProgram fQRule :=
+  prodF_valid (fNumAt .rs) (fNumAt_valid .rs) _
+    (prodF_valid (fNumAt .rp) (fNumAt_valid .rp) _ fQTargets_valid rfl) rfl
+
+theorem fQRules_valid : Valid queryProgram fQRules :=
+  fListAt_valid .rules _ fQRule_valid rfl rfl (by decide)
+
+theorem fQEdgeTargets_valid : Valid queryProgram fQEdgeTargets :=
+  fListAt_valid .etargets _ (fStateAt_valid .ets .etn rfl) rfl rfl (by decide)
+
+theorem fQEdge_valid : Valid queryProgram fQEdge :=
+  prodF_valid (fStateAt .es .en) (fStateAt_valid .es .en rfl) _
+    (prodF_valid (fNumAt .ew) (fNumAt_valid .ew) _ fQEdgeTargets_valid rfl) rfl
+
+theorem fQEdges_valid : Valid queryProgram fQEdges :=
+  fListAt_valid .edges _ fQEdge_valid rfl rfl (by decide)
+
+theorem fQFinal_valid : Valid queryProgram fQFinal :=
+  fListAt_valid .final _ (fStateAt_valid .fs .fn rfl) rfl rfl (by decide)
+
+theorem fQState_valid : Valid queryProgram fQState := fStateAt_valid .qs .qn rfl
+
+theorem fQStack_valid : Valid queryProgram fQStack :=
+  fListAt_valid .stack _ (fNumAt_valid .ku) rfl rfl (by decide)
+
+/-- **The whole query production is valid.** -/
+theorem fQuery_valid : Valid queryProgram fQuery :=
+  prodF_valid fQStates fQStates_valid _
+    (prodF_valid fQLetters fQLetters_valid _
+      (prodF_valid fQRules fQRules_valid _
+        (prodF_valid fQEdges fQEdges_valid _
+          (prodF_valid fQFinal fQFinal_valid _
+            (prodF_valid fQState fQState_valid _ fQStack_valid rfl) rfl) rfl) rfl) rfl) rfl
+
+theorem fQuery_entry : fQuery.entry = QLbl.lst ListSite.states LPos.l1 := rfl
+
+theorem fQuery_exit : fQuery.exit = QLbl.done := rfl
+
+theorem fQuery_lang (bs : List Bool) : langOf fQuery bs = queryLang bs := rfl
+
+/-! ## The correspondences compose like the shape
+
+`Agree S D` says a bit-level specification computes what a token-level decoder computes,
+through the coding. One lemma per shape, and then the query's correspondence is its shape
+spelled out. -/
+
+theorem agree_num : Agree specNum Encode.decNat := specNum_tokensBits
+
+theorem agree_state : Agree specState Encode.decState := specState_tokensBits
+
+theorem agree_prod {α β : Type} {SA : List Bool → Option (α × List Bool)}
+    {DA : List Tok → Option (α × List Tok)} {SB : List Bool → Option (β × List Bool)}
+    {DB : List Tok → Option (β × List Tok)} (hA : Agree SA DA) (hB : Agree SB DB) :
+    Agree (prodSpec SA SB) (prodD DA DB) := by
+  intro ts
+  rw [prodSpec, prodD, hA ts]
+  cases hda : DA ts with
+  | none => simp
+  | some u =>
+    simp only [Option.map_some, hB u.2]
+    cases hdb : DB u.2 with
+    | none => simp
+    | some v => simp
+
+theorem agree_list {α : Type} {S : List Bool → Option (α × List Bool)}
+    {D : List Tok → Option (α × List Tok)} (h : Agree S D) :
+    Agree (decListB S) (Encode.decListWith D) := by
+  intro ts
+  have h2 := decListB_tokensBits S D id h ts
+  simpa using h2
+
+theorem agree_target : Agree fQTarget.spec decTargetD :=
+  agree_prod agree_num (agree_list agree_num)
+
+theorem agree_rule : Agree fQRule.spec decRuleD :=
+  agree_prod agree_num (agree_prod agree_num (agree_list agree_target))
+
+theorem agree_edge : Agree fQEdge.spec decEdgeD :=
+  agree_prod agree_state (agree_prod agree_num (agree_list agree_state))
+
+/-- **The query specification agrees with the seven-fold token-level product.** -/
+theorem agree_query : Agree specQuery decQueryD :=
+  agree_prod (agree_list agree_state)
+    (agree_prod (agree_list agree_num)
+      (agree_prod (agree_list agree_rule)
+        (agree_prod (agree_list agree_edge)
+          (agree_prod (agree_list agree_state)
+            (agree_prod agree_state (agree_list agree_num))))))
+
+/-! ## The token-level product is the grammar's own decoder
+
+`Encode.decQuery` is written out by hand; these lemmas identify it with the seven-fold product
+of `Encode`'s own component decoders, under the tuple-to-structure translations. -/
+
+theorem decCount_map {α β : Type} (D : List Tok → Option (α × List Tok))
+    (D' : List Tok → Option (β × List Tok)) (g : β → α)
+    (h : ∀ ts, D ts = (D' ts).map fun p => (g p.1, p.2)) :
+    ∀ (n : Nat) (ts : List Tok),
+      Encode.decCount D n ts = (Encode.decCount D' n ts).map fun p => (p.1.map g, p.2) := by
+  intro n
+  induction n with
+  | zero => intro ts; rfl
+  | succ n ih =>
+    intro ts
+    rw [Encode.decCount, Encode.decCount, h ts]
+    cases hd : D' ts with
+    | none => simp
+    | some u =>
+      simp only [Option.map_some, ih u.2]
+      cases hc : Encode.decCount D' n u.2 with
+      | none => simp
+      | some v => simp
+
+theorem decListWith_map {α β : Type} (D : List Tok → Option (α × List Tok))
+    (D' : List Tok → Option (β × List Tok)) (g : β → α)
+    (h : ∀ ts, D ts = (D' ts).map fun p => (g p.1, p.2)) (ts : List Tok) :
+    Encode.decListWith D ts
+      = (Encode.decListWith D' ts).map fun p => (p.1.map g, p.2) := by
+  rw [Encode.decListWith, Encode.decListWith]
+  cases hn : Encode.decNat ts with
+  | none => simp
+  | some u => exact decCount_map D D' g h u.1 u.2
+
+theorem decTarget_D (ts : List Tok) :
+    Encode.decTarget ts = (decTargetD ts).map fun p => (toTarget p.1, p.2) := by
+  rw [Encode.decTarget, decTargetD, prodD]
+  cases hn : Encode.decNat ts with
+  | none => simp [hn]
+  | some u =>
+    simp only [hn]
+    cases hl : Encode.decListWith Encode.decNat u.2 with
+    | none => simp [hl]
+    | some v => simp [hl, toTarget]
+
+theorem decRule_D (ts : List Tok) :
+    Encode.decRule ts = (decRuleD ts).map fun p => (toRule p.1, p.2) := by
+  rw [Encode.decRule, decRuleD, prodD]
+  cases hn : Encode.decNat ts with
+  | none => simp [hn]
+  | some u =>
+    simp only [hn, prodD]
+    cases hn2 : Encode.decNat u.2 with
+    | none => simp [hn2]
+    | some u2 =>
+      simp only [hn2, decListWith_map Encode.decTarget decTargetD toTarget decTarget_D]
+      cases hl : Encode.decListWith decTargetD u2.2 with
+      | none => simp [hl]
+      | some v => simp [hl, toRule]
+
+theorem decEdge_D (ts : List Tok) :
+    Encode.decEdge ts = (decEdgeD ts).map fun p => (toEdge p.1, p.2) := by
+  rw [Encode.decEdge, decEdgeD, prodD]
+  cases hn : Encode.decState ts with
+  | none => simp [hn]
+  | some u =>
+    simp only [hn, prodD]
+    cases hn2 : Encode.decNat u.2 with
+    | none => simp [hn2]
+    | some u2 =>
+      simp only [hn2]
+      cases hl : Encode.decListWith Encode.decState u2.2 with
+      | none => simp [hl]
+      | some v => simp [hl, toEdge]
+
+/-- **`Encode.decQuery` is the seven-fold product plus the end-of-input check.** -/
+theorem decQuery_D (ts : List Tok) :
+    Encode.decQuery ts
+      = match decQueryD ts with
+        | some (t, []) => some (toQuery t)
+        | _ => none := by
+  rw [Encode.decQuery, decQueryD, prodD]
+  cases h1 : Encode.decListWith Encode.decState ts with
+  | none => simp [h1]
+  | some u1 =>
+    simp only [h1, prodD]
+    cases h2 : Encode.decListWith Encode.decNat u1.2 with
+    | none => simp [h2]
+    | some u2 =>
+      simp only [h2, prodD, decListWith_map Encode.decRule decRuleD toRule decRule_D]
+      cases h3 : Encode.decListWith decRuleD u2.2 with
+      | none => simp [h3]
+      | some u3 =>
+        simp only [h3, Option.map_some, prodD,
+          decListWith_map Encode.decEdge decEdgeD toEdge decEdge_D]
+        cases h4 : Encode.decListWith decEdgeD u3.2 with
+        | none => simp [h4]
+        | some u4 =>
+          simp only [h4, Option.map_some, prodD]
+          cases h5 : Encode.decListWith Encode.decState u4.2 with
+          | none => simp [h5]
+          | some u5 =>
+            simp only [h5, prodD]
+            cases h6 : Encode.decState u5.2 with
+            | none => simp [h6]
+            | some u6 =>
+              simp only [h6]
+              cases h7 : Encode.decListWith Encode.decNat u6.2 with
+              | none => simp [h7]
+              | some u7 =>
+                simp only [h7]
+                match hrest : u7.2 with
+                | [] => simp [hrest, toQuery]
+                | t :: rest => simp [hrest]
+
 end Silmaril.Proofs.Computability.Pds.Grammar
