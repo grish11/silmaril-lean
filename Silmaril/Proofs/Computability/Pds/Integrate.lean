@@ -229,4 +229,146 @@ theorem pass1_run {bs : List Bool} {t : QueryTuple} {rest : List Bool}
                   rw [hq, hout]
                   exact hchain
 
+/-! ## Pass one's failures
+
+If the query does not parse, some field fails; the fields before it have run, so the bound is
+linear in the input. -/
+
+theorem pass1_fail {bs : List Bool} (h : specQuery bs = none) :
+    ∃ (j : Nat) (bs' o' : List Bool) (cs' : Ctr → List Unit), j ≤ 16 * bs.length + 8 ∧
+      RunsTo intProgram j (cfg .start (QLbl.lst ListSite.states LPos.l1) bs [] noCtr)
+        (hlt .reject bs' o' cs') := by
+  rw [← Grammar.fQuery_spec] at h
+  rw [show fQuery.spec = prodSpec fQStates.spec (prodSpec fQLetters.spec
+      (prodSpec fQRules.spec (prodSpec fQEdges.spec (prodSpec fQFinal.spec
+        (prodSpec fQState.spec fQStack.spec))))) from rfl] at h
+  simp only [prodSpec] at h
+  cases h1 : fQStates.spec bs with
+  | none =>
+    obtain ⟨j, bs', o', cs', hj, hrun⟩ := iStates_valid.rej bs [] noCtr h1 (fun _ _ => rfl)
+    exact ⟨j, bs', o', cs', by omega, hrun⟩
+  | some u1 =>
+    simp only [h1] at h
+    have e1 := iStates_valid.sound u1.1 bs u1.2 h1
+    obtain ⟨le1, lr1⟩ : (fQStates.enc u1.1).length ≤ bs.length ∧
+        u1.2.length ≤ bs.length := by
+      rw [e1]
+      simp only [List.length_append]
+      omega
+    have c1 := iStates_valid.cost_le u1.1
+    have r1 := iStates_valid.run u1.1 bs u1.2 [] noCtr h1 (fun _ _ => rfl)
+    cases h2 : fQLetters.spec u1.2 with
+    | none =>
+      obtain ⟨j, bs', o', cs', hj, hrun⟩ :=
+        iLetters_valid.rej u1.2 ((fQStates.enc u1.1).reverse ++ []) noCtr h2 (fun _ _ => rfl)
+      exact ⟨_, bs', o', cs', by omega, RunsTo.trans r1 hrun⟩
+    | some u2 =>
+      simp only [h2] at h
+      have e2 := iLetters_valid.sound u2.1 u1.2 u2.2 h2
+      obtain ⟨le2, lr2⟩ : (fQLetters.enc u2.1).length ≤ bs.length ∧
+          u2.2.length ≤ bs.length := by
+        have h' : bs = fQStates.enc u1.1 ++ (fQLetters.enc u2.1 ++ u2.2) := by rw [e1, e2]
+        rw [h']
+        simp only [List.length_append]
+        omega
+      have c2 := iLetters_valid.cost_le u2.1
+      have r2 := iLetters_valid.run u2.1 u1.2 u2.2 ((fQStates.enc u1.1).reverse ++ []) noCtr
+        h2 (fun _ _ => rfl)
+      cases h3 : fQRules.spec u2.2 with
+      | none =>
+        obtain ⟨j, bs', o', cs', hj, hrun⟩ := iRules_valid.rej u2.2
+          ((fQLetters.enc u2.1).reverse ++ ((fQStates.enc u1.1).reverse ++ [])) noCtr h3 (fun _ _ => rfl)
+        refine ⟨_, bs', o', cs', ?_, RunsTo.trans (RunsTo.trans r1 r2) hrun⟩
+        omega
+      | some u3 =>
+        simp only [h3] at h
+        have e3 := iRules_valid.sound u3.1 u2.2 u3.2 h3
+        have c3 := iRules_valid.cost_le u3.1
+        obtain ⟨le3, lr3⟩ : (fQRules.enc u3.1).length ≤ bs.length ∧ u3.2.length ≤ bs.length := by
+          have h' : bs = fQStates.enc u1.1 ++ (fQLetters.enc u2.1 ++
+              (fQRules.enc u3.1 ++ u3.2)) := by rw [e1, e2, e3]
+          rw [h']
+          simp only [List.length_append]
+          omega
+        have r3 := iRules_valid.run u3.1 u2.2 u3.2
+          ((fQLetters.enc u2.1).reverse ++ ((fQStates.enc u1.1).reverse ++ [])) noCtr h3 (fun _ _ => rfl)
+        cases h4 : fQEdges.spec u3.2 with
+        | none =>
+          obtain ⟨j, bs', o', cs', hj, hrun⟩ :=
+            iEdges_valid.rej u3.2
+            ((fQRules.enc u3.1).reverse ++ ((fQLetters.enc u2.1).reverse ++ ((fQStates.enc u1.1).reverse ++ []))) noCtr h4 (fun _ _ => rfl)
+          refine ⟨_, bs', o', cs', ?_, RunsTo.trans (RunsTo.trans (RunsTo.trans r1 r2) r3)
+            hrun⟩
+          omega
+        | some u4 =>
+          simp only [h4] at h
+          have e4 := iEdges_valid.sound u4.1 u3.2 u4.2 h4
+          have c4 := iEdges_valid.cost_le u4.1
+          obtain ⟨le4, lr4⟩ : (fQEdges.enc u4.1).length ≤ bs.length ∧ u4.2.length ≤ bs.length := by
+            have h' : bs = fQStates.enc u1.1 ++ (fQLetters.enc u2.1 ++
+                (fQRules.enc u3.1 ++ (fQEdges.enc u4.1 ++ u4.2))) := by rw [e1, e2, e3, e4]
+            rw [h']
+            simp only [List.length_append]
+            omega
+          have r4 := iEdges_valid.run u4.1 u3.2 u4.2
+            ((fQRules.enc u3.1).reverse ++ ((fQLetters.enc u2.1).reverse ++ ((fQStates.enc u1.1).reverse ++ []))) noCtr h4 (fun _ _ => rfl)
+          cases h5 : fQFinal.spec u4.2 with
+          | none =>
+            obtain ⟨j, bs', o', cs', hj, hrun⟩ :=
+              iFinal_valid.rej u4.2
+              ((fQEdges.enc u4.1).reverse ++ ((fQRules.enc u3.1).reverse ++ ((fQLetters.enc u2.1).reverse ++ ((fQStates.enc u1.1).reverse ++ [])))) noCtr h5 (fun _ _ => rfl)
+            refine ⟨_, bs', o', cs', ?_, RunsTo.trans (RunsTo.trans (RunsTo.trans
+              (RunsTo.trans r1 r2) r3) r4) hrun⟩
+            omega
+          | some u5 =>
+            simp only [h5] at h
+            have e5 := iFinal_valid.sound u5.1 u4.2 u5.2 h5
+            have c5 := iFinal_valid.cost_le u5.1
+            obtain ⟨le5, lr5⟩ : (fQFinal.enc u5.1).length ≤ bs.length ∧ u5.2.length ≤ bs.length := by
+              have h' : bs = fQStates.enc u1.1 ++ (fQLetters.enc u2.1 ++
+                  (fQRules.enc u3.1 ++ (fQEdges.enc u4.1 ++ (fQFinal.enc u5.1 ++ u5.2)))) := by
+                rw [e1, e2, e3, e4, e5]
+              rw [h']
+              simp only [List.length_append]
+              omega
+            have r5 := iFinal_valid.run u5.1 u4.2 u5.2
+              ((fQEdges.enc u4.1).reverse ++ ((fQRules.enc u3.1).reverse ++ ((fQLetters.enc u2.1).reverse ++ ((fQStates.enc u1.1).reverse ++ [])))) noCtr h5 (fun _ _ => rfl)
+            cases h6 : fQState.spec u5.2 with
+            | none =>
+              obtain ⟨j, bs', o', cs', hj, hrun⟩ :=
+                Silmaril.Proofs.Computability.Pds.Work.stateTally_fail (M := intProgram)
+                  (T1 := QLbl.tag TagSite.qs NPos.p1) (T2 := QLbl.tag TagSite.qs NPos.p2)
+                  (N1 := QLbl.num NumSite.qn NPos.p1) (N2 := QLbl.num NumSite.qn NPos.p2)
+                  (cont := numCont .qn) (dTag := Ctr.keyTag) (dNum := Ctr.key) rfl rfl rfl rfl
+                  u5.2 h6
+                  ((fQFinal.enc u5.1).reverse ++ ((fQEdges.enc u4.1).reverse ++ ((fQRules.enc u3.1).reverse ++ ((fQLetters.enc u2.1).reverse ++ ((fQStates.enc u1.1).reverse ++ []))))) noCtr
+              refine ⟨_, bs', o', cs', ?_, RunsTo.trans (RunsTo.trans (RunsTo.trans
+                (RunsTo.trans (RunsTo.trans r1 r2) r3) r4) r5) hrun⟩
+              omega
+            | some u6 =>
+              simp only [h6] at h
+              have hs6 : u5.2 = encStateB u6.1 ++ u6.2 :=
+                Silmaril.Proofs.Computability.Pds.Work.specState_sound u6.1 u5.2 u6.2 h6
+              obtain ⟨le6, lr6⟩ : (encStateB u6.1).length ≤ bs.length ∧ u6.2.length ≤ bs.length := by
+                have h' : bs = fQStates.enc u1.1 ++ (fQLetters.enc u2.1 ++
+                    (fQRules.enc u3.1 ++ (fQEdges.enc u4.1 ++ (fQFinal.enc u5.1 ++
+                      (encStateB u6.1 ++ u6.2))))) := by
+                  rw [e1, e2, e3, e4, e5, hs6]
+                rw [h']
+                simp only [List.length_append]
+                omega
+              have c6 : 2 * idxOf u6.1 + 4 = (encStateB u6.1).length :=
+                (Silmaril.Proofs.Computability.Pds.Work.length_encStateB u6.1).symm
+              have r6 := iQState_run u6.1 u6.2
+                ((fQFinal.enc u5.1).reverse ++ ((fQEdges.enc u4.1).reverse ++ ((fQRules.enc u3.1).reverse ++ ((fQLetters.enc u2.1).reverse ++ ((fQStates.enc u1.1).reverse ++ [])))))
+              rw [← hs6] at r6
+              cases h7 : fQStack.spec u6.2 with
+              | none =>
+                obtain ⟨j, bs', o', cs', hj, hrun⟩ := iStack_valid.rej u6.2
+                  ((encStateB u6.1).reverse ++ ((fQFinal.enc u5.1).reverse ++ ((fQEdges.enc u4.1).reverse ++ ((fQRules.enc u3.1).reverse ++ ((fQLetters.enc u2.1).reverse ++ ((fQStates.enc u1.1).reverse ++ [])))))) (wkey u6.1 0 0) h7 (fun d hd => by rw [fQStack_uses d hd, wkey_eq]; rfl)
+                refine ⟨_, bs', o', cs', ?_, RunsTo.trans (RunsTo.trans (RunsTo.trans
+                  (RunsTo.trans (RunsTo.trans (RunsTo.trans r1 r2) r3) r4) r5) r6) hrun⟩
+                omega
+              | some u7 => simp [h7] at h
+
 end Silmaril.Proofs.Computability.Pds.Integrate
