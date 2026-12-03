@@ -177,7 +177,17 @@ lists cover the system.
 `decide`, `reaches_of_check` concludes reachability **from a computation** rather than from
 an exhibited run, and `not_reaches_of_check` concludes non-reachability the same way.
 
-## What the APDA reduction still needs: compiling its target set
+## The APDA reduction's target set: now compiled
+
+**This is built**, in [the decision bridge](apda-decision-bridge.md): the target set of the
+fixed-word reduction is compiled to a target automaton for all three full-input acceptance
+modes, every hypothesis below is discharged, and the result is an executable decision of
+alternating pushdown acceptance on a supplied word. It needed one addition to this topic —
+the `_dom` variants, which ask the denotation only at the roots the construction looks at,
+because the target set is unbounded in the control locations. The rest of this section
+records what the compilation had to satisfy.
+
+## What the compilation had to satisfy
 
 [The reduction](alternating-pushdown-systems.md) produces a system over control locations
 `Q × Nat` and the predicate
@@ -214,9 +224,8 @@ How hard each case is:
   joins the final-state shape: those roots get the accept-everything edges too, and go into
   `final`.
 
-Writing those three and proving the exact denotation is the next slice. Until then the
-procedure applies to systems whose target set is *given* as an automaton, which is how
-`Examples` uses it, and not yet to the output of the APDA reduction.
+All three are built and their exact denotation at the in-scope roots is proved, in
+[the decision bridge](apda-decision-bridge.md).
 
 ## What is not claimed, and what a complexity statement would still need
 

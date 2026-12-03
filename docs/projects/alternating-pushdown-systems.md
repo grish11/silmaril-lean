@@ -162,13 +162,14 @@ alternating automaton over the stack alphabet. A first layer of that algorithm n
 in [Saturation](apds-saturation.md): the alternating word automaton with its semantics and
 prefix composition, an executable saturation round with proved edge and round bounds, and
 **both** correctness directions and the executable reachability decision procedure they
-give. What that document now names as missing on the way here is the **compilation of this
-topic's `target` predicate into a P-automaton**: the procedure needs the target set given as
-an automaton with no edge into a control root and an exact denotation, and
-`target m w accept` is not yet presented that way. A quotable complexity bound would then
-still need a cost accounting for a round, an encoding and a charged machine semantics, so
-the complexity statements recorded in [the alternating topic](pushdown-alternating.md)
-remain unproved and unrelated to anything here.
+give. The compilation of this topic's `target` predicate into a P-automaton is now built too, in
+[the decision bridge](apda-decision-bridge.md), for all three full-input acceptance modes —
+so full-input acceptance of a supplied word by a `PopsOne` machine is **decided** by a
+computation. A quotable complexity bound would still need a costed implementation of the
+saturation round and its enumerations, an encoding with a size measure and a charged machine
+semantics, so the complexity statements recorded in
+[the alternating topic](pushdown-alternating.md) remain unproved and unrelated to anything
+here.
 
 ## Kept separate, deliberately
 
