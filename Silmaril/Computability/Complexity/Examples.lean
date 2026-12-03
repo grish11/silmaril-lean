@@ -1,0 +1,22 @@
+module
+
+public import Silmaril.Computability.Complexity.Thms
+
+@[expose] public section
+
+namespace Silmaril.Computability.Complexity
+
+open Silmaril.Computability.UniformHaltingClock
+
+example {language : Language} (p : P .binary language) : EXPTIME .binary language :=
+  p_subset_exptime p
+
+example (language : Language) :
+    coNP .binary language ↔ NP .binary (fun n => ¬ language n) :=
+  coNP_def .binary language
+
+example {language : Language} (space : PSPACE .binary language) :
+    PSPACE .binary (fun n => ¬ language n) :=
+  pspace_complement space
+
+end Silmaril.Computability.Complexity
