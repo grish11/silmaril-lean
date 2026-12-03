@@ -111,6 +111,9 @@ theorem layout_code_subst (code : LayoutCode Γ) (σ : Substitution Γ Δ) (env 
   | new width => simp only [LayoutCode.subst, LayoutCode.interp, layout_width_subst]
   | delete width addr =>
     simp only [LayoutCode.subst, LayoutCode.interp, layout_width_subst, layout_path_subst]
+  | call callee args target =>
+    simp only [LayoutCode.subst, LayoutCode.interp, layout_path_subst, Vector.toList_map,
+      List.map_map, Function.comp_def, Env.resolveVal_subst]
   | letIn rhs tail ih =>
     simp only [LayoutCode.subst, LayoutCode.interp, LetTail.subst, LetTail.interp,
       closeCaptures_reindex, ih]
@@ -171,6 +174,15 @@ theorem layout_code_closed (code : LayoutCode Γ) (env : Env GF Γ) : (code.inte
   | delete width path =>
     simp only [LayoutCode.interp, deleteExpr, Expr.Closed, Expr.isClosed, Expr.areClosed,
       deleteFn.closed, layout_path_closed path env, Bool.and_true]
+  | call callee args target =>
+    have paths (xs : List (LayoutPath Γ)) :
+        Expr.areClosed [] (xs.map (LayoutPath.interp env)) = true := by
+      induction xs with
+      | nil => rfl
+      | cons path xs ih =>
+        simp only [List.map_cons, Expr.areClosed, layout_path_closed path env, ih, Bool.and_true]
+    simp only [LayoutCode.interp, callPaths, Expr.Closed, Expr.isClosed, Expr.areClosed,
+      layout_path_closed callee env, (endCallCont (env.resolveVal target)).closed, paths, Bool.and_true]
   | letIn rhs tail ih => exact let_closed ih (tail.interp_closed env)
   | letLayout rhs tail ih => exact let_closed ih ((tail.resolve env).interp_closed env)
   | newLifetime body ih => exact let_closed rfl ih

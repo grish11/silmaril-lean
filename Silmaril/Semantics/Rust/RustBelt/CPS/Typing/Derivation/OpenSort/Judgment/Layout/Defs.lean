@@ -189,6 +189,7 @@ inductive LayoutCode (Γ : List VarSort) where
   | sumMemcpy : Nat → LayoutPath Γ → LayoutWidth Γ → LayoutPath Γ → LayoutCode Γ
   | new : LayoutWidth Γ → LayoutCode Γ
   | delete : LayoutWidth Γ → LayoutPath Γ → LayoutCode Γ
+  | call {n : Nat} : LayoutPath Γ → Vector (LayoutPath Γ) n → Val Γ → LayoutCode Γ
   | letIn : LayoutCode Γ → LetTail Γ → LayoutCode Γ
   | letLayout : LayoutCode Γ → LayoutLetTail Γ → LayoutCode Γ
   | newLifetime : LayoutCode Γ → LayoutCode Γ
@@ -210,6 +211,8 @@ noncomputable def LayoutCode.interp (code : LayoutCode Γ) (env : Env GF Γ) : E
     sumMemcpyExpr (tag : Int) (width.interp env : Int) (dst.interp env) (src.interp env)
   | .new width => newExpr (width.interp env : Int)
   | .delete width addr => deleteExpr (width.interp env : Int) (addr.interp env)
+  | .call callee args target =>
+    callPaths (callee.interp env) (args.toList.map (LayoutPath.interp env)) (env.resolveVal target)
   | .letIn rhs tail => .letIn tail.binder (rhs.interp env) (tail.interp env)
   | .letLayout rhs tail => .letIn tail.binder (rhs.interp env) ((tail.resolve env).interp env)
   | .newLifetime body => .letIn .anon newLifetimeExpr (body.interp env)
@@ -226,6 +229,7 @@ def LayoutCode.subst (code : LayoutCode Γ) (σ : Substitution Γ Δ) : LayoutCo
   | .sumMemcpy tag dst width src => .sumMemcpy tag (dst.subst σ) (width.subst σ) (src.subst σ)
   | .new width => .new (width.subst σ)
   | .delete width addr => .delete (width.subst σ) (addr.subst σ)
+  | .call callee args target => .call (callee.subst σ) (args.map (LayoutPath.subst σ)) (target.replace σ)
   | .letIn rhs tail => .letIn (rhs.subst σ) (tail.subst σ)
   | .letLayout rhs tail => .letLayout (rhs.subst σ) (tail.subst σ)
   | .newLifetime body => .newLifetime (body.subst σ)
