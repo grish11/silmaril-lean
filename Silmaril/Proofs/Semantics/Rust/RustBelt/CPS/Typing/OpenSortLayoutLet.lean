@@ -64,6 +64,17 @@ theorem layout_let_extract (instr : LayoutInstructionJudgment Γ) (tail : LetTai
   fun env => layout_let_at instr tail C input frame (.plain tail.code) env (checked env)
     (fun result => body.instantiate (env.extend (s := .val) result)) (fun _ => rfl) (extract env)
 
+theorem layout_let_captures_extract_at (instr : LayoutInstructionJudgment Γ) (tail : LayoutLetTail Γ)
+    (C : LayoutContinuations Γ) (input frame : LayoutResources Γ) (code : LayoutCode (.val :: Γ))
+    (env : Env GF Γ) (checked : ⊢ instr.at env)
+    (body : ∀ result, ⊢ (instr.tailJudgment C frame code).at (env.extend (s := .val) result))
+    (tailCode : ∀ result, code.interp (env.extend (s := .val) result) =
+      (tail.resolve env).code.interp (env.extend (s := .val) result))
+    (extract : TypeCtxExtractCtx (instr.external.interp env) (instr.localLifetimes.interp env)
+      (instr.input.interp env) (input.interp env) (frame.interp env)) :
+    ⊢ (instr.letLayoutBody tail C input).at env :=
+  layout_let_at instr (tail.resolve env) C input frame code env checked body tailCode extract
+
 theorem layout_let_captures_extract (instr : LayoutInstructionJudgment Γ) (tail : LayoutLetTail Γ)
     (C : LayoutContinuations Γ) (input frame : LayoutResources Γ) (code : LayoutCode (.val :: Γ))
     (checked : instr.Valid GF) (body : (instr.tailJudgment C frame code).Valid GF)
@@ -73,7 +84,7 @@ theorem layout_let_captures_extract (instr : LayoutInstructionJudgment Γ) (tail
       TypeCtxExtractCtx (instr.external.interp env) (instr.localLifetimes.interp env)
         (instr.input.interp env) (input.interp env) (frame.interp env)) :
     (instr.letLayoutBody tail C input).Valid GF :=
-  fun env => layout_let_at instr (tail.resolve env) C input frame code env (checked env)
+  fun env => layout_let_captures_extract_at instr tail C input frame code env (checked env)
     (fun result => body.instantiate (env.extend (s := .val) result)) (tailCode env) (extract env)
 
 theorem layout_let_captures (instr : LayoutInstructionJudgment Γ) (tail : LayoutLetTail Γ)

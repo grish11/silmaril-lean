@@ -32,24 +32,56 @@ def CallRequirements.interp {GF : BundledGFunctors} [TypeG GF]
     (requirements : CallRequirements Γ) (env : Env GF Γ) : RecursiveBody.Requirements :=
   ⟨requirements.lifetimes.map env.resolveLft, requirements.external.interp env⟩
 
-mutual
-  /-- Free types have valuation-supplied metadata. Recursive metadata is
-  currently handled at the lower-level semantic call interface. -/
-  def Ty.callRequirements {Γ : List VarSort} : Ty Γ → Option (CallRequirements Γ)
-    | .var _ | .recursiveData .. | .recursiveOpen .. => none
-    | .boolean | .integer | .uninit _ | .function .. => some .empty
-    | .owned _ ty | .box ty => ty.callRequirements
-    | .unique κ ty | .shared κ ty => ty.callRequirements.map (CallRequirements.borrowed κ)
-    | .product fields | .sum fields => fields.callRequirements
+/-- A free type slot may declare its two ordered `TyWf` lists in the
+ambient lifetime scope. Unused slots need no declaration. -/
+abbrev SlotRequirements (Γ : List VarSort) := Var Γ .type → Option (CallRequirements Γ)
 
-  def Types.callRequirements {Γ : List VarSort} {n : Nat} :
-      Types Γ n → Option (CallRequirements Γ)
+def SlotRequirements.empty : SlotRequirements Γ := fun _ => none
+
+def SlotRequirements.weaken (slots : SlotRequirements Γ) (b : VarSort) :
+    SlotRequirements (b :: Γ) := fun i => by
+  cases i with
+  | here => exact none
+  | there i => exact (slots i).map (CallRequirements.subst (fun {s} j => Term.var s (.there j)))
+
+def SlotRequirements.liftLfts (slots : SlotRequirements Γ) : (m : Nat) → SlotRequirements (lfts Γ m)
+  | 0 => slots
+  | m + 1 => (SlotRequirements.liftLfts slots m).weaken .lft
+
+/-- This relation only restricts the metadata attached to declared slots.
+The underlying packed type and its width can vary across valuations. -/
+def SlotRequirements.Valid {GF : BundledGFunctors} [TypeG GF]
+    (slots : SlotRequirements Γ) (env : Env GF Γ) : Prop :=
+  ∀ i required, slots i = some required → required.interp env = (env.lookup i).requirements
+
+mutual
+  /-- Recursive metadata is handled at the lower-level semantic interface. -/
+  def Ty.callRequirements {Γ : List VarSort} (ty : Ty Γ)
+      (slots : SlotRequirements Γ := SlotRequirements.empty) : Option (CallRequirements Γ) :=
+    match ty with
+    | .var i => slots i
+    | .recursiveData .. | .recursiveOpen .. => none
+    | .boolean | .integer | .uninit _ | .function .. => some .empty
+    | .owned _ ty | .box ty => ty.callRequirements slots
+    | .unique κ ty | .shared κ ty => (ty.callRequirements slots).map (CallRequirements.borrowed κ)
+    | .product fields | .sum fields => fields.callRequirements slots
+
+  def Types.callRequirements {Γ : List VarSort} {n : Nat} (tys : Types Γ n)
+      (slots : SlotRequirements Γ := SlotRequirements.empty) : Option (CallRequirements Γ) :=
+    match tys with
     | .nil => some .empty
     | .cons ty rest => do
-      let first ← ty.callRequirements
-      let rest ← rest.callRequirements
+      let first ← ty.callRequirements slots
+      let rest ← rest.callRequirements slots
       pure (first.append rest)
 end
+
+/-- Each declared slot must be replaced by syntax that reifies to the
+substituted metadata. This includes both renamed slots and concrete types. -/
+def SlotRequirements.Compatible (source : SlotRequirements Γ) (σ : Substitution Γ Δ)
+    (target : SlotRequirements Δ) : Prop :=
+  ∀ i required, source i = some required →
+    ((σ i : Ty Δ).callRequirements target) = some (required.subst σ)
 
 /-- Ambient edges have been weakened past this new lifetime slot. -/
 def freshCallEdges (lent : List (LftTerm Γ)) : Edges (.lft :: Γ) :=
@@ -60,16 +92,18 @@ def CallRequirements.callEdges (requirements : CallRequirements Γ) : Edges (.lf
 
 /-- Frozen `FP_wf` in the scope of the callee binders, with a separate
 nearest lifetime slot for the actual fresh call lifetime. -/
-def CallSignature.binderExternal (sig : CallSignature Γ m n) :
+def CallSignature.binderExternal (sig : CallSignature Γ m n)
+    (slots : SlotRequirements Γ := SlotRequirements.empty) :
     Option (Edges (.lft :: lfts Γ m)) := do
-  let args ← sig.args.callRequirements
-  let result ← sig.result.callRequirements
+  let args ← sig.args.callRequirements (slots.liftLfts m)
+  let result ← sig.result.callRequirements (slots.liftLfts m)
   pure (sig.declared ++ args.callEdges ++ result.callEdges)
 
 /-- Substitute the ordinary selected lifetimes below the fresh binder. -/
 def CallSignature.externalSyntax (sig : CallSignature Γ m n)
-    (selected : Vector (LftTerm Γ) m) : Option (Edges (.lft :: Γ)) :=
-  sig.binderExternal.map (Edges.replace (Substitution.lift (Substitution.selectLfts selected) .lft))
+    (selected : Vector (LftTerm Γ) m)
+    (slots : SlotRequirements Γ := SlotRequirements.empty) : Option (Edges (.lft :: Γ)) :=
+  (sig.binderExternal slots).map (Edges.replace (Substitution.lift (Substitution.selectLfts selected) .lft))
 
 /-- Structural satisfaction of an ordered external context. Each edge
 uses a path in the external premises and local parent graph. -/
@@ -80,8 +114,8 @@ inductive ExternalSat (E : Edges Γ) (L : LocalLifetimes Γ) : Edges Γ → Prop
 
 def CallSignature.ExternalCertificate (sig : CallSignature Γ m n)
     (selected : Vector (LftTerm Γ) m) (E : Edges Γ) (L : LocalLifetimes Γ)
-    (lent : List (LftTerm Γ)) : Prop :=
-  ∃ target, sig.externalSyntax selected = some target ∧
+    (lent : List (LftTerm Γ)) (slots : SlotRequirements Γ := SlotRequirements.empty) : Prop :=
+  ∃ target, sig.externalSyntax selected slots = some target ∧
     ExternalSat (freshCallEdges lent ++ E.replace Substitution.weakenLft)
       (L.replace Substitution.weakenLft) target
 
