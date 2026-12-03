@@ -80,6 +80,16 @@ structure ReadPublicControl (maps : Maps) (t : Sparse.State) (p : Sparse.Place) 
     kind = .publicTag ∧ ∀ tree, t.blocks loc.1 = some tree → ∀ item ∈ tree,
       (item.effective loc.2).WellFormed
 
+/-- The remaining control conditions for the public-view copy rule.
+Reserved views cannot overlap the range, and a represented read offset
+must satisfy Active-implies-initialized in the old tree. -/
+structure ReadViewSupport (maps : Maps) (t : Sparse.State) (p : Sparse.Place) : Prop where
+  reserved : ∀ {tag loc}, Iris.Std.PartialMap.get? maps.tags tag = some .reserved →
+    loc ∈ p.locations → TagView.viewByte maps.target tag loc = none
+  initialized : ∀ {tag loc value}, TagView.viewByte maps.target tag loc = some value →
+    loc ∈ p.locations → ∀ tree, t.blocks loc.1 = some tree → ∀ item ∈ tree,
+      (item.effective loc.2).WellFormed
+
 variable {GF : BundledGFunctors} [TagView.Resource GF] [CallResource.Public.Resource GF]
 local bi (IProp GF)
 
