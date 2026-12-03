@@ -221,4 +221,67 @@ def ofNondeterministic (m : Pushdown.Machine Q T Γ) : Machine Q T Γ :=
 
 end Machine
 
+/-! ## Acceptance proof trees as data
+
+`Machine.Accepts` is an inductive predicate, so its proofs are already finite trees. `Tree`
+is the same shape as data, which `Tree.check` checks by computation:
+`Thms.accepts_iff_exists_tree` proves a configuration is accepted exactly when some tree
+checks at it. So a concrete acceptance — universal branches included — is a finite object
+that can be exhibited and checked rather than searched for. -/
+
+/-- A finite acceptance proof tree as data: a leaf claims the final condition, an
+existential node takes one transition, and a universal node takes one group with one child
+per member, in the order the group lists them. A universal node whose group has no members
+has no children. -/
+inductive Tree (Q : Type u) (T : Type v) (Γ : Type w) where
+  /-- A leaf: the configuration is claimed to meet the final condition. -/
+  | leaf
+  /-- An existential node: take `t`, then continue with `child`. -/
+  | existential (t : Transition Q T Γ) (child : Tree Q T Γ)
+  /-- A universal node: take the group `g`, then continue with one child per member. -/
+  | universal (g : Universal Q T Γ) (children : List (Tree Q T Γ))
+
+section Executable
+
+variable [DecidableEq Q] [DecidableEq T] [DecidableEq Γ]
+
+mutual
+
+/-- Check a proof tree against the configuration it is rooted at: every node must name a
+transition or group of the machine, every transition named must apply, and every leaf must
+be final. -/
+def Tree.check (m : Machine Q T Γ) (accept : Config Q T Γ → Bool) :
+    Tree Q T Γ → Config Q T Γ → Bool
+  | .leaf, c => accept c
+  | .existential t child, c =>
+      m.existential.contains t &&
+        (match t.apply? c with
+         | some c' => Tree.check m accept child c'
+         | none => false)
+  | .universal g children, c =>
+      m.universal.contains g && (g.source == c.state) &&
+        Tree.checkAll m accept g.members children c
+
+/-- Check one child against each member of a universal group, from the same configuration.
+A group with no members needs no children and checks outright: this is the vacuous
+universal branch. The lengths must agree, so a tree cannot drop a member. -/
+def Tree.checkAll (m : Machine Q T Γ) (accept : Config Q T Γ → Bool) :
+    List (Transition Q T Γ) → List (Tree Q T Γ) → Config Q T Γ → Bool
+  | [], [], _ => true
+  | [], _ :: _, _ => false
+  | _ :: _, [], _ => false
+  | t :: ts, τ :: τs, c =>
+      (match t.apply? c with
+       | some c' => Tree.check m accept τ c'
+       | none => false) && Tree.checkAll m accept ts τs c
+
+end
+
+/-- Check a candidate acceptance of the word `w`. -/
+def Machine.acceptsWith (m : Machine Q T Γ) (accept : Config Q T Γ → Bool) (w : List T)
+    (τ : Tree Q T Γ) : Bool :=
+  Tree.check m accept τ (m.initial w)
+
+end Executable
+
 end Silmaril.Computability.Pushdown.Alternating
