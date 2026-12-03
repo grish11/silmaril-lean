@@ -90,6 +90,14 @@ queried state; `item`, `aux`, `bak` and their tags are empty, and the three nest
 are free. A second conjunct is therefore: clear the flag, restore, and run another
 `ScanOk`-instantiated loop over the field it needs.
 
+## What came next
+
+[The table scan](pds-table-scan.md) turns the second traversal into an **operation a field
+loop can call**: the work-stack counter states were generalized over an arbitrary base, so a
+scan preserves an outer traversal's own counters, and a rescanning round loop uses it to decide
+a genuinely repeated conjunct — every rule's source state is declared — on the full encoding.
+The two conjuncts live in two machines and have not yet been composed into one.
+
 ## What is **not** claimed
 
 This decides **one** conjunct. `Query.wellFormed` (edges deduplicated, each edge's source,

@@ -99,7 +99,10 @@ and the decoder's restore continuation.
    letter and obligation list in scope, each obligation list canonical) and `rulesChecks`
    (each rule's source and popped symbol declared) are *the same machinery applied per item of
    a nested list*, but none of them is built here. Pairwise deduplication additionally needs a
-   nested scan.
+   nested scan. [The table scan](pds-table-scan.md) takes the first of them: the counter
+   states here were generalized over an arbitrary base, which is what lets the scan be called
+   from a field loop that keeps its own index, and a rescanning round loop then decides that
+   every rule's source state is declared.
 2. ~~**The validator's conjunct is checked on its own input shape**~~ — done in
    [the integration](pds-integrate.md), by a cheaper route than the key-extraction stage this
    topic sketched: the decoder is **teed** at the queried state's two labels, and the scan
