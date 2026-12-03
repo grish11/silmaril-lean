@@ -853,7 +853,7 @@ end Tag
 
 /-! ## The counted list, over an arbitrary compiled element
 
-The centrepiece: the element is any `Compiled` field whose exit returns to the loop, and the
+The centrepiece: the element is any valid field whose exit returns to the loop, and the
 list's own counter must be one the element does not touch — the distinctness that replaces a
 dynamic counter-frame invariant. -/
 

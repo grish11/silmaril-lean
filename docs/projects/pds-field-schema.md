@@ -136,16 +136,11 @@ production and leaves the bits of `r` on the input stack.
 
 ## What is still missing
 
-1. **The other shapes.** `tag` (the `l`/`r` discrimination of `encState`) needs a branch on
-   the first token pair into two continuations; `list (pair …)` — the shape of `encRule`'s
-   target list and `encEdge`'s obligation list — needs the loop's element continuation to be
-   *itself* a compiled field, where the current `loop` label hardwires `el1`. Both are
-   extensions of the builders above, and neither is built here.
-2. **Nested lists and the work stack.** One `Unit` work stack counts one loop's remaining
-   elements. A list of lists needs either a second counter or a framed single counter; the
-   serialization `framed` already distinguishes elements with separators, but no nesting
-   discipline is proved.
-3. **The validator, the work lists and the solver core as machines**, the
+1. ~~**The other shapes**~~ and ~~**nested lists and the work stack**~~ — both done in
+   [the grammar compiler](pds-grammar-compiler.md), which adds the tagged branch and a counted
+   list over an arbitrary compiled element, with one counter stack per nesting depth, and
+   instantiates the rule production (`unary × unary × list target`).
+2. **The validator, the work lists and the solver core as machines**, the
    **number-to-word adapter**, **fuel arithmetic, allocation and simulation overhead**, and a
    **charged clock** (`Complexity.EXPTIME` is `HasTimeDecider .exponential`, needing a
    `Program` plus a `PolynomialClock` bounding its steps on every input): all open, as in

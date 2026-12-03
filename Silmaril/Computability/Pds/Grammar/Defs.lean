@@ -17,18 +17,19 @@ list α                   encListWith: a unary count, then that many compiled α
 ```
 
 Each shape compiles to statements over the **ambient** label type, and what it provides is
-packaged as a `Compiled` record: a specification on bits, an encoder, a transition cost, an
-entry and an exit label, the counter stacks it uses, and four obligations — soundness, a cost
-bound, an exact success run to the exit, and rejection. The combinators take `Compiled`
-values and return `Compiled` values, so a production is assembled from its shape and its
-theorems come with it.
+packaged in two halves: a `Field` record — a specification on bits, an encoder, a transition
+cost, an entry and an exit label, and the counter stacks it uses — and `Valid M F`, the four
+machine-level obligations: soundness, a cost bound, an exact success run to the exit, and
+rejection. The four shape combinators build `Field`s here, and
+[the header](Thms.lean) carries validity across each of them, so a production is assembled
+from its shape and its theorems come with it.
 
 ## Counter stacks, one per nesting depth
 
 A list counts its remaining elements on a unary stack. Nested lists need **distinct** stacks,
 or an inner loop would pop the outer count and never see its own end; the schema is fixed and
 shallow, so a finite family `Ctr` of counters suffices (three for the whole query grammar:
-the query's lists, a rule's target list, a target's push list). `Compiled.uses` records which
+the query's lists, a rule's target list, a target's push list). `Field.uses` records which
 counters a field touches, `listC` requires its own counter to be unused by its element, and
 every field's run theorem **preserves** all counters. That is the whole frame discipline —
 no dynamic counter-frame invariant is needed.
@@ -36,7 +37,7 @@ no dynamic counter-frame invariant is needed.
 ## The output stack: consumed bits, reversed
 
 Every field echoes the bits it consumes onto the output stack, so a run leaves
-`(enc a).reverse ++ o` there and nothing else, and `Compiled.sound` gives
+`(enc a).reverse ++ o` there and nothing else, and `Valid.sound` gives
 `bs = enc a ++ rest`. The denotation is therefore the specification itself: what is on the
 output stack, reversed, is a string the field's own decoder maps to the value it read. The
 unread suffix is preserved on the input stack, and the counters come back as they were, which
