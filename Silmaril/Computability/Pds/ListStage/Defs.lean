@@ -308,16 +308,4 @@ def elemsCost : List Nat → Nat
 final loop step. -/
 def listCost (ms : List Nat) : Nat := 2 * ms.length + 2 + elemsCost ms + 1
 
-/-- The linear halting bound's measure: four per input bit, two per work tick, plus the
-label's weight. Every transition strictly decreases it (`Thms.measure_step`). -/
-def measure (c : TM2.Cfg alph Lbl St) : Nat :=
-  4 * (c.stk .inp).length + 2 * (c.stk .cnt).length +
-    match c.l with
-    | none => 0
-    | some .loop => 4
-    | some .len1 => 3
-    | some .len2 => 2
-    | some .el1 => 3
-    | some .el2 => 2
-
 end Silmaril.Computability.Pds.ListStage

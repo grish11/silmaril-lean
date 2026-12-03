@@ -675,23 +675,34 @@ theorem listReader_halts (bs : List Bool) (o : List OutSym) :
     halts_from (4 * bs.length) bs o [] .start .len1 (by simp) (by simp)
   exact ⟨k, s', bs', o', c', hk, hrun⟩
 
-/-! ## The lifting, exercised on the real machine -/
+/-! ## The `Program` initialization path
 
-/-- The list machine, embedded in a machine with an extra label. -/
-def liftedProgram : (Lbl ⊕ Unit) → TM2.Stmt alph (Lbl ⊕ Unit) St
-  | .inl l => Stmt.relabel Sum.inl (listProgram l)
-  | .inr _ => TM2.Stmt.halt
+`listReader`'s input alphabet is `Bool`, so the configuration `Turing.initList` builds — the
+one the `Program` wrapper starts a machine in — is the field machine's entry configuration. -/
 
-theorem extends_lifted : Extends listProgram liftedProgram Sum.inl := fun _ => rfl
+theorem initList_inp (bs : List Bool) :
+    (Turing.initList listReader bs).stk Stk.inp = bs := rfl
 
-/-- **An embedded stage runs step for step.** The whole verified field run transfers to the
-larger machine with the same transition count. -/
-theorem lifted_success {bs : List Bool} {ms : List Nat} {rest : List Bool}
-    (h : decListBits bs = some (ms, rest)) :
-    runSteps liftedProgram (listCost ms)
-        (Cfg.mapLabel Sum.inl (cfg .start .len1 bs [] []))
-      = some (Cfg.mapLabel Sum.inl (hlt .accept rest (framed ms) [])) := by
-  rw [runSteps_relabel extends_lifted, listReader_success h]
-  rfl
+theorem initList_out (bs : List Bool) :
+    (Turing.initList listReader bs).stk Stk.out = ([] : List OutSym) := by
+  simp [Turing.initList, listReader]
+
+theorem initList_cnt (bs : List Bool) :
+    (Turing.initList listReader bs).stk Stk.cnt = ([] : List Unit) := by
+  simp [Turing.initList, listReader]
+
+theorem initList_eq (bs : List Bool) :
+    Turing.initList listReader bs = cfg .start .len1 bs [] [] := by
+  have h : Turing.initList listReader bs
+      = TM2.Cfg.mk (some Lbl.len1) St.start (Turing.initList listReader bs).stk := rfl
+  rw [h]
+  show TM2.Cfg.mk (some Lbl.len1) St.start ((Turing.initList listReader bs).stk)
+    = TM2.Cfg.mk (some Lbl.len1) St.start (stk3 bs [] [])
+  refine congrArg (TM2.Cfg.mk (some Lbl.len1) St.start) ?_
+  funext k
+  cases k
+  · exact initList_inp bs
+  · exact initList_out bs
+  · exact initList_cnt bs
 
 end Silmaril.Proofs.Computability.Pds.ListStage
