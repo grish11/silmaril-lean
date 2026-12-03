@@ -232,6 +232,10 @@ All three are built and their exact denotation at the in-scope roots is proved, 
 No statement in this topic is about time, space or any complexity class. There is now a
 decision *procedure*, which makes it more important to say what it is not:
 
+- The enumeration itself is replaced, with proofs, in
+  [the obligation-set dynamic program](pds-obligation-table.md) — including an optimized
+  round proved to propose the same edges. The solver here has **not** been switched over to
+  it, so what follows still describes this topic's own implementation.
 - `satClosed_saturate_of_le` bounds the **number of rounds**. It says nothing about the work
   inside a round — a round calls `leadSets`, which is itself an exponential search over the
   choices of one obligation set per target, and that enumeration is nowhere analysed.
