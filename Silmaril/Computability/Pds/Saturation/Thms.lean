@@ -202,6 +202,63 @@ theorem exists_satClosed_saturate {states : List (P ⊕ X)} {letters : List Γ}
 
 end Saturation
 
+/-! ## Executable acceptance -/
+
+section Check
+
+variable [DecidableEq S] [DecidableEq Γ]
+
+omit [DecidableEq S] [DecidableEq Γ] in
+theorem Automaton.accepts_nil_iff {A : Automaton S Γ} {q : S} :
+    A.Accepts q [] ↔ q ∈ A.final :=
+  Proofs.Computability.Pds.Saturation.accepts_nil_iff
+
+omit [DecidableEq S] [DecidableEq Γ] in
+theorem Automaton.accepts_cons_iff {A : Automaton S Γ} {q : S} {γ : Γ} {w : List Γ} :
+    A.Accepts q (γ :: w) ↔
+      ∃ e ∈ A.edges, e.source = q ∧ e.letter = γ ∧ ∀ t ∈ e.targets, A.Accepts t w :=
+  Proofs.Computability.Pds.Saturation.accepts_cons_iff
+
+/-- **The Boolean acceptance check decides acceptance.** -/
+theorem acceptsCheck_eq_true_iff {A : Automaton S Γ} {w : List Γ} {q : S} :
+    acceptsCheck A q w = true ↔ A.Accepts q w :=
+  Proofs.Computability.Pds.Saturation.acceptsCheck_eq_true_iff w q
+
+end Check
+
+/-! ## A round that adds nothing is a literal fixed point -/
+
+section Fixpoint
+
+variable [DecidableEq P] [DecidableEq X] [DecidableEq Γ]
+
+theorem satStep_eq_self {states : List (P ⊕ X)} {s : System P Γ}
+    {A : Automaton (P ⊕ X) Γ} (h : ∀ e ∈ (satStep states s A).edges, e ∈ A.edges) :
+    satStep states s A = A :=
+  Proofs.Computability.Pds.Saturation.satStep_eq_self h
+
+theorem saturate_eq_of_stable {states : List (P ⊕ X)} {s : System P Γ}
+    {A : Automaton (P ⊕ X) Γ} {k : Nat}
+    (hk : satStep states s (saturate states s A k) = saturate states s A k) (n : Nat)
+    (hn : k ≤ n) : saturate states s A n = saturate states s A k :=
+  Proofs.Computability.Pds.Saturation.saturate_eq_of_stable hk n hn
+
+/-- **The fixed point at the bound.** Every round at or past the candidate count is
+saturated for the system, so the bound is a usable number of rounds and not just an
+existence statement. -/
+theorem satClosed_saturate_of_le {states : List (P ⊕ X)} {letters : List Γ}
+    {s : System P Γ} {A : Automaton (P ⊕ X) Γ} (hnodup : A.edges.Nodup)
+    (hA : ∀ e ∈ A.edges, e ∈ candidateEdges states letters)
+    (hsource : ∀ r ∈ s.rules, (Sum.inl r.source : P ⊕ X) ∈ states)
+    (hpop : ∀ r ∈ s.rules, r.pop ∈ letters)
+    (hroots : ∀ r ∈ s.rules, ∀ tg ∈ r.targets, (Sum.inl tg.location : P ⊕ X) ∈ states)
+    {n : Nat} (hn : states.length * (letters.length * 2 ^ states.length) ≤ n) :
+    SatClosed s (saturate states s A n) :=
+  Proofs.Computability.Pds.Saturation.satClosed_saturate_of_le hnodup hA hsource hpop
+    hroots hn
+
+end Fixpoint
+
 /-! ## The correctness direction that is proved
 
 **Completeness of saturation.** Everything the system can reach the target set from is
@@ -216,5 +273,77 @@ theorem accepts_of_reaches {s : System P Γ} {A A₀ : Automaton (P ⊕ X) Γ}
     (htarget : ∀ c, tgt c → configSet A₀ c) {c : Config P Γ} (h : s.Reaches tgt c) :
     configSet A c :=
   Proofs.Computability.Pds.Saturation.accepts_of_reaches hclosed hedges hfinal htarget h
+
+/-! ## Soundness, and the decision procedure
+
+Soundness is proved by fixing a semantic interpretation of the automaton's states — a
+control root asks the reachability question, an auxiliary state asks acceptance by the input
+automaton — and showing every edge is *locally valid* for it. No index on the age of an edge
+is needed. `Interp` and `EdgeValid` are the proof's own notions and live in
+`Silmaril.Proofs.Computability.Pds.Saturation`. -/
+
+section Soundness
+
+variable [DecidableEq P] [DecidableEq X] [DecidableEq Γ]
+
+/-- **Soundness of saturation.** Every configuration a round accepts is one from which the
+system reaches the target set.
+
+The hypotheses are the standard ones of the construction: the input automaton has no edge
+into a control root (`NoRootTargets`), it denotes **at most** the target set
+(`hdenote`), its edges are candidates, and the state and letter lists cover the system. -/
+theorem reaches_of_accepts {states : List (P ⊕ X)} {letters : List Γ} {s : System P Γ}
+    {tgt : Config P Γ → Prop} {A₀ : Automaton (P ⊕ X) Γ} (hroot : NoRootTargets A₀)
+    (hdenote : ∀ c, configSet A₀ c → tgt c)
+    (hA : ∀ e ∈ A₀.edges, e ∈ candidateEdges states letters)
+    (hsource : ∀ r ∈ s.rules, (Sum.inl r.source : P ⊕ X) ∈ states)
+    (hpop : ∀ r ∈ s.rules, r.pop ∈ letters)
+    (hroots : ∀ r ∈ s.rules, ∀ tg ∈ r.targets, (Sum.inl tg.location : P ⊕ X) ∈ states)
+    (n : Nat) {c : Config P Γ} (h : configSet (saturate states s A₀ n) c) :
+    s.Reaches tgt c :=
+  Proofs.Computability.Pds.Saturation.reaches_of_accepts (letters := letters) hroot hdenote
+    hA hsource hpop hroots n h
+
+/-- **Reachability is exactly acceptance by the saturated automaton.** Soundness and
+completeness together, at any round at or past the candidate count. The input automaton must
+denote the target set **exactly** — both `hdenote` and `hdenote'`. -/
+theorem reaches_iff_configSet_saturate {states : List (P ⊕ X)} {letters : List Γ}
+    {s : System P Γ} {tgt : Config P Γ → Prop} {A₀ : Automaton (P ⊕ X) Γ}
+    (hnodup : A₀.edges.Nodup) (hroot : NoRootTargets A₀)
+    (hdenote : ∀ c, configSet A₀ c → tgt c) (hdenote' : ∀ c, tgt c → configSet A₀ c)
+    (hA : ∀ e ∈ A₀.edges, e ∈ candidateEdges states letters)
+    (hsource : ∀ r ∈ s.rules, (Sum.inl r.source : P ⊕ X) ∈ states)
+    (hpop : ∀ r ∈ s.rules, r.pop ∈ letters)
+    (hroots : ∀ r ∈ s.rules, ∀ tg ∈ r.targets, (Sum.inl tg.location : P ⊕ X) ∈ states)
+    {n : Nat} (hn : states.length * (letters.length * 2 ^ states.length) ≤ n)
+    {c : Config P Γ} :
+    configSet (saturate states s A₀ n) c ↔ s.Reaches tgt c :=
+  Proofs.Computability.Pds.Saturation.reaches_iff_configSet_saturate (letters := letters)
+    hnodup hroot hdenote hdenote' hA hsource hpop hroots hn
+
+/-- **The executable decision procedure.** Under the finite regular-target hypotheses, the
+Boolean check on the computed saturated automaton decides whether the system reaches the
+target set.
+
+This is a decision procedure in the sense that it is a `Bool` with a proved `iff`. It is
+**not** a complexity statement: see
+[docs/projects/apds-saturation.md](../../../../docs/projects/apds-saturation.md) for the
+runtime accounting that is still missing. -/
+theorem reaches_iff_acceptsCheck {states : List (P ⊕ X)} {letters : List Γ}
+    {s : System P Γ} {tgt : Config P Γ → Prop} {A₀ : Automaton (P ⊕ X) Γ}
+    (hnodup : A₀.edges.Nodup) (hroot : NoRootTargets A₀)
+    (hdenote : ∀ c, configSet A₀ c → tgt c) (hdenote' : ∀ c, tgt c → configSet A₀ c)
+    (hA : ∀ e ∈ A₀.edges, e ∈ candidateEdges states letters)
+    (hsource : ∀ r ∈ s.rules, (Sum.inl r.source : P ⊕ X) ∈ states)
+    (hpop : ∀ r ∈ s.rules, r.pop ∈ letters)
+    (hroots : ∀ r ∈ s.rules, ∀ tg ∈ r.targets, (Sum.inl tg.location : P ⊕ X) ∈ states)
+    {n : Nat} (hn : states.length * (letters.length * 2 ^ states.length) ≤ n)
+    {c : Config P Γ} :
+    acceptsCheck (saturate states s A₀ n) (Sum.inl c.location) c.stack = true ↔
+      s.Reaches tgt c :=
+  Proofs.Computability.Pds.Saturation.reaches_iff_acceptsCheck (letters := letters)
+    hnodup hroot hdenote hdenote' hA hsource hpop hroots hn
+
+end Soundness
 
 end Silmaril.Computability.Pds.Saturation
