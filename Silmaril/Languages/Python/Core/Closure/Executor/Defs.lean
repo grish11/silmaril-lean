@@ -751,22 +751,71 @@ def invokeBoundDictionary {H Input : Type} (ops : Preparation H) (heap : H)
   | .items => invokeDictionaryView ops heap .items object arguments.length
   | .get | .getItem | .contains => withHeap heap (readBoundDictionary project (ops.project heap) object method arguments)
 
+/-- Normalized positional inputs to the stock constructor. This profile
+does not expose the Python range object. -/
+structure RangeArguments where
+  start : Int
+  stop : Int
+  step : Int
+  deriving DecidableEq, Repr
+
+/-- Inspect only exact represented types. A value that could invoke
+a custom index protocol is outside the checked profile. -/
+def readRangeIndex {Input : Type} (heap : Heap) (project : Input → Option Value)
+    (input : Input) : Except Failure Int := do
+  let some value := project input | throw .unsupportedPreparedCall
+  if let some integer := value.asInt? then return integer
+  let some cls := Class.exactInstanceClass? heap value | throw .unsupportedPreparedCall
+  throw (.defined (Class.typeError s!"'{cls.name}' object cannot be interpreted as an integer"))
+
+/-- Arity is checked after expression evaluation. Stock index conversion
+then checks start, stop, and step in order, followed by the zero-step check. -/
+def prepareStockRange {Input : Type} (heap : Heap) (project : Input → Option Value) :
+    List Input → Except Failure RangeArguments
+  | [] => .error (.defined (Class.typeError "range expected at least 1 argument, got 0"))
+  | [stop] => do
+    return ⟨0, ← readRangeIndex heap project stop, 1⟩
+  | [start, stop] => do
+    let first ← readRangeIndex heap project start
+    return ⟨first, ← readRangeIndex heap project stop, 1⟩
+  | [start, stop, step] => do
+    let first ← readRangeIndex heap project start
+    let last ← readRangeIndex heap project stop
+    let stride ← readRangeIndex heap project step
+    if stride = 0 then
+      throw (.defined (.raisedInstance (.message .valueError
+        (Core.Text.ofString "range() arg 3 must not be zero"))))
+    return ⟨first, last, stride⟩
+  | arguments =>
+    .error (.defined (Class.typeError s!"range expected at most 3 arguments, got {arguments.length}"))
+
+/-- Direct calls expose checked constructor errors. A successful call
+would need a represented range object, so it stays outside this profile. -/
+def invokeStockRange {Input : Type} (heap : Heap) (project : Input → Option Value)
+    (arguments : List Input) : Except Failure Value :=
+  (prepareStockRange heap project arguments).bind fun _ => .error .unsupportedPreparedCall
+
 /-- A normal callback result raises the configured assertion. A matching
 exception returns None. Other failures leave with their reached heap. -/
-def settleDictionaryExpectation {H : Type} (expected : List ExceptionClass) (onReturn : Option String) :
-    EStateM.Result Failure H Value → EStateM.Result Failure H Value
+def settleNativeExpectation {H Result : Type} (expected : List ExceptionClass) (onReturn : Option String) :
+    EStateM.Result Failure H Result → EStateM.Result Failure H Value
   | .ok _ reached => .error (.defined (onReturn.elim .assertionError (assertFailError ∘ Core.Text.ofString))) reached
   | .error (.defined error) reached =>
     if (matchingExceptionClass expected error.classify).isSome then .ok .none reached
     else .error (.defined error) reached
   | .error failure reached => .error failure reached
 
-def expectDictionaryException {H : Type} (ops : Preparation H) (heap : H) (onReturn : Option String) :
+def expectNativeException {H : Type} (ops : Preparation H) (heap : H) (onReturn : Option String) :
     List Value → EStateM.Result Failure H Value
   | expected :: .boundDictionary method object :: arguments =>
     match expected.exceptionTargets? with
     | some classes =>
-      settleDictionaryExpectation classes onReturn (invokeBoundDictionary ops heap some method object arguments)
+      settleNativeExpectation classes onReturn (invokeBoundDictionary ops heap some method object arguments)
+    | none => .error .unsupportedPreparedCall heap
+  | expected :: .stockBuiltin .range :: arguments =>
+    match expected.exceptionTargets? with
+    | some classes =>
+      settleNativeExpectation classes onReturn (withHeap heap (prepareStockRange (ops.project heap) some arguments))
     | none => .error .unsupportedPreparedCall heap
   | _ => .error .unsupportedPreparedCall heap
 
@@ -998,6 +1047,7 @@ def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : Lis
   | .stockBuiltin .issubclass =>
     withHeap heap (Class.ClassTest.invoke (ops.project heap) .subclassOf arguments)
   | .stockBuiltin .len => withHeap heap (invokeStockLen (ops.project heap) some arguments)
+  | .stockBuiltin .range => withHeap heap (invokeStockRange (ops.project heap) some arguments)
   | .stockBuiltin .super => withHeap heap (Class.invokeStockSuper (ops.project heap) some arguments)
   | .stockBuiltin .exec => invokeStockExec ops heap some arguments
   | .stockBuiltin .bytes => withHeap heap (invokeStockBytes (ops.project heap) some arguments)
@@ -1008,7 +1058,7 @@ def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : Lis
   | .boundIteratorNext receiver =>
     applyIteratorAction ops heap (Iterator.prepareBoundNext (ops.project heap) receiver arguments)
   | .boundDictionary method object => invokeBoundDictionary ops heap some method object arguments
-  | .assertRaises onReturn => expectDictionaryException ops heap onReturn arguments
+  | .assertRaises onReturn => expectNativeException ops heap onReturn arguments
   | native => withHeap heap (native.invokePure (ops.project heap) arguments)
 
 def invokePrepared {H : Type} (ops : Preparation H) (heap : H) (callee : Value)

@@ -718,4 +718,42 @@ open Core.Closure in
   | .error .unsupportedPreparedCall => true
   | _ => false
 
+private def rangeErrorEvidence (placement : SeedPlacement) : Bool := Id.run do
+  let call expected arguments := Source.Stmt.expression
+    (.call (.name "require") (.name expected :: .name "constructor" :: arguments))
+  let source : Source.Module := ⟨[
+    call "TypeError" [],
+    call "ValueError" [.integer 1, .integer 2, .boolean false],
+    .try_ [call "TypeError" [.integer 5]]
+      [⟨some (.name "AssertionError"), none, [.assign "returned" (.integer 1)]⟩] [] []]⟩
+  let .ok compiled := Run.compile source | return false
+  let extra : Core.Module.SeededCall.Bindings :=
+    [("require", .helper (.assertRaises (.text "did not raise exception"))),
+     ("constructor", .builtin .range), ("TypeError", .exceptionClass .typeError),
+     ("ValueError", .exceptionClass .valueError), ("AssertionError", .exceptionClass .assertionError)]
+  let space : Namespace := match placement with
+    | .builtin => ⟨[], extra⟩
+    | .preamble => ⟨extra, []⟩
+  let reached := run space compiled
+  let arity := Core.Closure.Class.typeError "range expected at least 1 argument, got 0"
+  let zero := Core.Closure.RuntimeError.raisedInstance
+    (.message .valueError (Core.Text.ofString "range() arg 3 must not be zero"))
+  return reached.completion == .ok () && reached.heap.next == 0 &&
+    reached.residual.lookupGlobal "returned" == some (.int 1) &&
+    reached.calls.map (fun call => (call.observation.result, call.observation.caught)) ==
+      [(.ok .none, some (.runtime arity)), (.ok .none, some (.runtime zero)),
+       (.error (.raised (.assertionError (.text "did not raise exception"))), none)]
+
+#guard rangeErrorEvidence .builtin
+#guard rangeErrorEvidence .preamble
+
+open Core.Closure in
+#guard Executor.prepareStockRange .empty some [.bool true, .int (-5), .int (-2)] ==
+  .ok ⟨1, -5, -2⟩
+
+open Core.Closure in
+#guard match Executor.invokeStockRange .empty some [.int (2 ^ 120)] with
+  | .error .unsupportedPreparedCall => true
+  | _ => false
+
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded

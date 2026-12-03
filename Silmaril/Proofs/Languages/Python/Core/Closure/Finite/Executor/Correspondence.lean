@@ -24,8 +24,8 @@ open Silmaril.Languages.Python.Core.Closure.Executor
     linkedHasattrOperands? linkedHasattrWith applyIteratorAction invokeImmediate invokeStockExec invokeStockExecWith stockExecTarget
     prepareExecNamespace executeStockExecText runExecStatements prepareExecStatement checkExecSource ExecNamespace
     allocateReference applyDictionaryDisplay prepareDictionaryView invokeDictionaryView applyStockSet prepareStockSet invokeStockSet
-    allocateFlatList applyFlatList invokeStockList invokeStockDict clearBoundDictionary prepareBoundDictionaryClear updateBoundDictionary prepareBoundDictionaryUpdate updateDictionaryPairs prepareDictionaryPair invokeBoundDictionary settleDictionaryExpectation
-    expectDictionaryException checkFlatListReceiver prepareFlatListCall commitFlatListCall
+    allocateFlatList applyFlatList invokeStockList invokeStockDict clearBoundDictionary prepareBoundDictionaryClear updateBoundDictionary prepareBoundDictionaryUpdate updateDictionaryPairs prepareDictionaryPair invokeBoundDictionary settleNativeExpectation
+    expectNativeException checkFlatListReceiver prepareFlatListCall commitFlatListCall
     allocateListMembers applyListDisplay evalNestedListDisplayWith evalListDisplayItemWith prepareListMember)
 open Silmaril.Languages.Python.Core.Closure.Executor renaming advanceWith → coreAdvanceWith, advanceIn → coreAdvance,
   fail → coreFail, failDispatch → coreFailDispatch, failMetadata → coreFailMetadata, resumeStore → coreResumeStore,
@@ -297,23 +297,23 @@ private theorem invokeBoundDictionary_project (heap : HeapTable) (method : Core.
   | items => exact invokeDictionaryView_project heap .items object _
   | get | getItem | contains => exact withHeap_project heap _
 
-private theorem settleDictionaryExpectation_project (expected : List ExceptionClass) (onReturn : Option String)
-    (result : EStateM.Result Failure HeapTable Value) :
-    Try.mapReached HeapTable.project (settleDictionaryExpectation expected onReturn result) =
-      settleDictionaryExpectation expected onReturn (Try.mapReached HeapTable.project result) := by
+private theorem settleNativeExpectation_project {α : Type} (expected : List ExceptionClass) (onReturn : Option String)
+    (result : EStateM.Result Failure HeapTable α) :
+    Try.mapReached HeapTable.project (settleNativeExpectation expected onReturn result) =
+      settleNativeExpectation expected onReturn (Try.mapReached HeapTable.project result) := by
   cases result with
   | ok => rfl
   | error failure reached =>
     cases failure with
     | defined error =>
       by_cases accepted : (matchingExceptionClass expected error.classify).isSome
-      · simp only [settleDictionaryExpectation, ite_eq_left accepted, Try.mapReached]
-      · simp only [settleDictionaryExpectation, ite_eq_right accepted, Try.mapReached]
+      · simp only [settleNativeExpectation, ite_eq_left accepted, Try.mapReached]
+      · simp only [settleNativeExpectation, ite_eq_right accepted, Try.mapReached]
     | _ => rfl
 
-private theorem expectDictionaryException_project (heap : HeapTable) (onReturn : Option String) (arguments : List Value) :
-    Try.mapReached HeapTable.project (expectDictionaryException preparation heap onReturn arguments) =
-      expectDictionaryException Preparation.ordinary heap.project onReturn arguments := by
+private theorem expectNativeException_project (heap : HeapTable) (onReturn : Option String) (arguments : List Value) :
+    Try.mapReached HeapTable.project (expectNativeException preparation heap onReturn arguments) =
+      expectNativeException Preparation.ordinary heap.project onReturn arguments := by
   cases arguments with
   | nil => rfl
   | cons expected rest =>
@@ -323,10 +323,20 @@ private theorem expectDictionaryException_project (heap : HeapTable) (onReturn :
       cases callback <;> try rfl
       case boundDictionary method object =>
         cases selected : expected.exceptionTargets? with
-        | none => simp only [expectDictionaryException, selected, Try.mapReached]
+        | none => simp only [expectNativeException, selected, Try.mapReached]
         | some classes =>
-          simp only [expectDictionaryException, selected, settleDictionaryExpectation_project,
+          simp only [expectNativeException, selected, settleNativeExpectation_project,
             invokeBoundDictionary_project]
+
+      case stockBuiltin builtin =>
+        cases builtin <;> try rfl
+        case range =>
+          cases selected : expected.exceptionTargets? with
+          | none => simp only [expectNativeException, selected, Try.mapReached]
+          | some classes =>
+            simp only [expectNativeException, selected, settleNativeExpectation_project,
+              withHeap_project]
+            rfl
 
 private theorem applyFlatList_project (heap : HeapTable)
     (contents : Except Failure (List Core.Module.TupleDispatch.Element)) :
@@ -427,7 +437,7 @@ private theorem invokeImmediate_project (heap : HeapTable) (arguments : List Val
   | stockDict => exact invokeStockDict_project heap arguments
   | stockSet => exact applyStockSet_project heap _
   | boundDictionary method object => exact invokeBoundDictionary_project heap method object arguments
-  | assertRaises onReturn => exact expectDictionaryException_project heap onReturn arguments
+  | assertRaises onReturn => exact expectNativeException_project heap onReturn arguments
   | _ => first | rfl | exact withHeap_project heap _
 
 private theorem invokePrepared_project (heap : HeapTable) (callee : Value) (arguments : List Value) :

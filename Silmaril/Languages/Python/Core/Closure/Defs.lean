@@ -111,6 +111,7 @@ inductive StockBuiltin where
   | eval
   | exec
   | super
+  | range
   | bytes
   deriving DecidableEq, Repr
 

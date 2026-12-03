@@ -69,6 +69,7 @@ inductive Builtin where
   | eval
   | exec
   | super
+  | range
   | bytes
   | ord
   | list

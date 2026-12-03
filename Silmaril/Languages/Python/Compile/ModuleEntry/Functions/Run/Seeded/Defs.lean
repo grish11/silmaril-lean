@@ -292,6 +292,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .builtin .issubclass => some (.stockBuiltin .issubclass)
   | .builtin .len => some (.stockBuiltin .len)
   | .builtin .eval => some (.stockBuiltin .eval)
+  | .builtin .range => some (.stockBuiltin .range)
   | .builtin .super => some (.stockBuiltin .super)
   | .builtin .exec => some (.stockBuiltin .exec)
   | .builtin .bytes => some (.stockBuiltin .bytes)
@@ -314,6 +315,7 @@ def seededStockBuiltin : Core.Closure.StockBuiltin → Core.Module.SeededCall.Bu
   | .len => .len
   | .eval => .eval
   | .super => .super
+  | .range => .range
   | .exec => .exec
   | .bytes => .bytes
 
@@ -534,18 +536,16 @@ def assertDictionaryMembership (heap : Heap) (expected : Bool) (key : Value)
     | none => .error .unsupported
   ⟨result, none⟩
 
-/-- Reuse the existing assertion delivery and receipt on the first
-matching stock class. An unmatched exception keeps its exact payload. -/
-def observeDictionaryExpectation (classes : List Core.Closure.ExceptionClass)
-    (onReturn : AssertionArgument) (result : Result) : CallObservation :=
-  let matched := match result with
-    | .error (.raised error) => Core.Closure.matchingExceptionClass classes error.classify
-    | _ => some .exception
-  match matched with
-  | some expected =>
-    let expectation : Expectation := ⟨expected, onReturn⟩
-    ⟨expectation.deliver result, expectation.caught? result⟩
-  | none => ⟨result, none⟩
+/-- A matching callback error carries its payload in the receipt.
+The helper only needs completion and discards the successful value. -/
+def observeNativeExpectation {α : Type} (classes : List Core.Closure.ExceptionClass)
+    (onReturn : AssertionArgument) : Except Failure α → CallObservation
+  | .ok _ => ⟨.error (.raised (.assertionError onReturn)), none⟩
+  | .error (.raised error) =>
+    if (Core.Closure.matchingExceptionClass classes error.classify).isSome then
+      ⟨.ok .none, some error⟩
+    else ⟨.error (.raised error), none⟩
+  | .error .unsupported => ⟨.error .unsupported, none⟩
 
 /-- A stock text conversion materializes one tuple element per stored
 Python code point. Scalar helper dispatch keeps its existing receipts. -/
@@ -562,7 +562,15 @@ def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value)
     | none => (⟨.error .unsupported, none⟩, heap)
     | some classes =>
       let (result, reached) := observeBoundDictionary heap method receiver values
-      (observeDictionaryExpectation classes onReturn result, reached)
+      (observeNativeExpectation classes onReturn result, reached)
+  | .helper (.assertRaises onReturn), expected :: .builtin .range :: values =>
+    match (ordinaryValue? expected).bind Core.Closure.Value.exceptionTargets? with
+    | none => (⟨.error .unsupported, none⟩, heap)
+    | some classes =>
+      let result := (Core.Closure.Executor.prepareStockRange heap ordinaryValue? values).mapError fun
+        | .defined error => Failure.raised (.runtime error)
+        | _ => .unsupported
+      (observeNativeExpectation classes onReturn result, heap)
   | .builtin .tuple, [.text text] =>
     let (value, reached) := heap.materializeFreshTuple (text.singletons.map .text)
     (⟨.ok (seededValue value), none⟩, reached)
@@ -614,6 +622,8 @@ def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value)
       | some operands => observeNativeValue (Core.Closure.invokeAssertIsNot operands)
       | none => .error .unsupported
     (⟨result, none⟩, heap)
+  | .builtin .range, values =>
+    (⟨observeNativeValue (Core.Closure.Executor.invokeStockRange heap ordinaryValue? values), none⟩, heap)
   | .builtin .super, values =>
     (⟨observeNativeValue (Core.Closure.Class.invokeStockSuper heap ordinaryValue? values), none⟩, heap)
   | .builtin .exec, values =>
