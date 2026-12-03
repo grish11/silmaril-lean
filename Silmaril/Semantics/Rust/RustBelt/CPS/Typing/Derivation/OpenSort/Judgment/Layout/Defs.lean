@@ -108,12 +108,14 @@ inductive LayoutResource (Γ : List VarSort) where
   | plain : Resource Γ → LayoutResource Γ
   | hasty : LayoutPath Γ → Ty Γ → LayoutResource Γ
   | hastyLayout : LayoutPath Γ → LayoutType Γ → LayoutResource Γ
+  | blockedLayout : LayoutPath Γ → LftTerm Γ → LayoutType Γ → LayoutResource Γ
   | owned : LayoutPath Γ → LayoutWidth Γ → LayoutContents Γ → LayoutResource Γ
 
 noncomputable def LayoutResource.interp (env : Env GF Γ) : LayoutResource Γ → TypeCtxEntry GF
   | .plain entry => entry.interp env
   | .hasty path ty => .hasty (path.interp env) (ty.interp env).ty.own
   | .hastyLayout path ty => .hasty (path.interp env) (ty.interp env).own
+  | .blockedLayout path κ ty => .blocked (path.interp env) (env.resolveLft κ) (ty.interp env).own
   | .owned path allocation contents =>
     let (width, own) := contents.interp env
     .hasty (path.interp env) (ownPtrOwnership (allocation.interp env) width own)
@@ -122,6 +124,7 @@ def LayoutResource.subst (σ : Substitution Γ Δ) : LayoutResource Γ → Layou
   | .plain entry => .plain (entry.subst σ)
   | .hasty path ty => .hasty (path.subst σ) (ty.subst σ)
   | .hastyLayout path ty => .hastyLayout (path.subst σ) (ty.subst σ)
+  | .blockedLayout path κ ty => .blockedLayout (path.subst σ) (κ.replace σ) (ty.subst σ)
   | .owned path allocation contents => .owned (path.subst σ) (allocation.subst σ) (contents.subst σ)
 
 abbrev LayoutResources (Γ : List VarSort) := List (LayoutResource Γ)
@@ -188,6 +191,8 @@ inductive LayoutCode (Γ : List VarSort) where
   | delete : LayoutWidth Γ → LayoutPath Γ → LayoutCode Γ
   | letIn : LayoutCode Γ → LetTail Γ → LayoutCode Γ
   | letLayout : LayoutCode Γ → LayoutLetTail Γ → LayoutCode Γ
+  | newLifetime : LayoutCode Γ → LayoutCode Γ
+  | endLifetime : LayoutCode Γ → LayoutCode Γ
 
 def LayoutCode.jump {n : Nat} (target : Val Γ) (args : Vector (Path Γ) n) : LayoutCode Γ :=
   .plain (.jump target args)
@@ -207,6 +212,8 @@ noncomputable def LayoutCode.interp (code : LayoutCode Γ) (env : Env GF Γ) : E
   | .delete width addr => deleteExpr (width.interp env : Int) (addr.interp env)
   | .letIn rhs tail => .letIn tail.binder (rhs.interp env) (tail.interp env)
   | .letLayout rhs tail => .letIn tail.binder (rhs.interp env) ((tail.resolve env).interp env)
+  | .newLifetime body => .letIn .anon newLifetimeExpr (body.interp env)
+  | .endLifetime body => .letIn .anon endLifetimeExpr (body.interp env)
 
 def LayoutCode.subst (code : LayoutCode Γ) (σ : Substitution Γ Δ) : LayoutCode Δ :=
   match code with
@@ -221,6 +228,8 @@ def LayoutCode.subst (code : LayoutCode Γ) (σ : Substitution Γ Δ) : LayoutCo
   | .delete width addr => .delete (width.subst σ) (addr.subst σ)
   | .letIn rhs tail => .letIn (rhs.subst σ) (tail.subst σ)
   | .letLayout rhs tail => .letLayout (rhs.subst σ) (tail.subst σ)
+  | .newLifetime body => .newLifetime (body.subst σ)
+  | .endLifetime body => .endLifetime (body.subst σ)
 
 structure LayoutBodyJudgment (Γ : List VarSort) where
   external : Edges Γ
