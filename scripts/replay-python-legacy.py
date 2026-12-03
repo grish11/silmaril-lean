@@ -152,11 +152,11 @@ private def replay (path : String) (source : Source.Module) (names : List String
     (inputs packages : List LocalModules.Input)
     (cold : Option (LocalModules.Input × LocalModules.Input)) : IO Unit := do
   let manifest ← if inputs.isEmpty && packages.isEmpty && cold.isNone then pure none else do
-    let some checked := match cold with
+    let checked := match cold with
       | none => LocalModules.Manifest.check inputs packages
       | some (parent, child) => LocalModules.Manifest.checkCold parent child
-      | throw (IO.userError "invalid local module manifest")
-    pure (some checked)
+    let some manifest := checked | throw (IO.userError "invalid local module manifest")
+    pure (some manifest)
   let data := match compileWithLocalModules source manifest with
     | .error _ => Json.mkObj [("compiler", toJson ("rejected" : String))]
     | .ok compiled => Json.mkObj (("compiler", toJson ("admitted" : String)) :: profiles compiled names)
