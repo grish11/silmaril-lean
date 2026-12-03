@@ -115,6 +115,7 @@ inductive TryStep (scope : Scope) where
 
 inductive Instruction (scope : Scope) where
   | scalar (action : ModuleEntry.Action scope)
+  | augAssign (name : String) (operator : Core.Closure.IntegerAugment) (right : Argument)
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
   | tryCalls (plan : ExceptionalTry.Plan (TryStep scope))
   | assertCall (plan : CallAssertionPlan)
@@ -294,6 +295,10 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) : L
   | .scalar action :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest
     return (.scalar action :: instructions, blocks)
+  | .augAssign name _ op right :: rest => do
+    let some operand := callArgument? right | throw .callOperand
+    let (instructions, blocks) ← lowerInstructions tree next rest
+    return (.augAssign name op operand :: instructions, blocks)
   | .exceptionalTry plan :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest
     return (.exceptionalTry plan :: instructions, blocks)
@@ -594,6 +599,18 @@ def prepareModuleEvaluation (session : Session) (action : ModuleEvaluation) : In
   let frame : Frame ⟨0, 0, 0⟩ := ⟨Fin.elim0, Fin.elim0, Fin.elim0⟩
   ⟨session.globals, action.destination, .running session.heap frame (.ret action.operand) [],
     session.lists, session.classBuilder⟩
+
+/-- Save the target value before starting the RHS. The result is published
+by the module invocation only after the arithmetic returns. -/
+def prepareAugmentedAssignment (session : Session) (name : String) (op : Core.Closure.IntegerAugment)
+    (right : Argument) : Invocation :=
+  let layout : Layout := ⟨3, 0, 0⟩
+  let left : Slot layout := .local 0
+  let rhs : Fin layout.locals := 1
+  let body := Body.store left (.readGlobal name)
+    (right.emit rhs 2 (.ret (.integerAugment op left (.local rhs))))
+  let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+  ⟨session.globals, .bindGlobal name, .running session.heap frame body [], session.lists, session.classBuilder⟩
 
 def prepareTextAssertion (session : Session) : TextAssertion.Plan → Invocation
   | .discard call => prepareModuleEvaluation session ⟨.discard, call⟩
@@ -954,6 +971,7 @@ def operandFailure : Core.Closure.Failure → Completion
   | .unsupportedStockClassReceiver => .executorFault .unsupportedStockClassReceiver
   | .unsupportedEqualityOperands => .executorFault .unsupportedEqualityOperands
   | .unsupportedStockComparisonOperands => .executorFault .unsupportedStockComparisonOperands
+  | .unsupportedAugmentedAssignment => .executorFault .unsupportedAugmentedAssignment
   | .unsupportedPreparedCall => .executorFault .unsupportedPreparedCall
   | .unsupportedExceptionContext => .executorFault .unsupportedExceptionContext
   | .unsupportedHandlerFilter => .executorFault .unsupportedHandlerFilter
@@ -1034,6 +1052,7 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     | .scalar action => ([], match scalarStep session action with
       | .ok reached => .ready reached rest
       | .error error => .finished session error)
+    | .augAssign name op right => ([], .calling (prepareAugmentedAssignment session name op right) rest)
     | .exceptionalTry plan =>
       let outcome := runExceptionalTry session plan
       ([], match outcome.completion with

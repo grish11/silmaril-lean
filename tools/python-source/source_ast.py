@@ -181,10 +181,12 @@ def import_name(alias):
     return f"{{ member := {quote(alias.name)}, «alias» := {option(alias.asname, quote)} }}"
 
 
-def statement(node):
+def statement(node, *, module_body=False):
     match node:
         case ast.Assign(targets=targets, value=value):
             return constructor("assignTargets", lean_list(map(binding_target, targets)), expression(value))
+        case ast.AugAssign(target=ast.Name(id=name), op=op, value=value) if module_body and type(op) is not ast.MatMult:
+            return constructor("augAssign", quote(name), BINARY[type(op)], expression(value))
         case ast.Delete(targets=targets):
             return constructor("deleteTargets", lean_list(map(binding_target, targets)))
         case ast.Expr(value=value):
@@ -252,7 +254,7 @@ def emit(module, source):
             if token is None:
                 raise UnsupportedSyntax(node)
             node.silmaril_decimal = decimal_literal(token)
-    body = ",\n    ".join(map(statement, module.body))
+    body = ",\n    ".join(statement(node, module_body=True) for node in module.body)
     return ("module\n\n"
             "public import Silmaril.Languages.Python.Source.Syntax.Defs\n\n"
             "open Silmaril.Languages.Python.Source\n\n"

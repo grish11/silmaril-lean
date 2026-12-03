@@ -782,4 +782,31 @@ private def unboundPrintEvidence (placement : SeedPlacement) : Bool := Id.run do
 #guard unboundPrintEvidence .builtin
 #guard unboundPrintEvidence .preamble
 
+private def augAssignEvidence (divisor : Int) (expected : Int) (completion : Except ModuleFailure Unit) :
+    Bool := Id.run do
+  let source : Source.Module := ⟨[
+    .assign "x" (.integer 17),
+    .assign "alias" (.name "x"),
+    .functionDef "rhs" [] [
+      .globalDecl ["x"], .assign "x" (.integer 90), .return_ (some (.integer divisor))] [] none,
+    .augAssign "x" .floorDiv (.call (.name "rhs") []),
+    .assign "tail" (.integer 1)]⟩
+  let .ok compiled := Run.compile source | return false
+  let reached := run Namespace.empty compiled
+  return reached.completion == completion &&
+    reached.residual.lookupGlobal "x" == some (.int expected) &&
+    reached.residual.lookupGlobal "alias" == some (.int 17) &&
+    reached.residual.lookupGlobal "tail" == (if completion.isOk then some (.int 1) else none)
+
+#guard augAssignEvidence 5 3 (.ok ())
+#guard augAssignEvidence 0 90 (.error (.raised (.runtime (.raisedInstance
+  (.message .zeroDivisionError (Core.Text.ofString "integer division or modulo by zero"))))))
+
+#guard
+  let source : Source.Module := ⟨[.assign "x" (.integer 3), .augAssign "x" .trueDiv (.integer 6),
+    .assert_ (.comparison (.name "x") [(.eq, .floatDecimal 5 (-1))]) none]⟩
+  match Run.compile source with
+  | .ok compiled => (run Namespace.empty compiled).completion.isOk
+  | .error _ => false
+
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded

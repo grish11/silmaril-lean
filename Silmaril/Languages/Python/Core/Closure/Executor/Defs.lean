@@ -81,6 +81,7 @@ inductive Operand (layout : Layout) where
   | scalarEquality (left right : NameRead layout)
   | dictionaryEquality (left right : NameRead layout)
   | binaryInt (op : IntegerOp) (left right : Operand layout)
+  | integerAugment (op : IntegerAugment) (left right : Slot layout)
   | tuple (items : List (TupleItem layout))
   | argumentTuple (items : List (TupleItem layout))
   | nestedListDisplay (items : List (ListDisplayItem (TupleItem layout)))
@@ -158,6 +159,7 @@ inductive Fault where
   | unsupportedStockClassReceiver
   | unsupportedEqualityOperands
   | unsupportedStockComparisonOperands
+  | unsupportedAugmentedAssignment
   | unsupportedPreparedCall
   | unsupportedExceptionContext
   | unsupportedHandlerFilter
@@ -248,6 +250,12 @@ def NameRead.evalIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout
     match heap.lookupGlobal globals name with
     | some value => .ok value
     | none => .error (.defined (.nameError name))
+
+def evalIntegerAugmentIn (heap : Heap) (frame : Frame layout) (op : IntegerAugment)
+    (left right : Slot layout) : Except Failure Value := do
+  let lhs ← frame.read heap left
+  let rhs ← frame.read heap right
+  op.eval lhs rhs
 
 /-- Resolve the current function's checked definition. Its captured cells
 do not participate in this read. -/
@@ -1214,6 +1222,11 @@ def callTextPartition (heap : Heap) (receiver : Core.Text) (reverse : Bool)
 
 def compareStockFlatEquality (heap : Heap) (left right : Value) : Except Failure Bool :=
   match left, right with
+  | .float64 first, .float64 second => .ok (Core.Binary64.equal first second)
+  | .float64 floating, other | other, .float64 floating =>
+    match other.asInt? with
+    | some integer => .ok (Core.Binary64.equalInt floating integer)
+    | none => .error .unsupportedEqualityOperands
   | .flatList first, .flatList second => heap.listEqual first second
   | _, _ =>
     match heap.flatTupleContents? left, heap.flatTupleContents? right with
@@ -1376,6 +1389,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .readGlobal name => readHeap ops ((NameRead.global name).evalIn globals · frame)
   | .intDivMod op numerator divisor => fun heap =>
     withHeap heap ((op.eval numerator divisor).map Value.int |>.mapError .defined)
+  | .integerAugment op left right => readHeap ops (fun heap => evalIntegerAugmentIn heap frame op left right)
   | .dictionaryGet test => readHeap ops (fun heap => evalDictionaryGet heap (heap.lookupGlobal globals) test)
   | .instanceDictionary receiver => readDictionaryWith ops globals frame receiver
   | .readAttribute receiver field => readHeap ops fun heap =>
@@ -1521,6 +1535,7 @@ def fail (heap : Heap) (stack : Stack) : Failure → Transition
   | .unsupportedStockClassReceiver => fault heap stack .unsupportedStockClassReceiver
   | .unsupportedEqualityOperands => fault heap stack .unsupportedEqualityOperands
   | .unsupportedStockComparisonOperands => fault heap stack .unsupportedStockComparisonOperands
+  | .unsupportedAugmentedAssignment => fault heap stack .unsupportedAugmentedAssignment
   | .unsupportedPreparedCall => fault heap stack .unsupportedPreparedCall
   | .unsupportedExceptionContext => fault heap stack .unsupportedExceptionContext
   | .unsupportedHandlerFilter => fault heap stack .unsupportedHandlerFilter
@@ -1730,6 +1745,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | intDivMod (heap : Heap) (op : IntDivModOp) (numerator divisor : Int) :
       EvaluatesIn globals frame heap (.intDivMod op numerator divisor)
         (withHeap heap ((op.eval numerator divisor).map Value.int |>.mapError .defined))
+  | integerAugment (heap : Heap) (op : IntegerAugment) (left right : Slot layout) :
+      EvaluatesIn globals frame heap (.integerAugment op left right)
+        (withHeap heap (evalIntegerAugmentIn heap frame op left right))
   | dictionaryGet (heap : Heap) (test : Core.Module.Dictionary.Get) :
       EvaluatesIn globals frame heap (.dictionaryGet test) (withHeap heap (evalDictionaryGet heap (heap.lookupGlobal globals) test))
   | checkUnpack (heap : Heap) (source : NameRead layout) (expected : Nat) :
