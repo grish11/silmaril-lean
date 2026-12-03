@@ -7,6 +7,12 @@ import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Write
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18
 
+/-- Realized ancestry supplies the first child on every strict descendant path. -/
+theorem immediate_children {s : Sparse.State} (wf : Source.StateWF s)
+    {b : Block} {tree : Sparse.Tree} (lookup : s.blocks b = some tree) (via : Tag) :
+    ProtectedWrite.HasImmediateChildren (tree.map (·.info.path)) via :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Write.immediate_children wf lookup via
+
 /-- The source writes zero through the owned protected tag and discards the
 poison result. The actual sparse write exists by well-formedness and the
 per-scalar heaplet facts. Its forward block relation composes with the

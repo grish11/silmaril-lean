@@ -55,6 +55,51 @@ source byte is 66. The proof retains the full local tag fragment
 and both full heap-view fragments and extracts local-root control
 on both copies' successors from the restored interpretation.
 
+## Physical well-formedness after copy
+
+`Source.copy_preserves_wf` takes input `Source.StateWF` and an
+actual successful `Sparse.State.copy`. Its conclusion includes
+every field of `Source.StateWF` at that successor. It also
+covers zero-size copies, whose physical state is unchanged.
+
+- `Sparse.State.copy_preserves_valid` supplies byte/block
+  domain agreement, finite support, unique tags and realized
+  ancestry, tag and call freshness, valid defaults, explicit
+  lazy-permission well-formedness, and permission reachability.
+  `Source.effective_wf` also covers absent entries because the
+  default cannot be Active.
+- The successful heap scan proves every touched root byte is
+  allocated. The input root invariant therefore supplies an
+  explicit initialized Active entry. Realized ancestry makes
+  the root read local, so that entry survives. Unselected
+  blocks and uncovered entries are unchanged.
+- An initialized child either was initialized already or was
+  read locally. In the latter case its ancestors are local too
+  and initialize. An Active successor was already Active and
+  was read locally, so the old Active parent remains Active.
+- Reads of valid entries never introduce Disabled. If a child
+  first becomes initialized by a local read, the same access is
+  local to its parent and cannot succeed at a Disabled parent.
+- If the second cousin remains Active, it was read locally.
+  The first cousin must have been read from the foreign side,
+  since two prefixes of the access path are comparable. For a
+  foreign read the successor's Active-or-protected-initialized
+  condition implies the old one, including the case where an
+  old Active entry freezes.
+
+`Copy.match_freezing_public_wf` uses this rule for the actual
+target successor and transports source WF by the established
+source-state equality. Target WF supplies both the initialized
+clause of `ReadViewSupport` and the immediate-child witnesses for
+private-range exclusion. Touched Reserved views still require
+separate exclusion. Source reducibility, `Materialized` and
+`UpdatingEntries` remain premises of directional matching.
+The physical WF lemma itself is independent of those premises.
+
+The existing freezing client now checks both pre-states and
+returns both post-state WFs alongside the physical steps,
+related results, and its public and private frames.
+
 ## Frozen anchors
 
 Archive `coq_artifact.zip`, SHA-256
@@ -74,5 +119,13 @@ Archive `coq_artifact.zip`, SHA-256
   obtain the resource-valued public byte assertion and the
   actual related scalar results.
 
-General private tag control, full state WF, writes, EndCall,
-full `state_interp`, and adequacy remain separate obligations.
+- `tree_borrows/defs.v:12–27,35–49,85–125` defines local
+  item validity, the inter-item laws, root/heap agreement and
+  the fields of physical state WF.
+- `tree_borrows/steps_wf.v:30–51,1763–1811` proves effective
+  permission WF, restoration after an access and the positive
+  and zero read cases. `step_laws/steps_read_write_simple.v:181–184`
+  uses physical WF restoration for the source and target.
+
+General private tag control, writes, EndCall, full
+`state_interp`, and adequacy remain separate obligations.
