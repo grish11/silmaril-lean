@@ -1,0 +1,310 @@
+module
+
+public import Silmaril.Computability.Pds.Grammar.Thms
+
+/-!
+# Work-stack machinery, and a validator for the query-root scope
+
+[The grammar compiler](../Grammar/Defs.lean) reads the encoded query and leaves a known
+configuration behind. Checking anything **semantic** about what was read needs machine-level
+work the decoder never had to do: moving tallies between stacks, comparing serialized indices,
+and scanning a declared list for a key. This module builds that machinery — the same
+operations a saturation machine will need — and uses it in a real validator.
+
+## The operations
+
+Each is a statement builder over an arbitrary label type, with an exact transition count and a
+**frame theorem** (what it leaves every other stack):
+
+* `copyStmt src dst` moves the ticks of one counter onto another, one per transition;
+* `dupStmt src d₁ d₂` moves them onto **two** counters at once, so a key can be compared and
+  restored;
+* `clearStmt d` empties a counter;
+* `eqStmt a b` pops two counters in lockstep and branches on whether they had equal height —
+  this is equality of serialized indices, and used twice (index and tag) it respects the
+  `l`/`r` tag of `Encode.encState`;
+* `restoreStmt` moves the echoed output back onto the input stack, restoring the order of the
+  bits the decoder consumed — the stage a second traversal starts with;
+* `tagSecondTally d` is `Grammar.tagSecond` with a tick recorded for the `r` tag, so reading a
+  serialized state leaves its tag and index as tallies.
+
+## The validator
+
+`scopeProgram` decides, on bits, the conjunct **"the queried state is one of the declared
+states"** — `Checker.valid`'s root-scope condition — for input of the shape
+`Encode.encState x ++ Encode.encListWith Encode.encState ss`:
+
+1. read `x` with the tallying state field: its index lands on `key`, its tag on `keyTag`;
+2. read the list's length prefix onto counter `c0`, then for each element:
+   tally it onto `item`/`itemTag`, duplicate the key onto `aux` (to compare) and `bak` (to
+   restore), restore the key, compare index and tag, record a match on `flag`, clear the
+   leftovers, and return to the loop;
+3. accept iff the input is exhausted **and** `flag` is nonempty.
+
+So acceptance is `scopeOk`: a complete encoding whose index is in the list. Rejection
+distinguishes the two failure modes — a malformed encoding fails inside a field, a
+well-formed-but-out-of-scope input fails at the flag check.
+
+**This is validation, not solving.** It decides one conjunct of
+[the encoded checker's](../Checker/Defs.lean) `valid`; it does not check the others and does
+not decide reachability. See
+[docs/projects/pds-work-stacks.md](../../../../docs/projects/pds-work-stacks.md).
+-/
+
+@[expose] public section
+
+namespace Silmaril.Computability.Pds.Work
+
+open Silmaril.Computability.Pds
+open Silmaril.Computability.Pds.Encode
+open Silmaril.Computability.Pds.Machine
+open Silmaril.Computability.Pds.Stage
+open Silmaril.Computability.Pds.Grammar
+open Turing
+
+/-! ## The work-stack statements -/
+
+section Stmts
+
+variable {Λ : Type}
+
+/-- Move the ticks of counter `src` onto counter `dst`, one per transition, then continue. -/
+def copyStmt (src dst : Ctr) (again cont : Λ) : TM2.Stmt alph Λ St :=
+  TM2.Stmt.pop (.ctr src)
+    (fun _ v => match v with
+      | none => .accept
+      | some _ => .start)
+    (TM2.Stmt.branch (fun s => s == .accept)
+      (TM2.Stmt.load (fun _ => St.start) (TM2.Stmt.goto fun _ => cont))
+      (TM2.Stmt.push (.ctr dst) (fun _ => ()) (TM2.Stmt.goto fun _ => again)))
+
+/-- Move the ticks of `src` onto **both** `d₁` and `d₂`. -/
+def dupStmt (src d₁ d₂ : Ctr) (again cont : Λ) : TM2.Stmt alph Λ St :=
+  TM2.Stmt.pop (.ctr src)
+    (fun _ v => match v with
+      | none => .accept
+      | some _ => .start)
+    (TM2.Stmt.branch (fun s => s == .accept)
+      (TM2.Stmt.load (fun _ => St.start) (TM2.Stmt.goto fun _ => cont))
+      (TM2.Stmt.push (.ctr d₁) (fun _ => ())
+        (TM2.Stmt.push (.ctr d₂) (fun _ => ()) (TM2.Stmt.goto fun _ => again))))
+
+/-- Empty a counter. -/
+def clearStmt (d : Ctr) (again cont : Λ) : TM2.Stmt alph Λ St :=
+  TM2.Stmt.pop (.ctr d)
+    (fun _ v => match v with
+      | none => .accept
+      | some _ => .start)
+    (TM2.Stmt.branch (fun s => s == .accept)
+      (TM2.Stmt.load (fun _ => St.start) (TM2.Stmt.goto fun _ => cont))
+      (TM2.Stmt.goto fun _ => again))
+
+/-- Pop `a` and `b` in lockstep: both empty goes to `eqL`, a mismatch to `neqL`, otherwise
+loop. One transition per pair of ticks. -/
+def eqStmt (a b : Ctr) (again eqL neqL : Λ) : TM2.Stmt alph Λ St :=
+  TM2.Stmt.pop (.ctr a)
+    (fun _ v => match v with
+      | none => .term
+      | some _ => .start)
+    (TM2.Stmt.branch (fun s => s == .term)
+      (TM2.Stmt.pop (.ctr b)
+        (fun _ v => match v with
+          | none => .accept
+          | some _ => .reject)
+        (TM2.Stmt.branch (fun s => s == .accept)
+          (TM2.Stmt.load (fun _ => St.start) (TM2.Stmt.goto fun _ => eqL))
+          (TM2.Stmt.load (fun _ => St.start) (TM2.Stmt.goto fun _ => neqL))))
+      (TM2.Stmt.pop (.ctr b)
+        (fun _ v => match v with
+          | none => .reject
+          | some _ => .start)
+        (TM2.Stmt.branch (fun s => s == .reject)
+          (TM2.Stmt.load (fun _ => St.start) (TM2.Stmt.goto fun _ => neqL))
+          (TM2.Stmt.goto fun _ => again))))
+
+/-- Move the echoed output back onto the input stack, restoring the order of the bits. -/
+def restoreStmt (again cont : Λ) : TM2.Stmt alph Λ St :=
+  TM2.Stmt.pop .out
+    (fun _ v => match v with
+      | none => .accept
+      | some b => .got b)
+    (TM2.Stmt.branch (fun s => s == .accept)
+      (TM2.Stmt.load (fun _ => St.start) (TM2.Stmt.goto fun _ => cont))
+      (TM2.Stmt.push .inp (fun s => match s with | .got b => b | _ => false)
+        (TM2.Stmt.goto fun _ => again)))
+
+/-- `Grammar.tagSecond` with the `r` tag recorded as a tick on counter `d`. -/
+def tagSecondTally (d : Ctr) (left right : Λ) : TM2.Stmt alph Λ St :=
+  TM2.Stmt.pop .inp
+    (fun s v => match s, v with
+      | .got true, some false => .start
+      | .got true, some true => .term
+      | _, _ => .reject)
+    (TM2.Stmt.branch (fun s => s == .start)
+      (TM2.Stmt.push .out (fun _ => false) (TM2.Stmt.goto fun _ => left))
+      (TM2.Stmt.branch (fun s => s == .term)
+        (TM2.Stmt.push .out (fun _ => true)
+          (TM2.Stmt.push (.ctr d) (fun _ => ())
+            (TM2.Stmt.load (fun _ => St.start) (TM2.Stmt.goto fun _ => right))))
+        TM2.Stmt.halt))
+
+/-- Record a match: one tick on `flag`. -/
+def setFlagStmt (cont : Λ) : TM2.Stmt alph Λ St :=
+  TM2.Stmt.push (.ctr .flag) (fun _ => ()) (TM2.Stmt.goto fun _ => cont)
+
+/-- The input must be exhausted. -/
+def inputDoneStmt (cont : Λ) : TM2.Stmt alph Λ St :=
+  TM2.Stmt.pop .inp
+    (fun _ v => match v with
+      | none => .start
+      | some _ => .reject)
+    (TM2.Stmt.branch (fun s => s == .reject) TM2.Stmt.halt (TM2.Stmt.goto fun _ => cont))
+
+/-- The verdict: accept iff `flag` is nonempty. -/
+def flagStmt : TM2.Stmt alph Λ St :=
+  TM2.Stmt.pop (.ctr .flag)
+    (fun _ v => match v with
+      | none => .reject
+      | some _ => .accept)
+    TM2.Stmt.halt
+
+end Stmts
+
+/-! ## The validator's data -/
+
+/-- A tagged index's number. -/
+def idxOf : (Nat ⊕ Nat) → Nat
+  | .inl i => i
+  | .inr j => j
+
+/-- A tagged index's tag, as a tally height. -/
+def tagOf : (Nat ⊕ Nat) → Nat
+  | .inl _ => 0
+  | .inr _ => 1
+
+/-- What the validator reads: a tagged index, then a length-prefixed list of them — the shape
+of the query's root-scope data. -/
+def specScope : List Bool → Option (((Nat ⊕ Nat) × List (Nat ⊕ Nat)) × List Bool) :=
+  prodSpec specState (decListB specState)
+
+/-- Its encoder. -/
+def encScope : (Nat ⊕ Nat) × List (Nat ⊕ Nat) → List Bool :=
+  encProd encStateB (encListB encStateB)
+
+/-- **The validator's language**: a complete encoding whose index is among the listed ones —
+the root-scope conjunct. -/
+def scopeOk (bs : List Bool) : Bool :=
+  match specScope bs with
+  | some ((x, ss), []) => decide (x ∈ ss)
+  | _ => false
+
+/-- The transitions one item costs, as a bound: tallying it, duplicating and restoring the
+key, the two comparisons, the flag and the four clears. -/
+def itemBound (kk : Nat) (x : Nat ⊕ Nat) : Nat := 4 * idxOf x + 6 * kk + 32
+
+/-- The transitions the scan costs, as a bound. -/
+def scanBound (kk : Nat) : List (Nat ⊕ Nat) → Nat
+  | [] => 1
+  | x :: xs => itemBound kk x + scanBound kk xs
+
+/-! ## The machine -/
+
+/-- The validator's labels. -/
+inductive WLbl where
+  /-- The key's tag pair, first bit. -/
+  | kt1
+  /-- The key's tag pair, second bit. -/
+  | kt2
+  /-- The key's number, first bit. -/
+  | kn1
+  /-- The key's number, second bit. -/
+  | kn2
+  /-- The list's length prefix, first bit. -/
+  | sl1
+  /-- The list's length prefix, second bit. -/
+  | sl2
+  /-- The list's counted loop. -/
+  | sloop
+  /-- An item's tag pair, first bit. -/
+  | it1
+  /-- An item's tag pair, second bit. -/
+  | it2
+  /-- An item's number, first bit. -/
+  | in1
+  /-- An item's number, second bit. -/
+  | in2
+  /-- Duplicate the key. -/
+  | dupK
+  /-- Duplicate the key's tag. -/
+  | dupKT
+  /-- Restore the key. -/
+  | rstK
+  /-- Restore the key's tag. -/
+  | rstKT
+  /-- Compare the indices. -/
+  | eqI
+  /-- Compare the tags. -/
+  | eqT
+  /-- Record a match. -/
+  | setF
+  /-- Clear the item's index. -/
+  | clrI
+  /-- Clear the key's copy. -/
+  | clrA
+  /-- Clear the item's tag. -/
+  | clrIT
+  /-- Clear the key's tag copy. -/
+  | clrAT
+  /-- The input must be exhausted. -/
+  | fin
+  /-- The verdict. -/
+  | verdict
+  deriving DecidableEq, Repr
+
+instance : Fintype WLbl where
+  elems := {.kt1, .kt2, .kn1, .kn2, .sl1, .sl2, .sloop, .it1, .it2, .in1, .in2, .dupK,
+    .dupKT, .rstK, .rstKT, .eqI, .eqT, .setF, .clrI, .clrA, .clrIT, .clrAT, .fin, .verdict}
+  complete := by intro x; cases x <;> simp
+
+/-- **The validator's program.** The key is read first and tallied; then one pass over the
+list, with the work-stack machinery doing the comparison; then the verdict. -/
+def scopeProgram : WLbl → TM2.Stmt alph WLbl St
+  | .kt1 => pairFirst .kt2
+  | .kt2 => tagSecondTally .keyTag .kn1 .kn1
+  | .kn1 => pairFirst .kn2
+  | .kn2 => numSecondCtr .key .kn1 .sl1
+  | .sl1 => pairFirst .sl2
+  | .sl2 => numSecondCtr .c0 .sl1 .sloop
+  | .sloop => loopCtr .c0 .it1 .fin
+  | .it1 => pairFirst .it2
+  | .it2 => tagSecondTally .itemTag .in1 .in1
+  | .in1 => pairFirst .in2
+  | .in2 => numSecondCtr .item .in1 .dupK
+  | .dupK => dupStmt .key .aux .bak .dupK .dupKT
+  | .dupKT => dupStmt .keyTag .auxTag .bakTag .dupKT .rstK
+  | .rstK => copyStmt .bak .key .rstK .rstKT
+  | .rstKT => copyStmt .bakTag .keyTag .rstKT .eqI
+  | .eqI => eqStmt .item .aux .eqI .eqT .clrI
+  | .eqT => eqStmt .itemTag .auxTag .eqT .setF .clrI
+  | .setF => setFlagStmt .clrI
+  | .clrI => clearStmt .item .clrI .clrA
+  | .clrA => clearStmt .aux .clrA .clrIT
+  | .clrIT => clearStmt .itemTag .clrIT .clrAT
+  | .clrAT => clearStmt .auxTag .clrAT .sloop
+  | .fin => inputDoneStmt .verdict
+  | .verdict => flagStmt
+
+/-- **The validator, as a bundled machine.** Its input alphabet is `Bool`, so
+`Turing.initList` starts it directly. -/
+def scopeReader : FinTM2 where
+  K := Stk
+  k₀ := .inp
+  k₁ := .out
+  Γ := alph
+  Λ := WLbl
+  main := .kt1
+  σ := St
+  initialState := .start
+  m := scopeProgram
+
+end Silmaril.Computability.Pds.Work
