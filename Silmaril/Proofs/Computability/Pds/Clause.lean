@@ -668,4 +668,216 @@ theorem pass1 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])
   rw [clSweep]
   omega
 
+/-! ## The second sweep: every rule's popped symbol is a declared letter
+
+The traversal is the first sweep's; the item's read passes over the source and tallies the
+popped symbol, and the **table is the alphabet** — the operation's prelude reads the states
+field to reach it. -/
+
+/-- A rule's first two fields, as specifications and as bits. -/
+theorem rule_parts {r : RuleTuple} {x x' : List Bool} (h : fQRule.spec x = some (r, x')) :
+    ∃ m1 m2, specNum x = some (r.1, m1) ∧ specNum m1 = some (r.2.1, m2) ∧
+      x = encNum r.1 ++ m1 ∧ m1 = encNum r.2.1 ++ m2 := by
+  rw [show fQRule.spec = prodSpec specNum (prodSpec specNum fQTargets.spec) from rfl] at h
+  simp only [prodSpec] at h
+  cases h1 : specNum x with
+  | none => simp [h1] at h
+  | some v1 =>
+    simp only [h1] at h
+    cases h2 : specNum v1.2 with
+    | none => simp [h2] at h
+    | some v2 =>
+      simp only [h2] at h
+      cases h3 : fQTargets.spec v2.2 with
+      | none => simp [h3] at h
+      | some v3 =>
+        simp only [h3, Option.some.injEq, Prod.mk.injEq] at h
+        have hr1 : r.1 = v1.1 := by rw [← h.1]
+        have hr2 : r.2.1 = v2.1 := by rw [← h.1]
+        refine ⟨v1.2, v2.2, by rw [hr1], by rw [hr2]; exact h2, ?_, ?_⟩
+        · rw [hr1]
+          exact Grammar.specNum_sound x v1.1 v1.2 h1
+        · rw [hr2]
+          exact Grammar.specNum_sound v1.2 v2.1 v2.2 h2
+
+/-- Reading a rule's popped symbol as the key, on the second sweep. -/
+theorem teePop (L : Nat) (r : RuleTuple) (x x' o : List Bool) (sk rem i ki : Nat)
+    (hxL : x.length ≤ L) (hrem : rem ≤ L) (hspec : (fRule .s2).spec x = some (r, x'))
+    (hki : (popKeys r)[sk]? = some ki) :
+    ∃ (j : Nat) (c inp : List Bool), j ≤ 3 * L + 2 ∧ x = c ++ inp ∧
+      RunsTo clProgram j
+        (cfg .start (QLbl.sw .s2 .dsp) x o (loc i sk 0 rem 0))
+        (cfg .start (QLbl.sw .s2 .park) inp (c.reverse ++ o) (loc i 0 0 0 ki)) := by
+  have hsk : sk = 0 := by
+    by_contra hne
+    rw [popKeys, List.getElem?_eq_none (by simp; omega)] at hki
+    simp at hki
+  subst hsk
+  have hkey : ki = r.2.1 := by
+    rw [popKeys] at hki
+    simpa using hki.symm
+  subst hkey
+  obtain ⟨m1, m2, hs1, hs2, hb1, hb2⟩ := rule_parts (r := r) (x := x) (x' := x')
+    (by rw [show fQRule.spec = (fRule .s2).spec from rfl]; exact hspec)
+  have hdsp : RunsTo clProgram 1 (cfg .start (QLbl.sw .s2 .dsp) x o (loc i 0 0 rem 0))
+      (cfg .start (QLbl.sw .s2 .kn1) x o (loc i 0 0 rem 0)) :=
+    RunsTo.one (Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_nil (M := clProgram)
+      (QLbl.sw .s2 .dsp) (QLbl.num (.sn' .s2 .rs) NPos.p1) (QLbl.sw .s2 .kn1) Ctr.skip rfl
+      .start x o (loc i 0 0 rem 0) rfl)
+  -- the source, read plainly
+  have hsrcField : Valid clProgram (unaryF (QLbl.sw .s2 .kn1) (QLbl.sw .s2 .pn1)) :=
+    Grammar.unaryF_valid (QLbl.sw .s2 .kn1) (QLbl.sw .s2 .kn2) (QLbl.sw .s2 .pn1) rfl rfl
+  have hsrc : RunsTo clProgram (2 * r.1 + 2)
+      (cfg .start (QLbl.sw .s2 .kn1) x o (loc i 0 0 rem 0))
+      (cfg .start (QLbl.sw .s2 .pn1) m1 ((encNum r.1).reverse ++ o) (loc i 0 0 rem 0)) := by
+    exact hsrcField.run r.1 x m1 o (loc i 0 0 rem 0) hs1 (fun d hd => by
+      simp [unaryF, usesNone] at hd)
+  -- the popped symbol, tallied
+  have hpop : RunsTo clProgram (2 * r.2.1 + 2)
+      (cfg .start (QLbl.sw .s2 .pn1) m1 ((encNum r.1).reverse ++ o) (loc i 0 0 rem 0))
+      (cfg .start (QLbl.sw .s2 .clr0) m2
+        ((encNum r.2.1).reverse ++ ((encNum r.1).reverse ++ o)) (loc i 0 0 rem r.2.1)) := by
+    rw [hb2]
+    have h := numCtr_run (M := clProgram) (L1 := QLbl.sw .s2 .pn1) (L2 := QLbl.sw .s2 .pn2)
+      (cont := QLbl.sw .s2 .clr0) (d := Ctr.key) rfl rfl r.2.1 m2
+      ((encNum r.1).reverse ++ o) (loc i 0 0 rem 0)
+    have hk0 : loc i 0 0 rem 0 Ctr.key = ([] : List Unit) := rfl
+    rw [hk0, show List.replicate r.2.1 () ++ ([] : List Unit)
+      = List.replicate r.2.1 () from List.append_nil _, loc_key] at h
+    exact h
+  have hclr : RunsTo clProgram (rem + 1)
+      (cfg .start (QLbl.sw .s2 .clr0) m2
+        ((encNum r.2.1).reverse ++ ((encNum r.1).reverse ++ o)) (loc i 0 0 rem r.2.1))
+      (cfg .start (QLbl.sw .s2 .park) m2
+        ((encNum r.2.1).reverse ++ ((encNum r.1).reverse ++ o)) (loc i 0 0 0 r.2.1)) := by
+    have h := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s2 .clr0) (cont := QLbl.sw .s2 .park) (d := Ctr.c0) rfl rem .start m2
+      ((encNum r.2.1).reverse ++ ((encNum r.1).reverse ++ o)) (loc i 0 0 rem r.2.1) rfl
+    rw [show ([] : List Unit) = List.replicate 0 () from rfl, loc_c0] at h
+    exact h
+  have hle1 : 2 * r.1 + 2 ≤ L := by
+    rw [hb1, List.length_append, Grammar.length_encNum] at hxL
+    omega
+  have hle2 : 2 * r.2.1 + 2 ≤ L := by
+    rw [hb1, hb2, List.length_append, List.length_append, Grammar.length_encNum,
+      Grammar.length_encNum] at hxL
+    omega
+  refine ⟨1 + (2 * r.1 + 2) + (2 * r.2.1 + 2) + (rem + 1), encNum r.1 ++ encNum r.2.1, m2,
+    by omega, by rw [hb1, hb2, List.append_assoc], ?_⟩
+  have hout : (encNum r.2.1).reverse ++ ((encNum r.1).reverse ++ o)
+      = (encNum r.1 ++ encNum r.2.1).reverse ++ o := by
+    simp only [List.reverse_append, List.append_assoc]
+  rw [← hout]
+  exact RunsTo.trans (RunsTo.trans (RunsTo.trans hdsp hsrc) hpop) hclr
+
+/-- Every item contributes at least one bit, so a list is no longer than its encoding. -/
+theorem len_le_flat {α : Type} (enc : α → List Bool) (hne : ∀ a, 1 ≤ (enc a).length) :
+    ∀ (as : List α), as.length ≤ (as.flatMap enc).length := by
+  intro as
+  induction as with
+  | nil => simp
+  | cons x xs ih =>
+    rw [List.flatMap_cons, List.length_append, List.length_cons]
+    have := hne x
+    omega
+
+/-- The alphabet table, as the second sweep's scan sees it: the states field is its prelude. -/
+theorem lettersTable {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    ∃ (mid r2 : List Bool), bs = (fPStates .s2).enc t.1 ++ mid ∧
+      mid = encNum t.2.1.length ++ (t.2.1.flatMap encNum ++ r2) ∧
+      (fPStates .s2).spec bs = some (t.1, mid) := by
+  obtain ⟨b1, b2, b3, hs1, hs2, hs3⟩ := Table.query_fields h
+  have hsound1 : bs = fQStates.enc t.1 ++ b1 := fQStates_valid.sound t.1 bs b1 hs1
+  have hsound2 : b1 = fQLetters.enc t.2.1 ++ b2 := fQLetters_valid.sound t.2.1 b1 b2 hs2
+  refine ⟨b1, b2, hsound1, ?_, hs1⟩
+  rw [hsound2, show fQLetters.enc t.2.1 = encListB encNum t.2.1 from rfl, encListB,
+    List.append_assoc]
+
+/-- Every declared letter, and their number, is bounded by the input length. -/
+theorem letters_le {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    (∀ n ∈ t.2.1.map id, n ≤ bs.length) ∧ t.2.1.length ≤ bs.length := by
+  obtain ⟨mid, r2, hb, hm, hspec⟩ := lettersTable h
+  have hlen : bs.length = ((fPStates .s2).enc t.1).length
+      + ((encNum t.2.1.length).length + ((t.2.1.flatMap encNum).length + r2.length)) := by
+    rw [hb, hm]
+    simp only [List.length_append]
+  refine ⟨?_, ?_⟩
+  · intro n hn
+    obtain ⟨m, hm', hnm⟩ := List.mem_map.1 hn
+    have h1 := flat_len_le encNum t.2.1 m hm'
+    rw [Grammar.length_encNum] at h1
+    simp only [id] at hnm
+    omega
+  · have h1 := len_le_flat encNum (fun k => by rw [Grammar.length_encNum]; omega) t.2.1
+    omega
+
+/-- **The second sweep is a pass**: it decides that every rule's popped symbol is a declared
+letter — the same traversal, a different key, and the **alphabet** as the table. -/
+theorem pass2 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    Pass clProgram bs (QLbl.lst (.ls' .s2 .states) LPos.l1)
+      (QLbl.lst (.ls' .s3 .states) LPos.l1) (clSweep bs.length)
+      ((t.2.2.1.flatMap popKeys).all fun ki => decide (ki ∈ t.2.1)) := by
+  obtain ⟨mid, r2, hb, hm, hspec⟩ := lettersTable h
+  obtain ⟨hitems, hasle⟩ := letters_le h
+  have hks : (t.2.2.1.flatMap popKeys).length ≤ bs.length := by
+    rw [popKeys_len]
+    obtain ⟨j1, cA, x, y, hj1, hbsA, hrl, hdc, hrun1⟩ := clPassA .s2 h 0 0 []
+    omega
+  have hkle : ∀ ki ∈ t.2.2.1.flatMap popKeys, ki ≤ bs.length := by
+    intro ki hki
+    obtain ⟨r, hr, hmem⟩ := List.mem_flatMap.1 hki
+    have h1 := rules_bits h r hr
+    have h2 := pop_bits r
+    have h3 : ki = r.2.1 := by
+      rw [popKeys] at hmem
+      simpa using hmem
+    omega
+  have hcost : (fPStates .s2).cost t.1 ≤ 2 * bs.length + 2 := by
+    have h1 := (fPStates_valid .s2).cost_le t.1
+    have h2 : bs.length = ((fPStates .s2).enc t.1).length + mid.length := by
+      rw [hb, List.length_append]
+    omega
+  have hp := Table.sweep_pass sw2 sw2_ok tblLetters_ok bs ((fPStates .s2).enc t.1) mid r2
+    t.2.1 ((fPStates .s2).cost t.1) hb hm
+    (fun i ki => by
+      have h' := (fPStates_valid .s2).run t.1 bs mid [] (loc i 0 0 0 ki) hspec
+        (fun d hd => loc_uses_pstates .s2 i 0 0 ki d hd)
+      rw [List.append_nil] at h'
+      exact h')
+    hasle hitems (clLoc bs.length) (t.2.2.1.flatMap popKeys)
+    (fun ki => decide (ki ∈ t.2.1)) hks hkle
+    (fun ki => by
+      have h' := Silmaril.Proofs.Computability.Pds.Work.countHits_num_pos ki t.2.1
+      rw [h']
+      simp)
+    (fun i ki hki =>
+      clLocate .s2 popKeys (QLbl.sw .s2 .dsp) (QLbl.sw .s2 .park) (2 * bs.length + 1)
+        (3 * bs.length + 2) (by rw [clStep]; omega) (by rw [clStep]; omega) rfl
+        (fun r x x' o sk rem i hxL hrem hspec' => by
+          have h' := skipRule .s2 (by decide) bs.length r x x' o sk rem i hxL hrem hspec'
+          rw [show (popKeys r).length = 1 from rfl]
+          exact h')
+        (fun r x x' o sk rem i ki hxL hrem hspec' hki' =>
+          teePop bs.length r x x' o sk rem i ki hxL hrem hspec' hki')
+        h rfl i ki hki)
+    (clExhaust .s2 popKeys (QLbl.sw .s2 .dsp) (2 * bs.length + 1) (by rw [clStep]; omega) rfl
+      (fun r x x' o sk rem i hxL hrem hspec' => by
+        have h' := skipRule .s2 (by decide) bs.length r x x' o sk rem i hxL hrem hspec'
+        rw [show (popKeys r).length = 1 from rfl]
+        exact h') h rfl)
+  have hp2 : Pass clProgram bs (QLbl.lst (.ls' .s2 .states) LPos.l1)
+      (QLbl.lst (.ls' .s3 .states) LPos.l1)
+      (((t.2.2.1.flatMap popKeys).length + 1) *
+        (swRound bs.length (clLoc bs.length) ((fPStates .s2).cost t.1) + (3 * bs.length + 4)))
+      ((t.2.2.1.flatMap popKeys).all fun ki => decide (ki ∈ t.2.1)) := hp
+  refine Table.Pass.mono hp2 ?_
+  have hmul : ((t.2.2.1.flatMap popKeys).length + 1) *
+      (swRound bs.length (clLoc bs.length) ((fPStates .s2).cost t.1) + (3 * bs.length + 4))
+      ≤ (bs.length + 1) * (clRound bs.length + (3 * bs.length + 4)) := by
+    refine Nat.mul_le_mul (by omega) ?_
+    rw [clRound, swRound, swRound]
+    omega
+  rw [clSweep]
+  omega
+
 end Silmaril.Proofs.Computability.Pds.Clause
