@@ -16,8 +16,10 @@ variable {Q : Type u} {T : Type v} {Γ : Type w}
 
 A run is unaffected by input left unread after the word it reads and by stack left below
 the stack it uses: both the step relation and its reflexive transitive closure are stable
-under `Config.frame`. This is what lets a run on a stack segment be reused inside a larger
-stack, and is the shape the grammar bridge needs. -/
+under `Config.frame`. This lets a run on a stack segment be reused inside a larger stack.
+It is stated for reuse by later constructions; the grammar bridge in
+`Silmaril.Proofs.Computability.Pushdown.Grammar` does not use it, building its runs
+directly by induction on the stack. -/
 
 theorem applies_frame {t : Transition Q T Γ} {c c' : Config Q T Γ} (h : t.Applies c c')
     (w : List T) (β : List Γ) : t.Applies (c.frame w β) (c'.frame w β) := by

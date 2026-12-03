@@ -53,7 +53,12 @@ head past the last letter — in a configuration meeting the final condition.
 standard instances and `Thms` proves they *are* instances
 (`Config.emptyStack_eq_finalConfig` and the other two), so there is one convention and not
 four. A run that reads a prefix only, or reaches a final state with input left, does not
-accept: there is no prefix or partial acceptance here.
+accept: there is no prefix or partial acceptance here. Acceptance is "some reachable
+configuration is final", not "the machine halts in a final configuration": with an empty
+`pop` permitted, a machine can keep stepping after emptying its stack and
+`languageByEmptyStack` accepts it anyway. The two readings coincide whenever every
+transition pops something, which includes `ofRules`; the distinction matters for the
+bottom-marker construction named under *What is not proved*.
 
 **Nondeterminism.** `Machine.AcceptsWith` is existential over runs: `w` is accepted when
 *some* run ends final. No run need exist for every word, no run need be maximal, and
@@ -79,13 +84,22 @@ m.Reaches c c' ↔ ∃ ts, m.IsWitness ts ∧ replay ts c = some c'
 
 so reachability *is* the existence of a witness list of the machine's own transitions.
 `Machine.acceptsWith` is the Boolean check of a candidate witness, and
-`Machine.mem_languageWith_iff_exists_witness` proves it characterizes the accepted words.
-A concrete acceptance is therefore a finite object that is exhibited and checked by
-computation, with no proof search and no `native_decide`.
+`Machine.mem_languageWith_iff_exists_witness` proves it characterizes the accepted words;
+`Machine.languageByEmptyStack_eq_check` and
+`Machine.mem_languageByEmptyStack_iff_exists_witness` give the same equivalence for
+empty-stack acceptance, the condition the grammar bridge uses. A concrete acceptance is
+therefore a finite object that is exhibited and checked by computation, with no proof
+search and no `native_decide`.
+
+The equivalence puts no bound on the witness, so it is not a decision procedure: a *failed*
+check of one witness says nothing about the word. No non-membership is derivable from
+anything in this topic.
 
 `Machine.Reaches.frame` is the other reusable fact about runs: a run is unchanged by input
-left unread after the word it reads and by stack left below the prefix it uses. That is
-what lets a run on a stack segment be reused inside a larger stack.
+left unread after the word it reads and by stack left below the prefix it uses, which lets
+a run on a stack segment be reused inside a larger stack. It is stated for later
+constructions — the grammar bridge below does **not** use it, building its runs directly
+by induction on the stack.
 
 ## The grammar bridge
 
@@ -126,7 +140,7 @@ with `languageByEmptyStack_ofGrammar g` as the `Finset.toList` instance and
   derivation step, matching a terminal shortens the stack — because the stack grows while
   the derivation shrinks.
 
-Two pieces of grammar theory the backward direction needs, which Mathlib does not carry
+Three pieces of grammar theory the backward direction needs, which Mathlib does not carry
 and which are stated for reuse:
 
 - `DerivesIn g u v n` — `ContextFreeGrammar.Derives` with its step count, with
@@ -149,14 +163,29 @@ two-letter alphabet:
   pushes one — not a single step of a classical pop-one automaton — with its behaviour
   checked by computation, including that the whole of `pop` must match and that an ε-move
   does not advance the head.
-- `nestedGrammar`, the grammar `S → a S b | ε` with language `{aⁿbⁿ}`, and `nestedPda`,
-  the automaton built from it. `languageByEmptyStack_nestedPda` is the bridge at this
-  grammar, its three side conditions discharged by `decide`.
+- `nestedPda`, the automaton the bridge builds from
+  [`Silmaril.Accept.Grammar.nested`](../accept-grammar.md) at `a` and `b` — the grammar
+  `S → a S b | ε`. `languageByEmptyStack_nestedPda_eq_language` is the bridge at that
+  grammar, its three side conditions discharged by `decide`, and
+  **`languageByEmptyStack_nestedPda`** composes it with that topic's proved
+  `Accept.Grammar.lang_nested` to give
+
+  ```
+  nestedPda.languageByEmptyStack = Accept.Grammar.nestedLang Letter.a Letter.b
+  ```
+
+  a statement about the set of words `aⁿbⁿ` with no grammar left in it. Reusing the
+  already-proved language of that grammar is what makes this a recognition result rather
+  than a bridge instance at an uncharacterised grammar.
 - `nestedWitness`, an explicit witness run on `a a b b`, with `replay` and
-  `Machine.acceptsWith` checked, and the same witness checked to *fail* on `a b`.
-- `nested_mem_language` and `nil_mem_language`: memberships in the *grammar's* language
-  proved by running the automaton on a checked witness and transporting along the bridge.
-  No derivation is ever written down. This is the point of having finite witnesses.
+  `Machine.acceptsWith` checked, and the same witness checked to *fail* on `a b` — a fact
+  about that witness, not a rejection of `a b`.
+- `nested_mem_nestedLang` and `nil_mem_nestedLang`: memberships in `{aⁿbⁿ}` proved by
+  running the automaton on a checked witness and transporting along the bridge. No
+  derivation is ever written down. This is the point of having finite witnesses.
+- The finite-control bound applied to this machine, through
+  `Machine.state_mem_controlStates_of_initial` and
+  `Machine.stack_subset_stackSymbols_of_initial`.
 
 ## Where this goes: alternation, conjunction and EXPTIME
 
@@ -221,6 +250,10 @@ lemmas and the witness machinery as they are.
   statement.
 - **No alternation, no complexity bridge.** As above: no alternating or conjunctive
   model, no connection to `Silmaril.Computability.Complexity`, and no claim about EXPTIME.
+- **No rejection and no decision procedure.** The witness characterization bounds nothing,
+  so no statement here lets a word be shown *not* to be accepted. There is no decidability
+  result for any of the languages, and the `Examples` check that a particular witness
+  fails on `a b` is a fact about that witness only.
 - The checks in `Examples` are computations on fixed words and fixed witnesses. The
   statements quantified over all words are `languageByEmptyStack_nestedPda` and the
   general bridge theorems.

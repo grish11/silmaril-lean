@@ -50,6 +50,10 @@ theorem Machine.mem_languageWith_iff {m : Machine Q T Γ} {accept : Config Q T �
     {w : List T} :
     w ∈ m.languageWith accept ↔ ∃ c, m.Reaches (m.initial w) c ∧ accept c := Iff.rfl
 
+theorem Machine.languageWith_congr {m : Machine Q T Γ} {p q : Config Q T Γ → Prop}
+    (h : ∀ c, p c ↔ q c) : m.languageWith p = m.languageWith q := by
+  ext w; exact exists_congr fun c => and_congr_right fun _ => h c
+
 theorem Machine.mem_languageByEmptyStack_iff {m : Machine Q T Γ} {w : List T} :
     w ∈ m.languageByEmptyStack ↔
       ∃ c, m.Reaches (m.initial w) c ∧ c.input = [] ∧ c.stack = [] := Iff.rfl
@@ -86,7 +90,8 @@ theorem Transition.Applies.input_eq_of_read_some {t : Transition Q T Γ}
 /-! ## Framing a run
 
 A run reads a word and uses a stack prefix; it is unchanged by unread input after that
-word and by stack below that prefix. -/
+word and by stack below that prefix. Stated for reuse: the grammar bridge does not use
+these. -/
 
 theorem Transition.Applies.frame {t : Transition Q T Γ} {c c' : Config Q T Γ}
     (h : t.Applies c c') (w : List T) (β : List Γ) :
@@ -177,15 +182,29 @@ theorem Machine.emptyStackCheck_eq_true_iff {c : Config Q T Γ} :
     Machine.emptyStackCheck c = true ↔ c.EmptyStack :=
   Proofs.Computability.Pushdown.emptyStackCheck_eq_true_iff
 
+omit [DecidableEq Q] [DecidableEq T] [DecidableEq Γ] in
+/-- The empty-stack language is exactly the one the Boolean empty-stack check cuts out, so
+the witness characterization above applies to it. -/
+theorem Machine.languageByEmptyStack_eq_check (m : Machine Q T Γ) :
+    m.languageByEmptyStack = m.languageWith fun c => Machine.emptyStackCheck c = true :=
+  Machine.languageWith_congr fun _ => Machine.emptyStackCheck_eq_true_iff.symm
+
+/-- Acceptance by empty stack is exactly the existence of a finite witness the Boolean
+check accepts. -/
+theorem Machine.mem_languageByEmptyStack_iff_exists_witness {m : Machine Q T Γ}
+    {w : List T} :
+    w ∈ m.languageByEmptyStack ↔
+      ∃ ts, m.acceptsWith Machine.emptyStackCheck w ts = true := by
+  rw [m.languageByEmptyStack_eq_check]
+  exact Machine.mem_languageWith_iff_exists_witness
+
 /-- A witness accepted by `acceptsWith` at the empty-stack check puts the word in the
 language accepted by empty stack. -/
 theorem Machine.mem_languageByEmptyStack_of_acceptsWith {m : Machine Q T Γ} {w : List T}
     {ts : List (Transition Q T Γ)}
     (h : m.acceptsWith Machine.emptyStackCheck w ts = true) :
-    w ∈ m.languageByEmptyStack := by
-  obtain ⟨hwitness, c, hreplay, haccept⟩ := Machine.acceptsWith_eq_true_iff.1 h
-  exact ⟨c, Machine.reaches_iff_exists_witness.2 ⟨ts, hwitness, hreplay⟩,
-    Machine.emptyStackCheck_eq_true_iff.1 haccept⟩
+    w ∈ m.languageByEmptyStack :=
+  Machine.mem_languageByEmptyStack_iff_exists_witness.2 ⟨ts, h⟩
 
 end Executable
 

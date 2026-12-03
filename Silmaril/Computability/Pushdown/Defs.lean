@@ -50,7 +50,11 @@ These are the conventions every statement in this topic uses. They are stated on
   (`F` arbitrary, any stack) and acceptance by empty stack (any state, stack `[]`) are
   the two standard instances, and `Thms` proves they are instances. A run that reads only
   a prefix of the word, or that reaches a final state with input left, does **not**
-  accept: there is no partial or prefix acceptance here.
+  accept: there is no partial or prefix acceptance here. Acceptance is "some reachable
+  configuration is final", not "the machine halts in a final configuration": a machine
+  whose transitions have an empty `pop` can keep stepping after its stack is empty, and
+  `languageByEmptyStack` accepts it anyway. The two readings coincide for a machine whose
+  every transition pops something, which includes `Grammar.ofRules`.
 * **Nondeterminism.** Acceptance is existential over runs: `w` is accepted when *some*
   run from the initial configuration ends in a final one. No run is required to exist for
   every word, no run is required to be maximal, and divergence is not observed.
@@ -236,7 +240,8 @@ says every transition in it belongs to the machine, and `Thms.reaches_iff_exists
 proves the two readings of a run agree. -/
 
 /-- Frame a configuration: leave more input unread after it and more stack below it.
-`Thms.Applies.frame` and `Thms.Reaches.frame` say a run is unaffected. -/
+`Thms.Transition.Applies.frame` and `Thms.Machine.Reaches.frame` say a run is unaffected.
+They are stated for reuse; no construction in this topic uses them yet. -/
 def Config.frame (c : Config Q T Γ) (w : List T) (β : List Γ) : Config Q T Γ :=
   ⟨c.state, c.input ++ w, c.stack ++ β⟩
 
