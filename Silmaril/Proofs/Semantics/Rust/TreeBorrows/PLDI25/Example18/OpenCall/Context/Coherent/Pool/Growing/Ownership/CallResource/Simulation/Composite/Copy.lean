@@ -425,6 +425,90 @@ private theorem project_read_range {calls : List CallId} {via : Tag} {offsets : 
     have tail := ih (fun i mem => reads i (List.mem_cons_of_mem _ mem))
     simp [List.mapM_cons, step, tail]
 
+private theorem projected_read_parents {t : Sparse.State} {block : Block} {tree : Sparse.Tree} {off : Int}
+    (wf : Source.StateWF t) (found : t.blocks block = some tree) :
+    ∀ parent ∈ tree.map (Sparse.Item.project off), ∀ item ∈ tree.map (Sparse.Item.project off),
+      parent.tag <+: item.tag → item.perm.init = .initialized →
+      parent.perm.init = .initialized ∧
+        (protectorActive t.calls item.protector = true → parent.perm.permission ≠ .disabled) := by
+  intro parent hp item hi ancestry initialized
+  obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hp
+  obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hi
+  have layout : t.blocks.layout block = some (tree.map Sparse.Item.info) := by
+    simp [Sparse.Blocks.layout, found]
+  have unique : (tree.map (·.info.tag)).Nodup := by
+    simpa [List.map_map, Function.comp_def] using (wf.metadata.treeValid _ _ layout).2.1
+  have parentChild := Example18.child_or_self_of_prefix unique ha hb ancestry
+  exact ⟨wf.moreInit _ _ found a ha b hb parentChild off initialized,
+    wf.protectedParents _ _ found a ha b hb parentChild off initialized⟩
+
+theorem read_range_exists {p : Sparse.Place} {calls : List CallId} {direction : ProtectedWrite.Direction}
+    {source nextS : Sparse.Blocks} {t : Sparse.State} {st tt : Sparse.Tree}
+    (commonCalls : calls = t.calls) (sourceAt : source p.location.1 = some st)
+    (targetAt : t.blocks p.location.1 = some tt) (targetWF : Source.StateWF t)
+    (related : ProtectedWrite.SparseTreeEqual calls direction st tt)
+    (sourceRead : source.read calls p = some nextS) :
+    ∃ nextT, t.blocks.read t.calls p = some nextT := by
+  subst calls
+  obtain ⟨old, located, present, _, sourceItems⟩ := read_selected_map sourceRead
+  cases Option.some.inj (located.symm.trans sourceAt)
+  have keys := metadata related
+  have paths : Sparse.tagPath (st.map Sparse.Item.info) p.tag =
+      Sparse.tagPath (tt.map Sparse.Item.info) p.tag := by
+    rw [(tag_queries p.tag (st.map Sparse.Item.info)).2,
+      (tag_queries p.tag (tt.map Sparse.Item.info)).2, keys]
+  have targetTag : (tt.map Sparse.Item.info).any (fun info => info.tag == p.tag) = true := by
+    rw [(tag_queries p.tag (tt.map Sparse.Item.info)).1, ← keys,
+      ← (tag_queries p.tag (st.map Sparse.Item.info)).1, present]
+  let via := Sparse.tagPath (tt.map Sparse.Item.info) p.tag
+  have everyTarget : ∀ item ∈ tt, ∀ off ∈ p.offsets, ∃ entry, item.readAt t.calls via off = some entry := by
+    intro item mem off covered
+    have readSource := project_read_range covered st (fun i hm => sourceItems i hm off covered)
+    rw [paths] at readSource
+    obtain ⟨next, readTarget⟩ := read_tree_exists (related off) readSource
+      (projected_read_parents targetWF targetAt)
+    obtain ⟨item', _, _, _, run⟩ := read_image readTarget (List.mem_map_of_mem (f := Sparse.Item.project off) mem)
+    exact ⟨item'.perm, run⟩
+  have mapped := mapped_reads t.calls via p.offsets tt everyTarget
+  refine ⟨replaceBlock t.blocks p.location.1 (tt.map (updatedItem t.calls via p.offsets)), ?_⟩
+  simp only [Sparse.Blocks.read, targetAt, bind, Option.bind_some, targetTag, ite_true]
+  change (tt.mapM (fun item => item.read t.calls via p.offsets) >>= _) = _
+  rw [mapped]
+  rfl
+
+private theorem target_scan_exists {source target : Sparse.Heap} {locs : List Location} {values : Sparse.Value}
+    (heapDomain : ∀ loc, (source loc).isSome = (target loc).isSome)
+    (scan : locs.mapM source = some values) : ∃ targetVals, locs.mapM target = some targetVals := by
+  have aligned := List.mapM_eq_some_iff_forall₂.mp scan
+  clear scan
+  induction aligned with
+  | nil => exact ⟨[], rfl⟩
+  | @cons loc value tail oldTail head restAligned ih =>
+    have present : (target loc).isSome = true := by rw [← heapDomain, head]; rfl
+    obtain ⟨byte, lookup⟩ := Option.isSome_iff_exists.mp present
+    obtain ⟨rest, read⟩ := ih
+    exact ⟨byte :: rest, by simp [List.mapM_cons, lookup, read]⟩
+
+theorem copy_exists {scalar : OpenCall.ScalarRel} {view : HeapletView} {owners : CallMap}
+    {t s back : Sparse.State} {p : Sparse.Place} {values : Sparse.Value}
+    (related : StateRel scalar view owners t s) (targetWF : Source.StateWF t)
+    (sourceCopy : s.copy p = some (values, back)) :
+    ∃ vt next, t.copy p = some (vt, next) := by
+  by_cases zero : p.size = 0
+  · exact ⟨[], t, Sparse.State.copy_zero _ _ zero⟩
+  obtain ⟨scanS, blocks, sourceRead, _⟩ := (Sparse.State.copy_positive_iff _ _ _ _ zero).mp sourceCopy
+  obtain ⟨st, sourceAt, _, _⟩ := read_selected_map sourceRead
+  have treePair := related.blocks p.location.1
+  rw [sourceAt] at treePair
+  cases targetAt : t.blocks p.location.1 with
+  | none => simp [targetAt, ProtectorEnd.BlockEqual] at treePair
+  | some tt =>
+    obtain ⟨tb, targetRead⟩ := read_range_exists related.calls sourceAt targetAt targetWF
+      (by simpa only [targetAt, ProtectorEnd.BlockEqual] using treePair) sourceRead
+    obtain ⟨vt, scanT⟩ := target_scan_exists related.heapDomain scanS
+    exact ⟨vt, { t with blocks := tb },
+      (Sparse.State.copy_positive_iff _ _ _ _ zero).mpr ⟨scanT, tb, targetRead, rfl⟩⟩
+
 theorem read_range_preserves_relation {p : Sparse.Place} {calls : List CallId}
     {direction : ProtectedWrite.Direction} {source target nextS nextT : Sparse.Blocks}
     {st tt : Sparse.Tree} (sourceAt : source p.location.1 = some st) (targetAt : target p.location.1 = some tt)
@@ -1511,6 +1595,67 @@ theorem match_public_read_preserved_wf (names : Names)
   iexists vt, vs, { s with blocks := sb }
   iframe programs %state' %calls' callAuth %views' tagAuth targetAuth sourceAuth publicCalls taint heap' results frame
   exact pure_intro ⟨rfl, rfl, sourceStep, nextWF, backWF⟩
+
+theorem public_copy_reducible (names : Names)
+    {targetProgram sourceProgram : CallResource.Simulation.Program.Table}
+    {scalar : OpenCall.ScalarRel} {maps : Maps} {t s : Sparse.State} {p q : Sparse.Place}
+    {ht hs : Source.HeadRelation} (boundT : Source.HeadBounds ht) (boundS : Source.HeadBounds hs)
+    (size : q.size = p.size) (targetWF : Source.StateWF t)
+    (safe : ∃ result after children, Source.PrimStep hs (.copy (.place p)) s result after children)
+    (frame : IProp GF) :
+    ⊢ WithReadPublicHeap names targetProgram sourceProgram scalar maps t s ∗
+      PublicScalar.Related names.borrow.tags names.publicCalls
+        (.pointer q.location q.tag) (.pointer p.location p.tag) ∗ frame -∗
+      ∃ vt : Sparse.Value, ∃ next : Sparse.State,
+        ⌜Source.PrimStep ht (.copy (.place q)) t (.val vt) next []⌝ ∗
+        WithReadPublicHeap names targetProgram sourceProgram scalar maps t s ∗
+        PublicScalar.Related names.borrow.tags names.publicCalls
+          (.pointer q.location q.tag) (.pointer p.location p.tag) ∗ frame := by
+  simp only [WithReadPublicHeap, WithPublicHeap, Interp, World]
+  iintro ⟨⟨⟨#programs, ⟨%state, calls, views⟩, publicCalls, taint⟩, #heap⟩, #pointer, frame⟩
+  ihave ⟨%same, _⟩ := PublicScalar.pointer_source $$ pointer
+  have samePlace : q = p := by
+    cases p
+    cases q
+    cases same
+    cases size
+    rfl
+  subst q
+  obtain ⟨outS, back, spawnedS, sourceStep⟩ := safe
+  obtain ⟨vs, sourceCopy, _, _⟩ := (Source.prim_step_copy_iff boundS _ _ _ _ _).mp sourceStep
+  obtain ⟨vt, next, targetCopy⟩ := copy_exists state targetWF sourceCopy
+  have targetStep := (Source.prim_step_copy_iff boundT p t next (.val vt) []).mpr
+    ⟨vt, targetCopy, rfl, rfl⟩
+  iexists vt, next
+  iframe programs %state calls views publicCalls taint heap pointer frame
+  exact pure_intro targetStep
+
+theorem match_public_read_from_source (names : Names)
+    {targetProgram sourceProgram : CallResource.Simulation.Program.Table}
+    {scalar : OpenCall.ScalarRel} {maps : Maps} {t s : Sparse.State} {p q : Sparse.Place}
+    {ht hs : Source.HeadRelation} (boundT : Source.HeadBounds ht) (boundS : Source.HeadBounds hs)
+    (size : q.size = p.size) (targetWF : Source.StateWF t) (sourceWF : Source.StateWF s)
+    (safe : ∃ result after children, Source.PrimStep hs (.copy (.place p)) s result after children)
+    (frame : IProp GF) :
+    ⊢ WithReadPublicHeap names targetProgram sourceProgram scalar maps t s ∗
+      PublicScalar.Related names.borrow.tags names.publicCalls
+        (.pointer q.location q.tag) (.pointer p.location p.tag) ∗ frame -∗
+      ∃ vt : Sparse.Value, ∃ vs : Sparse.Value, ∃ next : Sparse.State, ∃ back : Sparse.State,
+        ⌜Source.PrimStep ht (.copy (.place q)) t (.val vt) next [] ∧
+          Source.PrimStep hs (.copy (.place p)) s (.val vs) back [] ∧
+          Source.StateWF next ∧ Source.StateWF back⌝ ∗
+        WithReadPublicHeap names targetProgram sourceProgram scalar maps next back ∗
+        Results names.borrow.tags names.publicCalls vt vs ∗ frame := by
+  iintro input
+  ihave ⟨%vt, %next, %targetStep, input⟩ :=
+    public_copy_reducible names boundT boundS size targetWF safe frame $$ input
+  ihave ⟨%result, %vs, %back, %matched, world, results, framed⟩ :=
+    match_public_read_preserved_wf names boundT boundS size targetWF sourceWF safe targetStep frame $$ input
+  obtain ⟨same, _, sourceStep, nextWF, backWF⟩ := matched
+  cases same
+  iexists vt, vs, next, back
+  iframe world results framed
+  exact pure_intro ⟨targetStep, sourceStep, nextWF, backWF⟩
 
 theorem match_freezing_range (names : Names)
     {targetProgram sourceProgram : CallResource.Simulation.Program.Table}

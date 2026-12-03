@@ -57,7 +57,7 @@ private theorem mem_of_same_tag {tree : Sparse.Tree} (unique : (tree.map (·.inf
   subst j
   rfl
 
-private theorem child_or_self {tree : Sparse.Tree} (unique : (tree.map (·.info.tag)).Nodup)
+theorem child_or_self {tree : Sparse.Tree} (unique : (tree.map (·.info.tag)).Nodup)
     {a b : Sparse.Item} (ha : a ∈ tree) (hb : b ∈ tree) (pref : a.info.path <+: b.info.path) :
     Source.childOrSelf a b := by
   have mem : a.info.tag ∈ b.info.path := pref.mem (by simp [Sparse.ItemInfo.path])

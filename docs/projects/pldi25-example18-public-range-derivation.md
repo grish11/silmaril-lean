@@ -248,8 +248,7 @@ tables, public-call registry, public-heap observations, and
 arbitrary frame are carried to the actual endpoints. Zero-size
 copies use the physical identity rule. The supported read mode
 still requires input `StateWF` and public pointer ownership.
-Access-existence transfer in the general frozen model is a
-separate obligation.
+The existence rule below supplies the target step for this matcher.
 
 `Copy.Example.match_changes_represented_source` reads the
 public root on both sides while both protected reservations
@@ -258,6 +257,65 @@ physical successors carry the conflicted reservation, WF,
 related poison results, and the framed full strong call token.
 The asymmetric prologue/read-successor example also uses the
 new matcher.
+
+## Derive target read existence from source success
+
+The frozen public-copy proof first uses `pool_safe_implies`
+to obtain the source heap scan and borrow access. It obtains
+target tag membership from the old relation and target heap
+scan existence from heap-domain equality.
+`trees_equal_allows_more_access` gives the target borrow
+access. `trees_equal_preserved_by_access` then relates the two
+physical successors. The frozen restriction on relation
+direction applies to writes. The read-existence theorem
+accepts either direction of the relation while transferring
+from the first tree's success to the second tree.
+
+`Copy.read_permission_exists` checks every current
+`PermEqUpTo` constructor with a common path, protector and
+live-call list. Equality reuses the successful check.
+Reserved entries are readable for either conflict bit, so
+the pseudo-conflict, post-protector and frozen-parent cases
+need no witness for access existence. Both one-sided pairs
+are readable under their protector conditions. A
+pseudo-disabled source entry forces a foreign read by its
+Disabled check or its live Active cousin witness. The related
+target is lazy, and a foreign read of a lazy entry succeeds.
+
+For Disabled-in-practice ancestors, source success forces
+the access to be foreign there and at the observed descendant.
+An unprotected target succeeds. At a live target descendant,
+initialization would force the target witness to be
+initialized and non-Disabled. The two alternatives for that
+witness are initialized Disabled and lazy pseudo-disabled.
+The target descendant therefore stays lazy. This is where
+the target's `moreInit` and `protectedParents` are used.
+`Copy.Example.related_read_without_protected_parents`
+exhibits rooted trees with equal paths and live protectors
+where a shared Disabled ancestor still permits a directional
+pair. The source read succeeds at its Frozen descendant.
+The target rejects the foreign read at an initialized
+Disabled descendant protected by the same live call.
+
+`Copy.read_range_exists` projects the actual source read
+at each covered offset. Shared metadata gives the same
+numeric access tag, path and protector descriptors. Unique
+numeric tags identify the projected parent or self for the
+target WF clauses. The proof uses general selected paths.
+`Copy.copy_exists` adds the scan through the actual target
+heap using `StateRel.heapDomain`. The root/heap agreement
+field of `StateWF` has no separate role in access transfer.
+Zero-size copies use the identity rule.
+
+`Copy.public_copy_reducible` obtains the target primitive
+copy from the pre-world, related public pointer, target WF
+and independent source reducibility. It returns the pre-world
+and frame for `match_public_read_from_source`, which feeds
+the derived step into the successor matcher. The Reserved
+clients now use that composition. The source-changing client
+returns both actual changed successors, both WFs, the
+related scalars and the full strong call frame. The source
+premise is reducibility at the copy redex.
 
 ## Frozen anchors
 
@@ -313,6 +371,14 @@ Archive `coq_artifact.zip`, SHA-256
   gives the access-existence transfer used after the source
   safety argument in the frozen public copy. The Lean matcher
   here takes the actual successful target step as input.
+- `tree_borrows/trees_equal/trees_equal_more_access.v:120–171,216–410`
+  gives the pseudo-disabled and Disabled-in-practice
+  access-existence arguments and the recipient parent conditions.
+  Lines 411–475 give the frozen-parent and one-sided read cases.
+- `tree_borrows/step_laws/steps_read_write_simple.v:96–104,122–140`
+  orders source safety, target access and heap scan existence,
+  and successor preservation.
 
-General private tag control, writes, EndCall, full
-`state_interp`, and adequacy remain separate obligations.
+Language-level source safety beyond the copy head, general private
+tag control, writes, EndCall, full `state_interp`, and adequacy
+remain separate obligations.

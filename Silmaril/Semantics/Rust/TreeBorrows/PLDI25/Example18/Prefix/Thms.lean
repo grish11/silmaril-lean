@@ -7,6 +7,12 @@ import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Write
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18
 
+/-- A path prefix names the same item or a recorded ancestor in a unique-tag tree. -/
+theorem child_or_self_of_prefix {tree : Sparse.Tree} (unique : (tree.map (·.info.tag)).Nodup)
+    {parent child : Sparse.Item} (hp : parent ∈ tree) (hc : child ∈ tree)
+    (ancestry : parent.info.path <+: child.info.path) : Source.childOrSelf parent child :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Write.child_or_self unique hp hc ancestry
+
 /-- Realized ancestry supplies the first child on every strict descendant path. -/
 theorem immediate_children {s : Sparse.State} (wf : Source.StateWF s)
     {b : Block} {tree : Sparse.Tree} (lookup : s.blocks b = some tree) (via : Tag) :

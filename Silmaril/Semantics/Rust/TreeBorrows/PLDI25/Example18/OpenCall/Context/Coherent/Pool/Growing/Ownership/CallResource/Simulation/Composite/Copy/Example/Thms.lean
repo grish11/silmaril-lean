@@ -123,4 +123,13 @@ theorem match_changes_represented_source :
         conflictedWriter.effective Guarded.EmptyMain.address.2 = ⟨.initialized, .reserved true⟩⌝ :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example.match_changes_represented_source
 
+/-- Equal paths and the directional permissions alone allow a target
+live descendant to reject the foreign read below a Disabled ancestor. -/
+theorem related_read_without_protected_parents :
+    ∃ source target : Tree,
+      ProtectedWrite.TreeEqual [0] .forwards source target ∧
+      (source.applyAccess [0] [0] .read).isSome = true ∧
+      target.applyAccess [0] [0] .read = none :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example.related_read_without_protected_parents
+
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example
