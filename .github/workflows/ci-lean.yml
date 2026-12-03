@@ -129,10 +129,17 @@ jobs:
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: false
       - name: Build the Lake targets and run the checks they select
         run: |
           df -h .
           /usr/bin/time -v make check
+      - name: Run the Lean HDD generator kernel regressions
+        run: |
+          uv run --isolated --with blake3==1.0.8 \
+            lake env python3 tests/tools/lean-hdd/test_lean_hdd.py --kernel
       - name: Retain native check results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -219,7 +226,6 @@ jobs:
           aws-region: us-east-1
           role-duration-seconds: 7200
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        if: env.CHECK_TARGETS != ''
         with:
           python-version: "3.14"
       - name: Install hiloop-prove
@@ -253,6 +259,10 @@ jobs:
           args+=(-- bash -c 'jobs=$1; shift; exec make check "CHECK_TARGETS=$*" "CHECK_JOBS=$jobs"' \
             check "$check_jobs" "${target_chunks[@]}")
           hiloop-prove run "${args[@]}"
+      - name: Run the Lean HDD generator kernel regressions
+        run: |
+          uv run --isolated --with blake3==1.0.8 \
+            lake env python3 tests/tools/lean-hdd/test_lean_hdd.py --kernel
       - name: Retain native check results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

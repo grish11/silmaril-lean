@@ -64,6 +64,14 @@ sources can be compiled in order. See the [kernel integration test](../../tests/
 for a runnable example using separate build output and independent imports.
 Keep binary input and Lean caches outside the generated source directory.
 
+For the 1,208,128-byte SQLite pilot size with 1,024-byte pages, the default
+64 KiB leaf span produces 1,180 pages, 19 leaf modules and three branch
+modules. A dense synthetic input at that size produced about 4.2 MiB of Lean
+source, with a largest leaf source of about 226 KiB. Each page declaration is
+an at-most 8,192-bit `Nat` literal. The generator streams page input and keeps
+one leaf's page values plus active ancestor summaries in memory. These figures
+are planning measurements, not generated fixture content.
+
 ## TOML schema version 1
 
 All manifests use `schema = "silmaril.lean-hdd"` and `schema_version = 1`.
