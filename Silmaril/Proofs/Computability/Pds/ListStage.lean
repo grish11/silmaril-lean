@@ -675,6 +675,232 @@ theorem listReader_halts (bs : List Bool) (o : List OutSym) :
     halts_from (4 * bs.length) bs o [] .start .len1 (by simp) (by simp)
   exact ⟨k, s', bs', o', c', hk, hrun⟩
 
+/-! ## The halting configuration is unique
+
+A machine run is deterministic, so a configuration reaches **at most one** halted
+configuration, at **one** step count. That is what turns a success theorem and a rejection
+theorem into an observation equivalence: the two runs cannot be about different halts. -/
+
+section Unique
+
+variable {K : Type} [DecidableEq K] {Γ : K → Type} {Λ σ : Type} {M : Λ → TM2.Stmt Γ Λ σ}
+
+theorem runSteps_bind_add : ∀ (m k : Nat) (c : TM2.Cfg Γ Λ σ),
+    runSteps M (k + m) c = (runSteps M k c).bind (runSteps M m) := by
+  intro m
+  induction m with
+  | zero => intro k c; simp [runSteps_zero]
+  | succ m ih =>
+    intro k c
+    rw [show k + (m + 1) = k + m + 1 from rfl, runSteps_succ_right, ih k c]
+    cases h : runSteps M k c with
+    | none => simp
+    | some d => simp [runSteps_succ_right]
+
+/-- **Determinism of the observation**: the halted configuration a run reaches, and the
+number of transitions it takes to reach it, are unique. -/
+theorem halt_unique {k k' : Nat} {c h h' : TM2.Cfg Γ Λ σ}
+    (hk : runSteps M k c = some h) (hh : Halted M h)
+    (hk' : runSteps M k' c = some h') (hh' : Halted M h') : h = h' ∧ k = k' := by
+  rcases Nat.le_total k k' with hle | hle
+  · obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le hle
+    rw [runSteps_bind_add, hk, Option.bind_some] at hk'
+    cases d with
+    | zero =>
+      rw [runSteps_zero, Option.some.injEq] at hk'
+      exact ⟨hk', by omega⟩
+    | succ d =>
+      rw [runSteps_succ, hh] at hk'
+      exact absurd hk' (by simp)
+  · obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le hle
+    rw [runSteps_bind_add, hk', Option.bind_some] at hk
+    cases d with
+    | zero =>
+      rw [runSteps_zero, Option.some.injEq] at hk
+      exact ⟨hk.symm, by omega⟩
+    | succ d =>
+      rw [runSteps_succ, hh'] at hk
+      exact absurd hk (by simp)
+
+end Unique
+
+/-! ## Rejection on every malformed number
+
+The number stages are **total**: on a bit string the specification rejects, the machine halts
+in `reject`. Proved by length-bounded induction, once per instantiation. -/
+
+theorem num_fail_cnt : ∀ (k : Nat) (bs : List Bool), bs.length ≤ k →
+    Stage.decNatBits bs = none → ∀ (o : List OutSym) (c : List Unit),
+      ∃ (j : Nat) (bs' : List Bool) (o' : List OutSym) (c' : List Unit),
+        RunsTo listProgram j (cfg .start .len1 bs o c) (hlt .reject bs' o' c') := by
+  intro k
+  induction k with
+  | zero =>
+    intro bs hlen _ o c
+    obtain rfl : bs = [] := List.length_eq_zero_iff.1 (by omega)
+    exact ⟨1, _, _, _, RunsTo.one (step_numFirst_nil .len1 .len2 rfl .start o c)⟩
+  | succ k ih =>
+    intro bs hlen h o c
+    match bs with
+    | [] => exact ⟨1, _, _, _, RunsTo.one (step_numFirst_nil .len1 .len2 rfl .start o c)⟩
+    | [b] =>
+      exact ⟨1 + 1, _, _, _, RunsTo.trans
+        (RunsTo.one (step_numFirst_cons .len1 .len2 rfl .start b [] o c))
+        (RunsTo.one (step_numSecond_nil_cnt b o c))⟩
+    | true :: b :: bs' =>
+      exact ⟨1 + 1, _, _, _, RunsTo.trans
+        (RunsTo.one (step_numFirst_cons .len1 .len2 rfl .start true (b :: bs') o c))
+        (RunsTo.one (step_numSecond_bad_cnt b bs' o c))⟩
+    | false :: true :: bs' => rw [Stage.decNatBits] at h; exact absurd h (by simp)
+    | false :: false :: bs' =>
+      have h' : Stage.decNatBits bs' = none := by
+        rw [Stage.decNatBits] at h
+        cases hd : Stage.decNatBits bs' with
+        | none => rfl
+        | some p => rw [hd] at h; exact absurd h (by simp)
+      have hlen' : bs'.length ≤ k := by simp only [List.length_cons] at hlen; omega
+      obtain ⟨j, bs'', o', c', hrun⟩ := ih bs' hlen' h' o (() :: c)
+      exact ⟨1 + 1 + j, bs'', o', c', RunsTo.trans (RunsTo.trans
+        (RunsTo.one (step_numFirst_cons .len1 .len2 rfl .start false (false :: bs') o c))
+        (RunsTo.one (step_numSecond_unit_cnt .len2 .len1 rfl bs' o c))) hrun⟩
+
+theorem num_fail_out : ∀ (k : Nat) (bs : List Bool), bs.length ≤ k →
+    Stage.decNatBits bs = none → ∀ (o : List OutSym) (c : List Unit),
+      ∃ (j : Nat) (bs' : List Bool) (o' : List OutSym) (c' : List Unit),
+        RunsTo listProgram j (cfg .start .el1 bs o c) (hlt .reject bs' o' c') := by
+  intro k
+  induction k with
+  | zero =>
+    intro bs hlen _ o c
+    obtain rfl : bs = [] := List.length_eq_zero_iff.1 (by omega)
+    exact ⟨1, _, _, _, RunsTo.one (step_numFirst_nil .el1 .el2 rfl .start o c)⟩
+  | succ k ih =>
+    intro bs hlen h o c
+    match bs with
+    | [] => exact ⟨1, _, _, _, RunsTo.one (step_numFirst_nil .el1 .el2 rfl .start o c)⟩
+    | [b] =>
+      exact ⟨1 + 1, _, _, _, RunsTo.trans
+        (RunsTo.one (step_numFirst_cons .el1 .el2 rfl .start b [] o c))
+        (RunsTo.one (step_numSecond_nil_out b o c))⟩
+    | true :: b :: bs' =>
+      exact ⟨1 + 1, _, _, _, RunsTo.trans
+        (RunsTo.one (step_numFirst_cons .el1 .el2 rfl .start true (b :: bs') o c))
+        (RunsTo.one (step_numSecond_bad_out b bs' o c))⟩
+    | false :: true :: bs' => rw [Stage.decNatBits] at h; exact absurd h (by simp)
+    | false :: false :: bs' =>
+      have h' : Stage.decNatBits bs' = none := by
+        rw [Stage.decNatBits] at h
+        cases hd : Stage.decNatBits bs' with
+        | none => rfl
+        | some p => rw [hd] at h; exact absurd h (by simp)
+      have hlen' : bs'.length ≤ k := by simp only [List.length_cons] at hlen; omega
+      obtain ⟨j, bs'', o', c', hrun⟩ := ih bs' hlen' h' (OutSym.tick :: o) c
+      exact ⟨1 + 1 + j, bs'', o', c', RunsTo.trans (RunsTo.trans
+        (RunsTo.one (step_numFirst_cons .el1 .el2 rfl .start false (false :: bs') o c))
+        (RunsTo.one (step_numSecond_unit_out .el2 .el1 rfl bs' o c))) hrun⟩
+
+/-! ## Rejection in the counted loop
+
+If the elements fail to decode, the loop rejects: the failing element is reached by running
+the well-formed ones to the continuation and dispatching once more. -/
+
+theorem loop_fail : ∀ (n : Nat) (bs : List Bool), decCountBits n bs = none →
+    ∀ (s : St) (o : List OutSym) (c : List Unit),
+      ∃ (j : Nat) (bs' : List Bool) (o' : List OutSym) (c' : List Unit),
+        RunsTo listProgram j (cfg s .loop bs o (List.replicate n () ++ c))
+          (hlt .reject bs' o' c') := by
+  intro n
+  induction n with
+  | zero => intro bs h; rw [decCountBits] at h; exact absurd h (by simp)
+  | succ n ih =>
+    intro bs h s o c
+    rw [decCountBits] at h
+    have hstep : RunsTo listProgram 1
+        (cfg s .loop bs o (List.replicate (n + 1) () ++ c))
+        (cfg .start .el1 bs o (List.replicate n () ++ c)) := by
+      have hc : List.replicate (n + 1) () ++ c = () :: (List.replicate n () ++ c) := by
+        simp only [List.replicate_succ, List.cons_append]
+      rw [hc]
+      exact RunsTo.one (step_loop_cons' s bs o _)
+    cases hd : Stage.decNatBits bs with
+    | none =>
+      obtain ⟨j, bs', o', c', hrun⟩ :=
+        num_fail_out bs.length bs le_rfl hd o (List.replicate n () ++ c)
+      exact ⟨1 + j, bs', o', c', RunsTo.trans hstep hrun⟩
+    | some p =>
+      simp only [hd] at h
+      have hbs : bs = numBits p.1 ++ p.2 := decNatBits_sound bs.length bs le_rfl p.1 p.2 hd
+      have hel : RunsTo listProgram (2 * p.1 + 2)
+          (cfg .start .el1 bs o (List.replicate n () ++ c))
+          (cfg .term .loop p.2 (OutSym.sep :: (List.replicate p.1 OutSym.tick ++ o))
+            (List.replicate n () ++ c)) := by
+        rw [hbs]
+        exact el_one p.1 p.2 o _
+      have h2 : decCountBits n p.2 = none := by
+        cases hc : decCountBits n p.2 with
+        | none => rfl
+        | some q => simp only [hc] at h; exact absurd h (by simp)
+      obtain ⟨j, bs', o', c', hrun⟩ := ih p.2 h2 .term
+        (OutSym.sep :: (List.replicate p.1 OutSym.tick ++ o)) c
+      exact ⟨1 + (2 * p.1 + 2) + j, bs', o', c',
+        RunsTo.trans (RunsTo.trans hstep hel) hrun⟩
+
+/-- **Rejection on decoder failure**: whenever the specification fails, the machine halts in
+`reject`. -/
+theorem listReader_reject {bs : List Bool} (h : decListBits bs = none) (o : List OutSym) :
+    ∃ (j : Nat) (bs' : List Bool) (o' : List OutSym) (c' : List Unit),
+      RunsTo listProgram j (cfg .start .len1 bs o []) (hlt .reject bs' o' c') := by
+  rw [decListBits] at h
+  cases hd : Stage.decNatBits bs with
+  | none => exact num_fail_cnt bs.length bs le_rfl hd o []
+  | some p =>
+    simp only [hd] at h
+    have hbs : bs = numBits p.1 ++ p.2 := decNatBits_sound bs.length bs le_rfl p.1 p.2 hd
+    have hpre : RunsTo listProgram (2 * p.1 + 2) (cfg .start .len1 bs o [])
+        (cfg .term .loop p.2 o (List.replicate p.1 () ++ [])) := by
+      rw [hbs]
+      exact len_prefix p.1 p.2 o []
+    obtain ⟨j, bs', o', c', hrun⟩ := loop_fail p.1 p.2 h .term o []
+    exact ⟨2 * p.1 + 2 + j, bs', o', c', RunsTo.trans hpre hrun⟩
+
+/-! ## Observation equivalence -/
+
+/-- **The machine decides the field specification, with its whole observation.** From any bit
+string the machine halts within the uniform bound; it accepts **iff** the specification
+succeeds; and when it succeeds the halted configuration is exactly the framed output, the
+unread suffix and an empty work stack, reached in exactly `listCost ms` transitions. -/
+theorem listReader_decides (bs : List Bool) :
+    ∃ (k : Nat) (h : TM2.Cfg alph Lbl St), k ≤ 4 * bs.length + 1 ∧
+      runSteps listProgram k (cfg .start .len1 bs [] []) = some h ∧
+      Halted listProgram h ∧
+      (accepts h = true ↔ (decListBits bs).isSome = true) ∧
+      (∀ (ms : List Nat) (rest : List Bool), decListBits bs = some (ms, rest) →
+        h = hlt .accept rest (framed ms) [] ∧ k = listCost ms) := by
+  obtain ⟨k, s', bs', o', c', hk, hrun⟩ := listReader_halts bs []
+  refine ⟨k, hlt s' bs' o' c', hk, hrun, halted_hlt s' bs' o' c', ?_, ?_⟩
+  · constructor
+    · intro hacc
+      rw [accepts_hlt] at hacc
+      obtain rfl : s' = St.accept := by simpa using hacc
+      cases hd : decListBits bs with
+      | none =>
+        obtain ⟨j, bs'', o'', c'', hrej⟩ := listReader_reject hd []
+        obtain ⟨heq, -⟩ := halt_unique hrun (halted_hlt _ _ _ _) hrej (halted_hlt _ _ _ _)
+        have hst : St.accept = St.reject := congrArg TM2.Cfg.var heq
+        exact absurd hst (by simp)
+      | some p => rfl
+    · intro hsome
+      obtain ⟨p, hd⟩ := Option.isSome_iff_exists.1 (by simpa using hsome)
+      have hsucc := listReader_success (ms := p.1) (rest := p.2) (by rw [hd])
+      obtain ⟨heq, -⟩ := halt_unique hrun (halted_hlt _ _ _ _) hsucc (halted_hlt _ _ _ _)
+      rw [accepts_hlt]
+      have hst : s' = St.accept := congrArg TM2.Cfg.var heq
+      simp [hst]
+  · intro ms rest hd
+    have hsucc := listReader_success hd
+    obtain ⟨heq, hkk⟩ := halt_unique hrun (halted_hlt _ _ _ _) hsucc (halted_hlt _ _ _ _)
+    exact ⟨heq, hkk⟩
+
 /-! ## The `Program` initialization path
 
 `listReader`'s input alphabet is `Bool`, so the configuration `Turing.initList` builds — the

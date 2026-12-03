@@ -243,6 +243,73 @@ theorem decListBits_tokensBits (ts : List Tok) :
       = (Encode.decListWith Encode.decNat ts).map fun p => (p.1, tokensBits p.2) :=
   Proofs.Computability.Pds.ListStage.decListBits_tokensBits ts
 
+/-! ## Determinism of the observation
+
+A run reaches **at most one** halted configuration, at one step count. Stated for an
+arbitrary machine: it is what lets a success theorem and a rejection theorem be combined into
+an observation equivalence. -/
+
+section Unique
+
+variable {K : Type} [DecidableEq K] {Γ : K → Type} {Λ σ : Type} {M : Λ → TM2.Stmt Γ Λ σ}
+
+theorem runSteps_bind_add (m k : Nat) (c : TM2.Cfg Γ Λ σ) :
+    runSteps M (k + m) c = (runSteps M k c).bind (runSteps M m) :=
+  Proofs.Computability.Pds.ListStage.runSteps_bind_add m k c
+
+/-- **The halted configuration and its step count are unique.** -/
+theorem halt_unique {k k' : Nat} {c h h' : TM2.Cfg Γ Λ σ}
+    (hk : runSteps M k c = some h) (hh : Halted M h)
+    (hk' : runSteps M k' c = some h') (hh' : Halted M h') : h = h' ∧ k = k' :=
+  Proofs.Computability.Pds.ListStage.halt_unique hk hh hk' hh'
+
+end Unique
+
+/-! ## Rejection, and the observation equivalence -/
+
+/-- Rejection on a malformed number, at the length prefix. -/
+theorem num_fail_cnt {bs : List Bool} (h : Stage.decNatBits bs = none) (o : List OutSym)
+    (c : List Unit) :
+    ∃ (j : Nat) (bs' : List Bool) (o' : List OutSym) (c' : List Unit),
+      RunsTo listProgram j (cfg .start .len1 bs o c) (hlt .reject bs' o' c') :=
+  Proofs.Computability.Pds.ListStage.num_fail_cnt bs.length bs le_rfl h o c
+
+/-- Rejection on a malformed number, at an element. -/
+theorem num_fail_out {bs : List Bool} (h : Stage.decNatBits bs = none) (o : List OutSym)
+    (c : List Unit) :
+    ∃ (j : Nat) (bs' : List Bool) (o' : List OutSym) (c' : List Unit),
+      RunsTo listProgram j (cfg .start .el1 bs o c) (hlt .reject bs' o' c') :=
+  Proofs.Computability.Pds.ListStage.num_fail_out bs.length bs le_rfl h o c
+
+/-- Rejection inside the counted loop: the well-formed elements are run to the continuation
+and the failing one rejects. -/
+theorem loop_fail {n : Nat} {bs : List Bool} (h : decCountBits n bs = none) (s : St)
+    (o : List OutSym) (c : List Unit) :
+    ∃ (j : Nat) (bs' : List Bool) (o' : List OutSym) (c' : List Unit),
+      RunsTo listProgram j (cfg s .loop bs o (List.replicate n () ++ c))
+        (hlt .reject bs' o' c') :=
+  Proofs.Computability.Pds.ListStage.loop_fail n bs h s o c
+
+/-- **Rejection on decoder failure**: whenever the field specification fails — a truncated
+length, a malformed or missing element, an odd tail — the machine halts in `reject`. -/
+theorem listReader_reject {bs : List Bool} (h : decListBits bs = none) (o : List OutSym) :
+    ∃ (j : Nat) (bs' : List Bool) (o' : List OutSym) (c' : List Unit),
+      RunsTo listProgram j (cfg .start .len1 bs o []) (hlt .reject bs' o' c') :=
+  Proofs.Computability.Pds.ListStage.listReader_reject h o
+
+/-- **Observation equivalence on every bit string.** The machine halts within the uniform
+bound `4 * |bits| + 1`; it accepts **iff** the field specification succeeds; and on success
+the halted configuration is exactly the framed output, the unread suffix and an empty work
+stack, reached in exactly `listCost ms` transitions. -/
+theorem listReader_decides (bs : List Bool) :
+    ∃ (k : Nat) (h : TM2.Cfg alph Lbl St), k ≤ 4 * bs.length + 1 ∧
+      runSteps listProgram k (cfg .start .len1 bs [] []) = some h ∧
+      Halted listProgram h ∧
+      (accepts h = true ↔ (decListBits bs).isSome = true) ∧
+      (∀ (ms : List Nat) (rest : List Bool), decListBits bs = some (ms, rest) →
+        h = hlt .accept rest (framed ms) [] ∧ k = listCost ms) :=
+  Proofs.Computability.Pds.ListStage.listReader_decides bs
+
 /-- **The field machine, from the `Program` initialization path.** The input alphabet is
 `Bool`, so `Turing.initList` is literally the entry configuration. -/
 theorem initList_eq (bs : List Bool) :
