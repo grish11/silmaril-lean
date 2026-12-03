@@ -5,6 +5,7 @@ import io
 import json
 from pathlib import Path
 import runpy
+import subprocess
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -13,14 +14,15 @@ import httpx
 from hiloop_common.prove import client
 
 
-run_prove_checks = runpy.run_path(str(Path(__file__).with_name("ci-targets.py")))["run_prove_checks"]
+driver = runpy.run_path(str(Path(__file__).with_name("ci-targets.py")))
+run_prove_checks = driver["run_prove_checks"]
 ROOTS = ["wasm-opt", "+Silmaril.Logic.ATP.LRAT.Examples"]
 FIRST = "1111111100000001"
 SECOND = "2222222200000001"
 
 
 class ProveHandoffTests(unittest.TestCase):
-    def handoff(self, *, lose_session=False, fail_build_on=None):
+    def handoff(self, *, targets=ROOTS, lose_session=False, fail_build_on=None):
         base = client.cid_of(b"fixture")
         posts = []
 
@@ -36,12 +38,12 @@ class ProveHandoffTests(unittest.TestCase):
             self.assertEqual(body["base"], base)
             if kind == "jobs":
                 self.assertEqual(body["checker"], "lake-build")
-                self.assertEqual(body["units"], ROOTS)
+                self.assertEqual(body["units"], [*targets, "+Silmaril.Machine.HDD.Thms"])
             else:
                 self.assertEqual(kind, "runs")
-                self.assertEqual(" ".join(body["argv"][5:]).split(), ROOTS)
+                self.assertEqual(" ".join(body["argv"][5:]).split(), targets)
                 self.assertEqual(body["argv"][4], "3")
-                self.assertEqual(body["outputs"], ["build/wasm-checks.json"])
+                self.assertEqual(body["outputs"], ["build/wasm-checks.json"] if "wasm-opt" in targets else [])
                 if lose_session and session_id == FIRST:
                     return httpx.Response(410)
             verdict = "fail" if kind == "jobs" and session_id == fail_build_on else "pass"
@@ -71,10 +73,10 @@ class ProveHandoffTests(unittest.TestCase):
                   redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO())):
                 if fail_build_on:
                     with self.assertRaises(SystemExit) as failed:
-                        run_prove_checks(ROOTS, 3)
+                        run_prove_checks(targets, 3)
                     self.assertEqual(failed.exception.code, 1)
                 else:
-                    run_prove_checks(ROOTS, 3)
+                    run_prove_checks(targets, 3)
             self.assertIs(client.submit_job, submit)
             self.assertEqual(http.event_hooks["request"], [])
             session.storage.close()
@@ -82,6 +84,17 @@ class ProveHandoffTests(unittest.TestCase):
 
     def test_success_checks_in_the_built_session(self):
         self.assertEqual(self.handoff(), [(FIRST, "jobs"), (FIRST, "runs")])
+
+    def test_email_only_build_provisions_hdd_without_expanding_check_scope(self):
+        self.assertEqual(self.handoff(targets=["+Silmaril.Formats.Email.Eml.Audits"]),
+                         [(FIRST, "jobs"), (FIRST, "runs")])
+
+    def test_hdd_success_cannot_mask_a_make_check_failure(self):
+        command = 'make() { return 23; }; lake() { echo "unexpected HDD run"; };\n'
+        ran = subprocess.run(["bash", "-c", command + driver["PROVE_CHECK_COMMAND"], "check", "2", *ROOTS],
+                             capture_output=True, text=True)
+        self.assertEqual(ran.returncode, 23)
+        self.assertEqual(ran.stdout, "")
 
     def test_strict_build_failure_stops_before_checks(self):
         self.assertEqual(self.handoff(fail_build_on=FIRST), [(FIRST, "jobs")])
