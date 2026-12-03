@@ -48,20 +48,20 @@ theorem layout_call_result (site : LayoutCallSite Γ m n) (sig : CallSignature �
   rw [Ty.interp_subst, Substitution.environment_weakenVal, CallSignature.specializeResult_interp]
   exact congrArg (TypeCtxEntry.hasty r.toExpr) (Shared.OwnedPointer.packedBox_own _)
 
-theorem layout_call_valid {E : Edges Γ} {L : LocalLifetimes Γ} {C : LayoutContinuations Γ}
+theorem layout_call_valid_at {E : Edges Γ} {L : LocalLifetimes Γ} {C : LayoutContinuations Γ}
     {T rest : LayoutResources Γ} (sig : CallSignature Γ m n) (site : LayoutCallSite Γ m n)
     (lent : List (LftTerm Γ)) (demand : LayoutResources (.val :: Γ))
     (callable : site.callee.hasty sig.type ∈ T)
     (alive : ∀ κ ∈ lent, LifetimeAlive E L κ)
-    (satisfies : ∀ (env : Env GF Γ) (fresh : Lft),
+    (env : Env GF Γ)
+    (satisfies : ∀ fresh : Lft,
       ExternalCtxSat (GF := GF) (callExternal (E.interp env) (lent.map env.resolveLft) fresh)
         (L.interp env) ((sig.interp env (site.selected.map env.resolveLft)).external fresh))
     (extract : LayoutExtract E L (site.inputs sig) T rest)
     (target : ⟨site.target, L, 1, demand⟩ ∈ C)
     (transfer : LayoutIncl (E.replace Substitution.weakenVal) (L.replace Substitution.weakenVal)
       (site.result sig :: rest.subst Substitution.weakenVal) demand) :
-    (LayoutBodyJudgment.mk E L C T site.code).Valid GF := by
-  intro env
+    ⊢ (LayoutBodyJudgment.mk E L C T site.code).at env := by
   let fp := sig.interp env
   let selected := site.selected.map env.resolveLft
   let paths := site.args.toList.map (LayoutPath.interp env)
@@ -102,6 +102,6 @@ theorem layout_call_valid {E : Edges Γ} {L : LocalLifetimes Γ} {C : LayoutCont
       weaken, resultEq] using checked
   exact type_call_with_lifetimes selected (E.interp env) (L.interp env) (C.interp env)
     (T.interp env) (rest.interp env) (site.callee.interp env) paths fp (by simp [paths])
-    (lent.map env.resolveLft) (env.resolveVal site.target) out memFn live (satisfies env) inputs memK output
+    (lent.map env.resolveLft) (env.resolveVal site.target) out memFn live satisfies inputs memK output
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort

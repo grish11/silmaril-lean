@@ -20,20 +20,29 @@ def base : Val Scope := .var (.there (.there .here))
 def other : Val Scope := .var (.there (.there (.there .here)))
 def flag : Val Scope := .var (.there (.there (.there (.there .here))))
 def caller : Val Scope := .var (.there (.there (.there (.there (.there .here)))))
-def lifetime : LftTerm Scope := .var (.there (.there (.there (.there (.there (.there .here))))))
-def parent : LftTerm Scope := .var (.there (.there (.there (.there (.there (.there (.there .here)))))))
+def childSlot : Var Ambient .lft := .there (.there (.there (.there (.there .here))))
+def parentSlot : Var Ambient .lft := .there (.there (.there (.there (.there (.there .here)))))
+def lifetime : LftTerm Scope := .var (.there childSlot)
+def parent : LftTerm Scope := .var (.there parentSlot)
 def external : Edges Scope := [(lifetime, parent)]
 def locals : LocalLifetimes Scope := [(lifetime, [])]
+
+def payload : Ty Scope := .var .here
+
+def slots : SlotRequirements Scope := fun i => by
+  cases i with
+  | here => exact some ⟨[lifetime], [(lifetime, parent)]⟩
+  | there _ => exact none
 
 def selection : Vector (LftTerm Scope) 1 := #v[parent]
 
 def signature : CallSignature Scope 1 2 :=
-  ⟨.cons .integer (.cons (.unique (.var .here) .boolean) .nil), .integer,
+  ⟨.cons (.var (.there .here)) (.cons (.unique (.var .here) .boolean) .nil), .var (.there .here),
     [(lifetime.replace Substitution.weakenLft |>.replace Substitution.weakenLft, .var (.there .here))]⟩
 def callable : LayoutResource Scope := .plain (.hasty (.root fn) signature.type)
 def flagOwner : LayoutResource Scope := .plain (.hasty (.root flag) (.box (.unique parent .boolean)))
 
-def fields : LayoutTypes Scope := .cons (.plain (.var .here)) (.cons (.plain (.box .integer)) .nil)
+def fields : LayoutTypes Scope := .cons (.plain (.var .here)) (.cons (.plain (.box payload)) .nil)
 def allocation : LayoutWidth Scope := fields.width
 def mode : LayoutProductMode Scope := .owned allocation
 def productPath : LayoutPath Scope := ⟨.root base, none⟩
@@ -45,7 +54,7 @@ def otherPath : LayoutPath Scope := ⟨.root other, none⟩
 def otherOwner : LayoutResource Scope := .hastyLayout otherPath (.owned (.cells 1) (.plain .integer))
 def afterBorrow : LayoutResources Scope := layoutBorrowOutput otherPath (.cells 1) (.plain .integer) lifetime
 
-def readAccess : LayoutRead [] external locals (.box .integer) := .ownMove allocation
+def readAccess : LayoutRead [] external locals (.box payload) := .ownMove allocation
 def readInstruction : LayoutInstructionJudgment Scope := readAccess.instruction fieldPath
 def readSource : LayoutResources Scope := [callable, whole, otherOwner, flagOwner]
 def readFrame : LayoutResources Scope := [callable, firstField, otherOwner, flagOwner]
@@ -55,7 +64,8 @@ def callFrame : LayoutResources Scope :=
 
 def receiver : LayoutContinuation Scope :=
   ⟨caller, locals, 1,
-    .plain (.hasty (.root (.var .here)) (.box .integer)) :: callFrame.subst Substitution.weakenVal⟩
+    .plain (.hasty (.root (.var .here)) (.box (payload.subst Substitution.weakenVal))) ::
+      callFrame.subst Substitution.weakenVal⟩
 
 def site : LayoutCallSite ReadScope 1 2 :=
   ⟨⟨.root (fn.replace Substitution.weakenVal), none⟩,
@@ -73,10 +83,19 @@ def tail : LayoutLetTail Scope :=
 
 def program : LayoutBodyJudgment Scope := readInstruction.letLayoutBody tail [receiver] readSource
 
+/-- Two concrete instantiations can have the same lifetime metadata and
+different payload layouts. -/
+def concrete (width : Nat) : Ty Ambient :=
+  .product (.cons (.unique (.var childSlot) (.shared (.var parentSlot) .integer))
+    (.cons (.uninit (width - 1)) .nil))
+
+def instantiateType (width : Nat) : Substitution Scope Ambient :=
+  Substitution.single (b := .type) (concrete width)
+
 variable {GF : BundledGFunctors} [TypeG GF]
 
 noncomputable def atWidth (env : Env GF Ambient) (n : Nat) : Env GF Scope :=
-  env.extend (s := .type) ((Ty.uninit n).interp env)
+  env.extend (s := .type) ((concrete n).interp env)
 
 noncomputable def fieldOffset (env : Env GF Scope) : Nat :=
   (fieldPath.offset.getD (.cells 0)).interp env

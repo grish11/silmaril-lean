@@ -10,10 +10,11 @@ public section
 
 namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OpenSort
 
-open Iris Lifetime Packed
+open Iris Iris.BI Lifetime Packed
 
 variable {Γ Δ : List VarSort} {m n : Nat}
 variable {GF : BundledGFunctors} [TypeG GF]
+local bi (IProp GF)
 
 theorem LayoutCallSite.code_interp_subst (site : LayoutCallSite Γ m n) (σ : Substitution Γ Δ)
     (env : Env GF Δ) :
@@ -49,8 +50,8 @@ theorem layout_call_of_external_sat {E : Edges Γ} {L : LocalLifetimes Γ} {C : 
     (transfer : LayoutIncl (E.replace Substitution.weakenVal) (L.replace Substitution.weakenVal)
       (site.result sig :: rest.subst Substitution.weakenVal) demand) :
     (LayoutBodyJudgment.mk E L C T site.code).Valid GF :=
-  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.layout_call_valid
-    sig site lent demand callable alive satisfies extract target transfer
+  fun env => Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.layout_call_valid_at
+    sig site lent demand callable alive env (satisfies env) extract target transfer
 
 /-- Layout F-call with syntax certificates for the specialized external
 context, argument extraction, and continuation resource transfer. -/
@@ -66,5 +67,22 @@ theorem layout_call {E : Edges Γ} {L : LocalLifetimes Γ} {C : LayoutContinuati
       (site.result sig :: rest.subst Substitution.weakenVal) demand) :
     (LayoutBodyJudgment.mk E L C T site.code).Valid GF :=
   layout_call_of_external_sat sig site lent demand callable alive certificate.interp extract target transfer
+
+/-- Layout F-call at a valuation satisfying the declared free-slot metadata. -/
+theorem layout_call_of_slots {E : Edges Γ} {L : LocalLifetimes Γ} {C : LayoutContinuations Γ}
+    {T rest : LayoutResources Γ} {slots : SlotRequirements Γ}
+    (sig : CallSignature Γ m n) (site : LayoutCallSite Γ m n)
+    (lent : List (LftTerm Γ)) (demand : LayoutResources (.val :: Γ))
+    (callable : site.callee.hasty sig.type ∈ T)
+    (alive : ∀ κ ∈ lent, LifetimeAlive E L κ)
+    (certificate : sig.ExternalCertificate site.selected E L lent slots)
+    (extract : LayoutExtract E L (site.inputs sig) T rest)
+    (target : ⟨site.target, L, 1, demand⟩ ∈ C)
+    (transfer : LayoutIncl (E.replace Substitution.weakenVal) (L.replace Substitution.weakenVal)
+      (site.result sig :: rest.subst Substitution.weakenVal) demand)
+    (env : Env GF Γ) (valid : slots.Valid env) :
+    ⊢ (LayoutBodyJudgment.mk E L C T site.code).at env :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.layout_call_valid_at
+    sig site lent demand callable alive env (certificate.interp_of_slots env valid) extract target transfer
 
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OpenSort

@@ -17,14 +17,29 @@ local bi (IProp GF)
 
 /-- The generated call-to-parent edge follows from lending the child
 and using the caller's child-to-parent external edge. -/
-theorem external_certificate : signature.ExternalCertificate selection external locals [lifetime] :=
+theorem external_certificate : signature.ExternalCertificate selection external locals [lifetime] slots :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.LayoutCallExample.external_certificate
 
-theorem program_valid : program.Valid GF :=
-  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.LayoutCallExample.program_valid
+theorem concrete_compatible (width : Nat) : slots.Compatible (instantiateType width) SlotRequirements.empty :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.LayoutCallExample.concrete_compatible width
+
+/-- Substituting a concrete payload gives an ordinary certificate in the
+scope with the type slot removed. -/
+theorem concrete_certificate (width : Nat) :
+    let σ : Substitution Scope Ambient := instantiateType width
+    (signature.subst σ).ExternalCertificate (selection.map (Atom.replace σ))
+      (external.replace σ) (locals.replace σ) ([lifetime].map (Atom.replace σ)) :=
+  external_certificate.subst_of_slots (instantiateType width) (concrete_compatible width)
+
+theorem program_valid (env : Env GF Scope) (valid : slots.Valid env) : ⊢ program.at env :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.LayoutCallExample.program_valid env valid
 
 theorem checked_at_width (env : Env GF Ambient) (n : Nat) : ⊢ program.at (atWidth env n) :=
-  program_valid.instantiate (atWidth env n)
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.LayoutCallExample.checked_at_width env n
+
+theorem checked_at_two_widths (env : Env GF Ambient) :
+    (⊢ program.at (atWidth env 2)) ∧ (⊢ program.at (atWidth env 5)) :=
+  ⟨checked_at_width env 2, checked_at_width env 5⟩
 
 theorem field_offsets (env : Env GF Ambient) :
     fieldOffset (atWidth env 2) = 2 ∧ fieldOffset (atWidth env 5) = 5 :=
@@ -34,10 +49,7 @@ theorem field_offsets (env : Env GF Ambient) :
 including the unrelated owner blocked at the caller's lifetime. -/
 theorem continuation_post (env : Env GF Scope) (result : Value) :
     (receiver.interp env).inputs #v[result] =
-      .hasty result.toExpr (Typing.packedBox intPacked) :: callFrame.interp env := by
-  change .hasty result.toExpr (Shared.OwnedPointer.packedBox intPacked).own ::
-    (callFrame.subst Substitution.weakenVal).interp (env.extend (s := .val) result) = _
-  rw [LayoutResources.interp_subst, Substitution.environment_weakenVal, Shared.OwnedPointer.packedBox_own]
-  rfl
+      .hasty result.toExpr (Typing.packedBox (payload.interp env).ty) :: callFrame.interp env :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.LayoutCallExample.continuation_post env result
 
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.LayoutCallExample
