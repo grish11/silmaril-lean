@@ -2,6 +2,8 @@ module
 
 import Silmaril.Machine.AArch64.Fixtures.Thms
 import Silmaril.Machine.AArch64.Litmus.Thms
+import Silmaril.Machine.AArch64.Rel.Thms
+import Silmaril.Machine.AArch64.Rel.Examples.Thms
 
 open Silmaril.Machine Silmaril.Machine.AArch64
 
@@ -133,6 +135,44 @@ example : wZeroExtAfter.readX .w64 0#5 = 0x0000000080000000#64 := by decide
 example : wZeroExtAfter.readX .w64 0#5 ≠ 0x1234567880000000#64 := by decide
 example : wZeroExtAfter.readX .w64 0#5 ≠ 0xFFFFFFFF80000000#64 := by decide
 
+-- The rules agree with the runner, for one decoded instruction and for a whole step. The
+-- two statements are written out: an axiom check alone passes whatever a theorem says.
+example {instr : Instr} {m : MState} {o : Outcome} : ExecRel instr m o ↔ instr.exec m = o :=
+  ExecRel.iff_exec
+example {m : MState} {o : Outcome} : Step m o ↔ m.step = o := Step.iff_step
+
+-- One worked example for each rule of `Step`: a misaligned PC, a word that does not decode,
+-- the last instruction address, and an ADDS that is executed.
+example : Step ⟨Step.Examples.core0.setPC 0x1002#64, Step.Examples.memory⟩ .fetchFault :=
+  Rel.Examples.step_accepts_misaligned
+example :
+    Step ⟨Step.Examples.core0.setPC 0x100C#64, Step.Examples.memory⟩
+      (.unsupported 0x00000000#32) :=
+  Rel.Examples.step_accepts_undecoded
+example :
+    Step ⟨Step.Examples.core0.setPC 0xFFFFFFFFFFFFFFFC#64, Step.Examples.memory⟩
+      (.unsupported 0xd65f03c0#32) :=
+  Rel.Examples.step_accepts_last_address
+example :
+    Step ⟨Step.Examples.core0, Step.Examples.memory⟩
+      (.retired ⟨Step.Examples.core1, Step.Examples.memory⟩) :=
+  Rel.Examples.step_accepts_adds
+
+-- Negative: wrong outcomes that the rules of `Step` refuse. At the last instruction address
+-- nothing retires; at a misaligned PC nothing is `unsupported`; the ADDS at `0x1000` does
+-- not end like the RET two words later.
+example (next : MState) :
+    ¬ Step ⟨Step.Examples.core0.setPC 0xFFFFFFFFFFFFFFFC#64, Step.Examples.memory⟩
+      (.retired next) :=
+  Rel.Examples.step_rejects_retired_last_address next
+example (word : BitVec 32) :
+    ¬ Step ⟨Step.Examples.core0.setPC 0x1002#64, Step.Examples.memory⟩ (.unsupported word) :=
+  Rel.Examples.step_rejects_unsupported_misaligned word
+example :
+    ¬ Step ⟨Step.Examples.core0, Step.Examples.memory⟩
+      (.retired ⟨Step.Examples.core0.setPC 0x4000#64, Step.Examples.memory⟩) :=
+  Rel.Examples.step_rejects_ret_at_adds
+
 -- A new axiom under any of these fails the file.
 /--
 info: 'Silmaril.Machine.AArch64.SatAddU32.returns' depends on axioms: [propext,
@@ -245,3 +285,19 @@ Quot.sound]
 -/
 #guard_msgs in
 #print axioms wZeroExt_memory_wellFormed
+
+/--
+info: 'Silmaril.Machine.AArch64.ExecRel.iff_exec' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms ExecRel.iff_exec
+
+/--
+info: 'Silmaril.Machine.AArch64.Step.iff_step' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms Step.iff_step
