@@ -130,4 +130,9 @@ The caller supplies the byte function and the size of the file it represents. -/
 def HeaderIs (byteAt : Nat → Option (BitVec 8)) (fileSize : Nat) (header : Header) : Prop :=
   decode (readLE byteAt) fileSize = some header
 
+instance (byteAt : Nat → Option (BitVec 8)) (fileSize : Nat) (header : Header) :
+    Decidable (HeaderIs byteAt fileSize header) := by
+  unfold HeaderIs
+  infer_instance
+
 end Silmaril.Formats.ELF.HeaderSlice
