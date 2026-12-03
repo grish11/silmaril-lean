@@ -1,16 +1,21 @@
 module
 
 public import Silmaril.Machine.AArch64.Rel.Thms
+public import Silmaril.Machine.AArch64.Rel.Examples.Defs
 public import Silmaril.Machine.AArch64.Step.Examples.Defs
+public import Silmaril.Machine.AArch64.Step.Examples.Thms
 
 /-!
-# AArch64 execute, written as rules: worked examples
+# AArch64 written as rules: worked examples for one instruction and for a whole step
 
 Outcomes that the rules of `Silmaril.Machine.AArch64.Rel.Defs` allow, and wrong outcomes
-that they do not allow. The states are those of
-`Silmaril.Machine.AArch64.Step.Examples.Defs`, in some examples with one or two registers
-or the stack pointer written first; `ret_accepts_zr` is for any state. They are evidence
-for `ExecRel` itself: no proof here goes through `Instr.exec` or `ExecRel.iff_exec`.
+that they do not allow: first for `ExecRel`, one decoded instruction, then for `Step`, a
+whole step. The states are those of `Silmaril.Machine.AArch64.Step.Examples.Defs`, in some
+examples with one or two registers or the stack pointer written first; `ret_accepts_zr` is
+for any state. Six whole-step examples use the three small memories of
+`Silmaril.Machine.AArch64.Rel.Examples.Defs`. They are evidence for `ExecRel` and `Step`
+themselves: no proof here goes through `Instr.exec`, `MState.step`, `ExecRel.iff_exec` or
+`Step.iff_step`.
 
 * **RET.** `ret_accepts`, `ret_accepts_far`, `ret_accepts_zr`; `ret_rejects_pc_plus_four`,
   `ret_rejects_fetchFault`.
@@ -27,6 +32,25 @@ for `ExecRel` itself: no proof here goes through `Instr.exec` or `ExecRel.iff_ex
   `csinv_else_accepts_eq`, `csinv_holds_accepts_nv`, `csinv_zr_accepts_sp`;
   `csinv_rejects_not_left_out`, `csinv_rejects_else_branch`,
   `csinv_rejects_not_left_out_rm`.
+* **A whole step, accepted outcomes.** `step_accepts_misaligned`,
+  `step_accepts_not_executable`, `step_accepts_unmapped_last_address` (`fetchFails`);
+  `step_accepts_undecoded`, `step_accepts_undecoded_nonzero` (`decodeRejects`);
+  `step_accepts_last_address`, `step_accepts_adds_last_address` (`lastAddress`);
+  `step_accepts_adds`, `step_accepts_csinv`, `step_accepts_ret`, `step_accepts_cmp`
+  (`executes`).
+* **A whole step, wrong outcomes.** `step_rejects_unsupported_misaligned`,
+  `step_rejects_retired_last_address`, `step_rejects_other_word`,
+  `step_rejects_fetchFault_adds`, `step_rejects_ret_at_adds`,
+  `step_rejects_unsupported_adds`, `step_rejects_other_word_last_address`,
+  `step_rejects_zero_word`, `step_rejects_retired_adds_last_address`,
+  `step_rejects_unsupported_unmapped_last_address`.
+* **A whole step, the only outcome.** `step_adds_only`: every outcome the rules allow at
+  the ADDS is the expected one, so a wrong outcome is refused whatever part of it is wrong.
+* **The small memories.** `fetch_rejectedWord`, `fetch_lastAdds`, `fetch_empty_last`,
+  `rejectedWordMemory_wellFormed`, `lastAddsMemory_wellFormed`.
+* **A whole step, every outcome that retires.** `step_adds_clears_upper`,
+  `step_cmp_writes_nothing`, `step_csinv_all_ones`: the facts `Step.addSub_w32_high`,
+  `Step.addSub_zr_dest` and `Step.csinv_zr_else` on fixture words.
 
 Not covered by an example: the shift ROR and a 32-bit shift amount of 32 or more. `decode`
 never gives them for these instructions (`decode_addSubShifted_wellFormed`).
@@ -57,11 +81,27 @@ for that instruction can have given the outcome, and each of them gives an outco
 differs from the wrong one in one observation: the PC, a register or the flags. For a
 select, the rule of the branch that is not taken is excluded by its premise.
 
+For a whole step, an accepting example is a rule of `Step` applied to facts that the kernel
+has checked: a fact about the example memory (`fetch_1000` and the others of
+`Silmaril.Machine.AArch64.Step.Examples.Thms`, or a failed fetch by
+`fetch_eq_none_of_misaligned` or `fetch_eq_none_of_not_executable`), and a fact about
+`decode` (`Silmaril.Machine.AArch64.Decode.Thms`). For the rule `executes` the last
+argument is the accepting example for the instruction: `adds_accepts`,
+`csinv_else_accepts` or `ret_accepts`. A rejecting example is proved from the rules of
+`Step` read backwards (`Step.eq_fetchFault_of_fetch_none` and the others of
+`Silmaril.Machine.AArch64.Rel.Thms`): the outcome of the one rule that fits the state
+differs from the wrong one. The last three examples apply a general fact to a fixture
+word; they hold for every outcome that retires, so they need no expected state.
+
 ## What a rejecting example says
 
 Each wrong outcome stands for one mistake a model could make, named in its docstring. A
-rejecting example excludes that one outcome and no other. That the rules allow exactly one
-outcome is `ExecRel.unique` and `ExecRel.of_exec` of `Silmaril.Machine.AArch64.Rel.Thms`.
+rejecting example excludes the outcomes in its statement and no others: one outcome, or,
+where the statement is for every `word` or every `next` (as in
+`step_rejects_unsupported_misaligned` and `step_rejects_retired_last_address`), every
+outcome of one kind. `step_adds_only` excludes every outcome but the right one. That the
+rules allow exactly one outcome is `ExecRel.unique` and `ExecRel.of_exec` of
+`Silmaril.Machine.AArch64.Rel.Thms`, and for a whole step `Step.unique` and `Step.of_step`.
 -/
 
 @[expose] public section
@@ -436,5 +476,223 @@ theorem csinv_rejects_not_left_out :
       (.retired ⟨(core1.writeX .w64 0 0x0#64).setPC 0x1008#64, memory⟩) :=
   fun h => h.csinv_inv.elim (fun e => absurd e.1 (by decide))
     (fun e => absurd (congrArg (·.core.readX .w64 0) (Outcome.retired.inj e.2)) (by decide))
+
+/-! ## A whole step
+
+The memory is `memory` of `Silmaril.Machine.AArch64.Step.Examples.Defs`. The facts about it
+are those of `Silmaril.Machine.AArch64.Step.Examples.Thms`. -/
+
+/-- PC = `0x1002`, inside the code and not a multiple of 4: the fetch fails, and the rule
+`fetchFails` gives `fetchFault`. The four bytes from `0x1002` are mapped and may be
+executed, so the cause is the alignment alone. -/
+theorem step_accepts_misaligned : Step ⟨core0.setPC 0x1002#64, memory⟩ .fetchFault :=
+  .fetchFails (fetch_eq_none_of_misaligned (by decide))
+
+/-- PC = `0x2000`: aligned, in a region that may be read and written, at bytes that are a
+RET. The region may not be executed, so the fetch fails, and the rule `fetchFails` gives
+`fetchFault`. -/
+theorem step_accepts_not_executable : Step ⟨core0.setPC 0x2000#64, memory⟩ .fetchFault :=
+  .fetchFails (fetch_eq_none_of_not_executable (by decide))
+
+/-- PC = `0x100C`: the word `00000000` is fetched, and `decode` gives `none` for it. The
+rule `decodeRejects` gives `unsupported` with that word. -/
+theorem step_accepts_undecoded :
+    Step ⟨core0.setPC 0x100C#64, memory⟩ (.unsupported 0x00000000#32) :=
+  .decodeRejects fetch_100C (by decide)
+
+/-- PC = `0xFFFFFFFFFFFFFFFC`, the last instruction address: the word fetched there is a
+RET, which does decode. The rule `lastAddress` gives `unsupported` with that word; it does
+not ask whether the word decodes. -/
+theorem step_accepts_last_address :
+    Step ⟨core0.setPC 0xFFFFFFFFFFFFFFFC#64, memory⟩ (.unsupported 0xd65f03c0#32) :=
+  .lastAddress fetch_last rfl
+
+/-- The first step of the saturating addition. The word at `0x1000` is `0x2b010000`, it
+decodes to `ADDS W0, W0, W1`, and `0x1000` is not the last instruction address. So the rule
+`executes` gives what `ExecRel` allows for that instruction in `core0`, which is
+`adds_accepts`: W0 = 0, the flags N=0 Z=1 C=1 V=0, and the PC at `0x1004`. -/
+theorem step_accepts_adds : Step ⟨core0, memory⟩ (.retired ⟨core1, memory⟩) :=
+  .executes fetch_1000 decode_2b010000 (by decide) adds_accepts
+
+/-- The second step. The word at `0x1004` is `0x5a9f3000`, `CSINV W0, W0, WZR, CC`. The
+rule `executes` gives what `ExecRel` allows for it in `core1`, which is
+`csinv_else_accepts`: W0 = `0xFFFFFFFF` and the PC at `0x1008`. -/
+theorem step_accepts_csinv : Step ⟨core1, memory⟩ (.retired ⟨core2, memory⟩) :=
+  .executes fetch_1004 decode_5a9f3000 (by decide) csinv_else_accepts
+
+/-- The third step. The word at `0x1008` is `0xd65f03c0`, `RET`. The rule `executes` gives
+what `ExecRel` allows for it in `core2`, which is `ret_accepts`: the PC becomes X30 =
+`0x4000`, and nothing else changes. -/
+theorem step_accepts_ret : Step ⟨core2, memory⟩ (.retired ⟨core2.setPC 0x4000#64, memory⟩) :=
+  .executes fetch_1008 decode_d65f03c0 (by decide) ret_accepts
+
+/-- The mistake: the alignment check left out. The four bytes from `0x1002` are mapped and
+may be executed: `01 2b 00 30`, the word `0x30002b01`, which `decode` does not decode. A
+model without the check would end in `unsupported` with that word. At a misaligned PC the
+fetch fails, and the rules then allow `fetchFault` only. So `unsupported` is not allowed
+there, with any word. -/
+theorem step_rejects_unsupported_misaligned (word : BitVec 32) :
+    ¬ Step ⟨core0.setPC 0x1002#64, memory⟩ (.unsupported word) :=
+  fun h => Outcome.noConfusion
+    (Step.eq_fetchFault_of_fetch_none (fetch_eq_none_of_misaligned (by decide)) h)
+
+/-- The mistake: the guard at the last instruction address left out. The word there is a
+RET, and a model without the guard would execute it and retire. At `lastInstrAddress` the
+rules allow `unsupported` only. So no outcome that retires is allowed there, with any next
+state. -/
+theorem step_rejects_retired_last_address (next : MState) :
+    ¬ Step ⟨core0.setPC 0xFFFFFFFFFFFFFFFC#64, memory⟩ (.retired next) :=
+  fun h => Outcome.noConfusion (Step.eq_unsupported_of_last_address fetch_last rfl h)
+
+/-- The mistake: `unsupported` with a word that was not fetched. The word at `0x100C` is
+`00000000`. `0xd65f03c0` is the RET in the four bytes before it, at `0x1008`. The rules
+allow `unsupported` with the fetched word only. -/
+theorem step_rejects_other_word :
+    ¬ Step ⟨core0.setPC 0x100C#64, memory⟩ (.unsupported 0xd65f03c0#32) :=
+  fun h => absurd
+    (Outcome.unsupported.inj (Step.eq_unsupported_of_decode_none fetch_100C (by decide) h))
+    (by decide)
+
+/-- The mistake: a fault where an instruction is executed. At `0x1000` a word is fetched,
+and it decodes to ADDS. So the outcome is one that `ExecRel` allows for ADDS, and that is
+the outcome of the rule `adds`, which ends in `retired`. `fetchFault` is not allowed. -/
+theorem step_rejects_fetchFault_adds : ¬ Step ⟨core0, memory⟩ .fetchFault :=
+  fun h => Outcome.noConfusion
+    (Step.execRel_of_fetch_decode fetch_1000 decode_2b010000 (by decide) h).adds_inv
+
+/-- The mistake: an instruction executed that is not the one at the PC. The state is at
+`0x1000`, where the word is ADDS. The wrong outcome is what the RET at `0x1008` would give
+in this state: the PC at X30 = `0x4000`, and nothing else changed. The rules give the
+outcome of ADDS, with the PC at `0x1004`. -/
+theorem step_rejects_ret_at_adds :
+    ¬ Step ⟨core0, memory⟩ (.retired ⟨core0.setPC 0x4000#64, memory⟩) :=
+  fun h => absurd (congrArg (·.core.pc) (Outcome.retired.inj
+    (Step.execRel_of_retired fetch_1000 decode_2b010000 h).adds_inv)) (by decide)
+
+/-- Whatever state a step from `core0` retires with, bits 63:32 of X0 are zero in it. The
+word at `0x1000` is the 32-bit `ADDS W0, W0, W1`, and X0 held `0xDEADBEEF_FFFFFFFF` before.
+This is `Step.addSub_w32_high` on the fixture word. -/
+theorem step_adds_clears_upper {next : MState} (h : Step ⟨core0, memory⟩ (.retired next)) :
+    (next.core.readX .w64 0#5).extractLsb' 32 32 = 0#32 :=
+  Step.addSub_w32_high fetch_1000 decode_2b010000 h
+
+/-- Whatever state a step from `second0` retires with, the registers, the stack pointer and
+the memory are those before the step. The word at `0x5000` is `CMP W0, W1`, a SUBS with
+register 31 as the destination. The flags and the PC are not in the statement: they do
+change (`cmp_accepts`). This is `Step.addSub_zr_dest` on the fixture word. -/
+theorem step_cmp_writes_nothing {next : MState} (h : Step ⟨second0, memory⟩ (.retired next)) :
+    next.core.regs = second0.regs ∧ next.core.sp = second0.sp ∧ next.memory = memory :=
+  Step.addSub_zr_dest fetch_5000 decode_6b01001f h
+
+/-- Whatever state a step from `core1` retires with, W0 is `0xFFFFFFFF` in it. The word at
+`0x1004` is `CSINV W0, W0, WZR, CC`, and CC does not hold in `core1`, where C = 1. NOT of
+the zero register at 32 bits is all ones. This is `Step.csinv_zr_else` on the fixture
+word. -/
+theorem step_csinv_all_ones {next : MState} (h : Step ⟨core1, memory⟩ (.retired next)) :
+    next.core.readX .w32 0#5 = 0xFFFFFFFF#32 :=
+  Step.csinv_zr_else fetch_1004 decode_5a9f3000 (by decide) (by decide) h
+
+/-! ### The compare, and the only outcome of the ADDS -/
+
+/-- The first step of the second run. The word at `0x5000` is `0x6b01001f`, `CMP W0, W1`.
+The rule `executes` gives what `ExecRel` allows for it in `second0`, which is
+`cmp_accepts`: the flags N=1 Z=0 C=1 V=0, the PC at `0x5004`, and no register changed. So
+`step_cmp_writes_nothing` below is about a step that does retire. -/
+theorem step_accepts_cmp : Step ⟨second0, memory⟩ (.retired ⟨second1, memory⟩) :=
+  .executes fetch_5000 decode_6b01001f (by decide) cmp_accepts
+
+/-- Every outcome the rules allow for a step from `core0` is the one of
+`step_accepts_adds`. This excludes an outcome that is wrong in any part: a register, a
+flag, the PC, the memory, or the kind of outcome. -/
+theorem step_adds_only {o : Outcome} (h : Step ⟨core0, memory⟩ o) :
+    o = .retired ⟨core1, memory⟩ :=
+  (Step.execRel_of_fetch_decode fetch_1000 decode_2b010000 (by decide) h).adds_inv
+
+/-- The mistake: `decodeRejects` without its premise that the word does not decode. The
+word at `0x1000` is `0x2b010000`, and it does decode, to ADDS. So `unsupported` with that
+word is not allowed there. -/
+theorem step_rejects_unsupported_adds :
+    ¬ Step ⟨core0, memory⟩ (.unsupported 0x2b010000#32) :=
+  fun h => Outcome.noConfusion
+    (Step.execRel_of_fetch_decode fetch_1000 decode_2b010000 (by decide) h).adds_inv
+
+/-- The mistake: `lastAddress` without its premise that the word was fetched. At the last
+instruction address the word is the RET `0xd65f03c0`; `unsupported` with another word,
+here `00000000`, is not allowed. -/
+theorem step_rejects_other_word_last_address :
+    ¬ Step ⟨core0.setPC 0xFFFFFFFFFFFFFFFC#64, memory⟩ (.unsupported 0x00000000#32) :=
+  fun h => absurd
+    (Outcome.unsupported.inj (Step.eq_unsupported_of_last_address fetch_last rfl h))
+    (by decide)
+
+/-! ### A word that does not decode and is not zero -/
+
+/-- The word at `0x1000` of `rejectedWordMemory` is `0xd65f03c1`. -/
+theorem fetch_rejectedWord : fetch rejectedWordMemory 0x1000#64 = some 0xd65f03c1#32 := by
+  simp only [aarch64_image]
+  decide
+
+/-- Every mapped byte of `rejectedWordMemory` has a value. -/
+theorem rejectedWordMemory_wellFormed : rejectedWordMemory.WellFormed 4 :=
+  Image.wellFormed_iff.mp (by decide)
+
+/-- PC = `0x1000` in `rejectedWordMemory`: the word `0xd65f03c1` is fetched and `decode`
+gives `none` for it. The rule `decodeRejects` gives `unsupported` with that word. In
+`step_accepts_undecoded` the word is `00000000`; here it is not zero. -/
+theorem step_accepts_undecoded_nonzero :
+    Step ⟨core0, rejectedWordMemory⟩ (.unsupported 0xd65f03c1#32) :=
+  .decodeRejects fetch_rejectedWord decode_d65f03c1
+
+/-- The mistake: `unsupported` with a fixed word in the place of the fetched one. The word
+fetched is `0xd65f03c1`, so `unsupported` with `00000000` is not allowed. -/
+theorem step_rejects_zero_word :
+    ¬ Step ⟨core0, rejectedWordMemory⟩ (.unsupported 0x00000000#32) :=
+  fun h => absurd (Outcome.unsupported.inj
+    (Step.eq_unsupported_of_decode_none fetch_rejectedWord decode_d65f03c1 h)) (by decide)
+
+/-! ### An instruction that does not branch, at the last instruction address -/
+
+/-- The word at the last instruction address of `lastAddsMemory` is `0x2b010000`. -/
+theorem fetch_lastAdds :
+    fetch lastAddsMemory 0xFFFFFFFFFFFFFFFC#64 = some 0x2b010000#32 := by
+  simp only [aarch64_image]
+  decide
+
+/-- Every mapped byte of `lastAddsMemory` has a value. -/
+theorem lastAddsMemory_wellFormed : lastAddsMemory.WellFormed 4 :=
+  Image.wellFormed_iff.mp (by decide)
+
+/-- PC = `0xFFFFFFFFFFFFFFFC` in `lastAddsMemory`: the word there is ADDS, which does not
+branch. After it `PC + 4` would pass the top of the address space, where Arm's PC "becomes
+UNKNOWN" (Arm ARM D7.2.1, p. D7-7640). The rule `lastAddress` gives `unsupported` with the
+word. This is the case the guard is for; `step_accepts_last_address` has a RET there. -/
+theorem step_accepts_adds_last_address :
+    Step ⟨core0.setPC 0xFFFFFFFFFFFFFFFC#64, lastAddsMemory⟩ (.unsupported 0x2b010000#32) :=
+  .lastAddress fetch_lastAdds rfl
+
+/-- The mistake: the guard at the last instruction address for RET only. The ADDS there
+must not retire, with any next state; a model that executed it would retire with PC 0. -/
+theorem step_rejects_retired_adds_last_address (next : MState) :
+    ¬ Step ⟨core0.setPC 0xFFFFFFFFFFFFFFFC#64, lastAddsMemory⟩ (.retired next) :=
+  fun h => Outcome.noConfusion (Step.eq_unsupported_of_last_address fetch_lastAdds rfl h)
+
+/-! ### A failed fetch at the last instruction address -/
+
+/-- In `emptyMemory` the fetch at the last instruction address fails: no region is there. -/
+theorem fetch_empty_last : fetch emptyMemory 0xFFFFFFFFFFFFFFFC#64 = none := by
+  simp only [aarch64_image]
+  decide
+
+/-- PC = `0xFFFFFFFFFFFFFFFC` in `emptyMemory`: the fetch fails, and the rule `fetchFails`
+gives `fetchFault`. The last instruction address changes nothing about a failed fetch. -/
+theorem step_accepts_unmapped_last_address :
+    Step ⟨core0.setPC 0xFFFFFFFFFFFFFFFC#64, emptyMemory⟩ .fetchFault :=
+  .fetchFails fetch_empty_last
+
+/-- The mistake: the guard at the last instruction address tested before the fetch. No
+word is fetched there in `emptyMemory`, so `unsupported` is not allowed, with any word. -/
+theorem step_rejects_unsupported_unmapped_last_address (word : BitVec 32) :
+    ¬ Step ⟨core0.setPC 0xFFFFFFFFFFFFFFFC#64, emptyMemory⟩ (.unsupported word) :=
+  fun h => Outcome.noConfusion (Step.eq_fetchFault_of_fetch_none fetch_empty_last h)
 
 end Silmaril.Machine.AArch64.Rel.Examples
