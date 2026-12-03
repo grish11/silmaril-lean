@@ -39,6 +39,16 @@ theorem LayoutCode.interp_subst (code : LayoutCode Γ) (σ : Substitution Γ Δ)
     (code.subst σ).interp env = code.interp (σ.environment env) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.layout_code_subst code σ env
 
+theorem LayoutCode.closed (code : LayoutCode Γ) (env : Env GF Γ) : (code.interp env).Closed [] :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.layout_code_closed code env
+
+/-- Frame and compose source inclusions before executing a layout body. -/
+theorem LayoutBodyJudgment.input_of (body : LayoutBodyJudgment Γ) (input : LayoutResources Γ)
+    (incl : ∀ env : Env GF Γ, TypeCtxIncl (body.external.interp env) (body.localLifetimes.interp env)
+      (input.interp env) (body.input.interp env)) (valid : body.Valid GF) :
+    ({body with input}).Valid GF :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.layout_body_input body input incl valid
+
 theorem LayoutBodyJudgment.at_subst (body : LayoutBodyJudgment Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
     (body.subst σ).at env = body.at (σ.environment env) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.layout_body_subst body σ env
