@@ -59,9 +59,14 @@ theorem hasTotalPolynomialVerifier_of_np_total {encoding : InputEncoding} {langu
   let ⟨verifier, clock, verified, runs, specification⟩ := total
   ⟨clock, verified, ⟨verifier, clock, runs⟩, specification⟩
 
+/-- Recover the original same-clock accepting certificate specification. -/
+theorem hasPolynomialCertificate_of_np_total {encoding : InputEncoding} {language : Language}
+    (total : NP_total encoding language) : HasPolynomialCertificate encoding language :=
+  Proofs.Computability.Complexity.hasPolynomialCertificateOfNPTotal total
+
 theorem np_total_subset_np {encoding : InputEncoding} {language : Language}
     (total : NP_total encoding language) : NP encoding language :=
-  np_iff_hasTotalPolynomialVerifier.mpr (hasTotalPolynomialVerifier_of_np_total total)
+  (hasPolynomialCertificate_of_np_total total).toNP
 
 theorem SpaceDecider.decide_correct {encoding : InputEncoding} {language : Language}
     (decider : SpaceDecider encoding language) (n : Nat) :
