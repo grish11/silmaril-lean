@@ -849,6 +849,12 @@ def queryProgram : QLbl → TM2.Stmt alph QLbl St
   | .lst i .loop => loopCtr (lstCtr i) (lstElem i) (lstCont i)
   | .done => finishStmt
 
+/-- **A machine reads the query** when it agrees with `queryProgram` at every label of the
+grammar — it may do anything at the finish. This is the hook a validation stage uses: it
+inherits the whole decoder and only replaces what happens once the query has been read. -/
+def ReadsQuery (M : QLbl → TM2.Stmt alph QLbl St) : Prop :=
+  ∀ l, l ≠ QLbl.done → M l = queryProgram l
+
 /-- **The query reader, as a bundled machine.** Its input alphabet is `Bool`, so
 `Turing.initList` starts it directly. -/
 def queryReader : FinTM2 where

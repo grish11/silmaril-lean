@@ -1538,76 +1538,93 @@ theorem stateReader_initList (bs : List Bool) :
 One lemma per shape-at-a-site, then one application per field of the grammar. Every label
 hypothesis is `rfl` and every counter side condition is `decide`. -/
 
-theorem fNumAt_valid (i : NumSite) : Valid queryProgram (fNumAt i) :=
-  unaryF_valid (QLbl.num i .p1) (QLbl.num i .p2) (numCont i) rfl rfl
+section AnyReader
 
-theorem fStateAt_valid (tg : TagSite) (i : NumSite) (h : tagBranch tg = QLbl.num i .p1) :
-    Valid queryProgram (fStateAt tg i) := by
-  refine tagF_valid (fNumAt i) (fNumAt_valid i) (fNumAt i) (fNumAt_valid i) (QLbl.tag tg .p1)
-    (QLbl.tag tg .p2) rfl rfl ?_
+variable {M : QLbl → TM2.Stmt alph QLbl St}
+
+theorem fNumAt_valid (hM : ReadsQuery M) (i : NumSite) : Valid M (fNumAt i) :=
+  unaryF_valid (QLbl.num i .p1) (QLbl.num i .p2) (numCont i)
+    (by rw [hM _ (by simp)]; rfl) (by rw [hM _ (by simp)]; rfl)
+
+theorem fStateAt_valid (hM : ReadsQuery M) (tg : TagSite) (i : NumSite)
+    (h : tagBranch tg = QLbl.num i .p1) : Valid M (fStateAt tg i) := by
+  refine tagF_valid (fNumAt i) (fNumAt_valid hM i) (fNumAt i) (fNumAt_valid hM i)
+    (QLbl.tag tg .p1) (QLbl.tag tg .p2) rfl (by rw [hM _ (by simp)]; rfl) ?_
+  rw [hM _ (by simp)]
   show tagSecond (tagBranch tg) (tagBranch tg)
     = tagSecond (fNumAt i).entry (fNumAt i).entry
   rw [h]
   rfl
 
-theorem fListAt_valid {α : Type} (i : ListSite) (E : Field QLbl α)
-    (hV : Valid queryProgram E) (helem : lstElem i = E.entry)
+theorem fListAt_valid {α : Type} (hM : ReadsQuery M) (i : ListSite) (E : Field QLbl α)
+    (hV : Valid M E) (helem : lstElem i = E.entry)
     (hexit : E.exit = QLbl.lst i .loop) (hd : E.uses (lstCtr i) = false) :
-    Valid queryProgram (fListAt i E) := by
+    Valid M (fListAt i E) := by
   refine listF_valid E hV (lstCtr i) (QLbl.lst i .l1) (QLbl.lst i .l2) (QLbl.lst i .loop)
-    (lstCont i) rfl rfl ?_ hexit hd
+    (lstCont i) (by rw [hM _ (by simp)]; rfl) (by rw [hM _ (by simp)]; rfl) ?_ hexit hd
+  rw [hM _ (by simp)]
   show loopCtr (lstCtr i) (lstElem i) (lstCont i)
     = loopCtr (lstCtr i) E.entry (lstCont i)
   rw [helem]
 
-theorem fQStates_valid : Valid queryProgram fQStates :=
-  fListAt_valid .states _ (fStateAt_valid .st .sn rfl) rfl rfl (by decide)
+theorem fQStates_valid (hM : ReadsQuery M) : Valid M fQStates :=
+  fListAt_valid hM .states _ (fStateAt_valid hM .st .sn rfl) rfl rfl (by decide)
 
-theorem fQLetters_valid : Valid queryProgram fQLetters :=
-  fListAt_valid .letters _ (fNumAt_valid .le) rfl rfl (by decide)
+theorem fQLetters_valid (hM : ReadsQuery M) : Valid M fQLetters :=
+  fListAt_valid hM .letters _ (fNumAt_valid hM .le) rfl rfl (by decide)
 
-theorem fQTarget_valid : Valid queryProgram fQTarget :=
-  prodF_valid (fNumAt .lc) (fNumAt_valid .lc) _
-    (fListAt_valid .push _ (fNumAt_valid .pu) rfl rfl (by decide)) rfl
+theorem fQTarget_valid (hM : ReadsQuery M) : Valid M fQTarget :=
+  prodF_valid (fNumAt .lc) (fNumAt_valid hM .lc) _
+    (fListAt_valid hM .push _ (fNumAt_valid hM .pu) rfl rfl (by decide)) rfl
 
 /-- **The rule's target list**: a counted list whose element is a product that itself contains
 a list, on the next counter down. -/
-theorem fQTargets_valid : Valid queryProgram fQTargets :=
-  fListAt_valid .targets _ fQTarget_valid rfl rfl (by decide)
+theorem fQTargets_valid (hM : ReadsQuery M) : Valid M fQTargets :=
+  fListAt_valid hM .targets _ (fQTarget_valid hM) rfl rfl (by decide)
 
-theorem fQRule_valid : Valid queryProgram fQRule :=
-  prodF_valid (fNumAt .rs) (fNumAt_valid .rs) _
-    (prodF_valid (fNumAt .rp) (fNumAt_valid .rp) _ fQTargets_valid rfl) rfl
+theorem fQRule_valid (hM : ReadsQuery M) : Valid M fQRule :=
+  prodF_valid (fNumAt .rs) (fNumAt_valid hM .rs) _
+    (prodF_valid (fNumAt .rp) (fNumAt_valid hM .rp) _ (fQTargets_valid hM) rfl) rfl
 
-theorem fQRules_valid : Valid queryProgram fQRules :=
-  fListAt_valid .rules _ fQRule_valid rfl rfl (by decide)
+theorem fQRules_valid (hM : ReadsQuery M) : Valid M fQRules :=
+  fListAt_valid hM .rules _ (fQRule_valid hM) rfl rfl (by decide)
 
-theorem fQEdgeTargets_valid : Valid queryProgram fQEdgeTargets :=
-  fListAt_valid .etargets _ (fStateAt_valid .ets .etn rfl) rfl rfl (by decide)
+theorem fQEdgeTargets_valid (hM : ReadsQuery M) : Valid M fQEdgeTargets :=
+  fListAt_valid hM .etargets _ (fStateAt_valid hM .ets .etn rfl) rfl rfl (by decide)
 
-theorem fQEdge_valid : Valid queryProgram fQEdge :=
-  prodF_valid (fStateAt .es .en) (fStateAt_valid .es .en rfl) _
-    (prodF_valid (fNumAt .ew) (fNumAt_valid .ew) _ fQEdgeTargets_valid rfl) rfl
+theorem fQEdge_valid (hM : ReadsQuery M) : Valid M fQEdge :=
+  prodF_valid (fStateAt .es .en) (fStateAt_valid hM .es .en rfl) _
+    (prodF_valid (fNumAt .ew) (fNumAt_valid hM .ew) _ (fQEdgeTargets_valid hM) rfl) rfl
 
-theorem fQEdges_valid : Valid queryProgram fQEdges :=
-  fListAt_valid .edges _ fQEdge_valid rfl rfl (by decide)
+theorem fQEdges_valid (hM : ReadsQuery M) : Valid M fQEdges :=
+  fListAt_valid hM .edges _ (fQEdge_valid hM) rfl rfl (by decide)
 
-theorem fQFinal_valid : Valid queryProgram fQFinal :=
-  fListAt_valid .final _ (fStateAt_valid .fs .fn rfl) rfl rfl (by decide)
+theorem fQFinal_valid (hM : ReadsQuery M) : Valid M fQFinal :=
+  fListAt_valid hM .final _ (fStateAt_valid hM .fs .fn rfl) rfl rfl (by decide)
 
-theorem fQState_valid : Valid queryProgram fQState := fStateAt_valid .qs .qn rfl
+theorem fQState_valid (hM : ReadsQuery M) : Valid M fQState :=
+  fStateAt_valid hM .qs .qn rfl
 
-theorem fQStack_valid : Valid queryProgram fQStack :=
-  fListAt_valid .stack _ (fNumAt_valid .ku) rfl rfl (by decide)
+theorem fQStack_valid (hM : ReadsQuery M) : Valid M fQStack :=
+  fListAt_valid hM .stack _ (fNumAt_valid hM .ku) rfl rfl (by decide)
 
-/-- **The whole query production is valid.** -/
-theorem fQuery_valid : Valid queryProgram fQuery :=
-  prodF_valid fQStates fQStates_valid _
-    (prodF_valid fQLetters fQLetters_valid _
-      (prodF_valid fQRules fQRules_valid _
-        (prodF_valid fQEdges fQEdges_valid _
-          (prodF_valid fQFinal fQFinal_valid _
-            (prodF_valid fQState fQState_valid _ fQStack_valid rfl) rfl) rfl) rfl) rfl) rfl
+/-- **The whole query production is valid for any machine that reads the query** — the finish
+is the only label it may differ at. -/
+theorem fQuery_valid_of (hM : ReadsQuery M) : Valid M fQuery :=
+  prodF_valid fQStates (fQStates_valid hM) _
+    (prodF_valid fQLetters (fQLetters_valid hM) _
+      (prodF_valid fQRules (fQRules_valid hM) _
+        (prodF_valid fQEdges (fQEdges_valid hM) _
+          (prodF_valid fQFinal (fQFinal_valid hM) _
+            (prodF_valid fQState (fQState_valid hM) _ (fQStack_valid hM) rfl) rfl) rfl) rfl)
+        rfl) rfl
+
+end AnyReader
+
+theorem readsQuery_self : ReadsQuery queryProgram := fun _ _ => rfl
+
+/-- **The query production is valid for the query machine.** -/
+theorem fQuery_valid : Valid queryProgram fQuery := fQuery_valid_of readsQuery_self
 
 theorem fQuery_entry : fQuery.entry = QLbl.lst ListSite.states LPos.l1 := rfl
 
@@ -1901,6 +1918,24 @@ theorem queryReader_tokensBits (ts : List Tok) :
       (accepts c = true ↔ (Encode.decQuery ts).isSome = true) := by
   obtain ⟨k, c, hk, hrun, hhalt, hiff, -⟩ := queryReader_decides (tokensBits ts)
   exact ⟨k, c, hk, hrun, hhalt, hiff.trans (queryLang_tokensBits ts)⟩
+
+/-- **The validation hook, spelled out.** In *any* machine that reads the query, a complete
+encoding runs to the finish label in exactly `costQueryB t` transitions, leaving the whole
+input reversed on the output stack, the input stack empty and every counter empty. A
+validation stage placed at `QLbl.done` therefore starts from exactly that configuration and
+inherits the verified decoder. -/
+theorem queryReader_hook {M : QLbl → TM2.Stmt alph QLbl St} (hM : ReadsQuery M)
+    {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    RunsTo M (costQueryB t) (cfg .start (QLbl.lst ListSite.states LPos.l1) bs [] noCtr)
+      (cfg .start QLbl.done [] bs.reverse noCtr) := by
+  have hb : bs = encQueryB t := by
+    have h0 := (fQuery_valid_of hM).sound t bs [] h
+    rw [fQuery_enc] at h0
+    simpa using h0
+  have hrun := (fQuery_valid_of hM).run t bs [] [] noCtr h (fun _ _ => rfl)
+  simp only [fQuery_entry, fQuery_exit, fQuery_enc, fQuery_cost, List.append_nil] at hrun
+  rw [← hb] at hrun
+  exact hrun
 
 theorem queryReader_initList (bs : List Bool) :
     Turing.initList queryReader bs
