@@ -39,12 +39,23 @@ private theorem layout_contents_subst (contents : LayoutContents Γ) (σ : Subst
   | typed ty => simp only [LayoutContents.subst, LayoutContents.interp, Ty.interp_subst]
   | uninit width => simp only [LayoutContents.subst, LayoutContents.interp, layout_width_subst]
 
+theorem layout_type_subst (ty : LayoutType Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
+    (ty.subst σ).interp env = ty.interp (σ.environment env) := by
+  induction ty with
+  | plain ty => simp only [LayoutType.subst, LayoutType.interp, Ty.interp_subst]
+  | owned allocation ty ih =>
+    simp only [LayoutType.subst, LayoutType.interp, layout_width_subst, ih]
+  | unique κ ty ih => simp only [LayoutType.subst, LayoutType.interp, LftTerm.interp_subst, ih]
+  | shared κ ty ih => simp only [LayoutType.subst, LayoutType.interp, LftTerm.interp_subst, ih]
+
 theorem layout_resource_subst (entry : LayoutResource Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
     (entry.subst σ).interp env = entry.interp (σ.environment env) := by
   cases entry with
   | plain entry => exact Resource.interp_subst entry σ env
   | hasty path ty => simp only [LayoutResource.subst, LayoutResource.interp,
       layout_path_subst, Ty.interp_subst]
+  | hastyLayout path ty => simp only [LayoutResource.subst, LayoutResource.interp,
+      layout_path_subst, layout_type_subst]
   | owned path allocation contents =>
     simp only [LayoutResource.subst, LayoutResource.interp, layout_path_subst,
       layout_width_subst, layout_contents_subst]
