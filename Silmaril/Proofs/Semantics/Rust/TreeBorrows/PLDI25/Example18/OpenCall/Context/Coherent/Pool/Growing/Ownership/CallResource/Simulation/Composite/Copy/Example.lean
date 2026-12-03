@@ -1268,22 +1268,25 @@ private theorem match_reserved_source (source : Sparse.State)
   · isimp only [names, reservedCopyPlace, PublicScalar.Related, PublicScalar.withCalls]
     iframe tag
     exact pure_intro ⟨trivial, trivial⟩
-  have actual := (Source.prim_step_copy_iff Source.HeadBounds.copyBind _ _ _ _ _).mpr
-    ⟨_, reserved_copy, rfl, rfl⟩
   have sourceRun := (Source.prim_step_copy_iff Source.HeadBounds.copyBind _ _ _ _ _).mpr
     ⟨_, sourceCopy, rfl, rfl⟩
   let accessFrame := CallResource.Fragment (GF := GF) names.borrow.calls protector payload
   ihave callFragment : accessFrame $$ [call]
   · simp only [accessFrame, names, CallResource.Fragment]
     iframe call
-  have matchStep := match_public_read_preserved_wf names (maps := reservedMaps) (scalar := Eq)
+  have matchStep := match_public_read_from_source names (maps := reservedMaps) (scalar := Eq)
     (targetProgram := ∅) (sourceProgram := ∅)
     Source.HeadBounds.copyBind Source.HeadBounds.copyBind rfl
-    prologue_wf sourceWF ⟨_, _, _, sourceRun⟩ actual accessFrame
-  ihave ⟨%vt, %vs, %back, %matched, world, results, call⟩ :=
+    prologue_wf sourceWF ⟨_, _, _, sourceRun⟩ accessFrame
+  ihave ⟨%vt, %vs, %next, %back, %matched, world, results, call⟩ :=
     matchStep $$ [$world $pointer $callFragment]
-  obtain ⟨out, _, sourceStep, targetWF, postSourceWF⟩ := matched
-  cases out
+  obtain ⟨actual, sourceStep, targetWF, postSourceWF⟩ := matched
+  obtain ⟨targetVals, runT, eqT, _⟩ :=
+    (Source.prim_step_copy_iff Source.HeadBounds.copyBind _ _ _ _ _).mp actual
+  have targetEndpoint : (targetVals, next) = ([.poison], conflictedState) :=
+    Option.some.inj (runT.symm.trans reserved_copy)
+  cases targetEndpoint
+  cases eqT
   obtain ⟨readVals, run, eq, _⟩ := (Source.prim_step_copy_iff Source.HeadBounds.copyBind _ _ _ _ _).mp sourceStep
   have endpoint : (readVals, back) = ([.poison], conflictedState) :=
     Option.some.inj (run.symm.trans sourceCopy)
@@ -1353,5 +1356,37 @@ theorem match_changes_represented_source :
   exact pure_intro ⟨target, source, changed, wt, ws, protector, control, entry⟩
 
 end ReservedCopy
+
+private def accessRoot : Node := ⟨[0], none, ⟨.initialized, .active⟩⟩
+
+private def disabledAncestor : Node := ⟨[0, 1], none, ⟨.initialized, .disabled⟩⟩
+
+private def guardedDescendant (perm : Permission) : Node :=
+  ⟨[0, 1, 2], some ⟨0, .strong⟩, ⟨.initialized, perm⟩⟩
+
+private def ancestorTree (perm : Permission) : Tree :=
+  [accessRoot, disabledAncestor, guardedDescendant perm]
+
+theorem related_read_without_protected_parents :
+    ∃ source target : Tree,
+      ProtectedWrite.TreeEqual [0] .forwards source target ∧
+      (source.applyAccess [0] [0] .read).isSome = true ∧
+      target.applyAccess [0] [0] .read = none := by
+  refine ⟨ancestorTree .frozen, ancestorTree .disabled, ⟨rfl, ?_⟩, ?_, ?_⟩
+  · intro a ha b hb same
+    simp only [ancestorTree, List.mem_cons, List.not_mem_nil, _root_.or_false] at ha hb
+    rcases ha with rfl | rfl | rfl <;> rcases hb with rfl | rfl | rfl
+    all_goals first
+      | exact ⟨rfl, .refl _⟩
+      | exact ⟨rfl, .disabledParent [0, 1]
+          ⟨disabledAncestor, by simp [ancestorTree], rfl, ⟨[2], rfl⟩, .initialized⟩
+          ⟨disabledAncestor, by simp [ancestorTree], rfl, ⟨[2], rfl⟩, .initialized⟩ rfl⟩
+      | cases same
+  · simp [Tree.applyAccess, Tree.containsTag, ancestorTree, accessRoot, disabledAncestor, guardedDescendant,
+      List.mapM_cons, Node.applyAccess, protectorActive, applyAccessPerm, applyAccessPermInner, afterAccessInit,
+      accessRelation, Relation.isLocal]
+  · simp [Tree.applyAccess, Tree.containsTag, ancestorTree, accessRoot, disabledAncestor, guardedDescendant,
+      List.mapM_cons, Node.applyAccess, protectorActive, applyAccessPerm, applyAccessPermInner, afterAccessInit,
+      accessRelation, Relation.isLocal]
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example

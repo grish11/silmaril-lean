@@ -28,7 +28,7 @@ private theorem aligned_read {calls : List CallId} {via : Tag} {tree next : Tree
     List.Forall₂ (fun node post => node.applyAccess calls via .read = some post) tree next :=
   List.mapM_eq_some_iff_forall₂.mp step
 
-private theorem read_image {calls : List CallId} {via : Tag} {tree next : Tree}
+theorem read_image {calls : List CallId} {via : Tag} {tree next : Tree}
     (step : tree.mapM (fun node => node.applyAccess calls via .read) = some next)
     {node : Node} (mem : node ∈ tree) :
     ∃ post ∈ next, post.tag = node.tag ∧ post.protector = node.protector ∧
@@ -318,5 +318,121 @@ theorem read_tree_relation {calls : List CallId} {via : Tag} {direction : Direct
   rw [tagA, protA]
   rw [← tags, ← prot] at runB
   exact read_permission_relation oldRel stepL stepR runA runB
+
+private theorem read_reserved_exists {rel : Relation} {live bit : Bool} {init : InitStatus} :
+    ∃ next, applyAccessPerm .read rel live ⟨init, .reserved bit⟩ = some next := by
+  cases localRead : rel.isLocal <;> cases live <;> cases bit <;> cases init <;>
+    simp [applyAccessPerm, applyAccessPermInner, afterAccessInit, localRead]
+
+private theorem read_unprotected_exists {rel : Relation} {old : LazyPermission}
+    (canRead : rel.isLocal = false ∨ old.permission ≠ .disabled) :
+    ∃ next, applyAccessPerm .read rel false old = some next := by
+  cases old with
+  | mk init perm =>
+    cases localRead : rel.isLocal <;> cases perm
+    all_goals (try (rename_i bit; cases bit)) <;>
+      simp_all [applyAccessPerm, applyAccessPermInner, afterAccessInit]
+
+private theorem foreign_lazy_read_exists {rel : Relation} {live : Bool} {perm : Permission}
+    (foreign : rel.isLocal = false) :
+    ∃ next, applyAccessPerm .read rel live ⟨.lazy, perm⟩ = some next := by
+  cases live <;> cases perm
+  all_goals (try (rename_i bit; cases bit)) <;>
+    simp [applyAccessPerm, applyAccessPermInner, afterAccessInit, foreign]
+
+/-- At a live protected descendant of a Disabled-in-practice witness,
+initialization would force that ancestor to be initialized and non-Disabled. -/
+private theorem live_below_disabled_is_lazy {calls : List CallId} {tree : Tree} {tag witness : Tag}
+    {perm : LazyPermission} (held : DisabledInPractice calls tree tag witness)
+    (parents : ∀ parent ∈ tree, parent.tag <+: tag → perm.init = .initialized →
+      parent.perm.init = .initialized ∧ parent.perm.permission ≠ .disabled) :
+    perm.init = .lazy := by
+  cases init : perm.init
+  · rfl
+  · obtain ⟨parent, hp, named, prefixTag, condition⟩ := held
+    obtain ⟨parentInit, parentAllowed⟩ := parents parent hp (named.symm ▸ prefixTag) init
+    have impossible (entry : LazyPermission) (disabled : IsDisabled calls tree witness entry)
+        (initialized : entry.init = .initialized) (allowed : entry.permission ≠ .disabled) : False := by
+      cases disabled with
+      | initialized => exact allowed rfl
+      | lazy => cases initialized
+    exact (impossible _ condition parentInit parentAllowed).elim
+
+theorem read_permission_exists {calls : List CallId} {via tag : Tag} {prot : Option Protector}
+    {direction : Direction} {left right nextLeft : Tree} {a b newA : LazyPermission}
+    (related : PermEqUpTo calls left right tag prot direction a b)
+    (stepL : left.mapM (fun node => node.applyAccess calls via .read) = some nextLeft)
+    (readL : applyAccessPerm .read (accessRelation tag via) (protectorActive calls prot) a = some newA)
+    (parents : ∀ parent ∈ right, parent.tag <+: tag → b.init = .initialized →
+      parent.perm.init = .initialized ∧
+        (protectorActive calls prot = true → parent.perm.permission ≠ .disabled)) :
+    ∃ newB, applyAccessPerm .read (accessRelation tag via) (protectorActive calls prot) b = some newB := by
+  cases related with
+  | refl => exact ⟨_, readL⟩
+  | pseudo => exact read_reserved_exists
+  | postProtector => exact read_reserved_exists
+  | pseudoDisabled oldL _ =>
+    exact foreign_lazy_read_exists (pseudo_disabled_after stepL oldL readL).1
+  | disabledParent witness oldL oldR _ =>
+    have foreign := (disabled_parent_after stepL oldL).1
+    cases live : protectorActive calls prot
+    · exact read_unprotected_exists (Or.inl foreign)
+    · have lazyTarget := live_below_disabled_is_lazy oldR (fun parent mem prefixTag init => by
+        obtain ⟨initialized, enabled⟩ := parents parent mem prefixTag init
+        exact ⟨initialized, enabled live⟩)
+      cases b with
+      | mk init perm =>
+        cases lazyTarget
+        exact foreign_lazy_read_exists foreign
+  | frozenParent => exact read_reserved_exists
+  | directional init ordered =>
+    cases direction
+    · cases ordered with
+      | active dead =>
+        rw [dead]
+        exact read_unprotected_exists (Or.inr (by intro no; cases no))
+      | conflicted => exact read_reserved_exists
+    · cases ordered with
+      | active dead =>
+        rw [dead]
+        exact read_unprotected_exists (Or.inr (by intro no; cases no))
+      | conflicted => exact read_reserved_exists
+
+theorem mapM_exists_of_pointwise {α β : Type} {items : List α} {f : α → Option β}
+    (each : ∀ item ∈ items, ∃ next, f item = some next) :
+    ∃ next, items.mapM f = some next := by
+  induction items with
+  | nil => exact ⟨[], rfl⟩
+  | cons head tail ih =>
+    obtain ⟨value, step⟩ := each head List.mem_cons_self
+    obtain ⟨rest, reads⟩ := ih (fun item mem => each item (List.mem_cons_of_mem _ mem))
+    exact ⟨value :: rest, by simp [List.mapM_cons, step, reads]⟩
+
+theorem read_tree_exists {calls : List CallId} {via : Tag} {direction : Direction}
+    {left right nextLeft : Tree}
+    (related : TreeEqual calls direction left right)
+    (stepL : left.mapM (fun node => node.applyAccess calls via .read) = some nextLeft)
+    (parents : ∀ parent ∈ right, ∀ item ∈ right, parent.tag <+: item.tag → item.perm.init = .initialized →
+      parent.perm.init = .initialized ∧
+        (protectorActive calls item.protector = true → parent.perm.permission ≠ .disabled)) :
+    ∃ nextRight, right.mapM (fun node => node.applyAccess calls via .read) = some nextRight := by
+  have each : ∀ item ∈ right, ∃ next, item.applyAccess calls via .read = some next := by
+    intro item mem
+    let key (node : Node) := (node.tag, node.protector)
+    have keyMem : key item ∈ left.map key := by
+      rw [show left.map key = right.map key from related.metadata]
+      exact List.mem_map_of_mem mem
+    obtain ⟨old, hold, keyEq⟩ := List.mem_map.mp keyMem
+    have tag := congrArg Prod.fst keyEq
+    have prot := congrArg Prod.snd keyEq
+    obtain ⟨_, _, _, _, readL⟩ := read_image stepL hold
+    have pair := (related.permissions old hold item mem tag).2
+    change old.tag = item.tag at tag
+    change old.protector = item.protector at prot
+    rw [tag, prot] at pair readL
+    obtain ⟨new, readR⟩ := read_permission_exists pair stepL readL
+      (fun parent hp before init => parents parent hp item mem before init)
+    exact ⟨{ item with perm := new }, by simp [Node.applyAccess, readR]⟩
+  exact mapM_exists_of_pointwise each
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy

@@ -498,4 +498,89 @@ theorem match_public_read_preserved_wf (names : Names)
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.match_public_read_preserved_wf
     names boundT boundS size targetWF sourceWF safe actual frame
 
+/-- A successful source projection read justifies the target permission check.
+The ancestor premises are used on the target in the Disabled-in-practice case. -/
+theorem read_permission_exists {calls : List CallId} {via tag : Tag} {prot : Option Protector}
+    {direction : ProtectedWrite.Direction} {left right nextLeft : Tree} {a b newA : LazyPermission}
+    (related : ProtectedWrite.PermEqUpTo calls left right tag prot direction a b)
+    (stepL : left.mapM (fun node => node.applyAccess calls via .read) = some nextLeft)
+    (readL : applyAccessPerm .read (accessRelation tag via) (protectorActive calls prot) a = some newA)
+    (parents : ∀ parent ∈ right, parent.tag <+: tag → b.init = .initialized →
+      parent.perm.init = .initialized ∧
+        (protectorActive calls prot = true → parent.perm.permission ≠ .disabled)) :
+    ∃ newB, applyAccessPerm .read (accessRelation tag via) (protectorActive calls prot) b = some newB :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.read_permission_exists
+    related stepL readL parents
+
+/-- Successful source list access transfers to the related target at the same path. -/
+theorem read_tree_exists {calls : List CallId} {via : Tag} {direction : ProtectedWrite.Direction}
+    {left right nextLeft : Tree}
+    (related : ProtectedWrite.TreeEqual calls direction left right)
+    (stepL : left.mapM (fun node => node.applyAccess calls via .read) = some nextLeft)
+    (parents : ∀ parent ∈ right, ∀ item ∈ right, parent.tag <+: item.tag → item.perm.init = .initialized →
+      parent.perm.init = .initialized ∧
+        (protectorActive calls item.protector = true → parent.perm.permission ≠ .disabled)) :
+    ∃ nextRight, right.mapM (fun node => node.applyAccess calls via .read) = some nextRight :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.read_tree_exists
+    related stepL parents
+
+/-- Actual Sparse source success transfers to the selected target allocation. -/
+theorem read_range_exists {p : Sparse.Place} {calls : List CallId} {direction : ProtectedWrite.Direction}
+    {source nextS : Sparse.Blocks} {t : Sparse.State} {st tt : Sparse.Tree}
+    (commonCalls : calls = t.calls) (sourceAt : source p.location.1 = some st)
+    (targetAt : t.blocks p.location.1 = some tt) (targetWF : Source.StateWF t)
+    (related : ProtectedWrite.SparseTreeEqual calls direction st tt)
+    (sourceRead : source.read calls p = some nextS) :
+    ∃ nextT, t.blocks.read t.calls p = some nextT :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.read_range_exists
+    commonCalls sourceAt targetAt targetWF related sourceRead
+
+/-- Physical source copy success gives target copy success through related trees and heap domains. -/
+theorem copy_exists {scalar : OpenCall.ScalarRel} {view : HeapletView} {owners : CallMap}
+    {t s back : Sparse.State} {p : Sparse.Place} {values : Sparse.Value}
+    (related : StateRel scalar view owners t s) (targetWF : Source.StateWF t)
+    (sourceCopy : s.copy p = some (values, back)) :
+    ∃ vt next, t.copy p = some (vt, next) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.copy_exists
+    related targetWF sourceCopy
+
+/-- Derive a target public copy from source reducibility while retaining the pre-world and frame. -/
+theorem public_copy_reducible (names : Names)
+    {targetProgram sourceProgram : CallResource.Simulation.Program.Table}
+    {scalar : OpenCall.ScalarRel} {maps : Maps} {t s : Sparse.State} {p q : Sparse.Place}
+    {ht hs : Source.HeadRelation} (boundT : Source.HeadBounds ht) (boundS : Source.HeadBounds hs)
+    (size : q.size = p.size) (targetWF : Source.StateWF t)
+    (safe : ∃ result after children, Source.PrimStep hs (.copy (.place p)) s result after children)
+    (frame : IProp GF) :
+    ⊢ WithReadPublicHeap names targetProgram sourceProgram scalar maps t s ∗
+      PublicScalar.Related names.borrow.tags names.publicCalls
+        (.pointer q.location q.tag) (.pointer p.location p.tag) ∗ frame -∗
+      ∃ vt : Sparse.Value, ∃ next : Sparse.State,
+        ⌜Source.PrimStep ht (.copy (.place q)) t (.val vt) next []⌝ ∗
+        WithReadPublicHeap names targetProgram sourceProgram scalar maps t s ∗
+        PublicScalar.Related names.borrow.tags names.publicCalls
+          (.pointer q.location q.tag) (.pointer p.location p.tag) ∗ frame :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.public_copy_reducible
+    names boundT boundS size targetWF safe frame
+
+/-- Derive the target step and match both public copies at their actual successors. -/
+theorem match_public_read_from_source (names : Names)
+    {targetProgram sourceProgram : CallResource.Simulation.Program.Table}
+    {scalar : OpenCall.ScalarRel} {maps : Maps} {t s : Sparse.State} {p q : Sparse.Place}
+    {ht hs : Source.HeadRelation} (boundT : Source.HeadBounds ht) (boundS : Source.HeadBounds hs)
+    (size : q.size = p.size) (targetWF : Source.StateWF t) (sourceWF : Source.StateWF s)
+    (safe : ∃ result after children, Source.PrimStep hs (.copy (.place p)) s result after children)
+    (frame : IProp GF) :
+    ⊢ WithReadPublicHeap names targetProgram sourceProgram scalar maps t s ∗
+      PublicScalar.Related names.borrow.tags names.publicCalls
+        (.pointer q.location q.tag) (.pointer p.location p.tag) ∗ frame -∗
+      ∃ vt : Sparse.Value, ∃ vs : Sparse.Value, ∃ next : Sparse.State, ∃ back : Sparse.State,
+        ⌜Source.PrimStep ht (.copy (.place q)) t (.val vt) next [] ∧
+          Source.PrimStep hs (.copy (.place p)) s (.val vs) back [] ∧
+          Source.StateWF next ∧ Source.StateWF back⌝ ∗
+        WithReadPublicHeap names targetProgram sourceProgram scalar maps next back ∗
+        Results names.borrow.tags names.publicCalls vt vs ∗ frame :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.match_public_read_from_source
+    names boundT boundS size targetWF sourceWF safe frame
+
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy
