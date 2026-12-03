@@ -144,12 +144,11 @@ proposes the same edges and everything proved about the original round transfers
 
 **The old enumeration is not called on this path**: `satCandidatesDp` goes through
 `leadSetsDp`, and `leadSetsDp` through `leadTable`. There is no fallback to `leadSets`. The
-original `Saturation.satStep` still exists and still uses `leadSets` — the merged solver,
-the [decision bridge](apda-decision-bridge.md) and their examples continue to run on it, so
-**the decision procedure's current runtime is still the old enumeration's**. Replacing
-`satStep` by `satStepDp` throughout the solver, and re-running the bridge on it, is the next
-slice; the equivalence theorem above is what makes that a substitution rather than a
-re-proof.
+original `Saturation.satStep` still exists and still uses `leadSets`, as the specification
+every optimized result is proved against — but it is **no longer what runs**:
+[the fast solver](pds-fast-solver.md) iterates `satStepDp` with an early stop, and
+[the decision bridge](apda-decision-bridge.md) decides on that path, with the old
+enumeration mechanically checked absent from the executable path's dependencies.
 
 ## Examples
 

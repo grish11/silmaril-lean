@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Computability.Pds.Saturation.Thms
+public import Silmaril.Computability.Pds.Solver.Thms
 
 /-!
 # The decision bridge: a fixed word, an alternating pushdown automaton, a decision
@@ -66,16 +66,25 @@ under, and it is the usual one — a pushdown automaton has a finite stack alpha
 
 ## Running it
 
-`saturate` iterates a fixed number of rounds, and the round bound of
+Two solvers decide the compiled query, and `Thms` proves the **same** `iff` for both.
+
+* `decideAccepts` is the **specification**: `Saturation.saturate` for a fixed number of
+  rounds, then `Saturation.acceptsCheck`. It is kept as the baseline every optimized result
+  is proved against.
+* `decideAcceptsFast` is the one to run: [the fast solver](../Solver/Defs.lean) — the
+  optimized round of [the obligation-set dynamic program](../Obligation/Defs.lean), iterated
+  with an **early stop**, and acceptance evaluated as one Boolean per state per stack
+  suffix. `Examples` checks every machine on this path.
+
+`Saturation.saturate` iterates a fixed number of rounds and the round bound of
 `Saturation.satClosed_saturate_of_le` is astronomically large, so `decide` cannot evaluate
-it. `Thms` therefore offers two forms: one taking `hstable`, a check that one more round
-adds nothing — decidable, so `decide` discharges it for a concrete machine — and one taking
-the round bound, for the statement that does not mention a witness.
+it. Both decisions therefore come in a form taking a decidable stability check — `Stable`
+for the specification, `StableFast` for the loop — and one taking a bound that needs no
+witness (`fastFuel` for the loop, which it provably never exhausts).
 
 **No runtime claim.** See
-[docs/projects/apda-decision-bridge.md](../../../../docs/projects/apda-decision-bridge.md):
-`leadSets` and `List.sections` materialize a recursive Cartesian product of obligation lists
-with many duplicates, and nothing here is a cost model.
+[docs/projects/pds-fast-solver.md](../../../../docs/projects/pds-fast-solver.md): nothing
+here is an encoding or a charged machine semantics.
 -/
 
 @[expose] public section
@@ -190,6 +199,53 @@ abbrev Stable (m : Alternating.Machine Q T Γ) (w : List T)
     (A₀ : Automaton ((Q × Nat) ⊕ Unit) Γ) (n : Nat) : Prop :=
   ∀ e ∈ (satStep (solverStates m w) (ofMachine m w) (solve m w A₀ n)).edges,
     e ∈ (solve m w A₀ n).edges
+
+/-! ## The decision, on the optimized path
+
+The same compiled query, handed to [the fast solver](../Solver/Defs.lean): the optimized
+round iterated with an early stop, and acceptance evaluated by one Boolean per state per
+stack suffix. `Thms` proves the same `iff` with `Alternating.Machine.AcceptsWith` for it. -/
+
+/-- The optimized solver's automaton: optimized rounds with an early stop. -/
+def solveFast (m : Alternating.Machine Q T Γ) (w : List T)
+    (A₀ : Automaton ((Q × Nat) ⊕ Unit) Γ) (fuel : Nat) :
+    Automaton ((Q × Nat) ⊕ Unit) Γ :=
+  Solver.saturateFix (solverStates m w) (ofMachine m w) A₀ fuel
+
+/-- **The decision, run on the optimized path.** The early-stop loop for the rounds and the
+tabulated acceptance check for the final membership question. -/
+def decideAcceptsFast (m : Alternating.Machine Q T Γ) (w : List T)
+    (A₀ : Automaton ((Q × Nat) ⊕ Unit) Γ) (fuel : Nat) : Bool :=
+  Solver.acceptsCheckDp (solverStates m w) (solveFast m w A₀ fuel)
+    (Sum.inl (m.start, 0)) m.initialStack
+
+/-- The optimized decision for acceptance by empty stack. -/
+def decideEmptyStackFast (m : Alternating.Machine Q T Γ) (w : List T) (letters : List Γ)
+    (fuel : Nat) : Bool :=
+  decideAcceptsFast m w (targetEmptyStack m w letters) fuel
+
+/-- The optimized decision for acceptance by final state. -/
+def decideFinalStateFast (m : Alternating.Machine Q T Γ) (w : List T) (letters : List Γ)
+    (F : List Q) (fuel : Nat) : Bool :=
+  decideAcceptsFast m w (targetFinalState m w letters F) fuel
+
+/-- The optimized decision for acceptance by final state and empty stack. -/
+def decideFinalStateEmptyStackFast (m : Alternating.Machine Q T Γ) (w : List T)
+    (letters : List Γ) (F : List Q) (fuel : Nat) : Bool :=
+  decideAcceptsFast m w (targetFinalStateEmptyStack m w letters F) fuel
+
+/-- The early-stop loop stopped: the decidable check the optimized bridge takes in place of
+a bound. It is the loop's own test, so it is true exactly when the loop returned early. -/
+abbrev StableFast (m : Alternating.Machine Q T Γ) (w : List T)
+    (A₀ : Automaton ((Q × Nat) ⊕ Unit) Γ) (fuel : Nat) : Prop :=
+  Solver.satStableDp (solverStates m w) (ofMachine m w) (solveFast m w A₀ fuel) = true
+
+/-- A fuel the early-stop loop provably never exhausts
+(`Solver.satStableDp_saturateFix_fixFuel`), so the optimized bridge at this fuel needs no
+stability witness. It is astronomically large; the loop stops at the first round that adds
+nothing, so this bounds the iterations it may take, not the ones it does. -/
+abbrev fastFuel (m : Alternating.Machine Q T Γ) (w : List T) (letters : List Γ) : Nat :=
+  Solver.fixFuel (solverStates m w) letters
 
 end Roots
 

@@ -136,40 +136,42 @@ machines over a one-symbol stack alphabet:
   procedure agrees, through the `vacuousRoots` part of the compiled automaton. This is the
   sharpest check that the empty-group disjunct is compiled faithfully rather than dropped.
 
+## Two solvers, one `iff`
+
+`decideAccepts` above is the **specification**: `Saturation.saturate` for a fixed round
+count, then `Saturation.acceptsCheck`. `decideAcceptsFast` is what runs, through
+[the fast solver](pds-fast-solver.md): the optimized round of
+[the obligation-set dynamic program](pds-obligation-table.md), iterated with an **early
+stop**, and acceptance evaluated as one Boolean per state per stack suffix instead of a
+recursion into every obligation.
+
+`Thms` proves the same `iff` with `Alternating.Machine.AcceptsWith` for both, in all three
+modes (`acceptsWith_iff_decideEmptyStackFast` and the other two), plus a form at a fuel the
+loop provably never exhausts that takes no stability witness
+(`acceptsWith_iff_decideAcceptsFast_of_fuel`), plus
+`decideAcceptsFast_eq_decideAccepts`: wherever both stability checks hold the two decisions
+are the same Boolean. The hypotheses are unchanged — the covering invariants the optimized
+rounds and the tabulated check need are **proved**, and the relativization predicate is
+again membership in `solverStates m w`. `Examples` decides every machine on the optimized
+path.
+
 ## No runtime claim
 
-Nothing here is a cost model, and the decision procedure must not be read as an exponential
-algorithm. Beyond what [the saturation topic](apds-saturation.md) already lists, the
-implementation is knowingly naive:
-
-- `leadSets` recurses on the replacement word and uses `List.sections` to pick one
-  obligation set per target, **materializing a recursive Cartesian product**. It produces
-  many duplicate obligation lists — the same set reached by different choices appears once
-  per choice — and nothing deduplicates them.
-- Obligation sets are `List`s canonicalized only when an edge is created (`canon`), not
-  during the prefix conjunction, so intermediate lists grow with repetitions.
-- Nothing is memoized: `leadSets` recomputes the obligation sets of a suffix from scratch at
-  every occurrence of that suffix, and `satStep` recomputes every rule's candidates from
-  scratch at every round.
-
-A **costed** implementation now exists, in
-[the obligation-set dynamic program](pds-obligation-table.md): one canonical table per
-suffix computed right to left, an incremental fold that canonicalizes and deduplicates at
-every step instead of materializing the Cartesian product, with every intermediate step
-proved to stay within `2 ^ |states|` and an explicit cost recurrence with a proved closed
-form. It is proved to compute the same `Leads` semantics, and its optimized round is proved
-to propose exactly the same edges as the original — but **the solver and this bridge have
-not been switched over to it yet**, so the decision procedure's current runtime is still the
-old enumeration's. Even after the substitution, a complexity-class statement would need an
-encoding with a size measure and a charged machine semantics. **None of that is claimed
-here.**
+Nothing here is a cost model, and neither decision may be read as an exponential algorithm.
+The two enumerations are gone from the executable path — mechanically checked, see
+[the fast solver](pds-fast-solver.md) — and that is still not a complexity statement: no
+round scan, canonicalization, acceptance table or loop iteration is charged anywhere, no
+encoding with a size measure is fixed, and nothing connects any of this to
+`Silmaril.Computability.Complexity` or a charged machine semantics. **None of that is
+claimed here.**
 
 ## What remains for an EXPTIME statement
 
 - `PopsOne` is still a restriction on the machine: the pop-length and bottom-marker
   normalizations named in [the reduction](alternating-pushdown-systems.md) are not built, so
   generalized multi-symbol pops are outside the bridge.
-- The costed implementation and its analysis, as above.
+- A cost accounting for the fast solver: the round scan, the canonicalizations, the
+  final-membership dynamic program and the loop's iterations, none of which is charged.
 - An encoding of machines, words and systems with a size measure, and a simulation by a
   charged machine, relating any of this to `Silmaril.Computability.Complexity`.
 - The state-partitioned presentation and its simulation against the grouped model, which
