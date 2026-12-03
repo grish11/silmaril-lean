@@ -316,4 +316,291 @@ theorem accepts_hlt (s : St) (bs : List Bool) (o : List Bool) (cs : Ctr → List
 
 end Steps
 
+/-! ## Data lemmas about the shapes -/
+
+theorem length_encNum (m : Nat) : (encNum m).length = 2 * m + 2 :=
+  Silmaril.Proofs.Computability.Pds.Schema.length_numBits m
+
+theorem encNum_eq (m : Nat) :
+    encNum m = tokensBits (List.replicate m Tok.u) ++ [false, true] :=
+  Silmaril.Computability.Pds.ListStage.numBits_eq m
+
+theorem specNum_sound (bs : List Bool) (m : Nat) (rest : List Bool)
+    (h : specNum bs = some (m, rest)) : bs = encNum m ++ rest :=
+  Silmaril.Proofs.Computability.Pds.ListStage.decNatBits_sound bs.length bs le_rfl m rest h
+
+theorem decCountB_length {α : Type} (D : List Bool → Option (α × List Bool)) :
+    ∀ (n : Nat) (bs : List Bool) (as : List α) (rest : List Bool),
+      decCountB D n bs = some (as, rest) → as.length = n := by
+  intro n
+  induction n with
+  | zero =>
+    intro bs as rest h
+    rw [decCountB] at h
+    simp only [Option.some.injEq, Prod.mk.injEq] at h
+    rw [← h.1]
+    rfl
+  | succ n ih =>
+    intro bs as rest h
+    rw [decCountB] at h
+    cases hd : D bs with
+    | none => simp [hd] at h
+    | some p =>
+      simp only [hd] at h
+      cases hc : decCountB D n p.2 with
+      | none => simp [hc] at h
+      | some q =>
+        simp only [hc, Option.some.injEq, Prod.mk.injEq] at h
+        rw [← h.1, List.length_cons, ih p.2 q.1 q.2 hc]
+
+theorem decCountB_sound {α : Type} (D : List Bool → Option (α × List Bool))
+    (e : α → List Bool) (hD : ∀ a bs rest, D bs = some (a, rest) → bs = e a ++ rest) :
+    ∀ (n : Nat) (bs : List Bool) (as : List α) (rest : List Bool),
+      decCountB D n bs = some (as, rest) → bs = as.flatMap e ++ rest := by
+  intro n
+  induction n with
+  | zero =>
+    intro bs as rest h
+    rw [decCountB] at h
+    simp only [Option.some.injEq, Prod.mk.injEq] at h
+    rw [← h.1, ← h.2]
+    simp
+  | succ n ih =>
+    intro bs as rest h
+    rw [decCountB] at h
+    cases hd : D bs with
+    | none => simp [hd] at h
+    | some p =>
+      simp only [hd] at h
+      cases hc : decCountB D n p.2 with
+      | none => simp [hc] at h
+      | some q =>
+        simp only [hc, Option.some.injEq, Prod.mk.injEq] at h
+        rw [← h.1, ← h.2, List.flatMap_cons, List.append_assoc, ← ih p.2 q.1 q.2 hc]
+        exact hD p.1 bs p.2 hd
+
+theorem elemsCost_le {α : Type} (c : α → Nat) (e : α → List Bool)
+    (hc : ∀ a, c a ≤ 2 * (e a).length) :
+    ∀ as : List α, elemsCost c as ≤ 2 * (as.flatMap e).length + as.length := by
+  intro as
+  induction as with
+  | nil => simp [elemsCost]
+  | cons a as ih =>
+    rw [elemsCost, List.flatMap_cons, List.length_append, List.length_cons]
+    have h1 := hc a
+    omega
+
+/-! ## The unary atom -/
+
+section Unary
+
+variable {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {L1 L2 cont : Λ}
+
+theorem num_ticks (h1 : M L1 = pairFirst L2) (h2 : M L2 = numSecond L1 cont) :
+    ∀ (m : Nat) (bs : List Bool) (o : List Bool) (cs : Ctr → List Unit),
+      RunsTo M (2 * m) (cfg .start L1 (tokensBits (List.replicate m Tok.u) ++ bs) o cs)
+        (cfg .start L1 bs ((tokensBits (List.replicate m Tok.u)).reverse ++ o) cs) := by
+  intro m
+  induction m with
+  | zero =>
+    intro bs o cs
+    simpa [tokensBits] using RunsTo.refl M (cfg .start L1 bs o cs)
+  | succ m ih =>
+    intro bs o cs
+    have hbits : tokensBits (List.replicate (m + 1) Tok.u) ++ bs
+        = false :: false :: (tokensBits (List.replicate m Tok.u) ++ bs) := by
+      simp only [List.replicate_succ, tokensBits, List.flatMap_cons, tokenBits,
+        List.cons_append, List.nil_append]
+    have hout : (tokensBits (List.replicate (m + 1) Tok.u)).reverse ++ o
+        = (tokensBits (List.replicate m Tok.u)).reverse ++ (false :: false :: o) := by
+      simp only [List.replicate_succ, tokensBits, List.flatMap_cons, tokenBits,
+        List.cons_append, List.nil_append, List.reverse_cons, List.append_assoc]
+    rw [hbits, hout]
+    have hstep : RunsTo M (1 + 1)
+        (cfg .start L1 (false :: false :: (tokensBits (List.replicate m Tok.u) ++ bs)) o cs)
+        (cfg .start L1 (tokensBits (List.replicate m Tok.u) ++ bs) (false :: false :: o)
+          cs) :=
+      RunsTo.trans (RunsTo.one (step_pairFirst_cons L1 L2 h1 .start false _ o cs))
+        (RunsTo.one (step_numSecond_unit L2 L1 cont h2 _ (false :: o) cs))
+    have h := RunsTo.trans hstep (ih bs (false :: false :: o) cs)
+    have hc : 1 + 1 + 2 * m = 2 * (m + 1) := by omega
+    rw [hc] at h
+    exact h
+
+/-- **The unary atom's run**: exactly `2 * m + 2` transitions to the continuation, the
+consumed bits reversed on the output stack, the counters untouched. -/
+theorem num_run (h1 : M L1 = pairFirst L2) (h2 : M L2 = numSecond L1 cont) (m : Nat)
+    (bs : List Bool) (o : List Bool) (cs : Ctr → List Unit) :
+    RunsTo M (2 * m + 2) (cfg .start L1 (encNum m ++ bs) o cs)
+      (cfg .start cont bs ((encNum m).reverse ++ o) cs) := by
+  have hout : (encNum m).reverse ++ o
+      = true :: false :: ((tokensBits (List.replicate m Tok.u)).reverse ++ o) := by
+    rw [encNum_eq]
+    simp [List.reverse_append]
+  rw [hout, encNum_eq, List.append_assoc]
+  refine RunsTo.trans (num_ticks h1 h2 m ([false, true] ++ bs) o cs) ?_
+  exact RunsTo.trans
+    (RunsTo.one (step_pairFirst_cons L1 L2 h1 .start false _ _ cs))
+    (RunsTo.one (step_numSecond_term L2 L1 cont h2 bs _ cs))
+
+/-- **The unary atom's rejection**, within `|bits| + 2` transitions. -/
+theorem num_fail (h1 : M L1 = pairFirst L2) (h2 : M L2 = numSecond L1 cont) :
+    ∀ (k : Nat) (bs : List Bool), bs.length ≤ k → specNum bs = none →
+      ∀ (o : List Bool) (cs : Ctr → List Unit),
+        ∃ (j : Nat) (bs' : List Bool) (o' : List Bool) (cs' : Ctr → List Unit),
+          j ≤ bs.length + 2 ∧
+            RunsTo M j (cfg .start L1 bs o cs) (hlt .reject bs' o' cs') := by
+  intro k
+  induction k with
+  | zero =>
+    intro bs hlen _ o cs
+    obtain rfl : bs = [] := List.length_eq_zero_iff.1 (by omega)
+    exact ⟨1, _, _, _, by simp, RunsTo.one (step_pairFirst_nil L1 L2 h1 .start o cs)⟩
+  | succ k ih =>
+    intro bs hlen h o cs
+    match bs with
+    | [] => exact ⟨1, _, _, _, by simp, RunsTo.one (step_pairFirst_nil L1 L2 h1 .start o cs)⟩
+    | [b] =>
+      exact ⟨1 + 1, _, _, _, by simp, RunsTo.trans
+        (RunsTo.one (step_pairFirst_cons L1 L2 h1 .start b [] o cs))
+        (RunsTo.one (step_numSecond_nil L2 L1 cont h2 b (b :: o) cs))⟩
+    | true :: b :: bs' =>
+      exact ⟨1 + 1, _, _, _, by simp, RunsTo.trans
+        (RunsTo.one (step_pairFirst_cons L1 L2 h1 .start true (b :: bs') o cs))
+        (RunsTo.one (step_numSecond_bad L2 L1 cont h2 b bs' (true :: o) cs))⟩
+    | false :: true :: bs' =>
+      rw [specNum, Stage.decNatBits] at h
+      exact absurd h (by simp)
+    | false :: false :: bs' =>
+      have h' : specNum bs' = none := by
+        rw [specNum, Stage.decNatBits] at h
+        cases hd : Stage.decNatBits bs' with
+        | none => exact hd
+        | some p => rw [hd] at h; exact absurd h (by simp)
+      have hlen' : bs'.length ≤ k := by simp only [List.length_cons] at hlen; omega
+      obtain ⟨j, bs'', o', cs', hj, hrun⟩ := ih bs' hlen' h' (false :: false :: o) cs
+      refine ⟨1 + 1 + j, bs'', o', cs', ?_, RunsTo.trans (RunsTo.trans
+        (RunsTo.one (step_pairFirst_cons L1 L2 h1 .start false (false :: bs') o cs))
+        (RunsTo.one (step_numSecond_unit L2 L1 cont h2 bs' (false :: o) cs))) hrun⟩
+      simp only [List.length_cons]
+      omega
+
+end Unary
+
+/-! ## The length prefix: a unary atom that ticks a counter -/
+
+section UnaryCtr
+
+variable {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {L1 L2 cont : Λ} {d : Ctr}
+
+theorem numCtr_ticks (h1 : M L1 = pairFirst L2) (h2 : M L2 = numSecondCtr d L1 cont) :
+    ∀ (m : Nat) (bs : List Bool) (o : List Bool) (cs : Ctr → List Unit),
+      RunsTo M (2 * m) (cfg .start L1 (tokensBits (List.replicate m Tok.u) ++ bs) o cs)
+        (cfg .start L1 bs ((tokensBits (List.replicate m Tok.u)).reverse ++ o)
+          (Function.update cs d (List.replicate m () ++ cs d))) := by
+  intro m
+  induction m with
+  | zero =>
+    intro bs o cs
+    have hcs : Function.update cs d (List.replicate 0 () ++ cs d) = cs := by
+      funext x
+      by_cases hx : x = d
+      · subst hx; rw [ctr_self]; simp
+      · exact Function.update_of_ne hx _ _
+    rw [hcs]
+    simpa [tokensBits] using RunsTo.refl M (cfg .start L1 bs o cs)
+  | succ m ih =>
+    intro bs o cs
+    have hbits : tokensBits (List.replicate (m + 1) Tok.u) ++ bs
+        = false :: false :: (tokensBits (List.replicate m Tok.u) ++ bs) := by
+      simp only [List.replicate_succ, tokensBits, List.flatMap_cons, tokenBits,
+        List.cons_append, List.nil_append]
+    have hout : (tokensBits (List.replicate (m + 1) Tok.u)).reverse ++ o
+        = (tokensBits (List.replicate m Tok.u)).reverse ++ (false :: false :: o) := by
+      simp only [List.replicate_succ, tokensBits, List.flatMap_cons, tokenBits,
+        List.cons_append, List.nil_append, List.reverse_cons, List.append_assoc]
+    rw [hbits, hout]
+    have hstep : RunsTo M (1 + 1)
+        (cfg .start L1 (false :: false :: (tokensBits (List.replicate m Tok.u) ++ bs)) o cs)
+        (cfg .start L1 (tokensBits (List.replicate m Tok.u) ++ bs) (false :: false :: o)
+          (Function.update cs d (() :: cs d))) :=
+      RunsTo.trans (RunsTo.one (step_pairFirst_cons L1 L2 h1 .start false _ o cs))
+        (RunsTo.one (step_numSecondCtr_unit L2 L1 cont d h2 _ (false :: o) cs))
+    have h := RunsTo.trans hstep
+      (ih bs (false :: false :: o) (Function.update cs d (() :: cs d)))
+    have hcs : Function.update (Function.update cs d (() :: cs d)) d
+          (List.replicate m () ++ Function.update cs d (() :: cs d) d)
+        = Function.update cs d (List.replicate (m + 1) () ++ cs d) := by
+      rw [ctr_idem, ctr_self]
+      refine congrArg (Function.update cs d) ?_
+      refine Machine.unit_list_eq _ _ ?_
+      simp only [List.length_append, List.length_replicate, List.length_cons]
+      omega
+    rw [hcs] at h
+    have hc : 1 + 1 + 2 * m = 2 * (m + 1) := by omega
+    rw [hc] at h
+    exact h
+
+/-- **The length prefix's run**: exactly `2 * n + 2` transitions, `n` ticks pushed on the
+counter, the consumed bits reversed on the output stack. -/
+theorem numCtr_run (h1 : M L1 = pairFirst L2) (h2 : M L2 = numSecondCtr d L1 cont) (n : Nat)
+    (bs : List Bool) (o : List Bool) (cs : Ctr → List Unit) :
+    RunsTo M (2 * n + 2) (cfg .start L1 (encNum n ++ bs) o cs)
+      (cfg .start cont bs ((encNum n).reverse ++ o)
+        (Function.update cs d (List.replicate n () ++ cs d))) := by
+  have hout : (encNum n).reverse ++ o
+      = true :: false :: ((tokensBits (List.replicate n Tok.u)).reverse ++ o) := by
+    rw [encNum_eq]
+    simp [List.reverse_append]
+  rw [hout, encNum_eq, List.append_assoc]
+  refine RunsTo.trans (numCtr_ticks h1 h2 n ([false, true] ++ bs) o cs) ?_
+  exact RunsTo.trans
+    (RunsTo.one (step_pairFirst_cons L1 L2 h1 .start false _ _ _))
+    (RunsTo.one (step_numSecondCtr_term L2 L1 cont d h2 bs _ _))
+
+/-- **The length prefix's rejection**, within `|bits| + 2` transitions. -/
+theorem numCtr_fail (h1 : M L1 = pairFirst L2) (h2 : M L2 = numSecondCtr d L1 cont) :
+    ∀ (k : Nat) (bs : List Bool), bs.length ≤ k → specNum bs = none →
+      ∀ (o : List Bool) (cs : Ctr → List Unit),
+        ∃ (j : Nat) (bs' : List Bool) (o' : List Bool) (cs' : Ctr → List Unit),
+          j ≤ bs.length + 2 ∧
+            RunsTo M j (cfg .start L1 bs o cs) (hlt .reject bs' o' cs') := by
+  intro k
+  induction k with
+  | zero =>
+    intro bs hlen _ o cs
+    obtain rfl : bs = [] := List.length_eq_zero_iff.1 (by omega)
+    exact ⟨1, _, _, _, by simp, RunsTo.one (step_pairFirst_nil L1 L2 h1 .start o cs)⟩
+  | succ k ih =>
+    intro bs hlen h o cs
+    match bs with
+    | [] => exact ⟨1, _, _, _, by simp, RunsTo.one (step_pairFirst_nil L1 L2 h1 .start o cs)⟩
+    | [b] =>
+      exact ⟨1 + 1, _, _, _, by simp, RunsTo.trans
+        (RunsTo.one (step_pairFirst_cons L1 L2 h1 .start b [] o cs))
+        (RunsTo.one (step_numSecondCtr_nil L2 L1 cont d h2 b (b :: o) cs))⟩
+    | true :: b :: bs' =>
+      exact ⟨1 + 1, _, _, _, by simp, RunsTo.trans
+        (RunsTo.one (step_pairFirst_cons L1 L2 h1 .start true (b :: bs') o cs))
+        (RunsTo.one (step_numSecondCtr_bad L2 L1 cont d h2 b bs' (true :: o) cs))⟩
+    | false :: true :: bs' =>
+      rw [specNum, Stage.decNatBits] at h
+      exact absurd h (by simp)
+    | false :: false :: bs' =>
+      have h' : specNum bs' = none := by
+        rw [specNum, Stage.decNatBits] at h
+        cases hd : Stage.decNatBits bs' with
+        | none => exact hd
+        | some p => rw [hd] at h; exact absurd h (by simp)
+      have hlen' : bs'.length ≤ k := by simp only [List.length_cons] at hlen; omega
+      obtain ⟨j, bs'', o', cs', hj, hrun⟩ :=
+        ih bs' hlen' h' (false :: false :: o) (Function.update cs d (() :: cs d))
+      refine ⟨1 + 1 + j, bs'', o', cs', ?_, RunsTo.trans (RunsTo.trans
+        (RunsTo.one (step_pairFirst_cons L1 L2 h1 .start false (false :: bs') o cs))
+        (RunsTo.one (step_numSecondCtr_unit L2 L1 cont d h2 bs' (false :: o) cs))) hrun⟩
+      simp only [List.length_cons]
+      omega
+
+end UnaryCtr
+
 end Silmaril.Proofs.Computability.Pds.Grammar
