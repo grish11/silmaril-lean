@@ -4,6 +4,7 @@ lean:
   - '*.lean'
   - 'benchmarks/**'
   - 'tools/**'
+  - 'tests/tools/lean-hdd/**'
   - 'tests/calculi/blc_turing/**'
   - 'tests/calculi/duoidal/**'
   - 'tests/languages/python/source-scope/check_intake.py'
