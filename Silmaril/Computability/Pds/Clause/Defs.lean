@@ -1,0 +1,305 @@
+module
+
+public import Silmaril.Computability.Pds.Table.Thms
+
+/-!
+# A complete validator clause: every rule's conditions
+
+[The table scan](../Table/Defs.lean) decided **one** of a rule's three conditions — its source
+state is declared. This module decides [the checker's](../Checker/Defs.lean) `ruleOk` **in
+full**, for every rule of a complete query encoding:
+
+```lean
+Checker.ruleOk states letters r =
+  decide ((Sum.inl r.source : Nat ⊕ Nat) ∈ states) &&   -- the source is a declared state
+  decide (r.pop ∈ letters) &&                           -- the popped symbol is an alphabet letter
+  r.targets.all fun tg =>                               -- and every target's control location
+    decide ((Sum.inl tg.location : Nat ⊕ Nat) ∈ states) --   is a declared state
+```
+
+Those are exactly the conditions the definition imposes: `ruleOk` says **nothing** about a
+target's *pushed* word, and neither does `Encode.Query.wellFormed` or `Checker.valid` — the
+replacement symbols are unconstrained, so there is no alphabet check for them to decide. What
+*is* here is one check per rule for the first two conditions and one per **target of each
+rule** for the third.
+
+## Three passes, composed
+
+Each condition is a **sweep**: a traversal that locates the `i`-th item the condition applies
+to, reads its key, and calls [the table scan](../Table/Defs.lean) — the declared states for
+the first and third, the **alphabet** for the second, which is the operation's table selection
+at work. A sweep hands the next pass the configuration it was given, so
+
+```lean
+Pass.seq : Pass M bs e₁ e₂ B₁ P → Pass M bs e₂ e₃ B₂ Q → Pass M bs e₁ e₃ (B₁ + B₂) (P && Q)
+```
+
+composes them, and `Pass.decides` turns the composite into a decision. The third sweep's
+traversal dispatches **inside** a rule, at each target, with the same global skip countdown, so
+no nested index is needed: the keys of the item a round checks are the flattened targets.
+
+**This is one clause, not validation.** The edges' conditions, the canonicality of their
+obligation lists, their deduplication, the final states' scope and the queried root are not
+checked here, and nothing decides reachability. See
+[docs/projects/pds-clause.md](../../../../docs/projects/pds-clause.md).
+-/
+
+@[expose] public section
+
+namespace Silmaril.Computability.Pds.Clause
+
+open Silmaril.Computability.Pds
+open Silmaril.Computability.Pds.Encode
+open Silmaril.Computability.Pds.Machine
+open Silmaril.Computability.Pds.Stage
+open Silmaril.Computability.Pds.Grammar
+open Silmaril.Computability.Pds.Work
+open Silmaril.Computability.Pds.Table
+open Turing
+
+/-! ## The clause -/
+
+/-- **The clause this machine decides**: every rule's source and popped symbol are declared and
+every target's control location is a declared state. This is
+[`Checker.ruleOk`](../Checker/Defs.lean) for every rule. -/
+def rulesClause (q : Query) : Bool := q.rules.all (Checker.ruleOk q.states q.letters)
+
+/-- The same clause on the tuple the machine reads. -/
+def tupleClause (t : QueryTuple) : Bool :=
+  t.2.2.1.all fun r =>
+    decide ((Sum.inl r.1 : Nat ⊕ Nat) ∈ t.1) && decide (r.2.1 ∈ t.2.1) &&
+      r.2.2.all fun tg => decide ((Sum.inl tg.1 : Nat ⊕ Nat) ∈ t.1)
+
+/-- **The machine's language**: a complete query encoding all of whose rules satisfy
+`Checker.ruleOk`. -/
+def clLang (bs : List Bool) : Bool :=
+  match specQuery bs with
+  | some (t, []) => tupleClause t
+  | _ => false
+
+/-! ## The keys each sweep checks -/
+
+/-- The first sweep's keys: every rule's source. -/
+def srcKeys (r : RuleTuple) : List Nat := [r.1]
+
+/-- The second sweep's keys: every rule's popped symbol. -/
+def popKeys (r : RuleTuple) : List Nat := [r.2.1]
+
+/-- The third sweep's keys: the control location of **every target** of a rule. -/
+def locKeys (r : RuleTuple) : List Nat := r.2.2.map fun tg => tg.1
+
+/-! ## The traversal's fields, per sweep
+
+The grammar's own shapes at the sites each sweep reserves, so the compiler's theorems apply by
+instantiation. -/
+
+/-- A declared state, on a sweep's traversal. -/
+def fState (s : Sweep) : Field QLbl (Nat ⊕ Nat) := fStateAt (.st' s .st) (.sn' s .sn)
+
+/-- The declared states, on a sweep's traversal. -/
+def fStates (s : Sweep) : Field QLbl (List (Nat ⊕ Nat)) := fListAt (.ls' s .states) (fState s)
+
+/-- The declared letters, on a sweep's traversal. -/
+def fLetters (s : Sweep) : Field QLbl (List Nat) := fListAt (.ls' s .letters) (fNumAt (.sn' s .le))
+
+/-- A target, on a sweep's traversal. -/
+def fTarget (s : Sweep) : Field QLbl TargetTuple :=
+  prodF (fNumAt (.sn' s .lc)) (fListAt (.ls' s .push) (fNumAt (.sn' s .pu)))
+
+/-- A rule's targets, on a sweep's traversal. -/
+def fTargets (s : Sweep) : Field QLbl (List TargetTuple) :=
+  fListAt (.ls' s .targets) (fTarget s)
+
+/-- A rule, on a sweep's traversal: what skipping one item costs. -/
+def fRule (s : Sweep) : Field QLbl RuleTuple :=
+  prodF (fNumAt (.sn' s .rs)) (prodF (fNumAt (.sn' s .rp)) (fTargets s))
+
+/-- A target's push word, on a sweep's traversal. -/
+def fPush (s : Sweep) : Field QLbl (List Nat) := fListAt (.ls' s .push) (fNumAt (.sn' s .pu))
+
+/-- The declared states as the **alphabet scan's prelude**. -/
+def fPState (s : Sweep) : Field QLbl (Nat ⊕ Nat) := fStateAt (.st' s .pst) (.sn' s .psn)
+
+/-- The prelude: the states field, read to reach the alphabet. -/
+def fPStates (s : Sweep) : Field QLbl (List (Nat ⊕ Nat)) :=
+  fListAt (.ls' s .pstates) (fPState s)
+
+/-! ## The machine -/
+
+/-- **The program**: the grammar's decoder, the complete-input policy at its finish, and three
+sweeps. Only the finish and the reserved `sw` labels differ from `queryProgram`, so the whole
+verified decoder — including the traversals the sweeps re-run — is inherited. -/
+def clProgram : QLbl → TM2.Stmt alph QLbl St
+  -- the syntax pass hands the first sweep the restored encoding
+  | .done => inputDoneStmt (.sw .s1 .erst)
+  | .sw .s1 .erst => restoreStmt (.sw .s1 .erst) (.lst (.ls' .s1 .states) .l1)
+  -- sweep one: the rule's source, read as the key
+  | .sw .s1 .dsp => loopCtr .skip (.num (.sn' .s1 .rs) .p1) (.sw .s1 .kn1)
+  | .sw .s1 .kn1 => pairFirst (.sw .s1 .kn2)
+  | .sw .s1 .kn2 => numSecondCtr .key (.sw .s1 .kn1) (.sw .s1 .clr0)
+  -- sweep two: the source read plainly, then the popped symbol as the key
+  | .sw .s2 .dsp => loopCtr .skip (.num (.sn' .s2 .rs) .p1) (.sw .s2 .kn1)
+  | .sw .s2 .kn1 => pairFirst (.sw .s2 .kn2)
+  | .sw .s2 .kn2 => numSecond (.sw .s2 .kn1) (.sw .s2 .pn1)
+  | .sw .s2 .pn1 => pairFirst (.sw .s2 .pn2)
+  | .sw .s2 .pn2 => numSecondCtr .key (.sw .s2 .pn1) (.sw .s2 .clr0)
+  -- sweep three: the dispatch is **inside** a rule, at each target
+  | .sw .s3 .tdsp => loopCtr .skip (.num (.sn' .s3 .lc) .p1) (.sw .s3 .tkn1)
+  | .sw .s3 .tkn1 => pairFirst (.sw .s3 .tkn2)
+  | .sw .s3 .tkn2 => numSecondCtr .key (.sw .s3 .tkn1) (.sw .s3 .clr1)
+  | .sw .s3 .clr1 => clearStmt .c1 (.sw .s3 .clr1) (.sw .s3 .clr0)
+  -- every sweep: drop the counts, scan the table, decide, advance
+  | .sw s .clr0 => clearStmt .c0 (.sw s .clr0) (.sw s .park)
+  | .sw s .park => shiftStmt (.sw s .park) (.sw s .rst2)
+  | .sw .s2 .rst2 => restoreStmt (.sw .s2 .rst2) (.lst (.ls' .s2 .pstates) .l1)
+  | .sw s .rst2 => restoreStmt (.sw s .rst2) (.sw s .tl1)
+  | .sw s .tl1 => pairFirst (.sw s .tl2)
+  | .sw s .tl2 => numSecondCtr .c0 (.sw s .tl1) (.sw s .tloop)
+  | .sw .s2 .tloop => loopCtr .c0 (.sw .s2 .tn1) (.sw .s2 .tfin)
+  | .sw s .tloop => loopCtr .c0 (.sw s .ti1) (.sw s .tfin)
+  | .sw s .ti1 => pairFirst (.sw s .ti2)
+  | .sw s .ti2 => tagSecondTally .itemTag (.sw s .tn1) (.sw s .tn1)
+  | .sw s .tn1 => pairFirst (.sw s .tn2)
+  | .sw s .tn2 => numSecondCtr .item (.sw s .tn1) (.sw s .tdupK)
+  | .sw s .tdupK => dupStmt .key .aux .bak (.sw s .tdupK) (.sw s .tdupKT)
+  | .sw s .tdupKT => dupStmt .keyTag .auxTag .bakTag (.sw s .tdupKT) (.sw s .trstK)
+  | .sw s .trstK => copyStmt .bak .key (.sw s .trstK) (.sw s .trstKT)
+  | .sw s .trstKT => copyStmt .bakTag .keyTag (.sw s .trstKT) (.sw s .teqI)
+  | .sw s .teqI => eqStmt .item .aux (.sw s .teqI) (.sw s .teqT) (.sw s .tclrI)
+  | .sw s .teqT => eqStmt .itemTag .auxTag (.sw s .teqT) (.sw s .tsetF) (.sw s .tclrI)
+  | .sw s .tsetF => setFlagStmt (.sw s .tclrI)
+  | .sw s .tclrI => clearStmt .item (.sw s .tclrI) (.sw s .tclrA)
+  | .sw s .tclrA => clearStmt .aux (.sw s .tclrA) (.sw s .tclrIT)
+  | .sw s .tclrIT => clearStmt .itemTag (.sw s .tclrIT) (.sw s .tclrAT)
+  | .sw s .tclrAT => clearStmt .auxTag (.sw s .tclrAT) (.sw s .tloop)
+  | .sw s .tfin => shiftStmt (.sw s .tfin) (.sw s .rvd)
+  | .sw s .rvd => flagContStmt (.sw s .clrF)
+  | .sw s .clrF => clearStmt .flag (.sw s .clrF) (.sw s .clrK)
+  | .sw s .clrK => clearStmt .key (.sw s .clrK) (.sw s .inc)
+  | .sw s .inc => pushStmt .idx (.sw s .rstA)
+  | .sw s .rstA => restoreStmt (.sw s .rstA) (.sw s .dupI)
+  | .sw s .dupI => dupStmt .idx .skip .bk3 (.sw s .dupI) (.sw s .cpI)
+  | .sw s .cpI => copyStmt .bk3 .idx (.sw s .cpI) (.lst (.ls' s .states) .l1)
+  -- and the handover to the next sweep
+  | .sw s .exh => shiftStmt (.sw s .exh) (.sw s .xclr)
+  | .sw s .xclr => clearStmt .idx (.sw s .xclr) (.sw s .xrst)
+  | .sw .s1 .xrst => restoreStmt (.sw .s1 .xrst) (.lst (.ls' .s2 .states) .l1)
+  | .sw .s2 .xrst => restoreStmt (.sw .s2 .xrst) (.lst (.ls' .s3 .states) .l1)
+  | .sw .s3 .xrst => restoreStmt (.sw .s3 .xrst) (.sw .s3 .acc)
+  | .sw .s3 .acc => acceptStmt
+  | .sw _ _ => TM2.Stmt.halt
+  | l => queryProgram l
+
+/-- **The machine**, bundled. Its input alphabet is `Bool`, so `Turing.initList` starts it
+directly. -/
+def clReader : FinTM2 where
+  K := Stk
+  k₀ := .inp
+  k₁ := .out
+  Γ := alph
+  Λ := QLbl
+  main := .lst ListSite.states LPos.l1
+  σ := St
+  initialState := .start
+  m := clProgram
+
+/-! ## The sites, per sweep -/
+
+/-- The comparison pipeline of a sweep whose table holds serialized states. -/
+def cmpState (s : Sweep) : CmpSite QLbl where
+  sloop := .sw s .tloop
+  entry := .sw s .ti1
+  dupK := .sw s .tdupK
+  dupKT := .sw s .tdupKT
+  rstK := .sw s .trstK
+  rstKT := .sw s .trstKT
+  eqI := .sw s .teqI
+  eqT := .sw s .teqT
+  setF := .sw s .tsetF
+  clrI := .sw s .tclrI
+  clrA := .sw s .tclrA
+  clrIT := .sw s .tclrIT
+  clrAT := .sw s .tclrAT
+  fin := .sw s .tfin
+
+/-- The comparison pipeline of a sweep whose table holds bare unary numbers. -/
+def cmpNum (s : Sweep) : CmpSite QLbl where
+  sloop := .sw s .tloop
+  entry := .sw s .tn1
+  dupK := .sw s .tdupK
+  dupKT := .sw s .tdupKT
+  rstK := .sw s .trstK
+  rstKT := .sw s .trstKT
+  eqI := .sw s .teqI
+  eqT := .sw s .teqT
+  setF := .sw s .tsetF
+  clrI := .sw s .tclrI
+  clrA := .sw s .tclrA
+  clrIT := .sw s .tclrIT
+  clrAT := .sw s .tclrAT
+  fin := .sw s .tfin
+
+/-- A sweep's table scan of the **declared states** — the encoding's first field, so no
+prelude. -/
+def tblStates (s : Sweep) : TblGenSite QLbl where
+  park := .sw s .park
+  rst2 := .sw s .rst2
+  pre := .sw s .tl1
+  tl1 := .sw s .tl1
+  tl2 := .sw s .tl2
+  cmp := cmpState s
+  cont := .sw s .rvd
+
+/-- The second sweep's table scan of the **alphabet** — the encoding's second field, so the
+prelude reads the states field first. -/
+def tblLetters : TblGenSite QLbl where
+  park := .sw .s2 .park
+  rst2 := .sw .s2 .rst2
+  pre := .lst (.ls' .s2 .pstates) .l1
+  tl1 := .sw .s2 .tl1
+  tl2 := .sw .s2 .tl2
+  cmp := cmpNum .s2
+  cont := .sw .s2 .rvd
+
+/-- A sweep's verdict and bookkeeping. -/
+def swSite (s : Sweep) (tbl : TblGenSite QLbl) (nxt : QLbl) : SwSite QLbl where
+  entry := .lst (.ls' s .states) .l1
+  tbl := tbl
+  rvd := .sw s .rvd
+  clrF := .sw s .clrF
+  clrK := .sw s .clrK
+  inc := .sw s .inc
+  rstA := .sw s .rstA
+  dupI := .sw s .dupI
+  cpI := .sw s .cpI
+  exh := .sw s .exh
+  xclr := .sw s .xclr
+  xrst := .sw s .xrst
+  next := nxt
+
+/-- The first sweep: the rules' sources against the declared states. -/
+def sw1 : SwSite QLbl := swSite .s1 (tblStates .s1) (.lst (.ls' .s2 .states) .l1)
+
+/-- The second: the rules' popped symbols against the alphabet. -/
+def sw2 : SwSite QLbl := swSite .s2 tblLetters (.lst (.ls' .s3 .states) .l1)
+
+/-- The third: every target's control location against the declared states. -/
+def sw3 : SwSite QLbl := swSite .s3 (tblStates .s3) (.sw .s3 .acc)
+
+/-! ## The bounds -/
+
+/-- Locating the item a round checks: a traversal of the encoding, one dispatch and one
+compiled field per item skipped, and the key read. -/
+def clLoc (L : Nat) : Nat := (L + 1) * (4 * L + 8) + (8 * L + 12)
+
+/-- One round of a sweep: locating the item, the table scan, and the bookkeeping. -/
+def clRound (L : Nat) : Nat := swRound L (clLoc L) (2 * L + 2)
+
+/-- One sweep: a round per item, and the handover. -/
+def clSweep (L : Nat) : Nat := (L + 1) * (clRound L + (3 * L + 4))
+
+/-- **The machine's transition bound**: three sweeps, each with a round per item, each round a
+traversal and a scan. -/
+def clBound (L : Nat) : Nat := 3 * clSweep L + (10 * L + 20)
+
+end Silmaril.Computability.Pds.Clause

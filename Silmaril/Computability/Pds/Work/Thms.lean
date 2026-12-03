@@ -137,6 +137,14 @@ theorem cmpOk_of {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} (site : ScanSite �
     (hs : ScanOk M site) : CmpOk M (cmpOf site) :=
   Proofs.Computability.Pds.Work.cmpOk_of site hs
 
+/-- **A serialized state is a table item**, for any machine carrying the four clauses that
+read one. -/
+theorem itemOk_stateAt {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {T1 T2 N1 N2 cont : Λ}
+    (h1 : M T1 = pairFirst T2) (h2 : M T2 = tagSecondTally .itemTag N1 N1)
+    (h3 : M N1 = pairFirst N2) (h4 : M N2 = numSecondCtr .item N1 cont) :
+    ItemOk M T1 cont encStateB (fun x => 2 * idxOf x + 4) idxOf tagOf :=
+  Proofs.Computability.Pds.Work.itemOk_stateAt h1 h2 h3 h4
+
 /-- **A serialized state is a table item.** -/
 theorem itemOk_state {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} (site : ScanSite Λ)
     (hs : ScanOk M site) :

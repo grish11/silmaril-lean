@@ -1212,6 +1212,16 @@ theorem cmpOk_of (site : ScanSite Λ) (hs : ScanOk M site) : CmpOk M (cmpOf site
 
 /-- **A serialized state is a table item**: the tallying state field reads it into
 `item`/`itemTag`. -/
+theorem itemOk_stateAt {T1 T2 N1 N2 cont : Λ} (h1 : M T1 = pairFirst T2)
+    (h2 : M T2 = tagSecondTally .itemTag N1 N1) (h3 : M N1 = pairFirst N2)
+    (h4 : M N2 = numSecondCtr .item N1 cont) :
+    ItemOk M T1 cont encStateB (fun x => 2 * idxOf x + 4) idxOf tagOf where
+  run := fun x bs o cs =>
+    stateTally_run (M := M) (T1 := T1) (T2 := T2) (N1 := N1) (N2 := N2) (cont := cont)
+      (dTag := Ctr.itemTag) (dNum := Ctr.item) h1 h2 h3 h4 (by decide) x bs o cs
+  cost_le := fun _ => Nat.le_refl _
+  tag_le := fun x => tagOf_le x
+
 theorem itemOk_state (site : ScanSite Λ) (hs : ScanOk M site) :
     ItemOk M (cmpOf site).entry (cmpOf site).dupK encStateB (fun x => 2 * idxOf x + 4) idxOf
       tagOf where
