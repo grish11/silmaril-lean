@@ -195,6 +195,70 @@ conflicted writer. The full strong call fragment passes through
 as a linear frame and agrees with the restored physical
 protector at both endpoints.
 
+## Preserve the full directional relation through two reads
+
+`Copy.read_permission_relation` restores every constructor of
+`PermEqUpTo` for two actual successful projected reads. Source
+and target use the same access path, per-entry protector
+descriptor, and live call list. Equality, inactive Reserved
+pairs and one-sided simulation reduce to the read table and
+the common initialization update. The witness cases use the
+following physical facts.
+
+- A live, initialized and non-Disabled cousin remains initialized
+  and non-Disabled after a successful read. This restores a
+  pseudo-conflict witness when the reservation remains activable.
+- A live initialized Active witness can survive the read only
+  from its local side. Both the witness and a cousin cannot
+  be on the local access path because two prefixes of that path
+  are comparable. The observed cousin therefore stays lazy,
+  and a read preserves its non-interior-mutable class. This
+  restores the pseudo-disabled witness.
+- A Disabled-in-practice ancestor cannot be read locally.
+  Its Disabled or lazy pseudo-disabled evidence survives.
+  Any local read of a descendant would also be local to
+  that ancestor, so the compared entries retain their old
+  initialization statuses.
+- A frozen ancestor retains its initialized Frozen entry and its
+  path. Reserved entries below it can still use the frozen-parent
+  constructor regardless of the resulting conflict bits.
+
+Unlike the frozen lemma for arbitrary access kinds, this
+read-only proof obtains those facts solely from success of the
+two reads and the old witnesses. Input `StateWF` is used
+separately in the public matcher to restore physical WF and
+classify or transport represented views.
+
+`Copy.read_range_preserves_relation` inverts the actual
+Sparse range updates. The old tree relation aligns all
+numeric tag paths and protector descriptors, so both lookups
+select the same access path. Projecting each covered byte gives
+the actual pointwise list reads. At uncovered offsets the old
+projected trees survive exactly, and the block-map theorem
+retains every unselected allocation. The proofs use the old
+relation directly, with no source materialization or
+`UpdatingEntries` premise.
+
+`Copy.match_public_read_preserved_wf` consumes independent
+source reducibility and an actual target primitive step.
+It uses both physical reads to update the borrow relation,
+Reserved and public views, strong call entries, and the
+source taint evidence. The same Iris authorities, program
+tables, public-call registry, public-heap observations, and
+arbitrary frame are carried to the actual endpoints. Zero-size
+copies use the physical identity rule. The supported read mode
+still requires input `StateWF` and public pointer ownership.
+Access-existence transfer in the general frozen model is a
+separate obligation.
+
+`Copy.Example.match_changes_represented_source` reads the
+public root on both sides while both protected reservations
+are unconflicted. The selected source block changes, and both
+physical successors carry the conflicted reservation, WF,
+related poison results, and the framed full strong call token.
+The asymmetric prologue/read-successor example also uses the
+new matcher.
+
 ## Frozen anchors
 
 Archive `coq_artifact.zip`, SHA-256
@@ -240,6 +304,15 @@ Archive `coq_artifact.zip`, SHA-256
   uses source safety and WF to obtain a source read and transfer
   access to the target, inverts the actual target step, and frames
   both installed programs and the same ownership authorities.
+- `tree_borrows/trees_equal/trees_equal_preserved_by_access.v:19–74,169–205,206–555`
+  transports the pseudo-conflict witness and handles the seven
+  pointwise permission cases for physical accesses.
+  Lines 558–610 and 729–760 lift item preservation through tree
+  and block lookups.
+- `tree_borrows/trees_equal/trees_equal_more_access.v:628–653`
+  gives the access-existence transfer used after the source
+  safety argument in the frozen public copy. The Lean matcher
+  here takes the actual successful target step as input.
 
 General private tag control, writes, EndCall, full
 `state_interp`, and adequacy remain separate obligations.

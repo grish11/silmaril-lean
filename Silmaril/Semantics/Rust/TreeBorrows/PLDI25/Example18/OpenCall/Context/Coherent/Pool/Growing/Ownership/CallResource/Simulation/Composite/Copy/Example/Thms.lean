@@ -104,4 +104,23 @@ theorem match_conflicts_represented_reserved :
         conflictedWriter.effective Guarded.EmptyMain.address.2 = ⟨.initialized, .reserved true⟩⌝ :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example.match_conflicts_represented_reserved
 
+/-- Both actual copies conflict the live reservation, including the source.
+The strong call fragment passes through the matcher as the linear frame. -/
+theorem match_changes_represented_source :
+    ⊢ |==> ∃ names : Composite.Names,
+      WithReadPublicHeap (GF := GF) names ∅ ∅ Eq reservedMaps conflictedState conflictedState ∗
+      Results names.borrow.tags names.publicCalls [.poison] [.poison] ∗
+      CallResource.Fragment names.borrow.calls Guarded.EmptyMain.protector Guarded.EmptyMain.payload ∗
+      ⌜Source.PrimStep Source.CopyBindHead (.copy (.place reservedCopyPlace))
+          Guarded.EmptyMain.protectedState (.val [.poison]) conflictedState [] ∧
+        Source.PrimStep Source.CopyBindHead (.copy (.place reservedCopyPlace))
+          Guarded.EmptyMain.protectedState (.val [.poison]) conflictedState [] ∧
+        conflictedState.blocks Guarded.EmptyMain.address.1 ≠
+          Guarded.EmptyMain.protectedState.blocks Guarded.EmptyMain.address.1 ∧
+        Source.StateWF conflictedState ∧ Source.StateWF conflictedState ∧
+        CallResource.ProtectedAt conflictedState Guarded.EmptyMain.protector Guarded.EmptyMain.writerTag Guarded.EmptyMain.address ∧
+        ReadReservedControl conflictedState Guarded.EmptyMain.address Guarded.EmptyMain.writerTag .poison ∧
+        conflictedWriter.effective Guarded.EmptyMain.address.2 = ⟨.initialized, .reserved true⟩⌝ :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example.match_changes_represented_source
+
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example
