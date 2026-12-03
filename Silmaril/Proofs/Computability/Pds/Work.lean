@@ -265,6 +265,27 @@ theorem step_clearInp_nil (L : Λ) (again cont : Λ) (hL : M L = clearInpStmt ag
   rw [upd_inp]
   rfl
 
+theorem step_shift_cons (L : Λ) (again cont : Λ) (hL : M L = shiftStmt again cont) (s : St)
+    (b : Bool) (bs o : List Bool) (cs : Ctr → List Unit) :
+    TM2.step M (cfg s L (b :: bs) o cs) = some (cfg (.got b) again bs (b :: o) cs) := by
+  show some (TM2.stepAux (M L) s (stks (b :: bs) o cs)) = _
+  rw [hL, shiftStmt]
+  show some (TM2.Cfg.mk (some again) (St.got b)
+      (Function.update (Function.update (stks (b :: bs) o cs) Stk.inp bs) Stk.out
+        (b :: o))) = _
+  rw [upd_inp, upd_out]
+  rfl
+
+theorem step_shift_nil (L : Λ) (again cont : Λ) (hL : M L = shiftStmt again cont) (s : St)
+    (o : List Bool) (cs : Ctr → List Unit) :
+    TM2.step M (cfg s L [] o cs) = some (cfg .start cont [] o cs) := by
+  show some (TM2.stepAux (M L) s (stks [] o cs)) = _
+  rw [hL, shiftStmt]
+  show some (TM2.Cfg.mk (some cont) St.start
+      (Function.update (stks ([] : List Bool) o cs) Stk.inp [])) = _
+  rw [upd_inp]
+  rfl
+
 theorem step_setFlag (L : Λ) (cont : Λ) (hL : M L = setFlagStmt cont) (s : St)
     (bs o : List Bool) (cs : Ctr → List Unit) :
     TM2.step M (cfg s L bs o cs)
@@ -586,6 +607,27 @@ theorem restore_run {L cont : Λ} (hL : M L = restoreStmt L cont) :
     have hrev : o.reverse ++ (b :: bs) = (b :: o).reverse ++ bs := by simp
     rw [hrev] at h2
     exact h2
+
+/-- **Echoing the rest of the input**: whatever is left moves onto the output stack in
+exactly `|bits| + 1` transitions, so the output holds the whole encoding reversed again. -/
+theorem shift_run {L cont : Λ} (hL : M L = shiftStmt L cont) :
+    ∀ (bs : List Bool) (s : St) (o : List Bool) (cs : Ctr → List Unit),
+      RunsTo M (bs.length + 1) (cfg s L bs o cs)
+        (cfg .start cont [] (bs.reverse ++ o) cs) := by
+  intro bs
+  induction bs with
+  | nil =>
+    intro s o cs
+    simpa using RunsTo.one (step_shift_nil L L cont hL s o cs)
+  | cons b bs ih =>
+    intro s o cs
+    have h := RunsTo.trans (RunsTo.one (step_shift_cons L L cont hL s b bs o cs))
+      (ih (.got b) (b :: o) cs)
+    have hc : 1 + (bs.length + 1) = (b :: bs).length + 1 := by simp; omega
+    rw [hc] at h
+    have hrev : bs.reverse ++ (b :: o) = (b :: bs).reverse ++ o := by simp
+    rw [hrev] at h
+    exact h
 
 /-- **Discarding the rest of the input**: exactly `|bits| + 1` transitions, nothing else
 touched. -/

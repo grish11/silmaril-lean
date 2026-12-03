@@ -143,6 +143,18 @@ def clearInpStmt (again cont : Λ) : TM2.Stmt alph Λ St :=
       (TM2.Stmt.load (fun _ => St.start) (TM2.Stmt.goto fun _ => cont))
       (TM2.Stmt.goto fun _ => again))
 
+/-- Move whatever is left of the input onto the output stack, so the whole encoding is
+available again for a further pass. -/
+def shiftStmt (again cont : Λ) : TM2.Stmt alph Λ St :=
+  TM2.Stmt.pop .inp
+    (fun _ v => match v with
+      | none => .accept
+      | some b => .got b)
+    (TM2.Stmt.branch (fun s => s == .accept)
+      (TM2.Stmt.load (fun _ => St.start) (TM2.Stmt.goto fun _ => cont))
+      (TM2.Stmt.push .out (fun s => match s with | .got b => b | _ => false)
+        (TM2.Stmt.goto fun _ => again)))
+
 /-- `Grammar.tagSecond` with the `r` tag recorded as a tick on counter `d`. -/
 def tagSecondTally (d : Ctr) (left right : Λ) : TM2.Stmt alph Λ St :=
   TM2.Stmt.pop .inp

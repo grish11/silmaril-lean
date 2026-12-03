@@ -29,7 +29,8 @@ The decoder's own program, with three local changes and one new traversal:
   `QLbl.val .rst` moves the echoed encoding back onto the input stack in its original order.
 * **a second traversal** over the reserved `QLbl.val` labels: the declared-states list is
   re-read, each item compared against the key by [the work stacks'](../Work/Defs.lean) scan,
-  whatever input remains is discarded, and the flag decides.
+  whatever input remains is echoed onto the output stack — so the output holds the whole
+  encoding again — and the flag decides.
 
 The scan is not re-proved: `Work.ScanSite`/`Work.ScanOk` is the field-routing interface, and
 `intSite` is this machine's instance of it — the same loop an edge or rule scan will use.
@@ -87,7 +88,7 @@ def intProgram : QLbl → TM2.Stmt alph QLbl St
   | .val .clrA => clearStmt .aux (QLbl.val .clrA) (QLbl.val .clrIT)
   | .val .clrIT => clearStmt .itemTag (QLbl.val .clrIT) (QLbl.val .clrAT)
   | .val .clrAT => clearStmt .auxTag (QLbl.val .clrAT) (QLbl.val .sloop)
-  | .val .fin => clearInpStmt (QLbl.val .fin) (QLbl.val .verdict)
+  | .val .fin => shiftStmt (QLbl.val .fin) (QLbl.val .verdict)
   | .val .verdict => flagStmt
   | l => queryProgram l
 

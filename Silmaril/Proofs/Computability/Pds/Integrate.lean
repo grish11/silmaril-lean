@@ -451,6 +451,115 @@ theorem states_decomp {bs : List Bool} {t : QueryTuple} {rest : List Bool}
     rw [show fQStates.enc u1.1 = encListB encStateB u1.1 from rfl,
       Silmaril.Proofs.Computability.Pds.Work.encListB_eq, List.append_assoc]
 
+/-- **The two traversals.** On a complete query encoding the machine decodes, checks that the
+input is exhausted, restores it, scans the declared states against the queried one, and
+arrives at the verdict with the **whole encoding reversed on the output stack**, the input
+empty, the key intact and the flag holding the number of matches. -/
+theorem pass2_run {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    ∃ (j : Nat), j + 1 ≤ intBound bs.length ∧
+      RunsTo intProgram j (cfg .start (QLbl.lst ListSite.states LPos.l1) bs [] noCtr)
+        (cfg .start (QLbl.val VPos.verdict) [] bs.reverse
+          (wkey (toQuery t).queryState
+            (0 + countMatches (toQuery t).queryState ((toQuery t).states)) 0)) := by
+  obtain ⟨j1, pre, hj1, hpre, hidx1, hrun1⟩ := pass1_run (t := t) (rest := []) h
+  have hprelen : pre.length ≤ bs.length := by
+    rw [hpre, List.length_append]
+    omega
+  have hbs : pre = bs := by rw [hpre, List.append_nil]
+  rw [hbs] at hrun1 hj1 hidx1
+  obtain ⟨r1, hdec⟩ := states_decomp (t := t) (rest := []) h
+  have hfin : RunsTo intProgram 1
+      (cfg .start QLbl.done [] bs.reverse (wkey (toQuery t).queryState 0 0))
+      (cfg .start (QLbl.val VPos.rst) [] bs.reverse
+        (wkey (toQuery t).queryState 0 0)) :=
+    RunsTo.one (step_inputDone_nil (M := intProgram) QLbl.done (QLbl.val VPos.rst) rfl
+      .start bs.reverse (wkey (toQuery t).queryState 0 0))
+  have hrst : RunsTo intProgram (bs.reverse.length + 1)
+      (cfg .start (QLbl.val VPos.rst) [] bs.reverse (wkey (toQuery t).queryState 0 0))
+      (cfg .start (QLbl.val VPos.sl1) bs [] (wkey (toQuery t).queryState 0 0)) := by
+    have h := Silmaril.Proofs.Computability.Pds.Work.restore_run (M := intProgram)
+      (L := QLbl.val VPos.rst) (cont := QLbl.val VPos.sl1) rfl bs.reverse .start []
+      (wkey (toQuery t).queryState 0 0)
+    rw [List.reverse_reverse, List.append_nil] at h
+    exact h
+  have hpref : RunsTo intProgram (2 * ((toQuery t).states).length + 2)
+      (cfg .start (QLbl.val VPos.sl1) bs [] (wkey (toQuery t).queryState 0 0))
+      (cfg .start (QLbl.val VPos.sloop) (elemsBitsOf ((toQuery t).states) ++ r1)
+        ((encNum ((toQuery t).states).length).reverse ++ [])
+        (wkey (toQuery t).queryState 0 ((toQuery t).states).length)) := by
+    rw [hdec, wkey_eq, wkey_eq]
+    have h := Silmaril.Proofs.Computability.Pds.Grammar.numCtr_run (M := intProgram)
+      (L1 := QLbl.val VPos.sl1) (L2 := QLbl.val VPos.sl2) (cont := QLbl.val VPos.sloop)
+      (d := Ctr.c0) rfl rfl ((toQuery t).states).length
+      (elemsBitsOf ((toQuery t).states) ++ r1) []
+      (wst (idxOf (toQuery t).queryState) (tagOf (toQuery t).queryState) 0 0 0 0 0 0 0 0)
+    have hc : (wst (idxOf (toQuery t).queryState) (tagOf (toQuery t).queryState)
+        0 0 0 0 0 0 0 0) Ctr.c0 = ([] : List Unit) := rfl
+    rw [hc, show List.replicate ((toQuery t).states).length () ++ ([] : List Unit)
+      = List.replicate ((toQuery t).states).length () from List.append_nil _,
+      wst_c0] at h
+    exact h
+  obtain ⟨j3, hj3, hscan⟩ := scan_run_at intSite intSite_ok (toQuery t).queryState
+    ((toQuery t).states) r1 ((encNum ((toQuery t).states).length).reverse ++ []) 0
+  have hclr : RunsTo intProgram (r1.length + 1)
+      (cfg .start (QLbl.val VPos.fin) r1
+        ((elemsBitsOf ((toQuery t).states)).reverse ++
+          ((encNum ((toQuery t).states).length).reverse ++ []))
+        (wkey (toQuery t).queryState
+          (0 + countMatches (toQuery t).queryState ((toQuery t).states)) 0))
+      (cfg .start (QLbl.val VPos.verdict) [] bs.reverse
+        (wkey (toQuery t).queryState
+          (0 + countMatches (toQuery t).queryState ((toQuery t).states)) 0)) := by
+    have h := Silmaril.Proofs.Computability.Pds.Work.shift_run (M := intProgram)
+      (L := QLbl.val VPos.fin) (cont := QLbl.val VPos.verdict) rfl r1 .start
+      ((elemsBitsOf ((toQuery t).states)).reverse ++
+        ((encNum ((toQuery t).states).length).reverse ++ []))
+      (wkey (toQuery t).queryState
+        (0 + countMatches (toQuery t).queryState ((toQuery t).states)) 0)
+    have hout : r1.reverse ++ ((elemsBitsOf ((toQuery t).states)).reverse ++
+        ((encNum ((toQuery t).states).length).reverse ++ [])) = bs.reverse := by
+      rw [hdec]
+      simp only [List.reverse_append, List.append_assoc, List.append_nil]
+    rw [hout] at h
+    exact h
+  -- lengths, for the bound
+  have hlen1 : (elemsBitsOf ((toQuery t).states)).length ≤ bs.length := by
+    rw [hdec]
+    simp only [List.length_append]
+    omega
+  have hssl : ((toQuery t).states).length ≤ bs.length := by
+    have := Silmaril.Proofs.Computability.Pds.Work.length_le_elemsBits
+      ((toQuery t).states)
+    omega
+  have hr1 : r1.length ≤ bs.length := by
+    rw [hdec]
+    simp only [List.length_append]
+    omega
+  have hidxk : idxOf (toQuery t).queryState ≤ bs.length := by omega
+  have hmemidx : ∀ x ∈ (toQuery t).states, idxOf x ≤ bs.length := by
+    intro x hx
+    have h1 := Silmaril.Proofs.Computability.Pds.Work.idx_le_elemsBits
+      ((toQuery t).states) x hx
+    omega
+  have hsb := Silmaril.Proofs.Computability.Pds.Work.scanBound_le
+    (idxOf (toQuery t).queryState) bs.length hidxk ((toQuery t).states) hmemidx
+  refine ⟨j1 + 1 + (bs.reverse.length + 1) + (2 * ((toQuery t).states).length + 2) + j3 +
+    (r1.length + 1), ?_, ?_⟩
+  · have hmul : (((toQuery t).states).length + 1) * (10 * bs.length + 44)
+        ≤ (bs.length + 4) * (10 * bs.length + 44) :=
+      Nat.mul_le_mul_right _ (by omega)
+    have hd2 : (bs.length + 4) * (10 * bs.length + 60)
+        = (bs.length + 4) * (10 * bs.length + 44) + (bs.length + 4) * 16 := by
+      rw [← Nat.mul_add,
+        show 10 * bs.length + 44 + 16 = 10 * bs.length + 60 from by omega]
+    have hd3 : (bs.length + 4) * 16 = 16 * bs.length + 64 := by
+      rw [Nat.mul_comm]
+      omega
+    rw [intBound, List.length_reverse]
+    omega
+  · exact RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans
+      (RunsTo.trans hrun1 hfin) hrst) hpref) hscan) hclr
+
 /-- **The integrated machine decides the root scope of a complete query.** On every bit string
 it halts within `intBound |bits|` transitions — quadratic in the input length — and accepts
 **iff** the bits are a complete query encoding whose queried state is one of the declared
@@ -496,100 +605,51 @@ theorem intReader_decides (bs : List Bool) :
       · rw [Silmaril.Proofs.Computability.Pds.Grammar.accepts_hlt, intLang, hq]
         simp
     | nil =>
-      -- the input is exhausted: check, restore, and scan
-      have hbs : pre = bs := by rw [hpre, List.append_nil]
-      rw [hbs] at hrun1 hj1 hidx1
-      obtain ⟨r1, hdec⟩ := states_decomp (t := t) (rest := []) (by rw [hq])
-      have hfin : RunsTo intProgram 1
-          (cfg .start QLbl.done [] bs.reverse (wkey (toQuery t).queryState 0 0))
-          (cfg .start (QLbl.val VPos.rst) [] bs.reverse
-            (wkey (toQuery t).queryState 0 0)) :=
-        RunsTo.one (step_inputDone_nil (M := intProgram) QLbl.done (QLbl.val VPos.rst) rfl
-          .start bs.reverse (wkey (toQuery t).queryState 0 0))
-      have hrst : RunsTo intProgram (bs.reverse.length + 1)
-          (cfg .start (QLbl.val VPos.rst) [] bs.reverse (wkey (toQuery t).queryState 0 0))
-          (cfg .start (QLbl.val VPos.sl1) bs [] (wkey (toQuery t).queryState 0 0)) := by
-        have h := Silmaril.Proofs.Computability.Pds.Work.restore_run (M := intProgram)
-          (L := QLbl.val VPos.rst) (cont := QLbl.val VPos.sl1) rfl bs.reverse .start []
-          (wkey (toQuery t).queryState 0 0)
-        rw [List.reverse_reverse, List.append_nil] at h
-        exact h
-      have hpref : RunsTo intProgram (2 * ((toQuery t).states).length + 2)
-          (cfg .start (QLbl.val VPos.sl1) bs [] (wkey (toQuery t).queryState 0 0))
-          (cfg .start (QLbl.val VPos.sloop) (elemsBitsOf ((toQuery t).states) ++ r1)
-            ((encNum ((toQuery t).states).length).reverse ++ [])
-            (wkey (toQuery t).queryState 0 ((toQuery t).states).length)) := by
-        rw [hdec, wkey_eq, wkey_eq]
-        have h := Silmaril.Proofs.Computability.Pds.Grammar.numCtr_run (M := intProgram)
-          (L1 := QLbl.val VPos.sl1) (L2 := QLbl.val VPos.sl2) (cont := QLbl.val VPos.sloop)
-          (d := Ctr.c0) rfl rfl ((toQuery t).states).length
-          (elemsBitsOf ((toQuery t).states) ++ r1) []
-          (wst (idxOf (toQuery t).queryState) (tagOf (toQuery t).queryState) 0 0 0 0 0 0 0 0)
-        have hc : (wst (idxOf (toQuery t).queryState) (tagOf (toQuery t).queryState)
-            0 0 0 0 0 0 0 0) Ctr.c0 = ([] : List Unit) := rfl
-        rw [hc, show List.replicate ((toQuery t).states).length () ++ ([] : List Unit)
-          = List.replicate ((toQuery t).states).length () from List.append_nil _,
-          wst_c0] at h
-        exact h
-      obtain ⟨j3, hj3, hscan⟩ := scan_run_at intSite intSite_ok (toQuery t).queryState
-        ((toQuery t).states) r1 ((encNum ((toQuery t).states).length).reverse ++ []) 0
-      have hclr : RunsTo intProgram (r1.length + 1)
-          (cfg .start (QLbl.val VPos.fin) r1
-            ((elemsBitsOf ((toQuery t).states)).reverse ++
-              ((encNum ((toQuery t).states).length).reverse ++ []))
-            (wkey (toQuery t).queryState
-              (0 + countMatches (toQuery t).queryState ((toQuery t).states)) 0))
-          (cfg .start (QLbl.val VPos.verdict) []
-            ((elemsBitsOf ((toQuery t).states)).reverse ++
-              ((encNum ((toQuery t).states).length).reverse ++ []))
-            (wkey (toQuery t).queryState
-              (0 + countMatches (toQuery t).queryState ((toQuery t).states)) 0)) :=
-        Silmaril.Proofs.Computability.Pds.Work.clearInp_run (M := intProgram)
-          (L := QLbl.val VPos.fin) (cont := QLbl.val VPos.verdict) rfl r1 .start _ _
-      -- lengths, for the bound
-      have hlen1 : (elemsBitsOf ((toQuery t).states)).length ≤ bs.length := by
-        rw [hdec]
-        simp only [List.length_append]
-        omega
-      have hssl : ((toQuery t).states).length ≤ bs.length := by
-        have := Silmaril.Proofs.Computability.Pds.Work.length_le_elemsBits
-          ((toQuery t).states)
-        omega
-      have hr1 : r1.length ≤ bs.length := by
-        rw [hdec]
-        simp only [List.length_append]
-        omega
-      have hidxk : idxOf (toQuery t).queryState ≤ bs.length := by omega
-      have hmemidx : ∀ x ∈ (toQuery t).states, idxOf x ≤ bs.length := by
-        intro x hx
-        have h1 := Silmaril.Proofs.Computability.Pds.Work.idx_le_elemsBits
-          ((toQuery t).states) x hx
-        omega
-      have hsb := Silmaril.Proofs.Computability.Pds.Work.scanBound_le
-        (idxOf (toQuery t).queryState) bs.length hidxk ((toQuery t).states) hmemidx
+      -- the input is exhausted: the two traversals, then the verdict
+      obtain ⟨j, hj, hchain⟩ := pass2_run (t := t) (by rw [hq])
       obtain ⟨c, hvr, hvh, hviff⟩ := verdict_run_int (toQuery t).queryState
-        (0 + countMatches (toQuery t).queryState ((toQuery t).states))
-        ((elemsBitsOf ((toQuery t).states)).reverse ++
-          ((encNum ((toQuery t).states).length).reverse ++ []))
-      refine ⟨j1 + 1 + (bs.reverse.length + 1) + (2 * ((toQuery t).states).length + 2) + j3 +
-        (r1.length + 1) + 1, c, ?_, ?_, hvh, ?_⟩
-      · have hmul : (((toQuery t).states).length + 1) * (10 * bs.length + 44)
-            ≤ (bs.length + 4) * (10 * bs.length + 44) :=
-          Nat.mul_le_mul_right _ (by omega)
-        have hd2 : (bs.length + 4) * (10 * bs.length + 60)
-            = (bs.length + 4) * (10 * bs.length + 44) + (bs.length + 4) * 16 := by
-          rw [← Nat.mul_add,
-            show 10 * bs.length + 44 + 16 = 10 * bs.length + 60 from by omega]
-        have hd3 : (bs.length + 4) * 16 = 16 * bs.length + 64 := by
-          rw [Nat.mul_comm]
-          omega
-        rw [intBound, List.length_reverse]
-        omega
-      · exact RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans
-          (RunsTo.trans hrun1 hfin) hrst) hpref) hscan) hclr) hvr
-      · rw [hviff, intLang, hq]
-        simp only [Nat.zero_add, decide_eq_true_iff]
-        exact Silmaril.Proofs.Computability.Pds.Work.countMatches_pos_iff
-          (toQuery t).queryState ((toQuery t).states)
+        (0 + countMatches (toQuery t).queryState ((toQuery t).states)) bs.reverse
+      refine ⟨j + 1, c, by omega, RunsTo.trans hchain hvr, hvh, ?_⟩
+      rw [hviff, intLang, hq]
+      simp only [Nat.zero_add, decide_eq_true_iff]
+      exact Silmaril.Proofs.Computability.Pds.Work.countMatches_pos_iff
+        (toQuery t).queryState ((toQuery t).states)
+
+/-- **The format a further validator pass receives.** On an accepted input the machine halts
+with the input stack empty, the **whole encoding reversed on the output stack** — so one more
+restore replays it — the queried state still tallied on the key stacks, and every other work
+stack empty but the flag. -/
+theorem intReader_format {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (hin : (toQuery t).queryState ∈ (toQuery t).states) :
+    ∃ (j : Nat) (cs : Ctr → List Unit), j ≤ intBound bs.length ∧
+      runSteps intProgram j (cfg .start (QLbl.lst ListSite.states LPos.l1) bs [] noCtr)
+        = some (hlt .accept [] bs.reverse cs) ∧
+      cs Ctr.key = List.replicate (idxOf (toQuery t).queryState) () ∧
+      cs Ctr.keyTag = List.replicate (tagOf (toQuery t).queryState) () ∧
+      ∀ d, d ≠ Ctr.key → d ≠ Ctr.keyTag → d ≠ Ctr.flag → cs d = [] := by
+  obtain ⟨j, hj, hchain⟩ := pass2_run h
+  have hpos : 0 < countMatches (toQuery t).queryState ((toQuery t).states) :=
+    (Silmaril.Proofs.Computability.Pds.Work.countMatches_pos_iff _ _).2 hin
+  obtain ⟨m, hm⟩ : ∃ m, 0 + countMatches (toQuery t).queryState ((toQuery t).states)
+      = m + 1 := ⟨countMatches (toQuery t).queryState ((toQuery t).states) - 1, by omega⟩
+  rw [hm] at hchain
+  have hstep := Silmaril.Proofs.Computability.Pds.Work.step_flag_cons (M := intProgram)
+    (QLbl.val VPos.verdict) rfl .start [] bs.reverse
+    (wkey (toQuery t).queryState (m + 1) 0) (List.replicate m ())
+    (by rw [wkey_eq]; exact List.replicate_succ)
+  refine ⟨j + 1, Function.update (wkey (toQuery t).queryState (m + 1) 0) Ctr.flag
+    (List.replicate m ()), by omega, RunsTo.trans hchain (RunsTo.one hstep), ?_, ?_, ?_⟩
+  · rw [Function.update_of_ne (by decide), wkey_eq]
+    rfl
+  · rw [Function.update_of_ne (by decide), wkey_eq]
+    rfl
+  · intro d h1 h2 h3
+    rw [Function.update_of_ne h3]
+    cases d <;>
+      first
+        | rfl
+        | exact absurd rfl h1
+        | exact absurd rfl h2
+        | exact absurd rfl h3
 
 end Silmaril.Proofs.Computability.Pds.Integrate
