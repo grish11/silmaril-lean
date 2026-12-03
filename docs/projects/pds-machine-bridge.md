@@ -79,15 +79,17 @@ composed stage hands one over.
 A single verified stage with a step bound is **not a decider**, and this topic claims no
 complexity-class membership. Explicitly still missing, in order:
 
-1. **The bit-pair decoding stage**: a machine turning the `Program` initializer's `List Bool`
-   into the token stack this machine reads. The coding and its roundtrip are proved; the
-   machine for it is not written.
+1. ~~The bit-pair decoding stage.~~ Done, as a **fused** reader that consumes bit pairs in
+   place: [the bit stage](pds-bit-stage.md), whose input alphabet is `Bool` and which is
+   started by `Turing.initList` itself. It is proved to produce the same decoder outcome as
+   this machine.
 2. **The `Nat` adapter**: `InputEncoding.word` is `Nat.bits` (or unary) of a *number*, so a
    `Program` over a token language also needs the number-to-bit-string convention tied to the
    token string. Not proved here.
-3. **Machine-level composition**: running stages in sequence, with a label space that is the
-   disjoint union and a step count that adds. The transition lemmas above are stated so that
-   this is possible; the composition combinator is not built.
+3. **Machine-level composition.** The exact-step sequencing lemma for runs of one program is
+   done ([the bit stage](pds-bit-stage.md)'s `RunsTo.trans`); combining two *separately
+   written* machines over a disjoint label space still needs a relabelling lemma, and is not
+   built.
 4. **The rest of the decoder and the checker as machines**: the length-prefixed list loops,
    the work lists, the validator's scans and rebuilds, and the solver core.
 5. **Fuel arithmetic, allocation and simulation overhead**: the charged model's fuel
