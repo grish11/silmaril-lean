@@ -902,14 +902,15 @@ theorem rounds_run {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t
             (cfg .start (QLbl.lst ListSite.rstates LPos.l1) bs [] (loc ix ix 0 0 0)) = some c ∧
           Halted tabProgram c ∧
           (accepts c = true ↔
-            (t.2.2.1.drop ix).all (fun r => decide ((Sum.inl r.1 : Nat ⊕ Nat) ∈ t.1)) = true) := by
+            (t.2.2.1.drop ix).all (fun r => decide ((Sum.inl r.1 : Nat ⊕ Nat) ∈ t.1)) = true) ∧
+          (accepts c = true → ∃ cs : Ctr → List Unit, c = hlt .accept [] bs.reverse cs) := by
   intro n
   induction n with
   | zero =>
     intro ix hn
     obtain ⟨j, cs, hj, hrun⟩ := round_exh h ix (by omega)
     refine ⟨j, hlt .accept [] bs.reverse cs, by omega, hrun,
-      Silmaril.Proofs.Computability.Pds.Grammar.halted_hlt _ _ _ _, ?_⟩
+      Silmaril.Proofs.Computability.Pds.Grammar.halted_hlt _ _ _ _, ?_, fun _ => ⟨cs, rfl⟩⟩
     rw [Silmaril.Proofs.Computability.Pds.Grammar.accepts_hlt,
       List.drop_eq_nil_of_le (by omega)]
     simp
@@ -921,8 +922,8 @@ theorem rounds_run {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t
         List.drop_eq_getElem_cons hin
       by_cases hmem : (Sum.inl (t.2.2.1[ix]).1 : Nat ⊕ Nat) ∈ t.1
       · obtain ⟨j1, hj1, hrun1⟩ := round_pass h ix _ hr hmem
-        obtain ⟨j2, c, hj2, hrun2, hhalt, hiff⟩ := ih (ix + 1) (by omega)
-        refine ⟨j1 + j2, c, ?_, RunsTo.trans hrun1 hrun2, hhalt, ?_⟩
+        obtain ⟨j2, c, hj2, hrun2, hhalt, hiff, hfmt⟩ := ih (ix + 1) (by omega)
+        refine ⟨j1 + j2, c, ?_, RunsTo.trans hrun1 hrun2, hhalt, ?_, hfmt⟩
         · have hmul : (n + 1 + 1) * roundBound bs.length
               = (n + 1) * roundBound bs.length + roundBound bs.length := by
             rw [Nat.add_mul, Nat.one_mul]
@@ -932,7 +933,7 @@ theorem rounds_run {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t
               decide_eq_true hmem, Bool.true_and]
           exact hiff
       · obtain ⟨j1, c, hj1, hrun1, hhalt, hacc⟩ := round_fail h ix _ hr hmem
-        refine ⟨j1, c, ?_, hrun1, hhalt, ?_⟩
+        refine ⟨j1, c, ?_, hrun1, hhalt, ?_, fun hx => absurd hx (by rw [hacc]; simp)⟩
         · have hmul : (n + 1 + 1) * roundBound bs.length
               = (n + 1) * roundBound bs.length + roundBound bs.length := by
             rw [Nat.add_mul, Nat.one_mul]
@@ -942,7 +943,7 @@ theorem rounds_run {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t
               decide_eq_false hmem, Bool.false_and]
     · obtain ⟨j, cs, hj, hrun⟩ := round_exh h ix (by omega)
       refine ⟨j, hlt .accept [] bs.reverse cs, ?_, hrun,
-        Silmaril.Proofs.Computability.Pds.Grammar.halted_hlt _ _ _ _, ?_⟩
+        Silmaril.Proofs.Computability.Pds.Grammar.halted_hlt _ _ _ _, ?_, fun _ => ⟨cs, rfl⟩⟩
       · have hmul : (n + 1 + 1) * roundBound bs.length
             = (n + 1) * roundBound bs.length + roundBound bs.length := by
           rw [Nat.add_mul, Nat.one_mul]
@@ -1004,7 +1005,8 @@ theorem tabReader_decides (bs : List Bool) :
     ∃ (j : Nat) (c : TM2.Cfg alph QLbl St), j ≤ tabBound bs.length ∧
       runSteps tabProgram j (cfg .start (QLbl.lst ListSite.states LPos.l1) bs [] noCtr)
           = some c ∧
-        Halted tabProgram c ∧ (accepts c = true ↔ tabLang bs = true) := by
+        Halted tabProgram c ∧ (accepts c = true ↔ tabLang bs = true) ∧
+        (accepts c = true → ∃ cs : Ctr → List Unit, c = hlt .accept [] bs.reverse cs) := by
   have hrb : 10 * bs.length + 20 ≤ tabBound bs.length := by
     rw [tabBound]
     omega
@@ -1013,7 +1015,9 @@ theorem tabReader_decides (bs : List Bool) :
     obtain ⟨j, bs', o', cs', hj, hrun⟩ :=
       (Grammar.fQuery_valid_of readsQuery_tab).rej bs [] noCtr hq (fun _ _ => rfl)
     refine ⟨j, hlt .reject bs' o' cs', by omega, hrun,
-      Silmaril.Proofs.Computability.Pds.Grammar.halted_hlt _ _ _ _, ?_⟩
+      Silmaril.Proofs.Computability.Pds.Grammar.halted_hlt _ _ _ _, ?_,
+      fun hx => absurd hx (by
+        rw [Silmaril.Proofs.Computability.Pds.Grammar.accepts_hlt]; simp)⟩
     rw [Silmaril.Proofs.Computability.Pds.Grammar.accepts_hlt, tabLang, hq]
     simp
   | some u =>
@@ -1035,7 +1039,9 @@ theorem tabReader_decides (bs : List Bool) :
           (Silmaril.Proofs.Computability.Pds.Work.step_inputDone_cons (M := tabProgram)
             QLbl.done (QLbl.val VPos.rstA) rfl .start b rest
             ((fQuery.enc t).reverse ++ []) noCtr)),
-        Silmaril.Proofs.Computability.Pds.Grammar.halted_hlt _ _ _ _, ?_⟩
+        Silmaril.Proofs.Computability.Pds.Grammar.halted_hlt _ _ _ _, ?_,
+        fun hx => absurd hx (by
+          rw [Silmaril.Proofs.Computability.Pds.Grammar.accepts_hlt]; simp)⟩
       rw [Silmaril.Proofs.Computability.Pds.Grammar.accepts_hlt, tabLang, hq]
       simp
     | nil =>
@@ -1049,14 +1055,76 @@ theorem tabReader_decides (bs : List Bool) :
           simp
         omega
       obtain ⟨jA, cA, x, y, hjA, hbsA, hrl, hdc, hrunA⟩ := passA_run hq 0 0 []
-      obtain ⟨j2, c, hj2, hrun2, hhalt, hiff⟩ := rounds_run hq t.2.2.1.length 0 (by omega)
+      obtain ⟨j2, c, hj2, hrun2, hhalt, hiff, hfmt⟩ := rounds_run hq t.2.2.1.length 0 (by omega)
       refine ⟨costQueryB t + 1 + (bs.length + 1) + 1 + 1 + j2, c, ?_,
-        RunsTo.trans (enter_rounds hq) hrun2, hhalt, ?_⟩
+        RunsTo.trans (enter_rounds hq) hrun2, hhalt, ?_, hfmt⟩
       · have hmul : (t.2.2.1.length + 1) * roundBound bs.length
             ≤ (bs.length + 2) * roundBound bs.length := Nat.mul_le_mul_right _ (by omega)
         rw [tabBound]
         omega
       · rw [hiff]
         simp only [tabLang, hq, tupleScoped, List.drop_zero]
+
+/-! ## The conjunct, at the source level
+
+What the machine decides, named in the terms [the encoded checker](../../../Computability/Pds/Checker/Defs.lean)
+and `Encode.Query.wellFormed` use. -/
+
+/-- The conjunct on the tuple is the conjunct on the query it denotes. -/
+theorem tupleScoped_eq (t : QueryTuple) : tupleScoped t = rulesScoped (toQuery t) := by
+  rw [tupleScoped, rulesScoped]
+  show _ = (t.2.2.1.map toRule).all _
+  rw [List.all_map]
+  rfl
+
+/-- **The machine's language, in source terms.** -/
+theorem tabLang_iff (bs : List Bool) :
+    tabLang bs = true ↔
+      ∃ t : QueryTuple, specQuery bs = some (t, []) ∧ rulesScoped (toQuery t) = true := by
+  constructor
+  · intro hb
+    cases hq : specQuery bs with
+    | none => simp only [tabLang, hq] at hb; simp at hb
+    | some u =>
+      obtain ⟨t, rest⟩ := u
+      cases rest with
+      | cons b r => simp only [tabLang, hq] at hb; simp at hb
+      | nil =>
+        simp only [tabLang, hq] at hb
+        exact ⟨t, rfl, by rw [← tupleScoped_eq]; exact hb⟩
+  · intro ⟨t, hq, hsc⟩
+    simp only [tabLang, hq]
+    rw [tupleScoped_eq]
+    exact hsc
+
+/-- **On coded token strings the machine's language is a condition on the decoded query.** -/
+theorem tabLang_tokensBits (ts : List Tok) :
+    tabLang (tokensBits ts) = true ↔
+      ∃ q : Query, Encode.decQuery ts = some q ∧ rulesScoped q = true := by
+  constructor
+  · intro hb
+    obtain ⟨t, hq, hsc⟩ := (tabLang_iff _).1 hb
+    exact ⟨toQuery t, (Grammar.specQuery_decQuery ts (toQuery t)).1 ⟨t, hq, rfl⟩, hsc⟩
+  · intro ⟨q, hq, hsc⟩
+    obtain ⟨t, ht, htq⟩ := (Grammar.specQuery_decQuery ts q).2 hq
+    exact (tabLang_iff _).2 ⟨t, ht, by rw [htq]; exact hsc⟩
+
+/-- **Every valid query satisfies the conjunct**: it is the first factor of
+`Checker.ruleOk`. -/
+theorem rulesScoped_of_valid {q : Query} (h : Checker.valid q = true) : rulesScoped q = true := by
+  rw [rulesScoped, List.all_eq_true]
+  intro r hr
+  exact decide_eq_true (Checker.valid_rule h r hr).1.1
+
+/-- **And so does every well-formed query**: it is the first factor of
+`Encode.Query.wellFormed`'s rules clause. -/
+theorem rulesScoped_of_wellFormed {q : Query} (h : Query.wellFormed q = true) :
+    rulesScoped q = true := by
+  rw [Query.wellFormed, Bool.and_eq_true, Bool.and_eq_true] at h
+  rw [rulesScoped, List.all_eq_true]
+  intro r hr
+  have h2 := (List.all_eq_true.1 h.2) r hr
+  rw [Bool.and_eq_true] at h2
+  exact h2.1
 
 end Silmaril.Proofs.Computability.Pds.Table
