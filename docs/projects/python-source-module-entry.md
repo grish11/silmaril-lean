@@ -1183,6 +1183,25 @@ make check CHECK_TARGETS=+Silmaril.Languages.Python.Compile.ModuleEntry.Thms
 make check CHECK_TARGETS=+Silmaril.Languages.Python.Compile.ModuleEntry.Run.Thms
 ```
 
+## Stock range validation
+
+The supplemental runner binds stock `range`. Direct calls and the
+represented `assertRaises` helper share positional validation. Calls
+prepare the callee and argument expressions before checking arity.
+Index conversion then checks start, stop and step in order, before
+rejecting a zero step. Exact integers and Booleans normalize to
+unbounded integer parameters. Represented exact types without an
+index protocol raise their stock TypeError.
+
+The helper can discard a successful constructor result and raise its
+usual assertion. A matching exception records the exact caught payload,
+and a mismatched exception propagates. The ordinary and Finite executors
+agree on the outcome and reached heap. The unchanged `range-errs.py`
+completes with the supplemental binding and pinned helper.
+
+Returning a range object to Python code, range iteration, keyword calls
+and custom `__index__` remain outside the checked profile.
+
 ## Explicit stock super argument errors
 
 The supplemental runner can bind stock `super`. The ordinary and Finite
