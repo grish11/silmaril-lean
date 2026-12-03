@@ -3,7 +3,9 @@ module
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.Defs
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.Thms
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.Physical
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.Physical
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External.Installed.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView.Mixed.Thms
@@ -34,11 +36,15 @@ open Example18.PhaseScheduler (runtimePool)
 open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership
 open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation
 open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded
+open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup (PublicWorld writerPayload writerView callEntry publish close free_public)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain
   (address rootTag writerTag protector allocated opened protectedState written oldTree writtenTree write_run
-    calls openCalls payload protectedTags views position ready start entry_from_world publicArg)
+    calls openCalls payload protectedTags views position ready start
+    entry_from_world publicArg)
+open Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain
+  (suffix_run suffix_return)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Program renaming Resource → ProgramResource, Names → ProgramNames
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Program
   (denote HasTable TablesAt init function_token lookup)
@@ -249,6 +255,40 @@ theorem source_finish (GF : BundledGFunctors.{0, 0, 0}) [CallResource.Resource G
   ipureintro
   have tail := Entry.Scheduled.prefix_run (cleanup_prefix (program 10) effects.1 effects.2.2.2)
   exact ⟨6, append (Entry.Scheduled.prefix_run align_prefix) tail⟩
+
+/-! The guarded finite-return extractor is applied at the actual post-entry
+writer call. The physical prologue remains a separate prefix witness. -/
+theorem writer_return_adequacy (GF : BundledGFunctors.{0, 0, 0})
+    [CallResource.Resource GF] [TagView.Resource GF] [HeapView.Resource GF] :
+    ∃ sourceEnd sourceResult,
+      Replay (Activation.Step (Guarded.EmptyMain.program 10)) 0 Guarded.EmptyMain.ready sourceEnd ∧
+      sourceEnd.threads[0]? = some (.inr sourceResult) ∧
+      publicObservation publicArg sourceResult ∧
+      CallResource.ProtectedAt (Guarded.EmptyMain.stop 0).state protector writerTag address ∧
+      CallResource.ProtectedAt sourceEnd.state protector writerTag address := by
+  have initial : ⊢ |==> ∃ names : Names,
+      Input (Activation.Step (Guarded.EmptyMain.program 10)) (writeWorld (GF := GF) names Eq calls)
+        (writerResources names protector payload address writerTag) Guarded.EmptyMain.position ∗
+      TagView.Fragment names.tags rootTag .publicTag := by
+    imod (Guarded.EmptyMain.entry_initializes (GF := GF)) with
+      ⟨%names, _, input, root⟩
+    imodintro
+    iexists names
+    iframe input root
+  have atCall : (identitySite "f").callAt Guarded.EmptyMain.position publicArg publicArg := ⟨rfl, rfl⟩
+  obtain ⟨sourceEnd, sourceResult, replay, returned, observed, targetLive, sourceLive⟩ :=
+    protected_f_finite_return (GF := GF) (scalar := Eq) (calls := calls)
+      (call := protector) (payload := payload) (loc := address) (publicLoc := address)
+      (tag := writerTag) (publicTag := rootTag) (target := Guarded.EmptyMain.program 0)
+      (source := Guarded.EmptyMain.program 10)
+      (xt := "arg") (xs := "arg") (kinds := protectedTags) (mt := views) (ms := views)
+      (oldT := .poison) (oldS := .poison) (p := Guarded.EmptyMain.position) (n := 4)
+      (result := publicArg) has_payload (only_writer protectedTags .poison)
+      (only_writer protectedTags .poison) rfl rfl rfl atCall
+      (Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.suffix_run 0)
+      rfl initial
+  exact ⟨sourceEnd, sourceResult, replay, returned, observed, targetLive, sourceLive⟩
+
 
 private theorem stop_lookup {i : Nat} {e : Source.Expr}
     (found : stop.threads[i]? = some (.inl e)) : False := by
@@ -670,5 +710,49 @@ theorem match_return (GF : BundledGFunctors.{0, 0, 0}) [CallResource.Resource GF
   exact ⟨ret, rfl, ⟨rest, schedule, Entry.Scheduled.prefix_run (writer_prefix 0), tail⟩,
     sourceWriter, sourceTail, replay_trans ⟨14, sourceWriter⟩ sourceTail,
     written_byte 0, written_byte 10, checkpoint_protected 0, checkpoint_protected 10, final_empty⟩
+
+theorem finite_return_refinement (GF : BundledGFunctors.{0, 0, 0})
+    [CallResource.Resource GF] [TagView.Resource GF] [HeapView.Resource GF]
+    {schedule : List Nat} {last : Example18.Pool} {value : Source.Result}
+    (run : Concurrent.PoolSteps (Entry.Scheduled.Step (program 0)) start schedule last)
+    (returned : last.threads[0]? = some (.inr value)) :
+    (∃ writerEnd writerValue,
+      Replay (Activation.Step (Guarded.EmptyMain.program 10)) 0 Guarded.EmptyMain.ready writerEnd ∧
+      writerEnd.threads[0]? = some (.inr writerValue) ∧
+      publicObservation Guarded.EmptyMain.publicArg writerValue ∧
+      CallResource.ProtectedAt (Guarded.EmptyMain.stop 0).state protector writerTag address ∧
+      CallResource.ProtectedAt writerEnd.state protector writerTag address) ∧
+    ∃ sourceEnd sourceValue,
+      Replay (Entry.Scheduled.Step (program 10)) 0 start sourceEnd ∧
+      sourceEnd.threads[0]? = some (.inr sourceValue) ∧
+      publicObservation value sourceValue ∧
+      Source.StateWF last.state ∧ Source.StateWF sourceEnd.state ∧
+      Dead last.state sourceEnd.state protector ∧
+      last.state.heap address = Sparse.empty.heap address ∧
+      sourceEnd.state.heap address = Sparse.empty.heap address := by
+  have writer := writer_return_adequacy GF
+  obtain ⟨valueEq, lastEq, _, _, _, wholeReplay, _, _, _, _, _, _⟩ :=
+    match_return GF run returned
+  subst last
+  subst value
+  have targetEmpty : stop.state.heap address = Sparse.empty.heap address := by
+    rw [show stop.state = freed from rfl, final_empty.1]
+  have sourceEmpty : stop.state.heap address = Sparse.empty.heap address := targetEmpty
+  have related : publicObservation result result := by
+    exact ⟨Or.inl rfl, trivial⟩
+  exact ⟨writer, ⟨stop, result, wholeReplay, rfl, related,
+    freed_wf, freed_wf, stop_dead, targetEmpty, sourceEmpty⟩⟩
+
+theorem finite_sample (GF : BundledGFunctors.{0, 0, 0})
+    [CallResource.Resource GF] [TagView.Resource GF] [HeapView.Resource GF] :
+    ∃ sourceEnd sourceValue,
+      Replay (Entry.Scheduled.Step (program 10)) 0 start sourceEnd ∧
+      sourceEnd.threads[0]? = some (.inr sourceValue) ∧
+      publicObservation result sourceValue ∧
+      Source.StateWF stop.state ∧ Source.StateWF sourceEnd.state ∧
+      Dead stop.state sourceEnd.state protector ∧
+      stop.state.heap address = Sparse.empty.heap address ∧
+      sourceEnd.state.heap address = Sparse.empty.heap address := by
+  exact (finite_return_refinement GF sample_target (by rfl)).2
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain

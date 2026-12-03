@@ -7,6 +7,13 @@ import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Write
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18
 
+/-- The singleton deallocation rule preserves physical well-formedness when
+the heap cell is exactly the addressed allocation. -/
+theorem free_preserves_wf {s : Sparse.State} {loc : Location}
+    (wf : Source.StateWF s) (cell : SingletonCell s.heap loc) :
+    Source.StateWF (freeCell s loc) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Prefix.free_preserves_wf wf cell
+
 /-- A path prefix names the same item or a recorded ancestor in a unique-tag tree. -/
 theorem child_or_self_of_prefix {tree : Sparse.Tree} (unique : (tree.map (·.info.tag)).Nodup)
     {parent child : Sparse.Item} (hp : parent ∈ tree) (hc : child ∈ tree)

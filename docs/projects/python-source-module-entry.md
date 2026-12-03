@@ -1695,3 +1695,96 @@ its existing [seeded operands](python-seeded-module-runner.md).
 ```sh
 make check CHECK_TARGETS=+Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Thms
 ```
+
+### Checked local-module and direct-child imports
+
+`Run.compileWithLocalModules` accepts an explicit, closed
+`LocalModules.Manifest`. Its checker takes module names, origin strings and
+source ASTs. It admits up to 32 entries and up to 32 distinct scalar or text
+literal assignments per entry. Package inputs are supplied separately as
+already initialized literal namespace snapshots. Each two-component module
+name requires its declared top-level package. The profile assumes one
+manifest per source run, a stock import binding, and an initially empty
+registry of reached children. The modeled runner resolves from the manifest
+without consulting the host.
+
+A flat import binds its module. A direct dotted import resolves the full
+child name before binding the top-level package or the leaf when an alias
+is supplied. First resolution of the child publishes its stable module
+identity on the parent. Earlier parent aliases see the publication.
+The reached child remains available for repeated imports and protected
+suite continuations. An unresolved child leaves the caller's existing
+binding and reached registry intact. The native Ordinary and Finite
+prefix correspondence covers publication, ordered writes and error delivery.
+
+Absolute named imports from a flat module or direct child resolve once and
+publish members in source order. A missing member raises `ImportError`
+with the supplied origin in its message. A missing manifest entry raises
+`ModuleNotFoundError`. For wildcard imports the module must supply an
+explicit `__all__` with up to 32 checked literal names in a list or tuple.
+Each named attribute is read and bound in that order. A missing listed
+attribute raises `AttributeError` after the earlier writes, and leaves
+later destinations alone. Module paths can be observed in the checked
+member-equality and identity assertions.
+
+The default compiler requires an explicit manifest at the supported
+import sites. The legacy replay links unchanged `testimport1.py` to
+unchanged `module1.py`. For unchanged `testimport2.py` it links the original
+`package1/module2.py` as a child of a prepared package snapshot with the
+observed scalar exports. CPython 3.13.5 executes the real package
+initializer and its relative `module3` cycle from a cold registry.
+`testimport2.py` still uses the prepared interface; the cold profile below
+admits only top-level package imports, not that fixture's direct-child and
+wildcard sequence. The fixed namespaces leave `ImportError` and `NameError`
+unavailable to the respective fixture handlers. The supplemental stock
+recipe supplies both explicitly.
+
+The profile excludes deeper package paths, relative and function-level
+imports, comma-separated plain imports, implicit child loads from
+`from package import ...`, wildcard imports of packages or modules
+without explicit `__all__`, module metadata and mutation, custom import
+hooks, cache manipulation, and general initialization.
+
+### Checked cold package with one reentering child
+
+`LocalModules.Manifest.checkCold` checks the **bodies** of one top-level
+package initializer and its single direct child (up to 32 statements each).
+The parent executes integer writes, then one `from .child import member`.
+The child executes integer writes, `from . import member` (optionally with
+an alias), and integer equality assertions. The child must end by writing the
+integer member the parent requests. The optional final parent assertion
+must test exactly that imported literal; fallible parent code after a child
+succeeds is not admitted.
+
+The cold state machine registers the empty parent, executes its prefix, and
+registers the empty child. The reentry reads the parent's **reached** binding;
+there is no snapshot and no second initialization of the parent. Execution
+publishes the finished child before the parent binds the child's member.
+An absent parent member raises the CPython 3.13.5 partially initialized
+`ImportError` in this closed-loader setting. Failure in the child removes both
+provisional entries; the state machine retains the executed prefix in its
+trace. There is no supported observer that escapes with either provisional
+object. The native import instruction commits the two completed registry
+entries on success, binds the parent's stable value, and reuses it on later
+imports. The Ordinary and Finite evaluators share this preparation, and the
+Finite projection covers the fresh success, reuse, and failure cases.
+
+The legacy replay admits unchanged `testimport3.py` with the unchanged
+`package1/__init__.py` and `package1/module3.py`, checked by SHA-256. The
+independent CPython differential checks repeated imports, a live overwritten
+parent binding, child aliases, publication, missing-member and assertion
+failures, and the excluded late-parent-failure case. In CPython that last
+case leaves the successful child cached after the parent is removed.
+
+A run supplies one cold manifest, a stock import environment, and an
+initially empty registry for its entries. The caller may import the top-level
+package by name or alias and observe its scalar members and published child.
+The profile excludes external direct-child and `from` imports into the cold
+package, implicit submodule fallback, escaping provisional objects, mixed
+cold and prepared entries, arbitrary cycles, other relative forms, hooks,
+ambient resolution, metadata, and cache mutation.
+
+```sh
+lake build --wfail +Silmaril.Languages.Python.Core.Closure.Finite.Executor.Examples +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.Thms
+python3.13 -IB scripts/check-python-cold-package.py /path/to/pinned/rigorous /tmp/cold-package.json
+```

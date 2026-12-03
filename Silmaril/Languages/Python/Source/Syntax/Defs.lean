@@ -93,6 +93,11 @@ structure ImportName where
   alias : Option Name := none
   deriving Repr
 
+/-- A plain dotted import binds the first path component. An explicit
+alias names the resolved leaf instead. -/
+def ImportName.moduleBinding (binding : ImportName) : Name :=
+  binding.alias.getD ((binding.member.splitOn ".").headD binding.member)
+
 mutual
   inductive Stmt where
     | assign (target : Name) (value : Expr)
@@ -113,7 +118,9 @@ mutual
     | while_ (condition : Expr) (body otherwise : List Stmt)
     | for_ (target : Target) (iterator : Expr) (body otherwise : List Stmt)
     | try_ (body : List Stmt) (handlers : List ExceptHandler) (otherwise cleanup : List Stmt)
+    | importModule (name : ImportName)
     | importFrom (modulePath : List Name) (level : Nat) (names : List ImportName)
+    | importStar (modulePath : List Name) (level : Nat)
     | functionDef (name : Name) (parameters : List Parameter) (body : List Stmt)
         (decorators : List Expr := []) (returnAnnotation : Option Expr := none)
     | classDef (name : Name) (bases : List Expr) (body : List Stmt)
