@@ -1,0 +1,276 @@
+module
+
+public import Silmaril.Computability.Pds.Work.Thms
+public import Silmaril.Computability.Pds.Checker.Thms
+
+/-!
+# A query-table scan called from a field loop, and a repeated nested check
+
+[The integrated machine](../Integrate/Defs.lean) checked **one** semantic condition on a
+decoded query: the queried state is among the declared ones. One key, one scan, one verdict.
+Every remaining conjunct of [the checker's](../Checker/Defs.lean) `valid` is a check **per
+item of a list** — each rule's source, each rule's popped symbol, each edge's source and
+obligations — so what is missing is not another key but a **scan that a field loop can call**:
+
+```
+                    ┌──────── the subject list's loop ────────┐
+                    │  skip i items, read item i as the key   │
+                    └───────────────────┬─────────────────────┘
+                                        │  park the encoding
+                    ┌───────────────────▼─────────────────────┐
+                    │  restore · scan the declared states     │
+                    │  flag := matches · key, table intact    │
+                    └───────────────────┬─────────────────────┘
+                                        │  no match ⇒ reject
+                    ┌───────────────────▼─────────────────────┐
+                    │  idx := idx + 1 · restore · next round  │
+                    └─────────────────────────────────────────┘
+```
+
+`TblSite`/`TblOk` is that operation's interface and `Thms.table_scan_run` its theorem: from
+**anywhere** in a traversal, with the key tallied on `key`/`keyTag`, the machine parks what is
+left of the encoding, restores it, scans the declared-states table, and returns **to a
+continuation** with
+
+* the **key preserved**, so the same key can be compared against another table;
+* the **encoding intact**, reversed on the output stack — the configuration a round starts in;
+* `flag` increased by exactly the number of matches;
+* **every other counter untouched** — in particular the round index, which is what lets the
+  scan be called from inside a loop that is itself counting. The counter states are
+  [`Work.wst`](../Work/Defs.lean) over an arbitrary base for exactly this reason.
+
+## The machine
+
+A **rescanning** loop over one site-indexed copy of the grammar's first three fields: round `i`
+re-reads the declared states and letters, loads the rule count, skips `i` rules with the
+compiled rule field, reads rule `i`'s source as the key, scans the table, rejects if it is not
+there, and advances. The encoding is re-read from the start every round, so the transition
+count is cubic in the input length — `tabBound` — and no further bookkeeping is needed.
+
+Acceptance is `tabLang`: a **complete** query encoding (the decoder's own syntax check, with
+the full-input policy) **every one of whose rules has a declared source state**.
+
+**This is one conjunct, not validation.** A rule's popped symbol, its target locations, the
+edges' sources, letters and obligation lists, the canonicality of those lists, the
+deduplication of edges and the queried root are all still unchecked, and nothing here decides
+reachability. See [docs/projects/pds-table-scan.md](../../../../docs/projects/pds-table-scan.md).
+-/
+
+@[expose] public section
+
+namespace Silmaril.Computability.Pds.Table
+
+open Silmaril.Computability.Pds
+open Silmaril.Computability.Pds.Encode
+open Silmaril.Computability.Pds.Machine
+open Silmaril.Computability.Pds.Stage
+open Silmaril.Computability.Pds.Grammar
+open Silmaril.Computability.Pds.Work
+open Turing
+
+/-! ## Two more statements -/
+
+section Stmts
+
+variable {Λ : Type}
+
+/-- Record one tick on a counter and continue: the round index, advanced. -/
+def pushStmt (d : Ctr) (cont : Λ) : TM2.Stmt alph Λ St :=
+  TM2.Stmt.push (.ctr d) (fun _ => ()) (TM2.Stmt.goto fun _ => cont)
+
+/-- **A failed membership rejects immediately**; a match continues to `cont`. This is the
+verdict of one round, and why no failure counter is needed. -/
+def flagContStmt (cont : Λ) : TM2.Stmt alph Λ St :=
+  TM2.Stmt.pop (.ctr .flag)
+    (fun _ v => match v with
+      | none => .reject
+      | some _ => .start)
+    (TM2.Stmt.branch (fun s => s == .reject) TM2.Stmt.halt (TM2.Stmt.goto fun _ => cont))
+
+/-- Accept. -/
+def acceptStmt : TM2.Stmt alph Λ St :=
+  TM2.Stmt.load (fun _ => St.accept) TM2.Stmt.halt
+
+end Stmts
+
+/-! ## The scan, as an operation a field loop calls -/
+
+/-- **The labels a table scan needs**, beyond [the comparison pipeline's](../Work/Defs.lean)
+own: park the rest of the encoding, restore it, read the table's length prefix, and — once the
+scan is done — park what it left unread and return to a continuation. -/
+structure TblSite (Λ : Type) where
+  /-- Park what is left of the input, so the whole encoding is on the output stack. -/
+  park : Λ
+  /-- Restore the encoding onto the input stack. -/
+  rst2 : Λ
+  /-- The table's length prefix, first bit. -/
+  tl1 : Λ
+  /-- The table's length prefix, second bit. -/
+  tl2 : Λ
+  /-- The comparison pipeline. -/
+  scan : ScanSite Λ
+  /-- Where the operation returns. -/
+  cont : Λ
+
+/-- **A machine implements a table scan**: every hypothesis is `rfl` for a program written as
+the site dictates. -/
+structure TblOk {Λ : Type} (M : Λ → TM2.Stmt alph Λ St) (site : TblSite Λ) : Prop where
+  /-- The rest of the encoding is parked. -/
+  hpark : M site.park = shiftStmt site.park site.rst2
+  /-- The encoding is restored. -/
+  hrst2 : M site.rst2 = restoreStmt site.rst2 site.tl1
+  /-- The table's length prefix. -/
+  htl1 : M site.tl1 = pairFirst site.tl2
+  /-- The table's length prefix, counted. -/
+  htl2 : M site.tl2 = numSecondCtr .c0 site.tl1 site.scan.sloop
+  /-- The comparison pipeline. -/
+  hscan : ScanOk M site.scan
+  /-- What the scan left unread is parked, and the operation returns. -/
+  hfin : M site.scan.fin = shiftStmt site.scan.fin site.cont
+
+/-! ## The conjunct -/
+
+/-- **The conjunct this machine decides**: every rule's source is a declared state. It is the
+first factor of [the checker's](../Checker/Defs.lean) `ruleOk`, and of
+`Encode.Query.wellFormed`'s rules clause. -/
+def rulesScoped (q : Query) : Bool :=
+  q.rules.all fun r => decide ((Sum.inl r.source : Nat ⊕ Nat) ∈ q.states)
+
+/-- The same conjunct on the tuple the machine reads. -/
+def tupleScoped (t : QueryTuple) : Bool :=
+  t.2.2.1.all fun r => decide ((Sum.inl r.1 : Nat ⊕ Nat) ∈ t.1)
+
+/-- **The machine's language**: a complete query encoding every one of whose rules has a
+declared source state. -/
+def tabLang (bs : List Bool) : Bool :=
+  match specQuery bs with
+  | some (t, []) => tupleScoped t
+  | _ => false
+
+/-! ## The round traversal's fields
+
+The grammar's own shapes at the sites reserved for a repeated check: the compiler's theorems
+apply to them unchanged, so the round's traversal of the declared states, the declared letters
+and a skipped rule is verified by instantiation. -/
+
+/-- A declared state, on the round's traversal. -/
+def fRState : Field QLbl (Nat ⊕ Nat) := fStateAt .rst .rsn
+
+/-- The declared states, on the round's traversal. -/
+def fRStates : Field QLbl (List (Nat ⊕ Nat)) := fListAt .rstates fRState
+
+/-- The declared letters, on the round's traversal. -/
+def fRLetters : Field QLbl (List Nat) := fListAt .rletters (fNumAt .rle)
+
+/-- A target, on the round's traversal. -/
+def fRTarget : Field QLbl TargetTuple := prodF (fNumAt .rlc) (fListAt .rpush (fNumAt .rpu))
+
+/-- A rule's targets, on the round's traversal. -/
+def fRTargets : Field QLbl (List TargetTuple) := fListAt .rtargets fRTarget
+
+/-- **A skipped rule**, on the round's traversal: the compiled rule field, whose exit is the
+subject list's loop. -/
+def fRRule : Field QLbl RuleTuple := prodF (fNumAt .rrs) (prodF (fNumAt .rrp) fRTargets)
+
+/-! ## The machine -/
+
+/-- **The program**: the grammar's decoder, a completeness check at the finish, and the round
+loop. Only the finish and the reserved `val` labels differ from `queryProgram`, so the whole
+verified decoder — including the traversal a round re-runs — is inherited. -/
+def tabProgram : QLbl → TM2.Stmt alph QLbl St
+  -- the syntax pass ends with the complete-input policy, then the first round is set up
+  | .done => inputDoneStmt (.val .rstA)
+  -- locating the item this round checks
+  | .val .dsp => loopCtr .skip (.num .rrs .p1) (.val .kn1)
+  | .val .kn1 => pairFirst (.val .kn2)
+  | .val .kn2 => numSecondCtr .key (.val .kn1) (.val .clr0)
+  | .val .clr0 => clearStmt .c0 (.val .clr0) (.val .park)
+  -- the table scan
+  | .val .park => shiftStmt (.val .park) (.val .rst2)
+  | .val .rst2 => restoreStmt (.val .rst2) (.val .tl1)
+  | .val .tl1 => pairFirst (.val .tl2)
+  | .val .tl2 => numSecondCtr .c0 (.val .tl1) (.val .tloop)
+  | .val .tloop => loopCtr .c0 (.val .ti1) (.val .tfin)
+  | .val .ti1 => pairFirst (.val .ti2)
+  | .val .ti2 => tagSecondTally .itemTag (.val .tn1) (.val .tn1)
+  | .val .tn1 => pairFirst (.val .tn2)
+  | .val .tn2 => numSecondCtr .item (.val .tn1) (.val .tdupK)
+  | .val .tdupK => dupStmt .key .aux .bak (.val .tdupK) (.val .tdupKT)
+  | .val .tdupKT => dupStmt .keyTag .auxTag .bakTag (.val .tdupKT) (.val .trstK)
+  | .val .trstK => copyStmt .bak .key (.val .trstK) (.val .trstKT)
+  | .val .trstKT => copyStmt .bakTag .keyTag (.val .trstKT) (.val .teqI)
+  | .val .teqI => eqStmt .item .aux (.val .teqI) (.val .teqT) (.val .tclrI)
+  | .val .teqT => eqStmt .itemTag .auxTag (.val .teqT) (.val .tsetF) (.val .tclrI)
+  | .val .tsetF => setFlagStmt (.val .tclrI)
+  | .val .tclrI => clearStmt .item (.val .tclrI) (.val .tclrA)
+  | .val .tclrA => clearStmt .aux (.val .tclrA) (.val .tclrIT)
+  | .val .tclrIT => clearStmt .itemTag (.val .tclrIT) (.val .tclrAT)
+  | .val .tclrAT => clearStmt .auxTag (.val .tclrAT) (.val .tloop)
+  | .val .tfin => shiftStmt (.val .tfin) (.val .rvd)
+  -- the round's verdict, and the next round
+  | .val .rvd => flagContStmt (.val .clrF)
+  | .val .clrF => clearStmt .flag (.val .clrF) (.val .clrK)
+  | .val .clrK => clearStmt .key (.val .clrK) (.val .inc)
+  | .val .inc => pushStmt .idx (.val .rstA)
+  | .val .rstA => restoreStmt (.val .rstA) (.val .dupI)
+  | .val .dupI => dupStmt .idx .skip .bk3 (.val .dupI) (.val .cpI)
+  | .val .cpI => copyStmt .bk3 .idx (.val .cpI) (.lst .rstates .l1)
+  -- every rule has been checked
+  | .val .exh => shiftStmt (.val .exh) (.val .acc)
+  | .val .acc => acceptStmt
+  | l => queryProgram l
+
+/-- **The machine**, bundled. Its input alphabet is `Bool`, so `Turing.initList` starts it
+directly. -/
+def tabReader : FinTM2 where
+  K := Stk
+  k₀ := .inp
+  k₁ := .out
+  Γ := alph
+  Λ := QLbl
+  main := .lst ListSite.states LPos.l1
+  σ := St
+  initialState := .start
+  m := tabProgram
+
+/-- This machine's comparison pipeline. -/
+def tabScan : ScanSite QLbl where
+  sloop := .val .tloop
+  it1 := .val .ti1
+  it2 := .val .ti2
+  in1 := .val .tn1
+  in2 := .val .tn2
+  dupK := .val .tdupK
+  dupKT := .val .tdupKT
+  rstK := .val .trstK
+  rstKT := .val .trstKT
+  eqI := .val .teqI
+  eqT := .val .teqT
+  setF := .val .tsetF
+  clrI := .val .tclrI
+  clrA := .val .tclrA
+  clrIT := .val .tclrIT
+  clrAT := .val .tclrAT
+  fin := .val .tfin
+
+/-- This machine's instance of the table-scan operation: the scan returns to the round's
+verdict. -/
+def tabSite : TblSite QLbl where
+  park := .val .park
+  rst2 := .val .rst2
+  tl1 := .val .tl1
+  tl2 := .val .tl2
+  scan := tabScan
+  cont := .val .rvd
+
+/-! ## The bounds -/
+
+/-- One round: a traversal of the encoding, a scan per declared state, and the bookkeeping
+between rounds. -/
+def roundBound (L : Nat) : Nat := (L + 2) * (10 * L + 70)
+
+/-- **The machine's transition bound**: cubic in the input length — one round per rule, each
+re-reading the encoding and scanning the declared states. -/
+def tabBound (L : Nat) : Nat := (L + 2) * roundBound L + (10 * L + 20)
+
+end Silmaril.Computability.Pds.Table
