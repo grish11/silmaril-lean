@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example.Defs
-public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.Defs
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example
 
 public section
@@ -87,5 +86,22 @@ theorem copy_conflicts_represented_reserved :
       ReadReservedControl next Guarded.EmptyMain.address Guarded.EmptyMain.writerTag .poison ∧
       ¬ TagView.Mixed.ReservedControl next Guarded.EmptyMain.address Guarded.EmptyMain.writerTag .poison :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example.copy_conflicts_represented_reserved
+
+/-- Match the actual foreign read with unequal conflict bits at input.
+The strong ensuring-access token is carried through the read as the frame. -/
+theorem match_conflicts_represented_reserved :
+    ⊢ |==> ∃ names : Composite.Names,
+      WithReadPublicHeap (GF := GF) names ∅ ∅ Eq reservedMaps conflictedState conflictedState ∗
+      Results names.borrow.tags names.publicCalls [.poison] [.poison] ∗
+      CallResource.Fragment names.borrow.calls Guarded.EmptyMain.protector Guarded.EmptyMain.payload ∗
+      ⌜Source.PrimStep Source.CopyBindHead (.copy (.place reservedCopyPlace))
+          Guarded.EmptyMain.protectedState (.val [.poison]) conflictedState [] ∧
+        Source.PrimStep Source.CopyBindHead (.copy (.place reservedCopyPlace))
+          conflictedState (.val [.poison]) conflictedState [] ∧
+        Source.StateWF conflictedState ∧ Source.StateWF conflictedState ∧
+        CallResource.ProtectedAt conflictedState Guarded.EmptyMain.protector Guarded.EmptyMain.writerTag Guarded.EmptyMain.address ∧
+        ReadReservedControl conflictedState Guarded.EmptyMain.address Guarded.EmptyMain.writerTag .poison ∧
+        conflictedWriter.effective Guarded.EmptyMain.address.2 = ⟨.initialized, .reserved true⟩⌝ :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example.match_conflicts_represented_reserved
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example

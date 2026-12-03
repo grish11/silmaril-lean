@@ -43,6 +43,12 @@ theorem interpretation : TagView.Mixed.Interpretation protectedTags views views
 theorem call_interpretation : CallResource.Interprets calls protectedState :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.interprets
 
+/-- Physical relation at the paired prologue before the writer is dispatched. -/
+theorem state_related :
+    StateRel Eq (heapletProjection protectedState.blocks.layout protectedTags views)
+      (callProjection protectedState.blocks.layout calls) protectedState protectedState :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.related
+
 /-- The original Reserved write selects the checked tree effect. -/
 theorem write_run :
     ProtectedWrite.write oldTree protectedState.calls ⟨address, writerTag, 1⟩ = some writtenTree :=

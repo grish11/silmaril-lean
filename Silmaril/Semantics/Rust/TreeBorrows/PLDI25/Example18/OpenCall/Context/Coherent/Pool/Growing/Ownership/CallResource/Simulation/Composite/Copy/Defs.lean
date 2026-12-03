@@ -41,20 +41,25 @@ def ReadEntries (p : Sparse.Place) (calls : List CallId) (source target : Sparse
       ReadEntry (accessRelation a.info.path (Sparse.tagPath (source.map Sparse.Item.info) p.tag))
         (protectorActive calls a.info.protector) (a.effective off) physical
 
-/-- Stable entry pairs and the forward Frozen/Active pair on an unprotected
-foreign read. The latter leaves the source Frozen and freezes the target. -/
-inductive UpdatingEntry (rel : Relation) (liveProt : Bool) : LazyPermission → LazyPermission → Prop where
-  | stable {a b : LazyPermission} : ReadEntry rel liveProt a b → UpdatingEntry rel liveProt a b
-  | freeze (foreign : rel.isLocal = false) (inactive : liveProt = false) :
-      UpdatingEntry rel liveProt ⟨.initialized, .frozen⟩ ⟨.initialized, .active⟩
+/-- Stable pairs and the two directional pairs that converge on a foreign read.
+The conflict arm requires the Reserved read interpretation at the world boundary. -/
+inductive UpdatingEntry (rel : Relation) (liveProt : Bool) :
+    LazyPermission → LazyPermission → (allowConflict : Bool := false) → Prop where
+  | stable {a b : LazyPermission} {allowConflict : Bool} :
+      ReadEntry rel liveProt a b → UpdatingEntry rel liveProt a b allowConflict
+  | freeze {allowConflict : Bool} (foreign : rel.isLocal = false) (inactive : liveProt = false) :
+      UpdatingEntry rel liveProt ⟨.initialized, .frozen⟩ ⟨.initialized, .active⟩ allowConflict
+  | conflict (foreign : rel.isLocal = false) (active : liveProt = true) :
+      UpdatingEntry rel liveProt ⟨.initialized, .reserved true⟩ ⟨.initialized, .reserved false⟩ true
 
-/-- At every covered offset the target's explicit entry admits either
-the stable directional cases or a foreign read freezing Active. -/
-def UpdatingEntries (p : Sparse.Place) (calls : List CallId) (source target : Sparse.Tree) : Prop :=
+/-- Each covered pair admits the stable or freezing cases, with the live
+foreign Reserved conflict case explicitly enabled for the read interpretation. -/
+def UpdatingEntries (p : Sparse.Place) (calls : List CallId) (source target : Sparse.Tree)
+    (allowConflict : Bool := false) : Prop :=
   ∀ a ∈ source, ∀ b ∈ target, a.info.path = b.info.path → ∀ off ∈ p.offsets,
     ∃ old, b.entries off = some old ∧
       UpdatingEntry (accessRelation a.info.path (Sparse.tagPath (source.map Sparse.Item.info) p.tag))
-        (protectorActive calls a.info.protector) (a.effective off) old
+        (protectorActive calls a.info.protector) (a.effective off) old allowConflict
 
 /-- The changed allocation carries no represented target view byte or
 strong-call location. Entries at other blocks may remain represented. -/
@@ -113,7 +118,20 @@ def ReadReservedControl (t : Sparse.State) (loc : Location) (tag : Sparse.Numeri
     ReadReservedShape (tree.map (Sparse.Item.project loc.2)) writer.info.path
 
 variable {GF : BundledGFunctors} [TagView.Resource GF] [CallResource.Public.Resource GF]
+
 local bi (IProp GF)
+
+section
+variable [HeapView.Resource GF] [CallResource.Resource GF] [CallResource.Simulation.Program.Resource GF]
+  [Taint.Resource GF]
+
+/-- The same public-heap composite in read mode. Only its Reserved clause
+changes. The call, tag and heap authorities stay at the same names. -/
+def WithReadPublicHeap (names : Names) (targetProgram sourceProgram : CallResource.Simulation.Program.Table)
+    (scalar : OpenCall.ScalarRel) (maps : Maps) (t s : Sparse.State) : IProp GF :=
+  WithPublicHeap names targetProgram sourceProgram scalar maps t s ReadReservedControl
+
+end
 
 /-- Pointwise scalar resources in physical copy order. -/
 def Results (tags publicCalls : GName) : Sparse.Value → Sparse.Value → IProp GF

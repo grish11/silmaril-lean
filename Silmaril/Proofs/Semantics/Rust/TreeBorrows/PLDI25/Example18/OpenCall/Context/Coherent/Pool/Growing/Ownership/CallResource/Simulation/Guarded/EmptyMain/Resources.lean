@@ -148,7 +148,7 @@ private theorem projection_key {c : CallId} {entries : List (Tag × Location)}
   | none => simp [lookup] at found
   | some payload => exact (call_key lookup).1
 
-private theorem related :
+theorem related :
     StateRel Eq (heapletProjection protectedState.blocks.layout protectedTags views)
       (callProjection protectedState.blocks.layout calls) protectedState protectedState := by
   refine ⟨fun _ => rfl, blocks_related, rfl, rfl, rfl, ?_, ?_, ?_⟩
