@@ -34,6 +34,15 @@ theorem effect_trace {table : OpenCall.Program} (value : Int) (found : table "f"
       publicArg.toExpr (written value) :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.effect_trace value found
 
+/-- The installed prologue represents the Reserved byte in both heap views. -/
+theorem interpretation : TagView.Mixed.Interpretation protectedTags views views
+    protectedState protectedState :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.interpretation
+
+/-- The prologue's call table records the physical ensuring-access protector. -/
+theorem call_interpretation : CallResource.Interprets calls protectedState :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.interprets
+
 /-- The original Reserved write selects the checked tree effect. -/
 theorem write_run :
     ProtectedWrite.write oldTree protectedState.calls ⟨address, writerTag, 1⟩ = some writtenTree :=

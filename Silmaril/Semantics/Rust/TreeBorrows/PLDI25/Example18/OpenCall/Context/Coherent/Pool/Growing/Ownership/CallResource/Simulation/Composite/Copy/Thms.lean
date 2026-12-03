@@ -311,10 +311,51 @@ theorem match_freezing_public (names : Names)
         Results names.borrow.tags names.publicCalls vt vs ∗ frame :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.match_freezing_public names boundT boundS size positive sourceAt targetAt sourceStable entries children support safe actual frame
 
+/-- The activation-ready Reserved view entails the frozen live Reserved read slice. -/
+theorem read_reserved_of_strict {t : Sparse.State} {loc : Location}
+    {tag : Sparse.NumericTag} {value : Sparse.Scalar} (old : TagView.Mixed.ReservedControl t loc tag value) :
+    ReadReservedControl t loc tag value :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.read_reserved_of_strict
+    old
+
+/-- Restore the live Reserved read slice at the actual touched-offset successor. -/
+theorem read_reserved_inside {t : Sparse.State} {blocks : Sparse.Blocks} {p : Sparse.Place}
+    {loc : Location} {tag : Sparse.NumericTag} {value : Sparse.Scalar}
+    (read : t.blocks.read t.calls p = some blocks) (inside : loc ∈ p.locations)
+    (wf : Source.StateWF t) (old : ReadReservedControl t loc tag value) :
+    ReadReservedControl { t with blocks } loc tag value :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.read_reserved_inside
+    read inside wf old
+
+/-- A physical read through a distinct tag conflicts a represented unconflicted reservation. -/
+theorem read_distinct_conflicts_reserved {t : Sparse.State} {blocks : Sparse.Blocks} {p : Sparse.Place}
+    {loc : Location} {tag : Sparse.NumericTag} {value : Sparse.Scalar}
+    (read : t.blocks.read t.calls p = some blocks) (inside : loc ∈ p.locations)
+    (different : tag ≠ p.tag) (wf : Source.StateWF t)
+    (old : TagView.Mixed.ReservedControl t loc tag value) :
+    (∃ tree writer, blocks loc.1 = some tree ∧
+      tree.find? (fun item => item.info.tag == tag) = some writer ∧
+      writer.effective loc.2 = ⟨.initialized, .reserved true⟩) ∧
+    ¬ TagView.Mixed.ReservedControl { t with blocks } loc tag value :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.read_distinct_conflicts_reserved
+    read inside different wf old
+
+/-- The existing stable-source directional fragment rules out that conflict transition. -/
+theorem updating_read_excludes_reserved {t : Sparse.State} {p : Sparse.Place} {next : Sparse.Blocks}
+    {st tt : Sparse.Tree} {loc : Location} {tag : Sparse.NumericTag} {value : Sparse.Scalar}
+    (targetAt : t.blocks p.location.1 = some tt)
+    (related : ProtectedWrite.SparseTreeEqual t.calls .forwards st tt)
+    (sourceStable : Materialized p t.calls st) (entries : UpdatingEntries p t.calls st tt)
+    (read : t.blocks.read t.calls p = some next) (inside : loc ∈ p.locations)
+    (different : tag ≠ p.tag) (wf : Source.StateWF t)
+    (old : TagView.Mixed.ReservedControl t loc tag value) : False :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.updating_read_excludes_reserved
+    targetAt related sourceStable entries read inside different wf old
+
 /-- Match a public freezing copy and return both physical state well-formedness
 witnesses. Target input WF supplies lazy-permission initialization for represented
-views and realized ancestry for private-range exclusion. Touched Reserved
-views still require separate exclusion. -/
+views and realized ancestry for private-range exclusion. The admitted
+read entries rule out overlap with an unconflicted Reserved view. -/
 theorem match_freezing_public_wf (names : Names)
     {targetProgram sourceProgram : CallResource.Simulation.Program.Table}
     {scalar : OpenCall.ScalarRel} {maps : Maps} {t s next : Sparse.State}
@@ -323,8 +364,6 @@ theorem match_freezing_public_wf (names : Names)
     (size : q.size = p.size) (positive : p.size ≠ 0)
     (sourceAt : s.blocks p.location.1 = some st) (targetAt : t.blocks p.location.1 = some tt)
     (sourceStable : Materialized p s.calls st) (entries : UpdatingEntries p s.calls st tt)
-    (reserved : ∀ {tag loc}, get? maps.tags tag = some .reserved →
-      loc ∈ p.locations → TagView.viewByte maps.target tag loc = none)
     (targetWF : Source.StateWF t) (sourceWF : Source.StateWF s)
     (safe : ∃ result after children, Source.PrimStep hs (.copy (.place p)) s result after children)
     (actual : Source.PrimStep ht (.copy (.place q)) t out next spawned) (frame : IProp GF) :
@@ -338,7 +377,7 @@ theorem match_freezing_public_wf (names : Names)
         WithPublicHeap names targetProgram sourceProgram scalar maps next back ∗
         Results names.borrow.tags names.publicCalls vt vs ∗ frame :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.match_freezing_public_wf
-    names boundT boundS size positive sourceAt targetAt sourceStable entries reserved
+    names boundT boundS size positive sourceAt targetAt sourceStable entries
     targetWF sourceWF safe actual frame
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy

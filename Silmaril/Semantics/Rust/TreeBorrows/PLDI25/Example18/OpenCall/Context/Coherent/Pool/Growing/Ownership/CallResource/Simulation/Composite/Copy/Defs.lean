@@ -90,6 +90,28 @@ structure ReadViewSupport (maps : Maps) (t : Sparse.State) (p : Sparse.Place) : 
     loc ∈ p.locations → ∀ tree, t.blocks loc.1 = some tree → ∀ item ∈ tree,
       (item.effective loc.2).WellFormed
 
+/-- The live Reserved slice of `logical_state.v:bor_state_post_unq`.
+A foreign read can conflict a protected reservation or freeze its ancestors. -/
+def ReadReservedShape (tree : Tree) (via : Tag) : Prop :=
+  ∀ n ∈ tree,
+    match accessRelation n.tag via with
+    | .self => ∃ conflicted, n.perm = ⟨.initialized, .reserved conflicted⟩
+    | .descendant _ => n.perm.permission ≠ .disabled
+    | .ancestor true => n.perm.permission = .disabled
+    | .ancestor false => True
+    | .cousin => n.perm.init = .lazy ∨ n.perm.permission ≠ .active
+
+/-- Physical read control for a live Reserved view. The activation-ready
+`TagView.Mixed.ReservedControl` additionally requires unconflicted Reserved
+and Active ancestors. -/
+def ReadReservedControl (t : Sparse.State) (loc : Location) (tag : Sparse.NumericTag)
+    (value : Sparse.Scalar) : Prop :=
+  t.heap loc = some value ∧ ∃ tree writer,
+    t.blocks loc.1 = some tree ∧
+    tree.find? (fun item => item.info.tag == tag) = some writer ∧
+    protectorActive t.calls writer.info.protector = true ∧
+    ReadReservedShape (tree.map (Sparse.Item.project loc.2)) writer.info.path
+
 variable {GF : BundledGFunctors} [TagView.Resource GF] [CallResource.Public.Resource GF]
 local bi (IProp GF)
 

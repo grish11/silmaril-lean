@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.Defs
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Program.Thms
@@ -11,6 +12,8 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coh
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.PublicScalar.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Sparse.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Source.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.Thms
 
 public section
 namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example
@@ -723,16 +726,6 @@ private theorem freeze_wf (c : Bool) (perm : Permission) : Source.StateWF (freez
       cases List.mem_singleton.mp hs
       simp [accessRelation] at rel
 
-private theorem freezing_reserved {tag : Sparse.NumericTag} {loc : Location}
-    (kindAt : get? freezeMaps.tags tag = some .reserved) (_inside : loc ∈ freezePlace.locations) :
-    TagView.viewByte freezeMaps.target tag loc = none := by
-  cases found : TagView.viewByte (freezeView false) tag loc with
-  | none => exact found
-  | some value =>
-    rcases mixed_view_byte found with ⟨rfl, _⟩ | ⟨rfl, _, _⟩
-    · cases (show some TagView.Kind.publicTag = some .reserved from kindAt)
-    · cases (show some TagView.Kind.localTag = some .reserved from kindAt)
-
 private theorem freeze_calls :
     CallResource.Interprets ∅ (freezeState false .active) ∧
       CallResource.Interprets ∅ (freezeState true .frozen) := by
@@ -944,7 +937,7 @@ theorem copy_freezes_child :
   have matchStep := match_freezing_public_wf (GF := GF) names (maps := freezeMaps)
     (targetProgram := ∅) (sourceProgram := ∅) (scalar := PublicScalar.Observation)
     Source.HeadBounds.copyBind Source.HeadBounds.copyBind rfl (by decide) rfl rfl freeze_stable
-    freeze_entries freezing_reserved (freeze_wf false .active)
+    freeze_entries (freeze_wf false .active)
     (freeze_wf true .frozen) ⟨_, _, _, freezing_step frozen_source_read⟩
     (freezing_step frozen_target_read)
     iprop(ghost_map_elem names.borrow.target .discard (1, 1) freezeBytes ∗
@@ -978,5 +971,139 @@ theorem copy_freezes_child :
     localTag localTarget localSource
   exact pure_intro ⟨frozen_changed, freezing_step frozen_target_read, sourceStep,
     insideControl, outsideControl, privateTarget, privateSource, targetWF, sourceWF⟩
+
+section ReservedCopy
+
+open CallResource.Simulation.Guarded.EmptyMain
+  (allocated opened protectedState protectedTags views address rootTag writerTag calls protector)
+
+private theorem prologue_wf : Source.StateWF protectedState := by
+  have emptyWF : Source.StateWF Sparse.empty := by
+    refine ⟨⟨⟨⟨[], ?_⟩, ⟨[], ?_⟩, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩
+    all_goals simp [Sparse.empty, Sparse.Blocks.layout]
+  have allocatedWF : Source.StateWF allocated :=
+    Entry.Allocation.state_with_cell_wf emptyWF ⟨by simp [Sparse.empty], .inl rfl⟩ .poison
+  let view : HeapletView := ⟨fun _ => False, fun _ _ => False⟩
+  let own : CallMap := fun _ => none
+  have related : StateRel Eq view own allocated allocated := by
+    refine ⟨fun _ => rfl, ?_, rfl, rfl, rfl, ?_, by simp [own], by simp [own, CallMap.uniqueOwner]⟩
+    · intro b
+      by_cases root : b = address.1
+      · subst b
+        change ProtectedWrite.SparseTreeEqual _ .forwards [Entry.Allocation.root rootTag]
+          [Entry.Allocation.root rootTag]
+        intro off
+        refine ⟨rfl, ?_⟩
+        intro x hx y hy _
+        rw [List.mem_singleton.mp hx, List.mem_singleton.mp hy]
+        exact ⟨rfl, .refl _⟩
+      · simp [allocated, Entry.Allocation.withCell, Sparse.empty, replaceBlock, root, ProtectorEnd.BlockEqual]
+    · exact fun _ _ => Or.inl (fun scalar lookup => ⟨scalar, lookup, rfl⟩)
+  obtain ⟨_, _, wt, ws, paired, fresh, below⟩ :=
+    Entry.start_entry_call (programT := fun _ => none) (programS := fun _ => none)
+      related allocatedWF allocatedWF (by simp [Entry.OwnersBelow, own])
+  have rootAt : opened.blocks address.1 = some [Entry.Allocation.root rootTag] := rfl
+  obtain ⟨_, _, _, result, _⟩ :=
+    Entry.retag_common_root paired wt ws rootAt rootAt rfl rfl fresh
+      (Entry.next_call_no_protector allocatedWF) below
+  exact result
+
+private theorem reserved_is_public :
+    ¬ (heapletProjection protectedState.blocks.layout protectedTags views).privateAt
+      (callProjection protectedState.blocks.layout calls) address := by
+  have kind {tag : Sparse.NumericTag} {actual : TagView.Kind}
+      (atTag : get? protectedTags tag = some actual) :
+      actual = .publicTag ∨ actual = .reserved := by
+    by_cases writer : tag = writerTag
+    · subst tag
+      exact Or.inr (Option.some.inj atTag.symm)
+    by_cases root : tag = rootTag
+    · subst tag
+      exact Or.inl (Option.some.inj atTag.symm)
+    · simp [CallResource.Simulation.Guarded.EmptyMain.protectedTags,
+        CallResource.Simulation.Guarded.EmptyMain.publicTags, Iris.Std.get?_insert_ne,
+        Ne.symm writer, Ne.symm root, Iris.Std.get?_empty] at atTag
+  rintro (⟨tag, atTag, _⟩ | ⟨_, _, _, ⟨tag, _, atTag, _⟩, _, _⟩)
+  · rcases kind atTag with impossible | impossible <;> cases impossible
+  · rcases kind atTag with impossible | impossible <;> cases impossible
+
+theorem copy_conflicts_represented_reserved :
+    get? protectedTags rootTag = some .publicTag ∧
+    get? protectedTags writerTag = some .reserved ∧
+    TagView.viewByte views writerTag address = some .poison ∧
+    TagView.Mixed.Interpretation protectedTags views views protectedState protectedState ∧
+    (¬ (heapletProjection protectedState.blocks.layout protectedTags views).privateAt
+      (callProjection protectedState.blocks.layout calls) address) ∧
+    ∃ next,
+      Source.PrimStep Source.CopyBindHead (.copy (.place ⟨address, rootTag, 1⟩))
+        protectedState (.val [.poison]) next [] ∧
+      Source.StateWF protectedState ∧ Source.StateWF next ∧
+      CallResource.Interprets calls next ∧
+      (∃ tree writer, next.blocks address.1 = some tree ∧
+        tree.find? (fun item => item.info.tag == writerTag) = some writer ∧
+        writer.effective address.2 = ⟨.initialized, .reserved true⟩) ∧
+      ReadReservedControl next address writerTag .poison ∧
+      ¬ TagView.Mixed.ReservedControl next address writerTag .poison := by
+  let p : Sparse.Place := ⟨address, rootTag, 1⟩
+  let writer := Entry.reservedChild [rootTag] writerTag protector address.2
+  let conflicted : Sparse.Item :=
+    { writer with entries := fun off =>
+      if off = address.2 then some ⟨.initialized, .reserved true⟩ else writer.entries off }
+  let blocks := replaceBlock protectedState.blocks address.1 [Entry.Allocation.root rootTag, conflicted]
+  have inside : address ∈ p.locations := by decide
+  have run : protectedState.blocks.read protectedState.calls p = some blocks := by
+    have offsets : p.offsets = [0] := by decide
+    have rootAt : (Entry.Allocation.root rootTag).readAt protectedState.calls [rootTag] 0 =
+        some ⟨.initialized, .active⟩ := rfl
+    have childAt : writer.readAt protectedState.calls [rootTag] 0 =
+        some ⟨.initialized, .reserved true⟩ := by
+      change applyAccessPerm .read (.ancestor true) true ⟨.initialized, .reserved false⟩ = _
+      simp [applyAccessPerm, applyAccessPermInner, Relation.isLocal, afterAccessInit]
+    have root : (Entry.Allocation.root rootTag).read protectedState.calls [rootTag] p.offsets =
+        some (Entry.Allocation.root rootTag) := by
+      simp only [Sparse.Item.read, offsets, List.all_cons, List.all_nil, rootAt, Option.isSome_some,
+        Bool.and_true, ite_true, Option.some.injEq]
+      congr 1
+      funext off
+      by_cases h : off = 0
+      · simp [h, rootAt]
+      · simp [h, Entry.Allocation.root]
+    have child : writer.read protectedState.calls [rootTag] p.offsets = some conflicted := by
+      simp only [Sparse.Item.read, offsets, List.all_cons, List.all_nil, childAt, Option.isSome_some,
+        Bool.and_true, ite_true, Option.some.injEq]
+      congr 1
+      funext off
+      by_cases h : off = 0
+      · simp [h, childAt]
+      · simp [h]
+    have atBlock : protectedState.blocks p.location.1 = some [Entry.Allocation.root rootTag, writer] := rfl
+    have present : ([Entry.Allocation.root rootTag, writer].map Sparse.Item.info).any
+        (fun info => info.tag == p.tag) = true := rfl
+    have path : Sparse.tagPath ([Entry.Allocation.root rootTag, writer].map Sparse.Item.info) p.tag =
+        [rootTag] := rfl
+    have mapped : [Entry.Allocation.root rootTag, writer].mapM
+        (fun item => item.read protectedState.calls [rootTag] p.offsets) =
+        some [Entry.Allocation.root rootTag, conflicted] := by
+      simp [List.mapM_cons, root, child, bind, Option.pure_def]
+    simp only [Sparse.Blocks.read, atBlock, bind, Option.bind_some, present, ite_true, path]
+    change ([Entry.Allocation.root rootTag, writer].mapM
+      (fun item => item.read protectedState.calls [rootTag] p.offsets) >>= _) = _
+    rw [mapped]
+    rfl
+  let next : Sparse.State := { protectedState with blocks }
+  have copy : protectedState.copy p = some ([.poison], next) :=
+    (Sparse.State.copy_positive_iff _ _ _ _ (by decide)).mpr ⟨rfl, blocks, run, rfl⟩
+  have represented := CallResource.Simulation.Guarded.EmptyMain.interpretation
+  have before : TagView.Mixed.ReservedControl protectedState address writerTag .poison :=
+    represented.target.control (kind := .reserved) rfl rfl
+  have conflict := read_distinct_conflicts_reserved run inside (by decide) prologue_wf before
+  have copyStep := (Source.prim_step_copy_iff Source.HeadBounds.copyBind _ _ _ _ _).mpr ⟨_, copy, rfl, rfl⟩
+  exact ⟨rfl, rfl, rfl, represented, reserved_is_public, next, copyStep, prologue_wf,
+    Source.copy_preserves_wf prologue_wf copy,
+    read_calls (maps := { Maps.empty with calls := calls }) run
+      CallResource.Simulation.Guarded.EmptyMain.call_interpretation,
+    conflict.1, read_reserved_inside run inside prologue_wf (read_reserved_of_strict before), conflict.2⟩
+
+end ReservedCopy
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example
