@@ -137,10 +137,11 @@ theorem tabReader_decides (bs : List Bool) :
         (accepts c = true → ∃ cs : Ctr → List Unit, c = hlt .accept [] bs.reverse cs) :=
   Proofs.Computability.Pds.Table.tabReader_decides bs
 
-/-- The machine's initial configuration is `Turing.initList`'s. -/
+/-- The machine's initial configuration is `Turing.initList`'s, so `Turing.initList` starts it
+directly on a bit string. -/
 theorem tabReader_initList (bs : List Bool) :
     Turing.initList tabReader bs = cfg .start (QLbl.lst ListSite.states LPos.l1) bs [] noCtr :=
-  Proofs.Computability.Pds.Grammar.queryReader_initList bs
+  Proofs.Computability.Pds.Table.tabReader_initList bs
 
 /-! ## The conjunct, at the source level -/
 

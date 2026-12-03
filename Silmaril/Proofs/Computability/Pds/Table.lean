@@ -1065,6 +1065,13 @@ theorem tabReader_decides (bs : List Bool) :
       · rw [hiff]
         simp only [tabLang, hq, tupleScoped, List.drop_zero]
 
+/-- The machine's initial configuration is `Turing.initList`'s. `tabReader` and
+`Grammar.queryReader` differ only in their program, and `initList` does not read that, so this
+is the decoder's own lemma. -/
+theorem tabReader_initList (bs : List Bool) :
+    Turing.initList tabReader bs = cfg .start (QLbl.lst ListSite.states LPos.l1) bs [] noCtr :=
+  Silmaril.Proofs.Computability.Pds.Grammar.queryReader_initList bs
+
 /-! ## The conjunct, at the source level
 
 What the machine decides, named in the terms [the encoded checker](../../../Computability/Pds/Checker/Defs.lean)
