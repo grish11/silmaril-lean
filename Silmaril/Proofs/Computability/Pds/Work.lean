@@ -245,6 +245,26 @@ theorem step_tagTally_bad (L : Λ) (d : Ctr) (left right : Λ)
   rw [upd_inp]
   rfl
 
+theorem step_clearInp_cons (L : Λ) (again cont : Λ) (hL : M L = clearInpStmt again cont)
+    (s : St) (b : Bool) (bs o : List Bool) (cs : Ctr → List Unit) :
+    TM2.step M (cfg s L (b :: bs) o cs) = some (cfg .start again bs o cs) := by
+  show some (TM2.stepAux (M L) s (stks (b :: bs) o cs)) = _
+  rw [hL, clearInpStmt]
+  show some (TM2.Cfg.mk (some again) St.start
+      (Function.update (stks (b :: bs) o cs) Stk.inp bs)) = _
+  rw [upd_inp]
+  rfl
+
+theorem step_clearInp_nil (L : Λ) (again cont : Λ) (hL : M L = clearInpStmt again cont)
+    (s : St) (o : List Bool) (cs : Ctr → List Unit) :
+    TM2.step M (cfg s L [] o cs) = some (cfg .start cont [] o cs) := by
+  show some (TM2.stepAux (M L) s (stks [] o cs)) = _
+  rw [hL, clearInpStmt]
+  show some (TM2.Cfg.mk (some cont) St.start
+      (Function.update (stks ([] : List Bool) o cs) Stk.inp [])) = _
+  rw [upd_inp]
+  rfl
+
 theorem step_setFlag (L : Λ) (cont : Λ) (hL : M L = setFlagStmt cont) (s : St)
     (bs o : List Bool) (cs : Ctr → List Unit) :
     TM2.step M (cfg s L bs o cs)
@@ -566,6 +586,24 @@ theorem restore_run {L cont : Λ} (hL : M L = restoreStmt L cont) :
     have hrev : o.reverse ++ (b :: bs) = (b :: o).reverse ++ bs := by simp
     rw [hrev] at h2
     exact h2
+
+/-- **Discarding the rest of the input**: exactly `|bits| + 1` transitions, nothing else
+touched. -/
+theorem clearInp_run {L cont : Λ} (hL : M L = clearInpStmt L cont) :
+    ∀ (bs : List Bool) (s : St) (o : List Bool) (cs : Ctr → List Unit),
+      RunsTo M (bs.length + 1) (cfg s L bs o cs) (cfg .start cont [] o cs) := by
+  intro bs
+  induction bs with
+  | nil =>
+    intro s o cs
+    simpa using RunsTo.one (step_clearInp_nil L L cont hL s o cs)
+  | cons b bs ih =>
+    intro s o cs
+    have h := RunsTo.trans (RunsTo.one (step_clearInp_cons L L cont hL s b bs o cs))
+      (ih .start o cs)
+    have hc : 1 + (bs.length + 1) = (b :: bs).length + 1 := by simp; omega
+    rw [hc] at h
+    exact h
 
 /-- **Reading a serialized state into tallies**: exactly `2 * index + 4` transitions — one per
 bit — leaving the index on `dNum`, the tag on `dTag`, the consumed bits reversed on the output

@@ -772,6 +772,8 @@ instance : Fintype LPos where
 the comparison pipeline of [the work stacks](../Work/Defs.lean), and the verdict.
 `queryProgram` halts at all of them; an instrumented machine uses them. -/
 inductive VPos where
+  /-- Restore the echoed input for the second pass. -/
+  | rst
   /-- The second pass's length prefix, first bit. -/
   | sl1
   /-- The second pass's length prefix, second bit. -/
@@ -815,7 +817,7 @@ inductive VPos where
   deriving DecidableEq, Repr
 
 instance : Fintype VPos where
-  elems := {.sl1, .sl2, .sloop, .it1, .it2, .in1, .in2, .dupK, .dupKT, .rstK, .rstKT, .eqI,
+  elems := {.rst, .sl1, .sl2, .sloop, .it1, .it2, .in1, .in2, .dupK, .dupKT, .rstK, .rstKT, .eqI,
     .eqT, .setF, .clrI, .clrA, .clrIT, .clrAT, .fin, .verdict}
   complete := by intro x; cases x <;> simp
 
