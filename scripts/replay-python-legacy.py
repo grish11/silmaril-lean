@@ -24,6 +24,17 @@ LOCAL_IMPORT_HASHES = {
     LOCAL_IMPORT_SUPPORT: "5a361ff4a8804de1551efd8d6e56a444d97ffe19a9e29e7ed5a524b0da464014",
 }
 
+PACKAGE_IMPORT_PROGRAM = "original/k-python/programs/testimport2.py"
+PACKAGE_IMPORT_PARENT = "original/k-python/programs/package1/__init__.py"
+PACKAGE_IMPORT_CHILD = "original/k-python/programs/package1/module2.py"
+PACKAGE_IMPORT_HASHES = {
+    PACKAGE_IMPORT_PROGRAM: "916a2b2963e33a14931496bcd2a331995e6c8cec2a6201cf9687f6e12baa4c22",
+    PACKAGE_IMPORT_PARENT: "25c6948c0dc0f3f3d3b3b45af61f8ef9545a31b75f1f6b65d2b66f6d9d1cbe65",
+    PACKAGE_IMPORT_CHILD: "0e45b5702b4e0839b353237e2457a56103c91178b59d8fd778ba58d7e39140c2",
+    "original/k-python/programs/package1/module3.py":
+        "93d7a08cff0aa53e5b14d708d83a2c7d38da98d417a6969c751b4374293517f9",
+}
+
 PREAMBLE = """
 module
 import Lean.Data.Json
@@ -131,9 +142,9 @@ private def profiles {source : Source.Module} (compiled : Compiled source) (_nam
 
 REPLAY = """
 private def replay (path : String) (source : Source.Module) (names : List String)
-    (inputs : List LocalModules.Input) : IO Unit := do
-  let manifest ← if inputs.isEmpty then pure none else do
-    let some checked := LocalModules.Manifest.check inputs
+    (inputs packages : List LocalModules.Input) : IO Unit := do
+  let manifest ← if inputs.isEmpty && packages.isEmpty then pure none else do
+    let some checked := LocalModules.Manifest.check inputs packages
       | throw (IO.userError "invalid local module manifest")
     pure (some checked)
   let data := match compileWithLocalModules source manifest with
@@ -178,19 +189,32 @@ def run_batch(repository, preamble, text):
         return {row["path"]: row["data"] for row in rows}
 
 
-def local_import_support(root, emitter):
-    """Build the single explicit link recipe from its unchanged pinned sources."""
-    for identifier, expected in LOCAL_IMPORT_HASHES.items():
+def verify_sources(root, hashes):
+    for identifier, expected in hashes.items():
         actual = hashlib.sha256((root / "programs" / identifier).read_bytes()).hexdigest()
         if actual != expected:
             raise ValueError(f"{identifier}: expected SHA-256 {expected}, received {actual}")
-    path = root / "programs" / LOCAL_IMPORT_SUPPORT
-    with tokenize.open(path) as source:
+
+
+def support_ast(root, emitter, identifier):
+    with tokenize.open(root / "programs" / identifier) as source:
         text = source.read()
-    support = ast.parse(text, filename=LOCAL_IMPORT_SUPPORT, feature_version=(3, 7))
+    support = ast.parse(text, filename=identifier, feature_version=(3, 7))
     _, marker, lean = emitter["emit"](support, text).partition("public def pythonSource")
     assert marker
     return lean.replace(" : Module ", " : Source.Module ", 1)
+
+
+def local_import_support(root, emitter):
+    """Build the explicit flat-module recipe from its unchanged pinned sources."""
+    verify_sources(root, LOCAL_IMPORT_HASHES)
+    return support_ast(root, emitter, LOCAL_IMPORT_SUPPORT)
+
+
+def package_import_support(root, emitter):
+    """Link the unchanged consumer and leaf under an explicit prepared package."""
+    verify_sources(root, PACKAGE_IMPORT_HASHES)
+    return support_ast(root, emitter, PACKAGE_IMPORT_CHILD)
 
 
 def replay(repository, upstream, mode, jobs):
@@ -198,6 +222,7 @@ def replay(repository, upstream, mode, jobs):
     preamble = PREAMBLE + (FIXED if mode == "fixed" else SUPPLEMENTAL) + REPLAY
     emitter = runpy.run_path(str(repository / "tools/python-source/source_ast.py"))
     support = local_import_support(root, emitter)
+    package_child = package_import_support(root, emitter)
     snippets, finished = [], {}
     warnings.simplefilter("ignore", SyntaxWarning)
     for identifier in identifiers:
@@ -217,15 +242,23 @@ def replay(repository, upstream, mode, jobs):
         index = len(snippets)
         linked_source = ""
         manifest = "[]"
+        packages = "[]"
         if identifier == LOCAL_IMPORT_PROGRAM:
             names.update(node.asname or node.name for node in ast.walk(parsed) if isinstance(node, ast.alias))
             linked_source = f"private def support_{index}{support}\n"
             manifest = f"[⟨{quote('module1')}, {quote(LOCAL_IMPORT_SUPPORT)}, support_{index}⟩]"
+        elif identifier == PACKAGE_IMPORT_PROGRAM:
+            linked_source = f"private def support_{index}{package_child}\n"
+            manifest = f"[⟨{quote('package1.module2')}, {quote(PACKAGE_IMPORT_CHILD)}, support_{index}⟩]"
+            # The original package initializer requires a relative import cycle.
+            # Its scalar exports are supplied explicitly as the prepared interface.
+            parent_exports = '⟨[.assign "x" (.integer 5), .assign "y" (.integer 5)]⟩'
+            packages = f"[⟨{quote('package1')}, {quote(PACKAGE_IMPORT_PARENT)}, {parent_exports}⟩]"
         snippets.append(
             f"section\nopen Source\n{linked_source}"
             f"private def source_{index}{source.replace(' : Module ', ' : Source.Module ', 1)}\n"
             f"#eval replay {quote(identifier)} source_{index} {emitter['lean_list'](map(quote, sorted(names)))} "
-            f"{manifest}\nend\n"
+            f"{manifest} {packages}\nend\n"
         )
     chunks = [snippets[i:i + 10] for i in range(0, len(snippets), 10)]
     with ThreadPoolExecutor(max_workers=jobs) as pool:

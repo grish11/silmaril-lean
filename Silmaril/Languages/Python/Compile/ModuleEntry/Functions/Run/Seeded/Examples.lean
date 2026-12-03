@@ -874,4 +874,59 @@ private def localImportEvidence (placement : SeedPlacement) : Bool := Id.run do
 #guard (LocalModules.Manifest.check [⟨"a", "a.py", ⟨[.expression (.name "side_effect")]⟩⟩]).isNone
 #guard (LocalModules.Manifest.check [⟨"a", "a.py", ⟨[]⟩⟩, ⟨"a", "other.py", ⟨[]⟩⟩]).isNone
 
+private def packageImportEvidence : Bool := Id.run do
+  let member receiver field := Source.Expr.attribute receiver field
+  let eq left right := Source.Stmt.assert_ (.comparison left [(.eq, right)]) none
+  let same left right := Source.Stmt.assert_ (.comparison left [(.is_, right)]) none
+  let text (name : String) := Source.Expr.text (name.toList.map Char.val)
+  let support : Source.Module := ⟨[
+    .assign "x" (.integer 5), .assign "z" (.integer 6),
+    .assign "__all__" (.list_ [text "z", text "missing", text "x"])]⟩
+  let parent : Source.Module := ⟨[.assign "leaf" (.integer 4)]⟩
+  let some manifest := LocalModules.Manifest.check
+    [⟨"pack.leaf", "/manifest/pack/leaf.py", support⟩]
+    [⟨"pack", "/manifest/pack/__init__.py", parent⟩] | return false
+  let source : Source.Module := ⟨[
+    .importModule ⟨"pack", some "savedParent"⟩,
+    eq (member (.name "savedParent") "leaf") (.integer 4),
+    .importModule ⟨"pack.leaf", none⟩,
+    same (.name "pack") (.name "savedParent"),
+    .importModule ⟨"pack.leaf", some "savedLeaf"⟩,
+    same (member (.name "savedParent") "leaf") (.name "savedLeaf"),
+    eq (member (member (.name "pack") "leaf") "z") (.integer 6),
+    .assign "x" (.integer 9),
+    .try_ [.importStar ["pack", "leaf"] 0, .assert_ (.boolean false) none]
+      [⟨some (.name "AttributeError"), some "caught", [.assign "saved" (.name "caught")]⟩]
+      [] [.assign "cleanup" (.name "z")]]⟩
+  let .ok compiled := Run.compileWithLocalModules source (some manifest) | return false
+  let space : Namespace := ⟨[], [("AttributeError", .exceptionClass .attributeError)]⟩
+  let initial := (Run.seed .empty).bindGlobal "AttributeError" (.exceptionClass .attributeError)
+  let (_, state) := Run.runPrefix compiled.table 128 (.ready initial compiled.instructions)
+  let .finished ordinary .normal := state | return false
+  let seeded := run space compiled
+  let error := Core.Closure.ExceptionInstance.message .attributeError
+    (Core.Text.ofString "module 'pack.leaf' has no attribute 'missing'")
+  let expected := [("z", some (.int 6)), ("x", some (.int 9)), ("cleanup", some (.int 6)),
+    ("saved", some (.exceptionInstance error)), ("leaf", none), ("caught", none), ("missing", none)]
+  return seeded.completion.isOk && seeded.calls.isEmpty && seeded.heap.next == 1 &&
+    ordinary.heap.next == 1 &&
+    expected.all (fun (name, value) =>
+      seeded.residual.lookupGlobal name == value && (ordinary.globals name).map seededValue == value)
+
+#guard packageImportEvidence
+
+#guard (LocalModules.Manifest.check [⟨"orphan.leaf", "leaf.py", ⟨[]⟩⟩]).isNone
+#guard (LocalModules.Manifest.check [⟨"flat", "flat.py", ⟨[.assign "__all__" (.list_ [.integer 1])]⟩⟩]).isNone
+#guard (Source.analyze ⟨[.functionDef "f" [] [.importStar ["pkg", "leaf"] 0]]⟩).isOk == false
+
+private def rejectsUnsupportedImport (statement : Source.Stmt) : Bool := Id.run do
+  let some manifest := LocalModules.Manifest.check
+    [⟨"pack.leaf", "leaf.py", ⟨[]⟩⟩] [⟨"pack", "__init__.py", ⟨[]⟩⟩] | return false
+  return !(Run.compileWithLocalModules ⟨[statement]⟩ (some manifest)).isOk
+
+#guard rejectsUnsupportedImport (.importStar ["pack", "leaf"] 0)
+#guard rejectsUnsupportedImport (.importStar ["pack"] 0)
+#guard rejectsUnsupportedImport (.importFrom ["pack", "leaf"] 1 [⟨"x", none⟩])
+#guard rejectsUnsupportedImport (.importModule ⟨"pack.leaf.more", none⟩)
+
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded

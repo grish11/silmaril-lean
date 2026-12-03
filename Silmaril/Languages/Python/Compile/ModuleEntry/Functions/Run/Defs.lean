@@ -166,6 +166,7 @@ inductive CompileError where
   | functionBody (error : Compile.Closure.Run.Error)
   | callOperand
   | localModulesRequired
+  | localImportProfile
   deriving Repr
 
 def callOperand? {scope : Scope} : Operand scope → Option Core.Module.Functions.Operand
@@ -259,25 +260,47 @@ def lowerFlatListAction {scope : Scope} : FlatListAction scope → Option Module
       | .display display => some (lowerSequenceInput display).lower
     return ⟨destination target, .flatListCall method (.readGlobal receiver) operand⟩
 
+def localModuleOperand (manifest : LocalModules.Manifest) (path : List String) (bindLeaf : Bool) :
+    Core.Closure.Executor.Operand ⟨1, 0, 0⟩ :=
+  match path with
+  | [parent, child] =>
+    let fullName := parent ++ "." ++ child
+    .localModuleRead (.resolveChild
+      ⟨parent, fullName, (manifest.entry? parent).map (fun entry => (entry.value, entry.package)),
+        manifest.resolve fullName⟩ bindLeaf)
+  | _ =>
+    let name := String.intercalate "." path
+    .localModuleRead (.resolve name (manifest.resolve name))
+
 def lowerLocalImport (manifest : Option LocalModules.Manifest)
     (statement : LocalModules.Statement) : Except CompileError LocalImportBody := do
   let some manifest := manifest | throw .localModulesRequired
   let saved : Slot ⟨1, 0, 0⟩ := .local 0
-  let resolve name := Core.Closure.Executor.Operand.localModuleRead
-    (.resolve name (manifest.resolve name))
+  let resolve := localModuleOperand manifest
+  let read (ref : LocalModules.Reference) : Core.Closure.Executor.LocalModulePath ⟨1, 0, 0⟩ :=
+    ⟨.global ref.receiver, ref.fields⟩
   let finish : LocalImportBody := .ret (.literal .none)
-  return match statement with
-    | .importModule requested bound => .storeGlobal bound (resolve requested) finish
-    | .importMembers requested bindings =>
-      let store (binding : Source.ImportName) (next : LocalImportBody) :=
-        Body.storeGlobal (binding.alias.getD binding.member)
-          (.localModuleRead (.member (.slot saved) binding.member true)) next
-      .store saved (resolve requested) (bindings.foldr store finish)
-    | .assertMember receiver field expected =>
-      .assert (.stockEquality false (.localModuleRead (.member (.global receiver) field false))
-        (.literal (Value.ofTupleElement expected))) finish
-    | .assertIdentity left right negated =>
-      .assert (.localModuleRead (.identity (.global left) (.global right) negated)) finish
+  let bind (member name : String) (fromImport : Bool) (next : LocalImportBody) :=
+    Body.storeGlobal name (.localModuleRead (.member (.slot saved) member fromImport)) next
+  match statement with
+  | .importModule path bound leaf => return .storeGlobal bound (resolve path leaf) finish
+  | .importMembers path bindings =>
+    if ((manifest.entry? (String.intercalate "." path)).any (·.package)) then
+      throw .localImportProfile
+    let stores := bindings.foldr
+      (fun binding next => bind binding.member (binding.alias.getD binding.member) true next) finish
+    return .store saved (resolve path true) stores
+  | .importStar path =>
+    let names ← match manifest.entry? (String.intercalate "." path) with
+      | none => pure []
+      | some entry => entry.all.elim (.error .localImportProfile) .ok
+    return .store saved (resolve path true) (names.foldr (fun name => bind name name false) finish)
+  | .assertMember ref expected =>
+    return .assert (.stockEquality false (.localModuleRead (.path (read ref)))
+      (.literal (Value.ofTupleElement expected))) finish
+  | .assertIdentity left right negated =>
+    return .assert (.localModuleRead (.identity (read left) (read right) negated)) finish
+  | .discardName name => return .ret (.readGlobal name)
 
 def lowerTryStep {scope : Scope} (manifest : Option LocalModules.Manifest) : ExceptionalTry.CallStep scope → Except CompileError (TryStep scope)
   | .localImport statement => (lowerLocalImport manifest statement).map .localImport
