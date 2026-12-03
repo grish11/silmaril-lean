@@ -4,6 +4,10 @@ public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Defs
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Source.Thms
 
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Suffix.Thms
+
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Thms
+
 public section
 namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee
 
@@ -187,6 +191,58 @@ theorem call_let_step_iff {program : Program} {s s' : Sparse.State} {name : Stri
       exact ⟨fn, found, rfl, rfl⟩
   · rintro ⟨fn, found, rfl, rfl⟩
     exact Or.inl ⟨_, ⟨[.letRhs binder rest], _, _, rfl, rfl, .pure (.callPS found)⟩, rfl⟩
+
+private theorem end_call_head {program : Program} {s s' : Sparse.State} {call : CallId}
+    {out : Source.Expr}
+    (step : Source.PrimStep (BodyHead program) (.endCall (.val [.callId call])) s out s' []) :
+    BaseStep (.endCall (.val [.callId call])) s out s' [] := by
+  have head := literal_head (e := .endCall (.val [.callId call])) (by
+    intro frame hole eq
+    cases frame <;> simp only [Source.Frame.fill, reduceCtorEq, Expr.endCall.injEq] at eq
+    subst hole
+    exact nofun) step
+  generalize eq : (.endCall (.val [.callId call]) : Source.Expr) = e at head
+  rcases head with h | (h | h) | h
+  · cases h with
+    | pure h => cases h <;> contradiction
+    | write => contradiction
+  · cases h with
+    | letPS => contradiction
+    | headImpure expr _ => cases expr <;> contradiction
+  · exact eq.symm ▸ h
+  · cases h with
+    | copyBind h => cases h <;> contradiction
+    | derefPS => contradiction
+
+/-- Lift or invert the actual EndCall under an anonymous let in the installed
+runtime. The reduct binds the physical poison result at the original tail. -/
+theorem literal_end_call_iff {program : Program} {s s' : Sparse.State} {call : CallId}
+    {tail : Source.Expr} {next : Thread} :
+    Activation.Step program s (seq (.endCall (.val [.callId call])) tail) next s' ↔
+      SuffixStep s (exit call) (.inl afterExit) s' ∧ next = .inl (seq (.val [.poison]) tail) := by
+  constructor
+  · intro actual
+    obtain ⟨out, inner, rfl⟩ := (let_rhs_step_iff rfl).mp actual
+    obtain ⟨code, prim, eq⟩ := prim_iff.mp inner
+    have threadExpr (e : Source.Expr) : (asThread e).elim id Result.toExpr = e := by cases e <;> rfl
+    have same := congrArg (Sum.elim id Result.toExpr) eq
+    rw [threadExpr, threadExpr] at same
+    subst code
+    have head := end_call_head prim
+    have poison : out = .val [.poison] := by
+      cases head with
+      | headImpure h _ => cases h; rfl
+    subst out
+    exact ⟨⟨afterExit, ⟨[.letRhs none (.val [])], _, _, rfl, rfl, .inr head⟩, rfl⟩, rfl⟩
+  · rintro ⟨actual, rfl⟩
+    obtain ⟨_, plan, blocks, live, cover, run, nextState⟩ :=
+      step_exit_iff.mp (suffix_step_exit_iff.mp actual)
+    subst s'
+    have base : BaseStep (.endCall (.val [.callId call])) s (.val [.poison])
+        {s with blocks, calls := s.calls.filter (· != call)} [] :=
+      .headImpure (.endCallBS _) (.endCallIS live cover run)
+    exact prim_iff.mpr ⟨_, under_seq ⟨[], _, _, rfl, rfl, .inr (.inl (.inr base))⟩, rfl⟩
+
 
 theorem result_let_step_iff {program : Program} {s s' : Sparse.State} {r : Source.Result}
     {binder : Option String} {rest : Source.Expr} {next : Thread} :

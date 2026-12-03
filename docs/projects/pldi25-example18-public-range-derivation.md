@@ -476,9 +476,9 @@ physical states. The store still opens the strict interpretation.
 the actual paired literal store. It reindexes the public-call and
 source taint interpretations using the actual store steps, and
 preserves the immutable installed tables. Publication uses the
-owned relation on the written bytes, returns the selected full call
-fragment with an empty payload, and supplies the persistent public tag
-and byte resources. Outside the single written byte, both heaps
+owned relation on the written bytes and supplies the persistent public
+tag and byte resources. The original #7415 projection emptied the call
+payload. The current handoff retains its full strong entries. Outside the single written byte, both heaps
 are unchanged. The singleton represented writer cannot justify any
 other private location, so the old public heap covers those locations
 after the update. The same authority names delimit the entire handoff.
@@ -490,13 +490,60 @@ selections along with the related byte lists at the replugged successors.
 Iris input and a single guarded proof from the installed call. The
 callee writes the integer 0 to the protected byte, publishes it, and
 takes a physical copy through the published writer tag under a named
-let. The final binding returns 0. The spare public-root token and the
-empty full call fragment are available in the final postcondition.
-The physical call remains live. The fixed two-tag activation has a
-checked post-store WF proof, and the contextual copy restores WF at
-both selected successors.
+let. The fixed two-tag activation has a checked post-store WF proof,
+and the contextual copy restores WF at both selected successors. The
+physical call and its nonempty logical fragment remain live through
+that copy.
 
 This client starts from the initialized no-fork pool. Its read of the
 actual written byte uses agreeing stores because publication requires
-related scalars. General write WF, arbitrary interference, EndCall,
+related scalars.
+
+## Close the published writer after the actual copy
+
+- `tree_borrows/step_laws/steps_opt.v:25–40,56–57` keeps
+  `EnsuringAccess Strongly` entries on publication. The updated
+  `WriteCopy.publish_after_store` uses the retaining publication rule.
+  It deletes the two full writer views and exposes a related public
+  scalar, with the same nonempty call payload.
+- `tree_borrows/step_laws/steps_refl_endcall.v:25–94` takes the full
+  empty fragment for the owned rule. Its private-location argument
+  specifically uses emptiness to rule out a witness backed by the
+  ending call. `:98–148` uses `pub_cid_endcall` for a registered
+  public call. The #7335 Lean rule follows that route. In this
+  client the whole represented heaplet maps have been removed by
+  publication, so there is already a public resource for every
+  allocated byte. The ending logical table has the singleton call
+  entry. Deleting it needs neither private-witness reclassification
+  nor transport of other represented protection entries.
+- `tree_borrows/bor_semantics.v:839–878,970–977` applies the
+  initialized-protector snapshot using the old call set before
+  removing the selected ID. `tree_borrows/tag_protected_laws.v:298`
+  restores the call interpretation across this removal in the
+  frozen model. `tree_borrows/steps_wf.v:2618–2688` gives the
+  full frozen close WF law. The Lean theorem admits block-stable
+  snapshots and proves its post-WF by weakening protector liveness
+  with the explicit blocks and heap unchanged.
+
+`WriteCopy.end_published_call` uses the directional activated-exit
+matcher for target progress and matches every actual target close with
+a source close. It consumes the full fragment to delete
+the same authoritative entry. It retains both freshness counters,
+derives dead and issued evidence from the actual removals and input WF,
+and restores the public heap, registry, source taint and both physical
+WFs at the successor states. The installed tables and arbitrary
+Iris frame pass through that update.
+
+In the initialized example, the actual copy supplies the scalar
+bound by the named let. The next selected physical EndCall processes
+a nonempty initialized snapshot on both sides. Its one implicit write
+preserves the explicit entries. The call ID is then removed and the
+anonymous binding discards the close's poison, returning the copied 0.
+The guarded postcondition retains that related result and the caller's
+public-root fragment. The ending call's full strong fragment is
+consumed at the close.
+
+The close bridge requires empty represented view maps, one logical
+call entry and a covering activated snapshot with stable physical
+blocks on both sides. Arbitrary EndCall, general write WF, interference,
 full frozen `state_interp` and whole-program adequacy remain open.

@@ -46,6 +46,20 @@ theorem free_effect {s next : Sparse.State} {loc : Location} {tag : Sparse.Numer
 variable {GF : BundledGFunctors} [CallResource.Resource GF] [TagView.Resource GF] [HeapView.Resource GF]
 local bi (IProp GF)
 
+/-- Publish the strong writer while retaining its exact ensuring-access payload,
+as in the strong branch of the frozen publication rule. -/
+theorem publish_observed_keep (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Table}
+    {loc : Location} {tag : Sparse.NumericTag} {c : CallId} {entries : ProtectionMap}
+    {t s : Sparse.State} {vt vs : Sparse.Scalar}
+    (agree : scalar vt vs) (frame : IProp GF) :
+    ⊢ World names scalar (callEntry c (writerPayload tag entries)) kinds
+          (writerView tag loc vt) (writerView tag loc vs) t s ∗
+        Fragment names.calls c (writerPayload tag entries) ∗ Writer names .active loc tag vt vs ∗ frame ==∗
+      PublicWorld names scalar (callEntry c (writerPayload tag entries)) (Iris.Std.insert kinds tag .publicTag) t s ∗
+        Fragment names.calls c (writerPayload tag entries) ∗ TagView.Fragment names.tags tag .publicTag ∗ frame ∗
+        ⌜t.heap loc = some vt ∧ s.heap loc = some vs⌝ :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.publish_observed_keep names agree frame
+
 /-- Publish the selected byte and expose its exact lookups in both physical heaps. -/
 theorem publish_observed (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Table}
     {loc : Location} {tag : Sparse.NumericTag} {c : CallId} {entries : ProtectionMap}
@@ -70,6 +84,28 @@ theorem publish (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.T
       PublicWorld names scalar (callEntry c ∅) (Iris.Std.insert kinds tag .publicTag) t s ∗
         Fragment names.calls c ∅ ∗ TagView.Fragment names.tags tag .publicTag ∗ frame :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.publish names agree frame
+
+/-- Pair every actual closing selection and delete the full selected payload from
+the same authority. The old permissions are folded before the physical call
+is removed. Neither heap nor its freshness counters change. -/
+theorem close_payload_with (names : Names) {scalar : OpenCall.ScalarRel} {kinds : TagView.Table}
+    {reservedAt : Sparse.State → Location → Sparse.NumericTag → Sparse.Scalar → Prop}
+    {c : CallId} {payload : Payload} {t s : Sparse.State} {plan : EndPlan} {writer : Block → Int → Option Tag}
+    (cover : plan.Covers s.blocks c)
+    (shape : ∀ b tree, s.blocks b = some tree → ∀ off,
+      ActivatedExit (tree.map (Sparse.Item.project off)) s.calls c (writer b off))
+    (frame : IProp GF) (post : Sparse.State → Sparse.State → IProp GF)
+    (release : ∀ next back, SuffixStep t (exit c) (.inl afterExit) next →
+      SuffixStep s (exit c) (.inl afterExit) back →
+      ⊢ frame ==∗ Fragment names.calls c payload ∗ post next back) :
+    ⊢ World names scalar (callEntry c payload) kinds ∅ ∅ t s reservedAt ∗ frame ==∗
+      ⌜∃ next, SuffixStep t (exit c) (.inl afterExit) next⌝ ∗
+      (∀ next : Sparse.State, ∀ out : Thread, ⌜SuffixStep t (exit c) out next⌝ -∗ |==>
+        ∃ back : Sparse.State,
+          ⌜out = .inl afterExit ∧ SuffixStep s (exit c) (.inl afterExit) back ∧
+            c ∉ next.calls ∧ c ∉ back.calls ∧ next.heap = t.heap ∧ back.heap = s.heap⌝ ∗
+          PublicWorld names scalar ∅ kinds next back ∗ post next back) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.close_payload_with names cover shape frame post release
 
 /-- At the actual close endpoints, reclaim the full empty fragment from a
 linear frame, delete the authority entry, and return the restored frame. -/

@@ -30,7 +30,7 @@ open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coher
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example
 
 open Callee (prim_iff)
-open CallResource.Simulation.Cleanup.EmptyMain (written_copy)
+open CallResource.Simulation.Cleanup.EmptyMain (written_copy close_leaf close_canonical)
 
 private theorem single_iff {program : OpenCall.Program} {code : Source.Expr} {state : Sparse.State}
     {i : Nat} {next : Example18.Pool} :
@@ -67,7 +67,7 @@ theorem dispatch_iff {i : Nat} {next : Example18.Pool} :
   apply known_state
   intro out after
   have applied : function.apply (.val []) = writeCode := by
-    simp [OpenCall.Function.apply, function, writeCode, OpenCall.seq, copyCode, copyLet, Expr.subst]
+    simp [OpenCall.Function.apply, function, writeCode, OpenCall.seq, copyCode, copyLet, closeCode, Expr.subst]
   constructor
   · intro step
     obtain ⟨_, head, rfl⟩ := prim_iff.mp step
@@ -120,7 +120,7 @@ theorem copy_iff {i : Nat} {next : Example18.Pool} :
 
 theorem bind_iff {i : Nat} {next : Example18.Pool} :
     Concurrent.PoolStep (Activation.Step (Program.denote table)) bound i next ↔
-      i = 0 ∧ next = done := by
+      i = 0 ∧ next = atClose := by
   apply known_state
   intro out after
   have iff := Callee.result_let_step_iff (program := Program.denote table)
@@ -128,8 +128,27 @@ theorem bind_iff {i : Nat} {next : Example18.Pool} :
     (r := .val [.integer 0]) (next := out)
   change Activation.Step (Program.denote table) (written 0)
     (.letE copyLet.binder (.val [.integer 0]) copyLet.tail) out after ↔
-    out = .inr (.val [.integer 0]) ∧ after = written 0
-  simpa [copyLet, Expr.bindResult, Expr.subst, Result.toExpr, asThread, Expr.toResult] using iff
+    out = .inl (closeCode (.val [.integer 0])) ∧ after = written 0
+  simpa [copyLet, closeCode, OpenCall.seq, Expr.bindResult, Expr.subst, Result.toExpr, asThread, Expr.toResult] using iff
+
+theorem close_iff {i : Nat} {next : Example18.Pool} :
+    Concurrent.PoolStep (Activation.Step (Program.denote table)) atClose i next ↔
+      i = 0 ∧ next = closeResult := by
+  apply known_state
+  intro out after
+  constructor
+  · intro step
+    obtain ⟨actual, rfl⟩ := Callee.literal_end_call_iff.mp step
+    exact ⟨rfl, close_canonical actual⟩
+  · rintro ⟨rfl, rfl⟩
+    exact Callee.literal_end_call_iff.mpr ⟨close_leaf, rfl⟩
+
+theorem return_iff {i : Nat} {next : Example18.Pool} :
+    Concurrent.PoolStep (Activation.Step (Program.denote table)) closeResult i next ↔
+      i = 0 ∧ next = done := by
+  apply known_state
+  intro out after
+  exact Callee.result_let_step_iff (r := .val [.poison])
 
 private theorem safe_before {a b : Example18.Pool}
     (singleton : a.threads.length = 1)
@@ -158,6 +177,8 @@ theorem source_safe :
   apply safe_before rfl discard_iff
   apply safe_before rfl copy_iff
   apply safe_before rfl bind_iff
+  apply safe_before rfl close_iff
+  apply safe_before rfl return_iff
   intro _ _ run i e picked
   cases run with
   | refl =>
@@ -172,11 +193,12 @@ theorem source_safe :
       cases lookup
 
 /-- Dispatch, activate, discard the store's administrative poison, physically
-copy through the writer, and bind the actual observed scalar. -/
+copy through the writer, bind the observed scalar, and close before returning. -/
 theorem physical_run :
-    Concurrent.PoolSteps (Activation.Step (Program.denote table)) start [0, 0, 0, 0, 0] done := by
+    Concurrent.PoolSteps (Activation.Step (Program.denote table)) start [0, 0, 0, 0, 0, 0, 0] done := by
   exact .cons (dispatch_iff.mpr ⟨rfl, rfl⟩) (.cons (store_iff.mpr ⟨rfl, rfl⟩)
     (.cons (discard_iff.mpr ⟨rfl, rfl⟩) (.cons (copy_iff.mpr ⟨rfl, rfl⟩)
-      (.cons (bind_iff.mpr ⟨rfl, rfl⟩) .refl))))
+      (.cons (bind_iff.mpr ⟨rfl, rfl⟩) (.cons (close_iff.mpr ⟨rfl, rfl⟩)
+        (.cons (return_iff.mpr ⟨rfl, rfl⟩) .refl))))))
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example

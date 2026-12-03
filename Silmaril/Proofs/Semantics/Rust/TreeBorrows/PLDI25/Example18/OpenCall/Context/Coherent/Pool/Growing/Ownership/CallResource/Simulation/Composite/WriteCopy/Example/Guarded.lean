@@ -13,6 +13,7 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coh
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.PublicScalar.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Aliases.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Thms
 
 public section
 namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example
@@ -86,9 +87,9 @@ private theorem paired_code {names : Composite.Names} {a b : Example18.Pool} (ph
         isimp only [simulation, position] at continuation
         iexact continuation
 
-private theorem done_sim (names : Composite.Names) :
+private theorem done_sim (names : Composite.Names) (dead : CallResource.Public.Dead done.state done.state protector) :
     ⊢ Results (GF := GF) names.borrow.tags names.publicCalls [.integer 0] [.integer 0] -∗
-      simulation names (position .published done) := by
+      simulation names (position .closed done) := by
   iintro results
   iunfold simulation
   iapply intro_post
@@ -99,13 +100,83 @@ private theorem done_sim (names : Composite.Names) :
   isimp only [localResources, position] at owned
   dsimp only [post, position]
   iframe world results owned
-  exact pure_intro ⟨rfl, rfl⟩
+  exact pure_intro ⟨rfl, rfl, dead⟩
+
+private theorem close_sim (names : Composite.Names) :
+    ⊢ Results (GF := GF) names.borrow.tags names.publicCalls [.integer 0] [.integer 0] -∗
+      simulation names (position .published atClose) := by
+  iintro results
+  iunfold simulation
+  iapply intro_step
+  iintro input
+  iunfold Input at input
+  icases input with ⟨%prior, world, owned⟩
+  isimp only [world, position, Copy.Selected.world] at world
+  icases world with ⟨%wf, world⟩
+  isimp only [localResources, position, publishedResources] at owned
+  icases owned with ⟨call, #caller⟩
+  obtain ⟨cover, shape, stable⟩ := Cleanup.EmptyMain.close_snapshot
+  have closeState : atClose.state = written 0 := rfl
+  isimp only [closeState] at world
+  have closeRule := end_published_call (GF := GF) names (maps := postMaps)
+    (target := table) (source := table) (scalar := Eq) (payload := payload)
+    rfl rfl rfl cover shape stable stable wf.1 wf.2
+    (iprop(Results names.borrow.tags names.publicCalls [.integer 0] [.integer 0] ∗ caller names))
+  imod closeRule $$ [$world $call $results $caller] with ⟨%progress, matchClose⟩
+  obtain ⟨next, targetClose⟩ := progress
+  have targetEdge : Concurrent.PoolStep (Activation.Step (Program.denote table)) atClose 0
+      (atClose.replace 0 (.inl (OpenCall.seq (.val [.poison]) (.val [.integer 0]))) next) :=
+    .run rfl (Callee.literal_end_call_iff.mpr ⟨targetClose, rfl⟩)
+  imodintro
+  iunfold Advance
+  iunfold Select
+  isplitr
+  · exact pure_intro ⟨_, targetEdge⟩
+  · iintro %targetNext %actual
+    have selected : Concurrent.PoolStep (Activation.Step (Program.denote table)) atClose 0 targetNext := actual
+    have endpoint := (close_iff.mp selected).2
+    subst targetNext
+    have observed : SuffixStep (written 0) (exit protector) (.inl afterExit) Cleanup.EmptyMain.closed := by
+      cases selected with
+      | run lookup leaf =>
+        cases Sum.inl.inj (Option.some.inj lookup)
+        exact (Callee.literal_end_call_iff.mp leaf).1
+    imod matchClose $$ %Cleanup.EmptyMain.closed %(.inl afterExit : Thread) %observed with
+      ⟨%backState, %matched, world, results, #caller⟩
+    obtain ⟨_, sourceClose, dead, wt, ws, _⟩ := matched
+    have eq := Cleanup.EmptyMain.close_canonical sourceClose
+    subst backState
+    have sourceEdge : Concurrent.PoolStep (Activation.Step (Program.denote table)) atClose 0 closeResult :=
+      .run rfl (Callee.literal_end_call_iff.mpr ⟨sourceClose, rfl⟩)
+    ihave resume : simulation names (position .closed closeResult) $$ [results]
+    · iapply (paired_code (names := names) .closed return_iff rfl rfl) $$ [results]
+      inext
+      iapply (done_sim names dead) $$ results
+    imodintro
+    iunfold Matched
+    iexists Phase.closed, atClose, closeResult
+    isplitr [world resume]
+    · exact pure_intro ⟨replay_refl, sourceEdge⟩
+    · inext
+      isplitr [resume]
+      · iunfold Input
+        dsimp only [Position.after, position, world, Copy.Selected.world, localResources,
+          closedMaps, closeResult, WriteCopy.Example.singleton]
+        have safe : Concurrent.PoolSafe (Activation.Step (Program.denote table)) closeResult :=
+          replay_safe (replay_single sourceEdge) prior.1
+        have present : (closeResult.threads[0]?).isSome = true := rfl
+        have both := And.intro wt ws
+        iframe %both world caller
+        exact pure_intro ⟨safe, present, present⟩
+      · dsimp only [Position.after, position]
+        isimp only [simulation, position] at resume
+        iexact resume
 
 private theorem returned_bytes {v : Sparse.Value}
     (eq : bound = Copy.Selected.returned [copyLet] 0 hole v bound.state) : v = [.integer 0] := by
   have selected := congrArg (fun pool : Example18.Pool => pool.threads[0]?) eq
-  change some (.inl (.letE (some "loaded") (.val [.integer 0]) (.var "loaded")) : Example18.Thread) =
-    some (.inl (.letE (some "loaded") (.val v) (.var "loaded"))) at selected
+  change some (.inl (.letE (some "loaded") (.val [.integer 0]) (closeCode (.var "loaded"))) : Example18.Thread) =
+    some (.inl (.letE (some "loaded") (.val v) (closeCode (.var "loaded")))) at selected
   injection selected with same
   cases same
   rfl
@@ -146,7 +217,7 @@ private theorem copy_sim (names : Composite.Names) :
   isimp only [simulation, position] at bindRule
   iapply bindRule $$ [results]
   inext
-  ihave terminal := done_sim names $$ results
+  ihave terminal := close_sim names $$ results
   isimp only [simulation, position] at terminal
   iexact terminal
 
@@ -243,6 +314,7 @@ private theorem store_sim (names : Composite.Names) :
     isimp only [payloadEq] at call
     imod publish $$ [$active $call $writer $retained $value $caller] with
       ⟨readWorld, call, #writerTag, _, #caller⟩
+    isimp only [← payloadEq] at call readWorld
     ihave #pointer : PublicScalar.Related names.borrow.tags names.publicCalls
         (.pointer place.location place.tag) (.pointer place.location place.tag) $$ []
     · simp only [place, PublicScalar.Related, PublicScalar.withCalls]
@@ -273,7 +345,7 @@ private theorem store_sim (names : Composite.Names) :
         iexact resumption
 
 /-- One guarded proof covers the actual installed dispatch, protected store,
-publication handoff, contextual copy and the value-binding continuation. -/
+publication handoff, contextual copy, EndCall and the public return. -/
 theorem guarded_sequence (names : Composite.Names) :
     ⊢ simulation (GF := GF) names (position .ready start) := by
   iapply (paired_code (names := names) .ready dispatch_iff rfl rfl)

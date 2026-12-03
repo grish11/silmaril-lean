@@ -99,6 +99,14 @@ theorem call_let_step_iff {program : Program} {s s' : Sparse.State} {name : Stri
       ∃ fn, program name = some fn ∧ next = asThread (.letE binder (fn.apply arg) rest) ∧ s' = s :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.call_let_step_iff
 
+/-- Lift or invert the actual EndCall under an anonymous let in the installed
+runtime. The reduct binds the physical poison result at the original tail. -/
+theorem literal_end_call_iff {program : Program} {s s' : Sparse.State} {call : CallId}
+    {tail : Source.Expr} {next : Thread} :
+    Activation.Step program s (seq (.endCall (.val [.callId call])) tail) next s' ↔
+      SuffixStep s (exit call) (.inl afterExit) s' ∧ next = .inl (seq (.val [.poison]) tail) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.literal_end_call_iff
+
 /-- Returning a result to the frozen let frame performs its physical binding. -/
 theorem result_let_step_iff {program : Program} {s s' : Sparse.State} {r : Source.Result}
     {binder : Option String} {rest : Source.Expr} {next : Thread} :
