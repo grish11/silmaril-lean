@@ -126,10 +126,17 @@ structure Config (Q : Type u) (T : Type v) (Γ : Type w) where
 /-- `t.Applies c c'`: the transition `t` takes the configuration `c` to `c'`. The source
 and target states match, the head advances over `t.read` (over nothing, for an ε-move),
 and the stack top `t.pop` is replaced by `t.push` above an untouched remainder. -/
-def Transition.Applies (t : Transition Q T Γ) (c c' : Config Q T Γ) : Prop :=
-  c.state = t.source ∧ c'.state = t.target ∧
-    c.input = t.read.toList ++ c'.input ∧
-    ∃ rest, c.stack = t.pop ++ rest ∧ c'.stack = t.push ++ rest
+structure Transition.Applies (t : Transition Q T Γ) (c c' : Config Q T Γ) : Prop where
+  /-- The transition leaves the state the configuration is in. -/
+  source : c.state = t.source
+  /-- The transition enters the state the next configuration is in. -/
+  target : c'.state = t.target
+  /-- The head advances over the symbol the transition reads, over nothing for an
+  ε-move. -/
+  read : c.input = t.read.toList ++ c'.input
+  /-- The transition replaces the stack top `t.pop` by `t.push`, above a remainder it
+  does not touch. -/
+  stack : ∃ rest, c.stack = t.pop ++ rest ∧ c'.stack = t.push ++ rest
 
 namespace Machine
 
