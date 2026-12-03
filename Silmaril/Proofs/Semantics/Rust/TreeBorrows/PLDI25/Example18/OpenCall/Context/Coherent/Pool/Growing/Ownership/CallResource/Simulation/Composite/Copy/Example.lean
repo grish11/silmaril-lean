@@ -1123,19 +1123,6 @@ private theorem conflicted_copy :
     conflictedState.copy reservedCopyPlace = some ([.poison], conflictedState) :=
   (Sparse.State.copy_positive_iff _ _ _ _ (by decide)).mpr ⟨rfl, _, conflicted_read, rfl⟩
 
-private theorem reserved_entries :
-    UpdatingEntries reservedCopyPlace conflictedState.calls conflictedTree oldTree true := by
-  intro a ha b hb same off inside
-  have atZero : off = 0 := by simpa [reservedCopyPlace, Sparse.Place.offsets, address] using inside
-  subst off
-  simp only [conflictedTree, CallResource.Simulation.Guarded.EmptyMain.oldTree, List.mem_cons,
-    List.not_mem_nil, _root_.or_false] at ha hb
-  rcases ha with rfl | rfl <;> rcases hb with rfl | rfl
-  · exact ⟨_, rfl, .stable (.same _)⟩
-  · cases (show [0] = [0, 1] from same)
-  · cases (show [0, 1] = [0] from same)
-  · exact ⟨_, rfl, .conflict rfl rfl⟩
-
 private theorem reserved_trees : ProtectedWrite.SparseTreeEqual conflictedState.calls
     .forwards conflictedTree oldTree := by
   intro off
@@ -1174,8 +1161,8 @@ private theorem reserved_related : StateRel Eq
     rw [unchanged]
     exact CallResource.Simulation.Guarded.EmptyMain.state_related.blocks block
 
-private theorem reserved_views : TagView.Mixed.Interpretation protectedTags views views
-    protectedState conflictedState ReadReservedControl := by
+private theorem reserved_prologue_views : TagView.Mixed.Interpretation protectedTags views views
+    protectedState protectedState ReadReservedControl := by
   have strict := CallResource.Simulation.Guarded.EmptyMain.interpretation
   have mode : TagView.Mixed.Projects protectedTags views protectedState ReadReservedControl := by
     refine ⟨strict.target.kind, strict.target.oneBlock, ?_⟩
@@ -1186,8 +1173,12 @@ private theorem reserved_views : TagView.Mixed.Interpretation protectedTags view
     | active => exact control
     | publicTag => exact control
     | reserved => exact read_reserved_of_strict control
+  exact ⟨strict.fresh, mode, mode, strict.domains⟩
+
+private theorem reserved_views : TagView.Mixed.Interpretation protectedTags views views
+    protectedState conflictedState ReadReservedControl := by
   have read := read_live_views (maps := reservedMaps) (s := protectedState)
-    (tree := oldTree) rfl prologue_wf reserved_read rfl ⟨strict.fresh, mode, mode, strict.domains⟩
+    (tree := oldTree) rfl prologue_wf reserved_read rfl reserved_prologue_views
   exact ⟨fun lookup => (read.fresh lookup).symm, read.source, read.target, fun tag loc => (read.domains tag loc).symm⟩
 
 private theorem reserved_payload : CallResource.Ensures payload writerTag address :=
@@ -1195,13 +1186,14 @@ private theorem reserved_payload : CallResource.Ensures payload writerTag addres
 
 omit [CallResource.Resource GF] [HeapView.Resource GF]
   [CallResource.Simulation.Program.Resource GF] [Taint.Resource GF] in
-private theorem reserved_heap (names : Composite.Names) :
+private theorem reserved_heap (names : Composite.Names) {source : Sparse.State}
+    (sameHeap : source.heap = protectedState.heap) :
     ⊢ PublicHeap.Related (GF := GF) names.borrow.tags names.publicCalls
-      (heapletProjection conflictedState.blocks.layout protectedTags views)
-      (callProjection conflictedState.blocks.layout calls) protectedState conflictedState := by
+      (heapletProjection source.blocks.layout protectedTags views)
+      (callProjection source.blocks.layout calls) protectedState source := by
   simp only [PublicHeap.Related]
   isplit
-  · exact pure_intro (fun _ => rfl)
+  · exact pure_intro (fun _ => by rw [sameHeap])
   · imodintro
     iintro %loc %present
     have atAddress : loc = address := by
@@ -1211,11 +1203,17 @@ private theorem reserved_heap (names : Composite.Names) :
           Entry.Allocation.withCell, Sparse.empty, same] at present
     subst loc
     ileft
-    iapply (PublicScalar.at_of_lookup (target := .poison) (source := .poison) rfl rfl)
+    iapply (PublicScalar.at_of_lookup (target := .poison) (source := .poison) rfl (by rw [sameHeap]; rfl))
     simp only [PublicScalar.Related, PublicScalar.withCalls]
     exact pure_intro trivial
 
-theorem match_conflicts_represented_reserved :
+private theorem match_reserved_source (source : Sparse.State)
+    (sameHeap : source.heap = protectedState.heap)
+    (states : StateRel Eq (heapletProjection source.blocks.layout protectedTags views)
+      (callProjection source.blocks.layout calls) protectedState source)
+    (callInput : CallResource.Interprets calls source)
+    (viewInterp : TagView.Mixed.Interpretation protectedTags views views protectedState source ReadReservedControl)
+    (sourceWF : Source.StateWF source) (sourceCopy : source.copy reservedCopyPlace = some ([.poison], conflictedState)) :
     ⊢ |==> ∃ names : Composite.Names,
       WithReadPublicHeap (GF := GF) names ∅ ∅ Eq reservedMaps conflictedState conflictedState ∗
       Results names.borrow.tags names.publicCalls [.poison] [.poison] ∗
@@ -1223,7 +1221,7 @@ theorem match_conflicts_represented_reserved :
       ⌜Source.PrimStep Source.CopyBindHead (.copy (.place reservedCopyPlace))
           protectedState (.val [.poison]) conflictedState [] ∧
         Source.PrimStep Source.CopyBindHead (.copy (.place reservedCopyPlace))
-          conflictedState (.val [.poison]) conflictedState [] ∧
+          source (.val [.poison]) conflictedState [] ∧
         Source.StateWF conflictedState ∧ Source.StateWF conflictedState ∧
         CallResource.ProtectedAt conflictedState protector writerTag address ∧
         ReadReservedControl conflictedState address writerTag .poison ∧
@@ -1232,8 +1230,8 @@ theorem match_conflicts_represented_reserved :
   simp only [World, CallResource.World, TagView.Mixed.Views] at init
   imod init with ⟨%borrow, _, ⟨_, callAuth⟩, ⟨_, tagAuth, targetAuth, sourceAuth⟩⟩
   imod (CallResource.Simulation.Program.init (GF := GF) ∅ ∅) with ⟨%programs, #tables⟩
-  imod (CallResource.Public.init (GF := GF) borrow.calls protectedState conflictedState) with ⟨%pub, registry⟩
-  imod (Taint.init (GF := GF) conflictedState) with ⟨%taint, taintAuth⟩
+  imod (CallResource.Public.init (GF := GF) borrow.calls protectedState source) with ⟨%pub, registry⟩
+  imod (Taint.init (GF := GF) source) with ⟨%taint, taintAuth⟩
   iunfold CallResource.Authority at callAuth
   imod (ghost_map_insert (m := (∅ : CallResource.Table)) protector (∅ : CallResource.Payload) rfl)
     $$ callAuth with ⟨callAuth, call⟩
@@ -1250,18 +1248,15 @@ theorem match_conflicts_represented_reserved :
   imod (ghost_map_insert (m := (∅ : HeapView.Map)) (writerTag, address.1)
     (TagView.Mixed.byteAt address.2 .poison) rfl) $$ sourceAuth with ⟨sourceAuth, _⟩
   let names : Composite.Names := ⟨programs, borrow, pub, taint⟩
-  ihave #heap := reserved_heap (GF := GF) names
+  ihave #heap := reserved_heap (GF := GF) names sameHeap
   have before := CallResource.Simulation.Guarded.EmptyMain.call_interpretation
-  have after := read_calls (maps := reservedMaps) reserved_read before
-  have callsRelated : CallResource.Interprets calls protectedState ∧ CallResource.Interprets calls conflictedState :=
-    ⟨before, after⟩
-  have states := reserved_related
-  have viewInterp := reserved_views
+  have callsRelated : CallResource.Interprets calls protectedState ∧ CallResource.Interprets calls source :=
+    ⟨before, callInput⟩
   simp only [Guarded.EmptyMain.calls, Guarded.EmptyMain.openCalls, Guarded.EmptyMain.protectedTags,
     Guarded.EmptyMain.publicTags, Guarded.EmptyMain.views, TagView.Mixed.writeByte] at states callsRelated viewInterp
   isimp only [names, Guarded.EmptyMain.calls, Guarded.EmptyMain.openCalls,
     Guarded.EmptyMain.protectedTags, Guarded.EmptyMain.publicTags, Guarded.EmptyMain.views, TagView.Mixed.writeByte] at heap
-  ihave world : WithReadPublicHeap names ∅ ∅ Eq reservedMaps protectedState conflictedState
+  ihave world : WithReadPublicHeap names ∅ ∅ Eq reservedMaps protectedState source
       $$ [callAuth tagAuth targetAuth sourceAuth registry taintAuth]
   · simp only [WithReadPublicHeap, WithPublicHeap, Interp, World, CallResource.World, TagView.Mixed.Views,
       CallResource.Authority, reservedMaps, Maps.empty, names, Guarded.EmptyMain.calls, Guarded.EmptyMain.openCalls,
@@ -1275,23 +1270,24 @@ theorem match_conflicts_represented_reserved :
     exact pure_intro ⟨trivial, trivial⟩
   have actual := (Source.prim_step_copy_iff Source.HeadBounds.copyBind _ _ _ _ _).mpr
     ⟨_, reserved_copy, rfl, rfl⟩
-  have source := (Source.prim_step_copy_iff Source.HeadBounds.copyBind _ _ _ _ _).mpr
-    ⟨_, conflicted_copy, rfl, rfl⟩
+  have sourceRun := (Source.prim_step_copy_iff Source.HeadBounds.copyBind _ _ _ _ _).mpr
+    ⟨_, sourceCopy, rfl, rfl⟩
   let accessFrame := CallResource.Fragment (GF := GF) names.borrow.calls protector payload
   ihave callFragment : accessFrame $$ [call]
   · simp only [accessFrame, names, CallResource.Fragment]
     iframe call
-  have matchStep := match_public_read_wf names (maps := reservedMaps) (scalar := Eq)
+  have matchStep := match_public_read_preserved_wf names (maps := reservedMaps) (scalar := Eq)
     (targetProgram := ∅) (sourceProgram := ∅)
-    Source.HeadBounds.copyBind Source.HeadBounds.copyBind rfl (by decide) rfl rfl
-    conflicted_materialized reserved_entries prologue_wf conflicted_wf ⟨_, _, _, source⟩ actual accessFrame
+    Source.HeadBounds.copyBind Source.HeadBounds.copyBind rfl
+    prologue_wf sourceWF ⟨_, _, _, sourceRun⟩ actual accessFrame
   ihave ⟨%vt, %vs, %back, %matched, world, results, call⟩ :=
     matchStep $$ [$world $pointer $callFragment]
-  obtain ⟨out, _, rfl, sourceStep, targetWF, sourceWF⟩ := matched
+  obtain ⟨out, _, sourceStep, targetWF, postSourceWF⟩ := matched
   cases out
   obtain ⟨readVals, run, eq, _⟩ := (Source.prim_step_copy_iff Source.HeadBounds.copyBind _ _ _ _ _).mp sourceStep
-  have readEq : readVals = [.poison] := congrArg Prod.fst (Option.some.inj (run.symm.trans conflicted_copy))
-  subst readVals
+  have endpoint : (readVals, back) = ([.poison], conflictedState) :=
+    Option.some.inj (run.symm.trans sourceCopy)
+  cases endpoint
   cases eq
   isimp only [WithReadPublicHeap, WithPublicHeap, Interp, World] at world
   icases world with ⟨⟨#tables, ⟨%state, callWorld, tagWorld⟩, publicCalls, taint⟩, #heap⟩
@@ -1304,7 +1300,57 @@ theorem match_conflicts_represented_reserved :
   iexists names
   simp only [WithReadPublicHeap, WithPublicHeap, Interp, World, TagView.Mixed.Views]
   iframe tables %state callWorld %viewInterp tags targetAuth sourceAuth publicCalls taint heap results call
-  exact pure_intro ⟨actual, sourceStep, targetWF, sourceWF, ensured.2.1, control, rfl⟩
+  exact pure_intro ⟨actual, sourceStep, targetWF, postSourceWF, ensured.2.1, control, rfl⟩
+
+theorem match_conflicts_represented_reserved :
+    ⊢ |==> ∃ names : Composite.Names,
+      WithReadPublicHeap (GF := GF) names ∅ ∅ Eq reservedMaps conflictedState conflictedState ∗
+      Results names.borrow.tags names.publicCalls [.poison] [.poison] ∗
+      CallResource.Fragment names.borrow.calls protector payload ∗
+      ⌜Source.PrimStep Source.CopyBindHead (.copy (.place reservedCopyPlace))
+          protectedState (.val [.poison]) conflictedState [] ∧
+        Source.PrimStep Source.CopyBindHead (.copy (.place reservedCopyPlace))
+          conflictedState (.val [.poison]) conflictedState [] ∧
+        Source.StateWF conflictedState ∧ Source.StateWF conflictedState ∧
+        CallResource.ProtectedAt conflictedState protector writerTag address ∧
+        ReadReservedControl conflictedState address writerTag .poison ∧
+        conflictedWriter.effective address.2 = ⟨.initialized, .reserved true⟩⌝ :=
+  match_reserved_source conflictedState rfl reserved_related
+    (read_calls (maps := reservedMaps) reserved_read
+      CallResource.Simulation.Guarded.EmptyMain.call_interpretation)
+    reserved_views conflicted_wf conflicted_copy
+
+theorem match_changes_represented_source :
+    ⊢ |==> ∃ names : Composite.Names,
+      WithReadPublicHeap (GF := GF) names ∅ ∅ Eq reservedMaps conflictedState conflictedState ∗
+      Results names.borrow.tags names.publicCalls [.poison] [.poison] ∗
+      CallResource.Fragment names.borrow.calls protector payload ∗
+      ⌜Source.PrimStep Source.CopyBindHead (.copy (.place reservedCopyPlace))
+          protectedState (.val [.poison]) conflictedState [] ∧
+        Source.PrimStep Source.CopyBindHead (.copy (.place reservedCopyPlace))
+          protectedState (.val [.poison]) conflictedState [] ∧
+        conflictedState.blocks address.1 ≠ protectedState.blocks address.1 ∧
+        Source.StateWF conflictedState ∧ Source.StateWF conflictedState ∧
+        CallResource.ProtectedAt conflictedState protector writerTag address ∧
+        ReadReservedControl conflictedState address writerTag .poison ∧
+        conflictedWriter.effective address.2 = ⟨.initialized, .reserved true⟩⌝ := by
+  have changed : conflictedState.blocks address.1 ≠ protectedState.blocks address.1 := by
+    intro eq
+    have trees : conflictedTree = oldTree := Option.some.inj eq
+    have writers := congrArg (fun tree : Sparse.Tree => (tree[1]?).map (fun item => item.effective address.2)) trees
+    change some (LazyPermission.mk .initialized (.reserved true)) =
+      some (LazyPermission.mk .initialized (.reserved false)) at writers
+    cases writers
+  imod (match_reserved_source (GF := GF) protectedState rfl
+    CallResource.Simulation.Guarded.EmptyMain.state_related
+    CallResource.Simulation.Guarded.EmptyMain.call_interpretation
+    reserved_prologue_views prologue_wf reserved_copy)
+    with ⟨%names, world, results, frame, %physical⟩
+  obtain ⟨target, source, wt, ws, protector, control, entry⟩ := physical
+  imodintro
+  iexists names
+  iframe world results frame
+  exact pure_intro ⟨target, source, changed, wt, ws, protector, control, entry⟩
 
 end ReservedCopy
 

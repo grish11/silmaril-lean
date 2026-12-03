@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Defs
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Directional
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.PublicHeap.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.PublicScalar.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.TagView.Thms
@@ -9,6 +10,8 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coh
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Sparse.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Source.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Prefix.Thms
+
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.Taint.Thms
 
 public section
 namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy
@@ -96,8 +99,8 @@ private theorem read_entry {rel : Relation} {liveProt : Bool} {a b : LazyPermiss
 private abbrev infoKey (info : Sparse.ItemInfo) : Tag × Option Protector :=
   (info.path, info.protector)
 
-private theorem metadata {calls : List CallId} {source target : Sparse.Tree}
-    (related : ProtectedWrite.SparseTreeEqual calls .forwards source target) :
+private theorem metadata {calls : List CallId} {direction : ProtectedWrite.Direction} {source target : Sparse.Tree}
+    (related : ProtectedWrite.SparseTreeEqual calls direction source target) :
     (source.map Sparse.Item.info).map infoKey = (target.map Sparse.Item.info).map infoKey := by
   simpa [infoKey, List.map_map, Function.comp_def, Sparse.Item.project] using (related 0).metadata
 
@@ -405,6 +408,71 @@ private theorem read_projects {f : Sparse.Item → Sparse.Item} {off : Int}
   apply List.map_congr_left
   intro item _
   simp [Sparse.Item.project, info, atOffset]
+
+private theorem project_read_range {calls : List CallId} {via : Tag} {offsets : List Int} {off : Int}
+    (covered : off ∈ offsets) (tree : Sparse.Tree)
+    (reads : ∀ item ∈ tree, ∃ entry, item.readAt calls via off = some entry) :
+    (tree.map (Sparse.Item.project off)).mapM (fun node => node.applyAccess calls via .read) =
+      some ((tree.map (updatedItem calls via offsets)).map (Sparse.Item.project off)) := by
+  induction tree with
+  | nil => rfl
+  | cons item rest ih =>
+    obtain ⟨entry, run⟩ := reads item List.mem_cons_self
+    have step : (item.project off).applyAccess calls via .read =
+        some ((updatedItem calls via offsets item).project off) := by
+      change (item.readAt calls via off).map (fun perm => { item.project off with perm }) = _
+      simp [run, updatedItem, Sparse.Item.project, Sparse.Item.effective, covered]
+    have tail := ih (fun i mem => reads i (List.mem_cons_of_mem _ mem))
+    simp [List.mapM_cons, step, tail]
+
+theorem read_range_preserves_relation {p : Sparse.Place} {calls : List CallId}
+    {direction : ProtectedWrite.Direction} {source target nextS nextT : Sparse.Blocks}
+    {st tt : Sparse.Tree} (sourceAt : source p.location.1 = some st) (targetAt : target p.location.1 = some tt)
+    (related : ProtectedWrite.SparseTreeEqual calls direction st tt)
+    (sourceRead : source.read calls p = some nextS) (targetRead : target.read calls p = some nextT) :
+    ∃ st' tt', nextS = replaceBlock source p.location.1 st' ∧ nextT = replaceBlock target p.location.1 tt' ∧
+      ProtectedWrite.SparseTreeEqual calls direction st' tt' := by
+  obtain ⟨st0, sourceBefore, _, rfl, sourceItems⟩ := read_selected_map sourceRead
+  obtain ⟨tt0, targetBefore, _, rfl, targetItems⟩ := read_selected_map targetRead
+  cases Option.some.inj (sourceBefore.symm.trans sourceAt)
+  cases Option.some.inj (targetBefore.symm.trans targetAt)
+  have keys := metadata related
+  have paths : Sparse.tagPath (st.map Sparse.Item.info) p.tag =
+      Sparse.tagPath (tt.map Sparse.Item.info) p.tag := by
+    rw [(tag_queries p.tag (st.map Sparse.Item.info)).2,
+      (tag_queries p.tag (tt.map Sparse.Item.info)).2, keys]
+  refine ⟨_, _, rfl, rfl, ?_⟩
+  intro off
+  by_cases covered : off ∈ p.offsets
+  · have left := project_read_range covered st (fun i mem => sourceItems i mem off covered)
+    have right := project_read_range covered tt (fun i mem => targetItems i mem off covered)
+    rw [paths] at left ⊢
+    exact read_tree_relation (related off) left right
+  · have atOffset (via : Tag) (item : Sparse.Item) :
+        (updatedItem calls via p.offsets item).effective off = item.effective off := by
+      simp [updatedItem, Sparse.Item.effective, covered]
+    rw [read_projects (f := updatedItem calls (Sparse.tagPath (st.map Sparse.Item.info) p.tag) p.offsets)
+      (fun _ => rfl) (atOffset _) st,
+      read_projects (f := updatedItem calls (Sparse.tagPath (tt.map Sparse.Item.info) p.tag) p.offsets)
+        (fun _ => rfl) (atOffset _) tt]
+    exact related off
+
+theorem read_blocks_preserve_relation {p : Sparse.Place} {calls : List CallId}
+    {source target nextS nextT : Sparse.Blocks}
+    (related : ProtectorEnd.BlocksEqual calls source target)
+    (sourceRead : source.read calls p = some nextS) (targetRead : target.read calls p = some nextT) :
+    ProtectorEnd.BlocksEqual calls nextS nextT := by
+  obtain ⟨st, sourceAt, _, _⟩ := read_selected_map sourceRead
+  obtain ⟨tt, targetAt, _, _⟩ := read_selected_map targetRead
+  have trees : ProtectedWrite.SparseTreeEqual calls .forwards st tt := by
+    simpa only [sourceAt, targetAt, ProtectorEnd.BlockEqual] using related p.location.1
+  obtain ⟨st', tt', rfl, rfl, after⟩ :=
+    read_range_preserves_relation sourceAt targetAt trees sourceRead targetRead
+  intro block
+  by_cases atBlock : block = p.location.1
+  · subst block
+    simpa only [replaceBlock, ite_true, ProtectorEnd.BlockEqual] using after
+  · simpa only [replaceBlock, atBlock, ite_false] using related block
 
 private theorem read_call_location {t : Sparse.State} {blocks : Sparse.Blocks}
     {c : CallId} {tag : Sparse.NumericTag} {loc : Location}
@@ -1345,6 +1413,104 @@ theorem match_public_read_wf (names : Names)
   iexists vt, vs, s
   iframe world results framed
   exact pure_intro ⟨outEq, noSpawn, rfl, sourceStep, nextWF, sourceWF⟩
+
+theorem match_public_read_preserved_wf (names : Names)
+    {targetProgram sourceProgram : CallResource.Simulation.Program.Table}
+    {scalar : OpenCall.ScalarRel} {maps : Maps} {t s next : Sparse.State}
+    {p q : Sparse.Place} {out : Source.Expr} {spawned : List Source.Expr}
+    {ht hs : Source.HeadRelation} (boundT : Source.HeadBounds ht) (boundS : Source.HeadBounds hs)
+    (size : q.size = p.size)
+    (targetWF : Source.StateWF t) (sourceWF : Source.StateWF s)
+    (safe : ∃ result after children, Source.PrimStep hs (.copy (.place p)) s result after children)
+    (actual : Source.PrimStep ht (.copy (.place q)) t out next spawned) (frame : IProp GF) :
+    ⊢ WithReadPublicHeap names targetProgram sourceProgram scalar maps t s ∗
+      PublicScalar.Related names.borrow.tags names.publicCalls
+        (.pointer q.location q.tag) (.pointer p.location p.tag) ∗ frame -∗
+      ∃ vt : Sparse.Value, ∃ vs : Sparse.Value, ∃ back : Sparse.State,
+        ⌜out = .val vt ∧ spawned = [] ∧
+          Source.PrimStep hs (.copy (.place p)) s (.val vs) back [] ∧
+          Source.StateWF next ∧ Source.StateWF back⌝ ∗
+        WithReadPublicHeap names targetProgram sourceProgram scalar maps next back ∗
+        Results names.borrow.tags names.publicCalls vt vs ∗ frame := by
+  simp only [WithReadPublicHeap, WithPublicHeap, Interp, World, CallResource.World, TagView.Mixed.Views]
+  iintro ⟨⟨⟨#programs, ⟨%state, ⟨%calls, callAuth⟩, ⟨%views, tagAuth, targetAuth, sourceAuth⟩⟩,
+    publicCalls, taint⟩, #heap⟩, #pointer, frame⟩
+  ihave ⟨%same, #root⟩ := PublicScalar.pointer_source $$ pointer
+  have samePlace : q = p := by
+    cases p
+    cases q
+    cases same
+    cases size
+    rfl
+  subst q
+  obtain ⟨outS, back, spawnedS, sourceStep⟩ := safe
+  obtain ⟨vs, sourceCopy, rfl, rfl⟩ :=
+    (Source.prim_step_copy_iff boundS _ _ _ _ _).mp sourceStep
+  obtain ⟨vt, targetCopy, rfl, rfl⟩ :=
+    (Source.prim_step_copy_iff boundT _ _ _ _ _).mp actual
+  by_cases zero : p.size = 0
+  · rw [Sparse.State.copy_zero _ _ zero] at sourceCopy targetCopy
+    cases Option.some.inj sourceCopy
+    cases Option.some.inj targetCopy
+    iexists [], [], s
+    iframe programs %state %calls callAuth %views tagAuth targetAuth sourceAuth publicCalls taint heap frame
+    isplit
+    · exact pure_intro ⟨rfl, rfl, sourceStep, targetWF, sourceWF⟩
+    · simp only [Results]
+      itrivial
+  have nextWF := Source.copy_preserves_wf targetWF targetCopy
+  have backWF := Source.copy_preserves_wf sourceWF sourceCopy
+  obtain ⟨scanS, sb, borrowS, rfl⟩ :=
+    (Sparse.State.copy_positive_iff _ _ _ _ zero).mp sourceCopy
+  obtain ⟨scanT, tb, borrowT, rfl⟩ :=
+    (Sparse.State.copy_positive_iff _ _ _ _ zero).mp targetCopy
+  have oldCalls := state.calls
+  have related := read_blocks_preserve_relation state.blocks borrowS
+    (by rw [oldCalls]; exact borrowT)
+  obtain ⟨st, sourceAt, _, _⟩ := read_selected_map borrowS
+  obtain ⟨tt, targetAt, _, _⟩ := read_selected_map borrowT
+  ihave ⟨%publicTag, tagAuth, _⟩ := TagView.lookup $$ [$tagAuth $root]
+  have children item (_ : item ∈ tt) := Example18.immediate_children targetWF targetAt item.info.path
+  have publicAt : PublicRange maps s p := public_range_of_read targetAt children borrowT publicTag views.target
+  have sourceLayout := Sparse.Blocks.read_preserves_layout _ _ _ _ borrowS
+  have state' : StateRel scalar (heapletProjection sb.layout maps.tags maps.target)
+      (callProjection sb.layout maps.calls) { t with blocks := tb } { s with blocks := sb } := by
+    rw [sourceLayout]
+    exact { state with blocks := related }
+  have viewsT := read_live_views targetAt targetWF borrowT publicTag views
+  have swapped : TagView.Mixed.Interpretation maps.tags maps.source maps.target
+      s { t with blocks := tb } ReadReservedControl :=
+    ⟨fun tagAt => (viewsT.fresh tagAt).symm, viewsT.source, viewsT.target, fun a b => (viewsT.domains a b).symm⟩
+  have viewsS := read_live_views (maps := { maps with target := maps.source, source := maps.target })
+    sourceAt sourceWF borrowS publicTag swapped
+  have views' : TagView.Mixed.Interpretation maps.tags maps.target maps.source
+      { t with blocks := tb } { s with blocks := sb } ReadReservedControl :=
+    ⟨fun tagAt => (viewsS.fresh tagAt).symm, viewsS.source, viewsS.target, fun a b => (viewsS.domains a b).symm⟩
+  have calls' : CallResource.Interprets maps.calls { t with blocks := tb } ∧
+      CallResource.Interprets maps.calls { s with blocks := sb } :=
+    ⟨read_calls borrowT calls.1, read_calls borrowS calls.2⟩
+  ihave publicCalls := CallResource.Public.preserve (⟨Nat.le_refl _, Or.inr⟩ :
+    CallResource.Public.Preserves t { t with blocks := tb })
+    (⟨Nat.le_refl _, Or.inr⟩ : CallResource.Public.Preserves s { s with blocks := sb }) $$ publicCalls
+  have run : Source.CopyBindHead (.copy (.place p)) s (.val vs) { s with blocks := sb } [] :=
+    .copyPositive zero ((Source.read_mem_locations _ _).trans scanS) borrowS
+  ihave taint := Taint.transport_at (.copy run) $$ taint
+  ihave ⟨%other, %scan, results⟩ := read_range (GF := GF)
+    (tags := names.borrow.tags) (publicCalls := names.publicCalls) publicAt scanT $$ heap
+  cases Option.some.inj (scan.symm.trans scanS)
+  have restoreHeap : PublicHeap.Related (GF := GF) names.borrow.tags names.publicCalls
+      (heapletProjection s.blocks.layout maps.tags maps.target)
+      (callProjection s.blocks.layout maps.calls) t s ⊢
+    PublicHeap.Related (GF := GF) names.borrow.tags names.publicCalls
+      (heapletProjection sb.layout maps.tags maps.target)
+      (callProjection sb.layout maps.calls) { t with blocks := tb } { s with blocks := sb } := by
+    rw [sourceLayout]
+    simp only [PublicHeap.Related, PublicScalar.At]
+    exact .rfl
+  ihave #heap' := restoreHeap $$ heap
+  iexists vt, vs, { s with blocks := sb }
+  iframe programs %state' %calls' callAuth %views' tagAuth targetAuth sourceAuth publicCalls taint heap' results frame
+  exact pure_intro ⟨rfl, rfl, sourceStep, nextWF, backWF⟩
 
 theorem match_freezing_range (names : Names)
     {targetProgram sourceProgram : CallResource.Simulation.Program.Table}
