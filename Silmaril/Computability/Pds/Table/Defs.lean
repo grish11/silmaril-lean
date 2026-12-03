@@ -263,11 +263,30 @@ def tabSite : TblSite QLbl where
   scan := tabScan
   cont := .val .rvd
 
+/-! ## The counters a round keeps
+
+The scan's own counters are [`Work.wst`](../Work/Defs.lean) over an arbitrary base; a round's
+base is this one — the round index, the countdown of items still to skip, and the scratch the
+index is duplicated through. So every stage of a round, scan included, moves between states of
+the shape `Work.wst (rsts ix sk bk) …`, and nothing a scan does disturbs the traversal. -/
+
+/-- **A round's own counters**: the round index, the skip countdown, and the scratch. -/
+def rsts (ix sk bk : Nat) : Ctr → List Unit
+  | .idx => List.replicate ix ()
+  | .skip => List.replicate sk ()
+  | .bk3 => List.replicate bk ()
+  | _ => []
+
+/-- **A round's counter state**: its own counters, the subject list's remaining count on `c0`,
+and the key being read. -/
+def loc (ix sk bk rem key : Nat) : Ctr → List Unit :=
+  wst (rsts ix sk bk) key 0 0 0 0 0 0 0 0 rem
+
 /-! ## The bounds -/
 
-/-- One round: a traversal of the encoding, a scan per declared state, and the bookkeeping
-between rounds. -/
-def roundBound (L : Nat) : Nat := (L + 2) * (10 * L + 70)
+/-- One round: a scan per declared state — the quadratic part — plus a traversal of the
+encoding and the bookkeeping between rounds. -/
+def roundBound (L : Nat) : Nat := (L + 1) * (10 * L + 44) + (40 * L + 100)
 
 /-- **The machine's transition bound**: cubic in the input length — one round per rule, each
 re-reading the encoding and scanning the declared states. -/

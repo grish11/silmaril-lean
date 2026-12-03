@@ -233,4 +233,414 @@ theorem table_scan_run (site : TblSite Λ) (hs : TblOk M site) (k : Nat ⊕ Nat)
 
 end Operation
 
+/-! ## The round's counter bookkeeping
+
+Six update lemmas, and the two identities that let a round hand its configuration to the scan
+and get it back. -/
+
+theorem loc_c0 (ix sk bk rem key m : Nat) :
+    Function.update (loc ix sk bk rem key) .c0 (List.replicate m ()) = loc ix sk bk m key := by
+  funext d; cases d <;> simp [loc, wst, rsts]
+
+theorem loc_key (ix sk bk rem key m : Nat) :
+    Function.update (loc ix sk bk rem key) .key (List.replicate m ()) = loc ix sk bk rem m := by
+  funext d; cases d <;> simp [loc, wst, rsts]
+
+theorem loc_skip (ix sk bk rem key m : Nat) :
+    Function.update (loc ix sk bk rem key) .skip (List.replicate m ()) = loc ix m bk rem key := by
+  funext d; cases d <;> simp [loc, wst, rsts]
+
+theorem loc_idx (ix sk bk rem key m : Nat) :
+    Function.update (loc ix sk bk rem key) .idx (List.replicate m ()) = loc m sk bk rem key := by
+  funext d; cases d <;> simp [loc, wst, rsts]
+
+theorem loc_bk3 (ix sk bk rem key m : Nat) :
+    Function.update (loc ix sk bk rem key) .bk3 (List.replicate m ()) = loc ix sk m rem key := by
+  funext d; cases d <;> simp [loc, wst, rsts]
+
+theorem loc_noCtr : loc 0 0 0 0 0 = noCtr := by
+  funext d; cases d <;> rfl
+
+/-- **The round hands its configuration to the scan**: with the skip countdown spent, the
+subject list's count dropped and the source read, the counters are exactly the scan's — a key
+over the round's own base. -/
+theorem loc_wkey (ix src : Nat) :
+    loc ix 0 0 0 src = wkey (rsts ix 0 0) (Sum.inl src) 0 0 := rfl
+
+theorem wkey_loc (ix src : Nat) :
+    wkey (rsts ix 0 0) (Sum.inl src) 0 0 = loc ix 0 0 0 src := rfl
+
+theorem loc_c0_val (ix sk bk rem key : Nat) : loc ix sk bk rem key .c0 = List.replicate rem () :=
+  rfl
+
+theorem loc_skip_val (ix sk bk rem key : Nat) :
+    loc ix sk bk rem key .skip = List.replicate sk () := rfl
+
+theorem loc_idx_val (ix sk bk rem key : Nat) :
+    loc ix sk bk rem key .idx = List.replicate ix () := rfl
+
+theorem loc_bk3_val (ix sk bk rem key : Nat) :
+    loc ix sk bk rem key .bk3 = List.replicate bk () := rfl
+
+theorem loc_uses (ix sk bk rem key : Nat) (d : Ctr) (hd : fRRule.uses d = true) :
+    loc ix sk bk rem key d = [] := by
+  revert hd
+  cases d <;> simp [loc, wst, rsts, fRRule, fRTargets, fRTarget, fListAt, fNumAt, prodF, listF,
+    unaryF, usesOr, usesAdd, usesNone, lstCtr]
+
+theorem loc_uses_states (ix sk bk key : Nat) (d : Ctr) (hd : fRStates.uses d = true) :
+    loc ix sk bk 0 key d = [] := by
+  revert hd
+  cases d <;> simp [loc, wst, rsts, fRStates, fRState, fListAt, fStateAt, fNumAt, tagF, listF,
+    unaryF, usesOr, usesAdd, usesNone, lstCtr]
+
+theorem loc_uses_letters (ix sk bk key : Nat) (d : Ctr) (hd : fRLetters.uses d = true) :
+    loc ix sk bk 0 key d = [] := by
+  revert hd
+  cases d <;> simp [loc, wst, rsts, fRLetters, fListAt, fNumAt, listF, unaryF, usesAdd,
+    usesNone, lstCtr]
+
+/-! ## The encoding, field by field
+
+What the first three fields read, from the fact that the whole query was read. -/
+
+theorem query_fields {bs : List Bool} {t : QueryTuple} {rest : List Bool}
+    (h : specQuery bs = some (t, rest)) :
+    ∃ b1 b2 b3, fQStates.spec bs = some (t.1, b1) ∧ fQLetters.spec b1 = some (t.2.1, b2) ∧
+      fQRules.spec b2 = some (t.2.2.1, b3) := by
+  rw [← Grammar.fQuery_spec] at h
+  rw [show fQuery.spec = prodSpec fQStates.spec (prodSpec fQLetters.spec
+      (prodSpec fQRules.spec (prodSpec fQEdges.spec (prodSpec fQFinal.spec
+        (prodSpec fQState.spec fQStack.spec))))) from rfl] at h
+  simp only [prodSpec] at h
+  cases h1 : fQStates.spec bs with
+  | none => simp [h1] at h
+  | some u1 =>
+    simp only [h1] at h
+    cases h2 : fQLetters.spec u1.2 with
+    | none => simp [h2] at h
+    | some u2 =>
+      simp only [h2] at h
+      cases h3 : fQRules.spec u2.2 with
+      | none => simp [h3] at h
+      | some u3 =>
+        simp only [h3] at h
+        cases h4 : fQEdges.spec u3.2 with
+        | none => simp [h4] at h
+        | some u4 =>
+          simp only [h4] at h
+          cases h5 : fQFinal.spec u4.2 with
+          | none => simp [h5] at h
+          | some u5 =>
+            simp only [h5] at h
+            cases h6 : fQState.spec u5.2 with
+            | none => simp [h6] at h
+            | some u6 =>
+              simp only [h6] at h
+              cases h7 : fQStack.spec u6.2 with
+              | none => simp [h7] at h
+              | some u7 =>
+                simp only [h7, Option.some.injEq, Prod.mk.injEq] at h
+                have ht1 : t.1 = u1.1 := by rw [← h.1]
+                have ht2 : t.2.1 = u2.1 := by rw [← h.1]
+                have ht3 : t.2.2.1 = u3.1 := by rw [← h.1]
+                refine ⟨u1.2, u2.2, u3.2, ?_, ?_, ?_⟩
+                · rw [ht1]
+                · rw [ht2]
+                  exact h2
+                · rw [ht3]
+                  exact h3
+
+/-- A rule's source is the first thing its field reads. -/
+theorem rule_source_bits {r : RuleTuple} {x rest : List Bool}
+    (h : fRRule.spec x = some (r, rest)) : ∃ m1, x = encNum r.1 ++ m1 := by
+  rw [show fRRule.spec = prodSpec specNum (prodSpec specNum fRTargets.spec) from rfl] at h
+  simp only [prodSpec] at h
+  cases h1 : specNum x with
+  | none => simp [h1] at h
+  | some v1 =>
+    simp only [h1] at h
+    cases h2 : specNum v1.2 with
+    | none => simp [h2] at h
+    | some v2 =>
+      simp only [h2] at h
+      cases h3 : fRTargets.spec v2.2 with
+      | none => simp [h3] at h
+      | some v3 =>
+        simp only [h3, Option.some.injEq, Prod.mk.injEq] at h
+        refine ⟨v1.2, ?_⟩
+        rw [show r.1 = v1.1 from by rw [← h.1]]
+        exact Grammar.specNum_sound x v1.1 v1.2 h1
+
+/-! ## Locating the item a round checks
+
+One induction over the subject list: the loop and the dispatcher read the skipped rules with
+the compiled rule field, and the item the round checks is read as the key. -/
+
+theorem locate_run (ix : Nat) :
+    ∀ (as : List RuleTuple) (sk : Nat) (r : RuleTuple) (x y o : List Bool),
+      decCountB fRRule.spec as.length x = some (as, y) → as[sk]? = some r →
+      ∃ (j : Nat) (c inp : List Bool),
+        j ≤ 3 * x.length + 3 * as.length + 6 ∧ x = c ++ inp ∧
+        RunsTo tabProgram j
+          (cfg .start (QLbl.lst ListSite.rrules LPos.loop) x o (loc ix sk 0 as.length 0))
+          (cfg .start (QLbl.val VPos.park) inp (c.reverse ++ o) (loc ix 0 0 0 r.1)) := by
+  intro as
+  induction as with
+  | nil => intro sk r x y o _ hr; simp at hr
+  | cons a as ih =>
+    intro sk r x y o hc hr
+    have hlen : (a :: as).length = as.length + 1 := by simp
+    rw [hlen] at hc
+    rw [decCountB] at hc
+    cases h1 : fRRule.spec x with
+    | none => simp [h1] at hc
+    | some w =>
+      simp only [h1] at hc
+      cases h2 : decCountB fRRule.spec as.length w.2 with
+      | none => simp [h2] at hc
+      | some w2 =>
+        simp only [h2, Option.some.injEq, Prod.mk.injEq, List.cons.injEq] at hc
+        have hw1 : w.1 = a := hc.1.1
+        have hw2 : w2.1 = as := hc.1.2
+        have hy : w2.2 = y := hc.2
+        have h1' : fRRule.spec x = some (a, w.2) := by rw [h1, ← hw1]
+        have h2' : decCountB fRRule.spec as.length w.2 = some (as, y) := by
+          rw [h2, ← hw2, ← hy]
+        -- the loop dispatches this item
+        have hpop : RunsTo tabProgram 1
+            (cfg .start (QLbl.lst ListSite.rrules LPos.loop) x o
+              (loc ix sk 0 (as.length + 1) 0))
+            (cfg .start (QLbl.val VPos.dsp) x o (loc ix sk 0 as.length 0)) := by
+          have h := Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_cons
+            (M := tabProgram) (QLbl.lst ListSite.rrules LPos.loop) (QLbl.val VPos.dsp)
+            (QLbl.val VPos.exh) Ctr.c0 rfl .start x o (loc ix sk 0 (as.length + 1) 0)
+            (List.replicate as.length ()) (by rw [loc_c0_val]; exact List.replicate_succ ..)
+          rw [loc_c0] at h
+          exact RunsTo.one h
+        cases sk with
+        | zero =>
+          -- this is the item the round checks
+          have har : a = r := by simpa using hr
+          obtain ⟨m1, hm1⟩ := rule_source_bits (r := a) (x := x) (rest := w.2) h1'
+          have hdsp : RunsTo tabProgram 1
+              (cfg .start (QLbl.val VPos.dsp) x o (loc ix 0 0 as.length 0))
+              (cfg .start (QLbl.val VPos.kn1) x o (loc ix 0 0 as.length 0)) :=
+            RunsTo.one (Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_nil
+              (M := tabProgram) (QLbl.val VPos.dsp) (QLbl.num NumSite.rrs NPos.p1)
+              (QLbl.val VPos.kn1) Ctr.skip rfl .start x o (loc ix 0 0 as.length 0) rfl)
+          have hkey : RunsTo tabProgram (2 * a.1 + 2)
+              (cfg .start (QLbl.val VPos.kn1) x o (loc ix 0 0 as.length 0))
+              (cfg .start (QLbl.val VPos.clr0) m1 ((encNum a.1).reverse ++ o)
+                (loc ix 0 0 as.length a.1)) := by
+            rw [hm1]
+            have h := numCtr_run (M := tabProgram) (L1 := QLbl.val VPos.kn1)
+              (L2 := QLbl.val VPos.kn2) (cont := QLbl.val VPos.clr0) (d := Ctr.key) rfl rfl
+              a.1 m1 o (loc ix 0 0 as.length 0)
+            have hk0 : loc ix 0 0 as.length 0 Ctr.key = ([] : List Unit) := rfl
+            rw [hk0, show List.replicate a.1 () ++ ([] : List Unit)
+              = List.replicate a.1 () from List.append_nil _, loc_key] at h
+            exact h
+          have hclr : RunsTo tabProgram (as.length + 1)
+              (cfg .start (QLbl.val VPos.clr0) m1 ((encNum a.1).reverse ++ o)
+                (loc ix 0 0 as.length a.1))
+              (cfg .start (QLbl.val VPos.park) m1 ((encNum a.1).reverse ++ o)
+                (loc ix 0 0 0 a.1)) := by
+            have h := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := tabProgram)
+              (L := QLbl.val VPos.clr0) (cont := QLbl.val VPos.park) (d := Ctr.c0) rfl
+              as.length .start m1 ((encNum a.1).reverse ++ o) (loc ix 0 0 as.length a.1) rfl
+            rw [show ([] : List Unit) = List.replicate 0 () from rfl, loc_c0] at h
+            exact h
+          have hxl : 2 * a.1 + 2 ≤ x.length := by
+            rw [hm1, List.length_append, Grammar.length_encNum]
+            omega
+          refine ⟨1 + 1 + (2 * a.1 + 2) + (as.length + 1), encNum a.1, m1, ?_, hm1, ?_⟩
+          · simp only [List.length_cons]
+            omega
+          · rw [← har]
+            exact RunsTo.trans (RunsTo.trans (RunsTo.trans hpop hdsp) hkey) hclr
+        | succ sk' =>
+          -- skip this item
+          have hdsp : RunsTo tabProgram 1
+              (cfg .start (QLbl.val VPos.dsp) x o (loc ix (sk' + 1) 0 as.length 0))
+              (cfg .start (QLbl.num NumSite.rrs NPos.p1) x o (loc ix sk' 0 as.length 0)) := by
+            have h := Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_cons
+              (M := tabProgram) (QLbl.val VPos.dsp) (QLbl.num NumSite.rrs NPos.p1)
+              (QLbl.val VPos.kn1) Ctr.skip rfl .start x o (loc ix (sk' + 1) 0 as.length 0)
+              (List.replicate sk' ()) (by rw [loc_skip_val]; exact List.replicate_succ ..)
+            rw [loc_skip] at h
+            exact RunsTo.one h
+          have hrule := fRRule_valid.run a x w.2 o (loc ix sk' 0 as.length 0) h1'
+            (fun d hd => loc_uses ix sk' 0 as.length 0 d hd)
+          obtain ⟨j', c', inp, hj', hsplit', hrun'⟩ :=
+            ih sk' r w.2 y ((fRRule.enc a).reverse ++ o) h2' (by simpa using hr)
+          have hsound : x = fRRule.enc a ++ w.2 := fRRule_valid.sound a x w.2 h1'
+          have hcost : fRRule.cost a ≤ 2 * (fRRule.enc a).length := fRRule_valid.cost_le a
+          refine ⟨1 + 1 + fRRule.cost a + j', fRRule.enc a ++ c', inp, ?_, ?_, ?_⟩
+          · have hxlen : x.length = (fRRule.enc a).length + w.2.length := by
+              rw [hsound, List.length_append]
+            simp only [List.length_cons]
+            omega
+          · rw [hsound, hsplit', List.append_assoc]
+          · have hchain := RunsTo.trans (RunsTo.trans (RunsTo.trans hpop hdsp) hrule) hrun'
+            rw [List.reverse_append, List.append_assoc]
+            exact hchain
+
+/-! ## A round's traversal
+
+The declared states and letters are re-read with the compiler's own fields, and the rule
+count is loaded onto the subject list's counter. -/
+
+theorem passA_run {bs : List Bool} {t : QueryTuple} {rest : List Bool}
+    (h : specQuery bs = some (t, rest)) (ix sk : Nat) (o : List Bool) :
+    ∃ (j : Nat) (c x y : List Bool),
+      j ≤ 4 * bs.length + 2 ∧ bs = c ++ x ∧
+      decCountB fRRule.spec t.2.2.1.length x = some (t.2.2.1, y) ∧
+      RunsTo tabProgram j
+        (cfg .start (QLbl.lst ListSite.rstates LPos.l1) bs o (loc ix sk 0 0 0))
+        (cfg .start (QLbl.lst ListSite.rrules LPos.loop) x (c.reverse ++ o)
+          (loc ix sk 0 t.2.2.1.length 0)) := by
+  obtain ⟨b1, b2, b3, hs1, hs2, hs3⟩ := query_fields h
+  have hsound1 : bs = fRStates.enc t.1 ++ b1 := fRStates_valid.sound t.1 bs b1 hs1
+  have hsound2 : b1 = fRLetters.enc t.2.1 ++ b2 := fRLetters_valid.sound t.2.1 b1 b2 hs2
+  have hr1 := fRStates_valid.run t.1 bs b1 o (loc ix sk 0 0 0) hs1
+    (fun d hd => loc_uses_states ix sk 0 0 d hd)
+  have hr2 := fRLetters_valid.run t.2.1 b1 b2 ((fRStates.enc t.1).reverse ++ o)
+    (loc ix sk 0 0 0) hs2 (fun d hd => loc_uses_letters ix sk 0 0 d hd)
+  rw [show fQRules.spec = decListB fQRule.spec from rfl, decListB] at hs3
+  cases hn : Stage.decNatBits b2 with
+  | none => simp [hn] at hs3
+  | some v =>
+    simp only [hn] at hs3
+    have hlen : t.2.2.1.length = v.1 :=
+      Silmaril.Proofs.Computability.Pds.Grammar.decCountB_length fQRule.spec v.1 v.2 _ _ hs3
+    have hb2 : b2 = encNum v.1 ++ v.2 := Grammar.specNum_sound b2 v.1 v.2 hn
+    have hpref : RunsTo tabProgram (2 * v.1 + 2)
+        (cfg .start (QLbl.lst ListSite.rrules LPos.l1) b2
+          ((fRLetters.enc t.2.1).reverse ++ ((fRStates.enc t.1).reverse ++ o))
+          (loc ix sk 0 0 0))
+        (cfg .start (QLbl.lst ListSite.rrules LPos.loop) v.2
+          ((encNum v.1).reverse ++
+            ((fRLetters.enc t.2.1).reverse ++ ((fRStates.enc t.1).reverse ++ o)))
+          (loc ix sk 0 v.1 0)) := by
+      rw [hb2]
+      have h' := numCtr_run (M := tabProgram) (L1 := QLbl.lst ListSite.rrules LPos.l1)
+        (L2 := QLbl.lst ListSite.rrules LPos.l2) (cont := QLbl.lst ListSite.rrules LPos.loop)
+        (d := Ctr.c0) rfl rfl v.1 v.2
+        ((fRLetters.enc t.2.1).reverse ++ ((fRStates.enc t.1).reverse ++ o)) (loc ix sk 0 0 0)
+      have hc : loc ix sk 0 0 0 Ctr.c0 = ([] : List Unit) := rfl
+      rw [hc, show List.replicate v.1 () ++ ([] : List Unit)
+        = List.replicate v.1 () from List.append_nil _, loc_c0] at h'
+      exact h'
+    refine ⟨fRStates.cost t.1 + fRLetters.cost t.2.1 + (2 * v.1 + 2),
+      fRStates.enc t.1 ++ (fRLetters.enc t.2.1 ++ encNum v.1), v.2, b3, ?_, ?_, ?_, ?_⟩
+    · have hc1 : fRStates.cost t.1 ≤ 2 * (fRStates.enc t.1).length := fRStates_valid.cost_le t.1
+      have hc2 : fRLetters.cost t.2.1 ≤ 2 * (fRLetters.enc t.2.1).length :=
+        fRLetters_valid.cost_le t.2.1
+      have hl1 : bs.length = (fRStates.enc t.1).length + b1.length := by
+        rw [hsound1, List.length_append]
+      have hl2 : b1.length = (fRLetters.enc t.2.1).length + b2.length := by
+        rw [hsound2, List.length_append]
+      have hl3 : b2.length = 2 * v.1 + 2 + v.2.length := by
+        rw [hb2, List.length_append, Grammar.length_encNum]
+      omega
+    · rw [hsound1, hsound2, hb2]
+      simp only [List.append_assoc]
+    · rw [hlen]
+      exact hs3
+    · rw [hlen]
+      have hchain := RunsTo.trans (RunsTo.trans hr1 hr2) hpref
+      have hout : (encNum v.1).reverse ++
+          ((fRLetters.enc t.2.1).reverse ++ ((fRStates.enc t.1).reverse ++ o))
+          = (fRStates.enc t.1 ++ (fRLetters.enc t.2.1 ++ encNum v.1)).reverse ++ o := by
+        simp only [List.reverse_append, List.append_assoc]
+      rw [hout] at hchain
+      exact hchain
+
+/-! ## Skipping every item
+
+When the round index has caught up with the subject list, every item is read plainly and the
+loop ends: that is the round in which the machine accepts. -/
+
+theorem skip_all (ix : Nat) :
+    ∀ (as : List RuleTuple) (sk : Nat) (x y o : List Bool),
+      decCountB fRRule.spec as.length x = some (as, y) →
+      ∃ (j : Nat) (c : List Bool), j ≤ 3 * x.length + 3 * as.length + 2 ∧ x = c ++ y ∧
+        RunsTo tabProgram j
+          (cfg .start (QLbl.lst ListSite.rrules LPos.loop) x o
+            (loc ix (sk + as.length) 0 as.length 0))
+          (cfg .start (QLbl.val VPos.exh) y (c.reverse ++ o) (loc ix sk 0 0 0)) := by
+  intro as
+  induction as with
+  | nil =>
+    intro sk x y o hc
+    simp only [List.length_nil] at hc
+    rw [decCountB] at hc
+    simp only [Option.some.injEq, Prod.mk.injEq] at hc
+    obtain ⟨-, rfl⟩ := hc
+    refine ⟨1, [], by simp, by simp, ?_⟩
+    have h := Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_nil (M := tabProgram)
+      (QLbl.lst ListSite.rrules LPos.loop) (QLbl.val VPos.dsp) (QLbl.val VPos.exh) Ctr.c0 rfl
+      .start x o (loc ix (sk + 0) 0 0 0) rfl
+    simpa using RunsTo.one h
+  | cons a as ih =>
+    intro sk x y o hc
+    have hlen : (a :: as).length = as.length + 1 := by simp
+    rw [hlen, decCountB] at hc
+    cases h1 : fRRule.spec x with
+    | none => simp [h1] at hc
+    | some w =>
+      simp only [h1] at hc
+      cases h2 : decCountB fRRule.spec as.length w.2 with
+      | none => simp [h2] at hc
+      | some w2 =>
+        simp only [h2, Option.some.injEq, Prod.mk.injEq, List.cons.injEq] at hc
+        have hw1 : w.1 = a := hc.1.1
+        have hw2 : w2.1 = as := hc.1.2
+        have hy : w2.2 = y := hc.2
+        have h1' : fRRule.spec x = some (a, w.2) := by rw [h1, ← hw1]
+        have h2' : decCountB fRRule.spec as.length w.2 = some (as, y) := by
+          rw [h2, ← hw2, ← hy]
+        have hpop : RunsTo tabProgram 1
+            (cfg .start (QLbl.lst ListSite.rrules LPos.loop) x o
+              (loc ix (sk + (as.length + 1)) 0 (as.length + 1) 0))
+            (cfg .start (QLbl.val VPos.dsp) x o
+              (loc ix (sk + (as.length + 1)) 0 as.length 0)) := by
+          have h := Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_cons
+            (M := tabProgram) (QLbl.lst ListSite.rrules LPos.loop) (QLbl.val VPos.dsp)
+            (QLbl.val VPos.exh) Ctr.c0 rfl .start x o
+            (loc ix (sk + (as.length + 1)) 0 (as.length + 1) 0) (List.replicate as.length ())
+            (by rw [loc_c0_val]; exact List.replicate_succ ..)
+          rw [loc_c0] at h
+          exact RunsTo.one h
+        have hdsp : RunsTo tabProgram 1
+            (cfg .start (QLbl.val VPos.dsp) x o
+              (loc ix (sk + (as.length + 1)) 0 as.length 0))
+            (cfg .start (QLbl.num NumSite.rrs NPos.p1) x o
+              (loc ix (sk + as.length) 0 as.length 0)) := by
+          have hsk : sk + (as.length + 1) = (sk + as.length) + 1 := by omega
+          rw [hsk]
+          have h := Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_cons
+            (M := tabProgram) (QLbl.val VPos.dsp) (QLbl.num NumSite.rrs NPos.p1)
+            (QLbl.val VPos.kn1) Ctr.skip rfl .start x o
+            (loc ix ((sk + as.length) + 1) 0 as.length 0) (List.replicate (sk + as.length) ())
+            (by rw [loc_skip_val]; exact List.replicate_succ ..)
+          rw [loc_skip] at h
+          exact RunsTo.one h
+        have hrule := fRRule_valid.run a x w.2 o (loc ix (sk + as.length) 0 as.length 0) h1'
+          (fun d hd => loc_uses ix (sk + as.length) 0 as.length 0 d hd)
+        obtain ⟨j', c', hj', hsplit', hrun'⟩ :=
+          ih sk w.2 y ((fRRule.enc a).reverse ++ o) h2'
+        have hsound : x = fRRule.enc a ++ w.2 := fRRule_valid.sound a x w.2 h1'
+        have hcost : fRRule.cost a ≤ 2 * (fRRule.enc a).length := fRRule_valid.cost_le a
+        refine ⟨1 + 1 + fRRule.cost a + j', fRRule.enc a ++ c', ?_, ?_, ?_⟩
+        · have hxlen : x.length = (fRRule.enc a).length + w.2.length := by
+            rw [hsound, List.length_append]
+          simp only [List.length_cons]
+          omega
+        · rw [hsound, hsplit', List.append_assoc]
+        · have hchain := RunsTo.trans (RunsTo.trans (RunsTo.trans hpop hdsp) hrule) hrun'
+          rw [List.reverse_append, List.append_assoc]
+          exact hchain
+
 end Silmaril.Proofs.Computability.Pds.Table
