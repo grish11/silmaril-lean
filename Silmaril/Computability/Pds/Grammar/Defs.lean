@@ -366,6 +366,12 @@ def elemsCost (c : α → Nat) : List α → Nat
 def costListB (c : α → Nat) (as : List α) : Nat :=
   2 * as.length + 2 + elemsCost c as + 1
 
+/-- **The complete-input language of a specification**: the bits it reads entirely. -/
+def completeOf (S : List Bool → Option (α × List Bool)) (bs : List Bool) : Bool :=
+  match S bs with
+  | some (_, []) => true
+  | _ => false
+
 /-- No counters. -/
 def usesNone : Ctr → Bool := fun _ => false
 
@@ -411,10 +417,7 @@ def costRuleB : Nat × (Nat × List (Nat × List Nat)) → Nat :=
 
 /-- **The language of the rule machine**: the bit strings that are a complete encoding of a
 rule, with nothing left over. -/
-def ruleLang (bs : List Bool) : Bool :=
-  match specRule bs with
-  | some (_, []) => true
-  | _ => false
+def ruleLang : List Bool → Bool := completeOf specRule
 
 /-- The rule machine's labels: two per number field, three per list, and the finish. -/
 inductive RLbl where
@@ -501,10 +504,7 @@ def encStateB : (Nat ⊕ Nat) → List Bool := encTag encNum encNum
 def costStateB : (Nat ⊕ Nat) → Nat := costTag costNum costNum
 
 /-- **The language of the state machine**: complete encodings of a tagged state. -/
-def stateLang (bs : List Bool) : Bool :=
-  match specState bs with
-  | some (_, []) => true
-  | _ => false
+def stateLang : List Bool → Bool := completeOf specState
 
 /-- The state machine's labels. -/
 inductive SLbl where

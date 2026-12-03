@@ -3,7 +3,7 @@ module
 public import Silmaril.Computability.Pds.Grammar.Defs
 public import Silmaril.Proofs.Computability.Pds.Schema
 
-public section
+@[expose] public section
 
 namespace Silmaril.Proofs.Computability.Pds.Grammar
 
@@ -1099,5 +1099,250 @@ theorem list_rej (E : Compiled Λ M α) (h1 : M l1 = pairFirst l2)
     omega
 
 end ListC
+
+/-! ## The combinators
+
+Each bundles its obligations into a `Compiled` record. The hypotheses are discharged by `rfl`
+for any machine whose program is written as the schema dictates. -/
+
+section Combinators
+
+variable {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {α β : Type}
+
+/-- **The unary atom.** -/
+def unaryC (L1 L2 cont : Λ) (h1 : M L1 = pairFirst L2) (h2 : M L2 = numSecond L1 cont) :
+    Compiled Λ M Nat where
+  spec := specNum
+  enc := encNum
+  cost := costNum
+  entry := L1
+  exit := cont
+  uses := usesNone
+  sound := fun a bs rest h => specNum_sound bs a rest h
+  cost_le := fun m => by rw [costNum, length_encNum]; omega
+  run := fun m bs rest o cs h _ => by
+    rw [specNum_sound bs m rest h]
+    exact num_run h1 h2 m rest o cs
+  rej := fun bs o cs h _ => by
+    obtain ⟨j, bs', o', cs', hj, hrun⟩ := num_fail h1 h2 bs.length bs le_rfl h o cs
+    exact ⟨j, bs', o', cs', by omega, hrun⟩
+
+/-- **The sequential product.** -/
+def prodC (A : Compiled Λ M α) (B : Compiled Λ M β) (hAB : A.exit = B.entry) :
+    Compiled Λ M (α × β) where
+  spec := prodSpec A.spec B.spec
+  enc := encProd A.enc B.enc
+  cost := costProd A.cost B.cost
+  entry := A.entry
+  exit := B.exit
+  uses := usesOr A.uses B.uses
+  sound := prod_sound A B
+  cost_le := prod_cost_le A B
+  run := prod_run A B hAB
+  rej := prod_rej A B hAB
+
+/-- **The tagged branch.** -/
+def tagC (A : Compiled Λ M α) (B : Compiled Λ M β) (T1 T2 : Λ) (hAB : A.exit = B.exit)
+    (h1 : M T1 = pairFirst T2) (h2 : M T2 = tagSecond A.entry B.entry) :
+    Compiled Λ M (α ⊕ β) where
+  spec := tagSpec A.spec B.spec
+  enc := encTag A.enc B.enc
+  cost := costTag A.cost B.cost
+  entry := T1
+  exit := A.exit
+  uses := usesOr A.uses B.uses
+  sound := tag_sound A B
+  cost_le := tag_cost_le A B
+  run := tag_run A B hAB h1 h2
+  rej := tag_rej A B hAB h1 h2
+
+/-- **The counted list over a compiled element.** Its own counter must be one the element does
+not touch, and the element must return to the loop. -/
+def listC (E : Compiled Λ M α) (d : Ctr) (l1 l2 lp cont : Λ) (h1 : M l1 = pairFirst l2)
+    (h2 : M l2 = numSecondCtr d l1 lp) (hp : M lp = loopCtr d E.entry cont)
+    (hE : E.exit = lp) (hd : E.uses d = false) : Compiled Λ M (List α) where
+  spec := decListB E.spec
+  enc := encListB E.enc
+  cost := costListB E.cost
+  entry := l1
+  exit := cont
+  uses := usesAdd d E.uses
+  sound := list_sound E
+  cost_le := list_cost_le E
+  run := list_run E h1 h2 hp hE hd
+  rej := list_rej E h1 h2 hp hE hd
+
+end Combinators
+
+/-! ## The top level: the complete-input policy -/
+
+section TopLevel
+
+variable {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {α : Type}
+
+/-- The bit strings a top-level machine accepts: a complete encoding, nothing left over. -/
+def completeLang (F : Compiled Λ M α) : List Bool → Bool := completeOf F.spec
+
+/-- **A complete encoding is accepted**, at exactly `cost + 1` transitions, with the whole
+input reversed on the output stack and the counters empty. -/
+theorem top_success (F : Compiled Λ M α) (hdone : M F.exit = finishStmt) {bs : List Bool}
+    {a : α} (h : F.spec bs = some (a, [])) :
+    runSteps M (F.cost a + 1) (cfg .start F.entry bs [] noCtr)
+      = some (hlt .accept [] (F.enc a).reverse noCtr) := by
+  have hrun := F.run a bs [] [] noCtr h (fun _ _ => rfl)
+  rw [List.append_nil] at hrun
+  exact RunsTo.trans hrun
+    (RunsTo.one (step_finish_nil F.exit hdone .start (F.enc a).reverse noCtr))
+
+/-- **Observation equivalence for a top-level machine.** It halts within `2 * |bits| + 2`
+transitions on every bit string — truncated, odd and malformed alike — accepts **iff** the
+bits are a complete encoding, and on a complete encoding its halted configuration and step
+count are exactly the ones above. -/
+theorem top_decides (F : Compiled Λ M α) (hdone : M F.exit = finishStmt) (bs : List Bool) :
+    ∃ (k : Nat) (c : TM2.Cfg alph Λ St), k ≤ 2 * bs.length + 2 ∧
+      runSteps M k (cfg .start F.entry bs [] noCtr) = some c ∧ Halted M c ∧
+      (accepts c = true ↔ completeLang F bs = true) ∧
+      (∀ a : α, F.spec bs = some (a, []) →
+        c = hlt .accept [] (F.enc a).reverse noCtr ∧ k = F.cost a + 1) := by
+  cases hs : F.spec bs with
+  | none =>
+    obtain ⟨j, bs', o', cs', hj, hrun⟩ := F.rej bs [] noCtr hs (fun _ _ => rfl)
+    refine ⟨j, hlt .reject bs' o' cs', hj, hrun, halted_hlt _ _ _ _, ?_, ?_⟩
+    · rw [accepts_hlt, completeLang, completeOf, hs]
+      simp
+    · intro a ha
+      exact absurd ha (by simp)
+  | some p =>
+    match hrest : p.2 with
+    | [] =>
+      have hp : F.spec bs = some (p.1, []) := by rw [hs, ← hrest]
+      have hsucc := top_success F hdone hp
+      refine ⟨F.cost p.1 + 1, hlt .accept [] (F.enc p.1).reverse noCtr, ?_, hsucc,
+        halted_hlt _ _ _ _, ?_, ?_⟩
+      · have hb : bs = F.enc p.1 := by
+          have := F.sound p.1 bs [] hp
+          simpa using this
+        have hc := F.cost_le p.1
+        rw [hb]
+        omega
+      · rw [accepts_hlt, completeLang, completeOf, hp]
+        simp
+      · intro a ha
+        obtain rfl : p = (a, []) := by simpa using ha
+        exact ⟨rfl, rfl⟩
+    | b :: rest =>
+      have hp : F.spec bs = some (p.1, b :: rest) := by rw [hs, ← hrest]
+      have hrun := F.run p.1 bs (b :: rest) [] noCtr hp (fun _ _ => rfl)
+      rw [List.append_nil] at hrun
+      have hfin := RunsTo.trans hrun
+        (RunsTo.one (step_finish_cons F.exit hdone .start b rest (F.enc p.1).reverse noCtr))
+      refine ⟨F.cost p.1 + 1, hlt .reject rest (F.enc p.1).reverse noCtr, ?_, hfin,
+        halted_hlt _ _ _ _, ?_, ?_⟩
+      · have hb : bs.length = (F.enc p.1).length + (b :: rest).length := by
+          rw [F.sound p.1 bs (b :: rest) hp, List.length_append]
+        have hc := F.cost_le p.1
+        simp only [List.length_cons] at hb
+        omega
+      · rw [accepts_hlt, completeLang, completeOf, hp]
+        simp
+      · intro a ha
+        obtain rfl : p = (a, []) := by simpa using ha
+        exact absurd hrest (by simp)
+
+end TopLevel
+
+/-! ## The rule machine, compiled from its shape -/
+
+/-- A target's location. -/
+def cLoc : Compiled RLbl ruleProgram Nat := unaryC .loc1 .loc2 .pl1 rfl rfl
+
+/-- An element of a target's push list. -/
+def cPu : Compiled RLbl ruleProgram Nat := unaryC .pu1 .pu2 .ploop rfl rfl
+
+/-- A target's push list, on counter `c1`. -/
+def cPush : Compiled RLbl ruleProgram (List Nat) :=
+  listC cPu .c1 .pl1 .pl2 .ploop .tloop rfl rfl rfl rfl rfl
+
+/-- A target: a location and a push list. -/
+def cTarget : Compiled RLbl ruleProgram (Nat × List Nat) := prodC cLoc cPush rfl
+
+/-- **A counted list over a composed element**: the rule's target list, on counter `c0`. -/
+def cTargets : Compiled RLbl ruleProgram (List (Nat × List Nat)) :=
+  listC cTarget .c0 .tl1 .tl2 .tloop .done rfl rfl rfl rfl rfl
+
+/-- The rule's source. -/
+def cSrc : Compiled RLbl ruleProgram Nat := unaryC .src1 .src2 .pop1 rfl rfl
+
+/-- The rule's popped symbol. -/
+def cPop : Compiled RLbl ruleProgram Nat := unaryC .pop1 .pop2 .tl1 rfl rfl
+
+/-- **The rule production, compiled.** -/
+def cRule : Compiled RLbl ruleProgram (Nat × (Nat × List (Nat × List Nat))) :=
+  prodC cSrc (prodC cPop cTargets rfl) rfl
+
+theorem cRule_spec : cRule.spec = specRule := rfl
+
+theorem cRule_enc : cRule.enc = encRuleB := rfl
+
+theorem cRule_cost : cRule.cost = costRuleB := rfl
+
+theorem cRule_entry : cRule.entry = RLbl.src1 := rfl
+
+theorem cRule_exit : cRule.exit = RLbl.done := rfl
+
+theorem cRule_lang (bs : List Bool) : completeLang cRule bs = ruleLang bs := rfl
+
+/-- **The rule machine decides complete rule encodings**, within `2 * |bits| + 2`
+transitions. -/
+theorem ruleReader_decides (bs : List Bool) :
+    ∃ (k : Nat) (c : TM2.Cfg alph RLbl St), k ≤ 2 * bs.length + 2 ∧
+      runSteps ruleProgram k (cfg .start RLbl.src1 bs [] noCtr) = some c ∧
+      Halted ruleProgram c ∧
+      (accepts c = true ↔ ruleLang bs = true) ∧
+      (∀ r : Nat × (Nat × List (Nat × List Nat)), specRule bs = some (r, []) →
+        c = hlt .accept [] (encRuleB r).reverse noCtr ∧ k = costRuleB r + 1) := by
+  have h := top_decides cRule rfl bs
+  simp only [cRule_entry, cRule_spec, cRule_enc, cRule_cost, cRule_lang] at h
+  exact h
+
+/-- The accepting run, with its exact count and output. -/
+theorem ruleReader_success {bs : List Bool} {r : Nat × (Nat × List (Nat × List Nat))}
+    (h : specRule bs = some (r, [])) :
+    runSteps ruleProgram (costRuleB r + 1) (cfg .start RLbl.src1 bs [] noCtr)
+      = some (hlt .accept [] (encRuleB r).reverse noCtr) := by
+  have h2 := top_success cRule rfl (a := r) (by rw [cRule_spec]; exact h)
+  simp only [cRule_entry, cRule_enc, cRule_cost] at h2
+  exact h2
+
+/-! ## The state machine, compiled from its shape -/
+
+/-- The number both tag branches share. -/
+def sNum : Compiled SLbl stateProgram Nat := unaryC .n1 .n2 .done rfl rfl
+
+/-- **The tagged state production, compiled.** -/
+def cState : Compiled SLbl stateProgram (Nat ⊕ Nat) := tagC sNum sNum .t1 .t2 rfl rfl rfl
+
+theorem cState_entry : cState.entry = SLbl.t1 := rfl
+
+theorem cState_spec : cState.spec = specState := rfl
+
+theorem cState_enc : cState.enc = encStateB := rfl
+
+theorem cState_cost : cState.cost = costStateB := rfl
+
+theorem cState_lang (bs : List Bool) : completeLang cState bs = stateLang bs := rfl
+
+/-- **The state machine decides complete state encodings**, within `2 * |bits| + 2`
+transitions. -/
+theorem stateReader_decides (bs : List Bool) :
+    ∃ (k : Nat) (c : TM2.Cfg alph SLbl St), k ≤ 2 * bs.length + 2 ∧
+      runSteps stateProgram k (cfg .start SLbl.t1 bs [] noCtr) = some c ∧
+      Halted stateProgram c ∧
+      (accepts c = true ↔ stateLang bs = true) ∧
+      (∀ x : Nat ⊕ Nat, specState bs = some (x, []) →
+        c = hlt .accept [] (encStateB x).reverse noCtr ∧ k = costStateB x + 1) := by
+  have h := top_decides cState rfl bs
+  simp only [cState_entry, cState_spec, cState_enc, cState_cost, cState_lang] at h
+  exact h
 
 end Silmaril.Proofs.Computability.Pds.Grammar
