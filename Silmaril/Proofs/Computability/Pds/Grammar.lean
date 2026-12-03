@@ -1345,4 +1345,181 @@ theorem stateReader_decides (bs : List Bool) :
   simp only [cState_entry, cState_spec, cState_enc, cState_cost, cState_lang] at h
   exact h
 
+/-! ## The specifications are the grammar's own decoders
+
+Through the two-bits-per-token coding, each compiled shape's specification computes what
+[the encoded grammar's](../../../Computability/Pds/Encode/Defs.lean) decoder computes. -/
+
+theorem tokensBits_nil_iff (ts : List Tok) : tokensBits ts = [] ↔ ts = [] := by
+  constructor
+  · intro h
+    have hl : (tokensBits ts).length = 2 * ts.length := Machine.length_tokensBits ts
+    rw [h] at hl
+    simp only [List.length_nil] at hl
+    exact List.length_eq_zero_iff.1 (by omega)
+  · intro h
+    rw [h]
+    rfl
+
+theorem specNum_tokensBits (ts : List Tok) :
+    specNum (tokensBits ts) = (Encode.decNat ts).map fun p => (p.1, tokensBits p.2) :=
+  Stage.decNatBits_tokensBits ts
+
+theorem decCountB_tokensBits {α β : Type} (S : List Bool → Option (α × List Bool))
+    (D : List Tok → Option (β × List Tok)) (f : β → α)
+    (hSD : ∀ ts, S (tokensBits ts) = (D ts).map fun p => (f p.1, tokensBits p.2)) :
+    ∀ (n : Nat) (ts : List Tok),
+      decCountB S n (tokensBits ts)
+        = (Encode.decCount D n ts).map fun p => (p.1.map f, tokensBits p.2) := by
+  intro n
+  induction n with
+  | zero => intro ts; rfl
+  | succ n ih =>
+    intro ts
+    rw [decCountB, Encode.decCount, hSD ts]
+    cases hd : D ts with
+    | none => simp
+    | some p =>
+      simp only [Option.map_some, ih p.2]
+      cases hc : Encode.decCount D n p.2 with
+      | none => simp
+      | some q => simp
+
+theorem decListB_tokensBits {α β : Type} (S : List Bool → Option (α × List Bool))
+    (D : List Tok → Option (β × List Tok)) (f : β → α)
+    (hSD : ∀ ts, S (tokensBits ts) = (D ts).map fun p => (f p.1, tokensBits p.2))
+    (ts : List Tok) :
+    decListB S (tokensBits ts)
+      = (Encode.decListWith D ts).map fun p => (p.1.map f, tokensBits p.2) := by
+  rw [decListB, Encode.decListWith, Stage.decNatBits_tokensBits]
+  cases hd : Encode.decNat ts with
+  | none => simp
+  | some p =>
+    simp only [Option.map_some]
+    exact decCountB_tokensBits S D f hSD p.1 p.2
+
+/-- **The tagged state specification is `Encode.decState`.** -/
+theorem specState_tokensBits (ts : List Tok) :
+    specState (tokensBits ts) = (Encode.decState ts).map fun p => (p.1, tokensBits p.2) := by
+  match ts with
+  | [] => rfl
+  | Tok.u :: ts' => rfl
+  | Tok.s :: ts' => rfl
+  | Tok.l :: ts' =>
+    show tagSpec specNum specNum (true :: false :: tokensBits ts') = _
+    rw [tagSpec, Encode.decState, specNum_tokensBits]
+    cases hd : Encode.decNat ts' with
+    | none => simp
+    | some p => simp
+  | Tok.r :: ts' =>
+    show tagSpec specNum specNum (true :: true :: tokensBits ts') = _
+    rw [tagSpec, Encode.decState, specNum_tokensBits]
+    cases hd : Encode.decNat ts' with
+    | none => simp
+    | some p => simp
+
+/-- **The target specification is `Encode.decTarget`.** -/
+theorem specTarget_tokensBits (ts : List Tok) :
+    specTarget (tokensBits ts)
+      = (Encode.decTarget ts).map fun p => ((p.1.location, p.1.push), tokensBits p.2) := by
+  rw [specTarget, prodSpec, Encode.decTarget, specNum_tokensBits]
+  cases hd : Encode.decNat ts with
+  | none => simp
+  | some p =>
+    simp only [Option.map_some, decListB_tokensBits specNum Encode.decNat id
+      specNum_tokensBits p.2]
+    cases hl : Encode.decListWith Encode.decNat p.2 with
+    | none => simp
+    | some q => simp
+
+/-- **The rule specification is `Encode.decRule`.** The target list's elements correspond
+through the generic list lemma, so the counted list over a composed element is tied to the
+grammar's own `decListWith decTarget`. -/
+theorem specRule_tokensBits (ts : List Tok) :
+    specRule (tokensBits ts)
+      = (Encode.decRule ts).map fun p =>
+          ((p.1.source, (p.1.pop, p.1.targets.map fun t => (t.location, t.push))),
+            tokensBits p.2) := by
+  rw [specRule, prodSpec, Encode.decRule, specNum_tokensBits]
+  cases hd : Encode.decNat ts with
+  | none => simp
+  | some p =>
+    simp only [Option.map_some, prodSpec, specNum_tokensBits]
+    cases hd2 : Encode.decNat p.2 with
+    | none => simp
+    | some p2 =>
+      simp only [Option.map_some, decListB_tokensBits specTarget Encode.decTarget
+        (fun t => (t.location, t.push)) specTarget_tokensBits p2.2]
+      cases hl : Encode.decListWith Encode.decTarget p2.2 with
+      | none => simp
+      | some q => simp
+
+/-! ## The languages, against the grammar -/
+
+/-- **The rule machine's language, on coded token strings**: exactly the complete encodings of
+a rule in the sense of `Encode.decRule`. -/
+theorem ruleLang_tokensBits (ts : List Tok) :
+    ruleLang (tokensBits ts) = true
+      ↔ ∃ r : Rule Nat Nat, Encode.decRule ts = some (r, []) := by
+  rw [ruleLang, completeOf, specRule_tokensBits]
+  cases hd : Encode.decRule ts with
+  | none => simp
+  | some p =>
+    obtain ⟨r, rest⟩ := p
+    simp only [Option.map_some]
+    cases rest with
+    | nil => exact ⟨fun _ => ⟨r, rfl⟩, fun _ => rfl⟩
+    | cons t rest' =>
+      constructor
+      · intro h
+        cases t <;> simp [tokensBits, tokenBits] at h
+      · intro hr
+        obtain ⟨r', hr'⟩ := hr
+        exact absurd hr' (by simp)
+
+/-- **Every encoded rule is accepted.** -/
+theorem ruleLang_encRule (r : Rule Nat Nat) : ruleLang (tokensBits (Encode.encRule r)) = true := by
+  rw [ruleLang_tokensBits]
+  refine ⟨r, ?_⟩
+  have h := Silmaril.Proofs.Computability.Pds.Encode.decRule_encRule r []
+  simpa using h
+
+/-- **The state machine's language, on coded token strings.** -/
+theorem stateLang_tokensBits (ts : List Tok) :
+    stateLang (tokensBits ts) = true
+      ↔ ∃ x : Nat ⊕ Nat, Encode.decState ts = some (x, []) := by
+  rw [stateLang, completeOf, specState_tokensBits]
+  cases hd : Encode.decState ts with
+  | none => simp
+  | some p =>
+    obtain ⟨x, rest⟩ := p
+    simp only [Option.map_some]
+    cases rest with
+    | nil => exact ⟨fun _ => ⟨x, rfl⟩, fun _ => rfl⟩
+    | cons t rest' =>
+      constructor
+      · intro h
+        cases t <;> simp [tokensBits, tokenBits] at h
+      · intro hx
+        obtain ⟨x', hx'⟩ := hx
+        exact absurd hx' (by simp)
+
+/-- **Every encoded state is accepted.** -/
+theorem stateLang_encState (x : Nat ⊕ Nat) :
+    stateLang (tokensBits (Encode.encState x)) = true := by
+  rw [stateLang_tokensBits]
+  refine ⟨x, ?_⟩
+  have h := Silmaril.Proofs.Computability.Pds.Encode.decState_encState x []
+  simpa using h
+
+/-- **The rule machine against the grammar**: on the bits of a token string it halts within a
+linear bound and accepts **iff** the tokens are a complete `Encode.decRule` encoding. -/
+theorem ruleReader_tokensBits (ts : List Tok) :
+    ∃ (k : Nat) (c : TM2.Cfg alph RLbl St), k ≤ 2 * (tokensBits ts).length + 2 ∧
+      runSteps ruleProgram k (cfg .start RLbl.src1 (tokensBits ts) [] noCtr) = some c ∧
+      Halted ruleProgram c ∧
+      (accepts c = true ↔ ∃ r : Rule Nat Nat, Encode.decRule ts = some (r, [])) := by
+  obtain ⟨k, c, hk, hrun, hhalt, hiff, -⟩ := ruleReader_decides (tokensBits ts)
+  exact ⟨k, c, hk, hrun, hhalt, hiff.trans (ruleLang_tokensBits ts)⟩
+
 end Silmaril.Proofs.Computability.Pds.Grammar
