@@ -270,7 +270,11 @@ def localModuleOperand (manifest : LocalModules.Manifest) (path : List String) (
         manifest.resolve fullName⟩ bindLeaf)
   | _ =>
     let name := String.intercalate "." path
-    .localModuleRead (.resolve name (manifest.resolve name))
+    match manifest.cold with
+    | some plan =>
+      if plan.parentName == name then .localModuleRead (.resolveCold plan)
+      else .localModuleRead (.resolve name none)
+    | none => .localModuleRead (.resolve name (manifest.resolve name))
 
 def lowerLocalImport (manifest : Option LocalModules.Manifest)
     (statement : LocalModules.Statement) : Except CompileError LocalImportBody := do
@@ -282,15 +286,19 @@ def lowerLocalImport (manifest : Option LocalModules.Manifest)
   let finish : LocalImportBody := .ret (.literal .none)
   let bind (member name : String) (fromImport : Bool) (next : LocalImportBody) :=
     Body.storeGlobal name (.localModuleRead (.member (.slot saved) member fromImport)) next
+  let underColdParent (path : List String) := manifest.cold.any fun plan => path.head? == some plan.parentName
   match statement with
-  | .importModule path bound leaf => return .storeGlobal bound (resolve path leaf) finish
+  | .importModule path bound leaf =>
+    if path.length != 1 && underColdParent path then throw .localImportProfile
+    return .storeGlobal bound (resolve path leaf) finish
   | .importMembers path bindings =>
-    if ((manifest.entry? (String.intercalate "." path)).any (·.package)) then
+    if underColdParent path || ((manifest.entry? (String.intercalate "." path)).any (·.package)) then
       throw .localImportProfile
     let stores := bindings.foldr
       (fun binding next => bind binding.member (binding.alias.getD binding.member) true next) finish
     return .store saved (resolve path true) stores
   | .importStar path =>
+    if underColdParent path then throw .localImportProfile
     let names ← match manifest.entry? (String.intercalate "." path) with
       | none => pure []
       | some entry => entry.all.elim (.error .localImportProfile) .ok

@@ -1,14 +1,15 @@
 module
 
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Dictionary.Defs
+public import Silmaril.Languages.Python.Core.Closure.ColdPackage.Defs
 public import Silmaril.Languages.Python.Core.Closure.Defs
 
 /-! # Explicit local-module manifest
 
 One source run uses a closed registry. Modules supply bounded literal exports.
-Package inputs describe a namespace that is already initialized at consumer entry.
-Importing a direct child publishes that module on its parent when reached.
-The consumer performs no ambient search or package initializer execution. -/
+Prepared packages supply their namespace at consumer entry. A separate cold
+profile checks and executes a small initializer and its one reentering child.
+Neither profile performs ambient search. -/
 
 public section
 namespace Silmaril.Languages.Python.Compile.ModuleEntry.Functions.LocalModules
@@ -44,6 +45,7 @@ structure Entry where
 structure Manifest where
   private mk ::
   entries : List Entry
+  cold : Option Core.Closure.ColdPackage.Plan
 
 private def inputAssignment? : Stmt → Option (Name × Expr)
   | .assign name value | .assignTargets [.name name] value => some (name, value)
@@ -90,7 +92,56 @@ def Manifest.check (inputs : List Input) (packages : List Input := []) : Option 
         if parents.contains parent && flatName child then inputEntry? input false else none
       | _ => none
     let packages ← packages.mapM (inputEntry? · true)
-    return ⟨packages ++ modules⟩
+    return ⟨packages ++ modules, none⟩
+
+open Core.Closure.ColdPackage (ChildStep)
+
+private def integerAssignment? (stmt : Stmt) : Option (Name × Int) := do
+  let (name, expr) ← inputAssignment? stmt
+  let .integer value := expr | none
+  if exportName name then some (name, value) else none
+
+private def integerAssertion? : Stmt → Option (Name × Int)
+  | .assert_ (.comparison (.name name) [(.eq, .integer expected)]) none =>
+    if exportName name then some (name, expected) else none
+  | _ => none
+
+private def coldChildStep? (childName : Name) (stmt : Stmt) : Option ChildStep :=
+  match stmt with
+  | .importFrom [] 1 [binding] =>
+    let target := binding.alias.getD binding.member
+    if exportName binding.member && exportName target && binding.member != childName then
+      some (.readParent binding.member target)
+    else none
+  | _ => (integerAssignment? stmt).map (fun (name, value) => .assign name value) <|>
+      (integerAssertion? stmt).map (fun (name, expected) => .assertInteger name expected)
+
+/-- Check actual initializer bodies, not snapshots. The child's last write
+supplies the parent's named import. The optional final parent assertion must
+check precisely that just-imported literal; a fallible suffix (which could
+leave a successful child cached after parent cleanup) is not admitted. -/
+def Manifest.checkCold (parent child : Input) : Option Manifest := do
+  let [owner, childName] := child.name.splitOn "." | none
+  if owner != parent.name || !flatName owner || !exportName childName ||
+      parent.origin.isEmpty || child.origin.isEmpty || parent.source.body.length > 32 ||
+      child.source.body.length > 32 then none else
+    let initial := parent.source.body.takeWhile fun stmt => (integerAssignment? stmt).isSome
+    let .importFrom [requested] 1 [binding] :: suffix := parent.source.body.drop initial.length | none
+    let target := binding.alias.getD binding.member
+    if requested != childName || !exportName binding.member || !exportName target || target == childName then none else
+      let writes ← initial.mapM integerAssignment?
+      if writes.any (·.1 == childName) then none else
+        let last :: reverseSteps := child.source.body.reverse | none
+        let (exported, value) ← integerAssignment? last
+        if exported != binding.member then none else
+          let steps ← reverseSteps.reverse.mapM (coldChildStep? childName)
+          if !(steps.any fun | .readParent .. => true | _ => false) then none else
+            let checkedAssert ← match suffix with
+              | [] => some false
+              | [stmt] => if integerAssertion? stmt == some (target, value) then some true else none
+              | _ => none
+            return ⟨[], some ⟨owner, parent.origin, childName, child.origin,
+              writes, steps, exported, value, target, checkedAssert⟩⟩
 
 def Manifest.entry? (manifest : Manifest) (name : Name) : Option Entry :=
   manifest.entries.find? (·.value.name == name)

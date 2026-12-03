@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Languages.Python.Core.Closure.ColdPackage.Defs
 public import Silmaril.Languages.Python.Core.Closure.Dispatch.Defs
 public import Silmaril.Languages.Python.Core.Closure.Iterator.Defs
 public import Silmaril.Languages.Python.Core.Closure.Try.Defs
@@ -61,6 +62,7 @@ structure LocalModuleChild where
 inductive LocalModuleRead (layout : Layout) where
   | resolve (requested : String) (entry : Option LocalModule)
   | resolveChild (link : LocalModuleChild) (bindLeaf : Bool)
+  | resolveCold (plan : ColdPackage.Plan)
   | member (receiver : NameRead layout) (field : String) (fromImport : Bool)
   | path (read : LocalModulePath layout)
   | identity (left right : LocalModulePath layout) (negated : Bool)
@@ -466,6 +468,23 @@ def LocalModulePath.evalIn (globals : GlobalLookup) (heap : Heap) (frame : Frame
   let first ← read.receiver.evalIn globals heap frame
   read.fields.foldlM (fun receiver field => readLocalModuleMember heap receiver field false) first
 
+def coldLoad (heap : Heap) (plan : ColdPackage.Plan) : Except Failure (LocalModule × Option LocalModule) :=
+  if let some cached := loadedLocalModule? heap plan.parentName then return (cached, none)
+  else
+    match plan.initialize with
+    | .error (.missingParentMember name) _ =>
+      throw (.defined (.raisedInstance (.message .importError (Core.Text.ofString
+        (s!"cannot import name '{name}' from partially initialized module '{plan.parentName}' " ++
+          s!"(most likely due to a circular import) ({plan.parentOrigin})")))))
+    | .error (.missingChildName name) _ => throw (.defined (.nameError name))
+    | .error .assertion _ => throw (.defined .assertionError)
+    | .error .invalidState _ => throw .unsupportedPreparedCall
+    | .ok () reached =>
+      let exports (bindings : Option ColdPackage.Bindings) :=
+        (bindings.getD []).map fun (name, value) => (name, Core.Module.TupleDispatch.Element.int value)
+      return (⟨plan.parentName, plan.parentOrigin, exports reached.parent⟩,
+        some ⟨plan.fullChild, plan.childOrigin, exports reached.child⟩)
+
 def LocalModuleRead.evalIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout) :
     LocalModuleRead layout → Except Failure Value
   | .resolve requested entry =>
@@ -474,6 +493,7 @@ def LocalModuleRead.evalIn (globals : GlobalLookup) (heap : Heap) (frame : Frame
     | none => .error (missingLocalModule requested)
   | .resolveChild link bindLeaf =>
     link.resolve.map fun (parent, child) => .localModule (if bindLeaf then child else parent)
+  | .resolveCold plan => (coldLoad heap plan).map fun (parent, _) => .localModule parent
   | .member receiver field fromImport => do
     let value ← receiver.evalIn globals heap frame
     readLocalModuleMember heap value field fromImport
@@ -494,6 +514,12 @@ def LocalModuleRead.prepareWith {H : Type} (ops : Preparation H) (globals : Glob
       let reached := if (loadedLocalModule? (ops.project heap) child.name).isSome then heap
         else ops.allocate heap (.localModule child)
       .ok (.localModule (if bindLeaf then child else parent)) reached
+  | .resolveCold plan =>
+    match coldLoad (ops.project heap) plan with
+    | .error failure => .error failure heap
+    | .ok (parent, none) => .ok (.localModule parent) heap
+    | .ok (parent, some child) =>
+      .ok (.localModule parent) (ops.allocate (ops.allocate heap (.localModule parent)) (.localModule child))
   | operation => withHeap heap (operation.evalIn globals (ops.project heap) frame)
 
 def readValueAttribute (heap : Heap) (receiver : Value) (field : String) : Except Failure Value :=
