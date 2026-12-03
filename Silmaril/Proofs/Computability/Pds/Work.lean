@@ -1036,7 +1036,7 @@ theorem specState_sound (x : Nat ⊕ Nat) (bs rest : List Bool)
   (Grammar.fStateAt_valid Grammar.readsQuery_self .st .sn rfl).sound x bs rest h
 
 theorem length_encStateB (x : Nat ⊕ Nat) : (encStateB x).length = 2 * idxOf x + 4 := by
-  cases x <;> simp [encStateB, encTag, idxOf, Grammar.length_encNum] <;> omega
+  cases x <;> simp [encStateB, encTag, idxOf, Grammar.length_encNum]
 
 /-- The key stage: a tagged index read into the key stacks. -/
 theorem key_run (k : Nat ⊕ Nat) (bs o : List Bool) :
@@ -1429,5 +1429,27 @@ theorem scopeReader_decides (bs : List Bool) :
             exact fin_reject u.1 (0 + countMatches u.1 w.1) b rest _
           · rw [accepts_hlt, scopeOk, hspec, hrest]
             simp
+
+/-! ## Linking the decoder to a second traversal
+
+`restoreStmt` placed at the query decoder's finish label moves the echoed encoding back onto
+the input stack, in its original order — so a machine that reads the query continues into a
+*validating* traversal of the same bits, with every counter empty. -/
+
+/-- **The decoder's continuation.** Any machine that reads the query and runs `restoreStmt` at
+the finish label reaches `cont` with the input restored, the output stack empty and every
+counter empty, in `costQueryB t + |bits| + 1` transitions. -/
+theorem query_restore {M : Grammar.QLbl → TM2.Stmt alph Grammar.QLbl St}
+    {cont : Grammar.QLbl} (hM : Grammar.ReadsQuery M)
+    (hdone : M Grammar.QLbl.done = restoreStmt Grammar.QLbl.done cont) {bs : List Bool}
+    {t : Grammar.QueryTuple} (h : Grammar.specQuery bs = some (t, [])) :
+    RunsTo M (Grammar.costQueryB t + (bs.length + 1))
+      (cfg .start (Grammar.QLbl.lst Grammar.ListSite.states Grammar.LPos.l1) bs [] noCtr)
+      (cfg .start cont bs [] noCtr) := by
+  have h1 := Grammar.queryReader_hook hM h
+  have h2 := restore_run (M := M) (L := Grammar.QLbl.done) (cont := cont) hdone bs.reverse
+    .start [] noCtr
+  rw [List.length_reverse, List.reverse_reverse, List.append_nil] at h2
+  exact RunsTo.trans h1 h2
 
 end Silmaril.Proofs.Computability.Pds.Work
