@@ -325,12 +325,22 @@ base is this one — the round index, the countdown of items still to skip, and 
 index is duplicated through. So every stage of a round, scan included, moves between states of
 the shape `Work.wst (rsts ix sk bk) …`, and nothing a scan does disturbs the traversal. -/
 
-/-- **A round's own counters**: the round index, the skip countdown, and the scratch. -/
-def rsts (ix sk bk : Nat) : Ctr → List Unit
+/-- **A round's own counters**, with an inner list's remaining count: a traversal that
+dispatches **inside** an item — a rule's targets — needs both counts at once. -/
+def rstsI (ix sk bk n1 : Nat) : Ctr → List Unit
   | .idx => List.replicate ix ()
   | .skip => List.replicate sk ()
   | .bk3 => List.replicate bk ()
+  | .c1 => List.replicate n1 ()
   | _ => []
+
+/-- **A round's own counters**: the round index, the skip countdown, and the scratch. -/
+def rsts (ix sk bk : Nat) : Ctr → List Unit := rstsI ix sk bk 0
+
+/-- **A round's counter state with an inner count**: both lists' remaining counts, the round's
+own counters, and the key. -/
+def locI (ix sk bk n1 rem key : Nat) : Ctr → List Unit :=
+  wst (rstsI ix sk bk n1) key 0 0 0 0 0 0 0 0 rem
 
 /-- **A round's counter state**: its own counters, the subject list's remaining count on `c0`,
 and the key — index and tag — being read. -/

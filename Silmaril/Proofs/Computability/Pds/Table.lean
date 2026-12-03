@@ -337,29 +337,61 @@ and get it back. -/
 
 theorem loc_c0 (ix sk bk rem key m : Nat) :
     Function.update (loc ix sk bk rem key) .c0 (List.replicate m ()) = loc ix sk bk m key := by
-  funext d; cases d <;> simp [loc, locT, wst, rsts]
+  funext d; cases d <;> simp [loc, locT, wst, rsts, rstsI]
 
 theorem loc_key (ix sk bk rem key m : Nat) :
     Function.update (loc ix sk bk rem key) .key (List.replicate m ()) = loc ix sk bk rem m := by
-  funext d; cases d <;> simp [loc, locT, wst, rsts]
+  funext d; cases d <;> simp [loc, locT, wst, rsts, rstsI]
 
 theorem loc_skip (ix sk bk rem key m : Nat) :
     Function.update (loc ix sk bk rem key) .skip (List.replicate m ()) = loc ix m bk rem key := by
-  funext d; cases d <;> simp [loc, locT, wst, rsts]
+  funext d; cases d <;> simp [loc, locT, wst, rsts, rstsI]
 
 theorem loc_idx (ix sk bk rem key m : Nat) :
     Function.update (loc ix sk bk rem key) .idx (List.replicate m ()) = loc m sk bk rem key := by
-  funext d; cases d <;> simp [loc, locT, wst, rsts]
+  funext d; cases d <;> simp [loc, locT, wst, rsts, rstsI]
 
 theorem loc_bk3 (ix sk bk rem key m : Nat) :
     Function.update (loc ix sk bk rem key) .bk3 (List.replicate m ()) = loc ix sk m rem key := by
-  funext d; cases d <;> simp [loc, locT, wst, rsts]
+  funext d; cases d <;> simp [loc, locT, wst, rsts, rstsI]
 
 theorem vfl_flag_val (ix fl key : Nat) : vfl ix fl key .flag = List.replicate fl () := rfl
 
 theorem vfl_flag (ix fl key m : Nat) :
     Function.update (vfl ix fl key) .flag (List.replicate m ()) = vfl ix m key := by
-  funext d; cases d <;> simp [vfl, wst, rsts]
+  funext d; cases d <;> simp [vfl, wst, rsts, rstsI]
+
+theorem locI_loc (ix sk bk rem key : Nat) : locI ix sk bk 0 rem key = loc ix sk bk rem key :=
+  rfl
+
+theorem locI_c0 (ix sk bk n1 rem key m : Nat) :
+    Function.update (locI ix sk bk n1 rem key) .c0 (List.replicate m ())
+      = locI ix sk bk n1 m key := by
+  funext d; cases d <;> simp [locI, wst, rstsI]
+
+theorem locI_c1 (ix sk bk n1 rem key m : Nat) :
+    Function.update (locI ix sk bk n1 rem key) .c1 (List.replicate m ())
+      = locI ix sk bk m rem key := by
+  funext d; cases d <;> simp [locI, wst, rstsI]
+
+theorem locI_skip (ix sk bk n1 rem key m : Nat) :
+    Function.update (locI ix sk bk n1 rem key) .skip (List.replicate m ())
+      = locI ix m bk n1 rem key := by
+  funext d; cases d <;> simp [locI, wst, rstsI]
+
+theorem locI_key (ix sk bk n1 rem key m : Nat) :
+    Function.update (locI ix sk bk n1 rem key) .key (List.replicate m ())
+      = locI ix sk bk n1 rem m := by
+  funext d; cases d <;> simp [locI, wst, rstsI]
+
+theorem locI_c0_val (ix sk bk n1 rem key : Nat) :
+    locI ix sk bk n1 rem key .c0 = List.replicate rem () := rfl
+
+theorem locI_c1_val (ix sk bk n1 rem key : Nat) :
+    locI ix sk bk n1 rem key .c1 = List.replicate n1 () := rfl
+
+theorem locI_skip_val (ix sk bk n1 rem key : Nat) :
+    locI ix sk bk n1 rem key .skip = List.replicate sk () := rfl
 
 theorem loc_noCtr : loc 0 0 0 0 0 = noCtr := by
   funext d; cases d <;> rfl
@@ -388,19 +420,19 @@ theorem loc_bk3_val (ix sk bk rem key : Nat) :
 theorem loc_uses (ix sk bk rem key : Nat) (d : Ctr) (hd : fRRule.uses d = true) :
     loc ix sk bk rem key d = [] := by
   revert hd
-  cases d <;> simp [loc, locT, wst, rsts, fRRule, fRTargets, fRTarget, fListAt, fNumAt, prodF, listF,
+  cases d <;> simp [loc, locT, wst, rsts, rstsI, fRRule, fRTargets, fRTarget, fListAt, fNumAt, prodF, listF,
     unaryF, usesOr, usesAdd, usesNone, lstCtr]
 
 theorem loc_uses_states (ix sk bk key : Nat) (d : Ctr) (hd : fRStates.uses d = true) :
     loc ix sk bk 0 key d = [] := by
   revert hd
-  cases d <;> simp [loc, locT, wst, rsts, fRStates, fRState, fListAt, fStateAt, fNumAt, tagF, listF,
+  cases d <;> simp [loc, locT, wst, rsts, rstsI, fRStates, fRState, fListAt, fStateAt, fNumAt, tagF, listF,
     unaryF, usesOr, usesAdd, usesNone, lstCtr]
 
 theorem loc_uses_letters (ix sk bk key : Nat) (d : Ctr) (hd : fRLetters.uses d = true) :
     loc ix sk bk 0 key d = [] := by
   revert hd
-  cases d <;> simp [loc, locT, wst, rsts, fRLetters, fListAt, fNumAt, listF, unaryF, usesAdd,
+  cases d <;> simp [loc, locT, wst, rsts, rstsI, fRLetters, fListAt, fNumAt, listF, unaryF, usesAdd,
     usesNone, lstCtr]
 
 /-! ## A sweep: one repeated check, generically
