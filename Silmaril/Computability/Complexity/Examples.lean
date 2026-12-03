@@ -15,6 +15,10 @@ example (language : Language) :
     coNP .binary language ↔ NP .binary (fun n => ¬ language n) :=
   coNP_def .binary language
 
+example {language : Language} (total : NP_total .binary language) :
+    NP .binary language :=
+  np_total_subset_np total
+
 example {language : Language} (space : PSPACE .binary language) :
     PSPACE .binary (fun n => ¬ language n) :=
   pspace_complement space

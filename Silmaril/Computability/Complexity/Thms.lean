@@ -23,6 +23,24 @@ theorem p_subset_exptime {encoding : InputEncoding} {language : Language}
 theorem coNP_def (encoding : InputEncoding) (language : Language) :
     coNP encoding language ↔ NP encoding (fun n => ¬ language n) := Iff.rfl
 
+theorem np_total_subset_np {encoding : InputEncoding} {language : Language}
+    (total : NP_total encoding language) : NP encoding language := by
+  obtain ⟨verifier, clock, verified, total, specification⟩ := total
+  refine ⟨verifier, clock, fun n => ?_⟩
+  constructor
+  · intro member
+    obtain ⟨certificate, size, valid⟩ := (specification n).mp member
+    obtain ⟨result, steps, returns, within, result_spec⟩ := total (Nat.pair n certificate)
+    have result_true : result = true := result_spec.mpr valid
+    refine ⟨certificate, size, steps, ?_, within⟩
+    simpa [result_true] using returns
+  · rintro ⟨certificate, size, steps, returns, within⟩
+    apply (specification n).mpr
+    obtain ⟨result, _, totalReturns, _, result_spec⟩ := total (Nat.pair n certificate)
+    have result_true : result = true :=
+      (Program.Returns.result_unique returns totalReturns).symm
+    exact ⟨certificate, size, result_spec.mp result_true⟩
+
 theorem SpaceDecider.decide_correct {encoding : InputEncoding} {language : Language}
     (decider : SpaceDecider encoding language) (n : Nat) :
     decider.machine.decide (decider.clock.budget (encoding.size n)) (decider.count n)

@@ -41,8 +41,25 @@ def HasPolynomialCertificate (encoding : InputEncoding) (language : Language) : 
       ∃ steps, verifier.Returns encoding (Nat.pair n certificate) true steps ∧
         steps ≤ clock.budget (encoding.size (Nat.pair n certificate))
 
+/-! This formulation additionally requires the verifier to return a Boolean on
+every encoded input within the same charged clock. The language `verified` is
+tied to that machine contract below, so it is a specification of a total
+checker rather than an uncharged host-language computation. -/
+def HasPolynomialCertificateDecider (encoding : InputEncoding) (language : Language) : Prop :=
+  ∃ verifier : Program, ∃ clock : PolynomialClock, ∃ verified : Language,
+    (∀ m, ∃ result steps,
+      verifier.Returns encoding m result steps ∧
+      steps ≤ clock.budget (encoding.size m) ∧
+      (result = true ↔ verified m)) ∧
+    ∀ n, language n ↔ ∃ certificate,
+      encoding.size (Nat.pair n certificate) ≤ clock.budget (encoding.size n) ∧
+      verified (Nat.pair n certificate)
+
 def NP (encoding : InputEncoding) (language : Language) : Prop :=
   HasPolynomialCertificate encoding language
+
+def NP_total (encoding : InputEncoding) (language : Language) : Prop :=
+  HasPolynomialCertificateDecider encoding language
 
 def NP_binary (language : Language) : Prop := NP .binary language
 

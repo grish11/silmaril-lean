@@ -12,6 +12,8 @@ Inputs are natural numbers encoded as finite Boolean words. `InputEncoding.binar
 
 `NP` is currently the polynomial-certificate formulation. A witness is a natural number `w` and the verifier receives `Nat.pair input w`. The API charges both the certificate word length and the verifier's accepting transition count. It does not assert an equivalence with a nondeterministic TM.
 
+`NP_total` adds a charged total-checker formulation. It supplies a Boolean result for every encoded input within the same polynomial clock, and a language specification tied to those results. `np_total_subset_np` proves that this all-input checker implies the existing accepting-certificate formulation. The proof uses `Program.Returns.result_unique` to connect an accepting result to the total checker result. The `verified` predicate is constrained by that TM2 contract and carries no independent computation cost.
+
 `coNP` is defined by complementing the language in the `NP` predicate. `coNP_def` exposes that definition as a theorem.
 
 `PSPACE` is based on [`CappedSpace.Machine`](../../Silmaril/Computability/CappedSpace/Defs.lean). A `SpaceDecider` supplies a polynomial cap, a finite bound on cap-respecting configurations for each input, a cap-respecting halt for each input, and an exact answer for every cap-respecting halt. The configuration bound is what justifies the existing bounded decision theorem. `pspace_complement` flips only the terminal Boolean and preserves the machine, cap, and configuration bound.
@@ -22,7 +24,7 @@ Inputs are natural numbers encoded as finite Boolean words. `InputEncoding.binar
 
 ## Deferred obligations
 
-The next PR should supply explicit TM2 simulations for certificate verifiers and for any claimed NP-to-nondeterministic-machine bridge. It should also add resource-preserving composition lemmas before claiming closure under reductions, union, intersection, or polynomial-time many-one transformations. A binary pairing codec with a proved size bound is needed before replacing the current `Nat.pair` witness input with a canonical concatenated finite-word encoding.
+An explicit TM2 embedding that takes a deterministic decider and constructs a verifier which reads and ignores a one-branch certificate remains open. A nondeterministic TM equivalence still requires a branching machine and a simulation theorem. Resource-preserving composition lemmas are needed before claiming closure under reductions, union, intersection, or polynomial-time many-one transformations. A binary pairing codec with a proved size bound is needed before replacing the current `Nat.pair` witness input with a canonical concatenated finite-word encoding.
 
 PSPACE-to-time consequences require a model-specific configuration cardinality theorem and a clock for the exhaustive bounded simulation. EXPTIME and PSPACE comparisons therefore remain open. Alternating pushdown complexity is a planned view-level bridge and does not belong in the automata or grammar modules in this change.
 
