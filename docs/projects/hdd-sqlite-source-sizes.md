@@ -5,11 +5,12 @@ Read-only size measurements for two related questions:
 1. **SQLite 3.54.1 full source tree** — file-size distribution of the official
    upstream source, census of Fossil-tracked `F`-record files, with the vendored
    amalgamation identified separately.
-2. **Lean HDD store sizes** — per-leaf Lean source byte counts for the pinned
-   4 KiB-sector SQLite ELF at the 32 KiB (37-leaf) and 2 MiB (1-leaf) baselines,
-   from the committed Git tree at `origin/codex/hdd-sqlite-integration`.
-   `.olean` individual sizes are not in the existing inventory; the section notes
-   what is available and what would need scoped reproduction.
+2. **Lean HDD store sizes** — per-leaf Lean source and `.olean` byte counts for
+   the pinned 4 KiB-sector SQLite ELF at the 32 KiB (37-leaf) and 2 MiB (1-leaf)
+   baselines. Source sizes from the committed Git tree at
+   `origin/codex/hdd-sqlite-integration`; `.olean` sizes reproduced in this
+   sandbox using bench.sh at `740e01bb` with the pinned generator and narrow
+   pre-built shared deps (HDD.Thms + ELF.HeaderSlice.Thms).
 
 This document records existing measurements; it makes no changes to source, build
 configuration, or the baseline. All sizes are raw `stat` bytes unless noted.
@@ -269,70 +270,156 @@ Branch and root sizes (also from `git ls-tree`):
 Exact per-leaf sizes and p50 for these configs are not in `timings.jsonl`; the
 min/max are from the benchmark narrative on `origin/codex/hdd-sqlite-one-leaf-bench`.
 
-### `.olean` individual sizes — not in the committed inventory
+### `.olean` individual sizes — 32 KiB baseline (reproduced, 2026-12-03)
 
-> **Individual per-leaf `.olean` sizes are absent for all configs.**
+Exact `.olean` sizes reproduced in this sandbox using bench.sh at `740e01bb1d`
+with `--leaf-bytes 32768 --samples 1`. The module name used by bench.sh is
+`S4096L32768` (derived from the config key); the integration-branch name is
+`SqliteS4096`. Both are 11 characters, so olean sizes are identical for the same
+content.
 
-The `timings.jsonl` `generator` records include `olean_bytes_total` for the
-32 KiB config (2,655,128 B, 51 files) and 2 MiB config (2,068,168 B, 2 files),
-but not individual `.olean` sizes. For the 2 MiB config, the benchmark narrative
-records exact module-level values: leaf = 2,050,872 B, root = 17,296 B.
+#### Reproduction inputs
 
-For the 32 KiB config, the narrative approximated leaf `.olean` sizes as
-"≈ 67,000 each"; given the non-uniform source sizes shown above, this was an
-overestimate for some leaves. The exact breakdown requires scoped reproduction.
-No approximate per-leaf `.olean` values are recorded here.
+| Input | Value |
+|---|---|
+| bench.sh | `scripts/hdd-bench/sqlite-one-leaf/bench.sh` at `740e01bb1d` |
+| ELF | SHA-256 `1efaf671...` = 1,208,128 B (verified before build) |
+| Generator | `tools/lean-hdd/lean_hdd.py` from `origin/codex/hdd-generator` @ `42cb7b48` |
+| Lean toolchain | `leanprover/lean4:nightly-2026-11-05` commit `67dafde4` (repo pin) |
+| Pre-built deps | `+Silmaril.Machine.HDD.Thms` + `+Silmaril.Formats.ELF.HeaderSlice.Thms` |
+| Source total | 2,753,106 B (matches `generator` record — same ELF and generator) |
+| Smoke check | 59 JSON lines valid; 51 oleans produced; all phases pass |
 
-| Config | Total `.olean` (B) | Files | Per-leaf status |
-|---|---:|---:|---|
-| 32 KiB | 2,655,128 (exact) | 51 | ✗ absent |
-| 2 MiB | 2,068,168 (exact) | 2 | ✓ leaf=2,050,872; root=17,296 |
-| 128 KiB | absent | 14 | ✗ absent |
-| 256 KiB | absent | 8 | ✗ absent |
+#### 32 KiB `.olean` statistics
 
-#### Reproducing the full `.olean` inventory
+| Statistic | Value |
+|---|---:|
+| Leaves | 37 |
+| Leaf min | **61,056 B** |
+| Leaf p50 | **67,000 B** |
+| Leaf max | **67,000 B** |
+| Leaf sum | **2,469,968 B** |
+| Branches (13) sum | **166,504 B** |
+| Root (1) | **18,656 B** |
+| **Grand total (51 modules)** | **2,655,128 B** |
 
-Build from the pinned generator with only the narrow shared pre-built set;
-no full-repo build, no private cache.
+The grand total **exactly matches** `olean_bytes_total = 2,655,128` in the
+historical `timings.jsonl` from `origin/codex/hdd-sqlite-one-leaf-bench`,
+confirming the reproduction is consistent with #7428.
+
+#### Full per-leaf `.olean` inventory (37 leaves)
+
+| Leaf | `.olean` bytes | 4 KiB sectors | Sector bytes |
+|---|---:|---:|---:|
+| `Leaf_00000000` | 67,000 | 17 | 69,632 |
+| `Leaf_00000001` | 65,984 | 17 | 69,632 |
+| `Leaf_00000002` | 67,000 | 17 | 69,632 |
+| `Leaf_00000003` | 67,000 | 17 | 69,632 |
+| `Leaf_00000004` | 67,000 | 17 | 69,632 |
+| `Leaf_00000005` | 67,000 | 17 | 69,632 |
+| `Leaf_00000006` | 67,000 | 17 | 69,632 |
+| `Leaf_00000007` | 67,000 | 17 | 69,632 |
+| `Leaf_00000008` | 67,000 | 17 | 69,632 |
+| `Leaf_00000009` | 67,000 | 17 | 69,632 |
+| `Leaf_00000010` | 67,000 | 17 | 69,632 |
+| `Leaf_00000011` | 67,000 | 17 | 69,632 |
+| `Leaf_00000012` | 67,000 | 17 | 69,632 |
+| `Leaf_00000013` | 67,000 | 17 | 69,632 |
+| `Leaf_00000014` | 67,000 | 17 | 69,632 |
+| `Leaf_00000015` | 67,000 | 17 | 69,632 |
+| `Leaf_00000016` | 67,000 | 17 | 69,632 |
+| `Leaf_00000017` | 67,000 | 17 | 69,632 |
+| `Leaf_00000018` | 67,000 | 17 | 69,632 |
+| `Leaf_00000019` | 67,000 | 17 | 69,632 |
+| `Leaf_00000020` | 67,000 | 17 | 69,632 |
+| `Leaf_00000021` | 67,000 | 17 | 69,632 |
+| `Leaf_00000022` | 67,000 | 17 | 69,632 |
+| `Leaf_00000023` | 67,000 | 17 | 69,632 |
+| `Leaf_00000024` | 67,000 | 17 | 69,632 |
+| `Leaf_00000025` | 67,000 | 17 | 69,632 |
+| `Leaf_00000026` | 67,000 | 17 | 69,632 |
+| `Leaf_00000027` | 67,000 | 17 | 69,632 |
+| `Leaf_00000028` | 66,520 | 17 | 69,632 |
+| `Leaf_00000029` | 67,000 | 17 | 69,632 |
+| `Leaf_00000030` | 67,000 | 17 | 69,632 |
+| `Leaf_00000031` | 67,000 | 17 | 69,632 |
+| `Leaf_00000032` | 67,000 | 17 | 69,632 |
+| `Leaf_00000033` | 65,416 | 16 | 65,536 |
+| `Leaf_00000034` | 66,992 | 17 | 69,632 |
+| `Leaf_00000035` | 67,000 | 17 | 69,632 |
+| `Leaf_00000036` | 61,056 | 15 | 61,440 |
+
+Outlier leaves (smaller source → fewer nonzero pages → smaller olean):
+`Leaf_00000036` (61,056 B, 15 sectors), `Leaf_00000033` (65,416 B, 16 sectors),
+`Leaf_00000001` (65,984 B, 17 sectors like the main cluster but slightly smaller).
+
+#### Branch and root `.olean` inventory (13 branches + 1 root)
+
+| Module | Level | `.olean` bytes | 4 KiB sectors |
+|---|---|---:|---:|
+| `Tile_01_00000000` | L1 | 12,984 | 4 |
+| `Tile_01_00000001` | L1 | 12,984 | 4 |
+| `Tile_01_00000002` | L1 | 12,984 | 4 |
+| `Tile_01_00000003` | L1 | 12,984 | 4 |
+| `Tile_01_00000004` | L1 | 12,984 | 4 |
+| `Tile_01_00000005` | L1 | 12,984 | 4 |
+| `Tile_01_00000006` | L1 | 12,984 | 4 |
+| `Tile_01_00000007` | L1 | 12,984 | 4 |
+| `Tile_01_00000008` | L1 | 12,984 | 4 |
+| `Tile_01_00000009` | L1 | 11,680 | 3 |
+| `Tile_02_00000000` | L2 | 13,016 | 4 |
+| `Tile_02_00000001` | L2 | 13,016 | 4 |
+| `Tile_02_00000002` | L2 | 11,936 | 3 |
+| `S4096L32768` (root) | root | 18,656 | 5 |
+
+#### 4 KiB sector footprint summary
+
+| Kind | Count | `.olean` bytes | Sector-aligned bytes |
+|---|---:|---:|---:|
+| Leaves | 37 | 2,469,968 | 2,564,096 |
+| Branches | 13 | 166,504 | 204,800 |
+| Root | 1 | 18,656 | 20,480 |
+| **Total** | **51** | **2,655,128** | **2,789,376** |
+
+#### Reproduction command
 
 ```sh
+# From the repo root, with lean/lake on PATH (elan toolchain per lean-toolchain):
+
 # 1. Build the pinned ELF
 bash tools/hdd-sqlite/build.sh build/sqlite-hdd/pilot
 
-# 2. Pre-build shared dependencies only (not timed)
+# 2. Pre-build shared dependencies only (not timed; 475 modules)
 lake build +Silmaril.Machine.HDD.Thms +Silmaril.Formats.ELF.HeaderSlice.Thms
 
-# 3. Generate and build (run from origin/codex/hdd-generator for the generator)
+# 3. Set PYTHONPATH to include generator sibling modules; run bench.sh at 740e01bb
+#    (requires lean_hdd.py and its siblings from origin/codex/hdd-generator @ 42cb7b48)
+export PYTHONPATH="<path-to-hdd-generator-tools>:$PYTHONPATH"
 bash scripts/hdd-bench/sqlite-one-leaf/bench.sh \
     --elf       build/sqlite-hdd/pilot/libsqlite3.so \
     --out       build/hdd-bench/one-leaf \
     --samples   1 \
-    --generator tools/lean-hdd/lean_hdd.py
+    --leaf-bytes 32768 \
+    --generator <path-to>/lean_hdd.py
 
-# 4. Per-leaf source and .olean sizes from Registry.jsonl + built oleans
-python3 -I - <<'PY'
-import json, os, statistics
-
-for config, name in [("32kib","S4096L32768"), ("2mib","S4096L2097152"),
-                     ("128kib","S4096L131072"), ("256kib","S4096L262144")]:
-    gen_dir = f"build/hdd-bench/one-leaf/generated/{name}"
-    build_dir = f"build/hdd-bench/one-leaf/build/{name}"
-    if not os.path.exists(gen_dir):
-        continue
-    records = [json.loads(l) for l in open(f"{gen_dir}/Registry.jsonl")]
-    leaf_src, leaf_olean = [], []
-    for r in records:
-        src = os.path.getsize(f"{gen_dir}/{r['source_path']}")
-        olean = os.path.join(build_dir, *r['module'].split('.')) + '.olean'
-        ol = os.path.getsize(olean) if os.path.exists(olean) else -1
-        if r['kind'] == 'leaf_blob':
-            leaf_src.append(src); leaf_olean.append(ol)
-    if leaf_src:
-        print(f"{config} leaves={len(leaf_src)}  src min={min(leaf_src)} p50={statistics.median(leaf_src):.0f} max={max(leaf_src)} sum={sum(leaf_src)}")
-        if all(x >= 0 for x in leaf_olean):
-            print(f"         olean min={min(leaf_olean)} p50={statistics.median(leaf_olean):.0f} max={max(leaf_olean)} sum={sum(leaf_olean)}")
-PY
+# 4. Stat all 51 oleans
+find build/hdd-bench/one-leaf/build/S4096L32768 -name "*.olean" | \
+    sort | xargs stat --format="%s %n"
 ```
+
+**Note:** `lean_hdd.py` at `42cb7b48` requires sibling modules `geometry.py`,
+`render_lean.py`, and the `blake3` Python package. Set `PYTHONPATH` or run from
+the generator directory; the installed `blake3` C extension satisfies the
+dependency.
+
+#### Status vs other configs
+
+| Config | Total `.olean` (B) | Files | Per-leaf status |
+|---|---:|---:|---|
+| 32 KiB | **2,655,128** (reproduced) | 51 | ✓ **all 51 exact (above)** |
+| 2 MiB | 2,068,168 (historical) | 2 | ✓ leaf=2,050,872; root=17,296 |
+| 128 KiB | absent | 14 | ✗ not reproduced |
+| 256 KiB | absent | 8 | ✗ not reproduced |
 
 Pinned generator commit: `42cb7b489459d17adf0f68f653e5465a50a4ec84`
 (branch `origin/codex/hdd-generator`). Do not modify branches #7419 or #7424.
@@ -374,4 +461,5 @@ small:
 | Lean per-leaf source sizes | `git ls-tree -r --long 8dcc5007 examples/lean-hdd-sqlite/stores/4096/` |
 | Lean source totals | `timings.jsonl` `generator` records, `origin/codex/hdd-sqlite-one-leaf-bench` |
 | 2 MiB `.olean` per-module | `docs/projects/hdd-sqlite-one-leaf.md`, same branch |
-| ELF producer | Described in [hdd-sqlite.md](hdd-sqlite.md); SHA-256 and size confirmed |
+| ELF producer | `tools/hdd-sqlite/build.sh`; SHA-256 `1efaf671…` = 1,208,128 B confirmed |
+| 32 KiB `.olean` per-leaf sizes | Reproduced 2026-12-03: bench.sh `740e01bb1d`, generator `42cb7b48`, toolchain `67dafde4`, ELF `1efaf671…`; 51 oleans; total 2,655,128 B matches historical |
