@@ -603,4 +603,501 @@ theorem numCtr_fail (h1 : M L1 = pairFirst L2) (h2 : M L2 = numSecondCtr d L1 co
 
 end UnaryCtr
 
+/-! ## The product -/
+
+section Prod
+
+variable {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {α β : Type}
+
+theorem prod_sound (A : Compiled Λ M α) (B : Compiled Λ M β) :
+    ∀ (p : α × β) (bs rest : List Bool), prodSpec A.spec B.spec bs = some (p, rest) →
+      bs = encProd A.enc B.enc p ++ rest := by
+  intro p bs rest h
+  rw [prodSpec] at h
+  cases ha : A.spec bs with
+  | none => simp [ha] at h
+  | some u =>
+    simp only [ha] at h
+    cases hb : B.spec u.2 with
+    | none => simp [hb] at h
+    | some v =>
+      simp only [hb, Option.some.injEq, Prod.mk.injEq] at h
+      rw [← h.1, ← h.2]
+      simp only [encProd]
+      rw [List.append_assoc, ← B.sound v.1 u.2 v.2 hb]
+      exact A.sound u.1 bs u.2 ha
+
+theorem prod_cost_le (A : Compiled Λ M α) (B : Compiled Λ M β) :
+    ∀ p : α × β, costProd A.cost B.cost p ≤ 2 * (encProd A.enc B.enc p).length := by
+  intro p
+  simp only [costProd, encProd, List.length_append]
+  have h1 := A.cost_le p.1
+  have h2 := B.cost_le p.2
+  omega
+
+/-- **The product's run**: the two fields' runs chained, their costs added, the consumed bits
+of both reversed on the output stack. -/
+theorem prod_run (A : Compiled Λ M α) (B : Compiled Λ M β) (hAB : A.exit = B.entry) :
+    ∀ (p : α × β) (bs rest : List Bool) (o : List Bool) (cs : Ctr → List Unit),
+      prodSpec A.spec B.spec bs = some (p, rest) →
+      (∀ d, usesOr A.uses B.uses d = true → cs d = []) →
+        RunsTo M (costProd A.cost B.cost p) (cfg .start A.entry bs o cs)
+          (cfg .start B.exit rest ((encProd A.enc B.enc p).reverse ++ o) cs) := by
+  intro p bs rest o cs h hframe
+  rw [prodSpec] at h
+  cases ha : A.spec bs with
+  | none => simp [ha] at h
+  | some u =>
+    simp only [ha] at h
+    cases hb : B.spec u.2 with
+    | none => simp [hb] at h
+    | some v =>
+      simp only [hb, Option.some.injEq, Prod.mk.injEq] at h
+      rw [← h.1, ← h.2]
+      simp only [encProd, costProd, List.reverse_append]
+      have hA := A.run u.1 bs u.2 o cs ha
+        (fun d hd => hframe d (by simp [usesOr, hd]))
+      rw [hAB] at hA
+      have hB := B.run v.1 u.2 v.2 ((A.enc u.1).reverse ++ o) cs hb
+        (fun d hd => hframe d (by simp [usesOr, hd]))
+      have h3 := RunsTo.trans hA hB
+      rw [← List.append_assoc] at h3
+      exact h3
+
+/-- **The product's rejection**: either the first field fails, or it succeeds and the second
+fails after it — and the bound stays linear because the costs are. -/
+theorem prod_rej (A : Compiled Λ M α) (B : Compiled Λ M β) (hAB : A.exit = B.entry) :
+    ∀ (bs : List Bool) (o : List Bool) (cs : Ctr → List Unit),
+      prodSpec A.spec B.spec bs = none →
+      (∀ d, usesOr A.uses B.uses d = true → cs d = []) →
+        ∃ (j : Nat) (bs' : List Bool) (o' : List Bool) (cs' : Ctr → List Unit),
+          j ≤ 2 * bs.length + 2 ∧
+            RunsTo M j (cfg .start A.entry bs o cs) (hlt .reject bs' o' cs') := by
+  intro bs o cs h hframe
+  rw [prodSpec] at h
+  cases ha : A.spec bs with
+  | none =>
+    exact A.rej bs o cs ha (fun d hd => hframe d (by simp [usesOr, hd]))
+  | some u =>
+    simp only [ha] at h
+    cases hb : B.spec u.2 with
+    | none =>
+      have hA := A.run u.1 bs u.2 o cs ha
+        (fun d hd => hframe d (by simp [usesOr, hd]))
+      rw [hAB] at hA
+      obtain ⟨j, bs', o', cs', hj, hrun⟩ := B.rej u.2 ((A.enc u.1).reverse ++ o) cs hb
+        (fun d hd => hframe d (by simp [usesOr, hd]))
+      refine ⟨A.cost u.1 + j, bs', o', cs', ?_, RunsTo.trans hA hrun⟩
+      have hlen : bs.length = (A.enc u.1).length + u.2.length := by
+        rw [A.sound u.1 bs u.2 ha, List.length_append]
+      have hc := A.cost_le u.1
+      omega
+    | some v => simp [hb] at h
+
+end Prod
+
+/-! ## The tagged branch -/
+
+section Tag
+
+variable {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {α β : Type} {T1 T2 : Λ}
+
+theorem tag_sound (A : Compiled Λ M α) (B : Compiled Λ M β) :
+    ∀ (x : α ⊕ β) (bs rest : List Bool), tagSpec A.spec B.spec bs = some (x, rest) →
+      bs = encTag A.enc B.enc x ++ rest := by
+  intro x bs rest h
+  match bs with
+  | [] => simp [tagSpec] at h
+  | [b] => cases b <;> simp [tagSpec] at h
+  | false :: b :: bs₁ => simp [tagSpec] at h
+  | true :: false :: bs₁ =>
+    simp only [tagSpec] at h
+    cases ha : A.spec bs₁ with
+    | none => simp [ha] at h
+    | some u =>
+      simp only [ha, Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+      rw [← h.1, ← h.2]
+      simp only [encTag, List.cons_append, List.nil_append]
+      rw [A.sound u.1 bs₁ u.2 ha]
+  | true :: true :: bs₁ =>
+    simp only [tagSpec] at h
+    cases hb : B.spec bs₁ with
+    | none => simp [hb] at h
+    | some u =>
+      simp only [hb, Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+      rw [← h.1, ← h.2]
+      simp only [encTag, List.cons_append, List.nil_append]
+      rw [B.sound u.1 bs₁ u.2 hb]
+
+theorem tag_cost_le (A : Compiled Λ M α) (B : Compiled Λ M β) :
+    ∀ x : α ⊕ β, costTag A.cost B.cost x ≤ 2 * (encTag A.enc B.enc x).length := by
+  intro x
+  cases x with
+  | inl a =>
+    simp only [costTag, encTag, List.length_append, List.length_cons]
+    have h := A.cost_le a
+    omega
+  | inr b =>
+    simp only [costTag, encTag, List.length_append, List.length_cons]
+    have h := B.cost_le b
+    omega
+
+/-- **The tagged branch's run**: the tag pair costs two transitions and dispatches to the
+branch the tag names; both branches leave the machine at the same exit. -/
+theorem tag_run (A : Compiled Λ M α) (B : Compiled Λ M β) (hAB : A.exit = B.exit)
+    (h1 : M T1 = pairFirst T2) (h2 : M T2 = tagSecond A.entry B.entry) :
+    ∀ (x : α ⊕ β) (bs rest : List Bool) (o : List Bool) (cs : Ctr → List Unit),
+      tagSpec A.spec B.spec bs = some (x, rest) →
+      (∀ d, usesOr A.uses B.uses d = true → cs d = []) →
+        RunsTo M (costTag A.cost B.cost x) (cfg .start T1 bs o cs)
+          (cfg .start A.exit rest ((encTag A.enc B.enc x).reverse ++ o) cs) := by
+  intro x bs rest o cs h hframe
+  match bs with
+  | [] => simp [tagSpec] at h
+  | [b] => cases b <;> simp [tagSpec] at h
+  | false :: b :: bs₁ => simp [tagSpec] at h
+  | true :: false :: bs₁ =>
+    simp only [tagSpec] at h
+    cases ha : A.spec bs₁ with
+    | none => simp [ha] at h
+    | some u =>
+      simp only [ha, Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+      rw [← h.1, ← h.2]
+      simp only [encTag, costTag, List.cons_append, List.nil_append, List.reverse_cons]
+      have hstep : RunsTo M (1 + 1)
+          (cfg .start T1 (true :: false :: bs₁) o cs)
+          (cfg .start A.entry bs₁ (false :: true :: o) cs) :=
+        RunsTo.trans (RunsTo.one (step_pairFirst_cons T1 T2 h1 .start true (false :: bs₁) o cs))
+          (RunsTo.one (step_tagSecond_left T2 A.entry B.entry h2 bs₁ (true :: o) cs))
+      have hA := A.run u.1 bs₁ u.2 (false :: true :: o) cs ha
+        (fun d hd => hframe d (by simp [usesOr, hd]))
+      have h3 := RunsTo.trans hstep hA
+      have hc : 1 + 1 + A.cost u.1 = 2 + A.cost u.1 := by omega
+      rw [hc] at h3
+      simpa using h3
+  | true :: true :: bs₁ =>
+    simp only [tagSpec] at h
+    cases hb : B.spec bs₁ with
+    | none => simp [hb] at h
+    | some u =>
+      simp only [hb, Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+      rw [← h.1, ← h.2]
+      simp only [encTag, costTag, List.cons_append, List.nil_append, List.reverse_cons]
+      have hstep : RunsTo M (1 + 1)
+          (cfg .start T1 (true :: true :: bs₁) o cs)
+          (cfg .start B.entry bs₁ (true :: true :: o) cs) :=
+        RunsTo.trans (RunsTo.one (step_pairFirst_cons T1 T2 h1 .start true (true :: bs₁) o cs))
+          (RunsTo.one (step_tagSecond_right T2 A.entry B.entry h2 bs₁ (true :: o) cs))
+      have hB := B.run u.1 bs₁ u.2 (true :: true :: o) cs hb
+        (fun d hd => hframe d (by simp [usesOr, hd]))
+      have h3 := RunsTo.trans hstep hB
+      have hc : 1 + 1 + B.cost u.1 = 2 + B.cost u.1 := by omega
+      rw [hc, ← hAB] at h3
+      simpa using h3
+
+/-- **The tagged branch's rejection**: a missing or malformed tag pair, or a failing
+branch. -/
+theorem tag_rej (A : Compiled Λ M α) (B : Compiled Λ M β) (_hAB : A.exit = B.exit)
+    (h1 : M T1 = pairFirst T2) (h2 : M T2 = tagSecond A.entry B.entry) :
+    ∀ (bs : List Bool) (o : List Bool) (cs : Ctr → List Unit),
+      tagSpec A.spec B.spec bs = none →
+      (∀ d, usesOr A.uses B.uses d = true → cs d = []) →
+        ∃ (j : Nat) (bs' : List Bool) (o' : List Bool) (cs' : Ctr → List Unit),
+          j ≤ 2 * bs.length + 2 ∧
+            RunsTo M j (cfg .start T1 bs o cs) (hlt .reject bs' o' cs') := by
+  intro bs o cs h hframe
+  match bs with
+  | [] => exact ⟨1, _, _, _, by simp, RunsTo.one (step_pairFirst_nil T1 T2 h1 .start o cs)⟩
+  | [b] =>
+    exact ⟨1 + 1, _, _, _, by simp, RunsTo.trans
+      (RunsTo.one (step_pairFirst_cons T1 T2 h1 .start b [] o cs))
+      (RunsTo.one (step_tagSecond_nil T2 A.entry B.entry h2 b (b :: o) cs))⟩
+  | false :: b :: bs₁ =>
+    exact ⟨1 + 1, _, _, _, by simp, RunsTo.trans
+      (RunsTo.one (step_pairFirst_cons T1 T2 h1 .start false (b :: bs₁) o cs))
+      (RunsTo.one (step_tagSecond_bad T2 A.entry B.entry h2 b bs₁ (false :: o) cs))⟩
+  | true :: false :: bs₁ =>
+    simp only [tagSpec] at h
+    have ha : A.spec bs₁ = none := by
+      cases ha : A.spec bs₁ with
+      | none => rfl
+      | some u => rw [ha] at h; exact absurd h (by simp)
+    have hstep : RunsTo M (1 + 1)
+        (cfg .start T1 (true :: false :: bs₁) o cs)
+        (cfg .start A.entry bs₁ (false :: true :: o) cs) :=
+      RunsTo.trans (RunsTo.one (step_pairFirst_cons T1 T2 h1 .start true (false :: bs₁) o cs))
+        (RunsTo.one (step_tagSecond_left T2 A.entry B.entry h2 bs₁ (true :: o) cs))
+    obtain ⟨j, bs', o', cs', hj, hrun⟩ := A.rej bs₁ (false :: true :: o) cs ha
+      (fun d hd => hframe d (by simp [usesOr, hd]))
+    refine ⟨1 + 1 + j, bs', o', cs', ?_, RunsTo.trans hstep hrun⟩
+    simp only [List.length_cons]
+    omega
+  | true :: true :: bs₁ =>
+    simp only [tagSpec] at h
+    have hb : B.spec bs₁ = none := by
+      cases hb : B.spec bs₁ with
+      | none => rfl
+      | some u => rw [hb] at h; exact absurd h (by simp)
+    have hstep : RunsTo M (1 + 1)
+        (cfg .start T1 (true :: true :: bs₁) o cs)
+        (cfg .start B.entry bs₁ (true :: true :: o) cs) :=
+      RunsTo.trans (RunsTo.one (step_pairFirst_cons T1 T2 h1 .start true (true :: bs₁) o cs))
+        (RunsTo.one (step_tagSecond_right T2 A.entry B.entry h2 bs₁ (true :: o) cs))
+    obtain ⟨j, bs', o', cs', hj, hrun⟩ := B.rej bs₁ (true :: true :: o) cs hb
+      (fun d hd => hframe d (by simp [usesOr, hd]))
+    refine ⟨1 + 1 + j, bs', o', cs', ?_, RunsTo.trans hstep hrun⟩
+    simp only [List.length_cons]
+    omega
+
+end Tag
+
+/-! ## The counted list, over an arbitrary compiled element
+
+The centrepiece: the element is any `Compiled` field whose exit returns to the loop, and the
+list's own counter must be one the element does not touch — the distinctness that replaces a
+dynamic counter-frame invariant. -/
+
+section ListC
+
+variable {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {α : Type} {d : Ctr} {l1 l2 lp cont : Λ}
+
+theorem list_sound (E : Compiled Λ M α) :
+    ∀ (as : List α) (bs rest : List Bool), decListB E.spec bs = some (as, rest) →
+      bs = encListB E.enc as ++ rest := by
+  intro as bs rest h
+  rw [decListB] at h
+  cases hn : Stage.decNatBits bs with
+  | none => simp [hn] at h
+  | some u =>
+    simp only [hn] at h
+    have hlen : as.length = u.1 := decCountB_length E.spec u.1 u.2 as rest h
+    have hbs : bs = encNum u.1 ++ u.2 := specNum_sound bs u.1 u.2 hn
+    have hu : u.2 = as.flatMap E.enc ++ rest :=
+      decCountB_sound E.spec E.enc (fun a bs' rest' hh => E.sound a bs' rest' hh) u.1 u.2 as
+        rest h
+    rw [encListB, hlen, hbs, hu, List.append_assoc]
+
+theorem list_cost_le (E : Compiled Λ M α) :
+    ∀ as : List α, costListB E.cost as ≤ 2 * (encListB E.enc as).length := by
+  intro as
+  simp only [costListB, encListB, List.length_append, length_encNum]
+  have h := elemsCost_le E.cost E.enc (fun a => E.cost_le a) as
+  omega
+
+/-- **The loop, run to its continuation**: one counter tick consumed per element, each element
+run by its own compiled field, the consumed bits reversed on the output stack, the counters
+restored. -/
+theorem list_loop_run (E : Compiled Λ M α) (hp : M lp = loopCtr d E.entry cont)
+    (hE : E.exit = lp) (hd : E.uses d = false) :
+    ∀ (n : Nat) (as : List α) (bs rest : List Bool) (o : List Bool) (cs : Ctr → List Unit),
+      decCountB E.spec n bs = some (as, rest) →
+      (∀ x, E.uses x = true → cs x = []) → cs d = [] →
+        RunsTo M (elemsCost E.cost as)
+          (cfg .start lp bs o (Function.update cs d (List.replicate n ())))
+          (cfg .start lp rest ((as.flatMap E.enc).reverse ++ o) cs) := by
+  intro n
+  induction n with
+  | zero =>
+    intro as bs rest o cs h _ hd0
+    rw [decCountB] at h
+    simp only [Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    have hcs : Function.update cs d (List.replicate 0 ()) = cs := ctr_eq_self cs d hd0
+    rw [hcs]
+    simpa [elemsCost] using RunsTo.refl M (cfg .start lp bs o cs)
+  | succ n ih =>
+    intro as bs rest o cs h hframe hd0
+    rw [decCountB] at h
+    cases hE1 : E.spec bs with
+    | none => simp [hE1] at h
+    | some u =>
+      simp only [hE1] at h
+      cases hc : decCountB E.spec n u.2 with
+      | none => simp [hc] at h
+      | some q =>
+        simp only [hc, Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        have hrep : Function.update cs d (List.replicate (n + 1) ())
+            = Function.update cs d (() :: List.replicate n ()) := by
+          rw [List.replicate_succ]
+        have hstep : RunsTo M 1
+            (cfg .start lp bs o (Function.update cs d (List.replicate (n + 1) ())))
+            (cfg .start E.entry bs o (Function.update cs d (List.replicate n ()))) := by
+          rw [hrep]
+          have h' := step_loopCtr_cons lp E.entry cont d hp .start bs o
+            (Function.update cs d (() :: List.replicate n ())) (List.replicate n ())
+            (ctr_self cs d _)
+          rw [ctr_idem] at h'
+          exact RunsTo.one h'
+        have hframe' : ∀ x, E.uses x = true →
+            Function.update cs d (List.replicate n ()) x = [] := by
+          intro x hx
+          have hxd : x ≠ d := by
+            intro hxd
+            rw [hxd, hd] at hx
+            exact absurd hx (by simp)
+          rw [Function.update_of_ne hxd]
+          exact hframe x hx
+        have hrun := E.run u.1 bs u.2 o
+          (Function.update cs d (List.replicate n ())) hE1 hframe'
+        rw [hE] at hrun
+        have hih := ih q.1 u.2 q.2 ((E.enc u.1).reverse ++ o) cs hc hframe hd0
+        have h3 := RunsTo.trans (RunsTo.trans hstep hrun) hih
+        have hcost : 1 + E.cost u.1 + elemsCost E.cost q.1
+            = elemsCost E.cost (u.1 :: q.1) := by
+          rw [elemsCost]
+          omega
+        rw [hcost] at h3
+        simpa [List.flatMap_cons, List.reverse_append, List.append_assoc] using h3
+
+/-- **The list's run**: the length prefix ticks the counter, the loop runs the elements, and a
+final loop step returns to the continuation — exactly `costListB` transitions. -/
+theorem list_run (E : Compiled Λ M α) (h1 : M l1 = pairFirst l2)
+    (h2 : M l2 = numSecondCtr d l1 lp) (hp : M lp = loopCtr d E.entry cont)
+    (hE : E.exit = lp) (hd : E.uses d = false) :
+    ∀ (as : List α) (bs rest : List Bool) (o : List Bool) (cs : Ctr → List Unit),
+      decListB E.spec bs = some (as, rest) →
+      (∀ x, usesAdd d E.uses x = true → cs x = []) →
+        RunsTo M (costListB E.cost as) (cfg .start l1 bs o cs)
+          (cfg .start cont rest ((encListB E.enc as).reverse ++ o) cs) := by
+  intro as bs rest o cs h hframe
+  have hd0 : cs d = [] := hframe d (by simp [usesAdd])
+  have hframeE : ∀ x, E.uses x = true → cs x = [] :=
+    fun x hx => hframe x (by simp [usesAdd, hx])
+  rw [decListB] at h
+  cases hn : Stage.decNatBits bs with
+  | none => simp [hn] at h
+  | some u =>
+    simp only [hn] at h
+    have hlen : as.length = u.1 := decCountB_length E.spec u.1 u.2 as rest h
+    have hbs : bs = encNum u.1 ++ u.2 := specNum_sound bs u.1 u.2 hn
+    have hpre : RunsTo M (2 * u.1 + 2) (cfg .start l1 bs o cs)
+        (cfg .start lp u.2 ((encNum u.1).reverse ++ o)
+          (Function.update cs d (List.replicate u.1 ()))) := by
+      rw [hbs]
+      have h' := numCtr_run (d := d) h1 h2 u.1 u.2 o cs
+      rw [hd0, List.append_nil] at h'
+      exact h'
+    have hloop : RunsTo M (elemsCost E.cost as)
+        (cfg .start lp u.2 ((encNum u.1).reverse ++ o)
+          (Function.update cs d (List.replicate u.1 ())))
+        (cfg .start lp rest ((as.flatMap E.enc).reverse ++ ((encNum u.1).reverse ++ o))
+          cs) :=
+      list_loop_run E hp hE hd u.1 as u.2 rest _ cs h hframeE hd0
+    have hfin : RunsTo M 1
+        (cfg .start lp rest ((as.flatMap E.enc).reverse ++ ((encNum u.1).reverse ++ o)) cs)
+        (cfg .start cont rest ((as.flatMap E.enc).reverse ++ ((encNum u.1).reverse ++ o))
+          cs) :=
+      RunsTo.one (step_loopCtr_nil lp E.entry cont d hp .start rest _ cs hd0)
+    have h3 := RunsTo.trans (RunsTo.trans hpre hloop) hfin
+    have hcost : 2 * u.1 + 2 + elemsCost E.cost as + 1 = costListB E.cost as := by
+      rw [costListB, hlen]
+    rw [hcost] at h3
+    have hout : (encListB E.enc as).reverse ++ o
+        = (as.flatMap E.enc).reverse ++ ((encNum u.1).reverse ++ o) := by
+      rw [encListB, hlen, List.reverse_append, List.append_assoc]
+    rw [hout]
+    exact h3
+
+/-- **Rejection inside the loop**: the well-formed elements run to the continuation and the
+failing one rejects, within a bound linear in the bits and the remaining count. -/
+theorem list_loop_fail (E : Compiled Λ M α) (hp : M lp = loopCtr d E.entry cont)
+    (hE : E.exit = lp) (hd : E.uses d = false) :
+    ∀ (n : Nat) (bs : List Bool) (o : List Bool) (cs : Ctr → List Unit),
+      decCountB E.spec n bs = none →
+      (∀ x, E.uses x = true → cs x = []) → cs d = [] →
+        ∃ (j : Nat) (bs' : List Bool) (o' : List Bool) (cs' : Ctr → List Unit),
+          j ≤ 2 * bs.length + 2 + n ∧
+            RunsTo M j (cfg .start lp bs o (Function.update cs d (List.replicate n ())))
+              (hlt .reject bs' o' cs') := by
+  intro n
+  induction n with
+  | zero =>
+    intro bs o cs h
+    rw [decCountB] at h
+    exact absurd h (by simp)
+  | succ n ih =>
+    intro bs o cs h hframe hd0
+    rw [decCountB] at h
+    have hrep : Function.update cs d (List.replicate (n + 1) ())
+        = Function.update cs d (() :: List.replicate n ()) := by
+      rw [List.replicate_succ]
+    have hstep : RunsTo M 1
+        (cfg .start lp bs o (Function.update cs d (List.replicate (n + 1) ())))
+        (cfg .start E.entry bs o (Function.update cs d (List.replicate n ()))) := by
+      rw [hrep]
+      have h' := step_loopCtr_cons lp E.entry cont d hp .start bs o
+        (Function.update cs d (() :: List.replicate n ())) (List.replicate n ())
+        (ctr_self cs d _)
+      rw [ctr_idem] at h'
+      exact RunsTo.one h'
+    have hframe' : ∀ x, E.uses x = true →
+        Function.update cs d (List.replicate n ()) x = [] := by
+      intro x hx
+      have hxd : x ≠ d := by
+        intro hxd
+        rw [hxd, hd] at hx
+        exact absurd hx (by simp)
+      rw [Function.update_of_ne hxd]
+      exact hframe x hx
+    cases hE1 : E.spec bs with
+    | none =>
+      obtain ⟨j, bs', o', cs', hj, hrun⟩ :=
+        E.rej bs o (Function.update cs d (List.replicate n ())) hE1 hframe'
+      exact ⟨1 + j, bs', o', cs', by omega, RunsTo.trans hstep hrun⟩
+    | some u =>
+      simp only [hE1] at h
+      have hc : decCountB E.spec n u.2 = none := by
+        cases hc : decCountB E.spec n u.2 with
+        | none => rfl
+        | some q => simp only [hc] at h; exact absurd h (by simp)
+      have hrun := E.run u.1 bs u.2 o (Function.update cs d (List.replicate n ())) hE1 hframe'
+      rw [hE] at hrun
+      obtain ⟨j, bs', o', cs', hj, hrej⟩ :=
+        ih u.2 ((E.enc u.1).reverse ++ o) cs hc hframe hd0
+      refine ⟨1 + E.cost u.1 + j, bs', o', cs', ?_,
+        RunsTo.trans (RunsTo.trans hstep hrun) hrej⟩
+      have hlen : bs.length = (E.enc u.1).length + u.2.length := by
+        rw [E.sound u.1 bs u.2 hE1, List.length_append]
+      have hcost := E.cost_le u.1
+      omega
+
+/-- **The list's rejection**: a malformed length prefix, or a failure inside the loop. -/
+theorem list_rej (E : Compiled Λ M α) (h1 : M l1 = pairFirst l2)
+    (h2 : M l2 = numSecondCtr d l1 lp) (hp : M lp = loopCtr d E.entry cont)
+    (hE : E.exit = lp) (hd : E.uses d = false) :
+    ∀ (bs : List Bool) (o : List Bool) (cs : Ctr → List Unit),
+      decListB E.spec bs = none →
+      (∀ x, usesAdd d E.uses x = true → cs x = []) →
+        ∃ (j : Nat) (bs' : List Bool) (o' : List Bool) (cs' : Ctr → List Unit),
+          j ≤ 2 * bs.length + 2 ∧
+            RunsTo M j (cfg .start l1 bs o cs) (hlt .reject bs' o' cs') := by
+  intro bs o cs h hframe
+  have hd0 : cs d = [] := hframe d (by simp [usesAdd])
+  have hframeE : ∀ x, E.uses x = true → cs x = [] :=
+    fun x hx => hframe x (by simp [usesAdd, hx])
+  rw [decListB] at h
+  cases hn : Stage.decNatBits bs with
+  | none =>
+    obtain ⟨j, bs', o', cs', hj, hrun⟩ := numCtr_fail (d := d) h1 h2 bs.length bs le_rfl hn o cs
+    exact ⟨j, bs', o', cs', by omega, hrun⟩
+  | some u =>
+    simp only [hn] at h
+    have hbs : bs = encNum u.1 ++ u.2 := specNum_sound bs u.1 u.2 hn
+    have hlen : bs.length = 2 * u.1 + 2 + u.2.length := by
+      rw [hbs, List.length_append, length_encNum]
+    have hpre : RunsTo M (2 * u.1 + 2) (cfg .start l1 bs o cs)
+        (cfg .start lp u.2 ((encNum u.1).reverse ++ o)
+          (Function.update cs d (List.replicate u.1 ()))) := by
+      rw [hbs]
+      have h' := numCtr_run (d := d) h1 h2 u.1 u.2 o cs
+      rw [hd0, List.append_nil] at h'
+      exact h'
+    obtain ⟨j, bs', o', cs', hj, hrej⟩ :=
+      list_loop_fail E hp hE hd u.1 u.2 ((encNum u.1).reverse ++ o) cs h hframeE hd0
+    refine ⟨2 * u.1 + 2 + j, bs', o', cs', ?_, RunsTo.trans hpre hrej⟩
+    omega
+
+end ListC
+
 end Silmaril.Proofs.Computability.Pds.Grammar
