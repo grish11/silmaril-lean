@@ -15,6 +15,7 @@ open Example18
 open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership
 open Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation (Names)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded (Replay)
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External (publicObservation)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain (address rootTag writerTag protector start written)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Program renaming Resource → ProgramResource, Names → ProgramNames
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Public renaming Resource → PublicCallResource
@@ -56,6 +57,44 @@ theorem match_return (GF : BundledGFunctors.{0, 0, 0}) [CallResource.Resource GF
       stop.state.heap = Sparse.empty.heap ∧ stop.state.blocks = Sparse.empty.blocks ∧
       protector ∉ stop.state.calls :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.match_return GF run returned
+
+/-- Pure finite refinement of the installed writer, public read, and cleanup
+entry. The first conjunct records the guarded finite-return extraction at the
+writer call, while the second records the complete empty-main replay. -/
+theorem finite_return_refinement (GF : BundledGFunctors.{0, 0, 0})
+    [CallResource.Resource GF] [TagView.Resource GF] [HeapView.Resource GF]
+    {schedule : List Nat} {last : Example18.Pool} {value : Source.Result}
+    (run : Concurrent.PoolSteps (Entry.Scheduled.Step (program 0)) start schedule last)
+    (returned : last.threads[0]? = some (.inr value)) :
+    (∃ writerEnd writerValue,
+      Replay (Activation.Step (Guarded.EmptyMain.program 10)) 0 Guarded.EmptyMain.ready writerEnd ∧
+      writerEnd.threads[0]? = some (.inr writerValue) ∧
+      publicObservation Guarded.EmptyMain.publicArg writerValue ∧
+      CallResource.ProtectedAt (Guarded.EmptyMain.stop 0).state protector writerTag address ∧
+      CallResource.ProtectedAt writerEnd.state protector writerTag address) ∧
+    ∃ sourceEnd sourceValue,
+      Replay (Entry.Scheduled.Step (program 10)) 0 start sourceEnd ∧
+      sourceEnd.threads[0]? = some (.inr sourceValue) ∧
+      publicObservation value sourceValue ∧
+      Source.StateWF last.state ∧ Source.StateWF sourceEnd.state ∧
+      Dead last.state sourceEnd.state protector ∧
+      last.state.heap address = Sparse.empty.heap address ∧
+      sourceEnd.state.heap address = Sparse.empty.heap address :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.finite_return_refinement GF run returned
+
+/-- The checked eighteen-selection target schedule is a nonvacuous instance
+of the pure finite-return refinement. -/
+theorem finite_sample (GF : BundledGFunctors.{0, 0, 0})
+    [CallResource.Resource GF] [TagView.Resource GF] [HeapView.Resource GF] :
+    ∃ sourceEnd sourceValue,
+      Replay (Entry.Scheduled.Step (program 10)) 0 start sourceEnd ∧
+      sourceEnd.threads[0]? = some (.inr sourceValue) ∧
+      publicObservation result sourceValue ∧
+      Source.StateWF stop.state ∧ Source.StateWF sourceEnd.state ∧
+      Dead stop.state sourceEnd.state protector ∧
+      stop.state.heap address = Sparse.empty.heap address ∧
+      sourceEnd.state.heap address = Sparse.empty.heap address :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.finite_sample GF
 
 variable {GF : BundledGFunctors.{0, 0, 0}} [CallResource.Resource GF]
   [TagView.Resource GF] [HeapView.Resource GF]

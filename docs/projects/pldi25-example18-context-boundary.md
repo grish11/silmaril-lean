@@ -1748,6 +1748,19 @@ heaps. This covers finite singleton, no-fork schedules. Arbitrary
 contexts, divergence, concurrency, program ghost ownership, and
 the full frozen `state_interp` remain open here.
 
+`finite_return_refinement` packages this result as a pure finite-return
+theorem over every actual target schedule with a returned slot. Its writer
+component is obtained through `Guarded.Adequacy.finite_allocated` from the
+empty-main Iris allocation and the scheduled prologue bridge. The cleanup
+component reattaches the physical prologue and uses the actual close and free
+replay. It exposes related public results, endpoint well-formedness, dead
+issued-protector evidence and the final empty-heap observation without an
+enumerated matching trace. The theorem remains a fixed installed,
+singleton no-fork fragment. Arbitrary contexts, divergence, concurrency and
+the complete frozen interpretation remain open.
+
+The exported `finite_sample` applies the same theorem to the checked eighteen-selection target schedule.
+
 [Lean cleanup rules](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/CallResource/Simulation/Cleanup/Thms.lean)
 [Lean empty-main cleanup](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/OpenCall/Context/Coherent/Pool/Growing/Ownership/CallResource/Simulation/Cleanup/EmptyMain/Thms.lean)
 
