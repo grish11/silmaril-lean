@@ -19,13 +19,15 @@ env:
   # These paths use source gates, the dedicated SQLite replay, the named
   # bag's standalone check, or explicit per-benchmark target injection below.
   # Lake does not consume them as module inputs.
-  # Only benchmarks/json-kernel-bench/** is excluded; all other benchmark
-  # directories retain the original full-scope fallback on change.
+  # Only benchmark directories with an explicit target injection below are
+  # excluded (json-kernel-bench, blake3-chunk-perf, blake3-paged-packed); all
+  # other benchmark directories retain the original full-scope fallback on change.
   SCOPE_WORKFLOW_EXCLUSIONS: >-
     scope: SCOPE_EXCLUDE += ".github/workflows/ci-lean.yml"
     ".github/workflows/sqlite-replay-ledger.yml" "tools/sqlite-replay-ledger/**"
     "examples/sqlite-named-bag/**"
     "benchmarks/json-kernel-bench/**"
+    "benchmarks/blake3-chunk-perf/**" "benchmarks/blake3-paged-packed/**"
   # These inputs run through the explicit Python integration target selection
   # and have no Lake module dependencies of their own.
   PYTHON_SOURCE_CHECK_INPUTS: >-
@@ -49,9 +51,17 @@ env:
   # Narrowly scoped target injected when benchmarks/json-kernel-bench/** changes.
   # benchmarks/json-kernel-bench/** is excluded from the scope glob above so
   # the benchmark dir does not trigger a full-scope run; this variable restores
-  # the specific selection.  Other benchmark directories are NOT excluded and
-  # trigger the normal full-scope fallback when changed.
+  # the specific selection.  Benchmark directories without an injection in this
+  # file are NOT excluded and trigger the normal full-scope fallback when changed.
   JSON_KERNEL_BENCH_TARGET: +Silmaril.Formats.JsonDemo.KParser.Defs
+  # Narrowly scoped targets injected when benchmarks/blake3-chunk-perf/** or
+  # benchmarks/blake3-paged-packed/** changes, as for json-kernel-bench above:
+  # the kernel-test modules of the library code those benchmark scripts import,
+  # which build that code (their Python drivers and Lean scripts are run by hand
+  # with `lake env lean`, never by Lake).
+  BLAKE3_KERNEL_BENCH_TARGETS: >-
+    +Silmaril.Crypto.Blake3.Chunk1024.Tests +Silmaril.Crypto.Blake3.Wide.Tests
+    +Silmaril.Crypto.Blake3.Page.Packed.Tests
 
 jobs:
   check:
@@ -121,6 +131,14 @@ jobs:
                 " $targets " != *" Silmaril "* ]] &&
              ! git diff --quiet "$base" -- benchmarks/json-kernel-bench; then
             targets="${targets:+$targets }$JSON_KERNEL_BENCH_TARGET"
+          fi
+          if [[ -n "$base" && " $targets " != *" Silmaril "* ]] &&
+             ! git diff --quiet "$base" -- benchmarks/blake3-chunk-perf benchmarks/blake3-paged-packed; then
+            for target in $BLAKE3_KERNEL_BENCH_TARGETS; do
+              if [[ " $targets " != *" $target "* ]]; then
+                targets="${targets:+$targets }$target"
+              fi
+            done
           fi
           echo "CHECK_TARGETS=$targets" >> "$GITHUB_ENV"
           echo "Lake targets: ${targets:-none, so only the source gates run}"
@@ -201,6 +219,14 @@ jobs:
                 " $targets " != *" Silmaril "* ]] &&
              ! git diff --quiet "$base" -- benchmarks/json-kernel-bench; then
             targets="${targets:+$targets }$JSON_KERNEL_BENCH_TARGET"
+          fi
+          if [[ -n "$base" && " $targets " != *" Silmaril "* ]] &&
+             ! git diff --quiet "$base" -- benchmarks/blake3-chunk-perf benchmarks/blake3-paged-packed; then
+            for target in $BLAKE3_KERNEL_BENCH_TARGETS; do
+              if [[ " $targets " != *" $target "* ]]; then
+                targets="${targets:+$targets }$target"
+              fi
+            done
           fi
           full=$(make -s scope)
           echo "CHECK_TARGETS=$targets" >> "$GITHUB_ENV"
