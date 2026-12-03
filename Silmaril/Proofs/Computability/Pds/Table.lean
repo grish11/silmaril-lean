@@ -595,6 +595,126 @@ theorem sw_exhaust (site : SwSite Λ) (hs : SwOk M site) (bs : List Bool) (lb i 
   refine ⟨j1 + (inp.length + 1) + (i + 1) + ((inp.reverse ++ o).length + 1), by omega, ?_⟩
   exact RunsTo.trans (RunsTo.trans (RunsTo.trans hrun1 h2) h3) h4
 
+/-! ### Locating the item a round checks
+
+A traversal's subject list dispatches each item: with `s` keys still to skip, an item either
+consumes its own keys and returns to the loop, or tees the key this round wants. Those two are
+the hypotheses; the walk over the list is proved once, here, for any of them. An item may
+carry **several** keys — a rule's targets — so the index runs over the flattened key list. -/
+
+/-- **Locating a key.** -/
+theorem locate_gen {α : Type} (loop dsp park cont : Λ) (keys : α → List Nat)
+    (enc : α → List Bool) (sb tb : Nat) (hloop : M loop = loopCtr .c0 dsp cont)
+    (hskip : ∀ (a : α) (s rem i : Nat) (rest o : List Bool),
+      ∃ (j : Nat), j ≤ sb ∧ RunsTo M j
+        (cfg .start dsp (enc a ++ rest) o (loc i (s + (keys a).length) 0 rem 0))
+        (cfg .start loop rest ((enc a).reverse ++ o) (loc i s 0 rem 0)))
+    (htee : ∀ (a : α) (s rem i ki : Nat) (rest o : List Bool), (keys a)[s]? = some ki →
+      ∃ (j : Nat) (c inp : List Bool), j ≤ tb ∧ enc a ++ rest = c ++ inp ∧ RunsTo M j
+        (cfg .start dsp (enc a ++ rest) o (loc i s 0 rem 0))
+        (cfg .start park inp (c.reverse ++ o) (loc i 0 0 0 ki))) :
+    ∀ (as : List α) (s ki i : Nat) (rest o : List Bool), (as.flatMap keys)[s]? = some ki →
+      ∃ (j : Nat) (c inp : List Bool), j ≤ as.length * (sb + 1) + (tb + 1) ∧
+        as.flatMap enc ++ rest = c ++ inp ∧
+        RunsTo M j (cfg .start loop (as.flatMap enc ++ rest) o (loc i s 0 as.length 0))
+          (cfg .start park inp (c.reverse ++ o) (loc i 0 0 0 ki)) := by
+  intro as
+  induction as with
+  | nil => intro s ki i rest o hk; simp at hk
+  | cons a as ih =>
+    intro s ki i rest o hk
+    rw [List.flatMap_cons] at hk
+    have hbits : (a :: as).flatMap enc ++ rest = enc a ++ (as.flatMap enc ++ rest) := by
+      rw [List.flatMap_cons, List.append_assoc]
+    have hlen : (a :: as).length = as.length + 1 := by simp
+    have hmul : (as.length + 1) * (sb + 1) = as.length * (sb + 1) + (sb + 1) :=
+      Nat.succ_mul as.length (sb + 1)
+    rw [hbits, hlen]
+    have hpop : RunsTo M 1
+        (cfg .start loop (enc a ++ (as.flatMap enc ++ rest)) o (loc i s 0 (as.length + 1) 0))
+        (cfg .start dsp (enc a ++ (as.flatMap enc ++ rest)) o (loc i s 0 as.length 0)) := by
+      have h := Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_cons (M := M) loop dsp
+        cont Ctr.c0 hloop .start (enc a ++ (as.flatMap enc ++ rest)) o
+        (loc i s 0 (as.length + 1) 0) (List.replicate as.length ())
+        (by rw [loc_c0_val]; exact List.replicate_succ ..)
+      rw [loc_c0] at h
+      exact RunsTo.one h
+    by_cases hs : s < (keys a).length
+    · -- this item carries the key
+      have hka : (keys a)[s]? = some ki := by
+        rw [List.getElem?_append_left hs] at hk
+        exact hk
+      obtain ⟨j, c, inp, hj, hsplit, hrun⟩ :=
+        htee a s as.length i ki (as.flatMap enc ++ rest) o hka
+      exact ⟨1 + j, c, inp, by omega, hsplit, RunsTo.trans hpop hrun⟩
+    · -- skip it
+      have hge : (keys a).length ≤ s := by omega
+      have hk' : (as.flatMap keys)[s - (keys a).length]? = some ki := by
+        rw [List.getElem?_append_right hge] at hk
+        exact hk
+      obtain ⟨j1, hj1, hrun1⟩ := hskip a (s - (keys a).length) as.length i
+        (as.flatMap enc ++ rest) o
+      rw [show s - (keys a).length + (keys a).length = s from by omega] at hrun1
+      obtain ⟨j2, c2, inp, hj2, hsplit2, hrun2⟩ :=
+        ih (s - (keys a).length) ki i rest ((enc a).reverse ++ o) hk'
+      refine ⟨1 + j1 + j2, enc a ++ c2, inp, by omega, ?_, ?_⟩
+      · rw [hsplit2, List.append_assoc]
+      · have hchain := RunsTo.trans (RunsTo.trans hpop hrun1) hrun2
+        rw [List.reverse_append, List.append_assoc]
+        exact hchain
+
+/-- **Nothing left to check**: every item of the subject list is skipped and the loop ends. -/
+theorem exhaust_gen {α : Type} (loop dsp cont : Λ) (keys : α → List Nat)
+    (enc : α → List Bool) (sb : Nat) (hloop : M loop = loopCtr .c0 dsp cont)
+    (hskip : ∀ (a : α) (s rem i : Nat) (rest o : List Bool),
+      ∃ (j : Nat), j ≤ sb ∧ RunsTo M j
+        (cfg .start dsp (enc a ++ rest) o (loc i (s + (keys a).length) 0 rem 0))
+        (cfg .start loop rest ((enc a).reverse ++ o) (loc i s 0 rem 0))) :
+    ∀ (as : List α) (s i : Nat) (rest o : List Bool), (as.flatMap keys).length ≤ s →
+      ∃ (j : Nat), j ≤ as.length * (sb + 1) + 1 ∧
+        RunsTo M j (cfg .start loop (as.flatMap enc ++ rest) o (loc i s 0 as.length 0))
+          (cfg .start cont rest ((as.flatMap enc).reverse ++ o)
+            (loc i (s - (as.flatMap keys).length) 0 0 0)) := by
+  intro as
+  induction as with
+  | nil =>
+    intro s i rest o _
+    refine ⟨1, by simp, ?_⟩
+    have h := Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_nil (M := M) loop dsp cont
+      Ctr.c0 hloop .start rest o (loc i s 0 0 0) rfl
+    have he : ([] : List α).flatMap enc = [] := rfl
+    have hz : (([] : List α).flatMap keys).length = 0 := rfl
+    rw [he, hz, List.nil_append, List.reverse_nil, List.nil_append, Nat.sub_zero]
+    exact RunsTo.one h
+  | cons a as ih =>
+    intro s i rest o hlen
+    rw [List.flatMap_cons, List.length_append] at hlen
+    have hbits : (a :: as).flatMap enc ++ rest = enc a ++ (as.flatMap enc ++ rest) := by
+      rw [List.flatMap_cons, List.append_assoc]
+    have hlenc : (a :: as).length = as.length + 1 := by simp
+    have hmul : (as.length + 1) * (sb + 1) = as.length * (sb + 1) + (sb + 1) :=
+      Nat.succ_mul as.length (sb + 1)
+    rw [hbits, hlenc]
+    have hpop : RunsTo M 1
+        (cfg .start loop (enc a ++ (as.flatMap enc ++ rest)) o (loc i s 0 (as.length + 1) 0))
+        (cfg .start dsp (enc a ++ (as.flatMap enc ++ rest)) o (loc i s 0 as.length 0)) := by
+      have h := Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_cons (M := M) loop dsp
+        cont Ctr.c0 hloop .start (enc a ++ (as.flatMap enc ++ rest)) o
+        (loc i s 0 (as.length + 1) 0) (List.replicate as.length ())
+        (by rw [loc_c0_val]; exact List.replicate_succ ..)
+      rw [loc_c0] at h
+      exact RunsTo.one h
+    obtain ⟨j1, hj1, hrun1⟩ := hskip a (s - (keys a).length) as.length i
+      (as.flatMap enc ++ rest) o
+    rw [show s - (keys a).length + (keys a).length = s from by omega] at hrun1
+    obtain ⟨j2, hj2, hrun2⟩ := ih (s - (keys a).length) i rest ((enc a).reverse ++ o) (by omega)
+    refine ⟨1 + j1 + j2, by omega, ?_⟩
+    rw [show s - ((a :: as).flatMap keys).length
+        = s - (keys a).length - (as.flatMap keys).length from by
+          rw [List.flatMap_cons, List.length_append]; omega,
+      List.flatMap_cons, List.reverse_append, List.append_assoc]
+    exact RunsTo.trans (RunsTo.trans hpop hrun1) hrun2
+
 /-- **A sweep is a pass.** One induction over the rounds left to run: each either advances
 the index or rejects, and when the index has caught up the next pass gets exactly the
 configuration it expects. The traversal enters only through `hlocate` and `hexhaust`, so a new
