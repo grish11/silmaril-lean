@@ -10,6 +10,15 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.ProtectorEnd.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.Thms
 
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Overwrite.Thms
+
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Thms
+
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Sparse.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Aliases.Thms
+
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Thms
+
 public section
 namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain
 
@@ -23,7 +32,7 @@ open Source (PrimStep Steps Result)
 open ProtectorEnd
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain
   (address rootTag writerTag protector oldTree writtenTree written publicArg mainBody start write_run
-    protectedState opened allocated body_trace effect_trace atF callee)
+    protectedState opened allocated body_trace effect_trace atF callee prologue_wf)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded (Replay)
 
@@ -104,6 +113,115 @@ private theorem written_blocks (value : Int) (b : Block) :
 theorem written_byte (value : Int) :
     (written value).heap address = some (.integer value) := by
   simp [written, OpenCall.overwrite]
+
+/-- All physical WF clauses at the actual activation of the isolated protected writer.
+The store keeps the layout and both nodes are initialized Active at the edited byte. -/
+theorem written_wf (value : Int) : Source.StateWF (written value) := by
+  have before := prologue_wf
+  have actual : Activation.Step (fun _ => none) protectedState
+      (seq (.write (.place ⟨address, writerTag, 1⟩) (.val [.integer value])) (.val []))
+      (.inl (seq (.val [.poison]) (.val []))) (written value) :=
+    Activation.literal_store_step_iff.mpr ⟨rfl, rfl, oldTree, writtenTree, rfl, write_run, rfl⟩
+  have layout := CallResource.Simulation.literal_write_layout actual
+  have kept := OpenCall.overwrite_wf (loc := address) (value := .integer value) before
+    (show protectedState.heap address = some .poison from rfl)
+  have same {b : Block} {tree : Sparse.Tree} (found : (written value).blocks b = some tree) :
+      b = address.1 ∧ tree = activeTree := by
+    rw [written_blocks] at found
+    split at found
+    · exact ⟨by assumption, (Option.some.inj found).symm⟩
+    · contradiction
+  have childEntry (off : Int) :
+      activeChild.entries off = if off = 0 then some ⟨.initialized, .active⟩ else none := by
+    by_cases here : off = 0 <;>
+      simp [activeChild, Activation.activateItem, Entry.reservedChild, Entry.newChild, here]
+  have init (off : Int) (item : Sparse.Item) (mem : item ∈ activeTree) :
+      (item.effective off).init = .initialized ↔ off = 0 := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with rfl | rfl <;> by_cases here : off = 0 <;>
+      simp [Sparse.Item.effective, Entry.Allocation.root, childEntry, here]
+  have active (off : Int) (item : Sparse.Item) (mem : item ∈ activeTree) :
+      (item.effective off).permission = .active ↔ off = 0 := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with rfl | rfl <;> by_cases here : off = 0 <;>
+      simp [Sparse.Item.effective, Entry.Allocation.root, activeChild, Activation.activateItem,
+        Entry.reservedChild, Entry.newChild, here]
+  refine {
+    metadata := ?_
+    items := ?_
+    roots := ?_
+    moreInit := ?_
+    moreActive := ?_
+    protectedParents := ?_
+    noActiveCousins := ?_ }
+  · rw [layout]
+    exact kept.metadata
+  · intro b tree found item mem
+    obtain ⟨rfl, rfl⟩ := same found
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with rfl | rfl
+    · exact before.items address.1 oldTree rfl root (by simp [oldTree])
+    · refine ⟨⟨[0], ?_⟩, ?_, ?_, ?_, ?_⟩
+      · intro off defined
+        by_cases here : off = 0
+        · simp [here]
+        · exact (defined (by simp [childEntry, here])).elim
+      · intro impossible
+        cases impossible
+      · intro off _
+        by_cases here : off = 0 <;>
+          simp [Sparse.Item.effective, here, activeChild, Activation.activateItem, Entry.reservedChild, Entry.newChild]
+      · intro off perm found
+        by_cases here : off = 0 <;> simp [childEntry, here] at found
+        cases found
+        simp [LazyPermission.WellFormed]
+      · intro off perm found _
+        by_cases here : off = 0 <;> simp [childEntry, here] at found
+        cases found
+        exact True.intro
+  · intro b tree found item mem isRoot
+    obtain ⟨rfl, rfl⟩ := same found
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with rfl | rfl
+    · exact kept.roots address.1 oldTree rfl root (by simp [oldTree]) isRoot
+    · cases isRoot
+  · intro b tree found parent mp child mc _ off ready
+    obtain ⟨_, rfl⟩ := same found
+    exact (init off parent mp).mpr ((init off child mc).mp ready)
+  · intro b tree found parent mp child mc _ off ready
+    obtain ⟨_, rfl⟩ := same found
+    exact (active off parent mp).mpr ((active off child mc).mp ready)
+  · intro b tree found parent mp child mc _ off ready _
+    obtain ⟨_, rfl⟩ := same found
+    rw [(active off parent mp).mpr ((init off child mc).mp ready)]
+    intro impossible
+    cases impossible
+  · intro b tree found parent mp child mc cousin
+    obtain ⟨_, rfl⟩ := same found
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at mp mc
+    rcases mp with rfl | rfl <;> rcases mc with rfl | rfl <;> cases cousin
+
+/-- Read the written scalar through the still-live writer. Both tags are on
+the local access path so the actual read is entry-preserving. -/
+theorem written_copy (value : Int) :
+    (written value).copy ⟨address, writerTag, 1⟩ = some ([.integer value], written value) := by
+  have found : (written value).blocks address.1 = some activeTree := by rw [written_blocks]; rfl
+  have unchanged : (written value).blocks.read (written value).calls ⟨address, writerTag, 1⟩ =
+      some (written value).blocks := by
+    apply CallResource.Simulation.Composite.Copy.read_blocks found (by rfl)
+    intro item mem off inside
+    have atZero : off = 0 := by
+      simpa [Sparse.Place.offsets] using inside
+    subst off
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with rfl | rfl
+    · exact ⟨⟨.initialized, .active⟩, rfl, rfl⟩
+    · refine ⟨⟨.initialized, .active⟩, rfl, ?_⟩
+      change applyAccessPerm .read .self (protectorActive (written value).calls activeChild.info.protector)
+        ⟨.initialized, .active⟩ = _
+      simp [applyAccessPerm, applyAccessPermInner, Relation.isLocal, afterAccessInit]
+  apply (Sparse.State.copy_positive_iff _ _ _ _ (by decide)).mpr
+  exact ⟨rfl, _, unchanged, rfl⟩
 
 /-- The fixed installed writer has allocated exactly its writer address. -/
 theorem written_heap_only (value : Int) {loc : Location}
@@ -332,7 +450,7 @@ private theorem end_tree :
     · have cmp : (off == (0 : Int)) = false := beq_eq_false_iff_ne.mpr here
       simp [List.lookup, cmp]; rfl
 
-private theorem access_run :
+theorem close_access_stable :
     accessAll (written 0).blocks (written 0).calls protector plan = some (written 0).blocks := by
   have selected : (written 0).blocks address.1 = some activeTree := by rw [written_blocks, ite_eq_left rfl]
   unfold accessAll
@@ -358,12 +476,12 @@ private theorem live : protector ∈ (written 0).calls := by decide
 theorem close_leaf :
     SuffixStep (written 0) (exit protector) (.inl afterExit) closed :=
   suffix_step_exit_iff.mpr (step_exit_iff.mpr
-    ⟨rfl, plan, (written 0).blocks, live, covering, access_run, rfl⟩)
+    ⟨rfl, plan, (written 0).blocks, live, covering, close_access_stable, rfl⟩)
 
 theorem close_canonical {next : Sparse.State} {out : Thread}
     (actual : SuffixStep (written 0) (exit protector) out next) : next = closed := by
   obtain ⟨_, p, b, _, cover, computed, rfl⟩ := step_exit_iff.mp (suffix_step_exit_iff.mp actual)
-  cases accessAll_eq_of_covers cover covering computed access_run
+  cases accessAll_eq_of_covers cover covering computed close_access_stable
   rfl
 
 theorem freed_cell : SingletonCell closed.heap address := by
@@ -408,7 +526,7 @@ private theorem end_invert {table : OpenCall.Program} {out : Source.Expr} {next 
       cases expr
       cases bor with
       | endCallIS _ cover computed =>
-        cases accessAll_eq_of_covers cover covering computed access_run
+        cases accessAll_eq_of_covers cover covering computed close_access_stable
         exact ⟨rfl, rfl⟩
   · cases load with
     | copyBind red => cases red
