@@ -26,8 +26,7 @@ SQLite uses **Fossil** as its upstream VCS. Fossil archives record a
 in `SQLITE_SOURCE_ID`. The archive also includes an `F`-record manifest listing
 every tracked file with its content hash; this is the authoritative file list.
 
-There is no Git repository for the upstream SQLite source, so there is no Git
-tag or submodule. The Fossil check-in hash is the release identifier. The
+The Fossil check-in hash is the release identifier used here. The
 `manifest` itself uses SHA3-256 (64 hex chars) for newer files and SHA1 (40 hex
 chars) for older ones; all 2,287 `F`-record files pass checksum verification
 against the extracted archive.
@@ -251,12 +250,8 @@ found no match for either number:
 | `src/` + `ext/` all `.c` | 245 |
 | All `.c` + all `.h` | 359 |
 
-The closest naturally motivated set is `src/` non-`test*` `.c` (81 files) —
-the core engine sources excluding in-tree test helpers. Neither 111 nor 133
-matches any subset of this 3.54.1 Fossil tree under any tested filter. Any
-external reference using those numbers is either from a different version,
-a different directory scope, or a count over a generated product (such as the
-amalgamation) rather than the full Fossil source.
+None of the tested filters yields 111 or 133; the original scope of any such
+claim is unknown.
 
 #### Generated amalgamation vs full source
 
@@ -378,8 +373,7 @@ min/max are from the benchmark narrative on `origin/codex/hdd-sqlite-one-leaf-be
 Exact `.olean` sizes reproduced in this sandbox using bench.sh at `740e01bb1d`
 with `--leaf-bytes 32768 --samples 1`. The module name used by bench.sh is
 `S4096L32768` (derived from the config key); the integration-branch name is
-`SqliteS4096`. Both are 11 characters, so olean sizes are identical for the same
-content.
+`SqliteS4096`. The sizes below are from the benchmark module set only.
 
 #### Reproduction inputs
 
