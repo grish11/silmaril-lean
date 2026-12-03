@@ -3,6 +3,7 @@ module
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Layout.Inclusion.Defs
 
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Context.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Layout.Conversion.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Layout.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Layout.Product.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Layout.Borrow.Thms
@@ -49,6 +50,15 @@ theorem layout_incl_interp {T U : LayoutResources Γ} (derivation : LayoutIncl E
   | reborrowUnique path ty long short incl => exact layout_reborrow_unique E L path ty long short env incl
   | reborrowShared path ty long short incl => exact layout_reborrow_shared E L path ty long short env incl
   | share path ty κ alive => exact layout_share E L path ty κ env alive
+  | @subtype p a b source target sourceHasty targetHasty sub =>
+    change TypeCtxIncl _ _ [source.interp env] [target.interp env]
+    rw [sourceHasty.interp env, targetHasty.interp env]
+    exact subtype_tctx_incl _ _ (p.interp env) _ _
+      (Packed.subtype_ownership _ _ (a.interp env) (b.interp env) (sub.interp env))
+  | @copy p ty source hasty copy =>
+    change TypeCtxIncl _ _ [source.interp env] [source.interp env, source.interp env]
+    rw [hasty.interp env]
+    exact copy_tctx_incl _ _ (p.interp env) _ (copy.interp env).own_copy
   | ownedContents path allocation ty => exact tctx_incl_perm _ _ (.refl _)
 
 theorem layout_extract_interp {input T rest : LayoutResources Γ}
