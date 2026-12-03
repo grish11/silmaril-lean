@@ -27,7 +27,17 @@ def parent : LftTerm Scope := .var (.there parentSlot)
 def external : Edges Scope := [(lifetime, parent)]
 def locals : LocalLifetimes Scope := [(lifetime, [])]
 
-def payload : Ty Scope := .var .here
+def outerType : Ty Scope := .var .here
+
+/-- The parameter is stored directly. The recursive occurrence is
+guarded by the shared reference at the child lifetime. -/
+def body : ParametricRecursiveBody (LftTerm Scope) 1 :=
+  .product [.parameter 0, .shared lifetime .self]
+
+theorem guarded : body.Guarded :=
+  .product (.cons (.parameter 0) (.cons (.shared lifetime .self) .nil))
+
+def payload : Ty Scope := .recursiveOpen body guarded (.cons outerType .nil)
 
 def slots : SlotRequirements Scope := fun i => by
   cases i with
@@ -37,12 +47,13 @@ def slots : SlotRequirements Scope := fun i => by
 def selection : Vector (LftTerm Scope) 1 := #v[parent]
 
 def signature : CallSignature Scope 1 2 :=
-  ⟨.cons (.var (.there .here)) (.cons (.unique (.var .here) .boolean) .nil), .var (.there .here),
+  let captured := payload.rename (fun i => .there i)
+  ⟨.cons captured (.cons (.unique (.var .here) .boolean) .nil), captured,
     [(lifetime.replace Substitution.weakenLft |>.replace Substitution.weakenLft, .var (.there .here))]⟩
 def callable : LayoutResource Scope := .plain (.hasty (.root fn) signature.type)
 def flagOwner : LayoutResource Scope := .plain (.hasty (.root flag) (.box (.unique parent .boolean)))
 
-def fields : LayoutTypes Scope := .cons (.plain (.var .here)) (.cons (.plain (.box payload)) .nil)
+def fields : LayoutTypes Scope := .cons (.plain outerType) (.cons (.plain (.box payload)) .nil)
 def allocation : LayoutWidth Scope := fields.width
 def mode : LayoutProductMode Scope := .owned allocation
 def productPath : LayoutPath Scope := ⟨.root base, none⟩

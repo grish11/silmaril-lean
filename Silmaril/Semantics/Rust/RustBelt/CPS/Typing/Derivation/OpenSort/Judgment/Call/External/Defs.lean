@@ -12,9 +12,7 @@ open Iris
 variable {Γ Δ : List VarSort} {m n : Nat}
 
 /-- The part of type well-formedness metadata expressible using lifetime terms. -/
-structure CallRequirements (Γ : List VarSort) where
-  lifetimes : List (LftTerm Γ)
-  external : Edges Γ
+abbrev CallRequirements (Γ : List VarSort) := RecursiveBody.Requirements (LftTerm Γ)
 
 def CallRequirements.empty : CallRequirements Γ := ⟨[], []⟩
 
@@ -26,11 +24,11 @@ def CallRequirements.borrowed (κ : LftTerm Γ) (inside : CallRequirements Γ) :
 
 def CallRequirements.subst (σ : Substitution Γ Δ) (requirements : CallRequirements Γ) :
     CallRequirements Δ :=
-  ⟨requirements.lifetimes.map (Atom.replace σ), requirements.external.replace σ⟩
+  ⟨requirements.lifetimes.map (Atom.replace σ), Edges.replace σ requirements.external⟩
 
 def CallRequirements.interp {GF : BundledGFunctors} [TypeG GF]
     (requirements : CallRequirements Γ) (env : Env GF Γ) : RecursiveBody.Requirements :=
-  ⟨requirements.lifetimes.map env.resolveLft, requirements.external.interp env⟩
+  ⟨requirements.lifetimes.map env.resolveLft, Edges.interp env requirements.external⟩
 
 /-- A free type slot may declare its two ordered `TyWf` lists in the
 ambient lifetime scope. Unused slots need no declaration. -/
@@ -55,12 +53,14 @@ def SlotRequirements.Valid {GF : BundledGFunctors} [TypeG GF]
   ∀ i required, slots i = some required → required.interp env = (env.lookup i).requirements
 
 mutual
-  /-- Recursive metadata is handled at the lower-level semantic interface. -/
+  /-- Reify metadata from syntax and declared outer slots. Recursive
+  self is handled by the body's two-pass calculation. -/
   def Ty.callRequirements {Γ : List VarSort} (ty : Ty Γ)
       (slots : SlotRequirements Γ := SlotRequirements.empty) : Option (CallRequirements Γ) :=
     match ty with
     | .var i => slots i
-    | .recursiveData .. | .recursiveOpen .. => none
+    | .recursiveData body _ => some body.fixedRequirements
+    | .recursiveOpen body _ params => (params.parameterRequirements slots).map body.fixedRequirements
     | .boolean | .integer | .uninit _ | .function .. => some .empty
     | .owned _ ty | .box ty => ty.callRequirements slots
     | .unique κ ty | .shared κ ty => (ty.callRequirements slots).map (CallRequirements.borrowed κ)
@@ -74,6 +74,16 @@ mutual
       let first ← ty.callRequirements slots
       let rest ← rest.callRequirements slots
       pure (first.append rest)
+
+  /-- Keep recursive parameters separate and in their original slots. -/
+  def Types.parameterRequirements {Γ : List VarSort} {n : Nat} (tys : Types Γ n)
+      (slots : SlotRequirements Γ) : Option (Fin n → CallRequirements Γ) :=
+    match tys with
+    | .nil => some Fin.elim0
+    | .cons ty rest => do
+      let first ← ty.callRequirements slots
+      let rest ← rest.parameterRequirements slots
+      pure (Fin.cases first rest)
 end
 
 /-- Each declared slot must be replaced by syntax that reifies to the
@@ -88,7 +98,7 @@ def freshCallEdges (lent : List (LftTerm Γ)) : Edges (.lft :: Γ) :=
   lent.map (fun κ => (.var .here, κ.replace Substitution.weakenLft))
 
 def CallRequirements.callEdges (requirements : CallRequirements Γ) : Edges (.lft :: Γ) :=
-  requirements.external.replace Substitution.weakenLft ++ freshCallEdges requirements.lifetimes
+  Edges.replace Substitution.weakenLft requirements.external ++ freshCallEdges requirements.lifetimes
 
 /-- Frozen `FP_wf` in the scope of the callee binders, with a separate
 nearest lifetime slot for the actual fresh call lifetime. -/

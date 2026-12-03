@@ -51,6 +51,11 @@ theorem call_extract : LayoutExtract (external.replace Substitution.weakenVal) (
   rw [inputs]
   exact LayoutIncl.trans (.perm order) (.frameLeft (argument :: flagEntry :: rest) borrow)
 
+theorem payload_requirements :
+    payload.callRequirements slots = some ⟨[lifetime, lifetime],
+      [(lifetime, parent), (lifetime, lifetime), (lifetime, lifetime)]⟩ :=
+  rfl
+
 theorem external_certificate : signature.ExternalCertificate selection external locals [lifetime] slots := by
   let child := lifetime.replace Substitution.weakenLft
   let target := parent.replace Substitution.weakenLft
@@ -59,11 +64,16 @@ theorem external_certificate : signature.ExternalCertificate selection external 
   let callerLocals := locals.replace Substitution.weakenLft
   have callerEdge : LifetimeIncl available callerLocals child target :=
     .externalEdge (List.mem_cons_of_mem _ List.mem_cons_self)
+  have selfEdge : LifetimeIncl available callerLocals child child := .refl child
   have lentEdge : LifetimeIncl available callerLocals fresh child := .externalEdge List.mem_cons_self
-  refine ⟨[(child, target), (child, target), (fresh, child), (fresh, target),
-    (child, target), (fresh, child)], rfl, ?_⟩
-  exact .cons callerEdge (.cons callerEdge (.cons lentEdge
-    (.cons (.trans lentEdge callerEdge) (.cons callerEdge (.cons lentEdge .nil)))))
+  refine ⟨[(child, target),
+    (child, target), (child, child), (child, child), (fresh, child), (fresh, child), (fresh, target),
+    (child, target), (child, child), (child, child), (fresh, child), (fresh, child)], rfl, ?_⟩
+  have result : ExternalSat available callerLocals
+      [(child, target), (child, child), (child, child), (fresh, child), (fresh, child)] :=
+    .cons callerEdge (.cons selfEdge (.cons selfEdge (.cons lentEdge (.cons lentEdge .nil))))
+  exact .cons callerEdge (.cons callerEdge (.cons selfEdge (.cons selfEdge
+    (.cons lentEdge (.cons lentEdge (.cons (.trans lentEdge callerEdge) result))))))
 
 theorem concrete_compatible (width : Nat) : slots.Compatible (instantiateType width) SlotRequirements.empty := by
   intro i req defined
