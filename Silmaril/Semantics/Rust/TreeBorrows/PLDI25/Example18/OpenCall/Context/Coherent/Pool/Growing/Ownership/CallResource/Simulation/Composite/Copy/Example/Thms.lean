@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.Defs
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example
 
 public section
@@ -60,5 +61,31 @@ theorem copy_freezes_child :
         TagView.Mixed.LocalRootControl (freezeState true .frozen) (3, 0) 3 (privateValue true) ∧
         Source.StateWF (freezeState false .frozen) ∧ Source.StateWF (freezeState true .frozen)⌝ :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example.copy_freezes_child
+
+/-- A physical public-root copy at the represented Reserved byte in the
+installed prologue. The conflict preserves the live read slice and the
+strong call entry. It invalidates the activation-ready interpretation. -/
+theorem copy_conflicts_represented_reserved :
+    get? Guarded.EmptyMain.protectedTags Guarded.EmptyMain.rootTag = some .publicTag ∧
+    get? Guarded.EmptyMain.protectedTags Guarded.EmptyMain.writerTag = some .reserved ∧
+    TagView.viewByte Guarded.EmptyMain.views Guarded.EmptyMain.writerTag Guarded.EmptyMain.address = some .poison ∧
+    TagView.Mixed.Interpretation Guarded.EmptyMain.protectedTags Guarded.EmptyMain.views
+      Guarded.EmptyMain.views Guarded.EmptyMain.protectedState Guarded.EmptyMain.protectedState ∧
+    (¬ (heapletProjection Guarded.EmptyMain.protectedState.blocks.layout Guarded.EmptyMain.protectedTags
+      Guarded.EmptyMain.views).privateAt
+      (callProjection Guarded.EmptyMain.protectedState.blocks.layout Guarded.EmptyMain.calls)
+      Guarded.EmptyMain.address) ∧
+    ∃ next,
+      Source.PrimStep Source.CopyBindHead
+        (.copy (.place ⟨Guarded.EmptyMain.address, Guarded.EmptyMain.rootTag, 1⟩))
+        Guarded.EmptyMain.protectedState (.val [.poison]) next [] ∧
+      Source.StateWF Guarded.EmptyMain.protectedState ∧ Source.StateWF next ∧
+      CallResource.Interprets Guarded.EmptyMain.calls next ∧
+      (∃ tree writer, next.blocks Guarded.EmptyMain.address.1 = some tree ∧
+        tree.find? (fun item => item.info.tag == Guarded.EmptyMain.writerTag) = some writer ∧
+        writer.effective Guarded.EmptyMain.address.2 = ⟨.initialized, .reserved true⟩) ∧
+      ReadReservedControl next Guarded.EmptyMain.address Guarded.EmptyMain.writerTag .poison ∧
+      ¬ TagView.Mixed.ReservedControl next Guarded.EmptyMain.address Guarded.EmptyMain.writerTag .poison :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example.copy_conflicts_represented_reserved
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Example

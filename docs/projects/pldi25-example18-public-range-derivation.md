@@ -91,14 +91,75 @@ covers zero-size copies, whose physical state is unchanged.
 target successor and transports source WF by the established
 source-state equality. Target WF supplies both the initialized
 clause of `ReadViewSupport` and the immediate-child witnesses for
-private-range exclusion. Touched Reserved views still require
-separate exclusion. Source reducibility, `Materialized` and
-`UpdatingEntries` remain premises of directional matching.
+private-range exclusion. The Reserved case below discharges the
+remaining view exclusion from the directional matching premises.
+Source reducibility, `Materialized` and `UpdatingEntries` remain
+premises of directional matching.
 The physical WF lemma itself is independent of those premises.
 
 The existing freezing client now checks both pre-states and
 returns both post-state WFs alongside the physical steps,
 related results, and its public and private frames.
+
+## Touched Reserved views
+
+The frozen read-control law preserves public, unique, and local
+views. For a live Reserved view its unique clause permits either
+conflict bit, non-Disabled ancestors, Disabled immediate
+children, and no initialized Active cousin. The call-set clause
+separately checks the live call, matching protector strength and
+non-Disabled initialized access. Frozen `priv_loc` includes local
+and owned Active views. A represented Reserved byte can be
+public even when its call table contains a strong ensuring-access
+entry.
+
+Lean's `TagView.Mixed.ReservedControl` describes the
+activation-ready case. It requires `Reserved false` and Active
+ancestors. `Copy.read_distinct_conflicts_reserved` establishes the
+precise obstruction at an actual read step. A distinct access
+tag cannot touch the writer from the local side. A strict
+descendant would have to read through its immediate child,
+which the old view makes Disabled. The public accessing tag
+and Reserved view have distinct numeric tags by authoritative
+kind lookup. A successful foreign read of the live initialized
+writer changes it to `Reserved true`, so the activation-ready
+clause fails at the same physical lookup.
+
+`Copy.read_reserved_inside` restores `ReadReservedControl`, the
+live physical Reserved read slice, from either old conflict bit
+and input `StateWF`. The read preserves initialized Reserved,
+never newly disables an old well-formed ancestor, keeps any
+immediate Disabled child Disabled and cannot make a cousin
+Active. Effective-permission WF converts a lazy old cousin into
+the non-Active case. `Copy.read_calls` independently preserves
+represented ensuring-access entries. This slice uses a live
+physical protector. It leaves the general frozen
+`bor_state_pre` implication and other unique kinds separate.
+
+`Copy.updating_read_excludes_reserved` shows why the current
+directional matcher cannot run that transition. With a
+materialized source, `UpdatingEntries` admits stable reads and
+the foreign Active-to-Frozen update. Its unconflicted Reserved
+case must be stable. `match_freezing_public_wf` now derives the
+exclusion using that fact and the old view, with no caller
+footprint premise for Reserved. Its world and frame outputs
+are unchanged.
+
+`Copy.Example.copy_conflicts_represented_reserved` copies
+through the installed prologue's public root, with a live
+Reserved view actually represented at the read byte. The
+physical successor keeps WF and the strong call entry and
+satisfies the read slice. It fails the activation-ready clause
+at the conflicted writer. The existing freezing matcher client
+still checks the public result and independent private frame.
+
+To match this read with a stable source, a next rule can admit
+initialized source `Reserved true` against target
+`Reserved false` under a common live protector and foreign
+read. The physical results then agree at `Reserved true`.
+That direction needs an explicit `UpdatingEntries` arm and a
+composite view interpretation admitting the read slice.
+Activation readiness would then require separate evidence.
 
 ## Frozen anchors
 
@@ -126,6 +187,14 @@ Archive `coq_artifact.zip`, SHA-256
   permission WF, restoration after an access and the positive
   and zero read cases. `step_laws/steps_read_write_simple.v:181–184`
   uses physical WF restoration for the source and target.
+- `tree_borrows/loc_controlled_laws.v:722–736,782–925` uses
+  the actual covered access, preserving unique and local
+  views. The Reserved branch is within the unique case.
+- `tree_borrows/logical_state.v:147–152,323–349,402–449`
+  gives the private domain, ensuring-access checks and
+  conditional control, including both Reserved conflict bits.
+- `tree_borrows/bor_semantics.v:340–367,452–463` computes
+  the foreign Reserved conflict and the protector guard.
 
 General private tag control, writes, EndCall, full
 `state_interp`, and adequacy remain separate obligations.
