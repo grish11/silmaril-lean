@@ -609,7 +609,7 @@ section Prod
 
 variable {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {α β : Type}
 
-theorem prod_sound (A : Compiled Λ M α) (B : Compiled Λ M β) :
+theorem prod_sound (A : Field Λ α) (hA : Valid M A) (B : Field Λ β) (hB : Valid M B) :
     ∀ (p : α × β) (bs rest : List Bool), prodSpec A.spec B.spec bs = some (p, rest) →
       bs = encProd A.enc B.enc p ++ rest := by
   intro p bs rest h
@@ -624,20 +624,20 @@ theorem prod_sound (A : Compiled Λ M α) (B : Compiled Λ M β) :
       simp only [hb, Option.some.injEq, Prod.mk.injEq] at h
       rw [← h.1, ← h.2]
       simp only [encProd]
-      rw [List.append_assoc, ← B.sound v.1 u.2 v.2 hb]
-      exact A.sound u.1 bs u.2 ha
+      rw [List.append_assoc, ← hB.sound v.1 u.2 v.2 hb]
+      exact hA.sound u.1 bs u.2 ha
 
-theorem prod_cost_le (A : Compiled Λ M α) (B : Compiled Λ M β) :
+theorem prod_cost_le (A : Field Λ α) (hA : Valid M A) (B : Field Λ β) (hB : Valid M B) :
     ∀ p : α × β, costProd A.cost B.cost p ≤ 2 * (encProd A.enc B.enc p).length := by
   intro p
   simp only [costProd, encProd, List.length_append]
-  have h1 := A.cost_le p.1
-  have h2 := B.cost_le p.2
+  have h1 := hA.cost_le p.1
+  have h2 := hB.cost_le p.2
   omega
 
 /-- **The product's run**: the two fields' runs chained, their costs added, the consumed bits
 of both reversed on the output stack. -/
-theorem prod_run (A : Compiled Λ M α) (B : Compiled Λ M β) (hAB : A.exit = B.entry) :
+theorem prod_run (A : Field Λ α) (hA : Valid M A) (B : Field Λ β) (hB : Valid M B) (hAB : A.exit = B.entry) :
     ∀ (p : α × β) (bs rest : List Bool) (o : List Bool) (cs : Ctr → List Unit),
       prodSpec A.spec B.spec bs = some (p, rest) →
       (∀ d, usesOr A.uses B.uses d = true → cs d = []) →
@@ -655,18 +655,18 @@ theorem prod_run (A : Compiled Λ M α) (B : Compiled Λ M β) (hAB : A.exit = B
       simp only [hb, Option.some.injEq, Prod.mk.injEq] at h
       rw [← h.1, ← h.2]
       simp only [encProd, costProd, List.reverse_append]
-      have hA := A.run u.1 bs u.2 o cs ha
+      have hrunA := hA.run u.1 bs u.2 o cs ha
         (fun d hd => hframe d (by simp [usesOr, hd]))
-      rw [hAB] at hA
-      have hB := B.run v.1 u.2 v.2 ((A.enc u.1).reverse ++ o) cs hb
+      rw [hAB] at hrunA
+      have hrunB := hB.run v.1 u.2 v.2 ((A.enc u.1).reverse ++ o) cs hb
         (fun d hd => hframe d (by simp [usesOr, hd]))
-      have h3 := RunsTo.trans hA hB
+      have h3 := RunsTo.trans hrunA hrunB
       rw [← List.append_assoc] at h3
       exact h3
 
 /-- **The product's rejection**: either the first field fails, or it succeeds and the second
 fails after it — and the bound stays linear because the costs are. -/
-theorem prod_rej (A : Compiled Λ M α) (B : Compiled Λ M β) (hAB : A.exit = B.entry) :
+theorem prod_rej (A : Field Λ α) (hA : Valid M A) (B : Field Λ β) (hB : Valid M B) (hAB : A.exit = B.entry) :
     ∀ (bs : List Bool) (o : List Bool) (cs : Ctr → List Unit),
       prodSpec A.spec B.spec bs = none →
       (∀ d, usesOr A.uses B.uses d = true → cs d = []) →
@@ -677,20 +677,20 @@ theorem prod_rej (A : Compiled Λ M α) (B : Compiled Λ M β) (hAB : A.exit = B
   rw [prodSpec] at h
   cases ha : A.spec bs with
   | none =>
-    exact A.rej bs o cs ha (fun d hd => hframe d (by simp [usesOr, hd]))
+    exact hA.rej bs o cs ha (fun d hd => hframe d (by simp [usesOr, hd]))
   | some u =>
     simp only [ha] at h
     cases hb : B.spec u.2 with
     | none =>
-      have hA := A.run u.1 bs u.2 o cs ha
+      have hrunA := hA.run u.1 bs u.2 o cs ha
         (fun d hd => hframe d (by simp [usesOr, hd]))
-      rw [hAB] at hA
-      obtain ⟨j, bs', o', cs', hj, hrun⟩ := B.rej u.2 ((A.enc u.1).reverse ++ o) cs hb
+      rw [hAB] at hrunA
+      obtain ⟨j, bs', o', cs', hj, hrun⟩ := hB.rej u.2 ((A.enc u.1).reverse ++ o) cs hb
         (fun d hd => hframe d (by simp [usesOr, hd]))
-      refine ⟨A.cost u.1 + j, bs', o', cs', ?_, RunsTo.trans hA hrun⟩
+      refine ⟨A.cost u.1 + j, bs', o', cs', ?_, RunsTo.trans hrunA hrun⟩
       have hlen : bs.length = (A.enc u.1).length + u.2.length := by
-        rw [A.sound u.1 bs u.2 ha, List.length_append]
-      have hc := A.cost_le u.1
+        rw [hA.sound u.1 bs u.2 ha, List.length_append]
+      have hc := hA.cost_le u.1
       omega
     | some v => simp [hb] at h
 
@@ -702,7 +702,7 @@ section Tag
 
 variable {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {α β : Type} {T1 T2 : Λ}
 
-theorem tag_sound (A : Compiled Λ M α) (B : Compiled Λ M β) :
+theorem tag_sound (A : Field Λ α) (hA : Valid M A) (B : Field Λ β) (hB : Valid M B) :
     ∀ (x : α ⊕ β) (bs rest : List Bool), tagSpec A.spec B.spec bs = some (x, rest) →
       bs = encTag A.enc B.enc x ++ rest := by
   intro x bs rest h
@@ -718,7 +718,7 @@ theorem tag_sound (A : Compiled Λ M α) (B : Compiled Λ M β) :
       simp only [ha, Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
       rw [← h.1, ← h.2]
       simp only [encTag, List.cons_append, List.nil_append]
-      rw [A.sound u.1 bs₁ u.2 ha]
+      rw [hA.sound u.1 bs₁ u.2 ha]
   | true :: true :: bs₁ =>
     simp only [tagSpec] at h
     cases hb : B.spec bs₁ with
@@ -727,24 +727,24 @@ theorem tag_sound (A : Compiled Λ M α) (B : Compiled Λ M β) :
       simp only [hb, Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
       rw [← h.1, ← h.2]
       simp only [encTag, List.cons_append, List.nil_append]
-      rw [B.sound u.1 bs₁ u.2 hb]
+      rw [hB.sound u.1 bs₁ u.2 hb]
 
-theorem tag_cost_le (A : Compiled Λ M α) (B : Compiled Λ M β) :
+theorem tag_cost_le (A : Field Λ α) (hA : Valid M A) (B : Field Λ β) (hB : Valid M B) :
     ∀ x : α ⊕ β, costTag A.cost B.cost x ≤ 2 * (encTag A.enc B.enc x).length := by
   intro x
   cases x with
   | inl a =>
     simp only [costTag, encTag, List.length_append, List.length_cons]
-    have h := A.cost_le a
+    have h := hA.cost_le a
     omega
   | inr b =>
     simp only [costTag, encTag, List.length_append, List.length_cons]
-    have h := B.cost_le b
+    have h := hB.cost_le b
     omega
 
 /-- **The tagged branch's run**: the tag pair costs two transitions and dispatches to the
 branch the tag names; both branches leave the machine at the same exit. -/
-theorem tag_run (A : Compiled Λ M α) (B : Compiled Λ M β) (hAB : A.exit = B.exit)
+theorem tag_run (A : Field Λ α) (hA : Valid M A) (B : Field Λ β) (hB : Valid M B) (hAB : A.exit = B.exit)
     (h1 : M T1 = pairFirst T2) (h2 : M T2 = tagSecond A.entry B.entry) :
     ∀ (x : α ⊕ β) (bs rest : List Bool) (o : List Bool) (cs : Ctr → List Unit),
       tagSpec A.spec B.spec bs = some (x, rest) →
@@ -769,7 +769,7 @@ theorem tag_run (A : Compiled Λ M α) (B : Compiled Λ M β) (hAB : A.exit = B.
           (cfg .start A.entry bs₁ (false :: true :: o) cs) :=
         RunsTo.trans (RunsTo.one (step_pairFirst_cons T1 T2 h1 .start true (false :: bs₁) o cs))
           (RunsTo.one (step_tagSecond_left T2 A.entry B.entry h2 bs₁ (true :: o) cs))
-      have hA := A.run u.1 bs₁ u.2 (false :: true :: o) cs ha
+      have hA := hA.run u.1 bs₁ u.2 (false :: true :: o) cs ha
         (fun d hd => hframe d (by simp [usesOr, hd]))
       have h3 := RunsTo.trans hstep hA
       have hc : 1 + 1 + A.cost u.1 = 2 + A.cost u.1 := by omega
@@ -788,7 +788,7 @@ theorem tag_run (A : Compiled Λ M α) (B : Compiled Λ M β) (hAB : A.exit = B.
           (cfg .start B.entry bs₁ (true :: true :: o) cs) :=
         RunsTo.trans (RunsTo.one (step_pairFirst_cons T1 T2 h1 .start true (true :: bs₁) o cs))
           (RunsTo.one (step_tagSecond_right T2 A.entry B.entry h2 bs₁ (true :: o) cs))
-      have hB := B.run u.1 bs₁ u.2 (true :: true :: o) cs hb
+      have hB := hB.run u.1 bs₁ u.2 (true :: true :: o) cs hb
         (fun d hd => hframe d (by simp [usesOr, hd]))
       have h3 := RunsTo.trans hstep hB
       have hc : 1 + 1 + B.cost u.1 = 2 + B.cost u.1 := by omega
@@ -797,7 +797,7 @@ theorem tag_run (A : Compiled Λ M α) (B : Compiled Λ M β) (hAB : A.exit = B.
 
 /-- **The tagged branch's rejection**: a missing or malformed tag pair, or a failing
 branch. -/
-theorem tag_rej (A : Compiled Λ M α) (B : Compiled Λ M β) (_hAB : A.exit = B.exit)
+theorem tag_rej (A : Field Λ α) (hA : Valid M A) (B : Field Λ β) (hB : Valid M B) (_hAB : A.exit = B.exit)
     (h1 : M T1 = pairFirst T2) (h2 : M T2 = tagSecond A.entry B.entry) :
     ∀ (bs : List Bool) (o : List Bool) (cs : Ctr → List Unit),
       tagSpec A.spec B.spec bs = none →
@@ -827,7 +827,7 @@ theorem tag_rej (A : Compiled Λ M α) (B : Compiled Λ M β) (_hAB : A.exit = B
         (cfg .start A.entry bs₁ (false :: true :: o) cs) :=
       RunsTo.trans (RunsTo.one (step_pairFirst_cons T1 T2 h1 .start true (false :: bs₁) o cs))
         (RunsTo.one (step_tagSecond_left T2 A.entry B.entry h2 bs₁ (true :: o) cs))
-    obtain ⟨j, bs', o', cs', hj, hrun⟩ := A.rej bs₁ (false :: true :: o) cs ha
+    obtain ⟨j, bs', o', cs', hj, hrun⟩ := hA.rej bs₁ (false :: true :: o) cs ha
       (fun d hd => hframe d (by simp [usesOr, hd]))
     refine ⟨1 + 1 + j, bs', o', cs', ?_, RunsTo.trans hstep hrun⟩
     simp only [List.length_cons]
@@ -843,7 +843,7 @@ theorem tag_rej (A : Compiled Λ M α) (B : Compiled Λ M β) (_hAB : A.exit = B
         (cfg .start B.entry bs₁ (true :: true :: o) cs) :=
       RunsTo.trans (RunsTo.one (step_pairFirst_cons T1 T2 h1 .start true (true :: bs₁) o cs))
         (RunsTo.one (step_tagSecond_right T2 A.entry B.entry h2 bs₁ (true :: o) cs))
-    obtain ⟨j, bs', o', cs', hj, hrun⟩ := B.rej bs₁ (true :: true :: o) cs hb
+    obtain ⟨j, bs', o', cs', hj, hrun⟩ := hB.rej bs₁ (true :: true :: o) cs hb
       (fun d hd => hframe d (by simp [usesOr, hd]))
     refine ⟨1 + 1 + j, bs', o', cs', ?_, RunsTo.trans hstep hrun⟩
     simp only [List.length_cons]
@@ -861,7 +861,7 @@ section ListC
 
 variable {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {α : Type} {d : Ctr} {l1 l2 lp cont : Λ}
 
-theorem list_sound (E : Compiled Λ M α) :
+theorem list_sound (E : Field Λ α) (hV : Valid M E) :
     ∀ (as : List α) (bs rest : List Bool), decListB E.spec bs = some (as, rest) →
       bs = encListB E.enc as ++ rest := by
   intro as bs rest h
@@ -873,21 +873,21 @@ theorem list_sound (E : Compiled Λ M α) :
     have hlen : as.length = u.1 := decCountB_length E.spec u.1 u.2 as rest h
     have hbs : bs = encNum u.1 ++ u.2 := specNum_sound bs u.1 u.2 hn
     have hu : u.2 = as.flatMap E.enc ++ rest :=
-      decCountB_sound E.spec E.enc (fun a bs' rest' hh => E.sound a bs' rest' hh) u.1 u.2 as
+      decCountB_sound E.spec E.enc (fun a bs' rest' hh => hV.sound a bs' rest' hh) u.1 u.2 as
         rest h
     rw [encListB, hlen, hbs, hu, List.append_assoc]
 
-theorem list_cost_le (E : Compiled Λ M α) :
+theorem list_cost_le (E : Field Λ α) (hV : Valid M E) :
     ∀ as : List α, costListB E.cost as ≤ 2 * (encListB E.enc as).length := by
   intro as
   simp only [costListB, encListB, List.length_append, length_encNum]
-  have h := elemsCost_le E.cost E.enc (fun a => E.cost_le a) as
+  have h := elemsCost_le E.cost E.enc (fun a => hV.cost_le a) as
   omega
 
 /-- **The loop, run to its continuation**: one counter tick consumed per element, each element
 run by its own compiled field, the consumed bits reversed on the output stack, the counters
 restored. -/
-theorem list_loop_run (E : Compiled Λ M α) (hp : M lp = loopCtr d E.entry cont)
+theorem list_loop_run (E : Field Λ α) (hV : Valid M E) (hp : M lp = loopCtr d E.entry cont)
     (hE : E.exit = lp) (hd : E.uses d = false) :
     ∀ (n : Nat) (as : List α) (bs rest : List Bool) (o : List Bool) (cs : Ctr → List Unit),
       decCountB E.spec n bs = some (as, rest) →
@@ -938,7 +938,7 @@ theorem list_loop_run (E : Compiled Λ M α) (hp : M lp = loopCtr d E.entry cont
             exact absurd hx (by simp)
           rw [Function.update_of_ne hxd]
           exact hframe x hx
-        have hrun := E.run u.1 bs u.2 o
+        have hrun := hV.run u.1 bs u.2 o
           (Function.update cs d (List.replicate n ())) hE1 hframe'
         rw [hE] at hrun
         have hih := ih q.1 u.2 q.2 ((E.enc u.1).reverse ++ o) cs hc hframe hd0
@@ -952,7 +952,7 @@ theorem list_loop_run (E : Compiled Λ M α) (hp : M lp = loopCtr d E.entry cont
 
 /-- **The list's run**: the length prefix ticks the counter, the loop runs the elements, and a
 final loop step returns to the continuation — exactly `costListB` transitions. -/
-theorem list_run (E : Compiled Λ M α) (h1 : M l1 = pairFirst l2)
+theorem list_run (E : Field Λ α) (hV : Valid M E) (h1 : M l1 = pairFirst l2)
     (h2 : M l2 = numSecondCtr d l1 lp) (hp : M lp = loopCtr d E.entry cont)
     (hE : E.exit = lp) (hd : E.uses d = false) :
     ∀ (as : List α) (bs rest : List Bool) (o : List Bool) (cs : Ctr → List Unit),
@@ -983,7 +983,7 @@ theorem list_run (E : Compiled Λ M α) (h1 : M l1 = pairFirst l2)
           (Function.update cs d (List.replicate u.1 ())))
         (cfg .start lp rest ((as.flatMap E.enc).reverse ++ ((encNum u.1).reverse ++ o))
           cs) :=
-      list_loop_run E hp hE hd u.1 as u.2 rest _ cs h hframeE hd0
+      list_loop_run E hV hp hE hd u.1 as u.2 rest _ cs h hframeE hd0
     have hfin : RunsTo M 1
         (cfg .start lp rest ((as.flatMap E.enc).reverse ++ ((encNum u.1).reverse ++ o)) cs)
         (cfg .start cont rest ((as.flatMap E.enc).reverse ++ ((encNum u.1).reverse ++ o))
@@ -1001,7 +1001,7 @@ theorem list_run (E : Compiled Λ M α) (h1 : M l1 = pairFirst l2)
 
 /-- **Rejection inside the loop**: the well-formed elements run to the continuation and the
 failing one rejects, within a bound linear in the bits and the remaining count. -/
-theorem list_loop_fail (E : Compiled Λ M α) (hp : M lp = loopCtr d E.entry cont)
+theorem list_loop_fail (E : Field Λ α) (hV : Valid M E) (hp : M lp = loopCtr d E.entry cont)
     (hE : E.exit = lp) (hd : E.uses d = false) :
     ∀ (n : Nat) (bs : List Bool) (o : List Bool) (cs : Ctr → List Unit),
       decCountB E.spec n bs = none →
@@ -1043,7 +1043,7 @@ theorem list_loop_fail (E : Compiled Λ M α) (hp : M lp = loopCtr d E.entry con
     cases hE1 : E.spec bs with
     | none =>
       obtain ⟨j, bs', o', cs', hj, hrun⟩ :=
-        E.rej bs o (Function.update cs d (List.replicate n ())) hE1 hframe'
+        hV.rej bs o (Function.update cs d (List.replicate n ())) hE1 hframe'
       exact ⟨1 + j, bs', o', cs', by omega, RunsTo.trans hstep hrun⟩
     | some u =>
       simp only [hE1] at h
@@ -1051,19 +1051,19 @@ theorem list_loop_fail (E : Compiled Λ M α) (hp : M lp = loopCtr d E.entry con
         cases hc : decCountB E.spec n u.2 with
         | none => rfl
         | some q => simp only [hc] at h; exact absurd h (by simp)
-      have hrun := E.run u.1 bs u.2 o (Function.update cs d (List.replicate n ())) hE1 hframe'
+      have hrun := hV.run u.1 bs u.2 o (Function.update cs d (List.replicate n ())) hE1 hframe'
       rw [hE] at hrun
       obtain ⟨j, bs', o', cs', hj, hrej⟩ :=
         ih u.2 ((E.enc u.1).reverse ++ o) cs hc hframe hd0
       refine ⟨1 + E.cost u.1 + j, bs', o', cs', ?_,
         RunsTo.trans (RunsTo.trans hstep hrun) hrej⟩
       have hlen : bs.length = (E.enc u.1).length + u.2.length := by
-        rw [E.sound u.1 bs u.2 hE1, List.length_append]
-      have hcost := E.cost_le u.1
+        rw [hV.sound u.1 bs u.2 hE1, List.length_append]
+      have hcost := hV.cost_le u.1
       omega
 
 /-- **The list's rejection**: a malformed length prefix, or a failure inside the loop. -/
-theorem list_rej (E : Compiled Λ M α) (h1 : M l1 = pairFirst l2)
+theorem list_rej (E : Field Λ α) (hV : Valid M E) (h1 : M l1 = pairFirst l2)
     (h2 : M l2 = numSecondCtr d l1 lp) (hp : M lp = loopCtr d E.entry cont)
     (hE : E.exit = lp) (hd : E.uses d = false) :
     ∀ (bs : List Bool) (o : List Bool) (cs : Ctr → List Unit),
@@ -1094,7 +1094,7 @@ theorem list_rej (E : Compiled Λ M α) (h1 : M l1 = pairFirst l2)
       rw [hd0, List.append_nil] at h'
       exact h'
     obtain ⟨j, bs', o', cs', hj, hrej⟩ :=
-      list_loop_fail E hp hE hd u.1 u.2 ((encNum u.1).reverse ++ o) cs h hframeE hd0
+      list_loop_fail E hV hp hE hd u.1 u.2 ((encNum u.1).reverse ++ o) cs h hframeE hd0
     refine ⟨2 * u.1 + 2 + j, bs', o', cs', ?_, RunsTo.trans hpre hrej⟩
     omega
 
@@ -1102,24 +1102,22 @@ end ListC
 
 /-! ## The combinators
 
-Each bundles its obligations into a `Compiled` record. The hypotheses are discharged by `rfl`
-for any machine whose program is written as the schema dictates. -/
+Each shape's data is in [the header's](../../../Computability/Pds/Grammar/Defs.lean) `Field`
+record; here are the machine-level obligations that make it valid. The label hypotheses are
+`rfl` for any machine whose program is written as the schema dictates. -/
 
 section Combinators
 
 variable {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {α β : Type}
 
-/-- **The unary atom.** -/
-def unaryC (L1 L2 cont : Λ) (h1 : M L1 = pairFirst L2) (h2 : M L2 = numSecond L1 cont) :
-    Compiled Λ M Nat where
-  spec := specNum
-  enc := encNum
-  cost := costNum
-  entry := L1
-  exit := cont
-  uses := usesNone
+/-- **The unary atom is valid.** -/
+theorem unaryF_valid (L1 L2 cont : Λ) (h1 : M L1 = pairFirst L2)
+    (h2 : M L2 = numSecond L1 cont) : Valid M (unaryF L1 cont) where
   sound := fun a bs rest h => specNum_sound bs a rest h
-  cost_le := fun m => by rw [costNum, length_encNum]; omega
+  cost_le := fun m => by
+    show costNum m ≤ 2 * (encNum m).length
+    rw [costNum, length_encNum]
+    omega
   run := fun m bs rest o cs h _ => by
     rw [specNum_sound bs m rest h]
     exact num_run h1 h2 m rest o cs
@@ -1127,50 +1125,33 @@ def unaryC (L1 L2 cont : Λ) (h1 : M L1 = pairFirst L2) (h2 : M L2 = numSecond L
     obtain ⟨j, bs', o', cs', hj, hrun⟩ := num_fail h1 h2 bs.length bs le_rfl h o cs
     exact ⟨j, bs', o', cs', by omega, hrun⟩
 
-/-- **The sequential product.** -/
-def prodC (A : Compiled Λ M α) (B : Compiled Λ M β) (hAB : A.exit = B.entry) :
-    Compiled Λ M (α × β) where
-  spec := prodSpec A.spec B.spec
-  enc := encProd A.enc B.enc
-  cost := costProd A.cost B.cost
-  entry := A.entry
-  exit := B.exit
-  uses := usesOr A.uses B.uses
-  sound := prod_sound A B
-  cost_le := prod_cost_le A B
-  run := prod_run A B hAB
-  rej := prod_rej A B hAB
+/-- **The sequential product is valid.** -/
+theorem prodF_valid (A : Field Λ α) (hA : Valid M A) (B : Field Λ β) (hB : Valid M B)
+    (hAB : A.exit = B.entry) : Valid M (prodF A B) where
+  sound := prod_sound A hA B hB
+  cost_le := prod_cost_le A hA B hB
+  run := prod_run A hA B hB hAB
+  rej := prod_rej A hA B hB hAB
 
-/-- **The tagged branch.** -/
-def tagC (A : Compiled Λ M α) (B : Compiled Λ M β) (T1 T2 : Λ) (hAB : A.exit = B.exit)
-    (h1 : M T1 = pairFirst T2) (h2 : M T2 = tagSecond A.entry B.entry) :
-    Compiled Λ M (α ⊕ β) where
-  spec := tagSpec A.spec B.spec
-  enc := encTag A.enc B.enc
-  cost := costTag A.cost B.cost
-  entry := T1
-  exit := A.exit
-  uses := usesOr A.uses B.uses
-  sound := tag_sound A B
-  cost_le := tag_cost_le A B
-  run := tag_run A B hAB h1 h2
-  rej := tag_rej A B hAB h1 h2
+/-- **The tagged branch is valid.** -/
+theorem tagF_valid (A : Field Λ α) (hA : Valid M A) (B : Field Λ β) (hB : Valid M B)
+    (T1 T2 : Λ) (hAB : A.exit = B.exit) (h1 : M T1 = pairFirst T2)
+    (h2 : M T2 = tagSecond A.entry B.entry) : Valid M (tagF A B T1) where
+  sound := tag_sound A hA B hB
+  cost_le := tag_cost_le A hA B hB
+  run := tag_run A hA B hB hAB h1 h2
+  rej := tag_rej A hA B hB hAB h1 h2
 
-/-- **The counted list over a compiled element.** Its own counter must be one the element does
-not touch, and the element must return to the loop. -/
-def listC (E : Compiled Λ M α) (d : Ctr) (l1 l2 lp cont : Λ) (h1 : M l1 = pairFirst l2)
-    (h2 : M l2 = numSecondCtr d l1 lp) (hp : M lp = loopCtr d E.entry cont)
-    (hE : E.exit = lp) (hd : E.uses d = false) : Compiled Λ M (List α) where
-  spec := decListB E.spec
-  enc := encListB E.enc
-  cost := costListB E.cost
-  entry := l1
-  exit := cont
-  uses := usesAdd d E.uses
-  sound := list_sound E
-  cost_le := list_cost_le E
-  run := list_run E h1 h2 hp hE hd
-  rej := list_rej E h1 h2 hp hE hd
+/-- **The counted list over a compiled element is valid**, provided the element returns to the
+loop and does not touch the list's own counter. -/
+theorem listF_valid (E : Field Λ α) (hV : Valid M E) (d : Ctr) (l1 l2 lp cont : Λ)
+    (h1 : M l1 = pairFirst l2) (h2 : M l2 = numSecondCtr d l1 lp)
+    (hp : M lp = loopCtr d E.entry cont) (hE : E.exit = lp) (hd : E.uses d = false) :
+    Valid M (listF E d l1 cont) where
+  sound := list_sound E hV
+  cost_le := list_cost_le E hV
+  run := list_run E hV h1 h2 hp hE hd
+  rej := list_rej E hV h1 h2 hp hE hd
 
 end Combinators
 
@@ -1180,16 +1161,13 @@ section TopLevel
 
 variable {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {α : Type}
 
-/-- The bit strings a top-level machine accepts: a complete encoding, nothing left over. -/
-def completeLang (F : Compiled Λ M α) : List Bool → Bool := completeOf F.spec
-
 /-- **A complete encoding is accepted**, at exactly `cost + 1` transitions, with the whole
 input reversed on the output stack and the counters empty. -/
-theorem top_success (F : Compiled Λ M α) (hdone : M F.exit = finishStmt) {bs : List Bool}
+theorem top_success (F : Field Λ α) (hV : Valid M F) (hdone : M F.exit = finishStmt) {bs : List Bool}
     {a : α} (h : F.spec bs = some (a, [])) :
     runSteps M (F.cost a + 1) (cfg .start F.entry bs [] noCtr)
       = some (hlt .accept [] (F.enc a).reverse noCtr) := by
-  have hrun := F.run a bs [] [] noCtr h (fun _ _ => rfl)
+  have hrun := hV.run a bs [] [] noCtr h (fun _ _ => rfl)
   rw [List.append_nil] at hrun
   exact RunsTo.trans hrun
     (RunsTo.one (step_finish_nil F.exit hdone .start (F.enc a).reverse noCtr))
@@ -1198,17 +1176,17 @@ theorem top_success (F : Compiled Λ M α) (hdone : M F.exit = finishStmt) {bs :
 transitions on every bit string — truncated, odd and malformed alike — accepts **iff** the
 bits are a complete encoding, and on a complete encoding its halted configuration and step
 count are exactly the ones above. -/
-theorem top_decides (F : Compiled Λ M α) (hdone : M F.exit = finishStmt) (bs : List Bool) :
+theorem top_decides (F : Field Λ α) (hV : Valid M F) (hdone : M F.exit = finishStmt) (bs : List Bool) :
     ∃ (k : Nat) (c : TM2.Cfg alph Λ St), k ≤ 2 * bs.length + 2 ∧
       runSteps M k (cfg .start F.entry bs [] noCtr) = some c ∧ Halted M c ∧
-      (accepts c = true ↔ completeLang F bs = true) ∧
+      (accepts c = true ↔ langOf F bs = true) ∧
       (∀ a : α, F.spec bs = some (a, []) →
         c = hlt .accept [] (F.enc a).reverse noCtr ∧ k = F.cost a + 1) := by
   cases hs : F.spec bs with
   | none =>
-    obtain ⟨j, bs', o', cs', hj, hrun⟩ := F.rej bs [] noCtr hs (fun _ _ => rfl)
+    obtain ⟨j, bs', o', cs', hj, hrun⟩ := hV.rej bs [] noCtr hs (fun _ _ => rfl)
     refine ⟨j, hlt .reject bs' o' cs', hj, hrun, halted_hlt _ _ _ _, ?_, ?_⟩
-    · rw [accepts_hlt, completeLang, completeOf, hs]
+    · rw [accepts_hlt, langOf, completeOf, hs]
       simp
     · intro a ha
       exact absurd ha (by simp)
@@ -1216,34 +1194,34 @@ theorem top_decides (F : Compiled Λ M α) (hdone : M F.exit = finishStmt) (bs :
     match hrest : p.2 with
     | [] =>
       have hp : F.spec bs = some (p.1, []) := by rw [hs, ← hrest]
-      have hsucc := top_success F hdone hp
+      have hsucc := top_success F hV hdone hp
       refine ⟨F.cost p.1 + 1, hlt .accept [] (F.enc p.1).reverse noCtr, ?_, hsucc,
         halted_hlt _ _ _ _, ?_, ?_⟩
       · have hb : bs = F.enc p.1 := by
-          have := F.sound p.1 bs [] hp
+          have := hV.sound p.1 bs [] hp
           simpa using this
-        have hc := F.cost_le p.1
+        have hc := hV.cost_le p.1
         rw [hb]
         omega
-      · rw [accepts_hlt, completeLang, completeOf, hp]
+      · rw [accepts_hlt, langOf, completeOf, hp]
         simp
       · intro a ha
         obtain rfl : p = (a, []) := by simpa using ha
         exact ⟨rfl, rfl⟩
     | b :: rest =>
       have hp : F.spec bs = some (p.1, b :: rest) := by rw [hs, ← hrest]
-      have hrun := F.run p.1 bs (b :: rest) [] noCtr hp (fun _ _ => rfl)
+      have hrun := hV.run p.1 bs (b :: rest) [] noCtr hp (fun _ _ => rfl)
       rw [List.append_nil] at hrun
       have hfin := RunsTo.trans hrun
         (RunsTo.one (step_finish_cons F.exit hdone .start b rest (F.enc p.1).reverse noCtr))
       refine ⟨F.cost p.1 + 1, hlt .reject rest (F.enc p.1).reverse noCtr, ?_, hfin,
         halted_hlt _ _ _ _, ?_, ?_⟩
       · have hb : bs.length = (F.enc p.1).length + (b :: rest).length := by
-          rw [F.sound p.1 bs (b :: rest) hp, List.length_append]
-        have hc := F.cost_le p.1
+          rw [hV.sound p.1 bs (b :: rest) hp, List.length_append]
+        have hc := hV.cost_le p.1
         simp only [List.length_cons] at hb
         omega
-      · rw [accepts_hlt, completeLang, completeOf, hp]
+      · rw [accepts_hlt, langOf, completeOf, hp]
         simp
       · intro a ha
         obtain rfl : p = (a, []) := by simpa using ha
@@ -1251,46 +1229,46 @@ theorem top_decides (F : Compiled Λ M α) (hdone : M F.exit = finishStmt) (bs :
 
 end TopLevel
 
-/-! ## The rule machine, compiled from its shape -/
+/-! ## The rule machine, compiled from its shape
 
-/-- A target's location. -/
-def cLoc : Compiled RLbl ruleProgram Nat := unaryC .loc1 .loc2 .pl1 rfl rfl
+Each validity proof is the combinator applied to its element's, with every label hypothesis
+`rfl`: the proof follows the shape exactly as the program does. -/
 
-/-- An element of a target's push list. -/
-def cPu : Compiled RLbl ruleProgram Nat := unaryC .pu1 .pu2 .ploop rfl rfl
+theorem fLoc_valid : Valid ruleProgram fLoc := unaryF_valid RLbl.loc1 .loc2 .pl1 rfl rfl
 
-/-- A target's push list, on counter `c1`. -/
-def cPush : Compiled RLbl ruleProgram (List Nat) :=
-  listC cPu .c1 .pl1 .pl2 .ploop .tloop rfl rfl rfl rfl rfl
+theorem fPu_valid : Valid ruleProgram fPu := unaryF_valid RLbl.pu1 .pu2 .ploop rfl rfl
 
-/-- A target: a location and a push list. -/
-def cTarget : Compiled RLbl ruleProgram (Nat × List Nat) := prodC cLoc cPush rfl
+theorem fPush_valid : Valid ruleProgram fPush :=
+  listF_valid fPu fPu_valid Ctr.c1 RLbl.pl1 RLbl.pl2 RLbl.ploop RLbl.tloop rfl rfl rfl rfl rfl
 
-/-- **A counted list over a composed element**: the rule's target list, on counter `c0`. -/
-def cTargets : Compiled RLbl ruleProgram (List (Nat × List Nat)) :=
-  listC cTarget .c0 .tl1 .tl2 .tloop .done rfl rfl rfl rfl rfl
+theorem fTarget_valid : Valid ruleProgram fTarget :=
+  prodF_valid fLoc fLoc_valid fPush fPush_valid rfl
 
-/-- The rule's source. -/
-def cSrc : Compiled RLbl ruleProgram Nat := unaryC .src1 .src2 .pop1 rfl rfl
+/-- **A counted list over a composed element is valid**: the rule's target list, whose
+element is the compiled target — itself a product containing a list on another counter. -/
+theorem fTargets_valid : Valid ruleProgram fTargets :=
+  listF_valid fTarget fTarget_valid Ctr.c0 RLbl.tl1 RLbl.tl2 RLbl.tloop RLbl.done rfl rfl rfl rfl rfl
 
-/-- The rule's popped symbol. -/
-def cPop : Compiled RLbl ruleProgram Nat := unaryC .pop1 .pop2 .tl1 rfl rfl
+theorem fSrc_valid : Valid ruleProgram fSrc := unaryF_valid RLbl.src1 .src2 .pop1 rfl rfl
 
-/-- **The rule production, compiled.** -/
-def cRule : Compiled RLbl ruleProgram (Nat × (Nat × List (Nat × List Nat))) :=
-  prodC cSrc (prodC cPop cTargets rfl) rfl
+theorem fPop_valid : Valid ruleProgram fPop := unaryF_valid RLbl.pop1 .pop2 .tl1 rfl rfl
 
-theorem cRule_spec : cRule.spec = specRule := rfl
+/-- **The rule production is valid.** -/
+theorem fRule_valid : Valid ruleProgram fRule :=
+  prodF_valid fSrc fSrc_valid (prodF fPop fTargets)
+    (prodF_valid fPop fPop_valid fTargets fTargets_valid rfl) rfl
 
-theorem cRule_enc : cRule.enc = encRuleB := rfl
+theorem fRule_spec : fRule.spec = specRule := rfl
 
-theorem cRule_cost : cRule.cost = costRuleB := rfl
+theorem fRule_enc : fRule.enc = encRuleB := rfl
 
-theorem cRule_entry : cRule.entry = RLbl.src1 := rfl
+theorem fRule_cost : fRule.cost = costRuleB := rfl
 
-theorem cRule_exit : cRule.exit = RLbl.done := rfl
+theorem fRule_entry : fRule.entry = RLbl.src1 := rfl
 
-theorem cRule_lang (bs : List Bool) : completeLang cRule bs = ruleLang bs := rfl
+theorem fRule_exit : fRule.exit = RLbl.done := rfl
+
+theorem fRule_lang (bs : List Bool) : langOf fRule bs = ruleLang bs := rfl
 
 /-- **The rule machine decides complete rule encodings**, within `2 * |bits| + 2`
 transitions. -/
@@ -1301,8 +1279,8 @@ theorem ruleReader_decides (bs : List Bool) :
       (accepts c = true ↔ ruleLang bs = true) ∧
       (∀ r : Nat × (Nat × List (Nat × List Nat)), specRule bs = some (r, []) →
         c = hlt .accept [] (encRuleB r).reverse noCtr ∧ k = costRuleB r + 1) := by
-  have h := top_decides cRule rfl bs
-  simp only [cRule_entry, cRule_spec, cRule_enc, cRule_cost, cRule_lang] at h
+  have h := top_decides fRule fRule_valid rfl bs
+  simp only [fRule_entry, fRule_spec, fRule_enc, fRule_cost, fRule_lang] at h
   exact h
 
 /-- The accepting run, with its exact count and output. -/
@@ -1310,27 +1288,27 @@ theorem ruleReader_success {bs : List Bool} {r : Nat × (Nat × List (Nat × Lis
     (h : specRule bs = some (r, [])) :
     runSteps ruleProgram (costRuleB r + 1) (cfg .start RLbl.src1 bs [] noCtr)
       = some (hlt .accept [] (encRuleB r).reverse noCtr) := by
-  have h2 := top_success cRule rfl (a := r) (by rw [cRule_spec]; exact h)
-  simp only [cRule_entry, cRule_enc, cRule_cost] at h2
+  have h2 := top_success fRule fRule_valid rfl (a := r) (by rw [fRule_spec]; exact h)
+  simp only [fRule_entry, fRule_enc, fRule_cost] at h2
   exact h2
 
 /-! ## The state machine, compiled from its shape -/
 
-/-- The number both tag branches share. -/
-def sNum : Compiled SLbl stateProgram Nat := unaryC .n1 .n2 .done rfl rfl
+theorem fNum_valid : Valid stateProgram fNum := unaryF_valid SLbl.n1 SLbl.n2 SLbl.done rfl rfl
 
-/-- **The tagged state production, compiled.** -/
-def cState : Compiled SLbl stateProgram (Nat ⊕ Nat) := tagC sNum sNum .t1 .t2 rfl rfl rfl
+/-- **The tagged state production is valid**, with both branches the same compiled number. -/
+theorem fState_valid : Valid stateProgram fState :=
+  tagF_valid fNum fNum_valid fNum fNum_valid SLbl.t1 SLbl.t2 rfl rfl rfl
 
-theorem cState_entry : cState.entry = SLbl.t1 := rfl
+theorem fState_spec : fState.spec = specState := rfl
 
-theorem cState_spec : cState.spec = specState := rfl
+theorem fState_enc : fState.enc = encStateB := rfl
 
-theorem cState_enc : cState.enc = encStateB := rfl
+theorem fState_cost : fState.cost = costStateB := rfl
 
-theorem cState_cost : cState.cost = costStateB := rfl
+theorem fState_entry : fState.entry = SLbl.t1 := rfl
 
-theorem cState_lang (bs : List Bool) : completeLang cState bs = stateLang bs := rfl
+theorem fState_lang (bs : List Bool) : langOf fState bs = stateLang bs := rfl
 
 /-- **The state machine decides complete state encodings**, within `2 * |bits| + 2`
 transitions. -/
@@ -1341,8 +1319,8 @@ theorem stateReader_decides (bs : List Bool) :
       (accepts c = true ↔ stateLang bs = true) ∧
       (∀ x : Nat ⊕ Nat, specState bs = some (x, []) →
         c = hlt .accept [] (encStateB x).reverse noCtr ∧ k = costStateB x + 1) := by
-  have h := top_decides cState rfl bs
-  simp only [cState_entry, cState_spec, cState_enc, cState_cost, cState_lang] at h
+  have h := top_decides fState fState_valid rfl bs
+  simp only [fState_entry, fState_spec, fState_enc, fState_cost, fState_lang] at h
   exact h
 
 /-! ## The specifications are the grammar's own decoders
@@ -1521,5 +1499,38 @@ theorem ruleReader_tokensBits (ts : List Tok) :
       (accepts c = true ↔ ∃ r : Rule Nat Nat, Encode.decRule ts = some (r, [])) := by
   obtain ⟨k, c, hk, hrun, hhalt, hiff, -⟩ := ruleReader_decides (tokensBits ts)
   exact ⟨k, c, hk, hrun, hhalt, hiff.trans (ruleLang_tokensBits ts)⟩
+
+/-! ## The `Program` initialization path
+
+Both machines take `Bool` as their input alphabet, so the configuration `Turing.initList`
+builds is the compiled field's entry configuration, with every work stack empty. -/
+
+theorem ruleReader_initList (bs : List Bool) :
+    Turing.initList ruleReader bs = cfg .start RLbl.src1 bs [] noCtr := by
+  have h : Turing.initList ruleReader bs
+      = TM2.Cfg.mk (some RLbl.src1) St.start (Turing.initList ruleReader bs).stk := rfl
+  rw [h]
+  show TM2.Cfg.mk (some RLbl.src1) St.start ((Turing.initList ruleReader bs).stk)
+    = TM2.Cfg.mk (some RLbl.src1) St.start (stks bs [] noCtr)
+  refine congrArg (TM2.Cfg.mk (some RLbl.src1) St.start) ?_
+  funext k
+  cases k with
+  | inp => rfl
+  | out => simp [Turing.initList, ruleReader, stks]
+  | ctr d => simp [Turing.initList, ruleReader, stks, noCtr]
+
+theorem stateReader_initList (bs : List Bool) :
+    Turing.initList stateReader bs = cfg .start SLbl.t1 bs [] noCtr := by
+  have h : Turing.initList stateReader bs
+      = TM2.Cfg.mk (some SLbl.t1) St.start (Turing.initList stateReader bs).stk := rfl
+  rw [h]
+  show TM2.Cfg.mk (some SLbl.t1) St.start ((Turing.initList stateReader bs).stk)
+    = TM2.Cfg.mk (some SLbl.t1) St.start (stks bs [] noCtr)
+  refine congrArg (TM2.Cfg.mk (some SLbl.t1) St.start) ?_
+  funext k
+  cases k with
+  | inp => rfl
+  | out => simp [Turing.initList, stateReader, stks]
+  | ctr d => simp [Turing.initList, stateReader, stks, noCtr]
 
 end Silmaril.Proofs.Computability.Pds.Grammar

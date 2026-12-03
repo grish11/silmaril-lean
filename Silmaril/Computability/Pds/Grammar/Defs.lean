@@ -243,14 +243,11 @@ def finishStmt : TM2.Stmt alph Λ St :=
 
 end Stmts
 
-/-! ## What a compiled field provides -/
+/-! ## What a compiled field is, and what makes it valid -/
 
-/-- **A compiled field.** `spec` reads a value and a remainder from bits, `enc` is its
-encoder, `cost` its exact transition count, `entry`/`exit` its labels, and `uses` the counters
-it touches. The four obligations are soundness, the cost bound, the success run — which
-preserves the counters and leaves the consumed bits reversed on the output stack — and
-rejection within a linear bound. -/
-structure Compiled (Λ : Type) (M : Λ → TM2.Stmt alph Λ St) (α : Type) where
+/-- **A compiled field's data**: a specification on bits, an encoder, an exact transition
+cost, an entry and an exit label, and the counter stacks it touches. -/
+structure Field (Λ : Type) (α : Type) where
   /-- What the field reads, as a function of the bits. -/
   spec : List Bool → Option (α × List Bool)
   /-- The encoder the specification inverts. -/
@@ -263,23 +260,27 @@ structure Compiled (Λ : Type) (M : Λ → TM2.Stmt alph Λ St) (α : Type) wher
   exit : Λ
   /-- The counters it touches. -/
   uses : Ctr → Bool
+
+/-- **What makes a compiled field valid for a machine**: parsing determines the consumed
+bits, the cost is linear in them, a successful read runs to the exit label in state `start`
+leaving the consumed bits reversed on the output stack with the suffix unread and the counters
+restored, and a failing read halts in `reject` within a linear bound. -/
+structure Valid {Λ : Type} (M : Λ → TM2.Stmt alph Λ St) {α : Type} (F : Field Λ α) : Prop where
   /-- Parsing determines the consumed bits. -/
-  sound : ∀ (a : α) (bs rest : List Bool), spec bs = some (a, rest) → bs = enc a ++ rest
+  sound : ∀ (a : α) (bs rest : List Bool), F.spec bs = some (a, rest) → bs = F.enc a ++ rest
   /-- The cost is linear in the bits consumed. -/
-  cost_le : ∀ a : α, cost a ≤ 2 * (enc a).length
-  /-- **The success run**: exactly `cost a` transitions to the exit label in state `start`,
-  the consumed bits reversed on the output stack, the suffix unread, the counters restored. -/
+  cost_le : ∀ a : α, F.cost a ≤ 2 * (F.enc a).length
+  /-- **The success run.** -/
   run : ∀ (a : α) (bs rest : List Bool) (o : List Bool) (cs : Ctr → List Unit),
-    spec bs = some (a, rest) → (∀ d, uses d = true → cs d = []) →
-      RunsTo M (cost a) (cfg .start entry bs o cs)
-        (cfg .start exit rest ((enc a).reverse ++ o) cs)
-  /-- **Rejection**: when the specification fails the field halts in `reject`, within
-  `2 * |bits| + 2` transitions. -/
+    F.spec bs = some (a, rest) → (∀ d, F.uses d = true → cs d = []) →
+      RunsTo M (F.cost a) (cfg .start F.entry bs o cs)
+        (cfg .start F.exit rest ((F.enc a).reverse ++ o) cs)
+  /-- **Rejection**, within `2 * |bits| + 2` transitions. -/
   rej : ∀ (bs : List Bool) (o : List Bool) (cs : Ctr → List Unit),
-    spec bs = none → (∀ d, uses d = true → cs d = []) →
+    F.spec bs = none → (∀ d, F.uses d = true → cs d = []) →
       ∃ (j : Nat) (bs' : List Bool) (o' : List Bool) (cs' : Ctr → List Unit),
         j ≤ 2 * bs.length + 2 ∧
-          RunsTo M j (cfg .start entry bs o cs) (hlt .reject bs' o' cs')
+          RunsTo M j (cfg .start F.entry bs o cs) (hlt .reject bs' o' cs')
 
 /-! ## The data the combinators compute
 
@@ -382,6 +383,56 @@ def usesOr (f g : Ctr → Bool) : Ctr → Bool := fun x => f x || g x
 def usesAdd (d : Ctr) (f : Ctr → Bool) : Ctr → Bool := fun x => (x == d) || f x
 
 end Data
+
+/-! ## The shapes, as field data
+
+Four combinators on `Field`s: the machine-level obligations are discharged separately
+(`Thms.unaryF_valid` and friends), so the data a production is built from stays readable. -/
+
+section Shapes
+
+variable {Λ : Type} {α β : Type}
+
+/-- **The unary atom.** -/
+def unaryF (L1 cont : Λ) : Field Λ Nat where
+  spec := specNum
+  enc := encNum
+  cost := costNum
+  entry := L1
+  exit := cont
+  uses := usesNone
+
+/-- **The sequential product.** -/
+def prodF (A : Field Λ α) (B : Field Λ β) : Field Λ (α × β) where
+  spec := prodSpec A.spec B.spec
+  enc := encProd A.enc B.enc
+  cost := costProd A.cost B.cost
+  entry := A.entry
+  exit := B.exit
+  uses := usesOr A.uses B.uses
+
+/-- **The tagged branch**, entered at the tag pair's first label. -/
+def tagF (A : Field Λ α) (B : Field Λ β) (T1 : Λ) : Field Λ (α ⊕ β) where
+  spec := tagSpec A.spec B.spec
+  enc := encTag A.enc B.enc
+  cost := costTag A.cost B.cost
+  entry := T1
+  exit := A.exit
+  uses := usesOr A.uses B.uses
+
+/-- **The counted list** over a compiled element, on counter `d`. -/
+def listF (E : Field Λ α) (d : Ctr) (l1 cont : Λ) : Field Λ (List α) where
+  spec := decListB E.spec
+  enc := encListB E.enc
+  cost := costListB E.cost
+  entry := l1
+  exit := cont
+  uses := usesAdd d E.uses
+
+/-- The bit strings a field reads **entirely**. -/
+def langOf (F : Field Λ α) : List Bool → Bool := completeOf F.spec
+
+end Shapes
 
 /-! ## The rule production
 
@@ -490,6 +541,33 @@ def ruleReader : FinTM2 where
   initialState := .start
   m := ruleProgram
 
+/-! ## The rule production, as field data -/
+
+/-- A target's location. -/
+def fLoc : Field RLbl Nat := unaryF .loc1 .pl1
+
+/-- An element of a target's push list. -/
+def fPu : Field RLbl Nat := unaryF .pu1 .ploop
+
+/-- A target's push list, on counter `c1`. -/
+def fPush : Field RLbl (List Nat) := listF fPu .c1 .pl1 .tloop
+
+/-- A target: a location and a push list. -/
+def fTarget : Field RLbl (Nat × List Nat) := prodF fLoc fPush
+
+/-- **A counted list over a composed element**: the rule's target list, on counter `c0`. -/
+def fTargets : Field RLbl (List (Nat × List Nat)) := listF fTarget .c0 .tl1 .done
+
+/-- The rule's source. -/
+def fSrc : Field RLbl Nat := unaryF .src1 .pop1
+
+/-- The rule's popped symbol. -/
+def fPop : Field RLbl Nat := unaryF .pop1 .tl1
+
+/-- **The rule production, compiled from its shape.** -/
+def fRule : Field RLbl (Nat × (Nat × List (Nat × List Nat))) :=
+  prodF fSrc (prodF fPop fTargets)
+
 /-! ## The state production
 
 `encState` is the schema's tagged branch, with both branches a unary number. -/
@@ -523,6 +601,12 @@ inductive SLbl where
 instance : Fintype SLbl where
   elems := {.t1, .t2, .n1, .n2, .done}
   complete := by intro x; cases x <;> simp
+
+/-- The number both tag branches share. -/
+def fNum : Field SLbl Nat := unaryF .n1 .done
+
+/-- **The tagged state production, compiled from its shape.** -/
+def fState : Field SLbl (Nat ⊕ Nat) := tagF fNum fNum .t1
 
 /-- The state machine: a tag pair, then the number both branches share. -/
 def stateProgram : SLbl → TM2.Stmt alph SLbl St
