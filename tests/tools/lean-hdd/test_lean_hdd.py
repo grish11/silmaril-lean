@@ -12,11 +12,10 @@ import tempfile
 import tomllib
 import unittest
 
-from blake3 import blake3
-
 TOOLS = Path(__file__).resolve().parents[3] / "tools" / "lean-hdd"
 sys.path.insert(0, str(TOOLS))
 
+from blake3 import blake3  # noqa: E402
 from lean_hdd import Options, generate, manifest_options, verify  # noqa: E402
 
 KERNEL = "--kernel" in sys.argv

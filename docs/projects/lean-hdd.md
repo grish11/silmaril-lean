@@ -4,15 +4,15 @@ The [generator](../../tools/lean-hdd/lean_hdd.py) reads a regular file in
 page order and writes a sparse, importable Lean store. It uses the public
 [`Silmaril.Machine.HDD.Thms`](../../Silmaril/Machine/HDD/Thms.lean) API. The
 same tool verifies the generated directory against a supplied byte source.
-Use Python 3.11 or later and the repository's pinned Lean toolchain.
+Use Python 3.11 or later and the repository's pinned Lean toolchain. The
+verifier carries its small unkeyed BLAKE3 implementation, so no Python package
+installation is required.
 
 ```sh
-python3 -m venv /tmp/lean-hdd-env
-/tmp/lean-hdd-env/bin/pip install -r tools/lean-hdd/requirements.txt
-/tmp/lean-hdd-env/bin/python tools/lean-hdd/lean_hdd.py generate input.bin build/hdd/Example \
+python3 tools/lean-hdd/lean_hdd.py generate input.bin build/hdd/Example \
   --name Example --page-size 1024 --leaf-bytes 65536 --fanout 8 \
   --source-id example-v1 --provenance producer=example
-/tmp/lean-hdd-env/bin/python tools/lean-hdd/lean_hdd.py verify input.bin build/hdd/Example
+python3 tools/lean-hdd/lean_hdd.py verify input.bin build/hdd/Example
 ```
 
 The output directory must be new. The store name starts with an ASCII
@@ -122,7 +122,7 @@ generated declarations. It has no access to the external byte file when
 checking these facts.
 
 ```sh
-/tmp/lean-hdd-env/bin/python tests/tools/lean-hdd/test_lean_hdd.py
+python3 tests/tools/lean-hdd/test_lean_hdd.py
 lake build --wfail +Silmaril.Machine.HDD.Thms
-lake env /tmp/lean-hdd-env/bin/python tests/tools/lean-hdd/test_lean_hdd.py --kernel
+lake env python3 tests/tools/lean-hdd/test_lean_hdd.py --kernel
 ```
