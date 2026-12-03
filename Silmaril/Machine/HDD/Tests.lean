@@ -25,6 +25,11 @@ example : (tiny.readPage 0).val = 0x00220011 ∧
     (tiny.readAligned 0 4).val = 0x33 ∧
     (tiny.readAligned 3 0).val = 0x3300220011 := by decide +kernel
 
+private def endingInZero : File 2 := ⟨0, 4, .leaf first, by decide⟩
+
+example : endingInZero.toByteAligned.toBytes = [0x11, 0, 0x22, 0] ∧
+    (endingInZero.readRange 2 6).toList = [0x22, 0] := by decide +kernel
+
 private def emptyWithBacking : File 2 := ⟨0, 0, .leaf second, by decide⟩
 
 example : (tiny.readRange 1 0).len = 0 ∧ emptyWithBacking.toList = [] ∧
