@@ -1533,4 +1533,425 @@ theorem stateReader_initList (bs : List Bool) :
   | out => simp [Turing.initList, stateReader, stks]
   | ctr d => simp [Turing.initList, stateReader, stks, noCtr]
 
+/-! ## The query machine's fields are valid
+
+One lemma per shape-at-a-site, then one application per field of the grammar. Every label
+hypothesis is `rfl` and every counter side condition is `decide`. -/
+
+section AnyReader
+
+variable {M : QLbl → TM2.Stmt alph QLbl St}
+
+theorem fNumAt_valid (hM : ReadsQuery M) (i : NumSite) : Valid M (fNumAt i) :=
+  unaryF_valid (QLbl.num i .p1) (QLbl.num i .p2) (numCont i)
+    (by rw [hM _ (by simp)]; rfl) (by rw [hM _ (by simp)]; rfl)
+
+theorem fStateAt_valid (hM : ReadsQuery M) (tg : TagSite) (i : NumSite)
+    (h : tagBranch tg = QLbl.num i .p1) : Valid M (fStateAt tg i) := by
+  refine tagF_valid (fNumAt i) (fNumAt_valid hM i) (fNumAt i) (fNumAt_valid hM i)
+    (QLbl.tag tg .p1) (QLbl.tag tg .p2) rfl (by rw [hM _ (by simp)]; rfl) ?_
+  rw [hM _ (by simp)]
+  show tagSecond (tagBranch tg) (tagBranch tg)
+    = tagSecond (fNumAt i).entry (fNumAt i).entry
+  rw [h]
+  rfl
+
+theorem fListAt_valid {α : Type} (hM : ReadsQuery M) (i : ListSite) (E : Field QLbl α)
+    (hV : Valid M E) (helem : lstElem i = E.entry)
+    (hexit : E.exit = QLbl.lst i .loop) (hd : E.uses (lstCtr i) = false) :
+    Valid M (fListAt i E) := by
+  refine listF_valid E hV (lstCtr i) (QLbl.lst i .l1) (QLbl.lst i .l2) (QLbl.lst i .loop)
+    (lstCont i) (by rw [hM _ (by simp)]; rfl) (by rw [hM _ (by simp)]; rfl) ?_ hexit hd
+  rw [hM _ (by simp)]
+  show loopCtr (lstCtr i) (lstElem i) (lstCont i)
+    = loopCtr (lstCtr i) E.entry (lstCont i)
+  rw [helem]
+
+theorem fQStates_valid (hM : ReadsQuery M) : Valid M fQStates :=
+  fListAt_valid hM .states _ (fStateAt_valid hM .st .sn rfl) rfl rfl (by decide)
+
+theorem fQLetters_valid (hM : ReadsQuery M) : Valid M fQLetters :=
+  fListAt_valid hM .letters _ (fNumAt_valid hM .le) rfl rfl (by decide)
+
+theorem fQTarget_valid (hM : ReadsQuery M) : Valid M fQTarget :=
+  prodF_valid (fNumAt .lc) (fNumAt_valid hM .lc) _
+    (fListAt_valid hM .push _ (fNumAt_valid hM .pu) rfl rfl (by decide)) rfl
+
+/-- **The rule's target list**: a counted list whose element is a product that itself contains
+a list, on the next counter down. -/
+theorem fQTargets_valid (hM : ReadsQuery M) : Valid M fQTargets :=
+  fListAt_valid hM .targets _ (fQTarget_valid hM) rfl rfl (by decide)
+
+theorem fQRule_valid (hM : ReadsQuery M) : Valid M fQRule :=
+  prodF_valid (fNumAt .rs) (fNumAt_valid hM .rs) _
+    (prodF_valid (fNumAt .rp) (fNumAt_valid hM .rp) _ (fQTargets_valid hM) rfl) rfl
+
+theorem fQRules_valid (hM : ReadsQuery M) : Valid M fQRules :=
+  fListAt_valid hM .rules _ (fQRule_valid hM) rfl rfl (by decide)
+
+theorem fQEdgeTargets_valid (hM : ReadsQuery M) : Valid M fQEdgeTargets :=
+  fListAt_valid hM .etargets _ (fStateAt_valid hM .ets .etn rfl) rfl rfl (by decide)
+
+theorem fQEdge_valid (hM : ReadsQuery M) : Valid M fQEdge :=
+  prodF_valid (fStateAt .es .en) (fStateAt_valid hM .es .en rfl) _
+    (prodF_valid (fNumAt .ew) (fNumAt_valid hM .ew) _ (fQEdgeTargets_valid hM) rfl) rfl
+
+theorem fQEdges_valid (hM : ReadsQuery M) : Valid M fQEdges :=
+  fListAt_valid hM .edges _ (fQEdge_valid hM) rfl rfl (by decide)
+
+theorem fQFinal_valid (hM : ReadsQuery M) : Valid M fQFinal :=
+  fListAt_valid hM .final _ (fStateAt_valid hM .fs .fn rfl) rfl rfl (by decide)
+
+theorem fQState_valid (hM : ReadsQuery M) : Valid M fQState :=
+  fStateAt_valid hM .qs .qn rfl
+
+theorem fQStack_valid (hM : ReadsQuery M) : Valid M fQStack :=
+  fListAt_valid hM .stack _ (fNumAt_valid hM .ku) rfl rfl (by decide)
+
+/-- **The whole query production is valid for any machine that reads the query** — the finish
+is the only label it may differ at. -/
+theorem fQuery_valid_of (hM : ReadsQuery M) : Valid M fQuery :=
+  prodF_valid fQStates (fQStates_valid hM) _
+    (prodF_valid fQLetters (fQLetters_valid hM) _
+      (prodF_valid fQRules (fQRules_valid hM) _
+        (prodF_valid fQEdges (fQEdges_valid hM) _
+          (prodF_valid fQFinal (fQFinal_valid hM) _
+            (prodF_valid fQState (fQState_valid hM) _ (fQStack_valid hM) rfl) rfl) rfl) rfl)
+        rfl) rfl
+
+end AnyReader
+
+theorem readsQuery_self : ReadsQuery queryProgram := fun _ _ => rfl
+
+/-- **The query production is valid for the query machine.** -/
+theorem fQuery_valid : Valid queryProgram fQuery := fQuery_valid_of readsQuery_self
+
+theorem fQuery_entry : fQuery.entry = QLbl.lst ListSite.states LPos.l1 := rfl
+
+theorem fQuery_exit : fQuery.exit = QLbl.done := rfl
+
+theorem fQuery_lang (bs : List Bool) : langOf fQuery bs = queryLang bs := rfl
+
+/-! ## The correspondences compose like the shape
+
+`Agree S D` says a bit-level specification computes what a token-level decoder computes,
+through the coding. One lemma per shape, and then the query's correspondence is its shape
+spelled out. -/
+
+theorem agree_num : Agree specNum Encode.decNat := specNum_tokensBits
+
+theorem agree_state : Agree specState Encode.decState := specState_tokensBits
+
+theorem agree_prod {α β : Type} {SA : List Bool → Option (α × List Bool)}
+    {DA : List Tok → Option (α × List Tok)} {SB : List Bool → Option (β × List Bool)}
+    {DB : List Tok → Option (β × List Tok)} (hA : Agree SA DA) (hB : Agree SB DB) :
+    Agree (prodSpec SA SB) (prodD DA DB) := by
+  intro ts
+  rw [prodSpec, prodD, hA ts]
+  cases hda : DA ts with
+  | none => simp
+  | some u =>
+    simp only [Option.map_some, hB u.2]
+    cases hdb : DB u.2 with
+    | none => simp
+    | some v => simp
+
+theorem agree_list {α : Type} {S : List Bool → Option (α × List Bool)}
+    {D : List Tok → Option (α × List Tok)} (h : Agree S D) :
+    Agree (decListB S) (Encode.decListWith D) := by
+  intro ts
+  have h2 := decListB_tokensBits S D id h ts
+  simpa using h2
+
+theorem agree_target : Agree fQTarget.spec decTargetD :=
+  agree_prod agree_num (agree_list agree_num)
+
+theorem agree_rule : Agree fQRule.spec decRuleD :=
+  agree_prod agree_num (agree_prod agree_num (agree_list agree_target))
+
+theorem agree_edge : Agree fQEdge.spec decEdgeD :=
+  agree_prod agree_state (agree_prod agree_num (agree_list agree_state))
+
+/-- **The query specification agrees with the seven-fold token-level product.** -/
+theorem agree_query : Agree specQuery decQueryD :=
+  agree_prod (agree_list agree_state)
+    (agree_prod (agree_list agree_num)
+      (agree_prod (agree_list agree_rule)
+        (agree_prod (agree_list agree_edge)
+          (agree_prod (agree_list agree_state)
+            (agree_prod agree_state (agree_list agree_num))))))
+
+/-! ## The token-level product is the grammar's own decoder
+
+`Encode.decQuery` is written out by hand; these lemmas identify it with the seven-fold product
+of `Encode`'s own component decoders, under the tuple-to-structure translations. -/
+
+theorem decCount_map {α β : Type} (D : List Tok → Option (α × List Tok))
+    (D' : List Tok → Option (β × List Tok)) (g : β → α)
+    (h : ∀ ts, D ts = (D' ts).map fun p => (g p.1, p.2)) :
+    ∀ (n : Nat) (ts : List Tok),
+      Encode.decCount D n ts = (Encode.decCount D' n ts).map fun p => (p.1.map g, p.2) := by
+  intro n
+  induction n with
+  | zero => intro ts; rfl
+  | succ n ih =>
+    intro ts
+    rw [Encode.decCount, Encode.decCount, h ts]
+    cases hd : D' ts with
+    | none => simp
+    | some u =>
+      simp only [Option.map_some, ih u.2]
+      cases hc : Encode.decCount D' n u.2 with
+      | none => simp
+      | some v => simp
+
+theorem decListWith_map {α β : Type} (D : List Tok → Option (α × List Tok))
+    (D' : List Tok → Option (β × List Tok)) (g : β → α)
+    (h : ∀ ts, D ts = (D' ts).map fun p => (g p.1, p.2)) (ts : List Tok) :
+    Encode.decListWith D ts
+      = (Encode.decListWith D' ts).map fun p => (p.1.map g, p.2) := by
+  rw [Encode.decListWith, Encode.decListWith]
+  cases hn : Encode.decNat ts with
+  | none => simp
+  | some u => exact decCount_map D D' g h u.1 u.2
+
+theorem decTarget_D (ts : List Tok) :
+    Encode.decTarget ts = (decTargetD ts).map fun p => (toTarget p.1, p.2) := by
+  rw [Encode.decTarget, decTargetD, prodD]
+  cases hn : Encode.decNat ts with
+  | none => simp 
+  | some u =>
+    simp only 
+    cases hl : Encode.decListWith Encode.decNat u.2 with
+    | none => simp 
+    | some v => simp [toTarget]
+
+theorem decRule_D (ts : List Tok) :
+    Encode.decRule ts = (decRuleD ts).map fun p => (toRule p.1, p.2) := by
+  rw [Encode.decRule, decRuleD, prodD]
+  cases hn : Encode.decNat ts with
+  | none => simp 
+  | some u =>
+    simp only [prodD]
+    cases hn2 : Encode.decNat u.2 with
+    | none => simp 
+    | some u2 =>
+      simp only [decListWith_map Encode.decTarget decTargetD toTarget decTarget_D]
+      cases hl : Encode.decListWith decTargetD u2.2 with
+      | none => simp 
+      | some v => simp [toRule]
+
+theorem decEdge_D (ts : List Tok) :
+    Encode.decEdge ts = (decEdgeD ts).map fun p => (toEdge p.1, p.2) := by
+  rw [Encode.decEdge, decEdgeD, prodD]
+  cases hn : Encode.decState ts with
+  | none => simp 
+  | some u =>
+    simp only [prodD]
+    cases hn2 : Encode.decNat u.2 with
+    | none => simp 
+    | some u2 =>
+      simp only 
+      cases hl : Encode.decListWith Encode.decState u2.2 with
+      | none => simp 
+      | some v => simp [toEdge]
+
+/-- **`Encode.decQuery` is the seven-fold product plus the end-of-input check.** -/
+theorem decQuery_D (ts : List Tok) :
+    Encode.decQuery ts
+      = match decQueryD ts with
+        | some (t, []) => some (toQuery t)
+        | _ => none := by
+  rw [Encode.decQuery, decQueryD, prodD]
+  cases h1 : Encode.decListWith Encode.decState ts with
+  | none => simp 
+  | some u1 =>
+    simp only [prodD]
+    cases h2 : Encode.decListWith Encode.decNat u1.2 with
+    | none => simp 
+    | some u2 =>
+      simp only [decListWith_map Encode.decRule decRuleD toRule decRule_D]
+      cases h3 : Encode.decListWith decRuleD u2.2 with
+      | none => simp 
+      | some u3 =>
+        simp only [Option.map_some,
+          decListWith_map Encode.decEdge decEdgeD toEdge decEdge_D]
+        cases h4 : Encode.decListWith decEdgeD u3.2 with
+        | none => simp 
+        | some u4 =>
+          simp only [Option.map_some]
+          cases h5 : Encode.decListWith Encode.decState u4.2 with
+          | none => simp 
+          | some u5 =>
+            simp only 
+            cases h6 : Encode.decState u5.2 with
+            | none => simp 
+            | some u6 =>
+              simp only 
+              cases h7 : Encode.decListWith Encode.decNat u6.2 with
+              | none => simp 
+              | some u7 =>
+                simp only 
+                match hrest : u7.2 with
+                | [] => simp [toQuery]
+                | t :: rest => simp 
+
+/-! ## The query machine -/
+
+theorem fQuery_spec : fQuery.spec = specQuery := rfl
+
+theorem fQuery_enc : fQuery.enc = encQueryB := rfl
+
+theorem fQuery_cost : fQuery.cost = costQueryB := rfl
+
+/-- **The machine's language on coded token strings is exactly `Encode.decQuery`'s domain.**
+The complete-input finish is what makes this an iff: `decQuery` also demands that nothing is
+left over. -/
+theorem queryLang_tokensBits (ts : List Tok) :
+    queryLang (tokensBits ts) = true ↔ (Encode.decQuery ts).isSome = true := by
+  rw [queryLang, langOf, completeOf, fQuery_spec, agree_query ts, decQuery_D]
+  cases hd : decQueryD ts with
+  | none => simp
+  | some p =>
+    obtain ⟨t, rest⟩ := p
+    simp only [Option.map_some]
+    cases rest with
+    | nil => exact ⟨fun _ => rfl, fun _ => rfl⟩
+    | cons x r =>
+      constructor
+      · intro h
+        cases x <;> simp [tokensBits, tokenBits] at h
+      · intro h
+        simp at h
+
+/-- **Exact semantic agreement with `Encode.decQuery`**: the tuple the machine's specification
+reads, translated by `toQuery`, is the query `decQuery` returns — and one exists exactly when
+`decQuery` succeeds. -/
+theorem specQuery_decQuery (ts : List Tok) (q : Query) :
+    (∃ t : QueryTuple, specQuery (tokensBits ts) = some (t, []) ∧ toQuery t = q)
+      ↔ Encode.decQuery ts = some q := by
+  rw [agree_query ts, decQuery_D]
+  cases hd : decQueryD ts with
+  | none => simp
+  | some p =>
+    obtain ⟨t, rest⟩ := p
+    simp only [Option.map_some]
+    cases rest with
+    | nil =>
+      have hnil : tokensBits ([] : List Tok) = [] := rfl
+      constructor
+      · intro ht
+        obtain ⟨t', ht', htq⟩ := ht
+        rw [hnil, Option.some.injEq, Prod.mk.injEq] at ht'
+        rw [← ht'.1] at htq
+        show some (toQuery t) = some q
+        rw [htq]
+      · intro h
+        have h2 : some (toQuery t) = some q := h
+        rw [Option.some.injEq] at h2
+        exact ⟨t, by rw [hnil], h2⟩
+    | cons x r =>
+      constructor
+      · intro ht
+        obtain ⟨t', ht', -⟩ := ht
+        cases x <;> simp [tokensBits, tokenBits] at ht'
+      · intro h
+        simp at h
+
+/-- **The query machine decides complete query encodings**, within `2 * |bits| + 2`
+transitions on every bit string — truncated, odd, malformed and trailing included. -/
+theorem queryReader_decides (bs : List Bool) :
+    ∃ (k : Nat) (c : TM2.Cfg alph QLbl St), k ≤ 2 * bs.length + 2 ∧
+      runSteps queryProgram k (cfg .start (QLbl.lst ListSite.states LPos.l1) bs [] noCtr)
+        = some c ∧
+      Halted queryProgram c ∧
+      (accepts c = true ↔ queryLang bs = true) ∧
+      (∀ t : QueryTuple, specQuery bs = some (t, []) →
+        c = hlt .accept [] (encQueryB t).reverse noCtr ∧ k = costQueryB t + 1) := by
+  have h := top_decides fQuery fQuery_valid rfl bs
+  simp only [fQuery_entry, fQuery_spec, fQuery_enc, fQuery_cost, fQuery_lang] at h
+  exact h
+
+/-- **The output interface.** On acceptance the output stack holds the **whole input,
+reversed**, the input stack is empty and every counter is empty — so a validation stage
+appended at the finish starts with the encoding on its work stack and nothing else. -/
+theorem queryReader_output {bs : List Bool} {t : QueryTuple}
+    (h : specQuery bs = some (t, [])) :
+    runSteps queryProgram (costQueryB t + 1)
+        (cfg .start (QLbl.lst ListSite.states LPos.l1) bs [] noCtr)
+      = some (hlt .accept [] bs.reverse noCtr) := by
+  have hb : bs = encQueryB t := by
+    have h0 := fQuery_valid.sound t bs [] h
+    rw [fQuery_enc] at h0
+    simpa using h0
+  have h2 := top_success fQuery fQuery_valid rfl (a := t) h
+  simp only [fQuery_entry, fQuery_enc, fQuery_cost] at h2
+  rw [← hb] at h2
+  exact h2
+
+/-- **Every encoded query is read**, in exactly `costQueryB t + 1` transitions, and the tuple
+read denotes exactly that query. -/
+theorem queryReader_encQuery (q : Query) :
+    ∃ t : QueryTuple,
+      specQuery (tokensBits (Encode.encQuery q)) = some (t, []) ∧ toQuery t = q ∧
+        runSteps queryProgram (costQueryB t + 1)
+            (cfg .start (QLbl.lst ListSite.states LPos.l1)
+              (tokensBits (Encode.encQuery q)) [] noCtr)
+          = some (hlt .accept [] (tokensBits (Encode.encQuery q)).reverse noCtr) := by
+  obtain ⟨t, ht, htq⟩ := (specQuery_decQuery (Encode.encQuery q) q).2
+    (Silmaril.Computability.Pds.Encode.decQuery_encQuery q)
+  exact ⟨t, ht, htq, queryReader_output ht⟩
+
+/-- **Every encoded query is accepted.** -/
+theorem queryLang_encQuery (q : Query) :
+    queryLang (tokensBits (Encode.encQuery q)) = true := by
+  rw [queryLang_tokensBits, Silmaril.Computability.Pds.Encode.decQuery_encQuery]
+  rfl
+
+/-- **The query machine against the grammar**: on the bits of a token string it halts within a
+linear bound and accepts **iff** `Encode.decQuery` succeeds on those tokens. -/
+theorem queryReader_tokensBits (ts : List Tok) :
+    ∃ (k : Nat) (c : TM2.Cfg alph QLbl St), k ≤ 2 * (tokensBits ts).length + 2 ∧
+      runSteps queryProgram k
+          (cfg .start (QLbl.lst ListSite.states LPos.l1) (tokensBits ts) [] noCtr) = some c ∧
+      Halted queryProgram c ∧
+      (accepts c = true ↔ (Encode.decQuery ts).isSome = true) := by
+  obtain ⟨k, c, hk, hrun, hhalt, hiff, -⟩ := queryReader_decides (tokensBits ts)
+  exact ⟨k, c, hk, hrun, hhalt, hiff.trans (queryLang_tokensBits ts)⟩
+
+/-- **The validation hook, spelled out.** In *any* machine that reads the query, a complete
+encoding runs to the finish label in exactly `costQueryB t` transitions, leaving the whole
+input reversed on the output stack, the input stack empty and every counter empty. A
+validation stage placed at `QLbl.done` therefore starts from exactly that configuration and
+inherits the verified decoder. -/
+theorem queryReader_hook {M : QLbl → TM2.Stmt alph QLbl St} (hM : ReadsQuery M)
+    {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    RunsTo M (costQueryB t) (cfg .start (QLbl.lst ListSite.states LPos.l1) bs [] noCtr)
+      (cfg .start QLbl.done [] bs.reverse noCtr) := by
+  have hb : bs = encQueryB t := by
+    have h0 := (fQuery_valid_of hM).sound t bs [] h
+    rw [fQuery_enc] at h0
+    simpa using h0
+  have hrun := (fQuery_valid_of hM).run t bs [] [] noCtr h (fun _ _ => rfl)
+  simp only [fQuery_entry, fQuery_exit, fQuery_enc, fQuery_cost, List.append_nil] at hrun
+  rw [← hb] at hrun
+  exact hrun
+
+theorem queryReader_initList (bs : List Bool) :
+    Turing.initList queryReader bs
+      = cfg .start (QLbl.lst ListSite.states LPos.l1) bs [] noCtr := by
+  have h : Turing.initList queryReader bs
+      = TM2.Cfg.mk (some (QLbl.lst ListSite.states LPos.l1)) St.start
+        (Turing.initList queryReader bs).stk := rfl
+  rw [h]
+  show TM2.Cfg.mk (some (QLbl.lst ListSite.states LPos.l1)) St.start
+      ((Turing.initList queryReader bs).stk)
+    = TM2.Cfg.mk (some (QLbl.lst ListSite.states LPos.l1)) St.start (stks bs [] noCtr)
+  refine congrArg (TM2.Cfg.mk (some (QLbl.lst ListSite.states LPos.l1)) St.start) ?_
+  funext k
+  cases k with
+  | inp => rfl
+  | out => simp [Turing.initList, queryReader, stks]
+  | ctr d => simp [Turing.initList, queryReader, stks, noCtr]
+
 end Silmaril.Proofs.Computability.Pds.Grammar

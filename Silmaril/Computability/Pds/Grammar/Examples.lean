@@ -165,4 +165,165 @@ example : ((runSteps ruleProgram 29 (Turing.initList ruleReader bitsR)).map fun 
   rw [ruleReader_initList]
   decide
 
+/-! ## The whole query grammar
+
+A complete query: two declared states, one letter, a rule with a nested target and push word,
+an edge with an obligation state, a final state, the queried state and the queried stack.
+Thirty-nine tokens, seventy-eight bits — the real `Encode.encQuery`. -/
+
+/-- A small but complete query. -/
+def q1 : Query where
+  states := [Sum.inl 0, Sum.inr 0]
+  letters := [0]
+  rules := [⟨0, 0, [⟨1, [0]⟩]⟩]
+  edges := [⟨Sum.inl 0, 0, [Sum.inr 0]⟩]
+  final := [Sum.inr 0]
+  queryState := Sum.inl 0
+  stack := [0]
+
+/-- Its encoding, as bits. -/
+def bitsQ : List Bool := tokensBits (encQuery q1)
+
+example : (encQuery q1).length = 39 := by decide
+
+example : bitsQ.length = 78 := by decide
+
+/-- **The machine's specification reads the query's seven fields**, and consumes everything.
+(The components are compared separately: a seven-fold product's `DecidableEq` instance is
+beyond the instance search's nesting budget.) -/
+example : ((specQuery bitsQ).map fun p => p.1.1) = some [Sum.inl 0, Sum.inr 0] := by decide
+
+example : ((specQuery bitsQ).map fun p => p.1.2.2.1) = some [(0, 0, [(1, [0])])] := by decide
+
+example : ((specQuery bitsQ).map fun p => p.1.2.2.2.1)
+    = some [(Sum.inl 0, 0, [Sum.inr 0])] := by decide
+
+example : ((specQuery bitsQ).map fun p => p.2) = some ([] : List Bool) := by decide
+
+example : queryLang bitsQ = true := by decide
+
+/-- **And the tuple it reads denotes the query itself.** -/
+example : ((specQuery bitsQ).map fun p => toQuery p.1) = some q1 := by decide
+
+/-- Which is what `Encode.decQuery` returns. -/
+example : decQuery (encQuery q1) = some q1 := by decide
+
+example : ((specQuery bitsQ).map fun p => costQueryB p.1 + 1) = some 98 := by decide
+
+/-- Ninety-eight transitions and the machine accepts. -/
+example : ((runSteps queryProgram 98
+    (cfg .start (QLbl.lst ListSite.states LPos.l1) bitsQ [] noCtr)).map fun c =>
+      (c.var, c.l)) = some (St.accept, none) := by decide
+
+/-- **The whole input is on the output stack, reversed**, and the input is exhausted. -/
+example : ((runSteps queryProgram 98
+    (cfg .start (QLbl.lst ListSite.states LPos.l1) bitsQ [] noCtr)).map fun c =>
+      (c.stk Stk.inp, c.stk Stk.out == bitsQ.reverse)) = some ([], true) := by decide
+
+/-- All three counters are empty again. -/
+example : ((runSteps queryProgram 98
+    (cfg .start (QLbl.lst ListSite.states LPos.l1) bitsQ [] noCtr)).map fun c =>
+      (c.stk (Stk.ctr .c0), c.stk (Stk.ctr .c1), c.stk (Stk.ctr .c2)))
+    = some ([], [], []) := by decide
+
+example : runSteps queryProgram 99
+    (cfg .start (QLbl.lst ListSite.states LPos.l1) bitsQ [] noCtr) = none := by decide
+
+/-- Well inside the uniform bound for seventy-eight bits. -/
+example : 2 * bitsQ.length + 2 = 158 := by decide
+
+/-! ## All three depths at once
+
+A query with two rules, the first having two targets, the first of those with a two-symbol
+push word. While the machine reads that push word, the outer counter holds the pending rule,
+the middle one the pending target and the inner one the pending push symbols. -/
+
+/-- A query exercising all three nesting depths. -/
+def q2 : Query where
+  states := [Sum.inl 0]
+  letters := [0, 1]
+  rules := [⟨0, 0, [⟨1, [0, 1]⟩, ⟨2, []⟩]⟩, ⟨1, 1, []⟩]
+  edges := [⟨Sum.inl 0, 0, [Sum.inl 0]⟩]
+  final := [Sum.inl 0]
+  queryState := Sum.inl 0
+  stack := [0, 1]
+
+/-- Its encoding, as bits. -/
+def bitsQ2 : List Bool := tokensBits (encQuery q2)
+
+example : bitsQ2.length = 112 := by decide
+
+example : ((specQuery bitsQ2).map fun p => toQuery p.1) = some q2 := by decide
+
+example : ((specQuery bitsQ2).map fun p => costQueryB p.1 + 1) = some 138 := by decide
+
+/-- **The three counters loaded at once**, fifty-one transitions in: one rule pending, one
+target pending, two push symbols to go. -/
+example : ((runSteps queryProgram 51
+    (cfg .start (QLbl.lst ListSite.states LPos.l1) bitsQ2 [] noCtr)).map fun c =>
+      ((c.stk (Stk.ctr .c0)).length, (c.stk (Stk.ctr .c1)).length,
+        (c.stk (Stk.ctr .c2)).length)) = some (1, 1, 2) := by decide
+
+/-- And the whole query is read in exactly one hundred and thirty-eight transitions. -/
+example : ((runSteps queryProgram 138
+    (cfg .start (QLbl.lst ListSite.states LPos.l1) bitsQ2 [] noCtr)).map fun c =>
+      (c.var, c.stk Stk.out == bitsQ2.reverse, c.stk (Stk.ctr .c0)))
+    = some (St.accept, true, []) := by decide
+
+/-! ## Invalid, truncated and trailing input
+
+The complete-input policy again, now for the whole grammar. -/
+
+/-- A prefix of a query encoding. -/
+example : queryLang (bitsQ.take 77) = false := by decide
+
+/-- Trailing bits after a complete query: read, then **rejected at the finish**. -/
+example : queryLang (bitsQ ++ [false, true]) = false := by decide
+
+example : ((runSteps queryProgram 98
+    (cfg .start (QLbl.lst ListSite.states LPos.l1) (bitsQ ++ [false, true]) [] noCtr)).map
+      fun c => (c.var, c.l)) = some (St.reject, none) := by decide
+
+/-- An odd single bit, and the empty string. -/
+example : queryLang [false] = false := by decide
+
+example : queryLang ([] : List Bool) = false := by decide
+
+/-- A query's fields in the wrong order: the states list expects tagged states, and a `u`
+token is not a tag. -/
+example : queryLang (tokensBits (encListWith encNat [0])) = false := by decide
+
+/-! ## Syntax is not validation
+
+`queryLang` is **decoding** only. `q1` above decodes, and is also well-formed in the sense of
+[the encoded checker](../Encode/Defs.lean); a query can decode perfectly well and fail those
+checks — here the same query with an edge whose source state was never declared. The machine
+of this topic accepts it, because it is a syntactically complete encoding; the checker's
+`Query.wellFormed` rejects it. -/
+
+/-- A decodable query that is **not** well-formed: the edge's source state is not declared. -/
+def q3 : Query where
+  states := [Sum.inl 0]
+  letters := [0]
+  rules := []
+  edges := [⟨Sum.inr 7, 0, []⟩]
+  final := []
+  queryState := Sum.inl 0
+  stack := []
+
+example : queryLang (tokensBits (encQuery q3)) = true := by decide
+
+example : q3.wellFormed = false := by decide
+
+example : q1.wellFormed = true := by decide
+
+/-! ## From the `Program` initialization path -/
+
+example : (Turing.initList queryReader bitsQ).stk Stk.inp = bitsQ := rfl
+
+example : ((runSteps queryProgram 98 (Turing.initList queryReader bitsQ)).map fun c =>
+    (c.var, c.stk Stk.out == bitsQ.reverse)) = some (St.accept, true) := by
+  rw [queryReader_initList]
+  decide
+
 end Silmaril.Computability.Pds.Grammar.Examples

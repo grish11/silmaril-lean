@@ -277,4 +277,231 @@ theorem stateLang_encState (x : Nat ⊕ Nat) :
     stateLang (tokensBits (Encode.encState x)) = true :=
   Proofs.Computability.Pds.Grammar.stateLang_encState x
 
+/-! ## The whole query grammar, compiled
+
+`Encode.encQuery`'s seven fields, wired into the schema: the labels are indexed by site, the
+wiring is four functions (`numCont`, `tagBranch`, `lstCtr`/`lstElem`/`lstCont`), and the three
+counters carry the three nesting depths. One lemma per shape-at-a-site, then one application
+per field. -/
+
+section AnyReader
+
+variable {M : QLbl → TM2.Stmt alph QLbl St}
+
+theorem fNumAt_valid (hM : ReadsQuery M) (i : NumSite) : Valid M (fNumAt i) :=
+  Proofs.Computability.Pds.Grammar.fNumAt_valid hM i
+
+theorem fStateAt_valid (hM : ReadsQuery M) (tg : TagSite) (i : NumSite)
+    (h : tagBranch tg = QLbl.num i .p1) : Valid M (fStateAt tg i) :=
+  Proofs.Computability.Pds.Grammar.fStateAt_valid hM tg i h
+
+theorem fListAt_valid {α : Type} (hM : ReadsQuery M) (i : ListSite) (E : Field QLbl α)
+    (hV : Valid M E) (helem : lstElem i = E.entry)
+    (hexit : E.exit = QLbl.lst i .loop) (hd : E.uses (lstCtr i) = false) :
+    Valid M (fListAt i E) :=
+  Proofs.Computability.Pds.Grammar.fListAt_valid hM i E hV helem hexit hd
+
+/-- **The whole query production is valid for any machine that reads the query** — the finish
+is the only label it may differ at, which is what lets a validation stage inherit the
+decoder. -/
+theorem fQuery_valid_of (hM : ReadsQuery M) : Valid M fQuery :=
+  Proofs.Computability.Pds.Grammar.fQuery_valid_of hM
+
+/-- **The validation hook.** In any machine that reads the query, a complete encoding runs to
+the finish label in exactly `costQueryB t` transitions, leaving the whole input reversed on the
+output stack, the input stack empty and every counter empty. -/
+theorem queryReader_hook (hM : ReadsQuery M) {bs : List Bool} {t : QueryTuple}
+    (h : specQuery bs = some (t, [])) :
+    RunsTo M (costQueryB t) (cfg .start (QLbl.lst ListSite.states LPos.l1) bs [] noCtr)
+      (cfg .start QLbl.done [] bs.reverse noCtr) :=
+  Proofs.Computability.Pds.Grammar.queryReader_hook hM h
+
+end AnyReader
+
+theorem readsQuery_self : ReadsQuery queryProgram :=
+  Proofs.Computability.Pds.Grammar.readsQuery_self
+
+theorem fQStates_valid : Valid queryProgram fQStates :=
+  Proofs.Computability.Pds.Grammar.fQStates_valid readsQuery_self
+
+theorem fQLetters_valid : Valid queryProgram fQLetters :=
+  Proofs.Computability.Pds.Grammar.fQLetters_valid readsQuery_self
+
+theorem fQTarget_valid : Valid queryProgram fQTarget :=
+  Proofs.Computability.Pds.Grammar.fQTarget_valid readsQuery_self
+
+/-- **The rule's target list**: a counted list whose element is a product that itself contains
+a list, on the next counter down. -/
+theorem fQTargets_valid : Valid queryProgram fQTargets :=
+  Proofs.Computability.Pds.Grammar.fQTargets_valid readsQuery_self
+
+theorem fQRule_valid : Valid queryProgram fQRule :=
+  Proofs.Computability.Pds.Grammar.fQRule_valid readsQuery_self
+
+theorem fQRules_valid : Valid queryProgram fQRules :=
+  Proofs.Computability.Pds.Grammar.fQRules_valid readsQuery_self
+
+theorem fQEdgeTargets_valid : Valid queryProgram fQEdgeTargets :=
+  Proofs.Computability.Pds.Grammar.fQEdgeTargets_valid readsQuery_self
+
+theorem fQEdge_valid : Valid queryProgram fQEdge :=
+  Proofs.Computability.Pds.Grammar.fQEdge_valid readsQuery_self
+
+theorem fQEdges_valid : Valid queryProgram fQEdges :=
+  Proofs.Computability.Pds.Grammar.fQEdges_valid readsQuery_self
+
+theorem fQFinal_valid : Valid queryProgram fQFinal :=
+  Proofs.Computability.Pds.Grammar.fQFinal_valid readsQuery_self
+
+theorem fQState_valid : Valid queryProgram fQState :=
+  Proofs.Computability.Pds.Grammar.fQState_valid readsQuery_self
+
+theorem fQStack_valid : Valid queryProgram fQStack :=
+  Proofs.Computability.Pds.Grammar.fQStack_valid readsQuery_self
+
+/-- **The whole query production is valid.** -/
+theorem fQuery_valid : Valid queryProgram fQuery :=
+  Proofs.Computability.Pds.Grammar.fQuery_valid
+
+theorem fQuery_entry : fQuery.entry = QLbl.lst ListSite.states LPos.l1 := rfl
+
+theorem fQuery_exit : fQuery.exit = QLbl.done := rfl
+
+theorem fQuery_spec : fQuery.spec = specQuery := rfl
+
+theorem fQuery_enc : fQuery.enc = encQueryB := rfl
+
+theorem fQuery_cost : fQuery.cost = costQueryB := rfl
+
+theorem fQuery_lang (bs : List Bool) : langOf fQuery bs = queryLang bs := rfl
+
+/-! ### The correspondences compose like the shape -/
+
+theorem agree_num : Agree specNum Encode.decNat :=
+  Proofs.Computability.Pds.Grammar.agree_num
+
+theorem agree_state : Agree specState Encode.decState :=
+  Proofs.Computability.Pds.Grammar.agree_state
+
+theorem agree_prod {α β : Type} {SA : List Bool → Option (α × List Bool)}
+    {DA : List Tok → Option (α × List Tok)} {SB : List Bool → Option (β × List Bool)}
+    {DB : List Tok → Option (β × List Tok)} (hA : Agree SA DA) (hB : Agree SB DB) :
+    Agree (prodSpec SA SB) (prodD DA DB) :=
+  Proofs.Computability.Pds.Grammar.agree_prod hA hB
+
+theorem agree_list {α : Type} {S : List Bool → Option (α × List Bool)}
+    {D : List Tok → Option (α × List Tok)} (h : Agree S D) :
+    Agree (decListB S) (Encode.decListWith D) :=
+  Proofs.Computability.Pds.Grammar.agree_list h
+
+theorem agree_target : Agree fQTarget.spec decTargetD :=
+  Proofs.Computability.Pds.Grammar.agree_target
+
+theorem agree_rule : Agree fQRule.spec decRuleD :=
+  Proofs.Computability.Pds.Grammar.agree_rule
+
+theorem agree_edge : Agree fQEdge.spec decEdgeD :=
+  Proofs.Computability.Pds.Grammar.agree_edge
+
+/-- **The query specification agrees with the seven-fold token-level product.** -/
+theorem agree_query : Agree specQuery decQueryD :=
+  Proofs.Computability.Pds.Grammar.agree_query
+
+/-! ### The token-level product is the grammar's own decoder -/
+
+theorem decListWith_map {α β : Type} (D : List Tok → Option (α × List Tok))
+    (D' : List Tok → Option (β × List Tok)) (g : β → α)
+    (h : ∀ ts, D ts = (D' ts).map fun p => (g p.1, p.2)) (ts : List Tok) :
+    Encode.decListWith D ts = (Encode.decListWith D' ts).map fun p => (p.1.map g, p.2) :=
+  Proofs.Computability.Pds.Grammar.decListWith_map D D' g h ts
+
+theorem decTarget_D (ts : List Tok) :
+    Encode.decTarget ts = (decTargetD ts).map fun p => (toTarget p.1, p.2) :=
+  Proofs.Computability.Pds.Grammar.decTarget_D ts
+
+theorem decRule_D (ts : List Tok) :
+    Encode.decRule ts = (decRuleD ts).map fun p => (toRule p.1, p.2) :=
+  Proofs.Computability.Pds.Grammar.decRule_D ts
+
+theorem decEdge_D (ts : List Tok) :
+    Encode.decEdge ts = (decEdgeD ts).map fun p => (toEdge p.1, p.2) :=
+  Proofs.Computability.Pds.Grammar.decEdge_D ts
+
+/-- **`Encode.decQuery` is the seven-fold product plus the end-of-input check.** -/
+theorem decQuery_D (ts : List Tok) :
+    Encode.decQuery ts
+      = match decQueryD ts with
+        | some (t, []) => some (toQuery t)
+        | _ => none :=
+  Proofs.Computability.Pds.Grammar.decQuery_D ts
+
+/-! ### The query machine -/
+
+/-- **The machine's language on coded token strings is exactly `Encode.decQuery`'s domain** —
+the complete-input finish is what makes this an iff, since `decQuery` also demands that
+nothing is left over. -/
+theorem queryLang_tokensBits (ts : List Tok) :
+    queryLang (tokensBits ts) = true ↔ (Encode.decQuery ts).isSome = true :=
+  Proofs.Computability.Pds.Grammar.queryLang_tokensBits ts
+
+/-- **Exact semantic agreement with `Encode.decQuery`**: the tuple the machine reads,
+translated by `toQuery`, is the query `decQuery` returns. -/
+theorem specQuery_decQuery (ts : List Tok) (q : Query) :
+    (∃ t : QueryTuple, specQuery (tokensBits ts) = some (t, []) ∧ toQuery t = q)
+      ↔ Encode.decQuery ts = some q :=
+  Proofs.Computability.Pds.Grammar.specQuery_decQuery ts q
+
+/-- **The query machine decides complete query encodings**, within `2 * |bits| + 2`
+transitions on **every** bit string — truncated, odd, malformed and trailing included. -/
+theorem queryReader_decides (bs : List Bool) :
+    ∃ (k : Nat) (c : TM2.Cfg alph QLbl St), k ≤ 2 * bs.length + 2 ∧
+      runSteps queryProgram k (cfg .start (QLbl.lst ListSite.states LPos.l1) bs [] noCtr)
+        = some c ∧
+      Halted queryProgram c ∧
+      (accepts c = true ↔ queryLang bs = true) ∧
+      (∀ t : QueryTuple, specQuery bs = some (t, []) →
+        c = hlt .accept [] (encQueryB t).reverse noCtr ∧ k = costQueryB t + 1) :=
+  Proofs.Computability.Pds.Grammar.queryReader_decides bs
+
+/-- **The output interface a validation machine consumes.** On acceptance the output stack
+holds the **whole input, reversed**, the input stack is empty, and every counter is empty — so
+a stage appended where the finish is starts with the encoding on a work stack and nothing
+else. -/
+theorem queryReader_output {bs : List Bool} {t : QueryTuple}
+    (h : specQuery bs = some (t, [])) :
+    runSteps queryProgram (costQueryB t + 1)
+        (cfg .start (QLbl.lst ListSite.states LPos.l1) bs [] noCtr)
+      = some (hlt .accept [] bs.reverse noCtr) :=
+  Proofs.Computability.Pds.Grammar.queryReader_output h
+
+/-- **Every encoded query is read**, in exactly `costQueryB t + 1` transitions, and the tuple
+read denotes exactly that query. -/
+theorem queryReader_encQuery (q : Query) :
+    ∃ t : QueryTuple,
+      specQuery (tokensBits (Encode.encQuery q)) = some (t, []) ∧ toQuery t = q ∧
+        runSteps queryProgram (costQueryB t + 1)
+            (cfg .start (QLbl.lst ListSite.states LPos.l1)
+              (tokensBits (Encode.encQuery q)) [] noCtr)
+          = some (hlt .accept [] (tokensBits (Encode.encQuery q)).reverse noCtr) :=
+  Proofs.Computability.Pds.Grammar.queryReader_encQuery q
+
+theorem queryLang_encQuery (q : Query) :
+    queryLang (tokensBits (Encode.encQuery q)) = true :=
+  Proofs.Computability.Pds.Grammar.queryLang_encQuery q
+
+/-- **The query machine against the grammar**: on the bits of a token string it halts within a
+linear bound and accepts **iff** `Encode.decQuery` succeeds. -/
+theorem queryReader_tokensBits (ts : List Tok) :
+    ∃ (k : Nat) (c : TM2.Cfg alph QLbl St), k ≤ 2 * (tokensBits ts).length + 2 ∧
+      runSteps queryProgram k
+          (cfg .start (QLbl.lst ListSite.states LPos.l1) (tokensBits ts) [] noCtr) = some c ∧
+      Halted queryProgram c ∧
+      (accepts c = true ↔ (Encode.decQuery ts).isSome = true) :=
+  Proofs.Computability.Pds.Grammar.queryReader_tokensBits ts
+
+theorem queryReader_initList (bs : List Bool) :
+    Turing.initList queryReader bs
+      = cfg .start (QLbl.lst ListSite.states LPos.l1) bs [] noCtr :=
+  Proofs.Computability.Pds.Grammar.queryReader_initList bs
+
 end Silmaril.Computability.Pds.Grammar
