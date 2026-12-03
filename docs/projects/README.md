@@ -99,6 +99,7 @@
 | Finite maps and sets | Kernel-reducible byte tries (`BytesMap`), range maps over `Nat` (`NatRangeMap`) and bit-mask sets (`NatBitSet`) with canonical forms, extensional equality and kernel benchmarks | [Finite maps](finmaps.md) |
 | Busy Beaver machines | Checked machine notation, exact first-halt time, and proved CSLib configuration-graph and Mathlib TM0 bridges | [Busy Beaver machines](busy-beaver.md) |
 | Deterministic capped-space decision | Checked finite-configuration cutoff and exact acceptance under a peak cap, with an executable example | [Capped-space decision](capped-space.md) |
+| Counter machines | Deterministic k-counter (Minsky) machines: executable step and run, exact first-halt times, determinism and a time-to-space bound, and the two-counter specialization with a proved behaviour-preserving bridge | [Counter machines](counter-machine.md) |
 | ZFC proof-search machine | Wade’s exact 549-state table, typed named-table parser and bounded source trace regressions | [ZFC proof-search fixture](zfc-proof-search-fixture.md) |
 | Halting spectra | Exact recursively enumerable and effective decidability characterizations for fixed Nat-input programs, and equivalence with computable families on blank input | [Halting spectra](halting-spectra.md) |
 | Finite-model spectra | Nondeterministic word program with spectrum acceptance and singly exponential time on every branch, plus a CSLib write loop on a prepared clock | [Finite-model spectra](finite-spectrum-nondeterministic.md) |
