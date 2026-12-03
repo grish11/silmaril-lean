@@ -1017,8 +1017,199 @@ theorem scan_run (k : Nat ⊕ Nat) :
         rw [countMatches_cons]
         by_cases h : x = k
         · simp [h]
+          omega
         · simp [h]
       rw [hbits, hlen, hout, ← hfl]
       exact RunsTo.trans hrun1 hrun2
+
+/-! ## The top level
+
+The key is read and tallied, the list's length prefix loads the loop counter, the scan runs,
+and the verdict is the flag — provided the input was exhausted. -/
+
+theorem noCtr_eq : noCtr = wst 0 0 0 0 0 0 0 0 0 0 := by
+  funext d
+  cases d <;> rfl
+
+theorem specState_sound (x : Nat ⊕ Nat) (bs rest : List Bool)
+    (h : specState bs = some (x, rest)) : bs = encStateB x ++ rest :=
+  (Grammar.fStateAt_valid Grammar.readsQuery_self .st .sn rfl).sound x bs rest h
+
+theorem length_encStateB (x : Nat ⊕ Nat) : (encStateB x).length = 2 * idxOf x + 4 := by
+  cases x <;> simp [encStateB, encTag, idxOf, Grammar.length_encNum] <;> omega
+
+/-- The key stage: a tagged index read into the key stacks. -/
+theorem key_run (k : Nat ⊕ Nat) (bs o : List Bool) :
+    RunsTo scopeProgram (2 * idxOf k + 4)
+      (cfg .start WLbl.kt1 (encStateB k ++ bs) o noCtr)
+      (cfg .start WLbl.sl1 bs ((encStateB k).reverse ++ o) (wkey k 0 0)) := by
+  rw [noCtr_eq, wkey_eq]
+  have h := stateTally_run (M := scopeProgram) (T1 := WLbl.kt1) (T2 := WLbl.kt2)
+    (N1 := WLbl.kn1) (N2 := WLbl.kn2) (cont := WLbl.sl1) (dTag := Ctr.keyTag)
+    (dNum := Ctr.key) rfl rfl rfl rfl (by decide) k bs o (wst 0 0 0 0 0 0 0 0 0 0)
+  have e1 : wst 0 0 0 0 0 0 0 0 0 0 Ctr.keyTag = [] := rfl
+  have e2 : wst 0 0 0 0 0 0 0 0 0 0 Ctr.key = [] := rfl
+  rw [e1, e2, List.append_nil, List.append_nil, wst_keyTag, wst_key] at h
+  exact h
+
+/-- The length prefix stage: the loop counter is loaded. -/
+theorem prefix_run (k : Nat ⊕ Nat) (n : Nat) (bs o : List Bool) :
+    RunsTo scopeProgram (2 * n + 2)
+      (cfg .start WLbl.sl1 (encNum n ++ bs) o (wkey k 0 0))
+      (cfg .start WLbl.sloop bs ((encNum n).reverse ++ o) (wkey k 0 n)) := by
+  have h := numCtr_run (M := scopeProgram) (L1 := WLbl.sl1) (L2 := WLbl.sl2)
+    (cont := WLbl.sloop) (d := Ctr.c0) rfl rfl n bs o (wkey k 0 0)
+  have e1 : wkey k 0 0 Ctr.c0 = [] := rfl
+  rw [e1, List.append_nil, wkey_eq, wst_c0] at h
+  exact h
+
+/-- The verdict: the input must be exhausted, and then the flag decides. -/
+theorem verdict_run (k : Nat ⊕ Nat) (f : Nat) (o : List Bool) :
+    ∃ (c : TM2.Cfg alph WLbl St), RunsTo scopeProgram 2
+        (cfg .start WLbl.fin [] o (wkey k f 0)) c ∧ Halted scopeProgram c ∧
+      (accepts c = true ↔ 0 < f) := by
+  have hfin := step_inputDone_nil (M := scopeProgram) WLbl.fin WLbl.verdict rfl .start o
+    (wkey k f 0)
+  match f with
+  | 0 =>
+    refine ⟨hlt .reject [] o (wkey k 0 0), ?_, halted_hlt _ _ _ _, ?_⟩
+    · exact RunsTo.trans (RunsTo.one hfin)
+        (RunsTo.one (step_flag_nil (M := scopeProgram) WLbl.verdict rfl .start [] o
+          (wkey k 0 0) rfl))
+    · rw [accepts_hlt]
+      simp
+  | m + 1 =>
+    refine ⟨hlt .accept [] o (Function.update (wkey k (m + 1) 0) Ctr.flag
+      (List.replicate m ())), ?_, halted_hlt _ _ _ _, ?_⟩
+    · refine RunsTo.trans (RunsTo.one hfin) (RunsTo.one ?_)
+      exact step_flag_cons (M := scopeProgram) WLbl.verdict rfl .start [] o (wkey k (m + 1) 0)
+        (List.replicate m ()) (by rw [wkey_eq]; exact List.replicate_succ)
+    · rw [accepts_hlt]
+      simp
+
+/-- Leftover input: the finish rejects. -/
+theorem fin_reject (k : Nat ⊕ Nat) (f : Nat) (b : Bool) (bs o : List Bool) :
+    RunsTo scopeProgram 1 (cfg .start WLbl.fin (b :: bs) o (wkey k f 0))
+      (hlt .reject bs o (wkey k f 0)) :=
+  RunsTo.one (step_inputDone_cons (M := scopeProgram) WLbl.fin WLbl.verdict rfl .start b bs o
+    (wkey k f 0))
+
+/-! ### Rejection of malformed input -/
+
+/-- **A malformed serialized state rejects**, within `|bits| + 4` transitions. -/
+theorem stateTally_fail {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {T1 T2 N1 N2 cont : Λ}
+    {dTag dNum : Ctr} (h1 : M T1 = pairFirst T2) (h2 : M T2 = tagSecondTally dTag N1 N1)
+    (h3 : M N1 = pairFirst N2) (h4 : M N2 = numSecondCtr dNum N1 cont) :
+    ∀ (bs : List Bool), specState bs = none → ∀ (o : List Bool) (cs : Ctr → List Unit),
+      ∃ (j : Nat) (bs' o' : List Bool) (cs' : Ctr → List Unit), j ≤ bs.length + 4 ∧
+        RunsTo M j (cfg .start T1 bs o cs) (hlt .reject bs' o' cs') := by
+  intro bs h o cs
+  match bs with
+  | [] =>
+    exact ⟨1, _, _, _, by simp, RunsTo.one (step_pairFirst_nil T1 T2 h1 .start o cs)⟩
+  | [b] =>
+    exact ⟨1 + 1, _, _, _, by simp, RunsTo.trans
+      (RunsTo.one (step_pairFirst_cons T1 T2 h1 .start b [] o cs))
+      (RunsTo.one (step_tagTally_nil T2 dTag N1 N1 h2 b (b :: o) cs))⟩
+  | false :: b :: bs' =>
+    exact ⟨1 + 1, _, _, _, by simp, RunsTo.trans
+      (RunsTo.one (step_pairFirst_cons T1 T2 h1 .start false (b :: bs') o cs))
+      (RunsTo.one (step_tagTally_bad T2 dTag N1 N1 h2 b bs' (false :: o) cs))⟩
+  | true :: false :: bs' =>
+    have hnum : specNum bs' = none := by
+      rw [specState, tagSpec] at h
+      cases hd : specNum bs' with
+      | none => rfl
+      | some p => rw [hd] at h; exact absurd h (by simp)
+    have hstep : RunsTo M (1 + 1) (cfg .start T1 (true :: false :: bs') o cs)
+        (cfg .start N1 bs' (false :: true :: o) cs) :=
+      RunsTo.trans (RunsTo.one (step_pairFirst_cons T1 T2 h1 .start true (false :: bs') o cs))
+        (RunsTo.one (step_tagTally_left T2 dTag N1 N1 h2 bs' (true :: o) cs))
+    obtain ⟨j, bs'', o', cs', hj, hrun⟩ :=
+      numCtr_fail (d := dNum) h3 h4 bs'.length bs' le_rfl hnum (false :: true :: o) cs
+    refine ⟨1 + 1 + j, bs'', o', cs', ?_, RunsTo.trans hstep hrun⟩
+    simp only [List.length_cons]
+    omega
+  | true :: true :: bs' =>
+    have hnum : specNum bs' = none := by
+      rw [specState, tagSpec] at h
+      cases hd : specNum bs' with
+      | none => rfl
+      | some p => rw [hd] at h; exact absurd h (by simp)
+    have hstep : RunsTo M (1 + 1) (cfg .start T1 (true :: true :: bs') o cs)
+        (cfg .start N1 bs' (true :: true :: o) (Function.update cs dTag (() :: cs dTag))) :=
+      RunsTo.trans (RunsTo.one (step_pairFirst_cons T1 T2 h1 .start true (true :: bs') o cs))
+        (RunsTo.one (step_tagTally_right T2 dTag N1 N1 h2 bs' (true :: o) cs))
+    obtain ⟨j, bs'', o', cs', hj, hrun⟩ :=
+      numCtr_fail (d := dNum) h3 h4 bs'.length bs' le_rfl hnum (true :: true :: o)
+        (Function.update cs dTag (() :: cs dTag))
+    refine ⟨1 + 1 + j, bs'', o', cs', ?_, RunsTo.trans hstep hrun⟩
+    simp only [List.length_cons]
+    omega
+
+/-- **A failing item rejects**: the scan runs the well-formed items and the failing one halts
+in `reject`, within a bound linear in the input length per item. -/
+theorem scan_fail (k : Nat ⊕ Nat) (L : Nat) (hk : idxOf k ≤ L) :
+    ∀ (n : Nat) (bs : List Bool), bs.length ≤ L → decCountB specState n bs = none →
+      ∀ (o : List Bool) (fl : Nat),
+        ∃ (j : Nat) (bs' o' : List Bool) (cs' : Ctr → List Unit),
+          j ≤ (n + 1) * (10 * L + 44) ∧
+            RunsTo scopeProgram j (cfg .start WLbl.sloop bs o (wkey k fl n))
+              (hlt .reject bs' o' cs') := by
+  intro n
+  induction n with
+  | zero =>
+    intro bs _ h
+    rw [decCountB] at h
+    exact absurd h (by simp)
+  | succ n ih =>
+    intro bs hlen h o fl
+    rw [decCountB] at h
+    cases hs : specState bs with
+    | none =>
+      have hdis : RunsTo scopeProgram 1 (cfg .start WLbl.sloop bs o (wkey k fl (n + 1)))
+          (cfg .start WLbl.it1 bs o (wkey k fl n)) := by
+        have hst := step_loopCtr_cons (M := scopeProgram) WLbl.sloop WLbl.it1 WLbl.fin Ctr.c0
+          rfl .start bs o (wkey k fl (n + 1)) (List.replicate n ())
+          (by rw [wkey_eq]; exact List.replicate_succ)
+        rw [wkey_eq, wst_c0, ← wkey_eq] at hst
+        exact RunsTo.one hst
+      obtain ⟨j, bs', o', cs', hj, hrun⟩ :=
+        stateTally_fail (M := scopeProgram) (T1 := WLbl.it1) (T2 := WLbl.it2)
+          (N1 := WLbl.in1) (N2 := WLbl.in2) (cont := WLbl.dupK) (dTag := Ctr.itemTag)
+          (dNum := Ctr.item) rfl rfl rfl rfl bs hs o (wkey k fl n)
+      refine ⟨1 + j, bs', o', cs', ?_, RunsTo.trans hdis hrun⟩
+      have hA : 2 * (10 * L + 44) ≤ (n + 1 + 1) * (10 * L + 44) :=
+        Nat.mul_le_mul_right (10 * L + 44) (by omega)
+      omega
+    | some p =>
+      simp only [hs] at h
+      have hc : decCountB specState n p.2 = none := by
+        cases hcc : decCountB specState n p.2 with
+        | none => rfl
+        | some q => simp only [hcc] at h; exact absurd h (by simp)
+      have hbs : bs = encStateB p.1 ++ p.2 := specState_sound p.1 bs p.2 hs
+      have hlen2 : p.2.length ≤ L := by
+        have := hbs
+        rw [this, List.length_append] at hlen
+        omega
+      have hidx : idxOf p.1 ≤ L := by
+        have h2 : (encStateB p.1).length ≤ bs.length := by
+          rw [hbs, List.length_append]
+          omega
+        rw [length_encStateB] at h2
+        omega
+      obtain ⟨j1, hj1, hrun1⟩ := item_run k p.1 p.2 o fl n
+      obtain ⟨j2, bs', o', cs', hj2, hrun2⟩ :=
+        ih p.2 hlen2 hc ((encStateB p.1).reverse ++ o) (if p.1 = k then fl + 1 else fl)
+      refine ⟨j1 + j2, bs', o', cs', ?_, ?_⟩
+      · have hb1 : j1 ≤ 10 * L + 32 := by
+          rw [itemBound] at hj1
+          omega
+        have hA : (n + 1 + 1) * (10 * L + 44) = (n + 1) * (10 * L + 44) + (10 * L + 44) :=
+          Nat.succ_mul (n + 1) (10 * L + 44)
+        omega
+      · rw [hbs]
+        exact RunsTo.trans hrun1 hrun2
 
 end Silmaril.Proofs.Computability.Pds.Work
