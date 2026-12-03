@@ -186,7 +186,7 @@ def decideFinalStateEmptyStack (m : Alternating.Machine Q T Γ) (w : List T)
 
 /-- One more round of the solver adds nothing: the decidable stability check the bridge
 takes in place of the round bound. -/
-def Stable (m : Alternating.Machine Q T Γ) (w : List T)
+abbrev Stable (m : Alternating.Machine Q T Γ) (w : List T)
     (A₀ : Automaton ((Q × Nat) ⊕ Unit) Γ) (n : Nat) : Prop :=
   ∀ e ∈ (satStep (solverStates m w) (ofMachine m w) (solve m w A₀ n)).edges,
     e ∈ (solve m w A₀ n).edges
