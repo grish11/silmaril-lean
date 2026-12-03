@@ -160,10 +160,11 @@ bit, the empty string and a letters list where states were expected are all reje
 
 ## What is still missing
 
-1. **Validation and the solver as machines.** The charged checker of
-   [the encoded checker](pds-encoded-checker.md) — decoding, structural validation and the
-   saturation solver — is still only a Lean function. This topic hands a validation stage a
-   verified decoder and a known configuration; it does not build one.
+1. **Validation and the solver as machines.** [The work stacks](pds-work-stacks.md) take the
+   first step: machine operations for copying tallies, comparing serialized indices and
+   scanning a declared list, and a validator that decides the root-scope conjunct with a
+   quadratic bound. The rest of `Checker.valid` and the saturation solver are still only Lean
+   functions.
 2. **The number-to-word adapter.** `Complexity.InputEncoding` turns a *number* into a word;
    the machine here is initialized from a bit list, which is what `Turing.initList` provides.
    Making a token string the `word` of a number still needs a sentinel or an explicit word
