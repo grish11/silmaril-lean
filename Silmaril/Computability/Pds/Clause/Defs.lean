@@ -288,9 +288,12 @@ def sw3 : SwSite QLbl := swSite .s3 (tblStates .s3) (.sw .s3 .acc)
 
 /-! ## The bounds -/
 
-/-- Locating the item a round checks: a traversal of the encoding, one dispatch and one
-compiled field per item skipped, and the key read. -/
-def clLoc (L : Nat) : Nat := (L + 1) * (4 * L + 8) + (8 * L + 12)
+/-- One item of a subject list, skipped or checked: a dispatch, the compiled fields it is made
+of, and — on the third sweep — a walk over its own targets. -/
+def clStep (L : Nat) : Nat := (L + 1) * (2 * L + 2) + (8 * L + 12)
+
+/-- Locating the item a round checks: the traversal's prefix and one step per item. -/
+def clLoc (L : Nat) : Nat := (L + 2) * clStep L
 
 /-- One round of a sweep: locating the item, the table scan, and the bookkeeping. -/
 def clRound (L : Nat) : Nat := swRound L (clLoc L) (2 * L + 2)

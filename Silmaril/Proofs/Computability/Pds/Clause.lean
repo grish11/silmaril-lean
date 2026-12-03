@@ -402,17 +402,18 @@ theorem teeSrc (L : Nat) (r : RuleTuple) (x x' o : List Bool) (sk rem i ki : Nat
 The prefix, the walk over the rules and the item's own read, assembled into what `sweep_pass`
 asks for. Every sweep uses this; only `keys`, the dispatcher and the item's read differ. -/
 
-theorem clLocate (s : Sweep) (keys : RuleTuple → List Nat) (dsp park : QLbl)
+theorem clLocate (s : Sweep) (keys : RuleTuple → List Nat) (dsp park : QLbl) (sb tb : Nat)
+    (hsb : sb + 1 ≤ clStep L) (htb : tb + 1 ≤ clStep L)
     (hloop : clProgram (QLbl.lst (.ls' s .rules) LPos.loop) = loopCtr .c0 dsp (QLbl.sw s .exh))
     (hskip : ∀ (r : RuleTuple) (x x' o : List Bool) (sk rem i : Nat), x.length ≤ L → rem ≤ L →
       (fRule s).spec x = some (r, x') →
-      ∃ (j : Nat) (c : List Bool), j ≤ 2 * L + 1 ∧ x = c ++ x' ∧ RunsTo clProgram j
+      ∃ (j : Nat) (c : List Bool), j ≤ sb ∧ x = c ++ x' ∧ RunsTo clProgram j
         (cfg .start dsp x o (loc i (sk + (keys r).length) 0 rem 0))
         (cfg .start (QLbl.lst (.ls' s .rules) LPos.loop) x' (c.reverse ++ o)
           (loc i sk 0 rem 0)))
     (htee : ∀ (r : RuleTuple) (x x' o : List Bool) (sk rem i ki : Nat), x.length ≤ L →
       rem ≤ L → (fRule s).spec x = some (r, x') → (keys r)[sk]? = some ki →
-      ∃ (j : Nat) (c inp : List Bool), j ≤ 2 * L + 2 ∧ x = c ++ inp ∧ RunsTo clProgram j
+      ∃ (j : Nat) (c inp : List Bool), j ≤ tb ∧ x = c ++ inp ∧ RunsTo clProgram j
         (cfg .start dsp x o (loc i sk 0 rem 0))
         (cfg .start park inp (c.reverse ++ o) (loc i 0 0 0 ki)))
     {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) (hL : bs.length = L)
@@ -427,23 +428,29 @@ theorem clLocate (s : Sweep) (keys : RuleTuple → List Nat) (dsp park : QLbl)
     omega
   obtain ⟨j2, c2, inp, hj2, hsplit2, hrun2⟩ :=
     Table.locate_gen (QLbl.lst (.ls' s .rules) LPos.loop) dsp park (QLbl.sw s .exh) keys
-      (fRule s).spec L (2 * L + 1) (2 * L + 2) hloop hskip htee t.2.2.1 x y (cA.reverse ++ [])
+      (fRule s).spec L sb tb hloop hskip htee t.2.2.1 x y (cA.reverse ++ [])
       i ki i hxL (by omega) hdc hki
   have hout : c2.reverse ++ (cA.reverse ++ ([] : List Bool)) = (cA ++ c2).reverse := by
     simp only [List.reverse_append, List.append_nil]
   rw [hout] at hrun2
   refine ⟨j1 + j2, inp, (cA ++ c2).reverse, ?_, ?_, RunsTo.trans hrun1 hrun2⟩
-  · have hmul : t.2.2.1.length * (2 * L + 1 + 1) ≤ (L + 1) * (4 * L + 8) :=
+  · have hmul : t.2.2.1.length * (sb + 1) ≤ L * clStep L :=
       Nat.mul_le_mul (by omega) (by omega)
+    have hmul2 : (L + 2) * clStep L = L * clStep L + clStep L + clStep L := by
+      rw [show L + 2 = L + 1 + 1 from rfl, Nat.add_mul, Nat.add_mul, Nat.one_mul]
+    have hstep : 4 * L + 2 ≤ clStep L := by
+      rw [clStep]
+      omega
     rw [clLoc]
     omega
   · rw [List.reverse_reverse, hbsA, hsplit2, List.append_assoc]
 
-theorem clExhaust (s : Sweep) (keys : RuleTuple → List Nat) (dsp : QLbl)
+theorem clExhaust (s : Sweep) (keys : RuleTuple → List Nat) (dsp : QLbl) (sb : Nat)
+    (hsb : sb + 1 ≤ clStep L)
     (hloop : clProgram (QLbl.lst (.ls' s .rules) LPos.loop) = loopCtr .c0 dsp (QLbl.sw s .exh))
     (hskip : ∀ (r : RuleTuple) (x x' o : List Bool) (sk rem i : Nat), x.length ≤ L → rem ≤ L →
       (fRule s).spec x = some (r, x') →
-      ∃ (j : Nat) (c : List Bool), j ≤ 2 * L + 1 ∧ x = c ++ x' ∧ RunsTo clProgram j
+      ∃ (j : Nat) (c : List Bool), j ≤ sb ∧ x = c ++ x' ∧ RunsTo clProgram j
         (cfg .start dsp x o (loc i (sk + (keys r).length) 0 rem 0))
         (cfg .start (QLbl.lst (.ls' s .rules) LPos.loop) x' (c.reverse ++ o)
           (loc i sk 0 rem 0)))
@@ -461,15 +468,20 @@ theorem clExhaust (s : Sweep) (keys : RuleTuple → List Nat) (dsp : QLbl)
     omega
   obtain ⟨j2, c2, hj2, hsplit2, hrun2⟩ :=
     Table.exhaust_gen (QLbl.lst (.ls' s .rules) LPos.loop) dsp (QLbl.sw s .exh) keys
-      (fRule s).spec L (2 * L + 1) hloop hskip t.2.2.1 x y (cA.reverse ++ [])
+      (fRule s).spec L sb hloop hskip t.2.2.1 x y (cA.reverse ++ [])
       (t.2.2.1.flatMap keys).length (t.2.2.1.flatMap keys).length hxL (by omega) hdc le_rfl
   rw [Nat.sub_self] at hrun2
   have hout : c2.reverse ++ (cA.reverse ++ ([] : List Bool)) = (cA ++ c2).reverse := by
     simp only [List.reverse_append, List.append_nil]
   rw [hout] at hrun2
   refine ⟨j1 + j2, y, (cA ++ c2).reverse, ?_, ?_, RunsTo.trans hrun1 hrun2⟩
-  · have hmul : t.2.2.1.length * (2 * L + 1 + 1) ≤ (L + 1) * (4 * L + 8) :=
+  · have hmul : t.2.2.1.length * (sb + 1) ≤ L * clStep L :=
       Nat.mul_le_mul (by omega) (by omega)
+    have hmul2 : (L + 2) * clStep L = L * clStep L + clStep L + clStep L := by
+      rw [show L + 2 = L + 1 + 1 from rfl, Nat.add_mul, Nat.add_mul, Nat.one_mul]
+    have hstep : 4 * L + 3 ≤ clStep L := by
+      rw [clStep]
+      omega
     rw [clLoc]
     omega
   · rw [List.reverse_reverse, hbsA, hsplit2, List.append_assoc]
@@ -540,6 +552,120 @@ theorem tgt_bits (r : RuleTuple) (tg : TargetTuple) (htg : tg ∈ r.2.2) :
     simp only [List.length_append]
   rw [h, h2]
   rw [Grammar.length_encNum] at h4
+  omega
+
+/-! ## The first sweep, as a pass -/
+
+/-- The declared-states table, as a sweep's scan sees it. -/
+theorem statesTable {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    ∃ r1 : List Bool, bs = encNum t.1.length ++ (t.1.flatMap encStateB ++ r1) := by
+  obtain ⟨r1, hdec⟩ := Silmaril.Proofs.Computability.Pds.Integrate.states_decomp h
+  exact ⟨r1, by
+    rw [hdec]
+    show _ = encNum ((toQuery t).states).length ++ (((toQuery t).states).flatMap encStateB ++ r1)
+    rfl⟩
+
+/-- Every declared state's index is bounded by the input length. -/
+theorem states_idx_le {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    (∀ i ∈ t.1.map idxOf, i ≤ bs.length) ∧ t.1.length ≤ bs.length := by
+  obtain ⟨r1, hdec⟩ := statesTable h
+  have hflat : t.1.flatMap encStateB = elemsBitsOf t.1 := rfl
+  refine ⟨?_, ?_⟩
+  · intro i hi
+    obtain ⟨x, hx, hix⟩ := List.mem_map.1 hi
+    have h1 := Silmaril.Proofs.Computability.Pds.Work.idx_le_elemsBits t.1 x hx
+    rw [hdec]
+    simp only [List.length_append]
+    rw [hflat] at *
+    omega
+  · have h1 := Silmaril.Proofs.Computability.Pds.Work.length_le_elemsBits t.1
+    rw [hdec]
+    simp only [List.length_append]
+    rw [hflat] at *
+    omega
+
+/-- The hits of the declared-states table are the key's memberships. -/
+theorem hits_states (t : QueryTuple) (ki : Nat) :
+    0 < countHits ki 0 idxOf tagOf t.1 ↔ (decide ((Sum.inl ki : Nat ⊕ Nat) ∈ t.1)) = true := by
+  have h : countHits ki 0 idxOf tagOf t.1
+      = countMatches (Sum.inl ki : Nat ⊕ Nat) t.1 :=
+    Silmaril.Proofs.Computability.Pds.Work.countHits_state (Sum.inl ki) t.1
+  rw [h]
+  rw [Silmaril.Proofs.Computability.Pds.Work.countMatches_pos_iff]
+  simp
+
+/-- The first sweep's key list has one entry per rule. -/
+theorem srcKeys_len (rs : List RuleTuple) : (rs.flatMap srcKeys).length = rs.length := by
+  induction rs with
+  | nil => rfl
+  | cons r rs ih =>
+    rw [List.flatMap_cons, List.length_append, ih, srcKeys, List.length_cons, List.length_nil,
+      List.length_cons]
+    omega
+
+theorem popKeys_len (rs : List RuleTuple) : (rs.flatMap popKeys).length = rs.length := by
+  induction rs with
+  | nil => rfl
+  | cons r rs ih =>
+    rw [List.flatMap_cons, List.length_append, ih, popKeys, List.length_cons, List.length_nil,
+      List.length_cons]
+    omega
+
+/-- **The first sweep is a pass**: it decides that every rule's source is a declared state. -/
+theorem pass1 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    Pass clProgram bs (QLbl.lst (.ls' .s1 .states) LPos.l1)
+      (QLbl.lst (.ls' .s2 .states) LPos.l1) (clSweep bs.length)
+      ((t.2.2.1.flatMap srcKeys).all fun ki => decide ((Sum.inl ki : Nat ⊕ Nat) ∈ t.1)) := by
+  obtain ⟨r1, hdec⟩ := statesTable h
+  obtain ⟨hitems, hasle⟩ := states_idx_le h
+  have hks : (t.2.2.1.flatMap srcKeys).length ≤ bs.length := by
+    rw [srcKeys_len]
+    obtain ⟨j1, cA, x, y, hj1, hbsA, hrl, hdc, hrun1⟩ := clPassA .s1 h 0 0 []
+    omega
+  have hkle : ∀ ki ∈ t.2.2.1.flatMap srcKeys, ki ≤ bs.length := by
+    intro ki hki
+    obtain ⟨r, hr, hmem⟩ := List.mem_flatMap.1 hki
+    have h1 := rules_bits h r hr
+    have h2 := src_bits r
+    have h3 : ki = r.1 := by
+      rw [srcKeys] at hmem
+      simpa using hmem
+    omega
+  have hp := Table.sweep_pass sw1 sw1_ok (tblStates_ok .s1 (by decide)) bs []
+    bs r1 t.1 0 (by rw [List.nil_append]) hdec
+    (fun i ki => by
+      rw [List.reverse_nil]
+      exact RunsTo.refl clProgram _)
+    hasle hitems (clLoc bs.length) (t.2.2.1.flatMap srcKeys)
+    (fun ki => decide ((Sum.inl ki : Nat ⊕ Nat) ∈ t.1)) hks hkle (hits_states t)
+    (fun i ki hki =>
+      clLocate .s1 srcKeys (QLbl.sw .s1 .dsp) (QLbl.sw .s1 .park) (2 * bs.length + 1)
+        (2 * bs.length + 2) (by rw [clStep]; omega) (by rw [clStep]; omega) rfl
+        (fun r x x' o sk rem i hxL hrem hspec => by
+          have h' := skipRule .s1 (by decide) bs.length r x x' o sk rem i hxL hrem hspec
+          rw [show (srcKeys r).length = 1 from rfl]
+          exact h')
+        (fun r x x' o sk rem i ki hxL hrem hspec hki =>
+          teeSrc bs.length r x x' o sk rem i ki hxL hrem hspec hki)
+        h rfl i ki hki)
+    (clExhaust .s1 srcKeys (QLbl.sw .s1 .dsp) (2 * bs.length + 1) (by rw [clStep]; omega) rfl
+      (fun r x x' o sk rem i hxL hrem hspec => by
+        have h' := skipRule .s1 (by decide) bs.length r x x' o sk rem i hxL hrem hspec
+        rw [show (srcKeys r).length = 1 from rfl]
+        exact h') h rfl)
+  have hp2 : Pass clProgram bs (QLbl.lst (.ls' .s1 .states) LPos.l1)
+      (QLbl.lst (.ls' .s2 .states) LPos.l1)
+      (((t.2.2.1.flatMap srcKeys).length + 1) *
+        (swRound bs.length (clLoc bs.length) 0 + (3 * bs.length + 4)))
+      ((t.2.2.1.flatMap srcKeys).all fun ki => decide ((Sum.inl ki : Nat ⊕ Nat) ∈ t.1)) := hp
+  refine Table.Pass.mono hp2 ?_
+  have hmul : ((t.2.2.1.flatMap srcKeys).length + 1) *
+      (swRound bs.length (clLoc bs.length) 0 + (3 * bs.length + 4))
+      ≤ (bs.length + 1) * (clRound bs.length + (3 * bs.length + 4)) := by
+    refine Nat.mul_le_mul (by omega) ?_
+    rw [clRound, swRound, swRound]
+    omega
+  rw [clSweep]
   omega
 
 end Silmaril.Proofs.Computability.Pds.Clause
