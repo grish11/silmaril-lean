@@ -364,6 +364,11 @@ theorem vfl_flag (ix fl key m : Nat) :
 theorem locI_loc (ix sk bk rem key : Nat) : locI ix sk bk 0 rem key = loc ix sk bk rem key :=
   rfl
 
+theorem loc_c1 (ix sk bk rem key m : Nat) :
+    Function.update (loc ix sk bk rem key) .c1 (List.replicate m ())
+      = locI ix sk bk m rem key := by
+  funext d; cases d <;> simp [loc, locT, locI, wst, rsts, rstsI]
+
 theorem locI_c0 (ix sk bk n1 rem key m : Nat) :
     Function.update (locI ix sk bk n1 rem key) .c0 (List.replicate m ())
       = locI ix sk bk n1 m key := by

@@ -17,7 +17,7 @@ open Silmaril.Computability.Pds.Table
 open Silmaril.Computability.Pds.Clause
 open Silmaril.Proofs.Computability.Pds.Grammar (upd_inp upd_ctr ctr_eq_self numCtr_run)
 open Silmaril.Proofs.Computability.Pds.Table (loc_c0 loc_c0_val loc_key loc_skip loc_skip_val
-  loc_idx loc_idx_val loc_bk3 loc_noCtr locI_loc locI_c0 locI_c1 locI_skip locI_key locI_c0_val
+  loc_idx loc_idx_val loc_bk3 loc_noCtr locI_loc locI_c0 locI_c1 loc_c1 locI_skip locI_key locI_c0_val
   locI_c1_val locI_skip_val)
 open Turing
 
@@ -1011,5 +1011,295 @@ theorem s3_skipTargets (L i rem : Nat) :
         · have hchain := RunsTo.trans (RunsTo.trans (RunsTo.trans hpop hdsp) htgt) hrun2
           rw [hlen, List.reverse_append, List.append_assoc]
           exact hchain
+
+/-- **Locating a target inside a rule**: the inner loop skips targets until the countdown is
+spent, and the target it stops at has its control location read as the key. -/
+theorem s3_locateTarget (L i rem : Nat) :
+    ∀ (ts : List TargetTuple) (x y o : List Bool) (sk ki : Nat), x.length ≤ L → rem ≤ L →
+      decCountB (fTarget .s3).spec ts.length x = some (ts, y) →
+      (ts.map fun tg => tg.1)[sk]? = some ki →
+      ∃ (j : Nat) (c inp : List Bool), j ≤ ts.length * (2 * L + 3) + (2 * L + 5) ∧
+        x = c ++ inp ∧
+        RunsTo clProgram j
+          (cfg .start (QLbl.lst (.ls' .s3 .targets) LPos.loop) x o
+            (locI i sk 0 ts.length rem 0))
+          (cfg .start (QLbl.sw .s3 .park) inp (c.reverse ++ o) (loc i 0 0 0 ki)) := by
+  intro ts
+  induction ts with
+  | nil => intro x y o sk ki _ _ _ hk; simp at hk
+  | cons tg ts ih =>
+    intro x y o sk ki hxL hrem hc hk
+    have hlen : (tg :: ts).length = ts.length + 1 := by simp
+    rw [hlen, decCountB] at hc
+    have hmul : (ts.length + 1) * (2 * L + 3) = ts.length * (2 * L + 3) + (2 * L + 3) :=
+      Nat.succ_mul ts.length (2 * L + 3)
+    cases h1 : (fTarget .s3).spec x with
+    | none => simp [h1] at hc
+    | some w =>
+      simp only [h1] at hc
+      cases h2 : decCountB (fTarget .s3).spec ts.length w.2 with
+      | none => simp [h2] at hc
+      | some w2 =>
+        simp only [h2, Option.some.injEq, Prod.mk.injEq, List.cons.injEq] at hc
+        have h1' : (fTarget .s3).spec x = some (tg, w.2) := by rw [h1, ← hc.1.1]
+        have h2' : decCountB (fTarget .s3).spec ts.length w.2 = some (ts, y) := by
+          rw [h2, ← hc.1.2, ← hc.2]
+        have hpop : RunsTo clProgram 1
+            (cfg .start (QLbl.lst (.ls' .s3 .targets) LPos.loop) x o
+              (locI i sk 0 (ts.length + 1) rem 0))
+            (cfg .start (QLbl.sw .s3 .tdsp) x o (locI i sk 0 ts.length rem 0)) := by
+          have h := Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_cons (M := clProgram)
+            (QLbl.lst (.ls' .s3 .targets) LPos.loop) (QLbl.sw .s3 .tdsp)
+            (QLbl.lst (.ls' .s3 .rules) LPos.loop) Ctr.c1 rfl .start x o
+            (locI i sk 0 (ts.length + 1) rem 0) (List.replicate ts.length ())
+            (by rw [locI_c1_val]; exact List.replicate_succ ..)
+          rw [locI_c1] at h
+          exact RunsTo.one h
+        cases sk with
+        | zero =>
+          -- this target carries the key
+          have hki : ki = tg.1 := by
+            simp only [List.map_cons, List.getElem?_cons_zero, Option.some.injEq] at hk
+            exact hk.symm
+          subst hki
+          obtain ⟨m1, hm1⟩ : ∃ m1, x = encNum tg.1 ++ m1 := by
+            rw [show (fTarget .s3).spec = prodSpec specNum (fPush .s3).spec from rfl] at h1'
+            simp only [prodSpec] at h1'
+            cases hq : specNum x with
+            | none => simp [hq] at h1'
+            | some v =>
+              simp only [hq] at h1'
+              cases hq2 : (fPush .s3).spec v.2 with
+              | none => simp [hq2] at h1'
+              | some v2 =>
+                simp only [hq2, Option.some.injEq, Prod.mk.injEq] at h1'
+                refine ⟨v.2, ?_⟩
+                rw [show tg.1 = v.1 from by rw [← h1'.1]]
+                exact Grammar.specNum_sound x v.1 v.2 hq
+          have hdsp : RunsTo clProgram 1
+              (cfg .start (QLbl.sw .s3 .tdsp) x o (locI i 0 0 ts.length rem 0))
+              (cfg .start (QLbl.sw .s3 .tkn1) x o (locI i 0 0 ts.length rem 0)) :=
+            RunsTo.one (Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_nil
+              (M := clProgram) (QLbl.sw .s3 .tdsp) (QLbl.num (.sn' .s3 .lc) NPos.p1)
+              (QLbl.sw .s3 .tkn1) Ctr.skip rfl .start x o (locI i 0 0 ts.length rem 0) rfl)
+          have hread : RunsTo clProgram (2 * tg.1 + 2)
+              (cfg .start (QLbl.sw .s3 .tkn1) x o (locI i 0 0 ts.length rem 0))
+              (cfg .start (QLbl.sw .s3 .clr1) m1 ((encNum tg.1).reverse ++ o)
+                (locI i 0 0 ts.length rem tg.1)) := by
+            rw [hm1]
+            have h := numCtr_run (M := clProgram) (L1 := QLbl.sw .s3 .tkn1)
+              (L2 := QLbl.sw .s3 .tkn2) (cont := QLbl.sw .s3 .clr1) (d := Ctr.key) rfl rfl
+              tg.1 m1 o (locI i 0 0 ts.length rem 0)
+            have hk0 : locI i 0 0 ts.length rem 0 Ctr.key = ([] : List Unit) := rfl
+            rw [hk0, show List.replicate tg.1 () ++ ([] : List Unit)
+              = List.replicate tg.1 () from List.append_nil _, locI_key] at h
+            exact h
+          have hclr1 : RunsTo clProgram (ts.length + 1)
+              (cfg .start (QLbl.sw .s3 .clr1) m1 ((encNum tg.1).reverse ++ o)
+                (locI i 0 0 ts.length rem tg.1))
+              (cfg .start (QLbl.sw .s3 .clr0) m1 ((encNum tg.1).reverse ++ o)
+                (locI i 0 0 0 rem tg.1)) := by
+            have h := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+              (L := QLbl.sw .s3 .clr1) (cont := QLbl.sw .s3 .clr0) (d := Ctr.c1) rfl ts.length
+              .start m1 ((encNum tg.1).reverse ++ o) (locI i 0 0 ts.length rem tg.1) rfl
+            rw [show ([] : List Unit) = List.replicate 0 () from rfl, locI_c1] at h
+            exact h
+          have hclr0 : RunsTo clProgram (rem + 1)
+              (cfg .start (QLbl.sw .s3 .clr0) m1 ((encNum tg.1).reverse ++ o)
+                (locI i 0 0 0 rem tg.1))
+              (cfg .start (QLbl.sw .s3 .park) m1 ((encNum tg.1).reverse ++ o)
+                (loc i 0 0 0 tg.1)) := by
+            have h := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+              (L := QLbl.sw .s3 .clr0) (cont := QLbl.sw .s3 .park) (d := Ctr.c0) rfl rem .start
+              m1 ((encNum tg.1).reverse ++ o) (locI i 0 0 0 rem tg.1) rfl
+            rw [show ([] : List Unit) = List.replicate 0 () from rfl, locI_c0, locI_loc] at h
+            exact h
+          have htgle : 2 * tg.1 + 2 ≤ L := by
+            rw [hm1, List.length_append, Grammar.length_encNum] at hxL
+            omega
+          have hpos : ts.length ≤ ts.length * (2 * L + 3) :=
+            Nat.le_mul_of_pos_right _ (by omega)
+          refine ⟨1 + 1 + (2 * tg.1 + 2) + (ts.length + 1) + (rem + 1), encNum tg.1, m1, ?_,
+            hm1, ?_⟩
+          · simp only [List.length_cons]
+            omega
+          · exact RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans hpop hdsp) hread)
+              hclr1) hclr0
+        | succ sk' =>
+          -- skip this target
+          have hk' : (ts.map fun tg => tg.1)[sk']? = some ki := by
+            simpa using hk
+          have hdsp : RunsTo clProgram 1
+              (cfg .start (QLbl.sw .s3 .tdsp) x o (locI i (sk' + 1) 0 ts.length rem 0))
+              (cfg .start (QLbl.num (.sn' .s3 .lc) NPos.p1) x o
+                (locI i sk' 0 ts.length rem 0)) := by
+            have h := Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_cons
+              (M := clProgram) (QLbl.sw .s3 .tdsp) (QLbl.num (.sn' .s3 .lc) NPos.p1)
+              (QLbl.sw .s3 .tkn1) Ctr.skip rfl .start x o (locI i (sk' + 1) 0 ts.length rem 0)
+              (List.replicate sk' ()) (by rw [locI_skip_val]; exact List.replicate_succ ..)
+            rw [locI_skip] at h
+            exact RunsTo.one h
+          have htgt := (fTarget_valid .s3).run tg x w.2 o (locI i sk' 0 ts.length rem 0) h1'
+            (fun d hd => locI_uses_target .s3 i sk' 0 ts.length rem 0 d hd)
+          have hsound : x = (fTarget .s3).enc tg ++ w.2 :=
+            (fTarget_valid .s3).sound tg x w.2 h1'
+          have hcost : (fTarget .s3).cost tg ≤ 2 * ((fTarget .s3).enc tg).length :=
+            (fTarget_valid .s3).cost_le tg
+          have hencle : ((fTarget .s3).enc tg).length ≤ L := by
+            rw [hsound, List.length_append] at hxL
+            omega
+          have hw2L : w.2.length ≤ L := by
+            rw [hsound, List.length_append] at hxL
+            omega
+          obtain ⟨j2, c2, inp, hj2, hsp2, hrun2⟩ :=
+            ih w.2 y (((fTarget .s3).enc tg).reverse ++ o) sk' ki hw2L hrem h2' hk'
+          refine ⟨1 + 1 + (fTarget .s3).cost tg + j2, (fTarget .s3).enc tg ++ c2, inp, ?_, ?_,
+            ?_⟩
+          · simp only [List.length_cons]
+            omega
+          · rw [hsound, hsp2, List.append_assoc]
+          · have hchain := RunsTo.trans (RunsTo.trans (RunsTo.trans hpop hdsp) htgt) hrun2
+            rw [List.reverse_append, List.append_assoc]
+            exact hchain
+
+/-- The traversal's prefix inside a rule, on the third sweep: the source and popped symbol are
+read plainly and the targets' count is loaded onto the inner counter. -/
+theorem s3_rulePrefix (L : Nat) (r : RuleTuple) (x x' o : List Bool) (sk rem i : Nat)
+    (hxL : x.length ≤ L) (hspec : (fRule .s3).spec x = some (r, x')) :
+    ∃ (m3 : List Bool) (cpre : List Bool), x = cpre ++ m3 ∧
+      2 * r.2.2.length + 2 ≤ L ∧
+      decCountB (fTarget .s3).spec r.2.2.length m3 = some (r.2.2, x') ∧
+      RunsTo clProgram ((2 * r.1 + 2) + (2 * r.2.1 + 2) + (2 * r.2.2.length + 2))
+        (cfg .start (QLbl.num (.sn' .s3 .rs) NPos.p1) x o (loc i sk 0 rem 0))
+        (cfg .start (QLbl.lst (.ls' .s3 .targets) LPos.loop) m3 (cpre.reverse ++ o)
+          (locI i sk 0 r.2.2.length rem 0)) := by
+  obtain ⟨m1, m2, m3, hs1, hb1, hs2, hb2, hb3, hdc⟩ := rule_targets (r := r) (x := x) (x' := x')
+    (by rw [show fQRule.spec = (fRule .s3).spec from rfl]; exact hspec)
+  have hsrcField : Valid clProgram (unaryF (QLbl.num (.sn' .s3 .rs) NPos.p1)
+      (QLbl.num (.sn' .s3 .rp) NPos.p1)) :=
+    Grammar.unaryF_valid (QLbl.num (.sn' .s3 .rs) NPos.p1) (QLbl.num (.sn' .s3 .rs) NPos.p2)
+      (QLbl.num (.sn' .s3 .rp) NPos.p1) rfl rfl
+  have hpopField : Valid clProgram (unaryF (QLbl.num (.sn' .s3 .rp) NPos.p1)
+      (QLbl.lst (.ls' .s3 .targets) LPos.l1)) :=
+    Grammar.unaryF_valid (QLbl.num (.sn' .s3 .rp) NPos.p1) (QLbl.num (.sn' .s3 .rp) NPos.p2)
+      (QLbl.lst (.ls' .s3 .targets) LPos.l1) rfl rfl
+  have hsrc : RunsTo clProgram (2 * r.1 + 2)
+      (cfg .start (QLbl.num (.sn' .s3 .rs) NPos.p1) x o (loc i sk 0 rem 0))
+      (cfg .start (QLbl.num (.sn' .s3 .rp) NPos.p1) m1 ((encNum r.1).reverse ++ o)
+        (loc i sk 0 rem 0)) :=
+    hsrcField.run r.1 x m1 o (loc i sk 0 rem 0) hs1 (fun d hd => by
+      simp [unaryF, usesNone] at hd)
+  have hpop : RunsTo clProgram (2 * r.2.1 + 2)
+      (cfg .start (QLbl.num (.sn' .s3 .rp) NPos.p1) m1 ((encNum r.1).reverse ++ o)
+        (loc i sk 0 rem 0))
+      (cfg .start (QLbl.lst (.ls' .s3 .targets) LPos.l1) m2
+        ((encNum r.2.1).reverse ++ ((encNum r.1).reverse ++ o)) (loc i sk 0 rem 0)) :=
+    hpopField.run r.2.1 m1 m2 ((encNum r.1).reverse ++ o) (loc i sk 0 rem 0) hs2
+      (fun d hd => by simp [unaryF, usesNone] at hd)
+  have hpref : RunsTo clProgram (2 * r.2.2.length + 2)
+      (cfg .start (QLbl.lst (.ls' .s3 .targets) LPos.l1) m2
+        ((encNum r.2.1).reverse ++ ((encNum r.1).reverse ++ o)) (loc i sk 0 rem 0))
+      (cfg .start (QLbl.lst (.ls' .s3 .targets) LPos.loop) m3
+        ((encNum r.2.2.length).reverse ++
+          ((encNum r.2.1).reverse ++ ((encNum r.1).reverse ++ o)))
+        (locI i sk 0 r.2.2.length rem 0)) := by
+    rw [hb3]
+    have h := numCtr_run (M := clProgram) (L1 := QLbl.lst (.ls' .s3 .targets) LPos.l1)
+      (L2 := QLbl.lst (.ls' .s3 .targets) LPos.l2)
+      (cont := QLbl.lst (.ls' .s3 .targets) LPos.loop) (d := Ctr.c1) rfl rfl r.2.2.length m3
+      ((encNum r.2.1).reverse ++ ((encNum r.1).reverse ++ o)) (loc i sk 0 rem 0)
+    have hc : loc i sk 0 rem 0 Ctr.c1 = ([] : List Unit) := rfl
+    rw [hc, show List.replicate r.2.2.length () ++ ([] : List Unit)
+      = List.replicate r.2.2.length () from List.append_nil _, loc_c1] at h
+    exact h
+  refine ⟨m3, encNum r.1 ++ (encNum r.2.1 ++ encNum r.2.2.length), ?_, ?_, hdc, ?_⟩
+  · rw [hb1, hb2, hb3, List.append_assoc, List.append_assoc]
+  · rw [hb1, hb2, hb3, List.length_append, List.length_append, List.length_append,
+      Grammar.length_encNum, Grammar.length_encNum, Grammar.length_encNum] at hxL
+    omega
+  · have hchain := RunsTo.trans (RunsTo.trans hsrc hpop) hpref
+    have hout : (encNum r.2.2.length).reverse ++
+        ((encNum r.2.1).reverse ++ ((encNum r.1).reverse ++ o))
+        = (encNum r.1 ++ (encNum r.2.1 ++ encNum r.2.2.length)).reverse ++ o := by
+      simp only [List.reverse_append, List.append_assoc]
+    rw [hout] at hchain
+    exact hchain
+
+/-- Skipping a rule, on the third sweep: its targets are read one by one, each spending a tick
+of the **global** skip countdown. -/
+theorem s3_skip (L : Nat) (r : RuleTuple) (x x' o : List Bool) (sk rem i : Nat)
+    (hxL : x.length ≤ L) (hrem : rem ≤ L) (hspec : (fRule .s3).spec x = some (r, x')) :
+    ∃ (j : Nat) (c : List Bool), j ≤ L * (2 * L + 3) + (4 * L + 5) ∧ x = c ++ x' ∧
+      RunsTo clProgram j
+        (cfg .start (QLbl.num (.sn' .s3 .rs) NPos.p1) x o
+          (loc i (sk + (locKeys r).length) 0 rem 0))
+        (cfg .start (QLbl.lst (.ls' .s3 .rules) LPos.loop) x' (c.reverse ++ o)
+          (loc i sk 0 rem 0)) := by
+  obtain ⟨m3, cpre, hb, htsle, hdc, hrun1⟩ :=
+    s3_rulePrefix L r x x' o (sk + (locKeys r).length) rem i hxL hspec
+  have hkeys : (locKeys r).length = r.2.2.length := by
+    rw [locKeys, List.length_map]
+  rw [hkeys] at hrun1
+  have hm3L : m3.length ≤ L := by
+    rw [hb, List.length_append] at hxL
+    omega
+  obtain ⟨j2, c2, hj2, hsp2, hrun2⟩ :=
+    s3_skipTargets L i rem r.2.2 m3 x' (cpre.reverse ++ o) sk hm3L hrem hdc
+  have hle1 : 2 * r.1 + 2 ≤ L := by
+    have h := src_bits r
+    have h2 : (fQRule.enc r).length ≤ L := by
+      have h3 : x = fQRule.enc r ++ x' := fQRule_valid.sound r x x' hspec
+      rw [h3, List.length_append] at hxL
+      omega
+    omega
+  have hle2 : 2 * r.2.1 + 2 ≤ L := by
+    have h := pop_bits r
+    have h2 : (fQRule.enc r).length ≤ L := by
+      have h3 : x = fQRule.enc r ++ x' := fQRule_valid.sound r x x' hspec
+      rw [h3, List.length_append] at hxL
+      omega
+    omega
+  have htsl : r.2.2.length ≤ L := by omega
+  have hpos : r.2.2.length * (2 * L + 3) ≤ L * (2 * L + 3) :=
+    Nat.mul_le_mul_right _ htsl
+  rw [hkeys]
+  refine ⟨(2 * r.1 + 2) + (2 * r.2.1 + 2) + (2 * r.2.2.length + 2) + j2, cpre ++ c2, by omega,
+    by rw [hb, hsp2, List.append_assoc], ?_⟩
+  have hchain := RunsTo.trans hrun1 hrun2
+  rw [List.reverse_append, List.append_assoc]
+  exact hchain
+
+/-- Reading a target's control location as the key, on the third sweep. -/
+theorem s3_tee (L : Nat) (r : RuleTuple) (x x' o : List Bool) (sk rem i ki : Nat)
+    (hxL : x.length ≤ L) (hrem : rem ≤ L) (hspec : (fRule .s3).spec x = some (r, x'))
+    (hki : (locKeys r)[sk]? = some ki) :
+    ∃ (j : Nat) (c inp : List Bool), j ≤ L * (2 * L + 3) + (6 * L + 11) ∧ x = c ++ inp ∧
+      RunsTo clProgram j
+        (cfg .start (QLbl.num (.sn' .s3 .rs) NPos.p1) x o (loc i sk 0 rem 0))
+        (cfg .start (QLbl.sw .s3 .park) inp (c.reverse ++ o) (loc i 0 0 0 ki)) := by
+  obtain ⟨m3, cpre, hb, htsle, hdc, hrun1⟩ := s3_rulePrefix L r x x' o sk rem i hxL hspec
+  have hm3L : m3.length ≤ L := by
+    rw [hb, List.length_append] at hxL
+    omega
+  obtain ⟨j2, c2, inp, hj2, hsp2, hrun2⟩ :=
+    s3_locateTarget L i rem r.2.2 m3 x' (cpre.reverse ++ o) sk ki hm3L hrem hdc
+      (by rw [← locKeys]; exact hki)
+  have hle1 : 2 * r.1 + 2 ≤ L := by
+    have h := src_bits r
+    have h3 : x = fQRule.enc r ++ x' := fQRule_valid.sound r x x' hspec
+    rw [h3, List.length_append] at hxL
+    omega
+  have hle2 : 2 * r.2.1 + 2 ≤ L := by
+    have h := pop_bits r
+    have h3 : x = fQRule.enc r ++ x' := fQRule_valid.sound r x x' hspec
+    rw [h3, List.length_append] at hxL
+    omega
+  have hpos : r.2.2.length * (2 * L + 3) ≤ L * (2 * L + 3) :=
+    Nat.mul_le_mul_right _ (by omega)
+  refine ⟨(2 * r.1 + 2) + (2 * r.2.1 + 2) + (2 * r.2.2.length + 2) + j2, cpre ++ c2, inp,
+    by omega, by rw [hb, hsp2, List.append_assoc], ?_⟩
+  have hchain := RunsTo.trans hrun1 hrun2
+  rw [List.reverse_append, List.append_assoc]
+  exact hchain
 
 end Silmaril.Proofs.Computability.Pds.Clause
