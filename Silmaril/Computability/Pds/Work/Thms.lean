@@ -108,14 +108,14 @@ end Machinery
 theorem key_run (k : Nat ⊕ Nat) (bs o : List Bool) :
     RunsTo scopeProgram (2 * idxOf k + 4)
       (cfg .start WLbl.kt1 (encStateB k ++ bs) o noCtr)
-      (cfg .start WLbl.sl1 bs ((encStateB k).reverse ++ o) (wkey k 0 0)) :=
+      (cfg .start WLbl.sl1 bs ((encStateB k).reverse ++ o) (wkey noCtr k 0 0)) :=
   Proofs.Computability.Pds.Work.key_run k bs o
 
 /-- The length prefix stage: the loop counter is loaded. -/
 theorem prefix_run (k : Nat ⊕ Nat) (n : Nat) (bs o : List Bool) :
     RunsTo scopeProgram (2 * n + 2)
-      (cfg .start WLbl.sl1 (encNum n ++ bs) o (wkey k 0 0))
-      (cfg .start WLbl.sloop bs ((encNum n).reverse ++ o) (wkey k 0 n)) :=
+      (cfg .start WLbl.sl1 (encNum n ++ bs) o (wkey noCtr k 0 0))
+      (cfg .start WLbl.sloop bs ((encNum n).reverse ++ o) (wkey noCtr k 0 n)) :=
   Proofs.Computability.Pds.Work.prefix_run k n bs o
 
 /-- **One item of the scan**: the item is tallied and compared against the key — index and
@@ -124,9 +124,9 @@ intact. The flag grows **exactly when the item is the key**. -/
 theorem item_run (k x : Nat ⊕ Nat) (bs o : List Bool) (fl rem : Nat) :
     ∃ (j : Nat), j ≤ itemBound (idxOf k) x ∧
       RunsTo scopeProgram j
-        (cfg .start WLbl.sloop (encStateB x ++ bs) o (wkey k fl (rem + 1)))
+        (cfg .start WLbl.sloop (encStateB x ++ bs) o (wkey noCtr k fl (rem + 1)))
         (cfg .start WLbl.sloop bs ((encStateB x).reverse ++ o)
-          (wkey k (if x = k then fl + 1 else fl) rem)) :=
+          (wkey noCtr k (if x = k then fl + 1 else fl) rem)) :=
   Proofs.Computability.Pds.Work.item_run k x bs o fl rem
 
 /-- **The membership scan**: one pass over the list, the key preserved across every
@@ -134,9 +134,9 @@ comparison, the flag counting the matches — in at most `scanBound` transitions
 theorem scan_run (k : Nat ⊕ Nat) (ss : List (Nat ⊕ Nat)) (bs o : List Bool) (fl : Nat) :
     ∃ (j : Nat), j ≤ scanBound (idxOf k) ss ∧
       RunsTo scopeProgram j
-        (cfg .start WLbl.sloop (elemsBitsOf ss ++ bs) o (wkey k fl ss.length))
+        (cfg .start WLbl.sloop (elemsBitsOf ss ++ bs) o (wkey noCtr k fl ss.length))
         (cfg .start WLbl.fin bs ((elemsBitsOf ss).reverse ++ o)
-          (wkey k (fl + countMatches k ss) 0)) :=
+          (wkey noCtr k (fl + countMatches k ss) 0)) :=
   Proofs.Computability.Pds.Work.scan_run k ss bs o fl
 
 /-- **A failing item rejects**: the scan runs the well-formed items and the failing one halts
@@ -145,14 +145,14 @@ theorem scan_fail (k : Nat ⊕ Nat) (L : Nat) (hk : idxOf k ≤ L) (n : Nat) (bs
     (hlen : bs.length ≤ L) (h : decCountB specState n bs = none) (o : List Bool) (fl : Nat) :
     ∃ (j : Nat) (bs' o' : List Bool) (cs' : Ctr → List Unit),
       j ≤ (n + 1) * (10 * L + 44) ∧
-        RunsTo scopeProgram j (cfg .start WLbl.sloop bs o (wkey k fl n))
+        RunsTo scopeProgram j (cfg .start WLbl.sloop bs o (wkey noCtr k fl n))
           (hlt .reject bs' o' cs') :=
   Proofs.Computability.Pds.Work.scan_fail k L hk n bs hlen h o fl
 
 /-- The verdict: the input must be exhausted, and then the flag decides. -/
 theorem verdict_run (k : Nat ⊕ Nat) (f : Nat) (o : List Bool) :
     ∃ (c : TM2.Cfg alph WLbl St), RunsTo scopeProgram 2
-        (cfg .start WLbl.fin [] o (wkey k f 0)) c ∧ Halted scopeProgram c ∧
+        (cfg .start WLbl.fin [] o (wkey noCtr k f 0)) c ∧ Halted scopeProgram c ∧
       (accepts c = true ↔ 0 < f) :=
   Proofs.Computability.Pds.Work.verdict_run k f o
 

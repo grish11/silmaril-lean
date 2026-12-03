@@ -54,7 +54,7 @@ theorem iQState_run (x : Nat ⊕ Nat) (bs o : List Bool) :
     RunsTo intProgram (2 * idxOf x + 4)
       (cfg .start (QLbl.tag TagSite.qs NPos.p1) (encStateB x ++ bs) o noCtr)
       (cfg .start (QLbl.lst ListSite.stack LPos.l1) bs ((encStateB x).reverse ++ o)
-        (wkey x 0 0)) :=
+        (wkey noCtr x 0 0)) :=
   Proofs.Computability.Pds.Integrate.iQState_run x bs o
 
 /-- **Pass one.** On a parse — complete or not — the seven fields are read, the queried
@@ -66,7 +66,7 @@ theorem pass1_run {bs : List Bool} {t : QueryTuple} {rest : List Bool}
       2 * idxOf (toQuery t).queryState + 4 ≤ pre.length ∧
       RunsTo intProgram j
         (cfg .start (QLbl.lst ListSite.states LPos.l1) bs [] noCtr)
-        (cfg .start QLbl.done rest pre.reverse (wkey (toQuery t).queryState 0 0)) :=
+        (cfg .start QLbl.done rest pre.reverse (wkey noCtr (toQuery t).queryState 0 0)) :=
   Proofs.Computability.Pds.Integrate.pass1_run h
 
 /-- **Pass one's failures**: if the query does not parse, some field fails and the machine
@@ -85,7 +85,7 @@ theorem pass2_run {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t,
     ∃ (j : Nat), j + 1 ≤ intBound bs.length ∧
       RunsTo intProgram j (cfg .start (QLbl.lst ListSite.states LPos.l1) bs [] noCtr)
         (cfg .start (QLbl.val VPos.verdict) [] bs.reverse
-          (wkey (toQuery t).queryState
+          (wkey noCtr (toQuery t).queryState
             (0 + countMatches (toQuery t).queryState ((toQuery t).states)) 0)) :=
   Proofs.Computability.Pds.Integrate.pass2_run h
 

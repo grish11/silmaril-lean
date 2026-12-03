@@ -94,11 +94,17 @@ inductive Ctr where
   | bakTag
   /-- Work stack: nonempty once a match has been found. -/
   | flag
+  /-- Work stack: how many items of a list a repeated check has already processed. -/
+  | idx
+  /-- Work stack: the countdown of items to skip in the current round. -/
+  | skip
+  /-- Work stack: scratch for duplicating the round index. -/
+  | bk3
   deriving DecidableEq, Repr
 
 instance : Fintype Ctr where
   elems := {.c0, .c1, .c2, .key, .keyTag, .item, .itemTag, .aux, .auxTag, .bak, .bakTag,
-    .flag}
+    .flag, .idx, .skip, .bk3}
   complete := by intro x; cases x <;> simp
 
 /-- The machine's stacks: the input, the echoed output, and the counter and work stacks. The

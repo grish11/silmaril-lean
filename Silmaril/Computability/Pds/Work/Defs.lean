@@ -300,10 +300,12 @@ def scopeOk (bs : List Bool) : Bool :=
   | some ((x, ss), []) => decide (x ∈ ss)
   | _ => false
 
-/-- **The validator's counter state**, as the heights of the stacks it uses: the key and its
-tag, the current item and its tag, the two copies of each, the flag, and the list counter.
-Every stage below moves between states of this shape. -/
-def wst (nk nkt ni nit na nat nb nbt fl rem : Nat) : Ctr → List Unit
+/-- **The validator's counter state**, as the heights of the stacks it uses — the key and its
+tag, the current item and its tag, the two copies of each, the flag, and the list counter —
+**over an arbitrary base**: every other counter keeps whatever the caller left there. That is
+what makes the scan callable from an outer loop that is itself counting. -/
+def wst (base : Ctr → List Unit) (nk nkt ni nit na nat nb nbt fl rem : Nat) :
+    Ctr → List Unit
   | .key => List.replicate nk ()
   | .keyTag => List.replicate nkt ()
   | .item => List.replicate ni ()
@@ -314,11 +316,11 @@ def wst (nk nkt ni nit na nat nb nbt fl rem : Nat) : Ctr → List Unit
   | .bakTag => List.replicate nbt ()
   | .flag => List.replicate fl ()
   | .c0 => List.replicate rem ()
-  | _ => []
+  | d => base d
 
 /-- The state between items: only the key, the flag and the loop counter are loaded. -/
-def wkey (k : Nat ⊕ Nat) (fl rem : Nat) : Ctr → List Unit :=
-  wst (idxOf k) (tagOf k) 0 0 0 0 0 0 fl rem
+def wkey (base : Ctr → List Unit) (k : Nat ⊕ Nat) (fl rem : Nat) : Ctr → List Unit :=
+  wst base (idxOf k) (tagOf k) 0 0 0 0 0 0 fl rem
 
 /-- How many of the listed indices match the key. -/
 def countMatches (k : Nat ⊕ Nat) (ss : List (Nat ⊕ Nat)) : Nat :=

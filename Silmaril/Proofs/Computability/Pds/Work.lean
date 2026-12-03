@@ -714,6 +714,10 @@ theorem stateTally_run {T1 T2 N1 N2 cont : Λ} {dTag dNum : Ctr}
 
 end Stages
 
+section Framed
+
+variable {base : Ctr → List Unit}
+
 /-! ## The validator's counter states
 
 `wst` records the heights of the ten stacks the validator uses. Every stage moves between
@@ -724,57 +728,57 @@ theorem unit_replicate (l : List Unit) : l = List.replicate l.length () :=
   Machine.unit_list_eq _ _ (by simp)
 
 theorem wst_key (nk nkt ni nit na nat nb nbt fl rem m : Nat) :
-    Function.update (wst nk nkt ni nit na nat nb nbt fl rem) .key (List.replicate m ())
-      = wst m nkt ni nit na nat nb nbt fl rem := by
+    Function.update (wst base nk nkt ni nit na nat nb nbt fl rem) .key (List.replicate m ())
+      = wst base m nkt ni nit na nat nb nbt fl rem := by
   funext d; cases d <;> simp [wst]
 
 theorem wst_keyTag (nk nkt ni nit na nat nb nbt fl rem m : Nat) :
-    Function.update (wst nk nkt ni nit na nat nb nbt fl rem) .keyTag (List.replicate m ())
-      = wst nk m ni nit na nat nb nbt fl rem := by
+    Function.update (wst base nk nkt ni nit na nat nb nbt fl rem) .keyTag (List.replicate m ())
+      = wst base nk m ni nit na nat nb nbt fl rem := by
   funext d; cases d <;> simp [wst]
 
 theorem wst_item (nk nkt ni nit na nat nb nbt fl rem m : Nat) :
-    Function.update (wst nk nkt ni nit na nat nb nbt fl rem) .item (List.replicate m ())
-      = wst nk nkt m nit na nat nb nbt fl rem := by
+    Function.update (wst base nk nkt ni nit na nat nb nbt fl rem) .item (List.replicate m ())
+      = wst base nk nkt m nit na nat nb nbt fl rem := by
   funext d; cases d <;> simp [wst]
 
 theorem wst_itemTag (nk nkt ni nit na nat nb nbt fl rem m : Nat) :
-    Function.update (wst nk nkt ni nit na nat nb nbt fl rem) .itemTag (List.replicate m ())
-      = wst nk nkt ni m na nat nb nbt fl rem := by
+    Function.update (wst base nk nkt ni nit na nat nb nbt fl rem) .itemTag (List.replicate m ())
+      = wst base nk nkt ni m na nat nb nbt fl rem := by
   funext d; cases d <;> simp [wst]
 
 theorem wst_aux (nk nkt ni nit na nat nb nbt fl rem m : Nat) :
-    Function.update (wst nk nkt ni nit na nat nb nbt fl rem) .aux (List.replicate m ())
-      = wst nk nkt ni nit m nat nb nbt fl rem := by
+    Function.update (wst base nk nkt ni nit na nat nb nbt fl rem) .aux (List.replicate m ())
+      = wst base nk nkt ni nit m nat nb nbt fl rem := by
   funext d; cases d <;> simp [wst]
 
 theorem wst_auxTag (nk nkt ni nit na nat nb nbt fl rem m : Nat) :
-    Function.update (wst nk nkt ni nit na nat nb nbt fl rem) .auxTag (List.replicate m ())
-      = wst nk nkt ni nit na m nb nbt fl rem := by
+    Function.update (wst base nk nkt ni nit na nat nb nbt fl rem) .auxTag (List.replicate m ())
+      = wst base nk nkt ni nit na m nb nbt fl rem := by
   funext d; cases d <;> simp [wst]
 
 theorem wst_bak (nk nkt ni nit na nat nb nbt fl rem m : Nat) :
-    Function.update (wst nk nkt ni nit na nat nb nbt fl rem) .bak (List.replicate m ())
-      = wst nk nkt ni nit na nat m nbt fl rem := by
+    Function.update (wst base nk nkt ni nit na nat nb nbt fl rem) .bak (List.replicate m ())
+      = wst base nk nkt ni nit na nat m nbt fl rem := by
   funext d; cases d <;> simp [wst]
 
 theorem wst_bakTag (nk nkt ni nit na nat nb nbt fl rem m : Nat) :
-    Function.update (wst nk nkt ni nit na nat nb nbt fl rem) .bakTag (List.replicate m ())
-      = wst nk nkt ni nit na nat nb m fl rem := by
+    Function.update (wst base nk nkt ni nit na nat nb nbt fl rem) .bakTag (List.replicate m ())
+      = wst base nk nkt ni nit na nat nb m fl rem := by
   funext d; cases d <;> simp [wst]
 
 theorem wst_flag (nk nkt ni nit na nat nb nbt fl rem m : Nat) :
-    Function.update (wst nk nkt ni nit na nat nb nbt fl rem) .flag (List.replicate m ())
-      = wst nk nkt ni nit na nat nb nbt m rem := by
+    Function.update (wst base nk nkt ni nit na nat nb nbt fl rem) .flag (List.replicate m ())
+      = wst base nk nkt ni nit na nat nb nbt m rem := by
   funext d; cases d <;> simp [wst]
 
 theorem wst_c0 (nk nkt ni nit na nat nb nbt fl rem m : Nat) :
-    Function.update (wst nk nkt ni nit na nat nb nbt fl rem) .c0 (List.replicate m ())
-      = wst nk nkt ni nit na nat nb nbt fl m := by
+    Function.update (wst base nk nkt ni nit na nat nb nbt fl rem) .c0 (List.replicate m ())
+      = wst base nk nkt ni nit na nat nb nbt fl m := by
   funext d; cases d <;> simp [wst]
 
 theorem wkey_eq (k : Nat ⊕ Nat) (fl rem : Nat) :
-    wkey k fl rem = wst (idxOf k) (tagOf k) 0 0 0 0 0 0 fl rem := rfl
+    wkey base k fl rem = wst base (idxOf k) (tagOf k) 0 0 0 0 0 0 fl rem := rfl
 
 /-- The tag and the index together determine a tagged state. -/
 theorem sum_eq_of {x k : Nat ⊕ Nat} (hi : idxOf x = idxOf k) (ht : tagOf x = tagOf k) :
@@ -829,7 +833,7 @@ theorem elemsBitsOf_cons (x : Nat ⊕ Nat) (xs : List (Nat ⊕ Nat)) :
     elemsBitsOf (x :: xs) = encStateB x ++ elemsBitsOf xs := by
   rw [elemsBitsOf, elemsBitsOf, List.flatMap_cons]
 
-theorem noCtr_eq : noCtr = wst 0 0 0 0 0 0 0 0 0 0 := by
+theorem noCtr_eq : noCtr = wst noCtr 0 0 0 0 0 0 0 0 0 0 := by
   funext d
   cases d <;> rfl
 
@@ -906,34 +910,34 @@ the loop resumes, in exactly one transition more than their total height. -/
 theorem clears_run_at (site : ScanSite Λ) (hs : ScanOk M site)
     (nk nkt ni nit na nat nb nbt fl rem : Nat) (bs o : List Bool) :
     RunsTo M (ni + 1 + (na + 1) + (nit + 1) + (nat + 1))
-      (cfg .start site.clrI bs o (wst nk nkt ni nit na nat nb nbt fl rem))
-      (cfg .start site.sloop bs o (wst nk nkt 0 0 0 0 nb nbt fl rem)) := by
+      (cfg .start site.clrI bs o (wst base nk nkt ni nit na nat nb nbt fl rem))
+      (cfg .start site.sloop bs o (wst base nk nkt 0 0 0 0 nb nbt fl rem)) := by
   have h1 : RunsTo M (ni + 1)
-      (cfg .start site.clrI bs o (wst nk nkt ni nit na nat nb nbt fl rem))
-      (cfg .start site.clrA bs o (wst nk nkt 0 nit na nat nb nbt fl rem)) := by
+      (cfg .start site.clrI bs o (wst base nk nkt ni nit na nat nb nbt fl rem))
+      (cfg .start site.clrA bs o (wst base nk nkt 0 nit na nat nb nbt fl rem)) := by
     have h := clear_run (M := M) (L := site.clrI) (cont := site.clrA)
-      (d := Ctr.item) hs.hclrI ni .start bs o (wst nk nkt ni nit na nat nb nbt fl rem) rfl
+      (d := Ctr.item) hs.hclrI ni .start bs o (wst base nk nkt ni nit na nat nb nbt fl rem) rfl
     rw [nil_rep, wst_item] at h
     exact h
   have h2 : RunsTo M (na + 1)
-      (cfg .start site.clrA bs o (wst nk nkt 0 nit na nat nb nbt fl rem))
-      (cfg .start site.clrIT bs o (wst nk nkt 0 nit 0 nat nb nbt fl rem)) := by
+      (cfg .start site.clrA bs o (wst base nk nkt 0 nit na nat nb nbt fl rem))
+      (cfg .start site.clrIT bs o (wst base nk nkt 0 nit 0 nat nb nbt fl rem)) := by
     have h := clear_run (M := M) (L := site.clrA) (cont := site.clrIT)
-      (d := Ctr.aux) hs.hclrA na .start bs o (wst nk nkt 0 nit na nat nb nbt fl rem) rfl
+      (d := Ctr.aux) hs.hclrA na .start bs o (wst base nk nkt 0 nit na nat nb nbt fl rem) rfl
     rw [nil_rep, wst_aux] at h
     exact h
   have h3 : RunsTo M (nit + 1)
-      (cfg .start site.clrIT bs o (wst nk nkt 0 nit 0 nat nb nbt fl rem))
-      (cfg .start site.clrAT bs o (wst nk nkt 0 0 0 nat nb nbt fl rem)) := by
+      (cfg .start site.clrIT bs o (wst base nk nkt 0 nit 0 nat nb nbt fl rem))
+      (cfg .start site.clrAT bs o (wst base nk nkt 0 0 0 nat nb nbt fl rem)) := by
     have h := clear_run (M := M) (L := site.clrIT) (cont := site.clrAT)
-      (d := Ctr.itemTag) hs.hclrIT nit .start bs o (wst nk nkt 0 nit 0 nat nb nbt fl rem) rfl
+      (d := Ctr.itemTag) hs.hclrIT nit .start bs o (wst base nk nkt 0 nit 0 nat nb nbt fl rem) rfl
     rw [nil_rep, wst_itemTag] at h
     exact h
   have h4 : RunsTo M (nat + 1)
-      (cfg .start site.clrAT bs o (wst nk nkt 0 0 0 nat nb nbt fl rem))
-      (cfg .start site.sloop bs o (wst nk nkt 0 0 0 0 nb nbt fl rem)) := by
+      (cfg .start site.clrAT bs o (wst base nk nkt 0 0 0 nat nb nbt fl rem))
+      (cfg .start site.sloop bs o (wst base nk nkt 0 0 0 0 nb nbt fl rem)) := by
     have h := clear_run (M := M) (L := site.clrAT) (cont := site.sloop)
-      (d := Ctr.auxTag) hs.hclrAT nat .start bs o (wst nk nkt 0 0 0 nat nb nbt fl rem) rfl
+      (d := Ctr.auxTag) hs.hclrAT nat .start bs o (wst base nk nkt 0 0 0 nat nb nbt fl rem) rfl
     rw [nil_rep, wst_auxTag] at h
     exact h
   exact RunsTo.trans (RunsTo.trans (RunsTo.trans h1 h2) h3) h4
@@ -944,85 +948,85 @@ theorem item_prefix_at (site : ScanSite Λ) (hs : ScanOk M site) (k x : Nat ⊕ 
     RunsTo M
         (1 + (2 * idxOf x + 4) + (idxOf k + 1) + (tagOf k + 1) + (idxOf k + 1)
           + (tagOf k + 1))
-      (cfg .start site.sloop (encStateB x ++ bs) o (wkey k fl (rem + 1)))
+      (cfg .start site.sloop (encStateB x ++ bs) o (wkey base k fl (rem + 1)))
       (cfg .start site.eqI bs ((encStateB x).reverse ++ o)
-        (wst (idxOf k) (tagOf k) (idxOf x) (tagOf x) (idxOf k) (tagOf k) 0 0 fl rem)) := by
+        (wst base (idxOf k) (tagOf k) (idxOf x) (tagOf x) (idxOf k) (tagOf k) 0 0 fl rem)) := by
   -- the loop dispatches
   have hdis : RunsTo M 1
-      (cfg .start site.sloop (encStateB x ++ bs) o (wkey k fl (rem + 1)))
-      (cfg .start site.it1 (encStateB x ++ bs) o (wkey k fl rem)) := by
+      (cfg .start site.sloop (encStateB x ++ bs) o (wkey base k fl (rem + 1)))
+      (cfg .start site.it1 (encStateB x ++ bs) o (wkey base k fl rem)) := by
     have h := step_loopCtr_cons (M := M) site.sloop site.it1 site.fin Ctr.c0 hs.hloop
-      .start (encStateB x ++ bs) o (wkey k fl (rem + 1)) (List.replicate rem ())
+      .start (encStateB x ++ bs) o (wkey base k fl (rem + 1)) (List.replicate rem ())
       (by rw [wkey_eq]; exact List.replicate_succ)
     rw [wkey_eq, wst_c0, ← wkey_eq] at h
     exact RunsTo.one h
   -- the item is tallied
   have htal : RunsTo M (2 * idxOf x + 4)
-      (cfg .start site.it1 (encStateB x ++ bs) o (wkey k fl rem))
+      (cfg .start site.it1 (encStateB x ++ bs) o (wkey base k fl rem))
       (cfg .start site.dupK bs ((encStateB x).reverse ++ o)
-        (wst (idxOf k) (tagOf k) (idxOf x) (tagOf x) 0 0 0 0 fl rem)) := by
+        (wst base (idxOf k) (tagOf k) (idxOf x) (tagOf x) 0 0 0 0 fl rem)) := by
     have h := stateTally_run (M := M) (T1 := site.it1) (T2 := site.it2)
       (N1 := site.in1) (N2 := site.in2) (cont := site.dupK) (dTag := Ctr.itemTag)
-      (dNum := Ctr.item) hs.hit1 hs.hit2 hs.hin1 hs.hin2 (by decide) x bs o (wkey k fl rem)
-    have e1 : wkey k fl rem Ctr.itemTag = [] := rfl
-    have e2 : wkey k fl rem Ctr.item = [] := rfl
+      (dNum := Ctr.item) hs.hit1 hs.hit2 hs.hin1 hs.hin2 (by decide) x bs o (wkey base k fl rem)
+    have e1 : wkey base k fl rem Ctr.itemTag = [] := rfl
+    have e2 : wkey base k fl rem Ctr.item = [] := rfl
     rw [e1, e2, List.append_nil, List.append_nil, wkey_eq, wst_itemTag, wst_item] at h
     exact h
   -- the key is duplicated
   have hdup : RunsTo M (idxOf k + 1)
       (cfg .start site.dupK bs ((encStateB x).reverse ++ o)
-        (wst (idxOf k) (tagOf k) (idxOf x) (tagOf x) 0 0 0 0 fl rem))
+        (wst base (idxOf k) (tagOf k) (idxOf x) (tagOf x) 0 0 0 0 fl rem))
       (cfg .start site.dupKT bs ((encStateB x).reverse ++ o)
-        (wst 0 (tagOf k) (idxOf x) (tagOf x) (idxOf k) 0 (idxOf k) 0 fl rem)) := by
+        (wst base 0 (tagOf k) (idxOf x) (tagOf x) (idxOf k) 0 (idxOf k) 0 fl rem)) := by
     have h := dup_run (M := M) (L := site.dupK) (cont := site.dupKT)
       (src := Ctr.key) (d₁ := Ctr.aux) (d₂ := Ctr.bak) hs.hdupK (by decide) (by decide)
       (by decide) (idxOf k) .start bs ((encStateB x).reverse ++ o)
-      (wst (idxOf k) (tagOf k) (idxOf x) (tagOf x) 0 0 0 0 fl rem) rfl
-    have e1 : wst (idxOf k) (tagOf k) (idxOf x) (tagOf x) 0 0 0 0 fl rem Ctr.aux = [] := rfl
-    have e2 : wst (idxOf k) (tagOf k) (idxOf x) (tagOf x) 0 0 0 0 fl rem Ctr.bak = [] := rfl
+      (wst base (idxOf k) (tagOf k) (idxOf x) (tagOf x) 0 0 0 0 fl rem) rfl
+    have e1 : wst base (idxOf k) (tagOf k) (idxOf x) (tagOf x) 0 0 0 0 fl rem Ctr.aux = [] := rfl
+    have e2 : wst base (idxOf k) (tagOf k) (idxOf x) (tagOf x) 0 0 0 0 fl rem Ctr.bak = [] := rfl
     rw [e1, e2, List.append_nil, nil_rep, wst_key, wst_aux, wst_bak] at h
     exact h
   -- and its tag
   have hdupT : RunsTo M (tagOf k + 1)
       (cfg .start site.dupKT bs ((encStateB x).reverse ++ o)
-        (wst 0 (tagOf k) (idxOf x) (tagOf x) (idxOf k) 0 (idxOf k) 0 fl rem))
+        (wst base 0 (tagOf k) (idxOf x) (tagOf x) (idxOf k) 0 (idxOf k) 0 fl rem))
       (cfg .start site.rstK bs ((encStateB x).reverse ++ o)
-        (wst 0 0 (idxOf x) (tagOf x) (idxOf k) (tagOf k) (idxOf k) (tagOf k) fl rem)) := by
+        (wst base 0 0 (idxOf x) (tagOf x) (idxOf k) (tagOf k) (idxOf k) (tagOf k) fl rem)) := by
     have h := dup_run (M := M) (L := site.dupKT) (cont := site.rstK)
       (src := Ctr.keyTag) (d₁ := Ctr.auxTag) (d₂ := Ctr.bakTag) hs.hdupKT (by decide) (by decide)
       (by decide) (tagOf k) .start bs ((encStateB x).reverse ++ o)
-      (wst 0 (tagOf k) (idxOf x) (tagOf x) (idxOf k) 0 (idxOf k) 0 fl rem) rfl
-    have e1 : wst 0 (tagOf k) (idxOf x) (tagOf x) (idxOf k) 0 (idxOf k) 0 fl rem
+      (wst base 0 (tagOf k) (idxOf x) (tagOf x) (idxOf k) 0 (idxOf k) 0 fl rem) rfl
+    have e1 : wst base 0 (tagOf k) (idxOf x) (tagOf x) (idxOf k) 0 (idxOf k) 0 fl rem
         Ctr.auxTag = [] := rfl
-    have e2 : wst 0 (tagOf k) (idxOf x) (tagOf x) (idxOf k) 0 (idxOf k) 0 fl rem
+    have e2 : wst base 0 (tagOf k) (idxOf x) (tagOf x) (idxOf k) 0 (idxOf k) 0 fl rem
         Ctr.bakTag = [] := rfl
     rw [e1, e2, List.append_nil, nil_rep, wst_keyTag, wst_auxTag, wst_bakTag] at h
     exact h
   -- the key is restored
   have hrst : RunsTo M (idxOf k + 1)
       (cfg .start site.rstK bs ((encStateB x).reverse ++ o)
-        (wst 0 0 (idxOf x) (tagOf x) (idxOf k) (tagOf k) (idxOf k) (tagOf k) fl rem))
+        (wst base 0 0 (idxOf x) (tagOf x) (idxOf k) (tagOf k) (idxOf k) (tagOf k) fl rem))
       (cfg .start site.rstKT bs ((encStateB x).reverse ++ o)
-        (wst (idxOf k) 0 (idxOf x) (tagOf x) (idxOf k) (tagOf k) 0 (tagOf k) fl rem)) := by
+        (wst base (idxOf k) 0 (idxOf x) (tagOf x) (idxOf k) (tagOf k) 0 (tagOf k) fl rem)) := by
     have h := copy_run (M := M) (L := site.rstK) (cont := site.rstKT)
       (src := Ctr.bak) (dst := Ctr.key) hs.hrstK (by decide) (idxOf k) .start bs
       ((encStateB x).reverse ++ o)
-      (wst 0 0 (idxOf x) (tagOf x) (idxOf k) (tagOf k) (idxOf k) (tagOf k) fl rem) rfl
-    have e1 : wst 0 0 (idxOf x) (tagOf x) (idxOf k) (tagOf k) (idxOf k) (tagOf k) fl rem
+      (wst base 0 0 (idxOf x) (tagOf x) (idxOf k) (tagOf k) (idxOf k) (tagOf k) fl rem) rfl
+    have e1 : wst base 0 0 (idxOf x) (tagOf x) (idxOf k) (tagOf k) (idxOf k) (tagOf k) fl rem
         Ctr.key = [] := rfl
     rw [e1, List.append_nil, nil_rep, wst_bak, wst_key] at h
     exact h
   -- and its tag
   have hrstT : RunsTo M (tagOf k + 1)
       (cfg .start site.rstKT bs ((encStateB x).reverse ++ o)
-        (wst (idxOf k) 0 (idxOf x) (tagOf x) (idxOf k) (tagOf k) 0 (tagOf k) fl rem))
+        (wst base (idxOf k) 0 (idxOf x) (tagOf x) (idxOf k) (tagOf k) 0 (tagOf k) fl rem))
       (cfg .start site.eqI bs ((encStateB x).reverse ++ o)
-        (wst (idxOf k) (tagOf k) (idxOf x) (tagOf x) (idxOf k) (tagOf k) 0 0 fl rem)) := by
+        (wst base (idxOf k) (tagOf k) (idxOf x) (tagOf x) (idxOf k) (tagOf k) 0 0 fl rem)) := by
     have h := copy_run (M := M) (L := site.rstKT) (cont := site.eqI)
       (src := Ctr.bakTag) (dst := Ctr.keyTag) hs.hrstKT (by decide) (tagOf k) .start bs
       ((encStateB x).reverse ++ o)
-      (wst (idxOf k) 0 (idxOf x) (tagOf x) (idxOf k) (tagOf k) 0 (tagOf k) fl rem) rfl
-    have e1 : wst (idxOf k) 0 (idxOf x) (tagOf x) (idxOf k) (tagOf k) 0 (tagOf k) fl rem
+      (wst base (idxOf k) 0 (idxOf x) (tagOf x) (idxOf k) (tagOf k) 0 (tagOf k) fl rem) rfl
+    have e1 : wst base (idxOf k) 0 (idxOf x) (tagOf x) (idxOf k) (tagOf k) 0 (tagOf k) fl rem
         Ctr.keyTag = [] := rfl
     rw [e1, List.append_nil, nil_rep, wst_bakTag, wst_keyTag] at h
     exact h
@@ -1035,61 +1039,61 @@ the loop resumes with the key intact. The flag grows **exactly when the item is 
 theorem item_run_at (site : ScanSite Λ) (hs : ScanOk M site) (k x : Nat ⊕ Nat) (bs o : List Bool) (fl rem : Nat) :
     ∃ (j : Nat), j ≤ itemBound (idxOf k) x ∧
       RunsTo M j
-        (cfg .start site.sloop (encStateB x ++ bs) o (wkey k fl (rem + 1)))
+        (cfg .start site.sloop (encStateB x ++ bs) o (wkey base k fl (rem + 1)))
         (cfg .start site.sloop bs ((encStateB x).reverse ++ o)
-          (wkey k (if x = k then fl + 1 else fl) rem)) := by
-  have hpre := item_prefix_at site hs k x bs o fl rem
+          (wkey base k (if x = k then fl + 1 else fl) rem)) := by
+  have hpre := item_prefix_at (base := base) site hs k x bs o fl rem
   have htk := tagOf_le k
   have htx := tagOf_le x
   by_cases hidx : idxOf x = idxOf k
-  · have haux : wst (idxOf k) (tagOf k) (idxOf x) (tagOf x) (idxOf k) (tagOf k) 0 0 fl rem
+  · have haux : wst base (idxOf k) (tagOf k) (idxOf x) (tagOf x) (idxOf k) (tagOf k) 0 0 fl rem
         Ctr.aux = List.replicate (idxOf x) () := by
       show List.replicate (idxOf k) () = List.replicate (idxOf x) ()
       rw [hidx]
     have heqI : RunsTo M (idxOf x + 1)
         (cfg .start site.eqI bs ((encStateB x).reverse ++ o)
-          (wst (idxOf k) (tagOf k) (idxOf x) (tagOf x) (idxOf k) (tagOf k) 0 0 fl rem))
+          (wst base (idxOf k) (tagOf k) (idxOf x) (tagOf x) (idxOf k) (tagOf k) 0 0 fl rem))
         (cfg .start site.eqT bs ((encStateB x).reverse ++ o)
-          (wst (idxOf k) (tagOf k) 0 (tagOf x) 0 (tagOf k) 0 0 fl rem)) := by
+          (wst base (idxOf k) (tagOf k) 0 (tagOf x) 0 (tagOf k) 0 0 fl rem)) := by
       have h := eq_run_eq (M := M) (L := site.eqI) (eqL := site.eqT)
         (neqL := site.clrI) (a := Ctr.item) (b := Ctr.aux) hs.heqI (by decide) (idxOf x) .start bs
         ((encStateB x).reverse ++ o)
-        (wst (idxOf k) (tagOf k) (idxOf x) (tagOf x) (idxOf k) (tagOf k) 0 0 fl rem) rfl haux
+        (wst base (idxOf k) (tagOf k) (idxOf x) (tagOf x) (idxOf k) (tagOf k) 0 0 fl rem) rfl haux
       rw [nil_rep, wst_item, wst_aux] at h
       exact h
     by_cases htag : tagOf x = tagOf k
     · -- index and tag agree: the item is the key
       have hxk : x = k := sum_eq_of hidx htag
       have hif : (if x = k then fl + 1 else fl) = fl + 1 := by simp [hxk]
-      have hauxT : wst (idxOf k) (tagOf k) 0 (tagOf x) 0 (tagOf k) 0 0 fl rem Ctr.auxTag
+      have hauxT : wst base (idxOf k) (tagOf k) 0 (tagOf x) 0 (tagOf k) 0 0 fl rem Ctr.auxTag
           = List.replicate (tagOf x) () := by
         show List.replicate (tagOf k) () = List.replicate (tagOf x) ()
         rw [htag]
       have heqT : RunsTo M (tagOf x + 1)
           (cfg .start site.eqT bs ((encStateB x).reverse ++ o)
-            (wst (idxOf k) (tagOf k) 0 (tagOf x) 0 (tagOf k) 0 0 fl rem))
+            (wst base (idxOf k) (tagOf k) 0 (tagOf x) 0 (tagOf k) 0 0 fl rem))
           (cfg .start site.setF bs ((encStateB x).reverse ++ o)
-            (wst (idxOf k) (tagOf k) 0 0 0 0 0 0 fl rem)) := by
+            (wst base (idxOf k) (tagOf k) 0 0 0 0 0 0 fl rem)) := by
         have h := eq_run_eq (M := M) (L := site.eqT) (eqL := site.setF)
           (neqL := site.clrI) (a := Ctr.itemTag) (b := Ctr.auxTag) hs.heqT (by decide) (tagOf x)
           .start bs ((encStateB x).reverse ++ o)
-          (wst (idxOf k) (tagOf k) 0 (tagOf x) 0 (tagOf k) 0 0 fl rem) rfl hauxT
+          (wst base (idxOf k) (tagOf k) 0 (tagOf x) 0 (tagOf k) 0 0 fl rem) rfl hauxT
         rw [nil_rep, wst_itemTag, wst_auxTag] at h
         exact h
       have hset : RunsTo M 1
           (cfg .start site.setF bs ((encStateB x).reverse ++ o)
-            (wst (idxOf k) (tagOf k) 0 0 0 0 0 0 fl rem))
+            (wst base (idxOf k) (tagOf k) 0 0 0 0 0 0 fl rem))
           (cfg .start site.clrI bs ((encStateB x).reverse ++ o)
-            (wst (idxOf k) (tagOf k) 0 0 0 0 0 0 (fl + 1) rem)) := by
+            (wst base (idxOf k) (tagOf k) 0 0 0 0 0 0 (fl + 1) rem)) := by
         have h := step_setFlag (M := M) site.setF site.clrI hs.hsetF .start bs
-          ((encStateB x).reverse ++ o) (wst (idxOf k) (tagOf k) 0 0 0 0 0 0 fl rem)
-        have e : (() :: wst (idxOf k) (tagOf k) 0 0 0 0 0 0 fl rem Ctr.flag)
+          ((encStateB x).reverse ++ o) (wst base (idxOf k) (tagOf k) 0 0 0 0 0 0 fl rem)
+        have e : (() :: wst base (idxOf k) (tagOf k) 0 0 0 0 0 0 fl rem Ctr.flag)
             = List.replicate (fl + 1) () := by
           show (() :: List.replicate fl ()) = List.replicate (fl + 1) ()
           rw [List.replicate_succ]
         rw [e, wst_flag] at h
         exact RunsTo.one h
-      have hclr := clears_run_at site hs (idxOf k) (tagOf k) 0 0 0 0 0 0 (fl + 1) rem bs
+      have hclr := clears_run_at (base := base) site hs (idxOf k) (tagOf k) 0 0 0 0 0 0 (fl + 1) rem bs
         ((encStateB x).reverse ++ o)
       rw [hif]
       refine ⟨_, ?_, RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans hpre heqI) heqT)
@@ -1102,9 +1106,9 @@ theorem item_run_at (site : ScanSite Λ) (hs : ScanOk M site) (k x : Nat ⊕ Nat
       obtain ⟨j, ya, yb, hj, hya, hyb, hrun⟩ := eq_run_ne (M := M) (L := site.eqT)
         (eqL := site.setF) (neqL := site.clrI) (a := Ctr.itemTag) (b := Ctr.auxTag) hs.heqT
         (by decide) (tagOf x) (tagOf k) htag .start bs ((encStateB x).reverse ++ o)
-        (wst (idxOf k) (tagOf k) 0 (tagOf x) 0 (tagOf k) 0 0 fl rem) rfl rfl
+        (wst base (idxOf k) (tagOf k) 0 (tagOf x) 0 (tagOf k) 0 0 fl rem) rfl rfl
       rw [unit_replicate ya, unit_replicate yb, wst_itemTag, wst_auxTag] at hrun
-      have hclr := clears_run_at site hs (idxOf k) (tagOf k) 0 ya.length 0 yb.length 0 0 fl rem bs
+      have hclr := clears_run_at (base := base) site hs (idxOf k) (tagOf k) 0 ya.length 0 yb.length 0 0 fl rem bs
         ((encStateB x).reverse ++ o)
       rw [hif]
       refine ⟨_, ?_, RunsTo.trans (RunsTo.trans (RunsTo.trans hpre heqI) hrun) hclr⟩
@@ -1116,9 +1120,9 @@ theorem item_run_at (site : ScanSite Λ) (hs : ScanOk M site) (k x : Nat ⊕ Nat
     obtain ⟨j, ya, yb, hj, hya, hyb, hrun⟩ := eq_run_ne (M := M) (L := site.eqI)
       (eqL := site.eqT) (neqL := site.clrI) (a := Ctr.item) (b := Ctr.aux) hs.heqI (by decide)
       (idxOf x) (idxOf k) hidx .start bs ((encStateB x).reverse ++ o)
-      (wst (idxOf k) (tagOf k) (idxOf x) (tagOf x) (idxOf k) (tagOf k) 0 0 fl rem) rfl rfl
+      (wst base (idxOf k) (tagOf k) (idxOf x) (tagOf x) (idxOf k) (tagOf k) 0 0 fl rem) rfl rfl
     rw [unit_replicate ya, unit_replicate yb, wst_item, wst_aux] at hrun
-    have hclr := clears_run_at site hs (idxOf k) (tagOf k) ya.length (tagOf x) yb.length (tagOf k) 0 0
+    have hclr := clears_run_at (base := base) site hs (idxOf k) (tagOf k) ya.length (tagOf x) yb.length (tagOf k) 0 0
       fl rem bs ((encStateB x).reverse ++ o)
     rw [hif]
     refine ⟨_, ?_, RunsTo.trans (RunsTo.trans hpre hrun) hclr⟩
@@ -1131,16 +1135,16 @@ theorem scan_run_at (site : ScanSite Λ) (hs : ScanOk M site) (k : Nat ⊕ Nat) 
     ∀ (ss : List (Nat ⊕ Nat)) (bs o : List Bool) (fl : Nat),
       ∃ (j : Nat), j ≤ scanBound (idxOf k) ss ∧
         RunsTo M j
-          (cfg .start site.sloop (elemsBitsOf ss ++ bs) o (wkey k fl ss.length))
+          (cfg .start site.sloop (elemsBitsOf ss ++ bs) o (wkey base k fl ss.length))
           (cfg .start site.fin bs ((elemsBitsOf ss).reverse ++ o)
-            (wkey k (fl + countMatches k ss) 0)) := by
+            (wkey base k (fl + countMatches k ss) 0)) := by
   intro ss
   induction ss with
   | nil =>
     intro bs o fl
     refine ⟨1, by rw [scanBound], ?_⟩
     have h := step_loopCtr_nil (M := M) site.sloop site.it1 site.fin Ctr.c0 hs.hloop
-      .start bs o (wkey k fl 0) rfl
+      .start bs o (wkey base k fl 0) rfl
     have he : elemsBitsOf ([] : List (Nat ⊕ Nat)) = [] := rfl
     have hc : countMatches k ([] : List (Nat ⊕ Nat)) = 0 := rfl
     rw [he, hc, List.nil_append, List.reverse_nil, List.nil_append, Nat.add_zero]
@@ -1179,7 +1183,7 @@ theorem scan_fail_at (site : ScanSite Λ) (hs : ScanOk M site) (k : Nat ⊕ Nat)
       ∀ (o : List Bool) (fl : Nat),
         ∃ (j : Nat) (bs' o' : List Bool) (cs' : Ctr → List Unit),
           j ≤ (n + 1) * (10 * L + 44) ∧
-            RunsTo M j (cfg .start site.sloop bs o (wkey k fl n))
+            RunsTo M j (cfg .start site.sloop bs o (wkey base k fl n))
               (hlt .reject bs' o' cs') := by
   intro n
   induction n with
@@ -1192,17 +1196,17 @@ theorem scan_fail_at (site : ScanSite Λ) (hs : ScanOk M site) (k : Nat ⊕ Nat)
     rw [decCountB] at h
     cases hsp : specState bs with
     | none =>
-      have hdis : RunsTo M 1 (cfg .start site.sloop bs o (wkey k fl (n + 1)))
-          (cfg .start site.it1 bs o (wkey k fl n)) := by
+      have hdis : RunsTo M 1 (cfg .start site.sloop bs o (wkey base k fl (n + 1)))
+          (cfg .start site.it1 bs o (wkey base k fl n)) := by
         have hst := step_loopCtr_cons (M := M) site.sloop site.it1 site.fin Ctr.c0
-          hs.hloop .start bs o (wkey k fl (n + 1)) (List.replicate n ())
+          hs.hloop .start bs o (wkey base k fl (n + 1)) (List.replicate n ())
           (by rw [wkey_eq]; exact List.replicate_succ)
         rw [wkey_eq, wst_c0, ← wkey_eq] at hst
         exact RunsTo.one hst
       obtain ⟨j, bs', o', cs', hj, hrun⟩ :=
         stateTally_fail (M := M) (T1 := site.it1) (T2 := site.it2)
           (N1 := site.in1) (N2 := site.in2) (cont := site.dupK) (dTag := Ctr.itemTag)
-          (dNum := Ctr.item) hs.hit1 hs.hit2 hs.hin1 hs.hin2 bs hsp o (wkey k fl n)
+          (dNum := Ctr.item) hs.hit1 hs.hit2 hs.hin1 hs.hin2 bs hsp o (wkey base k fl n)
       refine ⟨1 + j, bs', o', cs', ?_, RunsTo.trans hdis hrun⟩
       have hA : 2 * (10 * L + 44) ≤ (n + 1 + 1) * (10 * L + 44) :=
         Nat.mul_le_mul_right (10 * L + 44) (by omega)
@@ -1281,31 +1285,31 @@ theorem scopeSite_ok : ScanOk scopeProgram scopeSite where
 
 theorem clears_run (nk nkt ni nit na nat nb nbt fl rem : Nat) (bs o : List Bool) :
     RunsTo scopeProgram (ni + 1 + (na + 1) + (nit + 1) + (nat + 1))
-      (cfg .start WLbl.clrI bs o (wst nk nkt ni nit na nat nb nbt fl rem))
-      (cfg .start WLbl.sloop bs o (wst nk nkt 0 0 0 0 nb nbt fl rem)) :=
+      (cfg .start WLbl.clrI bs o (wst base nk nkt ni nit na nat nb nbt fl rem))
+      (cfg .start WLbl.sloop bs o (wst base nk nkt 0 0 0 0 nb nbt fl rem)) :=
   clears_run_at scopeSite scopeSite_ok nk nkt ni nit na nat nb nbt fl rem bs o
 
 theorem item_run (k x : Nat ⊕ Nat) (bs o : List Bool) (fl rem : Nat) :
     ∃ (j : Nat), j ≤ itemBound (idxOf k) x ∧
       RunsTo scopeProgram j
-        (cfg .start WLbl.sloop (encStateB x ++ bs) o (wkey k fl (rem + 1)))
+        (cfg .start WLbl.sloop (encStateB x ++ bs) o (wkey base k fl (rem + 1)))
         (cfg .start WLbl.sloop bs ((encStateB x).reverse ++ o)
-          (wkey k (if x = k then fl + 1 else fl) rem)) :=
+          (wkey base k (if x = k then fl + 1 else fl) rem)) :=
   item_run_at scopeSite scopeSite_ok k x bs o fl rem
 
 theorem scan_run (k : Nat ⊕ Nat) (ss : List (Nat ⊕ Nat)) (bs o : List Bool) (fl : Nat) :
     ∃ (j : Nat), j ≤ scanBound (idxOf k) ss ∧
       RunsTo scopeProgram j
-        (cfg .start WLbl.sloop (elemsBitsOf ss ++ bs) o (wkey k fl ss.length))
+        (cfg .start WLbl.sloop (elemsBitsOf ss ++ bs) o (wkey base k fl ss.length))
         (cfg .start WLbl.fin bs ((elemsBitsOf ss).reverse ++ o)
-          (wkey k (fl + countMatches k ss) 0)) :=
+          (wkey base k (fl + countMatches k ss) 0)) :=
   scan_run_at scopeSite scopeSite_ok k ss bs o fl
 
 theorem scan_fail (k : Nat ⊕ Nat) (L : Nat) (hk : idxOf k ≤ L) (n : Nat) (bs : List Bool)
     (hlen : bs.length ≤ L) (h : decCountB specState n bs = none) (o : List Bool) (fl : Nat) :
     ∃ (j : Nat) (bs' o' : List Bool) (cs' : Ctr → List Unit),
       j ≤ (n + 1) * (10 * L + 44) ∧
-        RunsTo scopeProgram j (cfg .start WLbl.sloop bs o (wkey k fl n))
+        RunsTo scopeProgram j (cfg .start WLbl.sloop bs o (wkey base k fl n))
           (hlt .reject bs' o' cs') :=
   scan_fail_at scopeSite scopeSite_ok k L hk n bs hlen h o fl
 
@@ -1316,57 +1320,57 @@ theorem scan_fail (k : Nat ⊕ Nat) (L : Nat) (hk : idxOf k ≤ L) (n : Nat) (bs
 theorem key_run (k : Nat ⊕ Nat) (bs o : List Bool) :
     RunsTo scopeProgram (2 * idxOf k + 4)
       (cfg .start WLbl.kt1 (encStateB k ++ bs) o noCtr)
-      (cfg .start WLbl.sl1 bs ((encStateB k).reverse ++ o) (wkey k 0 0)) := by
-  rw [noCtr_eq, wkey_eq]
+      (cfg .start WLbl.sl1 bs ((encStateB k).reverse ++ o) (wkey noCtr k 0 0)) := by
+  rw [wkey_eq]
   have h := stateTally_run (M := scopeProgram) (T1 := WLbl.kt1) (T2 := WLbl.kt2)
     (N1 := WLbl.kn1) (N2 := WLbl.kn2) (cont := WLbl.sl1) (dTag := Ctr.keyTag)
-    (dNum := Ctr.key) rfl rfl rfl rfl (by decide) k bs o (wst 0 0 0 0 0 0 0 0 0 0)
-  have e1 : wst 0 0 0 0 0 0 0 0 0 0 Ctr.keyTag = [] := rfl
-  have e2 : wst 0 0 0 0 0 0 0 0 0 0 Ctr.key = [] := rfl
-  rw [e1, e2, List.append_nil, List.append_nil, wst_keyTag, wst_key] at h
+    (dNum := Ctr.key) rfl rfl rfl rfl (by decide) k bs o (wst noCtr 0 0 0 0 0 0 0 0 0 0)
+  have e1 : wst noCtr 0 0 0 0 0 0 0 0 0 0 Ctr.keyTag = [] := rfl
+  have e2 : wst noCtr 0 0 0 0 0 0 0 0 0 0 Ctr.key = [] := rfl
+  rw [e1, e2, List.append_nil, List.append_nil, wst_keyTag, wst_key, ← noCtr_eq] at h
   exact h
 
 /-- The length prefix stage: the loop counter is loaded. -/
 theorem prefix_run (k : Nat ⊕ Nat) (n : Nat) (bs o : List Bool) :
     RunsTo scopeProgram (2 * n + 2)
-      (cfg .start WLbl.sl1 (encNum n ++ bs) o (wkey k 0 0))
-      (cfg .start WLbl.sloop bs ((encNum n).reverse ++ o) (wkey k 0 n)) := by
+      (cfg .start WLbl.sl1 (encNum n ++ bs) o (wkey noCtr k 0 0))
+      (cfg .start WLbl.sloop bs ((encNum n).reverse ++ o) (wkey noCtr k 0 n)) := by
   have h := numCtr_run (M := scopeProgram) (L1 := WLbl.sl1) (L2 := WLbl.sl2)
-    (cont := WLbl.sloop) (d := Ctr.c0) rfl rfl n bs o (wkey k 0 0)
-  have e1 : wkey k 0 0 Ctr.c0 = [] := rfl
+    (cont := WLbl.sloop) (d := Ctr.c0) rfl rfl n bs o (wkey noCtr k 0 0)
+  have e1 : wkey noCtr k 0 0 Ctr.c0 = [] := rfl
   rw [e1, List.append_nil, wkey_eq, wst_c0] at h
   exact h
 
 /-- The verdict: the input must be exhausted, and then the flag decides. -/
 theorem verdict_run (k : Nat ⊕ Nat) (f : Nat) (o : List Bool) :
     ∃ (c : TM2.Cfg alph WLbl St), RunsTo scopeProgram 2
-        (cfg .start WLbl.fin [] o (wkey k f 0)) c ∧ Halted scopeProgram c ∧
+        (cfg .start WLbl.fin [] o (wkey noCtr k f 0)) c ∧ Halted scopeProgram c ∧
       (accepts c = true ↔ 0 < f) := by
   have hfin := step_inputDone_nil (M := scopeProgram) WLbl.fin WLbl.verdict rfl .start o
-    (wkey k f 0)
+    (wkey noCtr k f 0)
   match f with
   | 0 =>
-    refine ⟨hlt .reject [] o (wkey k 0 0), ?_, halted_hlt _ _ _ _, ?_⟩
+    refine ⟨hlt .reject [] o (wkey noCtr k 0 0), ?_, halted_hlt _ _ _ _, ?_⟩
     · exact RunsTo.trans (RunsTo.one hfin)
         (RunsTo.one (step_flag_nil (M := scopeProgram) WLbl.verdict rfl .start [] o
-          (wkey k 0 0) rfl))
+          (wkey noCtr k 0 0) rfl))
     · rw [accepts_hlt]
       simp
   | m + 1 =>
-    refine ⟨hlt .accept [] o (Function.update (wkey k (m + 1) 0) Ctr.flag
+    refine ⟨hlt .accept [] o (Function.update (wkey noCtr k (m + 1) 0) Ctr.flag
       (List.replicate m ())), ?_, halted_hlt _ _ _ _, ?_⟩
     · refine RunsTo.trans (RunsTo.one hfin) (RunsTo.one ?_)
-      exact step_flag_cons (M := scopeProgram) WLbl.verdict rfl .start [] o (wkey k (m + 1) 0)
+      exact step_flag_cons (M := scopeProgram) WLbl.verdict rfl .start [] o (wkey noCtr k (m + 1) 0)
         (List.replicate m ()) (by rw [wkey_eq]; exact List.replicate_succ)
     · rw [accepts_hlt]
       simp
 
 /-- Leftover input: the finish rejects. -/
 theorem fin_reject (k : Nat ⊕ Nat) (f : Nat) (b : Bool) (bs o : List Bool) :
-    RunsTo scopeProgram 1 (cfg .start WLbl.fin (b :: bs) o (wkey k f 0))
-      (hlt .reject bs o (wkey k f 0)) :=
+    RunsTo scopeProgram 1 (cfg .start WLbl.fin (b :: bs) o (wkey noCtr k f 0))
+      (hlt .reject bs o (wkey noCtr k f 0)) :=
   RunsTo.one (step_inputDone_cons (M := scopeProgram) WLbl.fin WLbl.verdict rfl .start b bs o
-    (wkey k f 0))
+    (wkey noCtr k f 0))
 
 /-! ### The decision -/
 
@@ -1479,7 +1483,7 @@ theorem scopeReader_decides (bs : List Bool) :
       obtain ⟨j, bs', o', cs', hj, hrun⟩ :=
         numCtr_fail (M := scopeProgram) (L1 := WLbl.sl1) (L2 := WLbl.sl2) (cont := WLbl.sloop)
           (d := Ctr.c0) rfl rfl u.2.length u.2 le_rfl hn ((encStateB u.1).reverse ++ [])
-          (wkey u.1 0 0)
+          (wkey noCtr u.1 0 0)
       refine ⟨2 * idxOf u.1 + 4 + j, hlt .reject bs' o' cs', ?_,
         RunsTo.trans hkeyrun hrun, halted_hlt _ _ _ _, ?_⟩
       · rw [scopeBound]
@@ -1543,10 +1547,10 @@ theorem scopeReader_decides (bs : List Bool) :
         have hsb := scanBound_le (idxOf u.1) bs.length hidxk w.1 hmemidx
         have hscan : RunsTo scopeProgram j3
             (cfg .start WLbl.sloop v.2 ((encNum v.1).reverse ++ ((encStateB u.1).reverse ++ []))
-              (wkey u.1 0 v.1))
+              (wkey noCtr u.1 0 v.1))
             (cfg .start WLbl.fin w.2
               ((elemsBitsOf w.1).reverse ++ ((encNum v.1).reverse
-                ++ ((encStateB u.1).reverse ++ []))) (wkey u.1 (0 + countMatches u.1 w.1) 0)) := by
+                ++ ((encStateB u.1).reverse ++ []))) (wkey noCtr u.1 (0 + countMatches u.1 w.1) 0)) := by
           rw [hitems]
           rw [hlenw] at hrun3
           exact hrun3
@@ -1576,7 +1580,7 @@ theorem scopeReader_decides (bs : List Bool) :
         | b :: rest =>
           refine ⟨2 * idxOf u.1 + 4 + (2 * v.1 + 2) + j3 + 1,
             hlt .reject rest ((elemsBitsOf w.1).reverse ++ ((encNum v.1).reverse
-              ++ ((encStateB u.1).reverse ++ []))) (wkey u.1 (0 + countMatches u.1 w.1) 0), ?_,
+              ++ ((encStateB u.1).reverse ++ []))) (wkey noCtr u.1 (0 + countMatches u.1 w.1) 0), ?_,
             RunsTo.trans (RunsTo.trans (RunsTo.trans hkeyrun hpre) hscan) ?_,
             halted_hlt _ _ _ _, ?_⟩
           · rw [scopeBound]
@@ -1612,5 +1616,7 @@ and the verdict is the flag — provided the input was exhausted. -/
 `restoreStmt` placed at the query decoder's finish label moves the echoed encoding back onto
 the input stack, in its original order — so a machine that reads the query continues into a
 *validating* traversal of the same bits, with every counter empty. -/
+
+end Framed
 
 end Silmaril.Proofs.Computability.Pds.Work
