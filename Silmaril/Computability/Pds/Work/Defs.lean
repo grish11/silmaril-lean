@@ -198,6 +198,33 @@ def scopeOk (bs : List Bool) : Bool :=
   | some ((x, ss), []) => decide (x ∈ ss)
   | _ => false
 
+/-- **The validator's counter state**, as the heights of the stacks it uses: the key and its
+tag, the current item and its tag, the two copies of each, the flag, and the list counter.
+Every stage below moves between states of this shape. -/
+def wst (nk nkt ni nit na nat nb nbt fl rem : Nat) : Ctr → List Unit
+  | .key => List.replicate nk ()
+  | .keyTag => List.replicate nkt ()
+  | .item => List.replicate ni ()
+  | .itemTag => List.replicate nit ()
+  | .aux => List.replicate na ()
+  | .auxTag => List.replicate nat ()
+  | .bak => List.replicate nb ()
+  | .bakTag => List.replicate nbt ()
+  | .flag => List.replicate fl ()
+  | .c0 => List.replicate rem ()
+  | _ => []
+
+/-- The state between items: only the key, the flag and the loop counter are loaded. -/
+def wkey (k : Nat ⊕ Nat) (fl rem : Nat) : Ctr → List Unit :=
+  wst (idxOf k) (tagOf k) 0 0 0 0 0 0 fl rem
+
+/-- How many of the listed indices match the key. -/
+def countMatches (k : Nat ⊕ Nat) (ss : List (Nat ⊕ Nat)) : Nat :=
+  (ss.filter fun x => x == k).length
+
+/-- The bits of a list's elements, concatenated. -/
+def elemsBitsOf (ss : List (Nat ⊕ Nat)) : List Bool := ss.flatMap encStateB
+
 /-- The transitions one item costs, as a bound: tallying it, duplicating and restoring the
 key, the two comparisons, the flag and the four clears. -/
 def itemBound (kk : Nat) (x : Nat ⊕ Nat) : Nat := 4 * idxOf x + 6 * kk + 32
