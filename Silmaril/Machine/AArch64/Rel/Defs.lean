@@ -3,28 +3,47 @@ module
 public import Silmaril.Machine.AArch64.Step.Defs
 
 /-!
-# AArch64 execute, written as rules: `ExecRel`
+# AArch64 written as rules: `ExecRel` for one instruction, `Step` for a whole step
+
+Two relations, written as rules from the Arm text.
 
 `ExecRel instr m o` means: executing the decoded instruction `instr` in the machine state
 `m` ends with the outcome `o`. It is a second description of what one decoded instruction
 does, written as rules from the Arm instruction pages. The first description is the
-function `Instr.exec` of `Silmaril.Machine.AArch64.Step.Defs` (the runner). The rules are
-not defined by calling the runner. How far the two descriptions are independent of each
-other is said under "What is shared with the runner, and what is not".
+function `Instr.exec` of `Silmaril.Machine.AArch64.Step.Defs` (the runner).
 
-There is one rule for each Arm page and for each way the page can go, nine rules in all:
+`Step m o` means: one whole step of the machine in the state `m` ends with the outcome `o`.
+A whole step is the fetch, the decoding, the guard at the last instruction address, and
+the execution of the decoded instruction. It is a second description of `MState.step` of
+the same module, which is the runner for a whole step.
+
+Neither relation is defined by calling the runner. How far the descriptions are independent
+of each other is said under "What is shared with the runner, and what is not" for `ExecRel`
+and under "A whole step: `Step`" for `Step`.
+
+`ExecRel` has one rule for each Arm page and for each way the page can go, nine rules in
+all:
 
 * `ret`: RET.
 * `add`, `adds`, `sub`, `subs`: ADD, ADDS, SUB and SUBS (shifted register).
 * `cselHolds`, `cselElse`: CSEL when the condition holds, and when it does not.
 * `csinvHolds`, `csinvElse`: CSINV, in the same two ways.
 
-Every rule ends in `retired`, with the memory unchanged.
+Every rule of `ExecRel` ends in `retired`, with the memory unchanged.
+
+`Step` has four more rules, one for each way a step can end:
+
+* `fetchFails`: no word could be fetched at the PC.
+* `decodeRejects`: the fetched word is not decoded by the model.
+* `lastAddress`: the PC is the last instruction address.
+* `executes`: the decoded instruction is executed by a rule of `ExecRel`.
 
 ## Sources
 
-Arm A64 ISA XML 2026-09 and Arm ARM DDI 0487 M.d. A rule is the Operation section of its
-page, and then the PC. The quotations leave out the blank lines of the pages.
+Arm A64 ISA XML 2026-09 and Arm ARM DDI 0487 M.d. A rule of `ExecRel` is the Operation
+section of its page, and then the PC. The quotations leave out the blank lines of the
+pages. This section and the next four are about `ExecRel`; the sources of `Step` are in
+the section "A whole step: `Step`".
 
 The rules are stated for every `Instr`, also for the two kinds that `decode` never gives
 because the Decode section of the add/subtract pages makes them UNDEFINED
@@ -98,7 +117,8 @@ The functions these pages call, all in `shared_pseudocode.xml`:
 
 **Shared.** `State.readX`, `State.writeX`, `State.setPC`, `State.setNZCV` and `shiftReg`.
 These have no second version: the rules and the runner use the same five functions. A
-mistake in one of them would be in both descriptions.
+mistake in one of them would be in both descriptions. `Step` shares three more pieces with
+the runner: `fetch`, `decode` and `lastInstrAddress` (section "A whole step: `Step`").
 
 **Not shared.** The flags and the conditions.
 
@@ -142,14 +162,15 @@ Agreement does **not** show:
 ## The PC
 
 The Operation sections of the six pages that do not branch do not mention the PC. Eight
-rules give `PC + 4`, added on 64 bits: `address_of_next_instruction =
+rules of `ExecRel` give `PC + 4`, added on 64 bits: `address_of_next_instruction =
 address_of_current_instruction + size_of_executed_instruction` (Arm ARM D7.2.1,
 p. D7-7640). The ninth, `ret`, sets the PC to the register value.
 
 At `lastInstrAddress` (`0xFFFF_FFFF_FFFF_FFFC`) the sum `PC + 4` wraps to 0, where Arm says
-the PC "becomes UNKNOWN" (Arm ARM D7.2.1, p. D7-7640). The rules have this case too, as
-`Instr.exec` has. The guard for that address is in `MState.step`, which does not execute
-an instruction there; it is no part of these rules.
+the PC "becomes UNKNOWN" (Arm ARM D7.2.1, p. D7-7640). The rules of `ExecRel` have this
+case too, as `Instr.exec` has. The guard for that address is no part of the rules of
+`ExecRel`. It is the rule `lastAddress` of `Step`, as in the runner it is in `MState.step`:
+neither executes an instruction there.
 
 ## RET: what is left out
 
@@ -169,6 +190,91 @@ Address tagging is taken to be off. `AArch64_BranchAddr`
 With address tagging on for instruction addresses, bits 63:56 of the PC are not taken from
 the register (Arm ARM D8.8.2). See "Assumptions" in `Silmaril.Machine.AArch64.Step.Defs`.
 
+## A whole step: `Step`
+
+`Step m o` has four rules. They follow the five steps listed under "One step" in
+`Silmaril.Machine.AArch64.Step.Defs`; the rule `fetchFails` covers the first two.
+
+1. `fetchFails`: `fetch` gives no word at the PC. The outcome is `fetchFault`. `fetch`
+   fails when PC bits `[1:0]` are not `00`, or when the read of four bytes at the PC with
+   execute permission fails.
+2. `decodeRejects`: a word is fetched and `decode` gives `none` for it. The outcome is
+   `unsupported word`.
+3. `lastAddress`: a word is fetched and the PC is `lastInstrAddress`
+   (`0xFFFF_FFFF_FFFF_FFFC`). The outcome is `unsupported word`.
+4. `executes`: a word is fetched, it decodes to `instr`, the PC is not `lastInstrAddress`,
+   and `ExecRel instr m o` holds. The outcome is `o`.
+
+**The Arm lines.**
+
+* `fetchFails`, a misaligned PC. `AArch64_CheckPCAlignment`,
+  `shared_pseudocode.xml:11346-11353`:
+
+  ```
+  let pc : bits(64) = ThisInstrAddr{}();
+  if pc[1:0] != '00' then
+      AArch64_PCAlignmentFault();
+  end;
+  ```
+
+  R_QCCWG: "If bits [1:0] of the PC are not 0b00, there is a misaligned PC." R_SJLDM: "The
+  execution of an instruction with a misaligned PC generates a synchronous PC Alignment
+  exception on that instruction." (Arm ARM D1.4.10.1, p. D1-7258.)
+* `fetchFails`, the read fails. "A64 instructions have a fixed length of 32 bits and are
+  always little-endian." (Arm ARM B2.9.2, p. B2-316.) Of the three permissions of a region
+  the model's fetch tests execute only: the `AccessType_IFETCH` branch of
+  `AArch64_S1CheckPermissions`, `shared_pseudocode.xml:26476-26488`, faults when
+  `s1perms.x == '0'`, and does not test read permission. That branch has two more causes
+  of a fault that the model does not have: a permission overlay and Device memory. In Arm
+  the alignment check comes first: the list of Arm ARM D1.4.5.6, R_ZFGJP (pp. D1-7230 to
+  D1-7231), has "PC alignment fault exception" at priority 6 and "Instruction Abort
+  exceptions, including exceptions generated by an MMU fault for the translation of an
+  instruction fetch, that are not covered by priorities 9 or 11" at priority 8. The model
+  merges the two exceptions into the one outcome `fetchFault` (see "What is merged:
+  `fetchFault`" in `Silmaril.Machine.AArch64.Step.Defs`), so the rule has one premise for
+  both, and no statement about `Step` shows which check came first.
+* `decodeRejects`. "An attempt to execute an unallocated instruction is UNDEFINED, unless
+  the behavior is otherwise defined in this Manual." (Arm ARM C1.1, p. C1-347.) `decode`
+  also gives `none` for allocated instructions outside the modelled slice. So `unsupported`
+  is wider than UNDEFINED, and it is no claim about hardware.
+* `lastAddress`. "If the address calculation performed after executing an instruction
+  overflows 0xFFFF_FFFF_FFFF_FFFF, the program counter becomes UNKNOWN." (Arm ARM D7.2.1,
+  p. D7-7640.) The model makes no claim at that PC. This is wider than what Arm leaves
+  open: for an instruction that does not branch Arm makes only the PC UNKNOWN, and RET sets
+  the PC itself (see "The last instruction address" in
+  `Silmaril.Machine.AArch64.Step.Defs`).
+* `executes`. The Operation section of the instruction's page, through `ExecRel`.
+
+**Rules 2 and 3 overlap.** `lastAddress` has no premise about `decode`. At
+`lastInstrAddress` a fetched word gives `unsupported word` whether or not it decodes. When
+the word there does not decode, `decodeRejects` and `lastAddress` both apply, and they give
+the same outcome. So the rules still allow exactly one outcome in every state
+(`Step.unique` and `Step.of_step` in `Silmaril.Machine.AArch64.Rel.Thms`).
+
+**Shared with the runner.** `fetch`, `decode` and `lastInstrAddress`, and through `ExecRel`
+its five functions `State.readX`, `State.writeX`, `State.setPC`, `State.setNZCV` and
+`shiftReg`. None of them has a second version. A mistake in a shared piece is in both the
+rules and the runner: for example a word that `decode` takes for the wrong instruction, or
+a wrong permission test in `fetch`.
+
+**No instruction behaviour is added.** What an instruction does is in `ExecRel` alone. The
+rule `executes` passes the outcome of `ExecRel` on. `Step` adds the three ways a step ends
+without executing an instruction, and the conditions under which one is executed.
+
+**How independent `Step` is of the runner.** Less than `ExecRel` is. The premises of the
+four rules are the hypotheses of four statements about the runner in
+`Silmaril.Machine.AArch64.Step.Thms`: `MState.step_fetchFault`,
+`MState.step_unsupported_of_decode_none`, `MState.step_unsupported_of_last_address` and
+`MState.step_of_fetch_decode`, with `ExecRel` in the place of `Instr.exec` in the last.
+Nothing in `Step` is computed in a second way: the flags and the conditions, where the two
+descriptions differ, are inside `ExecRel`. What `Step` states by itself is which of the
+four ways a step ends under which conditions, and with which word.
+
+**Agreement.** `Step.iff_step` in `Silmaril.Machine.AArch64.Rel.Thms`: `Step m o` holds
+exactly when `MState.step m` is `o`. It shows that the rules and the runner put fetch,
+decode, the guard and execute together in the same way. It does not check the shared
+pieces, and it says nothing about hardware.
+
 ## Compared with sail-arm
 
 The rules were compared with sail-arm at revision
@@ -181,6 +287,12 @@ The rules were compared with sail-arm at revision
 No difference in the modelled behaviour was found. Sail's add/subtract clause writes the
 flags before the register and the XML writes the register first; the two writes do not
 affect each other. The rules were written from the XML, not from Sail.
+
+The parts of a step in the premises of `Step` were compared with sail-arm's `__FetchInstr`
+(`fetch.sail:194-206`) and `__InstructionExecute` (`fetch.sail:281-341`) at the same
+revision; the attribution for that order is in `Silmaril.Machine.AArch64.Step.Defs`. Sail
+has no counterpart of the rule `lastAddress`: after an instruction that did not branch it
+adds the instruction length to the PC on 64 bits (`fetch.sail:331-333`).
 
 This is a handwritten model. It follows the Arm text; it makes no claim of equivalence
 with the ASL or with Sail.
@@ -266,5 +378,52 @@ inductive ExecRel : Instr → MState → Outcome → Prop where
       ExecRel (.condSelect w .csinv rd rn rm cond) m
         (.retired ⟨(m.core.writeX w rd (~~~(m.core.readX w rm))).setPC (m.core.pc + 4),
           m.memory⟩)
+
+/-- `Step m o`: one whole step of the machine in the state `m` ends with the outcome `o`.
+Four rules, one for each way a step can end: no word is fetched, the word is not decoded,
+the PC is the last instruction address, or the decoded instruction is executed by a rule
+of `ExecRel`.
+
+The rules use `fetch`, `decode`, `lastInstrAddress` and `ExecRel`. They are not defined by
+calling the runner. The Arm lines are quoted in the module documentation, section "A whole
+step: `Step`". -/
+inductive Step : MState → Outcome → Prop where
+  /-- The fetch at the PC fails: the outcome is `fetchFault`. `fetch` fails when PC bits
+  `[1:0]` are not `00` (`AArch64_CheckPCAlignment`, `shared_pseudocode.xml:11346-11353`;
+  R_QCCWG and R_SJLDM, Arm ARM D1.4.10.1, p. D1-7258), or when the read of four bytes at the
+  PC, little-endian and with execute permission, fails (Arm ARM B2.9.2, p. B2-316;
+  `shared_pseudocode.xml:26476-26488`). Arm has two exceptions here, the PC Alignment
+  exception and the Instruction Abort, and checks the alignment first (Arm ARM D1.4.5.6,
+  R_ZFGJP, pp. D1-7230 to D1-7231: priority 6 before priority 8). The model merges them
+  into `fetchFault`, so this rule does not show which of the two it was. -/
+  | fetchFails {m : MState} (failed : fetch m.memory m.core.pc = none) : Step m .fetchFault
+  /-- A word is fetched and `decode` gives `none` for it: the outcome is `unsupported word`,
+  and the model makes no claim about the step. "An attempt to execute an unallocated
+  instruction is UNDEFINED, unless the behavior is otherwise defined in this Manual." (Arm
+  ARM C1.1, p. C1-347.) `decode` also gives `none` for allocated instructions outside the
+  modelled slice, so `unsupported` is wider than UNDEFINED and is no claim about
+  hardware. -/
+  | decodeRejects {m : MState} {word : BitVec 32}
+      (fetched : fetch m.memory m.core.pc = some word) (rejected : decode word = none) :
+      Step m (.unsupported word)
+  /-- A word is fetched and the PC is `lastInstrAddress` (`0xFFFF_FFFF_FFFF_FFFC`): the
+  outcome is `unsupported word`. "If the address calculation performed after executing an
+  instruction overflows 0xFFFF_FFFF_FFFF_FFFF, the program counter becomes UNKNOWN." (Arm
+  ARM D7.2.1, p. D7-7640.) The model makes no claim there, which is wider than what Arm
+  leaves open (see "The last instruction address" in `Silmaril.Machine.AArch64.Step.Defs`).
+
+  The rule has no premise about `decode`, on purpose: at this PC a fetched word gives
+  `unsupported word` whether or not it decodes. When the word does not decode,
+  `decodeRejects` applies as well, and the two rules give the same outcome. -/
+  | lastAddress {m : MState} {word : BitVec 32}
+      (fetched : fetch m.memory m.core.pc = some word) (last : m.core.pc = lastInstrAddress) :
+      Step m (.unsupported word)
+  /-- A word is fetched, it decodes to `instr`, and the PC is not `lastInstrAddress`: the
+  outcome is the one that a rule of `ExecRel` gives for `instr` in the same state. That is
+  the Operation section of the instruction's Arm page, and then the PC; the Arm lines are at
+  the rules of `ExecRel`. This rule adds no instruction behaviour. -/
+  | executes {m : MState} {word : BitVec 32} {instr : Instr} {o : Outcome}
+      (fetched : fetch m.memory m.core.pc = some word) (decoded : decode word = some instr)
+      (notLast : m.core.pc ≠ lastInstrAddress) (rule : ExecRel instr m o) : Step m o
 
 end Silmaril.Machine.AArch64
