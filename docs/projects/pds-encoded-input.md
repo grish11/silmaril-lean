@@ -117,10 +117,11 @@ Charged: the solver core, exactly as in [the charged model](pds-charged-cost.md)
 canonicalizations, dedup and union, the fixed-point tests, the loop, the final Boolean suffix
 tables, the table lookups and scans.
 
-**Not charged:** the decoder. `decQuery` and `Query.wellFormed` run uncharged in
-`decideEncoded`, so `encodedCharge` is the charge of the *core*, not of the whole decision
-procedure. Both are scans of the input and of the decoded structure, so they should cost
-polynomially; nothing here proves that, and it is the first thing a follow-up should charge.
+**Not charged in this topic:** the decoder. `decQuery` and `Query.wellFormed` run
+uncharged in `decideEncoded`, so `encodedCharge` is the charge of the *core*. They are
+charged, with polynomial bounds in the token length on every input, in
+[the encoded checker](pds-encoded-checker.md), which also strengthens the validation until
+the accepted strings are a reachability language.
 
 ## The bound has the shape of this repository's exponential clock
 
@@ -189,7 +190,8 @@ and it is missing, concretely:
    symbols. A `Tok`-to-`Bool` widening (two bits per token, so lengths change by a factor of
    two) plus a `List Bool`-to-`Nat` reading, or a `List Tok`-valued language notion, does not
    exist.
-3. **No charged decoder**, as above.
+3. **No charged decoder** — now supplied by [the encoded checker](pds-encoded-checker.md),
+   which leaves the fuel arithmetic as the remaining uncharged operation.
 4. The front-end lemma above, and `PopsOne` with the pop-length and bottom-marker
    normalizations of [the reduction](alternating-pushdown-systems.md).
 
