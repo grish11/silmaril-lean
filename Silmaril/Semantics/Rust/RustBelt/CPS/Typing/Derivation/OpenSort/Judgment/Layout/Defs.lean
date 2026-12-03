@@ -61,26 +61,46 @@ def LayoutContents.subst (σ : Substitution Γ Δ) : LayoutContents Γ → Layou
   | .typed ty => .typed (ty.subst σ)
   | .uninit width => .uninit (width.subst σ)
 
-/-- Packed pointees for layout paths. An owning pointer can carry an
-evaluated denominator even when nested under a reference. Each pointer
-constructor itself occupies one cell. -/
-inductive LayoutType (Γ : List VarSort) where
-  | plain : Ty Γ → LayoutType Γ
-  | owned : LayoutWidth Γ → LayoutType Γ → LayoutType Γ
-  | unique : LftTerm Γ → LayoutType Γ → LayoutType Γ
-  | shared : LftTerm Γ → LayoutType Γ → LayoutType Γ
+mutual
+  /-- Packed pointees for layout paths. Products retain field order, and
+  each pointer can contain a layout-dependent pointee. -/
+  inductive LayoutType (Γ : List VarSort) where
+    | plain : Ty Γ → LayoutType Γ
+    | owned : LayoutWidth Γ → LayoutType Γ → LayoutType Γ
+    | unique : LftTerm Γ → LayoutType Γ → LayoutType Γ
+    | shared : LftTerm Γ → LayoutType Γ → LayoutType Γ
+    | product : LayoutTypes Γ → LayoutType Γ
 
-noncomputable def LayoutType.interp (env : Env GF Γ) : LayoutType Γ → Packed.PackedType GF
-  | .plain ty => (ty.interp env).ty
-  | .owned allocation ty => Shared.OwnedPointer.packedOwnPtr (allocation.interp env) (ty.interp env)
-  | .unique κ ty => Shared.UniqueRef.packedUniqueRef (env.resolveLft κ) (ty.interp env)
-  | .shared κ ty => Packed.sharedRef (env.resolveLft κ) (ty.interp env)
+  inductive LayoutTypes (Γ : List VarSort) where
+    | nil : LayoutTypes Γ
+    | cons : LayoutType Γ → LayoutTypes Γ → LayoutTypes Γ
+end
 
-def LayoutType.subst (σ : Substitution Γ Δ) : LayoutType Γ → LayoutType Δ
-  | .plain ty => .plain (ty.subst σ)
-  | .owned allocation ty => .owned (allocation.subst σ) (ty.subst σ)
-  | .unique κ ty => .unique (κ.replace σ) (ty.subst σ)
-  | .shared κ ty => .shared (κ.replace σ) (ty.subst σ)
+mutual
+  noncomputable def LayoutType.interp (env : Env GF Γ) : LayoutType Γ → Packed.PackedType GF
+    | .plain ty => (ty.interp env).ty
+    | .owned allocation ty => Shared.OwnedPointer.packedOwnPtr (allocation.interp env) (ty.interp env)
+    | .unique κ ty => Shared.UniqueRef.packedUniqueRef (env.resolveLft κ) (ty.interp env)
+    | .shared κ ty => Packed.sharedRef (env.resolveLft κ) (ty.interp env)
+    | .product fields => Packed.packedProduct (fields.interp env)
+
+  noncomputable def LayoutTypes.interp (env : Env GF Γ) : LayoutTypes Γ → List (Packed.PackedType GF)
+    | .nil => []
+    | .cons ty fields => ty.interp env :: fields.interp env
+end
+
+mutual
+  def LayoutType.subst (σ : Substitution Γ Δ) : LayoutType Γ → LayoutType Δ
+    | .plain ty => .plain (ty.subst σ)
+    | .owned allocation ty => .owned (allocation.subst σ) (ty.subst σ)
+    | .unique κ ty => .unique (κ.replace σ) (ty.subst σ)
+    | .shared κ ty => .shared (κ.replace σ) (ty.subst σ)
+    | .product fields => .product (fields.subst σ)
+
+  def LayoutTypes.subst (σ : Substitution Γ Δ) : LayoutTypes Γ → LayoutTypes Δ
+    | .nil => .nil
+    | .cons ty fields => .cons (ty.subst σ) (fields.subst σ)
+end
 
 /-- An owned slice carries its allocation denominator independently of its
 own width. A plain entry keeps its original sorted interpretation. -/

@@ -39,14 +39,29 @@ private theorem layout_contents_subst (contents : LayoutContents Γ) (σ : Subst
   | typed ty => simp only [LayoutContents.subst, LayoutContents.interp, Ty.interp_subst]
   | uninit width => simp only [LayoutContents.subst, LayoutContents.interp, layout_width_subst]
 
-theorem layout_type_subst (ty : LayoutType Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
-    (ty.subst σ).interp env = ty.interp (σ.environment env) := by
-  induction ty with
-  | plain ty => simp only [LayoutType.subst, LayoutType.interp, Ty.interp_subst]
-  | owned allocation ty ih =>
-    simp only [LayoutType.subst, LayoutType.interp, layout_width_subst, ih]
-  | unique κ ty ih => simp only [LayoutType.subst, LayoutType.interp, LftTerm.interp_subst, ih]
-  | shared κ ty ih => simp only [LayoutType.subst, LayoutType.interp, LftTerm.interp_subst, ih]
+mutual
+  theorem layout_type_subst (ty : LayoutType Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
+      (ty.subst σ).interp env = ty.interp (σ.environment env) := by
+    cases ty with
+    | plain ty => simp only [LayoutType.subst, LayoutType.interp, Ty.interp_subst]
+    | owned allocation ty =>
+      simp only [LayoutType.subst, LayoutType.interp, layout_width_subst, layout_type_subst ty σ env]
+    | unique κ ty =>
+      simp only [LayoutType.subst, LayoutType.interp, LftTerm.interp_subst, layout_type_subst ty σ env]
+    | shared κ ty =>
+      simp only [LayoutType.subst, LayoutType.interp, LftTerm.interp_subst, layout_type_subst ty σ env]
+    | product fields =>
+      simp only [LayoutType.subst, LayoutType.interp, layout_types_subst fields σ env]
+  termination_by structural ty
+
+  theorem layout_types_subst (fields : LayoutTypes Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
+      (fields.subst σ).interp env = fields.interp (σ.environment env) := by
+    cases fields with
+    | nil => rfl
+    | cons ty fields =>
+      simp only [LayoutTypes.subst, LayoutTypes.interp, layout_type_subst ty σ env, layout_types_subst fields σ env]
+  termination_by structural fields
+end
 
 theorem layout_resource_subst (entry : LayoutResource Γ) (σ : Substitution Γ Δ) (env : Env GF Δ) :
     (entry.subst σ).interp env = entry.interp (σ.environment env) := by
