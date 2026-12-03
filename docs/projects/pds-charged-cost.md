@@ -153,15 +153,18 @@ the solver's. Between that and a complexity-class statement there is still:
 - **no machine.** Nothing relates `Charged` to `Silmaril.Computability.Complexity`, to the
   clocked TM2 programs of `UniformHaltingClock`, or to any machine semantics. A charge is
   not a running time until a machine is charged for it.
-- **no encoding.** `cmp` is a parameter, not a cost derived from an encoding of states and
-  letters into bits; the list cells are cells, not words of a tape; and nothing fixes how a
-  system, an automaton or a configuration is written down. With a bit-level encoding the
-  atom comparisons would cost the encoding's width, which is where `cmp` would have to come
-  from.
+- **no encoding** *in this topic*. `cmp` is a parameter here, not a cost derived from an
+  encoding, and nothing in this topic fixes how a system, an automaton or a configuration is
+  written down. [The encoded-input topic](pds-encoded-input.md) now supplies a finite
+  four-token encoding, bounds every size parameter by the encoded length, and justifies the
+  comparison charge from it — but the list cells are still cells rather than words of a
+  tape, and no machine is charged for them.
 - **no input measure for the decision problem.** The size parameter measures the *solver's*
-  input (states, letters, system syntax, base automaton, stack). For a statement about
-  alternating pushdown acceptance one needs the size of the *machine and word*, and the
-  compilation `ofMachine` / `targetAutomatonOf` — which is not charged here — related to it.
+  input (states, letters, system syntax, base automaton, stack);
+  [the encoded-input topic](pds-encoded-input.md) ties that to the length of an input string.
+  For a statement about alternating pushdown *acceptance* one still needs the size of the
+  machine and word, and the compilation `ofMachine` / `targetAutomatonOf` — which is charged
+  nowhere — related to it; that topic states the outstanding front-end lemma exactly.
 - `PopsOne`, the pop-length and bottom-marker normalizations of
   [the reduction](alternating-pushdown-systems.md), and the state-partitioned presentation
   of [the alternating topic](pushdown-alternating.md) remain open, so the decision problem
