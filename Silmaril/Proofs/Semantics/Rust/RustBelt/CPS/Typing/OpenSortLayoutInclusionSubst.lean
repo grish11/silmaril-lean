@@ -2,6 +2,8 @@ module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Layout.Inclusion.Defs
 
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Recursive.Subtype.Thms
+
 public section
 
 namespace Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort
@@ -12,16 +14,6 @@ open CPS CPS.Typing CPS.Typing.OpenSort
 variable {Γ Δ : List VarSort}
 variable {E : Edges Γ} {L : LocalLifetimes Γ}
 
-private theorem incl_subst {short long : LftTerm Γ} (witness : LifetimeIncl E L short long)
-    (σ : Substitution Γ Δ) :
-    LifetimeIncl (E.replace σ) (L.replace σ) (short.replace σ) (long.replace σ) := by
-  induction witness with
-  | refl κ => exact .refl (κ.replace σ)
-  | localParent entry parent =>
-    exact .localParent (List.mem_map.mpr ⟨_, entry, rfl⟩) (List.mem_map.mpr ⟨_, parent, rfl⟩)
-  | externalEdge edge => exact .externalEdge (List.mem_map.mpr ⟨_, edge, rfl⟩)
-  | trans _ _ first second => exact .trans first second
-
 private theorem alive_subst {κ : LftTerm Γ} (witness : LifetimeAlive E L κ) (σ : Substitution Γ Δ) :
     LifetimeAlive (E.replace σ) (L.replace σ) (κ.replace σ) := by
   induction witness with
@@ -30,7 +22,7 @@ private theorem alive_subst {κ : LftTerm Γ} (witness : LifetimeAlive E L κ) (
     intro p member
     obtain ⟨source, available, rfl⟩ := List.mem_map.mp member
     exact ih source available
-  | viaInclusion _ incl ih => exact .viaInclusion ih (incl_subst incl σ)
+  | viaInclusion _ incl ih => exact .viaInclusion ih (incl.subst σ)
 
 mutual
   private theorem width_subst (ty : LayoutType Γ) (σ : Substitution Γ Δ) :
@@ -119,9 +111,9 @@ theorem layout_incl_subst {T U : LayoutResources Γ} (witness : LayoutIncl E L T
     exact .merge _ _ _ (by cases fields <;> exact nonempty)
   | borrow path allocation ty κ => exact .borrow (path.subst σ) (allocation.subst σ) (ty.subst σ) (κ.replace σ)
   | reborrowUnique path ty long short incl =>
-    exact .reborrowUnique (path.subst σ) (ty.subst σ) (long.replace σ) (short.replace σ) (incl_subst incl σ)
+    exact .reborrowUnique (path.subst σ) (ty.subst σ) (long.replace σ) (short.replace σ) (incl.subst σ)
   | reborrowShared path ty long short incl =>
-    exact .reborrowShared (path.subst σ) (ty.subst σ) (long.replace σ) (short.replace σ) (incl_subst incl σ)
+    exact .reborrowShared (path.subst σ) (ty.subst σ) (long.replace σ) (short.replace σ) (incl.subst σ)
   | share path ty κ alive => exact .share (path.subst σ) (ty.subst σ) (κ.replace σ) (alive_subst alive σ)
   | ownedContents path allocation ty => exact .ownedContents (path.subst σ) (allocation.subst σ) (ty.subst σ)
 

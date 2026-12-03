@@ -15,6 +15,11 @@ open Borrow
 variable {GF : BundledGFunctors} [TypeG GF]
 local bi (IProp GF)
 
+/-- The generated call-to-parent edge follows from lending the child
+and using the caller's child-to-parent external edge. -/
+theorem external_certificate : signature.ExternalCertificate selection external locals [lifetime] :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.LayoutCallExample.external_certificate
+
 theorem program_valid : program.Valid GF :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.LayoutCallExample.program_valid
 
