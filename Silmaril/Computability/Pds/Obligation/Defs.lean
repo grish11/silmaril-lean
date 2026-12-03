@@ -148,6 +148,11 @@ def satStepDp (states : List ((P ⊕ X))) (s : System P Γ) (A : Automaton (P �
 An explicit count of joins and deduplication comparisons. These are definitions, not
 measurements: nothing charges them to a machine. -/
 
+/-- The cost one fold step is charged at the sizes the cardinality bound allows: `N` joins
+per accumulator element and `N²` comparisons for the deduplication, with `N` a bound on both
+list lengths. -/
+abbrev stepBound (N : Nat) : Nat := N * N + N * N * (N * N)
+
 /-- One join per pair, and one comparison per pair of results for the deduplication. -/
 def joinStepCost (acc opts : List (List S)) : Nat :=
   acc.length * opts.length + acc.length * opts.length * (acc.length * opts.length)

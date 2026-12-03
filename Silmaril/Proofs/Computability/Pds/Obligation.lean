@@ -311,9 +311,6 @@ section Cost
 
 variable [DecidableEq S] [DecidableEq Γ]
 
-/-- The cost one fold step is charged, at the sizes the cardinality bound allows. -/
-abbrev stepBound (N : Nat) : Nat := N * N + N * N * (N * N)
-
 omit [DecidableEq Γ] in
 /-- **The fold's cost recurrence, in closed form**: one bounded step per item. -/
 theorem joinAllCost_le {states : List S} {opts : α → List (List S)} {N : Nat}

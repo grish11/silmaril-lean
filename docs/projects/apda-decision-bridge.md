@@ -152,13 +152,17 @@ implementation is knowingly naive:
   every occurrence of that suffix, and `satStep` recomputes every rule's candidates from
   scratch at every round.
 
-A later **costed** implementation should instead: use a canonical subset representation
-(a sorted deduplicated list, a bitset over the state list, or `Finset`) so that equal sets
-are equal objects; deduplicate during the prefix conjunction and the union rather than only
-at edge creation; and memoize per (suffix, state) rather than materializing the recursive
-Cartesian trees. Only then is there anything whose running time could be bounded, and only
-after that — plus an encoding with a size measure and a charged machine semantics — could
-any complexity-class statement be attempted. **None of that is claimed here.**
+A **costed** implementation now exists, in
+[the obligation-set dynamic program](pds-obligation-table.md): one canonical table per
+suffix computed right to left, an incremental fold that canonicalizes and deduplicates at
+every step instead of materializing the Cartesian product, with every intermediate step
+proved to stay within `2 ^ |states|` and an explicit cost recurrence with a proved closed
+form. It is proved to compute the same `Leads` semantics, and its optimized round is proved
+to propose exactly the same edges as the original — but **the solver and this bridge have
+not been switched over to it yet**, so the decision procedure's current runtime is still the
+old enumeration's. Even after the substitution, a complexity-class statement would need an
+encoding with a size measure and a charged machine semantics. **None of that is claimed
+here.**
 
 ## What remains for an EXPTIME statement
 
