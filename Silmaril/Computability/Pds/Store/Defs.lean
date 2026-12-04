@@ -66,14 +66,17 @@ inductive WSym where
   | sep
   /-- One token of a record. -/
   | tok (t : Tok)
+  /-- The end of a **store** in a framed sequence of them: what the fold's loop steps over. -/
+  | ssep
   deriving DecidableEq, Repr
 
 instance : Fintype WSym where
-  elems := {.sep, .tok .u, .tok .s, .tok .l, .tok .r}
+  elems := {.sep, .ssep, .tok .u, .tok .s, .tok .l, .tok .r}
   complete := by
     intro x
     cases x with
     | sep => simp
+    | ssep => simp
     | tok t => cases t <;> simp
 
 instance : Inhabited WSym := ⟨.sep⟩
@@ -195,14 +198,24 @@ inductive WLbl where
   | jb2
   /-- Both stores are consumed: enter the candidate loop. -/
   | jdone
+  /-- **The fold**: move the accumulator aside. -/
+  | f1
+  /-- And into the join's first operand. -/
+  | f2
+  /-- Take the next option store off the sequence. -/
+  | f3
+  /-- Put the sequence's marker back, so the candidate loop knows where to stop. -/
+  | f3b
+  /-- And the store into the join's second operand. -/
+  | f4
   deriving DecidableEq, Repr
 
 instance : Fintype WLbl where
   elems := {.cmp, .srd, .kend, .skip, .nkey, .fkey, .fstr, .ans, .sep0, .mv1, .mv2, .loop,
     .next, .cp2, .over, .gcmp, .gsrd, .gend, .gsep, .gtail, .ghead, .gnpr, .gskip, .gnext,
     .gfkey, .gfstr, .gmv, .gmv2, .gclr, .jo1, .jo2, .ji0, .ji1, .je1, .je2, .je3, .jb1,
-    .jb2, .jdone}
-  complete := by intro x; cases x <;> simp
+    .jb2, .jdone, .f1, .f2, .f3, .f3b, .f4}
+  complete := by intro x; cases x <;> decide
 
 instance : Inhabited WLbl := ⟨.cmp⟩
 
@@ -275,12 +288,35 @@ def drain (src : WStk) (self cont : WLbl) : TM2.Stmt wAlph WLbl WSt :=
       (TM2.Stmt.goto fun _ => self))
 
 /-- Move one record from `src` to `dst`, stopping at its separator — which is dropped. At the
+end of `src`, **and at a store separator**, continue at `done` instead, consuming the separator:
+this is how the candidate loop knows where a fold's remaining sequence begins. -/
+def scanRecS (src dst : WStk) (self cont done : WLbl) : TM2.Stmt wAlph WLbl WSt :=
+  TM2.Stmt.pop src (fun w v => { w with sym := v })
+    (TM2.Stmt.branch (fun w => w.sym.isNone)
+      (TM2.Stmt.goto fun _ => done)
+      (TM2.Stmt.branch (fun w => w.sym == some .ssep)
+        (TM2.Stmt.goto fun _ => done)
+        (TM2.Stmt.branch (fun w => w.sym == some .sep)
+          (TM2.Stmt.goto fun _ => cont)
+          (TM2.Stmt.push dst (fun w => w.sym.getD .sep) (TM2.Stmt.goto fun _ => self)))))
+
+/-- Move one record from `src` to `dst`, stopping at its separator — which is dropped. At the
 end of `src` continue at `done` instead. -/
 def scanRec (src dst : WStk) (self cont done : WLbl) : TM2.Stmt wAlph WLbl WSt :=
   TM2.Stmt.pop src (fun w v => { w with sym := v })
     (TM2.Stmt.branch (fun w => w.sym.isNone)
       (TM2.Stmt.goto fun _ => done)
       (TM2.Stmt.branch (fun w => w.sym == some .sep)
+        (TM2.Stmt.goto fun _ => cont)
+        (TM2.Stmt.push dst (fun w => w.sym.getD .sep) (TM2.Stmt.goto fun _ => self))))
+
+/-- Move one **store** of a framed sequence from `src` to `dst`, stopping at the store
+separator, which is dropped: this is how the fold takes the next operand off the sequence. -/
+def scanStore (src dst : WStk) (self cont : WLbl) : TM2.Stmt wAlph WLbl WSt :=
+  TM2.Stmt.pop src (fun w v => { w with sym := v })
+    (TM2.Stmt.branch (fun w => w.sym.isNone)
+      (TM2.Stmt.goto fun _ => cont)
+      (TM2.Stmt.branch (fun w => w.sym == some .ssep)
         (TM2.Stmt.goto fun _ => cont)
         (TM2.Stmt.push dst (fun w => w.sym.getD .sep) (TM2.Stmt.goto fun _ => self))))
 
@@ -385,7 +421,7 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .mv1 => xfer .key .kbk .mv1 .mv2 (fun w => { w with sym := none })
   | .mv2 => xfer2 .kbk .str .key .mv2 .loop (fun w => { w with sym := none })
   | .loop => drain .key .loop .next
-  | .next => scanRec .cand .cbk .next .cp2 .over
+  | .next => scanRecS .cand .cbk .next .cp2 .over
   | .cp2 => xfer .cbk .key .cp2 .cmp (fun _ => { sym := none, eq := true, hit := false })
   -- the generation scan: a prefix match against a frozen table, with the matched record's
   -- tail copied and given a new head
@@ -438,7 +474,18 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .jb1 => xfer .pbk .npre .jb1 .jb2 (fun w => { w with sym := none })
   | .jb2 => drain .key .jb2 .jo1
   | .jdone => drain .npre .jdone .loop
-  | .over => TM2.Stmt.halt
+  -- **The fold's loop head.** With the sequence exhausted the machine halts, the accumulator on
+  -- the store stack; otherwise the accumulator becomes the join's first operand, the next option
+  -- store its second, and the binary join runs again.
+  | .over => TM2.Stmt.pop .cand (fun w v => { w with sym := v })
+      (TM2.Stmt.branch (fun w => w.sym.isNone)
+        TM2.Stmt.halt
+        (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep) (TM2.Stmt.goto fun _ => .f1)))
+  | .f1 => xfer .str .cbk .f1 .f2 (fun w => { w with sym := none })
+  | .f2 => xfer .cbk .out .f2 .f3 (fun w => { w with sym := none })
+  | .f3 => scanStore .cand .cbk .f3 .f3b
+  | .f3b => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .f4)
+  | .f4 => xfer .cbk .npre .f4 .jo1 (fun w => { w with sym := none })
 
 /-- **The store machine, bundled.** The key stack is the input and the store is the output:
 the operations are run from an explicit configuration, and what they leave on `str` is the
@@ -589,11 +636,41 @@ def toMask (r : List Tok) : List Bool := r.map fun t => t == Tok.s
 /-- A mask's symbols, as the join reads and writes them. -/
 def maskSyms (m : List Bool) : List WSym := (maskToks m).map WSym.tok
 
+/-- **A framed sequence of option stores**: each store's records, then a store separator. An
+empty store is one separator — which is how "no choices" is told from "one choice, the empty
+obligation set". The sequence rides on the **candidate stack**, below the separator the
+candidate loop stops at, so every operation that frames that stack frames the sequence. -/
+def seqSyms (stores : List (List (List Tok))) : List WSym :=
+  stores.flatMap fun st => storeSyms st ++ [WSym.ssep]
+
+/-- Where the candidate loop stops: at the end of the stack, or at a store separator — which it
+consumes, leaving the rest of the sequence. -/
+inductive StopMark : List WSym → List WSym → Prop
+  /-- Nothing below the candidates. -/
+  | nil : StopMark [] []
+  /-- A sequence below them. -/
+  | mark (rest : List WSym) : StopMark (WSym.ssep :: rest) rest
+
+/-- Append-if-absent on masks: what the candidate loop does to the store, read back. -/
+def insertMask (m : List Bool) (ms : List (List Bool)) : List (List Bool) :=
+  if m ∈ ms then ms else m :: ms
+
+/-- And over a whole list of them. -/
+def insertAllMask (cs ms : List (List Bool)) : List (List Bool) :=
+  cs.foldl (fun acc c => insertMask c acc) ms
+
 /-- **What the binary join enumerates**: every pair of alternatives, or-ed. One record per pair
 — and the candidate loop then deduplicates them into the accumulator, which is what keeps a
 fold's accumulators inside `2 ^ states.length` (`Thms.join_length_le_two_pow`). -/
 def joinPairs (as bs : List (List Bool)) : List (List Bool) :=
   as.flatMap fun a => bs.map fun b => orMask a b
+
+/-- **The fold, on masks**: one deduplicated binary join per option store, each reading the
+accumulator the last one left. This is `Obligation.joinAll`'s shape, and
+`Thms.joinAll_machine` is the machine running it. -/
+def foldMasks : List (List (List Bool)) → List (List Bool) → List (List Bool)
+  | [], accM => accM
+  | optM :: rest, accM => foldMasks rest (insertAllMask (joinPairs accM optM).reverse [])
 
 /-! ## The bounds
 
@@ -655,5 +732,14 @@ records into the accumulator. The *accumulator* is what a fold carries, and cano
 it at `2 ^ states.length` however many pairs were enumerated on the way. -/
 def joinStepBound (W NA NB NACC : Nat) : Nat :=
   joinBound W NA NB + unionBound W NACC (NA * NB)
+
+/-- **One iteration of the fold**: the loop head, the accumulator moved into the join's first
+operand, the next option store into its second, and the binary step — at the largest the
+accumulator can ever be, which canonicality caps at `2 ^ W`. -/
+def foldStepBound (W NB : Nat) : Nat :=
+  joinStepBound W (2 ^ W) NB 0 + 2 * (2 ^ W * (W + 1)) + 2 * (NB * (W + 1)) + 6
+
+/-- **The whole fold**: one iteration per option store, and the loop head's last look. -/
+def joinAllBound (W NB M : Nat) : Nat := M * foldStepBound W NB + 1
 
 end Silmaril.Computability.Pds.Store

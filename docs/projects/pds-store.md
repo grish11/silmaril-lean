@@ -301,24 +301,113 @@ Every run ends with **every** scratch stack empty, which the examples check alon
 accumulator, and each result is compared against `Obligation.joinStep` of the same inputs.
 `joinBound 3 2 1 = 98` and `joinStepBound 3 2 1 0 = 284` against 134 actual.
 
+## The fold: `Obligation.joinAll`, as one machine loop
+
+The binary step above, **repeated by the machine**: one loop, not one `FinTM2` run per operand
+replayed from Lean. The accumulator the machine halts a step with is the accumulator the next
+step reads.
+
+### The sequence is framed on the candidate stack
+
+The unconsumed operands ride **below** the candidates, on the stack every operation already
+frames:
+
+```
+seqSyms stores = stores.flatMap fun st => storeSyms st ++ [ssep]
+```
+
+One store separator per store, so an **empty store is one separator** — which is how "no
+choices" is told from "one choice, the empty obligation set". Two consequences worth stating:
+
+* Nothing else had to be re-framed. Every earlier statement pins the other stacks to `[]`; a
+  new stack would have forced all of them to be re-proved. Instead the candidate loop's stop is
+  now a parameter, `StopMark tl after` — either the end of the stack (`nil`) or a separator it
+  consumes (`mark`) — and `union_run` holds for both.
+* The loop head is the candidate loop's **own exit**, `.over`. It pops the candidate stack: if
+  the sequence is spent it halts; otherwise it pushes the symbol back and runs an iteration.
+
+| label | one iteration |
+| --- | --- |
+| `.over` | the loop head: halt on the actual end of the sequence, else continue |
+| `.f1`/`.f2` | the accumulator moved `str → cbk → out`, into the join's first operand |
+| `.f3` | the next option store taken off the sequence, its separator consumed |
+| `.f3b` | a separator pushed back, so the candidate loop knows where to stop |
+| `.f4` | the store moved into the join's second operand, falling into `jo1` |
+
+```
+foldStepBound W NB  = joinStepBound W (2 ^ W) NB 0
+                        + 2 * (2 ^ W * (W + 1)) + 2 * (NB * (W + 1)) + 6
+joinAllBound W NB M = M * foldStepBound W NB + 1
+```
+
+One iteration per store, charged at the largest the accumulator can be — which canonicality
+caps at `2 ^ W` — plus the loop head's last look.
+
+### Against `Obligation.joinAll`
+
+```lean
+joinAll_machine states NB optStores (hm : every supplied mask is a `maskFor`)
+    (hNB : every supplied store has at most NB alternatives) :
+  ∃ j w' res, j ≤ joinAllBound states.length NB optStores.length ∧
+    RunsTo wProgram j
+      (.over, the singleton zero mask on `str`, the framed sequence on `cand`)
+      (halted, res's records on `str`, every other stack empty) ∧
+    (∀ T, T ∈ Obligation.joinAll states id
+            (optStores.map (fun ms => ms.map (maskOf states))) (Obligation.joinStart states)
+          ↔ ∃ m ∈ res, T = maskOf states m) ∧
+    res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧ res.length ≤ 2 ^ states.length
+```
+
+The induction is `fold_run`, which carries the invariant a step at a time: the accumulator
+denotes the Lean fold's accumulator, is duplicate-free, and is still a list of canonical masks —
+so `maskList_length_le_two_pow` caps it **at every step**, not only at the end. The step's own
+membership is `joinStep_masks_gen`, stated for arbitrary mask lists because a fold's accumulator
+is whatever the last step left; it rests on `canon_append_canon` (canonicalizing the operands
+first changes nothing).
+
+Peak serialized work, per iteration (`foldStep_work_le`): the accumulator at most
+`2 ^ W * (W + 1)` symbols, the option store at most `NB * (W + 1)`, the pairs it enumerates at
+most `2 ^ W * NB * (W + 1)`. The pairs are transient; what the next iteration reads is the
+deduplicated accumulator. And `joinAllBound_cap` says that when the supplied stores themselves
+obey the cap — as a previous fold's or layer's output does — the whole fold's charge is single
+exponential in the declaration count, per store.
+
+### Computed
+
+| fold | transitions | result |
+| --- | --- | --- |
+| **three stores**, a repeated alternative, overlap, an empty obligation set among the choices | 1065 | **three** alternatives out of twelve enumerated pairs |
+| a **zero-operand** fold | 1 | the singleton zero mask — `joinStart`, not "no choices" |
+| **empty choices mid-fold** (`[{r₀}, ∅, {r₁}]`) | 146 | nothing, and the rest of the sequence still read |
+| **duplicate declarations** in the state list | 330 | `canon`'s own list, duplicates included |
+
+Each result is compared against `Obligation.joinAll` of the same inputs — record for record, as
+it happens — and every run ends with every scratch stack empty. `joinAllBound 3 2 3 = 26395`
+against 1065 actual; the three-store result serializes to 12 symbols against the capped
+`2 ^ 3 * (3 + 1) = 32`.
+
+The option stores are **supplied**. Nothing here computes them: that is the obligation DP's job,
+and the fold is what the DP and a rule's target list both need.
+
 ## What a general round still needs
 
 The generation step covers rules with one target and a one-letter replacement word. The two
 missing generalizations are exactly the two recursions of the existing algorithm, and both have
 their size invariants already proved in [the obligation DP](../../Silmaril/Computability/Pds/Obligation/Thms.lean):
 
-1. **Longer replacement words** need the DP over the word's suffixes
+1. **Several targets** are the fold above: `joinAll_machine` is `Obligation.joinAll` as one
+   machine loop, from the `joinStart` accumulator over a framed sequence of supplied option
+   stores. What is still missing is where those stores come from — the round's own lookup of
+   each target's entry — not the fold.
+2. **Longer replacement words** need the DP over the word's suffixes
    (`Obligation.leadTable`): one layer per letter, each layer a table of canonical obligation
    sets per state. A layer's entry for a state is the **join of its edges' targets' entries**,
-   which is the binary join above folded over an edge's target list — so what is still missing
-   is the table's addressing (one store per declared state, selected by a state key) and the
-   fold's driver, not the join itself.
-2. **Several targets** need the same fold (`Obligation.joinAll`): the accumulator starts as the
-   single empty obligation set — the `joinStart` case the examples run — and each target's
-   alternatives are joined in. Again the step is the one above; the driver is not built.
+   which is the fold above over the previous layer's entries — so what is still missing is the
+   table's **addressing**: one store per declared state, selected by a state key, loaded into
+   the sequence the fold reads. The fold itself is built; the keyed loader is not.
 
-The **step** both of them call is built, with its accumulator cap. The drivers — a fold over a
-target list, and a layer's per-state addressing — are not.
+The step and the fold over it are built, with the accumulator cap preserved at every step. The
+addressing that feeds a layer's operand sequence is not.
 
 ## The handoff this does not perform
 
@@ -345,14 +434,17 @@ A `Turing.FinTM2` with a mutable table of serialized records, a verified lookup 
 append-if-absent, a candidate loop that retains the changed table across operations, a
 **generation step** that reads a frozen snapshot of the table and emits a round's candidates for
 a rule class, a **binary canonical join** of two stores of alternatives whose accumulator is
-capped by `2 ^ states.length`, explicit polynomial-in-storage transition bounds, and simulation
-theorems against the saturation set model and the charged cost model.
+capped by `2 ^ states.length`, that join **folded by the machine itself** over a framed sequence
+of supplied option stores — `Obligation.joinAll`, with the cap preserved at every step —
+explicit polynomial-in-storage transition bounds, and simulation theorems against the saturation
+set model and the charged cost model.
 
 **Not** claimed:
 
 1. **Only one rule class generates on the machine.** One target, a one-letter replacement word.
-   Longer words and several targets need the fold drivers named above — the binary join they
-   fold is proved, the folds themselves are not.
+   The fold over several targets' alternatives is proved, but its **operands are supplied**:
+   nothing here looks a target's entry up in the table or computes a suffix layer, so a general
+   round still needs the keyed addressing named above.
 2. **No saturation loop, no fixed point, no reachability checker.** One round, not
    `saturateFix`, and nothing here decides acceptance.
    [`Checker.valid_reach_iff`](pds-encoded-checker.md) is the semantic bridge this is all aimed
