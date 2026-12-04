@@ -17,8 +17,9 @@ open Silmaril.Computability.Pds.Table
 open Silmaril.Computability.Pds.Clause
 open Silmaril.Proofs.Computability.Pds.Grammar (upd_inp upd_ctr ctr_eq_self numCtr_run)
 open Silmaril.Proofs.Computability.Pds.Table (loc_c0 loc_c0_val loc_key loc_skip loc_skip_val
-  loc_idx loc_idx_val loc_bk3 loc_noCtr locI_loc locI_c0 locI_c1 loc_c1 locI_skip locI_key locI_c0_val
-  locI_c1_val locI_skip_val)
+  loc_idx loc_idx_val loc_bk3 loc_noCtr locI_loc locI_c0 locI_c1 loc_c1 locI_skip locI_key
+  locI_c0_val locI_c1_val locI_skip_val locT_c0 locT_c1 locT_key locT_keyTag locTI_c0 locTI_c1
+  locTI_key locTI_keyTag locTI_skip locTI_locI locTI_locT locTI_c1_val locTI_skip_val)
 open Turing
 
 variable {L : Nat}
@@ -1100,7 +1101,7 @@ theorem locI_uses_target (s : Sweep) (i sk bk n1 rem key : Nat) (d : Ctr)
     (hd : (fTarget s).uses d = true) : locI i sk bk n1 rem key d = [] := by
   revert hd
   cases d <;>
-    simp [locI, wst, rstsI, Clause.fTarget, fListAt, fNumAt, prodF, listF, unaryF, usesOr,
+    simp [locI, locTI, wst, rstsI, Clause.fTarget, fListAt, fNumAt, prodF, listF, unaryF, usesOr,
       usesAdd, usesNone, lstCtr]
 
 /-- A rule's three fields, as specifications and as bits. -/
@@ -1657,6 +1658,184 @@ theorem pass3 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])
     omega
   rw [clSweep]
   omega
+
+/-! ## The edge sweeps' traversal
+
+The prefix now reaches the **edges** list: the declared states, the letters and the whole rules
+list are read by compiled fields, and the edges' count is loaded. -/
+
+theorem locT_uses_rules (s : Sweep) (i sk bk key tag : Nat) (d : Ctr)
+    (hd : (fRules s).uses d = true) : locT i sk bk 0 key tag d = [] := by
+  revert hd
+  cases d <;>
+    simp [locT, wst, rsts, rstsI, Clause.fRules, Clause.fRule, Clause.fTargets, Clause.fTarget,
+      fListAt, fNumAt, prodF, listF, unaryF, usesOr, usesAdd, usesNone, lstCtr]
+
+theorem locT_uses_states (s : Sweep) (i sk bk key tag : Nat) (d : Ctr)
+    (hd : (fStates s).uses d = true) : locT i sk bk 0 key tag d = [] := by
+  revert hd
+  cases d <;>
+    simp [locT, wst, rsts, rstsI, Clause.fStates, Clause.fState, fListAt, fStateAt, fNumAt,
+      tagF, listF, unaryF, usesOr, usesAdd, usesNone, lstCtr]
+
+theorem locT_uses_letters (s : Sweep) (i sk bk key tag : Nat) (d : Ctr)
+    (hd : (fLetters s).uses d = true) : locT i sk bk 0 key tag d = [] := by
+  revert hd
+  cases d <;>
+    simp [locT, wst, rsts, rstsI, Clause.fLetters, fListAt, fNumAt, listF, unaryF, usesAdd,
+      usesNone, lstCtr]
+
+theorem locT_uses_edge (s : Sweep) (i sk bk rem key tag : Nat) (d : Ctr)
+    (hd : (fEdge s).uses d = true) : locT i sk bk rem key tag d = [] := by
+  revert hd
+  cases d <;>
+    simp [locT, wst, rsts, rstsI, Clause.fEdge, Clause.fESource, Clause.fEObs, Clause.fEOb,
+      fListAt, fStateAt, fNumAt, prodF, tagF, listF, unaryF, usesOr, usesAdd, usesNone, lstCtr]
+
+/-- What the first four fields read, from the fact that the whole query was read. -/
+theorem query_edges {bs : List Bool} {t : QueryTuple} {rest : List Bool}
+    (h : specQuery bs = some (t, rest)) :
+    ∃ b1 b2 b3 b4, fQStates.spec bs = some (t.1, b1) ∧ fQLetters.spec b1 = some (t.2.1, b2) ∧
+      fQRules.spec b2 = some (t.2.2.1, b3) ∧ fQEdges.spec b3 = some (t.2.2.2.1, b4) := by
+  rw [← Grammar.fQuery_spec] at h
+  rw [show fQuery.spec = prodSpec fQStates.spec (prodSpec fQLetters.spec
+      (prodSpec fQRules.spec (prodSpec fQEdges.spec (prodSpec fQFinal.spec
+        (prodSpec fQState.spec fQStack.spec))))) from rfl] at h
+  simp only [prodSpec] at h
+  cases h1 : fQStates.spec bs with
+  | none => simp [h1] at h
+  | some u1 =>
+    simp only [h1] at h
+    cases h2 : fQLetters.spec u1.2 with
+    | none => simp [h2] at h
+    | some u2 =>
+      simp only [h2] at h
+      cases h3 : fQRules.spec u2.2 with
+      | none => simp [h3] at h
+      | some u3 =>
+        simp only [h3] at h
+        cases h4 : fQEdges.spec u3.2 with
+        | none => simp [h4] at h
+        | some u4 =>
+          simp only [h4] at h
+          cases h5 : fQFinal.spec u4.2 with
+          | none => simp [h5] at h
+          | some u5 =>
+            simp only [h5] at h
+            cases h6 : fQState.spec u5.2 with
+            | none => simp [h6] at h
+            | some u6 =>
+              simp only [h6] at h
+              cases h7 : fQStack.spec u6.2 with
+              | none => simp [h7] at h
+              | some u7 =>
+                simp only [h7, Option.some.injEq, Prod.mk.injEq] at h
+                have ht1 : t.1 = u1.1 := by rw [← h.1]
+                have ht2 : t.2.1 = u2.1 := by rw [← h.1]
+                have ht3 : t.2.2.1 = u3.1 := by rw [← h.1]
+                have ht4 : t.2.2.2.1 = u4.1 := by rw [← h.1]
+                refine ⟨u1.2, u2.2, u3.2, u4.2, ?_, ?_, ?_, ?_⟩
+                · rw [ht1]
+                · rw [ht2]
+                  exact h2
+                · rw [ht3]
+                  exact h3
+                · rw [ht4]
+                  exact h4
+
+/-- **The edge sweeps' traversal prefix**: the states, the letters and all the rules are read
+by compiled fields, and the edges' count is loaded onto the subject list's counter. -/
+theorem clPrefixEdges (s : Sweep) (hs1 : s ≠ .s1) (hs2 : s ≠ .s2) (hs3 : s ≠ .s3)
+    (hexit : (fRules s).exit = QLbl.lst (.ls' s .edges) LPos.l1)
+    {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) (hL : bs.length = L)
+    (i sk : Nat) :
+    ∃ (j : Nat) (c x y : List Bool),
+      j ≤ 6 * L + 2 ∧ bs = c ++ x ∧ t.2.2.2.1.length ≤ L ∧ x.length ≤ L ∧
+      decCountB (fEdge s).spec t.2.2.2.1.length x = some (t.2.2.2.1, y) ∧
+      RunsTo clProgram j
+        (cfg .start (QLbl.lst (.ls' s .states) LPos.l1) bs [] (loc i sk 0 0 0))
+        (cfg .start (QLbl.lst (.ls' s .edges) LPos.loop) x (c.reverse ++ [])
+          (loc i sk 0 t.2.2.2.1.length 0)) := by
+  obtain ⟨b1, b2, b3, b4, hs1', hs2', hs3', hs4'⟩ := query_edges h
+  have hsound1 : bs = (fStates s).enc t.1 ++ b1 := (fStates_valid s).sound t.1 bs b1 hs1'
+  have hsound2 : b1 = (fLetters s).enc t.2.1 ++ b2 := (fLetters_valid s).sound t.2.1 b1 b2 hs2'
+  have hsound3 : b2 = (fRules s).enc t.2.2.1 ++ b3 :=
+    (fRules_valid s hs1 hs2 hs3).sound t.2.2.1 b2 b3 hs3'
+  have hr1 := (fStates_valid s).run t.1 bs b1 [] (loc i sk 0 0 0) hs1'
+    (fun d hd => locT_uses_states s i sk 0 0 0 d hd)
+  have hr2 := (fLetters_valid s).run t.2.1 b1 b2 (((fStates s).enc t.1).reverse ++ [])
+    (loc i sk 0 0 0) hs2' (fun d hd => locT_uses_letters s i sk 0 0 0 d hd)
+  have hr3 := (fRules_valid s hs1 hs2 hs3).run t.2.2.1 b2 b3
+    (((fLetters s).enc t.2.1).reverse ++ (((fStates s).enc t.1).reverse ++ []))
+    (loc i sk 0 0 0) hs3' (fun d hd => locT_uses_rules s i sk 0 0 0 d hd)
+  rw [hexit] at hr3
+  rw [show fQEdges.spec = decListB fQEdge.spec from rfl, decListB] at hs4'
+  cases hn : Stage.decNatBits b3 with
+  | none => simp [hn] at hs4'
+  | some v =>
+    simp only [hn] at hs4'
+    have hlen : t.2.2.2.1.length = v.1 :=
+      Silmaril.Proofs.Computability.Pds.Grammar.decCountB_length fQEdge.spec v.1 v.2 _ _ hs4'
+    have hb3 : b3 = encNum v.1 ++ v.2 := Grammar.specNum_sound b3 v.1 v.2 hn
+    have hpref : RunsTo clProgram (2 * v.1 + 2)
+        (cfg .start (QLbl.lst (.ls' s .edges) LPos.l1) b3
+          (((fRules s).enc t.2.2.1).reverse ++
+            (((fLetters s).enc t.2.1).reverse ++ (((fStates s).enc t.1).reverse ++ [])))
+          (loc i sk 0 0 0))
+        (cfg .start (QLbl.lst (.ls' s .edges) LPos.loop) v.2
+          ((encNum v.1).reverse ++
+            (((fRules s).enc t.2.2.1).reverse ++
+              (((fLetters s).enc t.2.1).reverse ++ (((fStates s).enc t.1).reverse ++ []))))
+          (loc i sk 0 v.1 0)) := by
+      rw [hb3]
+      have h' := numCtr_run (M := clProgram) (L1 := QLbl.lst (.ls' s .edges) LPos.l1)
+        (L2 := QLbl.lst (.ls' s .edges) LPos.l2)
+        (cont := QLbl.lst (.ls' s .edges) LPos.loop) (d := Ctr.c0) rfl (by cases s <;> rfl) v.1
+        v.2 (((fRules s).enc t.2.2.1).reverse ++
+          (((fLetters s).enc t.2.1).reverse ++ (((fStates s).enc t.1).reverse ++ [])))
+        (loc i sk 0 0 0)
+      have hc : loc i sk 0 0 0 Ctr.c0 = ([] : List Unit) := rfl
+      rw [hc, show List.replicate v.1 () ++ ([] : List Unit)
+        = List.replicate v.1 () from List.append_nil _, loc_c0] at h'
+      exact h'
+    have hl1 : bs.length = ((fStates s).enc t.1).length + b1.length := by
+      rw [hsound1, List.length_append]
+    have hl2 : b1.length = ((fLetters s).enc t.2.1).length + b2.length := by
+      rw [hsound2, List.length_append]
+    have hl3 : b2.length = ((fRules s).enc t.2.2.1).length + b3.length := by
+      rw [hsound3, List.length_append]
+    have hl4 : b3.length = 2 * v.1 + 2 + v.2.length := by
+      rw [hb3, List.length_append, Grammar.length_encNum]
+    have hc1 : (fStates s).cost t.1 ≤ 2 * ((fStates s).enc t.1).length :=
+      (fStates_valid s).cost_le t.1
+    have hc2 : (fLetters s).cost t.2.1 ≤ 2 * ((fLetters s).enc t.2.1).length :=
+      (fLetters_valid s).cost_le t.2.1
+    have hc3 : (fRules s).cost t.2.2.1 ≤ 2 * ((fRules s).enc t.2.2.1).length :=
+      (fRules_valid s hs1 hs2 hs3).cost_le t.2.2.1
+    refine ⟨(fStates s).cost t.1 + (fLetters s).cost t.2.1 + (fRules s).cost t.2.2.1
+        + (2 * v.1 + 2),
+      (fStates s).enc t.1 ++ ((fLetters s).enc t.2.1 ++ ((fRules s).enc t.2.2.1 ++ encNum v.1)),
+      v.2, b4, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    · rw [← hL]
+      omega
+    · rw [hsound1, hsound2, hsound3, hb3]
+      simp only [List.append_assoc]
+    · rw [← hL, hlen]
+      omega
+    · rw [← hL]
+      omega
+    · rw [hlen]
+      exact hs4'
+    · rw [hlen]
+      have hchain := RunsTo.trans (RunsTo.trans (RunsTo.trans hr1 hr2) hr3) hpref
+      have hout : (encNum v.1).reverse ++
+          (((fRules s).enc t.2.2.1).reverse ++
+            (((fLetters s).enc t.2.1).reverse ++ (((fStates s).enc t.1).reverse ++ [])))
+          = ((fStates s).enc t.1 ++ ((fLetters s).enc t.2.1 ++
+              ((fRules s).enc t.2.2.1 ++ encNum v.1))).reverse ++ [] := by
+        simp only [List.reverse_append, List.append_assoc, List.append_nil]
+      rw [hout] at hchain
+      exact hchain
 
 /-! ## The clause is the conjunction of the three sweeps -/
 

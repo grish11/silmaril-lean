@@ -343,9 +343,12 @@ def rstsI (ix sk bk n1 : Nat) : Ctr → List Unit
 def rsts (ix sk bk : Nat) : Ctr → List Unit := rstsI ix sk bk 0
 
 /-- **A round's counter state with an inner count**: both lists' remaining counts, the round's
-own counters, and the key. -/
-def locI (ix sk bk n1 rem key : Nat) : Ctr → List Unit :=
-  wst (rstsI ix sk bk n1) key 0 0 0 0 0 0 0 0 rem
+own counters, and the **tagged** key. -/
+def locTI (ix sk bk n1 rem key tag : Nat) : Ctr → List Unit :=
+  wst (rstsI ix sk bk n1) key tag 0 0 0 0 0 0 0 rem
+
+/-- The same with an untagged key. -/
+def locI (ix sk bk n1 rem key : Nat) : Ctr → List Unit := locTI ix sk bk n1 rem key 0
 
 /-- **A round's counter state**: its own counters, the subject list's remaining count on `c0`,
 and the key — index and tag — being read. -/
