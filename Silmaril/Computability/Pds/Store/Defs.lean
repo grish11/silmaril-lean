@@ -85,11 +85,16 @@ inductive WSym where
   /-- **The mask writer's mark**: the lookup's own exit reads it and writes one bit of the mask
   being built, instead of taking the candidate loop. -/
   | bmark
+  /-- **The slot builder's mark**: the generation scan's handover reads it and builds the slot's
+  frame instead of entering the candidate loop. -/
+  | gmark
+  /-- And the mark the mask writer's exit reads, to come back for the next edge's tail. -/
+  | tmark
   deriving DecidableEq, Repr
 
 instance : Fintype WSym where
-  elems := {.sep, .ssep, .esep, .kmark, .qmark, .dmark, .bmark, .tok .u, .tok .s, .tok .l,
-    .tok .r}
+  elems := {.sep, .ssep, .esep, .kmark, .qmark, .dmark, .bmark, .gmark, .tmark, .tok .u,
+    .tok .s, .tok .l, .tok .r}
   complete := by
     intro x
     cases x with
@@ -100,6 +105,8 @@ instance : Fintype WSym where
     | qmark => simp
     | dmark => simp
     | bmark => simp
+    | gmark => simp
+    | tmark => simp
     | tok t => cases t <;> simp
 
 instance : Inhabited WSym := ⟨.sep⟩
@@ -337,6 +344,62 @@ inductive WLbl where
   | c7
   /-- The mask is written: halt, or hand on. -/
   | c8
+  /-- **Building one declaration's slot**: drop the key the scan matched with, -/
+  | u0
+  /-- park the declaration records, -/
+  | u1
+  /-- take the frozen table off the store stack, -/
+  | u2
+  /-- lay it in the frame, -/
+  | u3
+  /-- mark its end, -/
+  | u4
+  /-- move the matched tails aside, -/
+  | u5
+  /-- lay them in the frame too, -/
+  | u6
+  /-- mark their end, -/
+  | u7
+  /-- and put the declarations back on top. -/
+  | u8
+  /-- **One tail per edge**: duplicate the declaration records, -/
+  | t0
+  /-- look: another tail, or the end of them, -/
+  | t1
+  /-- take one tail off the frame, -/
+  | t2
+  /-- put it where the splitter reads it, -/
+  | t3
+  /-- mark the declarations' end, -/
+  | t4
+  /-- put the frame's copy back, -/
+  | t5
+  /-- mark the writer's return, -/
+  | t6
+  /-- mark the working copy's end, -/
+  | t7
+  /-- and put that copy on top, for the mask writer. -/
+  | t8
+  /-- The mask is written: drop the splitter's store, -/
+  | t9
+  /-- move the mask aside, -/
+  | t10
+  /-- add it to the slot, -/
+  | t11
+  /-- and mark the slot's end for the next mask. -/
+  | t12
+  /-- **The tails are spent**: drop the spare copy of the declarations, -/
+  | e0
+  /-- move the slot aside, -/
+  | e1
+  /-- make it the store, -/
+  | e2
+  /-- mark the declarations' end, -/
+  | e3
+  /-- put them back above the frozen table, -/
+  | e4
+  /-- and halt with the slot. -/
+  | e5
   deriving DecidableEq, Repr
 
 set_option maxRecDepth 8000 in
@@ -347,7 +410,9 @@ instance : Fintype WLbl where
     .jb2, .jdone, .f1, .f2, .f3, .f3b, .f4, .sl0, .sl1, .sl2, .sl3, .sl4, .sl5, .q0, .q1,
     .q2, .q3, .q4, .q5, .q6, .q7, .q8, .q9, .q10, .m1, .m2, .m3, .m4, .m5, .m6, .m7, .m8,
     .m9, .m10, .x1, .x2, .x3, .y0, .d0, .d1, .d2, .d3, .d4, .d5, .d6, .d7, .z0, .s0, .s1,
-    .s2, .c0, .c1, .c2, .c3, .c4, .c5, .c6, .c7, .c8}
+    .s2, .c0, .c1, .c2, .c3, .c4, .c5, .c6, .c7, .c8, .u0, .u1, .u2, .u3, .u4, .u5, .u6,
+    .u7, .u8, .t0, .t1, .t2, .t3, .t4, .t5, .t6, .t7, .t8, .t9, .t10, .t11, .t12, .e0, .e1,
+    .e2, .e3, .e4, .e5}
   complete := by intro x; cases x <;> decide
 
 instance : Inhabited WLbl := ⟨.cmp⟩
@@ -462,6 +527,18 @@ def scanSeq (src dst : WStk) (self cont : WLbl) : TM2.Stmt wAlph WLbl WSt :=
       (TM2.Stmt.branch (fun w => w.sym == some .esep)
         (TM2.Stmt.goto fun _ => cont)
         (TM2.Stmt.push dst (fun w => w.sym.getD .sep) (TM2.Stmt.goto fun _ => self))))
+
+/-- Move a whole framed store from `src` onto **two** stacks at once, stopping at the store
+mark, which is dropped: how the declaration records are duplicated — one copy for the frame, one
+for the mask writer to consume. -/
+def scanStore2 (src d1 d2 : WStk) (self cont : WLbl) : TM2.Stmt wAlph WLbl WSt :=
+  TM2.Stmt.pop src (fun w v => { w with sym := v })
+    (TM2.Stmt.branch (fun w => w.sym.isNone)
+      (TM2.Stmt.goto fun _ => cont)
+      (TM2.Stmt.branch (fun w => w.sym == some .ssep)
+        (TM2.Stmt.goto fun _ => cont)
+        (TM2.Stmt.push d1 (fun w => w.sym.getD .sep)
+          (TM2.Stmt.push d2 (fun w => w.sym.getD .sep) (TM2.Stmt.goto fun _ => self)))))
 
 /-- Drop one **unary number** of `src`, its terminator included: how an encoded list's count
 prefix is skipped, the elements after it being self-delimiting. -/
@@ -615,7 +692,13 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .gnext => xfer .kbk .key .gnext .gcmp (fun w => { w with sym := none })
   | .gfkey => xfer .kbk .key .gfkey .gfstr (fun w => { w with sym := none })
   | .gfstr => xfer .sbk .str .gfstr .gmv (fun w => { w with sym := none })
-  | .gmv => xfer .out .obk .gmv .gmv2 (fun w => { w with sym := none })
+  | .gmv => TM2.Stmt.pop .cand (fun w v => { w with sym := v })
+      (TM2.Stmt.branch (fun w => w.sym == some .gmark)
+        (TM2.Stmt.goto fun _ => .u0)
+        (TM2.Stmt.branch (fun w => w.sym.isNone)
+          (xfer .out .obk .gmv .gmv2 (fun w => { w with sym := none }))
+          (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep)
+            (xfer .out .obk .gmv .gmv2 (fun w => { w with sym := none })))))
   | .gmv2 => xfer .obk .cand .gmv2 .gclr (fun w => { w with sym := none })
   | .gclr => drain .npre .gclr .loop
   -- **The binary join of two stores of alternatives.** The first store's alternatives are on
@@ -766,8 +849,51 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
         (TM2.Stmt.goto fun _ => .c6))
   | .c5 => TM2.Stmt.push .out (fun _ => .sep) (TM2.Stmt.goto fun _ => .c7)
   | .c6 => dropRec .str .c6 .c0
-  | .c7 => xfer .cbk .out .c7 .c8 (fun w => { w with sym := none })
-  | .c8 => TM2.Stmt.halt
+  | .c7 => scanSeq .cbk .out .c7 .c8
+  | .c8 => TM2.Stmt.pop .cand (fun w v => { w with sym := v })
+      (TM2.Stmt.branch (fun w => w.sym.isNone)
+        TM2.Stmt.halt
+        (TM2.Stmt.branch (fun w => w.sym == some .tmark)
+          (TM2.Stmt.goto fun _ => .t9)
+          (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep) TM2.Stmt.halt)))
+  -- **One declaration's slot, from the frozen store.** The generation scan has already matched
+  -- the head and left the matching records' tails on the output stack; `u0`–`u8` lay the table,
+  -- those tails and the declaration records down in a protected frame on the candidate stack,
+  -- `t0`–`t12` convert one tail at a time — each conversion consuming only a *copy* of the
+  -- declarations — and `e0`–`e5` make the finished slot the store.
+  | .u0 => drain .key .u0 .u1
+  | .u1 => scanStore .cand .sbk .u1 .u2
+  | .u2 => xfer .str .obk .u2 .u3 (fun w => { w with sym := none })
+  | .u3 => xfer .obk .cand .u3 .u4 (fun w => { w with sym := none })
+  | .u4 => TM2.Stmt.push .cand (fun _ => .dmark) (TM2.Stmt.goto fun _ => .u5)
+  | .u5 => xfer .out .obk .u5 .u6 (fun w => { w with sym := none })
+  | .u6 => xfer .obk .cand .u6 .u7 (fun w => { w with sym := none })
+  | .u7 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .u8)
+  | .u8 => xfer .sbk .cand .u8 .t0 (fun w => { w with sym := none })
+  | .t0 => scanStore2 .cand .sbk .kbk .t0 .t1
+  | .t1 => TM2.Stmt.pop .cand (fun w v => { w with sym := v })
+      (TM2.Stmt.branch (fun w => w.sym.isNone)
+        (TM2.Stmt.goto fun _ => .e0)
+        (TM2.Stmt.branch (fun w => w.sym == some .dmark)
+          (TM2.Stmt.goto fun _ => .e0)
+          (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep) (TM2.Stmt.goto fun _ => .t2))))
+  | .t2 => moveRec .cand .obk .t2 .t3 .e0
+  | .t3 => xfer .obk .npre .t3 .t4 (fun w => { w with sym := none })
+  | .t4 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .t5)
+  | .t5 => xfer .sbk .cand .t5 .t6 (fun w => { w with sym := none })
+  | .t6 => TM2.Stmt.push .cand (fun _ => .tmark) (TM2.Stmt.goto fun _ => .t7)
+  | .t7 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .t8)
+  | .t8 => xfer .kbk .cand .t8 .s0 (fun _ => { sym := none, eq := true, hit := false })
+  | .t9 => drain .str .t9 .t10
+  | .t10 => xfer .out .obk .t10 .t11 (fun w => { w with sym := none })
+  | .t11 => xfer .obk .cbk .t11 .t12 (fun w => { w with sym := none })
+  | .t12 => TM2.Stmt.push .cbk (fun _ => .esep) (TM2.Stmt.goto fun _ => .t0)
+  | .e0 => drain .kbk .e0 .e1
+  | .e1 => xfer .cbk .obk .e1 .e2 (fun w => { w with sym := none })
+  | .e2 => xfer .obk .str .e2 .e3 (fun w => { w with sym := none })
+  | .e3 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .e4)
+  | .e4 => xfer .sbk .cand .e4 .e5 (fun w => { w with sym := none })
+  | .e5 => TM2.Stmt.halt
 
 /-- **The store machine, bundled.** The key stack is the input and the store is the output:
 the operations are run from an explicit configuration, and what they leave on `str` is the
@@ -1192,6 +1318,21 @@ def maskBound (W ST KQ NT : Nat) : Nat := W * bitBound ST KQ NT + (W + 4)
 the target count, the tail's length, the longest declaration encoding and the declaration
 count. -/
 def tailMaskBound (W NT ST KQ : Nat) : Nat := splitBound NT ST + maskBound W ST KQ NT
+
+/-- **One tail converted and filed**: the declaration records duplicated and put back, the tail
+read off the frame, the conversion itself, the splitter's store dropped and the mask filed in the
+slot. `SM` is the serialized declaration records, `ST` one tail's record, `SS` the splitter's
+store and `W` the declaration count. -/
+def slotStepBound (W NT ST SM SS KQ : Nat) : Nat :=
+  tailMaskBound W NT SS KQ + 3 * SM + 2 * ST + 2 * (W + 1) + SS + 12
+
+/-- **One declaration's whole slot**: the generation scan over the frozen table — which charges
+the records it passes over as well as the ones it matches — the frame laid down, one conversion
+per matching tail, and the slot made the store. `N` is the table's record count, `SL` the table's
+symbols, `STL` the matched tails' symbols and `M` their count. -/
+def slotBound (W NT ST SM SS KQ N SL STL M K : Nat) : Nat :=
+  genBound W K 0 N + (K + 2 * SL + 2 * STL + SM + 6)
+    + M * slotStepBound W NT ST SM SS KQ + (2 * SM + 2 * (M * (W + 2)) + 5)
 
 /-- **One declaration of a layer**: the look that finds another declaration, the layer put back
 on top, that declaration's whole entry, and the driver's own pass — the masks still to read
