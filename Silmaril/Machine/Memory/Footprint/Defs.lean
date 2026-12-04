@@ -34,18 +34,34 @@ open Silmaril.PossibleString
 
 /-- Read inside the scope; `none` outside. -/
 def restrictScope (s : Footprint) [DecidablePred (· ∈ s)] (m : Memory) : Memory :=
-  fun i => if i ∈ s then m i else none
+  Memory.ofReader (fun i => if i ∈ s then m.readByte? i else none)
 
 /-- `none` inside the scope; read outside. -/
 def eraseScope (s : Footprint) [DecidablePred (· ∈ s)] (m : Memory) : Memory :=
-  fun i => if i ∈ s then none else m i
+  Memory.ofReader (fun i => if i ∈ s then none else m.readByte? i)
 
 /-- Read `q` inside the scope, `none` included, and `p` outside. -/
 def overwriteScope (s : Footprint) [DecidablePred (· ∈ s)] (q p : Memory) : Memory :=
-  fun i => if i ∈ s then q i else p i
+  Memory.ofReader (fun i => if i ∈ s then q.readByte? i else p.readByte? i)
 
 /-- Read `q` where it returns a byte and `p` elsewhere. Named apart from
 `PossibleMemory.patch` (an offset copy) and `Footprint.patch` (its set-valued meaning). -/
-def patchDefined (q p : Memory) : Memory := fun i => (q i).or (p i)
+def patchDefined (q p : Memory) : Memory :=
+  Memory.ofReader (fun i => (q.readByte? i).or (p.readByte? i))
+
+@[simp] theorem restrictScope_readByte? (s : Footprint) [DecidablePred (· ∈ s)]
+    (m : Memory) (i : Nat) :
+    (restrictScope s m).readByte? i = if i ∈ s then m.readByte? i else none := rfl
+
+@[simp] theorem eraseScope_readByte? (s : Footprint) [DecidablePred (· ∈ s)]
+    (m : Memory) (i : Nat) :
+    (eraseScope s m).readByte? i = if i ∈ s then none else m.readByte? i := rfl
+
+@[simp] theorem overwriteScope_readByte? (s : Footprint) [DecidablePred (· ∈ s)]
+    (q p : Memory) (i : Nat) :
+    (overwriteScope s q p).readByte? i = if i ∈ s then q.readByte? i else p.readByte? i := rfl
+
+@[simp] theorem patchDefined_readByte? (q p : Memory) (i : Nat) :
+    (patchDefined q p).readByte? i = (q.readByte? i).or (p.readByte? i) := rfl
 
 end Silmaril.Machine.Memory
