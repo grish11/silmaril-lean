@@ -1768,27 +1768,27 @@ theorem genRec_match (cd : List WSym) (k tail p : List Tok) (sb ou rest : List W
     (tail.map WSym.tok).reverse w2
     (wska [] (keySyms k).reverse rest ((recSyms tail).reverse ++ ((keySyms k).reverse ++ sb))
       cd [] (WSym.sep :: ou) (tail.map WSym.tok).reverse (keySyms p).reverse []) rfl
-  simp only [wska_at_obk, wska_at_out, wska_obk, wska_out, List.reverse_reverse,
+  simp only [wska_at_out, wska_obk, wska_out, List.reverse_reverse,
     List.length_reverse] at h4
   have h5 := xfer2_run (src := WStk.npre) (d1 := WStk.out) (d2 := WStk.pbk)
     (self := WLbl.ghead) (cont := WLbl.gnpr) (upd := fun w => { w with sym := none }) rfl
     (by decide) (by decide) (by decide) (keySyms p).reverse { w2 with sym := none }
     (wska [] (keySyms k).reverse rest ((recSyms tail).reverse ++ ((keySyms k).reverse ++ sb))
       cd [] (tail.map WSym.tok ++ WSym.sep :: ou) [] (keySyms p).reverse []) rfl
-  simp only [wska_at_npre, wska_at_out, wska_at_pbk, wska_npre, wska_out, wska_pbk,
+  simp only [wska_at_out, wska_at_pbk, wska_npre, wska_out, wska_pbk,
     List.reverse_reverse, List.length_reverse, List.append_nil] at h5
   have h6 := xfer_run (src := WStk.pbk) (dst := WStk.npre) (self := WLbl.gnpr)
     (cont := WLbl.gnext) (upd := fun w => { w with sym := none }) rfl (by decide)
     (keySyms p) { w2 with sym := none }
     (wska [] (keySyms k).reverse rest ((recSyms tail).reverse ++ ((keySyms k).reverse ++ sb))
       cd [] (keySyms p ++ (tail.map WSym.tok ++ WSym.sep :: ou)) [] [] (keySyms p)) rfl
-  simp only [wska_at_pbk, wska_at_npre, wska_pbk, wska_npre, List.append_nil] at h6
+  simp only [wska_at_npre, wska_pbk, wska_npre, List.append_nil] at h6
   have h7 := xfer_run (src := WStk.kbk) (dst := WStk.key) (self := WLbl.gnext)
     (cont := WLbl.gcmp) (upd := fun w => { w with sym := none }) rfl (by decide)
     (keySyms k).reverse { w2 with sym := none }
     (wska [] (keySyms k).reverse rest ((recSyms tail).reverse ++ ((keySyms k).reverse ++ sb))
       cd [] (keySyms p ++ (tail.map WSym.tok ++ WSym.sep :: ou)) [] (keySyms p).reverse []) rfl
-  simp only [wska_at_kbk, wska_at_key, wska_kbk, wska_key, List.reverse_reverse,
+  simp only [wska_at_key, wska_kbk, wska_key, List.reverse_reverse,
     List.length_reverse, List.append_nil] at h7
   have hsb : (recSyms tail).reverse ++ ((keySyms k).reverse ++ sb)
       = (recSyms (k ++ tail)).reverse ++ sb := by
@@ -1802,7 +1802,7 @@ theorem genRec_match (cd : List WSym) (k tail p : List Tok) (sb ou rest : List W
     (RunsTo.trans h1 h2) (RunsTo.one h3)) h4) h5) h6) h7
   rw [hsb, hout] at hchain
   refine ⟨_, _, ?_, hchain⟩
-  simp only [keySyms, List.length_map, List.length_reverse]
+  simp only [keySyms, List.length_map]
   omega
 
 /-! ## The whole scan
@@ -1820,16 +1820,16 @@ theorem genRecs_nil (k p : List Tok) : genRecs k p [] = [] := by
 theorem genRecs_cons_match (k p r : List Tok) (rs : List (List Tok))
     (h : k.isPrefixOf r = true) :
     genRecs k p (r :: rs) = (p ++ r.drop k.length) :: genRecs k p rs := by
-  simp only [genRecs, List.filter_cons, h, if_true, List.map_cons]
+  simp only [genRecs, List.filter_cons, h, ite_true, List.map_cons]
 
 theorem genRecs_cons_miss (k p r : List Tok) (rs : List (List Tok))
     (h : k.isPrefixOf r = false) : genRecs k p (r :: rs) = genRecs k p rs := by
-  simp only [genRecs, List.filter_cons, h, Bool.false_eq_true, if_false]
+  simp only [genRecs, List.filter_cons, h, Bool.false_eq_true, ite_false]
 
 /-- **The generation scan.** Every record of the frozen table is read once; the table and the
 head are left for the finish to restore, and the output stack holds one record per match. -/
 theorem genScan_run (W : Nat) (k p : List Tok) (cd : List WSym) (hK : k.length ≤ W)
-    (hP : p.length ≤ W) :
+    (_hP : p.length ≤ W) :
     ∀ (rs : List (List Tok)) (sb ou : List WSym) (w : WSt), (∀ r ∈ rs, r.length ≤ W) →
       ∃ (j : Nat) (w' : WSt) (pa q : List WSym),
         j ≤ rs.length * genStep W k.length p.length + 2 ∧ pa ++ q = keySyms k ∧
@@ -1922,5 +1922,149 @@ theorem genScan_run (W : Nat) (k p : List Tok) (cd : List WSym) (hK : k.length �
         omega
       · simp only [genRecs_cons_miss k p r rs hpf, List.reverse_append, List.append_assoc]
         exact RunsTo.trans h1 h2
+
+/-! ## The generation operation, and the round it starts
+
+`gen_run` is the operation: from a **frozen** table it produces one record per match, with the
+table and both heads restored. `genMove_run` hands those records to the candidate stack, and
+`round_run` composes the two with `union_run` — a whole machine round for the rules the
+generation step covers. -/
+
+/-- **The generation operation.** The table is put back exactly as it was found, so the snapshot
+the scan read is still the snapshot afterwards; what it produced is on the output stack. -/
+theorem gen_run (W : Nat) (k p : List Tok) (rs : List (List Tok)) (cd : List WSym)
+    (hK : k.length ≤ W) (hP : p.length ≤ W) (hW : ∀ r ∈ rs, r.length ≤ W) :
+    ∃ (j : Nat) (w' : WSt), j ≤ genBound W k.length p.length rs.length ∧
+      RunsTo wProgram j
+        (wcfg .gcmp wStart
+          (wska (keySyms k) [] (storeSyms rs) [] cd [] [] [] (keySyms p).reverse []))
+        (wcfg .gmv w' (wska (keySyms k) [] (storeSyms rs) [] cd []
+          (storeSyms (genRecs k p rs).reverse) [] (keySyms p).reverse [])) := by
+  obtain ⟨j, w1, pa, q, hj, hpq, hrun⟩ := genScan_run W k p cd hK hP rs [] [] wStart hW
+  simp only [List.append_nil] at hrun
+  have hk := xfer_run (src := WStk.kbk) (dst := WStk.key) (self := WLbl.gfkey)
+    (cont := WLbl.gfstr) (upd := fun w => { w with sym := none }) rfl (by decide)
+    pa.reverse w1
+    (wska q pa.reverse [] (storeSyms rs).reverse cd [] (storeSyms (genRecs k p rs).reverse) []
+      (keySyms p).reverse []) rfl
+  simp only [wska_at_key, wska_kbk, wska_key, List.reverse_reverse, List.length_reverse] at hk
+  rw [hpq] at hk
+  have hs := xfer_run (src := WStk.sbk) (dst := WStk.str) (self := WLbl.gfstr)
+    (cont := WLbl.gmv) (upd := fun w => { w with sym := none }) rfl (by decide)
+    (storeSyms rs).reverse { w1 with sym := none }
+    (wska (keySyms k) [] [] (storeSyms rs).reverse cd []
+      (storeSyms (genRecs k p rs).reverse) [] (keySyms p).reverse []) rfl
+  simp only [wska_at_str, wska_sbk, wska_str, List.reverse_reverse, List.length_reverse,
+    List.append_nil] at hs
+  have hsl : (storeSyms rs).length ≤ rs.length * (W + 1) := storeSyms_length_le W rs hW
+  have hpal : pa.length ≤ k.length := by
+    have h' : pa.length ≤ (keySyms k).length := by
+      rw [← hpq, List.length_append]
+      omega
+    rw [keySyms_length] at h'
+    omega
+  refine ⟨j + (pa.length + 1) + ((storeSyms rs).length + 1), _, ?_, RunsTo.trans
+    (RunsTo.trans hrun hk) hs⟩
+  rw [genBound]
+  omega
+
+/-- **The handover**: the generated records are moved twice, so their symbols keep their order,
+and the new head is dropped — the candidate loop is entered with nothing but the table and the
+candidates. -/
+theorem genMove_run (ky st cd ou np : List WSym) (w : WSt) :
+    ∃ (w' : WSt), RunsTo wProgram (ou.length + 1 + (ou.length + 1) + (np.length + 1))
+      (wcfg .gmv w (wska ky [] st [] cd [] ou [] np []))
+      (wcfg .loop w' (wsk ky [] st [] (ou ++ cd) [])) := by
+  have h1 := xfer_run (src := WStk.out) (dst := WStk.obk) (self := WLbl.gmv)
+    (cont := WLbl.gmv2) (upd := fun w => { w with sym := none }) rfl (by decide) ou w
+    (wska ky [] st [] cd [] ou [] np []) rfl
+  simp only [wska_at_obk, wska_out, wska_obk, List.append_nil] at h1
+  have h2 := xfer_run (src := WStk.obk) (dst := WStk.cand) (self := WLbl.gmv2)
+    (cont := WLbl.gclr) (upd := fun w => { w with sym := none }) rfl (by decide) ou.reverse
+    { w with sym := none } (wska ky [] st [] cd [] [] ou.reverse np []) rfl
+  simp only [wska_at_cand, wska_obk, wska_cand, List.reverse_reverse,
+    List.length_reverse] at h2
+  have h3 := drain_run (src := WStk.npre) (self := WLbl.gclr) (cont := WLbl.loop) rfl np
+    { w with sym := none } (wska ky [] st [] (ou ++ cd) [] [] [] np []) rfl
+  simp only [wska_npre] at h3
+  have hchain := RunsTo.trans (RunsTo.trans h1 h2) h3
+  exact ⟨_, by rw [wsk_eq]; exact hchain⟩
+
+theorem genRecs_length (k p : List Tok) (rs : List (List Tok)) :
+    (genRecs k p rs).length ≤ rs.length := by
+  rw [genRecs, List.length_map]
+  exact List.length_filter_le _ _
+
+theorem genRecs_width (W P : Nat) (k p : List Tok) (rs : List (List Tok))
+    (hW : ∀ r ∈ rs, r.length ≤ W) (hP : p.length ≤ P) :
+    ∀ c ∈ genRecs k p rs, c.length ≤ W + P := by
+  intro c hc
+  rw [genRecs] at hc
+  obtain ⟨r, hr, hrc⟩ := List.mem_map.1 hc
+  have hrmem : r ∈ rs := List.mem_of_mem_filter hr
+  have hrl : r.length ≤ W := hW r hrmem
+  have : c.length = p.length + (r.drop k.length).length := by
+    rw [← hrc, List.length_append]
+  have hd : (r.drop k.length).length ≤ r.length := by
+    rw [List.length_drop]
+    omega
+  omega
+
+/-- **One machine round** for a rule the generation step covers: generate from the frozen table,
+hand the candidates over, and union them in. The table the machine halts with is the old table
+with the generated records inserted — duplicates suppressed by `insert`. -/
+theorem round_run (W : Nat) (k p : List Tok) (rs : List (List Tok))
+    (hK : k.length ≤ W) (hP : p.length ≤ W) (hW : ∀ r ∈ rs, r.length ≤ W) :
+    ∃ (j : Nat) (w' : WSt), j ≤ roundBound W k.length p.length rs.length ∧
+      RunsTo wProgram j
+        (wcfg .gcmp wStart
+          (wska (keySyms k) [] (storeSyms rs) [] [] [] [] [] (keySyms p).reverse []))
+        (wcfg .over w'
+          (wsk [] [] (storeSyms (insertAllRec (genRecs k p rs).reverse rs)) [] [] [])) := by
+  obtain ⟨j1, w1, hj1, h1⟩ := gen_run W k p rs [] hK hP hW
+  obtain ⟨w2, h2⟩ := genMove_run (keySyms k) (storeSyms rs) []
+    (storeSyms (genRecs k p rs).reverse) (keySyms p).reverse w1
+  simp only [List.append_nil] at h2
+  obtain ⟨j3, w3, hj3, h3⟩ := union_run (W + p.length) (genRecs k p rs).reverse rs
+    (keySyms k) w2
+    (fun r hr => by
+      have := hW r hr
+      omega)
+    (fun c hc => genRecs_width W p.length k p rs hW le_rfl c (List.mem_reverse.1 hc))
+    (by rw [keySyms_length]; omega)
+  have hlen : (storeSyms (genRecs k p rs).reverse).length
+      ≤ rs.length * (W + p.length + 1) := by
+    have h := storeSyms_length_le (W + p.length) (genRecs k p rs).reverse
+      (fun c hc => genRecs_width W p.length k p rs hW le_rfl c (List.mem_reverse.1 hc))
+    have h2' : (genRecs k p rs).reverse.length ≤ rs.length := by
+      rw [List.length_reverse]
+      exact genRecs_length k p rs
+    have h3' : (genRecs k p rs).reverse.length * (W + p.length + 1)
+        ≤ rs.length * (W + p.length + 1) := Nat.mul_le_mul_right _ h2'
+    omega
+  have hul : (genRecs k p rs).reverse.length ≤ rs.length := by
+    rw [List.length_reverse]
+    exact genRecs_length k p rs
+  have humono : unionBound (W + p.length) rs.length (genRecs k p rs).reverse.length
+      ≤ unionBound (W + p.length) rs.length rs.length := by
+    rw [unionBound, unionBound]
+    have hs : (rs.length + (genRecs k p rs).reverse.length) * (W + p.length + 1)
+        ≤ (rs.length + rs.length) * (W + p.length + 1) :=
+      Nat.mul_le_mul_right _ (by omega)
+    have h := stepBound_mono (W := W + p.length) hs
+      (show rs.length + (genRecs k p rs).reverse.length ≤ rs.length + rs.length by omega)
+    have h2' : (genRecs k p rs).reverse.length
+        * stepBound ((rs.length + (genRecs k p rs).reverse.length) * (W + p.length + 1))
+          (W + p.length) (rs.length + (genRecs k p rs).reverse.length)
+        ≤ rs.length * stepBound ((rs.length + rs.length) * (W + p.length + 1))
+          (W + p.length) (rs.length + rs.length) :=
+      Nat.le_trans (Nat.mul_le_mul_right _ hul) (Nat.mul_le_mul_left _ h)
+    omega
+  refine ⟨j1 + ((storeSyms (genRecs k p rs).reverse).length + 1
+      + ((storeSyms (genRecs k p rs).reverse).length + 1) + ((keySyms p).reverse.length + 1))
+      + j3, w3, ?_, RunsTo.trans (RunsTo.trans h1 h2) h3⟩
+  rw [roundBound, genMoveBound]
+  rw [List.length_reverse, keySyms_length] at *
+  omega
 
 end Silmaril.Proofs.Computability.Pds.Store
