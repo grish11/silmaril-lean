@@ -168,14 +168,19 @@ inductive WLbl where
   | gfkey
   /-- And the table. -/
   | gfstr
-  /-- Move the generated records onto the candidate stack. -/
+  /-- Move the generated records aside, so that moving them onto the candidate stack keeps
+  their symbols in order. -/
   | gmv
+  /-- And onto the candidate stack. -/
+  | gmv2
+  /-- Drop the new head: the candidate loop is entered with only the table and the candidates. -/
+  | gclr
   deriving DecidableEq, Repr
 
 instance : Fintype WLbl where
   elems := {.cmp, .srd, .kend, .skip, .nkey, .fkey, .fstr, .ans, .sep0, .mv1, .mv2, .loop,
     .next, .cp2, .over, .gcmp, .gsrd, .gend, .gsep, .gtail, .ghead, .gnpr, .gskip, .gnext,
-    .gfkey, .gfstr, .gmv}
+    .gfkey, .gfstr, .gmv, .gmv2, .gclr}
   complete := by intro x; cases x <;> simp
 
 instance : Inhabited WLbl := ⟨.cmp⟩
@@ -380,7 +385,9 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .gnext => xfer .kbk .key .gnext .gcmp (fun w => { w with sym := none })
   | .gfkey => xfer .kbk .key .gfkey .gfstr (fun w => { w with sym := none })
   | .gfstr => xfer .sbk .str .gfstr .gmv (fun w => { w with sym := none })
-  | .gmv => xfer .out .cand .gmv .loop (fun _ => ⟨none, true, false⟩)
+  | .gmv => xfer .out .obk .gmv .gmv2 (fun w => { w with sym := none })
+  | .gmv2 => xfer .obk .cand .gmv2 .gclr (fun w => { w with sym := none })
+  | .gclr => drain .npre .gclr .loop
   | .over => TM2.Stmt.halt
 
 /-- **The store machine, bundled.** The key stack is the input and the store is the output:
@@ -526,6 +533,15 @@ def genStep (W K P : Nat) : Nat := 3 * W + 3 * K + 3 * P + 8
 /-- **A generation scan**: one step per record of the frozen table, then the head and the table
 put back. The intermediate output is one record per match, each of length at most `W + P`, so
 both the work and the output stay linear in the table the scan was handed. -/
-def genBound (W K P N : Nat) : Nat := N * genStep W K P + (K + 1) + (N * (W + 1) + 1) + 1
+def genBound (W K P N : Nat) : Nat := N * genStep W K P + (K + 1) + (N * (W + 1) + 1) + 3
+
+/-- **The handover**: the generated records moved twice — so their symbols keep their order —
+and the new head dropped. -/
+def genMoveBound (W P N : Nat) : Nat := 2 * (N * (W + P + 1)) + P + 4
+
+/-- **One machine round** for a rule the generation scan covers: generate from the frozen table,
+hand the candidates over, and union them in. -/
+def roundBound (W K P N : Nat) : Nat :=
+  genBound W K P N + genMoveBound W P N + unionBound (W + P) N N
 
 end Silmaril.Computability.Pds.Store
