@@ -1433,4 +1433,107 @@ example : baseStepBound 3 11 3 = 402 := by decide
 example : baseBound 3 11 3 = 1260 := by decide
 
 
+/-! ## From a canonically encoded word
+
+The last Lean-computed input goes: the word arrives as `Encode` writes it — a unary count, then
+one self-delimiting unary letter after another — and the machine turns the **letters** around
+itself while keeping **each letter's own token order**. -/
+
+example : wordSyms ([] : List Nat) = [WSym.tok Tok.s] := by decide
+
+example : wordSyms [2]
+    = [WSym.tok Tok.u, WSym.tok Tok.s, WSym.tok Tok.u, WSym.tok Tok.u, WSym.tok Tok.s] := by
+  decide
+
+/-- A single nonzero unary letter, turned around: the record's tokens keep their order and the
+terminator is written after them. -/
+example : letterStore [2].reverse
+    = [WSym.tok Tok.u, WSym.tok Tok.u, WSym.tok Tok.s, WSym.sep] := by decide
+
+/-- Two letters: the **letters** are reversed, each letter's unary tokens are not. -/
+example : wordSyms [0, 1]
+    = [WSym.tok Tok.u, WSym.tok Tok.u, WSym.tok Tok.s, WSym.tok Tok.s, WSym.tok Tok.u,
+      WSym.tok Tok.s] := by decide
+
+example : letterStore [0, 1].reverse
+    = [WSym.tok Tok.u, WSym.tok Tok.s, WSym.sep, WSym.tok Tok.s, WSym.sep] := by decide
+
+/-- The run: the declaration records twice, the frozen edge store, the canonical word, and a
+trailer below it. **No reverse, no base layer, no masks.** -/
+def kentry (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (word : List Nat)
+    (trailer : List WSym) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .k0 wStart (wska [] [] [] []
+    (stateStore sts ++ WSym.ssep :: (stateStore sts ++ WSym.ssep
+      :: (edgeStore A.edges ++ WSym.esep :: (wordSyms word ++ WSym.ssep :: trailer))))
+    [] [] [] [] [])
+
+/-- What the machine should leave: the layers applied in the order the dynamic program reads the
+word — right to left, which is the frame order after the turn-around. -/
+def kexp (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (word : List Nat) :
+    List (List (List Bool)) :=
+  word.reverse.foldl (fun st γ => layerMasks sts A γ st) (baseStores sts)
+
+/-- What we observe at the halt: that layer on the store stack, the declaration records, the
+frozen edge store **and the trailer** back in the frame, and every borrowed stack empty. -/
+def kobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (word : List Nat)
+    (trailer : List WSym) (n : Nat) : Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (kentry sts A word trailer)).map fun c =>
+    (c.l.isNone, c.stk WStk.str == layerSyms (kexp sts A word),
+      c.stk WStk.cand == stateStore sts ++ WSym.ssep :: (edgeStore A.edges ++ trailer),
+      c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
+        && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
+        && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
+
+/-! ### The runs
+
+The empty word in a thousand and twenty-nine transitions — the count skipped, no letter, the base
+layer built; then one letter, then the same two letters in both orders. -/
+
+example : kobs jstates lA2 [] [] 1029 = some (true, true, true, true) := by decide
+
+example : kobs jstates lA2 [0] [] 5345 = some (true, true, true, true) := by decide
+
+example : kobs jstates lA2 [0, 1] [] 8104 = some (true, true, true, true) := by decide
+
+example : kobs jstates lA2 [1, 0] [] 8508 = some (true, true, true, true) := by decide
+
+/-- **Against `Obligation.leadTable`** — and now in the word's **own** order, because the machine
+turned it around. -/
+example : (kexp jstates lA2 [0, 1]).map (fun ms => ms.map (maskOf jstates))
+    = [[[Sum.inr 0], []], [], []] := by decide
+
+example : ((kexp jstates lA2 [0, 1]).map (fun ms => ms.map (maskOf jstates))).zip
+    ((Obligation.leadTable jstates lA2 [0, 1]).map (fun p => p.2))
+    |>.all (fun p => p.1.all (fun T => T ∈ p.2) && p.2.all (fun T => T ∈ p.1)) := by decide
+
+example : ((kexp jstates lA2 [1, 0]).map (fun ms => ms.map (maskOf jstates))).zip
+    ((Obligation.leadTable jstates lA2 [1, 0]).map (fun p => p.2))
+    |>.all (fun p => p.1.all (fun T => T ∈ p.2) && p.2.all (fun T => T ∈ p.1)) := by decide
+
+/-! ### An untouched trailer
+
+The same two letters with a trailer below the word: the **same** number of transitions, and the
+trailer comes back symbol for symbol — the pass reads nothing below the word's mark. -/
+
+example : kobs jstates lA2 [0, 1] [WSym.esep, WSym.tok Tok.l] 8104
+    = some (true, true, true, true) := by decide
+
+/-! ### A nonzero unary letter over duplicate and dead declarations -/
+
+example : kobs dstates dupA [2] [] 2233 = some (true, true, true, true) := by decide
+
+example : ((kexp jstates lA2 [2]).map (fun ms => ms.map (maskOf jstates))).zip
+    ((Obligation.leadTable jstates lA2 [2]).map (fun p => p.2))
+    |>.all (fun p => p.1.all (fun T => T ∈ p.2) && p.2.all (fun T => T ∈ p.1)) := by decide
+
+/-! ### The transfer's charge
+
+The frame dug down to the word and rebuilt, the count skipped, `2 * LT + 3` transitions a letter,
+and the two order-preserving passes. -/
+
+example : (letterStore [0, 1].reverse).length = 5 := by decide
+
+example : wordPrepBound 11 57 2 5 2 = 197 := by decide
+
+
 end Silmaril.Computability.Pds.Store.Examples

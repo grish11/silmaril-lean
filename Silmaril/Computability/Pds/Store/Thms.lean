@@ -1939,21 +1939,150 @@ theorem baseWord_leadTable (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕
   Proofs.Computability.Pds.Store.baseWord_leadTable states A NT ST SS KQ WG STL ME SLM SQ K LT
     SP SW word outer w hW hKQ hSPcap hSW hcs
 
-/-! ### What this does not do
+/-! ## The canonical word, turned around on the machine
 
-**The word is still framed last letter first.** `letterStore word.reverse` is the convention, and
-the one startup pass **not** built here is the one that turns `Encode`'s counted,
-record-delimited word — `(encListWith encNat word).map tok`, a length prefix and then one
-self-delimiting unary letter after another — around on the frame. That pass is a record-wise
-double move: per letter, its tokens to a scratch stack and back onto the target with the record's
-terminator pushed first, which preserves each letter's own symbol order while reversing the
-letters; the target then reads exactly `letterStore word.reverse`. It costs
-`2 * |encNat γ| + 4` transitions a letter plus the count prefix's `|word| + 1`. Not built, and
-nothing here claims it.
+`Encode` writes a replacement word as `encListWith encNat`: a unary count, then one
+self-delimiting unary letter after another (`wordSyms`). The dynamic program reads the word right
+to left and the word driver consumes its frame front to back, so the startup has to turn the
+**letters** around while keeping **each letter's own token order** — a unary letter read backwards
+is a different letter.
 
-Beyond that: no saturation loop, no fixed point, no reachability checker and no complexity-class
-claim. -/
+The pass digs the frame down to the word, **skips the count prefix** (this input is already
+validated, so nothing here re-checks it), then per letter moves the letter aside — which reverses
+its tokens — and writes it back above the letters already turned around, terminator first, which
+restores them. Two order-preserving passes lay the result back on the frame exactly where the base
+builder's frame wants it, the frame is rebuilt, and the run continues at the **true `baseWord`
+entry**. The trailer below the word is never read.
 
+**The word is framed on its own**, as a region terminated by the store mark: that is the handoff
+this offers to a rule reader — an encoded rule's replacement word, sliced out and framed, is
+exactly this input. Slicing it out of an encoded rule record is **not** part of this pass. -/
+
+/-- **One letter moved aside**: one transition a token, its terminator included, and the letter's
+own token order reversed — which the write-back restores. -/
+theorem moveNum_run {src dst : WStk} {self cont : WLbl}
+    (hL : wProgram self = moveNum src dst self cont) (hne : src ≠ dst) (n : Nat)
+    (rest : List WSym) (w : WSt) (s : WStk → List WSym)
+    (hs : s src = (encNat n).map WSym.tok ++ rest) :
+    ∃ (w' : WSt), RunsTo wProgram (n + 1) (wcfg self w s)
+      (wcfg cont w' (Function.update (Function.update s src rest) dst
+        (((encNat n).map WSym.tok).reverse ++ s dst))) :=
+  Proofs.Computability.Pds.Store.moveNum_run hL hne n rest w s hs
+
+/-- **The letters, turned around**: the accumulator holds the letters already turned around,
+newest on top — which is the order `letterStore` of the reversed word reads. -/
+theorem wordPrep_loop (LT : Nat) (kb sb ob : List WSym) (ws : List Nat)
+    (acc rest : List WSym) (w : WSt) (hLT : ∀ γ ∈ ws, (encNat γ).length ≤ LT) :
+    ∃ (j : Nat) (w' : WSt), j ≤ ws.length * (2 * LT + 3) + 1 ∧
+      RunsTo wProgram j
+        (wcfg .k4 w (wska [] kb [] sb
+          ((ws.flatMap encNat).map WSym.tok ++ WSym.ssep :: rest) [] [] ob [] acc))
+        (wcfg .k8 w' (wska [] kb [] sb (WSym.ssep :: rest) [] [] ob []
+          (letterStore ws.reverse ++ acc))) :=
+  Proofs.Computability.Pds.Store.wordPrep_loop LT kb sb ob ws acc rest w hLT
+
+/-- **The whole preparation**, ending at the base builder's first label: the canonical word in,
+`letterStore word.reverse` in its place, the declaration records and the frozen table put back,
+and the trailer untouched. -/
+theorem wordPrep_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (word : List Nat) (LT : Nat) (outer : List WSym) (w : WSt)
+    (hLT : ∀ γ ∈ word, (encNat γ).length ≤ LT) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ wordPrepBound (stateStore states).length (edgeStore A.edges).length LT
+            (letterStore word.reverse).length word.length ∧
+      RunsTo wProgram j
+        (wcfg .k0 w (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (stateStore states ++ WSym.ssep
+            :: (edgeStore A.edges ++ WSym.esep :: (wordSyms word ++ WSym.ssep :: outer))))
+          [] [] [] [] []))
+        (wcfg .b0 w' (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (stateStore states ++ WSym.ssep
+            :: (edgeStore A.edges ++ WSym.esep
+              :: (letterStore word.reverse ++ WSym.ssep :: outer)))) [] [] [] [] [])) :=
+  Proofs.Computability.Pds.Store.wordPrep_run states A word LT outer w hLT
+
+/-- **The whole startup-to-answer run, from a canonically encoded word.** `Encode`'s own word, the
+declaration records (twice) and the frozen encoded edge store go in, with an untouched trailer
+below; **no reverse, no base layer and no masks are supplied**; and what the machine halts with
+denotes `Obligation.leadTable` at every declaration, with the canonical cap and
+duplicate-freedom. -/
+theorem canonWord_leadTable (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (word : List Nat)
+    (outer : List WSym) (w : WSt)
+    (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
+    (hSW : (letterStore word.reverse).length ≤ SW)
+    (hLT : ∀ γ ∈ word, (encNat γ).length ≤ LT)
+    (hcs : ∀ γ ∈ word, (encNat γ).length ≤ LT
+      ∧ (∀ q ∈ states, (edgeHead q γ).length ≤ WG ∧ (encState q).length ≤ KQ
+          ∧ (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length ≤ STL
+          ∧ (Obligation.edgesFrom A q γ).length ≤ ME
+          ∧ (storeSyms ((edgeMasks states A q γ).map maskToks)).length ≤ SLM
+          ∧ (∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+              ∧ (encListWith encState e.targets).length ≤ ST
+              ∧ (stateStore e.targets).length ≤ SS))
+      ∧ (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ
+      ∧ (∀ q ∈ states, ∀ e ∈ Obligation.edgesFrom A q γ,
+          e.targets = Saturation.canon states e.targets)
+      ∧ (∀ q ∈ states, (Obligation.edgesFrom A q γ).length ≤ K)) :
+    ∃ (j : Nat) (w' : WSt) (out : List (List (List Bool))),
+      j ≤ wordPrepBound (stateStore states).length (edgeStore A.edges).length LT
+            (letterStore word.reverse).length word.length
+          + (baseBound states.length (stateStore states).length KQ
+            + wordBound states.length NT ST (stateStore states).length SS KQ WG
+                (A.edges.map encEdge).length (edgeStore A.edges).length STL ME LT SLM SQ SP
+                (2 ^ states.length) K SW word.length) ∧
+      RunsTo wProgram j
+        (wcfg .k0 w (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (stateStore states ++ WSym.ssep
+            :: (edgeStore A.edges ++ WSym.esep :: (wordSyms word ++ WSym.ssep :: outer))))
+          [] [] [] [] []))
+        (whlt w' (wska [] [] (layerSyms out) []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ outer))
+          [] [] [] [] [])) ∧
+      out.length = states.length ∧
+      LayerDen states out (Obligation.tableLookup (Obligation.leadTable states A word)) ∧
+      LayerOK states out (2 ^ states.length) ∧ (∀ ms ∈ out, ms.Nodup) ∧
+      (layerSyms out).length
+        ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) :=
+  Proofs.Computability.Pds.Store.canonWord_leadTable states A NT ST SS KQ WG STL ME SLM SQ K
+    LT SP SW word outer w hW hKQ hSPcap hSW hLT hcs
+
+/-- **The charge.** The frame dug down to the word and rebuilt, the count skipped, `2 * LT + 3`
+transitions a letter — the look that finds another included — and the two order-preserving passes
+that lay the turned-around word back down. -/
+theorem wordPrepBound_def (SM SL LT SW N : Nat) :
+    wordPrepBound SM SL LT SW N = 4 * SM + 2 * SL + N * (2 * LT + 3) + N + 2 * SW + 13 := rfl
+
+/-! ### What this does not do, and the shortest path on from here
+
+Every input of `canonWord_leadTable` is encoded data the machine was handed: the declaration
+records, the frozen edge store, and `Encode`'s own word. Nothing Lean-computed is supplied — no
+reverse, no base layer, no mask, no intermediate layer. What is still **not** built, in the order
+that seems shortest:
+
+1. **A rule reader.** The word must arrive framed on its own. Slicing it out of an encoded rule
+   record — `encRule`'s source, popped symbol and replacement word — is a record-wise pass of the
+   shape `moveRec` already has; the handoff above is what it would feed.
+2. **Several targets per rule.** `canonWord_leadTable` gives the per-rule suffix table; a rule's
+   candidate edges then come from folding its targets' entries, which is the machine fold
+   (`joinAll_machine`) over the layer this run leaves. That turns `satCandidates` for general
+   rules into machine output, where today only one-target one-letter rules are covered
+   (`genRecs`).
+3. **One full round.** Those candidates are what the existing union loop consumes
+   (`satStep_run`), so a general round is the two above plus the loop that already exists.
+4. **Finite capped iteration.** The table is a set of edges over a fixed state and letter space,
+   so the number of rounds that can change anything is bounded by `candidateEdges`' length. What
+   is missing is the **stability test** — the store already lays its records down separated, so
+   comparing the record count before and after a round is one pass — and a bounded repeat driven
+   by a unary counter on a spare stack.
+5. **Final acceptance.** `Checker.valid_reach_iff` reduces a valid query to a tabulated acceptance
+   check on the fixed point; on the machine that is one more scan of the fixed-point table against
+   the query's encoded configuration.
+
+None of 1–5 is claimed here: this file stops at one letter-by-letter dynamic program per word. No
+saturation loop, no fixed point, no reachability checker and no complexity-class claim. -/
 
 /-! ## The simulation
 
