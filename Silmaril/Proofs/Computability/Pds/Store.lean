@@ -5128,4 +5128,242 @@ theorem entryStep_run (states : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat
   simp only [entryStepBound, hmlen, hsm]
   omega
 
+/-- The loop's halt. -/
+theorem step_x2 (w : WSt) (s : WStk → List WSym) :
+    TM2.step wProgram (wcfg .x2 w s) = some (whlt w s) := by
+  show some (TM2.stepAux (wProgram .x2) w s) = _
+  simp only [wProgram, TM2.stepAux]
+  rfl
+
+theorem entryStepBound_mono {W NB SL SM SM' SA SA' : Nat} (hM : SM ≤ SM') (hA : SA ≤ SA') :
+    entryStepBound W NB SL SM SA ≤ entryStepBound W NB SL SM' SA' := by
+  simp only [entryStepBound]
+  omega
+
+/-- **One whole entry, on the machine.** One gather-and-fold per edge mask, each deduplicated
+into the accumulator, and the layer put back when the masks are spent: the machine halts with
+the state's entry on the store stack, the frozen layer exactly as it was, and every scratch
+stack empty. Membership is stated as an equivalence, so the entry's order is free. -/
+theorem entry_run (states : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat ⊕ Nat)) (NB K : Nat)
+    (hcanon : ∀ q, ∀ T ∈ Obligation.tableLookup tab q, T = Saturation.canon states T)
+    (hNB : ∀ q, (Obligation.tableLookup tab q).length ≤ NB) :
+    ∀ (masks ACC : List (List Bool)) (D : List (List (Nat ⊕ Nat))) (tl : List WSym) (w : WSt),
+      (∀ m ∈ masks, m.length = states.length) → masks.length ≤ K →
+      (∀ a ∈ ACC, ∃ T, a = maskFor states T) → ACC.Nodup →
+      (∀ T, T ∈ D ↔ ∃ a ∈ ACC, T = maskOf states a) →
+      ∃ (j : Nat) (w' : WSt) (res : List (List Bool)),
+        j ≤ masks.length * entryStepBound states.length NB
+              (layerSyms (layerStores states tab)).length (K * (states.length + 1))
+              (2 ^ states.length * (states.length + 1))
+            + (2 * (layerSyms (layerStores states tab)).length + 6) ∧
+        RunsTo wProgram j
+          (wcfg .q0 w (wska [] [] (storeSyms (ACC.map maskToks)) []
+            (layerSyms (layerStores states tab) ++ WSym.esep
+              :: (storeSyms (masks.map maskToks) ++ WSym.ssep :: tl)) [] [] [] [] []))
+          (whlt w' (wska [] [] (storeSyms (res.map maskToks)) []
+            (layerSyms (layerStores states tab) ++ tl) [] [] [] [] [])) ∧
+        (∀ T, (∃ x ∈ res, T = maskOf states x) ↔ (T ∈ D ∨ ∃ m ∈ masks,
+            T ∈ Obligation.joinAll states (Obligation.tableLookup tab) (maskOf states m)
+              (Obligation.joinStart states))) ∧
+        res.Nodup ∧ (∀ x ∈ res, ∃ T, x = maskFor states T) ∧
+        res.length ≤ 2 ^ states.length := by
+  intro masks
+  induction masks with
+  | nil =>
+    intro ACC D tl w _ _ hACC hnd hden
+    -- the masks are spent: the layer goes back and the machine halts
+    obtain ⟨w1, h1⟩ := scanSeq_run (src := WStk.cand) (dst := WStk.sbk) (self := WLbl.q0)
+      (cont := WLbl.q1) rfl (by decide) (layerSyms (layerStores states tab))
+      (layerSyms_no_esep _) (WSym.ssep :: tl) w
+      (wska [] [] (storeSyms (ACC.map maskToks)) []
+        (layerSyms (layerStores states tab) ++ WSym.esep :: (WSym.ssep :: tl)) [] [] [] []
+        []) rfl
+    simp only [wska_at_sbk, wska_cand, wska_sbk, List.append_nil] at h1
+    have h2 := step_scanRecS_ssep (src := WStk.cand) (dst := WStk.cbk) (self := WLbl.q1)
+      (cont := WLbl.q2) (done := WLbl.x1) (L := WLbl.q1) rfl w1
+      (wska [] [] (storeSyms (ACC.map maskToks))
+        (layerSyms (layerStores states tab)).reverse (WSym.ssep :: tl) [] [] [] [] []) tl
+      (wska_at_cand ..)
+    rw [wska_cand] at h2
+    have h3 := xfer_run (src := WStk.sbk) (dst := WStk.cand) (self := WLbl.x1)
+      (cont := WLbl.x2) (upd := fun w => { w with sym := none }) rfl (by decide)
+      (layerSyms (layerStores states tab)).reverse
+      { sym := some WSym.ssep, eq := w1.eq, hit := w1.hit }
+      (wska [] [] (storeSyms (ACC.map maskToks))
+        (layerSyms (layerStores states tab)).reverse tl [] [] [] [] []) rfl
+    simp only [wska_at_cand, wska_sbk, wska_cand, List.reverse_reverse] at h3
+    have h4 := step_x2 { sym := none, eq := w1.eq, hit := w1.hit }
+      (wska [] [] (storeSyms (ACC.map maskToks)) []
+        (layerSyms (layerStores states tab) ++ tl) [] [] [] [] [])
+    have c1 := RunsTo.trans h1 (RunsTo.one h2)
+    have c2 := RunsTo.trans c1 h3
+    have hchain := RunsTo.trans c2 (RunsTo.one h4)
+    refine ⟨_, _, ACC, ?_, hchain, ?_, hnd, hACC,
+      maskList_length_le_two_pow states ACC hnd hACC⟩
+    · simp only [List.length_nil, Nat.zero_mul, List.length_reverse]
+      omega
+    · intro T
+      rw [hden T]
+      constructor
+      · intro h; exact Or.inl h
+      · intro h
+        rcases h with h | h
+        · exact h
+        · obtain ⟨m, hm, _⟩ := h; simp at hm
+  | cons m ms ih =>
+    intro ACC D tl w hmasks hK hACC hnd hden
+    have hm : m.length = states.length := hmasks m (List.mem_cons_self ..)
+    obtain ⟨j1, w1, out, hj1, h1, hsem1, hnd1, hmk1, hcap1⟩ :=
+      entryStep_run states tab NB m ms ACC tl w hm hACC hnd hcanon hNB
+    -- the accumulator the next iteration reads
+    have hACC' : ∀ a ∈ insertAllMask ACC out, ∃ T, a = maskFor states T := by
+      intro a ha
+      rcases (insertAllMask_mem ACC out a).1 ha with h | h
+      · exact hACC a h
+      · exact hmk1 a h
+    have hnd' : (insertAllMask ACC out).Nodup := insertAllMask_nodup ACC hnd1
+    have hden' : ∀ T, T ∈ D ++ Obligation.joinAll states (Obligation.tableLookup tab)
+        (maskOf states m) (Obligation.joinStart states)
+        ↔ ∃ a ∈ insertAllMask ACC out, T = maskOf states a := by
+      intro T
+      rw [List.mem_append, hden T, hsem1 T]
+      constructor
+      · intro h
+        rcases h with ⟨a, ha, hT⟩ | ⟨x, hx, hT⟩
+        · exact ⟨a, (insertAllMask_mem ACC out a).2 (Or.inl ha), hT⟩
+        · exact ⟨x, (insertAllMask_mem ACC out x).2 (Or.inr hx), hT⟩
+      · intro ⟨a, ha, hT⟩
+        rcases (insertAllMask_mem ACC out a).1 ha with h | h
+        · exact Or.inl ⟨a, h, hT⟩
+        · exact Or.inr ⟨a, h, hT⟩
+    obtain ⟨j2, w2, res, hj2, h2, hsem2, hnd2, hmk2, hcap2⟩ :=
+      ih (insertAllMask ACC out)
+        (D ++ Obligation.joinAll states (Obligation.tableLookup tab) (maskOf states m)
+          (Obligation.joinStart states)) tl w1
+        (fun x hx => hmasks x (List.mem_cons_of_mem m hx)) (by
+          rw [List.length_cons] at hK; omega) hACC' hnd' hden'
+    refine ⟨j1 + j2, w2, res, ?_, RunsTo.trans h1 h2, ?_, hnd2, hmk2, hcap2⟩
+    · -- this iteration, charged at the cap
+      have hSM : (storeSyms ((m :: ms).map maskToks)).length ≤ K * (states.length + 1) := by
+        have hw : ∀ r ∈ (m :: ms).map maskToks, r.length ≤ states.length := by
+          intro r hr
+          obtain ⟨x, hx, hxr⟩ := List.mem_map.1 hr
+          rw [← hxr, maskToks_length, hmasks x hx]
+        have h := storeSyms_length_le states.length ((m :: ms).map maskToks) hw
+        rw [List.length_map] at h
+        exact Nat.le_trans h (Nat.mul_le_mul hK (le_refl _))
+      have hSA : (storeSyms (ACC.map maskToks)).length
+          ≤ 2 ^ states.length * (states.length + 1) := by
+        have hw : ∀ r ∈ ACC.map maskToks, r.length ≤ states.length := by
+          intro r hr
+          obtain ⟨a, ha, har⟩ := List.mem_map.1 hr
+          obtain ⟨T, hT⟩ := hACC a ha
+          rw [← har, maskToks_length, hT, maskFor_length]
+        have h := storeSyms_length_le states.length (ACC.map maskToks) hw
+        rw [List.length_map] at h
+        exact Nat.le_trans h (Nat.mul_le_mul
+          (maskList_length_le_two_pow states ACC hnd hACC) (le_refl _))
+      have hmono := entryStepBound_mono (W := states.length) (NB := NB)
+        (SL := (layerSyms (layerStores states tab)).length) hSM hSA
+      have hlen : (m :: ms).length * entryStepBound states.length NB
+            (layerSyms (layerStores states tab)).length (K * (states.length + 1))
+            (2 ^ states.length * (states.length + 1))
+          = entryStepBound states.length NB
+              (layerSyms (layerStores states tab)).length (K * (states.length + 1))
+              (2 ^ states.length * (states.length + 1))
+            + ms.length * entryStepBound states.length NB
+              (layerSyms (layerStores states tab)).length (K * (states.length + 1))
+              (2 ^ states.length * (states.length + 1)) := by
+        rw [List.length_cons, Nat.succ_mul]
+        omega
+      omega
+    · intro T
+      rw [hsem2 T, List.mem_append]
+      constructor
+      · intro h
+        rcases h with h | h
+        · rcases h with h | h
+          · exact Or.inl h
+          · exact Or.inr ⟨m, List.mem_cons_self .., h⟩
+        · obtain ⟨m', hm', hT⟩ := h
+          exact Or.inr ⟨m', List.mem_cons_of_mem m hm', hT⟩
+      · intro h
+        rcases h with h | h
+        · exact Or.inl (Or.inl h)
+        · obtain ⟨m', hm', hT⟩ := h
+          rcases List.mem_cons.1 hm' with h' | h'
+          · exact Or.inl (Or.inr (by rw [h'] at hT; exact hT))
+          · exact Or.inr ⟨m', h', hT⟩
+
+/-! ### Against `Obligation.layer`'s entry
+
+The masks a state's edges are pre-indexed by are exactly `Obligation.edgesFrom`'s canonical
+target sets, so the entry the machine halts with has exactly the members
+`Obligation.layer` gives that state. -/
+
+theorem edgeMasks_length (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (q : Nat ⊕ Nat) (γ : Nat) :
+    ∀ m ∈ edgeMasks states A q γ, m.length = states.length := by
+  intro m hm
+  obtain ⟨e, _, hme⟩ := List.mem_map.1 hm
+  rw [← hme, maskFor_length]
+
+/-- **A whole layer entry, as one machine run.** One gather-and-fold per outgoing edge of a
+declared state, each deduplicated into the accumulator: what the machine halts with denotes
+exactly `Obligation.layer`'s entry for that state, is duplicate-free, and obeys the canonical
+cap — and the frozen layer it read is left exactly as it was, so the next state's entry can be
+built from it. -/
+theorem layer_entry_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (tab : Obligation.Table (Nat ⊕ Nat)) (γ : Nat) (q : Nat ⊕ Nat) (NB K : Nat)
+    (tl : List WSym) (w : WSt) (hq : q ∈ states)
+    (hcan : ∀ e ∈ Obligation.edgesFrom A q γ, e.targets = Saturation.canon states e.targets)
+    (hcanon : ∀ p, ∀ T ∈ Obligation.tableLookup tab p, T = Saturation.canon states T)
+    (hNB : ∀ p, (Obligation.tableLookup tab p).length ≤ NB)
+    (hK : (Obligation.edgesFrom A q γ).length ≤ K) :
+    ∃ (j : Nat) (w' : WSt) (res : List (List Bool)),
+      j ≤ entryBound states.length NB (layerSyms (layerStores states tab)).length K ∧
+      RunsTo wProgram j
+        (wcfg .q0 w (wska [] [] [] []
+          (layerSyms (layerStores states tab) ++ WSym.esep
+            :: (storeSyms ((edgeMasks states A q γ).map maskToks) ++ WSym.ssep :: tl))
+          [] [] [] [] []))
+        (whlt w' (wska [] [] (storeSyms (res.map maskToks)) []
+          (layerSyms (layerStores states tab) ++ tl) [] [] [] [] [])) ∧
+      (∀ T, (∃ x ∈ res, T = maskOf states x)
+        ↔ T ∈ Obligation.tableLookup (Obligation.layer states A tab γ) q) ∧
+      res.Nodup ∧ (∀ x ∈ res, ∃ T, x = maskFor states T) ∧
+      res.length ≤ 2 ^ states.length := by
+  obtain ⟨j, w', res, hj, hrun, hsem, hnd, hmk, hcap⟩ :=
+    entry_run states tab NB K hcanon hNB (edgeMasks states A q γ) [] [] tl w
+      (edgeMasks_length states A q γ) (by rw [edgeMasks, List.length_map]; exact hK)
+      (by intro a ha; simp at ha) List.nodup_nil (by intro T; simp)
+  refine ⟨j, w', res, ?_, ?_, ?_, hnd, hmk, hcap⟩
+  · rw [entryBound]
+    have hlen : (edgeMasks states A q γ).length ≤ K := by
+      rw [edgeMasks, List.length_map]; exact hK
+    have hmul : (edgeMasks states A q γ).length * entryStepBound states.length NB
+          (layerSyms (layerStores states tab)).length (K * (states.length + 1))
+          (2 ^ states.length * (states.length + 1))
+        ≤ K * entryStepBound states.length NB
+          (layerSyms (layerStores states tab)).length (K * (states.length + 1))
+          (2 ^ states.length * (states.length + 1)) :=
+      Nat.mul_le_mul hlen (le_refl _)
+    omega
+  · simpa only [List.map_nil, storeSyms, List.flatMap_nil] using hrun
+  · intro T
+    rw [hsem T, layer_entry_eq states A tab γ q hq, List.mem_dedup, List.mem_flatMap]
+    constructor
+    · intro h
+      rcases h with h | h
+      · exact absurd h (by simp)
+      · obtain ⟨m, hm, hT⟩ := h
+        obtain ⟨e, he, hme⟩ := List.mem_map.1 hm
+        refine ⟨e, he, ?_⟩
+        rw [← hme, maskOf_maskFor, ← hcan e he] at hT
+        exact hT
+    · intro ⟨e, he, hT⟩
+      refine Or.inr ⟨maskFor states e.targets, List.mem_map.2 ⟨e, he, rfl⟩, ?_⟩
+      rw [maskOf_maskFor, ← hcan e he]
+      exact hT
+
 end Silmaril.Proofs.Computability.Pds.Store
