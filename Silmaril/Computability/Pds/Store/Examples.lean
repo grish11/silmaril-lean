@@ -1677,4 +1677,79 @@ example : tobs jstates gtab 1 [WSym.esep, WSym.tok Tok.r] 381 = some (true, true
 example : tobs dstates gtab 0 [] 264 = some (true, true, true) := by decide
 
 
+/-! ## The per-rule fold, from a carried accumulator
+
+The fold the machine already has takes **any** accumulator, so a rule's targets can be joined one
+at a time into the accumulator carried from the targets already done. These runs are the real
+thing: `.over` with the carried accumulator's masks on the store stack and the targets' entries as
+the framed sequence. -/
+
+/-- The entry: the carried accumulator's masks on the store stack, the targets' entries framed. -/
+def aentry (sts : List (Nat ⊕ Nat)) (accT : List (List (Nat ⊕ Nat)))
+    (opts : List (List (List (Nat ⊕ Nat)))) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .over wStart (wska [] [] (storeSyms ((accT.map (maskFor sts)).map maskToks)) []
+    (seqSyms (opts.map (fun o => (o.map (maskFor sts)).map maskToks))) [] [] [] [] [])
+
+def aresult (sts : List (Nat ⊕ Nat)) (accT : List (List (Nat ⊕ Nat)))
+    (opts : List (List (List (Nat ⊕ Nat)))) : List (List Tok) :=
+  (foldMasks (opts.map (fun o => o.map (maskFor sts))) (accT.map (maskFor sts))).map maskToks
+
+def asets (sts : List (Nat ⊕ Nat)) (accT : List (List (Nat ⊕ Nat)))
+    (opts : List (List (List (Nat ⊕ Nat)))) : List (List (Nat ⊕ Nat)) :=
+  (foldMasks (opts.map (fun o => o.map (maskFor sts))) (accT.map (maskFor sts))).map
+    (maskOf sts)
+
+def aobs (sts : List (Nat ⊕ Nat)) (accT : List (List (Nat ⊕ Nat)))
+    (opts : List (List (List (Nat ⊕ Nat)))) (n : Nat) : Option (Bool × Bool × Bool) :=
+  (runSteps wProgram n (aentry sts accT opts)).map fun c =>
+    (c.l.isNone, c.stk WStk.str == storeSyms (aresult sts accT opts),
+      c.stk WStk.cand == [])
+
+/-! ### Two declared targets, each contributing differently
+
+The accumulator carried in is `{inr 0}`; the first target's entry forces `inl 1`, the second
+offers `inr 1` or `inr 0`. Both matter: two hundred and fifty-eight transitions, and the result is
+the two conjunctions, canonical and deduplicated. -/
+
+example : aobs jstates [[Sum.inr 0]] [[[Sum.inl 1]], [[Sum.inr 1], [Sum.inr 0]]] 258
+    = some (true, true, true) := by decide
+
+example : asets jstates [[Sum.inr 0]] [[[Sum.inl 1]], [[Sum.inr 1], [Sum.inr 0]]]
+    = [[Sum.inl 1, Sum.inr 0, Sum.inr 1], [Sum.inl 1, Sum.inr 0]] := by decide
+
+/-- And that is `Obligation.joinAll`'s own answer for those two entries folded into that
+accumulator. -/
+example : Obligation.joinAll jstates
+      (fun q => if q == Sum.inl 1 then [[Sum.inl 1]] else [[Sum.inr 1], [Sum.inr 0]])
+      [Sum.inl 1, Sum.inr 1] [[Sum.inr 0]]
+    = [[Sum.inl 1, Sum.inr 0, Sum.inr 1], [Sum.inl 1, Sum.inr 0]] := by decide
+
+/-! ### A declared target with an empty entry annihilates
+
+Nothing to conjoin with: the fold returns **no** obligation set, in thirty-three transitions —
+which is not the identity. -/
+
+example : aobs jstates [[Sum.inr 0]] [[]] 33 = some (true, true, true) := by decide
+
+example : asets jstates [[Sum.inr 0]] [[]] = [] := by decide
+
+/-! ### Zero targets return the carried accumulator
+
+One transition — the loop head finds the sequence spent — and the accumulator comes back as it
+went in, which is **not** `joinStart` unless that is what was carried. -/
+
+example : aobs jstates [[Sum.inr 0]] [] 1 = some (true, true, true) := by decide
+
+example : asets jstates [[Sum.inr 0]] [] = [[Sum.inr 0]] := by decide
+
+example : Obligation.joinAll jstates (fun _ : Nat ⊕ Nat => ([] : List (List (Nat ⊕ Nat))))
+    [] [[Sum.inr 0]] = [[Sum.inr 0]] := by decide
+
+/-- Off the declared domain, the identity — `inl 7` is not declared, so it contributes nothing. -/
+example : Saturation.canon jstates [Sum.inl 7] = [] := by decide
+
+example : Obligation.joinAll jstates (fun _ : Nat ⊕ Nat => ([] : List (List (Nat ⊕ Nat))))
+    (Saturation.canon jstates [Sum.inl 7]) [[Sum.inr 0]] = [[Sum.inr 0]] := by decide
+
+
 end Silmaril.Computability.Pds.Store.Examples

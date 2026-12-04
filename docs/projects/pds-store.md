@@ -1296,6 +1296,57 @@ obligation set (`zeroTargets_fold`, `joinStart_mem`).
 | the same target with a **trailer** below the table | 381 | the *same* count; the trailer comes back |
 | duplicate declarations (`dstates`, `inr 0`'s position) | 264 | |
 
+## The per-rule fold, from a carried accumulator
+
+The machine's fold already takes **any** accumulator: `fold_run` starts from the masks on the
+store stack and folds a framed sequence of option stores into them. So a rule's targets can be
+joined one at a time into the accumulator carried from the targets already done — the fold input
+is **not** always `Obligation.joinStart` (`targetFold_cont` restates this in per-rule terms).
+
+### The three distinctions the loop turns on
+
+Against `Obligation.joinAll` itself — the semantics of a rule, not of the machine:
+
+* **zero targets return the carried accumulator** (`joinAll_nil_targets`), not `joinStart`;
+* a target whose location is **off the declared domain** contributes the identity
+  (`offDomain_identity`) — `canon states [q]` is empty there, so the accumulator passes through;
+* a **declared** target whose suffix entry is **empty annihilates** the fold
+  (`emptyEntry_annihilates`): there is nothing to conjoin with, so no obligation set survives —
+  and once annihilated it stays so, whatever the remaining targets are (`joinAll_from_nil`).
+
+The second and third are genuinely different, and only the second is an identity.
+
+### Computed — on real machine folds
+
+| run | transitions | result |
+| --- | --- | --- |
+| **two declared targets**, carried accumulator `{inr 0}`, entries `{inl 1}` and `{inr 1} / {inr 0}` | 258 | `{inl 1, inr 0, inr 1}`, `{inl 1, inr 0}` — both contribute |
+| a **declared target with an empty entry** | 33 | nothing: annihilated |
+| **zero targets** | 1 | the carried accumulator, unchanged |
+
+The two-target answer is checked against `Obligation.joinAll`'s own for those entries and that
+accumulator.
+
+### What the real dataflow still needs
+
+`targetJoin_cont` is one target's gather and join **from the identity** — right for a rule's
+*first* target, since that is where the semantics starts. Two program changes stand between that
+and the per-rule producer, named rather than claimed:
+
+1. **The gather's initialization.** `.sl0`/`.sl1` *build* the identity accumulator on the store
+   stack as they scan the key (`sep`, then one `tok u` a bit). With a carried accumulator already
+   there they would push the identity **on top of** it, denoting `D ∪ {∅}` rather than `D`. The
+   carried-accumulator gather therefore needs that initialization skipped — a dispatch at `.sl0`
+   and a matching `gather_run` variant. The fold needs nothing: it already takes the accumulator.
+2. **The word driver's finish.** The rule run ends in the word driver's halt; routing it into
+   `.j0` needs that finish turned into a continuation (a fourth mark dispatch of the kind at
+   `.e6`, `.rx`, `.x2d`) **and** a mark between the frozen table and the rule head in the rule
+   step's output frame, so the location can be dug out. Both would shift merged kernel counts.
+
+Until those land, the per-rule producer is the rule step per target, the gather and join per
+target, and the fold across them — composed by configurations, not yet by one `RunsTo`. The
+counter loop over the encoded target count, and candidate-edge serialization, come after.
+
 ### The per-target loop this does not do
 
 1. **The loop over the counted target list** — #7584's slice reads the first target and keeps the

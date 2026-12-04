@@ -2222,6 +2222,94 @@ theorem targetJoinBound_def (W SM KQ NB SPT LOC : Nat) :
       = tailMaskBound W 1 (KQ + 2) KQ + gatherJoinBound W NB W SPT
         + (2 * SM + 2 * SPT + 2 * LOC + 2 * W + KQ + 18) := rfl
 
+/-! ## The per-rule fold, from a carried accumulator
+
+The machine's fold already takes **any** accumulator: `fold_run` starts from the masks on the
+store stack and folds a framed sequence of option stores into them, so the fold input a rule's
+targets are joined into is the accumulator carried from the targets already done — not
+`Obligation.joinStart`. Restated in per-rule terms: -/
+
+/-- **One rule's targets, folded from a carried accumulator.** The accumulator's masks are on the
+store stack and the targets' entries are the framed sequence; what the fold leaves denotes exactly
+`Obligation.joinAll` of those entries **into the carried accumulator's denotation**, with the
+canonical cap and duplicate-freedom. -/
+theorem targetFold_cont (states : List (Nat ⊕ Nat)) (NB : Nat) {tl after : List WSym}
+    (hend : SeqEnd tl after) (entries : List (List (List Bool))) (accM : List (List Bool))
+    (D : List (List (Nat ⊕ Nat))) (w : WSt)
+    (hmask : ∀ a ∈ accM, ∃ T, a = maskFor states T) (hnodup : accM.Nodup)
+    (hden : ∀ T, T ∈ D ↔ ∃ a ∈ accM, T = maskOf states a)
+    (hopts : ∀ opts ∈ entries, (∀ b ∈ opts, ∃ T, b = maskFor states T) ∧ opts.length ≤ NB) :
+    ∃ (j : Nat) (w' : WSt) (res : List (List Bool)),
+      j ≤ entries.length * foldStepBound states.length NB + 1 ∧
+      RunsTo wProgram j
+        (wcfg .over w (wska [] [] (storeSyms (accM.map maskToks)) []
+          (seqSyms (entries.map (fun opts => opts.map maskToks)) ++ tl) [] [] [] [] []))
+        (whlt w' (wska [] [] (storeSyms (res.map maskToks)) [] after [] [] [] [] [])) ∧
+      (∀ T, T ∈ Obligation.joinAll states id
+          (entries.map (fun ms => ms.map (maskOf states))) D
+        ↔ ∃ m ∈ res, T = maskOf states m) ∧
+      res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧
+      res.length ≤ 2 ^ states.length :=
+  Proofs.Computability.Pds.Store.fold_run states NB hend entries accM D w hmask hnodup hden
+    hopts
+
+/-! ### The three distinctions the loop turns on
+
+Stated against `Obligation.joinAll` itself — the semantics of a rule, not of the machine. -/
+
+/-- **Zero targets return the carried accumulator**, not `joinStart`. -/
+theorem joinAll_nil_targets (states : List (Nat ⊕ Nat))
+    (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat))) (acc : List (List (Nat ⊕ Nat))) :
+    Obligation.joinAll states ent [] acc = acc :=
+  Proofs.Computability.Pds.Store.joinAll_nil_targets states ent acc
+
+/-- **Off the declared domain: the identity.** A target entering a location no declaration holds
+contributes nothing — `canon states [q]` is empty there — so the carried accumulator comes
+through unchanged. -/
+theorem offDomain_identity (states : List (Nat ⊕ Nat))
+    (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat))) (q : Nat ⊕ Nat)
+    (acc : List (List (Nat ⊕ Nat))) (h : q ∉ states) :
+    Obligation.joinAll states ent (Saturation.canon states [q]) acc = acc :=
+  Proofs.Computability.Pds.Store.offDomain_identity states ent q acc h
+
+/-- **A declared target with an empty suffix entry annihilates.** There is nothing to conjoin
+with, so no obligation set survives — which is **not** the identity, and is exactly the case the
+previous theorem does not cover. -/
+theorem emptyEntry_annihilates (states : List (Nat ⊕ Nat))
+    (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat))) (q : Nat ⊕ Nat)
+    (acc : List (List (Nat ⊕ Nat))) (hq : q ∈ states) (hent : ent q = []) :
+    Obligation.joinAll states ent (Saturation.canon states [q]) acc = [] :=
+  Proofs.Computability.Pds.Store.emptyEntry_annihilates states ent q acc hq hent
+
+/-- And once annihilated, the fold stays annihilated — the order of the remaining targets cannot
+revive it. -/
+theorem joinAll_from_nil (states : List (Nat ⊕ Nat))
+    (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat))) (ts : List (Nat ⊕ Nat)) :
+    Obligation.joinAll states ent ts [] = [] :=
+  Proofs.Computability.Pds.Store.joinAll_from_nil states ent ts
+
+/-! ### What the real dataflow still needs
+
+`targetJoin_cont` below is one target's gather and join **from the identity** — which is right for
+a rule's *first* target, since `joinAll … (joinStart states)` is where the semantics starts. Two
+program changes stand between that and the per-rule producer, and both are named here rather than
+claimed:
+
+1. **The gather's initialization.** `.sl0`/`.sl1` *build* the identity accumulator on the store
+   stack as they scan the key (`sep`, then one `tok u` a bit). With a carried accumulator already
+   there they would push the identity **on top of** it, which denotes `D ∪ {∅}` — not `D`. So the
+   carried-accumulator gather needs that initialization skipped, which is a dispatch at `.sl0`
+   and a corresponding `gather_run` variant. The fold itself needs nothing: `targetFold_cont`
+   above already takes the accumulator.
+2. **The word driver's finish.** #7584's rule run ends in the word driver's halt; routing it into
+   `.j0` needs that finish turned into a continuation (the fourth mark dispatch of the kind at
+   `.e6`, `.rx`, `.x2d`) **and** a mark between the frozen table and the rule head in #7584's
+   output frame, so the location can be dug out. Both would shift merged kernel counts.
+
+Until those land, the per-rule producer is: #7584's run per target, this file's gather and join
+per target, and the fold above across them — composed by configurations, not yet by one `RunsTo`.
+No general saturation, no fixed point, no reachability and no complexity-class claim. -/
+
 /-! ### The per-target loop this does not do
 
 `targetJoin_cont` is **one** target's gather and join, from its own suffix table. What is still
