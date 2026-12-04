@@ -4850,8 +4850,7 @@ theorem layerSyms_no_esep (stores : List (List (List Bool))) :
 /-- **Preparing a gather.** The layer is parked, the next edge mask goes in hand, and the
 accumulator goes into the frame below the masks still to read. -/
 theorem entryQ_run (L : List WSym) (m : List Bool) (msyms accsyms tl : List WSym) (w : WSt)
-    (hLe : ∀ x ∈ L, x ≠ WSym.esep) (hms : ∀ x ∈ msyms, x ≠ WSym.ssep)
-    (hacc : ∀ x ∈ accsyms, x ≠ WSym.ssep) :
+    (hLe : ∀ x ∈ L, x ≠ WSym.esep) (hms : ∀ x ∈ msyms, x ≠ WSym.ssep) :
     ∃ (w' : WSt), w'.eq = false ∧
       RunsTo wProgram
         (2 * L.length + 2 * (maskToks m).length + 2 * msyms.length + 2 * accsyms.length + 11)
@@ -5073,7 +5072,7 @@ theorem entryStep_run (states : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat
   -- prepare the gather
   obtain ⟨w1, hw1eq, h1⟩ := entryQ_run (layerSyms (layerStores states tab)) m
     (storeSyms (ms.map maskToks)) (storeSyms (ACC.map maskToks)) tl w
-    (layerSyms_no_esep _) (storeSyms_no_ssep _) (storeSyms_no_ssep _)
+    (layerSyms_no_esep _) (storeSyms_no_ssep _)
   have hsplit2 : storeSyms ((m :: ms).map maskToks) ++ WSym.ssep :: tl
       = (maskToks m).map WSym.tok ++ WSym.sep
         :: (storeSyms (ms.map maskToks) ++ WSym.ssep :: tl) := by
