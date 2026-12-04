@@ -40,137 +40,55 @@ theorem upd_self {s : WStk → List WSym} {k : WStk} (h : s k = []) :
     exact h.symm
   · exact Function.update_of_ne hx _ _
 
-@[simp] theorem wskf_key (key kbk str sbk cand cbk out obk npre pbk seq v : List WSym) :
-    Function.update (wskf key kbk str sbk cand cbk out obk npre pbk seq) WStk.key v = wskf v kbk str sbk cand cbk out obk npre pbk seq := by
-  funext x
-  cases x <;> simp [Function.update, wskf]
-
-@[simp] theorem wskf_kbk (key kbk str sbk cand cbk out obk npre pbk seq v : List WSym) :
-    Function.update (wskf key kbk str sbk cand cbk out obk npre pbk seq) WStk.kbk v = wskf key v str sbk cand cbk out obk npre pbk seq := by
-  funext x
-  cases x <;> simp [Function.update, wskf]
-
-@[simp] theorem wskf_str (key kbk str sbk cand cbk out obk npre pbk seq v : List WSym) :
-    Function.update (wskf key kbk str sbk cand cbk out obk npre pbk seq) WStk.str v = wskf key kbk v sbk cand cbk out obk npre pbk seq := by
-  funext x
-  cases x <;> simp [Function.update, wskf]
-
-@[simp] theorem wskf_sbk (key kbk str sbk cand cbk out obk npre pbk seq v : List WSym) :
-    Function.update (wskf key kbk str sbk cand cbk out obk npre pbk seq) WStk.sbk v = wskf key kbk str v cand cbk out obk npre pbk seq := by
-  funext x
-  cases x <;> simp [Function.update, wskf]
-
-@[simp] theorem wskf_cand (key kbk str sbk cand cbk out obk npre pbk seq v : List WSym) :
-    Function.update (wskf key kbk str sbk cand cbk out obk npre pbk seq) WStk.cand v = wskf key kbk str sbk v cbk out obk npre pbk seq := by
-  funext x
-  cases x <;> simp [Function.update, wskf]
-
-@[simp] theorem wskf_cbk (key kbk str sbk cand cbk out obk npre pbk seq v : List WSym) :
-    Function.update (wskf key kbk str sbk cand cbk out obk npre pbk seq) WStk.cbk v = wskf key kbk str sbk cand v out obk npre pbk seq := by
-  funext x
-  cases x <;> simp [Function.update, wskf]
-
-@[simp] theorem wskf_out (key kbk str sbk cand cbk out obk npre pbk seq v : List WSym) :
-    Function.update (wskf key kbk str sbk cand cbk out obk npre pbk seq) WStk.out v = wskf key kbk str sbk cand cbk v obk npre pbk seq := by
-  funext x
-  cases x <;> simp [Function.update, wskf]
-
-@[simp] theorem wskf_obk (key kbk str sbk cand cbk out obk npre pbk seq v : List WSym) :
-    Function.update (wskf key kbk str sbk cand cbk out obk npre pbk seq) WStk.obk v = wskf key kbk str sbk cand cbk out v npre pbk seq := by
-  funext x
-  cases x <;> simp [Function.update, wskf]
-
-@[simp] theorem wskf_npre (key kbk str sbk cand cbk out obk npre pbk seq v : List WSym) :
-    Function.update (wskf key kbk str sbk cand cbk out obk npre pbk seq) WStk.npre v = wskf key kbk str sbk cand cbk out obk v pbk seq := by
-  funext x
-  cases x <;> simp [Function.update, wskf]
-
-@[simp] theorem wskf_pbk (key kbk str sbk cand cbk out obk npre pbk seq v : List WSym) :
-    Function.update (wskf key kbk str sbk cand cbk out obk npre pbk seq) WStk.pbk v = wskf key kbk str sbk cand cbk out obk npre v seq := by
-  funext x
-  cases x <;> simp [Function.update, wskf]
-
-@[simp] theorem wskf_seq (key kbk str sbk cand cbk out obk npre pbk seq v : List WSym) :
-    Function.update (wskf key kbk str sbk cand cbk out obk npre pbk seq) WStk.seq v = wskf key kbk str sbk cand cbk out obk npre pbk v := by
-  funext x
-  cases x <;> simp [Function.update, wskf]
-
-@[simp] theorem wskf_at_key (key kbk str sbk cand cbk out obk npre pbk seq : List WSym) :
-    wskf key kbk str sbk cand cbk out obk npre pbk seq WStk.key = key := rfl
-
-@[simp] theorem wskf_at_kbk (key kbk str sbk cand cbk out obk npre pbk seq : List WSym) :
-    wskf key kbk str sbk cand cbk out obk npre pbk seq WStk.kbk = kbk := rfl
-
-@[simp] theorem wskf_at_str (key kbk str sbk cand cbk out obk npre pbk seq : List WSym) :
-    wskf key kbk str sbk cand cbk out obk npre pbk seq WStk.str = str := rfl
-
-@[simp] theorem wskf_at_sbk (key kbk str sbk cand cbk out obk npre pbk seq : List WSym) :
-    wskf key kbk str sbk cand cbk out obk npre pbk seq WStk.sbk = sbk := rfl
-
-@[simp] theorem wskf_at_cand (key kbk str sbk cand cbk out obk npre pbk seq : List WSym) :
-    wskf key kbk str sbk cand cbk out obk npre pbk seq WStk.cand = cand := rfl
-
-@[simp] theorem wskf_at_cbk (key kbk str sbk cand cbk out obk npre pbk seq : List WSym) :
-    wskf key kbk str sbk cand cbk out obk npre pbk seq WStk.cbk = cbk := rfl
-
-@[simp] theorem wskf_at_out (key kbk str sbk cand cbk out obk npre pbk seq : List WSym) :
-    wskf key kbk str sbk cand cbk out obk npre pbk seq WStk.out = out := rfl
-
-@[simp] theorem wskf_at_obk (key kbk str sbk cand cbk out obk npre pbk seq : List WSym) :
-    wskf key kbk str sbk cand cbk out obk npre pbk seq WStk.obk = obk := rfl
-
-@[simp] theorem wskf_at_npre (key kbk str sbk cand cbk out obk npre pbk seq : List WSym) :
-    wskf key kbk str sbk cand cbk out obk npre pbk seq WStk.npre = npre := rfl
-
-@[simp] theorem wskf_at_pbk (key kbk str sbk cand cbk out obk npre pbk seq : List WSym) :
-    wskf key kbk str sbk cand cbk out obk npre pbk seq WStk.pbk = pbk := rfl
-
-@[simp] theorem wskf_at_seq (key kbk str sbk cand cbk out obk npre pbk seq : List WSym) :
-    wskf key kbk str sbk cand cbk out obk npre pbk seq WStk.seq = seq := rfl
-
-theorem wska_eq (key kbk str sbk cand cbk out obk npre pbk : List WSym) :
-    wska key kbk str sbk cand cbk out obk npre pbk = wskf key kbk str sbk cand cbk out obk npre pbk [] := rfl
-
-
 @[simp] theorem wska_key (key kbk str sbk cand cbk out obk npre pbk v : List WSym) :
     Function.update (wska key kbk str sbk cand cbk out obk npre pbk) WStk.key v = wska v kbk str sbk cand cbk out obk npre pbk := by
-  rw [wska_eq, wska_eq, wskf_key]
+  funext x
+  cases x <;> simp [Function.update, wska]
 
 @[simp] theorem wska_kbk (key kbk str sbk cand cbk out obk npre pbk v : List WSym) :
     Function.update (wska key kbk str sbk cand cbk out obk npre pbk) WStk.kbk v = wska key v str sbk cand cbk out obk npre pbk := by
-  rw [wska_eq, wska_eq, wskf_kbk]
+  funext x
+  cases x <;> simp [Function.update, wska]
 
 @[simp] theorem wska_str (key kbk str sbk cand cbk out obk npre pbk v : List WSym) :
     Function.update (wska key kbk str sbk cand cbk out obk npre pbk) WStk.str v = wska key kbk v sbk cand cbk out obk npre pbk := by
-  rw [wska_eq, wska_eq, wskf_str]
+  funext x
+  cases x <;> simp [Function.update, wska]
 
 @[simp] theorem wska_sbk (key kbk str sbk cand cbk out obk npre pbk v : List WSym) :
     Function.update (wska key kbk str sbk cand cbk out obk npre pbk) WStk.sbk v = wska key kbk str v cand cbk out obk npre pbk := by
-  rw [wska_eq, wska_eq, wskf_sbk]
+  funext x
+  cases x <;> simp [Function.update, wska]
 
 @[simp] theorem wska_cand (key kbk str sbk cand cbk out obk npre pbk v : List WSym) :
     Function.update (wska key kbk str sbk cand cbk out obk npre pbk) WStk.cand v = wska key kbk str sbk v cbk out obk npre pbk := by
-  rw [wska_eq, wska_eq, wskf_cand]
+  funext x
+  cases x <;> simp [Function.update, wska]
 
 @[simp] theorem wska_cbk (key kbk str sbk cand cbk out obk npre pbk v : List WSym) :
     Function.update (wska key kbk str sbk cand cbk out obk npre pbk) WStk.cbk v = wska key kbk str sbk cand v out obk npre pbk := by
-  rw [wska_eq, wska_eq, wskf_cbk]
+  funext x
+  cases x <;> simp [Function.update, wska]
 
 @[simp] theorem wska_out (key kbk str sbk cand cbk out obk npre pbk v : List WSym) :
     Function.update (wska key kbk str sbk cand cbk out obk npre pbk) WStk.out v = wska key kbk str sbk cand cbk v obk npre pbk := by
-  rw [wska_eq, wska_eq, wskf_out]
+  funext x
+  cases x <;> simp [Function.update, wska]
 
 @[simp] theorem wska_obk (key kbk str sbk cand cbk out obk npre pbk v : List WSym) :
     Function.update (wska key kbk str sbk cand cbk out obk npre pbk) WStk.obk v = wska key kbk str sbk cand cbk out v npre pbk := by
-  rw [wska_eq, wska_eq, wskf_obk]
+  funext x
+  cases x <;> simp [Function.update, wska]
 
 @[simp] theorem wska_npre (key kbk str sbk cand cbk out obk npre pbk v : List WSym) :
     Function.update (wska key kbk str sbk cand cbk out obk npre pbk) WStk.npre v = wska key kbk str sbk cand cbk out obk v pbk := by
-  rw [wska_eq, wska_eq, wskf_npre]
+  funext x
+  cases x <;> simp [Function.update, wska]
 
 @[simp] theorem wska_pbk (key kbk str sbk cand cbk out obk npre pbk v : List WSym) :
     Function.update (wska key kbk str sbk cand cbk out obk npre pbk) WStk.pbk v = wska key kbk str sbk cand cbk out obk npre v := by
-  rw [wska_eq, wska_eq, wskf_pbk]
+  funext x
+  cases x <;> simp [Function.update, wska]
 
 @[simp] theorem wska_at_key (key kbk str sbk cand cbk out obk npre pbk : List WSym) :
     wska key kbk str sbk cand cbk out obk npre pbk WStk.key = key := rfl
@@ -544,7 +462,17 @@ theorem step_next_nil (w : WSt) (ks kb st sb cb : List WSym) :
     TM2.step wProgram (wcfg .next w (wsk ks kb st sb [] cb))
       = some (wcfg .over { w with sym := none } (wsk ks kb st sb [] cb)) := by
   show some (TM2.stepAux (wProgram .next) w (wsk ks kb st sb [] cb)) = _
-  simp only [wProgram, TM2.stepAux, scanRec, wsk_at_cand, List.head?_nil, List.tail_nil,
+  simp only [wProgram, TM2.stepAux, scanRecS, wsk_at_cand, List.head?_nil, List.tail_nil,
+    wsk_cand]
+  rfl
+
+/-- **The candidate loop's other stop**: a store separator, consumed, leaving a fold's
+remaining sequence. -/
+theorem step_next_ssep (w : WSt) (ks kb st sb cd cb : List WSym) :
+    TM2.step wProgram (wcfg .next w (wsk ks kb st sb (WSym.ssep :: cd) cb))
+      = some (wcfg .over { w with sym := some .ssep } (wsk ks kb st sb cd cb)) := by
+  show some (TM2.stepAux (wProgram .next) w (wsk ks kb st sb (WSym.ssep :: cd) cb)) = _
+  simp only [wProgram, TM2.stepAux, scanRecS, wsk_at_cand, List.head?_cons, List.tail_cons,
     wsk_cand]
   rfl
 
@@ -552,7 +480,7 @@ theorem step_next_sep (w : WSt) (ks kb st sb cd cb : List WSym) :
     TM2.step wProgram (wcfg .next w (wsk ks kb st sb (WSym.sep :: cd) cb))
       = some (wcfg .cp2 { w with sym := some .sep } (wsk ks kb st sb cd cb)) := by
   show some (TM2.stepAux (wProgram .next) w (wsk ks kb st sb (WSym.sep :: cd) cb)) = _
-  simp only [wProgram, TM2.stepAux, scanRec, wsk_at_cand, List.head?_cons, List.tail_cons,
+  simp only [wProgram, TM2.stepAux, scanRecS, wsk_at_cand, List.head?_cons, List.tail_cons,
     wsk_cand]
   rfl
 
@@ -561,7 +489,7 @@ theorem step_next_tok (w : WSt) (t : Tok) (ks kb st sb cd cb : List WSym) :
       = some (wcfg .next { w with sym := some (.tok t) }
           (wsk ks kb st sb cd (WSym.tok t :: cb))) := by
   show some (TM2.stepAux (wProgram .next) w (wsk ks kb st sb (WSym.tok t :: cd) cb)) = _
-  simp only [wProgram, TM2.stepAux, scanRec, wsk_at_cand, wsk_at_cbk, List.head?_cons,
+  simp only [wProgram, TM2.stepAux, scanRecS, wsk_at_cand, wsk_at_cbk, List.head?_cons,
     List.tail_cons, wsk_cand, wsk_cbk]
   rfl
 
@@ -1038,47 +966,54 @@ theorem insertRec_width (W : Nat) (c : List Tok) (rs : List (List Tok))
 /-- **The candidate loop.** One `insert` per candidate, and the store the machine halts with
 denotes `insertAllRec` — the table **changed** and available to whatever runs next, with the
 candidate stack consumed. -/
-theorem union_run (W : Nat) :
+theorem union_run (W : Nat) {tl after : List WSym} (hm : StopMark tl after) :
     ∀ (cs rs : List (List Tok)) (ky : List WSym) (w : WSt), (∀ r ∈ rs, r.length ≤ W) →
       (∀ c ∈ cs, c.length ≤ W) → ky.length ≤ W →
       ∃ (j : Nat) (w' : WSt), j ≤ unionBound W rs.length cs.length ∧
         RunsTo wProgram j
-          (wcfg .loop w (wsk ky [] (storeSyms rs) [] (storeSyms cs) []))
-          (wcfg .over w' (wsk [] [] (storeSyms (insertAllRec cs rs)) [] [] [])) := by
+          (wcfg .loop w (wsk ky [] (storeSyms rs) [] (storeSyms cs ++ tl) []))
+          (wcfg .over w' (wsk [] [] (storeSyms (insertAllRec cs rs)) [] after [])) := by
   intro cs
   induction cs with
   | nil =>
     intro rs ky w _ _ hky
     have h1 := drain_run (src := WStk.key) (self := WLbl.loop) (cont := WLbl.next) rfl
-      ky w (wsk ky [] (storeSyms rs) [] (storeSyms []) []) rfl
+      ky w (wsk ky [] (storeSyms rs) [] (storeSyms [] ++ tl) []) rfl
     simp only [wsk_key] at h1
-    have h2 := step_next_nil ⟨none, w.eq, w.hit⟩ [] [] (storeSyms rs) [] []
-    refine ⟨ky.length + 1 + 1, ⟨none, w.eq, w.hit⟩, ?_, ?_⟩
-    · rw [unionBound]
-      omega
-    · simp only [insertAllRec, List.foldl_nil]
-      simp only [storeSyms, List.flatMap_nil] at h1 h2 ⊢
-      exact RunsTo.trans h1 (RunsTo.one h2)
+    simp only [insertAllRec, List.foldl_nil, storeSyms, List.flatMap_nil,
+      List.nil_append] at h1 ⊢
+    rcases hm with _ | _
+    · have h2 := step_next_nil ⟨none, w.eq, w.hit⟩ [] [] (storeSyms rs) [] []
+      refine ⟨ky.length + 1 + 1, ⟨none, w.eq, w.hit⟩, ?_, ?_⟩
+      · rw [unionBound]
+        omega
+      · exact RunsTo.trans h1 (RunsTo.one h2)
+    · have h2 := step_next_ssep ⟨none, w.eq, w.hit⟩ [] [] (storeSyms rs) [] after []
+      refine ⟨ky.length + 1 + 1, ⟨some .ssep, w.eq, w.hit⟩, ?_, ?_⟩
+      · rw [unionBound]
+        omega
+      · exact RunsTo.trans h1 (RunsTo.one h2)
   | cons c cs ih =>
     intro rs ky w hrs hcs hky
     have hc : c.length ≤ W := hcs c (List.mem_cons_self ..)
     -- the key is dropped and the next candidate takes its place
     have h1 := drain_run (src := WStk.key) (self := WLbl.loop) (cont := WLbl.next) rfl
-      ky w (wsk ky [] (storeSyms rs) [] (storeSyms (c :: cs)) []) rfl
+      ky w (wsk ky [] (storeSyms rs) [] (storeSyms (c :: cs) ++ tl) []) rfl
     simp only [wsk_key] at h1
-    have hcand : storeSyms (c :: cs) = c.map WSym.tok ++ WSym.sep :: storeSyms cs := by
-      rw [storeSyms_cons, recSyms, List.append_assoc, List.singleton_append]
+    have hcand : storeSyms (c :: cs) ++ tl
+        = c.map WSym.tok ++ WSym.sep :: (storeSyms cs ++ tl) := by
+      rw [storeSyms_cons, recSyms, List.append_assoc, List.append_assoc, List.singleton_append]
     rw [hcand] at h1
-    have h2 := scanRec_run [] [] (storeSyms rs) [] w.eq w.hit c (storeSyms cs) [] none
+    have h2 := scanRec_run [] [] (storeSyms rs) [] w.eq w.hit c (storeSyms cs ++ tl) [] none
     simp only [List.append_nil] at h2
     have h3 := xfer_run (src := WStk.cbk) (dst := WStk.key) (self := WLbl.cp2)
       (cont := WLbl.cmp) (upd := fun _ => wStart) rfl (by decide)
       (c.map WSym.tok).reverse ⟨some .sep, w.eq, w.hit⟩
-      (wsk [] [] (storeSyms rs) [] (storeSyms cs) (c.map WSym.tok).reverse) rfl
+      (wsk [] [] (storeSyms rs) [] (storeSyms cs ++ tl) (c.map WSym.tok).reverse) rfl
     simp only [wsk_at_key, wsk_cbk, wsk_key, List.reverse_reverse, List.append_nil,
       List.length_reverse] at h3
     -- the insert, and the rest of the candidates
-    obtain ⟨j4, e4, sy4, hj4, h4⟩ := insert_run c rs (storeSyms cs) []
+    obtain ⟨j4, e4, sy4, hj4, h4⟩ := insert_run c rs (storeSyms cs ++ tl) []
     simp only [keySyms] at h4
     obtain ⟨j5, w5, hj5, h5⟩ := ih (insertRec c rs) (keySyms c) ⟨sy4, e4, decide (c ∈ rs)⟩
       (insertRec_width W c rs hrs hc) (fun x hx => hcs x (List.mem_cons_of_mem c hx))
@@ -1227,7 +1162,8 @@ theorem union_edges (W : Nat) (cs es : List (Edge (Nat ⊕ Nat) Nat))
       RunsTo wProgram j
         (wcfg .loop wStart (wsk [] [] (edgeStore es) [] (edgeStore cs) []))
         (wcfg .over w' (wsk [] [] (edgeStore (insertAll cs es)) [] [] [])) := by
-  obtain ⟨j, w', hj, hrun⟩ := union_run W (cs.map encEdge) (es.map encEdge) [] wStart
+  obtain ⟨j, w', hj, hrun⟩ := union_run W StopMark.nil (cs.map encEdge) (es.map encEdge) []
+    wStart
     (by
       intro r hr
       obtain ⟨x, hx, hxr⟩ := List.mem_map.1 hr
@@ -1240,7 +1176,7 @@ theorem union_edges (W : Nat) (cs es : List (Edge (Nat ⊕ Nat) Nat))
       exact hcs x hx)
     (by simp)
   rw [List.length_map, List.length_map] at hj
-  rw [insertAllRec_map] at hrun
+  rw [insertAllRec_map, List.append_nil] at hrun
   exact ⟨j, w', hj, hrun⟩
 
 /-! ## The simulation
@@ -2107,13 +2043,14 @@ theorem round_run (W : Nat) (k p : List Tok) (rs : List (List Tok))
   obtain ⟨w2, h2⟩ := genMove_run (keySyms k) (storeSyms rs) []
     (storeSyms (genRecs k p rs).reverse) (keySyms p).reverse w1
   simp only [List.append_nil] at h2
-  obtain ⟨j3, w3, hj3, h3⟩ := union_run (W + p.length) (genRecs k p rs).reverse rs
-    (keySyms k) w2
+  obtain ⟨j3, w3, hj3, h3⟩ := union_run (W + p.length) StopMark.nil
+    (genRecs k p rs).reverse rs (keySyms k) w2
     (fun r hr => by
       have := hW r hr
       omega)
     (fun c hc => genRecs_width W p.length k p rs hW le_rfl c (List.mem_reverse.1 hc))
     (by rw [keySyms_length]; omega)
+  simp only [List.append_nil] at h3
   have hlen : (storeSyms (genRecs k p rs).reverse).length
       ≤ rs.length * (W + p.length + 1) := by
     have h := storeSyms_length_le (W + p.length) (genRecs k p rs).reverse
@@ -2899,8 +2836,9 @@ theorem joinStep_run (W : Nat) (as bs : List (List Bool)) (acc : List (List Tok)
     obtain ⟨b, hbin, hor⟩ := List.mem_map.1 hb'
     rw [← hmc, maskToks, List.length_map, ← hor, orMask_length a b (by
       rw [ha a hain, hb b hbin]), ha a hain]
-  obtain ⟨j2, w2, hj2, h2⟩ := union_run W ((joinPairs as bs).reverse.map maskToks) acc [] w1
-    hacc hwidth (by simp)
+  obtain ⟨j2, w2, hj2, h2⟩ := union_run W StopMark.nil
+    ((joinPairs as bs).reverse.map maskToks) acc [] w1 hacc hwidth (by simp)
+  simp only [List.append_nil] at h2
   have hlen : ((joinPairs as bs).reverse.map maskToks).length = as.length * bs.length := by
     rw [List.length_map, List.length_reverse, joinPairs_length]
   rw [hlen] at hj2

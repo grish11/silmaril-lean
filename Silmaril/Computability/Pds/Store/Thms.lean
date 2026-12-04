@@ -114,15 +114,17 @@ theorem insert_run (r : List Tok) (rs : List (List Tok)) (cd cb : List WSym) :
   Proofs.Computability.Pds.Store.insert_run r rs cd cb
 
 /-- **The candidate loop**: one append-if-absent per candidate record, each reading the table the
-last one left. -/
-theorem union_run (W : Nat) :
+last one left. It stops at the end of the candidate stack, or at a **store separator** — which
+is how a fold keeps its remaining sequence below the candidates, framed by every operation that
+frames that stack. -/
+theorem union_run (W : Nat) {tl after : List WSym} (hm : StopMark tl after) :
     ∀ (cs rs : List (List Tok)) (ky : List WSym) (w : WSt), (∀ r ∈ rs, r.length ≤ W) →
       (∀ c ∈ cs, c.length ≤ W) → ky.length ≤ W →
       ∃ (j : Nat) (w' : WSt), j ≤ unionBound W rs.length cs.length ∧
         RunsTo wProgram j
-          (wcfg .loop w (wsk ky [] (storeSyms rs) [] (storeSyms cs) []))
-          (wcfg .over w' (wsk [] [] (storeSyms (insertAllRec cs rs)) [] [] [])) :=
-  Proofs.Computability.Pds.Store.union_run W
+          (wcfg .loop w (wsk ky [] (storeSyms rs) [] (storeSyms cs ++ tl) []))
+          (wcfg .over w' (wsk [] [] (storeSyms (insertAllRec cs rs)) [] after [])) :=
+  Proofs.Computability.Pds.Store.union_run W hm
 
 /-! ## Generating candidates from a frozen table
 

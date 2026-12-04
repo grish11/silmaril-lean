@@ -103,12 +103,10 @@ inductive WStk where
   | npre
   /-- That head's backup, while it is copied onto a generated record. -/
   | pbk
-  /-- **The framed sequence of option stores** a fold still has to join in. -/
-  | seq
   deriving DecidableEq, Repr
 
 instance : Fintype WStk where
-  elems := {.key, .kbk, .str, .sbk, .cand, .cbk, .out, .obk, .npre, .pbk, .seq}
+  elems := {.key, .kbk, .str, .sbk, .cand, .cbk, .out, .obk, .npre, .pbk}
   complete := by intro x; cases x <;> simp
 
 /-- Every stack holds the same alphabet, so a configuration's stacks are a function
@@ -206,7 +204,9 @@ inductive WLbl where
   | f2
   /-- Take the next option store off the sequence. -/
   | f3
-  /-- And into the join's second operand. -/
+  /-- Put the sequence's marker back, so the candidate loop knows where to stop. -/
+  | f3b
+  /-- And the store into the join's second operand. -/
   | f4
   deriving DecidableEq, Repr
 
@@ -214,7 +214,7 @@ instance : Fintype WLbl where
   elems := {.cmp, .srd, .kend, .skip, .nkey, .fkey, .fstr, .ans, .sep0, .mv1, .mv2, .loop,
     .next, .cp2, .over, .gcmp, .gsrd, .gend, .gsep, .gtail, .ghead, .gnpr, .gskip, .gnext,
     .gfkey, .gfstr, .gmv, .gmv2, .gclr, .jo1, .jo2, .ji0, .ji1, .je1, .je2, .je3, .jb1,
-    .jb2, .jdone, .f1, .f2, .f3, .f4}
+    .jb2, .jdone, .f1, .f2, .f3, .f3b, .f4}
   complete := by intro x; cases x <;> decide
 
 instance : Inhabited WLbl := ⟨.cmp⟩
@@ -286,6 +286,19 @@ def drain (src : WStk) (self cont : WLbl) : TM2.Stmt wAlph WLbl WSt :=
     (TM2.Stmt.branch (fun w => w.sym.isNone)
       (TM2.Stmt.goto fun _ => cont)
       (TM2.Stmt.goto fun _ => self))
+
+/-- Move one record from `src` to `dst`, stopping at its separator — which is dropped. At the
+end of `src`, **and at a store separator**, continue at `done` instead, consuming the separator:
+this is how the candidate loop knows where a fold's remaining sequence begins. -/
+def scanRecS (src dst : WStk) (self cont done : WLbl) : TM2.Stmt wAlph WLbl WSt :=
+  TM2.Stmt.pop src (fun w v => { w with sym := v })
+    (TM2.Stmt.branch (fun w => w.sym.isNone)
+      (TM2.Stmt.goto fun _ => done)
+      (TM2.Stmt.branch (fun w => w.sym == some .ssep)
+        (TM2.Stmt.goto fun _ => done)
+        (TM2.Stmt.branch (fun w => w.sym == some .sep)
+          (TM2.Stmt.goto fun _ => cont)
+          (TM2.Stmt.push dst (fun w => w.sym.getD .sep) (TM2.Stmt.goto fun _ => self)))))
 
 /-- Move one record from `src` to `dst`, stopping at its separator — which is dropped. At the
 end of `src` continue at `done` instead. -/
@@ -408,7 +421,7 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .mv1 => xfer .key .kbk .mv1 .mv2 (fun w => { w with sym := none })
   | .mv2 => xfer2 .kbk .str .key .mv2 .loop (fun w => { w with sym := none })
   | .loop => drain .key .loop .next
-  | .next => scanRec .cand .cbk .next .cp2 .over
+  | .next => scanRecS .cand .cbk .next .cp2 .over
   | .cp2 => xfer .cbk .key .cp2 .cmp (fun _ => { sym := none, eq := true, hit := false })
   -- the generation scan: a prefix match against a frozen table, with the matched record's
   -- tail copied and given a new head
@@ -464,13 +477,14 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   -- **The fold's loop head.** With the sequence exhausted the machine halts, the accumulator on
   -- the store stack; otherwise the accumulator becomes the join's first operand, the next option
   -- store its second, and the binary join runs again.
-  | .over => TM2.Stmt.pop .seq (fun w v => { w with sym := v })
+  | .over => TM2.Stmt.pop .cand (fun w v => { w with sym := v })
       (TM2.Stmt.branch (fun w => w.sym.isNone)
         TM2.Stmt.halt
-        (TM2.Stmt.push .seq (fun w => w.sym.getD .ssep) (TM2.Stmt.goto fun _ => .f1)))
+        (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep) (TM2.Stmt.goto fun _ => .f1)))
   | .f1 => xfer .str .cbk .f1 .f2 (fun w => { w with sym := none })
   | .f2 => xfer .cbk .out .f2 .f3 (fun w => { w with sym := none })
-  | .f3 => scanStore .seq .cbk .f3 .f4
+  | .f3 => scanStore .cand .cbk .f3 .f3b
+  | .f3b => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .f4)
   | .f4 => xfer .cbk .npre .f4 .jo1 (fun w => { w with sym := none })
 
 /-- **The store machine, bundled.** The key stack is the input and the store is the output:
@@ -489,8 +503,8 @@ def wStore : FinTM2 where
 
 /-! ## Configurations -/
 
-/-- All eleven stacks, named. -/
-def wskf (key kbk str sbk cand cbk out obk npre pbk seq : List WSym) : WStk → List WSym
+/-- All ten stacks, named. -/
+def wska (key kbk str sbk cand cbk out obk npre pbk : List WSym) : WStk → List WSym
   | .key => key
   | .kbk => kbk
   | .str => str
@@ -501,11 +515,6 @@ def wskf (key kbk str sbk cand cbk out obk npre pbk seq : List WSym) : WStk → 
   | .obk => obk
   | .npre => npre
   | .pbk => pbk
-  | .seq => seq
-
-/-- The ten stacks every operation but the fold uses, with the sequence empty. -/
-def wska (key kbk str sbk cand cbk out obk npre pbk : List WSym) : WStk → List WSym :=
-  wskf key kbk str sbk cand cbk out obk npre pbk []
 
 /-- The six stacks the lookup and the append use, with the generation scan's four empty. -/
 def wsk (key kbk str sbk cand cbk : List WSym) : WStk → List WSym :=
@@ -629,9 +638,18 @@ def maskSyms (m : List Bool) : List WSym := (maskToks m).map WSym.tok
 
 /-- **A framed sequence of option stores**: each store's records, then a store separator. An
 empty store is one separator — which is how "no choices" is told from "one choice, the empty
-obligation set". -/
+obligation set". The sequence rides on the **candidate stack**, below the separator the
+candidate loop stops at, so every operation that frames that stack frames the sequence. -/
 def seqSyms (stores : List (List (List Tok))) : List WSym :=
   stores.flatMap fun st => storeSyms st ++ [WSym.ssep]
+
+/-- Where the candidate loop stops: at the end of the stack, or at a store separator — which it
+consumes, leaving the rest of the sequence. -/
+inductive StopMark : List WSym → List WSym → Prop
+  /-- Nothing below the candidates. -/
+  | nil : StopMark [] []
+  /-- A sequence below them. -/
+  | mark (rest : List WSym) : StopMark (WSym.ssep :: rest) rest
 
 /-- Append-if-absent on masks: what the candidate loop does to the store, read back. -/
 def insertMask (m : List Bool) (ms : List (List Bool)) : List (List Bool) :=
