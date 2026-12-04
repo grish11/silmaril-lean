@@ -2425,19 +2425,441 @@ theorem round_end_done {bs : List Bool} {t : QueryTuple} (h : specQuery bs = som
   rw [cent_eq]
   exact RunsTo.trans (RunsTo.trans hrun0 heok) hrun2
 
+/-! ## A query with no edges
+
+Then the pass has nothing to check, and the walk that would locate the first edge runs off the
+end of the list — which is exactly where the handover sits. Whether the key was read first
+depends on whether any state is declared, so there are two ways in. -/
+
+/-- **No edges, and a declared state**: the scan's prelude runs off the end of the edges
+list. -/
+theorem round_empty_s {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (hes : t.2.2.2.1 = []) (q : Nat ⊕ Nat) (hq : t.1[0]? = some q) :
+    ∃ (p : Nat), p ≤ bs.length * (2 * bs.length + 3) + (20 * bs.length + 30) ∧
+      RunsTo clProgram p
+        (cfg .start (QLbl.lst (.ls' .s7 .dstates) LPos.l1) bs [] (cent 0 0 0))
+        (cfg .start (QLbl.sw .s7 .acc) bs [] (cst 0 0 0 0 0 0 0 0 0 0)) := by
+  obtain ⟨hitems, hasle⟩ := states_idx_le h
+  have hqmem : q ∈ t.1 := List.mem_of_getElem? hq
+  have hkle : idxOf q ≤ bs.length := hitems (idxOf q) (List.mem_map_of_mem hqmem)
+  have htag : tagOf q ≤ 1 := by cases q <;> simp [tagOf]
+  obtain ⟨j1, c1, x1, y1, hj1, hbs1, hasle', hx1L, hc1, hrun1⟩ := a_prefix 0 0 0 0 h
+  have hinv0 : ([] : List Bool).reverse ++ bs = bs := by simp
+  have hinv1 : (c1.reverse ++ []).reverse ++ x1 = bs := split_step hinv0 hbs1
+  obtain ⟨j2, c2, inp, hj2, hsp2, hrun2⟩ :=
+    a_walk bs.length 0 0 0 t.1 x1 y1 (c1.reverse ++ []) 0 q hx1L hc1 hq
+  have hinv2 : (c2.reverse ++ (c1.reverse ++ [])).reverse ++ inp = bs := split_step hinv1 hsp2
+  -- the scan's prelude, up to the edges list
+  have hpark : RunsTo clProgram (inp.length + 1)
+      (cfg .start (QLbl.sw .s7 .park) inp (c2.reverse ++ (c1.reverse ++ []))
+        (cst 0 0 0 0 0 0 (idxOf q) (tagOf q) 0 0))
+      (cfg .start (QLbl.sw .s7 .rst2) [] bs.reverse
+        (cst 0 0 0 0 0 0 (idxOf q) (tagOf q) 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.shift_run (M := clProgram)
+      (L := QLbl.sw .s7 .park) (cont := QLbl.sw .s7 .rst2) rfl inp .start
+      (c2.reverse ++ (c1.reverse ++ [])) (cst 0 0 0 0 0 0 (idxOf q) (tagOf q) 0 0)
+    have hout : inp.reverse ++ (c2.reverse ++ (c1.reverse ++ [])) = bs.reverse := by
+      rw [← hinv2, List.reverse_append, List.reverse_reverse]
+    rw [hout] at h'
+    exact h'
+  have hrst2 : RunsTo clProgram (bs.length + 1)
+      (cfg .start (QLbl.sw .s7 .rst2) [] bs.reverse (cst 0 0 0 0 0 0 (idxOf q) (tagOf q) 0 0))
+      (cfg .start (QLbl.sw .s7 .cdup) bs [] (cst 0 0 0 0 0 0 (idxOf q) (tagOf q) 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.restore_run (M := clProgram)
+      (L := QLbl.sw .s7 .rst2) (cont := QLbl.sw .s7 .cdup) rfl bs.reverse .start []
+      (cst 0 0 0 0 0 0 (idxOf q) (tagOf q) 0 0)
+    rw [List.reverse_reverse, List.append_nil, List.length_reverse] at h'
+    exact h'
+  have hdup := b_dup .s7 rfl rfl 0 0 0 (idxOf q) (tagOf q) 0 bs []
+  obtain ⟨j3, c3, x3, y3, hj3, hbs3, hesle, hx3L, hc3, hrun3⟩ :=
+    b_prefix .s7 (by decide) (by decide) (by decide) rfl rfl h 0 0 0 0 (idxOf q) (tagOf q) 0 []
+  have hinv3 : (c3.reverse ++ []).reverse ++ x3 = bs := split_step hinv0 hbs3
+  rw [hes] at hc3 hrun3
+  obtain ⟨j4, c4, hj4, hsp4, hrun4⟩ :=
+    b_exhEdges bs.length .s7 (by decide) rfl rfl 0 0 0 (idxOf q) (tagOf q) 0 [] x3 y3
+      (c3.reverse ++ []) 0 hx3L hc3
+  have hinv4 : (c4.reverse ++ (c3.reverse ++ [])).reverse ++ y3 = bs := split_step hinv3 hsp4
+  simp only [List.length_nil] at hrun4
+  rw [List.length_nil, Nat.zero_mul] at hj4
+  obtain ⟨p5, hp5, hrun5⟩ :=
+    h_over (bs := bs) (QLbl.sw .s7 .exh) rfl 0 0 0 (idxOf q) (tagOf q) y3
+      (c4.reverse ++ (c3.reverse ++ [])) hinv4 (by omega) (by omega) (by omega) hkle htag
+  have hinple : inp.length ≤ bs.length := by
+    rw [← hinv2, List.length_append]
+    omega
+  have hmul : t.1.length * (2 * bs.length + 3) ≤ bs.length * (2 * bs.length + 3) :=
+    Nat.mul_le_mul_right _ hasle
+  refine ⟨j1 + j2 + (inp.length + 1) + (bs.length + 1) + 2 + j3 + j4 + p5, by omega, ?_⟩
+  rw [cent_eq]
+  exact RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans
+    (RunsTo.trans hrun1 hrun2) hpark) hrst2) (by simpa using hdup)) hrun3) hrun4) hrun5
+
+/-- **No edges and no declared states**: the compare traversal runs off the same end. -/
+theorem round_empty_0 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (hes : t.2.2.2.1 = []) (hst : t.1 = []) :
+    ∃ (p : Nat), p ≤ bs.length * (2 * bs.length + 3) + (20 * bs.length + 30) ∧
+      RunsTo clProgram p
+        (cfg .start (QLbl.lst (.ls' .s7 .dstates) LPos.l1) bs [] (cent 0 0 0))
+        (cfg .start (QLbl.sw .s7 .acc) bs [] (cst 0 0 0 0 0 0 0 0 0 0)) := by
+  obtain ⟨p0, hp0, hrun0⟩ := round_efin h 0 0 0 (by rw [hst]; rfl)
+  have henter := c_enter 0 0 0 0 0 0 bs
+  have hinv0 : ([] : List Bool).reverse ++ bs = bs := by simp
+  obtain ⟨j3, c3, x3, y3, hj3, hbs3, hesle, hx3L, hc3, hrun3⟩ :=
+    b_prefix .s8 (by decide) (by decide) (by decide) rfl rfl h 0 0 0 0 0 0 0 []
+  have hinv3 : (c3.reverse ++ []).reverse ++ x3 = bs := split_step hinv0 hbs3
+  rw [hes] at hc3 hrun3
+  obtain ⟨j4, c4, hj4, hsp4, hrun4⟩ :=
+    b_exhEdges bs.length .s8 (by decide) rfl rfl 0 0 0 0 0 0 [] x3 y3 (c3.reverse ++ []) 0
+      hx3L hc3
+  have hinv4 : (c4.reverse ++ (c3.reverse ++ [])).reverse ++ y3 = bs := split_step hinv3 hsp4
+  simp only [List.length_nil] at hrun4
+  rw [List.length_nil, Nat.zero_mul] at hj4
+  obtain ⟨p5, hp5, hrun5⟩ :=
+    h_over (bs := bs) (QLbl.sw .s8 .exh) rfl 0 0 0 0 0 y3 (c4.reverse ++ (c3.reverse ++ []))
+      hinv4 (by omega) (by omega) (by omega) (by omega) (by omega)
+  have hmul : t.1.length * (2 * bs.length + 3) ≤ bs.length * (2 * bs.length + 3) :=
+    Nat.mul_le_mul_right _ (states_idx_le h).2
+  refine ⟨p0 + (bs.length + 1 + 2) + j3 + j4 + p5, by omega, ?_⟩
+  exact RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans hrun0
+    (by simpa using henter)) hrun3) hrun4) hrun5
+
+/-! ## The rounds, as one induction
+
+The round state is three indices, so the measure is two-dimensional: how many edges are left,
+and how far into the declared states this edge has got. `restOf` is what the pass still has to
+check from that state, and it is the walk itself. -/
+
+/-- **What the pass has left to check** from a round state: this edge's walk from the state
+index and the cursor, and every later edge's walk from the start. -/
+def restOf (S : List (Nat ⊕ Nat)) (es : List EdgeTuple) (i j m : Nat) : Bool :=
+  match es[i]? with
+  | none => true
+  | some e => cwalk e.2.2 (S.drop j) m && (es.drop (i + 1)).all fun e' => cwalk e'.2.2 S 0
+
+/-- At the start, what is left to check is the clause. -/
+theorem restOf_start (t : QueryTuple) :
+    restOf t.1 t.2.2.2.1 0 0 0 = tupleCanon t := by
+  rw [cwalk_tupleCanon, restOf]
+  cases t.2.2.2.1 with
+  | nil => simp
+  | cons e es =>
+    simp only [List.getElem?_cons_zero, List.drop_zero, List.drop_succ_cons, List.all_cons]
+
+/-- Dropping one more edge peels the next edge's walk off. -/
+theorem all_drop_succ (es : List EdgeTuple) (f : EdgeTuple → Bool) (i : Nat) (e : EdgeTuple)
+    (he : es[i + 1]? = some e) :
+    (es.drop (i + 1)).all f = (f e && (es.drop (i + 2)).all f) := by
+  have hd : es.drop (i + 1) = e :: es.drop (i + 2) := by
+    have hlt : i + 1 < es.length := by
+      by_contra hc
+      rw [List.getElem?_eq_none (by omega)] at he
+      simp at he
+    have hget : es[i + 1] = e := by
+      have h' := List.getElem?_eq_getElem hlt
+      rw [h'] at he
+      simpa using he
+    rw [List.drop_eq_getElem_cons hlt, hget]
+  rw [hd, List.all_cons]
+
+/-- **The rounds**, as one induction on the remaining work. -/
+theorem rounds {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    ∀ (n i j m : Nat), i < t.2.2.2.1.length → j ≤ t.1.length → m ≤ bs.length →
+      (t.2.2.2.1.length - i) * (t.1.length + 1) + (t.1.length - j) ≤ n →
+      ∃ (p : Nat) (c : TM2.Cfg alph QLbl St), p ≤ (n + 1) * cnRound bs.length ∧
+        runSteps clProgram p
+            (cfg .start (QLbl.lst (.ls' .s7 .dstates) LPos.l1) bs [] (cent i j m)) = some c ∧
+        (restOf t.1 t.2.2.2.1 i j m = true →
+          c = cfg .start (QLbl.sw .s7 .acc) bs [] (cst 0 0 0 0 0 0 0 0 0 0)) ∧
+        (restOf t.1 t.2.2.2.1 i j m = false → Halted clProgram c ∧ accepts c = false) := by
+  intro n
+  induction n with
+  | zero =>
+    intro i j m hi hj hm hfuel
+    -- no work left to do is impossible: an edge still has its own walk to run
+    exfalso
+    have h1 : 0 < t.2.2.2.1.length - i := by omega
+    have h2 : 0 < (t.2.2.2.1.length - i) * (t.1.length + 1) :=
+      Nat.mul_pos h1 (by omega)
+    omega
+  | succ n ih =>
+    intro i j m hi hj hm hfuel
+    obtain ⟨e, he⟩ : ∃ e, t.2.2.2.1[i]? = some e := by
+      cases hget : t.2.2.2.1[i]? with
+      | none => rw [List.getElem?_eq_none_iff] at hget; omega
+      | some e => exact ⟨e, rfl⟩
+    have hrest : restOf t.1 t.2.2.2.1 i j m
+        = (cwalk e.2.2 (t.1.drop j) m
+          && (t.2.2.2.1.drop (i + 1)).all fun e' => cwalk e'.2.2 t.1 0) := by
+      rw [restOf, he]
+    have hmem : e ∈ t.2.2.2.1 := List.mem_of_getElem? he
+    have hedge := edge_bits h e hmem
+    have hobslen : 2 * e.2.2.length + 2 ≤ (fQEdge.enc e).length := by
+      have h2 : (fQEdge.enc e).length
+          = (encStateB e.1).length + ((encNum e.2.1).length
+            + ((encNum e.2.2.length).length + (e.2.2.flatMap encStateB).length)) := by
+        simp only [show fQEdge.enc = encProd encStateB (encProd encNum (encListB encStateB))
+          from rfl, encProd, encListB, List.length_append]
+      have h3 : (encNum e.2.2.length).length = 2 * e.2.2.length + 2 :=
+        Grammar.length_encNum e.2.2.length
+      omega
+    have hobsle : e.2.2.length ≤ bs.length := by omega
+    by_cases hjlt : j < t.1.length
+    · -- a declared state to check
+      obtain ⟨q, hq⟩ : ∃ q, t.1[j]? = some q := by
+        cases hget : t.1[j]? with
+        | none => rw [List.getElem?_eq_none_iff] at hget; omega
+        | some q => exact ⟨q, rfl⟩
+      have hdrop : t.1.drop j = q :: t.1.drop (j + 1) := by
+        have hget : t.1[j] = q := by
+          have h' := List.getElem?_eq_getElem hjlt
+          rw [h'] at hq
+          simpa using hq
+        rw [List.drop_eq_getElem_cons hjlt, hget]
+      have hwalk : cwalk e.2.2 (t.1.drop j) m
+          = (if q ∈ e.2.2 then (if e.2.2[m]? = some q then cwalk e.2.2 (t.1.drop (j + 1)) (m + 1)
+              else false) else cwalk e.2.2 (t.1.drop (j + 1)) m) := by
+        rw [hdrop]
+        rfl
+      by_cases hin : q ∈ e.2.2
+      · -- the state is an obligation: the cursor must agree
+        have hcount : 0 < countMatches q e.2.2 := (Work.countMatches_pos_iff q e.2.2).2 hin
+        cases hcur : e.2.2[m]? with
+        | none =>
+          have hge : e.2.2.length ≤ m := by
+            rw [List.getElem?_eq_none_iff] at hcur
+            omega
+          obtain ⟨p, c, hp, hrun, hhalt, hacc⟩ :=
+            round_hit_none h i j m hm e he q hq hcount hge
+          refine ⟨p, c, ?_, hrun, ?_, fun _ => ⟨hhalt, hacc⟩⟩
+          · have h1 : cnRound bs.length ≤ (n + 1 + 1) * cnRound bs.length :=
+              Nat.le_mul_of_pos_left _ (by omega)
+            have hpc : p ≤ cnRound bs.length := by simp only [cnRound]; omega
+            omega
+          · intro htrue
+            rw [hrest, hwalk] at htrue
+            simp only [hin, ite_true, hcur, Bool.and_eq_true] at htrue
+            simp at htrue
+        | some ob =>
+          by_cases hob : ob = q
+          · rw [hob] at hcur
+            obtain ⟨p, hp, hrun⟩ := round_hit h i j m hm e he q hq hcount hcur
+            have hmlt : m < e.2.2.length := by
+              by_contra hc
+              rw [List.getElem?_eq_none (by omega)] at hcur
+              simp at hcur
+            obtain ⟨p2, c2, hp2, hrun2, hgood, hbad⟩ :=
+              ih i (j + 1) (m + 1) hi (by omega) (by omega) (by
+                have h1 : t.1.length - j = (t.1.length - (j + 1)) + 1 := by omega
+                omega)
+            refine ⟨p + p2, c2, ?_, RunsTo.trans hrun hrun2, ?_, ?_⟩
+            · have h2 : (n + 1) * cnRound bs.length + cnRound bs.length
+                  = (n + 1 + 1) * cnRound bs.length :=
+                (Nat.succ_mul (n + 1) (cnRound bs.length)).symm
+              have hpc : p ≤ cnRound bs.length := by simp only [cnRound]; omega
+              omega
+            · intro htrue
+              refine hgood ?_
+              rw [hrest, hwalk] at htrue
+              simp only [hin, ite_true, hcur, Bool.and_eq_true] at htrue
+              rw [restOf, he, Bool.and_eq_true]
+              exact ⟨by simpa using htrue.1, htrue.2⟩
+            · intro hfalse
+              refine hbad ?_
+              rw [hrest, hwalk] at hfalse
+              simp only [hin, ite_true, hcur] at hfalse
+              rw [restOf, he]
+              simpa using hfalse
+          · obtain ⟨p, c, hp, hrun, hhalt, hacc⟩ :=
+              round_hit_ne h i j m hm e he q hq hcount ob hcur hob
+            refine ⟨p, c, ?_, hrun, ?_, fun _ => ⟨hhalt, hacc⟩⟩
+            · have h1 : cnRound bs.length ≤ (n + 1 + 1) * cnRound bs.length :=
+                Nat.le_mul_of_pos_left _ (by omega)
+              have hpc : p ≤ cnRound bs.length := by simp only [cnRound]; omega
+              omega
+            · intro htrue
+              rw [hrest, hwalk] at htrue
+              simp only [hin, ite_true, hcur, Option.some.injEq, hob, ite_false,
+                Bool.and_eq_true] at htrue
+              simp at htrue
+      · -- the state is not an obligation: the cursor stands still
+        have hcount : countMatches q e.2.2 = 0 := by
+          by_contra hc
+          exact hin ((Work.countMatches_pos_iff q e.2.2).1 (by omega))
+        obtain ⟨p, hp, hrun⟩ := round_miss h i j m e he q hq hcount
+        obtain ⟨p2, c2, hp2, hrun2, hgood, hbad⟩ :=
+          ih i (j + 1) m hi (by omega) hm (by
+            have h1 : t.1.length - j = (t.1.length - (j + 1)) + 1 := by omega
+            omega)
+        refine ⟨p + p2, c2, ?_, RunsTo.trans hrun hrun2, ?_, ?_⟩
+        · have h2 : (n + 1) * cnRound bs.length + cnRound bs.length
+              = (n + 1 + 1) * cnRound bs.length :=
+            (Nat.succ_mul (n + 1) (cnRound bs.length)).symm
+          have hpc : p ≤ cnRound bs.length := by simp only [cnRound]; omega
+          omega
+        · intro htrue
+          refine hgood ?_
+          rw [hrest, hwalk] at htrue
+          simp only [hin, ite_false, Bool.and_eq_true] at htrue
+          rw [restOf, he, Bool.and_eq_true]
+          exact htrue
+        · intro hfalse
+          refine hbad ?_
+          rw [hrest, hwalk] at hfalse
+          simp only [hin, ite_false] at hfalse
+          rw [restOf, he]
+          exact hfalse
+    · -- the declared states are exhausted: the cursor must come out even
+      have hjeq : j = t.1.length := by omega
+      have hwalk : cwalk e.2.2 (t.1.drop j) m = decide (m = e.2.2.length) := by
+        rw [hjeq, List.drop_length]
+        rfl
+      by_cases hmeq : m = e.2.2.length
+      · by_cases hlast : i + 1 = t.2.2.2.1.length
+        · obtain ⟨p, hp, hrun⟩ := round_end_done h i j m hm hjeq e he hmeq hlast
+          refine ⟨p, cfg .start (QLbl.sw .s7 .acc) bs [] (cst 0 0 0 0 0 0 0 0 0 0), ?_,
+            hrun, fun _ => rfl, ?_⟩
+          · have h1 : cnRound bs.length ≤ (n + 1 + 1) * cnRound bs.length :=
+              Nat.le_mul_of_pos_left _ (by omega)
+            have hpc : p ≤ cnRound bs.length := by simp only [cnRound]; omega
+            omega
+          · intro hfalse
+            rw [hrest, hwalk, hmeq] at hfalse
+            simp only [decide_true, Bool.true_and] at hfalse
+            rw [show t.2.2.2.1.drop (i + 1) = [] from by
+              rw [List.drop_eq_nil_iff]; omega] at hfalse
+            simp at hfalse
+        · obtain ⟨e2, he2⟩ : ∃ e2, t.2.2.2.1[i + 1]? = some e2 := by
+            cases hget : t.2.2.2.1[i + 1]? with
+            | none => rw [List.getElem?_eq_none_iff] at hget; omega
+            | some e2 => exact ⟨e2, rfl⟩
+          obtain ⟨p, hp, hrun⟩ := round_end_more h i j m hm hjeq e he hmeq (by omega)
+          obtain ⟨p2, c2, hp2, hrun2, hgood, hbad⟩ :=
+            ih (i + 1) 0 0 (by omega) (by omega) (by omega) (by
+              have h1 : t.2.2.2.1.length - i = (t.2.2.2.1.length - (i + 1)) + 1 := by omega
+              have h2 : (t.2.2.2.1.length - i) * (t.1.length + 1)
+                  = (t.2.2.2.1.length - (i + 1)) * (t.1.length + 1) + (t.1.length + 1) := by
+                rw [h1, Nat.succ_mul]
+              omega)
+          refine ⟨p + p2, c2, ?_, RunsTo.trans hrun hrun2, ?_, ?_⟩
+          · have h2 : (n + 1) * cnRound bs.length + cnRound bs.length
+                = (n + 1 + 1) * cnRound bs.length :=
+              (Nat.succ_mul (n + 1) (cnRound bs.length)).symm
+            have hpc : p ≤ cnRound bs.length := by simp only [cnRound]; omega
+            omega
+          · intro htrue
+            refine hgood ?_
+            rw [hrest, hwalk, hmeq] at htrue
+            simp only [decide_true, Bool.true_and] at htrue
+            rw [all_drop_succ t.2.2.2.1 _ i e2 he2, Bool.and_eq_true] at htrue
+            rw [restOf, he2, Bool.and_eq_true, List.drop_zero]
+            exact ⟨htrue.1, by
+              rw [show i + 1 + 1 = i + 2 from rfl]
+              exact htrue.2⟩
+          · intro hfalse
+            refine hbad ?_
+            rw [hrest, hwalk, hmeq] at hfalse
+            simp only [decide_true, Bool.true_and] at hfalse
+            rw [all_drop_succ t.2.2.2.1 _ i e2 he2] at hfalse
+            rw [restOf, he2, List.drop_zero, show i + 1 + 1 = i + 2 from rfl]
+            simpa using hfalse
+      · have hbadwalk : restOf t.1 t.2.2.2.1 i j m = false := by
+          rw [hrest, hwalk]
+          simp [hmeq]
+        rcases Nat.lt_or_ge m e.2.2.length with hlt | hge
+        · obtain ⟨ob, hob⟩ : ∃ ob, e.2.2[m]? = some ob := by
+            cases hget : e.2.2[m]? with
+            | none => rw [List.getElem?_eq_none_iff] at hget; omega
+            | some ob => exact ⟨ob, rfl⟩
+          obtain ⟨p, c, hp, hrun, hhalt, hacc⟩ :=
+            round_end_lt h i j m hm hjeq e he ob hob
+          refine ⟨p, c, ?_, hrun, ?_, fun _ => ⟨hhalt, hacc⟩⟩
+          · have h1 : cnRound bs.length ≤ (n + 1 + 1) * cnRound bs.length :=
+              Nat.le_mul_of_pos_left _ (by omega)
+            have hpc : p ≤ cnRound bs.length := by simp only [cnRound]; omega
+            omega
+          · intro htrue
+            rw [hbadwalk] at htrue
+            simp at htrue
+        · obtain ⟨p, c, hp, hrun, hhalt, hacc⟩ :=
+            round_end_gt h i j m hm hjeq e he (by omega)
+          refine ⟨p, c, ?_, hrun, ?_, fun _ => ⟨hhalt, hacc⟩⟩
+          · have h1 : cnRound bs.length ≤ (n + 1 + 1) * cnRound bs.length :=
+              Nat.le_mul_of_pos_left _ (by omega)
+            have hpc : p ≤ cnRound bs.length := by simp only [cnRound]; omega
+            omega
+          · intro htrue
+            rw [hbadwalk] at htrue
+            simp at htrue
+
 /-! ## The pass, and the decision
 
 The canonicality pass is the seventh; `Clause.pass1` … `Clause.pass6` decide the membership
 clauses and `Table.Pass.seq` composes all seven into one decision. -/
 
-namespace Task
-
-/-- **Open goal**: the canonicality pass itself. -/
-theorem pass7 {bs : List Bool} {t : QueryTuple} (_h : specQuery bs = some (t, [])) :
+/-- **The canonicality pass.** From the pass's entry, with the encoding on the input stack and
+every counter clear, the machine either hands the next pass exactly that configuration — when
+every edge's obligation list is the canonical one — or halts rejecting, within `cnSweep |bits|`
+transitions. -/
+theorem pass7 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
     Pass clProgram bs (QLbl.lst (.ls' .s7 .dstates) LPos.l1) (QLbl.sw .s7 .acc)
-      (cnSweep bs.length) (tupleCanon t) := sorry
-
-end Task
+      (cnSweep bs.length) (tupleCanon t) := by
+  have hcfg : (loc 0 0 0 0 0 : Ctr → List Unit) = cent 0 0 0 := by
+    rw [loc_noCtr, cent_eq, cst_noCtr]
+  have hexit : (cst 0 0 0 0 0 0 0 0 0 0 : Ctr → List Unit) = loc 0 0 0 0 0 := by
+    rw [loc_noCtr, cst_noCtr]
+  obtain ⟨hitems, hasle⟩ := states_idx_le h
+  have hesle := edges_len_le h
+  have hcnpos : 0 < cnRound bs.length := by simp only [cnRound]; omega
+  cases hes : t.2.2.2.1 with
+  | nil =>
+    -- no edges: nothing to check, and the walk that would find the first one runs off the end
+    have htrue : tupleCanon t = true := by rw [tupleCanon, hes]; rfl
+    have hrun : ∃ (p : Nat), p ≤ cnSweep bs.length ∧
+        RunsTo clProgram p
+          (cfg .start (QLbl.lst (.ls' .s7 .dstates) LPos.l1) bs [] (cent 0 0 0))
+          (cfg .start (QLbl.sw .s7 .acc) bs [] (cst 0 0 0 0 0 0 0 0 0 0)) := by
+      have hle : bs.length * (2 * bs.length + 3) + (20 * bs.length + 30) ≤ cnSweep bs.length := by
+        have h1 : cnRound bs.length ≤ cnSweep bs.length := by
+          rw [cnSweep]
+          exact Nat.le_mul_of_pos_left _ (Nat.mul_pos (by omega) (by omega))
+        simp only [cnRound] at h1
+        omega
+      cases hst : t.1 with
+      | nil =>
+        obtain ⟨p, hp, hr⟩ := round_empty_0 h hes hst
+        exact ⟨p, by omega, hr⟩
+      | cons q qs =>
+        obtain ⟨p, hp, hr⟩ := round_empty_s h hes (q := q) (by rw [hst]; rfl)
+        exact ⟨p, by omega, hr⟩
+    obtain ⟨p, hp, hr⟩ := hrun
+    refine ⟨p, cfg .start (QLbl.sw .s7 .acc) bs [] (cst 0 0 0 0 0 0 0 0 0 0), hp, ?_,
+      fun _ => by rw [hexit], fun hf => absurd htrue (by rw [hf]; simp)⟩
+    rw [hcfg]
+    exact hr
+  | cons e es =>
+    -- the rounds, from the first edge and the first declared state
+    have hlen : t.2.2.2.1.length = es.length + 1 := by rw [hes]; simp
+    have hi : 0 < t.2.2.2.1.length := by omega
+    obtain ⟨p, c, hp, hrun, hgood, hbad⟩ :=
+      rounds h (t.2.2.2.1.length * (t.1.length + 1) + t.1.length) 0 0 0 hi (by omega)
+        (by omega) (by simp)
+    have hbound : (t.2.2.2.1.length * (t.1.length + 1) + t.1.length + 1) * cnRound bs.length
+        ≤ cnSweep bs.length := by
+      rw [cnSweep]
+      refine Nat.mul_le_mul_right _ ?_
+      have h1 : t.2.2.2.1.length * (t.1.length + 1) ≤ bs.length * (bs.length + 1) :=
+        Nat.mul_le_mul hesle (by omega)
+      have h2 : (bs.length + 1) * (bs.length + 1)
+          = bs.length * (bs.length + 1) + (bs.length + 1) :=
+        Nat.succ_mul bs.length (bs.length + 1)
+      omega
+    refine ⟨p, c, by omega, ?_, ?_, ?_⟩
+    · rw [hcfg]
+      exact hrun
+    · intro hp'
+      rw [hgood (by rw [restOf_start]; exact hp'), hexit]
+    · intro hp'
+      exact hbad (by rw [restOf_start]; exact hp')
 
 /-- **The machine decides the clause on every bit string.** It halts within `clBound |bits|`
 transitions and accepts **iff** the bits are a complete query encoding all of whose rules
@@ -2503,7 +2925,7 @@ theorem clReader_decides (bs : List Bool) :
       have hs1234 := Table.Pass.seq hs123 (pass4 hq)
       have hs12345 := Table.Pass.seq hs1234 (pass5 hq)
       have hs6 := Table.Pass.seq hs12345 (pass6 hq)
-      have hall := Table.Pass.seq hs6 (Task.pass7 hq)
+      have hall := Table.Pass.seq hs6 (pass7 hq)
       obtain ⟨j2, c, hj2, hrun2, hhalt, hiff, hfmt⟩ := Table.Pass.decides hall rfl
       refine ⟨costQueryB t + 1 + (bs.length + 1) + j2, c, ?_,
         RunsTo.trans (clEnter hq) hrun2, hhalt, ?_, ?_⟩

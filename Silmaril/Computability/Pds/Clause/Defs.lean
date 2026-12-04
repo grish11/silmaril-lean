@@ -544,24 +544,14 @@ def clRound (L : Nat) : Nat := swRound L (clLoc L) (2 * L + 2)
 /-- One sweep: a round per item, and the handover. -/
 def clSweep (L : Nat) : Nat := (L + 1) * (clRound L + (3 * L + 4))
 
-/-- Locating the declared state a canonicality round checks. -/
-def cnLoc (L : Nat) : Nat := (L + 2) * (2 * L + 6)
-
-/-- The prefix of a canonicality round's two nested walks: the fields before the edges, the
-edges it skips, and the checked edge's own prefix. -/
-def cnPre (L : Nat) : Nat := (L + 2) * clStep L
-
-/-- One scan of a canonicality round: the checked edge's obligations, or the single obligation
-at the cursor. -/
-def cnScan (L : Nat) : Nat := (L + 1) * (10 * L + 44)
-
-/-- **One canonicality round**: locating the declared state, the membership scan with its
-prelude, the compare traversal with its own, and the bookkeeping. -/
-def cnRound (L : Nat) : Nat := cnLoc L + 2 * cnPre L + 2 * cnScan L + (24 * L + 80)
+/-- **One canonicality round**: the declared state located, the membership scan with its
+index-dependent prelude, the compare traversal with its own, and the bookkeeping. -/
+def cnRound (L : Nat) : Nat :=
+  4 * (L * (2 * L + 3)) + (L + 1) * (10 * L + 44) + (70 * L + 110)
 
 /-- **The canonicality pass**: a round per declared state per edge, plus the round that finds
-each edge's cursor even and the handover. -/
-def cnSweep (L : Nat) : Nat := ((L + 1) * (L + 2) + 1) * cnRound L
+each edge's cursor even, and the handover. -/
+def cnSweep (L : Nat) : Nat := (L + 1) * (L + 1) * cnRound L
 
 /-- **The machine's transition bound**: six membership sweeps and the canonicality pass, each
 round a traversal and a scan. -/
