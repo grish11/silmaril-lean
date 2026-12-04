@@ -115,26 +115,37 @@ theorem step_push (L cont : Λ) {d : Ctr} (hL : M L = pushStmt d cont) (s : St)
   rw [upd_ctr]
   rfl
 
-theorem step_flagCont_cons (L cont : Λ) (hL : M L = flagContStmt cont) (s : St)
-    (bs o : List Bool) (cs : Ctr → List Unit) (u : List Unit) (h : cs .flag = () :: u) :
+theorem step_flagContOn_cons (L cont : Λ) {d : Ctr} (hL : M L = flagContOn d cont) (s : St)
+    (bs o : List Bool) (cs : Ctr → List Unit) (u : List Unit) (h : cs d = () :: u) :
     TM2.step M (cfg s L bs o cs)
-      = some (cfg .start cont bs o (Function.update cs .flag u)) := by
-  have hcs : stks bs o cs (Stk.ctr Ctr.flag) = () :: u := h
+      = some (cfg .start cont bs o (Function.update cs d u)) := by
+  have hcs : stks bs o cs (Stk.ctr d) = () :: u := h
   show some (TM2.stepAux (M L) s (stks bs o cs)) = _
-  rw [hL, flagContStmt]
+  rw [hL, flagContOn]
   simp only [TM2.stepAux, hcs, List.head?_cons, List.tail_cons]
   rw [upd_ctr]
   rfl
 
+theorem step_flagContOn_nil (L cont : Λ) {d : Ctr} (hL : M L = flagContOn d cont) (s : St)
+    (bs o : List Bool) (cs : Ctr → List Unit) (h : cs d = []) :
+    TM2.step M (cfg s L bs o cs) = some (hlt .reject bs o cs) := by
+  have hcs : stks bs o cs (Stk.ctr d) = [] := h
+  show some (TM2.stepAux (M L) s (stks bs o cs)) = _
+  rw [hL, flagContOn]
+  simp only [TM2.stepAux, hcs, List.head?_nil, List.tail_nil]
+  rw [upd_ctr, ctr_eq_self cs d h]
+  rfl
+
+theorem step_flagCont_cons (L cont : Λ) (hL : M L = flagContStmt cont) (s : St)
+    (bs o : List Bool) (cs : Ctr → List Unit) (u : List Unit) (h : cs .flag = () :: u) :
+    TM2.step M (cfg s L bs o cs)
+      = some (cfg .start cont bs o (Function.update cs .flag u)) :=
+  step_flagContOn_cons L cont hL s bs o cs u h
+
 theorem step_flagCont_nil (L cont : Λ) (hL : M L = flagContStmt cont) (s : St)
     (bs o : List Bool) (cs : Ctr → List Unit) (h : cs .flag = []) :
-    TM2.step M (cfg s L bs o cs) = some (hlt .reject bs o cs) := by
-  have hcs : stks bs o cs (Stk.ctr Ctr.flag) = [] := h
-  show some (TM2.stepAux (M L) s (stks bs o cs)) = _
-  rw [hL, flagContStmt]
-  simp only [TM2.stepAux, hcs, List.head?_nil, List.tail_nil]
-  rw [upd_ctr, ctr_eq_self cs .flag h]
-  rfl
+    TM2.step M (cfg s L bs o cs) = some (hlt .reject bs o cs) :=
+  step_flagContOn_nil L cont hL s bs o cs h
 
 theorem step_accept (L : Λ) (hL : M L = acceptStmt) (s : St) (bs o : List Bool)
     (cs : Ctr → List Unit) :
@@ -359,7 +370,32 @@ theorem vfl_flag_val (ix fl key : Nat) : vfl ix fl key .flag = List.replicate fl
 
 theorem vfl_flag (ix fl key m : Nat) :
     Function.update (vfl ix fl key) .flag (List.replicate m ()) = vfl ix m key := by
-  funext d; cases d <;> simp [vfl, wst, rsts, rstsI]
+  funext d; cases d <;> simp [vfl, vflT, wst, rsts, rstsI]
+
+theorem vflT_flag_val (ix fl key tag : Nat) :
+    vflT ix fl key tag .flag = List.replicate fl () := rfl
+
+theorem vflT_keyTag_val (ix fl key tag : Nat) :
+    vflT ix fl key tag .keyTag = List.replicate tag () := rfl
+
+theorem vflT_flag (ix fl key tag m : Nat) :
+    Function.update (vflT ix fl key tag) .flag (List.replicate m ()) = vflT ix m key tag := by
+  funext d; cases d <;> simp [vflT, wst, rsts, rstsI]
+
+theorem vflT_key (ix fl key tag m : Nat) :
+    Function.update (vflT ix fl key tag) .key (List.replicate m ()) = vflT ix fl m tag := by
+  funext d; cases d <;> simp [vflT, wst, rsts, rstsI]
+
+theorem vflT_keyTag (ix fl key tag m : Nat) :
+    Function.update (vflT ix fl key tag) .keyTag (List.replicate m ())
+      = vflT ix fl key m := by
+  funext d; cases d <;> simp [vflT, wst, rsts, rstsI]
+
+theorem vflT_loc (ix key : Nat) : vflT ix 0 key 0 = loc ix 0 0 0 key := by
+  funext d; cases d <;> simp [vflT, loc, locT, wst, rsts, rstsI]
+
+theorem locT_wkey (ix : Nat) (k : Nat ⊕ Nat) :
+    locT ix 0 0 0 (idxOf k) (tagOf k) = wkey (rsts ix 0 0) k 0 0 := rfl
 
 theorem locI_loc (ix sk bk rem key : Nat) : locI ix sk bk 0 rem key = loc ix sk bk rem key :=
   rfl
@@ -451,81 +487,60 @@ section Sweep
 variable {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {base : Ctr → List Unit}
 variable {α : Type} {enc : α → List Bool} {cost : α → Nat} {ix tg : α → Nat}
 
-/-- The configuration a round reaches once its item has been located and the table scanned. -/
+/-- The configuration a round reaches once its item has been located and the table scanned.
+The key is **tagged**: its index is on `key` and its tag on `keyTag`, so a serialized state is
+as good a key as a bare number. -/
 theorem sw_round_scan (site : SwSite Λ) (hs : SwOk M site)
     (htbl : TblGenOk M site.tbl enc cost ix tg) (bs pre mid r1 : List Bool) (as : List α)
     (p : Nat) (hbs : bs = pre ++ mid)
     (hmid : mid = encNum as.length ++ (as.flatMap enc ++ r1))
-    (hpre : ∀ (i ki : Nat), RunsTo M p (cfg .start site.tbl.pre bs [] (loc i 0 0 0 ki))
-      (cfg .start site.tbl.tl1 mid pre.reverse (loc i 0 0 0 ki)))
+    (hpre : ∀ (i ki ti : Nat), RunsTo M p (cfg .start site.tbl.pre bs [] (locT i 0 0 0 ki ti))
+      (cfg .start site.tbl.tl1 mid pre.reverse (locT i 0 0 0 ki ti)))
     (hasle : as.length ≤ bs.length) (hitems : ∀ i ∈ as.map ix, i ≤ bs.length)
-    (lb i ki : Nat) (hkle : ki ≤ bs.length)
+    (lb i : Nat) (k : Nat ⊕ Nat) (hkle : idxOf k ≤ bs.length)
     (hloc : ∃ (j : Nat) (inp o : List Bool), j ≤ lb ∧ o.reverse ++ inp = bs ∧
       RunsTo M j (cfg .start site.entry bs [] (loc i i 0 0 0))
-        (cfg .start site.tbl.park inp o (loc i 0 0 0 ki))) :
+        (cfg .start site.tbl.park inp o (locT i 0 0 0 (idxOf k) (tagOf k)))) :
     ∃ (j : Nat), j ≤ lb + p + (5 * bs.length + 5 + (as.length + 1) * (10 * bs.length + 44)) ∧
       RunsTo M j (cfg .start site.entry bs [] (loc i i 0 0 0))
-        (cfg .start site.rvd [] bs.reverse (vfl i (countHits ki 0 ix tg as) ki)) := by
+        (cfg .start site.rvd [] bs.reverse
+          (vflT i (countHits (idxOf k) (tagOf k) ix tg as) (idxOf k) (tagOf k))) := by
   obtain ⟨j1, inp, o, hj1, hsplit, hrun1⟩ := hloc
   obtain ⟨j2, hj2, hrun2⟩ := table_scan_gen (base := rsts i 0 0) site.tbl htbl
-    (Sum.inl ki) as bs pre mid r1 inp o p 0 hbs hmid hsplit (hpre i ki)
-  have hsb : scanBoundG (idxOf (Sum.inl ki)) (as.map ix)
+    k as bs pre mid r1 inp o p 0 hbs hmid hsplit (hpre i (idxOf k) (tagOf k))
+  have hsb : scanBoundG (idxOf k) (as.map ix)
       ≤ (as.length + 1) * (10 * bs.length + 44) := by
-    have h := Silmaril.Proofs.Computability.Pds.Work.scanBoundG_le ki bs.length hkle
+    have h := Silmaril.Proofs.Computability.Pds.Work.scanBoundG_le (idxOf k) bs.length hkle
       (as.map ix) hitems
     rw [List.length_map] at h
     exact h
   rw [hs.hcont] at hrun2
   refine ⟨j1 + j2, by omega, ?_⟩
-  have hz : (0 : Nat) + countHits (idxOf (Sum.inl ki)) (tagOf (Sum.inl ki)) ix tg as
-      = countHits ki 0 ix tg as := by
-    simp [idxOf, tagOf]
-  rw [hz] at hrun2
+  rw [Nat.zero_add] at hrun2
   exact RunsTo.trans hrun1 hrun2
 
-/-- **A round whose key is in the table advances the index** and leaves the encoding exactly
-as it found it — the next round's entry configuration. -/
-theorem sw_round_pass (site : SwSite Λ) (hs : SwOk M site)
-    (htbl : TblGenOk M site.tbl enc cost ix tg) (bs pre mid r1 : List Bool) (as : List α)
-    (p : Nat) (hbs : bs = pre ++ mid)
-    (hmid : mid = encNum as.length ++ (as.flatMap enc ++ r1))
-    (hpre : ∀ (i ki : Nat), RunsTo M p (cfg .start site.tbl.pre bs [] (loc i 0 0 0 ki))
-      (cfg .start site.tbl.tl1 mid pre.reverse (loc i 0 0 0 ki)))
-    (hasle : as.length ≤ bs.length) (hitems : ∀ i ∈ as.map ix, i ≤ bs.length)
-    (lb i ki : Nat) (hkle : ki ≤ bs.length) (hile : i ≤ bs.length)
-    (hloc : ∃ (j : Nat) (inp o : List Bool), j ≤ lb ∧ o.reverse ++ inp = bs ∧
-      RunsTo M j (cfg .start site.entry bs [] (loc i i 0 0 0))
-        (cfg .start site.tbl.park inp o (loc i 0 0 0 ki)))
-    (hhit : 0 < countHits ki 0 ix tg as) :
-    ∃ (j : Nat), j ≤ swRound bs.length lb p ∧
-      RunsTo M j (cfg .start site.entry bs [] (loc i i 0 0 0))
+/-- **A round's bookkeeping**, once its verdict has been taken: the key and its tag are
+cleared, the index is advanced, and the encoding is restored for the next round. -/
+theorem sw_round_tail (site : SwSite Λ) (hs : SwOk M site) (bs : List Bool)
+    (i key tag : Nat) (hkey : key ≤ bs.length) (hitag : tag ≤ bs.length)
+    (hile : i ≤ bs.length) :
+    ∃ (j : Nat), j ≤ 6 * bs.length + 10 ∧
+      RunsTo M j (cfg .start site.clrK [] bs.reverse (vflT i 0 key tag))
         (cfg .start site.entry bs [] (loc (i + 1) (i + 1) 0 0 0)) := by
-  obtain ⟨j0, hj0, hrun0⟩ := sw_round_scan site hs htbl bs pre mid r1 as p hbs hmid hpre hasle
-    hitems lb i ki hkle hloc
-  obtain ⟨m, hm⟩ : ∃ m, countHits ki 0 ix tg as = m + 1 :=
-    ⟨countHits ki 0 ix tg as - 1, by omega⟩
-  have hmle : m ≤ bs.length := by
-    have hcl := Silmaril.Proofs.Computability.Pds.Work.countHits_le ki 0 ix tg as
-    omega
-  rw [hm] at hrun0
-  -- the verdict and the bookkeeping
-  have hv1 : RunsTo M 1 (cfg .start site.rvd [] bs.reverse (vfl i (m + 1) ki))
-      (cfg .start site.clrF [] bs.reverse (vfl i m ki)) := by
-    have h' := step_flagCont_cons (M := M) site.rvd site.clrF hs.hrvd .start [] bs.reverse
-      (vfl i (m + 1) ki) (List.replicate m ()) (by rw [vfl_flag_val]; exact List.replicate_succ ..)
-    rw [vfl_flag] at h'
-    exact RunsTo.one h'
-  have hv2 : RunsTo M (m + 1) (cfg .start site.clrF [] bs.reverse (vfl i m ki))
-      (cfg .start site.clrK [] bs.reverse (loc i 0 0 0 ki)) := by
-    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := M) (L := site.clrF)
-      (cont := site.clrK) (d := Ctr.flag) hs.hclrF m .start [] bs.reverse (vfl i m ki) rfl
-    rw [show ([] : List Unit) = List.replicate 0 () from rfl, vfl_flag] at h'
-    exact h'
-  have hv3 : RunsTo M (ki + 1) (cfg .start site.clrK [] bs.reverse (loc i 0 0 0 ki))
-      (cfg .start site.inc [] bs.reverse (loc i 0 0 0 0)) := by
+  have hv3 : RunsTo M (key + 1) (cfg .start site.clrK [] bs.reverse (vflT i 0 key tag))
+      (cfg .start site.clrKT [] bs.reverse (vflT i 0 0 tag)) := by
     have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := M) (L := site.clrK)
-      (cont := site.inc) (d := Ctr.key) hs.hclrK ki .start [] bs.reverse (loc i 0 0 0 ki) rfl
-    rw [show ([] : List Unit) = List.replicate 0 () from rfl, loc_key] at h'
+      (cont := site.clrKT) (d := Ctr.key) hs.hclrK key .start [] bs.reverse
+      (vflT i 0 key tag) rfl
+    rw [show ([] : List Unit) = List.replicate 0 () from rfl, vflT_key] at h'
+    exact h'
+  have hv3' : RunsTo M (tag + 1) (cfg .start site.clrKT [] bs.reverse (vflT i 0 0 tag))
+      (cfg .start site.inc [] bs.reverse (loc i 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := M) (L := site.clrKT)
+      (cont := site.inc) (d := Ctr.keyTag) hs.hclrKT tag .start [] bs.reverse
+      (vflT i 0 0 tag) rfl
+    rw [show ([] : List Unit) = List.replicate 0 () from rfl, vflT_keyTag,
+      vflT_loc] at h'
     exact h'
   have hv4 : RunsTo M 1 (cfg .start site.inc [] bs.reverse (loc i 0 0 0 0))
       (cfg .start site.rstA [] bs.reverse (loc (i + 1) 0 0 0 0)) := by
@@ -559,44 +574,116 @@ theorem sw_round_pass (site : SwSite Λ) (hs : SwOk M site)
       List.append_nil] at h'
     rw [show ([] : List Unit) = List.replicate 0 () from rfl, loc_bk3, loc_idx] at h'
     exact h'
-  refine ⟨j0 + 1 + (m + 1) + (ki + 1) + 1 + (bs.reverse.length + 1) + (i + 1 + 1) +
-    (i + 1 + 1), ?_, ?_⟩
-  · have hmul : (as.length + 1) * (10 * bs.length + 44)
-        ≤ (bs.length + 1) * (10 * bs.length + 44) := Nat.mul_le_mul_right _ (by omega)
-    rw [swRound, List.length_reverse]
-    omega
-  · exact RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans
-      (RunsTo.trans (RunsTo.trans hrun0 hv1) hv2) hv3) hv4) hv5) hv6) hv7
+  refine ⟨(key + 1) + (tag + 1) + 1 + (bs.reverse.length + 1) + (i + 1 + 1) + (i + 1 + 1),
+    by rw [List.length_reverse]; omega, ?_⟩
+  exact RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans hv3 hv3') hv4)
+    hv5) hv6) hv7
 
-/-- **A round whose key is not in the table rejects**, immediately. -/
-theorem sw_round_fail (site : SwSite Λ) (hs : SwOk M site)
-    (htbl : TblGenOk M site.tbl enc cost ix tg) (bs pre mid r1 : List Bool) (as : List α)
-    (p : Nat) (hbs : bs = pre ++ mid)
-    (hmid : mid = encNum as.length ++ (as.flatMap enc ++ r1))
-    (hpre : ∀ (i ki : Nat), RunsTo M p (cfg .start site.tbl.pre bs [] (loc i 0 0 0 ki))
-      (cfg .start site.tbl.tl1 mid pre.reverse (loc i 0 0 0 ki)))
-    (hasle : as.length ≤ bs.length) (hitems : ∀ i ∈ as.map ix, i ≤ bs.length)
-    (lb i ki : Nat) (hkle : ki ≤ bs.length)
-    (hloc : ∃ (j : Nat) (inp o : List Bool), j ≤ lb ∧ o.reverse ++ inp = bs ∧
-      RunsTo M j (cfg .start site.entry bs [] (loc i i 0 0 0))
-        (cfg .start site.tbl.park inp o (loc i 0 0 0 ki)))
-    (hhit : countHits ki 0 ix tg as = 0) :
-    ∃ (j : Nat) (c : TM2.Cfg alph Λ St), j ≤ swRound bs.length lb p ∧
-      RunsTo M j (cfg .start site.entry bs [] (loc i i 0 0 0)) c ∧ Halted M c ∧
-      accepts c = false := by
-  obtain ⟨j0, hj0, hrun0⟩ := sw_round_scan site hs htbl bs pre mid r1 as p hbs hmid hpre hasle
-    hitems lb i ki hkle hloc
-  rw [hhit] at hrun0
-  refine ⟨j0 + 1, hlt .reject [] bs.reverse (vfl i 0 ki), ?_,
-    RunsTo.trans hrun0 (RunsTo.one (step_flagCont_nil (M := M) site.rvd site.clrF hs.hrvd
-      .start [] bs.reverse (vfl i 0 ki) rfl)),
-    Silmaril.Proofs.Computability.Pds.Grammar.halted_hlt _ _ _ _, ?_⟩
-  · have hmul : (as.length + 1) * (10 * bs.length + 44)
-        ≤ (bs.length + 1) * (10 * bs.length + 44) := Nat.mul_le_mul_right _ (by omega)
-    rw [swRound]
-    omega
-  · rw [Silmaril.Proofs.Computability.Pds.Grammar.accepts_hlt]
-    simp
+/-- **The membership verdict**: a key in the table continues to the bookkeeping, one that is
+not rejects. This is the plain shape, used by every scope check. -/
+theorem verdict_plain (site : SwSite Λ) (bs : List Bool)
+    (hrvd : M site.rvd = flagContStmt site.clrF)
+    (hclrF : M site.clrF = clearStmt .flag site.clrF site.clrK) (i m key tag : Nat) :
+    (0 < m → ∃ (j : Nat), j ≤ m + 1 ∧
+      RunsTo M j (cfg .start site.rvd [] bs.reverse (vflT i m key tag))
+        (cfg .start site.clrK [] bs.reverse (vflT i 0 key tag))) ∧
+    (m = 0 → ∃ (j : Nat) (c : TM2.Cfg alph Λ St), j ≤ 1 ∧
+      RunsTo M j (cfg .start site.rvd [] bs.reverse (vflT i m key tag)) c ∧ Halted M c ∧
+      accepts c = false) := by
+  refine ⟨?_, ?_⟩
+  · intro hm
+    obtain ⟨m', hm'⟩ : ∃ m', m = m' + 1 := ⟨m - 1, by omega⟩
+    subst hm'
+    have h1 : RunsTo M 1 (cfg .start site.rvd [] bs.reverse (vflT i (m' + 1) key tag))
+        (cfg .start site.clrF [] bs.reverse (vflT i m' key tag)) := by
+      have h' := step_flagCont_cons (M := M) site.rvd site.clrF hrvd .start [] bs.reverse
+        (vflT i (m' + 1) key tag) (List.replicate m' ())
+        (by rw [vflT_flag_val]; exact List.replicate_succ ..)
+      rw [vflT_flag] at h'
+      exact RunsTo.one h'
+    have h2 : RunsTo M (m' + 1) (cfg .start site.clrF [] bs.reverse (vflT i m' key tag))
+        (cfg .start site.clrK [] bs.reverse (vflT i 0 key tag)) := by
+      have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := M) (L := site.clrF)
+        (cont := site.clrK) (d := Ctr.flag) hclrF m' .start [] bs.reverse
+        (vflT i m' key tag) rfl
+      rw [show ([] : List Unit) = List.replicate 0 () from rfl, vflT_flag] at h'
+      exact h'
+    exact ⟨1 + (m' + 1), by omega, RunsTo.trans h1 h2⟩
+  · intro hm
+    subst hm
+    exact ⟨1, hlt .reject [] bs.reverse (vflT i 0 key tag), le_rfl,
+      RunsTo.one (step_flagCont_nil (M := M) site.rvd site.clrF hrvd .start [] bs.reverse
+        (vflT i 0 key tag) rfl),
+      Silmaril.Proofs.Computability.Pds.Grammar.halted_hlt _ _ _ _, by
+        rw [Silmaril.Proofs.Computability.Pds.Grammar.accepts_hlt]; simp⟩
+
+/-- **The membership-and-right-tag verdict**: the key must be in the table **and** carry the
+`r` tag. That second test is `Checker.edgeNoRoot` for one obligation — no scan, just the tag
+the key was read with. -/
+theorem verdict_tagged (site : SwSite Λ) (bs : List Bool) (rvdT : Λ)
+    (hrvd : M site.rvd = flagContStmt rvdT)
+    (hrvdT : M rvdT = flagContOn .keyTag site.clrF)
+    (hclrF : M site.clrF = clearStmt .flag site.clrF site.clrK) (i m key tag : Nat) :
+    ((0 < m ∧ 0 < tag) → ∃ (j : Nat) (tt : Nat), j ≤ m + 2 ∧
+      RunsTo M j (cfg .start site.rvd [] bs.reverse (vflT i m key tag))
+        (cfg .start site.clrK [] bs.reverse (vflT i 0 key tt))) ∧
+    (¬ (0 < m ∧ 0 < tag) → ∃ (j : Nat) (c : TM2.Cfg alph Λ St), j ≤ 2 ∧
+      RunsTo M j (cfg .start site.rvd [] bs.reverse (vflT i m key tag)) c ∧ Halted M c ∧
+      accepts c = false) := by
+  refine ⟨?_, ?_⟩
+  · intro ⟨hm, ht⟩
+    obtain ⟨m', hm'⟩ : ∃ m', m = m' + 1 := ⟨m - 1, by omega⟩
+    obtain ⟨t', ht'⟩ : ∃ t', tag = t' + 1 := ⟨tag - 1, by omega⟩
+    subst hm'
+    subst ht'
+    have h1 : RunsTo M 1 (cfg .start site.rvd [] bs.reverse (vflT i (m' + 1) key (t' + 1)))
+        (cfg .start rvdT [] bs.reverse (vflT i m' key (t' + 1))) := by
+      have h' := step_flagCont_cons (M := M) site.rvd rvdT hrvd .start [] bs.reverse
+        (vflT i (m' + 1) key (t' + 1)) (List.replicate m' ())
+        (by rw [vflT_flag_val]; exact List.replicate_succ ..)
+      rw [vflT_flag] at h'
+      exact RunsTo.one h'
+    have h2 : RunsTo M 1 (cfg .start rvdT [] bs.reverse (vflT i m' key (t' + 1)))
+        (cfg .start site.clrF [] bs.reverse (vflT i m' key t')) := by
+      have h' := step_flagContOn_cons (M := M) (d := Ctr.keyTag) rvdT site.clrF hrvdT .start []
+        bs.reverse (vflT i m' key (t' + 1)) (List.replicate t' ())
+        (by rw [vflT_keyTag_val]; exact List.replicate_succ ..)
+      rw [vflT_keyTag] at h'
+      exact RunsTo.one h'
+    have h3 : RunsTo M (m' + 1) (cfg .start site.clrF [] bs.reverse (vflT i m' key t'))
+        (cfg .start site.clrK [] bs.reverse (vflT i 0 key t')) := by
+      have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := M) (L := site.clrF)
+        (cont := site.clrK) (d := Ctr.flag) hclrF m' .start [] bs.reverse
+        (vflT i m' key t') rfl
+      rw [show ([] : List Unit) = List.replicate 0 () from rfl, vflT_flag] at h'
+      exact h'
+    exact ⟨1 + 1 + (m' + 1), t', by omega, RunsTo.trans (RunsTo.trans h1 h2) h3⟩
+  · intro hbad
+    by_cases hm : m = 0
+    · subst hm
+      exact ⟨1, hlt .reject [] bs.reverse (vflT i 0 key tag), by omega,
+        RunsTo.one (step_flagCont_nil (M := M) site.rvd rvdT hrvd .start [] bs.reverse
+          (vflT i 0 key tag) rfl),
+        Silmaril.Proofs.Computability.Pds.Grammar.halted_hlt _ _ _ _, by
+          rw [Silmaril.Proofs.Computability.Pds.Grammar.accepts_hlt]; simp⟩
+    · have htag : tag = 0 := by
+        by_contra hne
+        exact hbad ⟨by omega, by omega⟩
+      subst htag
+      obtain ⟨m', hm'⟩ : ∃ m', m = m' + 1 := ⟨m - 1, by omega⟩
+      subst hm'
+      have h1 : RunsTo M 1 (cfg .start site.rvd [] bs.reverse (vflT i (m' + 1) key 0))
+          (cfg .start rvdT [] bs.reverse (vflT i m' key 0)) := by
+        have h' := step_flagCont_cons (M := M) site.rvd rvdT hrvd .start [] bs.reverse
+          (vflT i (m' + 1) key 0) (List.replicate m' ())
+          (by rw [vflT_flag_val]; exact List.replicate_succ ..)
+        rw [vflT_flag] at h'
+        exact RunsTo.one h'
+      exact ⟨1 + 1, hlt .reject [] bs.reverse (vflT i m' key 0), by omega,
+        RunsTo.trans h1 (RunsTo.one (step_flagContOn_nil (M := M) (d := Ctr.keyTag) rvdT
+          site.clrF hrvdT .start [] bs.reverse (vflT i m' key 0) rfl)),
+        Silmaril.Proofs.Computability.Pds.Grammar.halted_hlt _ _ _ _, by
+          rw [Silmaril.Proofs.Computability.Pds.Grammar.accepts_hlt]; simp⟩
 
 /-- **The end of a sweep**: nothing left to check, so what is left of the input is parked, the
 index is cleared, the encoding is restored, and the next pass begins **with the configuration
@@ -648,7 +735,7 @@ carry **several** keys — a rule's targets — so the index runs over the flatt
 
 /-- **Locating a key.** The subject list is read by a specification (the compiled field's), so
 nothing needs a round-trip: each item's own read is a hypothesis. -/
-theorem locate_gen {α : Type} (loop dsp park cont : Λ) (keys : α → List Nat)
+theorem locate_gen {α : Type} (loop dsp park cont : Λ) (keys : α → List (Nat ⊕ Nat))
     (spec : List Bool → Option (α × List Bool)) (L sb tb : Nat)
     (hloop : M loop = loopCtr .c0 dsp cont)
     (hskip : ∀ (a : α) (x x' o : List Bool) (s rem i : Nat), x.length ≤ L → rem ≤ L →
@@ -656,21 +743,23 @@ theorem locate_gen {α : Type} (loop dsp park cont : Λ) (keys : α → List Nat
       ∃ (j : Nat) (c : List Bool), j ≤ sb ∧ x = c ++ x' ∧ RunsTo M j
         (cfg .start dsp x o (loc i (s + (keys a).length) 0 rem 0))
         (cfg .start loop x' (c.reverse ++ o) (loc i s 0 rem 0)))
-    (htee : ∀ (a : α) (x x' o : List Bool) (s rem i ki : Nat), x.length ≤ L → rem ≤ L →
-      spec x = some (a, x') → (keys a)[s]? = some ki →
+    (htee : ∀ (a : α) (x x' o : List Bool) (s rem i : Nat) (k : Nat ⊕ Nat), x.length ≤ L →
+      rem ≤ L → spec x = some (a, x') → (keys a)[s]? = some k →
       ∃ (j : Nat) (c inp : List Bool), j ≤ tb ∧ x = c ++ inp ∧ RunsTo M j
         (cfg .start dsp x o (loc i s 0 rem 0))
-        (cfg .start park inp (c.reverse ++ o) (loc i 0 0 0 ki))) :
-    ∀ (as : List α) (x y o : List Bool) (s ki i : Nat), x.length ≤ L → as.length ≤ L →
-      decCountB spec as.length x = some (as, y) → (as.flatMap keys)[s]? = some ki →
+        (cfg .start park inp (c.reverse ++ o) (locT i 0 0 0 (idxOf k) (tagOf k)))) :
+    ∀ (as : List α) (x y o : List Bool) (s i : Nat) (k : Nat ⊕ Nat), x.length ≤ L →
+      as.length ≤ L → decCountB spec as.length x = some (as, y) →
+      (as.flatMap keys)[s]? = some k →
       ∃ (j : Nat) (c inp : List Bool), j ≤ as.length * (sb + 1) + (tb + 1) ∧ x = c ++ inp ∧
         RunsTo M j (cfg .start loop x o (loc i s 0 as.length 0))
-          (cfg .start park inp (c.reverse ++ o) (loc i 0 0 0 ki)) := by
+          (cfg .start park inp (c.reverse ++ o)
+            (locT i 0 0 0 (idxOf k) (tagOf k))) := by
   intro as
   induction as with
-  | nil => intro x y o s ki i _ _ _ hk; simp at hk
+  | nil => intro x y o s i k _ _ _ hk; simp at hk
   | cons a as ih =>
-    intro x y o s ki i hxL hasL hc hk
+    intro x y o s i k hxL hasL hc hk
     simp only [List.length_cons] at hasL
     rw [List.flatMap_cons] at hk
     have hlen : (a :: as).length = as.length + 1 := by simp
@@ -698,15 +787,15 @@ theorem locate_gen {α : Type} (loop dsp park cont : Λ) (keys : α → List Nat
           exact RunsTo.one h
         by_cases hs : s < (keys a).length
         · -- this item carries the key
-          have hka : (keys a)[s]? = some ki := by
+          have hka : (keys a)[s]? = some k := by
             rw [List.getElem?_append_left hs] at hk
             exact hk
           obtain ⟨j, c, inp, hj, hsplit, hrun⟩ :=
-            htee a x w.2 o s as.length i ki hxL (by omega) h1' hka
+            htee a x w.2 o s as.length i k hxL (by omega) h1' hka
           exact ⟨1 + j, c, inp, by omega, hsplit, RunsTo.trans hpop hrun⟩
         · -- skip it
           have hge : (keys a).length ≤ s := by omega
-          have hk' : (as.flatMap keys)[s - (keys a).length]? = some ki := by
+          have hk' : (as.flatMap keys)[s - (keys a).length]? = some k := by
             rw [List.getElem?_append_right hge] at hk
             exact hk
           obtain ⟨j1, c1, hj1, hsp1, hrun1⟩ :=
@@ -716,7 +805,7 @@ theorem locate_gen {α : Type} (loop dsp park cont : Λ) (keys : α → List Nat
             rw [hsp1, List.length_append] at hxL
             omega
           obtain ⟨j2, c2, inp, hj2, hsplit2, hrun2⟩ :=
-            ih w.2 y (c1.reverse ++ o) (s - (keys a).length) ki i hw2L (by omega) h2' hk'
+            ih w.2 y (c1.reverse ++ o) (s - (keys a).length) i k hw2L (by omega) h2' hk'
           refine ⟨1 + j1 + j2, c1 ++ c2, inp, by omega, ?_, ?_⟩
           · rw [hsp1, hsplit2, List.append_assoc]
           · have hchain := RunsTo.trans (RunsTo.trans hpop hrun1) hrun2
@@ -724,7 +813,7 @@ theorem locate_gen {α : Type} (loop dsp park cont : Λ) (keys : α → List Nat
             exact hchain
 
 /-- **Nothing left to check**: every item of the subject list is skipped and the loop ends. -/
-theorem exhaust_gen {α : Type} (loop dsp cont : Λ) (keys : α → List Nat)
+theorem exhaust_gen {α : Type} (loop dsp cont : Λ) (keys : α → List (Nat ⊕ Nat))
     (spec : List Bool → Option (α × List Bool)) (L sb : Nat)
     (hloop : M loop = loopCtr .c0 dsp cont)
     (hskip : ∀ (a : α) (x x' o : List Bool) (s rem i : Nat), x.length ≤ L → rem ≤ L →
@@ -794,24 +883,95 @@ theorem exhaust_gen {α : Type} (loop dsp cont : Λ) (keys : α → List Nat)
           List.reverse_append, List.append_assoc]
         exact RunsTo.trans (RunsTo.trans hpop hrun1) hrun2
 
+/-- **One round, passing**: the item is located, the table scanned, the verdict taken, and the
+index advanced — the next round's entry configuration. -/
+theorem sw_round_pass (site : SwSite Λ) (hs : SwOk M site)
+    (htbl : TblGenOk M site.tbl enc cost ix tg) (bs pre mid r1 : List Bool) (as : List α)
+    (p : Nat) (hbs : bs = pre ++ mid)
+    (hmid : mid = encNum as.length ++ (as.flatMap enc ++ r1))
+    (hpre : ∀ (i ki ti : Nat), RunsTo M p (cfg .start site.tbl.pre bs [] (locT i 0 0 0 ki ti))
+      (cfg .start site.tbl.tl1 mid pre.reverse (locT i 0 0 0 ki ti)))
+    (hasle : as.length ≤ bs.length) (hitems : ∀ i ∈ as.map ix, i ≤ bs.length)
+    (lb vb i : Nat) (k : Nat ⊕ Nat) (hkle : idxOf k ≤ bs.length) (hile : i ≤ bs.length)
+    (hvb : vb ≤ bs.length + 2)
+    (hloc : ∃ (j : Nat) (inp o : List Bool), j ≤ lb ∧ o.reverse ++ inp = bs ∧
+      RunsTo M j (cfg .start site.entry bs [] (loc i i 0 0 0))
+        (cfg .start site.tbl.park inp o (locT i 0 0 0 (idxOf k) (tagOf k))))
+    (hgood : ∃ (j tt : Nat), j ≤ vb ∧ tt ≤ bs.length ∧ RunsTo M j
+      (cfg .start site.rvd [] bs.reverse
+        (vflT i (countHits (idxOf k) (tagOf k) ix tg as) (idxOf k) (tagOf k)))
+      (cfg .start site.clrK [] bs.reverse (vflT i 0 (idxOf k) tt))) :
+    ∃ (j : Nat), j ≤ swRound bs.length lb p ∧
+      RunsTo M j (cfg .start site.entry bs [] (loc i i 0 0 0))
+        (cfg .start site.entry bs [] (loc (i + 1) (i + 1) 0 0 0)) := by
+  obtain ⟨j0, hj0, hrun0⟩ := sw_round_scan site hs htbl bs pre mid r1 as p hbs hmid hpre hasle
+    hitems lb i k hkle hloc
+  obtain ⟨j1, tt, hj1, httle, hrun1⟩ := hgood
+  obtain ⟨j2, hj2, hrun2⟩ := sw_round_tail site hs bs i (idxOf k) tt hkle httle hile
+  refine ⟨j0 + j1 + j2, ?_, RunsTo.trans (RunsTo.trans hrun0 hrun1) hrun2⟩
+  have hmul : (as.length + 1) * (10 * bs.length + 44)
+      ≤ (bs.length + 1) * (10 * bs.length + 44) := Nat.mul_le_mul_right _ (by omega)
+  rw [swRound]
+  omega
+
+/-- **One round, failing**: the verdict rejects. -/
+theorem sw_round_fail (site : SwSite Λ) (hs : SwOk M site)
+    (htbl : TblGenOk M site.tbl enc cost ix tg) (bs pre mid r1 : List Bool) (as : List α)
+    (p : Nat) (hbs : bs = pre ++ mid)
+    (hmid : mid = encNum as.length ++ (as.flatMap enc ++ r1))
+    (hpre : ∀ (i ki ti : Nat), RunsTo M p (cfg .start site.tbl.pre bs [] (locT i 0 0 0 ki ti))
+      (cfg .start site.tbl.tl1 mid pre.reverse (locT i 0 0 0 ki ti)))
+    (hasle : as.length ≤ bs.length) (hitems : ∀ i ∈ as.map ix, i ≤ bs.length)
+    (lb vb i : Nat) (k : Nat ⊕ Nat) (hkle : idxOf k ≤ bs.length)
+    (hvb : vb ≤ bs.length + 2)
+    (hloc : ∃ (j : Nat) (inp o : List Bool), j ≤ lb ∧ o.reverse ++ inp = bs ∧
+      RunsTo M j (cfg .start site.entry bs [] (loc i i 0 0 0))
+        (cfg .start site.tbl.park inp o (locT i 0 0 0 (idxOf k) (tagOf k))))
+    (hbad : ∃ (j : Nat) (c : TM2.Cfg alph Λ St), j ≤ vb ∧ RunsTo M j
+      (cfg .start site.rvd [] bs.reverse
+        (vflT i (countHits (idxOf k) (tagOf k) ix tg as) (idxOf k) (tagOf k))) c ∧
+      Halted M c ∧ accepts c = false) :
+    ∃ (j : Nat) (c : TM2.Cfg alph Λ St), j ≤ swRound bs.length lb p ∧
+      RunsTo M j (cfg .start site.entry bs [] (loc i i 0 0 0)) c ∧ Halted M c ∧
+      accepts c = false := by
+  obtain ⟨j0, hj0, hrun0⟩ := sw_round_scan site hs htbl bs pre mid r1 as p hbs hmid hpre hasle
+    hitems lb i k hkle hloc
+  obtain ⟨j1, c, hj1, hrun1, hhalt, hacc⟩ := hbad
+  refine ⟨j0 + j1, c, ?_, RunsTo.trans hrun0 hrun1, hhalt, hacc⟩
+  have hmul : (as.length + 1) * (10 * bs.length + 44)
+      ≤ (bs.length + 1) * (10 * bs.length + 44) := Nat.mul_le_mul_right _ (by omega)
+  rw [swRound]
+  omega
+
 /-- **A sweep is a pass.** One induction over the rounds left to run: each either advances
 the index or rejects, and when the index has caught up the next pass gets exactly the
-configuration it expects. The traversal enters only through `hlocate` and `hexhaust`, so a new
-check is a new traversal and nothing else. -/
+configuration it expects. The traversal enters only through `hlocate` and `hexhaust`, and the
+**verdict** through `hgood` and `hbad` — so a new condition is a new traversal and a choice of
+verdict, nothing else. -/
 theorem sweep_pass (site : SwSite Λ) (hs : SwOk M site)
     (htbl : TblGenOk M site.tbl enc cost ix tg) (bs pre mid r1 : List Bool) (as : List α)
     (p : Nat) (hbs : bs = pre ++ mid)
     (hmid : mid = encNum as.length ++ (as.flatMap enc ++ r1))
-    (hpre : ∀ (i ki : Nat), RunsTo M p (cfg .start site.tbl.pre bs [] (loc i 0 0 0 ki))
-      (cfg .start site.tbl.tl1 mid pre.reverse (loc i 0 0 0 ki)))
+    (hpre : ∀ (i ki ti : Nat), RunsTo M p (cfg .start site.tbl.pre bs [] (locT i 0 0 0 ki ti))
+      (cfg .start site.tbl.tl1 mid pre.reverse (locT i 0 0 0 ki ti)))
     (hasle : as.length ≤ bs.length) (hitems : ∀ i ∈ as.map ix, i ≤ bs.length)
-    (lb : Nat) (ks : List Nat) (ok : Nat → Bool) (hksle : ks.length ≤ bs.length)
-    (hkle : ∀ ki ∈ ks, ki ≤ bs.length)
-    (hhit : ∀ ki : Nat, 0 < countHits ki 0 ix tg as ↔ ok ki = true)
-    (hlocate : ∀ (i ki : Nat), ks[i]? = some ki →
+    (lb vb : Nat) (hvb : vb ≤ bs.length + 2) (ks : List (Nat ⊕ Nat))
+    (ok : (Nat ⊕ Nat) → Bool) (hksle : ks.length ≤ bs.length)
+    (hkle : ∀ k ∈ ks, idxOf k ≤ bs.length)
+    (hgood : ∀ (i : Nat) (k : Nat ⊕ Nat), k ∈ ks → ok k = true →
+      ∃ (j tt : Nat), j ≤ vb ∧ tt ≤ bs.length ∧ RunsTo M j
+        (cfg .start site.rvd [] bs.reverse
+          (vflT i (countHits (idxOf k) (tagOf k) ix tg as) (idxOf k) (tagOf k)))
+        (cfg .start site.clrK [] bs.reverse (vflT i 0 (idxOf k) tt)))
+    (hbad : ∀ (i : Nat) (k : Nat ⊕ Nat), k ∈ ks → ok k = false →
+      ∃ (j : Nat) (c : TM2.Cfg alph Λ St), j ≤ vb ∧ RunsTo M j
+        (cfg .start site.rvd [] bs.reverse
+          (vflT i (countHits (idxOf k) (tagOf k) ix tg as) (idxOf k) (tagOf k))) c ∧
+        Halted M c ∧ accepts c = false)
+    (hlocate : ∀ (i : Nat) (k : Nat ⊕ Nat), ks[i]? = some k →
       ∃ (j : Nat) (inp o : List Bool), j ≤ lb ∧ o.reverse ++ inp = bs ∧
         RunsTo M j (cfg .start site.entry bs [] (loc i i 0 0 0))
-          (cfg .start site.tbl.park inp o (loc i 0 0 0 ki)))
+          (cfg .start site.tbl.park inp o (locT i 0 0 0 (idxOf k) (tagOf k))))
     (hexhaust : ∃ (j : Nat) (inp o : List Bool), j ≤ lb ∧ o.reverse ++ inp = bs ∧
       RunsTo M j (cfg .start site.entry bs [] (loc ks.length ks.length 0 0 0))
         (cfg .start site.exh inp o (loc ks.length 0 0 0 0))) :
@@ -832,46 +992,38 @@ theorem sweep_pass (site : SwSite Λ) (hs : SwOk M site)
       obtain ⟨j, hj, hrun⟩ := sw_exhaust site hs bs lb ks.length (by omega) hexhaust
       refine ⟨j, cfg .start site.next bs [] (loc 0 0 0 0 0), by
         rw [swRound]; omega, hrun, fun _ => rfl, ?_⟩
-      intro hbad
-      rw [List.drop_eq_nil_of_le (by omega)] at hbad
-      simp at hbad
+      intro hbd
+      rw [List.drop_eq_nil_of_le (by omega)] at hbd
+      simp at hbd
     | succ n ih =>
       intro i hile hn
       by_cases hin : i < ks.length
       · have hki : ks[i]? = some ks[i] := List.getElem?_eq_getElem hin
         have hdrop : ks.drop i = ks[i] :: ks.drop (i + 1) := List.drop_eq_getElem_cons hin
-        have hkile : ks[i] ≤ bs.length := hkle ks[i] (List.getElem_mem hin)
+        have hmem : ks[i] ∈ ks := List.getElem_mem hin
+        have hkile : idxOf ks[i] ≤ bs.length := hkle ks[i] hmem
+        have hmul : (n + 1 + 1) * (swRound bs.length lb p + (3 * bs.length + 4))
+            = (n + 1) * (swRound bs.length lb p + (3 * bs.length + 4))
+              + (swRound bs.length lb p + (3 * bs.length + 4)) := by
+          rw [Nat.add_mul, Nat.one_mul]
         by_cases hok : ok ks[i] = true
         · obtain ⟨j1, hj1, hrun1⟩ := sw_round_pass site hs htbl bs pre mid r1 as p hbs hmid
-            hpre hasle hitems lb i ks[i] hkile (by omega) (hlocate i ks[i] hki)
-            ((hhit ks[i]).2 hok)
+            hpre hasle hitems lb vb i ks[i] hkile (by omega) hvb (hlocate i ks[i] hki)
+            (hgood i ks[i] hmem hok)
           obtain ⟨j2, c, hj2, hrun2, hgood2, hbad2⟩ := ih (i + 1) (by omega) (by omega)
-          refine ⟨j1 + j2, c, ?_, RunsTo.trans hrun1 hrun2, ?_, ?_⟩
-          · have hmul : (n + 1 + 1) * (swRound bs.length lb p + (3 * bs.length + 4))
-                = (n + 1) * (swRound bs.length lb p + (3 * bs.length + 4))
-                  + (swRound bs.length lb p + (3 * bs.length + 4)) := by
-              rw [Nat.add_mul, Nat.one_mul]
-            omega
+          refine ⟨j1 + j2, c, by omega, RunsTo.trans hrun1 hrun2, ?_, ?_⟩
           · intro hall
             exact hgood2 (by rw [hdrop, List.all_cons, hok, Bool.true_and] at hall; exact hall)
           · intro hall
             exact hbad2 (by rw [hdrop, List.all_cons, hok, Bool.true_and] at hall; exact hall)
-        · have hz : countHits ks[i] 0 ix tg as = 0 := by
-            by_contra hne
-            exact hok ((hhit ks[i]).1 (by omega))
+        · simp only [Bool.not_eq_true] at hok
           obtain ⟨j1, c, hj1, hrun1, hhalt, hacc⟩ := sw_round_fail site hs htbl bs pre mid r1
-            as p hbs hmid hpre hasle hitems lb i ks[i] hkile (hlocate i ks[i] hki) hz
-          refine ⟨j1, c, ?_, hrun1, ?_, fun _ => ⟨hhalt, hacc⟩⟩
-          · have hmul : (n + 1 + 1) * (swRound bs.length lb p + (3 * bs.length + 4))
-                = (n + 1) * (swRound bs.length lb p + (3 * bs.length + 4))
-                  + (swRound bs.length lb p + (3 * bs.length + 4)) := by
-              rw [Nat.add_mul, Nat.one_mul]
-            omega
-          · intro hall
-            rw [hdrop, List.all_cons] at hall
-            simp only [Bool.not_eq_true] at hok
-            rw [hok] at hall
-            simp at hall
+            as p hbs hmid hpre hasle hitems lb vb i ks[i] hkile hvb (hlocate i ks[i] hki)
+            (hbad i ks[i] hmem hok)
+          refine ⟨j1, c, by omega, hrun1, ?_, fun _ => ⟨hhalt, hacc⟩⟩
+          intro hall
+          rw [hdrop, List.all_cons, hok] at hall
+          simp at hall
       · have hi : i = ks.length := by omega
         subst hi
         obtain ⟨j, hj, hrun⟩ := sw_exhaust site hs bs lb ks.length (by omega) hexhaust
@@ -884,11 +1036,11 @@ theorem sweep_pass (site : SwSite Λ) (hs : SwOk M site)
             rw [swRound]
             omega
           omega
-        · intro hbad
-          rw [List.drop_eq_nil_of_le (by omega)] at hbad
-          simp at hbad
-  obtain ⟨j, c, hj, hrun, hgood, hbad⟩ := key ks.length 0 (by omega) (by omega)
-  exact ⟨j, c, hj, hrun, by simpa using hgood, by simpa using hbad⟩
+        · intro hbd
+          rw [List.drop_eq_nil_of_le (by omega)] at hbd
+          simp at hbd
+  obtain ⟨j, c, hj, hrun, hgd, hbd⟩ := key ks.length 0 (by omega) (by omega)
+  exact ⟨j, c, hj, hrun, by simpa using hgd, by simpa using hbd⟩
 
 end Sweep
 

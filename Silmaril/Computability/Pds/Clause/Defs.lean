@@ -59,34 +59,61 @@ open Turing
 
 /-! ## The clause -/
 
-/-- **The clause this machine decides**: every rule's source and popped symbol are declared and
-every target's control location is a declared state. This is
+/-- **The rules clause**: every rule's source and popped symbol are declared and every
+target's control location is a declared state. This is
 [`Checker.ruleOk`](../Checker/Defs.lean) for every rule. -/
 def rulesClause (q : Query) : Bool := q.rules.all (Checker.ruleOk q.states q.letters)
 
-/-- The same clause on the tuple the machine reads. -/
+/-- **The edge clause this machine adds**: every edge's source state and letter are declared,
+and every obligation is a declared state **and** an auxiliary one. The last two are
+`Checker.edgeOk`'s fourth conjunct (`Checker.edgeNoRoot`) and a **consequence** of its third
+(`e.targets = canon q.states e.targets`) — not that conjunct itself, which also fixes the
+obligations' order and multiplicity. -/
+def edgeClause (q : Query) : Bool :=
+  q.edges.all fun e =>
+    decide (e.source ∈ q.states) && decide (e.letter ∈ q.letters) &&
+      e.targets.all fun t => decide (t ∈ q.states) && t.isRight
+
+/-- The rules clause on the tuple the machine reads. -/
 def tupleClause (t : QueryTuple) : Bool :=
   t.2.2.1.all fun r =>
     decide ((Sum.inl r.1 : Nat ⊕ Nat) ∈ t.1) && decide (r.2.1 ∈ t.2.1) &&
       r.2.2.all fun tg => decide ((Sum.inl tg.1 : Nat ⊕ Nat) ∈ t.1)
 
+/-- The edge clause on the tuple. -/
+def tupleEdges (t : QueryTuple) : Bool :=
+  t.2.2.2.1.all fun e =>
+    decide (e.1 ∈ t.1) && decide (e.2.1 ∈ t.2.1) &&
+      e.2.2.all fun x => decide (x ∈ t.1) && x.isRight
+
 /-- **The machine's language**: a complete query encoding all of whose rules satisfy
-`Checker.ruleOk`. -/
+`Checker.ruleOk` and all of whose edges satisfy the edge clause. -/
 def clLang (bs : List Bool) : Bool :=
   match specQuery bs with
-  | some (t, []) => tupleClause t
+  | some (t, []) => tupleClause t && tupleEdges t
   | _ => false
 
 /-! ## The keys each sweep checks -/
 
-/-- The first sweep's keys: every rule's source. -/
-def srcKeys (r : RuleTuple) : List Nat := [r.1]
+/-- The first sweep's keys: every rule's source, as a control root. -/
+def srcKeys (r : RuleTuple) : List (Nat ⊕ Nat) := [Sum.inl r.1]
 
-/-- The second sweep's keys: every rule's popped symbol. -/
-def popKeys (r : RuleTuple) : List Nat := [r.2.1]
+/-- The second sweep's keys: every rule's popped symbol, as an untagged index — the alphabet's
+items carry no tag either. -/
+def popKeys (r : RuleTuple) : List (Nat ⊕ Nat) := [Sum.inl r.2.1]
 
 /-- The third sweep's keys: the control location of **every target** of a rule. -/
-def locKeys (r : RuleTuple) : List Nat := r.2.2.map fun tg => tg.1
+def locKeys (r : RuleTuple) : List (Nat ⊕ Nat) := r.2.2.map fun tg => Sum.inl tg.1
+
+/-- The fourth sweep's keys: an edge's source state — **tagged**, so a control root and an
+auxiliary state with the same index are different keys. -/
+def esrcKeys (e : EdgeTuple) : List (Nat ⊕ Nat) := [e.1]
+
+/-- The fifth sweep's keys: an edge's letter. -/
+def eletKeys (e : EdgeTuple) : List (Nat ⊕ Nat) := [Sum.inl e.2.1]
+
+/-- The sixth sweep's keys: **every obligation** of an edge, tagged. -/
+def eobKeys (e : EdgeTuple) : List (Nat ⊕ Nat) := e.2.2
 
 /-! ## The traversal's fields, per sweep
 
@@ -116,6 +143,19 @@ def fRule (s : Sweep) : Field QLbl RuleTuple :=
 
 /-- A target's push word, on a sweep's traversal. -/
 def fPush (s : Sweep) : Field QLbl (List Nat) := fListAt (.ls' s .push) (fNumAt (.sn' s .pu))
+
+/-- An edge's source state, on a sweep's traversal. -/
+def fESource (s : Sweep) : Field QLbl (Nat ⊕ Nat) := fStateAt (.st' s .es) (.sn' s .en)
+
+/-- An edge's obligation state, on a sweep's traversal. -/
+def fEOb (s : Sweep) : Field QLbl (Nat ⊕ Nat) := fStateAt (.st' s .ets) (.sn' s .etn)
+
+/-- An edge's obligation list, on a sweep's traversal. -/
+def fEObs (s : Sweep) : Field QLbl (List (Nat ⊕ Nat)) := fListAt (.ls' s .etargets) (fEOb s)
+
+/-- An edge, on a sweep's traversal: what skipping one item costs. -/
+def fEdge (s : Sweep) : Field QLbl EdgeTuple :=
+  prodF (fESource s) (prodF (fNumAt (.sn' s .ew)) (fEObs s))
 
 /-- The declared states as the **alphabet scan's prelude**. -/
 def fPState (s : Sweep) : Field QLbl (Nat ⊕ Nat) := fStateAt (.st' s .pst) (.sn' s .psn)
@@ -147,15 +187,37 @@ def clProgram : QLbl → TM2.Stmt alph QLbl St
   | .sw .s3 .tdsp => loopCtr .skip (.num (.sn' .s3 .lc) .p1) (.sw .s3 .tkn1)
   | .sw .s3 .tkn1 => pairFirst (.sw .s3 .tkn2)
   | .sw .s3 .tkn2 => numSecondCtr .key (.sw .s3 .tkn1) (.sw .s3 .clr1)
-  | .sw .s3 .clr1 => clearStmt .c1 (.sw .s3 .clr1) (.sw .s3 .clr0)
+  -- sweep four: an edge's source state, read as a **tagged** key
+  | .sw .s4 .dsp => loopCtr .skip (.tag (.st' .s4 .es) .p1) (.sw .s4 .kt1)
+  | .sw .s4 .kt1 => pairFirst (.sw .s4 .kt2)
+  | .sw .s4 .kt2 => tagSecondTally .keyTag (.sw .s4 .kn1) (.sw .s4 .kn1)
+  | .sw .s4 .kn1 => pairFirst (.sw .s4 .kn2)
+  | .sw .s4 .kn2 => numSecondCtr .key (.sw .s4 .kn1) (.sw .s4 .clr0)
+  -- sweep five: the source read plainly, then the edge's letter as the key
+  | .sw .s5 .dsp => loopCtr .skip (.tag (.st' .s5 .es) .p1) (.sw .s5 .kt1)
+  | .sw .s5 .kt1 => pairFirst (.sw .s5 .kt2)
+  | .sw .s5 .kt2 => tagSecond (.sw .s5 .kn1) (.sw .s5 .kn1)
+  | .sw .s5 .kn1 => pairFirst (.sw .s5 .kn2)
+  | .sw .s5 .kn2 => numSecond (.sw .s5 .kn1) (.sw .s5 .pn1)
+  | .sw .s5 .pn1 => pairFirst (.sw .s5 .pn2)
+  | .sw .s5 .pn2 => numSecondCtr .key (.sw .s5 .pn1) (.sw .s5 .clr0)
+  -- sweep six: the dispatch is **inside** an edge, at each obligation, read tagged
+  | .sw .s6 .tdsp => loopCtr .skip (.tag (.st' .s6 .ets) .p1) (.sw .s6 .tkt1)
+  | .sw .s6 .tkt1 => pairFirst (.sw .s6 .tkt2)
+  | .sw .s6 .tkt2 => tagSecondTally .keyTag (.sw .s6 .tkn1) (.sw .s6 .tkn1)
+  | .sw .s6 .tkn1 => pairFirst (.sw .s6 .tkn2)
+  | .sw .s6 .tkn2 => numSecondCtr .key (.sw .s6 .tkn1) (.sw .s6 .clr1)
+  | .sw s .clr1 => clearStmt .c1 (.sw s .clr1) (.sw s .clr0)
   -- every sweep: drop the counts, scan the table, decide, advance
   | .sw s .clr0 => clearStmt .c0 (.sw s .clr0) (.sw s .park)
   | .sw s .park => shiftStmt (.sw s .park) (.sw s .rst2)
   | .sw .s2 .rst2 => restoreStmt (.sw .s2 .rst2) (.lst (.ls' .s2 .pstates) .l1)
+  | .sw .s5 .rst2 => restoreStmt (.sw .s5 .rst2) (.lst (.ls' .s5 .pstates) .l1)
   | .sw s .rst2 => restoreStmt (.sw s .rst2) (.sw s .tl1)
   | .sw s .tl1 => pairFirst (.sw s .tl2)
   | .sw s .tl2 => numSecondCtr .c0 (.sw s .tl1) (.sw s .tloop)
   | .sw .s2 .tloop => loopCtr .c0 (.sw .s2 .tn1) (.sw .s2 .tfin)
+  | .sw .s5 .tloop => loopCtr .c0 (.sw .s5 .tn1) (.sw .s5 .tfin)
   | .sw s .tloop => loopCtr .c0 (.sw s .ti1) (.sw s .tfin)
   | .sw s .ti1 => pairFirst (.sw s .ti2)
   | .sw s .ti2 => tagSecondTally .itemTag (.sw s .tn1) (.sw s .tn1)
@@ -173,9 +235,13 @@ def clProgram : QLbl → TM2.Stmt alph QLbl St
   | .sw s .tclrIT => clearStmt .itemTag (.sw s .tclrIT) (.sw s .tclrAT)
   | .sw s .tclrAT => clearStmt .auxTag (.sw s .tclrAT) (.sw s .tloop)
   | .sw s .tfin => shiftStmt (.sw s .tfin) (.sw s .rvd)
+  -- the sixth sweep's verdict also tests the key's tag: an obligation must be auxiliary
+  | .sw .s6 .rvd => flagContStmt (.sw .s6 .rvdT)
+  | .sw .s6 .rvdT => flagContOn .keyTag (.sw .s6 .clrF)
   | .sw s .rvd => flagContStmt (.sw s .clrF)
   | .sw s .clrF => clearStmt .flag (.sw s .clrF) (.sw s .clrK)
-  | .sw s .clrK => clearStmt .key (.sw s .clrK) (.sw s .inc)
+  | .sw s .clrK => clearStmt .key (.sw s .clrK) (.sw s .clrKT)
+  | .sw s .clrKT => clearStmt .keyTag (.sw s .clrKT) (.sw s .inc)
   | .sw s .inc => pushStmt .idx (.sw s .rstA)
   | .sw s .rstA => restoreStmt (.sw s .rstA) (.sw s .dupI)
   | .sw s .dupI => dupStmt .idx .skip .bk3 (.sw s .dupI) (.sw s .cpI)
@@ -185,8 +251,11 @@ def clProgram : QLbl → TM2.Stmt alph QLbl St
   | .sw s .xclr => clearStmt .idx (.sw s .xclr) (.sw s .xrst)
   | .sw .s1 .xrst => restoreStmt (.sw .s1 .xrst) (.lst (.ls' .s2 .states) .l1)
   | .sw .s2 .xrst => restoreStmt (.sw .s2 .xrst) (.lst (.ls' .s3 .states) .l1)
-  | .sw .s3 .xrst => restoreStmt (.sw .s3 .xrst) (.sw .s3 .acc)
-  | .sw .s3 .acc => acceptStmt
+  | .sw .s3 .xrst => restoreStmt (.sw .s3 .xrst) (.lst (.ls' .s4 .states) .l1)
+  | .sw .s4 .xrst => restoreStmt (.sw .s4 .xrst) (.lst (.ls' .s5 .states) .l1)
+  | .sw .s5 .xrst => restoreStmt (.sw .s5 .xrst) (.lst (.ls' .s6 .states) .l1)
+  | .sw .s6 .xrst => restoreStmt (.sw .s6 .xrst) (.sw .s6 .acc)
+  | .sw .s6 .acc => acceptStmt
   | .sw _ _ => TM2.Stmt.halt
   | l => queryProgram l
 
@@ -250,16 +319,22 @@ def tblStates (s : Sweep) : TblGenSite QLbl where
   cmp := cmpState s
   cont := .sw s .rvd
 
-/-- The second sweep's table scan of the **alphabet** — the encoding's second field, so the
-prelude reads the states field first. -/
-def tblLetters : TblGenSite QLbl where
-  park := .sw .s2 .park
-  rst2 := .sw .s2 .rst2
-  pre := .lst (.ls' .s2 .pstates) .l1
-  tl1 := .sw .s2 .tl1
-  tl2 := .sw .s2 .tl2
-  cmp := cmpNum .s2
-  cont := .sw .s2 .rvd
+/-- A table scan of the **alphabet** — the encoding's second field, so the prelude reads the
+states field first. -/
+def tblLettersAt (s : Sweep) : TblGenSite QLbl where
+  park := .sw s .park
+  rst2 := .sw s .rst2
+  pre := .lst (.ls' s .pstates) .l1
+  tl1 := .sw s .tl1
+  tl2 := .sw s .tl2
+  cmp := cmpNum s
+  cont := .sw s .rvd
+
+/-- The second sweep's alphabet scan. -/
+def tblLetters : TblGenSite QLbl := tblLettersAt .s2
+
+/-- The fifth sweep's alphabet scan. -/
+def tblLetters5 : TblGenSite QLbl := tblLettersAt .s5
 
 /-- A sweep's verdict and bookkeeping. -/
 def swSite (s : Sweep) (tbl : TblGenSite QLbl) (nxt : QLbl) : SwSite QLbl where
@@ -268,6 +343,7 @@ def swSite (s : Sweep) (tbl : TblGenSite QLbl) (nxt : QLbl) : SwSite QLbl where
   rvd := .sw s .rvd
   clrF := .sw s .clrF
   clrK := .sw s .clrK
+  clrKT := .sw s .clrKT
   inc := .sw s .inc
   rstA := .sw s .rstA
   dupI := .sw s .dupI
@@ -284,7 +360,16 @@ def sw1 : SwSite QLbl := swSite .s1 (tblStates .s1) (.lst (.ls' .s2 .states) .l1
 def sw2 : SwSite QLbl := swSite .s2 tblLetters (.lst (.ls' .s3 .states) .l1)
 
 /-- The third: every target's control location against the declared states. -/
-def sw3 : SwSite QLbl := swSite .s3 (tblStates .s3) (.sw .s3 .acc)
+def sw3 : SwSite QLbl := swSite .s3 (tblStates .s3) (.lst (.ls' .s4 .states) .l1)
+
+/-- The fourth: every edge's source state — a **tagged** key — against the declared states. -/
+def sw4 : SwSite QLbl := swSite .s4 (tblStates .s4) (.lst (.ls' .s5 .states) .l1)
+
+/-- The fifth: every edge's letter against the alphabet. -/
+def sw5 : SwSite QLbl := swSite .s5 tblLetters5 (.lst (.ls' .s6 .states) .l1)
+
+/-- The sixth: every obligation against the declared states, **and** carrying the `r` tag. -/
+def sw6 : SwSite QLbl := swSite .s6 (tblStates .s6) (.sw .s6 .acc)
 
 /-! ## The bounds -/
 
@@ -301,8 +386,8 @@ def clRound (L : Nat) : Nat := swRound L (clLoc L) (2 * L + 2)
 /-- One sweep: a round per item, and the handover. -/
 def clSweep (L : Nat) : Nat := (L + 1) * (clRound L + (3 * L + 4))
 
-/-- **The machine's transition bound**: three sweeps, each with a round per item, each round a
+/-- **The machine's transition bound**: six sweeps, each with a round per item, each round a
 traversal and a scan. -/
-def clBound (L : Nat) : Nat := 3 * clSweep L + (10 * L + 20)
+def clBound (L : Nat) : Nat := 6 * clSweep L + (10 * L + 20)
 
 end Silmaril.Computability.Pds.Clause

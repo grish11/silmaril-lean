@@ -176,52 +176,92 @@ A sweep is a pass built from a table scan called from a traversal. Only **locati
 round checks differs between checks, and that enters as two hypotheses — so a new condition is
 a new traversal and nothing else. -/
 
-/-- **A sweep is a pass.** -/
+/-- **A sweep is a pass.** The traversal enters through `hlocate`/`hexhaust` and the verdict
+through `hgood`/`hbad`, so a new condition is a new traversal and a choice of verdict. The key
+is **tagged**: a serialized state is as good a key as a bare number. -/
 theorem sweep_pass {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {α : Type} {enc : α → List Bool}
     {cost : α → Nat} {ix tg : α → Nat} (site : SwSite Λ) (hs : SwOk M site)
     (htbl : TblGenOk M site.tbl enc cost ix tg) (bs pre mid r1 : List Bool) (as : List α)
     (p : Nat) (hbs : bs = pre ++ mid)
     (hmid : mid = encNum as.length ++ (as.flatMap enc ++ r1))
-    (hpre : ∀ (i ki : Nat), RunsTo M p (cfg .start site.tbl.pre bs [] (loc i 0 0 0 ki))
-      (cfg .start site.tbl.tl1 mid pre.reverse (loc i 0 0 0 ki)))
+    (hpre : ∀ (i ki ti : Nat), RunsTo M p (cfg .start site.tbl.pre bs [] (locT i 0 0 0 ki ti))
+      (cfg .start site.tbl.tl1 mid pre.reverse (locT i 0 0 0 ki ti)))
     (hasle : as.length ≤ bs.length) (hitems : ∀ i ∈ as.map ix, i ≤ bs.length)
-    (lb : Nat) (ks : List Nat) (ok : Nat → Bool) (hksle : ks.length ≤ bs.length)
-    (hkle : ∀ ki ∈ ks, ki ≤ bs.length)
-    (hhit : ∀ ki : Nat, 0 < countHits ki 0 ix tg as ↔ ok ki = true)
-    (hlocate : ∀ (i ki : Nat), ks[i]? = some ki →
+    (lb vb : Nat) (hvb : vb ≤ bs.length + 2) (ks : List (Nat ⊕ Nat))
+    (ok : (Nat ⊕ Nat) → Bool) (hksle : ks.length ≤ bs.length)
+    (hkle : ∀ k ∈ ks, idxOf k ≤ bs.length)
+    (hgood : ∀ (i : Nat) (k : Nat ⊕ Nat), k ∈ ks → ok k = true →
+      ∃ (j tt : Nat), j ≤ vb ∧ tt ≤ bs.length ∧ RunsTo M j
+        (cfg .start site.rvd [] bs.reverse
+          (vflT i (countHits (idxOf k) (tagOf k) ix tg as) (idxOf k) (tagOf k)))
+        (cfg .start site.clrK [] bs.reverse (vflT i 0 (idxOf k) tt)))
+    (hbad : ∀ (i : Nat) (k : Nat ⊕ Nat), k ∈ ks → ok k = false →
+      ∃ (j : Nat) (c : TM2.Cfg alph Λ St), j ≤ vb ∧ RunsTo M j
+        (cfg .start site.rvd [] bs.reverse
+          (vflT i (countHits (idxOf k) (tagOf k) ix tg as) (idxOf k) (tagOf k))) c ∧
+        Halted M c ∧ accepts c = false)
+    (hlocate : ∀ (i : Nat) (k : Nat ⊕ Nat), ks[i]? = some k →
       ∃ (j : Nat) (inp o : List Bool), j ≤ lb ∧ o.reverse ++ inp = bs ∧
         RunsTo M j (cfg .start site.entry bs [] (loc i i 0 0 0))
-          (cfg .start site.tbl.park inp o (loc i 0 0 0 ki)))
+          (cfg .start site.tbl.park inp o (locT i 0 0 0 (idxOf k) (tagOf k))))
     (hexhaust : ∃ (j : Nat) (inp o : List Bool), j ≤ lb ∧ o.reverse ++ inp = bs ∧
       RunsTo M j (cfg .start site.entry bs [] (loc ks.length ks.length 0 0 0))
         (cfg .start site.exh inp o (loc ks.length 0 0 0 0))) :
     Pass M bs site.entry site.next
       ((ks.length + 1) * (swRound bs.length lb p + (3 * bs.length + 4))) (ks.all ok) :=
   Proofs.Computability.Pds.Table.sweep_pass site hs htbl bs pre mid r1 as p hbs hmid hpre hasle
-    hitems lb ks ok hksle hkle hhit hlocate hexhaust
+    hitems lb vb hvb ks ok hksle hkle hgood hbad hlocate hexhaust
+
+/-- **The membership verdict**: a key in the table continues, one that is not rejects. -/
+theorem verdict_plain {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} (site : SwSite Λ)
+    (bs : List Bool) (hrvd : M site.rvd = flagContStmt site.clrF)
+    (hclrF : M site.clrF = clearStmt .flag site.clrF site.clrK) (i m key tag : Nat) :
+    (0 < m → ∃ (j : Nat), j ≤ m + 1 ∧
+      RunsTo M j (cfg .start site.rvd [] bs.reverse (vflT i m key tag))
+        (cfg .start site.clrK [] bs.reverse (vflT i 0 key tag))) ∧
+    (m = 0 → ∃ (j : Nat) (c : TM2.Cfg alph Λ St), j ≤ 1 ∧
+      RunsTo M j (cfg .start site.rvd [] bs.reverse (vflT i m key tag)) c ∧ Halted M c ∧
+      accepts c = false) :=
+  Proofs.Computability.Pds.Table.verdict_plain site bs hrvd hclrF i m key tag
+
+/-- **The membership-and-right-tag verdict**: the key must be in the table **and** carry the
+`r` tag — which is `Checker.edgeNoRoot` for one obligation, decided from the tag the key was
+read with, with no second scan. -/
+theorem verdict_tagged {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} (site : SwSite Λ)
+    (bs : List Bool) (rvdT : Λ) (hrvd : M site.rvd = flagContStmt rvdT)
+    (hrvdT : M rvdT = flagContOn .keyTag site.clrF)
+    (hclrF : M site.clrF = clearStmt .flag site.clrF site.clrK) (i m key tag : Nat) :
+    ((0 < m ∧ 0 < tag) → ∃ (j : Nat) (tt : Nat), j ≤ m + 2 ∧
+      RunsTo M j (cfg .start site.rvd [] bs.reverse (vflT i m key tag))
+        (cfg .start site.clrK [] bs.reverse (vflT i 0 key tt))) ∧
+    (¬ (0 < m ∧ 0 < tag) → ∃ (j : Nat) (c : TM2.Cfg alph Λ St), j ≤ 2 ∧
+      RunsTo M j (cfg .start site.rvd [] bs.reverse (vflT i m key tag)) c ∧ Halted M c ∧
+      accepts c = false) :=
+  Proofs.Computability.Pds.Table.verdict_tagged site bs rvdT hrvd hrvdT hclrF i m key tag
 
 /-- **Locating a key** in a subject list whose items may carry several of them — a rule's
-targets — by the walk proved once here: each item is either skipped or checked. -/
+targets, an edge's obligations — by the walk proved once here. -/
 theorem locate_gen {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {α : Type} (loop dsp park cont : Λ)
-    (keys : α → List Nat) (spec : List Bool → Option (α × List Bool)) (L sb tb : Nat)
+    (keys : α → List (Nat ⊕ Nat)) (spec : List Bool → Option (α × List Bool)) (L sb tb : Nat)
     (hloop : M loop = loopCtr .c0 dsp cont)
     (hskip : ∀ (a : α) (x x' o : List Bool) (s rem i : Nat), x.length ≤ L → rem ≤ L →
       spec x = some (a, x') →
       ∃ (j : Nat) (c : List Bool), j ≤ sb ∧ x = c ++ x' ∧ RunsTo M j
         (cfg .start dsp x o (loc i (s + (keys a).length) 0 rem 0))
         (cfg .start loop x' (c.reverse ++ o) (loc i s 0 rem 0)))
-    (htee : ∀ (a : α) (x x' o : List Bool) (s rem i ki : Nat), x.length ≤ L → rem ≤ L →
-      spec x = some (a, x') → (keys a)[s]? = some ki →
+    (htee : ∀ (a : α) (x x' o : List Bool) (s rem i : Nat) (k : Nat ⊕ Nat), x.length ≤ L →
+      rem ≤ L → spec x = some (a, x') → (keys a)[s]? = some k →
       ∃ (j : Nat) (c inp : List Bool), j ≤ tb ∧ x = c ++ inp ∧ RunsTo M j
         (cfg .start dsp x o (loc i s 0 rem 0))
-        (cfg .start park inp (c.reverse ++ o) (loc i 0 0 0 ki)))
-    (as : List α) (x y o : List Bool) (s ki i : Nat) (hxL : x.length ≤ L) (has : as.length ≤ L)
-    (hc : decCountB spec as.length x = some (as, y)) (hk : (as.flatMap keys)[s]? = some ki) :
+        (cfg .start park inp (c.reverse ++ o) (locT i 0 0 0 (idxOf k) (tagOf k))))
+    (as : List α) (x y o : List Bool) (s i : Nat) (k : Nat ⊕ Nat) (hxL : x.length ≤ L)
+    (has : as.length ≤ L) (hc : decCountB spec as.length x = some (as, y))
+    (hk : (as.flatMap keys)[s]? = some k) :
     ∃ (j : Nat) (c inp : List Bool), j ≤ as.length * (sb + 1) + (tb + 1) ∧ x = c ++ inp ∧
       RunsTo M j (cfg .start loop x o (loc i s 0 as.length 0))
-        (cfg .start park inp (c.reverse ++ o) (loc i 0 0 0 ki)) :=
+        (cfg .start park inp (c.reverse ++ o) (locT i 0 0 0 (idxOf k) (tagOf k))) :=
   Proofs.Computability.Pds.Table.locate_gen loop dsp park cont keys spec L sb tb hloop hskip
-    htee as x y o s ki i hxL has hc hk
+    htee as x y o s i k hxL has hc hk
 
 /-! ## The operation, with table selection -/
 

@@ -78,14 +78,19 @@ variable {Λ : Type}
 def pushStmt (d : Ctr) (cont : Λ) : TM2.Stmt alph Λ St :=
   TM2.Stmt.push (.ctr d) (fun _ => ()) (TM2.Stmt.goto fun _ => cont)
 
-/-- **A failed membership rejects immediately**; a match continues to `cont`. This is the
-verdict of one round, and why no failure counter is needed. -/
-def flagContStmt (cont : Λ) : TM2.Stmt alph Λ St :=
-  TM2.Stmt.pop (.ctr .flag)
+/-- **An empty counter rejects immediately**; a nonempty one continues to `cont`, one tick
+lighter. On `flag` this is a round's membership verdict — which is why no failure counter is
+needed — and on `keyTag` it is the test that a key is a **right** tag, which is
+`Checker.edgeNoRoot` for one obligation. -/
+def flagContOn (d : Ctr) (cont : Λ) : TM2.Stmt alph Λ St :=
+  TM2.Stmt.pop (.ctr d)
     (fun _ v => match v with
       | none => .reject
       | some _ => .start)
     (TM2.Stmt.branch (fun s => s == .reject) TM2.Stmt.halt (TM2.Stmt.goto fun _ => cont))
+
+/-- A round's membership verdict. -/
+def flagContStmt (cont : Λ) : TM2.Stmt alph Λ St := flagContOn .flag cont
 
 /-- Accept. -/
 def acceptStmt : TM2.Stmt alph Λ St :=
@@ -350,10 +355,13 @@ def locT (ix sk bk rem key tag : Nat) : Ctr → List Unit :=
 /-- The same with an untagged key, which is what the rule checks use. -/
 def loc (ix sk bk rem key : Nat) : Ctr → List Unit := locT ix sk bk rem key 0
 
-/-- **The verdict's counter state**: the round's own counters, the key, and the flag the scan
-left. -/
-def vfl (ix fl key : Nat) : Ctr → List Unit :=
-  wst (rsts ix 0 0) key 0 0 0 0 0 0 0 fl 0
+/-- **The verdict's counter state**: the round's own counters, the key with its **tag**, and
+the flag the scan left. -/
+def vflT (ix fl key tag : Nat) : Ctr → List Unit :=
+  wst (rsts ix 0 0) key tag 0 0 0 0 0 0 fl 0
+
+/-- The same with an untagged key. -/
+def vfl (ix fl key : Nat) : Ctr → List Unit := vflT ix fl key 0
 
 /-! ## Passes, and how they compose
 
@@ -391,6 +399,8 @@ structure SwSite (Λ : Type) where
   clrF : Λ
   /-- Clear the key. -/
   clrK : Λ
+  /-- Clear the key's tag. -/
+  clrKT : Λ
   /-- Advance the round index. -/
   inc : Λ
   /-- Restore the encoding for the next round. -/
@@ -413,12 +423,10 @@ written as the site dictates. -/
 structure SwOk {Λ : Type} (M : Λ → TM2.Stmt alph Λ St) (site : SwSite Λ) : Prop where
   /-- The scan returns to the verdict. -/
   hcont : site.tbl.cont = site.rvd
-  /-- A key that is not in the table rejects; a match continues. -/
-  hrvd : M site.rvd = flagContStmt site.clrF
-  /-- The flag is cleared. -/
-  hclrF : M site.clrF = clearStmt .flag site.clrF site.clrK
   /-- The key is cleared. -/
-  hclrK : M site.clrK = clearStmt .key site.clrK site.inc
+  hclrK : M site.clrK = clearStmt .key site.clrK site.clrKT
+  /-- And its tag. -/
+  hclrKT : M site.clrKT = clearStmt .keyTag site.clrKT site.inc
   /-- The index is advanced. -/
   hinc : M site.inc = pushStmt .idx site.rstA
   /-- The encoding is restored. -/

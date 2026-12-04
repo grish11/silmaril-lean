@@ -675,16 +675,22 @@ edge's state list on `c1`, a target's push list on `c2`. -/
 /-- **The sweeps of a validator's clause**: one repeated check each, with its own copy of the
 traversal and its own scan. -/
 inductive Sweep where
-  /-- The first repeated check. -/
+  /-- The rules' sources. -/
   | s1
-  /-- The second. -/
+  /-- The rules' popped symbols. -/
   | s2
-  /-- The third. -/
+  /-- The rules' targets' control locations. -/
   | s3
+  /-- The edges' sources. -/
+  | s4
+  /-- The edges' letters. -/
+  | s5
+  /-- The edges' obligations. -/
+  | s6
   deriving DecidableEq, Repr
 
 instance : Fintype Sweep where
-  elems := {.s1, .s2, .s3}
+  elems := {.s1, .s2, .s3, .s4, .s5, .s6}
   complete := by intro x; cases x <;> simp
 
 /-- The lists a sweep's traversal re-reads. -/
@@ -701,10 +707,14 @@ inductive RLst where
   | push
   /-- The declared states again, as a **table scan's prelude**: read to reach the alphabet. -/
   | pstates
+  /-- The automaton's edges. -/
+  | edges
+  /-- An edge's obligation states. -/
+  | etargets
   deriving DecidableEq, Repr
 
 instance : Fintype RLst where
-  elems := {.states, .letters, .rules, .targets, .push, .pstates}
+  elems := {.states, .letters, .rules, .targets, .push, .pstates, .edges, .etargets}
   complete := by intro x; cases x <;> simp
 
 /-- The number fields a sweep's traversal reads. -/
@@ -723,10 +733,16 @@ inductive RNum where
   | pu
   /-- The number inside a prelude state. -/
   | psn
+  /-- The number inside an edge's source state. -/
+  | en
+  /-- An edge's letter. -/
+  | ew
+  /-- The number inside an edge's obligation state. -/
+  | etn
   deriving DecidableEq, Repr
 
 instance : Fintype RNum where
-  elems := {.sn, .le, .rs, .rp, .lc, .pu, .psn}
+  elems := {.sn, .le, .rs, .rp, .lc, .pu, .psn, .en, .ew, .etn}
   complete := by intro x; cases x <;> simp
 
 /-- The tagged branches a sweep's traversal reads. -/
@@ -735,10 +751,14 @@ inductive RTag where
   | st
   /-- A prelude state. -/
   | pst
+  /-- An edge's source state. -/
+  | es
+  /-- An edge's obligation state. -/
+  | ets
   deriving DecidableEq, Repr
 
 instance : Fintype RTag where
-  elems := {.st, .pst}
+  elems := {.st, .pst, .es, .ets}
   complete := by intro x; cases x <;> simp
 
 /-- The sites of the grammar's number fields. -/
@@ -1030,6 +1050,18 @@ inductive SPos where
   | kn1
   /-- The checked item's key, second bit. -/
   | kn2
+  /-- The checked item's key's **tag** pair, first bit. -/
+  | kt1
+  /-- The checked item's key's tag pair, second bit. -/
+  | kt2
+  /-- An inner item's key's tag pair, first bit. -/
+  | tkt1
+  /-- An inner item's key's tag pair, second bit. -/
+  | tkt2
+  /-- The round's **tag** verdict: the key must carry the `r` tag. -/
+  | rvdT
+  /-- Clear the key's tag. -/
+  | clrKT
   /-- A second number field of the checked item, first bit. -/
   | pn1
   /-- A second number field of the checked item, second bit. -/
@@ -1114,10 +1146,10 @@ inductive SPos where
 
 set_option maxRecDepth 8000 in
 instance : Fintype SPos where
-  elems := {.dsp, .kn1, .kn2, .pn1, .pn2, .clr0, .clr1, .tdsp, .tkn1, .tkn2, .park, .rst2,
-    .tl1, .tl2, .tloop, .ti1, .ti2, .tn1, .tn2, .tdupK, .tdupKT, .trstK, .trstKT, .teqI,
-    .teqT, .tsetF, .tclrI, .tclrA, .tclrIT, .tclrAT, .tfin, .rvd, .clrF, .clrK, .inc, .rstA,
-    .dupI, .cpI, .exh, .xclr, .xrst, .erst, .acc}
+  elems := {.dsp, .kn1, .kn2, .kt1, .kt2, .tkt1, .tkt2, .rvdT, .clrKT, .pn1, .pn2, .clr0,
+    .clr1, .tdsp, .tkn1, .tkn2, .park, .rst2, .tl1, .tl2, .tloop, .ti1, .ti2, .tn1, .tn2,
+    .tdupK, .tdupKT, .trstK, .trstKT, .teqI, .teqT, .tsetF, .tclrI, .tclrA, .tclrIT, .tclrAT,
+    .tfin, .rvd, .clrF, .clrK, .inc, .rstA, .dupI, .cpI, .exh, .xclr, .xrst, .erst, .acc}
   complete := by intro x; cases x <;> decide
 
 /-- The query machine's labels, indexed by site. -/
@@ -1195,6 +1227,9 @@ def numCont : NumSite → QLbl
   | .sn' s .lc => .lst (.ls' s .push) .l1
   | .sn' s .pu => .lst (.ls' s .push) .loop
   | .sn' s .psn => .lst (.ls' s .pstates) .loop
+  | .sn' s .en => .num (.sn' s .ew) .p1
+  | .sn' s .ew => .lst (.ls' s .etargets) .l1
+  | .sn' s .etn => .lst (.ls' s .etargets) .loop
 
 /-- The number field a tagged branch enters — the same for both tags, since both branches of
 `Encode.encState` are a unary number. -/
@@ -1207,6 +1242,8 @@ def tagBranch : TagSite → QLbl
   | .rst => .num .rsn .p1
   | .st' s .st => .num (.sn' s .sn) .p1
   | .st' s .pst => .num (.sn' s .psn) .p1
+  | .st' s .es => .num (.sn' s .en) .p1
+  | .st' s .ets => .num (.sn' s .etn) .p1
 
 /-- Each list's counter: the query's own lists at depth zero, a rule's targets and an edge's
 obligations at depth one, a target's push word at depth two. -/
@@ -1229,7 +1266,9 @@ def lstCtr : ListSite → Ctr
   | .ls' _ .letters => .c0
   | .ls' _ .rules => .c0
   | .ls' _ .pstates => .c0
+  | .ls' _ .edges => .c0
   | .ls' _ .targets => .c1
+  | .ls' _ .etargets => .c1
   | .ls' _ .push => .c2
 
 /-- Each list's element field. -/
@@ -1250,12 +1289,18 @@ def lstElem : ListSite → QLbl
   | .rpush => .num .rpu .p1
   | .ls' s .states => .tag (.st' s .st) .p1
   | .ls' s .letters => .num (.sn' s .le) .p1
-  | .ls' .s3 .rules => .num (.sn' .s3 .rs) .p1
-  | .ls' s .rules => .sw s .dsp
+  | .ls' .s1 .rules => .sw .s1 .dsp
+  | .ls' .s2 .rules => .sw .s2 .dsp
+  | .ls' s .rules => .num (.sn' s .rs) .p1
   | .ls' .s3 .targets => .sw .s3 .tdsp
   | .ls' s .targets => .num (.sn' s .lc) .p1
   | .ls' s .push => .num (.sn' s .pu) .p1
   | .ls' s .pstates => .tag (.st' s .pst) .p1
+  | .ls' .s4 .edges => .sw .s4 .dsp
+  | .ls' .s5 .edges => .sw .s5 .dsp
+  | .ls' s .edges => .tag (.st' s .es) .p1
+  | .ls' .s6 .etargets => .sw .s6 .tdsp
+  | .ls' s .etargets => .tag (.st' s .ets) .p1
 
 /-- Each list's continuation: the next field of the query, or the enclosing loop. -/
 def lstCont : ListSite → QLbl
@@ -1275,8 +1320,13 @@ def lstCont : ListSite → QLbl
   | .rpush => .lst .rtargets .loop
   | .ls' s .states => .lst (.ls' s .letters) .l1
   | .ls' s .letters => .lst (.ls' s .rules) .l1
-  | .ls' s .rules => .sw s .exh
+  | .ls' .s1 .rules => .sw .s1 .exh
+  | .ls' .s2 .rules => .sw .s2 .exh
+  | .ls' .s3 .rules => .sw .s3 .exh
+  | .ls' s .rules => .lst (.ls' s .edges) .l1
+  | .ls' s .edges => .sw s .exh
   | .ls' s .targets => .lst (.ls' s .rules) .loop
+  | .ls' s .etargets => .lst (.ls' s .edges) .loop
   | .ls' s .push => .lst (.ls' s .targets) .loop
   | .ls' s .pstates => .sw s .tl1
 
