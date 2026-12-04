@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Computability.Pds.Store.Defs
+public import Silmaril.Computability.Pds.Cost.Defs
 public import Silmaril.Proofs.Computability.Pds.Encode
 public import Silmaril.Computability.Pds.Stage.Thms
 public import Silmaril.Proofs.Computability.Pds.Stage
@@ -10,6 +11,7 @@ public import Silmaril.Proofs.Computability.Pds.Stage
 namespace Silmaril.Proofs.Computability.Pds.Store
 
 open Silmaril.Computability.Pds
+open Silmaril.Computability.Pds.Cost
 open Silmaril.Computability.Pds.Encode
 open Silmaril.Computability.Pds.Machine
 open Silmaril.Computability.Pds.Saturation
@@ -978,5 +980,261 @@ theorem union_run (W : Nat) :
     · rw [hcand, show insertAllRec (c :: cs) rs = insertAllRec cs (insertRec c rs) from by
         simp only [insertAllRec, List.foldl_cons]]
       exact hchain
+
+/-! ## The records are edges
+
+A record is an edge's encoding, so the store denotes a list of **edges** — and because the
+encoding is injective, the machine's lookup is edge membership and its append is
+`insertEdge`. -/
+
+/-- The edge encoding is injective, because it decodes. -/
+theorem encEdge_inj {e e' : Edge (Nat ⊕ Nat) Nat} (h : encEdge e = encEdge e') : e = e' := by
+  have h1 := Silmaril.Proofs.Computability.Pds.Encode.decEdge_encEdge e ([] : List Tok)
+  have h2 := Silmaril.Proofs.Computability.Pds.Encode.decEdge_encEdge e' ([] : List Tok)
+  rw [h] at h1
+  have h3 : some (e, ([] : List Tok)) = some (e', ([] : List Tok)) := h1.symm.trans h2
+  simp only [Option.some.injEq, Prod.mk.injEq] at h3
+  exact h3.1
+
+/-- So a record's membership in the store is its edge's. -/
+theorem mem_map_encEdge (e : Edge (Nat ⊕ Nat) Nat) (es : List (Edge (Nat ⊕ Nat) Nat)) :
+    (encEdge e ∈ es.map encEdge) ↔ e ∈ es := by
+  constructor
+  · intro h
+    obtain ⟨x, hx, hxe⟩ := List.mem_map.1 h
+    rw [← encEdge_inj hxe]
+    exact hx
+  · intro h
+    exact List.mem_map_of_mem h
+
+/-- And the store's append is the edge list's. -/
+theorem insertRec_map (e : Edge (Nat ⊕ Nat) Nat) (es : List (Edge (Nat ⊕ Nat) Nat)) :
+    insertRec (encEdge e) (es.map encEdge) = (insertEdge e es).map encEdge := by
+  by_cases h : e ∈ es
+  · rw [insertRec, insertEdge, if_pos h, if_pos ((mem_map_encEdge e es).2 h)]
+  · have h' : ¬ (encEdge e ∈ es.map encEdge) := fun hc => h ((mem_map_encEdge e es).1 hc)
+    rw [insertRec, insertEdge, if_neg h, if_neg h', List.map_cons]
+
+theorem insertAllRec_map :
+    ∀ (cs es : List (Edge (Nat ⊕ Nat) Nat)),
+      insertAllRec (cs.map encEdge) (es.map encEdge) = (insertAll cs es).map encEdge := by
+  intro cs
+  induction cs with
+  | nil => intro es; rfl
+  | cons c cs ih =>
+    intro es
+    rw [List.map_cons, insertAllRec, List.foldl_cons, insertRec_map, ← insertAllRec,
+      ih (insertEdge c es), insertAll, insertAll, List.foldl_cons]
+
+theorem edgeStore_eq (es : List (Edge (Nat ⊕ Nat) Nat)) :
+    edgeStore es = storeSyms (es.map encEdge) := rfl
+
+theorem edgeKey_eq (e : Edge (Nat ⊕ Nat) Nat) : edgeKey e = keySyms (encEdge e) := rfl
+
+/-- **The lookup, on edges.** -/
+theorem find_edge (e : Edge (Nat ⊕ Nat) Nat) (es : List (Edge (Nat ⊕ Nat) Nat))
+    (cd cb : List WSym) :
+    ∃ (j : Nat) (b : Bool) (sy : Option WSym),
+      j ≤ findBound (edgeStore es).length (encEdge e).length es.length ∧
+      RunsTo wProgram j
+        (wcfg .cmp wStart (wsk (edgeKey e) [] (edgeStore es) [] cd cb))
+        (wcfg .ans ⟨sy, b, decide (e ∈ es)⟩ (wsk (edgeKey e) [] (edgeStore es) [] cd cb)) := by
+  obtain ⟨j, b, sy, hj, hrun⟩ := find_run (encEdge e) (es.map encEdge) cd cb
+  rw [List.length_map] at hj
+  rw [decide_eq_decide.2 (mem_map_encEdge e es)] at hrun
+  exact ⟨j, b, sy, hj, hrun⟩
+
+/-- **Append-if-absent, on edges**: the store the machine leaves denotes `insertEdge`'s list,
+and the key is still in place. -/
+theorem insert_edge (e : Edge (Nat ⊕ Nat) Nat) (es : List (Edge (Nat ⊕ Nat) Nat))
+    (cd cb : List WSym) :
+    ∃ (j : Nat) (b : Bool) (sy : Option WSym),
+      j ≤ insertBound (edgeStore es).length (encEdge e).length es.length ∧
+      RunsTo wProgram j
+        (wcfg .cmp wStart (wsk (edgeKey e) [] (edgeStore es) [] cd cb))
+        (wcfg .loop ⟨sy, b, decide (e ∈ es)⟩
+          (wsk (edgeKey e) [] (edgeStore (insertEdge e es)) [] cd cb)) := by
+  obtain ⟨j, b, sy, hj, hrun⟩ := insert_run (encEdge e) (es.map encEdge) cd cb
+  rw [List.length_map] at hj
+  rw [decide_eq_decide.2 (mem_map_encEdge e es), insertRec_map] at hrun
+  exact ⟨j, b, sy, hj, hrun⟩
+
+/-- **The candidate loop, on edges.** -/
+theorem union_edges (W : Nat) (cs es : List (Edge (Nat ⊕ Nat) Nat))
+    (hes : ∀ x ∈ es, (encEdge x).length ≤ W) (hcs : ∀ x ∈ cs, (encEdge x).length ≤ W) :
+    ∃ (j : Nat) (w' : WSt), j ≤ unionBound W es.length cs.length ∧
+      RunsTo wProgram j
+        (wcfg .loop wStart (wsk [] [] (edgeStore es) [] (edgeStore cs) []))
+        (wcfg .over w' (wsk [] [] (edgeStore (insertAll cs es)) [] [] [])) := by
+  obtain ⟨j, w', hj, hrun⟩ := union_run W (cs.map encEdge) (es.map encEdge) [] wStart
+    (by
+      intro r hr
+      obtain ⟨x, hx, hxr⟩ := List.mem_map.1 hr
+      rw [← hxr]
+      exact hes x hx)
+    (by
+      intro r hr
+      obtain ⟨x, hx, hxr⟩ := List.mem_map.1 hr
+      rw [← hxr]
+      exact hcs x hx)
+    (by simp)
+  rw [List.length_map, List.length_map] at hj
+  rw [insertAllRec_map] at hrun
+  exact ⟨j, w', hj, hrun⟩
+
+/-! ## The simulation
+
+What the loop leaves on the store is the saturation round's edge set, member for member. The
+machine's table and `Saturation.satStep` agree on every edge — which is all the model's
+theorems use, since `Automaton.Accepts` depends on the edge list only through membership. -/
+
+theorem insertEdge_mem (e : Edge (Nat ⊕ Nat) Nat) (es : List (Edge (Nat ⊕ Nat) Nat))
+    (x : Edge (Nat ⊕ Nat) Nat) : x ∈ insertEdge e es ↔ (x = e ∨ x ∈ es) := by
+  by_cases h : e ∈ es
+  · rw [insertEdge, if_pos h]
+    constructor
+    · intro hx
+      exact Or.inr hx
+    · intro hx
+      rcases hx with hx | hx
+      · rw [hx]; exact h
+      · exact hx
+  · rw [insertEdge, if_neg h, List.mem_cons]
+
+theorem insertAll_mem :
+    ∀ (cs es : List (Edge (Nat ⊕ Nat) Nat)) (x : Edge (Nat ⊕ Nat) Nat),
+      x ∈ insertAll cs es ↔ (x ∈ cs ∨ x ∈ es) := by
+  intro cs
+  induction cs with
+  | nil =>
+    intro es x
+    simp only [insertAll, List.foldl_nil, List.not_mem_nil, false_or]
+  | cons c cs ih =>
+    intro es x
+    rw [insertAll, List.foldl_cons, ← insertAll, ih (insertEdge c es) x, insertEdge_mem,
+      List.mem_cons]
+    constructor
+    · intro h
+      rcases h with h | h | h
+      · exact Or.inl (Or.inr h)
+      · exact Or.inl (Or.inl h)
+      · exact Or.inr h
+    · intro h
+      rcases h with h | h
+      · rcases h with h | h
+        · exact Or.inr (Or.inl h)
+        · exact Or.inl h
+      · exact Or.inr (Or.inr h)
+
+theorem insertEdge_nodup {e : Edge (Nat ⊕ Nat) Nat} {es : List (Edge (Nat ⊕ Nat) Nat)}
+    (h : es.Nodup) : (insertEdge e es).Nodup := by
+  by_cases hm : e ∈ es
+  · rw [insertEdge, if_pos hm]
+    exact h
+  · rw [insertEdge, if_neg hm]
+    exact List.nodup_cons.2 ⟨hm, h⟩
+
+/-- **The table stays duplicate-free**, which is what makes it a set. -/
+theorem insertAll_nodup :
+    ∀ (cs : List (Edge (Nat ⊕ Nat) Nat)) {es : List (Edge (Nat ⊕ Nat) Nat)}, es.Nodup →
+      (insertAll cs es).Nodup := by
+  intro cs
+  induction cs with
+  | nil => intro es h; exact h
+  | cons c cs ih =>
+    intro es h
+    rw [insertAll, List.foldl_cons, ← insertAll]
+    exact ih (insertEdge_nodup h)
+
+/-- **The round, simulated**: inserting the round's candidates into the table gives
+`Saturation.satStep`'s edge set, member for member. -/
+theorem insertAll_satStep (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
+    (A : Automaton (Nat ⊕ Nat) Nat) (x : Edge (Nat ⊕ Nat) Nat) :
+    x ∈ insertAll (Saturation.satCandidates states sys A) A.edges ↔
+      x ∈ (Saturation.satStep states sys A).edges := by
+  rw [insertAll_mem, Saturation.satStep]
+  show _ ↔ x ∈ Saturation.satCandidates states sys A ∪ A.edges
+  rw [List.mem_union_iff]
+
+/-- **The saturation round on the machine's store.** The loop is run with the round's
+candidates on the candidate stack and the automaton's edges as the table; the table it halts
+with denotes exactly `satStep`'s edges, and it is duplicate-free whenever the input table
+was. -/
+theorem satStep_run (W : Nat) (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
+    (A : Automaton (Nat ⊕ Nat) Nat)
+    (hes : ∀ x ∈ A.edges, (encEdge x).length ≤ W)
+    (hcs : ∀ x ∈ Saturation.satCandidates states sys A, (encEdge x).length ≤ W) :
+    ∃ (j : Nat) (w' : WSt) (es : List (Edge (Nat ⊕ Nat) Nat)),
+      j ≤ unionBound W A.edges.length (Saturation.satCandidates states sys A).length ∧
+      RunsTo wProgram j
+        (wcfg .loop wStart
+          (wsk [] [] (edgeStore A.edges) []
+            (edgeStore (Saturation.satCandidates states sys A)) []))
+        (wcfg .over w' (wsk [] [] (edgeStore es) [] [] [])) ∧
+      (∀ x, x ∈ es ↔ x ∈ (Saturation.satStep states sys A).edges) ∧
+      (A.edges.Nodup → es.Nodup) := by
+  obtain ⟨j, w', hj, hrun⟩ := union_edges W (Saturation.satCandidates states sys A) A.edges
+    hes hcs
+  refine ⟨j, w', insertAll (Saturation.satCandidates states sys A) A.edges, hj, hrun,
+    fun x => insertAll_satStep states sys A x, fun h => insertAll_nodup _ h⟩
+
+/-! ## Against the charged cost model
+
+#7474 charges the saturation round's union one edge at a time (`Cost.unionC`). The machine's
+table is that union, member for member — so the operation the cost model pays for is the one
+the machine performs. -/
+
+theorem unionC_mem (cmp : Nat) (es : List (Edge (Nat ⊕ Nat) Nat)) :
+    ∀ (cs : List (Edge (Nat ⊕ Nat) Nat)) (x : Edge (Nat ⊕ Nat) Nat),
+      x ∈ (Cost.unionC cmp es cs).value ↔ (x ∈ cs ∨ x ∈ es) := by
+  intro cs
+  induction cs with
+  | nil =>
+    intro x
+    simp only [Cost.unionC, List.not_mem_nil, false_or]
+  | cons c cs ih =>
+    intro x
+    have hval : (Cost.unionC cmp es (c :: cs)).value
+        = if (Cost.memEdgesC cmp c (Cost.unionC cmp es cs).value).value then
+            (Cost.unionC cmp es cs).value else c :: (Cost.unionC cmp es cs).value := rfl
+    rw [hval]
+    split
+    · rename_i hb
+      have hm : c ∈ (Cost.unionC cmp es cs).value := by
+        have he := Cost.memEdgesC_value cmp c (Cost.unionC cmp es cs).value
+        rw [hb] at he
+        exact of_decide_eq_true he.symm
+      rw [ih x, List.mem_cons]
+      constructor
+      · intro h
+        rcases h with h | h
+        · exact Or.inl (Or.inr h)
+        · exact Or.inr h
+      · intro h
+        rcases h with h | h
+        · rcases h with h | h
+          · subst h
+            exact (ih x).1 hm
+          · exact Or.inl h
+        · exact Or.inr h
+    · rw [List.mem_cons, ih x, List.mem_cons]
+      constructor
+      · intro h
+        rcases h with h | h | h
+        · exact Or.inl (Or.inl h)
+        · exact Or.inl (Or.inr h)
+        · exact Or.inr h
+      · intro h
+        rcases h with h | h
+        · rcases h with h | h
+          · exact Or.inl h
+          · exact Or.inr (Or.inl h)
+        · exact Or.inr (Or.inr h)
+
+/-- **The machine's table is the charged union.** -/
+theorem insertAll_unionC (cmp : Nat) (cs es : List (Edge (Nat ⊕ Nat) Nat))
+    (x : Edge (Nat ⊕ Nat) Nat) :
+    x ∈ insertAll cs es ↔ x ∈ (Cost.unionC cmp es cs).value := by
+  rw [insertAll_mem, unionC_mem]
 
 end Silmaril.Proofs.Computability.Pds.Store
