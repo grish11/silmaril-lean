@@ -1250,11 +1250,11 @@ def wobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (cs : List
 /-! ### The empty word
 
 No letter to read: the look that would take one finds the word's mark, and the base layer is the
-answer — a hundred and fifty-six transitions, which is the frame taken apart and put back. -/
+answer — a hundred and fifty-seven transitions, which is the frame taken apart and put back. -/
 
 example : letterStore ([] : List Nat) = [] := by decide
 
-example : wobs jstates lA2 [] (layerStores jstates ltab0) 156
+example : wobs jstates lA2 [] (layerStores jstates ltab0) 157
     = some (true, true, true, true) := by decide
 
 example : wexp jstates lA2 [] (layerStores jstates ltab0) = layerStores jstates ltab0 := by
@@ -1262,10 +1262,10 @@ example : wexp jstates lA2 [] (layerStores jstates ltab0) = layerStores jstates 
 
 /-! ### One letter
 
-Four thousand four hundred and sixty-two transitions from encoded edge records, the base layer
+Four thousand four hundred and sixty-three transitions from encoded edge records, the base layer
 and a one-letter word. -/
 
-example : wobs jstates lA2 [0] (layerStores jstates ltab0) 4462
+example : wobs jstates lA2 [0] (layerStores jstates ltab0) 4463
     = some (true, true, true, true) := by decide
 
 /-! ### Two letters, in both orders
@@ -1275,10 +1275,10 @@ and the machine computes a different layer in each case — in a different numbe
 because the layers it carries have different sizes. Against the dynamic program: the frame order
 is the DP's own right-to-left order, so consuming `[0, 1]` is `leadTable` of `[1, 0]`. -/
 
-example : wobs jstates lA2 [0, 1] (layerStores jstates ltab0) 7611
+example : wobs jstates lA2 [0, 1] (layerStores jstates ltab0) 7612
     = some (true, true, true, true) := by decide
 
-example : wobs jstates lA2 [1, 0] (layerStores jstates ltab0) 7207
+example : wobs jstates lA2 [1, 0] (layerStores jstates ltab0) 7208
     = some (true, true, true, true) := by decide
 
 example : (wexp jstates lA2 [0, 1] (layerStores jstates ltab0)).map
@@ -1308,10 +1308,10 @@ example : ((wexp jstates lA2 [] (layerStores jstates ltab0)).map
 /-! ### Duplicate declarations, and a dead one
 
 `dstates` repeats a state and `dupA` leaves one declaration with no outgoing edge: two letters
-over them take nine thousand four hundred and sixty-nine transitions, and the repeated state's
+over them take nine thousand four hundred and seventy transitions, and the repeated state's
 two positions keep the same entry throughout. -/
 
-example : wobs dstates dupA [0, 0] (layerStores dstates (Obligation.baseTable dstates)) 9469
+example : wobs dstates dupA [0, 0] (layerStores dstates (Obligation.baseTable dstates)) 9470
     = some (true, true, true, true) := by decide
 
 /-! ### The charge
@@ -1323,9 +1323,9 @@ example : 3 * (2 ^ 3 * (3 + 1) + 1) = 99 := by decide
 
 example : wordStepBound 3 2 8 11 7 3 12 6 57 16 3 1 12 22 99 1 3 5 = 125479 := by decide
 
-example : wordFinishBound 11 57 99 = 255 := by decide
+example : wordFinishBound 11 57 99 = 256 := by decide
 
-example : wordBound 3 2 8 11 7 3 12 6 57 16 3 1 12 22 99 1 3 5 2 = 251213 := by decide
+example : wordBound 3 2 8 11 7 3 12 6 57 16 3 1 12 22 99 1 3 5 2 = 251214 := by decide
 
 
 /-! ## The base layer, built on the machine, and the whole startup-to-answer run
@@ -1383,15 +1383,15 @@ example : (layerSyms (baseStores jstates)).length = 3 * (3 + 2) := by decide
 
 /-! ### The runs
 
-An empty declaration list in a hundred and twenty-nine transitions; three declarations and the
-empty word in eight hundred and fifty-eight, which is base formation alone; then one and two
+An empty declaration list in a hundred and thirty transitions; three declarations and the
+empty word in eight hundred and fifty-nine, which is base formation alone; then one and two
 letters on top of it. -/
 
-example : bobs ([] : List (Nat ⊕ Nat)) lA2 [] 129 = some (true, true, true, true) := by decide
+example : bobs ([] : List (Nat ⊕ Nat)) lA2 [] 130 = some (true, true, true, true) := by decide
 
-example : bobs jstates lA2 [] 858 = some (true, true, true, true) := by decide
+example : bobs jstates lA2 [] 859 = some (true, true, true, true) := by decide
 
-example : bobs jstates lA2 [0] 5164 = some (true, true, true, true) := by decide
+example : bobs jstates lA2 [0] 5165 = some (true, true, true, true) := by decide
 
 /-! ### The order-sensitive two-letter test, prepared and evaluated
 
@@ -1399,9 +1399,9 @@ The same two letters in both orders, each from the declaration records and the e
 with **no layer supplied**: a different answer and a different number of transitions, and each is
 `Obligation.leadTable` of the reversed frame order, position by position. -/
 
-example : bobs jstates lA2 [0, 1] 8313 = some (true, true, true, true) := by decide
+example : bobs jstates lA2 [0, 1] 8314 = some (true, true, true, true) := by decide
 
-example : bobs jstates lA2 [1, 0] 7909 = some (true, true, true, true) := by decide
+example : bobs jstates lA2 [1, 0] 7910 = some (true, true, true, true) := by decide
 
 example : (bexp jstates lA2 [0, 1]).map (fun ms => ms.map (maskOf jstates))
     = [[], [[Sum.inr 1]], []] := by decide
@@ -1421,7 +1421,7 @@ example : ((bexp jstates lA2 []).map (fun ms => ms.map (maskOf jstates))).zip
 
 /-! ### Duplicate and dead declarations, with a letter -/
 
-example : bobs dstates dupA [0] 4749 = some (true, true, true, true) := by decide
+example : bobs dstates dupA [0] 4750 = some (true, true, true, true) := by decide
 
 /-! ### The charge
 
@@ -1486,16 +1486,16 @@ def kobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (word : Li
 
 /-! ### The runs
 
-The empty word in a thousand and twenty-nine transitions — the count skipped, no letter, the base
+The empty word in a thousand and thirty transitions — the count skipped, no letter, the base
 layer built; then one letter, then the same two letters in both orders. -/
 
-example : kobs jstates lA2 [] [] 1029 = some (true, true, true, true) := by decide
+example : kobs jstates lA2 [] [] 1030 = some (true, true, true, true) := by decide
 
-example : kobs jstates lA2 [0] [] 5345 = some (true, true, true, true) := by decide
+example : kobs jstates lA2 [0] [] 5346 = some (true, true, true, true) := by decide
 
-example : kobs jstates lA2 [0, 1] [] 8104 = some (true, true, true, true) := by decide
+example : kobs jstates lA2 [0, 1] [] 8105 = some (true, true, true, true) := by decide
 
-example : kobs jstates lA2 [1, 0] [] 8508 = some (true, true, true, true) := by decide
+example : kobs jstates lA2 [1, 0] [] 8509 = some (true, true, true, true) := by decide
 
 /-- **Against `Obligation.leadTable`** — and now in the word's **own** order, because the machine
 turned it around. -/
@@ -1515,12 +1515,12 @@ example : ((kexp jstates lA2 [1, 0]).map (fun ms => ms.map (maskOf jstates))).zi
 The same two letters with a trailer below the word: the **same** number of transitions, and the
 trailer comes back symbol for symbol — the pass reads nothing below the word's mark. -/
 
-example : kobs jstates lA2 [0, 1] [WSym.esep, WSym.tok Tok.l] 8104
+example : kobs jstates lA2 [0, 1] [WSym.esep, WSym.tok Tok.l] 8105
     = some (true, true, true, true) := by decide
 
 /-! ### A nonzero unary letter over duplicate and dead declarations -/
 
-example : kobs dstates dupA [2] [] 2233 = some (true, true, true, true) := by decide
+example : kobs dstates dupA [2] [] 2234 = some (true, true, true, true) := by decide
 
 example : ((kexp jstates lA2 [2]).map (fun ms => ms.map (maskOf jstates))).zip
     ((Obligation.leadTable jstates lA2 [2]).map (fun p => p.2))
@@ -1586,10 +1586,10 @@ def nobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
 /-! ### Two targets, a nonempty word, and the remainder preserved
 
 The rule above, with its second target's encoding and the record's terminator below the word:
-eight thousand three hundred and seven transitions, and the head and the remainder come back. -/
+eight thousand three hundred and nine transitions, and the head and the remainder come back. -/
 
 example : nobs jstates lA2 1 0 2 1 [0, 1]
-      ((rr.targets.tail.flatMap encTarget).map WSym.tok ++ [WSym.sep]) 8307
+      ((rr.targets.tail.flatMap encTarget).map WSym.tok ++ [WSym.sep]) 8309
     = some (true, true, true, true) := by decide
 
 example : ((nexp jstates lA2 [0, 1]).map (fun ms => ms.map (maskOf jstates))).zip
@@ -1599,9 +1599,9 @@ example : ((nexp jstates lA2 [0, 1]).map (fun ms => ms.map (maskOf jstates))).zi
 /-! ### An empty replacement word
 
 One target that pushes nothing: the count is zero, no letter is moved, and the suffix table is the
-base layer — twelve hundred and eighteen transitions. -/
+base layer — twelve hundred and twenty transitions. -/
 
-example : nobs jstates lA2 1 0 1 1 [] [] 1218 = some (true, true, true, true) := by decide
+example : nobs jstates lA2 1 0 1 1 [] [] 1220 = some (true, true, true, true) := by decide
 
 example : ((nexp jstates lA2 []).map (fun ms => ms.map (maskOf jstates))).zip
     ((Obligation.leadTable jstates lA2 []).map (fun p => p.2))
@@ -1612,7 +1612,7 @@ example : ((nexp jstates lA2 []).map (fun ms => ms.map (maskOf jstates))).zip
 Duplicate and dead declarations, a nonzero unary letter, and two symbols of the rule store below
 the record — all returned. -/
 
-example : nobs dstates dupA 1 0 2 1 [2] [WSym.sep, WSym.tok Tok.l] 2367
+example : nobs dstates dupA 1 0 2 1 [2] [WSym.sep, WSym.tok Tok.l] 2369
     = some (true, true, true, true) := by decide
 
 /-! ### The slice's charge -/
@@ -1621,7 +1621,7 @@ example : (ruleHeadSyms 1 0 2 1).length = 8 := by decide
 
 example : ((([0, 1] : List Nat).flatMap encNat).map WSym.tok).length = 3 := by decide
 
-example : ruleSliceBound 11 57 8 2 3 = 203 := by decide
+example : ruleSliceBound 11 57 8 2 3 = 204 := by decide
 
 
 /-! ## One target's gather and join, on the machine
@@ -1751,5 +1751,126 @@ example : Saturation.canon jstates [Sum.inl 7] = [] := by decide
 example : Obligation.joinAll jstates (fun _ : Nat ⊕ Nat => ([] : List (List (Nat ⊕ Nat))))
     (Saturation.canon jstates [Sum.inl 7]) [[Sum.inr 0]] = [[Sum.inr 0]] := by decide
 
+
+/-! ## One rule target, end to end: the raw record and a carried accumulator
+
+These are the runs the two routing changes were for. The input is a canonical rule record's head
+and one target — its location and its counted replacement word — the declaration records twice,
+the frozen edge store, and a **nonidentity carried accumulator**; the continuation is asked for on
+the head's backup, which is the whole of the caller's request.
+
+The machine slices the word out, turns it around, builds the base layer, runs the dynamic program,
+and — the frame carrying the rule continuation's mark — routes its own finish into the target step
+instead of halting: the location dug out of the head, its mask written, that location's entry
+gathered out of the suffix table just computed, and the entry folded into the accumulator. -/
+
+/-- The entry: nothing prepared, and the accumulator framed below the word. -/
+def xentry (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (src pp ntg loc : Nat) (push : List Nat) (accT : List (List (Nat ⊕ Nat)))
+    (tail : List WSym) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .n0 wStart (wska [] [] [] []
+    (stateStore sts ++ WSym.ssep :: (stateStore sts ++ WSym.ssep
+      :: (edgeStore A.edges ++ WSym.esep
+        :: (ruleHeadSyms src pp ntg loc ++ (wordSyms push
+          ++ (storeSyms ((accT.map (maskFor sts)).map maskToks) ++ WSym.ssep :: tail))))))
+    [] [] [] [] [WSym.rmark])
+
+/-- What the run should leave: this location's entry of the suffix table its own word leads to,
+folded into the carried accumulator. -/
+def xresult (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (loc : Nat)
+    (push : List Nat) (accT : List (List (Nat ⊕ Nat))) : List (List Tok) :=
+  (foldMasks (selectStores (maskFor sts [Sum.inl loc]) (nexp sts A push))
+    (accT.map (maskFor sts))).map maskToks
+
+/-- And what it denotes. -/
+def xsets (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (loc : Nat)
+    (push : List Nat) (accT : List (List (Nat ⊕ Nat))) : List (List (Nat ⊕ Nat)) :=
+  (foldMasks (selectStores (maskFor sts [Sum.inl loc]) (nexp sts A push))
+    (accT.map (maskFor sts))).map (maskOf sts)
+
+/-- What we observe at the halt: the joined accumulator on the store stack, and the **residual
+frame** — this target's suffix table, the declaration records, the frozen edge store, the rest of
+the rule's head and the untouched trailer — with every borrowed stack empty. -/
+def xobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (src pp ntg loc : Nat) (push : List Nat) (accT : List (List (Nat ⊕ Nat)))
+    (tail : List WSym) (n : Nat) : Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (xentry sts A src pp ntg loc push accT tail)).map fun c =>
+    (c.l.isNone, c.stk WStk.str == storeSyms (xresult sts A loc push accT),
+      c.stk WStk.cand == layerSyms (nexp sts A push)
+        ++ (stateStore sts ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+          :: ((encNat src ++ encNat pp ++ encNat ntg).map WSym.tok ++ tail))),
+      c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
+        && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
+        && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
+
+/-! ### A two-letter word, and an accumulator that an added identity would spoil
+
+The rule's head is `⟨1, 0⟩` with two targets; this target enters location 1 and pushes `[0, 1]`.
+The suffix table that word leads to gives location 1 **two** alternatives — `{inr 0}` and the
+empty set — and the accumulator carried in is `{inr 0}`. Conjoining either alternative with it
+gives `{inr 0}` again, so the answer is the single set `{inr 0}`: eight thousand seven hundred and
+ninety transitions from the raw record, with nothing prepared. -/
+
+example : xobs jstates lA2 1 0 2 1 [0, 1] [[Sum.inr 0]] [WSym.sep] 8790
+    = some (true, true, true, true) := by decide
+
+example : xsets jstates lA2 1 [0, 1] [[Sum.inr 0]] = [[Sum.inr 0]] := by decide
+
+/-- And that is `Obligation.joinAll`'s own answer for this target against its own suffix table. -/
+example : Obligation.joinAll jstates
+      (Obligation.tableLookup (Obligation.leadTable jstates lA2 [0, 1]))
+      (Saturation.canon jstates [Sum.inl 1]) [[Sum.inr 0]] = [[Sum.inr 0]] := by decide
+
+/-- **Why the gather's initialization had to be bypassed.** Had the identity been pushed on top of
+the carried accumulator, the fold would have read `D ∪ {∅}` — and the empty set conjoined with the
+table's empty alternative survives, so the answer would have had an **extra** member. The machine
+computes the first list, not the second. -/
+example : Obligation.joinAll jstates
+      (Obligation.tableLookup (Obligation.leadTable jstates lA2 [0, 1]))
+      (Saturation.canon jstates [Sum.inl 1])
+      ([[Sum.inr 0]] ++ Obligation.joinStart jstates)
+    = [[Sum.inr 0], []] := by decide
+
+example : ([[Sum.inr 0], []] : List (List (Nat ⊕ Nat))) ≠ [[Sum.inr 0]] := by decide
+
+/-! ### An empty replacement word
+
+The count is zero, no letter is moved, and the suffix table is the base layer — whose entry at
+location 1 is `{inl 1}`. Conjoined with the carried `{inr 0}`: one set, `{inl 1, inr 0}`, in
+sixteen hundred and forty-nine transitions. -/
+
+example : xobs jstates lA2 1 0 1 1 [] [[Sum.inr 0]] [] 1649
+    = some (true, true, true, true) := by decide
+
+example : xsets jstates lA2 1 [] [[Sum.inr 0]] = [[Sum.inl 1, Sum.inr 0]] := by decide
+
+example : Obligation.joinAll jstates
+      (Obligation.tableLookup (Obligation.leadTable jstates lA2 []))
+      (Saturation.canon jstates [Sum.inl 1]) [[Sum.inr 0]]
+    = [[Sum.inl 1, Sum.inr 0]] := by decide
+
+/-! ### A dead target
+
+Location 7 is not declared, so its mask selects nothing and the carried accumulator comes through
+unchanged — the identity, in five thousand nine hundred and ninety-seven transitions. This is
+**not** the same as a declared target with an empty entry, which annihilates. -/
+
+example : xobs jstates lA2 1 0 1 7 [0] [[Sum.inr 0]] [] 5997
+    = some (true, true, true, true) := by decide
+
+example : xsets jstates lA2 7 [0] [[Sum.inr 0]] = [[Sum.inr 0]] := by decide
+
+example : Obligation.joinAll jstates
+      (Obligation.tableLookup (Obligation.leadTable jstates lA2 [0]))
+      (Saturation.canon jstates [Sum.inl 7]) [[Sum.inr 0]] = [[Sum.inr 0]] := by decide
+
+/-! ### Duplicate and tagged declarations, with a trailer
+
+A declaration list that repeats a state, a dead declaration, a nonzero unary letter and a symbol
+of the rule store below the accumulator: two thousand six hundred and forty-five transitions, and
+the trailer comes back. -/
+
+example : xobs dstates dupA 1 0 2 0 [2] [[Sum.inr 0]] [WSym.tok Tok.l] 2645
+    = some (true, true, true, true) := by decide
 
 end Silmaril.Computability.Pds.Store.Examples

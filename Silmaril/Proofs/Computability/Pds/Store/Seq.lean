@@ -1275,39 +1275,98 @@ theorem wordStep_run (sms tbl prev sp wrest outer : List WSym) (γ : Nat) (w : W
 The spare copy of the declaration records is dropped, the frozen table and the records go back in
 the frame, and the machine halts with the layer the word leads to on the store stack. -/
 
-theorem wordFinish_run (sms tbl prev outer : List WSym) (w : WSt) :
+theorem step_gdp_nil (w : WSt) (s : WStk → List WSym) (h : s .cand = []) :
+    TM2.step wProgram (wcfg .gdp w s) = some (wcfg .g19 { w with sym := none } s) := by
+  show some (TM2.stepAux (wProgram .gdp) w s) = _
+  simp only [wProgram, TM2.stepAux, h, List.head?_nil, List.tail_nil]
+  rw [upd_self h]
+  rfl
+
+theorem step_gdp_other (w : WSt) (s : WStk → List WSym) (x : WSym) (xs : List WSym)
+    (h : s .cand = x :: xs) (hx : x ≠ WSym.rmark) :
+    TM2.step wProgram (wcfg .gdp w s) = some (wcfg .g19 { w with sym := some x } s) := by
+  show some (TM2.stepAux (wProgram .gdp) w s) = _
+  have hb : ((some x == some WSym.rmark) = false) := by
+    simp only [beq_eq_false_iff_ne, ne_eq, Option.some.injEq]
+    exact hx
+  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, hb,
+    Option.isNone_some, Bool.cond_false, Option.getD_some, Function.update_idem,
+    Function.update_self]
+  rw [← h, upd_id]
+  rfl
+
+/-- **The finish, dispatched**: the frame's own mark routes the suffix table the driver computed
+into the target step, instead of halting. -/
+theorem step_gdp_rmark (w : WSt) (s : WStk → List WSym) (xs : List WSym)
+    (h : s .cand = WSym.rmark :: xs) :
+    TM2.step wProgram (wcfg .gdp w s)
+      = some (wcfg .rt0 { w with sym := some WSym.rmark }
+          (Function.update s .cand xs)) := by
+  show some (TM2.stepAux (wProgram .gdp) w s) = _
+  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, Option.isNone_some,
+    Bool.cond_false, beq_self_eq_true, Bool.cond_true]
+  rfl
+
+theorem wordFinish_run (sms tbl prev outer : List WSym) (w : WSt)
+    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark) :
     ∃ (w' : WSt),
-      RunsTo wProgram (2 * sms.length + tbl.length + 5)
+      RunsTo wProgram (2 * sms.length + tbl.length + 6)
         (wcfg .g18 w (wska [] sms.reverse prev sms.reverse outer [] [] tbl.reverse [] []))
         (whlt w' (wska [] [] prev [] (sms ++ WSym.ssep :: (tbl ++ outer)) [] [] [] [] [])) := by
-  have h0 := drain_run (src := WStk.kbk) (self := WLbl.g18) (cont := WLbl.g19) rfl sms.reverse w
+  have h0 := drain_run (src := WStk.kbk) (self := WLbl.g18) (cont := WLbl.gdp) rfl sms.reverse w
     (wska [] sms.reverse prev sms.reverse outer [] [] tbl.reverse [] []) rfl
   simp only [wska_kbk, List.length_reverse] at h0
+  obtain ⟨wd, hd⟩ : ∃ wd, TM2.step wProgram (wcfg .gdp { sym := none, eq := w.eq, hit := w.hit }
+      (wska [] [] prev sms.reverse outer [] [] tbl.reverse [] []))
+      = some (wcfg .g19 wd (wska [] [] prev sms.reverse outer [] [] tbl.reverse [] [])) := by
+    cases outer with
+    | nil => exact ⟨_, step_gdp_nil _ _ (wska_at_cand ..)⟩
+    | cons x xs =>
+      exact ⟨_, step_gdp_other _ _ x xs (wska_at_cand ..) (houter x (by simp))⟩
   have h1 := xfer_run (src := WStk.obk) (dst := WStk.cand) (self := WLbl.g19)
-    (cont := WLbl.g20) (upd := fun w => { w with sym := none }) rfl (by decide) tbl.reverse
-    { sym := none, eq := w.eq, hit := w.hit }
+    (cont := WLbl.g20) (upd := fun w => { w with sym := none }) rfl (by decide) tbl.reverse wd
     (wska [] [] prev sms.reverse outer [] [] tbl.reverse [] []) rfl
   simp only [wska_at_cand, wska_obk, wska_cand, List.reverse_reverse,
     List.length_reverse] at h1
   have h2 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.g20) (L' := WLbl.g21) rfl
-    { sym := none, eq := w.eq, hit := w.hit }
+    { sym := none, eq := wd.eq, hit := wd.hit }
     (wska [] [] prev sms.reverse (tbl ++ outer) [] [] [] [] [])
   simp only [wska_at_cand, wska_cand] at h2
   have h3 := xfer_run (src := WStk.sbk) (dst := WStk.cand) (self := WLbl.g21)
     (cont := WLbl.g22) (upd := fun w => { w with sym := none }) rfl (by decide) sms.reverse
-    { sym := none, eq := w.eq, hit := w.hit }
+    { sym := none, eq := wd.eq, hit := wd.hit }
     (wska [] [] prev sms.reverse (WSym.ssep :: (tbl ++ outer)) [] [] [] [] []) rfl
   simp only [wska_at_cand, wska_sbk, wska_cand, List.reverse_reverse,
     List.length_reverse] at h3
-  have h4 := step_hlt (L := WLbl.g22) rfl { sym := none, eq := w.eq, hit := w.hit }
+  have h4 := step_hlt (L := WLbl.g22) rfl { sym := none, eq := wd.eq, hit := wd.hit }
     (wska [] [] prev [] (sms ++ WSym.ssep :: (tbl ++ outer)) [] [] [] [] [])
-  have c1 := RunsTo.trans h0 h1
-  have c2 := RunsTo.trans c1 (RunsTo.one h2)
-  have c3 := RunsTo.trans c2 h3
-  have hchain := RunsTo.trans c3 (RunsTo.one h4)
-  have hcount : sms.length + 1 + (tbl.length + 1) + 1 + (sms.length + 1) + 1
-      = 2 * sms.length + tbl.length + 5 := by omega
+  have c1 := RunsTo.trans h0 (RunsTo.one hd)
+  have c2 := RunsTo.trans c1 h1
+  have c3 := RunsTo.trans c2 (RunsTo.one h2)
+  have c4 := RunsTo.trans c3 h3
+  have hchain := RunsTo.trans c4 (RunsTo.one h4)
+  have hcount : sms.length + 1 + 1 + (tbl.length + 1) + 1 + (sms.length + 1) + 1
+      = 2 * sms.length + tbl.length + 6 := by omega
   exact ⟨_, hcount ▸ hchain⟩
+
+/-- **The finish, continued.** With the rule continuation's mark on the frame the driver does not
+halt: the declaration records and the frozen table are still in hand, the suffix table it computed
+is still on the store stack, and the route into the target step takes over. -/
+theorem wordFinish_cont (sms tbl prev outer : List WSym) (w : WSt) :
+    ∃ (w' : WSt),
+      RunsTo wProgram (sms.length + 2)
+        (wcfg .g18 w (wska [] sms.reverse prev sms.reverse (WSym.rmark :: outer) [] []
+          tbl.reverse [] []))
+        (wcfg .rt0 w' (wska [] [] prev sms.reverse outer [] [] tbl.reverse [] [])) := by
+  have h0 := drain_run (src := WStk.kbk) (self := WLbl.g18) (cont := WLbl.gdp) rfl sms.reverse w
+    (wska [] sms.reverse prev sms.reverse (WSym.rmark :: outer) [] [] tbl.reverse [] []) rfl
+  simp only [wska_kbk, List.length_reverse] at h0
+  have hd := step_gdp_rmark { sym := none, eq := w.eq, hit := w.hit }
+    (wska [] [] prev sms.reverse (WSym.rmark :: outer) [] [] tbl.reverse [] []) outer
+    (wska_at_cand ..)
+  rw [wska_cand] at hd
+  have hcount : sms.length + 1 + 1 = sms.length + 2 := by omega
+  exact ⟨_, hcount ▸ RunsTo.trans h0 (RunsTo.one hd)⟩
 
 /-! ## The bound a letter is charged at
 
@@ -1400,14 +1459,13 @@ theorem word_loop (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat
         j ≤ cs.length * wordStepBound states.length NT ST (stateStore states).length SS KQ WG
               (A.edges.map encEdge).length (edgeStore A.edges).length STL ME LT SLM SQ SP
               (2 ^ states.length) K SW
-            + wordFinishBound (stateStore states).length (edgeStore A.edges).length SP ∧
+            + wordPreBound (stateStore states).length (edgeStore A.edges).length SP ∧
         RunsTo wProgram j
           (wcfg .g0 w (wska [] [] (layerSyms stores) sp
             (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.esep
               :: (letterStore cs ++ WSym.ssep :: outer))) [] [] [] [] []))
-          (whlt w' (wska [] [] (layerSyms out) []
-            (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ outer))
-            [] [] [] [] [])) ∧
+          (wcfg .g18 w' (wska [] (stateStore states).reverse (layerSyms out)
+            (stateStore states).reverse outer [] [] (edgeStore A.edges).reverse [] [])) ∧
         out.length = states.length ∧
         LayerDen states out (Obligation.tableLookup
           (cs.foldl (fun t γ => Obligation.layer states A t γ) tab)) ∧
@@ -1446,8 +1504,6 @@ theorem word_loop (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat
         (WSym.ssep :: outer) [] [] (edgeStore A.edges).reverse [] []) outer
       (wska_at_cand ..)
     rw [wska_cand] at h3
-    obtain ⟨w4, h4⟩ := wordFinish_run (stateStore states) (edgeStore A.edges)
-      (layerSyms stores) outer { w2 with sym := some WSym.ssep }
     have hsize : (layerSyms stores).length
         ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) := by
       have hw : ∀ ms ∈ stores, ms.length ≤ 2 ^ states.length
@@ -1461,10 +1517,9 @@ theorem word_loop (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat
       have h := layerSyms_length_le states.length (2 ^ states.length) stores hw
       rw [hlenS] at h
       exact h
-    have hchain := RunsTo.trans (RunsTo.trans (RunsTo.trans h0 h1) h2)
-      (RunsTo.trans (RunsTo.one h3) h4)
+    have hchain := RunsTo.trans (RunsTo.trans (RunsTo.trans h0 h1) h2) (RunsTo.one h3)
     refine ⟨_, _, stores, ?_, hchain, hlenS, ?_, hok, ?_, hsize⟩
-    · simp only [List.length_nil, Nat.zero_mul, Nat.zero_add, wordFinishBound]
+    · simp only [List.length_nil, Nat.zero_mul, Nat.zero_add, wordPreBound]
       omega
     · rw [LayerDen] at hden ⊢
       refine layerDen_congr states _ _ states stores ?_ hden
@@ -1570,10 +1625,58 @@ and the framed encoded word — with no edge masks, no precomputed intermediate 
 dispatched from Lean — to the layer the whole word leads to, with the frozen edge store and the
 outer frame handed back. -/
 
+theorem word_pre_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (cs : List Nat)
+    (stores : List (List (List Bool))) (tab : Obligation.Table (Nat ⊕ Nat))
+    (outer : List WSym) (w : WSt)
+    (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hlenS : stores.length = states.length)
+    (hok : LayerOK states stores (2 ^ states.length)) (hndS : ∀ ms ∈ stores, ms.Nodup)
+    (hden : LayerDen states stores (Obligation.tableLookup tab))
+    (hSPs : (layerSyms stores).length ≤ SP)
+    (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
+    (hSW : (letterStore cs).length ≤ SW)
+    (hcs : ∀ γ ∈ cs, (encNat γ).length ≤ LT
+      ∧ (∀ q ∈ states, (edgeHead q γ).length ≤ WG ∧ (encState q).length ≤ KQ
+          ∧ (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length ≤ STL
+          ∧ (Obligation.edgesFrom A q γ).length ≤ ME
+          ∧ (storeSyms ((edgeMasks states A q γ).map maskToks)).length ≤ SLM
+          ∧ (∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+              ∧ (encListWith encState e.targets).length ≤ ST
+              ∧ (stateStore e.targets).length ≤ SS))
+      ∧ (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ
+      ∧ (∀ q ∈ states, ∀ e ∈ Obligation.edgesFrom A q γ,
+          e.targets = Saturation.canon states e.targets)
+      ∧ (∀ q ∈ states, (Obligation.edgesFrom A q γ).length ≤ K)) :
+    ∃ (j : Nat) (w' : WSt) (out : List (List (List Bool))),
+      j ≤ cs.length * wordStepBound states.length NT ST (stateStore states).length SS KQ WG
+            (A.edges.map encEdge).length (edgeStore A.edges).length STL ME LT SLM SQ SP
+            (2 ^ states.length) K SW
+          + wordPreBound (stateStore states).length (edgeStore A.edges).length SP ∧
+      RunsTo wProgram j
+        (wcfg .g0 w (wska [] [] (layerSyms stores) []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.esep
+            :: (letterStore cs ++ WSym.ssep :: outer))) [] [] [] [] []))
+        (wcfg .g18 w' (wska [] (stateStore states).reverse (layerSyms out)
+          (stateStore states).reverse outer [] [] (edgeStore A.edges).reverse [] [])) ∧
+      out.length = states.length ∧
+      LayerDen states out (Obligation.tableLookup
+        (cs.foldl (fun t γ => Obligation.layer states A t γ) tab)) ∧
+      LayerOK states out (2 ^ states.length) ∧ (∀ ms ∈ out, ms.Nodup) ∧
+      (layerSyms out).length
+        ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) := by
+  obtain ⟨j, w', out, hj, hrun, hlen, hsem, hok', hnd, hsz⟩ :=
+    word_loop states A NT ST SS KQ WG STL ME SLM SQ K LT SP SW hW hKQ cs stores
+      (Obligation.tableLookup tab) tab [] outer w hlenS hok hndS hden
+      (fun q _ T => Iff.rfl) hSPs (by simp) hSPcap hSW hcs
+  exact ⟨j, w', out, hj, hrun, hlen, hsem, hok', hnd, hsz⟩
+
 theorem word_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
     (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (cs : List Nat)
     (stores : List (List (List Bool))) (tab : Obligation.Table (Nat ⊕ Nat))
     (outer : List WSym) (w : WSt)
+    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark)
     (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
     (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
     (hlenS : stores.length = states.length)
@@ -1611,12 +1714,15 @@ theorem word_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) 
       LayerOK states out (2 ^ states.length) ∧ (∀ ms ∈ out, ms.Nodup) ∧
       (layerSyms out).length
         ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) := by
-  obtain ⟨j, w', out, hj, hrun, hlen, hsem, hok', hnd, hsz⟩ :=
-    word_loop states A NT ST SS KQ WG STL ME SLM SQ K LT SP SW hW hKQ cs stores
-      (Obligation.tableLookup tab) tab [] outer w hlenS hok hndS hden
-      (fun q _ T => Iff.rfl) hSPs (by simp) hSPcap hSW hcs
-  exact ⟨j, w', out, by simp only [wordBound]; exact hj, hrun, hlen, hsem, hok', hnd, hsz⟩
-
+  obtain ⟨j, w1, out, hj, hrun, hlen, hsem, hok', hnd, hsz⟩ :=
+    word_pre_machine states A NT ST SS KQ WG STL ME SLM SQ K LT SP SW cs stores tab outer w
+      hW hKQ hlenS hok hndS hden hSPs hSPcap hSW hcs
+  obtain ⟨w2, hfin⟩ := wordFinish_run (stateStore states) (edgeStore A.edges) (layerSyms out)
+    outer w1 houter
+  refine ⟨j + (2 * (stateStore states).length + (edgeStore A.edges).length + 6), w2, out, ?_,
+    RunsTo.trans hrun hfin, hlen, hsem, hok', hnd, hsz⟩
+  simp only [wordBound, wordFinishBound, wordPreBound] at hj ⊢
+  omega
 /-- **And against `Obligation.leadTable`.** With the word framed last letter first and a base
 layer that denotes `Obligation.baseTable`, the layer the machine halts with has, at every
 declaration, exactly the obligation sets the dynamic program gives that declaration for the whole
@@ -1624,6 +1730,7 @@ word — pointwise, in any order, which is `LayerDen`. -/
 theorem word_leadTable (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
     (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (word : List Nat)
     (stores : List (List (List Bool))) (outer : List WSym) (w : WSt)
+    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark)
     (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
     (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
     (hlenS : stores.length = states.length)
@@ -1662,7 +1769,7 @@ theorem word_leadTable (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat
         ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) := by
   obtain ⟨j, w', out, hj, hrun, hlen, hsem, hok', hnd, hsz⟩ :=
     word_machine states A NT ST SS KQ WG STL ME SLM SQ K LT SP SW word.reverse stores
-      (Obligation.baseTable states) outer w hW hKQ hlenS hok hndS hden hSPs hSPcap hSW
+      (Obligation.baseTable states) outer w houter hW hKQ hlenS hok hndS hden hSPs hSPcap hSW
       (fun γ hγ => hcs γ (List.mem_reverse.1 hγ))
   rw [List.length_reverse] at hj
   rw [← leadTable_foldl states A word.reverse, List.reverse_reverse] at hsem

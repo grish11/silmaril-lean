@@ -1145,7 +1145,8 @@ theorem bit_run (targets : List (Nat ⊕ Nat)) (q : Nat ⊕ Nat) (qs : List (Nat
 down — with the target store restored exactly. -/
 theorem mask_run (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (tl : List WSym) (w : WSt)
     (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ)
-    (htl : ∀ x ∈ tl.head?, x ≠ WSym.tmark ∧ x ≠ WSym.nmark ∧ x ≠ WSym.jmark) :
+    (htl : ∀ x ∈ tl.head?, x ≠ WSym.tmark ∧ x ≠ WSym.nmark ∧ x ≠ WSym.jmark
+      ∧ x ≠ WSym.amark) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ maskBound states.length (stateStore targets).length KQ targets.length ∧
       RunsTo wProgram j
@@ -1161,7 +1162,8 @@ theorem mask_run (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (tl : List WSy
 `edgeMasks` holds for that edge, written by the machine rather than supplied. -/
 theorem tailMask_machine (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (tl : List WSym)
     (w : WSt) (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ)
-    (htl : ∀ x ∈ tl.head?, x ≠ WSym.tmark ∧ x ≠ WSym.nmark ∧ x ≠ WSym.jmark) :
+    (htl : ∀ x ∈ tl.head?, x ≠ WSym.tmark ∧ x ≠ WSym.nmark ∧ x ≠ WSym.jmark
+      ∧ x ≠ WSym.amark) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ tailMaskBound states.length targets.length (stateStore targets).length KQ ∧
       RunsTo wProgram j
@@ -1670,6 +1672,7 @@ theorem word_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) 
     (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (cs : List Nat)
     (stores : List (List (List Bool))) (tab : Obligation.Table (Nat ⊕ Nat))
     (outer : List WSym) (w : WSt)
+    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark)
     (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
     (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
     (hlenS : stores.length = states.length)
@@ -1708,7 +1711,7 @@ theorem word_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) 
       (layerSyms out).length
         ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) :=
   Proofs.Computability.Pds.Store.word_machine states A NT ST SS KQ WG STL ME SLM SQ K LT SP SW
-    cs stores tab outer w hW hKQ hlenS hok hndS hden hSPs hSPcap hSW hcs
+    cs stores tab outer w houter hW hKQ hlenS hok hndS hden hSPs hSPcap hSW hcs
 
 /-- **And against `Obligation.leadTable`.** With the word framed last letter first and a base
 layer that denotes `Obligation.baseTable`, every declaration's entry in the layer the machine
@@ -1718,6 +1721,7 @@ duplicate-freedom re-established. -/
 theorem word_leadTable (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
     (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (word : List Nat)
     (stores : List (List (List Bool))) (outer : List WSym) (w : WSt)
+    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark)
     (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
     (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
     (hlenS : stores.length = states.length)
@@ -1755,7 +1759,7 @@ theorem word_leadTable (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat
       (layerSyms out).length
         ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) :=
   Proofs.Computability.Pds.Store.word_leadTable states A NT ST SS KQ WG STL ME SLM SQ K LT SP
-    SW word stores outer w hW hKQ hlenS hok hndS hden hSPs hSPcap hSW hcs
+    SW word stores outer w houter hW hKQ hlenS hok hndS hden hSPs hSPcap hSW hcs
 
 /-- **The charge, split.** One letter run per letter, each charged at the widest serialized layer
 and the longest encoded letter the word has, plus the per-letter frame rebuild; then the finish.
@@ -1858,6 +1862,7 @@ theorem baseWord_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ N
     (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (cs : List Nat)
     (tab : Obligation.Table (Nat ⊕ Nat)) (outer : List WSym) (w : WSt)
     (hbase : Obligation.baseTable states = tab)
+    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark)
     (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
     (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
     (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
@@ -1894,7 +1899,7 @@ theorem baseWord_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ N
       (layerSyms out).length
         ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) :=
   Proofs.Computability.Pds.Store.baseWord_machine states A NT ST SS KQ WG STL ME SLM SQ K LT
-    SP SW cs tab outer w hbase hW hKQ hSPcap hSW hcs
+    SP SW cs tab outer w hbase houter hW hKQ hSPcap hSW hcs
 
 /-- **And against `Obligation.leadTable`.** From the declaration records, the frozen encoded edge
 store and the framed word to the layer the dynamic program gives that word, at every
@@ -1902,6 +1907,7 @@ declaration — with nothing but encoded data in the input. -/
 theorem baseWord_leadTable (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
     (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (word : List Nat)
     (outer : List WSym) (w : WSt)
+    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark)
     (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
     (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
     (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
@@ -1937,7 +1943,7 @@ theorem baseWord_leadTable (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕
       (layerSyms out).length
         ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) :=
   Proofs.Computability.Pds.Store.baseWord_leadTable states A NT ST SS KQ WG STL ME SLM SQ K LT
-    SP SW word outer w hW hKQ hSPcap hSW hcs
+    SP SW word outer w houter hW hKQ hSPcap hSW hcs
 
 /-! ## The canonical word, turned around on the machine
 
@@ -2009,6 +2015,7 @@ duplicate-freedom. -/
 theorem canonWord_leadTable (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
     (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (word : List Nat)
     (outer : List WSym) (w : WSt)
+    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark)
     (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
     (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
     (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
@@ -2047,7 +2054,7 @@ theorem canonWord_leadTable (states : List (Nat ⊕ Nat)) (A : Automaton (Nat �
       (layerSyms out).length
         ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) :=
   Proofs.Computability.Pds.Store.canonWord_leadTable states A NT ST SS KQ WG STL ME SLM SQ K
-    LT SP SW word outer w hW hKQ hSPcap hSW hLT hcs
+    LT SP SW word outer w houter hW hKQ hSPcap hSW hLT hcs
 
 /-- **The charge.** The frame dug down to the word and rebuilt, the count skipped, `2 * LT + 3`
 transitions a letter — the look that finds another included — and the two order-preserving passes
@@ -2069,16 +2076,16 @@ kept below, where no later pass reads them. The run ends at the word startup's o
 rule slicing, word preparation, base formation and the dynamic program are one run. -/
 
 /-- **One letter per unit of the count**: the counter and the letters run in lockstep. -/
-theorem ruleWord_loop (ky sb kb ob : List WSym) (ls : List Nat) (acc cnt rest : List WSym)
-    (w : WSt) :
+theorem ruleWord_loop (ky sb kb ob pb : List WSym) (ls : List Nat)
+    (acc cnt rest : List WSym) (w : WSt) :
     ∃ (j : Nat) (w' : WSt), j ≤ ls.length + ((ls.flatMap encNat).map WSym.tok).length + 1 ∧
       RunsTo wProgram j
         (wcfg .n9 w (wska ky kb [] sb ((ls.flatMap encNat).map WSym.tok ++ rest)
-          (List.replicate ls.length (WSym.tok Tok.u)) cnt ob acc []))
+          (List.replicate ls.length (WSym.tok Tok.u)) cnt ob acc pb))
         (wcfg .n11 w' (wska ky kb [] sb rest []
           (List.replicate ls.length (WSym.tok Tok.u) ++ cnt) ob
-          (((ls.flatMap encNat).map WSym.tok).reverse ++ acc) [])) :=
-  Proofs.Computability.Pds.Store.ruleWord_loop ky sb kb ob ls acc cnt rest w
+          (((ls.flatMap encNat).map WSym.tok).reverse ++ acc) pb)) :=
+  Proofs.Computability.Pds.Store.ruleWord_loop ky sb kb ob pb ls acc cnt rest w
 
 /-- **The slice**, ending at the word startup's first label: the head kept whole and put back
 below the word, and the remainder of the record and of the rule store untouched. -/
@@ -2156,7 +2163,7 @@ theorem rule_leadTable (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat
 /-- **The slice's charge.** The frame dug down to the record and rebuilt, the head moved aside and
 back, one letter per unit of the count, and the word framed again. -/
 theorem ruleSliceBound_def (SM SL HD N LS : Nat) :
-    ruleSliceBound SM SL HD N LS = 4 * SM + 2 * SL + 2 * HD + 2 * LS + 3 * N + 17 := rfl
+    ruleSliceBound SM SL HD N LS = 4 * SM + 2 * SL + 2 * HD + 2 * LS + 3 * N + 18 := rfl
 
 /-! ## One target's gather and join, on the machine
 
@@ -2288,49 +2295,318 @@ theorem joinAll_from_nil (states : List (Nat ⊕ Nat))
     Obligation.joinAll states ent ts [] = [] :=
   Proofs.Computability.Pds.Store.joinAll_from_nil states ent ts
 
-/-! ### What the real dataflow still needs
+/-! ## The two routing changes, and one rule target end to end
 
-`targetJoin_cont` below is one target's gather and join **from the identity** — which is right for
-a rule's *first* target, since `joinAll … (joinStart states)` is where the semantics starts. Two
-program changes stand between that and the per-rule producer, and both are named here rather than
-claimed:
+Two program changes stood between the pieces above and a per-rule producer, and both are made
+here — each as a **dispatch that leaves the old run exactly as it was**:
 
-1. **The gather's initialization.** `.sl0`/`.sl1` *build* the identity accumulator on the store
-   stack as they scan the key (`sep`, then one `tok u` a bit). With a carried accumulator already
-   there they would push the identity **on top of** it, which denotes `D ∪ {∅}` — not `D`. So the
-   carried-accumulator gather needs that initialization skipped, which is a dispatch at `.sl0`
-   and a corresponding `gather_run` variant. The fold itself needs nothing: `targetFold_cont`
-   above already takes the accumulator.
-2. **The word driver's finish.** #7584's rule run ends in the word driver's halt; routing it into
-   `.j0` needs that finish turned into a continuation (the fourth mark dispatch of the kind at
-   `.e6`, `.rx`, `.x2d`) **and** a mark between the frozen table and the rule head in #7584's
-   output frame, so the location can be dug out. Both would shift merged kernel counts.
+* **The gather's initialization.** `.sl0`/`.sl1` *write* the accumulator a fold starts from, one
+  clear bit per declaration — the identity, which is right for a rule's first target and wrong
+  for every later one, since an accumulator already in hand would be unioned with `{∅}` and
+  denote `D ∪ {∅}`. The initialization is now dispatched on a flag the caller leaves on the
+  head's backup: absent, the identity is written as before, at the same cost; present, the store
+  stack keeps what it was handed and the accumulator is **lifted off the frame** instead.
+* **The word driver's finish.** The finish's last look is now a dispatch too: with no mark on the
+  frame the driver halts exactly as before, and with the rule continuation's mark it routes the
+  suffix table it computed into the target step. The mark is written by the rule slice, which
+  writes it only when the caller asks — so the slice's own run is unchanged as well.
 
-Until those land, the per-rule producer is: #7584's run per target, this file's gather and join
-per target, and the fold above across them — composed by configurations, not yet by one `RunsTo`.
-No general saturation, no fixed point, no reachability and no complexity-class claim. -/
+What those buy is one `RunsTo` from a raw rule record and a carried accumulator to the joined
+accumulator, through the real word and target pipeline. -/
 
-/-! ### The per-target loop this does not do
+/-- **The dynamic program, up to its finish's dispatch.** The same run as `word_machine`, stopped
+one look earlier: the layer the word leads to is on the store stack, and the declaration records,
+the frozen table and the frame are in hand — which is where the finish either halts or routes. -/
+theorem word_pre_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (cs : List Nat)
+    (stores : List (List (List Bool))) (tab : Obligation.Table (Nat ⊕ Nat))
+    (outer : List WSym) (w : WSt)
+    (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hlenS : stores.length = states.length)
+    (hok : LayerOK states stores (2 ^ states.length)) (hndS : ∀ ms ∈ stores, ms.Nodup)
+    (hden : LayerDen states stores (Obligation.tableLookup tab))
+    (hSPs : (layerSyms stores).length ≤ SP)
+    (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
+    (hSW : (letterStore cs).length ≤ SW)
+    (hcs : ∀ γ ∈ cs, (encNat γ).length ≤ LT
+      ∧ (∀ q ∈ states, (edgeHead q γ).length ≤ WG ∧ (encState q).length ≤ KQ
+          ∧ (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length ≤ STL
+          ∧ (Obligation.edgesFrom A q γ).length ≤ ME
+          ∧ (storeSyms ((edgeMasks states A q γ).map maskToks)).length ≤ SLM
+          ∧ (∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+              ∧ (encListWith encState e.targets).length ≤ ST
+              ∧ (stateStore e.targets).length ≤ SS))
+      ∧ (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ
+      ∧ (∀ q ∈ states, ∀ e ∈ Obligation.edgesFrom A q γ,
+          e.targets = Saturation.canon states e.targets)
+      ∧ (∀ q ∈ states, (Obligation.edgesFrom A q γ).length ≤ K)) :
+    ∃ (j : Nat) (w' : WSt) (out : List (List (List Bool))),
+      j ≤ cs.length * wordStepBound states.length NT ST (stateStore states).length SS KQ WG
+            (A.edges.map encEdge).length (edgeStore A.edges).length STL ME LT SLM SQ SP
+            (2 ^ states.length) K SW
+          + wordPreBound (stateStore states).length (edgeStore A.edges).length SP ∧
+      RunsTo wProgram j
+        (wcfg .g0 w (wska [] [] (layerSyms stores) []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.esep
+            :: (letterStore cs ++ WSym.ssep :: outer))) [] [] [] [] []))
+        (wcfg .g18 w' (wska [] (stateStore states).reverse (layerSyms out)
+          (stateStore states).reverse outer [] [] (edgeStore A.edges).reverse [] [])) ∧
+      out.length = states.length ∧
+      LayerDen states out (Obligation.tableLookup
+        (cs.foldl (fun t γ => Obligation.layer states A t γ) tab)) ∧
+      LayerOK states out (2 ^ states.length) ∧ (∀ ms ∈ out, ms.Nodup) ∧
+      (layerSyms out).length
+        ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) :=
+  Proofs.Computability.Pds.Store.word_pre_machine states A NT ST SS KQ WG STL ME SLM SQ K LT SP
+    SW cs stores tab outer w hW hKQ hlenS hok hndS hden hSPs hSPcap hSW hcs
 
-`targetJoin_cont` is **one** target's gather and join, from its own suffix table. What is still
-not built, named:
+/-- **The finish, continued.** With the rule continuation's mark on the frame the driver does not
+halt: the records and the frozen table are still in hand, the suffix table is still on the store
+stack, and the route takes over. -/
+theorem wordFinish_cont (sms tbl prev outer : List WSym) (w : WSt) :
+    ∃ (w' : WSt),
+      RunsTo wProgram (sms.length + 2)
+        (wcfg .g18 w (wska [] sms.reverse prev sms.reverse (WSym.rmark :: outer) [] []
+          tbl.reverse [] []))
+        (wcfg .rt0 w' (wska [] [] prev sms.reverse outer [] [] tbl.reverse [] [])) :=
+  Proofs.Computability.Pds.Store.wordFinish_cont sms tbl prev outer w
 
-1. **The loop over the counted target list.** #7584's slice reads the *first* target and keeps the
-   rest below the word; repeating it is that slice again, and the layer each target leaves is what
-   `targetJoin_cont` consumes instead of a halt. Composing them needs the word driver's finish
-   turned into a continuation — one mark-based dispatch of the kind this file already uses three
-   times (`.e6`, `.rx`, `.x2d`), which would shift the merged kernel counts by one transition
-   each; it is **not** done here, so the composition of #7584's run with this one is stated as a
-   configuration, not as a single `RunsTo`.
-2. **Carrying the accumulator across targets.** `.m1`'s merge already unions a gather's result
-   into an accumulator with the canonical cap; what is missing is the frame that keeps that
-   accumulator while the next target's suffix table is computed.
-3. **The candidate slice.** Turning the final accumulator into `satCandidates`' edge records for
-   the rule, ready for `satStep_run`.
+/-- **A rule's head never opens with a mark**, so a rule's own halting run is unchanged by the
+finish's dispatch: the first symbol below the frame's mark is a token of the source's unary
+number. -/
+theorem ruleHead_no_rmark (source pop ntg loc : Nat) (tail : List WSym) :
+    ∀ x ∈ (ruleHeadSyms source pop ntg loc ++ tail).head?, x ≠ WSym.rmark :=
+  Proofs.Computability.Pds.Store.ruleHead_no_rmark source pop ntg loc tail
 
-None of 1–3 is built, and nothing claims them. No general saturation, no fixed point, no
-reachability and no complexity-class claim. -/
+/-- **The slice, with the continuation asked for**: the same slice, with the mark written above
+the head it put back. The flag is a symbol on the head's backup, which the slice consumes. -/
+theorem ruleSlice_cont (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (source pop ntg loc : Nat) (push : List Nat) (tail : List WSym) (w : WSt) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ ruleSliceBound (stateStore states).length (edgeStore A.edges).length
+            (ruleHeadSyms source pop ntg loc).length push.length
+            ((push.flatMap encNat).map WSym.tok).length ∧
+      RunsTo wProgram j
+        (wcfg .n0 w (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (stateStore states ++ WSym.ssep
+            :: (edgeStore A.edges ++ WSym.esep
+              :: (ruleHeadSyms source pop ntg loc ++ (wordSyms push ++ tail)))))
+          [] [] [] [] [WSym.rmark]))
+        (wcfg .k0 w' (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (stateStore states ++ WSym.ssep
+            :: (edgeStore A.edges ++ WSym.esep
+              :: (wordSyms push ++ WSym.ssep
+                :: (WSym.rmark :: (ruleHeadSyms source pop ntg loc ++ tail))))))
+          [] [] [] [] [])) :=
+  Proofs.Computability.Pds.Store.ruleSlice_cont states A source pop ntg loc push tail w
 
+/-- **The route from the finish into the target step.** The rule's head is four unary numbers and
+this target's location is the last of them: the route moves the three above it aside, takes the
+location, and rebuilds the frame from the bottom — the head and the frozen table kept, the
+declaration records **duplicated** (the mask writer consumes a copy, the other stays in the
+residual frame), and the carried accumulator laid where the gather's own pass finds it. -/
+theorem route_run (sms tbl acc tail prev : List WSym) (source pop ntg loc : Nat) (w : WSt)
+    (hacc : ∀ x ∈ acc, x ≠ WSym.ssep) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ targetRouteBound sms.length tbl.length
+            ((encNat source ++ encNat pop ++ encNat ntg).map WSym.tok).length
+            ((encNat loc).map WSym.tok).length acc.length ∧
+      RunsTo wProgram j
+        (wcfg .rt0 w (wska [] [] prev sms.reverse
+          (ruleHeadSyms source pop ntg loc ++ (acc ++ WSym.ssep :: tail)) [] [] tbl.reverse
+          [] []))
+        (wcfg .j0 w' (wska [] [] prev []
+          ((encNat loc).map WSym.tok ++ (sms ++ WSym.ssep :: (acc ++ WSym.ssep
+            :: (sms ++ WSym.ssep :: (tbl ++ WSym.ssep
+              :: ((encNat source ++ encNat pop ++ encNat ntg).map WSym.tok ++ tail))))))
+          [] [] [] [] [WSym.amark])) :=
+  Proofs.Computability.Pds.Store.route_run sms tbl acc tail prev source pop ntg loc w hacc
+
+/-- **The gather's pass with the carry flag set**: the same pass over the layer, at the same cost,
+leaving the store stack alone. -/
+theorem gather_acc_run (bits : List Bool) (stores : List (List (List Bool)))
+    (st cb ob rest : List WSym) (w : WSt) (hlen : bits.length = stores.length) :
+    ∃ (w' : WSt), w'.eq = w.eq ∧
+      RunsTo wProgram ((layerSyms stores).length + bits.length + 1)
+        (wcfg .sl1 w (wska (maskSyms bits) [] st [] (layerSyms stores ++ rest) cb [] ob
+          [] [WSym.amark]))
+        (wcfg .ac0 w' (wska [] [] st [] rest ((layerSyms stores).reverse ++ cb) []
+          ((layerSyms (selectStores bits stores)).reverse ++ ob) [] [])) :=
+  Proofs.Computability.Pds.Store.gather_acc_run bits stores st cb ob rest w hlen
+
+/-- **The gather and the fold, from a carried accumulator.** The mask selects the stores out of a
+frozen layer and the fold joins them into the accumulator **the frame carried** — with no identity
+added — so what the machine halts with denotes `Obligation.joinAll states ent (maskOf states bits)
+D`, where `D` is what the carried masks denote. The layer is left exactly as it was. -/
+theorem gatherJoin_acc (states : List (Nat ⊕ Nat)) (stores : List (List (List Bool)))
+    (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat))) (NB : Nat) (bits : List Bool)
+    (accM : List (List Bool)) (D : List (List (Nat ⊕ Nat))) (rest : List WSym) (w : WSt)
+    (hlenS : stores.length = states.length) (hok : LayerOK states stores NB)
+    (hden : LayerDen states stores ent) (hlen : bits.length = states.length)
+    (hmask : ∀ a ∈ accM, ∃ T, a = maskFor states T) (hnodup : accM.Nodup)
+    (hDden : ∀ T, T ∈ D ↔ ∃ a ∈ accM, T = maskOf states a) :
+    ∃ (j : Nat) (w' : WSt) (res : List (List Bool)),
+      j ≤ gatherJoinBound states.length NB states.length (layerSyms stores).length
+            + (2 * (storeSyms (accM.map maskToks)).length + 2) ∧
+      RunsTo wProgram j
+        (wcfg .sl0 w (wska (maskSyms bits) [] [] []
+          (layerSyms stores ++ (storeSyms (accM.map maskToks) ++ WSym.ssep :: rest))
+          [] [] [] [] [WSym.amark]))
+        (whlt w' (wska [] [] (storeSyms (res.map maskToks)) []
+          (layerSyms stores ++ rest) [] [] [] [] [])) ∧
+      (∀ T, T ∈ Obligation.joinAll states ent (maskOf states bits) D
+        ↔ ∃ m ∈ res, T = maskOf states m) ∧
+      res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧
+      res.length ≤ 2 ^ states.length :=
+  Proofs.Computability.Pds.Store.gatherJoin_acc states stores ent NB bits accM D rest w hlenS
+    hok hden hlen hmask hnodup hDden
+
+/-- **One target's gather and join, from a carried accumulator.** The same step as
+`targetJoin_cont` — the location turned into a one-element obligation set, its mask written by the
+same writer, that mask made the gather's key — with the writer's return mark the carried
+accumulator's, so its return sets the carry flag, and the accumulator lifted off the frame. What
+the machine halts with denotes `Obligation.joinAll` of this location's entry into `D`. -/
+theorem targetJoin_acc (states : List (Nat ⊕ Nat)) (stores : List (List (List Bool)))
+    (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat))) (NB KQ : Nat) (loc : Nat)
+    (accM : List (List Bool)) (D : List (List (Nat ⊕ Nat))) (rest : List WSym) (w : WSt)
+    (hlenS : stores.length = states.length) (hok : LayerOK states stores NB)
+    (hden : LayerDen states stores ent)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hloc : (encNat loc).length ≤ KQ)
+    (hmask : ∀ a ∈ accM, ∃ T, a = maskFor states T) (hnodup : accM.Nodup)
+    (hDden : ∀ T, T ∈ D ↔ ∃ a ∈ accM, T = maskOf states a) :
+    ∃ (j : Nat) (w' : WSt) (res : List (List Bool)),
+      j ≤ targetJoinAccBound states.length (stateStore states).length KQ NB
+            (layerSyms stores).length (encNat loc).length
+            (storeSyms (accM.map maskToks)).length ∧
+      RunsTo wProgram j
+        (wcfg .j0 w (wska [] [] (layerSyms stores) []
+          ((encNat loc).map WSym.tok ++ (stateStore states ++ WSym.ssep
+            :: (storeSyms (accM.map maskToks) ++ WSym.ssep :: rest)))
+          [] [] [] [] [WSym.amark]))
+        (whlt w' (wska [] [] (storeSyms (res.map maskToks)) []
+          (layerSyms stores ++ rest) [] [] [] [] [])) ∧
+      (∀ T, T ∈ Obligation.joinAll states ent (Saturation.canon states [Sum.inl loc]) D
+        ↔ ∃ m ∈ res, T = maskOf states m) ∧
+      res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧
+      res.length ≤ 2 ^ states.length :=
+  Proofs.Computability.Pds.Store.targetJoin_acc states stores ent NB KQ loc accM D rest w hlenS
+    hok hden hKQ hloc hmask hnodup hDden
+
+/-- **One rule target, from the raw record to the joined accumulator.** The input is a canonical
+rule record's head and one target — its location and its counted replacement word — the
+declaration records, the frozen encoded edge store, and a **carried accumulator** whose masks
+denote `D`. Nothing else: no prepared word, no base layer, no intermediate table, no mask, no
+target entry, and no iteration dispatched from Lean.
+
+The machine slices the word out by its own count, turns it around, builds the base layer, runs the
+dynamic program over it, routes its own finish into the target step, writes the location's mask,
+gathers that location's entry out of the suffix table it just computed, and folds that entry into
+the carried accumulator. What it halts with denotes exactly
+
+`Obligation.joinAll states (tableLookup (leadTable states A push)) (canon states [inl loc]) D`
+
+— the rule semantics for this target against its own suffix table — duplicate-free, canonical and
+inside the `2 ^ |states|` cap. The residual frame holds that suffix table, the declaration
+records, the frozen edge store, the rest of the rule's head and the untouched trailer. -/
+theorem ruleTarget_join (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (source pop ntg loc : Nat)
+    (push : List Nat) (accM : List (List Bool)) (D : List (List (Nat ⊕ Nat)))
+    (tail : List WSym) (w : WSt)
+    (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
+    (hSW : (letterStore push.reverse).length ≤ SW)
+    (hLT : ∀ γ ∈ push, (encNat γ).length ≤ LT)
+    (hloc : (encNat loc).length ≤ KQ)
+    (hmask : ∀ a ∈ accM, ∃ T, a = maskFor states T) (hnodup : accM.Nodup)
+    (hDden : ∀ T, T ∈ D ↔ ∃ a ∈ accM, T = maskOf states a)
+    (hcs : ∀ γ ∈ push, (encNat γ).length ≤ LT
+      ∧ (∀ q ∈ states, (edgeHead q γ).length ≤ WG ∧ (encState q).length ≤ KQ
+          ∧ (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length ≤ STL
+          ∧ (Obligation.edgesFrom A q γ).length ≤ ME
+          ∧ (storeSyms ((edgeMasks states A q γ).map maskToks)).length ≤ SLM
+          ∧ (∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+              ∧ (encListWith encState e.targets).length ≤ ST
+              ∧ (stateStore e.targets).length ≤ SS))
+      ∧ (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ
+      ∧ (∀ q ∈ states, ∀ e ∈ Obligation.edgesFrom A q γ,
+          e.targets = Saturation.canon states e.targets)
+      ∧ (∀ q ∈ states, (Obligation.edgesFrom A q γ).length ≤ K)) :
+    ∃ (j : Nat) (w' : WSt) (res : List (List Bool)) (out : List (List (List Bool))),
+      j ≤ ruleSliceBound (stateStore states).length (edgeStore A.edges).length
+            (ruleHeadSyms source pop ntg loc).length push.length
+            ((push.flatMap encNat).map WSym.tok).length
+          + (wordPrepBound (stateStore states).length (edgeStore A.edges).length LT
+              (letterStore push.reverse).length push.length
+            + (baseBound states.length (stateStore states).length KQ
+              + (push.length * wordStepBound states.length NT ST (stateStore states).length SS
+                    KQ WG (A.edges.map encEdge).length (edgeStore A.edges).length STL ME LT
+                    SLM SQ SP (2 ^ states.length) K SW
+                  + wordPreBound (stateStore states).length (edgeStore A.edges).length SP
+                + (((stateStore states).length + 2)
+                  + (targetRouteBound (stateStore states).length (edgeStore A.edges).length
+                        ((encNat source ++ encNat pop ++ encNat ntg).map WSym.tok).length
+                        ((encNat loc).map WSym.tok).length
+                        (storeSyms (accM.map maskToks)).length
+                    + targetJoinAccBound states.length (stateStore states).length KQ
+                        (2 ^ states.length) SP (encNat loc).length
+                        (storeSyms (accM.map maskToks)).length))))) ∧
+      RunsTo wProgram j
+        (wcfg .n0 w (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (stateStore states ++ WSym.ssep
+            :: (edgeStore A.edges ++ WSym.esep
+              :: (ruleHeadSyms source pop ntg loc ++ (wordSyms push
+                ++ (storeSyms (accM.map maskToks) ++ WSym.ssep :: tail))))))
+          [] [] [] [] [WSym.rmark]))
+        (whlt w' (wska [] [] (storeSyms (res.map maskToks)) []
+          (layerSyms out ++ (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+            :: ((encNat source ++ encNat pop ++ encNat ntg).map WSym.tok ++ tail))))
+          [] [] [] [] [])) ∧
+      (∀ T, T ∈ Obligation.joinAll states
+          (Obligation.tableLookup (Obligation.leadTable states A push))
+          (Saturation.canon states [Sum.inl loc]) D
+        ↔ ∃ m ∈ res, T = maskOf states m) ∧
+      res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧
+      res.length ≤ 2 ^ states.length ∧
+      out.length = states.length ∧
+      LayerDen states out (Obligation.tableLookup (Obligation.leadTable states A push)) :=
+  Proofs.Computability.Pds.Store.ruleTarget_join states A NT ST SS KQ WG STL ME SLM SQ K LT SP
+    SW source pop ntg loc push accM D tail w hW hKQ hSPcap hSW hLT hloc hmask hnodup hDden hcs
+
+/-- **The charges.** The word spent up to the dispatch; the route, which is the head moved aside
+and the frame rebuilt; and the target step with the accumulator lifted off the frame. -/
+theorem wordPreBound_def (SM SL SP : Nat) : wordPreBound SM SL SP = SP + SM + SL + 4 := rfl
+
+theorem targetRouteBound_def (SM SL HD LOC SA : Nat) :
+    targetRouteBound SM SL HD LOC SA = 2 * HD + 2 * LOC + 2 * SA + 3 * SM + SL + 16 := rfl
+
+theorem targetJoinAccBound_def (W SM KQ NB SPT LOC SA : Nat) :
+    targetJoinAccBound W SM KQ NB SPT LOC SA
+      = targetJoinBound W SM KQ NB SPT LOC + (2 * SA + 3) := rfl
+
+/-! ### What one rule target does not do
+
+`ruleTarget_join` is **one** target of one rule, from the raw record and a carried accumulator.
+`targetJoin_cont` is the same step from the identity, which is where the semantics starts for a
+rule's *first* target. What is still not built, named:
+
+1. **The counter loop over the target list.** A rule record says how many targets it has, in
+   unary, and `ruleTarget_join` consumes the head and the first one. The loop is: with the count
+   nonzero, process one location and word — this theorem's run — decrement the count, and come
+   back; with the count zero, return the carried accumulator, which is
+   `joinAll_nil_targets`. The pieces it needs are all here: the slice reads a target off the
+   record and keeps the rest below the word, this run leaves the accumulator on the store stack
+   and the rule's head and trailer in the frame, and the route already duplicates the declaration
+   records so a second target has a copy to write its mask against. What is missing is the frame
+   discipline that carries the count and re-enters the slice, and nothing here claims it.
+2. **The candidate slice.** Turning the final accumulator into `satCandidates`' edge records for
+   the rule, ready for `satStep_run`'s union loop — a serialization pass over the masks, with
+   canonical order and dedup of the decoded tagged targets.
+
+Neither is built. No general saturation, no fixed point, no reachability and no complexity-class
+claim. -/
 
 /-! ### What this does not do, and the shortest path on from here
 
