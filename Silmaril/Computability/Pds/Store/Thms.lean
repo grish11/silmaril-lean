@@ -2055,6 +2055,128 @@ that lay the turned-around word back down. -/
 theorem wordPrepBound_def (SM SL LT SW N : Nat) :
     wordPrepBound SM SL LT SW N = 4 * SM + 2 * SL + N * (2 * LT + 3) + N + 2 * SW + 13 := rfl
 
+/-! ## One rule's step: a replacement word sliced out of a canonical record
+
+A canonical `encRule` record is four unary numbers — the rule's source, the symbol it pops, how
+many targets it has and the first target's location — and then that target's replacement word as
+`encListWith encNat`. The word carries **no mark** saying where it ends: what says so is its own
+unary count. So the slice takes the count as a **counter** and moves one letter per unit of it,
+which is why nothing here needs the word framed in advance.
+
+What the slice leaves is the word framed exactly as the word startup reads it, with the rule's
+head and **everything after the word** — the rest of its targets and the rest of the rule store —
+kept below, where no later pass reads them. The run ends at the word startup's own first label, so
+rule slicing, word preparation, base formation and the dynamic program are one run. -/
+
+/-- **One letter per unit of the count**: the counter and the letters run in lockstep. -/
+theorem ruleWord_loop (ky sb kb ob : List WSym) (ls : List Nat) (acc cnt rest : List WSym)
+    (w : WSt) :
+    ∃ (j : Nat) (w' : WSt), j ≤ ls.length + ((ls.flatMap encNat).map WSym.tok).length + 1 ∧
+      RunsTo wProgram j
+        (wcfg .n9 w (wska ky kb [] sb ((ls.flatMap encNat).map WSym.tok ++ rest)
+          (List.replicate ls.length (WSym.tok Tok.u)) cnt ob acc []))
+        (wcfg .n11 w' (wska ky kb [] sb rest []
+          (List.replicate ls.length (WSym.tok Tok.u) ++ cnt) ob
+          (((ls.flatMap encNat).map WSym.tok).reverse ++ acc) [])) :=
+  Proofs.Computability.Pds.Store.ruleWord_loop ky sb kb ob ls acc cnt rest w
+
+/-- **The slice**, ending at the word startup's first label: the head kept whole and put back
+below the word, and the remainder of the record and of the rule store untouched. -/
+theorem ruleSlice_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (source pop ntg loc : Nat) (push : List Nat) (tail : List WSym) (w : WSt) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ ruleSliceBound (stateStore states).length (edgeStore A.edges).length
+            (ruleHeadSyms source pop ntg loc).length push.length
+            ((push.flatMap encNat).map WSym.tok).length ∧
+      RunsTo wProgram j
+        (wcfg .n0 w (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (stateStore states ++ WSym.ssep
+            :: (edgeStore A.edges ++ WSym.esep
+              :: (ruleHeadSyms source pop ntg loc ++ (wordSyms push ++ tail)))))
+          [] [] [] [] []))
+        (wcfg .k0 w' (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (stateStore states ++ WSym.ssep
+            :: (edgeStore A.edges ++ WSym.esep
+              :: (wordSyms push ++ WSym.ssep
+                :: (ruleHeadSyms source pop ntg loc ++ tail))))) [] [] [] [] [])) :=
+  Proofs.Computability.Pds.Store.ruleSlice_run states A source pop ntg loc push tail w
+
+/-- **From a raw rule record to the suffix table its first target's word leads to.** The record,
+the declaration records and the frozen edge store go in — no externally prepared word, base layer,
+masks or intermediate table — and what the machine halts with denotes `Obligation.leadTable` for
+that word at every declaration, with the rule's head and the remainder handed back. -/
+theorem rule_leadTable (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (source pop ntg loc : Nat)
+    (push : List Nat) (tail : List WSym) (w : WSt)
+    (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
+    (hSW : (letterStore push.reverse).length ≤ SW)
+    (hLT : ∀ γ ∈ push, (encNat γ).length ≤ LT)
+    (hcs : ∀ γ ∈ push, (encNat γ).length ≤ LT
+      ∧ (∀ q ∈ states, (edgeHead q γ).length ≤ WG ∧ (encState q).length ≤ KQ
+          ∧ (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length ≤ STL
+          ∧ (Obligation.edgesFrom A q γ).length ≤ ME
+          ∧ (storeSyms ((edgeMasks states A q γ).map maskToks)).length ≤ SLM
+          ∧ (∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+              ∧ (encListWith encState e.targets).length ≤ ST
+              ∧ (stateStore e.targets).length ≤ SS))
+      ∧ (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ
+      ∧ (∀ q ∈ states, ∀ e ∈ Obligation.edgesFrom A q γ,
+          e.targets = Saturation.canon states e.targets)
+      ∧ (∀ q ∈ states, (Obligation.edgesFrom A q γ).length ≤ K)) :
+    ∃ (j : Nat) (w' : WSt) (out : List (List (List Bool))),
+      j ≤ ruleSliceBound (stateStore states).length (edgeStore A.edges).length
+            (ruleHeadSyms source pop ntg loc).length push.length
+            ((push.flatMap encNat).map WSym.tok).length
+          + (wordPrepBound (stateStore states).length (edgeStore A.edges).length LT
+              (letterStore push.reverse).length push.length
+            + (baseBound states.length (stateStore states).length KQ
+              + wordBound states.length NT ST (stateStore states).length SS KQ WG
+                  (A.edges.map encEdge).length (edgeStore A.edges).length STL ME LT SLM SQ SP
+                  (2 ^ states.length) K SW push.length)) ∧
+      RunsTo wProgram j
+        (wcfg .n0 w (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (stateStore states ++ WSym.ssep
+            :: (edgeStore A.edges ++ WSym.esep
+              :: (ruleHeadSyms source pop ntg loc ++ (wordSyms push ++ tail)))))
+          [] [] [] [] []))
+        (whlt w' (wska [] [] (layerSyms out) []
+          (stateStore states ++ WSym.ssep
+            :: (edgeStore A.edges ++ (ruleHeadSyms source pop ntg loc ++ tail)))
+          [] [] [] [] [])) ∧
+      out.length = states.length ∧
+      LayerDen states out (Obligation.tableLookup (Obligation.leadTable states A push)) ∧
+      LayerOK states out (2 ^ states.length) ∧ (∀ ms ∈ out, ms.Nodup) ∧
+      (layerSyms out).length
+        ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) :=
+  Proofs.Computability.Pds.Store.rule_leadTable states A NT ST SS KQ WG STL ME SLM SQ K LT SP
+    SW source pop ntg loc push tail w hW hKQ hSPcap hSW hLT hcs
+
+/-- **The slice's charge.** The frame dug down to the record and rebuilt, the head moved aside and
+back, one letter per unit of the count, and the word framed again. -/
+theorem ruleSliceBound_def (SM SL HD N LS : Nat) :
+    ruleSliceBound SM SL HD N LS = 4 * SM + 2 * SL + 2 * HD + 2 * LS + 3 * N + 17 := rfl
+
+/-! ### The target fold this does not do
+
+`rule_leadTable` is **one target's** suffix table. A rule's candidate edges need, for each of its
+targets, that target's entry in its own suffix table, and then those entries folded across the
+targets — which is the machine fold this file already has (`joinAll_machine`, `gatherJoin_cont`)
+over the layer this run leaves. The pieces that are **not** built, named:
+
+1. **The per-target loop**: the slice above reads the *first* target and keeps the rest below the
+   word; repeating it over the remaining targets is the same shape as the word driver's own loop,
+   with the layer each target leaves gathered instead of discarded.
+2. **The fold across targets**: `joinAll` over those entries, with the **zero-target** case being
+   `Obligation.joinStart` — the singleton all-clear mask — which is what the fold already starts
+   from, so a rule with no targets contributes exactly one obligation set.
+3. **The candidate slice**: turning the folded entries into `satCandidates`' edge records for that
+   rule, ready for `satStep_run`'s union loop.
+
+None of 1–3 is built here, and nothing claims them: this file stops at one target's dynamic
+program per rule record. -/
+
 /-! ### What this does not do, and the shortest path on from here
 
 Every input of `canonWord_leadTable` is encoded data the machine was handed: the declaration
