@@ -711,11 +711,15 @@ inductive Sweep where
   | s15
   /-- Deduplication: the second edge's letter. -/
   | s16
+  /-- The final states' scope. -/
+  | s17
+  /-- The queried state's tag and scope. -/
+  | s18
   deriving DecidableEq, Repr
 
 instance : Fintype Sweep where
   elems := {.s1, .s2, .s3, .s4, .s5, .s6, .s7, .s8, .s9, .s10, .s11, .s12, .s13, .s14,
-    .s15, .s16}
+    .s15, .s16, .s17, .s18}
   complete := by intro x; cases x <;> simp
 
 /-- The lists a sweep's traversal re-reads. -/
@@ -740,11 +744,13 @@ inductive RLst where
   | dstates
   /-- The obligation list of the **one** edge a round is checking. -/
   | qetargets
+  /-- The automaton's final states. -/
+  | final
   deriving DecidableEq, Repr
 
 instance : Fintype RLst where
   elems := {.states, .letters, .rules, .targets, .push, .pstates, .edges, .etargets, .dstates,
-    .qetargets}
+    .qetargets, .final}
   complete := by intro x; cases x <;> simp
 
 /-- The number fields a sweep's traversal reads. -/
@@ -777,10 +783,15 @@ inductive RNum where
   | qew
   /-- The number inside an obligation of the checked edge. -/
   | qetn
+  /-- The number inside a final state. -/
+  | fn'
+  /-- The number inside the queried state. -/
+  | qn'
   deriving DecidableEq, Repr
 
 instance : Fintype RNum where
-  elems := {.sn, .le, .rs, .rp, .lc, .pu, .psn, .en, .ew, .etn, .dsn, .qen, .qew, .qetn}
+  elems := {.sn, .le, .rs, .rp, .lc, .pu, .psn, .en, .ew, .etn, .dsn, .qen, .qew, .qetn,
+    .fn', .qn'}
   complete := by intro x; cases x <;> simp
 
 /-- The tagged branches a sweep's traversal reads. -/
@@ -799,10 +810,14 @@ inductive RTag where
   | qes
   /-- An obligation of the checked edge. -/
   | qets
+  /-- A final state. -/
+  | fs'
+  /-- The queried state. -/
+  | qs'
   deriving DecidableEq, Repr
 
 instance : Fintype RTag where
-  elems := {.st, .pst, .es, .ets, .dst, .qes, .qets}
+  elems := {.st, .pst, .es, .ets, .dst, .qes, .qets, .fs', .qs'}
   complete := by intro x; cases x <;> simp
 
 /-- The sites of the grammar's number fields. -/
@@ -1397,6 +1412,8 @@ def numCont : NumSite → QLbl
   | .sn' s .qen => .num (.sn' s .qew) .p1
   | .sn' s .qew => .sw s .qc0
   | .sn' s .qetn => .lst (.ls' s .qetargets) .loop
+  | .sn' s .fn' => .lst (.ls' s .final) .loop
+  | .sn' s .qn' => .sw s .exh
 
 /-- The number field a tagged branch enters — the same for both tags, since both branches of
 `Encode.encState` are a unary number. -/
@@ -1414,6 +1431,8 @@ def tagBranch : TagSite → QLbl
   | .st' s .dst => .num (.sn' s .dsn) .p1
   | .st' s .qes => .num (.sn' s .qen) .p1
   | .st' s .qets => .num (.sn' s .qetn) .p1
+  | .st' s .fs' => .num (.sn' s .fn') .p1
+  | .st' s .qs' => .num (.sn' s .qn') .p1
 
 /-- Each list's counter: the query's own lists at depth zero, a rule's targets and an edge's
 obligations at depth one, a target's push word at depth two. -/
@@ -1438,6 +1457,7 @@ def lstCtr : ListSite → Ctr
   | .ls' _ .pstates => .c0
   | .ls' _ .edges => .c0
   | .ls' _ .dstates => .c0
+  | .ls' _ .final => .c0
   | .ls' _ .targets => .c1
   | .ls' _ .qetargets => .c1
   | .ls' _ .etargets => .c1
@@ -1484,6 +1504,8 @@ def lstElem : ListSite → QLbl
   | .ls' s .etargets => .tag (.st' s .ets) .p1
   | .ls' s .dstates => .sw s .sdsp
   | .ls' s .qetargets => .sw s .tdsp
+  | .ls' .s17 .final => .sw .s17 .dsp
+  | .ls' s .final => .tag (.st' s .fs') .p1
 
 /-- Each list's continuation: the next field of the query, or the enclosing loop. -/
 def lstCont : ListSite → QLbl
@@ -1507,6 +1529,8 @@ def lstCont : ListSite → QLbl
   | .ls' .s2 .rules => .sw .s2 .exh
   | .ls' .s3 .rules => .sw .s3 .exh
   | .ls' s .rules => .lst (.ls' s .edges) .l1
+  | .ls' .s17 .edges => .lst (.ls' .s17 .final) .l1
+  | .ls' .s18 .edges => .lst (.ls' .s18 .final) .l1
   | .ls' s .edges => .sw s .exh
   | .ls' s .targets => .lst (.ls' s .rules) .loop
   | .ls' s .etargets => .lst (.ls' s .edges) .loop
@@ -1514,6 +1538,8 @@ def lstCont : ListSite → QLbl
   | .ls' s .pstates => .sw s .tl1
   | .ls' s .dstates => .sw s .efin
   | .ls' s .qetargets => .sw s .qex
+  | .ls' .s17 .final => .sw .s17 .exh
+  | .ls' s .final => .sw s .dsp
 
 /-- **The query machine's program**: seven clauses, because the wiring is data. -/
 def queryProgram : QLbl → TM2.Stmt alph QLbl St

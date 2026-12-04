@@ -16,7 +16,7 @@ open Silmaril.Computability.Pds.Work
 open Silmaril.Computability.Pds.Table
 open Silmaril.Computability.Pds.Clause
 open Silmaril.Proofs.Computability.Pds.Clause
-open Silmaril.Proofs.Computability.Pds.Table (loc_noCtr)
+open Silmaril.Proofs.Computability.Pds.Table (loc_noCtr step_emptyContOn_nil step_emptyContOn_cons)
 open Silmaril.Proofs.Computability.Pds.Grammar (numCtr_run)
 open Turing
 
@@ -1440,31 +1440,6 @@ theorem c_exhObs (L i j m key tag fl n0 : Nat) :
           exact hchain
 
 /-! ## The round's control: the verdict, the cursor and the handover -/
-
-/-- An empty countdown continues; a nonempty one rejects. The mirror of
-`Table.step_flagContOn_nil`, for the statement that says a cursor came out even. -/
-theorem step_emptyContOn_nil {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} (L cont : Λ) {d : Ctr}
-    (hL : M L = emptyContOn d cont) (s : St) (bs o : List Bool) (cs : Ctr → List Unit)
-    (h : cs d = []) :
-    TM2.step M (cfg s L bs o cs) = some (cfg .start cont bs o cs) := by
-  have hcs : stks bs o cs (Stk.ctr d) = [] := h
-  show some (TM2.stepAux (M L) s (stks bs o cs)) = _
-  rw [hL, emptyContOn]
-  simp only [TM2.stepAux, hcs, List.head?_nil, List.tail_nil]
-  rw [Silmaril.Proofs.Computability.Pds.Grammar.upd_ctr,
-    Silmaril.Proofs.Computability.Pds.Grammar.ctr_eq_self cs d h]
-  rfl
-
-theorem step_emptyContOn_cons {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} (L cont : Λ) {d : Ctr}
-    (hL : M L = emptyContOn d cont) (s : St) (bs o : List Bool) (cs : Ctr → List Unit)
-    (u : List Unit) (h : cs d = () :: u) :
-    TM2.step M (cfg s L bs o cs) = some (hlt .reject bs o (Function.update cs d u)) := by
-  have hcs : stks bs o cs (Stk.ctr d) = () :: u := h
-  show some (TM2.stepAux (M L) s (stks bs o cs)) = _
-  rw [hL, emptyContOn]
-  simp only [TM2.stepAux, hcs, List.head?_cons, List.tail_cons]
-  rw [Silmaril.Proofs.Computability.Pds.Grammar.upd_ctr]
-  rfl
 
 /-- **The handover**: whatever is left of the input is parked, every counter the pass keeps is
 dropped, and the encoding comes back — the configuration the next pass would be given. -/
