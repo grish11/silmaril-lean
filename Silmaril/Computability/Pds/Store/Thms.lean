@@ -268,6 +268,136 @@ theorem round_edges (W : Nat) (states : List (Nat ⊕ Nat)) (src pop loc γ : Na
       (∀ x, x ∈ es ↔ x ∈ (satStep states ⟨[⟨src, pop, [⟨loc, [γ]⟩]⟩]⟩ A).edges) :=
   Proofs.Computability.Pds.Store.round_edges W states src pop loc γ A hcanon hW hK hP
 
+/-! ## The binary join of two stores of alternatives
+
+The step both `Obligation.joinAll` (a rule's targets) and the suffix DP's layer expansion are
+built from: the canonical union of every pair of alternatives, deduplicated into an
+accumulator.
+
+A canonical obligation set is `states.filter (· ∈ T)` — one bit per declaration, duplicates
+included — so it is a **fixed-width mask**, the union is the bitwise or, canonicalization is
+free, and `insert`'s record equality is mask equality. The join is therefore one lockstep pass
+per pair, and the accumulator is deduplicated by the operation that is already proved. -/
+
+/-- **One record, moved aside with its separator dropped**, over an arbitrary stack function:
+the join's outer loop reads the first store's alternatives with it. -/
+theorem scanRecG_run {src dst : WStk} {self cont done : WLbl}
+    (hL : wProgram self = scanRec src dst self cont done) (hne : src ≠ dst) :
+    ∀ (ts : List Tok) (rest : List WSym) (w : WSt) (s : WStk → List WSym),
+      s src = ts.map WSym.tok ++ WSym.sep :: rest →
+      ∃ (w' : WSt), RunsTo wProgram (ts.length + 1) (wcfg self w s)
+        (wcfg cont w' (Function.update (Function.update s src rest) dst
+          ((ts.map WSym.tok).reverse ++ s dst))) :=
+  Proofs.Computability.Pds.Store.scanRecG_run hL hne
+
+/-- **One pair of alternatives**: two transitions a bit, the union's record written to the
+candidate stack, and the alternative in hand put back for the next pair. -/
+theorem pair_run (st sb cb jA : List WSym) (a b : List Bool) (hlen : a.length = b.length)
+    (cnd P rest : List WSym) (w : WSt) :
+    ∃ (j : Nat) (w' : WSt), j ≤ pairCost a.length ∧
+      RunsTo wProgram j
+        (wcfg .ji0 w (wska (maskSyms a) [] st sb cnd cb jA [] (maskSyms b ++ WSym.sep :: rest)
+          P))
+        (wcfg .ji0 w' (wska (maskSyms a) [] st sb (recSyms (maskToks (orMask a b)) ++ cnd) cb
+          jA [] rest (WSym.sep :: ((maskSyms b).reverse ++ P)))) :=
+  Proofs.Computability.Pds.Store.pair_run st sb cb jA a b hlen cnd P rest w
+
+/-- **The binary join.** Both stores of alternatives are consumed, every scratch stack comes
+back empty, and the candidate stack holds one record per pair — so what the candidate loop is
+handed is the accumulator and those records and nothing else. -/
+theorem join_run (W : Nat) (as bs : List (List Bool)) (ha : ∀ a ∈ as, a.length = W)
+    (hb : ∀ b ∈ bs, b.length = W) (st sb cb cnd : List WSym) :
+    ∃ (j : Nat) (w' : WSt), j ≤ joinBound W as.length bs.length ∧
+      RunsTo wProgram j
+        (wcfg .jo1 wStart (wska [] [] st sb cnd cb (storeSyms (as.map maskToks)) []
+          (storeSyms (bs.map maskToks)) []))
+        (wcfg .loop w' (wska [] [] st sb
+          (storeSyms ((joinPairs as bs).reverse.map maskToks) ++ cnd) cb [] [] [] [])) :=
+  Proofs.Computability.Pds.Store.join_run W as bs ha hb st sb cb cnd
+
+/-- **One fold step**: the join, then the candidate loop that deduplicates its `NA * NB` records
+into the accumulator. -/
+theorem joinStep_run (W : Nat) (as bs : List (List Bool)) (acc : List (List Tok))
+    (ha : ∀ a ∈ as, a.length = W) (hb : ∀ b ∈ bs, b.length = W)
+    (hacc : ∀ r ∈ acc, r.length ≤ W) :
+    ∃ (j : Nat) (w' : WSt), j ≤ joinStepBound W as.length bs.length acc.length ∧
+      RunsTo wProgram j
+        (wcfg .jo1 wStart (wska [] [] (storeSyms acc) [] [] [] (storeSyms (as.map maskToks)) []
+          (storeSyms (bs.map maskToks)) []))
+        (wcfg .over w' (wsk [] [] (storeSyms
+          (insertAllRec ((joinPairs as bs).reverse.map maskToks) acc)) [] [] [])) :=
+  Proofs.Computability.Pds.Store.joinStep_run W as bs acc ha hb hacc
+
+/-! ### Masks are canonical sets -/
+
+theorem maskFor_length (states T : List (Nat ⊕ Nat)) :
+    (maskFor states T).length = states.length :=
+  Proofs.Computability.Pds.Store.maskFor_length states T
+
+theorem toMask_maskToks (m : List Bool) : toMask (maskToks m) = m :=
+  Proofs.Computability.Pds.Store.toMask_maskToks m
+
+/-- **The or of two masks is the mask of the union.** -/
+theorem orMask_maskFor (states T U : List (Nat ⊕ Nat)) :
+    orMask (maskFor states T) (maskFor states U) = maskFor states (T ++ U) :=
+  Proofs.Computability.Pds.Store.orMask_maskFor states T U
+
+/-- **A mask denotes the canonical set of the declarations whose bit is set.** -/
+theorem maskOf_maskFor (states T : List (Nat ⊕ Nat)) :
+    maskOf states (maskFor states T) = canon states T :=
+  Proofs.Computability.Pds.Store.maskOf_maskFor states T
+
+theorem mem_joinPairs (as bs : List (List Bool)) (m : List Bool) :
+    m ∈ joinPairs as bs ↔ ∃ a ∈ as, ∃ b ∈ bs, m = orMask a b :=
+  Proofs.Computability.Pds.Store.mem_joinPairs as bs m
+
+theorem joinPairs_length (as bs : List (List Bool)) :
+    (joinPairs as bs).length = as.length * bs.length :=
+  Proofs.Computability.Pds.Store.joinPairs_length as bs
+
+/-- **The join is `Obligation.joinStep`, member for member**: the machine enumerates the masks
+of exactly the canonical unions the fold step calls for. -/
+theorem joinStep_masks (states : List (Nat ⊕ Nat)) (accSets optSets : List (List (Nat ⊕ Nat)))
+    (T : List (Nat ⊕ Nat)) :
+    T ∈ Obligation.joinStep states accSets optSets ↔
+      ∃ m ∈ joinPairs (accSets.map (maskFor states)) (optSets.map (maskFor states)),
+        T = maskOf states m :=
+  Proofs.Computability.Pds.Store.joinStep_masks states accSets optSets T
+
+/-- **The accumulator's cap.** A deduplicated store of masks denotes a deduplicated list of
+canonical sets, so `Obligation.length_le_two_pow` applies: however many pairs the join
+enumerated, what a fold carries to its next step is at most `2 ^ states.length` records. -/
+theorem join_length_le_two_pow (states : List (Nat ⊕ Nat)) (l : List (List Tok))
+    (hnodup : l.Nodup) (hmask : ∀ r ∈ l, ∃ T, r = maskToks (maskFor states T)) :
+    l.length ≤ 2 ^ states.length :=
+  Proofs.Computability.Pds.Store.join_length_le_two_pow states l hnodup hmask
+
+theorem insertAllRec_mem (cs rs : List (List Tok)) (x : List Tok) :
+    x ∈ insertAllRec cs rs ↔ (x ∈ cs ∨ x ∈ rs) :=
+  Proofs.Computability.Pds.Store.insertAllRec_mem cs rs x
+
+theorem insertAllRec_nodup (cs : List (List Tok)) {rs : List (List Tok)} (h : rs.Nodup) :
+    (insertAllRec cs rs).Nodup :=
+  Proofs.Computability.Pds.Store.insertAllRec_nodup cs h
+
+/-- **One fold step of the canonical join, on the machine.** The two stores of alternatives are
+the masks of two lists of canonical sets; what the machine halts with denotes
+`Obligation.joinStep` member for member, is duplicate-free, and has at most `2 ^ states.length`
+records however many pairs were enumerated on the way. -/
+theorem joinStep_machine (states : List (Nat ⊕ Nat))
+    (accSets optSets : List (List (Nat ⊕ Nat))) :
+    ∃ (j : Nat) (w' : WSt) (res : List (List Tok)),
+      j ≤ joinStepBound states.length accSets.length optSets.length 0 ∧
+      RunsTo wProgram j
+        (wcfg .jo1 wStart (wska [] [] [] [] [] []
+          (storeSyms ((accSets.map (maskFor states)).map maskToks)) []
+          (storeSyms ((optSets.map (maskFor states)).map maskToks)) []))
+        (wcfg .over w' (wsk [] [] (storeSyms res) [] [] [])) ∧
+      (∀ T, T ∈ Obligation.joinStep states accSets optSets
+        ↔ ∃ r ∈ res, T = maskOf states (toMask r)) ∧
+      res.Nodup ∧ res.length ≤ 2 ^ states.length :=
+  Proofs.Computability.Pds.Store.joinStep_machine states accSets optSets
+
 /-! ## The simulation
 
 The table the loop leaves is the saturation round's edge set, **member for member** — which is

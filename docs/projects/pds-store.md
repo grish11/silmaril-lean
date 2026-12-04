@@ -209,6 +209,98 @@ records that differ in their source or their letter are passed over and restored
 381 against 154 actual and `roundBound` 5880 against 709, and the examples check that the
 generated list **is** `satCandidates` and that the final table is `satStep`'s, member for member.
 
+## The canonical join of two stores of alternatives
+
+The step both of the remaining recursions are built from — a rule's targets
+(`Obligation.joinAll`) and a suffix layer's expansion — is the same one: the **canonical union
+of every pair of alternatives, deduplicated into an accumulator**. This is that step, as a
+binary operation on two serialized stores.
+
+### Alternatives are fixed-width masks
+
+A canonical obligation set is `states.filter (· ∈ T)`: it keeps the declared states that occur
+in `T`, duplicate declarations included. So it is exactly **one bit per declaration**, and:
+
+| set operation | mask operation |
+| --- | --- |
+| union, canonicalized | **bitwise or**, one lockstep pass |
+| canonicalization | free — a mask is canonical by construction |
+| duplicate detection | record equality, which `insert` already decides |
+
+```lean
+orMask_maskFor : orMask (maskFor states T) (maskFor states U) = maskFor states (T ++ U)
+maskOf_maskFor : maskOf states (maskFor states T) = canon states T
+```
+
+A mask is a record of `states.length` tokens, so it is a record like any other: the candidate
+loop of the earlier slice deduplicates masks with no new machinery.
+
+### The machine
+
+Ten labels and **no new stacks** — the join runs on the ones the lookup and the generation scan
+leave free:
+
+| stack | role in the join |
+| --- | --- |
+| `out` | the first store's alternatives, consumed |
+| `npre`/`pbk` | the second store's alternatives, and its backup — restored after every outer pass |
+| `key`/`kbk` | the alternative in hand, and its backup — restored after every pair |
+| `obk` | the union being built |
+| `cand` | the pairs, one record each |
+| `str` | the accumulator, untouched until the candidate loop runs |
+
+Two transitions a bit (`ji0` reads the second store's bit and backs it up; `ji1` reads the bit in
+hand, backs it up, and pushes their or), then the record is written and both operands restored.
+Every scratch stack comes back empty, which is what lets the candidate loop take over.
+
+```
+pairCost  W        = 4 * W + 5
+innerCost W NB     = NB * (pairCost W + (W + 1)) + (3 * W + 6)
+joinBound W NA NB  = NA * (innerCost W NB + (2 * W + 4)) + (NB * (W + 1) + 2)
+joinStepBound W NA NB NACC = joinBound W NA NB + unionBound W NACC (NA * NB)
+```
+
+Polynomial in the two stores' sizes and the declaration count. The enumeration is over **pairs
+of alternatives**, never over subsets of a stored table.
+
+### Against the set model, and the cap
+
+```lean
+joinStep_masks : T ∈ Obligation.joinStep states accSets optSets ↔
+  ∃ m ∈ joinPairs (accSets.map (maskFor states)) (optSets.map (maskFor states)),
+    T = maskOf states m
+
+joinStep_machine states accSets optSets :
+  ∃ j w' res, j ≤ joinStepBound … ∧ RunsTo wProgram j (the join's entry) (the halt) ∧
+    (∀ T, T ∈ Obligation.joinStep states accSets optSets
+            ↔ ∃ r ∈ res, T = maskOf states (toMask r)) ∧
+    res.Nodup ∧ res.length ≤ 2 ^ states.length
+
+join_length_le_two_pow (hnodup : l.Nodup) (hmask : ∀ r ∈ l, ∃ T, r = maskToks (maskFor states T)) :
+  l.length ≤ 2 ^ states.length
+```
+
+The cap is the point of deduplicating **at each step**: a deduplicated store of masks denotes a
+deduplicated list of canonical sets, so `Obligation.length_le_two_pow` applies to it. However
+many pairs a step enumerates — at most `NA * NB` records, each `states.length + 1` symbols —
+what the fold carries to its next step is at most `2 ^ states.length` records. Nothing
+multiplies across the fold, which is exactly the invariant the charged model relies on.
+
+### Computed
+
+| run | transitions | result |
+| --- | --- | --- |
+| `{r₀, r₁} ∪ {r₀}` — **overlap** | 70 | one record |
+| `{r₀} ∪ {r₁}` — disjoint | 70 | one record |
+| two pairs with the **same** union — duplicate outputs | 134 | **one** record |
+| no alternatives on the second store | 19 | nothing |
+| the single **empty** obligation set (`joinStart`) | 147 | the first store back, two records |
+| no alternatives on the first store | 9 | nothing |
+
+Every run ends with **every** scratch stack empty, which the examples check alongside the
+accumulator, and each result is compared against `Obligation.joinStep` of the same inputs.
+`joinBound 3 2 1 = 98` and `joinStepBound 3 2 1 0 = 284` against 134 actual.
+
 ## What a general round still needs
 
 The generation step covers rules with one target and a one-letter replacement word. The two
@@ -217,17 +309,16 @@ their size invariants already proved in [the obligation DP](../../Silmaril/Compu
 
 1. **Longer replacement words** need the DP over the word's suffixes
    (`Obligation.leadTable`): one layer per letter, each layer a table of canonical obligation
-   sets per state. The layer step is this scan with the obligation lists looked up in the
-   previous layer instead of copied, and `Obligation.leadSetsDp_length_le` with
-   `Obligation.length_le_two_pow` is what keeps a layer singly exponential — the reason a layer
-   must be **deduplicated and canonical**, which `insert` already does on the store.
-2. **Several targets** need the join across them (`Obligation.joinAll`): a second store as the
-   accumulator, and a scan that unions each accumulated set with each of a target's sets,
-   canonicalizing and inserting. That is a cross product, but a *bounded* one — the accumulator
-   never exceeds `2 ^ |states|` canonical sets, which is `Obligation.joinAll_nodup_length_le`.
-   Brute-forcing subsets of the stored table is **not** how it is done, here or there.
+   sets per state. A layer's entry for a state is the **join of its edges' targets' entries**,
+   which is the binary join above folded over an edge's target list — so what is still missing
+   is the table's addressing (one store per declared state, selected by a state key) and the
+   fold's driver, not the join itself.
+2. **Several targets** need the same fold (`Obligation.joinAll`): the accumulator starts as the
+   single empty obligation set — the `joinStart` case the examples run — and each target's
+   alternatives are joined in. Again the step is the one above; the driver is not built.
 
-Neither is built. What is built is the step both of them call.
+The **step** both of them call is built, with its accumulator cap. The drivers — a fold over a
+target list, and a layer's per-state addressing — are not.
 
 ## The handoff this does not perform
 
@@ -253,13 +344,15 @@ away; here is exactly what it needs, so the next slice can be scoped honestly:
 A `Turing.FinTM2` with a mutable table of serialized records, a verified lookup and
 append-if-absent, a candidate loop that retains the changed table across operations, a
 **generation step** that reads a frozen snapshot of the table and emits a round's candidates for
-a rule class, explicit polynomial-in-storage transition bounds, and simulation theorems against
-the saturation set model and the charged cost model.
+a rule class, a **binary canonical join** of two stores of alternatives whose accumulator is
+capped by `2 ^ states.length`, explicit polynomial-in-storage transition bounds, and simulation
+theorems against the saturation set model and the charged cost model.
 
 **Not** claimed:
 
 1. **Only one rule class generates on the machine.** One target, a one-letter replacement word.
-   Longer words and several targets need the two recursions named above.
+   Longer words and several targets need the fold drivers named above — the binary join they
+   fold is proved, the folds themselves are not.
 2. **No saturation loop, no fixed point, no reachability checker.** One round, not
    `saturateFix`, and nothing here decides acceptance.
    [`Checker.valid_reach_iff`](pds-encoded-checker.md) is the semantic bridge this is all aimed
