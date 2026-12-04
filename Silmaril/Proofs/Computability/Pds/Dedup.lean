@@ -1590,19 +1590,512 @@ theorem r_iover {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [
   rw [pcfg]
   exact RunsTo.trans hrun1 hrun2
 
+/-! ## What the pass has left to check
+
+The round state is a pair of edge indices and, inside a pair, a declared-state index. `restP`
+is what remains from the start of a pair; `restJ` is what remains once that pair's sources and
+letters have agreed. -/
+
+/-- **What remains from the start of the pair `(i, k)`**: this first edge against every second
+edge from `k` on, and then every later pair. -/
+def restP (S : List (Nat ⊕ Nat)) (es : List EdgeTuple) (i k : Nat) : Bool :=
+  (match es[i]? with
+    | none => true
+    | some e => (es.drop k).all fun e' => tuplePairDiff S e e') &&
+  decide ((es.drop (i + 1)).Pairwise fun a b => tuplePairDiff S a b = true)
+
+/-- **What remains once the pair's sources and letters have agreed**: some declared state from
+`j` on must tell them apart, and then every later pair. -/
+def restJ (S : List (Nat ⊕ Nat)) (es : List EdgeTuple) (i k j : Nat) : Bool :=
+  (match es[i]?, es[k]? with
+    | some e, some e' => (S.drop j).any fun q => decide (q ∈ e.2.2) != decide (q ∈ e'.2.2)
+    | _, _ => true) && restP S es i (k + 1)
+
+/-- Dropping one more element peels the next one off an `all`. -/
+theorem all_drop_succ' {α : Type} (as : List α) (f : α → Bool) (i : Nat) (a : α)
+    (ha : as[i]? = some a) : (as.drop i).all f = (f a && (as.drop (i + 1)).all f) := by
+  have hlt : i < as.length := by
+    by_contra hc
+    rw [List.getElem?_eq_none (by omega)] at ha
+    simp at ha
+  have hget : as[i] = a := by
+    have h' := List.getElem?_eq_getElem hlt
+    rw [h'] at ha
+    simpa using ha
+  rw [List.drop_eq_getElem_cons hlt, hget, List.all_cons]
+
+/-- And off an `any`. -/
+theorem any_drop_succ {α : Type} (as : List α) (f : α → Bool) (i : Nat) (a : α)
+    (ha : as[i]? = some a) : (as.drop i).any f = (f a || (as.drop (i + 1)).any f) := by
+  have hlt : i < as.length := by
+    by_contra hc
+    rw [List.getElem?_eq_none (by omega)] at ha
+    simp at ha
+  have hget : as[i] = a := by
+    have h' := List.getElem?_eq_getElem hlt
+    rw [h'] at ha
+    simpa using ha
+  rw [List.drop_eq_getElem_cons hlt, hget, List.any_cons]
+
+/-- At the start, what remains is the clause. -/
+theorem restP_start (S : List (Nat ⊕ Nat)) (es : List EdgeTuple) :
+    restP S es 0 1 = decide (es.Pairwise fun a b => tuplePairDiff S a b = true) := by
+  cases es with
+  | nil => simp [restP]
+  | cons e rest =>
+    simp only [restP, List.getElem?_cons_zero, List.drop_succ_cons, List.drop_zero,
+      List.pairwise_cons]
+    rw [Bool.eq_iff_iff, Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq,
+      List.all_eq_true]
+
+/-- A pair that is told apart: what remains is the next pair. -/
+theorem restP_kstep {S : List (Nat ⊕ Nat)} {es : List EdgeTuple} {i k : Nat} {e e' : EdgeTuple}
+    (he : es[i]? = some e) (hk : es[k]? = some e') (hd : tuplePairDiff S e e' = true) :
+    restP S es i k = restP S es i (k + 1) := by
+  simp only [restP, he, all_drop_succ' es _ k e' hk, hd, Bool.true_and]
+
+/-- A pair that is not told apart: nothing remains to save it. -/
+theorem restP_kfail {S : List (Nat ⊕ Nat)} {es : List EdgeTuple} {i k : Nat} {e e' : EdgeTuple}
+    (he : es[i]? = some e) (hk : es[k]? = some e') (hd : tuplePairDiff S e e' = false) :
+    restP S es i k = false := by
+  simp only [restP, he, all_drop_succ' es _ k e' hk, hd]
+  simp
+
+/-- The second index ran past the edges: what remains is the next first edge. -/
+theorem restP_kover {S : List (Nat ⊕ Nat)} {es : List EdgeTuple} {i k : Nat}
+    (hover : es.length ≤ k) : restP S es i k = restP S es (i + 1) (i + 2) := by
+  have hdrop : es.drop k = [] := List.drop_eq_nil_of_le hover
+  cases hget : es[i + 1]? with
+  | none =>
+    have hlen : es.length ≤ i + 1 := by
+      rw [List.getElem?_eq_none_iff] at hget
+      exact hget
+    have hdrop2 : es.drop (i + 1) = [] := List.drop_eq_nil_of_le hlen
+    have hdrop3 : es.drop (i + 1 + 1) = [] := List.drop_eq_nil_of_le (by omega)
+    cases hget2 : es[i]? <;> simp [restP, hdrop, hdrop2, hdrop3, hget, hget2]
+  | some e2 =>
+    have hlt : i + 1 < es.length := by
+      by_contra hc
+      rw [List.getElem?_eq_none (by omega)] at hget
+      simp at hget
+    have hgg : es[i + 1] = e2 := by
+      have h' := List.getElem?_eq_getElem hlt
+      rw [h'] at hget
+      simpa using hget
+    have hd : es.drop (i + 1) = e2 :: es.drop (i + 1 + 1) := by
+      rw [List.drop_eq_getElem_cons hlt, hgg]
+    cases hget2 : es[i]? <;>
+      simp only [restP, hdrop, hd, hget, hget2, List.pairwise_cons, List.all_nil,
+        Bool.true_and, show i + 2 = i + 1 + 1 from rfl] <;>
+      rw [Bool.eq_iff_iff, Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq,
+        List.all_eq_true]
+
+/-- The first index ran past the edges: nothing remains. -/
+theorem restP_iover {S : List (Nat ⊕ Nat)} {es : List EdgeTuple} {i k : Nat}
+    (hover : es.length ≤ i) : restP S es i k = true := by
+  have hget : es[i]? = none := List.getElem?_eq_none hover
+  have hdrop : es.drop (i + 1) = [] := List.drop_eq_nil_of_le (by omega)
+  simp [restP, hget, hdrop]
+
+/-- The pair's sources and letters agree: what remains is its declared-state rounds. -/
+theorem restP_toJ {S : List (Nat ⊕ Nat)} {es : List EdgeTuple} {i k : Nat} {e e' : EdgeTuple}
+    (he : es[i]? = some e) (hk : es[k]? = some e') (hsrc : e.1 = e'.1) (hlet : e.2.1 = e'.2.1) :
+    restP S es i k = restJ S es i k 0 := by
+  have hpd : tuplePairDiff S e e'
+      = (S.any fun q => decide (q ∈ e.2.2) != decide (q ∈ e'.2.2)) := by
+    rw [tuplePairDiff, hsrc, hlet]
+    simp
+  simp only [restP, restJ, he, hk, all_drop_succ' es _ k e' hk, hpd, List.drop_zero,
+    Bool.and_assoc]
+
+/-- A declared state the two edges agree on: the state index advances. -/
+theorem restJ_jstep {S : List (Nat ⊕ Nat)} {es : List EdgeTuple} {i k j : Nat} {q : Nat ⊕ Nat}
+    {e e' : EdgeTuple} (he : es[i]? = some e) (hk : es[k]? = some e') (hq : S[j]? = some q)
+    (hagree : decide (q ∈ e.2.2) = decide (q ∈ e'.2.2)) :
+    restJ S es i k j = restJ S es i k (j + 1) := by
+  have h1 : (decide (q ∈ e.2.2) != decide (q ∈ e'.2.2)) = false := by
+    rw [bne_eq_false_iff_eq]
+    exact hagree
+  simp only [restJ, he, hk, any_drop_succ S _ j q hq, h1, Bool.false_or]
+
+/-- A declared state they differ on: the pair is done. -/
+theorem restJ_jdiff {S : List (Nat ⊕ Nat)} {es : List EdgeTuple} {i k j : Nat} {q : Nat ⊕ Nat}
+    {e e' : EdgeTuple} (he : es[i]? = some e) (hk : es[k]? = some e') (hq : S[j]? = some q)
+    (hdiff : decide (q ∈ e.2.2) ≠ decide (q ∈ e'.2.2)) :
+    restJ S es i k j = restP S es i (k + 1) := by
+  have h1 : (decide (q ∈ e.2.2) != decide (q ∈ e'.2.2)) = true := by
+    rw [bne_iff_ne]
+    exact hdiff
+  simp only [restJ, he, hk, any_drop_succ S _ j q hq, h1, Bool.true_or, Bool.true_and]
+
+/-- Every declared state agreed: the two edges are equal. -/
+theorem restJ_dup {S : List (Nat ⊕ Nat)} {es : List EdgeTuple} {i k j : Nat} {e e' : EdgeTuple}
+    (he : es[i]? = some e) (hk : es[k]? = some e') (hj : S.length ≤ j) :
+    restJ S es i k j = false := by
+  have hdrop : S.drop j = [] := List.drop_eq_nil_of_le hj
+  simp [restJ, he, hk, hdrop]
+
+/-- The edges list is short enough that one past its end still fits in the input: its own
+length prefix already costs two bits per edge. -/
+theorem edges_len_le2 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    2 * t.2.2.2.1.length + 2 ≤ bs.length := by
+  obtain ⟨b1, b2, b3, b4, hs1, hs2, hs3, hs4⟩ := query_edges h
+  have hsound1 : bs = (fStates .s4).enc t.1 ++ b1 := (fStates_valid .s4).sound t.1 bs b1 hs1
+  have hsound2 : b1 = (fLetters .s4).enc t.2.1 ++ b2 :=
+    (fLetters_valid .s4).sound t.2.1 b1 b2 hs2
+  have hsound3 : b2 = (fRules .s4).enc t.2.2.1 ++ b3 :=
+    (fRules_valid .s4 (by decide) (by decide) (by decide)).sound t.2.2.1 b2 b3 hs3
+  rw [show fQEdges.spec = decListB fQEdge.spec from rfl, decListB] at hs4
+  cases hn : Stage.decNatBits b3 with
+  | none => simp [hn] at hs4
+  | some v =>
+    simp only [hn] at hs4
+    have hlen : t.2.2.2.1.length = v.1 :=
+      Silmaril.Proofs.Computability.Pds.Grammar.decCountB_length fQEdge.spec v.1 v.2 _ _ hs4
+    have hb3 : b3 = encNum v.1 ++ v.2 := Grammar.specNum_sound b3 v.1 v.2 hn
+    have h1 : bs.length = ((fStates .s4).enc t.1).length + b1.length := by
+      rw [hsound1, List.length_append]
+    have h2 : b1.length = ((fLetters .s4).enc t.2.1).length + b2.length := by
+      rw [hsound2, List.length_append]
+    have h3 : b2.length = ((fRules .s4).enc t.2.2.1).length + b3.length := by
+      rw [hsound3, List.length_append]
+    have h4 : b3.length = 2 * v.1 + 2 + v.2.length := by
+      rw [hb3, List.length_append, Grammar.length_encNum]
+    omega
+
+/-! ## The measure the rounds descend
+
+Two indices and a declared-state index, so the measure is lexicographic: a pair step costs one
+state's worth, and a first-edge step costs a whole pair's worth. -/
+
+/-- What one declared state's round is worth. -/
+def mStep (S : List (Nat ⊕ Nat)) : Nat := S.length + 4
+
+/-- The measure at the start of the pair `(i, k)`. -/
+def mP (S : List (Nat ⊕ Nat)) (es : List EdgeTuple) (i k : Nat) : Nat :=
+  (es.length - i) * (mStep S * (es.length + 2)) + (es.length - k) * mStep S
+
+/-- The measure inside the pair `(i, k)`, at declared state `j`. -/
+def mJ (S : List (Nat ⊕ Nat)) (es : List EdgeTuple) (i k j : Nat) : Nat :=
+  mP S es i (k + 1) + (S.length - j) + 1
+
+theorem mP_kstep (S : List (Nat ⊕ Nat)) (es : List EdgeTuple) (i k : Nat)
+    (hk : k < es.length) : mP S es i k = mP S es i (k + 1) + mStep S := by
+  rw [mP, mP]
+  have h1 : es.length - k = (es.length - (k + 1)) + 1 := by omega
+  rw [h1, Nat.succ_mul]
+  omega
+
+theorem mP_lt_kover (S : List (Nat ⊕ Nat)) (es : List EdgeTuple) (i k : Nat)
+    (hi : i < es.length) (hk : es.length ≤ k) : mP S es (i + 1) (i + 2) < mP S es i k := by
+  rw [mP, mP]
+  have h0 : es.length - k = 0 := by omega
+  have h1 : es.length - i = (es.length - (i + 1)) + 1 := by omega
+  have h2 : (es.length - i) * (mStep S * (es.length + 2))
+      = (es.length - (i + 1)) * (mStep S * (es.length + 2)) + mStep S * (es.length + 2) := by
+    rw [h1, Nat.succ_mul]
+  have h3 : (es.length - (i + 2)) * mStep S < mStep S * (es.length + 2) := by
+    have h4 : (es.length - (i + 2)) * mStep S ≤ es.length * mStep S :=
+      Nat.mul_le_mul_right _ (by omega)
+    have h5 : es.length * mStep S < (es.length + 2) * mStep S :=
+      Nat.mul_lt_mul_of_lt_of_le (by omega) (le_refl _) (by rw [mStep]; omega)
+    rw [Nat.mul_comm (mStep S) (es.length + 2)]
+    omega
+  rw [h0, h2]
+  omega
+
+theorem mJ_le_mP (S : List (Nat ⊕ Nat)) (es : List EdgeTuple) (i k : Nat)
+    (hk : k < es.length) : mJ S es i k 0 + 2 ≤ mP S es i k := by
+  rw [mJ, mP_kstep S es i k hk, mStep]
+  omega
+
+theorem mJ_lt_jstep (S : List (Nat ⊕ Nat)) (es : List EdgeTuple) (i k j : Nat)
+    (hj : j < S.length) : mJ S es i k (j + 1) < mJ S es i k j := by
+  rw [mJ, mJ]
+  omega
+
+theorem mP_lt_mJ (S : List (Nat ⊕ Nat)) (es : List EdgeTuple) (i k j : Nat) :
+    mP S es i (k + 1) < mJ S es i k j := by
+  rw [mJ]
+  omega
+
+/-! ## The rounds, as one induction -/
+
+/-- **The pass's rounds**, as one strong induction on the measure: from the start of a pair, or
+from inside one, the machine halts, and accepts exactly when every pair it has left to check is
+told apart. -/
+theorem rounds {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    ∀ (n : Nat),
+      (∀ (i k : Nat), i ≤ bs.length → k ≤ bs.length → mP t.1 t.2.2.2.1 i k ≤ n →
+        ∃ (p : Nat) (c : TM2.Cfg alph QLbl St), p ≤ (n + 1) * ddRound bs.length ∧
+          runSteps clProgram p (pcfg bs i k) = some c ∧
+          (restP t.1 t.2.2.2.1 i k = true →
+            c = cfg .start (QLbl.sw .s13 .acc) bs [] (cst 0 0 0 0 0 0 0 0 0 0)) ∧
+          (restP t.1 t.2.2.2.1 i k = false → Halted clProgram c ∧ accepts c = false)) ∧
+      (∀ (i k j : Nat), i ≤ bs.length → k ≤ bs.length → j ≤ t.1.length →
+        i < t.2.2.2.1.length → k < t.2.2.2.1.length → mJ t.1 t.2.2.2.1 i k j ≤ n →
+        ∃ (p : Nat) (c : TM2.Cfg alph QLbl St), p ≤ (n + 1) * ddRound bs.length ∧
+          runSteps clProgram p (jcfg bs i k j) = some c ∧
+          (restJ t.1 t.2.2.2.1 i k j = true →
+            c = cfg .start (QLbl.sw .s13 .acc) bs [] (cst 0 0 0 0 0 0 0 0 0 0)) ∧
+          (restJ t.1 t.2.2.2.1 i k j = false → Halted clProgram c ∧ accepts c = false)) := by
+  intro n
+  induction n using Nat.strong_induction_on with
+  | _ n ih =>
+    have hdd : 0 < ddRound bs.length := by rw [ddRound]; omega
+    constructor
+    · -- from the start of a pair
+      intro i k hile hkle hfuel
+      by_cases hi : t.2.2.2.1.length ≤ i
+      · -- every pair has been checked
+        obtain ⟨p, hp, hrun⟩ := r_iover h i k hile hkle hi
+        refine ⟨p, cfg .start (QLbl.sw .s13 .acc) bs [] (cst 0 0 0 0 0 0 0 0 0 0), ?_, hrun,
+          fun _ => rfl, fun hf => absurd (restP_iover (S := t.1) hi) (by rw [hf]; simp)⟩
+        have h1 : ddRound bs.length ≤ (n + 1) * ddRound bs.length :=
+          Nat.le_mul_of_pos_left _ (by omega)
+        omega
+      · obtain ⟨e, he⟩ : ∃ e, t.2.2.2.1[i]? = some e := by
+          cases hget : t.2.2.2.1[i]? with
+          | none => rw [List.getElem?_eq_none_iff] at hget; omega
+          | some e => exact ⟨e, rfl⟩
+        by_cases hk : t.2.2.2.1.length ≤ k
+        · -- the second index ran past the edges
+          obtain ⟨p1, hp1, hrun1⟩ := r_kover h i k hile hkle hk e he
+          have hlt : mP t.1 t.2.2.2.1 (i + 1) (i + 2) < n := by
+            have := mP_lt_kover t.1 t.2.2.2.1 i k (by omega) hk
+            omega
+          have hesle := edges_len_le2 h
+          obtain ⟨p2, c2, hp2, hrun2, hgood, hbad⟩ :=
+            (ih _ hlt).1 (i + 1) (i + 2) (by omega) (by omega) (le_refl _)
+          refine ⟨p1 + p2, c2, ?_, (RunsTo.trans hrun1 hrun2), ?_, ?_⟩
+          · have h2 : (mP t.1 t.2.2.2.1 (i + 1) (i + 2) + 1) * ddRound bs.length
+                ≤ n * ddRound bs.length := Nat.mul_le_mul_right _ (by omega)
+            have h3 : (n + 1) * ddRound bs.length = n * ddRound bs.length + ddRound bs.length :=
+              Nat.succ_mul n (ddRound bs.length)
+            omega
+          · intro htrue
+            exact hgood (by rw [← restP_kover (S := t.1) hk]; exact htrue)
+          · intro hfalse
+            exact hbad (by rw [← restP_kover (S := t.1) hk]; exact hfalse)
+        · obtain ⟨e', he'⟩ : ∃ e', t.2.2.2.1[k]? = some e' := by
+            cases hget : t.2.2.2.1[k]? with
+            | none => rw [List.getElem?_eq_none_iff] at hget; omega
+            | some e' => exact ⟨e', rfl⟩
+          by_cases hsrc : e.1 = e'.1
+          · by_cases hlet : e.2.1 = e'.2.1
+            · -- the sources and letters agree: the declared-state rounds
+              obtain ⟨p1, hp1, hrun1⟩ := r_src_same h i k hile hkle e e' he he' hsrc
+              obtain ⟨p2, hp2, hrun2⟩ := r_let_same h i k hile hkle e e' he he' hlet
+              have hlt2 : mJ t.1 t.2.2.2.1 i k 0 + 2 ≤ n := by
+                have := mJ_le_mP t.1 t.2.2.2.1 i k (by omega)
+                omega
+              have hlt : mJ t.1 t.2.2.2.1 i k 0 < n := by omega
+              obtain ⟨p3, c3, hp3, hrun3, hgood, hbad⟩ :=
+                (ih _ hlt).2 i k 0 hile hkle (by omega) (by omega) (by omega) (le_refl _)
+              refine ⟨p1 + p2 + p3, c3, ?_,
+                RunsTo.trans (RunsTo.trans hrun1 hrun2) hrun3, ?_, ?_⟩
+              · have h2 : (mJ t.1 t.2.2.2.1 i k 0 + 1) * ddRound bs.length
+                    ≤ (n - 1) * ddRound bs.length := Nat.mul_le_mul_right _ (by omega)
+                have h3 : (n + 1) * ddRound bs.length
+                    = (n - 1) * ddRound bs.length + ddRound bs.length + ddRound bs.length := by
+                  have h4 : n + 1 = (n - 1) + 1 + 1 := by omega
+                  rw [h4, Nat.succ_mul, Nat.succ_mul]
+                omega
+              · intro htrue
+                exact hgood (by rw [← restP_toJ he he' hsrc hlet]; exact htrue)
+              · intro hfalse
+                exact hbad (by rw [← restP_toJ he he' hsrc hlet]; exact hfalse)
+            · -- the letters differ
+              obtain ⟨p1, hp1, hrun1⟩ := r_src_same h i k hile hkle e e' he he' hsrc
+              obtain ⟨p2, hp2, hrun2⟩ := r_let_diff h i k hile hkle e e' he he' hlet
+              have hpd : tuplePairDiff t.1 e e' = true := by
+                rw [tuplePairDiff]
+                simp [hlet]
+              have hlt2 : mP t.1 t.2.2.2.1 i (k + 1) + 2 ≤ n := by
+                have h1 := mP_kstep t.1 t.2.2.2.1 i k (by omega)
+                have h2 : 4 ≤ mStep t.1 := by rw [mStep]; omega
+                omega
+              have hlt : mP t.1 t.2.2.2.1 i (k + 1) < n := by omega
+              have hesle := edges_len_le h
+              obtain ⟨p3, c3, hp3, hrun3, hgood, hbad⟩ :=
+                (ih _ hlt).1 i (k + 1) hile (by omega) (le_refl _)
+              refine ⟨p1 + p2 + p3, c3, ?_,
+                RunsTo.trans (RunsTo.trans hrun1 hrun2) hrun3, ?_, ?_⟩
+              · have h2 : (mP t.1 t.2.2.2.1 i (k + 1) + 1) * ddRound bs.length
+                    ≤ (n - 1) * ddRound bs.length := Nat.mul_le_mul_right _ (by omega)
+                have h3 : (n + 1) * ddRound bs.length
+                    = (n - 1) * ddRound bs.length + ddRound bs.length + ddRound bs.length := by
+                  have h4 : n + 1 = (n - 1) + 1 + 1 := by omega
+                  rw [h4, Nat.succ_mul, Nat.succ_mul]
+                omega
+              · intro htrue
+                exact hgood (by rw [← restP_kstep he he' hpd]; exact htrue)
+              · intro hfalse
+                exact hbad (by rw [← restP_kstep he he' hpd]; exact hfalse)
+          · -- the sources differ
+            obtain ⟨p1, hp1, hrun1⟩ := r_src_diff h i k hile hkle e e' he he' hsrc
+            have hpd : tuplePairDiff t.1 e e' = true := by
+              rw [tuplePairDiff]
+              simp [hsrc]
+            have hlt : mP t.1 t.2.2.2.1 i (k + 1) < n := by
+              have h1 := mP_kstep t.1 t.2.2.2.1 i k (by omega)
+              have h2 : 0 < mStep t.1 := by rw [mStep]; omega
+              omega
+            have hesle := edges_len_le h
+            obtain ⟨p2, c2, hp2, hrun2, hgood, hbad⟩ :=
+              (ih _ hlt).1 i (k + 1) hile (by omega) (le_refl _)
+            refine ⟨p1 + p2, c2, ?_, RunsTo.trans hrun1 hrun2, ?_, ?_⟩
+            · have h2 : (mP t.1 t.2.2.2.1 i (k + 1) + 1) * ddRound bs.length
+                  ≤ n * ddRound bs.length := Nat.mul_le_mul_right _ (by omega)
+              have h3 : (n + 1) * ddRound bs.length
+                  = n * ddRound bs.length + ddRound bs.length := Nat.succ_mul n _
+              omega
+            · intro htrue
+              exact hgood (by rw [← restP_kstep he he' hpd]; exact htrue)
+            · intro hfalse
+              exact hbad (by rw [← restP_kstep he he' hpd]; exact hfalse)
+    · -- inside a pair
+      intro i k j hile hkle hjle hi hk hfuel
+      · obtain ⟨e, he⟩ : ∃ e, t.2.2.2.1[i]? = some e := by
+          cases hget : t.2.2.2.1[i]? with
+          | none => rw [List.getElem?_eq_none_iff] at hget; omega
+          | some e => exact ⟨e, rfl⟩
+        · obtain ⟨e', he'⟩ : ∃ e', t.2.2.2.1[k]? = some e' := by
+            cases hget : t.2.2.2.1[k]? with
+            | none => rw [List.getElem?_eq_none_iff] at hget; omega
+            | some e' => exact ⟨e', rfl⟩
+          by_cases hj : t.1.length ≤ j
+          · -- every declared state agreed: the edges are equal
+            obtain ⟨p, c, hp, hrun, hhalt, hacc⟩ := r_dup h i k j (by omega)
+            refine ⟨p, c, ?_, hrun, ?_, fun _ => ⟨hhalt, hacc⟩⟩
+            · have h1 : ddRound bs.length ≤ (n + 1) * ddRound bs.length :=
+                Nat.le_mul_of_pos_left _ (by omega)
+              omega
+            · intro htrue
+              exact absurd (restJ_dup he he' hj) (by rw [htrue]; simp)
+          · obtain ⟨q, hq⟩ : ∃ q, t.1[j]? = some q := by
+              cases hget : t.1[j]? with
+              | none => rw [List.getElem?_eq_none_iff] at hget; omega
+              | some q => exact ⟨q, rfl⟩
+            by_cases hmem : (q ∈ e.2.2) ↔ (q ∈ e'.2.2)
+            · -- they agree on this state
+              obtain ⟨p1, hp1, hrun1⟩ :=
+                r_obs_agree h i k j hile hkle q hq e e' he he' hmem
+              have hlt : mJ t.1 t.2.2.2.1 i k (j + 1) < n := by
+                have := mJ_lt_jstep t.1 t.2.2.2.1 i k j (by omega)
+                omega
+              obtain ⟨p2, c2, hp2, hrun2, hgood, hbad⟩ :=
+                (ih _ hlt).2 i k (j + 1) hile hkle (by omega) hi hk (le_refl _)
+              have hstep : restJ t.1 t.2.2.2.1 i k j = restJ t.1 t.2.2.2.1 i k (j + 1) :=
+                restJ_jstep he he' hq (by
+                  rw [decide_eq_decide]
+                  exact hmem)
+              refine ⟨p1 + p2, c2, ?_, RunsTo.trans hrun1 hrun2, ?_, ?_⟩
+              · have h2 : (mJ t.1 t.2.2.2.1 i k (j + 1) + 1) * ddRound bs.length
+                    ≤ n * ddRound bs.length := Nat.mul_le_mul_right _ (by omega)
+                have h3 : (n + 1) * ddRound bs.length
+                    = n * ddRound bs.length + ddRound bs.length := Nat.succ_mul n _
+                omega
+              · intro htrue
+                exact hgood (by rw [← hstep]; exact htrue)
+              · intro hfalse
+                exact hbad (by rw [← hstep]; exact hfalse)
+            · -- they differ on this state: the pair is done
+              obtain ⟨p1, hp1, hrun1⟩ := r_obs_diff h i k j hile hkle q hq e e' he he' hmem
+              have hlt : mP t.1 t.2.2.2.1 i (k + 1) < n := by
+                have := mP_lt_mJ t.1 t.2.2.2.1 i k j
+                omega
+              have hesle := edges_len_le h
+              obtain ⟨p2, c2, hp2, hrun2, hgood, hbad⟩ :=
+                (ih _ hlt).1 i (k + 1) hile (by omega) (le_refl _)
+              have hstep : restJ t.1 t.2.2.2.1 i k j = restP t.1 t.2.2.2.1 i (k + 1) :=
+                restJ_jdiff he he' hq (by
+                  rw [ne_eq, decide_eq_decide]
+                  exact hmem)
+              refine ⟨p1 + p2, c2, ?_, RunsTo.trans hrun1 hrun2, ?_, ?_⟩
+              · have h2 : (mP t.1 t.2.2.2.1 i (k + 1) + 1) * ddRound bs.length
+                    ≤ n * ddRound bs.length := Nat.mul_le_mul_right _ (by omega)
+                have h3 : (n + 1) * ddRound bs.length
+                    = n * ddRound bs.length + ddRound bs.length := Nat.succ_mul n _
+                omega
+              · intro htrue
+                exact hgood (by rw [← hstep]; exact htrue)
+              · intro hfalse
+                exact hbad (by rw [← hstep]; exact hfalse)
+
 /-! ## The pass, and the decision
 
 The deduplication pass is the eighth; `Clause.pass1` … `Clause.pass7` decide the membership
 clauses and canonicality, and `Table.Pass.seq` composes all eight into one decision. -/
 
-namespace Task
-
-/-- **Open goal**: the deduplication pass itself. -/
-theorem pass8 {bs : List Bool} {t : QueryTuple} (_h : specQuery bs = some (t, [])) :
+/-- **The deduplication pass.** From the pass's entry, with the encoding on the input stack and
+every counter clear, the machine either hands the next pass exactly that configuration — when
+every two edges are told apart — or halts rejecting, within `ddSweep |bits|` transitions. -/
+theorem pass8 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
     Pass clProgram bs (QLbl.sw .s13 .kini) (QLbl.sw .s13 .acc) (ddSweep bs.length)
-      (tupleNodup t) := sorry
-
-end Task
+      (tupleNodup t) := by
+  have hcfg : (loc 0 0 0 0 0 : Ctr → List Unit) = cst 0 0 0 0 0 0 0 0 0 0 := by
+    rw [loc_noCtr, cst_noCtr]
+  have hexit : (cst 0 0 0 0 0 0 0 0 0 0 : Ctr → List Unit) = loc 0 0 0 0 0 := by
+    rw [loc_noCtr, cst_noCtr]
+  -- the entry: the second edge index starts one past the first
+  have hkini : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s13 .kini) bs [] (cst 0 0 0 0 0 0 0 0 0 0)) (pcfg bs 0 1) := by
+    have h' := Table.step_push (M := clProgram) (QLbl.sw .s13 .kini) (QLbl.sw .s13 .cdup)
+      (d := Ctr.ix2) rfl .start bs [] (cst 0 0 0 0 0 0 0 0 0 0)
+    rw [show (cst 0 0 0 0 0 0 0 0 0 0 : Ctr → List Unit) Ctr.ix2 = ([] : List Unit) from rfl,
+      show (() :: ([] : List Unit)) = List.replicate 1 () from rfl, cst_ix2] at h'
+    rw [pcfg]
+    exact RunsTo.one h'
+  -- the rounds
+  have hile : (0 : Nat) ≤ bs.length := by omega
+  have hesle := edges_len_le2 h
+  have hasle := (states_idx_le h).2
+  obtain ⟨p, c, hp, hrun, hgood, hbad⟩ :=
+    (rounds h (mP t.1 t.2.2.2.1 0 1)).1 0 1 hile (by omega) (le_refl _)
+  have hstart : restP t.1 t.2.2.2.1 0 1 = tupleNodup t := by
+    rw [restP_start, tupleNodup]
+  -- the bound
+  have hX : 16 ≤ (bs.length + 4) * (bs.length + 4) :=
+    Nat.mul_le_mul (show 4 ≤ bs.length + 4 by omega) (show 4 ≤ bs.length + 4 by omega)
+  have hY : (bs.length + 1) * ((bs.length + 4) * (bs.length + 4))
+      ≤ (bs.length + 4) * ((bs.length + 4) * (bs.length + 4)) :=
+    Nat.mul_le_mul_right _ (by omega)
+  have hYe : (bs.length + 1) * ((bs.length + 4) * (bs.length + 4))
+      = bs.length * ((bs.length + 4) * (bs.length + 4))
+        + (bs.length + 4) * (bs.length + 4) :=
+    Nat.succ_mul bs.length ((bs.length + 4) * (bs.length + 4))
+  have h1 : t.2.2.2.1.length * (mStep t.1 * (t.2.2.2.1.length + 2))
+      ≤ bs.length * ((bs.length + 4) * (bs.length + 4)) :=
+    Nat.mul_le_mul (by omega) (Nat.mul_le_mul (by rw [mStep]; omega) (by omega))
+  have h2 : (t.2.2.2.1.length - 1) * mStep t.1 ≤ bs.length * (bs.length + 4) :=
+    Nat.mul_le_mul (by omega) (by rw [mStep]; omega)
+  have h3 : bs.length * (bs.length + 4) ≤ (bs.length + 4) * (bs.length + 4) :=
+    Nat.mul_le_mul_right _ (by omega)
+  have hmeas : mP t.1 t.2.2.2.1 0 1 + 1
+      ≤ (bs.length + 4) * ((bs.length + 4) * (bs.length + 4))
+        + (bs.length + 4) * (bs.length + 4) := by
+    rw [mP, show t.2.2.2.1.length - 0 = t.2.2.2.1.length from rfl]
+    omega
+  refine ⟨1 + p, c, ?_, ?_, ?_, ?_⟩
+  · rw [ddSweep]
+    have h4 : ((bs.length + 4) * ((bs.length + 4) * (bs.length + 4))
+        + (bs.length + 4) * (bs.length + 4) + 1) * ddRound bs.length
+        = ((bs.length + 4) * ((bs.length + 4) * (bs.length + 4))
+          + (bs.length + 4) * (bs.length + 4)) * ddRound bs.length + ddRound bs.length :=
+      Nat.succ_mul _ _
+    have h5 : (mP t.1 t.2.2.2.1 0 1 + 1) * ddRound bs.length
+        ≤ ((bs.length + 4) * ((bs.length + 4) * (bs.length + 4))
+          + (bs.length + 4) * (bs.length + 4)) * ddRound bs.length :=
+      Nat.mul_le_mul_right _ hmeas
+    have h6 : 1 ≤ ddRound bs.length := by rw [ddRound]; omega
+    omega
+  · rw [hcfg]
+    exact RunsTo.trans hkini hrun
+  · intro htrue
+    rw [hgood (by rw [hstart]; exact htrue), hexit]
+  · intro hfalse
+    exact hbad (by rw [hstart]; exact hfalse)
 
 /-- **The machine decides the clause on every bit string.** It halts within `clBound |bits|`
 transitions and accepts **iff** the bits are a complete query encoding all of whose rules
@@ -1669,7 +2162,7 @@ theorem clReader_decides (bs : List Bool) :
       have hs12345 := Table.Pass.seq hs1234 (pass5 hq)
       have hs6 := Table.Pass.seq hs12345 (pass6 hq)
       have hs7 := Table.Pass.seq hs6 (pass7 hq)
-      have hall := Table.Pass.seq hs7 (Task.pass8 hq)
+      have hall := Table.Pass.seq hs7 (pass8 hq)
       obtain ⟨j2, c, hj2, hrun2, hhalt, hiff, hfmt⟩ := Table.Pass.decides hall rfl
       refine ⟨costQueryB t + 1 + (bs.length + 1) + j2, c, ?_,
         RunsTo.trans (clEnter hq) hrun2, hhalt, ?_, ?_⟩

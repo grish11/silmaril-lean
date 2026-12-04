@@ -733,7 +733,8 @@ def ddRound (L : Nat) : Nat :=
 
 /-- **The deduplication pass**: a round per declared state per pair of edges, plus each pair's
 source and letter tests, the pair bookkeeping and the handover. -/
-def ddSweep (L : Nat) : Nat := ((L + 1) * (L + 1) * (L + 3) + 1) * ddRound L
+def ddSweep (L : Nat) : Nat :=
+  ((L + 4) * ((L + 4) * (L + 4)) + (L + 4) * (L + 4) + 1) * ddRound L
 
 /-- **The machine's transition bound**: six membership sweeps, the canonicality pass and the
 deduplication pass, each round a traversal and a scan. -/
