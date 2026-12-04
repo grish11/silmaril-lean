@@ -3609,19 +3609,21 @@ theorem joinStepBound_mono {W NA NA' NB NB' NACC : Nat} (hA : NA ≤ NA') (hB : 
 One iteration per option store, the accumulator carried from each step to the next, halting on
 the actual end of the framed sequence. -/
 
-theorem fold_run (states : List (Nat ⊕ Nat)) (NB : Nat) {tl after : List WSym}
-    (hend : SeqEnd tl after) :
+theorem fold_run_gen (states : List (Nat ⊕ Nat)) (NB : Nat) (tl : List WSym) (jb : Nat)
+    (exitOf : List WSym → WSt → TM2.Cfg wAlph WLbl WSt)
+    (hbase : ∀ (w : WSt) (acc : List WSym), ∃ (w' : WSt),
+      RunsTo wProgram jb (wcfg .over w (wska [] [] acc [] tl [] [] [] [] [])) (exitOf acc w')) :
     ∀ (optStores : List (List (List Bool))) (accM : List (List Bool))
       (D : List (List (Nat ⊕ Nat))) (w : WSt),
       (∀ a ∈ accM, ∃ T, a = maskFor states T) → accM.Nodup →
       (∀ T, T ∈ D ↔ ∃ a ∈ accM, T = maskOf states a) →
       (∀ opts ∈ optStores, (∀ b ∈ opts, ∃ T, b = maskFor states T) ∧ opts.length ≤ NB) →
       ∃ (j : Nat) (w' : WSt) (res : List (List Bool)),
-        j ≤ optStores.length * foldStepBound states.length NB + 1 ∧
+        j ≤ optStores.length * foldStepBound states.length NB + jb ∧
         RunsTo wProgram j
           (wcfg .over w (wska [] [] (storeSyms (accM.map maskToks)) []
             (seqSyms (optStores.map (fun opts => opts.map maskToks)) ++ tl) [] [] [] [] []))
-          (whlt w' (wska [] [] (storeSyms (res.map maskToks)) [] after [] [] [] [] [])) ∧
+          (exitOf (storeSyms (res.map maskToks)) w') ∧
         (∀ T, T ∈ Obligation.joinAll states id
             (optStores.map (fun ms => ms.map (maskOf states))) D
           ↔ ∃ m ∈ res, T = maskOf states m) ∧
@@ -3631,24 +3633,10 @@ theorem fold_run (states : List (Nat ⊕ Nat)) (NB : Nat) {tl after : List WSym}
   induction optStores with
   | nil =>
     intro accM D w hmask hnodup hden _
-    refine ⟨1, ?_, accM, by omega, ?_, ?_, hnodup, hmask,
+    obtain ⟨w', hrun⟩ := hbase w (storeSyms (accM.map maskToks))
+    refine ⟨jb, w', accM, by omega, ?_, ?_, hnodup, hmask,
       maskList_length_le_two_pow states accM hnodup hmask⟩
-    case refine_1 => exact { w with sym := if after = tl then none else some WSym.esep }
-    · rcases hend with _ | _
-      · have hcand : (wska ([] : List WSym) [] (storeSyms (accM.map maskToks)) [] [] [] [] []
-            [] []) .cand = [] := wska_at_cand ..
-        have h := step_over_nil w (wska ([] : List WSym) [] (storeSyms (accM.map maskToks)) []
-          [] [] [] [] [] []) hcand
-        simpa only [List.map_nil, seqSyms, List.flatMap_nil, List.nil_append, ite_true]
-          using RunsTo.one h
-      · have h := step_over_esep w (wska ([] : List WSym) [] (storeSyms (accM.map maskToks)) []
-          (WSym.esep :: after) [] [] [] [] []) after (wska_at_cand ..)
-        rw [wska_cand] at h
-        have hne : ¬ (after = WSym.esep :: after) := by
-          intro hc
-          exact absurd (congrArg List.length hc) (by simp)
-        simpa only [List.map_nil, seqSyms, List.flatMap_nil, List.nil_append,
-          ite_eq_right hne] using RunsTo.one h
+    · simpa only [List.map_nil, seqSyms, List.flatMap_nil, List.nil_append] using hrun
     · intro T
       simp only [List.map_nil, Obligation.joinAll]
       exact hden T
@@ -3729,6 +3717,72 @@ theorem fold_run (states : List (Nat ⊕ Nat)) (NB : Nat) {tl after : List WSym}
     · intro T
       rw [List.map_cons, Obligation.joinAll]
       exact hsem2 T
+
+
+/-- **The fold that halts**: at the end of the stack, or at the sequence marker, leaving
+everything below it. -/
+theorem fold_run (states : List (Nat ⊕ Nat)) (NB : Nat) {tl after : List WSym}
+    (hend : SeqEnd tl after) (optStores : List (List (List Bool))) (accM : List (List Bool))
+    (D : List (List (Nat ⊕ Nat))) (w : WSt)
+    (hmask : ∀ a ∈ accM, ∃ T, a = maskFor states T) (hnodup : accM.Nodup)
+    (hden : ∀ T, T ∈ D ↔ ∃ a ∈ accM, T = maskOf states a)
+    (hopts : ∀ opts ∈ optStores, (∀ b ∈ opts, ∃ T, b = maskFor states T) ∧ opts.length ≤ NB) :
+    ∃ (j : Nat) (w' : WSt) (res : List (List Bool)),
+      j ≤ optStores.length * foldStepBound states.length NB + 1 ∧
+      RunsTo wProgram j
+        (wcfg .over w (wska [] [] (storeSyms (accM.map maskToks)) []
+          (seqSyms (optStores.map (fun opts => opts.map maskToks)) ++ tl) [] [] [] [] []))
+        (whlt w' (wska [] [] (storeSyms (res.map maskToks)) [] after [] [] [] [] [])) ∧
+      (∀ T, T ∈ Obligation.joinAll states id
+          (optStores.map (fun ms => ms.map (maskOf states))) D
+        ↔ ∃ m ∈ res, T = maskOf states m) ∧
+      res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧
+      res.length ≤ 2 ^ states.length :=
+  fold_run_gen states NB tl 1
+    (fun acc w' => whlt w' (wska [] [] acc [] after [] [] [] [] []))
+    (by
+      intro w acc
+      rcases hend with _ | _
+      · refine ⟨{ w with sym := none }, ?_⟩
+        exact RunsTo.one (step_over_nil w (wska [] [] acc [] [] [] [] [] [] [])
+          (wska_at_cand ..))
+      · refine ⟨{ w with sym := some WSym.esep }, ?_⟩
+        have h := step_over_esep w (wska [] [] acc [] (WSym.esep :: after) [] [] [] [] [])
+          after (wska_at_cand ..)
+        rw [wska_cand] at h
+        exact RunsTo.one h)
+    optStores accM D w hmask hnodup hden hopts
+
+/-- **The fold that continues**: the sequence ends at a continuation mark, and the machine goes
+on to the merge phase with its output on the store stack. -/
+theorem fold_run_cont (states : List (Nat ⊕ Nat)) (NB : Nat) (rest : List WSym)
+    (optStores : List (List (List Bool))) (accM : List (List Bool))
+    (D : List (List (Nat ⊕ Nat))) (w : WSt)
+    (hmask : ∀ a ∈ accM, ∃ T, a = maskFor states T) (hnodup : accM.Nodup)
+    (hden : ∀ T, T ∈ D ↔ ∃ a ∈ accM, T = maskOf states a)
+    (hopts : ∀ opts ∈ optStores, (∀ b ∈ opts, ∃ T, b = maskFor states T) ∧ opts.length ≤ NB) :
+    ∃ (j : Nat) (w' : WSt) (res : List (List Bool)),
+      j ≤ optStores.length * foldStepBound states.length NB + 1 ∧
+      RunsTo wProgram j
+        (wcfg .over w (wska [] [] (storeSyms (accM.map maskToks)) []
+          (seqSyms (optStores.map (fun opts => opts.map maskToks)) ++ WSym.kmark :: rest)
+          [] [] [] [] []))
+        (wcfg .m1 w' (wska [] [] (storeSyms (res.map maskToks)) [] rest [] [] [] [] [])) ∧
+      (∀ T, T ∈ Obligation.joinAll states id
+          (optStores.map (fun ms => ms.map (maskOf states))) D
+        ↔ ∃ m ∈ res, T = maskOf states m) ∧
+      res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧
+      res.length ≤ 2 ^ states.length :=
+  fold_run_gen states NB (WSym.kmark :: rest) 1
+    (fun acc w' => wcfg .m1 w' (wska [] [] acc [] rest [] [] [] [] []))
+    (by
+      intro w acc
+      refine ⟨{ w with sym := some WSym.kmark }, ?_⟩
+      have h := step_over_kmark w (wska [] [] acc [] (WSym.kmark :: rest) [] [] [] [] [])
+        rest (wska_at_cand ..)
+      rw [wska_cand] at h
+      exact RunsTo.one h)
+    optStores accM D w hmask hnodup hden hopts
 
 /-- **`Obligation.joinAll` on the machine.** The fold starts from the singleton zero mask — the
 one empty obligation set, which is `Obligation.joinStart` — and halts on the actual end of the
@@ -4300,6 +4354,87 @@ theorem select_layerStores_denote (states : List (Nat ⊕ Nat))
   rw [show (maskOf states ∘ maskFor states) = Saturation.canon states from by
     funext T; exact maskOf_maskFor states T]
   exact map_self_of_canon states _ (fun T hT => hcanon q T hT)
+
+/-- The option stores a gather selects out of a table's layer: masks, and no more than the
+table's own bound on each entry. -/
+theorem layerStores_opts (states : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat ⊕ Nat))
+    (NB : Nat) (bits : List Bool) (hNB : ∀ q, (Obligation.tableLookup tab q).length ≤ NB) :
+    ∀ opts ∈ selectStores bits (layerStores states tab),
+      (∀ b ∈ opts, ∃ T, b = maskFor states T) ∧ opts.length ≤ NB := by
+  intro opts hopts
+  have hmem := selectStores_mem bits (layerStores states tab) opts hopts
+  rw [layerStores, List.mem_map] at hmem
+  obtain ⟨q, _, hq⟩ := hmem
+  refine ⟨?_, ?_⟩
+  · intro b hb
+    rw [← hq, List.mem_map] at hb
+    obtain ⟨T, _, hT⟩ := hb
+    exact ⟨T, hT.symm⟩
+  · rw [← hq, List.length_map]
+    exact hNB q
+
+/-- The accumulator a fold starts from denotes `Obligation.joinStart`. -/
+theorem joinStart_den (states : List (Nat ⊕ Nat)) :
+    ∀ T, T ∈ Obligation.joinStart states
+      ↔ ∃ a ∈ [maskFor states []], T = maskOf states a := by
+  intro T
+  rw [Obligation.joinStart, List.mem_singleton]
+  constructor
+  · intro h
+    exact ⟨maskFor states [], List.mem_singleton_self _, by rw [maskOf_maskFor]; exact h⟩
+  · intro ⟨a, ha, hT⟩
+    rw [List.mem_singleton] at ha
+    rw [hT, ha, maskOf_maskFor]
+
+/-- **Gather and fold, continuing.** The same program as `gatherJoin_machine`, with the
+continuation mark: instead of halting, the machine arrives at the merge phase with the fold's
+output on the store stack and the layer back on the candidate stack. -/
+theorem gatherJoin_cont (states : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat ⊕ Nat))
+    (NB : Nat) (bits : List Bool) (rest : List WSym) (w : WSt)
+    (hlen : bits.length = states.length) (heq : w.eq = false)
+    (hcanon : ∀ q, ∀ T ∈ Obligation.tableLookup tab q, T = Saturation.canon states T)
+    (hNB : ∀ q, (Obligation.tableLookup tab q).length ≤ NB) :
+    ∃ (j : Nat) (w' : WSt) (res : List (List Bool)),
+      j ≤ gatherJoinBound states.length NB states.length
+            (layerSyms (layerStores states tab)).length ∧
+      RunsTo wProgram j
+        (wcfg .sl0 w (wska (maskSyms bits) [] [] []
+          (layerSyms (layerStores states tab) ++ rest) [] [] [] [] []))
+        (wcfg .m1 w' (wska [] [] (storeSyms (res.map maskToks)) []
+          (layerSyms (layerStores states tab) ++ rest) [] [] [] [] [])) ∧
+      (∀ T, T ∈ Obligation.joinAll states (Obligation.tableLookup tab) (maskOf states bits)
+          (Obligation.joinStart states) ↔ ∃ m ∈ res, T = maskOf states m) ∧
+      res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧
+      res.length ≤ 2 ^ states.length := by
+  have hlenS : bits.length = (layerStores states tab).length := by
+    rw [layerStores, List.length_map]; exact hlen
+  obtain ⟨j1, w1, hj1, hrun1⟩ := gather_whole (layerStores states tab) bits rest w hlenS
+  rw [hlen, ← zeroStore_syms states,
+    show markOf w = WSym.kmark from by simp only [markOf, heq, Bool.false_eq_true,
+      reduceIte]] at hrun1
+  obtain ⟨j2, w2, res, hj2, hrun2, hsem2, hnd2, hmk2, hcap2⟩ :=
+    fold_run_cont states NB (layerSyms (layerStores states tab) ++ rest)
+      (selectStores bits (layerStores states tab)) [maskFor states []]
+      (Obligation.joinStart states) w1
+      (fun a ha => ⟨[], by rw [List.mem_singleton] at ha; exact ha⟩) (List.nodup_singleton _)
+      (joinStart_den states) (layerStores_opts states tab NB bits hNB)
+  simp only [List.map_cons, List.map_nil] at hrun2
+  rw [← layerSyms] at hrun2
+  refine ⟨j1 + j2, w2, res, ?_, RunsTo.trans hrun1 hrun2, ?_, hnd2, hmk2, hcap2⟩
+  · have hM : (selectStores bits (layerStores states tab)).length ≤ states.length := by
+      have h := selectStores_length_le bits (layerStores states tab)
+      omega
+    have hmul : (selectStores bits (layerStores states tab)).length
+        * foldStepBound states.length NB
+          ≤ states.length * foldStepBound states.length NB :=
+      Nat.mul_le_mul hM (le_refl _)
+    rw [gatherJoinBound, joinAllBound]
+    rw [hlen] at hj1
+    omega
+  · intro T
+    rw [select_layerStores_denote states tab bits hlen hcanon,
+      joinAll_map states (Obligation.tableLookup tab)] at hsem2
+    exact hsem2 T
 
 /-- **The gather and the fold, as one machine program.** The obligation mask selects stores out
 of a frozen layer, the machine lays them in front of the sequence marker, and the fold consumes
