@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Computability.Pds.Store.Defs
 import Silmaril.Proofs.Computability.Pds.Store
+import Silmaril.Proofs.Computability.Pds.Store.Mask
 
 public section
 
@@ -1065,6 +1066,100 @@ theorem layer_table (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) N
 theorem entryStepBound_mono {W NB SL SM SM' SA SA' : Nat} (hM : SM ≤ SM') (hA : SA ≤ SA') :
     entryStepBound W NB SL SM SA ≤ entryStepBound W NB SL SM' SA' :=
   Proofs.Computability.Pds.Store.entryStepBound_mono hM hA
+
+/-! ## From an encoded edge's obligation tail to a mask
+
+The layer runs above read **masks**, and until now they were supplied. This is the converter
+that writes one, on the machine, from the data a round actually holds: the declaration list and
+an edge's obligation tail, both in `Encode`'s token encoding.
+
+| phase | labels | what it does |
+| --- | --- | --- |
+| split | `s0`–`s2` | drop the tail's unary count, write a record separator after every terminator, and lay the records down as the store a lookup reads |
+| write | `c0`–`c8` | one bit per declaration: the declaration goes on the key, the store's own append-if-absent answers, the bit is written, and an absent declaration's appended record is taken straight back off |
+
+The lookup's exit reads a mark (`bmark`) and comes back to the bit writer instead of entering
+the candidate loop, so **the lookup itself is reused**, not re-implemented. Tagged indexes are
+distinct records (`encState_injective`), and duplicate declarations are read one position at a
+time, so they get equal bits.
+
+```
+splitBound NT ST        = NT + 2*ST + 4
+bitBound ST KQ NT       = insertBound (ST + KQ + 1) KQ (NT + 1) + 4*KQ + 10
+maskBound W ST KQ NT    = W * bitBound ST KQ NT + (W + 4)
+tailMaskBound W NT ST KQ = splitBound NT ST + maskBound W ST KQ NT
+```
+
+Polynomial in the encoded sizes: the target count `NT`, the split store's symbol count `ST`, the
+longest declaration encoding `KQ` and the declaration count `W`. Under this topic's store cap —
+a canonical store holds at most `2 ^ W` records — one mask therefore costs a single exponential
+in the declaration count, since `ST` and `NT` are bounded by the stored edge's own size. -/
+
+/-- The declarations, and an edge's targets, as the store of records a lookup reads. -/
+theorem stateStore_cons (x : Nat ⊕ Nat) (xs : List (Nat ⊕ Nat)) :
+    stateStore (x :: xs) = (encState x).map WSym.tok ++ WSym.sep :: stateStore xs :=
+  Proofs.Computability.Pds.Store.stateStore_cons x xs
+
+theorem stateStore_length (xs : List (Nat ⊕ Nat)) :
+    (stateStore xs).length = (xs.flatMap encState).length + xs.length :=
+  Proofs.Computability.Pds.Store.stateStore_length xs
+
+/-- **What the splitting pass writes**, on an encoded state list: exactly that store. -/
+theorem splitToks_states (xs : List (Nat ⊕ Nat)) :
+    splitToks (xs.flatMap encState) = stateStore xs :=
+  Proofs.Computability.Pds.Store.splitToks_states xs
+
+/-- **Tagged indexes are different records.** A control location and an auxiliary state with the
+same index never answer each other's lookups. -/
+theorem encState_injective : Function.Injective encState :=
+  Proofs.Computability.Pds.Store.encState_injective
+
+theorem mem_stateStore (q : Nat ⊕ Nat) (targets : List (Nat ⊕ Nat)) :
+    (encState q ∈ targets.map encState) ↔ q ∈ targets :=
+  Proofs.Computability.Pds.Store.mem_stateStore q targets
+
+/-- **One declaration's bit**: the store machine's own append-if-absent answers, and the target
+store comes back exactly — an absent declaration's appended record is taken straight off. -/
+theorem bit_run (targets : List (Nat ⊕ Nat)) (q : Nat ⊕ Nat) (qs : List (Nat ⊕ Nat))
+    (tl cb : List WSym) (w : WSt) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ insertBound ((stateStore targets).length + (encState q).length + 1)
+            (encState q).length (targets.length + 1) + 4 * (encState q).length + 10 ∧
+      RunsTo wProgram j
+        (wcfg .c0 w (wska [] [] (stateStore targets) []
+          (stateStore (q :: qs) ++ WSym.ssep :: tl) cb [] [] [] []))
+        (wcfg .c0 w' (wska [] [] (stateStore targets) []
+          (stateStore qs ++ WSym.ssep :: tl)
+          (bitSym (decide (q ∈ targets)) :: cb) [] [] [] [])) :=
+  Proofs.Computability.Pds.Store.bit_run targets q qs tl cb w
+
+/-- **The mask, written**: one bit per declaration, in declaration order, then the record laid
+down — with the target store restored exactly. -/
+theorem mask_run (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (tl : List WSym) (w : WSt)
+    (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ maskBound states.length (stateStore targets).length KQ targets.length ∧
+      RunsTo wProgram j
+        (wcfg .c0 w (wska [] [] (stateStore targets) []
+          (stateStore states ++ WSym.ssep :: tl) [] [] [] [] []))
+        (whlt w' (wska [] [] (stateStore targets) [] tl []
+          (maskSyms (maskFor states targets) ++ [WSym.sep]) [] [] [])) :=
+  Proofs.Computability.Pds.Store.mask_run states targets KQ tl w hKQ
+
+/-- **From an edge's obligation tail to its mask, as one machine run.** The tail is exactly what
+`Encode.encEdge` puts after the head the generation scan matches (`Thms.edgeHead_prefix` **is**
+`Obligation.edgesFrom`), and what comes out is exactly `maskFor states targets` — the element
+`edgeMasks` holds for that edge, written by the machine rather than supplied. -/
+theorem tailMask_machine (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (tl : List WSym)
+    (w : WSt) (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ tailMaskBound states.length targets.length (stateStore targets).length KQ ∧
+      RunsTo wProgram j
+        (wcfg .s0 w (wska [] [] [] [] (stateStore states ++ WSym.ssep :: tl) [] [] []
+          (tailSyms targets ++ [WSym.sep]) []))
+        (whlt w' (wska [] [] (stateStore targets) [] tl []
+          (maskSyms (maskFor states targets) ++ [WSym.sep]) [] [] [])) :=
+  Proofs.Computability.Pds.Store.tailMask_machine states targets KQ tl w hKQ
 
 /-! ## The simulation
 

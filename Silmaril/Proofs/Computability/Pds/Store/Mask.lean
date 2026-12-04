@@ -196,8 +196,8 @@ theorem split_run :
         funext k
         by_cases hk : k = WStk.pbk
         · subst hk
-          simp only [Function.update_self, splitToks, ite_true, List.reverse_append,
-            List.reverse_cons, List.reverse_nil, List.nil_append, List.append_assoc,
+          simp only [Function.update_self, splitToks, ite_true, 
+            List.reverse_cons, List.nil_append, List.append_assoc,
             List.cons_append, List.nil_append]
         · by_cases hk2 : k = WStk.npre
           · subst hk2
@@ -225,8 +225,8 @@ theorem split_run :
         funext k
         by_cases hk : k = WStk.pbk
         · subst hk
-          simp only [Function.update_self, splitToks, ht, ite_false, List.reverse_append,
-            List.reverse_cons, List.reverse_nil, List.nil_append, List.append_assoc,
+          simp only [Function.update_self, splitToks, ht, ite_false, 
+            List.reverse_cons, List.nil_append, List.append_assoc,
             List.cons_append, List.nil_append]
         · by_cases hk2 : k = WStk.npre
           · subst hk2

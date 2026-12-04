@@ -915,6 +915,9 @@ def maskToks (m : List Bool) : List Tok := m.map fun b => if b then Tok.s else T
 /-- A record read back as a mask. -/
 def toMask (r : List Tok) : List Bool := r.map fun t => t == Tok.s
 
+/-- One bit, as a symbol: a set bit is the token `s`, a clear bit `u`. -/
+def bitSym (b : Bool) : WSym := WSym.tok (if b then Tok.s else Tok.u)
+
 /-- A mask's symbols, as the join reads and writes them. -/
 def maskSyms (m : List Bool) : List WSym := (maskToks m).map WSym.tok
 

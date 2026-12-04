@@ -2414,8 +2414,6 @@ deduplicates — which is what caps a fold's accumulator at `2 ^ states.length` 
 were enumerated on the way. -/
 
 /-- A mask bit, as a symbol. -/
-def bitSym (b : Bool) : WSym := WSym.tok (if b then Tok.s else Tok.u)
-
 theorem maskSyms_eq (m : List Bool) : maskSyms m = m.map bitSym := by
   simp only [maskSyms, maskToks, List.map_map, Function.comp_def]
   rfl
