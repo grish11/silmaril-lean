@@ -18,8 +18,8 @@ open Turing
 
 /-! ## The decision -/
 
-/-- **The machine decides the whole rules clause of the checker's validity, on every bit
-string.** It halts within `clBound |bits|` transitions — a uniform polynomial in the input
+/-- **The machine decides the rules clause and the edges' membership clause of the checker's
+validity, on every bit string.** It halts within `clBound |bits|` transitions — a uniform polynomial in the input
 length — and accepts **iff** the bits are a complete query encoding (the decoder's own
 full-input syntax check) all of whose rules satisfy `Checker.ruleOk`: source and every target
 location among the declared states, popped symbol among the declared letters.
@@ -42,36 +42,91 @@ theorem clReader_initList (bs : List Bool) :
 
 /-! ## The clause, at the source level -/
 
-/-- **The clause is `Checker.ruleOk` for every rule** of the query the tuple denotes. -/
+/-- **The rules clause is `Checker.ruleOk` for every rule** of the query the tuple denotes. -/
 theorem tupleClause_rulesClause (t : QueryTuple) : tupleClause t = rulesClause (toQuery t) :=
   Proofs.Computability.Pds.Clause.tupleClause_rulesClause t
 
-/-- And it is exactly what the three sweeps decide: the rules' sources, their popped symbols,
-and the control locations of all their targets. -/
+/-- **And the edge clause is the edge clause** of that query: each edge's source and letter
+declared, and each obligation a declared **auxiliary** state. -/
+theorem tupleEdges_edgeClause (t : QueryTuple) : tupleEdges t = edgeClause (toQuery t) :=
+  Proofs.Computability.Pds.Clause.tupleEdges_edgeClause t
+
+/-- The edge clause is what the last three sweeps decide. -/
+theorem tupleEdges_eq (t : QueryTuple) :
+    tupleEdges t =
+      (((t.2.2.2.1.flatMap esrcKeys).all fun k => decide (k ∈ t.1)) &&
+        ((t.2.2.2.1.flatMap eletKeys).all fun k => decide (idxOf k ∈ t.2.1)) &&
+          ((t.2.2.2.1.flatMap eobKeys).all fun k => decide (k ∈ t.1) && k.isRight)) :=
+  Proofs.Computability.Pds.Clause.tupleEdges_eq t
+
+/-- The rules clause is what the first three sweeps decide: the rules' sources, their popped
+symbols, and the control locations of all their targets. -/
 theorem tupleClause_eq (t : QueryTuple) :
     tupleClause t =
-      (((t.2.2.1.flatMap srcKeys).all fun ki => decide ((Sum.inl ki : Nat ⊕ Nat) ∈ t.1)) &&
-        ((t.2.2.1.flatMap popKeys).all fun ki => decide (ki ∈ t.2.1)) &&
-          ((t.2.2.1.flatMap locKeys).all fun ki =>
-            decide ((Sum.inl ki : Nat ⊕ Nat) ∈ t.1))) :=
+      (((t.2.2.1.flatMap srcKeys).all fun k => decide (k ∈ t.1)) &&
+        ((t.2.2.1.flatMap popKeys).all fun k => decide (idxOf k ∈ t.2.1)) &&
+          ((t.2.2.1.flatMap locKeys).all fun k => decide (k ∈ t.1))) :=
   Proofs.Computability.Pds.Clause.tupleClause_eq t
 
 /-- **The machine's language, in source terms.** -/
 theorem clLang_iff (bs : List Bool) :
     clLang bs = true ↔
-      ∃ t : QueryTuple, specQuery bs = some (t, []) ∧ rulesClause (toQuery t) = true :=
+      ∃ t : QueryTuple, specQuery bs = some (t, []) ∧
+        rulesClause (toQuery t) = true ∧ edgeClause (toQuery t) = true :=
   Proofs.Computability.Pds.Clause.clLang_iff bs
 
 /-- **On coded token strings it is a condition on the decoded query**: the string decodes, and
 every rule of the query it decodes to satisfies `Checker.ruleOk`. -/
 theorem clLang_tokensBits (ts : List Tok) :
     clLang (tokensBits ts) = true ↔
-      ∃ q : Query, Encode.decQuery ts = some q ∧ rulesClause q = true :=
+      ∃ q : Query, Encode.decQuery ts = some q ∧ rulesClause q = true ∧
+        edgeClause q = true :=
   Proofs.Computability.Pds.Clause.clLang_tokensBits ts
 
-/-- **Every valid query satisfies the clause**: it is `Checker.valid`'s rules conjunct. -/
+/-- **Every valid query satisfies the rules clause**: it is `Checker.valid`'s rules
+conjunct. -/
 theorem rulesClause_of_valid {q : Query} (h : Checker.valid q = true) : rulesClause q = true :=
   Proofs.Computability.Pds.Clause.rulesClause_of_valid h
+
+/-- **And the edge clause**: its source and letter conditions are `Checker.edgeOk`'s first two
+conjuncts, its `isRight` test is `edgeOk`'s fourth (`Checker.edgeNoRoot`), and the obligations'
+scope **follows from** `edgeOk`'s canonicality conjunct — it is not that conjunct. -/
+theorem edgeClause_of_valid {q : Query} (h : Checker.valid q = true) : edgeClause q = true :=
+  Proofs.Computability.Pds.Clause.edgeClause_of_valid h
+
+/-! ## Canonicality, as a specification
+
+`Checker.edgeOk`'s third conjunct — `e.targets = Saturation.canon q.states e.targets`, where
+`canon states T = states.filter (· ∈ T)` — is **not** decided by this machine. These are its
+consequences, which is why a valid query is still accepted, and an exact characterization for
+the pass that would decide it. -/
+
+/-- **Canonicality implies scope**: every obligation of a canonical list is declared. The
+converse fails, so this machine's obligation check is strictly weaker than the conjunct. -/
+theorem canon_subset (states T : List (Nat ⊕ Nat)) (h : T = Saturation.canon states T) :
+    ∀ x ∈ T, x ∈ states :=
+  Proofs.Computability.Pds.Clause.canon_subset states T h
+
+/-- A canonical list is a **sublist** of the declared states: the conjunct fixes the order. -/
+theorem canon_sublist (states T : List (Nat ⊕ Nat)) (h : T = Saturation.canon states T) :
+    T.Sublist states :=
+  Proofs.Computability.Pds.Clause.canon_sublist states T h
+
+/-- And it is **not** duplicate-free in general: when the declared states repeat, a canonical
+obligation list repeats with them — so canonicality is not scope plus `Nodup` plus
+sortedness. -/
+theorem canon_dup :
+    ∃ (states T : List (Nat ⊕ Nat)), T = Saturation.canon states T ∧ ¬ T.Nodup :=
+  Proofs.Computability.Pds.Clause.canon_dup
+
+/-- **The canonicality walk is the fixed point.** Reading the declared states and the
+obligation list together, with a membership test at each declared state, decides
+`T = canon states T` exactly — duplicate declared states included. This is the specification
+of the next concrete pass: a scan of the obligation list per declared state, with the
+obligation list consumed in lockstep. -/
+theorem canonWalk_iff (T states rest : List (Nat ⊕ Nat)) :
+    canonWalk T states rest = true ↔ rest = Saturation.canon states T :=
+  Proofs.Computability.Pds.Clause.canonWalk_iff T states rest
 
 /-! ## The three passes
 
@@ -83,7 +138,7 @@ which is all the wiring of this machine is. -/
 theorem pass1 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
     Pass clProgram bs (QLbl.lst (.ls' .s1 .states) LPos.l1)
       (QLbl.lst (.ls' .s2 .states) LPos.l1) (clSweep bs.length)
-      ((t.2.2.1.flatMap srcKeys).all fun ki => decide ((Sum.inl ki : Nat ⊕ Nat) ∈ t.1)) :=
+      ((t.2.2.1.flatMap srcKeys).all fun k => decide (k ∈ t.1)) :=
   Proofs.Computability.Pds.Clause.pass1 h
 
 /-- **The second**: every rule's popped symbol is a declared letter — the same traversal, a
@@ -91,16 +146,41 @@ different key, and the **alphabet** as the table. -/
 theorem pass2 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
     Pass clProgram bs (QLbl.lst (.ls' .s2 .states) LPos.l1)
       (QLbl.lst (.ls' .s3 .states) LPos.l1) (clSweep bs.length)
-      ((t.2.2.1.flatMap popKeys).all fun ki => decide (ki ∈ t.2.1)) :=
+      ((t.2.2.1.flatMap popKeys).all fun k => decide (idxOf k ∈ t.2.1)) :=
   Proofs.Computability.Pds.Clause.pass2 h
 
 /-- **The third**: every target of every rule has a declared control location. The dispatch is
 **inside** a rule, at each target, with the same global skip countdown. -/
 theorem pass3 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
-    Pass clProgram bs (QLbl.lst (.ls' .s3 .states) LPos.l1) (QLbl.sw .s3 .acc)
-      (clSweep bs.length)
-      ((t.2.2.1.flatMap locKeys).all fun ki => decide ((Sum.inl ki : Nat ⊕ Nat) ∈ t.1)) :=
+    Pass clProgram bs (QLbl.lst (.ls' .s3 .states) LPos.l1)
+      (QLbl.lst (.ls' .s4 .states) LPos.l1) (clSweep bs.length)
+      ((t.2.2.1.flatMap locKeys).all fun k => decide (k ∈ t.1)) :=
   Proofs.Computability.Pds.Clause.pass3 h
+
+/-- **The fourth**: every edge's source state is declared. The key is a **serialized state**,
+read with the tallying state field, so a control root and an auxiliary state with the same
+index are different keys. -/
+theorem pass4 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    Pass clProgram bs (QLbl.lst (.ls' .s4 .states) LPos.l1)
+      (QLbl.lst (.ls' .s5 .states) LPos.l1) (clSweep bs.length)
+      ((t.2.2.2.1.flatMap esrcKeys).all fun k => decide (k ∈ t.1)) :=
+  Proofs.Computability.Pds.Clause.pass4 h
+
+/-- **The fifth**: every edge's letter is declared — the alphabet as the table again. -/
+theorem pass5 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    Pass clProgram bs (QLbl.lst (.ls' .s5 .states) LPos.l1)
+      (QLbl.lst (.ls' .s6 .states) LPos.l1) (clSweep bs.length)
+      ((t.2.2.2.1.flatMap eletKeys).all fun k => decide (idxOf k ∈ t.2.1)) :=
+  Proofs.Computability.Pds.Clause.pass5 h
+
+/-- **The sixth**: every obligation of every edge is a declared state **and** carries the `r`
+tag. The dispatch is inside an edge, and the second test is the key's own tag — which is
+`Checker.edgeNoRoot` for that obligation, decided with no second scan. -/
+theorem pass6 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    Pass clProgram bs (QLbl.lst (.ls' .s6 .states) LPos.l1) (QLbl.sw .s6 .acc)
+      (clSweep bs.length)
+      ((t.2.2.2.1.flatMap eobKeys).all fun k => decide (k ∈ t.1) && k.isRight) :=
+  Proofs.Computability.Pds.Clause.pass6 h
 
 /-! ## What the sweeps are built from -/
 
@@ -110,15 +190,15 @@ theorem readsQuery_cl : ReadsQuery clProgram :=
   Proofs.Computability.Pds.Clause.readsQuery_cl
 
 /-- The declared-states table, for the sweeps that scan it. -/
-theorem tblStates_ok (s : Sweep) (hs : s ≠ .s2) :
+theorem tblStates_ok (s : Sweep) (hs : s ≠ .s2) (hs5 : s ≠ .s5) :
     TblGenOk clProgram (tblStates s) encStateB (fun x => 2 * idxOf x + 4) idxOf tagOf :=
-  Proofs.Computability.Pds.Clause.tblStates_ok s hs
+  Proofs.Computability.Pds.Clause.tblStates_ok s hs hs5
 
 /-- The alphabet table, with the states field as its prelude — the operation's table
-selection. -/
-theorem tblLetters_ok :
-    TblGenOk clProgram tblLetters encNum (fun n => 2 * n + 2) id (fun _ => 0) :=
-  Proofs.Computability.Pds.Clause.tblLetters_ok
+selection, used by the second and fifth sweeps. -/
+theorem tblLettersAt_ok (s : Sweep) (hs : s = .s2 ∨ s = .s5) :
+    TblGenOk clProgram (tblLettersAt s) encNum (fun n => 2 * n + 2) id (fun _ => 0) :=
+  Proofs.Computability.Pds.Clause.tblLettersAt_ok s hs
 
 /-- A sweep's traversal prefix: the declared states and letters re-read, the rule count
 loaded. -/
@@ -133,27 +213,42 @@ theorem clPassA (s : Sweep) {bs : List Bool} {t : QueryTuple} {rest : List Bool}
           (loc i sk 0 t.2.2.1.length 0)) :=
   Proofs.Computability.Pds.Clause.clPassA s h i sk o
 
-/-- Skipping a rule, on the first two sweeps: the compiled rule field. -/
-theorem skipRule (s : Sweep) (hs : s ≠ .s3) (L : Nat) (r : RuleTuple) (x x' o : List Bool)
-    (sk rem i : Nat) (hxL : x.length ≤ L) (hrem : rem ≤ L)
-    (hspec : (fRule s).spec x = some (r, x')) :
+/-- Skipping an edge, on the sweeps that dispatch at the edges list: the compiled edge
+field. -/
+theorem skipEdge (s : Sweep) (hs : s ≠ .s6) (L : Nat)
+    (hdsp0 : clProgram (QLbl.sw s .dsp)
+      = loopCtr .skip (QLbl.tag (.st' s .es) NPos.p1) (QLbl.sw s .kt1))
+    (e : EdgeTuple) (x x' o : List Bool) (sk rem i : Nat) (hxL : x.length ≤ L) (hrem : rem ≤ L)
+    (hspec : (fEdge s).spec x = some (e, x')) :
     ∃ (j : Nat) (c : List Bool), j ≤ 2 * L + 1 ∧ x = c ++ x' ∧ RunsTo clProgram j
       (cfg .start (QLbl.sw s .dsp) x o (loc i (sk + 1) 0 rem 0))
-      (cfg .start (QLbl.lst (.ls' s .rules) LPos.loop) x' (c.reverse ++ o)
+      (cfg .start (QLbl.lst (.ls' s .edges) LPos.loop) x' (c.reverse ++ o)
         (loc i sk 0 rem 0)) :=
-  Proofs.Computability.Pds.Clause.skipRule s hs L r x x' o sk rem i hxL hrem hspec
+  Proofs.Computability.Pds.Clause.skipEdge s hs L hdsp0 e x x' o sk rem i hxL hrem hspec
 
-/-- Locating a target **inside** a rule, on the third sweep. -/
-theorem s3_locateTarget (L i rem : Nat) (ts : List TargetTuple) (x y o : List Bool)
-    (sk ki : Nat) (hxL : x.length ≤ L) (hrem : rem ≤ L)
-    (hc : decCountB (fTarget .s3).spec ts.length x = some (ts, y))
-    (hk : (ts.map fun tg => tg.1)[sk]? = some ki) :
-    ∃ (j : Nat) (c inp : List Bool), j ≤ ts.length * (2 * L + 3) + (2 * L + 5) ∧
+/-- Reading an edge's source as a **tagged** key: the tallying state field puts its tag on
+`keyTag` and its index on `key`. -/
+theorem teeESrc (L : Nat) (e : EdgeTuple) (x x' o : List Bool) (sk rem i : Nat)
+    (k : Nat ⊕ Nat) (hxL : x.length ≤ L) (hrem : rem ≤ L)
+    (hspec : (fEdge .s4).spec x = some (e, x')) (hki : (esrcKeys e)[sk]? = some k) :
+    ∃ (j : Nat) (c inp : List Bool), j ≤ 2 * L + 6 ∧ x = c ++ inp ∧
+      RunsTo clProgram j
+        (cfg .start (QLbl.sw .s4 .dsp) x o (loc i sk 0 rem 0))
+        (cfg .start (QLbl.sw .s4 .park) inp (c.reverse ++ o)
+          (locT i 0 0 0 (idxOf k) (tagOf k))) :=
+  Proofs.Computability.Pds.Clause.teeESrc L e x x' o sk rem i k hxL hrem hspec hki
+
+/-- Locating an obligation **inside** an edge, on the sixth sweep, read as a tagged key. -/
+theorem s6_locateOb (L i rem : Nat) (os : List (Nat ⊕ Nat)) (x y o : List Bool) (sk : Nat)
+    (k : Nat ⊕ Nat) (hxL : x.length ≤ L) (hrem : rem ≤ L)
+    (hc : decCountB (fEOb .s6).spec os.length x = some (os, y)) (hk : os[sk]? = some k) :
+    ∃ (j : Nat) (c inp : List Bool), j ≤ os.length * (2 * L + 3) + (2 * L + 7) ∧
       x = c ++ inp ∧
       RunsTo clProgram j
-        (cfg .start (QLbl.lst (.ls' .s3 .targets) LPos.loop) x o
-          (locI i sk 0 ts.length rem 0))
-        (cfg .start (QLbl.sw .s3 .park) inp (c.reverse ++ o) (loc i 0 0 0 ki)) :=
-  Proofs.Computability.Pds.Clause.s3_locateTarget L i rem ts x y o sk ki hxL hrem hc hk
+        (cfg .start (QLbl.lst (.ls' .s6 .etargets) LPos.loop) x o
+          (locI i sk 0 os.length rem 0))
+        (cfg .start (QLbl.sw .s6 .park) inp (c.reverse ++ o)
+          (locT i 0 0 0 (idxOf k) (tagOf k))) :=
+  Proofs.Computability.Pds.Clause.s6_locateOb L i rem os x y o sk k hxL hrem hc hk
 
 end Silmaril.Computability.Pds.Clause

@@ -2109,8 +2109,7 @@ theorem locTI_uses_eob (s : Sweep) (i sk bk n1 rem key tag : Nat) (d : Ctr)
     (hd : (fEOb s).uses d = true) : locTI i sk bk n1 rem key tag d = [] := by
   revert hd
   cases d <;>
-    simp [locTI, wst, rsts, rstsI, Clause.fEOb, fStateAt, fNumAt, tagF, unaryF, usesOr,
-      usesNone]
+    simp [locTI, wst, rstsI, Clause.fEOb, fStateAt, fNumAt, tagF, unaryF, usesOr, usesNone]
 
 /-- The traversal's prefix inside an edge: the source and the letter are read plainly and the
 obligations' count is loaded onto the inner counter. -/

@@ -348,23 +348,23 @@ and get it back. -/
 
 theorem loc_c0 (ix sk bk rem key m : Nat) :
     Function.update (loc ix sk bk rem key) .c0 (List.replicate m ()) = loc ix sk bk m key := by
-  funext d; cases d <;> simp [loc, locT, locTI, wst, rsts, rstsI]
+  funext d; cases d <;> simp [loc, locT, wst, rsts, rstsI]
 
 theorem loc_key (ix sk bk rem key m : Nat) :
     Function.update (loc ix sk bk rem key) .key (List.replicate m ()) = loc ix sk bk rem m := by
-  funext d; cases d <;> simp [loc, locT, locTI, wst, rsts, rstsI]
+  funext d; cases d <;> simp [loc, locT, wst, rsts, rstsI]
 
 theorem loc_skip (ix sk bk rem key m : Nat) :
     Function.update (loc ix sk bk rem key) .skip (List.replicate m ()) = loc ix m bk rem key := by
-  funext d; cases d <;> simp [loc, locT, locTI, wst, rsts, rstsI]
+  funext d; cases d <;> simp [loc, locT, wst, rsts, rstsI]
 
 theorem loc_idx (ix sk bk rem key m : Nat) :
     Function.update (loc ix sk bk rem key) .idx (List.replicate m ()) = loc m sk bk rem key := by
-  funext d; cases d <;> simp [loc, locT, locTI, wst, rsts, rstsI]
+  funext d; cases d <;> simp [loc, locT, wst, rsts, rstsI]
 
 theorem loc_bk3 (ix sk bk rem key m : Nat) :
     Function.update (loc ix sk bk rem key) .bk3 (List.replicate m ()) = loc ix sk m rem key := by
-  funext d; cases d <;> simp [loc, locT, locTI, wst, rsts, rstsI]
+  funext d; cases d <;> simp [loc, locT, wst, rsts, rstsI]
 
 theorem vfl_flag_val (ix fl key : Nat) : vfl ix fl key .flag = List.replicate fl () := rfl
 
@@ -423,27 +423,27 @@ theorem locT_keyTag (ix sk bk rem key tag m : Nat) :
 theorem locTI_c0 (ix sk bk n1 rem key tag m : Nat) :
     Function.update (locTI ix sk bk n1 rem key tag) .c0 (List.replicate m ())
       = locTI ix sk bk n1 m key tag := by
-  funext d; cases d <;> simp [locTI, wst, rsts, rstsI]
+  funext d; cases d <;> simp [locTI, wst, rstsI]
 
 theorem locTI_c1 (ix sk bk n1 rem key tag m : Nat) :
     Function.update (locTI ix sk bk n1 rem key tag) .c1 (List.replicate m ())
       = locTI ix sk bk m rem key tag := by
-  funext d; cases d <;> simp [locTI, wst, rsts, rstsI]
+  funext d; cases d <;> simp [locTI, wst, rstsI]
 
 theorem locTI_key (ix sk bk n1 rem key tag m : Nat) :
     Function.update (locTI ix sk bk n1 rem key tag) .key (List.replicate m ())
       = locTI ix sk bk n1 rem m tag := by
-  funext d; cases d <;> simp [locTI, wst, rsts, rstsI]
+  funext d; cases d <;> simp [locTI, wst, rstsI]
 
 theorem locTI_keyTag (ix sk bk n1 rem key tag m : Nat) :
     Function.update (locTI ix sk bk n1 rem key tag) .keyTag (List.replicate m ())
       = locTI ix sk bk n1 rem key m := by
-  funext d; cases d <;> simp [locTI, wst, rsts, rstsI]
+  funext d; cases d <;> simp [locTI, wst, rstsI]
 
 theorem locTI_skip (ix sk bk n1 rem key tag m : Nat) :
     Function.update (locTI ix sk bk n1 rem key tag) .skip (List.replicate m ())
       = locTI ix m bk n1 rem key tag := by
-  funext d; cases d <;> simp [locTI, wst, rsts, rstsI]
+  funext d; cases d <;> simp [locTI, wst, rstsI]
 
 theorem locTI_locI (ix sk bk n1 rem key : Nat) :
     locTI ix sk bk n1 rem key 0 = locI ix sk bk n1 rem key := rfl
