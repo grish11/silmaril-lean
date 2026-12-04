@@ -925,48 +925,53 @@ theorem b_exhEdges (L : Nat) (s : Sweep) (hs6 : s ≠ .s6)
 
 /-- **The checked edge's own prefix**: its source and letter are read plainly and the outer
 list's remaining count is dropped, so the scan sees its obligation list as the table. -/
-theorem b_target (L i j m key tag n : Nat) (e : EdgeTuple) (x rest o : List Bool)
-    (hxL : x.length ≤ L) (hn : n ≤ L) (hspec : (fEdge .s7).spec x = some (e, rest)) :
+theorem b_target (s : Sweep) (hs6 : s ≠ .s6)
+    (hqen : numCont (.sn' s .qen) = QLbl.num (.sn' s .qew) NPos.p1)
+    (hqc0 : clProgram (QLbl.sw s .qc0) = clearStmt .c0 (QLbl.sw s .qc0) (QLbl.sw s .tl1))
+    (L i j m key tag fl n : Nat) (e : EdgeTuple) (x rest o : List Bool)
+    (hxL : x.length ≤ L) (hn : n ≤ L) (hspec : (fEdge s).spec x = some (e, rest)) :
     ∃ (c mid : List Bool) (p : Nat), p ≤ 5 * L + 1 ∧ x = c ++ mid ∧
       mid = encNum e.2.2.length ++ (e.2.2.flatMap encStateB ++ rest) ∧
       RunsTo clProgram p
-        (cfg .start (QLbl.tag (.st' .s7 .qes) NPos.p1) x o (cst i j m 0 0 0 key tag 0 n))
-        (cfg .start (QLbl.sw .s7 .tl1) mid (c.reverse ++ o) (cst i j m 0 0 0 key tag 0 0)) := by
-  obtain ⟨m1, m2, hs1, hb1, hs2, hb2, hs3⟩ := edge_parts .s7 hspec
-  have hsrc : RunsTo clProgram ((fQSource .s7).cost e.1)
-      (cfg .start (QLbl.tag (.st' .s7 .qes) NPos.p1) x o (cst i j m 0 0 0 key tag 0 n))
-      (cfg .start (QLbl.num (.sn' .s7 .qew) NPos.p1) m1 ((encStateB e.1).reverse ++ o)
-        (cst i j m 0 0 0 key tag 0 n)) :=
-    (fQSource_valid .s7).run e.1 x m1 o (cst i j m 0 0 0 key tag 0 n) hs1
-      (fun d hd => cst_uses_qsource .s7 i j m 0 0 0 key tag 0 n d hd)
-  have hletField : Valid clProgram (unaryF (QLbl.num (.sn' .s7 .qew) NPos.p1)
-      (QLbl.sw .s7 .qc0)) :=
-    Grammar.unaryF_valid (QLbl.num (.sn' .s7 .qew) NPos.p1) (QLbl.num (.sn' .s7 .qew) NPos.p2)
-      (QLbl.sw .s7 .qc0) rfl rfl
+        (cfg .start (QLbl.tag (.st' s .qes) NPos.p1) x o (cst i j m 0 0 0 key tag fl n))
+        (cfg .start (QLbl.sw s .tl1) mid (c.reverse ++ o) (cst i j m 0 0 0 key tag fl 0)) := by
+  obtain ⟨m1, m2, hs1, hb1, hs2, hb2, hs3⟩ := edge_parts s hspec
+  have hrun0 := (fQSource_valid s).run e.1 x m1 o (cst i j m 0 0 0 key tag fl n) hs1
+    (fun d hd => cst_uses_qsource s i j m 0 0 0 key tag fl n d hd)
+  have hsrc : RunsTo clProgram ((fQSource s).cost e.1)
+      (cfg .start (QLbl.tag (.st' s .qes) NPos.p1) x o (cst i j m 0 0 0 key tag fl n))
+      (cfg .start (QLbl.num (.sn' s .qew) NPos.p1) m1 ((encStateB e.1).reverse ++ o)
+        (cst i j m 0 0 0 key tag fl n)) := by
+    rw [show (fQSource s).exit = numCont (.sn' s .qen) from rfl, hqen] at hrun0
+    exact hrun0
+  have hletField : Valid clProgram (unaryF (QLbl.num (.sn' s .qew) NPos.p1)
+      (QLbl.sw s .qc0)) :=
+    Grammar.unaryF_valid (QLbl.num (.sn' s .qew) NPos.p1) (QLbl.num (.sn' s .qew) NPos.p2)
+      (QLbl.sw s .qc0) rfl rfl
   have hlet : RunsTo clProgram (2 * e.2.1 + 2)
-      (cfg .start (QLbl.num (.sn' .s7 .qew) NPos.p1) m1 ((encStateB e.1).reverse ++ o)
-        (cst i j m 0 0 0 key tag 0 n))
-      (cfg .start (QLbl.sw .s7 .qc0) m2
+      (cfg .start (QLbl.num (.sn' s .qew) NPos.p1) m1 ((encStateB e.1).reverse ++ o)
+        (cst i j m 0 0 0 key tag fl n))
+      (cfg .start (QLbl.sw s .qc0) m2
         ((encNum e.2.1).reverse ++ ((encStateB e.1).reverse ++ o))
-        (cst i j m 0 0 0 key tag 0 n)) :=
-    hletField.run e.2.1 m1 m2 ((encStateB e.1).reverse ++ o) (cst i j m 0 0 0 key tag 0 n) hs2
+        (cst i j m 0 0 0 key tag fl n)) :=
+    hletField.run e.2.1 m1 m2 ((encStateB e.1).reverse ++ o) (cst i j m 0 0 0 key tag fl n) hs2
       (fun d hd => by simp [unaryF, usesNone] at hd)
   have hclr : RunsTo clProgram (n + 1)
-      (cfg .start (QLbl.sw .s7 .qc0) m2
+      (cfg .start (QLbl.sw s .qc0) m2
         ((encNum e.2.1).reverse ++ ((encStateB e.1).reverse ++ o))
-        (cst i j m 0 0 0 key tag 0 n))
-      (cfg .start (QLbl.sw .s7 .tl1) m2
+        (cst i j m 0 0 0 key tag fl n))
+      (cfg .start (QLbl.sw s .tl1) m2
         ((encNum e.2.1).reverse ++ ((encStateB e.1).reverse ++ o))
-        (cst i j m 0 0 0 key tag 0 0)) := by
+        (cst i j m 0 0 0 key tag fl 0)) := by
     have h := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
-      (L := QLbl.sw .s7 .qc0) (cont := QLbl.sw .s7 .tl1) (d := Ctr.c0) rfl n .start m2
+      (L := QLbl.sw s .qc0) (cont := QLbl.sw s .tl1) (d := Ctr.c0) hqc0 n .start m2
       ((encNum e.2.1).reverse ++ ((encStateB e.1).reverse ++ o))
-      (cst i j m 0 0 0 key tag 0 n) rfl
+      (cst i j m 0 0 0 key tag fl n) rfl
     rw [cst_c0_nil] at h
     exact h
   have hm2 : m2 = encNum e.2.2.length ++ (e.2.2.flatMap encStateB ++ rest) := by
-    have h := (fEObs_valid .s7 (by decide)).sound e.2.2 m2 rest hs3
-    rw [show (fEObs .s7).enc = encListB encStateB from rfl, encListB, List.append_assoc] at h
+    have h := (fEObs_valid s hs6).sound e.2.2 m2 rest hs3
+    rw [show (fEObs s).enc = encListB encStateB from rfl, encListB, List.append_assoc] at h
     exact h
   have hsrcle : 2 * idxOf e.1 + 4 ≤ L := by
     have h2 := Silmaril.Proofs.Computability.Pds.Work.length_encStateB e.1
@@ -977,11 +982,11 @@ theorem b_target (L i j m key tag n : Nat) (e : EdgeTuple) (x rest o : List Bool
     rw [hb1, List.length_append] at hxL
     rw [hb2, List.length_append] at hxL
     omega
-  have hcost : (fQSource .s7).cost e.1 ≤ 2 * idxOf e.1 + 4 := by
+  have hcost : (fQSource s).cost e.1 ≤ 2 * idxOf e.1 + 4 := by
     cases e.1 <;>
       simp [Clause.fQSource, fStateAt, fNumAt, tagF, unaryF, costTag, costNum, idxOf] <;> omega
   refine ⟨encStateB e.1 ++ encNum e.2.1, m2,
-    (fQSource .s7).cost e.1 + (2 * e.2.1 + 2) + (n + 1), by omega, ?_, hm2, ?_⟩
+    (fQSource s).cost e.1 + (2 * e.2.1 + 2) + (n + 1), by omega, ?_, hm2, ?_⟩
   · rw [hb1, hb2, List.append_assoc]
   · have hchain := RunsTo.trans (RunsTo.trans hsrc hlet) hclr
     rw [List.reverse_append, List.append_assoc]
@@ -990,33 +995,42 @@ theorem b_target (L i j m key tag n : Nat) (e : EdgeTuple) (x rest o : List Bool
 /-- **The round's prelude**, whole: the edge index onto the countdown, the fields, the edges it
 skips and the checked edge's prefix — ending where the table's length prefix is read, with the
 counters exactly as it found them. -/
-theorem b_prelude {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
-    (i j m key tag : Nat) (e : EdgeTuple) (he : t.2.2.2.1[i]? = some e) :
+theorem b_prelude (s : Sweep) (hs6 : s ≠ .s6) (hs1 : s ≠ .s1) (hs2 : s ≠ .s2) (hs3 : s ≠ .s3)
+    (hexit : (fRules s).exit = QLbl.lst (.ls' s .edges) LPos.l1)
+    (hl2 : clProgram (QLbl.lst (.ls' s .edges) LPos.l2)
+      = numSecondCtr .c0 (QLbl.lst (.ls' s .edges) LPos.l1)
+        (QLbl.lst (.ls' s .edges) LPos.loop))
+    (hdsp : clProgram (QLbl.sw s .edsp) = loopCtr .skip (QLbl.tag (.st' s .es) NPos.p1)
+      (QLbl.tag (.st' s .qes) NPos.p1))
+    (hloop : clProgram (QLbl.lst (.ls' s .edges) LPos.loop)
+      = loopCtr .c0 (QLbl.sw s .edsp) (QLbl.sw s .exh))
+    (hqen : numCont (.sn' s .qen) = QLbl.num (.sn' s .qew) NPos.p1)
+    (hqc0 : clProgram (QLbl.sw s .qc0) = clearStmt .c0 (QLbl.sw s .qc0) (QLbl.sw s .tl1))
+    {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (i j m key tag fl ix : Nat) (hixle : ix ≤ bs.length)
+    (hdup : RunsTo clProgram (2 * ix + 2)
+      (cfg .start (QLbl.sw s .cdup) bs [] (cst i j m 0 0 0 key tag fl 0))
+      (cfg .start (QLbl.lst (.ls' s .states) LPos.l1) bs []
+        (cst i j m ix 0 0 key tag fl 0)))
+    (e : EdgeTuple) (he : t.2.2.2.1[ix]? = some e) :
     ∃ (p : Nat) (pre mid r1 : List Bool),
       p ≤ bs.length * (2 * bs.length + 3) + (14 * bs.length + 10) ∧ bs = pre ++ mid ∧
       mid = encNum e.2.2.length ++ (e.2.2.flatMap encStateB ++ r1) ∧
       RunsTo clProgram p
-        (cfg .start (QLbl.sw .s7 .cdup) bs [] (cst i j m 0 0 0 key tag 0 0))
-        (cfg .start (QLbl.sw .s7 .tl1) mid pre.reverse (cst i j m 0 0 0 key tag 0 0)) := by
-  have hi : i ≤ bs.length := by
-    have hle := edges_len_le h
-    have : i < t.2.2.2.1.length := by
-      by_contra hc
-      rw [List.getElem?_eq_none (by omega)] at he
-      simp at he
-    omega
-  have hdup := b_dup .s7 rfl rfl i j m key tag 0 bs []
+        (cfg .start (QLbl.sw s .cdup) bs [] (cst i j m 0 0 0 key tag fl 0))
+        (cfg .start (QLbl.sw s .tl1) mid pre.reverse (cst i j m 0 0 0 key tag fl 0)) := by
+  have hi : ix ≤ bs.length := hixle
   obtain ⟨j1, c1, x1, y1, hj1, hbs1, hesle, hx1L, hc1, hrun1⟩ :=
-    b_prefix .s7 (by decide) (by decide) (by decide) rfl rfl h i j m i key tag 0 []
+    b_prefix s hs1 hs2 hs3 hexit hl2 h i j m ix key tag fl []
   obtain ⟨j2, c2, inp, rest, n, hj2, hsp2, hinpL, hspec2, hn, hrun2⟩ :=
-    b_locateEdge bs.length .s7 (by decide) rfl rfl i j m key tag 0 t.2.2.2.1 x1 y1
-      (c1.reverse ++ []) i e hx1L hc1 he
+    b_locateEdge bs.length s hs6 hdsp hloop i j m key tag fl t.2.2.2.1 x1 y1
+      (c1.reverse ++ []) ix e hx1L hc1 he
   obtain ⟨c3, mid, p3, hp3, hsp3, hmid, hrun3⟩ :=
-    b_target bs.length i j m key tag n e inp rest (c2.reverse ++ (c1.reverse ++ [])) hinpL
-      (by omega) hspec2
+    b_target s hs6 hqen hqc0 bs.length i j m key tag fl n e inp rest
+      (c2.reverse ++ (c1.reverse ++ [])) hinpL (by omega) hspec2
   have hmul : t.2.2.2.1.length * (2 * bs.length + 3) ≤ bs.length * (2 * bs.length + 3) :=
     Nat.mul_le_mul_right _ hesle
-  refine ⟨2 * i + 2 + j1 + j2 + p3, c1 ++ (c2 ++ c3), mid, rest, by omega, ?_, hmid, ?_⟩
+  refine ⟨2 * ix + 2 + j1 + j2 + p3, c1 ++ (c2 ++ c3), mid, rest, by omega, ?_, hmid, ?_⟩
   · rw [hbs1, hsp2, hsp3]
     simp only [List.append_assoc]
   · have hchain := RunsTo.trans (RunsTo.trans (RunsTo.trans hdup hrun1) hrun2) hrun3
@@ -1029,19 +1043,38 @@ theorem b_prelude {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t,
 /-- **The membership scan, as the round calls it**: from the parked configuration, with the
 declared state tallied as the key, the flag comes back holding exactly how many of the checked
 edge's obligations are that state — the encoding whole, the three indices untouched. -/
-theorem b_scan {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
-    (i j m : Nat) (k : Nat ⊕ Nat) (hk : idxOf k ≤ bs.length) (e : EdgeTuple)
-    (he : t.2.2.2.1[i]? = some e) (inp o : List Bool) (hsplit : o.reverse ++ inp = bs) :
+theorem b_scan (s : Sweep) (hs6 : s ≠ .s6) (hs1 : s ≠ .s1) (hs2 : s ≠ .s2) (hs3 : s ≠ .s3)
+    (hexit : (fRules s).exit = QLbl.lst (.ls' s .edges) LPos.l1)
+    (hl2 : clProgram (QLbl.lst (.ls' s .edges) LPos.l2)
+      = numSecondCtr .c0 (QLbl.lst (.ls' s .edges) LPos.l1)
+        (QLbl.lst (.ls' s .edges) LPos.loop))
+    (hdsp : clProgram (QLbl.sw s .edsp) = loopCtr .skip (QLbl.tag (.st' s .es) NPos.p1)
+      (QLbl.tag (.st' s .qes) NPos.p1))
+    (hloop : clProgram (QLbl.lst (.ls' s .edges) LPos.loop)
+      = loopCtr .c0 (QLbl.sw s .edsp) (QLbl.sw s .exh))
+    (hqen : numCont (.sn' s .qen) = QLbl.num (.sn' s .qew) NPos.p1)
+    (hqc0 : clProgram (QLbl.sw s .qc0) = clearStmt .c0 (QLbl.sw s .qc0) (QLbl.sw s .tl1))
+    (htbl : TblGenOk clProgram (tblPair s) encStateB (fun x => 2 * idxOf x + 4) idxOf tagOf)
+    {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (i j m : Nat) (k : Nat ⊕ Nat) (hk : idxOf k ≤ bs.length) (ix : Nat)
+    (hixle : ix ≤ bs.length)
+    (hdup : RunsTo clProgram (2 * ix + 2)
+      (cfg .start (QLbl.sw s .cdup) bs [] (cst i j m 0 0 0 (idxOf k) (tagOf k) 0 0))
+      (cfg .start (QLbl.lst (.ls' s .states) LPos.l1) bs []
+        (cst i j m ix 0 0 (idxOf k) (tagOf k) 0 0)))
+    (e : EdgeTuple) (he : t.2.2.2.1[ix]? = some e) (inp o : List Bool)
+    (hsplit : o.reverse ++ inp = bs) :
     ∃ (p : Nat), p ≤ bs.length * (2 * bs.length + 3) + (14 * bs.length + 10)
         + (bs.length + 1) * (10 * bs.length + 44) + (5 * bs.length + 5) ∧
       RunsTo clProgram p
-        (cfg .start (QLbl.sw .s7 .park) inp o (cst i j m 0 0 0 (idxOf k) (tagOf k) 0 0))
-        (cfg .start (QLbl.sw .s7 .rvd) [] bs.reverse
+        (cfg .start (QLbl.sw s .park) inp o (cst i j m 0 0 0 (idxOf k) (tagOf k) 0 0))
+        (cfg .start (QLbl.sw s .rvd) [] bs.reverse
           (cst i j m 0 0 0 (idxOf k) (tagOf k) (countMatches k e.2.2) 0)) := by
   have hmem : e ∈ t.2.2.2.1 := List.mem_of_getElem? he
   have hedge := edge_bits h e hmem
   obtain ⟨p, pre, mid, r1, hp, hbs, hmid, hpre⟩ :=
-    b_prelude h i j m (idxOf k) (tagOf k) e he
+    b_prelude s hs6 hs1 hs2 hs3 hexit hl2 hdsp hloop hqen hqc0 h i j m (idxOf k) (tagOf k) 0 ix
+      hixle hdup e he
   have hobsle : ∀ y ∈ e.2.2.map idxOf, y ≤ bs.length := by
     intro y hy
     obtain ⟨x, hx, hxy⟩ := List.mem_map.1 hy
@@ -1061,8 +1094,8 @@ theorem b_scan {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []
     have h4 : (encNum e.2.2.length).length = 2 * e.2.2.length + 2 :=
       Grammar.length_encNum e.2.2.length
     omega
-  obtain ⟨p2, hp2, hrun⟩ := Table.table_scan_gen (base := cnb i j m 0 0 0) tblCanon
-    tblCanon_ok k e.2.2 bs pre mid r1 inp o p 0 hbs hmid hsplit (by
+  obtain ⟨p2, hp2, hrun⟩ := Table.table_scan_gen (base := cnb i j m 0 0 0) (tblPair s)
+    htbl k e.2.2 bs pre mid r1 inp o p 0 hbs hmid hsplit (by
       rw [show wkey (cnb i j m 0 0 0) k 0 0 = cst i j m 0 0 0 (idxOf k) (tagOf k) 0 0 from rfl]
       exact hpre)
   have hscan : scanBoundG (idxOf k) (e.2.2.map idxOf)
@@ -1736,8 +1769,18 @@ theorem round_scan {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t
     a_walk .s7 (QLbl.sw .s7 .park) rfl rfl rfl rfl rfl rfl bs.length i j m t.1 x1 y1
       (c1.reverse ++ []) j q hx1L hc1 hq
   have hinv2 : (c2.reverse ++ (c1.reverse ++ [])).reverse ++ inp = bs := split_step hinv1 hsp2
+  have hile : i ≤ bs.length := by
+    have hle := edges_len_le h
+    have : i < t.2.2.2.1.length := by
+      by_contra hc
+      rw [List.getElem?_eq_none (by omega)] at he
+      simp at he
+    omega
   obtain ⟨p3, hp3, hrun3⟩ :=
-    b_scan h i j m q hkle e he inp (c2.reverse ++ (c1.reverse ++ [])) hinv2
+    b_scan .s7 (by decide) (by decide) (by decide) (by decide) rfl rfl rfl rfl rfl rfl
+      tblCanon_ok h i j m q hkle i hile
+      (b_dup .s7 rfl rfl i j m (idxOf q) (tagOf q) 0 bs []) e he inp
+      (c2.reverse ++ (c1.reverse ++ [])) hinv2
   have hmul : t.1.length * (2 * bs.length + 3) ≤ bs.length * (2 * bs.length + 3) :=
     Nat.mul_le_mul_right _ hasle
   refine ⟨j1 + j2 + p3, by omega, ?_⟩
