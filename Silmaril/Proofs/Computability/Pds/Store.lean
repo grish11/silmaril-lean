@@ -2067,4 +2067,186 @@ theorem round_run (W : Nat) (k p : List Tok) (rs : List (List Tok))
   rw [List.length_reverse, keySyms_length] at *
   omega
 
+/-! ## The generation step, on edges
+
+A record's head is its edge's source and letter, so the scan's prefix match **is**
+`Obligation.edgesFrom`, and the rehead replaces exactly the source and the letter. -/
+
+/-- Matching an edge record's head decides the edge's source and letter — because the head's two
+fields decode. -/
+theorem edgeHead_prefix_iff (q : Nat ⊕ Nat) (γ : Nat) (e : Edge (Nat ⊕ Nat) Nat) :
+    (edgeHead q γ).isPrefixOf (encEdge e) = true ↔ (e.source = q ∧ e.letter = γ) := by
+  constructor
+  · intro h
+    obtain ⟨t, ht⟩ := List.isPrefixOf_iff_prefix.1 h
+    rw [edgeHead, List.append_assoc] at ht
+    have h1 : decState (encEdge e) = some (q, encNat γ ++ t) := by
+      rw [← ht, Silmaril.Proofs.Computability.Pds.Encode.decState_encState]
+    have h2 : decState (encEdge e)
+        = some (e.source, encNat e.letter ++ encListWith encState e.targets) := by
+      rw [encEdge, List.append_assoc,
+        Silmaril.Proofs.Computability.Pds.Encode.decState_encState]
+    rw [h1] at h2
+    simp only [Option.some.injEq, Prod.mk.injEq] at h2
+    have h3 : decNat (encNat γ ++ t) = some (γ, t) :=
+      Silmaril.Proofs.Computability.Pds.Encode.decNat_encNat γ t
+    rw [h2.2, Silmaril.Proofs.Computability.Pds.Encode.decNat_encNat] at h3
+    simp only [Option.some.injEq, Prod.mk.injEq] at h3
+    exact ⟨h2.1.symm, h3.1⟩
+  · intro ⟨hs, hl⟩
+    refine List.isPrefixOf_iff_prefix.2 ⟨encListWith encState e.targets, ?_⟩
+    rw [edgeHead, encEdge, hs, hl, List.append_assoc]
+
+theorem edgeHead_prefix (q : Nat ⊕ Nat) (γ : Nat) (e : Edge (Nat ⊕ Nat) Nat) :
+    ((edgeHead q γ).isPrefixOf (encEdge e)) = (e.source == q && e.letter == γ) := by
+  cases h : (edgeHead q γ).isPrefixOf (encEdge e) with
+  | true =>
+    obtain ⟨h1, h2⟩ := (edgeHead_prefix_iff q γ e).1 h
+    rw [h1, h2]
+    simp
+  | false =>
+    have hnot : ¬ (e.source = q ∧ e.letter = γ) := by
+      intro hc
+      rw [(edgeHead_prefix_iff q γ e).2 hc] at h
+      exact absurd h (by simp)
+    by_cases hs : e.source = q
+    · by_cases hl : e.letter = γ
+      · exact absurd ⟨hs, hl⟩ hnot
+      · simp [hl]
+    · simp [hs]
+
+
+/-- And on a match, dropping the head leaves the obligation list's encoding — so writing a new
+head makes the record of the edge with a new source and letter and the **same** obligations. -/
+theorem edgeHead_drop (q : Nat ⊕ Nat) (γ : Nat) (src pop : Nat) (e : Edge (Nat ⊕ Nat) Nat)
+    (hs : e.source = q) (hl : e.letter = γ) :
+    edgeHead (Sum.inl src) pop ++ (encEdge e).drop (edgeHead q γ).length
+      = encEdge ⟨Sum.inl src, pop, e.targets⟩ := by
+  have henc : encEdge e = edgeHead q γ ++ encListWith encState e.targets := by
+    rw [encEdge, edgeHead, hs, hl, List.append_assoc]
+  rw [henc, List.drop_left, edgeHead, encEdge, List.append_assoc]
+
+/-- **The generation step is `edgesFrom` with a rehead.** -/
+theorem genRecs_edges (q : Nat ⊕ Nat) (γ : Nat) (src pop : Nat)
+    (es : List (Edge (Nat ⊕ Nat) Nat)) :
+    genRecs (edgeHead q γ) (edgeHead (Sum.inl src) pop) (es.map encEdge)
+      = (genEdges q γ src pop es).map encEdge := by
+  rw [genRecs, genEdges, List.filter_map, List.map_map, List.map_map]
+  have hfil : (fun r => (edgeHead q γ).isPrefixOf r) ∘ encEdge
+      = fun e => e.source == q && e.letter == γ := by
+    funext e
+    show (edgeHead q γ).isPrefixOf (encEdge e) = _
+    rw [edgeHead_prefix]
+  rw [hfil]
+  refine List.map_congr_left ?_
+  intro e he
+  have hmem := List.of_mem_filter he
+  simp only [Bool.and_eq_true, beq_iff_eq] at hmem
+  show edgeHead (Sum.inl src) pop ++ (encEdge e).drop (edgeHead q γ).length = _
+  exact edgeHead_drop q γ src pop e hmem.1 hmem.2
+
+/-! ## Against the saturation round
+
+For a rule with one target whose replacement word is one letter, `satCandidates` is exactly
+what the generation step produces: the lead sets of a one-letter word are the obligation lists
+of the edges that read it, and on a table of **canonical** obligation lists — which the
+validator decides — the canonicalization is the identity. -/
+
+/-- Choosing one lead set per target of a one-letter word: there is exactly one choice, the
+targets themselves. -/
+theorem sections_base (A : Automaton (Nat ⊕ Nat) Nat) :
+    ∀ (ts : List (Nat ⊕ Nat)),
+      ((ts.map fun s => leadSets A s ([] : List Nat)).sections).map List.flatten = [ts] := by
+  intro ts
+  induction ts with
+  | nil => rfl
+  | cons t ts ih =>
+    have hbase : leadSets A t ([] : List Nat) = [[t]] := rfl
+    rw [List.map_cons, hbase, List.sections]
+    have h1 : ((ts.map fun s => leadSets A s ([] : List Nat)).sections).flatMap
+          (fun s => ([[t]] : List (List (Nat ⊕ Nat))).map fun a => a :: s)
+        = ((ts.map fun s => leadSets A s ([] : List Nat)).sections).map fun s => [t] :: s := by
+      simp only [List.map_cons, List.map_nil]
+      induction (ts.map fun s => leadSets A s ([] : List Nat)).sections with
+      | nil => rfl
+      | cons x xs ih2 => simpa using ih2
+    rw [h1, List.map_map]
+    have h2 : (List.flatten ∘ fun s : List (List (Nat ⊕ Nat)) => [t] :: s)
+        = (fun l : List (Nat ⊕ Nat) => t :: l) ∘ List.flatten := by
+      funext s
+      simp
+    rw [h2, ← List.map_map, ih]
+    rfl
+
+theorem flatMap_singleton_map {α β : Type} (f : α → β) :
+    ∀ (l : List α), l.flatMap (fun a => [f a]) = l.map f := by
+  intro l
+  induction l with
+  | nil => rfl
+  | cons a l ih => simp [ih]
+
+/-- The lead sets of a one-letter word are the obligation lists of the edges reading it. -/
+theorem leadSets_single (A : Automaton (Nat ⊕ Nat) Nat) (q : Nat ⊕ Nat) (γ : Nat) :
+    leadSets A q [γ] = (Obligation.edgesFrom A q γ).map Edge.targets := by
+  have hbody : (fun e : Edge (Nat ⊕ Nat) Nat =>
+      ((e.targets.map fun s => leadSets A s ([] : List Nat)).sections).map List.flatten)
+      = fun e : Edge (Nat ⊕ Nat) Nat => [e.targets] := by
+    funext e
+    exact sections_base A e.targets
+  rw [leadSets, hbody, Obligation.edgesFrom]
+  exact flatMap_singleton_map Edge.targets _
+
+/-- **The round's candidates for a one-target, one-letter rule**: one per edge of the table out
+of the target's location reading its letter, with the rule's source and popped symbol and the
+edge's own obligations, canonicalized. -/
+theorem satCandidates_single (states : List (Nat ⊕ Nat)) (src pop loc γ : Nat)
+    (A : Automaton (Nat ⊕ Nat) Nat) :
+    satCandidates states ⟨[⟨src, pop, [⟨loc, [γ]⟩]⟩]⟩ A
+      = (Obligation.edgesFrom A (Sum.inl loc) γ).map
+          fun e => ⟨Sum.inl src, pop, canon states e.targets⟩ := by
+  have hsec : (([leadSets A (Sum.inl loc) [γ]] : List (List (List (Nat ⊕ Nat)))).sections)
+      = (leadSets A (Sum.inl loc) [γ]).map fun T => [T] := by
+    rw [List.sections, List.sections]
+    simp
+  simp only [satCandidates, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+    List.map_cons, List.map_nil]
+  rw [hsec, List.map_map, leadSets_single, List.map_map]
+  refine List.map_congr_left ?_
+  intro e _
+  simp only [Function.comp_apply, List.flatten_cons, List.flatten_nil, List.append_nil]
+
+/-- **The generation step is the round**, for the rules it covers: with the stored obligation
+lists canonical — which the validator decides — what the machine generates is `satCandidates`
+itself. -/
+theorem genEdges_satCandidates (states : List (Nat ⊕ Nat)) (src pop loc γ : Nat)
+    (A : Automaton (Nat ⊕ Nat) Nat)
+    (hcanon : ∀ e ∈ A.edges, e.targets = canon states e.targets) :
+    genEdges (Sum.inl loc) γ src pop A.edges
+      = satCandidates states ⟨[⟨src, pop, [⟨loc, [γ]⟩]⟩]⟩ A := by
+  rw [satCandidates_single]
+  have hfil : A.edges.filter (fun e => e.source == Sum.inl loc && e.letter == γ)
+      = Obligation.edgesFrom A (Sum.inl loc) γ := by
+    rw [Obligation.edgesFrom]
+    refine List.filter_congr (fun e _ => ?_)
+    have h1 : (e.source == Sum.inl loc) = (decide (e.source = Sum.inl loc)) := by
+      cases h : e.source == Sum.inl loc with
+      | true => simp [eq_of_beq h]
+      | false =>
+        have : ¬ (e.source = Sum.inl loc) := by
+          intro hc
+          rw [hc] at h
+          simp at h
+        simp [this]
+    have h2 : (@BEq.beq (Nat ⊕ Nat) instBEqOfDecidableEq e.source (Sum.inl loc))
+        = (decide (e.source = Sum.inl loc)) := rfl
+    rw [h1, ← h2]
+  have hg : genEdges (Sum.inl loc) γ src pop A.edges
+      = (Obligation.edgesFrom A (Sum.inl loc) γ).map
+        fun e => (⟨Sum.inl src, pop, e.targets⟩ : Edge (Nat ⊕ Nat) Nat) := by
+    rw [genEdges, hfil]
+  rw [hg]
+  refine List.map_congr_left (fun e he => ?_)
+  rw [Obligation.edgesFrom] at he
+  rw [← hcanon e (List.mem_of_mem_filter he)]
+
 end Silmaril.Proofs.Computability.Pds.Store
