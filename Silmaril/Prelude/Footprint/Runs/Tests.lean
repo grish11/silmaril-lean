@@ -1,11 +1,11 @@
 module
 
-import Silmaril.Prelude.PossibleString.Footprint.Runs
+import Silmaril.Prelude.Footprint.Runs
 import Silmaril.Prelude.PossibleString.Footprint.Window
 
-namespace Silmaril.PossibleString.Footprint.Runs.Tests
+namespace Silmaril.Footprint.Runs.Tests
 
-open Silmaril.PossibleString Silmaril.PossibleString.Footprint
+open Silmaril.Interval Silmaril.PossibleString Silmaril.PossibleString.Footprint Silmaril.Footprint
 
 -- Run lists decide membership from their endpoints.
 example : (1 : Nat) ∉ ofRuns [⟨0, 1⟩, ⟨2, 3⟩] := by decide
@@ -37,7 +37,7 @@ def target : Point Nat := fun i => if i < 5 then {10 + i} else ∅
 def source : Point Nat := fun i => if i = 2 then {20} else ∅
 
 /-- Overwriting `[1, 3)` copies the hole at 1, which splits the read's runs. -/
-example : (ofWindow (pointWindow ((ofInterval ⟨1, 3⟩).overwrite source target) 0 5)).toRuns
+example : (ofWindow (pointWindow (Silmaril.PossibleString.Footprint.overwrite (ofInterval ⟨1, 3⟩) source target) 0 5)).toRuns
     (finite_ofWindow _) = [⟨0, 1⟩, ⟨2, 5⟩] := by
   refine (toRuns_eq_iff _).2 ⟨by decide, ?_⟩
   rw [ofWindow_pointWindow_overwrite]
@@ -55,4 +55,4 @@ example (p : Point Nat) (start length : Nat) :
     ∃! runs, Runs.Canonical runs ∧ ofRuns runs = ofWindow (pointWindow p start length) :=
   exists_unique_runs (finite_ofWindow _)
 
-end Silmaril.PossibleString.Footprint.Runs.Tests
+end Silmaril.Footprint.Runs.Tests
