@@ -1063,6 +1063,13 @@ already decides answering one declaration at a time. No mask is supplied. -/
 order. -/
 def stateStore (xs : List (Nat ⊕ Nat)) : List WSym := storeSyms (xs.map encState)
 
+/-- What the splitting pass writes: every token, with a record separator after each `s` — the
+token that ends a unary number, and so each encoded state. -/
+def splitToks : List Tok → List WSym
+  | [] => []
+  | t :: ts =>
+      (if t = Tok.s then [WSym.tok t, WSym.sep] else [WSym.tok t]) ++ splitToks ts
+
 /-- An edge record's **obligation tail**, as symbols: the unary count and then the targets'
 encodings, each self-delimiting. This is exactly what `Encode.encEdge` puts after the head the
 generation scan matches. -/
