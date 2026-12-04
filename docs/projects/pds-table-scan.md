@@ -132,7 +132,9 @@ the 108-bit input is 13 964 060.
 pipeline and an item reader so the **alphabet** can be a table too, the table got a prelude so
 it can be any field, the sweep became generic (the traversal enters as two hypotheses), and
 passes now compose by a theorem — three sweeps decide every rule's source, popped symbol and
-target locations.
+target locations. The keys then became **tagged**, and three more sweeps decide the edges'
+source, letter and obligations (the last also checking `Checker.edgeNoRoot`, from the key's own
+tag) in the same machine.
 
 ## What is still missing
 
@@ -141,13 +143,14 @@ One reusable operation and one whole conjunct. Explicitly **not** done:
 1. ~~**The rest of `ruleOk`.**~~ Done in [the clause](pds-clause.md): `r.pop ∈ q.letters` by
    giving the table a prelude, and the targets by dispatching **inside** a rule against the
    same global skip countdown — no nested index after all.
-2. **The edge conjuncts.** `e.source ∈ states`, `e.letter ∈ letters` and the obligation list's
-   scope are the same shape with the edge list as the subject; the edge's source is a *tagged*
-   state, so the tee is the tallying state field rather than a number field.
+2. ~~**The edge conjuncts.**~~ Done in [the clause](pds-clause.md): the key became a
+   `Nat ⊕ Nat`, the tee for a tagged state is the tallying state field, and the verdict can
+   test the tag — which is `Checker.edgeNoRoot` exactly.
 3. **Canonicality and deduplication.** `e.targets = canon q.states e.targets` is not a
-   membership test at all — it asks that a list be sorted and duplicate-free *relative to the
-   declared order* — and `q.edges.Nodup` is a pairwise check, i.e. a scan nested inside a
-   scan. Neither is attempted here.
+   membership test at all — it asks that a list be sorted *relative to the declared order*,
+   repeats included — and `q.edges.Nodup` is a pairwise check, i.e. a scan nested inside a
+   scan. Neither is attempted here; [the clause](pds-clause.md) specifies the first one
+   (`canonWalk`) without deciding it.
 4. **`q.final.all (· ∈ q.states)`, the queried root (`queryState.isLeft` and in scope) and
    `NoRootTargets`.** The first is this topic's shape with the final list as the subject; the
    root-scope conjunct is [the integrated machine's](pds-integrate.md), in a different machine
