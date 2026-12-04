@@ -373,7 +373,7 @@ theorem slot_loop (states : List (Nat ⊕ Nat)) (KQ NT ST SS : Nat)
       ∃ (j : Nat) (w' : WSt),
         j ≤ tgts.length * slotStepBound states.length NT ST (stateStore states).length SS KQ
             + (3 * (stateStore states).length
-              + 2 * (accSyms.length + tgts.length * (states.length + 2)) + 8) ∧
+              + 2 * (accSyms.length + tgts.length * (states.length + 2)) + 9) ∧
         RunsTo wProgram j
           (wcfg .t0 w (wska [] [] [] []
             (stateStore states ++ WSym.ssep
@@ -485,5 +485,119 @@ theorem slot_loop (states : List (Nat ⊕ Nat)) (KQ NT ST SS : Nat)
           List.singleton_append]
       rw [hrw]
       exact hchain
+
+/-! ## The matched tails are `edgesFrom`'s obligation lists -/
+
+/-- The two `BEq` instances a declared state can be compared with agree: the derived one and
+the one a `DecidableEq` gives. -/
+theorem sum_beq_eq (a b : Nat ⊕ Nat) :
+    (@BEq.beq (Nat ⊕ Nat) Sum.instBEq a b)
+      = (@BEq.beq (Nat ⊕ Nat) instBEqOfDecidableEq a b) := by
+  by_cases h : a = b
+  · subst h; simp
+  · simp [h]
+
+/-- **What the generation scan selects, with no new head**: the obligation tail of every edge
+out of `q` reading `γ`, in `Obligation.edgesFrom`'s own order. -/
+theorem genRecs_tails (A : Automaton (Nat ⊕ Nat) Nat) (q : Nat ⊕ Nat) (γ : Nat) :
+    genRecs (edgeHead q γ) [] (A.edges.map encEdge)
+      = (Obligation.edgesFrom A q γ).map (fun e => encListWith encState e.targets) := by
+  have hfilter : (A.edges.map encEdge).filter (fun r => (edgeHead q γ).isPrefixOf r)
+      = (Obligation.edgesFrom A q γ).map encEdge := by
+    rw [Obligation.edgesFrom, List.filter_map]
+    congr 2
+    funext e
+    show (edgeHead q γ).isPrefixOf (encEdge e) = _
+    rw [edgeHead_prefix, sum_beq_eq]
+  rw [genRecs, hfilter, List.map_map]
+  refine List.map_congr_left (fun e he => ?_)
+  have hmem : e.source = q ∧ e.letter = γ := by
+    rw [Obligation.edgesFrom] at he
+    have h := List.of_mem_filter he
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    exact h
+  show [] ++ (encEdge e).drop (edgeHead q γ).length = _
+  have henc : encEdge e = edgeHead q γ ++ encListWith encState e.targets := by
+    rw [encEdge, edgeHead, hmem.1, hmem.2, List.append_assoc]
+  rw [henc, List.drop_left, List.nil_append]
+
+/-! ## The setup, and one whole slot -/
+
+/-- **The frame, laid down.** The key the scan matched with is dropped, the frozen table and the
+matched tails go into the frame on the candidate stack, and the declaration records go back on
+top — with an empty slot marked on the writer's own stack. -/
+theorem slotSetup_run (states : List (Nat ⊕ Nat)) (k : List Tok) (tbl : List WSym)
+    (tails tl : List WSym) (w : WSt) :
+    ∃ (j : Nat) (w' : WSt),
+      j = (k.length + 1) + ((stateStore states).length + 1) + (tbl.length + 1)
+            + (tbl.length + 1) + 1 + (tails.length + 1) + (tails.length + 1) + 1
+            + ((stateStore states).length + 1) + 1 ∧
+      RunsTo wProgram j
+        (wcfg .u0 w (wska (keySyms k) [] tbl []
+          (stateStore states ++ WSym.ssep :: tl) [] tails [] [] []))
+        (wcfg .t0 w' (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (tails ++ WSym.dmark :: (tbl ++ tl)))
+          [WSym.esep] [] [] [] [])) := by
+  have h1 := drain_run (src := WStk.key) (self := WLbl.u0) (cont := WLbl.u1) rfl (keySyms k) w
+    (wska (keySyms k) [] tbl [] (stateStore states ++ WSym.ssep :: tl) [] tails [] [] []) rfl
+  simp only [wska_key, keySyms_length] at h1
+  obtain ⟨w2, h2⟩ := scanStore_run (src := WStk.cand) (dst := WStk.sbk) (self := WLbl.u1)
+    (cont := WLbl.u2) rfl (by decide) (stateStore states) (storeSyms_no_ssep _) tl
+    { sym := none, eq := w.eq, hit := w.hit }
+    (wska [] [] tbl [] (stateStore states ++ WSym.ssep :: tl) [] tails [] [] []) rfl
+  simp only [wska_at_sbk, wska_cand, wska_sbk, List.append_nil] at h2
+  have h3 := xfer_run (src := WStk.str) (dst := WStk.obk) (self := WLbl.u2) (cont := WLbl.u3)
+    (upd := fun w => { w with sym := none }) rfl (by decide) tbl w2
+    (wska [] [] tbl (stateStore states).reverse tl [] tails [] [] []) rfl
+  simp only [wska_at_obk, wska_str, wska_obk, List.append_nil] at h3
+  have h4 := xfer_run (src := WStk.obk) (dst := WStk.cand) (self := WLbl.u3)
+    (cont := WLbl.u4) (upd := fun w => { w with sym := none }) rfl (by decide) tbl.reverse
+    { sym := none, eq := w2.eq, hit := w2.hit }
+    (wska [] [] [] (stateStore states).reverse tl [] tails tbl.reverse [] []) rfl
+  simp only [wska_at_cand, wska_obk, wska_cand, List.reverse_reverse, List.length_reverse] at h4
+  have h5 := step_pushc (k := WStk.cand) (x := WSym.dmark) (L := WLbl.u4) (L' := WLbl.u5) rfl
+    { sym := none, eq := w2.eq, hit := w2.hit }
+    (wska [] [] [] (stateStore states).reverse (tbl ++ tl) [] tails [] [] [])
+  simp only [wska_at_cand, wska_cand] at h5
+  have h6 := xfer_run (src := WStk.out) (dst := WStk.obk) (self := WLbl.u5) (cont := WLbl.u6)
+    (upd := fun w => { w with sym := none }) rfl (by decide) tails
+    { sym := none, eq := w2.eq, hit := w2.hit }
+    (wska [] [] [] (stateStore states).reverse (WSym.dmark :: (tbl ++ tl)) [] tails [] [] [])
+    rfl
+  simp only [wska_at_obk, wska_out, wska_obk, List.append_nil] at h6
+  have h7 := xfer_run (src := WStk.obk) (dst := WStk.cand) (self := WLbl.u6)
+    (cont := WLbl.u7) (upd := fun w => { w with sym := none }) rfl (by decide) tails.reverse
+    { sym := none, eq := w2.eq, hit := w2.hit }
+    (wska [] [] [] (stateStore states).reverse (WSym.dmark :: (tbl ++ tl)) [] []
+      tails.reverse [] []) rfl
+  simp only [wska_at_cand, wska_obk, wska_cand, List.reverse_reverse,
+    List.length_reverse] at h7
+  have h8 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.u7) (L' := WLbl.u8) rfl
+    { sym := none, eq := w2.eq, hit := w2.hit }
+    (wska [] [] [] (stateStore states).reverse (tails ++ WSym.dmark :: (tbl ++ tl)) [] []
+      [] [] [])
+  simp only [wska_at_cand, wska_cand] at h8
+  have h9 := xfer_run (src := WStk.sbk) (dst := WStk.cand) (self := WLbl.u8)
+    (cont := WLbl.u9) (upd := fun w => { w with sym := none }) rfl (by decide)
+    (stateStore states).reverse { sym := none, eq := w2.eq, hit := w2.hit }
+    (wska [] [] [] (stateStore states).reverse
+      (WSym.ssep :: (tails ++ WSym.dmark :: (tbl ++ tl))) [] [] [] [] []) rfl
+  simp only [wska_at_cand, wska_sbk, wska_cand, List.reverse_reverse,
+    List.length_reverse] at h9
+  have h10 := step_pushc (k := WStk.cbk) (x := WSym.esep) (L := WLbl.u9) (L' := WLbl.t0) rfl
+    { sym := none, eq := w2.eq, hit := w2.hit }
+    (wska [] [] [] [] (stateStore states ++ WSym.ssep :: (tails ++ WSym.dmark :: (tbl ++ tl)))
+      [] [] [] [] [])
+  simp only [wska_at_cbk, wska_cbk] at h10
+  have c1 := RunsTo.trans h1 h2
+  have c2 := RunsTo.trans c1 h3
+  have c3 := RunsTo.trans c2 h4
+  have c4 := RunsTo.trans c3 (RunsTo.one h5)
+  have c5 := RunsTo.trans c4 h6
+  have c6 := RunsTo.trans c5 h7
+  have c7 := RunsTo.trans c6 (RunsTo.one h8)
+  have c8 := RunsTo.trans c7 h9
+  have hchain := RunsTo.trans c8 (RunsTo.one h10)
+  exact ⟨_, _, rfl, hchain⟩
 
 end Silmaril.Proofs.Computability.Pds.Store
