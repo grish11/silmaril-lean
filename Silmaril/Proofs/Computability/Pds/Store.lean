@@ -1,0 +1,614 @@
+module
+
+public import Silmaril.Computability.Pds.Store.Defs
+public import Silmaril.Proofs.Computability.Pds.Encode
+public import Silmaril.Computability.Pds.Stage.Thms
+public import Silmaril.Proofs.Computability.Pds.Stage
+
+@[expose] public section
+
+namespace Silmaril.Proofs.Computability.Pds.Store
+
+open Silmaril.Computability.Pds
+open Silmaril.Computability.Pds.Encode
+open Silmaril.Computability.Pds.Machine
+open Silmaril.Computability.Pds.Saturation
+open Silmaril.Computability.Pds.Stage
+open Silmaril.Computability.Pds.Store
+open Turing
+
+/-! ## The stacks, as a function
+
+Every stack holds the same alphabet, so a configuration's stacks **are** a function
+`WStk → List WSym` and `Function.update` is the only frame machinery needed. -/
+
+theorem upd_id (s : WStk → List WSym) (k : WStk) : Function.update s k (s k) = s := by
+  funext x
+  by_cases hx : x = k
+  · subst hx
+    exact Function.update_self ..
+  · exact Function.update_of_ne hx _ _
+
+theorem upd_self {s : WStk → List WSym} {k : WStk} (h : s k = []) :
+    Function.update s k [] = s := by
+  funext x
+  by_cases hx : x = k
+  · subst hx
+    rw [Function.update_self]
+    exact h.symm
+  · exact Function.update_of_ne hx _ _
+
+@[simp] theorem wsk_key (key kbk str sbk cand cbk v : List WSym) :
+    Function.update (wsk key kbk str sbk cand cbk) WStk.key v = wsk v kbk str sbk cand cbk := by
+  funext x
+  cases x <;> simp [Function.update, wsk]
+
+@[simp] theorem wsk_kbk (key kbk str sbk cand cbk v : List WSym) :
+    Function.update (wsk key kbk str sbk cand cbk) WStk.kbk v
+      = wsk key v str sbk cand cbk := by
+  funext x
+  cases x <;> simp [Function.update, wsk]
+
+@[simp] theorem wsk_str (key kbk str sbk cand cbk v : List WSym) :
+    Function.update (wsk key kbk str sbk cand cbk) WStk.str v
+      = wsk key kbk v sbk cand cbk := by
+  funext x
+  cases x <;> simp [Function.update, wsk]
+
+@[simp] theorem wsk_sbk (key kbk str sbk cand cbk v : List WSym) :
+    Function.update (wsk key kbk str sbk cand cbk) WStk.sbk v
+      = wsk key kbk str v cand cbk := by
+  funext x
+  cases x <;> simp [Function.update, wsk]
+
+@[simp] theorem wsk_cand (key kbk str sbk cand cbk v : List WSym) :
+    Function.update (wsk key kbk str sbk cand cbk) WStk.cand v
+      = wsk key kbk str sbk v cbk := by
+  funext x
+  cases x <;> simp [Function.update, wsk]
+
+@[simp] theorem wsk_cbk (key kbk str sbk cand cbk v : List WSym) :
+    Function.update (wsk key kbk str sbk cand cbk) WStk.cbk v
+      = wsk key kbk str sbk cand v := by
+  funext x
+  cases x <;> simp [Function.update, wsk]
+
+@[simp] theorem wsk_at_key (key kbk str sbk cand cbk : List WSym) :
+    wsk key kbk str sbk cand cbk WStk.key = key := rfl
+
+@[simp] theorem wsk_at_kbk (key kbk str sbk cand cbk : List WSym) :
+    wsk key kbk str sbk cand cbk WStk.kbk = kbk := rfl
+
+@[simp] theorem wsk_at_str (key kbk str sbk cand cbk : List WSym) :
+    wsk key kbk str sbk cand cbk WStk.str = str := rfl
+
+@[simp] theorem wsk_at_sbk (key kbk str sbk cand cbk : List WSym) :
+    wsk key kbk str sbk cand cbk WStk.sbk = sbk := rfl
+
+@[simp] theorem wsk_at_cand (key kbk str sbk cand cbk : List WSym) :
+    wsk key kbk str sbk cand cbk WStk.cand = cand := rfl
+
+@[simp] theorem wsk_at_cbk (key kbk str sbk cand cbk : List WSym) :
+    wsk key kbk str sbk cand cbk WStk.cbk = cbk := rfl
+
+/-! ## The transitions
+
+One transition is one label-to-label move, and a `TM2.Stmt` may pop one stack and push onto two
+others on the way — so comparing two stacks' heads costs **one** transition. -/
+
+theorem step_xfer_nil {src dst : WStk} {self cont L : WLbl} {upd : WSt → WSt}
+    (hL : wProgram L = xfer src dst self cont upd) (w : WSt) (s : WStk → List WSym)
+    (h : s src = []) :
+    TM2.step wProgram (wcfg L w s) = some (wcfg cont (upd { w with sym := none }) s) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  rw [hL, xfer]
+  simp only [TM2.stepAux, h, List.head?_nil, List.tail_nil]
+  rw [upd_self h]
+  rfl
+
+theorem step_xfer_cons {src dst : WStk} {self cont L : WLbl} {upd : WSt → WSt}
+    (hL : wProgram L = xfer src dst self cont upd) (hne : src ≠ dst) (w : WSt)
+    (s : WStk → List WSym) (x : WSym) (xs : List WSym) (h : s src = x :: xs) :
+    TM2.step wProgram (wcfg L w s)
+      = some (wcfg self { w with sym := some x }
+          (Function.update (Function.update s src xs) dst (x :: s dst))) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  rw [hL, xfer]
+  simp only [TM2.stepAux, h, List.head?_cons, List.tail_cons]
+  rw [Function.update_of_ne (Ne.symm hne)]
+  rfl
+
+theorem step_xfer2_nil {src d1 d2 : WStk} {self cont L : WLbl} {upd : WSt → WSt}
+    (hL : wProgram L = xfer2 src d1 d2 self cont upd) (w : WSt) (s : WStk → List WSym)
+    (h : s src = []) :
+    TM2.step wProgram (wcfg L w s) = some (wcfg cont (upd { w with sym := none }) s) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  rw [hL, xfer2]
+  simp only [TM2.stepAux, h, List.head?_nil, List.tail_nil]
+  rw [upd_self h]
+  rfl
+
+theorem step_xfer2_cons {src d1 d2 : WStk} {self cont L : WLbl} {upd : WSt → WSt}
+    (hL : wProgram L = xfer2 src d1 d2 self cont upd) (h1 : src ≠ d1) (h2 : src ≠ d2)
+    (h12 : d1 ≠ d2) (w : WSt) (s : WStk → List WSym) (x : WSym) (xs : List WSym)
+    (h : s src = x :: xs) :
+    TM2.step wProgram (wcfg L w s)
+      = some (wcfg self { w with sym := some x }
+          (Function.update (Function.update (Function.update s src xs) d1 (x :: s d1)) d2
+            (x :: s d2))) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  rw [hL, xfer2]
+  simp only [TM2.stepAux, h, List.head?_cons, List.tail_cons]
+  rw [Function.update_of_ne (Ne.symm h12), Function.update_of_ne (Ne.symm h2),
+    Function.update_of_ne (Ne.symm h1)]
+  rfl
+
+theorem step_drain_nil {src : WStk} {self cont L : WLbl}
+    (hL : wProgram L = drain src self cont) (w : WSt) (s : WStk → List WSym)
+    (h : s src = []) :
+    TM2.step wProgram (wcfg L w s) = some (wcfg cont { w with sym := none } s) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  rw [hL, drain]
+  simp only [TM2.stepAux, h, List.head?_nil, List.tail_nil]
+  rw [upd_self h]
+  rfl
+
+theorem step_drain_cons {src : WStk} {self cont L : WLbl}
+    (hL : wProgram L = drain src self cont) (w : WSt) (s : WStk → List WSym) (x : WSym)
+    (xs : List WSym) (h : s src = x :: xs) :
+    TM2.step wProgram (wcfg L w s)
+      = some (wcfg self { w with sym := some x } (Function.update s src xs)) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  rw [hL, drain]
+  simp only [TM2.stepAux, h, List.head?_cons, List.tail_cons]
+  rfl
+
+/-! ## The reusable loops
+
+`xfer` moves a whole stack onto another, reversing it; `drain` drops one. Each symbol is one
+transition, and one more ends the loop — so the two stacks that back the key and the store cost
+exactly what they hold. -/
+
+theorem xfer_run {src dst : WStk} {self cont : WLbl} {upd : WSt → WSt}
+    (hL : wProgram self = xfer src dst self cont upd) (hne : src ≠ dst) :
+    ∀ (xs : List WSym) (w : WSt) (s : WStk → List WSym), s src = xs →
+      RunsTo wProgram (xs.length + 1) (wcfg self w s)
+        (wcfg cont (upd { w with sym := none })
+          (Function.update (Function.update s src []) dst (xs.reverse ++ s dst))) := by
+  intro xs
+  induction xs with
+  | nil =>
+    intro w s hs
+    rw [List.length_nil, List.reverse_nil, List.nil_append, upd_self hs, upd_id]
+    exact RunsTo.one (step_xfer_nil hL w s hs)
+  | cons x xs ih =>
+    intro w s hs
+    have h1 := step_xfer_cons hL hne w s x xs hs
+    have hs' : (Function.update (Function.update s src xs) dst (x :: s dst)) src = xs := by
+      rw [Function.update_of_ne hne, Function.update_self]
+    have h2 := ih { w with sym := some x }
+      (Function.update (Function.update s src xs) dst (x :: s dst)) hs'
+    have hd : (Function.update (Function.update s src xs) dst (x :: s dst)) dst
+        = x :: s dst := Function.update_self ..
+    rw [hd] at h2
+    have heq : Function.update
+        (Function.update (Function.update (Function.update s src xs) dst (x :: s dst)) src [])
+          dst (xs.reverse ++ (x :: s dst))
+        = Function.update (Function.update s src []) dst ((x :: xs).reverse ++ s dst) := by
+      funext y
+      by_cases hy1 : y = dst
+      · subst hy1
+        simp [List.reverse_cons]
+      · by_cases hy2 : y = src
+        · subst hy2
+          simp [hy1]
+        · simp [hy1, hy2]
+    rw [heq] at h2
+    have := RunsTo.trans (RunsTo.one h1) h2
+    rw [List.length_cons]
+    exact (by omega : 1 + (xs.length + 1) = xs.length + 1 + 1) ▸ this
+
+theorem drain_run {src : WStk} {self cont : WLbl} (hL : wProgram self = drain src self cont) :
+    ∀ (xs : List WSym) (w : WSt) (s : WStk → List WSym), s src = xs →
+      RunsTo wProgram (xs.length + 1) (wcfg self w s)
+        (wcfg cont { sym := none, eq := w.eq, hit := w.hit } (Function.update s src [])) := by
+  intro xs
+  induction xs with
+  | nil =>
+    intro w s hs
+    rw [List.length_nil, upd_self hs]
+    exact RunsTo.one (step_drain_nil hL w s hs)
+  | cons x xs ih =>
+    intro w s hs
+    have h1 := step_drain_cons hL w s x xs hs
+    have hs' : (Function.update s src xs) src = xs := Function.update_self ..
+    have h2 := ih { w with sym := some x } (Function.update s src xs) hs'
+    rw [Function.update_idem] at h2
+    have := RunsTo.trans (RunsTo.one h1) h2
+    rw [List.length_cons]
+    exact (by omega : 1 + (xs.length + 1) = xs.length + 1 + 1) ▸ this
+
+theorem xfer2_run {src d1 d2 : WStk} {self cont : WLbl} {upd : WSt → WSt}
+    (hL : wProgram self = xfer2 src d1 d2 self cont upd) (h1 : src ≠ d1) (h2 : src ≠ d2)
+    (h12 : d1 ≠ d2) :
+    ∀ (xs : List WSym) (w : WSt) (s : WStk → List WSym), s src = xs →
+      RunsTo wProgram (xs.length + 1) (wcfg self w s)
+        (wcfg cont (upd { w with sym := none })
+          (Function.update (Function.update (Function.update s src []) d1
+            (xs.reverse ++ s d1)) d2 (xs.reverse ++ s d2))) := by
+  intro xs
+  induction xs with
+  | nil =>
+    intro w s hs
+    rw [List.length_nil, List.reverse_nil, List.nil_append, List.nil_append, upd_self hs,
+      upd_id, upd_id]
+    exact RunsTo.one (step_xfer2_nil hL w s hs)
+  | cons x xs ih =>
+    intro w s hs
+    have h1' := step_xfer2_cons hL h1 h2 h12 w s x xs hs
+    set s' := Function.update (Function.update (Function.update s src xs) d1 (x :: s d1)) d2
+      (x :: s d2) with hs'def
+    have hsrc' : s' src = xs := by
+      rw [hs'def, Function.update_of_ne h2, Function.update_of_ne h1, Function.update_self]
+    have hd1' : s' d1 = x :: s d1 := by
+      rw [hs'def, Function.update_of_ne h12, Function.update_self]
+    have hd2' : s' d2 = x :: s d2 := by rw [hs'def, Function.update_self]
+    have h2' := ih { w with sym := some x } s' hsrc'
+    rw [hd1', hd2'] at h2'
+    have heq : Function.update (Function.update (Function.update s' src []) d1
+          (xs.reverse ++ (x :: s d1))) d2 (xs.reverse ++ (x :: s d2))
+        = Function.update (Function.update (Function.update s src []) d1
+          ((x :: xs).reverse ++ s d1)) d2 ((x :: xs).reverse ++ s d2) := by
+      funext y
+      by_cases hy2 : y = d2
+      · subst hy2
+        simp [List.reverse_cons]
+      · by_cases hy1 : y = d1
+        · subst hy1
+          simp [hy2, List.reverse_cons, hs'def]
+        · by_cases hy0 : y = src
+          · subst hy0
+            simp [hy1, hy2, hs'def]
+          · simp [hy0, hy1, hy2, hs'def]
+    rw [heq] at h2'
+    have := RunsTo.trans (RunsTo.one h1') h2'
+    rw [List.length_cons]
+    exact (by omega : 1 + (xs.length + 1) = xs.length + 1 + 1) ▸ this
+
+/-! ## The scan's transitions -/
+
+theorem step_cmp_nil (w : WSt) (kb st sb cd cb : List WSym) :
+    TM2.step wProgram (wcfg .cmp w (wsk [] kb st sb cd cb))
+      = some (wcfg .kend { w with sym := none } (wsk [] kb st sb cd cb)) := by
+  show some (TM2.stepAux (wProgram .cmp) w (wsk [] kb st sb cd cb)) = _
+  simp only [wProgram, TM2.stepAux, wsk_at_key, List.head?_nil, List.tail_nil, wsk_key]
+  rfl
+
+theorem step_cmp_cons (w : WSt) (x : WSym) (ks kb st sb cd cb : List WSym) :
+    TM2.step wProgram (wcfg .cmp w (wsk (x :: ks) kb st sb cd cb))
+      = some (wcfg .srd { w with sym := some x } (wsk ks (x :: kb) st sb cd cb)) := by
+  show some (TM2.stepAux (wProgram .cmp) w (wsk (x :: ks) kb st sb cd cb)) = _
+  simp only [wProgram, TM2.stepAux, wsk_at_key, wsk_at_kbk, List.head?_cons, List.tail_cons,
+    wsk_key, wsk_kbk]
+  rfl
+
+theorem step_srd_nil (w : WSt) (ks kb sb cd cb : List WSym) :
+    TM2.step wProgram (wcfg .srd w (wsk ks kb [] sb cd cb))
+      = some (wcfg .fkey { w with sym := none } (wsk ks kb [] sb cd cb)) := by
+  show some (TM2.stepAux (wProgram .srd) w (wsk ks kb [] sb cd cb)) = _
+  simp only [wProgram, TM2.stepAux, srdUpd, wsk_at_str, List.head?_nil, List.tail_nil, wsk_str]
+  rfl
+
+theorem step_srd_sep (w : WSt) (ks kb st sb cd cb : List WSym) :
+    TM2.step wProgram (wcfg .srd w (wsk ks kb (WSym.sep :: st) sb cd cb))
+      = some (wcfg .nkey ⟨some .sep, false, w.hit⟩ (wsk ks kb st (WSym.sep :: sb) cd cb)) := by
+  show some (TM2.stepAux (wProgram .srd) w (wsk ks kb (WSym.sep :: st) sb cd cb)) = _
+  simp only [wProgram, TM2.stepAux, srdUpd, wsk_at_str, wsk_at_sbk, List.head?_cons,
+    List.tail_cons, wsk_str, wsk_sbk]
+  rfl
+
+theorem step_srd_tok (w : WSt) (t : Tok) (ks kb st sb cd cb : List WSym) :
+    TM2.step wProgram (wcfg .srd w (wsk ks kb (WSym.tok t :: st) sb cd cb))
+      = some (wcfg .cmp ⟨some (.tok t), w.eq && (w.sym == some (.tok t)), w.hit⟩
+          (wsk ks kb st (WSym.tok t :: sb) cd cb)) := by
+  show some (TM2.stepAux (wProgram .srd) w (wsk ks kb (WSym.tok t :: st) sb cd cb)) = _
+  simp only [wProgram, TM2.stepAux, srdUpd, wsk_at_str, wsk_at_sbk, List.head?_cons,
+    List.tail_cons, wsk_str, wsk_sbk]
+  rfl
+
+theorem step_kend_nil (w : WSt) (ks kb sb cd cb : List WSym) :
+    TM2.step wProgram (wcfg .kend w (wsk ks kb [] sb cd cb))
+      = some (wcfg .fkey { w with sym := none } (wsk ks kb [] sb cd cb)) := by
+  show some (TM2.stepAux (wProgram .kend) w (wsk ks kb [] sb cd cb)) = _
+  simp only [wProgram, TM2.stepAux, kendUpd, wsk_at_str, List.head?_nil, List.tail_nil, wsk_str]
+  rfl
+
+theorem step_kend_sep (w : WSt) (ks kb st sb cd cb : List WSym) :
+    TM2.step wProgram (wcfg .kend w (wsk ks kb (WSym.sep :: st) sb cd cb))
+      = some (wcfg (if w.eq then .fkey else .nkey) ⟨some .sep, w.eq, w.hit || w.eq⟩
+          (wsk ks kb st (WSym.sep :: sb) cd cb)) := by
+  show some (TM2.stepAux (wProgram .kend) w (wsk ks kb (WSym.sep :: st) sb cd cb)) = _
+  simp only [wProgram, TM2.stepAux, kendUpd, wsk_at_str, wsk_at_sbk, List.head?_cons,
+    List.tail_cons, wsk_str, wsk_sbk]
+  cases hw : w.eq <;> simp [wcfg]
+
+theorem step_kend_tok (w : WSt) (t : Tok) (ks kb st sb cd cb : List WSym) :
+    TM2.step wProgram (wcfg .kend w (wsk ks kb (WSym.tok t :: st) sb cd cb))
+      = some (wcfg .skip ⟨some (.tok t), false, w.hit⟩
+          (wsk ks kb st (WSym.tok t :: sb) cd cb)) := by
+  show some (TM2.stepAux (wProgram .kend) w (wsk ks kb (WSym.tok t :: st) sb cd cb)) = _
+  simp only [wProgram, TM2.stepAux, kendUpd, wsk_at_str, wsk_at_sbk, List.head?_cons,
+    List.tail_cons, wsk_str, wsk_sbk]
+  rfl
+
+theorem step_skip_sep (w : WSt) (ks kb st sb cd cb : List WSym) :
+    TM2.step wProgram (wcfg .skip w (wsk ks kb (WSym.sep :: st) sb cd cb))
+      = some (wcfg .nkey ⟨some .sep, false, w.hit⟩ (wsk ks kb st (WSym.sep :: sb) cd cb)) := by
+  show some (TM2.stepAux (wProgram .skip) w (wsk ks kb (WSym.sep :: st) sb cd cb)) = _
+  simp only [wProgram, TM2.stepAux, skipUpd, wsk_at_str, wsk_at_sbk, List.head?_cons,
+    List.tail_cons, wsk_str, wsk_sbk]
+  rfl
+
+theorem step_skip_tok (w : WSt) (t : Tok) (ks kb st sb cd cb : List WSym) :
+    TM2.step wProgram (wcfg .skip w (wsk ks kb (WSym.tok t :: st) sb cd cb))
+      = some (wcfg .skip ⟨some (.tok t), false, w.hit⟩
+          (wsk ks kb st (WSym.tok t :: sb) cd cb)) := by
+  show some (TM2.stepAux (wProgram .skip) w (wsk ks kb (WSym.tok t :: st) sb cd cb)) = _
+  simp only [wProgram, TM2.stepAux, skipUpd, wsk_at_str, wsk_at_sbk, List.head?_cons,
+    List.tail_cons, wsk_str, wsk_sbk]
+  rfl
+
+theorem step_ans_hit (w : WSt) (s : WStk → List WSym) (h : w.hit = true) :
+    TM2.step wProgram (wcfg .ans w s) = some (wcfg .loop w s) := by
+  show some (TM2.stepAux (wProgram .ans) w s) = _
+  simp only [wProgram, TM2.stepAux, h]
+  rfl
+
+theorem step_ans_miss (w : WSt) (s : WStk → List WSym) (h : w.hit = false) :
+    TM2.step wProgram (wcfg .ans w s) = some (wcfg .sep0 w s) := by
+  show some (TM2.stepAux (wProgram .ans) w s) = _
+  simp only [wProgram, TM2.stepAux, h]
+  rfl
+
+theorem step_sep0 (w : WSt) (ks kb st sb cd cb : List WSym) :
+    TM2.step wProgram (wcfg .sep0 w (wsk ks kb st sb cd cb))
+      = some (wcfg .mv1 w (wsk ks kb (WSym.sep :: st) sb cd cb)) := by
+  show some (TM2.stepAux (wProgram .sep0) w (wsk ks kb st sb cd cb)) = _
+  simp only [wProgram, TM2.stepAux, wsk_at_str, wsk_str]
+  rfl
+
+theorem step_next_nil (w : WSt) (ks kb st sb cb : List WSym) :
+    TM2.step wProgram (wcfg .next w (wsk ks kb st sb [] cb))
+      = some (wcfg .over { w with sym := none } (wsk ks kb st sb [] cb)) := by
+  show some (TM2.stepAux (wProgram .next) w (wsk ks kb st sb [] cb)) = _
+  simp only [wProgram, TM2.stepAux, scanRec, wsk_at_cand, List.head?_nil, List.tail_nil,
+    wsk_cand]
+  rfl
+
+theorem step_next_sep (w : WSt) (ks kb st sb cd cb : List WSym) :
+    TM2.step wProgram (wcfg .next w (wsk ks kb st sb (WSym.sep :: cd) cb))
+      = some (wcfg .cp2 { w with sym := some .sep } (wsk ks kb st sb cd cb)) := by
+  show some (TM2.stepAux (wProgram .next) w (wsk ks kb st sb (WSym.sep :: cd) cb)) = _
+  simp only [wProgram, TM2.stepAux, scanRec, wsk_at_cand, List.head?_cons, List.tail_cons,
+    wsk_cand]
+  rfl
+
+theorem step_next_tok (w : WSt) (t : Tok) (ks kb st sb cd cb : List WSym) :
+    TM2.step wProgram (wcfg .next w (wsk ks kb st sb (WSym.tok t :: cd) cb))
+      = some (wcfg .next { w with sym := some (.tok t) }
+          (wsk ks kb st sb cd (WSym.tok t :: cb))) := by
+  show some (TM2.stepAux (wProgram .next) w (wsk ks kb st sb (WSym.tok t :: cd) cb)) = _
+  simp only [wProgram, TM2.stepAux, scanRec, wsk_at_cand, wsk_at_cbk, List.head?_cons,
+    List.tail_cons, wsk_cand, wsk_cbk]
+  rfl
+
+/-! ## One record, compared against the key
+
+The lockstep: one pair of symbols per two transitions, with the record's separator deciding
+whether the record ended where the key did. `lock_run` is the comparison up to that separator —
+the key split into what it consumed and what is left, which is all the restoration needs — and
+`rec_run` adds the restoration, so a record that is **not** the key returns the machine to
+exactly the configuration it was in one record earlier. -/
+
+/-- Where a record's comparison ends: at the finish when it matched, at the key's restoration
+otherwise. -/
+def cmpEnd : Bool → WLbl
+  | true => .fkey
+  | false => .nkey
+
+/-- The rest of a record that is already known not to be the key. -/
+theorem skip_run (ks kc rest cd cb : List WSym) (hit : Bool) :
+    ∀ (ts : List Tok) (rc : List WSym) (sym : Option WSym),
+      RunsTo wProgram (ts.length + 1)
+        (wcfg .skip ⟨sym, false, hit⟩
+          (wsk ks kc (ts.map WSym.tok ++ WSym.sep :: rest) rc cd cb))
+        (wcfg .nkey ⟨some .sep, false, hit⟩
+          (wsk ks kc rest (WSym.sep :: (ts.map WSym.tok).reverse ++ rc) cd cb)) := by
+  intro ts
+  induction ts with
+  | nil =>
+    intro rc sym
+    have h := RunsTo.one (step_skip_sep ⟨sym, false, hit⟩ ks kc rest rc cd cb)
+    simpa using h
+  | cons t ts ih =>
+    intro rc sym
+    have h1 := step_skip_tok ⟨sym, false, hit⟩ t ks kc (ts.map WSym.tok ++ WSym.sep :: rest)
+      rc cd cb
+    have h2 := ih (WSym.tok t :: rc) (some (.tok t))
+    have hchain := RunsTo.trans (RunsTo.one h1) h2
+    have hsb : WSym.sep :: (ts.map WSym.tok).reverse ++ (WSym.tok t :: rc)
+        = WSym.sep :: ((t :: ts).map WSym.tok).reverse ++ rc := by
+      simp only [List.map_cons, List.reverse_cons, List.cons_append, List.append_assoc,
+        List.nil_append]
+    rw [hsb] at hchain
+    rw [show (t :: ts).length + 1 = 1 + (ts.length + 1) from by
+      simp only [List.length_cons]; omega]
+    simpa only [List.map_cons, List.cons_append] using hchain
+
+/-- **The lockstep.** The key's symbols against one record's, two transitions a pair, ending
+when the record's separator is reached: at the finish if every symbol agreed and the key ended
+there, otherwise at the key's restoration. The key is left split as `p ++ q`, which is all the
+restoration needs. -/
+theorem lock_run (cd cb : List WSym) (hit : Bool) :
+    ∀ (r k : List Tok) (kc rc rest : List WSym) (eqf : Bool) (sym : Option WSym),
+      ∃ (j : Nat) (p q : List WSym), j ≤ 2 * r.length + 2 * k.length + 2 ∧
+        p ++ q = keySyms k ∧
+        RunsTo wProgram j
+          (wcfg .cmp ⟨sym, eqf, hit⟩ (wsk (keySyms k) kc (recSyms r ++ rest) rc cd cb))
+          (wcfg (cmpEnd (eqf && decide (r = k)))
+            ⟨some .sep, eqf && decide (r = k), hit || (eqf && decide (r = k))⟩
+            (wsk q (p.reverse ++ kc) rest ((recSyms r).reverse ++ rc) cd cb)) := by
+  intro r
+  induction r with
+  | nil =>
+    intro k kc rc rest eqf sym
+    cases k with
+    | nil =>
+      refine ⟨2, [], [], by omega, rfl, ?_⟩
+      have h1 := step_cmp_nil ⟨sym, eqf, hit⟩ kc (WSym.sep :: rest) rc cd cb
+      have h2 := step_kend_sep ⟨none, eqf, hit⟩ [] kc rest rc cd cb
+      have hrun := RunsTo.trans (RunsTo.one h1) (RunsTo.one h2)
+      simp only [keySyms, List.map_nil, recSyms, List.nil_append, List.reverse_cons,
+        List.reverse_nil, cmpEnd, decide_true, Bool.and_true] at hrun ⊢
+      cases heq : eqf with
+      | false => simpa [heq] using hrun
+      | true => simpa [heq] using hrun
+    | cons a k =>
+      refine ⟨2, [WSym.tok a], keySyms k, by
+        simp only [List.length_nil, List.length_cons]; omega, rfl, ?_⟩
+      have h1 := step_cmp_cons ⟨sym, eqf, hit⟩ (WSym.tok a) (keySyms k) kc
+        (WSym.sep :: rest) rc cd cb
+      have h2 := step_srd_sep ⟨some (.tok a), eqf, hit⟩ (keySyms k) (WSym.tok a :: kc) rest
+        rc cd cb
+      have hrun := RunsTo.trans (RunsTo.one h1) (RunsTo.one h2)
+      simp only [keySyms, List.map_cons, recSyms, List.map_nil, List.nil_append,
+        List.reverse_singleton, cmpEnd] at hrun ⊢
+      simpa using hrun
+  | cons b r ih =>
+    intro k kc rc rest eqf sym
+    cases k with
+    | nil =>
+      have hb1 : 2 + (r.length + 1)
+          ≤ 2 * (b :: r).length + 2 * ([] : List Tok).length + 2 := by
+        simp only [List.length_nil, List.length_cons]
+        omega
+      have hb2 : ([] : List WSym) ++ [] = keySyms ([] : List Tok) := by
+        simp only [keySyms, List.map_nil, List.append_nil]
+      refine ⟨2 + (r.length + 1), [], [], hb1, hb2, ?_⟩
+      have h1 := step_cmp_nil ⟨sym, eqf, hit⟩ kc
+        (recSyms (b :: r) ++ rest) rc cd cb
+      have hstr : recSyms (b :: r) ++ rest
+          = WSym.tok b :: (r.map WSym.tok ++ WSym.sep :: rest) := by
+        simp only [recSyms, List.map_cons, List.cons_append, List.append_assoc,
+          List.nil_append]
+      rw [hstr] at h1
+      have h2 := step_kend_tok ⟨none, eqf, hit⟩ b [] kc
+        (r.map WSym.tok ++ WSym.sep :: rest) rc cd cb
+      have h3 := skip_run (keySyms ([] : List Tok)) kc rest cd cb hit r
+        (WSym.tok b :: rc) (some (.tok b))
+      have hchain := RunsTo.trans (RunsTo.trans (RunsTo.one h1) (RunsTo.one h2)) h3
+      have hsb : WSym.sep :: (r.map WSym.tok).reverse ++ (WSym.tok b :: rc)
+          = (recSyms (b :: r)).reverse ++ rc := by
+        simp only [recSyms, List.map_cons, List.reverse_append, List.reverse_cons,
+          List.reverse_nil, List.nil_append, List.cons_append,
+          List.append_assoc]
+      simp only [keySyms, List.map_nil] at hchain
+      rw [hsb] at hchain
+      rw [show (2 : Nat) + (r.length + 1) = 1 + 1 + (r.length + 1) from by omega, hstr]
+      simp only [cmpEnd, keySyms, List.map_nil, List.reverse_nil, List.nil_append,
+        reduceCtorEq, decide_false,
+        Bool.and_false, Bool.or_false]
+      exact hchain
+    | cons a k =>
+      obtain ⟨j, p, q, hj, hpq, hrun⟩ := ih k (WSym.tok a :: kc) (WSym.tok b :: rc) rest
+        (eqf && (some (WSym.tok a) == some (WSym.tok b))) (some (.tok b))
+      refine ⟨2 + j, WSym.tok a :: p, q, by
+        simp only [List.length_cons]; omega, by
+        simp only [List.cons_append, hpq, keySyms, List.map_cons], ?_⟩
+      have h1 := step_cmp_cons ⟨sym, eqf, hit⟩ (WSym.tok a) (keySyms k) kc
+        (recSyms (b :: r) ++ rest) rc cd cb
+      have hstr : recSyms (b :: r) ++ rest = WSym.tok b :: (recSyms r ++ rest) := by
+        simp only [recSyms, List.map_cons, List.cons_append]
+      rw [hstr] at h1
+      have h2 := step_srd_tok ⟨some (.tok a), eqf, hit⟩ b (keySyms k) (WSym.tok a :: kc)
+        (recSyms r ++ rest) rc cd cb
+      have hchain := RunsTo.trans (RunsTo.trans (RunsTo.one h1) (RunsTo.one h2)) hrun
+      have hbeq : ((some (WSym.tok a) == some (WSym.tok b))) = ((decide (a = b))) := by
+        by_cases hab : a = b
+        · subst hab
+          simp
+        · have hne : ¬ (some (WSym.tok a) = some (WSym.tok b)) := by
+            intro hc
+            simp only [Option.some.injEq, WSym.tok.injEq] at hc
+            exact hab hc
+          simp only [beq_eq_false_iff_ne, ne_eq, hne, not_false_eq_true, decide_false,
+            hab]
+      have hcons : ((decide (b :: r = a :: k))) = ((decide (a = b) && decide (r = k))) := by
+        by_cases hab : a = b
+        · subst hab
+          by_cases hrk : r = k
+          · subst hrk
+            simp
+          · simp [hrk]
+        · have h' : ¬ (b :: r = a :: k) := by
+            intro hc
+            exact hab (List.head_eq_of_cons_eq hc).symm
+          simp [hab, h']
+      have hcond : ((eqf && (some (WSym.tok a) == some (WSym.tok b))) && decide (r = k))
+          = ((eqf && decide (b :: r = a :: k))) := by
+        rw [hbeq, hcons, Bool.and_assoc]
+      have hsb : (recSyms r).reverse ++ (WSym.tok b :: rc)
+          = (recSyms (b :: r)).reverse ++ rc := by
+        simp only [recSyms, List.map_cons, List.reverse_append, List.reverse_cons,
+          List.reverse_nil, List.nil_append, List.cons_append, List.append_assoc,
+]
+      have hkb : (p.reverse ++ (WSym.tok a :: kc)) = ((WSym.tok a :: p).reverse ++ kc) := by
+        simp only [List.reverse_cons, List.append_assoc, List.singleton_append]
+      rw [hcond, hsb, hkb] at hchain
+      rw [show (2 : Nat) + j = 1 + 1 + j from by omega, hstr]
+      simp only [keySyms, List.map_cons] at hchain ⊢
+      exact hchain
+
+/-- **One record of the store that is not the key**: the record is moved aside, the key is put
+back whole, and the machine is at the next record's comparison — exactly the configuration it
+was in one record earlier. -/
+theorem rec_miss (cd cb : List WSym) (r k : List Tok) (rest rc : List WSym) (hit : Bool)
+    (hrk : r ≠ k) :
+    ∃ (j : Nat), j ≤ recCost r.length k.length ∧
+      RunsTo wProgram j
+        (wcfg .cmp ⟨none, true, hit⟩ (wsk (keySyms k) [] (recSyms r ++ rest) rc cd cb))
+        (wcfg .cmp ⟨none, true, hit⟩
+          (wsk (keySyms k) [] rest ((recSyms r).reverse ++ rc) cd cb)) := by
+  obtain ⟨j, p, q, hj, hpq, hrun⟩ := lock_run cd cb hit r k [] rc rest true none
+  simp only [hrk, decide_false, Bool.and_false, cmpEnd, Bool.or_false,
+    List.append_nil] at hrun
+  have hnk := xfer_run (src := WStk.kbk) (dst := WStk.key) (self := WLbl.nkey)
+    (cont := WLbl.cmp) (upd := fun w => ⟨none, true, w.hit⟩) rfl (by decide)
+    p.reverse ⟨some .sep, false, hit⟩
+    (wsk q p.reverse rest ((recSyms r).reverse ++ rc) cd cb) rfl
+  simp only [wsk_at_key, wsk_kbk, wsk_key, List.reverse_reverse] at hnk
+  rw [hpq] at hnk
+  refine ⟨j + (p.reverse.length + 1), ?_, RunsTo.trans hrun hnk⟩
+  have hple : p.length ≤ (keySyms k).length := by
+    rw [← hpq, List.length_append]
+    omega
+  have hk : (keySyms k).length = k.length := by
+    simp only [keySyms, List.length_map]
+  rw [List.length_reverse, recCost]
+  omega
+
+/-- **The key's own record**: the scan stops, with the key split into what the finish will put
+back and the rest of the store untouched. -/
+theorem rec_hit (cd cb : List WSym) (k : List Tok) (rest rc : List WSym) (hit : Bool) :
+    ∃ (j : Nat) (p q : List WSym), j ≤ recCost k.length k.length ∧ p ++ q = keySyms k ∧
+      RunsTo wProgram j
+        (wcfg .cmp ⟨none, true, hit⟩ (wsk (keySyms k) [] (recSyms k ++ rest) rc cd cb))
+        (wcfg .fkey ⟨some .sep, true, true⟩
+          (wsk q p.reverse rest ((recSyms k).reverse ++ rc) cd cb)) := by
+  obtain ⟨j, p, q, hj, hpq, hrun⟩ := lock_run cd cb hit k k [] rc rest true none
+  refine ⟨j, p, q, by rw [recCost]; omega, hpq, ?_⟩
+  simp only [decide_true, Bool.and_true, cmpEnd, Bool.or_true,
+    List.append_nil] at hrun
+  exact hrun
+
+end Silmaril.Proofs.Computability.Pds.Store
