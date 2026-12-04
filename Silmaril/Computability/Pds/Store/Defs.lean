@@ -73,16 +73,24 @@ inductive WSym where
   a frozen layer, say — exactly as it was. Distinct from `ssep`, so that an empty store (one
   `ssep`) is still told from the end of the sequence. -/
   | esep
+  /-- The end of a sequence a **continuation** follows: the fold's loop head routes to the
+  merge phase instead of halting. -/
+  | kmark
+  /-- The per-state loop's own mark: the candidate loop's exit reads it and goes back to the
+  loop head. It is pushed back, so one mark serves every iteration. -/
+  | qmark
   deriving DecidableEq, Repr
 
 instance : Fintype WSym where
-  elems := {.sep, .ssep, .esep, .tok .u, .tok .s, .tok .l, .tok .r}
+  elems := {.sep, .ssep, .esep, .kmark, .qmark, .tok .u, .tok .s, .tok .l, .tok .r}
   complete := by
     intro x
     cases x with
     | sep => simp
     | ssep => simp
     | esep => simp
+    | kmark => simp
+    | qmark => simp
     | tok t => cases t <;> simp
 
 instance : Inhabited WSym := ⟨.sep⟩
@@ -226,13 +234,45 @@ inductive WLbl where
   | sl4
   /-- And lay the gathered stores on top of that mark. -/
   | sl5
+  /-- **The per-state entry loop**: start the accumulator's frame. -/
+  | q0
+  /-- Move the accumulator aside, -/
+  | q1
+  /-- and back onto the frame, in order. -/
+  | q2
+  /-- Mark the end of the remaining edge masks, -/
+  | q3
+  /-- and put them back. -/
+  | q4
+  /-- Take the next edge's mask, or find the masks spent. -/
+  | q5
+  /-- Put it in hand. -/
+  | q6
+  /-- Mark the end of the layer, -/
+  | q7
+  /-- put the layer back on top of it, and gather. -/
+  | q8
+  /-- The masks are spent: take the accumulator off the frame, -/
+  | q9
+  /-- make it the store, -/
+  | q10
+  /-- put the layer back, -/
+  | q11
+  /-- and halt with the state's entry. -/
+  | q12
+  /-- **The merge**: park the layer again, -/
+  | m1
+  /-- park the remaining masks, and deduplicate the fold's output into the accumulator. -/
+  | m2
   deriving DecidableEq, Repr
 
+set_option maxRecDepth 8000 in
 instance : Fintype WLbl where
   elems := {.cmp, .srd, .kend, .skip, .nkey, .fkey, .fstr, .ans, .sep0, .mv1, .mv2, .loop,
     .next, .cp2, .over, .gcmp, .gsrd, .gend, .gsep, .gtail, .ghead, .gnpr, .gskip, .gnext,
     .gfkey, .gfstr, .gmv, .gmv2, .gclr, .jo1, .jo2, .ji0, .ji1, .je1, .je2, .je3, .jb1,
-    .jb2, .jdone, .f1, .f2, .f3, .f3b, .f4, .sl0, .sl1, .sl2, .sl3, .sl4, .sl5}
+    .jb2, .jdone, .f1, .f2, .f3, .f3b, .f4, .sl0, .sl1, .sl2, .sl3, .sl4, .sl5, .q0, .q1,
+    .q2, .q3, .q4, .q5, .q6, .q7, .q8, .q9, .q10, .q11, .q12, .m1, .m2}
   complete := by intro x; cases x <;> decide
 
 instance : Inhabited WLbl := ⟨.cmp⟩
@@ -337,6 +377,21 @@ def scanStore (src dst : WStk) (self cont : WLbl) : TM2.Stmt wAlph WLbl WSt :=
       (TM2.Stmt.branch (fun w => w.sym == some .ssep)
         (TM2.Stmt.goto fun _ => cont)
         (TM2.Stmt.push dst (fun w => w.sym.getD .sep) (TM2.Stmt.goto fun _ => self))))
+
+/-- Move a whole framed **sequence** from `src` to `dst`, stopping at the sequence marker,
+which is dropped: this is how the per-state loop parks the layer it has just gathered from. -/
+def scanSeq (src dst : WStk) (self cont : WLbl) : TM2.Stmt wAlph WLbl WSt :=
+  TM2.Stmt.pop src (fun w v => { w with sym := v })
+    (TM2.Stmt.branch (fun w => w.sym.isNone)
+      (TM2.Stmt.goto fun _ => cont)
+      (TM2.Stmt.branch (fun w => w.sym == some .esep)
+        (TM2.Stmt.goto fun _ => cont)
+        (TM2.Stmt.push dst (fun w => w.sym.getD .sep) (TM2.Stmt.goto fun _ => self))))
+
+/-- **Which mark a gather writes.** The gathered sequence is terminated by the mark the fold's
+loop head will read: `esep` halts there, `kmark` continues at the merge phase. The request rides
+in the state's comparison flag, which the gather preserves, so one gather serves both. -/
+def markOf (w : WSt) : WSym := if w.eq then WSym.esep else WSym.kmark
 
 /-- Move one record from `src` to `dst`, **keeping** its separator — so `src` can be restored
 exactly — and continue at `cont`; at the end of `src` continue at `done`. -/
@@ -500,7 +555,12 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
         TM2.Stmt.halt
         (TM2.Stmt.branch (fun w => w.sym == some .esep)
           TM2.Stmt.halt
-          (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep) (TM2.Stmt.goto fun _ => .f1))))
+          (TM2.Stmt.branch (fun w => w.sym == some .kmark)
+            (TM2.Stmt.goto fun _ => .m1)
+            (TM2.Stmt.branch (fun w => w.sym == some .qmark)
+              (TM2.Stmt.push .cand (fun _ => .qmark) (TM2.Stmt.goto fun _ => .q0))
+              (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep)
+                (TM2.Stmt.goto fun _ => .f1))))))
   | .f1 => xfer .str .cbk .f1 .f2 (fun w => { w with sym := none })
   | .f2 => xfer .cbk .out .f2 .f3 (fun w => { w with sym := none })
   | .f3 => scanStore .cand .cbk .f3 .f3b
@@ -529,8 +589,27 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
               (TM2.Stmt.goto fun _ => .sl1)
               (TM2.Stmt.goto fun _ => .sl2)))))
   | .sl3 => xfer .cbk .cand .sl3 .sl4 (fun w => { w with sym := none })
-  | .sl4 => TM2.Stmt.push .cand (fun _ => .esep) (TM2.Stmt.goto fun _ => .sl5)
+  | .sl4 => TM2.Stmt.push .cand markOf (TM2.Stmt.goto fun _ => .sl5)
   | .sl5 => xfer .obk .cand .sl5 .over (fun w => { w with sym := none })
+  -- **The per-state entry loop.** One gather and fold per outgoing edge of one declared state,
+  -- each fold's output deduplicated into the accumulator by the candidate loop. The layer and
+  -- the masks still to read are parked on the backups between iterations, so the gather always
+  -- finds the layer on top of the candidate stack and the accumulator below the frame.
+  | .q0 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .q1)
+  | .q1 => xfer .str .kbk .q1 .q2 (fun w => { w with sym := none })
+  | .q2 => xfer .kbk .cand .q2 .q3 (fun w => { w with sym := none })
+  | .q3 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .q4)
+  | .q4 => xfer .pbk .cand .q4 .q5 (fun w => { w with sym := none })
+  | .q5 => scanRecS .cand .cbk .q5 .q6 .q9
+  | .q6 => xfer .cbk .key .q6 .q7 (fun w => { w with sym := none })
+  | .q7 => TM2.Stmt.push .cand (fun _ => .esep) (TM2.Stmt.goto fun _ => .q8)
+  | .q8 => xfer .sbk .cand .q8 .sl0 (fun w => { sym := none, eq := false, hit := w.hit })
+  | .q9 => scanStore .cand .kbk .q9 .q10
+  | .q10 => xfer .kbk .str .q10 .q11 (fun w => { w with sym := none })
+  | .q11 => xfer .sbk .cand .q11 .q12 (fun w => { w with sym := none })
+  | .q12 => TM2.Stmt.halt
+  | .m1 => scanSeq .cand .sbk .m1 .m2
+  | .m2 => scanStore .cand .pbk .m2 .loop
 
 /-- **The store machine, bundled.** The key stack is the input and the store is the output:
 the operations are run from an explicit configuration, and what they leave on `str` is the
@@ -736,6 +815,37 @@ def selectStores : List Bool → List (List (List Bool)) → List (List (List Bo
   | _, [] => []
   | b :: bs, s :: ss => if b then s :: selectStores bs ss else selectStores bs ss
 
+/-! ## A state's outgoing edges, pre-indexed
+
+The gather's index for one declared state is **one fixed-width mask per outgoing edge**, in the
+order `Obligation.edgesFrom` gives them. That is a named interface, not a precomputed join: each
+mask is the edge's own canonical target set, and the machine still has to look every target up
+in the layer, join the alternatives and deduplicate them.
+
+How it will be built at runtime, from the frozen saturation edge table: the generation scan of
+[the round](Defs.lean) already finds exactly the records whose head is a given source and
+letter — `Thms.edgeHead_prefix` is `Obligation.edgesFrom` — and copies each match's **tail**,
+which is the edge's obligation list. Turning such a tail into a fixed-width mask is one pass per
+declaration over that tail, with the lookup the store already decides; that pass is **not built
+here**, and until it is, the masks are supplied. -/
+
+/-- **The pre-indexed edge masks of a declared state**: the canonical target set of each edge
+out of `q` reading `γ`, as a mask. -/
+def edgeMasks (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (q : Nat ⊕ Nat)
+    (γ : Nat) : List (List Bool) :=
+  (Obligation.edgesFrom A q γ).map fun e => maskFor states e.targets
+
+/-- **What the per-state loop computes**, on masks: one gather-and-fold per edge mask, each
+deduplicated into the accumulator. The accumulator is the *candidates* and the fold's output the
+*store*, which is the order the machine finds them in; membership is symmetric, so the entry is
+the union either way. -/
+def entryMasks (states : List (Nat ⊕ Nat)) (stores : List (List (List Bool))) :
+    List (List Bool) → List (List Bool) → List (List Bool)
+  | [], acc => acc
+  | m :: ms, acc =>
+      entryMasks states stores ms
+        (insertAllMask acc (foldMasks (selectStores m stores) [maskFor states []]))
+
 /-- Append-if-absent on masks: what the candidate loop does to the store, read back. -/
 def insertMask (m : List Bool) (ms : List (List Bool)) : List (List Bool) :=
   if m ∈ ms then ms else m :: ms
@@ -836,5 +946,20 @@ def gatherBound (S W : Nat) : Nat := 3 * S + W + 5
 /-- **A gather and the fold it feeds**, as one program: no option sequence is computed outside
 the machine. -/
 def gatherJoinBound (W NB M S : Nat) : Nat := gatherBound S W + joinAllBound W NB M
+
+/-- **One iteration of the per-state loop**: the accumulator moved off the frame and back, the
+remaining masks and the layer restored, one mask read, the gather and its fold, the layer and
+the masks parked again, and the candidate loop that deduplicates the fold's output into the
+accumulator. `SL` is the serialized layer, `SM` the remaining masks, `SA` the accumulator. -/
+def entryStepBound (W NB SL SM SA : Nat) : Nat :=
+  gatherJoinBound W NB W SL + 3 * SL + 2 * SM + 4 * SA + 2 * W
+    + unionBound W (2 ^ W) (2 ^ W) + 16
+
+/-- **One whole entry**: one iteration per outgoing edge, at the largest the accumulator can be
+— which canonicality caps at `2 ^ W` masks of `W + 1` symbols — and the closing pass that makes
+the accumulator the store and puts the layer back. -/
+def entryBound (W NB SL K : Nat) : Nat :=
+  K * entryStepBound W NB SL (K * (W + 1)) (2 ^ W * (W + 1))
+    + (entryStepBound W NB SL (K * (W + 1)) (2 ^ W * (W + 1)) + SL + 16)
 
 end Silmaril.Computability.Pds.Store
