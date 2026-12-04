@@ -695,10 +695,27 @@ inductive Sweep where
   | s7
   /-- Its **compare** traversal — a second site copy the same pass uses. -/
   | s8
+  /-- Deduplication: the declared state a pair's obligation test is at. -/
+  | s9
+  /-- Deduplication: the first edge's obligations. -/
+  | s10
+  /-- Deduplication: the second edge's obligations, when the first has that state. -/
+  | s11
+  /-- Deduplication: the second edge's obligations, when the first does not. -/
+  | s12
+  /-- Deduplication: the first edge's source. -/
+  | s13
+  /-- Deduplication: the second edge's source. -/
+  | s14
+  /-- Deduplication: the first edge's letter. -/
+  | s15
+  /-- Deduplication: the second edge's letter. -/
+  | s16
   deriving DecidableEq, Repr
 
 instance : Fintype Sweep where
-  elems := {.s1, .s2, .s3, .s4, .s5, .s6, .s7, .s8}
+  elems := {.s1, .s2, .s3, .s4, .s5, .s6, .s7, .s8, .s9, .s10, .s11, .s12, .s13, .s14,
+    .s15, .s16}
   complete := by intro x; cases x <;> simp
 
 /-- The lists a sweep's traversal re-reads. -/
@@ -1225,6 +1242,60 @@ inductive SPos where
   | xclr2
   /-- Clear the cursor at the handover. -/
   | xclr3
+  /-- Deduplication: the second edge index starts one past the first. -/
+  | kini
+  /-- Deduplication: this test found the two edges **alike**, so the next test runs. -/
+  | agr
+  /-- Deduplication: this test told them **apart**, so the pair is done. -/
+  | dif
+  /-- The pair is done: clear the flag. -/
+  | padv
+  /-- The pair is done: clear the key. -/
+  | pclrK
+  /-- The pair is done: clear the key's tag. -/
+  | pclrT
+  /-- The pair is done: clear the state index. -/
+  | pclrJ
+  /-- The pair is done: advance the second edge index. -/
+  | pup
+  /-- The pair is done: restore the encoding. -/
+  | prst
+  /-- The second edge index ran past the edges: park what is left. -/
+  | nxi
+  /-- Clear the key, between first edges. -/
+  | nclrK
+  /-- Clear the key's tag, between first edges. -/
+  | nclrT
+  /-- Clear the state index, between first edges. -/
+  | nclrJ
+  /-- Clear the flag, between first edges. -/
+  | nclrF
+  /-- Clear the skip countdown, between first edges. -/
+  | nclrS
+  /-- Clear the second edge index, between first edges. -/
+  | nclrX
+  /-- Advance the first edge index. -/
+  | niup
+  /-- Copy the first edge index onto the second. -/
+  | ndup
+  /-- Put the first edge index back. -/
+  | ncp
+  /-- The second edge index starts one past it. -/
+  | nkup
+  /-- Restore the encoding for the next pair. -/
+  | nrst
+  /-- Every pair has been checked: park what is left. -/
+  | hpark
+  /-- Clear the skip countdown at the handover. -/
+  | hclrS
+  /-- Clear the state index at the handover. -/
+  | hclrJ
+  /-- Clear the second edge index at the handover. -/
+  | hclrX
+  /-- Clear the first edge index at the handover. -/
+  | hclrI
+  /-- Restore the encoding at the handover. -/
+  | hrst
   /-- Accept. -/
   | acc
   deriving DecidableEq, Repr
@@ -1237,7 +1308,9 @@ instance : Fintype SPos where
     .tfin, .rvd, .clrF, .clrK, .inc, .rstA, .dupI, .cpI, .exh, .xclr, .xrst, .erst, .sdsp,
     .efin, .edsp, .qc0, .cpM, .hit, .hit2, .miss, .crst, .cdup, .ccp, .qtee, .qrej, .qcz, .qex,
     .qend, .eok, .more, .mclr, .jclr, .iup, .jup, .mup, .apark, .qdone, .xclrK, .xclrT, .xclr2,
-    .xclr3, .acc}
+    .xclr3, .kini, .agr, .dif, .padv, .pclrK, .pclrT, .pclrJ, .pup, .prst, .nxi, .nclrK,
+    .nclrT, .nclrJ, .nclrF, .nclrS, .nclrX, .niup, .ndup, .ncp, .nkup, .nrst, .hpark, .hclrS,
+    .hclrJ, .hclrX, .hclrI, .hrst, .acc}
   complete := by intro x; cases x <;> decide
 
 /-- The query machine's labels, indexed by site. -/
@@ -1319,6 +1392,8 @@ def numCont : NumSite → QLbl
   | .sn' s .ew => .lst (.ls' s .etargets) .l1
   | .sn' s .etn => .lst (.ls' s .etargets) .loop
   | .sn' s .dsn => .lst (.ls' s .dstates) .loop
+  | .sn' .s15 .qen => .sw .s15 .pn1
+  | .sn' .s16 .qen => .sw .s16 .qc0
   | .sn' s .qen => .num (.sn' s .qew) .p1
   | .sn' s .qew => .sw s .qc0
   | .sn' s .qetn => .lst (.ls' s .qetargets) .loop
@@ -1397,6 +1472,13 @@ def lstElem : ListSite → QLbl
   | .ls' .s5 .edges => .sw .s5 .dsp
   | .ls' .s7 .edges => .sw .s7 .edsp
   | .ls' .s8 .edges => .sw .s8 .edsp
+  | .ls' .s10 .edges => .sw .s10 .edsp
+  | .ls' .s11 .edges => .sw .s11 .edsp
+  | .ls' .s12 .edges => .sw .s12 .edsp
+  | .ls' .s13 .edges => .sw .s13 .edsp
+  | .ls' .s14 .edges => .sw .s14 .edsp
+  | .ls' .s15 .edges => .sw .s15 .edsp
+  | .ls' .s16 .edges => .sw .s16 .edsp
   | .ls' s .edges => .tag (.st' s .es) .p1
   | .ls' .s6 .etargets => .sw .s6 .tdsp
   | .ls' s .etargets => .tag (.st' s .ets) .p1

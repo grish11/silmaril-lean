@@ -96,6 +96,36 @@ def tupleEdges (t : QueryTuple) : Bool :=
     decide (e.1 ∈ t.1) && decide (e.2.1 ∈ t.2.1) &&
       e.2.2.all fun x => decide (x ∈ t.1) && x.isRight
 
+/-! ## Deduplication, as a clause
+
+`Checker.valid`'s first conjunct is `q.edges.Nodup`. Two edges are equal when their sources,
+their letters and their **ordered** obligation lists agree, so telling them apart is a
+three-part test — and with the obligation lists **canonical**, which the seventh pass decides,
+a canonical list is `states.filter (· ∈ T)`, so it is determined by **which declared states
+occur in it**. Membership of the declared states is therefore a faithful comparison of the
+lists (`Thms.nodupClause_canon`), and the pass is a scan per declared state per pair. One bit
+per scan is all it has to remember, and it remembers it in the program counter. -/
+
+/-- **How the deduplication pass tells two edges apart**: their sources differ, their letters
+differ, or some **declared** state is an obligation of one and not of the other. -/
+def pairDiff (S : List (Nat ⊕ Nat)) (e e' : Saturation.Edge (Nat ⊕ Nat) Nat) : Bool :=
+  !decide (e.source = e'.source) || !decide (e.letter = e'.letter) ||
+    S.any fun x => decide (x ∈ e.targets) != decide (x ∈ e'.targets)
+
+/-- **The deduplication clause**: every two distinct positions of the edges list are told
+apart. On canonical obligation lists this is `q.edges.Nodup`. -/
+def nodupClause (q : Query) : Bool :=
+  decide (q.edges.Pairwise fun e e' => pairDiff q.states e e' = true)
+
+/-- The same test on the tuples the machine reads. -/
+def tuplePairDiff (S : List (Nat ⊕ Nat)) (e e' : EdgeTuple) : Bool :=
+  !decide (e.1 = e'.1) || !decide (e.2.1 = e'.2.1) ||
+    S.any fun x => decide (x ∈ e.2.2) != decide (x ∈ e'.2.2)
+
+/-- The deduplication clause on the tuple. -/
+def tupleNodup (t : QueryTuple) : Bool :=
+  decide (t.2.2.2.1.Pairwise fun e e' => tuplePairDiff t.1 e e' = true)
+
 /-- **The canonicality clause**: every edge's obligation list is the canonical one. This is
 `Checker.edgeOk`'s **third** conjunct, for every edge — the one the membership sweeps only
 imply. -/
@@ -107,11 +137,11 @@ def tupleCanon (t : QueryTuple) : Bool :=
   t.2.2.2.1.all fun e => decide (e.2.2 = Saturation.canon t.1 e.2.2)
 
 /-- **The machine's language**: a complete query encoding all of whose rules satisfy
-`Checker.ruleOk`, all of whose edges satisfy the edge clause, and all of whose obligation lists
-are canonical. -/
+`Checker.ruleOk`, all of whose edges satisfy the edge clause, all of whose obligation lists are
+canonical, and whose edges are pairwise told apart. -/
 def clLang (bs : List Bool) : Bool :=
   match specQuery bs with
-  | some (t, []) => tupleClause t && tupleEdges t && tupleCanon t
+  | some (t, []) => tupleClause t && tupleEdges t && tupleCanon t && tupleNodup t
   | _ => false
 
 /-! ## The keys each sweep checks -/
@@ -274,7 +304,7 @@ def clProgram : QLbl → TM2.Stmt alph QLbl St
   | .sw .s7 .xclr => clearStmt .idx (.sw .s7 .xclr) (.sw .s7 .xclr2)
   | .sw .s7 .xclr2 => clearStmt .ix2 (.sw .s7 .xclr2) (.sw .s7 .xclr3)
   | .sw .s7 .xclr3 => clearStmt .cur (.sw .s7 .xclr3) (.sw .s7 .xrst)
-  | .sw .s7 .xrst => restoreStmt (.sw .s7 .xrst) (.sw .s7 .acc)
+  | .sw .s7 .xrst => restoreStmt (.sw .s7 .xrst) (.sw .s13 .kini)
   -- sweep eight: the compare traversal, which reads the obligation at the cursor
   | .sw .s8 .cdup => dupStmt .idx .skip .bk3 (.sw .s8 .cdup) (.sw .s8 .ccp)
   | .sw .s8 .ccp => copyStmt .bk3 .idx (.sw .s8 .ccp) (.lst (.ls' .s8 .states) .l1)
@@ -298,6 +328,121 @@ def clProgram : QLbl → TM2.Stmt alph QLbl St
   | .sw .s8 .iup => pushStmt .idx (.sw .s8 .apark)
   | .sw .s8 .apark => shiftStmt (.sw .s8 .apark) (.sw .s7 .rstA)
   | .sw .s8 .qdone => shiftStmt (.sw .s8 .qdone) (.sw .s7 .xclrK)
+  -- the deduplication pass: pairs of edges, told apart by source, letter or obligations
+  -- its entry: the second edge index starts one past the first
+  | .sw .s13 .kini => pushStmt .ix2 (.sw .s13 .cdup)
+  -- the first edge's source, tallied as the key
+  | .sw .s13 .cdup => dupStmt .idx .skip .bk3 (.sw .s13 .cdup) (.sw .s13 .ccp)
+  | .sw .s13 .ccp => copyStmt .bk3 .idx (.sw .s13 .ccp) (.lst (.ls' .s13 .states) .l1)
+  | .sw .s13 .edsp => loopCtr .skip (.tag (.st' .s13 .es) .p1) (.sw .s13 .kt1)
+  | .sw .s13 .kt1 => pairFirst (.sw .s13 .kt2)
+  | .sw .s13 .kt2 => tagSecondTally .keyTag (.sw .s13 .kn1) (.sw .s13 .kn1)
+  | .sw .s13 .kn1 => pairFirst (.sw .s13 .kn2)
+  | .sw .s13 .kn2 => numSecondCtr .key (.sw .s13 .kn1) (.sw .s13 .clr0)
+  | .sw .s13 .rst2 => restoreStmt (.sw .s13 .rst2) (.sw .s14 .cdup)
+  -- every pair has been checked: the first edge index ran past the edges
+  | .sw .s13 .exh => shiftStmt (.sw .s13 .exh) (.sw .s13 .hpark)
+  | .sw .s13 .hpark => clearStmt .skip (.sw .s13 .hpark) (.sw .s13 .hclrJ)
+  | .sw .s13 .hclrJ => clearStmt .cur (.sw .s13 .hclrJ) (.sw .s13 .hclrX)
+  | .sw .s13 .hclrX => clearStmt .ix2 (.sw .s13 .hclrX) (.sw .s13 .hclrI)
+  | .sw .s13 .hclrI => clearStmt .idx (.sw .s13 .hclrI) (.sw .s13 .hrst)
+  | .sw .s13 .hrst => restoreStmt (.sw .s13 .hrst) (.sw .s13 .acc)
+  | .sw .s13 .acc => acceptStmt
+  -- the second edge's source, compared against it as a one-item table
+  | .sw .s14 .cdup => dupStmt .ix2 .skip .bk3 (.sw .s14 .cdup) (.sw .s14 .ccp)
+  | .sw .s14 .ccp => copyStmt .bk3 .ix2 (.sw .s14 .ccp) (.lst (.ls' .s14 .states) .l1)
+  | .sw .s14 .edsp => loopCtr .skip (.tag (.st' .s14 .es) .p1) (.sw .s14 .qc0)
+  | .sw .s14 .qc0 => clearStmt .c0 (.sw .s14 .qc0) (.sw .s14 .qcz)
+  | .sw .s14 .qcz => pushStmt .c0 (.sw .s14 .tloop)
+  | .sw .s14 .rvd => loopCtr .flag (.sw .s14 .agr) (.sw .s14 .dif)
+  | .sw .s14 .agr => clearStmt .flag (.sw .s14 .agr) (.sw .s14 .clrK)
+  | .sw .s14 .clrKT => clearStmt .keyTag (.sw .s14 .clrKT) (.sw .s14 .rstA)
+  | .sw .s14 .rstA => restoreStmt (.sw .s14 .rstA) (.sw .s15 .cdup)
+  | .sw .s14 .dif => clearStmt .flag (.sw .s14 .dif) (.sw .s16 .padv)
+  | .sw .s14 .exh => shiftStmt (.sw .s14 .exh) (.sw .s16 .nxi)
+  -- the first edge's letter, tallied as the key
+  | .sw .s15 .cdup => dupStmt .idx .skip .bk3 (.sw .s15 .cdup) (.sw .s15 .ccp)
+  | .sw .s15 .ccp => copyStmt .bk3 .idx (.sw .s15 .ccp) (.lst (.ls' .s15 .states) .l1)
+  | .sw .s15 .edsp => loopCtr .skip (.tag (.st' .s15 .es) .p1) (.tag (.st' .s15 .qes) .p1)
+  | .sw .s15 .pn1 => pairFirst (.sw .s15 .pn2)
+  | .sw .s15 .pn2 => numSecondCtr .key (.sw .s15 .pn1) (.sw .s15 .clr0)
+  | .sw .s15 .rst2 => restoreStmt (.sw .s15 .rst2) (.sw .s16 .cdup)
+  | .sw .s15 .exh => shiftStmt (.sw .s15 .exh) (.sw .s16 .nxi)
+  -- the second edge's letter, compared against it as a one-item table of numbers
+  | .sw .s16 .cdup => dupStmt .ix2 .skip .bk3 (.sw .s16 .cdup) (.sw .s16 .ccp)
+  | .sw .s16 .ccp => copyStmt .bk3 .ix2 (.sw .s16 .ccp) (.lst (.ls' .s16 .states) .l1)
+  | .sw .s16 .edsp => loopCtr .skip (.tag (.st' .s16 .es) .p1) (.tag (.st' .s16 .qes) .p1)
+  | .sw .s16 .qc0 => clearStmt .c0 (.sw .s16 .qc0) (.sw .s16 .qcz)
+  | .sw .s16 .qcz => pushStmt .c0 (.sw .s16 .tloop)
+  | .sw .s16 .tloop => loopCtr .c0 (.sw .s16 .tn1) (.sw .s16 .tfin)
+  | .sw .s16 .rvd => loopCtr .flag (.sw .s16 .agr) (.sw .s16 .dif)
+  | .sw .s16 .agr => clearStmt .flag (.sw .s16 .agr) (.sw .s16 .clrK)
+  | .sw .s16 .clrKT => clearStmt .keyTag (.sw .s16 .clrKT) (.sw .s9 .rstA)
+  | .sw .s16 .dif => clearStmt .flag (.sw .s16 .dif) (.sw .s16 .padv)
+  | .sw .s16 .exh => shiftStmt (.sw .s16 .exh) (.sw .s16 .nxi)
+  -- the pair is done: the second edge index advances
+  | .sw .s16 .padv => clearStmt .key (.sw .s16 .padv) (.sw .s16 .pclrT)
+  | .sw .s16 .pclrT => clearStmt .keyTag (.sw .s16 .pclrT) (.sw .s16 .pclrJ)
+  | .sw .s16 .pclrJ => clearStmt .cur (.sw .s16 .pclrJ) (.sw .s16 .pup)
+  | .sw .s16 .pup => pushStmt .ix2 (.sw .s16 .prst)
+  | .sw .s16 .prst => restoreStmt (.sw .s16 .prst) (.sw .s13 .cdup)
+  -- the second edge index ran past the edges: the first one advances
+  | .sw .s16 .nxi => clearStmt .key (.sw .s16 .nxi) (.sw .s16 .nclrT)
+  | .sw .s16 .nclrT => clearStmt .keyTag (.sw .s16 .nclrT) (.sw .s16 .nclrJ)
+  | .sw .s16 .nclrJ => clearStmt .cur (.sw .s16 .nclrJ) (.sw .s16 .nclrF)
+  | .sw .s16 .nclrF => clearStmt .flag (.sw .s16 .nclrF) (.sw .s16 .nclrS)
+  | .sw .s16 .nclrS => clearStmt .skip (.sw .s16 .nclrS) (.sw .s16 .nclrX)
+  | .sw .s16 .nclrX => clearStmt .ix2 (.sw .s16 .nclrX) (.sw .s16 .niup)
+  | .sw .s16 .niup => pushStmt .idx (.sw .s16 .ndup)
+  | .sw .s16 .ndup => dupStmt .idx .ix2 .bk3 (.sw .s16 .ndup) (.sw .s16 .ncp)
+  | .sw .s16 .ncp => copyStmt .bk3 .idx (.sw .s16 .ncp) (.sw .s16 .nkup)
+  | .sw .s16 .nkup => pushStmt .ix2 (.sw .s16 .nrst)
+  | .sw .s16 .nrst => restoreStmt (.sw .s16 .nrst) (.sw .s13 .cdup)
+  -- the declared state a pair's obligation test is at
+  | .sw .s9 .sdsp => loopCtr .skip (.tag (.st' .s9 .dst) .p1) (.sw .s9 .kt1)
+  | .sw .s9 .kt1 => pairFirst (.sw .s9 .kt2)
+  | .sw .s9 .kt2 => tagSecondTally .keyTag (.sw .s9 .kn1) (.sw .s9 .kn1)
+  | .sw .s9 .kn1 => pairFirst (.sw .s9 .kn2)
+  | .sw .s9 .kn2 => numSecondCtr .key (.sw .s9 .kn1) (.sw .s9 .clr0)
+  | .sw .s9 .clr0 => clearStmt .c0 (.sw .s9 .clr0) (.sw .s10 .park)
+  -- the declared states are exhausted and every test found them alike: a duplicate
+  | .sw .s9 .efin => TM2.Stmt.halt
+  -- the next declared state
+  | .sw .s9 .jup => pushStmt .cur (.sw .s9 .rstA)
+  | .sw .s9 .rstA => restoreStmt (.sw .s9 .rstA) (.sw .s9 .dupI)
+  | .sw .s9 .dupI => dupStmt .cur .skip .bk3 (.sw .s9 .dupI) (.sw .s9 .cpI)
+  | .sw .s9 .cpI => copyStmt .bk3 .cur (.sw .s9 .cpI) (.lst (.ls' .s9 .dstates) .l1)
+  -- the first edge's obligations, scanned for that state
+  | .sw .s10 .rst2 => restoreStmt (.sw .s10 .rst2) (.sw .s10 .cdup)
+  | .sw .s10 .cdup => dupStmt .idx .skip .bk3 (.sw .s10 .cdup) (.sw .s10 .ccp)
+  | .sw .s10 .ccp => copyStmt .bk3 .idx (.sw .s10 .ccp) (.lst (.ls' .s10 .states) .l1)
+  | .sw .s10 .edsp => loopCtr .skip (.tag (.st' .s10 .es) .p1) (.tag (.st' .s10 .qes) .p1)
+  | .sw .s10 .qc0 => clearStmt .c0 (.sw .s10 .qc0) (.sw .s10 .tl1)
+  | .sw .s10 .rvd => loopCtr .flag (.sw .s10 .agr) (.sw .s10 .dif)
+  | .sw .s10 .agr => clearStmt .flag (.sw .s10 .agr) (.sw .s11 .park)
+  | .sw .s10 .dif => shiftStmt (.sw .s10 .dif) (.sw .s12 .rst2)
+  -- the second edge's obligations, when the first edge has that state
+  | .sw .s11 .rst2 => restoreStmt (.sw .s11 .rst2) (.sw .s11 .cdup)
+  | .sw .s11 .cdup => dupStmt .ix2 .skip .bk3 (.sw .s11 .cdup) (.sw .s11 .ccp)
+  | .sw .s11 .ccp => copyStmt .bk3 .ix2 (.sw .s11 .ccp) (.lst (.ls' .s11 .states) .l1)
+  | .sw .s11 .edsp => loopCtr .skip (.tag (.st' .s11 .es) .p1) (.tag (.st' .s11 .qes) .p1)
+  | .sw .s11 .qc0 => clearStmt .c0 (.sw .s11 .qc0) (.sw .s11 .tl1)
+  | .sw .s11 .rvd => loopCtr .flag (.sw .s11 .agr) (.sw .s11 .dif)
+  | .sw .s11 .agr => clearStmt .flag (.sw .s11 .agr) (.sw .s11 .clrK)
+  | .sw .s11 .clrKT => clearStmt .keyTag (.sw .s11 .clrKT) (.sw .s9 .jup)
+  | .sw .s11 .dif => clearStmt .flag (.sw .s11 .dif) (.sw .s16 .padv)
+  | .sw .s11 .exh => shiftStmt (.sw .s11 .exh) (.sw .s16 .nxi)
+  -- and when it does not
+  | .sw .s12 .rst2 => restoreStmt (.sw .s12 .rst2) (.sw .s12 .cdup)
+  | .sw .s12 .cdup => dupStmt .ix2 .skip .bk3 (.sw .s12 .cdup) (.sw .s12 .ccp)
+  | .sw .s12 .ccp => copyStmt .bk3 .ix2 (.sw .s12 .ccp) (.lst (.ls' .s12 .states) .l1)
+  | .sw .s12 .edsp => loopCtr .skip (.tag (.st' .s12 .es) .p1) (.tag (.st' .s12 .qes) .p1)
+  | .sw .s12 .qc0 => clearStmt .c0 (.sw .s12 .qc0) (.sw .s12 .tl1)
+  | .sw .s12 .rvd => loopCtr .flag (.sw .s12 .dif) (.sw .s12 .agr)
+  | .sw .s12 .agr => clearStmt .key (.sw .s12 .agr) (.sw .s12 .clrKT)
+  | .sw .s12 .clrKT => clearStmt .keyTag (.sw .s12 .clrKT) (.sw .s9 .jup)
+  | .sw .s12 .dif => clearStmt .flag (.sw .s12 .dif) (.sw .s16 .padv)
+  | .sw .s12 .exh => shiftStmt (.sw .s12 .exh) (.sw .s16 .nxi)
   | .sw s .clr1 => clearStmt .c1 (.sw s .clr1) (.sw s .clr0)
   -- every sweep: drop the counts, scan the table, decide, advance
   | .sw s .clr0 => clearStmt .c0 (.sw s .clr0) (.sw s .park)
@@ -346,7 +491,7 @@ def clProgram : QLbl → TM2.Stmt alph QLbl St
   | .sw .s4 .xrst => restoreStmt (.sw .s4 .xrst) (.lst (.ls' .s5 .states) .l1)
   | .sw .s5 .xrst => restoreStmt (.sw .s5 .xrst) (.lst (.ls' .s6 .states) .l1)
   | .sw .s6 .xrst => restoreStmt (.sw .s6 .xrst) (.lst (.ls' .s7 .dstates) .l1)
-  | .sw .s7 .acc => acceptStmt
+
   | .sw _ _ => TM2.Stmt.halt
   | l => queryProgram l
 
@@ -462,6 +607,19 @@ def sw5 : SwSite QLbl := swSite .s5 tblLetters5 (.lst (.ls' .s6 .states) .l1)
 /-- The sixth: every obligation against the declared states, **and** carrying the `r` tag. -/
 def sw6 : SwSite QLbl := swSite .s6 (tblStates .s6) (.lst (.ls' .s7 .dstates) LPos.l1)
 
+/-- **A deduplication scan's table**: the obligation list of the edge whose index the round's
+prelude copies onto the skip countdown. The same site shape as the canonicality pass's, with
+its own continuation — which is where the pass remembers, in the program counter, whether the
+first edge had the state. -/
+def tblPair (s : Sweep) : TblGenSite QLbl where
+  park := .sw s .park
+  rst2 := .sw s .rst2
+  pre := .sw s .cdup
+  tl1 := .sw s .tl1
+  tl2 := .sw s .tl2
+  cmp := cmpState s
+  cont := .sw s .rvd
+
 /-- **The canonicality round's table scan**: the table is the *checked edge's* obligation list,
 so the prelude depends on the round — it copies the edge index onto the skip countdown and
 walks the fields, skipping that many edges. The operation itself is unchanged: the key comes
@@ -563,8 +721,20 @@ def cnRound (L : Nat) : Nat :=
 each edge's cursor even, and the handover. -/
 def cnSweep (L : Nat) : Nat := (L + 1) * (L + 1) * cnRound L
 
-/-- **The machine's transition bound**: six membership sweeps and the canonicality pass, each
-round a traversal and a scan. -/
-def clBound (L : Nat) : Nat := 6 * clSweep L + cnSweep L + (10 * L + 20)
+/-- **One step of the deduplication pass**: a walk to one of the two edges and a scan of what
+it finds there. Its shape is the canonicality round's, so its bound is too. -/
+def ddStep (L : Nat) : Nat := cnRound L
+
+/-- **One deduplication round**: the two scans a declared state costs — one per edge — and the
+bookkeeping between them. The source and letter tests cost no more. -/
+def ddRound (L : Nat) : Nat := 3 * ddStep L + (30 * L + 90)
+
+/-- **The deduplication pass**: a round per declared state per pair of edges, plus each pair's
+source and letter tests, the pair bookkeeping and the handover. -/
+def ddSweep (L : Nat) : Nat := ((L + 1) * (L + 1) * (L + 3) + 1) * ddRound L
+
+/-- **The machine's transition bound**: six membership sweeps, the canonicality pass and the
+deduplication pass, each round a traversal and a scan. -/
+def clBound (L : Nat) : Nat := 6 * clSweep L + cnSweep L + ddSweep L + (10 * L + 20)
 
 end Silmaril.Computability.Pds.Clause

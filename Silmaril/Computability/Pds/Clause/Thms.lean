@@ -3,6 +3,7 @@ module
 public import Silmaril.Computability.Pds.Clause.Defs
 import Silmaril.Proofs.Computability.Pds.Clause
 import Silmaril.Proofs.Computability.Pds.Canon
+import Silmaril.Proofs.Computability.Pds.Dedup
 
 public section
 
@@ -33,7 +34,7 @@ theorem clReader_decides (bs : List Bool) :
           = some c ∧
         Halted clProgram c ∧ (accepts c = true ↔ clLang bs = true) ∧
         (accepts c = true → c = hlt .accept bs [] noCtr) :=
-  Proofs.Computability.Pds.Canon.clReader_decides bs
+  Proofs.Computability.Pds.Dedup.clReader_decides bs
 
 /-- The machine's initial configuration is `Turing.initList`'s, so it starts directly on a bit
 string. -/
@@ -74,8 +75,8 @@ theorem clLang_iff (bs : List Bool) :
     clLang bs = true ↔
       ∃ t : QueryTuple, specQuery bs = some (t, []) ∧
         rulesClause (toQuery t) = true ∧ edgeClause (toQuery t) = true ∧
-          canonClause (toQuery t) = true :=
-  Proofs.Computability.Pds.Canon.clLang_iff bs
+          canonClause (toQuery t) = true ∧ nodupClause (toQuery t) = true :=
+  Proofs.Computability.Pds.Dedup.clLang_iff bs
 
 /-- **On coded token strings it is a condition on the decoded query**: the string decodes, and
 every rule of the query it decodes to satisfies `Checker.ruleOk`, every edge the edge clause,
@@ -83,8 +84,30 @@ and every obligation list is canonical. -/
 theorem clLang_tokensBits (ts : List Tok) :
     clLang (tokensBits ts) = true ↔
       ∃ q : Query, Encode.decQuery ts = some q ∧ rulesClause q = true ∧
-        edgeClause q = true ∧ canonClause q = true :=
-  Proofs.Computability.Pds.Canon.clLang_tokensBits ts
+        edgeClause q = true ∧ canonClause q = true ∧ nodupClause q = true :=
+  Proofs.Computability.Pds.Dedup.clLang_tokensBits ts
+
+/-! ## Deduplication, as a clause -/
+
+/-- **The deduplication clause is `Nodup`** on canonical obligation lists — which the seventh
+pass guarantees, so the composite machine's language is `q.edges.Nodup` exactly. -/
+theorem nodupClause_canon {q : Query} (h : canonClause q = true) :
+    nodupClause q = decide q.edges.Nodup :=
+  Proofs.Computability.Pds.Dedup.nodupClause_canon h
+
+/-- **Membership decides a canonical list**: two canonical obligation lists containing the same
+declared states are equal — order and multiplicity included, because `canon` fixes both. -/
+theorem canon_eq_of_mem {S T T' : List (Nat ⊕ Nat)} (hc : T = Saturation.canon S T)
+    (hc' : T' = Saturation.canon S T') (hmem : ∀ x ∈ S, (x ∈ T ↔ x ∈ T')) : T = T' :=
+  Proofs.Computability.Pds.Dedup.canon_eq_of_mem hc hc' hmem
+
+/-- The deduplication clause on the tuple is the clause on the query it denotes. -/
+theorem tupleNodup_nodupClause (t : QueryTuple) : tupleNodup t = nodupClause (toQuery t) :=
+  Proofs.Computability.Pds.Dedup.tupleNodup_nodupClause t
+
+/-- **Every valid query satisfies it**: it is `Checker.valid`'s first conjunct. -/
+theorem nodupClause_of_valid {q : Query} (h : Checker.valid q = true) : nodupClause q = true :=
+  Proofs.Computability.Pds.Dedup.nodupClause_of_valid h
 
 /-- **The canonicality clause is `Checker.edgeOk`'s third conjunct** for every edge of the
 query the tuple denotes. -/
@@ -212,7 +235,7 @@ obligation there must be that state — tag included. When the states run out th
 out **even** with the list, which is the conjunct's count condition. This is
 `Checker.edgeOk`'s third conjunct exactly, for every edge. -/
 theorem pass7 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
-    Pass clProgram bs (QLbl.lst (.ls' .s7 .dstates) LPos.l1) (QLbl.sw .s7 .acc)
+    Pass clProgram bs (QLbl.lst (.ls' .s7 .dstates) LPos.l1) (QLbl.sw .s13 .kini)
       (cnSweep bs.length) (tupleCanon t) :=
   Proofs.Computability.Pds.Canon.pass7 h
 
@@ -268,9 +291,9 @@ theorem readsQuery_cl : ReadsQuery clProgram :=
   Proofs.Computability.Pds.Clause.readsQuery_cl
 
 /-- The declared-states table, for the sweeps that scan it. -/
-theorem tblStates_ok (s : Sweep) (hs : s ≠ .s2) (hs5 : s ≠ .s5) (hs7 : s ≠ .s7) :
+theorem tblStates_ok (s : Sweep) (hs : s = .s1 ∨ s = .s3 ∨ s = .s4 ∨ s = .s6) :
     TblGenOk clProgram (tblStates s) encStateB (fun x => 2 * idxOf x + 4) idxOf tagOf :=
-  Proofs.Computability.Pds.Clause.tblStates_ok s hs hs5 hs7
+  Proofs.Computability.Pds.Clause.tblStates_ok s hs
 
 /-- The alphabet table, with the states field as its prelude — the operation's table
 selection, used by the second and fifth sweeps. -/
