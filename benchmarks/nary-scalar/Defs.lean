@@ -178,7 +178,11 @@ private def ntok8S : NTokens UInt8 := NTree.branch
 /-- Flat `NTokens UInt8` for `sample8` = same as 8-ary for N=8. -/
 private def ntokFlatS : NTokens UInt8 := ntok8S
 
-/-- Binary `NTokens UInt8` for `sample8` via `ofFin` (prebuilt literal). -/
+/-- Binary `NTokens UInt8` for `sample8` via `ofFin` (prebuilt literal).
+    **Prebuilt-mode note**: in bench.py's prebuilt mode `ntok_fin2_lit` emits plain
+    `NTree.branch` at every node, identical to `ntok_nary_lit(bs, 2)`.  It is **not**
+    a distinct representation in prebuilt mode; it is kept as a labeled structural duplicate
+    control.  `ntokFin2` has been removed from the active REPS list in bench.py accordingly. -/
 private def ntokFin2S : NTokens UInt8 :=
   let left : NTokens UInt8 := NTree.branch [NTree.leaf 65, NTree.leaf 66, NTree.leaf 67, NTree.leaf 68] [1,1,1,1] 4
   let right : NTokens UInt8 := NTree.branch [NTree.leaf 69, NTree.leaf 70, NTree.leaf 71, NTree.leaf 72] [1,1,1,1] 4

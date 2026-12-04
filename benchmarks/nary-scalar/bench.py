@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""N-ary scalar benchmark: kernel routing on NTokens and NBytes (README.md).
+"""N-ary scalar benchmark: kernel routing on NTokens, NBytes, KBytes, KTokens (README.md).
 
 Run from the repository root after building the imports:
 
-    lake build +Silmaril.Prelude.NTokens.Thms +Silmaril.Prelude.NBytes.Thms
+    lake build +Silmaril.Prelude.NTokens.Thms +Silmaril.Prelude.NBytes.Thms \
+               +Silmaril.Prelude.Bytes.Thms +Silmaril.Prelude.Tokens.Thms
 
 Usage:
     python3 -I benchmarks/nary-scalar/bench.py kernel [--bytes 32,128] [--runs 3]
@@ -11,31 +12,46 @@ Usage:
     python3 -I benchmarks/nary-scalar/bench.py summarize < results.csv
 
 Representations (--reps):
-  ntok2       Binary NTokens UInt8  (arity 2, each leaf = 1 byte)
-  ntok4       4-ary  NTokens UInt8  (arity 4, each leaf = 1 byte)
-  ntok8       8-ary  NTokens UInt8  (arity 8, each leaf = 1 byte)
-  ntokFlat    Flat   NTokens UInt8  (all leaves at depth 1, arity = N)
-  ntokFin2    Binary NTokens UInt8  built via NTokens.ofFin 2
-  nbytes1b2   Binary NBytes  (arity 2, single-byte leaves (1, b))
-  nbytes1b4   4-ary  NBytes  (arity 4, single-byte leaves)
-  nbytes1b8   8-ary  NBytes  (arity 8, single-byte leaves)
+  ntok2       Binary NTokens UInt8  (arity 2, each leaf = 1 byte) — prebuilt
+  ntok4       4-ary  NTokens UInt8  (arity 4, each leaf = 1 byte) — prebuilt
+  ntok8       8-ary  NTokens UInt8  (arity 8, each leaf = 1 byte) — prebuilt
+  ntokFlat    Flat   NTokens UInt8  (all leaves at depth 1, arity = N) — prebuilt
+  nbytes1b2   Binary NBytes  (arity 2, single-byte leaves (1, b)) — prebuilt
+  nbytes1b4   4-ary  NBytes  (arity 4, single-byte leaves) — prebuilt
+  nbytes1b8   8-ary  NBytes  (arity 8, single-byte leaves) — prebuilt
+  kbytes_bin  Binary KBytes  (arity 2, single-byte leaves leaf(1,b)) — prebuilt
+  ktok_bin    Binary KTokens UInt8 (arity 2, via KTokens.ofList) — build mode
+
+  STRUCTURAL DUPLICATE CONTROL (not in REPS, kept for reference):
+  ntokFin2    Binary NTokens UInt8 via NTokens.ofFin — in prebuilt mode emits the same
+              NTree.branch nodes as ntok2; is NOT a distinct representation.  Removed
+              from active REPS.  See ntok_fin2_lit() and ntokFin2S in Defs.lean.
 
 Queries (--queries):
   get0     get? t 0            (first element)
   getMid   get? t (N/2)        (middle element)
   getEnd   get? t (N-1)        (last element)
   getOOB   get? t N = none     (out-of-bounds, should return none)
-  count    tokenCount/byteLen = N  (direct cache read)
-  wf       t.wf = true         (re-check all caches)
+  count    tokenCount/byteLen/len/size = N  (direct cache read)
+  wf       t.wf = true  or  t.size = N for ktok_bin  (re-check all caches / size warmup)
 
-Modes (--modes):
-  prebuilt  Python generates a full tree literal; kernel routes without constructing.
-            This is the only mode implemented for now.
+CSV columns:
+  rep, arity, query, bytes, run, status,
+  baseline_ms, first_ms, second_ms, wall_s, max_rss_kib
 
-Both NTokens and NBytes use *prebuilt* mode only.  Build mode (kernel constructs the tree
-from bytes via builder functions) is not measured here because the builder functions in
-Defs.lean require more kernel reductions than the depth limit allows for large inputs.
-See README.md for details.
+  baseline_ms : kernel time (ms) for `#kernel_time 1 = 1` — empty proof overhead
+  first_ms    : first timed `#kernel_time <claim>` — kernel cold w.r.t. this claim
+  second_ms   : repeated timed `#kernel_time <claim>` — hypothesized cache effect
+                (kernel whnf cache is shared within a module; not independently isolated)
+
+Modes:
+  NTokens, NBytes, kbytes_bin  — prebuilt: Python generates a full tree literal;
+                                   kernel routes without constructing.
+  ktok_bin                     — build mode: kernel builds via KTokens.ofList, then routes.
+                                   `#kernel_refl benchSized` warms the cache before timing.
+  Build mode via ntokNAry / nbytesNAry is not measured here because those builders rely on
+  chunkBy/List.map which require more kernel reductions than the depth limit allows.
+  See README.md for details.
 
 The `#kernel_time` harness is shared with benchmarks/measured-text/bench.py and
 exported from benchmarks/harness.py for reuse by other benchmark sub-sessions.
@@ -47,9 +63,16 @@ Results in results-2026-12-04-kernel.csv were measured with:
   ("prelude/n-ary-storage: add NTree, NTokens, NBytes with routing proofs", 2026-12-01)
   toolchain leanprover/lean4:nightly-2026-11-05
 
+kbytes_bin and ktok_bin rows appended to the same CSV; measured at the same commit.
+  KBytes: Silmaril.Prelude.Bytes.Thms  (Silmaril.KBytes)
+  KTokens: Silmaril.Prelude.Tokens.Thms  (Silmaril.KTokens)
+
+Migration note (session 2b05af7c owns NBytes leaf-struct migration):
+  kbytes_bin uses KBytes.leaf / KBytes.node — a SEPARATE type from NBytes.  The KBytes
+  `leaf(len, val)` syntax is UNAFFECTED by the NBytes Nat×Nat → named-struct migration.
+
 If the decoder changes, re-run with the new toolchain and add a new dated CSV.
-The new packed-byte/segment-tree sub-session should pin its KBytes decoder commit
-independently.
+CI does not automatically run this benchmark; the CSV is committed as a manual artifact.
 """
 from pathlib import Path
 import argparse
@@ -71,17 +94,21 @@ ROOT = HERE.parent.parent
 # See benchmarks/harness.py for the shared harness APIs.
 NTREE_DECODER_COMMIT = "351674395e63c8abf1931dd3f08598433f9e8662"
 
-# Representations: (name, type, arity, ntree_type)
-#   ntree_type: "ntok" for NTokens UInt8, "nbytes1b" for NBytes single-byte leaves
+# Representations: (name, type, arity, rep_key)
+#   rep_key: "ntok"/"ntok_flat" for NTokens UInt8, "nbytes1b" for NBytes,
+#            "kbytes_bin" for KBytes binary prebuilt, "ktok_bin" for KTokens build mode.
+#   ntokFin2 is NOT included: in prebuilt mode it emits the same NTree.branch structure
+#   as ntok2 and is not a distinct representation.  See ntok_fin2_lit() for details.
 REPS = [
-    ("ntok2",     "NTokens UInt8", 2,  "ntok"),
-    ("ntok4",     "NTokens UInt8", 4,  "ntok"),
-    ("ntok8",     "NTokens UInt8", 8,  "ntok"),
-    ("ntokFlat",  "NTokens UInt8", 0,  "ntok_flat"),   # 0 = use N as arity
-    ("ntokFin2",  "NTokens UInt8", 2,  "ntok_fin"),
-    ("nbytes1b2", "NBytes",        2,  "nbytes1b"),
-    ("nbytes1b4", "NBytes",        4,  "nbytes1b"),
-    ("nbytes1b8", "NBytes",        8,  "nbytes1b"),
+    ("ntok2",      "NTokens UInt8", 2,  "ntok"),
+    ("ntok4",      "NTokens UInt8", 4,  "ntok"),
+    ("ntok8",      "NTokens UInt8", 8,  "ntok"),
+    ("ntokFlat",   "NTokens UInt8", 0,  "ntok_flat"),   # 0 = use N as arity
+    ("nbytes1b2",  "NBytes",        2,  "nbytes1b"),
+    ("nbytes1b4",  "NBytes",        4,  "nbytes1b"),
+    ("nbytes1b8",  "NBytes",        8,  "nbytes1b"),
+    ("kbytes_bin", "KBytes",        2,  "kbytes_bin"),  # prebuilt binary KBytes, leaf(1,b)
+    ("ktok_bin",   "KTokens UInt8", 2,  "ktok_bin"),    # build mode via KTokens.ofList
 ]
 QUERIES = ["get0", "getMid", "getEnd", "getOOB", "count", "wf"]
 
@@ -170,8 +197,15 @@ def ntok_flat_lit(bs: bytes) -> str:
 
 
 def ntok_fin2_lit(bs: bytes) -> str:
-    """Binary NTokens UInt8 built via NTokens.ofFin 2.
-    Result is structurally identical to ntok_nary_lit(bs, 2) but wrapped with ofFin."""
+    """STRUCTURAL DUPLICATE CONTROL — not in active REPS.
+
+    In prebuilt mode this emits plain NTree.branch at every node, identical to
+    ntok_nary_lit(bs, 2).  NTokens.ofFin 2 unfolds to the same NTree.branch constructor,
+    so the kernel sees no structural difference.  It does NOT measure a distinct
+    representation or any Fin-conversion overhead.
+
+    Kept here for reference and as a labeled duplicate control.  Remove ntokFin2 from
+    REPS before running to avoid inflating trial counts.  See ntokFin2S in Defs.lean."""
     if len(bs) == 0:
         return "(NTree.empty : NTokens UInt8)"
     if len(bs) == 1:
@@ -184,6 +218,25 @@ def ntok_fin2_lit(bs: bytes) -> str:
     # NTokens.ofFin 2 children = NTree.branch (List.ofFn children) [lc, rc] (lc+rc)
     # The result equals NTree.branch [l, r] [lc, rc] (lc+rc), so we just emit that:
     return f"(NTree.branch [{l}, {r}] [{lc}, {rc}] {lc+rc} : NTokens UInt8)"
+
+
+def kbytes_bin_lit(bs: bytes) -> str:
+    """Binary KBytes prebuilt literal from bytes.
+    Each leaf = KBytes.leaf 1 b (single byte packed into Nat).  Returns the full Lean
+    term string.  KBytes has no proof field so this is a true prebuilt literal with no
+    separate wf-setup step (the kernel verifies wf = true from the structure alone).
+
+    Migration independence: KBytes is a SEPARATE type from NBytes.  The KBytes.leaf
+    constructor syntax is unaffected by the NBytes Nat×Nat → named-struct migration
+    owned by session 2b05af7c."""
+    if len(bs) == 0:
+        return "(KBytes.leaf 0 0 : KBytes)"
+    if len(bs) == 1:
+        return f"(KBytes.leaf 1 {bs[0]} : KBytes)"
+    mid = len(bs) // 2
+    l = kbytes_bin_lit(bs[:mid])
+    r = kbytes_bin_lit(bs[mid:])
+    return f"(KBytes.node {len(bs)} {l} {r} : KBytes)"
 
 
 def nbytes1b_nary_lit(bs: bytes, arity: int) -> str:
@@ -211,8 +264,9 @@ def nbytes1b_nary_lit(bs: bytes, arity: int) -> str:
 
 
 def build_rep_lit(name: str, bs: bytes, rep_key: str, arity: int) -> tuple[str, str]:
-    """Return (declaration, wf_check) strings for `name : T := <literal>`.
-    `wf_check` is a `#kernel_refl` that pre-verifies caches (setup, not timed)."""
+    """Return (declaration, warmup_check) strings for `name : T := <literal or build>`.
+    `warmup_check` is a `#kernel_refl` that pre-warms the kernel cache (setup, not timed).
+    For prebuilt reps it verifies wf; for ktok_bin it verifies size=N (no wf field)."""
     if rep_key == "ntok":
         lit = ntok_nary_lit(bs, arity)
         decl = f"def {name} : NTokens UInt8 := {lit}\n"
@@ -229,13 +283,29 @@ def build_rep_lit(name: str, bs: bytes, rep_key: str, arity: int) -> tuple[str, 
         lit = nbytes1b_nary_lit(bs, arity)
         decl = f"def {name} : NBytes := {lit}\n"
         wf = f"#kernel_refl {name}Wf : {name}.wf = true\n"
+    elif rep_key == "kbytes_bin":
+        # Prebuilt binary KBytes: no proof field, true prebuilt literal feasible.
+        lit = kbytes_bin_lit(bs)
+        decl = f"def {name} : KBytes := {lit}\n"
+        wf = f"#kernel_refl {name}Wf : {name}.wf = true\n"
+    elif rep_key == "ktok_bin":
+        # Build mode: kernel constructs the tree via KTokens.ofList.
+        # Tree.Canonical is not Decidable, so a full prebuilt literal is impossible.
+        # Warm the cache with a size check (the size field is decidable).
+        items = ", ".join(str(b) for b in bs)
+        decl = f"def {name} : KTokens UInt8 := KTokens.ofList ([{items}] : List UInt8)\n"
+        wf = f"#kernel_refl {name}Sized : {name}.size = {len(bs)}\n"
     else:
         raise ValueError(f"Unknown rep_key: {rep_key}")
     return decl, wf
 
 
 def query_claim(rep_name: str, rep_key: str, query: str, bs: bytes) -> str:
-    """Return the proposition string for `#kernel_time`."""
+    """Return the proposition string for `#kernel_time`.
+
+    For kbytes_bin: get? returns Option UInt8; count uses len; wf uses wf.
+    For ktok_bin:   get? returns Option UInt8; count uses size; wf is substituted
+                    by size=N (KTokens has no wf field; this times the cache read)."""
     n = len(bs)
     mid = n // 2
     end = n - 1 if n > 0 else 0
@@ -278,6 +348,48 @@ def query_claim(rep_name: str, rep_key: str, query: str, bs: bytes) -> str:
             return f"{rep_name}.byteLen = {n}"
         elif query == "wf":
             return f"{rep_name}.wf = true"
+    elif rep_key == "kbytes_bin":
+        # KBytes.get? returns Option UInt8; KBytes.len is the byte count.
+        expected_0   = bs[0]  if n > 0 else None
+        expected_mid = bs[mid] if n > 0 else None
+        expected_end = bs[end] if n > 0 else None
+        if query == "get0":
+            if n == 0: return f"{rep_name}.get? 0 = none"
+            return f"{rep_name}.get? 0 = some {expected_0}"
+        elif query == "getMid":
+            if n == 0: return f"{rep_name}.get? 0 = none"
+            return f"{rep_name}.get? {mid} = some {expected_mid}"
+        elif query == "getEnd":
+            if n == 0: return f"{rep_name}.get? 0 = none"
+            return f"{rep_name}.get? {end} = some {expected_end}"
+        elif query == "getOOB":
+            return f"{rep_name}.get? {n} = none"
+        elif query == "count":
+            return f"{rep_name}.len = {n}"
+        elif query == "wf":
+            return f"{rep_name}.wf = true"
+    elif rep_key == "ktok_bin":
+        # KTokens.get? returns Option UInt8; KTokens.size is the token count.
+        # KTokens has no wf; substitute size=N (times the O(1) cache read).
+        expected_0   = bs[0]  if n > 0 else None
+        expected_mid = bs[mid] if n > 0 else None
+        expected_end = bs[end] if n > 0 else None
+        if query == "get0":
+            if n == 0: return f"{rep_name}.get? 0 = none"
+            return f"{rep_name}.get? 0 = some {expected_0}"
+        elif query == "getMid":
+            if n == 0: return f"{rep_name}.get? 0 = none"
+            return f"{rep_name}.get? {mid} = some {expected_mid}"
+        elif query == "getEnd":
+            if n == 0: return f"{rep_name}.get? 0 = none"
+            return f"{rep_name}.get? {end} = some {expected_end}"
+        elif query == "getOOB":
+            return f"{rep_name}.get? {n} = none"
+        elif query == "count":
+            return f"{rep_name}.size = {n}"
+        elif query == "wf":
+            # No wf field; substitute the size cache read (O(1), same role)
+            return f"{rep_name}.size = {n}"
     raise ValueError(f"Unknown query {query} for {rep_key}")
 
 
@@ -295,6 +407,19 @@ def case_source(rep_name: str, rep_key: str, arity: int, query: str, bs: bytes) 
     """Generate the full Lean source for one kernel timing case."""
     head = definitions()
     head = head.replace("import Silmaril", "import Lean.Elab.Command\nimport Silmaril", 1)
+    # Add rep-specific imports after the existing NTokens/NBytes imports.
+    if rep_key == "kbytes_bin":
+        head = head.replace(
+            "import Silmaril.Prelude.NBytes.Thms\n",
+            "import Silmaril.Prelude.NBytes.Thms\nimport Silmaril.Prelude.Bytes.Thms\n",
+            1,
+        )
+    elif rep_key == "ktok_bin":
+        head = head.replace(
+            "import Silmaril.Prelude.NBytes.Thms\n",
+            "import Silmaril.Prelude.NBytes.Thms\nimport Silmaril.Prelude.Tokens.Thms\n",
+            1,
+        )
     head += HARNESS
     head += "\nset_option Elab.async false\nset_option maxRecDepth 100000\nset_option maxHeartbeats 0\n"
     head += "open Silmaril Silmaril.NTree Silmaril.NTokens Silmaril.NBytes NaryScalar\n"
