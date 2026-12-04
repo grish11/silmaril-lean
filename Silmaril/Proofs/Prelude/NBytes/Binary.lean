@@ -34,7 +34,7 @@ private theorem append_leaf1_wf (init : KBytes) (b : Nat) :
     (init ++ KBytes.leaf 1 b).wf = init.wf := by
   show (KBytes.node (init.len + KBytes.len (KBytes.leaf 1 b)) init (KBytes.leaf 1 b)).wf =
     init.wf
-  simp [KBytes.wf, KBytes.len, beq_self_eq_true]
+  simp [KBytes.wf, KBytes.len]
 
 /-- Folding single-byte leaves over a byte list preserves `wf`. -/
 private theorem foldl_leaf1_wf (bs : List Nat) (init : KBytes) (hwf : init.wf = true) :
@@ -90,7 +90,7 @@ theorem toKBytes_toList_eq (t : NBytes) :
     `UInt8.ofNat` agree. -/
 private theorem leafBytes_map_ofNat : ∀ (n v : Nat),
     (NBytes.leafBytes (n, v)).map UInt8.ofNat = KBytes.unpack n v
-  | 0, _ => rfl
+  | 0, _ => by simp [NBytes.leafBytes, KBytes.unpack]
   | n + 1, v => by
     simp only [NBytes.leafBytes, KBytes.unpack, List.map_cons]
     congr 1
@@ -113,37 +113,31 @@ theorem toList_ofKBytes_eq : ∀ kb : KBytes,
     show (NBytes.leafBytes (n, v)).map UInt8.ofNat = KBytes.unpack n v
     exact leafBytes_map_ofNat n v
   | .node _ l r => by
-    -- Unfold both sides structurally, then apply IH
+    -- Unfold NBytes.toList in IH first so both sides match the goal's form
     have hl := toList_ofKBytes_eq l
     have hr := toList_ofKBytes_eq r
+    simp only [NBytes.toList] at hl hr
     simp only [NBytes.ofKBytes, NBytes.toList, NTree.toList_branch_eq,
       NTree.toListChildren_cons_eq, NTree.toListChildren_nil_eq, List.append_nil,
       KBytes.toList, List.map_append]
     rw [hl, hr]
 
 /-- Unconditional: `(ofKBytes kb).byteLen = kb.toList.length`.
-    Holds for all `kb`, including malformed nodes where `kb.len ≠ kb.toList.length`. -/
-theorem ofKBytes_byteLen_toList : ∀ kb : KBytes,
-    (NBytes.ofKBytes kb).byteLen = kb.toList.length
-  | .leaf n v => by
-    simp only [NBytes.ofKBytes, NBytes.byteLen, KBytes.toList, KBytes.length_unpack]
-  | .node _ l r => by
-    simp only [NBytes.ofKBytes, NBytes.byteLen, KBytes.toList, List.length_append,
-               ofKBytes_byteLen_toList l, ofKBytes_byteLen_toList r]
+    Holds for all `kb`, including malformed nodes where `kb.len ≠ kb.toList.length`.
+    Proof: (ofKBytes kb) is well-formed (ofKBytes_wf), so byteLen = toList.length;
+    toList_ofKBytes_eq gives a length-preserving bijection to kb.toList. -/
+theorem ofKBytes_byteLen_toList (kb : KBytes) :
+    (NBytes.ofKBytes kb).byteLen = kb.toList.length := by
+  rw [← NBytes.toList_length (ofKBytes_wf kb)]
+  have h := congrArg List.length (toList_ofKBytes_eq kb)
+  rwa [List.length_map] at h
 
 /-- Conditional: `(ofKBytes kb).byteLen = kb.len` when `kb.wf = true`.
     For malformed `kb` this is false; e.g., `KBytes.node 999 (.leaf 1 0) (.leaf 1 0)` has
     `kb.len = 999` but `(ofKBytes kb).byteLen = 2`. -/
-theorem ofKBytes_byteLen_wf : ∀ {kb : KBytes}, kb.wf = true →
-    (NBytes.ofKBytes kb).byteLen = kb.len
-  | .leaf _ _, _ => rfl
-  | .node n l r, hwf => by
-    simp only [KBytes.wf, Bool.and_eq_true] at hwf
-    obtain ⟨⟨h_eq, hl_wf⟩, hr_wf⟩ := hwf
-    have hlen : n = l.len + r.len := by rwa [beq_iff_eq] at h_eq
-    simp only [NBytes.ofKBytes, NBytes.byteLen, KBytes.len]
-    rw [ofKBytes_byteLen_wf hl_wf, ofKBytes_byteLen_wf hr_wf]
-    omega
+theorem ofKBytes_byteLen_wf {kb : KBytes} (hwf : kb.wf = true) :
+    (NBytes.ofKBytes kb).byteLen = kb.len :=
+  (ofKBytes_byteLen_toList kb).trans (KBytes.length_toList kb hwf)
 
 /-- `(ofKBytes kb).wf = true`. -/
 theorem ofKBytes_wf : ∀ kb : KBytes, (NBytes.ofKBytes kb).wf = true
@@ -171,11 +165,10 @@ theorem sum_replicate_one (n : Nat) : (List.replicate n 1).sum = n := by
 
 /-- A flat branch of single-byte leaves is well-formed. -/
 theorem wf_flatByteBranch (bs : List Nat) : (NBytes.flatByteBranch bs).wf = true := by
+  show NBytes.wf (NTree.branch (bs.map (fun b => NTree.leaf (1, b)))
+    (List.replicate bs.length 1) bs.length) = true
   rw [NBytes.wf_branch]
-  refine ⟨by simp [NBytes.flatByteBranch, List.length_map, List.length_replicate],
-          by simp [NBytes.flatByteBranch, sum_replicate_one],
-          ?_⟩
-  simp only [NBytes.flatByteBranch]
+  refine ⟨by simp, sum_replicate_one bs.length, ?_⟩
   induction bs with
   | nil => rfl
   | cons b rest ih =>
@@ -193,7 +186,7 @@ theorem toList_flatByteBranch (bs : List Nat) :
   | cons b rest ih =>
     simp only [List.map_cons, NTree.toListChildren_cons_eq, NTree.toList_leaf_eq,
       NBytes.leafBytes, List.singleton_append]
-    exact ih
+    rw [ih]
 
 /-- `(flatByteBranch bs).byteLen = bs.length`. -/
 theorem byteLen_flatByteBranch (bs : List Nat) :
