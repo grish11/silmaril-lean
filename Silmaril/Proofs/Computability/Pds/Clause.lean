@@ -2702,7 +2702,150 @@ theorem pass5 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])
   rw [clSweep]
   omega
 
-/-! ## The clause is the conjunction of the three sweeps -/
+/-- The obligations are no more numerous than the encoding has bits. -/
+theorem eobKeys_len_le {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    (t.2.2.2.1.flatMap eobKeys).length ≤ bs.length := by
+  obtain ⟨j1, cA, x, y, hj1, hbsA, hel, hxL, hdc, hrun1⟩ :=
+    clPrefixEdges .s6 (by decide) (by decide) (by decide) rfl h rfl 0 0
+  have hsound : x = t.2.2.2.1.flatMap (fEdge .s6).enc ++ y :=
+    Silmaril.Proofs.Computability.Pds.Grammar.decCountB_sound fQEdge.spec fQEdge.enc
+      (fun a bs' rest' hh => fQEdge_valid.sound a bs' rest' hh) t.2.2.2.1.length x t.2.2.2.1 y
+      hdc
+  have hflat : (t.2.2.2.1.flatMap eobKeys).length
+      ≤ (t.2.2.2.1.flatMap (fEdge .s6).enc).length := by
+    clear hsound hdc hrun1 hbsA hj1
+    induction t.2.2.2.1 with
+    | nil => simp
+    | cons e es ih =>
+      rw [List.flatMap_cons, List.flatMap_cons, List.length_append, List.length_append]
+      have h1 : (eobKeys e).length ≤ ((fEdge .s6).enc e).length := by
+        have h2 : ((fEdge .s6).enc e).length = (fQEdge.enc e).length := rfl
+        have h3 : (fQEdge.enc e).length
+            = (encStateB e.1).length
+              + ((encNum e.2.1).length + (encListB encStateB e.2.2).length) := by
+          show (encStateB e.1 ++ (encNum e.2.1 ++ encListB encStateB e.2.2)).length = _
+          simp only [List.length_append]
+        have h4 : (encListB encStateB e.2.2).length
+            = (encNum e.2.2.length).length + (e.2.2.flatMap encStateB).length := by
+          show (encNum e.2.2.length ++ e.2.2.flatMap encStateB).length = _
+          simp only [List.length_append]
+        have h5 : e.2.2.length ≤ (e.2.2.flatMap encStateB).length :=
+          len_le_flat encStateB (fun x => by
+            have := Silmaril.Proofs.Computability.Pds.Work.length_encStateB x
+            omega) e.2.2
+        have h6 : (eobKeys e).length = e.2.2.length := rfl
+        rw [h6, h2, h3, h4]
+        omega
+      omega
+  have h2 : bs.length = cA.length + x.length := by rw [hbsA, List.length_append]
+  have h3 : x.length = (t.2.2.2.1.flatMap (fEdge .s6).enc).length + y.length := by
+    rw [hsound, List.length_append]
+  omega
+
+/-- **The sixth sweep is a pass**: every obligation of every edge is a declared state **and**
+carries the `r` tag — the second test is `Checker.edgeNoRoot` for that obligation. -/
+theorem pass6 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    Pass clProgram bs (QLbl.lst (.ls' .s6 .states) LPos.l1) (QLbl.sw .s6 .acc)
+      (clSweep bs.length)
+      ((t.2.2.2.1.flatMap eobKeys).all fun k => decide (k ∈ t.1) && k.isRight) := by
+  obtain ⟨r1, hdec⟩ := statesTable h
+  obtain ⟨hitems, hasle⟩ := states_idx_le h
+  have hbs2 := bs_pos h
+  have hkle : ∀ k ∈ t.2.2.2.1.flatMap eobKeys, idxOf k ≤ bs.length := by
+    intro k hk
+    obtain ⟨e, he, hmem⟩ := List.mem_flatMap.1 hk
+    have h1 := edge_bits h e he
+    have h2 := eob_bits e k (by rw [eobKeys] at hmem; exact hmem)
+    omega
+  have hp := Table.sweep_pass sw6 sw6_ok (tblStates_ok .s6 (by decide) (by decide)) bs []
+    bs r1 t.1 0 (by rw [List.nil_append]) hdec
+    (fun i ki ti => by
+      rw [List.reverse_nil]
+      exact RunsTo.refl clProgram _)
+    hasle hitems (clLoc bs.length) (bs.length + 2) le_rfl (t.2.2.2.1.flatMap eobKeys)
+    (fun k => decide (k ∈ t.1) && k.isRight) (eobKeys_len_le h) hkle
+    (fun i k hmem hok => by
+      rw [Bool.and_eq_true] at hok
+      refine goodTagged sw6 bs (QLbl.sw .s6 .rvdT) rfl rfl rfl (by omega) i k _
+        ((hits_states t k).2 hok.1) ((tagOf_pos k).2 hok.2) ?_
+      have := Silmaril.Proofs.Computability.Pds.Work.countHits_le (idxOf k) (tagOf k) idxOf
+        tagOf t.1
+      omega)
+    (fun i k hmem hok => by
+      refine badTagged sw6 bs (QLbl.sw .s6 .rvdT) rfl rfl rfl i k _ ?_
+      intro ⟨hm, ht⟩
+      have h1 := (hits_states t k).1 hm
+      have h2 := (tagOf_pos k).1 ht
+      rw [Bool.and_eq_false_iff] at hok
+      rcases hok with hx | hx
+      · rw [h1] at hx; simp at hx
+      · rw [h2] at hx; simp at hx)
+    (fun i k hki =>
+      clLocate .s6 .edges t.2.2.2.1 (fEdge .s6).spec eobKeys
+        (QLbl.tag (.st' .s6 .es) NPos.p1) (QLbl.sw .s6 .park)
+        (bs.length * (2 * bs.length + 3) + (4 * bs.length + 7))
+        (bs.length * (2 * bs.length + 3) + (6 * bs.length + 13)) (6 * bs.length + 2)
+        (by
+          rw [clStep]
+          have h3 : bs.length * (2 * bs.length + 3)
+              = bs.length * (2 * bs.length + 2) + bs.length := by
+            rw [show 2 * bs.length + 3 = (2 * bs.length + 2) + 1 from by omega,
+              Nat.mul_add, Nat.mul_one]
+          have h'' : (bs.length + 1) * (2 * bs.length + 2)
+              = bs.length * (2 * bs.length + 2) + (2 * bs.length + 2) :=
+            Nat.succ_mul bs.length (2 * bs.length + 2)
+          omega)
+        (by
+          rw [clStep]
+          have h3 : bs.length * (2 * bs.length + 3)
+              = bs.length * (2 * bs.length + 2) + bs.length := by
+            rw [show 2 * bs.length + 3 = (2 * bs.length + 2) + 1 from by omega,
+              Nat.mul_add, Nat.mul_one]
+          have h'' : (bs.length + 1) * (2 * bs.length + 2)
+              = bs.length * (2 * bs.length + 2) + (2 * bs.length + 2) :=
+            Nat.succ_mul bs.length (2 * bs.length + 2)
+          omega)
+        (by rw [clStep]; omega) rfl
+        (clPrefixEdges .s6 (by decide) (by decide) (by decide) rfl h rfl)
+        (fun e x x' o sk rem i hxL hrem hspec' =>
+          s6_skip bs.length e x x' o sk rem i hxL hrem hspec')
+        (fun e x x' o sk rem i k hxL hrem hspec' hki' =>
+          s6_tee bs.length e x x' o sk rem i k hxL hrem hspec' hki')
+        i k hki)
+    (clExhaust .s6 .edges t.2.2.2.1 (fEdge .s6).spec eobKeys
+      (QLbl.tag (.st' .s6 .es) NPos.p1)
+      (bs.length * (2 * bs.length + 3) + (4 * bs.length + 7)) (6 * bs.length + 2)
+      (by
+        rw [clStep]
+        have h3 : bs.length * (2 * bs.length + 3)
+            = bs.length * (2 * bs.length + 2) + bs.length := by
+          rw [show 2 * bs.length + 3 = (2 * bs.length + 2) + 1 from by omega,
+            Nat.mul_add, Nat.mul_one]
+        have h'' : (bs.length + 1) * (2 * bs.length + 2)
+            = bs.length * (2 * bs.length + 2) + (2 * bs.length + 2) :=
+          Nat.succ_mul bs.length (2 * bs.length + 2)
+        omega)
+      (by rw [clStep]; omega) rfl
+      (clPrefixEdges .s6 (by decide) (by decide) (by decide) rfl h rfl)
+      (fun e x x' o sk rem i hxL hrem hspec' =>
+        s6_skip bs.length e x x' o sk rem i hxL hrem hspec'))
+  have hp2 : Pass clProgram bs (QLbl.lst (.ls' .s6 .states) LPos.l1) (QLbl.sw .s6 .acc)
+      (((t.2.2.2.1.flatMap eobKeys).length + 1) *
+        (swRound bs.length (clLoc bs.length) 0 + (3 * bs.length + 4)))
+      ((t.2.2.2.1.flatMap eobKeys).all fun k => decide (k ∈ t.1) && k.isRight) := hp
+  refine Table.Pass.mono hp2 ?_
+  have hmul : ((t.2.2.2.1.flatMap eobKeys).length + 1) *
+      (swRound bs.length (clLoc bs.length) 0 + (3 * bs.length + 4))
+      ≤ (bs.length + 1) * (clRound bs.length + (3 * bs.length + 4)) := by
+    refine Nat.mul_le_mul (by
+      have := eobKeys_len_le h
+      omega) ?_
+    rw [clRound, swRound, swRound]
+    omega
+  rw [clSweep]
+  omega
+
+/-! ## The clause is the conjunction of the six sweeps -/
 
 theorem all_split {α : Type} (f g k : α → Bool) :
     ∀ (as : List α), as.all (fun a => f a && g a && k a) = (as.all f && as.all g && as.all k) := by
@@ -2753,6 +2896,28 @@ theorem tupleClause_rulesClause (t : QueryTuple) :
       show (Checker.ruleOk (toQuery t).states (toQuery t).letters ∘ toRule) r
         = Checker.ruleOk (toQuery t).states (toQuery t).letters (toRule r) from rfl,
       ruleOk_tuple t r]
+
+/-- **The edge clause is what the last three sweeps decide.** -/
+theorem tupleEdges_eq (t : QueryTuple) :
+    tupleEdges t =
+      (((t.2.2.2.1.flatMap esrcKeys).all fun k => decide (k ∈ t.1)) &&
+        ((t.2.2.2.1.flatMap eletKeys).all fun k => decide (idxOf k ∈ t.2.1)) &&
+          ((t.2.2.2.1.flatMap eobKeys).all fun k => decide (k ∈ t.1) && k.isRight)) := by
+  rw [all_flatMap, all_flatMap, all_flatMap, tupleEdges, all_split]
+  simp only [esrcKeys, eletKeys, eobKeys, List.all_cons, List.all_nil, Bool.and_true]
+  rfl
+
+/-- And the edge clause is the edge clause of the query the tuple denotes. -/
+theorem tupleEdges_edgeClause (t : QueryTuple) :
+    tupleEdges t = edgeClause (toQuery t) := by
+  rw [tupleEdges, edgeClause]
+  show _ = (t.2.2.2.1.map toEdge).all _
+  rw [List.all_map]
+  induction t.2.2.2.1 with
+  | nil => rfl
+  | cons e es ih =>
+    rw [List.all_cons, List.all_cons, ih]
+    rfl
 
 /-! ## The decision -/
 
@@ -2841,14 +3006,18 @@ theorem clReader_decides (bs : List Bool) :
       -- the three sweeps, composed
       have hs12 := Table.Pass.seq (pass1 hq) (pass2 hq)
       have hs123 := Table.Pass.seq hs12 (pass3 hq)
-      obtain ⟨j2, c, hj2, hrun2, hhalt, hiff, hfmt⟩ := Table.Pass.decides hs123 rfl
+      have hs1234 := Table.Pass.seq hs123 (pass4 hq)
+      have hs12345 := Table.Pass.seq hs1234 (pass5 hq)
+      have hall := Table.Pass.seq hs12345 (pass6 hq)
+      obtain ⟨j2, c, hj2, hrun2, hhalt, hiff, hfmt⟩ := Table.Pass.decides hall rfl
       refine ⟨costQueryB t + 1 + (bs.length + 1) + j2, c, ?_,
         RunsTo.trans (clEnter hq) hrun2, hhalt, ?_, ?_⟩
       · rw [clBound]
         omega
       · rw [hiff]
         simp only [clLang, hq]
-        rw [tupleClause_eq]
+        rw [tupleClause_eq, tupleEdges_eq]
+        simp only [Bool.and_assoc]
       · intro hx
         rw [hfmt hx, ← loc_noCtr]
 
@@ -2857,7 +3026,8 @@ theorem clReader_decides (bs : List Bool) :
 /-- **The machine's language, in source terms.** -/
 theorem clLang_iff (bs : List Bool) :
     clLang bs = true ↔
-      ∃ t : QueryTuple, specQuery bs = some (t, []) ∧ rulesClause (toQuery t) = true := by
+      ∃ t : QueryTuple, specQuery bs = some (t, []) ∧
+        rulesClause (toQuery t) = true ∧ edgeClause (toQuery t) = true := by
   constructor
   · intro hb
     cases hq : specQuery bs with
@@ -2868,23 +3038,26 @@ theorem clLang_iff (bs : List Bool) :
       | cons b r => simp only [clLang, hq] at hb; simp at hb
       | nil =>
         simp only [clLang, hq] at hb
-        exact ⟨t, rfl, by rw [← tupleClause_rulesClause]; exact hb⟩
-  · intro ⟨t, hq, hsc⟩
+        rw [Bool.and_eq_true] at hb
+        exact ⟨t, rfl, by rw [← tupleClause_rulesClause]; exact hb.1,
+          by rw [← tupleEdges_edgeClause]; exact hb.2⟩
+  · intro ⟨t, hq, hsc, hed⟩
     simp only [clLang, hq]
-    rw [tupleClause_rulesClause]
-    exact hsc
+    rw [tupleClause_rulesClause, tupleEdges_edgeClause, hsc, hed]
+    rfl
 
 /-- **On coded token strings it is a condition on the decoded query.** -/
 theorem clLang_tokensBits (ts : List Tok) :
     clLang (tokensBits ts) = true ↔
-      ∃ q : Query, Encode.decQuery ts = some q ∧ rulesClause q = true := by
+      ∃ q : Query, Encode.decQuery ts = some q ∧ rulesClause q = true ∧
+        edgeClause q = true := by
   constructor
   · intro hb
-    obtain ⟨t, hq, hsc⟩ := (clLang_iff _).1 hb
-    exact ⟨toQuery t, (Grammar.specQuery_decQuery ts (toQuery t)).1 ⟨t, hq, rfl⟩, hsc⟩
-  · intro ⟨q, hq, hsc⟩
+    obtain ⟨t, hq, hsc, hed⟩ := (clLang_iff _).1 hb
+    exact ⟨toQuery t, (Grammar.specQuery_decQuery ts (toQuery t)).1 ⟨t, hq, rfl⟩, hsc, hed⟩
+  · intro ⟨q, hq, hsc, hed⟩
     obtain ⟨t, ht, htq⟩ := (Grammar.specQuery_decQuery ts q).2 hq
-    exact (clLang_iff _).2 ⟨t, ht, by rw [htq]; exact hsc⟩
+    exact (clLang_iff _).2 ⟨t, ht, by rw [htq]; exact hsc, by rw [htq]; exact hed⟩
 
 /-- **Every valid query satisfies the clause**: it is `Checker.valid`'s rules conjunct. -/
 theorem rulesClause_of_valid {q : Query} (h : Checker.valid q = true) :
