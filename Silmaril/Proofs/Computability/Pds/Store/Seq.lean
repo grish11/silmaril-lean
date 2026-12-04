@@ -80,16 +80,35 @@ theorem step_rx_lmark (w : WSt) (s : WStk → List WSym) (xs : List WSym)
     Bool.cond_false, beq_self_eq_true, Bool.cond_true]
   rfl
 
+/-- The same look with the **word driver's** mark: the sequence is handed off as well, and the
+mark that says the layer run is to come back to the word driver is written where the handoff
+reads it. -/
+theorem step_rx_wmark (w : WSt) (s : WStk → List WSym) (xs : List WSym)
+    (h : s .cand = WSym.wmark :: xs) :
+    TM2.step wProgram (wcfg .rx w s)
+      = some (wcfg .v0 { w with sym := some WSym.wmark }
+          (Function.update (Function.update s .cand xs) .npre (WSym.wmark :: s .npre))) := by
+  show some (TM2.stepAux (wProgram .rx) w s) = _
+  have hb : ((some WSym.wmark == some WSym.lmark) = false) := by decide
+  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, hb, Option.isNone_some,
+    Bool.cond_false, beq_self_eq_true, Bool.cond_true]
+  rw [Function.update_of_ne (by decide : WStk.npre ≠ WStk.cand)]
+  rfl
+
 /-- And with anything else there, the frame is put back exactly and the sequence is kept. -/
 theorem step_rx_other (w : WSt) (s : WStk → List WSym) (x : WSym) (hx : x ≠ WSym.lmark)
-    (xs : List WSym) (h : s .cand = x :: xs) :
+    (hx2 : x ≠ WSym.wmark) (xs : List WSym) (h : s .cand = x :: xs) :
     TM2.step wProgram (wcfg .rx w s) = some (wcfg .r6 { w with sym := some x } s) := by
   show some (TM2.stepAux (wProgram .rx) w s) = _
   have hb : ((some x == some WSym.lmark) = false) := by
     simp only [beq_eq_false_iff_ne, ne_eq, Option.some.injEq]
     exact hx
-  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, hb, Option.isNone_some,
-    Bool.cond_false, Option.getD_some, Function.update_idem, Function.update_self]
+  have hb2 : ((some x == some WSym.wmark) = false) := by
+    simp only [beq_eq_false_iff_ne, ne_eq, Option.some.injEq]
+    exact hx2
+  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, hb, hb2,
+    Option.isNone_some, Bool.cond_false, Option.getD_some, Function.update_idem,
+    Function.update_self]
   rw [← h, upd_id]
   rfl
 
@@ -111,6 +130,32 @@ theorem step_push2 {k : WStk} {x y : WSym} {L L' : WLbl}
   show some (TM2.stepAux (wProgram L) w s) = _
   rw [hL]
   simp only [TM2.stepAux, Function.update_self, Function.update_idem]
+  rfl
+
+/-- The handoff's own look: nothing parked, so the delimiter it leaves below the spent layer is
+the plain sequence mark and the layer run will halt. -/
+theorem step_v4_nil (w : WSt) (s : WStk → List WSym) (h : s .npre = []) :
+    TM2.step wProgram (wcfg .v4 w s)
+      = some (wcfg .v5 { w with sym := none }
+          (Function.update s .cand (WSym.esep :: WSym.esep :: WSym.esep :: s .cand))) := by
+  show some (TM2.stepAux (wProgram .v4) w s) = _
+  simp only [wProgram, TM2.stepAux, h, List.head?_nil, List.tail_nil, Function.update_self,
+    Function.update_idem]
+  rw [Function.update_of_ne (by decide : WStk.cand ≠ WStk.npre), upd_self h]
+  rfl
+
+/-- And with the word driver's mark parked, the delimiter is that mark: the layer run's own look
+will find it and run the next letter. -/
+theorem step_v4_wmark (w : WSt) (s : WStk → List WSym) (xs : List WSym)
+    (h : s .npre = WSym.wmark :: xs) :
+    TM2.step wProgram (wcfg .v4 w s)
+      = some (wcfg .v5 { w with sym := some WSym.wmark }
+          (Function.update (Function.update s .npre xs) .cand
+            (WSym.esep :: WSym.esep :: WSym.wmark :: s .cand))) := by
+  show some (TM2.stepAux (wProgram .v4) w s) = _
+  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, Option.isNone_some,
+    Bool.cond_false, Function.update_self, Function.update_idem]
+  rw [Function.update_of_ne (by decide : WStk.cand ≠ WStk.npre)]
   rfl
 
 /-- Three marks written in one transition: the two the layer run reads below its input, and the
@@ -506,7 +551,7 @@ exit mark there the sequence is handed to the layer run in the same machine. -/
 
 /-- The halting exit: the frozen table and the declaration records back in the frame. -/
 theorem seqHalt_run (sms tbl rest seq : List WSym) (w : WSt)
-    (hrest : ∀ x ∈ rest.head?, x ≠ WSym.lmark) :
+    (hrest : ∀ x ∈ rest.head?, x ≠ WSym.lmark ∧ x ≠ WSym.wmark) :
     ∃ (j : Nat) (w' : WSt), j ≤ sms.length + tbl.length + 5 ∧
       RunsTo wProgram j
         (wcfg .rx w (wska [] tbl.reverse seq sms.reverse rest [] [] [] [] []))
@@ -523,7 +568,7 @@ theorem seqHalt_run (sms tbl rest seq : List WSym) (w : WSt)
     | cons x xs =>
       exact ⟨_, RunsTo.one (step_rx_other w
         (wska [] tbl.reverse seq sms.reverse (x :: xs) [] [] [] [] []) x
-        (hrest x (by simp)) xs rfl)⟩
+        (hrest x (by simp)).1 (hrest x (by simp)).2 xs rfl)⟩
   have h4 := xfer_run (src := WStk.kbk) (dst := WStk.cand) (self := WLbl.r6)
     (cont := WLbl.r7) (upd := fun w => { w with sym := none }) rfl (by decide) tbl.reverse w0
     (wska [] tbl.reverse seq sms.reverse rest [] [] [] [] []) rfl
@@ -551,84 +596,95 @@ theorem seqHalt_run (sms tbl rest seq : List WSym) (w : WSt)
 declaration records go below the two sequence marks the layer run reads, the sequence is moved
 across in **two** passes — which is what preserves its order — and the previous layer is laid on
 top. The configuration this ends in is exactly `layer_machine`'s entry. -/
-theorem seqHandoff_run (sms tbl prev rest seq : List WSym) (w : WSt)
-    (hprev : ∀ x ∈ prev, x ≠ WSym.esep) :
+theorem handoffPass_run (sms tbl prev rest seq np : List WSym) (delim : WSym) (w : WSt)
+    (hprev : ∀ x ∈ prev, x ≠ WSym.esep)
+    (hnp : (np = [] ∧ delim = WSym.esep) ∨ (np = [WSym.wmark] ∧ delim = WSym.wmark)) :
     ∃ (j : Nat) (w' : WSt),
-      j ≤ 2 * prev.length + 2 * seq.length + tbl.length + sms.length + 11 ∧
+      j ≤ 2 * prev.length + 2 * seq.length + tbl.length + sms.length + 10 ∧
       RunsTo wProgram j
-        (wcfg .rx w (wska [] tbl.reverse seq sms.reverse
-          (WSym.lmark :: (prev ++ WSym.esep :: rest)) [] [] [] [] []))
+        (wcfg .v0 w (wska [] tbl.reverse seq sms.reverse
+          (prev ++ WSym.esep :: rest) [] [] [] np []))
         (wcfg .y0 w' (wska [] [] [] []
-          (prev ++ WSym.esep :: (seq ++ WSym.esep :: WSym.esep :: WSym.esep
+          (prev ++ WSym.esep :: (seq ++ WSym.esep :: WSym.esep :: delim
             :: (sms ++ WSym.ssep :: (tbl ++ rest)))) [] [] [] [] [])) := by
-  have h0 := step_rx_lmark w
-    (wska [] tbl.reverse seq sms.reverse (WSym.lmark :: (prev ++ WSym.esep :: rest)) []
-      [] [] [] []) (prev ++ WSym.esep :: rest) rfl
-  rw [wska_cand] at h0
   -- the frozen previous layer, aside
   obtain ⟨w1, h1⟩ := scanSeq_run (src := WStk.cand) (dst := WStk.cbk) (self := WLbl.v0)
-    (cont := WLbl.v1) rfl (by decide) prev hprev rest
-    { w with sym := some WSym.lmark }
-    (wska [] tbl.reverse seq sms.reverse (prev ++ WSym.esep :: rest) [] [] [] [] []) rfl
+    (cont := WLbl.v1) rfl (by decide) prev hprev rest w
+    (wska [] tbl.reverse seq sms.reverse (prev ++ WSym.esep :: rest) [] [] [] np []) rfl
   simp only [wska_at_cbk, wska_cand, wska_cbk, List.append_nil] at h1
   -- the table and the declaration records, below the marks
   have h2 := xfer_run (src := WStk.kbk) (dst := WStk.cand) (self := WLbl.v1)
     (cont := WLbl.v2) (upd := fun w => { w with sym := none }) rfl (by decide) tbl.reverse w1
-    (wska [] tbl.reverse seq sms.reverse rest prev.reverse [] [] [] []) rfl
+    (wska [] tbl.reverse seq sms.reverse rest prev.reverse [] [] np []) rfl
   simp only [wska_at_cand, wska_kbk, wska_cand, List.reverse_reverse,
     List.length_reverse] at h2
   have h3 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.v2) (L' := WLbl.v3) rfl
     { sym := none, eq := w1.eq, hit := w1.hit }
-    (wska [] [] seq sms.reverse (tbl ++ rest) prev.reverse [] [] [] [])
+    (wska [] [] seq sms.reverse (tbl ++ rest) prev.reverse [] [] np [])
   simp only [wska_at_cand, wska_cand] at h3
   have h4 := xfer_run (src := WStk.sbk) (dst := WStk.cand) (self := WLbl.v3)
     (cont := WLbl.v4) (upd := fun w => { w with sym := none }) rfl (by decide) sms.reverse
     { sym := none, eq := w1.eq, hit := w1.hit }
-    (wska [] [] seq sms.reverse (WSym.ssep :: (tbl ++ rest)) prev.reverse [] [] [] []) rfl
+    (wska [] [] seq sms.reverse (WSym.ssep :: (tbl ++ rest)) prev.reverse [] [] np []) rfl
   simp only [wska_at_cand, wska_sbk, wska_cand, List.reverse_reverse,
     List.length_reverse] at h4
-  -- the two marks the layer run reads below its input, and the one below the spent layer
-  have h5 := step_push3 (k := WStk.cand) (x := WSym.esep) (y := WSym.esep) (z := WSym.esep)
-    (L := WLbl.v4) (L' := WLbl.v5) rfl { sym := none, eq := w1.eq, hit := w1.hit }
-    (wska [] [] seq [] (sms ++ WSym.ssep :: (tbl ++ rest)) prev.reverse [] [] [] [])
-  simp only [wska_at_cand, wska_cand] at h5
+  -- the two marks the layer run reads below its input, and the delimiter the frame asked for
+  obtain ⟨w5, h5⟩ : ∃ (w5 : WSt), RunsTo wProgram 1
+      (wcfg .v4 { sym := none, eq := w1.eq, hit := w1.hit }
+        (wska [] [] seq [] (sms ++ WSym.ssep :: (tbl ++ rest)) prev.reverse [] [] np []))
+      (wcfg .v5 w5 (wska [] [] seq []
+        (WSym.esep :: WSym.esep :: delim :: (sms ++ WSym.ssep :: (tbl ++ rest)))
+        prev.reverse [] [] [] [])) := by
+    rcases hnp with ⟨hn, hd⟩ | ⟨hn, hd⟩
+    · subst hn
+      subst hd
+      have h := step_v4_nil { sym := none, eq := w1.eq, hit := w1.hit }
+        (wska [] [] seq [] (sms ++ WSym.ssep :: (tbl ++ rest)) prev.reverse [] [] [] []) rfl
+      simp only [wska_at_cand, wska_cand] at h
+      exact ⟨_, RunsTo.one h⟩
+    · subst hn
+      subst hd
+      have h := step_v4_wmark { sym := none, eq := w1.eq, hit := w1.hit }
+        (wska [] [] seq [] (sms ++ WSym.ssep :: (tbl ++ rest)) prev.reverse [] [] [WSym.wmark]
+          []) [] rfl
+      simp only [wska_at_cand, wska_npre, wska_cand] at h
+      exact ⟨_, RunsTo.one h⟩
   -- the sequence, moved across in two passes, so its order is preserved
   have h6 := xfer_run (src := WStk.str) (dst := WStk.obk) (self := WLbl.v5)
     (cont := WLbl.v6) (upd := fun w => { w with sym := none }) rfl (by decide) seq
-    { sym := none, eq := w1.eq, hit := w1.hit }
+    w5
     (wska [] [] seq []
-      (WSym.esep :: WSym.esep :: WSym.esep :: (sms ++ WSym.ssep :: (tbl ++ rest)))
+      (WSym.esep :: WSym.esep :: delim :: (sms ++ WSym.ssep :: (tbl ++ rest)))
       prev.reverse [] [] [] []) rfl
   simp only [wska_at_obk, wska_str, wska_obk, List.append_nil] at h6
   have h7 := xfer_run (src := WStk.obk) (dst := WStk.cand) (self := WLbl.v6)
     (cont := WLbl.v7) (upd := fun w => { w with sym := none }) rfl (by decide) seq.reverse
-    { sym := none, eq := w1.eq, hit := w1.hit }
+    { sym := none, eq := w5.eq, hit := w5.hit }
     (wska [] [] [] []
-      (WSym.esep :: WSym.esep :: WSym.esep :: (sms ++ WSym.ssep :: (tbl ++ rest)))
+      (WSym.esep :: WSym.esep :: delim :: (sms ++ WSym.ssep :: (tbl ++ rest)))
       prev.reverse [] seq.reverse [] []) rfl
   simp only [wska_at_cand, wska_obk, wska_cand, List.reverse_reverse,
     List.length_reverse] at h7
   have h8 := step_pushc (k := WStk.cand) (x := WSym.esep) (L := WLbl.v7) (L' := WLbl.v8) rfl
-    { sym := none, eq := w1.eq, hit := w1.hit }
+    { sym := none, eq := w5.eq, hit := w5.hit }
     (wska [] [] [] []
-      (seq ++ WSym.esep :: WSym.esep :: WSym.esep :: (sms ++ WSym.ssep :: (tbl ++ rest)))
+      (seq ++ WSym.esep :: WSym.esep :: delim :: (sms ++ WSym.ssep :: (tbl ++ rest)))
       prev.reverse [] [] [] [])
   simp only [wska_at_cand, wska_cand] at h8
   -- and the previous layer on top, where the layer run starts
   have h9 := xfer_run (src := WStk.cbk) (dst := WStk.cand) (self := WLbl.v8)
     (cont := WLbl.y0) (upd := fun w => { w with sym := none }) rfl (by decide) prev.reverse
-    { sym := none, eq := w1.eq, hit := w1.hit }
+    { sym := none, eq := w5.eq, hit := w5.hit }
     (wska [] [] [] []
       (WSym.esep
-        :: (seq ++ WSym.esep :: WSym.esep :: WSym.esep :: (sms ++ WSym.ssep :: (tbl ++ rest))))
+        :: (seq ++ WSym.esep :: WSym.esep :: delim :: (sms ++ WSym.ssep :: (tbl ++ rest))))
       prev.reverse [] [] [] []) rfl
   simp only [wska_at_cand, wska_cbk, wska_cand, List.reverse_reverse,
     List.length_reverse] at h9
-  have c1 := RunsTo.trans (RunsTo.one h0) h1
-  have c2 := RunsTo.trans c1 h2
+  have c2 := RunsTo.trans h1 h2
   have c3 := RunsTo.trans c2 (RunsTo.one h3)
   have c4 := RunsTo.trans c3 h4
-  have c5 := RunsTo.trans c4 (RunsTo.one h5)
+  have c5 := RunsTo.trans c4 h5
   have c6 := RunsTo.trans c5 h6
   have c7 := RunsTo.trans c6 h7
   have c8 := RunsTo.trans c7 (RunsTo.one h8)
@@ -785,7 +841,7 @@ theorem maskSeq_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Na
           ∧ (encListWith encState e.targets).length ≤ ST
           ∧ (stateStore e.targets).length ≤ SS))
     (hSQ : (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ)
-    (hrest : ∀ x ∈ rest.head?, x ≠ WSym.lmark) :
+    (hrest : ∀ x ∈ rest.head?, x ≠ WSym.lmark ∧ x ≠ WSym.wmark) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ seqBound states.length NT ST (stateStore states).length SS KQ WG
             (A.edges.map encEdge).length (edgeStore A.edges).length STL ME
@@ -864,16 +920,23 @@ theorem letter_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat
     (Or.inl ⟨rfl, rfl, rfl⟩) hq (le_refl _) (by simp) (by simp) (by simpa using hSQ)
   simp only [List.reverse_nil, List.nil_append] at h1
   -- handed across, in this machine, with its order preserved
-  obtain ⟨j2, w2, hj2, h2⟩ := seqHandoff_run (stateStore states) (edgeStore A.edges)
-    (layerSyms stores) rest (maskSeqSyms (states.map fun q => edgeMasks states A q γ)) w1
-    (layerSyms_no_esep _)
+  have h2a := step_rx_lmark w1
+    (wska [] (edgeStore A.edges).reverse
+      (maskSeqSyms (states.map fun q => edgeMasks states A q γ)) (stateStore states).reverse
+      (WSym.lmark :: ((layerSyms stores) ++ WSym.esep :: rest)) [] [] [] [] [])
+    ((layerSyms stores) ++ WSym.esep :: rest) rfl
+  rw [wska_cand] at h2a
+  obtain ⟨j2, w2, hj2, h2⟩ := handoffPass_run (stateStore states) (edgeStore A.edges)
+    (layerSyms stores) rest (maskSeqSyms (states.map fun q => edgeMasks states A q γ)) [] WSym.esep
+    { w1 with sym := some WSym.lmark } (layerSyms_no_esep _) (Or.inl ⟨rfl, rfl⟩)
 
   -- and the layer run the sequence was produced for
   obtain ⟨j3, w3, out, hj3, h3, hlen, hsem, hok', hnd, hsz⟩ :=
     layer_machine states A stores ent γ NB K SQ
       (WSym.esep :: (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ rest))) w2
-      hlenS hok hden hcan hK hSQ
-  refine ⟨j1 + j2 + j3, w3, out, ?_, RunsTo.trans (RunsTo.trans h1 h2) h3, hlen, hsem, hok',
+      hlenS hok hden hcan hK hSQ (by simp)
+  refine ⟨j1 + 1 + j2 + j3, w3, out, ?_,
+    RunsTo.trans (RunsTo.trans (RunsTo.trans h1 (RunsTo.one h2a)) h2) h3, hlen, hsem, hok',
     hnd, hsz⟩
   simp only [letterBound, seqHandoffBound]
   omega
@@ -927,14 +990,21 @@ theorem letter_table (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) 
     [] [] [] [] (WSym.lmark :: (layerSyms (layerStores states tab) ++ WSym.esep :: rest)) w
     (Or.inl ⟨rfl, rfl, rfl⟩) hq (le_refl _) (by simp) (by simp) (by simpa using hSQ)
   simp only [List.reverse_nil, List.nil_append] at h1
-  obtain ⟨j2, w2, hj2, h2⟩ := seqHandoff_run (stateStore states) (edgeStore A.edges)
-    (layerSyms (layerStores states tab)) rest
-    (maskSeqSyms (states.map fun q => edgeMasks states A q γ)) w1 (layerSyms_no_esep _)
+  have h2a := step_rx_lmark w1
+    (wska [] (edgeStore A.edges).reverse
+      (maskSeqSyms (states.map fun q => edgeMasks states A q γ)) (stateStore states).reverse
+      (WSym.lmark :: ((layerSyms (layerStores states tab)) ++ WSym.esep :: rest)) [] [] [] [] [])
+    ((layerSyms (layerStores states tab)) ++ WSym.esep :: rest) rfl
+  rw [wska_cand] at h2a
+  obtain ⟨j2, w2, hj2, h2⟩ := handoffPass_run (stateStore states) (edgeStore A.edges)
+    (layerSyms (layerStores states tab)) rest (maskSeqSyms (states.map fun q => edgeMasks states A q γ)) [] WSym.esep
+    { w1 with sym := some WSym.lmark } (layerSyms_no_esep _) (Or.inl ⟨rfl, rfl⟩)
   obtain ⟨j3, w3, out, hj3, h3, hlen, hsem, hok', hnd, hsz⟩ :=
     layer_table states A tab γ NB K SQ
       (WSym.esep :: (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ rest))) w2
-      hcanon hNB hcan hK hSQ
-  refine ⟨j1 + j2 + j3, w3, out, ?_, RunsTo.trans (RunsTo.trans h1 h2) h3, hlen, hsem, hok',
+      hcanon hNB hcan hK hSQ (by simp)
+  refine ⟨j1 + 1 + j2 + j3, w3, out, ?_,
+    RunsTo.trans (RunsTo.trans (RunsTo.trans h1 (RunsTo.one h2a)) h2) h3, hlen, hsem, hok',
     hnd, hsz⟩
   simp only [letterBound, seqHandoffBound]
   omega

@@ -96,11 +96,14 @@ inductive WSym where
   /-- **The mask sequence producer's own exit mark**: the driver's last step reads it below the
   sequence it built and hands the sequence to the layer run, instead of halting. -/
   | lmark
+  /-- **The word driver's own exit mark**: the same handoff, but the layer run's last step reads
+  it below the spent layer and the next letter is run, instead of halting. -/
+  | wmark
   deriving DecidableEq, Repr
 
 instance : Fintype WSym where
   elems := {.sep, .ssep, .esep, .kmark, .qmark, .dmark, .bmark, .gmark, .tmark, .smark,
-    .lmark, .tok .u, .tok .s, .tok .l, .tok .r}
+    .lmark, .wmark, .tok .u, .tok .s, .tok .l, .tok .r}
   complete := by
     intro x
     cases x with
@@ -115,6 +118,7 @@ instance : Fintype WSym where
     | tmark => simp
     | smark => simp
     | lmark => simp
+    | wmark => simp
     | tok t => cases t <;> simp
 
 instance : Inhabited WSym := ⟨.sep⟩
@@ -494,6 +498,55 @@ inductive WLbl where
   | v7
   /-- and the frozen previous layer on top, where the layer run starts. -/
   | v8
+  /-- **The layer run's own look**: either that layer was what was asked for, or the frame says a
+  word is being read and the next letter is to be run. -/
+  | x2d
+  /-- **The word driver**: the spent layer discarded, -/
+  | g0
+  /-- the declaration records duplicated — the letter run consumes one copy, -/
+  | g1
+  /-- the frozen table parked, -/
+  | g2
+  /-- the next letter taken off the framed word — or, the word spent, finish, -/
+  | g3
+  /-- the letters still to come parked, -/
+  | g4
+  /-- then the frame rebuilt from the bottom: the word's mark, -/
+  | g5
+  /-- the letters still to come, -/
+  | g6
+  /-- the word driver's own exit mark and the table's, -/
+  | g7
+  /-- the layer just computed moved off the store stack, -/
+  | g8
+  /-- and back onto the frame — two passes, so its order is preserved, -/
+  | g9
+  /-- the handoff mark and the empty accumulator's marks, -/
+  | g10
+  /-- this letter, -/
+  | g11
+  /-- the declaration records' mark, -/
+  | g12
+  /-- the copy the letter run consumes, -/
+  | g13
+  /-- the table's mark, -/
+  | g14
+  /-- the frozen table, -/
+  | g15
+  /-- the declaration records' mark, -/
+  | g16
+  /-- and the copy that is handed back — then the letter is run. -/
+  | g17
+  /-- **The word is spent**: the spare copy of the declaration records dropped, -/
+  | g18
+  /-- the frozen table back in the frame, -/
+  | g19
+  /-- its mark, -/
+  | g20
+  /-- the declaration records back on top, -/
+  | g21
+  /-- and halt with the layer the word leads to. -/
+  | g22
   deriving DecidableEq, Repr
 
 set_option maxRecDepth 8000 in
@@ -508,7 +561,9 @@ instance : Fintype WLbl where
     .u7, .u8, .t0, .t1, .t2, .t3, .t4, .t5, .t6, .t7, .t8, .t9, .t10, .t11, .t12, .e0, .e1,
     .e2, .e3, .e4, .e5, .e6, .u9, .p0, .p1, .p2, .p3, .p4, .p5, .p6, .p7, .p8, .p9, .p10,
     .p11, .p12, .p13, .p14, .p15, .p16, .p17, .p18, .r0, .r1, .r2, .r3, .r4, .r5, .r6,
-    .r7, .r8, .r9, .rx, .v0, .v1, .v2, .v3, .v4, .v5, .v6, .v7, .v8}
+    .r7, .r8, .r9, .rx, .v0, .v1, .v2, .v3, .v4, .v5, .v6, .v7, .v8, .x2d, .g0, .g1, .g2, .g3,
+    .g4, .g5, .g6, .g7, .g8, .g9, .g10, .g11, .g12, .g13, .g14, .g15, .g16, .g17, .g18, .g19,
+    .g20, .g21, .g22}
   complete := by intro x; cases x <;> decide
 
 instance : Inhabited WLbl := ⟨.cmp⟩
@@ -930,7 +985,14 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
           (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep) (TM2.Stmt.goto fun _ => .d6))))
   | .d6 => TM2.Stmt.push .cand (fun _ => .esep) (TM2.Stmt.goto fun _ => .d7)
   | .d7 => xfer .sbk .cand .d7 .q0 (fun w => { w with sym := none })
-  | .z0 => scanSeq .cand .str .z0 .x2
+  | .z0 => scanSeq .cand .str .z0 .x2d
+  | .x2d => TM2.Stmt.pop .cand (fun w v => { w with sym := v })
+      (TM2.Stmt.branch (fun w => w.sym.isNone)
+        (TM2.Stmt.goto fun _ => .x2)
+        (TM2.Stmt.branch (fun w => w.sym == some .wmark)
+          (TM2.Stmt.goto fun _ => .g0)
+          (TM2.Stmt.push .cand (fun w => w.sym.getD .sep)
+            (TM2.Stmt.goto fun _ => .x2))))
   -- **From an encoded edge's obligation tail to a mask.** The tail is a unary count and then
   -- the targets' encodings, each self-delimiting; `s0`–`s2` turn it into the store of records a
   -- lookup reads, and `c0`–`c8` write one bit per declaration — the lookup's own answer on that
@@ -1051,7 +1113,10 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
         (TM2.Stmt.goto fun _ => .r6)
         (TM2.Stmt.branch (fun w => w.sym == some .lmark)
           (TM2.Stmt.goto fun _ => .v0)
-          (TM2.Stmt.push .cand (fun w => w.sym.getD .sep) (TM2.Stmt.goto fun _ => .r6))))
+          (TM2.Stmt.branch (fun w => w.sym == some .wmark)
+            (TM2.Stmt.push .npre (fun _ => .wmark) (TM2.Stmt.goto fun _ => .v0))
+            (TM2.Stmt.push .cand (fun w => w.sym.getD .sep)
+              (TM2.Stmt.goto fun _ => .r6)))))
   | .r6 => xfer .kbk .cand .r6 .r7 (fun w => { w with sym := none })
   | .r7 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .r8)
   | .r8 => xfer .sbk .cand .r8 .r9 (fun w => { w with sym := none })
@@ -1063,13 +1128,48 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .v1 => xfer .kbk .cand .v1 .v2 (fun w => { w with sym := none })
   | .v2 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .v3)
   | .v3 => xfer .sbk .cand .v3 .v4 (fun w => { w with sym := none })
-  | .v4 => TM2.Stmt.push .cand (fun _ => .esep)
-      (TM2.Stmt.push .cand (fun _ => .esep)
-        (TM2.Stmt.push .cand (fun _ => .esep) (TM2.Stmt.goto fun _ => .v5)))
+  | .v4 => TM2.Stmt.pop .npre (fun w v => { w with sym := v })
+      (TM2.Stmt.branch (fun w => w.sym.isNone)
+        (TM2.Stmt.push .cand (fun _ => .esep)
+          (TM2.Stmt.push .cand (fun _ => .esep)
+            (TM2.Stmt.push .cand (fun _ => .esep) (TM2.Stmt.goto fun _ => .v5))))
+        (TM2.Stmt.push .cand (fun _ => .wmark)
+          (TM2.Stmt.push .cand (fun _ => .esep)
+            (TM2.Stmt.push .cand (fun _ => .esep) (TM2.Stmt.goto fun _ => .v5)))))
   | .v5 => xfer .str .obk .v5 .v6 (fun w => { w with sym := none })
   | .v6 => xfer .obk .cand .v6 .v7 (fun w => { w with sym := none })
   | .v7 => TM2.Stmt.push .cand (fun _ => .esep) (TM2.Stmt.goto fun _ => .v8)
   | .v8 => xfer .cbk .cand .v8 .y0 (fun w => { w with sym := none })
+  -- **The word driver.** One letter run per letter of the framed word, right to left as the
+  -- dynamic program reads it: the spent layer is discarded, the layer just computed becomes the
+  -- next run's previous layer, the next letter is taken off the word, and the frozen table and
+  -- the declaration records are carried through and handed back.
+  | .g0 => drain .sbk .g0 .g1
+  | .g1 => scanStore2 .cand .kbk .sbk .g1 .g2
+  | .g2 => scanSeq .cand .obk .g2 .g3
+  | .g3 => scanRecS .cand .npre .g3 .g4 .g18
+  | .g4 => scanStore .cand .pbk .g4 .g5
+  | .g5 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .g6)
+  | .g6 => xfer .pbk .cand .g6 .g7 (fun w => { w with sym := none })
+  | .g7 => TM2.Stmt.push .cand (fun _ => .esep)
+      (TM2.Stmt.push .cand (fun _ => .wmark) (TM2.Stmt.goto fun _ => .g8))
+  | .g8 => xfer .str .cbk .g8 .g9 (fun w => { w with sym := none })
+  | .g9 => xfer .cbk .cand .g9 .g10 (fun w => { w with sym := none })
+  | .g10 => TM2.Stmt.push .cand (fun _ => .wmark)
+      (TM2.Stmt.push .cand (fun _ => .esep)
+        (TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .g11)))
+  | .g11 => xfer .npre .cand .g11 .g12 (fun w => { w with sym := none })
+  | .g12 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .g13)
+  | .g13 => xfer .sbk .cand .g13 .g14 (fun w => { w with sym := none })
+  | .g14 => TM2.Stmt.push .cand (fun _ => .esep) (TM2.Stmt.goto fun _ => .g15)
+  | .g15 => xfer .obk .cand .g15 .g16 (fun w => { w with sym := none })
+  | .g16 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .g17)
+  | .g17 => xfer .kbk .cand .g17 .p0 (fun w => { w with sym := none })
+  | .g18 => drain .kbk .g18 .g19
+  | .g19 => xfer .obk .cand .g19 .g20 (fun w => { w with sym := none })
+  | .g20 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .g21)
+  | .g21 => xfer .sbk .cand .g21 .g22 (fun w => { w with sym := none })
+  | .g22 => TM2.Stmt.halt
 
 /-- **The store machine, bundled.** The key stack is the input and the store is the output:
 the operations are run from an explicit configuration, and what they leave on `str` is the
@@ -1552,7 +1652,12 @@ def layerStepBound (W NB SL SQ K : Nat) : Nat :=
 /-- **A whole one-letter layer**: one declaration at a time, then the pass that turns the layer
 being built into the store and puts the frozen layer back. `N` is the declaration count. -/
 def layerBound (W NB SL SQ K N : Nat) : Nat :=
-  N * layerStepBound W NB SL SQ K + (N * (2 ^ W * (W + 1) + 1) + 2 * SL + 6)
+  N * layerStepBound W NB SL SQ K + (N * (2 ^ W * (W + 1) + 1) + 2 * SL + 7)
+
+/-- **The framed replacement word**: one record per letter, each the letter's unary encoding,
+the whole store terminated by the store mark. The word is framed **last letter first**, which is
+the order the dynamic program reads it. -/
+def letterStore (cs : List Nat) : List WSym := storeSyms (cs.map encNat)
 
 /-- **A whole letter, end to end**: the mask sequence produced from the frozen edge store and the
 declaration records, handed across to the layer run in the same machine, and that layer run. The
@@ -1561,5 +1666,24 @@ the producer and the handoff cost is polynomial in the serialized inputs. -/
 def letterBound (W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K : Nat) : Nat :=
   W * seqStepBound W NT ST SM SS KQ WG N SL STL M LT SLM + seqFinishBound SM SL LT SLM SQ
     + seqHandoffBound SM SL SP SQ + layerBound W NB SP SQ K W
+
+/-- **One letter of a word**: the frame rebuilt for the next letter run — the spent layer
+discarded, the declaration records duplicated, the layer just computed moved into the frame in
+two passes, the next letter taken off the word and the letters still to come put back — and then
+that letter's whole run. `SP` bounds a serialized layer and `SW` the framed word. -/
+def wordStepBound (W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K SW : Nat) : Nat :=
+  (3 * SM + 2 * SL + 2 * LT + 2 * SW + 3 * SP + 18)
+    + letterBound W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K
+
+/-- **The word is spent**: the spare copy of the declaration records dropped, and the table and
+the records handed back. -/
+def wordFinishBound (SM SL : Nat) : Nat := 2 * SM + SL + 5
+
+/-- **A whole replacement word**: one letter run per letter, then the finish. Polynomial in the
+serialized inputs and the word's length, with the single exponential the canonical store cap
+already carries inside `layerBound`. -/
+def wordBound (W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K SW LEN : Nat) : Nat :=
+  LEN * wordStepBound W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K SW
+    + wordFinishBound SM SL
 
 end Silmaril.Computability.Pds.Store
