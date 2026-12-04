@@ -1611,4 +1611,70 @@ theorem targetJoin_cont (states : List (Nat ⊕ Nat)) (stores : List (List (List
     List.length_singleton] at hloc hmono hj10 hj16 ⊢
   omega
 
+/-! ## The per-rule fold's own semantics
+
+Three facts the eventual per-target loop turns on, stated against `Obligation.joinAll` itself —
+the semantics of a rule, not of the machine:
+
+* **zero targets return the carried accumulator**, not `joinStart`;
+* a target whose location is **off the declared domain** contributes the identity, because
+  `canon states [q]` is empty there;
+* a **declared** target whose suffix entry is **empty annihilates** the fold — conjunction with
+  nothing to conjoin leaves no obligation set at all.
+
+The second and third are genuinely different, and only the second is an identity. -/
+
+theorem joinAll_nil_targets (states : List (Nat ⊕ Nat))
+    (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat))) (acc : List (List (Nat ⊕ Nat))) :
+    Obligation.joinAll states ent [] acc = acc := rfl
+
+theorem joinStep_nil_opts (states : List (Nat ⊕ Nat)) (acc : List (List (Nat ⊕ Nat))) :
+    Obligation.joinStep states acc [] = [] := by
+  rw [Obligation.joinStep]
+  simp
+
+theorem joinAll_from_nil (states : List (Nat ⊕ Nat))
+    (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat))) :
+    ∀ (ts : List (Nat ⊕ Nat)), Obligation.joinAll states ent ts [] = [] := by
+  intro ts
+  induction ts with
+  | nil => rfl
+  | cons a as ih =>
+    rw [Obligation.joinAll, Obligation.joinStep]
+    simpa using ih
+
+theorem canon_singleton_eq_nil (states : List (Nat ⊕ Nat)) (q : Nat ⊕ Nat)
+    (h : q ∉ states) : Saturation.canon states [q] = [] := by
+  rw [Saturation.canon, List.filter_eq_nil_iff]
+  intro p hp hpq
+  have hpe : p = q := by simpa using hpq
+  exact h (hpe ▸ hp)
+
+/-- **Off the declared domain: the identity.** A target entering a location no declaration holds
+contributes nothing, and the carried accumulator comes through unchanged. -/
+theorem offDomain_identity (states : List (Nat ⊕ Nat))
+    (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat))) (q : Nat ⊕ Nat)
+    (acc : List (List (Nat ⊕ Nat))) (h : q ∉ states) :
+    Obligation.joinAll states ent (Saturation.canon states [q]) acc = acc := by
+  rw [canon_singleton_eq_nil states q h]
+  rfl
+
+/-- **A declared target with an empty suffix entry annihilates.** There is nothing to conjoin
+with, so no obligation set survives — which is *not* the identity. -/
+theorem emptyEntry_annihilates (states : List (Nat ⊕ Nat))
+    (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat))) (q : Nat ⊕ Nat)
+    (acc : List (List (Nat ⊕ Nat))) (hq : q ∈ states) (hent : ent q = []) :
+    Obligation.joinAll states ent (Saturation.canon states [q]) acc = [] := by
+  have hmem : q ∈ Saturation.canon states [q] := by
+    rw [Saturation.canon, List.mem_filter]
+    exact ⟨hq, by simp⟩
+  cases hc : Saturation.canon states [q] with
+  | nil => rw [hc] at hmem; simp at hmem
+  | cons a as =>
+    have ha : a = q := by
+      have hin : a ∈ Saturation.canon states [q] := by rw [hc]; exact List.mem_cons_self ..
+      rw [Saturation.canon, List.mem_filter] at hin
+      simpa using hin.2
+    rw [Obligation.joinAll, ha, hent, joinStep_nil_opts, joinAll_from_nil]
+
 end Silmaril.Proofs.Computability.Pds.Store
