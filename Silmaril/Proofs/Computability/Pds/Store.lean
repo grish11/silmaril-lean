@@ -2249,4 +2249,54 @@ theorem genEdges_satCandidates (states : List (Nat ⊕ Nat)) (src pop loc γ : N
   rw [Obligation.edgesFrom] at he
   rw [← hcanon e (List.mem_of_mem_filter he)]
 
+/-! ## One round on the machine, on edges
+
+The generation step reads a frozen snapshot of the table and the candidate loop inserts what it
+produced — so the two together are a saturation round for the rules the step covers, with the
+table it halts with holding exactly `satStep`'s edges. -/
+
+/-- The table of an edge list, as the scan sees it. -/
+theorem edgeStore_storeSyms (es : List (Edge (Nat ⊕ Nat) Nat)) :
+    edgeStore es = storeSyms (es.map encEdge) := rfl
+
+/-- **One machine round for a one-target, one-letter rule.** The snapshot stays frozen while the
+candidates are produced; then they are inserted, duplicates suppressed. The table the machine
+halts with has exactly `Saturation.satStep`'s members. -/
+theorem round_edges (W : Nat) (states : List (Nat ⊕ Nat)) (src pop loc γ : Nat)
+    (A : Automaton (Nat ⊕ Nat) Nat)
+    (hcanon : ∀ e ∈ A.edges, e.targets = canon states e.targets)
+    (hW : ∀ e ∈ A.edges, (encEdge e).length ≤ W)
+    (hK : (edgeHead (Sum.inl loc) γ).length ≤ W)
+    (hP : (edgeHead (Sum.inl src) pop).length ≤ W) :
+    ∃ (j : Nat) (w' : WSt) (es : List (Edge (Nat ⊕ Nat) Nat)),
+      j ≤ roundBound W (edgeHead (Sum.inl loc) γ).length
+        (edgeHead (Sum.inl src) pop).length A.edges.length ∧
+      RunsTo wProgram j
+        (wcfg .gcmp wStart
+          (wska (keySyms (edgeHead (Sum.inl loc) γ)) [] (edgeStore A.edges) [] [] [] [] []
+            (keySyms (edgeHead (Sum.inl src) pop)).reverse []))
+        (wcfg .over w' (wsk [] [] (edgeStore es) [] [] [])) ∧
+      (∀ x, x ∈ es ↔ x ∈ (satStep states ⟨[⟨src, pop, [⟨loc, [γ]⟩]⟩]⟩ A).edges) := by
+  obtain ⟨j, w', hj, hrun⟩ := round_run W (edgeHead (Sum.inl loc) γ)
+    (edgeHead (Sum.inl src) pop) (A.edges.map encEdge) hK hP
+    (by
+      intro r hr
+      obtain ⟨e, he, hre⟩ := List.mem_map.1 hr
+      rw [← hre]
+      exact hW e he)
+  rw [List.length_map] at hj
+  refine ⟨j, w', insertAll (genEdges (Sum.inl loc) γ src pop A.edges).reverse A.edges, hj, ?_,
+    ?_⟩
+  · have hgen : (genRecs (edgeHead (Sum.inl loc) γ) (edgeHead (Sum.inl src) pop)
+        (A.edges.map encEdge)).reverse
+      = ((genEdges (Sum.inl loc) γ src pop A.edges).reverse).map encEdge := by
+      rw [genRecs_edges, ← List.map_reverse]
+    rw [hgen, insertAllRec_map] at hrun
+    exact hrun
+  · intro x
+    rw [insertAll_mem, List.mem_reverse, genEdges_satCandidates states src pop loc γ A hcanon,
+      satStep]
+    show _ ↔ x ∈ satCandidates states ⟨[⟨src, pop, [⟨loc, [γ]⟩]⟩]⟩ A ∪ A.edges
+    rw [List.mem_union_iff]
+
 end Silmaril.Proofs.Computability.Pds.Store
