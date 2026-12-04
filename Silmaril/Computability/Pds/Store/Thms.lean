@@ -780,99 +780,153 @@ theorem fold_run_cont (states : List (Nat ⊕ Nat)) (NB : Nat) (rest : List WSym
   Proofs.Computability.Pds.Store.fold_run_cont states NB rest optStores accM D w hmask hnodup
     hden hopts
 
-/-- **Gather and fold, continuing**: the same program as `gatherJoin_machine`, arriving at the
-merge phase with the fold's output on the store stack and the layer back on the candidate
-stack. -/
-theorem gatherJoin_cont (states : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat ⊕ Nat))
-    (NB : Nat) (bits : List Bool) (rest : List WSym) (w : WSt)
-    (hlen : bits.length = states.length) (heq : w.eq = false)
-    (hcanon : ∀ q, ∀ T ∈ Obligation.tableLookup tab q, T = Saturation.canon states T)
-    (hNB : ∀ q, (Obligation.tableLookup tab q).length ≤ NB) :
+/-! ### The input invariant is membership-based
+
+A layer run reads a layer through two predicates only: `LayerOK` (canonical masks, boundedly
+many) and `LayerDen` (position by position, the declaration's own alternatives — **in any
+order**). Nothing reads it as a particular list, so a layer that differs from `Obligation.layer`
+in order feeds straight back in: `layer_machine` re-establishes exactly these two for its
+output. -/
+
+/-- A table's own layer denotes it, when its entries are canonical. -/
+theorem layerStores_den (states : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat ⊕ Nat))
+    (hcanon : ∀ q, ∀ T ∈ Obligation.tableLookup tab q, T = Saturation.canon states T) :
+    LayerDen states (layerStores states tab) (Obligation.tableLookup tab) :=
+  Proofs.Computability.Pds.Store.layerStores_den states tab hcanon
+
+theorem layerStores_ok (states : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat ⊕ Nat))
+    (NB : Nat) (hNB : ∀ q, (Obligation.tableLookup tab q).length ≤ NB) :
+    LayerOK states (layerStores states tab) NB :=
+  Proofs.Computability.Pds.Store.layerStores_ok states tab NB hNB
+
+/-- **`joinAll`'s membership depends on its operands only through theirs** — the lemma that
+makes a membership-based layer invariant enough. -/
+theorem joinAll_mem_congr (states : List (Nat ⊕ Nat))
+    (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat))) (ks : List (Nat ⊕ Nat))
+    (ls : List (List (List (Nat ⊕ Nat))))
+    (hall : List.Forall₂ (fun q l => ∀ T, T ∈ ent q ↔ T ∈ l) ks ls)
+    (acc acc' : List (List (Nat ⊕ Nat))) (hacc : ∀ T, T ∈ acc ↔ T ∈ acc') (T : List (Nat ⊕ Nat)) :
+    T ∈ Obligation.joinAll states ent ks acc ↔ T ∈ Obligation.joinAll states id ls acc' :=
+  Proofs.Computability.Pds.Store.joinAll_mem_congr states ent ks ls hall acc acc' hacc T
+
+/-- A layer's denotation transfers to any entry assignment with the same members at the
+declared states. -/
+theorem layerDen_congr (states : List (Nat ⊕ Nat))
+    (f g : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat))) (qs : List (Nat ⊕ Nat))
+    (out : List (List (List Bool))) (hfg : ∀ q ∈ qs, ∀ T, T ∈ f q ↔ T ∈ g q)
+    (hall : List.Forall₂ (fun q ms => ∀ T, T ∈ f q ↔ ∃ b ∈ ms, T = maskOf states b) qs out) :
+    List.Forall₂ (fun q ms => ∀ T, T ∈ g q ↔ ∃ b ∈ ms, T = maskOf states b) qs out :=
+  Proofs.Computability.Pds.Store.layerDen_congr states f g qs out hfg hall
+
+/-- **Gather and fold, continuing**: the gather and fold of the previous slices over **any**
+denoting layer, arriving at the merge phase with the fold's output on the store stack and the
+layer back on the candidate stack. -/
+theorem gatherJoin_cont (states : List (Nat ⊕ Nat)) (stores : List (List (List Bool)))
+    (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat))) (NB : Nat) (bits : List Bool)
+    (rest : List WSym) (w : WSt)
+    (hlenS : stores.length = states.length) (hok : LayerOK states stores NB)
+    (hden : LayerDen states stores ent)
+    (hlen : bits.length = states.length) (heq : w.eq = false) :
     ∃ (j : Nat) (w' : WSt) (res : List (List Bool)),
-      j ≤ gatherJoinBound states.length NB states.length
-            (layerSyms (layerStores states tab)).length ∧
+      j ≤ gatherJoinBound states.length NB states.length (layerSyms stores).length ∧
       RunsTo wProgram j
-        (wcfg .sl0 w (wska (maskSyms bits) [] [] []
-          (layerSyms (layerStores states tab) ++ rest) [] [] [] [] []))
+        (wcfg .sl0 w (wska (maskSyms bits) [] [] [] (layerSyms stores ++ rest) [] [] [] [] []))
         (wcfg .m1 w' (wska [] [] (storeSyms (res.map maskToks)) []
-          (layerSyms (layerStores states tab) ++ rest) [] [] [] [] [])) ∧
-      (∀ T, T ∈ Obligation.joinAll states (Obligation.tableLookup tab) (maskOf states bits)
+          (layerSyms stores ++ rest) [] [] [] [] [])) ∧
+      (∀ T, T ∈ Obligation.joinAll states ent (maskOf states bits)
           (Obligation.joinStart states) ↔ ∃ m ∈ res, T = maskOf states m) ∧
       res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧
       res.length ≤ 2 ^ states.length :=
-  Proofs.Computability.Pds.Store.gatherJoin_cont states tab NB bits rest w hlen heq hcanon hNB
+  Proofs.Computability.Pds.Store.gatherJoin_cont states stores ent NB bits rest w hlenS hok
+    hden hlen heq
 
-/-- **One iteration of the per-state loop**: one edge mask read off the frame, its obligations
-gathered out of the frozen layer and folded, and the candidate loop deduplicating the fold's
-output into the accumulator — leaving the frame the next iteration reads, with the layer and the
-masks still to read exactly as they were. -/
-theorem entryStep_run (states : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat ⊕ Nat))
-    (NB : Nat) (m : List Bool) (ms ACC : List (List Bool)) (tl : List WSym) (w : WSt)
-    (hm : m.length = states.length)
-    (hACC : ∀ a ∈ ACC, ∃ T, a = maskFor states T) (hACCnd : ACC.Nodup)
-    (hcanon : ∀ q, ∀ T ∈ Obligation.tableLookup tab q, T = Saturation.canon states T)
-    (hNB : ∀ q, (Obligation.tableLookup tab q).length ≤ NB) :
+/-- **One iteration of the per-state loop**, over any denoting layer. -/
+theorem entryStep_run (states : List (Nat ⊕ Nat)) (stores : List (List (List Bool)))
+    (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat))) (NB : Nat)
+    (m : List Bool) (ms ACC : List (List Bool)) (tl : List WSym) (w : WSt)
+    (hlenS : stores.length = states.length) (hok : LayerOK states stores NB)
+    (hden : LayerDen states stores ent) (hm : m.length = states.length)
+    (hACC : ∀ a ∈ ACC, ∃ T, a = maskFor states T) (hACCnd : ACC.Nodup) :
     ∃ (j : Nat) (w' : WSt) (out : List (List Bool)),
-      j ≤ entryStepBound states.length NB (layerSyms (layerStores states tab)).length
+      j ≤ entryStepBound states.length NB (layerSyms stores).length
             (storeSyms ((m :: ms).map maskToks)).length
             (storeSyms (ACC.map maskToks)).length ∧
       RunsTo wProgram j
         (wcfg .q0 w (wska [] [] (storeSyms (ACC.map maskToks)) []
-          (layerSyms (layerStores states tab) ++ WSym.esep
+          (layerSyms stores ++ WSym.esep
             :: (storeSyms ((m :: ms).map maskToks) ++ WSym.ssep :: tl)) [] [] [] [] []))
         (wcfg .q0 w' (wska [] [] (storeSyms ((insertAllMask ACC out).map maskToks)) []
-          (layerSyms (layerStores states tab) ++ WSym.esep
+          (layerSyms stores ++ WSym.esep
             :: (storeSyms (ms.map maskToks) ++ WSym.ssep :: tl)) [] [] [] [] [])) ∧
-      (∀ T, T ∈ Obligation.joinAll states (Obligation.tableLookup tab) (maskOf states m)
+      (∀ T, T ∈ Obligation.joinAll states ent (maskOf states m)
           (Obligation.joinStart states) ↔ ∃ x ∈ out, T = maskOf states x) ∧
       out.Nodup ∧ (∀ x ∈ out, ∃ T, x = maskFor states T) ∧
       out.length ≤ 2 ^ states.length :=
-  Proofs.Computability.Pds.Store.entryStep_run states tab NB m ms ACC tl w hm hACC hACCnd
-    hcanon hNB
+  Proofs.Computability.Pds.Store.entryStep_run states stores ent NB m ms ACC tl w hlenS hok
+    hden hm hACC hACCnd
 
-/-- **One whole entry, from any accumulator.** One gather-and-fold per edge mask, each
-deduplicated into the accumulator, and the layer put back when the masks are spent.
-Membership is an equivalence, so the entry's **order is free**: it can feed the next layer
-without sorting. The accumulator stays duplicate-free, canonical and inside the cap at every
-step. -/
-theorem entry_run (states : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat ⊕ Nat)) (NB K : Nat)
-    (hcanon : ∀ q, ∀ T ∈ Obligation.tableLookup tab q, T = Saturation.canon states T)
-    (hNB : ∀ q, (Obligation.tableLookup tab q).length ≤ NB)
-    (masks ACC : List (List Bool)) (D : List (List (Nat ⊕ Nat))) (tl : List WSym) (w : WSt)
+/-- **One whole entry, halting**: one gather-and-fold per edge mask, each deduplicated into the
+accumulator; the layer goes back and the machine halts with the entry on the store stack.
+Membership is an equivalence, so the entry's **order is free**. -/
+theorem entry_run (states : List (Nat ⊕ Nat)) (stores : List (List (List Bool)))
+    (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat))) (NB K : Nat)
+    (hlenS : stores.length = states.length) (hok : LayerOK states stores NB)
+    (hden : LayerDen states stores ent) (tl : List WSym)
+    (htl : ∀ x ∈ tl.head?, x ≠ WSym.dmark)
+    (masks ACC : List (List Bool)) (D : List (List (Nat ⊕ Nat))) (w : WSt)
     (hmasks : ∀ m ∈ masks, m.length = states.length) (hK : masks.length ≤ K)
     (hACC : ∀ a ∈ ACC, ∃ T, a = maskFor states T) (hnd : ACC.Nodup)
-    (hden : ∀ T, T ∈ D ↔ ∃ a ∈ ACC, T = maskOf states a) :
+    (hdenD : ∀ T, T ∈ D ↔ ∃ a ∈ ACC, T = maskOf states a) :
     ∃ (j : Nat) (w' : WSt) (res : List (List Bool)),
-      j ≤ masks.length * entryStepBound states.length NB
-            (layerSyms (layerStores states tab)).length (K * (states.length + 1))
-            (2 ^ states.length * (states.length + 1))
-          + (2 * (layerSyms (layerStores states tab)).length + 6) ∧
+      j ≤ masks.length * entryStepBound states.length NB (layerSyms stores).length
+            (K * (states.length + 1)) (2 ^ states.length * (states.length + 1))
+          + (2 * (layerSyms stores).length + 5) ∧
       RunsTo wProgram j
         (wcfg .q0 w (wska [] [] (storeSyms (ACC.map maskToks)) []
-          (layerSyms (layerStores states tab) ++ WSym.esep
+          (layerSyms stores ++ WSym.esep
             :: (storeSyms (masks.map maskToks) ++ WSym.ssep :: tl)) [] [] [] [] []))
         (whlt w' (wska [] [] (storeSyms (res.map maskToks)) []
-          (layerSyms (layerStores states tab) ++ tl) [] [] [] [] [])) ∧
+          (layerSyms stores ++ tl) [] [] [] [] [])) ∧
       (∀ T, (∃ x ∈ res, T = maskOf states x) ↔ (T ∈ D ∨ ∃ m ∈ masks,
-          T ∈ Obligation.joinAll states (Obligation.tableLookup tab) (maskOf states m)
+          T ∈ Obligation.joinAll states ent (maskOf states m)
             (Obligation.joinStart states))) ∧
       res.Nodup ∧ (∀ x ∈ res, ∃ T, x = maskFor states T) ∧
       res.length ≤ 2 ^ states.length :=
-  Proofs.Computability.Pds.Store.entry_run states tab NB K hcanon hNB masks ACC D tl w hmasks
-    hK hACC hnd hden
+  Proofs.Computability.Pds.Store.entry_run states stores ent NB K hlenS hok hden tl htl masks
+    ACC D w hmasks hK hACC hnd hdenD
 
-theorem edgeMasks_length (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
-    (q : Nat ⊕ Nat) (γ : Nat) : ∀ m ∈ edgeMasks states A q γ, m.length = states.length :=
-  Proofs.Computability.Pds.Store.edgeMasks_length states A q γ
-
-/-- **`Obligation.layer`'s entry for a declared state, as one machine run.** The machine halts
-with that entry on the store stack — exactly its members, duplicate-free, inside the canonical
-cap — and the frozen layer it read exactly as it was, so the next state's entry is built from
-the same layer by re-entering at `q0`. That, plus one framed slot per declaration, is the whole
-layer; the per-state driver is **not** built here. -/
+/-- **A whole layer entry**: `Obligation.layer`'s own summand for a declared state, by
+`layer_entry_eq` — the deduplicated union over its outgoing edges of each edge's
+gathered-and-folded obligations. -/
 theorem layer_entry_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (stores : List (List (List Bool))) (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat)))
+    (γ : Nat) (q : Nat ⊕ Nat) (NB K : Nat) (tl : List WSym) (w : WSt)
+    (hlenS : stores.length = states.length) (hok : LayerOK states stores NB)
+    (hden : LayerDen states stores ent) (htl : ∀ x ∈ tl.head?, x ≠ WSym.dmark)
+    (hcan : ∀ e ∈ Obligation.edgesFrom A q γ, e.targets = Saturation.canon states e.targets)
+    (hK : (Obligation.edgesFrom A q γ).length ≤ K) :
+    ∃ (j : Nat) (w' : WSt) (res : List (List Bool)),
+      j ≤ entryBound states.length NB (layerSyms stores).length K ∧
+      RunsTo wProgram j
+        (wcfg .q0 w (wska [] [] [] []
+          (layerSyms stores ++ WSym.esep
+            :: (storeSyms ((edgeMasks states A q γ).map maskToks) ++ WSym.ssep :: tl))
+          [] [] [] [] []))
+        (whlt w' (wska [] [] (storeSyms (res.map maskToks)) []
+          (layerSyms stores ++ tl) [] [] [] [] [])) ∧
+      (∀ T, (∃ x ∈ res, T = maskOf states x)
+        ↔ ∃ e ∈ Obligation.edgesFrom A q γ,
+            T ∈ Obligation.joinAll states ent e.targets (Obligation.joinStart states)) ∧
+      res.Nodup ∧ (∀ x ∈ res, ∃ T, x = maskFor states T) ∧
+      res.length ≤ 2 ^ states.length :=
+  Proofs.Computability.Pds.Store.layer_entry_machine states A stores ent γ q NB K tl w hlenS
+    hok hden htl hcan hK
+
+/-- And against `Obligation.layer` itself, for the layer a table gives. -/
+theorem layer_entry_table (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
     (tab : Obligation.Table (Nat ⊕ Nat)) (γ : Nat) (q : Nat ⊕ Nat) (NB K : Nat)
     (tl : List WSym) (w : WSt) (hq : q ∈ states)
+    (htl : ∀ x ∈ tl.head?, x ≠ WSym.dmark)
     (hcan : ∀ e ∈ Obligation.edgesFrom A q γ, e.targets = Saturation.canon states e.targets)
     (hcanon : ∀ p, ∀ T ∈ Obligation.tableLookup tab p, T = Saturation.canon states T)
     (hNB : ∀ p, (Obligation.tableLookup tab p).length ≤ NB)
@@ -890,8 +944,123 @@ theorem layer_entry_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat �
         ↔ T ∈ Obligation.tableLookup (Obligation.layer states A tab γ) q) ∧
       res.Nodup ∧ (∀ x ∈ res, ∃ T, x = maskFor states T) ∧
       res.length ≤ 2 ^ states.length :=
-  Proofs.Computability.Pds.Store.layer_entry_machine states A tab γ q NB K tl w hq hcan hcanon
-    hNB hK
+  Proofs.Computability.Pds.Store.layer_entry_table states A tab γ q NB K tl w hq htl hcan
+    hcanon hNB hK
+
+/-! ## A whole one-letter layer, as one machine run
+
+The per-state loop, driven by the machine over every declaration. The frozen previous layer stays
+parked on a backup between declarations; the mark after each declaration's masks (`dmark`) is
+what hands control back to the driver; and each finished entry is emitted into the layer being
+built, which rides at the bottom of the candidate stack **reversed**, so one pass at the end lays
+it on the store stack in declaration order.
+
+| phase | labels | what it does |
+| --- | --- | --- |
+| start | `y0` | park the frozen layer the whole assembly reads |
+| look | `d5` | another declaration, or the end of the sequence |
+| set up | `d6`, `d7` | mark the layer's end, put it back on top, and run the per-state loop |
+| per state | `q0`…`x1` | that declaration's whole entry (one gather and fold per outgoing edge) |
+| emit | `d0`…`d4` | park the masks still to read, emit the entry, put the masks back |
+| finish | `z0`, `x2`, `x3` | the layer being built becomes the store, the frozen layer goes back |
+
+Nothing is dispatched from Lean: `layer_machine` is a single `RunsTo` from `y0` to the halt. -/
+
+theorem maskSeqSyms_cons (ms : List (List Bool)) (rest : List (List (List Bool))) :
+    maskSeqSyms (ms :: rest)
+      = storeSyms (ms.map maskToks) ++ WSym.ssep :: WSym.dmark :: maskSeqSyms rest :=
+  Proofs.Computability.Pds.Store.maskSeqSyms_cons ms rest
+
+/-- **The driver's loop**, from the look that finds the next declaration: one entry per
+remaining declaration, emitted into the layer being built. -/
+theorem layer_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (stores : List (List (List Bool))) (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat)))
+    (γ : Nat) (NB K SQ : Nat)
+    (hlenS : stores.length = states.length) (hok : LayerOK states stores NB)
+    (hden : LayerDen states stores ent)
+    (qs : List (Nat ⊕ Nat)) (outrev tl : List WSym) (w : WSt)
+    (hcan : ∀ q ∈ qs, ∀ e ∈ Obligation.edgesFrom A q γ,
+      e.targets = Saturation.canon states e.targets)
+    (hK : ∀ q ∈ qs, (Obligation.edgesFrom A q γ).length ≤ K)
+    (hSQ : (maskSeqSyms (qs.map (fun q => edgeMasks states A q γ))).length ≤ SQ)
+    (hout : ∀ x ∈ outrev, x ≠ WSym.esep) :
+    ∃ (j : Nat) (w' : WSt) (res : List (List (List Bool))),
+      j ≤ qs.length * layerStepBound states.length NB (layerSyms stores).length SQ K
+          + (outrev.length + qs.length * (2 ^ states.length * (states.length + 1) + 1)
+            + (layerSyms stores).length + 4) ∧
+      RunsTo wProgram j
+        (wcfg .d5 w (wska [] [] [] (layerSyms stores).reverse
+          (maskSeqSyms (qs.map (fun q => edgeMasks states A q γ)) ++ WSym.esep
+            :: (outrev ++ WSym.esep :: tl)) [] [] [] [] []))
+        (whlt w' (wska [] [] (outrev.reverse ++ layerSyms res) []
+          (layerSyms stores ++ tl) [] [] [] [] [])) ∧
+      List.Forall₂ (fun q ms => ∀ T, (∃ b ∈ ms, T = maskOf states b)
+          ↔ ∃ e ∈ Obligation.edgesFrom A q γ,
+              T ∈ Obligation.joinAll states ent e.targets (Obligation.joinStart states))
+        qs res ∧
+      (∀ ms ∈ res, ms.Nodup ∧ (∀ b ∈ ms, ∃ T, b = maskFor states T)
+        ∧ ms.length ≤ 2 ^ states.length) :=
+  Proofs.Computability.Pds.Store.layer_run states A stores ent γ NB K SQ hlenS hok hden qs
+    outrev tl w hcan hK hSQ hout
+
+/-- **The whole layer.** One serialized entry per declaration — **including empty slots** — in
+declaration order, in the same representation the run reads: the output satisfies the very
+`LayerDen`/`LayerOK` invariants the input does, with `2 ^ states.length` as its bound, so
+another application can read it with no sorting and no re-encoding. The frozen previous layer is
+returned untouched. -/
+theorem layer_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (stores : List (List (List Bool))) (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat)))
+    (γ : Nat) (NB K SQ : Nat) (tl : List WSym) (w : WSt)
+    (hlenS : stores.length = states.length) (hok : LayerOK states stores NB)
+    (hden : LayerDen states stores ent)
+    (hcan : ∀ q ∈ states, ∀ e ∈ Obligation.edgesFrom A q γ,
+      e.targets = Saturation.canon states e.targets)
+    (hK : ∀ q ∈ states, (Obligation.edgesFrom A q γ).length ≤ K)
+    (hSQ : (maskSeqSyms (states.map (fun q => edgeMasks states A q γ))).length ≤ SQ) :
+    ∃ (j : Nat) (w' : WSt) (out : List (List (List Bool))),
+      j ≤ layerBound states.length NB (layerSyms stores).length SQ K states.length ∧
+      RunsTo wProgram j
+        (wcfg .y0 w (wska [] [] [] []
+          (layerSyms stores ++ WSym.esep
+            :: (maskSeqSyms (states.map (fun q => edgeMasks states A q γ))
+              ++ WSym.esep :: WSym.esep :: tl)) [] [] [] [] []))
+        (whlt w' (wska [] [] (layerSyms out) [] (layerSyms stores ++ tl) [] [] [] [] [])) ∧
+      out.length = states.length ∧
+      LayerDen states out (fun q => ((Obligation.edgesFrom A q γ).flatMap fun e =>
+        Obligation.joinAll states ent e.targets (Obligation.joinStart states)).dedup) ∧
+      LayerOK states out (2 ^ states.length) ∧ (∀ ms ∈ out, ms.Nodup) ∧
+      (layerSyms out).length
+        ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) :=
+  Proofs.Computability.Pds.Store.layer_machine states A stores ent γ NB K SQ tl w hlenS hok
+    hden hcan hK hSQ
+
+/-- **And against `Obligation.layer`.** Every position's entry has exactly the members that
+layer's table gives that declaration — pointwise, in any order — which is both the statement
+and, as `LayerDen`, the input invariant of the next letter's run. -/
+theorem layer_table (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (tab : Obligation.Table (Nat ⊕ Nat)) (γ : Nat) (NB K SQ : Nat) (tl : List WSym) (w : WSt)
+    (hcanon : ∀ p, ∀ T ∈ Obligation.tableLookup tab p, T = Saturation.canon states T)
+    (hNB : ∀ p, (Obligation.tableLookup tab p).length ≤ NB)
+    (hcan : ∀ q ∈ states, ∀ e ∈ Obligation.edgesFrom A q γ,
+      e.targets = Saturation.canon states e.targets)
+    (hK : ∀ q ∈ states, (Obligation.edgesFrom A q γ).length ≤ K)
+    (hSQ : (maskSeqSyms (states.map (fun q => edgeMasks states A q γ))).length ≤ SQ) :
+    ∃ (j : Nat) (w' : WSt) (out : List (List (List Bool))),
+      j ≤ layerBound states.length NB (layerSyms (layerStores states tab)).length SQ K
+            states.length ∧
+      RunsTo wProgram j
+        (wcfg .y0 w (wska [] [] [] []
+          (layerSyms (layerStores states tab) ++ WSym.esep
+            :: (maskSeqSyms (states.map (fun q => edgeMasks states A q γ))
+              ++ WSym.esep :: WSym.esep :: tl)) [] [] [] [] []))
+        (whlt w' (wska [] [] (layerSyms out) []
+          (layerSyms (layerStores states tab) ++ tl) [] [] [] [] [])) ∧
+      out.length = states.length ∧
+      LayerDen states out (Obligation.tableLookup (Obligation.layer states A tab γ)) ∧
+      LayerOK states out (2 ^ states.length) ∧ (∀ ms ∈ out, ms.Nodup) ∧
+      (layerSyms out).length
+        ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) :=
+  Proofs.Computability.Pds.Store.layer_table states A tab γ NB K SQ tl w hcanon hNB hcan hK hSQ
 
 theorem entryStepBound_mono {W NB SL SM SM' SA SA' : Nat} (hM : SM ≤ SM') (hA : SA ≤ SA') :
     entryStepBound W NB SL SM SA ≤ entryStepBound W NB SL SM' SA' :=
