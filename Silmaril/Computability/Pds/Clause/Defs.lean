@@ -725,9 +725,11 @@ def cnSweep (L : Nat) : Nat := (L + 1) * (L + 1) * cnRound L
 it finds there. Its shape is the canonicality round's, so its bound is too. -/
 def ddStep (L : Nat) : Nat := cnRound L
 
-/-- **One deduplication round**: the two scans a declared state costs — one per edge — and the
-bookkeeping between them. The source and letter tests cost no more. -/
-def ddRound (L : Nat) : Nat := 3 * ddStep L + (30 * L + 90)
+/-- **One deduplication round**: the two walks and the two scans a declared state costs — one
+of each per edge — and the bookkeeping between them. The source and letter tests cost no
+more. -/
+def ddRound (L : Nat) : Nat :=
+  3 * (L * (2 * L + 3)) + 2 * ((L + 1) * (10 * L + 44)) + (60 * L + 120)
 
 /-- **The deduplication pass**: a round per declared state per pair of edges, plus each pair's
 source and letter tests, the pair bookkeeping and the handover. -/

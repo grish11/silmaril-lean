@@ -542,6 +542,71 @@ theorem d_letCmp {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, 
   exact RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans
     (RunsTo.trans hdup hrun1) hrun2) hsrc) hclr) hcz) hscan) hfin
 
+/-- **The first edge index ran past the edges**: the walk reaches the handover. -/
+theorem d_tallyOver {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (i k j : Nat) (hover : t.2.2.2.1.length ≤ i) (hile : i ≤ bs.length) :
+    ∃ (p : Nat) (inp o : List Bool), p ≤ bs.length * (2 * bs.length + 3) + (9 * bs.length + 6) ∧
+      o.reverse ++ inp = bs ∧
+      RunsTo clProgram p
+        (cfg .start (QLbl.sw .s13 .cdup) bs [] (cst i k j 0 0 0 0 0 0 0))
+        (cfg .start (QLbl.sw .s13 .exh) inp o
+          (cst i k j (i - t.2.2.2.1.length) 0 0 0 0 0 0)) := by
+  have hdup := b_dup .s13 rfl rfl i k j 0 0 0 bs []
+  have hinv0 : ([] : List Bool).reverse ++ bs = bs := by simp
+  obtain ⟨j1, c1, x1, y1, hj1, hbs1, hesle, hx1L, hc1, hrun1⟩ :=
+    b_prefix .s13 (by decide) (by decide) (by decide) rfl rfl h i k j i 0 0 0 []
+  have hinv1 : (c1.reverse ++ []).reverse ++ x1 = bs := split_step hinv0 hbs1
+  have hsk : i = (i - t.2.2.2.1.length) + t.2.2.2.1.length := by omega
+  obtain ⟨j2, c2, hj2, hsp2, hrun2⟩ :=
+    b_exhEdges bs.length .s13 (by decide) (QLbl.sw .s13 .kt1) rfl rfl i k j 0 0 0 t.2.2.2.1 x1
+      y1 (c1.reverse ++ []) (i - t.2.2.2.1.length) hx1L hc1
+  have hinv2 : (c2.reverse ++ (c1.reverse ++ [])).reverse ++ y1 = bs := split_step hinv1 hsp2
+  have hmul : t.2.2.2.1.length * (2 * bs.length + 3) ≤ bs.length * (2 * bs.length + 3) :=
+    Nat.mul_le_mul_right _ hesle
+  rw [← hsk] at hrun2
+  exact ⟨2 * i + 2 + j1 + j2, y1, c2.reverse ++ (c1.reverse ++ []), by omega, hinv2,
+    RunsTo.trans (RunsTo.trans hdup hrun1) hrun2⟩
+
+/-- **The second edge index ran past the edges**: the walk reaches the label that advances the
+first index. -/
+theorem d_cmpOver {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (i k j key tag : Nat) (hover : t.2.2.2.1.length ≤ k) (hkle : k ≤ bs.length) :
+    ∃ (p : Nat), p ≤ bs.length * (2 * bs.length + 3) + (10 * bs.length + 8) ∧
+      RunsTo clProgram p
+        (cfg .start (QLbl.sw .s14 .cdup) bs [] (cst i k j 0 0 0 key tag 0 0))
+        (cfg .start (QLbl.sw .s16 .nxi) [] bs.reverse
+          (cst i k j (k - t.2.2.2.1.length) 0 0 key tag 0 0)) := by
+  have hdup := d_dupX .s14 rfl rfl i k j key tag 0 bs []
+  have hinv0 : ([] : List Bool).reverse ++ bs = bs := by simp
+  obtain ⟨j1, c1, x1, y1, hj1, hbs1, hesle, hx1L, hc1, hrun1⟩ :=
+    b_prefix .s14 (by decide) (by decide) (by decide) rfl rfl h i k j k key tag 0 []
+  have hinv1 : (c1.reverse ++ []).reverse ++ x1 = bs := split_step hinv0 hbs1
+  have hsk : k = (k - t.2.2.2.1.length) + t.2.2.2.1.length := by omega
+  obtain ⟨j2, c2, hj2, hsp2, hrun2⟩ :=
+    b_exhEdges bs.length .s14 (by decide) (QLbl.sw .s14 .qc0) rfl rfl i k j key tag 0
+      t.2.2.2.1 x1 y1 (c1.reverse ++ []) (k - t.2.2.2.1.length) hx1L hc1
+  have hinv2 : (c2.reverse ++ (c1.reverse ++ [])).reverse ++ y1 = bs := split_step hinv1 hsp2
+  rw [← hsk] at hrun2
+  have hpark : RunsTo clProgram (y1.length + 1)
+      (cfg .start (QLbl.sw .s14 .exh) y1 (c2.reverse ++ (c1.reverse ++ []))
+        (cst i k j (k - t.2.2.2.1.length) 0 0 key tag 0 0))
+      (cfg .start (QLbl.sw .s16 .nxi) [] bs.reverse
+        (cst i k j (k - t.2.2.2.1.length) 0 0 key tag 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.shift_run (M := clProgram)
+      (L := QLbl.sw .s14 .exh) (cont := QLbl.sw .s16 .nxi) rfl y1 .start
+      (c2.reverse ++ (c1.reverse ++ [])) (cst i k j (k - t.2.2.2.1.length) 0 0 key tag 0 0)
+    have hout : y1.reverse ++ (c2.reverse ++ (c1.reverse ++ [])) = bs.reverse := by
+      rw [← hinv2, List.reverse_append, List.reverse_reverse]
+    rw [hout] at h'
+    exact h'
+  have hy1 : y1.length ≤ bs.length := by
+    rw [← hinv2, List.length_append]
+    omega
+  have hmul : t.2.2.2.1.length * (2 * bs.length + 3) ≤ bs.length * (2 * bs.length + 3) :=
+    Nat.mul_le_mul_right _ hesle
+  exact ⟨2 * k + 2 + j1 + j2 + (y1.length + 1), by omega,
+    RunsTo.trans (RunsTo.trans (RunsTo.trans hdup hrun1) hrun2) hpark⟩
+
 /-! ## The pass's control: the verdicts, the advances and the handover -/
 
 /-- **The next declared state**: the state index advances and the round's countdown is
@@ -820,6 +885,403 @@ theorem d_over {bs : List Bool} (i k j sk : Nat) (inp o : List Bool)
   exact ⟨inp.length + 1 + (sk + 1) + (j + 1) + (k + 1) + (i + 1) + (bs.length + 1), by omega,
     RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans hpark h1) h2) h3) h4)
       h5⟩
+
+/-! ## The rounds
+
+A pair of edges is told apart in three tests: the sources, the letters, and then a round per
+declared state comparing its membership in the two obligation lists. Each test either moves on
+to the next test, or finds the pair distinct and starts the next pair. -/
+
+/-- The configuration a pair starts in. -/
+def pcfg (bs : List Bool) (i k : Nat) : TM2.Cfg alph QLbl St :=
+  cfg .start (QLbl.sw .s13 .cdup) bs [] (cst i k 0 0 0 0 0 0 0 0)
+
+/-- The configuration a declared-state round starts in. -/
+def jcfg (bs : List Bool) (i k j : Nat) : TM2.Cfg alph QLbl St :=
+  cfg .start (QLbl.lst (.ls' .s9 .dstates) LPos.l1) bs [] (cst i k j j 0 0 0 0 0 0)
+
+/-- One item is matched exactly when it is the key. -/
+theorem countMatches_single (k x : Nat ⊕ Nat) :
+    countMatches k [x] = if x = k then 1 else 0 := by
+  rw [Work.countMatches, List.filter_cons]
+  by_cases hx : x = k
+  · simp [hx]
+  · simp [hx]
+
+/-- **The round's key and the first edge's scan**: the declared state the index picks out
+becomes the key, and the flag comes back counting its occurrences among the **first** edge's
+obligations. -/
+theorem r_key {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (i k j : Nat) (hile : i ≤ bs.length) (q : Nat ⊕ Nat) (hq : t.1[j]? = some q)
+    (e : EdgeTuple) (he : t.2.2.2.1[i]? = some e) :
+    ∃ (p : Nat), p ≤ 2 * (bs.length * (2 * bs.length + 3))
+        + (bs.length + 1) * (10 * bs.length + 44) + (24 * bs.length + 30) ∧
+      RunsTo clProgram p (jcfg bs i k j)
+        (cfg .start (QLbl.sw .s10 .rvd) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) (countMatches q e.2.2) 0)) := by
+  obtain ⟨hitems, hasle⟩ := states_idx_le h
+  have hqmem : q ∈ t.1 := List.mem_of_getElem? hq
+  have hkle : idxOf q ≤ bs.length := hitems (idxOf q) (List.mem_map_of_mem hqmem)
+  obtain ⟨j1, c1, x1, y1, hj1, hbs1, hasle', hx1L, hc1, hrun1⟩ := a_prefix .s9 i k j j h
+  have hinv0 : ([] : List Bool).reverse ++ bs = bs := by simp
+  have hinv1 : (c1.reverse ++ []).reverse ++ x1 = bs := split_step hinv0 hbs1
+  obtain ⟨j2, c2, inp, hj2, hsp2, hrun2⟩ :=
+    a_walk .s9 (QLbl.sw .s10 .park) rfl rfl rfl rfl rfl rfl bs.length i k j t.1 x1 y1
+      (c1.reverse ++ []) j q hx1L hc1 hq
+  have hinv2 : (c2.reverse ++ (c1.reverse ++ [])).reverse ++ inp = bs := split_step hinv1 hsp2
+  obtain ⟨p3, hp3, hrun3⟩ :=
+    b_scan .s10 (by decide) (by decide) (by decide) (by decide) rfl rfl rfl rfl rfl rfl
+      (tblPair_ok .s10 (Or.inl rfl)) h i k j q hkle i hile
+      (b_dup .s10 rfl rfl i k j (idxOf q) (tagOf q) 0 bs []) e he inp
+      (c2.reverse ++ (c1.reverse ++ [])) hinv2
+  have hmul : t.1.length * (2 * bs.length + 3) ≤ bs.length * (2 * bs.length + 3) :=
+    Nat.mul_le_mul_right _ hasle
+  refine ⟨j1 + j2 + p3, by omega, ?_⟩
+  rw [jcfg]
+  exact RunsTo.trans (RunsTo.trans hrun1 hrun2) hrun3
+
+/-- **The second edge's scan**, at either of the two site copies the pass uses — which one says
+whether the first edge had the state. -/
+theorem r_scanK (s : Sweep) (hs : s = .s11 ∨ s = .s12) {bs : List Bool} {t : QueryTuple}
+    (h : specQuery bs = some (t, [])) (i k j : Nat) (hkle : k ≤ bs.length) (q : Nat ⊕ Nat)
+    (hkey : idxOf q ≤ bs.length) (e' : EdgeTuple) (he' : t.2.2.2.1[k]? = some e') :
+    ∃ (p : Nat), p ≤ bs.length * (2 * bs.length + 3) + (14 * bs.length + 10)
+        + (bs.length + 1) * (10 * bs.length + 44) + (5 * bs.length + 5) ∧
+      RunsTo clProgram p
+        (cfg .start (QLbl.sw s .park) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0))
+        (cfg .start (QLbl.sw s .rvd) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) (countMatches q e'.2.2) 0)) := by
+  have hsplit : (bs.reverse).reverse ++ ([] : List Bool) = bs := by simp
+  rcases hs with hh | hh <;> rw [hh] <;>
+    exact b_scan _ (by decide) (by decide) (by decide) (by decide) rfl rfl rfl rfl rfl rfl
+      (tblPair_ok _ (by simp)) h i k j q hkey k hkle
+      (d_dupX _ rfl rfl i k j (idxOf q) (tagOf q) 0 bs []) e' he' [] bs.reverse hsplit
+
+/-- An edge's obligation list is no longer than the encoding. -/
+theorem eob_len_le {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (e : EdgeTuple) (he : e ∈ t.2.2.2.1) : e.2.2.length ≤ bs.length := by
+  have hedge := edge_bits h e he
+  have hobslen : 2 * e.2.2.length + 2 ≤ (fQEdge.enc e).length := by
+    have h2 : (fQEdge.enc e).length
+        = (encStateB e.1).length + ((encNum e.2.1).length
+          + ((encNum e.2.2.length).length + (e.2.2.flatMap encStateB).length)) := by
+      simp only [show fQEdge.enc = encProd encStateB (encProd encNum (encListB encStateB))
+        from rfl, encProd, encListB, List.length_append]
+    have h3 : (encNum e.2.2.length).length = 2 * e.2.2.length + 2 :=
+      Grammar.length_encNum e.2.2.length
+    omega
+  omega
+
+/-- **A declared state both edges agree on**: the state index advances. -/
+theorem r_obs_agree {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (i k j : Nat) (hile : i ≤ bs.length) (hkle : k ≤ bs.length) (q : Nat ⊕ Nat)
+    (hq : t.1[j]? = some q) (e e' : EdgeTuple) (he : t.2.2.2.1[i]? = some e)
+    (he' : t.2.2.2.1[k]? = some e') (hmem : (q ∈ e.2.2) ↔ (q ∈ e'.2.2)) :
+    ∃ (p : Nat), p ≤ ddRound bs.length ∧
+      RunsTo clProgram p (jcfg bs i k j) (jcfg bs i k (j + 1)) := by
+  obtain ⟨hitems, hasle⟩ := states_idx_le h
+  have hqmem : q ∈ t.1 := List.mem_of_getElem? hq
+  have hkey : idxOf q ≤ bs.length := hitems (idxOf q) (List.mem_map_of_mem hqmem)
+  have htag : tagOf q ≤ 1 := by cases q <;> simp [tagOf]
+  have hjle : j ≤ bs.length := by
+    have hlt : j < t.1.length := by
+      by_contra hc
+      rw [List.getElem?_eq_none (by omega)] at hq
+      simp at hq
+    omega
+  obtain ⟨p1, hp1, hrun1⟩ := r_key h i k j hile q hq e he
+  rw [ddRound]
+  by_cases hpos : 0 < countMatches q e.2.2
+  · -- the first edge has it, so the second must too
+    have hpos' : 0 < countMatches q e'.2.2 :=
+      (countMatches_pos_iff q e'.2.2).2 (hmem.1 ((countMatches_pos_iff q e.2.2).1 hpos))
+    obtain ⟨c, hc⟩ : ∃ c, countMatches q e.2.2 = c + 1 := ⟨countMatches q e.2.2 - 1, by omega⟩
+    have hrvd : RunsTo clProgram 1
+        (cfg .start (QLbl.sw .s10 .rvd) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) (countMatches q e.2.2) 0))
+        (cfg .start (QLbl.sw .s10 .agr) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) c 0)) := by
+      have h' := Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_cons (M := clProgram)
+        (QLbl.sw .s10 .rvd) (QLbl.sw .s10 .agr) (QLbl.sw .s10 .dif) Ctr.flag rfl .start []
+        bs.reverse (cst i k j 0 0 0 (idxOf q) (tagOf q) (countMatches q e.2.2) 0)
+        (List.replicate c ()) (by rw [cst_flag_val, hc]; exact List.replicate_succ ..)
+      rw [cst_flag] at h'
+      exact RunsTo.one h'
+    have hagr : RunsTo clProgram (c + 1)
+        (cfg .start (QLbl.sw .s10 .agr) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) c 0))
+        (cfg .start (QLbl.sw .s11 .park) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0)) := by
+      have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+        (L := QLbl.sw .s10 .agr) (cont := QLbl.sw .s11 .park) (d := Ctr.flag) rfl c .start []
+        bs.reverse (cst i k j 0 0 0 (idxOf q) (tagOf q) c 0) rfl
+      rw [cst_flag_nil] at h'
+      exact h'
+    obtain ⟨p2, hp2, hrun2⟩ := r_scanK .s11 (Or.inl rfl) h i k j hkle q hkey e' he'
+    obtain ⟨c', hc'⟩ : ∃ c', countMatches q e'.2.2 = c' + 1 := ⟨countMatches q e'.2.2 - 1, by omega⟩
+    have hrvd2 : RunsTo clProgram 1
+        (cfg .start (QLbl.sw .s11 .rvd) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) (countMatches q e'.2.2) 0))
+        (cfg .start (QLbl.sw .s11 .agr) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) c' 0)) := by
+      have h' := Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_cons (M := clProgram)
+        (QLbl.sw .s11 .rvd) (QLbl.sw .s11 .agr) (QLbl.sw .s11 .dif) Ctr.flag rfl .start []
+        bs.reverse (cst i k j 0 0 0 (idxOf q) (tagOf q) (countMatches q e'.2.2) 0)
+        (List.replicate c' ()) (by rw [cst_flag_val, hc']; exact List.replicate_succ ..)
+      rw [cst_flag] at h'
+      exact RunsTo.one h'
+    have hagr2 : RunsTo clProgram (c' + 1)
+        (cfg .start (QLbl.sw .s11 .agr) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) c' 0))
+        (cfg .start (QLbl.sw .s11 .clrK) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0)) := by
+      have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+        (L := QLbl.sw .s11 .agr) (cont := QLbl.sw .s11 .clrK) (d := Ctr.flag) rfl c' .start []
+        bs.reverse (cst i k j 0 0 0 (idxOf q) (tagOf q) c' 0) rfl
+      rw [cst_flag_nil] at h'
+      exact h'
+    have hclrK : RunsTo clProgram (idxOf q + 1)
+        (cfg .start (QLbl.sw .s11 .clrK) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0))
+        (cfg .start (QLbl.sw .s11 .clrKT) [] bs.reverse
+          (cst i k j 0 0 0 0 (tagOf q) 0 0)) := by
+      have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+        (L := QLbl.sw .s11 .clrK) (cont := QLbl.sw .s11 .clrKT) (d := Ctr.key) rfl (idxOf q)
+        .start [] bs.reverse (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0) rfl
+      rw [cst_key_nil] at h'
+      exact h'
+    have hclrT : RunsTo clProgram (tagOf q + 1)
+        (cfg .start (QLbl.sw .s11 .clrKT) [] bs.reverse (cst i k j 0 0 0 0 (tagOf q) 0 0))
+        (cfg .start (QLbl.sw .s9 .jup) [] bs.reverse (cst i k j 0 0 0 0 0 0 0)) := by
+      have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+        (L := QLbl.sw .s11 .clrKT) (cont := QLbl.sw .s9 .jup) (d := Ctr.keyTag) rfl (tagOf q)
+        .start [] bs.reverse (cst i k j 0 0 0 0 (tagOf q) 0 0) rfl
+      rw [cst_keyTag_nil] at h'
+      exact h'
+    have hcle : countMatches q e.2.2 ≤ bs.length := by
+      have h1 : countMatches q e.2.2 ≤ e.2.2.length := by
+        rw [Work.countMatches]
+        exact List.length_filter_le ..
+      have h2 := eob_len_le h e (List.mem_of_getElem? he)
+      omega
+    have hcle' : countMatches q e'.2.2 ≤ bs.length := by
+      have h1 : countMatches q e'.2.2 ≤ e'.2.2.length := by
+        rw [Work.countMatches]
+        exact List.length_filter_le ..
+      have h2 := eob_len_le h e' (List.mem_of_getElem? he')
+      omega
+    refine ⟨p1 + 1 + (c + 1) + p2 + 1 + (c' + 1) + (idxOf q + 1) + (tagOf q + 1)
+      + (1 + (bs.length + 1) + (j + 2) + (j + 2)), by omega, ?_⟩
+    have hchain := RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans
+      (RunsTo.trans (RunsTo.trans (RunsTo.trans hrun1 hrvd) hagr) hrun2) hrvd2) hagr2) hclrK)
+        hclrT) (d_advJ bs i k j)
+    rw [jcfg]
+    exact hchain
+  · -- neither edge has it
+    have hzero : countMatches q e.2.2 = 0 := by omega
+    have hzero' : countMatches q e'.2.2 = 0 := by
+      by_contra hc
+      exact hpos ((countMatches_pos_iff q e.2.2).2 (hmem.2 ((countMatches_pos_iff q e'.2.2).1
+        (by omega))))
+    have hrvd : RunsTo clProgram 1
+        (cfg .start (QLbl.sw .s10 .rvd) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0))
+        (cfg .start (QLbl.sw .s10 .dif) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0)) :=
+      RunsTo.one (Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_nil (M := clProgram)
+        (QLbl.sw .s10 .rvd) (QLbl.sw .s10 .agr) (QLbl.sw .s10 .dif) Ctr.flag rfl .start []
+        bs.reverse (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0) rfl)
+    have hdif : RunsTo clProgram 1
+        (cfg .start (QLbl.sw .s10 .dif) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0))
+        (cfg .start (QLbl.sw .s12 .park) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0)) := by
+      have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+        (L := QLbl.sw .s10 .dif) (cont := QLbl.sw .s12 .park) (d := Ctr.flag) rfl 0 .start []
+        bs.reverse (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0) rfl
+      rw [cst_flag_nil] at h'
+      exact h'
+    obtain ⟨p2, hp2, hrun2⟩ := r_scanK .s12 (Or.inr rfl) h i k j hkle q hkey e' he'
+    rw [hzero'] at hrun2
+    have hrvd2 : RunsTo clProgram 1
+        (cfg .start (QLbl.sw .s12 .rvd) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0))
+        (cfg .start (QLbl.sw .s12 .agr) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0)) :=
+      RunsTo.one (Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_nil (M := clProgram)
+        (QLbl.sw .s12 .rvd) (QLbl.sw .s12 .dif) (QLbl.sw .s12 .agr) Ctr.flag rfl .start []
+        bs.reverse (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0) rfl)
+    have hclrK : RunsTo clProgram (idxOf q + 1)
+        (cfg .start (QLbl.sw .s12 .agr) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0))
+        (cfg .start (QLbl.sw .s12 .clrKT) [] bs.reverse
+          (cst i k j 0 0 0 0 (tagOf q) 0 0)) := by
+      have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+        (L := QLbl.sw .s12 .agr) (cont := QLbl.sw .s12 .clrKT) (d := Ctr.key) rfl (idxOf q)
+        .start [] bs.reverse (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0) rfl
+      rw [cst_key_nil] at h'
+      exact h'
+    have hclrT : RunsTo clProgram (tagOf q + 1)
+        (cfg .start (QLbl.sw .s12 .clrKT) [] bs.reverse (cst i k j 0 0 0 0 (tagOf q) 0 0))
+        (cfg .start (QLbl.sw .s9 .jup) [] bs.reverse (cst i k j 0 0 0 0 0 0 0)) := by
+      have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+        (L := QLbl.sw .s12 .clrKT) (cont := QLbl.sw .s9 .jup) (d := Ctr.keyTag) rfl (tagOf q)
+        .start [] bs.reverse (cst i k j 0 0 0 0 (tagOf q) 0 0) rfl
+      rw [cst_keyTag_nil] at h'
+      exact h'
+    rw [hzero] at hrun1
+    refine ⟨p1 + 1 + 1 + p2 + 1 + (idxOf q + 1) + (tagOf q + 1)
+      + (1 + (bs.length + 1) + (j + 2) + (j + 2)), by omega, ?_⟩
+    have hchain := RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans
+      (RunsTo.trans (RunsTo.trans hrun1 hrvd) hdif) hrun2) hrvd2) hclrK) hclrT)
+        (d_advJ bs i k j)
+    rw [jcfg]
+    exact hchain
+
+/-- **A declared state that is an obligation of one edge and not the other**: the pair is told
+apart, and the next pair starts. -/
+theorem r_obs_diff {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (i k j : Nat) (hile : i ≤ bs.length) (hkle : k ≤ bs.length) (q : Nat ⊕ Nat)
+    (hq : t.1[j]? = some q) (e e' : EdgeTuple) (he : t.2.2.2.1[i]? = some e)
+    (he' : t.2.2.2.1[k]? = some e') (hmem : ¬ ((q ∈ e.2.2) ↔ (q ∈ e'.2.2))) :
+    ∃ (p : Nat), p ≤ ddRound bs.length ∧
+      RunsTo clProgram p (jcfg bs i k j) (pcfg bs i (k + 1)) := by
+  obtain ⟨hitems, hasle⟩ := states_idx_le h
+  have hqmem : q ∈ t.1 := List.mem_of_getElem? hq
+  have hkey : idxOf q ≤ bs.length := hitems (idxOf q) (List.mem_map_of_mem hqmem)
+  have htag : tagOf q ≤ 1 := by cases q <;> simp [tagOf]
+  have hjle : j ≤ bs.length := by
+    have hlt : j < t.1.length := by
+      by_contra hc
+      rw [List.getElem?_eq_none (by omega)] at hq
+      simp at hq
+    omega
+  have hcle : countMatches q e.2.2 ≤ bs.length := by
+    have h1 : countMatches q e.2.2 ≤ e.2.2.length := by
+      rw [Work.countMatches]
+      exact List.length_filter_le ..
+    have h2 := eob_len_le h e (List.mem_of_getElem? he)
+    omega
+  have hcle' : countMatches q e'.2.2 ≤ bs.length := by
+    have h1 : countMatches q e'.2.2 ≤ e'.2.2.length := by
+      rw [Work.countMatches]
+      exact List.length_filter_le ..
+    have h2 := eob_len_le h e' (List.mem_of_getElem? he')
+    omega
+  obtain ⟨p1, hp1, hrun1⟩ := r_key h i k j hile q hq e he
+  rw [ddRound]
+  by_cases hpos : 0 < countMatches q e.2.2
+  · -- the first edge has it, the second does not
+    have hzero' : countMatches q e'.2.2 = 0 := by
+      by_contra hc
+      exact hmem ⟨fun _ => (countMatches_pos_iff q e'.2.2).1 (by omega),
+        fun _ => (countMatches_pos_iff q e.2.2).1 hpos⟩
+    obtain ⟨c, hc⟩ : ∃ c, countMatches q e.2.2 = c + 1 := ⟨countMatches q e.2.2 - 1, by omega⟩
+    have hrvd : RunsTo clProgram 1
+        (cfg .start (QLbl.sw .s10 .rvd) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) (countMatches q e.2.2) 0))
+        (cfg .start (QLbl.sw .s10 .agr) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) c 0)) := by
+      have h' := Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_cons (M := clProgram)
+        (QLbl.sw .s10 .rvd) (QLbl.sw .s10 .agr) (QLbl.sw .s10 .dif) Ctr.flag rfl .start []
+        bs.reverse (cst i k j 0 0 0 (idxOf q) (tagOf q) (countMatches q e.2.2) 0)
+        (List.replicate c ()) (by rw [cst_flag_val, hc]; exact List.replicate_succ ..)
+      rw [cst_flag] at h'
+      exact RunsTo.one h'
+    have hagr : RunsTo clProgram (c + 1)
+        (cfg .start (QLbl.sw .s10 .agr) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) c 0))
+        (cfg .start (QLbl.sw .s11 .park) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0)) := by
+      have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+        (L := QLbl.sw .s10 .agr) (cont := QLbl.sw .s11 .park) (d := Ctr.flag) rfl c .start []
+        bs.reverse (cst i k j 0 0 0 (idxOf q) (tagOf q) c 0) rfl
+      rw [cst_flag_nil] at h'
+      exact h'
+    obtain ⟨p2, hp2, hrun2⟩ := r_scanK .s11 (Or.inl rfl) h i k j hkle q hkey e' he'
+    rw [hzero'] at hrun2
+    have hrvd2 : RunsTo clProgram 1
+        (cfg .start (QLbl.sw .s11 .rvd) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0))
+        (cfg .start (QLbl.sw .s11 .dif) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0)) :=
+      RunsTo.one (Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_nil (M := clProgram)
+        (QLbl.sw .s11 .rvd) (QLbl.sw .s11 .agr) (QLbl.sw .s11 .dif) Ctr.flag rfl .start []
+        bs.reverse (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0) rfl)
+    have hdif : RunsTo clProgram 1
+        (cfg .start (QLbl.sw .s11 .dif) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0))
+        (cfg .start (QLbl.sw .s16 .padv) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0)) := by
+      have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+        (L := QLbl.sw .s11 .dif) (cont := QLbl.sw .s16 .padv) (d := Ctr.flag) rfl 0 .start []
+        bs.reverse (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0) rfl
+      rw [cst_flag_nil] at h'
+      exact h'
+    refine ⟨p1 + 1 + (c + 1) + p2 + 1 + 1
+      + (idxOf q + 1 + (tagOf q + 1) + (j + 1) + 1 + (bs.length + 1)), by omega, ?_⟩
+    have hchain := RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans
+      (RunsTo.trans hrun1 hrvd) hagr) hrun2) hrvd2) hdif)
+        (d_advPair bs i k j (idxOf q) (tagOf q))
+    rw [jcfg, pcfg]
+    exact hchain
+  · -- the second edge has it, the first does not
+    have hzero : countMatches q e.2.2 = 0 := by omega
+    have hpos' : 0 < countMatches q e'.2.2 := by
+      by_contra hc
+      exact hmem ⟨fun hx => absurd ((countMatches_pos_iff q e.2.2).2 hx) (by omega),
+        fun hx => absurd ((countMatches_pos_iff q e'.2.2).2 hx) (by omega)⟩
+    rw [hzero] at hrun1
+    have hrvd : RunsTo clProgram 1
+        (cfg .start (QLbl.sw .s10 .rvd) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0))
+        (cfg .start (QLbl.sw .s10 .dif) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0)) :=
+      RunsTo.one (Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_nil (M := clProgram)
+        (QLbl.sw .s10 .rvd) (QLbl.sw .s10 .agr) (QLbl.sw .s10 .dif) Ctr.flag rfl .start []
+        bs.reverse (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0) rfl)
+    have hdif0 : RunsTo clProgram 1
+        (cfg .start (QLbl.sw .s10 .dif) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0))
+        (cfg .start (QLbl.sw .s12 .park) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0)) := by
+      have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+        (L := QLbl.sw .s10 .dif) (cont := QLbl.sw .s12 .park) (d := Ctr.flag) rfl 0 .start []
+        bs.reverse (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0) rfl
+      rw [cst_flag_nil] at h'
+      exact h'
+    obtain ⟨p2, hp2, hrun2⟩ := r_scanK .s12 (Or.inr rfl) h i k j hkle q hkey e' he'
+    obtain ⟨c', hc'⟩ : ∃ c', countMatches q e'.2.2 = c' + 1 :=
+      ⟨countMatches q e'.2.2 - 1, by omega⟩
+    have hrvd2 : RunsTo clProgram 1
+        (cfg .start (QLbl.sw .s12 .rvd) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) (countMatches q e'.2.2) 0))
+        (cfg .start (QLbl.sw .s12 .dif) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) c' 0)) := by
+      have h' := Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_cons (M := clProgram)
+        (QLbl.sw .s12 .rvd) (QLbl.sw .s12 .dif) (QLbl.sw .s12 .agr) Ctr.flag rfl .start []
+        bs.reverse (cst i k j 0 0 0 (idxOf q) (tagOf q) (countMatches q e'.2.2) 0)
+        (List.replicate c' ()) (by rw [cst_flag_val, hc']; exact List.replicate_succ ..)
+      rw [cst_flag] at h'
+      exact RunsTo.one h'
+    have hdif : RunsTo clProgram (c' + 1)
+        (cfg .start (QLbl.sw .s12 .dif) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) c' 0))
+        (cfg .start (QLbl.sw .s16 .padv) [] bs.reverse
+          (cst i k j 0 0 0 (idxOf q) (tagOf q) 0 0)) := by
+      have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+        (L := QLbl.sw .s12 .dif) (cont := QLbl.sw .s16 .padv) (d := Ctr.flag) rfl c' .start []
+        bs.reverse (cst i k j 0 0 0 (idxOf q) (tagOf q) c' 0) rfl
+      rw [cst_flag_nil] at h'
+      exact h'
+    refine ⟨p1 + 1 + 1 + p2 + 1 + (c' + 1)
+      + (idxOf q + 1 + (tagOf q + 1) + (j + 1) + 1 + (bs.length + 1)), by omega, ?_⟩
+    have hchain := RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans
+      (RunsTo.trans hrun1 hrvd) hdif0) hrun2) hrvd2) hdif)
+        (d_advPair bs i k j (idxOf q) (tagOf q))
+    rw [jcfg, pcfg]
+    exact hchain
 
 /-! ## The pass, and the decision
 
