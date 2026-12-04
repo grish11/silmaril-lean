@@ -170,19 +170,20 @@ theorem cmpNum_ok (s : Sweep) (hs : s = .s2 ∨ s = .s5 ∨ s = .s16) :
   hclrAT := by cases s <;> rfl
 
 /-- The declared-states table, for a sweep that scans it. -/
-theorem tblStates_ok (s : Sweep) (hs : s = .s1 ∨ s = .s3 ∨ s = .s4 ∨ s = .s6) :
+theorem tblStates_ok (s : Sweep)
+    (hs : s = .s1 ∨ s = .s3 ∨ s = .s4 ∨ s = .s6 ∨ s = .s17 ∨ s = .s18) :
     TblGenOk clProgram (tblStates s) encStateB (fun x => 2 * idxOf x + 4) idxOf tagOf where
-  hpark := by rcases hs with h | h | h | h <;> rw [h] <;> rfl
-  hrst2 := by rcases hs with h | h | h | h <;> rw [h] <;> rfl
-  htl1 := by rcases hs with h | h | h | h <;> rw [h] <;> rfl
-  htl2 := by rcases hs with h | h | h | h <;> rw [h] <;> rfl
-  hcmp := cmpState_ok s (by rcases hs with h | h | h | h <;> rw [h] <;> decide)
-    (by rcases hs with h | h | h | h <;> rw [h] <;> decide)
-    (by rcases hs with h | h | h | h <;> rw [h] <;> decide)
+  hpark := by rcases hs with h | h | h | h | h | h <;> rw [h] <;> rfl
+  hrst2 := by rcases hs with h | h | h | h | h | h <;> rw [h] <;> rfl
+  htl1 := by rcases hs with h | h | h | h | h | h <;> rw [h] <;> rfl
+  htl2 := by rcases hs with h | h | h | h | h | h <;> rw [h] <;> rfl
+  hcmp := cmpState_ok s (by rcases hs with h | h | h | h | h | h <;> rw [h] <;> decide)
+    (by rcases hs with h | h | h | h | h | h <;> rw [h] <;> decide)
+    (by rcases hs with h | h | h | h | h | h <;> rw [h] <;> decide)
   hitem := by
-    rcases hs with h | h | h | h <;> rw [h] <;>
+    rcases hs with h | h | h | h | h | h <;> rw [h] <;>
       exact Work.itemOk_stateAt (M := clProgram) rfl rfl rfl rfl
-  hfin := by rcases hs with h | h | h | h <;> rw [h] <;> rfl
+  hfin := by rcases hs with h | h | h | h | h | h <;> rw [h] <;> rfl
 
 /-- The alphabet table, with the states field as its prelude — the second and fifth sweeps. -/
 theorem tblLettersAt_ok (s : Sweep) (hs : s = .s2 ∨ s = .s5) :

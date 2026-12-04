@@ -95,7 +95,7 @@ state per round, which of the two obligation lists it belongs to. One bit per ro
 pass has to remember, and it remembers it in the program counter: two site copies of the second
 edge's scan, one for each answer. -/
 theorem pass8 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
-    Pass clProgram bs (QLbl.sw .s13 .kini) (QLbl.sw .s13 .acc) (ddSweep bs.length)
+    Pass clProgram bs (QLbl.sw .s13 .kini) (QLbl.lst (.ls' .s17 .states) LPos.l1) (ddSweep bs.length)
       (tupleNodup t) :=
   Proofs.Computability.Pds.Dedup.pass8 h
 
@@ -353,7 +353,8 @@ theorem readsQuery_cl : ReadsQuery clProgram :=
   Proofs.Computability.Pds.Clause.readsQuery_cl
 
 /-- The declared-states table, for the sweeps that scan it. -/
-theorem tblStates_ok (s : Sweep) (hs : s = .s1 ∨ s = .s3 ∨ s = .s4 ∨ s = .s6) :
+theorem tblStates_ok (s : Sweep)
+    (hs : s = .s1 ∨ s = .s3 ∨ s = .s4 ∨ s = .s6 ∨ s = .s17 ∨ s = .s18) :
     TblGenOk clProgram (tblStates s) encStateB (fun x => 2 * idxOf x + 4) idxOf tagOf :=
   Proofs.Computability.Pds.Clause.tblStates_ok s hs
 
