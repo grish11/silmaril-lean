@@ -859,4 +859,99 @@ example : (layerSyms (layerMasks jstates lA2 0 (layerStores jstates ltab0))).len
 
 example : layerBound jstates.length 2 15 22 3 3 = 277767 := by decide
 
+/-! ## From an encoded edge's obligation tail to a mask
+
+The masks the layer runs read are no longer supplied: this is the machine writing one, from the
+declaration list and an edge's obligation tail, both in `Encode`'s token encoding. The tail is
+exactly what the generation scan leaves after the head it matched. -/
+
+/-- The run: the declarations on the candidate stack as a store of records, the tail on the
+scan's own stack, nothing else. -/
+def mentry (states targets : List (Nat ⊕ Nat)) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .s0 wStart (wska [] [] [] [] (stateStore states ++ WSym.ssep :: []) [] [] []
+    (tailSyms targets ++ [WSym.sep]) [])
+
+/-- What we observe at the halt: the mask's record on the output stack, and every stack the run
+borrowed left empty. -/
+def mobs (states targets : List (Nat ⊕ Nat)) (n : Nat) : Option (Bool × List WSym × Bool) :=
+  (runSteps wProgram n (mentry states targets)).map fun c =>
+    (c.l.isNone, c.stk WStk.out,
+      c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
+        && c.stk WStk.cbk == [] && c.stk WStk.cand == [] && c.stk WStk.obk == []
+        && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
+
+/-! ### The tail is what a matched head leaves
+
+`Encode.encEdge` is the head the generation scan matches followed by the obligation tail, so
+dropping a **matching** head leaves exactly the converter's input; a **non-matching** head is
+not a prefix at all. -/
+
+example : encEdge ⟨Sum.inl 1, 0, S01⟩
+    = edgeHead (Sum.inl 1) 0 ++ encListWith encState S01 := by decide
+
+example : (edgeHead (Sum.inl 1) 0).isPrefixOf (encEdge ⟨Sum.inl 1, 0, S01⟩) = true := by decide
+
+example : (edgeHead (Sum.inr 1) 0).isPrefixOf (encEdge ⟨Sum.inl 1, 0, S01⟩) = false := by decide
+
+example : (encEdge ⟨Sum.inl 1, 0, S01⟩).drop (edgeHead (Sum.inl 1) 0).length
+    = encListWith encState S01 := by decide
+
+/-! ### Two obligations, and what the mask denotes
+
+`{r₀, r₁}` against three declarations: one hundred and sixty-five transitions, and the record
+the machine writes is the mask of that set — which denotes the canonical set back. -/
+
+example : mobs jstates S01 165
+    = some (true, maskSyms (maskFor jstates S01) ++ [WSym.sep], true) := by decide
+
+example : maskFor jstates S01 = [false, true, true] := by decide
+
+example : maskOf jstates (maskFor jstates S01) = Saturation.canon jstates S01 := by decide
+
+/-! ### A tagged collision
+
+The declarations are `⟨inl 1, inr 0, inr 1⟩`, and the obligation is the **control location**
+`inl 1`: the first bit is set and the auxiliary state with the *same index* stays clear.
+`encState` tags them apart, so neither answers the other's lookup. -/
+
+example : mobs jstates [Sum.inl 1] 149
+    = some (true, maskSyms (maskFor jstates [Sum.inl 1]) ++ [WSym.sep], true) := by decide
+
+example : maskFor jstates [Sum.inl 1] = [true, false, false] := by decide
+
+example : mobs jstates [Sum.inr 1, Sum.inl 1] 170
+    = some (true, maskSyms (maskFor jstates [Sum.inr 1, Sum.inl 1]) ++ [WSym.sep], true) := by
+  decide
+
+example : maskFor jstates [Sum.inr 1, Sum.inl 1] = [true, false, true] := by decide
+
+/-! ### No obligations: the dead slot's mask
+
+An edge with an empty target list — one unary zero and nothing else — gives the **all-clear**
+mask, which is the empty obligation set, in a hundred and twelve transitions. -/
+
+example : mobs jstates [] 112
+    = some (true, maskSyms (maskFor jstates []) ++ [WSym.sep], true) := by decide
+
+example : maskFor jstates [] = [false, false, false] := by decide
+
+/-! ### Duplicate declarations
+
+A declaration list that repeats a state sets **both** its bits: the lookup is asked once per
+position. -/
+
+example : mobs dstates [Sum.inr 0] 121
+    = some (true, maskSyms (maskFor dstates [Sum.inr 0]) ++ [WSym.sep], true) := by decide
+
+example : maskFor dstates [Sum.inr 0] = [true, true, false] := by decide
+
+/-! ### The charge
+
+Polynomial in the encoded sizes: the target count, the split store, the longest declaration
+encoding and the declaration count. -/
+
+example : (stateStore S01).length = 7 := by decide
+
+example : tailMaskBound jstates.length S01.length (stateStore S01).length 3 = 402 := by decide
+
 end Silmaril.Computability.Pds.Store.Examples

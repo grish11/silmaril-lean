@@ -667,14 +667,85 @@ layer in is 15 symbols, the mask sequence 22, the layer out 19, against the capp
 `|states| * (2 ^ |states| * (|states| + 1) + 1) = 99`. `layerBound 3 2 15 22 3 3 = 277767`
 against 1354 actual.
 
+## From an encoded edge's obligation tail to a mask
+
+The masks every layer run above reads were supplied. This is the machine writing one, from the
+data a saturation round actually holds: the declaration list and an edge's **obligation tail**,
+both in `Encode`'s token encoding. No mask is hidden in the input.
+
+### Two passes
+
+| phase | labels | what it does |
+| --- | --- | --- |
+| split | `s0`–`s2` | drop the tail's unary count, write a record separator after every terminator `s`, and lay the records down as the store a lookup reads |
+| write | `c0`–`c8` | one bit per declaration, in declaration order: the declaration goes on the key, the store's **own append-if-absent** answers whether it occurs among the targets, the bit is written, and an absent declaration's appended record is taken straight back off |
+
+The tail is self-delimiting — a state is an `l`/`r` tag, a unary index and the terminator `s` —
+so splitting it is one pass with a separator written after each `s`
+(`splitToks_states : splitToks (xs.flatMap encState) = stateStore xs`).
+
+The second pass **reuses the lookup** rather than re-implementing it: the lookup's own exit reads
+a mark (`bmark`) the writer pushed and comes back to the bit writer instead of entering the
+candidate loop. That is why the append has to be undone — the answer is all the writer wanted —
+and `bit_run` proves the target store comes back symbol for symbol.
+
+Two semantic points the encoding settles:
+
+* **Tagged indexes are distinct.** `encState_injective` gives
+  `encState q ∈ targets.map encState ↔ q ∈ targets`, so a control location and an auxiliary state
+  with the same index never answer each other's lookups.
+* **Duplicate declarations** are read one position at a time, so they get equal bits.
+
+```
+splitBound NT ST         = NT + 2*ST + 4
+bitBound ST KQ NT        = insertBound (ST + KQ + 1) KQ (NT + 1) + 4*KQ + 10
+maskBound W ST KQ NT     = W * bitBound ST KQ NT + (W + 4)
+tailMaskBound W NT ST KQ = splitBound NT ST + maskBound W ST KQ NT
+```
+
+Polynomial in the **encoded** sizes: the target count `NT`, the split store's symbols `ST`, the
+longest declaration encoding `KQ`, the declaration count `W`. Under this topic's store cap — a
+canonical store holds at most `2 ^ W` records, each of a size the stored edge bounds — writing
+every mask a round needs stays single exponential in the declaration count; nothing here
+multiplies that.
+
+### The exact theorem
+
+```lean
+tailMask_machine states targets KQ tl w (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ) :
+  ∃ j w', j ≤ tailMaskBound … ∧
+    RunsTo wProgram j
+      (.s0, the declarations on `cand`, the tail on `npre`)
+      (halted, maskSyms (maskFor states targets) ++ [sep] on `out`)
+```
+
+`maskFor states targets` is exactly the element `edgeMasks` holds for an edge with those
+targets, so this is the producer the layer runs were missing. Handing the record it writes into
+a declaration's slot of `maskSeqSyms` is the next step, and is not built here.
+
+### Computed
+
+| run | transitions | mask |
+| --- | --- | --- |
+| two obligations `{r₀, r₁}` against three declarations | 165 | `[0,1,1]`, which denotes the canonical set back |
+| a **tagged collision**: the obligation is the control location `inl 1` | 149 | `[1,0,0]` — the auxiliary state with the *same index* stays clear |
+| both of them | 170 | `[1,0,1]` |
+| **no obligations** (a unary zero and nothing else) | 112 | `[0,0,0]`, the empty obligation set |
+| **duplicate declarations**, obligation `r₀` | 121 | `[1,1,0]` — both positions set |
+
+Every run ends with the mask's record on the output stack and every borrowed stack empty. The
+examples also check that `encEdge` is the head the generation scan matches followed by exactly
+this tail, that a **matching** head is a prefix and a **non-matching** one is not, and that
+dropping the matched head leaves the converter's input. `tailMaskBound 3 2 7 3 = 402` against 165
+actual.
+
 ### What a whole suffix DP still needs
 
-Two things, both named and neither built: the **edge masks** must be written from the stored edge
-records at runtime (`edgeMasks` says exactly which existing scan does the matching, and what the
-missing per-declaration pass over a match's obligation tail would do), and the **per-letter
-loop** must drive one layer run per letter of the word, carrying each output into the next —
-which is what the two-letter kernel run does by hand, and what `layer_machine`'s re-entrancy is
-for.
+The converter writes **one** mask. What is not built is the loop that walks the frozen edge
+store, selects the records a head matches (the generation scan already does that selection) and
+assembles their masks into a declaration's slot of `maskSeqSyms` — and the **per-letter loop**
+that drives one layer run per letter of the word, which is what the two-letter kernel run does by
+hand and what `layer_machine`'s re-entrancy is for.
 
 ## What a general round still needs
 
@@ -724,17 +795,19 @@ positional layer by obligation mask and leaves that layer intact, a **per-state 
 turns that into a whole `Obligation.layer` entry — one gather and fold per outgoing edge,
 deduplicated into an accumulator the canonical cap holds at `2 ^ |states|` throughout — a
 **layer driver** that runs that loop over every declaration and emits one serialized slot each,
-in a representation its own output satisfies, explicit polynomial-in-storage transition
-bounds, and simulation theorems against the saturation set
+in a representation its own output satisfies, a **mask writer** that converts an encoded edge's
+obligation tail into the fixed-width mask those runs read — reusing the store's own lookup, one
+bit per declaration — explicit polynomial-in-storage transition bounds, and simulation
+theorems against the saturation set
 model, the obligation DP's own layer entry, and the charged cost model.
 
 **Not** claimed:
 
 1. **Only one rule class generates on the machine.** One target, a one-letter replacement word.
-   A whole one-letter layer is machine-built, but **the first layer is given and the edge masks
-   are supplied**: nothing here writes a mask from a stored edge record, and nothing drives the
-   per-letter loop over a replacement word, so a general round still needs the two steps named
-   above.
+   A whole one-letter layer is machine-built and a mask is now **written** from an encoded
+   obligation tail rather than supplied, but the two are not yet composed: no loop assembles a
+   declaration's slot of masks out of the frozen edge store, and nothing drives the per-letter
+   loop over a replacement word. The first layer is still given.
 2. **No saturation loop, no fixed point, no reachability checker.** One round, not
    `saturateFix`, and nothing here decides acceptance.
    [`Checker.valid_reach_iff`](pds-encoded-checker.md) is the semantic bridge this is all aimed
