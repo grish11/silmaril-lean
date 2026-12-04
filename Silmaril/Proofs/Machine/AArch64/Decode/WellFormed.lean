@@ -6,9 +6,14 @@ public import Silmaril.Machine.AArch64.Decode.Defs
 # AArch64 decoder: proofs
 
 Proofs for `Silmaril.Machine.AArch64.Decode.Thms` that are longer than a few lines:
-`decode_addSubShifted_wellFormed`, which says that `decode` never produces the two
-add/subtract forms the Decode section makes UNDEFINED (`shift = 11`, and `sf = 0` with
-`imm6[5] = 1`), and the three small facts it uses.
+
+* `decode_addSubShifted_wellFormed`: `decode` never produces the two add/subtract forms the
+  Decode section makes UNDEFINED (`shift = 11`, and `sf = 0` with `imm6[5] = 1`).
+* `decode_logicalShifted_wellFormed`: `decode` never produces the logical (shifted register)
+  form the Decode section makes UNDEFINED (`sf = 0` with `imm6[5] = 1`).
+
+Both unfold `decode` and its five class decoders and go through the tests one by one. The
+three small facts they use come first.
 -/
 
 @[expose] public section
@@ -36,7 +41,8 @@ theorem decode_addSubShifted_wellFormed {word : BitVec 32} {w : Width} {op : Add
     {setFlags : Bool} {rd rn rm : Reg} {shift : ShiftType} {amount : BitVec 6}
     (h : decode word = some (.addSubShifted w op setFlags rd rn rm shift amount)) :
     shift ≠ .ror ∧ (w = .w32 → amount.toNat < 32) := by
-  simp only [decode, decodeAddSubShifted, decodeCondSelect, decodeRet] at h
+  simp only [decode, decodeAddSubShifted, decodeLogicalShifted, decodeCondBranch,
+    decodeCondSelect, decodeRet] at h
   split at h
   · -- Add/subtract class: the two UNDEFINED cases give `none`; the third branch is ours.
     split at h
@@ -47,8 +53,34 @@ theorem decode_addSubShifted_wellFormed {word : BitVec 32} {w : Width} {op : Add
         cases h
         refine ⟨decodeShift_ne_ror hshift, fun hw => toNat_lt_32_of_getLsbD_5 ?_⟩
         simpa [eq_zero_of_ofSf_eq_w32 hw] using himm
-  · -- The other classes give `condSelect`, `ret` or `none`, never `addSubShifted`.
+  · -- The other classes give `logicalShifted`, `bCond`, `condSelect`, `ret` or `none`,
+    -- never `addSubShifted`.
     repeat' split at h
     all_goals cases h
+
+/-- A decoded logical (shifted register) instruction has, at 32 bits, an amount below 32.
+Nothing is said about the shift: all four are allowed, ROR too. -/
+theorem decode_logicalShifted_wellFormed {word : BitVec 32} {w : Width}
+    {op : LogicalShiftedOp} {rd rn rm : Reg} {shift : ShiftType} {amount : BitVec 6}
+    (h : decode word = some (.logicalShifted w op rd rn rm shift amount)) :
+    w = .w32 → amount.toNat < 32 := by
+  simp only [decode, decodeAddSubShifted, decodeLogicalShifted, decodeCondBranch,
+    decodeCondSelect, decodeRet] at h
+  split at h
+  · -- Add/subtract class: `addSubShifted` or `none`, never `logicalShifted`.
+    repeat' split at h
+    all_goals cases h
+  · split at h
+    · -- Logical class: the UNDEFINED case gives `none`; the ORR branch is ours.
+      split at h
+      · cases h
+      · split at h
+        · rename_i himm _
+          cases h
+          exact fun hw => toNat_lt_32_of_getLsbD_5 (by simpa [eq_zero_of_ofSf_eq_w32 hw] using himm)
+        · cases h
+    · -- The other classes give `bCond`, `condSelect`, `ret` or `none`.
+      repeat' split at h
+      all_goals cases h
 
 end Silmaril.Proofs.Machine.AArch64.Decode

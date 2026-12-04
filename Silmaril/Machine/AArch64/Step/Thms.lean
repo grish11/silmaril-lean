@@ -3,6 +3,7 @@ module
 public import Silmaril.Machine.AArch64.Step.Defs
 public import Silmaril.Machine.AArch64.Memory.Image.Thms
 public import Silmaril.Machine.AArch64.Flags.Thms
+import Silmaril.Proofs.Machine.AArch64.Step.BranchOffset
 import Silmaril.Proofs.Machine.AArch64.Step.FetchFault
 import Silmaril.Proofs.Machine.AArch64.Step.LastAddress
 import Silmaril.Proofs.Machine.AArch64.Step.Retired
@@ -36,13 +37,19 @@ Statements about `Silmaril.Machine.AArch64.Step.Defs`. Worked examples are in
   gives it by itself. `MState.step_eq_retired_iff`: a step retires exactly when a word is
   fetched and decoded away from `lastInstrAddress` and `Instr.exec` retires.
   `MState.stepOpt_eq_some_iff`: `stepOpt` is the `retired` case of `step`.
+* **The branch offset.** `branchOffset_eq_spec`: the offset of B.cond computed with bits,
+  `SignExtend{}(imm19::'00')`, is the whole-number offset `4 * imm19`.
+  `Spec.branchOffset_toInt`: as a signed number that offset is `imm19`, read as a signed
+  number, times 4; nothing wraps.
 * **What each instruction does.** `Instr.exec_add`, `Instr.exec_adds`, `Instr.exec_sub`,
-  `Instr.exec_subs`, `Instr.exec_csel`, `Instr.exec_csinv`, `Instr.exec_ret`: the state
-  after each of the seven instructions, written out. Each holds by `rfl`. They are
-  statements about `Instr.exec` at every PC. At `lastInstrAddress` the six that advance the
-  PC give PC 0, where Arm's PC is UNKNOWN; `MState.step` does not call `exec` there.
+  `Instr.exec_subs`, `Instr.exec_orr`, `Instr.exec_csel`, `Instr.exec_csinv`,
+  `Instr.exec_bCond`, `Instr.exec_ret`: the state after each of the nine instructions,
+  written out. Each holds by `rfl`. They are statements about `Instr.exec` at every PC. At
+  `lastInstrAddress` the seven that advance the PC by 4, and a B.cond whose condition does
+  not hold, give PC 0, where Arm's PC is UNKNOWN; `MState.step` does not call `exec` there.
   `Instr.exec_add_eq`, `Instr.exec_sub_eq`: ADD and SUB with the result written as `+` and
-  `-` on bit vectors, the wrapped sum and difference.
+  `-` on bit vectors, the wrapped sum and difference. `Instr.exec_mov`: ORR with the zero
+  register as the first operand and `LSL #0`, the alias MOV (register), copies `Rm`.
 * **Shift.** `shiftReg_lsl`, `shiftReg_lsr`, `shiftReg_asr`, `shiftReg_ror`: the four
   cases of Arm's `ShiftReg`. `shiftReg_lsl_zero`: `LSL #0`, the form without a shift, is
   the register.
@@ -53,8 +60,8 @@ instructions add cases to the first and are exceptions to the second.
 
 This module imports `Silmaril.Machine.AArch64.Memory.Image.Thms` for the attribute
 `aarch64_image` and `Image.fetchWord_memory`; the statements about `fetchWord` come with
-it. The longer proofs are in `Silmaril.Proofs.Machine.AArch64.Step.FetchFault`,
-`…Step.LastAddress` and `…Step.Retired`.
+it. The longer proofs are in `Silmaril.Proofs.Machine.AArch64.Step.BranchOffset`,
+`…Step.FetchFault`, `…Step.LastAddress` and `…Step.Retired`.
 -/
 
 @[expose] public section
@@ -216,6 +223,23 @@ theorem stepOpt_eq_some_iff {m next : MState} :
 
 end MState
 
+/-! ## The branch offset -/
+
+/-- The two forms of the offset of B.cond are equal: the Decode line
+`SignExtend{}(imm19::'00')` (`b_cond.xml:68`), computed with bits, and the page's sentence
+"encoded as "imm19" times 4" (`b_cond.xml:160`), computed on whole numbers with `imm19`
+read as a signed number. The runner uses the first and the rules use the second. -/
+theorem branchOffset_eq_spec (imm19 : BitVec 19) :
+    branchOffset imm19 = Spec.branchOffset imm19 :=
+  Silmaril.Proofs.Machine.AArch64.Step.branchOffset_eq_spec imm19
+
+/-- As a signed number, the whole-number offset of B.cond is `imm19`, read as a signed
+number, times 4. The 64-bit vector holds the product without wrapping: it lies between
+`-2^20` and `2^20 - 4`. -/
+theorem Spec.branchOffset_toInt (imm19 : BitVec 19) :
+    (Spec.branchOffset imm19).toInt = 4 * imm19.toInt :=
+  Silmaril.Proofs.Machine.AArch64.Step.spec_branchOffset_toInt imm19
+
 /-! ## What each instruction does
 
 Each equation is the instruction page's Operation section with the PC advanced, written
@@ -282,6 +306,22 @@ theorem exec_sub_eq (w : Width) (rd rn rm : Reg) (shift : ShiftType) (amount : B
         shiftReg m.core w rm shift amount.toNat)).setPC (m.core.pc + 4), m.memory⟩ := by
   rw [exec_sub, addWithCarry_not_true_fst]
 
+/-- ORR (shifted register), `orr_log_shift.xml:229-233`: `Rd = Rn OR ShiftReg(Rm)`, no
+flag write, `PC + 4`. -/
+theorem exec_orr (w : Width) (rd rn rm : Reg) (shift : ShiftType) (amount : BitVec 6) :
+    (Instr.logicalShifted w .orr rd rn rm shift amount).exec m = .retired
+      ⟨(m.core.writeX w rd (m.core.readX w rn ||| shiftReg m.core w rm shift amount.toNat)).setPC
+        (m.core.pc + 4), m.memory⟩ :=
+  rfl
+
+/-- MOV (register), the alias of ORR with register 31 as the first operand, `LSL` and an
+amount of 0 (`orr_log_shift.xml:31`): `Rd = Rm`. The first operand is the zero register,
+`0 OR x` is `x`, and a shift by 0 leaves the register value as it is. -/
+theorem exec_mov (w : Width) (rd rm : Reg) :
+    (Instr.logicalShifted w .orr rd 31#5 rm .lsl 0#6).exec m = .retired
+      ⟨(m.core.writeX w rd (m.core.readX w rm)).setPC (m.core.pc + 4), m.memory⟩ := by
+  simp [exec_orr, shiftReg, State.readX]
+
 /-- CSEL, `csel.xml:241-248`: `Rd = Rn` if the condition holds on the incoming flags,
 otherwise `Rd = Rm`; `PC + 4`. -/
 theorem exec_csel (w : Width) (rd rn rm : Reg) (cond : BitVec 4) :
@@ -296,6 +336,15 @@ theorem exec_csinv (w : Width) (rd rn rm : Reg) (cond : BitVec 4) :
     (Instr.condSelect w .csinv rd rn rm cond).exec m =
       .retired ⟨(m.core.writeX w rd (if condHolds cond m.core.nzcv then m.core.readX w rn
         else ~~~(m.core.readX w rm))).setPC (m.core.pc + 4), m.memory⟩ :=
+  rfl
+
+/-- B.cond, `b_cond.xml:167-172`: if the condition holds on the incoming flags, the PC
+becomes `PC + SignExtend(imm19::'00')`, added on 64 bits; otherwise `PC + 4`. Nothing else
+changes: no register, no flag, no memory. -/
+theorem exec_bCond (cond : BitVec 4) (imm19 : BitVec 19) :
+    (Instr.bCond cond imm19).exec m = .retired ⟨m.core.setPC
+      (if condHolds cond m.core.nzcv then m.core.pc + branchOffset imm19 else m.core.pc + 4),
+      m.memory⟩ :=
   rfl
 
 /-- RET, `ret.xml:106-116`: the PC becomes the 64-bit value of register `rn`, read with

@@ -22,10 +22,11 @@ in `Silmaril.Machine.AArch64.Rel.Examples.Thms`.
   `instr.exec m = o`.
 * `ExecRel.unique`: the rules allow at most one outcome for an instruction in a state.
 * `ExecRel.ret_inv`, `ExecRel.add_inv`, `ExecRel.adds_inv`, `ExecRel.sub_inv`,
-  `ExecRel.subs_inv`, `ExecRel.csel_inv`, `ExecRel.csinv_inv`: each kind of instruction
-  read backwards. If the rules allow an outcome, it is the outcome of the rule for that
-  instruction; for a select, of one of its two rules, with that rule's premise. They are
-  proved from the rules alone, by cases, without the runner.
+  `ExecRel.subs_inv`, `ExecRel.csel_inv`, `ExecRel.csinv_inv`, `ExecRel.orr_inv`,
+  `ExecRel.bCond_inv`: each kind of instruction read backwards. If the rules allow an
+  outcome, it is the outcome of the rule for that instruction; for a select or a
+  conditional branch, of one of its two rules, with that rule's premise. They are proved
+  from the rules alone, by cases, without the runner.
 
 **A whole step.**
 
@@ -42,9 +43,10 @@ in `Silmaril.Machine.AArch64.Rel.Examples.Thms`.
 
   These six are proved from the rules alone, by cases, without the runner.
 
-**What the rules give.** Five facts about registers, each for `ExecRel` and for `Step`.
-These ten are proved from the rules, by cases, without the runner. The eleventh statement,
-`MState.step_addSub_w32_high`, is about the runner and goes through `Step.iff_step`.
+**What the rules give.** Eight facts about what an instruction leaves or clears, each for
+`ExecRel` and for `Step`. These sixteen are proved from the rules, by cases, without the
+runner. The seventeenth statement, `MState.step_addSub_w32_high`, is about the runner and
+goes through `Step.iff_step`.
 
 * `ExecRel.addSub_w32_high`, `ExecRel.condSelect_w32_high`, `Step.addSub_w32_high`,
   `Step.condSelect_w32_high`: after a 32-bit ADD, ADDS, SUB, SUBS, CSEL or CSINV, bits
@@ -54,25 +56,37 @@ These ten are proved from the rules, by cases, without the runner. The eleventh 
   pointer and the memory stay as they were. CMP is the case SUBS.
 * `ExecRel.csinv_zr_else`, `Step.csinv_zr_else`: CSINV with the zero register as the second
   operand and a condition that does not hold writes all ones.
+* `ExecRel.logicalShifted_w32_high`, `Step.logicalShifted_w32_high`: after a 32-bit ORR
+  (shifted register), bits 63:32 of the destination register are zero.
+* `ExecRel.logicalShifted_zr_dest`, `Step.logicalShifted_zr_dest`: ORR (shifted register)
+  with register 31 as the destination leaves the registers, the stack pointer and the
+  memory as they were.
+* `ExecRel.bCond_pc_only`, `Step.bCond_pc_only`: B.cond changes the PC and nothing else,
+  whether or not the branch is taken.
 * `MState.step_addSub_w32_high`: the first fact for the runner. It shows how
   `Step.iff_step` carries a statement about the rules over to `MState.step`.
 
-**The flags as whole numbers.** The rules state the flags with `Spec.addWithCarry`, Arm's
-`AddWithCarry` over `Nat` and `Int`, and the conditions with `Spec.condHolds`, the table of
-condition codes (`Silmaril.Machine.AArch64.Flags.Defs`). So a statement about `ExecRel` or
-`Step` already is a statement in terms of these two; nothing more is proved here for that.
+**What the rules state the flags, the conditions and the offset with.** The rules state
+the flags with `Spec.addWithCarry`, Arm's `AddWithCarry` over `Nat` and `Int`, and the
+conditions with `Spec.condHolds`, the table of condition codes
+(`Silmaril.Machine.AArch64.Flags.Defs`). They state the offset of a taken B.cond with
+`Spec.branchOffset`, `imm19` times 4 as a whole number
+(`Silmaril.Machine.AArch64.Step.Defs`). So a statement about `ExecRel` or `Step` already is
+a statement in terms of these three; nothing more is proved here for that.
 
 ## What agreement shows
 
-The rules use `Spec.addWithCarry` and `Spec.condHolds`; the runner uses `addWithCarry` and
-`condHolds`. The proof adds no new arithmetic evidence beyond `addWithCarry_eq_spec_of_pos`
-and `condHolds_eq_spec` of `Silmaril.Machine.AArch64.Flags.Thms`. It shows that the rules
-and the runner put the pieces together in the same way: which registers are read, whether
-the second operand is inverted, what the carry-in is, whether the flags are written, which
-branch a select takes, and what the PC becomes. For a whole step, `Step.iff_step` shows in
-addition that the rules and the runner end a step in the same way: `fetchFault` when no
-word is fetched, `unsupported` when the word is not decoded or the PC is
-`lastInstrAddress`, and otherwise the outcome of the decoded instruction.
+The rules use `Spec.addWithCarry`, `Spec.condHolds` and `Spec.branchOffset`; the runner
+uses `addWithCarry`, `condHolds` and `branchOffset`. The proof adds no new arithmetic
+evidence beyond `addWithCarry_eq_spec_of_pos` and `condHolds_eq_spec` of
+`Silmaril.Machine.AArch64.Flags.Thms` and `branchOffset_eq_spec` of
+`Silmaril.Machine.AArch64.Step.Thms`. It shows that the rules and the runner put the pieces
+together in the same way: which registers are read, whether the second operand is
+inverted, what the carry-in is, whether the flags are written, which branch a select
+takes, whether a conditional branch is taken, and what the PC becomes. For a whole step,
+`Step.iff_step` shows in addition that the rules and the runner end a step in the same
+way: `fetchFault` when no word is fetched, `unsupported` when the word is not decoded or
+the PC is `lastInstrAddress`, and otherwise the outcome of the decoded instruction.
 
 ## What agreement does not show
 
@@ -82,7 +96,9 @@ word is fetched, `unsupported` when the word is not decoded or the PC is
 * **Anything about hardware.** Both sides are written by hand from the Arm text.
 * **The shared pieces.** `State.readX`, `State.writeX`, `State.setPC`, `State.setNZCV` and
   `shiftReg` have no second version. The rules and the runner use the same five functions,
-  so a mistake in one of them would be in both. For `Step.iff_step` the same holds for
+  so a mistake in one of them would be in both. The same holds for the `|||` of ORR: the
+  rule `orr` and the runner are the same expression, so for ORR agreement shows nothing
+  about the operation itself. For `Step.iff_step` the same holds for
   `fetch`, `decode` and `lastInstrAddress`: the rules of `Step` and `MState.step` use the
   same three, so the theorem does not check them. That covers the alignment test, the
   permission test and the byte order of a fetch, and the choice of `lastInstrAddress`.
@@ -130,7 +146,7 @@ Proved from the rules, by cases; `Instr.exec` is not used. -/
 section Inversion
 
 variable {m : MState} {o : Outcome} {w : Width} {rd rn rm : Reg} {shift : ShiftType}
-  {amount : BitVec 6} {cond : BitVec 4}
+  {amount : BitVec 6} {cond : BitVec 4} {imm19 : BitVec 19}
 
 /-- RET: the only outcome the rules allow is the one of the rule `ret`. -/
 theorem ExecRel.ret_inv (h : ExecRel (.ret rn) m o) :
@@ -186,6 +202,25 @@ theorem ExecRel.csinv_inv (h : ExecRel (.condSelect w .csinv rd rn rm cond) m o)
   cases h with
   | csinvHolds _ _ _ _ holds => exact .inl ⟨holds, rfl⟩
   | csinvElse _ _ _ _ fails => exact .inr ⟨fails, rfl⟩
+
+/-- ORR (shifted register): the only outcome the rules allow is the one of the rule
+`orr`. -/
+theorem ExecRel.orr_inv (h : ExecRel (.logicalShifted w .orr rd rn rm shift amount) m o) :
+    o = .retired ⟨(m.core.writeX w rd (m.core.readX w rn |||
+      shiftReg m.core w rm shift amount.toNat)).setPC (m.core.pc + 4), m.memory⟩ := by
+  cases h; rfl
+
+/-- B.cond: either the condition holds and the outcome is that of `bCondTaken`, with the PC
+at the address of the instruction plus the offset, or it does not hold and the outcome is
+that of `bCondNotTaken`, with the PC advanced by 4. -/
+theorem ExecRel.bCond_inv (h : ExecRel (.bCond cond imm19) m o) :
+    (Spec.condHolds cond m.core.nzcv = true ∧ o =
+        .retired ⟨m.core.setPC (m.core.pc + Spec.branchOffset imm19), m.memory⟩) ∨
+      (Spec.condHolds cond m.core.nzcv = false ∧ o =
+        .retired ⟨m.core.setPC (m.core.pc + 4), m.memory⟩) := by
+  cases h with
+  | bCondTaken _ holds => exact .inl ⟨holds, rfl⟩
+  | bCondNotTaken _ fails => exact .inr ⟨fails, rfl⟩
 
 end Inversion
 
@@ -267,7 +302,7 @@ end StepInversion
 
 /-! ## What the rules give
 
-Facts about the registers after an instruction, first for one decoded instruction and then
+Facts about the state after an instruction, first for one decoded instruction and then
 for a whole step. Those about `ExecRel` and `Step` are proved from the rules, by cases; the
 runner is not used. The last statement of the section, `MState.step_addSub_w32_high`, is
 about the runner.
@@ -279,7 +314,8 @@ setter writes `_R[[n]] = ZeroExtend{64}(value);`, and only `if n != 31`; its get
 section Corollaries
 
 variable {m next : MState} {word : BitVec 32} {w : Width} {op : AddSubOp} {sel : CondSelOp}
-  {setFlags : Bool} {rd rn rm : Reg} {shift : ShiftType} {amount : BitVec 6} {cond : BitVec 4}
+  {lop : LogicalShiftedOp} {setFlags : Bool} {rd rn rm : Reg} {shift : ShiftType}
+  {amount : BitVec 6} {cond : BitVec 4} {imm19 : BitVec 19}
 
 /-- After a 32-bit ADD, ADDS, SUB or SUBS (shifted register), bits 63:32 of the destination
 register are zero, whatever they were before. "When the data size is 32 bits, the lower 32
@@ -334,6 +370,34 @@ theorem ExecRel.csinv_zr_else (fails : Spec.condHolds cond m.core.nzcv = false)
   | csinvHolds _ _ _ _ holds => exact absurd (holds.symm.trans fails) (by decide)
   | csinvElse => simp [notZr]
 
+/-- After a 32-bit ORR (shifted register), bits 63:32 of the destination register are zero,
+whatever they were before: the upper 32 bits are "cleared to zero on a write" (Arm ARM
+C1.2.6.1, p. C1-351). With register 31 as the destination nothing is written, and the read
+of register 31 is zero. MOV (register) at 32 bits is such an instruction. -/
+theorem ExecRel.logicalShifted_w32_high
+    (h : ExecRel (.logicalShifted .w32 lop rd rn rm shift amount) m (.retired next)) :
+    (next.core.readX .w64 rd).extractLsb' 32 32 = 0#32 := by
+  cases h; exact State.writeX_w32_high _ _ _
+
+/-- ORR (shifted register) with register 31 as the destination: the registers X0 to X30,
+the stack pointer and the memory stay as they were. Register 31 is the zero register,
+which "ignores writes" (Arm ARM B1.2.3, p. B1-209); it is not the stack pointer. The PC is
+not in the conclusion: it changes. The flags are not in it either; ORR does not write
+them. -/
+theorem ExecRel.logicalShifted_zr_dest
+    (h : ExecRel (.logicalShifted w lop 31#5 rn rm shift amount) m (.retired next)) :
+    next.core.regs = m.core.regs ∧ next.core.sp = m.core.sp ∧ next.memory = m.memory := by
+  cases h; simp
+
+/-- B.cond changes the PC and nothing else, whether or not the branch is taken: the state
+after it is the state before it with the PC set, and the memory is the same. So no
+register, no flag and no memory is written (`b_cond.xml:167-172`: neither branch of the
+Operation section writes one). The conclusion does not say which PC; `ExecRel.bCond_inv`
+does. -/
+theorem ExecRel.bCond_pc_only (h : ExecRel (.bCond cond imm19) m (.retired next)) :
+    next.core = m.core.setPC next.core.pc ∧ next.memory = m.memory := by
+  cases h <;> exact ⟨rfl, rfl⟩
+
 /-! ### The same for a whole step
 
 Each takes a step that retires, the fetched word, and what the word decodes to. -/
@@ -378,6 +442,29 @@ theorem Step.csinv_zr_else (fetched : fetch m.memory m.core.pc = some word)
     (fails : Spec.condHolds cond m.core.nzcv = false) (notZr : rd ≠ 31#5)
     (h : Step m (.retired next)) : next.core.readX w rd = BitVec.allOnes w.bits :=
   (Step.execRel_of_retired fetched decoded h).csinv_zr_else fails notZr
+
+/-- A step that executes a 32-bit ORR (shifted register) leaves bits 63:32 of the
+destination register zero (`ExecRel.logicalShifted_w32_high`). -/
+theorem Step.logicalShifted_w32_high (fetched : fetch m.memory m.core.pc = some word)
+    (decoded : decode word = some (.logicalShifted .w32 lop rd rn rm shift amount))
+    (h : Step m (.retired next)) : (next.core.readX .w64 rd).extractLsb' 32 32 = 0#32 :=
+  (Step.execRel_of_retired fetched decoded h).logicalShifted_w32_high
+
+/-- A step that executes ORR (shifted register) with register 31 as the destination leaves
+the registers, the stack pointer and the memory as they were
+(`ExecRel.logicalShifted_zr_dest`). The PC is not in the conclusion. -/
+theorem Step.logicalShifted_zr_dest (fetched : fetch m.memory m.core.pc = some word)
+    (decoded : decode word = some (.logicalShifted w lop 31#5 rn rm shift amount))
+    (h : Step m (.retired next)) :
+    next.core.regs = m.core.regs ∧ next.core.sp = m.core.sp ∧ next.memory = m.memory :=
+  (Step.execRel_of_retired fetched decoded h).logicalShifted_zr_dest
+
+/-- A step that executes B.cond changes the PC and nothing else, whether or not the branch
+is taken (`ExecRel.bCond_pc_only`). -/
+theorem Step.bCond_pc_only (fetched : fetch m.memory m.core.pc = some word)
+    (decoded : decode word = some (.bCond cond imm19)) (h : Step m (.retired next)) :
+    next.core = m.core.setPC next.core.pc ∧ next.memory = m.memory :=
+  (Step.execRel_of_retired fetched decoded h).bCond_pc_only
 
 /-! ### One of them for the runner -/
 

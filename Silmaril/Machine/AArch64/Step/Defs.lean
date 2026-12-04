@@ -7,8 +7,8 @@ public import Silmaril.Machine.AArch64.Memory.Defs
 # AArch64 step: fetch, decode and execute one instruction
 
 `MState` pairs the register state (`State`) with a memory (`Silmaril.Process.Memory`).
-`MState.step` runs one instruction of the modelled slice (ADD, ADDS, SUB, SUBS with a
-shifted register, CSEL, CSINV, RET) and says how it ended, as an `Outcome`.
+`MState.step` runs one instruction of the modelled slice (ADD, ADDS, SUB, SUBS and ORR
+with a shifted register, CSEL, CSINV, B.cond, RET) and says how it ended, as an `Outcome`.
 
 ## Outcomes
 
@@ -31,7 +31,8 @@ Faults carry no successor state.
 4. **Last address.** If the PC is `0xFFFF_FFFF_FFFF_FFFC`, the outcome is
    `unsupported word` (see "The last instruction address" below).
 5. **Execute.** `Instr.exec`: the instruction page's Operation section, and then the PC. An
-   instruction that does not branch gets `PC + 4`. RET sets the PC itself.
+   instruction that does not branch gets `PC + 4`, and so does a B.cond whose condition
+   does not hold. RET sets the PC itself, and so does a B.cond whose condition holds.
 
 `fetch` is steps 1 and 2. `MState.step` is all five. `MState.stepOpt` keeps only the
 `retired` case, as an `Option`.
@@ -73,14 +74,19 @@ Arm A64 ISA XML 2026-09 and Arm ARM DDI 0487 M.d.
   `if not_bool(__BranchTaken) then { _PC = (_PC + DIV(ThisInstrLength(), 8))[63 .. 0] }`.
 * **Execute.** The Operation sections of `add_addsub_shift.xml:213-219`,
   `adds_addsub_shift.xml:227-236`, `sub_addsub_shift.xml:226-232`,
-  `subs_addsub_shift.xml:231-240`, `csel.xml:241-248`, `csinv.xml:258-265` and
-  `ret.xml:106-116` (Arm ARM C6.2.6, C6.2.11, C6.2.458, C6.2.465, C6.2.138, C6.2.142,
-  C6.2.338); `ShiftReg`, `shared_pseudocode.xml:20910-20920`; `BranchTo`,
-  `shared_pseudocode.xml:43544-43568`; `AArch64_BranchAddr`,
-  `shared_pseudocode.xml:41108-41119`. They are quoted at `shiftReg` and `Instr.exec`.
-* **Registers.** All registers of the three classes are read and written with `X{}`
-  (`State.readX`, `State.writeX`): 31 is the zero register, and a 32-bit write clears bits
-  63:32 (Arm ARM C1.2.6.1, p. C1-351).
+  `subs_addsub_shift.xml:231-240`, `orr_log_shift.xml:229-233`, `csel.xml:241-248`,
+  `csinv.xml:258-265`, `b_cond.xml:167-172` and `ret.xml:106-116` (Arm ARM C6.2.6, C6.2.11,
+  C6.2.458, C6.2.465, C6.2.302, C6.2.138, C6.2.142, C6.2.34, C6.2.338); the Decode line of
+  `b_cond.xml:68` for the branch offset; `ShiftReg`, `shared_pseudocode.xml:20910-20920`;
+  `PC64`, `shared_pseudocode.xml:20802-20805`; `BranchTo`,
+  `shared_pseudocode.xml:43544-43568`; `BranchNotTaken`,
+  `shared_pseudocode.xml:47674-47681`; `AArch64_BranchAddr`,
+  `shared_pseudocode.xml:41108-41119`. They are quoted at `shiftReg`, `branchOffset` and
+  `Instr.exec`.
+* **Registers.** All registers of the four classes that have a register field (all but
+  conditional branch) are read and written with `X{}` (`State.readX`, `State.writeX`): 31
+  is the zero register, and a 32-bit write clears bits 63:32 (Arm ARM C1.2.6.1, p. C1-351).
+  B.cond reads and writes no register.
 
 ## Assumptions
 
@@ -98,7 +104,8 @@ stage 2 translation, little-endian data). In addition:
   puts the register value in the PC unchanged. With address tagging on, the PC would not
   get bits 63:56 of the register: they "are a sign-extension of address bit[55]" (Arm ARM
   D8.8.2, R_FWHLV, p. D8-7810). The model is exact for a RET only where tagging is off or
-  bits 63:56 of the target already are that sign-extension.
+  bits 63:56 of the target already are that sign-extension. The target of a B.cond whose
+  condition holds goes through the same `BranchTo`, so the same holds for it.
 
 ## What is merged: `fetchFault`
 
@@ -135,13 +142,15 @@ still `fetchFault`.
 
 This is wider than what Arm leaves open, in two ways. For an instruction that does not
 branch, Arm makes only the PC UNKNOWN; the register and flag results are defined, and the
-model drops them too. For RET, the pseudocode sets the PC itself (`BranchTo`: `_PC =
-target_vaddress;`) and sail-arm then skips the `+ 4` (`fetch.sail:331-333`), so its next PC
-is the register value; the model still gives `unsupported`.
+model drops them too. The same holds for a B.cond whose condition does not hold. For RET,
+the pseudocode sets the PC itself (`BranchTo`: `_PC = target_vaddress;`) and sail-arm then
+skips the `+ 4` (`fetch.sail:331-333`), so its next PC is the register value; the model
+still gives `unsupported`. The same holds for a B.cond whose condition holds: its next PC
+is the branch target, and the model still gives `unsupported`.
 
 The check is in `MState.step`, not in `Instr.exec`: `exec` does not have the fetched word.
-`exec` itself adds 4 on 64 bits, so at that PC it would give PC 0; `step` never calls it
-there.
+For an instruction that does not branch, `exec` itself adds 4 on 64 bits, so at that PC it
+would give PC 0; `step` never calls it there.
 
 ## Not modelled
 
@@ -150,6 +159,11 @@ there.
   (FEAT_BTI). In `BranchTo` (`shared_pseudocode.xml:43544-43568`): the BRBE and SPE hooks
   (FEAT_BRBE, FEAT_SPE) and `Hint_Branch`. None of these features is in Armv8.0, and
   `Hint_Branch` changes no state of the model.
+* In B.cond (`b_cond.xml:167-172`): the same hooks of `BranchTo` when the condition holds.
+  When it does not hold, `BranchNotTaken` (`shared_pseudocode.xml:47674-47681`), whose whole
+  body is `let branchtaken : boolean = FALSE;`, a call of `SPEBranch` under
+  `if IsFeatureImplemented(FEAT_SPE)`, and `return;`. It changes no state of the model, so
+  the model has nothing for it: the PC then is `PC + 4` by the general rule.
 * A RET to a misaligned address retires. The next step then gives `fetchFault`: the
   exception is "on that instruction" (R_SJLDM), the one at the misaligned PC.
 
@@ -161,11 +175,19 @@ and `__InstructionExecute` (`fetch.sail:281-341`) at revision
 `329d5009fe33afcf6fa2cda0e52c1c1ed3d8a1d8`. The sail-arm licence (BSD 3-Clause Clear) is
 retained in `NOTICES/sail-arm/LICENSE`.
 
-The execute clauses were only compared: add/subtract `instrs64.sail:434-451`, conditional
-select `10051-10073`, branch to register `3721-3775`, and `BranchTo`
-`v8_base.sail:6801-6821`. No difference in the modelled behaviour was found. Sail's
+The execute clauses were only compared: add/subtract `instrs64.sail:434-451`, logical
+(shifted register) `1753-1780`, conditional select `10051-10073`, conditional branch
+`2663-2672` with its decode clause `2674-2680` for the offset, branch to register
+`3721-3775`, `BranchTo` `v8_base.sail:6801-6821` and `BranchNotTaken`
+`v8_base.sail:35676-35685`. No difference in the modelled behaviour was found. Sail's
 add/subtract clause writes the flags before the register and the XML writes the register
-first; the two writes do not affect each other.
+first; the two writes do not affect each other. Sail's shared logical clause takes
+`(op, invert, setflags)`; its ORR decode clause (`2139-2188`), whose pattern fixes
+`opc = 01` and `N = 0`, gives `LogicalOp_ORR`, `invert = false` and `setflags = false`,
+which is the Operation section of the ORR page.
+Sail's conditional branch reads the PC with `PC_read()`, where the XML has `PC64()`; its
+`BranchTo` sets `__BranchTaken` (`v8_base.sail:6819`) and its `BranchNotTaken` does not, so
+after a branch that is not taken the top-level loop adds 4 (`fetch.sail:331-333`).
 
 This is a handwritten model. It follows the Arm text; it makes no claim of equivalence
 with the ASL or with Sail.
@@ -262,10 +284,11 @@ p. J1-15909). Here they are Lean's `<<<`, `>>>`, `BitVec.sshiftRight` and
 by the amount modulo the width. This was compared with sail-arm's definitions
 (`builtins.sail:74-113`: shifts by primitives, `ROR` with `MOD(shift, 'N)`).
 
-`decode` never gives ROR for add/subtract, and never a 32-bit amount of 32 or more
-(`decode_addSubShifted_wellFormed`); a 6-bit amount is always below 64. So a decoded
-add/subtract instruction only shifts by less than the width. The function is defined for
-the other inputs as well, by the same four lines. -/
+`decode` gives ROR for ORR (shifted register) and never for add/subtract. It never gives a
+32-bit amount of 32 or more (`decode_addSubShifted_wellFormed`,
+`decode_logicalShifted_wellFormed`); a 6-bit amount is always below 64. So a decoded
+instruction only shifts by less than the width. The function is defined for the other
+inputs as well, by the same four lines. -/
 def shiftReg (s : State) (w : Width) (m : Reg) (shift : ShiftType) (amount : Nat) :
     BitVec w.bits :=
   match shift with
@@ -273,6 +296,30 @@ def shiftReg (s : State) (w : Width) (m : Reg) (shift : ShiftType) (amount : Nat
   | .lsr => s.readX w m >>> amount
   | .asr => (s.readX w m).sshiftRight amount
   | .ror => (s.readX w m).rotateRight amount
+
+/-- The offset of B.cond as the Decode section computes it (`b_cond.xml:68`; Arm ARM
+C6.2.34):
+
+```
+let offset : bits(64) = SignExtend{}(imm19::'00');
+```
+
+`imm19::'00'` is the 21-bit value with `imm19` in bits 20:2 and zeros in bits 1:0;
+`SignExtend` copies its bit 20, which is bit 18 of `imm19`, into bits 63:21. So the offset
+is a multiple of 4 between `-2^20` and `2^20 - 4`. `Spec.branchOffset` states the same
+offset on whole numbers, and `branchOffset_eq_spec` of `Silmaril.Machine.AArch64.Step.Thms`
+proves the two equal. -/
+def branchOffset (imm19 : BitVec 19) : BitVec 64 := (imm19 ++ 0b00#2).signExtend 64
+
+/-- The offset of B.cond on whole numbers: `imm19`, read as a signed number, times 4. This
+is the page's sentence for the label (`b_cond.xml:160`; Arm ARM C6.2.34, p. C6-1862): an
+offset "from the address of this instruction", "encoded as "imm19" times 4". The sentence
+gives the range as 1MB to either side, so there are negative offsets and `imm19` is read as
+a signed number (`BitVec.toInt`): the product lies between `-2^20` and `2^20 - 4`
+(`Spec.branchOffset_toInt`). It is written as a 64-bit vector so that it can be added to
+the PC. The rules of `Silmaril.Machine.AArch64.Rel.Defs` use this form; the runner uses
+`branchOffset`. -/
+def Spec.branchOffset (imm19 : BitVec 19) : BitVec 64 := BitVec.ofInt 64 (4 * imm19.toInt)
 
 /-- Execute a decoded instruction: the instruction page's Operation section, then the PC.
 Total: every instruction of the present slice retires.
@@ -301,6 +348,18 @@ carry-in `'1'`. **SUB**, `sub_addsub_shift.xml:226-232` (C6.2.458): as SUBS with
 `(result, -)` and no flag write. `op` selects the operand and the carry-in, `setFlags` the
 flag write.
 
+**ORR (shifted register)**, `orr_log_shift.xml:229-233` (C6.2.302):
+
+```
+let operand1 : bits(datasize) = X{datasize}(n);
+let operand2 : bits(datasize) = ShiftReg{datasize}(m, shift_type, shift_amount);
+let result : bits(datasize) = operand1 OR operand2;
+X{datasize}(d) = result;
+```
+
+No flag is written. MOV (register) is this with `n = 31`, LSL and an amount of 0: the first
+operand is the zero register, so `Rd = Rm` (`Instr.exec_mov`).
+
 **CSINV**, `csinv.xml:258-265` (C6.2.142):
 
 ```
@@ -315,6 +374,29 @@ X{datasize}(d) = result;
 
 **CSEL**, `csel.xml:241-248` (C6.2.138): the same with `result = X{datasize}(m);` in the
 else branch. `ConditionHolds` is `condHolds` on the incoming flags.
+
+**B.cond**, `b_cond.xml:167-172` (C6.2.34):
+
+```
+let branch_conditional : boolean = TRUE;
+if ConditionHolds(condition) then
+    BranchTo{64}(PC64() + offset, BranchType_DIR, branch_conditional);
+else
+    BranchNotTaken(BranchType_DIR, branch_conditional);
+end;
+```
+
+`offset` is `branchOffset imm19`, the Decode line `SignExtend{}(imm19::'00')`
+(`b_cond.xml:68`). `PC64` (`shared_pseudocode.xml:20802-20805`) is `return _PC;`, the
+address of this instruction. So if the condition holds on the incoming flags, the PC
+becomes `PC + offset`, through `BranchTo` as for RET below. The addition is on 64 bits and
+wraps. Arm's sentence that the PC "becomes UNKNOWN" (Arm ARM D7.2.1, p. D7-7640) is about
+"the address calculation performed after executing an instruction", the `+ 4` of
+sequential execution, not about a branch target; the model wraps the target and makes no
+further claim. The offset is a multiple of 4, so the target is aligned when the PC is. If
+the condition does not hold, `BranchNotTaken` (`shared_pseudocode.xml:47674-47681`)
+changes no state of the model, and the PC is `PC + 4` as for an instruction that does not
+branch. Nothing else changes in either case: no register, no flag, no memory.
 
 **RET**, `ret.xml:106-116` (C6.2.338):
 
@@ -363,6 +445,17 @@ def Instr.exec (instr : Instr) (m : MState) : Outcome :=
         | .csel => m.core.readX w rm
         | .csinv => ~~~(m.core.readX w rm)
     .retired ⟨(m.core.writeX w rd result).setPC (m.core.pc + 4), m.memory⟩
+  | .logicalShifted w op rd rn rm shift amount =>
+    let operand1 := m.core.readX w rn
+    let operand2 := shiftReg m.core w rm shift amount.toNat
+    let result :=
+      match op with
+      | .orr => operand1 ||| operand2
+    .retired ⟨(m.core.writeX w rd result).setPC (m.core.pc + 4), m.memory⟩
+  | .bCond cond imm19 =>
+    let target :=
+      if condHolds cond m.core.nzcv then m.core.pc + branchOffset imm19 else m.core.pc + 4
+    .retired ⟨m.core.setPC target, m.memory⟩
   | .ret rn => .retired ⟨m.core.setPC (m.core.readX .w64 rn), m.memory⟩
 
 /-! ## One step -/
