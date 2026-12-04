@@ -2829,6 +2829,212 @@ theorem maskStore_length_le (states : List (Nat ⊕ Nat)) (ms : List (List Bool)
   exact Nat.le_trans h
     (Nat.mul_le_mul_right _ (maskList_length_le_two_pow states ms hnodup hm))
 
+theorem encTarget_map_tok (tg : Target Nat Nat) :
+    (encTarget tg).map WSym.tok
+      = (encNat tg.location).map WSym.tok ++ wordSyms tg.push := by
+  rw [encTarget, List.map_append, wordSyms]
+
+theorem tgtSyms_cons (tg : Target Nat Nat) (ts : List (Target Nat Nat)) :
+    ((tg :: ts).flatMap encTarget).map WSym.tok
+      = (encNat tg.location).map WSym.tok
+          ++ (wordSyms tg.push ++ (ts.flatMap encTarget).map WSym.tok) := by
+  rw [List.flatMap_cons, List.map_append, encTarget_map_tok, List.append_assoc]
+
+theorem headSyms_assoc (source pop n : Nat) (rest : List WSym) :
+    (encNat source ++ encNat pop ++ encNat n).map WSym.tok ++ rest
+      = (encNat source ++ encNat pop).map WSym.tok ++ ((encNat n).map WSym.tok ++ rest) := by
+  simp only [List.map_append, List.append_assoc]
+
+/-- **The counted target loop.** One iteration per unit of the record's own target count, the
+accumulator carried from one target to the next on the store stack, and the count spent returning
+that accumulator without reading a target. The invariant is stated for an **arbitrary** carried
+accumulator and an arbitrary suffix of the target list, which is what makes it an induction. -/
+theorem targets_loop (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (NT ST SS KQ WG STL ME SLM SQ K LT SP SW LEN LOC LS NTG : Nat) (source pop : Nat)
+    (trailer : List WSym)
+    (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
+    (hnd : states.Nodup) (hLOCKQ : LOC ≤ KQ) :
+    ∀ (ts : List (Target Nat Nat)) (accM : List (List Bool)) (D : List (List (Nat ⊕ Nat)))
+      (w : WSt),
+      ts.length ≤ NTG →
+      (∀ a ∈ accM, ∃ T, a = maskFor states T) → accM.Nodup →
+      (∀ T, T ∈ D ↔ ∃ a ∈ accM, T = maskOf states a) →
+      (∀ tg ∈ ts, (Sum.inl tg.location : Nat ⊕ Nat) ∈ states
+        ∧ (encNat tg.location).length ≤ LOC
+        ∧ tg.push.length ≤ LEN
+        ∧ ((tg.push.flatMap encNat).map WSym.tok).length ≤ LS
+        ∧ (letterStore tg.push.reverse).length ≤ SW
+        ∧ (∀ γ ∈ tg.push, (encNat γ).length ≤ LT
+          ∧ (∀ q ∈ states, (edgeHead q γ).length ≤ WG ∧ (encState q).length ≤ KQ
+              ∧ (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length
+                  ≤ STL
+              ∧ (Obligation.edgesFrom A q γ).length ≤ ME
+              ∧ (storeSyms ((edgeMasks states A q γ).map maskToks)).length ≤ SLM
+              ∧ (∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+                  ∧ (encListWith encState e.targets).length ≤ ST
+                  ∧ (stateStore e.targets).length ≤ SS))
+          ∧ (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ
+          ∧ (∀ q ∈ states, ∀ e ∈ Obligation.edgesFrom A q γ,
+              e.targets = Saturation.canon states e.targets)
+          ∧ (∀ q ∈ states, (Obligation.edgesFrom A q γ).length ≤ K))) →
+      ∃ (j : Nat) (w' : WSt) (res : List (List Bool)),
+        j ≤ targetLoopBound states.length NT ST (stateStore states).length SS KQ WG
+              (A.edges.map encEdge).length (edgeStore A.edges).length STL ME LT SLM SQ SP
+              (2 ^ states.length) K SW LEN
+              (((encNat source ++ encNat pop).map WSym.tok).length + (NTG + 1) + LOC)
+              (((encNat source ++ encNat pop).map WSym.tok).length + (NTG + 1))
+              LOC LS (2 ^ states.length * (states.length + 1)) ts.length ∧
+        RunsTo wProgram j
+          (wcfg .lp0 w (wska [] [] (storeSyms (accM.map maskToks)) []
+            (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+              :: ((encNat source ++ encNat pop).map WSym.tok
+                ++ ((encNat ts.length).map WSym.tok
+                  ++ ((ts.flatMap encTarget).map WSym.tok ++ trailer)))))
+            [] [] [] [] []))
+          (whlt w' (wska [] [] (storeSyms (res.map maskToks)) []
+            (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+              :: ((encNat source ++ encNat pop).map WSym.tok
+                ++ ((encNat 0).map WSym.tok ++ trailer)))) [] [] [] [] [])) ∧
+        (∀ T, T ∈ Obligation.joinAll states
+            (fun tg => Obligation.leadSetsDp states A (Sum.inl tg.location) tg.push) ts D
+          ↔ ∃ m ∈ res, T = maskOf states m) ∧
+        res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧
+        res.length ≤ 2 ^ states.length := by
+  intro ts
+  induction ts with
+  | nil =>
+    intro accM D w _ hmask hnodup hDden _
+    obtain ⟨j, w', hj, hrun⟩ := targetHalt_run states A source pop trailer
+      (storeSyms (accM.map maskToks)) w
+    refine ⟨j, w', accM, ?_, ?_, ?_, hnodup, hmask,
+      maskList_length_le_two_pow states accM hnodup hmask⟩
+    · simp only [targetLoopBound, targetLoopHaltBound, List.length_nil, Nat.zero_mul,
+        Nat.zero_add] at hj ⊢
+      omega
+    · simpa only [List.length_nil, List.flatMap_nil, List.map_nil, List.nil_append,
+        encNat_zero_map] using hrun
+    · intro T
+      simpa only [Obligation.joinAll] using hDden T
+  | cons tg ts ih =>
+    intro accM D w hlen hmask hnodup hDden hts
+    obtain ⟨hloc0, hlocL, hlenL, hLS, hSW, hcs⟩ := hts tg (List.mem_cons_self ..)
+    have hSAcap : (storeSyms (accM.map maskToks)).length
+        ≤ 2 ^ states.length * (states.length + 1) :=
+      maskStore_length_le states accM hnodup hmask
+    -- the count read, one unit taken, and the frame built for the rule step
+    obtain ⟨j1, w1, hj1, h1⟩ := targetIter_run states A source pop ts.length tg.location
+      tg.push ((ts.flatMap encTarget).map WSym.tok ++ trailer)
+      (storeSyms (accM.map maskToks)) w
+    -- this target's whole run, folded into the carried accumulator
+    obtain ⟨j2, w2, res, hj2, h2, hsem2, hnd2, hmk2, hcap2⟩ :=
+      ruleTarget_cont states A NT ST SS KQ WG STL ME SLM SQ K LT SP SW source pop ts.length
+        tg.location tg.push accM D ((ts.flatMap encTarget).map WSym.tok ++ trailer) w1 hW hKQ
+        hSPcap hSW (fun γ hγ => (hcs γ hγ).1) (Nat.le_trans hlocL hLOCKQ) hmask hnodup hDden hcs
+    -- and the rest of the targets, from the accumulator this one left
+    obtain ⟨j3, w3, out, hj3, h3, hsem3, hnd3, hmk3, hcap3⟩ :=
+      ih res (Obligation.joinStep states D
+          (Obligation.leadSetsDp states A (Sum.inl tg.location) tg.push)) w2
+        (by simp only [List.length_cons] at hlen; omega) hmk2 hnd2
+        (by
+          intro T
+          rw [← hsem2 T, Obligation.leadSetsDp,
+            joinAll_canon_singleton states _ (Sum.inl tg.location) D hloc0 hnd])
+        (fun tg' htg' => hts tg' (List.mem_cons_of_mem tg htg'))
+    refine ⟨j1 + (j2 + j3), w3, out, ?_, ?_, ?_, hnd3, hmk3, hcap3⟩
+    · -- one iteration's charge, at the caps the record allows
+      have hmul1 : tg.push.length
+            * wordStepBound states.length NT ST (stateStore states).length SS KQ WG
+                (A.edges.map encEdge).length (edgeStore A.edges).length STL ME LT SLM SQ SP
+                (2 ^ states.length) K SW
+          ≤ LEN * wordStepBound states.length NT ST (stateStore states).length SS KQ WG
+                (A.edges.map encEdge).length (edgeStore A.edges).length STL ME LT SLM SQ SP
+                (2 ^ states.length) K SW := Nat.mul_le_mul_right _ hlenL
+      have hmul2 : tg.push.length * (2 * LT + 3) ≤ LEN * (2 * LT + 3) :=
+        Nat.mul_le_mul_right _ hlenL
+      have hhd : (ruleHeadSyms source pop ts.length tg.location).length
+          ≤ ((encNat source ++ encNat pop).map WSym.tok).length + (NTG + 1) + LOC := by
+        have hcnt : (encNat ts.length).length ≤ NTG + 1 := by
+          simp only [encNat, List.length_append, List.length_replicate, List.length_singleton]
+          simp only [List.length_cons] at hlen
+          omega
+        have hsp : ((encNat source ++ encNat pop).map WSym.tok).length
+            = (encNat source).length + (encNat pop).length := by
+          simp only [List.length_map, List.length_append]
+        simp only [ruleHeadSyms, List.length_map, List.length_append, hsp]
+        omega
+      have hlocm : ((encNat tg.location).map WSym.tok).length ≤ LOC := by
+        simpa only [List.length_map] using hlocL
+      have hcntm : ((encNat source ++ encNat pop ++ encNat ts.length).map WSym.tok).length
+          ≤ ((encNat source ++ encNat pop).map WSym.tok).length + (NTG + 1) := by
+        have hcnt : (encNat ts.length).length ≤ NTG + 1 := by
+          simp only [encNat, List.length_append, List.length_replicate, List.length_singleton]
+          simp only [List.length_cons] at hlen
+          omega
+        simp only [List.length_map, List.length_append]
+        simp only [List.length_map, List.length_append] at *
+        omega
+      have hroute : targetRouteBound (stateStore states).length (edgeStore A.edges).length
+            ((encNat source ++ encNat pop ++ encNat ts.length).map WSym.tok).length
+            ((encNat tg.location).map WSym.tok).length
+            (storeSyms (accM.map maskToks)).length
+          ≤ targetRouteBound (stateStore states).length (edgeStore A.edges).length
+              (((encNat source ++ encNat pop).map WSym.tok).length + (NTG + 1)) LOC
+              (2 ^ states.length * (states.length + 1)) := by
+        simp only [targetRouteBound]
+        omega
+      have hjoin : targetJoinAccBound states.length (stateStore states).length KQ
+            (2 ^ states.length) SP (encNat tg.location).length
+            (storeSyms (accM.map maskToks)).length
+          ≤ targetJoinAccBound states.length (stateStore states).length KQ
+              (2 ^ states.length) SP LOC (2 ^ states.length * (states.length + 1)) := by
+        simp only [targetJoinAccBound, targetJoinBound]
+        omega
+      have hstep : targetLoopStepBound (stateStore states).length (edgeStore A.edges).length
+            ((encNat source ++ encNat pop).map WSym.tok).length
+          ≤ targetLoopStepBound (stateStore states).length (edgeStore A.edges).length
+              (((encNat source ++ encNat pop).map WSym.tok).length + (NTG + 1)) := by
+        simp only [targetLoopStepBound]
+        omega
+      have hiter : j1 + j2 ≤ targetIterBound states.length NT ST (stateStore states).length SS
+            KQ WG (A.edges.map encEdge).length (edgeStore A.edges).length STL ME LT SLM SQ SP
+            (2 ^ states.length) K SW LEN
+            (((encNat source ++ encNat pop).map WSym.tok).length + (NTG + 1) + LOC)
+            (((encNat source ++ encNat pop).map WSym.tok).length + (NTG + 1)) LOC LS
+            (2 ^ states.length * (states.length + 1)) := by
+        simp only [targetIterBound, ruleSliceAccBound, ruleSliceBound, wordPrepBound]
+          at hj1 hj2 ⊢
+        omega
+      simp only [targetLoopBound, List.length_cons] at hj3 ⊢
+      set IB := targetIterBound states.length NT ST (stateStore states).length SS KQ WG
+        (A.edges.map encEdge).length (edgeStore A.edges).length STL ME LT SLM SQ SP
+        (2 ^ states.length) K SW LEN
+        (((encNat source ++ encNat pop).map WSym.tok).length + (NTG + 1) + LOC)
+        (((encNat source ++ encNat pop).map WSym.tok).length + (NTG + 1)) LOC LS
+        (2 ^ states.length * (states.length + 1)) with hIB
+      have hsucc : (ts.length + 1) * IB = ts.length * IB + IB := by
+        rw [Nat.add_mul, Nat.one_mul]
+      omega
+    · have hframe : (encNat source ++ encNat pop ++ encNat ts.length).map WSym.tok
+            ++ ((ts.flatMap encTarget).map WSym.tok ++ trailer)
+          = (encNat source ++ encNat pop).map WSym.tok
+              ++ ((encNat ts.length).map WSym.tok
+                ++ ((ts.flatMap encTarget).map WSym.tok ++ trailer)) :=
+        headSyms_assoc source pop ts.length _
+      rw [hframe] at h2
+      have hin : ((encNat (ts.length + 1)).map WSym.tok
+            ++ (((tg :: ts).flatMap encTarget).map WSym.tok ++ trailer))
+          = (encNat (ts.length + 1)).map WSym.tok
+              ++ ((encNat tg.location).map WSym.tok
+                ++ (wordSyms tg.push ++ ((ts.flatMap encTarget).map WSym.tok ++ trailer))) := by
+        rw [tgtSyms_cons, List.append_assoc, List.append_assoc]
+      simp only [List.length_cons, hin]
+      exact RunsTo.trans h1 (RunsTo.trans h2 h3)
+    · intro T
+      rw [Obligation.joinAll]
+      exact hsem3 T
+
 /-! ## The per-rule fold's own semantics
 
 Three facts the eventual per-target loop turns on, stated against `Obligation.joinAll` itself —
