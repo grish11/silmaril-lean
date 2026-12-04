@@ -63,13 +63,11 @@ theorem fTarget_valid (s : Sweep) : Valid clProgram (fTarget s) :=
 theorem fTargets_valid (s : Sweep) (hs : s ≠ .s3) : Valid clProgram (fTargets s) := by
   refine fListAt_valid readsQuery_cl (.ls' s .targets) _ (fTarget_valid s) ?_ rfl ?_
   · cases s with
-    | s1 => rfl
-    | s2 => rfl
     | s3 => exact absurd rfl hs
+    | _ => rfl
   · cases s with
-    | s1 => rfl
-    | s2 => rfl
     | s3 => exact absurd rfl hs
+    | _ => rfl
 
 theorem fRule_valid (s : Sweep) (hs : s ≠ .s3) : Valid clProgram (fRule s) :=
   prodF_valid (fNumAt (.sn' s .rs)) (fNumAt_valid readsQuery_cl (.sn' s .rs)) _
@@ -81,6 +79,41 @@ theorem fPState_valid (s : Sweep) : Valid clProgram (fPState s) :=
 
 theorem fPStates_valid (s : Sweep) : Valid clProgram (fPStates s) :=
   fListAt_valid readsQuery_cl (.ls' s .pstates) _ (fPState_valid s) rfl rfl rfl
+
+/-- The rules list is a compiled field on the sweeps that skip it wholesale — the edge
+sweeps. -/
+theorem fRules_valid (s : Sweep) (hs : s ≠ .s1) (hs2 : s ≠ .s2) (hs3 : s ≠ .s3) :
+    Valid clProgram (fRules s) := by
+  refine fListAt_valid readsQuery_cl (.ls' s .rules) _ (fRule_valid s hs3) ?_ ?_ rfl
+  · cases s with
+    | s1 => exact absurd rfl hs
+    | s2 => exact absurd rfl hs2
+    | _ => rfl
+  · cases s with
+    | s1 => exact absurd rfl hs
+    | s2 => exact absurd rfl hs2
+    | s3 => exact absurd rfl hs3
+    | _ => rfl
+
+theorem fESource_valid (s : Sweep) : Valid clProgram (fESource s) :=
+  fStateAt_valid readsQuery_cl (.st' s .es) (.sn' s .en) rfl
+
+theorem fEOb_valid (s : Sweep) : Valid clProgram (fEOb s) :=
+  fStateAt_valid readsQuery_cl (.st' s .ets) (.sn' s .etn) rfl
+
+/-- An edge's obligation list is a compiled field except on the sweep that **dispatches**
+inside it. -/
+theorem fEObs_valid (s : Sweep) (hs : s ≠ .s6) : Valid clProgram (fEObs s) := by
+  refine fListAt_valid readsQuery_cl (.ls' s .etargets) _ (fEOb_valid s) ?_ rfl rfl
+  cases s with
+  | s6 => exact absurd rfl hs
+  | _ => rfl
+
+/-- And so is a whole edge. -/
+theorem fEdge_valid (s : Sweep) (hs : s ≠ .s6) : Valid clProgram (fEdge s) :=
+  prodF_valid (fESource s) (fESource_valid s) _
+    (prodF_valid (fNumAt (.sn' s .ew)) (fNumAt_valid readsQuery_cl (.sn' s .ew)) _
+      (fEObs_valid s hs) rfl) rfl
 
 /-- The traversals read exactly what the decoder's own fields do. -/
 theorem fRule_spec (s : Sweep) : (fRule s).spec = fQRule.spec := rfl
@@ -94,14 +127,19 @@ theorem fLetters_spec (s : Sweep) : (fLetters s).spec = fQLetters.spec := rfl
 
 theorem fPStates_spec (s : Sweep) : (fPStates s).spec = fQStates.spec := rfl
 
+theorem fEdge_spec (s : Sweep) : (fEdge s).spec = fQEdge.spec := rfl
+
+theorem fRules_spec (s : Sweep) : (fRules s).spec = fQRules.spec := rfl
+
 /-! ## The scans and the sweeps' bookkeeping -/
 
-theorem cmpState_ok (s : Sweep) (hs : s ≠ .s2) : CmpOk clProgram (cmpState s) where
+theorem cmpState_ok (s : Sweep) (hs : s ≠ .s2) (hs5 : s ≠ .s5) :
+    CmpOk clProgram (cmpState s) where
   hloop := by
     cases s with
-    | s1 => rfl
     | s2 => exact absurd rfl hs
-    | s3 => rfl
+    | s5 => exact absurd rfl hs5
+    | _ => rfl
   hdupK := by cases s <;> rfl
   hdupKT := by cases s <;> rfl
   hrstK := by cases s <;> rfl
@@ -114,55 +152,65 @@ theorem cmpState_ok (s : Sweep) (hs : s ≠ .s2) : CmpOk clProgram (cmpState s) 
   hclrIT := by cases s <;> rfl
   hclrAT := by cases s <;> rfl
 
-theorem cmpNum_ok : CmpOk clProgram (cmpNum .s2) where
-  hloop := rfl
-  hdupK := rfl
-  hdupKT := rfl
-  hrstK := rfl
-  hrstKT := rfl
-  heqI := rfl
-  heqT := rfl
-  hsetF := rfl
-  hclrI := rfl
-  hclrA := rfl
-  hclrIT := rfl
-  hclrAT := rfl
+theorem cmpNum_ok (s : Sweep) (hs : s = .s2 ∨ s = .s5) : CmpOk clProgram (cmpNum s) where
+  hloop := by rcases hs with h | h <;> rw [h] <;> rfl
+  hdupK := by cases s <;> rfl
+  hdupKT := by cases s <;> rfl
+  hrstK := by cases s <;> rfl
+  hrstKT := by cases s <;> rfl
+  heqI := by cases s <;> rfl
+  heqT := by cases s <;> rfl
+  hsetF := by cases s <;> rfl
+  hclrI := by cases s <;> rfl
+  hclrA := by cases s <;> rfl
+  hclrIT := by cases s <;> rfl
+  hclrAT := by cases s <;> rfl
 
 /-- The declared-states table, for a sweep that scans it. -/
-theorem tblStates_ok (s : Sweep) (hs : s ≠ .s2) :
+theorem tblStates_ok (s : Sweep) (hs : s ≠ .s2) (hs5 : s ≠ .s5) :
     TblGenOk clProgram (tblStates s) encStateB (fun x => 2 * idxOf x + 4) idxOf tagOf where
   hpark := by cases s <;> rfl
   hrst2 := by
     cases s with
-    | s1 => rfl
     | s2 => exact absurd rfl hs
-    | s3 => rfl
+    | s5 => exact absurd rfl hs5
+    | _ => rfl
   htl1 := by cases s <;> rfl
   htl2 := by cases s <;> rfl
-  hcmp := cmpState_ok s hs
+  hcmp := cmpState_ok s hs hs5
   hitem := by
     cases s with
-    | s1 => exact Work.itemOk_stateAt (M := clProgram) rfl rfl rfl rfl
     | s2 => exact absurd rfl hs
-    | s3 => exact Work.itemOk_stateAt (M := clProgram) rfl rfl rfl rfl
+    | s5 => exact absurd rfl hs5
+    | _ => exact Work.itemOk_stateAt (M := clProgram) rfl rfl rfl rfl
   hfin := by cases s <;> rfl
 
-/-- The alphabet table, with the states field as its prelude. -/
+/-- The alphabet table, with the states field as its prelude — the second and fifth sweeps. -/
+theorem tblLettersAt_ok (s : Sweep) (hs : s = .s2 ∨ s = .s5) :
+    TblGenOk clProgram (tblLettersAt s) encNum (fun n => 2 * n + 2) id (fun _ => 0) where
+  hpark := by cases s <;> rfl
+  hrst2 := by rcases hs with h | h <;> rw [h] <;> rfl
+  htl1 := by cases s <;> rfl
+  htl2 := by cases s <;> rfl
+  hcmp := by
+    rcases hs with h | h
+    · rw [h]; exact cmpNum_ok .s2 (Or.inl rfl)
+    · rw [h]; exact cmpNum_ok .s5 (Or.inr rfl)
+  hitem := by rcases hs with h | h <;> rw [h] <;> exact Work.itemOk_num (M := clProgram) rfl rfl
+  hfin := by cases s <;> rfl
+
 theorem tblLetters_ok :
-    TblGenOk clProgram tblLetters encNum (fun n => 2 * n + 2) id (fun _ => 0) where
-  hpark := rfl
-  hrst2 := rfl
-  htl1 := rfl
-  htl2 := rfl
-  hcmp := cmpNum_ok
-  hitem := Work.itemOk_num (M := clProgram) rfl rfl
-  hfin := rfl
+    TblGenOk clProgram tblLetters encNum (fun n => 2 * n + 2) id (fun _ => 0) :=
+  tblLettersAt_ok .s2 (Or.inl rfl)
+
+theorem tblLetters5_ok :
+    TblGenOk clProgram tblLetters5 encNum (fun n => 2 * n + 2) id (fun _ => 0) :=
+  tblLettersAt_ok .s5 (Or.inr rfl)
 
 theorem sw1_ok : SwOk clProgram sw1 where
   hcont := rfl
-  hrvd := rfl
-  hclrF := rfl
   hclrK := rfl
+  hclrKT := rfl
   hinc := rfl
   hrstA := rfl
   hdupI := rfl
@@ -173,9 +221,8 @@ theorem sw1_ok : SwOk clProgram sw1 where
 
 theorem sw2_ok : SwOk clProgram sw2 where
   hcont := rfl
-  hrvd := rfl
-  hclrF := rfl
   hclrK := rfl
+  hclrKT := rfl
   hinc := rfl
   hrstA := rfl
   hdupI := rfl
@@ -186,9 +233,44 @@ theorem sw2_ok : SwOk clProgram sw2 where
 
 theorem sw3_ok : SwOk clProgram sw3 where
   hcont := rfl
-  hrvd := rfl
-  hclrF := rfl
   hclrK := rfl
+  hclrKT := rfl
+  hinc := rfl
+  hrstA := rfl
+  hdupI := rfl
+  hcpI := rfl
+  hexh := rfl
+  hxclr := rfl
+  hxrst := rfl
+
+theorem sw4_ok : SwOk clProgram sw4 where
+  hcont := rfl
+  hclrK := rfl
+  hclrKT := rfl
+  hinc := rfl
+  hrstA := rfl
+  hdupI := rfl
+  hcpI := rfl
+  hexh := rfl
+  hxclr := rfl
+  hxrst := rfl
+
+theorem sw5_ok : SwOk clProgram sw5 where
+  hcont := rfl
+  hclrK := rfl
+  hclrKT := rfl
+  hinc := rfl
+  hrstA := rfl
+  hdupI := rfl
+  hcpI := rfl
+  hexh := rfl
+  hxclr := rfl
+  hxrst := rfl
+
+theorem sw6_ok : SwOk clProgram sw6 where
+  hcont := rfl
+  hclrK := rfl
+  hclrKT := rfl
   hinc := rfl
   hrstA := rfl
   hdupI := rfl
@@ -219,6 +301,13 @@ theorem loc_uses_pstates (s : Sweep) (i sk bk key : Nat) (d : Ctr)
   cases d <;>
     simp [loc, locT, wst, rsts, rstsI, Clause.fPStates, Clause.fPState, fListAt, fStateAt, fNumAt, tagF, listF,
       unaryF, usesOr, usesAdd, usesNone, lstCtr]
+
+theorem locT_uses_pstates (s : Sweep) (i sk bk key tag : Nat) (d : Ctr)
+    (hd : (fPStates s).uses d = true) : locT i sk bk 0 key tag d = [] := by
+  revert hd
+  cases d <;>
+    simp [locT, wst, rsts, rstsI, Clause.fPStates, Clause.fPState, fListAt, fStateAt, fNumAt,
+      tagF, listF, unaryF, usesOr, usesAdd, usesNone, lstCtr]
 
 theorem loc_uses_rule (s : Sweep) (i sk bk rem key : Nat) (d : Ctr)
     (hd : (fRule s).uses d = true) : loc i sk bk rem key d = [] := by
@@ -319,7 +408,10 @@ theorem clPassA (s : Sweep) {bs : List Bool} {t : QueryTuple} {rest : List Bool}
 Skipping a rule is the compiled rule field; checking one reads its source as the key. -/
 
 /-- Skipping a rule, on the first two sweeps. -/
-theorem skipRule (s : Sweep) (hs : s ≠ .s3) (L : Nat) (r : RuleTuple) (x x' o : List Bool)
+theorem skipRule (s : Sweep) (hs : s ≠ .s3) (L : Nat)
+    (hdsp0 : clProgram (QLbl.sw s .dsp)
+      = loopCtr .skip (QLbl.num (.sn' s .rs) NPos.p1) (QLbl.sw s .kn1))
+    (r : RuleTuple) (x x' o : List Bool)
     (sk rem i : Nat) (hxL : x.length ≤ L) (_hrem : rem ≤ L)
     (hspec : (fRule s).spec x = some (r, x')) :
     ∃ (j : Nat) (c : List Bool), j ≤ 2 * L + 1 ∧ x = c ++ x' ∧ RunsTo clProgram j
@@ -330,10 +422,7 @@ theorem skipRule (s : Sweep) (hs : s ≠ .s3) (L : Nat) (r : RuleTuple) (x x' o 
       (cfg .start (QLbl.num (.sn' s .rs) NPos.p1) x o (loc i sk 0 rem 0)) := by
     have h := Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_cons (M := clProgram)
       (QLbl.sw s .dsp) (QLbl.num (.sn' s .rs) NPos.p1) (QLbl.sw s .kn1) Ctr.skip
-      (by cases s with
-        | s1 => rfl
-        | s2 => rfl
-        | s3 => exact absurd rfl hs)
+      hdsp0
       .start x o (loc i (sk + 1) 0 rem 0) (List.replicate sk ())
       (by rw [loc_skip_val]; exact List.replicate_succ ..)
     rw [loc_skip] at h
@@ -349,23 +438,28 @@ theorem skipRule (s : Sweep) (hs : s ≠ .s3) (L : Nat) (r : RuleTuple) (x x' o 
   exact RunsTo.trans hdsp hrule
 
 /-- Reading a rule's source as the key, on the first sweep. -/
-theorem teeSrc (L : Nat) (r : RuleTuple) (x x' o : List Bool) (sk rem i ki : Nat)
-    (hxL : x.length ≤ L) (hrem : rem ≤ L) (hspec : (fRule .s1).spec x = some (r, x'))
-    (hki : (srcKeys r)[sk]? = some ki) :
+theorem teeSrc (L : Nat) (r : RuleTuple) (x x' o : List Bool) (sk rem i : Nat)
+    (k : Nat ⊕ Nat) (hxL : x.length ≤ L) (hrem : rem ≤ L)
+    (hspec : (fRule .s1).spec x = some (r, x')) (hki : (srcKeys r)[sk]? = some k) :
     ∃ (j : Nat) (c inp : List Bool), j ≤ 2 * L + 2 ∧ x = c ++ inp ∧
       RunsTo clProgram j
         (cfg .start (QLbl.sw .s1 .dsp) x o (loc i sk 0 rem 0))
-        (cfg .start (QLbl.sw .s1 .park) inp (c.reverse ++ o) (loc i 0 0 0 ki)) := by
+        (cfg .start (QLbl.sw .s1 .park) inp (c.reverse ++ o)
+          (locT i 0 0 0 (idxOf k) (tagOf k))) := by
   -- the key is the rule's source, and `sk` must be zero
   have hsk : sk = 0 := by
     by_contra hne
-    rw [srcKeys, List.getElem?_eq_none (by simp; omega)] at hki
+    simp only [srcKeys] at hki
+    rw [List.getElem?_eq_none (by simp; omega)] at hki
     simp at hki
   subst hsk
-  have hkey : ki = r.1 := by
-    rw [srcKeys] at hki
-    simpa using hki.symm
+  have hkey : k = Sum.inl r.1 := by
+    simp only [srcKeys, List.getElem?_cons_zero, Option.some.injEq] at hki
+    exact hki.symm
   subst hkey
+  show ∃ (j : Nat) (c inp : List Bool), j ≤ 2 * L + 2 ∧ x = c ++ inp ∧
+    RunsTo clProgram j (cfg .start (QLbl.sw .s1 .dsp) x o (loc i 0 0 rem 0))
+      (cfg .start (QLbl.sw .s1 .park) inp (c.reverse ++ o) (loc i 0 0 0 r.1))
   -- the source's bits are a prefix
   obtain ⟨m1, hm1⟩ := Table.rule_source_bits (r := r) (x := x) (rest := x')
     (by rw [show fRRule.spec = (fRule .s1).spec from rfl]; exact hspec)
@@ -403,89 +497,99 @@ theorem teeSrc (L : Nat) (r : RuleTuple) (x x' o : List Bool) (sk rem i ki : Nat
 The prefix, the walk over the rules and the item's own read, assembled into what `sweep_pass`
 asks for. Every sweep uses this; only `keys`, the dispatcher and the item's read differ. -/
 
-theorem clLocate (s : Sweep) (keys : RuleTuple → List Nat) (dsp park : QLbl) (sb tb : Nat)
-    (hsb : sb + 1 ≤ clStep L) (htb : tb + 1 ≤ clStep L)
-    (hloop : clProgram (QLbl.lst (.ls' s .rules) LPos.loop) = loopCtr .c0 dsp (QLbl.sw s .exh))
-    (hskip : ∀ (r : RuleTuple) (x x' o : List Bool) (sk rem i : Nat), x.length ≤ L → rem ≤ L →
-      (fRule s).spec x = some (r, x') →
+theorem clLocate (s : Sweep) {α : Type} (sub : RLst) (subs : List α)
+    (spec : List Bool → Option (α × List Bool)) (keys : α → List (Nat ⊕ Nat))
+    (dsp park : QLbl) (sb tb pb : Nat) (hsb : sb + 1 ≤ clStep L) (htb : tb + 1 ≤ clStep L)
+    (hpb : pb ≤ clStep L) {bs : List Bool}
+    (hloop : clProgram (QLbl.lst (.ls' s sub) LPos.loop) = loopCtr .c0 dsp (QLbl.sw s .exh))
+    (hprefix : ∀ (i sk : Nat), ∃ (j : Nat) (c x y : List Bool),
+      j ≤ pb ∧ bs = c ++ x ∧ subs.length ≤ L ∧ x.length ≤ L ∧
+      decCountB spec subs.length x = some (subs, y) ∧
+      RunsTo clProgram j
+        (cfg .start (QLbl.lst (.ls' s .states) LPos.l1) bs [] (loc i sk 0 0 0))
+        (cfg .start (QLbl.lst (.ls' s sub) LPos.loop) x (c.reverse ++ []) (loc i sk 0 subs.length 0)))
+    (hskip : ∀ (a : α) (x x' o : List Bool) (sk rem i : Nat), x.length ≤ L → rem ≤ L →
+      spec x = some (a, x') →
       ∃ (j : Nat) (c : List Bool), j ≤ sb ∧ x = c ++ x' ∧ RunsTo clProgram j
-        (cfg .start dsp x o (loc i (sk + (keys r).length) 0 rem 0))
-        (cfg .start (QLbl.lst (.ls' s .rules) LPos.loop) x' (c.reverse ++ o)
-          (loc i sk 0 rem 0)))
-    (htee : ∀ (r : RuleTuple) (x x' o : List Bool) (sk rem i ki : Nat), x.length ≤ L →
-      rem ≤ L → (fRule s).spec x = some (r, x') → (keys r)[sk]? = some ki →
+        (cfg .start dsp x o (loc i (sk + (keys a).length) 0 rem 0))
+        (cfg .start (QLbl.lst (.ls' s sub) LPos.loop) x' (c.reverse ++ o) (loc i sk 0 rem 0)))
+    (htee : ∀ (a : α) (x x' o : List Bool) (sk rem i : Nat) (k : Nat ⊕ Nat), x.length ≤ L →
+      rem ≤ L → spec x = some (a, x') → (keys a)[sk]? = some k →
       ∃ (j : Nat) (c inp : List Bool), j ≤ tb ∧ x = c ++ inp ∧ RunsTo clProgram j
         (cfg .start dsp x o (loc i sk 0 rem 0))
-        (cfg .start park inp (c.reverse ++ o) (loc i 0 0 0 ki)))
-    {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) (hL : bs.length = L)
-    (i ki : Nat) (hki : (t.2.2.1.flatMap keys)[i]? = some ki) :
+        (cfg .start park inp (c.reverse ++ o) (locT i 0 0 0 (idxOf k) (tagOf k))))
+    (i : Nat) (k : Nat ⊕ Nat) (hki : (subs.flatMap keys)[i]? = some k) :
     ∃ (j : Nat) (inp o : List Bool), j ≤ clLoc L ∧ o.reverse ++ inp = bs ∧
       RunsTo clProgram j
         (cfg .start (QLbl.lst (.ls' s .states) LPos.l1) bs [] (loc i i 0 0 0))
-        (cfg .start park inp o (loc i 0 0 0 ki)) := by
-  obtain ⟨j1, cA, x, y, hj1, hbsA, hrl, hdc, hrun1⟩ := clPassA s h i i []
-  have hxL : x.length ≤ L := by
-    rw [← hL, hbsA, List.length_append]
-    omega
+        (cfg .start park inp o (locT i 0 0 0 (idxOf k) (tagOf k))) := by
+  obtain ⟨j1, cA, x, y, hj1, hbsA, hsl, hxL, hdc, hrun1⟩ := hprefix i i
   obtain ⟨j2, c2, inp, hj2, hsplit2, hrun2⟩ :=
-    Table.locate_gen (QLbl.lst (.ls' s .rules) LPos.loop) dsp park (QLbl.sw s .exh) keys
-      (fRule s).spec L sb tb hloop hskip htee t.2.2.1 x y (cA.reverse ++ [])
-      i ki i hxL (by omega) hdc hki
+    Table.locate_gen (QLbl.lst (.ls' s sub) LPos.loop) dsp park (QLbl.sw s .exh) keys
+      spec L sb tb hloop hskip htee subs x y (cA.reverse ++ []) i i k hxL hsl hdc hki
   have hout : c2.reverse ++ (cA.reverse ++ ([] : List Bool)) = (cA ++ c2).reverse := by
     simp only [List.reverse_append, List.append_nil]
   rw [hout] at hrun2
   refine ⟨j1 + j2, inp, (cA ++ c2).reverse, ?_, ?_, RunsTo.trans hrun1 hrun2⟩
-  · have hmul : t.2.2.1.length * (sb + 1) ≤ L * clStep L :=
-      Nat.mul_le_mul (by omega) (by omega)
+  · have hmul : subs.length * (sb + 1) ≤ L * clStep L := Nat.mul_le_mul (by omega) (by omega)
     have hmul2 : (L + 2) * clStep L = L * clStep L + clStep L + clStep L := by
       rw [show L + 2 = L + 1 + 1 from rfl, Nat.add_mul, Nat.add_mul, Nat.one_mul]
-    have hstep : 4 * L + 2 ≤ clStep L := by
-      rw [clStep]
-      omega
     rw [clLoc]
     omega
   · rw [List.reverse_reverse, hbsA, hsplit2, List.append_assoc]
 
-theorem clExhaust (s : Sweep) (keys : RuleTuple → List Nat) (dsp : QLbl) (sb : Nat)
-    (hsb : sb + 1 ≤ clStep L)
-    (hloop : clProgram (QLbl.lst (.ls' s .rules) LPos.loop) = loopCtr .c0 dsp (QLbl.sw s .exh))
-    (hskip : ∀ (r : RuleTuple) (x x' o : List Bool) (sk rem i : Nat), x.length ≤ L → rem ≤ L →
-      (fRule s).spec x = some (r, x') →
+theorem clExhaust (s : Sweep) {α : Type} (sub : RLst) (subs : List α)
+    (spec : List Bool → Option (α × List Bool)) (keys : α → List (Nat ⊕ Nat))
+    (dsp : QLbl) (sb pb : Nat) (hsb : sb + 1 ≤ clStep L) (hpb : pb ≤ clStep L) {bs : List Bool}
+    (hloop : clProgram (QLbl.lst (.ls' s sub) LPos.loop) = loopCtr .c0 dsp (QLbl.sw s .exh))
+    (hprefix : ∀ (i sk : Nat), ∃ (j : Nat) (c x y : List Bool),
+      j ≤ pb ∧ bs = c ++ x ∧ subs.length ≤ L ∧ x.length ≤ L ∧
+      decCountB spec subs.length x = some (subs, y) ∧
+      RunsTo clProgram j
+        (cfg .start (QLbl.lst (.ls' s .states) LPos.l1) bs [] (loc i sk 0 0 0))
+        (cfg .start (QLbl.lst (.ls' s sub) LPos.loop) x (c.reverse ++ []) (loc i sk 0 subs.length 0)))
+    (hskip : ∀ (a : α) (x x' o : List Bool) (sk rem i : Nat), x.length ≤ L → rem ≤ L →
+      spec x = some (a, x') →
       ∃ (j : Nat) (c : List Bool), j ≤ sb ∧ x = c ++ x' ∧ RunsTo clProgram j
-        (cfg .start dsp x o (loc i (sk + (keys r).length) 0 rem 0))
-        (cfg .start (QLbl.lst (.ls' s .rules) LPos.loop) x' (c.reverse ++ o)
-          (loc i sk 0 rem 0)))
-    {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) (hL : bs.length = L) :
+        (cfg .start dsp x o (loc i (sk + (keys a).length) 0 rem 0))
+        (cfg .start (QLbl.lst (.ls' s sub) LPos.loop) x' (c.reverse ++ o) (loc i sk 0 rem 0))) :
     ∃ (j : Nat) (inp o : List Bool), j ≤ clLoc L ∧ o.reverse ++ inp = bs ∧
       RunsTo clProgram j
         (cfg .start (QLbl.lst (.ls' s .states) LPos.l1) bs []
-          (loc (t.2.2.1.flatMap keys).length (t.2.2.1.flatMap keys).length 0 0 0))
-        (cfg .start (QLbl.sw s .exh) inp o
-          (loc (t.2.2.1.flatMap keys).length 0 0 0 0)) := by
-  obtain ⟨j1, cA, x, y, hj1, hbsA, hrl, hdc, hrun1⟩ :=
-    clPassA s h (t.2.2.1.flatMap keys).length (t.2.2.1.flatMap keys).length []
-  have hxL : x.length ≤ L := by
-    rw [← hL, hbsA, List.length_append]
-    omega
+          (loc (subs.flatMap keys).length (subs.flatMap keys).length 0 0 0))
+        (cfg .start (QLbl.sw s .exh) inp o (loc (subs.flatMap keys).length 0 0 0 0)) := by
+  obtain ⟨j1, cA, x, y, hj1, hbsA, hsl, hxL, hdc, hrun1⟩ :=
+    hprefix (subs.flatMap keys).length (subs.flatMap keys).length
   obtain ⟨j2, c2, hj2, hsplit2, hrun2⟩ :=
-    Table.exhaust_gen (QLbl.lst (.ls' s .rules) LPos.loop) dsp (QLbl.sw s .exh) keys
-      (fRule s).spec L sb hloop hskip t.2.2.1 x y (cA.reverse ++ [])
-      (t.2.2.1.flatMap keys).length (t.2.2.1.flatMap keys).length hxL (by omega) hdc le_rfl
+    Table.exhaust_gen (QLbl.lst (.ls' s sub) LPos.loop) dsp (QLbl.sw s .exh) keys
+      spec L sb hloop hskip subs x y (cA.reverse ++ [])
+      (subs.flatMap keys).length (subs.flatMap keys).length hxL hsl hdc (Nat.le_refl _)
   rw [Nat.sub_self] at hrun2
   have hout : c2.reverse ++ (cA.reverse ++ ([] : List Bool)) = (cA ++ c2).reverse := by
     simp only [List.reverse_append, List.append_nil]
   rw [hout] at hrun2
   refine ⟨j1 + j2, y, (cA ++ c2).reverse, ?_, ?_, RunsTo.trans hrun1 hrun2⟩
-  · have hmul : t.2.2.1.length * (sb + 1) ≤ L * clStep L :=
-      Nat.mul_le_mul (by omega) (by omega)
+  · have hmul : subs.length * (sb + 1) ≤ L * clStep L := Nat.mul_le_mul (by omega) (by omega)
     have hmul2 : (L + 2) * clStep L = L * clStep L + clStep L + clStep L := by
       rw [show L + 2 = L + 1 + 1 from rfl, Nat.add_mul, Nat.add_mul, Nat.one_mul]
-    have hstep : 4 * L + 3 ≤ clStep L := by
-      rw [clStep]
-      omega
     rw [clLoc]
     omega
   · rw [List.reverse_reverse, hbsA, hsplit2, List.append_assoc]
+
+/-- The rules list, as the subject of a sweep's traversal. -/
+theorem clPrefixRules (s : Sweep) {bs : List Bool} {t : QueryTuple}
+    (h : specQuery bs = some (t, [])) (hL : bs.length = L) (i sk : Nat) :
+    ∃ (j : Nat) (c x y : List Bool),
+      j ≤ 4 * L + 2 ∧ bs = c ++ x ∧ t.2.2.1.length ≤ L ∧ x.length ≤ L ∧
+      decCountB (fRule s).spec t.2.2.1.length x = some (t.2.2.1, y) ∧
+      RunsTo clProgram j
+        (cfg .start (QLbl.lst (.ls' s .states) LPos.l1) bs [] (loc i sk 0 0 0))
+        (cfg .start (QLbl.lst (.ls' s .rules) LPos.loop) x (c.reverse ++ [])
+          (loc i sk 0 t.2.2.1.length 0)) := by
+  obtain ⟨j1, cA, x, y, hj1, hbsA, hrl, hdc, hrun1⟩ := clPassA s h i sk []
+  refine ⟨j1, cA, x, y, by omega, hbsA, by omega, ?_, hdc, hrun1⟩
+  rw [← hL, hbsA, List.length_append]
+  omega
 
 /-! ## The sizes the bounds need
 
@@ -555,7 +659,7 @@ theorem tgt_bits (r : RuleTuple) (tg : TargetTuple) (htg : tg ∈ r.2.2) :
   rw [Grammar.length_encNum] at h4
   omega
 
-/-! ## The first sweep, as a pass -/
+/-! ## The tables -/
 
 /-- The declared-states table, as a sweep's scan sees it. -/
 theorem statesTable {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
@@ -566,7 +670,7 @@ theorem statesTable {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (
     show _ = encNum ((toQuery t).states).length ++ (((toQuery t).states).flatMap encStateB ++ r1)
     rfl⟩
 
-/-- Every declared state's index is bounded by the input length. -/
+/-- Every declared state's index, and their number, is bounded by the input length. -/
 theorem states_idx_le {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
     (∀ i ∈ t.1.map idxOf, i ≤ bs.length) ∧ t.1.length ≤ bs.length := by
   obtain ⟨r1, hdec⟩ := statesTable h
@@ -585,15 +689,76 @@ theorem states_idx_le {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some
     rw [hflat] at *
     omega
 
-/-- The hits of the declared-states table are the key's memberships. -/
-theorem hits_states (t : QueryTuple) (ki : Nat) :
-    0 < countHits ki 0 idxOf tagOf t.1 ↔ (decide ((Sum.inl ki : Nat ⊕ Nat) ∈ t.1)) = true := by
-  have h : countHits ki 0 idxOf tagOf t.1
-      = countMatches (Sum.inl ki : Nat ⊕ Nat) t.1 :=
-    Silmaril.Proofs.Computability.Pds.Work.countHits_state (Sum.inl ki) t.1
-  rw [h]
-  rw [Silmaril.Proofs.Computability.Pds.Work.countMatches_pos_iff]
+/-! ## The verdicts, as `sweep_pass` wants them -/
+
+/-- Two bits of the encoding are always there, which is all the clearing costs need. -/
+theorem bs_pos {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    2 ≤ bs.length := by
+  obtain ⟨r1, hdec⟩ := statesTable h
+  rw [hdec, List.length_append, Grammar.length_encNum]
+  omega
+
+/-- The membership verdict, on a key the table contains. -/
+theorem goodPlain (site : SwSite QLbl) (bs : List Bool)
+    (hrvd : clProgram site.rvd = flagContStmt site.clrF)
+    (hclrF : clProgram site.clrF = clearStmt .flag site.clrF site.clrK)
+    (i : Nat) (k : Nat ⊕ Nat) (m : Nat) (hm : 0 < m) (hmle : m ≤ bs.length)
+    (htag : tagOf k ≤ bs.length) :
+    ∃ (j tt : Nat), j ≤ bs.length + 2 ∧ tt ≤ bs.length ∧ RunsTo clProgram j
+      (cfg .start site.rvd [] bs.reverse (vflT i m (idxOf k) (tagOf k)))
+      (cfg .start site.clrK [] bs.reverse (vflT i 0 (idxOf k) tt)) := by
+  obtain ⟨hg, -⟩ := Table.verdict_plain site bs hrvd hclrF i m (idxOf k) (tagOf k)
+  obtain ⟨j, hj, hrun⟩ := hg hm
+  exact ⟨j, tagOf k, by omega, htag, hrun⟩
+
+/-- And on one it does not. -/
+theorem badPlain (site : SwSite QLbl) (bs : List Bool)
+    (hrvd : clProgram site.rvd = flagContStmt site.clrF)
+    (hclrF : clProgram site.clrF = clearStmt .flag site.clrF site.clrK)
+    (i : Nat) (k : Nat ⊕ Nat) (m : Nat) (hm : m = 0) :
+    ∃ (j : Nat) (c : TM2.Cfg alph QLbl St), j ≤ bs.length + 2 ∧ RunsTo clProgram j
+      (cfg .start site.rvd [] bs.reverse (vflT i m (idxOf k) (tagOf k))) c ∧ Halted clProgram c ∧
+      accepts c = false := by
+  obtain ⟨-, hbd⟩ := Table.verdict_plain site bs hrvd hclrF i m (idxOf k) (tagOf k)
+  obtain ⟨j, c, hj, hrun, hhalt, hacc⟩ := hbd hm
+  exact ⟨j, c, by omega, hrun, hhalt, hacc⟩
+
+/-! ## The first sweep, as a pass -/
+
+/-- The declared-states table's hits are the **tagged** key's membership. -/
+theorem hits_states (t : QueryTuple) (k : Nat ⊕ Nat) :
+    0 < countHits (idxOf k) (tagOf k) idxOf tagOf t.1 ↔ (decide (k ∈ t.1)) = true := by
+  rw [Silmaril.Proofs.Computability.Pds.Work.countHits_state k t.1,
+    Silmaril.Proofs.Computability.Pds.Work.countMatches_pos_iff]
   simp
+
+/-- The alphabet table's hits are an untagged key's membership. -/
+theorem hits_letters (t : QueryTuple) (k : Nat ⊕ Nat) (hk : tagOf k = 0) :
+    0 < countHits (idxOf k) (tagOf k) id (fun _ => 0) t.2.1
+      ↔ (decide (idxOf k ∈ t.2.1)) = true := by
+  rw [hk, Silmaril.Proofs.Computability.Pds.Work.countHits_num_pos]
+  simp
+
+/-- Sweep one's and two's keys are control roots, so their tag is zero. -/
+theorem srcKeys_tag (r : RuleTuple) (k : Nat ⊕ Nat) (hk : k ∈ srcKeys r) : tagOf k = 0 := by
+  simp only [srcKeys, List.mem_singleton] at hk
+  rw [hk]
+  rfl
+
+theorem popKeys_tag (r : RuleTuple) (k : Nat ⊕ Nat) (hk : k ∈ popKeys r) : tagOf k = 0 := by
+  simp only [popKeys, List.mem_singleton] at hk
+  rw [hk]
+  rfl
+
+theorem locKeys_tag (r : RuleTuple) (k : Nat ⊕ Nat) (hk : k ∈ locKeys r) : tagOf k = 0 := by
+  obtain ⟨tg, -, hv⟩ := List.mem_map.1 (by rw [locKeys] at hk; exact hk)
+  rw [← hv]
+  rfl
+
+theorem eletKeys_tag (e : EdgeTuple) (k : Nat ⊕ Nat) (hk : k ∈ eletKeys e) : tagOf k = 0 := by
+  simp only [eletKeys, List.mem_singleton] at hk
+  rw [hk]
+  rfl
 
 /-- The first sweep's key list has one entry per rule. -/
 theorem srcKeys_len (rs : List RuleTuple) : (rs.flatMap srcKeys).length = rs.length := by
@@ -616,49 +781,70 @@ theorem popKeys_len (rs : List RuleTuple) : (rs.flatMap popKeys).length = rs.len
 theorem pass1 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
     Pass clProgram bs (QLbl.lst (.ls' .s1 .states) LPos.l1)
       (QLbl.lst (.ls' .s2 .states) LPos.l1) (clSweep bs.length)
-      ((t.2.2.1.flatMap srcKeys).all fun ki => decide ((Sum.inl ki : Nat ⊕ Nat) ∈ t.1)) := by
+      ((t.2.2.1.flatMap srcKeys).all fun k => decide (k ∈ t.1)) := by
   obtain ⟨r1, hdec⟩ := statesTable h
   obtain ⟨hitems, hasle⟩ := states_idx_le h
+  have hbs2 := bs_pos h
   have hks : (t.2.2.1.flatMap srcKeys).length ≤ bs.length := by
     rw [srcKeys_len]
     obtain ⟨j1, cA, x, y, hj1, hbsA, hrl, hdc, hrun1⟩ := clPassA .s1 h 0 0 []
     omega
-  have hkle : ∀ ki ∈ t.2.2.1.flatMap srcKeys, ki ≤ bs.length := by
-    intro ki hki
-    obtain ⟨r, hr, hmem⟩ := List.mem_flatMap.1 hki
+  have hkle : ∀ k ∈ t.2.2.1.flatMap srcKeys, idxOf k ≤ bs.length := by
+    intro k hk
+    obtain ⟨r, hr, hmem⟩ := List.mem_flatMap.1 hk
     have h1 := rules_bits h r hr
     have h2 := src_bits r
-    have h3 : ki = r.1 := by
-      rw [srcKeys] at hmem
-      simpa using hmem
+    have h3 : k = Sum.inl r.1 := by
+      simp only [srcKeys, List.mem_singleton] at hmem
+      exact hmem
+    rw [h3]
+    show r.1 ≤ bs.length
     omega
-  have hp := Table.sweep_pass sw1 sw1_ok (tblStates_ok .s1 (by decide)) bs []
+  have hp := Table.sweep_pass sw1 sw1_ok (tblStates_ok .s1 (by decide) (by decide)) bs []
     bs r1 t.1 0 (by rw [List.nil_append]) hdec
-    (fun i ki => by
+    (fun i ki ti => by
       rw [List.reverse_nil]
       exact RunsTo.refl clProgram _)
-    hasle hitems (clLoc bs.length) (t.2.2.1.flatMap srcKeys)
-    (fun ki => decide ((Sum.inl ki : Nat ⊕ Nat) ∈ t.1)) hks hkle (hits_states t)
-    (fun i ki hki =>
-      clLocate .s1 srcKeys (QLbl.sw .s1 .dsp) (QLbl.sw .s1 .park) (2 * bs.length + 1)
-        (2 * bs.length + 2) (by rw [clStep]; omega) (by rw [clStep]; omega) rfl
+    hasle hitems (clLoc bs.length) (bs.length + 2) le_rfl (t.2.2.1.flatMap srcKeys)
+    (fun k => decide (k ∈ t.1)) hks hkle
+    (fun i k hmem hok => by
+      obtain ⟨r, hr, hm⟩ := List.mem_flatMap.1 hmem
+      refine goodPlain sw1 bs rfl rfl i k _ ((hits_states t k).2 hok) ?_ ?_
+      · have := Silmaril.Proofs.Computability.Pds.Work.countHits_le (idxOf k) (tagOf k) idxOf
+          tagOf t.1
+        omega
+      · rw [srcKeys_tag r k hm]
+        omega)
+    (fun i k hmem hok => by
+      refine badPlain sw1 bs rfl rfl i k _ ?_
+      by_contra hne
+      have := (hits_states t k).1 (by omega)
+      rw [hok] at this
+      simp at this)
+    (fun i k hki =>
+      clLocate .s1 .rules t.2.2.1 (fRule .s1).spec srcKeys (QLbl.sw .s1 .dsp)
+        (QLbl.sw .s1 .park) (2 * bs.length + 1) (2 * bs.length + 2) (4 * bs.length + 2)
+        (by rw [clStep]; omega) (by rw [clStep]; omega) (by rw [clStep]; omega) rfl
+        (clPrefixRules .s1 h rfl)
         (fun r x x' o sk rem i hxL hrem hspec => by
-          have h' := skipRule .s1 (by decide) bs.length r x x' o sk rem i hxL hrem hspec
+          have h' := skipRule .s1 (by decide) bs.length rfl r x x' o sk rem i hxL hrem hspec
           rw [show (srcKeys r).length = 1 from rfl]
           exact h')
-        (fun r x x' o sk rem i ki hxL hrem hspec hki =>
-          teeSrc bs.length r x x' o sk rem i ki hxL hrem hspec hki)
-        h rfl i ki hki)
-    (clExhaust .s1 srcKeys (QLbl.sw .s1 .dsp) (2 * bs.length + 1) (by rw [clStep]; omega) rfl
+        (fun r x x' o sk rem i k hxL hrem hspec hki' =>
+          teeSrc bs.length r x x' o sk rem i k hxL hrem hspec hki')
+        i k hki)
+    (clExhaust .s1 .rules t.2.2.1 (fRule .s1).spec srcKeys (QLbl.sw .s1 .dsp)
+      (2 * bs.length + 1) (4 * bs.length + 2) (by rw [clStep]; omega) (by rw [clStep]; omega)
+      rfl (clPrefixRules .s1 h rfl)
       (fun r x x' o sk rem i hxL hrem hspec => by
-        have h' := skipRule .s1 (by decide) bs.length r x x' o sk rem i hxL hrem hspec
+        have h' := skipRule .s1 (by decide) bs.length rfl r x x' o sk rem i hxL hrem hspec
         rw [show (srcKeys r).length = 1 from rfl]
-        exact h') h rfl)
+        exact h'))
   have hp2 : Pass clProgram bs (QLbl.lst (.ls' .s1 .states) LPos.l1)
       (QLbl.lst (.ls' .s2 .states) LPos.l1)
       (((t.2.2.1.flatMap srcKeys).length + 1) *
         (swRound bs.length (clLoc bs.length) 0 + (3 * bs.length + 4)))
-      ((t.2.2.1.flatMap srcKeys).all fun ki => decide ((Sum.inl ki : Nat ⊕ Nat) ∈ t.1)) := hp
+      ((t.2.2.1.flatMap srcKeys).all fun k => decide (k ∈ t.1)) := hp
   refine Table.Pass.mono hp2 ?_
   have hmul : ((t.2.2.1.flatMap srcKeys).length + 1) *
       (swRound bs.length (clLoc bs.length) 0 + (3 * bs.length + 4))
@@ -702,22 +888,27 @@ theorem rule_parts {r : RuleTuple} {x x' : List Bool} (h : fQRule.spec x = some 
           exact Grammar.specNum_sound v1.2 v2.1 v2.2 h2
 
 /-- Reading a rule's popped symbol as the key, on the second sweep. -/
-theorem teePop (L : Nat) (r : RuleTuple) (x x' o : List Bool) (sk rem i ki : Nat)
-    (hxL : x.length ≤ L) (hrem : rem ≤ L) (hspec : (fRule .s2).spec x = some (r, x'))
-    (hki : (popKeys r)[sk]? = some ki) :
+theorem teePop (L : Nat) (r : RuleTuple) (x x' o : List Bool) (sk rem i : Nat)
+    (k : Nat ⊕ Nat) (hxL : x.length ≤ L) (hrem : rem ≤ L)
+    (hspec : (fRule .s2).spec x = some (r, x')) (hki : (popKeys r)[sk]? = some k) :
     ∃ (j : Nat) (c inp : List Bool), j ≤ 3 * L + 2 ∧ x = c ++ inp ∧
       RunsTo clProgram j
         (cfg .start (QLbl.sw .s2 .dsp) x o (loc i sk 0 rem 0))
-        (cfg .start (QLbl.sw .s2 .park) inp (c.reverse ++ o) (loc i 0 0 0 ki)) := by
+        (cfg .start (QLbl.sw .s2 .park) inp (c.reverse ++ o)
+          (locT i 0 0 0 (idxOf k) (tagOf k))) := by
   have hsk : sk = 0 := by
     by_contra hne
-    rw [popKeys, List.getElem?_eq_none (by simp; omega)] at hki
+    simp only [popKeys] at hki
+    rw [List.getElem?_eq_none (by simp; omega)] at hki
     simp at hki
   subst hsk
-  have hkey : ki = r.2.1 := by
-    rw [popKeys] at hki
-    simpa using hki.symm
+  have hkey : k = Sum.inl r.2.1 := by
+    simp only [popKeys, List.getElem?_cons_zero, Option.some.injEq] at hki
+    exact hki.symm
   subst hkey
+  show ∃ (j : Nat) (c inp : List Bool), j ≤ 3 * L + 2 ∧ x = c ++ inp ∧
+    RunsTo clProgram j (cfg .start (QLbl.sw .s2 .dsp) x o (loc i 0 0 rem 0))
+      (cfg .start (QLbl.sw .s2 .park) inp (c.reverse ++ o) (loc i 0 0 0 r.2.1))
   obtain ⟨m1, m2, hs1, hs2, hb1, hb2⟩ := rule_parts (r := r) (x := x) (x' := x')
     (by rw [show fQRule.spec = (fRule .s2).spec from rfl]; exact hspec)
   have hdsp : RunsTo clProgram 1 (cfg .start (QLbl.sw .s2 .dsp) x o (loc i 0 0 rem 0))
@@ -817,21 +1008,24 @@ letter — the same traversal, a different key, and the **alphabet** as the tabl
 theorem pass2 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
     Pass clProgram bs (QLbl.lst (.ls' .s2 .states) LPos.l1)
       (QLbl.lst (.ls' .s3 .states) LPos.l1) (clSweep bs.length)
-      ((t.2.2.1.flatMap popKeys).all fun ki => decide (ki ∈ t.2.1)) := by
+      ((t.2.2.1.flatMap popKeys).all fun k => decide (idxOf k ∈ t.2.1)) := by
   obtain ⟨mid, r2, hb, hm, hspec⟩ := lettersTable h
   obtain ⟨hitems, hasle⟩ := letters_le h
+  have hbs2 := bs_pos h
   have hks : (t.2.2.1.flatMap popKeys).length ≤ bs.length := by
     rw [popKeys_len]
     obtain ⟨j1, cA, x, y, hj1, hbsA, hrl, hdc, hrun1⟩ := clPassA .s2 h 0 0 []
     omega
-  have hkle : ∀ ki ∈ t.2.2.1.flatMap popKeys, ki ≤ bs.length := by
-    intro ki hki
-    obtain ⟨r, hr, hmem⟩ := List.mem_flatMap.1 hki
+  have hkle : ∀ k ∈ t.2.2.1.flatMap popKeys, idxOf k ≤ bs.length := by
+    intro k hk
+    obtain ⟨r, hr, hmem⟩ := List.mem_flatMap.1 hk
     have h1 := rules_bits h r hr
     have h2 := pop_bits r
-    have h3 : ki = r.2.1 := by
-      rw [popKeys] at hmem
-      simpa using hmem
+    have h3 : k = Sum.inl r.2.1 := by
+      simp only [popKeys, List.mem_singleton] at hmem
+      exact hmem
+    rw [h3]
+    show r.2.1 ≤ bs.length
     omega
   have hcost : (fPStates .s2).cost t.1 ≤ 2 * bs.length + 2 := by
     have h1 := (fPStates_valid .s2).cost_le t.1
@@ -840,37 +1034,53 @@ theorem pass2 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])
     omega
   have hp := Table.sweep_pass sw2 sw2_ok tblLetters_ok bs ((fPStates .s2).enc t.1) mid r2
     t.2.1 ((fPStates .s2).cost t.1) hb hm
-    (fun i ki => by
-      have h' := (fPStates_valid .s2).run t.1 bs mid [] (loc i 0 0 0 ki) hspec
-        (fun d hd => loc_uses_pstates .s2 i 0 0 ki d hd)
+    (fun i ki ti => by
+      have h' := (fPStates_valid .s2).run t.1 bs mid [] (locT i 0 0 0 ki ti) hspec
+        (fun d hd => locT_uses_pstates .s2 i 0 0 ki ti d hd)
       rw [List.append_nil] at h'
       exact h')
-    hasle hitems (clLoc bs.length) (t.2.2.1.flatMap popKeys)
-    (fun ki => decide (ki ∈ t.2.1)) hks hkle
-    (fun ki => by
-      have h' := Silmaril.Proofs.Computability.Pds.Work.countHits_num_pos ki t.2.1
-      rw [h']
-      simp)
-    (fun i ki hki =>
-      clLocate .s2 popKeys (QLbl.sw .s2 .dsp) (QLbl.sw .s2 .park) (2 * bs.length + 1)
-        (3 * bs.length + 2) (by rw [clStep]; omega) (by rw [clStep]; omega) rfl
+    hasle hitems (clLoc bs.length) (bs.length + 2) le_rfl (t.2.2.1.flatMap popKeys)
+    (fun k => decide (idxOf k ∈ t.2.1)) hks hkle
+    (fun i k hmem hok => by
+      obtain ⟨r, hr, hmm⟩ := List.mem_flatMap.1 hmem
+      refine goodPlain sw2 bs rfl rfl i k _
+        ((hits_letters t k (popKeys_tag r k hmm)).2 hok) ?_ ?_
+      · have := Silmaril.Proofs.Computability.Pds.Work.countHits_le (idxOf k) (tagOf k) id
+          (fun _ => 0) t.2.1
+        omega
+      · rw [popKeys_tag r k hmm]
+        omega)
+    (fun i k hmem hok => by
+      obtain ⟨r, hr, hmm⟩ := List.mem_flatMap.1 hmem
+      refine badPlain sw2 bs rfl rfl i k _ ?_
+      by_contra hne
+      have := (hits_letters t k (popKeys_tag r k hmm)).1 (by omega)
+      rw [hok] at this
+      simp at this)
+    (fun i k hki =>
+      clLocate .s2 .rules t.2.2.1 (fRule .s2).spec popKeys (QLbl.sw .s2 .dsp)
+        (QLbl.sw .s2 .park) (2 * bs.length + 1) (3 * bs.length + 2) (4 * bs.length + 2)
+        (by rw [clStep]; omega) (by rw [clStep]; omega) (by rw [clStep]; omega) rfl
+        (clPrefixRules .s2 h rfl)
         (fun r x x' o sk rem i hxL hrem hspec' => by
-          have h' := skipRule .s2 (by decide) bs.length r x x' o sk rem i hxL hrem hspec'
+          have h' := skipRule .s2 (by decide) bs.length rfl r x x' o sk rem i hxL hrem hspec'
           rw [show (popKeys r).length = 1 from rfl]
           exact h')
-        (fun r x x' o sk rem i ki hxL hrem hspec' hki' =>
-          teePop bs.length r x x' o sk rem i ki hxL hrem hspec' hki')
-        h rfl i ki hki)
-    (clExhaust .s2 popKeys (QLbl.sw .s2 .dsp) (2 * bs.length + 1) (by rw [clStep]; omega) rfl
+        (fun r x x' o sk rem i k hxL hrem hspec' hki' =>
+          teePop bs.length r x x' o sk rem i k hxL hrem hspec' hki')
+        i k hki)
+    (clExhaust .s2 .rules t.2.2.1 (fRule .s2).spec popKeys (QLbl.sw .s2 .dsp)
+      (2 * bs.length + 1) (4 * bs.length + 2) (by rw [clStep]; omega) (by rw [clStep]; omega)
+      rfl (clPrefixRules .s2 h rfl)
       (fun r x x' o sk rem i hxL hrem hspec' => by
-        have h' := skipRule .s2 (by decide) bs.length r x x' o sk rem i hxL hrem hspec'
+        have h' := skipRule .s2 (by decide) bs.length rfl r x x' o sk rem i hxL hrem hspec'
         rw [show (popKeys r).length = 1 from rfl]
-        exact h') h rfl)
+        exact h'))
   have hp2 : Pass clProgram bs (QLbl.lst (.ls' .s2 .states) LPos.l1)
       (QLbl.lst (.ls' .s3 .states) LPos.l1)
       (((t.2.2.1.flatMap popKeys).length + 1) *
         (swRound bs.length (clLoc bs.length) ((fPStates .s2).cost t.1) + (3 * bs.length + 4)))
-      ((t.2.2.1.flatMap popKeys).all fun ki => decide (ki ∈ t.2.1)) := hp
+      ((t.2.2.1.flatMap popKeys).all fun k => decide (idxOf k ∈ t.2.1)) := hp
   refine Table.Pass.mono hp2 ?_
   have hmul : ((t.2.2.1.flatMap popKeys).length + 1) *
       (swRound bs.length (clLoc bs.length) ((fPStates .s2).cost t.1) + (3 * bs.length + 4))
@@ -1015,20 +1225,21 @@ theorem s3_skipTargets (L i rem : Nat) :
 /-- **Locating a target inside a rule**: the inner loop skips targets until the countdown is
 spent, and the target it stops at has its control location read as the key. -/
 theorem s3_locateTarget (L i rem : Nat) :
-    ∀ (ts : List TargetTuple) (x y o : List Bool) (sk ki : Nat), x.length ≤ L → rem ≤ L →
-      decCountB (fTarget .s3).spec ts.length x = some (ts, y) →
-      (ts.map fun tg => tg.1)[sk]? = some ki →
+    ∀ (ts : List TargetTuple) (x y o : List Bool) (sk : Nat) (k : Nat ⊕ Nat), x.length ≤ L →
+      rem ≤ L → decCountB (fTarget .s3).spec ts.length x = some (ts, y) →
+      (ts.map fun tg => (Sum.inl tg.1 : Nat ⊕ Nat))[sk]? = some k →
       ∃ (j : Nat) (c inp : List Bool), j ≤ ts.length * (2 * L + 3) + (2 * L + 5) ∧
         x = c ++ inp ∧
         RunsTo clProgram j
           (cfg .start (QLbl.lst (.ls' .s3 .targets) LPos.loop) x o
             (locI i sk 0 ts.length rem 0))
-          (cfg .start (QLbl.sw .s3 .park) inp (c.reverse ++ o) (loc i 0 0 0 ki)) := by
+          (cfg .start (QLbl.sw .s3 .park) inp (c.reverse ++ o)
+            (locT i 0 0 0 (idxOf k) (tagOf k))) := by
   intro ts
   induction ts with
-  | nil => intro x y o sk ki _ _ _ hk; simp at hk
+  | nil => intro x y o sk k _ _ _ hk; simp at hk
   | cons tg ts ih =>
-    intro x y o sk ki hxL hrem hc hk
+    intro x y o sk k hxL hrem hc hk
     have hlen : (tg :: ts).length = ts.length + 1 := by simp
     rw [hlen, decCountB] at hc
     have hmul : (ts.length + 1) * (2 * L + 3) = ts.length * (2 * L + 3) + (2 * L + 3) :=
@@ -1058,7 +1269,7 @@ theorem s3_locateTarget (L i rem : Nat) :
         cases sk with
         | zero =>
           -- this target carries the key
-          have hki : ki = tg.1 := by
+          have hki : k = Sum.inl tg.1 := by
             simp only [List.map_cons, List.getElem?_cons_zero, Option.some.injEq] at hk
             exact hk.symm
           subst hki
@@ -1127,7 +1338,7 @@ theorem s3_locateTarget (L i rem : Nat) :
               hclr1) hclr0
         | succ sk' =>
           -- skip this target
-          have hk' : (ts.map fun tg => tg.1)[sk']? = some ki := by
+          have hk' : (ts.map fun tg => (Sum.inl tg.1 : Nat ⊕ Nat))[sk']? = some k := by
             simpa using hk
           have hdsp : RunsTo clProgram 1
               (cfg .start (QLbl.sw .s3 .tdsp) x o (locI i (sk' + 1) 0 ts.length rem 0))
@@ -1152,7 +1363,7 @@ theorem s3_locateTarget (L i rem : Nat) :
             rw [hsound, List.length_append] at hxL
             omega
           obtain ⟨j2, c2, inp, hj2, hsp2, hrun2⟩ :=
-            ih w.2 y (((fTarget .s3).enc tg).reverse ++ o) sk' ki hw2L hrem h2' hk'
+            ih w.2 y (((fTarget .s3).enc tg).reverse ++ o) sk' k hw2L hrem h2' hk'
           refine ⟨1 + 1 + (fTarget .s3).cost tg + j2, (fTarget .s3).enc tg ++ c2, inp, ?_, ?_,
             ?_⟩
           · simp only [List.length_cons]
@@ -1270,20 +1481,22 @@ theorem s3_skip (L : Nat) (r : RuleTuple) (x x' o : List Bool) (sk rem i : Nat)
   exact hchain
 
 /-- Reading a target's control location as the key, on the third sweep. -/
-theorem s3_tee (L : Nat) (r : RuleTuple) (x x' o : List Bool) (sk rem i ki : Nat)
-    (hxL : x.length ≤ L) (hrem : rem ≤ L) (hspec : (fRule .s3).spec x = some (r, x'))
-    (hki : (locKeys r)[sk]? = some ki) :
+theorem s3_tee (L : Nat) (r : RuleTuple) (x x' o : List Bool) (sk rem i : Nat)
+    (k : Nat ⊕ Nat) (hxL : x.length ≤ L) (hrem : rem ≤ L)
+    (hspec : (fRule .s3).spec x = some (r, x')) (hki : (locKeys r)[sk]? = some k) :
     ∃ (j : Nat) (c inp : List Bool), j ≤ L * (2 * L + 3) + (6 * L + 11) ∧ x = c ++ inp ∧
       RunsTo clProgram j
         (cfg .start (QLbl.num (.sn' .s3 .rs) NPos.p1) x o (loc i sk 0 rem 0))
-        (cfg .start (QLbl.sw .s3 .park) inp (c.reverse ++ o) (loc i 0 0 0 ki)) := by
+        (cfg .start (QLbl.sw .s3 .park) inp (c.reverse ++ o)
+          (locT i 0 0 0 (idxOf k) (tagOf k))) := by
   obtain ⟨m3, cpre, hb, htsle, hdc, hrun1⟩ := s3_rulePrefix L r x x' o sk rem i hxL hspec
   have hm3L : m3.length ≤ L := by
     rw [hb, List.length_append] at hxL
     omega
   obtain ⟨j2, c2, inp, hj2, hsp2, hrun2⟩ :=
-    s3_locateTarget L i rem r.2.2 m3 x' (cpre.reverse ++ o) sk ki hm3L hrem hdc
-      (by rw [← locKeys]; exact hki)
+    s3_locateTarget L i rem r.2.2 m3 x' (cpre.reverse ++ o) sk k hm3L hrem hdc
+      (by rw [show (r.2.2.map fun tg => (Sum.inl tg.1 : Nat ⊕ Nat)) = locKeys r from rfl];
+          exact hki)
   have hle1 : 2 * r.1 + 2 ≤ L := by
     have h := src_bits r
     have h3 : x = fQRule.enc r ++ x' := fQRule_valid.sound r x x' hspec
@@ -1302,88 +1515,99 @@ theorem s3_tee (L : Nat) (r : RuleTuple) (x x' o : List Bool) (sk rem i ki : Nat
   rw [List.reverse_append, List.append_assoc]
   exact hchain
 
+/-- Every key a sweep over the rules' targets checks is bounded by the input length. -/
+theorem locKeys_le {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (k : Nat ⊕ Nat) (hk : k ∈ t.2.2.1.flatMap locKeys) : idxOf k ≤ bs.length := by
+  obtain ⟨r, hr, hmem⟩ := List.mem_flatMap.1 hk
+  obtain ⟨tg, htg, hval⟩ := List.mem_map.1 (by rw [locKeys] at hmem; exact hmem)
+  have h1 := rules_bits h r hr
+  have h2 := tgt_bits r tg htg
+  rw [← hval]
+  show tg.1 ≤ bs.length
+  omega
+
+/-- And there are no more of them than the encoding has bits. -/
+theorem locKeys_len_le {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    (t.2.2.1.flatMap locKeys).length ≤ bs.length := by
+  obtain ⟨j1, cA, x, y, hj1, hbsA, hrl, hdc, hrun1⟩ := clPassA .s3 h 0 0 []
+  have hsound : x = t.2.2.1.flatMap (fRule .s3).enc ++ y :=
+    Silmaril.Proofs.Computability.Pds.Grammar.decCountB_sound fQRule.spec fQRule.enc
+      (fun a bs' rest' hh => fQRule_valid.sound a bs' rest' hh) t.2.2.1.length x t.2.2.1 y hdc
+  have hflat : (t.2.2.1.flatMap locKeys).length
+      ≤ (t.2.2.1.flatMap (fRule .s3).enc).length := by
+    clear hsound hdc hrun1 hbsA hj1
+    induction t.2.2.1 with
+    | nil => simp
+    | cons r rs ih =>
+      rw [List.flatMap_cons, List.flatMap_cons, List.length_append, List.length_append]
+      have h1 : (locKeys r).length ≤ ((fRule .s3).enc r).length := by
+        have h2 : ((fRule .s3).enc r).length = (fQRule.enc r).length := rfl
+        have h3 : (fQRule.enc r).length
+            = (encNum r.1).length
+              + ((encNum r.2.1).length + (encListB encTargetB r.2.2).length) := by
+          show (encNum r.1 ++ (encNum r.2.1 ++ encListB encTargetB r.2.2)).length = _
+          simp only [List.length_append]
+        have h4 : (encListB encTargetB r.2.2).length
+            = (encNum r.2.2.length).length + (r.2.2.flatMap encTargetB).length := by
+          show (encNum r.2.2.length ++ r.2.2.flatMap encTargetB).length = _
+          simp only [List.length_append]
+        have h5 : r.2.2.length ≤ (r.2.2.flatMap encTargetB).length :=
+          len_le_flat encTargetB (fun tg => by
+            show 1 ≤ (encNum tg.1 ++ encListB encNum tg.2).length
+            rw [List.length_append, Grammar.length_encNum]
+            omega) r.2.2
+        rw [locKeys, List.length_map, h2, h3, h4]
+        omega
+      omega
+  have h2 : bs.length = cA.length + x.length := by rw [hbsA, List.length_append]
+  have h3 : x.length = (t.2.2.1.flatMap (fRule .s3).enc).length + y.length := by
+    rw [hsound, List.length_append]
+  omega
+
 /-- **The third sweep is a pass**: it decides that every target of every rule has a declared
 control location. -/
 theorem pass3 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
-    Pass clProgram bs (QLbl.lst (.ls' .s3 .states) LPos.l1) (QLbl.sw .s3 .acc)
-      (clSweep bs.length)
-      ((t.2.2.1.flatMap locKeys).all fun ki => decide ((Sum.inl ki : Nat ⊕ Nat) ∈ t.1)) := by
+    Pass clProgram bs (QLbl.lst (.ls' .s3 .states) LPos.l1)
+      (QLbl.lst (.ls' .s4 .states) LPos.l1) (clSweep bs.length)
+      ((t.2.2.1.flatMap locKeys).all fun k => decide (k ∈ t.1)) := by
   obtain ⟨r1, hdec⟩ := statesTable h
   obtain ⟨hitems, hasle⟩ := states_idx_le h
-  have hbits : ∀ ki ∈ t.2.2.1.flatMap locKeys, ki ≤ bs.length := by
-    intro ki hki
-    obtain ⟨r, hr, hmem⟩ := List.mem_flatMap.1 hki
-    obtain ⟨tg, htg, hval⟩ := List.mem_map.1 (by rw [locKeys] at hmem; exact hmem)
-    have h1 := rules_bits h r hr
-    have h2 := tgt_bits r tg htg
-    omega
-  have hks : (t.2.2.1.flatMap locKeys).length ≤ bs.length := by
-    have hlen : ∀ ki ∈ t.2.2.1.flatMap locKeys, 2 * ki + 2 ≤ bs.length := by
-      intro ki hki
-      obtain ⟨r, hr, hmem⟩ := List.mem_flatMap.1 hki
-      obtain ⟨tg, htg, hval⟩ := List.mem_map.1 (by rw [locKeys] at hmem; exact hmem)
-      have h1 := rules_bits h r hr
-      have h2 := tgt_bits r tg htg
-      omega
-    -- each key is a target, and each target costs at least four bits of the encoding
-    obtain ⟨j1, cA, x, y, hj1, hbsA, hrl, hdc, hrun1⟩ := clPassA .s3 h 0 0 []
-    have hsound : x = t.2.2.1.flatMap (fRule .s3).enc ++ y :=
-      Silmaril.Proofs.Computability.Pds.Grammar.decCountB_sound fQRule.spec fQRule.enc
-        (fun a bs' rest' hh => fQRule_valid.sound a bs' rest' hh) t.2.2.1.length x t.2.2.1 y hdc
-    have hflat : (t.2.2.1.flatMap locKeys).length
-        ≤ (t.2.2.1.flatMap (fRule .s3).enc).length := by
-      clear hsound hdc hrun1 hbsA hj1 hlen
-      induction t.2.2.1 with
-      | nil => simp
-      | cons r rs ih =>
-        rw [List.flatMap_cons, List.flatMap_cons, List.length_append, List.length_append]
-        have h1 : (locKeys r).length ≤ ((fRule .s3).enc r).length := by
-          have h2 : ((fRule .s3).enc r).length = (fQRule.enc r).length := rfl
-          have h3 : (fQRule.enc r).length
-              = (encNum r.1).length
-                + ((encNum r.2.1).length + (encListB encTargetB r.2.2).length) := by
-            show (encNum r.1 ++ (encNum r.2.1 ++ encListB encTargetB r.2.2)).length = _
-            simp only [List.length_append]
-          have h4 : (encListB encTargetB r.2.2).length
-              = (encNum r.2.2.length).length + (r.2.2.flatMap encTargetB).length := by
-            show (encNum r.2.2.length ++ r.2.2.flatMap encTargetB).length = _
-            simp only [List.length_append]
-          have h5 : r.2.2.length ≤ (r.2.2.flatMap encTargetB).length :=
-            len_le_flat encTargetB (fun tg => by
-              show 1 ≤ (encNum tg.1 ++ encListB encNum tg.2).length
-              rw [List.length_append, Grammar.length_encNum]
-              omega) r.2.2
-          rw [locKeys, List.length_map, h2, h3, h4]
-          omega
-        omega
-    have h2 : bs.length = cA.length + x.length := by rw [hbsA, List.length_append]
-    have h3 : x.length = (t.2.2.1.flatMap (fRule .s3).enc).length + y.length := by
-      rw [hsound, List.length_append]
-    omega
-  have hp := Table.sweep_pass sw3 sw3_ok (tblStates_ok .s3 (by decide)) bs [] bs r1 t.1 0
-    (by rw [List.nil_append]) hdec
-    (fun i ki => by
+  have hbs2 := bs_pos h
+  have hp := Table.sweep_pass sw3 sw3_ok (tblStates_ok .s3 (by decide) (by decide)) bs []
+    bs r1 t.1 0 (by rw [List.nil_append]) hdec
+    (fun i ki ti => by
       rw [List.reverse_nil]
       exact RunsTo.refl clProgram _)
-    hasle hitems (clLoc bs.length) (t.2.2.1.flatMap locKeys)
-    (fun ki => decide ((Sum.inl ki : Nat ⊕ Nat) ∈ t.1)) hks hbits (hits_states t)
-    (fun i ki hki =>
-      clLocate .s3 locKeys (QLbl.num (.sn' .s3 .rs) NPos.p1) (QLbl.sw .s3 .park)
+    hasle hitems (clLoc bs.length) (bs.length + 2) le_rfl (t.2.2.1.flatMap locKeys)
+    (fun k => decide (k ∈ t.1)) (locKeys_len_le h) (locKeys_le h)
+    (fun i k hmem hok => by
+      obtain ⟨r, hr, hmm⟩ := List.mem_flatMap.1 hmem
+      refine goodPlain sw3 bs rfl rfl i k _ ((hits_states t k).2 hok) ?_ ?_
+      · have := Silmaril.Proofs.Computability.Pds.Work.countHits_le (idxOf k) (tagOf k) idxOf
+          tagOf t.1
+        omega
+      · rw [locKeys_tag r k hmm]
+        omega)
+    (fun i k hmem hok => by
+      refine badPlain sw3 bs rfl rfl i k _ ?_
+      by_contra hne
+      have := (hits_states t k).1 (by omega)
+      rw [hok] at this
+      simp at this)
+    (fun i k hki =>
+      clLocate .s3 .rules t.2.2.1 (fRule .s3).spec locKeys
+        (QLbl.num (.sn' .s3 .rs) NPos.p1) (QLbl.sw .s3 .park)
         (bs.length * (2 * bs.length + 3) + (4 * bs.length + 5))
-        (bs.length * (2 * bs.length + 3) + (6 * bs.length + 11))
+        (bs.length * (2 * bs.length + 3) + (6 * bs.length + 11)) (4 * bs.length + 2)
         (by
           rw [clStep]
-          have h' : bs.length * (2 * bs.length + 3)
-              ≤ (bs.length + 1) * (2 * bs.length + 2) + bs.length :=
-            by
-              have h'' : (bs.length + 1) * (2 * bs.length + 2)
-                  = bs.length * (2 * bs.length + 2) + (2 * bs.length + 2) :=
-                Nat.succ_mul bs.length (2 * bs.length + 2)
-              have h3 : bs.length * (2 * bs.length + 3)
-                  = bs.length * (2 * bs.length + 2) + bs.length := by
-                rw [show 2 * bs.length + 3 = (2 * bs.length + 2) + 1 from by omega,
-                  Nat.mul_add, Nat.mul_one]
-              omega
+          have h3 : bs.length * (2 * bs.length + 3)
+              = bs.length * (2 * bs.length + 2) + bs.length := by
+            rw [show 2 * bs.length + 3 = (2 * bs.length + 2) + 1 from by omega,
+              Nat.mul_add, Nat.mul_one]
+          have h'' : (bs.length + 1) * (2 * bs.length + 2)
+              = bs.length * (2 * bs.length + 2) + (2 * bs.length + 2) :=
+            Nat.succ_mul bs.length (2 * bs.length + 2)
           omega)
         (by
           rw [clStep]
@@ -1395,14 +1619,15 @@ theorem pass3 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])
               = bs.length * (2 * bs.length + 2) + (2 * bs.length + 2) :=
             Nat.succ_mul bs.length (2 * bs.length + 2)
           omega)
-        rfl
+        (by rw [clStep]; omega) rfl (clPrefixRules .s3 h rfl)
         (fun r x x' o sk rem i hxL hrem hspec' =>
           s3_skip bs.length r x x' o sk rem i hxL hrem hspec')
-        (fun r x x' o sk rem i ki hxL hrem hspec' hki' =>
-          s3_tee bs.length r x x' o sk rem i ki hxL hrem hspec' hki')
-        h rfl i ki hki)
-    (clExhaust .s3 locKeys (QLbl.num (.sn' .s3 .rs) NPos.p1)
-      (bs.length * (2 * bs.length + 3) + (4 * bs.length + 5))
+        (fun r x x' o sk rem i k hxL hrem hspec' hki' =>
+          s3_tee bs.length r x x' o sk rem i k hxL hrem hspec' hki')
+        i k hki)
+    (clExhaust .s3 .rules t.2.2.1 (fRule .s3).spec locKeys
+      (QLbl.num (.sn' .s3 .rs) NPos.p1)
+      (bs.length * (2 * bs.length + 3) + (4 * bs.length + 5)) (4 * bs.length + 2)
       (by
         rw [clStep]
         have h3 : bs.length * (2 * bs.length + 3)
@@ -1413,18 +1638,21 @@ theorem pass3 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])
             = bs.length * (2 * bs.length + 2) + (2 * bs.length + 2) :=
           Nat.succ_mul bs.length (2 * bs.length + 2)
         omega)
-      rfl
+      (by rw [clStep]; omega) rfl (clPrefixRules .s3 h rfl)
       (fun r x x' o sk rem i hxL hrem hspec' =>
-        s3_skip bs.length r x x' o sk rem i hxL hrem hspec') h rfl)
-  have hp2 : Pass clProgram bs (QLbl.lst (.ls' .s3 .states) LPos.l1) (QLbl.sw .s3 .acc)
+        s3_skip bs.length r x x' o sk rem i hxL hrem hspec'))
+  have hp2 : Pass clProgram bs (QLbl.lst (.ls' .s3 .states) LPos.l1)
+      (QLbl.lst (.ls' .s4 .states) LPos.l1)
       (((t.2.2.1.flatMap locKeys).length + 1) *
         (swRound bs.length (clLoc bs.length) 0 + (3 * bs.length + 4)))
-      ((t.2.2.1.flatMap locKeys).all fun ki => decide ((Sum.inl ki : Nat ⊕ Nat) ∈ t.1)) := hp
+      ((t.2.2.1.flatMap locKeys).all fun k => decide (k ∈ t.1)) := hp
   refine Table.Pass.mono hp2 ?_
   have hmul : ((t.2.2.1.flatMap locKeys).length + 1) *
       (swRound bs.length (clLoc bs.length) 0 + (3 * bs.length + 4))
       ≤ (bs.length + 1) * (clRound bs.length + (3 * bs.length + 4)) := by
-    refine Nat.mul_le_mul (by omega) ?_
+    refine Nat.mul_le_mul (by
+      have := locKeys_len_le h
+      omega) ?_
     rw [clRound, swRound, swRound]
     omega
   rw [clSweep]
@@ -1448,13 +1676,12 @@ theorem all_flatMap {α β : Type} (keys : α → List β) (p : β → Bool) :
   | nil => rfl
   | cons a as ih => rw [List.flatMap_cons, List.all_append, List.all_cons, ih]
 
-/-- **The clause is what the three sweeps decide.** -/
+/-- **The rules clause is what the first three sweeps decide.** -/
 theorem tupleClause_eq (t : QueryTuple) :
     tupleClause t =
-      (((t.2.2.1.flatMap srcKeys).all fun ki => decide ((Sum.inl ki : Nat ⊕ Nat) ∈ t.1)) &&
-        ((t.2.2.1.flatMap popKeys).all fun ki => decide (ki ∈ t.2.1)) &&
-          ((t.2.2.1.flatMap locKeys).all fun ki =>
-            decide ((Sum.inl ki : Nat ⊕ Nat) ∈ t.1))) := by
+      (((t.2.2.1.flatMap srcKeys).all fun k => decide (k ∈ t.1)) &&
+        ((t.2.2.1.flatMap popKeys).all fun k => decide (idxOf k ∈ t.2.1)) &&
+          ((t.2.2.1.flatMap locKeys).all fun k => decide (k ∈ t.1))) := by
   rw [all_flatMap, all_flatMap, all_flatMap, tupleClause, all_split]
   simp only [srcKeys, popKeys, locKeys, List.all_map, List.all_cons, List.all_nil,
     Bool.and_true]

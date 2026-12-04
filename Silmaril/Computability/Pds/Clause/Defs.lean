@@ -141,6 +141,9 @@ def fTargets (s : Sweep) : Field QLbl (List TargetTuple) :=
 def fRule (s : Sweep) : Field QLbl RuleTuple :=
   prodF (fNumAt (.sn' s .rs)) (prodF (fNumAt (.sn' s .rp)) (fTargets s))
 
+/-- The system's rules, on a sweep's traversal: what the edge sweeps skip wholesale. -/
+def fRules (s : Sweep) : Field QLbl (List RuleTuple) := fListAt (.ls' s .rules) (fRule s)
+
 /-- A target's push word, on a sweep's traversal. -/
 def fPush (s : Sweep) : Field QLbl (List Nat) := fListAt (.ls' s .push) (fNumAt (.sn' s .pu))
 
