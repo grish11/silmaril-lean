@@ -5,18 +5,26 @@ public import Silmaril.Computability.Pds.Clause.Thms
 /-!
 # The clause, run
 
-The kernel runs the machine on real `Encode.encQuery` encodings: one that satisfies every
-condition the machine checks, and five that fail exactly one each — a rule's source, popped
-symbol or target location, an edge's source or letter, and an obligation. **Each is rejected in
-a different sweep**, which the step counts show.
+The kernel runs the machine on real `Encode.encQuery` encodings: queries that satisfy every
+condition the machine checks, and others that fail exactly one each — a rule's source, popped
+symbol or target location, an edge's source or letter, an obligation's scope or tag, and the
+three ways an obligation list can fail to be **canonical**: the right states in the wrong
+order, one occurrence too few, and one too many.
 
-Two of them are *tagged* mismatches, which is what the serialized-state key buys: an obligation
-`inr 1` is **not** the declared state `inl 1` even though they share an index, and an obligation
-`inl 1` *is* declared but is a control **root**, which `Checker.edgeNoRoot` forbids — and that
-query even passes `Encode.Query.wellFormed`, which has no such condition.
+Two of the membership failures are *tagged* mismatches, which is what the serialized-state key
+buys: an obligation `inr 1` is **not** the declared state `inl 1` even though they share an
+index, and an obligation `inl 1` *is* declared but is a control **root**, which
+`Checker.edgeNoRoot` forbids.
+
+The canonicality failures are what the earlier passes could not see: every obligation of `q8`
+is declared and auxiliary, and `q8` is still rejected, because `Saturation.canon` fixes the
+obligations' **order**; and `q9`'s list is in scope, in order and duplicate-free, and is still
+rejected, because the declared states repeat and a canonical list repeats with them — while
+`q10`'s duplicated list is accepted for exactly that reason.
 -/
 
 set_option maxRecDepth 1000000
+set_option maxHeartbeats 2000000
 
 @[expose] public section
 
@@ -58,23 +66,75 @@ def q5 : Query := { q1 with edges := [⟨Sum.inl 1, 0, [Sum.inr 1]⟩] }
 /-- A **rule source** that was never declared. -/
 def q6 : Query := { q1 with rules := [⟨7, 0, [⟨2, [1]⟩]⟩, ⟨2, 1, []⟩] }
 
-/-- Their encodings, as bits. -/
-def b1 : List Bool := tokensBits (encQuery q1)
+/-! ## The canonicality examples
 
-/-- The second query's encoding. -/
-def b2 : List Bool := tokensBits (encQuery q2)
+Two declared auxiliary states and one edge, so the lockstep walk has something to do. -/
 
-/-- The third query's encoding. -/
-def b3 : List Bool := tokensBits (encQuery q3)
+/-- A valid query whose obligation list **is** `Saturation.canon`'s fixed point. -/
+def q7 : Query where
+  states := [Sum.inl 1, Sum.inr 0, Sum.inr 1]
+  letters := [0]
+  rules := []
+  edges := [⟨Sum.inl 1, 0, [Sum.inr 0, Sum.inr 1]⟩]
+  final := [Sum.inr 0]
+  queryState := Sum.inl 1
+  stack := []
 
-/-- The fourth query's encoding. -/
-def b4 : List Bool := tokensBits (encQuery q4)
+/-- **The same set, in the wrong order.** Every obligation is declared and auxiliary, so the
+membership sweeps pass it; `canon` orders the list by the declarations, so this one fails. -/
+def q8 : Query where
+  states := [Sum.inl 1, Sum.inr 0, Sum.inr 1]
+  letters := [0]
+  rules := []
+  edges := [⟨Sum.inl 1, 0, [Sum.inr 1, Sum.inr 0]⟩]
+  final := [Sum.inr 0]
+  queryState := Sum.inl 1
+  stack := []
 
-/-- The fifth query's encoding. -/
-def b5 : List Bool := tokensBits (encQuery q5)
+/-- **A multiplicity mismatch.** The declared states repeat, so the canonical list repeats too
+— and a list that is in scope, in order and duplicate-free is one occurrence short. -/
+def q9 : Query where
+  states := [Sum.inl 1, Sum.inr 0, Sum.inr 0]
+  letters := [0]
+  rules := []
+  edges := [⟨Sum.inl 1, 0, [Sum.inr 0]⟩]
+  final := [Sum.inr 0]
+  queryState := Sum.inl 1
+  stack := []
 
-/-- The sixth query's encoding. -/
-def b6 : List Bool := tokensBits (encQuery q6)
+/-- **Canonical repetition**, accepted: the obligation list repeats exactly as the declarations
+do. This is `Thms.canon_dup`'s situation, and the machine gets it right. -/
+def q10 : Query where
+  states := [Sum.inl 1, Sum.inr 0, Sum.inr 0]
+  letters := [0]
+  rules := []
+  edges := [⟨Sum.inl 1, 0, [Sum.inr 0, Sum.inr 0]⟩]
+  final := [Sum.inr 0]
+  queryState := Sum.inl 1
+  stack := []
+
+/-- **One occurrence too many**: the cursor runs past the declarations. -/
+def q11 : Query where
+  states := [Sum.inl 1, Sum.inr 0, Sum.inr 0]
+  letters := [0]
+  rules := []
+  edges := [⟨Sum.inl 1, 0, [Sum.inr 0, Sum.inr 0, Sum.inr 0]⟩]
+  final := [Sum.inr 0]
+  queryState := Sum.inl 1
+  stack := []
+
+/-- **A query with no edges at all**: the pass has nothing to check and leaves at once. -/
+def q12 : Query where
+  states := []
+  letters := []
+  rules := []
+  edges := []
+  final := []
+  queryState := Sum.inl 0
+  stack := []
+
+/-- The bits of a query's encoding. -/
+def bitsOf (q : Query) : List Bool := tokensBits (encQuery q)
 
 /-- The machine's initial configuration on a bit string. -/
 def start (bs : List Bool) : TM2.Cfg alph QLbl St :=
@@ -88,9 +148,9 @@ def obs (bs : List Bool) (k : Nat) : Option (Bool × St × Bool × Bool) :=
 
 /-! ## Every condition holds
 
-A hundred and twenty bits of `Encode.encQuery`, decoded and then checked by **six sweeps**. -/
+A hundred and twenty bits of `Encode.encQuery`, decoded and then checked by **seven passes**. -/
 
-example : b1.length = 120 := by decide
+example : (bitsOf q1).length = 120 := by decide
 
 example : decQuery (encQuery q1) = some q1 := by decide
 
@@ -100,43 +160,46 @@ example : rulesClause q1 = true := by decide
 
 example : edgeClause q1 = true := by decide
 
-example : clLang b1 = true := by decide
+example : canonClause q1 = true := by decide
 
-/-- The machine accepts in exactly 6234 transitions, with the **encoding intact** on the input
+example : clLang (bitsOf q1) = true := by decide
+
+/-- The machine accepts in exactly 8666 transitions, with the **encoding intact** on the input
 stack and the output stack empty — the configuration a further clause's first pass expects. -/
-example : obs b1 6234 = some (true, St.accept, true, true) := by decide
+example : obs (bitsOf q1) 8666 = some (true, St.accept, true, true) := by decide
 
-/-- And a 6235th transition is unavailable. -/
-example : runSteps clProgram 6235 (start b1) = none := by decide
+/-- And an 8667th transition is unavailable. -/
+example : runSteps clProgram 8667 (start (bitsOf q1)) = none := by decide
 
-/-! ## One failure per sweep
+/-! ## One failure per pass
 
-The six conditions are decided in order — rule sources, rule pops, rule targets, edge sources,
-edge letters, obligations — so where a query fails is visible in the step count. -/
+The conditions are decided in order — rule sources, rule pops, rule targets, edge sources,
+edge letters, obligations, canonicality — so where a query fails is visible in the step
+count. -/
 
-example : clLang b6 = false := by decide
+example : clLang (bitsOf q6) = false := by decide
 
-example : obs b6 792 = some (true, St.reject, false, false) := by decide
+example : obs (bitsOf q6) 792 = some (true, St.reject, false, false) := by decide
 
-example : clLang b2 = false := by decide
+example : clLang (bitsOf q2) = false := by decide
 
-example : obs b2 4496 = some (true, St.reject, false, false) := by decide
+example : obs (bitsOf q2) 4496 = some (true, St.reject, false, false) := by decide
 
-example : clLang b3 = false := by decide
+example : clLang (bitsOf q3) = false := by decide
 
-example : obs b3 5575 = some (true, St.reject, false, false) := by decide
+example : obs (bitsOf q3) 5575 = some (true, St.reject, false, false) := by decide
 
 /-! ## Tagged mismatches
 
-Both of these fail only in the sixth sweep, and only because the key carries its tag. -/
+Both of these fail in the sixth pass, and only because the key carries its tag. -/
 
-example : clLang b4 = false := by decide
+example : clLang (bitsOf q4) = false := by decide
 
-example : obs b4 5925 = some (true, St.reject, false, false) := by decide
+example : obs (bitsOf q4) 5925 = some (true, St.reject, false, false) := by decide
 
-example : clLang b5 = false := by decide
+example : clLang (bitsOf q5) = false := by decide
 
-example : obs b5 5931 = some (true, St.reject, false, false) := by decide
+example : obs (bitsOf q5) 5931 = some (true, St.reject, false, false) := by decide
 
 /-- `q4`'s obligation `inl 1` **is** a declared state — the membership scan finds it — and the
 round still rejects, on the key's tag. -/
@@ -151,50 +214,127 @@ example : Checker.valid q4 = false := by decide
 /-- `q5`'s obligation `inr 1` shares its index with the declared `inl 1` and is **not** it. -/
 example : (Sum.inr 1 : Nat ⊕ Nat) ∉ q5.states := by decide
 
-example : (Sum.inl 1 : Nat ⊕ Nat) ∈ q5.states := by decide
-
 example : Checker.valid q5 = false := by decide
+
+/-! ## Canonicality
+
+The seventh pass. The lockstep walk reads the declared states one at a time against the
+checked edge's obligation list and a cursor into it. -/
+
+example : (bitsOf q7).length = 76 := by decide
+
+example : Checker.valid q7 = true := by decide
+
+example : canonClause q7 = true := by decide
+
+example : clLang (bitsOf q7) = true := by decide
+
+/-- The walk is what the pass runs, and it is the conjunct. -/
+example : cwalk [Sum.inr 0, Sum.inr 1] q7.states 0 = true := by decide
+
+example : obs (bitsOf q7) 4492 = some (true, St.accept, true, true) := by decide
+
+example : runSteps clProgram 4493 (start (bitsOf q7)) = none := by decide
+
+/-! ### The same set, in the wrong order
+
+Every obligation is declared and auxiliary — the membership passes accept it — and the
+canonical list is the other order, so the compare at the cursor fails. -/
+
+example : q8.edges.all (fun e => e.targets.all fun x => decide (x ∈ q8.states) && x.isRight)
+    = true := by decide
+
+example : edgeClause q8 = true := by decide
+
+example : Saturation.canon q8.states [Sum.inr 1, Sum.inr 0] = [Sum.inr 0, Sum.inr 1] := by
+  decide
+
+example : canonClause q8 = false := by decide
+
+example : clLang (bitsOf q8) = false := by decide
+
+/-- The cursor's obligation is not the declared state the walk is at, so the compare's flag
+comes back empty and the round rejects. -/
+example : obs (bitsOf q8) 3474 = some (true, St.reject, false, false) := by decide
+
+/-! ### A multiplicity mismatch
+
+`q9`'s obligation list is in scope, in the declared order **and** duplicate-free. It is still
+not canonical: the declared states repeat, so the canonical list has `inr 0` twice. A
+sorted-plus-`Nodup` check would accept it; the walk does not. -/
+
+example : edgeClause q9 = true := by decide
+
+example : ([Sum.inr 0] : List (Nat ⊕ Nat)).Nodup := by decide
+
+example : Saturation.canon q9.states [Sum.inr 0] = [Sum.inr 0, Sum.inr 0] := by decide
+
+example : canonClause q9 = false := by decide
+
+example : clLang (bitsOf q9) = false := by decide
+
+/-- The cursor runs out of obligations while a declared state still demands one, so the round
+rejects at the compare traversal's own reject label. -/
+example : obs (bitsOf q9) 3159 = some (true, St.start, false, false) := by decide
+
+/-! ### Canonical repetition, accepted
+
+The same declarations, with the obligation list repeating as they do. -/
+
+example : Saturation.canon q10.states [Sum.inr 0, Sum.inr 0] = [Sum.inr 0, Sum.inr 0] := by
+  decide
+
+example : Checker.valid q10 = true := by decide
+
+example : canonClause q10 = true := by decide
+
+example : clLang (bitsOf q10) = true := by decide
+
+example : obs (bitsOf q10) 4280 = some (true, St.accept, true, true) := by decide
+
+/-! ### One occurrence too many
+
+The cursor has not run out, but it never comes out even with the list. -/
+
+example : canonClause q11 = false := by decide
+
+example : clLang (bitsOf q11) = false := by decide
+
+example : obs (bitsOf q11) 4915 = some (true, St.start, false, false) := by decide
+
+/-! ### No edges at all
+
+Nothing to check, and the walk that would locate the first edge runs off the end of the list —
+which is where the handover sits. -/
+
+example : (bitsOf q12).length = 16 := by decide
+
+example : canonClause q12 = true := by decide
+
+example : clLang (bitsOf q12) = true := by decide
+
+example : obs (bitsOf q12) 352 = some (true, St.accept, true, true) := by decide
 
 /-! ## Syntax is still rejected in full -/
 
-example : clLang (b1.take 40) = false := by decide
+example : clLang ((bitsOf q1).take 40) = false := by decide
 
-example : ((runSteps clProgram 48 (start (b1.take 40))).map fun c => (c.l.isNone, c.var))
-    = some (true, St.reject) := by decide
+example : ((runSteps clProgram 48 (start ((bitsOf q1).take 40))).map fun c =>
+    (c.l.isNone, c.var)) = some (true, St.reject) := by decide
 
-example : clLang (b1 ++ [false, true]) = false := by decide
+example : clLang (bitsOf q1 ++ [false, true]) = false := by decide
 
-example : ((runSteps clProgram 144 (start (b1 ++ [false, true]))).map fun c =>
+example : ((runSteps clProgram 144 (start (bitsOf q1 ++ [false, true]))).map fun c =>
     (c.l.isNone, c.var)) = some (true, St.reject) := by decide
 
 example : clLang ([] : List Bool) = false := by decide
 
-/-! ## What canonicality is, and is not
-
-The obligations' **scope** is decided here; `Checker.edgeOk`'s canonicality conjunct is not.
-`canonWalk` is its specification — and these two runs show the difference: the obligation list
-of `q1`'s edge is canonical, while a permuted one is not, even though both are in scope. -/
-
-example : Saturation.canon q1.states [Sum.inr 0] = [Sum.inr 0] := by decide
-
-example : canonWalk [Sum.inr 0] q1.states [Sum.inr 0] = true := by decide
-
-example : canonWalk [Sum.inl 1, Sum.inr 0] q1.states [Sum.inr 0, Sum.inl 1] = false := by
-  decide
-
-/-- Out of order, every obligation is still declared — so this machine accepts the encoding
-while the canonicality conjunct fails. -/
-example : [Sum.inr 0, Sum.inl 1] ≠ Saturation.canon q1.states [Sum.inr 0, Sum.inl 1] := by
-  decide
-
-/-- And when the declared states repeat, a canonical obligation list repeats with them. -/
-example : Saturation.canon [Sum.inl 0, Sum.inl 0] [Sum.inl 0]
-    = [(Sum.inl 0 : Nat ⊕ Nat), Sum.inl 0] := by decide
-
 /-! ## The bound
 
-Uniform and explicit, and very loose: the actual accepting run is 6234 transitions. -/
+Uniform and explicit, and very loose: the actual accepting run on `q1` is 8666 transitions. -/
 
-example : clBound b1.length = 2790438848 := by decide
+example : cnRound 120 = 275674 := by decide
+
+example : clBound 120 = 6826581882 := by decide
 
 end Silmaril.Computability.Pds.Clause.Examples

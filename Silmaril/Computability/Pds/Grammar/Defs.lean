@@ -100,11 +100,15 @@ inductive Ctr where
   | skip
   /-- Work stack: scratch for duplicating the round index. -/
   | bk3
+  /-- Work stack: a **second** index, for a check that walks two lists at once. -/
+  | ix2
+  /-- Work stack: a cursor into the inner list such a check walks in lockstep. -/
+  | cur
   deriving DecidableEq, Repr
 
 instance : Fintype Ctr where
   elems := {.c0, .c1, .c2, .key, .keyTag, .item, .itemTag, .aux, .auxTag, .bak, .bakTag,
-    .flag, .idx, .skip, .bk3}
+    .flag, .idx, .skip, .bk3, .ix2, .cur}
   complete := by intro x; cases x <;> simp
 
 /-- The machine's stacks: the input, the echoed output, and the counter and work stacks. The
@@ -687,10 +691,14 @@ inductive Sweep where
   | s5
   /-- The edges' obligations. -/
   | s6
+  /-- The obligation lists' canonicality: the declared states, walked per edge. -/
+  | s7
+  /-- Its **compare** traversal — a second site copy the same pass uses. -/
+  | s8
   deriving DecidableEq, Repr
 
 instance : Fintype Sweep where
-  elems := {.s1, .s2, .s3, .s4, .s5, .s6}
+  elems := {.s1, .s2, .s3, .s4, .s5, .s6, .s7, .s8}
   complete := by intro x; cases x <;> simp
 
 /-- The lists a sweep's traversal re-reads. -/
@@ -711,10 +719,15 @@ inductive RLst where
   | edges
   /-- An edge's obligation states. -/
   | etargets
+  /-- The declared states **dispatched one at a time**: the subject of a lockstep walk. -/
+  | dstates
+  /-- The obligation list of the **one** edge a round is checking. -/
+  | qetargets
   deriving DecidableEq, Repr
 
 instance : Fintype RLst where
-  elems := {.states, .letters, .rules, .targets, .push, .pstates, .edges, .etargets}
+  elems := {.states, .letters, .rules, .targets, .push, .pstates, .edges, .etargets, .dstates,
+    .qetargets}
   complete := by intro x; cases x <;> simp
 
 /-- The number fields a sweep's traversal reads. -/
@@ -739,10 +752,18 @@ inductive RNum where
   | ew
   /-- The number inside an edge's obligation state. -/
   | etn
+  /-- The number inside a **dispatched** declared state. -/
+  | dsn
+  /-- The number inside the checked edge's source state. -/
+  | qen
+  /-- The checked edge's letter. -/
+  | qew
+  /-- The number inside an obligation of the checked edge. -/
+  | qetn
   deriving DecidableEq, Repr
 
 instance : Fintype RNum where
-  elems := {.sn, .le, .rs, .rp, .lc, .pu, .psn, .en, .ew, .etn}
+  elems := {.sn, .le, .rs, .rp, .lc, .pu, .psn, .en, .ew, .etn, .dsn, .qen, .qew, .qetn}
   complete := by intro x; cases x <;> simp
 
 /-- The tagged branches a sweep's traversal reads. -/
@@ -755,10 +776,16 @@ inductive RTag where
   | es
   /-- An edge's obligation state. -/
   | ets
+  /-- A **dispatched** declared state. -/
+  | dst
+  /-- The checked edge's source state. -/
+  | qes
+  /-- An obligation of the checked edge. -/
+  | qets
   deriving DecidableEq, Repr
 
 instance : Fintype RTag where
-  elems := {.st, .pst, .es, .ets}
+  elems := {.st, .pst, .es, .ets, .dst, .qes, .qets}
   complete := by intro x; cases x <;> simp
 
 /-- The sites of the grammar's number fields. -/
@@ -1140,6 +1167,64 @@ inductive SPos where
   | xrst
   /-- Restore the encoding for the **first** pass. -/
   | erst
+  /-- The **lockstep walk's** dispatcher over the declared states. -/
+  | sdsp
+  /-- The declared states are exhausted: the cursor must be, too. -/
+  | efin
+  /-- The edges list's dispatcher: skip this edge, or this is the one being checked. -/
+  | edsp
+  /-- After the checked edge's letter: its obligation list is the table, or the cursor's list. -/
+  | qc0
+  /-- Put the cursor back. -/
+  | cpM
+  /-- The membership verdict's hit path. -/
+  | hit
+  /-- One tick stands for a hit. -/
+  | hit2
+  /-- The membership verdict's miss path. -/
+  | miss
+  /-- Restore the encoding for the compare traversal. -/
+  | crst
+  /-- Copy the edge index onto the skip countdown. -/
+  | cdup
+  /-- Put the edge index back. -/
+  | ccp
+  /-- The obligation at the cursor: compare it against the key. -/
+  | qtee
+  /-- Reject. -/
+  | qrej
+  /-- One table item: the obligation at the cursor. -/
+  | qcz
+  /-- The checked edge's obligations are exhausted. -/
+  | qex
+  /-- The cursor must be exactly the obligation count. -/
+  | qend
+  /-- This edge's walk is done. -/
+  | eok
+  /-- More edges to check. -/
+  | more
+  /-- Clear the cursor. -/
+  | mclr
+  /-- Clear the state index. -/
+  | jclr
+  /-- Advance the edge index. -/
+  | iup
+  /-- Advance the state index. -/
+  | jup
+  /-- Advance the cursor. -/
+  | mup
+  /-- Park what is left of the input between edges. -/
+  | apark
+  /-- Every edge has been checked. -/
+  | qdone
+  /-- Clear the key at the handover. -/
+  | xclrK
+  /-- Clear the key's tag at the handover. -/
+  | xclrT
+  /-- Clear the state index at the handover. -/
+  | xclr2
+  /-- Clear the cursor at the handover. -/
+  | xclr3
   /-- Accept. -/
   | acc
   deriving DecidableEq, Repr
@@ -1149,7 +1234,10 @@ instance : Fintype SPos where
   elems := {.dsp, .kn1, .kn2, .kt1, .kt2, .tkt1, .tkt2, .rvdT, .clrKT, .pn1, .pn2, .clr0,
     .clr1, .tdsp, .tkn1, .tkn2, .park, .rst2, .tl1, .tl2, .tloop, .ti1, .ti2, .tn1, .tn2,
     .tdupK, .tdupKT, .trstK, .trstKT, .teqI, .teqT, .tsetF, .tclrI, .tclrA, .tclrIT, .tclrAT,
-    .tfin, .rvd, .clrF, .clrK, .inc, .rstA, .dupI, .cpI, .exh, .xclr, .xrst, .erst, .acc}
+    .tfin, .rvd, .clrF, .clrK, .inc, .rstA, .dupI, .cpI, .exh, .xclr, .xrst, .erst, .sdsp,
+    .efin, .edsp, .qc0, .cpM, .hit, .hit2, .miss, .crst, .cdup, .ccp, .qtee, .qrej, .qcz, .qex,
+    .qend, .eok, .more, .mclr, .jclr, .iup, .jup, .mup, .apark, .qdone, .xclrK, .xclrT, .xclr2,
+    .xclr3, .acc}
   complete := by intro x; cases x <;> decide
 
 /-- The query machine's labels, indexed by site. -/
@@ -1230,6 +1318,10 @@ def numCont : NumSite → QLbl
   | .sn' s .en => .num (.sn' s .ew) .p1
   | .sn' s .ew => .lst (.ls' s .etargets) .l1
   | .sn' s .etn => .lst (.ls' s .etargets) .loop
+  | .sn' s .dsn => .lst (.ls' s .dstates) .loop
+  | .sn' s .qen => .num (.sn' s .qew) .p1
+  | .sn' s .qew => .sw s .qc0
+  | .sn' s .qetn => .lst (.ls' s .qetargets) .loop
 
 /-- The number field a tagged branch enters — the same for both tags, since both branches of
 `Encode.encState` are a unary number. -/
@@ -1244,6 +1336,9 @@ def tagBranch : TagSite → QLbl
   | .st' s .pst => .num (.sn' s .psn) .p1
   | .st' s .es => .num (.sn' s .en) .p1
   | .st' s .ets => .num (.sn' s .etn) .p1
+  | .st' s .dst => .num (.sn' s .dsn) .p1
+  | .st' s .qes => .num (.sn' s .qen) .p1
+  | .st' s .qets => .num (.sn' s .qetn) .p1
 
 /-- Each list's counter: the query's own lists at depth zero, a rule's targets and an edge's
 obligations at depth one, a target's push word at depth two. -/
@@ -1267,7 +1362,9 @@ def lstCtr : ListSite → Ctr
   | .ls' _ .rules => .c0
   | .ls' _ .pstates => .c0
   | .ls' _ .edges => .c0
+  | .ls' _ .dstates => .c0
   | .ls' _ .targets => .c1
+  | .ls' _ .qetargets => .c1
   | .ls' _ .etargets => .c1
   | .ls' _ .push => .c2
 
@@ -1298,9 +1395,13 @@ def lstElem : ListSite → QLbl
   | .ls' s .pstates => .tag (.st' s .pst) .p1
   | .ls' .s4 .edges => .sw .s4 .dsp
   | .ls' .s5 .edges => .sw .s5 .dsp
+  | .ls' .s7 .edges => .sw .s7 .edsp
+  | .ls' .s8 .edges => .sw .s8 .edsp
   | .ls' s .edges => .tag (.st' s .es) .p1
   | .ls' .s6 .etargets => .sw .s6 .tdsp
   | .ls' s .etargets => .tag (.st' s .ets) .p1
+  | .ls' s .dstates => .sw s .sdsp
+  | .ls' s .qetargets => .sw s .tdsp
 
 /-- Each list's continuation: the next field of the query, or the enclosing loop. -/
 def lstCont : ListSite → QLbl
@@ -1329,6 +1430,8 @@ def lstCont : ListSite → QLbl
   | .ls' s .etargets => .lst (.ls' s .edges) .loop
   | .ls' s .push => .lst (.ls' s .targets) .loop
   | .ls' s .pstates => .sw s .tl1
+  | .ls' s .dstates => .sw s .efin
+  | .ls' s .qetargets => .sw s .qex
 
 /-- **The query machine's program**: seven clauses, because the wiring is data. -/
 def queryProgram : QLbl → TM2.Stmt alph QLbl St

@@ -150,7 +150,8 @@ One reusable operation and one whole conjunct. Explicitly **not** done:
    membership test at all — it asks that a list be sorted *relative to the declared order*,
    repeats included — and `q.edges.Nodup` is a pairwise check, i.e. a scan nested inside a
    scan. Neither is attempted here; [the clause](pds-clause.md) specifies the first one
-   (`canonWalk`) without deciding it.
+   (`canonWalk`) and [the canonicality pass](pds-canon.md) decides it, with this operation
+   called from inside a nested walk.
 4. **`q.final.all (· ∈ q.states)`, the queried root (`queryState.isLeft` and in scope) and
    `NoRootTargets`.** The first is this topic's shape with the final list as the subject; the
    root-scope conjunct is [the integrated machine's](pds-integrate.md), in a different machine

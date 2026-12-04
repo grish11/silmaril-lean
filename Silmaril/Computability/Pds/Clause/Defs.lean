@@ -3,7 +3,7 @@ module
 public import Silmaril.Computability.Pds.Table.Thms
 
 /-!
-# A complete validator clause: every rule's conditions
+# A complete validator clause: every rule's and every edge's conditions
 
 [The table scan](../Table/Defs.lean) decided **one** of a rule's three conditions — its source
 state is declared. This module decides [the checker's](../Checker/Defs.lean) `ruleOk` **in
@@ -38,10 +38,20 @@ composes them, and `Pass.decides` turns the composite into a decision. The third
 traversal dispatches **inside** a rule, at each target, with the same global skip countdown, so
 no nested index is needed: the keys of the item a round checks are the flattened targets.
 
-**This is one clause, not validation.** The edges' conditions, the canonicality of their
-obligation lists, their deduplication, the final states' scope and the queried root are not
-checked here, and nothing decides reachability. See
-[docs/projects/pds-clause.md](../../../../docs/projects/pds-clause.md).
+## Seven passes
+
+Three sweeps decide `ruleOk` for every rule, three more the edges' membership conditions — the
+source, the letter, and every obligation, the last also testing the key's **tag**, which is
+`Checker.edgeNoRoot` — and the seventh is the **lockstep walk** that decides
+`Checker.edgeOk`'s canonicality conjunct: the declared states read one at a time against one
+edge's obligation list and a cursor into it. `Sweep.s7` and `Sweep.s8` are the two site copies
+that pass needs; they are one pass, not two.
+
+**This is `Checker.valid`'s rules and edges conjuncts, not validation.** The edge list's
+deduplication, the final states' scope and the queried root are not checked here, and nothing
+decides reachability. See
+[docs/projects/pds-clause.md](../../../../docs/projects/pds-clause.md) and
+[docs/projects/pds-canon.md](../../../../docs/projects/pds-canon.md).
 -/
 
 @[expose] public section
@@ -86,11 +96,22 @@ def tupleEdges (t : QueryTuple) : Bool :=
     decide (e.1 ∈ t.1) && decide (e.2.1 ∈ t.2.1) &&
       e.2.2.all fun x => decide (x ∈ t.1) && x.isRight
 
+/-- **The canonicality clause**: every edge's obligation list is the canonical one. This is
+`Checker.edgeOk`'s **third** conjunct, for every edge — the one the membership sweeps only
+imply. -/
+def canonClause (q : Query) : Bool :=
+  q.edges.all fun e => decide (e.targets = Saturation.canon q.states e.targets)
+
+/-- The canonicality clause on the tuple the machine reads. -/
+def tupleCanon (t : QueryTuple) : Bool :=
+  t.2.2.2.1.all fun e => decide (e.2.2 = Saturation.canon t.1 e.2.2)
+
 /-- **The machine's language**: a complete query encoding all of whose rules satisfy
-`Checker.ruleOk` and all of whose edges satisfy the edge clause. -/
+`Checker.ruleOk`, all of whose edges satisfy the edge clause, and all of whose obligation lists
+are canonical. -/
 def clLang (bs : List Bool) : Bool :=
   match specQuery bs with
-  | some (t, []) => tupleClause t && tupleEdges t
+  | some (t, []) => tupleClause t && tupleEdges t && tupleCanon t
   | _ => false
 
 /-! ## The keys each sweep checks -/
@@ -160,6 +181,15 @@ def fEObs (s : Sweep) : Field QLbl (List (Nat ⊕ Nat)) := fListAt (.ls' s .etar
 def fEdge (s : Sweep) : Field QLbl EdgeTuple :=
   prodF (fESource s) (prodF (fNumAt (.sn' s .ew)) (fEObs s))
 
+/-- A **dispatched** declared state, read plainly when the walk skips it. -/
+def fDState (s : Sweep) : Field QLbl (Nat ⊕ Nat) := fStateAt (.st' s .dst) (.sn' s .dsn)
+
+/-- An obligation of the **checked** edge, read plainly when the cursor walk skips it. -/
+def fQOb (s : Sweep) : Field QLbl (Nat ⊕ Nat) := fStateAt (.st' s .qets) (.sn' s .qetn)
+
+/-- The checked edge's source state, read plainly. -/
+def fQSource (s : Sweep) : Field QLbl (Nat ⊕ Nat) := fStateAt (.st' s .qes) (.sn' s .qen)
+
 /-- The declared states as the **alphabet scan's prelude**. -/
 def fPState (s : Sweep) : Field QLbl (Nat ⊕ Nat) := fStateAt (.st' s .pst) (.sn' s .psn)
 
@@ -210,6 +240,64 @@ def clProgram : QLbl → TM2.Stmt alph QLbl St
   | .sw .s6 .tkt2 => tagSecondTally .keyTag (.sw .s6 .tkn1) (.sw .s6 .tkn1)
   | .sw .s6 .tkn1 => pairFirst (.sw .s6 .tkn2)
   | .sw .s6 .tkn2 => numSecondCtr .key (.sw .s6 .tkn1) (.sw .s6 .clr1)
+  -- sweep seven: the declared states, dispatched one at a time, as the lockstep walk's subject
+  | .sw .s7 .sdsp => loopCtr .skip (.tag (.st' .s7 .dst) .p1) (.sw .s7 .kt1)
+  | .sw .s7 .kt1 => pairFirst (.sw .s7 .kt2)
+  | .sw .s7 .kt2 => tagSecondTally .keyTag (.sw .s7 .kn1) (.sw .s7 .kn1)
+  | .sw .s7 .kn1 => pairFirst (.sw .s7 .kn2)
+  | .sw .s7 .kn2 => numSecondCtr .key (.sw .s7 .kn1) (.sw .s7 .clr0)
+  -- the membership scan's prelude: the edge index onto the skip countdown, then the fields
+  | .sw .s7 .cdup => dupStmt .idx .skip .bk3 (.sw .s7 .cdup) (.sw .s7 .ccp)
+  | .sw .s7 .ccp => copyStmt .bk3 .idx (.sw .s7 .ccp) (.lst (.ls' .s7 .states) .l1)
+  | .sw .s7 .edsp => loopCtr .skip (.tag (.st' .s7 .es) .p1) (.tag (.st' .s7 .qes) .p1)
+  | .sw .s7 .qc0 => clearStmt .c0 (.sw .s7 .qc0) (.sw .s7 .tl1)
+  | .sw .s7 .rst2 => restoreStmt (.sw .s7 .rst2) (.sw .s7 .cdup)
+  -- the membership verdict: a hit becomes one tick, a miss advances the state index
+  | .sw .s7 .rvd => loopCtr .flag (.sw .s7 .hit) (.sw .s7 .miss)
+  | .sw .s7 .hit => clearStmt .flag (.sw .s7 .hit) (.sw .s7 .hit2)
+  | .sw .s7 .hit2 => pushStmt .flag (.sw .s7 .crst)
+  | .sw .s7 .miss => clearStmt .flag (.sw .s7 .miss) (.sw .s7 .clrK)
+  -- the declared states are exhausted: the cursor is checked by the same compare traversal
+  | .sw .s7 .efin => shiftStmt (.sw .s7 .efin) (.sw .s7 .crst)
+  | .sw .s7 .crst => restoreStmt (.sw .s7 .crst) (.sw .s8 .cdup)
+  -- the next state index
+  | .sw .s7 .clrKT => clearStmt .keyTag (.sw .s7 .clrKT) (.sw .s7 .jup)
+  | .sw .s7 .jup => pushStmt .ix2 (.sw .s7 .rstA)
+  | .sw .s7 .rstA => restoreStmt (.sw .s7 .rstA) (.sw .s7 .dupI)
+  | .sw .s7 .dupI => dupStmt .ix2 .skip .bk3 (.sw .s7 .dupI) (.sw .s7 .cpI)
+  | .sw .s7 .cpI => copyStmt .bk3 .ix2 (.sw .s7 .cpI) (.lst (.ls' .s7 .dstates) .l1)
+  -- the handover: every counter this pass keeps is dropped
+  | .sw .s7 .exh => shiftStmt (.sw .s7 .exh) (.sw .s7 .xclrK)
+  | .sw .s8 .exh => shiftStmt (.sw .s8 .exh) (.sw .s7 .xclrK)
+  | .sw .s7 .xclrK => clearStmt .key (.sw .s7 .xclrK) (.sw .s7 .xclrT)
+  | .sw .s7 .xclrT => clearStmt .keyTag (.sw .s7 .xclrT) (.sw .s7 .xclr)
+  | .sw .s7 .xclr => clearStmt .idx (.sw .s7 .xclr) (.sw .s7 .xclr2)
+  | .sw .s7 .xclr2 => clearStmt .ix2 (.sw .s7 .xclr2) (.sw .s7 .xclr3)
+  | .sw .s7 .xclr3 => clearStmt .cur (.sw .s7 .xclr3) (.sw .s7 .xrst)
+  | .sw .s7 .xrst => restoreStmt (.sw .s7 .xrst) (.sw .s7 .acc)
+  -- sweep eight: the compare traversal, which reads the obligation at the cursor
+  | .sw .s8 .cdup => dupStmt .idx .skip .bk3 (.sw .s8 .cdup) (.sw .s8 .ccp)
+  | .sw .s8 .ccp => copyStmt .bk3 .idx (.sw .s8 .ccp) (.lst (.ls' .s8 .states) .l1)
+  | .sw .s8 .edsp => loopCtr .skip (.tag (.st' .s8 .es) .p1) (.tag (.st' .s8 .qes) .p1)
+  | .sw .s8 .qc0 => dupStmt .cur .skip .bk3 (.sw .s8 .qc0) (.sw .s8 .cpM)
+  | .sw .s8 .cpM => copyStmt .bk3 .cur (.sw .s8 .cpM) (.lst (.ls' .s8 .qetargets) .l1)
+  | .sw .s8 .tdsp => loopCtr .skip (.tag (.st' .s8 .qets) .p1) (.sw .s8 .qtee)
+  -- the obligation at the cursor: a hit compares it against the key, the end round rejects
+  | .sw .s8 .qtee => loopCtr .flag (.sw .s8 .clr1) (.sw .s8 .qrej)
+  | .sw .s8 .clr0 => clearStmt .c0 (.sw .s8 .clr0) (.sw .s8 .qcz)
+  | .sw .s8 .qcz => pushStmt .c0 (.sw .s8 .tloop)
+  | .sw .s8 .clrKT => clearStmt .keyTag (.sw .s8 .clrKT) (.sw .s8 .mup)
+  | .sw .s8 .mup => pushStmt .cur (.sw .s7 .jup)
+  -- the obligations are exhausted: in a hit round the cursor overran, otherwise it must be even
+  | .sw .s8 .qex => loopCtr .flag (.sw .s8 .qrej) (.sw .s8 .qend)
+  | .sw .s8 .qend => emptyContOn .skip (.sw .s8 .eok)
+  | .sw .s8 .eok => loopCtr .c0 (.sw .s8 .more) (.sw .s8 .qdone)
+  | .sw .s8 .more => clearStmt .c0 (.sw .s8 .more) (.sw .s8 .mclr)
+  | .sw .s8 .mclr => clearStmt .cur (.sw .s8 .mclr) (.sw .s8 .jclr)
+  | .sw .s8 .jclr => clearStmt .ix2 (.sw .s8 .jclr) (.sw .s8 .iup)
+  | .sw .s8 .iup => pushStmt .idx (.sw .s8 .apark)
+  | .sw .s8 .apark => shiftStmt (.sw .s8 .apark) (.sw .s7 .rstA)
+  | .sw .s8 .qdone => shiftStmt (.sw .s8 .qdone) (.sw .s7 .xclrK)
   | .sw s .clr1 => clearStmt .c1 (.sw s .clr1) (.sw s .clr0)
   -- every sweep: drop the counts, scan the table, decide, advance
   | .sw s .clr0 => clearStmt .c0 (.sw s .clr0) (.sw s .park)
@@ -257,8 +345,8 @@ def clProgram : QLbl → TM2.Stmt alph QLbl St
   | .sw .s3 .xrst => restoreStmt (.sw .s3 .xrst) (.lst (.ls' .s4 .states) .l1)
   | .sw .s4 .xrst => restoreStmt (.sw .s4 .xrst) (.lst (.ls' .s5 .states) .l1)
   | .sw .s5 .xrst => restoreStmt (.sw .s5 .xrst) (.lst (.ls' .s6 .states) .l1)
-  | .sw .s6 .xrst => restoreStmt (.sw .s6 .xrst) (.sw .s6 .acc)
-  | .sw .s6 .acc => acceptStmt
+  | .sw .s6 .xrst => restoreStmt (.sw .s6 .xrst) (.lst (.ls' .s7 .dstates) .l1)
+  | .sw .s7 .acc => acceptStmt
   | .sw _ _ => TM2.Stmt.halt
   | l => queryProgram l
 
@@ -372,7 +460,61 @@ def sw4 : SwSite QLbl := swSite .s4 (tblStates .s4) (.lst (.ls' .s5 .states) .l1
 def sw5 : SwSite QLbl := swSite .s5 tblLetters5 (.lst (.ls' .s6 .states) .l1)
 
 /-- The sixth: every obligation against the declared states, **and** carrying the `r` tag. -/
-def sw6 : SwSite QLbl := swSite .s6 (tblStates .s6) (.sw .s6 .acc)
+def sw6 : SwSite QLbl := swSite .s6 (tblStates .s6) (.lst (.ls' .s7 .dstates) LPos.l1)
+
+/-- **The canonicality round's table scan**: the table is the *checked edge's* obligation list,
+so the prelude depends on the round — it copies the edge index onto the skip countdown and
+walks the fields, skipping that many edges. The operation itself is unchanged: the key comes
+back intact, the encoding comes back whole, and the flag counts the matches. -/
+def tblCanon : TblGenSite QLbl where
+  park := .sw .s7 .park
+  rst2 := .sw .s7 .rst2
+  pre := .sw .s7 .cdup
+  tl1 := .sw .s7 .tl1
+  tl2 := .sw .s7 .tl2
+  cmp := cmpState .s7
+  cont := .sw .s7 .rvd
+
+/-! ## The canonicality round's counters
+
+Three indices are live at once — which edge, which declared state, how far into that edge's
+obligation list — so a round's counter state carries them all, besides the key and the flag the
+scan uses. -/
+
+/-- **A canonicality round's own counters**: the edge index, the declared-state index, the
+cursor into that edge's obligations, the skip countdown, the scratch the indices are duplicated
+through, and an inner list's remaining count. -/
+def cnb (i j m sk bk n1 : Nat) : Ctr → List Unit
+  | .idx => List.replicate i ()
+  | .ix2 => List.replicate j ()
+  | .cur => List.replicate m ()
+  | .skip => List.replicate sk ()
+  | .bk3 => List.replicate bk ()
+  | .c1 => List.replicate n1 ()
+  | _ => []
+
+/-- **A canonicality round's counter state**: its own counters, the tagged key, the flag and the
+outer list's remaining count. -/
+def cst (i j m sk bk n1 key tag fl rem : Nat) : Ctr → List Unit :=
+  wst (cnb i j m sk bk n1) key tag 0 0 0 0 0 0 fl rem
+
+/-- **A round's entry state**: the three indices, with the countdown loaded from the
+declared-state index. -/
+def cent (i j m : Nat) : Ctr → List Unit := cst i j m j 0 0 0 0 0 0
+
+/-! ## The lockstep walk, as a specification
+
+What the canonicality pass decides, written as the walk the machine runs: the declared states
+one at a time against one edge's obligation list, with a cursor into it. `Thms.cwalk_canon`
+identifies it with `Saturation.canon`'s fixed point, so the pass's language is
+`Checker.edgeOk`'s third conjunct and nothing else. -/
+
+/-- **The lockstep walk**: at each declared state, membership in the obligation list decides
+whether the cursor must advance — and when it does, the obligation there must be that state. -/
+def cwalk (T : List (Nat ⊕ Nat)) : List (Nat ⊕ Nat) → Nat → Bool
+  | [], m => decide (m = T.length)
+  | q :: qs, m =>
+      if q ∈ T then (if T[m]? = some q then cwalk T qs (m + 1) else false) else cwalk T qs m
 
 /-! ## Canonical obligation lists, as a specification
 
@@ -412,8 +554,17 @@ def clRound (L : Nat) : Nat := swRound L (clLoc L) (2 * L + 2)
 /-- One sweep: a round per item, and the handover. -/
 def clSweep (L : Nat) : Nat := (L + 1) * (clRound L + (3 * L + 4))
 
-/-- **The machine's transition bound**: six sweeps, each with a round per item, each round a
-traversal and a scan. -/
-def clBound (L : Nat) : Nat := 6 * clSweep L + (10 * L + 20)
+/-- **One canonicality round**: the declared state located, the membership scan with its
+index-dependent prelude, the compare traversal with its own, and the bookkeeping. -/
+def cnRound (L : Nat) : Nat :=
+  4 * (L * (2 * L + 3)) + (L + 1) * (10 * L + 44) + (70 * L + 110)
+
+/-- **The canonicality pass**: a round per declared state per edge, plus the round that finds
+each edge's cursor even, and the handover. -/
+def cnSweep (L : Nat) : Nat := (L + 1) * (L + 1) * cnRound L
+
+/-- **The machine's transition bound**: six membership sweeps and the canonicality pass, each
+round a traversal and a scan. -/
+def clBound (L : Nat) : Nat := 6 * clSweep L + cnSweep L + (10 * L + 20)
 
 end Silmaril.Computability.Pds.Clause
