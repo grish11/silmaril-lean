@@ -3035,6 +3035,101 @@ theorem targets_loop (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) 
       rw [Obligation.joinAll]
       exact hsem3 T
 
+/-- **A rule record splits exactly as the loop reads it**: the source, the popped symbol, the
+target count, and then the targets. -/
+theorem encRule_map_tok (r : Rule Nat Nat) :
+    (encRule r).map WSym.tok
+      = (encNat r.source ++ encNat r.pop).map WSym.tok
+          ++ ((encNat r.targets.length).map WSym.tok
+            ++ (r.targets.flatMap encTarget).map WSym.tok) := by
+  simp only [encRule, encListWith, List.map_append, List.append_assoc]
+
+/-- **One whole rule, from its canonical record to its obligation masks.** The input is the
+record `(encRule r).map tok` — source, popped symbol, target count, then the targets, each a
+location and a counted replacement word — the declaration records, the frozen encoded edge store,
+the identity accumulator serialized on the store stack, and whatever follows the record. The
+machine runs one iteration per unit of the record's **own** count, each computing that target's
+suffix table from the raw edge records and folding its entry into the accumulator carried from
+the targets before it, and halts when the count is spent.
+
+What it halts with denotes `Obligation.ruleSets states A r` member for member — the per-rule fold
+`satCandidates` takes its obligation sets from, before any edge is serialized — duplicate-free,
+canonical and inside the `2 ^ |states|` cap. The record comes back with its count exhausted and
+the trailer untouched. -/
+theorem ruleSets_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (NT ST SS KQ WG STL ME SLM SQ K LT SP SW LEN LOC LS : Nat) (r : Rule Nat Nat)
+    (trailer : List WSym) (w : WSt)
+    (hW : ∀ rec ∈ A.edges.map encEdge, rec.length ≤ WG)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
+    (hnd : states.Nodup) (hLOCKQ : LOC ≤ KQ)
+    (hts : ∀ tg ∈ r.targets, (Sum.inl tg.location : Nat ⊕ Nat) ∈ states
+      ∧ (encNat tg.location).length ≤ LOC
+      ∧ tg.push.length ≤ LEN
+      ∧ ((tg.push.flatMap encNat).map WSym.tok).length ≤ LS
+      ∧ (letterStore tg.push.reverse).length ≤ SW
+      ∧ (∀ γ ∈ tg.push, (encNat γ).length ≤ LT
+        ∧ (∀ q ∈ states, (edgeHead q γ).length ≤ WG ∧ (encState q).length ≤ KQ
+            ∧ (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length ≤ STL
+            ∧ (Obligation.edgesFrom A q γ).length ≤ ME
+            ∧ (storeSyms ((edgeMasks states A q γ).map maskToks)).length ≤ SLM
+            ∧ (∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+                ∧ (encListWith encState e.targets).length ≤ ST
+                ∧ (stateStore e.targets).length ≤ SS))
+        ∧ (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ
+        ∧ (∀ q ∈ states, ∀ e ∈ Obligation.edgesFrom A q γ,
+            e.targets = Saturation.canon states e.targets)
+        ∧ (∀ q ∈ states, (Obligation.edgesFrom A q γ).length ≤ K))) :
+    ∃ (j : Nat) (w' : WSt) (res : List (List Bool)),
+      j ≤ targetLoopBound states.length NT ST (stateStore states).length SS KQ WG
+            (A.edges.map encEdge).length (edgeStore A.edges).length STL ME LT SLM SQ SP
+            (2 ^ states.length) K SW LEN
+            (((encNat r.source ++ encNat r.pop).map WSym.tok).length
+              + (r.targets.length + 1) + LOC)
+            (((encNat r.source ++ encNat r.pop).map WSym.tok).length + (r.targets.length + 1))
+            LOC LS (2 ^ states.length * (states.length + 1)) r.targets.length ∧
+      RunsTo wProgram j
+        (wcfg .lp0 w (wska [] [] (storeSyms [maskToks (maskFor states [])]) []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+            :: ((encRule r).map WSym.tok ++ trailer))) [] [] [] [] []))
+        (whlt w' (wska [] [] (storeSyms (res.map maskToks)) []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+            :: ((encNat r.source ++ encNat r.pop).map WSym.tok
+              ++ ((encNat 0).map WSym.tok ++ trailer)))) [] [] [] [] [])) ∧
+      (∀ T, T ∈ Obligation.ruleSets states A r ↔ ∃ m ∈ res, T = maskOf states m) ∧
+      res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧
+      res.length ≤ 2 ^ states.length := by
+  obtain ⟨j, w', res, hj, hrun, hsem, hnd', hmk, hcap⟩ :=
+    targets_loop states A NT ST SS KQ WG STL ME SLM SQ K LT SP SW LEN LOC LS
+      r.targets.length r.source r.pop trailer hW hKQ hSPcap hnd hLOCKQ r.targets
+      [maskFor states []] (Obligation.joinStart states) w (le_refl _)
+      (fun a ha => ⟨[], by rw [List.mem_singleton] at ha; exact ha⟩) (List.nodup_singleton _)
+      (joinStart_den states) hts
+  simp only [List.map_cons, List.map_nil] at hrun
+  refine ⟨j, w', res, hj, ?_, ?_, hnd', hmk, hcap⟩
+  · rw [encRule_map_tok, List.append_assoc, List.append_assoc]
+    simpa only [List.append_assoc] using hrun
+  · intro T
+    rw [Obligation.ruleSets]
+    exact hsem T
+
+/-- **And that is the rule's slice of the saturation round's candidates**: each obligation set the
+machine's masks denote gives the edge `⟨inl r.source, r.pop, T⟩` the round proposes for this rule,
+in `Saturation.satCandidates` itself — the serialization of those edges is all that is left. -/
+theorem ruleSets_mem_satCandidates (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
+    (A : Automaton (Nat ⊕ Nat) Nat) (r : Rule Nat Nat) (hr : r ∈ sys.rules)
+    (hstates : ∀ e ∈ A.edges, ∀ q ∈ e.targets, q ∈ states)
+    (hroots : ∀ r' ∈ sys.rules, ∀ tg ∈ r'.targets,
+      (Sum.inl tg.location : Nat ⊕ Nat) ∈ states)
+    (T : List (Nat ⊕ Nat)) (hT : T ∈ Obligation.ruleSets states A r) :
+    (⟨Sum.inl r.source, r.pop, T⟩ : Edge (Nat ⊕ Nat) Nat)
+      ∈ Saturation.satCandidates states sys A := by
+  have hdp : (⟨Sum.inl r.source, r.pop, T⟩ : Edge (Nat ⊕ Nat) Nat)
+      ∈ Obligation.satCandidatesDp states sys A := by
+    rw [Obligation.satCandidatesDp, List.mem_flatMap]
+    exact ⟨r, hr, List.mem_map.2 ⟨T, hT, rfl⟩⟩
+  exact (Obligation.mem_satCandidatesDp_iff_mem_satCandidates hstates hroots).1 hdp
+
 /-! ## The per-rule fold's own semantics
 
 Three facts the eventual per-target loop turns on, stated against `Obligation.joinAll` itself —
