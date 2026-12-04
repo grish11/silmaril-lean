@@ -400,6 +400,128 @@ theorem joinStep_machine (states : List (Nat ⊕ Nat))
       res.Nodup ∧ res.length ≤ 2 ^ states.length :=
   Proofs.Computability.Pds.Store.joinStep_machine states accSets optSets
 
+/-! ## The fold: `Obligation.joinAll`, as one machine loop
+
+The binary step above, repeated by the machine itself. The option stores ride on the candidate
+stack as a **framed sequence** (`seqSyms`): each store's records, then a store separator — so an
+empty store is one separator, which is how "no choices" is told from "one choice, the empty
+obligation set". The loop head (`.over`) takes the next store off that sequence, moves the
+accumulator into the join's first operand, runs the binary step, and comes back to itself with
+the **deduplicated** output as the new accumulator. It halts when the sequence is actually spent.
+
+The option stores are **supplied**. Nothing here computes them: that is the obligation DP's
+job, and this is the fold both it and a rule's target list need. -/
+
+/-- Append-if-absent on masks, as the candidate loop performs it. -/
+theorem insertAllMask_mem (cs ms : List (List Bool)) (x : List Bool) :
+    x ∈ insertAllMask cs ms ↔ (x ∈ cs ∨ x ∈ ms) :=
+  Proofs.Computability.Pds.Store.insertAllMask_mem cs ms x
+
+theorem insertAllMask_nodup (cs : List (List Bool)) {ms : List (List Bool)} (h : ms.Nodup) :
+    (insertAllMask cs ms).Nodup :=
+  Proofs.Computability.Pds.Store.insertAllMask_nodup cs h
+
+/-- **The cap, on masks.** A duplicate-free list of canonical masks has at most
+`2 ^ states.length` entries — the invariant every fold step preserves, since each step
+deduplicates before the next one reads it. -/
+theorem maskList_length_le_two_pow (states : List (Nat ⊕ Nat)) (ms : List (List Bool))
+    (hnodup : ms.Nodup) (hm : ∀ m ∈ ms, ∃ T, m = maskFor states T) :
+    ms.length ≤ 2 ^ states.length :=
+  Proofs.Computability.Pds.Store.maskList_length_le_two_pow states ms hnodup hm
+
+/-- **One fold step against `Obligation.joinStep`, for arbitrary operands.** Stated for any mask
+lists denoting the two operands — which is what the fold's induction needs, since its
+accumulator is whatever the previous step left. -/
+theorem joinStep_masks_gen (states : List (Nat ⊕ Nat)) (D optSets : List (List (Nat ⊕ Nat)))
+    (as bs : List (List Bool))
+    (hA : ∀ T, T ∈ D ↔ ∃ a ∈ as, T = maskOf states a)
+    (hAm : ∀ a ∈ as, ∃ T, a = maskFor states T)
+    (hB : ∀ T, T ∈ optSets ↔ ∃ b ∈ bs, T = maskOf states b)
+    (hBm : ∀ b ∈ bs, ∃ T, b = maskFor states T) (T : List (Nat ⊕ Nat)) :
+    T ∈ Obligation.joinStep states D optSets ↔ ∃ m ∈ joinPairs as bs, T = maskOf states m :=
+  Proofs.Computability.Pds.Store.joinStep_masks_gen states D optSets as bs hA hAm hB hBm T
+
+/-- **One iteration of the fold**, `.over` to `.over`: the accumulator moved into the first
+operand, the next option store taken off the sequence, the binary step run, and its deduplicated
+candidates left as the accumulator with the unconsumed sequence still framed below them. -/
+theorem foldStep_run (W : Nat) (accM optM : List (List Bool)) (rest : List WSym)
+    (hacc : ∀ a ∈ accM, a.length = W) (hopt : ∀ b ∈ optM, b.length = W) (w : WSt) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ joinStepBound W accM.length optM.length 0
+        + 2 * (accM.length * (W + 1)) + 2 * (optM.length * (W + 1)) + 6 ∧
+      RunsTo wProgram j
+        (wcfg .over w (wska [] [] (storeSyms (accM.map maskToks)) []
+          (storeSyms (optM.map maskToks) ++ WSym.ssep :: rest) [] [] [] [] []))
+        (wcfg .over w' (wska [] [] (storeSyms
+          (insertAllRec ((joinPairs accM optM).reverse.map maskToks) [])) [] rest [] [] [] []
+          [])) :=
+  Proofs.Computability.Pds.Store.foldStep_run W accM optM rest hacc hopt w
+
+/-- **The fold, from any accumulator.** One iteration per option store, halting on the end of
+the sequence; the result denotes `Obligation.joinAll` exactly, is duplicate-free, is still a
+list of canonical masks, and obeys the cap — at **every** step, since the step's output is the
+next step's accumulator. -/
+theorem fold_run (states : List (Nat ⊕ Nat)) (NB : Nat)
+    (optStores : List (List (List Bool))) (accM : List (List Bool))
+    (D : List (List (Nat ⊕ Nat))) (w : WSt)
+    (hmask : ∀ a ∈ accM, ∃ T, a = maskFor states T) (hnodup : accM.Nodup)
+    (hden : ∀ T, T ∈ D ↔ ∃ a ∈ accM, T = maskOf states a)
+    (hopts : ∀ opts ∈ optStores, (∀ b ∈ opts, ∃ T, b = maskFor states T) ∧ opts.length ≤ NB) :
+    ∃ (j : Nat) (w' : WSt) (res : List (List Bool)),
+      j ≤ optStores.length * foldStepBound states.length NB + 1 ∧
+      RunsTo wProgram j
+        (wcfg .over w (wska [] [] (storeSyms (accM.map maskToks)) []
+          (seqSyms (optStores.map (fun opts => opts.map maskToks))) [] [] [] [] []))
+        (whlt w' (wska [] [] (storeSyms (res.map maskToks)) [] [] [] [] [] [] [])) ∧
+      (∀ T, T ∈ Obligation.joinAll states id
+          (optStores.map (fun ms => ms.map (maskOf states))) D
+        ↔ ∃ m ∈ res, T = maskOf states m) ∧
+      res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧
+      res.length ≤ 2 ^ states.length :=
+  Proofs.Computability.Pds.Store.fold_run states NB optStores accM D w hmask hnodup hden hopts
+
+/-- **`Obligation.joinAll` on the machine.** The fold starts from the **singleton zero mask** —
+the one empty obligation set, which is `Obligation.joinStart` — reads the framed sequence of
+supplied option stores, and halts with the joined sets' masks on the store stack: exactly
+`Obligation.joinAll`'s members, duplicate-free, within the cap, inside `joinAllBound`
+transitions. -/
+theorem joinAll_machine (states : List (Nat ⊕ Nat)) (NB : Nat)
+    (optStores : List (List (List Bool)))
+    (hm : ∀ opts ∈ optStores, ∀ b ∈ opts, ∃ T, b = maskFor states T)
+    (hNB : ∀ opts ∈ optStores, opts.length ≤ NB) (w : WSt) :
+    ∃ (j : Nat) (w' : WSt) (res : List (List Bool)),
+      j ≤ joinAllBound states.length NB optStores.length ∧
+      RunsTo wProgram j
+        (wcfg .over w (wska [] [] (storeSyms [maskToks (maskFor states [])]) []
+          (seqSyms (optStores.map (fun opts => opts.map maskToks))) [] [] [] [] []))
+        (whlt w' (wska [] [] (storeSyms (res.map maskToks)) [] [] [] [] [] [] [])) ∧
+      (∀ T, T ∈ Obligation.joinAll states id
+          (optStores.map (fun ms => ms.map (maskOf states))) (Obligation.joinStart states)
+        ↔ ∃ m ∈ res, T = maskOf states m) ∧
+      res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧
+      res.length ≤ 2 ^ states.length :=
+  Proofs.Computability.Pds.Store.joinAll_machine states NB optStores hm hNB w
+
+/-- **Single exponential in the declarations.** When the supplied option stores already obey the
+canonical cap — as the deduplicated output of a previous fold or layer does — the fold's whole
+charge is `optStores.length` iterations of a bound single-exponential in `states.length`. -/
+theorem joinAllBound_cap {W NB : Nat} (M : Nat) (h : NB ≤ 2 ^ W) :
+    joinAllBound W NB M ≤ joinAllBound W (2 ^ W) M :=
+  Proofs.Computability.Pds.Store.joinAllBound_cap M h
+
+/-- **Peak serialized work, one iteration.** What a step holds at once: the capped accumulator,
+the option store it was handed, and the pairs it enumerates — one record each. Nothing
+multiplies across iterations, because what the next step reads is the deduplicated
+accumulator. -/
+theorem foldStep_work_le (states : List (Nat ⊕ Nat)) (NB : Nat) (accM optM : List (List Bool))
+    (hacc : ∀ a ∈ accM, ∃ T, a = maskFor states T) (hnodup : accM.Nodup)
+    (hopt : ∀ b ∈ optM, ∃ T, b = maskFor states T) (hNB : optM.length ≤ NB) :
+    (storeSyms (accM.map maskToks)).length ≤ 2 ^ states.length * (states.length + 1) ∧
+      (storeSyms (optM.map maskToks)).length ≤ NB * (states.length + 1) ∧
+      (storeSyms ((joinPairs accM optM).map maskToks)).length
+        ≤ 2 ^ states.length * NB * (states.length + 1) :=
+  Proofs.Computability.Pds.Store.foldStep_work_le states NB accM optM hacc hnodup hopt hNB
+
 /-! ## The simulation
 
 The table the loop leaves is the saturation round's edge set, **member for member** — which is

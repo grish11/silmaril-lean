@@ -391,4 +391,109 @@ example : (jresult [S0, S01] [S1]).all
     (fun r => decide (∃ T ∈ [S0, S1, S01], r = maskToks (maskFor jstates T))) = true := by
   decide
 
+/-! ## The whole fold, as one machine loop
+
+`Obligation.joinAll`, run by the machine itself: the option stores ride on the candidate stack
+as a framed sequence, the loop head takes them one at a time, and each binary step's
+**deduplicated** output is the next step's accumulator. The fold starts from the singleton zero
+mask — the one empty obligation set — and halts when the sequence is actually spent.
+
+The option stores are **supplied** here. Computing them is the obligation DP's job. -/
+
+/-- The fold's entry: the singleton zero mask on the store stack, the framed sequence of option
+stores on the candidate stack, nothing else. -/
+def fentry (states : List (Nat ⊕ Nat)) (opts : List (List (List (Nat ⊕ Nat))))
+    : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .over wStart (wska [] [] (storeSyms [maskToks (maskFor states [])]) []
+    (seqSyms (opts.map (fun o => (o.map (maskFor states)).map maskToks))) [] [] [] [] [])
+
+/-- What the fold should leave on the store stack. -/
+def fresult (states : List (Nat ⊕ Nat)) (opts : List (List (List (Nat ⊕ Nat))))
+    : List (List Tok) :=
+  (foldMasks (opts.map (fun o => o.map (maskFor states))) [maskFor states []]).map maskToks
+
+/-- And what it denotes: one canonical obligation set per surviving mask. -/
+def fsets (states : List (Nat ⊕ Nat)) (opts : List (List (List (Nat ⊕ Nat))))
+    : List (List (Nat ⊕ Nat)) :=
+  (foldMasks (opts.map (fun o => o.map (maskFor states))) [maskFor states []]).map
+    (maskOf states)
+
+/-! ### Three stores, overlapping alternatives and duplicates
+
+The first store repeats an alternative, the second and third overlap with it, and the third
+holds the empty obligation set as one of its choices. A thousand and sixty-five transitions,
+three surviving alternatives — not the twelve pairs the three steps enumerate. -/
+
+def fopts3 : List (List (List (Nat ⊕ Nat))) := [[S0, S1, S0], [S0, []], [[], S1]]
+
+example : jobs (fentry jstates fopts3) 1065
+    = some (true, storeSyms (fresult jstates fopts3), true) := by decide
+
+/-- Member for member — in fact record for record — what `Obligation.joinAll` prescribes. -/
+example : fsets jstates fopts3
+    = Obligation.joinAll jstates id fopts3 (Obligation.joinStart jstates) := by decide
+
+example : fsets jstates fopts3 = [S1, S0, S01] := by decide
+
+/-- The duplicates are gone, and the cap holds — at the end and at every step. -/
+example : (fresult jstates fopts3).length = 3 := by decide
+
+example : (fresult jstates fopts3).length ≤ 2 ^ jstates.length := by decide
+
+/-- Peak serialized work: three records of four symbols, against the capped
+`2 ^ 3 * (3 + 1)`. -/
+example : (storeSyms (fresult jstates fopts3)).length = 12 := by decide
+
+example : (storeSyms (fresult jstates fopts3)).length
+    ≤ 2 ^ jstates.length * (jstates.length + 1) := by decide
+
+/-- The bound is a polynomial in the declaration count, the per-store alternative count and the
+number of stores — `26395` against `1065` actual. -/
+example : joinAllBound jstates.length 2 3 = 26395 := by decide
+
+/-! ### A zero-operand fold
+
+No stores at all: the loop head finds the sequence spent on its first look and halts in **one**
+transition, with the singleton zero mask it started from — which is `Obligation.joinStart`, not
+"no choices". -/
+
+example : jobs (fentry jstates []) 1
+    = some (true, storeSyms [maskToks (maskFor jstates [])], true) := by decide
+
+example : fsets jstates [] = Obligation.joinStart jstates := by decide
+
+example : Obligation.joinAll jstates id [] (Obligation.joinStart jstates)
+    = Obligation.joinStart jstates := by decide
+
+/-! ### Empty choices mid-fold
+
+A store with **no** alternatives is one separator in the sequence: the step it drives enumerates
+no pairs, so the accumulator becomes empty and every later step has nothing to join. The machine
+still reads the rest of the sequence and halts on its actual end. -/
+
+example : jobs (fentry jstates [[S0], [], [S1]]) 146 = some (true, [], true) := by decide
+
+example : fsets jstates [[S0], [], [S1]] = [] := by decide
+
+example : Obligation.joinAll jstates id [[S0], [], [S1]] (Obligation.joinStart jstates) = []
+  := by decide
+
+/-! ### Duplicate declarations
+
+A declaration list with a repeated state gives a mask with a bit per **position**, so the mask
+interface is unchanged: the fold's result denotes exactly `canon`'s own list, duplicates
+included. -/
+
+def dstates : List (Nat ⊕ Nat) := [Sum.inr 0, Sum.inr 0, Sum.inl 1]
+
+example : maskFor dstates S0 = [true, true, false] := by decide
+
+example : jobs (fentry dstates [[S0, S1], [S0]]) 330
+    = some (true, storeSyms (fresult dstates [[S0, S1], [S0]]), true) := by decide
+
+example : fsets dstates [[S0, S1], [S0]]
+    = Obligation.joinAll dstates id [[S0, S1], [S0]] (Obligation.joinStart dstates) := by decide
+
+example : fsets dstates [[S0, S1], [S0]] = [[Sum.inr 0, Sum.inr 0]] := by decide
+
 end Silmaril.Computability.Pds.Store.Examples
