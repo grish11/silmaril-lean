@@ -82,10 +82,14 @@ inductive WSym where
   /-- **The layer driver's mark**, one per declaration: it follows that declaration's store of
   edge masks, so the per-state loop's exit reads it and the driver takes over. -/
   | dmark
+  /-- **The mask writer's mark**: the lookup's own exit reads it and writes one bit of the mask
+  being built, instead of taking the candidate loop. -/
+  | bmark
   deriving DecidableEq, Repr
 
 instance : Fintype WSym where
-  elems := {.sep, .ssep, .esep, .kmark, .qmark, .dmark, .tok .u, .tok .s, .tok .l, .tok .r}
+  elems := {.sep, .ssep, .esep, .kmark, .qmark, .dmark, .bmark, .tok .u, .tok .s, .tok .l,
+    .tok .r}
   complete := by
     intro x
     cases x with
@@ -95,6 +99,7 @@ instance : Fintype WSym where
     | kmark => simp
     | qmark => simp
     | dmark => simp
+    | bmark => simp
     | tok t => cases t <;> simp
 
 instance : Inhabited WSym := ⟨.sep⟩
@@ -308,6 +313,30 @@ inductive WLbl where
   | d7
   /-- **The sequence is spent**: the layer being built becomes the store. -/
   | z0
+  /-- **Splitting an edge's obligation tail**: drop its count prefix, -/
+  | s0
+  /-- turn each encoded state into a record of its own, -/
+  | s1
+  /-- and lay the records down in order, as the store a lookup reads. -/
+  | s2
+  /-- **Writing a mask**: take the next declaration, -/
+  | c0
+  /-- put it in hand, -/
+  | c1
+  /-- mark the lookup's exit for the bit writer, -/
+  | c2
+  /-- stop the candidate loop before it starts, and look the declaration up. -/
+  | c3
+  /-- Write the bit the lookup answered. -/
+  | c4
+  /-- The declarations are spent: start the mask's record, -/
+  | c5
+  /-- The declaration was absent: take it back off the store. -/
+  | c6
+  /-- and lay the bits down in order. -/
+  | c7
+  /-- The mask is written: halt, or hand on. -/
+  | c8
   deriving DecidableEq, Repr
 
 set_option maxRecDepth 8000 in
@@ -317,7 +346,8 @@ instance : Fintype WLbl where
     .gfkey, .gfstr, .gmv, .gmv2, .gclr, .jo1, .jo2, .ji0, .ji1, .je1, .je2, .je3, .jb1,
     .jb2, .jdone, .f1, .f2, .f3, .f3b, .f4, .sl0, .sl1, .sl2, .sl3, .sl4, .sl5, .q0, .q1,
     .q2, .q3, .q4, .q5, .q6, .q7, .q8, .q9, .q10, .m1, .m2, .m3, .m4, .m5, .m6, .m7, .m8,
-    .m9, .m10, .x1, .x2, .x3, .y0, .d0, .d1, .d2, .d3, .d4, .d5, .d6, .d7, .z0}
+    .m9, .m10, .x1, .x2, .x3, .y0, .d0, .d1, .d2, .d3, .d4, .d5, .d6, .d7, .z0, .s0, .s1,
+    .s2, .c0, .c1, .c2, .c3, .c4, .c5, .c6, .c7, .c8}
   complete := by intro x; cases x <;> decide
 
 instance : Inhabited WLbl := ⟨.cmp⟩
@@ -432,6 +462,26 @@ def scanSeq (src dst : WStk) (self cont : WLbl) : TM2.Stmt wAlph WLbl WSt :=
       (TM2.Stmt.branch (fun w => w.sym == some .esep)
         (TM2.Stmt.goto fun _ => cont)
         (TM2.Stmt.push dst (fun w => w.sym.getD .sep) (TM2.Stmt.goto fun _ => self))))
+
+/-- Drop one **unary number** of `src`, its terminator included: how an encoded list's count
+prefix is skipped, the elements after it being self-delimiting. -/
+def dropNum (src : WStk) (self cont : WLbl) : TM2.Stmt wAlph WLbl WSt :=
+  TM2.Stmt.pop src (fun w v => { w with sym := v })
+    (TM2.Stmt.branch (fun w => w.sym.isNone)
+      (TM2.Stmt.goto fun _ => cont)
+      (TM2.Stmt.branch (fun w => w.sym == some (.tok .s))
+        (TM2.Stmt.goto fun _ => cont)
+        (TM2.Stmt.goto fun _ => self)))
+
+/-- Drop one record of `src`, its separator included, and continue at `cont`: how an
+append-if-absent is undone when the lookup's answer was the only thing wanted. -/
+def dropRec (src : WStk) (self cont : WLbl) : TM2.Stmt wAlph WLbl WSt :=
+  TM2.Stmt.pop src (fun w v => { w with sym := v })
+    (TM2.Stmt.branch (fun w => w.sym.isNone)
+      (TM2.Stmt.goto fun _ => cont)
+      (TM2.Stmt.branch (fun w => w.sym == some .sep)
+        (TM2.Stmt.goto fun _ => cont)
+        (TM2.Stmt.goto fun _ => self)))
 
 /-- **Which mark a gather writes.** The gathered sequence is terminated by the mark the fold's
 loop head will read: `esep` halts there, `kmark` continues at the merge phase. The request rides
@@ -604,8 +654,10 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
             (TM2.Stmt.goto fun _ => .m1)
             (TM2.Stmt.branch (fun w => w.sym == some .qmark)
               (TM2.Stmt.goto fun _ => .q0)
-              (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep)
-                (TM2.Stmt.goto fun _ => .f1))))))
+              (TM2.Stmt.branch (fun w => w.sym == some .bmark)
+                (TM2.Stmt.goto fun _ => .c4)
+                (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep)
+                  (TM2.Stmt.goto fun _ => .f1)))))))
   | .f1 => xfer .str .cbk .f1 .f2 (fun w => { w with sym := none })
   | .f2 => xfer .cbk .out .f2 .f3 (fun w => { w with sym := none })
   | .f3 => scanStore .cand .cbk .f3 .f3b
@@ -689,6 +741,33 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .d6 => TM2.Stmt.push .cand (fun _ => .esep) (TM2.Stmt.goto fun _ => .d7)
   | .d7 => xfer .sbk .cand .d7 .q0 (fun w => { w with sym := none })
   | .z0 => scanSeq .cand .str .z0 .x2
+  -- **From an encoded edge's obligation tail to a mask.** The tail is a unary count and then
+  -- the targets' encodings, each self-delimiting; `s0`–`s2` turn it into the store of records a
+  -- lookup reads, and `c0`–`c8` write one bit per declaration — the lookup's own answer on that
+  -- declaration — with the store put back exactly as it was.
+  | .s0 => dropNum .npre .s0 .s1
+  | .s1 => TM2.Stmt.pop .npre (fun w v => { w with sym := v })
+      (TM2.Stmt.branch (fun w => w.sym.isNone)
+        (TM2.Stmt.goto fun _ => .s2)
+        (TM2.Stmt.branch (fun w => w.sym == some .sep)
+          (TM2.Stmt.goto fun _ => .s2)
+          (TM2.Stmt.branch (fun w => w.sym == some (.tok .s))
+            (TM2.Stmt.push .pbk (fun w => w.sym.getD .sep)
+              (TM2.Stmt.push .pbk (fun _ => .sep) (TM2.Stmt.goto fun _ => .s1)))
+            (TM2.Stmt.push .pbk (fun w => w.sym.getD .sep) (TM2.Stmt.goto fun _ => .s1)))))
+  | .s2 => xfer .pbk .str .s2 .c0 (fun _ => { sym := none, eq := true, hit := false })
+  | .c0 => scanRecS .cand .kbk .c0 .c1 .c5
+  | .c1 => xfer .kbk .key .c1 .c2 (fun _ => { sym := none, eq := true, hit := false })
+  | .c2 => TM2.Stmt.push .cand (fun _ => .bmark) (TM2.Stmt.goto fun _ => .c3)
+  | .c3 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .cmp)
+  | .c4 => TM2.Stmt.push .cbk (fun w => if w.hit then WSym.tok .s else WSym.tok .u)
+      (TM2.Stmt.branch (fun w => w.hit)
+        (TM2.Stmt.goto fun _ => .c0)
+        (TM2.Stmt.goto fun _ => .c6))
+  | .c5 => TM2.Stmt.push .out (fun _ => .sep) (TM2.Stmt.goto fun _ => .c7)
+  | .c6 => dropRec .str .c6 .c0
+  | .c7 => xfer .cbk .out .c7 .c8 (fun w => { w with sym := none })
+  | .c8 => TM2.Stmt.halt
 
 /-- **The store machine, bundled.** The key stack is the input and the store is the output:
 the operations are run from an explicit configuration, and what they leave on `str` is the
@@ -972,6 +1051,24 @@ def layerMasks (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (
     (stores : List (List (List Bool))) : List (List (List Bool)) :=
   states.map fun q => entryMasks states stores (edgeMasks states A q γ) []
 
+/-! ## From encoded edges to masks
+
+A canonical obligation set is a mask over the declaration list, and the declarations and an
+edge's targets both arrive **encoded**: `Encode.encState` tags a control location `l` and an
+auxiliary state `r`, so equal indexes with different tags are different records. The converter
+below turns an edge record's obligation tail into exactly that mask, with the lookup the store
+already decides answering one declaration at a time. No mask is supplied. -/
+
+/-- A list of states, as the **store of records** a lookup reads: one record per state, in
+order. -/
+def stateStore (xs : List (Nat ⊕ Nat)) : List WSym := storeSyms (xs.map encState)
+
+/-- An edge record's **obligation tail**, as symbols: the unary count and then the targets'
+encodings, each self-delimiting. This is exactly what `Encode.encEdge` puts after the head the
+generation scan matches. -/
+def tailSyms (targets : List (Nat ⊕ Nat)) : List WSym :=
+  (encListWith encState targets).map WSym.tok
+
 /-! ## The bounds
 
 Every bound is a polynomial in the **storage the operation is handed**: the store's symbol
@@ -1066,6 +1163,25 @@ accumulator can be — which canonicality caps at `2 ^ W` masks of `W + 1` symbo
 closing pass that finds the masks spent, reads the mark after them and puts the layer back. -/
 def entryBound (W NB SL K : Nat) : Nat :=
   K * entryStepBound W NB SL (K * (W + 1)) (2 ^ W * (W + 1)) + (2 * SL + 8)
+
+/-- **Splitting a tail**: the count prefix dropped, one transition per symbol of the targets'
+encodings with their records' separators written, and the records laid down in order. `NT` is the
+target count and `ST` the split store's symbol count. -/
+def splitBound (NT ST : Nat) : Nat := NT + 2 * ST + 4
+
+/-- **One declaration's bit**: the declaration read and put in hand, the two marks, the lookup —
+charged at the store's largest, since an absent declaration is appended and taken back off — the
+key drained, the marks read back, the bit written and the append undone. -/
+def bitBound (ST KQ NT : Nat) : Nat :=
+  insertBound (ST + KQ + 1) KQ (NT + 1) + 4 * KQ + 10
+
+/-- **A whole mask**: one bit per declaration, then the mask's record laid down. -/
+def maskBound (W ST KQ NT : Nat) : Nat := W * bitBound ST KQ NT + (W + 2)
+
+/-- **A tail converted to a mask**: the split, then the mask. Polynomial in the encoded sizes:
+the target count, the tail's length, the longest declaration encoding and the declaration
+count. -/
+def tailMaskBound (W NT ST KQ : Nat) : Nat := splitBound NT ST + maskBound W ST KQ NT
 
 /-- **One declaration of a layer**: the look that finds another declaration, the layer put back
 on top, that declaration's whole entry, and the driver's own pass — the masks still to read
