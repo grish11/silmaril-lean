@@ -669,6 +669,13 @@ theorem scanSeq_run_end {src dst : WStk} {self cont : WLbl}
       simp only [List.length_cons]; omega]
     exact RunsTo.trans (RunsTo.one h1) h2
 
+theorem maskSyms_no_smark (m : List Bool) : ∀ x ∈ maskSyms m, x ≠ WSym.smark := by
+  intro x hx
+  rw [maskSyms_eq, List.mem_map] at hx
+  obtain ⟨b, _, hbx⟩ := hx
+  rw [← hbx, bitSym]
+  cases b <;> exact fun hc => by simp at hc
+
 theorem maskSyms_no_esep (m : List Bool) : ∀ x ∈ maskSyms m, x ≠ WSym.esep := by
   intro x hx
   rw [maskSyms_eq, List.mem_map] at hx

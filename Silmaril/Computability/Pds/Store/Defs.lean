@@ -90,11 +90,14 @@ inductive WSym where
   | gmark
   /-- And the mark the mask writer's exit reads, to come back for the next edge's tail. -/
   | tmark
+  /-- **The slot builder's own exit mark**: the slot run's last step reads it and the
+  per-declaration driver takes over, instead of halting. -/
+  | smark
   deriving DecidableEq, Repr
 
 instance : Fintype WSym where
-  elems := {.sep, .ssep, .esep, .kmark, .qmark, .dmark, .bmark, .gmark, .tmark, .tok .u,
-    .tok .s, .tok .l, .tok .r}
+  elems := {.sep, .ssep, .esep, .kmark, .qmark, .dmark, .bmark, .gmark, .tmark, .smark,
+    .tok .u, .tok .s, .tok .l, .tok .r}
   complete := by
     intro x
     cases x with
@@ -107,6 +110,7 @@ instance : Fintype WSym where
     | bmark => simp
     | gmark => simp
     | tmark => simp
+    | smark => simp
     | tok t => cases t <;> simp
 
 instance : Inhabited WSym := ⟨.sep⟩
@@ -404,8 +408,66 @@ inductive WLbl where
   | e4
   /-- put them back above the frozen table, -/
   | e5
-  /-- and halt with the slot. -/
+  /-- and halt with the slot, or hand on to the driver. -/
   | e6
+  /-- **The per-declaration driver**: park the declaration records the masks are over, -/
+  | p0
+  /-- park the frozen table, -/
+  | p1
+  /-- take the next declaration — or, the declarations spent, finish, -/
+  | p2
+  /-- park the ones still to come, -/
+  | p3
+  /-- duplicate the letter: one copy builds this head, one goes back in the frame, -/
+  | p4
+  /-- look whether a slot is waiting to be filed, -/
+  | p5
+  /-- file it, newest symbol first, -/
+  | p6
+  /-- with its store mark and the driver's, -/
+  | p7
+  /-- then rebuild the frame: the letter's mark, -/
+  | p8
+  /-- the letter, -/
+  | p9
+  /-- the remaining declarations' mark, -/
+  | p10
+  /-- those declarations, -/
+  | p11
+  /-- the table's mark, -/
+  | p12
+  /-- the table, back on the store stack, -/
+  | p13
+  /-- the declaration records' mark, -/
+  | p14
+  /-- those records, -/
+  | p15
+  /-- the slot builder's own mark, -/
+  | p16
+  /-- the head this declaration and the letter make, -/
+  | p17
+  /-- and the exit mark that brings the driver back. -/
+  | p18
+  /-- **The declarations are spent**: the letter aside, -/
+  | r0
+  /-- look whether a last slot is waiting, -/
+  | r1
+  /-- file it, -/
+  | r2
+  /-- with its marks, -/
+  | r3
+  /-- lay the whole sequence on the store stack, in order, -/
+  | r4
+  /-- drop the letter, -/
+  | r5
+  /-- put the table back in the frame, -/
+  | r6
+  /-- mark the declarations' end, -/
+  | r7
+  /-- put the declaration records back, -/
+  | r8
+  /-- and halt with the sequence. -/
+  | r9
   deriving DecidableEq, Repr
 
 set_option maxRecDepth 8000 in
@@ -418,7 +480,9 @@ instance : Fintype WLbl where
     .m9, .m10, .x1, .x2, .x3, .y0, .d0, .d1, .d2, .d3, .d4, .d5, .d6, .d7, .z0, .s0, .s1,
     .s2, .c0, .c1, .c2, .c3, .c4, .c5, .c6, .c7, .c8, .gmv0, .u0, .u1, .u2, .u3, .u4, .u5, .u6,
     .u7, .u8, .t0, .t1, .t2, .t3, .t4, .t5, .t6, .t7, .t8, .t9, .t10, .t11, .t12, .e0, .e1,
-    .e2, .e3, .e4, .e5, .e6, .u9}
+    .e2, .e3, .e4, .e5, .e6, .u9, .p0, .p1, .p2, .p3, .p4, .p5, .p6, .p7, .p8, .p9, .p10,
+    .p11, .p12, .p13, .p14, .p15, .p16, .p17, .p18, .r0, .r1, .r2, .r3, .r4, .r5, .r6,
+    .r7, .r8, .r9}
   complete := by intro x; cases x <;> decide
 
 instance : Inhabited WLbl := ⟨.cmp⟩
@@ -532,6 +596,16 @@ def scanSeq (src dst : WStk) (self cont : WLbl) : TM2.Stmt wAlph WLbl WSt :=
       (TM2.Stmt.goto fun _ => cont)
       (TM2.Stmt.branch (fun w => w.sym == some .esep)
         (TM2.Stmt.goto fun _ => cont)
+        (TM2.Stmt.push dst (fun w => w.sym.getD .sep) (TM2.Stmt.goto fun _ => self))))
+
+/-- Move symbols from `src` to `dst` until a given mark, which is **left in place** — so a mark
+at the bottom of a stack survives the pass that empties it. -/
+def scanUntil (m : WSym) (src dst : WStk) (self cont : WLbl) : TM2.Stmt wAlph WLbl WSt :=
+  TM2.Stmt.pop src (fun w v => { w with sym := v })
+    (TM2.Stmt.branch (fun w => w.sym.isNone)
+      (TM2.Stmt.goto fun _ => cont)
+      (TM2.Stmt.branch (fun w => w.sym == some m)
+        (TM2.Stmt.push src (fun _ => m) (TM2.Stmt.goto fun _ => cont))
         (TM2.Stmt.push dst (fun w => w.sym.getD .sep) (TM2.Stmt.goto fun _ => self))))
 
 /-- Move a whole framed store from `src` onto **two** stacks at once, stopping at the store
@@ -898,11 +972,58 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .t12 => TM2.Stmt.push .cbk (fun _ => .esep) (TM2.Stmt.goto fun _ => .t0)
   | .e0 => drain .kbk .e0 .e1
   | .e1 => TM2.Stmt.pop .cbk (fun w v => { w with sym := v }) (TM2.Stmt.goto fun _ => .e2)
-  | .e2 => xfer .cbk .obk .e2 .e3 (fun w => { w with sym := none })
+  | .e2 => scanUntil .smark .cbk .obk .e2 .e3
   | .e3 => xfer .obk .str .e3 .e4 (fun w => { w with sym := none })
   | .e4 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .e5)
   | .e5 => xfer .sbk .cand .e5 .e6 (fun w => { w with sym := none })
-  | .e6 => TM2.Stmt.halt
+  | .e6 => TM2.Stmt.pop .cbk (fun w v => { w with sym := v })
+      (TM2.Stmt.branch (fun w => w.sym.isNone)
+        TM2.Stmt.halt
+        (TM2.Stmt.branch (fun w => w.sym == some .smark)
+          (TM2.Stmt.push .out (fun _ => .smark) (TM2.Stmt.goto fun _ => .p0))
+          (TM2.Stmt.push .cbk (fun w => w.sym.getD .sep) TM2.Stmt.halt)))
+  -- **The per-declaration driver.** One slot run per declaration, in declaration order: the
+  -- head is built at runtime from the next declaration record and a copy of the encoded letter,
+  -- the finished slots accumulate reversed at the bottom of the candidate stack, and the frozen
+  -- table and the declaration records are carried through the frame and handed back.
+  | .p0 => scanStore .cand .sbk .p0 .p1
+  | .p1 => scanSeq .cand .kbk .p1 .p2
+  | .p2 => scanRecS .cand .obk .p2 .p3 .r0
+  | .p3 => scanStore .cand .pbk .p3 .p4
+  | .p4 => scanStore2 .cand .obk .cbk .p4 .p5
+  | .p5 => TM2.Stmt.pop .out (fun w v => { w with sym := v })
+      (TM2.Stmt.branch (fun w => w.sym.isNone)
+        (TM2.Stmt.goto fun _ => .p8)
+        (TM2.Stmt.goto fun _ => .p6))
+  | .p6 => xfer .str .cand .p6 .p7 (fun w => { w with sym := none })
+  | .p7 => TM2.Stmt.push .cand (fun _ => .ssep)
+      (TM2.Stmt.push .cand (fun _ => .dmark) (TM2.Stmt.goto fun _ => .p8))
+  | .p8 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .p9)
+  | .p9 => xfer .cbk .cand .p9 .p10 (fun w => { w with sym := none })
+  | .p10 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .p11)
+  | .p11 => xfer .pbk .cand .p11 .p12 (fun w => { w with sym := none })
+  | .p12 => TM2.Stmt.push .cand (fun _ => .esep) (TM2.Stmt.goto fun _ => .p13)
+  | .p13 => xfer .kbk .str .p13 .p14 (fun w => { w with sym := none })
+  | .p14 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .p15)
+  | .p15 => xfer .sbk .cand .p15 .p16 (fun w => { w with sym := none })
+  | .p16 => TM2.Stmt.push .cand (fun _ => .gmark) (TM2.Stmt.goto fun _ => .p17)
+  | .p17 => xfer .obk .key .p17 .p18
+      (fun _ => ({ sym := none, eq := true, hit := false } : WSt))
+  | .p18 => TM2.Stmt.push .cbk (fun _ => .smark) (TM2.Stmt.goto fun _ => .gcmp)
+  | .r0 => scanStore .cand .obk .r0 .r1
+  | .r1 => TM2.Stmt.pop .out (fun w v => { w with sym := v })
+      (TM2.Stmt.branch (fun w => w.sym.isNone)
+        (TM2.Stmt.goto fun _ => .r4)
+        (TM2.Stmt.goto fun _ => .r2))
+  | .r2 => xfer .str .cand .r2 .r3 (fun w => { w with sym := none })
+  | .r3 => TM2.Stmt.push .cand (fun _ => .ssep)
+      (TM2.Stmt.push .cand (fun _ => .dmark) (TM2.Stmt.goto fun _ => .r4))
+  | .r4 => scanSeq .cand .str .r4 .r5
+  | .r5 => drain .obk .r5 .r6
+  | .r6 => xfer .kbk .cand .r6 .r7 (fun w => { w with sym := none })
+  | .r7 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .r8)
+  | .r8 => xfer .sbk .cand .r8 .r9 (fun w => { w with sym := none })
+  | .r9 => TM2.Stmt.halt
 
 /-- **The store machine, bundled.** The key stack is the input and the store is the output:
 the operations are run from an explicit configuration, and what they leave on `str` is the
@@ -1343,6 +1464,27 @@ record count, `SL` the table's symbols, `STL` the matched tails' symbols, `M` th
 def slotBound (W NT ST SM SS KQ WG N SL STL M K : Nat) : Nat :=
   genBound WG K 0 N + 1 + (K + 2 * SM + 2 * SL + 2 * STL + 10)
     + M * slotStepBound W NT ST SM SS KQ + (3 * SM + 2 * (M * (W + 2)) + 9)
+
+/-- **One declaration of the mask sequence**: the frame dismantled a part at a time, the slot
+just built filed into the sequence being accumulated, the next head assembled from that
+declaration's record and a copy of the letter, and that declaration's whole slot run — charged at
+the largest head and the most matching tails any declaration has. `LT` is the encoded letter and
+`SLM` one slot's symbols. -/
+def seqStepBound (W NT ST SM SS KQ WG N SL STL M LT SLM : Nat) : Nat :=
+  slotBound W NT ST SM SS KQ WG N SL STL M WG
+    + (4 * SM + 2 * SL + 3 * LT + 2 * KQ + SLM + 19)
+
+/-- **The sequence finished**: the look that finds no declaration left, the letter dropped, the
+last slot filed, the whole sequence laid down on the store stack in declaration order, and the
+frozen table and the declaration records handed back. `SQ` is the sequence's symbols. -/
+def seqFinishBound (SM SL LT SLM SQ : Nat) : Nat :=
+  2 * SM + 2 * SL + 2 * LT + SQ + SLM + 14
+
+/-- **A whole one-letter mask sequence**: one slot per declaration, then the finish. Polynomial
+in the serialized inputs — the declaration records, the frozen table, the letter and the widest
+slot — with no enumeration of anything the machine was not handed. -/
+def seqBound (W NT ST SM SS KQ WG N SL STL M LT SLM SQ : Nat) : Nat :=
+  W * seqStepBound W NT ST SM SS KQ WG N SL STL M LT SLM + seqFinishBound SM SL LT SLM SQ
 
 /-- **One declaration of a layer**: the look that finds another declaration, the layer put back
 on top, that declaration's whole entry, and the driver's own pass — the masks still to read

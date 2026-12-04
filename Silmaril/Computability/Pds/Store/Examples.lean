@@ -1041,4 +1041,88 @@ example : (sA.edges.map encEdge).length = 5 := by decide
 
 example : slotBound jstates.length 2 7 11 7 3 20 5 52 24 3 5 = 2232 := by decide
 
+/-! ## The whole one-letter mask sequence, driven over the declaration records
+
+The last Lean-built input goes: the machine is handed the frozen edge store, the declaration
+records **twice** — the copy it hands back and the copy its loop reads — and the encoded letter,
+and it produces the serialized mask sequence a layer run reads. Every head is built at runtime
+from a declaration record and the letter, and every mask is written by the converter from a
+record of the store. -/
+
+/-- The run: the declaration records, the frozen store, the records still to come, the letter,
+and an empty accumulator — and nothing else on any stack. -/
+def qentry (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (γ : Nat) :
+    TM2.Cfg wAlph WLbl WSt :=
+  wcfg .p0 wStart (wska [] [] [] []
+    (stateStore sts ++ WSym.ssep :: (edgeStore A.edges ++ WSym.esep
+      :: (stateStore sts ++ WSym.ssep
+        :: (keySyms (encNat γ) ++ WSym.ssep :: WSym.esep :: [])))) [] [] [] [] [])
+
+/-- What we observe at the halt: that the store stack holds **exactly** `maskSeqSyms` of every
+declaration's edge masks, that the declaration records and the frozen store came back, and that
+every borrowed stack is empty. -/
+def qobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (γ : Nat) (n : Nat) :
+    Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (qentry sts A γ)).map fun c =>
+    (c.l.isNone,
+      c.stk WStk.str == maskSeqSyms (sts.map fun q => edgeMasks sts A q γ),
+      c.stk WStk.cand == stateStore sts ++ WSym.ssep :: edgeStore A.edges,
+      c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
+        && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
+        && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
+
+/-! ### One declaration
+
+Nine hundred and sixty-seven transitions: the slot run of the previous section, plus the driver's
+own two passes over the frame and the pass that lays the sequence down in order. -/
+
+example : qobs [Sum.inl 1] sA 0 967 = some (true, true, true, true) := by decide
+
+/-! ### Three declarations, a dead slot, and tagged equal indexes
+
+`jstates` declares the control root of index 1, the auxiliary state of index 0 and the auxiliary
+state of index **1**: the first and the third have the same index and different tags, and each
+gets its own head and its own slot. The middle declaration has no outgoing edge at all, and its
+slot is **empty** — one store mark and the driver's, which is how a declaration that leads
+nowhere is told from one that leads to the empty obligation set. -/
+
+example : jstates.map (fun q => edgeMasks jstates sA q 0)
+    = [[[false, true, false], [false, true, true], [false, false, false]], [],
+      [[false, true, true]]] := by decide
+
+example : qobs jstates sA 0 2597 = some (true, true, true, true) := by decide
+
+/-! ### A letter no edge reads
+
+Every declaration's scan passes over the whole store and matches nothing: three empty slots, in
+sixteen hundred and nine transitions — and the sequence is still one slot per declaration. -/
+
+example : jstates.map (fun q => edgeMasks jstates sA q 2) = [[], [], []] := by decide
+
+example : (maskSeqSyms (jstates.map fun q => edgeMasks jstates sA q 2)).length = 6 := by decide
+
+example : qobs jstates sA 2 1609 = some (true, true, true, true) := by decide
+
+/-! ### A repeated declaration
+
+`dstates` declares the auxiliary state of index 0 **twice**: the loop reads the record twice, so
+the sequence has two slots for it — the same slot, in both positions — and every mask in the
+third declaration's slot sets both of its bits. -/
+
+example : dstates.map (fun q => edgeMasks dstates sA q 0)
+    = [[], [], [[true, true, false], [true, true, false], [false, false, false]]] := by decide
+
+example : qobs dstates sA 0 2221 = some (true, true, true, true) := by decide
+
+/-! ### The charge
+
+One slot run per declaration, charged at the largest head and the most matching tails any
+declaration has, plus the driver's own passes and the finish — polynomial in the serialized
+inputs. -/
+
+example : (maskSeqSyms (jstates.map fun q => edgeMasks jstates sA q 0)).length = 22 := by decide
+
+example : seqBound jstates.length 2 7 11 7 3 20 5 52 24 3 1 12 22 = 8201 := by decide
+
+
 end Silmaril.Computability.Pds.Store.Examples

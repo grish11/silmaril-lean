@@ -71,11 +71,127 @@ theorem step_e1 (w : WSt) (s : WStk → List WSym) (x : WSym) (xs : List WSym)
   simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons]
   rfl
 
-theorem step_e6 (w : WSt) (s : WStk → List WSym) :
-    TM2.step wProgram (wcfg .e6 w s) = some (whlt w s) := by
+/-- **The slot run's exit, with nothing underneath**: the one slot was all that was asked for,
+and the machine halts with it. -/
+theorem step_e6_nil (w : WSt) (s : WStk → List WSym) (h : s .cbk = []) :
+    TM2.step wProgram (wcfg .e6 w s) = some (whlt { w with sym := none } s) := by
   show some (TM2.stepAux (wProgram .e6) w s) = _
-  simp only [wProgram, TM2.stepAux]
+  simp only [wProgram, TM2.stepAux, h, List.head?_nil, List.tail_nil]
+  rw [upd_self h]
   rfl
+
+/-- **The slot run's exit, with the driver's mark underneath**: the per-declaration driver takes
+over, with the mark spent and a mark left where the driver looks for a slot to file. -/
+theorem step_e6_smark (w : WSt) (s : WStk → List WSym) (xs : List WSym)
+    (h : s .cbk = WSym.smark :: xs) :
+    TM2.step wProgram (wcfg .e6 w s)
+      = some (wcfg .p0 { w with sym := some WSym.smark }
+          (Function.update (Function.update s .cbk xs) .out (WSym.smark :: s .out))) := by
+  show some (TM2.stepAux (wProgram .e6) w s) = _
+  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, Option.isNone_some,
+    Bool.cond_false, beq_self_eq_true, Bool.cond_true]
+  rw [Function.update_of_ne (by decide : WStk.out ≠ WStk.cbk)]
+  rfl
+
+/-! ## Moving a stack down to a mark
+
+`scanUntil` is `xfer` that stops at a mark and pushes it back, so a mark at the **bottom** of a
+stack survives the pass that empties the rest of it. That is what carries a continuation through
+a run that drains the stack it rides on. -/
+
+theorem step_scanUntil_nil {m : WSym} {src dst : WStk} {self cont L : WLbl}
+    (hL : wProgram L = scanUntil m src dst self cont) (w : WSt) (s : WStk → List WSym)
+    (h : s src = []) :
+    TM2.step wProgram (wcfg L w s) = some (wcfg cont { w with sym := none } s) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  rw [hL, scanUntil]
+  simp only [TM2.stepAux, h, List.head?_nil, List.tail_nil]
+  rw [upd_self h]
+  rfl
+
+theorem step_scanUntil_mark {m : WSym} {src dst : WStk} {self cont L : WLbl}
+    (hL : wProgram L = scanUntil m src dst self cont) (w : WSt) (s : WStk → List WSym)
+    (xs : List WSym) (h : s src = m :: xs) :
+    TM2.step wProgram (wcfg L w s) = some (wcfg cont { w with sym := some m } s) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  rw [hL, scanUntil]
+  simp only [TM2.stepAux, h, List.head?_cons, List.tail_cons, Option.isNone_some,
+    Bool.cond_false, beq_self_eq_true, Bool.cond_true, Function.update_idem,
+    Function.update_self]
+  rw [← h, upd_id]
+  rfl
+
+theorem step_scanUntil_other {m : WSym} {src dst : WStk} {self cont L : WLbl}
+    (hL : wProgram L = scanUntil m src dst self cont) (hne : src ≠ dst) (w : WSt)
+    (s : WStk → List WSym) (x : WSym) (hx : x ≠ m) (xs : List WSym) (h : s src = x :: xs) :
+    TM2.step wProgram (wcfg L w s)
+      = some (wcfg self { w with sym := some x }
+          (Function.update (Function.update s src xs) dst (x :: s dst))) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  rw [hL, scanUntil]
+  have hb : ((some x == some m) = false) := by
+    simp only [beq_eq_false_iff_ne, ne_eq, Option.some.injEq]
+    exact hx
+  simp only [TM2.stepAux, h, List.head?_cons, List.tail_cons, hb, Option.isNone_some,
+    Bool.cond_false, Option.getD_some]
+  rw [Function.update_of_ne (Ne.symm hne)]
+  rfl
+
+/-- **The pass**: one transition a symbol and one to meet the mark — or to find the stack empty,
+which is the same cost. What is below the mark is untouched, and the mark is still there. -/
+theorem scanUntil_run {m : WSym} {src dst : WStk} {self cont : WLbl}
+    (hL : wProgram self = scanUntil m src dst self cont) (hne : src ≠ dst) :
+    ∀ (xs ys : List WSym) (w : WSt) (s : WStk → List WSym), s src = xs ++ ys →
+      (∀ x ∈ xs, x ≠ m) → (∀ y ∈ ys.head?, y = m) →
+      RunsTo wProgram (xs.length + 1) (wcfg self w s)
+        (wcfg cont { w with sym := ys.head? }
+          (Function.update (Function.update s src ys) dst (xs.reverse ++ s dst))) := by
+  intro xs
+  induction xs with
+  | nil =>
+    intro ys w s hs _ hys
+    rw [List.nil_append] at hs
+    cases ys with
+    | nil =>
+      rw [List.length_nil, List.reverse_nil, List.nil_append, upd_self hs, upd_id]
+      exact RunsTo.one (step_scanUntil_nil hL w s hs)
+    | cons y ys' =>
+      have hy : y = m := hys y (by simp)
+      have hs2 : s src = m :: ys' := by rw [← hy]; exact hs
+      have he : Function.update (Function.update s src (y :: ys')) dst
+          (([] : List WSym).reverse ++ s dst) = s := by
+        rw [List.reverse_nil, List.nil_append, ← hs, upd_id, upd_id]
+      rw [List.length_nil, he, hy]
+      exact RunsTo.one (step_scanUntil_mark hL w s ys' hs2)
+  | cons x xs ih =>
+    intro ys w s hs hx hys
+    rw [List.cons_append] at hs
+    have h1 := step_scanUntil_other hL hne w s x (hx x (List.mem_cons_self ..)) (xs ++ ys) hs
+    have hs' : (Function.update (Function.update s src (xs ++ ys)) dst (x :: s dst)) src
+        = xs ++ ys := by
+      rw [Function.update_of_ne hne, Function.update_self]
+    have h2 := ih ys { w with sym := some x }
+      (Function.update (Function.update s src (xs ++ ys)) dst (x :: s dst)) hs'
+      (fun y hy => hx y (List.mem_cons_of_mem x hy)) hys
+    have hd : (Function.update (Function.update s src (xs ++ ys)) dst (x :: s dst)) dst
+        = x :: s dst := Function.update_self ..
+    rw [hd] at h2
+    have heq : Function.update (Function.update (Function.update
+          (Function.update s src (xs ++ ys)) dst (x :: s dst)) src ys)
+            dst (xs.reverse ++ (x :: s dst))
+        = Function.update (Function.update s src ys) dst ((x :: xs).reverse ++ s dst) := by
+      funext y
+      by_cases hy1 : y = dst
+      · subst hy1
+        simp [List.reverse_cons]
+      · by_cases hy2 : y = src
+        · subst hy2
+          simp [hy1]
+        · simp [hy1, hy2]
+    rw [heq] at h2
+    have := RunsTo.trans (RunsTo.one h1) h2
+    rw [List.length_cons]
+    exact (by omega : 1 + (xs.length + 1) = xs.length + 1 + 1) ▸ this
 
 /-! ## Duplicating the declaration records -/
 
@@ -365,91 +481,104 @@ theorem tailMaskBound_mono {W KQ NT NT' ST ST' : Nat} (hN : NT ≤ NT') (hS : ST
 One conversion per matching tail, the masks filed newest-first — so the slot comes out in the
 order the tails were given, which is the order `genRecs` reversed. -/
 
-theorem slot_loop (states : List (Nat ⊕ Nat)) (KQ NT ST SS : Nat)
-    (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ) :
+theorem slot_loop (states : List (Nat ⊕ Nat)) (KQ NT ST SS : Nat) (ctl : List WSym)
+    (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ)
+    (hctl : ∀ x ∈ ctl.head?, x = WSym.smark) :
     ∀ (tgts : List (List (Nat ⊕ Nat))) (accSyms frame : List WSym) (w : WSt),
       (∀ T ∈ tgts, T.length ≤ NT ∧ (encListWith encState T).length ≤ ST
-        ∧ (stateStore T).length ≤ SS) →
+        ∧ (stateStore T).length ≤ SS) → (∀ x ∈ accSyms, x ≠ WSym.smark) →
       ∃ (j : Nat) (w' : WSt),
         j ≤ tgts.length * slotStepBound states.length NT ST (stateStore states).length SS KQ
             + (3 * (stateStore states).length
-              + 2 * (accSyms.length + tgts.length * (states.length + 2)) + 9) ∧
+              + 2 * (accSyms.length + tgts.length * (states.length + 2)) + 8) ∧
         RunsTo wProgram j
           (wcfg .t0 w (wska [] [] [] []
             (stateStore states ++ WSym.ssep
               :: (storeSyms (tgts.map (fun T => encListWith encState T))
-                ++ WSym.dmark :: frame)) (WSym.esep :: accSyms) [] [] [] []))
-          (whlt w' (wska [] []
+                ++ WSym.dmark :: frame)) (WSym.esep :: (accSyms ++ ctl)) [] [] [] []))
+          (wcfg .e6 w' (wska [] []
             (storeSyms ((tgts.reverse.map (maskFor states)).map maskToks) ++ accSyms) []
-            (stateStore states ++ WSym.ssep :: frame) [] [] [] [] [])) := by
+            (stateStore states ++ WSym.ssep :: frame) ctl [] [] [] [])) := by
   intro tgts
   induction tgts with
   | nil =>
-    intro accSyms frame w _
+    intro accSyms frame w _ hacc
     -- the tails are spent: the slot becomes the store
     obtain ⟨w1, h1⟩ := scanStore2_run (src := WStk.cand) (d1 := WStk.sbk) (d2 := WStk.kbk)
       (self := WLbl.t0) (cont := WLbl.t1) rfl (by decide) (by decide) (by decide)
       (stateStore states) (storeSyms_no_ssep _) (WSym.dmark :: frame) w
       (wska [] [] [] [] (stateStore states ++ WSym.ssep
         :: (storeSyms (([] : List (List (Nat ⊕ Nat))).map (fun T => encListWith encState T))
-          ++ WSym.dmark :: frame)) (WSym.esep :: accSyms) [] [] [] [])
+          ++ WSym.dmark :: frame)) (WSym.esep :: (accSyms ++ ctl)) [] [] [] [])
       (by rw [wska_at_cand]; rfl)
     simp only [wska_at_sbk, wska_at_kbk, wska_cand, wska_sbk, wska_kbk, List.append_nil] at h1
     have h2 := step_t1_dmark w1
       (wska [] (stateStore states).reverse [] (stateStore states).reverse
-        (WSym.dmark :: frame) (WSym.esep :: accSyms) [] [] [] []) frame (wska_at_cand ..)
+        (WSym.dmark :: frame) (WSym.esep :: (accSyms ++ ctl)) [] [] [] []) frame
+      (wska_at_cand ..)
     rw [wska_cand] at h2
     have h3 := drain_run (src := WStk.kbk) (self := WLbl.e0) (cont := WLbl.e1) rfl
       (stateStore states).reverse { w1 with sym := some WSym.dmark }
       (wska [] (stateStore states).reverse [] (stateStore states).reverse frame
-        (WSym.esep :: accSyms) [] [] [] []) rfl
+        (WSym.esep :: (accSyms ++ ctl)) [] [] [] []) rfl
     simp only [wska_kbk, List.length_reverse] at h3
     have h4 := step_e1 { sym := none, eq := w1.eq, hit := w1.hit }
-      (wska [] [] [] (stateStore states).reverse frame (WSym.esep :: accSyms) [] [] [] [])
-      WSym.esep accSyms (wska_at_cbk ..)
+      (wska [] [] [] (stateStore states).reverse frame (WSym.esep :: (accSyms ++ ctl))
+        [] [] [] [])
+      WSym.esep (accSyms ++ ctl) (wska_at_cbk ..)
     rw [wska_cbk] at h4
-    have h5 := xfer_run (src := WStk.cbk) (dst := WStk.obk) (self := WLbl.e2)
-      (cont := WLbl.e3) (upd := fun w => { w with sym := none }) rfl (by decide) accSyms
+    -- the slot moves off the accumulator, and anything the driver left below its mark stays
+    have h5 := scanUntil_run (m := WSym.smark) (src := WStk.cbk) (dst := WStk.obk)
+      (self := WLbl.e2) (cont := WLbl.e3) rfl (by decide) accSyms ctl
       { sym := some WSym.esep, eq := w1.eq, hit := w1.hit }
-      (wska [] [] [] (stateStore states).reverse frame accSyms [] [] [] []) rfl
+      (wska [] [] [] (stateStore states).reverse frame (accSyms ++ ctl) [] [] [] []) rfl
+      hacc hctl
     simp only [wska_at_obk, wska_cbk, wska_obk, List.append_nil] at h5
     have h6 := xfer_run (src := WStk.obk) (dst := WStk.str) (self := WLbl.e3)
       (cont := WLbl.e4) (upd := fun w => { w with sym := none }) rfl (by decide)
-      accSyms.reverse { sym := none, eq := w1.eq, hit := w1.hit }
-      (wska [] [] [] (stateStore states).reverse frame [] [] accSyms.reverse [] []) rfl
+      accSyms.reverse { sym := ctl.head?, eq := w1.eq, hit := w1.hit }
+      (wska [] [] [] (stateStore states).reverse frame ctl [] accSyms.reverse [] []) rfl
     simp only [wska_at_str, wska_obk, wska_str, List.reverse_reverse, List.append_nil,
       List.length_reverse] at h6
     have h7 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.e4) (L' := WLbl.e5) rfl
       { sym := none, eq := w1.eq, hit := w1.hit }
-      (wska [] [] accSyms (stateStore states).reverse frame [] [] [] [] [])
+      (wska [] [] accSyms (stateStore states).reverse frame ctl [] [] [] [])
     simp only [wska_at_cand, wska_cand] at h7
     have h8 := xfer_run (src := WStk.sbk) (dst := WStk.cand) (self := WLbl.e5)
       (cont := WLbl.e6) (upd := fun w => { w with sym := none }) rfl (by decide)
       (stateStore states).reverse { sym := none, eq := w1.eq, hit := w1.hit }
-      (wska [] [] accSyms (stateStore states).reverse (WSym.ssep :: frame) [] [] [] [] []) rfl
+      (wska [] [] accSyms (stateStore states).reverse (WSym.ssep :: frame) ctl [] [] [] [])
+      rfl
     simp only [wska_at_cand, wska_sbk, wska_cand, List.reverse_reverse,
       List.length_reverse] at h8
-    have h9 := step_e6 { sym := none, eq := w1.eq, hit := w1.hit }
-      (wska [] [] accSyms [] (stateStore states ++ WSym.ssep :: frame) [] [] [] [] [])
     have c1 := RunsTo.trans h1 (RunsTo.one h2)
     have c2 := RunsTo.trans c1 h3
     have c3 := RunsTo.trans c2 (RunsTo.one h4)
     have c4 := RunsTo.trans c3 h5
     have c5 := RunsTo.trans c4 h6
     have c6 := RunsTo.trans c5 (RunsTo.one h7)
-    have c7 := RunsTo.trans c6 h8
-    have hchain := RunsTo.trans c7 (RunsTo.one h9)
+    have hchain := RunsTo.trans c6 h8
     simp only [List.reverse_nil, List.map_nil, storeSyms, List.flatMap_nil, List.nil_append,
       List.length_nil, Nat.zero_mul, Nat.zero_add]
     refine ⟨_, _, ?_, hchain⟩
     omega
   | cons tgt tgts ih =>
-    intro accSyms frame w hsz
+    intro accSyms frame w hsz hacc
     have hsz1 := hsz tgt (List.mem_cons_self ..)
     obtain ⟨j1, w1, hj1, h1⟩ := slotStep_run states tgt KQ
-      (tgts.map (fun T => encListWith encState T)) accSyms frame w hKQ
+      (tgts.map (fun T => encListWith encState T)) (accSyms ++ ctl) frame w hKQ
     obtain ⟨j2, w2, hj2, h2⟩ := ih (maskSyms (maskFor states tgt) ++ WSym.sep :: accSyms)
       frame w1 (fun T hT => hsz T (List.mem_cons_of_mem tgt hT))
+      (by
+        intro x hx
+        rcases List.mem_append.1 hx with hx | hx
+        · exact maskSyms_no_smark _ x hx
+        · rcases List.mem_cons.1 hx with hx | hx
+          · rw [hx]; exact fun hc => by simp at hc
+          · exact hacc x hx)
+    rw [show (maskSyms (maskFor states tgt) ++ WSym.sep :: accSyms) ++ ctl
+        = maskSyms (maskFor states tgt) ++ WSym.sep :: (accSyms ++ ctl) from by
+      rw [List.append_assoc, List.cons_append]] at h2
     refine ⟨j1 + j2, w2, ?_, ?_⟩
     · -- this conversion, charged at the sizes the hypotheses allow
       have hstep : slotStepBound states.length tgt.length (encListWith encState tgt).length
@@ -458,12 +587,12 @@ theorem slot_loop (states : List (Nat ⊕ Nat)) (KQ NT ST SS : Nat)
         have ht := tailMaskBound_mono (W := states.length) (KQ := KQ) hsz1.1 hsz1.2.2
         simp only [slotStepBound]
         omega
-      have hacc : (maskSyms (maskFor states tgt) ++ WSym.sep :: accSyms).length
+      have hlacc : (maskSyms (maskFor states tgt) ++ WSym.sep :: accSyms).length
           = accSyms.length + (states.length + 1) := by
         rw [List.length_append, List.length_cons, maskSyms_eq, List.length_map, maskFor,
           List.length_map]
         omega
-      rw [hacc] at hj2
+      rw [hlacc] at hj2
       have hlen : (tgt :: tgts).length
             * slotStepBound states.length NT ST (stateStore states).length SS KQ
           = slotStepBound states.length NT ST (stateStore states).length SS KQ
@@ -527,67 +656,67 @@ theorem genRecs_tails (A : Automaton (Nat ⊕ Nat) Nat) (q : Nat ⊕ Nat) (γ : 
 matched tails go into the frame on the candidate stack, and the declaration records go back on
 top — with an empty slot marked on the writer's own stack. -/
 theorem slotSetup_run (states : List (Nat ⊕ Nat)) (k : List Tok) (tbl : List WSym)
-    (tails tl : List WSym) (w : WSt) :
+    (tails tl ctl : List WSym) (w : WSt) :
     ∃ (j : Nat) (w' : WSt),
       j = (k.length + 1) + ((stateStore states).length + 1) + (tbl.length + 1)
             + (tbl.length + 1) + 1 + (tails.length + 1) + (tails.length + 1) + 1
             + ((stateStore states).length + 1) + 1 ∧
       RunsTo wProgram j
         (wcfg .u0 w (wska (keySyms k) [] tbl []
-          (stateStore states ++ WSym.ssep :: tl) [] tails [] [] []))
+          (stateStore states ++ WSym.ssep :: tl) ctl tails [] [] []))
         (wcfg .t0 w' (wska [] [] [] []
           (stateStore states ++ WSym.ssep :: (tails ++ WSym.dmark :: (tbl ++ tl)))
-          [WSym.esep] [] [] [] [])) := by
+          (WSym.esep :: ctl) [] [] [] [])) := by
   have h1 := drain_run (src := WStk.key) (self := WLbl.u0) (cont := WLbl.u1) rfl (keySyms k) w
-    (wska (keySyms k) [] tbl [] (stateStore states ++ WSym.ssep :: tl) [] tails [] [] []) rfl
+    (wska (keySyms k) [] tbl [] (stateStore states ++ WSym.ssep :: tl) ctl tails [] [] []) rfl
   simp only [wska_key, keySyms_length] at h1
   obtain ⟨w2, h2⟩ := scanStore_run (src := WStk.cand) (dst := WStk.sbk) (self := WLbl.u1)
     (cont := WLbl.u2) rfl (by decide) (stateStore states) (storeSyms_no_ssep _) tl
     { sym := none, eq := w.eq, hit := w.hit }
-    (wska [] [] tbl [] (stateStore states ++ WSym.ssep :: tl) [] tails [] [] []) rfl
+    (wska [] [] tbl [] (stateStore states ++ WSym.ssep :: tl) ctl tails [] [] []) rfl
   simp only [wska_at_sbk, wska_cand, wska_sbk, List.append_nil] at h2
   have h3 := xfer_run (src := WStk.str) (dst := WStk.obk) (self := WLbl.u2) (cont := WLbl.u3)
     (upd := fun w => { w with sym := none }) rfl (by decide) tbl w2
-    (wska [] [] tbl (stateStore states).reverse tl [] tails [] [] []) rfl
+    (wska [] [] tbl (stateStore states).reverse tl ctl tails [] [] []) rfl
   simp only [wska_at_obk, wska_str, wska_obk, List.append_nil] at h3
   have h4 := xfer_run (src := WStk.obk) (dst := WStk.cand) (self := WLbl.u3)
     (cont := WLbl.u4) (upd := fun w => { w with sym := none }) rfl (by decide) tbl.reverse
     { sym := none, eq := w2.eq, hit := w2.hit }
-    (wska [] [] [] (stateStore states).reverse tl [] tails tbl.reverse [] []) rfl
+    (wska [] [] [] (stateStore states).reverse tl ctl tails tbl.reverse [] []) rfl
   simp only [wska_at_cand, wska_obk, wska_cand, List.reverse_reverse, List.length_reverse] at h4
   have h5 := step_pushc (k := WStk.cand) (x := WSym.dmark) (L := WLbl.u4) (L' := WLbl.u5) rfl
     { sym := none, eq := w2.eq, hit := w2.hit }
-    (wska [] [] [] (stateStore states).reverse (tbl ++ tl) [] tails [] [] [])
+    (wska [] [] [] (stateStore states).reverse (tbl ++ tl) ctl tails [] [] [])
   simp only [wska_at_cand, wska_cand] at h5
   have h6 := xfer_run (src := WStk.out) (dst := WStk.obk) (self := WLbl.u5) (cont := WLbl.u6)
     (upd := fun w => { w with sym := none }) rfl (by decide) tails
     { sym := none, eq := w2.eq, hit := w2.hit }
-    (wska [] [] [] (stateStore states).reverse (WSym.dmark :: (tbl ++ tl)) [] tails [] [] [])
+    (wska [] [] [] (stateStore states).reverse (WSym.dmark :: (tbl ++ tl)) ctl tails [] [] [])
     rfl
   simp only [wska_at_obk, wska_out, wska_obk, List.append_nil] at h6
   have h7 := xfer_run (src := WStk.obk) (dst := WStk.cand) (self := WLbl.u6)
     (cont := WLbl.u7) (upd := fun w => { w with sym := none }) rfl (by decide) tails.reverse
     { sym := none, eq := w2.eq, hit := w2.hit }
-    (wska [] [] [] (stateStore states).reverse (WSym.dmark :: (tbl ++ tl)) [] []
+    (wska [] [] [] (stateStore states).reverse (WSym.dmark :: (tbl ++ tl)) ctl []
       tails.reverse [] []) rfl
   simp only [wska_at_cand, wska_obk, wska_cand, List.reverse_reverse,
     List.length_reverse] at h7
   have h8 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.u7) (L' := WLbl.u8) rfl
     { sym := none, eq := w2.eq, hit := w2.hit }
-    (wska [] [] [] (stateStore states).reverse (tails ++ WSym.dmark :: (tbl ++ tl)) [] []
+    (wska [] [] [] (stateStore states).reverse (tails ++ WSym.dmark :: (tbl ++ tl)) ctl []
       [] [] [])
   simp only [wska_at_cand, wska_cand] at h8
   have h9 := xfer_run (src := WStk.sbk) (dst := WStk.cand) (self := WLbl.u8)
     (cont := WLbl.u9) (upd := fun w => { w with sym := none }) rfl (by decide)
     (stateStore states).reverse { sym := none, eq := w2.eq, hit := w2.hit }
     (wska [] [] [] (stateStore states).reverse
-      (WSym.ssep :: (tails ++ WSym.dmark :: (tbl ++ tl))) [] [] [] [] []) rfl
+      (WSym.ssep :: (tails ++ WSym.dmark :: (tbl ++ tl))) ctl [] [] [] []) rfl
   simp only [wska_at_cand, wska_sbk, wska_cand, List.reverse_reverse,
     List.length_reverse] at h9
   have h10 := step_pushc (k := WStk.cbk) (x := WSym.esep) (L := WLbl.u9) (L' := WLbl.t0) rfl
     { sym := none, eq := w2.eq, hit := w2.hit }
     (wska [] [] [] [] (stateStore states ++ WSym.ssep :: (tails ++ WSym.dmark :: (tbl ++ tl)))
-      [] [] [] [] [])
+      ctl [] [] [] [])
   simp only [wska_at_cbk, wska_cbk] at h10
   have c1 := RunsTo.trans h1 h2
   have c2 := RunsTo.trans c1 h3
@@ -606,6 +735,71 @@ the slot builder converts each matching record's obligation tail, filing the mas
 serialized slot: exactly `storeSyms ((edgeMasks states A q γ).map maskToks)`, the symbols a
 layer entry run reads. The frozen store and the declaration records are preserved, framed on the
 candidate stack. -/
+theorem slot_cont (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (q : Nat ⊕ Nat) (γ : Nat) (W KQ NT ST SS : Nat) (tl ctl : List WSym)
+    (hctl : ∀ x ∈ ctl.head?, x = WSym.smark)
+    (hK : (edgeHead q γ).length ≤ W)
+    (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ W)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hsz : ∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+      ∧ (encListWith encState e.targets).length ≤ ST ∧ (stateStore e.targets).length ≤ SS) :
+    ∃ (j : Nat) (w' : WSt),
+      j + 1 ≤ slotBound states.length NT ST (stateStore states).length SS KQ W
+            (A.edges.map encEdge).length (edgeStore A.edges).length
+            (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length
+            (Obligation.edgesFrom A q γ).length (edgeHead q γ).length ∧
+      RunsTo wProgram j
+        (wcfg .gcmp wStart (wska (keySyms (edgeHead q γ)) [] (edgeStore A.edges) []
+          (WSym.gmark :: (stateStore states ++ WSym.ssep :: tl)) ctl [] [] [] []))
+        (wcfg .e6 w' (wska [] [] (storeSyms ((edgeMasks states A q γ).map maskToks)) []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ tl)) ctl [] [] [] [])) := by
+  obtain ⟨j1, w1, hj1, h1⟩ := gen_run W (edgeHead q γ) [] (A.edges.map encEdge)
+    (WSym.gmark :: (stateStore states ++ WSym.ssep :: tl)) ctl hK (by simp) hW
+  rw [show keySyms ([] : List Tok) = [] from rfl, List.reverse_nil, ← edgeStore] at h1
+  have h2 := step_gmv_mark w1
+    (wska (keySyms (edgeHead q γ)) [] (edgeStore A.edges) []
+      (WSym.gmark :: (stateStore states ++ WSym.ssep :: tl)) ctl
+      (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse) [] [] [])
+    (stateStore states ++ WSym.ssep :: tl) (wska_at_cand ..)
+  rw [wska_cand] at h2
+  obtain ⟨j3, w3, hj3, h3⟩ := slotSetup_run states (edgeHead q γ) (edgeStore A.edges)
+    (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse) tl ctl
+    { w1 with sym := some WSym.gmark }
+  have htails : (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse
+      = (((Obligation.edgesFrom A q γ).map Edge.targets).reverse).map
+        (fun T => encListWith encState T) := by
+    rw [genRecs_tails, ← List.map_reverse, ← List.map_reverse, List.map_map]
+    simp only [Function.comp_def]
+  obtain ⟨j4, w4, hj4, h4⟩ := slot_loop states KQ NT ST SS ctl hKQ hctl
+    (((Obligation.edgesFrom A q γ).map Edge.targets).reverse) []
+    (edgeStore A.edges ++ tl) w3
+    (by
+      intro T hT
+      obtain ⟨e, he, hTe⟩ := List.mem_map.1 (List.mem_reverse.1 hT)
+      rw [← hTe]
+      exact hsz e he)
+    (by simp)
+  simp only [List.append_nil, List.nil_append] at h4
+  rw [← htails] at h4
+  have hmasks : ((((Obligation.edgesFrom A q γ).map Edge.targets).reverse).reverse.map
+        (maskFor states)).map maskToks
+      = (edgeMasks states A q γ).map maskToks := by
+    rw [List.reverse_reverse, edgeMasks]
+    simp only [List.map_map, Function.comp_def]
+  rw [hmasks] at h4
+  have c1 := RunsTo.trans h1 (RunsTo.one h2)
+  have c2 := RunsTo.trans c1 h3
+  have hchain := RunsTo.trans c2 h4
+  refine ⟨_, _, ?_, hchain⟩
+  have hlenT : (((Obligation.edgesFrom A q γ).map Edge.targets).reverse).length
+      = (Obligation.edgesFrom A q γ).length := by
+    rw [List.length_reverse, List.length_map]
+  rw [hlenT] at hj4
+  simp only [slotBound, List.length_nil] at hj1 hj3 hj4 ⊢
+  omega
+
+/-- **One declaration's slot, standalone**: with nothing below the accumulator the exit halts,
+which is the one-slot statement the layer entry reads. -/
 theorem slot_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
     (q : Nat ⊕ Nat) (γ : Nat) (W KQ NT ST SS : Nat) (tl : List WSym)
     (hK : (edgeHead q γ).length ≤ W)
@@ -623,48 +817,12 @@ theorem slot_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) 
           (WSym.gmark :: (stateStore states ++ WSym.ssep :: tl)) [] [] [] [] []))
         (whlt w' (wska [] [] (storeSyms ((edgeMasks states A q γ).map maskToks)) []
           (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ tl)) [] [] [] [] [])) := by
-  obtain ⟨j1, w1, hj1, h1⟩ := gen_run W (edgeHead q γ) [] (A.edges.map encEdge)
-    (WSym.gmark :: (stateStore states ++ WSym.ssep :: tl)) hK (by simp) hW
-  rw [show keySyms ([] : List Tok) = [] from rfl, List.reverse_nil, ← edgeStore] at h1
-  have h2 := step_gmv_mark w1
-    (wska (keySyms (edgeHead q γ)) [] (edgeStore A.edges) []
-      (WSym.gmark :: (stateStore states ++ WSym.ssep :: tl)) []
-      (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse) [] [] [])
-    (stateStore states ++ WSym.ssep :: tl) (wska_at_cand ..)
-  rw [wska_cand] at h2
-  obtain ⟨j3, w3, hj3, h3⟩ := slotSetup_run states (edgeHead q γ) (edgeStore A.edges)
-    (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse) tl
-    { w1 with sym := some WSym.gmark }
-  have htails : (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse
-      = (((Obligation.edgesFrom A q γ).map Edge.targets).reverse).map
-        (fun T => encListWith encState T) := by
-    rw [genRecs_tails, ← List.map_reverse, ← List.map_reverse, List.map_map]
-    simp only [Function.comp_def]
-  obtain ⟨j4, w4, hj4, h4⟩ := slot_loop states KQ NT ST SS hKQ
-    (((Obligation.edgesFrom A q γ).map Edge.targets).reverse) []
-    (edgeStore A.edges ++ tl) w3
-    (by
-      intro T hT
-      obtain ⟨e, he, hTe⟩ := List.mem_map.1 (List.mem_reverse.1 hT)
-      rw [← hTe]
-      exact hsz e he)
-  simp only [List.append_nil] at h4
-  rw [← htails] at h4
-  have hmasks : ((((Obligation.edgesFrom A q γ).map Edge.targets).reverse).reverse.map
-        (maskFor states)).map maskToks
-      = (edgeMasks states A q γ).map maskToks := by
-    rw [List.reverse_reverse, edgeMasks]
-    simp only [List.map_map, Function.comp_def]
-  rw [hmasks] at h4
-  have c1 := RunsTo.trans h1 (RunsTo.one h2)
-  have c2 := RunsTo.trans c1 h3
-  have hchain := RunsTo.trans c2 h4
-  refine ⟨_, _, ?_, hchain⟩
-  have hlenT : (((Obligation.edgesFrom A q γ).map Edge.targets).reverse).length
-      = (Obligation.edgesFrom A q γ).length := by
-    rw [List.length_reverse, List.length_map]
-  rw [hlenT] at hj4
-  simp only [slotBound, List.length_nil] at hj1 hj3 hj4 ⊢
+  obtain ⟨j, w', hj, h⟩ := slot_cont states A q γ W KQ NT ST SS tl [] (by simp) hK hW hKQ hsz
+  have hlast := step_e6_nil w'
+    (wska [] [] (storeSyms ((edgeMasks states A q γ).map maskToks)) []
+      (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ tl)) [] [] [] [] []) rfl
+  refine ⟨j + 1, _, ?_, RunsTo.trans h (RunsTo.one hlast)⟩
+  simp only [slotBound] at hj ⊢
   omega
 
 end Silmaril.Proofs.Computability.Pds.Store
