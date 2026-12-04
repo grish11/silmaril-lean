@@ -281,4 +281,114 @@ example : robs (genEntry gk gp []) 23 = some (true, []) := by decide
 
 example : roundBound 12 gk.length gp.length gA0.edges.length = 5880 := by decide
 
+
+/-! ## The canonical join of two stores of alternatives
+
+The step a rule's targets and a suffix layer are both folded with. Three declarations, so an
+alternative is a three-bit mask; the union is the bitwise or; and `insert` deduplicates the
+results, which is what keeps a fold's accumulator inside `2 ^ 3`. -/
+
+/-- Three declarations: one control root and two auxiliary states. -/
+def jstates : List (Nat ⊕ Nat) := [Sum.inl 1, Sum.inr 0, Sum.inr 1]
+
+def S0 : List (Nat ⊕ Nat) := [Sum.inr 0]
+
+def S1 : List (Nat ⊕ Nat) := [Sum.inr 1]
+
+def S01 : List (Nat ⊕ Nat) := [Sum.inr 0, Sum.inr 1]
+
+/-- A mask has one bit per declaration, duplicates included. -/
+example : maskFor jstates S0 = [false, true, false] := by decide
+
+example : maskFor jstates S01 = [false, true, true] := by decide
+
+/-- And the or of two masks is the mask of the union. -/
+example : orMask (maskFor jstates S0) (maskFor jstates S1) = maskFor jstates S01 := by decide
+
+example : maskOf jstates (maskFor jstates S01) = Saturation.canon jstates S01 := by decide
+
+/-- The join's entry: the two stores of alternatives, an empty accumulator, nothing else. -/
+def jentry (as bs : List (List (Nat ⊕ Nat))) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .jo1 wStart (wska [] [] [] [] [] []
+    (storeSyms ((as.map (maskFor jstates)).map maskToks)) []
+    (storeSyms ((bs.map (maskFor jstates)).map maskToks)) [])
+
+/-- What we observe at a halt: the accumulator, and whether **every** other stack came back
+empty — the frame the next operation needs. -/
+def jobs (c0 : TM2.Cfg wAlph WLbl WSt) (n : Nat) : Option (Bool × List WSym × Bool) :=
+  (runSteps wProgram n c0).map fun c =>
+    (c.l.isNone, c.stk WStk.str,
+      c.stk WStk.cand == [] && c.stk WStk.out == [] && c.stk WStk.npre == []
+        && c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.obk == []
+        && c.stk WStk.pbk == [] && c.stk WStk.sbk == [] && c.stk WStk.cbk == [])
+
+/-- What the machine should leave: the pairs, deduplicated. -/
+def jresult (as bs : List (List (Nat ⊕ Nat))) : List (List Tok) :=
+  insertAllRec
+    ((joinPairs (as.map (maskFor jstates)) (bs.map (maskFor jstates))).reverse.map maskToks) []
+
+/-! ### Overlapping and disjoint alternatives -/
+
+/-- `{r₀, r₁} ∪ {r₀}` — the overlap is absorbed. Seventy transitions, one record. -/
+example : jobs (jentry [S01] [S0]) 70 = some (true, storeSyms (jresult [S01] [S0]), true) := by
+  decide
+
+example : Obligation.joinStep jstates [S01] [S0] = [S01] := by decide
+
+/-- `{r₀} ∪ {r₁}`, disjoint: the same union, the same count. -/
+example : jobs (jentry [S0] [S1]) 70 = some (true, storeSyms (jresult [S0] [S1]), true) := by
+  decide
+
+example : Obligation.joinStep jstates [S0] [S1] = [S01] := by decide
+
+/-! ### Duplicate outputs
+
+Two **different** pairs with the same union: the second insert finds the record the first one
+appended, and the accumulator keeps one. -/
+
+example : Obligation.joinStep jstates [S0, S01] [S1] = [S01] := by decide
+
+example : jobs (jentry [S0, S01] [S1]) 134
+    = some (true, storeSyms (jresult [S0, S01] [S1]), true) := by decide
+
+/-- One record, four symbols: three bits and a separator. -/
+example : (storeSyms (jresult [S0, S01] [S1])).length = 4 := by decide
+
+example : (jresult [S0, S01] [S1]).length = 1 := by decide
+
+/-! ### No alternatives, and the one empty alternative
+
+An empty store of alternatives gives **no** pairs; a store holding the single empty obligation
+set gives the other store back — which is what `Obligation.joinStart` is for. -/
+
+example : Obligation.joinStep jstates [S0] [] = [] := by decide
+
+example : jobs (jentry [S0] []) 19 = some (true, [], true) := by decide
+
+example : Obligation.joinStep jstates [S0, S1] [[]] = [S0, S1] := by decide
+
+example : jobs (jentry [S0, S1] [[]]) 147
+    = some (true, storeSyms (jresult [S0, S1] [[]]), true) := by decide
+
+example : (jresult [S0, S1] [[]]).length = 2 := by decide
+
+/-- And with no alternatives on the first store either: nine transitions. -/
+example : jobs (jentry [] [S0]) 9 = some (true, [], true) := by decide
+
+/-! ### The bounds, and the cap
+
+The join's bound is a polynomial in the two stores' sizes and the declaration count; the
+accumulator's **cap** is `2 ^ 3`, however many pairs were enumerated. -/
+
+example : joinBound 3 2 1 = 98 := by decide
+
+example : joinStepBound 3 2 1 0 = 284 := by decide
+
+example : (jresult [S0, S01] [S1]).length ≤ 2 ^ jstates.length := by decide
+
+/-- The result's records are masks, which is the hypothesis the cap needs. -/
+example : (jresult [S0, S01] [S1]).all
+    (fun r => decide (∃ T ∈ [S0, S1, S01], r = maskToks (maskFor jstates T))) = true := by
+  decide
+
 end Silmaril.Computability.Pds.Store.Examples
