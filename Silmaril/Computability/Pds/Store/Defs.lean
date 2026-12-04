@@ -361,6 +361,11 @@ def edgeStore (es : List (Edge (Nat ⊕ Nat) Nat)) : List WSym :=
 /-- The key of an edge. -/
 def edgeKey (e : Edge (Nat ⊕ Nat) Nat) : List WSym := keySyms (encEdge e)
 
+/-- Inserting a whole candidate list of **records**, one at a time — the machine's candidate
+loop, as a function of lists. -/
+def insertAllRec (cs : List (List Tok)) (rs : List (List Tok)) : List (List Tok) :=
+  cs.foldl (fun acc c => insertRec c acc) rs
+
 /-- Inserting a whole candidate list, one at a time, newest first — the machine's candidate
 loop, as a function of lists. -/
 def insertAll (cs : List (Edge (Nat ⊕ Nat) Nat)) (es : List (Edge (Nat ⊕ Nat) Nat)) :
@@ -388,6 +393,6 @@ and the insert. -/
 def stepBound (S W N : Nat) : Nat := insertBound S W N + (3 * W + 4)
 
 /-- **The candidate loop**: one iteration per candidate, at the largest the store ever gets. -/
-def unionBound (W N M : Nat) : Nat := M * stepBound ((N + M) * (W + 1)) W (N + M) + 2
+def unionBound (W N M : Nat) : Nat := M * stepBound ((N + M) * (W + 1)) W (N + M) + (W + 3)
 
 end Silmaril.Computability.Pds.Store

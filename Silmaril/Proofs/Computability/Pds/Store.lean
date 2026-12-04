@@ -789,4 +789,194 @@ theorem insert_run (r : List Tok) (rs : List (List Tok)) (cd cb : List WSym) :
     · exact RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans hrun (RunsTo.one h1))
         (RunsTo.one h2)) h3) h4
 
+/-! ## The candidate loop
+
+One `insert` per candidate record, the record moved onto the key by the same two-stack
+reversal that appends it. The store the loop leaves is `insertAllRec`'s — and since the store
+is the machine's output stack, that is the table a further operation reads. -/
+
+/-- One candidate record, moved aside. -/
+theorem scanRec_run (ks kc st sb : List WSym) (eqf hit : Bool) :
+    ∀ (c : List Tok) (rest cb : List WSym) (sym : Option WSym),
+      RunsTo wProgram (c.length + 1)
+        (wcfg .next ⟨sym, eqf, hit⟩
+          (wsk ks kc st sb (c.map WSym.tok ++ WSym.sep :: rest) cb))
+        (wcfg .cp2 ⟨some .sep, eqf, hit⟩
+          (wsk ks kc st sb rest ((c.map WSym.tok).reverse ++ cb))) := by
+  intro c
+  induction c with
+  | nil =>
+    intro rest cb sym
+    have h := RunsTo.one (step_next_sep ⟨sym, eqf, hit⟩ ks kc st sb rest cb)
+    simpa using h
+  | cons t c ih =>
+    intro rest cb sym
+    have h1 := step_next_tok ⟨sym, eqf, hit⟩ t ks kc st sb
+      (c.map WSym.tok ++ WSym.sep :: rest) cb
+    have h2 := ih rest (WSym.tok t :: cb) (some (.tok t))
+    have hchain := RunsTo.trans (RunsTo.one h1) h2
+    rw [show (t :: c).length + 1 = 1 + (c.length + 1) from by
+      simp only [List.length_cons]; omega]
+    simpa only [List.map_cons, List.cons_append, List.reverse_cons, List.append_assoc,
+      List.singleton_append, List.nil_append] using hchain
+
+theorem storeSyms_length_le (W : Nat) :
+    ∀ (rs : List (List Tok)), (∀ r ∈ rs, r.length ≤ W) →
+      (storeSyms rs).length ≤ rs.length * (W + 1) := by
+  intro rs
+  induction rs with
+  | nil => intro _; simp [storeSyms]
+  | cons r rs ih =>
+    intro h
+    have h1 := ih (fun x hx => h x (List.mem_cons_of_mem r hx))
+    have h2 : r.length ≤ W := h r (List.mem_cons_self ..)
+    have h3 : (storeSyms (r :: rs)).length = r.length + 1 + (storeSyms rs).length := by
+      rw [storeSyms_cons, List.length_append, recSyms_length]
+    have h4 : (rs.length + 1) * (W + 1) = rs.length * (W + 1) + (W + 1) := Nat.succ_mul ..
+    rw [h3, List.length_cons, h4]
+    omega
+
+theorem findBound_mono {S K N S' N' : Nat} (hS : S ≤ S') (hN : N ≤ N') :
+    findBound S K N ≤ findBound S' K N' := by
+  have h : N * (3 * K + 5) ≤ N' * (3 * K + 5) := Nat.mul_le_mul_right _ hN
+  rw [findBound, findBound]
+  omega
+
+theorem insertBound_mono {S K N S' N' : Nat} (hS : S ≤ S') (hN : N ≤ N') :
+    insertBound S K N ≤ insertBound S' K N' := by
+  have h := findBound_mono (K := K) hS hN
+  rw [insertBound, insertBound]
+  omega
+
+theorem stepBound_mono {S W N S' N' : Nat} (hS : S ≤ S') (hN : N ≤ N') :
+    stepBound S W N ≤ stepBound S' W N' := by
+  have h := insertBound_mono (K := W) hS hN
+  rw [stepBound, stepBound]
+  omega
+
+theorem insertRec_length (c : List Tok) (rs : List (List Tok)) :
+    (insertRec c rs).length ≤ rs.length + 1 := by
+  rw [insertRec]
+  split
+  · omega
+  · rw [List.length_cons]
+
+theorem insertRec_width (W : Nat) (c : List Tok) (rs : List (List Tok))
+    (hrs : ∀ r ∈ rs, r.length ≤ W) (hc : c.length ≤ W) :
+    ∀ r ∈ insertRec c rs, r.length ≤ W := by
+  intro r hr
+  rw [insertRec] at hr
+  split at hr
+  · exact hrs r hr
+  · rcases List.mem_cons.1 hr with h | h
+    · rw [h]; exact hc
+    · exact hrs r h
+
+/-- **The candidate loop.** One `insert` per candidate, and the store the machine halts with
+denotes `insertAllRec` — the table **changed** and available to whatever runs next, with the
+candidate stack consumed. -/
+theorem union_run (W : Nat) :
+    ∀ (cs rs : List (List Tok)) (ky : List WSym) (w : WSt), (∀ r ∈ rs, r.length ≤ W) →
+      (∀ c ∈ cs, c.length ≤ W) → ky.length ≤ W →
+      ∃ (j : Nat) (w' : WSt), j ≤ unionBound W rs.length cs.length ∧
+        RunsTo wProgram j
+          (wcfg .loop w (wsk ky [] (storeSyms rs) [] (storeSyms cs) []))
+          (wcfg .over w' (wsk [] [] (storeSyms (insertAllRec cs rs)) [] [] [])) := by
+  intro cs
+  induction cs with
+  | nil =>
+    intro rs ky w _ _ hky
+    have h1 := drain_run (src := WStk.key) (self := WLbl.loop) (cont := WLbl.next) rfl
+      ky w (wsk ky [] (storeSyms rs) [] (storeSyms []) []) rfl
+    simp only [wsk_key] at h1
+    have h2 := step_next_nil ⟨none, w.eq, w.hit⟩ [] [] (storeSyms rs) [] []
+    refine ⟨ky.length + 1 + 1, ⟨none, w.eq, w.hit⟩, ?_, ?_⟩
+    · rw [unionBound]
+      omega
+    · simp only [insertAllRec, List.foldl_nil]
+      simp only [storeSyms, List.flatMap_nil] at h1 h2 ⊢
+      exact RunsTo.trans h1 (RunsTo.one h2)
+  | cons c cs ih =>
+    intro rs ky w hrs hcs hky
+    have hc : c.length ≤ W := hcs c (List.mem_cons_self ..)
+    -- the key is dropped and the next candidate takes its place
+    have h1 := drain_run (src := WStk.key) (self := WLbl.loop) (cont := WLbl.next) rfl
+      ky w (wsk ky [] (storeSyms rs) [] (storeSyms (c :: cs)) []) rfl
+    simp only [wsk_key] at h1
+    have hcand : storeSyms (c :: cs) = c.map WSym.tok ++ WSym.sep :: storeSyms cs := by
+      rw [storeSyms_cons, recSyms, List.append_assoc, List.singleton_append]
+    rw [hcand] at h1
+    have h2 := scanRec_run [] [] (storeSyms rs) [] w.eq w.hit c (storeSyms cs) [] none
+    simp only [List.append_nil] at h2
+    have h3 := xfer_run (src := WStk.cbk) (dst := WStk.key) (self := WLbl.cp2)
+      (cont := WLbl.cmp) (upd := fun _ => wStart) rfl (by decide)
+      (c.map WSym.tok).reverse ⟨some .sep, w.eq, w.hit⟩
+      (wsk [] [] (storeSyms rs) [] (storeSyms cs) (c.map WSym.tok).reverse) rfl
+    simp only [wsk_at_key, wsk_cbk, wsk_key, List.reverse_reverse, List.append_nil,
+      List.length_reverse] at h3
+    -- the insert, and the rest of the candidates
+    obtain ⟨j4, e4, sy4, hj4, h4⟩ := insert_run c rs (storeSyms cs) []
+    simp only [keySyms] at h4
+    obtain ⟨j5, w5, hj5, h5⟩ := ih (insertRec c rs) (keySyms c) ⟨sy4, e4, decide (c ∈ rs)⟩
+      (insertRec_width W c rs hrs hc) (fun x hx => hcs x (List.mem_cons_of_mem c hx))
+      (by rw [keySyms_length]; exact hc)
+    simp only [keySyms] at h5
+    have hchain := RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans h1 h2) h3) h4) h5
+    refine ⟨ky.length + 1 + (c.length + 1) + ((c.map WSym.tok).length + 1) + j4 + j5,
+      w5, ?_, ?_⟩
+    · -- the per-iteration cost, at the largest the store ever gets
+      have hS : (storeSyms rs).length ≤ (rs.length + (cs.length + 1)) * (W + 1) := by
+        have h := storeSyms_length_le W rs hrs
+        have h' : rs.length * (W + 1) ≤ (rs.length + (cs.length + 1)) * (W + 1) :=
+          Nat.mul_le_mul_right _ (by omega)
+        omega
+      have hins : insertBound (storeSyms rs).length c.length rs.length
+          ≤ insertBound ((rs.length + (cs.length + 1)) * (W + 1)) W
+            (rs.length + (cs.length + 1)) := by
+        have h := insertBound_mono (K := c.length) hS
+          (show rs.length ≤ rs.length + (cs.length + 1) by omega)
+        have h2' : insertBound ((rs.length + (cs.length + 1)) * (W + 1)) c.length
+              (rs.length + (cs.length + 1))
+            ≤ insertBound ((rs.length + (cs.length + 1)) * (W + 1)) W
+              (rs.length + (cs.length + 1)) := by
+          rw [insertBound, insertBound, findBound, findBound]
+          have h3' : (rs.length + (cs.length + 1)) * (3 * c.length + 5)
+              ≤ (rs.length + (cs.length + 1)) * (3 * W + 5) :=
+            Nat.mul_le_mul_left _ (by omega)
+          omega
+        omega
+      have hstep : insertBound ((rs.length + (cs.length + 1)) * (W + 1)) W
+            (rs.length + (cs.length + 1)) + (3 * W + 4)
+          = stepBound ((rs.length + (cs.length + 1)) * (W + 1)) W
+            (rs.length + (cs.length + 1)) := by
+        rw [stepBound]
+      have hmono : cs.length * stepBound
+            (((insertRec c rs).length + cs.length) * (W + 1)) W
+            ((insertRec c rs).length + cs.length)
+          ≤ cs.length * stepBound ((rs.length + (cs.length + 1)) * (W + 1)) W
+            (rs.length + (cs.length + 1)) := by
+        refine Nat.mul_le_mul_left _ (stepBound_mono ?_ ?_)
+        · refine Nat.mul_le_mul_right _ ?_
+          have := insertRec_length c rs
+          omega
+        · have := insertRec_length c rs
+          omega
+      have hjs : j5 ≤ cs.length * stepBound
+            (((insertRec c rs).length + cs.length) * (W + 1)) W
+            ((insertRec c rs).length + cs.length) + (W + 3) := by
+        rw [unionBound] at hj5
+        exact hj5
+      have hlen : (c.map WSym.tok).length = c.length := List.length_map ..
+      have hsucc : (cs.length + 1) * stepBound ((rs.length + (cs.length + 1)) * (W + 1)) W
+            (rs.length + (cs.length + 1))
+          = cs.length * stepBound ((rs.length + (cs.length + 1)) * (W + 1)) W
+            (rs.length + (cs.length + 1))
+            + stepBound ((rs.length + (cs.length + 1)) * (W + 1)) W
+              (rs.length + (cs.length + 1)) := Nat.succ_mul ..
+      rw [unionBound, List.length_cons, hlen]
+      omega
+    · rw [hcand, show insertAllRec (c :: cs) rs = insertAllRec cs (insertRec c rs) from by
+        simp only [insertAllRec, List.foldl_cons]]
+      exact hchain
+
 end Silmaril.Proofs.Computability.Pds.Store
