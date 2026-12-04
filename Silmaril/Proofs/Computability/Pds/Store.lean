@@ -1607,26 +1607,26 @@ machine comes back to the next record's comparison with the head restored — th
 **frozen**: it is put back exactly, and the generated records accumulate on their own stack. -/
 
 /-- The head, matched: two transitions a symbol, and one to find the head exhausted. -/
-theorem glock_match (cd ou np pb : List WSym) :
+theorem glock_match (cd cb ou np pb : List WSym) :
     ∀ (k : List Tok) (kb sb st : List WSym) (w : WSt),
       ∃ (w' : WSt), RunsTo wProgram (2 * k.length + 1)
-        (wcfg .gcmp w (wska (keySyms k) kb (keySyms k ++ st) sb cd [] ou [] np pb))
+        (wcfg .gcmp w (wska (keySyms k) kb (keySyms k ++ st) sb cd cb ou [] np pb))
         (wcfg .gend w' (wska [] ((keySyms k).reverse ++ kb) st ((keySyms k).reverse ++ sb)
-          cd [] ou [] np pb)) := by
+          cd cb ou [] np pb)) := by
   intro k
   induction k with
   | nil =>
     intro kb sb st w
     refine ⟨{ w with sym := none }, ?_⟩
-    have h := RunsTo.one (step_gcmp_nil w (wska [] kb st sb cd [] ou [] np pb) (by simp []))
+    have h := RunsTo.one (step_gcmp_nil w (wska [] kb st sb cd cb ou [] np pb) (by simp []))
     simpa [keySyms] using h
   | cons a k ih =>
     intro kb sb st w
-    have h1 := step_gcmp_cons w (wska (keySyms (a :: k)) kb (keySyms (a :: k) ++ st) sb cd []
+    have h1 := step_gcmp_cons w (wska (keySyms (a :: k)) kb (keySyms (a :: k) ++ st) sb cd cb
       ou [] np pb) (WSym.tok a) (keySyms k) (by simp [keySyms])
     simp only [wska_at_kbk, wska_key, wska_kbk] at h1
     have h2 := step_gsrd_match { w with sym := some (WSym.tok a) }
-      (wska (keySyms k) (WSym.tok a :: kb) (keySyms (a :: k) ++ st) sb cd [] ou [] np pb) a
+      (wska (keySyms k) (WSym.tok a :: kb) (keySyms (a :: k) ++ st) sb cd cb ou [] np pb) a
       (keySyms k ++ st) (by simp [keySyms]) rfl
     simp only [wska_at_sbk, wska_str, wska_sbk] at h2
     obtain ⟨w', h3⟩ := ih (WSym.tok a :: kb) (WSym.tok a :: sb) st
@@ -1643,13 +1643,13 @@ theorem glock_match (cd ou np pb : List WSym) :
     exact RunsTo.trans (RunsTo.trans (RunsTo.one h1) (RunsTo.one h2)) h3
 
 /-- A record whose head does not match, moved aside with the head put back. -/
-theorem genRec_miss (cd ou np pb : List WSym) :
+theorem genRec_miss (cd cb ou np pb : List WSym) :
     ∀ (k r : List Tok) (kb sb rest : List WSym) (w : WSt), ¬ (k.isPrefixOf r) →
       ∃ (j : Nat) (w' : WSt), j ≤ 3 * r.length + 2 * k.length + kb.length + 4 ∧
         RunsTo wProgram j
-          (wcfg .gcmp w (wska (keySyms k) kb (recSyms r ++ rest) sb cd [] ou [] np pb))
+          (wcfg .gcmp w (wska (keySyms k) kb (recSyms r ++ rest) sb cd cb ou [] np pb))
           (wcfg .gcmp w' (wska (kb.reverse ++ keySyms k) [] rest ((recSyms r).reverse ++ sb)
-            cd [] ou [] np pb)) := by
+            cd cb ou [] np pb)) := by
   intro k
   induction k with
   | nil =>
@@ -1662,17 +1662,17 @@ theorem genRec_miss (cd ou np pb : List WSym) :
     cases r with
     | nil =>
       -- the record ends where the head still has symbols
-      have h1 := step_gcmp_cons w (wska (keySyms (a :: k)) kb (recSyms [] ++ rest) sb cd []
+      have h1 := step_gcmp_cons w (wska (keySyms (a :: k)) kb (recSyms [] ++ rest) sb cd cb
         ou [] np pb) (WSym.tok a) (keySyms k) (by rw [wska_at_key, hkey])
       simp only [wska_at_kbk, wska_key, wska_kbk] at h1
       have h2 := step_gsrd_sep { w with sym := some (WSym.tok a) }
-        (wska (keySyms k) (WSym.tok a :: kb) (recSyms [] ++ rest) sb cd [] ou [] np pb) rest
+        (wska (keySyms k) (WSym.tok a :: kb) (recSyms [] ++ rest) sb cd cb ou [] np pb) rest
         (by simp [recSyms])
       simp only [wska_at_sbk, wska_str, wska_sbk] at h2
       have h3 := xfer_run (src := WStk.kbk) (dst := WStk.key) (self := WLbl.gnext)
         (cont := WLbl.gcmp) (upd := fun w => { w with sym := none }) rfl (by decide)
         (WSym.tok a :: kb) ⟨some .sep, (some (WSym.tok a) == some WSym.sep), w.hit⟩
-        (wska (keySyms k) (WSym.tok a :: kb) rest (WSym.sep :: sb) cd [] ou [] np pb) rfl
+        (wska (keySyms k) (WSym.tok a :: kb) rest (WSym.sep :: sb) cd cb ou [] np pb) rfl
       simp only [wska_at_key, wska_kbk, wska_key] at h3
       have hk : (WSym.tok a :: kb).reverse ++ keySyms k = kb.reverse ++ keySyms (a :: k) := by
         rw [hkey]
@@ -1688,7 +1688,7 @@ theorem genRec_miss (cd ou np pb : List WSym) :
     | cons b r =>
       have hrec : recSyms (b :: r) ++ rest = WSym.tok b :: (recSyms r ++ rest) := by
         simp only [recSyms, List.map_cons, List.cons_append]
-      have h1 := step_gcmp_cons w (wska (keySyms (a :: k)) kb (recSyms (b :: r) ++ rest) sb cd []
+      have h1 := step_gcmp_cons w (wska (keySyms (a :: k)) kb (recSyms (b :: r) ++ rest) sb cd cb
         ou [] np pb) (WSym.tok a) (keySyms k) (by rw [wska_at_key, hkey])
       simp only [wska_at_kbk, wska_key, wska_kbk] at h1
       by_cases hab : a = b
@@ -1698,7 +1698,7 @@ theorem genRec_miss (cd ou np pb : List WSym) :
           intro hc
           exact hp (by simp [List.isPrefixOf, hc])
         have h2 := step_gsrd_match { w with sym := some (WSym.tok a) }
-          (wska (keySyms k) (WSym.tok a :: kb) (recSyms (a :: r) ++ rest) sb cd [] ou [] np pb)
+          (wska (keySyms k) (WSym.tok a :: kb) (recSyms (a :: r) ++ rest) sb cd cb ou [] np pb)
           a (recSyms r ++ rest) (by rw [wska_at_str, hrec]) rfl
         simp only [wska_at_sbk, wska_str, wska_sbk] at h2
         obtain ⟨j, w', hj, h3⟩ := ih r (WSym.tok a :: kb) (WSym.tok a :: sb) rest
@@ -1719,7 +1719,7 @@ theorem genRec_miss (cd ou np pb : List WSym) :
         omega
       · -- the symbols differ: the rest of the record is moved aside
         have h2 := step_gsrd_miss { w with sym := some (WSym.tok a) }
-          (wska (keySyms k) (WSym.tok a :: kb) (recSyms (b :: r) ++ rest) sb cd [] ou [] np pb)
+          (wska (keySyms k) (WSym.tok a :: kb) (recSyms (b :: r) ++ rest) sb cd cb ou [] np pb)
           b (recSyms r ++ rest) (by rw [wska_at_str, hrec]) (by
             intro hc
             simp only [Option.some.injEq, WSym.tok.injEq] at hc
@@ -1728,14 +1728,14 @@ theorem genRec_miss (cd ou np pb : List WSym) :
         obtain ⟨w2, h3⟩ := moveRec_run (src := WStk.str) (dst := WStk.sbk) (self := WLbl.gskip)
           (cont := WLbl.gnext) (done := WLbl.gfkey) rfl (by decide) r rest
           ⟨some (WSym.tok b), false, w.hit⟩
-          (wska (keySyms k) (WSym.tok a :: kb) (recSyms r ++ rest) (WSym.tok b :: sb) cd []
+          (wska (keySyms k) (WSym.tok a :: kb) (recSyms r ++ rest) (WSym.tok b :: sb) cd cb
             ou [] np pb) (by simp [recSyms])
         simp only [wska_at_sbk, wska_str, wska_sbk] at h3
         have h4 := xfer_run (src := WStk.kbk) (dst := WStk.key) (self := WLbl.gnext)
           (cont := WLbl.gcmp) (upd := fun w => { w with sym := none }) rfl (by decide)
           (WSym.tok a :: kb) w2
           (wska (keySyms k) (WSym.tok a :: kb) rest
-            ((recSyms r).reverse ++ (WSym.tok b :: sb)) cd [] ou [] np pb) rfl
+            ((recSyms r).reverse ++ (WSym.tok b :: sb)) cd cb ou [] np pb) rfl
         simp only [wska_at_key, wska_kbk, wska_key] at h4
         have hk : (WSym.tok a :: kb).reverse ++ keySyms k = kb.reverse ++ keySyms (a :: k) := by
           rw [hkey]
@@ -1756,56 +1756,56 @@ theorem genRec_miss (cd ou np pb : List WSym) :
 /-- **A record whose head matches**, with the record moved aside, its tail copied, and the new
 head written: the generated record lands on the output stack and the machine is at the next
 record's comparison with the head and the new head both restored. -/
-theorem genRec_match (cd : List WSym) (k tail p : List Tok) (sb ou rest : List WSym)
+theorem genRec_match (cd cb : List WSym) (k tail p : List Tok) (sb ou rest : List WSym)
     (w : WSt) :
     ∃ (j : Nat) (w' : WSt),
       j = 3 * k.length + 2 * tail.length + 2 * p.length + 7 ∧
       RunsTo wProgram j
-        (wcfg .gcmp w (wska (keySyms k) [] (recSyms (k ++ tail) ++ rest) sb cd [] ou []
+        (wcfg .gcmp w (wska (keySyms k) [] (recSyms (k ++ tail) ++ rest) sb cd cb ou []
           (keySyms p).reverse []))
-        (wcfg .gcmp w' (wska (keySyms k) [] rest ((recSyms (k ++ tail)).reverse ++ sb) cd []
+        (wcfg .gcmp w' (wska (keySyms k) [] rest ((recSyms (k ++ tail)).reverse ++ sb) cd cb
           (recSyms (p ++ tail) ++ ou) [] (keySyms p).reverse [])) := by
   have hsplit : recSyms (k ++ tail) ++ rest
       = keySyms k ++ (tail.map WSym.tok ++ WSym.sep :: rest) := by
     simp only [recSyms, keySyms, List.map_append, List.append_assoc, List.singleton_append]
-  obtain ⟨w1, h1⟩ := glock_match cd ou (keySyms p).reverse [] k [] sb
+  obtain ⟨w1, h1⟩ := glock_match cd cb ou (keySyms p).reverse [] k [] sb
     (tail.map WSym.tok ++ WSym.sep :: rest) w
   simp only [List.append_nil] at h1
   obtain ⟨w2, h2⟩ := moveRec2_run (src := WStk.str) (d1 := WStk.sbk) (d2 := WStk.obk)
     (self := WLbl.gend) (cont := WLbl.gsep) (done := WLbl.gfkey) rfl (by decide) (by decide)
     (by decide) tail rest w1
     (wska [] (keySyms k).reverse (tail.map WSym.tok ++ WSym.sep :: rest)
-      ((keySyms k).reverse ++ sb) cd [] ou [] (keySyms p).reverse []) rfl
+      ((keySyms k).reverse ++ sb) cd cb ou [] (keySyms p).reverse []) rfl
   simp only [wska_at_sbk, wska_at_obk, wska_str, wska_sbk, wska_obk, List.append_nil] at h2
   have h3 := step_gsep w2 (wska [] (keySyms k).reverse rest
-    ((recSyms tail).reverse ++ ((keySyms k).reverse ++ sb)) cd [] ou
+    ((recSyms tail).reverse ++ ((keySyms k).reverse ++ sb)) cd cb ou
     (tail.map WSym.tok).reverse (keySyms p).reverse [])
   simp only [wska_at_out, wska_out] at h3
   have h4 := xfer_run (src := WStk.obk) (dst := WStk.out) (self := WLbl.gtail)
     (cont := WLbl.ghead) (upd := fun w => { w with sym := none }) rfl (by decide)
     (tail.map WSym.tok).reverse w2
     (wska [] (keySyms k).reverse rest ((recSyms tail).reverse ++ ((keySyms k).reverse ++ sb))
-      cd [] (WSym.sep :: ou) (tail.map WSym.tok).reverse (keySyms p).reverse []) rfl
+      cd cb (WSym.sep :: ou) (tail.map WSym.tok).reverse (keySyms p).reverse []) rfl
   simp only [wska_at_out, wska_obk, wska_out, List.reverse_reverse,
     List.length_reverse] at h4
   have h5 := xfer2_run (src := WStk.npre) (d1 := WStk.out) (d2 := WStk.pbk)
     (self := WLbl.ghead) (cont := WLbl.gnpr) (upd := fun w => { w with sym := none }) rfl
     (by decide) (by decide) (by decide) (keySyms p).reverse { w2 with sym := none }
     (wska [] (keySyms k).reverse rest ((recSyms tail).reverse ++ ((keySyms k).reverse ++ sb))
-      cd [] (tail.map WSym.tok ++ WSym.sep :: ou) [] (keySyms p).reverse []) rfl
+      cd cb (tail.map WSym.tok ++ WSym.sep :: ou) [] (keySyms p).reverse []) rfl
   simp only [wska_at_out, wska_at_pbk, wska_npre, wska_out, wska_pbk,
     List.reverse_reverse, List.length_reverse, List.append_nil] at h5
   have h6 := xfer_run (src := WStk.pbk) (dst := WStk.npre) (self := WLbl.gnpr)
     (cont := WLbl.gnext) (upd := fun w => { w with sym := none }) rfl (by decide)
     (keySyms p) { w2 with sym := none }
     (wska [] (keySyms k).reverse rest ((recSyms tail).reverse ++ ((keySyms k).reverse ++ sb))
-      cd [] (keySyms p ++ (tail.map WSym.tok ++ WSym.sep :: ou)) [] [] (keySyms p)) rfl
+      cd cb (keySyms p ++ (tail.map WSym.tok ++ WSym.sep :: ou)) [] [] (keySyms p)) rfl
   simp only [wska_at_npre, wska_pbk, wska_npre, List.append_nil] at h6
   have h7 := xfer_run (src := WStk.kbk) (dst := WStk.key) (self := WLbl.gnext)
     (cont := WLbl.gcmp) (upd := fun w => { w with sym := none }) rfl (by decide)
     (keySyms k).reverse { w2 with sym := none }
     (wska [] (keySyms k).reverse rest ((recSyms tail).reverse ++ ((keySyms k).reverse ++ sb))
-      cd [] (keySyms p ++ (tail.map WSym.tok ++ WSym.sep :: ou)) [] (keySyms p).reverse []) rfl
+      cd cb (keySyms p ++ (tail.map WSym.tok ++ WSym.sep :: ou)) [] (keySyms p).reverse []) rfl
   simp only [wska_at_key, wska_kbk, wska_key, List.reverse_reverse,
     List.length_reverse, List.append_nil] at h7
   have hsb : (recSyms tail).reverse ++ ((keySyms k).reverse ++ sb)
@@ -1846,15 +1846,15 @@ theorem genRecs_cons_miss (k p r : List Tok) (rs : List (List Tok))
 
 /-- **The generation scan.** Every record of the frozen table is read once; the table and the
 head are left for the finish to restore, and the output stack holds one record per match. -/
-theorem genScan_run (W : Nat) (k p : List Tok) (cd : List WSym) (hK : k.length ≤ W)
+theorem genScan_run (W : Nat) (k p : List Tok) (cd cb : List WSym) (hK : k.length ≤ W)
     (_hP : p.length ≤ W) :
     ∀ (rs : List (List Tok)) (sb ou : List WSym) (w : WSt), (∀ r ∈ rs, r.length ≤ W) →
       ∃ (j : Nat) (w' : WSt) (pa q : List WSym),
         j ≤ rs.length * genStep W k.length p.length + 2 ∧ pa ++ q = keySyms k ∧
         RunsTo wProgram j
-          (wcfg .gcmp w (wska (keySyms k) [] (storeSyms rs) sb cd [] ou []
+          (wcfg .gcmp w (wska (keySyms k) [] (storeSyms rs) sb cd cb ou []
             (keySyms p).reverse []))
-          (wcfg .gfkey w' (wska q pa.reverse [] ((storeSyms rs).reverse ++ sb) cd []
+          (wcfg .gfkey w' (wska q pa.reverse [] ((storeSyms rs).reverse ++ sb) cd cb
             (storeSyms (genRecs k p rs).reverse ++ ou) [] (keySyms p).reverse [])) := by
   intro rs
   induction rs with
@@ -1864,31 +1864,31 @@ theorem genScan_run (W : Nat) (k p : List Tok) (cd : List WSym) (hK : k.length �
       genRecs_nil, List.length_nil, Nat.zero_mul, Nat.zero_add]
     cases k with
     | nil =>
-      have h1 := step_gcmp_nil w (wska (keySyms ([] : List Tok)) [] [] sb cd [] ou []
+      have h1 := step_gcmp_nil w (wska (keySyms ([] : List Tok)) [] [] sb cd cb ou []
         (keySyms p).reverse []) (by simp [keySyms])
       have h2 := step_moveRec2_nil (L := WLbl.gend) (src := WStk.str) (d1 := WStk.sbk)
         (d2 := WStk.obk) (self := WLbl.gend) (cont := WLbl.gsep) (done := WLbl.gfkey) rfl
-        { w with sym := none } (wska (keySyms ([] : List Tok)) [] [] sb cd [] ou []
+        { w with sym := none } (wska (keySyms ([] : List Tok)) [] [] sb cd cb ou []
           (keySyms p).reverse []) rfl
       have hrun : RunsTo wProgram 2
-          (wcfg .gcmp w (wska (keySyms ([] : List Tok)) [] [] sb cd [] ou []
+          (wcfg .gcmp w (wska (keySyms ([] : List Tok)) [] [] sb cd cb ou []
             (keySyms p).reverse []))
           (wcfg .gfkey ⟨none, w.eq, w.hit⟩
-            (wska ([] : List WSym) ([] : List WSym).reverse [] sb cd [] ou []
+            (wska ([] : List WSym) ([] : List WSym).reverse [] sb cd cb ou []
               (keySyms p).reverse [])) := by
         simpa [keySyms] using RunsTo.trans (RunsTo.one h1) (RunsTo.one h2)
       exact ⟨2, _, [], [], le_rfl, rfl, hrun⟩
     | cons a k' =>
-      have h1 := step_gcmp_cons w (wska (keySyms (a :: k')) [] [] sb cd [] ou []
+      have h1 := step_gcmp_cons w (wska (keySyms (a :: k')) [] [] sb cd cb ou []
         (keySyms p).reverse []) (WSym.tok a) (keySyms k') (by simp [keySyms])
       simp only [wska_at_kbk, wska_key, wska_kbk] at h1
       have h2 := step_gsrd_nil { w with sym := some (WSym.tok a) }
-        (wska (keySyms k') [WSym.tok a] [] sb cd [] ou [] (keySyms p).reverse []) rfl
+        (wska (keySyms k') [WSym.tok a] [] sb cd cb ou [] (keySyms p).reverse []) rfl
       have hrun : RunsTo wProgram 2
-          (wcfg .gcmp w (wska (keySyms (a :: k')) [] [] sb cd [] ou []
+          (wcfg .gcmp w (wska (keySyms (a :: k')) [] [] sb cd cb ou []
             (keySyms p).reverse []))
           (wcfg .gfkey ⟨none, w.eq, w.hit⟩
-            (wska (keySyms k') [WSym.tok a].reverse [] sb cd [] ou []
+            (wska (keySyms k') [WSym.tok a].reverse [] sb cd cb ou []
               (keySyms p).reverse [])) := by
         simpa using RunsTo.trans (RunsTo.one h1) (RunsTo.one h2)
       exact ⟨2, _, [WSym.tok a], keySyms k', le_rfl, by simp [keySyms], hrun⟩
@@ -1903,7 +1903,7 @@ theorem genScan_run (W : Nat) (k p : List Tok) (cd : List WSym) (hK : k.length �
     · obtain ⟨tail, htail⟩ : ∃ tail, r = k ++ tail := by
         obtain ⟨t, ht⟩ := List.isPrefixOf_iff_prefix.1 hp
         exact ⟨t, ht.symm⟩
-      obtain ⟨j1, w1, hj1, h1⟩ := genRec_match cd k tail p sb ou (storeSyms rs) w
+      obtain ⟨j1, w1, hj1, h1⟩ := genRec_match cd cb k tail p sb ou (storeSyms rs) w
       rw [← htail] at h1
       obtain ⟨j2, w2, pa, q, hj2, hpq, h2⟩ := ih ((recSyms r).reverse ++ sb)
         (recSyms (p ++ tail) ++ ou) w1 hrs
@@ -1928,7 +1928,7 @@ theorem genScan_run (W : Nat) (k p : List Tok) (cd : List WSym) (hK : k.length �
         cases hpc : k.isPrefixOf r with
         | false => rfl
         | true => exact absurd hpc hp
-      obtain ⟨j1, w1, hj1, h1⟩ := genRec_miss cd ou (keySyms p).reverse [] k r [] sb
+      obtain ⟨j1, w1, hj1, h1⟩ := genRec_miss cd cb ou (keySyms p).reverse [] k r [] sb
         (storeSyms rs) w (by rw [hpf]; simp)
       simp only [List.reverse_nil, List.nil_append, List.length_nil] at h1 hj1
       obtain ⟨j2, w2, pa, q, hj2, hpq, h2⟩ := ih ((recSyms r).reverse ++ sb) ou w1 hrs
@@ -1950,27 +1950,27 @@ generation step covers. -/
 
 /-- **The generation operation.** The table is put back exactly as it was found, so the snapshot
 the scan read is still the snapshot afterwards; what it produced is on the output stack. -/
-theorem gen_run (W : Nat) (k p : List Tok) (rs : List (List Tok)) (cd : List WSym)
+theorem gen_run (W : Nat) (k p : List Tok) (rs : List (List Tok)) (cd cb : List WSym)
     (hK : k.length ≤ W) (hP : p.length ≤ W) (hW : ∀ r ∈ rs, r.length ≤ W) :
     ∃ (j : Nat) (w' : WSt), j ≤ genBound W k.length p.length rs.length ∧
       RunsTo wProgram j
         (wcfg .gcmp wStart
-          (wska (keySyms k) [] (storeSyms rs) [] cd [] [] [] (keySyms p).reverse []))
-        (wcfg .gmv w' (wska (keySyms k) [] (storeSyms rs) [] cd []
+          (wska (keySyms k) [] (storeSyms rs) [] cd cb [] [] (keySyms p).reverse []))
+        (wcfg .gmv w' (wska (keySyms k) [] (storeSyms rs) [] cd cb
           (storeSyms (genRecs k p rs).reverse) [] (keySyms p).reverse [])) := by
-  obtain ⟨j, w1, pa, q, hj, hpq, hrun⟩ := genScan_run W k p cd hK hP rs [] [] wStart hW
+  obtain ⟨j, w1, pa, q, hj, hpq, hrun⟩ := genScan_run W k p cd cb hK hP rs [] [] wStart hW
   simp only [List.append_nil] at hrun
   have hk := xfer_run (src := WStk.kbk) (dst := WStk.key) (self := WLbl.gfkey)
     (cont := WLbl.gfstr) (upd := fun w => { w with sym := none }) rfl (by decide)
     pa.reverse w1
-    (wska q pa.reverse [] (storeSyms rs).reverse cd [] (storeSyms (genRecs k p rs).reverse) []
+    (wska q pa.reverse [] (storeSyms rs).reverse cd cb (storeSyms (genRecs k p rs).reverse) []
       (keySyms p).reverse []) rfl
   simp only [wska_at_key, wska_kbk, wska_key, List.reverse_reverse, List.length_reverse] at hk
   rw [hpq] at hk
   have hs := xfer_run (src := WStk.sbk) (dst := WStk.str) (self := WLbl.gfstr)
     (cont := WLbl.gmv) (upd := fun w => { w with sym := none }) rfl (by decide)
     (storeSyms rs).reverse { w1 with sym := none }
-    (wska (keySyms k) [] [] (storeSyms rs).reverse cd []
+    (wska (keySyms k) [] [] (storeSyms rs).reverse cd cb
       (storeSyms (genRecs k p rs).reverse) [] (keySyms p).reverse []) rfl
   simp only [wska_at_str, wska_sbk, wska_str, List.reverse_reverse, List.length_reverse,
     List.append_nil] at hs
@@ -2066,7 +2066,7 @@ theorem round_run (W : Nat) (k p : List Tok) (rs : List (List Tok))
           (wska (keySyms k) [] (storeSyms rs) [] [] [] [] [] (keySyms p).reverse []))
         (wcfg .over w'
           (wsk [] [] (storeSyms (insertAllRec (genRecs k p rs).reverse rs)) [] [] [])) := by
-  obtain ⟨j1, w1, hj1, h1⟩ := gen_run W k p rs [] hK hP hW
+  obtain ⟨j1, w1, hj1, h1⟩ := gen_run W k p rs [] [] hK hP hW
   obtain ⟨w2, h2⟩ := genMove_run (keySyms k) (storeSyms rs) []
     (storeSyms (genRecs k p rs).reverse) (keySyms p).reverse w1 (by simp)
   simp only [List.append_nil] at h2

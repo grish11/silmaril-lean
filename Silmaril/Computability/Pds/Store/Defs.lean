@@ -964,7 +964,7 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .t2 => moveRec .cand .obk .t2 .t3 .e0
   | .t3 => xfer .obk .npre .t3 .t4 (fun w => { w with sym := none })
   | .t4 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .t5)
-  | .t5 => scanUntil .smark .sbk .cand .t5 .t6
+  | .t5 => xfer .sbk .cand .t5 .t6 (fun w => { w with sym := none })
   | .t6 => TM2.Stmt.push .cand (fun _ => .tmark) (TM2.Stmt.goto fun _ => .t7)
   | .t7 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .t8)
   | .t8 => xfer .kbk .cand .t8 .s0 (fun _ => { sym := none, eq := true, hit := false })

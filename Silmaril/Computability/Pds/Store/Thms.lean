@@ -138,15 +138,15 @@ product and no subset enumeration anywhere: the work and the intermediate output
 the table the scan was handed. -/
 
 /-- **The generation operation.** -/
-theorem gen_run (W : Nat) (k p : List Tok) (rs : List (List Tok)) (cd : List WSym)
+theorem gen_run (W : Nat) (k p : List Tok) (rs : List (List Tok)) (cd cb : List WSym)
     (hK : k.length ≤ W) (hP : p.length ≤ W) (hW : ∀ r ∈ rs, r.length ≤ W) :
     ∃ (j : Nat) (w' : WSt), j ≤ genBound W k.length p.length rs.length ∧
       RunsTo wProgram j
         (wcfg .gcmp wStart
-          (wska (keySyms k) [] (storeSyms rs) [] cd [] [] [] (keySyms p).reverse []))
-        (wcfg .gmv w' (wska (keySyms k) [] (storeSyms rs) [] cd []
+          (wska (keySyms k) [] (storeSyms rs) [] cd cb [] [] (keySyms p).reverse []))
+        (wcfg .gmv w' (wska (keySyms k) [] (storeSyms rs) [] cd cb
           (storeSyms (genRecs k p rs).reverse) [] (keySyms p).reverse [])) :=
-  Proofs.Computability.Pds.Store.gen_run W k p rs cd hK hP hW
+  Proofs.Computability.Pds.Store.gen_run W k p rs cd cb hK hP hW
 
 /-- **The handover**: the generated records are moved twice, so their symbols keep their order,
 and the new head is dropped — the candidate loop is entered with nothing but the table and the
@@ -1239,25 +1239,30 @@ theorem slotStep_run (states tgt : List (Nat ⊕ Nat)) (KQ : Nat) (ts : List (Li
   Proofs.Computability.Pds.Store.slotStep_run states tgt KQ ts accSyms frame w hKQ
 
 /-- **The loop**: one conversion per matching tail, the masks filed newest-first, and the slot
-made the store when the tails are spent. -/
-theorem slot_loop (states : List (Nat ⊕ Nat)) (KQ NT ST SS : Nat)
+made the store when the tails are spent. Whatever sits below the accumulator — the driver's exit
+mark, if there is one — is left where it is: the pass that empties the accumulator stops at the
+mark and puts it back. -/
+theorem slot_loop (states : List (Nat ⊕ Nat)) (KQ NT ST SS : Nat) (ctl : List WSym)
     (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ)
+    (hctl : ∀ x ∈ ctl.head?, x = WSym.smark)
     (tgts : List (List (Nat ⊕ Nat))) (accSyms frame : List WSym) (w : WSt)
     (hsz : ∀ T ∈ tgts, T.length ≤ NT ∧ (encListWith encState T).length ≤ ST
-      ∧ (stateStore T).length ≤ SS) :
+      ∧ (stateStore T).length ≤ SS)
+    (hacc : ∀ x ∈ accSyms, x ≠ WSym.smark) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ tgts.length * slotStepBound states.length NT ST (stateStore states).length SS KQ
           + (3 * (stateStore states).length
-            + 2 * (accSyms.length + tgts.length * (states.length + 2)) + 9) ∧
+            + 2 * (accSyms.length + tgts.length * (states.length + 2)) + 8) ∧
       RunsTo wProgram j
         (wcfg .t0 w (wska [] [] [] []
           (stateStore states ++ WSym.ssep
             :: (storeSyms (tgts.map (fun T => encListWith encState T))
-              ++ WSym.dmark :: frame)) (WSym.esep :: accSyms) [] [] [] []))
-        (whlt w' (wska [] []
+              ++ WSym.dmark :: frame)) (WSym.esep :: (accSyms ++ ctl)) [] [] [] []))
+        (wcfg .e6 w' (wska [] []
           (storeSyms ((tgts.reverse.map (maskFor states)).map maskToks) ++ accSyms) []
-          (stateStore states ++ WSym.ssep :: frame) [] [] [] [] [])) :=
-  Proofs.Computability.Pds.Store.slot_loop states KQ NT ST SS hKQ tgts accSyms frame w hsz
+          (stateStore states ++ WSym.ssep :: frame) ctl [] [] [] [])) :=
+  Proofs.Computability.Pds.Store.slot_loop states KQ NT ST SS ctl hKQ hctl tgts accSyms frame
+    w hsz hacc
 
 /-- **One declaration's slot, as one machine run over the frozen store.** The slot the machine
 halts with is exactly the symbols a layer entry run reads for that declaration — produced from
