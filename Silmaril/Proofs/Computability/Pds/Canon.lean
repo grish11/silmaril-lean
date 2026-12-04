@@ -736,9 +736,8 @@ theorem b_prefix (s : Sweep) (hs1 : s ≠ .s1) (hs2 : s ≠ .s2) (hs3 : s ≠ .s
 
 /-- Skipping an edge on a canonicality traversal: the loop's tick, the dispatcher's tick, and
 the whole edge read by the compiled field. -/
-theorem b_skipEdge (L : Nat) (s : Sweep) (hs6 : s ≠ .s6)
-    (hdsp : clProgram (QLbl.sw s .edsp) = loopCtr .skip (QLbl.tag (.st' s .es) NPos.p1)
-      (QLbl.tag (.st' s .qes) NPos.p1))
+theorem b_skipEdge (L : Nat) (s : Sweep) (hs6 : s ≠ .s6) (tgt : QLbl)
+    (hdsp : clProgram (QLbl.sw s .edsp) = loopCtr .skip (QLbl.tag (.st' s .es) NPos.p1) tgt)
     (hloop : clProgram (QLbl.lst (.ls' s .edges) LPos.loop)
       = loopCtr .c0 (QLbl.sw s .edsp) (QLbl.sw s .exh))
     (i j m key tag fl rem sk : Nat) (e : EdgeTuple) (x x' o : List Bool) (hxL : x.length ≤ L)
@@ -763,7 +762,7 @@ theorem b_skipEdge (L : Nat) (s : Sweep) (hs6 : s ≠ .s6)
       (cfg .start (QLbl.sw s .edsp) x o (cst i j m (sk + 1) 0 0 key tag fl rem))
       (cfg .start (QLbl.tag (.st' s .es) NPos.p1) x o (cst i j m sk 0 0 key tag fl rem)) := by
     have h := Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_cons (M := clProgram)
-      (QLbl.sw s .edsp) (QLbl.tag (.st' s .es) NPos.p1) (QLbl.tag (.st' s .qes) NPos.p1)
+      (QLbl.sw s .edsp) (QLbl.tag (.st' s .es) NPos.p1) tgt
       Ctr.skip hdsp .start x o (cst i j m (sk + 1) 0 0 key tag fl rem) (List.replicate sk ())
       (by rw [cst_skip_val]; exact List.replicate_succ ..)
     rw [cst_skip] at h
@@ -780,9 +779,8 @@ theorem b_skipEdge (L : Nat) (s : Sweep) (hs6 : s ≠ .s6)
 
 /-- **Locating the edge a round is checking**: the walk skips as many as the edge index says
 and enters the next one at its own source label. -/
-theorem b_locateEdge (L : Nat) (s : Sweep) (hs6 : s ≠ .s6)
-    (hdsp : clProgram (QLbl.sw s .edsp) = loopCtr .skip (QLbl.tag (.st' s .es) NPos.p1)
-      (QLbl.tag (.st' s .qes) NPos.p1))
+theorem b_locateEdge (L : Nat) (s : Sweep) (hs6 : s ≠ .s6) (tgt : QLbl)
+    (hdsp : clProgram (QLbl.sw s .edsp) = loopCtr .skip (QLbl.tag (.st' s .es) NPos.p1) tgt)
     (hloop : clProgram (QLbl.lst (.ls' s .edges) LPos.loop)
       = loopCtr .c0 (QLbl.sw s .edsp) (QLbl.sw s .exh))
     (i j m key tag fl : Nat) :
@@ -793,8 +791,7 @@ theorem b_locateEdge (L : Nat) (s : Sweep) (hs6 : s ≠ .s6)
         RunsTo clProgram jj
           (cfg .start (QLbl.lst (.ls' s .edges) LPos.loop) x o
             (cst i j m sk 0 0 key tag fl es.length))
-          (cfg .start (QLbl.tag (.st' s .qes) NPos.p1) inp (c.reverse ++ o)
-            (cst i j m 0 0 0 key tag fl n)) := by
+          (cfg .start tgt inp (c.reverse ++ o) (cst i j m 0 0 0 key tag fl n)) := by
   intro es
   induction es with
   | nil => intro x y o sk e _ _ hk; simp at hk
@@ -834,12 +831,10 @@ theorem b_locateEdge (L : Nat) (s : Sweep) (hs6 : s ≠ .s6)
             exact RunsTo.one h
           have hdsp' : RunsTo clProgram 1
               (cfg .start (QLbl.sw s .edsp) x o (cst i j m 0 0 0 key tag fl es.length))
-              (cfg .start (QLbl.tag (.st' s .qes) NPos.p1) x o
-                (cst i j m 0 0 0 key tag fl es.length)) :=
+              (cfg .start tgt x o (cst i j m 0 0 0 key tag fl es.length)) :=
             RunsTo.one (Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_nil
-              (M := clProgram) (QLbl.sw s .edsp) (QLbl.tag (.st' s .es) NPos.p1)
-              (QLbl.tag (.st' s .qes) NPos.p1) Ctr.skip hdsp .start x o
-              (cst i j m 0 0 0 key tag fl es.length) rfl)
+              (M := clProgram) (QLbl.sw s .edsp) (QLbl.tag (.st' s .es) NPos.p1) tgt Ctr.skip
+              hdsp .start x o (cst i j m 0 0 0 key tag fl es.length) rfl)
           exact ⟨1 + 1, [], x, w.2, es.length, by omega, by simp, hxL, h1', by simp, by
             simpa using RunsTo.trans hpop hdsp'⟩
         | succ sk' =>
@@ -849,7 +844,7 @@ theorem b_locateEdge (L : Nat) (s : Sweep) (hs6 : s ≠ .s6)
             rw [hsound, List.length_append] at hxL
             omega
           obtain ⟨j1, c1, hj1, hsp1, hrun1⟩ :=
-            b_skipEdge L s hs6 hdsp hloop i j m key tag fl es.length sk' a x w.2 o hxL h1'
+            b_skipEdge L s hs6 tgt hdsp hloop i j m key tag fl es.length sk' a x w.2 o hxL h1'
           obtain ⟨j2, c2, inp, rest, n, hj2, hsp2, hinpL, hspec2, hn, hrun2⟩ :=
             ih w.2 y (c1.reverse ++ o) sk' e hw2L h2' hk'
           refine ⟨j1 + j2, c1 ++ c2, inp, rest, n, ?_, ?_, hinpL, hspec2, ?_, ?_⟩
@@ -864,9 +859,8 @@ theorem b_locateEdge (L : Nat) (s : Sweep) (hs6 : s ≠ .s6)
 
 /-- **The edges are exhausted**: an edge index past the last edge walks the whole list and
 reaches the handover — which is how a query with no edges leaves the pass at once. -/
-theorem b_exhEdges (L : Nat) (s : Sweep) (hs6 : s ≠ .s6)
-    (hdsp : clProgram (QLbl.sw s .edsp) = loopCtr .skip (QLbl.tag (.st' s .es) NPos.p1)
-      (QLbl.tag (.st' s .qes) NPos.p1))
+theorem b_exhEdges (L : Nat) (s : Sweep) (hs6 : s ≠ .s6) (tgt : QLbl)
+    (hdsp : clProgram (QLbl.sw s .edsp) = loopCtr .skip (QLbl.tag (.st' s .es) NPos.p1) tgt)
     (hloop : clProgram (QLbl.lst (.ls' s .edges) LPos.loop)
       = loopCtr .c0 (QLbl.sw s .edsp) (QLbl.sw s .exh))
     (i j m key tag fl : Nat) :
@@ -912,7 +906,8 @@ theorem b_exhEdges (L : Nat) (s : Sweep) (hs6 : s ≠ .s6)
           rw [hsound, List.length_append] at hxL
           omega
         obtain ⟨j1, c1, hj1, hsp1, hrun1⟩ :=
-          b_skipEdge L s hs6 hdsp hloop i j m key tag fl es.length (sk + es.length) a x w.2 o hxL h1'
+          b_skipEdge L s hs6 tgt hdsp hloop i j m key tag fl es.length (sk + es.length) a x w.2 o
+            hxL h1'
         obtain ⟨j2, c2, hj2, hsp2, hrun2⟩ := ih w.2 y (c1.reverse ++ o) sk hw2L h2'
         refine ⟨j1 + j2, c1 ++ c2, ?_, ?_, ?_⟩
         · simp only [List.length_cons]
@@ -1023,8 +1018,8 @@ theorem b_prelude (s : Sweep) (hs6 : s ≠ .s6) (hs1 : s ≠ .s1) (hs2 : s ≠ .
   obtain ⟨j1, c1, x1, y1, hj1, hbs1, hesle, hx1L, hc1, hrun1⟩ :=
     b_prefix s hs1 hs2 hs3 hexit hl2 h i j m ix key tag fl []
   obtain ⟨j2, c2, inp, rest, n, hj2, hsp2, hinpL, hspec2, hn, hrun2⟩ :=
-    b_locateEdge bs.length s hs6 hdsp hloop i j m key tag fl t.2.2.2.1 x1 y1
-      (c1.reverse ++ []) ix e hx1L hc1 he
+    b_locateEdge bs.length s hs6 (QLbl.tag (.st' s .qes) NPos.p1) hdsp hloop i j m key tag fl
+      t.2.2.2.1 x1 y1 (c1.reverse ++ []) ix e hx1L hc1 he
   obtain ⟨c3, mid, p3, hp3, hsp3, hmid, hrun3⟩ :=
     b_target s hs6 hqen hqc0 bs.length i j m key tag fl n e inp rest
       (c2.reverse ++ (c1.reverse ++ [])) hinpL (by omega) hspec2
@@ -1582,8 +1577,8 @@ theorem c_reach {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [
     b_prefix .s8 (by decide) (by decide) (by decide) rfl rfl h i j m i key tag fl []
   have hinv1 : (c1.reverse ++ []).reverse ++ x1 = bs := split_step hinv0 hbs1
   obtain ⟨j2, c2, inp2, rest2, n, hj2, hsp2, hinp2L, hspec2, hn, hrun2⟩ :=
-    b_locateEdge bs.length .s8 (by decide) rfl rfl i j m key tag fl t.2.2.2.1 x1 y1
-      (c1.reverse ++ []) i e hx1L hc1 he
+    b_locateEdge bs.length .s8 (by decide) (QLbl.tag (.st' .s8 .qes) NPos.p1) rfl rfl i j m key
+      tag fl t.2.2.2.1 x1 y1 (c1.reverse ++ []) i e hx1L hc1 he
   have hinv2 : (c2.reverse ++ (c1.reverse ++ [])).reverse ++ inp2 = bs := split_step hinv1 hsp2
   obtain ⟨c3, m3, p3, hp3, hsp3, hm3L, hc3, hrun3⟩ :=
     c_target bs.length i j m key tag fl n e inp2 rest2
@@ -2535,8 +2530,8 @@ theorem round_empty_s {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some
   have hinv3 : (c3.reverse ++ []).reverse ++ x3 = bs := split_step hinv0 hbs3
   rw [hes] at hc3 hrun3
   obtain ⟨j4, c4, hj4, hsp4, hrun4⟩ :=
-    b_exhEdges bs.length .s7 (by decide) rfl rfl 0 0 0 (idxOf q) (tagOf q) 0 [] x3 y3
-      (c3.reverse ++ []) 0 hx3L hc3
+    b_exhEdges bs.length .s7 (by decide) (QLbl.tag (.st' .s7 .qes) NPos.p1) rfl rfl 0 0 0
+      (idxOf q) (tagOf q) 0 [] x3 y3 (c3.reverse ++ []) 0 hx3L hc3
   have hinv4 : (c4.reverse ++ (c3.reverse ++ [])).reverse ++ y3 = bs := split_step hinv3 hsp4
   simp only [List.length_nil] at hrun4
   rw [List.length_nil, Nat.zero_mul] at hj4
@@ -2568,8 +2563,8 @@ theorem round_empty_0 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some
   have hinv3 : (c3.reverse ++ []).reverse ++ x3 = bs := split_step hinv0 hbs3
   rw [hes] at hc3 hrun3
   obtain ⟨j4, c4, hj4, hsp4, hrun4⟩ :=
-    b_exhEdges bs.length .s8 (by decide) rfl rfl 0 0 0 0 0 0 [] x3 y3 (c3.reverse ++ []) 0
-      hx3L hc3
+    b_exhEdges bs.length .s8 (by decide) (QLbl.tag (.st' .s8 .qes) NPos.p1) rfl rfl 0 0 0 0 0 0
+      [] x3 y3 (c3.reverse ++ []) 0 hx3L hc3
   have hinv4 : (c4.reverse ++ (c3.reverse ++ [])).reverse ++ y3 = bs := split_step hinv3 hsp4
   simp only [List.length_nil] at hrun4
   rw [List.length_nil, Nat.zero_mul] at hj4

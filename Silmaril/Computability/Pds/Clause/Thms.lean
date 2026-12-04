@@ -246,20 +246,40 @@ from inside a nested walk — and reusable: the table is the *checked edge's* ob
 and the compare reads the obligation **at the cursor**. A deduplication pass would call the
 second at two cursors instead of one. -/
 
-/-- **A table scan whose table is one edge's obligation list**: the prelude copies the edge
-index onto the skip countdown and walks the fields, so which table is scanned depends on the
-round. The key comes back intact, the encoding comes back whole, and the flag counts the
-matches. -/
-theorem b_scan {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
-    (i j m : Nat) (k : Nat ⊕ Nat) (hk : idxOf k ≤ bs.length) (e : EdgeTuple)
-    (he : t.2.2.2.1[i]? = some e) (inp o : List Bool) (hsplit : o.reverse ++ inp = bs) :
+/-- **A table scan whose table is one edge's obligation list**: the prelude copies the index on
+`cdup` onto the skip countdown and walks the fields, so *which* table is scanned depends on the
+round — and the operation is generic in the **site copy**, so a pass that scans two edges in a
+round instantiates it twice. The key comes back intact, the encoding comes back whole, and the
+flag counts the matches. -/
+theorem b_scan (s : Sweep) (hs6 : s ≠ .s6) (hs1 : s ≠ .s1) (hs2 : s ≠ .s2) (hs3 : s ≠ .s3)
+    (hexit : (fRules s).exit = QLbl.lst (.ls' s .edges) LPos.l1)
+    (hl2 : clProgram (QLbl.lst (.ls' s .edges) LPos.l2)
+      = numSecondCtr .c0 (QLbl.lst (.ls' s .edges) LPos.l1)
+        (QLbl.lst (.ls' s .edges) LPos.loop))
+    (hdsp : clProgram (QLbl.sw s .edsp) = loopCtr .skip (QLbl.tag (.st' s .es) NPos.p1)
+      (QLbl.tag (.st' s .qes) NPos.p1))
+    (hloop : clProgram (QLbl.lst (.ls' s .edges) LPos.loop)
+      = loopCtr .c0 (QLbl.sw s .edsp) (QLbl.sw s .exh))
+    (hqen : numCont (.sn' s .qen) = QLbl.num (.sn' s .qew) NPos.p1)
+    (hqc0 : clProgram (QLbl.sw s .qc0) = clearStmt .c0 (QLbl.sw s .qc0) (QLbl.sw s .tl1))
+    (htbl : TblGenOk clProgram (tblPair s) encStateB (fun x => 2 * idxOf x + 4) idxOf tagOf)
+    {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (i j m : Nat) (k : Nat ⊕ Nat) (hk : idxOf k ≤ bs.length) (ix : Nat)
+    (hixle : ix ≤ bs.length)
+    (hdup : RunsTo clProgram (2 * ix + 2)
+      (cfg .start (QLbl.sw s .cdup) bs [] (cst i j m 0 0 0 (idxOf k) (tagOf k) 0 0))
+      (cfg .start (QLbl.lst (.ls' s .states) LPos.l1) bs []
+        (cst i j m ix 0 0 (idxOf k) (tagOf k) 0 0)))
+    (e : EdgeTuple) (he : t.2.2.2.1[ix]? = some e) (inp o : List Bool)
+    (hsplit : o.reverse ++ inp = bs) :
     ∃ (p : Nat), p ≤ bs.length * (2 * bs.length + 3) + (14 * bs.length + 10)
         + (bs.length + 1) * (10 * bs.length + 44) + (5 * bs.length + 5) ∧
       RunsTo clProgram p
-        (cfg .start (QLbl.sw .s7 .park) inp o (cst i j m 0 0 0 (idxOf k) (tagOf k) 0 0))
-        (cfg .start (QLbl.sw .s7 .rvd) [] bs.reverse
+        (cfg .start (QLbl.sw s .park) inp o (cst i j m 0 0 0 (idxOf k) (tagOf k) 0 0))
+        (cfg .start (QLbl.sw s .rvd) [] bs.reverse
           (cst i j m 0 0 0 (idxOf k) (tagOf k) (countMatches k e.2.2) 0)) :=
-  Proofs.Computability.Pds.Canon.b_scan h i j m k hk e he inp o hsplit
+  Proofs.Computability.Pds.Canon.b_scan s hs6 hs1 hs2 hs3 hexit hl2 hdsp hloop hqen hqc0 htbl
+    h i j m k hk ix hixle hdup e he inp o hsplit
 
 /-- **The lockstep compare**: with the key tallied and one tick on the flag, the compare
 traversal reads the obligation **at the cursor** and the flag comes back saying whether it is
