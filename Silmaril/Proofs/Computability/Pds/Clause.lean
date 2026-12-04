@@ -986,6 +986,14 @@ theorem lettersTable {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some 
   rw [hsound2, show fQLetters.enc t.2.1 = encListB encNum t.2.1 from rfl, encListB,
     List.append_assoc]
 
+/-- The alphabet table, as the fifth sweep's scan sees it. -/
+theorem lettersTable5 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    ∃ (mid r2 : List Bool), bs = (fPStates .s5).enc t.1 ++ mid ∧
+      mid = encNum t.2.1.length ++ (t.2.1.flatMap encNum ++ r2) ∧
+      (fPStates .s5).spec bs = some (t.1, mid) := by
+  obtain ⟨mid, r2, hb, hm, hspec⟩ := lettersTable h
+  exact ⟨mid, r2, hb, hm, hspec⟩
+
 /-- Every declared letter, and their number, is bounded by the input length. -/
 theorem letters_le {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
     (∀ n ∈ t.2.1.map id, n ≤ bs.length) ∧ t.2.1.length ≤ bs.length := by
@@ -2475,6 +2483,224 @@ theorem s6_tee (L : Nat) (e : EdgeTuple) (x x' o : List Bool) (sk rem i : Nat)
   have hchain := RunsTo.trans hrun1 hrun2
   rw [List.reverse_append, List.append_assoc]
   exact hchain
+
+/-! ## The edge sweeps, as passes -/
+
+/-- The membership-and-tag verdict, on a key the table contains with the `r` tag. -/
+theorem goodTagged (site : SwSite QLbl) (bs : List Bool) (rvdT : QLbl)
+    (hrvd : clProgram site.rvd = flagContStmt rvdT)
+    (hrvdT : clProgram rvdT = flagContOn .keyTag site.clrF)
+    (hclrF : clProgram site.clrF = clearStmt .flag site.clrF site.clrK)
+    (hbs : 1 ≤ bs.length) (i : Nat) (k : Nat ⊕ Nat) (m : Nat) (hm : 0 < m)
+    (ht : 0 < tagOf k) (hmle : m ≤ bs.length) :
+    ∃ (j tt : Nat), j ≤ bs.length + 2 ∧ tt ≤ bs.length ∧ RunsTo clProgram j
+      (cfg .start site.rvd [] bs.reverse (vflT i m (idxOf k) (tagOf k)))
+      (cfg .start site.clrK [] bs.reverse (vflT i 0 (idxOf k) tt)) := by
+  obtain ⟨hg, -⟩ := Table.verdict_tagged site bs rvdT hrvd hrvdT hclrF i m (idxOf k) (tagOf k)
+  obtain ⟨j, tt, hj, httlt, hrun⟩ := hg ⟨hm, ht⟩
+  have h2 := Silmaril.Proofs.Computability.Pds.Work.tagOf_le k
+  exact ⟨j, tt, by omega, by omega, hrun⟩
+
+/-- And on one that fails either test. -/
+theorem badTagged (site : SwSite QLbl) (bs : List Bool) (rvdT : QLbl)
+    (hrvd : clProgram site.rvd = flagContStmt rvdT)
+    (hrvdT : clProgram rvdT = flagContOn .keyTag site.clrF)
+    (hclrF : clProgram site.clrF = clearStmt .flag site.clrF site.clrK)
+    (i : Nat) (k : Nat ⊕ Nat) (m : Nat) (hbad : ¬ (0 < m ∧ 0 < tagOf k)) :
+    ∃ (j : Nat) (c : TM2.Cfg alph QLbl St), j ≤ bs.length + 2 ∧ RunsTo clProgram j
+      (cfg .start site.rvd [] bs.reverse (vflT i m (idxOf k) (tagOf k))) c ∧
+      Halted clProgram c ∧ accepts c = false := by
+  obtain ⟨-, hbd⟩ := Table.verdict_tagged site bs rvdT hrvd hrvdT hclrF i m (idxOf k) (tagOf k)
+  obtain ⟨j, c, hj, hrun, hhalt, hacc⟩ := hbd hbad
+  exact ⟨j, c, by omega, hrun, hhalt, hacc⟩
+
+/-- A right tag is a positive tally. -/
+theorem tagOf_pos (k : Nat ⊕ Nat) : 0 < tagOf k ↔ k.isRight = true := by
+  cases k <;> simp [tagOf]
+
+/-- The edge key lists are no longer than the encoding. -/
+theorem edges_len_le {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    t.2.2.2.1.length ≤ bs.length := by
+  obtain ⟨j1, cA, x, y, hj1, hel, hxL, hdc, hrun1⟩ :=
+    clPrefixEdges .s4 (by decide) (by decide) (by decide) rfl h rfl 0 0
+  omega
+
+theorem esrcKeys_len (es : List EdgeTuple) : (es.flatMap esrcKeys).length = es.length := by
+  induction es with
+  | nil => rfl
+  | cons e es ih =>
+    rw [List.flatMap_cons, List.length_append, ih, esrcKeys, List.length_cons,
+      List.length_nil, List.length_cons]
+    omega
+
+theorem eletKeys_len (es : List EdgeTuple) : (es.flatMap eletKeys).length = es.length := by
+  induction es with
+  | nil => rfl
+  | cons e es ih =>
+    rw [List.flatMap_cons, List.length_append, ih, eletKeys, List.length_cons,
+      List.length_nil, List.length_cons]
+    omega
+
+/-- **The fourth sweep is a pass**: every edge's source state — a tagged key — is declared. -/
+theorem pass4 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    Pass clProgram bs (QLbl.lst (.ls' .s4 .states) LPos.l1)
+      (QLbl.lst (.ls' .s5 .states) LPos.l1) (clSweep bs.length)
+      ((t.2.2.2.1.flatMap esrcKeys).all fun k => decide (k ∈ t.1)) := by
+  obtain ⟨r1, hdec⟩ := statesTable h
+  obtain ⟨hitems, hasle⟩ := states_idx_le h
+  have hbs2 := bs_pos h
+  have hks : (t.2.2.2.1.flatMap esrcKeys).length ≤ bs.length := by
+    rw [esrcKeys_len]
+    exact edges_len_le h
+  have hkle : ∀ k ∈ t.2.2.2.1.flatMap esrcKeys, idxOf k ≤ bs.length := by
+    intro k hk
+    obtain ⟨e, he, hmem⟩ := List.mem_flatMap.1 hk
+    have h1 := edge_bits h e he
+    have h2 := esrc_bits e
+    have h3 : k = e.1 := by
+      simp only [esrcKeys, List.mem_singleton] at hmem
+      exact hmem
+    rw [h3]
+    omega
+  have hp := Table.sweep_pass sw4 sw4_ok (tblStates_ok .s4 (by decide) (by decide)) bs []
+    bs r1 t.1 0 (by rw [List.nil_append]) hdec
+    (fun i ki ti => by
+      rw [List.reverse_nil]
+      exact RunsTo.refl clProgram _)
+    hasle hitems (clLoc bs.length) (bs.length + 2) le_rfl (t.2.2.2.1.flatMap esrcKeys)
+    (fun k => decide (k ∈ t.1)) hks hkle
+    (fun i k hmem hok => by
+      refine goodPlain sw4 bs rfl rfl i k _ ((hits_states t k).2 hok) ?_ ?_
+      · have := Silmaril.Proofs.Computability.Pds.Work.countHits_le (idxOf k) (tagOf k) idxOf
+          tagOf t.1
+        omega
+      · have := Silmaril.Proofs.Computability.Pds.Work.tagOf_le k
+        omega)
+    (fun i k hmem hok => by
+      refine badPlain sw4 bs rfl rfl i k _ ?_
+      by_contra hne
+      have := (hits_states t k).1 (by omega)
+      rw [hok] at this
+      simp at this)
+    (fun i k hki =>
+      clLocate .s4 .edges t.2.2.2.1 (fEdge .s4).spec esrcKeys (QLbl.sw .s4 .dsp)
+        (QLbl.sw .s4 .park) (2 * bs.length + 1) (2 * bs.length + 6) (6 * bs.length + 2)
+        (by rw [clStep]; omega) (by rw [clStep]; omega) (by rw [clStep]; omega) rfl
+        (clPrefixEdges .s4 (by decide) (by decide) (by decide) rfl h rfl)
+        (fun e x x' o sk rem i hxL hrem hspec => by
+          have h' := skipEdge .s4 (by decide) bs.length rfl e x x' o sk rem i hxL hrem hspec
+          rw [show (esrcKeys e).length = 1 from rfl]
+          exact h')
+        (fun e x x' o sk rem i k hxL hrem hspec hki' =>
+          teeESrc bs.length e x x' o sk rem i k hxL hrem hspec hki')
+        i k hki)
+    (clExhaust .s4 .edges t.2.2.2.1 (fEdge .s4).spec esrcKeys (QLbl.sw .s4 .dsp)
+      (2 * bs.length + 1) (6 * bs.length + 2) (by rw [clStep]; omega) (by rw [clStep]; omega)
+      rfl (clPrefixEdges .s4 (by decide) (by decide) (by decide) rfl h rfl)
+      (fun e x x' o sk rem i hxL hrem hspec => by
+        have h' := skipEdge .s4 (by decide) bs.length rfl e x x' o sk rem i hxL hrem hspec
+        rw [show (esrcKeys e).length = 1 from rfl]
+        exact h'))
+  have hp2 : Pass clProgram bs (QLbl.lst (.ls' .s4 .states) LPos.l1)
+      (QLbl.lst (.ls' .s5 .states) LPos.l1)
+      (((t.2.2.2.1.flatMap esrcKeys).length + 1) *
+        (swRound bs.length (clLoc bs.length) 0 + (3 * bs.length + 4)))
+      ((t.2.2.2.1.flatMap esrcKeys).all fun k => decide (k ∈ t.1)) := hp
+  refine Table.Pass.mono hp2 ?_
+  have hmul : ((t.2.2.2.1.flatMap esrcKeys).length + 1) *
+      (swRound bs.length (clLoc bs.length) 0 + (3 * bs.length + 4))
+      ≤ (bs.length + 1) * (clRound bs.length + (3 * bs.length + 4)) := by
+    refine Nat.mul_le_mul (by omega) ?_
+    rw [clRound, swRound, swRound]
+    omega
+  rw [clSweep]
+  omega
+
+/-- **The fifth sweep is a pass**: every edge's letter is declared. -/
+theorem pass5 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    Pass clProgram bs (QLbl.lst (.ls' .s5 .states) LPos.l1)
+      (QLbl.lst (.ls' .s6 .states) LPos.l1) (clSweep bs.length)
+      ((t.2.2.2.1.flatMap eletKeys).all fun k => decide (idxOf k ∈ t.2.1)) := by
+  obtain ⟨mid, r2, hb, hm, hspec⟩ := lettersTable5 h
+  obtain ⟨hitems, hasle⟩ := letters_le h
+  have hbs2 := bs_pos h
+  have hks : (t.2.2.2.1.flatMap eletKeys).length ≤ bs.length := by
+    rw [eletKeys_len]
+    exact edges_len_le h
+  have hkle : ∀ k ∈ t.2.2.2.1.flatMap eletKeys, idxOf k ≤ bs.length := by
+    intro k hk
+    obtain ⟨e, he, hmem⟩ := List.mem_flatMap.1 hk
+    have h1 := edge_bits h e he
+    have h2 := elet_bits e
+    have h3 : k = Sum.inl e.2.1 := by
+      simp only [eletKeys, List.mem_singleton] at hmem
+      exact hmem
+    rw [h3]
+    show e.2.1 ≤ bs.length
+    omega
+  have hcost : (fPStates .s5).cost t.1 ≤ 2 * bs.length + 2 := by
+    have h1 := (fPStates_valid .s5).cost_le t.1
+    have h2 : bs.length = ((fPStates .s5).enc t.1).length + mid.length := by
+      rw [hb, List.length_append]
+    omega
+  have hp := Table.sweep_pass sw5 sw5_ok tblLetters5_ok bs ((fPStates .s5).enc t.1) mid r2
+    t.2.1 ((fPStates .s5).cost t.1) hb hm
+    (fun i ki ti => by
+      have h' := (fPStates_valid .s5).run t.1 bs mid [] (locT i 0 0 0 ki ti) hspec
+        (fun d hd => locT_uses_pstates .s5 i 0 0 ki ti d hd)
+      rw [List.append_nil] at h'
+      exact h')
+    hasle hitems (clLoc bs.length) (bs.length + 2) le_rfl (t.2.2.2.1.flatMap eletKeys)
+    (fun k => decide (idxOf k ∈ t.2.1)) hks hkle
+    (fun i k hmem hok => by
+      obtain ⟨e, he, hmm⟩ := List.mem_flatMap.1 hmem
+      refine goodPlain sw5 bs rfl rfl i k _
+        ((hits_letters t k (eletKeys_tag e k hmm)).2 hok) ?_ ?_
+      · have := Silmaril.Proofs.Computability.Pds.Work.countHits_le (idxOf k) (tagOf k) id
+          (fun _ => 0) t.2.1
+        omega
+      · rw [eletKeys_tag e k hmm]
+        omega)
+    (fun i k hmem hok => by
+      obtain ⟨e, he, hmm⟩ := List.mem_flatMap.1 hmem
+      refine badPlain sw5 bs rfl rfl i k _ ?_
+      by_contra hne
+      have := (hits_letters t k (eletKeys_tag e k hmm)).1 (by omega)
+      rw [hok] at this
+      simp at this)
+    (fun i k hki =>
+      clLocate .s5 .edges t.2.2.2.1 (fEdge .s5).spec eletKeys (QLbl.sw .s5 .dsp)
+        (QLbl.sw .s5 .park) (2 * bs.length + 1) (3 * bs.length + 6) (6 * bs.length + 2)
+        (by rw [clStep]; omega) (by rw [clStep]; omega) (by rw [clStep]; omega) rfl
+        (clPrefixEdges .s5 (by decide) (by decide) (by decide) rfl h rfl)
+        (fun e x x' o sk rem i hxL hrem hspec' => by
+          have h' := skipEdge .s5 (by decide) bs.length rfl e x x' o sk rem i hxL hrem hspec'
+          rw [show (eletKeys e).length = 1 from rfl]
+          exact h')
+        (fun e x x' o sk rem i k hxL hrem hspec' hki' =>
+          teeELet bs.length e x x' o sk rem i k hxL hrem hspec' hki')
+        i k hki)
+    (clExhaust .s5 .edges t.2.2.2.1 (fEdge .s5).spec eletKeys (QLbl.sw .s5 .dsp)
+      (2 * bs.length + 1) (6 * bs.length + 2) (by rw [clStep]; omega) (by rw [clStep]; omega)
+      rfl (clPrefixEdges .s5 (by decide) (by decide) (by decide) rfl h rfl)
+      (fun e x x' o sk rem i hxL hrem hspec' => by
+        have h' := skipEdge .s5 (by decide) bs.length rfl e x x' o sk rem i hxL hrem hspec'
+        rw [show (eletKeys e).length = 1 from rfl]
+        exact h'))
+  have hp2 : Pass clProgram bs (QLbl.lst (.ls' .s5 .states) LPos.l1)
+      (QLbl.lst (.ls' .s6 .states) LPos.l1)
+      (((t.2.2.2.1.flatMap eletKeys).length + 1) *
+        (swRound bs.length (clLoc bs.length) ((fPStates .s5).cost t.1) + (3 * bs.length + 4)))
+      ((t.2.2.2.1.flatMap eletKeys).all fun k => decide (idxOf k ∈ t.2.1)) := hp
+  refine Table.Pass.mono hp2 ?_
+  have hmul : ((t.2.2.2.1.flatMap eletKeys).length + 1) *
+      (swRound bs.length (clLoc bs.length) ((fPStates .s5).cost t.1) + (3 * bs.length + 4))
+      ≤ (bs.length + 1) * (clRound bs.length + (3 * bs.length + 4)) := by
+    refine Nat.mul_le_mul (by omega) ?_
+    rw [clRound, swRound, swRound]
+    omega
+  rw [clSweep]
+  omega
 
 /-! ## The clause is the conjunction of the three sweeps -/
 

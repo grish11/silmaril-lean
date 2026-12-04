@@ -681,7 +681,7 @@ theorem verdict_tagged (site : SwSite Λ) (bs : List Bool) (rvdT : Λ)
     (hrvd : M site.rvd = flagContStmt rvdT)
     (hrvdT : M rvdT = flagContOn .keyTag site.clrF)
     (hclrF : M site.clrF = clearStmt .flag site.clrF site.clrK) (i m key tag : Nat) :
-    ((0 < m ∧ 0 < tag) → ∃ (j : Nat) (tt : Nat), j ≤ m + 2 ∧
+    ((0 < m ∧ 0 < tag) → ∃ (j : Nat) (tt : Nat), j ≤ m + 2 ∧ tt < tag ∧
       RunsTo M j (cfg .start site.rvd [] bs.reverse (vflT i m key tag))
         (cfg .start site.clrK [] bs.reverse (vflT i 0 key tt))) ∧
     (¬ (0 < m ∧ 0 < tag) → ∃ (j : Nat) (c : TM2.Cfg alph Λ St), j ≤ 2 ∧
@@ -714,7 +714,7 @@ theorem verdict_tagged (site : SwSite Λ) (bs : List Bool) (rvdT : Λ)
         (vflT i m' key t') rfl
       rw [show ([] : List Unit) = List.replicate 0 () from rfl, vflT_flag] at h'
       exact h'
-    exact ⟨1 + 1 + (m' + 1), t', by omega, RunsTo.trans (RunsTo.trans h1 h2) h3⟩
+    exact ⟨1 + 1 + (m' + 1), t', by omega, by omega, RunsTo.trans (RunsTo.trans h1 h2) h3⟩
   · intro hbad
     by_cases hm : m = 0
     · subst hm
