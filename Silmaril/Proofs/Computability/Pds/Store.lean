@@ -3139,14 +3139,12 @@ iteration. -/
 theorem step_over_qmark (w : WSt) (s : WStk → List WSym) (xs : List WSym)
     (h : s .cand = WSym.qmark :: xs) :
     TM2.step wProgram (wcfg .over w s)
-      = some (wcfg .q0 { w with sym := some WSym.qmark } s) := by
+      = some (wcfg .q0 { w with sym := some WSym.qmark } (Function.update s .cand xs)) := by
   show some (TM2.stepAux (wProgram .over) w s) = _
   have hb : ((some WSym.qmark == some WSym.esep) = false) := by decide
   have hb2 : ((some WSym.qmark == some WSym.kmark) = false) := by decide
   simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, Option.isNone_some,
-    Bool.cond_false, hb, hb2, beq_self_eq_true, Bool.cond_true, Function.update_idem,
-    Function.update_self]
-  rw [← h, upd_id]
+    Bool.cond_false, hb, hb2, beq_self_eq_true, Bool.cond_true]
   rfl
 
 /-- And the sequence's **end marker**: the fold halts, leaving everything below it. -/
@@ -4820,5 +4818,314 @@ theorem scanRecS_run {src dst : WStk} {self cont done : WLbl}
     rw [show (t :: ts).length + 1 = 1 + (ts.length + 1) from by
       simp only [List.length_cons]; omega]
     exact RunsTo.trans (RunsTo.one h1) h2
+
+/-! ### The per-state loop's two framing passes
+
+The gather needs the layer on top of the candidate stack; the candidate loop needs its
+candidates there. So one pass prepares the gather — parking the layer, taking the next edge
+mask, and putting the accumulator into the frame the gather rides above — and one pass rebuilds
+the frame afterwards, with the accumulator on top as the candidates to deduplicate into the
+fold's output. Both are pure stack plumbing, so both are stated on symbols. -/
+
+theorem step_pushc {k : WStk} {x : WSym} {L L' : WLbl}
+    (hL : wProgram L = TM2.Stmt.push k (fun _ => x) (TM2.Stmt.goto fun _ => L'))
+    (w : WSt) (s : WStk → List WSym) :
+    TM2.step wProgram (wcfg L w s) = some (wcfg L' w (Function.update s k (x :: s k))) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  rw [hL]
+  simp only [TM2.stepAux]
+  rfl
+
+theorem layerSyms_no_esep (stores : List (List (List Bool))) :
+    ∀ x ∈ layerSyms stores, x ≠ WSym.esep := by
+  intro x hx
+  rw [layerSyms, seqSyms, List.mem_flatMap] at hx
+  obtain ⟨st, _, hxst⟩ := hx
+  rcases List.mem_append.1 hxst with h | h
+  · exact (storeSyms_no_mark st x h).1
+  · rw [List.mem_singleton] at h
+    rw [h]
+    exact fun hc => by simp at hc
+
+/-- **Preparing a gather.** The layer is parked, the next edge mask goes in hand, and the
+accumulator goes into the frame below the masks still to read. -/
+theorem entryQ_run (L : List WSym) (m : List Bool) (msyms accsyms tl : List WSym) (w : WSt)
+    (hLe : ∀ x ∈ L, x ≠ WSym.esep) (hms : ∀ x ∈ msyms, x ≠ WSym.ssep)
+    (hacc : ∀ x ∈ accsyms, x ≠ WSym.ssep) :
+    ∃ (w' : WSt), w'.eq = false ∧
+      RunsTo wProgram
+        (2 * L.length + 2 * (maskToks m).length + 2 * msyms.length + 2 * accsyms.length + 11)
+        (wcfg .q0 w (wska [] [] accsyms []
+          (L ++ WSym.esep :: ((maskToks m).map WSym.tok ++ WSym.sep
+            :: (msyms ++ WSym.ssep :: tl))) [] [] [] [] []))
+        (wcfg .sl0 w' (wska (maskSyms m) [] [] []
+          (L ++ WSym.esep :: (msyms ++ WSym.ssep :: (accsyms ++ WSym.ssep :: tl)))
+          [] [] [] [] [])) := by
+  obtain ⟨w1, h1⟩ := scanSeq_run (src := WStk.cand) (dst := WStk.sbk) (self := WLbl.q0)
+    (cont := WLbl.q1) rfl (by decide) L hLe
+    ((maskToks m).map WSym.tok ++ WSym.sep :: (msyms ++ WSym.ssep :: tl)) w
+    (wska [] [] accsyms [] (L ++ WSym.esep :: ((maskToks m).map WSym.tok ++ WSym.sep
+      :: (msyms ++ WSym.ssep :: tl))) [] [] [] [] []) rfl
+  simp only [wska_at_sbk, wska_cand, wska_sbk, List.append_nil] at h1
+  obtain ⟨w2, h2⟩ := scanRecS_run (src := WStk.cand) (dst := WStk.cbk) (self := WLbl.q1)
+    (cont := WLbl.q2) (done := WLbl.x1) rfl (by decide) (maskToks m)
+    (msyms ++ WSym.ssep :: tl) w1
+    (wska [] [] accsyms L.reverse ((maskToks m).map WSym.tok ++ WSym.sep
+      :: (msyms ++ WSym.ssep :: tl)) [] [] [] [] []) rfl
+  simp only [wska_at_cbk, wska_cand, wska_cbk, List.append_nil] at h2
+  have h3 := xfer_run (src := WStk.cbk) (dst := WStk.key) (self := WLbl.q2) (cont := WLbl.q3)
+    (upd := fun w => { w with sym := none }) rfl (by decide)
+    ((maskToks m).map WSym.tok).reverse w2
+    (wska [] [] accsyms L.reverse (msyms ++ WSym.ssep :: tl)
+      ((maskToks m).map WSym.tok).reverse [] [] [] []) rfl
+  simp only [wska_at_key, wska_cbk, wska_key, List.reverse_reverse, List.append_nil] at h3
+  obtain ⟨w4, h4⟩ := scanStore_run (src := WStk.cand) (dst := WStk.pbk) (self := WLbl.q3)
+    (cont := WLbl.q4) rfl (by decide) msyms hms tl
+    { sym := none, eq := w2.eq, hit := w2.hit }
+    (wska ((maskToks m).map WSym.tok) [] accsyms L.reverse (msyms ++ WSym.ssep :: tl) []
+      [] [] [] []) rfl
+  simp only [wska_at_pbk, wska_cand, wska_pbk, List.append_nil] at h4
+  have h5 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.q4) (L' := WLbl.q5) rfl
+    w4 (wska ((maskToks m).map WSym.tok) [] accsyms L.reverse tl [] [] [] [] msyms.reverse)
+  simp only [wska_at_cand, wska_cand] at h5
+  have h6 := xfer_run (src := WStk.str) (dst := WStk.kbk) (self := WLbl.q5) (cont := WLbl.q6)
+    (upd := fun w => { w with sym := none }) rfl (by decide) accsyms w4
+    (wska ((maskToks m).map WSym.tok) [] accsyms L.reverse (WSym.ssep :: tl) [] [] [] []
+      msyms.reverse) rfl
+  simp only [wska_at_kbk, wska_str, wska_kbk, List.append_nil] at h6
+  have h7 := xfer_run (src := WStk.kbk) (dst := WStk.cand) (self := WLbl.q6) (cont := WLbl.q7)
+    (upd := fun w => { w with sym := none }) rfl (by decide) accsyms.reverse
+    { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska ((maskToks m).map WSym.tok) accsyms.reverse [] L.reverse (WSym.ssep :: tl) [] []
+      [] [] msyms.reverse) rfl
+  simp only [wska_at_cand, wska_kbk, wska_cand, List.reverse_reverse] at h7
+  have h8 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.q7) (L' := WLbl.q8) rfl
+    { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska ((maskToks m).map WSym.tok) [] [] L.reverse (accsyms ++ WSym.ssep :: tl) [] [] []
+      [] msyms.reverse)
+  simp only [wska_at_cand, wska_cand] at h8
+  have h9 := xfer_run (src := WStk.pbk) (dst := WStk.cand) (self := WLbl.q8) (cont := WLbl.q9)
+    (upd := fun w => { w with sym := none }) rfl (by decide) msyms.reverse
+    { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska ((maskToks m).map WSym.tok) [] [] L.reverse
+      (WSym.ssep :: (accsyms ++ WSym.ssep :: tl)) [] [] [] [] msyms.reverse) rfl
+  simp only [wska_at_cand, wska_pbk, wska_cand, List.reverse_reverse] at h9
+  have h10 := step_pushc (k := WStk.cand) (x := WSym.esep) (L := WLbl.q9) (L' := WLbl.q10) rfl
+    { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska ((maskToks m).map WSym.tok) [] [] L.reverse
+      (msyms ++ WSym.ssep :: (accsyms ++ WSym.ssep :: tl)) [] [] [] [] [])
+  simp only [wska_at_cand, wska_cand] at h10
+  have h11 := xfer_run (src := WStk.sbk) (dst := WStk.cand) (self := WLbl.q10)
+    (cont := WLbl.sl0) (upd := fun w => { sym := none, eq := false, hit := w.hit }) rfl
+    (by decide) L.reverse { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska ((maskToks m).map WSym.tok) [] [] L.reverse
+      (WSym.esep :: (msyms ++ WSym.ssep :: (accsyms ++ WSym.ssep :: tl))) [] [] [] [] []) rfl
+  simp only [wska_at_cand, wska_sbk, wska_cand, List.reverse_reverse] at h11
+  refine ⟨{ sym := none, eq := false, hit := w4.hit }, rfl, ?_⟩
+  have c1 := RunsTo.trans h1 h2
+  have c2 := RunsTo.trans c1 h3
+  have c3 := RunsTo.trans c2 h4
+  have c4 := RunsTo.trans c3 (RunsTo.one h5)
+  have c5 := RunsTo.trans c4 h6
+  have c6 := RunsTo.trans c5 h7
+  have c7 := RunsTo.trans c6 (RunsTo.one h8)
+  have c8 := RunsTo.trans c7 h9
+  have c9 := RunsTo.trans c8 (RunsTo.one h10)
+  have hchain := RunsTo.trans c9 h11
+  have hcount : L.length + 1 + ((maskToks m).length + 1)
+      + (((maskToks m).map WSym.tok).reverse.length + 1) + (msyms.length + 1) + 1
+      + (accsyms.length + 1) + (accsyms.reverse.length + 1) + 1
+      + (msyms.reverse.length + 1) + 1 + (L.reverse.length + 1)
+      = 2 * L.length + 2 * (maskToks m).length + 2 * msyms.length + 2 * accsyms.length
+          + 11 := by
+    simp only [List.length_reverse, List.length_map]
+    omega
+  rw [← hcount]
+  simpa only [maskSyms] using hchain
+
+/-- **Rebuilding the frame.** The layer, the masks still to read and the accumulator come off the
+frame; the frame the next iteration reads is laid down again, with the loop's own mark and the
+candidate loop's stop above it, and the accumulator on top — as the candidates to deduplicate
+into the fold's output, which is already the store. -/
+theorem entryM_run (L : List WSym) (msyms accsyms outsyms tl : List WSym) (w : WSt)
+    (hLe : ∀ x ∈ L, x ≠ WSym.esep) (hms : ∀ x ∈ msyms, x ≠ WSym.ssep)
+    (hacc : ∀ x ∈ accsyms, x ≠ WSym.ssep) :
+    ∃ (w' : WSt),
+      RunsTo wProgram (2 * L.length + 2 * msyms.length + 2 * accsyms.length + 10)
+        (wcfg .m1 w (wska [] [] outsyms []
+          (L ++ WSym.esep :: (msyms ++ WSym.ssep :: (accsyms ++ WSym.ssep :: tl)))
+          [] [] [] [] []))
+        (wcfg .loop w' (wska [] [] outsyms []
+          (accsyms ++ WSym.ssep
+            :: WSym.qmark :: (L ++ WSym.esep :: (msyms ++ WSym.ssep :: tl))) [] [] [] [] [])) := by
+  obtain ⟨w1, h1⟩ := scanSeq_run (src := WStk.cand) (dst := WStk.sbk) (self := WLbl.m1)
+    (cont := WLbl.m2) rfl (by decide) L hLe
+    (msyms ++ WSym.ssep :: (accsyms ++ WSym.ssep :: tl)) w
+    (wska [] [] outsyms [] (L ++ WSym.esep :: (msyms ++ WSym.ssep :: (accsyms ++ WSym.ssep
+      :: tl))) [] [] [] [] []) rfl
+  simp only [wska_at_sbk, wska_cand, wska_sbk, List.append_nil] at h1
+  obtain ⟨w2, h2⟩ := scanStore_run (src := WStk.cand) (dst := WStk.pbk) (self := WLbl.m2)
+    (cont := WLbl.m3) rfl (by decide) msyms hms (accsyms ++ WSym.ssep :: tl) w1
+    (wska [] [] outsyms L.reverse (msyms ++ WSym.ssep :: (accsyms ++ WSym.ssep :: tl)) []
+      [] [] [] []) rfl
+  simp only [wska_at_pbk, wska_cand, wska_pbk, List.append_nil] at h2
+  obtain ⟨w3, h3⟩ := scanStore_run (src := WStk.cand) (dst := WStk.kbk) (self := WLbl.m3)
+    (cont := WLbl.m4) rfl (by decide) accsyms hacc tl w2
+    (wska [] [] outsyms L.reverse (accsyms ++ WSym.ssep :: tl) [] [] [] [] msyms.reverse) rfl
+  simp only [wska_at_kbk, wska_cand, wska_kbk, List.append_nil] at h3
+  have h4 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.m4) (L' := WLbl.m5) rfl
+    w3 (wska [] accsyms.reverse outsyms L.reverse tl [] [] [] [] msyms.reverse)
+  simp only [wska_at_cand, wska_cand] at h4
+  have h5 := xfer_run (src := WStk.pbk) (dst := WStk.cand) (self := WLbl.m5) (cont := WLbl.m6)
+    (upd := fun w => { w with sym := none }) rfl (by decide) msyms.reverse w3
+    (wska [] accsyms.reverse outsyms L.reverse (WSym.ssep :: tl) [] [] [] []
+      msyms.reverse) rfl
+  simp only [wska_at_cand, wska_pbk, wska_cand, List.reverse_reverse] at h5
+  have h6 := step_pushc (k := WStk.cand) (x := WSym.esep) (L := WLbl.m6) (L' := WLbl.m7) rfl
+    { sym := none, eq := w3.eq, hit := w3.hit }
+    (wska [] accsyms.reverse outsyms L.reverse (msyms ++ WSym.ssep :: tl) [] [] [] [] [])
+  simp only [wska_at_cand, wska_cand] at h6
+  have h7 := xfer_run (src := WStk.sbk) (dst := WStk.cand) (self := WLbl.m7) (cont := WLbl.m8)
+    (upd := fun w => { w with sym := none }) rfl (by decide) L.reverse
+    { sym := none, eq := w3.eq, hit := w3.hit }
+    (wska [] accsyms.reverse outsyms L.reverse
+      (WSym.esep :: (msyms ++ WSym.ssep :: tl)) [] [] [] [] []) rfl
+  simp only [wska_at_cand, wska_sbk, wska_cand, List.reverse_reverse] at h7
+  have h8 := step_pushc (k := WStk.cand) (x := WSym.qmark) (L := WLbl.m8) (L' := WLbl.m9) rfl
+    { sym := none, eq := w3.eq, hit := w3.hit }
+    (wska [] accsyms.reverse outsyms [] (L ++ WSym.esep :: (msyms ++ WSym.ssep :: tl)) []
+      [] [] [] [])
+  simp only [wska_at_cand, wska_cand] at h8
+  have h9 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.m9) (L' := WLbl.m10) rfl
+    { sym := none, eq := w3.eq, hit := w3.hit }
+    (wska [] accsyms.reverse outsyms []
+      (WSym.qmark :: (L ++ WSym.esep :: (msyms ++ WSym.ssep :: tl))) [] [] [] [] [])
+  simp only [wska_at_cand, wska_cand] at h9
+  have h10 := xfer_run (src := WStk.kbk) (dst := WStk.cand) (self := WLbl.m10)
+    (cont := WLbl.loop) (upd := fun w => { w with sym := none }) rfl (by decide)
+    accsyms.reverse { sym := none, eq := w3.eq, hit := w3.hit }
+    (wska [] accsyms.reverse outsyms []
+      (WSym.ssep :: WSym.qmark :: (L ++ WSym.esep :: (msyms ++ WSym.ssep :: tl))) [] [] []
+      [] []) rfl
+  simp only [wska_at_cand, wska_kbk, wska_cand, List.reverse_reverse] at h10
+  refine ⟨{ sym := none, eq := w3.eq, hit := w3.hit }, ?_⟩
+  have c1 := RunsTo.trans h1 h2
+  have c2 := RunsTo.trans c1 h3
+  have c3 := RunsTo.trans c2 (RunsTo.one h4)
+  have c4 := RunsTo.trans c3 h5
+  have c5 := RunsTo.trans c4 (RunsTo.one h6)
+  have c6 := RunsTo.trans c5 h7
+  have c7 := RunsTo.trans c6 (RunsTo.one h8)
+  have c8 := RunsTo.trans c7 (RunsTo.one h9)
+  have hchain := RunsTo.trans c8 h10
+  have hcount : L.length + 1 + (msyms.length + 1) + (accsyms.length + 1) + 1
+      + (msyms.reverse.length + 1) + 1 + (L.reverse.length + 1) + 1 + 1
+      + (accsyms.reverse.length + 1)
+      = 2 * L.length + 2 * msyms.length + 2 * accsyms.length + 10 := by
+    simp only [List.length_reverse]
+    omega
+  rw [← hcount]
+  exact hchain
+
+theorem unionBound_mono2 {W N N' M M' : Nat} (hN : N ≤ N') (hM : M ≤ M') :
+    unionBound W N M ≤ unionBound W N' M' := by
+  have hs : stepBound ((N + M) * (W + 1)) W (N + M)
+      ≤ stepBound ((N' + M') * (W + 1)) W (N' + M') :=
+    stepBound_mono (Nat.mul_le_mul (by omega) (le_refl _)) (by omega)
+  have h := Nat.mul_le_mul hM hs
+  simp only [unionBound]
+  omega
+
+/-- **One iteration of the per-state loop.** One edge mask is read off the frame, its
+obligations are gathered out of the frozen layer and folded, and the candidate loop
+deduplicates the fold's output into the accumulator — leaving the frame the next iteration
+reads, with the layer and the masks still to read exactly as they were. -/
+theorem entryStep_run (states : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat ⊕ Nat))
+    (NB : Nat) (m : List Bool) (ms ACC : List (List Bool)) (tl : List WSym) (w : WSt)
+    (hm : m.length = states.length)
+    (hACC : ∀ a ∈ ACC, ∃ T, a = maskFor states T) (hACCnd : ACC.Nodup)
+    (hcanon : ∀ q, ∀ T ∈ Obligation.tableLookup tab q, T = Saturation.canon states T)
+    (hNB : ∀ q, (Obligation.tableLookup tab q).length ≤ NB) :
+    ∃ (j : Nat) (w' : WSt) (out : List (List Bool)),
+      j ≤ entryStepBound states.length NB (layerSyms (layerStores states tab)).length
+            (storeSyms ((m :: ms).map maskToks)).length
+            (storeSyms (ACC.map maskToks)).length ∧
+      RunsTo wProgram j
+        (wcfg .q0 w (wska [] [] (storeSyms (ACC.map maskToks)) []
+          (layerSyms (layerStores states tab) ++ WSym.esep
+            :: (storeSyms ((m :: ms).map maskToks) ++ WSym.ssep :: tl)) [] [] [] [] []))
+        (wcfg .q0 w' (wska [] [] (storeSyms ((insertAllMask ACC out).map maskToks)) []
+          (layerSyms (layerStores states tab) ++ WSym.esep
+            :: (storeSyms (ms.map maskToks) ++ WSym.ssep :: tl)) [] [] [] [] [])) ∧
+      (∀ T, T ∈ Obligation.joinAll states (Obligation.tableLookup tab) (maskOf states m)
+          (Obligation.joinStart states) ↔ ∃ x ∈ out, T = maskOf states x) ∧
+      out.Nodup ∧ (∀ x ∈ out, ∃ T, x = maskFor states T) ∧
+      out.length ≤ 2 ^ states.length := by
+  have hsplit : storeSyms ((m :: ms).map maskToks)
+      = (maskToks m).map WSym.tok ++ WSym.sep :: storeSyms (ms.map maskToks) := by
+    rw [List.map_cons, storeSyms_cons, recSyms, List.append_assoc, List.singleton_append]
+  -- the widths of the accumulator's records
+  have hwACC : ∀ r ∈ ACC.map maskToks, r.length ≤ states.length := by
+    intro r hr
+    obtain ⟨a, ha, har⟩ := List.mem_map.1 hr
+    obtain ⟨T, hT⟩ := hACC a ha
+    rw [← har, maskToks_length, hT, maskFor_length]
+  -- prepare the gather
+  obtain ⟨w1, hw1eq, h1⟩ := entryQ_run (layerSyms (layerStores states tab)) m
+    (storeSyms (ms.map maskToks)) (storeSyms (ACC.map maskToks)) tl w
+    (layerSyms_no_esep _) (storeSyms_no_ssep _) (storeSyms_no_ssep _)
+  have hsplit2 : storeSyms ((m :: ms).map maskToks) ++ WSym.ssep :: tl
+      = (maskToks m).map WSym.tok ++ WSym.sep
+        :: (storeSyms (ms.map maskToks) ++ WSym.ssep :: tl) := by
+    rw [hsplit, List.append_assoc, List.cons_append]
+  rw [← hsplit2] at h1
+  -- gather and fold
+  obtain ⟨j2, w2, out, hj2, h2, hsem, hnd, hmk, hcap⟩ :=
+    gatherJoin_cont states tab NB m
+      (WSym.esep :: (storeSyms (ms.map maskToks) ++ WSym.ssep
+        :: (storeSyms (ACC.map maskToks) ++ WSym.ssep :: tl))) w1 hm hw1eq hcanon hNB
+  -- rebuild the frame
+  obtain ⟨w3, h3⟩ := entryM_run (layerSyms (layerStores states tab))
+    (storeSyms (ms.map maskToks)) (storeSyms (ACC.map maskToks))
+    (storeSyms (out.map maskToks)) tl w2
+    (layerSyms_no_esep _) (storeSyms_no_ssep _) (storeSyms_no_ssep _)
+  -- deduplicate the fold's output into the accumulator
+  have hwout : ∀ r ∈ out.map maskToks, r.length ≤ states.length := by
+    intro r hr
+    obtain ⟨a, ha, har⟩ := List.mem_map.1 hr
+    obtain ⟨T, hT⟩ := hmk a ha
+    rw [← har, maskToks_length, hT, maskFor_length]
+  obtain ⟨j4, w4, hj4, h4⟩ := union_run states.length
+    (StopMark.mark (WSym.qmark :: (layerSyms (layerStores states tab) ++ WSym.esep
+      :: (storeSyms (ms.map maskToks) ++ WSym.ssep :: tl))))
+    (ACC.map maskToks) (out.map maskToks) [] w3 hwout hwACC (by simp)
+  rw [wsk_eq] at h4
+  rw [insertAllRec_mask] at h4
+  have h5 := step_over_qmark w4
+    (wska [] [] (storeSyms ((insertAllMask ACC out).map maskToks)) []
+      (WSym.qmark :: (layerSyms (layerStores states tab) ++ WSym.esep
+        :: (storeSyms (ms.map maskToks) ++ WSym.ssep :: tl))) [] [] [] [] [])
+    (layerSyms (layerStores states tab) ++ WSym.esep
+      :: (storeSyms (ms.map maskToks) ++ WSym.ssep :: tl)) (wska_at_cand ..)
+  rw [wska_cand] at h5
+  have c1 := RunsTo.trans h1 h2
+  have c2 := RunsTo.trans c1 h3
+  have c3 := RunsTo.trans c2 h4
+  have hchain := RunsTo.trans c3 (RunsTo.one h5)
+  refine ⟨_, _, out, ?_, hchain, hsem, hnd, hmk, hcap⟩
+  -- the charge, at the cap
+  have hcapACC : ACC.length ≤ 2 ^ states.length :=
+    maskList_length_le_two_pow states ACC hACCnd hACC
+  have hunion : unionBound states.length (out.map maskToks).length (ACC.map maskToks).length
+      ≤ unionBound states.length (2 ^ states.length) (2 ^ states.length) := by
+    rw [List.length_map, List.length_map]
+    exact unionBound_mono2 hcap hcapACC
+  have hmlen : (maskToks m).length = states.length := by rw [maskToks_length, hm]
+  have hsm : (storeSyms ((m :: ms).map maskToks)).length
+      = states.length + 1 + (storeSyms (ms.map maskToks)).length := by
+    rw [hsplit, List.length_append, List.length_cons, List.length_map, hmlen]
+    omega
+  simp only [entryStepBound, hmlen, hsm]
+  omega
 
 end Silmaril.Proofs.Computability.Pds.Store
