@@ -33,7 +33,7 @@ theorem toListChildren_map_leaf (items : List τ) :
 theorem sum_replicate_one (n : Nat) : (List.replicate n 1).sum = n := by
   induction n with
   | zero => rfl
-  | succ k ih => simp only [List.replicate_succ, List.sum_cons, ih]
+  | succ k ih => simp only [List.replicate_succ, List.sum_cons, ih]; omega
 
 /-- A flat branch of singleton leaves has well-formed children caches. -/
 theorem wfChildren_map_leaf (items : List τ) :

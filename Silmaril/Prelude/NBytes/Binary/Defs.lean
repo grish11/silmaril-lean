@@ -11,15 +11,29 @@ the `UInt8.ofNat` injection.
 
 ## Conversions
 
-* `toKBytes t` — convert an n-ary byte tree to a binary byte rope.
-  Folds over `t.toList` (the in-order byte stream as `List Nat`), building
-  a chain of single-byte leaves: `KBytes.leaf 1 b` for each `b`.
-  For well-formed `t`, `(toKBytes t).len = t.byteLen` and
-  `(toKBytes t).toList = t.toList.map UInt8.ofNat`.
+* `toKBytes t` — **specification bridge** (not efficient): folds over `t.toList`
+  (the in-order byte stream as `List Nat`), building a left-chain of single-byte
+  leaves: `KBytes.leaf 1 b` for each `b`.  Packed leaves of `NBytes` are
+  decomposed byte by byte.  For well-formed `t`,
+  `(toKBytes t).len = t.byteLen` and `(toKBytes t).toList = t.toList.map UInt8.ofNat`.
+  Do not use `(toKBytes t).len` as a throughput benchmark for packed NBytes; for
+  structure-preserving projection a future revision may map each `NTree.leaf (n, v)`
+  directly to `KBytes.leaf n v`.
 * `ofKBytes kb` — mirror a binary byte rope into an n-ary tree by structural
   recursion on `KBytes`.  `KBytes.leaf n v` → `NTree.leaf (n, v)`;
   `KBytes.node _ l r` → a binary branch.  Always well-formed;
-  `(ofKBytes kb).byteLen = kb.len`.
+  `(ofKBytes kb).toList.map UInt8.ofNat = kb.toList` and
+  `(ofKBytes kb).byteLen = kb.toList.length` (unconditional), and
+  `(ofKBytes kb).byteLen = kb.len` only when `kb.wf = true`.
+
+## Malformed-cache behaviour
+
+For a structurally malformed KBytes node such as `KBytes.node 999 (.leaf 1 0) (.leaf 1 0)`:
+- `kb.len = 999` (the raw cached value)
+- `(ofKBytes kb).byteLen = 2` (correctly recomputed from the children)
+- `kb.toList.length = 2` (structural byte count)
+The unconditional theorems use `kb.toList.length`; the conditional `byteLen_ofKBytes_wf`
+requires `kb.wf = true` to relate the two.
 
 ## Packed/individual-byte identity
 
@@ -39,9 +53,12 @@ namespace Silmaril.NBytes
 /-! ## N-ary → binary -/
 
 /-- Convert an n-ary byte tree to a binary rope of single-byte leaves.
-    Folds over `t.toList` (the in-order byte stream); each byte `b` becomes
-    `KBytes.leaf 1 b`.  The byte stream is preserved:
-    `(toKBytes t).toList = t.toList.map UInt8.ofNat`. -/
+    **Specification bridge**: folds over `t.toList` (the in-order byte stream as `List Nat`);
+    each byte `b` becomes `KBytes.leaf 1 b`.  Packed multi-byte `NBytes` leaves are
+    decomposed byte by byte.  The byte stream is preserved:
+    `(toKBytes t).toList = t.toList.map UInt8.ofNat`.  For well-formed `t`,
+    `(toKBytes t).len = t.byteLen`.  This bridge is intended for denotational proofs;
+    for efficiency-sensitive paths use a structure-preserving projection instead. -/
 def toKBytes (t : NBytes) : KBytes :=
   t.toList.foldl (fun acc b => acc ++ KBytes.leaf 1 b) KBytes.empty
 
@@ -69,8 +86,11 @@ def flatByteBranch (bs : List Nat) : NBytes :=
     (List.replicate bs.length 1)
     bs.length
 
-/-- The single-byte identity: `NTree.leaf (1, b).toList = [b % 256]`. -/
+/-- The single-byte identity: `NBytes.toList (NTree.leaf (1, b)) = [b % 256]`.
+    Note: dot notation `(NTree.leaf (1, b) : NBytes).toList` resolves to `NTree.toList`
+    rather than `NBytes.toList` (since `NBytes` is an `abbrev`), so we use explicit
+    `NBytes.toList` here. -/
 theorem singleByte_toList (b : Nat) :
-    (NTree.leaf (1, b) : NBytes).toList = [b % 256] := rfl
+    NBytes.toList (NTree.leaf (1, b)) = [b % 256] := rfl
 
 end Silmaril.NBytes

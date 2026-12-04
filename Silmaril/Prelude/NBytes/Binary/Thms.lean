@@ -12,15 +12,22 @@ import Silmaril.Proofs.Prelude.NBytes.Binary
 * `toKBytes_toList_eq` — `(toKBytes t).toList = t.toList.map UInt8.ofNat` (always).
 * `toKBytes_byteLen_eq` — `(toKBytes t).len = t.byteLen` (requires `wf = true`).
 
-## `ofKBytes` theorems (unconditional)
+## `ofKBytes` theorems
 * `wf_ofKBytes` — always well-formed.
-* `byteLen_ofKBytes` — `(ofKBytes kb).byteLen = kb.len`.
+* `toList_ofKBytes` — `(ofKBytes kb).toList.map UInt8.ofNat = kb.toList` (unconditional).
+* `byteLen_ofKBytes_toList` — `(ofKBytes kb).byteLen = kb.toList.length` (unconditional).
+* `byteLen_ofKBytes_wf` — `(ofKBytes kb).byteLen = kb.len` (requires `kb.wf = true`).
+
+**Note on malformed KBytes**: `byteLen_ofKBytes_toList` is unconditional.  For a structurally
+malformed node such as `KBytes.node 999 (.leaf 1 0) (.leaf 1 0)`, `kb.len = 999` but
+`(ofKBytes kb).byteLen = 2 = kb.toList.length`.  `byteLen_ofKBytes_wf` holds only when
+`kb.wf = true`, which forces `kb.len = l.len + r.len`.
 
 ## `flatByteBranch` theorems (unconditional)
 * `wf_flatByteBranch` — always well-formed.
 * `toList_flatByteBranch` — `(flatByteBranch bs).toList = bs.map (· % 256)`.
 * `byteLen_flatByteBranch` — `(flatByteBranch bs).byteLen = bs.length`.
-* `singleByte_toList` — single-byte leaf: `NTree.leaf (1, b).toList = [b % 256]`
+* `singleByte_toList` — single-byte leaf: `NBytes.toList (NTree.leaf (1, b)) = [b % 256]`
   (stated in `Defs`).
 
 ## No structural inverse
@@ -61,10 +68,22 @@ theorem toKBytes_byteLen_eq {t : NBytes} (hwf : t.wf = true) :
 theorem wf_ofKBytes (kb : KBytes) : (NBytes.ofKBytes kb).wf = true :=
   Silmaril.Proofs.Prelude.NBytes.Binary.ofKBytes_wf kb
 
-/-- `(ofKBytes kb).byteLen = kb.len`: byte length is preserved. -/
-theorem byteLen_ofKBytes (kb : KBytes) :
+/-- Unconditional denotation bridge: `(ofKBytes kb).toList.map UInt8.ofNat = kb.toList`.
+    Holds even for structurally malformed `kb`. -/
+theorem toList_ofKBytes (kb : KBytes) :
+    (NBytes.ofKBytes kb).toList.map UInt8.ofNat = kb.toList :=
+  Silmaril.Proofs.Prelude.NBytes.Binary.toList_ofKBytes_eq kb
+
+/-- `(ofKBytes kb).byteLen = kb.toList.length` (unconditional).
+    For malformed `kb` this may differ from `kb.len`. -/
+theorem byteLen_ofKBytes_toList (kb : KBytes) :
+    (NBytes.ofKBytes kb).byteLen = kb.toList.length :=
+  Silmaril.Proofs.Prelude.NBytes.Binary.ofKBytes_byteLen_toList kb
+
+/-- `(ofKBytes kb).byteLen = kb.len` (requires `kb.wf = true`). -/
+theorem byteLen_ofKBytes_wf {kb : KBytes} (hwf : kb.wf = true) :
     (NBytes.ofKBytes kb).byteLen = kb.len :=
-  Silmaril.Proofs.Prelude.NBytes.Binary.ofKBytes_byteLen kb
+  Silmaril.Proofs.Prelude.NBytes.Binary.ofKBytes_byteLen_wf hwf
 
 /-! ## `flatByteBranch` -/
 

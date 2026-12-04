@@ -82,13 +82,62 @@ theorem toKBytes_toList_eq (t : NBytes) :
   rw [foldl_leaf1_toList]
   simp [KBytes.empty, KBytes.toList, KBytes.unpack]
 
+/-! ## `ofKBytes` helpers -/
+
+/-- `(NBytes.leafBytes (n, v)).map UInt8.ofNat = KBytes.unpack n v`.
+    Both are the `n` little-endian bytes of `v`; `leafBytes` stores them as `Nat`,
+    `unpack` stores them as `UInt8`. The `% 256` in `leafBytes` and the implicit mod in
+    `UInt8.ofNat` agree. -/
+private theorem leafBytes_map_ofNat : ∀ (n v : Nat),
+    (NBytes.leafBytes (n, v)).map UInt8.ofNat = KBytes.unpack n v
+  | 0, _ => rfl
+  | n + 1, v => by
+    simp only [NBytes.leafBytes, KBytes.unpack, List.map_cons]
+    congr 1
+    · -- UInt8.ofNat (v % 256) = UInt8.ofNat v: both have toNat = v % 256
+      apply UInt8.toNat.inj
+      simp only [UInt8.toNat_ofNat']
+      omega
+    · exact leafBytes_map_ofNat n (v / 256)
+
 /-! ## `ofKBytes` theorems -/
 
-/-- `(ofKBytes kb).byteLen = kb.len`. -/
-theorem ofKBytes_byteLen : ∀ kb : KBytes, (NBytes.ofKBytes kb).byteLen = kb.len
-  | .leaf _ _ => rfl
+/-- Unconditional denotation bridge: `(ofKBytes kb).toList.map UInt8.ofNat = kb.toList`.
+    Holds even for structurally malformed `kb` (e.g., `KBytes.node 999 (.leaf 1 0) (.leaf 1 0)`
+    has the same 2-byte stream after conversion). -/
+theorem toList_ofKBytes_eq : ∀ kb : KBytes,
+    (NBytes.ofKBytes kb).toList.map UInt8.ofNat = kb.toList
+  | .leaf n v => by
+    simp only [NBytes.ofKBytes, NBytes.toList, NTree.toList_leaf_eq, KBytes.toList]
+    exact leafBytes_map_ofNat n v
   | .node _ l r => by
-    simp only [NBytes.ofKBytes, NBytes.byteLen, ofKBytes_byteLen l, ofKBytes_byteLen r]
+    simp only [NBytes.ofKBytes, NBytes.toList, NTree.toList_branch_eq,
+      NTree.toListChildren_cons_eq, NTree.toListChildren_nil_eq, List.append_nil,
+      KBytes.toList, List.map_append, toList_ofKBytes_eq l, toList_ofKBytes_eq r]
+
+/-- Unconditional: `(ofKBytes kb).byteLen = kb.toList.length`.
+    Holds for all `kb`, including malformed nodes where `kb.len ≠ kb.toList.length`. -/
+theorem ofKBytes_byteLen_toList : ∀ kb : KBytes,
+    (NBytes.ofKBytes kb).byteLen = kb.toList.length
+  | .leaf n v => by
+    simp only [NBytes.ofKBytes, NBytes.byteLen, KBytes.toList, KBytes.length_unpack]
+  | .node _ l r => by
+    simp only [NBytes.ofKBytes, NBytes.byteLen, KBytes.toList, List.length_append,
+               ofKBytes_byteLen_toList l, ofKBytes_byteLen_toList r]
+
+/-- Conditional: `(ofKBytes kb).byteLen = kb.len` when `kb.wf = true`.
+    For malformed `kb` this is false; e.g., `KBytes.node 999 (.leaf 1 0) (.leaf 1 0)` has
+    `kb.len = 999` but `(ofKBytes kb).byteLen = 2`. -/
+theorem ofKBytes_byteLen_wf : ∀ {kb : KBytes}, kb.wf = true →
+    (NBytes.ofKBytes kb).byteLen = kb.len
+  | .leaf _ _, _ => rfl
+  | .node n l r, hwf => by
+    simp only [KBytes.wf, Bool.and_eq_true] at hwf
+    obtain ⟨⟨h_eq, hl_wf⟩, hr_wf⟩ := hwf
+    have hlen : n = l.len + r.len := by rwa [beq_iff_eq] at h_eq
+    simp only [NBytes.ofKBytes, NBytes.byteLen, KBytes.len]
+    rw [ofKBytes_byteLen_wf hl_wf, ofKBytes_byteLen_wf hr_wf]
+    omega
 
 /-- `(ofKBytes kb).wf = true`. -/
 theorem ofKBytes_wf : ∀ kb : KBytes, (NBytes.ofKBytes kb).wf = true
@@ -98,7 +147,7 @@ theorem ofKBytes_wf : ∀ kb : KBytes, (NBytes.ofKBytes kb).wf = true
     rw [NBytes.wf_branch]
     have hl : (NBytes.ofKBytes l).wf = true := ofKBytes_wf l
     have hr : (NBytes.ofKBytes r).wf = true := ofKBytes_wf r
-    refine ⟨by simp, by simp [ofKBytes_byteLen l, ofKBytes_byteLen r], ?_⟩
+    refine ⟨by simp, by simp, ?_⟩
     rw [NTree.wfChildren_cons NBytes.byteLeafSize (NBytes.ofKBytes l)
       [NBytes.ofKBytes r] (NBytes.ofKBytes l).byteLen [(NBytes.ofKBytes r).byteLen]]
     exact ⟨hl, NBytes.byteLen_eq_measure hl,
@@ -112,7 +161,7 @@ theorem ofKBytes_wf : ∀ kb : KBytes, (NBytes.ofKBytes kb).wf = true
 theorem sum_replicate_one (n : Nat) : (List.replicate n 1).sum = n := by
   induction n with
   | zero => rfl
-  | succ k ih => simp only [List.replicate_succ, List.sum_cons, ih]
+  | succ k ih => simp only [List.replicate_succ, List.sum_cons, ih]; omega
 
 /-- A flat branch of single-byte leaves is well-formed. -/
 theorem wf_flatByteBranch (bs : List Nat) : (NBytes.flatByteBranch bs).wf = true := by
