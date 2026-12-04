@@ -1837,6 +1837,261 @@ theorem clPrefixEdges (s : Sweep) (hs1 : s ≠ .s1) (hs2 : s ≠ .s2) (hs3 : s �
       rw [hout] at hchain
       exact hchain
 
+/-! ## The edges' own fields, as specifications and bits -/
+
+/-- An edge's three fields. -/
+theorem edge_parts (s : Sweep) {e : EdgeTuple} {x x' : List Bool}
+    (hspec : (fEdge s).spec x = some (e, x')) :
+    ∃ m1 m2, (fESource s).spec x = some (e.1, m1) ∧ x = encStateB e.1 ++ m1 ∧
+      specNum m1 = some (e.2.1, m2) ∧ m1 = encNum e.2.1 ++ m2 ∧
+      (fEObs s).spec m2 = some (e.2.2, x') := by
+  rw [show (fEdge s).spec
+      = prodSpec (fESource s).spec (prodSpec specNum (fEObs s).spec) from rfl] at hspec
+  simp only [prodSpec] at hspec
+  cases h1 : (fESource s).spec x with
+  | none => simp [h1] at hspec
+  | some v1 =>
+    simp only [h1] at hspec
+    cases h2 : specNum v1.2 with
+    | none => simp [h2] at hspec
+    | some v2 =>
+      simp only [h2] at hspec
+      cases h3 : (fEObs s).spec v2.2 with
+      | none => simp [h3] at hspec
+      | some v3 =>
+        simp only [h3, Option.some.injEq, Prod.mk.injEq] at hspec
+        have he1 : e.1 = v1.1 := by rw [← hspec.1]
+        have he2 : e.2.1 = v2.1 := by rw [← hspec.1]
+        have he3 : e.2.2 = v3.1 := by rw [← hspec.1]
+        have hx : v3.2 = x' := hspec.2
+        refine ⟨v1.2, v2.2, by rw [he1], ?_, by rw [he2]; exact h2, ?_, ?_⟩
+        · rw [he1]
+          exact (fESource_valid s).sound v1.1 x v1.2 h1
+        · rw [he2]
+          exact Grammar.specNum_sound v1.2 v2.1 v2.2 h2
+        · rw [he3, ← hx]
+          exact h3
+
+/-- An edge's source state's bits, and its letter's, are bounded by the input length. -/
+theorem edge_bits {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    ∀ e ∈ t.2.2.2.1, (fQEdge.enc e).length ≤ bs.length := by
+  intro e he
+  obtain ⟨j1, cA, x, y, hj1, hbsA, hel, hxL, hdc, hrun1⟩ :=
+    clPrefixEdges .s4 (by decide) (by decide) (by decide) rfl h rfl 0 0
+  have hsound : x = t.2.2.2.1.flatMap (fEdge .s4).enc ++ y :=
+    Silmaril.Proofs.Computability.Pds.Grammar.decCountB_sound fQEdge.spec fQEdge.enc
+      (fun a bs' rest' hh => fQEdge_valid.sound a bs' rest' hh) t.2.2.2.1.length x t.2.2.2.1 y
+      hdc
+  have h1 := flat_len_le (fEdge .s4).enc t.2.2.2.1 e he
+  have h2 : bs.length = cA.length + x.length := by rw [hbsA, List.length_append]
+  have h3 : x.length = (t.2.2.2.1.flatMap (fEdge .s4).enc).length + y.length := by
+    rw [hsound, List.length_append]
+  have h4 : (fQEdge.enc e).length = ((fEdge .s4).enc e).length := rfl
+  omega
+
+theorem esrc_bits (e : EdgeTuple) : 2 * idxOf e.1 + 4 ≤ (fQEdge.enc e).length := by
+  have h : (fQEdge.enc e).length
+      = (encStateB e.1).length + ((encNum e.2.1).length + (encListB encStateB e.2.2).length) := by
+    show (encStateB e.1 ++ (encNum e.2.1 ++ encListB encStateB e.2.2)).length = _
+    simp only [List.length_append]
+  have h2 := Silmaril.Proofs.Computability.Pds.Work.length_encStateB e.1
+  rw [h]
+  omega
+
+theorem elet_bits (e : EdgeTuple) : 2 * e.2.1 + 2 ≤ (fQEdge.enc e).length := by
+  have h : (fQEdge.enc e).length
+      = (encStateB e.1).length + ((encNum e.2.1).length + (encListB encStateB e.2.2).length) := by
+    show (encStateB e.1 ++ (encNum e.2.1 ++ encListB encStateB e.2.2)).length = _
+    simp only [List.length_append]
+  rw [h, Grammar.length_encNum]
+  omega
+
+theorem eob_bits (e : EdgeTuple) (x : Nat ⊕ Nat) (hx : x ∈ e.2.2) :
+    2 * idxOf x + 4 ≤ (fQEdge.enc e).length := by
+  have h : (fQEdge.enc e).length
+      = (encStateB e.1).length + ((encNum e.2.1).length + (encListB encStateB e.2.2).length) := by
+    show (encStateB e.1 ++ (encNum e.2.1 ++ encListB encStateB e.2.2)).length = _
+    simp only [List.length_append]
+  have h2 : (encListB encStateB e.2.2).length
+      = (encNum e.2.2.length).length + (e.2.2.flatMap encStateB).length := by
+    show (encNum e.2.2.length ++ e.2.2.flatMap encStateB).length = _
+    simp only [List.length_append]
+  have h3 := flat_len_le encStateB e.2.2 x hx
+  have h4 := Silmaril.Proofs.Computability.Pds.Work.length_encStateB x
+  rw [h, h2]
+  omega
+
+/-! ## The fourth sweep: every edge's source is a declared state
+
+The key is a **serialized state**, read with the tallying state field, so its tag is on
+`keyTag` and a control root is a different key from an auxiliary state with the same index. -/
+
+/-- Skipping an edge, on the sweeps that dispatch at the edges list. -/
+theorem skipEdge (s : Sweep) (hs : s ≠ .s6) (L : Nat)
+    (hdsp0 : clProgram (QLbl.sw s .dsp)
+      = loopCtr .skip (QLbl.tag (.st' s .es) NPos.p1) (QLbl.sw s .kt1))
+    (e : EdgeTuple) (x x' o : List Bool) (sk rem i : Nat) (hxL : x.length ≤ L) (_hrem : rem ≤ L)
+    (hspec : (fEdge s).spec x = some (e, x')) :
+    ∃ (j : Nat) (c : List Bool), j ≤ 2 * L + 1 ∧ x = c ++ x' ∧ RunsTo clProgram j
+      (cfg .start (QLbl.sw s .dsp) x o (loc i (sk + 1) 0 rem 0))
+      (cfg .start (QLbl.lst (.ls' s .edges) LPos.loop) x' (c.reverse ++ o)
+        (loc i sk 0 rem 0)) := by
+  have hdsp : RunsTo clProgram 1 (cfg .start (QLbl.sw s .dsp) x o (loc i (sk + 1) 0 rem 0))
+      (cfg .start (QLbl.tag (.st' s .es) NPos.p1) x o (loc i sk 0 rem 0)) := by
+    have h := Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_cons (M := clProgram)
+      (QLbl.sw s .dsp) (QLbl.tag (.st' s .es) NPos.p1) (QLbl.sw s .kt1) Ctr.skip hdsp0
+      .start x o (loc i (sk + 1) 0 rem 0) (List.replicate sk ())
+      (by rw [loc_skip_val]; exact List.replicate_succ ..)
+    rw [loc_skip] at h
+    exact RunsTo.one h
+  have hedge := (fEdge_valid s hs).run e x x' o (loc i sk 0 rem 0) hspec
+    (fun d hd => locT_uses_edge s i sk 0 rem 0 0 d hd)
+  have hsound : x = (fEdge s).enc e ++ x' := (fEdge_valid s hs).sound e x x' hspec
+  have hcost : (fEdge s).cost e ≤ 2 * ((fEdge s).enc e).length := (fEdge_valid s hs).cost_le e
+  have hlen : ((fEdge s).enc e).length ≤ L := by
+    rw [hsound, List.length_append] at hxL
+    omega
+  exact ⟨1 + (fEdge s).cost e, (fEdge s).enc e, by omega, hsound, RunsTo.trans hdsp hedge⟩
+
+/-- Reading an edge's source state as a **tagged** key. -/
+theorem teeESrc (L : Nat) (e : EdgeTuple) (x x' o : List Bool) (sk rem i : Nat)
+    (k : Nat ⊕ Nat) (hxL : x.length ≤ L) (hrem : rem ≤ L)
+    (hspec : (fEdge .s4).spec x = some (e, x')) (hki : (esrcKeys e)[sk]? = some k) :
+    ∃ (j : Nat) (c inp : List Bool), j ≤ 2 * L + 6 ∧ x = c ++ inp ∧
+      RunsTo clProgram j
+        (cfg .start (QLbl.sw .s4 .dsp) x o (loc i sk 0 rem 0))
+        (cfg .start (QLbl.sw .s4 .park) inp (c.reverse ++ o)
+          (locT i 0 0 0 (idxOf k) (tagOf k))) := by
+  have hsk : sk = 0 := by
+    by_contra hne
+    simp only [esrcKeys] at hki
+    rw [List.getElem?_eq_none (by simp; omega)] at hki
+    simp at hki
+  subst hsk
+  have hkey : k = e.1 := by
+    simp only [esrcKeys, List.getElem?_cons_zero, Option.some.injEq] at hki
+    exact hki.symm
+  subst hkey
+  obtain ⟨m1, m2, hs1, hb1, hs2, hb2, hs3⟩ := edge_parts .s4 hspec
+  have hdsp : RunsTo clProgram 1 (cfg .start (QLbl.sw .s4 .dsp) x o (loc i 0 0 rem 0))
+      (cfg .start (QLbl.sw .s4 .kt1) x o (loc i 0 0 rem 0)) :=
+    RunsTo.one (Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_nil (M := clProgram)
+      (QLbl.sw .s4 .dsp) (QLbl.tag (.st' .s4 .es) NPos.p1) (QLbl.sw .s4 .kt1) Ctr.skip rfl
+      .start x o (loc i 0 0 rem 0) rfl)
+  have hread : RunsTo clProgram (2 * idxOf e.1 + 4)
+      (cfg .start (QLbl.sw .s4 .kt1) x o (loc i 0 0 rem 0))
+      (cfg .start (QLbl.sw .s4 .clr0) m1 ((encStateB e.1).reverse ++ o)
+        (locT i 0 0 rem (idxOf e.1) (tagOf e.1))) := by
+    rw [hb1]
+    have h := Silmaril.Proofs.Computability.Pds.Work.stateTally_run (M := clProgram)
+      (T1 := QLbl.sw .s4 .kt1) (T2 := QLbl.sw .s4 .kt2) (N1 := QLbl.sw .s4 .kn1)
+      (N2 := QLbl.sw .s4 .kn2) (cont := QLbl.sw .s4 .clr0) (dTag := Ctr.keyTag)
+      (dNum := Ctr.key) rfl rfl rfl rfl (by decide) e.1 m1 o (locT i 0 0 rem 0 0)
+    have e1 : locT i 0 0 rem 0 0 Ctr.keyTag = ([] : List Unit) := rfl
+    have e2 : locT i 0 0 rem 0 0 Ctr.key = ([] : List Unit) := rfl
+    rw [e1, e2, List.append_nil, List.append_nil, locT_keyTag, locT_key] at h
+    exact h
+  have hclr : RunsTo clProgram (rem + 1)
+      (cfg .start (QLbl.sw .s4 .clr0) m1 ((encStateB e.1).reverse ++ o)
+        (locT i 0 0 rem (idxOf e.1) (tagOf e.1)))
+      (cfg .start (QLbl.sw .s4 .park) m1 ((encStateB e.1).reverse ++ o)
+        (locT i 0 0 0 (idxOf e.1) (tagOf e.1))) := by
+    have h := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s4 .clr0) (cont := QLbl.sw .s4 .park) (d := Ctr.c0) rfl rem .start m1
+      ((encStateB e.1).reverse ++ o) (locT i 0 0 rem (idxOf e.1) (tagOf e.1)) rfl
+    rw [show ([] : List Unit) = List.replicate 0 () from rfl, locT_c0] at h
+    exact h
+  have hle : 2 * idxOf e.1 + 4 ≤ L := by
+    have h2 := Silmaril.Proofs.Computability.Pds.Work.length_encStateB e.1
+    rw [hb1, List.length_append] at hxL
+    omega
+  exact ⟨1 + (2 * idxOf e.1 + 4) + (rem + 1), encStateB e.1, m1, by omega, hb1,
+    RunsTo.trans (RunsTo.trans hdsp hread) hclr⟩
+
+/-! ## The fifth sweep: every edge's letter is a declared letter -/
+
+/-- The source state, read plainly at the fifth sweep's own labels. -/
+def fSrcPlain : Field QLbl (Nat ⊕ Nat) :=
+  tagF (unaryF (QLbl.sw .s5 .kn1) (QLbl.sw .s5 .pn1))
+    (unaryF (QLbl.sw .s5 .kn1) (QLbl.sw .s5 .pn1)) (QLbl.sw .s5 .kt1)
+
+theorem fSrcPlain_valid : Valid clProgram fSrcPlain :=
+  Grammar.tagF_valid (unaryF (QLbl.sw .s5 .kn1) (QLbl.sw .s5 .pn1))
+    (Grammar.unaryF_valid (QLbl.sw .s5 .kn1) (QLbl.sw .s5 .kn2) (QLbl.sw .s5 .pn1) rfl rfl)
+    (unaryF (QLbl.sw .s5 .kn1) (QLbl.sw .s5 .pn1))
+    (Grammar.unaryF_valid (QLbl.sw .s5 .kn1) (QLbl.sw .s5 .kn2) (QLbl.sw .s5 .pn1) rfl rfl)
+    (QLbl.sw .s5 .kt1) (QLbl.sw .s5 .kt2) rfl rfl rfl
+
+/-- Reading an edge's letter as the key: the source is read plainly first. -/
+theorem teeELet (L : Nat) (e : EdgeTuple) (x x' o : List Bool) (sk rem i : Nat)
+    (k : Nat ⊕ Nat) (hxL : x.length ≤ L) (hrem : rem ≤ L)
+    (hspec : (fEdge .s5).spec x = some (e, x')) (hki : (eletKeys e)[sk]? = some k) :
+    ∃ (j : Nat) (c inp : List Bool), j ≤ 3 * L + 6 ∧ x = c ++ inp ∧
+      RunsTo clProgram j
+        (cfg .start (QLbl.sw .s5 .dsp) x o (loc i sk 0 rem 0))
+        (cfg .start (QLbl.sw .s5 .park) inp (c.reverse ++ o)
+          (locT i 0 0 0 (idxOf k) (tagOf k))) := by
+  have hsk : sk = 0 := by
+    by_contra hne
+    simp only [eletKeys] at hki
+    rw [List.getElem?_eq_none (by simp; omega)] at hki
+    simp at hki
+  subst hsk
+  have hkey : k = Sum.inl e.2.1 := by
+    simp only [eletKeys, List.getElem?_cons_zero, Option.some.injEq] at hki
+    exact hki.symm
+  subst hkey
+  obtain ⟨m1, m2, hs1, hb1, hs2, hb2, hs3⟩ := edge_parts .s5 hspec
+  have hdsp : RunsTo clProgram 1 (cfg .start (QLbl.sw .s5 .dsp) x o (loc i 0 0 rem 0))
+      (cfg .start (QLbl.sw .s5 .kt1) x o (loc i 0 0 rem 0)) :=
+    RunsTo.one (Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_nil (M := clProgram)
+      (QLbl.sw .s5 .dsp) (QLbl.tag (.st' .s5 .es) NPos.p1) (QLbl.sw .s5 .kt1) Ctr.skip rfl
+      .start x o (loc i 0 0 rem 0) rfl)
+  have hsrc : RunsTo clProgram (costStateB e.1)
+      (cfg .start (QLbl.sw .s5 .kt1) x o (loc i 0 0 rem 0))
+      (cfg .start (QLbl.sw .s5 .pn1) m1 ((encStateB e.1).reverse ++ o) (loc i 0 0 rem 0)) :=
+    fSrcPlain_valid.run e.1 x m1 o (loc i 0 0 rem 0) hs1 (fun d hd => by
+      simp [fSrcPlain, tagF, unaryF, usesOr, usesNone] at hd)
+  have hlet : RunsTo clProgram (2 * e.2.1 + 2)
+      (cfg .start (QLbl.sw .s5 .pn1) m1 ((encStateB e.1).reverse ++ o) (loc i 0 0 rem 0))
+      (cfg .start (QLbl.sw .s5 .clr0) m2
+        ((encNum e.2.1).reverse ++ ((encStateB e.1).reverse ++ o)) (loc i 0 0 rem e.2.1)) := by
+    rw [hb2]
+    have h := numCtr_run (M := clProgram) (L1 := QLbl.sw .s5 .pn1) (L2 := QLbl.sw .s5 .pn2)
+      (cont := QLbl.sw .s5 .clr0) (d := Ctr.key) rfl rfl e.2.1 m2
+      ((encStateB e.1).reverse ++ o) (loc i 0 0 rem 0)
+    have hk0 : loc i 0 0 rem 0 Ctr.key = ([] : List Unit) := rfl
+    rw [hk0, show List.replicate e.2.1 () ++ ([] : List Unit)
+      = List.replicate e.2.1 () from List.append_nil _, loc_key] at h
+    exact h
+  have hclr : RunsTo clProgram (rem + 1)
+      (cfg .start (QLbl.sw .s5 .clr0) m2
+        ((encNum e.2.1).reverse ++ ((encStateB e.1).reverse ++ o)) (loc i 0 0 rem e.2.1))
+      (cfg .start (QLbl.sw .s5 .park) m2
+        ((encNum e.2.1).reverse ++ ((encStateB e.1).reverse ++ o)) (loc i 0 0 0 e.2.1)) := by
+    have h := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s5 .clr0) (cont := QLbl.sw .s5 .park) (d := Ctr.c0) rfl rem .start m2
+      ((encNum e.2.1).reverse ++ ((encStateB e.1).reverse ++ o)) (loc i 0 0 rem e.2.1) rfl
+    rw [show ([] : List Unit) = List.replicate 0 () from rfl, loc_c0] at h
+    exact h
+  have hcost : costStateB e.1 = 2 * idxOf e.1 + 4 := by
+    cases e.1 <;> simp only [costStateB, costTag, costNum, idxOf] <;> omega
+  have hle1 : 2 * idxOf e.1 + 4 ≤ L := by
+    have h2 := Silmaril.Proofs.Computability.Pds.Work.length_encStateB e.1
+    rw [hb1, List.length_append] at hxL
+    omega
+  have hle2 : 2 * e.2.1 + 2 ≤ L := by
+    have h2 := Silmaril.Proofs.Computability.Pds.Work.length_encStateB e.1
+    rw [hb1, hb2, List.length_append, List.length_append, Grammar.length_encNum] at hxL
+    omega
+  refine ⟨1 + costStateB e.1 + (2 * e.2.1 + 2) + (rem + 1), encStateB e.1 ++ encNum e.2.1, m2,
+    by omega, by rw [hb1, hb2, List.append_assoc], ?_⟩
+  have hout : (encNum e.2.1).reverse ++ ((encStateB e.1).reverse ++ o)
+      = (encStateB e.1 ++ encNum e.2.1).reverse ++ o := by
+    simp only [List.reverse_append, List.append_assoc]
+  rw [← hout]
+  exact RunsTo.trans (RunsTo.trans (RunsTo.trans hdsp hsrc) hlet) hclr
+
 /-! ## The clause is the conjunction of the three sweeps -/
 
 theorem all_split {α : Type} (f g k : α → Bool) :
