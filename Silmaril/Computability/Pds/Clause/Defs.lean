@@ -374,6 +374,29 @@ def sw5 : SwSite QLbl := swSite .s5 tblLetters5 (.lst (.ls' .s6 .states) .l1)
 /-- The sixth: every obligation against the declared states, **and** carrying the `r` tag. -/
 def sw6 : SwSite QLbl := swSite .s6 (tblStates .s6) (.sw .s6 .acc)
 
+/-! ## Canonical obligation lists, as a specification
+
+What the machine does **not** decide: `Checker.edgeOk`'s third conjunct,
+`e.targets = Saturation.canon q.states e.targets`, where `canon states T = states.filter (· ∈ T)`.
+This is the walk a pass deciding it would run — the declared states and the obligation list
+read together, with a membership test at each declared state — written as a specification so
+the next slice has an exact target. `Thms.canonWalk_iff` proves it equivalent to the fixed
+point, and `Thms.canon_dup` shows what the equation does **not** say: when the declared states
+repeat, a canonical obligation list repeats with them, so canonicality is not "scope plus
+`Nodup` plus sortedness". -/
+
+/-- **The canonicality walk**: the declared states and the obligation list, read together. At
+each declared state, the membership test decides whether the obligation list must have it
+next. -/
+def canonWalk (T : List (Nat ⊕ Nat)) : List (Nat ⊕ Nat) → List (Nat ⊕ Nat) → Bool
+  | [], rest => rest.isEmpty
+  | q :: qs, rest =>
+      if q ∈ T then
+        match rest with
+        | [] => false
+        | r :: rs => decide (r = q) && canonWalk T qs rs
+      else canonWalk T qs rest
+
 /-! ## The bounds -/
 
 /-- One item of a subject list, skipped or checked: a dispatch, the compiled fields it is made

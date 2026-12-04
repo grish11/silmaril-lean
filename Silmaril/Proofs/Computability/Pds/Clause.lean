@@ -3059,6 +3059,104 @@ theorem clLang_tokensBits (ts : List Tok) :
     obtain ⟨t, ht, htq⟩ := (Grammar.specQuery_decQuery ts q).2 hq
     exact (clLang_iff _).2 ⟨t, ht, by rw [htq]; exact hsc, by rw [htq]; exact hed⟩
 
+/-! ## Canonicality, as a specification
+
+`Checker.edgeOk`'s third conjunct is **not** decided here. These are its consequences — which
+is why a valid query is still accepted — and an exact characterization for the next pass. -/
+
+/-- **Canonicality implies scope**: every obligation of a canonical list is a declared state.
+The converse fails, so the machine's obligation check is strictly weaker than the conjunct. -/
+theorem canon_subset (states T : List (Nat ⊕ Nat)) (h : T = Saturation.canon states T) :
+    ∀ x ∈ T, x ∈ states := by
+  intro x hx
+  rw [h, Saturation.canon, List.mem_filter] at hx
+  exact hx.1
+
+/-- A canonical list is a **sublist** of the declared states: it fixes the order too. -/
+theorem canon_sublist (states T : List (Nat ⊕ Nat)) (h : T = Saturation.canon states T) :
+    T.Sublist states := by
+  rw [h, Saturation.canon]
+  exact List.filter_sublist
+
+/-- And it is **not** duplicate-free in general: when the declared states repeat, a canonical
+obligation list repeats with them. -/
+theorem canon_dup :
+    ∃ (states T : List (Nat ⊕ Nat)), T = Saturation.canon states T ∧ ¬ T.Nodup := by
+  refine ⟨[Sum.inl 0, Sum.inl 0], [Sum.inl 0, Sum.inl 0], by decide, by decide⟩
+
+/-- **The canonicality walk is the fixed point**: reading the declared states and the
+obligation list together, with a membership test at each declared state, decides
+`T = canon states T` exactly — duplicate declared states included. -/
+theorem canonWalk_iff (T : List (Nat ⊕ Nat)) :
+    ∀ (states rest : List (Nat ⊕ Nat)),
+      canonWalk T states rest = true ↔ rest = Saturation.canon states T := by
+  intro states
+  induction states with
+  | nil =>
+    intro rest
+    cases rest with
+    | nil => simp [canonWalk, Saturation.canon]
+    | cons r rs => simp [canonWalk, Saturation.canon]
+  | cons q qs ih =>
+    intro rest
+    by_cases hq : q ∈ T
+    · cases rest with
+      | nil =>
+        have hcan : Saturation.canon (q :: qs) T = q :: Saturation.canon qs T := by
+          rw [Saturation.canon, Saturation.canon, List.filter_cons]
+          simp [hq]
+        rw [show canonWalk T (q :: qs) [] = (if q ∈ T then false
+            else canonWalk T qs []) from rfl, hcan]
+        simp [hq]
+      | cons r rs =>
+        have hcan : Saturation.canon (q :: qs) T = q :: Saturation.canon qs T := by
+          rw [Saturation.canon, Saturation.canon, List.filter_cons]
+          simp [hq]
+        rw [show canonWalk T (q :: qs) (r :: rs)
+            = (if q ∈ T then decide (r = q) && canonWalk T qs rs else canonWalk T qs (r :: rs))
+            from rfl, hcan]
+        simp only [hq, ite_true, Bool.and_eq_true, decide_eq_true_eq, List.cons.injEq]
+        constructor
+        · intro ⟨h1, h2⟩
+          exact ⟨h1, (ih rs).1 h2⟩
+        · intro ⟨h1, h2⟩
+          exact ⟨h1, (ih rs).2 h2⟩
+    · rw [show canonWalk T (q :: qs) rest
+          = (if q ∈ T then (match rest with
+              | [] => false
+              | r :: rs => decide (r = q) && canonWalk T qs rs) else canonWalk T qs rest)
+          from rfl]
+      have hcan : Saturation.canon (q :: qs) T = Saturation.canon qs T := by
+        rw [Saturation.canon, Saturation.canon, List.filter_cons]
+        simp [hq]
+      simp only [hq, ite_false]
+      rw [ih rest, hcan]
+
+/-- **Every valid query satisfies the edge clause**: its source and letter conjuncts are
+`edgeOk`'s first two, its `isRight` test is `edgeOk`'s fourth (`Checker.edgeNoRoot`), and the
+obligations' scope follows from `edgeOk`'s canonicality conjunct. -/
+theorem edgeClause_of_valid {q : Query} (h : Checker.valid q = true) : edgeClause q = true := by
+  rw [Checker.valid, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true,
+    Bool.and_eq_true] at h
+  have hedges := h.1.1.1.1.2
+  rw [edgeClause, List.all_eq_true]
+  intro e he
+  have hok := (List.all_eq_true.1 hedges) e he
+  rw [Checker.edgeOk, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at hok
+  have hsrc : (decide (e.source ∈ q.states)) = true := hok.1.1.1
+  have hlet : (decide (e.letter ∈ q.letters)) = true := hok.1.1.2
+  have hcan : (decide (e.targets = Saturation.canon q.states e.targets)) = true := hok.1.2
+  have hnr : Checker.edgeNoRoot e = true := hok.2
+  rw [decide_eq_true_eq] at hcan
+  rw [Bool.and_eq_true, Bool.and_eq_true]
+  refine ⟨⟨hsrc, hlet⟩, ?_⟩
+  rw [List.all_eq_true]
+  intro x hx
+  rw [Bool.and_eq_true]
+  refine ⟨decide_eq_true (canon_subset q.states e.targets hcan x hx), ?_⟩
+  rw [Checker.edgeNoRoot, List.all_eq_true] at hnr
+  exact hnr x hx
+
 /-- **Every valid query satisfies the clause**: it is `Checker.valid`'s rules conjunct. -/
 theorem rulesClause_of_valid {q : Query} (h : Checker.valid q = true) :
     rulesClause q = true := by
