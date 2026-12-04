@@ -1986,26 +1986,53 @@ theorem gen_run (W : Nat) (k p : List Tok) (rs : List (List Tok)) (cd : List WSy
   rw [genBound]
   omega
 
+/-- The handover's dispatch: with the slot builder's mark absent, the handover is taken. -/
+theorem step_gmv_pass (w : WSt) (s : WStk → List WSym)
+    (hcd : ∀ x ∈ (s .cand).head?, x ≠ WSym.gmark) :
+    ∃ (w' : WSt), TM2.step wProgram (wcfg .gmv w s) = some (wcfg .gmv0 w' s) := by
+  cases hc : s .cand with
+  | nil =>
+    refine ⟨{ w with sym := none }, ?_⟩
+    show some (TM2.stepAux (wProgram .gmv) w s) = _
+    simp only [wProgram, TM2.stepAux, hc, List.head?_nil, List.tail_nil]
+    rw [upd_self hc]
+    rfl
+  | cons x xs =>
+    have hx : x ≠ WSym.gmark := hcd x (by rw [hc]; simp)
+    have hb : ((some x == some WSym.gmark) = false) := by
+      simp only [beq_eq_false_iff_ne, ne_eq, Option.some.injEq]
+      exact hx
+    refine ⟨{ w with sym := some x }, ?_⟩
+    show some (TM2.stepAux (wProgram .gmv) w s) = _
+    simp only [wProgram, TM2.stepAux, hc, List.head?_cons, List.tail_cons, hb, Bool.cond_false,
+      Option.isNone_some, Option.getD_some, Function.update_idem, Function.update_self]
+    rw [← hc, upd_id]
+    rfl
+
 /-- **The handover**: the generated records are moved twice, so their symbols keep their order,
 and the new head is dropped — the candidate loop is entered with nothing but the table and the
-candidates. -/
-theorem genMove_run (ky st cd ou np : List WSym) (w : WSt) :
-    ∃ (w' : WSt), RunsTo wProgram (ou.length + 1 + (ou.length + 1) + (np.length + 1))
+candidates. The slot builder's mark is absent, so the handover is taken. -/
+theorem genMove_run (ky st cd ou np : List WSym) (w : WSt)
+    (hcd : ∀ x ∈ cd.head?, x ≠ WSym.gmark) :
+    ∃ (w' : WSt), RunsTo wProgram (1 + (ou.length + 1) + (ou.length + 1) + (np.length + 1))
       (wcfg .gmv w (wska ky [] st [] cd [] ou [] np []))
       (wcfg .loop w' (wsk ky [] st [] (ou ++ cd) [])) := by
-  have h1 := xfer_run (src := WStk.out) (dst := WStk.obk) (self := WLbl.gmv)
-    (cont := WLbl.gmv2) (upd := fun w => { w with sym := none }) rfl (by decide) ou w
+  obtain ⟨w0, h0⟩ := step_gmv_pass w (wska ky [] st [] cd [] ou [] np [])
+    (by rw [wska_at_cand]; exact hcd)
+  have h1 := xfer_run (src := WStk.out) (dst := WStk.obk) (self := WLbl.gmv0)
+    (cont := WLbl.gmv2) (upd := fun w => { w with sym := none }) rfl (by decide) ou w0
     (wska ky [] st [] cd [] ou [] np []) rfl
   simp only [wska_at_obk, wska_out, wska_obk, List.append_nil] at h1
   have h2 := xfer_run (src := WStk.obk) (dst := WStk.cand) (self := WLbl.gmv2)
     (cont := WLbl.gclr) (upd := fun w => { w with sym := none }) rfl (by decide) ou.reverse
-    { w with sym := none } (wska ky [] st [] cd [] [] ou.reverse np []) rfl
+    { w0 with sym := none } (wska ky [] st [] cd [] [] ou.reverse np []) rfl
   simp only [wska_at_cand, wska_obk, wska_cand, List.reverse_reverse,
     List.length_reverse] at h2
   have h3 := drain_run (src := WStk.npre) (self := WLbl.gclr) (cont := WLbl.loop) rfl np
-    { w with sym := none } (wska ky [] st [] (ou ++ cd) [] [] [] np []) rfl
+    { sym := none, eq := w0.eq, hit := w0.hit }
+    (wska ky [] st [] (ou ++ cd) [] [] [] np []) rfl
   simp only [wska_npre] at h3
-  have hchain := RunsTo.trans (RunsTo.trans h1 h2) h3
+  have hchain := RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.one h0) h1) h2) h3
   exact ⟨_, by rw [wsk_eq]; exact hchain⟩
 
 theorem genRecs_length (k p : List Tok) (rs : List (List Tok)) :
@@ -2041,7 +2068,7 @@ theorem round_run (W : Nat) (k p : List Tok) (rs : List (List Tok))
           (wsk [] [] (storeSyms (insertAllRec (genRecs k p rs).reverse rs)) [] [] [])) := by
   obtain ⟨j1, w1, hj1, h1⟩ := gen_run W k p rs [] hK hP hW
   obtain ⟨w2, h2⟩ := genMove_run (keySyms k) (storeSyms rs) []
-    (storeSyms (genRecs k p rs).reverse) (keySyms p).reverse w1
+    (storeSyms (genRecs k p rs).reverse) (keySyms p).reverse w1 (by simp)
   simp only [List.append_nil] at h2
   obtain ⟨j3, w3, hj3, h3⟩ := union_run (W + p.length) StopMark.nil
     (genRecs k p rs).reverse rs (keySyms k) w2
@@ -2079,7 +2106,7 @@ theorem round_run (W : Nat) (k p : List Tok) (rs : List (List Tok))
           (W + p.length) (rs.length + rs.length) :=
       Nat.le_trans (Nat.mul_le_mul_right _ hul) (Nat.mul_le_mul_left _ h)
     omega
-  refine ⟨j1 + ((storeSyms (genRecs k p rs).reverse).length + 1
+  refine ⟨j1 + (1 + ((storeSyms (genRecs k p rs).reverse).length + 1)
       + ((storeSyms (genRecs k p rs).reverse).length + 1) + ((keySyms p).reverse.length + 1))
       + j3, w3, ?_, RunsTo.trans (RunsTo.trans h1 h2) h3⟩
   rw [roundBound, genMoveBound]

@@ -3,6 +3,7 @@ module
 public import Silmaril.Computability.Pds.Store.Defs
 import Silmaril.Proofs.Computability.Pds.Store
 import Silmaril.Proofs.Computability.Pds.Store.Mask
+import Silmaril.Proofs.Computability.Pds.Store.Slot
 
 public section
 
@@ -150,11 +151,13 @@ theorem gen_run (W : Nat) (k p : List Tok) (rs : List (List Tok)) (cd : List WSy
 /-- **The handover**: the generated records are moved twice, so their symbols keep their order,
 and the new head is dropped — the candidate loop is entered with nothing but the table and the
 candidates. -/
-theorem genMove_run (ky st cd ou np : List WSym) (w : WSt) :
-    ∃ (w' : WSt), RunsTo wProgram (ou.length + 1 + (ou.length + 1) + (np.length + 1))
-      (wcfg .gmv w (wska ky [] st [] cd [] ou [] np []))
-      (wcfg .loop w' (wsk ky [] st [] (ou ++ cd) [])) :=
-  Proofs.Computability.Pds.Store.genMove_run ky st cd ou np w
+theorem genMove_run (ky st cd ou np : List WSym) (w : WSt)
+    (hcd : ∀ x ∈ cd.head?, x ≠ WSym.gmark) :
+    ∃ (w' : WSt),
+      RunsTo wProgram (1 + (ou.length + 1) + (ou.length + 1) + (np.length + 1))
+        (wcfg .gmv w (wska ky [] st [] cd [] ou [] np []))
+        (wcfg .loop w' (wsk ky [] st [] (ou ++ cd) [])) :=
+  Proofs.Computability.Pds.Store.genMove_run ky st cd ou np w hcd
 
 /-- **One machine round**: generate from the frozen table, hand the candidates over, and union
 them in — duplicates suppressed by `insert`. -/
@@ -1136,7 +1139,8 @@ theorem bit_run (targets : List (Nat ⊕ Nat)) (q : Nat ⊕ Nat) (qs : List (Nat
 /-- **The mask, written**: one bit per declaration, in declaration order, then the record laid
 down — with the target store restored exactly. -/
 theorem mask_run (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (tl : List WSym) (w : WSt)
-    (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ) :
+    (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ)
+    (htl : ∀ x ∈ tl.head?, x ≠ WSym.tmark) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ maskBound states.length (stateStore targets).length KQ targets.length ∧
       RunsTo wProgram j
@@ -1144,14 +1148,15 @@ theorem mask_run (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (tl : List WSy
           (stateStore states ++ WSym.ssep :: tl) [] [] [] [] []))
         (whlt w' (wska [] [] (stateStore targets) [] tl []
           (maskSyms (maskFor states targets) ++ [WSym.sep]) [] [] [])) :=
-  Proofs.Computability.Pds.Store.mask_run states targets KQ tl w hKQ
+  Proofs.Computability.Pds.Store.mask_run states targets KQ tl w hKQ htl
 
 /-- **From an edge's obligation tail to its mask, as one machine run.** The tail is exactly what
 `Encode.encEdge` puts after the head the generation scan matches (`Thms.edgeHead_prefix` **is**
 `Obligation.edgesFrom`), and what comes out is exactly `maskFor states targets` — the element
 `edgeMasks` holds for that edge, written by the machine rather than supplied. -/
 theorem tailMask_machine (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (tl : List WSym)
-    (w : WSt) (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ) :
+    (w : WSt) (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ)
+    (htl : ∀ x ∈ tl.head?, x ≠ WSym.tmark) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ tailMaskBound states.length targets.length (stateStore targets).length KQ ∧
       RunsTo wProgram j
@@ -1159,7 +1164,123 @@ theorem tailMask_machine (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (tl : 
           (tailSyms targets ++ [WSym.sep]) []))
         (whlt w' (wska [] [] (stateStore targets) [] tl []
           (maskSyms (maskFor states targets) ++ [WSym.sep]) [] [] [])) :=
-  Proofs.Computability.Pds.Store.tailMask_machine states targets KQ tl w hKQ
+  Proofs.Computability.Pds.Store.tailMask_machine states targets KQ tl w hKQ htl
+
+/-! ## One declaration's slot of edge masks, from the frozen store
+
+The converter above writes **one** mask. This drives it over the frozen edge store: the
+generation scan matches the complete head `edgeHead q γ` — which **is** `Obligation.edgesFrom`
+(`edgeHead_prefix`) — and leaves the matching records' obligation tails; the slot builder then
+converts them one at a time and files the masks into one serialized slot.
+
+**No precomputed masks.** The run's input is the encoded edge store, the declaration records and
+the head to match; its output is `storeSyms ((edgeMasks states A q γ).map maskToks)` — the exact
+symbols a layer entry run reads for that declaration. Nothing is dispatched from Lean: it is a
+single `RunsTo` from the generation scan's entry to the halt.
+
+| phase | labels | what it does |
+| --- | --- | --- |
+| match | `gcmp`…`gfstr` | the generation scan of the round, with **no new head**, so each match contributes its tail |
+| frame | `u0`–`u9` | the key dropped, the frozen table and the matched tails laid in a protected frame on the candidate stack, the declaration records back on top, an empty slot marked |
+| convert | `t0`–`t8`, `s0`–`c8` | per tail: the declaration records **duplicated** (the conversion consumes a copy, the frame keeps the original), the tail handed to the splitter, the mask written |
+| file | `t9`–`t12` | the splitter's store dropped, the mask filed into the slot |
+| close | `e0`–`e6` | the slot becomes the store, the declarations go back above the frozen table |
+
+The unconsumed tails, the frozen table and the slot all ride in the frame **across** each
+conversion, because the lookup the writer reuses frames every other stack.
+
+```
+slotStepBound W NT ST SM SS KQ = tailMaskBound W NT SS KQ + 3*SM + 2*ST + 2*(W+2) + SS + 14
+slotBound W NT ST SM SS KQ WG N SL STL M K
+  = genBound WG K 0 N + 1 + (K + 2*SM + 2*SL + 2*STL + 10)
+    + M * slotStepBound W NT ST SM SS KQ + (3*SM + 2*(M*(W+2)) + 9)
+```
+
+`genBound WG K 0 N` charges the **whole** table — the records the scan passes over as well as
+the ones it matches — and the rest is linear in the serialized frame per matching tail. Under
+this topic's store cap the slot is single exponential in the declaration count, and the table is
+scanned **once**. -/
+
+/-- **What the generation scan selects with no new head**: the obligation tail of every edge out
+of `q` reading `γ`, in `Obligation.edgesFrom`'s own order. -/
+theorem genRecs_tails (A : Automaton (Nat ⊕ Nat) Nat) (q : Nat ⊕ Nat) (γ : Nat) :
+    genRecs (edgeHead q γ) [] (A.edges.map encEdge)
+      = (Obligation.edgesFrom A q γ).map (fun e => encListWith encState e.targets) :=
+  Proofs.Computability.Pds.Store.genRecs_tails A q γ
+
+/-- The declaration records, duplicated in one pass: one copy for the frame, one for the mask
+writer to consume. -/
+theorem scanStore2_run {src d1 d2 : WStk} {self cont : WLbl}
+    (hL : wProgram self = scanStore2 src d1 d2 self cont) (hne1 : src ≠ d1) (hne2 : src ≠ d2)
+    (hne3 : d1 ≠ d2) (xs : List WSym) (hxs : ∀ x ∈ xs, x ≠ WSym.ssep) (rest : List WSym)
+    (w : WSt) (s : WStk → List WSym) (hs : s src = xs ++ WSym.ssep :: rest) :
+    ∃ (w' : WSt), RunsTo wProgram (xs.length + 1) (wcfg self w s)
+      (wcfg cont w' (Function.update (Function.update (Function.update s src rest) d1
+        (xs.reverse ++ s d1)) d2 (xs.reverse ++ s d2))) :=
+  Proofs.Computability.Pds.Store.scanStore2_run hL hne1 hne2 hne3 xs hxs rest w s hs
+
+/-- **One tail, converted and filed**: the declaration records duplicated, the tail handed to
+the splitter, the mask written and filed into the slot — the frame ready for the next tail. -/
+theorem slotStep_run (states tgt : List (Nat ⊕ Nat)) (KQ : Nat) (ts : List (List Tok))
+    (accSyms frame : List WSym) (w : WSt)
+    (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ slotStepBound states.length tgt.length (encListWith encState tgt).length
+            (stateStore states).length (stateStore tgt).length KQ ∧
+      RunsTo wProgram j
+        (wcfg .t0 w (wska [] [] [] []
+          (stateStore states ++ WSym.ssep
+            :: (storeSyms (encListWith encState tgt :: ts) ++ WSym.dmark :: frame))
+          (WSym.esep :: accSyms) [] [] [] []))
+        (wcfg .t0 w' (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (storeSyms ts ++ WSym.dmark :: frame))
+          (WSym.esep :: (maskSyms (maskFor states tgt) ++ WSym.sep :: accSyms)) [] []
+          [] [])) :=
+  Proofs.Computability.Pds.Store.slotStep_run states tgt KQ ts accSyms frame w hKQ
+
+/-- **The loop**: one conversion per matching tail, the masks filed newest-first, and the slot
+made the store when the tails are spent. -/
+theorem slot_loop (states : List (Nat ⊕ Nat)) (KQ NT ST SS : Nat)
+    (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ)
+    (tgts : List (List (Nat ⊕ Nat))) (accSyms frame : List WSym) (w : WSt)
+    (hsz : ∀ T ∈ tgts, T.length ≤ NT ∧ (encListWith encState T).length ≤ ST
+      ∧ (stateStore T).length ≤ SS) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ tgts.length * slotStepBound states.length NT ST (stateStore states).length SS KQ
+          + (3 * (stateStore states).length
+            + 2 * (accSyms.length + tgts.length * (states.length + 2)) + 9) ∧
+      RunsTo wProgram j
+        (wcfg .t0 w (wska [] [] [] []
+          (stateStore states ++ WSym.ssep
+            :: (storeSyms (tgts.map (fun T => encListWith encState T))
+              ++ WSym.dmark :: frame)) (WSym.esep :: accSyms) [] [] [] []))
+        (whlt w' (wska [] []
+          (storeSyms ((tgts.reverse.map (maskFor states)).map maskToks) ++ accSyms) []
+          (stateStore states ++ WSym.ssep :: frame) [] [] [] [] [])) :=
+  Proofs.Computability.Pds.Store.slot_loop states KQ NT ST SS hKQ tgts accSyms frame w hsz
+
+/-- **One declaration's slot, as one machine run over the frozen store.** The slot the machine
+halts with is exactly the symbols a layer entry run reads for that declaration — produced from
+the encoded store, the declaration records and the head, with **no mask supplied** — and the
+frozen store and the declaration records come back, framed on the candidate stack. -/
+theorem slot_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (q : Nat ⊕ Nat) (γ : Nat) (W KQ NT ST SS : Nat) (tl : List WSym)
+    (hK : (edgeHead q γ).length ≤ W)
+    (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ W)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hsz : ∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+      ∧ (encListWith encState e.targets).length ≤ ST ∧ (stateStore e.targets).length ≤ SS) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ slotBound states.length NT ST (stateStore states).length SS KQ W
+            (A.edges.map encEdge).length (edgeStore A.edges).length
+            (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length
+            (Obligation.edgesFrom A q γ).length (edgeHead q γ).length ∧
+      RunsTo wProgram j
+        (wcfg .gcmp wStart (wska (keySyms (edgeHead q γ)) [] (edgeStore A.edges) []
+          (WSym.gmark :: (stateStore states ++ WSym.ssep :: tl)) [] [] [] [] []))
+        (whlt w' (wska [] [] (storeSyms ((edgeMasks states A q γ).map maskToks)) []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ tl)) [] [] [] [] [])) :=
+  Proofs.Computability.Pds.Store.slot_machine states A q γ W KQ NT ST SS tl hK hW hKQ hsz
 
 /-! ## The simulation
 
