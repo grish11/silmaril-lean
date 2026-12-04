@@ -2790,14 +2790,14 @@ theorem joinPairs_length (as bs : List (List Bool)) :
 one record per pair — so the configuration the candidate loop is handed has nothing on it but
 the accumulator and those records. -/
 theorem join_run (W : Nat) (as bs : List (List Bool)) (ha : ∀ a ∈ as, a.length = W)
-    (hb : ∀ b ∈ bs, b.length = W) (st sb cb cnd : List WSym) :
+    (hb : ∀ b ∈ bs, b.length = W) (st sb cb cnd : List WSym) (w : WSt) :
     ∃ (j : Nat) (w' : WSt), j ≤ joinBound W as.length bs.length ∧
       RunsTo wProgram j
-        (wcfg .jo1 wStart (wska [] [] st sb cnd cb (storeSyms (as.map maskToks)) []
+        (wcfg .jo1 w (wska [] [] st sb cnd cb (storeSyms (as.map maskToks)) []
           (storeSyms (bs.map maskToks)) []))
         (wcfg .loop w' (wska [] [] st sb
           (storeSyms ((joinPairs as bs).reverse.map maskToks) ++ cnd) cb [] [] [] [])) := by
-  obtain ⟨j1, w1, hj1, h1⟩ := outer_run W st sb cb as ha bs hb cnd wStart
+  obtain ⟨j1, w1, hj1, h1⟩ := outer_run W st sb cb as ha bs hb cnd w
   have h2 := drain_run (src := WStk.npre) (self := WLbl.jdone) (cont := WLbl.loop) rfl
     (storeSyms (bs.map maskToks)) w1
     (wska [] [] st sb (storeSyms ((joinPairs as bs).reverse.map maskToks) ++ cnd) cb [] []
@@ -2825,7 +2825,7 @@ theorem joinStep_run (W : Nat) (as bs : List (List Bool)) (acc : List (List Tok)
           (storeSyms (bs.map maskToks)) []))
         (wcfg .over w' (wsk [] [] (storeSyms
           (insertAllRec ((joinPairs as bs).reverse.map maskToks) acc)) [] [] [])) := by
-  obtain ⟨j1, w1, hj1, h1⟩ := join_run W as bs ha hb (storeSyms acc) [] [] []
+  obtain ⟨j1, w1, hj1, h1⟩ := join_run W as bs ha hb (storeSyms acc) [] [] [] wStart
   simp only [List.append_nil] at h1
   have hwidth : ∀ c ∈ ((joinPairs as bs).reverse.map maskToks), c.length ≤ W := by
     intro c hc
@@ -3228,5 +3228,99 @@ theorem storeSyms_no_ssep :
         rw [h']
         exact fun hc => by simp at hc
     · exact ih x h
+
+/-- **One iteration of the fold.** The accumulator becomes the join's first operand, the next
+option store its second, the binary step runs, and the deduplicated result is on the store stack
+with the rest of the sequence still below the candidates. -/
+theorem foldStep_run (W : Nat) (accM optM : List (List Bool)) (rest : List WSym)
+    (hacc : ∀ a ∈ accM, a.length = W) (hopt : ∀ b ∈ optM, b.length = W) (w : WSt) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ joinStepBound W accM.length optM.length 0
+        + 2 * (accM.length * (W + 1)) + 2 * (optM.length * (W + 1)) + 6 ∧
+      RunsTo wProgram j
+        (wcfg .over w (wska [] [] (storeSyms (accM.map maskToks)) []
+          (storeSyms (optM.map maskToks) ++ WSym.ssep :: rest) [] [] [] [] []))
+        (wcfg .over w' (wska [] [] (storeSyms
+          (insertAllRec ((joinPairs accM optM).reverse.map maskToks) [])) [] rest [] [] [] []
+          [])) := by
+  have hwidthA : ∀ r ∈ accM.map maskToks, r.length ≤ W := by
+    intro r hr
+    obtain ⟨m, hm, hmr⟩ := List.mem_map.1 hr
+    rw [← hmr, maskToks_length, hacc m hm]
+  have hwidthB : ∀ r ∈ optM.map maskToks, r.length ≤ W := by
+    intro r hr
+    obtain ⟨m, hm, hmr⟩ := List.mem_map.1 hr
+    rw [← hmr, maskToks_length, hopt m hm]
+  have hlenA : (storeSyms (accM.map maskToks)).length ≤ accM.length * (W + 1) := by
+    have h := storeSyms_length_le W (accM.map maskToks) hwidthA
+    rw [List.length_map] at h
+    exact h
+  have hlenB : (storeSyms (optM.map maskToks)).length ≤ optM.length * (W + 1) := by
+    have h := storeSyms_length_le W (optM.map maskToks) hwidthB
+    rw [List.length_map] at h
+    exact h
+  obtain ⟨x, xs, hcons⟩ : ∃ x xs,
+      storeSyms (optM.map maskToks) ++ WSym.ssep :: rest = x :: xs := by
+    cases hst : storeSyms (optM.map maskToks) with
+    | nil => exact ⟨WSym.ssep, rest, by simp⟩
+    | cons y ys => exact ⟨y, ys ++ WSym.ssep :: rest, by simp⟩
+  have h1 := step_over_cons w (wska [] [] (storeSyms (accM.map maskToks)) []
+    (storeSyms (optM.map maskToks) ++ WSym.ssep :: rest) [] [] [] [] []) x xs
+    (by rw [wska_at_cand, hcons])
+  have h2 := xfer_run (src := WStk.str) (dst := WStk.cbk) (self := WLbl.f1) (cont := WLbl.f2)
+    (upd := fun w => { w with sym := none }) rfl (by decide)
+    (storeSyms (accM.map maskToks)) { w with sym := some x }
+    (wska [] [] (storeSyms (accM.map maskToks)) []
+      (storeSyms (optM.map maskToks) ++ WSym.ssep :: rest) [] [] [] [] []) rfl
+  simp only [wska_at_cbk, wska_str, wska_cbk, List.append_nil] at h2
+  have h3 := xfer_run (src := WStk.cbk) (dst := WStk.out) (self := WLbl.f2) (cont := WLbl.f3)
+    (upd := fun w => { w with sym := none }) rfl (by decide)
+    (storeSyms (accM.map maskToks)).reverse ⟨none, w.eq, w.hit⟩
+    (wska [] [] [] [] (storeSyms (optM.map maskToks) ++ WSym.ssep :: rest)
+      (storeSyms (accM.map maskToks)).reverse [] [] [] []) rfl
+  simp only [wska_at_out, wska_cbk, wska_out, List.reverse_reverse, List.length_reverse,
+    List.append_nil] at h3
+  obtain ⟨w4, h4⟩ := scanStore_run (src := WStk.cand) (dst := WStk.cbk) (self := WLbl.f3)
+    (cont := WLbl.f3b) rfl (by decide) (storeSyms (optM.map maskToks))
+    (storeSyms_no_ssep _) rest ⟨none, w.eq, w.hit⟩
+    (wska [] [] [] [] (storeSyms (optM.map maskToks) ++ WSym.ssep :: rest) []
+      (storeSyms (accM.map maskToks)) [] [] []) rfl
+  simp only [wska_at_cbk, wska_cand, wska_cbk, List.append_nil] at h4
+  have h5 := step_f3b w4 (wska [] [] [] [] rest (storeSyms (optM.map maskToks)).reverse
+    (storeSyms (accM.map maskToks)) [] [] [])
+  simp only [wska_at_cand, wska_cand] at h5
+  have h6 := xfer_run (src := WStk.cbk) (dst := WStk.npre) (self := WLbl.f4)
+    (cont := WLbl.jo1) (upd := fun w => { w with sym := none }) rfl (by decide)
+    (storeSyms (optM.map maskToks)).reverse w4
+    (wska [] [] [] [] (WSym.ssep :: rest) (storeSyms (optM.map maskToks)).reverse
+      (storeSyms (accM.map maskToks)) [] [] []) rfl
+  simp only [wska_at_npre, wska_cbk, wska_npre, List.reverse_reverse, List.length_reverse,
+    List.append_nil] at h6
+  obtain ⟨j7, w7, hj7, h7⟩ := join_run W accM optM hacc hopt [] [] [] (WSym.ssep :: rest)
+    ⟨none, w4.eq, w4.hit⟩
+  have hwidthP : ∀ c ∈ ((joinPairs accM optM).reverse.map maskToks), c.length ≤ W := by
+    intro c hc
+    obtain ⟨m, hm, hmc⟩ := List.mem_map.1 hc
+    have hm' : m ∈ joinPairs accM optM := List.mem_reverse.1 hm
+    rw [joinPairs, List.mem_flatMap] at hm'
+    obtain ⟨a, hain, hb'⟩ := hm'
+    obtain ⟨b, hbin, hor⟩ := List.mem_map.1 hb'
+    rw [← hmc, maskToks_length, ← hor, orMask_length a b (by
+      rw [hacc a hain, hopt b hbin]), hacc a hain]
+  obtain ⟨j8, w8, hj8, h8⟩ := union_run W (StopMark.mark rest)
+    ((joinPairs accM optM).reverse.map maskToks) [] [] w7 (by simp) hwidthP (by simp)
+  simp only [storeSyms, List.flatMap_nil] at h8
+  rw [← wsk_eq] at h7
+  rw [wsk_eq] at h8
+  have hchain := RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans
+    (RunsTo.trans (RunsTo.trans (RunsTo.one h1) h2) h3) h4) (RunsTo.one h5)) h6) h7) h8
+  refine ⟨_, _, ?_, hchain⟩
+  rw [joinStepBound]
+  have hmul : ((joinPairs accM optM).reverse.map maskToks).length
+      = accM.length * optM.length := by
+    rw [List.length_map, List.length_reverse, joinPairs_length]
+  rw [hmul] at hj8
+  simp only [List.length_nil] at hj8
+  omega
 
 end Silmaril.Proofs.Computability.Pds.Store

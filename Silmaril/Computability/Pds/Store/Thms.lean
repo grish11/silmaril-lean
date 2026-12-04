@@ -308,14 +308,14 @@ theorem pair_run (st sb cb jA : List WSym) (a b : List Bool) (hlen : a.length = 
 back empty, and the candidate stack holds one record per pair — so what the candidate loop is
 handed is the accumulator and those records and nothing else. -/
 theorem join_run (W : Nat) (as bs : List (List Bool)) (ha : ∀ a ∈ as, a.length = W)
-    (hb : ∀ b ∈ bs, b.length = W) (st sb cb cnd : List WSym) :
+    (hb : ∀ b ∈ bs, b.length = W) (st sb cb cnd : List WSym) (w : WSt) :
     ∃ (j : Nat) (w' : WSt), j ≤ joinBound W as.length bs.length ∧
       RunsTo wProgram j
-        (wcfg .jo1 wStart (wska [] [] st sb cnd cb (storeSyms (as.map maskToks)) []
+        (wcfg .jo1 w (wska [] [] st sb cnd cb (storeSyms (as.map maskToks)) []
           (storeSyms (bs.map maskToks)) []))
         (wcfg .loop w' (wska [] [] st sb
           (storeSyms ((joinPairs as bs).reverse.map maskToks) ++ cnd) cb [] [] [] [])) :=
-  Proofs.Computability.Pds.Store.join_run W as bs ha hb st sb cb cnd
+  Proofs.Computability.Pds.Store.join_run W as bs ha hb st sb cb cnd w
 
 /-- **One fold step**: the join, then the candidate loop that deduplicates its `NA * NB` records
 into the accumulator. -/

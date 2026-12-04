@@ -665,6 +665,13 @@ fold's accumulators inside `2 ^ states.length` (`Thms.join_length_le_two_pow`). 
 def joinPairs (as bs : List (List Bool)) : List (List Bool) :=
   as.flatMap fun a => bs.map fun b => orMask a b
 
+/-- **The fold, on masks**: one deduplicated binary join per option store, each reading the
+accumulator the last one left. This is `Obligation.joinAll`'s shape, and
+`Thms.joinAll_machine` is the machine running it. -/
+def foldMasks : List (List (List Bool)) → List (List Bool) → List (List Bool)
+  | [], accM => accM
+  | optM :: rest, accM => foldMasks rest (insertAllMask (joinPairs accM optM).reverse [])
+
 /-! ## The bounds
 
 Every bound is a polynomial in the **storage the operation is handed**: the store's symbol
@@ -730,7 +737,7 @@ def joinStepBound (W NA NB NACC : Nat) : Nat :=
 operand, the next option store into its second, and the binary step — at the largest the
 accumulator can ever be, which canonicality caps at `2 ^ W`. -/
 def foldStepBound (W NB : Nat) : Nat :=
-  joinStepBound W (2 ^ W) NB 0 + 2 * (2 ^ W * (W + 1)) + 2 * (NB * (W + 1)) + 5
+  joinStepBound W (2 ^ W) NB 0 + 2 * (2 ^ W * (W + 1)) + 2 * (NB * (W + 1)) + 6
 
 /-- **The whole fold**: one iteration per option store, and the loop head's last look. -/
 def joinAllBound (W NB M : Nat) : Nat := M * foldStepBound W NB + 1
