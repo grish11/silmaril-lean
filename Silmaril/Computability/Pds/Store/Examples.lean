@@ -1753,3 +1753,54 @@ example : Obligation.joinAll jstates (fun _ : Nat ⊕ Nat => ([] : List (List (N
 
 
 end Silmaril.Computability.Pds.Store.Examples
+
+/-! ## One rule target, end to end: the raw record and a carried accumulator
+
+These are the runs the two routing changes were for. The input is a canonical rule record's head
+and one target — its location and its counted replacement word — the declaration records twice,
+the frozen edge store, and a **nonidentity carried accumulator**; the continuation is asked for on
+the head's backup, which is the whole of the caller's request.
+
+The machine slices the word out, turns it around, builds the base layer, runs the dynamic program,
+and — the frame carrying the rule continuation's mark — routes its own finish into the target step
+instead of halting: the location dug out of the head, its mask written, that location's entry
+gathered out of the suffix table just computed, and the entry folded into the accumulator. -/
+
+/-- The entry: nothing prepared, and the accumulator framed below the word. -/
+def rentry (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (src pp ntg loc : Nat) (push : List Nat) (accT : List (List (Nat ⊕ Nat)))
+    (tail : List WSym) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .n0 wStart (wska [] [] [] []
+    (stateStore sts ++ WSym.ssep :: (stateStore sts ++ WSym.ssep
+      :: (edgeStore A.edges ++ WSym.esep
+        :: (ruleHeadSyms src pp ntg loc ++ (wordSyms push
+          ++ (storeSyms ((accT.map (maskFor sts)).map maskToks) ++ WSym.ssep :: tail))))))
+    [] [] [] [] [WSym.rmark])
+
+/-- What the run should leave: this location's entry of the suffix table its own word leads to,
+folded into the carried accumulator. -/
+def rresult (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (loc : Nat)
+    (push : List Nat) (accT : List (List (Nat ⊕ Nat))) : List (List Tok) :=
+  (foldMasks (selectStores (maskFor sts [Sum.inl loc]) (nexp sts A push))
+    (accT.map (maskFor sts))).map maskToks
+
+/-- And what it denotes. -/
+def rsets (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (loc : Nat)
+    (push : List Nat) (accT : List (List (Nat ⊕ Nat))) : List (List (Nat ⊕ Nat)) :=
+  (foldMasks (selectStores (maskFor sts [Sum.inl loc]) (nexp sts A push))
+    (accT.map (maskFor sts))).map (maskOf sts)
+
+/-- What we observe at the halt: the joined accumulator on the store stack, and the **residual
+frame** — this target's suffix table, the declaration records, the frozen edge store, the rest of
+the rule's head and the untouched trailer — with every borrowed stack empty. -/
+def robs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (src pp ntg loc : Nat) (push : List Nat) (accT : List (List (Nat ⊕ Nat)))
+    (tail : List WSym) (n : Nat) : Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (rentry sts A src pp ntg loc push accT tail)).map fun c =>
+    (c.l.isNone, c.stk WStk.str == storeSyms (rresult sts A loc push accT),
+      c.stk WStk.cand == layerSyms (nexp sts A push)
+        ++ (stateStore sts ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+          :: ((encNat src ++ encNat pp ++ encNat ntg).map WSym.tok ++ tail))),
+      c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
+        && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
+        && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
