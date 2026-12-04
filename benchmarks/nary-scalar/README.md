@@ -65,10 +65,44 @@ the sizes benchmarked here.  See the caveats section below.
 
 ---
 
+## Decoder pin
+
+Results in `results-2026-12-04-kernel.csv` were measured against:
+
+| item | value |
+|------|-------|
+| NTree/NTokens/NBytes commit | `351674395e63c8abf1931dd3f08598433f9e8662` |
+| commit subject | `prelude/n-ary-storage: add NTree, NTokens, NBytes with routing proofs` |
+| commit date | 2026-12-01 |
+| toolchain | `leanprover/lean4:nightly-2026-11-05` |
+
+If the decoder is updated, re-run and add a new dated CSV.  The packed-byte /
+segment-tree benchmark sub-session pins its KBytes decoder commit independently.
+
+---
+
+## Shared harness APIs
+
+`benchmarks/harness.py` exports `HARNESS`, `corpus_bytes(n)` and `corpus(n_lines)`
+for reuse by other sub-sessions.  The n-ary bench keeps a self-contained inline
+copy so it runs without importing across benchmark directories.
+
+**CSV column contract** (for comparison with other sub-sessions):
+
+```
+rep, arity, query, bytes, run, status, baseline_ms, first_ms, second_ms, wall_s, max_rss_kib
+```
+
+- `first_ms` / `second_ms`: kernel time in ms for the first and second `#kernel_time` call
+- `baseline_ms`: kernel time for `#kernel_time 1 = 1` (empty proof)
+- `status`: `ok` | `timeout` | `deep-recursion` | `evaluates-to-false` | `error`
+
+---
+
 ## Results
 
 Measured on this machine; `first_ms` = second `addDecl` call; runs = 2 each.
-All 192 cases passed with `status = ok`.
+All 288 cases (N = 32, 128, 512) passed with `status = ok`.
 
 ### N=32 bytes, kernel `first_ms` (median of 2 runs)
 
@@ -95,6 +129,19 @@ All 192 cases passed with `status = ok`.
 | `nbytes1b2` | 2 | 1.4 | 1.7 | 1.9 | 0.5 | 0.2 | 29.4 |
 | `nbytes1b4` | 4 | 1.2 | 1.7 | 2.0 | 0.6 | 0.2 | 23.8 |
 | `nbytes1b8` | 8 | 1.5 | 1.5 | 2.3 | 0.8 | 0.2 | 18.6 |
+
+### N=512 bytes, kernel `first_ms` (median of 2 runs)
+
+| representation | arity | get0 | getMid | getEnd | getOOB | count | wf |
+|----------------|-------|-----:|-------:|-------:|-------:|------:|---:|
+| `ntok2` | 2 | 2.3 | 2.4 | 2.6 | 0.7 | 0.2 | 83.6 |
+| `ntok4` | 4 | 1.8 | 1.6 | 3.0 | 0.6 | 0.2 | 61.4 |
+| `ntok8` | 8 | 1.2 | 1.5 | 2.7 | 0.8 | 0.2 | 59.2 |
+| `ntokFlat` | N | 0.9 | 15.9 | 31.5 | 15.2 | 0.2 | 54.2 |
+| `ntokFin2` | 2 | 1.8 | 1.9 | 2.4 | 0.5 | 0.2 | 87.0 |
+| `nbytes1b2` | 2 | 1.8 | 1.8 | 3.1 | 0.6 | 0.2 | 92.5 |
+| `nbytes1b4` | 4 | 1.5 | 1.5 | 2.2 | 0.6 | 0.2 | 55.3 |
+| `nbytes1b8` | 8 | 1.0 | 1.6 | 2.8 | 0.9 | 0.2 | 61.0 |
 
 Times in milliseconds, `first_ms` column.  Baseline (empty proof `1 = 1`) ≈ 0.15 ms.
 
@@ -162,11 +209,12 @@ Run the repro commands below on your own machine for comparable numbers.
 ## Repro
 
 ```bash
-# 1. Build imports
+# 1. Build imports (verify decoder commit if re-pinning)
+git show 351674395e63c8abf1931dd3f08598433f9e8662 --format="%H %s" -s
 ~/.elan/bin/lake build +Silmaril.Prelude.NTokens.Thms +Silmaril.Prelude.NBytes.Thms
 
-# 2. Run benchmark (all reps, N=32,128, 2 runs each)
-python3 -I benchmarks/nary-scalar/bench.py kernel --bytes 32,128 --runs 2 \
+# 2. Run benchmark (all reps, all measured sizes, 2 runs each)
+python3 -I benchmarks/nary-scalar/bench.py kernel --bytes 32,128,512 --runs 2 \
   > my-results.csv 2>bench-err.log
 
 # 3. Summarize as markdown table
@@ -176,12 +224,17 @@ python3 -I benchmarks/nary-scalar/bench.py summarize < my-results.csv
 python3 -I benchmarks/nary-scalar/bench.py kernel --bytes 32 --runs 1 \
   --reps ntok2 --queries get0 --keep /tmp/nary-cases
 cat /tmp/nary-cases/ntok2-get0-32.lean
+
+# 5. Import the shared harness from another benchmark script
+#    python3 -I other-bench.py  (which does: import sys; sys.path.insert(0, "benchmarks"); from harness import HARNESS, corpus_bytes)
 ```
 
-Toolchain: `leanprover/lean4:nightly-2026-11-05` (see `lean-toolchain`).
+Toolchain: `leanprover/lean4:nightly-2026-11-05` (see `lean-toolchain`).  
+Decoder: NTokens/NBytes at `351674395e` (see **Decoder pin** above).
 
 The raw CSV is at [`results-2026-12-04-kernel.csv`](results-2026-12-04-kernel.csv).
 Columns: `rep, arity, query, bytes, run, status, baseline_ms, first_ms, second_ms, wall_s, max_rss_kib`.
+Sizes: N = 32, 128, 512 bytes; 288 total rows, all `ok`.
 
 ---
 
@@ -191,5 +244,6 @@ Columns: `rep, arity, query, bytes, run, status, baseline_ms, first_ms, second_m
 |------|-------------|
 | `Defs.lean` | Lean source: builder functions, 8-byte sample literals, kernel-verified agreement examples |
 | `bench.py` | Python benchmark: literal generator, `#kernel_time` harness runner, CSV output |
-| `results-2026-12-04-kernel.csv` | Raw results (192 cases, all ok) |
+| `results-2026-12-04-kernel.csv` | Raw results (288 cases at N=32/128/512, all ok) |
 | `README.md` | This file |
+| `../harness.py` | Shared harness: `HARNESS`, `corpus_bytes`, `corpus`, decoder commit pin |

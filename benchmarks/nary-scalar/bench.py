@@ -37,7 +37,19 @@ from bytes via builder functions) is not measured here because the builder funct
 Defs.lean require more kernel reductions than the depth limit allows for large inputs.
 See README.md for details.
 
-The `#kernel_time` harness is shared with benchmarks/measured-text/bench.py.
+The `#kernel_time` harness is shared with benchmarks/measured-text/bench.py and
+exported from benchmarks/harness.py for reuse by other benchmark sub-sessions.
+
+Decoder pin
+-----------
+Results in results-2026-12-04-kernel.csv were measured with:
+  NTree/NTokens/NBytes decoder commit 351674395e63c8abf1931dd3f08598433f9e8662
+  ("prelude/n-ary-storage: add NTree, NTokens, NBytes with routing proofs", 2026-12-01)
+  toolchain leanprover/lean4:nightly-2026-11-05
+
+If the decoder changes, re-run with the new toolchain and add a new dated CSV.
+The new packed-byte/segment-tree sub-session should pin its KBytes decoder commit
+independently.
 """
 from pathlib import Path
 import argparse
@@ -55,6 +67,10 @@ import time
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 
+# Decoder commit: NTokens / NBytes implementation measured against.
+# See benchmarks/harness.py for the shared harness APIs.
+NTREE_DECODER_COMMIT = "351674395e63c8abf1931dd3f08598433f9e8662"
+
 # Representations: (name, type, arity, ntree_type)
 #   ntree_type: "ntok" for NTokens UInt8, "nbytes1b" for NBytes single-byte leaves
 REPS = [
@@ -69,7 +85,8 @@ REPS = [
 ]
 QUERIES = ["get0", "getMid", "getEnd", "getOOB", "count", "wf"]
 
-# ---- #kernel_time / #kernel_refl harness (shared with measured-text) ----
+# ---- #kernel_time / #kernel_refl harness (see benchmarks/harness.py) ----
+# Reproduced inline so this script is self-contained.
 
 HARNESS = r"""
 open Lean Elab Term Meta in
@@ -96,14 +113,15 @@ elab "#kernel_refl " name:ident " : " claim:term : command => Command.liftTermEl
   addDecl (.thmDecl { name := name.getId, levelParams := [], type, value })
 """
 
-# ---- Corpus generator (identical to measured-text/bench.py) ----
+# ---- Corpus generator (see benchmarks/harness.py for canonical source) ----
+# seed 12345 (lcg), JSONL lines ~50-84 bytes each.
 
 VOCAB = [b"alpha", b"beta", b"gamma", b"delta", b"epsilon", b"zeta", b"eta", b"theta",
          b"iota", b"kappa", b"lambda", b"mu"]
 
 
 def corpus(n_lines):
-    """JSONL-like logical lines, LF-terminated, deterministic."""
+    """JSONL-like logical lines, LF-terminated, deterministic from seed 12345."""
     out, state = [], 12345
     for i in range(n_lines):
         state = (state * 1103515245 + 12345) % (1 << 31)
@@ -114,12 +132,9 @@ def corpus(n_lines):
 
 
 def corpus_bytes(n_bytes):
-    """Return approximately `n_bytes` bytes from the corpus generator.
-    Returns exact n_bytes bytes (truncated or padded)."""
-    # Each line is roughly 50-84 bytes.  Overshoot and truncate.
+    """Return exactly `n_bytes` bytes from the deterministic corpus generator."""
     lines = max(1, n_bytes // 50 + 2)
-    bs = corpus(lines)[:n_bytes]
-    return bs
+    return corpus(lines)[:n_bytes]
 
 
 # ---- Tree literal builders ----
