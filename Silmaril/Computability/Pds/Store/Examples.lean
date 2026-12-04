@@ -154,4 +154,131 @@ example : (edgeStore (satCandidates states sys A0)).length = 16 := by decide
 
 example : (edgeKey e2).length = 9 := by decide
 
+
+/-! ## Generating a round's candidates from a frozen table
+
+The expensive half of a saturation round is reading the table. Here the machine reads a
+four-record table once and emits the candidates a one-target, one-letter rule proposes —
+nondeterministically **two** of them, because two stored edges read the same letter from the same
+state with different obligations — while the records that do not match are passed over and the
+table is put back exactly. -/
+
+/-- Three declared states, one control root. -/
+def gstates : List (Nat ⊕ Nat) := [Sum.inl 1, Sum.inr 0, Sum.inr 1]
+
+/-- The same source and letter, different obligations: the two choices a lead set has. -/
+def eA : Edge (Nat ⊕ Nat) Nat := ⟨Sum.inl 1, 0, [Sum.inr 0]⟩
+
+def eB : Edge (Nat ⊕ Nat) Nat := ⟨Sum.inl 1, 0, [Sum.inr 1]⟩
+
+/-- A different source — passed over. -/
+def eC : Edge (Nat ⊕ Nat) Nat := ⟨Sum.inr 0, 0, []⟩
+
+/-- The same source, a different letter — also passed over. -/
+def eD : Edge (Nat ⊕ Nat) Nat := ⟨Sum.inl 1, 1, [Sum.inr 0]⟩
+
+/-- The table the round starts from. -/
+def gA0 : Automaton (Nat ⊕ Nat) Nat := { edges := [eA, eB, eC, eD], final := [Sum.inr 0] }
+
+/-- A rule with one target whose replacement word is one letter: `⟨2, 3⟩ ↪ ⟨1, [0]⟩`. -/
+def grule : Rule Nat Nat := ⟨2, 3, [⟨1, [0]⟩]⟩
+
+/-- The head the scan matches, and the head it writes. -/
+def gk : List Tok := edgeHead (Sum.inl 1) 0
+
+def gp : List Tok := edgeHead (Sum.inl 2) 3
+
+/-- **What the machine generates is the round's candidate list.** Computed, not asserted. -/
+example : genEdges (Sum.inl 1) 0 2 3 gA0.edges = satCandidates gstates ⟨[grule]⟩ gA0 := by decide
+
+example : satCandidates gstates ⟨[grule]⟩ gA0
+    = [⟨Sum.inl 2, 3, [Sum.inr 0]⟩, ⟨Sum.inl 2, 3, [Sum.inr 1]⟩] := by decide
+
+/-- The stored obligation lists are canonical, which is the hypothesis `Thms.round_edges`
+needs — and what the validator decides. -/
+example : gA0.edges.all (fun e => decide (e.targets = Saturation.canon gstates e.targets))
+    = true := by decide
+
+/-- Every record here is at most twelve tokens, and so are the two heads. -/
+example : (gA0.edges.map (fun e => (encEdge e).length), gk.length, gp.length)
+    = ([8, 9, 4, 9], 4, 8) := by decide
+
+/-! ### The generation step
+
+A hundred and fifty-four transitions: four records read, two matched and reheaded, the table
+back where it was. -/
+
+/-- The scan's entry: the head on the key, the frozen table on the store, the new head on its
+own stack. -/
+def genEntry (kk pp : List Tok) (es : List (Edge (Nat ⊕ Nat) Nat)) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .gcmp wStart (wska (keySyms kk) [] (edgeStore es) [] [] [] [] [] (keySyms pp).reverse [])
+
+/-- What we observe: the label, the generated records, the table, and the head. -/
+def gobs (c0 : TM2.Cfg wAlph WLbl WSt) (kk : List Tok) (es : List (Edge (Nat ⊕ Nat) Nat))
+    (n : Nat) : Option (Option WLbl × List WSym × Bool × Bool) :=
+  (runSteps wProgram n c0).map fun c =>
+    (c.l, c.stk WStk.out, c.stk WStk.str == edgeStore es, c.stk WStk.key == keySyms kk)
+
+example : gobs (genEntry gk gp gA0.edges) gk gA0.edges 154
+    = some (some .gmv, edgeStore (genEdges (Sum.inl 1) 0 2 3 gA0.edges).reverse, true, true) := by
+  decide
+
+/-- The generated records are the two candidates, nineteen and eight symbols' worth. -/
+example : (edgeStore (genEdges (Sum.inl 1) 0 2 3 gA0.edges).reverse).length = 27 := by decide
+
+/-- **The dead case**: a head no record carries. Ninety-seven transitions, nothing generated,
+the table intact. -/
+example : gobs (genEntry (edgeHead (Sum.inl 9) 0) gp gA0.edges) (edgeHead (Sum.inl 9) 0)
+      gA0.edges 97 = some (some .gmv, [], true, true) := by decide
+
+example : genEdges (Sum.inl 9) 0 2 3 gA0.edges = [] := by decide
+
+/-- **The empty table**: five transitions, and the scan is over. -/
+example : gobs (genEntry gk gp []) gk [] 5 = some (some .gmv, [], true, true) := by decide
+
+/-- The bound is explicit, and it holds with room. -/
+example : genBound 12 gk.length gp.length gA0.edges.length = 381 := by decide
+
+/-! ### The whole round
+
+Generation, the handover, and the candidate loop: the table the machine halts with is the old
+table with the round's candidates inserted. -/
+
+/-- What we observe at a halt: the table. -/
+def robs (c0 : TM2.Cfg wAlph WLbl WSt) (n : Nat) : Option (Bool × List WSym) :=
+  (runSteps wProgram n c0).map fun c => (c.l.isNone, c.stk WStk.str)
+
+example : robs (genEntry gk gp gA0.edges) 709
+    = some (true, edgeStore (insertAll (genEdges (Sum.inl 1) 0 2 3 gA0.edges).reverse
+      gA0.edges)) := by decide
+
+/-- Six records: the four it started with and the two it derived. -/
+example : (insertAll (genEdges (Sum.inl 1) 0 2 3 gA0.edges).reverse gA0.edges).length = 6 := by
+  decide
+
+/-- **And that table is the round's**, member for member. -/
+example : (insertAll (genEdges (Sum.inl 1) 0 2 3 gA0.edges).reverse gA0.edges).all
+    (fun x => decide (x ∈ (Saturation.satStep gstates ⟨[grule]⟩ gA0).edges)) = true := by decide
+
+example : (Saturation.satStep gstates ⟨[grule]⟩ gA0).edges.all
+    (fun x => decide (x ∈ insertAll (genEdges (Sum.inl 1) 0 2 3 gA0.edges).reverse gA0.edges))
+    = true := by decide
+
+/-- **Duplicate suppression after generation**: a table that already contains the candidate the
+round derives from it grows by nothing. -/
+example : robs (genEntry gk gp [eA, ⟨Sum.inl 2, 3, [Sum.inr 0]⟩]) 264
+    = some (true, edgeStore [eA, ⟨Sum.inl 2, 3, [Sum.inr 0]⟩]) := by decide
+
+example : insertAll (genEdges (Sum.inl 1) 0 2 3 [eA, ⟨Sum.inl 2, 3, [Sum.inr 0]⟩]).reverse
+      [eA, ⟨Sum.inl 2, 3, [Sum.inr 0]⟩] = [eA, ⟨Sum.inl 2, 3, [Sum.inr 0]⟩] := by decide
+
+/-- **The dead round**: nothing generated, nothing inserted. -/
+example : robs (genEntry (edgeHead (Sum.inl 9) 0) gp gA0.edges) 123
+    = some (true, edgeStore gA0.edges) := by decide
+
+/-- And the empty round. -/
+example : robs (genEntry gk gp []) 23 = some (true, []) := by decide
+
+example : roundBound 12 gk.length gp.length gA0.edges.length = 5880 := by decide
+
 end Silmaril.Computability.Pds.Store.Examples
