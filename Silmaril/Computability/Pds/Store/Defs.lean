@@ -292,9 +292,9 @@ inductive WLbl where
   | y0
   /-- Park the masks still to read, -/
   | d0
-  /-- mark the end of the entry just finished, -/
+  /-- emit the entry just finished into the layer being built, -/
   | d1
-  /-- emit it into the layer being built, -/
+  /-- mark its end, -/
   | d2
   /-- mark the end of the masks, -/
   | d3
@@ -676,8 +676,8 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   -- masks is what hands control back here.
   | .y0 => scanSeq .cand .sbk .y0 .d5
   | .d0 => scanSeq .cand .pbk .d0 .d1
-  | .d1 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .d2)
-  | .d2 => xfer .str .cand .d2 .d3 (fun w => { w with sym := none })
+  | .d1 => xfer .str .cand .d1 .d2 (fun w => { w with sym := none })
+  | .d2 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .d3)
   | .d3 => TM2.Stmt.push .cand (fun _ => .esep) (TM2.Stmt.goto fun _ => .d4)
   | .d4 => xfer .pbk .cand .d4 .d5 (fun w => { w with sym := none })
   | .d5 => TM2.Stmt.pop .cand (fun w v => { w with sym := v })
@@ -1071,6 +1071,6 @@ def layerStepBound (W NB SL SQ K : Nat) : Nat :=
 /-- **A whole one-letter layer**: one declaration at a time, then the pass that turns the layer
 being built into the store and puts the frozen layer back. `N` is the declaration count. -/
 def layerBound (W NB SL SQ K N : Nat) : Nat :=
-  N * layerStepBound W NB SL SQ K + (N * (2 ^ W * (W + 1) + 1) + SL + 4)
+  N * layerStepBound W NB SL SQ K + (N * (2 ^ W * (W + 1) + 1) + 2 * SL + 6)
 
 end Silmaril.Computability.Pds.Store
