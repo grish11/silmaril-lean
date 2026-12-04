@@ -542,6 +542,285 @@ theorem d_letCmp {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, 
   exact RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans
     (RunsTo.trans hdup hrun1) hrun2) hsrc) hclr) hcz) hscan) hfin
 
+/-! ## The pass's control: the verdicts, the advances and the handover -/
+
+/-- **The next declared state**: the state index advances and the round's countdown is
+reloaded. -/
+theorem d_advJ (bs : List Bool) (i k j : Nat) :
+    RunsTo clProgram (1 + (bs.length + 1) + (j + 2) + (j + 2))
+      (cfg .start (QLbl.sw .s9 .jup) [] bs.reverse (cst i k j 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.lst (.ls' .s9 .dstates) LPos.l1) bs []
+        (cst i k (j + 1) (j + 1) 0 0 0 0 0 0)) := by
+  have hjup : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s9 .jup) [] bs.reverse (cst i k j 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s9 .rstA) [] bs.reverse (cst i k (j + 1) 0 0 0 0 0 0 0)) := by
+    have h' := Table.step_push (M := clProgram) (QLbl.sw .s9 .jup) (QLbl.sw .s9 .rstA)
+      (d := Ctr.cur) rfl .start [] bs.reverse (cst i k j 0 0 0 0 0 0 0)
+    rw [cst_cur_val, show (() :: List.replicate j ()) = List.replicate (j + 1) () from
+      (List.replicate_succ ..).symm, cst_cur] at h'
+    exact RunsTo.one h'
+  have hrst : RunsTo clProgram (bs.length + 1)
+      (cfg .start (QLbl.sw .s9 .rstA) [] bs.reverse (cst i k (j + 1) 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s9 .dupI) bs [] (cst i k (j + 1) 0 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.restore_run (M := clProgram)
+      (L := QLbl.sw .s9 .rstA) (cont := QLbl.sw .s9 .dupI) rfl bs.reverse .start []
+      (cst i k (j + 1) 0 0 0 0 0 0 0)
+    rw [List.reverse_reverse, List.append_nil, List.length_reverse] at h'
+    exact h'
+  have hdup : RunsTo clProgram (j + 2)
+      (cfg .start (QLbl.sw .s9 .dupI) bs [] (cst i k (j + 1) 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s9 .cpI) bs [] (cst i k 0 (j + 1) (j + 1) 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.dup_run (M := clProgram)
+      (L := QLbl.sw .s9 .dupI) (cont := QLbl.sw .s9 .cpI) (src := Ctr.cur) (d₁ := Ctr.skip)
+      (d₂ := Ctr.bk3) rfl (by decide) (by decide) (by decide) (j + 1) .start bs []
+      (cst i k (j + 1) 0 0 0 0 0 0 0) rfl
+    have e1 : cst i k (j + 1) 0 0 0 0 0 0 0 Ctr.skip = ([] : List Unit) := rfl
+    have e2 : cst i k (j + 1) 0 0 0 0 0 0 0 Ctr.bk3 = ([] : List Unit) := rfl
+    rw [e1, e2, cst_cur_nil, List.append_nil, cst_skip, cst_bk3] at h'
+    rw [show j + 2 = (j + 1) + 1 from by omega]
+    exact h'
+  have hcp : RunsTo clProgram (j + 2)
+      (cfg .start (QLbl.sw .s9 .cpI) bs [] (cst i k 0 (j + 1) (j + 1) 0 0 0 0 0))
+      (cfg .start (QLbl.lst (.ls' .s9 .dstates) LPos.l1) bs []
+        (cst i k (j + 1) (j + 1) 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.copy_run (M := clProgram)
+      (L := QLbl.sw .s9 .cpI) (cont := QLbl.lst (.ls' .s9 .dstates) LPos.l1) (src := Ctr.bk3)
+      (dst := Ctr.cur) rfl (by decide) (j + 1) .start bs []
+      (cst i k 0 (j + 1) (j + 1) 0 0 0 0 0) rfl
+    have e3 : cst i k 0 (j + 1) (j + 1) 0 0 0 0 0 Ctr.cur = ([] : List Unit) := rfl
+    rw [e3, List.append_nil, cst_bk3_nil, cst_cur] at h'
+    rw [show j + 2 = (j + 1) + 1 from by omega]
+    exact h'
+  exact RunsTo.trans (RunsTo.trans (RunsTo.trans hjup hrst) hdup) hcp
+
+/-- **The pair is done**: the second edge index advances and the next pair starts. -/
+theorem d_advPair (bs : List Bool) (i k j key tag : Nat) :
+    RunsTo clProgram (key + 1 + (tag + 1) + (j + 1) + 1 + (bs.length + 1))
+      (cfg .start (QLbl.sw .s16 .padv) [] bs.reverse (cst i k j 0 0 0 key tag 0 0))
+      (cfg .start (QLbl.sw .s13 .cdup) bs [] (cst i (k + 1) 0 0 0 0 0 0 0 0)) := by
+  have h1 : RunsTo clProgram (key + 1)
+      (cfg .start (QLbl.sw .s16 .padv) [] bs.reverse (cst i k j 0 0 0 key tag 0 0))
+      (cfg .start (QLbl.sw .s16 .pclrT) [] bs.reverse (cst i k j 0 0 0 0 tag 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s16 .padv) (cont := QLbl.sw .s16 .pclrT) (d := Ctr.key) rfl key .start []
+      bs.reverse (cst i k j 0 0 0 key tag 0 0) rfl
+    rw [cst_key_nil] at h'
+    exact h'
+  have h2 : RunsTo clProgram (tag + 1)
+      (cfg .start (QLbl.sw .s16 .pclrT) [] bs.reverse (cst i k j 0 0 0 0 tag 0 0))
+      (cfg .start (QLbl.sw .s16 .pclrJ) [] bs.reverse (cst i k j 0 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s16 .pclrT) (cont := QLbl.sw .s16 .pclrJ) (d := Ctr.keyTag) rfl tag .start
+      [] bs.reverse (cst i k j 0 0 0 0 tag 0 0) rfl
+    rw [cst_keyTag_nil] at h'
+    exact h'
+  have h3 : RunsTo clProgram (j + 1)
+      (cfg .start (QLbl.sw .s16 .pclrJ) [] bs.reverse (cst i k j 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s16 .pup) [] bs.reverse (cst i k 0 0 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s16 .pclrJ) (cont := QLbl.sw .s16 .pup) (d := Ctr.cur) rfl j .start []
+      bs.reverse (cst i k j 0 0 0 0 0 0 0) rfl
+    rw [cst_cur_nil] at h'
+    exact h'
+  have h4 : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s16 .pup) [] bs.reverse (cst i k 0 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s16 .prst) [] bs.reverse (cst i (k + 1) 0 0 0 0 0 0 0 0)) := by
+    have h' := Table.step_push (M := clProgram) (QLbl.sw .s16 .pup) (QLbl.sw .s16 .prst)
+      (d := Ctr.ix2) rfl .start [] bs.reverse (cst i k 0 0 0 0 0 0 0 0)
+    rw [cst_ix2_val, show (() :: List.replicate k ()) = List.replicate (k + 1) () from
+      (List.replicate_succ ..).symm, cst_ix2] at h'
+    exact RunsTo.one h'
+  have h5 : RunsTo clProgram (bs.length + 1)
+      (cfg .start (QLbl.sw .s16 .prst) [] bs.reverse (cst i (k + 1) 0 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s13 .cdup) bs [] (cst i (k + 1) 0 0 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.restore_run (M := clProgram)
+      (L := QLbl.sw .s16 .prst) (cont := QLbl.sw .s13 .cdup) rfl bs.reverse .start []
+      (cst i (k + 1) 0 0 0 0 0 0 0 0)
+    rw [List.reverse_reverse, List.append_nil, List.length_reverse] at h'
+    exact h'
+  exact RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans h1 h2) h3) h4) h5
+
+/-- **The second edge index ran past the edges**: the first index advances and the second
+starts one past it. -/
+theorem d_nextI (bs : List Bool) (i k j sk key tag fl : Nat) :
+    RunsTo clProgram
+      (key + 1 + (tag + 1) + (j + 1) + (fl + 1) + (sk + 1) + (k + 1) + 1 + (i + 2) + (i + 2)
+        + 1 + (bs.length + 1))
+      (cfg .start (QLbl.sw .s16 .nxi) [] bs.reverse (cst i k j sk 0 0 key tag fl 0))
+      (cfg .start (QLbl.sw .s13 .cdup) bs [] (cst (i + 1) (i + 2) 0 0 0 0 0 0 0 0)) := by
+  have h1 : RunsTo clProgram (key + 1)
+      (cfg .start (QLbl.sw .s16 .nxi) [] bs.reverse (cst i k j sk 0 0 key tag fl 0))
+      (cfg .start (QLbl.sw .s16 .nclrT) [] bs.reverse (cst i k j sk 0 0 0 tag fl 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s16 .nxi) (cont := QLbl.sw .s16 .nclrT) (d := Ctr.key) rfl key .start []
+      bs.reverse (cst i k j sk 0 0 key tag fl 0) rfl
+    rw [cst_key_nil] at h'
+    exact h'
+  have h2 : RunsTo clProgram (tag + 1)
+      (cfg .start (QLbl.sw .s16 .nclrT) [] bs.reverse (cst i k j sk 0 0 0 tag fl 0))
+      (cfg .start (QLbl.sw .s16 .nclrJ) [] bs.reverse (cst i k j sk 0 0 0 0 fl 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s16 .nclrT) (cont := QLbl.sw .s16 .nclrJ) (d := Ctr.keyTag) rfl tag .start
+      [] bs.reverse (cst i k j sk 0 0 0 tag fl 0) rfl
+    rw [cst_keyTag_nil] at h'
+    exact h'
+  have h3 : RunsTo clProgram (j + 1)
+      (cfg .start (QLbl.sw .s16 .nclrJ) [] bs.reverse (cst i k j sk 0 0 0 0 fl 0))
+      (cfg .start (QLbl.sw .s16 .nclrF) [] bs.reverse (cst i k 0 sk 0 0 0 0 fl 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s16 .nclrJ) (cont := QLbl.sw .s16 .nclrF) (d := Ctr.cur) rfl j .start []
+      bs.reverse (cst i k j sk 0 0 0 0 fl 0) rfl
+    rw [cst_cur_nil] at h'
+    exact h'
+  have h4 : RunsTo clProgram (fl + 1)
+      (cfg .start (QLbl.sw .s16 .nclrF) [] bs.reverse (cst i k 0 sk 0 0 0 0 fl 0))
+      (cfg .start (QLbl.sw .s16 .nclrS) [] bs.reverse (cst i k 0 sk 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s16 .nclrF) (cont := QLbl.sw .s16 .nclrS) (d := Ctr.flag) rfl fl .start []
+      bs.reverse (cst i k 0 sk 0 0 0 0 fl 0) rfl
+    rw [cst_flag_nil] at h'
+    exact h'
+  have h5 : RunsTo clProgram (sk + 1)
+      (cfg .start (QLbl.sw .s16 .nclrS) [] bs.reverse (cst i k 0 sk 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s16 .nclrX) [] bs.reverse (cst i k 0 0 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s16 .nclrS) (cont := QLbl.sw .s16 .nclrX) (d := Ctr.skip) rfl sk .start []
+      bs.reverse (cst i k 0 sk 0 0 0 0 0 0) rfl
+    rw [cst_skip_nil] at h'
+    exact h'
+  have h6 : RunsTo clProgram (k + 1)
+      (cfg .start (QLbl.sw .s16 .nclrX) [] bs.reverse (cst i k 0 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s16 .niup) [] bs.reverse (cst i 0 0 0 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s16 .nclrX) (cont := QLbl.sw .s16 .niup) (d := Ctr.ix2) rfl k .start []
+      bs.reverse (cst i k 0 0 0 0 0 0 0 0) rfl
+    rw [cst_ix2_nil] at h'
+    exact h'
+  have h7 : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s16 .niup) [] bs.reverse (cst i 0 0 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s16 .ndup) [] bs.reverse (cst (i + 1) 0 0 0 0 0 0 0 0 0)) := by
+    have h' := Table.step_push (M := clProgram) (QLbl.sw .s16 .niup) (QLbl.sw .s16 .ndup)
+      (d := Ctr.idx) rfl .start [] bs.reverse (cst i 0 0 0 0 0 0 0 0 0)
+    rw [cst_idx_val, show (() :: List.replicate i ()) = List.replicate (i + 1) () from
+      (List.replicate_succ ..).symm, cst_idx] at h'
+    exact RunsTo.one h'
+  have h8 : RunsTo clProgram (i + 2)
+      (cfg .start (QLbl.sw .s16 .ndup) [] bs.reverse (cst (i + 1) 0 0 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s16 .ncp) [] bs.reverse
+        (cst 0 (i + 1) 0 0 (i + 1) 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.dup_run (M := clProgram)
+      (L := QLbl.sw .s16 .ndup) (cont := QLbl.sw .s16 .ncp) (src := Ctr.idx) (d₁ := Ctr.ix2)
+      (d₂ := Ctr.bk3) rfl (by decide) (by decide) (by decide) (i + 1) .start [] bs.reverse
+      (cst (i + 1) 0 0 0 0 0 0 0 0 0) rfl
+    have e1 : cst (i + 1) 0 0 0 0 0 0 0 0 0 Ctr.ix2 = ([] : List Unit) := rfl
+    have e2 : cst (i + 1) 0 0 0 0 0 0 0 0 0 Ctr.bk3 = ([] : List Unit) := rfl
+    rw [e1, e2, cst_idx_nil, List.append_nil, cst_ix2, cst_bk3] at h'
+    rw [show i + 2 = (i + 1) + 1 from by omega]
+    exact h'
+  have h9 : RunsTo clProgram (i + 2)
+      (cfg .start (QLbl.sw .s16 .ncp) [] bs.reverse (cst 0 (i + 1) 0 0 (i + 1) 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s16 .nkup) [] bs.reverse
+        (cst (i + 1) (i + 1) 0 0 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.copy_run (M := clProgram)
+      (L := QLbl.sw .s16 .ncp) (cont := QLbl.sw .s16 .nkup) (src := Ctr.bk3) (dst := Ctr.idx)
+      rfl (by decide) (i + 1) .start [] bs.reverse (cst 0 (i + 1) 0 0 (i + 1) 0 0 0 0 0) rfl
+    have e3 : cst 0 (i + 1) 0 0 (i + 1) 0 0 0 0 0 Ctr.idx = ([] : List Unit) := rfl
+    rw [e3, List.append_nil, cst_bk3_nil, cst_idx] at h'
+    rw [show i + 2 = (i + 1) + 1 from by omega]
+    exact h'
+  have h10 : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s16 .nkup) [] bs.reverse (cst (i + 1) (i + 1) 0 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s16 .nrst) [] bs.reverse
+        (cst (i + 1) (i + 2) 0 0 0 0 0 0 0 0)) := by
+    have h' := Table.step_push (M := clProgram) (QLbl.sw .s16 .nkup) (QLbl.sw .s16 .nrst)
+      (d := Ctr.ix2) rfl .start [] bs.reverse (cst (i + 1) (i + 1) 0 0 0 0 0 0 0 0)
+    rw [cst_ix2_val, show (() :: List.replicate (i + 1) ()) = List.replicate (i + 2) () from
+      (List.replicate_succ ..).symm, cst_ix2] at h'
+    exact RunsTo.one h'
+  have h11 : RunsTo clProgram (bs.length + 1)
+      (cfg .start (QLbl.sw .s16 .nrst) [] bs.reverse (cst (i + 1) (i + 2) 0 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s13 .cdup) bs [] (cst (i + 1) (i + 2) 0 0 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.restore_run (M := clProgram)
+      (L := QLbl.sw .s16 .nrst) (cont := QLbl.sw .s13 .cdup) rfl bs.reverse .start []
+      (cst (i + 1) (i + 2) 0 0 0 0 0 0 0 0)
+    rw [List.reverse_reverse, List.append_nil, List.length_reverse] at h'
+    exact h'
+  have c1 := RunsTo.trans h1 h2
+  have c2 := RunsTo.trans c1 h3
+  have c3 := RunsTo.trans c2 h4
+  have c4 := RunsTo.trans c3 h5
+  have c5 := RunsTo.trans c4 h6
+  have c6 := RunsTo.trans c5 h7
+  have c7 := RunsTo.trans c6 h8
+  have c8 := RunsTo.trans c7 h9
+  have c9 := RunsTo.trans c8 h10
+  exact RunsTo.trans c9 h11
+
+/-- **Every pair has been checked**: the pass hands over, with the encoding whole and every
+counter it kept dropped. -/
+theorem d_over {bs : List Bool} (i k j sk : Nat) (inp o : List Bool)
+    (hsplit : o.reverse ++ inp = bs) (hi : i ≤ bs.length) (hk : k ≤ bs.length)
+    (hj : j ≤ bs.length) (hsk : sk ≤ bs.length) :
+    ∃ (p : Nat), p ≤ 6 * bs.length + 10 ∧
+      RunsTo clProgram p (cfg .start (QLbl.sw .s13 .exh) inp o (cst i k j sk 0 0 0 0 0 0))
+        (cfg .start (QLbl.sw .s13 .acc) bs [] (cst 0 0 0 0 0 0 0 0 0 0)) := by
+  have hpark : RunsTo clProgram (inp.length + 1)
+      (cfg .start (QLbl.sw .s13 .exh) inp o (cst i k j sk 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s13 .hpark) [] bs.reverse (cst i k j sk 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.shift_run (M := clProgram)
+      (L := QLbl.sw .s13 .exh) (cont := QLbl.sw .s13 .hpark) rfl inp .start o
+      (cst i k j sk 0 0 0 0 0 0)
+    have hout : inp.reverse ++ o = bs.reverse := by
+      rw [← hsplit, List.reverse_append, List.reverse_reverse]
+    rw [hout] at h'
+    exact h'
+  have h1 : RunsTo clProgram (sk + 1)
+      (cfg .start (QLbl.sw .s13 .hpark) [] bs.reverse (cst i k j sk 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s13 .hclrJ) [] bs.reverse (cst i k j 0 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s13 .hpark) (cont := QLbl.sw .s13 .hclrJ) (d := Ctr.skip) rfl sk .start []
+      bs.reverse (cst i k j sk 0 0 0 0 0 0) rfl
+    rw [cst_skip_nil] at h'
+    exact h'
+  have h2 : RunsTo clProgram (j + 1)
+      (cfg .start (QLbl.sw .s13 .hclrJ) [] bs.reverse (cst i k j 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s13 .hclrX) [] bs.reverse (cst i k 0 0 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s13 .hclrJ) (cont := QLbl.sw .s13 .hclrX) (d := Ctr.cur) rfl j .start []
+      bs.reverse (cst i k j 0 0 0 0 0 0 0) rfl
+    rw [cst_cur_nil] at h'
+    exact h'
+  have h3 : RunsTo clProgram (k + 1)
+      (cfg .start (QLbl.sw .s13 .hclrX) [] bs.reverse (cst i k 0 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s13 .hclrI) [] bs.reverse (cst i 0 0 0 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s13 .hclrX) (cont := QLbl.sw .s13 .hclrI) (d := Ctr.ix2) rfl k .start []
+      bs.reverse (cst i k 0 0 0 0 0 0 0 0) rfl
+    rw [cst_ix2_nil] at h'
+    exact h'
+  have h4 : RunsTo clProgram (i + 1)
+      (cfg .start (QLbl.sw .s13 .hclrI) [] bs.reverse (cst i 0 0 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s13 .hrst) [] bs.reverse (cst 0 0 0 0 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s13 .hclrI) (cont := QLbl.sw .s13 .hrst) (d := Ctr.idx) rfl i .start []
+      bs.reverse (cst i 0 0 0 0 0 0 0 0 0) rfl
+    rw [cst_idx_nil] at h'
+    exact h'
+  have h5 : RunsTo clProgram (bs.length + 1)
+      (cfg .start (QLbl.sw .s13 .hrst) [] bs.reverse (cst 0 0 0 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s13 .acc) bs [] (cst 0 0 0 0 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.restore_run (M := clProgram)
+      (L := QLbl.sw .s13 .hrst) (cont := QLbl.sw .s13 .acc) rfl bs.reverse .start []
+      (cst 0 0 0 0 0 0 0 0 0 0)
+    rw [List.reverse_reverse, List.append_nil, List.length_reverse] at h'
+    exact h'
+  have hinp : inp.length ≤ bs.length := by
+    rw [← hsplit, List.length_append]
+    omega
+  exact ⟨inp.length + 1 + (sk + 1) + (j + 1) + (k + 1) + (i + 1) + (bs.length + 1), by omega,
+    RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans hpark h1) h2) h3) h4)
+      h5⟩
+
 /-! ## The pass, and the decision
 
 The deduplication pass is the eighth; `Clause.pass1` … `Clause.pass7` decide the membership

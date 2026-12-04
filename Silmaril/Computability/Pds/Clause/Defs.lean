@@ -420,7 +420,7 @@ def clProgram : QLbl → TM2.Stmt alph QLbl St
   | .sw .s10 .qc0 => clearStmt .c0 (.sw .s10 .qc0) (.sw .s10 .tl1)
   | .sw .s10 .rvd => loopCtr .flag (.sw .s10 .agr) (.sw .s10 .dif)
   | .sw .s10 .agr => clearStmt .flag (.sw .s10 .agr) (.sw .s11 .park)
-  | .sw .s10 .dif => shiftStmt (.sw .s10 .dif) (.sw .s12 .rst2)
+  | .sw .s10 .dif => clearStmt .flag (.sw .s10 .dif) (.sw .s12 .park)
   -- the second edge's obligations, when the first edge has that state
   | .sw .s11 .rst2 => restoreStmt (.sw .s11 .rst2) (.sw .s11 .cdup)
   | .sw .s11 .cdup => dupStmt .ix2 .skip .bk3 (.sw .s11 .cdup) (.sw .s11 .ccp)
