@@ -624,6 +624,50 @@ inductive WLbl where
   | k14
   /-- and the records the base builder reads. -/
   | k15
+  /-- **One rule's step**: the declaration records parked, -/
+  | n0
+  /-- the copy the masks are written against parked too, -/
+  | n1
+  /-- the frozen table parked, -/
+  | n2
+  /-- the rule's source moved aside, -/
+  | n3
+  /-- the symbol it pops, -/
+  | n4
+  /-- how many targets it has, -/
+  | n5
+  /-- the first target's location — the head is kept, whole, for the continuation, -/
+  | n6
+  /-- the target's replacement word's count taken as a counter, -/
+  | n7
+  /-- its terminator dropped, -/
+  | n8
+  /-- then one letter per unit of the counter: another one, or the word is sliced, -/
+  | n9
+  /-- that letter moved aside, -/
+  | n10
+  /-- the head put back below the word, -/
+  | n11
+  /-- the word's own mark, -/
+  | n12
+  /-- its letters, in order, -/
+  | n13
+  /-- its count's terminator, -/
+  | n14
+  /-- and its count — the word is now framed exactly as the word startup reads it, -/
+  | n15
+  /-- then the table's mark, -/
+  | n16
+  /-- the table, -/
+  | n17
+  /-- the records' mark, -/
+  | n18
+  /-- the copy the masks are written against, -/
+  | n19
+  /-- the records' mark again, -/
+  | n20
+  /-- and the declaration records. -/
+  | n21
   deriving DecidableEq, Repr
 
 set_option maxRecDepth 8000 in
@@ -642,7 +686,8 @@ instance : Fintype WLbl where
     .g4, .g5, .g6, .g7, .g8, .g9, .g10, .g11, .g12, .g13, .g14, .g15, .g16, .g17, .g18, .g19,
     .g20, .g21, .g22, .b0, .b1, .b2, .b3, .b4, .b5, .b6, .b7, .b8, .b9, .b10, .b11, .b12,
     .b13, .b14, .b15, .bz0, .bz1, .bz2, .bz3, .k0, .k1, .k2, .k3, .k4, .k5, .k6, .k7, .k8,
-    .k9, .k10, .k11, .k12, .k13, .k14, .k15}
+    .k9, .k10, .k11, .k12, .k13, .k14, .k15, .n0, .n1, .n2, .n3, .n4, .n5, .n6, .n7, .n8,
+    .n9, .n10, .n11, .n12, .n13, .n14, .n15, .n16, .n17, .n18, .n19, .n20, .n21}
   complete := by intro x; cases x <;> decide
 
 instance : Inhabited WLbl := ⟨.cmp⟩
@@ -1317,6 +1362,37 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .k13 => xfer .kbk .cand .k13 .k14 (fun w => { w with sym := none })
   | .k14 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .k15)
   | .k15 => xfer .sbk .cand .k15 .b0 (fun w => { w with sym := none })
+  -- **One rule's step.** A canonical `encRule` record is four unary numbers — the source, the
+  -- popped symbol, the target count and the first target's location — and then that target's
+  -- replacement word, `encListWith encNat`. This slices the word out and frames it exactly as
+  -- the word startup reads it, keeping the head and everything after the word (the rest of the
+  -- targets and of the rule store) below it for a continuation.
+  | .n0 => scanStore .cand .sbk .n0 .n1
+  | .n1 => scanStore .cand .kbk .n1 .n2
+  | .n2 => scanSeq .cand .obk .n2 .n3
+  | .n3 => moveNum .cand .key .n3 .n4
+  | .n4 => moveNum .cand .key .n4 .n5
+  | .n5 => moveNum .cand .key .n5 .n6
+  | .n6 => moveNum .cand .key .n6 .n7
+  | .n7 => moveNum .cand .cbk .n7 .n8
+  | .n8 => TM2.Stmt.pop .cbk (fun w v => { w with sym := v })
+      (TM2.Stmt.goto fun _ => .n9)
+  | .n9 => TM2.Stmt.pop .cbk (fun w v => { w with sym := v })
+      (TM2.Stmt.branch (fun w => w.sym.isNone)
+        (TM2.Stmt.goto fun _ => .n11)
+        (TM2.Stmt.push .out (fun _ => .tok .u) (TM2.Stmt.goto fun _ => .n10)))
+  | .n10 => moveNum .cand .npre .n10 .n9
+  | .n11 => xfer .key .cand .n11 .n12 (fun w => { w with sym := none })
+  | .n12 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .n13)
+  | .n13 => xfer .npre .cand .n13 .n14 (fun w => { w with sym := none })
+  | .n14 => TM2.Stmt.push .cand (fun _ => .tok .s) (TM2.Stmt.goto fun _ => .n15)
+  | .n15 => xfer .out .cand .n15 .n16 (fun w => { w with sym := none })
+  | .n16 => TM2.Stmt.push .cand (fun _ => .esep) (TM2.Stmt.goto fun _ => .n17)
+  | .n17 => xfer .obk .cand .n17 .n18 (fun w => { w with sym := none })
+  | .n18 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .n19)
+  | .n19 => xfer .kbk .cand .n19 .n20 (fun w => { w with sym := none })
+  | .n20 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .n21)
+  | .n21 => xfer .sbk .cand .n21 .k0 (fun w => { w with sym := none })
 
 /-- **The store machine, bundled.** The key stack is the input and the store is the output:
 the operations are run from an explicit configuration, and what they leave on `str` is the
@@ -1823,6 +1899,19 @@ def baseStores (states : List (Nat ⊕ Nat)) : List (List (List Bool)) :=
 and then one self-delimiting unary letter after another. This is the input the word startup takes;
 `letterStore` is what it turns that into. -/
 def wordSyms (word : List Nat) : List WSym := (encListWith encNat word).map WSym.tok
+
+/-- **The head of a rule record**, in tokens: the source, the popped symbol, the target count and
+the first target's location — kept whole, so a continuation can read the rule it came from. -/
+def ruleHeadSyms (source pop ntg loc : Nat) : List WSym :=
+  (encNat source ++ encNat pop ++ encNat ntg ++ encNat loc).map WSym.tok
+
+/-- **Slicing one target's replacement word out of a rule record**: the frame dug down to the
+record, the four head numbers moved aside, the word's count taken as a counter and one letter
+moved per unit of it, then the head put back below the word, the word framed as the word startup
+reads it, and the frame rebuilt. `HD` is the head's tokens, `N` the word's letter count and `LS`
+its letters' tokens. -/
+def ruleSliceBound (SM SL HD N LS : Nat) : Nat :=
+  4 * SM + 2 * SL + 2 * HD + 2 * LS + 3 * N + 17
 
 /-- **Turning the canonical word around**: the frame dug down to the word, the count prefix
 skipped, one letter moved aside and written back per letter — `2 * LT + 3` transitions a letter,
