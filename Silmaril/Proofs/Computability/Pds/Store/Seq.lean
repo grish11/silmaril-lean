@@ -80,16 +80,35 @@ theorem step_rx_lmark (w : WSt) (s : WStk → List WSym) (xs : List WSym)
     Bool.cond_false, beq_self_eq_true, Bool.cond_true]
   rfl
 
+/-- The same look with the **word driver's** mark: the sequence is handed off as well, and the
+mark that says the layer run is to come back to the word driver is written where the handoff
+reads it. -/
+theorem step_rx_wmark (w : WSt) (s : WStk → List WSym) (xs : List WSym)
+    (h : s .cand = WSym.wmark :: xs) :
+    TM2.step wProgram (wcfg .rx w s)
+      = some (wcfg .v0 { w with sym := some WSym.wmark }
+          (Function.update (Function.update s .cand xs) .npre (WSym.wmark :: s .npre))) := by
+  show some (TM2.stepAux (wProgram .rx) w s) = _
+  have hb : ((some WSym.wmark == some WSym.lmark) = false) := by decide
+  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, hb, Option.isNone_some,
+    Bool.cond_false, beq_self_eq_true, Bool.cond_true]
+  rw [Function.update_of_ne (by decide : WStk.npre ≠ WStk.cand)]
+  rfl
+
 /-- And with anything else there, the frame is put back exactly and the sequence is kept. -/
 theorem step_rx_other (w : WSt) (s : WStk → List WSym) (x : WSym) (hx : x ≠ WSym.lmark)
-    (xs : List WSym) (h : s .cand = x :: xs) :
+    (hx2 : x ≠ WSym.wmark) (xs : List WSym) (h : s .cand = x :: xs) :
     TM2.step wProgram (wcfg .rx w s) = some (wcfg .r6 { w with sym := some x } s) := by
   show some (TM2.stepAux (wProgram .rx) w s) = _
   have hb : ((some x == some WSym.lmark) = false) := by
     simp only [beq_eq_false_iff_ne, ne_eq, Option.some.injEq]
     exact hx
-  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, hb, Option.isNone_some,
-    Bool.cond_false, Option.getD_some, Function.update_idem, Function.update_self]
+  have hb2 : ((some x == some WSym.wmark) = false) := by
+    simp only [beq_eq_false_iff_ne, ne_eq, Option.some.injEq]
+    exact hx2
+  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, hb, hb2,
+    Option.isNone_some, Bool.cond_false, Option.getD_some, Function.update_idem,
+    Function.update_self]
   rw [← h, upd_id]
   rfl
 
@@ -111,6 +130,32 @@ theorem step_push2 {k : WStk} {x y : WSym} {L L' : WLbl}
   show some (TM2.stepAux (wProgram L) w s) = _
   rw [hL]
   simp only [TM2.stepAux, Function.update_self, Function.update_idem]
+  rfl
+
+/-- The handoff's own look: nothing parked, so the delimiter it leaves below the spent layer is
+the plain sequence mark and the layer run will halt. -/
+theorem step_v4_nil (w : WSt) (s : WStk → List WSym) (h : s .npre = []) :
+    TM2.step wProgram (wcfg .v4 w s)
+      = some (wcfg .v5 { w with sym := none }
+          (Function.update s .cand (WSym.esep :: WSym.esep :: WSym.esep :: s .cand))) := by
+  show some (TM2.stepAux (wProgram .v4) w s) = _
+  simp only [wProgram, TM2.stepAux, h, List.head?_nil, List.tail_nil, Function.update_self,
+    Function.update_idem]
+  rw [Function.update_of_ne (by decide : WStk.cand ≠ WStk.npre), upd_self h]
+  rfl
+
+/-- And with the word driver's mark parked, the delimiter is that mark: the layer run's own look
+will find it and run the next letter. -/
+theorem step_v4_wmark (w : WSt) (s : WStk → List WSym) (xs : List WSym)
+    (h : s .npre = WSym.wmark :: xs) :
+    TM2.step wProgram (wcfg .v4 w s)
+      = some (wcfg .v5 { w with sym := some WSym.wmark }
+          (Function.update (Function.update s .npre xs) .cand
+            (WSym.esep :: WSym.esep :: WSym.wmark :: s .cand))) := by
+  show some (TM2.stepAux (wProgram .v4) w s) = _
+  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, Option.isNone_some,
+    Bool.cond_false, Function.update_self, Function.update_idem]
+  rw [Function.update_of_ne (by decide : WStk.cand ≠ WStk.npre)]
   rfl
 
 /-- Three marks written in one transition: the two the layer run reads below its input, and the
@@ -506,7 +551,7 @@ exit mark there the sequence is handed to the layer run in the same machine. -/
 
 /-- The halting exit: the frozen table and the declaration records back in the frame. -/
 theorem seqHalt_run (sms tbl rest seq : List WSym) (w : WSt)
-    (hrest : ∀ x ∈ rest.head?, x ≠ WSym.lmark) :
+    (hrest : ∀ x ∈ rest.head?, x ≠ WSym.lmark ∧ x ≠ WSym.wmark) :
     ∃ (j : Nat) (w' : WSt), j ≤ sms.length + tbl.length + 5 ∧
       RunsTo wProgram j
         (wcfg .rx w (wska [] tbl.reverse seq sms.reverse rest [] [] [] [] []))
@@ -523,7 +568,7 @@ theorem seqHalt_run (sms tbl rest seq : List WSym) (w : WSt)
     | cons x xs =>
       exact ⟨_, RunsTo.one (step_rx_other w
         (wska [] tbl.reverse seq sms.reverse (x :: xs) [] [] [] [] []) x
-        (hrest x (by simp)) xs rfl)⟩
+        (hrest x (by simp)).1 (hrest x (by simp)).2 xs rfl)⟩
   have h4 := xfer_run (src := WStk.kbk) (dst := WStk.cand) (self := WLbl.r6)
     (cont := WLbl.r7) (upd := fun w => { w with sym := none }) rfl (by decide) tbl.reverse w0
     (wska [] tbl.reverse seq sms.reverse rest [] [] [] [] []) rfl
@@ -551,84 +596,95 @@ theorem seqHalt_run (sms tbl rest seq : List WSym) (w : WSt)
 declaration records go below the two sequence marks the layer run reads, the sequence is moved
 across in **two** passes — which is what preserves its order — and the previous layer is laid on
 top. The configuration this ends in is exactly `layer_machine`'s entry. -/
-theorem seqHandoff_run (sms tbl prev rest seq : List WSym) (w : WSt)
-    (hprev : ∀ x ∈ prev, x ≠ WSym.esep) :
+theorem handoffPass_run (sms tbl prev rest seq np : List WSym) (delim : WSym) (w : WSt)
+    (hprev : ∀ x ∈ prev, x ≠ WSym.esep)
+    (hnp : (np = [] ∧ delim = WSym.esep) ∨ (np = [WSym.wmark] ∧ delim = WSym.wmark)) :
     ∃ (j : Nat) (w' : WSt),
-      j ≤ 2 * prev.length + 2 * seq.length + tbl.length + sms.length + 11 ∧
+      j ≤ 2 * prev.length + 2 * seq.length + tbl.length + sms.length + 10 ∧
       RunsTo wProgram j
-        (wcfg .rx w (wska [] tbl.reverse seq sms.reverse
-          (WSym.lmark :: (prev ++ WSym.esep :: rest)) [] [] [] [] []))
+        (wcfg .v0 w (wska [] tbl.reverse seq sms.reverse
+          (prev ++ WSym.esep :: rest) [] [] [] np []))
         (wcfg .y0 w' (wska [] [] [] []
-          (prev ++ WSym.esep :: (seq ++ WSym.esep :: WSym.esep :: WSym.esep
+          (prev ++ WSym.esep :: (seq ++ WSym.esep :: WSym.esep :: delim
             :: (sms ++ WSym.ssep :: (tbl ++ rest)))) [] [] [] [] [])) := by
-  have h0 := step_rx_lmark w
-    (wska [] tbl.reverse seq sms.reverse (WSym.lmark :: (prev ++ WSym.esep :: rest)) []
-      [] [] [] []) (prev ++ WSym.esep :: rest) rfl
-  rw [wska_cand] at h0
   -- the frozen previous layer, aside
   obtain ⟨w1, h1⟩ := scanSeq_run (src := WStk.cand) (dst := WStk.cbk) (self := WLbl.v0)
-    (cont := WLbl.v1) rfl (by decide) prev hprev rest
-    { w with sym := some WSym.lmark }
-    (wska [] tbl.reverse seq sms.reverse (prev ++ WSym.esep :: rest) [] [] [] [] []) rfl
+    (cont := WLbl.v1) rfl (by decide) prev hprev rest w
+    (wska [] tbl.reverse seq sms.reverse (prev ++ WSym.esep :: rest) [] [] [] np []) rfl
   simp only [wska_at_cbk, wska_cand, wska_cbk, List.append_nil] at h1
   -- the table and the declaration records, below the marks
   have h2 := xfer_run (src := WStk.kbk) (dst := WStk.cand) (self := WLbl.v1)
     (cont := WLbl.v2) (upd := fun w => { w with sym := none }) rfl (by decide) tbl.reverse w1
-    (wska [] tbl.reverse seq sms.reverse rest prev.reverse [] [] [] []) rfl
+    (wska [] tbl.reverse seq sms.reverse rest prev.reverse [] [] np []) rfl
   simp only [wska_at_cand, wska_kbk, wska_cand, List.reverse_reverse,
     List.length_reverse] at h2
   have h3 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.v2) (L' := WLbl.v3) rfl
     { sym := none, eq := w1.eq, hit := w1.hit }
-    (wska [] [] seq sms.reverse (tbl ++ rest) prev.reverse [] [] [] [])
+    (wska [] [] seq sms.reverse (tbl ++ rest) prev.reverse [] [] np [])
   simp only [wska_at_cand, wska_cand] at h3
   have h4 := xfer_run (src := WStk.sbk) (dst := WStk.cand) (self := WLbl.v3)
     (cont := WLbl.v4) (upd := fun w => { w with sym := none }) rfl (by decide) sms.reverse
     { sym := none, eq := w1.eq, hit := w1.hit }
-    (wska [] [] seq sms.reverse (WSym.ssep :: (tbl ++ rest)) prev.reverse [] [] [] []) rfl
+    (wska [] [] seq sms.reverse (WSym.ssep :: (tbl ++ rest)) prev.reverse [] [] np []) rfl
   simp only [wska_at_cand, wska_sbk, wska_cand, List.reverse_reverse,
     List.length_reverse] at h4
-  -- the two marks the layer run reads below its input, and the one below the spent layer
-  have h5 := step_push3 (k := WStk.cand) (x := WSym.esep) (y := WSym.esep) (z := WSym.esep)
-    (L := WLbl.v4) (L' := WLbl.v5) rfl { sym := none, eq := w1.eq, hit := w1.hit }
-    (wska [] [] seq [] (sms ++ WSym.ssep :: (tbl ++ rest)) prev.reverse [] [] [] [])
-  simp only [wska_at_cand, wska_cand] at h5
+  -- the two marks the layer run reads below its input, and the delimiter the frame asked for
+  obtain ⟨w5, h5⟩ : ∃ (w5 : WSt), RunsTo wProgram 1
+      (wcfg .v4 { sym := none, eq := w1.eq, hit := w1.hit }
+        (wska [] [] seq [] (sms ++ WSym.ssep :: (tbl ++ rest)) prev.reverse [] [] np []))
+      (wcfg .v5 w5 (wska [] [] seq []
+        (WSym.esep :: WSym.esep :: delim :: (sms ++ WSym.ssep :: (tbl ++ rest)))
+        prev.reverse [] [] [] [])) := by
+    rcases hnp with ⟨hn, hd⟩ | ⟨hn, hd⟩
+    · subst hn
+      subst hd
+      have h := step_v4_nil { sym := none, eq := w1.eq, hit := w1.hit }
+        (wska [] [] seq [] (sms ++ WSym.ssep :: (tbl ++ rest)) prev.reverse [] [] [] []) rfl
+      simp only [wska_at_cand, wska_cand] at h
+      exact ⟨_, RunsTo.one h⟩
+    · subst hn
+      subst hd
+      have h := step_v4_wmark { sym := none, eq := w1.eq, hit := w1.hit }
+        (wska [] [] seq [] (sms ++ WSym.ssep :: (tbl ++ rest)) prev.reverse [] [] [WSym.wmark]
+          []) [] rfl
+      simp only [wska_at_cand, wska_npre, wska_cand] at h
+      exact ⟨_, RunsTo.one h⟩
   -- the sequence, moved across in two passes, so its order is preserved
   have h6 := xfer_run (src := WStk.str) (dst := WStk.obk) (self := WLbl.v5)
     (cont := WLbl.v6) (upd := fun w => { w with sym := none }) rfl (by decide) seq
-    { sym := none, eq := w1.eq, hit := w1.hit }
+    w5
     (wska [] [] seq []
-      (WSym.esep :: WSym.esep :: WSym.esep :: (sms ++ WSym.ssep :: (tbl ++ rest)))
+      (WSym.esep :: WSym.esep :: delim :: (sms ++ WSym.ssep :: (tbl ++ rest)))
       prev.reverse [] [] [] []) rfl
   simp only [wska_at_obk, wska_str, wska_obk, List.append_nil] at h6
   have h7 := xfer_run (src := WStk.obk) (dst := WStk.cand) (self := WLbl.v6)
     (cont := WLbl.v7) (upd := fun w => { w with sym := none }) rfl (by decide) seq.reverse
-    { sym := none, eq := w1.eq, hit := w1.hit }
+    { sym := none, eq := w5.eq, hit := w5.hit }
     (wska [] [] [] []
-      (WSym.esep :: WSym.esep :: WSym.esep :: (sms ++ WSym.ssep :: (tbl ++ rest)))
+      (WSym.esep :: WSym.esep :: delim :: (sms ++ WSym.ssep :: (tbl ++ rest)))
       prev.reverse [] seq.reverse [] []) rfl
   simp only [wska_at_cand, wska_obk, wska_cand, List.reverse_reverse,
     List.length_reverse] at h7
   have h8 := step_pushc (k := WStk.cand) (x := WSym.esep) (L := WLbl.v7) (L' := WLbl.v8) rfl
-    { sym := none, eq := w1.eq, hit := w1.hit }
+    { sym := none, eq := w5.eq, hit := w5.hit }
     (wska [] [] [] []
-      (seq ++ WSym.esep :: WSym.esep :: WSym.esep :: (sms ++ WSym.ssep :: (tbl ++ rest)))
+      (seq ++ WSym.esep :: WSym.esep :: delim :: (sms ++ WSym.ssep :: (tbl ++ rest)))
       prev.reverse [] [] [] [])
   simp only [wska_at_cand, wska_cand] at h8
   -- and the previous layer on top, where the layer run starts
   have h9 := xfer_run (src := WStk.cbk) (dst := WStk.cand) (self := WLbl.v8)
     (cont := WLbl.y0) (upd := fun w => { w with sym := none }) rfl (by decide) prev.reverse
-    { sym := none, eq := w1.eq, hit := w1.hit }
+    { sym := none, eq := w5.eq, hit := w5.hit }
     (wska [] [] [] []
       (WSym.esep
-        :: (seq ++ WSym.esep :: WSym.esep :: WSym.esep :: (sms ++ WSym.ssep :: (tbl ++ rest))))
+        :: (seq ++ WSym.esep :: WSym.esep :: delim :: (sms ++ WSym.ssep :: (tbl ++ rest))))
       prev.reverse [] [] [] []) rfl
   simp only [wska_at_cand, wska_cbk, wska_cand, List.reverse_reverse,
     List.length_reverse] at h9
-  have c1 := RunsTo.trans (RunsTo.one h0) h1
-  have c2 := RunsTo.trans c1 h2
+  have c2 := RunsTo.trans h1 h2
   have c3 := RunsTo.trans c2 (RunsTo.one h3)
   have c4 := RunsTo.trans c3 h4
-  have c5 := RunsTo.trans c4 (RunsTo.one h5)
+  have c5 := RunsTo.trans c4 h5
   have c6 := RunsTo.trans c5 h6
   have c7 := RunsTo.trans c6 h7
   have c8 := RunsTo.trans c7 (RunsTo.one h8)
@@ -785,7 +841,7 @@ theorem maskSeq_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Na
           ∧ (encListWith encState e.targets).length ≤ ST
           ∧ (stateStore e.targets).length ≤ SS))
     (hSQ : (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ)
-    (hrest : ∀ x ∈ rest.head?, x ≠ WSym.lmark) :
+    (hrest : ∀ x ∈ rest.head?, x ≠ WSym.lmark ∧ x ≠ WSym.wmark) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ seqBound states.length NT ST (stateStore states).length SS KQ WG
             (A.edges.map encEdge).length (edgeStore A.edges).length STL ME
@@ -864,16 +920,23 @@ theorem letter_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat
     (Or.inl ⟨rfl, rfl, rfl⟩) hq (le_refl _) (by simp) (by simp) (by simpa using hSQ)
   simp only [List.reverse_nil, List.nil_append] at h1
   -- handed across, in this machine, with its order preserved
-  obtain ⟨j2, w2, hj2, h2⟩ := seqHandoff_run (stateStore states) (edgeStore A.edges)
-    (layerSyms stores) rest (maskSeqSyms (states.map fun q => edgeMasks states A q γ)) w1
-    (layerSyms_no_esep _)
+  have h2a := step_rx_lmark w1
+    (wska [] (edgeStore A.edges).reverse
+      (maskSeqSyms (states.map fun q => edgeMasks states A q γ)) (stateStore states).reverse
+      (WSym.lmark :: ((layerSyms stores) ++ WSym.esep :: rest)) [] [] [] [] [])
+    ((layerSyms stores) ++ WSym.esep :: rest) rfl
+  rw [wska_cand] at h2a
+  obtain ⟨j2, w2, hj2, h2⟩ := handoffPass_run (stateStore states) (edgeStore A.edges)
+    (layerSyms stores) rest (maskSeqSyms (states.map fun q => edgeMasks states A q γ)) [] WSym.esep
+    { w1 with sym := some WSym.lmark } (layerSyms_no_esep _) (Or.inl ⟨rfl, rfl⟩)
 
   -- and the layer run the sequence was produced for
   obtain ⟨j3, w3, out, hj3, h3, hlen, hsem, hok', hnd, hsz⟩ :=
     layer_machine states A stores ent γ NB K SQ
       (WSym.esep :: (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ rest))) w2
-      hlenS hok hden hcan hK hSQ
-  refine ⟨j1 + j2 + j3, w3, out, ?_, RunsTo.trans (RunsTo.trans h1 h2) h3, hlen, hsem, hok',
+      hlenS hok hden hcan hK hSQ (by simp)
+  refine ⟨j1 + 1 + j2 + j3, w3, out, ?_,
+    RunsTo.trans (RunsTo.trans (RunsTo.trans h1 (RunsTo.one h2a)) h2) h3, hlen, hsem, hok',
     hnd, hsz⟩
   simp only [letterBound, seqHandoffBound]
   omega
@@ -927,16 +990,682 @@ theorem letter_table (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) 
     [] [] [] [] (WSym.lmark :: (layerSyms (layerStores states tab) ++ WSym.esep :: rest)) w
     (Or.inl ⟨rfl, rfl, rfl⟩) hq (le_refl _) (by simp) (by simp) (by simpa using hSQ)
   simp only [List.reverse_nil, List.nil_append] at h1
-  obtain ⟨j2, w2, hj2, h2⟩ := seqHandoff_run (stateStore states) (edgeStore A.edges)
-    (layerSyms (layerStores states tab)) rest
-    (maskSeqSyms (states.map fun q => edgeMasks states A q γ)) w1 (layerSyms_no_esep _)
+  have h2a := step_rx_lmark w1
+    (wska [] (edgeStore A.edges).reverse
+      (maskSeqSyms (states.map fun q => edgeMasks states A q γ)) (stateStore states).reverse
+      (WSym.lmark :: ((layerSyms (layerStores states tab)) ++ WSym.esep :: rest)) [] [] [] [] [])
+    ((layerSyms (layerStores states tab)) ++ WSym.esep :: rest) rfl
+  rw [wska_cand] at h2a
+  obtain ⟨j2, w2, hj2, h2⟩ := handoffPass_run (stateStore states) (edgeStore A.edges)
+    (layerSyms (layerStores states tab)) rest (maskSeqSyms (states.map fun q => edgeMasks states A q γ)) [] WSym.esep
+    { w1 with sym := some WSym.lmark } (layerSyms_no_esep _) (Or.inl ⟨rfl, rfl⟩)
   obtain ⟨j3, w3, out, hj3, h3, hlen, hsem, hok', hnd, hsz⟩ :=
     layer_table states A tab γ NB K SQ
       (WSym.esep :: (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ rest))) w2
-      hcanon hNB hcan hK hSQ
-  refine ⟨j1 + j2 + j3, w3, out, ?_, RunsTo.trans (RunsTo.trans h1 h2) h3, hlen, hsem, hok',
+      hcanon hNB hcan hK hSQ (by simp)
+  refine ⟨j1 + 1 + j2 + j3, w3, out, ?_,
+    RunsTo.trans (RunsTo.trans (RunsTo.trans h1 (RunsTo.one h2a)) h2) h3, hlen, hsem, hok',
     hnd, hsz⟩
   simp only [letterBound, seqHandoffBound]
   omega
+
+/-! ## A letter as a continuation
+
+The same letter run, with the word driver's mark in the frame: the sequence producer's look hands
+the sequence to the layer run as before, but the handoff leaves **that** mark below the spent
+layer, so the layer run's own look comes back to the word driver instead of halting. -/
+
+theorem letter_cont (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (stores : List (List (List Bool))) (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat)))
+    (γ : Nat) (NT ST SS KQ WG STL ME SLM SQ NB K : Nat) (rest : List WSym) (w : WSt)
+    (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hq : ∀ q ∈ states, (edgeHead q γ).length ≤ WG ∧ (encState q).length ≤ KQ
+      ∧ (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length ≤ STL
+      ∧ (Obligation.edgesFrom A q γ).length ≤ ME
+      ∧ (storeSyms ((edgeMasks states A q γ).map maskToks)).length ≤ SLM
+      ∧ (∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+          ∧ (encListWith encState e.targets).length ≤ ST
+          ∧ (stateStore e.targets).length ≤ SS))
+    (hSQ : (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ)
+    (hlenS : stores.length = states.length) (hok : LayerOK states stores NB)
+    (hden : LayerDen states stores ent)
+    (hcan : ∀ q ∈ states, ∀ e ∈ Obligation.edgesFrom A q γ,
+      e.targets = Saturation.canon states e.targets)
+    (hK : ∀ q ∈ states, (Obligation.edgesFrom A q γ).length ≤ K) :
+    ∃ (j : Nat) (w' : WSt) (out : List (List (List Bool))),
+      j ≤ letterBound states.length NT ST (stateStore states).length SS KQ WG
+            (A.edges.map encEdge).length (edgeStore A.edges).length STL ME
+            (encNat γ).length SLM SQ (layerSyms stores).length NB K ∧
+      RunsTo wProgram j
+        (wcfg .p0 w (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.esep
+            :: (stateStore states ++ WSym.ssep
+              :: (keySyms (encNat γ) ++ WSym.ssep :: WSym.esep
+                :: WSym.wmark :: (layerSyms stores ++ WSym.esep :: rest))))) [] []
+          [] [] []))
+        (wcfg .g0 w' (wska [] [] (layerSyms out) (layerSyms stores).reverse
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ rest)) [] [] [] [] [])) ∧
+      out.length = states.length ∧
+      LayerDen states out (fun q => ((Obligation.edgesFrom A q γ).flatMap fun e =>
+        Obligation.joinAll states ent e.targets (Obligation.joinStart states)).dedup) ∧
+      LayerOK states out (2 ^ states.length) ∧ (∀ ms ∈ out, ms.Nodup) ∧
+      (layerSyms out).length
+        ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) := by
+  -- the sequence, produced from the frozen store and the declaration records
+  obtain ⟨j1, w1, hj1, h1⟩ := seq_loop states A γ NT ST SS KQ WG STL ME SLM SQ hW hKQ states
+    [] [] [] [] (WSym.wmark :: (layerSyms stores ++ WSym.esep :: rest)) w
+    (Or.inl ⟨rfl, rfl, rfl⟩) hq (le_refl _) (by simp) (by simp) (by simpa using hSQ)
+  simp only [List.reverse_nil, List.nil_append] at h1
+  -- the look: handed on, and the mark that brings the layer run back to the word driver
+  have h2a := step_rx_wmark w1
+    (wska [] (edgeStore A.edges).reverse
+      (maskSeqSyms (states.map fun q => edgeMasks states A q γ)) (stateStore states).reverse
+      (WSym.wmark :: (layerSyms stores ++ WSym.esep :: rest)) [] [] [] [] [])
+    (layerSyms stores ++ WSym.esep :: rest) rfl
+  simp only [wska_at_npre, wska_cand, wska_npre] at h2a
+  obtain ⟨j2, w2, hj2, h2⟩ := handoffPass_run (stateStore states) (edgeStore A.edges)
+    (layerSyms stores) rest (maskSeqSyms (states.map fun q => edgeMasks states A q γ))
+    [WSym.wmark] WSym.wmark { w1 with sym := some WSym.wmark } (layerSyms_no_esep _)
+    (Or.inr ⟨rfl, rfl⟩)
+  -- the layer run, which comes back to the driver's own look
+  obtain ⟨j3, w3, out, hj3, h3, hlen, hsem, hok', hnd, hsz⟩ :=
+    layer_cont states A stores ent γ NB K SQ
+      (WSym.wmark :: (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ rest))) w2
+      hlenS hok hden hcan hK hSQ
+  have h4 := step_x2d_wmark w3
+    (wska [] [] (layerSyms out) (layerSyms stores).reverse
+      (WSym.wmark :: (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ rest)))
+      [] [] [] [] [])
+    (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ rest)) rfl
+  rw [wska_cand] at h4
+  refine ⟨j1 + 1 + j2 + j3 + 1, _, out, ?_,
+    RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans h1 (RunsTo.one h2a)) h2) h3)
+      (RunsTo.one h4), hlen, hsem, hok', hnd, hsz⟩
+  simp only [letterBound, seqHandoffBound]
+  omega
+
+/-! ## One letter of the word, and the frame rebuilt for the next
+
+The spent layer is discarded, the declaration records are duplicated — the letter run consumes
+one copy — the layer just computed is moved off the store stack and into the frame in **two**
+passes, so its order survives, the next letter is taken off the framed word, and the letters
+still to come are put back. -/
+
+theorem wordStep_run (sms tbl prev sp wrest outer : List WSym) (γ : Nat) (w : WSt)
+    (hsms : ∀ x ∈ sms, x ≠ WSym.ssep) (htbl : ∀ x ∈ tbl, x ≠ WSym.esep)
+    (hwrest : ∀ x ∈ wrest, x ≠ WSym.ssep) :
+    ∃ (w' : WSt),
+      RunsTo wProgram
+        (sp.length + 3 * sms.length + 2 * tbl.length + 2 * (encNat γ).length
+          + 2 * wrest.length + 2 * prev.length + 18)
+        (wcfg .g0 w (wska [] [] prev sp
+          (sms ++ WSym.ssep :: (tbl ++ WSym.esep
+            :: (recSyms (encNat γ) ++ wrest ++ WSym.ssep :: outer))) [] [] [] [] []))
+        (wcfg .p0 w' (wska [] [] [] []
+          (sms ++ WSym.ssep :: (tbl ++ WSym.esep :: (sms ++ WSym.ssep
+            :: (keySyms (encNat γ) ++ WSym.ssep :: WSym.esep :: WSym.wmark
+              :: (prev ++ WSym.esep :: WSym.esep :: (wrest ++ WSym.ssep :: outer)))))) [] []
+          [] [] [])) := by
+  have hsplit : recSyms (encNat γ) ++ wrest ++ WSym.ssep :: outer
+      = (encNat γ).map WSym.tok ++ WSym.sep :: (wrest ++ WSym.ssep :: outer) := by
+    rw [recSyms, List.append_assoc, List.append_assoc, List.singleton_append]
+  -- the spent layer, discarded
+  have h0 := drain_run (src := WStk.sbk) (self := WLbl.g0) (cont := WLbl.g1) rfl sp w
+    (wska [] [] prev sp
+      (sms ++ WSym.ssep :: (tbl ++ WSym.esep
+        :: (recSyms (encNat γ) ++ wrest ++ WSym.ssep :: outer))) [] [] [] [] []) rfl
+  simp only [wska_sbk] at h0
+  -- the declaration records, duplicated
+  obtain ⟨w1, h1⟩ := scanStore2_run (src := WStk.cand) (d1 := WStk.kbk) (d2 := WStk.sbk)
+    (self := WLbl.g1) (cont := WLbl.g2) rfl (by decide) (by decide) (by decide) sms hsms
+    (tbl ++ WSym.esep :: (recSyms (encNat γ) ++ wrest ++ WSym.ssep :: outer))
+    { sym := none, eq := w.eq, hit := w.hit }
+    (wska [] [] prev []
+      (sms ++ WSym.ssep :: (tbl ++ WSym.esep
+        :: (recSyms (encNat γ) ++ wrest ++ WSym.ssep :: outer))) [] [] [] [] []) rfl
+  simp only [wska_at_kbk, wska_at_sbk, wska_cand, wska_kbk, wska_sbk, List.append_nil] at h1
+  -- the frozen table, parked
+  obtain ⟨w2, h2⟩ := scanSeq_run (src := WStk.cand) (dst := WStk.obk) (self := WLbl.g2)
+    (cont := WLbl.g3) rfl (by decide) tbl htbl
+    (recSyms (encNat γ) ++ wrest ++ WSym.ssep :: outer) w1
+    (wska [] sms.reverse prev sms.reverse
+      (tbl ++ WSym.esep :: (recSyms (encNat γ) ++ wrest ++ WSym.ssep :: outer)) [] [] []
+      [] []) rfl
+  simp only [wska_at_obk, wska_cand, wska_obk, List.append_nil] at h2
+  -- the next letter
+  obtain ⟨w3, h3⟩ := scanRecS_run (src := WStk.cand) (dst := WStk.npre) (self := WLbl.g3)
+    (cont := WLbl.g4) (done := WLbl.g18) rfl (by decide) (encNat γ)
+    (wrest ++ WSym.ssep :: outer) w2
+    (wska [] sms.reverse prev sms.reverse
+      (recSyms (encNat γ) ++ wrest ++ WSym.ssep :: outer) [] [] tbl.reverse [] [])
+    (by rw [wska_at_cand, hsplit])
+  simp only [wska_at_npre, wska_cand, wska_npre, List.append_nil] at h3
+  -- the letters still to come, parked
+  obtain ⟨w4, h4⟩ := scanStore_run (src := WStk.cand) (dst := WStk.pbk) (self := WLbl.g4)
+    (cont := WLbl.g5) rfl (by decide) wrest hwrest outer w3
+    (wska [] sms.reverse prev sms.reverse (wrest ++ WSym.ssep :: outer) [] [] tbl.reverse
+      ((encNat γ).map WSym.tok).reverse []) rfl
+  simp only [wska_at_pbk, wska_cand, wska_pbk, List.append_nil] at h4
+  -- and the frame rebuilt from the bottom
+  have h5 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.g5) (L' := WLbl.g6) rfl w4
+    (wska [] sms.reverse prev sms.reverse outer [] [] tbl.reverse
+      ((encNat γ).map WSym.tok).reverse wrest.reverse)
+  simp only [wska_at_cand, wska_cand] at h5
+  have h6 := xfer_run (src := WStk.pbk) (dst := WStk.cand) (self := WLbl.g6)
+    (cont := WLbl.g7) (upd := fun w => { w with sym := none }) rfl (by decide) wrest.reverse w4
+    (wska [] sms.reverse prev sms.reverse (WSym.ssep :: outer) [] [] tbl.reverse
+      ((encNat γ).map WSym.tok).reverse wrest.reverse) rfl
+  simp only [wska_at_cand, wska_pbk, wska_cand, List.reverse_reverse,
+    List.length_reverse] at h6
+  have h7 := step_push2 (k := WStk.cand) (x := WSym.esep) (y := WSym.esep) (L := WLbl.g7)
+    (L' := WLbl.g8) rfl { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska [] sms.reverse prev sms.reverse (wrest ++ WSym.ssep :: outer) [] [] tbl.reverse
+      ((encNat γ).map WSym.tok).reverse [])
+  simp only [wska_at_cand, wska_cand] at h7
+  -- the layer just computed, moved across in two passes
+  have h8 := xfer_run (src := WStk.str) (dst := WStk.cbk) (self := WLbl.g8)
+    (cont := WLbl.g9) (upd := fun w => { w with sym := none }) rfl (by decide) prev
+    { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska [] sms.reverse prev sms.reverse
+      (WSym.esep :: WSym.esep :: (wrest ++ WSym.ssep :: outer)) [] [] tbl.reverse
+      ((encNat γ).map WSym.tok).reverse []) rfl
+  simp only [wska_at_cbk, wska_str, wska_cbk, List.append_nil] at h8
+  have h9 := xfer_run (src := WStk.cbk) (dst := WStk.cand) (self := WLbl.g9)
+    (cont := WLbl.g10) (upd := fun w => { w with sym := none }) rfl (by decide) prev.reverse
+    { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska [] sms.reverse [] sms.reverse
+      (WSym.esep :: WSym.esep :: (wrest ++ WSym.ssep :: outer)) prev.reverse [] tbl.reverse
+      ((encNat γ).map WSym.tok).reverse []) rfl
+  simp only [wska_at_cand, wska_cbk, wska_cand, List.reverse_reverse,
+    List.length_reverse] at h9
+  have h10 := step_push3 (k := WStk.cand) (x := WSym.wmark) (y := WSym.esep) (z := WSym.ssep)
+    (L := WLbl.g10) (L' := WLbl.g11) rfl { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska [] sms.reverse [] sms.reverse
+      (prev ++ WSym.esep :: WSym.esep :: (wrest ++ WSym.ssep :: outer)) [] [] tbl.reverse
+      ((encNat γ).map WSym.tok).reverse [])
+  simp only [wska_at_cand, wska_cand] at h10
+  -- this letter, the records the run consumes, the table, and the records handed back
+  have h11 := xfer_run (src := WStk.npre) (dst := WStk.cand) (self := WLbl.g11)
+    (cont := WLbl.g12) (upd := fun w => { w with sym := none }) rfl (by decide)
+    ((encNat γ).map WSym.tok).reverse { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska [] sms.reverse [] sms.reverse
+      (WSym.ssep :: WSym.esep :: WSym.wmark
+        :: (prev ++ WSym.esep :: WSym.esep :: (wrest ++ WSym.ssep :: outer))) [] []
+      tbl.reverse ((encNat γ).map WSym.tok).reverse []) rfl
+  simp only [wska_at_cand, wska_npre, wska_cand, List.reverse_reverse,
+    List.length_reverse, List.length_map] at h11
+  have h12 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.g12) (L' := WLbl.g13)
+    rfl { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska [] sms.reverse [] sms.reverse
+      ((encNat γ).map WSym.tok ++ WSym.ssep :: WSym.esep :: WSym.wmark
+        :: (prev ++ WSym.esep :: WSym.esep :: (wrest ++ WSym.ssep :: outer))) [] []
+      tbl.reverse [] [])
+  simp only [wska_at_cand, wska_cand] at h12
+  have h13 := xfer_run (src := WStk.sbk) (dst := WStk.cand) (self := WLbl.g13)
+    (cont := WLbl.g14) (upd := fun w => { w with sym := none }) rfl (by decide) sms.reverse
+    { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska [] sms.reverse [] sms.reverse
+      (WSym.ssep :: ((encNat γ).map WSym.tok ++ WSym.ssep :: WSym.esep :: WSym.wmark
+        :: (prev ++ WSym.esep :: WSym.esep :: (wrest ++ WSym.ssep :: outer)))) [] []
+      tbl.reverse [] []) rfl
+  simp only [wska_at_cand, wska_sbk, wska_cand, List.reverse_reverse,
+    List.length_reverse] at h13
+  have h14 := step_pushc (k := WStk.cand) (x := WSym.esep) (L := WLbl.g14) (L' := WLbl.g15)
+    rfl { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska [] sms.reverse [] []
+      (sms ++ WSym.ssep :: ((encNat γ).map WSym.tok ++ WSym.ssep :: WSym.esep :: WSym.wmark
+        :: (prev ++ WSym.esep :: WSym.esep :: (wrest ++ WSym.ssep :: outer)))) [] []
+      tbl.reverse [] [])
+  simp only [wska_at_cand, wska_cand] at h14
+  have h15 := xfer_run (src := WStk.obk) (dst := WStk.cand) (self := WLbl.g15)
+    (cont := WLbl.g16) (upd := fun w => { w with sym := none }) rfl (by decide) tbl.reverse
+    { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska [] sms.reverse [] []
+      (WSym.esep :: (sms ++ WSym.ssep :: ((encNat γ).map WSym.tok ++ WSym.ssep :: WSym.esep
+        :: WSym.wmark :: (prev ++ WSym.esep :: WSym.esep :: (wrest ++ WSym.ssep :: outer)))))
+      [] [] tbl.reverse [] []) rfl
+  simp only [wska_at_cand, wska_obk, wska_cand, List.reverse_reverse,
+    List.length_reverse] at h15
+  have h16 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.g16) (L' := WLbl.g17)
+    rfl { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska [] sms.reverse [] []
+      (tbl ++ WSym.esep :: (sms ++ WSym.ssep :: ((encNat γ).map WSym.tok ++ WSym.ssep
+        :: WSym.esep :: WSym.wmark
+          :: (prev ++ WSym.esep :: WSym.esep :: (wrest ++ WSym.ssep :: outer))))) [] []
+      [] [] [])
+  simp only [wska_at_cand, wska_cand] at h16
+  have h17 := xfer_run (src := WStk.kbk) (dst := WStk.cand) (self := WLbl.g17)
+    (cont := WLbl.p0) (upd := fun w => { w with sym := none }) rfl (by decide) sms.reverse
+    { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska [] sms.reverse [] []
+      (WSym.ssep :: (tbl ++ WSym.esep :: (sms ++ WSym.ssep :: ((encNat γ).map WSym.tok
+        ++ WSym.ssep :: WSym.esep :: WSym.wmark
+          :: (prev ++ WSym.esep :: WSym.esep :: (wrest ++ WSym.ssep :: outer)))))) [] []
+      [] [] []) rfl
+  simp only [wska_at_cand, wska_kbk, wska_cand, List.reverse_reverse,
+    List.length_reverse] at h17
+  have c0 := RunsTo.trans h0 h1
+  have c1 := RunsTo.trans c0 h2
+  have c2 := RunsTo.trans c1 h3
+  have c3 := RunsTo.trans c2 h4
+  have c4 := RunsTo.trans c3 (RunsTo.one h5)
+  have c5 := RunsTo.trans c4 h6
+  have c6 := RunsTo.trans c5 (RunsTo.one h7)
+  have c7 := RunsTo.trans c6 h8
+  have c8 := RunsTo.trans c7 h9
+  have c9 := RunsTo.trans c8 (RunsTo.one h10)
+  have c10 := RunsTo.trans c9 h11
+  have c11 := RunsTo.trans c10 (RunsTo.one h12)
+  have c12 := RunsTo.trans c11 h13
+  have c13 := RunsTo.trans c12 (RunsTo.one h14)
+  have c14 := RunsTo.trans c13 h15
+  have c15 := RunsTo.trans c14 (RunsTo.one h16)
+  have hchain := RunsTo.trans c15 h17
+  have hcount : sp.length + 1 + (sms.length + 1) + (tbl.length + 1)
+        + ((encNat γ).length + 1) + (wrest.length + 1) + 1 + (wrest.length + 1) + 1
+        + (prev.length + 1) + (prev.length + 1) + 1 + ((encNat γ).length + 1) + 1
+        + (sms.length + 1) + 1 + (tbl.length + 1) + 1 + (sms.length + 1)
+      = sp.length + 3 * sms.length + 2 * tbl.length + 2 * (encNat γ).length
+        + 2 * wrest.length + 2 * prev.length + 18 := by omega
+  exact ⟨_, hcount ▸ hchain⟩
+
+/-! ## The word is spent
+
+The spare copy of the declaration records is dropped, the frozen table and the records go back in
+the frame, and the machine halts with the layer the word leads to on the store stack. -/
+
+theorem wordFinish_run (sms tbl prev outer : List WSym) (w : WSt) :
+    ∃ (w' : WSt),
+      RunsTo wProgram (2 * sms.length + tbl.length + 5)
+        (wcfg .g18 w (wska [] sms.reverse prev sms.reverse outer [] [] tbl.reverse [] []))
+        (whlt w' (wska [] [] prev [] (sms ++ WSym.ssep :: (tbl ++ outer)) [] [] [] [] [])) := by
+  have h0 := drain_run (src := WStk.kbk) (self := WLbl.g18) (cont := WLbl.g19) rfl sms.reverse w
+    (wska [] sms.reverse prev sms.reverse outer [] [] tbl.reverse [] []) rfl
+  simp only [wska_kbk, List.length_reverse] at h0
+  have h1 := xfer_run (src := WStk.obk) (dst := WStk.cand) (self := WLbl.g19)
+    (cont := WLbl.g20) (upd := fun w => { w with sym := none }) rfl (by decide) tbl.reverse
+    { sym := none, eq := w.eq, hit := w.hit }
+    (wska [] [] prev sms.reverse outer [] [] tbl.reverse [] []) rfl
+  simp only [wska_at_cand, wska_obk, wska_cand, List.reverse_reverse,
+    List.length_reverse] at h1
+  have h2 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.g20) (L' := WLbl.g21) rfl
+    { sym := none, eq := w.eq, hit := w.hit }
+    (wska [] [] prev sms.reverse (tbl ++ outer) [] [] [] [] [])
+  simp only [wska_at_cand, wska_cand] at h2
+  have h3 := xfer_run (src := WStk.sbk) (dst := WStk.cand) (self := WLbl.g21)
+    (cont := WLbl.g22) (upd := fun w => { w with sym := none }) rfl (by decide) sms.reverse
+    { sym := none, eq := w.eq, hit := w.hit }
+    (wska [] [] prev sms.reverse (WSym.ssep :: (tbl ++ outer)) [] [] [] [] []) rfl
+  simp only [wska_at_cand, wska_sbk, wska_cand, List.reverse_reverse,
+    List.length_reverse] at h3
+  have h4 := step_hlt (L := WLbl.g22) rfl { sym := none, eq := w.eq, hit := w.hit }
+    (wska [] [] prev [] (sms ++ WSym.ssep :: (tbl ++ outer)) [] [] [] [] [])
+  have c1 := RunsTo.trans h0 h1
+  have c2 := RunsTo.trans c1 (RunsTo.one h2)
+  have c3 := RunsTo.trans c2 h3
+  have hchain := RunsTo.trans c3 (RunsTo.one h4)
+  have hcount : sms.length + 1 + (tbl.length + 1) + 1 + (sms.length + 1) + 1
+      = 2 * sms.length + tbl.length + 5 := by omega
+  exact ⟨_, hcount ▸ hchain⟩
+
+/-! ## The bound a letter is charged at
+
+A letter is charged at the caps the word driver carries — the widest serialized layer and the
+longest encoded letter — rather than at the actual sizes of the layer in hand and the letter
+being read. Each of these is a monotone step down the same bound chain. -/
+
+theorem entryStepBound_mono_SL {W NB SL SL' SM SA : Nat} (h : SL ≤ SL') :
+    entryStepBound W NB SL SM SA ≤ entryStepBound W NB SL' SM SA := by
+  have h1 := gatherJoinBound_mono (W := W) (le_refl NB) (le_refl W) h
+  simp only [entryStepBound]
+  omega
+
+theorem entryBound_mono_SL {W NB SL SL' K : Nat} (h : SL ≤ SL') :
+    entryBound W NB SL K ≤ entryBound W NB SL' K := by
+  have h1 : K * entryStepBound W NB SL (K * (W + 1)) (2 ^ W * (W + 1))
+      ≤ K * entryStepBound W NB SL' (K * (W + 1)) (2 ^ W * (W + 1)) :=
+    Nat.mul_le_mul_left _ (entryStepBound_mono_SL h)
+  simp only [entryBound]
+  omega
+
+theorem layerStepBound_mono_SL {W NB SL SL' SQ K : Nat} (h : SL ≤ SL') :
+    layerStepBound W NB SL SQ K ≤ layerStepBound W NB SL' SQ K := by
+  have h1 := entryBound_mono_SL (W := W) (NB := NB) (K := K) h
+  simp only [layerStepBound]
+  omega
+
+theorem layerBound_mono_SL {W NB SL SL' SQ K N : Nat} (h : SL ≤ SL') :
+    layerBound W NB SL SQ K N ≤ layerBound W NB SL' SQ K N := by
+  have h1 : N * layerStepBound W NB SL SQ K ≤ N * layerStepBound W NB SL' SQ K :=
+    Nat.mul_le_mul_left _ (layerStepBound_mono_SL h)
+  simp only [layerBound]
+  omega
+
+theorem seqStepBound_mono_LT {W NT ST SM SS KQ WG N SL STL M LT LT' SLM : Nat}
+    (h : LT ≤ LT') :
+    seqStepBound W NT ST SM SS KQ WG N SL STL M LT SLM
+      ≤ seqStepBound W NT ST SM SS KQ WG N SL STL M LT' SLM := by
+  simp only [seqStepBound]
+  omega
+
+theorem letterBound_mono {W NT ST SM SS KQ WG N SL STL M LT LT' SLM SQ SP SP' NB K : Nat}
+    (hLT : LT ≤ LT') (hSP : SP ≤ SP') :
+    letterBound W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K
+      ≤ letterBound W NT ST SM SS KQ WG N SL STL M LT' SLM SQ SP' NB K := by
+  have h1 : W * seqStepBound W NT ST SM SS KQ WG N SL STL M LT SLM
+      ≤ W * seqStepBound W NT ST SM SS KQ WG N SL STL M LT' SLM :=
+    Nat.mul_le_mul_left _ (seqStepBound_mono_LT hLT)
+  have h2 := layerBound_mono_SL (W := W) (NB := NB) (SQ := SQ) (K := K) (N := W) hSP
+  simp only [letterBound, seqFinishBound, seqHandoffBound]
+  omega
+
+/-! ## The whole replacement word, one letter at a time
+
+The loop is the machine's own: each turn ends in a letter run, and the letter run's exit comes
+back to the word driver's first label. The layer the turn computed becomes the next turn's
+previous layer, and the spent one is discarded — so the machine holds one layer at a time, not
+one per letter, and no intermediate layer is ever precomputed or moved from outside.
+
+The letters are consumed in frame order, so the table the machine ends with is the one the
+dynamic program gives the **reversed** consumed list — which is what `leadTable` is. -/
+
+theorem word_loop (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat)
+    (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ) :
+    ∀ (cs : List Nat) (stores : List (List (List Bool)))
+      (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat))) (tab : Obligation.Table (Nat ⊕ Nat))
+      (sp outer : List WSym) (w : WSt),
+      stores.length = states.length → LayerOK states stores (2 ^ states.length) →
+      (∀ ms ∈ stores, ms.Nodup) → LayerDen states stores ent →
+      (∀ q ∈ states, ∀ T, T ∈ ent q ↔ T ∈ Obligation.tableLookup tab q) →
+      (layerSyms stores).length ≤ SP → sp.length ≤ SP →
+      states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP →
+      (letterStore cs).length ≤ SW →
+      (∀ γ ∈ cs, (encNat γ).length ≤ LT
+        ∧ (∀ q ∈ states, (edgeHead q γ).length ≤ WG ∧ (encState q).length ≤ KQ
+            ∧ (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length
+                ≤ STL
+            ∧ (Obligation.edgesFrom A q γ).length ≤ ME
+            ∧ (storeSyms ((edgeMasks states A q γ).map maskToks)).length ≤ SLM
+            ∧ (∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+                ∧ (encListWith encState e.targets).length ≤ ST
+                ∧ (stateStore e.targets).length ≤ SS))
+        ∧ (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ
+        ∧ (∀ q ∈ states, ∀ e ∈ Obligation.edgesFrom A q γ,
+            e.targets = Saturation.canon states e.targets)
+        ∧ (∀ q ∈ states, (Obligation.edgesFrom A q γ).length ≤ K)) →
+      ∃ (j : Nat) (w' : WSt) (out : List (List (List Bool))),
+        j ≤ cs.length * wordStepBound states.length NT ST (stateStore states).length SS KQ WG
+              (A.edges.map encEdge).length (edgeStore A.edges).length STL ME LT SLM SQ SP
+              (2 ^ states.length) K SW
+            + wordFinishBound (stateStore states).length (edgeStore A.edges).length SP ∧
+        RunsTo wProgram j
+          (wcfg .g0 w (wska [] [] (layerSyms stores) sp
+            (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.esep
+              :: (letterStore cs ++ WSym.ssep :: outer))) [] [] [] [] []))
+          (whlt w' (wska [] [] (layerSyms out) []
+            (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ outer))
+            [] [] [] [] [])) ∧
+        out.length = states.length ∧
+        LayerDen states out (Obligation.tableLookup
+          (cs.foldl (fun t γ => Obligation.layer states A t γ) tab)) ∧
+        LayerOK states out (2 ^ states.length) ∧ (∀ ms ∈ out, ms.Nodup) ∧
+        (layerSyms out).length
+          ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) := by
+  intro cs
+  induction cs with
+  | nil =>
+    intro stores ent tab sp outer w hlenS hok hndS hden hequiv hSPs hsp hSPcap _ _
+    -- no letter left: the layer in hand is the answer
+    have h0 := drain_run (src := WStk.sbk) (self := WLbl.g0) (cont := WLbl.g1) rfl sp w
+      (wska [] [] (layerSyms stores) sp
+        (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.esep
+          :: (letterStore [] ++ WSym.ssep :: outer))) [] [] [] [] []) rfl
+    simp only [wska_sbk, letterStore, List.map_nil, storeSyms, List.flatMap_nil,
+      List.nil_append] at h0
+    obtain ⟨w1, h1⟩ := scanStore2_run (src := WStk.cand) (d1 := WStk.kbk) (d2 := WStk.sbk)
+      (self := WLbl.g1) (cont := WLbl.g2) rfl (by decide) (by decide) (by decide)
+      (stateStore states) (storeSyms_no_ssep _)
+      (edgeStore A.edges ++ WSym.esep :: WSym.ssep :: outer)
+      { sym := none, eq := w.eq, hit := w.hit }
+      (wska [] [] (layerSyms stores) []
+        (stateStore states ++ WSym.ssep
+          :: (edgeStore A.edges ++ WSym.esep :: WSym.ssep :: outer)) [] [] [] [] []) rfl
+    simp only [wska_at_kbk, wska_at_sbk, wska_cand, wska_kbk, wska_sbk, List.append_nil] at h1
+    obtain ⟨w2, h2⟩ := scanSeq_run (src := WStk.cand) (dst := WStk.obk) (self := WLbl.g2)
+      (cont := WLbl.g3) rfl (by decide) (edgeStore A.edges) (storeSyms_no_esep _)
+      (WSym.ssep :: outer) w1
+      (wska [] (stateStore states).reverse (layerSyms stores) (stateStore states).reverse
+        (edgeStore A.edges ++ WSym.esep :: WSym.ssep :: outer) [] [] [] [] []) rfl
+    simp only [wska_at_obk, wska_cand, wska_obk, List.append_nil] at h2
+    have h3 := step_scanRecS_ssep (L := WLbl.g3) (src := WStk.cand) (dst := WStk.npre)
+      (self := WLbl.g3) (cont := WLbl.g4) (done := WLbl.g18) rfl w2
+      (wska [] (stateStore states).reverse (layerSyms stores) (stateStore states).reverse
+        (WSym.ssep :: outer) [] [] (edgeStore A.edges).reverse [] []) outer
+      (wska_at_cand ..)
+    rw [wska_cand] at h3
+    obtain ⟨w4, h4⟩ := wordFinish_run (stateStore states) (edgeStore A.edges)
+      (layerSyms stores) outer { w2 with sym := some WSym.ssep }
+    have hsize : (layerSyms stores).length
+        ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) := by
+      have hw : ∀ ms ∈ stores, ms.length ≤ 2 ^ states.length
+          ∧ ∀ b ∈ ms, b.length ≤ states.length := by
+        intro ms hms
+        obtain ⟨hmk, hcap⟩ := hok ms hms
+        refine ⟨hcap, ?_⟩
+        intro b hb
+        obtain ⟨T, hT⟩ := hmk b hb
+        rw [hT, maskFor_length]
+      have h := layerSyms_length_le states.length (2 ^ states.length) stores hw
+      rw [hlenS] at h
+      exact h
+    have hchain := RunsTo.trans (RunsTo.trans (RunsTo.trans h0 h1) h2)
+      (RunsTo.trans (RunsTo.one h3) h4)
+    refine ⟨_, _, stores, ?_, hchain, hlenS, ?_, hok, ?_, hsize⟩
+    · simp only [List.length_nil, Nat.zero_mul, Nat.zero_add, wordFinishBound]
+      omega
+    · rw [LayerDen] at hden ⊢
+      refine layerDen_congr states _ _ states stores ?_ hden
+      intro q hq T
+      exact hequiv q hq T
+    · exact hndS
+  | cons γ cs ih =>
+    intro stores ent tab sp outer w hlenS hok hndS hden hequiv hSPs hsp hSPcap hSW hcs
+    obtain ⟨hLT, hq, hSQ, hcan, hK⟩ := hcs γ (List.mem_cons_self ..)
+    -- the frame rebuilt for this letter
+    rw [show letterStore (γ :: cs) = recSyms (encNat γ) ++ letterStore cs from by
+      rw [letterStore, List.map_cons, storeSyms_cons, letterStore]]
+    obtain ⟨w1, h1⟩ := wordStep_run (stateStore states) (edgeStore A.edges) (layerSyms stores)
+      sp (letterStore cs) outer γ w (storeSyms_no_ssep _) (storeSyms_no_esep _)
+      (storeSyms_no_ssep _)
+    -- this letter's whole run, which comes back to the driver
+    obtain ⟨j2, w2, out1, hj2, h2, hlen1, hsem1, hok1, hnd1, hsz1⟩ :=
+      letter_cont states A stores ent γ NT ST SS KQ WG STL ME SLM SQ (2 ^ states.length) K
+        (WSym.esep :: (letterStore cs ++ WSym.ssep :: outer)) w1 hW hKQ hq hSQ hlenS hok hden
+        hcan hK
+    -- and the rest of the word
+    obtain ⟨j3, w3, out, hj3, h3, hlen, hsem, hok', hnd, hsz⟩ :=
+      ih out1 (fun q => ((Obligation.edgesFrom A q γ).flatMap fun e =>
+          Obligation.joinAll states ent e.targets (Obligation.joinStart states)).dedup)
+        (Obligation.layer states A tab γ) (layerSyms stores).reverse outer w2 hlen1 hok1 hnd1
+        hsem1
+        (by
+          intro q hq' T
+          rw [List.mem_dedup, List.mem_flatMap, layer_entry_eq states A tab γ q hq',
+            List.mem_dedup, List.mem_flatMap]
+          have hiff : ∀ e ∈ Obligation.edgesFrom A q γ,
+              (T ∈ Obligation.joinAll states ent e.targets (Obligation.joinStart states)
+                ↔ T ∈ Obligation.joinAll states (Obligation.tableLookup tab) e.targets
+                    (Obligation.joinStart states)) := by
+            intro e he
+            refine joinAll_fun_congr states ent (Obligation.tableLookup tab) e.targets ?_ _ T
+            intro p hp U
+            have hsub : p ∈ states := by
+              have hc := hcan q hq' e he
+              rw [hc, Saturation.canon, List.mem_filter] at hp
+              exact hp.1
+            exact hequiv p hsub U
+          constructor
+          · intro hex
+            obtain ⟨e, he, hT⟩ := hex
+            exact ⟨e, he, (hiff e he).1 hT⟩
+          · intro hex
+            obtain ⟨e, he, hT⟩ := hex
+            exact ⟨e, he, (hiff e he).2 hT⟩)
+        (by omega) (by rw [List.length_reverse]; omega) hSPcap
+        (by
+          rw [letterStore, List.map_cons, storeSyms_cons] at hSW
+          simp only [letterStore, List.length_append] at hSW ⊢
+          omega)
+        (fun p hp => hcs p (List.mem_cons_of_mem γ hp))
+    have hSWcs : (letterStore cs).length ≤ SW := by
+      rw [letterStore, List.map_cons, storeSyms_cons] at hSW
+      simp only [letterStore, List.length_append] at hSW ⊢
+      omega
+    have hmono := letterBound_mono (W := states.length) (NT := NT) (ST := ST)
+      (SM := (stateStore states).length) (SS := SS) (KQ := KQ) (WG := WG)
+      (N := (A.edges.map encEdge).length) (SL := (edgeStore A.edges).length) (STL := STL)
+      (M := ME) (SLM := SLM) (SQ := SQ) (NB := 2 ^ states.length) (K := K) hLT hSPs
+    refine ⟨_, _, out, ?_, RunsTo.trans (RunsTo.trans h1 h2) h3, hlen, ?_, hok', hnd, hsz⟩
+    · simp only [List.length_cons, Nat.succ_mul, wordStepBound] at hj3 ⊢
+      omega
+    · simpa only [List.foldl_cons] using hsem
+
+/-! ## The dynamic program's own order
+
+`Obligation.leadTable` reads the word **right to left**: `leadTable (γ :: w)` is one layer over
+`leadTable w`. The machine consumes the framed word front to back, so the table it ends with is
+the one the dynamic program gives the **reversed** consumed list. The framed word is therefore
+the replacement word last letter first — which is the order the dynamic program reads it, and the
+convention a query reader would hand it over in; turning a canonically encoded word around on the
+frame is a record-wise double pass that is **not** built here. -/
+
+theorem leadTable_foldl_append (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) :
+    ∀ (cs u : List Nat), Obligation.leadTable states A (cs.reverse ++ u)
+      = cs.foldl (fun t γ => Obligation.layer states A t γ)
+          (Obligation.leadTable states A u) := by
+  intro cs
+  induction cs with
+  | nil => intro u; rfl
+  | cons γ cs ih =>
+    intro u
+    rw [List.reverse_cons, List.append_assoc, List.singleton_append, ih (γ :: u),
+      List.foldl_cons]
+    rfl
+
+theorem leadTable_foldl (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (cs : List Nat) :
+    Obligation.leadTable states A cs.reverse
+      = cs.foldl (fun t γ => Obligation.layer states A t γ) (Obligation.baseTable states) := by
+  have h := leadTable_foldl_append states A cs []
+  rw [List.append_nil] at h
+  exact h
+
+/-! ## The replacement word, as one machine run
+
+From the declaration records, the frozen encoded edge store, a **given serialized base layer**
+and the framed encoded word — with no edge masks, no precomputed intermediate layer and nothing
+dispatched from Lean — to the layer the whole word leads to, with the frozen edge store and the
+outer frame handed back. -/
+
+theorem word_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (cs : List Nat)
+    (stores : List (List (List Bool))) (tab : Obligation.Table (Nat ⊕ Nat))
+    (outer : List WSym) (w : WSt)
+    (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hlenS : stores.length = states.length)
+    (hok : LayerOK states stores (2 ^ states.length)) (hndS : ∀ ms ∈ stores, ms.Nodup)
+    (hden : LayerDen states stores (Obligation.tableLookup tab))
+    (hSPs : (layerSyms stores).length ≤ SP)
+    (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
+    (hSW : (letterStore cs).length ≤ SW)
+    (hcs : ∀ γ ∈ cs, (encNat γ).length ≤ LT
+      ∧ (∀ q ∈ states, (edgeHead q γ).length ≤ WG ∧ (encState q).length ≤ KQ
+          ∧ (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length ≤ STL
+          ∧ (Obligation.edgesFrom A q γ).length ≤ ME
+          ∧ (storeSyms ((edgeMasks states A q γ).map maskToks)).length ≤ SLM
+          ∧ (∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+              ∧ (encListWith encState e.targets).length ≤ ST
+              ∧ (stateStore e.targets).length ≤ SS))
+      ∧ (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ
+      ∧ (∀ q ∈ states, ∀ e ∈ Obligation.edgesFrom A q γ,
+          e.targets = Saturation.canon states e.targets)
+      ∧ (∀ q ∈ states, (Obligation.edgesFrom A q γ).length ≤ K)) :
+    ∃ (j : Nat) (w' : WSt) (out : List (List (List Bool))),
+      j ≤ wordBound states.length NT ST (stateStore states).length SS KQ WG
+            (A.edges.map encEdge).length (edgeStore A.edges).length STL ME LT SLM SQ SP
+            (2 ^ states.length) K SW cs.length ∧
+      RunsTo wProgram j
+        (wcfg .g0 w (wska [] [] (layerSyms stores) []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.esep
+            :: (letterStore cs ++ WSym.ssep :: outer))) [] [] [] [] []))
+        (whlt w' (wska [] [] (layerSyms out) []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ outer))
+          [] [] [] [] [])) ∧
+      out.length = states.length ∧
+      LayerDen states out (Obligation.tableLookup
+        (cs.foldl (fun t γ => Obligation.layer states A t γ) tab)) ∧
+      LayerOK states out (2 ^ states.length) ∧ (∀ ms ∈ out, ms.Nodup) ∧
+      (layerSyms out).length
+        ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) := by
+  obtain ⟨j, w', out, hj, hrun, hlen, hsem, hok', hnd, hsz⟩ :=
+    word_loop states A NT ST SS KQ WG STL ME SLM SQ K LT SP SW hW hKQ cs stores
+      (Obligation.tableLookup tab) tab [] outer w hlenS hok hndS hden
+      (fun q _ T => Iff.rfl) hSPs (by simp) hSPcap hSW hcs
+  exact ⟨j, w', out, by simp only [wordBound]; exact hj, hrun, hlen, hsem, hok', hnd, hsz⟩
+
+/-- **And against `Obligation.leadTable`.** With the word framed last letter first and a base
+layer that denotes `Obligation.baseTable`, the layer the machine halts with has, at every
+declaration, exactly the obligation sets the dynamic program gives that declaration for the whole
+word — pointwise, in any order, which is `LayerDen`. -/
+theorem word_leadTable (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (word : List Nat)
+    (stores : List (List (List Bool))) (outer : List WSym) (w : WSt)
+    (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hlenS : stores.length = states.length)
+    (hok : LayerOK states stores (2 ^ states.length)) (hndS : ∀ ms ∈ stores, ms.Nodup)
+    (hden : LayerDen states stores (Obligation.tableLookup (Obligation.baseTable states)))
+    (hSPs : (layerSyms stores).length ≤ SP)
+    (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
+    (hSW : (letterStore word.reverse).length ≤ SW)
+    (hcs : ∀ γ ∈ word, (encNat γ).length ≤ LT
+      ∧ (∀ q ∈ states, (edgeHead q γ).length ≤ WG ∧ (encState q).length ≤ KQ
+          ∧ (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length ≤ STL
+          ∧ (Obligation.edgesFrom A q γ).length ≤ ME
+          ∧ (storeSyms ((edgeMasks states A q γ).map maskToks)).length ≤ SLM
+          ∧ (∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+              ∧ (encListWith encState e.targets).length ≤ ST
+              ∧ (stateStore e.targets).length ≤ SS))
+      ∧ (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ
+      ∧ (∀ q ∈ states, ∀ e ∈ Obligation.edgesFrom A q γ,
+          e.targets = Saturation.canon states e.targets)
+      ∧ (∀ q ∈ states, (Obligation.edgesFrom A q γ).length ≤ K)) :
+    ∃ (j : Nat) (w' : WSt) (out : List (List (List Bool))),
+      j ≤ wordBound states.length NT ST (stateStore states).length SS KQ WG
+            (A.edges.map encEdge).length (edgeStore A.edges).length STL ME LT SLM SQ SP
+            (2 ^ states.length) K SW word.length ∧
+      RunsTo wProgram j
+        (wcfg .g0 w (wska [] [] (layerSyms stores) []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.esep
+            :: (letterStore word.reverse ++ WSym.ssep :: outer))) [] [] [] [] []))
+        (whlt w' (wska [] [] (layerSyms out) []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ outer))
+          [] [] [] [] [])) ∧
+      out.length = states.length ∧
+      LayerDen states out (Obligation.tableLookup (Obligation.leadTable states A word)) ∧
+      LayerOK states out (2 ^ states.length) ∧ (∀ ms ∈ out, ms.Nodup) ∧
+      (layerSyms out).length
+        ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) := by
+  obtain ⟨j, w', out, hj, hrun, hlen, hsem, hok', hnd, hsz⟩ :=
+    word_machine states A NT ST SS KQ WG STL ME SLM SQ K LT SP SW word.reverse stores
+      (Obligation.baseTable states) outer w hW hKQ hlenS hok hndS hden hSPs hSPcap hSW
+      (fun γ hγ => hcs γ (List.mem_reverse.1 hγ))
+  rw [List.length_reverse] at hj
+  rw [← leadTable_foldl states A word.reverse, List.reverse_reverse] at hsem
+  exact ⟨j, w', out, hj, hrun, hlen, hsem, hok', hnd, hsz⟩
 
 end Silmaril.Proofs.Computability.Pds.Store

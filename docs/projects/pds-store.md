@@ -957,27 +957,121 @@ invariant.
 
 | run | transitions | from |
 | --- | --- | --- |
-| three declarations, the base layer, letter `0` | 4110 | raw encoded edge records |
-| the next letter on the **previous run's own output layer** | 2937 | raw encoded edge records |
-| a **repeated declaration** | 3897 | raw encoded edge records |
-| **no declarations at all** | 138 | raw encoded edge records |
+| three declarations, the base layer, letter `0` | 4111 | raw encoded edge records |
+| the next letter on the **previous run's own output layer** | 2938 | raw encoded edge records |
+| a **repeated declaration** | 3898 | raw encoded edge records |
+| **no declarations at all** | 139 | raw encoded edge records |
 
 Each ends with the next layer on the store stack, the spent layer and the frozen edge data in the
 frame, and every borrowed stack empty; the first is checked against `Obligation.layer` position by
 position. The handoff itself is 153 transitions of the first run, and
-`letterBound 3 2 8 11 7 3 12 6 57 16 3 1 12 22 15 1 3 = 118620` against 4110 actual — the slack
+`letterBound 3 2 8 11 7 3 12 6 57 16 3 1 12 22 15 1 3 = 118621` against 4111 actual — the slack
 is the `2 ^ |states|` cap inside `layerBound`.
 
-### What a word driver still needs
+### Two exits, again
 
-The letter run's output is a legal input for the next letter's *layer* run, and the frame it
-leaves is unambiguous (that is what the mark below the spent layer is for). What is **not** built
-is the driver that closes the circle: per letter it must drop the spent layer (two passes),
-duplicate the declaration records the producer consumes (one pass, `scanStore2`'s shape), take the
-next letter's record off a framed word in `rest`, and move the new layer from the store stack into
-the frame below a fresh exit mark (two passes, to preserve order). Each is a pass with a lemma
-shape already here; the induction would be against `Obligation.leadTable`. Not built, and nothing
-claims it.
+The layer run has its own look now (`x2d`), where the layer it computed is in hand and the frozen
+one is still parked: with nothing below the layer in the frame the frozen one goes back and the
+machine halts — `layer_machine`, `letter_machine` — and with the **word driver's** mark there, the
+next letter is run. Which mark the handoff leaves is itself read from the frame: the producer's
+look parks the word driver's mark when the frame carried it, and the handoff's `v4` writes that
+mark instead of the plain sequence mark. One transition each way.
+
+## A whole replacement word, as one machine run
+
+The word driver closes the circle. What goes in on the candidate stack, with a **given serialized
+base layer** on the store stack:
+
+```
+stateStore states ‖ ssep ‖ edgeStore A.edges ‖ esep ‖ letterStore cs ‖ ssep ‖ outer
+```
+
+One letter run per letter of the framed word. The layer each run computes becomes the next run's
+previous layer; the spent one is **discarded**, so the machine holds one layer at a time, not one
+per letter. The declaration records the letter run consumes are duplicated from the copy it hands
+back, the next letter is taken off the word, and the frozen edge store and the `outer` frame are
+carried through and handed back.
+
+The loop point is the driver's own first label, and the letter run reaches it through two **true
+continuations** — the producer's look hands the sequence to the layer run, the layer run's look
+hands the layer to the word driver. Nothing is dispatched from Lean, and no intermediate layer is
+precomputed or moved from outside.
+
+### The per-letter rebuild
+
+| phase | labels | what it does |
+| --- | --- | --- |
+| discard | `g0` | the spent layer dropped |
+| duplicate | `g1` | the declaration records onto two stacks — the letter run consumes one copy |
+| park | `g2`–`g4` | the frozen table aside, the next letter taken, the letters still to come parked |
+| rebuild | `g5`–`g12` | the word's marks, the letters still to come, the layer in hand moved into the frame in **two** passes (so its order survives), the handoff mark, this letter |
+| hand on | `g13`–`g17` | the records the run consumes, the table, the records handed back — then `.p0` |
+| finish | `g18`–`g22` | the word spent: the spare copy dropped, the table and the records back, halt |
+
+```
+wordStepBound … = (3*SM + 2*SL + 2*LT + 2*SW + 3*SP + 18) + letterBound …
+wordFinishBound SM SL SP = SP + 3*SM + 2*SL + 9
+wordBound … LEN = LEN * wordStepBound … + wordFinishBound SM SL SP
+```
+
+A letter is charged at the **caps** the driver carries — the widest serialized layer the canonical
+cap allows (`SP`) and the longest encoded letter (`LT`) — rather than at the actual sizes, which
+is a monotone step down the same bound chain (`letterBound_mono`, and `layerBound_mono_SL` under
+it). The only exponential is the `2 ^ |states|` the canonical store cap already carries.
+
+### The order the dynamic program reads
+
+`Obligation.leadTable (γ :: w) = layer (leadTable w) γ`: right to left. The machine consumes the
+frame front to back, so the table it ends with is `leadTable` of the **reversed** consumed list
+(`leadTable_foldl`), and the framed word is the replacement word **last letter first** — the DP's
+own reading order, and the convention a query reader would hand a suffix over in. Turning a
+canonically encoded word around on the frame is a record-wise double pass (`moveRec` to a scratch
+stack, then `xfer` back, per record); it is **not** built, and `letterStore` names the convention
+it would produce.
+
+### The exact theorems
+
+```lean
+word_machine states A … cs stores tab outer w … :      -- base-parametric
+  ∃ j w' out, j ≤ wordBound … cs.length ∧
+    RunsTo wProgram j
+      (.g0, layerSyms stores on `str`, the frame above on `cand`)
+      (halted, layerSyms out on `str`,
+        stateStore states ‖ ssep ‖ edgeStore A.edges ‖ outer on `cand`) ∧
+    out.length = states.length ∧
+    LayerDen states out (tableLookup (cs.foldl (layer states A) tab)) ∧
+    LayerOK states out (2 ^ states.length) ∧ (∀ ms ∈ out, ms.Nodup) ∧ …
+
+word_leadTable states A … word stores outer w … :      -- the corollary
+  … ∧ LayerDen states out (tableLookup (Obligation.leadTable states A word)) ∧ …
+```
+
+with the word framed as `letterStore word.reverse` and a base layer denoting
+`Obligation.baseTable states`.
+
+### Computed
+
+| run | transitions | result |
+| --- | --- | --- |
+| the **empty word** | 156 | the base layer, unchanged |
+| one letter | 4462 | one layer |
+| `[0, 1]` — read `0`, then `1` | 7611 | `[], [{inr 1}], []` |
+| `[1, 0]` — the other order | 7207 | `[{inr 0}, {}], [], []` |
+| two letters over **duplicate and dead declarations** | 9469 | the repeated state's two positions equal throughout |
+
+The two letters of the test automaton do **not** commute: the machine computes a different layer
+in each order, and in a different number of transitions, because the layers it carries have
+different sizes. Both are checked against `Obligation.leadTable` of the reversed word, position by
+position, and the empty word against `baseTable`.
+`wordBound 3 2 8 11 7 3 12 6 57 16 3 1 12 22 99 1 3 5 2 = 251213` against 7611 actual.
+
+### What this does not do
+
+The **base layer is given**, serialized, and denoting `Obligation.baseTable` — forming it on the
+machine from the declaration records is one pass (one mask per declaration, that declaration's own
+bit set) and is not built. Neither is the pass that turns a canonically encoded word around on the
+frame. Beyond that, the saturation loop, the fixed point and the acceptance check are not built,
+and nothing here claims them.
 
 ## What a general round still needs
 
@@ -1036,19 +1130,23 @@ building each tagged head at runtime from the next record and a reusable copy of
 emitting the whole `maskSeqSyms` sequence, one slot per declaration in declaration order, with
 the frozen store and the records handed back — that producer's finish **routed into the layer run
 in the same machine**, so a whole letter is one run from encoded edge records and a previous
-serialized layer to the next `LayerOK`/`LayerDen` layer with the frozen edge data reusable,
+serialized layer to the next `LayerOK`/`LayerDen` layer with the frozen edge data reusable, a
+**replacement-word driver** that repeats that letter run over a framed encoded word — one layer at
+a time, the spent one discarded — proved against `Obligation.leadTable`,
 explicit polynomial-in-storage transition bounds, and simulation
 theorems against the saturation set
 model, the obligation DP's own layer entry, and the charged cost model.
 
 **Not** claimed:
 
-1. **Only one rule class generates on the machine.** One target, a one-letter replacement word.
-   A whole **letter** is now one machine run: the mask sequence is produced from the frozen edge
+1. **Only one rule class generates on the machine.** One target per rule; the **replacement
+   word** is now machine-driven, one letter run per letter, proved against
+   `Obligation.leadTable`. The mask sequence each letter needs is produced from the frozen edge
    store and the declaration records — no precomputed masks, no Lean-built heads — handed across
-   inside the machine, and turned into the next layer. What is missing is the **word driver** that
-   repeats that run per letter of a replacement word (`Obligation.leadTable`); the passes it needs
-   are listed above. The first layer is still given.
+   inside the machine, and turned into the next layer. What is still given is the **base layer**
+   (serialized, denoting `Obligation.baseTable`), and the word is framed last letter first: the
+   pass that turns a canonically encoded word around on the frame is named, not built. The
+   several-target recursion is still the fold's, not a rule driver's.
 2. **No saturation loop, no fixed point, no reachability checker.** One round, not
    `saturateFix`, and nothing here decides acceptance.
    [`Checker.valid_reach_iff`](pds-encoded-checker.md) is the semantic bridge this is all aimed

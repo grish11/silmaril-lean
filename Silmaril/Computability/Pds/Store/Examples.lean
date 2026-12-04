@@ -784,10 +784,10 @@ def lobs (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (γ : N
 /-! ### One letter, three declarations
 
 Three declarations: the control root with three outgoing edges, one auxiliary state with one,
-and one **dead slot**. A thousand three hundred and fifty-four transitions, and the frozen layer
+and one **dead slot**. A thousand three hundred and fifty-five transitions, and the frozen layer
 comes back exactly as it was. -/
 
-example : lobs jstates lA2 0 (layerStores jstates ltab0) 1354
+example : lobs jstates lA2 0 (layerStores jstates ltab0) 1355
     = some (true, true, true, true) := by decide
 
 /-- One slot per declaration, in declaration order — the dead one empty. -/
@@ -809,10 +809,10 @@ example : ((layerMasks jstates lA2 0 (layerStores jstates ltab0)).map
 /-! ### Two successive letters
 
 The second letter's run reads the **first run's own output**: the same `layerSyms`
-representation, re-entered with no sorting and no re-encoding. Six hundred and fifty-six
+representation, re-entered with no sorting and no re-encoding. Six hundred and fifty-seven
 transitions, and the result is the obligation DP's two-letter table, position by position. -/
 
-example : lobs jstates lA2 1 (layerMasks jstates lA2 0 (layerStores jstates ltab0)) 656
+example : lobs jstates lA2 1 (layerMasks jstates lA2 0 (layerStores jstates ltab0)) 657
     = some (true, true, true, true) := by decide
 
 example : (layerMasks jstates lA2 1 (layerMasks jstates lA2 0 (layerStores jstates ltab0))).map
@@ -829,7 +829,7 @@ entry is a function of the declaration, not of its position. -/
 
 example : dstates = [Sum.inr 0, Sum.inr 0, Sum.inl 1] := by decide
 
-example : lobs dstates dupA 0 (layerStores dstates (Obligation.baseTable dstates)) 1616
+example : lobs dstates dupA 0 (layerStores dstates (Obligation.baseTable dstates)) 1617
     = some (true, true, true, true) := by decide
 
 example : (layerMasks dstates dupA 0 (layerStores dstates (Obligation.baseTable dstates))).map
@@ -857,7 +857,7 @@ example : (layerSyms (layerMasks jstates lA2 0 (layerStores jstates ltab0))).len
 example : (layerSyms (layerMasks jstates lA2 0 (layerStores jstates ltab0))).length
     ≤ jstates.length * (2 ^ jstates.length * (jstates.length + 1) + 1) := by decide
 
-example : layerBound jstates.length 2 15 22 3 3 = 277767 := by decide
+example : layerBound jstates.length 2 15 22 3 3 = 277768 := by decide
 
 /-! ## From an encoded edge's obligation tail to a mask
 
@@ -1160,12 +1160,12 @@ def cobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (γ : Nat)
 
 /-! ### One letter from raw edge records
 
-Three declarations, the base layer, and the letter `0`: four thousand one hundred and ten
+Three declarations, the base layer, and the letter `0`: four thousand one hundred and eleven
 transitions take the machine from **encoded edge records** to the next layer — the mask sequence
 produced, handed across in a hundred and fifty-three transitions of this machine, and the layer
 run performed. No `edgeMasks` is supplied anywhere in the input. -/
 
-example : cobs jstates lA2 0 (layerStores jstates ltab0) 4110
+example : cobs jstates lA2 0 (layerStores jstates ltab0) 4111
     = some (true, true, true, true) := by decide
 
 /-- And the layer it computes is `Obligation.layer`'s, position by position. -/
@@ -1181,10 +1181,10 @@ example : ((layerMasks jstates lA2 0 (layerStores jstates ltab0)).map
 /-! ### The next letter, on the layer the last run produced
 
 The second letter's run is given the **first run's own output layer**, serialized in the same
-representation: two thousand nine hundred and thirty-seven transitions, again from the raw edge
+representation: two thousand nine hundred and thirty-eight transitions, again from the raw edge
 records. -/
 
-example : cobs jstates lA2 1 (layerMasks jstates lA2 0 (layerStores jstates ltab0)) 2937
+example : cobs jstates lA2 1 (layerMasks jstates lA2 0 (layerStores jstates ltab0)) 2938
     = some (true, true, true, true) := by decide
 
 /-! ### Duplicate declarations, and no declarations at all
@@ -1193,10 +1193,10 @@ A declaration list that repeats a state gives that state's two positions the sam
 same entry; an **empty** declaration list produces an empty sequence and an empty layer in a
 hundred and thirty-eight transitions, the handoff included. -/
 
-example : cobs dstates dupA 0 (layerStores dstates (Obligation.baseTable dstates)) 3897
+example : cobs dstates dupA 0 (layerStores dstates (Obligation.baseTable dstates)) 3898
     = some (true, true, true, true) := by decide
 
-example : cobs [] lA2 0 [] 138 = some (true, true, true, true) := by decide
+example : cobs [] lA2 0 [] 139 = some (true, true, true, true) := by decide
 
 /-! ### The charge
 
@@ -1206,7 +1206,126 @@ exponential is the one the canonical store cap already carries inside `layerBoun
 
 example : seqHandoffBound 11 57 15 22 = 153 := by decide
 
-example : letterBound 3 2 8 11 7 3 12 6 57 16 3 1 12 22 15 1 3 = 118620 := by decide
+example : letterBound 3 2 8 11 7 3 12 6 57 16 3 1 12 22 15 1 3 = 118621 := by decide
+
+
+set_option maxHeartbeats 4000000
+
+/-! ## A whole replacement word, as one machine run
+
+The word driver closes the circle: one letter run per letter of a **framed encoded word**, the
+layer each run computes becoming the next run's previous layer and the spent one discarded, with
+the frozen edge store and the outer frame carried through. The machine holds one layer at a time,
+and no intermediate layer is precomputed or moved from outside.
+
+The dynamic program reads the word right to left, and the machine consumes the frame front to
+back, so the framed word is the replacement word **last letter first** — the order a query reader
+hands a suffix over in. -/
+
+/-- The run: the serialized base layer on the store stack, and the declaration records, the
+frozen edge store and the framed word on the candidate stack. -/
+def wentry (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (cs : List Nat)
+    (stores : List (List (List Bool))) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .g0 wStart (wska [] [] (layerSyms stores) []
+    (stateStore sts ++ WSym.ssep :: (edgeStore A.edges ++ WSym.esep
+      :: (letterStore cs ++ WSym.ssep :: []))) [] [] [] [] [])
+
+/-- What the machine should leave: one layer per letter applied in frame order. -/
+def wexp (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (cs : List Nat)
+    (stores : List (List (List Bool))) : List (List (List Bool)) :=
+  cs.foldl (fun st γ => layerMasks sts A γ st) stores
+
+/-- What we observe at the halt: the layer the whole word leads to on the store stack, the
+declaration records and the frozen edge store back in the frame, and every borrowed stack
+empty. -/
+def wobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (cs : List Nat)
+    (stores : List (List (List Bool))) (n : Nat) : Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (wentry sts A cs stores)).map fun c =>
+    (c.l.isNone, c.stk WStk.str == layerSyms (wexp sts A cs stores),
+      c.stk WStk.cand == stateStore sts ++ WSym.ssep :: edgeStore A.edges,
+      c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
+        && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
+        && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
+
+/-! ### The empty word
+
+No letter to read: the look that would take one finds the word's mark, and the base layer is the
+answer — a hundred and fifty-six transitions, which is the frame taken apart and put back. -/
+
+example : letterStore ([] : List Nat) = [] := by decide
+
+example : wobs jstates lA2 [] (layerStores jstates ltab0) 156
+    = some (true, true, true, true) := by decide
+
+example : wexp jstates lA2 [] (layerStores jstates ltab0) = layerStores jstates ltab0 := by
+  decide
+
+/-! ### One letter
+
+Four thousand four hundred and sixty-two transitions from encoded edge records, the base layer
+and a one-letter word. -/
+
+example : wobs jstates lA2 [0] (layerStores jstates ltab0) 4462
+    = some (true, true, true, true) := by decide
+
+/-! ### Two letters, in both orders
+
+The two letters of `lA2` do **not** commute: reading `0` then `1` is not reading `1` then `0`,
+and the machine computes a different layer in each case — in a different number of transitions,
+because the layers it carries have different sizes. Against the dynamic program: the frame order
+is the DP's own right-to-left order, so consuming `[0, 1]` is `leadTable` of `[1, 0]`. -/
+
+example : wobs jstates lA2 [0, 1] (layerStores jstates ltab0) 7611
+    = some (true, true, true, true) := by decide
+
+example : wobs jstates lA2 [1, 0] (layerStores jstates ltab0) 7207
+    = some (true, true, true, true) := by decide
+
+example : (wexp jstates lA2 [0, 1] (layerStores jstates ltab0)).map
+    (fun ms => ms.map (maskOf jstates)) = [[], [[Sum.inr 1]], []] := by decide
+
+example : (wexp jstates lA2 [1, 0] (layerStores jstates ltab0)).map
+    (fun ms => ms.map (maskOf jstates)) = [[[Sum.inr 0], []], [], []] := by decide
+
+/-- **Against `Obligation.leadTable`**, position by position — the same members in a possibly
+different order, which is why the theorem states membership. -/
+example : ((wexp jstates lA2 [0, 1] (layerStores jstates ltab0)).map
+      (fun ms => ms.map (maskOf jstates))).zip
+    ((Obligation.leadTable jstates lA2 [1, 0]).map (fun p => p.2))
+    |>.all (fun p => p.1.all (fun T => T ∈ p.2) && p.2.all (fun T => T ∈ p.1)) := by decide
+
+example : ((wexp jstates lA2 [1, 0] (layerStores jstates ltab0)).map
+      (fun ms => ms.map (maskOf jstates))).zip
+    ((Obligation.leadTable jstates lA2 [0, 1]).map (fun p => p.2))
+    |>.all (fun p => p.1.all (fun T => T ∈ p.2) && p.2.all (fun T => T ∈ p.1)) := by decide
+
+/-- And the empty word is the base table. -/
+example : ((wexp jstates lA2 [] (layerStores jstates ltab0)).map
+      (fun ms => ms.map (maskOf jstates))).zip
+    ((Obligation.leadTable jstates lA2 []).map (fun p => p.2))
+    |>.all (fun p => p.1.all (fun T => T ∈ p.2) && p.2.all (fun T => T ∈ p.1)) := by decide
+
+/-! ### Duplicate declarations, and a dead one
+
+`dstates` repeats a state and `dupA` leaves one declaration with no outgoing edge: two letters
+over them take nine thousand four hundred and sixty-nine transitions, and the repeated state's
+two positions keep the same entry throughout. -/
+
+example : wobs dstates dupA [0, 0] (layerStores dstates (Obligation.baseTable dstates)) 9469
+    = some (true, true, true, true) := by decide
+
+/-! ### The charge
+
+One letter run per letter, each charged at the widest serialized layer the canonical cap allows
+and the longest encoded letter the word has, plus the per-letter frame rebuild and the finish. -/
+
+example : 3 * (2 ^ 3 * (3 + 1) + 1) = 99 := by decide
+
+example : wordStepBound 3 2 8 11 7 3 12 6 57 16 3 1 12 22 99 1 3 5 = 125479 := by decide
+
+example : wordFinishBound 11 57 99 = 255 := by decide
+
+example : wordBound 3 2 8 11 7 3 12 6 57 16 3 1 12 22 99 1 3 5 2 = 251213 := by decide
 
 
 end Silmaril.Computability.Pds.Store.Examples
