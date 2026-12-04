@@ -1,0 +1,76 @@
+module
+
+public import Silmaril.Prelude.NBytes.Defs
+public import Silmaril.Prelude.Bytes.Defs
+
+/-! # N-ary ↔ binary byte-sequence conversions (`Silmaril.NBytes.Binary`)
+
+Conversions between `NBytes` (n-ary byte-payload tree) and `KBytes`
+(binary byte rope). Both types share the same logical byte stream up to
+the `UInt8.ofNat` injection.
+
+## Conversions
+
+* `toKBytes t` — convert an n-ary byte tree to a binary byte rope.
+  Folds over `t.toList` (the in-order byte stream as `List Nat`), building
+  a chain of single-byte leaves: `KBytes.leaf 1 b` for each `b`.
+  For well-formed `t`, `(toKBytes t).len = t.byteLen` and
+  `(toKBytes t).toList = t.toList.map UInt8.ofNat`.
+* `ofKBytes kb` — mirror a binary byte rope into an n-ary tree by structural
+  recursion on `KBytes`.  `KBytes.leaf n v` → `NTree.leaf (n, v)`;
+  `KBytes.node _ l r` → a binary branch.  Always well-formed;
+  `(ofKBytes kb).byteLen = kb.len`.
+
+## Packed/individual-byte identity
+
+A single-byte `NBytes` leaf `NTree.leaf (1, b)` has `toList = [b % 256]`.
+`flatByteBranch bs` builds a flat NBytes from a byte list; its `toList =
+bs.map (· % 256)`.  For bytes already in `[0, 255]` the `% 256` is a no-op.
+
+## Projection seam
+
+`toKBytes` and `ofKBytes` define the boundary between n-ary and binary byte
+storage for later dual-indexed integration, without importing unmerged code.
+-/
+
+@[expose] public section
+namespace Silmaril.NBytes
+
+/-! ## N-ary → binary -/
+
+/-- Convert an n-ary byte tree to a binary rope of single-byte leaves.
+    Folds over `t.toList` (the in-order byte stream); each byte `b` becomes
+    `KBytes.leaf 1 b`.  The byte stream is preserved:
+    `(toKBytes t).toList = t.toList.map UInt8.ofNat`. -/
+def toKBytes (t : NBytes) : KBytes :=
+  t.toList.foldl (fun acc b => acc ++ KBytes.leaf 1 b) KBytes.empty
+
+/-! ## Binary → n-ary -/
+
+/-- Mirror a binary byte rope into an n-ary tree.  Leaves map to leaves
+    with the same `(len, val)` payload; `KBytes.node` becomes a binary
+    n-ary branch with two children.  Always well-formed;
+    `(ofKBytes kb).byteLen = kb.len`. -/
+def ofKBytes : KBytes → NBytes
+  | .leaf n v => NTree.leaf (n, v)
+  | .node _ l r =>
+    let l' := ofKBytes l
+    let r' := ofKBytes r
+    NTree.branch [l', r'] [l'.byteLen, r'.byteLen] (l'.byteLen + r'.byteLen)
+
+/-! ## Packed/individual-byte identity -/
+
+/-- A flat NBytes branch of individual byte values.
+    Each entry `b ∈ bs` becomes a singleton leaf `NTree.leaf (1, b)`;
+    `toList` recovers `bs.map (· % 256)`.  When all `b < 256` this is
+    just `bs`. -/
+def flatByteBranch (bs : List Nat) : NBytes :=
+  NTree.branch (bs.map (fun b => NTree.leaf (1, b)))
+    (List.replicate bs.length 1)
+    bs.length
+
+/-- The single-byte identity: `NTree.leaf (1, b).toList = [b % 256]`. -/
+theorem singleByte_toList (b : Nat) :
+    (NTree.leaf (1, b) : NBytes).toList = [b % 256] := rfl
+
+end Silmaril.NBytes
