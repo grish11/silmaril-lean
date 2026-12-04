@@ -174,8 +174,9 @@ def clLang (bs : List Bool) : Bool :=
   | _ => false
 
 /-- **Four of `Checker.valid`'s six conjuncts**: the edges are deduplicated, every edge
-satisfies `Checker.edgeOk` and every rule `Checker.ruleOk`. What is left of `valid` is the
-final states' scope and the queried state's two conditions (`Thms.valid_eq`). -/
+satisfies `Checker.edgeOk` and every rule `Checker.ruleOk`. `Thms.valid_eq` splits `valid`
+into this and its last two conjuncts — the final states' scope and the queried state's two
+conditions — which the ninth and tenth sweeps decide. -/
 def validEdgesRules (q : Query) : Bool :=
   decide q.edges.Nodup && q.edges.all (Checker.edgeOk q.states q.letters) &&
     q.rules.all (Checker.ruleOk q.states q.letters)
