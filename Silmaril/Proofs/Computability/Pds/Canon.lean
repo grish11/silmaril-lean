@@ -1504,6 +1504,51 @@ theorem split_step {bs x x' c o : List Bool} (hinv : o.reverse ++ x = bs) (hx : 
     (c.reverse ++ o).reverse ++ x' = bs := by
   rw [List.reverse_append, List.reverse_reverse, List.append_assoc, ← hx, hinv]
 
+/-- **The compare traversal reaches the checked edge's obligation list**, with the cursor on
+the countdown: the prefix, the edges it skips, the edge's source and letter, and the list's own
+count. Every round's second traversal starts this way, whatever it then does with the
+cursor. -/
+theorem c_reach {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (i j m key tag fl : Nat) (hm : m ≤ bs.length) (e : EdgeTuple)
+    (he : t.2.2.2.1[i]? = some e) :
+    ∃ (p : Nat) (inp o : List Bool) (rest : List Bool) (n : Nat),
+      p ≤ bs.length * (2 * bs.length + 3) + (18 * bs.length + 16) ∧ o.reverse ++ inp = bs ∧
+      n = t.2.2.2.1.length - i - 1 ∧ inp.length ≤ bs.length ∧
+      decCountB (fQOb .s8).spec e.2.2.length inp = some (e.2.2, rest) ∧
+      RunsTo clProgram p
+        (cfg .start (QLbl.sw .s7 .crst) [] bs.reverse (cst i j m 0 0 0 key tag fl 0))
+        (cfg .start (QLbl.lst (.ls' .s8 .qetargets) LPos.loop) inp o
+          (cst i j m m 0 e.2.2.length key tag fl n)) := by
+  have hmem : e ∈ t.2.2.2.1 := List.mem_of_getElem? he
+  have hedge := edge_bits h e hmem
+  have hi : i ≤ bs.length := by
+    have hle := edges_len_le h
+    have : i < t.2.2.2.1.length := by
+      by_contra hc
+      rw [List.getElem?_eq_none (by omega)] at he
+      simp at he
+    omega
+  have hmle : m ≤ bs.length := hm
+  have hinv0 : ([] : List Bool).reverse ++ bs = bs := by simp
+  have henter := c_enter i j m key tag fl bs
+  obtain ⟨j1, c1, x1, y1, hj1, hbs1, hesle, hx1L, hc1, hrun1⟩ :=
+    b_prefix .s8 (by decide) (by decide) (by decide) rfl rfl h i j m i key tag fl []
+  have hinv1 : (c1.reverse ++ []).reverse ++ x1 = bs := split_step hinv0 hbs1
+  obtain ⟨j2, c2, inp2, rest2, n, hj2, hsp2, hinp2L, hspec2, hn, hrun2⟩ :=
+    b_locateEdge bs.length .s8 (by decide) rfl rfl i j m key tag fl t.2.2.2.1 x1 y1
+      (c1.reverse ++ []) i e hx1L hc1 he
+  have hinv2 : (c2.reverse ++ (c1.reverse ++ [])).reverse ++ inp2 = bs := split_step hinv1 hsp2
+  obtain ⟨c3, m3, p3, hp3, hsp3, hm3L, hc3, hrun3⟩ :=
+    c_target bs.length i j m key tag fl n e inp2 rest2
+      (c2.reverse ++ (c1.reverse ++ [])) hinp2L hspec2
+  have hinv3 : (c3.reverse ++ (c2.reverse ++ (c1.reverse ++ []))).reverse ++ m3 = bs :=
+    split_step hinv2 hsp3
+  have hmul : t.2.2.2.1.length * (2 * bs.length + 3) ≤ bs.length * (2 * bs.length + 3) :=
+    Nat.mul_le_mul_right _ hesle
+  exact ⟨bs.length + 1 + (2 * i + 2) + j1 + j2 + p3, m3,
+    c3.reverse ++ (c2.reverse ++ (c1.reverse ++ [])), rest2, n, by omega, hinv3, hn, hm3L, hc3,
+    RunsTo.trans (RunsTo.trans (RunsTo.trans henter hrun1) hrun2) hrun3⟩
+
 /-- **The lockstep compare, framed**: with the key tallied and one tick on the flag, the round's
 compare traversal reads the obligation at the cursor and the flag comes back saying whether it
 **is** the key — tag included — with the encoding whole and the three indices untouched. This is
@@ -1533,41 +1578,17 @@ theorem c_hit {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])
       Grammar.length_encNum e.2.2.length
     omega
   have hobsle : e.2.2.length ≤ bs.length := by omega
-  have hmle : m ≤ bs.length := by
-    have hlt : m < e.2.2.length := by
-      by_contra hc
-      rw [List.getElem?_eq_none (by omega)] at hob
-      simp at hob
-    omega
-  have hi : i ≤ bs.length := by
-    have hle := edges_len_le h
-    have : i < t.2.2.2.1.length := by
-      by_contra hc
-      rw [List.getElem?_eq_none (by omega)] at he
-      simp at he
-    omega
-  -- the traversal
-  have hinv0 : ([] : List Bool).reverse ++ bs = bs := by simp
-  have henter := c_enter i j m (idxOf k) (tagOf k) 1 bs
-  obtain ⟨j1, c1, x1, y1, hj1, hbs1, hesle, hx1L, hc1, hrun1⟩ :=
-    b_prefix .s8 (by decide) (by decide) (by decide) rfl rfl h i j m i (idxOf k) (tagOf k) 1 []
-  have hinv1 : (c1.reverse ++ []).reverse ++ x1 = bs := split_step hinv0 hbs1
-  obtain ⟨j2, c2, inp2, rest2, n, hj2, hsp2, hinp2L, hspec2, hn, hrun2⟩ :=
-    b_locateEdge bs.length .s8 (by decide) rfl rfl i j m (idxOf k) (tagOf k) 1 t.2.2.2.1 x1 y1
-      (c1.reverse ++ []) i e hx1L hc1 he
-  have hinv2 : (c2.reverse ++ (c1.reverse ++ [])).reverse ++ inp2 = bs := split_step hinv1 hsp2
-  obtain ⟨c3, m3, p3, hp3, hsp3, hm3L, hc3, hrun3⟩ :=
-    c_target bs.length i j m (idxOf k) (tagOf k) 1 n e inp2 rest2
-      (c2.reverse ++ (c1.reverse ++ [])) hinp2L hspec2
-  have hinv3 : (c3.reverse ++ (c2.reverse ++ (c1.reverse ++ []))).reverse ++ m3 = bs :=
-    split_step hinv2 hsp3
+  have hmlt : m < e.2.2.length := by
+    by_contra hc
+    rw [List.getElem?_eq_none (by omega)] at hob
+    simp at hob
+  have hesle := edges_len_le h
+  obtain ⟨p0, inp, o, rest, n, hp0, hinv, hn, hinpL, hc3, hrun0⟩ :=
+    c_reach h i j m (idxOf k) (tagOf k) 1 (by omega) e he
   obtain ⟨p4, c4, inp4, rest4, hp4, hsp4, hinp4, hrun4⟩ :=
-    c_locateOb bs.length i j m (idxOf k) (tagOf k) 1 n e.2.2 m3 rest2
-      (c3.reverse ++ (c2.reverse ++ (c1.reverse ++ []))) m ob hm3L hc3 hob
-  have hinv4 : (c4.reverse ++ (c3.reverse ++ (c2.reverse ++ (c1.reverse ++ [])))).reverse ++ inp4
-      = bs := split_step hinv3 hsp4
-  -- the tee's flag test, the counts dropped, and the one-item table
-  set o4 := c4.reverse ++ (c3.reverse ++ (c2.reverse ++ (c1.reverse ++ []))) with ho4
+    c_locateOb bs.length i j m (idxOf k) (tagOf k) 1 n e.2.2 inp rest o m ob hinpL hc3 hob
+  have hinv4 : (c4.reverse ++ o).reverse ++ inp4 = bs := split_step hinv hsp4
+  set o4 := c4.reverse ++ o with ho4
   set n1 := e.2.2.length - m - 1 with hn1
   have htee : RunsTo clProgram 1
       (cfg .start (QLbl.sw .s8 .qtee) inp4 o4 (cst i j m 0 0 n1 (idxOf k) (tagOf k) 1 n))
@@ -1603,7 +1624,6 @@ theorem c_hit {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])
     have he1 : cst i j m 0 0 0 (idxOf k) (tagOf k) 0 0 Ctr.c0 = ([] : List Unit) := rfl
     rw [he1, show (() :: ([] : List Unit)) = List.replicate 1 () from rfl, cst_c0] at h'
     exact RunsTo.one h'
-  -- the compare itself: a table of one item
   obtain ⟨p5, hp5, hrun5⟩ := Work.scan_run_gen (base := cnb i j m 0 0 0) (cmpState .s8)
     (cmpState_ok .s8 (by decide) (by decide))
     (Work.itemOk_stateAt (M := clProgram) rfl rfl rfl rfl) k [ob] rest4 o4 0
@@ -1635,7 +1655,6 @@ theorem c_hit {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])
       simp only [List.reverse_append, List.reverse_reverse, List.append_assoc]
     rw [hout] at h'
     exact h'
-  -- the bounds
   have hscanb : scanBoundG (idxOf k) ([ob].map idxOf) ≤ 10 * bs.length + 33 := by
     rw [show ([ob].map idxOf) = [idxOf ob] from rfl,
       show scanBoundG (idxOf k) [idxOf ob] = itemBoundG (idxOf k) (idxOf ob) + 1 from rfl,
@@ -1647,16 +1666,764 @@ theorem c_hit {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])
       omega
     rw [hinp4, List.length_append] at h1
     omega
-  have hmul : t.2.2.2.1.length * (2 * bs.length + 3) ≤ bs.length * (2 * bs.length + 3) :=
-    Nat.mul_le_mul_right _ hesle
   have hmul2 : e.2.2.length * (2 * bs.length + 3) ≤ bs.length * (2 * bs.length + 3) :=
     Nat.mul_le_mul_right _ hobsle
-  refine ⟨bs.length + 1 + (2 * i + 2) + j1 + j2 + p3 + p4 + 1 + (n1 + 1) + (n + 1) + 1 + p5
-    + (rest4.length + 1), by omega, ?_⟩
-  have hchain := RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans
-    (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans
-      henter hrun1) hrun2) hrun3) hrun4) htee) hclr1) hclr0) hcz) hscanrun) hfin
-  exact hchain
+  refine ⟨p0 + p4 + 1 + (n1 + 1) + (n + 1) + 1 + p5 + (rest4.length + 1), by omega, ?_⟩
+  exact RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans
+    (RunsTo.trans hrun0 hrun4) htee) hclr1) hclr0) hcz) hscanrun) hfin
+
+
+/-! ## The rounds
+
+A round locates the declared state its state index picks out, scans the checked edge's
+obligations for it, and then either advances the state index (a miss), compares the obligation
+at the cursor and advances both (a hit), or rejects. When the declared states run out, the same
+compare traversal checks that the cursor came out **even** with the obligation list — which is
+the conjunct's count condition — and the edge index advances. -/
+
+theorem cent_eq (i j m : Nat) : cent i j m = cst i j m j 0 0 0 0 0 0 := rfl
+
+/-- A bare `halt` label halts, one transition later, without accepting. -/
+theorem step_halt {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} (L : Λ)
+    (hL : M L = TM2.Stmt.halt) (s : St) (bs o : List Bool) (cs : Ctr → List Unit) :
+    TM2.step M (cfg s L bs o cs) = some (hlt s bs o cs) := by
+  show some (TM2.stepAux (M L) s (stks bs o cs)) = _
+  rw [hL]
+  rfl
+
+/-- Rejecting at the compare traversal's reject label. -/
+theorem c_reject (inp o : List Bool) (cs : Ctr → List Unit) :
+    ∃ (c : TM2.Cfg alph QLbl St), RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s8 .qrej) inp o cs) c ∧ Halted clProgram c ∧
+      accepts c = false := by
+  refine ⟨hlt .start inp o cs, RunsTo.one (step_halt (QLbl.sw .s8 .qrej) rfl .start inp o cs),
+    Silmaril.Proofs.Computability.Pds.Grammar.halted_hlt _ _ _ _, ?_⟩
+  rw [Silmaril.Proofs.Computability.Pds.Grammar.accepts_hlt]
+  simp
+
+/-- **The round's scan**: the declared state the index picks out becomes the key, and the flag
+comes back counting its occurrences among the checked edge's obligations. -/
+theorem round_scan {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (i j m : Nat) (e : EdgeTuple) (he : t.2.2.2.1[i]? = some e) (q : Nat ⊕ Nat)
+    (hq : t.1[j]? = some q) :
+    ∃ (p : Nat), p ≤ 2 * (bs.length * (2 * bs.length + 3))
+        + (bs.length + 1) * (10 * bs.length + 44) + (24 * bs.length + 30) ∧
+      RunsTo clProgram p
+        (cfg .start (QLbl.lst (.ls' .s7 .dstates) LPos.l1) bs [] (cent i j m))
+        (cfg .start (QLbl.sw .s7 .rvd) [] bs.reverse
+          (cst i j m 0 0 0 (idxOf q) (tagOf q) (countMatches q e.2.2) 0)) := by
+  obtain ⟨hitems, hasle⟩ := states_idx_le h
+  have hqmem : q ∈ t.1 := List.mem_of_getElem? hq
+  have hkle : idxOf q ≤ bs.length := hitems (idxOf q) (List.mem_map_of_mem hqmem)
+  obtain ⟨j1, c1, x1, y1, hj1, hbs1, hasle', hx1L, hc1, hrun1⟩ := a_prefix i j m j h
+  have hinv0 : ([] : List Bool).reverse ++ bs = bs := by simp
+  have hinv1 : (c1.reverse ++ []).reverse ++ x1 = bs := split_step hinv0 hbs1
+  obtain ⟨j2, c2, inp, hj2, hsp2, hrun2⟩ :=
+    a_walk bs.length i j m t.1 x1 y1 (c1.reverse ++ []) j q hx1L hc1 hq
+  have hinv2 : (c2.reverse ++ (c1.reverse ++ [])).reverse ++ inp = bs := split_step hinv1 hsp2
+  obtain ⟨p3, hp3, hrun3⟩ :=
+    b_scan h i j m q hkle e he inp (c2.reverse ++ (c1.reverse ++ [])) hinv2
+  have hmul : t.1.length * (2 * bs.length + 3) ≤ bs.length * (2 * bs.length + 3) :=
+    Nat.mul_le_mul_right _ hasle
+  refine ⟨j1 + j2 + p3, by omega, ?_⟩
+  rw [cent_eq]
+  exact RunsTo.trans (RunsTo.trans hrun1 hrun2) hrun3
+
+/-- The tail every advancing round shares: the state index is bumped, the encoding comes back
+and the next round's countdown is loaded. -/
+theorem adv_tail (bs : List Bool) (i j m : Nat) :
+    RunsTo clProgram (1 + (bs.length + 1) + (j + 2) + (j + 2))
+      (cfg .start (QLbl.sw .s7 .jup) [] bs.reverse (cst i j m 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.lst (.ls' .s7 .dstates) LPos.l1) bs [] (cent i (j + 1) m)) := by
+  have hjup : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s7 .jup) [] bs.reverse (cst i j m 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s7 .rstA) [] bs.reverse (cst i (j + 1) m 0 0 0 0 0 0 0)) := by
+    have h' := Table.step_push (M := clProgram) (QLbl.sw .s7 .jup) (QLbl.sw .s7 .rstA)
+      (d := Ctr.ix2) rfl .start [] bs.reverse (cst i j m 0 0 0 0 0 0 0)
+    rw [cst_ix2_val, show (() :: List.replicate j ()) = List.replicate (j + 1) () from
+      (List.replicate_succ ..).symm, cst_ix2] at h'
+    exact RunsTo.one h'
+  have hrst : RunsTo clProgram (bs.length + 1)
+      (cfg .start (QLbl.sw .s7 .rstA) [] bs.reverse (cst i (j + 1) m 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s7 .dupI) bs [] (cst i (j + 1) m 0 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.restore_run (M := clProgram)
+      (L := QLbl.sw .s7 .rstA) (cont := QLbl.sw .s7 .dupI) rfl bs.reverse .start []
+      (cst i (j + 1) m 0 0 0 0 0 0 0)
+    rw [List.reverse_reverse, List.append_nil, List.length_reverse] at h'
+    exact h'
+  have hdup : RunsTo clProgram (j + 2)
+      (cfg .start (QLbl.sw .s7 .dupI) bs [] (cst i (j + 1) m 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s7 .cpI) bs [] (cst i 0 m (j + 1) (j + 1) 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.dup_run (M := clProgram)
+      (L := QLbl.sw .s7 .dupI) (cont := QLbl.sw .s7 .cpI) (src := Ctr.ix2) (d₁ := Ctr.skip)
+      (d₂ := Ctr.bk3) rfl (by decide) (by decide) (by decide) (j + 1) .start bs []
+      (cst i (j + 1) m 0 0 0 0 0 0 0) rfl
+    have e1 : cst i (j + 1) m 0 0 0 0 0 0 0 Ctr.skip = ([] : List Unit) := rfl
+    have e2 : cst i (j + 1) m 0 0 0 0 0 0 0 Ctr.bk3 = ([] : List Unit) := rfl
+    rw [e1, e2, cst_ix2_nil, List.append_nil, cst_skip, cst_bk3] at h'
+    rw [show j + 2 = (j + 1) + 1 from by omega]
+    exact h'
+  have hcp : RunsTo clProgram (j + 2)
+      (cfg .start (QLbl.sw .s7 .cpI) bs [] (cst i 0 m (j + 1) (j + 1) 0 0 0 0 0))
+      (cfg .start (QLbl.lst (.ls' .s7 .dstates) LPos.l1) bs []
+        (cst i (j + 1) m (j + 1) 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.copy_run (M := clProgram)
+      (L := QLbl.sw .s7 .cpI) (cont := QLbl.lst (.ls' .s7 .dstates) LPos.l1) (src := Ctr.bk3)
+      (dst := Ctr.ix2) rfl (by decide) (j + 1) .start bs []
+      (cst i 0 m (j + 1) (j + 1) 0 0 0 0 0) rfl
+    have e3 : cst i 0 m (j + 1) (j + 1) 0 0 0 0 0 Ctr.ix2 = ([] : List Unit) := rfl
+    rw [e3, List.append_nil, cst_bk3_nil, cst_ix2] at h'
+    rw [show j + 2 = (j + 1) + 1 from by omega]
+    exact h'
+  rw [cent_eq]
+  exact RunsTo.trans (RunsTo.trans (RunsTo.trans hjup hrst) hdup) hcp
+
+/-- **A round whose declared state is not an obligation** advances the state index and leaves
+the cursor where it was. -/
+theorem round_miss {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (i j m : Nat) (e : EdgeTuple) (he : t.2.2.2.1[i]? = some e) (q : Nat ⊕ Nat)
+    (hq : t.1[j]? = some q) (hmiss : countMatches q e.2.2 = 0) :
+    ∃ (p : Nat), p ≤ 2 * (bs.length * (2 * bs.length + 3))
+        + (bs.length + 1) * (10 * bs.length + 44) + (32 * bs.length + 44) ∧
+      RunsTo clProgram p
+        (cfg .start (QLbl.lst (.ls' .s7 .dstates) LPos.l1) bs [] (cent i j m))
+        (cfg .start (QLbl.lst (.ls' .s7 .dstates) LPos.l1) bs [] (cent i (j + 1) m)) := by
+  obtain ⟨hitems, hasle⟩ := states_idx_le h
+  have hqmem : q ∈ t.1 := List.mem_of_getElem? hq
+  have hkle : idxOf q ≤ bs.length := hitems (idxOf q) (List.mem_map_of_mem hqmem)
+  have hjle : j ≤ bs.length := by
+    have hlt : j < t.1.length := by
+      by_contra hc
+      rw [List.getElem?_eq_none (by omega)] at hq
+      simp at hq
+    omega
+  have htag : tagOf q ≤ 1 := by cases q <;> simp [tagOf]
+  obtain ⟨p0, hp0, hrun0⟩ := round_scan h i j m e he q hq
+  rw [hmiss] at hrun0
+  have hrvd : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s7 .rvd) [] bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0))
+      (cfg .start (QLbl.sw .s7 .miss) [] bs.reverse
+        (cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0)) :=
+    RunsTo.one (Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_nil (M := clProgram)
+      (QLbl.sw .s7 .rvd) (QLbl.sw .s7 .hit) (QLbl.sw .s7 .miss) Ctr.flag rfl .start []
+      bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0) rfl)
+  have hmissclr : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s7 .miss) [] bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0))
+      (cfg .start (QLbl.sw .s7 .clrK) [] bs.reverse
+        (cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s7 .miss) (cont := QLbl.sw .s7 .clrK) (d := Ctr.flag) rfl 0 .start []
+      bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0) rfl
+    rw [cst_flag_nil] at h'
+    exact h'
+  have hclrK : RunsTo clProgram (idxOf q + 1)
+      (cfg .start (QLbl.sw .s7 .clrK) [] bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0))
+      (cfg .start (QLbl.sw .s7 .clrKT) [] bs.reverse (cst i j m 0 0 0 0 (tagOf q) 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s7 .clrK) (cont := QLbl.sw .s7 .clrKT) (d := Ctr.key) rfl (idxOf q) .start
+      [] bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0) rfl
+    rw [cst_key_nil] at h'
+    exact h'
+  have hclrKT : RunsTo clProgram (tagOf q + 1)
+      (cfg .start (QLbl.sw .s7 .clrKT) [] bs.reverse (cst i j m 0 0 0 0 (tagOf q) 0 0))
+      (cfg .start (QLbl.sw .s7 .jup) [] bs.reverse (cst i j m 0 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s7 .clrKT) (cont := QLbl.sw .s7 .jup) (d := Ctr.keyTag) rfl (tagOf q)
+      .start [] bs.reverse (cst i j m 0 0 0 0 (tagOf q) 0 0) rfl
+    rw [cst_keyTag_nil] at h'
+    exact h'
+  refine ⟨p0 + 1 + 1 + (idxOf q + 1) + (tagOf q + 1)
+    + (1 + (bs.length + 1) + (j + 2) + (j + 2)), by omega, ?_⟩
+  exact RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans
+    hrun0 hrvd) hmissclr) hclrK) hclrKT) (adv_tail bs i j m)
+
+/-- **The cursor ran past the obligations**: the compare traversal walks the whole list and what
+is left of the countdown says by how much. -/
+theorem c_over {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (i j m key tag fl : Nat) (hm : m ≤ bs.length) (e : EdgeTuple)
+    (he : t.2.2.2.1[i]? = some e) (hge : e.2.2.length ≤ m) :
+    ∃ (p : Nat) (inp o : List Bool) (n : Nat),
+      p ≤ 2 * (bs.length * (2 * bs.length + 3)) + (20 * bs.length + 20) ∧
+      o.reverse ++ inp = bs ∧ n = t.2.2.2.1.length - i - 1 ∧
+      RunsTo clProgram p
+        (cfg .start (QLbl.sw .s7 .crst) [] bs.reverse (cst i j m 0 0 0 key tag fl 0))
+        (cfg .start (QLbl.sw .s8 .qex) inp o
+          (cst i j m (m - e.2.2.length) 0 0 key tag fl n)) := by
+  have hmem : e ∈ t.2.2.2.1 := List.mem_of_getElem? he
+  have hedge := edge_bits h e hmem
+  have hobslen : 2 * e.2.2.length + 2 ≤ (fQEdge.enc e).length := by
+    have h2 : (fQEdge.enc e).length
+        = (encStateB e.1).length + ((encNum e.2.1).length
+          + ((encNum e.2.2.length).length + (e.2.2.flatMap encStateB).length)) := by
+      simp only [show fQEdge.enc = encProd encStateB (encProd encNum (encListB encStateB))
+        from rfl, encProd, encListB, List.length_append]
+    have h3 : (encNum e.2.2.length).length = 2 * e.2.2.length + 2 :=
+      Grammar.length_encNum e.2.2.length
+    omega
+  have hobsle : e.2.2.length ≤ bs.length := by omega
+  obtain ⟨p0, inp, o, rest, n, hp0, hinv, hn, hinpL, hc3, hrun0⟩ :=
+    c_reach h i j m key tag fl hm e he
+  have hsk : m = (m - e.2.2.length) + e.2.2.length := by omega
+  obtain ⟨p1, c1, hp1, hsp1, hrun1⟩ :=
+    c_exhObs bs.length i j m key tag fl n e.2.2 inp rest o (m - e.2.2.length) hinpL hc3
+  have hinv1 : (c1.reverse ++ o).reverse ++ rest = bs := split_step hinv hsp1
+  have hmul : e.2.2.length * (2 * bs.length + 3) ≤ bs.length * (2 * bs.length + 3) :=
+    Nat.mul_le_mul_right _ hobsle
+  rw [show (m - e.2.2.length) + e.2.2.length = m from by omega] at hrun1
+  exact ⟨p0 + p1, rest, c1.reverse ++ o, n, by omega, hinv1, hn,
+    RunsTo.trans hrun0 hrun1⟩
+
+/-- **A round whose declared state is an obligation and whose cursor agrees** advances both. -/
+theorem round_hit {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (i j m : Nat) (hm : m ≤ bs.length) (e : EdgeTuple) (he : t.2.2.2.1[i]? = some e)
+    (q : Nat ⊕ Nat) (hq : t.1[j]? = some q) (hhit : 0 < countMatches q e.2.2)
+    (hcur : e.2.2[m]? = some q) :
+    ∃ (p : Nat), p ≤ 4 * (bs.length * (2 * bs.length + 3))
+        + (bs.length + 1) * (10 * bs.length + 44) + (70 * bs.length + 110) ∧
+      RunsTo clProgram p
+        (cfg .start (QLbl.lst (.ls' .s7 .dstates) LPos.l1) bs [] (cent i j m))
+        (cfg .start (QLbl.lst (.ls' .s7 .dstates) LPos.l1) bs []
+          (cent i (j + 1) (m + 1))) := by
+  obtain ⟨hitems, hasle⟩ := states_idx_le h
+  have hqmem : q ∈ t.1 := List.mem_of_getElem? hq
+  have hkle : idxOf q ≤ bs.length := hitems (idxOf q) (List.mem_map_of_mem hqmem)
+  have hjle : j ≤ bs.length := by
+    have hlt : j < t.1.length := by
+      by_contra hc
+      rw [List.getElem?_eq_none (by omega)] at hq
+      simp at hq
+    omega
+  have htag : tagOf q ≤ 1 := by cases q <;> simp [tagOf]
+  obtain ⟨p0, hp0, hrun0⟩ := round_scan h i j m e he q hq
+  -- the hit path normalises the flag to one tick
+  set c := countMatches q e.2.2 with hc
+  have hcpos : ∃ c', c = c' + 1 := ⟨c - 1, by omega⟩
+  obtain ⟨c', hc'⟩ := hcpos
+  have hrvd : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s7 .rvd) [] bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) c 0))
+      (cfg .start (QLbl.sw .s7 .hit) [] bs.reverse
+        (cst i j m 0 0 0 (idxOf q) (tagOf q) c' 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_cons (M := clProgram)
+      (QLbl.sw .s7 .rvd) (QLbl.sw .s7 .hit) (QLbl.sw .s7 .miss) Ctr.flag rfl .start []
+      bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) c 0) (List.replicate c' ())
+      (by rw [cst_flag_val, hc']; exact List.replicate_succ ..)
+    rw [cst_flag] at h'
+    exact RunsTo.one h'
+  have hhitclr : RunsTo clProgram (c' + 1)
+      (cfg .start (QLbl.sw .s7 .hit) [] bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) c' 0))
+      (cfg .start (QLbl.sw .s7 .hit2) [] bs.reverse
+        (cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s7 .hit) (cont := QLbl.sw .s7 .hit2) (d := Ctr.flag) rfl c' .start []
+      bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) c' 0) rfl
+    rw [cst_flag_nil] at h'
+    exact h'
+  have hhit2 : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s7 .hit2) [] bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0))
+      (cfg .start (QLbl.sw .s7 .crst) [] bs.reverse
+        (cst i j m 0 0 0 (idxOf q) (tagOf q) 1 0)) := by
+    have h' := Table.step_push (M := clProgram) (QLbl.sw .s7 .hit2) (QLbl.sw .s7 .crst)
+      (d := Ctr.flag) rfl .start [] bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0)
+    have he1 : cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0 Ctr.flag = ([] : List Unit) := rfl
+    rw [he1, show (() :: ([] : List Unit)) = List.replicate 1 () from rfl, cst_flag] at h'
+    exact RunsTo.one h'
+  -- the compare, and the verdict on it
+  obtain ⟨p1, hp1, hrun1⟩ := c_hit h i j m q hkle e he q hcur
+  have hone : countMatches q [q] = 1 := by simp [countMatches]
+  rw [hone] at hrun1
+  have hrvd8 : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s8 .rvd) [] bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) 1 0))
+      (cfg .start (QLbl.sw .s8 .clrF) [] bs.reverse
+        (cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0)) := by
+    have h' := Table.step_flagCont_cons (M := clProgram) (QLbl.sw .s8 .rvd)
+      (QLbl.sw .s8 .clrF) rfl .start [] bs.reverse
+      (cst i j m 0 0 0 (idxOf q) (tagOf q) 1 0) [] rfl
+    rw [show ([] : List Unit) = List.replicate 0 () from rfl, cst_flag] at h'
+    exact RunsTo.one h'
+  have hclrF : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s8 .clrF) [] bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0))
+      (cfg .start (QLbl.sw .s8 .clrK) [] bs.reverse
+        (cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s8 .clrF) (cont := QLbl.sw .s8 .clrK) (d := Ctr.flag) rfl 0 .start []
+      bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0) rfl
+    rw [cst_flag_nil] at h'
+    exact h'
+  have hclrK : RunsTo clProgram (idxOf q + 1)
+      (cfg .start (QLbl.sw .s8 .clrK) [] bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0))
+      (cfg .start (QLbl.sw .s8 .clrKT) [] bs.reverse (cst i j m 0 0 0 0 (tagOf q) 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s8 .clrK) (cont := QLbl.sw .s8 .clrKT) (d := Ctr.key) rfl (idxOf q) .start
+      [] bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0) rfl
+    rw [cst_key_nil] at h'
+    exact h'
+  have hclrKT : RunsTo clProgram (tagOf q + 1)
+      (cfg .start (QLbl.sw .s8 .clrKT) [] bs.reverse (cst i j m 0 0 0 0 (tagOf q) 0 0))
+      (cfg .start (QLbl.sw .s8 .mup) [] bs.reverse (cst i j m 0 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s8 .clrKT) (cont := QLbl.sw .s8 .mup) (d := Ctr.keyTag) rfl (tagOf q)
+      .start [] bs.reverse (cst i j m 0 0 0 0 (tagOf q) 0 0) rfl
+    rw [cst_keyTag_nil] at h'
+    exact h'
+  have hmup : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s8 .mup) [] bs.reverse (cst i j m 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s7 .jup) [] bs.reverse (cst i j (m + 1) 0 0 0 0 0 0 0)) := by
+    have h' := Table.step_push (M := clProgram) (QLbl.sw .s8 .mup) (QLbl.sw .s7 .jup)
+      (d := Ctr.cur) rfl .start [] bs.reverse (cst i j m 0 0 0 0 0 0 0)
+    rw [cst_cur_val, show (() :: List.replicate m ()) = List.replicate (m + 1) () from
+      (List.replicate_succ ..).symm, cst_cur] at h'
+    exact RunsTo.one h'
+  refine ⟨p0 + 1 + (c' + 1) + 1 + p1 + 1 + 1 + (idxOf q + 1) + (tagOf q + 1) + 1
+    + (1 + (bs.length + 1) + (j + 2) + (j + 2)), ?_, ?_⟩
+  · have hcle : c ≤ bs.length := by
+      have h1 : countMatches q e.2.2 ≤ e.2.2.length := by
+        rw [Work.countMatches]
+        exact List.length_filter_le ..
+      have hobslen : 2 * e.2.2.length + 2 ≤ (fQEdge.enc e).length := by
+        have h2 : (fQEdge.enc e).length
+            = (encStateB e.1).length + ((encNum e.2.1).length
+              + ((encNum e.2.2.length).length + (e.2.2.flatMap encStateB).length)) := by
+          simp only [show fQEdge.enc = encProd encStateB (encProd encNum (encListB encStateB))
+            from rfl, encProd, encListB, List.length_append]
+        have h3 : (encNum e.2.2.length).length = 2 * e.2.2.length + 2 :=
+          Grammar.length_encNum e.2.2.length
+        omega
+      have h4 := edge_bits h e (List.mem_of_getElem? he)
+      omega
+    omega
+  · exact RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans
+      (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans
+        hrun0 hrvd) hhitclr) hhit2) hrun1) hrvd8) hclrF) hclrK) hclrKT) hmup)
+      (adv_tail bs i j (m + 1))
+
+/-- **A round whose cursor disagrees with the obligation there** rejects. -/
+theorem round_hit_ne {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (i j m : Nat) (_hm : m ≤ bs.length) (e : EdgeTuple) (he : t.2.2.2.1[i]? = some e)
+    (q : Nat ⊕ Nat) (hq : t.1[j]? = some q) (hhit : 0 < countMatches q e.2.2)
+    (ob : Nat ⊕ Nat) (hcur : e.2.2[m]? = some ob) (hne : ob ≠ q) :
+    ∃ (p : Nat) (c : TM2.Cfg alph QLbl St), p ≤ 4 * (bs.length * (2 * bs.length + 3))
+        + (bs.length + 1) * (10 * bs.length + 44) + (70 * bs.length + 110) ∧
+      RunsTo clProgram p
+        (cfg .start (QLbl.lst (.ls' .s7 .dstates) LPos.l1) bs [] (cent i j m)) c ∧
+      Halted clProgram c ∧ accepts c = false := by
+  obtain ⟨hitems, hasle⟩ := states_idx_le h
+  have hqmem : q ∈ t.1 := List.mem_of_getElem? hq
+  have hkle : idxOf q ≤ bs.length := hitems (idxOf q) (List.mem_map_of_mem hqmem)
+  obtain ⟨p0, hp0, hrun0⟩ := round_scan h i j m e he q hq
+  set c := countMatches q e.2.2 with hc
+  obtain ⟨c', hc'⟩ : ∃ c', c = c' + 1 := ⟨c - 1, by omega⟩
+  have hrvd : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s7 .rvd) [] bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) c 0))
+      (cfg .start (QLbl.sw .s7 .hit) [] bs.reverse
+        (cst i j m 0 0 0 (idxOf q) (tagOf q) c' 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_cons (M := clProgram)
+      (QLbl.sw .s7 .rvd) (QLbl.sw .s7 .hit) (QLbl.sw .s7 .miss) Ctr.flag rfl .start []
+      bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) c 0) (List.replicate c' ())
+      (by rw [cst_flag_val, hc']; exact List.replicate_succ ..)
+    rw [cst_flag] at h'
+    exact RunsTo.one h'
+  have hhitclr : RunsTo clProgram (c' + 1)
+      (cfg .start (QLbl.sw .s7 .hit) [] bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) c' 0))
+      (cfg .start (QLbl.sw .s7 .hit2) [] bs.reverse
+        (cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s7 .hit) (cont := QLbl.sw .s7 .hit2) (d := Ctr.flag) rfl c' .start []
+      bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) c' 0) rfl
+    rw [cst_flag_nil] at h'
+    exact h'
+  have hhit2 : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s7 .hit2) [] bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0))
+      (cfg .start (QLbl.sw .s7 .crst) [] bs.reverse
+        (cst i j m 0 0 0 (idxOf q) (tagOf q) 1 0)) := by
+    have h' := Table.step_push (M := clProgram) (QLbl.sw .s7 .hit2) (QLbl.sw .s7 .crst)
+      (d := Ctr.flag) rfl .start [] bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0)
+    have he1 : cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0 Ctr.flag = ([] : List Unit) := rfl
+    rw [he1, show (() :: ([] : List Unit)) = List.replicate 1 () from rfl, cst_flag] at h'
+    exact RunsTo.one h'
+  obtain ⟨p1, hp1, hrun1⟩ := c_hit h i j m q hkle e he ob hcur
+  have hzero : countMatches q [ob] = 0 := by
+    simp only [Work.countMatches, List.filter_cons, List.filter_nil]
+    simp [hne]
+  rw [hzero] at hrun1
+  have hrej := Table.step_flagCont_nil (M := clProgram) (QLbl.sw .s8 .rvd) (QLbl.sw .s8 .clrF)
+    rfl .start [] bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0) rfl
+  have hcle : c ≤ bs.length := by
+    have h1 : countMatches q e.2.2 ≤ e.2.2.length := by
+      rw [Work.countMatches]
+      exact List.length_filter_le ..
+    have hobslen : 2 * e.2.2.length + 2 ≤ (fQEdge.enc e).length := by
+      have h2 : (fQEdge.enc e).length
+          = (encStateB e.1).length + ((encNum e.2.1).length
+            + ((encNum e.2.2.length).length + (e.2.2.flatMap encStateB).length)) := by
+        simp only [show fQEdge.enc = encProd encStateB (encProd encNum (encListB encStateB))
+          from rfl, encProd, encListB, List.length_append]
+      have h3 : (encNum e.2.2.length).length = 2 * e.2.2.length + 2 :=
+        Grammar.length_encNum e.2.2.length
+      omega
+    have h4 := edge_bits h e (List.mem_of_getElem? he)
+    omega
+  refine ⟨p0 + 1 + (c' + 1) + 1 + p1 + 1,
+    hlt .reject [] bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0), by omega,
+    RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans
+      hrun0 hrvd) hhitclr) hhit2) hrun1) (RunsTo.one hrej),
+    Silmaril.Proofs.Computability.Pds.Grammar.halted_hlt _ _ _ _, ?_⟩
+  rw [Silmaril.Proofs.Computability.Pds.Grammar.accepts_hlt]
+  simp
+
+/-- **A round whose cursor has run past the obligations** rejects. -/
+theorem round_hit_none {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (i j m : Nat) (hm : m ≤ bs.length) (e : EdgeTuple) (he : t.2.2.2.1[i]? = some e)
+    (q : Nat ⊕ Nat) (hq : t.1[j]? = some q) (hhit : 0 < countMatches q e.2.2)
+    (hcur : e.2.2.length ≤ m) :
+    ∃ (p : Nat) (c : TM2.Cfg alph QLbl St), p ≤ 4 * (bs.length * (2 * bs.length + 3))
+        + (bs.length + 1) * (10 * bs.length + 44) + (70 * bs.length + 110) ∧
+      RunsTo clProgram p
+        (cfg .start (QLbl.lst (.ls' .s7 .dstates) LPos.l1) bs [] (cent i j m)) c ∧
+      Halted clProgram c ∧ accepts c = false := by
+  obtain ⟨hitems, hasle⟩ := states_idx_le h
+  have hqmem : q ∈ t.1 := List.mem_of_getElem? hq
+  have hkle : idxOf q ≤ bs.length := hitems (idxOf q) (List.mem_map_of_mem hqmem)
+  obtain ⟨p0, hp0, hrun0⟩ := round_scan h i j m e he q hq
+  set c := countMatches q e.2.2 with hc
+  obtain ⟨c', hc'⟩ : ∃ c', c = c' + 1 := ⟨c - 1, by omega⟩
+  have hrvd : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s7 .rvd) [] bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) c 0))
+      (cfg .start (QLbl.sw .s7 .hit) [] bs.reverse
+        (cst i j m 0 0 0 (idxOf q) (tagOf q) c' 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_cons (M := clProgram)
+      (QLbl.sw .s7 .rvd) (QLbl.sw .s7 .hit) (QLbl.sw .s7 .miss) Ctr.flag rfl .start []
+      bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) c 0) (List.replicate c' ())
+      (by rw [cst_flag_val, hc']; exact List.replicate_succ ..)
+    rw [cst_flag] at h'
+    exact RunsTo.one h'
+  have hhitclr : RunsTo clProgram (c' + 1)
+      (cfg .start (QLbl.sw .s7 .hit) [] bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) c' 0))
+      (cfg .start (QLbl.sw .s7 .hit2) [] bs.reverse
+        (cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s7 .hit) (cont := QLbl.sw .s7 .hit2) (d := Ctr.flag) rfl c' .start []
+      bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) c' 0) rfl
+    rw [cst_flag_nil] at h'
+    exact h'
+  have hhit2 : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s7 .hit2) [] bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0))
+      (cfg .start (QLbl.sw .s7 .crst) [] bs.reverse
+        (cst i j m 0 0 0 (idxOf q) (tagOf q) 1 0)) := by
+    have h' := Table.step_push (M := clProgram) (QLbl.sw .s7 .hit2) (QLbl.sw .s7 .crst)
+      (d := Ctr.flag) rfl .start [] bs.reverse (cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0)
+    have he1 : cst i j m 0 0 0 (idxOf q) (tagOf q) 0 0 Ctr.flag = ([] : List Unit) := rfl
+    rw [he1, show (() :: ([] : List Unit)) = List.replicate 1 () from rfl, cst_flag] at h'
+    exact RunsTo.one h'
+  obtain ⟨p1, inp, o, n, hp1, hinv, hn, hrun1⟩ := c_over h i j m (idxOf q) (tagOf q) 1 hm e he hcur
+  have hqex : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s8 .qex) inp o
+        (cst i j m (m - e.2.2.length) 0 0 (idxOf q) (tagOf q) 1 n))
+      (cfg .start (QLbl.sw .s8 .qrej) inp o
+        (cst i j m (m - e.2.2.length) 0 0 (idxOf q) (tagOf q) 0 n)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_cons (M := clProgram)
+      (QLbl.sw .s8 .qex) (QLbl.sw .s8 .qrej) (QLbl.sw .s8 .qend) Ctr.flag rfl .start inp o
+      (cst i j m (m - e.2.2.length) 0 0 (idxOf q) (tagOf q) 1 n) [] rfl
+    rw [show ([] : List Unit) = List.replicate 0 () from rfl, cst_flag] at h'
+    exact RunsTo.one h'
+  obtain ⟨cfin, hcfin, hhalt, hacc⟩ :=
+    c_reject inp o (cst i j m (m - e.2.2.length) 0 0 (idxOf q) (tagOf q) 0 n)
+  have hcle : c ≤ bs.length := by
+    have h1 : countMatches q e.2.2 ≤ e.2.2.length := by
+      rw [Work.countMatches]
+      exact List.length_filter_le ..
+    have hobslen : 2 * e.2.2.length + 2 ≤ (fQEdge.enc e).length := by
+      have h2 : (fQEdge.enc e).length
+          = (encStateB e.1).length + ((encNum e.2.1).length
+            + ((encNum e.2.2.length).length + (e.2.2.flatMap encStateB).length)) := by
+        simp only [show fQEdge.enc = encProd encStateB (encProd encNum (encListB encStateB))
+          from rfl, encProd, encListB, List.length_append]
+      have h3 : (encNum e.2.2.length).length = 2 * e.2.2.length + 2 :=
+        Grammar.length_encNum e.2.2.length
+      omega
+    have h4 := edge_bits h e (List.mem_of_getElem? he)
+    omega
+  exact ⟨p0 + 1 + (c' + 1) + 1 + p1 + 1 + 1, cfin, by omega,
+    RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans
+      hrun0 hrvd) hhitclr) hhit2) hrun1) hqex) hcfin, hhalt, hacc⟩
+
+/-- **The declared states are exhausted**: the round that ends an edge hands the compare
+traversal a clear flag, which is how the tee tells the two apart. -/
+theorem round_efin {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (i j m : Nat) (hj : j = t.1.length) :
+    ∃ (p : Nat), p ≤ bs.length * (2 * bs.length + 3) + (4 * bs.length + 5) ∧
+      RunsTo clProgram p
+        (cfg .start (QLbl.lst (.ls' .s7 .dstates) LPos.l1) bs [] (cent i j m))
+        (cfg .start (QLbl.sw .s7 .crst) [] bs.reverse (cst i j m 0 0 0 0 0 0 0)) := by
+  obtain ⟨j1, c1, x1, y1, hj1, hbs1, hasle, hx1L, hc1, hrun1⟩ := a_prefix i j m j h
+  have hinv0 : ([] : List Bool).reverse ++ bs = bs := by simp
+  have hinv1 : (c1.reverse ++ []).reverse ++ x1 = bs := split_step hinv0 hbs1
+  obtain ⟨j2, c2, hj2, hsp2, hrun2⟩ :=
+    a_exh bs.length i j m t.1 x1 y1 (c1.reverse ++ []) 0 hx1L hc1
+  rw [show 0 + t.1.length = j from by omega] at hrun2
+  have hinv2 : (c2.reverse ++ (c1.reverse ++ [])).reverse ++ y1 = bs := split_step hinv1 hsp2
+  have hpark : RunsTo clProgram (y1.length + 1)
+      (cfg .start (QLbl.sw .s7 .efin) y1 (c2.reverse ++ (c1.reverse ++ []))
+        (cst i j m 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s7 .crst) [] bs.reverse (cst i j m 0 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.shift_run (M := clProgram)
+      (L := QLbl.sw .s7 .efin) (cont := QLbl.sw .s7 .crst) rfl y1 .start
+      (c2.reverse ++ (c1.reverse ++ [])) (cst i j m 0 0 0 0 0 0 0)
+    have hout : y1.reverse ++ (c2.reverse ++ (c1.reverse ++ [])) = bs.reverse := by
+      rw [← hinv2, List.reverse_append, List.reverse_reverse]
+    rw [hout] at h'
+    exact h'
+  have hy1 : y1.length ≤ bs.length := by
+    rw [← hinv2, List.length_append]
+    omega
+  have hmul : t.1.length * (2 * bs.length + 3) ≤ bs.length * (2 * bs.length + 3) :=
+    Nat.mul_le_mul_right _ hasle
+  refine ⟨j1 + j2 + (y1.length + 1), by omega, ?_⟩
+  rw [cent_eq]
+  exact RunsTo.trans (RunsTo.trans hrun1 hrun2) hpark
+
+/-- **An edge whose cursor stopped short** rejects: the obligation at the cursor is still there,
+and this round's flag is clear, so the tee's test fails. -/
+theorem round_end_lt {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (i j m : Nat) (hm : m ≤ bs.length) (hj : j = t.1.length) (e : EdgeTuple)
+    (he : t.2.2.2.1[i]? = some e) (ob : Nat ⊕ Nat) (hob : e.2.2[m]? = some ob) :
+    ∃ (p : Nat) (c : TM2.Cfg alph QLbl St), p ≤ 3 * (bs.length * (2 * bs.length + 3))
+        + (30 * bs.length + 30) ∧
+      RunsTo clProgram p
+        (cfg .start (QLbl.lst (.ls' .s7 .dstates) LPos.l1) bs [] (cent i j m)) c ∧
+      Halted clProgram c ∧ accepts c = false := by
+  obtain ⟨p0, hp0, hrun0⟩ := round_efin h i j m hj
+  obtain ⟨p1, inp, o, rest, n, hp1, hinv, hn, hinpL, hc3, hrun1⟩ :=
+    c_reach h i j m 0 0 0 hm e he
+  obtain ⟨p2, c2, inp2, rest2, hp2, hsp2, hinp2, hrun2⟩ :=
+    c_locateOb bs.length i j m 0 0 0 n e.2.2 inp rest o m ob hinpL hc3 hob
+  have htee : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s8 .qtee) inp2 (c2.reverse ++ o)
+        (cst i j m 0 0 (e.2.2.length - m - 1) 0 0 0 n))
+      (cfg .start (QLbl.sw .s8 .qrej) inp2 (c2.reverse ++ o)
+        (cst i j m 0 0 (e.2.2.length - m - 1) 0 0 0 n)) :=
+    RunsTo.one (Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_nil (M := clProgram)
+      (QLbl.sw .s8 .qtee) (QLbl.sw .s8 .clr1) (QLbl.sw .s8 .qrej) Ctr.flag rfl .start inp2
+      (c2.reverse ++ o) (cst i j m 0 0 (e.2.2.length - m - 1) 0 0 0 n) rfl)
+  obtain ⟨cfin, hcfin, hhalt, hacc⟩ :=
+    c_reject inp2 (c2.reverse ++ o) (cst i j m 0 0 (e.2.2.length - m - 1) 0 0 0 n)
+  have hobsle : e.2.2.length ≤ bs.length := by
+    have hobslen : 2 * e.2.2.length + 2 ≤ (fQEdge.enc e).length := by
+      have h2 : (fQEdge.enc e).length
+          = (encStateB e.1).length + ((encNum e.2.1).length
+            + ((encNum e.2.2.length).length + (e.2.2.flatMap encStateB).length)) := by
+        simp only [show fQEdge.enc = encProd encStateB (encProd encNum (encListB encStateB))
+          from rfl, encProd, encListB, List.length_append]
+      have h3 : (encNum e.2.2.length).length = 2 * e.2.2.length + 2 :=
+        Grammar.length_encNum e.2.2.length
+      omega
+    have h4 := edge_bits h e (List.mem_of_getElem? he)
+    omega
+  have hmul : e.2.2.length * (2 * bs.length + 3) ≤ bs.length * (2 * bs.length + 3) :=
+    Nat.mul_le_mul_right _ hobsle
+  exact ⟨p0 + p1 + p2 + 1 + 1, cfin, by omega,
+    RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans hrun0 hrun1) hrun2) htee) hcfin,
+    hhalt, hacc⟩
+
+/-- **An edge whose cursor overran** rejects: the countdown does not come out even. -/
+theorem round_end_gt {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (i j m : Nat) (hm : m ≤ bs.length) (hj : j = t.1.length) (e : EdgeTuple)
+    (he : t.2.2.2.1[i]? = some e) (hgt : e.2.2.length < m) :
+    ∃ (p : Nat) (c : TM2.Cfg alph QLbl St), p ≤ 3 * (bs.length * (2 * bs.length + 3))
+        + (30 * bs.length + 30) ∧
+      RunsTo clProgram p
+        (cfg .start (QLbl.lst (.ls' .s7 .dstates) LPos.l1) bs [] (cent i j m)) c ∧
+      Halted clProgram c ∧ accepts c = false := by
+  obtain ⟨p0, hp0, hrun0⟩ := round_efin h i j m hj
+  obtain ⟨p1, inp, o, n, hp1, hinv, hn, hrun1⟩ :=
+    c_over h i j m 0 0 0 hm e he (by omega)
+  obtain ⟨sk', hsk'⟩ : ∃ sk', m - e.2.2.length = sk' + 1 := ⟨m - e.2.2.length - 1, by omega⟩
+  have hqex : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s8 .qex) inp o (cst i j m (m - e.2.2.length) 0 0 0 0 0 n))
+      (cfg .start (QLbl.sw .s8 .qend) inp o
+        (cst i j m (m - e.2.2.length) 0 0 0 0 0 n)) :=
+    RunsTo.one (Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_nil (M := clProgram)
+      (QLbl.sw .s8 .qex) (QLbl.sw .s8 .qrej) (QLbl.sw .s8 .qend) Ctr.flag rfl .start inp o
+      (cst i j m (m - e.2.2.length) 0 0 0 0 0 n) rfl)
+  have hqend := step_emptyContOn_cons (M := clProgram) (QLbl.sw .s8 .qend) (QLbl.sw .s8 .eok)
+    (d := Ctr.skip) rfl .start inp o (cst i j m (m - e.2.2.length) 0 0 0 0 0 n)
+    (List.replicate sk' ()) (by rw [cst_skip_val, hsk']; exact List.replicate_succ ..)
+  refine ⟨p0 + p1 + 1 + 1,
+    hlt .reject inp o
+      (Function.update (cst i j m (m - e.2.2.length) 0 0 0 0 0 n) Ctr.skip
+        (List.replicate sk' ())),
+    by omega,
+    RunsTo.trans (RunsTo.trans (RunsTo.trans hrun0 hrun1) hqex) (RunsTo.one hqend),
+    Silmaril.Proofs.Computability.Pds.Grammar.halted_hlt _ _ _ _, ?_⟩
+  rw [Silmaril.Proofs.Computability.Pds.Grammar.accepts_hlt]
+  simp
+
+/-- The shared tail of an edge that checked out: the cursor came out even. -/
+theorem round_end_even {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (i j m : Nat) (hm : m ≤ bs.length) (hj : j = t.1.length) (e : EdgeTuple)
+    (he : t.2.2.2.1[i]? = some e) (heq : m = e.2.2.length) :
+    ∃ (p : Nat) (inp o : List Bool), p ≤ 3 * (bs.length * (2 * bs.length + 3))
+        + (30 * bs.length + 30) ∧ o.reverse ++ inp = bs ∧
+      RunsTo clProgram p
+        (cfg .start (QLbl.lst (.ls' .s7 .dstates) LPos.l1) bs [] (cent i j m))
+        (cfg .start (QLbl.sw .s8 .eok) inp o
+          (cst i j m 0 0 0 0 0 0 (t.2.2.2.1.length - i - 1))) := by
+  obtain ⟨p0, hp0, hrun0⟩ := round_efin h i j m hj
+  obtain ⟨p1, inp, o, n, hp1, hinv, hn, hrun1⟩ :=
+    c_over h i j m 0 0 0 hm e he (by omega)
+  rw [show m - e.2.2.length = 0 from by omega] at hrun1
+  have hqex : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s8 .qex) inp o (cst i j m 0 0 0 0 0 0 n))
+      (cfg .start (QLbl.sw .s8 .qend) inp o (cst i j m 0 0 0 0 0 0 n)) :=
+    RunsTo.one (Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_nil (M := clProgram)
+      (QLbl.sw .s8 .qex) (QLbl.sw .s8 .qrej) (QLbl.sw .s8 .qend) Ctr.flag rfl .start inp o
+      (cst i j m 0 0 0 0 0 0 n) rfl)
+  have hqend : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s8 .qend) inp o (cst i j m 0 0 0 0 0 0 n))
+      (cfg .start (QLbl.sw .s8 .eok) inp o (cst i j m 0 0 0 0 0 0 n)) :=
+    RunsTo.one (step_emptyContOn_nil (M := clProgram) (QLbl.sw .s8 .qend) (QLbl.sw .s8 .eok)
+      (d := Ctr.skip) rfl .start inp o (cst i j m 0 0 0 0 0 0 n) rfl)
+  rw [← hn]
+  exact ⟨p0 + p1 + 1 + 1, inp, o, by omega, hinv,
+    RunsTo.trans (RunsTo.trans (RunsTo.trans hrun0 hrun1) hqex) hqend⟩
+
+/-- **An edge that checked out, with edges left**: the edge index advances and the state index
+and cursor start again. -/
+theorem round_end_more {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (i j m : Nat) (hm : m ≤ bs.length) (hj : j = t.1.length) (e : EdgeTuple)
+    (he : t.2.2.2.1[i]? = some e) (heq : m = e.2.2.length)
+    (hmore : i + 1 < t.2.2.2.1.length) :
+    ∃ (p : Nat), p ≤ 3 * (bs.length * (2 * bs.length + 3)) + (36 * bs.length + 40) ∧
+      RunsTo clProgram p
+        (cfg .start (QLbl.lst (.ls' .s7 .dstates) LPos.l1) bs [] (cent i j m))
+        (cfg .start (QLbl.lst (.ls' .s7 .dstates) LPos.l1) bs [] (cent (i + 1) 0 0)) := by
+  obtain ⟨p0, inp, o, hp0, hinv, hrun0⟩ := round_end_even h i j m hm hj e he heq
+  set n := t.2.2.2.1.length - i - 1 with hn
+  obtain ⟨n', hn'⟩ : ∃ n', n = n' + 1 := ⟨n - 1, by omega⟩
+  have heok : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s8 .eok) inp o (cst i j m 0 0 0 0 0 0 n))
+      (cfg .start (QLbl.sw .s8 .more) inp o (cst i j m 0 0 0 0 0 0 n')) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_cons (M := clProgram)
+      (QLbl.sw .s8 .eok) (QLbl.sw .s8 .more) (QLbl.sw .s8 .qdone) Ctr.c0 rfl .start inp o
+      (cst i j m 0 0 0 0 0 0 n) (List.replicate n' ())
+      (by rw [cst_c0_val, hn']; exact List.replicate_succ ..)
+    rw [cst_c0] at h'
+    exact RunsTo.one h'
+  have hmclr0 : RunsTo clProgram (n' + 1)
+      (cfg .start (QLbl.sw .s8 .more) inp o (cst i j m 0 0 0 0 0 0 n'))
+      (cfg .start (QLbl.sw .s8 .mclr) inp o (cst i j m 0 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s8 .more) (cont := QLbl.sw .s8 .mclr) (d := Ctr.c0) rfl n' .start inp o
+      (cst i j m 0 0 0 0 0 0 n') rfl
+    rw [cst_c0_nil] at h'
+    exact h'
+  have hmclr : RunsTo clProgram (m + 1)
+      (cfg .start (QLbl.sw .s8 .mclr) inp o (cst i j m 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s8 .jclr) inp o (cst i j 0 0 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s8 .mclr) (cont := QLbl.sw .s8 .jclr) (d := Ctr.cur) rfl m .start inp o
+      (cst i j m 0 0 0 0 0 0 0) rfl
+    rw [cst_cur_nil] at h'
+    exact h'
+  have hjclr : RunsTo clProgram (j + 1)
+      (cfg .start (QLbl.sw .s8 .jclr) inp o (cst i j 0 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s8 .iup) inp o (cst i 0 0 0 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.clear_run (M := clProgram)
+      (L := QLbl.sw .s8 .jclr) (cont := QLbl.sw .s8 .iup) (d := Ctr.ix2) rfl j .start inp o
+      (cst i j 0 0 0 0 0 0 0 0) rfl
+    rw [cst_ix2_nil] at h'
+    exact h'
+  have hiup : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s8 .iup) inp o (cst i 0 0 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s8 .apark) inp o (cst (i + 1) 0 0 0 0 0 0 0 0 0)) := by
+    have h' := Table.step_push (M := clProgram) (QLbl.sw .s8 .iup) (QLbl.sw .s8 .apark)
+      (d := Ctr.idx) rfl .start inp o (cst i 0 0 0 0 0 0 0 0 0)
+    rw [cst_idx_val, show (() :: List.replicate i ()) = List.replicate (i + 1) () from
+      (List.replicate_succ ..).symm, cst_idx] at h'
+    exact RunsTo.one h'
+  have hapark : RunsTo clProgram (inp.length + 1)
+      (cfg .start (QLbl.sw .s8 .apark) inp o (cst (i + 1) 0 0 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s7 .rstA) [] bs.reverse (cst (i + 1) 0 0 0 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.shift_run (M := clProgram)
+      (L := QLbl.sw .s8 .apark) (cont := QLbl.sw .s7 .rstA) rfl inp .start o
+      (cst (i + 1) 0 0 0 0 0 0 0 0 0)
+    have hout : inp.reverse ++ o = bs.reverse := by
+      rw [← hinv, List.reverse_append, List.reverse_reverse]
+    rw [hout] at h'
+    exact h'
+  have hrst : RunsTo clProgram (bs.length + 1)
+      (cfg .start (QLbl.sw .s7 .rstA) [] bs.reverse (cst (i + 1) 0 0 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s7 .dupI) bs [] (cst (i + 1) 0 0 0 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.restore_run (M := clProgram)
+      (L := QLbl.sw .s7 .rstA) (cont := QLbl.sw .s7 .dupI) rfl bs.reverse .start []
+      (cst (i + 1) 0 0 0 0 0 0 0 0 0)
+    rw [List.reverse_reverse, List.append_nil, List.length_reverse] at h'
+    exact h'
+  have hdup : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s7 .dupI) bs [] (cst (i + 1) 0 0 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s7 .cpI) bs [] (cst (i + 1) 0 0 0 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.dup_run (M := clProgram)
+      (L := QLbl.sw .s7 .dupI) (cont := QLbl.sw .s7 .cpI) (src := Ctr.ix2) (d₁ := Ctr.skip)
+      (d₂ := Ctr.bk3) rfl (by decide) (by decide) (by decide) 0 .start bs []
+      (cst (i + 1) 0 0 0 0 0 0 0 0 0) rfl
+    have e1 : cst (i + 1) 0 0 0 0 0 0 0 0 0 Ctr.skip = ([] : List Unit) := rfl
+    have e2 : cst (i + 1) 0 0 0 0 0 0 0 0 0 Ctr.bk3 = ([] : List Unit) := rfl
+    rw [e1, e2, cst_ix2_nil, List.append_nil, cst_skip, cst_bk3] at h'
+    simpa using h'
+  have hcp : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s7 .cpI) bs [] (cst (i + 1) 0 0 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.lst (.ls' .s7 .dstates) LPos.l1) bs []
+        (cst (i + 1) 0 0 0 0 0 0 0 0 0)) := by
+    have h' := Silmaril.Proofs.Computability.Pds.Work.copy_run (M := clProgram)
+      (L := QLbl.sw .s7 .cpI) (cont := QLbl.lst (.ls' .s7 .dstates) LPos.l1) (src := Ctr.bk3)
+      (dst := Ctr.ix2) rfl (by decide) 0 .start bs [] (cst (i + 1) 0 0 0 0 0 0 0 0 0) rfl
+    have e3 : cst (i + 1) 0 0 0 0 0 0 0 0 0 Ctr.ix2 = ([] : List Unit) := rfl
+    rw [e3, List.append_nil, cst_bk3_nil, cst_ix2] at h'
+    simpa using h'
+  have hjle : j ≤ bs.length := by
+    obtain ⟨-, hasle⟩ := states_idx_le h
+    omega
+  have hesle := edges_len_le h
+  have hinple : inp.length ≤ bs.length := by
+    rw [← hinv, List.length_append]
+    omega
+  refine ⟨p0 + 1 + (n' + 1) + (m + 1) + (j + 1) + 1 + (inp.length + 1) + (bs.length + 1) + 1 + 1,
+    by omega, ?_⟩
+  rw [cent_eq]
+  exact RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans
+    (RunsTo.trans (RunsTo.trans (RunsTo.trans hrun0 heok) hmclr0) hmclr) hjclr) hiup) hapark)
+      hrst) hdup) hcp
+
+/-- **The last edge checked out**: the pass hands over, with the encoding whole and every
+counter it kept dropped. -/
+theorem round_end_done {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (i j m : Nat) (hm : m ≤ bs.length) (hj : j = t.1.length) (e : EdgeTuple)
+    (he : t.2.2.2.1[i]? = some e) (heq : m = e.2.2.length)
+    (hlast : i + 1 = t.2.2.2.1.length) :
+    ∃ (p : Nat), p ≤ 3 * (bs.length * (2 * bs.length + 3)) + (38 * bs.length + 45) ∧
+      RunsTo clProgram p
+        (cfg .start (QLbl.lst (.ls' .s7 .dstates) LPos.l1) bs [] (cent i j m))
+        (cfg .start (QLbl.sw .s7 .acc) bs [] (cst 0 0 0 0 0 0 0 0 0 0)) := by
+  obtain ⟨p0, inp, o, hp0, hinv, hrun0⟩ := round_end_even h i j m hm hj e he heq
+  have hn0 : t.2.2.2.1.length - i - 1 = 0 := by omega
+  rw [hn0] at hrun0
+  have heok : RunsTo clProgram 1
+      (cfg .start (QLbl.sw .s8 .eok) inp o (cst i j m 0 0 0 0 0 0 0))
+      (cfg .start (QLbl.sw .s8 .qdone) inp o (cst i j m 0 0 0 0 0 0 0)) :=
+    RunsTo.one (Silmaril.Proofs.Computability.Pds.Grammar.step_loopCtr_nil (M := clProgram)
+      (QLbl.sw .s8 .eok) (QLbl.sw .s8 .more) (QLbl.sw .s8 .qdone) Ctr.c0 rfl .start inp o
+      (cst i j m 0 0 0 0 0 0 0) rfl)
+  have hjle : j ≤ bs.length := by
+    obtain ⟨-, hasle⟩ := states_idx_le h
+    omega
+  have hile : i ≤ bs.length := by
+    have hle := edges_len_le h
+    omega
+  obtain ⟨p2, hp2, hrun2⟩ :=
+    h_over (bs := bs) (QLbl.sw .s8 .qdone) rfl i j m 0 0 inp o hinv hile hjle hm (by omega)
+      (by omega)
+  refine ⟨p0 + 1 + p2, by omega, ?_⟩
+  rw [cent_eq]
+  exact RunsTo.trans (RunsTo.trans hrun0 heok) hrun2
 
 /-! ## The pass, and the decision
 
