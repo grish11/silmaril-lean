@@ -954,4 +954,91 @@ example : (stateStore S01).length = 7 := by decide
 
 example : tailMaskBound jstates.length S01.length (stateStore S01).length 3 = 402 := by decide
 
+/-! ## One declaration's slot, from the frozen store
+
+The last supplied masks go: the generation scan matches the head `edgeHead q γ` over the frozen
+edge store, and the slot builder converts each matching record's obligation tail, filing the
+masks into one serialized slot — the exact symbols a layer entry run reads. -/
+
+/-- Two matching edges, one whose source has the **same index but the other tag**, one with
+another letter, and one with **no obligations**. -/
+def sA : Automaton (Nat ⊕ Nat) Nat :=
+  { edges := [⟨Sum.inl 1, 0, S0⟩, ⟨Sum.inr 1, 0, S01⟩, ⟨Sum.inl 1, 0, S01⟩,
+      ⟨Sum.inl 1, 1, S1⟩, ⟨Sum.inl 1, 0, []⟩]
+    final := [] }
+
+/-- The run: the head on the key stack, the frozen store on the store stack, and the declaration
+records framed below the slot builder's mark. -/
+def sentry (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (q : Nat ⊕ Nat)
+    (γ : Nat) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .gcmp wStart (wska (keySyms (edgeHead q γ)) [] (edgeStore A.edges) []
+    (WSym.gmark :: (stateStore states ++ WSym.ssep :: [])) [] [] [] [] [])
+
+/-- What we observe at the halt: that the store stack holds **exactly** the slot a layer entry
+run reads, that the declaration records and the frozen store came back, and that every borrowed
+stack is empty. -/
+def sobs (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (q : Nat ⊕ Nat)
+    (γ : Nat) (n : Nat) : Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (sentry states A q γ)).map fun c =>
+    (c.l.isNone,
+      c.stk WStk.str == storeSyms ((edgeMasks states A q γ).map maskToks),
+      c.stk WStk.cand == stateStore states ++ WSym.ssep :: edgeStore A.edges,
+      c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
+        && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
+        && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
+
+/-! ### Three matching edges, and the ones that do not match
+
+`edgesFrom` keeps the three edges out of the control root reading `0` — including the one with
+no obligations — and drops the edge whose source is the **auxiliary state of the same index**
+and the edge with another letter. -/
+
+example : Obligation.edgesFrom sA (Sum.inl 1) 0
+    = [⟨Sum.inl 1, 0, S0⟩, ⟨Sum.inl 1, 0, S01⟩, ⟨Sum.inl 1, 0, []⟩] := by decide
+
+example : edgeMasks jstates sA (Sum.inl 1) 0
+    = [[false, true, false], [false, true, true], [false, false, false]] := by decide
+
+/-- A thousand and thirty-five transitions: one pass over the whole store, then one conversion
+per match. The slot is exactly what a layer entry run reads, and the store comes back. -/
+example : sobs jstates sA (Sum.inl 1) 0 1035 = some (true, true, true, true) := by decide
+
+/-! ### The tagged source, on its own
+
+Asking for the **auxiliary** state of index 1 matches exactly the one edge the previous run
+skipped — the tags are what tell them apart. -/
+
+example : edgeMasks jstates sA (Sum.inr 1) 0 = [[false, true, true]] := by decide
+
+example : sobs jstates sA (Sum.inr 1) 0 595 = some (true, true, true, true) := by decide
+
+/-! ### No matching edge
+
+A letter no edge reads: the scan passes over every record, the frame is laid down, no conversion
+runs, and the slot is empty — three hundred and thirty-five transitions. -/
+
+example : edgeMasks jstates sA (Sum.inl 1) 2 = [] := by decide
+
+example : sobs jstates sA (Sum.inl 1) 2 335 = some (true, true, true, true) := by decide
+
+/-! ### Duplicate declarations
+
+A declaration list that repeats a state sets both its bits in every mask of the slot. -/
+
+example : edgeMasks dstates sA (Sum.inl 1) 0
+    = [[true, true, false], [true, true, false], [false, false, false]] := by decide
+
+example : sobs dstates sA (Sum.inl 1) 0 974 = some (true, true, true, true) := by decide
+
+/-! ### The charge
+
+The whole table is charged — the records passed over as well as the ones matched — and the rest
+is linear in the serialized frame per match. -/
+
+example : (edgeStore sA.edges).length = 52 := by decide
+
+example : (sA.edges.map encEdge).length = 5 := by decide
+
+example : slotBound jstates.length 2 7 11 7 3 20 5 52 24 3 5 = 2232 := by decide
+
 end Silmaril.Computability.Pds.Store.Examples
