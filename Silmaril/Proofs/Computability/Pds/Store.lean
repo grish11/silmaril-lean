@@ -3107,14 +3107,45 @@ theorem step_over_nil (w : WSt) (s : WStk → List WSym) (h : s .cand = []) :
   rfl
 
 theorem step_over_cons (w : WSt) (s : WStk → List WSym) (x : WSym) (xs : List WSym)
-    (h : s .cand = x :: xs) (hx : x ≠ WSym.esep) :
+    (h : s .cand = x :: xs) (hx : x ≠ WSym.esep) (hk : x ≠ WSym.kmark) (hq : x ≠ WSym.qmark) :
     TM2.step wProgram (wcfg .over w s) = some (wcfg .f1 { w with sym := some x } s) := by
   show some (TM2.stepAux (wProgram .over) w s) = _
   have hb : ((some x == some WSym.esep) = false) := by
     simp only [beq_eq_false_iff_ne, ne_eq, Option.some.injEq]
     exact hx
+  have hb2 : ((some x == some WSym.kmark) = false) := by
+    simp only [beq_eq_false_iff_ne, ne_eq, Option.some.injEq]
+    exact hk
+  have hb3 : ((some x == some WSym.qmark) = false) := by
+    simp only [beq_eq_false_iff_ne, ne_eq, Option.some.injEq]
+    exact hq
   simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, Option.isNone_some,
-    Bool.cond_false, Option.getD_some, Function.update_self, Function.update_idem, hb]
+    Bool.cond_false, Option.getD_some, Function.update_self, Function.update_idem, hb, hb2, hb3]
+  rw [← h, upd_id]
+  rfl
+
+/-- The **continuation** mark: the fold's loop head routes to the merge phase, consuming it. -/
+theorem step_over_kmark (w : WSt) (s : WStk → List WSym) (xs : List WSym)
+    (h : s .cand = WSym.kmark :: xs) :
+    TM2.step wProgram (wcfg .over w s)
+      = some (wcfg .m1 { w with sym := some WSym.kmark } (Function.update s .cand xs)) := by
+  show some (TM2.stepAux (wProgram .over) w s) = _
+  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, Option.isNone_some,
+    Bool.cond_false]
+  rfl
+
+/-- The per-state loop's own mark: the loop head, with the mark **pushed back** for the next
+iteration. -/
+theorem step_over_qmark (w : WSt) (s : WStk → List WSym) (xs : List WSym)
+    (h : s .cand = WSym.qmark :: xs) :
+    TM2.step wProgram (wcfg .over w s)
+      = some (wcfg .q0 { w with sym := some WSym.qmark } s) := by
+  show some (TM2.stepAux (wProgram .over) w s) = _
+  have hb : ((some WSym.qmark == some WSym.esep) = false) := by decide
+  have hb2 : ((some WSym.qmark == some WSym.kmark) = false) := by decide
+  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, Option.isNone_some,
+    Bool.cond_false, hb, hb2, beq_self_eq_true, Bool.cond_true, Function.update_idem,
+    Function.update_self]
   rw [← h, upd_id]
   rfl
 
@@ -3223,6 +3254,26 @@ theorem scanStore_run {src dst : WStk} {self cont : WLbl}
       simp only [List.length_cons]; omega]
     exact RunsTo.trans (RunsTo.one h1) h2
 
+theorem storeSyms_no_mark :
+    ∀ (rs : List (List Tok)), ∀ x ∈ storeSyms rs,
+      x ≠ WSym.esep ∧ x ≠ WSym.kmark ∧ x ≠ WSym.qmark := by
+  intro rs
+  induction rs with
+  | nil => intro x hx; simp [storeSyms] at hx
+  | cons r rs ih =>
+    intro x hx
+    rw [storeSyms_cons] at hx
+    rcases List.mem_append.1 hx with h | h
+    · rw [recSyms] at h
+      rcases List.mem_append.1 h with h' | h'
+      · obtain ⟨t, _, ht⟩ := List.mem_map.1 h'
+        rw [← ht]
+        exact ⟨fun hc => by simp at hc, fun hc => by simp at hc, fun hc => by simp at hc⟩
+      · rw [List.mem_singleton] at h'
+        rw [h']
+        exact ⟨fun hc => by simp at hc, fun hc => by simp at hc, fun hc => by simp at hc⟩
+    · exact ih x h
+
 theorem storeSyms_no_esep :
     ∀ (rs : List (List Tok)), ∀ x ∈ storeSyms rs, x ≠ WSym.esep := by
   intro rs
@@ -3291,16 +3342,18 @@ theorem foldStep_run (W : Nat) (accM optM : List (List Bool)) (rest : List WSym)
     have h := storeSyms_length_le W (optM.map maskToks) hwidthB
     rw [List.length_map] at h
     exact h
-  obtain ⟨x, xs, hcons, hxe⟩ : ∃ x xs,
-      storeSyms (optM.map maskToks) ++ WSym.ssep :: rest = x :: xs ∧ x ≠ WSym.esep := by
+  obtain ⟨x, xs, hcons, hxe, hxk, hxq⟩ : ∃ x xs,
+      storeSyms (optM.map maskToks) ++ WSym.ssep :: rest = x :: xs ∧ x ≠ WSym.esep
+        ∧ x ≠ WSym.kmark ∧ x ≠ WSym.qmark := by
     cases hst : storeSyms (optM.map maskToks) with
-    | nil => exact ⟨WSym.ssep, rest, by simp, by decide⟩
+    | nil => exact ⟨WSym.ssep, rest, by simp, by decide, by decide, by decide⟩
     | cons y ys =>
-      refine ⟨y, ys ++ WSym.ssep :: rest, by simp, ?_⟩
-      exact storeSyms_no_esep (optM.map maskToks) y (by rw [hst]; exact List.mem_cons_self ..)
+      obtain ⟨h1, h2, h3⟩ := storeSyms_no_mark (optM.map maskToks) y
+        (by rw [hst]; exact List.mem_cons_self ..)
+      exact ⟨y, ys ++ WSym.ssep :: rest, by simp, h1, h2, h3⟩
   have h1 := step_over_cons w (wska [] [] (storeSyms (accM.map maskToks)) []
     (storeSyms (optM.map maskToks) ++ WSym.ssep :: rest) [] [] [] [] []) x xs
-    (by rw [wska_at_cand, hcons]) hxe
+    (by rw [wska_at_cand, hcons]) hxe hxk hxq
   have h2 := xfer_run (src := WStk.str) (dst := WStk.cbk) (self := WLbl.f1) (cont := WLbl.f2)
     (upd := fun w => { w with sym := none }) rfl (by decide)
     (storeSyms (accM.map maskToks)) { w with sym := some x }
@@ -3850,7 +3903,7 @@ puts the gathered sequence back in order. -/
 theorem sl2_run_hit :
     ∀ (body : List WSym) (ky st cb ob rest : List WSym) (w : WSt),
       (∀ x ∈ body, x ≠ WSym.ssep) → w.hit = true →
-      ∃ (w' : WSt), w'.hit = true ∧ RunsTo wProgram (body.length + 1)
+      ∃ (w' : WSt), w'.hit = true ∧ w'.eq = w.eq ∧ RunsTo wProgram (body.length + 1)
         (wcfg .sl2 w (wska ky [] st [] (body ++ WSym.ssep :: rest) cb [] ob [] []))
         (wcfg .sl1 w' (wska ky [] st [] rest (WSym.ssep :: (body.reverse ++ cb)) []
           (WSym.ssep :: (body.reverse ++ ob)) [] [])) := by
@@ -3858,7 +3911,7 @@ theorem sl2_run_hit :
   induction body with
   | nil =>
     intro ky st cb ob rest w _ hh
-    refine ⟨{ w with sym := some WSym.ssep }, hh, ?_⟩
+    refine ⟨{ w with sym := some WSym.ssep }, hh, rfl, ?_⟩
     have h := step_sl2_hit w (wska ky [] st [] (WSym.ssep :: rest) cb [] ob [] [])
       WSym.ssep rest (wska_at_cand ..) hh
     simp only [ite_true, wska_at_cbk, wska_at_obk, wska_cand, wska_cbk,
@@ -3873,9 +3926,9 @@ theorem sl2_run_hit :
       (body ++ WSym.ssep :: rest) (wska_at_cand ..) hh
     simp only [hx, ite_false, wska_at_cbk, wska_at_obk, wska_cand, wska_cbk,
       wska_obk] at h1
-    obtain ⟨w', hw', h2⟩ := ih ky st (x :: cb) (x :: ob) rest { w with sym := some x }
+    obtain ⟨w', hw', hwe, h2⟩ := ih ky st (x :: cb) (x :: ob) rest { w with sym := some x }
       (fun y hy => hns y (List.mem_cons_of_mem x hy)) hh
-    refine ⟨w', hw', ?_⟩
+    refine ⟨w', hw', hwe, ?_⟩
     have hchain := RunsTo.trans (RunsTo.one h1) h2
     simpa only [List.length_cons, List.reverse_cons, List.append_assoc,
       List.singleton_append, List.cons_append, List.nil_append,
@@ -3885,7 +3938,7 @@ theorem sl2_run_hit :
 theorem sl2_run_miss :
     ∀ (body : List WSym) (ky st cb ob rest : List WSym) (w : WSt),
       (∀ x ∈ body, x ≠ WSym.ssep) → w.hit = false →
-      ∃ (w' : WSt), w'.hit = false ∧ RunsTo wProgram (body.length + 1)
+      ∃ (w' : WSt), w'.hit = false ∧ w'.eq = w.eq ∧ RunsTo wProgram (body.length + 1)
         (wcfg .sl2 w (wska ky [] st [] (body ++ WSym.ssep :: rest) cb [] ob [] []))
         (wcfg .sl1 w' (wska ky [] st [] rest (WSym.ssep :: (body.reverse ++ cb)) [] ob
           [] [])) := by
@@ -3893,7 +3946,7 @@ theorem sl2_run_miss :
   induction body with
   | nil =>
     intro ky st cb ob rest w _ hh
-    refine ⟨{ w with sym := some WSym.ssep }, hh, ?_⟩
+    refine ⟨{ w with sym := some WSym.ssep }, hh, rfl, ?_⟩
     have h := step_sl2_miss w (wska ky [] st [] (WSym.ssep :: rest) cb [] ob [] [])
       WSym.ssep rest (wska_at_cand ..) hh
     simp only [ite_true, wska_at_cbk, wska_cand, wska_cbk] at h
@@ -3906,9 +3959,9 @@ theorem sl2_run_miss :
       (wska ky [] st [] (x :: (body ++ WSym.ssep :: rest)) cb [] ob [] []) x
       (body ++ WSym.ssep :: rest) (wska_at_cand ..) hh
     simp only [hx, ite_false, wska_at_cbk, wska_cand, wska_cbk] at h1
-    obtain ⟨w', hw', h2⟩ := ih ky st (x :: cb) ob rest { w with sym := some x }
+    obtain ⟨w', hw', hwe, h2⟩ := ih ky st (x :: cb) ob rest { w with sym := some x }
       (fun y hy => hns y (List.mem_cons_of_mem x hy)) hh
-    refine ⟨w', hw', ?_⟩
+    refine ⟨w', hw', hwe, ?_⟩
     have hchain := RunsTo.trans (RunsTo.one h1) h2
     simpa only [List.length_cons, List.reverse_cons, List.append_assoc,
       List.singleton_append, List.cons_append, List.nil_append,
@@ -3958,7 +4011,7 @@ output, and the accumulator the fold starts from is written one clear bit at a t
 theorem gather_run :
     ∀ (bits : List Bool) (stores : List (List (List Bool))) (st cb ob rest : List WSym)
       (w : WSt), bits.length = stores.length →
-      ∃ (w' : WSt),
+      ∃ (w' : WSt), w'.eq = w.eq ∧
         RunsTo wProgram ((layerSyms stores).length + bits.length + 1)
           (wcfg .sl1 w (wska (maskSyms bits) [] st [] (layerSyms stores ++ rest) cb [] ob
             [] []))
@@ -3973,7 +4026,7 @@ theorem gather_run :
       simp only [List.length_nil] at hlen
       exact List.eq_nil_of_length_eq_zero hlen.symm
     subst hst
-    refine ⟨{ sym := none, eq := w.eq, hit := false }, ?_⟩
+    refine ⟨{ sym := none, eq := w.eq, hit := false }, rfl, ?_⟩
     have h := step_sl1_nil w (wska [] [] st [] rest cb [] ob [] []) (wska_at_key ..)
     simpa only [maskSyms_nil, layerSyms_nil, List.nil_append, List.reverse_nil,
       List.length_nil, List.replicate_zero, selectStores, Nat.zero_add] using RunsTo.one h
@@ -4003,32 +4056,35 @@ theorem gather_run :
         rw [layerSyms_cons, List.append_assoc, List.cons_append]]
     cases b with
     | true =>
-      obtain ⟨w2, hw2, h2⟩ := sl2_run_hit (storeSyms (ms.map maskToks)) (maskSyms bits)
+      obtain ⟨w2, hw2, hw2e, h2⟩ := sl2_run_hit (storeSyms (ms.map maskToks)) (maskSyms bits)
         (WSym.tok Tok.u :: st) cb ob (layerSyms stores ++ rest)
         { sym := some (bitSym true), eq := w.eq, hit := true }
         (storeSyms_no_ssep _) rfl
-      obtain ⟨w3, h3⟩ := ih stores (WSym.tok Tok.u :: st)
+      obtain ⟨w3, hw3e, h3⟩ := ih stores (WSym.tok Tok.u :: st)
         (WSym.ssep :: ((storeSyms (ms.map maskToks)).reverse ++ cb))
         (WSym.ssep :: ((storeSyms (ms.map maskToks)).reverse ++ ob)) rest w2 hlen'
-      refine ⟨w3, ?_⟩
+      refine ⟨w3, by rw [hw3e, hw2e], ?_⟩
       have hchain := RunsTo.trans (RunsTo.trans (RunsTo.one h1) h2) h3
       simp only [ite_true]
       rw [layerSyms_cons_reverse ms (selectStores bits stores) ob]
       exact hchain
     | false =>
-      obtain ⟨w2, hw2, h2⟩ := sl2_run_miss (storeSyms (ms.map maskToks)) (maskSyms bits)
+      obtain ⟨w2, hw2, hw2e, h2⟩ := sl2_run_miss (storeSyms (ms.map maskToks)) (maskSyms bits)
         (WSym.tok Tok.u :: st) cb ob (layerSyms stores ++ rest)
         { sym := some (bitSym false), eq := w.eq, hit := false }
         (storeSyms_no_ssep _) rfl
-      obtain ⟨w3, h3⟩ := ih stores (WSym.tok Tok.u :: st)
+      obtain ⟨w3, hw3e, h3⟩ := ih stores (WSym.tok Tok.u :: st)
         (WSym.ssep :: ((storeSyms (ms.map maskToks)).reverse ++ cb)) ob rest w2 hlen'
-      refine ⟨w3, ?_⟩
+      refine ⟨w3, by rw [hw3e, hw2e], ?_⟩
       have hchain := RunsTo.trans (RunsTo.trans (RunsTo.one h1) h2) h3
       simpa only [Bool.false_eq_true, reduceIte] using hchain
 
+theorem markOf_congr {w w' : WSt} (h : w.eq = w'.eq) : markOf w = markOf w' := by
+  simp only [markOf, h]
+
 theorem step_sl4 (w : WSt) (s : WStk → List WSym) :
     TM2.step wProgram (wcfg .sl4 w s)
-      = some (wcfg .sl5 w (Function.update s .cand (WSym.esep :: s .cand))) := by
+      = some (wcfg .sl5 w (Function.update s .cand (markOf w :: s .cand))) := by
   show some (TM2.stepAux (wProgram .sl4) w s) = _
   simp only [wProgram, TM2.stepAux]
   rfl
@@ -4116,12 +4172,12 @@ theorem gather_whole (stores : List (List (List Bool))) (bits : List Bool) (rest
       RunsTo wProgram j
         (wcfg .sl0 w (wska (maskSyms bits) [] [] [] (layerSyms stores ++ rest) [] [] [] [] []))
         (wcfg .over w' (wska [] [] (List.replicate bits.length (WSym.tok Tok.u) ++ [WSym.sep])
-          [] (layerSyms (selectStores bits stores) ++ WSym.esep :: (layerSyms stores ++ rest))
+          [] (layerSyms (selectStores bits stores) ++ markOf w :: (layerSyms stores ++ rest))
           [] [] [] [] [])) := by
   have h1 := step_sl0 w (wska (maskSyms bits) [] [] [] (layerSyms stores ++ rest) [] [] []
     [] [])
   simp only [wska_at_str, wska_str] at h1
-  obtain ⟨w2, h2⟩ := gather_run bits stores [WSym.sep] [] [] rest w hlen
+  obtain ⟨w2, hw2e, h2⟩ := gather_run bits stores [WSym.sep] [] [] rest w hlen
   simp only [List.append_nil] at h2
   have h3 := xfer_run (src := WStk.cbk) (dst := WStk.cand) (self := WLbl.sl3)
     (cont := WLbl.sl4) (upd := fun w => { w with sym := none }) rfl (by decide)
@@ -4132,12 +4188,14 @@ theorem gather_whole (stores : List (List (List Bool))) (bits : List Bool) (rest
   have h4 := step_sl4 { sym := none, eq := w2.eq, hit := w2.hit }
     (wska [] [] (List.replicate bits.length (WSym.tok Tok.u) ++ [WSym.sep]) []
       (layerSyms stores ++ rest) [] [] (layerSyms (selectStores bits stores)).reverse [] [])
+  rw [show markOf { sym := none, eq := w2.eq, hit := w2.hit } = markOf w from
+    markOf_congr hw2e] at h4
   simp only [wska_at_cand, wska_cand] at h4
   have h5 := xfer_run (src := WStk.obk) (dst := WStk.cand) (self := WLbl.sl5)
     (cont := WLbl.over) (upd := fun w => { w with sym := none }) rfl (by decide)
     (layerSyms (selectStores bits stores)).reverse { sym := none, eq := w2.eq, hit := w2.hit }
     (wska [] [] (List.replicate bits.length (WSym.tok Tok.u) ++ [WSym.sep]) []
-      (WSym.esep :: (layerSyms stores ++ rest)) [] []
+      (markOf w :: (layerSyms stores ++ rest)) [] []
       (layerSyms (selectStores bits stores)).reverse [] []) rfl
   simp only [wska_at_cand, wska_obk, wska_cand, List.reverse_reverse] at h5
   have hchain := RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.one h1) h2)
@@ -4249,7 +4307,7 @@ them — with the **layer left exactly as it was**, so the next edge can be gath
 option sequence is computed outside the machine. -/
 theorem gatherJoin_machine (states : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat ⊕ Nat))
     (NB : Nat) (bits : List Bool) (rest : List WSym) (w : WSt)
-    (hlen : bits.length = states.length)
+    (hlen : bits.length = states.length) (heq : w.eq = true)
     (hcanon : ∀ q, ∀ T ∈ Obligation.tableLookup tab q, T = Saturation.canon states T)
     (hNB : ∀ q, (Obligation.tableLookup tab q).length ≤ NB) :
     ∃ (j : Nat) (w' : WSt) (res : List (List Bool)),
@@ -4267,7 +4325,8 @@ theorem gatherJoin_machine (states : List (Nat ⊕ Nat)) (tab : Obligation.Table
   have hlenS : bits.length = (layerStores states tab).length := by
     rw [layerStores, List.length_map]; exact hlen
   obtain ⟨j1, w1, hj1, hrun1⟩ := gather_whole (layerStores states tab) bits rest w hlenS
-  rw [hlen, ← zeroStore_syms states] at hrun1
+  rw [hlen, ← zeroStore_syms states,
+    show markOf w = WSym.esep from by simp only [markOf, heq, ite_true]] at hrun1
   -- the selected stores are the table's entries, as masks
   have hopts : ∀ opts ∈ selectStores bits (layerStores states tab),
       (∀ b ∈ opts, ∃ T, b = maskFor states T) ∧ opts.length ≤ NB := by
@@ -4323,7 +4382,7 @@ set, so what the machine halts with denotes exactly the fold
 suffix layer's entry is the deduplicated union of, over the edges out of a state. -/
 theorem edge_targets_machine (states : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat ⊕ Nat))
     (NB : Nat) (targets : List (Nat ⊕ Nat)) (rest : List WSym) (w : WSt)
-    (hcan : targets = Saturation.canon states targets)
+    (hcan : targets = Saturation.canon states targets) (heq : w.eq = true)
     (hcanon : ∀ q, ∀ T ∈ Obligation.tableLookup tab q, T = Saturation.canon states T)
     (hNB : ∀ q, (Obligation.tableLookup tab q).length ≤ NB) :
     ∃ (j : Nat) (w' : WSt) (res : List (List Bool)),
@@ -4339,7 +4398,7 @@ theorem edge_targets_machine (states : List (Nat ⊕ Nat)) (tab : Obligation.Tab
       res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧
       res.length ≤ 2 ^ states.length := by
   obtain ⟨j, w', res, hj, hrun, hsem, hnd, hmk, hcap⟩ :=
-    gatherJoin_machine states tab NB (maskFor states targets) rest w (maskFor_length ..)
+    gatherJoin_machine states tab NB (maskFor states targets) rest w (maskFor_length ..) heq
       hcanon hNB
   refine ⟨j, w', res, hj, hrun, ?_, hnd, hmk, hcap⟩
   rw [maskOf_maskFor, ← hcan] at hsem

@@ -815,6 +815,27 @@ def selectStores : List Bool → List (List (List Bool)) → List (List (List Bo
   | _, [] => []
   | b :: bs, s :: ss => if b then s :: selectStores bs ss else selectStores bs ss
 
+/-- Append-if-absent on masks: what the candidate loop does to the store, read back. -/
+def insertMask (m : List Bool) (ms : List (List Bool)) : List (List Bool) :=
+  if m ∈ ms then ms else m :: ms
+
+/-- And over a whole list of them. -/
+def insertAllMask (cs ms : List (List Bool)) : List (List Bool) :=
+  cs.foldl (fun acc c => insertMask c acc) ms
+
+/-- **What the binary join enumerates**: every pair of alternatives, or-ed. One record per pair
+— and the candidate loop then deduplicates them into the accumulator, which is what keeps a
+fold's accumulators inside `2 ^ states.length` (`Thms.join_length_le_two_pow`). -/
+def joinPairs (as bs : List (List Bool)) : List (List Bool) :=
+  as.flatMap fun a => bs.map fun b => orMask a b
+
+/-- **The fold, on masks**: one deduplicated binary join per option store, each reading the
+accumulator the last one left. This is `Obligation.joinAll`'s shape, and
+`Thms.joinAll_machine` is the machine running it. -/
+def foldMasks : List (List (List Bool)) → List (List Bool) → List (List Bool)
+  | [], accM => accM
+  | optM :: rest, accM => foldMasks rest (insertAllMask (joinPairs accM optM).reverse [])
+
 /-! ## A state's outgoing edges, pre-indexed
 
 The gather's index for one declared state is **one fixed-width mask per outgoing edge**, in the
@@ -845,27 +866,6 @@ def entryMasks (states : List (Nat ⊕ Nat)) (stores : List (List (List Bool))) 
   | m :: ms, acc =>
       entryMasks states stores ms
         (insertAllMask acc (foldMasks (selectStores m stores) [maskFor states []]))
-
-/-- Append-if-absent on masks: what the candidate loop does to the store, read back. -/
-def insertMask (m : List Bool) (ms : List (List Bool)) : List (List Bool) :=
-  if m ∈ ms then ms else m :: ms
-
-/-- And over a whole list of them. -/
-def insertAllMask (cs ms : List (List Bool)) : List (List Bool) :=
-  cs.foldl (fun acc c => insertMask c acc) ms
-
-/-- **What the binary join enumerates**: every pair of alternatives, or-ed. One record per pair
-— and the candidate loop then deduplicates them into the accumulator, which is what keeps a
-fold's accumulators inside `2 ^ states.length` (`Thms.join_length_le_two_pow`). -/
-def joinPairs (as bs : List (List Bool)) : List (List Bool) :=
-  as.flatMap fun a => bs.map fun b => orMask a b
-
-/-- **The fold, on masks**: one deduplicated binary join per option store, each reading the
-accumulator the last one left. This is `Obligation.joinAll`'s shape, and
-`Thms.joinAll_machine` is the machine running it. -/
-def foldMasks : List (List (List Bool)) → List (List Bool) → List (List Bool)
-  | [], accM => accM
-  | optM :: rest, accM => foldMasks rest (insertAllMask (joinPairs accM optM).reverse [])
 
 /-! ## The bounds
 

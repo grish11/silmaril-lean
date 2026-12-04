@@ -577,7 +577,7 @@ up reversed on the backup, the selected stores reversed on the output, and the f
 accumulator written one clear bit at a time. -/
 theorem gather_run (bits : List Bool) (stores : List (List (List Bool)))
     (st cb ob rest : List WSym) (w : WSt) (hlen : bits.length = stores.length) :
-    ∃ (w' : WSt),
+    ∃ (w' : WSt), w'.eq = w.eq ∧
       RunsTo wProgram ((layerSyms stores).length + bits.length + 1)
         (wcfg .sl1 w (wska (maskSyms bits) [] st [] (layerSyms stores ++ rest) cb [] ob [] []))
         (wcfg .sl3 w' (wska [] [] (List.replicate bits.length (WSym.tok Tok.u) ++ st) [] rest
@@ -594,7 +594,7 @@ theorem gather_whole (stores : List (List (List Bool))) (bits : List Bool) (rest
       RunsTo wProgram j
         (wcfg .sl0 w (wska (maskSyms bits) [] [] [] (layerSyms stores ++ rest) [] [] [] [] []))
         (wcfg .over w' (wska [] [] (List.replicate bits.length (WSym.tok Tok.u) ++ [WSym.sep])
-          [] (layerSyms (selectStores bits stores) ++ WSym.esep :: (layerSyms stores ++ rest))
+          [] (layerSyms (selectStores bits stores) ++ markOf w :: (layerSyms stores ++ rest))
           [] [] [] [] [])) :=
   Proofs.Computability.Pds.Store.gather_whole stores bits rest w hlen
 
@@ -616,7 +616,7 @@ member, is duplicate-free and obeys the canonical cap. No option sequence is com
 the machine. -/
 theorem gatherJoin_machine (states : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat ⊕ Nat))
     (NB : Nat) (bits : List Bool) (rest : List WSym) (w : WSt)
-    (hlen : bits.length = states.length)
+    (hlen : bits.length = states.length) (heq : w.eq = true)
     (hcanon : ∀ q, ∀ T ∈ Obligation.tableLookup tab q, T = Saturation.canon states T)
     (hNB : ∀ q, (Obligation.tableLookup tab q).length ≤ NB) :
     ∃ (j : Nat) (w' : WSt) (res : List (List Bool)),
@@ -631,14 +631,15 @@ theorem gatherJoin_machine (states : List (Nat ⊕ Nat)) (tab : Obligation.Table
           (Obligation.joinStart states) ↔ ∃ m ∈ res, T = maskOf states m) ∧
       res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧
       res.length ≤ 2 ^ states.length :=
-  Proofs.Computability.Pds.Store.gatherJoin_machine states tab NB bits rest w hlen hcanon hNB
+  Proofs.Computability.Pds.Store.gatherJoin_machine states tab NB bits rest w hlen heq hcanon
+    hNB
 
 /-- **One edge's obligations.** With the mask the edge's canonical target set, the machine
 computes exactly the fold a suffix layer's entry is the deduplicated union of, over the edges
 out of a state. -/
 theorem edge_targets_machine (states : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat ⊕ Nat))
     (NB : Nat) (targets : List (Nat ⊕ Nat)) (rest : List WSym) (w : WSt)
-    (hcan : targets = Saturation.canon states targets)
+    (hcan : targets = Saturation.canon states targets) (heq : w.eq = true)
     (hcanon : ∀ q, ∀ T ∈ Obligation.tableLookup tab q, T = Saturation.canon states T)
     (hNB : ∀ q, (Obligation.tableLookup tab q).length ≤ NB) :
     ∃ (j : Nat) (w' : WSt) (res : List (List Bool)),
@@ -653,8 +654,8 @@ theorem edge_targets_machine (states : List (Nat ⊕ Nat)) (tab : Obligation.Tab
           (Obligation.joinStart states) ↔ ∃ m ∈ res, T = maskOf states m) ∧
       res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧
       res.length ≤ 2 ^ states.length :=
-  Proofs.Computability.Pds.Store.edge_targets_machine states tab NB targets rest w hcan hcanon
-    hNB
+  Proofs.Computability.Pds.Store.edge_targets_machine states tab NB targets rest w hcan heq
+    hcanon hNB
 
 /-- **The suffix layer's entry**, as `Obligation.layer` defines it: the deduplicated union, over
 the edges out of a declared state, of exactly the fold above. -/
