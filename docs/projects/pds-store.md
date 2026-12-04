@@ -118,6 +118,117 @@ the first iteration appended it to, finds it, and appends nothing. The bounds ho
 `satStep`'s edge set member for member while **differing from it as a list**, which the examples
 also check.
 
+## Generating a round's candidates from a frozen table
+
+The expensive half of a saturation round is **reading the table**, and the table is the thing
+that goes exponential. The generation scan reads it once, left to right:
+
+| phase | what it does | cost |
+| --- | --- | --- |
+| `gcmp`/`gsrd` | match the record's **head** — its source and letter — against the key | 2 per head symbol, stopping at the first mismatch |
+| `gend` | the head matched: move the record aside while **copying its tail** | 1 per symbol |
+| `gsep`/`gtail`/`ghead`/`gnpr` | write the generated record: separator, tail, then the **new head**, which is kept for the next match | 1 per symbol |
+| `gskip` | the head did not match: move the record aside | 1 per symbol |
+| `gnext` | put the head back and take the next record | 1 per head symbol |
+
+```
+genStep  W K P   = 3 * W + 3 * K + 3 * P + 8
+genBound W K P N = N * genStep W K P + (K + 1) + (N * (W + 1) + 1) + 3
+roundBound W K P N = genBound W K P N + genMoveBound W P N + unionBound (W + P) N N
+```
+
+**No product, no subset enumeration.** One pass over the table, at most one generated record per
+stored record, each of length at most `W + P` — so the intermediate output and the work are both
+*linear in the table the scan was handed*. A table that is singly exponential in the original bit
+length gives a singly exponential round; nothing here multiplies two exponential quantities, and
+the machine's work is its transitions, not a Lean computation.
+
+The table is **frozen** while the candidates are produced: every record the scan passes is moved
+to a backup stack and put back, so `gen_run`'s conclusion has the store it started with, symbol
+for symbol, and the generated records on a stack of their own.
+
+### Why a prefix match is the round's own subroutine
+
+An edge record is `encState source ++ encNat letter ++ encListWith encState targets`, so its
+**head** is exactly its source and letter, and the head's two fields decode
+(`edgeHead_prefix`). Matching a head is therefore deciding `e.source = q ∧ e.letter = γ` — which
+is `Obligation.edgesFrom`, the charged core's `edgesFromC` (`Cost.edgesFromC_value_edges`) — and
+dropping it leaves the obligation list's encoding untouched, so writing a new head builds the
+record of the edge with a new source and letter and the **same** obligations:
+
+```lean
+genRecs_edges : genRecs (edgeHead q γ) (edgeHead (.inl src) pop) (es.map encEdge)
+                  = (genEdges q γ src pop es).map encEdge
+genEdges q γ src pop es = (es.filter fun e => e.source == q && e.letter == γ).map
+                            fun e => ⟨.inl src, pop, e.targets⟩
+```
+
+That is `satCandidates` itself for a rule with **one target whose replacement word is one
+letter**, because the lead sets of a one-letter word are the obligation lists of the edges that
+read it, and on a table of canonical obligation lists — which [the validator](pds-validator.md)
+decides — the canonicalization is the identity:
+
+```lean
+leadSets_single : leadSets A q [γ] = (Obligation.edgesFrom A q γ).map Edge.targets
+satCandidates_single :
+  satCandidates states ⟨[⟨src, pop, [⟨loc, [γ]⟩]⟩]⟩ A
+    = (Obligation.edgesFrom A (.inl loc) γ).map fun e => ⟨.inl src, pop, canon states e.targets⟩
+genEdges_satCandidates (hcanon : ∀ e ∈ A.edges, e.targets = canon states e.targets) :
+  genEdges (.inl loc) γ src pop A.edges = satCandidates states ⟨[⟨src, pop, [⟨loc, [γ]⟩]⟩]⟩ A
+```
+
+### One round, end to end
+
+```lean
+round_edges (hcanon …) (hW …) (hK …) (hP …) :
+  ∃ j w' es, j ≤ roundBound … ∧
+    RunsTo wProgram j
+      (wcfg .gcmp wStart ⟨head on the key, the table on the store, the new head on npre⟩)
+      (wcfg .over w' (wsk [] [] (edgeStore es) [] [] [])) ∧
+    (∀ x, x ∈ es ↔ x ∈ (satStep states ⟨[⟨src, pop, [⟨loc, [γ]⟩]⟩]⟩ A).edges)
+```
+
+Generation, the handover (the records are moved twice so their symbols keep their order, and the
+new head is dropped), and then the candidate loop of the previous slice: the table the machine
+halts with has exactly `Saturation.satStep`'s members, with duplicates suppressed by `insert`.
+
+### Computed
+
+| run | transitions | result |
+| --- | --- | --- |
+| generation, four records, two matching | 154 | two candidates (27 symbols), table and head intact |
+| the dead case: a head no record carries | 97 | nothing generated, table intact |
+| the empty table | 5 | nothing generated |
+| the whole round on those four records | 709 | six records: the four it had and the two it derived |
+| a round whose candidate is already stored | 264 | the table grows by **nothing** |
+| the dead round, and the empty round | 123, 23 | the table unchanged, and empty |
+
+The two matching records are the interesting case: they have the **same** source and letter and
+different obligations, which is the nondeterminism a lead set has — the machine emits both. The
+records that differ in their source or their letter are passed over and restored. `genBound` is
+381 against 154 actual and `roundBound` 5880 against 709, and the examples check that the
+generated list **is** `satCandidates` and that the final table is `satStep`'s, member for member.
+
+## What a general round still needs
+
+The generation step covers rules with one target and a one-letter replacement word. The two
+missing generalizations are exactly the two recursions of the existing algorithm, and both have
+their size invariants already proved in [the obligation DP](../../Silmaril/Computability/Pds/Obligation/Thms.lean):
+
+1. **Longer replacement words** need the DP over the word's suffixes
+   (`Obligation.leadTable`): one layer per letter, each layer a table of canonical obligation
+   sets per state. The layer step is this scan with the obligation lists looked up in the
+   previous layer instead of copied, and `Obligation.leadSetsDp_length_le` with
+   `Obligation.length_le_two_pow` is what keeps a layer singly exponential — the reason a layer
+   must be **deduplicated and canonical**, which `insert` already does on the store.
+2. **Several targets** need the join across them (`Obligation.joinAll`): a second store as the
+   accumulator, and a scan that unions each accumulated set with each of a target's sets,
+   canonicalizing and inserting. That is a cross product, but a *bounded* one — the accumulator
+   never exceeds `2 ^ |states|` canonical sets, which is `Obligation.joinAll_nodup_length_le`.
+   Brute-forcing subsets of the stored table is **not** how it is done, here or there.
+
+Neither is built. What is built is the step both of them call.
+
 ## The handoff this does not perform
 
 The store machine is a separate `FinTM2` from the validator's. Composing them is not a theorem
@@ -140,18 +251,22 @@ away; here is exactly what it needs, so the next slice can be scoped honestly:
 ## What this is, and what it is not
 
 A `Turing.FinTM2` with a mutable table of serialized records, a verified lookup and
-append-if-absent, a candidate loop that retains the changed table across operations, explicit
-polynomial-in-storage transition bounds, and a simulation theorem against the saturation set
-model and the charged cost model.
+append-if-absent, a candidate loop that retains the changed table across operations, a
+**generation step** that reads a frozen snapshot of the table and emits a round's candidates for
+a rule class, explicit polynomial-in-storage transition bounds, and simulation theorems against
+the saturation set model and the charged cost model.
 
 **Not** claimed:
 
-1. **The round's candidates are not computed by the machine.** `satCandidates` is a Lean
-   function here, and the loop is handed its output on the candidate stack. The union half of
-   the round is on the machine; the candidate-generation half (the `leadSets` cross product) is
-   not.
-2. **No saturation loop, no fixed point, no reachability checker.** One round's union, not
-   `saturateFix`; nothing here decides acceptance.
+1. **Only one rule class generates on the machine.** One target, a one-letter replacement word.
+   Longer words and several targets need the two recursions named above.
+2. **No saturation loop, no fixed point, no reachability checker.** One round, not
+   `saturateFix`, and nothing here decides acceptance.
+   [`Checker.valid_reach_iff`](pds-encoded-checker.md) is the semantic bridge this is all aimed
+   at — for a valid query, the tabulated acceptance check on the **fixed point** holds exactly
+   when the queried configuration is reachable. The machine reaches one round of that fixed
+   point's construction. Closing the gap needs the loop, the stability test and the final
+   acceptance check, and until those exist there is no machine reachability claim.
 3. **No complexity-class statement.** No EXPTIME claim. The bounds are polynomials in the
    *storage handed to an operation*, which is the honest form of the resource argument — a
    saturation's storage is exponential in the input, and nothing above hides that in a Lean

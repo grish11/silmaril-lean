@@ -11,6 +11,7 @@ open Silmaril.Computability.Pds
 open Silmaril.Computability.Pds.Cost
 open Silmaril.Computability.Pds.Encode
 open Silmaril.Computability.Pds.Machine
+open Silmaril.Computability.Pds.Obligation
 open Silmaril.Computability.Pds.Saturation
 open Silmaril.Computability.Pds.Stage
 open Turing
@@ -62,6 +63,29 @@ theorem scanRec_run (ks kc st sb : List WSym) (eqf hit : Bool) :
           (wsk ks kc st sb rest ((c.map WSym.tok).reverse ++ cb))) :=
   Proofs.Computability.Pds.Store.scanRec_run ks kc st sb eqf hit
 
+/-- **One record, moved aside**, separator and all: `|record| + 1` transitions. This is how the
+generation scan keeps the table it reads **frozen** — every record it passes is put back. -/
+theorem moveRec_run {src dst : WStk} {self cont done : WLbl}
+    (hL : wProgram self = moveRec src dst self cont done) (hne : src ≠ dst) :
+    ∀ (ts : List Tok) (rest : List WSym) (w : WSt) (s : WStk → List WSym),
+      s src = ts.map WSym.tok ++ WSym.sep :: rest →
+      ∃ (w' : WSt), RunsTo wProgram (ts.length + 1) (wcfg self w s)
+        (wcfg cont w' (Function.update (Function.update s src rest) dst
+          ((recSyms ts).reverse ++ s dst))) :=
+  Proofs.Computability.Pds.Store.moveRec_run hL hne
+
+/-- **One record, moved aside and copied**: the copy gets the record's symbols without its
+separator — the tail a generated record is built from, at one transition per symbol. -/
+theorem moveRec2_run {src d1 d2 : WStk} {self cont done : WLbl}
+    (hL : wProgram self = moveRec2 src d1 d2 self cont done) (h1 : src ≠ d1) (h2 : src ≠ d2)
+    (h12 : d1 ≠ d2) :
+    ∀ (ts : List Tok) (rest : List WSym) (w : WSt) (s : WStk → List WSym),
+      s src = ts.map WSym.tok ++ WSym.sep :: rest →
+      ∃ (w' : WSt), RunsTo wProgram (ts.length + 1) (wcfg self w s)
+        (wcfg cont w' (Function.update (Function.update (Function.update s src rest) d1
+          ((recSyms ts).reverse ++ s d1)) d2 ((ts.map WSym.tok).reverse ++ s d2))) :=
+  Proofs.Computability.Pds.Store.moveRec2_run hL h1 h2 h12
+
 /-! ## The operations, on records
 
 The calling convention: the key on `key`, the store on `str`, and the three backup stacks
@@ -99,6 +123,47 @@ theorem union_run (W : Nat) :
           (wcfg .loop w (wsk ky [] (storeSyms rs) [] (storeSyms cs) []))
           (wcfg .over w' (wsk [] [] (storeSyms (insertAllRec cs rs)) [] [] [])) :=
   Proofs.Computability.Pds.Store.union_run W
+
+/-! ## Generating candidates from a frozen table
+
+The expensive half of a saturation round is reading the table. The generation scan reads it
+**once**, left to right: every record whose head matches is given a new head and emitted, every
+other record is passed over, and the table is put back exactly — so the snapshot the scan read
+is still the snapshot when it finishes, and what it produced is on its own stack. There is no
+product and no subset enumeration anywhere: the work and the intermediate output are linear in
+the table the scan was handed. -/
+
+/-- **The generation operation.** -/
+theorem gen_run (W : Nat) (k p : List Tok) (rs : List (List Tok)) (cd : List WSym)
+    (hK : k.length ≤ W) (hP : p.length ≤ W) (hW : ∀ r ∈ rs, r.length ≤ W) :
+    ∃ (j : Nat) (w' : WSt), j ≤ genBound W k.length p.length rs.length ∧
+      RunsTo wProgram j
+        (wcfg .gcmp wStart
+          (wska (keySyms k) [] (storeSyms rs) [] cd [] [] [] (keySyms p).reverse []))
+        (wcfg .gmv w' (wska (keySyms k) [] (storeSyms rs) [] cd []
+          (storeSyms (genRecs k p rs).reverse) [] (keySyms p).reverse [])) :=
+  Proofs.Computability.Pds.Store.gen_run W k p rs cd hK hP hW
+
+/-- **The handover**: the generated records are moved twice, so their symbols keep their order,
+and the new head is dropped — the candidate loop is entered with nothing but the table and the
+candidates. -/
+theorem genMove_run (ky st cd ou np : List WSym) (w : WSt) :
+    ∃ (w' : WSt), RunsTo wProgram (ou.length + 1 + (ou.length + 1) + (np.length + 1))
+      (wcfg .gmv w (wska ky [] st [] cd [] ou [] np []))
+      (wcfg .loop w' (wsk ky [] st [] (ou ++ cd) [])) :=
+  Proofs.Computability.Pds.Store.genMove_run ky st cd ou np w
+
+/-- **One machine round**: generate from the frozen table, hand the candidates over, and union
+them in — duplicates suppressed by `insert`. -/
+theorem round_run (W : Nat) (k p : List Tok) (rs : List (List Tok))
+    (hK : k.length ≤ W) (hP : p.length ≤ W) (hW : ∀ r ∈ rs, r.length ≤ W) :
+    ∃ (j : Nat) (w' : WSt), j ≤ roundBound W k.length p.length rs.length ∧
+      RunsTo wProgram j
+        (wcfg .gcmp wStart
+          (wska (keySyms k) [] (storeSyms rs) [] [] [] [] [] (keySyms p).reverse []))
+        (wcfg .over w'
+          (wsk [] [] (storeSyms (insertAllRec (genRecs k p rs).reverse rs)) [] [] [])) :=
+  Proofs.Computability.Pds.Store.round_run W k p rs hK hP hW
 
 /-! ## The operations, on edges
 
@@ -141,6 +206,67 @@ theorem union_edges (W : Nat) (cs es : List (Edge (Nat ⊕ Nat) Nat))
         (wcfg .loop wStart (wsk [] [] (edgeStore es) [] (edgeStore cs) []))
         (wcfg .over w' (wsk [] [] (edgeStore (insertAll cs es)) [] [] [])) :=
   Proofs.Computability.Pds.Store.union_edges W cs es hes hcs
+
+/-! ## The generation step is the round's own subroutine
+
+A record's head is its edge's source and letter, so matching it **is** `Obligation.edgesFrom` —
+the charged core's `edgesFromC` (`Cost.edgesFromC_value_edges`) — and replacing it is the
+rehead a rule's conclusion performs. For a rule with one target whose replacement word is one
+letter, that is `Saturation.satCandidates` itself. -/
+
+/-- Matching an edge record's head decides the edge's source and letter. -/
+theorem edgeHead_prefix (q : Nat ⊕ Nat) (γ : Nat) (e : Edge (Nat ⊕ Nat) Nat) :
+    ((edgeHead q γ).isPrefixOf (encEdge e)) = (e.source == q && e.letter == γ) :=
+  Proofs.Computability.Pds.Store.edgeHead_prefix q γ e
+
+/-- **The generation step is `edgesFrom` with a rehead.** -/
+theorem genRecs_edges (q : Nat ⊕ Nat) (γ : Nat) (src pop : Nat)
+    (es : List (Edge (Nat ⊕ Nat) Nat)) :
+    genRecs (edgeHead q γ) (edgeHead (Sum.inl src) pop) (es.map encEdge)
+      = (genEdges q γ src pop es).map encEdge :=
+  Proofs.Computability.Pds.Store.genRecs_edges q γ src pop es
+
+/-- The lead sets of a one-letter word are the obligation lists of the edges reading it. -/
+theorem leadSets_single (A : Automaton (Nat ⊕ Nat) Nat) (q : Nat ⊕ Nat) (γ : Nat) :
+    leadSets A q [γ] = (Obligation.edgesFrom A q γ).map Edge.targets :=
+  Proofs.Computability.Pds.Store.leadSets_single A q γ
+
+/-- **The round's candidates for a one-target, one-letter rule.** -/
+theorem satCandidates_single (states : List (Nat ⊕ Nat)) (src pop loc γ : Nat)
+    (A : Automaton (Nat ⊕ Nat) Nat) :
+    satCandidates states ⟨[⟨src, pop, [⟨loc, [γ]⟩]⟩]⟩ A
+      = (Obligation.edgesFrom A (Sum.inl loc) γ).map
+          fun e => ⟨Sum.inl src, pop, canon states e.targets⟩ :=
+  Proofs.Computability.Pds.Store.satCandidates_single states src pop loc γ A
+
+/-- **What the machine generates is the round's candidate list**, for the rules the step covers,
+on a table of canonical obligation lists — which [the validator](../Clause/Thms.lean) decides. -/
+theorem genEdges_satCandidates (states : List (Nat ⊕ Nat)) (src pop loc γ : Nat)
+    (A : Automaton (Nat ⊕ Nat) Nat)
+    (hcanon : ∀ e ∈ A.edges, e.targets = canon states e.targets) :
+    genEdges (Sum.inl loc) γ src pop A.edges
+      = satCandidates states ⟨[⟨src, pop, [⟨loc, [γ]⟩]⟩]⟩ A :=
+  Proofs.Computability.Pds.Store.genEdges_satCandidates states src pop loc γ A hcanon
+
+/-- **One machine round for a one-target, one-letter rule.** The snapshot stays frozen while the
+candidates are produced; then they are inserted, duplicates suppressed, and the table the machine
+halts with has exactly `Saturation.satStep`'s members. -/
+theorem round_edges (W : Nat) (states : List (Nat ⊕ Nat)) (src pop loc γ : Nat)
+    (A : Automaton (Nat ⊕ Nat) Nat)
+    (hcanon : ∀ e ∈ A.edges, e.targets = canon states e.targets)
+    (hW : ∀ e ∈ A.edges, (encEdge e).length ≤ W)
+    (hK : (edgeHead (Sum.inl loc) γ).length ≤ W)
+    (hP : (edgeHead (Sum.inl src) pop).length ≤ W) :
+    ∃ (j : Nat) (w' : WSt) (es : List (Edge (Nat ⊕ Nat) Nat)),
+      j ≤ roundBound W (edgeHead (Sum.inl loc) γ).length
+        (edgeHead (Sum.inl src) pop).length A.edges.length ∧
+      RunsTo wProgram j
+        (wcfg .gcmp wStart
+          (wska (keySyms (edgeHead (Sum.inl loc) γ)) [] (edgeStore A.edges) [] [] [] [] []
+            (keySyms (edgeHead (Sum.inl src) pop)).reverse []))
+        (wcfg .over w' (wsk [] [] (edgeStore es) [] [] [])) ∧
+      (∀ x, x ∈ es ↔ x ∈ (satStep states ⟨[⟨src, pop, [⟨loc, [γ]⟩]⟩]⟩ A).edges) :=
+  Proofs.Computability.Pds.Store.round_edges W states src pop loc γ A hcanon hW hK hP
 
 /-! ## The simulation
 

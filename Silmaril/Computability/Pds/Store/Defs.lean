@@ -92,10 +92,18 @@ inductive WStk where
   | cand
   /-- One candidate's symbols, reversed, while it is moved onto the key. -/
   | cbk
+  /-- **The generated records**: what the generation scan produces, read off a frozen table. -/
+  | out
+  /-- A matched record's tail, reversed, while the record is moved aside. -/
+  | obk
+  /-- The **new head** a generated record is given, reversed, kept across the whole scan. -/
+  | npre
+  /-- That head's backup, while it is copied onto a generated record. -/
+  | pbk
   deriving DecidableEq, Repr
 
 instance : Fintype WStk where
-  elems := {.key, .kbk, .str, .sbk, .cand, .cbk}
+  elems := {.key, .kbk, .str, .sbk, .cand, .cbk, .out, .obk, .npre, .pbk}
   complete := by intro x; cases x <;> simp
 
 /-- Every stack holds the same alphabet, so a configuration's stacks are a function
@@ -138,11 +146,41 @@ inductive WLbl where
   | cp2
   /-- No candidates left. -/
   | over
+  /-- **The generation scan**: pop the next symbol of the head being matched. -/
+  | gcmp
+  /-- A head symbol in hand: pop the record's and compare. -/
+  | gsrd
+  /-- The head matched: capture the rest of the record as the new record's tail. -/
+  | gend
+  /-- Start the generated record. -/
+  | gsep
+  /-- Its tail. -/
+  | gtail
+  /-- Its new head. -/
+  | ghead
+  /-- Put that head back for the next record. -/
+  | gnpr
+  /-- This record's head does not match: move the rest of it aside. -/
+  | gskip
+  /-- Put the matched head back and take the next record. -/
+  | gnext
+  /-- The table is exhausted: put the head back. -/
+  | gfkey
+  /-- And the table. -/
+  | gfstr
+  /-- Move the generated records aside, so that moving them onto the candidate stack keeps
+  their symbols in order. -/
+  | gmv
+  /-- And onto the candidate stack. -/
+  | gmv2
+  /-- Drop the new head: the candidate loop is entered with only the table and the candidates. -/
+  | gclr
   deriving DecidableEq, Repr
 
 instance : Fintype WLbl where
   elems := {.cmp, .srd, .kend, .skip, .nkey, .fkey, .fstr, .ans, .sep0, .mv1, .mv2, .loop,
-    .next, .cp2, .over}
+    .next, .cp2, .over, .gcmp, .gsrd, .gend, .gsep, .gtail, .ghead, .gnpr, .gskip, .gnext,
+    .gfkey, .gfstr, .gmv, .gmv2, .gclr}
   complete := by intro x; cases x <;> simp
 
 instance : Inhabited WLbl := ⟨.cmp⟩
@@ -225,6 +263,29 @@ def scanRec (src dst : WStk) (self cont done : WLbl) : TM2.Stmt wAlph WLbl WSt :
         (TM2.Stmt.goto fun _ => cont)
         (TM2.Stmt.push dst (fun w => w.sym.getD .sep) (TM2.Stmt.goto fun _ => self))))
 
+/-- Move one record from `src` to `dst`, **keeping** its separator — so `src` can be restored
+exactly — and continue at `cont`; at the end of `src` continue at `done`. -/
+def moveRec (src dst : WStk) (self cont done : WLbl) : TM2.Stmt wAlph WLbl WSt :=
+  TM2.Stmt.pop src (fun w v => { w with sym := v })
+    (TM2.Stmt.branch (fun w => w.sym.isNone)
+      (TM2.Stmt.goto fun _ => done)
+      (TM2.Stmt.push dst (fun w => w.sym.getD .sep)
+        (TM2.Stmt.branch (fun w => w.sym == some .sep)
+          (TM2.Stmt.goto fun _ => cont)
+          (TM2.Stmt.goto fun _ => self))))
+
+/-- The same, **copying** the record's symbols onto a second stack as it goes — the separator
+excluded. This is how a matched record's tail is captured while the record itself is moved
+aside, in one transition per symbol. -/
+def moveRec2 (src d1 d2 : WStk) (self cont done : WLbl) : TM2.Stmt wAlph WLbl WSt :=
+  TM2.Stmt.pop src (fun w v => { w with sym := v })
+    (TM2.Stmt.branch (fun w => w.sym.isNone)
+      (TM2.Stmt.goto fun _ => done)
+      (TM2.Stmt.push d1 (fun w => w.sym.getD .sep)
+        (TM2.Stmt.branch (fun w => w.sym == some .sep)
+          (TM2.Stmt.goto fun _ => cont)
+          (TM2.Stmt.push d2 (fun w => w.sym.getD .sep) (TM2.Stmt.goto fun _ => self)))))
+
 /-- The state after the store's symbol is compared with the key symbol in hand: a separator
 ends the record while the key still has symbols, so the record is **not** the key. -/
 def srdUpd (w : WSt) (v : Option WSym) : WSt :=
@@ -240,6 +301,13 @@ def kendUpd (w : WSt) (v : Option WSym) : WSt :=
   | none => { w with sym := none }
   | some .sep => { sym := some .sep, eq := w.eq, hit := w.hit || w.eq }
   | some s => { sym := some s, eq := false, hit := w.hit }
+
+/-- The state after a record's symbol is compared with the head symbol in hand, in the
+**generation** scan: the comparison's answer, which the scan branches on at once. -/
+def gsrdUpd (w : WSt) (v : Option WSym) : WSt :=
+  match v with
+  | none => { w with sym := none }
+  | some s => { sym := some s, eq := w.sym == some s, hit := w.hit }
 
 /-- The state while the rest of a longer record is consumed. -/
 def skipUpd (w : WSt) (v : Option WSym) : WSt :=
@@ -293,6 +361,33 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .loop => drain .key .loop .next
   | .next => scanRec .cand .cbk .next .cp2 .over
   | .cp2 => xfer .cbk .key .cp2 .cmp (fun _ => { sym := none, eq := true, hit := false })
+  -- the generation scan: a prefix match against a frozen table, with the matched record's
+  -- tail copied and given a new head
+  | .gcmp => TM2.Stmt.pop .key (fun w v => { w with sym := v })
+      (TM2.Stmt.branch (fun w => w.sym.isNone)
+        (TM2.Stmt.goto fun _ => .gend)
+        (TM2.Stmt.push .kbk (fun w => w.sym.getD .sep) (TM2.Stmt.goto fun _ => .gsrd)))
+  | .gsrd => TM2.Stmt.pop .str gsrdUpd
+      (TM2.Stmt.branch (fun w => w.sym.isNone)
+        (TM2.Stmt.goto fun _ => .gfkey)
+        (TM2.Stmt.push .sbk (fun w => w.sym.getD .sep)
+          (TM2.Stmt.branch (fun w => w.sym == some .sep)
+            (TM2.Stmt.goto fun _ => .gnext)
+            (TM2.Stmt.branch (fun w => w.eq)
+              (TM2.Stmt.goto fun _ => .gcmp)
+              (TM2.Stmt.goto fun _ => .gskip)))))
+  | .gend => moveRec2 .str .sbk .obk .gend .gsep .gfkey
+  | .gsep => TM2.Stmt.push .out (fun _ => .sep) (TM2.Stmt.goto fun _ => .gtail)
+  | .gtail => xfer .obk .out .gtail .ghead (fun w => { w with sym := none })
+  | .ghead => xfer2 .npre .out .pbk .ghead .gnpr (fun w => { w with sym := none })
+  | .gnpr => xfer .pbk .npre .gnpr .gnext (fun w => { w with sym := none })
+  | .gskip => moveRec .str .sbk .gskip .gnext .gfkey
+  | .gnext => xfer .kbk .key .gnext .gcmp (fun w => { w with sym := none })
+  | .gfkey => xfer .kbk .key .gfkey .gfstr (fun w => { w with sym := none })
+  | .gfstr => xfer .sbk .str .gfstr .gmv (fun w => { w with sym := none })
+  | .gmv => xfer .out .obk .gmv .gmv2 (fun w => { w with sym := none })
+  | .gmv2 => xfer .obk .cand .gmv2 .gclr (fun w => { w with sym := none })
+  | .gclr => drain .npre .gclr .loop
   | .over => TM2.Stmt.halt
 
 /-- **The store machine, bundled.** The key stack is the input and the store is the output:
@@ -311,14 +406,22 @@ def wStore : FinTM2 where
 
 /-! ## Configurations -/
 
-/-- The six stacks, named. -/
-def wsk (key kbk str sbk cand cbk : List WSym) : WStk → List WSym
+/-- All ten stacks, named. -/
+def wska (key kbk str sbk cand cbk out obk npre pbk : List WSym) : WStk → List WSym
   | .key => key
   | .kbk => kbk
   | .str => str
   | .sbk => sbk
   | .cand => cand
   | .cbk => cbk
+  | .out => out
+  | .obk => obk
+  | .npre => npre
+  | .pbk => pbk
+
+/-- The six stacks the lookup and the append use, with the generation scan's four empty. -/
+def wsk (key kbk str sbk cand cbk : List WSym) : WStk → List WSym :=
+  wska key kbk str sbk cand cbk [] [] [] []
 
 /-- A running configuration. -/
 def wcfg (l : WLbl) (w : WSt) (s : WStk → List WSym) : TM2.Cfg wAlph WLbl WSt where
@@ -334,6 +437,11 @@ def whlt (w : WSt) (s : WStk → List WSym) : TM2.Cfg wAlph WLbl WSt where
 
 /-- The state a scan starts in: nothing in hand, this record still agreeing, nothing found. -/
 def wStart : WSt := ⟨none, true, false⟩
+
+/-- The generation scan's entry: the head to match on `key`, the frozen table on `str`, the new
+head on `npre` **reversed**, and everything else empty. -/
+def genStart (k p : List WSym) (str cand : List WSym) : WStk → List WSym :=
+  wska k [] str [] cand [] [] [] p.reverse []
 
 /-! ## What the operations compute
 
@@ -372,6 +480,28 @@ def insertAll (cs : List (Edge (Nat ⊕ Nat) Nat)) (es : List (Edge (Nat ⊕ Nat
     List (Edge (Nat ⊕ Nat) Nat) :=
   cs.foldl (fun acc c => insertEdge c acc) es
 
+/-! ## What the generation scan computes
+
+Reading a frozen table and emitting one record per match, with the match's head replaced: on
+edge records that is `Obligation.edgesFrom` followed by a rehead, which is `satCandidates` for a
+rule with one target and a one-letter replacement word (`Thms.genEdges_satCandidates`). -/
+
+/-- The records of a table whose head is `k`, each given the head `p` instead — newest first,
+which is the order a stack produces. -/
+def genRecs (k p : List Tok) (rs : List (List Tok)) : List (List Tok) :=
+  (rs.filter fun r => k.isPrefixOf r).map fun r => p ++ r.drop k.length
+
+/-- The head of an edge record: its source and its letter, which is what a generation step
+matches on. -/
+def edgeHead (q : Nat ⊕ Nat) (γ : Nat) : List Tok := encState q ++ encNat γ
+
+/-- The generated candidates, as edges: every stored edge out of `q` reading `γ`, with the
+source and letter a rule's conclusion gives it. -/
+def genEdges (q : Nat ⊕ Nat) (γ : Nat) (src pop : Nat) (es : List (Edge (Nat ⊕ Nat) Nat)) :
+    List (Edge (Nat ⊕ Nat) Nat) :=
+  (es.filter fun e => e.source == q && e.letter == γ).map
+    fun e => ⟨Sum.inl src, pop, e.targets⟩
+
 /-! ## The bounds
 
 Every bound is a polynomial in the **storage the operation is handed**: the store's symbol
@@ -394,5 +524,24 @@ def stepBound (S W N : Nat) : Nat := insertBound S W N + (3 * W + 4)
 
 /-- **The candidate loop**: one iteration per candidate, at the largest the store ever gets. -/
 def unionBound (W N M : Nat) : Nat := M * stepBound ((N + M) * (W + 1)) W (N + M) + (W + 3)
+
+/-- **One record of a generation scan**: the head matched or rejected, the record moved aside,
+and — when it matched — its tail copied and the new head written. Linear in the record and the
+two heads, with no product anywhere. -/
+def genStep (W K P : Nat) : Nat := 3 * W + 3 * K + 3 * P + 8
+
+/-- **A generation scan**: one step per record of the frozen table, then the head and the table
+put back. The intermediate output is one record per match, each of length at most `W + P`, so
+both the work and the output stay linear in the table the scan was handed. -/
+def genBound (W K P N : Nat) : Nat := N * genStep W K P + (K + 1) + (N * (W + 1) + 1) + 3
+
+/-- **The handover**: the generated records moved twice — so their symbols keep their order —
+and the new head dropped. -/
+def genMoveBound (W P N : Nat) : Nat := 2 * (N * (W + P + 1)) + P + 4
+
+/-- **One machine round** for a rule the generation scan covers: generate from the frozen table,
+hand the candidates over, and union them in. -/
+def roundBound (W K P N : Nat) : Nat :=
+  genBound W K P N + genMoveBound W P N + unionBound (W + P) N N
 
 end Silmaril.Computability.Pds.Store
