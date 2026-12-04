@@ -81,14 +81,16 @@ theorem step_e6_nil (w : WSt) (s : WStk → List WSym) (h : s .cbk = []) :
   rfl
 
 /-- **The slot run's exit, with the driver's mark underneath**: the per-declaration driver takes
-over, with the mark spent. -/
+over, with the mark spent and a mark left where the driver looks for a slot to file. -/
 theorem step_e6_smark (w : WSt) (s : WStk → List WSym) (xs : List WSym)
     (h : s .cbk = WSym.smark :: xs) :
     TM2.step wProgram (wcfg .e6 w s)
-      = some (wcfg .p0 { w with sym := some WSym.smark } (Function.update s .cbk xs)) := by
+      = some (wcfg .p0 { w with sym := some WSym.smark }
+          (Function.update (Function.update s .cbk xs) .out (WSym.smark :: s .out))) := by
   show some (TM2.stepAux (wProgram .e6) w s) = _
   simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, Option.isNone_some,
     Bool.cond_false, beq_self_eq_true, Bool.cond_true]
+  rw [Function.update_of_ne (by decide : WStk.out ≠ WStk.cbk)]
   rfl
 
 /-! ## Moving a stack down to a mark
