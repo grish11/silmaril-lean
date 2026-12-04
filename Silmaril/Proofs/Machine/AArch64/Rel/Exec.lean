@@ -11,12 +11,14 @@ The two halves of `ExecRel.iff_exec` for `Silmaril.Machine.AArch64.Rel.Thms`.
 * `exec_eq_of_execRel`: an outcome the rules allow is the outcome of `Instr.exec`. By cases
   on the rule. An add or subtract rule is one rewrite with the equation for `Instr.exec`
   and `addWithCarry_eq_spec_of_pos`; a select rule is `condHolds_eq_spec` and the premise
-  of the rule.
+  of the rule; a B.cond rule is the same, and the rule for a taken branch also needs
+  `branchOffset_eq_spec`; the ORR rule is the equation for `Instr.exec` itself.
 * `execRel_exec`: the outcome of `Instr.exec` is allowed by a rule. By cases on the
   instruction, then on `op` and `setFlags`, or on the value of the condition.
 
 No arithmetic is proved here. The flag formulas and the condition table are compared in
-`Silmaril.Machine.AArch64.Flags.Thms`. `addWithCarry_eq_spec_of_pos` needs a width greater
+`Silmaril.Machine.AArch64.Flags.Thms`, and the two forms of the branch offset in
+`Silmaril.Machine.AArch64.Step.Thms`. `addWithCarry_eq_spec_of_pos` needs a width greater
 than zero; both data sizes, 32 and 64 bits, are.
 -/
 
@@ -43,6 +45,10 @@ theorem exec_eq_of_execRel {instr : Instr} {m : MState} {o : Outcome}
   | cselElse _ _ _ _ fails => rw [Instr.exec_csel, condHolds_eq_spec, fails]; rfl
   | csinvHolds _ _ _ _ holds => rw [Instr.exec_csinv, condHolds_eq_spec, holds]; rfl
   | csinvElse _ _ _ _ fails => rw [Instr.exec_csinv, condHolds_eq_spec, fails]; rfl
+  | orr => rfl
+  | bCondTaken _ holds =>
+    rw [Instr.exec_bCond, condHolds_eq_spec, holds, branchOffset_eq_spec]; rfl
+  | bCondNotTaken _ fails => rw [Instr.exec_bCond, condHolds_eq_spec, fails]; rfl
 
 /-- The outcome of `Instr.exec` is allowed by a rule, for every instruction and state. -/
 theorem execRel_exec (instr : Instr) (m : MState) : ExecRel instr m (instr.exec m) := by
@@ -68,6 +74,15 @@ theorem execRel_exec (instr : Instr) (m : MState) : ExecRel instr m (instr.exec 
       exact .cselHolds w rd rn rm h
     · rw [Instr.exec_csinv, condHolds_eq_spec, h]
       exact .csinvHolds w rd rn rm h
+  | logicalShifted w op rd rn rm shift amount =>
+    cases op
+    exact .orr m w rd rn rm shift amount
+  | bCond cond imm19 =>
+    cases h : Spec.condHolds cond m.core.nzcv
+    · rw [Instr.exec_bCond, condHolds_eq_spec, h]
+      exact .bCondNotTaken imm19 h
+    · rw [Instr.exec_bCond, condHolds_eq_spec, h, branchOffset_eq_spec]
+      exact .bCondTaken imm19 h
   | ret rn => exact .ret m rn
 
 end Silmaril.Proofs.Machine.AArch64.Rel
