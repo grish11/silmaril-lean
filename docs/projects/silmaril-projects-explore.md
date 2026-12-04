@@ -232,15 +232,16 @@ queried with `sqlite3`:
 
 - edges by parent, child and kind; `summary(verdict, summary)`; `problems(detached, name)`;
   `objects(kind)` (a narrow index for counts by kind);
-- reverse lookups by problem, value, CID and format (`answers(problem)`,
+- reverse lookups by declaration, problem, value, CID and format (`problems(decl, name)`, `answers(problem)`,
   `problem_inputs(value)`, `value_sources(cid)`, `formats(base)` and so on).
 
 `write_db` checks that the built file has exactly these indexes. They make the file about 30%
 larger (9.97 MB instead of 7.52 MB on the large project measured below).
 
 `--httpvfs` tunes the file using `PRAGMA page_size` (`--page-size`, 4096 by default),
-`journal_mode = DELETE`, and `VACUUM`. This controls the database layout. The browser
-chooses its transport block size when it opens the file.
+`journal_mode = DELETE`, and `VACUUM`. It also runs `ANALYZE edges` so SQLite can
+estimate how many rows match an edge kind and choose selective indexes for registry joins.
+The browser chooses its transport block size when it opens the file.
 
 sql.js-httpvfs supports fixed-size server files through `serverMode: "chunked"`.
 The explorer describes a single server file and requests byte ranges within it.
