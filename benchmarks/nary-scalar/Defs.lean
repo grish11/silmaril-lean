@@ -123,10 +123,14 @@ def ntokFlat (bs : List UInt8) : NTokens UInt8 :=
     NTree.branch (bs.map NTree.leaf) (bs.map (fun _ => 1)) bs.length
 
 /-- Build a balanced `arity`-ary `NBytes` tree from a byte list.
-    Each leaf holds one byte as `(1, b.toNat)`. -/
+    Each leaf holds one byte as `(1, b.toNat)`.
+    **Migration note (session 2b05af7c):** when `NBytes` migrates from `NTree (Nat × Nat)` to
+    `NTree PackedByte` (or equivalent named struct), update this leaf constructor and the
+    prebuilt literals `nb2S`/`nb4S`/`nb8S` below.  `NBytes.get?` returns `Option Nat`
+    regardless, so agreement examples and bench.py routing claims need no change. -/
 def nbytesNAryGo (arity fuel : Nat) : List UInt8 → NBytes
   | [] => NTree.empty
-  | [b] => NTree.leaf (1, b.toNat)
+  | [b] => NTree.leaf (1, b.toNat)  -- raw (Nat × Nat) leaf; update when struct lands
   | bs =>
     if fuel = 0 then NTree.empty
     else
@@ -179,6 +183,11 @@ private def ntokFin2S : NTokens UInt8 :=
   let left : NTokens UInt8 := NTree.branch [NTree.leaf 65, NTree.leaf 66, NTree.leaf 67, NTree.leaf 68] [1,1,1,1] 4
   let right : NTokens UInt8 := NTree.branch [NTree.leaf 69, NTree.leaf 70, NTree.leaf 71, NTree.leaf 72] [1,1,1,1] 4
   NTokens.ofFin 2 fun | ⟨0, _⟩ => left | ⟨_, _⟩ => right
+
+-- Migration note (session 2b05af7c): nb2S / nb4S / nb8S use raw `NTree.leaf (Nat × Nat)`
+-- leaf syntax.  After the NBytes leaf-struct migration, replace `(1, N)` with the new
+-- constructor (e.g. `⟨1, N⟩` or `.mk 1 N`).  The agreement examples below use
+-- `NBytes.get?` which returns `Option Nat` and do not need changing.
 
 /-- Binary `NBytes` for `sample8` (prebuilt literal, single-byte leaves). -/
 private def nb2S : NBytes := NTree.branch
