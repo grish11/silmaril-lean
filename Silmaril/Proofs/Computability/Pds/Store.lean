@@ -2948,4 +2948,127 @@ theorem join_length_le_two_pow (states : List (Nat ⊕ Nat)) (l : List (List Tok
   rw [List.length_map] at h
   exact h
 
+/-! ## One fold step, against the set model
+
+With the accumulator store empty, what the fold step leaves is exactly
+`Obligation.joinStep`'s list: the machine enumerates the pairs, the candidate loop deduplicates
+them, and the canonical-mask invariant caps the result at `2 ^ states.length` — which is what a
+fold carries to its next step. -/
+
+theorem insertRec_mem (r : List Tok) (rs : List (List Tok)) (x : List Tok) :
+    x ∈ insertRec r rs ↔ (x = r ∨ x ∈ rs) := by
+  by_cases h : r ∈ rs
+  · rw [insertRec, ite_eq_left h]
+    constructor
+    · intro hx
+      exact Or.inr hx
+    · intro hx
+      rcases hx with hx | hx
+      · rw [hx]; exact h
+      · exact hx
+  · rw [insertRec, ite_eq_right h, List.mem_cons]
+
+theorem insertAllRec_mem :
+    ∀ (cs rs : List (List Tok)) (x : List Tok),
+      x ∈ insertAllRec cs rs ↔ (x ∈ cs ∨ x ∈ rs) := by
+  intro cs
+  induction cs with
+  | nil =>
+    intro rs x
+    simp only [insertAllRec, List.foldl_nil, List.not_mem_nil, false_or]
+  | cons c cs ih =>
+    intro rs x
+    rw [insertAllRec, List.foldl_cons, ← insertAllRec, ih (insertRec c rs) x, insertRec_mem,
+      List.mem_cons]
+    constructor
+    · intro h
+      rcases h with h | h | h
+      · exact Or.inl (Or.inr h)
+      · exact Or.inl (Or.inl h)
+      · exact Or.inr h
+    · intro h
+      rcases h with h | h
+      · rcases h with h | h
+        · exact Or.inr (Or.inl h)
+        · exact Or.inl h
+      · exact Or.inr (Or.inr h)
+
+theorem insertRec_nodup {r : List Tok} {rs : List (List Tok)} (h : rs.Nodup) :
+    (insertRec r rs).Nodup := by
+  by_cases hm : r ∈ rs
+  · rw [insertRec, ite_eq_left hm]
+    exact h
+  · rw [insertRec, ite_eq_right hm]
+    exact List.nodup_cons.2 ⟨hm, h⟩
+
+theorem insertAllRec_nodup :
+    ∀ (cs : List (List Tok)) {rs : List (List Tok)}, rs.Nodup → (insertAllRec cs rs).Nodup := by
+  intro cs
+  induction cs with
+  | nil => intro rs h; exact h
+  | cons c cs ih =>
+    intro rs h
+    rw [insertAllRec, List.foldl_cons, ← insertAllRec]
+    exact ih (insertRec_nodup h)
+
+/-- **One fold step of the canonical join, on the machine.** The two stores of alternatives are
+the masks of two lists of canonical sets; what the machine halts with denotes
+`Obligation.joinStep` member for member, is duplicate-free, and has at most `2 ^ states.length`
+records however many pairs were enumerated. -/
+theorem joinStep_machine (states : List (Nat ⊕ Nat))
+    (accSets optSets : List (List (Nat ⊕ Nat))) :
+    ∃ (j : Nat) (w' : WSt) (res : List (List Tok)),
+      j ≤ joinStepBound states.length accSets.length optSets.length 0 ∧
+      RunsTo wProgram j
+        (wcfg .jo1 wStart (wska [] [] [] [] [] []
+          (storeSyms ((accSets.map (maskFor states)).map maskToks)) []
+          (storeSyms ((optSets.map (maskFor states)).map maskToks)) []))
+        (wcfg .over w' (wsk [] [] (storeSyms res) [] [] [])) ∧
+      (∀ T, T ∈ Obligation.joinStep states accSets optSets
+        ↔ ∃ r ∈ res, T = maskOf states (toMask r)) ∧
+      res.Nodup ∧ res.length ≤ 2 ^ states.length := by
+  have hA : ∀ a ∈ accSets.map (maskFor states), a.length = states.length := by
+    intro a ha
+    obtain ⟨T, _, hT⟩ := List.mem_map.1 ha
+    rw [← hT, maskFor_length]
+  have hB : ∀ b ∈ optSets.map (maskFor states), b.length = states.length := by
+    intro b hb
+    obtain ⟨T, _, hT⟩ := List.mem_map.1 hb
+    rw [← hT, maskFor_length]
+  obtain ⟨j, w', hj, hrun⟩ := joinStep_run states.length (accSets.map (maskFor states))
+    (optSets.map (maskFor states)) [] hA hB (by simp)
+  rw [List.length_map, List.length_map] at hj
+  refine ⟨j, w', insertAllRec
+    ((joinPairs (accSets.map (maskFor states)) (optSets.map (maskFor states))).reverse.map
+      maskToks) [], hj, hrun, ?_, ?_, ?_⟩
+  · intro T
+    rw [joinStep_masks states accSets optSets T]
+    constructor
+    · intro ⟨m, hm, hT⟩
+      refine ⟨maskToks m, ?_, ?_⟩
+      · rw [insertAllRec_mem]
+        exact Or.inl (List.mem_map_of_mem (List.mem_reverse.2 hm))
+      · rw [toMask_maskToks]
+        exact hT
+    · intro ⟨r, hr, hT⟩
+      rw [insertAllRec_mem] at hr
+      rcases hr with hr | hr
+      · obtain ⟨m, hm, hmr⟩ := List.mem_map.1 hr
+        refine ⟨m, List.mem_reverse.1 hm, ?_⟩
+        rw [hT, ← hmr, toMask_maskToks]
+      · exact absurd hr (by simp)
+  · exact insertAllRec_nodup _ List.nodup_nil
+  · refine join_length_le_two_pow states _ (insertAllRec_nodup _ List.nodup_nil) ?_
+    intro r hr
+    rw [insertAllRec_mem] at hr
+    rcases hr with hr | hr
+    · obtain ⟨m, hm, hmr⟩ := List.mem_map.1 hr
+      have hm' : m ∈ joinPairs (accSets.map (maskFor states)) (optSets.map (maskFor states)) :=
+        List.mem_reverse.1 hm
+      obtain ⟨a, ha, b, hb, hor⟩ := (mem_joinPairs _ _ _).1 hm'
+      obtain ⟨T, _, hTa⟩ := List.mem_map.1 ha
+      obtain ⟨U, _, hUb⟩ := List.mem_map.1 hb
+      exact ⟨T ++ U, by rw [← hmr, hor, ← hTa, ← hUb, orMask_maskFor]⟩
+    · exact absurd hr (by simp)
+
 end Silmaril.Proofs.Computability.Pds.Store
