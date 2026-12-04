@@ -175,12 +175,33 @@ inductive WLbl where
   | gmv2
   /-- Drop the new head: the candidate loop is entered with only the table and the candidates. -/
   | gclr
+  /-- **The binary join**: take the next alternative of the first store. -/
+  | jo1
+  /-- Put it in hand. -/
+  | jo2
+  /-- Take the next bit of the second store's alternative. -/
+  | ji0
+  /-- And the matching bit of the one in hand, writing their union. -/
+  | ji1
+  /-- The pair is complete: start its record. -/
+  | je1
+  /-- Its bits. -/
+  | je2
+  /-- Put the alternative in hand back for the next pair. -/
+  | je3
+  /-- The second store is exhausted for this alternative: put it back. -/
+  | jb1
+  /-- Drop the alternative in hand and take the next one. -/
+  | jb2
+  /-- Both stores are consumed: enter the candidate loop. -/
+  | jdone
   deriving DecidableEq, Repr
 
 instance : Fintype WLbl where
   elems := {.cmp, .srd, .kend, .skip, .nkey, .fkey, .fstr, .ans, .sep0, .mv1, .mv2, .loop,
     .next, .cp2, .over, .gcmp, .gsrd, .gend, .gsep, .gtail, .ghead, .gnpr, .gskip, .gnext,
-    .gfkey, .gfstr, .gmv, .gmv2, .gclr}
+    .gfkey, .gfstr, .gmv, .gmv2, .gclr, .jo1, .jo2, .ji0, .ji1, .je1, .je2, .je3, .jb1,
+    .jb2, .jdone}
   complete := by intro x; cases x <;> simp
 
 instance : Inhabited WLbl := ⟨.cmp⟩
@@ -309,6 +330,11 @@ def gsrdUpd (w : WSt) (v : Option WSym) : WSt :=
   | none => { w with sym := none }
   | some s => { sym := some s, eq := w.sym == some s, hit := w.hit }
 
+/-- **One bit of a canonical union**: the mask bit of the alternative in hand, or-ed with the
+one the second store's alternative carries. A set bit is the token `s`, a clear bit `u`. -/
+def orSym (hi : Bool) (sym : Option WSym) : WSym :=
+  if hi || sym == some (WSym.tok Tok.s) then WSym.tok Tok.s else WSym.tok Tok.u
+
 /-- The state while the rest of a longer record is consumed. -/
 def skipUpd (w : WSt) (v : Option WSym) : WSt :=
   match v with
@@ -388,6 +414,30 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .gmv => xfer .out .obk .gmv .gmv2 (fun w => { w with sym := none })
   | .gmv2 => xfer .obk .cand .gmv2 .gclr (fun w => { w with sym := none })
   | .gclr => drain .npre .gclr .loop
+  -- **The binary join of two stores of alternatives.** The first store's alternatives are on
+  -- `out`, the second's on `npre`; `key` holds the one in hand, `kbk` its backup, `obk` the
+  -- union being built and `pbk` the second store's backup. Nothing else is touched, so the
+  -- candidate loop takes over with the table and the candidates alone.
+  | .jo1 => scanRec .out .kbk .jo1 .jo2 .jdone
+  | .jo2 => xfer .kbk .key .jo2 .ji0 (fun w => { w with sym := none })
+  | .ji0 => TM2.Stmt.pop .npre (fun w v => { sym := v, eq := w.eq, hit := v == some (.tok .s) })
+      (TM2.Stmt.branch (fun w => w.sym.isNone)
+        (TM2.Stmt.goto fun _ => .jb1)
+        (TM2.Stmt.branch (fun w => w.sym == some .sep)
+          (TM2.Stmt.push .pbk (fun _ => .sep) (TM2.Stmt.goto fun _ => .je1))
+          (TM2.Stmt.push .pbk (fun w => w.sym.getD .sep) (TM2.Stmt.goto fun _ => .ji1))))
+  | .ji1 => TM2.Stmt.pop .key (fun w v => { sym := v, eq := w.eq, hit := w.hit })
+      (TM2.Stmt.branch (fun w => w.sym.isNone)
+        (TM2.Stmt.goto fun _ => .ji0)
+        (TM2.Stmt.push .kbk (fun w => w.sym.getD .sep)
+          (TM2.Stmt.push .obk (fun w => orSym w.hit w.sym)
+            (TM2.Stmt.goto fun _ => .ji0))))
+  | .je1 => TM2.Stmt.push .cand (fun _ => .sep) (TM2.Stmt.goto fun _ => .je2)
+  | .je2 => xfer .obk .cand .je2 .je3 (fun w => { w with sym := none })
+  | .je3 => xfer .kbk .key .je3 .ji0 (fun w => { w with sym := none })
+  | .jb1 => xfer .pbk .npre .jb1 .jb2 (fun w => { w with sym := none })
+  | .jb2 => drain .key .jb2 .jo1
+  | .jdone => drain .npre .jdone .loop
   | .over => TM2.Stmt.halt
 
 /-- **The store machine, bundled.** The key stack is the input and the store is the output:
@@ -502,6 +552,46 @@ def genEdges (q : Nat ⊕ Nat) (γ : Nat) (src pop : Nat) (es : List (Edge (Nat 
   (es.filter fun e => e.source == q && e.letter == γ).map
     fun e => ⟨Sum.inl src, pop, e.targets⟩
 
+/-! ## Masks: canonical obligation sets as fixed-width records
+
+A canonical obligation set is `states.filter (· ∈ T)` — it keeps the declared states that occur
+in `T`, duplicate declarations included. So it is determined by **one bit per declaration**, and
+the union of two canonical sets is the **bitwise or** of their masks. That is the representation
+the join runs on: a mask is a record of `states.length` tokens, the union is one lockstep pass,
+canonicalization is free, and `insert`'s record equality is mask equality — so the accumulator
+is deduplicated by the operation that is already proved.
+
+`Thms.orMask_maskFor` and `Thms.maskOf_maskFor` are the bridge back to
+`Obligation.joinStep`. -/
+
+/-- The mask of a set, against a declaration list: one bit per declaration. -/
+def maskFor (states : List (Nat ⊕ Nat)) (T : List (Nat ⊕ Nat)) : List Bool :=
+  states.map fun q => decide (q ∈ T)
+
+/-- The set a mask denotes: the declarations whose bit is set. -/
+def maskOf : List (Nat ⊕ Nat) → List Bool → List (Nat ⊕ Nat)
+  | [], _ => []
+  | _ :: _, [] => []
+  | q :: qs, b :: bs => if b then q :: maskOf qs bs else maskOf qs bs
+
+/-- The bitwise or of two masks: the union of the sets they denote. -/
+def orMask : List Bool → List Bool → List Bool
+  | [], _ => []
+  | _ :: _, [] => []
+  | a :: as, b :: bs => (a || b) :: orMask as bs
+
+/-- A mask as a record: one token per bit. -/
+def maskToks (m : List Bool) : List Tok := m.map fun b => if b then Tok.s else Tok.u
+
+/-- A mask's symbols, as the join reads and writes them. -/
+def maskSyms (m : List Bool) : List WSym := (maskToks m).map WSym.tok
+
+/-- **What the binary join enumerates**: every pair of alternatives, or-ed. One record per pair
+— and the candidate loop then deduplicates them into the accumulator, which is what keeps a
+fold's accumulators inside `2 ^ states.length` (`Thms.join_length_le_two_pow`). -/
+def joinPairs (as bs : List (List Bool)) : List (List Bool) :=
+  as.flatMap fun a => bs.map fun b => orMask a b
+
 /-! ## The bounds
 
 Every bound is a polynomial in the **storage the operation is handed**: the store's symbol
@@ -543,5 +633,24 @@ def genMoveBound (W P N : Nat) : Nat := 2 * (N * (W + P + 1)) + P + 4
 hand the candidates over, and union them in. -/
 def roundBound (W K P N : Nat) : Nat :=
   genBound W K P N + genMoveBound W P N + unionBound (W + P) N N
+
+/-- **One pair of alternatives**: two transitions a bit, the record written, and the alternative
+in hand put back. -/
+def pairCost (W : Nat) : Nat := 4 * W + 5
+
+/-- **One alternative against the whole second store**: a pair each, then the second store put
+back and the alternative in hand dropped. -/
+def innerCost (W NB : Nat) : Nat := NB * (pairCost W + (W + 1)) + (3 * W + 6)
+
+/-- **The binary join**: one inner pass per alternative of the first store, each preceded by
+reading that alternative, and the second store dropped at the end. -/
+def joinBound (W NA NB : Nat) : Nat :=
+  NA * (innerCost W NB + (2 * W + 4)) + (NB * (W + 1) + 2)
+
+/-- **One fold step**: the join, then the candidate loop that deduplicates its `NA * NB`
+records into the accumulator. The *accumulator* is what a fold carries, and canonicality caps
+it at `2 ^ states.length` however many pairs were enumerated on the way. -/
+def joinStepBound (W NA NB NACC : Nat) : Nat :=
+  joinBound W NA NB + unionBound W NACC (NA * NB)
 
 end Silmaril.Computability.Pds.Store
