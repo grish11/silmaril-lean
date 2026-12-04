@@ -40,55 +40,137 @@ theorem upd_self {s : WStk → List WSym} {k : WStk} (h : s k = []) :
     exact h.symm
   · exact Function.update_of_ne hx _ _
 
+@[simp] theorem wskf_key (key kbk str sbk cand cbk out obk npre pbk seq v : List WSym) :
+    Function.update (wskf key kbk str sbk cand cbk out obk npre pbk seq) WStk.key v = wskf v kbk str sbk cand cbk out obk npre pbk seq := by
+  funext x
+  cases x <;> simp [Function.update, wskf]
+
+@[simp] theorem wskf_kbk (key kbk str sbk cand cbk out obk npre pbk seq v : List WSym) :
+    Function.update (wskf key kbk str sbk cand cbk out obk npre pbk seq) WStk.kbk v = wskf key v str sbk cand cbk out obk npre pbk seq := by
+  funext x
+  cases x <;> simp [Function.update, wskf]
+
+@[simp] theorem wskf_str (key kbk str sbk cand cbk out obk npre pbk seq v : List WSym) :
+    Function.update (wskf key kbk str sbk cand cbk out obk npre pbk seq) WStk.str v = wskf key kbk v sbk cand cbk out obk npre pbk seq := by
+  funext x
+  cases x <;> simp [Function.update, wskf]
+
+@[simp] theorem wskf_sbk (key kbk str sbk cand cbk out obk npre pbk seq v : List WSym) :
+    Function.update (wskf key kbk str sbk cand cbk out obk npre pbk seq) WStk.sbk v = wskf key kbk str v cand cbk out obk npre pbk seq := by
+  funext x
+  cases x <;> simp [Function.update, wskf]
+
+@[simp] theorem wskf_cand (key kbk str sbk cand cbk out obk npre pbk seq v : List WSym) :
+    Function.update (wskf key kbk str sbk cand cbk out obk npre pbk seq) WStk.cand v = wskf key kbk str sbk v cbk out obk npre pbk seq := by
+  funext x
+  cases x <;> simp [Function.update, wskf]
+
+@[simp] theorem wskf_cbk (key kbk str sbk cand cbk out obk npre pbk seq v : List WSym) :
+    Function.update (wskf key kbk str sbk cand cbk out obk npre pbk seq) WStk.cbk v = wskf key kbk str sbk cand v out obk npre pbk seq := by
+  funext x
+  cases x <;> simp [Function.update, wskf]
+
+@[simp] theorem wskf_out (key kbk str sbk cand cbk out obk npre pbk seq v : List WSym) :
+    Function.update (wskf key kbk str sbk cand cbk out obk npre pbk seq) WStk.out v = wskf key kbk str sbk cand cbk v obk npre pbk seq := by
+  funext x
+  cases x <;> simp [Function.update, wskf]
+
+@[simp] theorem wskf_obk (key kbk str sbk cand cbk out obk npre pbk seq v : List WSym) :
+    Function.update (wskf key kbk str sbk cand cbk out obk npre pbk seq) WStk.obk v = wskf key kbk str sbk cand cbk out v npre pbk seq := by
+  funext x
+  cases x <;> simp [Function.update, wskf]
+
+@[simp] theorem wskf_npre (key kbk str sbk cand cbk out obk npre pbk seq v : List WSym) :
+    Function.update (wskf key kbk str sbk cand cbk out obk npre pbk seq) WStk.npre v = wskf key kbk str sbk cand cbk out obk v pbk seq := by
+  funext x
+  cases x <;> simp [Function.update, wskf]
+
+@[simp] theorem wskf_pbk (key kbk str sbk cand cbk out obk npre pbk seq v : List WSym) :
+    Function.update (wskf key kbk str sbk cand cbk out obk npre pbk seq) WStk.pbk v = wskf key kbk str sbk cand cbk out obk npre v seq := by
+  funext x
+  cases x <;> simp [Function.update, wskf]
+
+@[simp] theorem wskf_seq (key kbk str sbk cand cbk out obk npre pbk seq v : List WSym) :
+    Function.update (wskf key kbk str sbk cand cbk out obk npre pbk seq) WStk.seq v = wskf key kbk str sbk cand cbk out obk npre pbk v := by
+  funext x
+  cases x <;> simp [Function.update, wskf]
+
+@[simp] theorem wskf_at_key (key kbk str sbk cand cbk out obk npre pbk seq : List WSym) :
+    wskf key kbk str sbk cand cbk out obk npre pbk seq WStk.key = key := rfl
+
+@[simp] theorem wskf_at_kbk (key kbk str sbk cand cbk out obk npre pbk seq : List WSym) :
+    wskf key kbk str sbk cand cbk out obk npre pbk seq WStk.kbk = kbk := rfl
+
+@[simp] theorem wskf_at_str (key kbk str sbk cand cbk out obk npre pbk seq : List WSym) :
+    wskf key kbk str sbk cand cbk out obk npre pbk seq WStk.str = str := rfl
+
+@[simp] theorem wskf_at_sbk (key kbk str sbk cand cbk out obk npre pbk seq : List WSym) :
+    wskf key kbk str sbk cand cbk out obk npre pbk seq WStk.sbk = sbk := rfl
+
+@[simp] theorem wskf_at_cand (key kbk str sbk cand cbk out obk npre pbk seq : List WSym) :
+    wskf key kbk str sbk cand cbk out obk npre pbk seq WStk.cand = cand := rfl
+
+@[simp] theorem wskf_at_cbk (key kbk str sbk cand cbk out obk npre pbk seq : List WSym) :
+    wskf key kbk str sbk cand cbk out obk npre pbk seq WStk.cbk = cbk := rfl
+
+@[simp] theorem wskf_at_out (key kbk str sbk cand cbk out obk npre pbk seq : List WSym) :
+    wskf key kbk str sbk cand cbk out obk npre pbk seq WStk.out = out := rfl
+
+@[simp] theorem wskf_at_obk (key kbk str sbk cand cbk out obk npre pbk seq : List WSym) :
+    wskf key kbk str sbk cand cbk out obk npre pbk seq WStk.obk = obk := rfl
+
+@[simp] theorem wskf_at_npre (key kbk str sbk cand cbk out obk npre pbk seq : List WSym) :
+    wskf key kbk str sbk cand cbk out obk npre pbk seq WStk.npre = npre := rfl
+
+@[simp] theorem wskf_at_pbk (key kbk str sbk cand cbk out obk npre pbk seq : List WSym) :
+    wskf key kbk str sbk cand cbk out obk npre pbk seq WStk.pbk = pbk := rfl
+
+@[simp] theorem wskf_at_seq (key kbk str sbk cand cbk out obk npre pbk seq : List WSym) :
+    wskf key kbk str sbk cand cbk out obk npre pbk seq WStk.seq = seq := rfl
+
+theorem wska_eq (key kbk str sbk cand cbk out obk npre pbk : List WSym) :
+    wska key kbk str sbk cand cbk out obk npre pbk = wskf key kbk str sbk cand cbk out obk npre pbk [] := rfl
+
+
 @[simp] theorem wska_key (key kbk str sbk cand cbk out obk npre pbk v : List WSym) :
     Function.update (wska key kbk str sbk cand cbk out obk npre pbk) WStk.key v = wska v kbk str sbk cand cbk out obk npre pbk := by
-  funext x
-  cases x <;> simp [Function.update, wska]
+  rw [wska_eq, wska_eq, wskf_key]
 
 @[simp] theorem wska_kbk (key kbk str sbk cand cbk out obk npre pbk v : List WSym) :
     Function.update (wska key kbk str sbk cand cbk out obk npre pbk) WStk.kbk v = wska key v str sbk cand cbk out obk npre pbk := by
-  funext x
-  cases x <;> simp [Function.update, wska]
+  rw [wska_eq, wska_eq, wskf_kbk]
 
 @[simp] theorem wska_str (key kbk str sbk cand cbk out obk npre pbk v : List WSym) :
     Function.update (wska key kbk str sbk cand cbk out obk npre pbk) WStk.str v = wska key kbk v sbk cand cbk out obk npre pbk := by
-  funext x
-  cases x <;> simp [Function.update, wska]
+  rw [wska_eq, wska_eq, wskf_str]
 
 @[simp] theorem wska_sbk (key kbk str sbk cand cbk out obk npre pbk v : List WSym) :
     Function.update (wska key kbk str sbk cand cbk out obk npre pbk) WStk.sbk v = wska key kbk str v cand cbk out obk npre pbk := by
-  funext x
-  cases x <;> simp [Function.update, wska]
+  rw [wska_eq, wska_eq, wskf_sbk]
 
 @[simp] theorem wska_cand (key kbk str sbk cand cbk out obk npre pbk v : List WSym) :
     Function.update (wska key kbk str sbk cand cbk out obk npre pbk) WStk.cand v = wska key kbk str sbk v cbk out obk npre pbk := by
-  funext x
-  cases x <;> simp [Function.update, wska]
+  rw [wska_eq, wska_eq, wskf_cand]
 
 @[simp] theorem wska_cbk (key kbk str sbk cand cbk out obk npre pbk v : List WSym) :
     Function.update (wska key kbk str sbk cand cbk out obk npre pbk) WStk.cbk v = wska key kbk str sbk cand v out obk npre pbk := by
-  funext x
-  cases x <;> simp [Function.update, wska]
+  rw [wska_eq, wska_eq, wskf_cbk]
 
 @[simp] theorem wska_out (key kbk str sbk cand cbk out obk npre pbk v : List WSym) :
     Function.update (wska key kbk str sbk cand cbk out obk npre pbk) WStk.out v = wska key kbk str sbk cand cbk v obk npre pbk := by
-  funext x
-  cases x <;> simp [Function.update, wska]
+  rw [wska_eq, wska_eq, wskf_out]
 
 @[simp] theorem wska_obk (key kbk str sbk cand cbk out obk npre pbk v : List WSym) :
     Function.update (wska key kbk str sbk cand cbk out obk npre pbk) WStk.obk v = wska key kbk str sbk cand cbk out v npre pbk := by
-  funext x
-  cases x <;> simp [Function.update, wska]
+  rw [wska_eq, wska_eq, wskf_obk]
 
 @[simp] theorem wska_npre (key kbk str sbk cand cbk out obk npre pbk v : List WSym) :
     Function.update (wska key kbk str sbk cand cbk out obk npre pbk) WStk.npre v = wska key kbk str sbk cand cbk out obk v pbk := by
-  funext x
-  cases x <;> simp [Function.update, wska]
+  rw [wska_eq, wska_eq, wskf_npre]
 
 @[simp] theorem wska_pbk (key kbk str sbk cand cbk out obk npre pbk v : List WSym) :
     Function.update (wska key kbk str sbk cand cbk out obk npre pbk) WStk.pbk v = wska key kbk str sbk cand cbk out obk npre v := by
-  funext x
-  cases x <;> simp [Function.update, wska]
+  rw [wska_eq, wska_eq, wskf_pbk]
 
 @[simp] theorem wska_at_key (key kbk str sbk cand cbk out obk npre pbk : List WSym) :
     wska key kbk str sbk cand cbk out obk npre pbk WStk.key = key := rfl

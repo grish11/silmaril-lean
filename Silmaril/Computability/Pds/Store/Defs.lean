@@ -66,14 +66,17 @@ inductive WSym where
   | sep
   /-- One token of a record. -/
   | tok (t : Tok)
+  /-- The end of a **store** in a framed sequence of them: what the fold's loop steps over. -/
+  | ssep
   deriving DecidableEq, Repr
 
 instance : Fintype WSym where
-  elems := {.sep, .tok .u, .tok .s, .tok .l, .tok .r}
+  elems := {.sep, .ssep, .tok .u, .tok .s, .tok .l, .tok .r}
   complete := by
     intro x
     cases x with
     | sep => simp
+    | ssep => simp
     | tok t => cases t <;> simp
 
 instance : Inhabited WSym := ⟨.sep⟩
@@ -100,10 +103,12 @@ inductive WStk where
   | npre
   /-- That head's backup, while it is copied onto a generated record. -/
   | pbk
+  /-- **The framed sequence of option stores** a fold still has to join in. -/
+  | seq
   deriving DecidableEq, Repr
 
 instance : Fintype WStk where
-  elems := {.key, .kbk, .str, .sbk, .cand, .cbk, .out, .obk, .npre, .pbk}
+  elems := {.key, .kbk, .str, .sbk, .cand, .cbk, .out, .obk, .npre, .pbk, .seq}
   complete := by intro x; cases x <;> simp
 
 /-- Every stack holds the same alphabet, so a configuration's stacks are a function
@@ -195,14 +200,22 @@ inductive WLbl where
   | jb2
   /-- Both stores are consumed: enter the candidate loop. -/
   | jdone
+  /-- **The fold**: move the accumulator aside. -/
+  | f1
+  /-- And into the join's first operand. -/
+  | f2
+  /-- Take the next option store off the sequence. -/
+  | f3
+  /-- And into the join's second operand. -/
+  | f4
   deriving DecidableEq, Repr
 
 instance : Fintype WLbl where
   elems := {.cmp, .srd, .kend, .skip, .nkey, .fkey, .fstr, .ans, .sep0, .mv1, .mv2, .loop,
     .next, .cp2, .over, .gcmp, .gsrd, .gend, .gsep, .gtail, .ghead, .gnpr, .gskip, .gnext,
     .gfkey, .gfstr, .gmv, .gmv2, .gclr, .jo1, .jo2, .ji0, .ji1, .je1, .je2, .je3, .jb1,
-    .jb2, .jdone}
-  complete := by intro x; cases x <;> simp
+    .jb2, .jdone, .f1, .f2, .f3, .f4}
+  complete := by intro x; cases x <;> decide
 
 instance : Inhabited WLbl := ⟨.cmp⟩
 
@@ -281,6 +294,16 @@ def scanRec (src dst : WStk) (self cont done : WLbl) : TM2.Stmt wAlph WLbl WSt :
     (TM2.Stmt.branch (fun w => w.sym.isNone)
       (TM2.Stmt.goto fun _ => done)
       (TM2.Stmt.branch (fun w => w.sym == some .sep)
+        (TM2.Stmt.goto fun _ => cont)
+        (TM2.Stmt.push dst (fun w => w.sym.getD .sep) (TM2.Stmt.goto fun _ => self))))
+
+/-- Move one **store** of a framed sequence from `src` to `dst`, stopping at the store
+separator, which is dropped: this is how the fold takes the next operand off the sequence. -/
+def scanStore (src dst : WStk) (self cont : WLbl) : TM2.Stmt wAlph WLbl WSt :=
+  TM2.Stmt.pop src (fun w v => { w with sym := v })
+    (TM2.Stmt.branch (fun w => w.sym.isNone)
+      (TM2.Stmt.goto fun _ => cont)
+      (TM2.Stmt.branch (fun w => w.sym == some .ssep)
         (TM2.Stmt.goto fun _ => cont)
         (TM2.Stmt.push dst (fun w => w.sym.getD .sep) (TM2.Stmt.goto fun _ => self))))
 
@@ -438,7 +461,17 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .jb1 => xfer .pbk .npre .jb1 .jb2 (fun w => { w with sym := none })
   | .jb2 => drain .key .jb2 .jo1
   | .jdone => drain .npre .jdone .loop
-  | .over => TM2.Stmt.halt
+  -- **The fold's loop head.** With the sequence exhausted the machine halts, the accumulator on
+  -- the store stack; otherwise the accumulator becomes the join's first operand, the next option
+  -- store its second, and the binary join runs again.
+  | .over => TM2.Stmt.pop .seq (fun w v => { w with sym := v })
+      (TM2.Stmt.branch (fun w => w.sym.isNone)
+        TM2.Stmt.halt
+        (TM2.Stmt.push .seq (fun w => w.sym.getD .ssep) (TM2.Stmt.goto fun _ => .f1)))
+  | .f1 => xfer .str .cbk .f1 .f2 (fun w => { w with sym := none })
+  | .f2 => xfer .cbk .out .f2 .f3 (fun w => { w with sym := none })
+  | .f3 => scanStore .seq .cbk .f3 .f4
+  | .f4 => xfer .cbk .npre .f4 .jo1 (fun w => { w with sym := none })
 
 /-- **The store machine, bundled.** The key stack is the input and the store is the output:
 the operations are run from an explicit configuration, and what they leave on `str` is the
@@ -456,8 +489,8 @@ def wStore : FinTM2 where
 
 /-! ## Configurations -/
 
-/-- All ten stacks, named. -/
-def wska (key kbk str sbk cand cbk out obk npre pbk : List WSym) : WStk → List WSym
+/-- All eleven stacks, named. -/
+def wskf (key kbk str sbk cand cbk out obk npre pbk seq : List WSym) : WStk → List WSym
   | .key => key
   | .kbk => kbk
   | .str => str
@@ -468,6 +501,11 @@ def wska (key kbk str sbk cand cbk out obk npre pbk : List WSym) : WStk → List
   | .obk => obk
   | .npre => npre
   | .pbk => pbk
+  | .seq => seq
+
+/-- The ten stacks every operation but the fold uses, with the sequence empty. -/
+def wska (key kbk str sbk cand cbk out obk npre pbk : List WSym) : WStk → List WSym :=
+  wskf key kbk str sbk cand cbk out obk npre pbk []
 
 /-- The six stacks the lookup and the append use, with the generation scan's four empty. -/
 def wsk (key kbk str sbk cand cbk : List WSym) : WStk → List WSym :=
@@ -589,6 +627,20 @@ def toMask (r : List Tok) : List Bool := r.map fun t => t == Tok.s
 /-- A mask's symbols, as the join reads and writes them. -/
 def maskSyms (m : List Bool) : List WSym := (maskToks m).map WSym.tok
 
+/-- **A framed sequence of option stores**: each store's records, then a store separator. An
+empty store is one separator — which is how "no choices" is told from "one choice, the empty
+obligation set". -/
+def seqSyms (stores : List (List (List Tok))) : List WSym :=
+  stores.flatMap fun st => storeSyms st ++ [WSym.ssep]
+
+/-- Append-if-absent on masks: what the candidate loop does to the store, read back. -/
+def insertMask (m : List Bool) (ms : List (List Bool)) : List (List Bool) :=
+  if m ∈ ms then ms else m :: ms
+
+/-- And over a whole list of them. -/
+def insertAllMask (cs ms : List (List Bool)) : List (List Bool) :=
+  cs.foldl (fun acc c => insertMask c acc) ms
+
 /-- **What the binary join enumerates**: every pair of alternatives, or-ed. One record per pair
 — and the candidate loop then deduplicates them into the accumulator, which is what keeps a
 fold's accumulators inside `2 ^ states.length` (`Thms.join_length_le_two_pow`). -/
@@ -655,5 +707,14 @@ records into the accumulator. The *accumulator* is what a fold carries, and cano
 it at `2 ^ states.length` however many pairs were enumerated on the way. -/
 def joinStepBound (W NA NB NACC : Nat) : Nat :=
   joinBound W NA NB + unionBound W NACC (NA * NB)
+
+/-- **One iteration of the fold**: the loop head, the accumulator moved into the join's first
+operand, the next option store into its second, and the binary step — at the largest the
+accumulator can ever be, which canonicality caps at `2 ^ W`. -/
+def foldStepBound (W NB : Nat) : Nat :=
+  joinStepBound W (2 ^ W) NB 0 + 2 * (2 ^ W * (W + 1)) + 2 * (NB * (W + 1)) + 5
+
+/-- **The whole fold**: one iteration per option store, and the loop head's last look. -/
+def joinAllBound (W NB M : Nat) : Nat := M * foldStepBound W NB + 1
 
 end Silmaril.Computability.Pds.Store
