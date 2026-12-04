@@ -2023,17 +2023,19 @@ theorem rounds {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []
               · intro hfalse
                 exact hbad (by rw [← hstep]; exact hfalse)
 
-/-! ## The pass, and the decision
+/-! ## The pass
 
 The deduplication pass is the eighth; `Clause.pass1` … `Clause.pass7` decide the membership
-clauses and canonicality, and `Table.Pass.seq` composes all eight into one decision. -/
+clauses and canonicality before it, `Final.pass9` and `Final.pass10` the final states and the
+queried root after it, and `Table.Pass.seq` composes all ten into one decision
+(`Final.clPassAll`). -/
 
 /-- **The deduplication pass.** From the pass's entry, with the encoding on the input stack and
 every counter clear, the machine either hands the next pass exactly that configuration — when
 every two edges are told apart — or halts rejecting, within `ddSweep |bits|` transitions. -/
 theorem pass8 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
-    Pass clProgram bs (QLbl.sw .s13 .kini) (QLbl.lst (.ls' .s17 .states) LPos.l1) (ddSweep bs.length)
-      (tupleNodup t) := by
+    Pass clProgram bs (QLbl.sw .s13 .kini) (QLbl.lst (.ls' .s17 .states) LPos.l1)
+      (ddSweep bs.length) (tupleNodup t) := by
   have hcfg : (loc 0 0 0 0 0 : Ctr → List Unit) = cst 0 0 0 0 0 0 0 0 0 0 := by
     rw [loc_noCtr, cst_noCtr]
   have hexit : (cst 0 0 0 0 0 0 0 0 0 0 : Ctr → List Unit) = loc 0 0 0 0 0 := by
@@ -2099,7 +2101,9 @@ theorem pass8 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])
 
 /-! ## What the machine decides, in the checker's own terms -/
 
-/-- **`Checker.valid`, split**: what the machine decides, and what it does not. -/
+/-- **`Checker.valid`, split** into this pass's conjunct with the edges' and rules' clauses,
+and the final states' and queried root's conditions the last two passes decide
+(`Final.valid_iff_clauses` puts the six clauses together). -/
 theorem valid_eq (q : Query) :
     Checker.valid q = (validEdgesRules q && q.final.all (fun x => decide (x ∈ q.states)) &&
       q.queryState.isLeft && decide (q.queryState ∈ q.states)) := by

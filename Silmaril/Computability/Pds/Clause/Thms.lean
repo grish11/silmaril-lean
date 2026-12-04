@@ -165,11 +165,12 @@ state per round, which of the two obligation lists it belongs to. One bit per ro
 pass has to remember, and it remembers it in the program counter: two site copies of the second
 edge's scan, one for each answer. -/
 theorem pass8 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
-    Pass clProgram bs (QLbl.sw .s13 .kini) (QLbl.lst (.ls' .s17 .states) LPos.l1) (ddSweep bs.length)
-      (tupleNodup t) :=
+    Pass clProgram bs (QLbl.sw .s13 .kini) (QLbl.lst (.ls' .s17 .states) LPos.l1)
+      (ddSweep bs.length) (tupleNodup t) :=
   Proofs.Computability.Pds.Dedup.pass8 h
 
-/-- **`Checker.valid`, split** into what this machine decides and what it does not. -/
+/-- **`Checker.valid`, split** into the edges' and rules' clauses and the last two conjuncts
+the ninth and tenth passes decide; `valid_iff_clauses` is the six clauses together. -/
 theorem valid_eq (q : Query) :
     Checker.valid q = (validEdgesRules q && q.final.all (fun x => decide (x ∈ q.states)) &&
       q.queryState.isLeft && decide (q.queryState ∈ q.states)) :=
