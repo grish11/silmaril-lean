@@ -1243,6 +1243,76 @@ canonical `encRule` record. No externally prepared word, base layer, masks or in
 The suffix tables are checked against `Obligation.leadTable` of the target's word, position by
 position. `ruleSliceBound 11 57 8 2 3 = 203`.
 
+## One target's gather and join, on the machine
+
+The suffix table a target's replacement word leads to is on the store stack and the target's
+**location** is on the frame. The step turns that location into the one-element obligation set the
+mask writer reads (its tag and the one-element count are three pushes), writes its mask with the
+**same writer** every other mask here comes from — the writer's return is parameterized by the
+mark the frame carries, so nothing is duplicated and the writer's cost is unchanged — makes that
+mask the key a **keyed gather** selects the location's entry of the table with, and lets the
+gather's own fold join it into the accumulator, deduplicated to the canonical cap. **No mask and
+no entry is supplied.**
+
+| phase | labels | what it does |
+| --- | --- | --- |
+| location | `j0`–`j3` | the location taken off the frame and laid down as a one-element obligation set |
+| frame | `j4`–`j9` | the records parked, the table moved **into the frame** (two passes, in order), this step's mark written, the records back, the writer's accumulator marked |
+| mask | `j10`–`j13` | the splitter's store dropped, the mask moved off the output stack, its terminator dropped, the mask made the gather's key |
+| gather | `j14` → `sl0` | the comparison flag cleared, then the existing gather and its fold |
+
+```
+targetJoinBound W SM KQ NB SPT LOC
+  = tailMaskBound W 1 (KQ+2) KQ + gatherJoinBound W NB W SPT
+    + (2*SM + 2*SPT + 2*LOC + 2*W + KQ + 18)
+```
+
+The run ends at `.m1` — the merge the per-state loop already uses — with the **residual frame**
+exactly `layerSyms stores ++ rest`: that is the re-entrant point a per-target loop comes back to.
+
+### What it proves
+
+```lean
+targetJoin_cont states stores ent NB KQ loc rest w … :
+  ∃ j w' res, j ≤ targetJoinBound … ∧
+    RunsTo wProgram j (.j0, table on `str`, location then records on `cand`)
+      (.m1, storeSyms (res.map maskToks) on `str`, layerSyms stores ++ rest on `cand`) ∧
+    (∀ T, T ∈ joinAll states ent (canon states [inl loc]) (joinStart states)
+            ↔ ∃ m ∈ res, T = maskOf states m) ∧
+    res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧ res.length ≤ 2 ^ states.length
+```
+
+— exact membership against the **semantic target fold**, with the canonical cap and
+duplicate-freedom. **Zero targets return the identity**: `joinAll states ent [] (joinStart states)
+= joinStart states` and `joinStart states = [canon states []]`, the singleton canonical empty
+obligation set (`zeroTargets_fold`, `joinStart_mem`).
+
+### Computed
+
+| run | transitions to the merge | result |
+| --- | --- | --- |
+| a target whose entry matters (`inl 1` over `gtab`) | 381 | `[{inr 1}]` |
+| a **dead** target (`inl 7`, not declared) | 368 | `[∅]` — the identity, which is also the zero-target answer |
+| the same target with a **trailer** below the table | 381 | the *same* count; the trailer comes back |
+| duplicate declarations (`dstates`, `inr 0`'s position) | 264 | |
+
+### The per-target loop this does not do
+
+1. **The loop over the counted target list** — #7584's slice reads the first target and keeps the
+   rest below the word; repeating it is that slice again, and the layer each target leaves is what
+   this step consumes instead of a halt. Composing #7584's run with this one needs the word
+   driver's finish turned into a continuation: one mark-based dispatch of the kind used three
+   times already (`.e6`, `.rx`, `.x2d`), which would shift the merged kernel counts by one
+   transition each. Not done, so that composition is stated as a configuration, not a single
+   `RunsTo`.
+2. **Carrying the accumulator across targets** — `.m1`'s merge already unions a gather's result
+   into an accumulator under the canonical cap; what is missing is the frame that keeps it while
+   the next target's suffix table is computed.
+3. **The candidate slice** — the final accumulator as `satCandidates`' edge records, ready for
+   `satStep_run`.
+
+None of 1–3 is built, and nothing claims them.
+
 ### The target fold this does not do
 
 `rule_leadTable` is **one target's** suffix table. A rule's candidate edges need every target's

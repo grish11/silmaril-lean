@@ -1145,7 +1145,7 @@ theorem bit_run (targets : List (Nat ⊕ Nat)) (q : Nat ⊕ Nat) (qs : List (Nat
 down — with the target store restored exactly. -/
 theorem mask_run (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (tl : List WSym) (w : WSt)
     (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ)
-    (htl : ∀ x ∈ tl.head?, x ≠ WSym.tmark ∧ x ≠ WSym.nmark) :
+    (htl : ∀ x ∈ tl.head?, x ≠ WSym.tmark ∧ x ≠ WSym.nmark ∧ x ≠ WSym.jmark) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ maskBound states.length (stateStore targets).length KQ targets.length ∧
       RunsTo wProgram j
@@ -1161,7 +1161,7 @@ theorem mask_run (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (tl : List WSy
 `edgeMasks` holds for that edge, written by the machine rather than supplied. -/
 theorem tailMask_machine (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (tl : List WSym)
     (w : WSt) (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ)
-    (htl : ∀ x ∈ tl.head?, x ≠ WSym.tmark ∧ x ≠ WSym.nmark) :
+    (htl : ∀ x ∈ tl.head?, x ≠ WSym.tmark ∧ x ≠ WSym.nmark ∧ x ≠ WSym.jmark) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ tailMaskBound states.length targets.length (stateStore targets).length KQ ∧
       RunsTo wProgram j
@@ -2158,24 +2158,91 @@ back, one letter per unit of the count, and the word framed again. -/
 theorem ruleSliceBound_def (SM SL HD N LS : Nat) :
     ruleSliceBound SM SL HD N LS = 4 * SM + 2 * SL + 2 * HD + 2 * LS + 3 * N + 17 := rfl
 
-/-! ### The target fold this does not do
+/-! ## One target's gather and join, on the machine
 
-`rule_leadTable` is **one target's** suffix table. A rule's candidate edges need, for each of its
-targets, that target's entry in its own suffix table, and then those entries folded across the
-targets — which is the machine fold this file already has (`joinAll_machine`, `gatherJoin_cont`)
-over the layer this run leaves. The pieces that are **not** built, named:
+The suffix table a target's replacement word leads to is on the store stack and the target's
+**location** is on the frame. This turns that location into the one-element obligation set the
+mask writer reads, writes its mask with the **same writer** every other mask in this file comes
+from — the writer's return is parameterized by the mark the frame carries, so nothing is
+duplicated — makes that mask the key a **keyed gather** selects the location's entry of the table
+with, and lets the gather's own fold join it into the accumulator, deduplicated to the canonical
+cap. **No mask and no entry is supplied.**
 
-1. **The per-target loop**: the slice above reads the *first* target and keeps the rest below the
-   word; repeating it over the remaining targets is the same shape as the word driver's own loop,
-   with the layer each target leaves gathered instead of discarded.
-2. **The fold across targets**: `joinAll` over those entries, with the **zero-target** case being
-   `Obligation.joinStart` — the singleton all-clear mask — which is what the fold already starts
-   from, so a rule with no targets contributes exactly one obligation set.
-3. **The candidate slice**: turning the folded entries into `satCandidates`' edge records for that
-   rule, ready for `satStep_run`'s union loop.
+The run ends at `.m1`, the merge the per-state loop already uses, with the **residual frame**
+exactly `layerSyms stores ++ rest`: that is the re-entrant point a per-target loop comes back
+to. -/
 
-None of 1–3 is built here, and nothing claims them: this file stops at one target's dynamic
-program per rule record. -/
+/-- **One target's gather and join.** What the gather's fold leaves denotes exactly the semantic
+fold of that location's entry into the identity accumulator: `joinAll` over `canon states [inl
+loc]` — every declaration holding that location — started from `Obligation.joinStart`. -/
+theorem targetJoin_cont (states : List (Nat ⊕ Nat)) (stores : List (List (List Bool)))
+    (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat))) (NB KQ : Nat) (loc : Nat)
+    (rest : List WSym) (w : WSt)
+    (hlenS : stores.length = states.length) (hok : LayerOK states stores NB)
+    (hden : LayerDen states stores ent)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hloc : (encNat loc).length ≤ KQ) :
+    ∃ (j : Nat) (w' : WSt) (res : List (List Bool)),
+      j ≤ targetJoinBound states.length (stateStore states).length KQ NB
+            (layerSyms stores).length (encNat loc).length ∧
+      RunsTo wProgram j
+        (wcfg .j0 w (wska [] [] (layerSyms stores) []
+          ((encNat loc).map WSym.tok ++ (stateStore states ++ WSym.ssep :: rest))
+          [] [] [] [] []))
+        (wcfg .m1 w' (wska [] [] (storeSyms (res.map maskToks)) []
+          (layerSyms stores ++ rest) [] [] [] [] [])) ∧
+      (∀ T, T ∈ Obligation.joinAll states ent (Saturation.canon states [Sum.inl loc])
+          (Obligation.joinStart states) ↔ ∃ m ∈ res, T = maskOf states m) ∧
+      res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧
+      res.length ≤ 2 ^ states.length :=
+  Proofs.Computability.Pds.Store.targetJoin_cont states stores ent NB KQ loc rest w hlenS hok
+    hden hKQ hloc
+
+/-- **Zero targets return the identity.** A rule with no targets folds nothing, so the
+accumulator is `Obligation.joinStart` — and that denotes exactly the singleton containing the
+canonical **empty** obligation set. -/
+theorem zeroTargets_fold (states : List (Nat ⊕ Nat))
+    (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat))) :
+    Obligation.joinAll states ent [] (Obligation.joinStart states)
+      = Obligation.joinStart states := rfl
+
+theorem joinStart_mem (states : List (Nat ⊕ Nat)) (T : List (Nat ⊕ Nat)) :
+    T ∈ Obligation.joinStart states ↔ T = Saturation.canon states [] := by
+  rw [Obligation.joinStart, List.mem_singleton]
+
+/-- And its serialized form is the one mask the gather's fold starts from. -/
+theorem joinStart_den (states : List (Nat ⊕ Nat)) :
+    ∀ T, T ∈ Obligation.joinStart states
+      ↔ ∃ a ∈ [maskFor states []], T = maskOf states a :=
+  Proofs.Computability.Pds.Store.joinStart_den states
+
+/-- **The charge**: the writer, the gather and its fold, and the transfers between them. -/
+theorem targetJoinBound_def (W SM KQ NB SPT LOC : Nat) :
+    targetJoinBound W SM KQ NB SPT LOC
+      = tailMaskBound W 1 (KQ + 2) KQ + gatherJoinBound W NB W SPT
+        + (2 * SM + 2 * SPT + 2 * LOC + 2 * W + KQ + 18) := rfl
+
+/-! ### The per-target loop this does not do
+
+`targetJoin_cont` is **one** target's gather and join, from its own suffix table. What is still
+not built, named:
+
+1. **The loop over the counted target list.** #7584's slice reads the *first* target and keeps the
+   rest below the word; repeating it is that slice again, and the layer each target leaves is what
+   `targetJoin_cont` consumes instead of a halt. Composing them needs the word driver's finish
+   turned into a continuation — one mark-based dispatch of the kind this file already uses three
+   times (`.e6`, `.rx`, `.x2d`), which would shift the merged kernel counts by one transition
+   each; it is **not** done here, so the composition of #7584's run with this one is stated as a
+   configuration, not as a single `RunsTo`.
+2. **Carrying the accumulator across targets.** `.m1`'s merge already unions a gather's result
+   into an accumulator with the canonical cap; what is missing is the frame that keeps that
+   accumulator while the next target's suffix table is computed.
+3. **The candidate slice.** Turning the final accumulator into `satCandidates`' edge records for
+   the rule, ready for `satStep_run`.
+
+None of 1–3 is built, and nothing claims them. No general saturation, no fixed point, no
+reachability and no complexity-class claim. -/
+
 
 /-! ### What this does not do, and the shortest path on from here
 

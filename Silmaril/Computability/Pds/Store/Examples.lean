@@ -1624,4 +1624,57 @@ example : ((([0, 1] : List Nat).flatMap encNat).map WSym.tok).length = 3 := by d
 example : ruleSliceBound 11 57 8 2 3 = 203 := by decide
 
 
+/-! ## One target's gather and join, on the machine
+
+The suffix table a target's replacement word leads to is on the store stack and the target's
+**location** is on the frame — and the machine writes that location's mask itself, selects the
+location's entry with it, and folds that entry into the identity accumulator. No mask and no entry
+is supplied. -/
+
+/-- The entry: the target's suffix table on the store stack, its location on the frame above the
+declaration records, and whatever else the frame holds below. -/
+def tentry (sts : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat ⊕ Nat)) (loc : Nat)
+    (rest : List WSym) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .j0 wStart (wska [] [] (layerSyms (layerStores sts tab)) []
+    ((encNat loc).map WSym.tok ++ (stateStore sts ++ WSym.ssep :: rest)) [] [] [] [] [])
+
+/-- What we observe at the gather's merge: that the fold's result is on the store stack and the
+**residual frame** — the table and whatever was below it — came back. -/
+def tobs (sts : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat ⊕ Nat)) (loc : Nat)
+    (rest : List WSym) (n : Nat) : Option (Bool × Bool × Bool) :=
+  (runSteps wProgram n (tentry sts tab loc rest)).map fun c =>
+    (c.l == some WLbl.m1,
+      c.stk WStk.str == storeSyms (gresult sts tab (maskFor sts [Sum.inl loc])),
+      c.stk WStk.cand == layerSyms (layerStores sts tab) ++ rest)
+
+/-! ### A target whose entry matters
+
+The layer `gtab` gives the auxiliary state of index 1 two alternatives; selecting the control root
+of index 1 — the location a target `⟨1, …⟩` enters — and folding gives that location's own
+entry, in three hundred and eighty-one transitions to the merge. -/
+
+example : tobs jstates gtab 1 [] 381 = some (true, true, true) := by decide
+
+example : gsets jstates gtab (maskFor jstates [Sum.inl 1]) = [[Sum.inr 1]] := by decide
+
+/-! ### A dead target
+
+A location that is **not declared**: its mask selects nothing, so the fold returns the identity —
+the singleton canonical **empty** obligation set — in three hundred and sixty-eight transitions.
+This is also the zero-target answer. -/
+
+example : tobs jstates gtab 7 [] 368 = some (true, true, true) := by decide
+
+example : gsets jstates gtab (maskFor jstates [Sum.inl 7]) = [[]] := by decide
+
+example : Obligation.joinStart jstates = [[]] := by decide
+
+/-! ### A preserved trailer, and tagged/duplicate declarations -/
+
+example : tobs jstates gtab 1 [WSym.esep, WSym.tok Tok.r] 381 = some (true, true, true) := by
+  decide
+
+example : tobs dstates gtab 0 [] 264 = some (true, true, true) := by decide
+
+
 end Silmaril.Computability.Pds.Store.Examples
