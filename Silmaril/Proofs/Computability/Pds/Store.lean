@@ -1011,9 +1011,9 @@ theorem mem_map_encEdge (e : Edge (Nat ⊕ Nat) Nat) (es : List (Edge (Nat ⊕ N
 theorem insertRec_map (e : Edge (Nat ⊕ Nat) Nat) (es : List (Edge (Nat ⊕ Nat) Nat)) :
     insertRec (encEdge e) (es.map encEdge) = (insertEdge e es).map encEdge := by
   by_cases h : e ∈ es
-  · rw [insertRec, insertEdge, if_pos h, if_pos ((mem_map_encEdge e es).2 h)]
+  · rw [insertRec, insertEdge, ite_eq_left h, ite_eq_left ((mem_map_encEdge e es).2 h)]
   · have h' : ¬ (encEdge e ∈ es.map encEdge) := fun hc => h ((mem_map_encEdge e es).1 hc)
-    rw [insertRec, insertEdge, if_neg h, if_neg h', List.map_cons]
+    rw [insertRec, insertEdge, ite_eq_right h, ite_eq_right h', List.map_cons]
 
 theorem insertAllRec_map :
     ∀ (cs es : List (Edge (Nat ⊕ Nat) Nat)),
@@ -1091,7 +1091,7 @@ theorems use, since `Automaton.Accepts` depends on the edge list only through me
 theorem insertEdge_mem (e : Edge (Nat ⊕ Nat) Nat) (es : List (Edge (Nat ⊕ Nat) Nat))
     (x : Edge (Nat ⊕ Nat) Nat) : x ∈ insertEdge e es ↔ (x = e ∨ x ∈ es) := by
   by_cases h : e ∈ es
-  · rw [insertEdge, if_pos h]
+  · rw [insertEdge, ite_eq_left h]
     constructor
     · intro hx
       exact Or.inr hx
@@ -1099,7 +1099,7 @@ theorem insertEdge_mem (e : Edge (Nat ⊕ Nat) Nat) (es : List (Edge (Nat ⊕ Na
       rcases hx with hx | hx
       · rw [hx]; exact h
       · exact hx
-  · rw [insertEdge, if_neg h, List.mem_cons]
+  · rw [insertEdge, ite_eq_right h, List.mem_cons]
 
 theorem insertAll_mem :
     ∀ (cs es : List (Edge (Nat ⊕ Nat) Nat)) (x : Edge (Nat ⊕ Nat) Nat),
@@ -1129,9 +1129,9 @@ theorem insertAll_mem :
 theorem insertEdge_nodup {e : Edge (Nat ⊕ Nat) Nat} {es : List (Edge (Nat ⊕ Nat) Nat)}
     (h : es.Nodup) : (insertEdge e es).Nodup := by
   by_cases hm : e ∈ es
-  · rw [insertEdge, if_pos hm]
+  · rw [insertEdge, ite_eq_left hm]
     exact h
-  · rw [insertEdge, if_neg hm]
+  · rw [insertEdge, ite_eq_right hm]
     exact List.nodup_cons.2 ⟨hm, h⟩
 
 /-- **The table stays duplicate-free**, which is what makes it a set. -/
