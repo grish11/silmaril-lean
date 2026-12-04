@@ -234,36 +234,53 @@ inductive WLbl where
   | sl4
   /-- And lay the gathered stores on top of that mark. -/
   | sl5
-  /-- **The per-state entry loop**: start the accumulator's frame. -/
+  /-- **The per-state entry loop**: park the layer the gather will read. -/
   | q0
-  /-- Move the accumulator aside, -/
+  /-- Take the next edge's mask off the framed store of them, or find them spent. -/
   | q1
-  /-- and back onto the frame, in order. -/
-  | q2
-  /-- Mark the end of the remaining edge masks, -/
-  | q3
-  /-- and put them back. -/
-  | q4
-  /-- Take the next edge's mask, or find the masks spent. -/
-  | q5
   /-- Put it in hand. -/
+  | q2
+  /-- Park the masks still to read. -/
+  | q3
+  /-- Mark the end of the accumulator, -/
+  | q4
+  /-- move it aside, -/
+  | q5
+  /-- and into the frame the gather rides above. -/
   | q6
-  /-- Mark the end of the layer, -/
+  /-- Mark the end of the remaining masks, -/
   | q7
-  /-- put the layer back on top of it, and gather. -/
+  /-- and put them back. -/
   | q8
-  /-- The masks are spent: take the accumulator off the frame, -/
+  /-- Mark the end of the layer, -/
   | q9
-  /-- make it the store, -/
+  /-- put the layer back on top, and gather. -/
   | q10
-  /-- put the layer back, -/
-  | q11
-  /-- and halt with the state's entry. -/
-  | q12
   /-- **The merge**: park the layer again, -/
   | m1
-  /-- park the remaining masks, and deduplicate the fold's output into the accumulator. -/
+  /-- park the remaining masks, -/
   | m2
+  /-- park the accumulator, -/
+  | m3
+  /-- and rebuild the frame the next iteration reads: the accumulator's mark, -/
+  | m4
+  /-- the masks, -/
+  | m5
+  /-- the layer's mark, -/
+  | m6
+  /-- the layer, -/
+  | m7
+  /-- the loop's own mark, -/
+  | m8
+  /-- the candidate loop's stop, -/
+  | m9
+  /-- above which the accumulator becomes the candidates to deduplicate into the fold's
+  output. -/
+  | m10
+  /-- **The masks are spent**: put the layer back, -/
+  | x1
+  /-- and halt with the state's entry on the store stack. -/
+  | x2
   deriving DecidableEq, Repr
 
 set_option maxRecDepth 8000 in
@@ -272,7 +289,8 @@ instance : Fintype WLbl where
     .next, .cp2, .over, .gcmp, .gsrd, .gend, .gsep, .gtail, .ghead, .gnpr, .gskip, .gnext,
     .gfkey, .gfstr, .gmv, .gmv2, .gclr, .jo1, .jo2, .ji0, .ji1, .je1, .je2, .je3, .jb1,
     .jb2, .jdone, .f1, .f2, .f3, .f3b, .f4, .sl0, .sl1, .sl2, .sl3, .sl4, .sl5, .q0, .q1,
-    .q2, .q3, .q4, .q5, .q6, .q7, .q8, .q9, .q10, .q11, .q12, .m1, .m2}
+    .q2, .q3, .q4, .q5, .q6, .q7, .q8, .q9, .q10, .m1, .m2, .m3, .m4, .m5, .m6, .m7, .m8,
+    .m9, .m10, .x1, .x2}
   complete := by intro x; cases x <;> decide
 
 instance : Inhabited WLbl := ⟨.cmp⟩
@@ -558,7 +576,7 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
           (TM2.Stmt.branch (fun w => w.sym == some .kmark)
             (TM2.Stmt.goto fun _ => .m1)
             (TM2.Stmt.branch (fun w => w.sym == some .qmark)
-              (TM2.Stmt.push .cand (fun _ => .qmark) (TM2.Stmt.goto fun _ => .q0))
+              (TM2.Stmt.goto fun _ => .q0)
               (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep)
                 (TM2.Stmt.goto fun _ => .f1))))))
   | .f1 => xfer .str .cbk .f1 .f2 (fun w => { w with sym := none })
@@ -595,21 +613,29 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   -- each fold's output deduplicated into the accumulator by the candidate loop. The layer and
   -- the masks still to read are parked on the backups between iterations, so the gather always
   -- finds the layer on top of the candidate stack and the accumulator below the frame.
-  | .q0 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .q1)
-  | .q1 => xfer .str .kbk .q1 .q2 (fun w => { w with sym := none })
-  | .q2 => xfer .kbk .cand .q2 .q3 (fun w => { w with sym := none })
-  | .q3 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .q4)
-  | .q4 => xfer .pbk .cand .q4 .q5 (fun w => { w with sym := none })
-  | .q5 => scanRecS .cand .cbk .q5 .q6 .q9
-  | .q6 => xfer .cbk .key .q6 .q7 (fun w => { w with sym := none })
-  | .q7 => TM2.Stmt.push .cand (fun _ => .esep) (TM2.Stmt.goto fun _ => .q8)
-  | .q8 => xfer .sbk .cand .q8 .sl0 (fun w => { sym := none, eq := false, hit := w.hit })
-  | .q9 => scanStore .cand .kbk .q9 .q10
-  | .q10 => xfer .kbk .str .q10 .q11 (fun w => { w with sym := none })
-  | .q11 => xfer .sbk .cand .q11 .q12 (fun w => { w with sym := none })
-  | .q12 => TM2.Stmt.halt
+  | .q0 => scanSeq .cand .sbk .q0 .q1
+  | .q1 => scanRecS .cand .cbk .q1 .q2 .x1
+  | .q2 => xfer .cbk .key .q2 .q3 (fun w => { w with sym := none })
+  | .q3 => scanStore .cand .pbk .q3 .q4
+  | .q4 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .q5)
+  | .q5 => xfer .str .kbk .q5 .q6 (fun w => { w with sym := none })
+  | .q6 => xfer .kbk .cand .q6 .q7 (fun w => { w with sym := none })
+  | .q7 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .q8)
+  | .q8 => xfer .pbk .cand .q8 .q9 (fun w => { w with sym := none })
+  | .q9 => TM2.Stmt.push .cand (fun _ => .esep) (TM2.Stmt.goto fun _ => .q10)
+  | .q10 => xfer .sbk .cand .q10 .sl0 (fun w => { sym := none, eq := false, hit := w.hit })
   | .m1 => scanSeq .cand .sbk .m1 .m2
-  | .m2 => scanStore .cand .pbk .m2 .loop
+  | .m2 => scanStore .cand .pbk .m2 .m3
+  | .m3 => scanStore .cand .kbk .m3 .m4
+  | .m4 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .m5)
+  | .m5 => xfer .pbk .cand .m5 .m6 (fun w => { w with sym := none })
+  | .m6 => TM2.Stmt.push .cand (fun _ => .esep) (TM2.Stmt.goto fun _ => .m7)
+  | .m7 => xfer .sbk .cand .m7 .m8 (fun w => { w with sym := none })
+  | .m8 => TM2.Stmt.push .cand (fun _ => .qmark) (TM2.Stmt.goto fun _ => .m9)
+  | .m9 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .m10)
+  | .m10 => xfer .kbk .cand .m10 .loop (fun w => { w with sym := none })
+  | .x1 => xfer .sbk .cand .x1 .x2 (fun w => { w with sym := none })
+  | .x2 => TM2.Stmt.halt
 
 /-- **The store machine, bundled.** The key stack is the input and the store is the output:
 the operations are run from an explicit configuration, and what they leave on `str` is the
@@ -947,19 +973,19 @@ def gatherBound (S W : Nat) : Nat := 3 * S + W + 5
 the machine. -/
 def gatherJoinBound (W NB M S : Nat) : Nat := gatherBound S W + joinAllBound W NB M
 
-/-- **One iteration of the per-state loop**: the accumulator moved off the frame and back, the
-remaining masks and the layer restored, one mask read, the gather and its fold, the layer and
-the masks parked again, and the candidate loop that deduplicates the fold's output into the
-accumulator. `SL` is the serialized layer, `SM` the remaining masks, `SA` the accumulator. -/
+/-- **One iteration of the per-state loop**: the layer, the masks still to read and the
+accumulator each moved off the frame and back — twice, once to make room for the gather and once
+to make the accumulator the candidate list — one mask read, the gather and its fold, and the
+candidate loop that deduplicates the fold's output into the accumulator. `SL` is the serialized
+layer, `SM` the masks still to read, `SA` the accumulator. -/
 def entryStepBound (W NB SL SM SA : Nat) : Nat :=
-  gatherJoinBound W NB W SL + 3 * SL + 2 * SM + 4 * SA + 2 * W
-    + unionBound W (2 ^ W) (2 ^ W) + 16
+  gatherJoinBound W NB W SL + unionBound W (2 ^ W) (2 ^ W)
+    + 4 * SL + 4 * SM + 4 * SA + 2 * (W + 1) + 24
 
-/-- **One whole entry**: one iteration per outgoing edge, at the largest the accumulator can be
-— which canonicality caps at `2 ^ W` masks of `W + 1` symbols — and the closing pass that makes
-the accumulator the store and puts the layer back. -/
+/-- **One whole entry**: one iteration per outgoing edge, each charged at the largest the
+accumulator can be — which canonicality caps at `2 ^ W` masks of `W + 1` symbols — and the
+closing pass that finds the masks spent and puts the layer back. -/
 def entryBound (W NB SL K : Nat) : Nat :=
-  K * entryStepBound W NB SL (K * (W + 1)) (2 ^ W * (W + 1))
-    + (entryStepBound W NB SL (K * (W + 1)) (2 ^ W * (W + 1)) + SL + 16)
+  K * entryStepBound W NB SL (K * (W + 1)) (2 ^ W * (W + 1)) + (2 * SL + 6)
 
 end Silmaril.Computability.Pds.Store

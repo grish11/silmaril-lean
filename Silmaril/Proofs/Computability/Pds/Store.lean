@@ -4638,4 +4638,187 @@ theorem gatherJoinBound_cap {W NB M S : Nat} (hNB : NB ≤ 2 ^ W) (hM : M ≤ W)
       ≤ gatherJoinBound W (2 ^ W) W (W * (2 ^ W * (W + 1) + 1)) :=
   gatherJoinBound_mono hNB hM hS
 
+/-! ### Moving a framed sequence, and taking one record off a framed store
+
+Two reusable passes the per-state loop needs: parking a whole gathered-from layer (it ends at
+the sequence mark), and taking the next edge mask off the framed store of them (it ends at the
+store mark). -/
+
+theorem step_scanSeq_nil {src dst : WStk} {self cont L : WLbl}
+    (hL : wProgram L = scanSeq src dst self cont) (w : WSt) (s : WStk → List WSym)
+    (h : s src = []) :
+    TM2.step wProgram (wcfg L w s) = some (wcfg cont { w with sym := none } s) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  rw [hL, scanSeq]
+  simp only [TM2.stepAux, h, List.head?_nil, List.tail_nil]
+  rw [upd_self h]
+  rfl
+
+theorem step_scanSeq_esep {src dst : WStk} {self cont L : WLbl}
+    (hL : wProgram L = scanSeq src dst self cont) (w : WSt) (s : WStk → List WSym)
+    (xs : List WSym) (h : s src = WSym.esep :: xs) :
+    TM2.step wProgram (wcfg L w s)
+      = some (wcfg cont { w with sym := some .esep } (Function.update s src xs)) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  rw [hL, scanSeq]
+  simp only [TM2.stepAux, h, List.head?_cons, List.tail_cons]
+  rfl
+
+theorem step_scanSeq_other {src dst : WStk} {self cont L : WLbl}
+    (hL : wProgram L = scanSeq src dst self cont) (hne : src ≠ dst) (w : WSt)
+    (s : WStk → List WSym) (x : WSym) (hx : x ≠ WSym.esep) (xs : List WSym)
+    (h : s src = x :: xs) :
+    TM2.step wProgram (wcfg L w s)
+      = some (wcfg self { w with sym := some x }
+          (Function.update (Function.update s src xs) dst (x :: s dst))) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  have hb : ((some x) == some WSym.esep) = false := by
+    simp only [beq_eq_false_iff_ne, ne_eq, Option.some.injEq]
+    exact hx
+  rw [hL, scanSeq]
+  simp only [TM2.stepAux, h, List.head?_cons, List.tail_cons, hb, Option.isNone_some,
+    Bool.cond_false, Option.getD_some, Function.update_of_ne (Ne.symm hne)]
+  rfl
+
+theorem scanSeq_run {src dst : WStk} {self cont : WLbl}
+    (hL : wProgram self = scanSeq src dst self cont) (hne : src ≠ dst) :
+    ∀ (xs : List WSym), (∀ x ∈ xs, x ≠ WSym.esep) →
+      ∀ (rest : List WSym) (w : WSt) (s : WStk → List WSym),
+      s src = xs ++ WSym.esep :: rest →
+      ∃ (w' : WSt), RunsTo wProgram (xs.length + 1) (wcfg self w s)
+        (wcfg cont w' (Function.update (Function.update s src rest) dst
+          (xs.reverse ++ s dst))) := by
+  intro xs
+  induction xs with
+  | nil =>
+    intro _ rest w s hs
+    refine ⟨{ w with sym := some .esep }, ?_⟩
+    have h := RunsTo.one (step_scanSeq_esep hL w s rest (by simpa using hs))
+    have hd : Function.update (Function.update s src rest) dst (s dst)
+        = Function.update s src rest := by
+      have hval : (Function.update s src rest) dst = s dst :=
+        Function.update_of_ne (Ne.symm hne) _ _
+      rw [← hval, upd_id]
+    simpa [hd] using h
+  | cons x xs ih =>
+    intro hxs rest w s hs
+    have hx : x ≠ WSym.esep := hxs x (List.mem_cons_self ..)
+    have hxs' : ∀ y ∈ xs, y ≠ WSym.esep := fun y hy => hxs y (List.mem_cons_of_mem x hy)
+    have h1 := step_scanSeq_other hL hne w s x hx (xs ++ WSym.esep :: rest)
+      (by simpa using hs)
+    set s' := Function.update (Function.update s src (xs ++ WSym.esep :: rest)) dst
+      (x :: s dst) with hs'def
+    have hsrc' : s' src = xs ++ WSym.esep :: rest := by
+      rw [hs'def, Function.update_of_ne hne, Function.update_self]
+    have hdst' : s' dst = x :: s dst := by rw [hs'def, Function.update_self]
+    obtain ⟨w', h2⟩ := ih hxs' rest { w with sym := some x } s' hsrc'
+    rw [hdst'] at h2
+    have heq : Function.update (Function.update s' src rest) dst (xs.reverse ++ (x :: s dst))
+        = Function.update (Function.update s src rest) dst ((x :: xs).reverse ++ s dst) := by
+      funext y
+      by_cases hy1 : y = dst
+      · subst hy1
+        simp [List.reverse_cons]
+      · by_cases hy2 : y = src
+        · subst hy2
+          simp [hy1, hs'def]
+        · simp [hy1, hy2, hs'def]
+    rw [heq] at h2
+    refine ⟨w', ?_⟩
+    rw [show (x :: xs).length + 1 = 1 + (xs.length + 1) from by
+      simp only [List.length_cons]; omega]
+    exact RunsTo.trans (RunsTo.one h1) h2
+
+theorem step_scanRecS_nil {src dst : WStk} {self cont done L : WLbl}
+    (hL : wProgram L = scanRecS src dst self cont done) (w : WSt) (s : WStk → List WSym)
+    (h : s src = []) :
+    TM2.step wProgram (wcfg L w s) = some (wcfg done { w with sym := none } s) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  rw [hL, scanRecS]
+  simp only [TM2.stepAux, h, List.head?_nil, List.tail_nil]
+  rw [upd_self h]
+  rfl
+
+theorem step_scanRecS_ssep {src dst : WStk} {self cont done L : WLbl}
+    (hL : wProgram L = scanRecS src dst self cont done) (w : WSt) (s : WStk → List WSym)
+    (xs : List WSym) (h : s src = WSym.ssep :: xs) :
+    TM2.step wProgram (wcfg L w s)
+      = some (wcfg done { w with sym := some .ssep } (Function.update s src xs)) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  rw [hL, scanRecS]
+  simp only [TM2.stepAux, h, List.head?_cons, List.tail_cons]
+  rfl
+
+theorem step_scanRecS_sep {src dst : WStk} {self cont done L : WLbl}
+    (hL : wProgram L = scanRecS src dst self cont done) (w : WSt) (s : WStk → List WSym)
+    (xs : List WSym) (h : s src = WSym.sep :: xs) :
+    TM2.step wProgram (wcfg L w s)
+      = some (wcfg cont { w with sym := some .sep } (Function.update s src xs)) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  rw [hL, scanRecS]
+  simp only [TM2.stepAux, h, List.head?_cons, List.tail_cons]
+  rfl
+
+theorem step_scanRecS_tok {src dst : WStk} {self cont done L : WLbl}
+    (hL : wProgram L = scanRecS src dst self cont done) (hne : src ≠ dst) (w : WSt)
+    (s : WStk → List WSym) (t : Tok) (xs : List WSym) (h : s src = WSym.tok t :: xs) :
+    TM2.step wProgram (wcfg L w s)
+      = some (wcfg self { w with sym := some (WSym.tok t) }
+          (Function.update (Function.update s src xs) dst (WSym.tok t :: s dst))) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  rw [hL, scanRecS]
+  simp only [TM2.stepAux, h, List.head?_cons, List.tail_cons, Option.isNone_some,
+    Bool.cond_false, Option.getD_some, Function.update_of_ne (Ne.symm hne)]
+  rfl
+
+/-- **One record off a framed store**: the record's tokens moved aside and its separator
+dropped. -/
+theorem scanRecS_run {src dst : WStk} {self cont done : WLbl}
+    (hL : wProgram self = scanRecS src dst self cont done) (hne : src ≠ dst) :
+    ∀ (ts : List Tok) (rest : List WSym) (w : WSt) (s : WStk → List WSym),
+      s src = ts.map WSym.tok ++ WSym.sep :: rest →
+      ∃ (w' : WSt), RunsTo wProgram (ts.length + 1) (wcfg self w s)
+        (wcfg cont w' (Function.update (Function.update s src rest) dst
+          ((ts.map WSym.tok).reverse ++ s dst))) := by
+  intro ts
+  induction ts with
+  | nil =>
+    intro rest w s hs
+    refine ⟨{ w with sym := some .sep }, ?_⟩
+    have h := RunsTo.one (step_scanRecS_sep hL w s rest (by simpa using hs))
+    have hd : Function.update (Function.update s src rest) dst (s dst)
+        = Function.update s src rest := by
+      have hval : (Function.update s src rest) dst = s dst :=
+        Function.update_of_ne (Ne.symm hne) _ _
+      rw [← hval, upd_id]
+    simpa [hd] using h
+  | cons t ts ih =>
+    intro rest w s hs
+    have h1 := step_scanRecS_tok hL hne w s t (ts.map WSym.tok ++ WSym.sep :: rest)
+      (by simpa using hs)
+    set s' := Function.update (Function.update s src (ts.map WSym.tok ++ WSym.sep :: rest)) dst
+      (WSym.tok t :: s dst) with hs'def
+    have hsrc' : s' src = ts.map WSym.tok ++ WSym.sep :: rest := by
+      rw [hs'def, Function.update_of_ne hne, Function.update_self]
+    have hdst' : s' dst = WSym.tok t :: s dst := by rw [hs'def, Function.update_self]
+    obtain ⟨w', h2⟩ := ih rest { w with sym := some (WSym.tok t) } s' hsrc'
+    rw [hdst'] at h2
+    have heq : Function.update (Function.update s' src rest) dst
+          ((ts.map WSym.tok).reverse ++ (WSym.tok t :: s dst))
+        = Function.update (Function.update s src rest) dst
+            (((t :: ts).map WSym.tok).reverse ++ s dst) := by
+      funext y
+      by_cases hy1 : y = dst
+      · subst hy1
+        simp [List.reverse_cons]
+      · by_cases hy2 : y = src
+        · subst hy2
+          simp [hy1, hs'def]
+        · simp [hy1, hy2, hs'def]
+    rw [heq] at h2
+    refine ⟨w', ?_⟩
+    rw [show (t :: ts).length + 1 = 1 + (ts.length + 1) from by
+      simp only [List.length_cons]; omega]
+    exact RunsTo.trans (RunsTo.one h1) h2
+
 end Silmaril.Proofs.Computability.Pds.Store
