@@ -739,13 +739,79 @@ this tail, that a **matching** head is a prefix and a **non-matching** one is no
 dropping the matched head leaves the converter's input. `tailMaskBound 3 2 7 3 = 402` against 165
 actual.
 
+## One declaration's slot of edge masks, from the frozen store
+
+The converter writes **one** mask; this drives it over the frozen edge store. The generation scan
+matches the complete head `edgeHead q γ` — which **is** `Obligation.edgesFrom`
+(`edgeHead_prefix`) — and leaves the matching records' obligation tails; the slot builder then
+converts them one at a time and files the masks into one serialized slot.
+
+**No precomputed masks.** The input is the encoded edge store, the declaration records and the
+head to match; the output is `storeSyms ((edgeMasks states A q γ).map maskToks)` — the exact
+symbols a layer entry run reads for that declaration. It is a single `RunsTo` from the generation
+scan's entry to the halt, with nothing dispatched from Lean.
+
+### The phases
+
+| phase | labels | what it does |
+| --- | --- | --- |
+| match | `gcmp`…`gfstr` | the round's generation scan, with **no new head**, so each match contributes its tail; the table and the key come back |
+| frame | `u0`–`u9` | the key dropped, the frozen table and the matched tails laid in a protected frame on the candidate stack, the declaration records back on top, an empty slot marked |
+| convert | `t0`–`t8`, then `s0`–`c8` | per tail: the declaration records **duplicated** (the conversion consumes a copy, the frame keeps the original), the tail handed to the splitter, the mask written |
+| file | `t9`–`t12` | the splitter's store dropped, the mask filed into the slot |
+| close | `e0`–`e6` | the slot becomes the store, the declarations go back above the frozen table |
+
+Two things force this shape. The lookup the mask writer reuses frames **every** stack but the
+candidate one, so the unconsumed tails, the frozen table and the slot being built all ride in a
+protected frame on `cand` across each conversion — and the declaration records, which a
+conversion consumes, are duplicated per tail (`scanStore2`) so the frame keeps the original. And
+the generation scan's handover is diverted by a mark (`gmark`) it reads on the candidate stack,
+so the scan itself is reused rather than re-implemented.
+
+```
+slotStepBound W NT ST SM SS KQ = tailMaskBound W NT SS KQ + 3*SM + 2*ST + 2*(W+2) + SS + 14
+slotBound W NT ST SM SS KQ WG N SL STL M K
+  = genBound WG K 0 N + 1 + (K + 2*SM + 2*SL + 2*STL + 10)
+    + M * slotStepBound W NT ST SM SS KQ + (3*SM + 2*(M*(W+2)) + 9)
+```
+
+`genBound WG K 0 N` charges the **whole** table — the records the scan passes over as well as the
+ones it matches — and the table is scanned **once**: the per-tail work is linear in the frame,
+not in the table. Under this topic's store cap the whole slot stays single exponential in the
+declaration count.
+
+### The exact theorem
+
+```lean
+slot_machine states A q γ W KQ NT ST SS tl (hK) (hW) (hKQ) (hsz) :
+  ∃ j w', j ≤ slotBound … ∧
+    RunsTo wProgram j
+      (.gcmp, the head on `key`, the frozen store on `str`, the declarations framed under `gmark`)
+      (halted, storeSyms ((edgeMasks states A q γ).map maskToks) on `str`,
+        the declarations and the frozen store back on `cand`)
+```
+
+The slot is the symbol list `layer_entry_machine` consumes, so the handoff is direct: what #7568
+read as a supplied `edgeMasks` slot is now produced by this run.
+
+### Computed
+
+| run | transitions | slot |
+| --- | --- | --- |
+| **three matching edges** out of the control root (one with no obligations) | 1035 | `[0,1,0], [0,1,1], [0,0,0]` |
+| the **auxiliary state of the same index** — the edge the first run skipped | 595 | `[0,1,1]` |
+| **no matching edge** (a letter no edge reads) | 335 | empty |
+| **duplicate declarations** | 974 | both positions set in each mask |
+
+Every run ends with the slot on the store stack, the declaration records and the frozen store
+back on the candidate stack, and every borrowed stack empty. `slotBound 3 2 7 11 7 3 20 5 52 24
+3 5 = 2232` against 1035 actual.
+
 ### What a whole suffix DP still needs
 
-The converter writes **one** mask. What is not built is the loop that walks the frozen edge
-store, selects the records a head matches (the generation scan already does that selection) and
-assembles their masks into a declaration's slot of `maskSeqSyms` — and the **per-letter loop**
-that drives one layer run per letter of the word, which is what the two-letter kernel run does by
-hand and what `layer_machine`'s re-entrancy is for.
+The slot is built for **one** declaration. What is not built is the loop that repeats it per
+declaration to assemble `maskSeqSyms` — the frame is already re-entrant, since the run returns
+the store and the declarations — and the per-letter loop that drives one layer run per letter.
 
 ## What a general round still needs
 
@@ -797,16 +863,18 @@ deduplicated into an accumulator the canonical cap holds at `2 ^ |states|` throu
 **layer driver** that runs that loop over every declaration and emits one serialized slot each,
 in a representation its own output satisfies, a **mask writer** that converts an encoded edge's
 obligation tail into the fixed-width mask those runs read — reusing the store's own lookup, one
-bit per declaration — explicit polynomial-in-storage transition bounds, and simulation
+bit per declaration — a **slot builder** that drives that writer over the frozen edge store, one
+matching record at a time, and emits exactly the slot a layer entry run reads, explicit
+polynomial-in-storage transition bounds, and simulation
 theorems against the saturation set
 model, the obligation DP's own layer entry, and the charged cost model.
 
 **Not** claimed:
 
 1. **Only one rule class generates on the machine.** One target, a one-letter replacement word.
-   A whole one-letter layer is machine-built and a mask is now **written** from an encoded
-   obligation tail rather than supplied, but the two are not yet composed: no loop assembles a
-   declaration's slot of masks out of the frozen edge store, and nothing drives the per-letter
+   A whole one-letter layer is machine-built, and one declaration's **slot** of masks is now
+   produced from the frozen edge store rather than supplied. What is missing is the loop that
+   repeats that slot run per declaration to assemble the whole mask sequence, and the per-letter
    loop over a replacement word. The first layer is still given.
 2. **No saturation loop, no fixed point, no reachability checker.** One round, not
    `saturateFix`, and nothing here decides acceptance.
