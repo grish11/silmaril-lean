@@ -807,11 +807,107 @@ Every run ends with the slot on the store stack, the declaration records and the
 back on the candidate stack, and every borrowed stack empty. `slotBound 3 2 7 11 7 3 20 5 52 24
 3 5 = 2232` against 1035 actual.
 
+### A continuation, not only a halt
+
+The same run is also available as a continuation (`slot_cont`): with the driver's mark below the
+accumulator, the exit at `.e6` hands control to the per-declaration driver instead of halting.
+The mark survives the whole run because the one pass that empties the accumulator stack is a
+`scanUntil` — `xfer` that stops at a mark and pushes it back — so a mark at the **bottom** of a
+stack outlives the pass that drains the rest of it. Nothing else in the slot run reaches that
+bottom, and the transition count is unchanged, so the halting statement above and its kernel
+counts still hold.
+
+## The whole one-letter mask sequence, driven over the declaration records
+
+The last Lean-built input goes. The driver is handed the frozen encoded edge store, the
+declaration records **twice** — the copy it hands back and the copy its loop reads — and the
+encoded letter. Each turn: take the next declaration record off the frame, build that
+declaration's head at runtime from the record and a copy of the letter (that is exactly
+`edgeHead q γ`, so the matching semantics are the generation scan's unchanged), run the slot
+builder with the driver's exit mark, and file the slot the run comes back with.
+
+**No precomputed masks, and no Lean-built list of heads.** The output is
+`maskSeqSyms (states.map fun q => edgeMasks states A q γ)` — one slot per declaration, in
+declaration order, the **empty slots included**, which is how a declaration that leads nowhere is
+told from one that leads to the empty obligation set.
+
+### The frame, and the phases
+
+The frame on the candidate stack, below the declaration records the slot run itself frames:
+
+```
+stateStore states ‖ ssep ‖ edgeStore A.edges ‖ esep ‖ stateStore qs ‖ ssep
+  ‖ keySyms (encNat γ) ‖ ssep ‖ accumulator (newest first) ‖ esep ‖ rest
+```
+
+| phase | labels | what it does |
+| --- | --- | --- |
+| dismantle | `p0`–`p4` | the declaration records and the table parked, the next record taken (or, none left, finish), the records still to come parked, the letter duplicated — one copy for this head, one for the frame |
+| file | `p5`–`p7` | if the slot run left a slot, it goes onto the accumulator with its store mark and the driver's; on the first turn there is nothing to file |
+| rebuild | `p8`–`p16` | the frame laid back down innermost part first, the table back on the store stack, the declaration records on top under the slot builder's mark |
+| enter | `p17`–`p18` | the head — this record, then the letter — moved onto the key stack, the exit mark written, and the slot run entered at `.gcmp` |
+| finish | `r0`–`r9` | the letter dropped, the last slot filed, the accumulator laid on the store stack in **declaration order** by one pass, the table and the declaration records handed back |
+
+The accumulator is newest-first because filing is pushing; the single `scanSeq` pass at `r4`
+reverses it, which is why the sequence comes out in declaration order with no sorting anywhere.
+Whether a slot is waiting to be filed is read from a mark the slot run's exit leaves — so the
+first turn and the later turns share one label chain.
+
+```
+seqStepBound W NT ST SM SS KQ WG N SL STL M LT SLM
+  = slotBound W NT ST SM SS KQ WG N SL STL M WG + (4*SM + 2*SL + 3*LT + 2*KQ + SLM + 19)
+seqFinishBound SM SL LT SLM SQ = 2*SM + 2*SL + 2*LT + SQ + SLM + 14
+seqBound … SQ = W * seqStepBound … + seqFinishBound SM SL LT SLM SQ
+```
+
+Polynomial in the serialized inputs: `W` slot runs, each charged at the largest head (`WG`) and
+the most matching tails (`M`) any declaration has, plus the driver's own passes over the frame.
+Under this topic's store cap each slot is single exponential in the declaration count; nothing in
+the bound enumerates anything the machine was not handed.
+
+### The exact theorem
+
+```lean
+maskSeq_machine states A γ NT ST SS KQ WG STL ME SLM SQ rest w (hW) (hKQ) (hq) (hSQ) :
+  ∃ j w', j ≤ seqBound … ∧
+    RunsTo wProgram j
+      (.p0, the declarations, the frozen store, the declarations again, the letter, an empty
+        accumulator — all on `cand`, every other stack empty)
+      (halted, maskSeqSyms (states.map fun q => edgeMasks states A q γ) on `str`,
+        the declaration records and the frozen store back on `cand`)
+```
+
+### Computed
+
+| run | transitions | sequence |
+| --- | --- | --- |
+| **one declaration** | 967 | one slot of three masks |
+| **three declarations**, a **dead slot** in the middle and two **tagged equal indexes** | 2597 | `[[0,1,0],[0,1,1],[0,0,0]]`, `[]`, `[[0,1,1]]` |
+| **a letter no edge reads** | 1609 | three empty slots |
+| **a repeated declaration** | 2221 | the repeated state's slot twice, both its bits set in the third slot |
+
+Every run ends with the sequence on the store stack, the declaration records and the frozen store
+back on the candidate stack, and every borrowed stack empty. `seqBound 3 2 7 11 7 3 20 5 52 24 3
+1 12 22 = 8201` against 2597 actual.
+
+### The handoff to the layer run, and what is missing
+
+The producer's output is **syntactically** the layer run's input: `layer_machine`'s configuration
+and its `hSQ` are stated in the same expression,
+`maskSeqSyms (states.map fun q => edgeMasks states A q γ)`. What is not proved is the transport
+between them: this run halts with the sequence on the **store** stack and the frame on the
+candidate stack, while the layer run starts at `.y0` with the sequence on the **candidate** stack,
+below the frozen previous layer and above two sequence marks. Two passes preserve a stack's order
+(`str → obk → cand`), so the exit edit is: in place of `.r9`'s halt, push the two sequence marks,
+move the sequence across in two passes, push the layer's mark, lift the frozen previous layer —
+carried in `rest` — on top, and go to `.y0` instead of halting. That is
+`2 * SQ + (layerSyms stores).length + 4` more transitions. It is not claimed: it is not proved.
+
 ### What a whole suffix DP still needs
 
-The slot is built for **one** declaration. What is not built is the loop that repeats it per
-declaration to assemble `maskSeqSyms` — the frame is already re-entrant, since the run returns
-the store and the declarations — and the per-letter loop that drives one layer run per letter.
+One letter's sequence is produced and one letter's layer is built, but the two are not composed
+(above), and the **per-letter** loop that drives one layer run per letter of a replacement word
+(`Obligation.leadTable`) is not built.
 
 ## What a general round still needs
 
@@ -864,7 +960,11 @@ deduplicated into an accumulator the canonical cap holds at `2 ^ |states|` throu
 in a representation its own output satisfies, a **mask writer** that converts an encoded edge's
 obligation tail into the fixed-width mask those runs read — reusing the store's own lookup, one
 bit per declaration — a **slot builder** that drives that writer over the frozen edge store, one
-matching record at a time, and emits exactly the slot a layer entry run reads, explicit
+matching record at a time, and emits exactly the slot a layer entry run reads, a
+**per-declaration driver** that runs that builder over the declaration records themselves —
+building each tagged head at runtime from the next record and a reusable copy of the letter, and
+emitting the whole `maskSeqSyms` sequence, one slot per declaration in declaration order, with
+the frozen store and the records handed back — explicit
 polynomial-in-storage transition bounds, and simulation
 theorems against the saturation set
 model, the obligation DP's own layer entry, and the charged cost model.
@@ -872,10 +972,11 @@ model, the obligation DP's own layer entry, and the charged cost model.
 **Not** claimed:
 
 1. **Only one rule class generates on the machine.** One target, a one-letter replacement word.
-   A whole one-letter layer is machine-built, and one declaration's **slot** of masks is now
-   produced from the frozen edge store rather than supplied. What is missing is the loop that
-   repeats that slot run per declaration to assemble the whole mask sequence, and the per-letter
-   loop over a replacement word. The first layer is still given.
+   A whole one-letter layer is machine-built, and the whole one-letter **mask sequence** is now
+   produced from the frozen edge store and the declaration records rather than supplied — with no
+   precomputed masks and no Lean-built heads. What is missing is the **transport** that feeds the
+   producer's output into the layer run in one `RunsTo` (the exit edit is spelled out above) and
+   the per-letter loop over a replacement word. The first layer is still given.
 2. **No saturation loop, no fixed point, no reachability checker.** One round, not
    `saturateFix`, and nothing here decides acceptance.
    [`Checker.valid_reach_iff`](pds-encoded-checker.md) is the semantic bridge this is all aimed

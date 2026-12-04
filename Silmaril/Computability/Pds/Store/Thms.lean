@@ -4,6 +4,7 @@ public import Silmaril.Computability.Pds.Store.Defs
 import Silmaril.Proofs.Computability.Pds.Store
 import Silmaril.Proofs.Computability.Pds.Store.Mask
 import Silmaril.Proofs.Computability.Pds.Store.Slot
+import Silmaril.Proofs.Computability.Pds.Store.Seq
 
 public section
 
@@ -1286,6 +1287,152 @@ theorem slot_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) 
         (whlt w' (wska [] [] (storeSyms ((edgeMasks states A q γ).map maskToks)) []
           (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ tl)) [] [] [] [] [])) :=
   Proofs.Computability.Pds.Store.slot_machine states A q γ W KQ NT ST SS tl hK hW hKQ hsz
+
+/-- **The same run, as a continuation.** With the driver's mark below the accumulator the exit
+hands control to the per-declaration driver instead of halting — and the mark survives, because
+the pass that empties the accumulator is a `scanUntil` that stops at it and puts it back. The
+bound covers the run **and** its exit transition. -/
+theorem slot_cont (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (q : Nat ⊕ Nat) (γ : Nat) (W KQ NT ST SS : Nat) (tl ctl : List WSym)
+    (hctl : ∀ x ∈ ctl.head?, x = WSym.smark)
+    (hK : (edgeHead q γ).length ≤ W)
+    (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ W)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hsz : ∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+      ∧ (encListWith encState e.targets).length ≤ ST ∧ (stateStore e.targets).length ≤ SS) :
+    ∃ (j : Nat) (w' : WSt),
+      j + 1 ≤ slotBound states.length NT ST (stateStore states).length SS KQ W
+            (A.edges.map encEdge).length (edgeStore A.edges).length
+            (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length
+            (Obligation.edgesFrom A q γ).length (edgeHead q γ).length ∧
+      RunsTo wProgram j
+        (wcfg .gcmp wStart (wska (keySyms (edgeHead q γ)) [] (edgeStore A.edges) []
+          (WSym.gmark :: (stateStore states ++ WSym.ssep :: tl)) ctl [] [] [] []))
+        (wcfg .e6 w' (wska [] [] (storeSyms ((edgeMasks states A q γ).map maskToks)) []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ tl)) ctl [] [] [] [])) :=
+  Proofs.Computability.Pds.Store.slot_cont states A q γ W KQ NT ST SS tl ctl hctl hK hW hKQ hsz
+
+/-! ## The whole one-letter mask sequence, driven over the declaration records
+
+The last Lean-built input goes. The driver is handed the frozen encoded edge store, the
+declaration records twice — the copy it hands back and the copy its loop reads — and the encoded
+letter. Each turn of the loop takes the **next declaration record** off the frame, builds that
+declaration's head at runtime from the record and a copy of the letter (which is exactly
+`edgeHead`, so #7555's matching semantics apply unchanged), runs the slot builder with the
+driver's own exit mark, and files the slot the run comes back with. Nothing is dispatched from
+Lean: not the heads, not the masks, not the loop.
+
+The frame on the candidate stack carries, in this order below the declaration records the slot
+run frames: the frozen table, the records still to come, the letter, and the sequence being
+accumulated newest-first — so the last pass lays it down in **declaration order**. -/
+
+/-- **A pass down to a mark**: `xfer` that stops at the mark and pushes it back, so a mark at the
+bottom of a stack survives the pass that empties the rest of it. This is what carries a
+continuation across a run that drains the stack it rides on. -/
+theorem scanUntil_run {m : WSym} {src dst : WStk} {self cont : WLbl}
+    (hL : wProgram self = scanUntil m src dst self cont) (hne : src ≠ dst)
+    (xs ys : List WSym) (w : WSt) (s : WStk → List WSym) (hs : s src = xs ++ ys)
+    (hx : ∀ x ∈ xs, x ≠ m) (hy : ∀ y ∈ ys.head?, y = m) :
+    RunsTo wProgram (xs.length + 1) (wcfg self w s)
+      (wcfg cont { w with sym := ys.head? }
+        (Function.update (Function.update s src ys) dst (xs.reverse ++ s dst))) :=
+  Proofs.Computability.Pds.Store.scanUntil_run hL hne xs ys w s hs hx hy
+
+/-- **One declaration, from the driver's look to the driver's look.** The frame is dismantled a
+part at a time, the slot the last run produced is filed into the accumulator — with its store
+mark and the driver's — this declaration's head is assembled, and the slot builder is run; its
+exit comes back to the driver with the new slot on the store stack and the records still to come
+where the next look reads them. -/
+theorem seqIter_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (γ : Nat)
+    (W KQ NT ST SS : Nat) (q : Nat ⊕ Nat) (qs : List (Nat ⊕ Nat))
+    (acc accOut sl om tail : List WSym) (w : WSt)
+    (hom : (om = [] ∧ sl = [] ∧ accOut = acc)
+      ∨ (om = [WSym.smark] ∧ accOut = WSym.dmark :: WSym.ssep :: (sl.reverse ++ acc)))
+    (hK : (edgeHead q γ).length ≤ W)
+    (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ W)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hsz : ∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+      ∧ (encListWith encState e.targets).length ≤ ST ∧ (stateStore e.targets).length ≤ SS) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ slotBound states.length NT ST (stateStore states).length SS KQ W
+            (A.edges.map encEdge).length (edgeStore A.edges).length
+            (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length
+            (Obligation.edgesFrom A q γ).length (edgeHead q γ).length
+          + (2 * (stateStore states).length + 2 * (edgeStore A.edges).length
+            + 2 * (stateStore qs).length + 3 * (encNat γ).length + 2 * (encState q).length
+            + sl.length + 19) ∧
+      RunsTo wProgram j
+        (wcfg .p0 w (wska [] [] sl []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.esep
+            :: (stateStore (q :: qs) ++ WSym.ssep
+              :: (keySyms (encNat γ) ++ WSym.ssep :: (acc ++ WSym.esep :: tail))))) [] om
+          [] [] []))
+        (wcfg .p0 w' (wska [] [] (storeSyms ((edgeMasks states A q γ).map maskToks)) []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.esep
+            :: (stateStore qs ++ WSym.ssep
+              :: (keySyms (encNat γ) ++ WSym.ssep :: (accOut ++ WSym.esep :: tail))))) []
+          [WSym.smark] [] [] [])) :=
+  Proofs.Computability.Pds.Store.seqIter_run states A γ W KQ NT ST SS q qs acc accOut sl om
+    tail w hom hK hW hKQ hsz
+
+/-- **The whole sequence, as one machine run.** One slot per declaration, in declaration order,
+including the **empty slots** of declarations with no outgoing edge — which is how a declaration
+that leads nowhere is told from one that leads to the empty obligation set. The frozen store and
+the declaration records come back, framed on the candidate stack, so the next letter can be run
+on them.
+
+The output is **exactly** the sequence a layer run reads: `maskSeqSyms` of every declaration's
+`edgeMasks`, the expression `layer_machine`'s input is stated in. No mask is supplied: every mask
+in it is written by the converter from a record of the store the machine was handed.
+
+Composing the two is one transport away, and the transport is the only thing missing: the
+producer halts with the sequence on the **store** stack and the frame on the candidate stack,
+while the layer run starts at `.y0` with the sequence on the **candidate** stack, below the
+frozen previous layer and above the two sequence marks. Two passes preserve a stack's order
+(`str → obk → cand`), so the exit edit is: in place of `.r9`'s halt, push the two sequence marks,
+move the sequence across in two passes, push the layer's mark, lift the frozen previous layer —
+carried in `rest` — on top, and go to `.y0`. It costs `2 * SQ + (layerSyms stores).length + 4`
+more transitions; it is not claimed here, because it is not proved here. -/
+theorem maskSeq_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (γ : Nat)
+    (NT ST SS KQ WG STL ME SLM SQ : Nat) (rest : List WSym) (w : WSt)
+    (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hq : ∀ q ∈ states, (edgeHead q γ).length ≤ WG ∧ (encState q).length ≤ KQ
+      ∧ (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length ≤ STL
+      ∧ (Obligation.edgesFrom A q γ).length ≤ ME
+      ∧ (storeSyms ((edgeMasks states A q γ).map maskToks)).length ≤ SLM
+      ∧ (∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+          ∧ (encListWith encState e.targets).length ≤ ST
+          ∧ (stateStore e.targets).length ≤ SS))
+    (hSQ : (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ seqBound states.length NT ST (stateStore states).length SS KQ WG
+            (A.edges.map encEdge).length (edgeStore A.edges).length STL ME
+            (encNat γ).length SLM SQ ∧
+      RunsTo wProgram j
+        (wcfg .p0 w (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.esep
+            :: (stateStore states ++ WSym.ssep
+              :: (keySyms (encNat γ) ++ WSym.ssep :: WSym.esep :: rest)))) [] []
+          [] [] []))
+        (whlt w' (wska [] [] (maskSeqSyms (states.map fun q => edgeMasks states A q γ)) []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ rest)) [] [] [] [] [])) :=
+  Proofs.Computability.Pds.Store.maskSeq_machine states A γ NT ST SS KQ WG STL ME SLM SQ rest
+    w hW hKQ hq hSQ
+
+/-! ### The charge
+
+Polynomial in the serialized inputs: one slot run per declaration — charged at the largest head
+and the most matching tails any declaration has — the driver's own passes over the frame, and the
+finish. Nothing in the bound enumerates anything the machine was not handed; under the store cap
+the slot count is single-exponential in the declaration count, which is where the only
+exponential in this file comes from, and no reachability or complexity-class claim is made. -/
+
+theorem seqBound_def (W NT ST SM SS KQ WG N SL STL M LT SLM SQ : Nat) :
+    seqBound W NT ST SM SS KQ WG N SL STL M LT SLM SQ
+      = W * seqStepBound W NT ST SM SS KQ WG N SL STL M LT SLM
+        + seqFinishBound SM SL LT SLM SQ := rfl
+
 
 /-! ## The simulation
 
