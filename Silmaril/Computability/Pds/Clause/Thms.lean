@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Computability.Pds.Clause.Defs
 import Silmaril.Proofs.Computability.Pds.Clause
+import Silmaril.Proofs.Computability.Pds.Canon
 
 public section
 
@@ -32,7 +33,7 @@ theorem clReader_decides (bs : List Bool) :
           = some c ∧
         Halted clProgram c ∧ (accepts c = true ↔ clLang bs = true) ∧
         (accepts c = true → c = hlt .accept bs [] noCtr) :=
-  Proofs.Computability.Pds.Clause.clReader_decides bs
+  Proofs.Computability.Pds.Canon.clReader_decides bs
 
 /-- The machine's initial configuration is `Turing.initList`'s, so it starts directly on a bit
 string. -/
@@ -72,16 +73,38 @@ theorem tupleClause_eq (t : QueryTuple) :
 theorem clLang_iff (bs : List Bool) :
     clLang bs = true ↔
       ∃ t : QueryTuple, specQuery bs = some (t, []) ∧
-        rulesClause (toQuery t) = true ∧ edgeClause (toQuery t) = true :=
-  Proofs.Computability.Pds.Clause.clLang_iff bs
+        rulesClause (toQuery t) = true ∧ edgeClause (toQuery t) = true ∧
+          canonClause (toQuery t) = true :=
+  Proofs.Computability.Pds.Canon.clLang_iff bs
 
 /-- **On coded token strings it is a condition on the decoded query**: the string decodes, and
-every rule of the query it decodes to satisfies `Checker.ruleOk`. -/
+every rule of the query it decodes to satisfies `Checker.ruleOk`, every edge the edge clause,
+and every obligation list is canonical. -/
 theorem clLang_tokensBits (ts : List Tok) :
     clLang (tokensBits ts) = true ↔
       ∃ q : Query, Encode.decQuery ts = some q ∧ rulesClause q = true ∧
-        edgeClause q = true :=
-  Proofs.Computability.Pds.Clause.clLang_tokensBits ts
+        edgeClause q = true ∧ canonClause q = true :=
+  Proofs.Computability.Pds.Canon.clLang_tokensBits ts
+
+/-- **The canonicality clause is `Checker.edgeOk`'s third conjunct** for every edge of the
+query the tuple denotes. -/
+theorem tupleCanon_canonClause (t : QueryTuple) : tupleCanon t = canonClause (toQuery t) :=
+  Proofs.Computability.Pds.Canon.tupleCanon_canonClause t
+
+/-- **And it is the lockstep walk**, edge by edge: `cwalk` is what the pass runs. -/
+theorem cwalk_tupleCanon (t : QueryTuple) :
+    tupleCanon t = t.2.2.2.1.all fun e => cwalk e.2.2 t.1 0 :=
+  Proofs.Computability.Pds.Canon.cwalk_tupleCanon t
+
+/-- **The walk decides the conjunct exactly**: with the cursor at zero it is
+`T = Saturation.canon states T`, order and multiplicity included. -/
+theorem cwalk_canon (T states : List (Nat ⊕ Nat)) :
+    cwalk T states 0 = decide (T = Saturation.canon states T) :=
+  Proofs.Computability.Pds.Canon.cwalk_canon T states
+
+/-- **Every valid query satisfies the canonicality clause.** -/
+theorem canonClause_of_valid {q : Query} (h : Checker.valid q = true) : canonClause q = true :=
+  Proofs.Computability.Pds.Canon.canonClause_of_valid h
 
 /-- **Every valid query satisfies the rules clause**: it is `Checker.valid`'s rules
 conjunct. -/
@@ -177,8 +200,8 @@ theorem pass5 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])
 tag. The dispatch is inside an edge, and the second test is the key's own tag — which is
 `Checker.edgeNoRoot` for that obligation, decided with no second scan. -/
 theorem pass6 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
-    Pass clProgram bs (QLbl.lst (.ls' .s6 .states) LPos.l1) (QLbl.sw .s6 .acc)
-      (clSweep bs.length)
+    Pass clProgram bs (QLbl.lst (.ls' .s6 .states) LPos.l1)
+      (QLbl.lst (.ls' .s7 .dstates) LPos.l1) (clSweep bs.length)
       ((t.2.2.2.1.flatMap eobKeys).all fun k => decide (k ∈ t.1) && k.isRight) :=
   Proofs.Computability.Pds.Clause.pass6 h
 

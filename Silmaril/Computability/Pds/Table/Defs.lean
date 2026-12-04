@@ -92,6 +92,16 @@ def flagContOn (d : Ctr) (cont : Λ) : TM2.Stmt alph Λ St :=
 /-- A round's membership verdict. -/
 def flagContStmt (cont : Λ) : TM2.Stmt alph Λ St := flagContOn .flag cont
 
+/-- **A nonempty counter rejects**; an empty one continues. This is `flagContOn`'s mirror: on a
+countdown it says the countdown came out **exactly** even, which is how a lockstep walk checks
+that its cursor reached the end of the list it was consuming. -/
+def emptyContOn (d : Ctr) (cont : Λ) : TM2.Stmt alph Λ St :=
+  TM2.Stmt.pop (.ctr d)
+    (fun _ v => match v with
+      | none => .start
+      | some _ => .reject)
+    (TM2.Stmt.branch (fun s => s == .reject) TM2.Stmt.halt (TM2.Stmt.goto fun _ => cont))
+
 /-- Accept. -/
 def acceptStmt : TM2.Stmt alph Λ St :=
   TM2.Stmt.load (fun _ => St.accept) TM2.Stmt.halt
