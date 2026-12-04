@@ -108,12 +108,18 @@ private theorem leafBytes_map_ofNat : ∀ (n v : Nat),
 theorem toList_ofKBytes_eq : ∀ kb : KBytes,
     (NBytes.ofKBytes kb).toList.map UInt8.ofNat = kb.toList
   | .leaf n v => by
-    simp only [NBytes.ofKBytes, NBytes.toList, NTree.toList_leaf_eq, KBytes.toList]
+    -- (ofKBytes (.leaf n v)).toList = NBytes.toList (NTree.leaf (n, v)) = NBytes.leafBytes (n, v)
+    -- kb.toList = KBytes.unpack n v; both sides agree via leafBytes_map_ofNat
+    show (NBytes.leafBytes (n, v)).map UInt8.ofNat = KBytes.unpack n v
     exact leafBytes_map_ofNat n v
   | .node _ l r => by
+    -- Unfold both sides structurally, then apply IH
+    have hl := toList_ofKBytes_eq l
+    have hr := toList_ofKBytes_eq r
     simp only [NBytes.ofKBytes, NBytes.toList, NTree.toList_branch_eq,
       NTree.toListChildren_cons_eq, NTree.toListChildren_nil_eq, List.append_nil,
-      KBytes.toList, List.map_append, toList_ofKBytes_eq l, toList_ofKBytes_eq r]
+      KBytes.toList, List.map_append]
+    rw [hl, hr]
 
 /-- Unconditional: `(ofKBytes kb).byteLen = kb.toList.length`.
     Holds for all `kb`, including malformed nodes where `kb.len ≠ kb.toList.length`. -/

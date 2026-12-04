@@ -33,7 +33,7 @@ variable {τ : Type u}
 
 /-- **Denotation**: flattening to binary preserves the ordered token list.
     Requires `wf = true` so that `toList` reflects the actual token order. -/
-theorem toList_toKTokens {t : NTokens τ} (hwf : t.wf = true) :
+theorem toList_toKTokens {t : NTokens τ} (_ : t.wf = true) :
     (t.toKTokens).toList = t.toList :=
   KTokens.toList_ofList t.toList
 
@@ -53,11 +53,10 @@ theorem get?_toKTokens {t : NTokens τ} (hwf : t.wf = true) (k : Nat) :
 
 /-- **Well-formed**: the flat branch built from a binary sequence is always wf. -/
 theorem wf_ofKTokens (kt : KTokens τ) : (ofKTokens kt).wf = true := by
+  show NTokens.wf (NTree.branch (kt.toList.map NTree.leaf)
+    (List.replicate kt.toList.length 1) kt.toList.length) = true
   rw [NTokens.wf_branch]
-  refine ⟨?_, ?_, ?_⟩
-  · simp [ofKTokens, List.length_map, List.length_replicate]
-  · simp [ofKTokens, sum_replicate_one]
-  · exact wfChildren_map_leaf kt.toList
+  exact ⟨by simp, by simp [sum_replicate_one], wfChildren_map_leaf kt.toList⟩
 
 /-- **Denotation**: the flat branch has the same ordered token list. -/
 theorem toList_ofKTokens (kt : KTokens τ) :
