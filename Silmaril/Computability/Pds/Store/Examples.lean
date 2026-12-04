@@ -634,4 +634,108 @@ example : gatherBound 19 3 = 65 := by decide
 
 example : gatherJoinBound jstates.length 2 jstates.length 19 = 26460 := by decide
 
+/-! ## A whole suffix-layer entry, as one machine run
+
+The last operand supplied by hand is gone too: a declared state's **whole entry** — the
+deduplicated union, over its outgoing edges, of each edge's gathered-and-folded obligations — is
+one machine run over a frozen layer, which it leaves exactly as it found it.
+
+The edges are pre-indexed as one fixed-width mask each (`edgeMasks`, which **is**
+`Obligation.edgesFrom`'s canonical target sets). That is an index, not a precomputed join: the
+machine still looks every target up in the layer, joins the alternatives, and deduplicates. -/
+
+/-- Three edges out of the control root reading `0`, and one elsewhere — which `edgesFrom`
+filters out. The third has **no** obligations, so its fold is `joinStart`: the one empty
+obligation set. -/
+def lA : Automaton (Nat ⊕ Nat) Nat :=
+  { edges := [⟨Sum.inl 1, 0, S0⟩, ⟨Sum.inl 1, 0, S01⟩, ⟨Sum.inl 1, 0, []⟩,
+      ⟨Sum.inr 0, 0, S1⟩]
+    final := [Sum.inr 0] }
+
+/-- The entry: nothing on the store stack, the frozen layer and the framed edge masks on the
+candidate stack. -/
+def eentry (states : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat ⊕ Nat))
+    (masks : List (List Bool)) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .q0 wStart (wska [] [] [] []
+    (layerSyms (layerStores states tab) ++ WSym.esep
+      :: (storeSyms (masks.map maskToks) ++ WSym.ssep :: [])) [] [] [] [] [])
+
+/-- What we observe at the halt: the entry, whether the **layer came back** symbol for symbol,
+and whether every scratch stack is empty. -/
+def eobs (states : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat ⊕ Nat))
+    (masks : List (List Bool)) (n : Nat) : Option (Bool × List WSym × Bool × Bool) :=
+  (runSteps wProgram n (eentry states tab masks)).map fun c =>
+    (c.l.isNone, c.stk WStk.str,
+      c.stk WStk.cand == layerSyms (layerStores states tab),
+      c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
+        && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
+        && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
+
+/-! ### The index is `edgesFrom`
+
+One mask per outgoing edge, in `Obligation.edgesFrom`'s order; edges with another source or
+letter are not there. -/
+
+example : Obligation.edgesFrom lA (Sum.inl 1) 0
+    = [⟨Sum.inl 1, 0, S0⟩, ⟨Sum.inl 1, 0, S01⟩, ⟨Sum.inl 1, 0, []⟩] := by decide
+
+example : edgeMasks jstates lA (Sum.inl 1) 0
+    = [[false, true, false], [false, true, true], [false, false, false]] := by decide
+
+/-! ### Three edges, overlapping results
+
+The first edge's obligation `{r₀}` leads to `{r₀}`; the second's `{r₀, r₁}` leads to `{r₀}` and
+`{r₀r₁}` — so the two **overlap**, and the third contributes the empty obligation set. Four
+results, three entries: the overlap is deduplicated as it arrives, not at the end. -/
+
+example : ((Obligation.edgesFrom lA (Sum.inl 1) 0).flatMap fun e =>
+    Obligation.joinAll jstates (Obligation.tableLookup gtab) e.targets
+      (Obligation.joinStart jstates)).length = 4 := by decide
+
+example : (entryMasks jstates (layerStores jstates gtab)
+    (edgeMasks jstates lA (Sum.inl 1) 0) []).length = 3 := by decide
+
+/-- A thousand and ninety-six transitions, and the layer comes back exactly as it was. -/
+example : eobs jstates gtab (edgeMasks jstates lA (Sum.inl 1) 0) 1096
+    = some (true, storeSyms ((entryMasks jstates (layerStores jstates gtab)
+        (edgeMasks jstates lA (Sum.inl 1) 0) []).map maskToks), true, true) := by decide
+
+/-- **The entry is `Obligation.layer`'s**, member for member — in a different order, which is
+why membership is what the theorem states and why no sorting is needed to feed the next
+layer. -/
+example : (entryMasks jstates (layerStores jstates gtab)
+    (edgeMasks jstates lA (Sum.inl 1) 0) []).map (maskOf jstates)
+    = [S01, S0, []] := by decide
+
+example : Obligation.tableLookup (Obligation.layer jstates lA gtab 0) (Sum.inl 1)
+    = [S0, S01, []] := by decide
+
+example : ((entryMasks jstates (layerStores jstates gtab)
+      (edgeMasks jstates lA (Sum.inl 1) 0) []).map (maskOf jstates)).all
+    (fun T => T ∈ Obligation.tableLookup (Obligation.layer jstates lA gtab 0) (Sum.inl 1))
+  && (Obligation.tableLookup (Obligation.layer jstates lA gtab 0) (Sum.inl 1)).all
+    (fun T => T ∈ (entryMasks jstates (layerStores jstates gtab)
+      (edgeMasks jstates lA (Sum.inl 1) 0) []).map (maskOf jstates)) := by decide
+
+/-! ### A dead state's slot
+
+A declared state with no outgoing edge reading this letter has **no** masks: the loop finds them
+spent on its first look, puts the layer back and halts with an empty entry — forty-two
+transitions — which is what `Obligation.layer` gives that state. -/
+
+example : edgeMasks jstates lA (Sum.inr 1) 0 = [] := by decide
+
+example : eobs jstates gtab (edgeMasks jstates lA (Sum.inr 1) 0) 42
+    = some (true, [], true, true) := by decide
+
+example : Obligation.tableLookup (Obligation.layer jstates lA gtab 0) (Sum.inr 1) = [] := by
+  decide
+
+/-! ### The charge
+
+One iteration per outgoing edge, each charged at the capped accumulator, plus the closing
+pass. -/
+
+example : entryBound jstates.length 2 19 3 = 92534 := by decide
+
 end Silmaril.Computability.Pds.Store.Examples

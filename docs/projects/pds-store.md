@@ -488,19 +488,117 @@ Every run is compared against
 every run ends with the layer restored and every scratch stack empty.
 `gatherJoinBound 3 2 3 19 = 26460` against 318 actual.
 
+## A whole suffix-layer entry, as one machine run
+
+The last operand supplied by hand goes too. A declared state's **entry** in the next layer is,
+by `Obligation.layer`'s own definition, the deduplicated union over its outgoing edges of each
+edge's gathered-and-folded obligations — and that is one run of this machine over a frozen
+layer, which it leaves exactly as it found it.
+
+### The index is `edgesFrom`
+
+```lean
+edgeMasks states A q γ = (Obligation.edgesFrom A q γ).map fun e => maskFor states e.targets
+```
+
+One fixed-width mask per outgoing edge, **by definition** the canonical target sets
+`Obligation.edgesFrom` gives. That is an index, not a precomputed join: the machine still looks
+every target up in the layer, joins the alternatives and deduplicates them.
+
+How it will be built at runtime, from the frozen saturation edge table: the generation scan
+(#7555) already finds exactly the records whose head is a given source and letter —
+`edgeHead_prefix` **is** `edgesFrom` — and copies each match's tail, which is the edge's
+obligation list. Turning such a tail into a fixed-width mask is one pass per declaration over
+that tail, deciding membership with the lookup the store already performs. **That pass is not
+built here**, so the masks are supplied; everything downstream of them is not.
+
+### The loop
+
+| phase | labels | what it does |
+| --- | --- | --- |
+| prepare | `q0`–`q10` | park the layer, take the next edge mask off the framed store of them, put the accumulator into the frame the gather rides above |
+| gather and fold | `sl0`–`sl5`, the fold, the join | the gather and the fold of the two previous slices, ending at the **continuation mark** |
+| merge | `m1`–`m10` | rebuild the frame the next iteration reads, and put the accumulator on top as the candidates |
+| deduplicate | `loop`–`over` | the candidate loop folds the fold's output and the accumulator together, suppressing duplicates |
+| close | `x1`, `x2` | the masks spent: the layer goes back, and the machine halts with the entry on the store stack |
+
+Two stack facts shape this. The gather needs the layer on top of the candidate stack; the
+candidate loop needs *its* candidates there — so each iteration rotates the frame once, which is
+what the `q` and `m` phases are. And the candidate loop's own frame pins every other stack to
+empty, so the layer, the masks still to read and the accumulator all ride **below** the
+candidates, where the loop's `StopMark` already leaves them untouched.
+
+`.over` now reads which mark ended a sequence: `esep` halts (the standalone runs of the two
+previous slices, unchanged), `kmark` goes to the merge phase, `qmark` goes back to the loop head.
+Which mark a gather writes rides in the state's comparison flag (`markOf`), which the gather
+preserves — so there is still **one** gather, serving both the standalone run and the loop.
+
+```
+entryStepBound W NB SL SM SA = gatherJoinBound W NB W SL + unionBound W (2^W) (2^W)
+                                 + 4*SL + 4*SM + 4*SA + 2*(W+1) + 24
+entryBound W NB SL K = K * entryStepBound W NB SL (K*(W+1)) (2^W*(W+1)) + (2*SL + 6)
+```
+
+Linear in the serialized layer, the masks and the accumulator, once per edge — and the
+accumulator is charged at the cap, because canonicality holds it at `2 ^ W` masks at **every**
+step, not just at the end.
+
+### Against `Obligation.layer`
+
+```lean
+entry_run … (hden : ∀ T, T ∈ D ↔ ∃ a ∈ ACC, T = maskOf states a) :
+  ∃ j w' res, j ≤ … ∧
+    RunsTo wProgram j (.q0, the accumulator on `str`, the layer and the masks on `cand`)
+      (halted, res on `str`, **the layer back**) ∧
+    (∀ T, (∃ x ∈ res, T = maskOf states x)
+          ↔ (T ∈ D ∨ ∃ m ∈ masks, T ∈ joinAll states (tableLookup tab) (maskOf states m)
+                                      (joinStart states))) ∧
+    res.Nodup ∧ res.length ≤ 2 ^ states.length
+
+layer_entry_machine … (hq : q ∈ states) (hcan : the edges' targets are canonical) :
+  … ∧ (∀ T, (∃ x ∈ res, T = maskOf states x)
+            ↔ T ∈ Obligation.tableLookup (Obligation.layer states A tab γ) q) ∧ …
+```
+
+Membership is stated as an **equivalence**, never as list equality: the entry comes out in
+whatever order the insertions left it, and that is enough to feed the next layer with no
+sorting. Duplicate declarations and off-domain keys are inherited from the gather's keyed
+semantics (`tableLookup_map`, `tableLookup_not_mem`) and hold for any declared `q`, including a
+state declared twice.
+
+### Computed
+
+| run | transitions | result |
+| --- | --- | --- |
+| **three edges** out of one state, two with overlapping results, one with no obligations | 1096 | **three** entries out of four results — the overlap deduplicated as it arrived |
+| a **dead state's slot**: no outgoing edge reading this letter | 42 | the empty entry, which is `Obligation.layer`'s |
+
+Both runs end with the layer restored symbol for symbol and every scratch stack empty, and the
+entry is compared against `Obligation.tableLookup (Obligation.layer …) q` member for member —
+the two lists differ in order, which is the point. `entryBound 3 2 19 3 = 92534` against 1096
+actual.
+
+### What a whole layer still needs
+
+A per-state driver: one framed slot per declaration, the entry built into it, and the finished
+slots assembled into a layer in the same `layerSyms` representation the gather reads. The window
+this lands is deliberately re-entrant — enter at `q0` with a state's masks and a layer, leave
+halted with the entry and the layer intact — so the driver is a loop over declarations around an
+unchanged inner run. It is **not** built here, and neither is the per-letter loop over the word.
+
 ## What a general round still needs
 
 The generation step covers rules with one target and a one-letter replacement word. The two
 missing generalizations are exactly the two recursions of the existing algorithm, and both have
 their size invariants already proved in [the obligation DP](../../Silmaril/Computability/Pds/Obligation/Thms.lean):
 
-1. **Several targets** are the fold above, and their operands now come from the layer:
-   `edge_targets_machine` runs gather-then-fold for one edge's canonical target set against
-   `Obligation.tableLookup`. What is missing is the **iteration** — one gather per edge out of a
-   state, the union of those into the state's entry, and the assembly of a whole next layer.
+1. **Several targets** are the fold above, their operands come from the layer, and a whole
+   state's entry is now one machine run (`layer_entry_machine`): the iteration over a state's
+   edges, with the per-edge deduplication, is built. What is missing is the **per-state driver**
+   and the assembly of the finished slots into the next layer.
 2. **Longer replacement words** need that assembly repeated once per letter
-   (`Obligation.leadTable`). The per-entry step is `layer_entry_eq`'s summand, which is what the
-   machine computes; the driver over edges, states and letters is not built.
+   (`Obligation.leadTable`), plus the mask index built from the stored edge records rather than
+   supplied. Both are loops around runs that already exist.
 
 The step, the fold over it, and the keyed gather that feeds the fold are built, with the
 accumulator cap preserved at every step. The drivers that iterate them — per edge, per state,
@@ -533,16 +631,19 @@ append-if-absent, a candidate loop that retains the changed table across operati
 a rule class, a **binary canonical join** of two stores of alternatives whose accumulator is
 capped by `2 ^ states.length`, that join **folded by the machine itself** — `Obligation.joinAll`, with
 the cap preserved at every step — a **gather** that reads the fold's operands out of a frozen
-positional layer by obligation mask and leaves that layer intact, explicit
+positional layer by obligation mask and leaves that layer intact, a **per-state loop** that
+turns that into a whole `Obligation.layer` entry — one gather and fold per outgoing edge,
+deduplicated into an accumulator the canonical cap holds at `2 ^ |states|` throughout — explicit
 polynomial-in-storage transition bounds, and simulation theorems against the saturation set
 model, the obligation DP's own layer entry, and the charged cost model.
 
 **Not** claimed:
 
 1. **Only one rule class generates on the machine.** One target, a one-letter replacement word.
-   One edge's obligations are now gathered from a layer and folded by the machine, but **the
-   layer is frozen and given**: nothing here computes a layer, iterates over a state's edges, or
-   assembles the next layer, so a general round still needs the drivers named above.
+   A state's whole entry is now machine-built, but **the layer it reads is frozen and given and
+   the edge masks are supplied**: nothing here computes a layer, writes a mask from a stored
+   edge record, or assembles the next layer, so a general round still needs the drivers named
+   above.
 2. **No saturation loop, no fixed point, no reachability checker.** One round, not
    `saturateFix`, and nothing here decides acceptance.
    [`Checker.valid_reach_iff`](pds-encoded-checker.md) is the semantic bridge this is all aimed
