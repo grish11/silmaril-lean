@@ -27,11 +27,13 @@ theorem slice_spec {source : NBytes} (hwf : source.wf = true) {span : Absolute}
     result.toList = (source.toList.map (fun b => UInt8.ofNat b) |>.drop span.start).take span.length := by
   obtain ⟨fits, rfl⟩ := slice_eq_some_iff.mp h
   simp only [Absolute.Fits, Absolute.stop] at fits
-  have hlen : source.toKBytes.len = source.byteLen := by
-    rw [NBytes.toKBytes_len_eq, NBytes.toList_length hwf]
+  have hlen : source.toKBytes.len = source.byteLen := NBytes.toKBytes_byteLen_eq hwf
   constructor
   · exact KBytes.len_slice source.toKBytes span.start span.length
-  · rw [KBytes.toList_slice (NBytes.toKBytes_wf source) (by rw [hlen]; exact fits),
-        NBytes.toKBytes_toList_eq source]
+  · have hslice : (source.toKBytes.slice span.start span.length).toList =
+        (source.toKBytes.toList.drop span.start).take span.length :=
+      KBytes.toList_slice source.toKBytes span.start span.length
+        (NBytes.toKBytes_wf source) (by rw [hlen]; exact fits)
+    rw [hslice, NBytes.toKBytes_toList_eq source]
 
 end Silmaril.Proofs.Prelude.Span.NBytes
