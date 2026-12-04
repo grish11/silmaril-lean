@@ -126,14 +126,21 @@ empty, key `7`); with the **first** rule's source undeclared it rejects in round
 and rejected at the finish after 131, and the empty string fails at once. The proved bound for
 the 108-bit input is 13 964 060.
 
+## What came next
+
+[The clause](pds-clause.md) completes `Checker.ruleOk`: the scan was split into a comparison
+pipeline and an item reader so the **alphabet** can be a table too, the table got a prelude so
+it can be any field, the sweep became generic (the traversal enters as two hypotheses), and
+passes now compose by a theorem — three sweeps decide every rule's source, popped symbol and
+target locations.
+
 ## What is still missing
 
 One reusable operation and one whole conjunct. Explicitly **not** done:
 
-1. **The rest of `ruleOk`.** `r.pop ∈ q.letters` needs the *second* field as the table — the
-   same operation entered after reading field 1 plainly — and `r.targets.all (inl · ∈ states)`
-   needs a **nested** round index (a round per (rule, target) pair, or an inner skip
-   countdown).
+1. ~~**The rest of `ruleOk`.**~~ Done in [the clause](pds-clause.md): `r.pop ∈ q.letters` by
+   giving the table a prelude, and the targets by dispatching **inside** a rule against the
+   same global skip countdown — no nested index after all.
 2. **The edge conjuncts.** `e.source ∈ states`, `e.letter ∈ letters` and the obligation list's
    scope are the same shape with the edge list as the subject; the edge's source is a *tagged*
    state, so the tee is the tallying state field rather than a number field.

@@ -96,7 +96,9 @@ are free. A second conjunct is therefore: clear the flag, restore, and run anoth
 loop can call**: the work-stack counter states were generalized over an arbitrary base, so a
 scan preserves an outer traversal's own counters, and a rescanning round loop uses it to decide
 a genuinely repeated conjunct — every rule's source state is declared — on the full encoding.
-The two conjuncts live in two machines and have not yet been composed into one.
+The two conjuncts live in two machines and have not yet been composed into one;
+[the clause](pds-clause.md) then decided all of `Checker.ruleOk` as three composed passes, and
+its `Pass` interface is what a composition with this machine's root check would use.
 
 ## What is **not** claimed
 

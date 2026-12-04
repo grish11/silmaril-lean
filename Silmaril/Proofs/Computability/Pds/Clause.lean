@@ -1581,4 +1581,45 @@ theorem clReader_decides (bs : List Bool) :
       · intro hx
         rw [hfmt hx, ← loc_noCtr]
 
+/-! ## The clause, at the source level -/
+
+/-- **The machine's language, in source terms.** -/
+theorem clLang_iff (bs : List Bool) :
+    clLang bs = true ↔
+      ∃ t : QueryTuple, specQuery bs = some (t, []) ∧ rulesClause (toQuery t) = true := by
+  constructor
+  · intro hb
+    cases hq : specQuery bs with
+    | none => simp only [clLang, hq] at hb; simp at hb
+    | some u =>
+      obtain ⟨t, rest⟩ := u
+      cases rest with
+      | cons b r => simp only [clLang, hq] at hb; simp at hb
+      | nil =>
+        simp only [clLang, hq] at hb
+        exact ⟨t, rfl, by rw [← tupleClause_rulesClause]; exact hb⟩
+  · intro ⟨t, hq, hsc⟩
+    simp only [clLang, hq]
+    rw [tupleClause_rulesClause]
+    exact hsc
+
+/-- **On coded token strings it is a condition on the decoded query.** -/
+theorem clLang_tokensBits (ts : List Tok) :
+    clLang (tokensBits ts) = true ↔
+      ∃ q : Query, Encode.decQuery ts = some q ∧ rulesClause q = true := by
+  constructor
+  · intro hb
+    obtain ⟨t, hq, hsc⟩ := (clLang_iff _).1 hb
+    exact ⟨toQuery t, (Grammar.specQuery_decQuery ts (toQuery t)).1 ⟨t, hq, rfl⟩, hsc⟩
+  · intro ⟨q, hq, hsc⟩
+    obtain ⟨t, ht, htq⟩ := (Grammar.specQuery_decQuery ts q).2 hq
+    exact (clLang_iff _).2 ⟨t, ht, by rw [htq]; exact hsc⟩
+
+/-- **Every valid query satisfies the clause**: it is `Checker.valid`'s rules conjunct. -/
+theorem rulesClause_of_valid {q : Query} (h : Checker.valid q = true) :
+    rulesClause q = true := by
+  rw [Checker.valid, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true,
+    Bool.and_eq_true] at h
+  exact h.1.1.2
+
 end Silmaril.Proofs.Computability.Pds.Clause
