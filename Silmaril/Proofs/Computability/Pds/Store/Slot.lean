@@ -345,7 +345,7 @@ theorem slotStep_run (states tgt : List (Nat ⊕ Nat)) (KQ : Nat)
   have hrl : (recSyms (encListWith encState tgt)).reverse.length
       = (encListWith encState tgt).length + 1 := by
     rw [List.length_reverse, recSyms_length]
-  simp only [slotStepBound, List.length_reverse, hml, hrl, List.length_map] at hj10 ⊢
+  simp only [slotStepBound, List.length_reverse, hml, hrl] at hj10 ⊢
   omega
 
 theorem tailMaskBound_mono {W KQ NT NT' ST ST' : Nat} (hN : NT ≤ NT') (hS : ST ≤ ST') :
@@ -599,5 +599,72 @@ theorem slotSetup_run (states : List (Nat ⊕ Nat)) (k : List Tok) (tbl : List W
   have c8 := RunsTo.trans c7 h9
   have hchain := RunsTo.trans c8 (RunsTo.one h10)
   exact ⟨_, _, rfl, hchain⟩
+
+/-- **One declaration's slot of edge masks, as one machine run over the frozen store.** The
+generation scan matches the complete head `edgeHead q γ` — which is `Obligation.edgesFrom` — and
+the slot builder converts each matching record's obligation tail, filing the masks into one
+serialized slot: exactly `storeSyms ((edgeMasks states A q γ).map maskToks)`, the symbols a
+layer entry run reads. The frozen store and the declaration records are preserved, framed on the
+candidate stack. -/
+theorem slot_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (q : Nat ⊕ Nat) (γ : Nat) (W KQ NT ST SS : Nat) (tl : List WSym)
+    (hK : (edgeHead q γ).length ≤ W)
+    (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ W)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hsz : ∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+      ∧ (encListWith encState e.targets).length ≤ ST ∧ (stateStore e.targets).length ≤ SS) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ slotBound states.length NT ST (stateStore states).length SS KQ W
+            (A.edges.map encEdge).length (edgeStore A.edges).length
+            (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length
+            (Obligation.edgesFrom A q γ).length (edgeHead q γ).length ∧
+      RunsTo wProgram j
+        (wcfg .gcmp wStart (wska (keySyms (edgeHead q γ)) [] (edgeStore A.edges) []
+          (WSym.gmark :: (stateStore states ++ WSym.ssep :: tl)) [] [] [] [] []))
+        (whlt w' (wska [] [] (storeSyms ((edgeMasks states A q γ).map maskToks)) []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ tl)) [] [] [] [] [])) := by
+  obtain ⟨j1, w1, hj1, h1⟩ := gen_run W (edgeHead q γ) [] (A.edges.map encEdge)
+    (WSym.gmark :: (stateStore states ++ WSym.ssep :: tl)) hK (by simp) hW
+  rw [show keySyms ([] : List Tok) = [] from rfl, List.reverse_nil, ← edgeStore] at h1
+  have h2 := step_gmv_mark w1
+    (wska (keySyms (edgeHead q γ)) [] (edgeStore A.edges) []
+      (WSym.gmark :: (stateStore states ++ WSym.ssep :: tl)) []
+      (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse) [] [] [])
+    (stateStore states ++ WSym.ssep :: tl) (wska_at_cand ..)
+  rw [wska_cand] at h2
+  obtain ⟨j3, w3, hj3, h3⟩ := slotSetup_run states (edgeHead q γ) (edgeStore A.edges)
+    (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse) tl
+    { w1 with sym := some WSym.gmark }
+  have htails : (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse
+      = (((Obligation.edgesFrom A q γ).map Edge.targets).reverse).map
+        (fun T => encListWith encState T) := by
+    rw [genRecs_tails, ← List.map_reverse, ← List.map_reverse, List.map_map]
+    simp only [Function.comp_def]
+  obtain ⟨j4, w4, hj4, h4⟩ := slot_loop states KQ NT ST SS hKQ
+    (((Obligation.edgesFrom A q γ).map Edge.targets).reverse) []
+    (edgeStore A.edges ++ tl) w3
+    (by
+      intro T hT
+      obtain ⟨e, he, hTe⟩ := List.mem_map.1 (List.mem_reverse.1 hT)
+      rw [← hTe]
+      exact hsz e he)
+  simp only [List.append_nil] at h4
+  rw [← htails] at h4
+  have hmasks : ((((Obligation.edgesFrom A q γ).map Edge.targets).reverse).reverse.map
+        (maskFor states)).map maskToks
+      = (edgeMasks states A q γ).map maskToks := by
+    rw [List.reverse_reverse, edgeMasks]
+    simp only [List.map_map, Function.comp_def]
+  rw [hmasks] at h4
+  have c1 := RunsTo.trans h1 (RunsTo.one h2)
+  have c2 := RunsTo.trans c1 h3
+  have hchain := RunsTo.trans c2 h4
+  refine ⟨_, _, ?_, hchain⟩
+  have hlenT : (((Obligation.edgesFrom A q γ).map Edge.targets).reverse).length
+      = (Obligation.edgesFrom A q γ).length := by
+    rw [List.length_reverse, List.length_map]
+  rw [hlenT] at hj4
+  simp only [slotBound, List.length_nil] at hj1 hj3 hj4 ⊢
+  omega
 
 end Silmaril.Proofs.Computability.Pds.Store

@@ -1337,11 +1337,12 @@ def slotStepBound (W NT ST SM SS KQ : Nat) : Nat :=
 
 /-- **One declaration's whole slot**: the generation scan over the frozen table — which charges
 the records it passes over as well as the ones it matches — the frame laid down, one conversion
-per matching tail, and the slot made the store. `N` is the table's record count, `SL` the table's
-symbols, `STL` the matched tails' symbols and `M` their count. -/
-def slotBound (W NT ST SM SS KQ N SL STL M K : Nat) : Nat :=
-  genBound W K 0 N + (K + 2 * SL + 2 * STL + SM + 6)
-    + M * slotStepBound W NT ST SM SS KQ + (2 * SM + 2 * (M * (W + 2)) + 5)
+per matching tail, and the slot made the store. `WG` bounds a stored record, `N` is the table's
+record count, `SL` the table's symbols, `STL` the matched tails' symbols, `M` their count and
+`K` the head's length. -/
+def slotBound (W NT ST SM SS KQ WG N SL STL M K : Nat) : Nat :=
+  genBound WG K 0 N + 1 + (K + 2 * SM + 2 * SL + 2 * STL + 10)
+    + M * slotStepBound W NT ST SM SS KQ + (3 * SM + 2 * (M * (W + 2)) + 9)
 
 /-- **One declaration of a layer**: the look that finds another declaration, the layer put back
 on top, that declaration's whole entry, and the driver's own pass — the masks still to read
