@@ -264,6 +264,11 @@ theorem splitToks_state (x : Nat ⊕ Nat) (ts : List Tok) :
       splitToks_num, List.map_cons]
     simp only [List.nil_append, List.cons_append]
 
+theorem stateStore_cons (x : Nat ⊕ Nat) (xs : List (Nat ⊕ Nat)) :
+    stateStore (x :: xs) = (encState x).map WSym.tok ++ WSym.sep :: stateStore xs := by
+  rw [stateStore, List.map_cons, storeSyms_cons, recSyms, ← stateStore, List.append_assoc]
+  simp only [List.singleton_append]
+
 /-- **And what the pass writes, on an encoded state list**: exactly the store of records a
 lookup reads, one record per state, in order. -/
 theorem splitToks_states :
@@ -272,8 +277,418 @@ theorem splitToks_states :
   induction xs with
   | nil => rfl
   | cons x xs ih =>
-    rw [List.flatMap_cons, splitToks_state, ih, stateStore, List.map_cons, storeSyms_cons,
-      recSyms, ← stateStore, List.append_assoc]
-    simp only [List.singleton_append]
+    rw [List.flatMap_cons, splitToks_state, ih, stateStore_cons]
+
+/-! ## Writing one bit per declaration
+
+The lookup's exit reads the mark and comes back here: the bit is its answer, and an absent
+declaration's appended record is taken straight back off, so the target store is restored. -/
+
+theorem step_over_bmark (w : WSt) (s : WStk → List WSym) (xs : List WSym)
+    (h : s .cand = WSym.bmark :: xs) :
+    TM2.step wProgram (wcfg .over w s)
+      = some (wcfg .c4 { w with sym := some WSym.bmark } (Function.update s .cand xs)) := by
+  show some (TM2.stepAux (wProgram .over) w s) = _
+  have hb : ((some WSym.bmark == some WSym.esep) = false) := by decide
+  have hb2 : ((some WSym.bmark == some WSym.kmark) = false) := by decide
+  have hb3 : ((some WSym.bmark == some WSym.qmark) = false) := by decide
+  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, Option.isNone_some,
+    Bool.cond_false, hb, hb2, hb3, beq_self_eq_true, Bool.cond_true]
+  rfl
+
+theorem step_c4_hit (w : WSt) (s : WStk → List WSym) (h : w.hit = true) :
+    TM2.step wProgram (wcfg .c4 w s)
+      = some (wcfg .c0 w (Function.update s .cbk (bitSym true :: s .cbk))) := by
+  show some (TM2.stepAux (wProgram .c4) w s) = _
+  simp only [wProgram, TM2.stepAux, h, Bool.cond_true, ite_true, bitSym]
+  rfl
+
+theorem step_c4_miss (w : WSt) (s : WStk → List WSym) (h : w.hit = false) :
+    TM2.step wProgram (wcfg .c4 w s)
+      = some (wcfg .c6 w (Function.update s .cbk (bitSym false :: s .cbk))) := by
+  show some (TM2.stepAux (wProgram .c4) w s) = _
+  simp only [wProgram, TM2.stepAux, h, Bool.cond_false, Bool.false_eq_true, reduceIte, bitSym]
+  rfl
+
+theorem step_c8 (w : WSt) (s : WStk → List WSym) :
+    TM2.step wProgram (wcfg .c8 w s) = some (whlt w s) := by
+  show some (TM2.stepAux (wProgram .c8) w s) = _
+  simp only [wProgram, TM2.stepAux]
+  rfl
+
+theorem step_dropRec_nil {src : WStk} {self cont L : WLbl}
+    (hL : wProgram L = dropRec src self cont) (w : WSt) (s : WStk → List WSym)
+    (h : s src = []) :
+    TM2.step wProgram (wcfg L w s) = some (wcfg cont { w with sym := none } s) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  rw [hL, dropRec]
+  simp only [TM2.stepAux, h, List.head?_nil, List.tail_nil]
+  rw [upd_self h]
+  rfl
+
+theorem step_dropRec_sep {src : WStk} {self cont L : WLbl}
+    (hL : wProgram L = dropRec src self cont) (w : WSt) (s : WStk → List WSym)
+    (xs : List WSym) (h : s src = WSym.sep :: xs) :
+    TM2.step wProgram (wcfg L w s)
+      = some (wcfg cont { w with sym := some WSym.sep } (Function.update s src xs)) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  rw [hL, dropRec]
+  simp only [TM2.stepAux, h, List.head?_cons, List.tail_cons]
+  rfl
+
+theorem step_dropRec_other {src : WStk} {self cont L : WLbl}
+    (hL : wProgram L = dropRec src self cont) (w : WSt) (s : WStk → List WSym)
+    (x : WSym) (hx : x ≠ WSym.sep) (xs : List WSym) (h : s src = x :: xs) :
+    TM2.step wProgram (wcfg L w s)
+      = some (wcfg self { w with sym := some x } (Function.update s src xs)) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  have hb : ((some x) == some WSym.sep) = false := by
+    simp only [beq_eq_false_iff_ne, ne_eq, Option.some.injEq]
+    exact hx
+  rw [hL, dropRec]
+  simp only [TM2.stepAux, h, List.head?_cons, List.tail_cons, hb, Option.isNone_some,
+    Bool.cond_false]
+  rfl
+
+/-- **An append, undone**: the record just prepended is dropped, its separator included. -/
+theorem dropRec_run {src : WStk} {self cont : WLbl}
+    (hL : wProgram self = dropRec src self cont) :
+    ∀ (r : List Tok) (rest : List WSym) (w : WSt) (s : WStk → List WSym),
+      s src = r.map WSym.tok ++ WSym.sep :: rest →
+      ∃ (w' : WSt), RunsTo wProgram (r.length + 1) (wcfg self w s)
+        (wcfg cont w' (Function.update s src rest)) := by
+  intro r
+  induction r with
+  | nil =>
+    intro rest w s hs
+    refine ⟨{ w with sym := some WSym.sep }, ?_⟩
+    have h := step_dropRec_sep hL w s rest (by simpa using hs)
+    simpa only [List.length_nil, Nat.zero_add] using RunsTo.one h
+  | cons t r ih =>
+    intro rest w s hs
+    have h1 := step_dropRec_other hL w s (WSym.tok t) (by simp) (r.map WSym.tok ++ WSym.sep
+      :: rest) (by simpa using hs)
+    obtain ⟨w', h2⟩ := ih rest { w with sym := some (WSym.tok t) }
+      (Function.update s src (r.map WSym.tok ++ WSym.sep :: rest)) (by rw [Function.update_self])
+    refine ⟨w', ?_⟩
+    rw [Function.update_idem] at h2
+    rw [List.length_cons, show r.length + 1 + 1 = 1 + (r.length + 1) from by omega]
+    exact RunsTo.trans (RunsTo.one h1) h2
+
+/-- Tagged indexes are different records: `Encode.encState` is injective, so a control location
+and an auxiliary state with the same index never answer each other's lookups. -/
+theorem encState_injective : Function.Injective encState := by
+  intro a b h
+  have ha : decState (encState a ++ ([] : List Tok)) = some (a, ([] : List Tok)) :=
+    Proofs.Computability.Pds.Encode.decState_encState a []
+  have hb : decState (encState b ++ ([] : List Tok)) = some (b, ([] : List Tok)) :=
+    Proofs.Computability.Pds.Encode.decState_encState b []
+  rw [h, hb] at ha
+  injection ha with ha'
+  injection ha' with ha''
+  exact ha''.symm
+
+/-- So a declaration's record occurs among the targets' exactly when the declaration occurs
+among the targets. -/
+theorem mem_stateStore (q : Nat ⊕ Nat) (targets : List (Nat ⊕ Nat)) :
+    (encState q ∈ targets.map encState) ↔ q ∈ targets :=
+  List.mem_map_of_injective encState_injective
+
+/-- **One declaration's bit.** The declaration goes on the key, the store machine's own
+append-if-absent answers whether it occurs among the targets, the bit is written, and the
+append — if there was one — is undone, so the target store comes back exactly. -/
+theorem bit_run (targets : List (Nat ⊕ Nat)) (q : Nat ⊕ Nat) (qs : List (Nat ⊕ Nat))
+    (tl cb : List WSym) (w : WSt) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ insertBound ((stateStore targets).length + (encState q).length + 1)
+            (encState q).length (targets.length + 1) + 4 * (encState q).length + 10 ∧
+      RunsTo wProgram j
+        (wcfg .c0 w (wska [] [] (stateStore targets) []
+          (stateStore (q :: qs) ++ WSym.ssep :: tl) cb [] [] [] []))
+        (wcfg .c0 w' (wska [] [] (stateStore targets) []
+          (stateStore qs ++ WSym.ssep :: tl)
+          (bitSym (decide (q ∈ targets)) :: cb) [] [] [] [])) := by
+  obtain ⟨w1, h1⟩ := scanRecS_run (src := WStk.cand) (dst := WStk.kbk) (self := WLbl.c0)
+    (cont := WLbl.c1) (done := WLbl.c5) rfl (by decide) (encState q)
+    (stateStore qs ++ WSym.ssep :: tl) w
+    (wska [] [] (stateStore targets) [] (stateStore (q :: qs) ++ WSym.ssep :: tl) cb [] [] []
+      []) (by rw [wska_at_cand, stateStore_cons, List.append_assoc, List.cons_append])
+  simp only [wska_at_kbk, wska_cand, wska_kbk, List.append_nil] at h1
+  have h2 := xfer_run (src := WStk.kbk) (dst := WStk.key) (self := WLbl.c1) (cont := WLbl.c2)
+    (upd := fun _ => ({ sym := none, eq := true, hit := false } : WSt)) rfl (by decide)
+    ((encState q).map WSym.tok).reverse w1
+    (wska [] ((encState q).map WSym.tok).reverse (stateStore targets) []
+      (stateStore qs ++ WSym.ssep :: tl) cb [] [] [] []) rfl
+  simp only [wska_at_key, wska_kbk, wska_key, List.reverse_reverse, List.append_nil] at h2
+  have h3 := step_pushc (k := WStk.cand) (x := WSym.bmark) (L := WLbl.c2) (L' := WLbl.c3) rfl
+    ({ sym := none, eq := true, hit := false } : WSt)
+    (wska ((encState q).map WSym.tok) [] (stateStore targets) []
+      (stateStore qs ++ WSym.ssep :: tl) cb [] [] [] [])
+  simp only [wska_at_cand, wska_cand] at h3
+  have h4 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.c3) (L' := WLbl.cmp) rfl
+    ({ sym := none, eq := true, hit := false } : WSt)
+    (wska ((encState q).map WSym.tok) [] (stateStore targets) []
+      (WSym.bmark :: (stateStore qs ++ WSym.ssep :: tl)) cb [] [] [] [])
+  simp only [wska_at_cand, wska_cand] at h4
+  obtain ⟨j5, e5, sy5, hj5, h5⟩ := insert_run (encState q) (targets.map encState)
+    (WSym.ssep :: WSym.bmark :: (stateStore qs ++ WSym.ssep :: tl)) cb
+  rw [wsk_eq, wsk_eq] at h5
+  rw [show keySyms (encState q) = (encState q).map WSym.tok from rfl, ← stateStore] at h5
+  obtain ⟨j6, hj6, h6⟩ : ∃ (j6 : Nat), j6 = (encState q).length + 1 ∧
+      RunsTo wProgram j6
+        (wcfg .loop ⟨sy5, e5, decide (encState q ∈ targets.map encState)⟩
+          (wska ((encState q).map WSym.tok) [] (storeSyms (insertRec (encState q)
+            (targets.map encState))) []
+            (WSym.ssep :: WSym.bmark :: (stateStore qs ++ WSym.ssep :: tl)) cb [] [] [] []))
+        (wcfg .next ⟨none, e5, decide (encState q ∈ targets.map encState)⟩
+          (wska [] [] (storeSyms (insertRec (encState q) (targets.map encState))) []
+            (WSym.ssep :: WSym.bmark :: (stateStore qs ++ WSym.ssep :: tl)) cb [] [] [] [])) := by
+    have h := drain_run (src := WStk.key) (self := WLbl.loop) (cont := WLbl.next) rfl
+      ((encState q).map WSym.tok) ⟨sy5, e5, decide (encState q ∈ targets.map encState)⟩
+      (wska ((encState q).map WSym.tok) [] (storeSyms (insertRec (encState q)
+        (targets.map encState))) []
+        (WSym.ssep :: WSym.bmark :: (stateStore qs ++ WSym.ssep :: tl)) cb [] [] [] []) rfl
+    rw [wska_key, List.length_map] at h
+    exact ⟨_, rfl, h⟩
+  have h7 := step_next_ssep ⟨none, e5, decide (encState q ∈ targets.map encState)⟩
+    [] [] (storeSyms (insertRec (encState q) (targets.map encState))) []
+    (WSym.bmark :: (stateStore qs ++ WSym.ssep :: tl)) cb
+  rw [wsk_eq, wsk_eq] at h7
+  have h8 := step_over_bmark ⟨some WSym.ssep, e5, decide (encState q ∈ targets.map encState)⟩
+    (wska [] [] (storeSyms (insertRec (encState q) (targets.map encState))) []
+      (WSym.bmark :: (stateStore qs ++ WSym.ssep :: tl)) cb [] [] [] [])
+    (stateStore qs ++ WSym.ssep :: tl) (wska_at_cand ..)
+  rw [wska_cand] at h8
+  have hmem : decide (encState q ∈ targets.map encState) = decide (q ∈ targets) := by
+    rw [decide_eq_decide]
+    exact mem_stateStore q targets
+  rw [hmem] at h5 h6 h7 h8
+  by_cases hq : q ∈ targets
+  · -- present: the store was not changed
+    have hins : insertRec (encState q) (targets.map encState) = targets.map encState := by
+      rw [insertRec, ite_eq_left (List.mem_map_of_mem hq)]
+    rw [hins, ← stateStore] at h5 h6 h7 h8
+    have h9 := step_c4_hit ⟨some WSym.bmark, e5, decide (q ∈ targets)⟩
+      (wska [] [] (stateStore targets) [] (stateStore qs ++ WSym.ssep :: tl) cb [] [] [] [])
+      (by simp only [hq, decide_true])
+    simp only [wska_at_cbk, wska_cbk] at h9
+    have c1 := RunsTo.trans h1 h2
+    have c2 := RunsTo.trans c1 (RunsTo.one h3)
+    have c3 := RunsTo.trans c2 (RunsTo.one h4)
+    have c4 := RunsTo.trans c3 h5
+    have c5 := RunsTo.trans c4 h6
+    have c6 := RunsTo.trans c5 (RunsTo.one h7)
+    have c7 := RunsTo.trans c6 (RunsTo.one h8)
+    have hchain := RunsTo.trans c7 (RunsTo.one h9)
+    rw [show bitSym true = bitSym (decide (q ∈ targets)) from by
+      simp only [hq, decide_true]] at hchain
+    refine ⟨_, _, ?_, hchain⟩
+    · have hmono : insertBound (stateStore targets).length (encState q).length
+            (targets.map encState).length
+          ≤ insertBound ((stateStore targets).length + (encState q).length + 1)
+            (encState q).length (targets.length + 1) := by
+        rw [insertBound, insertBound, List.length_map]
+        have h := findBound_mono (K := (encState q).length)
+          (by omega : (stateStore targets).length
+            ≤ (stateStore targets).length + (encState q).length + 1)
+          (by omega : targets.length ≤ targets.length + 1)
+        omega
+      simp only [stateStore, List.length_map, List.length_reverse] at hj5 hmono ⊢
+      omega
+  · -- absent: the appended record is taken back off
+    have hins : insertRec (encState q) (targets.map encState)
+        = encState q :: targets.map encState := by
+      rw [insertRec, ite_eq_right (fun hc => hq ((mem_stateStore q targets).1 hc))]
+    rw [hins] at h5 h6 h7 h8
+    have h9 := step_c4_miss ⟨some WSym.bmark, e5, decide (q ∈ targets)⟩
+      (wska [] [] (storeSyms (encState q :: targets.map encState)) []
+        (stateStore qs ++ WSym.ssep :: tl) cb [] [] [] [])
+      (by simp only [hq, decide_false])
+    simp only [wska_at_cbk, wska_cbk] at h9
+    obtain ⟨w10, h10⟩ := dropRec_run (src := WStk.str) (self := WLbl.c6) (cont := WLbl.c0) rfl
+      (encState q) (stateStore targets) ⟨some WSym.bmark, e5, decide (q ∈ targets)⟩
+      (wska [] [] (storeSyms (encState q :: targets.map encState)) []
+        (stateStore qs ++ WSym.ssep :: tl) (bitSym false :: cb) [] [] [] [])
+      (by rw [wska_at_str, storeSyms_cons, recSyms, ← stateStore, List.append_assoc,
+        List.singleton_append])
+    rw [wska_str] at h10
+    have c1 := RunsTo.trans h1 h2
+    have c2 := RunsTo.trans c1 (RunsTo.one h3)
+    have c3 := RunsTo.trans c2 (RunsTo.one h4)
+    have c4 := RunsTo.trans c3 h5
+    have c5 := RunsTo.trans c4 h6
+    have c6 := RunsTo.trans c5 (RunsTo.one h7)
+    have c7 := RunsTo.trans c6 (RunsTo.one h8)
+    have c8 := RunsTo.trans c7 (RunsTo.one h9)
+    have hchain := RunsTo.trans c8 h10
+    rw [show bitSym false = bitSym (decide (q ∈ targets)) from by
+      simp only [hq, decide_false]] at hchain
+    refine ⟨_, _, ?_, hchain⟩
+    · have hmono : insertBound (stateStore targets).length (encState q).length
+            (targets.map encState).length
+          ≤ insertBound ((stateStore targets).length + (encState q).length + 1)
+            (encState q).length (targets.length + 1) := by
+        rw [insertBound, insertBound, List.length_map]
+        have h := findBound_mono (K := (encState q).length)
+          (by omega : (stateStore targets).length
+            ≤ (stateStore targets).length + (encState q).length + 1)
+          (by omega : targets.length ≤ targets.length + 1)
+        omega
+      simp only [stateStore, List.length_map, List.length_reverse] at hj5 hmono ⊢
+      omega
+
+theorem insertBound_mono3 {S S' K K' N N' : Nat} (hS : S ≤ S') (hK : K ≤ K') (hN : N ≤ N') :
+    insertBound S K N ≤ insertBound S' K' N' := by
+  have h1 : N * (3 * K + 5) ≤ N' * (3 * K' + 5) := Nat.mul_le_mul hN (by omega)
+  simp only [insertBound, findBound]
+  omega
+
+/-- **One bit per declaration, in declaration order.** Duplicate declarations are read one
+position at a time, so they get equal bits. -/
+theorem bits_run (targets : List (Nat ⊕ Nat)) (KQ : Nat) :
+    ∀ (qs : List (Nat ⊕ Nat)) (tl cb : List WSym) (w : WSt),
+      (∀ q ∈ qs, (encState q).length ≤ KQ) →
+      ∃ (j : Nat) (w' : WSt),
+        j ≤ qs.length * bitBound (stateStore targets).length KQ targets.length + 1 ∧
+        RunsTo wProgram j
+          (wcfg .c0 w (wska [] [] (stateStore targets) []
+            (stateStore qs ++ WSym.ssep :: tl) cb [] [] [] []))
+          (wcfg .c5 w' (wska [] [] (stateStore targets) [] tl
+            ((maskSyms (maskFor qs targets)).reverse ++ cb) [] [] [] [])) := by
+  intro qs
+  induction qs with
+  | nil =>
+    intro tl cb w _
+    refine ⟨1, { w with sym := some WSym.ssep }, by omega, ?_⟩
+    have h := step_scanRecS_ssep (src := WStk.cand) (dst := WStk.kbk) (self := WLbl.c0)
+      (cont := WLbl.c1) (done := WLbl.c5) (L := WLbl.c0) rfl w
+      (wska [] [] (stateStore targets) [] (stateStore [] ++ WSym.ssep :: tl) cb [] [] [] []) tl
+      (by rw [wska_at_cand]; rfl)
+    rw [wska_cand] at h
+    simpa only [maskFor, List.map_nil, maskSyms_nil, List.reverse_nil, List.nil_append]
+      using RunsTo.one h
+  | cons q qs ih =>
+    intro tl cb w hKQ
+    obtain ⟨j1, w1, hj1, h1⟩ := bit_run targets q qs tl cb w
+    obtain ⟨j2, w2, hj2, h2⟩ := ih tl (bitSym (decide (q ∈ targets)) :: cb) w1
+      (fun p hp => hKQ p (List.mem_cons_of_mem q hp))
+    refine ⟨j1 + j2, w2, ?_, ?_⟩
+    · have hmono : insertBound ((stateStore targets).length + (encState q).length + 1)
+            (encState q).length (targets.length + 1) + 4 * (encState q).length + 10
+          ≤ bitBound (stateStore targets).length KQ targets.length := by
+        have hq := hKQ q (List.mem_cons_self ..)
+        have h := insertBound_mono3
+          (by omega : (stateStore targets).length + (encState q).length + 1
+            ≤ (stateStore targets).length + KQ + 1) hq
+          (le_refl (targets.length + 1))
+        have h4 : 4 * (encState q).length ≤ 4 * KQ := by omega
+        simp only [bitBound]
+        omega
+      have hlen : (q :: qs).length * bitBound (stateStore targets).length KQ targets.length
+          = bitBound (stateStore targets).length KQ targets.length
+            + qs.length * bitBound (stateStore targets).length KQ targets.length := by
+        rw [List.length_cons, Nat.succ_mul]
+        omega
+      omega
+    · have hchain := RunsTo.trans h1 h2
+      rw [show (maskSyms (maskFor (q :: qs) targets)).reverse ++ cb
+          = (maskSyms (maskFor qs targets)).reverse
+            ++ bitSym (decide (q ∈ targets)) :: cb from by
+        rw [maskFor, List.map_cons, ← maskFor, maskSyms_cons, List.reverse_cons,
+          List.append_assoc]
+        simp only [List.singleton_append]]
+      exact hchain
+
+/-- **The mask, written**: one bit per declaration and then the record laid down, with the
+target store restored exactly. -/
+theorem mask_run (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (tl : List WSym) (w : WSt)
+    (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ maskBound states.length (stateStore targets).length KQ targets.length ∧
+      RunsTo wProgram j
+        (wcfg .c0 w (wska [] [] (stateStore targets) []
+          (stateStore states ++ WSym.ssep :: tl) [] [] [] [] []))
+        (whlt w' (wska [] [] (stateStore targets) [] tl []
+          (maskSyms (maskFor states targets) ++ [WSym.sep]) [] [] [])) := by
+  obtain ⟨j1, w1, hj1, h1⟩ := bits_run targets KQ states tl [] w hKQ
+  simp only [List.append_nil] at h1
+  have h2 := step_pushc (k := WStk.out) (x := WSym.sep) (L := WLbl.c5) (L' := WLbl.c7) rfl w1
+    (wska [] [] (stateStore targets) [] tl (maskSyms (maskFor states targets)).reverse []
+      [] [] [])
+  simp only [wska_at_out, wska_out] at h2
+  have h3 := xfer_run (src := WStk.cbk) (dst := WStk.out) (self := WLbl.c7) (cont := WLbl.c8)
+    (upd := fun w => { w with sym := none }) rfl (by decide)
+    (maskSyms (maskFor states targets)).reverse w1
+    (wska [] [] (stateStore targets) [] tl (maskSyms (maskFor states targets)).reverse
+      [WSym.sep] [] [] []) rfl
+  simp only [wska_at_out, wska_cbk, wska_out, List.reverse_reverse] at h3
+  have h4 := step_c8 { sym := none, eq := w1.eq, hit := w1.hit }
+    (wska [] [] (stateStore targets) [] tl []
+      (maskSyms (maskFor states targets) ++ [WSym.sep]) [] [] [])
+  have c1 := RunsTo.trans h1 (RunsTo.one h2)
+  have c2 := RunsTo.trans c1 h3
+  have hchain := RunsTo.trans c2 (RunsTo.one h4)
+  refine ⟨_, _, ?_, hchain⟩
+  have hml : (maskSyms (maskFor states targets)).reverse.length = states.length := by
+    rw [List.length_reverse, maskSyms_eq, List.length_map, maskFor, List.length_map]
+  simp only [maskBound, hml]
+  omega
+
+theorem stateStore_length :
+    ∀ (xs : List (Nat ⊕ Nat)),
+      (stateStore xs).length = (xs.flatMap encState).length + xs.length := by
+  intro xs
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [stateStore_cons, List.length_append, List.length_cons, ih, List.flatMap_cons,
+      List.length_append, List.length_map, List.length_cons]
+    omega
+
+/-- **From an edge's obligation tail to its mask, as one machine run.** The tail is split into
+the store of records a lookup reads, and then one bit per declaration is written — the lookup's
+own answer. The mask comes out as a record on the output stack; no mask was supplied. -/
+theorem tailMask_machine (states targets : List (Nat ⊕ Nat)) (KQ : Nat)
+    (tl : List WSym) (w : WSt) (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ tailMaskBound states.length targets.length (stateStore targets).length KQ ∧
+      RunsTo wProgram j
+        (wcfg .s0 w (wska [] [] [] [] (stateStore states ++ WSym.ssep :: tl) [] [] []
+          (tailSyms targets ++ [WSym.sep]) []))
+        (whlt w' (wska [] [] (stateStore targets) [] tl []
+          (maskSyms (maskFor states targets) ++ [WSym.sep]) [] [] [])) := by
+  have htail : tailSyms targets ++ [WSym.sep]
+      = (encNat targets.length).map WSym.tok
+        ++ ((targets.flatMap encState).map WSym.tok ++ WSym.sep :: []) := by
+    rw [tailSyms, encListWith, List.map_append, List.append_assoc]
+  obtain ⟨w1, h1⟩ := dropNum_run (src := WStk.npre) (self := WLbl.s0) (cont := WLbl.s1) rfl
+    targets.length ((targets.flatMap encState).map WSym.tok ++ WSym.sep :: []) w
+    (wska [] [] [] [] (stateStore states ++ WSym.ssep :: tl) [] [] []
+      (tailSyms targets ++ [WSym.sep]) [])
+    (by rw [wska_at_npre, htail])
+  rw [wska_npre] at h1
+  obtain ⟨w2, h2⟩ := split_run (targets.flatMap encState) [] w1
+    (wska [] [] [] [] (stateStore states ++ WSym.ssep :: tl) [] [] []
+      ((targets.flatMap encState).map WSym.tok ++ WSym.sep :: []) []) (wska_at_npre ..)
+  simp only [wska_at_pbk, wska_npre, wska_pbk, List.append_nil, splitToks_states] at h2
+  have h3 := xfer_run (src := WStk.pbk) (dst := WStk.str) (self := WLbl.s2) (cont := WLbl.c0)
+    (upd := fun _ => ({ sym := none, eq := true, hit := false } : WSt)) rfl (by decide)
+    (stateStore targets).reverse w2
+    (wska [] [] [] [] (stateStore states ++ WSym.ssep :: tl) [] [] [] []
+      (stateStore targets).reverse) rfl
+  simp only [wska_at_str, wska_pbk, wska_str, List.reverse_reverse, List.append_nil] at h3
+  obtain ⟨j4, w4, hj4, h4⟩ := mask_run states targets KQ tl
+    ({ sym := none, eq := true, hit := false } : WSt) hKQ
+  have c1 := RunsTo.trans h1 h2
+  have c2 := RunsTo.trans c1 h3
+  have hchain := RunsTo.trans c2 h4
+  refine ⟨_, _, ?_, hchain⟩
+  have hlen := stateStore_length targets
+  have hrev : (stateStore targets).reverse.length = (stateStore targets).length :=
+    List.length_reverse ..
+  have hmap : ((targets.flatMap encState).map WSym.tok).length
+      = (targets.flatMap encState).length := List.length_map ..
+  simp only [tailMaskBound, splitBound] at hj4 ⊢
+  omega
 
 end Silmaril.Proofs.Computability.Pds.Store

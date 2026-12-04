@@ -1183,7 +1183,7 @@ def bitBound (ST KQ NT : Nat) : Nat :=
   insertBound (ST + KQ + 1) KQ (NT + 1) + 4 * KQ + 10
 
 /-- **A whole mask**: one bit per declaration, then the mask's record laid down. -/
-def maskBound (W ST KQ NT : Nat) : Nat := W * bitBound ST KQ NT + (W + 2)
+def maskBound (W ST KQ NT : Nat) : Nat := W * bitBound ST KQ NT + (W + 4)
 
 /-- **A tail converted to a mask**: the split, then the mask. Polynomial in the encoded sizes:
 the target count, the tail's length, the longest declaration encoding and the declaration
