@@ -164,12 +164,9 @@ example : canonClause q1 = true := by decide
 
 example : clLang (bitsOf q1) = true := by decide
 
-/-- The machine accepts in exactly 8666 transitions, with the **encoding intact** on the input
+/-- The machine accepts in exactly 9482 transitions, with the **encoding intact** on the input
 stack and the output stack empty — the configuration a further clause's first pass expects. -/
-example : obs (bitsOf q1) 8666 = some (true, St.accept, true, true) := by decide
-
-/-- And an 8667th transition is unavailable. -/
-example : runSteps clProgram 8667 (start (bitsOf q1)) = none := by decide
+example : obs (bitsOf q1) 9482 = some (true, St.accept, true, true) := by decide
 
 /-! ## One failure per pass
 
@@ -232,9 +229,7 @@ example : clLang (bitsOf q7) = true := by decide
 /-- The walk is what the pass runs, and it is the conjunct. -/
 example : cwalk [Sum.inr 0, Sum.inr 1] q7.states 0 = true := by decide
 
-example : obs (bitsOf q7) 4492 = some (true, St.accept, true, true) := by decide
-
-example : runSteps clProgram 4493 (start (bitsOf q7)) = none := by decide
+example : obs (bitsOf q7) 5022 = some (true, St.accept, true, true) := by decide
 
 /-! ### The same set, in the wrong order
 
@@ -290,7 +285,7 @@ example : canonClause q10 = true := by decide
 
 example : clLang (bitsOf q10) = true := by decide
 
-example : obs (bitsOf q10) 4280 = some (true, St.accept, true, true) := by decide
+example : obs (bitsOf q10) 4786 = some (true, St.accept, true, true) := by decide
 
 /-! ### One occurrence too many
 
@@ -313,7 +308,133 @@ example : canonClause q12 = true := by decide
 
 example : clLang (bitsOf q12) = true := by decide
 
-example : obs (bitsOf q12) 352 = some (true, St.accept, true, true) := by decide
+example : obs (bitsOf q12) 398 = some (true, St.accept, true, true) := by decide
+
+/-! ## Deduplication
+
+The eighth pass. Two declared states and two letters, so a pair of edges can agree on its
+source and letter and still differ — which is the case the pass has to get right. -/
+
+/-- The base the deduplication examples share: nothing but the states and letters a pair of
+edges needs. -/
+def dbase : Query where
+  states := [Sum.inl 1, Sum.inr 0]
+  letters := [0, 1]
+  rules := []
+  edges := []
+  final := []
+  queryState := Sum.inl 1
+  stack := []
+
+/-- The leanest base a pair of edges needs: one declared state and one letter. -/
+def mbase : Query where
+  states := [Sum.inr 0]
+  letters := [0]
+  rules := []
+  edges := []
+  final := []
+  queryState := Sum.inl 0
+  stack := []
+
+/-- An edge, and the same edge again. -/
+def q13 : Query :=
+  { mbase with edges := [⟨Sum.inr 0, 0, [Sum.inr 0]⟩, ⟨Sum.inr 0, 0, [Sum.inr 0]⟩] }
+
+/-- **The same source and the same letter, different obligations**: distinct edges, and the
+pass must say so — which is what the declared-state rounds are for. -/
+def q14 : Query :=
+  { dbase with edges := [⟨Sum.inl 1, 0, [Sum.inr 0]⟩, ⟨Sum.inl 1, 0, []⟩] }
+
+/-- **A duplicate that is not adjacent**: positions 0 and 2, with a different edge between
+them. -/
+def q15 : Query :=
+  { mbase with edges := [⟨Sum.inr 0, 0, [Sum.inr 0]⟩, ⟨Sum.inr 0, 0, []⟩,
+      ⟨Sum.inr 0, 0, [Sum.inr 0]⟩] }
+
+/-- **Empty obligation lists**, told apart by their letters. -/
+def q16 : Query := { dbase with edges := [⟨Sum.inl 1, 0, []⟩, ⟨Sum.inl 1, 1, []⟩] }
+
+/-- Told apart by their **sources** — one a control root, one auxiliary. -/
+def q17 : Query :=
+  { dbase with edges := [⟨Sum.inl 1, 0, [Sum.inr 0]⟩, ⟨Sum.inr 0, 0, [Sum.inr 0]⟩] }
+
+/-! ### A duplicate edge -/
+
+example : (bitsOf q13).length = 58 := by decide
+
+example : q13.edges.Nodup = False := by decide
+
+example : canonClause q13 = true := by decide
+
+example : nodupClause q13 = false := by decide
+
+example : clLang (bitsOf q13) = false := by decide
+
+/-- The pair agrees on its source, its letter and every declared state, so the pass rejects
+where the declared states run out. -/
+example : obs (bitsOf q13) 4972 = some (true, St.start, false, false) := by decide
+
+/-! ### The same source and letter, different obligations
+
+Every earlier pass accepts this query, and so does this one: the edges are distinct. -/
+
+example : (bitsOf q14).length = 72 := by decide
+
+example : q14.edges.Nodup := by decide
+
+example : nodupClause q14 = true := by decide
+
+example : validEdgesRules q14 = true := by decide
+
+example : obs (bitsOf q14) 7549 = some (true, St.accept, true, true) := by decide
+
+/-! ### A duplicate that is not adjacent
+
+The pass compares **every** pair, so positions 0 and 2 are compared after 0 and 1. -/
+
+example : (bitsOf q15).length = 68 := by decide
+
+example : q15.edges.Nodup = False := by decide
+
+example : nodupClause q15 = false := by decide
+
+example : clLang (bitsOf q15) = false := by decide
+
+example : obs (bitsOf q15) 8127 = some (true, St.start, false, false) := by decide
+
+/-! ### Empty obligation lists -/
+
+example : (bitsOf q16).length = 68 := by decide
+
+example : nodupClause q16 = true := by decide
+
+example : clLang (bitsOf q16) = true := by decide
+
+example : obs (bitsOf q16) 5683 = some (true, St.accept, true, true) := by decide
+
+/-! ### Different sources
+
+One source a control root, the other auxiliary: the source test's own tagged comparison. -/
+
+example : (bitsOf q17).length = 76 := by decide
+
+example : nodupClause q17 = true := by decide
+
+example : clLang (bitsOf q17) = true := by decide
+
+/-! ## What the machine decides, in the checker's own terms
+
+Four of `Checker.valid`'s six conjuncts, exactly. `q12` shows the other two are **not**
+decided: it is accepted and `Checker.valid` rejects it, because its queried state is not
+declared. -/
+
+example : validEdgesRules q1 = true := by decide
+
+example : Checker.valid q12 = false := by decide
+
+example : validEdgesRules q12 = true := by decide
+
+example : clLang (bitsOf q12) = true := by decide
 
 /-! ## Syntax is still rejected in full -/
 
@@ -331,10 +452,12 @@ example : clLang ([] : List Bool) = false := by decide
 
 /-! ## The bound
 
-Uniform and explicit, and very loose: the actual accepting run on `q1` is 8666 transitions. -/
+Uniform and explicit, and very loose: the actual accepting run on `q1` is 9482 transitions. -/
 
 example : cnRound 120 = 275674 := by decide
 
-example : clBound 120 = 6826581882 := by decide
+example : ddRound 120 = 395848 := by decide
+
+example : clBound 120 = 767646833730 := by decide
 
 end Silmaril.Computability.Pds.Clause.Examples

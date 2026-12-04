@@ -3,6 +3,7 @@ module
 public import Silmaril.Computability.Pds.Clause.Defs
 import Silmaril.Proofs.Computability.Pds.Clause
 import Silmaril.Proofs.Computability.Pds.Canon
+import Silmaril.Proofs.Computability.Pds.Dedup
 
 public section
 
@@ -33,7 +34,7 @@ theorem clReader_decides (bs : List Bool) :
           = some c ∧
         Halted clProgram c ∧ (accepts c = true ↔ clLang bs = true) ∧
         (accepts c = true → c = hlt .accept bs [] noCtr) :=
-  Proofs.Computability.Pds.Canon.clReader_decides bs
+  Proofs.Computability.Pds.Dedup.clReader_decides bs
 
 /-- The machine's initial configuration is `Turing.initList`'s, so it starts directly on a bit
 string. -/
@@ -74,8 +75,8 @@ theorem clLang_iff (bs : List Bool) :
     clLang bs = true ↔
       ∃ t : QueryTuple, specQuery bs = some (t, []) ∧
         rulesClause (toQuery t) = true ∧ edgeClause (toQuery t) = true ∧
-          canonClause (toQuery t) = true :=
-  Proofs.Computability.Pds.Canon.clLang_iff bs
+          canonClause (toQuery t) = true ∧ nodupClause (toQuery t) = true :=
+  Proofs.Computability.Pds.Dedup.clLang_iff bs
 
 /-- **On coded token strings it is a condition on the decoded query**: the string decodes, and
 every rule of the query it decodes to satisfies `Checker.ruleOk`, every edge the edge clause,
@@ -83,8 +84,72 @@ and every obligation list is canonical. -/
 theorem clLang_tokensBits (ts : List Tok) :
     clLang (tokensBits ts) = true ↔
       ∃ q : Query, Encode.decQuery ts = some q ∧ rulesClause q = true ∧
-        edgeClause q = true ∧ canonClause q = true :=
-  Proofs.Computability.Pds.Canon.clLang_tokensBits ts
+        edgeClause q = true ∧ canonClause q = true ∧ nodupClause q = true :=
+  Proofs.Computability.Pds.Dedup.clLang_tokensBits ts
+
+/-! ## Deduplication, as a clause -/
+
+/-- **The eighth pass: the edges are pairwise told apart.** Every two distinct positions of the
+edges list are compared — the whole source (tag and index), the letter, and then, one declared
+state per round, which of the two obligation lists it belongs to. One bit per round is all the
+pass has to remember, and it remembers it in the program counter: two site copies of the second
+edge's scan, one for each answer. -/
+theorem pass8 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    Pass clProgram bs (QLbl.sw .s13 .kini) (QLbl.sw .s13 .acc) (ddSweep bs.length)
+      (tupleNodup t) :=
+  Proofs.Computability.Pds.Dedup.pass8 h
+
+/-- **`Checker.valid`, split** into what this machine decides and what it does not. -/
+theorem valid_eq (q : Query) :
+    Checker.valid q = (validEdgesRules q && q.final.all (fun x => decide (x ∈ q.states)) &&
+      q.queryState.isLeft && decide (q.queryState ∈ q.states)) :=
+  Proofs.Computability.Pds.Dedup.valid_eq q
+
+/-- **The machine's language is four of `Checker.valid`'s six conjuncts, exactly**: the edges
+deduplicated, every edge's `Checker.edgeOk` and every rule's `Checker.ruleOk`. -/
+theorem clLang_validEdgesRules (bs : List Bool) :
+    clLang bs = true ↔
+      ∃ t : QueryTuple, specQuery bs = some (t, []) ∧ validEdgesRules (toQuery t) = true :=
+  Proofs.Computability.Pds.Dedup.clLang_validEdgesRules bs
+
+/-- **On coded token strings**: the string decodes, and its query has those four conjuncts. -/
+theorem clLang_tokensBits_valid (ts : List Tok) :
+    clLang (tokensBits ts) = true ↔
+      ∃ q : Query, Encode.decQuery ts = some q ∧ validEdgesRules q = true :=
+  Proofs.Computability.Pds.Dedup.clLang_tokensBits_valid ts
+
+/-- **Every valid query's encoding is accepted.** -/
+theorem clLang_of_valid {ts : List Tok} {q : Query} (hq : Encode.decQuery ts = some q)
+    (h : Checker.valid q = true) : clLang (tokensBits ts) = true :=
+  Proofs.Computability.Pds.Dedup.clLang_of_valid hq h
+
+/-- **The pass's test is inequality**, for canonical edges — which is why the composite
+machine's language is `q.edges.Nodup`. -/
+theorem pairDiff_ne (S : List (Nat ⊕ Nat)) (e e' : Saturation.Edge (Nat ⊕ Nat) Nat)
+    (hc : e.targets = Saturation.canon S e.targets)
+    (hc' : e'.targets = Saturation.canon S e'.targets) :
+    pairDiff S e e' = true ↔ e ≠ e' :=
+  Proofs.Computability.Pds.Dedup.pairDiff_ne S e e' hc hc'
+
+/-- **The deduplication clause is `Nodup`** on canonical obligation lists — which the seventh
+pass guarantees, so the composite machine's language is `q.edges.Nodup` exactly. -/
+theorem nodupClause_canon {q : Query} (h : canonClause q = true) :
+    nodupClause q = decide q.edges.Nodup :=
+  Proofs.Computability.Pds.Dedup.nodupClause_canon h
+
+/-- **Membership decides a canonical list**: two canonical obligation lists containing the same
+declared states are equal — order and multiplicity included, because `canon` fixes both. -/
+theorem canon_eq_of_mem {S T T' : List (Nat ⊕ Nat)} (hc : T = Saturation.canon S T)
+    (hc' : T' = Saturation.canon S T') (hmem : ∀ x ∈ S, (x ∈ T ↔ x ∈ T')) : T = T' :=
+  Proofs.Computability.Pds.Dedup.canon_eq_of_mem hc hc' hmem
+
+/-- The deduplication clause on the tuple is the clause on the query it denotes. -/
+theorem tupleNodup_nodupClause (t : QueryTuple) : tupleNodup t = nodupClause (toQuery t) :=
+  Proofs.Computability.Pds.Dedup.tupleNodup_nodupClause t
+
+/-- **Every valid query satisfies it**: it is `Checker.valid`'s first conjunct. -/
+theorem nodupClause_of_valid {q : Query} (h : Checker.valid q = true) : nodupClause q = true :=
+  Proofs.Computability.Pds.Dedup.nodupClause_of_valid h
 
 /-- **The canonicality clause is `Checker.edgeOk`'s third conjunct** for every edge of the
 query the tuple denotes. -/
@@ -212,7 +277,7 @@ obligation there must be that state — tag included. When the states run out th
 out **even** with the list, which is the conjunct's count condition. This is
 `Checker.edgeOk`'s third conjunct exactly, for every edge. -/
 theorem pass7 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
-    Pass clProgram bs (QLbl.lst (.ls' .s7 .dstates) LPos.l1) (QLbl.sw .s7 .acc)
+    Pass clProgram bs (QLbl.lst (.ls' .s7 .dstates) LPos.l1) (QLbl.sw .s13 .kini)
       (cnSweep bs.length) (tupleCanon t) :=
   Proofs.Computability.Pds.Canon.pass7 h
 
@@ -223,20 +288,40 @@ from inside a nested walk — and reusable: the table is the *checked edge's* ob
 and the compare reads the obligation **at the cursor**. A deduplication pass would call the
 second at two cursors instead of one. -/
 
-/-- **A table scan whose table is one edge's obligation list**: the prelude copies the edge
-index onto the skip countdown and walks the fields, so which table is scanned depends on the
-round. The key comes back intact, the encoding comes back whole, and the flag counts the
-matches. -/
-theorem b_scan {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
-    (i j m : Nat) (k : Nat ⊕ Nat) (hk : idxOf k ≤ bs.length) (e : EdgeTuple)
-    (he : t.2.2.2.1[i]? = some e) (inp o : List Bool) (hsplit : o.reverse ++ inp = bs) :
+/-- **A table scan whose table is one edge's obligation list**: the prelude copies the index on
+`cdup` onto the skip countdown and walks the fields, so *which* table is scanned depends on the
+round — and the operation is generic in the **site copy**, so a pass that scans two edges in a
+round instantiates it twice. The key comes back intact, the encoding comes back whole, and the
+flag counts the matches. -/
+theorem b_scan (s : Sweep) (hs6 : s ≠ .s6) (hs1 : s ≠ .s1) (hs2 : s ≠ .s2) (hs3 : s ≠ .s3)
+    (hexit : (fRules s).exit = QLbl.lst (.ls' s .edges) LPos.l1)
+    (hl2 : clProgram (QLbl.lst (.ls' s .edges) LPos.l2)
+      = numSecondCtr .c0 (QLbl.lst (.ls' s .edges) LPos.l1)
+        (QLbl.lst (.ls' s .edges) LPos.loop))
+    (hdsp : clProgram (QLbl.sw s .edsp) = loopCtr .skip (QLbl.tag (.st' s .es) NPos.p1)
+      (QLbl.tag (.st' s .qes) NPos.p1))
+    (hloop : clProgram (QLbl.lst (.ls' s .edges) LPos.loop)
+      = loopCtr .c0 (QLbl.sw s .edsp) (QLbl.sw s .exh))
+    (hqen : numCont (.sn' s .qen) = QLbl.num (.sn' s .qew) NPos.p1)
+    (hqc0 : clProgram (QLbl.sw s .qc0) = clearStmt .c0 (QLbl.sw s .qc0) (QLbl.sw s .tl1))
+    (htbl : TblGenOk clProgram (tblPair s) encStateB (fun x => 2 * idxOf x + 4) idxOf tagOf)
+    {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []))
+    (i j m : Nat) (k : Nat ⊕ Nat) (hk : idxOf k ≤ bs.length) (ix : Nat)
+    (hixle : ix ≤ bs.length)
+    (hdup : RunsTo clProgram (2 * ix + 2)
+      (cfg .start (QLbl.sw s .cdup) bs [] (cst i j m 0 0 0 (idxOf k) (tagOf k) 0 0))
+      (cfg .start (QLbl.lst (.ls' s .states) LPos.l1) bs []
+        (cst i j m ix 0 0 (idxOf k) (tagOf k) 0 0)))
+    (e : EdgeTuple) (he : t.2.2.2.1[ix]? = some e) (inp o : List Bool)
+    (hsplit : o.reverse ++ inp = bs) :
     ∃ (p : Nat), p ≤ bs.length * (2 * bs.length + 3) + (14 * bs.length + 10)
         + (bs.length + 1) * (10 * bs.length + 44) + (5 * bs.length + 5) ∧
       RunsTo clProgram p
-        (cfg .start (QLbl.sw .s7 .park) inp o (cst i j m 0 0 0 (idxOf k) (tagOf k) 0 0))
-        (cfg .start (QLbl.sw .s7 .rvd) [] bs.reverse
+        (cfg .start (QLbl.sw s .park) inp o (cst i j m 0 0 0 (idxOf k) (tagOf k) 0 0))
+        (cfg .start (QLbl.sw s .rvd) [] bs.reverse
           (cst i j m 0 0 0 (idxOf k) (tagOf k) (countMatches k e.2.2) 0)) :=
-  Proofs.Computability.Pds.Canon.b_scan h i j m k hk e he inp o hsplit
+  Proofs.Computability.Pds.Canon.b_scan s hs6 hs1 hs2 hs3 hexit hl2 hdsp hloop hqen hqc0 htbl
+    h i j m k hk ix hixle hdup e he inp o hsplit
 
 /-- **The lockstep compare**: with the key tallied and one tick on the flag, the compare
 traversal reads the obligation **at the cursor** and the flag comes back saying whether it is
@@ -268,9 +353,9 @@ theorem readsQuery_cl : ReadsQuery clProgram :=
   Proofs.Computability.Pds.Clause.readsQuery_cl
 
 /-- The declared-states table, for the sweeps that scan it. -/
-theorem tblStates_ok (s : Sweep) (hs : s ≠ .s2) (hs5 : s ≠ .s5) (hs7 : s ≠ .s7) :
+theorem tblStates_ok (s : Sweep) (hs : s = .s1 ∨ s = .s3 ∨ s = .s4 ∨ s = .s6) :
     TblGenOk clProgram (tblStates s) encStateB (fun x => 2 * idxOf x + 4) idxOf tagOf :=
-  Proofs.Computability.Pds.Clause.tblStates_ok s hs hs5 hs7
+  Proofs.Computability.Pds.Clause.tblStates_ok s hs
 
 /-- The alphabet table, with the states field as its prelude — the operation's table
 selection, used by the second and fifth sweeps. -/
