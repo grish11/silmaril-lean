@@ -3091,4 +3091,142 @@ theorem joinStep_machine (states : List (Nat ⊕ Nat))
       exact ⟨T ++ U, by rw [← hmr, hor, ← hTa, ← hUb, orMask_maskFor]⟩
     · exact absurd hr (by simp)
 
+/-! ## The fold
+
+`Obligation.joinAll` as a machine loop: the accumulator becomes the join's first operand, the
+next option store its second, the binary step runs, and the deduplicated result is the next
+iteration's accumulator. The sequence of option stores rides **below the candidates** on the
+stack every operation frames, so the binary step needs no re-proving — and the loop head is the
+candidate loop's own exit, which halts exactly when the sequence is spent. -/
+
+theorem step_over_nil (w : WSt) (s : WStk → List WSym) (h : s .cand = []) :
+    TM2.step wProgram (wcfg .over w s) = some (whlt { w with sym := none } s) := by
+  show some (TM2.stepAux (wProgram .over) w s) = _
+  simp only [wProgram, TM2.stepAux, h, List.head?_nil, List.tail_nil]
+  rw [upd_self h]
+  rfl
+
+theorem step_over_cons (w : WSt) (s : WStk → List WSym) (x : WSym) (xs : List WSym)
+    (h : s .cand = x :: xs) :
+    TM2.step wProgram (wcfg .over w s) = some (wcfg .f1 { w with sym := some x } s) := by
+  show some (TM2.stepAux (wProgram .over) w s) = _
+  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, Option.isNone_some,
+    Bool.cond_false, Option.getD_some, Function.update_self, Function.update_idem]
+  rw [← h, upd_id]
+  rfl
+
+theorem step_f3b (w : WSt) (s : WStk → List WSym) :
+    TM2.step wProgram (wcfg .f3b w s)
+      = some (wcfg .f4 w (Function.update s .cand (WSym.ssep :: s .cand))) := by
+  show some (TM2.stepAux (wProgram .f3b) w s) = _
+  simp only [wProgram, TM2.stepAux]
+  rfl
+
+theorem step_scanStore_nil {src dst : WStk} {self cont L : WLbl}
+    (hL : wProgram L = scanStore src dst self cont) (w : WSt) (s : WStk → List WSym)
+    (h : s src = []) :
+    TM2.step wProgram (wcfg L w s) = some (wcfg cont { w with sym := none } s) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  rw [hL, scanStore]
+  simp only [TM2.stepAux, h, List.head?_nil, List.tail_nil]
+  rw [upd_self h]
+  rfl
+
+theorem step_scanStore_ssep {src dst : WStk} {self cont L : WLbl}
+    (hL : wProgram L = scanStore src dst self cont) (w : WSt) (s : WStk → List WSym)
+    (xs : List WSym) (h : s src = WSym.ssep :: xs) :
+    TM2.step wProgram (wcfg L w s)
+      = some (wcfg cont { w with sym := some .ssep } (Function.update s src xs)) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  rw [hL, scanStore]
+  simp only [TM2.stepAux, h, List.head?_cons, List.tail_cons]
+  rfl
+
+theorem step_scanStore_other {src dst : WStk} {self cont L : WLbl}
+    (hL : wProgram L = scanStore src dst self cont) (hne : src ≠ dst) (w : WSt)
+    (s : WStk → List WSym) (x : WSym) (hx : x ≠ WSym.ssep) (xs : List WSym)
+    (h : s src = x :: xs) :
+    TM2.step wProgram (wcfg L w s)
+      = some (wcfg self { w with sym := some x }
+          (Function.update (Function.update s src xs) dst (x :: s dst))) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  have hb : ((some x) == some WSym.ssep) = false := by
+    simp only [beq_eq_false_iff_ne, ne_eq, Option.some.injEq]
+    exact hx
+  rw [hL, scanStore]
+  simp only [TM2.stepAux, h, List.head?_cons, List.tail_cons, hb, Option.isNone_some,
+    Bool.cond_false, Option.getD_some]
+  rw [Function.update_of_ne (Ne.symm hne)]
+  rfl
+
+/-- **One store of the sequence, taken off**: its symbols move to the scratch stack and the
+store separator is consumed. -/
+theorem scanStore_run {src dst : WStk} {self cont : WLbl}
+    (hL : wProgram self = scanStore src dst self cont) (hne : src ≠ dst) :
+    ∀ (xs : List WSym), (∀ x ∈ xs, x ≠ WSym.ssep) →
+      ∀ (rest : List WSym) (w : WSt) (s : WStk → List WSym),
+      s src = xs ++ WSym.ssep :: rest →
+      ∃ (w' : WSt), RunsTo wProgram (xs.length + 1) (wcfg self w s)
+        (wcfg cont w' (Function.update (Function.update s src rest) dst
+          (xs.reverse ++ s dst))) := by
+  intro xs
+  induction xs with
+  | nil =>
+    intro _ rest w s hs
+    refine ⟨{ w with sym := some .ssep }, ?_⟩
+    have h := RunsTo.one (step_scanStore_ssep hL w s rest (by simpa using hs))
+    have hd : Function.update (Function.update s src rest) dst (s dst)
+        = Function.update s src rest := by
+      have hval : (Function.update s src rest) dst = s dst :=
+        Function.update_of_ne (Ne.symm hne) _ _
+      rw [← hval, upd_id]
+    simpa [hd] using h
+  | cons x xs ih =>
+    intro hxs rest w s hs
+    have hx : x ≠ WSym.ssep := hxs x (List.mem_cons_self ..)
+    have hxs' : ∀ y ∈ xs, y ≠ WSym.ssep := fun y hy => hxs y (List.mem_cons_of_mem x hy)
+    have h1 := step_scanStore_other hL hne w s x hx (xs ++ WSym.ssep :: rest)
+      (by simpa using hs)
+    set s' := Function.update (Function.update s src (xs ++ WSym.ssep :: rest)) dst
+      (x :: s dst) with hs'def
+    have hsrc' : s' src = xs ++ WSym.ssep :: rest := by
+      rw [hs'def, Function.update_of_ne hne, Function.update_self]
+    have hdst' : s' dst = x :: s dst := by rw [hs'def, Function.update_self]
+    obtain ⟨w', h2⟩ := ih hxs' rest { w with sym := some x } s' hsrc'
+    rw [hdst'] at h2
+    have heq : Function.update (Function.update s' src rest) dst (xs.reverse ++ (x :: s dst))
+        = Function.update (Function.update s src rest) dst ((x :: xs).reverse ++ s dst) := by
+      funext y
+      by_cases hy1 : y = dst
+      · subst hy1
+        simp [List.reverse_cons]
+      · by_cases hy2 : y = src
+        · subst hy2
+          simp [hy1, hs'def]
+        · simp [hy1, hy2, hs'def]
+    rw [heq] at h2
+    refine ⟨w', ?_⟩
+    rw [show (x :: xs).length + 1 = 1 + (xs.length + 1) from by
+      simp only [List.length_cons]; omega]
+    exact RunsTo.trans (RunsTo.one h1) h2
+
+theorem storeSyms_no_ssep :
+    ∀ (rs : List (List Tok)), ∀ x ∈ storeSyms rs, x ≠ WSym.ssep := by
+  intro rs
+  induction rs with
+  | nil => intro x hx; simp [storeSyms] at hx
+  | cons r rs ih =>
+    intro x hx
+    rw [storeSyms_cons] at hx
+    rcases List.mem_append.1 hx with h | h
+    · rw [recSyms] at h
+      rcases List.mem_append.1 h with h' | h'
+      · obtain ⟨t, _, ht⟩ := List.mem_map.1 h'
+        rw [← ht]
+        exact fun hc => by simp at hc
+      · rw [List.mem_singleton] at h'
+        rw [h']
+        exact fun hc => by simp at hc
+    · exact ih x h
+
 end Silmaril.Proofs.Computability.Pds.Store
