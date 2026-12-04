@@ -2758,4 +2758,194 @@ theorem outer_run (W : Nat) (st sb cb : List WSym) :
       rw [hjp, List.append_assoc]
       exact RunsTo.trans (RunsTo.trans (RunsTo.trans h1 h2) h3) h4
 
+theorem joinPairs_length (as bs : List (List Bool)) :
+    (joinPairs as bs).length = as.length * bs.length := by
+  induction as with
+  | nil => simp [joinPairs]
+  | cons a as ih =>
+    rw [joinPairs, List.flatMap_cons, ← joinPairs, List.length_append, List.length_map, ih,
+      List.length_cons, Nat.succ_mul]
+    omega
+
+/-- **The binary join.** Both stores of alternatives are consumed and the candidate stack holds
+one record per pair — so the configuration the candidate loop is handed has nothing on it but
+the accumulator and those records. -/
+theorem join_run (W : Nat) (as bs : List (List Bool)) (ha : ∀ a ∈ as, a.length = W)
+    (hb : ∀ b ∈ bs, b.length = W) (st sb cb cnd : List WSym) :
+    ∃ (j : Nat) (w' : WSt), j ≤ joinBound W as.length bs.length ∧
+      RunsTo wProgram j
+        (wcfg .jo1 wStart (wska [] [] st sb cnd cb (storeSyms (as.map maskToks)) []
+          (storeSyms (bs.map maskToks)) []))
+        (wcfg .loop w' (wska [] [] st sb
+          (storeSyms ((joinPairs as bs).reverse.map maskToks) ++ cnd) cb [] [] [] [])) := by
+  obtain ⟨j1, w1, hj1, h1⟩ := outer_run W st sb cb as ha bs hb cnd wStart
+  have h2 := drain_run (src := WStk.npre) (self := WLbl.jdone) (cont := WLbl.loop) rfl
+    (storeSyms (bs.map maskToks)) w1
+    (wska [] [] st sb (storeSyms ((joinPairs as bs).reverse.map maskToks) ++ cnd) cb [] []
+      (storeSyms (bs.map maskToks)) []) rfl
+  simp only [wska_npre] at h2
+  have hbl : (storeSyms (bs.map maskToks)).length ≤ bs.length * (W + 1) := by
+    have h := storeSyms_length_le W (bs.map maskToks) (by
+      intro r hr
+      obtain ⟨b, hbm, hbr⟩ := List.mem_map.1 hr
+      rw [← hbr, maskToks, List.length_map, hb b hbm])
+    rw [List.length_map] at h
+    exact h
+  refine ⟨j1 + ((storeSyms (bs.map maskToks)).length + 1), _, ?_, RunsTo.trans h1 h2⟩
+  rw [joinBound]
+  omega
+
+/-- **One fold step**: the join, then the candidate loop that deduplicates its records into the
+accumulator. -/
+theorem joinStep_run (W : Nat) (as bs : List (List Bool)) (acc : List (List Tok))
+    (ha : ∀ a ∈ as, a.length = W) (hb : ∀ b ∈ bs, b.length = W)
+    (hacc : ∀ r ∈ acc, r.length ≤ W) :
+    ∃ (j : Nat) (w' : WSt), j ≤ joinStepBound W as.length bs.length acc.length ∧
+      RunsTo wProgram j
+        (wcfg .jo1 wStart (wska [] [] (storeSyms acc) [] [] [] (storeSyms (as.map maskToks)) []
+          (storeSyms (bs.map maskToks)) []))
+        (wcfg .over w' (wsk [] [] (storeSyms
+          (insertAllRec ((joinPairs as bs).reverse.map maskToks) acc)) [] [] [])) := by
+  obtain ⟨j1, w1, hj1, h1⟩ := join_run W as bs ha hb (storeSyms acc) [] [] []
+  simp only [List.append_nil] at h1
+  have hwidth : ∀ c ∈ ((joinPairs as bs).reverse.map maskToks), c.length ≤ W := by
+    intro c hc
+    obtain ⟨m, hm, hmc⟩ := List.mem_map.1 hc
+    have hm' : m ∈ joinPairs as bs := List.mem_reverse.1 hm
+    rw [joinPairs, List.mem_flatMap] at hm'
+    obtain ⟨a, hain, hb'⟩ := hm'
+    obtain ⟨b, hbin, hor⟩ := List.mem_map.1 hb'
+    rw [← hmc, maskToks, List.length_map, ← hor, orMask_length a b (by
+      rw [ha a hain, hb b hbin]), ha a hain]
+  obtain ⟨j2, w2, hj2, h2⟩ := union_run W ((joinPairs as bs).reverse.map maskToks) acc [] w1
+    hacc hwidth (by simp)
+  have hlen : ((joinPairs as bs).reverse.map maskToks).length = as.length * bs.length := by
+    rw [List.length_map, List.length_reverse, joinPairs_length]
+  rw [hlen] at hj2
+  refine ⟨j1 + j2, w2, ?_, ?_⟩
+  · rw [joinStepBound]
+    omega
+  · rw [wsk_eq] at h2 ⊢
+    exact RunsTo.trans h1 h2
+
+/-! ## Masks are canonical sets
+
+The bridge back to `Obligation.joinStep`: the or of two masks is the mask of the union, and a
+mask denotes the canonical set of the declarations whose bit is set. -/
+
+theorem maskFor_length (states T : List (Nat ⊕ Nat)) :
+    (maskFor states T).length = states.length := List.length_map ..
+
+theorem maskToks_length (m : List Bool) : (maskToks m).length = m.length := List.length_map ..
+
+theorem toMask_maskToks (m : List Bool) : toMask (maskToks m) = m := by
+  rw [toMask, maskToks, List.map_map]
+  induction m with
+  | nil => rfl
+  | cons b m ih =>
+    rw [List.map_cons, ih]
+    cases b <;> rfl
+
+/-- **The or of two masks is the mask of the union.** -/
+theorem orMask_maskFor (states T U : List (Nat ⊕ Nat)) :
+    orMask (maskFor states T) (maskFor states U) = maskFor states (T ++ U) := by
+  rw [maskFor, maskFor, maskFor]
+  induction states with
+  | nil => rfl
+  | cons q qs ih =>
+    rw [List.map_cons, List.map_cons, List.map_cons, orMask_cons, ih]
+    congr 1
+    by_cases h : q ∈ T
+    · simp [h]
+    · by_cases h' : q ∈ U
+      · simp [h, h']
+      · simp [h, h', List.mem_append]
+
+/-- **A mask denotes the canonical set of the declarations whose bit is set.** -/
+theorem maskOf_maskFor (states T : List (Nat ⊕ Nat)) :
+    maskOf states (maskFor states T) = Saturation.canon states T := by
+  induction states with
+  | nil => rfl
+  | cons q qs ih =>
+    have hm : maskFor (q :: qs) T = decide (q ∈ T) :: maskFor qs T := by
+      rw [maskFor, maskFor, List.map_cons]
+    rw [hm, Saturation.canon, List.filter_cons]
+    by_cases h : q ∈ T
+    · simp only [h, decide_true, ite_true, maskOf, ih, Saturation.canon]
+    · simp only [h, decide_false, Bool.false_eq_true, ite_false, maskOf, ih,
+        Saturation.canon]
+
+theorem mem_joinPairs (as bs : List (List Bool)) (m : List Bool) :
+    m ∈ joinPairs as bs ↔ ∃ a ∈ as, ∃ b ∈ bs, m = orMask a b := by
+  rw [joinPairs, List.mem_flatMap]
+  constructor
+  · intro ⟨a, ha, hb⟩
+    obtain ⟨b, hbm, hor⟩ := List.mem_map.1 hb
+    exact ⟨a, ha, b, hbm, hor.symm⟩
+  · intro ⟨a, ha, b, hb, hor⟩
+    exact ⟨a, ha, List.mem_map.2 ⟨b, hb, hor.symm⟩⟩
+
+/-- **The join is `Obligation.joinStep`, member for member.** The machine enumerates the masks
+of exactly the canonical unions the fold step calls for. -/
+theorem joinStep_masks (states : List (Nat ⊕ Nat)) (accSets optSets : List (List (Nat ⊕ Nat)))
+    (T : List (Nat ⊕ Nat)) :
+    T ∈ Obligation.joinStep states accSets optSets ↔
+      ∃ m ∈ joinPairs (accSets.map (maskFor states)) (optSets.map (maskFor states)),
+        T = maskOf states m := by
+  rw [Obligation.mem_joinStep_iff]
+  constructor
+  · intro ⟨a, ha, o, ho, hT⟩
+    refine ⟨orMask (maskFor states a) (maskFor states o), ?_, ?_⟩
+    · exact (mem_joinPairs _ _ _).2 ⟨maskFor states a, List.mem_map_of_mem ha,
+        maskFor states o, List.mem_map_of_mem ho, rfl⟩
+    · rw [orMask_maskFor, maskOf_maskFor, hT]
+  · intro ⟨m, hm, hT⟩
+    obtain ⟨a', ha', b', hb', hm'⟩ := (mem_joinPairs _ _ _).1 hm
+    obtain ⟨a, ha, hae⟩ := List.mem_map.1 ha'
+    obtain ⟨o, ho, hoe⟩ := List.mem_map.1 hb'
+    refine ⟨a, ha, o, ho, ?_⟩
+    rw [hT, hm', ← hae, ← hoe, orMask_maskFor, maskOf_maskFor]
+
+/-! ## The accumulator's cap
+
+A deduplicated store of masks denotes a deduplicated list of canonical sets, so
+`Obligation.length_le_two_pow` caps it: **however many pairs the join enumerated**, what a fold
+carries from one step to the next is at most `2 ^ states.length` records. -/
+
+theorem maskFor_canon (states T : List (Nat ⊕ Nat)) :
+    maskFor states (Saturation.canon states T) = maskFor states T := by
+  rw [maskFor, maskFor]
+  refine List.map_congr_left (fun q hq => ?_)
+  rw [Saturation.canon]
+  simp only [decide_eq_decide, List.mem_filter, decide_eq_true_eq]
+  constructor
+  · intro h
+    exact h.2
+  · intro h
+    exact ⟨hq, h⟩
+
+/-- **The cap.** -/
+theorem join_length_le_two_pow (states : List (Nat ⊕ Nat)) (l : List (List Tok))
+    (hnodup : l.Nodup) (hmask : ∀ r ∈ l, ∃ T, r = maskToks (maskFor states T)) :
+    l.length ≤ 2 ^ states.length := by
+  have hinj : ∀ r₁ ∈ l, ∀ r₂ ∈ l,
+      maskOf states (toMask r₁) = maskOf states (toMask r₂) → r₁ = r₂ := by
+    intro r₁ h₁ r₂ h₂ heq
+    obtain ⟨T₁, hT₁⟩ := hmask r₁ h₁
+    obtain ⟨T₂, hT₂⟩ := hmask r₂ h₂
+    rw [hT₁, hT₂, toMask_maskToks, toMask_maskToks, maskOf_maskFor, maskOf_maskFor] at heq
+    rw [hT₁, hT₂, ← maskFor_canon states T₁, ← maskFor_canon states T₂, heq]
+  have hmap : (l.map (fun r => maskOf states (toMask r))).Nodup :=
+    List.Nodup.map_on (fun r₁ h₁ r₂ h₂ h => hinj r₁ h₁ r₂ h₂ h) hnodup
+  have hcanon : ∀ T ∈ l.map (fun r => maskOf states (toMask r)),
+      T = Saturation.canon states T := by
+    intro T hT
+    obtain ⟨r, hr, hrT⟩ := List.mem_map.1 hT
+    obtain ⟨T', hT'⟩ := hmask r hr
+    rw [← hrT, hT', toMask_maskToks, maskOf_maskFor]
+    exact (Obligation.canon_idem states T').symm
+  have h := Obligation.length_le_two_pow (states := states) hmap hcanon
+  rw [List.length_map] at h
+  exact h
+
 end Silmaril.Proofs.Computability.Pds.Store
