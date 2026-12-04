@@ -2211,47 +2211,6 @@ return setting the carry flag and the accumulator lifted off the frame into the 
 def targetJoinAccBound (W SM KQ NB SPT LOC SA : Nat) : Nat :=
   targetJoinBound W SM KQ NB SPT LOC + (2 * SA + 3)
 
-/-- **The slice, with the continuation asked for**: the same slice, plus the carried
-accumulator moved off the store stack and into the frame below the continuation's mark — which is
-where the route finds it, and why the accumulator never has to be carried on a stack the word
-driver uses. `SA` is the accumulator's serialized symbols. -/
-def ruleSliceAccBound (SM SL HD N LS SA : Nat) : Nat :=
-  ruleSliceBound SM SL HD N LS + (2 * SA + 3)
-
-/-- **One turn of the target loop's own frame work**: the declaration records and the frozen
-table parked, the rule's source and popped symbol moved aside, one unit of the count taken, and
-the frame rebuilt for the rule step — the records duplicated, one copy for the base builder and
-one for the driver. `HD2` is the head above this target's location. -/
-def targetLoopStepBound (SM SL HD2 : Nat) : Nat := 4 * SM + 2 * SL + 2 * HD2 + 12
-
-/-- **The count spent**: the same dig, then the rule's head, the frozen table and the records
-handed back, and the halt. -/
-def targetLoopHaltBound (SM SL HD2 : Nat) : Nat := 2 * SM + 2 * SL + 2 * HD2 + 9
-
-/-- **One whole iteration of the target loop**: the loop's frame work, the slice with the
-accumulator written into the frame, the word turned around, the base layer, the dynamic program up
-to its finish's dispatch, the route, the target step with the carried accumulator, and the spent
-suffix table dropped. -/
-def targetIterBound (W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K SW LEN HD HD2 LOC LS
-    SA : Nat) : Nat :=
-  targetLoopStepBound SM SL HD2
-    + (ruleSliceAccBound SM SL HD LEN LS SA
-      + (wordPrepBound SM SL LT SW LEN
-        + (baseBound W SM KQ
-          + ((LEN * wordStepBound W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K SW
-                + wordPreBound SM SL SP)
-            + ((SM + 2)
-              + (targetRouteBound SM SL HD2 LOC SA
-                + (targetJoinAccBound W SM KQ NB SP LOC SA + (2 * SP + 2))))))))
-
-/-- **The whole loop**: one iteration per target, then the count found spent. Polynomial in the
-serialized record and the declarations, with the single exponential the canonical store cap
-already carries. -/
-def targetLoopBound (W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K SW LEN HD HD2 LOC LS SA
-    NTG : Nat) : Nat :=
-  NTG * targetIterBound W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K SW LEN HD HD2 LOC LS SA
-    + targetLoopHaltBound SM SL HD2
-
 /-- **The head of a rule record**, in tokens: the source, the popped symbol, the target count and
 the first target's location — kept whole, so a continuation can read the rule it came from. -/
 def ruleHeadSyms (source pop ntg loc : Nat) : List WSym :=
@@ -2309,5 +2268,46 @@ already carries inside `layerBound`. -/
 def wordBound (W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K SW LEN : Nat) : Nat :=
   LEN * wordStepBound W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K SW
     + wordFinishBound SM SL SP
+
+/-- **The slice, with the continuation asked for**: the same slice, plus the carried
+accumulator moved off the store stack and into the frame below the continuation's mark — which is
+where the route finds it, and why the accumulator never has to be carried on a stack the word
+driver uses. `SA` is the accumulator's serialized symbols. -/
+def ruleSliceAccBound (SM SL HD N LS SA : Nat) : Nat :=
+  ruleSliceBound SM SL HD N LS + (2 * SA + 3)
+
+/-- **One turn of the target loop's own frame work**: the declaration records and the frozen
+table parked, the rule's source and popped symbol moved aside, one unit of the count taken, and
+the frame rebuilt for the rule step — the records duplicated, one copy for the base builder and
+one for the driver. `HD2` is the head above this target's location. -/
+def targetLoopStepBound (SM SL HD2 : Nat) : Nat := 4 * SM + 2 * SL + 2 * HD2 + 12
+
+/-- **The count spent**: the same dig, then the rule's head, the frozen table and the records
+handed back, and the halt. -/
+def targetLoopHaltBound (SM SL HD2 : Nat) : Nat := 2 * SM + 2 * SL + 2 * HD2 + 9
+
+/-- **One whole iteration of the target loop**: the loop's frame work, the slice with the
+accumulator written into the frame, the word turned around, the base layer, the dynamic program up
+to its finish's dispatch, the route, the target step with the carried accumulator, and the spent
+suffix table dropped. -/
+def targetIterBound (W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K SW LEN HD HD2 LOC LS
+    SA : Nat) : Nat :=
+  targetLoopStepBound SM SL HD2
+    + (ruleSliceAccBound SM SL HD LEN LS SA
+      + (wordPrepBound SM SL LT SW LEN
+        + (baseBound W SM KQ
+          + ((LEN * wordStepBound W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K SW
+                + wordPreBound SM SL SP)
+            + ((SM + 2)
+              + (targetRouteBound SM SL HD2 LOC SA
+                + (targetJoinAccBound W SM KQ NB SP LOC SA + (2 * SP + 2))))))))
+
+/-- **The whole loop**: one iteration per target, then the count found spent. Polynomial in the
+serialized record and the declarations, with the single exponential the canonical store cap
+already carries. -/
+def targetLoopBound (W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K SW LEN HD HD2 LOC LS SA
+    NTG : Nat) : Nat :=
+  NTG * targetIterBound W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K SW LEN HD HD2 LOC LS SA
+    + targetLoopHaltBound SM SL HD2
 
 end Silmaril.Computability.Pds.Store
