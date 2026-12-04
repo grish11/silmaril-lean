@@ -362,8 +362,10 @@ inductive WLbl where
   | u6
   /-- mark their end, -/
   | u7
-  /-- and put the declarations back on top. -/
+  /-- put the declarations back on top, -/
   | u8
+  /-- and mark the empty slot the first mask is filed into. -/
+  | u9
   /-- **One tail per edge**: duplicate the declaration records, -/
   | t0
   /-- look: another tail, or the end of them, -/
@@ -392,16 +394,18 @@ inductive WLbl where
   | t12
   /-- **The tails are spent**: drop the spare copy of the declarations, -/
   | e0
-  /-- move the slot aside, -/
+  /-- take the slot's mark off, -/
   | e1
-  /-- make it the store, -/
+  /-- move the slot aside, -/
   | e2
-  /-- mark the declarations' end, -/
+  /-- make it the store, -/
   | e3
-  /-- put them back above the frozen table, -/
+  /-- mark the declarations' end, -/
   | e4
-  /-- and halt with the slot. -/
+  /-- put them back above the frozen table, -/
   | e5
+  /-- and halt with the slot. -/
+  | e6
   deriving DecidableEq, Repr
 
 set_option maxRecDepth 8000 in
@@ -414,7 +418,7 @@ instance : Fintype WLbl where
     .m9, .m10, .x1, .x2, .x3, .y0, .d0, .d1, .d2, .d3, .d4, .d5, .d6, .d7, .z0, .s0, .s1,
     .s2, .c0, .c1, .c2, .c3, .c4, .c5, .c6, .c7, .c8, .gmv0, .u0, .u1, .u2, .u3, .u4, .u5, .u6,
     .u7, .u8, .t0, .t1, .t2, .t3, .t4, .t5, .t6, .t7, .t8, .t9, .t10, .t11, .t12, .e0, .e1,
-    .e2, .e3, .e4, .e5}
+    .e2, .e3, .e4, .e5, .e6, .u9}
   complete := by intro x; cases x <;> decide
 
 instance : Inhabited WLbl := ⟨.cmp⟩
@@ -872,7 +876,8 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .u5 => xfer .out .obk .u5 .u6 (fun w => { w with sym := none })
   | .u6 => xfer .obk .cand .u6 .u7 (fun w => { w with sym := none })
   | .u7 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .u8)
-  | .u8 => xfer .sbk .cand .u8 .t0 (fun w => { w with sym := none })
+  | .u8 => xfer .sbk .cand .u8 .u9 (fun w => { w with sym := none })
+  | .u9 => TM2.Stmt.push .cbk (fun _ => .esep) (TM2.Stmt.goto fun _ => .t0)
   | .t0 => scanStore2 .cand .sbk .kbk .t0 .t1
   | .t1 => TM2.Stmt.pop .cand (fun w v => { w with sym := v })
       (TM2.Stmt.branch (fun w => w.sym.isNone)
@@ -892,11 +897,12 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .t11 => xfer .obk .cbk .t11 .t12 (fun w => { w with sym := none })
   | .t12 => TM2.Stmt.push .cbk (fun _ => .esep) (TM2.Stmt.goto fun _ => .t0)
   | .e0 => drain .kbk .e0 .e1
-  | .e1 => xfer .cbk .obk .e1 .e2 (fun w => { w with sym := none })
-  | .e2 => xfer .obk .str .e2 .e3 (fun w => { w with sym := none })
-  | .e3 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .e4)
-  | .e4 => xfer .sbk .cand .e4 .e5 (fun w => { w with sym := none })
-  | .e5 => TM2.Stmt.halt
+  | .e1 => TM2.Stmt.pop .cbk (fun w v => { w with sym := v }) (TM2.Stmt.goto fun _ => .e2)
+  | .e2 => xfer .cbk .obk .e2 .e3 (fun w => { w with sym := none })
+  | .e3 => xfer .obk .str .e3 .e4 (fun w => { w with sym := none })
+  | .e4 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .e5)
+  | .e5 => xfer .sbk .cand .e5 .e6 (fun w => { w with sym := none })
+  | .e6 => TM2.Stmt.halt
 
 /-- **The store machine, bundled.** The key stack is the input and the store is the output:
 the operations are run from an explicit configuration, and what they leave on `str` is the
@@ -1327,7 +1333,7 @@ read off the frame, the conversion itself, the splitter's store dropped and the 
 slot. `SM` is the serialized declaration records, `ST` one tail's record, `SS` the splitter's
 store and `W` the declaration count. -/
 def slotStepBound (W NT ST SM SS KQ : Nat) : Nat :=
-  tailMaskBound W NT SS KQ + 3 * SM + 2 * ST + 2 * (W + 1) + SS + 12
+  tailMaskBound W NT SS KQ + 3 * SM + 2 * ST + 2 * (W + 2) + SS + 14
 
 /-- **One declaration's whole slot**: the generation scan over the frozen table — which charges
 the records it passes over as well as the ones it matches — the frame laid down, one conversion

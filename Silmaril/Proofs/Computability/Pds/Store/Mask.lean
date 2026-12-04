@@ -820,4 +820,51 @@ theorem tailMask_machine (states targets : List (Nat ⊕ Nat)) (KQ : Nat)
   simp only [tailMaskBound, splitBound] at hj4 ⊢
   omega
 
+/-- **The converter, continuing**: the same two passes, handing on to the slot builder with the
+mask on the output stack and the slot it is filed into untouched below. -/
+theorem tailMask_cont (states targets : List (Nat ⊕ Nat)) (KQ : Nat)
+    (rest acc : List WSym) (w : WSt) (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ tailMaskBound states.length targets.length (stateStore targets).length KQ ∧
+      RunsTo wProgram j
+        (wcfg .s0 w (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: WSym.tmark :: rest) (WSym.esep :: acc) [] []
+          (tailSyms targets ++ [WSym.sep]) []))
+        (wcfg .t9 w' (wska [] [] (stateStore targets) [] rest acc
+          (maskSyms (maskFor states targets) ++ [WSym.sep]) [] [] [])) := by
+  have htail : tailSyms targets ++ [WSym.sep]
+      = (encNat targets.length).map WSym.tok
+        ++ ((targets.flatMap encState).map WSym.tok ++ WSym.sep :: []) := by
+    rw [tailSyms, encListWith, List.map_append, List.append_assoc]
+  obtain ⟨w1, h1⟩ := dropNum_run (src := WStk.npre) (self := WLbl.s0) (cont := WLbl.s1) rfl
+    targets.length ((targets.flatMap encState).map WSym.tok ++ WSym.sep :: []) w
+    (wska [] [] [] [] (stateStore states ++ WSym.ssep :: WSym.tmark :: rest)
+      (WSym.esep :: acc) [] [] (tailSyms targets ++ [WSym.sep]) [])
+    (by rw [wska_at_npre, htail])
+  rw [wska_npre] at h1
+  obtain ⟨w2, h2⟩ := split_run (targets.flatMap encState) [] w1
+    (wska [] [] [] [] (stateStore states ++ WSym.ssep :: WSym.tmark :: rest)
+      (WSym.esep :: acc) [] []
+      ((targets.flatMap encState).map WSym.tok ++ WSym.sep :: []) []) (wska_at_npre ..)
+  simp only [wska_at_pbk, wska_npre, wska_pbk, List.append_nil, splitToks_states] at h2
+  have h3 := xfer_run (src := WStk.pbk) (dst := WStk.str) (self := WLbl.s2) (cont := WLbl.c0)
+    (upd := fun _ => ({ sym := none, eq := true, hit := false } : WSt)) rfl (by decide)
+    (stateStore targets).reverse w2
+    (wska [] [] [] [] (stateStore states ++ WSym.ssep :: WSym.tmark :: rest)
+      (WSym.esep :: acc) [] [] [] (stateStore targets).reverse) rfl
+  simp only [wska_at_str, wska_pbk, wska_str, List.reverse_reverse, List.append_nil] at h3
+  obtain ⟨j4, w4, hj4, h4⟩ := mask_run_cont states targets KQ acc rest
+    ({ sym := none, eq := true, hit := false } : WSt) hKQ
+  have c1 := RunsTo.trans h1 h2
+  have c2 := RunsTo.trans c1 h3
+  have hchain := RunsTo.trans c2 h4
+  refine ⟨_, _, ?_, hchain⟩
+  have hlen := stateStore_length targets
+  have hrev : (stateStore targets).reverse.length = (stateStore targets).length :=
+    List.length_reverse ..
+  have hmap : ((targets.flatMap encState).map WSym.tok).length
+      = (targets.flatMap encState).length := List.length_map ..
+  simp only [tailMaskBound, splitBound] at hj4 ⊢
+  omega
+
 end Silmaril.Proofs.Computability.Pds.Store
