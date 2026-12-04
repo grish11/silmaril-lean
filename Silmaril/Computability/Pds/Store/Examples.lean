@@ -248,7 +248,7 @@ table with the round's candidates inserted. -/
 def robs (c0 : TM2.Cfg wAlph WLbl WSt) (n : Nat) : Option (Bool × List WSym) :=
   (runSteps wProgram n c0).map fun c => (c.l.isNone, c.stk WStk.str)
 
-example : robs (genEntry gk gp gA0.edges) 709
+example : robs (genEntry gk gp gA0.edges) 710
     = some (true, edgeStore (insertAll (genEdges (Sum.inl 1) 0 2 3 gA0.edges).reverse
       gA0.edges)) := by decide
 
@@ -266,18 +266,18 @@ example : (Saturation.satStep gstates ⟨[grule]⟩ gA0).edges.all
 
 /-- **Duplicate suppression after generation**: a table that already contains the candidate the
 round derives from it grows by nothing. -/
-example : robs (genEntry gk gp [eA, ⟨Sum.inl 2, 3, [Sum.inr 0]⟩]) 264
+example : robs (genEntry gk gp [eA, ⟨Sum.inl 2, 3, [Sum.inr 0]⟩]) 265
     = some (true, edgeStore [eA, ⟨Sum.inl 2, 3, [Sum.inr 0]⟩]) := by decide
 
 example : insertAll (genEdges (Sum.inl 1) 0 2 3 [eA, ⟨Sum.inl 2, 3, [Sum.inr 0]⟩]).reverse
       [eA, ⟨Sum.inl 2, 3, [Sum.inr 0]⟩] = [eA, ⟨Sum.inl 2, 3, [Sum.inr 0]⟩] := by decide
 
 /-- **The dead round**: nothing generated, nothing inserted. -/
-example : robs (genEntry (edgeHead (Sum.inl 9) 0) gp gA0.edges) 123
+example : robs (genEntry (edgeHead (Sum.inl 9) 0) gp gA0.edges) 124
     = some (true, edgeStore gA0.edges) := by decide
 
 /-- And the empty round. -/
-example : robs (genEntry gk gp []) 23 = some (true, []) := by decide
+example : robs (genEntry gk gp []) 24 = some (true, []) := by decide
 
 example : roundBound 12 gk.length gp.length gA0.edges.length = 5880 := by decide
 

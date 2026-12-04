@@ -150,11 +150,13 @@ theorem gen_run (W : Nat) (k p : List Tok) (rs : List (List Tok)) (cd : List WSy
 /-- **The handover**: the generated records are moved twice, so their symbols keep their order,
 and the new head is dropped — the candidate loop is entered with nothing but the table and the
 candidates. -/
-theorem genMove_run (ky st cd ou np : List WSym) (w : WSt) :
-    ∃ (w' : WSt), RunsTo wProgram (ou.length + 1 + (ou.length + 1) + (np.length + 1))
-      (wcfg .gmv w (wska ky [] st [] cd [] ou [] np []))
-      (wcfg .loop w' (wsk ky [] st [] (ou ++ cd) [])) :=
-  Proofs.Computability.Pds.Store.genMove_run ky st cd ou np w
+theorem genMove_run (ky st cd ou np : List WSym) (w : WSt)
+    (hcd : ∀ x ∈ cd.head?, x ≠ WSym.gmark) :
+    ∃ (w' : WSt),
+      RunsTo wProgram (1 + (ou.length + 1) + (ou.length + 1) + (np.length + 1))
+        (wcfg .gmv w (wska ky [] st [] cd [] ou [] np []))
+        (wcfg .loop w' (wsk ky [] st [] (ou ++ cd) [])) :=
+  Proofs.Computability.Pds.Store.genMove_run ky st cd ou np w hcd
 
 /-- **One machine round**: generate from the frozen table, hand the candidates over, and union
 them in — duplicates suppressed by `insert`. -/
@@ -1136,7 +1138,8 @@ theorem bit_run (targets : List (Nat ⊕ Nat)) (q : Nat ⊕ Nat) (qs : List (Nat
 /-- **The mask, written**: one bit per declaration, in declaration order, then the record laid
 down — with the target store restored exactly. -/
 theorem mask_run (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (tl : List WSym) (w : WSt)
-    (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ) :
+    (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ)
+    (htl : ∀ x ∈ tl.head?, x ≠ WSym.tmark) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ maskBound states.length (stateStore targets).length KQ targets.length ∧
       RunsTo wProgram j
@@ -1144,14 +1147,15 @@ theorem mask_run (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (tl : List WSy
           (stateStore states ++ WSym.ssep :: tl) [] [] [] [] []))
         (whlt w' (wska [] [] (stateStore targets) [] tl []
           (maskSyms (maskFor states targets) ++ [WSym.sep]) [] [] [])) :=
-  Proofs.Computability.Pds.Store.mask_run states targets KQ tl w hKQ
+  Proofs.Computability.Pds.Store.mask_run states targets KQ tl w hKQ htl
 
 /-- **From an edge's obligation tail to its mask, as one machine run.** The tail is exactly what
 `Encode.encEdge` puts after the head the generation scan matches (`Thms.edgeHead_prefix` **is**
 `Obligation.edgesFrom`), and what comes out is exactly `maskFor states targets` — the element
 `edgeMasks` holds for that edge, written by the machine rather than supplied. -/
 theorem tailMask_machine (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (tl : List WSym)
-    (w : WSt) (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ) :
+    (w : WSt) (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ)
+    (htl : ∀ x ∈ tl.head?, x ≠ WSym.tmark) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ tailMaskBound states.length targets.length (stateStore targets).length KQ ∧
       RunsTo wProgram j
@@ -1159,7 +1163,7 @@ theorem tailMask_machine (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (tl : 
           (tailSyms targets ++ [WSym.sep]) []))
         (whlt w' (wska [] [] (stateStore targets) [] tl []
           (maskSyms (maskFor states targets) ++ [WSym.sep]) [] [] [])) :=
-  Proofs.Computability.Pds.Store.tailMask_machine states targets KQ tl w hKQ
+  Proofs.Computability.Pds.Store.tailMask_machine states targets KQ tl w hKQ htl
 
 /-! ## The simulation
 

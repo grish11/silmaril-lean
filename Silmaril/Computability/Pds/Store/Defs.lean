@@ -344,6 +344,8 @@ inductive WLbl where
   | c7
   /-- The mask is written: halt, or hand on. -/
   | c8
+  /-- The handover's first pass, when the slot builder's mark is absent. -/
+  | gmv0
   /-- **Building one declaration's slot**: drop the key the scan matched with, -/
   | u0
   /-- park the declaration records, -/
@@ -410,7 +412,7 @@ instance : Fintype WLbl where
     .jb2, .jdone, .f1, .f2, .f3, .f3b, .f4, .sl0, .sl1, .sl2, .sl3, .sl4, .sl5, .q0, .q1,
     .q2, .q3, .q4, .q5, .q6, .q7, .q8, .q9, .q10, .m1, .m2, .m3, .m4, .m5, .m6, .m7, .m8,
     .m9, .m10, .x1, .x2, .x3, .y0, .d0, .d1, .d2, .d3, .d4, .d5, .d6, .d7, .z0, .s0, .s1,
-    .s2, .c0, .c1, .c2, .c3, .c4, .c5, .c6, .c7, .c8, .u0, .u1, .u2, .u3, .u4, .u5, .u6,
+    .s2, .c0, .c1, .c2, .c3, .c4, .c5, .c6, .c7, .c8, .gmv0, .u0, .u1, .u2, .u3, .u4, .u5, .u6,
     .u7, .u8, .t0, .t1, .t2, .t3, .t4, .t5, .t6, .t7, .t8, .t9, .t10, .t11, .t12, .e0, .e1,
     .e2, .e3, .e4, .e5}
   complete := by intro x; cases x <;> decide
@@ -696,9 +698,10 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
       (TM2.Stmt.branch (fun w => w.sym == some .gmark)
         (TM2.Stmt.goto fun _ => .u0)
         (TM2.Stmt.branch (fun w => w.sym.isNone)
-          (xfer .out .obk .gmv .gmv2 (fun w => { w with sym := none }))
+          (TM2.Stmt.goto fun _ => .gmv0)
           (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep)
-            (xfer .out .obk .gmv .gmv2 (fun w => { w with sym := none })))))
+            (TM2.Stmt.goto fun _ => .gmv0))))
+  | .gmv0 => xfer .out .obk .gmv0 .gmv2 (fun w => { w with sym := none })
   | .gmv2 => xfer .obk .cand .gmv2 .gclr (fun w => { w with sym := none })
   | .gclr => drain .npre .gclr .loop
   -- **The binary join of two stores of alternatives.** The first store's alternatives are on
