@@ -674,32 +674,34 @@ inductive WLbl where
   | n21
   /-- **One target's gather and join**: the target's location taken off the frame, -/
   | j0
-  /-- the suffix table parked, -/
+  /-- laid down as a one-element obligation set: its terminator, -/
   | j1
-  /-- the location laid down as a one-element obligation set: its terminator, -/
-  | j2
   /-- the location itself, -/
+  | j2
+  /-- its tag and the one-element count, -/
   | j3
-  /-- its tag and the count prefix, -/
-  | j4
   /-- the declaration records parked, -/
+  | j4
+  /-- the suffix table moved off the store stack, -/
   | j5
-  /-- this step's own exit mark, -/
+  /-- and into the frame, in order — where the gather will read it, -/
   | j6
-  /-- the records back on top, -/
+  /-- this step's own exit mark and the records' mark, -/
   | j7
-  /-- and the writer's accumulator mark — then the mask is written. -/
+  /-- the records back on top, -/
   | j8
-  /-- **The mask is written**: the splitter's store dropped, -/
+  /-- and the writer's accumulator mark — then the mask is written. -/
   | j9
-  /-- the mask moved off the output stack, -/
+  /-- **The mask is written**: the splitter's store dropped, -/
   | j10
-  /-- its record's terminator dropped, -/
+  /-- the mask moved off the output stack, -/
   | j11
-  /-- the mask made the gather's key, -/
+  /-- its record's terminator dropped, -/
   | j12
-  /-- and the suffix table back on the frame, where the gather reads it. -/
+  /-- the mask made the gather's key, -/
   | j13
+  /-- and the comparison flag cleared — then the gather and its fold. -/
+  | j14
   deriving DecidableEq, Repr
 
 set_option maxRecDepth 8000 in
@@ -720,7 +722,7 @@ instance : Fintype WLbl where
     .b13, .b14, .b15, .bz0, .bz1, .bz2, .bz3, .k0, .k1, .k2, .k3, .k4, .k5, .k6, .k7, .k8,
     .k9, .k10, .k11, .k12, .k13, .k14, .k15, .n0, .n1, .n2, .n3, .n4, .n5, .n6, .n7, .n8,
     .n9, .n10, .n11, .n12, .n13, .n14, .n15, .n16, .n17, .n18, .n19, .n20, .n21, .j0, .j1,
-    .j2, .j3, .j4, .j5, .j6, .j7, .j8, .j9, .j10, .j11, .j12, .j13}
+    .j2, .j3, .j4, .j5, .j6, .j7, .j8, .j9, .j10, .j11, .j12, .j13, .j14}
   complete := by intro x; cases x <;> decide
 
 instance : Inhabited WLbl := ⟨.cmp⟩
@@ -1196,7 +1198,7 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
           (TM2.Stmt.branch (fun w => w.sym == some .nmark)
             (TM2.Stmt.goto fun _ => .b13)
             (TM2.Stmt.branch (fun w => w.sym == some .jmark)
-              (TM2.Stmt.goto fun _ => .j9)
+              (TM2.Stmt.goto fun _ => .j10)
               (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep) TM2.Stmt.halt)))))
   -- **One declaration's slot, from the frozen store.** The generation scan has already matched
   -- the head and left the matching records' tails on the output stack; `u0`–`u8` lay the table,
@@ -1433,23 +1435,24 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   -- selects that location's entry of its own suffix table with, and the gather's fold joins it
   -- into the accumulator — all on this machine, with no mask supplied.
   | .j0 => moveNum .cand .cbk .j0 .j1
-  | .j1 => xfer .str .obk .j1 .j2 (fun w => { w with sym := none })
-  | .j2 => TM2.Stmt.push .npre (fun _ => .sep) (TM2.Stmt.goto fun _ => .j3)
-  | .j3 => xfer .cbk .npre .j3 .j4 (fun w => { w with sym := none })
-  | .j4 => TM2.Stmt.push .npre (fun _ => .tok .l)
+  | .j1 => TM2.Stmt.push .npre (fun _ => .sep) (TM2.Stmt.goto fun _ => .j2)
+  | .j2 => xfer .cbk .npre .j2 .j3 (fun w => { w with sym := none })
+  | .j3 => TM2.Stmt.push .npre (fun _ => .tok .l)
       (TM2.Stmt.push .npre (fun _ => .tok .s)
-        (TM2.Stmt.push .npre (fun _ => .tok .u) (TM2.Stmt.goto fun _ => .j5)))
-  | .j5 => scanStore .cand .sbk .j5 .j6
-  | .j6 => TM2.Stmt.push .cand (fun _ => .jmark)
-      (TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .j7))
-  | .j7 => xfer .sbk .cand .j7 .j8 (fun w => { w with sym := none })
-  | .j8 => TM2.Stmt.push .cbk (fun _ => .esep) (TM2.Stmt.goto fun _ => .s0)
-  | .j9 => drain .str .j9 .j10
-  | .j10 => xfer .out .cbk .j10 .j11 (fun w => { w with sym := none })
-  | .j11 => TM2.Stmt.pop .cbk (fun w v => { w with sym := v })
-      (TM2.Stmt.goto fun _ => .j12)
-  | .j12 => xfer .cbk .key .j12 .j13 (fun w => { w with sym := none })
-  | .j13 => xfer .obk .cand .j13 .sl0
+        (TM2.Stmt.push .npre (fun _ => .tok .u) (TM2.Stmt.goto fun _ => .j4)))
+  | .j4 => scanStore .cand .sbk .j4 .j5
+  | .j5 => xfer .str .obk .j5 .j6 (fun w => { w with sym := none })
+  | .j6 => xfer .obk .cand .j6 .j7 (fun w => { w with sym := none })
+  | .j7 => TM2.Stmt.push .cand (fun _ => .jmark)
+      (TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .j8))
+  | .j8 => xfer .sbk .cand .j8 .j9 (fun w => { w with sym := none })
+  | .j9 => TM2.Stmt.push .cbk (fun _ => .esep) (TM2.Stmt.goto fun _ => .s0)
+  | .j10 => drain .str .j10 .j11
+  | .j11 => xfer .out .cbk .j11 .j12 (fun w => { w with sym := none })
+  | .j12 => TM2.Stmt.pop .cbk (fun w v => { w with sym := v })
+      (TM2.Stmt.goto fun _ => .j13)
+  | .j13 => xfer .cbk .key .j13 .j14 (fun w => { w with sym := none })
+  | .j14 => xfer .obk .cand .j14 .sl0
       (fun _ => ({ sym := none, eq := false, hit := false } : WSt))
 
 /-- **The store machine, bundled.** The key stack is the input and the store is the output:

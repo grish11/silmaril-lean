@@ -1417,4 +1417,198 @@ theorem rule_leadTable (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat
       (ruleHeadSyms source pop ntg loc ++ tail) w1 hW hKQ hSPcap hSW hLT hcs
   exact ⟨j1 + j2, w2, out, by omega, RunsTo.trans h1 h2, hlen, hsem, hok, hnd, hsz⟩
 
+/-! ## One target's gather and join
+
+The suffix table a target's replacement word leads to is on the store stack and the target's
+**location** is on the frame. This turns that location into the one-element obligation set the
+mask writer reads, writes its mask with the **same writer** every other mask comes from, makes
+that mask the key a **keyed gather** selects the location's entry of the table with, and lets the
+gather's own fold join it into the accumulator — deduplicated to the canonical cap. No mask and
+no entry is supplied.
+
+The run ends at `.m1`, the merge the per-state loop already uses, with the table and the frame
+below it untouched: that is the re-entrant point a per-target loop would come back to, and the
+**residual frame** is exactly `layerSyms stores ++ rest`. -/
+
+theorem step_j12 (w : WSt) (s : WStk → List WSym) :
+    TM2.step wProgram (wcfg .j12 w s)
+      = some (wcfg .j13 { w with sym := (s .cbk).head? }
+          (Function.update s .cbk (s .cbk).tail)) := by
+  show some (TM2.stepAux (wProgram .j12) w s) = _
+  simp only [wProgram, TM2.stepAux]
+  rfl
+
+theorem targetJoin_cont (states : List (Nat ⊕ Nat)) (stores : List (List (List Bool)))
+    (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat))) (NB KQ : Nat) (loc : Nat)
+    (rest : List WSym) (w : WSt)
+    (hlenS : stores.length = states.length) (hok : LayerOK states stores NB)
+    (hden : LayerDen states stores ent)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hloc : (encNat loc).length ≤ KQ) :
+    ∃ (j : Nat) (w' : WSt) (res : List (List Bool)),
+      j ≤ targetJoinBound states.length (stateStore states).length KQ NB
+            (layerSyms stores).length (encNat loc).length ∧
+      RunsTo wProgram j
+        (wcfg .j0 w (wska [] [] (layerSyms stores) []
+          ((encNat loc).map WSym.tok ++ (stateStore states ++ WSym.ssep :: rest))
+          [] [] [] [] []))
+        (wcfg .m1 w' (wska [] [] (storeSyms (res.map maskToks)) []
+          (layerSyms stores ++ rest) [] [] [] [] [])) ∧
+      (∀ T, T ∈ Obligation.joinAll states ent (Saturation.canon states [Sum.inl loc])
+          (Obligation.joinStart states) ↔ ∃ m ∈ res, T = maskOf states m) ∧
+      res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧
+      res.length ≤ 2 ^ states.length := by
+  -- the location, taken off the frame and laid down as a one-element obligation set
+  obtain ⟨w0, h0⟩ := moveNum_run (src := WStk.cand) (dst := WStk.cbk) (self := WLbl.j0)
+    (cont := WLbl.j1) rfl (by decide) loc (stateStore states ++ WSym.ssep :: rest) w
+    (wska [] [] (layerSyms stores) []
+      ((encNat loc).map WSym.tok ++ (stateStore states ++ WSym.ssep :: rest)) [] [] [] [] [])
+    rfl
+  simp only [wska_at_cbk, wska_cand, wska_cbk, List.append_nil] at h0
+  have h1 := step_pushc (k := WStk.npre) (x := WSym.sep) (L := WLbl.j1) (L' := WLbl.j2) rfl w0
+    (wska [] [] (layerSyms stores) [] (stateStore states ++ WSym.ssep :: rest)
+      ((encNat loc).map WSym.tok).reverse [] [] [] [])
+  simp only [wska_at_npre, wska_npre] at h1
+  have h2 := xfer_run (src := WStk.cbk) (dst := WStk.npre) (self := WLbl.j2)
+    (cont := WLbl.j3) (upd := fun w => { w with sym := none }) rfl (by decide)
+    ((encNat loc).map WSym.tok).reverse w0
+    (wska [] [] (layerSyms stores) [] (stateStore states ++ WSym.ssep :: rest)
+      ((encNat loc).map WSym.tok).reverse [] [] [WSym.sep] []) rfl
+  simp only [wska_at_npre, wska_cbk, wska_npre, List.reverse_reverse,
+    List.length_reverse] at h2
+  have h3 := step_push3 (k := WStk.npre) (x := WSym.tok Tok.l) (y := WSym.tok Tok.s)
+    (z := WSym.tok Tok.u) (L := WLbl.j3) (L' := WLbl.j4) rfl
+    { sym := none, eq := w0.eq, hit := w0.hit }
+    (wska [] [] (layerSyms stores) [] (stateStore states ++ WSym.ssep :: rest) [] [] []
+      ((encNat loc).map WSym.tok ++ [WSym.sep]) [])
+  simp only [wska_at_npre, wska_npre] at h3
+  have htail : WSym.tok Tok.u :: WSym.tok Tok.s :: WSym.tok Tok.l
+        :: ((encNat loc).map WSym.tok ++ [WSym.sep])
+      = tailSyms [Sum.inl loc] ++ [WSym.sep] := by
+    simp only [tailSyms, encListWith, encState, List.length_singleton, List.flatMap_cons,
+      List.flatMap_nil, List.append_nil, List.map_append, List.map_cons,
+      List.cons_append, List.append_assoc]
+    simp only [encNat, List.replicate_one, List.map_cons, List.map_nil, List.cons_append,
+      List.nil_append]
+  rw [htail] at h3
+  -- the declaration records parked, the table moved into the frame, and the frame marked
+  obtain ⟨w4, h4⟩ := scanStore_run (src := WStk.cand) (dst := WStk.sbk) (self := WLbl.j4)
+    (cont := WLbl.j5) rfl (by decide) (stateStore states) (storeSyms_no_ssep _) rest
+    { sym := none, eq := w0.eq, hit := w0.hit }
+    (wska [] [] (layerSyms stores) [] (stateStore states ++ WSym.ssep :: rest) [] [] []
+      (tailSyms [Sum.inl loc] ++ [WSym.sep]) []) rfl
+  simp only [wska_at_sbk, wska_cand, wska_sbk, List.append_nil] at h4
+  have h5 := xfer_run (src := WStk.str) (dst := WStk.obk) (self := WLbl.j5)
+    (cont := WLbl.j6) (upd := fun w => { w with sym := none }) rfl (by decide)
+    (layerSyms stores) w4
+    (wska [] [] (layerSyms stores) (stateStore states).reverse rest [] [] []
+      (tailSyms [Sum.inl loc] ++ [WSym.sep]) []) rfl
+  simp only [wska_at_obk, wska_str, wska_obk, List.append_nil] at h5
+  have h6 := xfer_run (src := WStk.obk) (dst := WStk.cand) (self := WLbl.j6)
+    (cont := WLbl.j7) (upd := fun w => { w with sym := none }) rfl (by decide)
+    (layerSyms stores).reverse { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska [] [] [] (stateStore states).reverse rest [] [] (layerSyms stores).reverse
+      (tailSyms [Sum.inl loc] ++ [WSym.sep]) []) rfl
+  simp only [wska_at_cand, wska_obk, wska_cand, List.reverse_reverse,
+    List.length_reverse] at h6
+  have h7 := step_push2 (k := WStk.cand) (x := WSym.jmark) (y := WSym.ssep) (L := WLbl.j7)
+    (L' := WLbl.j8) rfl { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska [] [] [] (stateStore states).reverse (layerSyms stores ++ rest) [] [] []
+      (tailSyms [Sum.inl loc] ++ [WSym.sep]) [])
+  simp only [wska_at_cand, wska_cand] at h7
+  have h8 := xfer_run (src := WStk.sbk) (dst := WStk.cand) (self := WLbl.j8)
+    (cont := WLbl.j9) (upd := fun w => { w with sym := none }) rfl (by decide)
+    (stateStore states).reverse { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska [] [] [] (stateStore states).reverse
+      (WSym.ssep :: WSym.jmark :: (layerSyms stores ++ rest)) [] [] []
+      (tailSyms [Sum.inl loc] ++ [WSym.sep]) []) rfl
+  simp only [wska_at_cand, wska_sbk, wska_cand, List.reverse_reverse,
+    List.length_reverse] at h8
+  have h9 := step_pushc (k := WStk.cbk) (x := WSym.esep) (L := WLbl.j9) (L' := WLbl.s0) rfl
+    { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska [] [] [] []
+      (stateStore states ++ WSym.ssep :: WSym.jmark :: (layerSyms stores ++ rest)) [] [] []
+      (tailSyms [Sum.inl loc] ++ [WSym.sep]) [])
+  simp only [wska_at_cbk, wska_cbk] at h9
+  -- the mask, written by the same writer every other mask comes from
+  obtain ⟨j10, w10, hj10, h10⟩ := tailMask_cont states [Sum.inl loc] KQ WSym.jmark WLbl.j10
+    (Or.inr (Or.inr ⟨rfl, rfl⟩)) (layerSyms stores ++ rest) []
+    { sym := none, eq := w4.eq, hit := w4.hit } hKQ
+  -- made the gather's key
+  have h11 := drain_run (src := WStk.str) (self := WLbl.j10) (cont := WLbl.j11) rfl
+    (stateStore [Sum.inl loc]) w10
+    (wska [] [] (stateStore [Sum.inl loc]) [] (layerSyms stores ++ rest) []
+      (maskSyms (maskFor states [Sum.inl loc]) ++ [WSym.sep]) [] [] []) rfl
+  simp only [wska_str] at h11
+  have h12 := xfer_run (src := WStk.out) (dst := WStk.cbk) (self := WLbl.j11)
+    (cont := WLbl.j12) (upd := fun w => { w with sym := none }) rfl (by decide)
+    (maskSyms (maskFor states [Sum.inl loc]) ++ [WSym.sep])
+    { sym := none, eq := w10.eq, hit := w10.hit }
+    (wska [] [] [] [] (layerSyms stores ++ rest) []
+      (maskSyms (maskFor states [Sum.inl loc]) ++ [WSym.sep]) [] [] []) rfl
+  simp only [wska_at_cbk, wska_out, wska_cbk, List.append_nil] at h12
+  have hrev : (maskSyms (maskFor states [Sum.inl loc]) ++ [WSym.sep]).reverse
+      = WSym.sep :: (maskSyms (maskFor states [Sum.inl loc])).reverse := by
+    rw [List.reverse_append, List.reverse_cons, List.reverse_nil, List.nil_append,
+      List.singleton_append]
+  rw [hrev] at h12
+  have h13 := step_j12 { sym := none, eq := w10.eq, hit := w10.hit }
+    (wska [] [] [] [] (layerSyms stores ++ rest)
+      (WSym.sep :: (maskSyms (maskFor states [Sum.inl loc])).reverse) [] [] [] [])
+  simp only [wska_at_cbk, wska_cbk, List.head?_cons, List.tail_cons] at h13
+  have h14 := xfer_run (src := WStk.cbk) (dst := WStk.key) (self := WLbl.j13)
+    (cont := WLbl.j14) (upd := fun w => { w with sym := none }) rfl (by decide)
+    (maskSyms (maskFor states [Sum.inl loc])).reverse
+    { sym := some WSym.sep, eq := w10.eq, hit := w10.hit }
+    (wska [] [] [] [] (layerSyms stores ++ rest)
+      (maskSyms (maskFor states [Sum.inl loc])).reverse [] [] [] []) rfl
+  simp only [wska_at_key, wska_cbk, wska_key, List.reverse_reverse, List.length_reverse,
+    List.append_nil] at h14
+  have h15 := xfer_run (src := WStk.obk) (dst := WStk.cand) (self := WLbl.j14)
+    (cont := WLbl.sl0) (upd := fun _ => ({ sym := none, eq := false, hit := false } : WSt))
+    rfl (by decide) [] { sym := none, eq := w10.eq, hit := w10.hit }
+    (wska (maskSyms (maskFor states [Sum.inl loc])) [] [] [] (layerSyms stores ++ rest)
+      [] [] [] [] []) rfl
+  simp only [wska_at_cand, wska_obk, wska_cand, List.reverse_nil, List.nil_append,
+    List.length_nil] at h15
+  -- and the gather, with its own fold
+  obtain ⟨j16, w16, res, hj16, h16, hsem, hnd, hmk, hcap⟩ :=
+    gatherJoin_cont states stores ent NB (maskFor states [Sum.inl loc]) rest
+      ({ sym := none, eq := false, hit := false } : WSt) hlenS hok hden
+      (by rw [maskFor, List.length_map]) rfl
+  rw [maskOf_maskFor] at hsem
+  have c0 := RunsTo.trans h0 (RunsTo.one h1)
+  have c1 := RunsTo.trans c0 h2
+  have c2 := RunsTo.trans c1 (RunsTo.one h3)
+  have c3 := RunsTo.trans c2 h4
+  have c4 := RunsTo.trans c3 h5
+  have c5 := RunsTo.trans c4 h6
+  have c6 := RunsTo.trans c5 (RunsTo.one h7)
+  have c7 := RunsTo.trans c6 h8
+  have c8 := RunsTo.trans c7 (RunsTo.one h9)
+  have c9 := RunsTo.trans c8 h10
+  have c10 := RunsTo.trans c9 h11
+  have c11 := RunsTo.trans c10 h12
+  have c12 := RunsTo.trans c11 (RunsTo.one h13)
+  have c13 := RunsTo.trans c12 h14
+  have c14 := RunsTo.trans c13 h15
+  have hchain := RunsTo.trans c14 h16
+  refine ⟨_, _, res, ?_, hchain, hsem, hnd, hmk, hcap⟩
+  have hmono : tailMaskBound states.length 1 ((encNat loc).length + 2) KQ
+      ≤ tailMaskBound states.length 1 (KQ + 2) KQ :=
+    tailMaskBound_mono (le_refl _) (by omega)
+  have hsq : (stateStore [Sum.inl loc]).length = (encNat loc).length + 2 := by
+    rw [stateStore, List.map_cons, List.map_nil, storeSyms, List.flatMap_cons,
+      List.flatMap_nil, List.append_nil, recSyms_length, encState, List.length_cons]
+  have hml : (maskSyms (maskFor states [Sum.inl loc])).length = states.length := by
+    rw [maskSyms_eq, List.length_map, maskFor, List.length_map]
+  have hlt : ((encNat loc).map WSym.tok).length = loc + 1 := by
+    rw [List.length_map, encNat, List.length_append, List.length_replicate,
+      List.length_singleton]
+  have hlenloc : (encNat loc).length = loc + 1 := by
+    rw [encNat, List.length_append, List.length_replicate, List.length_singleton]
+  simp only [targetJoinBound, hsq, hml, hlt, hlenloc, List.length_append,
+    List.length_singleton] at hloc hmono hj10 hj16 ⊢
+  omega
+
 end Silmaril.Proofs.Computability.Pds.Store

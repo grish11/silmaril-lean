@@ -362,7 +362,7 @@ theorem step_c8_nmark (w : WSt) (s : WStk → List WSym) (xs : List WSym)
 theorem step_c8_jmark (w : WSt) (s : WStk → List WSym) (xs : List WSym)
     (h : s .cand = WSym.jmark :: xs) :
     TM2.step wProgram (wcfg .c8 w s)
-      = some (wcfg .j9 { w with sym := some WSym.jmark } (Function.update s .cand xs)) := by
+      = some (wcfg .j10 { w with sym := some WSym.jmark } (Function.update s .cand xs)) := by
   show some (TM2.stepAux (wProgram .c8) w s) = _
   have hb : ((some WSym.jmark == some WSym.tmark) = false) := by decide
   have hb2 : ((some WSym.jmark == some WSym.nmark) = false) := by decide
@@ -374,7 +374,7 @@ theorem step_c8_jmark (w : WSt) (s : WStk → List WSym) (xs : List WSym)
 the base layer builder's. The writer itself is the same program. -/
 theorem step_c8_mark (m : WSym) (L : WLbl)
     (hmk : (m = WSym.tmark ∧ L = WLbl.t9) ∨ (m = WSym.nmark ∧ L = WLbl.b13)
-      ∨ (m = WSym.jmark ∧ L = WLbl.j9))
+      ∨ (m = WSym.jmark ∧ L = WLbl.j10))
     (w : WSt) (s : WStk → List WSym) (xs : List WSym) (h : s .cand = m :: xs) :
     TM2.step wProgram (wcfg .c8 w s)
       = some (wcfg L { w with sym := some m } (Function.update s .cand xs)) := by
@@ -732,7 +732,7 @@ target store restored exactly. The accumulator this mask is filed into rides bel
 nothing else moves: the writer stops at its mark. -/
 theorem mask_run_cont (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (m : WSym) (L : WLbl)
     (hmk : (m = WSym.tmark ∧ L = WLbl.t9) ∨ (m = WSym.nmark ∧ L = WLbl.b13)
-      ∨ (m = WSym.jmark ∧ L = WLbl.j9))
+      ∨ (m = WSym.jmark ∧ L = WLbl.j10))
     (acc rest : List WSym) (w : WSt) (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ maskBound states.length (stateStore targets).length KQ targets.length ∧
@@ -878,7 +878,7 @@ theorem tailMask_machine (states targets : List (Nat ⊕ Nat)) (KQ : Nat)
 mask on the output stack and the slot it is filed into untouched below. -/
 theorem tailMask_cont (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (m : WSym) (L : WLbl)
     (hmk : (m = WSym.tmark ∧ L = WLbl.t9) ∨ (m = WSym.nmark ∧ L = WLbl.b13)
-      ∨ (m = WSym.jmark ∧ L = WLbl.j9))
+      ∨ (m = WSym.jmark ∧ L = WLbl.j10))
     (rest acc : List WSym) (w : WSt) (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ tailMaskBound states.length targets.length (stateStore targets).length KQ ∧
