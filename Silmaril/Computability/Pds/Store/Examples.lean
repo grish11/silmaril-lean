@@ -1752,125 +1752,129 @@ example : Obligation.joinAll jstates (fun _ : Nat ⊕ Nat => ([] : List (List (N
     (Saturation.canon jstates [Sum.inl 7]) [[Sum.inr 0]] = [[Sum.inr 0]] := by decide
 
 
-/-! ## One rule target, end to end: the raw record and a carried accumulator
+/-! ## A whole rule's targets, by the machine's own count
 
-These are the runs the two routing changes were for. The input is a canonical rule record's head
-and one target — its location and its counted replacement word — the declaration records twice,
-the frozen edge store, and a **nonidentity carried accumulator**; the continuation is asked for on
-the head's backup, which is the whole of the caller's request.
+The loop takes a canonical `encRule` record — source, popped symbol, target count, then the
+targets, each a location and a counted replacement word — the declaration records, the frozen
+encoded edge store and the serialized **identity** accumulator, and runs one iteration per unit of
+the record's own count. Each iteration computes its target's suffix table from the raw edge
+records and folds that target's entry into the accumulator carried from the targets before it.
 
-The machine slices the word out, turns it around, builds the base layer, runs the dynamic program,
-and — the frame carrying the rule continuation's mark — routes its own finish into the target step
-instead of halting: the location dug out of the head, its mask written, that location's entry
-gathered out of the suffix table just computed, and the entry folded into the accumulator. -/
+What the runs below show, by computation: two targets each contributing something different, a
+declared target whose entry is **empty** annihilating the accumulator, zero targets returning the
+identity, and the bytes of the **next** rule coming back untouched. -/
 
-/-- The entry: nothing prepared, and the accumulator framed below the word. -/
-def xentry (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
-    (src pp ntg loc : Nat) (push : List Nat) (accT : List (List (Nat ⊕ Nat)))
-    (tail : List WSym) : TM2.Cfg wAlph WLbl WSt :=
-  wcfg .n0 wStart (wska [] [] [] []
-    (stateStore sts ++ WSym.ssep :: (stateStore sts ++ WSym.ssep
-      :: (edgeStore A.edges ++ WSym.esep
-        :: (ruleHeadSyms src pp ntg loc ++ (wordSyms push
-          ++ (storeSyms ((accT.map (maskFor sts)).map maskToks) ++ WSym.ssep :: tail))))))
-    [] [] [] [] [WSym.rmark])
+/-- The entry: the record framed below the declaration records and the frozen edge store, with
+the identity accumulator on the store stack and nothing else. -/
+def rlentry (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (r : Rule Nat Nat)
+    (trailer : List WSym) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .lp0 wStart (wska [] [] (storeSyms [maskToks (maskFor sts [])]) []
+    (stateStore sts ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+      :: ((encRule r).map WSym.tok ++ trailer))) [] [] [] [] [])
 
-/-- What the run should leave: this location's entry of the suffix table its own word leads to,
-folded into the carried accumulator. -/
-def xresult (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (loc : Nat)
-    (push : List Nat) (accT : List (List (Nat ⊕ Nat))) : List (List Tok) :=
-  (foldMasks (selectStores (maskFor sts [Sum.inl loc]) (nexp sts A push))
-    (accT.map (maskFor sts))).map maskToks
+/-- What the machine should leave: the targets' entries folded one at a time into the identity,
+each selected out of that target's **own** suffix layer. -/
+def rlexp (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (r : Rule Nat Nat) :
+    List (List Bool) :=
+  r.targets.foldl
+    (fun acc tg => foldMasks (selectStores (maskFor sts [Sum.inl tg.location])
+      (nexp sts A tg.push)) acc) [maskFor sts []]
 
-/-- And what it denotes. -/
-def xsets (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (loc : Nat)
-    (push : List Nat) (accT : List (List (Nat ⊕ Nat))) : List (List (Nat ⊕ Nat)) :=
-  (foldMasks (selectStores (maskFor sts [Sum.inl loc]) (nexp sts A push))
-    (accT.map (maskFor sts))).map (maskOf sts)
+/-- And what those masks denote. -/
+def rlsets (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (r : Rule Nat Nat) :
+    List (List (Nat ⊕ Nat)) :=
+  (rlexp sts A r).map (maskOf sts)
 
-/-- What we observe at the halt: the joined accumulator on the store stack, and the **residual
-frame** — this target's suffix table, the declaration records, the frozen edge store, the rest of
-the rule's head and the untouched trailer — with every borrowed stack empty. -/
-def xobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
-    (src pp ntg loc : Nat) (push : List Nat) (accT : List (List (Nat ⊕ Nat)))
-    (tail : List WSym) (n : Nat) : Option (Bool × Bool × Bool × Bool) :=
-  (runSteps wProgram n (xentry sts A src pp ntg loc push accT tail)).map fun c =>
-    (c.l.isNone, c.stk WStk.str == storeSyms (xresult sts A loc push accT),
-      c.stk WStk.cand == layerSyms (nexp sts A push)
-        ++ (stateStore sts ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
-          :: ((encNat src ++ encNat pp ++ encNat ntg).map WSym.tok ++ tail))),
+/-- What we observe at the halt: the joined accumulator on the store stack, the record back with
+its count exhausted, the declaration records and the frozen edge store in the frame, the trailer
+untouched, and every borrowed stack empty. -/
+def rlobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (r : Rule Nat Nat)
+    (trailer : List WSym) (n : Nat) : Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (rlentry sts A r trailer)).map fun c =>
+    (c.l.isNone, c.stk WStk.str == storeSyms ((rlexp sts A r).map maskToks),
+      c.stk WStk.cand == stateStore sts ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+        :: ((encNat r.source ++ encNat r.pop).map WSym.tok
+          ++ ((encNat 0).map WSym.tok ++ trailer))),
       c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
         && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
         && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
 
-/-! ### A two-letter word, and an accumulator that an added identity would spoil
+/-- Two targets, each with something different to say: the first pushes `[0]` and offers three
+alternatives at its location, the second pushes `[1]` and offers one. -/
+def lr2 : Rule Nat Nat := ⟨1, 0, [⟨1, [0]⟩, ⟨1, [1]⟩]⟩
 
-The rule's head is `⟨1, 0⟩` with two targets; this target enters location 1 and pushes `[0, 1]`.
-The suffix table that word leads to gives location 1 **two** alternatives — `{inr 0}` and the
-empty set — and the accumulator carried in is `{inr 0}`. Conjoining either alternative with it
-gives `{inr 0}` again, so the answer is the single set `{inr 0}`: eight thousand seven hundred and
-ninety transitions from the raw record, with nothing prepared. -/
+/-- A rule with **no** targets. -/
+def lr0 : Rule Nat Nat := ⟨1, 0, []⟩
 
-example : xobs jstates lA2 1 0 2 1 [0, 1] [[Sum.inr 0]] [WSym.sep] 8790
+/-- And one whose first target is **declared** but whose suffix entry is **empty**. -/
+def lrA : Rule Nat Nat := ⟨1, 0, [⟨1, [1, 1]⟩, ⟨1, [1]⟩]⟩
+
+/-! ### Two targets, each contributing
+
+The suffix table of `[0]` gives the location `inl 1` three alternatives — `{inr 0}`,
+`{inr 0, inr 1}` and the empty set — and that of `[1]` gives it one, `{inr 1}`. Folded in the
+record's order from the identity: eleven thousand seven hundred and twenty-four transitions, and
+two obligation sets. Both targets matter: the first alone would leave three sets, the second alone
+one. -/
+
+example : Obligation.leadSetsDp jstates lA2 (Sum.inl 1) [0]
+    = [[Sum.inr 0], [Sum.inr 0, Sum.inr 1], []] := by decide
+
+example : Obligation.leadSetsDp jstates lA2 (Sum.inl 1) [1] = [[Sum.inr 1]] := by decide
+
+example : rlobs jstates lA2 lr2 [] 11724 = some (true, true, true, true) := by decide
+
+example : rlsets jstates lA2 lr2 = [[Sum.inr 0, Sum.inr 1], [Sum.inr 1]] := by decide
+
+/-- **And that is `Obligation.ruleSets`' own answer** — the rule semantics itself, not a parallel
+specification. -/
+example : Obligation.ruleSets jstates lA2 lr2 = [[Sum.inr 0, Sum.inr 1], [Sum.inr 1]] := by
+  decide
+
+/-! ### The next rule's bytes, untouched
+
+The same run with two symbols of the rule store below the record: the **same** count, and the
+trailer comes back. -/
+
+example : rlobs jstates lA2 lr2 [WSym.sep, WSym.tok Tok.l] 11724
     = some (true, true, true, true) := by decide
 
-example : xsets jstates lA2 1 [0, 1] [[Sum.inr 0]] = [[Sum.inr 0]] := by decide
+/-! ### A declared target with an empty entry annihilates
 
-/-- And that is `Obligation.joinAll`'s own answer for this target against its own suffix table. -/
-example : Obligation.joinAll jstates
-      (Obligation.tableLookup (Obligation.leadTable jstates lA2 [0, 1]))
-      (Saturation.canon jstates [Sum.inl 1]) [[Sum.inr 0]] = [[Sum.inr 0]] := by decide
+Reading `[1, 1]` from the location `inl 1` leads nowhere — the table's entry there is empty — so
+the fold has nothing to conjoin with and **no** obligation set survives, whatever the second
+target offers: twelve thousand nine hundred and thirteen transitions and an empty answer. -/
 
-/-- **Why the gather's initialization had to be bypassed.** Had the identity been pushed on top of
-the carried accumulator, the fold would have read `D ∪ {∅}` — and the empty set conjoined with the
-table's empty alternative survives, so the answer would have had an **extra** member. The machine
-computes the first list, not the second. -/
-example : Obligation.joinAll jstates
-      (Obligation.tableLookup (Obligation.leadTable jstates lA2 [0, 1]))
-      (Saturation.canon jstates [Sum.inl 1])
-      ([[Sum.inr 0]] ++ Obligation.joinStart jstates)
-    = [[Sum.inr 0], []] := by decide
+example : Obligation.leadSetsDp jstates lA2 (Sum.inl 1) [1, 1] = [] := by decide
 
-example : ([[Sum.inr 0], []] : List (List (Nat ⊕ Nat))) ≠ [[Sum.inr 0]] := by decide
+example : rlobs jstates lA2 lrA [] 12913 = some (true, true, true, true) := by decide
 
-/-! ### An empty replacement word
+example : rlsets jstates lA2 lrA = [] := by decide
 
-The count is zero, no letter is moved, and the suffix table is the base layer — whose entry at
-location 1 is `{inl 1}`. Conjoined with the carried `{inr 0}`: one set, `{inl 1, inr 0}`, in
-sixteen hundred and forty-nine transitions. -/
+example : Obligation.ruleSets jstates lA2 lrA = [] := by decide
 
-example : xobs jstates lA2 1 0 1 1 [] [[Sum.inr 0]] [] 1649
-    = some (true, true, true, true) := by decide
+/-! ### Zero targets
 
-example : xsets jstates lA2 1 [] [[Sum.inr 0]] = [[Sum.inl 1, Sum.inr 0]] := by decide
+The count is spent before any target is read: a hundred and fifty-one transitions — the frame dug
+and handed back — and the carried identity comes out, which is `Obligation.joinStart`: the one
+empty obligation set, so a rule with no targets proposes exactly one edge. -/
 
-example : Obligation.joinAll jstates
-      (Obligation.tableLookup (Obligation.leadTable jstates lA2 []))
-      (Saturation.canon jstates [Sum.inl 1]) [[Sum.inr 0]]
-    = [[Sum.inl 1, Sum.inr 0]] := by decide
+example : rlobs jstates lA2 lr0 [] 151 = some (true, true, true, true) := by decide
 
-/-! ### A dead target
+example : rlsets jstates lA2 lr0 = [[]] := by decide
 
-Location 7 is not declared, so its mask selects nothing and the carried accumulator comes through
-unchanged — the identity, in five thousand nine hundred and ninety-seven transitions. This is
-**not** the same as a declared target with an empty entry, which annihilates. -/
+example : Obligation.ruleSets jstates lA2 lr0 = [[]] := by decide
 
-example : xobs jstates lA2 1 0 1 7 [0] [[Sum.inr 0]] [] 5997
-    = some (true, true, true, true) := by decide
+example : Obligation.joinStart jstates = [[]] := by decide
 
-example : xsets jstates lA2 7 [0] [[Sum.inr 0]] = [[Sum.inr 0]] := by decide
+/-! ### The charges
 
-example : Obligation.joinAll jstates
-      (Obligation.tableLookup (Obligation.leadTable jstates lA2 [0]))
-      (Saturation.canon jstates [Sum.inl 7]) [[Sum.inr 0]] = [[Sum.inr 0]] := by decide
+One iteration per target, each charged at the record's own caps, then the count found spent. -/
 
-/-! ### Duplicate and tagged declarations, with a trailer
+example : targetLoopStepBound 11 57 4 = 178 := by decide
 
-A declaration list that repeats a state, a dead declaration, a nonzero unary letter and a symbol
-of the rule store below the accumulator: two thousand six hundred and forty-five transitions, and
-the trailer comes back. -/
+example : targetLoopHaltBound 11 57 4 = 153 := by decide
 
-example : xobs dstates dupA 1 0 2 0 [2] [[Sum.inr 0]] [WSym.tok Tok.l] 2645
-    = some (true, true, true, true) := by decide
+example : ruleSliceAccBound 11 57 8 2 3 6 = 219 := by decide
 
 end Silmaril.Computability.Pds.Store.Examples

@@ -1327,7 +1327,7 @@ The second and third are genuinely different, and only the second is an identity
 The two-target answer is checked against `Obligation.joinAll`'s own for those entries and that
 accumulator.
 
-## The two routing changes, and one rule target end to end
+## The two routing changes, and the counted target loop
 
 The two program changes named above are made here, each as a **dispatch that leaves the old run
 exactly as it was** — which is why the only kernel counts that move are the ones whose program
@@ -1339,102 +1339,138 @@ genuinely gained a transition.
 | the word driver's finish | `g18` → `gdp` reads the frame | the driver halts exactly as before (one transition more: the look itself) | the suffix table it computed is routed into the target step |
 | the slice's mark | `n11m` reads the head's backup | no mark: the slice's own run is unchanged | the continuation's mark is written above the head the slice put back |
 | the writer's return | `j7` reads the head's backup | the target step's own mark (`jmark`) | the carried accumulator's mark (`amark`), whose return sets the carry flag again |
+| the fold's exit | `over` reads the sequence's end mark | `esep` halts and `kmark` merges, as before | `omark`, written by the carry path, hands over to the **target loop** |
+| the slice's accumulator | `n11m` reads the head's backup | nothing is moved | the carried accumulator is written into the frame below the mark, where the route finds it |
 
-The route itself (`rt0`–`rt16`) is what the finish's dispatch hands over to:
+The route (`rt0`–`rt17`) is what the finish's dispatch hands over to, and the loop (`lpz`,
+`lp0`–`lp13`, `lh0`–`lh5`) is what the fold's exit hands back to:
 
 | phase | labels | what it does |
 | --- | --- | --- |
-| dig | `rt0`–`rt3` | the rule's head is four unary numbers and this target's **location** is the last of them: the three above it moved aside, then the location |
-| accumulator | `rt4` | the carried accumulator taken off the frame |
-| rebuild | `rt5`–`rt12` | the frame rebuilt from the bottom: the head, the frozen table, the declaration records **duplicated** (the writer consumes a copy, the other stays in the residual frame), then the accumulator where the gather's own pass finds it |
-| hand over | `rt13`–`rt16` | the writer's copy of the records laid on the frame, the location back on top, and the carry flag left for the writer's return |
+| accumulator | `rt0` | the carried accumulator taken off the frame — the slice put it there |
+| dig | `rt1`–`rt4` | the rule's head is four unary numbers and this target's **location** is the last of them: the three above it moved aside, then the location |
+| rebuild | `rt5`–`rt13` | the frame rebuilt from the bottom: the head, the frozen table, the declaration records **duplicated** (the writer consumes a copy, the other stays in the residual frame), the spent table's own end mark, then the accumulator where the gather's pass finds it |
+| hand over | `rt14`–`rt17` | the writer's copy of the records laid on the frame, the location back on top, and the carry flag left for the writer's return |
+| re-enter | `lpz`, `lpz2` | the spent suffix table moved off the frame and dropped |
+| dig | `lp0`–`lp4` | the declaration records and the frozen table parked, the source and popped symbol moved aside, and one unit of the count taken — or the count found spent |
+| rebuild | `lp5`–`lp13` | the head put back above the next target, the table marked for the word startup, the records duplicated, and the rule step asked for a continuation |
+| halt | `lh0`–`lh5` | the count spent: the head, the table and the records handed back, and the machine halts with the accumulator |
 
 ```
-targetRouteBound SM SL HD LOC SA = 2*HD + 2*LOC + 2*SA + 3*SM + SL + 16
+targetRouteBound SM SL HD LOC SA = 2*HD + 2*LOC + 2*SA + 3*SM + SL + 17
+ruleSliceAccBound SM SL HD N LS SA = ruleSliceBound SM SL HD N LS + (2*SA + 3)
+targetLoopStepBound SM SL HD2 = 4*SM + 2*SL + 2*HD2 + 12      -- one turn's frame work
+targetLoopHaltBound SM SL HD2 = 2*SM + 2*SL + 2*HD2 + 9       -- the count spent
+targetLoopBound … NTG = NTG * targetIterBound … + targetLoopHaltBound …
 targetJoinAccBound W SM KQ NB SPT LOC SA = targetJoinBound W SM KQ NB SPT LOC + (2*SA + 3)
 wordPreBound SM SL SP = SP + SM + SL + 4        -- the word spent, up to the dispatch
 ```
 
-### The exact theorem
+### The exact theorems
+
+The target step is now the **loop's body**: it starts with the carried accumulator on the store
+stack — where the loop keeps it — and ends at the loop's head, with the spent suffix table
+dropped.
 
 ```lean
-ruleTarget_join states A … source pop ntg loc push accM D tail w … :
-  ∃ j w' res out, j ≤ (slice + prep + base + word-to-dispatch + route + target step) ∧
+ruleTarget_cont states A … source pop ntg loc push accM D tail w … :
+  ∃ j w' res, j ≤ (slice-with-accumulator + prep + base + word-to-dispatch + finish
+                     + route + target step + the spent table dropped) ∧
     RunsTo wProgram j
-      (.n0, declarations ‖ declarations ‖ frozen edges ‖ ruleHeadSyms … ‖ wordSyms push
-              ‖ accumulator ‖ ssep ‖ tail,  with rmark on the head's backup)
-      (halted, storeSyms (res.map maskToks) on `str`,
-        layerSyms out ‖ declarations ‖ ssep ‖ frozen edges ‖ ssep ‖ rest-of-head ‖ tail) ∧
+      (.n0, declarations ‖ declarations ‖ frozen edges ‖ ruleHeadSyms … ‖ wordSyms push ‖ tail,
+             carried accumulator on `str`, rmark on the head's backup)
+      (.lp0, storeSyms (res.map maskToks) on `str`,
+             declarations ‖ ssep ‖ frozen edges ‖ ssep ‖ rest-of-head ‖ tail) ∧
     (∀ T, T ∈ Obligation.joinAll states
               (tableLookup (Obligation.leadTable states A push))
               (Saturation.canon states [inl loc]) D
             ↔ ∃ m ∈ res, T = maskOf states m) ∧
-    res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧ res.length ≤ 2 ^ states.length ∧
-    out.length = states.length ∧
-    LayerDen states out (tableLookup (Obligation.leadTable states A push))
+    res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧ res.length ≤ 2 ^ states.length
 ```
 
-Every input is encoded data the machine was handed: a canonical rule record's head and one
-target, the declaration records, the frozen edge store, and the carried accumulator's masks.
-**No prepared word, no base layer, no intermediate table, no mask, no target entry**, and no
-iteration dispatched from Lean. The residual frame holds this target's suffix table, the
-declaration records, the frozen edge store, the rest of the rule's head and the untouched
-trailer.
+**Where the accumulator lives.** It cannot ride on a stack across an iteration: the base builder
+and the layer runs own the store stack, and every scratch stack is drained by some pass of the
+word driver. It cannot sit at a fixed depth of the frame either, because the route has to reach
+it, and the word's extent is known only to the count-driven slice. So the loop keeps it on the
+**store stack** between iterations and the **slice** writes it into the frame, under the
+continuation's mark — the slice is the one pass that never touches the store stack — and the route
+takes it off the top of the frame before it digs the head. That is the frame discipline the whole
+loop turns on.
 
-### Computed
+```lean
+targets_loop states A … source pop trailer … :
+  ∀ ts accM D w, ts.length ≤ NTG → (accM denotes D) → (ts' locations declared, caps) →
+    ∃ j w' res, j ≤ ts.length * targetIterBound … + targetLoopHaltBound … ∧
+      RunsTo wProgram j
+        (.lp0, declarations ‖ frozen edges ‖ source ‖ pop ‖ count ts.length ‖ ts ‖ trailer,
+               accumulator on `str`)
+        (halted, storeSyms (res.map maskToks) on `str`,
+                 declarations ‖ frozen edges ‖ source ‖ pop ‖ count 0 ‖ trailer) ∧
+      (∀ T, T ∈ Obligation.joinAll states
+                (fun tg => leadSetsDp states A (inl tg.location) tg.push) ts D
+              ↔ ∃ m ∈ res, T = maskOf states m) ∧ …
+
+ruleSets_machine states A … (r : Rule Nat Nat) trailer w … :
+  ∃ j w' res, j ≤ targetLoopBound … r.targets.length ∧
+    RunsTo wProgram j
+      (.lp0, declarations ‖ frozen edges ‖ (encRule r).map tok ‖ trailer,
+             storeSyms [maskToks (maskFor states [])] on `str`)
+      (halted, storeSyms (res.map maskToks) on `str`,
+               declarations ‖ frozen edges ‖ source ‖ pop ‖ count 0 ‖ trailer) ∧
+    (∀ T, T ∈ Obligation.ruleSets states A r ↔ ∃ m ∈ res, T = maskOf states m) ∧
+    res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧ res.length ≤ 2 ^ states.length
+```
+
+`Obligation.ruleSets` **is** the per-rule fold `Saturation.satCandidates` draws its obligation
+sets from: `ruleSets_mem_satCandidates` turns each set the machine's masks denote into the edge
+`⟨inl r.source, r.pop, T⟩` that the round proposes for this rule, in `satCandidates` itself. So
+what is left before a machine round is the **serialization** of those edge records, not any more
+semantics.
+
+The loop's invariant is stated for an **arbitrary** carried accumulator and an arbitrary suffix of
+the target list — that is what makes it an induction, and `ruleSets_machine` is its instance at
+the identity accumulator and the whole list. Two hypotheses are what the agreement with `ruleSets`
+costs, and they are exactly what a system's own round assumes
+(`Obligation.mem_satCandidatesDp_iff`): the declaration list is **duplicate-free**, and every
+target's location is **declared**. Both matter: the machine's step folds the entry of *every*
+position the location's mask selects (so a state declared twice would fold its entry twice), and a
+location off the declared domain leaves the accumulator unchanged where `ruleSets` annihilates it
+(`leadSetsDp` is `[]` there, and a fold against nothing is nothing).
+
+### Computed — whole rules, from their records
 
 | run | transitions | result |
 | --- | --- | --- |
-| location 1, word `[0, 1]`, carried `{inr 0}`, record remainder below | 8790 | `{inr 0}` — the table's two alternatives both conjoin to it |
-| **empty replacement word**, location 1, carried `{inr 0}` | 1649 | `{inl 1, inr 0}` — the base layer's entry conjoined |
-| a **dead target** (location 7, undeclared), one letter | 5997 | `{inr 0}`: the carried accumulator, unchanged |
-| **duplicate and tagged declarations**, nonzero unary letter, trailer | 2645 | trailer returned |
+| **two targets**, `⟨1,[0]⟩` then `⟨1,[1]⟩`, from the identity | 11724 | `{inr 0, inr 1}`, `{inr 1}` |
+| the same, with two symbols of the **next rule** below the record | 11724 | the *same* count; the trailer comes back |
+| a **declared target with an empty entry** (`⟨1,[1,1]⟩`) and a second target | 12913 | nothing: annihilated |
+| **zero targets** | 151 | `{∅}` — the identity, which is `Obligation.joinStart` |
 
-Each is checked against `Obligation.joinAll` for that target's own suffix table and that
-accumulator. **The first run is the regression the gather's bypass is for**: had the identity been
-pushed on top of the carried accumulator, the fold would have read `D ∪ {∅}`, and because the
-table's entry at location 1 has the **empty** set as one alternative, `∅ ∪ ∅` would have survived
-— an **extra** member `∅` in the answer. Both lists are computed in the regressions, and they
-differ.
+Each answer is `Obligation.ruleSets`' own, by `decide`, and the per-target entries are computed
+too: `leadSetsDp … [0] = {{inr 0}, {inr 0, inr 1}, ∅}` and `leadSetsDp … [1] = {{inr 1}}`, so both
+targets of the first run genuinely contribute — the first alone would leave three sets, the second
+alone one. The record comes back with its count exhausted (`encNat 0`) and the trailer untouched.
 
-### What one rule target does not do
+### What the per-rule producer does not do
 
-1. **The counter loop over the target list.** A rule record says how many targets it has, in
-   unary; this run consumes the head and the first one. The loop is: count nonzero → process one
-   location and word (this run), decrement, come back; count zero → return the carried
-   accumulator, which is `joinAll_nil_targets`. The pieces are here — the slice reads a target off
-   the record and keeps the rest below the word, this run leaves the accumulator on the store
-   stack with the head and trailer framed, and the route already duplicates the declaration
-   records so a second target has a copy to write its mask against. What is missing is the frame
-   discipline that carries the count and re-enters the slice.
-2. **The candidate slice.** The final accumulator as `satCandidates`' edge records for the rule,
-   ready for `satStep_run` — a serialization pass with canonical order and dedup of the decoded
-   tagged targets.
+1. **Candidate-edge serialization.** The masks are the obligation lists of the edges
+   `⟨inl r.source, r.pop, T⟩`; `satStep_run` already consumes a serialized candidate store. What
+   is missing is the pass that writes those masks out as `encEdge` records, with the decoded
+   tagged targets in canonical order.
+2. **The rule list.** One rule per run; a round is this run per rule of the system, with the
+   candidates accumulated — the same shape as this loop, one level up.
+3. **The round, the capped iteration and the acceptance check**, as before.
 
-Neither is built, and nothing claims them. No general saturation, no fixed point, no reachability
-and no complexity-class claim.
-
-### The target fold this does not do
-
-`rule_leadTable` is **one target's** suffix table. A rule's candidate edges need every target's
-entry in its own suffix table and then those entries folded across the targets — the machine fold
-this file already has. Named, not built:
-
-1. **The per-target loop** — repeat the slice over the remaining targets (the word driver's own
-   loop shape), gathering each target's layer instead of discarding it;
-2. **The fold across targets** — `joinAll` over those entries, with the **zero-target** case being
-   `Obligation.joinStart`, the singleton all-clear mask the fold already starts from, so a rule
-   with no targets contributes exactly one obligation set;
-3. **The candidate slice** — turning the folded entries into `satCandidates`' edge records for
-   that rule, ready for `satStep_run`'s union loop.
+None of 1–3 is built, and nothing claims them. No general saturation, no fixed point, no
+reachability and no complexity-class claim.
 
 ### The shortest path on from here — not claimed
 
-1. **A rule reader**: slicing the replacement word out of an encoded rule record (`moveRec`'s
-   shape); the handoff above is what it would feed.
-2. **Several targets per rule**: fold the targets' entries of the layer this run leaves with the
-   machine fold (`joinAll_machine`), which turns `satCandidates` for general rules into machine
-   output — today only one-target one-letter rules are covered.
+1. **Candidate-edge serialization**: the obligation masks one rule's loop leaves, written out as
+   `encEdge` records — the edges `satCandidates` proposes for that rule, which
+   `ruleSets_mem_satCandidates` already names.
+2. **The rule list**: this loop per rule of the system, with the candidates accumulated — the same
+   shape as the target loop, one level up.
 3. **One full round**: those candidates are what the existing union loop consumes
    (`satStep_run`).
 4. **Finite capped iteration**: the round count that can change anything is bounded by
@@ -1519,9 +1555,12 @@ the remainder of the record for a continuation, so one run goes from a raw rule 
 target's `Obligation.leadTable`, and that run **routed into the target step** — the word driver's
 finish dispatched on a mark the slice writes when asked, the gather's identity initialization
 bypassed when an accumulator is carried, and a route that digs this target's location out of the
-rule's head and duplicates the declaration records — so **one rule target is one `RunsTo`** from a
-raw record and a carried accumulator to the joined accumulator, against `Obligation.joinAll` for
-that target's own suffix table,
+rule's head and duplicates the declaration records — and a **counted target loop** that runs that
+step once per unit of a rule record's own target count, carrying the accumulator between
+iterations on the store stack and halting on the spent count without reading a target, so **one
+whole rule is one `RunsTo`** from its canonical `encRule` record to canonical obligation masks
+denoting `Obligation.ruleSets` — the per-rule fold `satCandidates` draws its obligation sets
+from — member for member,
 explicit polynomial-in-storage transition bounds, and simulation
 theorems against the saturation set
 model, the obligation DP's own layer entry, and the charged cost model.
@@ -1535,11 +1574,12 @@ model, the obligation DP's own layer entry, and the charged cost model.
    inside the machine, and turned into the next layer. What is still given is the **base layer**
    (serialized, denoting `Obligation.baseTable`), and the word is framed last letter first: the
    pass that turns a canonically encoded word around on the frame is named, not built. The
-   several-target recursion is still the fold's, not a rule driver's. The base layer, the
-   **canonical word's preparation**, the **rule slice** and **one target's whole gather and join
-   from a carried accumulator** are machine-built; what remains at the boundary is the **counter
-   loop over a rule's target list**, the candidate serialization, and then the round, the capped
-   iteration and the acceptance check (the shortest path is spelled out above).
+   several-target recursion is now the **machine's own loop**, over the record's unary target
+   count. The base layer, the **canonical word's preparation**, the **rule slice**, one target's
+   gather and join from a carried accumulator, and the **whole per-rule fold** are machine-built;
+   what remains at the boundary is **candidate-edge serialization**, the rule list, and then the
+   round, the capped iteration and the acceptance check (the shortest path is spelled out
+   above).
 2. **No saturation loop, no fixed point, no reachability checker.** One round, not
    `saturateFix`, and nothing here decides acceptance.
    [`Checker.valid_reach_iff`](pds-encoded-checker.md) is the semantic bridge this is all aimed
