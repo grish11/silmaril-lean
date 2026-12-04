@@ -25,6 +25,16 @@ expected states worked out by hand. They are evidence for `fetch`, `Instr.exec` 
 * **RET.** `step_ret_misaligned`, `step_after_ret_misaligned`: a RET to a misaligned
   address retires, and the step after it is the fetch fault. `exec_ret_zr`: RET with
   register 31 reads the zero register, so the PC becomes 0.
+* **B.cond.** `branchOffset_forward`, `branchOffset_backward`, `branchOffset_largest`,
+  `branchOffset_smallest`: the offset for four values of `imm19`. `exec_blt_taken`,
+  `exec_blt_not_taken`, `exec_beq_backward`: a branch that is taken, one that is not, and
+  one to a lower address.
+* **ORR.** `exec_orr_x`, `exec_orr_ror`, `exec_mov_w`: a 64-bit OR of two registers, one
+  with a rotated operand, and the alias MOV at 32 bits.
+
+The example memory holds no B.cond and no ORR, so the examples for these two are about
+`Instr.exec` on the example states, not about a whole step. Whole steps over these words
+are in `Silmaril.Machine.AArch64.Rel.Examples.Thms`, on a memory that holds them.
 
 Every fact is checked by the kernel. A fact about the memory is proved by the recipe of
 `Silmaril.Machine.AArch64.Memory.Image.Thms`, `simp only [aarch64_image]` then `decide`. A
@@ -220,5 +230,77 @@ theorem step_after_ret_misaligned :
 whatever SP holds. -/
 theorem exec_ret_zr (m : MState) :
     (Instr.ret 31#5).exec m = .retired ⟨m.core.setPC 0#64, m.memory⟩ := rfl
+
+/-! ## B.cond -/
+
+/-- `imm19 = 4`: the offset is `4 * 4 = 16`. -/
+theorem branchOffset_forward : branchOffset 4#19 = 0x10#64 := by decide
+
+/-- `imm19 = 0x7FFFF`, all nineteen bits set, is `-1` as a signed number: the offset is
+`-4`, which on 64 bits is `0xFFFFFFFF_FFFFFFFC`. The sign bit of `imm19` is copied into
+bits 63:21. -/
+theorem branchOffset_backward : branchOffset 0x7FFFF#19 = 0xFFFFFFFFFFFFFFFC#64 := by decide
+
+/-- `imm19 = 0x3FFFF`, the largest positive value, `2^18 - 1`: the offset is
+`2^20 - 4 = 0xFFFFC`, the largest forward branch. -/
+theorem branchOffset_largest : branchOffset 0x3FFFF#19 = 0xFFFFC#64 := by decide
+
+/-- `imm19 = 0x40000`, the sign bit alone, is `-2^18`: the offset is `-2^20`, which on 64
+bits is `0xFFFFFFFF_FFF00000`, the largest backward branch. -/
+theorem branchOffset_smallest : branchOffset 0x40000#19 = 0xFFFFFFFFFFF00000#64 := by decide
+
+/-- `B.LT` with `imm19 = 4` in `second1`, where N = 1 and V = 0: LT is `N != V`, so the
+branch is taken. The PC moves from `0x5004` to `0x5004 + 16 = 0x5014`. Nothing else
+changes. -/
+theorem exec_blt_taken :
+    (Instr.bCond 0b1011#4 4#19).exec ⟨second1, memory⟩ =
+      .retired ⟨second1.setPC 0x5014#64, memory⟩ := rfl
+
+/-- The same `B.LT` in `core1`, where N = 0 and V = 0: LT does not hold, so the branch is
+not taken. The PC moves from `0x1004` to `0x1008`, the next instruction. -/
+theorem exec_blt_not_taken :
+    (Instr.bCond 0b1011#4 4#19).exec ⟨core1, memory⟩ =
+      .retired ⟨core1.setPC 0x1008#64, memory⟩ := rfl
+
+/-- `B.EQ` with `imm19 = 0x7FFFF` in `core1`, where Z = 1: the branch is taken, with the
+offset `-4`. The PC moves from `0x1004` back to `0x1000`: the offset is added to the
+address of the branch itself, and the sum wraps on 64 bits. -/
+theorem exec_beq_backward :
+    (Instr.bCond 0b0000#4 0x7FFFF#19).exec ⟨core1, memory⟩ =
+      .retired ⟨core1.setPC 0x1000#64, memory⟩ := rfl
+
+/-! ## ORR -/
+
+/-- `ORR X3, X1, X2` with X1 = `0xF0F0F0F0_00FF00FF` and X2 = `0x0F0F0F0F_0000FFFF`. In the
+upper half every bit is set in exactly one operand: `0xFFFFFFFF`. In the lower half,
+`0x00FF00FF OR 0x0000FFFF` is `0x00FFFFFF`. So X3 = `0xFFFFFFFF_00FFFFFF`. The flags stay,
+and the PC moves from `0x5000` to `0x5004`. -/
+theorem exec_orr_x :
+    (Instr.logicalShifted .w64 .orr 3 1 2 .lsl 0).exec
+        ⟨(second0.writeX .w64 1 0xF0F0F0F000FF00FF#64).writeX .w64 2 0x0F0F0F0F0000FFFF#64,
+          memory⟩ =
+      .retired ⟨(((second0.writeX .w64 1 0xF0F0F0F000FF00FF#64).writeX .w64 2
+        0x0F0F0F0F0000FFFF#64).writeX .w64 3 0xFFFFFFFF00FFFFFF#64).setPC 0x5004#64,
+        memory⟩ := rfl
+
+/-- `ORR X3, X1, X2, ROR #3` in `second0`, where X1 = 1 and X2 = 5 = `0b101`. A rotation
+to the right by 3 takes the three low bits `101` to bits 63:61 and leaves nothing below:
+`0xA0000000_00000000`. With X1 = 1, X3 = `0xA0000000_00000001`. A shift to the right
+would lose the three bits and give 1. -/
+theorem exec_orr_ror :
+    (Instr.logicalShifted .w64 .orr 3 1 2 .ror 3).exec ⟨second0, memory⟩ =
+      .retired ⟨(second0.writeX .w64 3 0xA000000000000001#64).setPC 0x5004#64, memory⟩ := rfl
+
+/-- `MOV W0, W1`, that is `ORR W0, WZR, W1`, in `second0` with SP = `0x8000` and X1 =
+`0xF0F0F0F0_00FF00FF` written first; X0 holds `0xDEADBEEF_FFFFFFFF`. Register 31 as the
+first operand is the zero register, so W0 = `0 OR 0x00FF00FF`, and the 32-bit write clears
+bits 63:32 of X0: X0 = `0x00000000_00FF00FF`. Reading the stack pointer for register 31
+would give `0x00008000 OR 0x00FF00FF = 0x00FF80FF`. A 64-bit move would copy the upper half
+of X1 too and give `0xF0F0F0F0_00FF00FF`. The PC moves from `0x5000` to `0x5004`. -/
+theorem exec_mov_w :
+    (Instr.logicalShifted .w32 .orr 0 31 1 .lsl 0).exec
+        ⟨(second0.writeSP .w64 0x8000#64).writeX .w64 1 0xF0F0F0F000FF00FF#64, memory⟩ =
+      .retired ⟨(((second0.writeSP .w64 0x8000#64).writeX .w64 1 0xF0F0F0F000FF00FF#64).writeX
+        .w64 0 0x0000000000FF00FF#64).setPC 0x5004#64, memory⟩ := rfl
 
 end Silmaril.Machine.AArch64.Step.Examples
