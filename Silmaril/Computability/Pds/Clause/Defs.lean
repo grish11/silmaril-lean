@@ -47,7 +47,7 @@ source, the letter, and every obligation, the last also testing the key's **tag*
 edge's obligation list and a cursor into it. `Sweep.s7` and `Sweep.s8` are the two site copies
 that pass needs; they are one pass, not two.
 
-**This is four of `Checker.valid`'s conjuncts, not validation.** The edge list's
+**This is `Checker.valid`'s rules and edges conjuncts, not validation.** The edge list's
 deduplication, the final states' scope and the queried root are not checked here, and nothing
 decides reachability. See
 [docs/projects/pds-clause.md](../../../../docs/projects/pds-clause.md) and

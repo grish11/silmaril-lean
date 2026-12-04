@@ -205,8 +205,10 @@ example : obs (bitsOf q5) 5931 = some (true, St.reject, false, false) := by deci
 round still rejects, on the key's tag. -/
 example : (Sum.inl 1 : Nat ⊕ Nat) ∈ q4.states := by decide
 
-/-- And `q4` passes `Encode.Query.wellFormed`'s auxiliary-state condition vacuously, while
+/-- And `q4` passes `Encode.Query.wellFormed`, which has no auxiliary-state condition, while
 `Checker.valid` and this machine reject it. -/
+example : q4.wellFormed = true := by decide
+
 example : Checker.valid q4 = false := by decide
 
 /-- `q5`'s obligation `inr 1` shares its index with the declared `inl 1` and is **not** it. -/
