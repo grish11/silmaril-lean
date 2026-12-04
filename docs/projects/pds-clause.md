@@ -200,20 +200,18 @@ canonWalk_iff : canonWalk T states rest = true ↔ rest = canon states T
 
 So the conjunct is exactly a **lockstep walk**: read the declared states, test each for
 membership in the obligation list, and when it is a member require it to be the obligation
-list's next element. That is one membership scan per declared state with the obligation list
-consumed in step — the next concrete pass, and the reason it is a different shape from the five
-sweeps here (its subject is the **table**, and it consumes a second list in lockstep).
-`canon_dup` is the trap to avoid: when the declared states repeat, a canonical obligation list
-repeats with them, so the pass must not be written as "scope + `Nodup` + sorted".
+list's next element. [That walk is now a seventh pass of this machine](pds-canon.md), with a
+cursor instead of a consumed list; `canon_dup` was the trap it had to avoid, and the computed
+examples there show it does.
 
 ## What is still missing
 
 One clause of `Checker.valid`, and the operation that decides any membership condition.
 Explicitly **not** done:
 
-1. **Edge canonicality** (`e.targets = canon q.states e.targets`): specified above
-   (`canonWalk_iff`) and not decided. It needs a pass whose subject is the declared states and
-   which consumes the obligation list in lockstep.
+1. ~~**Edge canonicality**~~ (`e.targets = canon q.states e.targets`): specified above
+   (`canonWalk_iff`) and since **decided**, by the lockstep walk of
+   [the canonicality pass](pds-canon.md).
 2. **Edge deduplication** (`q.edges.Nodup`): a scan nested inside a scan — comparing whole
    edges, not single keys — and not attempted.
 3. **`q.final.all (· ∈ q.states)`** and the **queried root** (`queryState.isLeft` and in
@@ -224,9 +222,9 @@ Explicitly **not** done:
 4. **The solver.** Nothing here saturates anything.
 
 **No validation claim, no machine reachability claim, no complexity-class claim.** Two of
-`Checker.valid`'s conjuncts are decided, and a third (the edges') is decided *except* for its
-canonicality and deduplication parts, by a verified machine with an explicit polynomial bound;
-that is all.
+`Checker.valid`'s conjuncts are decided here, and a third (the edges') except for its
+canonicality — which [the next slice](pds-canon.md) decides — and the edge list's
+deduplication, by a verified machine with an explicit polynomial bound; that is all.
 
 ## Kept separate
 

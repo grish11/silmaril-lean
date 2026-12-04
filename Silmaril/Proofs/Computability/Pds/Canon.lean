@@ -2523,6 +2523,54 @@ theorem round_empty_0 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some
   exact RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans hrun0
     (by simpa using henter)) hrun3) hrun4) hrun5
 
+/-! ## The edges' conjunct of the validity check, in full
+
+With canonicality decided, the machine decides `Checker.valid`'s **whole** edges conjunct: the
+obligations' scope that the membership clause tests is implied by canonicality, and its tag test
+**is** `Checker.edgeNoRoot`. -/
+
+/-- Two clauses over a list are one clause over its items. -/
+theorem all_pair {α : Type} (f g : α → Bool) :
+    ∀ as : List α, (as.all f && as.all g) = as.all fun a => f a && g a := by
+  intro as
+  induction as with
+  | nil => rfl
+  | cons a as ih =>
+    rw [List.all_cons, List.all_cons, List.all_cons, ← ih]
+    cases f a <;> cases g a <;> simp
+
+/-- One edge: the membership clause and canonicality together are `Checker.edgeOk`. -/
+theorem edgeOk_clause (states : List (Nat ⊕ Nat)) (letters : List Nat)
+    (e : Saturation.Edge (Nat ⊕ Nat) Nat) :
+    ((decide (e.source ∈ states) && decide (e.letter ∈ letters) &&
+        (e.targets.all fun x => decide (x ∈ states) && x.isRight)) &&
+      decide (e.targets = Saturation.canon states e.targets))
+      = Checker.edgeOk states letters e := by
+  have hsplit : (e.targets.all fun x => decide (x ∈ states) && x.isRight)
+      = ((e.targets.all fun x => decide (x ∈ states)) && Checker.edgeNoRoot e) := by
+    rw [Checker.edgeNoRoot, all_pair]
+  rw [Checker.edgeOk, hsplit]
+  by_cases hc : e.targets = Saturation.canon states e.targets
+  · have hscope : (e.targets.all fun x => decide (x ∈ states)) = true := by
+      rw [List.all_eq_true]
+      intro x hx
+      exact decide_eq_true (canon_subset states e.targets hc x hx)
+    rw [hscope, decide_eq_true hc]
+    cases decide (e.source ∈ states) <;> cases decide (e.letter ∈ letters) <;>
+      cases Checker.edgeNoRoot e <;> simp
+  · rw [decide_eq_false hc]
+    simp
+
+/-- **The machine decides `Checker.valid`'s edges conjunct**: the clause the membership sweeps
+decide and the clause this pass decides are, together, `Checker.edgeOk` for every edge. -/
+theorem edgesOk_iff (q : Query) :
+    (edgeClause q && canonClause q) = q.edges.all (Checker.edgeOk q.states q.letters) := by
+  rw [edgeClause, canonClause, all_pair]
+  induction q.edges with
+  | nil => rfl
+  | cons e es ih =>
+    rw [List.all_cons, List.all_cons, ih, edgeOk_clause]
+
 /-! ## The rounds, as one induction
 
 The round state is three indices, so the measure is two-dimensional: how many edges are left,

@@ -3,7 +3,7 @@ module
 public import Silmaril.Computability.Pds.Table.Thms
 
 /-!
-# A complete validator clause: every rule's conditions
+# A complete validator clause: every rule's and every edge's conditions
 
 [The table scan](../Table/Defs.lean) decided **one** of a rule's three conditions — its source
 state is declared. This module decides [the checker's](../Checker/Defs.lean) `ruleOk` **in
@@ -38,10 +38,20 @@ composes them, and `Pass.decides` turns the composite into a decision. The third
 traversal dispatches **inside** a rule, at each target, with the same global skip countdown, so
 no nested index is needed: the keys of the item a round checks are the flattened targets.
 
-**This is one clause, not validation.** The edges' conditions, the canonicality of their
-obligation lists, their deduplication, the final states' scope and the queried root are not
-checked here, and nothing decides reachability. See
-[docs/projects/pds-clause.md](../../../../docs/projects/pds-clause.md).
+## Seven passes
+
+Three sweeps decide `ruleOk` for every rule, three more the edges' membership conditions — the
+source, the letter, and every obligation, the last also testing the key's **tag**, which is
+`Checker.edgeNoRoot` — and the seventh is the **lockstep walk** that decides
+`Checker.edgeOk`'s canonicality conjunct: the declared states read one at a time against one
+edge's obligation list and a cursor into it. `Sweep.s7` and `Sweep.s8` are the two site copies
+that pass needs; they are one pass, not two.
+
+**This is four of `Checker.valid`'s conjuncts, not validation.** The edge list's
+deduplication, the final states' scope and the queried root are not checked here, and nothing
+decides reachability. See
+[docs/projects/pds-clause.md](../../../../docs/projects/pds-clause.md) and
+[docs/projects/pds-canon.md](../../../../docs/projects/pds-canon.md).
 -/
 
 @[expose] public section
