@@ -187,11 +187,18 @@ def ntok_fin2_lit(bs: bytes) -> str:
 
 
 def nbytes1b_nary_lit(bs: bytes, arity: int) -> str:
-    """Balanced arity-ary NBytes literal with single-byte leaves (1, b)."""
+    """Balanced arity-ary NBytes literal with single-byte leaves (1, b).
+
+    Migration note (session 2b05af7c): when NBytes migrates from NTree (Nat × Nat) to
+    NTree PackedByte (or equivalent named struct), update the leaf constructor below from
+    `(NTree.leaf (1, {b}) : NBytes)` to the new struct syntax (e.g. `NTree.leaf ⟨1, {b}⟩`).
+    The routing query claims in query_claim() use NBytes.get? : NBytes → Nat → Option Nat
+    and are robust to the internal representation change.
+    """
     if len(bs) == 0:
         return "(NTree.empty : NBytes)"
     if len(bs) == 1:
-        return f"(NTree.leaf (1, {bs[0]}) : NBytes)"
+        return f"(NTree.leaf (1, {bs[0]}) : NBytes)"  # raw (Nat × Nat) leaf; update when struct lands
     k = min(len(bs), arity)
     chunk_size = max(1, (len(bs) + k - 1) // k)
     parts = [bs[i:i+chunk_size] for i in range(0, len(bs), chunk_size)]
