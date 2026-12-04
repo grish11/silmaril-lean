@@ -213,9 +213,9 @@ theorem readsQuery_cl : ReadsQuery clProgram :=
   Proofs.Computability.Pds.Clause.readsQuery_cl
 
 /-- The declared-states table, for the sweeps that scan it. -/
-theorem tblStates_ok (s : Sweep) (hs : s ≠ .s2) (hs5 : s ≠ .s5) :
+theorem tblStates_ok (s : Sweep) (hs : s ≠ .s2) (hs5 : s ≠ .s5) (hs7 : s ≠ .s7) :
     TblGenOk clProgram (tblStates s) encStateB (fun x => 2 * idxOf x + 4) idxOf tagOf :=
-  Proofs.Computability.Pds.Clause.tblStates_ok s hs hs5
+  Proofs.Computability.Pds.Clause.tblStates_ok s hs hs5 hs7
 
 /-- The alphabet table, with the states field as its prelude — the operation's table
 selection, used by the second and fifth sweeps. -/

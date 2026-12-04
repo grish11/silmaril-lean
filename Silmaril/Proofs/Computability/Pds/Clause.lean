@@ -168,13 +168,14 @@ theorem cmpNum_ok (s : Sweep) (hs : s = .s2 ∨ s = .s5) : CmpOk clProgram (cmpN
   hclrAT := by cases s <;> rfl
 
 /-- The declared-states table, for a sweep that scans it. -/
-theorem tblStates_ok (s : Sweep) (hs : s ≠ .s2) (hs5 : s ≠ .s5) :
+theorem tblStates_ok (s : Sweep) (hs : s ≠ .s2) (hs5 : s ≠ .s5) (hs7 : s ≠ .s7) :
     TblGenOk clProgram (tblStates s) encStateB (fun x => 2 * idxOf x + 4) idxOf tagOf where
   hpark := by cases s <;> rfl
   hrst2 := by
     cases s with
     | s2 => exact absurd rfl hs
     | s5 => exact absurd rfl hs5
+    | s7 => exact absurd rfl hs7
     | _ => rfl
   htl1 := by cases s <;> rfl
   htl2 := by cases s <;> rfl
@@ -801,7 +802,7 @@ theorem pass1 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])
     rw [h3]
     show r.1 ≤ bs.length
     omega
-  have hp := Table.sweep_pass sw1 sw1_ok (tblStates_ok .s1 (by decide) (by decide)) bs []
+  have hp := Table.sweep_pass sw1 sw1_ok (tblStates_ok .s1 (by decide) (by decide) (by decide)) bs []
     bs r1 t.1 0 (by rw [List.nil_append]) hdec
     (fun i ki ti => by
       rw [List.reverse_nil]
@@ -1582,7 +1583,7 @@ theorem pass3 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])
   obtain ⟨r1, hdec⟩ := statesTable h
   obtain ⟨hitems, hasle⟩ := states_idx_le h
   have hbs2 := bs_pos h
-  have hp := Table.sweep_pass sw3 sw3_ok (tblStates_ok .s3 (by decide) (by decide)) bs []
+  have hp := Table.sweep_pass sw3 sw3_ok (tblStates_ok .s3 (by decide) (by decide) (by decide)) bs []
     bs r1 t.1 0 (by rw [List.nil_append]) hdec
     (fun i ki ti => by
       rw [List.reverse_nil]
@@ -2561,7 +2562,7 @@ theorem pass4 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])
       exact hmem
     rw [h3]
     omega
-  have hp := Table.sweep_pass sw4 sw4_ok (tblStates_ok .s4 (by decide) (by decide)) bs []
+  have hp := Table.sweep_pass sw4 sw4_ok (tblStates_ok .s4 (by decide) (by decide) (by decide)) bs []
     bs r1 t.1 0 (by rw [List.nil_append]) hdec
     (fun i ki ti => by
       rw [List.reverse_nil]
@@ -2756,7 +2757,7 @@ theorem pass6 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])
     have h1 := edge_bits h e he
     have h2 := eob_bits e k (by rw [eobKeys] at hmem; exact hmem)
     omega
-  have hp := Table.sweep_pass sw6 sw6_ok (tblStates_ok .s6 (by decide) (by decide)) bs []
+  have hp := Table.sweep_pass sw6 sw6_ok (tblStates_ok .s6 (by decide) (by decide) (by decide)) bs []
     bs r1 t.1 0 (by rw [List.nil_append]) hdec
     (fun i ki ti => by
       rw [List.reverse_nil]

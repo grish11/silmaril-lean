@@ -241,6 +241,7 @@ def clProgram : QLbl → TM2.Stmt alph QLbl St
   | .sw .s7 .ccp => copyStmt .bk3 .idx (.sw .s7 .ccp) (.lst (.ls' .s7 .states) .l1)
   | .sw .s7 .edsp => loopCtr .skip (.tag (.st' .s7 .es) .p1) (.tag (.st' .s7 .qes) .p1)
   | .sw .s7 .qc0 => clearStmt .c0 (.sw .s7 .qc0) (.sw .s7 .tl1)
+  | .sw .s7 .rst2 => restoreStmt (.sw .s7 .rst2) (.sw .s7 .cdup)
   -- the membership verdict: a hit becomes one tick, a miss advances the state index
   | .sw .s7 .rvd => loopCtr .flag (.sw .s7 .hit) (.sw .s7 .miss)
   | .sw .s7 .hit => clearStmt .flag (.sw .s7 .hit) (.sw .s7 .hit2)
