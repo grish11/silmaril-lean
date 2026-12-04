@@ -16,8 +16,9 @@ eight representations and times full text queries (counts, line lookup, edit, jo
 benchmark focuses on tree **structure**: routing cost as a function of arity and depth.
 It reuses the same corpus generator and `#kernel_time` / `#kernel_refl` harness.
 
-**Extension point for dual storage**: a follow-up benchmark for `NKDTokens` (caching both
-token count and byte offset per node) will add `ndual` representations here once that PR lands.
+**Extension point for dual storage**: a follow-up benchmark for `NDualTree`/`NDualTokens`
+(provisional names from #7533; caching both token count and byte offset per node) will add
+`ndual` representations here once that PR lands.
 
 ---
 
@@ -175,6 +176,10 @@ N = 32, 128) passed with `status = ok`.
 ★ `ktok_bin` is build mode (kernel constructs via `KTokens.ofList`); all timings include
 the construction cost and are not comparable to prebuilt-mode routing times.
 kbytes_bin and ktok_bin were run at N=32 and N=128 only; N=512 not yet measured.
+
+**Legacy duplicate rows**: `ntokFin2` (structural duplicate of `ntok2` in prebuilt mode;
+removed from REPS after #7531) rows are preserved in the CSV as `rep=ntokFin2` but are
+not summarized above.  See the Representations section for the rationale.
 
 Times in milliseconds, `first_ms` column.  Baseline (empty proof `1 = 1`) ≈ 0.15 ms.
 
