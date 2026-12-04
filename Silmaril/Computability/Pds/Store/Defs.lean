@@ -515,7 +515,7 @@ inductive WLbl where
   | g5
   /-- the letters still to come, -/
   | g6
-  /-- the word driver's own exit mark and the table's, -/
+  /-- the previous layer's mark and the table's, -/
   | g7
   /-- the layer just computed moved off the store stack, -/
   | g8
@@ -1152,7 +1152,7 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .g5 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .g6)
   | .g6 => xfer .pbk .cand .g6 .g7 (fun w => { w with sym := none })
   | .g7 => TM2.Stmt.push .cand (fun _ => .esep)
-      (TM2.Stmt.push .cand (fun _ => .wmark) (TM2.Stmt.goto fun _ => .g8))
+      (TM2.Stmt.push .cand (fun _ => .esep) (TM2.Stmt.goto fun _ => .g8))
   | .g8 => xfer .str .cbk .g8 .g9 (fun w => { w with sym := none })
   | .g9 => xfer .cbk .cand .g9 .g10 (fun w => { w with sym := none })
   | .g10 => TM2.Stmt.push .cand (fun _ => .wmark)
@@ -1675,15 +1675,16 @@ def wordStepBound (W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K SW : Nat) : 
   (3 * SM + 2 * SL + 2 * LT + 2 * SW + 3 * SP + 18)
     + letterBound W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K
 
-/-- **The word is spent**: the spare copy of the declaration records dropped, and the table and
-the records handed back. -/
-def wordFinishBound (SM SL : Nat) : Nat := 2 * SM + SL + 5
+/-- **The word is spent**: the spent layer discarded, the declaration records duplicated and the
+table parked — the same look that takes a letter finds none — then the spare copy dropped and the
+table and the records handed back. -/
+def wordFinishBound (SM SL SP : Nat) : Nat := SP + 3 * SM + 2 * SL + 9
 
 /-- **A whole replacement word**: one letter run per letter, then the finish. Polynomial in the
 serialized inputs and the word's length, with the single exponential the canonical store cap
 already carries inside `layerBound`. -/
 def wordBound (W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K SW LEN : Nat) : Nat :=
   LEN * wordStepBound W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K SW
-    + wordFinishBound SM SL
+    + wordFinishBound SM SL SP
 
 end Silmaril.Computability.Pds.Store

@@ -6012,6 +6012,76 @@ declaration order, comes out on the store stack — in the **same representation
 with the input invariant (`LayerDen`, `LayerOK`) re-established for the output, so another
 application can read it with no sorting and no re-encoding. The previous layer is returned
 untouched. -/
+theorem layer_cont (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (stores : List (List (List Bool))) (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat)))
+    (γ : Nat) (NB K SQ : Nat) (tl : List WSym) (w : WSt)
+    (hlenS : stores.length = states.length) (hok : LayerOK states stores NB)
+    (hden : LayerDen states stores ent)
+    (hcan : ∀ q ∈ states, ∀ e ∈ Obligation.edgesFrom A q γ,
+      e.targets = Saturation.canon states e.targets)
+    (hK : ∀ q ∈ states, (Obligation.edgesFrom A q γ).length ≤ K)
+    (hSQ : (maskSeqSyms (states.map (fun q => edgeMasks states A q γ))).length ≤ SQ) :
+    ∃ (j : Nat) (w' : WSt) (out : List (List (List Bool))),
+      j + ((layerSyms stores).length + 3)
+        ≤ layerBound states.length NB (layerSyms stores).length SQ K states.length ∧
+      RunsTo wProgram j
+        (wcfg .y0 w (wska [] [] [] []
+          (layerSyms stores ++ WSym.esep
+            :: (maskSeqSyms (states.map (fun q => edgeMasks states A q γ))
+              ++ WSym.esep :: WSym.esep :: tl)) [] [] [] [] []))
+        (wcfg .x2d w' (wska [] [] (layerSyms out) (layerSyms stores).reverse tl
+          [] [] [] [] [])) ∧
+      out.length = states.length ∧
+      LayerDen states out (fun q => ((Obligation.edgesFrom A q γ).flatMap fun e =>
+        Obligation.joinAll states ent e.targets (Obligation.joinStart states)).dedup) ∧
+      LayerOK states out (2 ^ states.length) ∧ (∀ ms ∈ out, ms.Nodup) ∧
+      (layerSyms out).length
+        ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) := by
+  -- park the frozen layer
+  obtain ⟨w1, h1⟩ := scanSeq_run (src := WStk.cand) (dst := WStk.sbk) (self := WLbl.y0)
+    (cont := WLbl.d5) rfl (by decide) (layerSyms stores) (layerSyms_no_esep _)
+    (maskSeqSyms (states.map (fun q => edgeMasks states A q γ)) ++ WSym.esep
+      :: WSym.esep :: tl) w
+    (wska [] [] [] [] (layerSyms stores ++ WSym.esep
+      :: (maskSeqSyms (states.map (fun q => edgeMasks states A q γ))
+        ++ WSym.esep :: WSym.esep :: tl)) [] [] [] [] []) rfl
+  simp only [wska_at_sbk, wska_cand, wska_sbk, List.append_nil] at h1
+  -- one declaration at a time
+  obtain ⟨j2, w2, out, hj2, h2, hsem, hprops⟩ :=
+    layer_run states A stores ent γ NB K SQ hlenS hok hden states [] tl w1 hcan hK hSQ
+      (by intro x hx; simp at hx)
+  simp only [List.nil_append, List.reverse_nil] at h2
+  have hlenOut : out.length = states.length := (List.Forall₂.length_eq hsem).symm
+  have hok' : LayerOK states out (2 ^ states.length) := by
+    intro ms hms
+    obtain ⟨hnd, hmk, hcap⟩ := hprops ms hms
+    exact ⟨hmk, hcap⟩
+  have hsize : (layerSyms out).length
+      ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) := by
+    have hw : ∀ ms ∈ out, ms.length ≤ 2 ^ states.length ∧ ∀ b ∈ ms, b.length ≤ states.length := by
+      intro ms hms
+      obtain ⟨_, hmk, hcap⟩ := hprops ms hms
+      refine ⟨hcap, ?_⟩
+      intro b hb
+      obtain ⟨T, hT⟩ := hmk b hb
+      rw [hT, maskFor_length]
+    have h := layerSyms_length_le states.length (2 ^ states.length) out hw
+    rw [hlenOut] at h
+    exact h
+  refine ⟨_, _, out, ?_, RunsTo.trans h1 h2, hlenOut, ?_, hok',
+    (fun ms hms => (hprops ms hms).1), hsize⟩
+  · simp only [List.length_nil, Nat.zero_add] at hj2
+    simp only [layerBound]
+    omega
+  · rw [LayerDen]
+    refine List.Forall₂.imp ?_ hsem
+    intro q ms h T
+    rw [List.mem_dedup, List.mem_flatMap]
+    exact (h T).symm
+
+/-- **A whole one-letter layer, as one machine run.** The same run as `layer_cont`, with nothing
+below the layer in the frame: the look finds no word being read, the frozen layer goes back and
+the machine halts. -/
 theorem layer_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
     (stores : List (List (List Bool))) (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat)))
     (γ : Nat) (NB K SQ : Nat) (tl : List WSym) (w : WSt)
@@ -6036,83 +6106,53 @@ theorem layer_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat)
       LayerOK states out (2 ^ states.length) ∧ (∀ ms ∈ out, ms.Nodup) ∧
       (layerSyms out).length
         ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) := by
-  -- park the frozen layer
-  obtain ⟨w1, h1⟩ := scanSeq_run (src := WStk.cand) (dst := WStk.sbk) (self := WLbl.y0)
-    (cont := WLbl.d5) rfl (by decide) (layerSyms stores) (layerSyms_no_esep _)
-    (maskSeqSyms (states.map (fun q => edgeMasks states A q γ)) ++ WSym.esep
-      :: WSym.esep :: tl) w
-    (wska [] [] [] [] (layerSyms stores ++ WSym.esep
-      :: (maskSeqSyms (states.map (fun q => edgeMasks states A q γ))
-        ++ WSym.esep :: WSym.esep :: tl)) [] [] [] [] []) rfl
-  simp only [wska_at_sbk, wska_cand, wska_sbk, List.append_nil] at h1
-  -- one declaration at a time
-  obtain ⟨j2, w2, out, hj2, h2, hsem, hprops⟩ :=
-    layer_run states A stores ent γ NB K SQ hlenS hok hden states [] tl w1 hcan hK hSQ
-      (by intro x hx; simp at hx)
-  simp only [List.nil_append, List.reverse_nil] at h2
+  obtain ⟨j, w1, out, hj, h, hlenOut, hsem, hok', hnd, hsize⟩ :=
+    layer_cont states A stores ent γ NB K SQ tl w hlenS hok hden hcan hK hSQ
   -- the look: nothing below the layer, so the frozen one goes back and the machine halts
-  obtain ⟨w2', h2'⟩ : ∃ (w2' : WSt), RunsTo wProgram 1
-      (wcfg .x2d w2 (wska [] [] (layerSyms out) (layerSyms stores).reverse tl [] [] [] [] []))
-      (wcfg .x2 w2' (wska [] [] (layerSyms out) (layerSyms stores).reverse tl
+  obtain ⟨w2, h2⟩ : ∃ (w2 : WSt), RunsTo wProgram 1
+      (wcfg .x2d w1 (wska [] [] (layerSyms out) (layerSyms stores).reverse tl [] [] [] [] []))
+      (wcfg .x2 w2 (wska [] [] (layerSyms out) (layerSyms stores).reverse tl
         [] [] [] [] [])) := by
     cases tl with
     | nil =>
-      exact ⟨_, RunsTo.one (step_x2d_nil w2
+      exact ⟨_, RunsTo.one (step_x2d_nil w1
         (wska [] [] (layerSyms out) (layerSyms stores).reverse [] [] [] [] [] []) rfl)⟩
     | cons x xs =>
-      exact ⟨_, RunsTo.one (step_x2d_other w2
+      exact ⟨_, RunsTo.one (step_x2d_other w1
         (wska [] [] (layerSyms out) (layerSyms stores).reverse (x :: xs) [] [] [] [] [])
         x (htl x (by simp)) xs rfl)⟩
-  have h2'' := xfer_run (src := WStk.sbk) (dst := WStk.cand) (self := WLbl.x2)
+  have h3 := xfer_run (src := WStk.sbk) (dst := WStk.cand) (self := WLbl.x2)
     (cont := WLbl.x3) (upd := fun w => { w with sym := none }) rfl (by decide)
-    (layerSyms stores).reverse w2'
+    (layerSyms stores).reverse w2
     (wska [] [] (layerSyms out) (layerSyms stores).reverse tl [] [] [] [] []) rfl
   simp only [wska_at_cand, wska_sbk, wska_cand, List.reverse_reverse,
-    List.length_reverse] at h2''
-  have h2''' := step_x3 { sym := none, eq := w2'.eq, hit := w2'.hit }
+    List.length_reverse] at h3
+  have h4 := step_x3 { sym := none, eq := w2.eq, hit := w2.hit }
     (wska [] [] (layerSyms out) [] (layerSyms stores ++ tl) [] [] [] [] [])
-  have h2all := RunsTo.trans (RunsTo.trans (RunsTo.trans h2 h2') h2'') (RunsTo.one h2''')
-  have hlenOut : out.length = states.length := (List.Forall₂.length_eq hsem).symm
-  have hok' : LayerOK states out (2 ^ states.length) := by
-    intro ms hms
-    obtain ⟨hnd, hmk, hcap⟩ := hprops ms hms
-    exact ⟨hmk, hcap⟩
-  have hsize : (layerSyms out).length
-      ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) := by
-    have hw : ∀ ms ∈ out, ms.length ≤ 2 ^ states.length ∧ ∀ b ∈ ms, b.length ≤ states.length := by
-      intro ms hms
-      obtain ⟨_, hmk, hcap⟩ := hprops ms hms
-      refine ⟨hcap, ?_⟩
-      intro b hb
-      obtain ⟨T, hT⟩ := hmk b hb
-      rw [hT, maskFor_length]
-    have h := layerSyms_length_le states.length (2 ^ states.length) out hw
-    rw [hlenOut] at h
-    exact h
-  refine ⟨_, _, out, ?_, RunsTo.trans h1 h2all, hlenOut, ?_, hok',
-    (fun ms hms => (hprops ms hms).1), hsize⟩
-  · simp only [List.length_nil, Nat.zero_add] at hj2
-    simp only [layerBound]
-    omega
-  · rw [LayerDen]
-    refine List.Forall₂.imp ?_ hsem
-    intro q ms h T
-    rw [List.mem_dedup, List.mem_flatMap]
-    exact (h T).symm
+  refine ⟨_, _, out, ?_,
+    RunsTo.trans (RunsTo.trans (RunsTo.trans h h2) h3) (RunsTo.one h4), hlenOut, hsem, hok',
+    hnd, hsize⟩
+  omega
 
 /-- **The fold's membership depends on the entry assignment only through *its* membership.** Two
 assignments with the same members at every state fold to the same alternatives — which is what
 lets one letter's output layer stand for the table the next letter's run is stated against. -/
 theorem joinAll_fun_congr (states : List (Nat ⊕ Nat))
-    (f g : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat)))
-    (hfg : ∀ q, ∀ T, T ∈ f q ↔ T ∈ g q) (ks : List (Nat ⊕ Nat))
+    (f g : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat))) (ks : List (Nat ⊕ Nat))
+    (hfg : ∀ q ∈ ks, ∀ T, T ∈ f q ↔ T ∈ g q)
     (acc : List (List (Nat ⊕ Nat))) (T : List (Nat ⊕ Nat)) :
     T ∈ Obligation.joinAll states f ks acc ↔ T ∈ Obligation.joinAll states g ks acc := by
-  have hall : List.Forall₂ (fun q l => ∀ T, T ∈ f q ↔ T ∈ l) ks (ks.map g) := by
-    induction ks with
-    | nil => exact List.Forall₂.nil
-    | cons k ks ih => exact List.Forall₂.cons (hfg k) ih
-  have h := joinAll_mem_congr states f ks (ks.map g) hall acc acc (fun _ => Iff.rfl) T
+  have hall : ∀ (ls : List (Nat ⊕ Nat)), (∀ q ∈ ls, ∀ T, T ∈ f q ↔ T ∈ g q) →
+      List.Forall₂ (fun q l => ∀ T, T ∈ f q ↔ T ∈ l) ls (ls.map g) := by
+    intro ls
+    induction ls with
+    | nil => intro _; exact List.Forall₂.nil
+    | cons k ls ih =>
+      intro h
+      exact List.Forall₂.cons (h k (List.mem_cons_self ..))
+        (ih fun q hq => h q (List.mem_cons_of_mem k hq))
+  have h := joinAll_mem_congr states f ks (ks.map g) (hall ks hfg) acc acc
+    (fun _ => Iff.rfl) T
   rw [joinAll_map] at h
   exact h
 
