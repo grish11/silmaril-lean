@@ -143,6 +143,108 @@ theorem tabReader_initList (bs : List Bool) :
     Turing.initList tabReader bs = cfg .start (QLbl.lst ListSite.states LPos.l1) bs [] noCtr :=
   Proofs.Computability.Pds.Table.tabReader_initList bs
 
+/-! ## Passes, and how they compose
+
+A **pass** reads the whole encoding and either hands the next pass exactly the configuration it
+was given — the encoding on the input stack, every counter clear — or halts in `reject`. That
+is all a validator's wiring needs: name the passes and compose. -/
+
+/-- **Two passes in sequence decide their conjunction.** -/
+theorem Pass.seq {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {bs : List Bool} {e1 e2 e3 : Λ}
+    {B1 B2 : Nat} {P Q : Bool} (h1 : Pass M bs e1 e2 B1 P) (h2 : Pass M bs e2 e3 B2 Q) :
+    Pass M bs e1 e3 (B1 + B2) (P && Q) :=
+  Proofs.Computability.Pds.Table.Pass.seq h1 h2
+
+/-- A pass's bound may be weakened to a common one. -/
+theorem Pass.mono {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {bs : List Bool} {e1 e2 : Λ}
+    {B B' : Nat} {P : Bool} (h : Pass M bs e1 e2 B P) (hB : B ≤ B') : Pass M bs e1 e2 B' P :=
+  Proofs.Computability.Pds.Table.Pass.mono h hB
+
+/-- **A pass that accepts at the end decides its condition**, and on acceptance the encoding is
+intact on the input stack with every counter clear. -/
+theorem Pass.decides {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {bs : List Bool} {e1 eacc : Λ}
+    {B : Nat} {P : Bool} (h : Pass M bs e1 eacc B P) (hacc : M eacc = acceptStmt) :
+    ∃ (j : Nat) (c : TM2.Cfg alph Λ St), j ≤ B + 1 ∧
+      runSteps M j (cfg .start e1 bs [] (loc 0 0 0 0 0)) = some c ∧ Halted M c ∧
+      (accepts c = true ↔ P = true) ∧
+      (accepts c = true → c = hlt .accept bs [] (loc 0 0 0 0 0)) :=
+  Proofs.Computability.Pds.Table.Pass.decides h hacc
+
+/-! ## A sweep: one repeated check, generically
+
+A sweep is a pass built from a table scan called from a traversal. Only **locating** the item a
+round checks differs between checks, and that enters as two hypotheses — so a new condition is
+a new traversal and nothing else. -/
+
+/-- **A sweep is a pass.** -/
+theorem sweep_pass {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {α : Type} {enc : α → List Bool}
+    {cost : α → Nat} {ix tg : α → Nat} (site : SwSite Λ) (hs : SwOk M site)
+    (htbl : TblGenOk M site.tbl enc cost ix tg) (bs pre mid r1 : List Bool) (as : List α)
+    (p : Nat) (hbs : bs = pre ++ mid)
+    (hmid : mid = encNum as.length ++ (as.flatMap enc ++ r1))
+    (hpre : ∀ (i ki : Nat), RunsTo M p (cfg .start site.tbl.pre bs [] (loc i 0 0 0 ki))
+      (cfg .start site.tbl.tl1 mid pre.reverse (loc i 0 0 0 ki)))
+    (hasle : as.length ≤ bs.length) (hitems : ∀ i ∈ as.map ix, i ≤ bs.length)
+    (lb : Nat) (ks : List Nat) (ok : Nat → Bool) (hksle : ks.length ≤ bs.length)
+    (hkle : ∀ ki ∈ ks, ki ≤ bs.length)
+    (hhit : ∀ ki : Nat, 0 < countHits ki 0 ix tg as ↔ ok ki = true)
+    (hlocate : ∀ (i ki : Nat), ks[i]? = some ki →
+      ∃ (j : Nat) (inp o : List Bool), j ≤ lb ∧ o.reverse ++ inp = bs ∧
+        RunsTo M j (cfg .start site.entry bs [] (loc i i 0 0 0))
+          (cfg .start site.tbl.park inp o (loc i 0 0 0 ki)))
+    (hexhaust : ∃ (j : Nat) (inp o : List Bool), j ≤ lb ∧ o.reverse ++ inp = bs ∧
+      RunsTo M j (cfg .start site.entry bs [] (loc ks.length ks.length 0 0 0))
+        (cfg .start site.exh inp o (loc ks.length 0 0 0 0))) :
+    Pass M bs site.entry site.next
+      ((ks.length + 1) * (swRound bs.length lb p + (3 * bs.length + 4))) (ks.all ok) :=
+  Proofs.Computability.Pds.Table.sweep_pass site hs htbl bs pre mid r1 as p hbs hmid hpre hasle
+    hitems lb ks ok hksle hkle hhit hlocate hexhaust
+
+/-- **Locating a key** in a subject list whose items may carry several of them — a rule's
+targets — by the walk proved once here: each item is either skipped or checked. -/
+theorem locate_gen {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {α : Type} (loop dsp park cont : Λ)
+    (keys : α → List Nat) (spec : List Bool → Option (α × List Bool)) (L sb tb : Nat)
+    (hloop : M loop = loopCtr .c0 dsp cont)
+    (hskip : ∀ (a : α) (x x' o : List Bool) (s rem i : Nat), x.length ≤ L → rem ≤ L →
+      spec x = some (a, x') →
+      ∃ (j : Nat) (c : List Bool), j ≤ sb ∧ x = c ++ x' ∧ RunsTo M j
+        (cfg .start dsp x o (loc i (s + (keys a).length) 0 rem 0))
+        (cfg .start loop x' (c.reverse ++ o) (loc i s 0 rem 0)))
+    (htee : ∀ (a : α) (x x' o : List Bool) (s rem i ki : Nat), x.length ≤ L → rem ≤ L →
+      spec x = some (a, x') → (keys a)[s]? = some ki →
+      ∃ (j : Nat) (c inp : List Bool), j ≤ tb ∧ x = c ++ inp ∧ RunsTo M j
+        (cfg .start dsp x o (loc i s 0 rem 0))
+        (cfg .start park inp (c.reverse ++ o) (loc i 0 0 0 ki)))
+    (as : List α) (x y o : List Bool) (s ki i : Nat) (hxL : x.length ≤ L) (has : as.length ≤ L)
+    (hc : decCountB spec as.length x = some (as, y)) (hk : (as.flatMap keys)[s]? = some ki) :
+    ∃ (j : Nat) (c inp : List Bool), j ≤ as.length * (sb + 1) + (tb + 1) ∧ x = c ++ inp ∧
+      RunsTo M j (cfg .start loop x o (loc i s 0 as.length 0))
+        (cfg .start park inp (c.reverse ++ o) (loc i 0 0 0 ki)) :=
+  Proofs.Computability.Pds.Table.locate_gen loop dsp park cont keys spec L sb tb hloop hskip
+    htee as x y o s ki i hxL has hc hk
+
+/-! ## The operation, with table selection -/
+
+/-- **The table scan, as an operation.** The table is located by a **prelude** — a run that
+reads whatever fields come before it — and its items by an `ItemOk` reader, so the same
+operation scans the declared states (no prelude, serialized states) and the alphabet (the
+states field first, bare numbers). -/
+theorem table_scan_gen {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {base : Ctr → List Unit}
+    {α : Type} {enc : α → List Bool} {cost : α → Nat} {ix tg : α → Nat} (site : TblGenSite Λ)
+    (hs : TblGenOk M site enc cost ix tg) (k : Nat ⊕ Nat) (as : List α)
+    (bs pre mid r1 inp o : List Bool) (p fl : Nat) (hbs : bs = pre ++ mid)
+    (hmid : mid = encNum as.length ++ (as.flatMap enc ++ r1))
+    (hsplit : o.reverse ++ inp = bs)
+    (hpre : RunsTo M p (cfg .start site.pre bs [] (wkey base k fl 0))
+      (cfg .start site.tl1 mid pre.reverse (wkey base k fl 0))) :
+    ∃ (j : Nat),
+      j ≤ 3 * bs.length + 2 * as.length + 5 + p + scanBoundG (idxOf k) (as.map ix) ∧
+      RunsTo M j (cfg .start site.park inp o (wkey base k fl 0))
+        (cfg .start site.cont [] bs.reverse
+          (wkey base k (fl + countHits (idxOf k) (tagOf k) ix tg as) 0)) :=
+  Proofs.Computability.Pds.Table.table_scan_gen site hs k as bs pre mid r1 inp o p fl hbs hmid
+    hsplit hpre
+
 /-! ## The conjunct, at the source level -/
 
 /-- The conjunct on the tuple is the conjunct on the query it denotes. -/

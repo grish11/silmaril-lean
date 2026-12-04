@@ -128,6 +128,61 @@ structure TblOk {Λ : Type} (M : Λ → TM2.Stmt alph Λ St) (site : TblSite Λ)
   /-- What the scan left unread is parked, and the operation returns. -/
   hfin : M site.scan.fin = shiftStmt site.scan.fin site.cont
 
+/-! ## Table selection
+
+Which table a scan reads is **where it is in the encoding**: the declared states are the first
+field, so the scan starts reading right after the restore, while the alphabet is the second, so
+a prelude reads the states field first. That prelude is a parameter — a run from `pre` to the
+table's length prefix — and the item reader is another, so the same operation scans a table of
+serialized states and a table of bare unary numbers. -/
+
+/-- **The labels a table scan needs**, with a prelude: park the rest of the encoding, restore
+it, run the prelude that skips the fields before the table, read the table's length prefix,
+compare each item, and return to the continuation. -/
+structure TblGenSite (Λ : Type) where
+  /-- Park what is left of the input. -/
+  park : Λ
+  /-- Restore the encoding onto the input stack. -/
+  rst2 : Λ
+  /-- The prelude's entry: the fields before the table. -/
+  pre : Λ
+  /-- The table's length prefix, first bit. -/
+  tl1 : Λ
+  /-- The table's length prefix, second bit. -/
+  tl2 : Λ
+  /-- The comparison pipeline. -/
+  cmp : CmpSite Λ
+  /-- Where the operation returns. -/
+  cont : Λ
+
+/-- **A machine implements a table scan**, for a table whose items are read by `ItemOk`. -/
+structure TblGenOk {Λ α : Type} (M : Λ → TM2.Stmt alph Λ St) (site : TblGenSite Λ)
+    (enc : α → List Bool) (cost : α → Nat) (ix tg : α → Nat) : Prop where
+  /-- The rest of the encoding is parked. -/
+  hpark : M site.park = shiftStmt site.park site.rst2
+  /-- The encoding is restored, and the prelude begins. -/
+  hrst2 : M site.rst2 = restoreStmt site.rst2 site.pre
+  /-- The table's length prefix. -/
+  htl1 : M site.tl1 = pairFirst site.tl2
+  /-- The table's length prefix, counted. -/
+  htl2 : M site.tl2 = numSecondCtr .c0 site.tl1 site.cmp.sloop
+  /-- The comparison pipeline. -/
+  hcmp : CmpOk M site.cmp
+  /-- One table item. -/
+  hitem : ItemOk M site.cmp.entry site.cmp.dupK enc cost ix tg
+  /-- What the scan left unread is parked, and the operation returns. -/
+  hfin : M site.cmp.fin = shiftStmt site.cmp.fin site.cont
+
+/-- A state-table site, as a site with a trivial prelude. -/
+def genOf {Λ : Type} (site : TblSite Λ) : TblGenSite Λ where
+  park := site.park
+  rst2 := site.rst2
+  pre := site.tl1
+  tl1 := site.tl1
+  tl2 := site.tl2
+  cmp := cmpOf site.scan
+  cont := site.cont
+
 /-! ## The conjunct -/
 
 /-- **The conjunct this machine decides**: every rule's source is a declared state. It is the
@@ -270,27 +325,122 @@ base is this one — the round index, the countdown of items still to skip, and 
 index is duplicated through. So every stage of a round, scan included, moves between states of
 the shape `Work.wst (rsts ix sk bk) …`, and nothing a scan does disturbs the traversal. -/
 
-/-- **A round's own counters**: the round index, the skip countdown, and the scratch. -/
-def rsts (ix sk bk : Nat) : Ctr → List Unit
+/-- **A round's own counters**, with an inner list's remaining count: a traversal that
+dispatches **inside** an item — a rule's targets — needs both counts at once. -/
+def rstsI (ix sk bk n1 : Nat) : Ctr → List Unit
   | .idx => List.replicate ix ()
   | .skip => List.replicate sk ()
   | .bk3 => List.replicate bk ()
+  | .c1 => List.replicate n1 ()
   | _ => []
 
+/-- **A round's own counters**: the round index, the skip countdown, and the scratch. -/
+def rsts (ix sk bk : Nat) : Ctr → List Unit := rstsI ix sk bk 0
+
+/-- **A round's counter state with an inner count**: both lists' remaining counts, the round's
+own counters, and the key. -/
+def locI (ix sk bk n1 rem key : Nat) : Ctr → List Unit :=
+  wst (rstsI ix sk bk n1) key 0 0 0 0 0 0 0 0 rem
+
 /-- **A round's counter state**: its own counters, the subject list's remaining count on `c0`,
-and the key being read. -/
-def loc (ix sk bk rem key : Nat) : Ctr → List Unit :=
-  wst (rsts ix sk bk) key 0 0 0 0 0 0 0 0 rem
+and the key — index and tag — being read. -/
+def locT (ix sk bk rem key tag : Nat) : Ctr → List Unit :=
+  wst (rsts ix sk bk) key tag 0 0 0 0 0 0 0 rem
+
+/-- The same with an untagged key, which is what the rule checks use. -/
+def loc (ix sk bk rem key : Nat) : Ctr → List Unit := locT ix sk bk rem key 0
 
 /-- **The verdict's counter state**: the round's own counters, the key, and the flag the scan
 left. -/
 def vfl (ix fl key : Nat) : Ctr → List Unit :=
   wst (rsts ix 0 0) key 0 0 0 0 0 0 0 fl 0
 
+/-! ## Passes, and how they compose
+
+A **pass** reads the whole encoding and either hands the next pass exactly the configuration it
+was given — the encoding on the input stack, every counter clear — or halts in `reject`. That
+is all composition needs: `Thms.Pass.seq` chains two passes into one deciding the conjunction,
+so a validator is wired by naming its passes, not by re-proving a machine. -/
+
+/-- **A pass**: from `entry`, with the encoding on the input stack and the counters clear, the
+machine either reaches `exit` with the **same** configuration (when `P`) or halts in `reject`
+(when not), within `B` transitions. -/
+def Pass {Λ : Type} (M : Λ → TM2.Stmt alph Λ St) (bs : List Bool) (entry exit : Λ) (B : Nat)
+    (P : Bool) : Prop :=
+  ∃ (j : Nat) (c : TM2.Cfg alph Λ St), j ≤ B ∧
+    runSteps M j (cfg .start entry bs [] (loc 0 0 0 0 0)) = some c ∧
+    (P = true → c = cfg .start exit bs [] (loc 0 0 0 0 0)) ∧
+    (P = false → Halted M c ∧ accepts c = false)
+
+/-! ## A sweep: one repeated check
+
+A sweep is a pass built from a **table scan called from a traversal**: round `i` locates the
+`i`-th item the check applies to, reads its key, scans the table, and either advances or
+rejects. The traversal is the only part that differs between checks, and it enters as two
+hypotheses — locating an item, and finding none left. -/
+
+/-- The labels a sweep's verdict and bookkeeping need, beyond its table scan's. -/
+structure SwSite (Λ : Type) where
+  /-- The traversal's entry: a round starts here. -/
+  entry : Λ
+  /-- The table scan. -/
+  tbl : TblGenSite Λ
+  /-- The round's verdict. -/
+  rvd : Λ
+  /-- Clear the flag. -/
+  clrF : Λ
+  /-- Clear the key. -/
+  clrK : Λ
+  /-- Advance the round index. -/
+  inc : Λ
+  /-- Restore the encoding for the next round. -/
+  rstA : Λ
+  /-- Copy the index onto the skip countdown. -/
+  dupI : Λ
+  /-- Put the index back. -/
+  cpI : Λ
+  /-- Nothing left to check: park what is left of the input. -/
+  exh : Λ
+  /-- Clear the index. -/
+  xclr : Λ
+  /-- Restore the encoding for the next pass. -/
+  xrst : Λ
+  /-- The next pass's entry. -/
+  next : Λ
+
+/-- **A machine implements a sweep's bookkeeping**: every hypothesis is `rfl` for a program
+written as the site dictates. -/
+structure SwOk {Λ : Type} (M : Λ → TM2.Stmt alph Λ St) (site : SwSite Λ) : Prop where
+  /-- The scan returns to the verdict. -/
+  hcont : site.tbl.cont = site.rvd
+  /-- A key that is not in the table rejects; a match continues. -/
+  hrvd : M site.rvd = flagContStmt site.clrF
+  /-- The flag is cleared. -/
+  hclrF : M site.clrF = clearStmt .flag site.clrF site.clrK
+  /-- The key is cleared. -/
+  hclrK : M site.clrK = clearStmt .key site.clrK site.inc
+  /-- The index is advanced. -/
+  hinc : M site.inc = pushStmt .idx site.rstA
+  /-- The encoding is restored. -/
+  hrstA : M site.rstA = restoreStmt site.rstA site.dupI
+  /-- The index is copied onto the skip countdown. -/
+  hdupI : M site.dupI = dupStmt .idx .skip .bk3 site.dupI site.cpI
+  /-- And put back, and the next round begins. -/
+  hcpI : M site.cpI = copyStmt .bk3 .idx site.cpI site.entry
+  /-- At the end of the sweep, what is left of the input is parked. -/
+  hexh : M site.exh = shiftStmt site.exh site.xclr
+  /-- The index is cleared. -/
+  hxclr : M site.xclr = clearStmt .idx site.xclr site.xrst
+  /-- The encoding is restored, and the next pass begins. -/
+  hxrst : M site.xrst = restoreStmt site.xrst site.next
+
 /-! ## The bounds -/
 
-/-- One round: a scan per declared state — the quadratic part — plus a traversal of the
-encoding and the bookkeeping between rounds. -/
+/-- One round: a scan per table item — the quadratic part — plus locating the item (`lb`
+transitions), the table's prelude (`p`), and the bookkeeping between rounds. -/
+def swRound (L lb p : Nat) : Nat := (L + 1) * (10 * L + 44) + (12 * L + 20) + lb + p
+
+/-- One round of #7501's rules-source sweep. -/
 def roundBound (L : Nat) : Nat := (L + 1) * (10 * L + 44) + (40 * L + 100)
 
 /-- **The machine's transition bound**: cubic in the input length — one round per rule, each

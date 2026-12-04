@@ -100,6 +100,90 @@ theorem stateTally_fail {T1 T2 N1 N2 cont : Λ} {dTag dNum : Ctr}
       RunsTo M j (cfg .start T1 bs o cs) (hlt .reject bs' o' cs') :=
   Proofs.Computability.Pds.Work.stateTally_fail h1 h2 h3 h4 bs h o cs
 
+/-! ## The scan, generic in the item reader
+
+The loop body is proved once against `CmpOk`; reading one item is a hypothesis (`ItemOk`), so
+the same scan serves a table of serialized states and a table of bare unary numbers — which is
+the **table selection** a validator needs. -/
+
+/-- **One item, for any table**: the loop dispatches, the item is read into `item`/`itemTag`,
+compared against the key, a match is recorded, and the work stacks are cleared. -/
+theorem item_run_gen {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {base : Ctr → List Unit}
+    {α : Type} {enc : α → List Bool} {cost : α → Nat} {ix tg : α → Nat} (cp : CmpSite Λ)
+    (hc : CmpOk M cp) (hitem : ItemOk M cp.entry cp.dupK enc cost ix tg) (k : Nat ⊕ Nat)
+    (x : α) (bs o : List Bool) (fl rem : Nat) :
+    ∃ (j : Nat), j ≤ itemBoundG (idxOf k) (ix x) ∧
+      RunsTo M j
+        (cfg .start cp.sloop (enc x ++ bs) o (wkey base k fl (rem + 1)))
+        (cfg .start cp.sloop bs ((enc x).reverse ++ o)
+          (wkey base k (if ix x = idxOf k ∧ tg x = tagOf k then fl + 1 else fl) rem)) :=
+  Proofs.Computability.Pds.Work.item_run_gen cp hc hitem k x bs o fl rem
+
+/-- **The scan, for any table**: one pass, the key preserved across every comparison, the flag
+counting the items whose index **and** tag are the key's. -/
+theorem scan_run_gen {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {base : Ctr → List Unit}
+    {α : Type} {enc : α → List Bool} {cost : α → Nat} {ix tg : α → Nat} (cp : CmpSite Λ)
+    (hc : CmpOk M cp) (hitem : ItemOk M cp.entry cp.dupK enc cost ix tg) (k : Nat ⊕ Nat)
+    (as : List α) (bs o : List Bool) (fl : Nat) :
+    ∃ (j : Nat), j ≤ scanBoundG (idxOf k) (as.map ix) ∧
+      RunsTo M j
+        (cfg .start cp.sloop (as.flatMap enc ++ bs) o (wkey base k fl as.length))
+        (cfg .start cp.fin bs ((as.flatMap enc).reverse ++ o)
+          (wkey base k (fl + countHits (idxOf k) (tagOf k) ix tg as) 0)) :=
+  Proofs.Computability.Pds.Work.scan_run_gen cp hc hitem k as bs o fl
+
+/-- A machine implementing the state-table scan implements the pipeline. -/
+theorem cmpOk_of {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} (site : ScanSite Λ)
+    (hs : ScanOk M site) : CmpOk M (cmpOf site) :=
+  Proofs.Computability.Pds.Work.cmpOk_of site hs
+
+/-- **A serialized state is a table item**, for any machine carrying the four clauses that
+read one. -/
+theorem itemOk_stateAt {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {T1 T2 N1 N2 cont : Λ}
+    (h1 : M T1 = pairFirst T2) (h2 : M T2 = tagSecondTally .itemTag N1 N1)
+    (h3 : M N1 = pairFirst N2) (h4 : M N2 = numSecondCtr .item N1 cont) :
+    ItemOk M T1 cont encStateB (fun x => 2 * idxOf x + 4) idxOf tagOf :=
+  Proofs.Computability.Pds.Work.itemOk_stateAt h1 h2 h3 h4
+
+/-- **A serialized state is a table item.** -/
+theorem itemOk_state {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} (site : ScanSite Λ)
+    (hs : ScanOk M site) :
+    ItemOk M (cmpOf site).entry (cmpOf site).dupK encStateB (fun x => 2 * idxOf x + 4) idxOf
+      tagOf :=
+  Proofs.Computability.Pds.Work.itemOk_state site hs
+
+/-- **A bare unary number is a table item** — the alphabet table's reader, with the tag left
+at zero, so `Sum.inl n` is the key that matches it. -/
+theorem itemOk_num {Λ : Type} {M : Λ → TM2.Stmt alph Λ St} {L1 L2 cont : Λ}
+    (h1 : M L1 = pairFirst L2) (h2 : M L2 = numSecondCtr .item L1 cont) :
+    ItemOk M L1 cont encNum (fun n => 2 * n + 2) id (fun _ => 0) :=
+  Proofs.Computability.Pds.Work.itemOk_num h1 h2
+
+/-- At most one hit per table item. -/
+theorem countHits_le {α : Type} (ki kt : Nat) (ix tg : α → Nat) (as : List α) :
+    countHits ki kt ix tg as ≤ as.length :=
+  Proofs.Computability.Pds.Work.countHits_le ki kt ix tg as
+
+/-- A number table's hits are positive exactly when the key's index occurs in it. -/
+theorem countHits_num_pos (n : Nat) (ls : List Nat) :
+    0 < countHits n 0 id (fun _ => 0) ls ↔ n ∈ ls :=
+  Proofs.Computability.Pds.Work.countHits_num_pos n ls
+
+/-- **A scan's bound**, from the table items' indices: one pass per item. -/
+theorem scanBoundG_le (kk L : Nat) (hk : kk ≤ L) (is : List Nat) (h : ∀ i ∈ is, i ≤ L) :
+    scanBoundG kk is ≤ (is.length + 1) * (10 * L + 44) :=
+  Proofs.Computability.Pds.Work.scanBoundG_le kk L hk is h
+
+/-- A state table's hits are the key's matches. -/
+theorem countHits_state (k : Nat ⊕ Nat) (ss : List (Nat ⊕ Nat)) :
+    countHits (idxOf k) (tagOf k) idxOf tagOf ss = countMatches k ss :=
+  Proofs.Computability.Pds.Work.countHits_state k ss
+
+/-- And its generic bound is `scanBound`. -/
+theorem scanBoundG_state (kk : Nat) (ss : List (Nat ⊕ Nat)) :
+    scanBoundG kk (ss.map idxOf) = scanBound kk ss :=
+  Proofs.Computability.Pds.Work.scanBoundG_state kk ss
+
 end Machinery
 
 /-! ## The validator's stages -/
