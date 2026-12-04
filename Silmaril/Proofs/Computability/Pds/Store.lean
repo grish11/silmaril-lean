@@ -2299,4 +2299,224 @@ theorem round_edges (W : Nat) (states : List (Nat ⊕ Nat)) (src pop loc γ : Na
     show _ ↔ x ∈ satCandidates states ⟨[⟨src, pop, [⟨loc, [γ]⟩]⟩]⟩ A ∪ A.edges
     rw [List.mem_union_iff]
 
+/-! ## The binary join of two stores of alternatives
+
+A canonical obligation set is `states.filter (· ∈ T)`, so it is one bit per declaration and the
+union of two of them is the **bitwise or** of their masks. The join runs on masks: one lockstep
+pass per pair writes the union, the record goes to the candidate stack, and the candidate loop
+deduplicates — which is what caps a fold's accumulator at `2 ^ states.length` however many pairs
+were enumerated on the way. -/
+
+/-- A mask bit, as a symbol. -/
+def bitSym (b : Bool) : WSym := WSym.tok (if b then Tok.s else Tok.u)
+
+theorem maskSyms_eq (m : List Bool) : maskSyms m = m.map bitSym := by
+  simp only [maskSyms, maskToks, List.map_map, Function.comp_def]
+  rfl
+
+theorem maskSyms_cons (b : Bool) (m : List Bool) :
+    maskSyms (b :: m) = bitSym b :: maskSyms m := by
+  simp only [maskSyms_eq, List.map_cons]
+
+theorem maskSyms_nil : maskSyms [] = [] := rfl
+
+theorem bitSym_beq (b : Bool) : (bitSym b == WSym.tok Tok.s) = b := by
+  cases b <;> rfl
+
+theorem recSyms_maskToks (m : List Bool) :
+    recSyms (maskToks m) = maskSyms m ++ [WSym.sep] := by
+  simp only [recSyms, maskSyms]
+
+/-! ### The join's transitions -/
+
+theorem step_ji0_nil (w : WSt) (s : WStk → List WSym) (h : s .npre = []) :
+    TM2.step wProgram (wcfg .ji0 w s)
+      = some (wcfg .jb1 ⟨none, w.eq, false⟩ s) := by
+  show some (TM2.stepAux (wProgram .ji0) w s) = _
+  simp only [wProgram, TM2.stepAux, h, List.head?_nil, List.tail_nil]
+  rw [upd_self h]
+  rfl
+
+theorem step_ji0_sep (w : WSt) (s : WStk → List WSym) (xs : List WSym)
+    (h : s .npre = WSym.sep :: xs) :
+    TM2.step wProgram (wcfg .ji0 w s)
+      = some (wcfg .je1 ⟨some .sep, w.eq, false⟩
+          (Function.update (Function.update s .npre xs) .pbk (WSym.sep :: s .pbk))) := by
+  show some (TM2.stepAux (wProgram .ji0) w s) = _
+  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons]
+  rw [Function.update_of_ne (by decide : WStk.pbk ≠ WStk.npre)]
+  rfl
+
+theorem step_ji0_bit (w : WSt) (s : WStk → List WSym) (b : Bool) (xs : List WSym)
+    (h : s .npre = bitSym b :: xs) :
+    TM2.step wProgram (wcfg .ji0 w s)
+      = some (wcfg .ji1 ⟨some (bitSym b), w.eq, b⟩
+          (Function.update (Function.update s .npre xs) .pbk (bitSym b :: s .pbk))) := by
+  show some (TM2.stepAux (wProgram .ji0) w s) = _
+  have hb : ((some (bitSym b)) == some (WSym.tok Tok.s)) = b := by
+    cases b <;> rfl
+  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, hb]
+  rw [Function.update_of_ne (by decide : WStk.pbk ≠ WStk.npre)]
+  cases b <;> rfl
+
+theorem step_ji1_nil (w : WSt) (s : WStk → List WSym) (h : s .key = []) :
+    TM2.step wProgram (wcfg .ji1 w s) = some (wcfg .ji0 { w with sym := none } s) := by
+  show some (TM2.stepAux (wProgram .ji1) w s) = _
+  simp only [wProgram, TM2.stepAux, h, List.head?_nil, List.tail_nil]
+  rw [upd_self h]
+  rfl
+
+theorem step_ji1_bit (w : WSt) (s : WStk → List WSym) (a : Bool) (xs : List WSym)
+    (h : s .key = bitSym a :: xs) :
+    TM2.step wProgram (wcfg .ji1 w s)
+      = some (wcfg .ji0 ⟨some (bitSym a), w.eq, w.hit⟩
+          (Function.update (Function.update (Function.update s .key xs) .kbk
+            (bitSym a :: s .kbk)) .obk (bitSym (w.hit || a) :: s .obk))) := by
+  show some (TM2.stepAux (wProgram .ji1) w s) = _
+  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons]
+  rw [Function.update_of_ne (by decide : WStk.obk ≠ WStk.kbk),
+    Function.update_of_ne (by decide : WStk.obk ≠ WStk.key),
+    Function.update_of_ne (by decide : WStk.kbk ≠ WStk.key)]
+  have hor : orSym w.hit (some (bitSym a)) = bitSym (w.hit || a) := by
+    cases w.hit <;> cases a <;> rfl
+  rw [hor]
+  rfl
+
+theorem step_je1 (w : WSt) (s : WStk → List WSym) :
+    TM2.step wProgram (wcfg .je1 w s)
+      = some (wcfg .je2 w (Function.update s .cand (WSym.sep :: s .cand))) := by
+  show some (TM2.stepAux (wProgram .je1) w s) = _
+  simp only [wProgram, TM2.stepAux]
+  rfl
+
+/-! ### One pair of alternatives
+
+Two transitions a bit: the second store's bit is read and backed up, then the bit of the
+alternative in hand is read, backed up, and their union pushed. -/
+
+theorem orMask_nil_left (b : List Bool) : orMask [] b = [] := rfl
+
+theorem orMask_cons (x y : Bool) (a b : List Bool) :
+    orMask (x :: a) (y :: b) = (x || y) :: orMask a b := rfl
+
+theorem maskSyms_length (m : List Bool) : (maskSyms m).length = m.length := by
+  simp only [maskSyms, maskToks, List.length_map]
+
+theorem orMask_length : ∀ (a b : List Bool), a.length = b.length →
+    (orMask a b).length = a.length := by
+  intro a
+  induction a with
+  | nil => intro b _; simp [orMask]
+  | cons x a ih =>
+    intro b hlen
+    cases b with
+    | nil => simp at hlen
+    | cons y b =>
+      have hlen' : a.length = b.length := by
+        simp only [List.length_cons] at hlen
+        omega
+      simp only [orMask_cons, List.length_cons, ih b hlen']
+
+/-- The lockstep: the bits of two alternatives of equal width, or-ed. -/
+theorem lockOr_run (st sb cb jA cnd : List WSym) :
+    ∀ (a b : List Bool), a.length = b.length →
+      ∀ (K O P rest : List WSym) (w : WSt),
+      ∃ (w' : WSt), RunsTo wProgram (2 * a.length)
+        (wcfg .ji0 w (wska (maskSyms a) K st sb cnd cb jA O
+          (maskSyms b ++ WSym.sep :: rest) P))
+        (wcfg .ji0 w' (wska [] ((maskSyms a).reverse ++ K) st sb cnd cb jA
+          ((maskSyms (orMask a b)).reverse ++ O) (WSym.sep :: rest)
+          ((maskSyms b).reverse ++ P))) := by
+  intro a
+  induction a with
+  | nil =>
+    intro b hlen K O P rest w
+    have hb : b = [] := by
+      cases b with
+      | nil => rfl
+      | cons y b => simp at hlen
+    subst hb
+    refine ⟨w, ?_⟩
+    simp only [List.length_nil, Nat.mul_zero, maskSyms_nil, List.reverse_nil, List.nil_append,
+      orMask, List.nil_append]
+    exact RunsTo.refl wProgram _
+  | cons x a ih =>
+    intro b hlen K O P rest w
+    cases b with
+    | nil => simp at hlen
+    | cons y b =>
+      have hlen' : a.length = b.length := by
+        simp only [List.length_cons] at hlen
+        omega
+      have h1 := step_ji0_bit w (wska (maskSyms (x :: a)) K st sb cnd cb jA O
+        (maskSyms (y :: b) ++ WSym.sep :: rest) P) y (maskSyms b ++ WSym.sep :: rest)
+        (by rw [wska_at_npre, maskSyms_cons, List.cons_append])
+      simp only [wska_at_pbk, wska_npre, wska_pbk] at h1
+      have h2 := step_ji1_bit ⟨some (bitSym y), w.eq, y⟩
+        (wska (maskSyms (x :: a)) K st sb cnd cb jA O (maskSyms b ++ WSym.sep :: rest)
+          (bitSym y :: P)) x (maskSyms a)
+        (by rw [wska_at_key, maskSyms_cons])
+      simp only [wska_at_kbk, wska_at_obk, wska_key, wska_kbk, wska_obk] at h2
+      obtain ⟨w', h3⟩ := ih b hlen' (bitSym x :: K) (bitSym (y || x) :: O) (bitSym y :: P) rest
+        ⟨some (bitSym x), w.eq, y⟩
+      refine ⟨w', ?_⟩
+      have hk : (maskSyms (x :: a)).reverse ++ K = (maskSyms a).reverse ++ (bitSym x :: K) := by
+        rw [maskSyms_cons, List.reverse_cons, List.append_assoc, List.singleton_append]
+      have hp : (maskSyms (y :: b)).reverse ++ P = (maskSyms b).reverse ++ (bitSym y :: P) := by
+        rw [maskSyms_cons, List.reverse_cons, List.append_assoc, List.singleton_append]
+      have ho : (maskSyms (orMask (x :: a) (y :: b))).reverse ++ O
+          = (maskSyms (orMask a b)).reverse ++ (bitSym (y || x) :: O) := by
+        rw [orMask_cons, maskSyms_cons, List.reverse_cons, List.append_assoc,
+          List.singleton_append, Bool.or_comm x y]
+      rw [hk, hp, ho, show 2 * (x :: a).length = 1 + 1 + 2 * a.length from by
+        simp only [List.length_cons]; omega]
+      have hchain := RunsTo.trans (RunsTo.trans (RunsTo.one h1) (RunsTo.one h2)) h3
+      rw [maskSyms_cons x a] at hchain ⊢
+      exact hchain
+
+/-- **One pair**: the union's record goes to the candidate stack and the alternative in hand is
+put back for the next pair. -/
+theorem pair_run (st sb cb jA : List WSym) (a b : List Bool) (hlen : a.length = b.length)
+    (cnd P rest : List WSym) (w : WSt) :
+    ∃ (j : Nat) (w' : WSt), j ≤ pairCost a.length ∧
+      RunsTo wProgram j
+        (wcfg .ji0 w (wska (maskSyms a) [] st sb cnd cb jA [] (maskSyms b ++ WSym.sep :: rest)
+          P))
+        (wcfg .ji0 w' (wska (maskSyms a) [] st sb (recSyms (maskToks (orMask a b)) ++ cnd) cb
+          jA [] rest (WSym.sep :: ((maskSyms b).reverse ++ P)))) := by
+  obtain ⟨w1, h1⟩ := lockOr_run st sb cb jA cnd a b hlen [] [] P rest w
+  simp only [List.append_nil] at h1
+  have h2 := step_ji0_sep w1 (wska [] (maskSyms a).reverse st sb cnd cb jA
+    (maskSyms (orMask a b)).reverse (WSym.sep :: rest) ((maskSyms b).reverse ++ P)) rest
+    rfl
+  simp only [wska_at_pbk, wska_npre, wska_pbk] at h2
+  have h3 := step_je1 ⟨some .sep, w1.eq, false⟩ (wska [] (maskSyms a).reverse st sb cnd cb jA
+    (maskSyms (orMask a b)).reverse rest (WSym.sep :: ((maskSyms b).reverse ++ P)))
+  simp only [wska_at_cand, wska_cand] at h3
+  have h4 := xfer_run (src := WStk.obk) (dst := WStk.cand) (self := WLbl.je2)
+    (cont := WLbl.je3) (upd := fun w => { w with sym := none }) rfl (by decide)
+    (maskSyms (orMask a b)).reverse ⟨some .sep, w1.eq, false⟩
+    (wska [] (maskSyms a).reverse st sb (WSym.sep :: cnd) cb jA
+      (maskSyms (orMask a b)).reverse rest (WSym.sep :: ((maskSyms b).reverse ++ P))) rfl
+  simp only [wska_at_cand, wska_obk, wska_cand, List.reverse_reverse,
+    List.length_reverse] at h4
+  have h5 := xfer_run (src := WStk.kbk) (dst := WStk.key) (self := WLbl.je3)
+    (cont := WLbl.ji0) (upd := fun w => { w with sym := none }) rfl (by decide)
+    (maskSyms a).reverse ⟨none, w1.eq, false⟩
+    (wska [] (maskSyms a).reverse st sb (maskSyms (orMask a b) ++ WSym.sep :: cnd) cb jA []
+      rest (WSym.sep :: ((maskSyms b).reverse ++ P))) rfl
+  simp only [wska_at_key, wska_kbk, wska_key, List.reverse_reverse,
+    List.length_reverse, List.append_nil] at h5
+  have hcnd : maskSyms (orMask a b) ++ WSym.sep :: cnd
+      = recSyms (maskToks (orMask a b)) ++ cnd := by
+    rw [recSyms_maskToks, List.append_assoc, List.singleton_append]
+  rw [hcnd] at h4 h5
+  have hmaskl : (maskSyms a).length = a.length := by
+    simp only [maskSyms, maskToks, List.length_map]
+  have hchain := RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans h1 (RunsTo.one h2))
+    (RunsTo.one h3)) h4) h5
+  refine ⟨_, _, ?_, hchain⟩
+  rw [pairCost, maskSyms_length, maskSyms_length, orMask_length a b hlen]
+  omega
+
 end Silmaril.Proofs.Computability.Pds.Store
