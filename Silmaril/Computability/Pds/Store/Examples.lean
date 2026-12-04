@@ -496,4 +496,142 @@ example : fsets dstates [[S0, S1], [S0]]
 
 example : fsets dstates [[S0, S1], [S0]] = [[Sum.inr 0, Sum.inr 0]] := by decide
 
+/-! ## A frozen keyed layer, gathered and folded
+
+The fold's operands are no longer handed to the machine: they are **read out of a frozen
+layer**, by a mask, by the machine. The layer is one option store per declared state, in
+declaration order; the gather walks it in lockstep with the obligation mask, copies out the
+selected stores, puts the layer back exactly, and marks the end of the gathered sequence so the
+fold stops above the layer. Gather and fold are one program: `.sl0` to `.over` to the halt. -/
+
+/-- A layer whose entries are **tagged and permuted** against the declaration list: its first
+entry is the *last* declaration, and the keys mix `Sum.inl` with `Sum.inr`. The gather reads it
+positionally, so each declaration gets its own entry regardless of the table's order. -/
+def gtab : Obligation.Table (Nat ⊕ Nat) :=
+  [(Sum.inr 1, [S0, S01]), (Sum.inl 1, [S1]), (Sum.inr 0, [S0])]
+
+/-- A layer with the two cases that must not be confused: `inl 1` is **present with no
+alternatives** (the empty store, one separator — no choices), and `inr 1` has the **one empty
+obligation set** (a store with one all-clear mask — one choice). -/
+def gtab2 : Obligation.Table (Nat ⊕ Nat) :=
+  [(Sum.inl 1, []), (Sum.inr 0, [S0]), (Sum.inr 1, [[]])]
+
+/-- The entry: the obligation mask on the key stack, the frozen layer on the candidate stack,
+nothing else. -/
+def gentry (states : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat ⊕ Nat)) (m : List Bool) :
+    TM2.Cfg wAlph WLbl WSt :=
+  wcfg .sl0 wStart (wska (maskSyms m) [] [] [] (layerSyms (layerStores states tab)) [] [] []
+    [] [])
+
+/-- What we observe at the halt: the accumulator, whether the **layer came back** symbol for
+symbol, and whether every scratch stack is empty. -/
+def gjobs (states : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat ⊕ Nat)) (m : List Bool)
+    (n : Nat) : Option (Bool × List WSym × Bool × Bool) :=
+  (runSteps wProgram n (gentry states tab m)).map fun c =>
+    (c.l.isNone, c.stk WStk.str,
+      c.stk WStk.cand == layerSyms (layerStores states tab),
+      c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
+        && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
+        && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
+
+/-- What the run should leave: the fold of the gathered stores. -/
+def gresult (states : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat ⊕ Nat)) (m : List Bool) :
+    List (List Tok) :=
+  (foldMasks (selectStores m (layerStores states tab)) [maskFor states []]).map maskToks
+
+/-- And what it denotes. -/
+def gsets (states : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat ⊕ Nat)) (m : List Bool) :
+    List (List (Nat ⊕ Nat)) :=
+  (foldMasks (selectStores m (layerStores states tab)) [maskFor states []]).map (maskOf states)
+
+/-! ### The key is a position, and the lookup is the table's
+
+Each declaration gets the entry its **key** has in the table, whatever order the table is in.
+Off the declared domain there is no position at all, and `Obligation.tableLookup` answers `[]` —
+no choices. -/
+
+example : layerStores jstates gtab
+    = [[[false, false, true]], [[false, true, false]],
+       [[false, true, false], [false, true, true]]] := by decide
+
+example : Obligation.tableLookup gtab (Sum.inr 5) = [] := by decide
+
+/-- A **duplicate declaration** gets the same store twice: the table's entry is a function of
+its key, so positions agree whenever their declarations do. -/
+example : layerStores dstates gtab
+    = [[[true, true, false]], [[true, true, false]], [[false, false, false]]] := by decide
+
+/-! ### Two obligations, a nontrivial join
+
+The mask `{r₀, r₁}` selects two stores — `{r₀}` and `{r₀}, {r₀r₁}` — whose join is two
+alternatives, not four pairs. Three hundred and eighteen transitions, and the layer comes back
+exactly as it was. -/
+
+example : gjobs jstates gtab (maskFor jstates S01) 318
+    = some (true, storeSyms (gresult jstates gtab (maskFor jstates S01)), true, true) := by
+  decide
+
+example : gsets jstates gtab (maskFor jstates S01) = [S0, S01] := by decide
+
+/-- Member for member, the fold the suffix layer's entry is built from. -/
+example : gsets jstates gtab (maskFor jstates S01)
+    = Obligation.joinAll jstates (Obligation.tableLookup gtab) S01
+        (Obligation.joinStart jstates) := by decide
+
+/-- Three obligations, the same layer: four hundred and one transitions, one alternative
+survives. -/
+example : gjobs jstates gtab (maskFor jstates jstates) 401
+    = some (true, storeSyms (gresult jstates gtab (maskFor jstates jstates)), true, true) := by
+  decide
+
+example : gsets jstates gtab (maskFor jstates jstates)
+    = Obligation.joinAll jstates (Obligation.tableLookup gtab) jstates
+        (Obligation.joinStart jstates) := by decide
+
+/-! ### Zero obligations
+
+An all-clear mask gathers **nothing**: the fold halts on the marker with the accumulator it
+started from — the singleton zero mask, which is `Obligation.joinStart`, not "no choices". -/
+
+example : gjobs jstates gtab (maskFor jstates []) 47
+    = some (true, storeSyms [maskToks (maskFor jstates [])], true, true) := by decide
+
+example : gsets jstates gtab (maskFor jstates []) = Obligation.joinStart jstates := by decide
+
+/-! ### An empty choice, and the empty obligation set
+
+A declared state with **no** alternatives is one separator in the layer: the step it drives
+enumerates no pairs, so the fold collapses to nothing. A state whose single choice is the
+**empty** obligation set is a store with one all-clear mask, and the fold keeps what it had. The
+serialization tells them apart. -/
+
+example : layerStores jstates gtab2 = [[], [[false, true, false]], [[false, false, false]]] := by
+  decide
+
+example : layerSyms (layerStores jstates gtab2)
+    = [WSym.ssep, WSym.tok Tok.u, WSym.tok Tok.s, WSym.tok Tok.u, WSym.sep, WSym.ssep,
+       WSym.tok Tok.u, WSym.tok Tok.u, WSym.tok Tok.u, WSym.sep, WSym.ssep] := by decide
+
+example : gjobs jstates gtab2 (maskFor jstates [Sum.inl 1, Sum.inr 0]) 91
+    = some (true, [], true, true) := by decide
+
+example : Obligation.joinAll jstates (Obligation.tableLookup gtab2) [Sum.inl 1, Sum.inr 0]
+    (Obligation.joinStart jstates) = [] := by decide
+
+example : gjobs jstates gtab2 (maskFor jstates [Sum.inr 1]) 127
+    = some (true, storeSyms [maskToks (maskFor jstates [])], true, true) := by decide
+
+example : Obligation.joinAll jstates (Obligation.tableLookup gtab2) [Sum.inr 1]
+    (Obligation.joinStart jstates) = [[]] := by decide
+
+/-! ### The charge
+
+Linear in the serialized layer and the mask's width, plus the fold. -/
+
+example : (layerSyms (layerStores jstates gtab)).length = 19 := by decide
+
+example : gatherBound 19 3 = 65 := by decide
+
+example : gatherJoinBound jstates.length 2 jstates.length 19 = 26460 := by decide
+
 end Silmaril.Computability.Pds.Store.Examples

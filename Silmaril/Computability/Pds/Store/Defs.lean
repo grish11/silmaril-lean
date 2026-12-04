@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Computability.Pds.Obligation.Thms
 public import Silmaril.Computability.Pds.Saturation.Defs
 public import Silmaril.Computability.Pds.Encode.Defs
 public import Silmaril.Computability.Pds.Machine.Defs
@@ -68,15 +69,20 @@ inductive WSym where
   | tok (t : Tok)
   /-- The end of a **store** in a framed sequence of them: what the fold's loop steps over. -/
   | ssep
+  /-- The end of the **sequence**: what the fold's loop stops at, leaving everything below it —
+  a frozen layer, say — exactly as it was. Distinct from `ssep`, so that an empty store (one
+  `ssep`) is still told from the end of the sequence. -/
+  | esep
   deriving DecidableEq, Repr
 
 instance : Fintype WSym where
-  elems := {.sep, .ssep, .tok .u, .tok .s, .tok .l, .tok .r}
+  elems := {.sep, .ssep, .esep, .tok .u, .tok .s, .tok .l, .tok .r}
   complete := by
     intro x
     cases x with
     | sep => simp
     | ssep => simp
+    | esep => simp
     | tok t => cases t <;> simp
 
 instance : Inhabited WSym := ⟨.sep⟩
@@ -208,13 +214,25 @@ inductive WLbl where
   | f3b
   /-- And the store into the join's second operand. -/
   | f4
+  /-- **The gather**: start the accumulator's one record, which the mask's width determines. -/
+  | sl0
+  /-- Read the next bit of the obligation mask, and add a clear bit to the accumulator. -/
+  | sl1
+  /-- Move the layer's next store aside, copying it out when its bit was set. -/
+  | sl2
+  /-- The mask is spent: put the layer back. -/
+  | sl3
+  /-- Mark the end of the gathered sequence, so the fold stops above the layer. -/
+  | sl4
+  /-- And lay the gathered stores on top of that mark. -/
+  | sl5
   deriving DecidableEq, Repr
 
 instance : Fintype WLbl where
   elems := {.cmp, .srd, .kend, .skip, .nkey, .fkey, .fstr, .ans, .sep0, .mv1, .mv2, .loop,
     .next, .cp2, .over, .gcmp, .gsrd, .gend, .gsep, .gtail, .ghead, .gnpr, .gskip, .gnext,
     .gfkey, .gfstr, .gmv, .gmv2, .gclr, .jo1, .jo2, .ji0, .ji1, .je1, .je2, .je3, .jb1,
-    .jb2, .jdone, .f1, .f2, .f3, .f3b, .f4}
+    .jb2, .jdone, .f1, .f2, .f3, .f3b, .f4, .sl0, .sl1, .sl2, .sl3, .sl4, .sl5}
   complete := by intro x; cases x <;> decide
 
 instance : Inhabited WLbl := ⟨.cmp⟩
@@ -480,12 +498,39 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .over => TM2.Stmt.pop .cand (fun w v => { w with sym := v })
       (TM2.Stmt.branch (fun w => w.sym.isNone)
         TM2.Stmt.halt
-        (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep) (TM2.Stmt.goto fun _ => .f1)))
+        (TM2.Stmt.branch (fun w => w.sym == some .esep)
+          TM2.Stmt.halt
+          (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep) (TM2.Stmt.goto fun _ => .f1))))
   | .f1 => xfer .str .cbk .f1 .f2 (fun w => { w with sym := none })
   | .f2 => xfer .cbk .out .f2 .f3 (fun w => { w with sym := none })
   | .f3 => scanStore .cand .cbk .f3 .f3b
   | .f3b => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .f4)
   | .f4 => xfer .cbk .npre .f4 .jo1 (fun w => { w with sym := none })
+  -- **The gather.** The obligation mask is on `key`, the frozen layer on `cand`: one bit and
+  -- one store at a time, the layer goes to `cbk` and the selected stores to `obk`, so the layer
+  -- can be put back exactly and the selection comes out in order. The accumulator the fold
+  -- starts from is written here too — one clear bit per declaration, the mask's own width.
+  | .sl0 => TM2.Stmt.push .str (fun _ => .sep) (TM2.Stmt.goto fun _ => .sl1)
+  | .sl1 => TM2.Stmt.pop .key (fun w v => { sym := v, eq := w.eq, hit := v == some (.tok .s) })
+      (TM2.Stmt.branch (fun w => w.sym.isNone)
+        (TM2.Stmt.goto fun _ => .sl3)
+        (TM2.Stmt.push .str (fun _ => .tok .u) (TM2.Stmt.goto fun _ => .sl2)))
+  | .sl2 => TM2.Stmt.pop .cand (fun w v => { w with sym := v })
+      (TM2.Stmt.branch (fun w => w.sym.isNone)
+        (TM2.Stmt.goto fun _ => .sl3)
+        (TM2.Stmt.branch (fun w => w.hit)
+          (TM2.Stmt.push .cbk (fun w => w.sym.getD .sep)
+            (TM2.Stmt.push .obk (fun w => w.sym.getD .sep)
+              (TM2.Stmt.branch (fun w => w.sym == some .ssep)
+                (TM2.Stmt.goto fun _ => .sl1)
+                (TM2.Stmt.goto fun _ => .sl2))))
+          (TM2.Stmt.push .cbk (fun w => w.sym.getD .sep)
+            (TM2.Stmt.branch (fun w => w.sym == some .ssep)
+              (TM2.Stmt.goto fun _ => .sl1)
+              (TM2.Stmt.goto fun _ => .sl2)))))
+  | .sl3 => xfer .cbk .cand .sl3 .sl4 (fun w => { w with sym := none })
+  | .sl4 => TM2.Stmt.push .cand (fun _ => .esep) (TM2.Stmt.goto fun _ => .sl5)
+  | .sl5 => xfer .obk .cand .sl5 .over (fun w => { w with sym := none })
 
 /-- **The store machine, bundled.** The key stack is the input and the store is the output:
 the operations are run from an explicit configuration, and what they leave on `str` is the
@@ -651,6 +696,46 @@ inductive StopMark : List WSym → List WSym → Prop
   /-- A sequence below them. -/
   | mark (rest : List WSym) : StopMark (WSym.ssep :: rest) rest
 
+/-- Where the fold stops: at the end of the stack, or at the **sequence** marker — which it
+consumes, leaving everything below it untouched. That is how a frozen layer survives a fold
+that reads a selection out of it. -/
+inductive SeqEnd : List WSym → List WSym → Prop
+  /-- Nothing below the sequence. -/
+  | nil : SeqEnd [] []
+  /-- A frozen layer, say, below it. -/
+  | mark (rest : List WSym) : SeqEnd (WSym.esep :: rest) rest
+
+/-! ## A frozen keyed layer, and the gather
+
+A suffix layer assigns each **declared state** its canonical obligation sets. Serialized, that
+is one option store per declaration, in declaration order — the same framing the fold consumes,
+so a gathered selection is a fragment of the layer and nothing is re-encoded.
+
+The key is a **position**: the `i`-th store is the `i`-th declaration's. Equality is therefore
+positional, which is what makes duplicate declarations harmless — a table's entry is a function
+of its key, so two positions declaring the same state hold the same store
+(`Thms.layerStores_dup`). Off the declared domain there is no position at all, and
+`Obligation.tableLookup` answers `[]` there: no choices, which is exactly what an **empty
+store** means in the sequence. A present state with no alternatives is that same empty store;
+one *choice* that happens to be the empty obligation set is a store with one **all-clear mask**
+record, which is a different serialization (`Thms.layerSyms_empty_ne_zero`). -/
+
+/-- **A frozen layer**: one option store per declared state, in declaration order. -/
+def layerSyms (stores : List (List (List Bool))) : List WSym :=
+  seqSyms (stores.map fun ms => ms.map maskToks)
+
+/-- The positional layer **of a table**: what each declared state leads to, as masks. -/
+def layerStores (states : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat ⊕ Nat)) :
+    List (List (List Bool)) :=
+  states.map fun q => (Obligation.tableLookup tab q).map (maskFor states)
+
+/-- **What a gather selects**: the stores whose declaration the obligation mask sets, in
+declaration order. -/
+def selectStores : List Bool → List (List (List Bool)) → List (List (List Bool))
+  | [], _ => []
+  | _, [] => []
+  | b :: bs, s :: ss => if b then s :: selectStores bs ss else selectStores bs ss
+
 /-- Append-if-absent on masks: what the candidate loop does to the store, read back. -/
 def insertMask (m : List Bool) (ms : List (List Bool)) : List (List Bool) :=
   if m ∈ ms then ms else m :: ms
@@ -741,5 +826,15 @@ def foldStepBound (W NB : Nat) : Nat :=
 
 /-- **The whole fold**: one iteration per option store, and the loop head's last look. -/
 def joinAllBound (W NB M : Nat) : Nat := M * foldStepBound W NB + 1
+
+/-- **A gather**: one transition per mask bit, one per layer symbol moved aside — the selected
+ones copied out in the same transition — one per symbol putting the layer back, one per gathered
+symbol, and the accumulator's separator and the sequence marker. Linear in the serialized layer
+and the mask's width. -/
+def gatherBound (S W : Nat) : Nat := 3 * S + W + 5
+
+/-- **A gather and the fold it feeds**, as one program: no option sequence is computed outside
+the machine. -/
+def gatherJoinBound (W NB M S : Nat) : Nat := gatherBound S W + joinAllBound W NB M
 
 end Silmaril.Computability.Pds.Store

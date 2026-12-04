@@ -386,8 +386,107 @@ it happens — and every run ends with every scratch stack empty. `joinAllBound 
 against 1065 actual; the three-store result serializes to 12 symbols against the capped
 `2 ^ 3 * (3 + 1) = 32`.
 
-The option stores are **supplied**. Nothing here computes them: that is the obligation DP's job,
-and the fold is what the DP and a rule's target list both need.
+## A frozen keyed layer, gathered into the fold
+
+The fold's operands stop being supplied: they are **read out of a frozen layer by the machine**,
+selected by an obligation mask. Gather and fold are one program — `.sl0` through `.sl5`, then
+the fold's loop head, then the halt — and no option sequence is computed outside it.
+
+### The layer is positional, and the key is a position
+
+A layer assigns each **declared state** its canonical obligation sets. Serialized, that is one
+option store per declaration, in declaration order:
+
+```
+layerSyms stores  = seqSyms (stores.map fun ms => ms.map maskToks)
+layerStores states tab = states.map fun q => (tableLookup tab q).map (maskFor states)
+```
+
+The same framing the fold consumes, so a gathered selection is a **fragment of the layer** and
+nothing is re-encoded. Three proved facts make a position an honest key:
+
+| | |
+| --- | --- |
+| `tableLookup_map` | a table over the declaration list answers each declared state with its own entry, **however often that state is declared** — an entry is a function of its key, so two positions declaring the same state hold the same store |
+| `tableLookup_not_mem` | **off the declared domain** there is no position, and `Obligation.tableLookup` answers `[]`: the empty store, which is "no choices" |
+| `selectStores_map` | the positions a mask selects are exactly the declarations it denotes |
+
+A **present state with no alternatives** is the empty store — one separator. A state whose
+single choice is the **empty obligation set** is a store with one all-clear mask record. Those
+are different serializations, and the examples run both (91 transitions against 127).
+
+### The gather
+
+The obligation mask is on `key`, the layer on `cand`:
+
+| label | one pass |
+| --- | --- |
+| `.sl0` | start the accumulator's record — the separator it ends with |
+| `.sl1` | read the next mask bit, and add a **clear** bit to the accumulator: the fold's starting mask is written to the mask's own width |
+| `.sl2` | move the layer's next store to the backup, **copying it to the output in the same transition** when its bit was set |
+| `.sl3` | the mask spent: put the layer back, symbol for symbol |
+| `.sl4` | push the **sequence marker** (`esep`), so the fold stops above the layer |
+| `.sl5` | lay the gathered stores on top of it, and fall into the fold's loop head |
+
+Both the backup and the output are reversed by construction, which is exactly what puts the
+layer back unchanged and the gathered sequence in declaration order. The fold's loop head now
+halts on `esep` too (`SeqEnd`: the end of the stack, or a marker it consumes), so **the layer
+survives the fold** and the next edge can be gathered from it.
+
+```
+gatherBound S W       = 3 * S + W + 5
+gatherJoinBound W NB M S = gatherBound S W + joinAllBound W NB M
+```
+
+Linear in the serialized layer and the mask's width, plus the fold.
+
+### Against `Obligation`'s own suffix layer
+
+```lean
+gatherJoin_machine states tab NB bits … :
+  ∃ j w' res, j ≤ gatherJoinBound … ∧
+    RunsTo wProgram j (.sl0, the mask on `key`, the layer on `cand`)
+      (halted, res on `str`, **the layer back on `cand`**) ∧
+    (∀ T, T ∈ Obligation.joinAll states (Obligation.tableLookup tab) (maskOf states bits)
+            (Obligation.joinStart states) ↔ ∃ m ∈ res, T = maskOf states m) ∧
+    res.Nodup ∧ res.length ≤ 2 ^ states.length
+
+edge_targets_machine … (hcan : targets = canon states targets) :
+  … ↔ T ∈ Obligation.joinAll states (tableLookup tab) targets (joinStart states) …
+
+layer_entry_eq (hq : q ∈ states) :
+  tableLookup (Obligation.layer states A tab γ) q
+    = ((edgesFrom A q γ).flatMap fun e =>
+        joinAll states (tableLookup tab) e.targets (joinStart states)).dedup
+```
+
+`Obligation.layer`'s entry for a state **is** the deduplicated union, over its edges, of exactly
+the fold the machine runs — so `layer_entry_mem` places one edge's machine output in the layer
+entry it belongs to. What is still missing for a full layer is the iteration: one gather per
+edge, the per-state union of those, and the assembly of the next layer. The window this lands is
+stable: entry `.sl0` with a mask and a layer, exit halted with the layer intact, so the driver
+can run it per edge without re-serializing anything.
+
+Storage, under the canonical caps: `layerStores_length_le` bounds the serialized layer by
+`|states| * (NB * (|states| + 1) + 1)`, and `gatherJoinBound_cap` turns `NB ≤ 2 ^ W` into a
+charge single-exponential in the declaration count — the fold runs at most `W` iterations,
+because a mask cannot select more stores than it has bits.
+
+### Computed
+
+| run | transitions | result |
+| --- | --- | --- |
+| **two obligations** off a tagged, permuted layer — a nontrivial join | 318 | two alternatives out of four pairs, the layer back symbol for symbol |
+| **three obligations**, same layer | 401 | one alternative |
+| **zero obligations** (all-clear mask) | 47 | the singleton zero mask — `joinStart` |
+| a declared state with **no alternatives** among the selection | 91 | nothing: an empty choice collapses the fold |
+| a state whose single choice is the **empty obligation set** | 127 | what the fold had — the distinction the serialization keeps |
+| **duplicate declarations** in the declaration list | — | both positions hold the same store |
+
+Every run is compared against
+`Obligation.joinAll states (Obligation.tableLookup tab) … (Obligation.joinStart states)`, and
+every run ends with the layer restored and every scratch stack empty.
+`gatherJoinBound 3 2 3 19 = 26460` against 318 actual.
 
 ## What a general round still needs
 
@@ -395,19 +494,17 @@ The generation step covers rules with one target and a one-letter replacement wo
 missing generalizations are exactly the two recursions of the existing algorithm, and both have
 their size invariants already proved in [the obligation DP](../../Silmaril/Computability/Pds/Obligation/Thms.lean):
 
-1. **Several targets** are the fold above: `joinAll_machine` is `Obligation.joinAll` as one
-   machine loop, from the `joinStart` accumulator over a framed sequence of supplied option
-   stores. What is still missing is where those stores come from — the round's own lookup of
-   each target's entry — not the fold.
-2. **Longer replacement words** need the DP over the word's suffixes
-   (`Obligation.leadTable`): one layer per letter, each layer a table of canonical obligation
-   sets per state. A layer's entry for a state is the **join of its edges' targets' entries**,
-   which is the fold above over the previous layer's entries — so what is still missing is the
-   table's **addressing**: one store per declared state, selected by a state key, loaded into
-   the sequence the fold reads. The fold itself is built; the keyed loader is not.
+1. **Several targets** are the fold above, and their operands now come from the layer:
+   `edge_targets_machine` runs gather-then-fold for one edge's canonical target set against
+   `Obligation.tableLookup`. What is missing is the **iteration** — one gather per edge out of a
+   state, the union of those into the state's entry, and the assembly of a whole next layer.
+2. **Longer replacement words** need that assembly repeated once per letter
+   (`Obligation.leadTable`). The per-entry step is `layer_entry_eq`'s summand, which is what the
+   machine computes; the driver over edges, states and letters is not built.
 
-The step and the fold over it are built, with the accumulator cap preserved at every step. The
-addressing that feeds a layer's operand sequence is not.
+The step, the fold over it, and the keyed gather that feeds the fold are built, with the
+accumulator cap preserved at every step. The drivers that iterate them — per edge, per state,
+per letter — are not.
 
 ## The handoff this does not perform
 
@@ -434,17 +531,18 @@ A `Turing.FinTM2` with a mutable table of serialized records, a verified lookup 
 append-if-absent, a candidate loop that retains the changed table across operations, a
 **generation step** that reads a frozen snapshot of the table and emits a round's candidates for
 a rule class, a **binary canonical join** of two stores of alternatives whose accumulator is
-capped by `2 ^ states.length`, that join **folded by the machine itself** over a framed sequence
-of supplied option stores — `Obligation.joinAll`, with the cap preserved at every step —
-explicit polynomial-in-storage transition bounds, and simulation theorems against the saturation
-set model and the charged cost model.
+capped by `2 ^ states.length`, that join **folded by the machine itself** — `Obligation.joinAll`, with
+the cap preserved at every step — a **gather** that reads the fold's operands out of a frozen
+positional layer by obligation mask and leaves that layer intact, explicit
+polynomial-in-storage transition bounds, and simulation theorems against the saturation set
+model, the obligation DP's own layer entry, and the charged cost model.
 
 **Not** claimed:
 
 1. **Only one rule class generates on the machine.** One target, a one-letter replacement word.
-   The fold over several targets' alternatives is proved, but its **operands are supplied**:
-   nothing here looks a target's entry up in the table or computes a suffix layer, so a general
-   round still needs the keyed addressing named above.
+   One edge's obligations are now gathered from a layer and folded by the machine, but **the
+   layer is frozen and given**: nothing here computes a layer, iterates over a state's edges, or
+   assembles the next layer, so a general round still needs the drivers named above.
 2. **No saturation loop, no fixed point, no reachability checker.** One round, not
    `saturateFix`, and nothing here decides acceptance.
    [`Checker.valid_reach_iff`](pds-encoded-checker.md) is the semantic bridge this is all aimed
