@@ -47,11 +47,17 @@ source, the letter, and every obligation, the last also testing the key's **tag*
 edge's obligation list and a cursor into it. `Sweep.s7` and `Sweep.s8` are the two site copies
 that pass needs; they are one pass, not two.
 
-**This is `Checker.valid`'s rules and edges conjuncts, not validation.** The edge list's
-deduplication, the final states' scope and the queried root are not checked here, and nothing
-decides reachability. See
-[docs/projects/pds-clause.md](../../../../docs/projects/pds-clause.md) and
-[docs/projects/pds-canon.md](../../../../docs/projects/pds-canon.md).
+An eighth pass decides `Checker.valid`'s **first** conjunct, `q.edges.Nodup`: every two
+distinct positions of the edges list are told apart by their sources, their letters, or which
+declared states are among their obligations — faithful on the canonical lists the seventh pass
+has already secured.
+
+**This is four of `Checker.valid`'s six conjuncts, not validation** (`Thms.valid_eq` names the
+two that are left): the final states' scope and the queried state's tag and scope are not
+checked here, and nothing decides reachability. See
+[docs/projects/pds-clause.md](../../../../docs/projects/pds-clause.md),
+[docs/projects/pds-canon.md](../../../../docs/projects/pds-canon.md) and
+[docs/projects/pds-dedup.md](../../../../docs/projects/pds-dedup.md).
 -/
 
 @[expose] public section
@@ -143,6 +149,13 @@ def clLang (bs : List Bool) : Bool :=
   match specQuery bs with
   | some (t, []) => tupleClause t && tupleEdges t && tupleCanon t && tupleNodup t
   | _ => false
+
+/-- **Four of `Checker.valid`'s six conjuncts**: the edges are deduplicated, every edge
+satisfies `Checker.edgeOk` and every rule `Checker.ruleOk`. What is left of `valid` is the
+final states' scope and the queried state's two conditions (`Thms.valid_eq`). -/
+def validEdgesRules (q : Query) : Bool :=
+  decide q.edges.Nodup && q.edges.all (Checker.edgeOk q.states q.letters) &&
+    q.rules.all (Checker.ruleOk q.states q.letters)
 
 /-! ## The keys each sweep checks -/
 

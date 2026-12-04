@@ -2219,4 +2219,63 @@ theorem clLang_tokensBits (ts : List Tok) :
     exact (clLang_iff _).2 ⟨t, ht, by rw [htq]; exact hsc, by rw [htq]; exact hed,
       by rw [htq]; exact hcn, by rw [htq]; exact hnd⟩
 
+/-! ## What the machine decides, in the checker's own terms -/
+
+/-- **`Checker.valid`, split**: what the machine decides, and what it does not. -/
+theorem valid_eq (q : Query) :
+    Checker.valid q = (validEdgesRules q && q.final.all (fun x => decide (x ∈ q.states)) &&
+      q.queryState.isLeft && decide (q.queryState ∈ q.states)) := by
+  rw [Checker.valid, validEdgesRules]
+  cases decide q.edges.Nodup <;> cases q.edges.all (Checker.edgeOk q.states q.letters) <;>
+    cases q.rules.all (Checker.ruleOk q.states q.letters) <;>
+    cases q.final.all (fun x => decide (x ∈ q.states)) <;> cases q.queryState.isLeft <;>
+    cases decide (q.queryState ∈ q.states) <;> rfl
+
+/-- **The machine's language is those four conjuncts, exactly.** The obligation lists'
+canonicality is `Checker.edgeOk`'s third conjunct, and with it the pass's pairwise test is
+`q.edges.Nodup` itself. -/
+theorem clLang_validEdgesRules (bs : List Bool) :
+    clLang bs = true ↔
+      ∃ t : QueryTuple, specQuery bs = some (t, []) ∧ validEdgesRules (toQuery t) = true := by
+  rw [clLang_iff]
+  constructor
+  · intro ⟨t, hq, hrules, hedge, hcanon, hnodup⟩
+    refine ⟨t, hq, ?_⟩
+    rw [validEdgesRules, Bool.and_eq_true, Bool.and_eq_true]
+    refine ⟨⟨?_, ?_⟩, hrules⟩
+    · rw [← nodupClause_canon hcanon]
+      exact hnodup
+    · rw [← edgesOk_iff, hedge, hcanon]
+      rfl
+  · intro ⟨t, hq, hv⟩
+    rw [validEdgesRules, Bool.and_eq_true, Bool.and_eq_true] at hv
+    obtain ⟨⟨hnd, hedges⟩, hrules⟩ := hv
+    have hsplit : edgeClause (toQuery t) = true ∧ canonClause (toQuery t) = true := by
+      rw [← edgesOk_iff] at hedges
+      rw [Bool.and_eq_true] at hedges
+      exact hedges
+    refine ⟨t, hq, hrules, hsplit.1, hsplit.2, ?_⟩
+    rw [nodupClause_canon hsplit.2]
+    exact hnd
+
+/-- **On coded token strings**: the string decodes, and the query it decodes to has its edges
+deduplicated, every edge satisfying `Checker.edgeOk` and every rule `Checker.ruleOk`. -/
+theorem clLang_tokensBits_valid (ts : List Tok) :
+    clLang (tokensBits ts) = true ↔
+      ∃ q : Query, Encode.decQuery ts = some q ∧ validEdgesRules q = true := by
+  constructor
+  · intro hb
+    obtain ⟨t, hq, hv⟩ := (clLang_validEdgesRules _).1 hb
+    exact ⟨toQuery t, (Grammar.specQuery_decQuery ts (toQuery t)).1 ⟨t, hq, rfl⟩, hv⟩
+  · intro ⟨q, hq, hv⟩
+    obtain ⟨t, ht, htq⟩ := (Grammar.specQuery_decQuery ts q).2 hq
+    exact (clLang_validEdgesRules _).2 ⟨t, ht, by rw [htq]; exact hv⟩
+
+/-- **Every valid query's encoding is accepted.** -/
+theorem clLang_of_valid {ts : List Tok} {q : Query} (hq : Encode.decQuery ts = some q)
+    (h : Checker.valid q = true) : clLang (tokensBits ts) = true := by
+  refine (clLang_tokensBits_valid ts).2 ⟨q, hq, ?_⟩
+  rw [valid_eq, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at h
+  exact h.1.1.1
+
 end Silmaril.Proofs.Computability.Pds.Dedup

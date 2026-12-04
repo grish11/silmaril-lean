@@ -89,6 +89,48 @@ theorem clLang_tokensBits (ts : List Tok) :
 
 /-! ## Deduplication, as a clause -/
 
+/-- **The eighth pass: the edges are pairwise told apart.** Every two distinct positions of the
+edges list are compared — the whole source (tag and index), the letter, and then, one declared
+state per round, which of the two obligation lists it belongs to. One bit per round is all the
+pass has to remember, and it remembers it in the program counter: two site copies of the second
+edge's scan, one for each answer. -/
+theorem pass8 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
+    Pass clProgram bs (QLbl.sw .s13 .kini) (QLbl.sw .s13 .acc) (ddSweep bs.length)
+      (tupleNodup t) :=
+  Proofs.Computability.Pds.Dedup.pass8 h
+
+/-- **`Checker.valid`, split** into what this machine decides and what it does not. -/
+theorem valid_eq (q : Query) :
+    Checker.valid q = (validEdgesRules q && q.final.all (fun x => decide (x ∈ q.states)) &&
+      q.queryState.isLeft && decide (q.queryState ∈ q.states)) :=
+  Proofs.Computability.Pds.Dedup.valid_eq q
+
+/-- **The machine's language is four of `Checker.valid`'s six conjuncts, exactly**: the edges
+deduplicated, every edge's `Checker.edgeOk` and every rule's `Checker.ruleOk`. -/
+theorem clLang_validEdgesRules (bs : List Bool) :
+    clLang bs = true ↔
+      ∃ t : QueryTuple, specQuery bs = some (t, []) ∧ validEdgesRules (toQuery t) = true :=
+  Proofs.Computability.Pds.Dedup.clLang_validEdgesRules bs
+
+/-- **On coded token strings**: the string decodes, and its query has those four conjuncts. -/
+theorem clLang_tokensBits_valid (ts : List Tok) :
+    clLang (tokensBits ts) = true ↔
+      ∃ q : Query, Encode.decQuery ts = some q ∧ validEdgesRules q = true :=
+  Proofs.Computability.Pds.Dedup.clLang_tokensBits_valid ts
+
+/-- **Every valid query's encoding is accepted.** -/
+theorem clLang_of_valid {ts : List Tok} {q : Query} (hq : Encode.decQuery ts = some q)
+    (h : Checker.valid q = true) : clLang (tokensBits ts) = true :=
+  Proofs.Computability.Pds.Dedup.clLang_of_valid hq h
+
+/-- **The pass's test is inequality**, for canonical edges — which is why the composite
+machine's language is `q.edges.Nodup`. -/
+theorem pairDiff_ne (S : List (Nat ⊕ Nat)) (e e' : Saturation.Edge (Nat ⊕ Nat) Nat)
+    (hc : e.targets = Saturation.canon S e.targets)
+    (hc' : e'.targets = Saturation.canon S e'.targets) :
+    pairDiff S e e' = true ↔ e ≠ e' :=
+  Proofs.Computability.Pds.Dedup.pairDiff_ne S e e' hc hc'
+
 /-- **The deduplication clause is `Nodup`** on canonical obligation lists — which the seventh
 pass guarantees, so the composite machine's language is `q.edges.Nodup` exactly. -/
 theorem nodupClause_canon {q : Query} (h : canonClause q = true) :
