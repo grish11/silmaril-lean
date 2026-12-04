@@ -79,10 +79,13 @@ inductive WSym where
   /-- The per-state loop's own mark: the candidate loop's exit reads it and goes back to the
   loop head. It is pushed back, so one mark serves every iteration. -/
   | qmark
+  /-- **The layer driver's mark**, one per declaration: it follows that declaration's store of
+  edge masks, so the per-state loop's exit reads it and the driver takes over. -/
+  | dmark
   deriving DecidableEq, Repr
 
 instance : Fintype WSym where
-  elems := {.sep, .ssep, .esep, .kmark, .qmark, .tok .u, .tok .s, .tok .l, .tok .r}
+  elems := {.sep, .ssep, .esep, .kmark, .qmark, .dmark, .tok .u, .tok .s, .tok .l, .tok .r}
   complete := by
     intro x
     cases x with
@@ -91,6 +94,7 @@ instance : Fintype WSym where
     | esep => simp
     | kmark => simp
     | qmark => simp
+    | dmark => simp
     | tok t => cases t <;> simp
 
 instance : Inhabited WSym := ⟨.sep⟩
@@ -277,10 +281,33 @@ inductive WLbl where
   /-- above which the accumulator becomes the candidates to deduplicate into the fold's
   output. -/
   | m10
-  /-- **The masks are spent**: put the layer back, -/
+  /-- **The masks are spent**: read what follows the state's masks — the driver's mark, or the
+  end of the run. -/
   | x1
-  /-- and halt with the state's entry on the store stack. -/
+  /-- Put the layer back, -/
   | x2
+  /-- and halt with the state's entry on the store stack. -/
+  | x3
+  /-- **The layer driver**: park the frozen layer the whole assembly reads. -/
+  | y0
+  /-- Park the masks still to read, -/
+  | d0
+  /-- mark the end of the entry just finished, -/
+  | d1
+  /-- emit it into the layer being built, -/
+  | d2
+  /-- mark the end of the masks, -/
+  | d3
+  /-- put them back, -/
+  | d4
+  /-- and look: another declaration, or the end of the sequence. -/
+  | d5
+  /-- Another one: mark the end of the layer, -/
+  | d6
+  /-- put the layer back on top, and build that declaration's entry. -/
+  | d7
+  /-- **The sequence is spent**: the layer being built becomes the store. -/
+  | z0
   deriving DecidableEq, Repr
 
 set_option maxRecDepth 8000 in
@@ -290,7 +317,7 @@ instance : Fintype WLbl where
     .gfkey, .gfstr, .gmv, .gmv2, .gclr, .jo1, .jo2, .ji0, .ji1, .je1, .je2, .je3, .jb1,
     .jb2, .jdone, .f1, .f2, .f3, .f3b, .f4, .sl0, .sl1, .sl2, .sl3, .sl4, .sl5, .q0, .q1,
     .q2, .q3, .q4, .q5, .q6, .q7, .q8, .q9, .q10, .m1, .m2, .m3, .m4, .m5, .m6, .m7, .m8,
-    .m9, .m10, .x1, .x2}
+    .m9, .m10, .x1, .x2, .x3, .y0, .d0, .d1, .d2, .d3, .d4, .d5, .d6, .d7, .z0}
   complete := by intro x; cases x <;> decide
 
 instance : Inhabited WLbl := ⟨.cmp⟩
@@ -634,8 +661,34 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .m8 => TM2.Stmt.push .cand (fun _ => .qmark) (TM2.Stmt.goto fun _ => .m9)
   | .m9 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .m10)
   | .m10 => xfer .kbk .cand .m10 .loop (fun w => { w with sym := none })
-  | .x1 => xfer .sbk .cand .x1 .x2 (fun w => { w with sym := none })
-  | .x2 => TM2.Stmt.halt
+  | .x1 => TM2.Stmt.pop .cand (fun w v => { w with sym := v })
+      (TM2.Stmt.branch (fun w => w.sym.isNone)
+        (TM2.Stmt.goto fun _ => .x2)
+        (TM2.Stmt.branch (fun w => w.sym == some .dmark)
+          (TM2.Stmt.goto fun _ => .d0)
+          (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep) (TM2.Stmt.goto fun _ => .x2))))
+  | .x2 => xfer .sbk .cand .x2 .x3 (fun w => { w with sym := none })
+  | .x3 => TM2.Stmt.halt
+  -- **The layer driver.** One per-state run per declaration, in declaration order: the frozen
+  -- layer stays parked on the backup between them, each finished entry is emitted into the
+  -- layer being built — which rides at the bottom of the candidate stack, reversed, so that one
+  -- pass at the end puts it in order on the store stack — and the mark after each declaration's
+  -- masks is what hands control back here.
+  | .y0 => scanSeq .cand .sbk .y0 .d5
+  | .d0 => scanSeq .cand .pbk .d0 .d1
+  | .d1 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .d2)
+  | .d2 => xfer .str .cand .d2 .d3 (fun w => { w with sym := none })
+  | .d3 => TM2.Stmt.push .cand (fun _ => .esep) (TM2.Stmt.goto fun _ => .d4)
+  | .d4 => xfer .pbk .cand .d4 .d5 (fun w => { w with sym := none })
+  | .d5 => TM2.Stmt.pop .cand (fun w v => { w with sym := v })
+      (TM2.Stmt.branch (fun w => w.sym.isNone)
+        (TM2.Stmt.goto fun _ => .z0)
+        (TM2.Stmt.branch (fun w => w.sym == some .esep)
+          (TM2.Stmt.goto fun _ => .z0)
+          (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep) (TM2.Stmt.goto fun _ => .d6))))
+  | .d6 => TM2.Stmt.push .cand (fun _ => .esep) (TM2.Stmt.goto fun _ => .d7)
+  | .d7 => xfer .sbk .cand .d7 .q0 (fun w => { w with sym := none })
+  | .z0 => scanSeq .cand .str .z0 .x2
 
 /-- **The store machine, bundled.** The key stack is the input and the store is the output:
 the operations are run from an explicit configuration, and what they leave on `str` is the
@@ -882,6 +935,26 @@ def edgeMasks (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (q
     (γ : Nat) : List (List Bool) :=
   (Obligation.edgesFrom A q γ).map fun e => maskFor states e.targets
 
+/-- **A framed sequence of per-declaration mask stores**: each declaration's edge masks, then
+the store mark, then the **driver's mark** — which is what hands control back to the driver when
+the per-state loop has read that declaration's last mask. One slot per declaration, in
+declaration order, and a declaration with no outgoing edge is one empty slot. -/
+def maskSeqSyms (stores : List (List (List Bool))) : List WSym :=
+  stores.flatMap fun ms => storeSyms (ms.map maskToks) ++ [WSym.ssep, WSym.dmark]
+
+/-- **A layer denotes an entry assignment**, position by position: the `i`-th declaration's
+store holds exactly the alternatives that declaration leads to — in **any order**, with any
+duplicates in the declaration list. This is the *input* invariant of a layer run, and
+`Thms.layer_machine` establishes it for the output, so a layer differing from
+`Obligation.layer` in order can be fed straight back in without sorting or re-encoding. -/
+def LayerDen (states : List (Nat ⊕ Nat)) (stores : List (List (List Bool)))
+    (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat))) : Prop :=
+  List.Forall₂ (fun q ms => ∀ T, T ∈ ent q ↔ ∃ b ∈ ms, T = maskOf states b) states stores
+
+/-- What a frozen layer's stores must look like: canonical masks, boundedly many. -/
+def LayerOK (states : List (Nat ⊕ Nat)) (stores : List (List (List Bool))) (NB : Nat) : Prop :=
+  ∀ ms ∈ stores, (∀ b ∈ ms, ∃ T, b = maskFor states T) ∧ ms.length ≤ NB
+
 /-- **What the per-state loop computes**, on masks: one gather-and-fold per edge mask, each
 deduplicated into the accumulator. The accumulator is the *candidates* and the fold's output the
 *store*, which is the order the machine finds them in; membership is symmetric, so the entry is
@@ -984,8 +1057,20 @@ def entryStepBound (W NB SL SM SA : Nat) : Nat :=
 
 /-- **One whole entry**: one iteration per outgoing edge, each charged at the largest the
 accumulator can be — which canonicality caps at `2 ^ W` masks of `W + 1` symbols — and the
-closing pass that finds the masks spent and puts the layer back. -/
+closing pass that finds the masks spent, reads the mark after them and puts the layer back. -/
 def entryBound (W NB SL K : Nat) : Nat :=
-  K * entryStepBound W NB SL (K * (W + 1)) (2 ^ W * (W + 1)) + (2 * SL + 6)
+  K * entryStepBound W NB SL (K * (W + 1)) (2 ^ W * (W + 1)) + (2 * SL + 8)
+
+/-- **One declaration of a layer**: the look that finds another declaration, the layer put back
+on top, that declaration's whole entry, and the driver's own pass — the masks still to read
+moved aside and back, and the finished entry emitted into the layer being built. `SQ` is the
+serialized mask sequence still to read. -/
+def layerStepBound (W NB SL SQ K : Nat) : Nat :=
+  entryBound W NB SL K + 2 * SQ + 2 ^ W * (W + 1) + SL + 9
+
+/-- **A whole one-letter layer**: one declaration at a time, then the pass that turns the layer
+being built into the store and puts the frozen layer back. `N` is the declaration count. -/
+def layerBound (W NB SL SQ K N : Nat) : Nat :=
+  N * layerStepBound W NB SL SQ K + (N * (2 ^ W * (W + 1) + 1) + SL + 4)
 
 end Silmaril.Computability.Pds.Store
