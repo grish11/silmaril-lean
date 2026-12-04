@@ -233,7 +233,7 @@ theorem baseStep_run (states : List (Nat ⊕ Nat)) (KQ : Nat) (q : Nat ⊕ Nat)
     rfl
   rw [htail] at h12
   obtain ⟨j13, w13, hj13, h13⟩ := tailMask_cont states [q] KQ WSym.nmark WLbl.b13
-    (Or.inr ⟨rfl, rfl⟩)
+    (Or.inr (Or.inl ⟨rfl, rfl⟩))
     (stateStore states ++ WSym.ssep :: (stateStore qs ++ WSym.ssep :: rest)) acc
     { sym := none, eq := w2.eq, hit := w2.hit } hKQ
   -- the splitter's store dropped, and the mask filed as one store of the layer

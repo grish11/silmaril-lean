@@ -102,11 +102,14 @@ inductive WSym where
   /-- **The base layer builder's own exit mark**: the mask writer's last step reads it in place of
   the slot builder's and files the mask as a whole store of the base layer. -/
   | nmark
+  /-- **The target step's own exit mark**: the same writer, with its mask becoming the key a
+  keyed gather selects a target's entry with. -/
+  | jmark
   deriving DecidableEq, Repr
 
 instance : Fintype WSym where
   elems := {.sep, .ssep, .esep, .kmark, .qmark, .dmark, .bmark, .gmark, .tmark, .smark,
-    .lmark, .wmark, .nmark, .tok .u, .tok .s, .tok .l, .tok .r}
+    .lmark, .wmark, .nmark, .jmark, .tok .u, .tok .s, .tok .l, .tok .r}
   complete := by
     intro x
     cases x with
@@ -123,6 +126,7 @@ instance : Fintype WSym where
     | lmark => simp
     | wmark => simp
     | nmark => simp
+    | jmark => simp
     | tok t => cases t <;> simp
 
 instance : Inhabited WSym := ⟨.sep⟩
@@ -668,6 +672,34 @@ inductive WLbl where
   | n20
   /-- and the declaration records. -/
   | n21
+  /-- **One target's gather and join**: the target's location taken off the frame, -/
+  | j0
+  /-- the suffix table parked, -/
+  | j1
+  /-- the location laid down as a one-element obligation set: its terminator, -/
+  | j2
+  /-- the location itself, -/
+  | j3
+  /-- its tag and the count prefix, -/
+  | j4
+  /-- the declaration records parked, -/
+  | j5
+  /-- this step's own exit mark, -/
+  | j6
+  /-- the records back on top, -/
+  | j7
+  /-- and the writer's accumulator mark — then the mask is written. -/
+  | j8
+  /-- **The mask is written**: the splitter's store dropped, -/
+  | j9
+  /-- the mask moved off the output stack, -/
+  | j10
+  /-- its record's terminator dropped, -/
+  | j11
+  /-- the mask made the gather's key, -/
+  | j12
+  /-- and the suffix table back on the frame, where the gather reads it. -/
+  | j13
   deriving DecidableEq, Repr
 
 set_option maxRecDepth 8000 in
@@ -687,7 +719,8 @@ instance : Fintype WLbl where
     .g20, .g21, .g22, .b0, .b1, .b2, .b3, .b4, .b5, .b6, .b7, .b8, .b9, .b10, .b11, .b12,
     .b13, .b14, .b15, .bz0, .bz1, .bz2, .bz3, .k0, .k1, .k2, .k3, .k4, .k5, .k6, .k7, .k8,
     .k9, .k10, .k11, .k12, .k13, .k14, .k15, .n0, .n1, .n2, .n3, .n4, .n5, .n6, .n7, .n8,
-    .n9, .n10, .n11, .n12, .n13, .n14, .n15, .n16, .n17, .n18, .n19, .n20, .n21}
+    .n9, .n10, .n11, .n12, .n13, .n14, .n15, .n16, .n17, .n18, .n19, .n20, .n21, .j0, .j1,
+    .j2, .j3, .j4, .j5, .j6, .j7, .j8, .j9, .j10, .j11, .j12, .j13}
   complete := by intro x; cases x <;> decide
 
 instance : Inhabited WLbl := ⟨.cmp⟩
@@ -1162,7 +1195,9 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
           (TM2.Stmt.goto fun _ => .t9)
           (TM2.Stmt.branch (fun w => w.sym == some .nmark)
             (TM2.Stmt.goto fun _ => .b13)
-            (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep) TM2.Stmt.halt))))
+            (TM2.Stmt.branch (fun w => w.sym == some .jmark)
+              (TM2.Stmt.goto fun _ => .j9)
+              (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep) TM2.Stmt.halt)))))
   -- **One declaration's slot, from the frozen store.** The generation scan has already matched
   -- the head and left the matching records' tails on the output stack; `u0`–`u8` lay the table,
   -- those tails and the declaration records down in a protected frame on the candidate stack,
@@ -1393,6 +1428,29 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .n19 => xfer .kbk .cand .n19 .n20 (fun w => { w with sym := none })
   | .n20 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .n21)
   | .n21 => xfer .sbk .cand .n21 .k0 (fun w => { w with sym := none })
+  -- **One target's gather and join.** The target's location is turned into the one-element
+  -- obligation set the mask writer reads, the writer's mask becomes the key a keyed gather
+  -- selects that location's entry of its own suffix table with, and the gather's fold joins it
+  -- into the accumulator — all on this machine, with no mask supplied.
+  | .j0 => moveNum .cand .cbk .j0 .j1
+  | .j1 => xfer .str .obk .j1 .j2 (fun w => { w with sym := none })
+  | .j2 => TM2.Stmt.push .npre (fun _ => .sep) (TM2.Stmt.goto fun _ => .j3)
+  | .j3 => xfer .cbk .npre .j3 .j4 (fun w => { w with sym := none })
+  | .j4 => TM2.Stmt.push .npre (fun _ => .tok .l)
+      (TM2.Stmt.push .npre (fun _ => .tok .s)
+        (TM2.Stmt.push .npre (fun _ => .tok .u) (TM2.Stmt.goto fun _ => .j5)))
+  | .j5 => scanStore .cand .sbk .j5 .j6
+  | .j6 => TM2.Stmt.push .cand (fun _ => .jmark)
+      (TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .j7))
+  | .j7 => xfer .sbk .cand .j7 .j8 (fun w => { w with sym := none })
+  | .j8 => TM2.Stmt.push .cbk (fun _ => .esep) (TM2.Stmt.goto fun _ => .s0)
+  | .j9 => drain .str .j9 .j10
+  | .j10 => xfer .out .cbk .j10 .j11 (fun w => { w with sym := none })
+  | .j11 => TM2.Stmt.pop .cbk (fun w v => { w with sym := v })
+      (TM2.Stmt.goto fun _ => .j12)
+  | .j12 => xfer .cbk .key .j12 .j13 (fun w => { w with sym := none })
+  | .j13 => xfer .obk .cand .j13 .sl0
+      (fun _ => ({ sym := none, eq := false, hit := false } : WSt))
 
 /-- **The store machine, bundled.** The key stack is the input and the store is the output:
 the operations are run from an explicit configuration, and what they leave on `str` is the
@@ -1899,6 +1957,14 @@ def baseStores (states : List (Nat ⊕ Nat)) : List (List (List Bool)) :=
 and then one self-delimiting unary letter after another. This is the input the word startup takes;
 `letterStore` is what it turns that into. -/
 def wordSyms (word : List Nat) : List WSym := (encListWith encNat word).map WSym.tok
+
+/-- **One target's gather and join**: the location turned into the one-element obligation set the
+writer reads, the mask written, made the gather's key, and the suffix table put back where the
+gather reads it — then the gather and its fold. `SPT` is the suffix table's symbols and `LOC` the
+location's tokens. -/
+def targetJoinBound (W SM KQ NB SPT LOC : Nat) : Nat :=
+  tailMaskBound W 1 (KQ + 2) KQ + gatherJoinBound W NB W SPT
+    + (2 * SM + 2 * SPT + 2 * LOC + 2 * W + KQ + 18)
 
 /-- **The head of a rule record**, in tokens: the source, the popped symbol, the target count and
 the first target's location — kept whole, so a continuation can read the rule it came from. -/
