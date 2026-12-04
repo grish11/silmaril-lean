@@ -69,6 +69,66 @@ The numbers are chosen so that a different behaviour gives a different result:
   operand2, '0');`), so they must be the same after the step. An ADDS of these operands
   would give N=1 Z=0 C=0 V=1.
 
+## The tests `subs-carry-polarity` and `subs-carry-polarity-borrow`
+
+`subs w0, w1, w2`, the word `0x6b020020`: SUBS (shifted register), 32-bit, with `LSL #0`
+(`subs_addsub_shift.xml`; Arm ARM C6.2.465). The two tests are the same word on two initial
+states: a litmus test is one step from one state, and the rule needs two.
+
+The rule they show: after a subtraction, C = 1 means that there was **no** borrow, and
+C = 0 means that there was one. This is the polarity of the carry flag in A64. x86 has the
+other one: its CF is 1 after a subtraction that borrowed. The source of that sentence is
+this repository's own x86 model, `Silmaril.X86.Flags`, which is not imported here: its
+`Silmaril.X86.subFlags` gives SUB and CMP the carry `Silmaril.X86.subBorrow`, "CF of
+`x - y`: the borrow out of bit 63", and `Silmaril.X86.subBorrow_eq_spec` proves that this
+is `x.toNat < y.toNat`. That model is handwritten from the flag descriptions of the Intel
+SDM, for 64-bit operands. The A64 part of the Arm ARM has no prose sentence for the rule;
+it follows from the pseudocode. The Operation of SUBS
+(`subs_addsub_shift.xml:231-240`) inverts the second operand and adds with carry-in 1:
+
+```
+let operand2 : bits(datasize) = NOT ShiftReg{datasize}(m, shift_type, shift_amount);
+…
+(result, nzcv) = AddWithCarry{datasize}(operand1, operand2, '1');
+```
+
+and `AddWithCarry` (`shared_pseudocode.xml:41060-41070`) sets C when the unsigned sum does
+not fit:
+
+```
+let unsigned_sum : integer = UInt(x) + UInt(y) + UInt(carry_in);
+…
+let result : bits(N) = unsigned_sum[N-1:0]; // same value as signed_sum[N-1:0]
+…
+let c : bit = if UInt(result) == unsigned_sum then '0' else '1';
+```
+
+For a 32-bit SUBS of `x` and `y` the unsigned sum is `x + (2^32 - 1 - y) + 1`, that is
+`x - y + 2^32`, and it does not fit in 32 bits exactly when `y ≤ x`. For all operands this
+is `addWithCarry_not_true_c` of `Silmaril.Machine.AArch64.Flags.Thms`. The AArch32 part of
+the Arm ARM says it in words about the same pseudocode function (E1.2.2.1.2, p. E1-11478):
+"the carry_in and nzcv[1] output in AddWithCarry{N}() calls can act as NOT borrow flags for
+subtractions as well as carry flags for additions."
+
+The numbers:
+
+* `subs-carry-polarity`: W1 = `5` and W2 = `3`. `5 - 3 = 2` needs no borrow.
+  `5 + 0xFFFFFFFC + 1 = 0x1_00000002`: the result is `2` and the sum passed `2^32`, so
+  C = 1. N = 0, Z = 0, V = 0. With the x86 polarity C would be 0.
+* `subs-carry-polarity-borrow`: W1 = `3` and W2 = `5`. `3 - 5` borrows.
+  `3 + 0xFFFFFFFA + 1 = 0xFFFFFFFE`: the result is `0xFFFFFFFE` and the sum did not pass
+  `2^32`, so C = 0. N = 1, Z = 0, V = 0 (`3 - 5 = -2` fits in 32 bits as a signed number).
+  With the x86 polarity C would be 1.
+* The flags start with each of the four at the opposite of its value after the step:
+  N=1 Z=1 C=0 V=1 in the first test and N=0 Z=1 C=1 V=1 in the second. A step that left a
+  flag as it was would give a different state. No result is both negative and zero, so no
+  ADDS or SUBS gives N = 1 with Z = 1; the four flags are four independent bits of the
+  state, and a test may start from any of their values.
+* X0 starts as `0x12345678_9ABCDEF0`, and X1 and X2 have junk in their upper halves, as in
+  `w-zero-ext`. The 32-bit write clears bits 63:32 of X0: `0x00000000_00000002` and
+  `0x00000000_FFFFFFFE`. In the second test a sign-extending write would give
+  `0xFFFFFFFF_FFFFFFFE`.
+
 ## Limits, and what is not claimed
 
 * A litmus test is one step of this model. Nothing here runs the word on hardware or on
@@ -178,5 +238,91 @@ def wZeroExt : Litmus where
   dataImage := []
   core := wZeroExtBefore
   expected := fun memory => .retired ⟨wZeroExtAfter, memory⟩
+
+/-! ## The tests `subs-carry-polarity` and `subs-carry-polarity-borrow` -/
+
+/-- Before: X0 = `0x123456789ABCDEF0`, X1 = `0xAAAAAAAA00000005`, X2 = `0xBBBBBBBB00000003`,
+flags N=1 Z=1 C=0 V=1, PC = `0x1000`; everything else zero.
+
+W1 = 5 and W2 = 3. The module documentation says why these numbers were chosen. -/
+def subsCarryPolarityBefore : State :=
+  ((({ regs := fun _ => 0#64, sp := 0#64, pc := 0x1000#64,
+       nzcv := ⟨true, true, false, true⟩ } : State).writeX .w64 0#5
+    0x123456789ABCDEF0#64).writeX .w64 1#5 0xAAAAAAAA00000005#64).writeX .w64 2#5
+    0xBBBBBBBB00000003#64
+
+/-- After: as before with X0 = `0x0000000000000002` (a **64-bit** write of that literal),
+flags N=0 Z=0 C=1 V=0 and PC = `0x1004`.
+
+W1 - W2 is `5 - 3 = 2`, computed as `AddWithCarry{32}(5, NOT 3, '1')`
+(`subs_addsub_shift.xml:231-240`, `shared_pseudocode.xml:41060-41070`): the unsigned sum is
+`5 + 0xFFFFFFFC + 1 = 0x1_00000002`, so the result is `2` and C = 1; the result is not
+negative and not zero, so N = 0 and Z = 0; the signed sum `5 + (-4) + 1 = 2` is the result,
+so V = 0. The expected X0 is written with a 64-bit write of all 64 bits and the expected
+flags as four literals, so that neither goes through the model's 32-bit write or its
+`addWithCarry`. The PC is `0x1000 + 4` (Arm ARM D7.2.1, p. D7-7640). -/
+def subsCarryPolarityAfter : State :=
+  ((subsCarryPolarityBefore.writeX .w64 0#5 0x0000000000000002#64).setNZCV
+    ⟨false, false, true, false⟩).setPC 0x1004#64
+
+/-- The litmus test `subs-carry-polarity`: `subs w0, w1, w2`, the word `0x6b020020`, at
+`0x1000`, with no data, on W1 = 5 and W2 = 3. The expected outcome is that the instruction
+retires in `subsCarryPolarityAfter` with the memory unchanged: C = 1, no borrow.
+
+Source: `tools/aarch64-difftest/litmus/subs-carry-polarity.S`; words:
+`tools/aarch64-difftest/litmus/pinned/words.txt`, `subs-carry-polarity`, offset `0x00`,
+assembled with `GNU assembler (GNU Binutils for Debian) 2.44`. -/
+def subsCarryPolarity : Litmus where
+  id := "subs-carry-polarity"
+  source := "subs w0, w1, w2"
+  assembler := "GNU assembler (GNU Binutils for Debian) 2.44"
+  words := [0x6b020020#32]
+  base := 0x1000#64
+  data := []
+  dataImage := []
+  core := subsCarryPolarityBefore
+  expected := fun memory => .retired ⟨subsCarryPolarityAfter, memory⟩
+
+/-- Before: X0 = `0x123456789ABCDEF0`, X1 = `0xAAAAAAAA00000003`, X2 = `0xBBBBBBBB00000005`,
+flags N=0 Z=1 C=1 V=1, PC = `0x1000`; everything else zero.
+
+W1 = 3 and W2 = 5: the operands of `subsCarryPolarityBefore`, exchanged. -/
+def subsCarryPolarityBorrowBefore : State :=
+  ((({ regs := fun _ => 0#64, sp := 0#64, pc := 0x1000#64,
+       nzcv := ⟨false, true, true, true⟩ } : State).writeX .w64 0#5
+    0x123456789ABCDEF0#64).writeX .w64 1#5 0xAAAAAAAA00000003#64).writeX .w64 2#5
+    0xBBBBBBBB00000005#64
+
+/-- After: as before with X0 = `0x00000000FFFFFFFE` (a **64-bit** write of that literal),
+flags N=1 Z=0 C=0 V=0 and PC = `0x1004`.
+
+W1 - W2 is `3 - 5`, computed as `AddWithCarry{32}(3, NOT 5, '1')`: the unsigned sum is
+`3 + 0xFFFFFFFA + 1 = 0xFFFFFFFE`, which fits in 32 bits, so the result is `0xFFFFFFFE` and
+C = 0; bit 31 of the result is set, so N = 1; the result is not zero, so Z = 0; the signed
+sum `3 + (-6) + 1 = -2` is the result read as a signed number, so V = 0. The 32-bit write
+of the result clears bits 63:32 of X0 (Arm ARM C1.2.6.1, p. C1-351). As in
+`subsCarryPolarityAfter`, the expected X0 and flags are literals. -/
+def subsCarryPolarityBorrowAfter : State :=
+  ((subsCarryPolarityBorrowBefore.writeX .w64 0#5 0x00000000FFFFFFFE#64).setNZCV
+    ⟨true, false, false, false⟩).setPC 0x1004#64
+
+/-- The litmus test `subs-carry-polarity-borrow`: `subs w0, w1, w2`, the word `0x6b020020`,
+at `0x1000`, with no data, on W1 = 3 and W2 = 5. The expected outcome is that the
+instruction retires in `subsCarryPolarityBorrowAfter` with the memory unchanged: C = 0, a
+borrow.
+
+Source: `tools/aarch64-difftest/litmus/subs-carry-polarity-borrow.S`; words:
+`tools/aarch64-difftest/litmus/pinned/words.txt`, `subs-carry-polarity-borrow`, offset
+`0x00`, assembled with `GNU assembler (GNU Binutils for Debian) 2.44`. -/
+def subsCarryPolarityBorrow : Litmus where
+  id := "subs-carry-polarity-borrow"
+  source := "subs w0, w1, w2"
+  assembler := "GNU assembler (GNU Binutils for Debian) 2.44"
+  words := [0x6b020020#32]
+  base := 0x1000#64
+  data := []
+  dataImage := []
+  core := subsCarryPolarityBorrowBefore
+  expected := fun memory => .retired ⟨subsCarryPolarityBorrowAfter, memory⟩
 
 end Silmaril.Machine.AArch64
