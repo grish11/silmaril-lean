@@ -113,11 +113,16 @@ inductive WSym where
   the frame instead of the identity the gather writes. It is also the flag the route leaves for
   the writer's return and the gather's initialization. -/
   | amark
+  /-- **The target loop's own mark**: the fold's loop head reads it below the gathered sequence
+  and the loop takes over — the spent suffix table dropped, the count read, the next target run —
+  instead of halting. -/
+  | omark
   deriving DecidableEq, Repr
 
 instance : Fintype WSym where
   elems := {.sep, .ssep, .esep, .kmark, .qmark, .dmark, .bmark, .gmark, .tmark, .smark,
-    .lmark, .wmark, .nmark, .jmark, .rmark, .amark, .tok .u, .tok .s, .tok .l, .tok .r}
+    .lmark, .wmark, .nmark, .jmark, .rmark, .amark, .omark, .tok .u, .tok .s, .tok .l,
+    .tok .r}
   complete := by
     intro x
     cases x with
@@ -137,6 +142,7 @@ instance : Fintype WSym where
     | jmark => simp
     | rmark => simp
     | amark => simp
+    | omark => simp
     | tok t => cases t <;> simp
 
 instance : Inhabited WSym := ⟨.sep⟩
@@ -763,6 +769,65 @@ inductive WLbl where
   | ac0
   /-- and onto the store stack, in order, where the fold reads its accumulator. -/
   | ac1
+  /-- Then the layer back on the frame, -/
+  | ac2
+  /-- the **loop's** own mark below the gathered sequence, -/
+  | ac3
+  /-- and the gathered stores on top of it. -/
+  | ac4
+  /-- **The target loop, re-entered**: the spent suffix table moved off the frame, -/
+  | lpz
+  /-- and dropped. -/
+  | lpz2
+  /-- **The target loop's head**: the declaration records parked, -/
+  | lp0
+  /-- the frozen table parked, -/
+  | lp1
+  /-- the rule's source moved aside, -/
+  | lp2
+  /-- the symbol it pops, -/
+  | lp3
+  /-- then the count read: one unit taken for this target, or the count found spent, -/
+  | lp4
+  /-- the head put back above the next target, -/
+  | lp5
+  /-- the table's mark, -/
+  | lp6
+  /-- the frozen table, -/
+  | lp7
+  /-- the records' mark, -/
+  | lp8
+  /-- the declaration records, duplicated — one copy for the base builder, one for the driver, -/
+  | lp9
+  /-- the records' mark again, -/
+  | lp10
+  /-- the second copy turned around, -/
+  | lp11
+  /-- and laid on the frame — the rule step's own entry, -/
+  | lp12
+  /-- with the continuation asked for. -/
+  | lp13
+  /-- **The count is spent**: the rule's head put back, -/
+  | lh0
+  /-- the table's mark, -/
+  | lh1
+  /-- the frozen table, -/
+  | lh2
+  /-- the records' mark, -/
+  | lh3
+  /-- the declaration records, -/
+  | lh4
+  /-- and the machine halts with the joined accumulator on the store stack. -/
+  | lh5
+  /-- **The continuation's mark, written for a carried accumulator**: the accumulator moved off
+  the store stack, -/
+  | n11a
+  /-- and into the frame below the mark, in order, -/
+  | n11b
+  /-- then the mark itself. -/
+  | n11c
+  /-- **The route's last push**: the spent table's own end mark, so the loop can drop it. -/
+  | rt17
   deriving DecidableEq, Repr
 
 set_option maxRecDepth 8000 in
@@ -785,7 +850,9 @@ instance : Fintype WLbl where
     .n9, .n10, .n11, .n11m, .n12, .n13, .n14, .n15, .n16, .n17, .n18, .n19, .n20, .n21, .j0, .j1,
     .j2, .j3, .j4, .j5, .j6, .j7, .j8, .j9, .j10, .j11, .j12, .j13, .j14, .ja0, .gdp,
     .rt0, .rt1, .rt2, .rt3, .rt4, .rt5, .rt6, .rt7, .rt8, .rt9, .rt10, .rt11, .rt12, .rt13,
-    .rt14, .rt15, .rt16, .ac0, .ac1}
+    .rt14, .rt15, .rt16, .rt17, .ac0, .ac1, .ac2, .ac3, .ac4, .lpz, .lpz2, .lp0, .lp1, .lp2,
+    .lp3, .lp4, .lp5, .lp6, .lp7, .lp8, .lp9, .lp10, .lp11, .lp12, .lp13, .lh0, .lh1, .lh2,
+    .lh3, .lh4, .lh5, .n11a, .n11b, .n11c}
   complete := by intro x; cases x <;> decide
 
 instance : Inhabited WLbl := ⟨.cmp⟩
@@ -1135,8 +1202,10 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
               (TM2.Stmt.goto fun _ => .q0)
               (TM2.Stmt.branch (fun w => w.sym == some .bmark)
                 (TM2.Stmt.goto fun _ => .c4)
-                (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep)
-                  (TM2.Stmt.goto fun _ => .f1)))))))
+                (TM2.Stmt.branch (fun w => w.sym == some .omark)
+                  (TM2.Stmt.goto fun _ => .lpz)
+                  (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep)
+                    (TM2.Stmt.goto fun _ => .f1))))))))
   | .f1 => xfer .str .cbk .f1 .f2 (fun w => { w with sym := none })
   | .f2 => xfer .cbk .out .f2 .f3 (fun w => { w with sym := none })
   | .f3 => scanStore .cand .cbk .f3 .f3b
@@ -1165,7 +1234,10 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   -- and laid on the store stack in order, where the fold reads its accumulator. The comparison
   -- flag is set, so the gathered sequence is terminated by the mark the fold halts at.
   | .ac0 => scanStore .cand .npre .ac0 .ac1
-  | .ac1 => xfer .npre .str .ac1 .sl3 (fun w => { sym := none, eq := true, hit := w.hit })
+  | .ac1 => xfer .npre .str .ac1 .ac2 (fun w => { w with sym := none })
+  | .ac2 => xfer .cbk .cand .ac2 .ac3 (fun w => { w with sym := none })
+  | .ac3 => TM2.Stmt.push .cand (fun _ => .omark) (TM2.Stmt.goto fun _ => .ac4)
+  | .ac4 => xfer .obk .cand .ac4 .over (fun w => { w with sym := none })
   | .sl2 => TM2.Stmt.pop .cand (fun w v => { w with sym := v })
       (TM2.Stmt.branch (fun w => w.sym.isNone)
         (TM2.Stmt.goto fun _ => .sl3)
@@ -1510,7 +1582,10 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .n11m => TM2.Stmt.pop .pbk (fun w v => { w with sym := v })
       (TM2.Stmt.branch (fun w => w.sym.isNone)
         (TM2.Stmt.goto fun _ => .n12)
-        (TM2.Stmt.push .cand (fun _ => .rmark) (TM2.Stmt.goto fun _ => .n12)))
+        (TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .n11a)))
+  | .n11a => xfer .str .cbk .n11a .n11b (fun w => { w with sym := none })
+  | .n11b => xfer .cbk .cand .n11b .n11c (fun w => { w with sym := none })
+  | .n11c => TM2.Stmt.push .cand (fun _ => .rmark) (TM2.Stmt.goto fun _ => .n12)
   | .n12 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .n13)
   | .n13 => xfer .npre .cand .n13 .n14 (fun w => { w with sym := none })
   | .n14 => TM2.Stmt.push .cand (fun _ => .tok .s) (TM2.Stmt.goto fun _ => .n15)
@@ -1555,23 +1630,58 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   -- are kept; then the frame is rebuilt from the bottom, with the declaration records duplicated
   -- — one copy for the mask writer, one kept in the residual frame — and the carried accumulator
   -- laid where the gather's own pass will find it.
-  | .rt0 => moveNum .cand .kbk .rt0 .rt1
+  | .rt0 => scanStore .cand .out .rt0 .rt1
   | .rt1 => moveNum .cand .kbk .rt1 .rt2
   | .rt2 => moveNum .cand .kbk .rt2 .rt3
-  | .rt3 => moveNum .cand .cbk .rt3 .rt4
-  | .rt4 => scanStore .cand .out .rt4 .rt5
+  | .rt3 => moveNum .cand .kbk .rt3 .rt4
+  | .rt4 => moveNum .cand .cbk .rt4 .rt5
   | .rt5 => xfer .kbk .cand .rt5 .rt6 (fun w => { w with sym := none })
   | .rt6 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .rt7)
   | .rt7 => xfer .obk .cand .rt7 .rt8 (fun w => { w with sym := none })
   | .rt8 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .rt9)
   | .rt9 => xfer2 .sbk .cand .kbk .rt9 .rt10 (fun w => { w with sym := none })
-  | .rt10 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .rt11)
-  | .rt11 => xfer .out .cand .rt11 .rt12 (fun w => { w with sym := none })
-  | .rt12 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .rt13)
-  | .rt13 => xfer .kbk .sbk .rt13 .rt14 (fun w => { w with sym := none })
-  | .rt14 => xfer .sbk .cand .rt14 .rt15 (fun w => { w with sym := none })
-  | .rt15 => xfer .cbk .cand .rt15 .rt16 (fun w => { w with sym := none })
-  | .rt16 => TM2.Stmt.push .pbk (fun _ => .amark) (TM2.Stmt.goto fun _ => .j0)
+  | .rt10 => TM2.Stmt.push .cand (fun _ => .esep) (TM2.Stmt.goto fun _ => .rt11)
+  | .rt11 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .rt12)
+  | .rt12 => xfer .out .cand .rt12 .rt13 (fun w => { w with sym := none })
+  | .rt13 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .rt14)
+  | .rt14 => xfer .kbk .sbk .rt14 .rt15 (fun w => { w with sym := none })
+  | .rt15 => xfer .sbk .cand .rt15 .rt16 (fun w => { w with sym := none })
+  | .rt16 => xfer .cbk .cand .rt16 .rt17 (fun w => { w with sym := none })
+  | .rt17 => TM2.Stmt.push .pbk (fun _ => .amark) (TM2.Stmt.goto fun _ => .j0)
+  -- **The target loop.** The spent suffix table is dropped, the declaration records and the
+  -- frozen table parked, the rule's source and popped symbol moved aside, and the target count
+  -- read: one unit taken and this target's location and word run, or the count found spent and
+  -- the machine halting with the joined accumulator on the store stack. The carried accumulator
+  -- never leaves the store stack between iterations: the rule slice is what writes it into the
+  -- frame, where the route finds it.
+  | .lpz => scanSeq .cand .cbk .lpz .lpz2
+  | .lpz2 => drain .cbk .lpz2 .lp0
+  | .lp0 => scanStore .cand .sbk .lp0 .lp1
+  | .lp1 => scanStore .cand .obk .lp1 .lp2
+  | .lp2 => moveNum .cand .kbk .lp2 .lp3
+  | .lp3 => moveNum .cand .kbk .lp3 .lp4
+  | .lp4 => TM2.Stmt.pop .cand (fun w v => { w with sym := v })
+      (TM2.Stmt.branch (fun w => w.sym.isNone)
+        (TM2.Stmt.goto fun _ => .lh0)
+        (TM2.Stmt.branch (fun w => w.sym == some (.tok .u))
+          (TM2.Stmt.goto fun _ => .lp5)
+          (TM2.Stmt.push .cand (fun w => w.sym.getD (.tok .s))
+            (TM2.Stmt.goto fun _ => .lh0))))
+  | .lp5 => xfer .kbk .cand .lp5 .lp6 (fun w => { w with sym := none })
+  | .lp6 => TM2.Stmt.push .cand (fun _ => .esep) (TM2.Stmt.goto fun _ => .lp7)
+  | .lp7 => xfer .obk .cand .lp7 .lp8 (fun w => { w with sym := none })
+  | .lp8 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .lp9)
+  | .lp9 => xfer2 .sbk .cand .kbk .lp9 .lp10 (fun w => { w with sym := none })
+  | .lp10 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .lp11)
+  | .lp11 => xfer .kbk .sbk .lp11 .lp12 (fun w => { w with sym := none })
+  | .lp12 => xfer .sbk .cand .lp12 .lp13 (fun w => { w with sym := none })
+  | .lp13 => TM2.Stmt.push .pbk (fun _ => .rmark) (TM2.Stmt.goto fun _ => .n0)
+  | .lh0 => xfer .kbk .cand .lh0 .lh1 (fun w => { w with sym := none })
+  | .lh1 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .lh2)
+  | .lh2 => xfer .obk .cand .lh2 .lh3 (fun w => { w with sym := none })
+  | .lh3 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .lh4)
+  | .lh4 => xfer .sbk .cand .lh4 .lh5 (fun w => { w with sym := none })
+  | .lh5 => TM2.Stmt.halt
 
 /-- **The store machine, bundled.** The key stack is the input and the store is the output:
 the operations are run from an explicit configuration, and what they leave on `str` is the
@@ -2094,12 +2204,53 @@ accumulator laid where the gather's own pass finds it. `HD` is the head's tokens
 location, `LOC` the location's, `SA` the carried accumulator's and `SM`, `SL` the declaration
 records' and the table's. -/
 def targetRouteBound (SM SL HD LOC SA : Nat) : Nat :=
-  2 * HD + 2 * LOC + 2 * SA + 3 * SM + SL + 16
+  2 * HD + 2 * LOC + 2 * SA + 3 * SM + SL + 17
 
 /-- **One target's gather and join from a carried accumulator**: the same step, with the writer's
 return setting the carry flag and the accumulator lifted off the frame into the fold's input. -/
 def targetJoinAccBound (W SM KQ NB SPT LOC SA : Nat) : Nat :=
   targetJoinBound W SM KQ NB SPT LOC + (2 * SA + 3)
+
+/-- **The slice, with the continuation asked for**: the same slice, plus the carried
+accumulator moved off the store stack and into the frame below the continuation's mark — which is
+where the route finds it, and why the accumulator never has to be carried on a stack the word
+driver uses. `SA` is the accumulator's serialized symbols. -/
+def ruleSliceAccBound (SM SL HD N LS SA : Nat) : Nat :=
+  ruleSliceBound SM SL HD N LS + (2 * SA + 3)
+
+/-- **One turn of the target loop's own frame work**: the declaration records and the frozen
+table parked, the rule's source and popped symbol moved aside, one unit of the count taken, and
+the frame rebuilt for the rule step — the records duplicated, one copy for the base builder and
+one for the driver. `HD2` is the head above this target's location. -/
+def targetLoopStepBound (SM SL HD2 : Nat) : Nat := 4 * SM + 2 * SL + 2 * HD2 + 12
+
+/-- **The count spent**: the same dig, then the rule's head, the frozen table and the records
+handed back, and the halt. -/
+def targetLoopHaltBound (SM SL HD2 : Nat) : Nat := 2 * SM + 2 * SL + 2 * HD2 + 9
+
+/-- **One whole iteration of the target loop**: the loop's frame work, the slice with the
+accumulator written into the frame, the word turned around, the base layer, the dynamic program up
+to its finish's dispatch, the route, the target step with the carried accumulator, and the spent
+suffix table dropped. -/
+def targetIterBound (W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K SW LEN HD HD2 LOC LS
+    SA : Nat) : Nat :=
+  targetLoopStepBound SM SL HD2
+    + (ruleSliceAccBound SM SL HD LEN LS SA
+      + (wordPrepBound SM SL LT SW LEN
+        + (baseBound W SM KQ
+          + ((LEN * wordStepBound W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K SW
+                + wordPreBound SM SL SP)
+            + ((SM + 2)
+              + (targetRouteBound SM SL HD2 LOC SA
+                + (targetJoinAccBound W SM KQ NB SP LOC SA + (2 * SP + 2))))))))
+
+/-- **The whole loop**: one iteration per target, then the count found spent. Polynomial in the
+serialized record and the declarations, with the single exponential the canonical store cap
+already carries. -/
+def targetLoopBound (W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K SW LEN HD HD2 LOC LS SA
+    NTG : Nat) : Nat :=
+  NTG * targetIterBound W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K SW LEN HD HD2 LOC LS SA
+    + targetLoopHaltBound SM SL HD2
 
 /-- **The head of a rule record**, in tokens: the source, the popped symbol, the target count and
 the first target's location — kept whole, so a continuation can read the rule it came from. -/
