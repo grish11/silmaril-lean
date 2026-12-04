@@ -10,7 +10,7 @@ public import Silmaril.Machine.Execution
 A fixture is the list of instruction words of one compiled function, as pinned in
 `tools/aarch64-difftest/fixtures/pinned/words.txt`. This module puts such a list in a
 memory, says what it means that the function runs from its entry to its return, and gives
-the first fixture, `sat_add_u32`. The statements are in
+two fixtures, `sat_add_u32` and `clamp_i32`. The statements are in
 `Silmaril.Machine.AArch64.Fixtures.Thms`.
 
 ## What is here
@@ -27,7 +27,15 @@ the first fixture, `sat_add_u32`. The statements are in
 * `SatAddU32.base`, `SatAddU32.returnAddress`, `SatAddU32.memory`, `SatAddU32.entry`: the
   code address, the return address, the memory and the register state of the examples.
   `SatAddU32.final`: the register state at return, as a function of the state at entry.
-  `SatAddU32.Observed`, `SatAddU32.observe`: what the concrete examples compare.
+  `SatAddU32.Observed`, `SatAddU32.observe`: what the concrete examples compare, for both
+  fixtures.
+* `clampI32`: the seven words of `clamp_i32`. `clampI32Spec`: its C source, written on
+  32-bit vectors with signed comparisons.
+* `ClampI32.base`, `ClampI32.returnAddress`, `ClampI32.memory`, `ClampI32.entry`: the code
+  address, the return address, the memory and the register state of the examples.
+  `ClampI32.below`: the first comparison of the C source, `x < lo`, on the state at entry.
+  `ClampI32.steps`: the number of instructions from entry to return, 4 or 5.
+  `ClampI32.final`: the register state at return, as a function of the state at entry.
 
 ## What "entry to RET" means
 
@@ -57,18 +65,23 @@ What `Returns` does not say:
 
 * It does not say that the last instruction is a RET. It says where the PC is after `n`
   instructions. That the third instruction of `sat_add_u32` is a RET is `satAddU32_decodes`
-  of `Silmaril.Machine.AArch64.Fixtures.Thms`.
+  of `Silmaril.Machine.AArch64.Fixtures.Thms`; that the fifth and the seventh instruction
+  of `clamp_i32` are RETs is `clampI32_decodes`.
+* It does not say which instructions ran. `clamp_i32` has two ways from its entry to a RET,
+  of four and of five instructions, and `n` is the length of the one that was taken.
 * `loaded` is about the memory of `start` only. No field says that the memory still holds
-  the words before a later step. `SatAddU32.returns` shows more: the memory is the same in
-  `start` and in `final`.
+  the words before a later step. `SatAddU32.returns` and `ClampI32.returns` show more: the
+  memory is the same in `start` and in `final`.
 * It fits a leaf function only. A function that calls another one leaves its own code
   before it returns, and `inside` would be false.
 
 ## Where the arguments and the result are
 
-That `a` is in W0, `b` in W1 and the result in W0 is not part of the Arm architecture. It
-is the procedure call standard: Procedure Call Standard for the Arm® 64-bit Architecture
-(AArch64), release 2026Q3 (3rd November 2026). The rules are quoted at `SatAddU32.entry`.
+That `a` is in W0, `b` in W1 and the result in W0 for `sat_add_u32`, and that `x` is in W0,
+`lo` in W1, `hi` in W2 and the result in W0 for `clamp_i32`, is not part of the Arm
+architecture. It is the procedure call standard: Procedure Call Standard for the Arm® 64-bit
+Architecture (AArch64), release 2026Q3 (3rd November 2026). The rules are quoted at
+`SatAddU32.entry`; `ClampI32.entry` applies them to three arguments.
 That standard is cited for the places of the arguments, of the result and of the return
 address only, and nowhere for what an instruction does.
 
@@ -76,10 +89,10 @@ address only, and nowhere for what an instruction does.
 
 * `Fixture.Returns` speaks of the memory only in `loaded`, for the state at entry. See
   "What `Returns` does not say" above.
-* The code address of those theorems is fixed: `SatAddU32.base` is `0x1000`. Nothing is
-  stated for another address.
-* `satAddU32Spec` is the C source transcribed by hand. No C semantics is modelled here, and
-  no claim is made about the compiler.
+* The code address of the theorems about the two fixtures is fixed: `SatAddU32.base` and
+  `ClampI32.base` are `0x1000`. Nothing is stated for another address.
+* `satAddU32Spec` and `clampI32Spec` are the C sources transcribed by hand. No C semantics
+  is modelled here, and no claim is made about the compiler.
 * No tool compares the words written here with the pinned listing: they were copied by
   hand. `tools/aarch64-difftest/fixtures/build.sh --check` compares the listing with what
   the pinned compiler gives; it needs Docker and `make check` does not run it.
@@ -265,7 +278,9 @@ def final (s : State) : State :=
 /-- What the rows compare at return: all of X0, the flags, the PC. Plain values, so `decide`
 compares them. A register state holds a function, so two states are not compared by
 `decide`. The other registers, SP and the memory are not in it; for them see
-`SatAddU32.final_other`, `SatAddU32.final_sp` and `SatAddU32.returns`. -/
+`SatAddU32.final_other`, `SatAddU32.final_sp` and `SatAddU32.returns`. The rows of
+`clamp_i32` compare the same three values and use this structure; for the rest see
+`ClampI32.final_other`, `ClampI32.final_sp` and `ClampI32.returns`. -/
 structure Observed where
   /-- All 64 bits of X0. -/
   x0 : BitVec 64
@@ -279,5 +294,115 @@ deriving DecidableEq, Repr
 def observe (m : MState) : Observed := ⟨m.core.readX .w64 0#5, m.core.nzcv, m.core.pc⟩
 
 end SatAddU32
+
+/-! ## The fixture `clamp_i32` -/
+
+/-- The fixture `clamp_i32`, seven words:
+
+| offset | word | instruction |
+|---|---|---|
+| `0x00` | `6b01001f` | `CMP W0, W1` |
+| `0x04` | `5400008b` | `B.LT` to offset `0x14` |
+| `0x08` | `6b02001f` | `CMP W0, W2` |
+| `0x0c` | `1a82d000` | `CSEL W0, W0, W2, LE` |
+| `0x10` | `d65f03c0` | `RET` |
+| `0x14` | `2a0103e0` | `MOV W0, W1` |
+| `0x18` | `d65f03c0` | `RET` |
+
+There are two ways from the entry to a RET. If `x < lo` as signed numbers, the B.LT is
+taken and four instructions run: CMP, B.LT, MOV, RET. If not, five run: CMP, B.LT, CMP,
+CSEL, RET.
+
+Source: `tools/aarch64-difftest/fixtures/pinned/words.txt`, function `clamp_i32` of
+`arith.o`, offsets `0x00` to `0x18`. That listing was made with
+`aarch64-linux-gnu-gcc (Debian 14.2.0-19) 14.2.0`, flags
+`-O2 -fno-tree-loop-distribute-patterns`, and
+`GNU assembler (GNU Binutils for Debian) 2.44`, from
+`examples/elf-ladder/01-leaf-arith/arith.c:17-21`. `clampI32_decodes` of
+`Silmaril.Machine.AArch64.Fixtures.Thms` gives the seven decoded instructions. -/
+def clampI32 : Fixture where
+  name := "clamp_i32"
+  words := [0x6b01001f#32, 0x5400008b#32, 0x6b02001f#32, 0x1a82d000#32, 0xd65f03c0#32,
+    0x2a0103e0#32, 0xd65f03c0#32]
+  provenance :=
+    "tools/aarch64-difftest/fixtures/pinned/words.txt, clamp_i32 (arith.o); " ++
+    "compiler aarch64-linux-gnu-gcc (Debian 14.2.0-19) 14.2.0, " ++
+    "flags -O2 -fno-tree-loop-distribute-patterns; " ++
+    "assembler GNU assembler (GNU Binutils for Debian) 2.44"
+
+/-- The C function, on 32-bit vectors:
+`if (x < lo) return lo; if (x > hi) return hi; return x;`.
+
+Source: `examples/elf-ladder/01-leaf-arith/arith.c:17-21`, transcribed by hand. The three
+arguments and the result are `int`, which is 32 bits in both data models of the procedure
+call standard (release 2026Q3, "Scope"; quoted at `satAddU32Spec`), and signed (Table 3,
+"Mapping of C & C++ built-in data types": `[signed] int` is a "signed word"). `BitVec.slt`
+compares two vectors as signed (two's complement) numbers, so `x.slt lo` is the C `x < lo`
+and `hi.slt x` is the C `x > hi`. The comparisons are in the order of the source: when
+`lo > hi` and both hold, the result is `lo`. On integers this is `clampI32Spec_toInt` of
+`Silmaril.Machine.AArch64.Fixtures.Thms`. -/
+def clampI32Spec (x lo hi : BitVec 32) : BitVec 32 :=
+  if x.slt lo then lo else if hi.slt x then hi else x
+
+namespace ClampI32
+
+/-- The address of the code in the examples: `0x1000`. A choice of this model. -/
+def base : BitVec 64 := 0x1000#64
+
+/-- The return address of the examples: `0x4000`, the value of X30 in `entry`. A choice of
+this model; it is not an address of the code (`0x1000` to `0x101B`). -/
+def returnAddress : BitVec 64 := 0x4000#64
+
+/-- The memory of the examples: the seven words at `base`, in one region of 28 bytes that
+is readable and executable, and nothing else. It is an `abbrev`, so that the rewriting step
+of the recipe sees the image. -/
+abbrev memory : Memory := clampI32.memory base
+
+/-- X0 = `x0`, X1 = `x1`, X2 = `x2`, X30 = `returnAddress`, PC = `base`; every other
+register, SP and the flags zero. `x` is W0, `lo` is W1 and `hi` is W2 (AAPCS64 A.1, C.9);
+bits 63:32 of X0, X1 and X2 are unspecified at entry, so they are parameters here.
+
+Source for the places of the arguments: Procedure Call Standard for the Arm® 64-bit
+Architecture (AArch64), release 2026Q3 (3rd November 2026), "Parameter passing rules". The
+rules are quoted at `SatAddU32.entry`. Rule A.1 starts the register number NGRN at zero,
+and rule C.9 copies an integral argument of at most 8 bytes "to the least significant bits
+in x[NGRN]" and then: "The NGRN is incremented by one." So the three `int` arguments `x`,
+`lo` and `hi` are the low 32 bits of X0, X1 and X2, in this order; the result is the low 32
+bits of X0 ("Result return"); and X30 holds the address to return to, here `returnAddress`.
+
+The zeros in the other registers, in SP and in the flags are a choice for the examples. The
+all-inputs theorem `ClampI32.returns` does not use `entry`: it holds for every state whose
+PC is `base` and whose X30 is not an address of the code. -/
+def entry (x0 x1 x2 : BitVec 64) : State :=
+  (((({ regs := fun _ => 0#64, sp := 0#64, pc := base,
+        nzcv := ⟨false, false, false, false⟩ } : State).writeX .w64 0#5 x0).writeX .w64 1#5
+    x1).writeX .w64 2#5 x2).writeX .w64 30#5 returnAddress
+
+/-- The first comparison of the C source on the state `s` at entry: `x < lo`, with `x` = W0
+and `lo` = W1 read as signed 32-bit numbers. It says which way the run goes: the B.LT at
+offset `0x04` is taken exactly when it is `true`. -/
+def below (s : State) : Bool := (s.readX .w32 0#5).slt (s.readX .w32 1#5)
+
+/-- The number of instructions from entry to return: 4 when `x < lo` (CMP, B.LT, MOV, RET),
+and 5 when not (CMP, B.LT, CMP, CSEL, RET). -/
+def steps (s : State) : Nat := if below s then 4 else 5
+
+/-- The state at return, from the state `s` at entry: W0 written with `clampI32Spec` of the
+entry W0, W1 and W2 (a 32-bit write), flags those of the last CMP that ran, PC = entry X30.
+
+The write is `X{32}(0) = …`, which clears bits 63:32 of X0 (Arm ARM C1.2.6.1, p. C1-351);
+it is the write of the MOV when `x < lo`, and of the CSEL when not. The flags differ with
+the way taken. When `x < lo`, only `CMP W0, W1` ran, and the flags are those of
+`AddWithCarry{32}(W0, NOT W1, '1')` (`subs_addsub_shift.xml:231-240`). When not,
+`CMP W0, W2` ran after it, and the flags are those of `AddWithCarry{32}(W0, NOT W2, '1')`.
+B.LT, MOV, CSEL and RET write no flag. Every other register and SP are those of `s`. -/
+def final (s : State) : State :=
+  ((s.writeX .w32 0#5
+      (clampI32Spec (s.readX .w32 0#5) (s.readX .w32 1#5) (s.readX .w32 2#5))).setNZCV
+    (if below s then (addWithCarry (s.readX .w32 0#5) (~~~(s.readX .w32 1#5)) true).2
+      else (addWithCarry (s.readX .w32 0#5) (~~~(s.readX .w32 2#5)) true).2)).setPC
+    (s.readX .w64 30#5)
+
+end ClampI32
 
 end Silmaril.Machine.AArch64
