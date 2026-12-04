@@ -1053,17 +1053,17 @@ with the word framed as `letterStore word.reverse` and a base layer denoting
 
 | run | transitions | result |
 | --- | --- | --- |
-| the **empty word** | 156 | the base layer, unchanged |
-| one letter | 4462 | one layer |
-| `[0, 1]` — read `0`, then `1` | 7611 | `[], [{inr 1}], []` |
-| `[1, 0]` — the other order | 7207 | `[{inr 0}, {}], [], []` |
-| two letters over **duplicate and dead declarations** | 9469 | the repeated state's two positions equal throughout |
+| the **empty word** | 157 | the base layer, unchanged |
+| one letter | 4463 | one layer |
+| `[0, 1]` — read `0`, then `1` | 7612 | `[], [{inr 1}], []` |
+| `[1, 0]` — the other order | 7208 | `[{inr 0}, {}], [], []` |
+| two letters over **duplicate and dead declarations** | 9470 | the repeated state's two positions equal throughout |
 
 The two letters of the test automaton do **not** commute: the machine computes a different layer
 in each order, and in a different number of transitions, because the layers it carries have
 different sizes. Both are checked against `Obligation.leadTable` of the reversed word, position by
 position, and the empty word against `baseTable`.
-`wordBound 3 2 8 11 7 3 12 6 57 16 3 1 12 22 99 1 3 5 2 = 251213` against 7611 actual.
+`wordBound 3 2 8 11 7 3 12 6 57 16 3 1 12 22 99 1 3 5 2 = 251214` against 7612 actual.
 
 ## The base layer, built on the machine
 
@@ -1116,17 +1116,17 @@ intermediate layer** — and the outer frame comes back untouched.
 | run | transitions | from |
 | --- | --- | --- |
 | **no declarations** | 129 | the records alone |
-| three declarations, **empty word** | 858 | base formation alone |
-| one letter | 5164 | records + edge store + word |
-| `[0, 1]` | 8313 | records + edge store + word |
-| `[1, 0]` — the other order | 7909 | records + edge store + word |
-| **duplicate and dead declarations**, one letter | 4749 | records + edge store + word |
+| three declarations, **empty word** | 859 | base formation alone |
+| one letter | 5165 | records + edge store + word |
+| `[0, 1]` | 8314 | records + edge store + word |
+| `[1, 0]` — the other order | 7910 | records + edge store + word |
+| **duplicate and dead declarations**, one letter | 4750 | records + edge store + word |
 
 `baseStores dstates = [[1,1,0]], [[1,1,0]], [[0,0,1]]` — the repeated declaration's **both**
 positions set — and `baseStores jstates = [[1,0,0]], [[0,1,0]], [[0,0,1]]`, the two index-1 states
 kept apart. Both two-letter runs are checked against `Obligation.leadTable` of the reversed frame
 order, position by position, and the empty word against `baseTable`. `baseBound 3 11 3 = 1260`
-against 858 actual.
+against 859 actual.
 
 ## From a canonically encoded word
 
@@ -1180,12 +1180,12 @@ masks, no intermediate layer.**
 
 | run | transitions | notes |
 | --- | --- | --- |
-| the **empty word** | 1029 | the count skipped, no letter, the base layer built |
-| one letter | 5345 | |
-| `[0, 1]` | 8104 | now in the word's **own** order |
-| `[1, 0]` | 8508 | the other order: different answer, different cost |
-| `[0, 1]` with a **trailer** below the word | 8104 | the *same* count; the trailer comes back symbol for symbol |
-| a **nonzero unary letter** over duplicate and dead declarations | 2233 | |
+| the **empty word** | 1030 | the count skipped, no letter, the base layer built |
+| one letter | 5346 | |
+| `[0, 1]` | 8105 | now in the word's **own** order |
+| `[1, 0]` | 8509 | the other order: different answer, different cost |
+| `[0, 1]` with a **trailer** below the word | 8105 | the *same* count; the trailer comes back symbol for symbol |
+| a **nonzero unary letter** over duplicate and dead declarations | 2234 | |
 
 `wordSyms [0,1] = u u s | s | u s` turns into `letterStore [0,1].reverse = u s sep s sep` — the
 letters swapped, `encNat 1 = u s` still `u s`. All three nontrivial runs are checked against
@@ -1236,12 +1236,12 @@ canonical `encRule` record. No externally prepared word, base layer, masks or in
 
 | run | transitions | notes |
 | --- | --- | --- |
-| **two targets**, first word `[0, 1]`, remainder below | 8307 | head and remainder returned |
-| **empty replacement word** (one target pushing nothing) | 1218 | count zero, no letter moved; the base layer |
-| **duplicate and dead declarations**, nonzero unary letter, trailer | 2367 | trailer returned |
+| **two targets**, first word `[0, 1]`, remainder below | 8309 | head and remainder returned |
+| **empty replacement word** (one target pushing nothing) | 1220 | count zero, no letter moved; the base layer |
+| **duplicate and dead declarations**, nonzero unary letter, trailer | 2369 | trailer returned |
 
 The suffix tables are checked against `Obligation.leadTable` of the target's word, position by
-position. `ruleSliceBound 11 57 8 2 3 = 203`.
+position. `ruleSliceBound 11 57 8 2 3 = 204`.
 
 ## One target's gather and join, on the machine
 
@@ -1327,42 +1327,92 @@ The second and third are genuinely different, and only the second is an identity
 The two-target answer is checked against `Obligation.joinAll`'s own for those entries and that
 accumulator.
 
-### What the real dataflow still needs
+## The two routing changes, and one rule target end to end
 
-`targetJoin_cont` is one target's gather and join **from the identity** — right for a rule's
-*first* target, since that is where the semantics starts. Two program changes stand between that
-and the per-rule producer, named rather than claimed:
+The two program changes named above are made here, each as a **dispatch that leaves the old run
+exactly as it was** — which is why the only kernel counts that move are the ones whose program
+genuinely gained a transition.
 
-1. **The gather's initialization.** `.sl0`/`.sl1` *build* the identity accumulator on the store
-   stack as they scan the key (`sep`, then one `tok u` a bit). With a carried accumulator already
-   there they would push the identity **on top of** it, denoting `D ∪ {∅}` rather than `D`. The
-   carried-accumulator gather therefore needs that initialization skipped — a dispatch at `.sl0`
-   and a matching `gather_run` variant. The fold needs nothing: it already takes the accumulator.
-2. **The word driver's finish.** The rule run ends in the word driver's halt; routing it into
-   `.j0` needs that finish turned into a continuation (a fourth mark dispatch of the kind at
-   `.e6`, `.rx`, `.x2d`) **and** a mark between the frozen table and the rule head in the rule
-   step's output frame, so the location can be dug out. Both would shift merged kernel counts.
+| change | where | absent | present |
+| --- | --- | --- | --- |
+| the gather's initialization | `sl0`, `sl1` read the head's backup | the identity accumulator is written, one clear bit a declaration, at the same cost | nothing is written: the store stack keeps what it was handed, and `ac0`/`ac1` lift the accumulator off the frame instead |
+| the word driver's finish | `g18` → `gdp` reads the frame | the driver halts exactly as before (one transition more: the look itself) | the suffix table it computed is routed into the target step |
+| the slice's mark | `n11m` reads the head's backup | no mark: the slice's own run is unchanged | the continuation's mark is written above the head the slice put back |
+| the writer's return | `j7` reads the head's backup | the target step's own mark (`jmark`) | the carried accumulator's mark (`amark`), whose return sets the carry flag again |
 
-Until those land, the per-rule producer is the rule step per target, the gather and join per
-target, and the fold across them — composed by configurations, not yet by one `RunsTo`. The
-counter loop over the encoded target count, and candidate-edge serialization, come after.
+The route itself (`rt0`–`rt16`) is what the finish's dispatch hands over to:
 
-### The per-target loop this does not do
+| phase | labels | what it does |
+| --- | --- | --- |
+| dig | `rt0`–`rt3` | the rule's head is four unary numbers and this target's **location** is the last of them: the three above it moved aside, then the location |
+| accumulator | `rt4` | the carried accumulator taken off the frame |
+| rebuild | `rt5`–`rt12` | the frame rebuilt from the bottom: the head, the frozen table, the declaration records **duplicated** (the writer consumes a copy, the other stays in the residual frame), then the accumulator where the gather's own pass finds it |
+| hand over | `rt13`–`rt16` | the writer's copy of the records laid on the frame, the location back on top, and the carry flag left for the writer's return |
 
-1. **The loop over the counted target list** — #7584's slice reads the first target and keeps the
-   rest below the word; repeating it is that slice again, and the layer each target leaves is what
-   this step consumes instead of a halt. Composing #7584's run with this one needs the word
-   driver's finish turned into a continuation: one mark-based dispatch of the kind used three
-   times already (`.e6`, `.rx`, `.x2d`), which would shift the merged kernel counts by one
-   transition each. Not done, so that composition is stated as a configuration, not a single
-   `RunsTo`.
-2. **Carrying the accumulator across targets** — `.m1`'s merge already unions a gather's result
-   into an accumulator under the canonical cap; what is missing is the frame that keeps it while
-   the next target's suffix table is computed.
-3. **The candidate slice** — the final accumulator as `satCandidates`' edge records, ready for
-   `satStep_run`.
+```
+targetRouteBound SM SL HD LOC SA = 2*HD + 2*LOC + 2*SA + 3*SM + SL + 16
+targetJoinAccBound W SM KQ NB SPT LOC SA = targetJoinBound W SM KQ NB SPT LOC + (2*SA + 3)
+wordPreBound SM SL SP = SP + SM + SL + 4        -- the word spent, up to the dispatch
+```
 
-None of 1–3 is built, and nothing claims them.
+### The exact theorem
+
+```lean
+ruleTarget_join states A … source pop ntg loc push accM D tail w … :
+  ∃ j w' res out, j ≤ (slice + prep + base + word-to-dispatch + route + target step) ∧
+    RunsTo wProgram j
+      (.n0, declarations ‖ declarations ‖ frozen edges ‖ ruleHeadSyms … ‖ wordSyms push
+              ‖ accumulator ‖ ssep ‖ tail,  with rmark on the head's backup)
+      (halted, storeSyms (res.map maskToks) on `str`,
+        layerSyms out ‖ declarations ‖ ssep ‖ frozen edges ‖ ssep ‖ rest-of-head ‖ tail) ∧
+    (∀ T, T ∈ Obligation.joinAll states
+              (tableLookup (Obligation.leadTable states A push))
+              (Saturation.canon states [inl loc]) D
+            ↔ ∃ m ∈ res, T = maskOf states m) ∧
+    res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧ res.length ≤ 2 ^ states.length ∧
+    out.length = states.length ∧
+    LayerDen states out (tableLookup (Obligation.leadTable states A push))
+```
+
+Every input is encoded data the machine was handed: a canonical rule record's head and one
+target, the declaration records, the frozen edge store, and the carried accumulator's masks.
+**No prepared word, no base layer, no intermediate table, no mask, no target entry**, and no
+iteration dispatched from Lean. The residual frame holds this target's suffix table, the
+declaration records, the frozen edge store, the rest of the rule's head and the untouched
+trailer.
+
+### Computed
+
+| run | transitions | result |
+| --- | --- | --- |
+| location 1, word `[0, 1]`, carried `{inr 0}`, record remainder below | 8790 | `{inr 0}` — the table's two alternatives both conjoin to it |
+| **empty replacement word**, location 1, carried `{inr 0}` | 1649 | `{inl 1, inr 0}` — the base layer's entry conjoined |
+| a **dead target** (location 7, undeclared), one letter | 5997 | `{inr 0}`: the carried accumulator, unchanged |
+| **duplicate and tagged declarations**, nonzero unary letter, trailer | 2645 | trailer returned |
+
+Each is checked against `Obligation.joinAll` for that target's own suffix table and that
+accumulator. **The first run is the regression the gather's bypass is for**: had the identity been
+pushed on top of the carried accumulator, the fold would have read `D ∪ {∅}`, and because the
+table's entry at location 1 has the **empty** set as one alternative, `∅ ∪ ∅` would have survived
+— an **extra** member `∅` in the answer. Both lists are computed in the regressions, and they
+differ.
+
+### What one rule target does not do
+
+1. **The counter loop over the target list.** A rule record says how many targets it has, in
+   unary; this run consumes the head and the first one. The loop is: count nonzero → process one
+   location and word (this run), decrement, come back; count zero → return the carried
+   accumulator, which is `joinAll_nil_targets`. The pieces are here — the slice reads a target off
+   the record and keeps the rest below the word, this run leaves the accumulator on the store
+   stack with the head and trailer framed, and the route already duplicates the declaration
+   records so a second target has a copy to write its mask against. What is missing is the frame
+   discipline that carries the count and re-enters the slice.
+2. **The candidate slice.** The final accumulator as `satCandidates`' edge records for the rule,
+   ready for `satStep_run` — a serialization pass with canonical order and dedup of the decoded
+   tagged targets.
+
+Neither is built, and nothing claims them. No general saturation, no fixed point, no reachability
+and no complexity-class claim.
 
 ### The target fold this does not do
 
@@ -1466,7 +1516,12 @@ hands the result to that builder — so a whole suffix dynamic program runs from
 with nothing Lean-computed supplied — and a **per-rule step** that slices a target's replacement
 word out of a canonical `encRule` record by its **own unary count**, keeping the rule's head and
 the remainder of the record for a continuation, so one run goes from a raw rule record to that
-target's `Obligation.leadTable`,
+target's `Obligation.leadTable`, and that run **routed into the target step** — the word driver's
+finish dispatched on a mark the slice writes when asked, the gather's identity initialization
+bypassed when an accumulator is carried, and a route that digs this target's location out of the
+rule's head and duplicates the declaration records — so **one rule target is one `RunsTo`** from a
+raw record and a carried accumulator to the joined accumulator, against `Obligation.joinAll` for
+that target's own suffix table,
 explicit polynomial-in-storage transition bounds, and simulation
 theorems against the saturation set
 model, the obligation DP's own layer entry, and the charged cost model.
@@ -1480,10 +1535,11 @@ model, the obligation DP's own layer entry, and the charged cost model.
    inside the machine, and turned into the next layer. What is still given is the **base layer**
    (serialized, denoting `Obligation.baseTable`), and the word is framed last letter first: the
    pass that turns a canonically encoded word around on the frame is named, not built. The
-   several-target recursion is still the fold's, not a rule driver's. The base layer and the
-   **canonical word's preparation** are machine-built; what remains at the boundary is slicing a
-   replacement word out of an encoded **rule** record, and then the round, the capped iteration
-   and the acceptance check (the shortest path is spelled out above).
+   several-target recursion is still the fold's, not a rule driver's. The base layer, the
+   **canonical word's preparation**, the **rule slice** and **one target's whole gather and join
+   from a carried accumulator** are machine-built; what remains at the boundary is the **counter
+   loop over a rule's target list**, the candidate serialization, and then the round, the capped
+   iteration and the acceptance check (the shortest path is spelled out above).
 2. **No saturation loop, no fixed point, no reachability checker.** One round, not
    `saturateFix`, and nothing here decides acceptance.
    [`Checker.valid_reach_iff`](pds-encoded-checker.md) is the semantic bridge this is all aimed
