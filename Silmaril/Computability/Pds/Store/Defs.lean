@@ -378,16 +378,16 @@ back. -/
 def recCost (nr nk : Nat) : Nat := 3 * nr + 3 * nk + 5
 
 /-- **A lookup**: one record each, then the key and the scanned store put back. -/
-def findBound (S K N : Nat) : Nat := 4 * S + N * (3 * K + 5) + K + 3
+def findBound (S K N : Nat) : Nat := 4 * S + N * (3 * K + 5) + K + 4
 
 /-- **An append-if-absent**: the lookup, the separator, and the key moved across twice. -/
 def insertBound (S K N : Nat) : Nat := findBound S K N + (2 * K + 4)
 
 /-- **One iteration of the candidate loop**: the key dropped, the next candidate moved onto it,
 and the insert. -/
-def stepBound (S K N : Nat) : Nat := insertBound S K N + (3 * K + 5)
+def stepBound (S W N : Nat) : Nat := insertBound S W N + (3 * W + 4)
 
 /-- **The candidate loop**: one iteration per candidate, at the largest the store ever gets. -/
-def unionBound (W N M : Nat) : Nat := M * stepBound ((N + M) * (W + 1)) W (N + M) + 1
+def unionBound (W N M : Nat) : Nat := M * stepBound ((N + M) * (W + 1)) W (N + M) + 2
 
 end Silmaril.Computability.Pds.Store

@@ -611,4 +611,182 @@ theorem rec_hit (cd cb : List WSym) (k : List Tok) (rest rc : List WSym) (hit : 
     List.append_nil] at hrun
   exact hrun
 
+/-! ## The store, scanned
+
+One record at a time, with a record that is not the key leaving the machine one record further
+along and nothing else changed. -/
+
+theorem storeSyms_cons (r : List Tok) (rs : List (List Tok)) :
+    storeSyms (r :: rs) = recSyms r ++ storeSyms rs := by
+  simp only [storeSyms, List.flatMap_cons]
+
+theorem recSyms_length (r : List Tok) : (recSyms r).length = r.length + 1 := by
+  simp only [recSyms, List.length_append, List.length_map, List.length_singleton]
+
+theorem keySyms_length (r : List Tok) : (keySyms r).length = r.length := by
+  simp only [keySyms, List.length_map]
+
+/-- **The scan.** Either the key's record is found — and the scan stops there, with the rest of
+the store untouched — or the store runs out; in both cases the state's `hit` is the key's
+membership, the key is split into what the finish will put back, and the scanned part of the
+store is on the backup stack, reversed. -/
+theorem scan_run (k : List Tok) (cd cb : List WSym) :
+    ∀ (rs : List (List Tok)) (sb : List WSym) (hit : Bool),
+      ∃ (j : Nat) (p q sc un : List WSym) (e : Bool) (sy : Option WSym),
+        j ≤ 3 * (storeSyms rs).length + rs.length * (3 * k.length + 5) + 2 ∧
+        p ++ q = keySyms k ∧ sc ++ un = storeSyms rs ∧
+        RunsTo wProgram j
+          (wcfg .cmp ⟨none, true, hit⟩ (wsk (keySyms k) [] (storeSyms rs) sb cd cb))
+          (wcfg .fkey ⟨sy, e, hit || decide (k ∈ rs)⟩
+            (wsk q p.reverse un (sc.reverse ++ sb) cd cb)) := by
+  intro rs
+  induction rs with
+  | nil =>
+    intro sb hit
+    cases k with
+    | nil =>
+      refine ⟨2, [], [], [], [], true, none, by omega, rfl, rfl, ?_⟩
+      have h1 := step_cmp_nil ⟨none, true, hit⟩ [] [] sb cd cb
+      have h2 := step_srd_nil ⟨none, true, hit⟩ [] [] sb cd cb
+      have h2' := step_kend_nil ⟨none, true, hit⟩ [] [] sb cd cb
+      simp only [storeSyms, List.flatMap_nil, keySyms, List.map_nil, List.reverse_nil,
+        List.nil_append, List.not_mem_nil, decide_false, Bool.or_false]
+      exact RunsTo.trans (RunsTo.one h1) (RunsTo.one h2')
+    | cons a k' =>
+      refine ⟨2, [WSym.tok a], keySyms k', [], [], true, none, by omega, rfl, rfl, ?_⟩
+      have h1 := step_cmp_cons ⟨none, true, hit⟩ (WSym.tok a) (keySyms k') [] [] sb cd cb
+      have h2 := step_srd_nil ⟨some (.tok a), true, hit⟩ (keySyms k') [WSym.tok a] sb cd cb
+      simp only [storeSyms, List.flatMap_nil, keySyms, List.map_cons, List.reverse_cons,
+        List.reverse_nil, List.nil_append, List.not_mem_nil, decide_false, Bool.or_false]
+      exact RunsTo.trans (RunsTo.one h1) (RunsTo.one h2)
+  | cons r rs ih =>
+    intro sb hit
+    by_cases hrk : r = k
+    · subst hrk
+      obtain ⟨j, p, q, hj, hpq, hrun⟩ := rec_hit cd cb r (storeSyms rs) sb hit
+      refine ⟨j, p, q, recSyms r, storeSyms rs, true, some .sep, ?_, hpq, ?_, ?_⟩
+      · rw [recCost] at hj
+        have h1 : (storeSyms (r :: rs)).length
+            = r.length + 1 + (storeSyms rs).length := by
+          rw [storeSyms_cons, List.length_append, recSyms_length]
+        have hprod : 3 * r.length + 5 ≤ (rs.length + 1) * (3 * r.length + 5) :=
+          Nat.le_mul_of_pos_left _ (by omega)
+        simp only [List.length_cons]
+        omega
+      · rw [storeSyms_cons]
+      · rw [storeSyms_cons]
+        simp only [List.mem_cons, true_or, decide_true, Bool.or_true]
+        exact hrun
+    · obtain ⟨j1, hj1, hrun1⟩ := rec_miss cd cb r k (storeSyms rs) sb hit hrk
+      obtain ⟨j2, p, q, sc, un, e, sy, hj2, hpq, hsc, hrun2⟩ :=
+        ih ((recSyms r).reverse ++ sb) hit
+      refine ⟨j1 + j2, p, q, recSyms r ++ sc, un, e, sy, ?_, hpq, ?_, ?_⟩
+      · rw [recCost] at hj1
+        have h1 : (storeSyms (r :: rs)).length
+            = r.length + 1 + (storeSyms rs).length := by
+          rw [storeSyms_cons, List.length_append, recSyms_length]
+        have h3 : rs.length * (3 * k.length + 5) + (3 * k.length + 5)
+            = (rs.length + 1) * (3 * k.length + 5) := (Nat.succ_mul ..).symm
+        simp only [List.length_cons]
+        omega
+      · rw [storeSyms_cons, List.append_assoc, hsc]
+      · have hmem : (k ∈ r :: rs) ↔ (k ∈ rs) := by
+          simp only [List.mem_cons, or_iff_right_iff_imp]
+          intro h
+          exact absurd h.symm hrk
+        rw [storeSyms_cons]
+        simp only [decide_eq_decide.2 hmem]
+        have hsbk : sc.reverse ++ ((recSyms r).reverse ++ sb)
+            = (recSyms r ++ sc).reverse ++ sb := by
+          rw [List.reverse_append, List.append_assoc]
+        rw [← hsbk]
+        exact RunsTo.trans hrun1 hrun2
+
+/-! ## The lookup and the append
+
+`find_run` is the verified lookup: the answer is the key's membership and the store and the key
+come back **exactly** as they were. `insert_run` adds the append, and the store it leaves is
+`insertRec`'s — the table the next operation reads. -/
+
+/-- **The lookup.** The answer is the key's membership, and the store and the key come back
+exactly as they were — so a lookup composes with whatever reads the table next. -/
+theorem find_run (r : List Tok) (rs : List (List Tok)) (cd cb : List WSym) :
+    ∃ (j : Nat) (e : Bool) (sy : Option WSym),
+      j ≤ findBound (storeSyms rs).length r.length rs.length ∧
+      RunsTo wProgram j
+        (wcfg .cmp wStart (wsk (keySyms r) [] (storeSyms rs) [] cd cb))
+        (wcfg .ans ⟨sy, e, decide (r ∈ rs)⟩ (wsk (keySyms r) [] (storeSyms rs) [] cd cb)) := by
+  obtain ⟨j, p, q, sc, un, e, sy, hj, hpq, hsc, hrun⟩ := scan_run r cd cb rs [] false
+  simp only [Bool.false_or, List.append_nil] at hrun
+  have hk := xfer_run (src := WStk.kbk) (dst := WStk.key) (self := WLbl.fkey)
+    (cont := WLbl.fstr) (upd := fun w => { w with sym := none }) rfl (by decide)
+    p.reverse ⟨sy, e, decide (r ∈ rs)⟩ (wsk q p.reverse un sc.reverse cd cb) rfl
+  simp only [wsk_at_key, wsk_kbk, wsk_key, List.reverse_reverse,
+    List.length_reverse] at hk
+  rw [hpq] at hk
+  have hs := xfer_run (src := WStk.sbk) (dst := WStk.str) (self := WLbl.fstr)
+    (cont := WLbl.ans) (upd := fun w => { w with sym := none }) rfl (by decide)
+    sc.reverse ⟨none, e, decide (r ∈ rs)⟩
+    (wsk (keySyms r) [] un sc.reverse cd cb) rfl
+  simp only [wsk_at_str, wsk_sbk, wsk_str, List.reverse_reverse,
+    List.length_reverse] at hs
+  rw [hsc] at hs
+  refine ⟨j + (p.length + 1) + (sc.length + 1), e, none, ?_, ?_⟩
+  · have hple : p.length ≤ r.length := by
+      have h' : p.length ≤ (keySyms r).length := by
+        rw [← hpq, List.length_append]
+        omega
+      rw [keySyms_length] at h'
+      omega
+    have hscle : sc.length ≤ (storeSyms rs).length := by
+      have h' : sc.length ≤ (sc ++ un).length := by
+        rw [List.length_append]
+        omega
+      rw [hsc] at h'
+      omega
+    rw [findBound]
+    omega
+  · exact RunsTo.trans (RunsTo.trans hrun hk) hs
+
+/-- **Append-if-absent.** The store the machine leaves is `insertRec`'s, with the key still in
+place: the next operation reads the table this one changed. -/
+theorem insert_run (r : List Tok) (rs : List (List Tok)) (cd cb : List WSym) :
+    ∃ (j : Nat) (e : Bool) (sy : Option WSym),
+      j ≤ insertBound (storeSyms rs).length r.length rs.length ∧
+      RunsTo wProgram j
+        (wcfg .cmp wStart (wsk (keySyms r) [] (storeSyms rs) [] cd cb))
+        (wcfg .loop ⟨sy, e, decide (r ∈ rs)⟩
+          (wsk (keySyms r) [] (storeSyms (insertRec r rs)) [] cd cb)) := by
+  obtain ⟨j, e, sy, hj, hrun⟩ := find_run r rs cd cb
+  by_cases hmem : r ∈ rs
+  · refine ⟨j + 1, e, sy, by rw [insertBound]; omega, ?_⟩
+    have h1 := step_ans_hit ⟨sy, e, decide (r ∈ rs)⟩ (wsk (keySyms r) [] (storeSyms rs) [] cd cb)
+      (by simp only [hmem, decide_true])
+    rw [show insertRec r rs = rs from by simp [insertRec, hmem]]
+    exact RunsTo.trans hrun (RunsTo.one h1)
+  · have h1 := step_ans_miss ⟨sy, e, decide (r ∈ rs)⟩
+      (wsk (keySyms r) [] (storeSyms rs) [] cd cb) (by simp only [hmem, decide_false])
+    have h2 := step_sep0 ⟨sy, e, decide (r ∈ rs)⟩ (keySyms r) [] (storeSyms rs) [] cd cb
+    have h3 := xfer_run (src := WStk.key) (dst := WStk.kbk) (self := WLbl.mv1)
+      (cont := WLbl.mv2) (upd := fun w => { w with sym := none }) rfl (by decide)
+      (keySyms r) ⟨sy, e, decide (r ∈ rs)⟩
+      (wsk (keySyms r) [] (WSym.sep :: storeSyms rs) [] cd cb) rfl
+    simp only [wsk_at_kbk, wsk_key, wsk_kbk, List.append_nil] at h3
+    have h4 := xfer2_run (src := WStk.kbk) (d1 := WStk.str) (d2 := WStk.key)
+      (self := WLbl.mv2) (cont := WLbl.loop) (upd := fun w => { w with sym := none }) rfl
+      (by decide) (by decide) (by decide) (keySyms r).reverse ⟨none, e, decide (r ∈ rs)⟩
+      (wsk [] (keySyms r).reverse (WSym.sep :: storeSyms rs) [] cd cb) rfl
+    simp only [wsk_at_str, wsk_at_key, wsk_kbk, wsk_str, wsk_key,
+      List.reverse_reverse, List.append_nil] at h4
+    have hstore : keySyms r ++ WSym.sep :: storeSyms rs = storeSyms (insertRec r rs) := by
+      rw [show insertRec r rs = r :: rs from by simp [insertRec, hmem], storeSyms_cons,
+        recSyms, keySyms, List.append_assoc, List.singleton_append]
+    rw [hstore] at h4
+    refine ⟨j + 1 + 1 + ((keySyms r).length + 1) + ((keySyms r).reverse.length + 1), e, none,
+      ?_, ?_⟩
+    · rw [List.length_reverse, keySyms_length, insertBound]
+      omega
+    · exact RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans hrun (RunsTo.one h1))
+        (RunsTo.one h2)) h3) h4
+
 end Silmaril.Proofs.Computability.Pds.Store
