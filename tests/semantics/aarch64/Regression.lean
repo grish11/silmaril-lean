@@ -125,6 +125,173 @@ example :
   rw [show row 0xDEADBEEFFFFFFFFF 0x1 = _ from SatAddU32.run_saturated_zero]
   decide
 
+-- The fixture `clamp_i32`: every word decodes, and to the seven expected instructions.
+example : (clampI32.words.map decode).all Option.isSome = true := by decide
+example : none ∉ clampI32.words.map decode := by decide
+
+example :
+    clampI32.words.map decode =
+      [some (.addSubShifted .w32 .sub true 31 0 1 .lsl 0), some (.bCond 0b1011#4 4#19),
+       some (.addSubShifted .w32 .sub true 31 0 2 .lsl 0),
+       some (.condSelect .w32 .csel 0 0 2 0b1101#4), some (.ret 30),
+       some (.logicalShifted .w32 .orr 0 31 1 .lsl 0), some (.ret 30)] :=
+  clampI32_decodes
+
+-- The bytes in memory, written out by hand: each word least significant byte first.
+private def clampBytes : Image :=
+  [(0x1000, [0x1f, 0x00, 0x01, 0x6b, 0x8b, 0x00, 0x00, 0x54, 0x1f, 0x00, 0x02, 0x6b,
+     0x00, 0xd0, 0x82, 0x1a, 0xc0, 0x03, 0x5f, 0xd6, 0xe0, 0x03, 0x01, 0x2a,
+     0xc0, 0x03, 0x5f, 0xd6])]
+
+private def clampRegions : List Silmaril.Process.Region :=
+  [{ base := 0x1000, size := 28, permissions := ⟨true, false, true⟩ }]
+
+example : clampI32.image ClampI32.base [] = clampBytes := by decide
+example : clampI32.regions ClampI32.base [] = clampRegions := by decide
+
+-- The fixture memory is well-formed, by the theorem and by the check itself.
+example : ClampI32.memory.WellFormed 4 := ClampI32.memory_wellFormed
+example : Image.wellFormed 4 clampRegions clampBytes = true := by decide
+
+-- Negative: without the last word, the second RET, the image is not well-formed.
+example : Image.wellFormed 4 clampRegions [(0x1000, clampBytes[0].2.take 24)] = false := by
+  decide
+
+-- All inputs: entry to RET at a fresh symbolic state, in 4 or 5 steps.
+example (s : State) (entered : s.pc = ClampI32.base)
+    (outside : ¬ clampI32.Covers ClampI32.base (s.readX .w64 30#5)) :
+    clampI32.Returns ClampI32.base (ClampI32.steps s) ⟨s, ClampI32.memory⟩
+      ⟨ClampI32.final s, ClampI32.memory⟩ :=
+  ClampI32.returns s entered outside
+
+-- The same with the definitions written out: the C text on W0, W1 and W2 with signed
+-- comparisons, 4 steps when `x < lo` and 5 when not, and the flags of the last CMP.
+example (s : State) (entered : s.pc = 0x1000#64) (x lo hi : BitVec 32)
+    (w0 : s.readX .w32 0#5 = x) (w1 : s.readX .w32 1#5 = lo) (w2 : s.readX .w32 2#5 = hi) :
+    (Execution.run MState.stepOpt (if x.slt lo then 4 else 5) ⟨s, ClampI32.memory⟩).map
+        SatAddU32.observe =
+      some ⟨(if x.slt lo then lo else if hi.slt x then hi else x).setWidth 64,
+        if x.slt lo then (Spec.addWithCarry x (~~~lo) true).2
+          else (Spec.addWithCarry x (~~~hi) true).2,
+        s.readX .w64 30#5⟩ := by
+  have run := ClampI32.run_eq s entered
+  rw [ClampI32.steps, ClampI32.below, w0, w1] at run
+  rw [run, Option.map_some, SatAddU32.observe, ClampI32.final_x0, ClampI32.final_nzcv,
+    ClampI32.final_pc, ClampI32.below, w0, w1, w2]
+  rfl
+
+-- The eleven rows: X0, X1 and X2 at entry and the number of steps; all of X0, N Z C V and
+-- the PC at return.
+private def clampRow (n : Nat) (x0 x1 x2 : BitVec 64) : Option SatAddU32.Observed :=
+  (Execution.run MState.stepOpt n ⟨ClampI32.entry x0 x1 x2, ClampI32.memory⟩).map
+    SatAddU32.observe
+
+example :
+    clampRow 4 0xDEADBEEFFFFFFFFB 0x0123456700000000 0xA =
+      some ⟨0x0000000000000000, ⟨true, false, true, false⟩, 0x4000⟩ :=
+  ClampI32.run_below
+example :
+    clampRow 5 0x14 0x0 0xCAFEF00D0000000A =
+      some ⟨0x000000000000000A, ⟨false, false, true, false⟩, 0x4000⟩ :=
+  ClampI32.run_above
+example :
+    clampRow 5 0x1234567800000007 0x0 0xA =
+      some ⟨0x0000000000000007, ⟨true, false, false, false⟩, 0x4000⟩ :=
+  ClampI32.run_in_range
+example : clampRow 5 0x0 0x0 0xA = some ⟨0x0, ⟨true, false, false, false⟩, 0x4000⟩ :=
+  ClampI32.run_at_lo
+example : clampRow 5 0xA 0x0 0xA = some ⟨0xA, ⟨false, true, true, false⟩, 0x4000⟩ :=
+  ClampI32.run_at_hi
+example : clampRow 5 0x5 0xFFFFFFF6 0xA = some ⟨0x5, ⟨true, false, false, false⟩, 0x4000⟩ :=
+  ClampI32.run_negative_lo
+example : clampRow 4 0x80000000 0x1 0xA = some ⟨0x1, ⟨false, false, true, true⟩, 0x4000⟩ :=
+  ClampI32.run_min_overflow
+example :
+    clampRow 5 0x7FFFFFFF 0xFFFFFFFF 0xA = some ⟨0xA, ⟨false, false, true, false⟩, 0x4000⟩ :=
+  ClampI32.run_max_overflow
+example :
+    clampRow 4 0x5 0xAAAAAAAA0000000A 0x0 =
+      some ⟨0x000000000000000A, ⟨true, false, false, false⟩, 0x4000⟩ :=
+  ClampI32.run_crossed
+example :
+    clampRow 5 0xFFFFFFFFFFFFFFFB 0xFFFFFFF6 0xA =
+      some ⟨0x00000000FFFFFFFB, ⟨true, false, true, false⟩, 0x4000⟩ :=
+  ClampI32.run_negative_in_range
+example :
+    clampRow 5 0xA 0xA 0xBBBBBBBB00000000 =
+      some ⟨0x0000000000000000, ⟨false, false, true, false⟩, 0x4000⟩ :=
+  ClampI32.run_crossed_at_lo
+
+-- The C result for the same 32-bit arguments.
+example : clampI32Spec 0xFFFFFFFB 0x0 0xA = 0x0 := by decide
+example : clampI32Spec 0x14 0x0 0xA = 0xA := by decide
+example : clampI32Spec 0x7 0x0 0xA = 0x7 := by decide
+example : clampI32Spec 0x0 0x0 0xA = 0x0 := by decide
+example : clampI32Spec 0xA 0x0 0xA = 0xA := by decide
+example : clampI32Spec 0x5 0xFFFFFFF6 0xA = 0x5 := by decide
+example : clampI32Spec 0x80000000 0x1 0xA = 0x1 := by decide
+example : clampI32Spec 0x7FFFFFFF 0xFFFFFFFF 0xA = 0xA := by decide
+example : clampI32Spec 0x5 0xA 0x0 = 0xA := by decide
+example : clampI32Spec 0xFFFFFFFB 0xFFFFFFF6 0xA = 0xFFFFFFFB := by decide
+example : clampI32Spec 0xA 0xA 0x0 = 0x0 := by decide
+
+-- The C result on integers: the text of the source, with signed comparisons.
+example (x lo hi : BitVec 32) :
+    (clampI32Spec x lo hi).toInt =
+      if x.toInt < lo.toInt then lo.toInt else if hi.toInt < x.toInt then hi.toInt
+        else x.toInt :=
+  clampI32Spec_toInt x lo hi
+
+-- `Returns` starts at the first word, in a memory that holds the fixture's words; the last
+-- word is the second RET.
+example (x0 x1 x2 : BitVec 64) :
+    (ClampI32.entry x0 x1 x2).pc = 0x1000#64 ∧
+      fetch ClampI32.memory (0x1000#64 + BitVec.ofNat 64 (4 * 6)) = some 0xd65f03c0#32 :=
+  ⟨(ClampI32.entry_returns x0 x1 x2).entered,
+    (ClampI32.entry_returns x0 x1 x2).loaded 6 (by decide)⟩
+
+-- Negative: a row with a wrong X0 literal is refuted. The first is the result of an
+-- unsigned comparison, which finds `0xFFFFFFFB` above `hi`; the second is a 64-bit MOV, which
+-- keeps the junk that X1 had in bits 63:32 at entry; the third is a write that extends the
+-- result with its sign bit; the fourth is the result of a first test `x <= lo`.
+--
+-- These four checks and the flags check below cannot fail by themselves. Each rewrites
+-- with the proved row above and then compares two literals, so it would hold for any other
+-- wrong literal as well. The evidence is the row. A check here follows from it and shows a
+-- reader what the wrong reading would give.
+example :
+    clampRow 4 0xDEADBEEFFFFFFFFB 0x0123456700000000 0xA ≠
+      some ⟨0x000000000000000A, ⟨true, false, true, false⟩, 0x4000⟩ := by
+  rw [show clampRow 4 0xDEADBEEFFFFFFFFB 0x0123456700000000 0xA = _ from ClampI32.run_below]
+  decide
+
+example :
+    clampRow 4 0x5 0xAAAAAAAA0000000A 0x0 ≠
+      some ⟨0xAAAAAAAA0000000A, ⟨true, false, false, false⟩, 0x4000⟩ := by
+  rw [show clampRow 4 0x5 0xAAAAAAAA0000000A 0x0 = _ from ClampI32.run_crossed]
+  decide
+
+example :
+    clampRow 5 0xFFFFFFFFFFFFFFFB 0xFFFFFFF6 0xA ≠
+      some ⟨0xFFFFFFFFFFFFFFFB, ⟨true, false, true, false⟩, 0x4000⟩ := by
+  rw [show clampRow 5 0xFFFFFFFFFFFFFFFB 0xFFFFFFF6 0xA = _ from
+    ClampI32.run_negative_in_range]
+  decide
+
+example :
+    clampRow 5 0xA 0xA 0xBBBBBBBB00000000 ≠
+      some ⟨0x000000000000000A, ⟨false, false, true, false⟩, 0x4000⟩ := by
+  rw [show clampRow 5 0xA 0xA 0xBBBBBBBB00000000 = _ from ClampI32.run_crossed_at_lo]
+  decide
+
+-- Negative: a row with wrong flags is refuted. `0x80000000 - 1` overflows as a signed
+-- subtraction, so V is 1 at return; the row with V = 0 does not hold. As above, this
+-- follows from the proved row.
+example :
+    clampRow 4 0x80000000 0x1 0xA ≠ some ⟨0x1, ⟨false, false, true, false⟩, 0x4000⟩ := by
+  rw [show clampRow 4 0x80000000 0x1 0xA = _ from ClampI32.run_min_overflow]
+  decide
+
 -- The litmus test `w-zero-ext` passes, and X0 after it is the 64-bit literal.
 example : wZeroExt.Passes := wZeroExt_passes
 example : wZeroExt.initial.step = .retired ⟨wZeroExtAfter, wZeroExt.memory⟩ := wZeroExt_passes
@@ -134,6 +301,90 @@ example : wZeroExt.memory.WellFormed 4 := wZeroExt_memory_wellFormed
 example : wZeroExtAfter.readX .w64 0#5 = 0x0000000080000000#64 := by decide
 example : wZeroExtAfter.readX .w64 0#5 ≠ 0x1234567880000000#64 := by decide
 example : wZeroExtAfter.readX .w64 0#5 ≠ 0xFFFFFFFF80000000#64 := by decide
+
+-- The litmus tests `subs-carry-polarity` and `subs-carry-polarity-borrow` pass: after
+-- `5 - 3` the carry is 1, and after `3 - 5` it is 0.
+example : subsCarryPolarity.Passes := subsCarryPolarity_passes
+example :
+    subsCarryPolarity.initial.step =
+      .retired ⟨subsCarryPolarityAfter, subsCarryPolarity.memory⟩ :=
+  subsCarryPolarity_passes
+example : subsCarryPolarity.words = [0x6b020020#32] := by decide
+example : subsCarryPolarity.core.pc = subsCarryPolarity.base := subsCarryPolarity_entry
+example : subsCarryPolarity.memory.WellFormed 4 := subsCarryPolarity_memory_wellFormed
+example : subsCarryPolarity.core.readX .w32 1#5 = 5#32 := by decide
+example : subsCarryPolarity.core.readX .w32 2#5 = 3#32 := by decide
+example : subsCarryPolarityAfter.readX .w64 0#5 = 0x0000000000000002#64 := by decide
+example : subsCarryPolarityAfter.nzcv = ⟨false, false, true, false⟩ := by decide
+example : subsCarryPolarityAfter.pc = 0x1004#64 := by decide
+
+example : subsCarryPolarityBorrow.Passes := subsCarryPolarityBorrow_passes
+example :
+    subsCarryPolarityBorrow.initial.step =
+      .retired ⟨subsCarryPolarityBorrowAfter, subsCarryPolarityBorrow.memory⟩ :=
+  subsCarryPolarityBorrow_passes
+example : subsCarryPolarityBorrow.words = [0x6b020020#32] := by decide
+example : subsCarryPolarityBorrow.core.pc = subsCarryPolarityBorrow.base :=
+  subsCarryPolarityBorrow_entry
+example : subsCarryPolarityBorrow.memory.WellFormed 4 :=
+  subsCarryPolarityBorrow_memory_wellFormed
+example : subsCarryPolarityBorrow.core.readX .w32 1#5 = 3#32 := by decide
+example : subsCarryPolarityBorrow.core.readX .w32 2#5 = 5#32 := by decide
+example : subsCarryPolarityBorrowAfter.readX .w64 0#5 = 0x00000000FFFFFFFE#64 := by decide
+example : subsCarryPolarityBorrowAfter.nzcv = ⟨true, false, false, false⟩ := by decide
+example : subsCarryPolarityBorrowAfter.pc = 0x1004#64 := by decide
+
+-- Negative: with the expectation of the x86 polarity, the carry as the borrow, a test does
+-- not pass: C = 0 after `5 - 3`, and C = 1 after `3 - 5`.
+--
+-- These two checks and the one after them cannot fail by themselves. Each uses the proved
+-- `_passes` theorem above and then compares two literals, so it would hold for any other
+-- wrong expectation as well. The evidence is the `_passes` theorem. A check here follows
+-- from it and shows a reader what the wrong reading would give.
+example :
+    ¬ ({ subsCarryPolarity with
+          expected := fun memory =>
+            .retired ⟨subsCarryPolarityAfter.setNZCV ⟨false, false, false, false⟩, memory⟩ } :
+        Litmus).Passes := by
+  intro wrong
+  have same := wrong.symm.trans subsCarryPolarity_passes
+  exact absurd (congrArg (fun m : MState => m.core.nzcv.c) (Outcome.retired.inj same))
+    (by decide)
+
+example :
+    ¬ ({ subsCarryPolarityBorrow with
+          expected := fun memory =>
+            .retired ⟨subsCarryPolarityBorrowAfter.setNZCV ⟨true, false, true, false⟩,
+              memory⟩ } : Litmus).Passes := by
+  intro wrong
+  have same := wrong.symm.trans subsCarryPolarityBorrow_passes
+  exact absurd (congrArg (fun m : MState => m.core.nzcv.c) (Outcome.retired.inj same))
+    (by decide)
+
+-- Negative: the borrow test with a sign-extended X0 does not pass either. This too follows
+-- from `subsCarryPolarityBorrow_passes`.
+example :
+    subsCarryPolarityBorrow.initial.step ≠ .retired
+      ⟨((subsCarryPolarityBorrowBefore.writeX .w64 0#5 0xFFFFFFFFFFFFFFFE#64).setNZCV
+        ⟨true, false, false, false⟩).setPC 0x1004#64, subsCarryPolarityBorrow.memory⟩ := by
+  rw [show subsCarryPolarityBorrow.initial.step = _ from subsCarryPolarityBorrow_passes]
+  exact fun same => absurd (congrArg (fun m : MState => m.core.readX .w64 0#5)
+    (Outcome.retired.inj same)) (by decide)
+
+-- The carry is not the borrow, as stated in the library.
+example :
+    subsCarryPolarity.initial.step ≠ .retired
+      ⟨subsCarryPolarityAfter.setNZCV ⟨false, false,
+          decide ((subsCarryPolarityBefore.readX .w32 1#5).toNat <
+            (subsCarryPolarityBefore.readX .w32 2#5).toNat), false⟩,
+        subsCarryPolarity.memory⟩ :=
+  subsCarryPolarity_not_x86
+
+-- The two forms of the branch offset of B.cond agree, and `B.LT` of `clamp_i32` jumps 16
+-- bytes forward.
+example (imm19 : BitVec 19) : branchOffset imm19 = Spec.branchOffset imm19 :=
+  branchOffset_eq_spec imm19
+example : branchOffset 4#19 = 16#64 := by decide
 
 -- The rules agree with the runner, for one decoded instruction and for a whole step. The
 -- two statements are written out: an axiom check alone passes whatever a theorem says.
@@ -301,3 +552,51 @@ Quot.sound]
 -/
 #guard_msgs in
 #print axioms Step.iff_step
+
+/--
+info: 'Silmaril.Machine.AArch64.ClampI32.returns' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms ClampI32.returns
+
+/--
+info: 'Silmaril.Machine.AArch64.ClampI32.run_min_overflow' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms ClampI32.run_min_overflow
+
+/--
+info: 'Silmaril.Machine.AArch64.clampI32_decodes' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms clampI32_decodes
+
+/--
+info: 'Silmaril.Machine.AArch64.subsCarryPolarity_passes' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms subsCarryPolarity_passes
+
+/--
+info: 'Silmaril.Machine.AArch64.subsCarryPolarityBorrow_passes' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms subsCarryPolarityBorrow_passes
+
+/--
+info: 'Silmaril.Machine.AArch64.branchOffset_eq_spec' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms branchOffset_eq_spec
