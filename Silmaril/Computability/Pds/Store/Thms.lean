@@ -461,7 +461,8 @@ theorem foldStep_run (W : Nat) (accM optM : List (List Bool)) (rest : List WSym)
 the sequence; the result denotes `Obligation.joinAll` exactly, is duplicate-free, is still a
 list of canonical masks, and obeys the cap — at **every** step, since the step's output is the
 next step's accumulator. -/
-theorem fold_run (states : List (Nat ⊕ Nat)) (NB : Nat)
+theorem fold_run (states : List (Nat ⊕ Nat)) (NB : Nat) {tl after : List WSym}
+    (hend : SeqEnd tl after)
     (optStores : List (List (List Bool))) (accM : List (List Bool))
     (D : List (List (Nat ⊕ Nat))) (w : WSt)
     (hmask : ∀ a ∈ accM, ∃ T, a = maskFor states T) (hnodup : accM.Nodup)
@@ -471,14 +472,15 @@ theorem fold_run (states : List (Nat ⊕ Nat)) (NB : Nat)
       j ≤ optStores.length * foldStepBound states.length NB + 1 ∧
       RunsTo wProgram j
         (wcfg .over w (wska [] [] (storeSyms (accM.map maskToks)) []
-          (seqSyms (optStores.map (fun opts => opts.map maskToks))) [] [] [] [] []))
-        (whlt w' (wska [] [] (storeSyms (res.map maskToks)) [] [] [] [] [] [] [])) ∧
+          (seqSyms (optStores.map (fun opts => opts.map maskToks)) ++ tl) [] [] [] [] []))
+        (whlt w' (wska [] [] (storeSyms (res.map maskToks)) [] after [] [] [] [] [])) ∧
       (∀ T, T ∈ Obligation.joinAll states id
           (optStores.map (fun ms => ms.map (maskOf states))) D
         ↔ ∃ m ∈ res, T = maskOf states m) ∧
       res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧
       res.length ≤ 2 ^ states.length :=
-  Proofs.Computability.Pds.Store.fold_run states NB optStores accM D w hmask hnodup hden hopts
+  Proofs.Computability.Pds.Store.fold_run states NB hend optStores accM D w hmask hnodup hden
+    hopts
 
 /-- **`Obligation.joinAll` on the machine.** The fold starts from the **singleton zero mask** —
 the one empty obligation set, which is `Obligation.joinStart` — reads the framed sequence of
@@ -521,6 +523,185 @@ theorem foldStep_work_le (states : List (Nat ⊕ Nat)) (NB : Nat) (accM optM : L
       (storeSyms ((joinPairs accM optM).map maskToks)).length
         ≤ 2 ^ states.length * NB * (states.length + 1) :=
   Proofs.Computability.Pds.Store.foldStep_work_le states NB accM optM hacc hnodup hopt hNB
+
+/-! ## A frozen keyed layer, gathered into the fold's sequence
+
+The fold's operands stop being supplied: they are **read out of a frozen layer by the machine**,
+selected by an obligation mask. A layer is one option store per declared state, in declaration
+order (`layerSyms`), so a gathered selection is a fragment of the layer in the very framing the
+fold consumes.
+
+The key is a **position**, and three facts make that an honest key:
+
+* `tableLookup_map` — a table built over the declaration list answers every declared state with
+  its own entry, **however often that state is declared**, because an entry is a function of its
+  key. Two positions declaring the same state therefore hold the same store.
+* `tableLookup_not_mem` — off the declared domain there is no position, and
+  `Obligation.tableLookup` answers `[]`: the **empty store**, which is "no choices". A present
+  state with no alternatives serializes to that same empty store (one separator); a state whose
+  single choice is the *empty obligation set* serializes to a store with one **all-clear mask**
+  record. The two are different serializations, and the examples run both.
+* `selectStores_map` — the positions a mask selects are exactly the declarations it denotes.
+
+The gather leaves the layer **exactly as it found it**, in front of the sequence marker
+(`SeqEnd.mark`) the fold stops at, so the next edge can be gathered from the same layer. -/
+
+theorem tableLookup_map (g : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat)))
+    (states : List (Nat ⊕ Nat)) (q : Nat ⊕ Nat) (hq : q ∈ states) :
+    Obligation.tableLookup (states.map fun p => (p, g p)) q = g q :=
+  Proofs.Computability.Pds.Store.tableLookup_map g states q hq
+
+theorem tableLookup_not_mem (g : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat)))
+    (states : List (Nat ⊕ Nat)) (q : Nat ⊕ Nat) (hq : q ∉ states) :
+    Obligation.tableLookup (states.map fun p => (p, g p)) q = [] :=
+  Proofs.Computability.Pds.Store.tableLookup_not_mem g states q hq
+
+theorem selectStores_map (g : (Nat ⊕ Nat) → List (List Bool)) (states : List (Nat ⊕ Nat))
+    (bits : List Bool) (hlen : bits.length = states.length) :
+    selectStores bits (states.map g) = (maskOf states bits).map g :=
+  Proofs.Computability.Pds.Store.selectStores_map g states bits hlen
+
+theorem selectStores_mem (bits : List Bool) (stores : List (List (List Bool)))
+    (x : List (List Bool)) (h : x ∈ selectStores bits stores) : x ∈ stores :=
+  Proofs.Computability.Pds.Store.selectStores_mem bits stores x h
+
+/-- The accumulator a fold starts from, serialized — what the gather writes, to the **mask's own
+width**. A zero-width declaration list gives the one-record store, not the empty store. -/
+theorem zeroStore_syms (states : List (Nat ⊕ Nat)) :
+    storeSyms [maskToks (maskFor states [])]
+      = List.replicate states.length (WSym.tok Tok.u) ++ [WSym.sep] :=
+  Proofs.Computability.Pds.Store.zeroStore_syms states
+
+/-- **The gather's pass.** One transition per mask bit and one per layer symbol: the layer ends
+up reversed on the backup, the selected stores reversed on the output, and the fold's starting
+accumulator written one clear bit at a time. -/
+theorem gather_run (bits : List Bool) (stores : List (List (List Bool)))
+    (st cb ob rest : List WSym) (w : WSt) (hlen : bits.length = stores.length) :
+    ∃ (w' : WSt),
+      RunsTo wProgram ((layerSyms stores).length + bits.length + 1)
+        (wcfg .sl1 w (wska (maskSyms bits) [] st [] (layerSyms stores ++ rest) cb [] ob [] []))
+        (wcfg .sl3 w' (wska [] [] (List.replicate bits.length (WSym.tok Tok.u) ++ st) [] rest
+          ((layerSyms stores).reverse ++ cb) []
+          ((layerSyms (selectStores bits stores)).reverse ++ ob) [] [])) :=
+  Proofs.Computability.Pds.Store.gather_run bits stores st cb ob rest w hlen
+
+/-- **The gather, end to end**: the layer read, put back exactly, and the selected stores laid
+in front of the sequence marker — which is the fold's entry. -/
+theorem gather_whole (stores : List (List (List Bool))) (bits : List Bool) (rest : List WSym)
+    (w : WSt) (hlen : bits.length = stores.length) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ gatherBound (layerSyms stores).length bits.length ∧
+      RunsTo wProgram j
+        (wcfg .sl0 w (wska (maskSyms bits) [] [] [] (layerSyms stores ++ rest) [] [] [] [] []))
+        (wcfg .over w' (wska [] [] (List.replicate bits.length (WSym.tok Tok.u) ++ [WSym.sep])
+          [] (layerSyms (selectStores bits stores) ++ WSym.esep :: (layerSyms stores ++ rest))
+          [] [] [] [] [])) :=
+  Proofs.Computability.Pds.Store.gather_whole stores bits rest w hlen
+
+/-- **The gathered stores denote the table's entries** for the states the mask denotes: the
+fold's operand list, against `Obligation.tableLookup`. -/
+theorem select_layerStores_denote (states : List (Nat ⊕ Nat))
+    (tab : Obligation.Table (Nat ⊕ Nat)) (bits : List Bool)
+    (hlen : bits.length = states.length)
+    (hcanon : ∀ q, ∀ T ∈ Obligation.tableLookup tab q, T = Saturation.canon states T) :
+    (selectStores bits (layerStores states tab)).map (fun ms => ms.map (maskOf states))
+      = (maskOf states bits).map (Obligation.tableLookup tab) :=
+  Proofs.Computability.Pds.Store.select_layerStores_denote states tab bits hlen hcanon
+
+/-- **Gather and fold, as one machine program.** The obligation mask selects stores out of the
+frozen layer, the machine lays them in front of the marker, and the fold consumes them — with
+the **layer left exactly as it was**. What the machine halts with denotes
+`Obligation.joinAll states (tableLookup tab) (maskOf states bits) (joinStart states)` member for
+member, is duplicate-free and obeys the canonical cap. No option sequence is computed outside
+the machine. -/
+theorem gatherJoin_machine (states : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat ⊕ Nat))
+    (NB : Nat) (bits : List Bool) (rest : List WSym) (w : WSt)
+    (hlen : bits.length = states.length)
+    (hcanon : ∀ q, ∀ T ∈ Obligation.tableLookup tab q, T = Saturation.canon states T)
+    (hNB : ∀ q, (Obligation.tableLookup tab q).length ≤ NB) :
+    ∃ (j : Nat) (w' : WSt) (res : List (List Bool)),
+      j ≤ gatherJoinBound states.length NB states.length
+            (layerSyms (layerStores states tab)).length ∧
+      RunsTo wProgram j
+        (wcfg .sl0 w (wska (maskSyms bits) [] [] []
+          (layerSyms (layerStores states tab) ++ rest) [] [] [] [] []))
+        (whlt w' (wska [] [] (storeSyms (res.map maskToks)) []
+          (layerSyms (layerStores states tab) ++ rest) [] [] [] [] [])) ∧
+      (∀ T, T ∈ Obligation.joinAll states (Obligation.tableLookup tab) (maskOf states bits)
+          (Obligation.joinStart states) ↔ ∃ m ∈ res, T = maskOf states m) ∧
+      res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧
+      res.length ≤ 2 ^ states.length :=
+  Proofs.Computability.Pds.Store.gatherJoin_machine states tab NB bits rest w hlen hcanon hNB
+
+/-- **One edge's obligations.** With the mask the edge's canonical target set, the machine
+computes exactly the fold a suffix layer's entry is the deduplicated union of, over the edges
+out of a state. -/
+theorem edge_targets_machine (states : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat ⊕ Nat))
+    (NB : Nat) (targets : List (Nat ⊕ Nat)) (rest : List WSym) (w : WSt)
+    (hcan : targets = Saturation.canon states targets)
+    (hcanon : ∀ q, ∀ T ∈ Obligation.tableLookup tab q, T = Saturation.canon states T)
+    (hNB : ∀ q, (Obligation.tableLookup tab q).length ≤ NB) :
+    ∃ (j : Nat) (w' : WSt) (res : List (List Bool)),
+      j ≤ gatherJoinBound states.length NB states.length
+            (layerSyms (layerStores states tab)).length ∧
+      RunsTo wProgram j
+        (wcfg .sl0 w (wska (maskSyms (maskFor states targets)) [] [] []
+          (layerSyms (layerStores states tab) ++ rest) [] [] [] [] []))
+        (whlt w' (wska [] [] (storeSyms (res.map maskToks)) []
+          (layerSyms (layerStores states tab) ++ rest) [] [] [] [] [])) ∧
+      (∀ T, T ∈ Obligation.joinAll states (Obligation.tableLookup tab) targets
+          (Obligation.joinStart states) ↔ ∃ m ∈ res, T = maskOf states m) ∧
+      res.Nodup ∧ (∀ m ∈ res, ∃ T, m = maskFor states T) ∧
+      res.length ≤ 2 ^ states.length :=
+  Proofs.Computability.Pds.Store.edge_targets_machine states tab NB targets rest w hcan hcanon
+    hNB
+
+/-- **The suffix layer's entry**, as `Obligation.layer` defines it: the deduplicated union, over
+the edges out of a declared state, of exactly the fold above. -/
+theorem layer_entry_eq (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (tab : Obligation.Table (Nat ⊕ Nat)) (γ : Nat) (q : Nat ⊕ Nat) (hq : q ∈ states) :
+    Obligation.tableLookup (Obligation.layer states A tab γ) q
+      = ((Obligation.edgesFrom A q γ).flatMap fun e =>
+          Obligation.joinAll states (Obligation.tableLookup tab) e.targets
+            (Obligation.joinStart states)).dedup :=
+  Proofs.Computability.Pds.Store.layer_entry_eq states A tab γ q hq
+
+/-- So what the machine computes for one edge lands in that entry. -/
+theorem layer_entry_mem (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (tab : Obligation.Table (Nat ⊕ Nat)) (γ : Nat) (q : Nat ⊕ Nat) (hq : q ∈ states)
+    (e : Edge (Nat ⊕ Nat) Nat) (he : e ∈ Obligation.edgesFrom A q γ)
+    (T : List (Nat ⊕ Nat))
+    (hT : T ∈ Obligation.joinAll states (Obligation.tableLookup tab) e.targets
+      (Obligation.joinStart states)) :
+    T ∈ Obligation.tableLookup (Obligation.layer states A tab γ) q :=
+  Proofs.Computability.Pds.Store.layer_entry_mem states A tab γ q hq e he T hT
+
+/-! ### The gather's storage and its charge -/
+
+/-- The serialized layer: one store per declaration, each at most `NB` masks of `W` bits. -/
+theorem layerSyms_length_le (W NB : Nat) (stores : List (List (List Bool)))
+    (h : ∀ ms ∈ stores, ms.length ≤ NB ∧ ∀ m ∈ ms, m.length ≤ W) :
+    (layerSyms stores).length ≤ stores.length * (NB * (W + 1) + 1) :=
+  Proofs.Computability.Pds.Store.layerSyms_length_le W NB stores h
+
+theorem layerStores_length_le (states : List (Nat ⊕ Nat)) (tab : Obligation.Table (Nat ⊕ Nat))
+    (NB : Nat) (hNB : ∀ q, (Obligation.tableLookup tab q).length ≤ NB) :
+    (layerSyms (layerStores states tab)).length
+      ≤ states.length * (NB * (states.length + 1) + 1) :=
+  Proofs.Computability.Pds.Store.layerStores_length_le states tab NB hNB
+
+theorem gatherJoinBound_mono {W NB NB' M M' S S' : Nat} (hNB : NB ≤ NB') (hM : M ≤ M')
+    (hS : S ≤ S') : gatherJoinBound W NB M S ≤ gatherJoinBound W NB' M' S' :=
+  Proofs.Computability.Pds.Store.gatherJoinBound_mono hNB hM hS
+
+/-- **Single exponential in the declarations.** With the table's entries inside the canonical
+cap — which is what every fold and every layer leaves — a gather and its fold are charged a
+bound single-exponential in the declaration count: the layer is at most
+`W * (2 ^ W * (W + 1) + 1)` symbols and the fold runs at most `W` iterations. -/
+theorem gatherJoinBound_cap {W NB M S : Nat} (hNB : NB ≤ 2 ^ W) (hM : M ≤ W)
+    (hS : S ≤ W * (2 ^ W * (W + 1) + 1)) :
+    gatherJoinBound W NB M S ≤ gatherJoinBound W (2 ^ W) W (W * (2 ^ W * (W + 1) + 1)) :=
+  Proofs.Computability.Pds.Store.gatherJoinBound_cap hNB hM hS
 
 /-! ## The simulation
 
