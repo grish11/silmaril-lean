@@ -828,7 +828,7 @@ theorem d_over {bs : List Bool} (i k j sk : Nat) (inp o : List Bool)
     (hj : j ≤ bs.length) (hsk : sk ≤ bs.length) :
     ∃ (p : Nat), p ≤ 6 * bs.length + 10 ∧
       RunsTo clProgram p (cfg .start (QLbl.sw .s13 .exh) inp o (cst i k j sk 0 0 0 0 0 0))
-        (cfg .start (QLbl.sw .s13 .acc) bs [] (cst 0 0 0 0 0 0 0 0 0 0)) := by
+        (cfg .start (QLbl.lst (.ls' .s17 .states) LPos.l1) bs [] (cst 0 0 0 0 0 0 0 0 0 0)) := by
   have hpark : RunsTo clProgram (inp.length + 1)
       (cfg .start (QLbl.sw .s13 .exh) inp o (cst i k j sk 0 0 0 0 0 0))
       (cfg .start (QLbl.sw .s13 .hpark) [] bs.reverse (cst i k j sk 0 0 0 0 0 0)) := by
@@ -873,9 +873,9 @@ theorem d_over {bs : List Bool} (i k j sk : Nat) (inp o : List Bool)
     exact h'
   have h5 : RunsTo clProgram (bs.length + 1)
       (cfg .start (QLbl.sw .s13 .hrst) [] bs.reverse (cst 0 0 0 0 0 0 0 0 0 0))
-      (cfg .start (QLbl.sw .s13 .acc) bs [] (cst 0 0 0 0 0 0 0 0 0 0)) := by
+      (cfg .start (QLbl.lst (.ls' .s17 .states) LPos.l1) bs [] (cst 0 0 0 0 0 0 0 0 0 0)) := by
     have h' := Silmaril.Proofs.Computability.Pds.Work.restore_run (M := clProgram)
-      (L := QLbl.sw .s13 .hrst) (cont := QLbl.sw .s13 .acc) rfl bs.reverse .start []
+      (L := QLbl.sw .s13 .hrst) (cont := QLbl.lst (.ls' .s17 .states) LPos.l1) rfl bs.reverse .start []
       (cst 0 0 0 0 0 0 0 0 0 0)
     rw [List.reverse_reverse, List.append_nil, List.length_reverse] at h'
     exact h'
@@ -1581,7 +1581,7 @@ theorem r_iover {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [
     (hover : t.2.2.2.1.length ≤ i) :
     ∃ (p : Nat), p ≤ ddRound bs.length ∧
       RunsTo clProgram p (pcfg bs i k)
-        (cfg .start (QLbl.sw .s13 .acc) bs [] (cst 0 0 0 0 0 0 0 0 0 0)) := by
+        (cfg .start (QLbl.lst (.ls' .s17 .states) LPos.l1) bs [] (cst 0 0 0 0 0 0 0 0 0 0)) := by
   obtain ⟨p1, inp, o, hp1, hinv, hrun1⟩ := d_tallyOver h i k 0 hover hile
   obtain ⟨p2, hp2, hrun2⟩ :=
     d_over i k 0 (i - t.2.2.2.1.length) inp o hinv hile hkle (by omega) (by omega)
@@ -1830,14 +1830,14 @@ theorem rounds {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []
         ∃ (p : Nat) (c : TM2.Cfg alph QLbl St), p ≤ (n + 1) * ddRound bs.length ∧
           runSteps clProgram p (pcfg bs i k) = some c ∧
           (restP t.1 t.2.2.2.1 i k = true →
-            c = cfg .start (QLbl.sw .s13 .acc) bs [] (cst 0 0 0 0 0 0 0 0 0 0)) ∧
+            c = cfg .start (QLbl.lst (.ls' .s17 .states) LPos.l1) bs [] (cst 0 0 0 0 0 0 0 0 0 0)) ∧
           (restP t.1 t.2.2.2.1 i k = false → Halted clProgram c ∧ accepts c = false)) ∧
       (∀ (i k j : Nat), i ≤ bs.length → k ≤ bs.length → j ≤ t.1.length →
         i < t.2.2.2.1.length → k < t.2.2.2.1.length → mJ t.1 t.2.2.2.1 i k j ≤ n →
         ∃ (p : Nat) (c : TM2.Cfg alph QLbl St), p ≤ (n + 1) * ddRound bs.length ∧
           runSteps clProgram p (jcfg bs i k j) = some c ∧
           (restJ t.1 t.2.2.2.1 i k j = true →
-            c = cfg .start (QLbl.sw .s13 .acc) bs [] (cst 0 0 0 0 0 0 0 0 0 0)) ∧
+            c = cfg .start (QLbl.lst (.ls' .s17 .states) LPos.l1) bs [] (cst 0 0 0 0 0 0 0 0 0 0)) ∧
           (restJ t.1 t.2.2.2.1 i k j = false → Halted clProgram c ∧ accepts c = false)) := by
   intro n
   induction n using Nat.strong_induction_on with
@@ -1849,7 +1849,7 @@ theorem rounds {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []
       by_cases hi : t.2.2.2.1.length ≤ i
       · -- every pair has been checked
         obtain ⟨p, hp, hrun⟩ := r_iover h i k hile hkle hi
-        refine ⟨p, cfg .start (QLbl.sw .s13 .acc) bs [] (cst 0 0 0 0 0 0 0 0 0 0), ?_, hrun,
+        refine ⟨p, cfg .start (QLbl.lst (.ls' .s17 .states) LPos.l1) bs [] (cst 0 0 0 0 0 0 0 0 0 0), ?_, hrun,
           fun _ => rfl, fun hf => absurd (restP_iover (S := t.1) hi) (by rw [hf]; simp)⟩
         have h1 : ddRound bs.length ≤ (n + 1) * ddRound bs.length :=
           Nat.le_mul_of_pos_left _ (by omega)
@@ -2023,17 +2023,19 @@ theorem rounds {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, []
               · intro hfalse
                 exact hbad (by rw [← hstep]; exact hfalse)
 
-/-! ## The pass, and the decision
+/-! ## The pass
 
 The deduplication pass is the eighth; `Clause.pass1` … `Clause.pass7` decide the membership
-clauses and canonicality, and `Table.Pass.seq` composes all eight into one decision. -/
+clauses and canonicality before it, `Final.pass9` and `Final.pass10` the final states and the
+queried root after it, and `Table.Pass.seq` composes all ten into one decision
+(`Final.clPassAll`). -/
 
 /-- **The deduplication pass.** From the pass's entry, with the encoding on the input stack and
 every counter clear, the machine either hands the next pass exactly that configuration — when
 every two edges are told apart — or halts rejecting, within `ddSweep |bits|` transitions. -/
 theorem pass8 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])) :
-    Pass clProgram bs (QLbl.sw .s13 .kini) (QLbl.sw .s13 .acc) (ddSweep bs.length)
-      (tupleNodup t) := by
+    Pass clProgram bs (QLbl.sw .s13 .kini) (QLbl.lst (.ls' .s17 .states) LPos.l1)
+      (ddSweep bs.length) (tupleNodup t) := by
   have hcfg : (loc 0 0 0 0 0 : Ctr → List Unit) = cst 0 0 0 0 0 0 0 0 0 0 := by
     rw [loc_noCtr, cst_noCtr]
   have hexit : (cst 0 0 0 0 0 0 0 0 0 0 : Ctr → List Unit) = loc 0 0 0 0 0 := by
@@ -2097,131 +2099,11 @@ theorem pass8 {bs : List Bool} {t : QueryTuple} (h : specQuery bs = some (t, [])
   · intro hfalse
     exact hbad (by rw [hstart]; exact hfalse)
 
-/-- **The machine decides the clause on every bit string.** It halts within `clBound |bits|`
-transitions and accepts **iff** the bits are a complete query encoding all of whose rules
-satisfy `Checker.ruleOk`, all of whose edges satisfy the edge clause, and all of whose
-obligation lists are canonical. On acceptance the **encoding is intact** on the input stack
-with every counter clear. -/
-theorem clReader_decides (bs : List Bool) :
-    ∃ (j : Nat) (c : TM2.Cfg alph QLbl St), j ≤ clBound bs.length ∧
-      runSteps clProgram j (cfg .start (QLbl.lst ListSite.states LPos.l1) bs [] noCtr)
-          = some c ∧
-        Halted clProgram c ∧ (accepts c = true ↔ clLang bs = true) ∧
-        (accepts c = true → c = hlt .accept bs [] noCtr) := by
-  have hrb : 10 * bs.length + 20 ≤ clBound bs.length := by
-    rw [clBound]
-    omega
-  cases hq : specQuery bs with
-  | none =>
-    obtain ⟨j, bs', o', cs', hj, hrun⟩ :=
-      (Grammar.fQuery_valid_of readsQuery_cl).rej bs [] noCtr hq (fun _ _ => rfl)
-    refine ⟨j, hlt .reject bs' o' cs', by omega, hrun,
-      Silmaril.Proofs.Computability.Pds.Grammar.halted_hlt _ _ _ _, ?_,
-      fun hx => absurd hx (by
-        rw [Silmaril.Proofs.Computability.Pds.Grammar.accepts_hlt]; simp)⟩
-    rw [Silmaril.Proofs.Computability.Pds.Grammar.accepts_hlt, clLang, hq]
-    simp
-  | some u =>
-    obtain ⟨t, rest⟩ := u
-    cases rest with
-    | cons b rest =>
-      have hrun1 := (Grammar.fQuery_valid_of readsQuery_cl).run t bs (b :: rest) [] noCtr hq
-        (fun _ _ => rfl)
-      have hcost : costQueryB t ≤ 2 * bs.length := by
-        have h1 := (Grammar.fQuery_valid_of readsQuery_cl).cost_le t
-        have h2 := (Grammar.fQuery_valid_of readsQuery_cl).sound t bs (b :: rest) hq
-        rw [show fQuery.enc = encQueryB from rfl] at h1 h2
-        rw [show fQuery.cost = costQueryB from rfl] at h1
-        have h3 : bs.length = (encQueryB t).length + (b :: rest).length := by
-          rw [h2, List.length_append]
-        omega
-      refine ⟨costQueryB t + 1, hlt .reject rest ((encQueryB t).reverse ++ []) noCtr,
-        by omega, RunsTo.trans hrun1 (RunsTo.one
-          (Silmaril.Proofs.Computability.Pds.Work.step_inputDone_cons (M := clProgram)
-            QLbl.done (QLbl.sw .s1 .erst) rfl .start b rest
-            ((fQuery.enc t).reverse ++ []) noCtr)),
-        Silmaril.Proofs.Computability.Pds.Grammar.halted_hlt _ _ _ _, ?_,
-        fun hx => absurd hx (by
-          rw [Silmaril.Proofs.Computability.Pds.Grammar.accepts_hlt]; simp)⟩
-      rw [Silmaril.Proofs.Computability.Pds.Grammar.accepts_hlt, clLang, hq]
-      simp
-    | nil =>
-      have hcost : costQueryB t ≤ 2 * bs.length := by
-        have h1 := (Grammar.fQuery_valid_of readsQuery_cl).cost_le t
-        have h2 := (Grammar.fQuery_valid_of readsQuery_cl).sound t bs [] hq
-        rw [show fQuery.enc = encQueryB from rfl] at h1 h2
-        rw [show fQuery.cost = costQueryB from rfl] at h1
-        have h3 : bs.length = (encQueryB t).length := by
-          rw [h2, List.length_append]
-          simp
-        omega
-      -- the eight passes, composed
-      have hs12 := Table.Pass.seq (pass1 hq) (pass2 hq)
-      have hs123 := Table.Pass.seq hs12 (pass3 hq)
-      have hs1234 := Table.Pass.seq hs123 (pass4 hq)
-      have hs12345 := Table.Pass.seq hs1234 (pass5 hq)
-      have hs6 := Table.Pass.seq hs12345 (pass6 hq)
-      have hs7 := Table.Pass.seq hs6 (pass7 hq)
-      have hall := Table.Pass.seq hs7 (pass8 hq)
-      obtain ⟨j2, c, hj2, hrun2, hhalt, hiff, hfmt⟩ := Table.Pass.decides hall rfl
-      refine ⟨costQueryB t + 1 + (bs.length + 1) + j2, c, ?_,
-        RunsTo.trans (clEnter hq) hrun2, hhalt, ?_, ?_⟩
-      · rw [clBound]
-        omega
-      · rw [hiff]
-        simp only [clLang, hq]
-        rw [tupleClause_eq, tupleEdges_eq]
-        simp only [Bool.and_assoc]
-      · intro hx
-        rw [hfmt hx, ← loc_noCtr]
-
-/-! ## The clause, at the source level -/
-
-/-- **The machine's language, in source terms.** -/
-theorem clLang_iff (bs : List Bool) :
-    clLang bs = true ↔
-      ∃ t : QueryTuple, specQuery bs = some (t, []) ∧
-        rulesClause (toQuery t) = true ∧ edgeClause (toQuery t) = true ∧
-          canonClause (toQuery t) = true ∧ nodupClause (toQuery t) = true := by
-  constructor
-  · intro hb
-    cases hq : specQuery bs with
-    | none => simp only [clLang, hq] at hb; simp at hb
-    | some u =>
-      obtain ⟨t, rest⟩ := u
-      cases rest with
-      | cons b r => simp only [clLang, hq] at hb; simp at hb
-      | nil =>
-        simp only [clLang, hq] at hb
-        rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at hb
-        exact ⟨t, rfl, by rw [← tupleClause_rulesClause]; exact hb.1.1.1,
-          by rw [← tupleEdges_edgeClause]; exact hb.1.1.2,
-          by rw [← tupleCanon_canonClause]; exact hb.1.2,
-          by rw [← tupleNodup_nodupClause]; exact hb.2⟩
-  · intro ⟨t, hq, hsc, hed, hcn, hnd⟩
-    simp only [clLang, hq]
-    rw [tupleClause_rulesClause, tupleEdges_edgeClause, tupleCanon_canonClause,
-      tupleNodup_nodupClause, hsc, hed, hcn, hnd]
-    rfl
-
-/-- **On coded token strings it is a condition on the decoded query.** -/
-theorem clLang_tokensBits (ts : List Tok) :
-    clLang (tokensBits ts) = true ↔
-      ∃ q : Query, Encode.decQuery ts = some q ∧ rulesClause q = true ∧
-        edgeClause q = true ∧ canonClause q = true ∧ nodupClause q = true := by
-  constructor
-  · intro hb
-    obtain ⟨t, hq, hsc, hed, hcn, hnd⟩ := (clLang_iff _).1 hb
-    exact ⟨toQuery t, (Grammar.specQuery_decQuery ts (toQuery t)).1 ⟨t, hq, rfl⟩, hsc, hed, hcn,
-      hnd⟩
-  · intro ⟨q, hq, hsc, hed, hcn, hnd⟩
-    obtain ⟨t, ht, htq⟩ := (Grammar.specQuery_decQuery ts q).2 hq
-    exact (clLang_iff _).2 ⟨t, ht, by rw [htq]; exact hsc, by rw [htq]; exact hed,
-      by rw [htq]; exact hcn, by rw [htq]; exact hnd⟩
-
 /-! ## What the machine decides, in the checker's own terms -/
 
-/-- **`Checker.valid`, split**: what the machine decides, and what it does not. -/
+/-- **`Checker.valid`, split** into this pass's conjunct with the edges' and rules' clauses,
+and the final states' and queried root's conditions the last two passes decide
+(`Final.valid_iff_clauses` puts the six clauses together). -/
 theorem valid_eq (q : Query) :
     Checker.valid q = (validEdgesRules q && q.final.all (fun x => decide (x ∈ q.states)) &&
       q.queryState.isLeft && decide (q.queryState ∈ q.states)) := by
@@ -2230,52 +2112,5 @@ theorem valid_eq (q : Query) :
     cases q.rules.all (Checker.ruleOk q.states q.letters) <;>
     cases q.final.all (fun x => decide (x ∈ q.states)) <;> cases q.queryState.isLeft <;>
     cases decide (q.queryState ∈ q.states) <;> rfl
-
-/-- **The machine's language is those four conjuncts, exactly.** The obligation lists'
-canonicality is `Checker.edgeOk`'s third conjunct, and with it the pass's pairwise test is
-`q.edges.Nodup` itself. -/
-theorem clLang_validEdgesRules (bs : List Bool) :
-    clLang bs = true ↔
-      ∃ t : QueryTuple, specQuery bs = some (t, []) ∧ validEdgesRules (toQuery t) = true := by
-  rw [clLang_iff]
-  constructor
-  · intro ⟨t, hq, hrules, hedge, hcanon, hnodup⟩
-    refine ⟨t, hq, ?_⟩
-    rw [validEdgesRules, Bool.and_eq_true, Bool.and_eq_true]
-    refine ⟨⟨?_, ?_⟩, hrules⟩
-    · rw [← nodupClause_canon hcanon]
-      exact hnodup
-    · rw [← edgesOk_iff, hedge, hcanon]
-      rfl
-  · intro ⟨t, hq, hv⟩
-    rw [validEdgesRules, Bool.and_eq_true, Bool.and_eq_true] at hv
-    obtain ⟨⟨hnd, hedges⟩, hrules⟩ := hv
-    have hsplit : edgeClause (toQuery t) = true ∧ canonClause (toQuery t) = true := by
-      rw [← edgesOk_iff] at hedges
-      rw [Bool.and_eq_true] at hedges
-      exact hedges
-    refine ⟨t, hq, hrules, hsplit.1, hsplit.2, ?_⟩
-    rw [nodupClause_canon hsplit.2]
-    exact hnd
-
-/-- **On coded token strings**: the string decodes, and the query it decodes to has its edges
-deduplicated, every edge satisfying `Checker.edgeOk` and every rule `Checker.ruleOk`. -/
-theorem clLang_tokensBits_valid (ts : List Tok) :
-    clLang (tokensBits ts) = true ↔
-      ∃ q : Query, Encode.decQuery ts = some q ∧ validEdgesRules q = true := by
-  constructor
-  · intro hb
-    obtain ⟨t, hq, hv⟩ := (clLang_validEdgesRules _).1 hb
-    exact ⟨toQuery t, (Grammar.specQuery_decQuery ts (toQuery t)).1 ⟨t, hq, rfl⟩, hv⟩
-  · intro ⟨q, hq, hv⟩
-    obtain ⟨t, ht, htq⟩ := (Grammar.specQuery_decQuery ts q).2 hq
-    exact (clLang_validEdgesRules _).2 ⟨t, ht, by rw [htq]; exact hv⟩
-
-/-- **Every valid query's encoding is accepted.** -/
-theorem clLang_of_valid {ts : List Tok} {q : Query} (hq : Encode.decQuery ts = some q)
-    (h : Checker.valid q = true) : clLang (tokensBits ts) = true := by
-  refine (clLang_tokensBits_valid ts).2 ⟨q, hq, ?_⟩
-  rw [valid_eq, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at h
-  exact h.1.1.1
 
 end Silmaril.Proofs.Computability.Pds.Dedup

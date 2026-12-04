@@ -142,17 +142,41 @@ def canonClause (q : Query) : Bool :=
 def tupleCanon (t : QueryTuple) : Bool :=
   t.2.2.2.1.all fun e => decide (e.2.2 = Saturation.canon t.1 e.2.2)
 
+/-! ## The final states and the queried root, as clauses
+
+`Checker.valid`'s last two conjuncts. Both are the generic sweep's shape: a key per item of a
+field, scanned against the declared states — with the root's verdict also testing that the key
+carries **no** tag, which is `Sum.isLeft`. -/
+
+/-- **The final-states clause**: every final state is declared. -/
+def finalClause (q : Query) : Bool := q.final.all fun x => decide (x ∈ q.states)
+
+/-- The same clause on the tuple the machine reads. -/
+def tupleFinal (t : QueryTuple) : Bool := t.2.2.2.2.1.all fun x => decide (x ∈ t.1)
+
+/-- **The queried root's clause**: the state the query asks about is a control root and is
+declared. -/
+def rootClause (q : Query) : Bool := q.queryState.isLeft && decide (q.queryState ∈ q.states)
+
+/-- The same clause on the tuple the machine reads. -/
+def tupleRoot (t : QueryTuple) : Bool :=
+  t.2.2.2.2.2.1.isLeft && decide (t.2.2.2.2.2.1 ∈ t.1)
+
 /-- **The machine's language**: a complete query encoding all of whose rules satisfy
 `Checker.ruleOk`, all of whose edges satisfy the edge clause, all of whose obligation lists are
-canonical, and whose edges are pairwise told apart. -/
+canonical, whose edges are pairwise told apart, all of whose final states are declared, and
+whose queried root is a declared control root. This is `Checker.valid`, exactly
+(`Thms.clLang_valid`). -/
 def clLang (bs : List Bool) : Bool :=
   match specQuery bs with
-  | some (t, []) => tupleClause t && tupleEdges t && tupleCanon t && tupleNodup t
+  | some (t, []) => tupleClause t && tupleEdges t && tupleCanon t && tupleNodup t &&
+      tupleFinal t && tupleRoot t
   | _ => false
 
 /-- **Four of `Checker.valid`'s six conjuncts**: the edges are deduplicated, every edge
-satisfies `Checker.edgeOk` and every rule `Checker.ruleOk`. What is left of `valid` is the
-final states' scope and the queried state's two conditions (`Thms.valid_eq`). -/
+satisfies `Checker.edgeOk` and every rule `Checker.ruleOk`. `Thms.valid_eq` splits `valid`
+into this and its last two conjuncts — the final states' scope and the queried state's two
+conditions — which the ninth and tenth sweeps decide. -/
 def validEdgesRules (q : Query) : Bool :=
   decide q.edges.Nodup && q.edges.all (Checker.edgeOk q.states q.letters) &&
     q.rules.all (Checker.ruleOk q.states q.letters)
@@ -178,6 +202,10 @@ def eletKeys (e : EdgeTuple) : List (Nat ⊕ Nat) := [Sum.inl e.2.1]
 
 /-- The sixth sweep's keys: **every obligation** of an edge, tagged. -/
 def eobKeys (e : EdgeTuple) : List (Nat ⊕ Nat) := e.2.2
+
+/-- The ninth sweep's keys: a final state **is** its key, tagged — a final auxiliary state and
+a final control root are different keys. -/
+def finKeys (x : Nat ⊕ Nat) : List (Nat ⊕ Nat) := [x]
 
 /-! ## The traversal's fields, per sweep
 
@@ -239,6 +267,20 @@ def fPState (s : Sweep) : Field QLbl (Nat ⊕ Nat) := fStateAt (.st' s .pst) (.s
 /-- The prelude: the states field, read to reach the alphabet. -/
 def fPStates (s : Sweep) : Field QLbl (List (Nat ⊕ Nat)) :=
   fListAt (.ls' s .pstates) (fPState s)
+
+/-- The system's edges, on a sweep's traversal: what the last two sweeps skip wholesale. -/
+def fEdges (s : Sweep) : Field QLbl (List EdgeTuple) := fListAt (.ls' s .edges) (fEdge s)
+
+/-- A final state, on a sweep's traversal. -/
+def fFState (s : Sweep) : Field QLbl (Nat ⊕ Nat) := fStateAt (.st' s .fs') (.sn' s .fn')
+
+/-- The automaton's final states, on a sweep's traversal: the ninth sweep's subject list, and
+the tenth's last prelude field. -/
+def fFinal (s : Sweep) : Field QLbl (List (Nat ⊕ Nat)) := fListAt (.ls' s .final) (fFState s)
+
+/-- The queried state, read plainly — which is what the tenth sweep's traversal does once it
+has been checked. -/
+def fQRoot (s : Sweep) : Field QLbl (Nat ⊕ Nat) := fStateAt (.st' s .qs') (.sn' s .qn')
 
 /-! ## The machine -/
 
@@ -359,8 +401,7 @@ def clProgram : QLbl → TM2.Stmt alph QLbl St
   | .sw .s13 .hclrJ => clearStmt .cur (.sw .s13 .hclrJ) (.sw .s13 .hclrX)
   | .sw .s13 .hclrX => clearStmt .ix2 (.sw .s13 .hclrX) (.sw .s13 .hclrI)
   | .sw .s13 .hclrI => clearStmt .idx (.sw .s13 .hclrI) (.sw .s13 .hrst)
-  | .sw .s13 .hrst => restoreStmt (.sw .s13 .hrst) (.sw .s13 .acc)
-  | .sw .s13 .acc => acceptStmt
+  | .sw .s13 .hrst => restoreStmt (.sw .s13 .hrst) (.lst (.ls' .s17 .states) .l1)
   -- the second edge's source, compared against it as a one-item table
   | .sw .s14 .cdup => dupStmt .ix2 .skip .bk3 (.sw .s14 .cdup) (.sw .s14 .ccp)
   | .sw .s14 .ccp => copyStmt .bk3 .ix2 (.sw .s14 .ccp) (.lst (.ls' .s14 .states) .l1)
@@ -456,6 +497,25 @@ def clProgram : QLbl → TM2.Stmt alph QLbl St
   | .sw .s12 .clrKT => clearStmt .keyTag (.sw .s12 .clrKT) (.sw .s9 .jup)
   | .sw .s12 .dif => clearStmt .flag (.sw .s12 .dif) (.sw .s16 .padv)
   | .sw .s12 .exh => shiftStmt (.sw .s12 .exh) (.sw .s16 .nxi)
+  -- sweep nine: every final state, read as a **tagged** key
+  | .sw .s17 .dsp => loopCtr .skip (.tag (.st' .s17 .fs') .p1) (.sw .s17 .kt1)
+  | .sw .s17 .kt1 => pairFirst (.sw .s17 .kt2)
+  | .sw .s17 .kt2 => tagSecondTally .keyTag (.sw .s17 .kn1) (.sw .s17 .kn1)
+  | .sw .s17 .kn1 => pairFirst (.sw .s17 .kn2)
+  | .sw .s17 .kn2 => numSecondCtr .key (.sw .s17 .kn1) (.sw .s17 .clr0)
+  | .sw .s17 .xrst => restoreStmt (.sw .s17 .xrst) (.lst (.ls' .s18 .states) .l1)
+  -- sweep ten: the queried root, read as a tagged key — and its verdict tests that the tag is
+  -- **empty**, which is `Sum.isLeft`
+  | .sw .s18 .dsp => loopCtr .skip (.tag (.st' .s18 .qs') .p1) (.sw .s18 .kt1)
+  | .sw .s18 .kt1 => pairFirst (.sw .s18 .kt2)
+  | .sw .s18 .kt2 => tagSecondTally .keyTag (.sw .s18 .kn1) (.sw .s18 .kn1)
+  | .sw .s18 .kn1 => pairFirst (.sw .s18 .kn2)
+  | .sw .s18 .kn2 => numSecondCtr .key (.sw .s18 .kn1) (.sw .s18 .clr0)
+  | .sw .s18 .rvd => flagContStmt (.sw .s18 .rvdT)
+  | .sw .s18 .rvdT => emptyContOn .keyTag (.sw .s18 .clrF)
+  -- every conjunct is decided: accept, with the encoding intact
+  | .sw .s18 .xrst => restoreStmt (.sw .s18 .xrst) (.sw .s18 .acc)
+  | .sw .s18 .acc => acceptStmt
   | .sw s .clr1 => clearStmt .c1 (.sw s .clr1) (.sw s .clr0)
   -- every sweep: drop the counts, scan the table, decide, advance
   | .sw s .clr0 => clearStmt .c0 (.sw s .clr0) (.sw s .park)
@@ -620,6 +680,12 @@ def sw5 : SwSite QLbl := swSite .s5 tblLetters5 (.lst (.ls' .s6 .states) .l1)
 /-- The sixth: every obligation against the declared states, **and** carrying the `r` tag. -/
 def sw6 : SwSite QLbl := swSite .s6 (tblStates .s6) (.lst (.ls' .s7 .dstates) LPos.l1)
 
+/-- The ninth: every final state against the declared states. -/
+def sw17 : SwSite QLbl := swSite .s17 (tblStates .s17) (.lst (.ls' .s18 .states) LPos.l1)
+
+/-- The tenth: the queried root against the declared states, with the **untagged** verdict. -/
+def sw18 : SwSite QLbl := swSite .s18 (tblStates .s18) (.sw .s18 .acc)
+
 /-- **A deduplication scan's table**: the obligation list of the edge whose index the round's
 prelude copies onto the skip countdown. The same site shape as the canonicality pass's, with
 its own continuation — which is where the pass remembers, in the program counter, whether the
@@ -749,8 +815,8 @@ source and letter tests, the pair bookkeeping and the handover. -/
 def ddSweep (L : Nat) : Nat :=
   ((L + 4) * ((L + 4) * (L + 4)) + (L + 4) * (L + 4) + 1) * ddRound L
 
-/-- **The machine's transition bound**: six membership sweeps, the canonicality pass and the
+/-- **The machine's transition bound**: eight membership sweeps, the canonicality pass and the
 deduplication pass, each round a traversal and a scan. -/
-def clBound (L : Nat) : Nat := 6 * clSweep L + cnSweep L + ddSweep L + (10 * L + 20)
+def clBound (L : Nat) : Nat := 8 * clSweep L + cnSweep L + ddSweep L + (10 * L + 20)
 
 end Silmaril.Computability.Pds.Clause

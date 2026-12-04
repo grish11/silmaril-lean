@@ -104,7 +104,8 @@ declared.
    or the single queried state, as the subject and the declared states as the table — but each
    needs a traversal copy that reaches field 5 or 6, which does not exist yet, and the root's
    tag test needs the mirror of `Table.flagContOn` (`Table.emptyContOn`, which the canonicality
-   pass already has).
+   pass already has). Both are decided in [the next slice](pds-validator.md), which makes the
+   machine's language `Checker.valid` exactly — and the step counts above the eight-pass ones.
 2. **The solver.** Nothing here saturates anything.
 
 **No validation claim, no machine reachability claim, no complexity-class claim.** Four of

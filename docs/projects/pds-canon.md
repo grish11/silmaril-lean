@@ -141,4 +141,5 @@ With canonicality decided, the machine decides `Checker.valid`'s **whole** edges
 obligations' scope the membership clause tests is implied by canonicality (`canon_subset`), and
 its tag test **is** `Checker.edgeNoRoot`. So of `Checker.valid`'s six conjuncts, the rules' and
 the edges' are decided and `edges.Nodup`, the final states' scope and the queried root's two
-conditions are not.
+conditions are not. [Deduplication](pds-dedup.md) decides the first of those and
+[the validator slice](pds-validator.md) the rest.
