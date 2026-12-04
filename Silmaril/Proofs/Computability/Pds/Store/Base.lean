@@ -2422,12 +2422,12 @@ halts without reading a target. -/
 theorem step_lp4_s (w : WSt) (s : WStk → List WSym) (xs : List WSym)
     (h : s .cand = WSym.tok Tok.s :: xs) :
     TM2.step wProgram (wcfg .lp4 w s)
-      = some (wcfg .lh0 { w with sym := some (WSym.tok Tok.s) } s) := by
+      = some (wcfg .lhd { w with sym := some (WSym.tok Tok.s) }
+          (Function.update s .cand xs)) := by
   show some (TM2.stepAux (wProgram .lp4) w s) = _
   have hb : ((some (WSym.tok Tok.s) == some (WSym.tok Tok.u)) = false) := by decide
   simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, Option.isNone_some,
-    Bool.cond_false, hb, Option.getD_some, Function.update_idem, Function.update_self]
-  rw [← h, upd_id]
+    Bool.cond_false, hb]
   rfl
 
 theorem encNat_succ_map (n : Nat) :
@@ -2649,12 +2649,50 @@ theorem targetIter_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat
   simp only [targetLoopStepBound, hsp]
   omega
 
+/-- **The loop's halt, dispatched.** With nothing but the record's trailer below the spent count
+the loop halts exactly as before — the count's terminator put back; the serializer's mark routes
+the fold's masks into the candidate writer, the mark itself consumed. -/
+theorem step_lhd_nil (w : WSt) (s : WStk → List WSym) (h : s .cand = []) :
+    TM2.step wProgram (wcfg .lhd w s)
+      = some (wcfg .lh0 { w with sym := none }
+          (Function.update s .cand [WSym.tok Tok.s])) := by
+  show some (TM2.stepAux (wProgram .lhd) w s) = _
+  have hb : ((none : Option WSym) == some WSym.cmark) = false := by decide
+  simp only [wProgram, TM2.stepAux, h, List.head?_nil, List.tail_nil, hb, Bool.cond_false,
+    Option.isNone_none, Bool.cond_true]
+  rw [upd_self h, h]
+  rfl
+
+theorem step_lhd_other (w : WSt) (s : WStk → List WSym) (x : WSym) (xs : List WSym)
+    (h : s .cand = x :: xs) (hx : x ≠ WSym.cmark) :
+    TM2.step wProgram (wcfg .lhd w s)
+      = some (wcfg .lh0 { w with sym := some x }
+          (Function.update s .cand (WSym.tok Tok.s :: x :: xs))) := by
+  show some (TM2.stepAux (wProgram .lhd) w s) = _
+  have hb : ((some x == some WSym.cmark) = false) := by
+    simp only [beq_eq_false_iff_ne, ne_eq, Option.some.injEq]
+    exact hx
+  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, hb, Bool.cond_false,
+    Option.isNone_some, Option.getD_some, Function.update_idem, Function.update_self]
+  rfl
+
+theorem step_lhd_cmark (w : WSt) (s : WStk → List WSym) (xs : List WSym)
+    (h : s .cand = WSym.cmark :: xs) :
+    TM2.step wProgram (wcfg .lhd w s)
+      = some (wcfg .cq0 { w with sym := some WSym.cmark }
+          (Function.update s .cand (WSym.tok Tok.s :: xs))) := by
+  show some (TM2.stepAux (wProgram .lhd) w s) = _
+  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, beq_self_eq_true,
+    Bool.cond_true, Function.update_idem, Function.update_self]
+  rfl
+
 /-- **The count spent**: the loop reads the counter's terminator, puts it back, hands the rule's
 head, the frozen table and the declaration records back to the frame, and halts — with the
 accumulator it carried still on the store stack and **no target read**. The record comes back
 exactly as it went in, its count exhausted. -/
 theorem targetHalt_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
-    (source pop : Nat) (trailer st : List WSym) (w : WSt) :
+    (source pop : Nat) (trailer st : List WSym) (w : WSt)
+    (htr : ∀ x ∈ trailer.head?, x ≠ WSym.cmark) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ targetLoopHaltBound (stateStore states).length (edgeStore A.edges).length
             ((encNat source ++ encNat pop).map WSym.tok).length ∧
@@ -2709,32 +2747,57 @@ theorem targetHalt_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat
     (wska [] ((encNat source ++ encNat pop).map WSym.tok).reverse st
       (stateStore states).reverse (WSym.tok Tok.s :: trailer) [] []
       (edgeStore A.edges).reverse [] []) trailer (wska_at_cand ..)
+  simp only [wska_cand] at h4
+  -- and the dispatch: nothing asked for, so the loop halts as it did
+  obtain ⟨wd, hd⟩ : ∃ wd, TM2.step wProgram
+      (wcfg .lhd { w3 with sym := some (WSym.tok Tok.s) }
+        (wska [] ((encNat source ++ encNat pop).map WSym.tok).reverse st
+          (stateStore states).reverse trailer [] []
+          (edgeStore A.edges).reverse [] []))
+      = some (wcfg .lh0 wd
+        (wska [] ((encNat source ++ encNat pop).map WSym.tok).reverse st
+          (stateStore states).reverse (WSym.tok Tok.s :: trailer) [] []
+          (edgeStore A.edges).reverse [] [])) := by
+    cases trailer with
+    | nil =>
+      have h := step_lhd_nil { w3 with sym := some (WSym.tok Tok.s) }
+        (wska [] ((encNat source ++ encNat pop).map WSym.tok).reverse st
+          (stateStore states).reverse ([] : List WSym) [] []
+          (edgeStore A.edges).reverse [] []) (wska_at_cand ..)
+      simp only [wska_cand] at h
+      exact ⟨_, h⟩
+    | cons x xs =>
+      have h := step_lhd_other { w3 with sym := some (WSym.tok Tok.s) }
+        (wska [] ((encNat source ++ encNat pop).map WSym.tok).reverse st
+          (stateStore states).reverse (x :: xs) [] []
+          (edgeStore A.edges).reverse [] []) x xs (wska_at_cand ..) (htr x (by simp))
+      simp only [wska_cand] at h
+      exact ⟨_, h⟩
   -- the head, the table and the records handed back
   have h5 := xfer_run (src := WStk.kbk) (dst := WStk.cand) (self := WLbl.lh0)
     (cont := WLbl.lh1) (upd := fun w => { w with sym := none }) rfl (by decide)
-    ((encNat source ++ encNat pop).map WSym.tok).reverse
-    { w3 with sym := some (WSym.tok Tok.s) }
+    ((encNat source ++ encNat pop).map WSym.tok).reverse wd
     (wska [] ((encNat source ++ encNat pop).map WSym.tok).reverse st
       (stateStore states).reverse (WSym.tok Tok.s :: trailer) [] []
       (edgeStore A.edges).reverse [] []) rfl
   simp only [wska_at_cand, wska_kbk, wska_cand, List.reverse_reverse,
     List.length_reverse] at h5
   have h6 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.lh1) (L' := WLbl.lh2) rfl
-    { sym := none, eq := w3.eq, hit := w3.hit }
+    { sym := none, eq := wd.eq, hit := wd.hit }
     (wska [] [] st (stateStore states).reverse
       ((encNat source ++ encNat pop).map WSym.tok ++ WSym.tok Tok.s :: trailer) [] []
       (edgeStore A.edges).reverse [] [])
   simp only [wska_at_cand, wska_cand] at h6
   have h7 := xfer_run (src := WStk.obk) (dst := WStk.cand) (self := WLbl.lh2)
     (cont := WLbl.lh3) (upd := fun w => { w with sym := none }) rfl (by decide)
-    (edgeStore A.edges).reverse { sym := none, eq := w3.eq, hit := w3.hit }
+    (edgeStore A.edges).reverse { sym := none, eq := wd.eq, hit := wd.hit }
     (wska [] [] st (stateStore states).reverse
       (WSym.ssep :: ((encNat source ++ encNat pop).map WSym.tok ++ WSym.tok Tok.s :: trailer))
       [] [] (edgeStore A.edges).reverse [] []) rfl
   simp only [wska_at_cand, wska_obk, wska_cand, List.reverse_reverse,
     List.length_reverse] at h7
   have h8 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.lh3) (L' := WLbl.lh4) rfl
-    { sym := none, eq := w3.eq, hit := w3.hit }
+    { sym := none, eq := wd.eq, hit := wd.hit }
     (wska [] [] st (stateStore states).reverse
       (edgeStore A.edges ++ WSym.ssep
         :: ((encNat source ++ encNat pop).map WSym.tok ++ WSym.tok Tok.s :: trailer))
@@ -2742,14 +2805,14 @@ theorem targetHalt_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat
   simp only [wska_at_cand, wska_cand] at h8
   have h9 := xfer_run (src := WStk.sbk) (dst := WStk.cand) (self := WLbl.lh4)
     (cont := WLbl.lh5) (upd := fun w => { w with sym := none }) rfl (by decide)
-    (stateStore states).reverse { sym := none, eq := w3.eq, hit := w3.hit }
+    (stateStore states).reverse { sym := none, eq := wd.eq, hit := wd.hit }
     (wska [] [] st (stateStore states).reverse
       (WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
         :: ((encNat source ++ encNat pop).map WSym.tok ++ WSym.tok Tok.s :: trailer)))
       [] [] [] [] []) rfl
   simp only [wska_at_cand, wska_sbk, wska_cand, List.reverse_reverse,
     List.length_reverse] at h9
-  have h10 := step_hlt (L := WLbl.lh5) rfl { sym := none, eq := w3.eq, hit := w3.hit }
+  have h10 := step_hlt (L := WLbl.lh5) rfl { sym := none, eq := wd.eq, hit := wd.hit }
     (wska [] [] st []
       (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
         :: ((encNat source ++ encNat pop).map WSym.tok ++ WSym.tok Tok.s :: trailer)))
@@ -2758,7 +2821,8 @@ theorem targetHalt_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat
   have c1 := RunsTo.trans c0 h2
   have c2 := RunsTo.trans c1 h3
   have c3 := RunsTo.trans c2 (RunsTo.one h4)
-  have c4 := RunsTo.trans c3 h5
+  have c3d := RunsTo.trans c3 (RunsTo.one hd)
+  have c4 := RunsTo.trans c3d h5
   have c5 := RunsTo.trans c4 (RunsTo.one h6)
   have c6 := RunsTo.trans c5 h7
   have c7 := RunsTo.trans c6 (RunsTo.one h8)
@@ -2855,7 +2919,8 @@ theorem targets_loop (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) 
     (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
     (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
     (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
-    (hnd : states.Nodup) (hLOCKQ : LOC ≤ KQ) :
+    (hnd : states.Nodup) (hLOCKQ : LOC ≤ KQ)
+    (htr : ∀ x ∈ trailer.head?, x ≠ WSym.cmark) :
     ∀ (ts : List (Target Nat Nat)) (accM : List (List Bool)) (D : List (List (Nat ⊕ Nat)))
       (w : WSt),
       ts.length ≤ NTG →
@@ -2907,7 +2972,7 @@ theorem targets_loop (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) 
   | nil =>
     intro accM D w _ hmask hnodup hDden _
     obtain ⟨j, w', hj, hrun⟩ := targetHalt_run states A source pop trailer
-      (storeSyms (accM.map maskToks)) w
+      (storeSyms (accM.map maskToks)) w htr
     refine ⟨j, w', accM, ?_, ?_, ?_, hnodup, hmask,
       maskList_length_le_two_pow states accM hnodup hmask⟩
     · simp only [targetLoopBound, targetLoopHaltBound, List.length_nil, Nat.zero_mul,
@@ -3063,6 +3128,7 @@ theorem ruleSets_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ N
     (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
     (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
     (hnd : states.Nodup) (hLOCKQ : LOC ≤ KQ)
+    (htr : ∀ x ∈ trailer.head?, x ≠ WSym.cmark)
     (hts : ∀ tg ∈ r.targets, (Sum.inl tg.location : Nat ⊕ Nat) ∈ states
       ∧ (encNat tg.location).length ≤ LOC
       ∧ tg.push.length ≤ LEN
@@ -3101,7 +3167,7 @@ theorem ruleSets_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ N
       res.length ≤ 2 ^ states.length := by
   obtain ⟨j, w', res, hj, hrun, hsem, hnd', hmk, hcap⟩ :=
     targets_loop states A NT ST SS KQ WG STL ME SLM SQ K LT SP SW LEN LOC LS
-      r.targets.length r.source r.pop trailer hW hKQ hSPcap hnd hLOCKQ r.targets
+      r.targets.length r.source r.pop trailer hW hKQ hSPcap hnd hLOCKQ htr r.targets
       [maskFor states []] (Obligation.joinStart states) w (le_refl _)
       (fun a ha => ⟨[], by rw [List.mem_singleton] at ha; exact ha⟩) (List.nodup_singleton _)
       (joinStart_den states) hts

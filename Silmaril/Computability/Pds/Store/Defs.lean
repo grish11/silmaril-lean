@@ -1724,19 +1724,18 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
         (TM2.Stmt.goto fun _ => .lh0)
         (TM2.Stmt.branch (fun w => w.sym == some (.tok .u))
           (TM2.Stmt.goto fun _ => .lp5)
-          (TM2.Stmt.push .cand (fun w => w.sym.getD (.tok .s))
-            (TM2.Stmt.goto fun _ => .lhd))))
-  -- **The loop's halt, dispatched.** The spent count is taken off and what follows the record is
-  -- looked at: no mark and the loop halts exactly as before; the serializer's mark and the fold's
-  -- masks are written out as encoded candidate edges, the mark itself consumed.
+          (TM2.Stmt.goto fun _ => .lhd)))
+  -- **The loop's halt, dispatched.** The spent count is off and what follows the record is looked
+  -- at: no mark and the count's terminator goes back and the loop halts exactly as before; the
+  -- serializer's mark and the fold's masks are written out as encoded candidate edges, the mark
+  -- itself consumed.
   | .lhd => TM2.Stmt.pop .cand (fun w v => { w with sym := v })
-      (TM2.Stmt.pop .cand (fun w v => { w with sym := v })
-        (TM2.Stmt.branch (fun w => w.sym == some .cmark)
-          (TM2.Stmt.push .cand (fun _ => .tok .s) (TM2.Stmt.goto fun _ => .cq0))
-          (TM2.Stmt.branch (fun w => w.sym.isNone)
-            (TM2.Stmt.push .cand (fun _ => .tok .s) (TM2.Stmt.goto fun _ => .lh0))
-            (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep)
-              (TM2.Stmt.push .cand (fun _ => .tok .s) (TM2.Stmt.goto fun _ => .lh0))))))
+      (TM2.Stmt.branch (fun w => w.sym == some .cmark)
+        (TM2.Stmt.push .cand (fun _ => .tok .s) (TM2.Stmt.goto fun _ => .cq0))
+        (TM2.Stmt.branch (fun w => w.sym.isNone)
+          (TM2.Stmt.push .cand (fun _ => .tok .s) (TM2.Stmt.goto fun _ => .lh0))
+          (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep)
+            (TM2.Stmt.push .cand (fun _ => .tok .s) (TM2.Stmt.goto fun _ => .lh0)))))
   | .lp5 => xfer .kbk .cand .lp5 .lp6 (fun w => { w with sym := none })
   | .lp6 => TM2.Stmt.push .cand (fun _ => .esep) (TM2.Stmt.goto fun _ => .lp7)
   | .lp7 => xfer .obk .cand .lp7 .lp8 (fun w => { w with sym := none })
