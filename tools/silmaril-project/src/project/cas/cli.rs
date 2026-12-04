@@ -21,6 +21,15 @@ pub enum Command {
         /// Lean dump path relative to the project
         #[arg(long)]
         dump: Option<PathBuf>,
+        /// Existing standalone SQLite database relative to the project
+        #[arg(long, requires = "dump")]
+        sqlite: Option<PathBuf>,
+        /// Static Explorer directory relative to the project
+        #[arg(long, requires = "dump")]
+        explorer_dir: Option<PathBuf>,
+        /// Content-Security-Policy text recorded in the site record
+        #[arg(long, requires = "explorer_dir")]
+        site_csp: Option<String>,
         /// Parent project snapshot CID, already in the store
         #[arg(long)]
         parent: Option<Link>,
@@ -56,6 +65,12 @@ pub enum Command {
         /// Expected ref revision. Omit for create-only
         #[arg(long, requires = "ref_url")]
         revision: Option<String>,
+        /// Complete control URL of the ref that names the snapshot's site record
+        #[arg(long)]
+        site_ref_url: Option<String>,
+        /// Expected site ref revision. Omit for create-only
+        #[arg(long, requires = "site_ref_url")]
+        site_revision: Option<String>,
     },
     /// Check and copy a snapshot closure to another local store
     Fetch {
@@ -147,6 +162,9 @@ pub fn run(command: Command) -> Result<()> {
             store: spec,
             xorb_threshold,
             dump,
+            sqlite,
+            explorer_dir,
+            site_csp,
             parent,
             trust,
             strict_trust,
@@ -183,7 +201,12 @@ pub fn run(command: Command) -> Result<()> {
                 cas.clone(),
                 &dir,
                 xorb_threshold,
-                dump.as_deref(),
+                pack::ProjectionInputs {
+                    dump: dump.as_deref(),
+                    sqlite: sqlite.as_deref(),
+                    explorer_dir: explorer_dir.as_deref(),
+                    site_csp: site_csp.as_deref(),
+                },
                 parent,
                 trust,
                 judgments,
@@ -200,8 +223,18 @@ pub fn run(command: Command) -> Result<()> {
             xorb_endpoint,
             ref_url,
             revision,
+            site_ref_url,
+            site_revision,
         } => {
             let source = store::open(&spec, true)?;
+            let site = match site_ref_url {
+                Some(url) => Some((
+                    url,
+                    verify::site(source.as_ref(), snapshot)?
+                        .ok_or_else(|| miette::miette!("snapshot has no site record"))?,
+                )),
+                None => None,
+            };
             let destination = super::http::open(&endpoint, true)?;
             let report = if car_transport {
                 let stats = verify::closure(source.clone(), snapshot, None)?;
@@ -215,10 +248,23 @@ pub fn run(command: Command) -> Result<()> {
                     super::http::upload_xorb(&endpoint, source.as_ref(), manifest)?;
                 }
             }
+            // Check both closures in their collections before either ref moves.
+            // A snapshot closure already contains and checks its site record.
+            let collection = |url: &str| url.rsplit_once("/refs/").map(|(base, _)| base.to_owned());
+            if let Some(url) = &ref_url {
+                verify::closure(super::http::collection_blocks(url)?, snapshot, None)?;
+            }
+            if let Some((url, site)) = &site
+                && ref_url.as_deref().and_then(collection) != collection(url)
+            {
+                verify::site_closure(super::http::collection_blocks(url)?, *site, None)?;
+            }
             if let Some(url) = ref_url {
-                let collection = super::http::collection_blocks(&url)?;
-                verify::closure(collection, snapshot, None)?;
                 super::http::write_ref(&url, snapshot, revision.as_deref())?;
+            }
+            if let Some((url, site)) = site {
+                super::http::write_ref(&url, site, site_revision.as_deref())?;
+                println!("site {site}");
             }
             println!("{snapshot} {} blocks {} bytes", report.blocks, report.bytes);
         }
@@ -309,6 +355,20 @@ pub fn run(command: Command) -> Result<()> {
             let cas = store::open(&spec, true)?;
             let value = verify::snapshot(cas.as_ref(), snapshot)?;
             println!("{value:#?}");
+            let projection = verify::fields(&value)?
+                .get("projection")
+                .map(|link| store::record(cas.as_ref(), super::schema::link(link)?))
+                .transpose()?;
+            if let Some(projection) = &projection
+                && let Some(tree) = verify::fields(projection)?.get("explorer_tree")
+            {
+                println!("explorer_tree {}", super::schema::link(tree)?);
+            }
+            if let Some(projection) = &projection
+                && let Some(site) = verify::fields(projection)?.get("site")
+            {
+                println!("site {}", super::schema::link(site)?);
+            }
             let cas_url = cas_url.as_deref().or_else(|| spec.strip_prefix("public:"));
             if let Some(cas_url) = cas_url {
                 if let Some(galadriel) = galadriel_url {
@@ -324,19 +384,18 @@ pub fn run(command: Command) -> Result<()> {
                         .collect();
                     println!("{galadriel}?cas={snapshot}&casUrl={encoded}");
                 }
-                if let Some(projection) = verify::fields(&value)?.get("projection") {
-                    let projection = store::record(cas.as_ref(), super::schema::link(projection)?)?;
-                    let sqlite = verify::field(&projection, "sqlite")?;
-                    if let Some(blob) = verify::fields(sqlite)?.get("blob") {
-                        let raw = super::schema::link(blob)?
-                            .raw_blake3()
-                            .ok_or_else(|| miette::miette!("expected raw BLAKE3 CID"))?;
-                        println!(
-                            "project.sqlite {}/{}",
-                            cas_url.trim_end_matches('/'),
-                            store::digest_path(&raw)
-                        );
-                    }
+                if let Some(projection) = &projection
+                    && let Some(sqlite) = verify::fields(projection)?.get("sqlite")
+                    && let Some(blob) = verify::fields(sqlite)?.get("blob")
+                {
+                    let raw = super::schema::link(blob)?
+                        .raw_blake3()
+                        .ok_or_else(|| miette::miette!("expected raw BLAKE3 CID"))?;
+                    println!(
+                        "project.sqlite {}/{}",
+                        cas_url.trim_end_matches('/'),
+                        store::digest_path(&raw)
+                    );
                 }
             }
         }
