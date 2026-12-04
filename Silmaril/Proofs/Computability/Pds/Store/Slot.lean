@@ -404,7 +404,8 @@ theorem slotStep_run (states tgt : List (Nat ⊕ Nat)) (KQ : Nat)
       (WSym.esep :: accSyms) [] [] (recSyms (encListWith encState tgt)) []) rfl
   simp only [wska_at_cand, wska_kbk, wska_cand, List.reverse_reverse] at h9
   -- the conversion
-  obtain ⟨j10, w10, hj10, h10⟩ := tailMask_cont states tgt KQ
+  obtain ⟨j10, w10, hj10, h10⟩ := tailMask_cont states tgt KQ WSym.tmark WLbl.t9
+    (Or.inl ⟨rfl, rfl⟩)
     (stateStore states ++ WSym.ssep :: (storeSyms ts ++ WSym.dmark :: frame)) accSyms
     ({ sym := none, eq := true, hit := false } : WSt) hKQ
   rw [show recSyms (encListWith encState tgt) = tailSyms tgt ++ [WSym.sep] from by

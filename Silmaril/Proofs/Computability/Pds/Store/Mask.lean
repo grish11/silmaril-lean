@@ -318,14 +318,18 @@ theorem step_c8_nil (w : WSt) (s : WStk → List WSym) (h : s .cand = []) :
   rfl
 
 theorem step_c8_other (w : WSt) (s : WStk → List WSym) (x : WSym) (xs : List WSym)
-    (h : s .cand = x :: xs) (hx : x ≠ WSym.tmark) :
+    (h : s .cand = x :: xs) (hx : x ≠ WSym.tmark) (hx2 : x ≠ WSym.nmark) :
     TM2.step wProgram (wcfg .c8 w s) = some (whlt { w with sym := some x } s) := by
   show some (TM2.stepAux (wProgram .c8) w s) = _
   have hb : ((some x == some WSym.tmark) = false) := by
     simp only [beq_eq_false_iff_ne, ne_eq, Option.some.injEq]
     exact hx
-  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, hb, Option.isNone_some,
-    Bool.cond_false, Option.getD_some, Function.update_idem, Function.update_self]
+  have hb2 : ((some x == some WSym.nmark) = false) := by
+    simp only [beq_eq_false_iff_ne, ne_eq, Option.some.injEq]
+    exact hx2
+  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, hb, hb2,
+    Option.isNone_some, Bool.cond_false, Option.getD_some, Function.update_idem,
+    Function.update_self]
   rw [← h, upd_id]
   rfl
 
@@ -338,6 +342,28 @@ theorem step_c8_tmark (w : WSt) (s : WStk → List WSym) (xs : List WSym)
   simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, Option.isNone_some,
     Bool.cond_false, beq_self_eq_true, Bool.cond_true]
   rfl
+
+/-- And the base layer builder's: the mask becomes a whole store of the layer being built. -/
+theorem step_c8_nmark (w : WSt) (s : WStk → List WSym) (xs : List WSym)
+    (h : s .cand = WSym.nmark :: xs) :
+    TM2.step wProgram (wcfg .c8 w s)
+      = some (wcfg .b13 { w with sym := some WSym.nmark } (Function.update s .cand xs)) := by
+  show some (TM2.stepAux (wProgram .c8) w s) = _
+  have hb : ((some WSym.nmark == some WSym.tmark) = false) := by decide
+  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, hb, Option.isNone_some,
+    Bool.cond_false, beq_self_eq_true, Bool.cond_true]
+  rfl
+
+/-- **The writer's return, parameterized by the mark the frame carries**: the slot builder's, or
+the base layer builder's. The writer itself is the same program. -/
+theorem step_c8_mark (m : WSym) (L : WLbl)
+    (hmk : (m = WSym.tmark ∧ L = WLbl.t9) ∨ (m = WSym.nmark ∧ L = WLbl.b13))
+    (w : WSt) (s : WStk → List WSym) (xs : List WSym) (h : s .cand = m :: xs) :
+    TM2.step wProgram (wcfg .c8 w s)
+      = some (wcfg L { w with sym := some m } (Function.update s .cand xs)) := by
+  rcases hmk with ⟨hm, hL⟩ | ⟨hm, hL⟩
+  · subst hm; subst hL; exact step_c8_tmark w s xs h
+  · subst hm; subst hL; exact step_c8_nmark w s xs h
 
 theorem step_dropRec_nil {src : WStk} {self cont L : WLbl}
     (hL : wProgram L = dropRec src self cont) (w : WSt) (s : WStk → List WSym)
@@ -686,20 +712,21 @@ theorem maskSyms_no_esep (m : List Bool) : ∀ x ∈ maskSyms m, x ≠ WSym.esep
 /-- **The mask, written**: one bit per declaration and then the record laid down, with the
 target store restored exactly. The accumulator this mask is filed into rides below the bits, so
 nothing else moves: the writer stops at its mark. -/
-theorem mask_run_cont (states targets : List (Nat ⊕ Nat)) (KQ : Nat)
+theorem mask_run_cont (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (m : WSym) (L : WLbl)
+    (hmk : (m = WSym.tmark ∧ L = WLbl.t9) ∨ (m = WSym.nmark ∧ L = WLbl.b13))
     (acc rest : List WSym) (w : WSt) (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ maskBound states.length (stateStore targets).length KQ targets.length ∧
       RunsTo wProgram j
         (wcfg .c0 w (wska [] [] (stateStore targets) []
-          (stateStore states ++ WSym.ssep :: WSym.tmark :: rest) (WSym.esep :: acc) [] []
+          (stateStore states ++ WSym.ssep :: m :: rest) (WSym.esep :: acc) [] []
           [] []))
-        (wcfg .t9 w' (wska [] [] (stateStore targets) [] rest acc
+        (wcfg L w' (wska [] [] (stateStore targets) [] rest acc
           (maskSyms (maskFor states targets) ++ [WSym.sep]) [] [] [])) := by
-  obtain ⟨j1, w1, hj1, h1⟩ := bits_run targets KQ states (WSym.tmark :: rest)
+  obtain ⟨j1, w1, hj1, h1⟩ := bits_run targets KQ states (m :: rest)
     (WSym.esep :: acc) w hKQ
   have h2 := step_pushc (k := WStk.out) (x := WSym.sep) (L := WLbl.c5) (L' := WLbl.c7) rfl w1
-    (wska [] [] (stateStore targets) [] (WSym.tmark :: rest)
+    (wska [] [] (stateStore targets) [] (m :: rest)
       ((maskSyms (maskFor states targets)).reverse ++ WSym.esep :: acc) [] [] [] [])
   simp only [wska_at_out, wska_out] at h2
   obtain ⟨w3, h3⟩ := scanSeq_run (src := WStk.cbk) (dst := WStk.out) (self := WLbl.c7)
@@ -708,11 +735,11 @@ theorem mask_run_cont (states targets : List (Nat ⊕ Nat)) (KQ : Nat)
       intro x hx
       exact maskSyms_no_esep _ x (List.mem_reverse.1 hx))
     acc w1
-    (wska [] [] (stateStore targets) [] (WSym.tmark :: rest)
+    (wska [] [] (stateStore targets) [] (m :: rest)
       ((maskSyms (maskFor states targets)).reverse ++ WSym.esep :: acc) [WSym.sep] [] [] []) rfl
   simp only [wska_at_out, wska_cbk, wska_out, List.reverse_reverse] at h3
-  have h4 := step_c8_tmark { sym := none, eq := w3.eq, hit := w3.hit }
-    (wska [] [] (stateStore targets) [] (WSym.tmark :: rest) acc
+  have h4 := step_c8_mark m L hmk { sym := none, eq := w3.eq, hit := w3.hit }
+    (wska [] [] (stateStore targets) [] (m :: rest) acc
       (maskSyms (maskFor states targets) ++ [WSym.sep]) [] [] []) rest (wska_at_cand ..)
   rw [wska_cand] at h4
   have c1 := RunsTo.trans h1 (RunsTo.one h2)
@@ -727,7 +754,7 @@ theorem mask_run_cont (states targets : List (Nat ⊕ Nat)) (KQ : Nat)
 /-- And the standalone version, halting with the mask on the output stack. -/
 theorem mask_run (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (tl : List WSym) (w : WSt)
     (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ)
-    (htl : ∀ x ∈ tl.head?, x ≠ WSym.tmark) :
+    (htl : ∀ x ∈ tl.head?, x ≠ WSym.tmark ∧ x ≠ WSym.nmark) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ maskBound states.length (stateStore targets).length KQ targets.length ∧
       RunsTo wProgram j
@@ -759,7 +786,8 @@ theorem mask_run (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (tl : List WSy
     cases tl with
     | nil => exact ⟨_, step_c8_nil _ _ (wska_at_cand ..)⟩
     | cons x xs =>
-      exact ⟨_, step_c8_other _ _ x xs (wska_at_cand ..) (htl x (by simp))⟩
+      exact ⟨_, step_c8_other _ _ x xs (wska_at_cand ..) (htl x (by simp)).1
+        (htl x (by simp)).2⟩
   have c1 := RunsTo.trans h1 (RunsTo.one h2)
   have c2 := RunsTo.trans c1 h3
   have hchain := RunsTo.trans c2 (RunsTo.one h4)
@@ -785,7 +813,7 @@ the store of records a lookup reads, and then one bit per declaration is written
 own answer. The mask comes out as a record on the output stack; no mask was supplied. -/
 theorem tailMask_machine (states targets : List (Nat ⊕ Nat)) (KQ : Nat)
     (tl : List WSym) (w : WSt) (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ)
-    (htl : ∀ x ∈ tl.head?, x ≠ WSym.tmark) :
+    (htl : ∀ x ∈ tl.head?, x ≠ WSym.tmark ∧ x ≠ WSym.nmark) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ tailMaskBound states.length targets.length (stateStore targets).length KQ ∧
       RunsTo wProgram j
@@ -829,15 +857,16 @@ theorem tailMask_machine (states targets : List (Nat ⊕ Nat)) (KQ : Nat)
 
 /-- **The converter, continuing**: the same two passes, handing on to the slot builder with the
 mask on the output stack and the slot it is filed into untouched below. -/
-theorem tailMask_cont (states targets : List (Nat ⊕ Nat)) (KQ : Nat)
+theorem tailMask_cont (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (m : WSym) (L : WLbl)
+    (hmk : (m = WSym.tmark ∧ L = WLbl.t9) ∨ (m = WSym.nmark ∧ L = WLbl.b13))
     (rest acc : List WSym) (w : WSt) (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ tailMaskBound states.length targets.length (stateStore targets).length KQ ∧
       RunsTo wProgram j
         (wcfg .s0 w (wska [] [] [] []
-          (stateStore states ++ WSym.ssep :: WSym.tmark :: rest) (WSym.esep :: acc) [] []
+          (stateStore states ++ WSym.ssep :: m :: rest) (WSym.esep :: acc) [] []
           (tailSyms targets ++ [WSym.sep]) []))
-        (wcfg .t9 w' (wska [] [] (stateStore targets) [] rest acc
+        (wcfg L w' (wska [] [] (stateStore targets) [] rest acc
           (maskSyms (maskFor states targets) ++ [WSym.sep]) [] [] [])) := by
   have htail : tailSyms targets ++ [WSym.sep]
       = (encNat targets.length).map WSym.tok
@@ -845,22 +874,22 @@ theorem tailMask_cont (states targets : List (Nat ⊕ Nat)) (KQ : Nat)
     rw [tailSyms, encListWith, List.map_append, List.append_assoc]
   obtain ⟨w1, h1⟩ := dropNum_run (src := WStk.npre) (self := WLbl.s0) (cont := WLbl.s1) rfl
     targets.length ((targets.flatMap encState).map WSym.tok ++ WSym.sep :: []) w
-    (wska [] [] [] [] (stateStore states ++ WSym.ssep :: WSym.tmark :: rest)
+    (wska [] [] [] [] (stateStore states ++ WSym.ssep :: m :: rest)
       (WSym.esep :: acc) [] [] (tailSyms targets ++ [WSym.sep]) [])
     (by rw [wska_at_npre, htail])
   rw [wska_npre] at h1
   obtain ⟨w2, h2⟩ := split_run (targets.flatMap encState) [] w1
-    (wska [] [] [] [] (stateStore states ++ WSym.ssep :: WSym.tmark :: rest)
+    (wska [] [] [] [] (stateStore states ++ WSym.ssep :: m :: rest)
       (WSym.esep :: acc) [] []
       ((targets.flatMap encState).map WSym.tok ++ WSym.sep :: []) []) (wska_at_npre ..)
   simp only [wska_at_pbk, wska_npre, wska_pbk, List.append_nil, splitToks_states] at h2
   have h3 := xfer_run (src := WStk.pbk) (dst := WStk.str) (self := WLbl.s2) (cont := WLbl.c0)
     (upd := fun _ => ({ sym := none, eq := true, hit := false } : WSt)) rfl (by decide)
     (stateStore targets).reverse w2
-    (wska [] [] [] [] (stateStore states ++ WSym.ssep :: WSym.tmark :: rest)
+    (wska [] [] [] [] (stateStore states ++ WSym.ssep :: m :: rest)
       (WSym.esep :: acc) [] [] [] (stateStore targets).reverse) rfl
   simp only [wska_at_str, wska_pbk, wska_str, List.reverse_reverse, List.append_nil] at h3
-  obtain ⟨j4, w4, hj4, h4⟩ := mask_run_cont states targets KQ acc rest
+  obtain ⟨j4, w4, hj4, h4⟩ := mask_run_cont states targets KQ m L hmk acc rest
     ({ sym := none, eq := true, hit := false } : WSt) hKQ
   have c1 := RunsTo.trans h1 h2
   have c2 := RunsTo.trans c1 h3

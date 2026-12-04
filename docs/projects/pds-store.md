@@ -1065,13 +1065,82 @@ different sizes. Both are checked against `Obligation.leadTable` of the reversed
 position, and the empty word against `baseTable`.
 `wordBound 3 2 8 11 7 3 12 6 57 16 3 1 12 22 99 1 3 5 2 = 251213` against 7611 actual.
 
+## The base layer, built on the machine
+
+The dynamic program's starting table is `Obligation.baseTable`: reading nothing, a declared state
+leads to itself. As a layer of masks, declaration `q`'s entry is the single mask with **every**
+position holding that same tagged state set — so a repeated declaration has all of its positions
+set, not just the one being read, and `inl 1` is never confused with `inr 1`.
+
+The builder writes it from the declaration records alone, with the **same mask writer** the edge
+masks use. The writer's return is now parameterized by the mark the frame carries (`tmark` → the
+slot builder, `nmark` → the base builder), so nothing of the slot builder is duplicated and the
+writer costs the same either way. Per declaration (`b0`–`b15`): duplicate the records — the writer
+consumes a copy — read the next declaration and lay it down as a **one-element obligation set**
+where the writer reads a tail (its count prefix is two symbols), rebuild the frame, write the
+mask, drop the splitter's store and file the mask as one whole store of the layer being built.
+When the records are spent (`bz0`–`bz3`): drop the spare copy, hand the records back, and lay the
+layer on the store stack in declaration order.
+
+```
+baseStepBound W SM KQ = tailMaskBound W 1 (KQ+1) KQ + 5*SM + 3*KQ + W + 18
+baseBound W SM KQ = W * (baseStepBound W SM KQ + (W + 2)) + (3*SM + 6)
+```
+
+Quadratic in the serialized declarations — one lookup per declaration per declaration — and
+`W + 2` serialized symbols a declaration (`baseStores_size`). What it denotes is
+`Obligation.baseTable` at every declaration (`baseStores_den`), with the canonical cap
+(`baseStores_ok`) and duplicate-freedom (`baseStores_nodup`) the word driver needs.
+
+### Joined to the word driver
+
+The builder's exit **is** the word driver's own first label, so the two compose with no transport
+between them:
+
+```lean
+baseWord_leadTable states A … word outer w … :
+  ∃ j w' out, j ≤ baseBound … + wordBound … ∧
+    RunsTo wProgram j
+      (.b0, stateStore states ‖ ssep ‖ stateStore states ‖ ssep
+              ‖ edgeStore A.edges ‖ esep ‖ letterStore word.reverse ‖ ssep ‖ outer)
+      (halted, layerSyms out on `str`,
+        stateStore states ‖ ssep ‖ edgeStore A.edges ‖ outer on `cand`) ∧
+    LayerDen states out (tableLookup (Obligation.leadTable states A word)) ∧ …
+```
+
+Declaration records, frozen encoded edge store, framed word. **No base layer, no edge masks, no
+intermediate layer** — and the outer frame comes back untouched.
+
+### Computed
+
+| run | transitions | from |
+| --- | --- | --- |
+| **no declarations** | 129 | the records alone |
+| three declarations, **empty word** | 858 | base formation alone |
+| one letter | 5164 | records + edge store + word |
+| `[0, 1]` | 8313 | records + edge store + word |
+| `[1, 0]` — the other order | 7909 | records + edge store + word |
+| **duplicate and dead declarations**, one letter | 4749 | records + edge store + word |
+
+`baseStores dstates = [[1,1,0]], [[1,1,0]], [[0,0,1]]` — the repeated declaration's **both**
+positions set — and `baseStores jstates = [[1,0,0]], [[0,1,0]], [[0,0,1]]`, the two index-1 states
+kept apart. Both two-letter runs are checked against `Obligation.leadTable` of the reversed frame
+order, position by position, and the empty word against `baseTable`. `baseBound 3 11 3 = 1260`
+against 858 actual.
+
 ### What this does not do
 
-The **base layer is given**, serialized, and denoting `Obligation.baseTable` — forming it on the
-machine from the declaration records is one pass (one mask per declaration, that declaration's own
-bit set) and is not built. Neither is the pass that turns a canonically encoded word around on the
-frame. Beyond that, the saturation loop, the fixed point and the acceptance check are not built,
-and nothing here claims them.
+**The word is still framed last letter first.** `letterStore word.reverse` is the convention, and
+the one startup pass **not** built is the one that turns `Encode`'s counted, record-delimited word
+— `(encListWith encNat word).map tok`: a length prefix, then one self-delimiting unary letter
+after another — around on the frame. That pass is a record-wise double move: per letter, its
+tokens to a scratch stack and back onto the target with the record's terminator pushed first,
+which preserves each letter's own symbol order while reversing the letters, so the target reads
+exactly `letterStore word.reverse`. It costs `2 * |encNat γ| + 4` transitions a letter plus the
+count prefix's `|word| + 1`. Named, not built.
+
+Beyond that, the saturation loop, the fixed point and the acceptance check are not built, and
+nothing here claims them.
 
 ## What a general round still needs
 
@@ -1132,7 +1201,9 @@ the frozen store and the records handed back — that producer's finish **routed
 in the same machine**, so a whole letter is one run from encoded edge records and a previous
 serialized layer to the next `LayerOK`/`LayerDen` layer with the frozen edge data reusable, a
 **replacement-word driver** that repeats that letter run over a framed encoded word — one layer at
-a time, the spent one discarded — proved against `Obligation.leadTable`,
+a time, the spent one discarded — proved against `Obligation.leadTable`, a **base layer builder**
+that writes the dynamic program's starting table from the declaration records with the same mask
+writer, every position of a repeated declaration set, joined to that driver in one run,
 explicit polynomial-in-storage transition bounds, and simulation
 theorems against the saturation set
 model, the obligation DP's own layer entry, and the charged cost model.
@@ -1146,7 +1217,9 @@ model, the obligation DP's own layer entry, and the charged cost model.
    inside the machine, and turned into the next layer. What is still given is the **base layer**
    (serialized, denoting `Obligation.baseTable`), and the word is framed last letter first: the
    pass that turns a canonically encoded word around on the frame is named, not built. The
-   several-target recursion is still the fold's, not a rule driver's.
+   several-target recursion is still the fold's, not a rule driver's. The **base layer is now
+   machine-built** from the declaration records; what remains at the boundary is the pass that
+   turns a canonically encoded word around on the frame.
 2. **No saturation loop, no fixed point, no reachability checker.** One round, not
    `saturateFix`, and nothing here decides acceptance.
    [`Checker.valid_reach_iff`](pds-encoded-checker.md) is the semantic bridge this is all aimed

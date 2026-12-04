@@ -1328,4 +1328,109 @@ example : wordFinishBound 11 57 99 = 255 := by decide
 example : wordBound 3 2 8 11 7 3 12 6 57 16 3 1 12 22 99 1 3 5 2 = 251213 := by decide
 
 
+/-! ## The base layer, built on the machine, and the whole startup-to-answer run
+
+The last supplied input goes: the dynamic program's starting table is built from the declaration
+records themselves, by the same mask writer the edge masks use. Declaration `q`'s entry is the one
+mask with **every** position holding that same tagged state set. -/
+
+/-- The run: the declaration records twice — the copy every mask is written against and the copy
+the loop reads — then the frozen edge store and the framed word. **No base layer.** -/
+def bentry (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (cs : List Nat) :
+    TM2.Cfg wAlph WLbl WSt :=
+  wcfg .b0 wStart (wska [] [] [] []
+    (stateStore sts ++ WSym.ssep :: (stateStore sts ++ WSym.ssep
+      :: (edgeStore A.edges ++ WSym.esep :: (letterStore cs ++ WSym.ssep :: []))))
+    [] [] [] [] [])
+
+/-- What the machine should leave: the base layer, then one layer per letter in frame order. -/
+def bexp (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (cs : List Nat) :
+    List (List (List Bool)) :=
+  cs.foldl (fun st γ => layerMasks sts A γ st) (baseStores sts)
+
+/-- What we observe at the halt: that layer on the store stack, the declaration records and the
+frozen edge store back in the frame, and every borrowed stack empty. -/
+def bobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (cs : List Nat) (n : Nat) :
+    Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (bentry sts A cs)).map fun c =>
+    (c.l.isNone, c.stk WStk.str == layerSyms (bexp sts A cs),
+      c.stk WStk.cand == stateStore sts ++ WSym.ssep :: edgeStore A.edges,
+      c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
+        && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
+        && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
+
+/-! ### Tagged equal indexes, and repeated declarations
+
+`jstates` declares the control root of index 1, the auxiliary state of index 0 and the auxiliary
+state of index **1**: each gets its own position, and the two of index 1 are **not** confused.
+`dstates` declares the auxiliary state of index 0 **twice**: its mask sets **both** positions —
+every declaration of that state, not just the one being read — which is what makes the layer a
+function of the declaration rather than of its position. -/
+
+example : baseStores jstates
+    = [[[true, false, false]], [[false, true, false]], [[false, false, true]]] := by decide
+
+example : baseStores dstates
+    = [[[true, true, false]], [[true, true, false]], [[false, false, true]]] := by decide
+
+example : (baseStores dstates).map (fun ms => ms.map (maskOf dstates))
+    = [[[Sum.inr 0, Sum.inr 0]], [[Sum.inr 0, Sum.inr 0]], [[Sum.inl 1]]] := by decide
+
+/-- No declarations: an empty layer, and the run is just the frame taken apart and put back. -/
+example : baseStores ([] : List (Nat ⊕ Nat)) = [] := by decide
+
+example : (layerSyms (baseStores jstates)).length = 3 * (3 + 2) := by decide
+
+/-! ### The runs
+
+An empty declaration list in a hundred and twenty-nine transitions; three declarations and the
+empty word in eight hundred and fifty-eight, which is base formation alone; then one and two
+letters on top of it. -/
+
+example : bobs ([] : List (Nat ⊕ Nat)) lA2 [] 129 = some (true, true, true, true) := by decide
+
+example : bobs jstates lA2 [] 858 = some (true, true, true, true) := by decide
+
+example : bobs jstates lA2 [0] 5164 = some (true, true, true, true) := by decide
+
+/-! ### The order-sensitive two-letter test, prepared and evaluated
+
+The same two letters in both orders, each from the declaration records and the encoded edge store
+with **no layer supplied**: a different answer and a different number of transitions, and each is
+`Obligation.leadTable` of the reversed frame order, position by position. -/
+
+example : bobs jstates lA2 [0, 1] 8313 = some (true, true, true, true) := by decide
+
+example : bobs jstates lA2 [1, 0] 7909 = some (true, true, true, true) := by decide
+
+example : (bexp jstates lA2 [0, 1]).map (fun ms => ms.map (maskOf jstates))
+    = [[], [[Sum.inr 1]], []] := by decide
+
+example : ((bexp jstates lA2 [0, 1]).map (fun ms => ms.map (maskOf jstates))).zip
+    ((Obligation.leadTable jstates lA2 [1, 0]).map (fun p => p.2))
+    |>.all (fun p => p.1.all (fun T => T ∈ p.2) && p.2.all (fun T => T ∈ p.1)) := by decide
+
+example : ((bexp jstates lA2 [1, 0]).map (fun ms => ms.map (maskOf jstates))).zip
+    ((Obligation.leadTable jstates lA2 [0, 1]).map (fun p => p.2))
+    |>.all (fun p => p.1.all (fun T => T ∈ p.2) && p.2.all (fun T => T ∈ p.1)) := by decide
+
+/-- And the empty word is the base table itself. -/
+example : ((bexp jstates lA2 []).map (fun ms => ms.map (maskOf jstates))).zip
+    ((Obligation.leadTable jstates lA2 []).map (fun p => p.2))
+    |>.all (fun p => p.1.all (fun T => T ∈ p.2) && p.2.all (fun T => T ∈ p.1)) := by decide
+
+/-! ### Duplicate and dead declarations, with a letter -/
+
+example : bobs dstates dupA [0] 4749 = some (true, true, true, true) := by decide
+
+/-! ### The charge
+
+One writer run per declaration — each a lookup per declaration — the frame taken apart and put
+back, and the symbols the mask adds. Quadratic in the serialized declarations. -/
+
+example : baseStepBound 3 11 3 = 402 := by decide
+
+example : baseBound 3 11 3 = 1260 := by decide
+
+
 end Silmaril.Computability.Pds.Store.Examples
