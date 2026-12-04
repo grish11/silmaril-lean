@@ -695,8 +695,8 @@ example : ((Obligation.edgesFrom lA (Sum.inl 1) 0).flatMap fun e =>
 example : (entryMasks jstates (layerStores jstates gtab)
     (edgeMasks jstates lA (Sum.inl 1) 0) []).length = 3 := by decide
 
-/-- A thousand and ninety-six transitions, and the layer comes back exactly as it was. -/
-example : eobs jstates gtab (edgeMasks jstates lA (Sum.inl 1) 0) 1096
+/-- A thousand and ninety-seven transitions, and the layer comes back exactly as it was. -/
+example : eobs jstates gtab (edgeMasks jstates lA (Sum.inl 1) 0) 1097
     = some (true, storeSyms ((entryMasks jstates (layerStores jstates gtab)
         (edgeMasks jstates lA (Sum.inl 1) 0) []).map maskToks), true, true) := by decide
 
@@ -720,12 +720,12 @@ example : ((entryMasks jstates (layerStores jstates gtab)
 /-! ### A dead state's slot
 
 A declared state with no outgoing edge reading this letter has **no** masks: the loop finds them
-spent on its first look, puts the layer back and halts with an empty entry — forty-two
+spent on its first look, puts the layer back and halts with an empty entry — forty-three
 transitions — which is what `Obligation.layer` gives that state. -/
 
 example : edgeMasks jstates lA (Sum.inr 1) 0 = [] := by decide
 
-example : eobs jstates gtab (edgeMasks jstates lA (Sum.inr 1) 0) 42
+example : eobs jstates gtab (edgeMasks jstates lA (Sum.inr 1) 0) 43
     = some (true, [], true, true) := by decide
 
 example : Obligation.tableLookup (Obligation.layer jstates lA gtab 0) (Sum.inr 1) = [] := by
@@ -736,6 +736,127 @@ example : Obligation.tableLookup (Obligation.layer jstates lA gtab 0) (Sum.inr 1
 One iteration per outgoing edge, each charged at the capped accumulator, plus the closing
 pass. -/
 
-example : entryBound jstates.length 2 19 3 = 92534 := by decide
+example : entryBound jstates.length 2 19 3 = 92536 := by decide
+
+/-! ## A whole one-letter layer, as one machine run
+
+The per-state loop, driven by the machine over **every** declaration: the frozen previous layer
+goes in with a framed sequence of per-declaration mask stores, and one serialized entry per
+declaration — empty slots included — comes out on the store stack, in declaration order and in
+the same representation the run reads. Nothing is dispatched from Lean. -/
+
+/-- Two letters out of the control root and the first auxiliary state, and a declaration with no
+outgoing edge on either. -/
+def lA2 : Automaton (Nat ⊕ Nat) Nat :=
+  { edges := [⟨Sum.inl 1, 0, S0⟩, ⟨Sum.inl 1, 0, S01⟩, ⟨Sum.inl 1, 0, []⟩,
+      ⟨Sum.inr 0, 0, S1⟩, ⟨Sum.inr 0, 1, S0⟩, ⟨Sum.inl 1, 1, S1⟩]
+    final := [Sum.inr 0] }
+
+/-- Targets canonical against a declaration list that **repeats** a state. -/
+def dupA : Automaton (Nat ⊕ Nat) Nat :=
+  { edges := [⟨Sum.inr 0, 0, [Sum.inr 0, Sum.inr 0]⟩, ⟨Sum.inr 0, 0, [Sum.inl 1]⟩,
+      ⟨Sum.inl 1, 0, []⟩]
+    final := [] }
+
+/-- The base layer: reading nothing, each declared state leads to itself. -/
+def ltab0 : Obligation.Table (Nat ⊕ Nat) := Obligation.baseTable jstates
+
+/-- The run: the frozen layer, then the sequence of per-declaration mask stores, then the
+(empty) layer being built. -/
+def lentry (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (γ : Nat)
+    (stores : List (List (List Bool))) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .y0 wStart (wska [] [] [] []
+    (layerSyms stores ++ WSym.esep
+      :: (maskSeqSyms (states.map (fun q => edgeMasks states A q γ))
+        ++ WSym.esep :: WSym.esep :: [])) [] [] [] [] [])
+
+/-- What we observe at the halt: that the store stack holds the **new layer**, that the frozen
+one came back symbol for symbol, and that every scratch stack is empty. -/
+def lobs (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (γ : Nat)
+    (stores : List (List (List Bool))) (n : Nat) : Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (lentry states A γ stores)).map fun c =>
+    (c.l.isNone, c.stk WStk.str == layerSyms (layerMasks states A γ stores),
+      c.stk WStk.cand == layerSyms stores,
+      c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
+        && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
+        && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
+
+/-! ### One letter, three declarations
+
+Three declarations: the control root with three outgoing edges, one auxiliary state with one,
+and one **dead slot**. A thousand three hundred and fifty-four transitions, and the frozen layer
+comes back exactly as it was. -/
+
+example : lobs jstates lA2 0 (layerStores jstates ltab0) 1354
+    = some (true, true, true, true) := by decide
+
+/-- One slot per declaration, in declaration order — the dead one empty. -/
+example : (layerMasks jstates lA2 0 (layerStores jstates ltab0)).map
+    (fun ms => ms.map (maskOf jstates))
+    = [[S01, S0, []], [[Sum.inr 1]], []] := by decide
+
+/-- **Against `Obligation.layer`, position by position** — the same members in a different
+order, which is why the theorem states membership and why no sorting is needed to feed the next
+letter. -/
+example : (Obligation.layer jstates lA2 ltab0 0).map (fun p => p.2)
+    = [[S0, S01, []], [[Sum.inr 1]], []] := by decide
+
+example : ((layerMasks jstates lA2 0 (layerStores jstates ltab0)).map
+    (fun ms => ms.map (maskOf jstates))).zip
+      ((Obligation.layer jstates lA2 ltab0 0).map (fun p => p.2))
+    |>.all (fun p => p.1.all (fun T => T ∈ p.2) && p.2.all (fun T => T ∈ p.1)) := by decide
+
+/-! ### Two successive letters
+
+The second letter's run reads the **first run's own output**: the same `layerSyms`
+representation, re-entered with no sorting and no re-encoding. Six hundred and fifty-six
+transitions, and the result is the obligation DP's two-letter table, position by position. -/
+
+example : lobs jstates lA2 1 (layerMasks jstates lA2 0 (layerStores jstates ltab0)) 656
+    = some (true, true, true, true) := by decide
+
+example : (layerMasks jstates lA2 1 (layerMasks jstates lA2 0 (layerStores jstates ltab0))).map
+    (fun ms => ms.map (maskOf jstates))
+    = [[], [[Sum.inr 1]], []] := by decide
+
+example : (Obligation.layer jstates lA2 (Obligation.layer jstates lA2 ltab0 0) 1).map
+    (fun p => p.2) = [[], [[Sum.inr 1]], []] := by decide
+
+/-! ### Duplicate declarations
+
+A declaration list that repeats a state gives that state's **two positions the same slot** — the
+entry is a function of the declaration, not of its position. -/
+
+example : dstates = [Sum.inr 0, Sum.inr 0, Sum.inl 1] := by decide
+
+example : lobs dstates dupA 0 (layerStores dstates (Obligation.baseTable dstates)) 1616
+    = some (true, true, true, true) := by decide
+
+example : (layerMasks dstates dupA 0 (layerStores dstates (Obligation.baseTable dstates))).map
+    (fun ms => ms.map (maskOf dstates))
+    = [[[Sum.inr 0, Sum.inr 0], [Sum.inl 1]], [[Sum.inr 0, Sum.inr 0], [Sum.inl 1]], [[]]] := by
+  decide
+
+example : (Obligation.layer dstates dupA (Obligation.baseTable dstates) 0).map (fun p => p.2)
+    = [[[Sum.inr 0, Sum.inr 0], [Sum.inl 1]], [[Sum.inr 0, Sum.inr 0], [Sum.inl 1]], [[]]] := by
+  decide
+
+/-! ### Serialized work, and the charge
+
+The layer in, the mask sequence, the layer out — and the bound, which is one declaration's
+charge times the declaration count. -/
+
+example : (layerSyms (layerStores jstates ltab0)).length = 15 := by decide
+
+example : (maskSeqSyms (jstates.map (fun q => edgeMasks jstates lA2 q 0))).length = 22 := by
+  decide
+
+example : (layerSyms (layerMasks jstates lA2 0 (layerStores jstates ltab0))).length = 19 := by
+  decide
+
+example : (layerSyms (layerMasks jstates lA2 0 (layerStores jstates ltab0))).length
+    ≤ jstates.length * (2 ^ jstates.length * (jstates.length + 1) + 1) := by decide
+
+example : layerBound jstates.length 2 15 22 3 3 = 277767 := by decide
 
 end Silmaril.Computability.Pds.Store.Examples

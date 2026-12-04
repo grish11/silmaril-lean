@@ -966,6 +966,12 @@ def entryMasks (states : List (Nat ⊕ Nat)) (stores : List (List (List Bool))) 
       entryMasks states stores ms
         (insertAllMask acc (foldMasks (selectStores m stores) [maskFor states []]))
 
+/-- **What the layer driver computes**, on masks: one entry per declaration, in declaration
+order, each the per-state loop's own result. `Thms.layer_machine` is the machine running it. -/
+def layerMasks (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (γ : Nat)
+    (stores : List (List (List Bool))) : List (List (List Bool)) :=
+  states.map fun q => entryMasks states stores (edgeMasks states A q γ) []
+
 /-! ## The bounds
 
 Every bound is a polynomial in the **storage the operation is handed**: the store's symbol
