@@ -99,11 +99,14 @@ inductive WSym where
   /-- **The word driver's own exit mark**: the same handoff, but the layer run's last step reads
   it below the spent layer and the next letter is run, instead of halting. -/
   | wmark
+  /-- **The base layer builder's own exit mark**: the mask writer's last step reads it in place of
+  the slot builder's and files the mask as a whole store of the base layer. -/
+  | nmark
   deriving DecidableEq, Repr
 
 instance : Fintype WSym where
   elems := {.sep, .ssep, .esep, .kmark, .qmark, .dmark, .bmark, .gmark, .tmark, .smark,
-    .lmark, .wmark, .tok .u, .tok .s, .tok .l, .tok .r}
+    .lmark, .wmark, .nmark, .tok .u, .tok .s, .tok .l, .tok .r}
   complete := by
     intro x
     cases x with
@@ -119,6 +122,7 @@ instance : Fintype WSym where
     | smark => simp
     | lmark => simp
     | wmark => simp
+    | nmark => simp
     | tok t => cases t <;> simp
 
 instance : Inhabited WSym := ⟨.sep⟩
@@ -547,6 +551,47 @@ inductive WLbl where
   | g21
   /-- and halt with the layer the word leads to. -/
   | g22
+  /-- **The base layer builder**: the declaration records duplicated — one copy is consumed by
+  each mask, -/
+  | b0
+  /-- the next declaration taken, -/
+  | b1
+  /-- the ones still to come parked, -/
+  | b2
+  /-- its singleton obligation set written where the mask writer reads a tail: the terminator, -/
+  | b3
+  /-- the declaration itself, -/
+  | b4
+  /-- and the count prefix of a one-element list, -/
+  | b5
+  /-- then the frame: the declarations still to come's mark, -/
+  | b6
+  /-- those declarations, -/
+  | b7
+  /-- the records' mark, -/
+  | b8
+  /-- the copy the next mask will consume, -/
+  | b9
+  /-- this builder's own exit mark and the records' mark, -/
+  | b10
+  /-- the copy this mask consumes, -/
+  | b11
+  /-- and the accumulator's mark — then the mask is written. -/
+  | b12
+  /-- **The mask is written**: the splitter's store dropped, -/
+  | b13
+  /-- the mask filed as one store of the layer, -/
+  | b14
+  /-- with the store's mark. -/
+  | b15
+  /-- **The declarations are spent**: the spare copy dropped, -/
+  | bz0
+  /-- the records' mark, -/
+  | bz1
+  /-- the records back in the frame, -/
+  | bz2
+  /-- and the layer laid on the store stack, in declaration order. -/
+  | bz3
   deriving DecidableEq, Repr
 
 set_option maxRecDepth 8000 in
@@ -563,7 +608,8 @@ instance : Fintype WLbl where
     .p11, .p12, .p13, .p14, .p15, .p16, .p17, .p18, .r0, .r1, .r2, .r3, .r4, .r5, .r6,
     .r7, .r8, .r9, .rx, .v0, .v1, .v2, .v3, .v4, .v5, .v6, .v7, .v8, .x2d, .g0, .g1, .g2, .g3,
     .g4, .g5, .g6, .g7, .g8, .g9, .g10, .g11, .g12, .g13, .g14, .g15, .g16, .g17, .g18, .g19,
-    .g20, .g21, .g22}
+    .g20, .g21, .g22, .b0, .b1, .b2, .b3, .b4, .b5, .b6, .b7, .b8, .b9, .b10, .b11, .b12,
+    .b13, .b14, .b15, .bz0, .bz1, .bz2, .bz3}
   complete := by intro x; cases x <;> decide
 
 instance : Inhabited WLbl := ⟨.cmp⟩
@@ -1024,7 +1070,9 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
         TM2.Stmt.halt
         (TM2.Stmt.branch (fun w => w.sym == some .tmark)
           (TM2.Stmt.goto fun _ => .t9)
-          (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep) TM2.Stmt.halt)))
+          (TM2.Stmt.branch (fun w => w.sym == some .nmark)
+            (TM2.Stmt.goto fun _ => .b13)
+            (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep) TM2.Stmt.halt))))
   -- **One declaration's slot, from the frozen store.** The generation scan has already matched
   -- the head and left the matching records' tails on the output stack; `u0`–`u8` lay the table,
   -- those tails and the declaration records down in a protected frame on the candidate stack,
@@ -1170,6 +1218,33 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .g20 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .g21)
   | .g21 => xfer .sbk .cand .g21 .g22 (fun w => { w with sym := none })
   | .g22 => TM2.Stmt.halt
+  -- **The base layer builder.** One singleton mask per declaration, written by the same mask
+  -- writer the edge masks use: the declaration's own one-element obligation set is laid where the
+  -- writer reads a tail, so the mask sets **every** position holding that tagged state — all
+  -- repeated declarations, not just the one being read.
+  | .b0 => scanStore2 .cand .sbk .kbk .b0 .b1
+  | .b1 => scanRecS .cand .obk .b1 .b2 .bz0
+  | .b2 => scanStore .cand .pbk .b2 .b3
+  | .b3 => TM2.Stmt.push .npre (fun _ => .sep) (TM2.Stmt.goto fun _ => .b4)
+  | .b4 => xfer .obk .npre .b4 .b5 (fun w => { w with sym := none })
+  | .b5 => TM2.Stmt.push .npre (fun _ => .tok .s)
+      (TM2.Stmt.push .npre (fun _ => .tok .u) (TM2.Stmt.goto fun _ => .b6))
+  | .b6 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .b7)
+  | .b7 => xfer .pbk .cand .b7 .b8 (fun w => { w with sym := none })
+  | .b8 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .b9)
+  | .b9 => xfer .kbk .cand .b9 .b10 (fun w => { w with sym := none })
+  | .b10 => TM2.Stmt.push .cand (fun _ => .nmark)
+      (TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .b11))
+  | .b11 => xfer .sbk .cand .b11 .b12 (fun w => { w with sym := none })
+  | .b12 => TM2.Stmt.push .cbk (fun _ => .esep)
+      (TM2.Stmt.goto fun _ => .s0)
+  | .b13 => drain .str .b13 .b14
+  | .b14 => xfer .out .cbk .b14 .b15 (fun w => { w with sym := none })
+  | .b15 => TM2.Stmt.push .cbk (fun _ => .ssep) (TM2.Stmt.goto fun _ => .b0)
+  | .bz0 => drain .kbk .bz0 .bz1
+  | .bz1 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .bz2)
+  | .bz2 => xfer .sbk .cand .bz2 .bz3 (fun w => { w with sym := none })
+  | .bz3 => xfer .cbk .str .bz3 .g0 (fun w => { w with sym := none })
 
 /-- **The store machine, bundled.** The key stack is the input and the store is the output:
 the operations are run from an explicit configuration, and what they leave on `str` is the
@@ -1666,6 +1741,23 @@ the producer and the handoff cost is polynomial in the serialized inputs. -/
 def letterBound (W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K : Nat) : Nat :=
   W * seqStepBound W NT ST SM SS KQ WG N SL STL M LT SLM + seqFinishBound SM SL LT SLM SQ
     + seqHandoffBound SM SL SP SQ + layerBound W NB SP SQ K W
+
+/-- **The base layer**: reading nothing, a declared state leads to itself — as a mask, the
+positions holding that **same tagged state**, which is every repeated declaration of it. -/
+def baseStores (states : List (Nat ⊕ Nat)) : List (List (List Bool)) :=
+  states.map fun q => [maskFor states [q]]
+
+/-- **One declaration of the base layer**: the records duplicated and put back, the declaration
+read and laid down as a one-element obligation set, the mask written by the same writer the edge
+masks use, and that mask filed as a whole store of the layer. -/
+def baseStepBound (W SM KQ : Nat) : Nat :=
+  tailMaskBound W 1 (KQ + 1) KQ + 5 * SM + 3 * KQ + W + 18
+
+/-- **The whole base layer**: one mask per declaration, then the records handed back and the
+layer laid on the store stack in declaration order. Quadratic in the serialized declarations —
+one lookup per declaration per declaration — and nothing else. -/
+def baseBound (W SM KQ : Nat) : Nat :=
+  W * (baseStepBound W SM KQ + (W + 2)) + (3 * SM + 6)
 
 /-- **One letter of a word**: the frame rebuilt for the next letter run — the spent layer
 discarded, the declaration records duplicated, the layer just computed moved into the frame in
