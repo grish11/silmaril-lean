@@ -559,4 +559,424 @@ theorem baseWord_leadTable (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕
   rw [← leadTable_foldl states A word.reverse, List.reverse_reverse] at hsem
   exact ⟨j, w', out, hj, hrun, hlen, hsem, hok, hnd, hsz⟩
 
+/-! ## The canonical word, turned around on the frame
+
+`Encode` writes a replacement word as `encListWith encNat`: a unary count, then one
+self-delimiting unary letter after another. The dynamic program reads the word right to left, and
+the word driver consumes its frame front to back, so the startup has to turn the **letters**
+around while keeping **each letter's own token order** — a unary letter read backwards is a
+different letter.
+
+The pass moves one letter aside (which reverses its tokens) and writes it back above the letters
+already turned around (which restores them), with the record terminator written first. The count
+prefix is skipped: this input is already validated, so nothing here re-checks it. -/
+
+theorem step_moveNum_nil {src dst : WStk} {self cont L : WLbl}
+    (hL : wProgram L = moveNum src dst self cont) (w : WSt) (s : WStk → List WSym)
+    (h : s src = []) :
+    TM2.step wProgram (wcfg L w s) = some (wcfg cont { w with sym := none } s) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  rw [hL, moveNum]
+  simp only [TM2.stepAux, h, List.head?_nil, List.tail_nil]
+  rw [upd_self h]
+  rfl
+
+theorem step_moveNum_s {src dst : WStk} {self cont L : WLbl}
+    (hL : wProgram L = moveNum src dst self cont) (hne : src ≠ dst) (w : WSt)
+    (s : WStk → List WSym) (xs : List WSym) (h : s src = WSym.tok Tok.s :: xs) :
+    TM2.step wProgram (wcfg L w s)
+      = some (wcfg cont { w with sym := some (WSym.tok Tok.s) }
+          (Function.update (Function.update s src xs) dst (WSym.tok Tok.s :: s dst))) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  rw [hL, moveNum]
+  simp only [TM2.stepAux, h, List.head?_cons, List.tail_cons, Option.isNone_some,
+    Bool.cond_false, Option.getD_some, beq_self_eq_true, Bool.cond_true]
+  rw [Function.update_of_ne (Ne.symm hne)]
+  rfl
+
+theorem step_moveNum_other {src dst : WStk} {self cont L : WLbl}
+    (hL : wProgram L = moveNum src dst self cont) (hne : src ≠ dst) (w : WSt)
+    (s : WStk → List WSym) (x : WSym) (hx : x ≠ WSym.tok Tok.s) (xs : List WSym)
+    (h : s src = x :: xs) :
+    TM2.step wProgram (wcfg L w s)
+      = some (wcfg self { w with sym := some x }
+          (Function.update (Function.update s src xs) dst (x :: s dst))) := by
+  show some (TM2.stepAux (wProgram L) w s) = _
+  rw [hL, moveNum]
+  have hb : ((some x == some (WSym.tok Tok.s)) = false) := by
+    simp only [beq_eq_false_iff_ne, ne_eq, Option.some.injEq]
+    exact hx
+  simp only [TM2.stepAux, h, List.head?_cons, List.tail_cons, Option.isNone_some,
+    Bool.cond_false, Option.getD_some, hb]
+  rw [Function.update_of_ne (Ne.symm hne)]
+  rfl
+
+/-- **One letter moved aside**: one transition a token, the terminator included, and the letter's
+own token order reversed — which the write-back restores. -/
+theorem moveNum_run {src dst : WStk} {self cont : WLbl}
+    (hL : wProgram self = moveNum src dst self cont) (hne : src ≠ dst) :
+    ∀ (n : Nat) (rest : List WSym) (w : WSt) (s : WStk → List WSym),
+      s src = (encNat n).map WSym.tok ++ rest →
+      ∃ (w' : WSt), RunsTo wProgram (n + 1) (wcfg self w s)
+        (wcfg cont w' (Function.update (Function.update s src rest) dst
+          (((encNat n).map WSym.tok).reverse ++ s dst))) := by
+  intro n
+  induction n with
+  | zero =>
+    intro rest w s hs
+    have hs' : s src = WSym.tok Tok.s :: rest := by
+      rw [hs, encNat, List.replicate_zero, List.nil_append, List.map_cons, List.map_nil,
+        List.cons_append, List.nil_append]
+    have h := step_moveNum_s hL hne w s rest hs'
+    have heq : ((encNat 0).map WSym.tok).reverse ++ s dst = WSym.tok Tok.s :: s dst := by
+      rw [encNat, List.replicate_zero, List.nil_append, List.map_cons, List.map_nil,
+        List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append,
+        List.nil_append]
+    rw [heq]
+    exact ⟨_, RunsTo.one h⟩
+  | succ n ih =>
+    intro rest w s hs
+    have hs' : s src = WSym.tok Tok.u :: ((encNat n).map WSym.tok ++ rest) := by
+      rw [hs, Proofs.Computability.Pds.Encode.encNat_succ, List.map_cons, List.cons_append]
+    have h1 := step_moveNum_other hL hne w s (WSym.tok Tok.u) (by decide)
+      ((encNat n).map WSym.tok ++ rest) hs'
+    have hs'' : (Function.update (Function.update s src ((encNat n).map WSym.tok ++ rest)) dst
+        (WSym.tok Tok.u :: s dst)) src = (encNat n).map WSym.tok ++ rest := by
+      rw [Function.update_of_ne hne, Function.update_self]
+    obtain ⟨w2, h2⟩ := ih rest { w with sym := some (WSym.tok Tok.u) }
+      (Function.update (Function.update s src ((encNat n).map WSym.tok ++ rest)) dst
+        (WSym.tok Tok.u :: s dst)) hs''
+    have hd : (Function.update (Function.update s src ((encNat n).map WSym.tok ++ rest)) dst
+        (WSym.tok Tok.u :: s dst)) dst = WSym.tok Tok.u :: s dst := Function.update_self ..
+    rw [hd] at h2
+    have heq : Function.update (Function.update (Function.update
+          (Function.update s src ((encNat n).map WSym.tok ++ rest)) dst
+            (WSym.tok Tok.u :: s dst)) src rest) dst
+              (((encNat n).map WSym.tok).reverse ++ WSym.tok Tok.u :: s dst)
+        = Function.update (Function.update s src rest) dst
+            (((encNat (n + 1)).map WSym.tok).reverse ++ s dst) := by
+      funext y
+      by_cases hy1 : y = dst
+      · subst hy1
+        simp [Proofs.Computability.Pds.Encode.encNat_succ, List.reverse_cons]
+      · by_cases hy2 : y = src
+        · subst hy2
+          simp [hy1]
+        · simp [hy1, hy2]
+    rw [heq] at h2
+    refine ⟨w2, ?_⟩
+    have := RunsTo.trans (RunsTo.one h1) h2
+    exact (by omega : 1 + (n + 1) = n + 1 + 1) ▸ this
+
+/-! ### The loop's look -/
+
+theorem step_k4_nil (w : WSt) (s : WStk → List WSym) (h : s .cand = []) :
+    TM2.step wProgram (wcfg .k4 w s) = some (wcfg .k8 { w with sym := none } s) := by
+  show some (TM2.stepAux (wProgram .k4) w s) = _
+  simp only [wProgram, TM2.stepAux, h, List.head?_nil, List.tail_nil]
+  rw [upd_self h]
+  rfl
+
+theorem step_k4_ssep (w : WSt) (s : WStk → List WSym) (xs : List WSym)
+    (h : s .cand = WSym.ssep :: xs) :
+    TM2.step wProgram (wcfg .k4 w s) = some (wcfg .k8 { w with sym := some WSym.ssep } s) := by
+  show some (TM2.stepAux (wProgram .k4) w s) = _
+  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, Option.isNone_some,
+    Bool.cond_false, Option.getD_some, beq_self_eq_true, Bool.cond_true, Function.update_idem,
+    Function.update_self]
+  rw [← h, upd_id]
+  rfl
+
+theorem step_k4_other (w : WSt) (s : WStk → List WSym) (x : WSym) (hx : x ≠ WSym.ssep)
+    (xs : List WSym) (h : s .cand = x :: xs) :
+    TM2.step wProgram (wcfg .k4 w s) = some (wcfg .k5 { w with sym := some x } s) := by
+  show some (TM2.stepAux (wProgram .k4) w s) = _
+  have hb : ((some x == some WSym.ssep) = false) := by
+    simp only [beq_eq_false_iff_ne, ne_eq, Option.some.injEq]
+    exact hx
+  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, Option.isNone_some,
+    Bool.cond_false, Option.getD_some, hb, Function.update_idem, Function.update_self]
+  rw [← h, upd_id]
+  rfl
+
+/-! ### The letters, turned around
+
+The accumulator holds the letters already turned around, newest **on top** — which is the order
+`letterStore` of the reversed word reads, so the two order-preserving passes at the end put it on
+the frame as it stands. -/
+
+theorem letterStore_reverse_cons (γ : Nat) (ws : List Nat) :
+    letterStore (γ :: ws).reverse = letterStore ws.reverse ++ recSyms (encNat γ) := by
+  rw [List.reverse_cons, letterStore, letterStore, List.map_append, List.map_cons,
+    List.map_nil, storeSyms, List.flatMap_append, ← storeSyms, List.flatMap_cons,
+    List.flatMap_nil, List.append_nil]
+
+theorem wordPrep_loop (LT : Nat) (kb sb ob : List WSym) :
+    ∀ (ws : List Nat) (acc rest : List WSym) (w : WSt),
+      (∀ γ ∈ ws, (encNat γ).length ≤ LT) →
+      ∃ (j : Nat) (w' : WSt), j ≤ ws.length * (2 * LT + 3) + 1 ∧
+        RunsTo wProgram j
+          (wcfg .k4 w (wska [] kb [] sb
+            ((ws.flatMap encNat).map WSym.tok ++ WSym.ssep :: rest) [] [] ob [] acc))
+          (wcfg .k8 w' (wska [] kb [] sb (WSym.ssep :: rest) [] [] ob []
+            (letterStore ws.reverse ++ acc))) := by
+  intro ws
+  induction ws with
+  | nil =>
+    intro acc rest w _
+    have h := step_k4_ssep w
+      (wska [] kb [] sb (WSym.ssep :: rest) [] [] ob [] acc) rest (wska_at_cand ..)
+    have hone : (([] : List Nat).flatMap encNat).map WSym.tok ++ WSym.ssep :: rest
+        = WSym.ssep :: rest := by
+      rw [List.flatMap_nil, List.map_nil, List.nil_append]
+    rw [hone]
+    have hres : letterStore (([] : List Nat).reverse) ++ acc = acc := by
+      rw [List.reverse_nil, letterStore, List.map_nil, storeSyms, List.flatMap_nil,
+        List.nil_append]
+    rw [hres]
+    exact ⟨1, _, by omega, RunsTo.one h⟩
+  | cons γ ws ih =>
+    intro acc rest w hLT
+    have hsplit : ((γ :: ws).flatMap encNat).map WSym.tok ++ WSym.ssep :: rest
+        = (encNat γ).map WSym.tok ++ ((ws.flatMap encNat).map WSym.tok ++ WSym.ssep :: rest) := by
+      rw [List.flatMap_cons, List.map_append, List.append_assoc]
+    obtain ⟨x, xs, hx, hxs⟩ : ∃ x xs, (encNat γ).map WSym.tok = x :: xs ∧ x ≠ WSym.ssep := by
+      cases γ with
+      | zero => exact ⟨WSym.tok Tok.s, [], by rw [encNat]; rfl, by decide⟩
+      | succ m => exact ⟨WSym.tok Tok.u, (encNat m).map WSym.tok, by
+          rw [Proofs.Computability.Pds.Encode.encNat_succ, List.map_cons], by decide⟩
+    -- another letter
+    have h0 := step_k4_other w
+      (wska [] kb [] sb ((encNat γ).map WSym.tok
+        ++ ((ws.flatMap encNat).map WSym.tok ++ WSym.ssep :: rest)) [] [] ob [] acc) x hxs
+      (xs ++ ((ws.flatMap encNat).map WSym.tok ++ WSym.ssep :: rest))
+      (by rw [wska_at_cand, hx, List.cons_append])
+    -- moved aside, and written back in order with its terminator first
+    obtain ⟨w1, h1⟩ := moveNum_run (src := WStk.cand) (dst := WStk.npre) (self := WLbl.k5)
+      (cont := WLbl.k6) rfl (by decide) γ
+      ((ws.flatMap encNat).map WSym.tok ++ WSym.ssep :: rest)
+      { w with sym := some x }
+      (wska [] kb [] sb ((encNat γ).map WSym.tok
+        ++ ((ws.flatMap encNat).map WSym.tok ++ WSym.ssep :: rest)) [] [] ob [] acc) rfl
+    simp only [wska_at_npre, wska_cand, wska_npre, List.append_nil] at h1
+    have h2 := step_pushc (k := WStk.pbk) (x := WSym.sep) (L := WLbl.k6) (L' := WLbl.k7) rfl w1
+      (wska [] kb [] sb ((ws.flatMap encNat).map WSym.tok ++ WSym.ssep :: rest) [] [] ob
+        ((encNat γ).map WSym.tok).reverse acc)
+    simp only [wska_at_pbk, wska_pbk] at h2
+    have h3 := xfer_run (src := WStk.npre) (dst := WStk.pbk) (self := WLbl.k7)
+      (cont := WLbl.k4) (upd := fun w => { w with sym := none }) rfl (by decide)
+      ((encNat γ).map WSym.tok).reverse w1
+      (wska [] kb [] sb ((ws.flatMap encNat).map WSym.tok ++ WSym.ssep :: rest) [] [] ob
+        ((encNat γ).map WSym.tok).reverse (WSym.sep :: acc)) rfl
+    simp only [wska_at_pbk, wska_npre, wska_pbk, List.reverse_reverse,
+      List.length_reverse] at h3
+    -- and the rest of the word
+    obtain ⟨j4, w4, hj4, h4⟩ := ih (((encNat γ).map WSym.tok) ++ WSym.sep :: acc) rest
+      { sym := none, eq := w1.eq, hit := w1.hit }
+      (fun p hp => hLT p (List.mem_cons_of_mem γ hp))
+    have hres : letterStore ws.reverse ++ ((encNat γ).map WSym.tok ++ WSym.sep :: acc)
+        = letterStore (γ :: ws).reverse ++ acc := by
+      rw [letterStore_reverse_cons, recSyms, List.append_assoc, List.append_assoc,
+        List.singleton_append]
+    rw [hres] at h4
+    refine ⟨1 + (γ + 1) + 1 + (((encNat γ).map WSym.tok).length + 1) + j4, w4, ?_, ?_⟩
+    · have hlen : ((encNat γ).map WSym.tok).length = γ + 1 := by
+        rw [List.length_map, encNat, List.length_append, List.length_replicate,
+          List.length_singleton]
+      have hγ : γ + 1 ≤ LT := by
+        have := hLT γ (List.mem_cons_self ..)
+        rw [encNat, List.length_append, List.length_replicate, List.length_singleton] at this
+        omega
+      rw [hlen]
+      simp only [List.length_cons, Nat.succ_mul] at hj4 ⊢
+      omega
+    · rw [hsplit]
+      exact RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.one h0) h1)
+        (RunsTo.one h2)) h3) h4
+
+/-! ## The whole startup, from a canonical word
+
+The frame is dug down to the word, the count prefix skipped, the letters turned around, the
+turned-around word laid back where the base builder's frame wants it, and the frame rebuilt — then
+the base layer is built and the word driver runs. The trailer below the word (`outer`) is never
+read. -/
+
+theorem wordPrep_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (word : List Nat) (LT : Nat) (outer : List WSym) (w : WSt)
+    (hLT : ∀ γ ∈ word, (encNat γ).length ≤ LT) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ wordPrepBound (stateStore states).length (edgeStore A.edges).length LT
+            (letterStore word.reverse).length word.length ∧
+      RunsTo wProgram j
+        (wcfg .k0 w (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (stateStore states ++ WSym.ssep
+            :: (edgeStore A.edges ++ WSym.esep :: (wordSyms word ++ WSym.ssep :: outer))))
+          [] [] [] [] []))
+        (wcfg .b0 w' (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (stateStore states ++ WSym.ssep
+            :: (edgeStore A.edges ++ WSym.esep
+              :: (letterStore word.reverse ++ WSym.ssep :: outer)))) [] [] [] [] [])) := by
+  have hword : wordSyms word
+      = (encNat word.length).map WSym.tok ++ (word.flatMap encNat).map WSym.tok := by
+    rw [wordSyms, encListWith, List.map_append]
+  -- the frame, dug down to the word
+  obtain ⟨w0, h0⟩ := scanStore_run (src := WStk.cand) (dst := WStk.sbk) (self := WLbl.k0)
+    (cont := WLbl.k1) rfl (by decide) (stateStore states) (storeSyms_no_ssep _)
+    (stateStore states ++ WSym.ssep
+      :: (edgeStore A.edges ++ WSym.esep :: (wordSyms word ++ WSym.ssep :: outer))) w
+    (wska [] [] [] []
+      (stateStore states ++ WSym.ssep :: (stateStore states ++ WSym.ssep
+        :: (edgeStore A.edges ++ WSym.esep :: (wordSyms word ++ WSym.ssep :: outer))))
+      [] [] [] [] []) rfl
+  simp only [wska_at_sbk, wska_cand, wska_sbk, List.append_nil] at h0
+  obtain ⟨w1, h1⟩ := scanStore_run (src := WStk.cand) (dst := WStk.kbk) (self := WLbl.k1)
+    (cont := WLbl.k2) rfl (by decide) (stateStore states) (storeSyms_no_ssep _)
+    (edgeStore A.edges ++ WSym.esep :: (wordSyms word ++ WSym.ssep :: outer)) w0
+    (wska [] [] [] (stateStore states).reverse
+      (stateStore states ++ WSym.ssep
+        :: (edgeStore A.edges ++ WSym.esep :: (wordSyms word ++ WSym.ssep :: outer)))
+      [] [] [] [] []) rfl
+  simp only [wska_at_kbk, wska_cand, wska_kbk, List.append_nil] at h1
+  obtain ⟨w2, h2⟩ := scanSeq_run (src := WStk.cand) (dst := WStk.obk) (self := WLbl.k2)
+    (cont := WLbl.k3) rfl (by decide) (edgeStore A.edges) (storeSyms_no_esep _)
+    (wordSyms word ++ WSym.ssep :: outer) w1
+    (wska [] (stateStore states).reverse [] (stateStore states).reverse
+      (edgeStore A.edges ++ WSym.esep :: (wordSyms word ++ WSym.ssep :: outer)) [] [] []
+      [] []) rfl
+  simp only [wska_at_obk, wska_cand, wska_obk, List.append_nil] at h2
+  -- the count prefix, skipped: this input is already validated
+  obtain ⟨w3, h3⟩ := dropNum_run (src := WStk.cand) (self := WLbl.k3) (cont := WLbl.k4) rfl
+    word.length ((word.flatMap encNat).map WSym.tok ++ WSym.ssep :: outer) w2
+    (wska [] (stateStore states).reverse [] (stateStore states).reverse
+      (wordSyms word ++ WSym.ssep :: outer) [] [] (edgeStore A.edges).reverse [] [])
+    (by rw [wska_at_cand, hword, List.append_assoc])
+  rw [wska_cand] at h3
+  -- the letters, turned around
+  obtain ⟨j4, w4, hj4, h4⟩ := wordPrep_loop LT (stateStore states).reverse
+    (stateStore states).reverse (edgeStore A.edges).reverse word [] outer w3 hLT
+  simp only [List.append_nil] at h4
+  -- and laid back on the frame, in two order-preserving passes
+  have h5 := xfer_run (src := WStk.pbk) (dst := WStk.cbk) (self := WLbl.k8)
+    (cont := WLbl.k9) (upd := fun w => { w with sym := none }) rfl (by decide)
+    (letterStore word.reverse) w4
+    (wska [] (stateStore states).reverse [] (stateStore states).reverse
+      (WSym.ssep :: outer) [] [] (edgeStore A.edges).reverse [] (letterStore word.reverse)) rfl
+  simp only [wska_at_cbk, wska_pbk, wska_cbk, List.append_nil] at h5
+  have h6 := xfer_run (src := WStk.cbk) (dst := WStk.cand) (self := WLbl.k9)
+    (cont := WLbl.k10) (upd := fun w => { w with sym := none }) rfl (by decide)
+    (letterStore word.reverse).reverse { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska [] (stateStore states).reverse [] (stateStore states).reverse (WSym.ssep :: outer)
+      (letterStore word.reverse).reverse [] (edgeStore A.edges).reverse [] []) rfl
+  simp only [wska_at_cand, wska_cbk, wska_cand, List.reverse_reverse,
+    List.length_reverse] at h6
+  -- the frame, rebuilt
+  have h7 := step_pushc (k := WStk.cand) (x := WSym.esep) (L := WLbl.k10) (L' := WLbl.k11) rfl
+    { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska [] (stateStore states).reverse [] (stateStore states).reverse
+      (letterStore word.reverse ++ WSym.ssep :: outer) [] [] (edgeStore A.edges).reverse [] [])
+  simp only [wska_at_cand, wska_cand] at h7
+  have h8 := xfer_run (src := WStk.obk) (dst := WStk.cand) (self := WLbl.k11)
+    (cont := WLbl.k12) (upd := fun w => { w with sym := none }) rfl (by decide)
+    (edgeStore A.edges).reverse { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska [] (stateStore states).reverse [] (stateStore states).reverse
+      (WSym.esep :: (letterStore word.reverse ++ WSym.ssep :: outer)) [] []
+      (edgeStore A.edges).reverse [] []) rfl
+  simp only [wska_at_cand, wska_obk, wska_cand, List.reverse_reverse,
+    List.length_reverse] at h8
+  have h9 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.k12) (L' := WLbl.k13) rfl
+    { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska [] (stateStore states).reverse [] (stateStore states).reverse
+      (edgeStore A.edges ++ WSym.esep :: (letterStore word.reverse ++ WSym.ssep :: outer))
+      [] [] [] [] [])
+  simp only [wska_at_cand, wska_cand] at h9
+  have h10 := xfer_run (src := WStk.kbk) (dst := WStk.cand) (self := WLbl.k13)
+    (cont := WLbl.k14) (upd := fun w => { w with sym := none }) rfl (by decide)
+    (stateStore states).reverse { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska [] (stateStore states).reverse [] (stateStore states).reverse
+      (WSym.ssep :: (edgeStore A.edges ++ WSym.esep
+        :: (letterStore word.reverse ++ WSym.ssep :: outer))) [] [] [] [] []) rfl
+  simp only [wska_at_cand, wska_kbk, wska_cand, List.reverse_reverse,
+    List.length_reverse] at h10
+  have h11 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.k14) (L' := WLbl.k15) rfl
+    { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska [] [] [] (stateStore states).reverse
+      (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.esep
+        :: (letterStore word.reverse ++ WSym.ssep :: outer))) [] [] [] [] [])
+  simp only [wska_at_cand, wska_cand] at h11
+  have h12 := xfer_run (src := WStk.sbk) (dst := WStk.cand) (self := WLbl.k15)
+    (cont := WLbl.b0) (upd := fun w => { w with sym := none }) rfl (by decide)
+    (stateStore states).reverse { sym := none, eq := w4.eq, hit := w4.hit }
+    (wska [] [] [] (stateStore states).reverse
+      (WSym.ssep :: (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.esep
+        :: (letterStore word.reverse ++ WSym.ssep :: outer)))) [] [] [] [] []) rfl
+  simp only [wska_at_cand, wska_sbk, wska_cand, List.reverse_reverse,
+    List.length_reverse] at h12
+  have c0 := RunsTo.trans h0 h1
+  have c1 := RunsTo.trans c0 h2
+  have c2 := RunsTo.trans c1 h3
+  have c3 := RunsTo.trans c2 h4
+  have c4 := RunsTo.trans c3 h5
+  have c5 := RunsTo.trans c4 h6
+  have c6 := RunsTo.trans c5 (RunsTo.one h7)
+  have c7 := RunsTo.trans c6 h8
+  have c8 := RunsTo.trans c7 (RunsTo.one h9)
+  have c9 := RunsTo.trans c8 h10
+  have c10 := RunsTo.trans c9 (RunsTo.one h11)
+  have hchain := RunsTo.trans c10 h12
+  refine ⟨_, _, ?_, hchain⟩
+  simp only [wordPrepBound]
+  omega
+
+/-- **The whole startup-to-answer run, from a canonically encoded word.** The input is
+`Encode`'s own word — a unary count and self-delimiting unary letters — the declaration records
+(twice) and the frozen encoded edge store, with an untouched trailer below. **No reverse, no base
+layer and no masks are supplied**: the machine turns the word around, builds the base layer and
+runs the dynamic program, and what it leaves denotes `Obligation.leadTable` at every
+declaration. -/
+theorem canonWord_leadTable (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (word : List Nat)
+    (outer : List WSym) (w : WSt)
+    (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
+    (hSW : (letterStore word.reverse).length ≤ SW)
+    (hLT : ∀ γ ∈ word, (encNat γ).length ≤ LT)
+    (hcs : ∀ γ ∈ word, (encNat γ).length ≤ LT
+      ∧ (∀ q ∈ states, (edgeHead q γ).length ≤ WG ∧ (encState q).length ≤ KQ
+          ∧ (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length ≤ STL
+          ∧ (Obligation.edgesFrom A q γ).length ≤ ME
+          ∧ (storeSyms ((edgeMasks states A q γ).map maskToks)).length ≤ SLM
+          ∧ (∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+              ∧ (encListWith encState e.targets).length ≤ ST
+              ∧ (stateStore e.targets).length ≤ SS))
+      ∧ (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ
+      ∧ (∀ q ∈ states, ∀ e ∈ Obligation.edgesFrom A q γ,
+          e.targets = Saturation.canon states e.targets)
+      ∧ (∀ q ∈ states, (Obligation.edgesFrom A q γ).length ≤ K)) :
+    ∃ (j : Nat) (w' : WSt) (out : List (List (List Bool))),
+      j ≤ wordPrepBound (stateStore states).length (edgeStore A.edges).length LT
+            (letterStore word.reverse).length word.length
+          + (baseBound states.length (stateStore states).length KQ
+            + wordBound states.length NT ST (stateStore states).length SS KQ WG
+                (A.edges.map encEdge).length (edgeStore A.edges).length STL ME LT SLM SQ SP
+                (2 ^ states.length) K SW word.length) ∧
+      RunsTo wProgram j
+        (wcfg .k0 w (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (stateStore states ++ WSym.ssep
+            :: (edgeStore A.edges ++ WSym.esep :: (wordSyms word ++ WSym.ssep :: outer))))
+          [] [] [] [] []))
+        (whlt w' (wska [] [] (layerSyms out) []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ outer))
+          [] [] [] [] [])) ∧
+      out.length = states.length ∧
+      LayerDen states out (Obligation.tableLookup (Obligation.leadTable states A word)) ∧
+      LayerOK states out (2 ^ states.length) ∧ (∀ ms ∈ out, ms.Nodup) ∧
+      (layerSyms out).length
+        ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) := by
+  obtain ⟨j1, w1, hj1, h1⟩ := wordPrep_run states A word LT outer w hLT
+  obtain ⟨j2, w2, out, hj2, h2, hlen, hsem, hok, hnd, hsz⟩ :=
+    baseWord_leadTable states A NT ST SS KQ WG STL ME SLM SQ K LT SP SW word outer w1 hW hKQ
+      hSPcap hSW hcs
+  exact ⟨j1 + j2, w2, out, by omega, RunsTo.trans h1 h2, hlen, hsem, hok, hnd, hsz⟩
+
 end Silmaril.Proofs.Computability.Pds.Store

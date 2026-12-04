@@ -1128,19 +1128,90 @@ kept apart. Both two-letter runs are checked against `Obligation.leadTable` of t
 order, position by position, and the empty word against `baseTable`. `baseBound 3 11 3 = 1260`
 against 858 actual.
 
-### What this does not do
+## From a canonically encoded word
 
-**The word is still framed last letter first.** `letterStore word.reverse` is the convention, and
-the one startup pass **not** built is the one that turns `Encode`'s counted, record-delimited word
-— `(encListWith encNat word).map tok`: a length prefix, then one self-delimiting unary letter
-after another — around on the frame. That pass is a record-wise double move: per letter, its
-tokens to a scratch stack and back onto the target with the record's terminator pushed first,
-which preserves each letter's own symbol order while reversing the letters, so the target reads
-exactly `letterStore word.reverse`. It costs `2 * |encNat γ| + 4` transitions a letter plus the
-count prefix's `|word| + 1`. Named, not built.
+`Encode` writes a replacement word as `encListWith encNat`: a unary count, then one
+self-delimiting unary letter after another (`wordSyms`). The dynamic program reads the word right
+to left and the word driver consumes its frame front to back, so the startup turns the **letters**
+around while keeping **each letter's own token order** — a unary letter read backwards is a
+different letter.
 
-Beyond that, the saturation loop, the fixed point and the acceptance check are not built, and
-nothing here claims them.
+| phase | labels | what it does |
+| --- | --- | --- |
+| dig | `k0`–`k2` | the declaration records (both copies) and the frozen table parked |
+| skip | `k3` | the count prefix dropped — this input is already validated, nothing re-checks it |
+| turn | `k4`–`k7` | per letter: the look that finds another, the letter moved aside (its tokens reversed), its terminator written, the letter written back in order above the ones already turned |
+| lay | `k8`–`k9` | the turned-around word moved across in **two** passes, so the letters' order survives |
+| rebuild | `k10`–`k15` | the table and the records put back — then the base builder's first label |
+
+```
+wordPrepBound SM SL LT SW N = 4*SM + 2*SL + N*(2*LT + 3) + N + 2*SW + 13
+```
+
+`2 * LT + 3` transitions a letter, the look included; the count costs `N + 1`; the two
+order-preserving passes cost `2 * SW + 2`. The trailer below the word is never read.
+
+### The handoff, and what it is for
+
+The word must arrive **framed on its own** — a region terminated by the store mark. That is the
+handoff this offers a rule reader: an encoded rule's replacement word, sliced out and framed, is
+exactly this input, and `wordPrep_run` is the continuation to call. Slicing it out of an encoded
+rule record is *not* part of this pass.
+
+### The exact theorem
+
+```lean
+canonWord_leadTable states A … word outer w … :
+  ∃ j w' out, j ≤ wordPrepBound … + (baseBound … + wordBound …) ∧
+    RunsTo wProgram j
+      (.k0, stateStore states ‖ ssep ‖ stateStore states ‖ ssep
+              ‖ edgeStore A.edges ‖ esep ‖ wordSyms word ‖ ssep ‖ outer)
+      (halted, layerSyms out on `str`,
+        stateStore states ‖ ssep ‖ edgeStore A.edges ‖ outer on `cand`) ∧
+    out.length = states.length ∧
+    LayerDen states out (tableLookup (Obligation.leadTable states A word)) ∧
+    LayerOK states out (2 ^ states.length) ∧ (∀ ms ∈ out, ms.Nodup) ∧ …
+```
+
+Every input is encoded data the machine was handed. **No supplied reverse, no base layer, no
+masks, no intermediate layer.**
+
+### Computed
+
+| run | transitions | notes |
+| --- | --- | --- |
+| the **empty word** | 1029 | the count skipped, no letter, the base layer built |
+| one letter | 5345 | |
+| `[0, 1]` | 8104 | now in the word's **own** order |
+| `[1, 0]` | 8508 | the other order: different answer, different cost |
+| `[0, 1]` with a **trailer** below the word | 8104 | the *same* count; the trailer comes back symbol for symbol |
+| a **nonzero unary letter** over duplicate and dead declarations | 2233 | |
+
+`wordSyms [0,1] = u u s | s | u s` turns into `letterStore [0,1].reverse = u s sep s sep` — the
+letters swapped, `encNat 1 = u s` still `u s`. All three nontrivial runs are checked against
+`Obligation.leadTable` of the word itself, position by position.
+`wordPrepBound 11 57 2 5 2 = 197`.
+
+### The shortest path on from here — not claimed
+
+1. **A rule reader**: slicing the replacement word out of an encoded rule record (`moveRec`'s
+   shape); the handoff above is what it would feed.
+2. **Several targets per rule**: fold the targets' entries of the layer this run leaves with the
+   machine fold (`joinAll_machine`), which turns `satCandidates` for general rules into machine
+   output — today only one-target one-letter rules are covered.
+3. **One full round**: those candidates are what the existing union loop consumes
+   (`satStep_run`).
+4. **Finite capped iteration**: the round count that can change anything is bounded by
+   `candidateEdges`' length; what is missing is the stability test — comparing the table's record
+   count before and after a round is one pass over separated records — and a bounded repeat driven
+   by a unary counter on a spare stack.
+5. **Final acceptance**: `Checker.valid_reach_iff` reduces a valid query to a tabulated acceptance
+   check on the fixed point, which on the machine is one more scan of that table against the
+   query's encoded configuration.
+
+None of 1–5 is built, and nothing here claims them. No saturation loop, no fixed point, no
+reachability checker and no complexity-class claim.
+
 
 ## What a general round still needs
 
@@ -1203,7 +1274,10 @@ serialized layer to the next `LayerOK`/`LayerDen` layer with the frozen edge dat
 **replacement-word driver** that repeats that letter run over a framed encoded word — one layer at
 a time, the spent one discarded — proved against `Obligation.leadTable`, a **base layer builder**
 that writes the dynamic program's starting table from the declaration records with the same mask
-writer, every position of a repeated declaration set, joined to that driver in one run,
+writer, every position of a repeated declaration set, a **canonical-word startup** that skips the
+count, turns the letters around on the frame while keeping each letter's own unary order, and
+hands the result to that builder — so a whole suffix dynamic program runs from `Encode`'s own word
+with nothing Lean-computed supplied —
 explicit polynomial-in-storage transition bounds, and simulation
 theorems against the saturation set
 model, the obligation DP's own layer entry, and the charged cost model.
@@ -1217,9 +1291,10 @@ model, the obligation DP's own layer entry, and the charged cost model.
    inside the machine, and turned into the next layer. What is still given is the **base layer**
    (serialized, denoting `Obligation.baseTable`), and the word is framed last letter first: the
    pass that turns a canonically encoded word around on the frame is named, not built. The
-   several-target recursion is still the fold's, not a rule driver's. The **base layer is now
-   machine-built** from the declaration records; what remains at the boundary is the pass that
-   turns a canonically encoded word around on the frame.
+   several-target recursion is still the fold's, not a rule driver's. The base layer and the
+   **canonical word's preparation** are machine-built; what remains at the boundary is slicing a
+   replacement word out of an encoded **rule** record, and then the round, the capped iteration
+   and the acceptance check (the shortest path is spelled out above).
 2. **No saturation loop, no fixed point, no reachability checker.** One round, not
    `saturateFix`, and nothing here decides acceptance.
    [`Checker.valid_reach_iff`](pds-encoded-checker.md) is the semantic bridge this is all aimed

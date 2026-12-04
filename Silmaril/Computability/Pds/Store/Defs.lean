@@ -592,6 +592,38 @@ inductive WLbl where
   | bz2
   /-- and the layer laid on the store stack, in declaration order. -/
   | bz3
+  /-- **The canonical word, turned around on the frame**: the declaration records parked, -/
+  | k0
+  /-- the copy the masks are written against parked too, -/
+  | k1
+  /-- the frozen table parked, -/
+  | k2
+  /-- the word's count prefix skipped — this input is already validated, -/
+  | k3
+  /-- then, letter by letter: another one, or the word is spent, -/
+  | k4
+  /-- the letter moved aside, its own token order reversed, -/
+  | k5
+  /-- its record's terminator written first, -/
+  | k6
+  /-- and the letter written back in order, above the letters already turned around, -/
+  | k7
+  /-- the turned-around word moved off, -/
+  | k8
+  /-- and onto the frame — two passes, so the letters' order is preserved, -/
+  | k9
+  /-- then the table's mark, -/
+  | k10
+  /-- the table, -/
+  | k11
+  /-- the records' mark, -/
+  | k12
+  /-- the copy the masks are written against, -/
+  | k13
+  /-- the records' mark again, -/
+  | k14
+  /-- and the records the base builder reads. -/
+  | k15
   deriving DecidableEq, Repr
 
 set_option maxRecDepth 8000 in
@@ -609,7 +641,8 @@ instance : Fintype WLbl where
     .r7, .r8, .r9, .rx, .v0, .v1, .v2, .v3, .v4, .v5, .v6, .v7, .v8, .x2d, .g0, .g1, .g2, .g3,
     .g4, .g5, .g6, .g7, .g8, .g9, .g10, .g11, .g12, .g13, .g14, .g15, .g16, .g17, .g18, .g19,
     .g20, .g21, .g22, .b0, .b1, .b2, .b3, .b4, .b5, .b6, .b7, .b8, .b9, .b10, .b11, .b12,
-    .b13, .b14, .b15, .bz0, .bz1, .bz2, .bz3}
+    .b13, .b14, .b15, .bz0, .bz1, .bz2, .bz3, .k0, .k1, .k2, .k3, .k4, .k5, .k6, .k7, .k8,
+    .k9, .k10, .k11, .k12, .k13, .k14, .k15}
   complete := by intro x; cases x <;> decide
 
 instance : Inhabited WLbl := ⟨.cmp⟩
@@ -756,6 +789,18 @@ def dropNum (src : WStk) (self cont : WLbl) : TM2.Stmt wAlph WLbl WSt :=
       (TM2.Stmt.branch (fun w => w.sym == some (.tok .s))
         (TM2.Stmt.goto fun _ => cont)
         (TM2.Stmt.goto fun _ => self)))
+
+/-- Move one **unary number** of `src` to `dst`, its terminator included — so a letter of a
+canonically encoded word is moved with its own token order reversed, and the terminator is kept.
+At the end of `src` continue at `cont`. -/
+def moveNum (src dst : WStk) (self cont : WLbl) : TM2.Stmt wAlph WLbl WSt :=
+  TM2.Stmt.pop src (fun w v => { w with sym := v })
+    (TM2.Stmt.branch (fun w => w.sym.isNone)
+      (TM2.Stmt.goto fun _ => cont)
+      (TM2.Stmt.push dst (fun w => w.sym.getD .sep)
+        (TM2.Stmt.branch (fun w => w.sym == some (.tok .s))
+          (TM2.Stmt.goto fun _ => cont)
+          (TM2.Stmt.goto fun _ => self))))
 
 /-- Drop one record of `src`, its separator included, and continue at `cont`: how an
 append-if-absent is undone when the lookup's answer was the only thing wanted. -/
@@ -1245,6 +1290,33 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .bz1 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .bz2)
   | .bz2 => xfer .sbk .cand .bz2 .bz3 (fun w => { w with sym := none })
   | .bz3 => xfer .cbk .str .bz3 .g0 (fun w => { w with sym := none })
+  -- **The canonical word, turned around.** `Encode` writes a replacement word as a unary count
+  -- and then one self-delimiting unary letter after another; the dynamic program reads it right
+  -- to left. This moves each letter aside and writes it back above the ones already turned
+  -- around — so the letters end up reversed while **each letter's own token order is kept** —
+  -- and hands the result to the base layer builder.
+  | .k0 => scanStore .cand .sbk .k0 .k1
+  | .k1 => scanStore .cand .kbk .k1 .k2
+  | .k2 => scanSeq .cand .obk .k2 .k3
+  | .k3 => dropNum .cand .k3 .k4
+  | .k4 => TM2.Stmt.pop .cand (fun w v => { w with sym := v })
+      (TM2.Stmt.branch (fun w => w.sym.isNone)
+        (TM2.Stmt.goto fun _ => .k8)
+        (TM2.Stmt.push .cand (fun w => w.sym.getD .sep)
+          (TM2.Stmt.branch (fun w => w.sym == some .ssep)
+            (TM2.Stmt.goto fun _ => .k8)
+            (TM2.Stmt.goto fun _ => .k5))))
+  | .k5 => moveNum .cand .npre .k5 .k6
+  | .k6 => TM2.Stmt.push .pbk (fun _ => .sep) (TM2.Stmt.goto fun _ => .k7)
+  | .k7 => xfer .npre .pbk .k7 .k4 (fun w => { w with sym := none })
+  | .k8 => xfer .pbk .cbk .k8 .k9 (fun w => { w with sym := none })
+  | .k9 => xfer .cbk .cand .k9 .k10 (fun w => { w with sym := none })
+  | .k10 => TM2.Stmt.push .cand (fun _ => .esep) (TM2.Stmt.goto fun _ => .k11)
+  | .k11 => xfer .obk .cand .k11 .k12 (fun w => { w with sym := none })
+  | .k12 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .k13)
+  | .k13 => xfer .kbk .cand .k13 .k14 (fun w => { w with sym := none })
+  | .k14 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .k15)
+  | .k15 => xfer .sbk .cand .k15 .b0 (fun w => { w with sym := none })
 
 /-- **The store machine, bundled.** The key stack is the input and the store is the output:
 the operations are run from an explicit configuration, and what they leave on `str` is the
@@ -1746,6 +1818,19 @@ def letterBound (W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K : Nat) : Nat :
 positions holding that **same tagged state**, which is every repeated declaration of it. -/
 def baseStores (states : List (Nat ⊕ Nat)) : List (List (List Bool)) :=
   states.map fun q => [maskFor states [q]]
+
+/-- **The canonically encoded replacement word**, as `Encode` writes it, in tokens: a unary count
+and then one self-delimiting unary letter after another. This is the input the word startup takes;
+`letterStore` is what it turns that into. -/
+def wordSyms (word : List Nat) : List WSym := (encListWith encNat word).map WSym.tok
+
+/-- **Turning the canonical word around**: the frame dug down to the word, the count prefix
+skipped, one letter moved aside and written back per letter — `2 * LT + 3` transitions a letter,
+the look that finds another included — the turned-around word laid back on the frame in two
+order-preserving passes, and the frame rebuilt. `SW` is the turned-around word's symbols and `N`
+the word's length. -/
+def wordPrepBound (SM SL LT SW N : Nat) : Nat :=
+  4 * SM + 2 * SL + N * (2 * LT + 3) + N + 2 * SW + 13
 
 /-- **One declaration of the base layer**: the records duplicated and put back, the declaration
 read and laid down as a one-element obligation set, the mask written by the same writer the edge
