@@ -2147,6 +2147,11 @@ table parked — the same look that takes a letter finds none — then the spare
 table and the records handed back. -/
 def wordFinishBound (SM SL SP : Nat) : Nat := SP + 3 * SM + 2 * SL + 10
 
+/-- **The word spent, up to the finish's dispatch**: the frame rebuilt one last time and the look
+that finds no letter left. What follows is either the halt — the finish above — or the route into
+the target step, when the frame carries the rule continuation's mark. -/
+def wordPreBound (SM SL SP : Nat) : Nat := SP + SM + SL + 4
+
 /-- **A whole replacement word**: one letter run per letter, then the finish. Polynomial in the
 serialized inputs and the word's length, with the single exponential the canonical store cap
 already carries inside `layerBound`. -/
