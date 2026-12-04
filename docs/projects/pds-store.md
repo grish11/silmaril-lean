@@ -890,24 +890,94 @@ Every run ends with the sequence on the store stack, the declaration records and
 back on the candidate stack, and every borrowed stack empty. `seqBound 3 2 7 11 7 3 20 5 52 24 3
 1 12 22 = 8201` against 2597 actual.
 
-### The handoff to the layer run, and what is missing
+### Two exits
 
-The producer's output is **syntactically** the layer run's input: `layer_machine`'s configuration
-and its `hSQ` are stated in the same expression,
-`maskSeqSyms (states.map fun q => edgeMasks states A q γ)`. What is not proved is the transport
-between them: this run halts with the sequence on the **store** stack and the frame on the
-candidate stack, while the layer run starts at `.y0` with the sequence on the **candidate** stack,
-below the frozen previous layer and above two sequence marks. Two passes preserve a stack's order
-(`str → obk → cand`), so the exit edit is: in place of `.r9`'s halt, push the two sequence marks,
-move the sequence across in two passes, push the layer's mark, lift the frozen previous layer —
-carried in `rest` — on top, and go to `.y0` instead of halting. That is
-`2 * SQ + (layerSyms stores).length + 4` more transitions. It is not claimed: it is not proved.
+The look at `.rx`, where the finished sequence is read, reads the frame. With nothing below the
+sequence the machine hands the frozen table and the declaration records back and **halts** — the
+standalone producer above. With the producer's exit mark (`lmark`) there, the sequence is handed
+to the layer run in the same machine, which is the next section.
 
-### What a whole suffix DP still needs
+## A whole letter, end to end, in one machine
 
-One letter's sequence is produced and one letter's layer is built, but the two are not composed
-(above), and the **per-letter** loop that drives one layer run per letter of a replacement word
-(`Obligation.leadTable`) is not built.
+The one-letter dataflow, closed. What goes in on the candidate stack:
+
+```
+stateStore states ‖ ssep ‖ edgeStore A.edges ‖ esep ‖ stateStore states ‖ ssep
+  ‖ keySyms (encNat γ) ‖ ssep ‖ esep ‖ lmark ‖ layerSyms stores ‖ esep ‖ rest
+```
+
+— the declaration records (twice: the copy handed back and the copy the loop reads), the frozen
+encoded edge store, the encoded current letter, and the previous serialized layer. **No edge
+masks.** What comes out: `layerSyms out` on the store stack, with `LayerOK`, `LayerDen` and the
+`Nodup`/cap invariants re-established, and the frame holding the spent layer, a mark, the
+declaration records and the frozen edge store — reusable for the pending letters, which ride in
+`rest` and are read by no label of either run.
+
+### The transfer, counted
+
+| label | pass | cost |
+| --- | --- | --- |
+| `rx` | the look that reads what the frame wants done with the sequence | 1 |
+| `v0` | the frozen previous layer off the frame | `SP + 1` |
+| `v1`–`v3` | the table and the declaration records below the marks | `SL + SM + 3` |
+| `v4` | the two sequence marks, and the mark below the spent layer | 1 |
+| `v5`–`v6` | the sequence moved `str → obk → cand` — **two** passes, so its order survives | `2 * SQ + 2` |
+| `v7`–`v8` | the layer's mark, and the previous layer back on top | `SP + 2` |
+
+```
+seqHandoffBound SM SL SP SQ = 2*SP + 2*SQ + SL + SM + 11
+letterBound … = W * seqStepBound … + seqFinishBound … + seqHandoffBound SM SL SP SQ
+                  + layerBound W NB SP SQ K W
+```
+
+The configuration `v8` ends in is exactly `layer_machine`'s entry, so the per-letter semantics
+and the canonical caps are the layer run's own — reused, not reproved.
+
+### The exact theorems
+
+```lean
+letter_machine states A stores ent γ … rest w (hW) (hKQ) (hq) (hSQ) (hlenS) (hok) (hden) (hcan) (hK) :
+  ∃ j w' out, j ≤ letterBound … ∧
+    RunsTo wProgram j
+      (.p0, the frame above)
+      (halted, layerSyms out on `str`,
+        layerSyms stores ‖ esep ‖ stateStore states ‖ ssep ‖ edgeStore A.edges ‖ rest on `cand`) ∧
+    out.length = states.length ∧
+    LayerDen states out (…) ∧ LayerOK states out (2 ^ states.length) ∧ …
+
+letter_table states A tab γ … :
+  … ∧ LayerDen states out (Obligation.tableLookup (Obligation.layer states A tab γ)) ∧ …
+```
+
+`letter_table` is the same run stated over a table: every declaration's entry has exactly the
+members `Obligation.layer` gives it, which is both the denotation and the next letter's input
+invariant.
+
+### Computed
+
+| run | transitions | from |
+| --- | --- | --- |
+| three declarations, the base layer, letter `0` | 4110 | raw encoded edge records |
+| the next letter on the **previous run's own output layer** | 2937 | raw encoded edge records |
+| a **repeated declaration** | 3897 | raw encoded edge records |
+| **no declarations at all** | 138 | raw encoded edge records |
+
+Each ends with the next layer on the store stack, the spent layer and the frozen edge data in the
+frame, and every borrowed stack empty; the first is checked against `Obligation.layer` position by
+position. The handoff itself is 153 transitions of the first run, and
+`letterBound 3 2 8 11 7 3 12 6 57 16 3 1 12 22 15 1 3 = 118620` against 4110 actual — the slack
+is the `2 ^ |states|` cap inside `layerBound`.
+
+### What a word driver still needs
+
+The letter run's output is a legal input for the next letter's *layer* run, and the frame it
+leaves is unambiguous (that is what the mark below the spent layer is for). What is **not** built
+is the driver that closes the circle: per letter it must drop the spent layer (two passes),
+duplicate the declaration records the producer consumes (one pass, `scanStore2`'s shape), take the
+next letter's record off a framed word in `rest`, and move the new layer from the store stack into
+the frame below a fresh exit mark (two passes, to preserve order). Each is a pass with a lemma
+shape already here; the induction would be against `Obligation.leadTable`. Not built, and nothing
+claims it.
 
 ## What a general round still needs
 
@@ -964,19 +1034,21 @@ matching record at a time, and emits exactly the slot a layer entry run reads, a
 **per-declaration driver** that runs that builder over the declaration records themselves —
 building each tagged head at runtime from the next record and a reusable copy of the letter, and
 emitting the whole `maskSeqSyms` sequence, one slot per declaration in declaration order, with
-the frozen store and the records handed back — explicit
-polynomial-in-storage transition bounds, and simulation
+the frozen store and the records handed back — that producer's finish **routed into the layer run
+in the same machine**, so a whole letter is one run from encoded edge records and a previous
+serialized layer to the next `LayerOK`/`LayerDen` layer with the frozen edge data reusable,
+explicit polynomial-in-storage transition bounds, and simulation
 theorems against the saturation set
 model, the obligation DP's own layer entry, and the charged cost model.
 
 **Not** claimed:
 
 1. **Only one rule class generates on the machine.** One target, a one-letter replacement word.
-   A whole one-letter layer is machine-built, and the whole one-letter **mask sequence** is now
-   produced from the frozen edge store and the declaration records rather than supplied — with no
-   precomputed masks and no Lean-built heads. What is missing is the **transport** that feeds the
-   producer's output into the layer run in one `RunsTo` (the exit edit is spelled out above) and
-   the per-letter loop over a replacement word. The first layer is still given.
+   A whole **letter** is now one machine run: the mask sequence is produced from the frozen edge
+   store and the declaration records — no precomputed masks, no Lean-built heads — handed across
+   inside the machine, and turned into the next layer. What is missing is the **word driver** that
+   repeats that run per letter of a replacement word (`Obligation.leadTable`); the passes it needs
+   are listed above. The first layer is still given.
 2. **No saturation loop, no fixed point, no reachability checker.** One round, not
    `saturateFix`, and nothing here decides acceptance.
    [`Checker.valid_reach_iff`](pds-encoded-checker.md) is the semantic bridge this is all aimed

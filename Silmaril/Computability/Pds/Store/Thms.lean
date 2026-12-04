@@ -1385,14 +1385,9 @@ The output is **exactly** the sequence a layer run reads: `maskSeqSyms` of every
 `edgeMasks`, the expression `layer_machine`'s input is stated in. No mask is supplied: every mask
 in it is written by the converter from a record of the store the machine was handed.
 
-Composing the two is one transport away, and the transport is the only thing missing: the
-producer halts with the sequence on the **store** stack and the frame on the candidate stack,
-while the layer run starts at `.y0` with the sequence on the **candidate** stack, below the
-frozen previous layer and above the two sequence marks. Two passes preserve a stack's order
-(`str → obk → cand`), so the exit edit is: in place of `.r9`'s halt, push the two sequence marks,
-move the sequence across in two passes, push the layer's mark, lift the frozen previous layer —
-carried in `rest` — on top, and go to `.y0`. It costs `2 * SQ + (layerSyms stores).length + 4`
-more transitions; it is not claimed here, because it is not proved here. -/
+This is the **halting** exit: the look the finished sequence is read at finds nothing below it
+in the frame. With the producer's exit mark there instead, the same look hands the sequence to
+the layer run in this machine — `letter_machine` below. -/
 theorem maskSeq_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (γ : Nat)
     (NT ST SS KQ WG STL ME SLM SQ : Nat) (rest : List WSym) (w : WSt)
     (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
@@ -1404,7 +1399,8 @@ theorem maskSeq_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Na
       ∧ (∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
           ∧ (encListWith encState e.targets).length ≤ ST
           ∧ (stateStore e.targets).length ≤ SS))
-    (hSQ : (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ) :
+    (hSQ : (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ)
+    (hrest : ∀ x ∈ rest.head?, x ≠ WSym.lmark) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ seqBound states.length NT ST (stateStore states).length SS KQ WG
             (A.edges.map encEdge).length (edgeStore A.edges).length STL ME
@@ -1418,7 +1414,7 @@ theorem maskSeq_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Na
         (whlt w' (wska [] [] (maskSeqSyms (states.map fun q => edgeMasks states A q γ)) []
           (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ rest)) [] [] [] [] [])) :=
   Proofs.Computability.Pds.Store.maskSeq_machine states A γ NT ST SS KQ WG STL ME SLM SQ rest
-    w hW hKQ hq hSQ
+    w hW hKQ hq hSQ hrest
 
 /-! ### The charge
 
@@ -1431,7 +1427,152 @@ exponential in this file comes from, and no reachability or complexity-class cla
 theorem seqBound_def (W NT ST SM SS KQ WG N SL STL M LT SLM SQ : Nat) :
     seqBound W NT ST SM SS KQ WG N SL STL M LT SLM SQ
       = W * seqStepBound W NT ST SM SS KQ WG N SL STL M LT SLM
-        + seqFinishBound SM SL LT SLM SQ := rfl
+        + seqFinishBound SM SL LT SLM SQ + seqHaltBound SM SL := rfl
+
+/-! ## A whole letter, end to end, in one machine
+
+The producer's true finish is **routed into the layer run**, in the same `FinTM2`. The look the
+finished sequence is read at (`.rx`) reads the frame: with the producer's exit mark below the
+frozen previous layer, the sequence is handed over instead of halting.
+
+The handoff is `2 * SP + 2 * SQ + SL + SM + 11` transitions of this machine, counted in the
+bound — the previous layer taken off the frame, the table and the declaration records put below
+the marks the layer run reads, the sequence moved across in **two** passes (which is what
+preserves its order), and the previous layer laid back on top. Nothing is moved from outside.
+
+What goes in: the declaration records (twice — the copy handed back and the copy the loop reads),
+the encoded letter, the frozen encoded edge store, and the previous serialized layer. **No edge
+masks.** What comes out: the next layer, serialized in the same representation, with `LayerOK`
+and `LayerDen` re-established, and the frozen edge store and the declaration records back in the
+frame. The pending word rides in `rest`, which no label of either run reads — that is the input
+convention a word driver, or the eventual query reader, is to use.
+
+The per-letter semantics and the canonical caps are the layer run's own (`layer_machine`,
+`layer_table`), reused rather than reproved. -/
+
+/-- **The handoff**, on its own: the exact transfer, and the exact configuration it ends in,
+which is `layer_machine`'s entry. -/
+theorem seqHandoff_run (sms tbl prev rest seq : List WSym) (w : WSt)
+    (hprev : ∀ x ∈ prev, x ≠ WSym.esep) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ 2 * prev.length + 2 * seq.length + tbl.length + sms.length + 11 ∧
+      RunsTo wProgram j
+        (wcfg .rx w (wska [] tbl.reverse seq sms.reverse
+          (WSym.lmark :: (prev ++ WSym.esep :: rest)) [] [] [] [] []))
+        (wcfg .y0 w' (wska [] [] [] []
+          (prev ++ WSym.esep :: (seq ++ WSym.esep :: WSym.esep :: WSym.esep
+            :: (sms ++ WSym.ssep :: (tbl ++ rest)))) [] [] [] [] [])) :=
+  Proofs.Computability.Pds.Store.seqHandoff_run sms tbl prev rest seq w hprev
+
+/-- **One letter, end to end.** From the declaration records, the encoded letter, the frozen edge
+store and the previous serialized layer — with no supplied edge masks — to the next layer, in one
+`RunsTo`, with the frozen edge data reusable in the frame it comes back in. -/
+theorem letter_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (stores : List (List (List Bool))) (ent : (Nat ⊕ Nat) → List (List (Nat ⊕ Nat)))
+    (γ : Nat) (NT ST SS KQ WG STL ME SLM SQ NB K : Nat) (rest : List WSym) (w : WSt)
+    (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hq : ∀ q ∈ states, (edgeHead q γ).length ≤ WG ∧ (encState q).length ≤ KQ
+      ∧ (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length ≤ STL
+      ∧ (Obligation.edgesFrom A q γ).length ≤ ME
+      ∧ (storeSyms ((edgeMasks states A q γ).map maskToks)).length ≤ SLM
+      ∧ (∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+          ∧ (encListWith encState e.targets).length ≤ ST
+          ∧ (stateStore e.targets).length ≤ SS))
+    (hSQ : (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ)
+    (hlenS : stores.length = states.length) (hok : LayerOK states stores NB)
+    (hden : LayerDen states stores ent)
+    (hcan : ∀ q ∈ states, ∀ e ∈ Obligation.edgesFrom A q γ,
+      e.targets = Saturation.canon states e.targets)
+    (hK : ∀ q ∈ states, (Obligation.edgesFrom A q γ).length ≤ K) :
+    ∃ (j : Nat) (w' : WSt) (out : List (List (List Bool))),
+      j ≤ letterBound states.length NT ST (stateStore states).length SS KQ WG
+            (A.edges.map encEdge).length (edgeStore A.edges).length STL ME
+            (encNat γ).length SLM SQ (layerSyms stores).length NB K ∧
+      RunsTo wProgram j
+        (wcfg .p0 w (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.esep
+            :: (stateStore states ++ WSym.ssep
+              :: (keySyms (encNat γ) ++ WSym.ssep :: WSym.esep
+                :: WSym.lmark :: (layerSyms stores ++ WSym.esep :: rest))))) [] []
+          [] [] []))
+        (whlt w' (wska [] [] (layerSyms out) []
+          (layerSyms stores ++ WSym.esep
+            :: (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ rest)))
+          [] [] [] [] [])) ∧
+      out.length = states.length ∧
+      LayerDen states out (fun q => ((Obligation.edgesFrom A q γ).flatMap fun e =>
+        Obligation.joinAll states ent e.targets (Obligation.joinStart states)).dedup) ∧
+      LayerOK states out (2 ^ states.length) ∧ (∀ ms ∈ out, ms.Nodup) ∧
+      (layerSyms out).length
+        ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) :=
+  Proofs.Computability.Pds.Store.letter_machine states A stores ent γ NT ST SS KQ WG STL ME
+    SLM SQ NB K rest w hW hKQ hq hSQ hlenS hok hden hcan hK
+
+/-- **And against `Obligation.layer` itself.** Every declaration's entry in the layer the machine
+leaves has exactly the members `Obligation.layer states A tab γ` gives it, pointwise — which is
+`LayerDen`, the input invariant of the next letter's run, so the output needs no sorting and no
+re-encoding to be fed back in. -/
+theorem letter_table (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (tab : Obligation.Table (Nat ⊕ Nat)) (γ : Nat)
+    (NT ST SS KQ WG STL ME SLM SQ NB K : Nat) (rest : List WSym) (w : WSt)
+    (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hq : ∀ q ∈ states, (edgeHead q γ).length ≤ WG ∧ (encState q).length ≤ KQ
+      ∧ (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length ≤ STL
+      ∧ (Obligation.edgesFrom A q γ).length ≤ ME
+      ∧ (storeSyms ((edgeMasks states A q γ).map maskToks)).length ≤ SLM
+      ∧ (∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+          ∧ (encListWith encState e.targets).length ≤ ST
+          ∧ (stateStore e.targets).length ≤ SS))
+    (hSQ : (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ)
+    (hcanon : ∀ p, ∀ T ∈ Obligation.tableLookup tab p, T = Saturation.canon states T)
+    (hNB : ∀ p, (Obligation.tableLookup tab p).length ≤ NB)
+    (hcan : ∀ q ∈ states, ∀ e ∈ Obligation.edgesFrom A q γ,
+      e.targets = Saturation.canon states e.targets)
+    (hK : ∀ q ∈ states, (Obligation.edgesFrom A q γ).length ≤ K) :
+    ∃ (j : Nat) (w' : WSt) (out : List (List (List Bool))),
+      j ≤ letterBound states.length NT ST (stateStore states).length SS KQ WG
+            (A.edges.map encEdge).length (edgeStore A.edges).length STL ME
+            (encNat γ).length SLM SQ (layerSyms (layerStores states tab)).length NB K ∧
+      RunsTo wProgram j
+        (wcfg .p0 w (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.esep
+            :: (stateStore states ++ WSym.ssep
+              :: (keySyms (encNat γ) ++ WSym.ssep :: WSym.esep
+                :: WSym.lmark
+                  :: (layerSyms (layerStores states tab) ++ WSym.esep :: rest))))) [] []
+          [] [] []))
+        (whlt w' (wska [] [] (layerSyms out) []
+          (layerSyms (layerStores states tab) ++ WSym.esep
+            :: (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ rest)))
+          [] [] [] [] [])) ∧
+      out.length = states.length ∧
+      LayerDen states out (Obligation.tableLookup (Obligation.layer states A tab γ)) ∧
+      LayerOK states out (2 ^ states.length) ∧ (∀ ms ∈ out, ms.Nodup) ∧
+      (layerSyms out).length
+        ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) :=
+  Proofs.Computability.Pds.Store.letter_table states A tab γ NT ST SS KQ WG STL ME SLM SQ NB K
+    rest w hW hKQ hq hSQ hcanon hNB hcan hK
+
+/-- **The charge, split.** The producer, the handoff and the layer run, each counted. The only
+exponential is the one the canonical cap already carries inside `layerBound`. -/
+theorem letterBound_def (W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K : Nat) :
+    letterBound W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K
+      = W * seqStepBound W NT ST SM SS KQ WG N SL STL M LT SLM
+        + seqFinishBound SM SL LT SLM SQ + seqHandoffBound SM SL SP SQ
+        + layerBound W NB SP SQ K W := rfl
+
+/-! ### What a word driver still needs
+
+The letter run's output is a legal input for the next letter's *layer* run, and the frame it
+leaves is unambiguous — the spent layer, a mark, the declaration records, the frozen table, then
+`rest` — which is why the mark is pushed. What is **not** built is the driver that closes that
+circle: per letter it must drop the spent layer (two passes), duplicate the declaration records
+the producer consumes (one pass, `scanStore2`'s shape), take the next letter's record off a framed
+word in `rest`, and move the new layer from the store stack into the frame below a fresh exit mark
+(two passes, to preserve order). Each is a pass with a lemma shape already in this file; the
+induction would be against `Obligation.leadTable`. It is not built, and nothing here claims it. -/
 
 
 /-! ## The simulation

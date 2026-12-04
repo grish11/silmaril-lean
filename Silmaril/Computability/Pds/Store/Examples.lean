@@ -1073,10 +1073,11 @@ def qobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (γ : Nat)
 
 /-! ### One declaration
 
-Nine hundred and sixty-seven transitions: the slot run of the previous section, plus the driver's
-own two passes over the frame and the pass that lays the sequence down in order. -/
+Nine hundred and sixty-eight transitions: the slot run of the previous section, plus the driver's
+own two passes over the frame, the pass that lays the sequence down in order, and the look that
+finds nothing below it in the frame — so the sequence is all that was asked for. -/
 
-example : qobs [Sum.inl 1] sA 0 967 = some (true, true, true, true) := by decide
+example : qobs [Sum.inl 1] sA 0 968 = some (true, true, true, true) := by decide
 
 /-! ### Three declarations, a dead slot, and tagged equal indexes
 
@@ -1090,18 +1091,18 @@ example : jstates.map (fun q => edgeMasks jstates sA q 0)
     = [[[false, true, false], [false, true, true], [false, false, false]], [],
       [[false, true, true]]] := by decide
 
-example : qobs jstates sA 0 2597 = some (true, true, true, true) := by decide
+example : qobs jstates sA 0 2598 = some (true, true, true, true) := by decide
 
 /-! ### A letter no edge reads
 
 Every declaration's scan passes over the whole store and matches nothing: three empty slots, in
-sixteen hundred and nine transitions — and the sequence is still one slot per declaration. -/
+sixteen hundred and ten transitions — and the sequence is still one slot per declaration. -/
 
 example : jstates.map (fun q => edgeMasks jstates sA q 2) = [[], [], []] := by decide
 
 example : (maskSeqSyms (jstates.map fun q => edgeMasks jstates sA q 2)).length = 6 := by decide
 
-example : qobs jstates sA 2 1609 = some (true, true, true, true) := by decide
+example : qobs jstates sA 2 1610 = some (true, true, true, true) := by decide
 
 /-! ### A repeated declaration
 
@@ -1112,7 +1113,7 @@ third declaration's slot sets both of its bits. -/
 example : dstates.map (fun q => edgeMasks dstates sA q 0)
     = [[], [], [[true, true, false], [true, true, false], [false, false, false]]] := by decide
 
-example : qobs dstates sA 0 2221 = some (true, true, true, true) := by decide
+example : qobs dstates sA 0 2222 = some (true, true, true, true) := by decide
 
 /-! ### The charge
 
@@ -1122,7 +1123,90 @@ inputs. -/
 
 example : (maskSeqSyms (jstates.map fun q => edgeMasks jstates sA q 0)).length = 22 := by decide
 
-example : seqBound jstates.length 2 7 11 7 3 20 5 52 24 3 1 12 22 = 8201 := by decide
+example : seqBound jstates.length 2 7 11 7 3 20 5 52 24 3 1 12 22 = 8202 := by decide
+
+
+/-! ## A whole letter, end to end, in one machine
+
+The producer's finish is **routed into the layer run**: with the producer's exit mark below the
+frozen previous layer in the frame, the look the finished sequence is read at hands it over
+instead of halting. What goes in is the declaration records, the encoded letter, the frozen edge
+store and the previous serialized layer — **no edge masks** — and what comes out is the next
+layer. Nothing moves the intermediate sequence from outside these runs. -/
+
+/-- The run: the declaration records, the frozen store, the records still to come, the letter,
+an empty accumulator, and then the producer's exit mark with the frozen previous layer behind
+it. -/
+def centry (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (γ : Nat)
+    (stores : List (List (List Bool))) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .p0 wStart (wska [] [] [] []
+    (stateStore sts ++ WSym.ssep :: (edgeStore A.edges ++ WSym.esep
+      :: (stateStore sts ++ WSym.ssep
+        :: (keySyms (encNat γ) ++ WSym.ssep :: WSym.esep
+          :: WSym.lmark :: (layerSyms stores ++ WSym.esep :: []))))) [] [] [] [] [])
+
+/-- What we observe at the halt: that the store stack holds the **next layer**, that the frame
+holds the spent layer, its mark, the declaration records and the frozen edge store — reusable for
+the pending letters — and that every borrowed stack is empty. -/
+def cobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (γ : Nat)
+    (stores : List (List (List Bool))) (n : Nat) : Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (centry sts A γ stores)).map fun c =>
+    (c.l.isNone, c.stk WStk.str == layerSyms (layerMasks sts A γ stores),
+      c.stk WStk.cand == layerSyms stores ++ WSym.esep
+        :: (stateStore sts ++ WSym.ssep :: edgeStore A.edges),
+      c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
+        && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
+        && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
+
+/-! ### One letter from raw edge records
+
+Three declarations, the base layer, and the letter `0`: four thousand one hundred and ten
+transitions take the machine from **encoded edge records** to the next layer — the mask sequence
+produced, handed across in a hundred and fifty-three transitions of this machine, and the layer
+run performed. No `edgeMasks` is supplied anywhere in the input. -/
+
+example : cobs jstates lA2 0 (layerStores jstates ltab0) 4110
+    = some (true, true, true, true) := by decide
+
+/-- And the layer it computes is `Obligation.layer`'s, position by position. -/
+example : (layerMasks jstates lA2 0 (layerStores jstates ltab0)).map
+    (fun ms => ms.map (maskOf jstates))
+    = [[[Sum.inr 0, Sum.inr 1], [Sum.inr 0], []], [[Sum.inr 1]], []] := by decide
+
+example : ((layerMasks jstates lA2 0 (layerStores jstates ltab0)).map
+    (fun ms => ms.map (maskOf jstates))).zip
+      ((Obligation.layer jstates lA2 ltab0 0).map (fun p => p.2))
+    |>.all (fun p => p.1.all (fun T => T ∈ p.2) && p.2.all (fun T => T ∈ p.1)) := by decide
+
+/-! ### The next letter, on the layer the last run produced
+
+The second letter's run is given the **first run's own output layer**, serialized in the same
+representation: two thousand nine hundred and thirty-seven transitions, again from the raw edge
+records. -/
+
+example : cobs jstates lA2 1 (layerMasks jstates lA2 0 (layerStores jstates ltab0)) 2937
+    = some (true, true, true, true) := by decide
+
+/-! ### Duplicate declarations, and no declarations at all
+
+A declaration list that repeats a state gives that state's two positions the same slot and the
+same entry; an **empty** declaration list produces an empty sequence and an empty layer in a
+hundred and thirty-eight transitions, the handoff included. -/
+
+example : cobs dstates dupA 0 (layerStores dstates (Obligation.baseTable dstates)) 3897
+    = some (true, true, true, true) := by decide
+
+example : cobs [] lA2 0 [] 138 = some (true, true, true, true) := by decide
+
+/-! ### The charge
+
+The producer, the handoff and the layer run, each counted. The handoff is exactly
+`2 * SP + 2 * SQ + SL + SM + 11` transitions — a hundred and fifty-three here — and the only
+exponential is the one the canonical store cap already carries inside `layerBound`. -/
+
+example : seqHandoffBound 11 57 15 22 = 153 := by decide
+
+example : letterBound 3 2 8 11 7 3 12 6 57 16 3 1 12 22 15 1 3 = 118620 := by decide
 
 
 end Silmaril.Computability.Pds.Store.Examples
