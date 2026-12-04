@@ -578,13 +578,103 @@ entry is compared against `Obligation.tableLookup (Obligation.layer …) q` memb
 the two lists differ in order, which is the point. `entryBound 3 2 19 3 = 92534` against 1096
 actual.
 
-### What a whole layer still needs
+## A whole one-letter layer, as one machine run
 
-A per-state driver: one framed slot per declaration, the entry built into it, and the finished
-slots assembled into a layer in the same `layerSyms` representation the gather reads. The window
-this lands is deliberately re-entrant — enter at `q0` with a state's masks and a layer, leave
-halted with the entry and the layer intact — so the driver is a loop over declarations around an
-unchanged inner run. It is **not** built here, and neither is the per-letter loop over the word.
+The per-state loop, driven by the machine over **every** declaration. The frozen previous layer
+and a framed sequence of per-declaration mask stores go in; one serialized entry per declaration
+— empty slots included — comes out on the store stack, in declaration order. Nothing is
+dispatched from Lean: `layer_machine` is a single `RunsTo` from `y0` to the halt.
+
+### The driver
+
+| phase | labels | what it does |
+| --- | --- | --- |
+| start | `y0` | park the frozen layer the whole assembly reads |
+| look | `d5` | another declaration, or the end of the sequence |
+| set up | `d6`, `d7` | mark the layer's end, put it back on top, run the per-state loop |
+| per state | `q0`…`x1` | that declaration's whole entry, as above |
+| emit | `d0`…`d4` | park the masks still to read, emit the entry, put the masks back |
+| finish | `z0`, `x2`, `x3` | the layer being built becomes the store; the frozen layer goes back |
+
+Three things make this a real loop rather than a Lean-level repetition:
+
+* **The per-state loop's exit is a continuation.** `x1` reads what follows a declaration's
+  masks: the driver's mark `dmark` hands control to `d0`, anything else (or the end of the
+  stack) halts. So `entry_run_gen` is proved once, with its exit parameterized, and both the
+  standalone entry run and the driver instantiate it.
+* **The sequence carries one mark per declaration.** `maskSeqSyms` lays each declaration's store
+  down followed by `ssep` then `dmark`, so when the per-state loop consumes that store's
+  terminator the mark is exactly what it reads next. A declaration with no outgoing edge is one
+  empty slot, and the loop finds its masks spent on the first look.
+* **The layer being built rides reversed.** Each finished entry is pushed onto the bottom region
+  of the candidate stack, so one pass at the end (`z0`) lays the whole layer on the store stack
+  in declaration order — no second traversal, and no re-encoding.
+
+```
+layerStepBound W NB SL SQ K = entryBound W NB SL K + 2*SQ + 2^W*(W+1) + SL + 9
+layerBound W NB SL SQ K N   = N * layerStepBound W NB SL SQ K
+                                + (N * (2^W*(W+1) + 1) + 2*SL + 6)
+```
+
+### The input invariant is membership-based, so the output feeds back in
+
+A layer run reads its layer through exactly two predicates:
+
+```lean
+LayerOK  states stores NB  : ∀ ms ∈ stores, (∀ b ∈ ms, ∃ T, b = maskFor states T)
+                                              ∧ ms.length ≤ NB
+LayerDen states stores ent : List.Forall₂
+  (fun q ms => ∀ T, T ∈ ent q ↔ ∃ b ∈ ms, T = maskOf states b) states stores
+```
+
+`LayerDen` is **pointwise membership** — in any order, with any duplicates in the declaration
+list — and nothing in the chain reads the layer as a particular list. The lemma that makes that
+sufficient is `joinAll_mem_congr`: a fold's membership depends on its operands only through
+*their* membership. And `layer_machine` re-establishes both predicates for its output, with
+`2 ^ |states|` as the new bound:
+
+```lean
+layer_machine … (hok : LayerOK states stores NB) (hden : LayerDen states stores ent) … :
+  ∃ j w' out, j ≤ layerBound … ∧
+    RunsTo wProgram j (.y0, layer and mask sequence on `cand`)
+      (halted, layerSyms out on `str`, **the frozen layer back**) ∧
+    out.length = states.length ∧
+    LayerDen states out (fun q => ((edgesFrom A q γ).flatMap fun e =>
+      joinAll states ent e.targets (joinStart states)).dedup) ∧
+    LayerOK states out (2 ^ states.length) ∧ (∀ ms ∈ out, ms.Nodup) ∧
+    (layerSyms out).length ≤ states.length * (2 ^ states.length * (states.length + 1) + 1)
+
+layer_table … : … ∧ LayerDen states out
+  (Obligation.tableLookup (Obligation.layer states A tab γ)) ∧ …
+```
+
+So the output of one letter is a legal input for the next: that is what the two-letter kernel
+run below actually does, with no sorting and no re-encoding in between.
+
+### Computed
+
+| run | transitions | result |
+| --- | --- | --- |
+| **one letter**, three declarations (three edges, one edge, one dead slot) | 1354 | three slots in declaration order, the dead one empty |
+| **the next letter**, reading the first run's **own output** | 656 | the obligation DP's two-letter table, position by position |
+| **duplicate declarations**: a state declared twice | 1616 | both positions get the same slot |
+
+Every run ends with the frozen layer restored symbol for symbol and every scratch stack empty.
+The one-letter output denotes `[{r₀r₁}, {r₀}, ∅], [{r₁}], []` against `Obligation.layer`'s
+`[{r₀}, {r₀r₁}, ∅], [{r₁}], []` — **the same members in a different order**, which is why the
+theorem states membership and why the next letter can read it unchanged. Serialized work: the
+layer in is 15 symbols, the mask sequence 22, the layer out 19, against the capped
+`|states| * (2 ^ |states| * (|states| + 1) + 1) = 99`. `layerBound 3 2 15 22 3 3 = 277767`
+against 1354 actual.
+
+### What a whole suffix DP still needs
+
+Two things, both named and neither built: the **edge masks** must be written from the stored edge
+records at runtime (`edgeMasks` says exactly which existing scan does the matching, and what the
+missing per-declaration pass over a match's obligation tail would do), and the **per-letter
+loop** must drive one layer run per letter of the word, carrying each output into the next —
+which is what the two-letter kernel run does by hand, and what `layer_machine`'s re-entrancy is
+for.
 
 ## What a general round still needs
 
@@ -592,13 +682,12 @@ The generation step covers rules with one target and a one-letter replacement wo
 missing generalizations are exactly the two recursions of the existing algorithm, and both have
 their size invariants already proved in [the obligation DP](../../Silmaril/Computability/Pds/Obligation/Thms.lean):
 
-1. **Several targets** are the fold above, their operands come from the layer, and a whole
-   state's entry is now one machine run (`layer_entry_machine`): the iteration over a state's
-   edges, with the per-edge deduplication, is built. What is missing is the **per-state driver**
-   and the assembly of the finished slots into the next layer.
-2. **Longer replacement words** need that assembly repeated once per letter
+1. **Several targets** are the fold above, their operands come from the layer, a whole state's
+   entry is one machine run, and a whole **one-letter layer** is one machine run
+   (`layer_machine`) whose output is a legal input for the next letter.
+2. **Longer replacement words** need that layer run repeated once per letter
    (`Obligation.leadTable`), plus the mask index built from the stored edge records rather than
-   supplied. Both are loops around runs that already exist.
+   supplied. Both are loops around runs that already exist; neither is built.
 
 The step, the fold over it, and the keyed gather that feeds the fold are built, with the
 accumulator cap preserved at every step. The drivers that iterate them — per edge, per state,
@@ -633,16 +722,18 @@ capped by `2 ^ states.length`, that join **folded by the machine itself** — `O
 the cap preserved at every step — a **gather** that reads the fold's operands out of a frozen
 positional layer by obligation mask and leaves that layer intact, a **per-state loop** that
 turns that into a whole `Obligation.layer` entry — one gather and fold per outgoing edge,
-deduplicated into an accumulator the canonical cap holds at `2 ^ |states|` throughout — explicit
-polynomial-in-storage transition bounds, and simulation theorems against the saturation set
+deduplicated into an accumulator the canonical cap holds at `2 ^ |states|` throughout — a
+**layer driver** that runs that loop over every declaration and emits one serialized slot each,
+in a representation its own output satisfies, explicit polynomial-in-storage transition
+bounds, and simulation theorems against the saturation set
 model, the obligation DP's own layer entry, and the charged cost model.
 
 **Not** claimed:
 
 1. **Only one rule class generates on the machine.** One target, a one-letter replacement word.
-   A state's whole entry is now machine-built, but **the layer it reads is frozen and given and
-   the edge masks are supplied**: nothing here computes a layer, writes a mask from a stored
-   edge record, or assembles the next layer, so a general round still needs the drivers named
+   A whole one-letter layer is machine-built, but **the first layer is given and the edge masks
+   are supplied**: nothing here writes a mask from a stored edge record, and nothing drives the
+   per-letter loop over a replacement word, so a general round still needs the two steps named
    above.
 2. **No saturation loop, no fixed point, no reachability checker.** One round, not
    `saturateFix`, and nothing here decides acceptance.
