@@ -56,7 +56,7 @@ theorem wf_ofKTokens (kt : KTokens τ) : (ofKTokens kt).wf = true := by
   show NTokens.wf (NTree.branch (kt.toList.map NTree.leaf)
     (List.replicate kt.toList.length 1) kt.toList.length) = true
   rw [NTokens.wf_branch]
-  exact ⟨by simp, by simp [sum_replicate_one], wfChildren_map_leaf kt.toList⟩
+  exact ⟨by simp, by simp, wfChildren_map_leaf kt.toList⟩
 
 /-- **Denotation**: the flat branch has the same ordered token list. -/
 theorem toList_ofKTokens (kt : KTokens τ) :

@@ -92,6 +92,6 @@ def flatByteBranch (bs : List Nat) : NBytes :=
     `NBytes.toList` here. -/
 theorem singleByte_toList (b : Nat) :
     NBytes.toList (NTree.leaf (1, b)) = [b % 256] := by
-  simp only [NBytes.toList, NTree.toList_leaf_eq, NBytes.leafBytes]
+  simp [NBytes.toList, NTree.toList, NBytes.leafBytes]
 
 end Silmaril.NBytes
