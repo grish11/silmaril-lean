@@ -5,6 +5,7 @@ import Silmaril.Proofs.Computability.Pds.Store
 import Silmaril.Proofs.Computability.Pds.Store.Mask
 import Silmaril.Proofs.Computability.Pds.Store.Slot
 import Silmaril.Proofs.Computability.Pds.Store.Seq
+import Silmaril.Proofs.Computability.Pds.Store.Base
 
 public section
 
@@ -1144,7 +1145,7 @@ theorem bit_run (targets : List (Nat ⊕ Nat)) (q : Nat ⊕ Nat) (qs : List (Nat
 down — with the target store restored exactly. -/
 theorem mask_run (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (tl : List WSym) (w : WSt)
     (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ)
-    (htl : ∀ x ∈ tl.head?, x ≠ WSym.tmark) :
+    (htl : ∀ x ∈ tl.head?, x ≠ WSym.tmark ∧ x ≠ WSym.nmark) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ maskBound states.length (stateStore targets).length KQ targets.length ∧
       RunsTo wProgram j
@@ -1160,7 +1161,7 @@ theorem mask_run (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (tl : List WSy
 `edgeMasks` holds for that edge, written by the machine rather than supplied. -/
 theorem tailMask_machine (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (tl : List WSym)
     (w : WSt) (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ)
-    (htl : ∀ x ∈ tl.head?, x ≠ WSym.tmark) :
+    (htl : ∀ x ∈ tl.head?, x ≠ WSym.tmark ∧ x ≠ WSym.nmark) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ tailMaskBound states.length targets.length (stateStore targets).length KQ ∧
       RunsTo wProgram j
@@ -1764,13 +1765,194 @@ theorem wordBound_def (W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K SW LEN :
       = LEN * wordStepBound W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K SW
         + wordFinishBound SM SL SP := rfl
 
+/-! ## The base layer, built on the machine
+
+The dynamic program's starting table is `Obligation.baseTable`: reading nothing, a declared state
+leads to itself. As a layer of masks, declaration `q`'s entry is the single mask with **every**
+position holding that same tagged state set — so a declaration list that repeats a state has all
+of its positions set, not just the one being read, and the auxiliary state of an index is kept
+apart from the control state of the same index.
+
+The builder writes it from the declaration records alone, with the **same mask writer** the edge
+masks use: the writer's return is parameterized by the mark the frame carries, so the base builder
+puts its own mark there and the writer comes back to the base builder's filing. Nothing of the
+slot builder is duplicated, and no mask is supplied.
+
+The run ends at the word driver's own first label, so base formation and the word driver compose
+with no transport between them. -/
+
+/-- One store per declaration. -/
+theorem baseStores_length (states : List (Nat ⊕ Nat)) :
+    (baseStores states).length = states.length :=
+  Proofs.Computability.Pds.Store.baseStores_length states
+
+/-- Each a single canonical mask, well inside the canonical cap. -/
+theorem baseStores_ok (states : List (Nat ⊕ Nat)) :
+    LayerOK states (baseStores states) (2 ^ states.length) :=
+  Proofs.Computability.Pds.Store.baseStores_ok states
+
+theorem baseStores_nodup (states : List (Nat ⊕ Nat)) :
+    ∀ ms ∈ baseStores states, ms.Nodup :=
+  Proofs.Computability.Pds.Store.baseStores_nodup states
+
+/-- **And it denotes `Obligation.baseTable`**, at every declaration — which is the word driver's
+input invariant, so the built layer is a legal base for it with no sorting and no re-encoding. -/
+theorem baseStores_den (states : List (Nat ⊕ Nat)) :
+    LayerDen states (baseStores states)
+      (Obligation.tableLookup (Obligation.baseTable states)) :=
+  Proofs.Computability.Pds.Store.baseStores_den states
+
+/-- **The serialized size**: `W + 2` symbols a declaration — one record of one `W`-bit mask, its
+terminator and the store's mark. -/
+theorem baseStores_size (states : List (Nat ⊕ Nat)) :
+    (layerSyms (baseStores states)).length = states.length * (states.length + 2) :=
+  Proofs.Computability.Pds.Store.baseStores_size states
+
+/-- **One declaration's mask.** The records are duplicated — the writer consumes a copy — the next
+declaration is read and laid down as a one-element obligation set where the writer reads a tail,
+and the mask it writes becomes one whole store of the layer being built. -/
+theorem baseStep_run (states : List (Nat ⊕ Nat)) (KQ : Nat) (q : Nat ⊕ Nat)
+    (qs : List (Nat ⊕ Nat)) (acc rest : List WSym) (w : WSt)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ) (hq : (encState q).length ≤ KQ)
+    (hqs : (stateStore qs).length ≤ (stateStore states).length) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ baseStepBound states.length (stateStore states).length KQ ∧
+      RunsTo wProgram j
+        (wcfg .b0 w (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (stateStore (q :: qs) ++ WSym.ssep :: rest))
+          acc [] [] [] []))
+        (wcfg .b0 w' (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (stateStore qs ++ WSym.ssep :: rest))
+          ((layerSyms [[maskFor states [q]]]).reverse ++ acc) [] [] [] [])) :=
+  Proofs.Computability.Pds.Store.baseStep_run states KQ q qs acc rest w hKQ hq hqs
+
+/-- **The whole base layer, as one machine run.** From the declaration records alone — twice: the
+copy every mask is written against and the copy the loop reads — to the serialized base layer on
+the store stack, with the records handed back. Quadratic in the serialized declarations: one
+lookup per declaration per declaration, and nothing else. -/
+theorem base_machine (states : List (Nat ⊕ Nat)) (KQ : Nat) (rest : List WSym) (w : WSt)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ baseBound states.length (stateStore states).length KQ ∧
+      RunsTo wProgram j
+        (wcfg .b0 w (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (stateStore states ++ WSym.ssep :: rest))
+          [] [] [] [] []))
+        (wcfg .g0 w' (wska [] [] (layerSyms (baseStores states)) []
+          (stateStore states ++ WSym.ssep :: rest) [] [] [] [] [])) :=
+  Proofs.Computability.Pds.Store.base_machine states KQ rest w hKQ
+
+/-- **The charge.** One writer run per declaration — each a lookup per declaration — the frame
+taken apart and put back, and the symbols the mask adds to the layer; then the records handed back
+and the layer laid down. -/
+theorem baseBound_def (W SM KQ : Nat) :
+    baseBound W SM KQ = W * (baseStepBound W SM KQ + (W + 2)) + (3 * SM + 6) := rfl
+
+/-! ## Startup and the word, in one run -/
+
+/-- **The whole startup-to-answer run, base-parametric.** The declaration records (twice), the
+frozen encoded edge store and the framed word go in; **no base layer and no edge masks are
+supplied**; the layer the consumed list leads to comes out, with the frozen edge store and the
+outer frame handed back. -/
+theorem baseWord_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (cs : List Nat)
+    (tab : Obligation.Table (Nat ⊕ Nat)) (outer : List WSym) (w : WSt)
+    (hbase : Obligation.baseTable states = tab)
+    (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
+    (hSW : (letterStore cs).length ≤ SW)
+    (hcs : ∀ γ ∈ cs, (encNat γ).length ≤ LT
+      ∧ (∀ q ∈ states, (edgeHead q γ).length ≤ WG ∧ (encState q).length ≤ KQ
+          ∧ (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length ≤ STL
+          ∧ (Obligation.edgesFrom A q γ).length ≤ ME
+          ∧ (storeSyms ((edgeMasks states A q γ).map maskToks)).length ≤ SLM
+          ∧ (∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+              ∧ (encListWith encState e.targets).length ≤ ST
+              ∧ (stateStore e.targets).length ≤ SS))
+      ∧ (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ
+      ∧ (∀ q ∈ states, ∀ e ∈ Obligation.edgesFrom A q γ,
+          e.targets = Saturation.canon states e.targets)
+      ∧ (∀ q ∈ states, (Obligation.edgesFrom A q γ).length ≤ K)) :
+    ∃ (j : Nat) (w' : WSt) (out : List (List (List Bool))),
+      j ≤ baseBound states.length (stateStore states).length KQ
+          + wordBound states.length NT ST (stateStore states).length SS KQ WG
+              (A.edges.map encEdge).length (edgeStore A.edges).length STL ME LT SLM SQ SP
+              (2 ^ states.length) K SW cs.length ∧
+      RunsTo wProgram j
+        (wcfg .b0 w (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (stateStore states ++ WSym.ssep
+            :: (edgeStore A.edges ++ WSym.esep :: (letterStore cs ++ WSym.ssep :: outer))))
+          [] [] [] [] []))
+        (whlt w' (wska [] [] (layerSyms out) []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ outer))
+          [] [] [] [] [])) ∧
+      out.length = states.length ∧
+      LayerDen states out (Obligation.tableLookup
+        (cs.foldl (fun t γ => Obligation.layer states A t γ) tab)) ∧
+      LayerOK states out (2 ^ states.length) ∧ (∀ ms ∈ out, ms.Nodup) ∧
+      (layerSyms out).length
+        ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) :=
+  Proofs.Computability.Pds.Store.baseWord_machine states A NT ST SS KQ WG STL ME SLM SQ K LT
+    SP SW cs tab outer w hbase hW hKQ hSPcap hSW hcs
+
+/-- **And against `Obligation.leadTable`.** From the declaration records, the frozen encoded edge
+store and the framed word to the layer the dynamic program gives that word, at every
+declaration — with nothing but encoded data in the input. -/
+theorem baseWord_leadTable (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (word : List Nat)
+    (outer : List WSym) (w : WSt)
+    (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
+    (hSW : (letterStore word.reverse).length ≤ SW)
+    (hcs : ∀ γ ∈ word, (encNat γ).length ≤ LT
+      ∧ (∀ q ∈ states, (edgeHead q γ).length ≤ WG ∧ (encState q).length ≤ KQ
+          ∧ (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length ≤ STL
+          ∧ (Obligation.edgesFrom A q γ).length ≤ ME
+          ∧ (storeSyms ((edgeMasks states A q γ).map maskToks)).length ≤ SLM
+          ∧ (∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+              ∧ (encListWith encState e.targets).length ≤ ST
+              ∧ (stateStore e.targets).length ≤ SS))
+      ∧ (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ
+      ∧ (∀ q ∈ states, ∀ e ∈ Obligation.edgesFrom A q γ,
+          e.targets = Saturation.canon states e.targets)
+      ∧ (∀ q ∈ states, (Obligation.edgesFrom A q γ).length ≤ K)) :
+    ∃ (j : Nat) (w' : WSt) (out : List (List (List Bool))),
+      j ≤ baseBound states.length (stateStore states).length KQ
+          + wordBound states.length NT ST (stateStore states).length SS KQ WG
+              (A.edges.map encEdge).length (edgeStore A.edges).length STL ME LT SLM SQ SP
+              (2 ^ states.length) K SW word.length ∧
+      RunsTo wProgram j
+        (wcfg .b0 w (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (stateStore states ++ WSym.ssep
+            :: (edgeStore A.edges ++ WSym.esep
+              :: (letterStore word.reverse ++ WSym.ssep :: outer)))) [] [] [] [] []))
+        (whlt w' (wska [] [] (layerSyms out) []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ outer))
+          [] [] [] [] [])) ∧
+      out.length = states.length ∧
+      LayerDen states out (Obligation.tableLookup (Obligation.leadTable states A word)) ∧
+      LayerOK states out (2 ^ states.length) ∧ (∀ ms ∈ out, ms.Nodup) ∧
+      (layerSyms out).length
+        ≤ states.length * (2 ^ states.length * (states.length + 1) + 1) :=
+  Proofs.Computability.Pds.Store.baseWord_leadTable states A NT ST SS KQ WG STL ME SLM SQ K LT
+    SP SW word outer w hW hKQ hSPcap hSW hcs
+
 /-! ### What this does not do
 
-The **base layer is given**, serialized, and denoting `Obligation.baseTable` — forming it on the
-machine from the declaration records is one pass (one mask per declaration, the declaration's own
-bit set) and is not built. Neither is the pass that turns a canonically encoded replacement word
-around on the frame, so the word is handed over last letter first. Beyond that: no saturation
-loop, no fixed point, no reachability checker and no complexity-class claim. -/
+**The word is still framed last letter first.** `letterStore word.reverse` is the convention, and
+the one startup pass **not** built here is the one that turns `Encode`'s counted,
+record-delimited word — `(encListWith encNat word).map tok`, a length prefix and then one
+self-delimiting unary letter after another — around on the frame. That pass is a record-wise
+double move: per letter, its tokens to a scratch stack and back onto the target with the record's
+terminator pushed first, which preserves each letter's own symbol order while reversing the
+letters; the target then reads exactly `letterStore word.reverse`. It costs
+`2 * |encNat γ| + 4` transitions a letter plus the count prefix's `|word| + 1`. Not built, and
+nothing here claims it.
+
+Beyond that: no saturation loop, no fixed point, no reachability checker and no complexity-class
+claim. -/
 
 
 /-! ## The simulation
