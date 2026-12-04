@@ -1178,6 +1178,20 @@ theorem satStep_run (W : Nat) (states : List (Nat ⊕ Nat)) (sys : System Nat Na
   refine ⟨j, w', insertAll (Saturation.satCandidates states sys A) A.edges, hj, hrun,
     fun x => insertAll_satStep states sys A x, fun h => insertAll_nodup _ h⟩
 
+/-- Appending the same edge twice adds it once: the second append reads the table the first
+one changed. -/
+theorem insertEdge_idem (e : Edge (Nat ⊕ Nat) Nat) (es : List (Edge (Nat ⊕ Nat) Nat)) :
+    insertEdge e (insertEdge e es) = insertEdge e es := by
+  have hmem : e ∈ insertEdge e es := (insertEdge_mem e es e).2 (Or.inl rfl)
+  rw [insertEdge, ite_eq_left hmem]
+
+/-- **Duplicate suppression, through the machine**: the candidate list `[e, e]` leaves the same
+table as `[e]`, because the second iteration finds the record the first one appended. -/
+theorem insertAll_dup (e : Edge (Nat ⊕ Nat) Nat) (es : List (Edge (Nat ⊕ Nat) Nat)) :
+    insertAll [e, e] es = insertEdge e es := by
+  simp only [insertAll, List.foldl_cons, List.foldl_nil]
+  exact insertEdge_idem e es
+
 /-! ## Against the charged cost model
 
 #7474 charges the saturation round's union one edge at a time (`Cost.unionC`). The machine's
