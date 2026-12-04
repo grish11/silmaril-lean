@@ -1192,6 +1192,71 @@ letters swapped, `encNat 1 = u s` still `u s`. All three nontrivial runs are che
 `Obligation.leadTable` of the word itself, position by position.
 `wordPrepBound 11 57 2 5 2 = 197`.
 
+## One rule's step, from a canonical `encRule` record
+
+A canonical rule record is four unary numbers — the rule's source, the symbol it pops, how many
+targets it has, and the first target's location — and then that target's replacement word as
+`encListWith encNat`. The word carries **no mark** saying where it ends: its own unary **count**
+does, and the slice uses that count as a counter, moving one letter per unit of it. Nothing needs
+the word framed in advance.
+
+| phase | labels | what it does |
+| --- | --- | --- |
+| dig | `n0`–`n2` | the declaration records (both copies) and the frozen table parked |
+| head | `n3`–`n6` | the four head numbers moved aside, **whole**, for the continuation |
+| count | `n7`–`n8` | the word's count taken as a counter, its terminator dropped |
+| slice | `n9`–`n10` | one letter moved aside per unit of the counter |
+| frame | `n11`–`n15` | the head put back **below** the word, then the word framed as the word startup reads it — its letters, its terminator, its count |
+| rebuild | `n16`–`n21` | the table and the records put back — then the word startup's own first label |
+
+```
+ruleSliceBound SM SL HD N LS = 4*SM + 2*SL + 2*HD + 2*LS + 3*N + 17
+```
+
+The rule's head and **everything after the word** — the rest of its targets, the rest of the rule
+store, whatever is below — are kept under the word, where no later pass reads them.
+
+### The exact theorems
+
+```lean
+ruleSlice_run states A source pop ntg loc push tail w :
+  … RunsTo wProgram j
+      (.n0, … edgeStore A.edges ‖ esep ‖ ruleHeadSyms … ‖ wordSyms push ‖ tail)
+      (.k0, … edgeStore A.edges ‖ esep ‖ wordSyms push ‖ ssep ‖ ruleHeadSyms … ‖ tail)
+
+rule_leadTable states A … source pop ntg loc push tail w … :
+  … ∧ LayerDen states out (tableLookup (Obligation.leadTable states A push)) ∧ …
+```
+
+The record splits exactly as the slice reads it — `(encRule rr).map tok = ruleHeadSyms 1 0 2 1 ++
+(wordSyms [0,1] ++ rest-of-targets)` is a `decide` in the regressions — so the input really is a
+canonical `encRule` record. No externally prepared word, base layer, masks or intermediate table.
+
+### Computed
+
+| run | transitions | notes |
+| --- | --- | --- |
+| **two targets**, first word `[0, 1]`, remainder below | 8307 | head and remainder returned |
+| **empty replacement word** (one target pushing nothing) | 1218 | count zero, no letter moved; the base layer |
+| **duplicate and dead declarations**, nonzero unary letter, trailer | 2367 | trailer returned |
+
+The suffix tables are checked against `Obligation.leadTable` of the target's word, position by
+position. `ruleSliceBound 11 57 8 2 3 = 203`.
+
+### The target fold this does not do
+
+`rule_leadTable` is **one target's** suffix table. A rule's candidate edges need every target's
+entry in its own suffix table and then those entries folded across the targets — the machine fold
+this file already has. Named, not built:
+
+1. **The per-target loop** — repeat the slice over the remaining targets (the word driver's own
+   loop shape), gathering each target's layer instead of discarding it;
+2. **The fold across targets** — `joinAll` over those entries, with the **zero-target** case being
+   `Obligation.joinStart`, the singleton all-clear mask the fold already starts from, so a rule
+   with no targets contributes exactly one obligation set;
+3. **The candidate slice** — turning the folded entries into `satCandidates`' edge records for
+   that rule, ready for `satStep_run`'s union loop.
+
 ### The shortest path on from here — not claimed
 
 1. **A rule reader**: slicing the replacement word out of an encoded rule record (`moveRec`'s
@@ -1277,7 +1342,10 @@ that writes the dynamic program's starting table from the declaration records wi
 writer, every position of a repeated declaration set, a **canonical-word startup** that skips the
 count, turns the letters around on the frame while keeping each letter's own unary order, and
 hands the result to that builder — so a whole suffix dynamic program runs from `Encode`'s own word
-with nothing Lean-computed supplied —
+with nothing Lean-computed supplied — and a **per-rule step** that slices a target's replacement
+word out of a canonical `encRule` record by its **own unary count**, keeping the rule's head and
+the remainder of the record for a continuation, so one run goes from a raw rule record to that
+target's `Obligation.leadTable`,
 explicit polynomial-in-storage transition bounds, and simulation
 theorems against the saturation set
 model, the obligation DP's own layer entry, and the charged cost model.

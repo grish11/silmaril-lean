@@ -1536,4 +1536,92 @@ example : (letterStore [0, 1].reverse).length = 5 := by decide
 example : wordPrepBound 11 57 2 5 2 = 197 := by decide
 
 
+/-! ## One rule's step, from a canonical `encRule` record
+
+A rule record is four unary numbers — source, popped symbol, target count, first target's
+location — and then that target's replacement word. The word carries no mark saying where it ends:
+its own unary count does, and the slice uses it as a counter. -/
+
+/-- A rule with **two** targets: the first pushes two letters, the second one. -/
+def rr : Rule Nat Nat := ⟨1, 0, [⟨1, [0, 1]⟩, ⟨0, [2]⟩]⟩
+
+/-- And one whose only target pushes **nothing**. -/
+def rr0 : Rule Nat Nat := ⟨1, 0, [⟨1, []⟩]⟩
+
+/-- **The canonical record splits exactly as the slice reads it**: the head, then the first
+target's word, then the rest of the targets. -/
+example : (encRule rr).map WSym.tok
+    = ruleHeadSyms 1 0 2 1
+      ++ (wordSyms [0, 1] ++ ((rr.targets.tail.flatMap encTarget).map WSym.tok)) := by decide
+
+example : (encRule rr0).map WSym.tok = ruleHeadSyms 1 0 1 1 ++ (wordSyms [] ++ []) := by decide
+
+/-- The run: the declaration records twice, the frozen edge store, and the rule record — with
+whatever follows the first target's word left below it. -/
+def nentry (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (src pp ntg loc : Nat) (push : List Nat) (tail : List WSym) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .n0 wStart (wska [] [] [] []
+    (stateStore sts ++ WSym.ssep :: (stateStore sts ++ WSym.ssep
+      :: (edgeStore A.edges ++ WSym.esep
+        :: (ruleHeadSyms src pp ntg loc ++ (wordSyms push ++ tail))))) [] [] [] [] [])
+
+def nexp (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (push : List Nat) :
+    List (List (List Bool)) :=
+  push.reverse.foldl (fun st γ => layerMasks sts A γ st) (baseStores sts)
+
+/-- What we observe at the halt: the suffix table of the **first target's** word on the store
+stack, and the declaration records, the frozen edge store, the rule's **head** and the remainder
+of the record back in the frame. -/
+def nobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (src pp ntg loc : Nat) (push : List Nat) (tail : List WSym) (n : Nat) :
+    Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (nentry sts A src pp ntg loc push tail)).map fun c =>
+    (c.l.isNone, c.stk WStk.str == layerSyms (nexp sts A push),
+      c.stk WStk.cand == stateStore sts ++ WSym.ssep
+        :: (edgeStore A.edges ++ (ruleHeadSyms src pp ntg loc ++ tail)),
+      c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
+        && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
+        && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
+
+/-! ### Two targets, a nonempty word, and the remainder preserved
+
+The rule above, with its second target's encoding and the record's terminator below the word:
+eight thousand three hundred and seven transitions, and the head and the remainder come back. -/
+
+example : nobs jstates lA2 1 0 2 1 [0, 1]
+      ((rr.targets.tail.flatMap encTarget).map WSym.tok ++ [WSym.sep]) 8307
+    = some (true, true, true, true) := by decide
+
+example : ((nexp jstates lA2 [0, 1]).map (fun ms => ms.map (maskOf jstates))).zip
+    ((Obligation.leadTable jstates lA2 [0, 1]).map (fun p => p.2))
+    |>.all (fun p => p.1.all (fun T => T ∈ p.2) && p.2.all (fun T => T ∈ p.1)) := by decide
+
+/-! ### An empty replacement word
+
+One target that pushes nothing: the count is zero, no letter is moved, and the suffix table is the
+base layer — twelve hundred and eighteen transitions. -/
+
+example : nobs jstates lA2 1 0 1 1 [] [] 1218 = some (true, true, true, true) := by decide
+
+example : ((nexp jstates lA2 []).map (fun ms => ms.map (maskOf jstates))).zip
+    ((Obligation.leadTable jstates lA2 []).map (fun p => p.2))
+    |>.all (fun p => p.1.all (fun T => T ∈ p.2) && p.2.all (fun T => T ∈ p.1)) := by decide
+
+/-! ### Declared and tagged keys, with a trailer
+
+Duplicate and dead declarations, a nonzero unary letter, and two symbols of the rule store below
+the record — all returned. -/
+
+example : nobs dstates dupA 1 0 2 1 [2] [WSym.sep, WSym.tok Tok.l] 2367
+    = some (true, true, true, true) := by decide
+
+/-! ### The slice's charge -/
+
+example : (ruleHeadSyms 1 0 2 1).length = 8 := by decide
+
+example : ((([0, 1] : List Nat).flatMap encNat).map WSym.tok).length = 3 := by decide
+
+example : ruleSliceBound 11 57 8 2 3 = 203 := by decide
+
+
 end Silmaril.Computability.Pds.Store.Examples
