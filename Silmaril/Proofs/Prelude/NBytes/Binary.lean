@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Prelude.NBytes.Binary.Defs
 import Silmaril.Prelude.NBytes.Thms
+import Silmaril.Prelude.Bytes.Thms
 import Silmaril.Prelude.NTree.Thms
 import Init.Data.List.Lemmas
 
@@ -122,6 +123,22 @@ theorem toList_ofKBytes_eq : ∀ kb : KBytes,
       KBytes.toList, List.map_append]
     rw [hl, hr]
 
+/-- `(ofKBytes kb).wf = true`. -/
+theorem ofKBytes_wf : ∀ kb : KBytes, (NBytes.ofKBytes kb).wf = true
+  | .leaf _ _ => rfl
+  | .node _ l r => by
+    simp only [NBytes.ofKBytes]
+    rw [NBytes.wf_branch]
+    have hl : (NBytes.ofKBytes l).wf = true := ofKBytes_wf l
+    have hr : (NBytes.ofKBytes r).wf = true := ofKBytes_wf r
+    refine ⟨by simp, by simp, ?_⟩
+    rw [NTree.wfChildren_cons NBytes.byteLeafSize (NBytes.ofKBytes l)
+      [NBytes.ofKBytes r] (NBytes.ofKBytes l).byteLen [(NBytes.ofKBytes r).byteLen]]
+    exact ⟨hl, NBytes.byteLen_eq_measure hl,
+      by rw [NTree.wfChildren_cons NBytes.byteLeafSize (NBytes.ofKBytes r) []
+              (NBytes.ofKBytes r).byteLen []]
+         exact ⟨hr, NBytes.byteLen_eq_measure hr, rfl⟩⟩
+
 /-- Unconditional: `(ofKBytes kb).byteLen = kb.toList.length`.
     Holds for all `kb`, including malformed nodes where `kb.len ≠ kb.toList.length`.
     Proof: (ofKBytes kb) is well-formed (ofKBytes_wf), so byteLen = toList.length;
@@ -138,22 +155,6 @@ theorem ofKBytes_byteLen_toList (kb : KBytes) :
 theorem ofKBytes_byteLen_wf {kb : KBytes} (hwf : kb.wf = true) :
     (NBytes.ofKBytes kb).byteLen = kb.len :=
   (ofKBytes_byteLen_toList kb).trans (KBytes.length_toList kb hwf)
-
-/-- `(ofKBytes kb).wf = true`. -/
-theorem ofKBytes_wf : ∀ kb : KBytes, (NBytes.ofKBytes kb).wf = true
-  | .leaf _ _ => rfl
-  | .node _ l r => by
-    simp only [NBytes.ofKBytes]
-    rw [NBytes.wf_branch]
-    have hl : (NBytes.ofKBytes l).wf = true := ofKBytes_wf l
-    have hr : (NBytes.ofKBytes r).wf = true := ofKBytes_wf r
-    refine ⟨by simp, by simp, ?_⟩
-    rw [NTree.wfChildren_cons NBytes.byteLeafSize (NBytes.ofKBytes l)
-      [NBytes.ofKBytes r] (NBytes.ofKBytes l).byteLen [(NBytes.ofKBytes r).byteLen]]
-    exact ⟨hl, NBytes.byteLen_eq_measure hl,
-      by rw [NTree.wfChildren_cons NBytes.byteLeafSize (NBytes.ofKBytes r) []
-              (NBytes.ofKBytes r).byteLen []]
-         exact ⟨hr, NBytes.byteLen_eq_measure hr, rfl⟩⟩
 
 /-! ## `flatByteBranch` theorems -/
 
