@@ -573,6 +573,14 @@ structure FieldCtx where
   /-- With owner scopes, the run owning the current scope (0, the primary run, outside
   every branch). -/
   run : Nat := 0
+  /-- The first pass (`lowerModule`): only globals are typed; function bodies are
+  skipped. -/
+  globalsOnly : Bool := false
+  /-- After the first pass: every global of the module, with the field-level branches
+  enclosing it, and the full running list. A function body sees all of them, later
+  ones included (upstream's `globals` pass types every global before any body). -/
+  allDefined : List ((String × Bool × ValType) × List (Loc × Bool)) := []
+  allGlobals : List (String × Bool × ValType) := []
 
 /-- The state of the field loop. -/
 structure FieldState where
@@ -595,52 +603,63 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
       st := { st with out := st.out ++ [.types rt] }
     | .typeAlias n t => st := { st with out := st.out ++ [.typeAlias n.desc (valType remap t)] }
     | .func n typ sign (label, body) attrs =>
-      let s ← funcSigOf st.env.types typ sign
-      let params := s.params.map (·.desc)
-      -- Owner replay: with owner scopes, a body holding statement-level conditionals is
-      -- elaborated once per run that owns one of its branches, and last by the run owning
-      -- this scope, each in its own environment and along its own path; every branch is
-      -- taken from its owner run's elaboration (`Elab.Config.replay`). Runs are replayed
-      -- in decreasing order: a nested branch's owner is never earlier than its enclosing
-      -- branch's, and this scope's run is the earliest to reach the body.
-      let items := body.flatMap Conditions.instrItems
-      let (typed, store) ← match C.opts.owners with
-        | some os =>
-          if items.isEmpty then liftDiag (Elab.run st.env (elabFuncWith C.cfg params s.results body f.loc label))
-          else do
-            let owners := ((Conditions.branches items).filterMap fun (k, side) => os.ownerRun k side).eraseDups
-            let others := (owners.filter (· != C.run)).mergeSort (· ≥ ·)
-            let mut envs : List (Nat × ModuleEnv) := []
-            for r in others do
-              let sel := os.runSelection r
-              let (_, e) ← match collectEnv (flattenSelected sel C.module_) with
-                | .ok r => pure r
-                | .error msg => throw s!"{f.loc.start}-{f.loc.stop}: not lowered yet: the environment of owner run {r} cannot be collected: {msg} (module lane)"
-              -- The run's own rolling globals: its imports (from the environment just
-              -- collected, `e.globals`) and the globals defined so far on the branches it
-              -- takes, not the scope's list. The selection is collected once.
-              let er : ModuleEnv := { e with globals := rollingGlobals e.globals sel st.defined,
-                                             selection := sel, run := r, replayFinal := false }
-              envs := envs ++ [(r, er)]
-            envs := envs ++ [(C.run, { st.env with run := C.run, replayFinal := true })]
-            let cfgR := { C.cfg with replay := some os.ownerRun }
-            liftDiag (Elab.run st.env do
-              -- Each run starts from the function's entry state; only the inference
-              -- store and the recordings carry over.
-              let entry ← get
-              let mut result := []
-              for (r, e) in envs do
-                let now ← get
-                set { entry with store := now.store, replayed := now.replayed, unfilled := now.unfilled }
-                let b ← withReader (fun _ => e) <|
-                  if r == C.run then elabFuncWith cfgR params s.results body f.loc label
-                  else elabFuncPartial cfgR params s.results body f.loc label
-                if r == C.run then result := b
-              pure result)
-        | none => liftDiag (Elab.run st.env (elabFuncWith C.cfg params s.results body f.loc label))
-      let field ← lowerFuncWith C.lanes ⟨store, C.info⟩ n typ sign typed attrs label
-      let guarded ← guardedExportFields .func n.desc attrs
-      st := { st with out := st.out ++ [field] ++ startFields n.desc attrs ++ guarded }
+      unless C.globalsOnly do
+        let s ← funcSigOf st.env.types typ sign
+        let params := s.params.map (·.desc)
+        -- A function body sees every global of its scope, later ones included: with owner
+        -- scopes, its run's rolling globals over all definitions; otherwise the running
+        -- list, then the later globals not yet in it.
+        let fenv : ModuleEnv ← match C.opts.owners with
+          | some _ => do
+            let (_, e) ← collectEnv (flattenSelected C.selection C.module_)
+            pure { st.env with globals := rollingGlobals e.globals C.selection C.allDefined }
+          | none =>
+            let later := C.allGlobals.filter fun (g, _, _) => !(st.env.globals.any (·.1 == g))
+            pure { st.env with globals := st.env.globals ++ later }
+        -- Owner replay: with owner scopes, a body holding statement-level conditionals is
+        -- elaborated once per run that owns one of its branches, and last by the run owning
+        -- this scope, each in its own environment and along its own path; every branch is
+        -- taken from its owner run's elaboration (`Elab.Config.replay`). Runs are replayed
+        -- in decreasing order: a nested branch's owner is never earlier than its enclosing
+        -- branch's, and this scope's run is the earliest to reach the body.
+        let items := body.flatMap Conditions.instrItems
+        let (typed, store) ← match C.opts.owners with
+          | some os =>
+            if items.isEmpty then liftDiag (Elab.run fenv (elabFuncWith C.cfg params s.results body f.loc label))
+            else do
+              let owners := ((Conditions.branches items).filterMap fun (k, side) => os.ownerRun k side).eraseDups
+              let others := (owners.filter (· != C.run)).mergeSort (· ≥ ·)
+              let mut envs : List (Nat × ModuleEnv) := []
+              for r in others do
+                let sel := os.runSelection r
+                let (_, e) ← match collectEnv (flattenSelected sel C.module_) with
+                  | .ok r => pure r
+                  | .error msg => throw s!"{f.loc.start}-{f.loc.stop}: not lowered yet: the environment of owner run {r} cannot be collected: {msg} (module lane)"
+                -- The run's own rolling globals: its imports (from the environment just
+                -- collected, `e.globals`) and the globals defined so far on the branches it
+                -- takes, not the scope's list. The selection is collected once.
+                let er : ModuleEnv := { e with globals := rollingGlobals e.globals sel C.allDefined,
+                                               selection := sel, run := r, replayFinal := false }
+                envs := envs ++ [(r, er)]
+              envs := envs ++ [(C.run, { fenv with run := C.run, replayFinal := true })]
+              let cfgR := { C.cfg with replay := some os.ownerRun }
+              liftDiag (Elab.run fenv do
+                -- Each run starts from the function's entry state; only the inference
+                -- store and the recordings carry over.
+                let entry ← get
+                let mut result := []
+                for (r, e) in envs do
+                  let now ← get
+                  set { entry with store := now.store, replayed := now.replayed, unfilled := now.unfilled }
+                  let b ← withReader (fun _ => e) <|
+                    if r == C.run then elabFuncWith cfgR params s.results body f.loc label
+                    else elabFuncPartial cfgR params s.results body f.loc label
+                  if r == C.run then result := b
+                pure result)
+          | none => liftDiag (Elab.run fenv (elabFuncWith C.cfg params s.results body f.loc label))
+        let field ← lowerFuncWith C.lanes ⟨store, C.info⟩ n typ sign typed attrs label
+        let guarded ← guardedExportFields .func n.desc attrs
+        st := { st with out := st.out ++ [field] ++ startFields n.desc attrs ++ guarded }
     | .global n mutable typ init attrs =>
       -- Owner replay covers function bodies only. A statement-level conditional cannot
       -- reach a global initializer from Wax source: a bare `#[if]` there does not parse,
@@ -813,6 +832,11 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
       pure ({ e with selection := os.primary }, os.primary)
     | none => pure (env0, fun _ => none)
   let C : FieldCtx := { types, env0, cfg, lanes := lanesL, info, opts, module_ := m, selection := selOut }
+  -- Two passes, as upstream types every global before any function body: the first
+  -- types the globals only (in order, each initializer seeing the globals before it);
+  -- the second lowers everything, a function body seeing all of them.
+  let pre ← lowerFields { C with globalsOnly := true } m { env := envOut }
+  let C := { C with allDefined := pre.defined, allGlobals := pre.env.globals }
   let st ← lowerFields C m { env := envOut }
   let mut out := st.out
   let sigs := flat.flatMap fun f => match f.desc with

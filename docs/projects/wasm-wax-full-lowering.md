@@ -813,13 +813,20 @@ The full compiler does the same for module-level and statement-level conditional
   selected import (`import "env" const g: i32` in the else-branch). Fixtures are the
   evidence; no general theorem is claimed.
 
-  **Known gap, outside conditionals: globals defined later.** Upstream lets a function
-  body read a global defined after it (`fn f() -> i32 { g; }` then
-  `const g: i32 = 1;` is accepted). The full compiler rejects it ("unbound variable
-  `g`"), because function bodies are elaborated with the globals defined so far. It is
-  a wrong rejection and is fixed separately. Until then the rolling globals, at field
-  level and in replay, include only earlier definitions, as the rest of the lowering
-  does.
+  **Globals defined later** (a fix outside conditionals). Upstream lets a function body
+  read a global defined after it (`fn f() -> i32 { g; }`, then `const g: i32 = 1;`),
+  while an initializer sees only earlier globals. The full compiler rejected the first
+  ("unbound variable `g`"). `Lower.lowerModule` now runs two passes, as upstream types
+  every global before any body:
+  - the first types the globals only, in order, skipping function bodies;
+  - the second lowers everything, and a function body sees all globals. With owner
+    scopes, those are its run's rolling globals over all definitions; otherwise the
+    running list, then the later ones. Replayed runs likewise see later globals.
+
+  Initializers are unchanged (`const a: i32 = b; const b: i32 = 1;` is still rejected,
+  as upstream). `Pipeline.Tests` pins `wax` v0.3.0's bytes for the plain case and the
+  initializer rejection. `stitch.py` compares `later_global_guarded`, which reads a
+  later global under a guard.
 
   **Replay covers function bodies only.** A statement-level conditional cannot reach a
   global initializer from Wax source in either compiler. A bare `#[if]` there does not
