@@ -168,31 +168,47 @@ def elabDescWith (cfg : Config) (ei : Instr Loc → ElabM TypedInstr)
   | .ifAnnotation c th el => do
     -- A statement-level `#[if]` that `-D` leaves open. The pipeline type-checks every
     -- configuration on its own (`Pipeline.checkConfigurations`); here the branches are
-    -- typed in turn from the same state, each in its own scope, for the lowering. The
-    -- values a reachable branch leaves are the statement's (`(@if $a (@then local.get
-    -- $x) (@else i32.const 2))`), joined across branches; branches that disagree on
-    -- their count, or a value-leaving branch without `#[else]`, are not lowered yet.
-    let start := (← get).reachable
-    let (th', st, rt) ← hooks.elabSeq th.desc
-    modify fun s => { s with reachable := start }
+    -- typed in turn, for the lowering. What a branch starts from and what it shares:
+    -- * the operand stack: each branch starts from the whole stack the statements
+    --   before the guard left (`seqWith` hands it over as `blockArgs`), as upstream
+    --   inlines the chosen branch; a missing `#[else]` passes the stack through;
+    -- * reachability: reset to the entry's before each branch;
+    -- * local scopes: each branch has its own (`seqWith` restores them);
+    -- * definite initialization: each branch starts from the entry's; afterwards a
+    --   local counts as initialized when every branch that falls through initialized
+    --   it (a missing `#[else]` initializes nothing);
+    -- * labels and the inference store are shared: branches to outer labels and type
+    --   constraints from either branch hold afterwards.
+    -- The stack after the statement is the branches' exit stacks, joined; branches
+    -- that disagree on its height are not lowered yet.
+    let start ← get
+    let entry := start.blockArgs
+    modify fun s => { s with blockArgs := #[] }
+    let initializedBy (after : List Cell) : List Cell := start.uninit.filter (· ∉ after)
+    let (th', st, rt) ← hooks.elabSeqFrom entry none th.desc
+    let thInit := initializedBy (← get).seqUninit
+    modify fun s => { s with reachable := start.reachable }
     let el' ← el.mapM fun b => do
-      let (b', sb, rb) ← hooks.elabSeq b.desc
-      pure ((⟨b', b.loc⟩ : Located (List TypedInstr)), sb, rb)
-    let exits := (if rt then [st] else []) ++
+      let (b', sb, rb) ← hooks.elabSeqFrom entry none b.desc
+      pure ((⟨b', b.loc⟩ : Located (List TypedInstr)), sb, rb, initializedBy (← get).seqUninit)
+    -- The exits that fall through, each with the locals it initialized.
+    let exits : List (Array Cell × List Cell) := (if rt then [(st, thInit)] else []) ++
       (match el' with
-       | some (_, sb, rb) => if rb then [sb] else []
-       | none => [#[]])
+       | some (_, sb, rb, ini) => if rb then [(sb, ini)] else []
+       | none => [(entry, [])])
     let cells ← match exits with
       | [] => pure #[]
-      | e :: rest =>
-        if rest.any (·.size != e.size) then
-          fail loc "not lowered yet: the branches of a conditional statement leave different numbers of values (module lane)"
-        else rest.foldlM (fun acc e' => do
+      | (e, _) :: rest =>
+        if rest.any (·.1.size != e.size) then
+          fail loc "not lowered yet: the branches of a conditional statement leave stacks of different heights (module lane)"
+        else rest.foldlM (fun acc (e', _) => do
           let mut out := #[]
           for (a, b) in acc.toList.zip e'.toList do out := out.push (← joinCells hooks loc a b)
           pure out) e
+    let initialized := start.uninit.filter fun c => exits.all (·.2.contains c)
     -- The end is reachable when some configuration falls through.
-    modify fun s => { s with reachable := start && !exits.isEmpty }
+    modify fun s => { s with reachable := start.reachable && !exits.isEmpty
+                             uninit := start.uninit.filter (· ∉ initialized) }
     return mk (.ifAnnotation c ⟨th', th.loc⟩ (el'.map (·.1))) cells
   | _ => offer
 

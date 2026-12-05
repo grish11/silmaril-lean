@@ -400,11 +400,12 @@ def customDescriptorsOn (m : Module Loc) (opts : ModuleOptions) : Bool :=
 /-! ## Conditional fields
 
 A module whose `#[if]` fields are left unresolved by `-D` lowers to a text module whose
-`moduleIf` fields carry the lowered branches, as upstream's `Module_if_annotation`. The
-module-wide environment is the union of the branches' declarations, so this is exact only
-when a name declared more than once is declared the same way each time. Anything else is
-reported, never approximated:
-* a name declared differently in two places;
+`moduleIf` fields carry the lowered branches, as upstream's `Module_if_annotation`. Each
+branch is lowered in its own scope, its declarations first (`branchScope`); the code
+after a conditional sees the then-branch's declarations first, as upstream's primary
+run. A name may be declared differently in two branches: the pipeline validates the
+stitched output in every configuration (`Pipeline.checkStitched`). Reported, never
+approximated:
 * type definitions, imports, data and element segments, memories with data, and module
   annotations inside a branch;
 * an import after a definition (upstream reorders across branches with guard paths).
@@ -420,26 +421,21 @@ partial def flattenConditionals (fs : List (Located (ModuleField Loc))) : List (
 def hasConditionalField (m : Module Loc) : Bool :=
   m.any fun f => f.desc matches .conditional ..
 
-/-- Every name declared more than once is declared the same way (locations ignored). -/
-def consistentDecls (env : ModuleEnv) : Except String Unit := do
-  let unsup (n : String) : Except String Unit :=
-    throw s!"'{n}' is declared differently in two branches of a conditional; not lowered yet (module lane)"
-  let sameVals (a b : List ValType) : Bool := a.length == b.length && (a.zip b).all fun (x, y) => x.same y
-  for (n, s) in env.functions do
-    for (n', s') in env.functions do
-      if n == n' && !(sameVals s.params s'.params && sameVals s.results s'.results) then unsup n
-  for (n, t) in env.aliases do
-    for (n', t') in env.aliases do
-      if n == n' && !t.same t' then unsup n
-  for (n, s) in env.tags do
-    for (n', s') in env.tags do
-      if n == n' && !(sameVals (s.params.map (·.desc.2)) (s'.params.map (·.desc.2)) && sameVals s.results s'.results) then unsup n
-  for (n, a, p, sh) in env.memories do
-    for (n', a', p', sh') in env.memories do
-      if n == n' && !(a == a' && p == p' && sh == sh') then unsup n
-  for (n, a, rt) in env.tables do
-    for (n', a', rt') in env.tables do
-      if n == n' && !(a == a' && (ValType.ref rt).same (.ref rt')) then unsup n
+/-- A branch's own declarations first: its aliases, function signatures and tags shadow
+those of other branches while it is lowered. -/
+def branchScope (types : List (String × SubType)) (fs : List (Located (ModuleField Loc)))
+    (env : ModuleEnv) : Except String ModuleEnv := do
+  let mut aliases := []
+  let mut functions := []
+  let mut tags := []
+  for f in fs do
+    match f.desc with
+    | .typeAlias n t => aliases := aliases ++ [(n.desc, t)]
+    | .func n typ sign _ _ => functions := functions ++ [(n.desc, sigOf (← funcSigOf types typ sign))]
+    | .tag n typ sign _ => tags := tags ++ [(n.desc, ← funcSigOf types typ sign)]
+    | _ => pure ()
+  return { env with aliases := aliases ++ env.aliases, functions := functions ++ env.functions
+                    tags := tags ++ env.tags }
 
 /-- The fixed context of the field loop. -/
 structure FieldCtx where
@@ -499,10 +495,6 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
         match ((lowerWith C.lanes i').run ⟨store, C.info⟩).run {} with
         | .ok (code, _) => pure ((typ.getD ity.toValType), code)
         | .error e => fail f.loc e
-      -- A global declared again (in another branch) must have the same type.
-      if let some (m', ty') := env.globals.lookup n.desc then
-        unless m' == mutable && ty'.same ty do
-          throw s!"'{n.desc}' is declared differently in two branches of a conditional; not lowered yet (module lane)"
       let guarded ← guardedExportFields .global n.desc attrs
       st := { st with
         env := { env with globals := env.globals ++ [(n.desc, mutable, ty)] }
@@ -569,14 +561,21 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
       notInBranch "module annotations"
       if st.name.isNone then st := { st with name := ← moduleName attrs }
     | .conditional c th el =>
-      -- `Module_if_annotation`: each branch lowered in turn; the environment keeps the
-      -- declarations of both (`consistentDecls` and the global check above keep that
-      -- exact).
+      -- `Module_if_annotation`. Each branch is lowered in its own scope, from the state
+      -- before the conditional, with its own declarations first, as its owner run types
+      -- it upstream (`Cond_plan`). The code after it sees both branches' declarations,
+      -- the then-branch's first, as upstream's primary run prefers then-branches; the
+      -- pipeline then validates that stitched output in every configuration
+      -- (`Pipeline.checkStitched`).
       let B := { C with inBranch := true }
-      let stT ← lowerFields B th.desc { st with out := [], pending := #[] }
-      let stE ← el.mapM fun e => lowerFields B e.desc { stT with out := [], pending := #[] }
+      let stT ← lowerFields B th.desc
+        { st with out := [], pending := #[], env := ← branchScope C.types th.desc st.env }
+      let stE ← el.mapM fun e => do
+        lowerFields B e.desc
+          { st with out := [], pending := #[], env := ← branchScope C.types e.desc st.env }
+      let newGlobals (s : FieldState) := s.env.globals.drop st.env.globals.length
       st := { st with
-        env := (stE.map (·.env)).getD stT.env
+        env := { st.env with globals := st.env.globals ++ newGlobals stT ++ ((stE.map newGlobals).getD []) }
         out := st.out ++ [.moduleIf (cond c) stT.out (stE.map (·.out))] }
   return st
 
@@ -588,7 +587,6 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
   let flat := flattenConditionals m
   let conditional := hasConditionalField m
   let (types, env0) ← collectEnv flat
-  if conditional then consistentDecls env0
   let declared := declaresCustomDescriptors m
   let cli := (opts.features.reverse.find? (·.1 == .customDescriptors)).map (·.2)
   let cd := customDescriptorsOn m opts

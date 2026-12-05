@@ -75,6 +75,11 @@ def raw_def(lean, name):
     return m.group(1)
 
 
+def first_line(text):
+    lines = [l for l in text.splitlines() if l.strip()]
+    return lines[0].strip() if lines else ""
+
+
 def strip_trivia(text):
     return "".join(l + "\n" for l in text.splitlines()
                    if l.strip() and not l.strip().startswith(";;"))
@@ -307,16 +312,113 @@ GUARDS = [("callNone", "guarded-call.wax", [], False),
           ("nestA", "nested-guard.wax", ["-D", "a"], False),
           ("nestB", "nested-guard.wax", ["-D", "b"], False),
           ("nestNotA", "nested-guard.wax", ["-D", "a=false"], True),
-          ("nestANotB", "nested-guard.wax", ["-D", "a", "-D", "b=false"], True)]
+          ("nestANotB", "nested-guard.wax", ["-D", "a", "-D", "b=false"], True),
+          ("thenOnly", "then-only.wax", [], False)]
+
+
+# The diagnostic each mode must give for a guard left open, from the reference compiler
+# (`Conditional_in_binary`, desugar's refusal). A candidate's refusal counts only with the
+# same diagnostic; any other failure is not a refusal.
+REFUSAL = {"plain": "cannot be desugared to plain WebAssembly text",
+           "binary": "cannot be emitted to the WebAssembly binary format"}
+
+
+def read_text(path):
+    with open(path) as f:
+        return f.read()
+
+
+def read_bytes(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def refusal_ok(r, mode):
+    """A process result is the expected refusal: a normal nonzero exit (not a signal) whose
+    output carries the mode's diagnostic."""
+    return r.returncode > 0 and REFUSAL[mode] in r.stdout + r.stderr
+
+
+def candidate_guard(candidate, path, defs, resolved, d, ref_wat, ref_plain, ref_wasm):
+    """The candidate compiler's production lowering on one configuration, in three modes.
+    Verdicts:
+    - `same`: exit 0 and the promised output equals the reference's;
+    - `refused`: the expected refusal, a nonzero exit with the mode's diagnostic, where
+      the reference refuses too;
+    - `unsupported`: a nonzero exit reporting the construct as not lowered;
+    - `CRASHED (signal N)`;
+    - `MISSING OUTPUT`: exit 0 without the promised file;
+    - `DIFFERS (…)`: anything else, including a refusal with another diagnostic, or an
+      acceptance where the reference refuses.
+
+    `ref_wat` and `ref_plain` are the reference's Wax and plain WAT (comment and blank lines
+    dropped), and `ref_wasm` the path of its binary; `ref_plain` and `ref_wasm` are only
+    read when every guard is resolved."""
+    def outcome(mode, r, out_file, compare):
+        msg = r.stdout + r.stderr
+        if r.returncode < 0:
+            return f"CRASHED (signal {-r.returncode})"
+        if r.returncode != 0:
+            if compare is None and refusal_ok(r, mode):
+                return "refused"
+            if "unsupported" in msg:
+                return "unsupported"
+            return f"DIFFERS (exit {r.returncode}: {first_line(msg)})"
+        if compare is None:
+            return "DIFFERS (accepted where the reference refuses)"
+        if not os.path.isfile(out_file) or os.path.getsize(out_file) == 0:
+            return "MISSING OUTPUT"
+        return "same" if compare(out_file) else "DIFFERS (output)"
+
+    cw = subprocess.run([candidate, path, *defs, "-f", "wat", "-o", d + "/c.wat"],
+                        capture_output=True, text=True)
+    yield "wat", outcome("wat", cw, d + "/c.wat",
+                         lambda f: strip_trivia(read_text(f)) == ref_wat)
+    cp = subprocess.run([candidate, path, *defs, "-f", "wat", "--desugar", "-o", d + "/c.plain.wat"],
+                        capture_output=True, text=True)
+    yield "plain", outcome("plain", cp, d + "/c.plain.wat",
+                           (lambda f: strip_trivia(read_text(f)) == ref_plain)
+                           if resolved else None)
+    cb = subprocess.run([candidate, path, *defs, "-o", d + "/c.wasm"], capture_output=True, text=True)
+    yield "binary", outcome("binary", cb, d + "/c.wasm",
+                            (lambda f: read_bytes(f) == read_bytes(ref_wasm))
+                            if resolved else None)
+
+
+def strict_mode():
+    """WAX_CANDIDATE_STRICT: unset, `1` (Wax WAT verdicts) or `all` (all three modes). Any
+    other value, including the empty string, is an error, and so is a strict flag without
+    WAX_CANDIDATE: a strict run must not pass by skipping the candidate."""
+    strict = os.environ.get("WAX_CANDIDATE_STRICT")
+    if strict is None:
+        return None
+    if strict not in ("1", "all"):
+        raise SystemExit(f"WAX_CANDIDATE_STRICT must be 1 or all, not {strict!r}")
+    if not os.environ.get("WAX_CANDIDATE"):
+        raise SystemExit("WAX_CANDIDATE_STRICT is set but no candidate is configured (WAX_CANDIDATE)")
+    return strict
 
 
 def statement_guards(wax, candidate):
     """11. Statement-level guards (`Wat.CondTests`, constructed target IR): every
     expectation is the reference's output for its `-D` configuration. Where a guard stays
-    unresolved, the reference refuses `--desugar` and binary output. With
-    WAX_CANDIDATE=EXE, the candidate compiler's production lowering is compared on the same
-    configurations; that comparison is reported, and fails the run only with
-    WAX_CANDIDATE_STRICT=1."""
+    unresolved, the reference refuses `--desugar` and binary output with the
+    mode's diagnostic (`REFUSAL`).
+
+    With WAX_CANDIDATE=EXE, the candidate compiler's production lowering (on main: #8075)
+    is compared with the reference on the same configurations, in three modes:
+    - `wat`: the candidate's Wax WAT (`-f wat`) against `--unfold`;
+    - `plain`: `-f wat --desugar`, which must equal the reference's plain WAT where every
+      guard is resolved, and must be refused with the desugar diagnostic where a guard
+      stays open;
+    - `binary`: the binary, which must equal the reference's bytes where every guard is
+      resolved, and must be refused with the binary diagnostic where a guard stays open.
+
+    The comparison is reported. WAX_CANDIDATE_STRICT=1 makes only the `wat` verdicts fail
+    the run; WAX_CANDIDATE_STRICT=all makes all three fail it. Only `same` and `refused`
+    pass a strict run: a crash, missing output, another diagnostic, or `unsupported` fails
+    it."""
+    strict = strict_mode()
     lean = open(COND_TESTS).read()
     ok = True
     for name, fx, defs, resolved in GUARDS:
@@ -334,17 +436,14 @@ def statement_guards(wax, candidate):
                 checks.append(("bytes", binr.returncode == 0 and
                                open(d + "/o.wasm", "rb").read().hex() == raw_def(lean, name + "Hex")))
             else:
-                checks.append(("plain refused", des.returncode != 0))
-                checks.append(("binary refused", binr.returncode != 0))
+                checks.append(("plain refused", refusal_ok(des, "plain")))
+                checks.append(("binary refused", refusal_ok(binr, "binary")))
             if candidate:
-                cw = subprocess.run([candidate, path, *defs, "-f", "wat", "-o", d + "/c.wat"],
-                                    capture_output=True, text=True)
-                cand = (strip_trivia(open(d + "/c.wat").read()) == got if cw.returncode == 0
-                        else "unsupported" if "unsupported" in cw.stdout + cw.stderr else False)
-                print(f"guards {name} candidate wat: "
-                      f"{'same' if cand is True else cand if cand else 'DIFFERS'}")
-                if os.environ.get("WAX_CANDIDATE_STRICT") == "1":
-                    ok &= cand is True
+                for what, verdict in candidate_guard(candidate, path, defs, resolved, d, got,
+                                                     strip_trivia(des.stdout), d + "/o.wasm"):
+                    print(f"guards {name} candidate {what}: {verdict}")
+                    if strict == "all" or (strict == "1" and what == "wat"):
+                        ok &= verdict in ("same", "refused")
         for what, good in checks:
             print(f"guards {name} {what} {'ok' if good else 'MISMATCH'}")
             ok &= good
@@ -354,6 +453,7 @@ def statement_guards(wax, candidate):
 def main():
     wax, wasm_tools, lean_file = sys.argv[1:4]
     lean = open(lean_file).read()
+    strict_mode()  # fail fast on a strict flag without a candidate
     ok = True
     for fx, path, flags, features, explicit in FIXTURES:
         assert "all" not in features.split(",")

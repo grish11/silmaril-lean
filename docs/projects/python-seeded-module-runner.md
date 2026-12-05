@@ -404,7 +404,10 @@ invocation records four completion columns of its own. Its first pair
 extends the corresponding legacy seeds with the listed represented stock
 builtins, exception classes, class builder, and module name. Its second
 pair adds the represented test helpers with the chosen placement. A
-binding represents the relevant callable or class in Lean. An invocation
-can still reach a boundary of that callable's checked operand profile.
+binding represents the relevant callable or class in Lean. The
+supplemental replay uses `Seeded.stockSliceSeed` for the exact stock
+`slice` class; this adds only a builtin fallback and does not model
+construction. The fixed seeds do not opt into it. An invocation can
+still reach a boundary of that callable's checked operand profile.
 The command reports checked execution of the pinned sources. The separate
 CPython differential scripts report parity for their targeted cases.

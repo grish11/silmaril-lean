@@ -6,6 +6,7 @@ public import Silmaril.Wasm.Wax.Full.Compile.Text.Resolve.Module.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Wat.Module.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Binary.Module.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Validate.Module.Defs
+public import Silmaril.Wasm.Wax.Full.Conditions.Defs
 
 @[expose] public section
 
@@ -128,22 +129,17 @@ def toWat (o : Options) (mode : Wat.Mode) (m : Module Loc) : Except Error String
 
 Upstream types every configuration of a module whose conditionals `-D` leaves open, and
 prints the survivors as `(@if …)` in Wax WAT (`-f wat`). With `--desugar` (plain WAT)
-it refuses them. Here the configurations are enumerated: every truth assignment of the
-condition variables, each specialized (`Preprocess.specialize`) and type-checked through
-the whole lowering. The first failing configuration's error is the verdict. Only then is
-the unresolved module lowered, with its conditional fields as `moduleIf` (`Lower.Module`).
-
-Enumeration is exact when the conditions are boolean combinations of variables
-(`var`, `and`, `or`, `not`): any assignment is a configuration. A condition that compares
-a value (`target = "wasi"`, a version) would need upstream's solver to rule out
-impossible combinations, so it is reported as unsupported, as are more than 8 variables. -/
-
-/-- The variables of a boolean condition, or `none` when it compares values. -/
-partial def condVars : Cond → Option (List String)
-  | .var n => some [n.desc]
-  | .and cs | .or cs => (cs.mapM condVars).map List.flatten
-  | .not c => condVars c
-  | _ => none
+it refuses them. Here the configurations are enumerated (`Conditions`): every
+combination of the condition variables' regions, which are exactly upstream's
+consistent configurations (booleans; strings by equality with their constants; versions
+in the dense order of their constants). Each is applied by rewriting every open
+condition to its value and specializing (`Preprocess.specialize`), then type-checked
+through the whole lowering, identical specializations once. The first failing
+configuration's error is the verdict. An ill-formed condition (a variable at two kinds,
+an ordered string comparison, …) is upstream's error. More than 4096 combinations is a
+resource exit, reported as unsupported (upstream truncates its exploration there).
+Only then is the unresolved module lowered, with its conditionals as `moduleIf` and
+`Instr.ifAnnotation`. -/
 
 /-- The conditions a module leaves open at module level: conditional fields, at any
 depth, and the guards of attributes (`#[export = …, if(…)]`). -/
@@ -248,27 +244,107 @@ partial def bodyConds (m : Module Loc) : List (Cond × Bool) :=
     | .conditional _ th el => bodyConds th.desc ++ ((el.map (bodyConds ·.desc)).getD [])
     | _ => []
 
-/-- `-D` bindings for the `k`-th truth assignment of `vars`. -/
-def assignment (vars : List String) (k : Nat) : List (String × CondValue) :=
-  vars.zipIdx.map fun (v, i) => (v, .bool (k / 2 ^ i % 2 == 1))
-
 /-- Every condition a module leaves open: module-level and statement-level. -/
 def openConds (m : Module Loc) : List Cond := moduleConds m ++ (bodyConds m).map (·.1)
 
-/-- Type-check every configuration of `m`'s open conditionals. A `let` directly inside
-a surviving statement-level branch is rejected first, as upstream rejects it. -/
-def checkConfigurations (o : Options) (m : Module Loc) : Except Error Unit := do
+/-- Type-check every configuration of `m`'s open conditionals, returning the variables and
+the configurations. A `let` directly inside a surviving statement-level branch is
+rejected first, as upstream rejects it. -/
+def checkConfigurations (o : Options) (m : Module Loc) :
+    Except Error (Conditions.Vars × List Conditions.Config) := do
   if (bodyConds m).any (·.2) then
     throw (.typing "A let binding is not allowed inside a conditional annotation; declare the local before the conditional.")
   let conds := openConds m
-  if conds.isEmpty then return
-  let some vars := (conds.mapM condVars).map (·.flatten.eraseDups)
-    | throw (.unsupported "module" "conditions that compare values are not explored yet (module lane)")
-  if vars.length > 8 then
-    throw (.unsupported "module" s!"{vars.length} condition variables are more than the 8 explored (module lane)")
-  for k in [0:2 ^ vars.length] do
-    let mc ← (specialize (assignment vars k) m).mapError .specialize
+  if conds.isEmpty then return ([], [])
+  let vars ← (conds.foldlM Conditions.scan []).mapError .typing
+  let configs ← match Conditions.configurations vars with
+    | .ok cs => pure cs
+    | .error n => throw (.unsupported "module"
+        s!"{n} condition configurations exceed the 4096 upstream explores (module lane)")
+  let mut seen : List (Module Loc) := []
+  for ρ in configs do
+    -- A non-empty environment makes `specialize` evaluate the now constant conditions.
+    let mc ← (specialize [("<configuration>", .bool true)] (Conditions.apply vars ρ m)).mapError .specialize
+    if seen.contains mc then continue
+    seen := mc :: seen
     discard <| (Lower.lowerModule mc (moduleOptions o)).mapError classify
+  return (vars, configs)
+
+/-! ## The stitched output, validated per configuration
+
+Upstream lowers a module with open conditionals once: each branch from the run that owns
+it, the code outside the branches from the primary run (`Cond_plan`). It then validates
+that stitched output in every configuration, so code outside the branches that depends
+on a declaration the branches make differently is rejected (`fn f() { let x = h(); }`
+with `h` returning `i64` in one branch and `i32` in the other: "Type mismatch …,
+reachable when not $p"). Here the combined lowering plays the stitched output's part,
+and each configuration's text (its `(@if …)` resolved, `specializeText`) is resolved and
+validated (`Validate.checkModule`, T5). -/
+
+/-- A text condition as a source condition, to evaluate it in a configuration. -/
+partial def ofTextCond : Text.Cond → Cond
+  | .var n => .var ⟨n, ⟨0, 0⟩⟩
+  | .string b => .string ⟨b, ⟨0, 0⟩⟩
+  | .version a b c => .version a b c
+  | .and cs => .and (cs.map ofTextCond)
+  | .or cs => .or (cs.map ofTextCond)
+  | .not c => .not (ofTextCond c)
+  | .cmp op a b =>
+    .cmp (match op with | .eq => .eq | .ne => .ne | .lt => .lt | .gt => .gt | .le => .le | .ge => .ge)
+      (ofTextCond a) (ofTextCond b)
+
+/-- A text module with every `(@if …)` resolved by `decide`, its branch spliced in. -/
+partial def specializeText (decide : Text.Cond → Bool) (m : Text.Module) : Text.Module :=
+  { m with fields := fields m.fields }
+where
+  instrs (is : List TInstr) : List TInstr := is.flatMap instr
+  instr : TInstr → List TInstr
+    | .ifAnnotation c t e => if decide c then instrs t else instrs (e.getD [])
+    | .block l t b => [.block l t (instrs b)]
+    | .loop l t b => [.loop l t (instrs b)]
+    | .if l t a b => [.if l t (instrs a) (instrs b)]
+    | .tryTable l t cs b => [.tryTable l t cs (instrs b)]
+    | .try l t b cs ca => [.try l t (instrs b) (cs.map fun (x, b) => (x, instrs b)) (ca.map instrs)]
+    | .hinted h i => (instr i).map (.hinted h)
+    | i => [i]
+  fields (fs : List Text.ModuleField) : List Text.ModuleField :=
+    fs.flatMap fun
+      | .moduleIf c t e => if decide c then fields t else fields (e.getD [])
+      | .func id ty ls b ex p => [.func id ty ls (instrs b) ex p]
+      | f => [f]
+
+/-- Validate the stitched output `t` in every configuration. A configuration where it
+does not resolve or validate is a rejection, as upstream's per-configuration
+validation; a payload the validator does not cover is unsupported. -/
+def checkStitched (o : Options) (m : Module Loc) (vars : Conditions.Vars)
+    (configs : List Conditions.Config) (t : Text.Module) : Except Error Unit := do
+  let cd := Lower.customDescriptorsOn m (moduleOptions o)
+  for ρ in configs do
+    let tm := specializeText (fun c => Conditions.eval vars ρ (ofTextCond c)) t
+    let out ← (Resolve.module_ (resolveOptions o) tm).mapError fun e =>
+      .typing s!"in a configuration of the conditionals: {e}"
+    match Validate.checkModule out.payload cd with
+    | .ok => pure ()
+    | .invalid msg => throw (.typing s!"in a configuration of the conditionals: {msg}")
+    | .outOfScope msg => throw (.unsupported "T5" s!"not validated: {msg}")
+
+/-- A module with open conditionals: every configuration type-checked, the combined
+lowering, and that output validated in every configuration. -/
+def lowerConditional (o : Options) (m : Module Loc) : Except Error Text.Module := do
+  let (vars, configs) ← checkConfigurations o m
+  -- Every configuration is well typed, but the combined lowering elaborates all
+  -- branches over the union of their declarations. Its failure proves nothing about
+  -- where the fault is: the observed case is a branch contradictory guards make
+  -- unreachable (`#[if(a)] { #[if(not(a))] { … } }`), but the union context could also
+  -- lose a guard-dependent binding or type. So it is never a verdict here.
+  let t ← match Lower.lowerModule m (moduleOptions o) with
+    | .ok t => pure t
+    | .error msg => match conditionalInBinary (classify msg) with
+      | .typing msg => throw (.unsupported "module"
+          s!"combined conditional lowering failed after each configuration type-checked: {msg} (module lane)")
+      | e => throw e
+  checkStitched o m vars configs t
+  return t
 
 /-- **Wax bytes → WebAssembly binary.** -/
 def compile (o : Options) (src : ByteArray) : Except Error ByteArray := do
@@ -276,10 +352,10 @@ def compile (o : Options) (src : ByteArray) : Except Error ByteArray := do
     | .parse e => .parse e
     | .specialize s => .specialize s
   unless (openConds m).isEmpty do
-    -- Upstream types every configuration, then refuses to emit a module that still has
-    -- conditionals (`Conditional_in_binary`): a configuration's type error comes
-    -- first, and the refusal holds whatever the exploration covers.
-    match checkConfigurations o m with
+    -- Upstream types and validates every configuration, then refuses to emit a module
+    -- that still has conditionals (`Conditional_in_binary`): an error in a
+    -- configuration comes first, and the refusal holds whatever the exploration covers.
+    match lowerConditional o m with
     | .error e@(.typing _) => throw e
     | _ => throw (.resolve "Conditional annotations cannot be emitted to the WebAssembly binary format.")
   let out ← toOutput o m
@@ -293,19 +369,12 @@ def compileWat (o : Options) (mode : Wat.Mode) (src : ByteArray) : Except Error 
     | .specialize s => .specialize s
   if (openConds m).isEmpty then return ← toWat o mode m
   if mode == .plain then
-    -- As in binary, upstream types every configuration before refusing: a
-    -- configuration's type error comes first.
-    match checkConfigurations o m with
+    -- As in binary, an error in a configuration comes before the refusal.
+    match lowerConditional o m with
     | .error e@(.typing _) => throw e
     | _ => throw (.resolve "A conditional annotation cannot be desugared to plain WebAssembly text.")
-  checkConfigurations o m
-  -- Every configuration is well typed, but the lowering elaborates every branch,
-  -- including one no configuration reaches (`#[if(a)] { #[if(not(a))] { … } }`).
-  -- Upstream prints such a branch as it is; an error there is not a verdict here.
-  match toWat o mode m with
-  | .error (.typing msg) =>
-    throw (.unsupported "module" s!"a branch no configuration reaches is not lowered yet: {msg} (module lane)")
-  | r => r
+  let t ← lowerConditional o m
+  (Wat.renderModule mode t).mapError .encode
 
 /-- A decompiler's module: erase the width expectations, then compile. -/
 def compileDecomp (o : Options) (m : Module DecompInfo) : Except Error ByteArray := do

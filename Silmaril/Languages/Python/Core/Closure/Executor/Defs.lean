@@ -519,12 +519,30 @@ def LocalModuleChild.resolve (link : LocalModuleChild) : Except Failure (LocalMo
   let some child := link.child | throw (missingLocalModule link.fullName)
   return (parent, child)
 
+/-- Audited class exports of the canonical, initialized CPython 3.13.5 module. -/
+def stockTypesExport? : String → Option StockBuiltin
+  | "GeneratorType" => some .generatorType
+  | "BuiltinFunctionType" | "BuiltinMethodType" => some .builtinFunctionType
+  | "TracebackType" => some .tracebackType
+  | "CodeType" => some .codeType
+  | "FrameType" => some .frameType
+  | "MethodType" => some .methodType
+  | _ => none
+
+/-- The exact stock class tokens admitted by the checked qualified identity read. -/
+def stockTypesClassIdentity? : Value → Option StockBuiltin
+  | .stockBuiltin kind =>
+    match kind with
+    | .generatorType | .builtinFunctionType | .tracebackType | .codeType | .frameType | .methodType => some kind
+    | _ => none
+  | _ => none
+
 def readLocalModuleMember (heap : Heap) (receiver : Value) (field : String)
     (fromImport : Bool) : Except Failure Value := do
   let .localModule value := receiver | throw .unsupportedPreparedCall
   if value.provenance == .stockTypes3135 then
     unless value == LocalModule.stockTypes3135 && !fromImport do throw .unsupportedPreparedCall
-    if field == "GeneratorType" then return .stockBuiltin .generatorType
+    if let some kind := stockTypesExport? field then return .stockBuiltin kind
     -- `_g` is deleted by the audited initializer; its fallback raises AttributeError.
     if field == "_g" then
       throw (.defined (.raisedInstance (.message .attributeError
@@ -580,8 +598,10 @@ def LocalModuleRead.evalIn (globals : GlobalLookup) (heap : Heap) (frame : Frame
     let rhs ← right.evalIn globals heap frame
     match lhs, rhs with
     | .localModule first, .localModule second => return .bool ((decide (first = second)) != negated)
-    | .stockBuiltin .generatorType, .stockBuiltin .generatorType => return .bool (!negated)
-    | _, _ => throw .unsupportedEqualityOperands
+    | _, _ =>
+      let some first := stockTypesClassIdentity? lhs | throw .unsupportedEqualityOperands
+      let some second := stockTypesClassIdentity? rhs | throw .unsupportedEqualityOperands
+      return .bool ((first == second) != negated)
 
 def LocalModuleRead.prepareWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
     (frame : Frame layout) (heap : H) : LocalModuleRead layout → EStateM.Result Failure H Value

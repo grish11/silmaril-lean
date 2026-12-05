@@ -300,19 +300,46 @@ def fixedNativeSolid? : Value → Option FixedNativeSolid
   | .stockBuiltin .float => some .float
   | _ => none
 
-/-- Build a protected local class from its already expanded bases. In the
-singleton `PyGen_Type` case, the exact ready type selects stock `type` (no
-MRO-entry replacement); after the plain body, `best_base` rejects its unset
-`Py_TPFLAGS_BASETYPE`. For two certified native bases the body likewise
-precedes layout selection. Neither failure route runs MRO or allocates. -/
+/-- Exact ready CPython 3.13.5 types with stock metaclass `type`, no
+MRO-entry replacement, and no `Py_TPFLAGS_BASETYPE`. No heap class can
+supply this witness by copying a name or other metadata. -/
+inductive FixedNativeIneligible where
+  | generator
+  | builtinFunction
+  | traceback | code | frame | method | slice
+
+def fixedNativeIneligible? : Value → Option FixedNativeIneligible
+  | .stockBuiltin .generatorType => some .generator
+  | .stockBuiltin .builtinFunctionType => some .builtinFunction
+  | .stockBuiltin .tracebackType => some .traceback
+  | .stockBuiltin .codeType => some .code
+  | .stockBuiltin .frameType => some .frame
+  | .stockBuiltin .methodType => some .method
+  | .stockBuiltin .slice => some .slice
+  | _ => none
+
+def FixedNativeIneligible.typeName : FixedNativeIneligible → String
+  | .generator => "generator"
+  | .builtinFunction => "builtin_function_or_method"
+  | .traceback => "traceback"
+  | .code => "code"
+  | .frame => "frame"
+  | .method => "method"
+  | .slice => "slice"
+
+/-- Build a protected local class from its already expanded bases. With a
+certified ineligible singleton, the stock namespace and body precede the
+`best_base` eligibility check. With two eligible native bases the body
+precedes the layout check. Neither failure route runs MRO or allocates. -/
 def buildFixed {layout : Layout} (globals : String → Option Value) (heap : Heap) (frame : Frame layout)
     (name : String) (bases : List Value) (assignments : Assignments layout) : Except Failure LinkedClass :=
   match bases with
   | [] => build globals heap frame name none assignments
-  | [.stockBuiltin .generatorType] => do
-    let _ ← runPlainBody globals heap frame assignments
-    throw (.defined (typeError "type 'generator' is not an acceptable base type"))
-  | [base] => build globals heap frame name (some base) assignments
+  | [base] => do
+    if let some exact := fixedNativeIneligible? base then
+      let _ ← runPlainBody globals heap frame assignments
+      throw (.defined (typeError s!"type '{exact.typeName}' is not an acceptable base type"))
+    else build globals heap frame name (some base) assignments
   | [first, second] => do
     let some left := fixedNativeSolid? first | throw .unsupportedClass
     let some right := fixedNativeSolid? second | throw .unsupportedClass
@@ -1023,7 +1050,9 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .stockObjectClass | .stockTypeClass | .stockStrClass | .stockBoolClass | .stockListClass
   | .stockDictClass | .stockSetClass | .exceptionClass _
   | .stockBuiltin .int | .stockBuiltin .float | .stockBuiltin .tuple | .stockBuiltin .super | .stockBuiltin .range
-  | .stockBuiltin .bytes | .stockBuiltin .generatorType => some "type"
+  | .stockBuiltin .bytes | .stockBuiltin .generatorType | .stockBuiltin .builtinFunctionType
+  | .stockBuiltin .tracebackType | .stockBuiltin .codeType | .stockBuiltin .frameType
+  | .stockBuiltin .methodType | .stockBuiltin .slice => some "type"
   | .linkedInstance instanceValue => (instanceParts heap instanceValue).toOption.map
       fun (definition, _, _) => definition.name
   | .exceptionInstance exception => some (exceptionTypeName exception.classify)

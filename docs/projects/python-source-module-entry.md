@@ -1534,13 +1534,14 @@ name is read once at the header position. The existing exact-tuple
 expander reads the reached tuple without consuming or replacing it. A
 known non-iterable scalar fails before the body with the stock expansion
 `TypeError`. Other iterables are not run. The stock builder can construct
-with zero or one supported extracted base. The exact singleton `PyGen_Type`
-token selects stock `type`. Its lack of `Py_TPFLAGS_BASETYPE` produces
-`TypeError: type 'generator' is not an acceptable base type` in
-`best_base`, after the body and before MRO or class allocation. The exact
-token is required: a linked class named `generator` does not take this
-route, and other ineligible classes and any vector mixing `PyGen_Type`
-with other bases are refused. With exactly two bases, the protected
+with zero or one supported extracted base. The audited singleton class
+exports in the prepared `types` profile below, and the exact builtin
+`PySlice_Type` when explicitly provisioned, select stock `type`.
+Their checked lack of `Py_TPFLAGS_BASETYPE` produces `TypeError: type
+'<name>' is not an acceptable base type` in `best_base`, after the body
+and before MRO or class allocation. A linked class with the same spelling
+cannot supply the witness. Other ineligible classes and mixed vectors
+using these tokens are refused. With exactly two bases, the protected
 route recognizes only the exact ready, base-eligible `int` and `float`
 class tokens with metaclass `type`. It runs the same private body before
 comparing their solid roots. In either order, those two incomparable
@@ -1563,8 +1564,9 @@ exact `testclasses5.py` prefixes against CPython 3.13.5, plus independent
 calls and refusals. The unchanged five-line helper definition now links
 and completes. The contiguous prefixes through lines 7, 9, and 10 still
 require an explicit import profile. With the checked stock `types` profile
-below, Ordinary completes the exact line-10 prefix by catching the stock
-ineligible-base error. In Ordinary, separate calls to that exact helper with no arguments
+below, Ordinary completes the exact prefix through line 15 by catching the
+stock singleton ineligible-base errors. With the stock `slice` binding
+also supplied, it completes through line 16. In Ordinary, separate calls to that exact helper with no arguments
 reach its `AssertionError`, and one supported scalar can reach the caught
 metaclass error. An independent singleton linked-class control uses the
 same builder as a fixed named base and preserves the original base's
@@ -2330,25 +2332,43 @@ A plain import or aliased import binds the same reached module without a
 second allocation. Qualified reads can supply a binding or a positional
 argument. Source lowering uses only the syntactic import receiver
 candidates, without knowing the module or member name. At runtime the
-read uses the live receiver; only the certified module exposes the
-canonical `PyGen_Type` token under `GeneratorType`. It is the class named
-`generator` with metaclass `type`, not a generated object or a substitute
-constructor. A same-named local module still uses its own checked exports.
+read uses the live receiver. The certified module exposes these ready
+class identities from CPython's `Lib/types.py`:
+
+| Export | Exact CPython token | Native name |
+| --- | --- | --- |
+| `GeneratorType` | `PyGen_Type` | `generator` |
+| `BuiltinFunctionType`, `BuiltinMethodType` | `PyCFunction_Type` | `builtin_function_or_method` |
+| `TracebackType` | `PyTraceBack_Type` | `traceback` |
+| `CodeType` | `PyCode_Type` | `code` |
+| `FrameType` | `PyFrame_Type` | `frame` |
+| `MethodType` | `PyMethod_Type` | `method` |
+
+These are classes with metaclass `type`, not native instance values or
+substitute constructors. A same-named local module still uses its own
+checked exports.
 The audited deleted `_g` export raises the stock `AttributeError`; other
 stock members, including lazy exports, are refused rather than reported
-missing. The protected local builder handles only the singleton generator
-base rejection described above. Native calls, generator allocation, other
-class construction routes, metadata, and arbitrary member lookup remain
+missing. The protected local builder handles only the audited ineligible
+singletons. Native calls, live tracebacks, code, frames or method objects,
+other construction routes, metadata, and arbitrary member lookup remain
 out of profile.
 
 The exact imports through line 7 of both `testclasses5.py` and
-`testclasses6.py` complete. In Ordinary, #5 completes through line 10:
-the generator token reaches the collector, the body runs, and the helper
-catches the ineligible-base error without publishing `A` or reaching its
-assertion. Line 11 next stops on the unmodeled `types.BuiltinFunctionType`
-read, before dispatch. #6 through line 9 reaches the protected `t()` on
-line 3 and refuses native invocation. Neither profile fault is a catchable
-Python exception. The full fixtures still reject
+`testclasses6.py` complete. In Ordinary with `Seeded.stockSliceSeed`, #5
+completes through line 16 and through the subsequent function definition
+on line 21. Each native class token reaches the collector and the helper
+catches the ineligible-base error after the body, without publishing `A`
+or reaching its assertion. Bare `slice` comes from normal live
+module-global/builtin lookup, not from the `types` manifest. The opt-in
+stock binding denotes `PySlice_Type`, does not override a module global,
+and does not model construction or slice instances. Without the binding,
+the same line-16 prefix gives `NameError` before dispatch; empty and legacy
+seeds are unchanged. The next operation, on line 23, needs evaluation of
+`a()` and an observation of its real closure tuple and cell's class, not
+another direct builtin binding.
+#6 through line 9 reaches the protected `t()` on line 3 and refuses native
+invocation rather than raising a catchable Python exception. The full fixtures still reject
 compilation at the later `CellType = a().__closure__[0].__class__` step
 (lines 23 and 21 respectively). `scripts/check-python-stock-types.py`
 compares exact hashed prefixes, aliases and rebinding, reached errors,

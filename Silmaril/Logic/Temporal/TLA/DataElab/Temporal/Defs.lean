@@ -74,6 +74,8 @@ private structure Context where
   composition : Bool := false
   /-- Opt in to replaying a direct `ENABLED` under INSTANCE with its bound successor. -/
   enabledReplay : Bool := false
+  /-- Opt in to replaying `WF_e(A)` under INSTANCE with a bound-successor ENABLED test. -/
+  weakFairReplay : Bool := false
 
 private structure Scope (signature : ExternalSignature) (fragment : Fragment) where
   lowering : DataElab.Lowering signature fragment := {}
@@ -339,25 +341,37 @@ private def lowerForm (ctx : Context) {signature : ExternalSignature} {fragment 
   | .junction kind items =>
     return .junction kind (← items.zipIdx.mapM fun (item, i) => visit (operand i) item)
   | .fairness kind subscript body =>
-    return .fairness kind (← action (operand 1) body) (← observation (operand 0) subscript)
+    if scope.replayPath.isEmpty then
+      return .fairness kind (← action (operand 1) body) (← observation (operand 0) subscript)
+    -- Level replay rejects fairness without the opt-in, and SF always; keep the lowering
+    -- sound anyway. Book §§16.2.4, 17.8: `WF_e(A)` is `□◇¬ENABLED ⟨A⟩_e ∨ □◇⟨A⟩_e`, and
+    -- instantiation distributes over every operator there except ENABLED.
+    let .weak := kind | throw (.unsupportedFormula site)
+    unless ctx.weakFairReplay do throw (.unsupportedFormula site)
+    let (home, binds) ← bindHomeSuccessor ctx scope site
+    return .weakFairFrom (← action (operand 1) body) (← observation (operand 0) subscript) binds
+      (← lowerPredicate ctx home .action remaining (operand 1) body)
+      (← lowerObservation ctx home remaining (operand 0) subscript)
   | _ => throw (.unsupportedFormula site)
 termination_by structural fuel
 
 private def checkedContext (registry : CheckedRegistry) (externalLevels : Levels.ExternalLevels)
-    (signature : ExternalSignature) (enabledReplay : Bool := false) : Except Diagnostic Context := do
-  let levels ← (Levels.check registry externalLevels enabledReplay).mapError .levels
+    (signature : ExternalSignature) (enabledReplay weakFairReplay : Bool := false) :
+    Except Diagnostic Context := do
+  let levels ← (Levels.check registry externalLevels enabledReplay weakFairReplay).mapError .levels
   -- A data primitive may be evaluated in a noncontributing argument slot.
   -- Its interpretation still cannot supply a temporal value there.
   for (binding, level) in externalLevels do
     if level.floor = .temporal && (signature binding).isSome then
       throw (.temporalPrimitive binding)
-  return { registry, levels, enabledReplay }
+  return { registry, levels, enabledReplay, weakFairReplay }
 
 private def select (registry : CheckedRegistry) (externalLevels : Levels.ExternalLevels)
-    (signature : ExternalSignature) (id : BindingId) (enabledReplay : Bool := false) :
+    (signature : ExternalSignature) (id : BindingId) (enabledReplay weakFairReplay : Bool := false) :
     Except Diagnostic (Context × Site × Surface.Expr) := do
   let (home, body) ← (definitionBody registry id).mapError .data
-  return (← checkedContext registry externalLevels signature enabledReplay, home.child .body, body)
+  let ctx ← checkedContext registry externalLevels signature enabledReplay weakFairReplay
+  return (ctx, home.child .body, body)
 
 /-- Select a constant- or state-level source definition. ENABLED binds its own
 successor and can appear in a state predicate. -/
@@ -384,12 +398,14 @@ public def lowerAction (registry : CheckedRegistry) (externalLevels : Levels.Ext
 /-- Select a formula from the same registry that produced its level annotations.
 Module-level INSTANCE calls replay with scalar actuals, captured replacements
 and the home annotations for each instance path. `enabledReplay` is as for
-`lowerAction`. -/
+`lowerAction`. With `weakFairReplay`, a `WF_e(A)` in a replayed body lowers to
+`Form.weakFairFrom`: its steps are the substituted `⟨A⟩_e` and its ENABLED test
+binds the primed home variables (book §§16.2.4, 17.8). `SF` stays rejected. -/
 public def lowerFormula (registry : CheckedRegistry) (externalLevels : Levels.ExternalLevels)
     (signature : ExternalSignature) (maxDepth : Nat) (id : BindingId) (fragment : Fragment := .core)
-    (composition : Bool := false) (enabledReplay : Bool := false) :
+    (composition : Bool := false) (enabledReplay : Bool := false) (weakFairReplay : Bool := false) :
     Except Diagnostic (CheckedFormula signature fragment) := do
-  let (ctx, site, body) ← select registry externalLevels signature id enabledReplay
+  let (ctx, site, body) ← select registry externalLevels signature id enabledReplay weakFairReplay
   return ⟨← lowerForm (signature := signature) { ctx with allowInstances := true, composition } {}
     maxDepth site body⟩
 

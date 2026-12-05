@@ -30,8 +30,21 @@ The configurations are:
   `-D a=false`; `-D a -D b=false`.
 
 `tests/wax-full/text/modules.py` (item 11) checks every expectation below against `wax`
-v0.3.0. With a candidate compiler, the same script compares production lowering on these
-fixtures. -/
+v0.3.0. The plain and binary expectations here are the reference's outputs and this
+file's constructed IR; they say nothing about production lowering. With
+`WAX_CANDIDATE=EXE`, the script separately compares a candidate compiler on the same
+configurations in three modes:
+- Wax WAT;
+- plain WAT, or its refusal where a guard stays open;
+- binary, or its refusal where a guard stays open.
+
+`WAX_CANDIDATE_STRICT=1` enforces the Wax-WAT verdicts only; `WAX_CANDIDATE_STRICT=all`
+enforces all three. A refusal counts only with the mode's own diagnostic, the reference's
+`cannot be desugared to plain WebAssembly text` or `cannot be emitted to the WebAssembly
+binary format`. A crash, a missing output file, or any other failure fails a strict run.
+Setting the strict flag without a candidate, or to a value other than `1` or `all`
+(including the empty string), is an error. The production lowering of
+statement guards on main is #8075. -/
 
 namespace Silmaril.Wasm.Wax.Full.Wat.CondTests
 
@@ -189,6 +202,18 @@ def nestANotBPlain : String := r#"(func $f (export "f") (param $x i32) (result i
 
 def nestANotBHex : String := r#"0061736d0100000001060160017f017f03020100070501016600000a1a011801017f20002101200141016a2101200141026b210120010b0016046e616d650104010001660209010002000178010179"#
 
+def thenOnlyWax : String := r#"(@if $a
+  (@then (func $g (result i32) i32.const 1))
+)
+(@if $b
+  (@then (global $k i32 i32.const 2))
+)
+(func $h (export "h") (result i32)
+  i32.const 3
+)
+(@if (not $a) (@then (export "alias" (func $h))))
+"#
+
 def hex (bs : List UInt8) : String :=
   String.join (bs.map fun b =>
     let d := "0123456789abcdef".toList
@@ -262,6 +287,20 @@ def nestANotB : Target.Text.Module := { fields := [fnF (incr ++ sub2)] }
 #guard renderM .plain nestANotB == nestANotBPlain
 #guard bytesM nestNotA == nestNotAHex
 #guard bytesM nestANotB == nestANotBHex
+
+/-! ## `then-only.wax`: module-level guards without `#[else]`
+
+Upstream breaks a top-level `(@if …)` whose branch holds a function body or an initializer
+(instructions printed one per line), however short; a guarded export stays on one line. -/
+
+def thenOnly : Target.Text.Module where
+  fields := [
+    .moduleIf (.var "a") [.func (some "g") (none, some (sig [] [.i32])) [] [i32c "1"] [] none] none,
+    .moduleIf (.var "b") [.global (some "k") ⟨false, .i32⟩ [i32c "2"] []] none,
+    .func (some "h") (none, some (sig [] [.i32])) [] [i32c "3"] ["h"] none,
+    .moduleIf (.not (.var "a")) [.«export» "alias" .func (v "h")] none]
+
+#guard renderM .wax thenOnly == thenOnlyWax
 
 end
 

@@ -89,13 +89,16 @@ def nestedSrc : String := "#[if(a)]\n{\n    #[if(b)]\n    { fn f() -> i32 { 1.5;
 #guard match compileWat { defines := [("b", .bool false)] } .plain nestedSrc.toUTF8 with
   | .error (.resolve _) => true
   | _ => false
--- A branch no configuration reaches (`#[if(a)] { #[if(not(a))] { … } }`) is not a type
--- error upstream, which prints it as it is. Here every configuration passes, but the
--- branch cannot be lowered, so it is reported as unsupported, never rejected. Plain WAT
--- and binary still refuse the module, as upstream does.
+-- Contradictory guards (`#[if(a)] { #[if(not(a))] { … } }`) make a branch unreachable:
+-- upstream accepts the module and prints the branch as written. Here every configuration
+-- type-checks but the combined lowering fails, which is reported as unsupported ("combined
+-- conditional lowering failed after each configuration type-checked"), never as a
+-- rejection: the failure alone does not show the branch is unreachable. Plain WAT and
+-- binary still refuse the module, as upstream does.
 def unreachSrc : String := "#[if(a)]\n{\n    #[if(not(a))]\n    { fn f() -> i32 { 1.5; } }\n}\n"
 #guard match compileWat {} .wax unreachSrc.toUTF8 with
-  | .error (.unsupported "module" _) => true
+  | .error (.unsupported "module" m) =>
+    m.startsWith "combined conditional lowering failed after each configuration type-checked"
   | _ => false
 #guard match compileWat {} .plain unreachSrc.toUTF8 with
   | .error (.resolve _) => true
@@ -134,6 +137,51 @@ def stmtSrc : String :=
 -- (@else i32.const 2))`, as the reference prints it).
 #guard (compileWat {} .wax "fn f(x: i32) -> i32 {\n    #[if(a)]\n    { x; }\n    #[else]\n    { 2; }\n}\n".toUTF8).toOption ==
   some "(func $f (param $x i32) (result i32)\n  (@if $a (@then local.get $x) (@else i32.const 2))\n)\n"
+-- What a branch starts from. The stack: a live value before the guard is a branch's `_`
+-- (upstream inlines the chosen branch), and without `#[else]` it passes through.
+#guard (compileWat {} .wax "fn f(x: i32) -> i32 {\n    x;\n    #[if(a)] { _ + 1; }\n}\n".toUTF8).toOption ==
+  some "(func $f (param $x i32) (result i32)\n  local.get $x\n  (@if $a (@then i32.const 1 i32.add))\n)\n"
+#guard (compileWat {} .wax
+    "fn f(x: i32) -> i32 {\n    x;\n    #[if(a)] { _ + 1; } #[else] { _ * 2; }\n}\n".toUTF8).toOption.isSome
+-- Definite initialization: a local initialized in both branches is initialized after
+-- the guard; initialized in one branch only, reading it is a rejection (as upstream, in
+-- every mode).
+def initSrc (els : String) : String :=
+  "type t = { v: i32 };\nfn f() -> i32 {\n    let r: &t;\n    #[if(a)] { r = {t| v: 1}; }" ++ els ++ "\n    r.v;\n}\n"
+#guard (compileWat {} .wax (initSrc " #[else] { r = {t| v: 2}; }").toUTF8).toOption.isSome
+#guard [compileWat {} .wax (initSrc "").toUTF8, compileWat {} .plain (initSrc "").toUTF8].all fun
+  | .error (.typing m) => (m.splitOn "The local variable 'r' has not been initialized.").length == 2
+  | _ => false
+#guard match compile {} (initSrc "").toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+-- An initialization join through an outer open guard: the inner `#[if(b)]` join feeds
+-- the outer `#[if(a)]` join (each branch's own end state, never a nested sequence's).
+-- With both inner branches assigning, `r` is initialized after the outer guard;
+-- with the inner then-branch only, it is not, unless `-D b` keeps that branch (partial
+-- `-D`, outer guard still open). Verdicts and WAT as `wax` v0.3.0.
+def nestedInit (innerElse : String) : String :=
+  "type t = { v: i32 };\nfn f() -> i32 {\n    let r: &t;\n    #[if(a)] {\n" ++
+  "        #[if(b)] { r = {t| v: 1}; }" ++ innerElse ++ "\n    } #[else] {\n" ++
+  "        r = {t| v: 3};\n    }\n    r.v;\n}\n"
+#guard (compileWat {} .wax (nestedInit " #[else] { r = {t| v: 2}; }").toUTF8).toOption.isSome
+#guard match compileWat {} .wax (nestedInit "").toUTF8 with
+  | .error (.typing m) => (m.splitOn "has not been initialized").length == 2
+  | _ => false
+#guard (compileWat { defines := [("b", .bool true)] } .wax (nestedInit "").toUTF8).toOption.isSome
+#guard match compileWat { defines := [("b", .bool false)] } .wax (nestedInit "").toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+-- A `do` block's initialization ends with the block (Wasm local initialization), also
+-- inside a guard branch: rejected unless `-D a=false` selects the other branch.
+def blockInit : String :=
+  "type t = { v: i32 };\nfn f() -> i32 {\n    let r: &t;\n    #[if(a)] {\n" ++
+  "        do { r = {t| v: 1}; }\n    } #[else] {\n        r = {t| v: 3};\n    }\n    r.v;\n}\n"
+#guard match compileWat {} .wax blockInit.toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+#guard (compile { defines := [("a", .bool false)] } blockInit.toUTF8).toOption.isSome
+
 -- A configuration's type error, and a `let` inside a surviving branch, are rejections
 -- in every mode (upstream's `let_in_conditional`).
 #guard match compileWat {} .wax
@@ -148,15 +196,93 @@ def letSrc : String := "fn f() -> i32 {\n    #[if(debug)]\n    { let s: i32 = 16
   | .error (.typing _) => true
   | _ => false
 
--- Reported, not approximated: a condition comparing a value, and a name declared
--- differently per branch (`conditional/alias-narrow`, without its `-D`).
-#guard match compileWat {} .wax "#[if(target = \"wasi\")]\n{ fn f() {} }\n".toUTF8 with
-  | .error (.unsupported "module" _) => true
+/-! ### Value conditions (`Conditions`), compared with `wax` v0.3.0 -/
+
+def strSrc : String :=
+  "#[if(target = \"wasi\")] { fn f() -> i32 { 1; } }\n#[if(target = \"web\")] { fn f() -> i32 { 2; } }\n"
+-- String equality partitions `target` into `"wasi"`, `"web"` and neither.
+#guard (compileWat {} .wax strSrc.toUTF8).toOption.map (·.startsWith "(@if (= $target \"wasi\")") == some true
+-- Typing every configuration: `f` is unbound when `target` is neither (rejected), and a
+-- branch's type error under `target != "wasi"` is found.
+#guard match compileWat {} .wax (strSrc ++ "#[export = \"g\"]\nfn g() -> i32 { f(); }\n").toUTF8 with
+  | .error (.typing _) => true
   | _ => false
 #guard match compileWat {} .wax
-    "#[if(p)]\n{ type word = i64; }\n#[else]\n{ type word = i32; }\nfn f(n: word) -> word { n; }\n".toUTF8 with
-  | .error (.unsupported "module" _) => true
+    "#[if(target = \"wasi\")] { fn f() -> i32 { 1; } }\n#[if(target != \"wasi\")] { fn f() -> i32 { 1.5; } }\n".toUTF8 with
+  | .error (.typing _) => true
   | _ => false
+-- Versions in the dense order of their constants: `=`/`!=` cover every case, so `f` is
+-- always bound; a gap with no integer inside, and the region below `(0, 0, 0)`, are
+-- configurations upstream explores, so their type errors reject.
+#guard (compileWat {} .wax ("#[if(v = (2, 0, 0))] { fn f() -> i32 { 1; } }\n" ++
+  "#[if(v != (2, 0, 0))] { fn f() -> i32 { 2; } }\n#[export = \"f\"]\nfn g() -> i32 { f(); }\n").toUTF8).toOption.isSome
+#guard [ "#[if(all(v > (1, 0, 0), v < (1, 0, 1)))] { fn f() -> i32 { 1.5; } }\n",
+         "#[if(v < (0, 0, 0))] { fn f() -> i32 { 1.5; } }\n",
+         "#[if(all(debug, target = \"wasi\", v >= (2, 0, 0)))] { fn f() -> i32 { 1.5; } }\n" ].all fun src =>
+  match compileWat {} .wax src.toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+-- Ill-formed conditions are upstream's errors.
+#guard compileWat {} .wax "#[if(target = \"wasi\")] { fn f() {} }\n#[if(target)] { fn g() {} }\n".toUTF8 |>.toOption.isNone
+#guard match compileWat {} .wax "#[if(target = \"wasi\")] { fn f() {} }\n#[if(target)] { fn g() {} }\n".toUTF8 with
+  | .error (.typing m) => m == "Variable $target is used with inconsistent types."
+  | _ => false
+#guard match compileWat {} .wax "#[if(target < \"wasi\")] { fn f() {} }\n".toUTF8 with
+  | .error (.typing m) => m == "Strings can only be compared with = or <> in a condition."
+  | _ => false
+-- Partial `-D`: resolving `debug` or `target` leaves the rest open.
+def partialSrc : String :=
+  "#[if(all(debug, target = \"wasi\"))] { fn f() -> i32 { 1.5; } }\n#[if(any(not(debug), v >= (1, 2, 3)))] { fn g() -> i32 { 1; } }\n"
+#guard [compileWat {} .wax partialSrc.toUTF8,
+        compileWat { defines := [("debug", .bool true)] } .wax partialSrc.toUTF8,
+        compileWat { defines := [("target", .string "wasi".toUTF8.toList)] } .wax partialSrc.toUTF8].all fun
+  | .error (.typing _) => true
+  | _ => false
+#guard (compileWat { defines := [("debug", .bool false)] } .wax partialSrc.toUTF8).toOption.isSome
+#guard (compileWat { defines := [("target", .string "web".toUTF8.toList)] } .wax partialSrc.toUTF8).toOption.isSome
+-- More than 8 variables are explored: 10 independent guards (1024 configurations), the
+-- last one ill-typed, reject as upstream.
+def manySrc (n : Nat) (bad : Bool) : String :=
+  String.join ((List.range n).map fun i =>
+    if bad && i + 1 == n then s!"#[if(a{i})] \{ fn f{i}() -> i32 \{ 1.5; } }\n"
+    else s!"#[if(a{i})] \{ fn f{i}() \{} }\n")
+#guard match compileWat {} .wax (manySrc 10 true).toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+-- 13 independent guards are 8192 configurations: upstream truncates at 4096 and warns;
+-- here it is a resource exit, unsupported.
+#guard match compileWat {} .wax (manySrc 13 false).toUTF8 with
+  | .error (.unsupported "module" m) => (m.splitOn "8192 condition configurations exceed").length == 2
+  | _ => false
+
+-- A value condition alone is explored like a boolean one.
+#guard (compileWat {} .wax "#[if(target = \"wasi\")]\n{ fn f() {} }\n".toUTF8).toOption.isSome
+-- Names declared differently per branch (`conditional/alias-narrow` without its `-D`):
+-- each branch keeps its own, and the shared code, lowered once, is validated in every
+-- configuration, as upstream validates its stitched output.
+#guard (compileWat {} .wax
+    "#[if(p)]\n{ type word = i64; }\n#[else]\n{ type word = i32; }\nfn f(n: word) -> word { n; }\n".toUTF8).toOption.isSome
+def hSrc (t1 t2 : String) (use : String) : String :=
+  s!"#[if(p)]\n\{ fn h() -> {t1} \{ 1; } }\n#[else]\n\{ fn h() -> {t2} \{ 1; } }\n#[export = \"f\"]\nfn f() -> i32 \{ {use} }\n"
+-- Same signature: accepted.
+#guard (compileWat {} .wax (hSrc "i32" "i32" "h();").toUTF8).toOption.isSome
+-- Different signatures, used outside the branches: valid in the primary configuration
+-- only, so rejected in every mode ("Type mismatch …, reachable when not $p" upstream).
+#guard [compileWat {} .wax (hSrc "i64" "i32" "let x = h(); 0;").toUTF8,
+        compileWat {} .plain (hSrc "i64" "i32" "let x = h(); 0;").toUTF8].all fun
+  | .error (.typing m) => m.startsWith "in a configuration of the conditionals"
+  | _ => false
+#guard match compile {} (hSrc "i64" "i32" "let x = h(); 0;").toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+-- An alias standing for different types under a literal of that alias: rejected.
+#guard match compileWat {} .wax
+    "#[if(p)]\n{ type word = i64; }\n#[else]\n{ type word = i32; }\nfn f(n: word) -> word { n + 1; }\n".toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+-- A global declared with different types per branch, used inside each branch: accepted.
+#guard (compileWat {} .wax ("#[if(p)]\n{ const g: i64 = 1; fn u() -> i64 { g; } }\n" ++
+  "#[else]\n{ const g: i32 = 1; fn u() -> i32 { g; } }\n").toUTF8).toOption.isSome
 -- With `-D`, the conditional is resolved before lowering.
 #guard match compile { defines := [("debug", .bool true)] } "#[if(debug)] { fn f() {} }".toUTF8 with
   | .ok _ => true

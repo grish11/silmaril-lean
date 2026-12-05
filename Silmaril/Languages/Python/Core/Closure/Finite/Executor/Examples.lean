@@ -473,7 +473,14 @@ example (field : String) (fuel : Nat) :
       | _ => false
   | _ => false
 
-#guard match runPrefix ∅ 12 (stockImport "BuiltinFunctionType") with
+#guard ([("BuiltinFunctionType", .builtinFunctionType), ("BuiltinMethodType", .builtinFunctionType),
+    ("TracebackType", .tracebackType), ("CodeType", .codeType), ("FrameType", .frameType),
+    ("MethodType", .methodType)] : List (String × StockBuiltin)).all fun (field, expected) =>
+  match runPrefix ∅ 12 (stockImport field) with
+  | (_, .finished reached (.ok (.stockBuiltin actual))) => actual == expected && reached.next == heap.next
+  | _ => false
+
+#guard match runPrefix ∅ 12 (stockImport "CellType") with
   | (_, .faulted reached [] .unsupportedPreparedCall) => reached.next == heap.next
   | _ => false
 
@@ -1041,38 +1048,46 @@ example (base : Option (Closure.Executor.Operand protectedLocalLayout)) (catches
     reached.next == heap.next && reached.project.flatTupleContents? tuple == some items
   | _ => false
 
-private def generatorBaseStart (catches : Bool) (late : Class.Assignments protectedLocalLayout) : State :=
-  let (tuple, heap) := Dispatch.packPositionals HeapTable.empty (.mixed (.classRef .generator) [])
+private def singletonClassBaseStart (base : ClassReference) (catches : Bool)
+    (late : Class.Assignments protectedLocalLayout) : State :=
+  let (tuple, heap) := Dispatch.packPositionals HeapTable.empty (.mixed (.classRef base) [])
   protectedLocalStart (some (.literal tuple)) catches true heap
     ([("tag", .literal (.int 7)), ("copied", .namespaceName "tag")] ++ late)
 
-example (catches : Bool) (late : Class.Assignments protectedLocalLayout) :
-    let source := generatorBaseStart catches late
+example (base : ClassReference) (catches : Bool) (late : Class.Assignments protectedLocalLayout) :
+    let source := singletonClassBaseStart base catches late
     (advanceWith ∅ protectedLocalGlobals .stock source).map Transition.project =
       Closure.Executor.advanceWith ((∅ : CodeRows).project) protectedLocalGlobals .stock source.project :=
   advanceWith_project ∅ protectedLocalGlobals .stock _
 
-example (catches : Bool) (late : Class.Assignments protectedLocalLayout) (fuel : Nat) :
-    let source := generatorBaseStart catches late
+example (base : ClassReference) (catches : Bool) (late : Class.Assignments protectedLocalLayout) (fuel : Nat) :
+    let source := singletonClassBaseStart base catches late
     let result := runPrefixWith ∅ protectedLocalGlobals .stock fuel source
     (result.1, result.2.project) = Closure.Executor.runPrefixWith
       ((∅ : CodeRows).project) protectedLocalGlobals .stock fuel source.project :=
   runPrefixWith_project ∅ protectedLocalGlobals .stock fuel _
 
-#guard match runPrefixWith ∅ protectedLocalGlobals .stock 1 (generatorBaseStart false []) with
+private def ineligibleNativeBases : List (ClassReference × String) :=
+  [(.generator, "generator"), (.builtinFunction, "builtin_function_or_method"),
+    (.traceback, "traceback"), (.code, "code"), (.frame, "frame"), (.method, "method"), (.slice, "slice")]
+
+#guard ineligibleNativeBases.all fun (base, name) =>
+  match runPrefixWith ∅ protectedLocalGlobals .stock 1 (singletonClassBaseStart base false []) with
   | ([], .delivering reached [] (.error (.raisedInstance (.message .typeError message)))) =>
-    message == Core.Text.ofString "type 'generator' is not an acceptable base type" && reached.next == 1
+    message == Core.Text.ofString s!"type '{name}' is not an acceptable base type" && reached.next == 1
   | _ => false
 
-#guard match runPrefixWith ∅ protectedLocalGlobals .stock 1
-    (generatorBaseStart false [("late", .namespaceName "missing")]) with
+#guard ineligibleNativeBases.all fun (base, _) =>
+  match runPrefixWith ∅ protectedLocalGlobals .stock 1
+      (singletonClassBaseStart base false [("late", .namespaceName "missing")]) with
   | ([], .delivering reached [] (.error (.nameError "missing"))) => reached.next == 1
   | _ => false
 
-#guard match runPrefixWith ∅ protectedLocalGlobals .stock 8 (generatorBaseStart true []) with
+#guard ineligibleNativeBases.all fun (base, _) =>
+  match runPrefixWith ∅ protectedLocalGlobals .stock 8 (singletonClassBaseStart base true []) with
   | (_, .finished reached (.ok (.int 5))) =>
     reached.next == 1 && match reached.project.contents 0 with
-    | some (.collectedTuple tuple) => reached.project.hasCollectedTuple tuple
+    | some (.collectedTuple tuple) => reached.project.hasCollectedTuple tuple && tuple.first == .classRef base
     | _ => false
   | _ => false
 

@@ -202,6 +202,69 @@ theorem holds_strongFair (A : Action S) (f : StateExpr S V) (σ : Behavior S) (n
         ∀ i, n ≤ i → ∃ j, i ≤ j ∧ A.angle f (σ j) (σ (j + 1))) :=
   Proofs.Logic.Temporal.TLA.holds_strongFair A f σ n
 
+/-- `WF_f(A)` is `weakFairWhen` with the enabledness of `⟨A⟩_f` as its test. -/
+theorem weakFair_eq_weakFairWhen (A : Action S) (f : StateExpr S V) :
+    weakFair A f = weakFairWhen A f (A.angle f).enabled :=
+  rfl
+
+/-- Continuous success of the supplied test forces recurrent angle steps. -/
+theorem holds_weakFairWhen (A : Action S) (f : StateExpr S V) (enabled : StatePred S)
+    (σ : Behavior S) (n : Nat) :
+    (weakFairWhen A f enabled).Holds σ n ↔
+      ((∃ i, n ≤ i ∧ ∀ j, i ≤ j → enabled (σ j)) →
+        ∀ i, n ≤ i → ∃ j, i ≤ j ∧ A.angle f (σ j) (σ (j + 1))) :=
+  Proofs.Logic.Temporal.TLA.holds_weakFairWhen A f enabled σ n
+
+/-- Through the identity map, the replayed weak fairness is `WF_f(A)` itself. -/
+theorem weakFairFrom_id (A : Action S) (f : StateExpr S V) : weakFairFrom id A f = weakFair A f :=
+  rfl
+
+/-- The replayed weak fairness: continuous home-space enabledness at the image
+forces recurrent host steps whose images are `⟨A⟩_f` steps. -/
+theorem holds_weakFairFrom (g : S → W) (A : Action W) (f : StateExpr W V) (σ : Behavior S)
+    (n : Nat) :
+    (weakFairFrom g A f).Holds σ n ↔
+      ((∃ i, n ≤ i ∧ ∀ j, i ≤ j → (A.angle f).enabled (g (σ j))) →
+        ∀ i, n ≤ i → ∃ j, i ≤ j ∧ A.angle f (g (σ j)) (g (σ (j + 1)))) :=
+  Proofs.Logic.Temporal.TLA.holds_weakFairFrom g A f σ n
+
+/-- WF of the pulled-back action differs from `weakFairFrom` only in its test,
+which chooses the successor among the images of `g`. -/
+theorem weakFair_comap (g : S → W) (A : Action W) (f : StateExpr W V) :
+    weakFair (A.comap g) (fun s => f (g s)) =
+      weakFairWhen (A.comap g) (fun s => f (g s)) ((A.angle f).comap g).enabled :=
+  rfl
+
+/-- The replayed weak fairness implies WF of the pulled-back action: a
+pulled-back successor is a home successor (`Action.enabled_of_enabled_comap`). -/
+theorem weakFair_comap_of_weakFairFrom {g : S → W} {A : Action W} {f : StateExpr W V}
+    {σ : Behavior S} {n : Nat} (h : (weakFairFrom g A f).Holds σ n) :
+    (weakFair (A.comap g) fun s => f (g s)).Holds σ n :=
+  Proofs.Logic.Temporal.TLA.weakFair_comap_of_weakFairFrom h
+
+/-- The two readings agree when every image with an `⟨A⟩_f` successor also has
+one that is an image. -/
+theorem weakFairFrom_iff_of_range {g : S → W} {A : Action W} {f : StateExpr W V}
+    (range : ∀ s u, A.angle f (g s) u → ∃ t, A.angle f (g s) (g t)) (σ : Behavior S) (n : Nat) :
+    (weakFairFrom g A f).Holds σ n ↔ (weakFair (A.comap g) fun s => f (g s)).Holds σ n :=
+  Proofs.Logic.Temporal.TLA.weakFairFrom_iff_of_range range σ n
+
+theorem weakFairFrom_iff_of_surjective {g : S → W} (hg : Function.Surjective g) (A : Action W)
+    (f : StateExpr W V) (σ : Behavior S) (n : Nat) :
+    (weakFairFrom g A f).Holds σ n ↔ (weakFair (A.comap g) fun s => f (g s)).Holds σ n :=
+  weakFairFrom_iff_of_range (fun _ u h => let ⟨t, ht⟩ := hg u; ⟨t, ht ▸ h⟩) σ n
+
+/-- The range hypothesis cannot be dropped. Along the diagonal `c ↦ (c, c)`,
+`⟨u' = (TRUE, FALSE)⟩_id` is enabled at every image but no host step takes it:
+the replayed WF fails on every behavior, while WF of the pullback, never
+enabled, holds on every behavior. -/
+theorem weakFairFrom_diagonal (σ : Behavior Bool) :
+    ¬ (weakFairFrom (fun c : Bool => (c, c)) (fun (_ u : Bool × Bool) => u = (true, false))
+        id).Sat σ ∧
+      (weakFair (Action.comap (fun c : Bool => (c, c))
+        fun (_ u : Bool × Bool) => u = (true, false)) fun c => id (c, c)).Sat σ :=
+  Proofs.Logic.Temporal.TLA.weakFairFrom_diagonal σ
+
 theorem strongFair_implies_weakFair (A : Action S) (f : StateExpr S V) (σ : Behavior S) (n : Nat) :
     (strongFair A f).Holds σ n → (weakFair A f).Holds σ n :=
   Proofs.Logic.Temporal.TLA.strongFair_implies_weakFair A f σ n

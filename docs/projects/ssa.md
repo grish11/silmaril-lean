@@ -2658,10 +2658,76 @@ The continuation cannot jump back to its own label.
       step, gives the converse for `twoInl` against one poll per iteration.
       Its observations are not computed.
 
-    *Remaining gap*: iterating the step through a whole chain of more than two
-    segments, and across a finite set of rows. Each further step needs the
-    fresh row moved to row `0` (#8060) and an induction carrying the row
-    families.
+    Certified graphs iterate the step to a normal form
+    ([`normalize'`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Cert/Thms.lean)).
+    A `CertGraph` gives every row a `RowChain` certificate whose inlined code
+    is the row's block. Each certificate's segments are one-request with
+    enumeration intermediates. The row's depth is its number of pending
+    splits (`mids.length`), and `pending` sums the depths.
+    - Permutation relabels every certificate and keeps `pending`
+      (`pending_permute'`).
+    - `step` applies `uninline0` at row `0`. The first phase has depth `0`,
+      the fresh row carries the tail, and every other certificate is
+      reindexed unchanged. So `pending` drops by exactly one
+      (`pending_step'`).
+    - `progress'` first moves any positive-depth row to row `0` by #8060.
+    - Induction on `pending` gives a derivably equivalent certified graph
+      with nothing pending, all of whose blocks are one-request blocks.
+
+    For closed certified graphs with entries jumping to a row with
+    operation-free arguments, and a fully visible signature,
+    `certified_regionValidity_iff_obs` says repaired validity holds iff
+    observations are equal under every total choice. Validity and
+    observations move along the normalizations (LetIter `Equiv`, not a run
+    simulation), and #7939's syntactic converse closes the normal forms.
+
+    *Regression*
+    ([`threeG_one_iff`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Cert/Example/Thms.lean)):
+    - `threeRow` is one row with three polling segments (`pending = 2`).
+    - Its first step leaves row `0` one-request and a fresh row of depth
+      `1`.
+    - The converse is instantiated against one poll per iteration.
+    - It is also instantiated for #8082's `twoInl` (`pending = 2`, now by the
+      certified theorem), and for the three-segment graph against `twoInl`.
+    - No observations are computed.
+
+    Silent or divergent blocks, mixed pure signatures, captures and native RTL
+    validity stay outside these theorems.
+
+    Certified graphs extend to read-only captures
+    ([`ocertified_regionValidity_iff_obs`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/OpenCert/Thms.lean)).
+    - **Capture-aware inlining.** In an open row certificate (`ORowChain`),
+      segments are typed over the captures and the segment's input.
+      `Flat.inlineC` inlines a tail that reads the captures directly, with the
+      capture substitution weakened under every binder.
+    - **Commutation** (`inlineC_bsubst'`). Specializing inlined code is the
+      closed inlining of the specialized parts. So a specialized certificate
+      certifies the specialized block (`ORowChain.spec_code'`).
+    - **Transport.** Depth, one-request segments and enumeration
+      intermediates carry over, and every block keeps its newest parameter.
+      For a valuation `ρ` of enumeration captures, `OCertGraph.spec` is a
+      closed certified graph with the same `pending`, the same ordered
+      exits, and an operation-free entry.
+    - **Normalization per valuation** (`spec_normalize'`). The substituted
+      compiled graph is natively equivalent to a one-request normal form, by
+      #8095's normalization and #7975's compiler commutation.
+    - **Open converse.** Repaired validity holds iff observations are equal
+      for every total choice and every valuation. Per valuation, #7975's
+      observation bridge feeds #8095's certified converse, and #7965's
+      `regionValidity_of_valuations` concludes.
+
+    *Regression*
+    ([`capG_split_valid'`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/OpenCert/Example/Thms.lean)):
+    - `capG`'s inlined row has a second segment that reads a capture
+      `b : unit + unit` (as `bv 6` after inlining) and jumps to row `1` or
+      back to row `0`.
+    - At every valuation, its specialized progress step is exactly the
+      specialized hand-split graph.
+    - So `capG` is valid against the split form by derivation alone, and
+      their observations agree under every total choice and valuation.
+
+    Captures are read-only SSA values, not writable RTL registers; silent
+    blocks and mixed signatures stay excluded.
     On the RTL side, `NamedFlat.elaborate` maps a named cyclic RTL table
     whose blocks are `x := f(a); β` with call-free `β`
     (`CFG.oneRequestBlocks`) to a graph whose compiled blocks are all
@@ -3222,17 +3288,86 @@ The continuation cannot jump back to its own label.
        **`denote d = [pack t]` for every derivation (`denote_eq_pack`), and
        `TypingCoherent` for the native model (`typingCoherent`), hold
        unconditionally.**
-       Reflection is a separate statement, not a consequence of coherence: the
-       unpacking round trip `t ~ pack t` read back through the environment
-       (for closed `t` at `β = [A]`, `pack t` is `t` precomposed with the
-       pure isomorphism `A ≅ unit ⊗ (unit ⊗ A)`), so that model satisfaction
-       of `t ≤ u` is `classLe` on `t`, `u`.
+       Reflection
+       ([`native_refinement_iff`, `native_separating`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/NativeReflection/Thms.lean)),
+       for closed syntax (names `Empty`, free context `nil`), any bound context
+       (the empty one included) and any substitution-closed `R`:
+       - the assembly term `pair () (pair (… pair () x_{n-1} …) x₀)` cancels
+         every projection path (`boundVar_cancel`). Substituting it into
+         `pack t` gives `t` back up to exact LetCase equivalence
+         (`unpack_bsubst`);
+       - packing preserves repaired refinement over `R`, so the model
+         validates `R` (`pack_refinement`, `native_validates`), and the
+         transport back holds (`refinement_of_pack`);
+       - **`denote da ≤ denote db` iff `Refinement pe Γ₀ (theory R) β a b A`**,
+         and `denote da = denote db` iff `AbortEquiv`;
+       - `native_separating`: lawful ordered distributive Freyd
+         (`FreydLaws`), typing-coherent, central unit, and satisfaction is
+         exactly refinement.
+       All-model soundness and completeness
+       ([`refinement_iff_modelValid`, `closure_refinement_iff_modelValid`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Completeness/Thms.lean)),
+       for closed syntax:
+       - `ModelValid pe R β a b A` quantifies over lawful ordered distributive
+         Freyd models in `Type`. They are typing-coherent, have shared tensor
+         comparisons, a central unit and pure primitives as value maps, and
+         satisfy `R`. These are exactly the hypotheses of direct soundness,
+         and the native model meets them;
+       - for a substitution-closed `R`: `Refinement (theory R) ↔ ModelValid`;
+       - for an **arbitrary** `R`:
+         `Refinement (theory (SubstClosure R)) ↔ ModelValid R`, through the
+         least typed pure-substitution closure (inclusion, minimality,
+         closedness). A model satisfies the closure iff it satisfies `R`, by
+         the direct substitution denotation lemma. Completeness is for the
+         saturated relation. Refinement over `R` itself is contained in it, and
+         they coincide when `R` is substitution-closed; in general the
+         unsaturated relation is only shown sound;
+       - a nonempty check: the single instance `op f x ≤ x` is not
+         substitution-closed, but every lawful model satisfying it satisfies
+         `op f t ≤ t` for every pure `t`.
+       Environment substitution
+       ([`equiv_substAll`, `refinement_substAll`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/EnvSubst/Thms.lean)):
+       - `substAll` targets terms over any name universe. Two environment
+         substitutions compose to one (`substAll_substAll`), and it commutes
+         with bound substitution and instantiation;
+       - a typed pure environment substitution (`PureEnvSubst`) preserves
+         purity, every core axiom, exact equivalence and repaired
+         equivalence, from any free context to any other
+         (`equiv_substAll`, `abortEquiv_substAll`). It preserves directed
+         refinement when each primitive instance maps to a target instance
+         (`refinement_substAll`).
+       Open reflection over the empty primitive theory
+       ([`open_abortEquiv_iff`, `open_order_iff`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/OpenReflection/Thms.lean)),
+       for any name universe and any bound context:
+       - `NameResolved Γ`: every slot is named, and its name resolves in `Γ`
+         to that slot's type. Anonymous slots and names shadowed at a
+         different type fail it; shadowing at the same type passes (regression
+         `OpenExample`);
+       - the assembly `pair (ctxAssembleTm Γ) (boundAssembleTm n)` cancels every
+         free and bound projection path. The bound case transports the closed
+         cancellation along `equiv_substAll`. So `unpack (pack t) ≡ t` under
+         every binder (`unpack_pack`);
+       - packing preserves repaired equivalence over every context
+         (`pack_abortEquiv`, `denote_eq_of_abortEquiv`); over a name-resolved
+         context the transport back holds (`abortEquiv_of_pack`);
+       - **`denote da = denote db` iff `AbortEquiv pe Γ β a b A`**, and for the
+         empty primitive theory `denote da ≤ denote db` iff the same;
+       - regression: `x : unit`, bound `y : unit`,
+         `let z = x in (z, y)` against `(x, y)`, in both directions.
        Still needed:
-       - reflection at arbitrary contexts: the syntactic unpacking of `pack`,
-         relating the model's satisfaction to `classLe`;
-       - the remaining model hypotheses (shared comparisons, pure primitives,
-         smallness for the intended class). Typing coherence and the central
-         unit are proved for this model.
+       - nonempty primitive theories over open contexts. A closed instance is
+         read in `Γ` only through a typed pure interpretation, and an open
+         theory is packed instance by instance;
+       - erasing slots the terms never read. The packing factors through the
+         pure projection onto the resolved slots. This reflects equality only
+         when that projection is split, that is when each erased slot's type
+         has a closed pure inhabitant. An anonymous slot of type `empty` is
+         expected to make every denotation over the context equal, so it must
+         stay excluded. Unverified analysis, kept separate from the Elgot
+         question;
+       - conservativity over the Elgot subclass (3 below), as a separate
+         statement;
+       - the remaining model hypotheses for the intended class (shared
+         comparisons, pure primitives, smallness).
     3. Conservativity of compiled refinement over LetCase refinement, which is
        native completeness relative to the Elgot subclass. This is a separate
        statement from 2: completeness for the direct distributive Freyd class

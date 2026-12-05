@@ -72,9 +72,11 @@ An existential `\EE` in a home definition introduces a lexical flexible
 coordinate. Substituted reads retain the coordinate they had in the caller,
 including reads under prime and same-spelled binders from different modules.
 The resulting formula uses the existing stutter-equivalent projection
-semantics. Flexible universal quantification and fairness remain outside
+semantics. Flexible universal quantification and SF remain outside
 definition replay. A direct ENABLED replays only with the `enabledReplay` opt-in
-([ENABLED under INSTANCE](tla-data-temporal.md#enabled-under-instance)). Modal arguments and LET expansion of modal
+([ENABLED under INSTANCE](tla-data-temporal.md#enabled-under-instance)), and WF
+only with the `weakFairReplay` opt-in
+([WF under INSTANCE](tla-data-temporal.md#wf-under-instance)). Modal arguments and LET expansion of modal
 operators also remain outside the temporal selector.
 [Temporal quantifiers](tla-data-temporal.md) ·
 [Level replay profile](tla-module-instantiation.md#scope-and-checks)

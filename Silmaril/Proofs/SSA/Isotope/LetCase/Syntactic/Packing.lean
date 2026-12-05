@@ -17,33 +17,36 @@ open Silmaril.Isotope.LetCase.LocallyNameless (HasType Tm)
 
 local notation "Eqv" => Silmaril.Isotope.LetCase.LocallyNameless.Equiv
 
-variable {τ Φ ε : Type} [TypeFormers τ] [HasTy Φ τ] [HasEff Φ ε] (pe : ε) {ν : Type}
+variable {τ Φ ε : Type} [TypeFormers τ] [HasTy Φ τ] [HasEff Φ ε] (pe : ε) {ν ν' : Type}
 
 local notation "Γ₀" => (Ctx.nil : Ctx Empty τ)
 
 /-! ## Lifting typed and equivalent substitutions under a binder -/
 
-theorem upSub_hasType {n m : Nat} {β : BoundCtx τ n} {δ : BoundCtx τ m} {σ : Fin n → Tm Empty Φ m}
-    (hσ : ∀ i, HasType Φ Γ₀ δ (σ i) (β.get i)) (A : τ) :
-    ∀ i, HasType Φ Γ₀ (δ.snoc A) (Tm.upSub σ i) ((β.snoc A).get i) := fun i =>
-  Fin.cases (motive := fun i => HasType Φ Γ₀ (δ.snoc A) (Tm.upSub σ i) ((β.snoc A).get i))
+theorem upSub_hasType [DecidableEq ν'] {Γ' : Ctx ν' τ} {n m : Nat} {β : BoundCtx τ n}
+    {δ : BoundCtx τ m} {σ : Fin n → Tm ν' Φ m}
+    (hσ : ∀ i, HasType Φ Γ' δ (σ i) (β.get i)) (A : τ) :
+    ∀ i, HasType Φ Γ' (δ.snoc A) (Tm.upSub σ i) ((β.snoc A).get i) := fun i =>
+  Fin.cases (motive := fun i => HasType Φ Γ' (δ.snoc A) (Tm.upSub σ i) ((β.snoc A).get i))
     .bv (fun j => (hσ j).lift) i
 
-theorem upSub_equiv {n m : Nat} {β : BoundCtx τ n} {δ : BoundCtx τ m}
-    {σ σ' : Fin n → Tm Empty Φ m} (hσ : ∀ i, Eqv pe Γ₀ δ (σ i) (σ' i) (β.get i)) (A : τ) :
-    ∀ i, Eqv pe Γ₀ (δ.snoc A) (Tm.upSub σ i) (Tm.upSub σ' i) ((β.snoc A).get i) := fun i =>
+theorem upSub_equiv [DecidableEq ν'] {Γ' : Ctx ν' τ} {n m : Nat} {β : BoundCtx τ n}
+    {δ : BoundCtx τ m}
+    {σ σ' : Fin n → Tm ν' Φ m} (hσ : ∀ i, Eqv pe Γ' δ (σ i) (σ' i) (β.get i)) (A : τ) :
+    ∀ i, Eqv pe Γ' (δ.snoc A) (Tm.upSub σ i) (Tm.upSub σ' i) ((β.snoc A).get i) := fun i =>
   Fin.cases
-    (motive := fun i => Eqv pe Γ₀ (δ.snoc A) (Tm.upSub σ i) (Tm.upSub σ' i) ((β.snoc A).get i))
+    (motive := fun i => Eqv pe Γ' (δ.snoc A) (Tm.upSub σ i) (Tm.upSub σ' i) ((β.snoc A).get i))
     (.refl .bv) (fun j => LocallyNameless.Equiv.lift (hσ j)) i
 
 /-! ## Typing -/
 
 /-- **Typing of environment substitution.** -/
-theorem substAll_hasType [DecidableEq ν] {Γ : Ctx ν τ} {n : Nat} {β : BoundCtx τ n} {t : Tm ν Φ n} {A : τ}
+theorem substAll_hasType [DecidableEq ν] [DecidableEq ν'] {Γ : Ctx ν τ} {Γ' : Ctx ν' τ} {n : Nat}
+    {β : BoundCtx τ n} {t : Tm ν Φ n} {A : τ}
     (ht : HasType Φ Γ β t A) :
-    ∀ {m : Nat} {δ : BoundCtx τ m} {ρ : ν → Tm Empty Φ m} {σ : Fin n → Tm Empty Φ m},
-      (∀ {x B}, Γ.lookup x = some B → HasType Φ Γ₀ δ (ρ x) B) →
-      (∀ i, HasType Φ Γ₀ δ (σ i) (β.get i)) → HasType Φ Γ₀ δ (substAll ρ σ t) A := by
+    ∀ {m : Nat} {δ : BoundCtx τ m} {ρ : ν → Tm ν' Φ m} {σ : Fin n → Tm ν' Φ m},
+      (∀ {x B}, Γ.lookup x = some B → HasType Φ Γ' δ (ρ x) B) →
+      (∀ i, HasType Φ Γ' δ (σ i) (β.get i)) → HasType Φ Γ' δ (substAll ρ σ t) A := by
   induction ht with
   | fv h => intro _ _ _ _ hρ _; exact hρ h
   | bv => intro _ _ _ _ _ hσ; exact hσ _
@@ -68,12 +71,13 @@ theorem substAll_hasType [DecidableEq ν] {Γ : Ctx ν τ} {n : Nat} {β : Bound
 /-! ## Congruence -/
 
 /-- **Pointwise equivalent environments give equivalent substitutions.** -/
-theorem substAll_congr [DecidableEq ν] {Γ : Ctx ν τ} {n : Nat} {β : BoundCtx τ n} {t : Tm ν Φ n} {A : τ}
+theorem substAll_congr [DecidableEq ν] [DecidableEq ν'] {Γ : Ctx ν τ} {Γ' : Ctx ν' τ} {n : Nat}
+    {β : BoundCtx τ n} {t : Tm ν Φ n} {A : τ}
     (ht : HasType Φ Γ β t A) :
-    ∀ {m : Nat} {δ : BoundCtx τ m} {ρ ρ' : ν → Tm Empty Φ m} {σ σ' : Fin n → Tm Empty Φ m},
-      (∀ {x B}, Γ.lookup x = some B → Eqv pe Γ₀ δ (ρ x) (ρ' x) B) →
-      (∀ i, Eqv pe Γ₀ δ (σ i) (σ' i) (β.get i)) →
-      Eqv pe Γ₀ δ (substAll ρ σ t) (substAll ρ' σ' t) A := by
+    ∀ {m : Nat} {δ : BoundCtx τ m} {ρ ρ' : ν → Tm ν' Φ m} {σ σ' : Fin n → Tm ν' Φ m},
+      (∀ {x B}, Γ.lookup x = some B → Eqv pe Γ' δ (ρ x) (ρ' x) B) →
+      (∀ i, Eqv pe Γ' δ (σ i) (σ' i) (β.get i)) →
+      Eqv pe Γ' δ (substAll ρ σ t) (substAll ρ' σ' t) A := by
   induction ht with
   | fv h => intro _ _ _ _ _ _ hρ _; exact hρ h
   | bv => intro _ _ _ _ _ _ _ hσ; exact hσ _
@@ -100,14 +104,14 @@ theorem substAll_congr [DecidableEq ν] {Γ : Ctx ν τ} {n : Nat} {β : BoundCt
 
 /-! ## Composition -/
 
-theorem substAll_ext {n m : Nat} {ρ ρ' : ν → Tm Empty Φ m} {σ σ' : Fin n → Tm Empty Φ m}
+theorem substAll_ext {n m : Nat} {ρ ρ' : ν → Tm ν' Φ m} {σ σ' : Fin n → Tm ν' Φ m}
     (hρ : ∀ x, ρ x = ρ' x) (hσ : ∀ i, σ i = σ' i) (t : Tm ν Φ n) :
     substAll ρ σ t = substAll ρ' σ' t := by
   rw [funext hρ, funext hσ]
 
 /-- Renaming after substitution renames the substituted terms. -/
-theorem rename_substAll : {n m k : Nat} → (r : Fin m → Fin k) → (ρ : ν → Tm Empty Φ m) →
-    (σ : Fin n → Tm Empty Φ m) → (t : Tm ν Φ n) →
+theorem rename_substAll : {n m k : Nat} → (r : Fin m → Fin k) → (ρ : ν → Tm ν' Φ m) →
+    (σ : Fin n → Tm ν' Φ m) → (t : Tm ν Φ n) →
     Tm.rename r (substAll ρ σ t) =
       substAll (fun x => Tm.rename r (ρ x)) (fun i => Tm.rename r (σ i)) t
   | _, _, _, _, _, _, .fv _ => rfl
@@ -143,8 +147,8 @@ theorem rename_substAll : {n m k : Nat} → (r : Fin m → Fin k) → (ρ : ν �
 
 /-- Bound substitution after environment substitution substitutes into the
 substituted terms. -/
-theorem bsubst_substAll : {n m k : Nat} → (θ : Fin m → Tm Empty Φ k) → (ρ : ν → Tm Empty Φ m) →
-    (σ : Fin n → Tm Empty Φ m) → (t : Tm ν Φ n) →
+theorem bsubst_substAll : {n m k : Nat} → (θ : Fin m → Tm ν' Φ k) → (ρ : ν → Tm ν' Φ m) →
+    (σ : Fin n → Tm ν' Φ m) → (t : Tm ν Φ n) →
     Tm.bsubst θ (substAll ρ σ t) =
       substAll (fun x => Tm.bsubst θ (ρ x)) (fun i => Tm.bsubst θ (σ i)) t
   | _, _, _, _, _, _, .fv _ => rfl

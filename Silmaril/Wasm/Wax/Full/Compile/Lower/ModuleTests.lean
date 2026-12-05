@@ -197,10 +197,13 @@ def fnE (n : String) (attrs : List Attribute) (ps : List (String × ValType) := 
 #guard match lowerModule (demo ++ [fld (.conditional (.var ⟨"d", l⟩) ⟨[], l⟩ none)]) with
   | .ok m => m.fields.any fun | .moduleIf (.var "d") [] none => true | _ => false
   | .error _ => false
+-- An alias declared differently per branch: each branch keeps its own.
 #guard match lowerModule [fld (.conditional (.var ⟨"d", l⟩)
     ⟨[fld (.typeAlias (id "w") .i64)], l⟩ (some ⟨[fld (.typeAlias (id "w") .i32)], l⟩))] with
-  | .error m => (m.splitOn "declared differently in two branches").length > 1
-  | .ok _ => false
+  | .ok m => m.fields.any fun
+    | .moduleIf (.var "d") [.typeAlias "w" .i64] (some [.typeAlias "w" .i32]) => true
+    | _ => false
+  | .error _ => false
 #guard match lowerModule [fld (.func (id "f") none (some (sig [] [.i32])) (none, [flt "1.5"]) [])] with
   | .error m => m.endsWith "type mismatch"
   | .ok _ => false

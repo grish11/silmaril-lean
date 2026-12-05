@@ -190,9 +190,21 @@ reject it, as they reject `moduleIf`.
 
 `Wat.CondTests` checks statement-level guards on **constructed target IR**, not on production
 lowering: a guarded call, and a nested guard with no `-D`, partially specialized (`-D a`,
-`-D b`) and fully resolved. `modules.py` item 11 ties every expectation to `wax`, and with
+`-D b`) and fully resolved. `modules.py` item 11 ties every expectation to `wax`. With
 `WAX_CANDIDATE=EXE` it also reports what a candidate compiler's production lowering gives on
-the same configurations.
+the same configurations, in three modes:
+- **Wax WAT**;
+- **plain WAT**, which must be refused where a guard stays open and must equal the
+  reference's where every guard is resolved;
+- **binary**, refused in the same cases, otherwise equal to the reference's bytes.
+
+`WAX_CANDIDATE_STRICT=1` enforces only the Wax-WAT verdicts; `WAX_CANDIDATE_STRICT=all`
+enforces all three. A refusal counts only with the mode's diagnostic, which is the
+reference's: `cannot be desugared to plain WebAssembly text` for plain output and
+`cannot be emitted to the WebAssembly binary format` for binary output. A crash (signal),
+an accepted run without its output file, or another failure is reported as such and fails
+a strict run. The strict flag accepts only `1` or `all`; an explicitly empty value is an error, like any other value, and so is the strict flag without `WAX_CANDIDATE` (never a skip). `scripts/test_wax_text_modules.py` pins this classification with fake candidates, and runs in CI with the other helper tests. The
+production lowering compared here is #8075's statement-level `#[if]`.
 
 At the module level:
 

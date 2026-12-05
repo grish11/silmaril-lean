@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Compare prepared types and protected generator bases with CPython 3.13.5."""
+"""Compare prepared types and certified ineligible singleton bases with CPython 3.13.5."""
 import argparse
 import ast
 import builtins
@@ -24,6 +24,11 @@ PREFIXES = {
         9: 'f6b196338df06e21cc76c56317b95c852a352e86de9672a9a763b16d72a6d0bc',
         10: '1925aff47a2710c18466233bc4ff764c5cbd468a063b2341c9488ace2cbea4ae',
         11: 'b81572cc833b9cd9e991326233643efc7d598e4d8ccd8c93bddc0b516521d500',
+        12: 'bdadc6218b9c4e4e263941bd266657271001eb9b47b46caa0ad42960061811e1',
+        13: 'b5971e8a116c865324b46ccc087148169734c3a5ba47c9acdbea696e44f59f0c',
+        14: 'f3c4aeb9ffdd3b25deb9807e6427b1a4e00f7d5e22b6a557981fe52489838d75',
+        15: 'a123a5c27ed849def72bf9356e5c7b3fbdbf9b59c5e96b22baae3f526d4e879b',
+        16: 'e780fc11e37fe15e48df7af210f711e13a9db8e00862569d579ab4704bcdb032',
         21: '22cdcfe1be3afbf5e4ed4151afd6a8845c8aff618e594c98a1e144b98840a627',
         23: '2c4de840a185f67451718360c5766d6549fcb0221b206ec999f820bac3e75f94',
     },
@@ -36,24 +41,55 @@ PREFIXES = {
         21: '293be3b13f8b36122289265e2c18a8a97acc0f5b39f548a93aa31e5e48b521ae',
     },
 }
-SHADOW = 'GeneratorType = 19\n'
+NATIVE_EXPORTS = {
+    'TracebackType': 'traceback', 'CodeType': 'code', 'FrameType': 'frame', 'MethodType': 'method',
+}
+STOCK_IDENTITIES = {
+    types.GeneratorType: 'generator class', types.BuiltinFunctionType: 'builtin function class',
+    slice: 'slice class',
+    **{getattr(types, export): f'{name} class' for export, name in NATIVE_EXPORTS.items()},
+}
+SHADOW = ('GeneratorType = 19\nBuiltinFunctionType = 31\nBuiltinMethodType = 41\n' +
+          ''.join(f'{export} = {50 + i}\n' for i, export in enumerate(NATIVE_EXPORTS)))
 NAMES = ['types', 'held', 'again', 'selected', 'marker', 'entered']
 LEAN = r'''
+private def stockClassLabel : Core.Closure.StockBuiltin → String
+  | .generatorType => "generator class"
+  | .builtinFunctionType => "builtin function class"
+  | .tracebackType => "traceback class"
+  | .codeType => "code class"
+  | .frameType => "frame class"
+  | .methodType => "method class"
+  | .slice => "slice class"
+  | _ => "other"
+
 private def stockTypesValue (heap : Heap) : Value → Json
   | .localModule value => toJson (if value == Core.Closure.LocalModule.stockTypes3135 then "stock types" else "local types")
-  | .stockBuiltin .generatorType => toJson "generator class"
+  | .stockBuiltin kind => toJson (stockClassLabel kind)
   | .linkedClass cls => toJson cls.name
   | .collectedTuple tuple => match Core.Closure.Dispatch.readCollectedTuple heap tuple with
-    | some [.stockBuiltin .generatorType] => toJson "one generator class"
+    | some [.stockBuiltin kind] =>
+      let label := stockClassLabel kind
+      toJson (if label == "other" then "other collected tuple" else "one " ++ label)
     | _ => toJson "other collected tuple"
   | .stockObject _ => toJson "object instance"
   | .int n => toJson n
   | _ => toJson "other"
 
-private def stockTypesView (heap : Heap) (lookup : String → Option Value) (error : Json) : Json :=
+private def stockTypesView (label : String) (heap : Heap) (lookup : String → Option Value) (error : Json) : Json :=
   let saved := ["types", "held", "again", "selected", "marker", "entered"]
-  Json.mkObj [("cells", toJson heap.next), ("error", error), ("bindings", Json.mkObj
-    (saved.map fun name => (name, (lookup name).elim Json.null (stockTypesValue heap))))]
+  let sameTuple (left right : String) : Option Bool := do
+    let .collectedTuple a ← lookup left | none
+    let .collectedTuple b ← lookup right | none
+    if heap.hasCollectedTuple a && heap.hasCollectedTuple b then some (a.identity == b.identity) else none
+  let identity := if label.endsWith "starred_keeps_collector_alias" then
+    [("tuple_identity", toJson [sameTuple "items" "retained", sameTuple "items" "selected"])] else []
+  Json.mkObj ([("cells", toJson heap.next), ("error", error), ("bindings", Json.mkObj
+    (saved.map fun name => (name, (lookup name).elim Json.null (stockTypesValue heap))))] ++ identity)
+
+#guard (Core.Module.SeededCall.Namespace.empty.lookupGlobal "slice").isNone &&
+  ((Seeded.legacySeed .builtin).lookupGlobal "slice").isNone &&
+  ((Seeded.legacySeed .preamble).lookupGlobal "slice").isNone
 
 private def stockTypesCheck (label mode : String) (source shadow : Source.Module) : IO Unit := do
   let manifest := match mode with
@@ -68,6 +104,7 @@ private def stockTypesCheck (label mode : String) (source shadow : Source.Module
         ("type", .stockTypeClass), ("int", .builtin .int), ("float", .builtin .float),
         ("bool", .builtin .bool), ("NameError", .exceptionClass .nameError),
         ("TypeError", .exceptionClass .typeError), ("AttributeError", .exceptionClass .attributeError)]⟩
+      let base := if mode == "no_slice" then base else Seeded.stockSliceSeed base
       let stock := Seeded.linkedClassSeed base (Core.Text.ofString "__main__")
       let space := if mode == "missing" then { stock with builtins := base.builtins }
         else if mode == "noncallable" then { stock with builtins := ("__build_class__", .int 0) :: base.builtins }
@@ -81,21 +118,21 @@ private def stockTypesCheck (label mode : String) (source shadow : Source.Module
         | .raised value => runtimeView value
         | .assertionError => errorView (.empty .assertionError)
         | other => toJson (reprStr other)
-      let ordinary := stockTypesView reached.heap reached.globals error
+      let ordinary := stockTypesView label reached.heap reached.globals error
       let seeded := Seeded.run space compiled
       let error := match seeded.completion with
         | .ok () => Json.null
         | .error (.raised (.runtime value)) => runtimeView value
         | .error (.raised value) => value.handlerInstance?.elim (toJson (reprStr value)) errorView
         | .error other => toJson (reprStr other)
-      let observed := stockTypesView seeded.heap
+      let observed := stockTypesView label seeded.heap
         (fun name => (seeded.residual.lookupGlobal name).bind Seeded.ordinaryValue?) error
       pure (Json.mkObj [("ordinary", ordinary), ("seeded", observed)])
   IO.println ("PY_REPLAY " ++ (Json.mkObj [("path", toJson label), ("data", result)]).compress)
 '''
 
 
-def observe(source, profile):
+def observe(source, profile, label):
     if profile == 'shadow':
         # Independent cold stock resolution of another source file, not the Lean provider.
         with tempfile.TemporaryDirectory() as directory:
@@ -113,6 +150,8 @@ def observe(source, profile):
         table['__build_class__'] = 0
     if profile == 'no_module_name':
         del table['__name__']
+    if profile == 'no_slice':
+        del table['slice']
     space = {'__builtins__': table}
     if profile != 'no_module_name':
         space['__name__'] = '__main__'
@@ -124,16 +163,25 @@ def observe(source, profile):
     def view(value):
         if value is types:
             return 'stock types'
-        if value is types.GeneratorType:
-            return 'generator class'
-        if type(value) is tuple and len(value) == 1 and value[0] is types.GeneratorType:
-            return 'one generator class'
+        for cls, name in STOCK_IDENTITIES.items():
+            if value is cls:
+                return name
+            if type(value) is tuple and len(value) == 1 and value[0] is cls:
+                return 'one ' + name
         if type(value) is type and value.__module__ == '__main__':
             return value.__name__
         if type(value) is object:
             return 'object instance'
         return value if type(value) in (int, type(None)) else 'other'
-    return dict(error=error, bindings={name: view(space.get(name)) for name in NAMES})
+    result = dict(error=error, bindings={name: view(space.get(name)) for name in NAMES})
+    if label.endswith('starred_keeps_collector_alias'):
+        export = label.split('_', 1)[0]
+        cls = {'builtin': types.BuiltinFunctionType, 'slice': slice}.get(export)
+        if cls is None:
+            cls = getattr(types, export)
+        assert all(type(space[name]) is tuple and space[name][0] is cls for name in ('items', 'retained', 'selected'))
+        result['tuple_identity'] = [space['items'] is space['retained'], space['items'] is space['selected']]
+    return result
 
 
 def main():
@@ -172,7 +220,7 @@ def main():
             'stock', None, 'ordinary', 0),
         'generator_reaches_collector': (held + pack + 'selected = pack(held.GeneratorType)\n', 'stock', None, 'ordinary', 1),
         'proved_deleted_member': (held + 'selected = 17\nselected = held._g\n', 'stock', *normal),
-        'unmodeled_existing_export_is_not_missing': (held + 'selected = 17\nselected = held.BuiltinFunctionType\n',
+        'unmodeled_existing_export_is_not_missing': (held + 'selected = 17\nselected = held.CellType\n',
             'stock', 'unsupportedPreparedCall', 'both', 0),
         'unmodeled_lazy_export': (held + 'selected = held.CapsuleType\n', 'stock', 'unsupportedPreparedCall', 'both', 0),
         'missing_callee_beats_member_error': (held + 'absent(held._g)\n', 'stock', *normal),
@@ -239,6 +287,99 @@ make()
         'base_explicit_metaclass_refused': (generator + local_class.replace('A(selected)', 'A(selected, metaclass=type)'),
             'stock', 'bodyShape', 'compile', 0),
     })
+    builtin = held + 'selected = held.BuiltinFunctionType\n'
+    cases.update({
+        'builtin_alias_identity': (held + 'import types as again\n'
+            'assert held.BuiltinFunctionType is again.BuiltinMethodType\n'
+            'assert held.BuiltinMethodType is not again.GeneratorType\n'
+            'selected = again.BuiltinMethodType\n', 'stock', *normal),
+        'builtin_alias_live_after_rebind': (held + 'import types as again\nheld = 23\n'
+            'selected = again.BuiltinFunctionType\n', 'stock', *normal),
+        'builtin_read_rebound_receiver_errors': (builtin + 'held = object()\n'
+            'selected = held.BuiltinMethodType\n', 'stock', None, 'both', 1),
+        'builtin_shadow_has_own_export': (held + 'selected = held.BuiltinFunctionType\n', 'shadow', *normal),
+        'builtin_class_round_trips_through_collector': (held + pack + 'selected = pack(held.BuiltinMethodType)\n',
+            'stock', None, 'ordinary', 1),
+        'builtin_caught_without_publication': (builtin + local_class, 'stock', *normal),
+        'builtin_reraise_exact': (builtin + reraise, 'stock', *normal),
+        'builtin_body_error_wins': (builtin + body_failure, 'stock', *normal),
+        'builtin_reached_filter_does_not_match': (builtin + 'TypeError = NameError\n' + reraise, 'stock', *normal),
+        'builtin_starred_keeps_collector_alias': (held + pack + 'selected = pack(held.BuiltinMethodType)\n'
+            'items = selected\nretained = items\nselected = pack(held.BuiltinFunctionType)\nheld = 23\n' +
+            starred.replace('*items', '*retained').replace('  raise\n', '  saved = A\n'),
+            'stock', None, 'ordinary', 2),
+        'builtin_shadowed_with_same_spelling_is_eligible': (builtin + 'class builtin_function_or_method: pass\n'
+            'selected = builtin_function_or_method\n' + local_class, 'stock', None, 'both', 2),
+        'builtin_constructor_refused': (builtin + 'selected()\n', 'stock', 'unsupportedPreparedCall', 'ordinary', 0),
+        'builtin_module_class_refused': (builtin + 'class Child(selected): pass\n', 'stock', 'unsupportedClass', 'both', 0),
+        'builtin_explicit_metaclass_refused': (builtin + local_class.replace('A(selected)', 'A(selected, metaclass=type)'),
+            'stock', 'bodyShape', 'compile', 0),
+        'builtin_mixed_left_refused': (builtin + pack + 'items = pack(selected, object)\n' + starred,
+            'stock', 'unsupportedClass', 'ordinary', 1),
+        'builtin_mixed_right_refused': (builtin + pack + 'items = pack(object, selected)\n' + starred,
+            'stock', 'unsupportedClass', 'ordinary', 1),
+        'builtin_mixed_ineligible_pair_refused': (builtin + pack + 'items = pack(held.GeneratorType, selected)\n' + starred,
+            'stock', 'unsupportedClass', 'ordinary', 1),
+    })
+    cases['earlier_argument_rebinds_later_native_receiver'] = (held + 'import types as again\nshadow = object()\n'
+        'def switch():\n global again, marker\n again = shadow\n marker = 7\n return 0\n'
+        'def keep(x, y): return y\nselected = held.TracebackType\nselected = keep(switch(), again.MethodType)\n',
+        'stock', None, 'ordinary', 1)
+    for export, name in NATIVE_EXPORTS.items():
+        token = held + f'selected = held.{export}\n'
+        cases.update({
+            f'{export}_alias_identity': (held + 'import types as again\n' +
+                f'assert held.{export} is again.{export}\nassert held.{export} is not again.BuiltinMethodType\n'
+                f'selected = again.{export}\n', 'stock', *normal),
+            f'{export}_saved_module_alias': (held + 'import types as again\nheld = 23\n' +
+                f'selected = again.{export}\n', 'stock', *normal),
+            f'{export}_rebinding_error_before_dispatch': (token + retain + 'held = object()\n' +
+                f'selected = retain(held.{export})\n', 'stock', None, 'both', 1),
+            f'{export}_shadow_has_own_export': (held + f'selected = held.{export}\n', 'shadow', *normal),
+            f'{export}_singleton_caught': (token + local_class, 'stock', *normal),
+            f'{export}_reraise_exact': (token + reraise, 'stock', *normal),
+            f'{export}_late_body_error': (token + body_failure, 'stock', *normal),
+            f'{export}_live_filter': (token + 'TypeError = NameError\n' + reraise, 'stock', *normal),
+            f'{export}_starred_keeps_collector_alias': (held + pack + f'selected = pack(held.{export})\n'
+                'items = selected\nretained = items\n' + f'selected = pack(held.{export})\nheld = 23\n' +
+                starred.replace('*items', '*retained').replace('  raise\n', '  saved = A\n'),
+                'stock', None, 'ordinary', 2),
+            f'{export}_same_spelling_eligible': (token + f'class {name}: pass\nselected = {name}\n' +
+                local_class, 'stock', None, 'both', 2),
+            f'{export}_constructor_refused': (token + 'selected()\n', 'stock', 'unsupportedPreparedCall', 'ordinary', 0),
+            f'{export}_mixed_vector_refused': (token + pack + 'items = pack(selected, object)\n' + starred,
+                'stock', 'unsupportedClass', 'ordinary', 1),
+            f'{export}_module_class_refused': (token + 'class Child(selected): pass\n', 'stock', 'unsupportedClass', 'both', 0),
+        })
+    slice_token = 'selected = slice\n'
+    cases.update({
+        'slice_bare_builtin_lookup': (slice_token, 'none', *normal),
+        'slice_absent_without_opt_in': ('selected = 7\n' + slice_token, 'no_slice', *normal),
+        'slice_module_binding_wins': ('slice = 29\n' + slice_token, 'stock', *normal),
+        'slice_global_none_shadows_token': ('slice = None\n' + reraise.replace('A(selected)', 'A(slice)'),
+            'stock', *normal),
+        'slice_same_spelling_eligible': ('class slice: pass\n' + slice_token + local_class,
+            'stock', None, 'both', 2),
+        'slice_saved_alias_reraise_exact': (slice_token + 'slice = object\n' + reraise, 'stock', *normal),
+        'slice_caught_without_publication': (slice_token + local_class, 'stock', *normal),
+        'slice_late_body_wins': (slice_token + body_failure, 'stock', *normal),
+        'slice_live_filter_mismatch': (slice_token + 'TypeError = NameError\n' + reraise, 'stock', *normal),
+        'slice_starred_keeps_collector_alias': (pack + 'selected = pack(slice)\nitems = selected\nretained = items\n'
+            'selected = pack(slice)\nslice = object\n' +
+            starred.replace('*items', '*retained').replace('  raise\n', '  saved = A\n'),
+            'stock', None, 'ordinary', 2),
+        'slice_constructor_refused': (slice_token + 'selected(1, 3)\n', 'stock', 'unsupportedPreparedCall', 'ordinary', 0),
+        'slice_module_class_refused': ('class Outer(slice): pass\n', 'stock', 'unsupportedClass', 'both', 0),
+        'slice_mixed_vector_refused': (pack + 'items = pack(object, slice)\n' + starred,
+            'stock', 'unsupportedClass', 'ordinary', 1),
+        'slice_not_a_types_export': (held + 'selected = held.SliceType\n', 'stock', 'unsupportedPreparedCall', 'both', 0),
+        'slice_skips_argument_after_missing_callee': ('absent(slice)\n', 'no_slice', *normal),
+        'slice_missing_argument_wins_over_noncallable': ('bad = 4\nbad(slice)\n', 'no_slice', *normal),
+        'slice_live_argument_reads_after_earlier_rebind': ('def switch():\n global slice, marker\n'
+            ' slice = 19\n marker = 7\n return 0\n'
+            'def keep(first, second): return second\nselected = keep(switch(), slice)\n',
+            'stock', None, 'ordinary', 0),
+    })
     for number, sha in PINS.items():
         raw = (args.corpus / f'tests/python/programs/original/k-python/programs/testclasses{number}.py').read_bytes()
         assert hashlib.sha256(raw).hexdigest() == sha
@@ -251,16 +392,19 @@ make()
                 expected, runner, cells = None, 'ordinary', 1
             elif end == {5: 23, 6: 21}[number]:
                 expected, runner, cells = 'expressionProfile', 'compile', 0
-            elif number == 5 and end == 10:
-                expected, runner, cells = None, 'ordinary', 2
+            elif number == 5 and 10 <= end <= 16:
+                expected, runner, cells = None, 'ordinary', end - 8
+            elif number == 5:
+                expected, runner, cells = None, 'ordinary', 8
             else:
-                expected, runner, cells = (('unsupportedPreparedCall', 'ordinary', 2) if number == 5
-                                           else ('unsupportedPreparedCall', 'both', 0))
+                expected, runner, cells = 'unsupportedPreparedCall', 'both', 0
             cases[f'pin_{number}_through_{end}'] = (prefix.decode('ascii'), 'stock', expected, runner, cells)
+            if number == 5 and end == 16:
+                cases['pin_5_through_16_no_slice'] = (prefix.decode('ascii'), 'no_slice', None, 'ordinary', 7)
         cases[f'pin_{number}_whole'] = (raw.decode('ascii'), 'stock', 'expressionProfile', 'compile', 0)
     stock, snippets = {}, []
     for index, (label, (source, profile, _, _, _)) in enumerate(cases.items()):
-        stock[label] = observe(source, profile)
+        stock[label] = observe(source, profile, label)
         snippets.append('section\nopen Source\n' + definition(f'types_{index}', source) +
                         f'\n#eval stockTypesCheck "{label}" "{profile}" types_{index} shadowSource\nend\n')
     rows = replay['run_batch'](repo, replay['PREAMBLE'] + common + LEAN +
@@ -283,7 +427,7 @@ make()
                     assert result['bindings']['types'] == 'stock types', (label, kind, row)
                 if label == 'unmodeled_existing_export_is_not_missing':
                     assert result['bindings']['selected'] == 17, row
-                if label.startswith('base_'):
+                if label.startswith(('base_', 'builtin_mixed_')) or label.endswith('_mixed_vector_refused'):
                     assert result['bindings']['marker'] == 7 and result['bindings']['entered'] is None, row
             else:
                 reference = stock[label]
@@ -304,11 +448,44 @@ make()
     assert stock['base_body_error_wins']['error'] == ['NameError', "name 'missing_body' is not defined"]
     assert stock['base_missing_module_name_wins']['error'] == ['NameError', "name '__name__' is not defined"]
     assert stock['base_shadowed_with_same_spelling_is_eligible']['bindings']['entered'] == 'A'
+    builtin_exact = ['TypeError', "type 'builtin_function_or_method' is not an acceptable base type"]
+    assert stock['builtin_reraise_exact']['error'] == stock['builtin_reached_filter_does_not_match']['error'] == builtin_exact
+    assert stock['builtin_body_error_wins']['error'] == ['NameError', "name 'missing_body' is not defined"]
+    for label in ('builtin_caught_without_publication', 'builtin_starred_keeps_collector_alias'):
+        assert stock[label]['bindings']['entered'] == 17 and stock[label]['bindings']['marker'] == 7
+    assert stock['builtin_starred_keeps_collector_alias']['tuple_identity'] == [True, False]
+    assert stock['builtin_shadowed_with_same_spelling_is_eligible']['bindings']['entered'] == 'A'
+    assert stock['builtin_shadowed_with_same_spelling_is_eligible']['bindings']['marker'] == 8
+    assert stock['builtin_constructor_refused']['error'] == ['TypeError', "cannot create 'builtin_function_or_method' instances"]
+    for export, name in NATIVE_EXPORTS.items():
+        error = ['TypeError', f"type '{name}' is not an acceptable base type"]
+        assert stock[f'{export}_reraise_exact']['error'] == stock[f'{export}_live_filter']['error'] == error
+        assert stock[f'{export}_late_body_error']['error'] == ['NameError', "name 'missing_body' is not defined"]
+        stopped = stock[f'{export}_rebinding_error_before_dispatch']
+        assert stopped['error'] == ['AttributeError', f"'object' object has no attribute '{export}'"]
+        assert stopped['bindings']['entered'] is None and stopped['bindings']['selected'] == f'{name} class'
+        assert stock[f'{export}_same_spelling_eligible']['bindings']['entered'] == 'A'
+        assert stock[f'{export}_same_spelling_eligible']['bindings']['marker'] == 8
+        assert stock[f'{export}_starred_keeps_collector_alias']['tuple_identity'] == [True, False]
+        for label in ('singleton_caught', 'starred_keeps_collector_alias'):
+            assert stock[f'{export}_{label}']['bindings']['entered'] == 17
+            assert stock[f'{export}_{label}']['bindings']['marker'] == 7
+    slice_error = ['TypeError', "type 'slice' is not an acceptable base type"]
+    assert stock['slice_saved_alias_reraise_exact']['error'] == stock['slice_live_filter_mismatch']['error'] == slice_error
+    assert stock['slice_late_body_wins']['error'] == ['NameError', "name 'missing_body' is not defined"]
+    assert stock['slice_global_none_shadows_token']['error'] == ['TypeError', 'NoneType takes no arguments']
+    assert stock['slice_same_spelling_eligible']['bindings']['entered'] == 'A'
+    assert stock['slice_same_spelling_eligible']['bindings']['marker'] == 8
+    assert stock['slice_starred_keeps_collector_alias']['tuple_identity'] == [True, False]
+    for label in ('slice_caught_without_publication', 'slice_starred_keeps_collector_alias'):
+        assert stock[label]['bindings']['entered'] == 17 and stock[label]['bindings']['marker'] == 7
+    assert stock['slice_constructor_refused']['error'] is None
+    assert stock['pin_5_through_16_no_slice']['error'] == ['NameError', "name 'slice' is not defined"]
     assert stock['pin_5_whole']['error'] is None
     assert stock['pin_6_whole']['error'] == ['AssertionError', '']
     args.output.write_text(json.dumps(dict(stock=stock, lean=rows, pins=PINS, prefixes=PREFIXES),
                                       indent=2, sort_keys=True) + '\n')
-    print(f'passed: {len(rows)} stock types provenance, identity, live lookup, generator base phase and exact prefix comparisons')
+    print(f'passed: {len(rows)} stock types provenance, identity, live lookup, ineligible base phase and exact prefix comparisons')
 
 
 if __name__ == '__main__':

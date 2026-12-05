@@ -606,16 +606,20 @@ annotation cannot be desugared to plain WebAssembly text."), and in binary it re
 them too (`Conditional_in_binary`).
 
 The full compiler does the same for module-level and statement-level conditionals:
-- **Typing.** `Pipeline.checkConfigurations` enumerates every truth assignment of the
-  condition variables, specializes the module with each (`Preprocess.specialize`), and
-  runs the whole lowering on it. The first failure is the verdict. This is exact for
-  conditions built from variables with `and`, `or` and `not`, where every assignment is
-  a configuration. A condition comparing values would need upstream's solver to rule out
-  impossible combinations, so it is reported as unsupported.
+- **Typing.** `Pipeline.checkConfigurations` enumerates the configurations
+  (`Conditions`, below), applies each by rewriting every open condition to its value and
+  specializing (`Preprocess.specialize`), and runs the whole lowering on it. Identical
+  specializations run once, and the first failure is the verdict. An ill-formed
+  condition is upstream's error.
 - **Lowering.** `Lower.lowerModule` lowers a `#[if]` field to `Text.ModuleField.moduleIf`
   with each branch lowered in turn (`Lower.lowerFields`). The module-wide environment is
-  the union of the branches' declarations, so a name declared differently in two places
-  is reported (`consistentDecls`). As upstream does for such modules, no declarative
+  the union of the branches' declarations, with each branch lowered in its own scope
+  (`branchScope`, its declarations first). The code after a conditional sees the
+  then-branch's first, as upstream's primary run does. The stitched output is then
+  validated in every configuration (`Pipeline.checkStitched`: its `(@if …)` resolved,
+  then `Resolve.module_` and `Validate.checkModule`), as upstream validates its stitched
+  output. So code outside the branches that depends on a declaration the branches make
+  differently is rejected where upstream rejects it. As upstream does for such modules, no declarative
   element segment is emitted, and imports are not reordered: an import after a
   definition is reported.
 - **Printing.** `Pipeline.compileWat .wax` prints `(@if …)` through #7744's renderer.
@@ -626,16 +630,71 @@ The driver follows the reference's command line: `-f wat` is Wax WAT, and `-f wa
 --desugar` is plain WAT. The conformance run compares plain WAT, so it passes
 `--wat-arg=--desugar`.
 
+**The configuration model** (`Conditions`) follows upstream's `Cond_solver`
+(`src/lib-wasm/cond_solver.ml`) and its exhaustive `Cond_plan`. The atoms are:
+- **boolean variables**;
+- **string variables** compared by `=`/`!=` with constants (an equality theory: a value
+  equals at most one constant, or none);
+- **version variables** compared by any order with constants (a linear-order theory
+  that knows only the constants' order, so it is dense);
+- `=`/`!=` between two boolean sub-conditions (`iff`/`xor`).
+
+Anything else is ill-formed and rejected with upstream's message: an ordered string
+comparison, a variable used at two kinds, a literal as a condition, or another
+comparison.
+
+A configuration assigns each variable a **region**:
+- a boolean: its value;
+- a string: one of its constants, or "other";
+- a version with `n` distinct constants: one of `2n + 1` regions (each constant, the gap
+  below each, the gap above the last).
+
+Every atom's value depends only on the regions, and the theories are per variable, so
+every combination of regions is a consistent configuration upstream, and every upstream
+configuration is one. Gaps with no integer inside (`v > (1, 0, 0) && v < (1, 0, 1)`), and
+the region below `(0, 0, 0)`, are configurations upstream explores, and so are they here.
+No `-D` value is needed: the configuration rewrites each condition to `.and []` or
+`.or []`.
+
+The model replaces the previous truth-assignment enumeration with its 8-variable cap.
+One direction is checked (`Conditions.Thms`):
+- `version_region_complete`: every version value lies in a region of
+  `versionRegions cs` that compares with every constant as the value does;
+- `string_region_complete`: the same for strings and equality.
+
+So the enumeration misses no assignment of values. The converse, that upstream also
+explores every combination (including integer-free gaps, since its `Leq` theory is
+dense), rests on the theories' definitions and on the differential below.
+
+**Value conditions, compared with `wax` v0.3.0** in `-f wat`, `--desugar` and `-f wasm`:
+
+| module | `wax` v0.3.0 | full compiler |
+| --- | --- | --- |
+| `target = "wasi"` / `target = "web"` guards | `-f wat` accepts | accepts, byte-identical (also with `-D target=wasi`) |
+| a call to `f` defined only under those two | rejected (unbound when neither) | rejected |
+| `target = "wasi"` / `target != "wasi"`, the second ill-typed | rejected | rejected |
+| `v >= (5, 1, 0)` / `v < (5, 1, 0)`; `v = (2, 0, 0)` / `!=` with a call | accepts | accepts, byte-identical |
+| an ill-typed branch under `v > (1, 0, 0) && v < (1, 0, 1)` (no integer inside) | rejected | rejected |
+| under `v < (0, 0, 0)` | rejected | rejected |
+| under `all(debug, target = "wasi", v >= (2, 0, 0))` | rejected | rejected |
+| `-D` resolving some variables (`debug`, `debug=false`, `target=wasi`, `target=web`, `v=1.2.3`, `v=1.2.2`) of a mixed module | the verdicts of each | the same verdicts |
+| a statement guard `v >= (1, 0, 0)` | accepts | accepts, byte-identical |
+| `target` used as a string and a boolean | "Variable $target is used with inconsistent types." | the same error |
+| `target < "wasi"` | "Strings can only be compared with = or <> in a condition." | the same error |
+| 10 independent guards, the last ill-typed (1024 configurations) | rejected | rejected |
+| 13 independent guards (8192) | accepts with a truncated-coverage warning | **unsupported** (resource exit) |
+| `target = "wasi"` nesting `target = "web"` (inconsistent path), ill-typed inside | accepts | **unsupported** (combined lowering) |
+
 **Scope.** This is a subset of the conditional-compilation work, not the closure of C2.
 These forms are reported as unsupported, never approximated:
-- conditions that compare values (`target = "wasi"`, versions);
-- more than 8 condition variables (the cap stays);
+- more than 4096 configurations, a resource exit (upstream truncates its exploration
+  at 4096 runs and warns);
 - a statement-level `#[if]` whose branches leave different numbers of values, or a
   value-leaving branch without `#[else]`;
-- a name declared differently in two branches;
 - types, imports, segments or module annotations inside a branch;
 - an import after a definition;
-- a branch that no configuration reaches but that fails to lower (below).
+- a module whose combined conditional lowering fails after each configuration
+  type-checked (below; observed with contradictory guards).
 
 **Diagnostic precedence and reachability**, differential-checked against `wax` v0.3.0 in
 all three modes: `-f wat`, `-f wat --desugar` and `-f wasm` (`Pipeline.Tests` pins one
@@ -652,20 +711,27 @@ row of each kind):
 | `#[if(any(a, b))] { fn g }` and an unguarded `h` calling `g` | none, `a=false`, `b=false` | unbound `g` | unbound `g` |
 | the same | `a=true`, `b=true` | accepts | accepts; `-f wat` byte-identical, `-f wasm` byte-identical |
 | two separate `#[if(a)]` fields, the second using the first's `g` | none | `-f wat` accepts; the others refuse | the same, `-f wat` byte-identical |
-| **unreachable**: `#[if(a)] { #[if(not(a))] { ill-typed } }`, `#[if(all(a, not(a)))] { ill-typed }`, and a mix with a well-typed sibling | none | `-f wat` **accepts** and prints the ill-typed function as written; `--desugar` and `-f wasm` refuse | `-f wat` **unsupported**; `--desugar` and `-f wasm` refuse as upstream |
+| **contradictory guards**: `#[if(a)] { #[if(not(a))] { ill-typed } }`, `#[if(all(a, not(a)))] { ill-typed }`, and a mix with a well-typed sibling | none | reference: `-f wat` **accepts** and prints the ill-typed function as written; `--desugar` and `-f wasm` refuse | Lean: `-f wat` **unsupported** ("combined conditional lowering failed after each configuration type-checked"); `--desugar` and `-f wasm` refuse as upstream |
 
-The last row is the remaining divergence. Every configuration type-checks, so this is
-not a rejection: the verdict matches upstream's in the two refusing modes. The lowering,
-however, elaborates every branch, including one no configuration reaches, and cannot
-lower an ill-typed one. For `-f wat` it therefore reports the module as unsupported
-rather than printing what upstream prints.
+The last row is the remaining divergence, reported separately for each side:
+- **Reference:** accepts in `-f wat`, and refuses in the other two modes.
+- **Lean:** unsupported in `-f wat`, and refuses in the other two modes.
+
+Every configuration type-checks, so the module is not rejected. The combined lowering,
+which elaborates all branches over the union of their declarations, then fails.
+
+That failure is reported conservatively, as "combined conditional lowering failed after
+each configuration type-checked". It does not by itself prove that the failing location
+is unreachable. Contradictory guards are only the observed cause, and the union context
+could also lose a guard-dependent binding or type. The location is not tracked.
 
 **Users of `-f wat`.** Nothing in CI runs `wax-full-lean`. The `wax-conformance`
 workflow runs the reference with `--wat-arg=--desugar`. Every documented candidate
 command for `wax-full-lean` passes `--wat-arg=--desugar`: the lowering doc, the
 conformance doc, the expected-failure file header and the driver docstring.
 
-**Statement-level `#[if]`**, differential-checked the same way. The fixtures are:
+**Statement-level `#[if]`** (#8075, on #8064's `Instr.ifAnnotation`),
+differential-checked the same way. The fixtures are:
 - a guarded call;
 - nested guards with an `#[else]`, under no `-D` and under `-D a`, `-D b`, `-D a=false`,
   `-D b=false`, and `-D a -D b=false`;
@@ -677,6 +743,37 @@ conformance doc, the expected-failure file header and the driver docstring.
 
 Every verdict agrees with upstream in all three modes. Every `-f wat` output equals
 `wax -f wat --unfold`, ignoring comment lines.
+
+**Stack and initialization across a statement guard**, differential-checked against
+`wax` v0.3.0 in `-f wat`, `--desugar` and `-f wasm`:
+
+| module | `wax` v0.3.0 | full compiler |
+| --- | --- | --- |
+| `x; #[if(a)] { _ + 1; }`: a live value consumed by the branch, passed through otherwise | `-f wat` accepts; the others refuse | `-f wat` byte-identical; the others refuse |
+| `x; #[if(a)] { _ + 1; } #[else] { _ * 2; }`, and two live values with `_ + _` / `_ - _` | the same | the same, byte-identical |
+| a non-null local assigned in both branches, read after | the same | the same, byte-identical |
+| assigned only in the then-branch, read after | rejected in every mode: "The local variable 'r' has not been initialized." | the same rejection |
+| assigned in the then-branch, `return` in the else-branch, read after | rejected (upstream reports it in the `not a` configuration) | rejected |
+| nested: an inner `#[if(b)]`/`#[else]` both assigning, inside an open `#[if(a)]` whose else assigns | accepts, without `-D` and with each of `-D b`, `-D b=false`, `-D a`, `-D a=false` | accepts in all five; `-f wat` byte-identical; `-f wasm -D a=false` byte-identical |
+| nested, inner then-branch only | rejected without `-D`, and with `-D b=false` or `-D a`; accepts with `-D b` or `-D a=false` | the same in all three modes; accepted outputs byte-identical |
+| an assignment inside `do { }` within the outer then-branch | rejected (block-scoped initialization), except with `-D a=false` | the same; `-f wasm -D a=false` byte-identical |
+
+The nested rows check that each join reads its own branch's end state (`State.seqUninit`
+is written by the branch's own `seqWith` last), not a nested sequence's.
+
+Before this change, the first three rows reported "combined conditional lowering failed",
+because branches started from an empty stack and lost their initializations.
+
+The end-to-end guarded-call follow-up to #8064 is #8080's `WAX_CANDIDATE_STRICT=all`
+check (harness revision `bc15a2cd`, run with the driver built from `main` at `14823d57`)
+of the text lane's `guarded-call.wax` and `nested-guard.wax` fixtures, in all
+three modes. With #8075:
+- the open guards are refused in plain WAT and binary, as the reference refuses them;
+- every resolved configuration matches the reference in all three modes;
+- one Wax-WAT layout difference remains, kept separate as the text lane's (#8071): a
+  then-only module-level `(@if …)` (`then-only.wax`) is printed on one line, where
+  upstream breaks it after the condition. Re-run with the stack and initialization
+  change below, `nestNone` is now `same`.
 
 With #8064's compact conditional layout, two module-level outputs that used to be
 byte-identical now differ in layout only: a then-only `(@if …)` around one function
@@ -697,14 +794,22 @@ evidence.
 - **Driver:** `wax-full-lean -f wat` now prints Wax WAT, and `--desugar` selects plain
   WAT.
 - **Statement-level `#[if]`** lowers to the target's instruction-level conditional,
-  `Instr.ifAnnotation` (#8064, text-only: `Spelling.binary.Cond = Empty`). The
-  elaborator types each branch in turn from the same state, in its own scope
-  (`Elab.elabDescWith`). Its end is reachable when some branch falls through, or when
-  there is no `#[else]`. The values the reachable branches leave are the statement's,
-  joined across branches; branches that disagree on their count are reported. A `let`
-  directly inside
-  a surviving branch is rejected first, with upstream's message. Statement conditions
-  join the enumerated configurations (`Pipeline.bodyConds`).
+  `Instr.ifAnnotation` (#8064, text-only: `Spelling.binary.Cond = Empty`). A `let`
+  directly inside a surviving branch is rejected first, with upstream's message.
+  Statement conditions join the enumerated configurations (`Pipeline.bodyConds`). For
+  the combined lowering, the elaborator (`Elab.elabDescWith`) types each branch in turn.
+
+  What each branch starts from, and what it shares with the other branches:
+
+  | state | treatment |
+  | --- | --- |
+  | operand stack | isolated, from the same entry. `seqWith` hands the whole stack the statements before the guard left to the statement (`statementArgs`), and each branch starts from it, so a branch's `_` takes a live value, as upstream inlines the chosen branch. Without `#[else]` the stack passes through. Afterwards the stack is the branches' exit stacks, joined; differing heights are reported. |
+  | reachability | isolated: reset to the entry's before each branch. Afterwards it is reachable when some branch falls through, or there is no `#[else]`. |
+  | local scopes | isolated: each branch has its own (`seqWith` restores them). |
+  | definite initialization | isolated, from the same entry. Afterwards a local is initialized when every branch that falls through initialized it; a missing `#[else]` initializes nothing. `seqWith` records each branch's final state in `State.seqUninit`. |
+  | holes and block arguments | isolated: `seqWith` saves and restores them. |
+  | labels | shared: branches to outer labels from either branch count. |
+  | the inference store | shared: a type constraint from either branch holds afterwards. Each configuration is still typed on its own. |
 
 **Compared with `wax` v0.3.0**, beyond the corpus:
 
