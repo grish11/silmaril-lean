@@ -3526,6 +3526,44 @@ theorem satIter_fixed (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
       x ∈ (Saturation.saturate states sys A (k + n)).edges → x ∈ es :=
   Proofs.Computability.Pds.Store.satIter_fixed states sys A k es hes hstable
 
+/-- **At the finite-universe bound, what the machine leaves is the fixed point.** The edge
+universe over the declared states and the system's letters is finite, and
+`Saturation.satClosed_saturate_of_le` says every round at or past
+`|states| · (|letters| · 2 ^ |states|)` is saturated for the system. Carry that many rounds and
+the table the machine halts with denotes a `Saturation.SatClosed` automaton, member for member —
+no stability test needed, which is what a valid fixed bound buys.
+
+This bounds **rounds**. It is not a time bound, not a reachability claim and not a
+complexity-class claim: the fuel is still supplied encoded, and the work inside a round is charged
+separately by `RD`. -/
+theorem satIter_satClosed (states : List (Nat ⊕ Nat)) (letters : List Nat)
+    (sys : System Nat Nat) (A : Automaton (Nat ⊕ Nat) Nat) (RD TB K : Nat)
+    (trailer : List WSym) (w : WSt) (P : Automaton (Nat ⊕ Nat) Nat → Prop)
+    (hruns : ∀ B, P B → roundRuns states sys RD TB trailer B)
+    (hclosed : ∀ (B : Automaton (Nat ⊕ Nat) Nat) (es : List (Edge (Nat ⊕ Nat) Nat)), P B →
+      (∀ x, x ∈ es ↔ x ∈ (Saturation.satStep states sys B).edges) → es.Nodup →
+      (edgeStore es).length ≤ TB → P ⟨es, B.final⟩)
+    (hA : P A) (hnd : A.edges.Nodup) (hTB : (edgeStore A.edges).length ≤ TB)
+    (huniv : ∀ e ∈ A.edges, e ∈ Saturation.candidateEdges states letters)
+    (hsource : ∀ r ∈ sys.rules, (Sum.inl r.source : Nat ⊕ Nat) ∈ states)
+    (hpop : ∀ r ∈ sys.rules, r.pop ∈ letters)
+    (hroots : ∀ r ∈ sys.rules, ∀ tg ∈ r.targets,
+      (Sum.inl tg.location : Nat ⊕ Nat) ∈ states)
+    (hK : states.length * (letters.length * 2 ^ states.length) ≤ K) :
+    ∃ (j : Nat) (w' : WSt) (es : List (Edge (Nat ⊕ Nat) Nat)),
+      j ≤ satIterBound (stateStore states).length
+            ((encListWith encRule sys.rules).map WSym.tok).length TB RD K ∧
+      RunsTo wProgram j
+        (wcfg .it0 w (wsk [] [] (edgeStore A.edges) []
+          (iterFrame states sys ((encNat K).map WSym.tok) trailer) []))
+        (whlt w' (wsk [] [] (edgeStore es) []
+          (iterFrame states sys ((encNat 0).map WSym.tok) trailer) [])) ∧
+      (∀ x, x ∈ es ↔ x ∈ (Saturation.saturate states sys A K).edges) ∧
+      Saturation.SatClosed sys (Saturation.saturate states sys A K) ∧
+      es.Nodup ∧ (edgeStore es).length ≤ TB :=
+  Proofs.Computability.Pds.Store.satIter_satClosed states letters sys A RD TB K trailer w P
+    hruns hclosed hA hnd hTB huniv hsource hpop hroots hK
+
 theorem iterDigBound_def (SM CP : Nat) : iterDigBound SM CP = SM + CP + 4 := rfl
 
 theorem iterStepBound_def (SM CP TB : Nat) :
@@ -3544,12 +3582,13 @@ theorem satIterBound_def (SM CP TB RD K : Nat) :
 what a sufficient count buys. What is still not built, named:
 
 1. **The count, from the raw input.** The fuel is supplied encoded, as data on the frame. A
-   machine that computes a sufficient round count from the system and the state list — the
-   finite-universe bound — is not written, and the distinction is deliberate: `satIter_machine`
-   claims only as many rounds as it is given.
-2. **Deciding stability.** `satIter_fixed` **assumes** that round `k + 1` adds nothing. Comparing
-   two tables on the machine is not built; a valid fixed sufficient bound is what makes that test
-   unnecessary, not a proof that any particular count is sufficient.
+   machine that *computes* the finite-universe round count from the system and the state list is
+   not written; `satIter_satClosed` takes it as a hypothesis (`hK`) and the distinction is
+   deliberate — `satIter_machine` claims only as many rounds as it is given.
+2. **Deciding stability.** Comparing two tables on the machine is not built, and it is not
+   needed: `satIter_satClosed` reaches `Saturation.SatClosed` at the finite-universe count, which
+   is what a valid fixed sufficient bound buys. `satIter_fixed` is the general form, conditional
+   on stability it does not decide.
 3. **Acceptance.** The tabulated check on the fixed point is
    [`Checker.valid_reach_iff`](../../../docs/projects/pds-encoded-checker.md)'s business, and
    nothing here decides it.

@@ -1808,9 +1808,15 @@ over the rounds, and the loop's own charge a product:
 The count is supplied **encoded**, as data on the frame. Computing a sufficient count from the raw
 input is a different obligation, and `satIter_machine` claims only the rounds it is given.
 
-And a sufficient count needs no stability test: `satIter_fixed` says that if round `k + 1` adds
-nothing, what the machine leaves holds every edge of every later round. That is a conditional
-statement about `Saturation.saturate` — it assumes the stability, it does not decide it.
+And a sufficient count needs no stability test. The edge universe over the declared states and
+the system's letters is finite, and `Saturation.satClosed_saturate_of_le` makes every round at or
+past `|states| · (|letters| · 2 ^ |states|)` saturated — so `satIter_satClosed` carries that many
+rounds and the table the machine halts with denotes a **`Saturation.SatClosed`** automaton, member
+for member. That is fixed-point membership, with no stability test anywhere in the machine.
+`satIter_fixed` is the general form: if round `k + 1` adds nothing, what the machine leaves holds
+every edge of every later round — conditional on a stability it does not decide. Both bound
+**rounds** only: the count is still supplied encoded, and the work inside a round is charged
+separately by `RD`.
 
 ### Computed — rounds, counted
 
@@ -1829,12 +1835,12 @@ after two rounds and in neither the machine's nor the semantics' first round. Ch
 
 ### What the iteration does not do
 
-1. **The count, from the raw input.** The fuel is supplied encoded. A machine that computes a
-   sufficient round count from the system and the state list — the finite-universe bound — is not
-   written, and the distinction is deliberate.
-2. **Deciding stability.** `satIter_fixed` assumes that round `k + 1` adds nothing; comparing two
-   tables on the machine is not built. A valid fixed sufficient bound is what makes that test
-   unnecessary — not a proof that a particular count is sufficient.
+1. **The count, from the raw input.** The fuel is supplied encoded. A machine that *computes*
+   the finite-universe count from the system and the state list is not written —
+   `satIter_satClosed` takes that count as a hypothesis — and the distinction is deliberate.
+2. **Deciding stability.** Comparing two tables on the machine is not built, and with a valid
+   fixed bound it is not needed. What is **not** claimed is that any count smaller than the
+   finite-universe bound suffices.
 3. **Acceptance**, as before.
 
 None of 1–3 is built, and nothing claims them. No fixed point is computed, no full reachability

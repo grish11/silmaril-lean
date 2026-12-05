@@ -417,6 +417,46 @@ theorem satIter_fixed (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
       (fun y => ⟨fun hy => hsub y hy, fun hy => hmono y hy⟩) x
     exact (hes x).2 (hstable x (hcong.1 h))
 
+/-- **At the finite-universe bound, what the machine leaves is the fixed point.** The edge
+universe over the declared states and the system's letters is finite, and
+`Saturation.satClosed_saturate_of_le` says every round at or past
+`|states| · (|letters| · 2 ^ |states|)` is saturated for the system. Run the iteration with that
+many rounds carried and the table it halts with denotes a `Saturation.SatClosed` automaton, member
+for member — so no stability test is needed, which is the point of having a valid fixed bound.
+
+This bounds **rounds**. It is not a time bound, not a reachability claim and not a
+complexity-class claim: the fuel is still supplied encoded, and the work inside a round is
+charged separately by `RD`. -/
+theorem satIter_satClosed (states : List (Nat ⊕ Nat)) (letters : List Nat)
+    (sys : System Nat Nat) (A : Automaton (Nat ⊕ Nat) Nat) (RD TB K : Nat)
+    (trailer : List WSym) (w : WSt) (P : Automaton (Nat ⊕ Nat) Nat → Prop)
+    (hruns : ∀ B, P B → roundRuns states sys RD TB trailer B)
+    (hclosed : ∀ (B : Automaton (Nat ⊕ Nat) Nat) (es : List (Edge (Nat ⊕ Nat) Nat)), P B →
+      (∀ x, x ∈ es ↔ x ∈ (Saturation.satStep states sys B).edges) → es.Nodup →
+      (edgeStore es).length ≤ TB → P ⟨es, B.final⟩)
+    (hA : P A) (hnd : A.edges.Nodup) (hTB : (edgeStore A.edges).length ≤ TB)
+    (huniv : ∀ e ∈ A.edges, e ∈ Saturation.candidateEdges states letters)
+    (hsource : ∀ r ∈ sys.rules, (Sum.inl r.source : Nat ⊕ Nat) ∈ states)
+    (hpop : ∀ r ∈ sys.rules, r.pop ∈ letters)
+    (hroots : ∀ r ∈ sys.rules, ∀ tg ∈ r.targets,
+      (Sum.inl tg.location : Nat ⊕ Nat) ∈ states)
+    (hK : states.length * (letters.length * 2 ^ states.length) ≤ K) :
+    ∃ (j : Nat) (w' : WSt) (es : List (Edge (Nat ⊕ Nat) Nat)),
+      j ≤ satIterBound (stateStore states).length
+            ((encListWith encRule sys.rules).map WSym.tok).length TB RD K ∧
+      RunsTo wProgram j
+        (wcfg .it0 w (wsk [] [] (edgeStore A.edges) []
+          (iterFrame states sys ((encNat K).map WSym.tok) trailer) []))
+        (whlt w' (wsk [] [] (edgeStore es) []
+          (iterFrame states sys ((encNat 0).map WSym.tok) trailer) [])) ∧
+      (∀ x, x ∈ es ↔ x ∈ (Saturation.saturate states sys A K).edges) ∧
+      Saturation.SatClosed sys (Saturation.saturate states sys A K) ∧
+      es.Nodup ∧ (edgeStore es).length ≤ TB := by
+  obtain ⟨j, w', es, hj, hrun, hmem, hnde, hTBe⟩ :=
+    satIter_machine states sys A RD TB K trailer w P hruns hclosed hA hnd hTB
+  exact ⟨j, w', es, hj, hrun, hmem,
+    Saturation.satClosed_saturate_of_le hnd huniv hsource hpop hroots hK, hnde, hTBe⟩
+
 end Silmaril.Proofs.Computability.Pds.Store
 
 end
