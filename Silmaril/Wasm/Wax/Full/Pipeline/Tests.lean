@@ -784,6 +784,14 @@ def stmtSrc' : String := "fn f(x: i32) -> i32 { #[if(p)] { x; } #[else] { 1; } }
   "    #[if(a)] { _ = _ + 1; }\n    #[else] { _ = _ + 2; }\n}\n").toUTF8).toOption.map
   (fun w => (w.splitOn "i32.const 1 i32.add").length == 2 && (w.splitOn "i64.const 2 i64.add").length == 2) == some true
 
+-- Replay with a run's own rolling globals (`cond/owner/replay_globals.wax`): `g` is `i64`
+-- under `p` and `i32` otherwise; the statement `#[else]` in the top-level `f` is owned
+-- by run 1 (`not p`), which sees its own `g`, so the branch is `i32.add`, as upstream.
+#guard (compileWat {} .wax ("#[if(p)] { const g: i64 = 1; }\n#[else] { const g: i32 = 2; }\n" ++
+  "#[export = \"f\"]\nfn f() -> i32 { #[if(p)] { 0; } #[else] { g + 1; } }\n").toUTF8).toOption ==
+  some ("(@if $p\n  (@then (global $g i64 i64.const 1))\n  (@else (global $g i32 i32.const 2))\n)\n" ++
+    "(func $f (export \"f\") (result i32)\n  (@if $p (@then i32.const 0) (@else global.get $g i32.const 1 i32.add))\n)\n")
+
 -- Completeness inside a dead branch (`cond/owner/dead_nested.wax`): run 0 takes the
 -- outer else; forced run 1 the dead outer then-branch and the inner else; forced run 2,
 -- replaying run 1, the inner then-branch. Every branch has an owner.
