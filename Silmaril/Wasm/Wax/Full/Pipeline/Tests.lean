@@ -512,6 +512,46 @@ def nestedReorder : String :=
   nestedReorder.toUTF8).toOption == some
   "(import \"env\" \"i2\" (func $i2))\n(import \"env\" \"i4\" (func $i4))\n(func $u)\n(global $x i32\n  i32.const 0\n)\n(func $k)\n"
 
+-- Commutation of the combined lowering, without the owner-run gate (`stitchingMatches`):
+-- the combined output with its `(@if …)` resolved under a boolean assignment, against the
+-- module compiled with that assignment as `-D`. `tests/wax-full/text/stitch.py` shows
+-- the reference commutes on these sources (its stitched output, resolved, equals its
+-- `-D` compile), so where the combined lowering does not, it selects differently from
+-- upstream: a false rejection where the result is invalid, a different output where it
+-- is valid. The gate keeps both unsupported; owner-run provenance, or per-path
+-- elaboration state, is what would close them.
+def boolAt (env : List (String × Bool)) : Target.Text.Cond → Bool
+  | .var n => (env.lookup n).getD false
+  | .not c => !boolAt env c
+  | .and cs => cs.attach.all fun ⟨c, _⟩ => boolAt env c
+  | .or cs => cs.attach.any fun ⟨c, _⟩ => boolAt env c
+  | _ => false
+def stitchedAt (src : String) (env : List (String × Bool)) : Option String := do
+  let m ← (frontEnd {} src.toUTF8).toOption
+  let t ← (Lower.lowerModule m (moduleOptions {})).toOption
+  (Wat.renderModule .plain (specializeText (boolAt env) t)).toOption
+def specializedAt (src : String) (env : List (String × Bool)) : Option String :=
+  (compileWat { defines := env.map fun (n, b) => (n, .bool b) } .plain src.toUTF8).toOption
+def commutesAt (src : String) (env : List (String × Bool)) : Bool :=
+  stitchedAt src env == specializedAt src env
+-- A valid but different result: under `p = false` (the only configuration) the combined
+-- output types `y` as `anyref`, the `-D p=false` compile (and upstream) as `eqref`.
+def subtypeSrc : String :=
+  "#[if(all(p, not(p)))] { fn h() -> &?any { null; } }\n" ++
+  "#[else] { fn h() -> &?eq { null; } }\n#[export = \"f\"]\nfn f() { let y = h(); }\n"
+#guard (stitchedAt subtypeSrc [("p", false)]).map (·.splitOn "(local $y anyref)" |>.length) == some 2
+#guard (specializedAt subtypeSrc [("p", false)]).map (·.splitOn "(local $y eqref)" |>.length) == some 2
+#guard !commutesAt subtypeSrc [("p", false)] && !commutesAt subtypeSrc [("p", true)]
+-- Correlated siblings: the combined output does not commute under `p = false` (the
+-- then-branch's `h` types the shared `f`'s `#[else]` call as `i64`), a false rejection.
+#guard !commutesAt ownerSiblings [("p", false)] && commutesAt ownerSiblings [("p", true)]
+-- Where the gate admits the output, it commutes in every configuration.
+#guard [nestedReorder].all fun src =>
+  [false, true].all fun a => [false, true].all fun b => commutesAt src [("a", a), ("b", b)]
+#guard [false, true].all fun a => commutesAt
+  ("#[if(a)] { fn h() -> i32 { 1; } }\n#[if(not(a))] { fn h() -> i32 { 2; } }\n" ++
+   "#[export = \"f\"]\nfn f() -> i32 { #[if(a)] { h(); } #[else] { h() + 1; } }\n") [("a", a)]
+
 -- A synthetic annotation-erasure regression for `compileDecomp`, not a decompiler round
 -- trip: a parsed module is given a width claim on every node, and once the claims are
 -- erased (contract v2) it compiles to the same bytes as its source.

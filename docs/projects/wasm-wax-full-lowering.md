@@ -802,9 +802,46 @@ These forms are reported as unsupported, never approximated:
   value-leaving branch without `#[else]`. Upstream accepts such a module when every
   configuration is valid (`#[if(a)] { x; } #[if(not(a))] { 3; }` as a function's body).
   The combined elaboration here has no single stack to continue with, so it reports
-  unsupported;
+  unsupported. This is an executable reference test: `tests/wax-full/text/stitch.py`
+  (fixture `cond/owner/height.wax`, run by `make check`) requires the reference to
+  accept and the candidate to give exactly that `unsupported` line, and fails on any
+  other outcome;
 - a module whose combined conditional lowering fails after each configuration
   type-checked (below; observed with contradictory guards).
+
+**Stitched selection against specialization** (`tests/wax-full/text/stitch.py`, run by
+`make check` with the pinned reference and `wasm-tools`). It runs fourteen small
+fixtures in `tests/wax-full/text/cond/owner/` with boolean guards. For every full
+assignment ρ, the script resolves each compiler's guarded Wax WAT under ρ (expanding
+type aliases, as `--desugar` does) and normalizes it through
+`wasm-tools parse | wasm-tools print`. It then compares the result with the module
+compiled independently with `-D ρ`.
+- **The reference commutes on all 28 assignments** of the twelve fixtures it accepts
+  without `-D`: its stitched output,
+  resolved, equals its `-D` compile. `REFERENCE_NONCOMMUTING`, where a non-commuting
+  pair would be listed with its reason, is empty, and the script fails on an unlisted or
+  stale entry.
+- **Wherever both accept without `-D`, the candidate's resolved stitched output equals
+  the reference's** in every assignment (14 comparisons), and every `-D` output is
+  equal.
+- **Six fixtures are pinned as exact unsupported**, the reference accepting: different
+  stack heights, and five owner-run cases (correlated siblings, a separate guarded use,
+  an inconsistent then-branch, an inner branch, and the subtype case).
+
+`stitch.py` cannot see a valid but different result, because the candidate refuses
+those. `Pipeline.Tests` therefore checks the combined lowering **without** the gate
+(`stitchedAt`, against `specializedAt`):
+- For the subtype fixture under `p = false`, the resolved combined output types `y` as
+  `anyref` and the `-D p=false` compile as `eqref`. The reference commutes there, so this
+  is a selection that differs from upstream's and still validates.
+- For correlated siblings, the combined output fails to commute only under
+  `p = false`, the source of the false rejection.
+- Every module the gate admits that was tried (nested reorder, interchangeable
+  duplicates) commutes in every assignment.
+
+Target validation is not weakened to accept these. Closing them needs elaboration that
+follows upstream's owner runs: per-path elaboration state, or owner-run provenance for
+each branch and for the code outside branches.
 
 **Diagnostic precedence and reachability**, differential-checked against `wax` v0.3.0 in
 all three modes: `-f wat`, `-f wat --desugar` and `-f wasm` (`Pipeline.Tests` pins one
