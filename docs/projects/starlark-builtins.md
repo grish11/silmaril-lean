@@ -265,7 +265,8 @@ iterated without counting a mutable guard.
 [Pinned set](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1229-L1238) · [Hash-table guard](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L330-L340) · [Iterator](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L393-L418) · [Compiler](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/internal/compile/compile.go#L1174-L1195) · [Interpreter](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L397-L425) · [Deferred cleanup](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L105-L112)
 
 The checked snapshot is safe to traverse: frozen sets reject edits, and
-`set.add` and `set.discard` reject edits to any set with an active address guard.
+`set.add`, `set.discard`, and `set.remove` reject edits to any set with an
+active address guard.
 Unfrozen acquisitions install one address guard
 per loop; nested aliases own separate cursors and duplicate guards. A
 frozen acquisition installs no guard. `acquiresSet_iff` gives exact typed
@@ -289,7 +290,7 @@ The opt-in still affects only stock `set` name resolution.
 A saved method and other aliases see the same cell; exporting the method
 also freezes its receiver. The opt-in flag still only gates resolution of
 the stock `set` name. `.add` on a non-set receiver is a missing attribute;
-only `add` and `discard` are checked set methods.
+the checked set method surface is `add`, `discard`, and `remove`.
 
 The ordinary call path evaluates the callee and then the admitted arguments
 and spreads. Their faults win over builtin checks. `add` rejects keywords,
@@ -350,9 +351,41 @@ outside the checked profile. The bound is not a Go limit.
 representative. `planDiscard_contains` composes with the existing scalar
 lookup agreement; `discards_iff`, `discardAt_absent`, and
 `discardAt_remove_alias` give the reached-state agreement and frame. Both
-methods share the guarded snapshot edit. Neither exposes buckets, other
-set methods or operators, or new iterable consumers.
+methods share the guarded snapshot edit. This does not expose buckets,
+introduce other set operators, or admit new iterable consumers.
 [Rules and proof](../../Silmaril/Languages/Starlark/Lists/GoSet/Discard/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#bound-setdiscard)
+
+### Bound `set.remove`
+
+The same bound `.remove` selector still dispatches to list removal on lists;
+on sets it retains the reached receiver address and uses `discard`'s scalar
+validation, ordered deletion, and guarded commit. After ordinary callee and
+argument evaluation and admitted spread expansion, reject keywords, then
+require exactly one positional value. Typed receiver, frozen and active
+iteration checks precede the scalar query and full snapshot validation.
+A hit writes the same successor as `discard` and returns `None`. A validated
+miss raises `.setRemoveMissing` without writing. Every earlier fault is
+preserved, with no rollback of already reached effects.
+
+Go registers `remove` in `setMethods`; unlike `discard`, it calls `Delete`
+directly. Go wraps all delete errors with the method name. A miss reports
+exactly `remove: missing key`, without rendering or quoting the key of any
+scalar kind. The checked error accordingly has no key payload and is distinct
+from the dictionary missing-key error. Go checks frozen then active before
+checking for an uninitialized table; on a *never-populated* table it can
+report a miss without hashing the query. This shortcut does not affect
+admitted scalar queries. Checked snapshots do not track bucket history and
+still refuse out-of-profile queries on all cells. For example, with a list
+key, `set().remove([])` is a Go miss but a checked unhashable-key fault;
+a set drained after insertion still hashes and reports the list fault in Go.
+[Pinned method table](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L143-L165) · [Pinned `set_remove`](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2329-L2341) · [Pinned deletion and guard](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L285-L340)
+
+`removes_iff` gives the exact checked result and reached state.
+`removeAt_hit_alias` reuses the discard frame and proves the 1,024-member
+bound and same-cell update. `removeAt_preserves_discard_fault` and
+`removeAt_missing` separate all earlier faults from a validated miss.
+Stock constructor options and admitted key families are unchanged.
+[Rules and proof](../../Silmaril/Languages/Starlark/Lists/GoSet/Remove/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#bound-setremove)
 
 ### Ordered set text
 
