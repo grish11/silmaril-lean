@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the whole-module renderings and bytes of `Wat.ModuleTests` against the reference.
 
-Usage: modules.py WAX WASM_TOOLS MODULE_TESTS.lean
+Usage: modules.py WAX WASM_TOOLS MODULE_TESTS.lean [PIPELINE_TESTS.lean]
 
 `Silmaril/Wasm/Wax/Full/Compile/Wat/ModuleTests.lean` holds, for each fixture below, the
 module that the Lean renderer prints (`<fx>Wax`, `<fx>Plain`) and the bytes the Lean
@@ -246,6 +246,34 @@ def boundary(wax, wasm_tools, lean):
     return ok
 
 
+PIPELINE = "tests/wax-full/text/pipeline.wax"
+
+
+def pipeline(wax, wasm_tools, tests_file):
+    """9. `Wat.PipelineTests`: Wax source through parse, lowering, rendering and resolution
+    equals the reference compiler's WAT (`--unfold`, and `--desugar`) and binary."""
+    if tests_file is None:
+        print("pipeline skipped (no PipelineTests.lean given)")
+        return True
+    lean = open(tests_file).read()
+    get = lambda n: raw_def(lean, n)
+    flags = ["-X", "custom-descriptors"]
+    wat = lambda *a: run(wax, *flags, PIPELINE, "-f", "wat", "--unfold", *a)
+    checks = [("pipeline source is the fixture", get("pipelineSource") == open(PIPELINE).read()),
+              ("pipeline wax rendering", wat() == get("pipelineWax")),
+              ("pipeline plain rendering", wat("--desugar") == get("pipelinePlain"))]
+    with tempfile.TemporaryDirectory() as d:
+        ref = d + "/p.wasm"
+        run(wax, *flags, "--validate", PIPELINE, "-o", ref)
+        run(wasm_tools, "validate", "--features", GC, ref)
+        checks.append(("pipeline bytes", open(ref, "rb").read().hex() == get("pipelineHex")))
+    ok = True
+    for name, good in checks:
+        print(f"{name} {'ok' if good else 'MISMATCH'}")
+        ok &= good
+    return ok
+
+
 def main():
     wax, wasm_tools, lean_file = sys.argv[1:4]
     lean = open(lean_file).read()
@@ -297,6 +325,7 @@ def main():
                 print(f"{fx} custom {name} {state}")
                 ok &= state != "differs"
     ok &= boundary(wax, wasm_tools, lean)
+    ok &= pipeline(wax, wasm_tools, sys.argv[4] if len(sys.argv) > 4 else None)
     sys.exit(0 if ok else 1)
 
 
