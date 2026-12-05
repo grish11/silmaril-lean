@@ -48,7 +48,8 @@ never a truncated check:
 - more than 262144 region combinations to enumerate;
 - more than 4096 distinct guard outcomes.
 
-Upstream instead stops after 4096 runs and warns. Neither exit claims to be at the same
+Upstream instead stops Phase A of its plan after 4096 runs and warns (Phase B's
+forced runs are not counted against that limit). Neither exit claims to be at the same
 point as upstream's truncation: a module with many guard outcomes but few reachable
 runs is accepted there and reported here.
 -/
@@ -390,8 +391,9 @@ of those conditions that runs build. Upstream deduplicates seeds by BDD identity
 seeds are deduplicated here by the configurations they hold. The two agree when the
 BDDs are canonical, which holds for boolean variables. So `Pipeline` uses the plan only
 when every variable is boolean, and only for modules without statement-level
-conditionals (upstream's `Body` items), which this plan does not model. Past 4096 runs
-upstream truncates; the plan reports it (`truncated`). -/
+conditionals (upstream's `Body` items), which this plan does not model. Upstream's
+4096-run limit applies to Phase A only: past it Phase A stops (`truncated`), and Phase
+B's forced runs are not counted. The plan does the same. -/
 
 /-- A field-level conditional and the conditionals directly in its branches. -/
 inductive Item where
@@ -423,8 +425,8 @@ structure PlanState where
   pending : List (Loc × Bool) := []
   deriving Inhabited
 
-/-- The plan: every run's decisions, the owner of each branch, and whether upstream's
-4096-run limit was reached. -/
+/-- The plan: every run's decisions, the owner of each branch, and whether Phase A
+reached upstream's 4096-run limit (Phase B's forced runs are not counted). -/
 structure Plan where
   runs : Nat
   decisions : List ((Nat × Loc) × Bool)

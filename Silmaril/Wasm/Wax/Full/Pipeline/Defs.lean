@@ -451,16 +451,22 @@ def commutesWithConfigurations (o : Options) (vars : Conditions.Vars)
     | _, _ => false
 
 /-- Owner scopes from upstream's plan (`Conditions.plan`), where it is modelled: every
-variable boolean, no statement-level conditional, a field-level one, and fewer than
-upstream's 4096 runs. -/
+variable boolean, no statement-level conditional, a field-level one, and Phase A within
+upstream's 4096-run limit (`none` otherwise; the heuristic path then applies). Where it is
+modelled, the plan must be complete: every branch has an owner run. A branch without one
+is reported, never lowered in another scope. -/
 def ownerScopes? (m : Module Loc) (vars : Conditions.Vars) (configs : List Conditions.Config) :
-    Option Lower.OwnerScopes :=
+    Except Error (Option Lower.OwnerScopes) := do
   let is := Conditions.items m
-  if is.isEmpty || !(bodyConds m).isEmpty || !(vars.all (·.2.kind == .bool)) then none else
+  if is.isEmpty || !(bodyConds m).isEmpty || !(vars.all (·.2.kind == .bool)) then return none
   let p := Conditions.plan vars configs is
-  if p.truncated then none else
-  some { primary := p.selection 0
-         owner := fun k side => (p.owner k side).map p.selection }
+  if p.truncated then return none
+  let unowned := (Conditions.branches is).filter fun (k, side) => (p.owner k side).isNone
+  if let (k, side) :: _ := unowned then
+    throw (.unsupported "module"
+      s!"the owner plan leaves the {if side then "then" else "else"} branch at {k.start}-{k.stop} without an owner run; not lowered (module lane)")
+  return some { primary := p.selection 0
+                owner := fun k side => (p.owner k side).map p.selection }
 
 /-- How an undecided invalid combined output is reported. Upstream may reject such a
 module with a type error (its own stitched output invalid) before any refusal to emit
@@ -487,7 +493,7 @@ def lowerConditional (o : Options) (m : Module Loc) : Except Error Text.Module :
   -- where the fault is: the observed case is a branch contradictory guards make
   -- unreachable (`#[if(a)] { #[if(not(a))] { … } }`), but the union context could also
   -- lose a guard-dependent binding or type. So it is never a verdict here.
-  let owners := ownerScopes? m vars configs
+  let owners ← ownerScopes? m vars configs
   let t ← match Lower.lowerModule m { moduleOptions o with owners } with
     | .ok t => pure t
     | .error msg => match classify msg with

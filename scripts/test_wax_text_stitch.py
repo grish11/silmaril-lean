@@ -133,6 +133,24 @@ class LimitsTests(Fakes):
         self.assertTrue(all("without writing" in m for m in msgs), msgs)
 
 
+class ScanTests(unittest.TestCase):
+    def test_tokens_keep_order_and_drop_layout(self):
+        self.assertEqual(stitch.tokens('(func $f ;; c\n  "a b")'),
+                         ["(", "func", "$f", '"a b"', ")"])
+
+    def test_stray_character_is_a_failure_not_skipped(self):
+        # A bare `;` in a dead branch would vanish from every `-D` run: it must not
+        # vanish from the unresolved comparison either.
+        with self.assertRaisesRegex(stitch.Failure, "unscannable"):
+            stitch.tokens("(@if $p (@then ; (func $f)))")
+        with self.assertRaisesRegex(stitch.Failure, "unscannable"):
+            stitch.parse("(func ;)")
+
+    def test_block_comments_are_out_of_scope(self):
+        with self.assertRaisesRegex(stitch.Failure, "unscannable"):
+            stitch.tokens("(func (; c ;))")
+
+
 class FakeWasmToolsTests(unittest.TestCase):
     """`normalize` against a fake `wasm-tools`, so it runs without the pinned binary."""
 

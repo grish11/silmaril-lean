@@ -689,13 +689,27 @@ The full compiler does the same for module-level and statement-level conditional
 
   With the plan, the code outside branches is typed in the environment of the primary
   run's selection (the declarations of the branches run 0 selects), and each branch in
-  its owner run's. Globals are the exception: they keep the running list, and after a
-  conditional only the current run's side adds its globals. `Pipeline.ownerScopes?`
+  its owner run's. Globals are the exception, and a **known limitation**: they keep the
+  running list, and after a conditional only the current run's side adds its globals.
+  Rolling globals are not replayed per owner run, branch imports of globals included.
+  Two observed cases end as unsupported, not as different output:
+  - a global imported in an else-branch is missing from that branch's running list, so
+    the combined lowering fails;
+  - globals of different reference types per branch, used under a later guard, are
+    typed with the then-branch's and refused by the commutation guard (upstream gives
+    the owner's `eqref`).
+
+  An owner-global differential regression, and replaying globals per owner, are a
+  separate follow-up; nothing here claims to handle them. `Pipeline.ownerScopes?`
   uses the plan only where it is modelled: every variable boolean, no statement-level
   conditional (upstream's `Body` items), and no truncation. A planned module needs no
   header heuristic. It is still accepted only when the combined output validates in
   every configuration and passes `commutesWithConfigurations`; a failure stays
-  unsupported.
+  unsupported. Where the plan applies it must be **complete**: a branch without an owner
+  run is reported exactly ("the owner plan leaves the … branch at … without an owner
+  run"), and the lowering never falls back to `branchScope` for it. Phase B makes this
+  unreachable on the fixtures: branches nested in a dead branch are owned by successive
+  forced runs (`cond/owner/dead_nested.wax`, three runs, pinned in `Pipeline.Tests`).
 
   End to end against `wax` v0.3.0, the correlated fixtures `separate`, `inconsistent`
   (a dead then-branch owned by a forced run), `subtype` and `import_branch` are now
@@ -863,7 +877,8 @@ dense), rests on the theories' definitions and on the differential below.
 These forms are reported as unsupported, never approximated:
 - two resource exits: more than 262144 region combinations to enumerate (for example
   19 variables in one conjunction), or more than 4096 distinct guard outcomes (13
-  independent guards). Upstream stops after 4096 runs and warns. These exits are not at
+  independent guards). Upstream stops Phase A of its plan after 4096 runs and warns
+  (Phase B's forced runs are not counted). These exits are not at
   the same point: a module with many variables but few runs, such as the 19-variable
   conjunction, is accepted upstream and reported here. 13 variables in one conjunction
   (8192 combinations, two outcomes) is explored, as upstream explores it. Region
@@ -890,7 +905,7 @@ These forms are reported as unsupported, never approximated:
   type-checked (below; observed with contradictory guards).
 
 **Stitched selection against specialization** (`tests/wax-full/text/stitch.py`, run by
-`make check` with the pinned reference and `wasm-tools`). It runs fifteen small
+`make check` with the pinned reference and `wasm-tools`). It runs sixteen small
 fixtures in `tests/wax-full/text/cond/owner/` with boolean guards. For every full
 assignment ρ, the script resolves each compiler's guarded Wax WAT under ρ (expanding
 type aliases, as `--desugar` does) and normalizes it through
@@ -923,14 +938,19 @@ A fake `wasm-tools` checks that a successful but empty or whitespace-only
 `wasm-tools print` is a normalization failure. These tests need no pinned binary.
 Where the pinned `wasm-tools` is fetched, a real normalization error (an invalid
 module) is checked too. The results:
-- **The reference commutes on all 30 assignments** of the thirteen fixtures it accepts
+- **The reference commutes on all 34 assignments** of the fourteen fixtures it accepts
   without `-D`: its stitched output, resolved, equals its `-D` compile. This is an
   observation on these fixtures, not a property of Wax or of upstream in general. `REFERENCE_NONCOMMUTING`, where a non-commuting
   pair would be listed with its reason, is empty, and the script fails on an unlisted or
   stale entry.
 - **Wherever both accept without `-D`, the candidate's resolved stitched output equals
-  the reference's** in every assignment (23 comparisons), and every `-D` output is
-  equal.
+  the reference's** in every assignment (27 comparisons), and every `-D` output is
+  equal. The unresolved Wax WAT itself has the reference's (`--unfold`) token sequence,
+  in order, for all eleven fixtures both accept without `-D`. The scan must consume the
+  whole output: a character no token matches (a stray `;`) fails instead of being
+  skipped. The scanner is fixture-scoped, and block comments `(; ;)` are not supported. That includes the dead
+  branches no resolved configuration shows. A difference fails unless pinned in
+  `UNRESOLVED_TOKEN_EXCEPTIONS`, which is empty.
 - **Three fixtures are pinned as exact unsupported**, the reference accepting:
   different stack heights, and two owner-run cases with statement-level conditionals
   (correlated siblings, an inner branch). The owner plan made a separate guarded use, an
