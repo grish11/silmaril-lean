@@ -85,7 +85,8 @@ variance.
    running and none succeeded in the last 30 minutes, because the newer commit's CI starts
    right after and would share the worker with it. A main push is compared with the newest
    commit main's CI checked and published, so a docs-only push that replaced an unpublished
-   Lean change still selects `lean`. Pages stays on `push`, beside CI: the Hosted CAS publish
+   Lean change still selects `lean`. If the publications can't be read, the push is compared
+   with the previous tip and selects `lean`. Pages stays on `push`, beside CI: the Hosted CAS publish
    admits only `push` tokens from `pages.yml`. The
    runner assumes the one pool role, `gha-lean-cas`, which reads the client and puts the
    commit's source tree in the pool. Fork pull requests get no OIDC token: they build on

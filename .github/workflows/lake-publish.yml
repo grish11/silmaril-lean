@@ -47,9 +47,12 @@ jobs:
       AWS_REGION: us-east-1
       CLIENT: s3://hiloop-lean-cas-607856468300-us-east-1/clients/44c877ffdf9d/
     steps:
+      # The guard's script, from main's head, in a folder of its own: the publish checkout below
+      # then replaces the workspace with a full clone instead of reusing this blobless one.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          path: publication-guard
           sparse-checkout: /scripts/ci-lake-publication.py
           sparse-checkout-cone-mode: false
       # Rerunning only failed jobs reuses successful jobs. Run the guard in the
@@ -61,7 +64,7 @@ jobs:
           COMMIT: ${{ inputs.commit || github.sha }}
           CHECKED_RUN: ${{ inputs.checked_run }}
         run: >-
-          python3 scripts/ci-lake-publication.py --repo "$GITHUB_REPOSITORY" --guard "$COMMIT"
+          python3 publication-guard/scripts/ci-lake-publication.py --repo "$GITHUB_REPOSITORY" --guard "$COMMIT"
           --branch-head "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --checked-run "$CHECKED_RUN"
           --output "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -93,10 +93,14 @@ def first_at_or_after(commit, runs, relation, keep):
 
     Reruns retain their creation time, which orders the search but not proven seeds.
     `relation(a, b)` is GitHub's compare status of `b` against `a`.
+    Only runs `keep` accepts are compared: a failed run's title can name any 40 hex digits (a
+    mistyped manual input), and comparing with a commit GitHub doesn't have fails.
     """
     for run in sorted(runs, key=lambda r: r.created, reverse=True):
+        if not keep(run):
+            continue
         status = "identical" if run.commit == commit else relation(commit, run.commit)
-        if status in ("identical", "ahead") and keep(run):
+        if status in ("identical", "ahead"):
             return run, "same" if status == "identical" else "newer"
     return None
 
@@ -265,10 +269,15 @@ def main():
                       "&per_page=5")["workflow_runs"]
             return any(checked(jobs_for(repo, run["id"])) for run in runs)
 
-        runs, _ = lake_runs(repo)
-        base, force = base_for(args.base_for, runs, relation, ci_checked)
-        print(f"Compare with {base}" +
-              ("; no checked and published commit in view, so select Lean." if force else "."))
+        try:
+            runs, _ = lake_runs(repo)
+            base, force = base_for(args.base_for, runs, relation, ci_checked)
+            print(f"Compare with {base}" +
+                  ("; no checked and published commit in view, so select Lean." if force else "."))
+        except Exception as error:  # an API failure must not fail main's CI: check Lean instead
+            base, force = args.base_for, True
+            print(f"::warning::cannot read the publications ({error}); comparing with {base} "
+                  "and selecting Lean.")
         out = [f"base={base}", f"force={'true' if force else 'false'}"]
     if args.output:
         with open(args.output, "a") as stream:

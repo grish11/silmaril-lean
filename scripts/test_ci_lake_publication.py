@@ -1,6 +1,7 @@
 import importlib.util
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -109,6 +110,14 @@ class GuardTests(unittest.TestCase):
     def test_queued_retry_does_not_hide_a_newer_receipt(self):
         self.assertEqual(self.guard(B, runs=[run(C, status="queued", attempt=2)]), "skip")
 
+    def test_runs_that_did_not_publish_are_never_compared(self):
+        # A failed manual run titled with a mistyped commit GitHub can't compare.
+        typo = "f" * 40
+        self.assertEqual(self.guard(B, runs=[run(typo, minutes_ago=1, jobs=FAILED), run(A)]),
+                         "publish")
+        self.assertEqual(pub.dispatch(B, B, [run(typo, jobs=FAILED)], NOW, relation)[0],
+                         "dispatch")
+
     def test_guard_is_recomputed_after_newer_publication(self):
         self.assertEqual(self.guard(B, attempts=[FAILED], runs=[run(A)]), "publish")
         self.assertEqual(self.guard(B, attempts=[FAILED], runs=[run(A), run(C)]), "skip")
@@ -141,6 +150,18 @@ class BaseTests(unittest.TestCase):
     def test_ignores_checked_publication_ahead_of_the_previous_tip(self):
         self.assertEqual(self.base(B, [run(C), run(A, minutes_ago=50)], {A, C}), (A, False))
         self.assertEqual(self.base(B, [run(C)], {C}), (B, True))
+
+
+class BaseFallbackTests(unittest.TestCase):
+    def test_an_api_failure_compares_with_the_previous_tip_and_selects_lean(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        out = Path(folder.name) / "output"
+        argv = ["ci-lake-publication.py", "--repo", "org/repo", "--base-for", B, "--output", str(out)]
+        with patch.object(pub, "lake_runs", side_effect=RuntimeError("HTTP 502")), \
+                patch.object(pub.sys, "argv", argv), patch("builtins.print"):
+            self.assertEqual(pub.main(), 0)
+        self.assertEqual(out.read_text(), f"base={B}\nforce=true\n")
 
 
 class SourceTests(unittest.TestCase):
