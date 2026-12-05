@@ -2750,22 +2750,17 @@ The continuation cannot jump back to its own label.
     class follows from main's equational conservativity
     (`Stop.abortEquiv_iff_valid_empty`).
     Remaining gaps, in order:
-    1. LetCase equational soundness in distributive Freyd models without
-       `Iteration`. Partly done
-       ([`LetCase.Semantics.Categorical` soundness](../../Silmaril/SSA/Isotope/LetCase/Categorical/Soundness/Thms.lean)).
-       Proved directly for the direct LetCase denotation, with no iteration:
-       - congruence closure (`denote_equiv_of_core`);
-       - the core laws `letEta`, `unitEta`, `caseBetaL`, `caseBetaR`,
-         `caseEta`, `emptyInitial` and `bindLetCase`;
-       - abort sequencing, and with it repaired `AbortEquiv` soundness from
-         exact `Equiv` soundness (`denote_abortEquiv_of_equiv`);
-       - refinement soundness over `R` and abort sequencing in ordered models
-         with only monotone composition, whiskering and copairing
-         ([`FreydLaws`](../../Silmaril/SSA/Isotope/LetCase/Categorical/Ordered/Thms.lean),
-         `denote_le_of_abortRefinement`), given exact equational soundness.
-       Still to prove directly: `letBeta`, which needs a LetCase pure
-       substitution lemma, `pairBeta`, `pairEta`, `bindOp`, `bindLet`,
-       `bindLetPair` and `bindPair`. On the Elgot subclass the direct
+    1. LetCase soundness in distributive Freyd models without `Iteration`:
+       done for the direct LetCase denotation
+       ([`denote_equiv`, `denote_abortEquiv`, `denote_le_of_refinement`](../../Silmaril/SSA/Isotope/LetCase/Categorical/Equations/Thms.lean)).
+       All 15 core laws are proved directly, including `letBeta` through the
+       LetCase pure substitution lemma
+       ([`denote_pure_bsubst`](../../Silmaril/SSA/Isotope/LetCase/Categorical/Substitution/Thms.lean)).
+       The model assumptions are typing coherence, shared tensor comparisons
+       (central transported diagonals), a central unit and value
+       interpretations of pure primitives. Refinement soundness holds for
+       every hom preorder satisfying `FreydLaws` (monotone composition,
+       whiskering and copairing). On the Elgot subclass the direct
        denotation agrees with the embedded one (`Embedded.denote_derivation`).
     2. Conservativity of compiled refinement over LetCase refinement for
        nonempty theories, which is native completeness relative to the Elgot
