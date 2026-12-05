@@ -8,9 +8,12 @@ the two ASTs with executable maps and proves how they fit together. Neither deve
 
 | Module | Contents |
 | --- | --- |
-| `Silmaril.Wasm.Wax.Full.Fragment.Defs` | `embedModule`, `retractModule`, `normModule`, `spliceFree` |
+| `Silmaril.Wasm.Wax.Full.Fragment.Defs` | `embedModule`, `retractModule`, `normModule`, `spliceFree`, `inImageModule` |
+| `Silmaril.Wasm.Wax.Full.Relocate.Defs` | `relocModule`: location erasure for the whole full AST |
 | `Silmaril.Wasm.Wax.Full.Fragment.Thms` | theorems, witnesses, `ParserSound`, `LoweringSound` |
-| `Silmaril.Proofs.Wasm.Wax.Full.Fragment` | proofs |
+| `Silmaril.Proofs.Wasm.Wax.Full.Fragment` | proofs: retraction after inclusion |
+| `Silmaril.Proofs.Wasm.Wax.Full.FragmentImage` | proofs: the full-side image |
+| `Silmaril.Proofs.Wasm.Wax.Full.FragmentParse` | proofs: parsed modules are in the domain |
 
 ## API
 
@@ -20,18 +23,40 @@ def embedModule (l : Loc) : Wax.Module → Full.Module Loc          -- total inc
 def retractModule : Full.Module Loc → Option Wax.Module            -- partial retraction
 def normModule : Wax.Module → Wax.Module                           -- `do () {…}` ↦ `do {…}`
 def spliceFree : Wax.Module → Bool                                 -- no struct field named `..`
+def inImageModule : Full.Module Loc → Bool                         -- the image, on the full side
+def relocModule (l : Loc) : Full.Module Loc → Full.Module Loc     -- every location becomes `l`
 -- and per syntax class: embedInstr/retractInstr, embedValType/retractValType, …
 ```
 
 ## Theorems
 
-All theorems hold for every location `l` and every `spliceFree` module.
+Every theorem holds for every location `l`. The fragment-side hypotheses are stated exactly
+as they appear in Lean:
 
-- `retractModule_embedModule`: `retractModule (embedModule l m) = some (normModule m)`.
-- `embedModule_normModule`: `embedModule l (normModule m) = embedModule l m`.
-- `embedModule_eq_iff`: two modules have the same image iff they have the same normal form.
-  `embedModule_injective_of_norm` is the exact injection on normal forms.
-- `normModule_normModule`: the normalization is idempotent.
+- `retractModule_embedModule` (hypothesis `spliceFree m`):
+  `retractModule (embedModule l m) = some (normModule m)`.
+- `embedModule_normModule` (no hypothesis): `embedModule l (normModule m) = embedModule l m`.
+- `embedModule_eq_iff` (hypotheses `spliceFree a` **and** `spliceFree b`): two modules have the
+  same image iff they have the same normal form. `embedModule_injective_of_norm` (both
+  `spliceFree` hypotheses, plus `normModule a = a` and `normModule b = b`) is the exact
+  injection on normal forms.
+- `normModule_normModule` (hypothesis `spliceFree m`): the normalization is idempotent.
+- `spliceFree_of_parseString` and `spliceFree_of_parseBytes`: **every module the fragment
+  parser accepts is splice-free.** The lexer emits an identifier token only when its first
+  character is a letter or `_`, and struct type fields are named only by identifier tokens.
+  So every `spliceFree` hypothesis above holds on parsed input, as in
+  `retractModule_embedModule_of_parseString`.
+
+The image, specified on the full side without running the retraction:
+
+- `inImageModule_iff`: `inImageModule y ↔ ∃ m, spliceFree m ∧ relocModule l y = embedModule l m`.
+  This is the image up to locations. `relocModule` replaces every location in the full AST
+  (all constructors, not only the fragment's) with `l`.
+- `range_embedModule_iff`: `(∃ m, spliceFree m ∧ embedModule l m = y) ↔ inImageModule y ∧
+  relocModule l y = y`. This is the exact image at one location.
+- `retractModule_isSome`: the retraction succeeds exactly when `inImageModule` holds.
+  `relocModule_of_retractModule` and `spliceFree_of_retractModule` describe what it returns.
+- `inImageModule_relocModule`: `inImageModule` does not depend on locations.
 - The instruction-level versions are `retractInstr_embedInstr` and `embedInstr_normInstr`.
 
 These give `retract ∘ embed = id` on normal forms. A future category of Wax subsets needs
@@ -58,7 +83,7 @@ exactly this identity law for its inclusions; no category is defined here.
 Witnesses in `Thms.lean` check each rejection. One, `embed_block_omitted_eq_empty` with
 `block_omitted_ne_empty`, shows the one place where the inclusion is not injective.
 
-## Incompatibility found: explicit `()` block type
+## Explicit `()` block type: incompatibility and fix
 
 The fragment AST distinguishes `do { … }` (`none`) from `do () { … }` (`some ⟨[], []⟩`).
 Upstream does not: `parser.mly` line 474 maps an omitted block type to the empty function type,
@@ -66,7 +91,11 @@ and `typing.ml` infers results whenever they are empty. The fragment elaborator 
 results for `()`. As a result, `fn f() -> i32 { do () { 1 } }` is accepted by the `wax` 0.3.0
 release binary, with output byte-identical to `do { 1 }`, and rejected by `wax-lean`.
 `normModule` is the identification that upstream makes. Lowering statements therefore use
-`Wax.lower (normModule m)`. The mismatch is reported on the fragment pull request.
+`Wax.lower (normModule m)`. The mismatch was reported on #7679. The fragment owner has
+published a fix on `wax/core-empty-blocktype` (to land after #7679): `desugar` now applies the
+same `normBlockType` identification. With that fix, `Wax.lower m = Wax.lower (normModule m)`
+should be provable. That law stays pending until the fix is merged and the law is checked
+against it. The statements here do not depend on it.
 
 ## Parser and lowering commutation
 
@@ -81,16 +110,14 @@ not have implementations yet:
   `fullLower y = .ok w`, whatever the locations in `y`.
 - `LoweringSound.embed` and `parse_lower_of_sound` show how the two statements compose.
 
-These are definitions, and none of the theorems above assumes them. Once `Full.parseString` and
-a full lowering land, the next step is to prove them for those functions.
+These are definitions, and none of the theorems above assumes them. They stay **pending** until
+`Full.parseString` and a full lowering exist and the laws are proved against them.
 
 ## Not yet done
 
-- The image is not characterized from the full side: it is not yet proved that
-  `retractModule y = some m` implies `y` equals `embedModule l m` up to locations. This needs
-  a location-erasure relation on the full AST.
-- Parser and lowering commutation are stated but not proved (the full-layer functions do not
-  exist yet).
+- Parser and lowering commutation are stated but not proved: the full-layer functions do not
+  exist yet.
+- `Wax.lower m = Wax.lower (normModule m)` waits for the `wax/core-empty-blocktype` fix to land.
 
 ## Checks
 

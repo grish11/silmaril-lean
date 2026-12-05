@@ -3,7 +3,10 @@ module
 public import Silmaril.Wasm.Wax.Full.Fragment.Defs
 public import Silmaril.Wasm.Wax.Parse.Defs
 public import Silmaril.Wasm.Wax.Elab.Defs
+public import Silmaril.Wasm.Wax.Full.Relocate.Defs
 import Silmaril.Proofs.Wasm.Wax.Full.Fragment
+import Silmaril.Proofs.Wasm.Wax.Full.FragmentImage
+import Silmaril.Proofs.Wasm.Wax.Full.FragmentParse
 
 @[expose] public section
 
@@ -14,6 +17,12 @@ import Silmaril.Proofs.Wasm.Wax.Full.Fragment
 * `embedModule_eq_iff`: two splice-free fragment modules have the same image iff they have
   the same normal form, so the inclusion is injective on normal forms
   (`embedModule_injective_of_norm`).
+* `inImageModule_iff`: the image, up to locations, is exactly the full ASTs that satisfy
+  `inImageModule`. This predicate is stated on the full side and does not run the
+  retraction. `range_embedModule_iff` gives the exact image at one location.
+  `retractModule_isSome` shows that the retraction succeeds exactly on this image.
+* `spliceFree_of_parseString`: every module the fragment parser accepts is in the domain, so
+  the `spliceFree` hypotheses hold on all parsed input.
 * Witnesses that each restriction is real: the identification `do {}` / `do () {}`, and full
   ASTs the retraction rejects (hints, out-of-fragment constructors, a guarded attribute, an
   `exact` import, `v128`, named block parameters, an empty `br_table`, a splice field).
@@ -66,6 +75,73 @@ theorem embedModule_injective_of_norm (l : Loc) {a b : Wax.Module} (ha : spliceF
     (hb : spliceFree b = true) (na : normModule a = a) (nb : normModule b = b)
     (h : embedModule l a = embedModule l b) : a = b := by
   rw [← na, ← nb]; exact (embedModule_eq_iff l ha hb).1 h
+
+/-! ## The image, characterized on the full side -/
+
+/-- **The retraction succeeds exactly on the full-side image.** -/
+theorem retractModule_isSome (y : Full.Module Loc) :
+    (retractModule y).isSome = inImageModule y :=
+  Proofs.isSome_module y
+
+/-- Where the retraction succeeds, relocating gives the inclusion of its result. -/
+theorem relocModule_of_retractModule (l : Loc) {y : Full.Module Loc} {m : Wax.Module}
+    (h : retractModule y = some m) : relocModule l y = embedModule l m :=
+  Proofs.reloc_module l y m h
+
+/-- The retraction lands in the domain. -/
+theorem spliceFree_of_retractModule {y : Full.Module Loc} {m : Wax.Module}
+    (h : retractModule y = some m) : spliceFree m = true :=
+  Proofs.spliceFree_of_retract y m h
+
+/-- `inImageModule` does not see locations. -/
+theorem inImageModule_relocModule (l : Loc) (y : Full.Module Loc) :
+    inImageModule (relocModule l y) = inImageModule y :=
+  Proofs.inImage_relocModule l y
+
+theorem inImageModule_embedModule (l : Loc) {m : Wax.Module} (hm : spliceFree m = true) :
+    inImageModule (embedModule l m) = true := by
+  rw [← retractModule_isSome, retractModule_embedModule l m hm]; rfl
+
+/-- **The image of the inclusion, up to locations**, is exactly `inImageModule`. -/
+theorem inImageModule_iff (l : Loc) (y : Full.Module Loc) :
+    inImageModule y = true ↔ ∃ m, spliceFree m = true ∧ relocModule l y = embedModule l m := by
+  constructor
+  · intro h
+    obtain ⟨m, hm⟩ := Option.isSome_iff_exists.1 ((retractModule_isSome y).trans h)
+    exact ⟨m, spliceFree_of_retractModule hm, relocModule_of_retractModule l hm⟩
+  · rintro ⟨m, hm, he⟩
+    rw [← inImageModule_relocModule l, he, inImageModule_embedModule l hm]
+
+/-- **The exact image at one location**: a full module is `embedModule l m` for some module
+`m` in the domain iff it is in the image and all its locations are `l`. -/
+theorem range_embedModule_iff (l : Loc) (y : Full.Module Loc) :
+    (∃ m, spliceFree m = true ∧ embedModule l m = y) ↔
+      inImageModule y = true ∧ relocModule l y = y := by
+  constructor
+  · rintro ⟨m, hm, rfl⟩
+    refine ⟨inImageModule_embedModule l hm, ?_⟩
+    rw [relocModule_of_retractModule l (retractModule_embedModule l m hm), embedModule_normModule]
+  · rintro ⟨h, hr⟩
+    obtain ⟨m, hm, he⟩ := (inImageModule_iff l y).1 h
+    exact ⟨m, hm, he ▸ hr⟩
+
+/-! ## The domain contains every parsed module -/
+
+/-- **Every module the fragment parser accepts is splice-free**, so it is in the domain of the
+inclusion: identifier tokens never spell `..`. -/
+theorem spliceFree_of_parseString {s : String} {m : Wax.Module}
+    (h : Wax.parseString s = .ok m) : spliceFree m = true :=
+  Proofs.spliceFree_of_parseString h
+
+theorem spliceFree_of_parseBytes {b : ByteArray} {m : Wax.Module}
+    (h : Wax.parseBytes b = .ok m) : spliceFree m = true :=
+  Proofs.spliceFree_of_parseBytes h
+
+/-- On parsed modules the inclusion needs no side condition. -/
+theorem retractModule_embedModule_of_parseString (l : Loc) {s : String} {m : Wax.Module}
+    (h : Wax.parseString s = .ok m) :
+    retractModule (embedModule l m) = some (normModule m) :=
+  retractModule_embedModule l m (spliceFree_of_parseString h)
 
 /-! ## Witnesses -/
 

@@ -549,4 +549,124 @@ fragment constructors with default metadata; locations are ignored. -/
 def retractModule (m : Full.Module Loc) : Option Wax.Module :=
   m.mapM fun f => retractField f.desc
 
+/-! ## The image, specified on the full side
+
+`inImageModule` decides membership in the image of the inclusion up to locations, directly
+from the shape of a full AST: only fragment constructors, default metadata, unnamed block
+parameters, a non-empty `br_table`, no splice. It does not run the retraction;
+`Thms.lean` proves that the two agree and that this is exactly the image. -/
+
+def okHeapType : Full.HeapType → Bool
+  | .cont | .noCont | .exact _ => false
+  | _ => true
+
+def okRefType (r : Full.RefType) : Bool := okHeapType r.typ
+
+def okValType : Full.ValType → Bool
+  | .v128 => false
+  | .ref r => okRefType r
+  | _ => true
+
+def okStorageType : Full.StorageType → Bool
+  | .value t => okValType t
+  | .packed _ => true
+
+def okFieldType (f : Full.FieldType) : Bool := okStorageType f.typ
+
+def okFuncType (s : Full.FuncType) : Bool :=
+  s.params.all (fun p => okValType p.desc.2) && s.results.all okValType
+
+/-- A block type: unnamed parameters. -/
+def okBlockType (s : Full.FuncType) : Bool :=
+  s.params.all (fun p => p.desc.1.isNone && okValType p.desc.2) && s.results.all okValType
+
+def okCompType : Full.CompType → Bool
+  | .struct fs => fs.all fun f => !isSpliceField f && okFieldType f.desc.2
+  | .array f => okFieldType f
+  | .func s => okFuncType s
+  | .cont _ => false
+
+def okTypeDef (d : Located (Ident × SubType)) : Bool :=
+  d.desc.2.descriptor.isNone && d.desc.2.describes.isNone && okCompType d.desc.2.typ
+
+def okCastType : Full.CastType → Bool
+  | .valtype t | .ascribed t => okValType t
+  | .signedtype .. => true
+  | .functype .. => false
+
+def okPattern (p : Option Ident × Option Full.ValType) : Bool := p.2.all okValType
+
+mutual
+
+def inImageInstr : Full.Instr Loc → Bool
+  | .mk d _ h => decide (h = {}) && inImageDesc d
+
+def inImageDesc : InstrDesc Loc → Bool
+  | .block _ bt ⟨b, _⟩ | .loop _ bt ⟨b, _⟩ => okBlockType bt && inImageInstrs b
+  | .while_ _ c s ⟨b, _⟩ => inImageInstr c && inImageOptInstr s && inImageInstrs b
+  | .if_ _ bt c ⟨t, _⟩ e =>
+    okBlockType bt && inImageInstr c && inImageInstrs t && inImageOptBlock e
+  | .unreachable | .nop | .hole | .null | .get _ | .char _ | .string _ _ | .int _ | .float _
+  | .structDefault _ => true
+  | .set _ _ v | .tee _ v | .nonNull v | .structGet v _ | .arrayDefault _ v | .unOp _ v
+  | .brIf _ v | .brOnNull _ v | .brOnNonNull _ v => inImageInstr v
+  | .call f args | .tailCall f args => inImageInstr f && inImageInstrs args
+  | .cast v t => inImageInstr v && okCastType t
+  | .test v t => inImageInstr v && okRefType t
+  | .struct _ fs => inImageInits fs
+  | .structSet a _ b | .array _ a b | .arrayGet a b | .binOp _ a b =>
+    inImageInstr a && inImageInstr b
+  | .arrayFixed _ es | .sequence es => inImageInstrs es
+  | .arraySet a b c | .select a b c => inImageInstr a && inImageInstr b && inImageInstr c
+  | .let_ ps init => ps.all okPattern && inImageOptInstr init
+  | .br _ v | .return_ v => inImageOptInstr v
+  | .brTable ls i => !ls.isEmpty && inImageInstr i
+  | .brOnCast _ t v | .brOnCastFail _ t v => okRefType t && inImageInstr v
+  | .tryTable .. | .try_ .. | .tryCatch .. | .path .. | .labelled .. | .castDesc ..
+  | .structDesc .. | .structDefaultDesc .. | .getDescriptor .. | .arraySegment ..
+  | .dispatch .. | .match_ .. | .brOnCastDescEq .. | .brOnCastDescEqFail .. | .throw ..
+  | .throwRef .. | .contNew .. | .contBind .. | .suspend .. | .resume .. | .resumeThrow ..
+  | .resumeThrowRef .. | .switch .. | .on .. | .ifAnnotation .. => false
+
+def inImageInstrs : List (Full.Instr Loc) → Bool
+  | [] => true
+  | i :: is => inImageInstr i && inImageInstrs is
+
+def inImageOptInstr : Option (Full.Instr Loc) → Bool
+  | none => true
+  | some i => inImageInstr i
+
+def inImageOptBlock : Option (Located (List (Full.Instr Loc))) → Bool
+  | none => true
+  | some ⟨is, _⟩ => inImageInstrs is
+
+def inImageInits : List (Ident × Option (Full.Instr Loc)) → Bool
+  | [] => true
+  | (_, v) :: fs => inImageOptInstr v && inImageInits fs
+
+end
+
+def okAttribute (a : Full.Attribute) : Bool := a.guard.isNone && inImageOptInstr a.value
+
+def okImportKind : Full.ImportKind → Bool
+  | .func _ s e => !e && s.all okFuncType
+  | .global _ t => okValType t
+  | .tag .. | .memory .. | .table .. => false
+
+def okImportDecl (d : Located Full.ImportDecl) : Bool :=
+  okImportKind d.desc.kind && d.desc.attributes.all okAttribute
+
+def inImageField : Full.ModuleField Loc → Bool
+  | .type_ g => g.all okTypeDef
+  | .typeAlias _ t => okValType t
+  | .func _ _ s (_, body) as => s.all okFuncType && inImageInstrs body && as.all okAttribute
+  | .global _ _ t init as => t.all okValType && inImageInstr init && as.all okAttribute
+  | .import_ _ d => okImportDecl d
+  | .importGroup _ ds => ds.all okImportDecl
+  | .tag .. | .memory .. | .data .. | .table .. | .elem .. | .moduleAnnotation ..
+  | .conditional .. => false
+
+/-- **The image of the inclusion, up to locations**, as a property of the full AST. -/
+def inImageModule (m : Full.Module Loc) : Bool := m.all fun f => inImageField f.desc
+
 end Silmaril.Wasm.Wax.Full.Fragment
