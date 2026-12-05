@@ -82,7 +82,7 @@ def ct : CastType → String
 
 /-- `cond`. -/
 partial def cnd : Cond → String
-  | .var n => "$" ++ n.desc | .string s => "\"" ++ s.desc ++ "\""
+  | .var n => "$" ++ n.desc | .string s => "\"" ++ Parse.bytesToString s.desc ++ "\""
   | .version a b c => s!"v{a}.{b}.{c}"
   | .and l => par ("all" :: l.map cnd) | .or l => par ("any" :: l.map cnd)
   | .not c => par ["not", cnd c] | .cmp op a b => par [cmp op, cnd a, cnd b]
@@ -201,8 +201,8 @@ partial def fld : ModuleField Loc → String
   | .data n _ i as => par ("data" :: opt (·.desc) n :: toString i.length :: as.map attr)
   | .table n _ r l i as => par ("table" :: n.desc :: rt r :: toString (repr l) :: opt sx i :: as.map attr)
   | .elem n r _ i as => par ("elem" :: n.desc :: rt r :: (i.map sx ++ as.map attr))
-  | .import_ m d => par ["import", m.desc, d.desc.id.desc]
-  | .importGroup m ds => par ("import_group" :: m.desc :: ds.map (·.desc.id.desc))
+  | .import_ m d => par ["import", Parse.bytesToString m.desc, d.desc.id.desc]
+  | .importGroup m ds => par ("import_group" :: Parse.bytesToString m.desc :: ds.map (·.desc.id.desc))
   | .moduleAnnotation as => par ("inner" :: as.map attr)
   | .conditional c t e => par ["#if", cnd c, par (t.desc.map (fld ·.desc)), opt (fun e => par (e.desc.map (fld ·.desc))) e]
 
@@ -373,6 +373,18 @@ def okb (b : String) : Bool := ok ("fn f() { " ++ b ++ " }")
   "(#if (all $a (not $b) (>= $v v1.2.3)) {} {})"
 #guard !okb "#[else] { }"
 #guard !okb "#[if(foo(a))] { }"
+-- Hexadecimal version components wrap like OCaml's 63-bit `int_of_string` (checked against
+-- `wax format` 0.3.0); decimal ones stop at `max_int`.
+#guard (match parseString
+    "fn f() { #[if(v = (0x4000000000000000, 0x7fffffffffffffff, 4611686018427387903))] { } }" with
+  | .ok [⟨.func _ _ _ (_, [i]) _, _⟩] =>
+    match i.desc with
+    | .ifAnnotation (.cmp .eq (.var _) (.version a b c)) _ _ =>
+      a == -4611686018427387904 && b == -1 && c == 4611686018427387903
+    | _ => false
+  | _ => false)
+#guard !okb "#[if(v = (4611686018427387904, 0, 0))] { }"
+#guard !okb "#[if(v = (0x8000000000000000, 0, 0))] { }"
 #guard !okb "#[if(not(a, b))] { }"
 #guard mod "#[if(x = \"s\")] { fn f() {} } #[else] { const c = 1; }" ==
   "(#if (= $x \"s\") ((fn f _ ()->() _ {})) ((global c false _ 1)))"
@@ -414,5 +426,41 @@ def okb (b : String) : Bool := ok ("fn f() { " ++ b ++ " }")
 #guard !ok "#[export] type t = i32;"
 #guard mod ";;" == ""
 #guard !ok "fn f() {} }"
+
+/-! ## Value boundaries (checked against `wax format` 0.3.0)
+
+Version components are OCaml `int`s: decimal up to `max_int = 2^62 - 1`, hexadecimal up to
+`2^63 - 1` with wrap-around from `2^62`. String values are bytes. -/
+
+/-- The first statement's condition in `fn f() { … }`. -/
+def firstCond (b : String) : Option Cond :=
+  match parseString ("fn f() { " ++ b ++ " }") with
+  | .ok [⟨.func _ _ _ (_, i :: _) _, _⟩] =>
+    match i.desc with
+    | .ifAnnotation c _ _ => some c
+    | _ => none
+  | _ => none
+
+#guard firstCond "#[if(v = (4611686018427387903, 0x3fff_ffff_ffff_ffff, 0x4000_0000_0000_0000))] {}" ==
+  some (.cmp .eq (.var ⟨"v", ⟨14, 15⟩⟩)
+    (.version 4611686018427387903 4611686018427387903 (-4611686018427387904)))
+#guard (firstCond "#[if(x = \"\\xff\")] {}").map (fun
+    | .cmp _ _ (.string s) => s.desc
+    | _ => []) == some [0xff]
+#guard (firstCond "#[if(x = \"\\u{e9}\")] {}").map (fun
+    | .cmp _ _ (.string s) => s.desc
+    | _ => []) == some [0xc3, 0xa9]
+
+/-- The module names of a source's imports. -/
+def importNames (src : String) : List (List UInt8) :=
+  match parseString src with
+  | .ok m => m.filterMap fun f => match f.desc with
+    | .import_ n _ => some n.desc
+    | .importGroup n _ => some n.desc
+    | _ => none
+  | .error _ => []
+
+#guard importNames "import \"\\xff\\x00a\" { fn f(); } import \"\\u{e9}\" fn g();" ==
+  [[0xff, 0x00, 0x61], [0xc3, 0xa9]]
 
 end Silmaril.Wasm.Wax.Full.ParseTests
