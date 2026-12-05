@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.Attributes.Defs
 public import Silmaril.Wasm.Wax.Full.Elab.Typed.Defs
+public import Silmaril.Wasm.Wax.Full.Elab.GC.Types.Defs
 public import Silmaril.Wasm.Wax.Full.Options.Defs
 
 @[expose] public section
@@ -98,6 +99,49 @@ def checkMemory (a : AddrType) (l : Option Full.Limits) (page : Option Nat) (sha
     else if shared then throw "A shared memory must have a maximum size"
   else if shared then throw "A shared memory must have a maximum size"
 
+/-- Whether a value type mentions an exact reference (custom descriptors). -/
+def valUsesExact : ValType → Bool
+  | .ref ⟨_, .exact _⟩ => true
+  | _ => false
+
+def funcUsesExact (f : FuncType) : Bool :=
+  f.params.any (valUsesExact ·.desc.2) || f.results.any valUsesExact
+
+def importUsesExact (d : ImportDecl) : Bool := match d.kind with
+  | .func _ sign exact => exact || (sign.map funcUsesExact).getD false
+  | .global _ t => valUsesExact t
+  | _ => false
+
+/-- Whether a declaration's types use the custom-descriptors proposal: exact references
+or descriptor clauses. Instructions are checked by the gc lane. -/
+def usesCustomDescriptors (m : Module Loc) : Bool :=
+  m.any fun f => match f.desc with
+    | .type_ r => r.any fun x =>
+        let st := x.desc.2
+        st.descriptor.isSome || st.describes.isSome || match st.typ with
+          | .func ft => funcUsesExact ft
+          | .struct fs => fs.any fun fd => match fd.desc.2.typ with
+            | .value v => valUsesExact v
+            | _ => false
+          | .array fd => match fd.typ with
+            | .value v => valUsesExact v
+            | _ => false
+          | .cont _ => false
+    | .func _ _ sign _ _ => (sign.map funcUsesExact).getD false
+    | .global _ _ t _ _ => (t.map valUsesExact).getD false
+    | .import_ _ d => importUsesExact d.desc
+    | .importGroup _ ds => ds.any (importUsesExact ·.desc)
+    | _ => false
+
+/-- The custom-descriptors gate: a module that uses the proposal needs it enabled, and a
+module that declares it must not have it disabled on the command line. -/
+def checkFeatures (m : Module Loc) (declared : Bool) (cliOff : Bool) (enabled : Bool) :
+    Except String Unit := do
+  if declared && cliOff then
+    throw "This module requires the custom-descriptors feature, which is disabled on the command line"
+  if usesCustomDescriptors m && !enabled then
+    throw "This uses the custom-descriptors feature, which is not enabled"
+
 /-- The syntactic module checks (everything but constant expressions). -/
 def checkModule (m : Module Loc) : Except String Unit := do
   let mut exportsSeen : List String := []
@@ -115,11 +159,6 @@ def checkModule (m : Module Loc) : Except String Unit := do
       for x in r do
         if reservedTypeNames.contains x.desc.1.desc then
           throw s!"'{x.desc.1.desc}' is a reserved built-in type name."
-        -- Subtype and descriptor validity is the gc lane's type-section check. Until that
-        -- lane is wired, such a declaration is reported rather than emitted unchecked.
-        let st := x.desc.2
-        if st.supertype.isSome || st.descriptor.isSome || st.describes.isSome then
-          throw "declared subtyping and descriptor clauses are not implemented yet: their validity is checked by the gc lane (gc lane)"
         if let .cont k := x.desc.2.typ then
           match types.lookup k.desc with
           | some { typ := .func _, .. } => pure ()
@@ -173,6 +212,10 @@ def checkModule (m : Module Loc) : Except String Unit := do
     | [] => none
     | x :: xs => if xs.contains x then some x else dup xs
   if let some x := dup exportsSeen then throw s!"There is already an export of name '{x}'"
+  -- The type section's rules (supertypes, finality, descriptor pairing), checked by the
+  -- gc lane on the declared recursion groups.
+  let groups := m.filterMap fun f => match f.desc with | .type_ r => some r | _ => none
+  if let some (_, msg) := GC.TypeTable.checkDefs (GC.TypeTable.ofRecTypes groups) then throw msg
 
 /-- `constant_instruction`: whether an initializer is a constant expression. `globals`
 gives each global's mutability; a name that is not a global is a function (`ref.func`). -/
@@ -211,6 +254,8 @@ partial def constant (t : Typing) (globals : List (String × Bool)) (i : TypedIn
       | .neg, .int _ | .neg, .float _ => pure ()
       | _, _ => required
     | .call ⟨.path ns _, _, _⟩ _ => if ns.desc == "v128" then pure () else required
+    -- A function used as a value (`ref.func`), as the calls lane records it.
+    | .path ns _ => if ns.desc == "<func>" then pure () else required
     | _ => required
   go i
 
