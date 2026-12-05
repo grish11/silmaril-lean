@@ -246,35 +246,82 @@ values in emission order, and no instruction may be emitted before a hole of the
 statement (`before_hole`), since it would sit above the hole's value. Holes inside a
 nested block, `while`, `dispatch` or `match` belong to that construct's own statements. -/
 
+/-- Operands in emission order: a call's callee and a descriptor are emitted last;
+`select` emits its condition last. -/
+def holeEvents.children : InstrDesc Loc → List (Instr Loc)
+  | .binOp _ a b | .arrayGet a b | .array _ a b | .arraySegment _ _ a b => [a, b]
+  | .arraySet a b c => [a, b, c]
+  | .call f args | .tailCall f args => args ++ [f]
+  | .if_ _ _ c _ _ => [c]
+  | .let_ _ (some v) | .set _ _ v | .tee _ v | .labelled _ v | .unOp _ v | .cast v _
+  | .test v _ | .nonNull v | .br _ (some v) | .brIf _ v | .on v _ | .brTable _ v
+  | .brOnNull _ v | .brOnNonNull _ v | .brOnCast _ _ v | .brOnCastFail _ _ v
+  | .arrayDefault _ v | .throwRef v | .contNew _ v | .return_ (some v)
+  | .structDefaultDesc v | .getDescriptor v | .structGet v _ => [v]
+  | .castDesc a _ b | .brOnCastDescEq _ _ a b | .brOnCastDescEqFail _ _ a b
+  | .structSet a _ b => [a, b]
+  | .struct _ fs => fs.filterMap (·.2)
+  | .structDesc d fs => fs.filterMap (·.2) ++ [d]
+  | .sequence l | .arrayFixed _ l | .contBind _ _ l | .suspend _ l | .resume _ _ l
+  | .resumeThrow _ _ _ l | .resumeThrowRef _ _ l | .switch _ _ l | .throw _ l => l
+  | .select c a b => [a, b, c]
+  | _ => []
+
+/-- Every operand is strictly smaller than the instruction it belongs to (`sizeOf`): the
+termination measure of `holeEvents`. -/
+theorem holeEvents.children_sizeOf_lt {d : InstrDesc Loc} {c : Instr Loc}
+    (h : c ∈ holeEvents.children d) : sizeOf c < sizeOf d := by
+  have hl : ∀ {l : List (Instr Loc)}, c ∈ l → sizeOf c < sizeOf l :=
+    fun h => List.sizeOf_lt_of_mem h
+  have hf : ∀ {fs : List (Ident × Option (Instr Loc))}, c ∈ fs.filterMap (·.2) →
+      sizeOf c < sizeOf fs := by
+    intro fs h
+    obtain ⟨⟨x, o⟩, hm, ho⟩ := List.mem_filterMap.1 h
+    cases ho
+    have := List.sizeOf_lt_of_mem hm
+    simp at this; omega
+  cases d <;> simp only [holeEvents.children] at h
+  all_goals try (simp at h; done)
+  all_goals try (rcases List.mem_append.1 h with h | h)
+  all_goals try (have := hl h; simp at this ⊢ <;> omega)
+  all_goals try (have := hf h; simp at this ⊢ <;> omega)
+  all_goals try (simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+                 rcases h with rfl | rfl | rfl <;> simp <;> omega)
+  all_goals
+    rename_i o
+    cases o <;> simp at h
+    subst h; simp; omega
+
 /-- The emission events of an operand tree, in order: `(true, loc)` for a hole (an
 ascribed hole `_ as t` emits nothing either), `(false, loc)` for an emitted
-instruction. Only the operand positions `count_holes` descends into are walked. -/
-partial def holeEvents (i : Instr Loc) : List (Bool × Loc) :=
-  match i.desc with
+instruction. Only the operand positions `count_holes` descends into are walked.
+
+The walk is unbounded: it recurses on every operand (`holeEvents.children`), by
+well-founded recursion on `sizeOf`, so it is total on every tree without a depth bound. -/
+def holeEvents (i : Instr Loc) : List (Bool × Loc) :=
+  match _h : i.desc with
   | .hole => [(true, i.info)]
   | .cast ⟨.hole, l, _⟩ (.ascribed _) => [(true, l)]
-  | d => (children d).flatMap holeEvents ++ [(false, i.info)]
-where
-  /-- Operands in emission order: a call's callee and a descriptor are emitted last;
-  `select` emits its condition last. -/
-  children : InstrDesc Loc → List (Instr Loc)
-    | .binOp _ a b | .arrayGet a b | .array _ a b | .arraySegment _ _ a b => [a, b]
-    | .arraySet a b c => [a, b, c]
-    | .call f args | .tailCall f args => args ++ [f]
-    | .if_ _ _ c _ _ => [c]
-    | .let_ _ (some v) | .set _ _ v | .tee _ v | .labelled _ v | .unOp _ v | .cast v _
-    | .test v _ | .nonNull v | .br _ (some v) | .brIf _ v | .on v _ | .brTable _ v
-    | .brOnNull _ v | .brOnNonNull _ v | .brOnCast _ _ v | .brOnCastFail _ _ v
-    | .arrayDefault _ v | .throwRef v | .contNew _ v | .return_ (some v)
-    | .structDefaultDesc v | .getDescriptor v | .structGet v _ => [v]
-    | .castDesc a _ b | .brOnCastDescEq _ _ a b | .brOnCastDescEqFail _ _ a b
-    | .structSet a _ b => [a, b]
-    | .struct _ fs => fs.filterMap (·.2)
-    | .structDesc d fs => fs.filterMap (·.2) ++ [d]
-    | .sequence l | .arrayFixed _ l | .contBind _ _ l | .suspend _ l | .resume _ _ l
-    | .resumeThrow _ _ _ l | .resumeThrowRef _ _ l | .switch _ _ l | .throw _ l => l
-    | .select c a b => [a, b, c]
-    | _ => []
+  | d => (holeEvents.children d).attach.flatMap (fun c => holeEvents c.1) ++ [(false, i.info)]
+termination_by sizeOf i
+decreasing_by
+  cases i
+  have hd : (Instr.mk _ _ _ : Instr Loc).desc = _ := _h
+  dsimp only [Instr.desc] at hd
+  subst hd
+  have := holeEvents.children_sizeOf_lt c.2
+  simp only [Instr.mk.sizeOf_spec]; omega
+
+/-- **The unfolding of `holeEvents`**, its stable interface for proofs: a hole is one hole event;
+otherwise the events of every operand (`holeEvents.children`), in order, then the instruction.
+There is no depth bound: this holds for every tree. -/
+theorem holeEvents_eq (i : Instr Loc) :
+    holeEvents i = match i.desc with
+      | .hole => [(true, i.info)]
+      | .cast ⟨.hole, l, _⟩ (.ascribed _) => [(true, l)]
+      | d => (holeEvents.children d).flatMap holeEvents ++ [(false, i.info)] := by
+  rw [holeEvents]
+  split <;> simp_all [List.flatMap_subtype]
 
 /-- The parameter count of a block-like statement, which takes its arguments off the
 stack. -/

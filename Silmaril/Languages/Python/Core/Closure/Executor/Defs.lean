@@ -165,6 +165,8 @@ inductive Body (layout : Layout) where
   | defineClass (destination : Slot layout) (plan : Class.Plan layout (Operand layout)) (next : Body layout)
   | mutate (mutation : Class.Mutation (Operand layout)) (next : Body layout)
   | tryExcept (plan : Try.Plan layout (Operand layout) (NameRead layout)) (next : Body layout)
+  | tryClass (destination : Fin layout.locals) (classPlan : Class.FixedPlan layout (Operand layout))
+      (plan : Try.Plan layout (Operand layout) (NameRead layout)) (next : Body layout)
   | tryCall (callee : Operand layout) (plan : Try.Plan layout (Operand layout) (NameRead layout))
       (next : Body layout)
   | invoke (callee : Operand layout) (arguments : List (Operand layout))
@@ -1919,6 +1921,30 @@ def evalClassWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
           | .ok definition => .ok (.linkedClass definition) (ops.allocate after (.linkedClass definition))
           | .error failure => .error failure after
 
+/-- Evaluate the sole header operand in place and expand an exact tuple
+before testing the captured builder's callability. The stock route reuses
+only single-base construction, never native layout or metaclass hooks. -/
+def evalFixedClassWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
+    (builder : Class.Builder) (frame : Frame layout) (plan : Class.FixedPlan layout (Operand layout)) :
+    EStateM Failure H Value := fun heap =>
+  if builder == .missing then .error (.defined .missingBuildClass) heap
+  else
+    match prepareArguments (evalClassPartWith ops globals frame) plan.parts heap with
+    | .error failure reached => .error failure reached
+    | .ok bases reached =>
+      match builder with
+      | .nonCallable => .error (.defined .notCallable) reached
+      | .unsupported => .error .unsupportedClass reached
+      | .missing => .error (.defined .missingBuildClass) reached
+      | .stock =>
+        let expanded := bases.flatten
+        if expanded.length > 1 then .error .unsupportedClass reached
+        else
+          let heap := ops.project reached
+          match Class.build (heap.lookupGlobal globals) heap frame plan.name expanded.head? plan.assignments with
+          | .ok definition => .ok (.linkedClass definition) (ops.allocate reached (.linkedClass definition))
+          | .error failure => .error failure reached
+
 def commitMutationWith {H : Type} (ops : Preparation H)
     (update : Heap → Except Failure Class.HeapUpdate) : EStateM Failure H Unit := fun heap =>
   match update (ops.project heap) with
@@ -2089,6 +2115,13 @@ def afterTry (outcome : Try.Outcome (Call.Environment layout)) (next : Body layo
   | .ok () => (none, .running outcome.reached.1 outcome.reached.2 next stack)
   | .error failure => fail outcome.reached.1 stack failure
 
+def afterFixedClass (builder : Class.Builder) (globals : GlobalLookup) (heap : Heap)
+    (frame : Frame layout) (destination : Fin layout.locals) (classPlan : Class.FixedPlan layout (Operand layout))
+    (plan : Try.Plan layout (Operand layout) (NameRead layout)) (next : Body layout) (stack : Stack) : Transition :=
+  let result := Try.mapReached (fun reached => (reached, frame))
+    (evalFixedClassWith Preparation.ordinary globals builder frame classPlan heap)
+  afterTry (Try.afterStore (tryOperations globals) (.local destination) plan result) next stack
+
 def afterClass (builder : Class.Builder) (globals : GlobalLookup) (heap : Heap)
     (frame : Frame layout) (destination : Slot layout) (plan : Class.Plan layout (Operand layout))
     (next : Body layout) (stack : Stack) : Transition :=
@@ -2177,6 +2210,8 @@ def advanceWith (table : CodeTable) (globals : GlobalLookup) (builder : Class.Bu
     some (afterMutation globals heap frame mutation next stack)
   | .running heap frame (.tryExcept plan next) stack =>
     some (afterTry (Try.run (tryOperations globals) (heap, frame) plan) next stack)
+  | .running heap frame (.tryClass destination classPlan plan next) stack =>
+    some (afterFixedClass builder globals heap frame destination classPlan plan next stack)
   | .running heap frame (.tryCall callee plan next) stack =>
     some (invoke table globals heap frame callee [] none (protectedCaller frame plan next :: stack))
   | .running heap frame (.invoke callee arguments continuation) stack =>
@@ -2510,14 +2545,10 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
   | mismatch (fn : Function) (entry : Dispatch.Entry Body)
       (found : table fn.code.key = some entry) (different : entry.layout ≠ fn.code.layout) :
       Rejects table arguments heap (.function fn) (.layoutMismatch fn.code.layout entry.layout)
-  | dangling {fn : Function} {definition : Dispatch.Definition Body fn.code.layout} {identity : CellId}
-      (found : Dispatch.Resolves table fn.code definition) (first : Call.firstDangling fn heap = some identity) :
-      Rejects table arguments heap (.function fn) (.call (.danglingCell identity))
-  | arity {fn : Function} {definition : Dispatch.Definition Body fn.code.layout}
-      (found : Dispatch.Resolves table fn.code definition) (live : Call.firstDangling fn heap = none)
-      (wrong : arguments.length ≠ definition.parameters.slots.length) :
-      Rejects table arguments heap (.function fn)
-        (.call (.defined (.positionalArity definition.parameters.slots.length arguments.length)))
+  | binding {fn : Function} {definition : Dispatch.Definition Body fn.code.layout} {failure : Failure}
+      (found : Dispatch.Resolves table fn.code definition)
+      (refused : Dispatch.bindDefinition fn definition arguments heap = .error failure) :
+      Rejects table arguments heap (.function fn) (.call failure)
 
 /-- Assignment and successful return delivery use the same frame-write relation. -/
 inductive Stores (heap : Heap) (frame : Frame layout) (destination : Slot layout) (value : Value)
@@ -2613,6 +2644,10 @@ inductive StepWith (table : CodeTable) (globals : GlobalLookup) (builder : Class
       StepWith table globals builder (.running heap frame (.tryExcept plan next) stack)
         (afterTry (Try.run (tryOperations globals) (heap, frame) plan) next stack).1
         (afterTry (Try.run (tryOperations globals) (heap, frame) plan) next stack).2
+  | tryClass {heap stack layout} {frame : Frame layout} {destination classPlan plan next} :
+      StepWith table globals builder (.running heap frame (.tryClass destination classPlan plan next) stack)
+        (afterFixedClass builder globals heap frame destination classPlan plan next stack).1
+        (afterFixedClass builder globals heap frame destination classPlan plan next stack).2
   | tryCall {heap stack layout} {frame : Frame layout} {callee plan next} :
       StepWith table globals builder (.running heap frame (.tryCall callee plan next) stack)
         (invoke table globals heap frame callee [] none (protectedCaller frame plan next :: stack)).1

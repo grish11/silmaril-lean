@@ -81,22 +81,26 @@ def mapSub (s : SubType ι Empty) : SubType κ Empty :=
 
 end Map
 
+/-- The state of `canonTable`: the classes so far, and the distinct group keys. -/
+structure CanonSt where
+  tbl : Array (Nat × Nat) := #[]
+  keys : Array (List (SubType CIdx Empty)) := #[]
+
+/-- One recursion group: its key closes over the classes of earlier types; it gets the id of
+the first group with the same key (a new id if none), and each member its position. -/
+def canonStep (st : CanonSt) (g : BRecType) : CanonSt :=
+  let base := st.tbl.size
+  let n := g.size
+  let f : Nat → CIdx := fun x =>
+    if h : x < st.tbl.size then .canon st.tbl[x].1 st.tbl[x].2
+    else if x < base + n then .inner (x - base) else .bad x
+  let key := g.toList.map fun p => mapSub f p.2
+  let gid := (st.keys.findIdx? (· == key)).getD st.keys.size
+  { tbl := st.tbl ++ ((List.range n).map (gid, ·)).toArray,
+    keys := if gid = st.keys.size then st.keys.push key else st.keys }
+
 /-- The canonical class `(group id, position)` of every type index. -/
-def canonTable (gs : List BRecType) : Array (Nat × Nat) := Id.run do
-  let mut tbl : Array (Nat × Nat) := #[]
-  let mut keys : Array (List (SubType CIdx Empty)) := #[]
-  for g in gs do
-    let base := tbl.size
-    let n := g.size
-    let cur := tbl
-    let f : Nat → CIdx := fun x =>
-      if h : x < cur.size then .canon cur[x].1 cur[x].2
-      else if x < base + n then .inner (x - base) else .bad x
-    let key := g.toList.map fun p => mapSub f p.2
-    let gid := (keys.findIdx? (· == key)).getD keys.size
-    if gid = keys.size then keys := keys.push key
-    for p in List.range n do tbl := tbl.push (gid, p)
-  return tbl
+def canonTable (gs : List BRecType) : Array (Nat × Nat) := (gs.foldl canonStep {}).tbl
 
 /-! ## Binder names
 

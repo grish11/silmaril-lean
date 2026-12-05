@@ -207,16 +207,29 @@ A polymorphic state stands for any prefix below its operands.
 To make the first one hold, `checkTypes` now ends with `checkWf`. Every theorem that
 assumes `Wf` therefore holds for every accepted module. `checkWf` is meant never to reject
 a module whose type definitions pass, because `canonTable` builds coherent classes. That
-claim is tested on the fixtures, not proved.
+claim is proved: `checkTypes_eq_checkTypeDefs` (see below).
 
 To make the proofs possible, `checkCovered` is split into `checkTypes`, `checkDecls` and
 `checkCodes`, with the same checks in the same order.
 
-**Open obligations, stated as propositions** (`Validate/Obligations`,
-`Validate/MetadataJoin`; nothing depends on them):
-- `Task.typeDefsWf`: type definitions passing their checks imply `Wf`. Assuming it,
-  `checkTypes_eq_of_typeDefsWf` shows the run-time `checkWf` never rejects.
-- `Task.metadataReadback`: the writer's bytes of an output with accepted metadata decode
+**Obligations, stated as propositions** (`Validate/Obligations`,
+`Validate/MetadataJoin`):
+- `Task.typeDefsWf`: type definitions passing their checks imply `Wf`. **Proved**
+  (`typeDefsWf_holds`), so the run-time `checkWf` never rejects
+  (`checkTypes_eq_checkTypeDefs`).
+  - Three fields (`typeDefs_wf_parts`): every type has a canonical class, supertypes are
+    declared earlier, and supertypes have the same kind.
+  - Coherence (`Task.canonCoherent`, `canonCoherent_holds`): equivalent types have the
+    same kind and equivalent supertypes. The proof (`Proofs/…/Validate/Canon`) is an
+    invariant of the `canonStep` fold: each placed group's key is stored at its class id,
+    and its members carry that id and their positions. Equal classes thus mean the same key
+    and position, so the subtypes agree once references are mapped to classes; earlier
+    references map to their classes and same-group references to their positions.
+  - `checkTypeDefs` and `canonTable` are structurally recursive
+    (`checkGroups`/`checkMembers`/`checkTypeDef`, `canonStep`) to make these proofs
+    possible. They make the same checks in the same order, and every fixture keeps its
+    verdict.
+- Open: `Task.metadataReadback`: the writer's bytes of an output with accepted metadata decode
   to `Norm.code` of its metadata. This is the byte-offset step.
 
 The conversions keep the operand's nullability. `InstrT.externConvertAny r` types

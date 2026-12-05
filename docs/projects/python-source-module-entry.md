@@ -1486,9 +1486,73 @@ and negative calls using the exact helper. The import-only prefix through
 line 7 needs a local-module manifest; adding the unchanged line-9 call
 is rejected at the argument attribute expression. The Seeded runner
 permits the one-argument discarded call only for a live same-run function
-whose checked code starts with this boundary. `testclasses5.py` still
-stops at its variadic helper signature. The native `types` exports and
-closure-cell observation are not part of this extension.
+whose checked code starts with this boundary. The native `types` exports
+and closure-cell observation are not part of this extension.
+
+### Sole positional collector
+
+A module-level function may declare one unannotated `*rest` formal in an
+ordinary local slot. Its body still goes through the full linked-body
+checker. For an ordinary positional call, the live callee and every
+argument are evaluated before binding. A marked code row collects up to
+16 exact `int`, `bool`, and `None` values, in source order, into a fresh
+tracked tuple, or uses the canonical empty tuple without allocation. Only
+then does the ordinary binder write the collector slot and enter the
+body. Unsupported tuple members or counts stop at the reached state
+without creating a tuple, entering the body, or writing the caller's
+destination. The Finite dispatcher projects both packing and frame entry
+to Ordinary. Fixed prefixes, annotations, captured collector slots,
+starred or keyword call operands, and richer tuple members are outside
+this slice; it adds no Seeded call adapter.
+
+`python3.13 -IB scripts/check-python-rest-positional.py <corpus> <output>`
+compares the binder, tuple identity, and refusal controls with CPython
+3.13.5. Starred class bases and packing class objects into a collector
+are distinct operations; neither is provided by positional collection.
+
+### Bounded local class in a function `try`
+
+A class may lead a checked function `try` suite with at least one handler
+and no `finally`. The destination is an ordinary function local, not an
+owned cell, a nonlocal or a global. The plain class has no base, one
+named base, or one starred name with an exact tuple value, and a
+method-free body of up to 32 `pass` or checked scalar/name-read
+assignment statements. Its body runs in a fresh
+namespace through the single-base builder. Methods, decorators,
+keywords, additional or computed bases, general class body effects and
+native layout selection are outside this profile. The source adapter
+rejects generic class and function declarations rather than erasing
+unsupported type parameters.
+
+The builder is looked up before the base; a present noncallable builder
+is rejected only after the base read and any expansion. The starred
+name is read once at the header position. The existing exact-tuple
+expander reads the reached tuple without consuming or replacing it. A
+known non-iterable scalar fails before the body with the stock expansion
+`TypeError`. Other iterables are not run. With a stock builder, only
+zero or one extracted base is admitted; a longer tuple faults rather
+than simulating a native layout conflict. A supported scalar *member*
+can instead fail during the metaclass call after the body. A successful
+build writes the local and then executes the protected suffix. Failure leaves any old
+local binding intact, does not run the suffix or `else`, and passes the
+actual defined error to the existing same-frame filter logic. Handler
+and else errors are not matched again by the same `try`. A profile fault
+bypasses all handlers, preserving the reached heap. Finite projection
+covers class allocation, the local write, and delivery or fault.
+
+`python3.13 -IB scripts/check-python-protected-local-class.py <corpus> <output>`
+retains the fixed-base regressions. `python3.13 -IB
+scripts/check-python-protected-class-star.py <corpus> <output>` checks
+exact `testclasses5.py` prefixes against CPython 3.13.5, plus independent
+calls and refusals. The unchanged five-line helper definition now links
+and completes. The contiguous prefixes through lines 7 and 9 require a
+local-module manifest for `import types`; line 10 and the full file fail
+scalar-expression checking at the live argument `types.GeneratorType`.
+Neither the stock `types` import nor its exports are modeled here.
+In Ordinary, separate calls to that exact helper with no arguments
+reach its `AssertionError`, and one supported scalar can reach the caught
+metaclass error. Class-valued collector elements, multi-base selection,
+and native layout conflicts remain outside this slice.
 
 ### Module class statements
 
@@ -1596,9 +1660,9 @@ numeric equality or a metaclass comparison. The keys cover `object`,
 class observations and general descriptors are not admitted. A return may
 have a dead suffix of assertions only, after checking the whole source
 scope. Defaults, collectors, general argument binding, native allocation,
-and other return types stay outside this slice. `testclasses5.py` and
-`testclasses6.py` remain outside the local variadic/class and stock
-`types`/cell profiles.
+and other return types stay outside this slice. The protected local class
+in `testclasses5.py` and the stock `types`/cell steps in `testclasses6.py`
+remain outside the checked profiles.
 
 `python3.13 -IB scripts/check-python-int-new-return.py <corpus> <output>`
 compares the three unchanged pins and success, failure, and refusal

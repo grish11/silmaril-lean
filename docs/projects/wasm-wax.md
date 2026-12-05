@@ -101,6 +101,42 @@ The module documentation lists what is excluded: typing, integers out of range a
 type, floats outside the fast reader or read only by the reference, and character, string
 and `v128` literals.
 
+## The legacy-parser law on a canonical token profile
+
+`Silmaril.Wasm.Wax.Full.Fragment.ParseProfile.Thms` addresses the legacy-parser law
+(`ParserAgreesOn`, stated but not proved universally in
+`docs/projects/wasm-wax-fragment-inclusion.md`) on an explicit shared syntax profile. The
+profile is canonically spaced token lists of:
+* the 113 keyword and punctuation spellings, which the two lexers share exactly;
+* ASCII identifiers that are not keywords.
+
+Two consecutive quote tokens are excluded, because `' '` is a character literal.
+
+* **Lexing, proved for both independent lexers** (`frag_lex`, `full_lex`, `lex_translate`).
+  This covers the full lexer's own strict UTF-8 decoder and its longest-match automaton
+  over every rule of `lexer.ml`. The full token stream is the fragment stream under the
+  token translation `translate`.
+* **Reduction, proved** (`parserAgreesOn_iff`): on the profile, `ParserAgreesOn (spell ts)`
+  is equivalent to the token-level grammar obligation `TokenGrammarAgrees`.
+* **Grammar, not proved.** `parserAgreesOn_of_grammar` takes it as a hypothesis. The
+  fixtures run `checkParserAgrees` only as an oracle.
+* **Excluded:** numeric, character and string literals; comments; other whitespace;
+  non-ASCII text.
+* **Mismatches:** none found on the profile.
+
+### Parser agreement, proved on function signatures
+
+`Silmaril.Wasm.Wax.Full.Fragment.ParseGrammar.Thms` proves the legacy-parser law outright,
+not conditionally, on an independently defined grammar subset: modules of function
+signatures with scalar named parameters, at most one scalar result, and empty bodies.
+* `fragment_parse`: the legacy fragment parser returns exactly `fs.map SigFun.wax`.
+* `full_parse`: the full parser returns a module that retracts to the same module.
+* `parserAgreesOn_sigs`: hence the law holds on these sources.
+
+Both parsers are executed symbolically on the token streams that the lexing theorems
+characterize. Statements, operators, locals and literals inside bodies are the next
+grammar steps.
+
 ## Gaps
 
 * The elaborator is executable and differential-tested, not proved. Its outputs are

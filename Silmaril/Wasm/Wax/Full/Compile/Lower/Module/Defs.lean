@@ -177,9 +177,12 @@ def reorderImports (fs : List Text.ModuleField) : List Text.ModuleField :=
 
 /-- `register_function`: each function's reference type name (declared, or the
 synthesized `<func:f>` of an inline signature) and whether references to it are exact. -/
-def funcRefsOf (fields : List (Located (ModuleField Loc))) : List (String × String × Bool) :=
+def funcRefsOf (fields : List (Located (ModuleField Loc))) (customDescriptors : Bool := false) :
+    List (String × String × Bool) :=
   fields.flatMap fun f => match f.desc with
-    | .func n typ _ _ _ => [(n.desc, (typ.map (·.desc)).getD s!"<func:{n.desc}>", false)]
+    -- A module-defined function has exactly its declared type, so a reference to it is
+    -- exact; exact references belong to custom descriptors, so only with them enabled.
+    | .func n typ _ _ _ => [(n.desc, (typ.map (·.desc)).getD s!"<func:{n.desc}>", customDescriptors)]
     | .import_ _ d => imp d.desc
     | .importGroup _ ds => ds.flatMap (imp ·.desc)
     | _ => []
@@ -378,20 +381,29 @@ def importSig (d : ImportDecl) : List (String × FuncType) := match d.kind with
   | .func none (some sg) _ => [(d.id.desc, sg)]
   | _ => []
 
+/-- Whether a module declares `#![feature = "custom-descriptors"]` (`apply_declared_features`). -/
+def declaresCustomDescriptors (m : Module Loc) : Bool :=
+  m.any fun f => match f.desc with
+    | .moduleAnnotation attrs => attrs.any fun a =>
+        a.name == "feature" && (stringValue? a.value).any (fun r => r.toOption == some "custom-descriptors")
+    | _ => false
+
+/-- Whether custom descriptors are enabled: `-X custom-descriptors`, or declared by the
+module. -/
+def customDescriptorsOn (m : Module Loc) (opts : ModuleOptions) : Bool :=
+  declaresCustomDescriptors m ||
+    ((opts.features.reverse.find? (·.1 == .customDescriptors)).map (·.2)).getD false
+
 /-- `module_`: elaborate and lower a whole module. -/
 def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Text.Module := do
   let m ← expandSplices m
   Check.checkModule m
   let (types, env0) ← collectEnv m
-  -- `-X custom-descriptors`, or a module that declares it (`apply_declared_features`).
-  let declared := m.any fun f => match f.desc with
-    | .moduleAnnotation attrs => attrs.any fun a =>
-        a.name == "feature" && (stringValue? a.value).any (fun r => r.toOption == some "custom-descriptors")
-    | _ => false
+  let declared := declaresCustomDescriptors m
   let cli := (opts.features.reverse.find? (·.1 == .customDescriptors)).map (·.2)
-  let cd := declared || cli.getD false
+  let cd := customDescriptorsOn m opts
   Check.checkFeatures m declared (cli == some false) cd
-  let cfg := configWith (funcRefsOf m) cd
+  let cfg := configWith (funcRefsOf m cd) cd
   -- The gc lowering reads the element-segment names and the `describes` clauses.
   let L : GC.LEnv :=
     { elems := env0.elems.map (·.1)

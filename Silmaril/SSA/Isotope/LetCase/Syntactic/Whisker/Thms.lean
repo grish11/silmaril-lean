@@ -16,13 +16,13 @@ On the native LetCase syntactic category (one-variable terms modulo repaired
 - `whiskerLeftHom_id`, `whiskerLeftHom_comp`: left whiskering is a functor.
   The proof ports the thesis term-model calculation to native LetCase rules:
   `letBeta`, `pairEta`, `pairBeta`, `bindLet` and `bindLetPair`.
-- `whiskerRightHom_id`: by `letBeta` and `pairEta`.
+- `whiskerRightHom_id`, `whiskerRightHom_comp`: right whiskering is a functor,
+  by the mirrored calculation, with no appeal to a braiding.
 - `whiskerLeft_mono`, `whiskerRight_mono`: both are monotone in the repaired
   refinement order for substitution-closed primitive theories. Left
   monotonicity is the whiskering law of `FreydLaws`.
 
 Not proved here, needed for a premonoidal and distributive Freyd structure:
-- `whiskerRightHom` preserving composition;
 - the unitors and associator with their naturality, pentagon and triangle;
 - centrality of the structure maps, and the braiding;
 - the distributor;
@@ -73,6 +73,11 @@ theorem whiskerLeftHom_comp (Z : Obj τ Φ pe) {X Y W : Obj τ Φ pe} (f : X ⟶
     whiskerLeftHom pe Z (f ≫ g) = whiskerLeftHom pe Z f ≫ whiskerLeftHom pe Z g :=
   Quotient.inductionOn₂ f g fun a b =>
     (Quotient.sound (Refinement.equiv (WhiskerProofs.left_comp pe a.2 b.2))).symm
+
+theorem whiskerRightHom_comp {X Y W : Obj τ Φ pe} (f : X ⟶ Y) (g : Y ⟶ W) (Z : Obj τ Φ pe) :
+    whiskerRightHom pe (f ≫ g) Z = whiskerRightHom pe f Z ≫ whiskerRightHom pe g Z :=
+  Quotient.inductionOn₂ f g fun a b =>
+    (Quotient.sound (Refinement.equiv (WhiskerProofs.right_comp pe a.2 b.2))).symm
 
 theorem whiskerRightHom_id (X Z : Obj τ Φ pe) :
     whiskerRightHom pe (𝟙 X) Z = 𝟙 (tensorObj pe X Z) :=
