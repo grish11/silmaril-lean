@@ -233,6 +233,65 @@ progress.
 `checkOutput_validity_metadata` and `checkOutput_validity_encoding` prove that neither the
 metadata nor the encoding choices affect validity.
 
+## Decode, then check (`Compose`)
+
+`decodeCheck bytes cd` is the agreed input pipeline (#7705 discussion, decoder #7762). It
+returns one of two things:
+
+- `.error e`: the bytes are malformed or outside the target syntax, as reported by
+  `Binary.Decode.decodeModule` with an offset. Validity is not reached
+  (`decodeCheck_error_iff`).
+- `.ok r`: the bytes decode, with three separate parts:
+  - `r.decoded`;
+  - `r.validity`: `checkModule` on the payload only (`decodeCheck_validity`);
+  - `r.metadata`: `checkMetadata` on the decoded output (`decodeCheck_metadata`).
+
+`decodeValid` accepts only bytes that decode, are valid and carry well-formed metadata
+(`decodeValid_ok`).
+
+## Checked differential against certified Core (`CoreDiff`)
+
+**Profile.** The comparison is made only on the common profile: target modules that
+`Bridge.toCoreModule` projects to Core 3.0 + SIMD. There it compares
+`checkModule t (cd := false)` with the certified `Validation.validate?` on the projection
+(`Bridge.validateCore?`).
+
+`coreDiff` puts each module in exactly one class. `CoreDiff.Thms` proves what each class
+means: `coreDiff_excluded_iff`, `coreDiff_agreeValid` (which includes Core
+`ModuleValid`), and `coreDiff_agreeInvalid`.
+
+| Class | Meaning | Claimed |
+| --- | --- | --- |
+| `excluded r` | Off the profile; the bridge gives the reason | nothing |
+| `unsupported` | On the profile, T5 out of scope | nothing |
+| `agreeValid` / `agreeInvalid` | Same answer on the profile | that answer, for that module |
+| `disagree` | Different answers | a defect |
+
+**Evidence** (`CoreDiffTests`; every count is pinned by `#guard`):
+
+| Corpus | Malformed | Excluded | Unsupported | agreeValid | agreeInvalid | disagree |
+| --- | --- | --- | --- | --- | --- | --- |
+| Decompilation conformance corpus (118) | 8 | 16 | 0 | 92 | 2 | 0 |
+| Synthetic reachable/unreachable boundary bodies (22) | 0 | 0 | 0 | 11 | 11 | 0 |
+
+- **The 16 excluded modules** fall into four groups:
+  - legacy exceptions: 2;
+  - threads: 4;
+  - custom page sizes: 1;
+  - wide arithmetic: 1;
+  - stack switching: 8.
+
+  T5 validates all of them. That verdict is recorded on its own and is not compared with
+  Core.
+- **The 8 malformed modules** are the decoder's rejects:
+  - wrong version, count mismatch, non-UTF-8 name, over-long LEB128, section overrun and
+    unknown section;
+  - legacy `delegate` and `rethrow`.
+- **The 2 `agreeInvalid` corpus modules** are `type_mismatch` and `local_out_of_range`.
+
+**No equivalence theorem** relates `checkModule` and `validate?`, on the profile or off
+it. Agreement is tested, not proved.
+
 ## Gap table
 
 Legend: ✓ checked here, with a decision theorem for building blocks; ◐ partial; ✗ not
@@ -251,7 +310,7 @@ yet; → delegated.
 | Constant expressions | ✓ | Extended constants, GC allocation, conversions, immutable earlier globals. |
 | Module structure: imports, tables, globals, segments, exports, start | ✓ | |
 | Declarative typing of sequences, with soundness and completeness of `checkSeq` | ◐ | Structured code: sound and principal-complete. With unreachable code and the bottom types: sound, linked to `checkModule`. Completeness there, `br_table` and `try*` are next. |
-| Agreement with `Validation.Check.validate?` on proposal-free modules | → | T7. |
+| Agreement with `Validation.Check.validate?` on the common profile | ◐ | Checked differential (`CoreDiff`), with 0 disagreements on 140 modules; no theorem. |
 | `metadata.code.*` hints (placement, `call_targets` ≤ 100 %, ordinals) | ✓ | `checkMetadata`, kept separate from validity. |
 | Implementation limits (counts and sizes) | ✗ | |
 
