@@ -211,3 +211,81 @@ reduction against `sqlelf` `b6546b0` + LIEF `0.17.6` (`select type, machine, ver
 ```sh
 lake build --wfail +Silmaril.Elf.Sqlelf.Headers.Thms +Silmaril.Elf.Sqlelf.Headers.Tests
 ```
+
+## `elf_sections` in the explorer
+
+The explorer's ELF tab shows `elf_sections` of a pinned file at `#/elf-sqlelf/SLUG`, with one
+mark per row. The first file is `examples/project-formats/example-exec.elf`, the reproducible
+632-byte x86-64 `ET_EXEC` that `examples/project-formats/build.sh` rebuilds bit for bit.
+
+**Claims.** [`SectionsSql.Claims`](../../Silmaril/Elf/Sqlelf/SectionsSql/Claims/Defs.lean) names two
+observations of `ofBlob semantics path F`:
+
+- `summary path F` is the outcome with the table replaced by its rowids. It keeps `invalid`,
+  `unsupported`, `overflow` and `table` apart, and a `table` can have zero rows.
+- `cellsAt? path F k` gives the cells of rowid `k` in column order.
+
+[`Claims.Thms`](../../Silmaril/Elf/Sqlelf/SectionsSql/Claims/Thms.lean) gives them their meaning.
+`cellsAt?_eq_some_section` shows the cells of a claimed row are the encoded `elf_sections` row of a
+section of a parse of `F`. These theorems are conditional and mark no row.
+
+**Concrete theorems.** [`ExampleExec.Thms`](../../Silmaril/Elf/Sqlelf/SectionsSql/ExampleExec/Thms.lean)
+states the following about this one file. All are closed by `decide +kernel` with standard axioms:
+
+- `elf_sections_summary`: a present table with rowids 1 to 4;
+- `elf_sections_row_1` to `elf_sections_row_4`: each row's cells.
+
+The file's bytes are `Silmaril.Project.Formats.exampleExec`, the `include_bytes` that the
+`elf.exec-x86` format reads. Path policy: the `path` column is the repository-relative path, as if
+`sqlelf examples/project-formats/example-exec.elf` ran from the repository root.
+
+**Export.** [`tools/sqlelf-pages`](../../tools/sqlelf-pages/SqlelfPages.lean) (`make pages`) writes
+`elf/sqlelf/index.json`, `elf/sqlelf/f/SLUG.json` and `elf/sqlelf/blob/SLUG.bin`. It works in four
+steps:
+
+1. It checks the file's size, its SHA-256 against the module and against `RECEIPTS.sha256`, and
+   that the file equals the bytes in the environment.
+2. It computes the outcome and every cell by running `summary` and `cellsAt?` natively.
+3. It reads each theorem of `ExampleExec.Thms` from its statement. A statement must be an equation
+   between `summary path F` or `cellsAt? path F k` and a literal, or the negation of one. `path` and
+   `F` must be the module's constants and `k` a literal. Anything else, including a statement with
+   hypotheses, stops the tool. So does a claim that disagrees with the native run.
+4. It records each theorem's axioms (`collectAxioms`), its declaration line and source text, and the
+   standard axioms of `policy.toml`.
+
+The tool never reads a theorem's name to decide what it marks. The other SQLELF tables are listed as
+not exported, which is different from empty.
+
+**Marks** ([`sqlelf_status.js`](../../tools/silmaril-project/src/project/explore/sqlelf_status.js)).
+A theorem bears on a row only when its claim is the row's rowid and exact cells:
+
+- ✓ means a checked proof with standard axioms only;
+- ⚠ means only proofs that use other axioms, unaudited axiom lists, or a proof and a refutation of
+  the same claim;
+- ✗ means a checked proof of the claim's negation with standard axioms only;
+- no mark means no checked theorem states the row. A runtime error or a missing theorem is never ✗.
+
+Each mark links to the theorem's declaration line and has a tooltip naming the theorem and its
+axioms. The outcome is marked the same way, by `summary` claims.
+
+Checks:
+
+```sh
+lake build --wfail +Silmaril.Elf.Sqlelf.SectionsSql.ExampleExec.Thms sqlelf-pages
+make sqlelf-check                    # sqlelf-pages --self-test: fixtures, rejected statements, edits
+node --test tools/silmaril-project/tests/explore/sqlelf_status.test.mjs
+node tools/silmaril-project/tests/explore/sqlelf.mjs _site [SHOTS]   # browser, after make pages
+```
+
+`--self-test` runs the five outcome fixtures of `SectionsSql.Tests` natively: four rows, zero
+rows, invalid, overflow and unsupported. It also checks that six malformed statements are
+rejected and that `--verify` catches six edits to the export.
+
+Upstream parity on this file was checked by hand, not proved. The pinned SQLELF with LIEF 0.17.6
+(`pip install lief==0.17.6 git+https://github.com/fzakaria/sqlelf@b6546b0dbcbc6ff4d8f07f820ee563a0dcab6fcd`,
+Python 3.12) ran `sqlelf examples/project-formats/example-exec.elf --sql "select rowid, path, name,
+offset, size, type, hex(content) from elf_sections"` from the repository root. It printed the same
+four rows, rowids and cells as the export.
+
+Not covered: The export covers one file and one table. The theorem
+module of each new file is written by hand.
