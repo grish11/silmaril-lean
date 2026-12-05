@@ -7,3 +7,4 @@ open Silmaril.Servers.Redis
 
 #print axioms StreamArgv.ClockedGenerated.decode_iff
 #print axioms StreamArgv.ClockedGenerated.decode_full_iff
+#print axioms StreamArgv.ClockedGenerated.wireReplay_iff

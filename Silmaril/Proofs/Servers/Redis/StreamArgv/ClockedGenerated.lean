@@ -93,4 +93,35 @@ theorem decode_full_iff {word : Bytes} {args : List Bytes} {cmd : Data.Stream.Ge
     ClockedGenerated.decode (word :: args) = some (.ok cmd) ↔ ClockedGenerated.Spec args cmd := by
   simp [ClockedGenerated.decode, name, decode_iff]
 
+/-- Wire replay iff: `wireReplay` succeeds iff `decodeLog` decodes commands from the
+wire bytes and `ClockedReplay.replayResponses` produces the responses from the
+timestamp-command pairing.
+
+This composes the framing (via `Wire.readFrame` inside `decodeFrame`), the decoder (via
+`decode` inside `decodeFrame`), and the typed replay (`ClockedReplay.replayTrace`). -/
+theorem wireReplay_iff (store : Data.Store) (bytes : Bytes) (timestamps : List UInt64)
+    (responses : List Data.Response) (store' : Data.Store) (suffix : Bytes) :
+    ClockedGenerated.wireReplay store bytes timestamps = some (responses, store', suffix) ↔
+    ∃ commands : List Data.Stream.Generated.Command,
+      ClockedGenerated.decodeLog bytes timestamps.length = some (commands, suffix) ∧
+      responses = Data.Stream.Generated.ClockedReplay.replayResponses store
+        (timestamps.zip commands) ∧
+      store' = (Data.Stream.Generated.ClockedReplay.replayTrace store
+        (timestamps.zip commands)).2 := by
+  unfold ClockedGenerated.wireReplay Data.Stream.Generated.ClockedReplay.replayResponses
+  constructor
+  · intro h
+    match hDec : ClockedGenerated.decodeLog bytes timestamps.length with
+    | none => simp [hDec, bind, Option.bind] at h
+    | some (commands, suffix') =>
+      refine ⟨commands, ?_, ?_, ?_⟩
+      · simp only [hDec, bind, Option.bind] at h; injection h with h
+        congr 1; congr 1; exact (Prod.mk.inj (Prod.mk.inj h).2).2
+      · simp only [hDec, bind, Option.bind] at h; injection h with h
+        exact (Prod.mk.inj h).1.symm
+      · simp only [hDec, bind, Option.bind] at h; injection h with h
+        exact (Prod.mk.inj (Prod.mk.inj h).2).1.symm
+  · intro ⟨commands, hDec, hResp, hStore⟩
+    simp only [hDec, hResp, hStore, bind, Option.bind, pure]
+
 end Silmaril.Proofs.Servers.Redis.StreamArgv.ClockedGenerated

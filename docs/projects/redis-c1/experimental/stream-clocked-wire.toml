@@ -11,6 +11,10 @@ observation = [
   "NOMKSTREAM missing-key null bulk (auto and ms-*)",
   "serial order cut with mismatch boundary",
   "clock erasure for ms-* subset (fully clock-insensitive trace)",
+  "wire/runner iff (wireReplay ↔ decodeLog + replayResponses + store)",
+  "end-to-end wire replay: concrete RESP2/inline bytes → exact responses and store",
+  "exact nonempty suffix on argument rejection (both encodings)",
+  "both-encoding equivalence: RESP2 and inline produce same wireReplay result",
 ]
 
 [lean]
@@ -18,10 +22,11 @@ definitions = "Silmaril/Servers/Redis/StreamArgv/ClockedGenerated/Defs.lean"
 theorems = "Silmaril/Servers/Redis/StreamArgv/ClockedGenerated/Thms.lean"
 proofs = "Silmaril/Proofs/Servers/Redis/StreamArgv/ClockedGenerated.lean"
 checks = "lake build --wfail +Silmaril.Servers.Redis.StreamArgv.ClockedGenerated.Checks"
-axiom_audit = "lake build --wfail +tests.servers.redis-data.ClockedGeneratedWireAxioms"
+axiom_audit = "lake env lean --run tests/servers/redis-data/ClockedGeneratedWireAxioms.lean"
 checked = [
   "decode_iff (decodeArgs args = some (.ok cmd) ↔ Spec args cmd)",
   "decode_full_iff (top-level decode with XADD name check)",
+  "wireReplay_iff (wireReplay ↔ ∃ commands, decodeLog + replayResponses + store)",
 ]
 witnesses = [
   "IDSpec parsing: auto?, idSpec? for *, <ms>-*, and rejected tokens",
@@ -32,6 +37,10 @@ witnesses = [
   "NOMKSTREAM missing-key null bulk: auto and ms-* on missing key → null",
   "serial order cut: traceA ≠ traceB responses, explicit mismatch boundary",
   "clock erasure: ms-* trace produces same responses with erased times",
+  "decodeFrame: RESP2 and inline → decoded command with exact suffix (auto and ms-*)",
+  "end-to-end wireReplay: RESP2 and inline bytes → exact responses/store (single auto)",
+  "exact nonempty suffix: malformed XADD (short argv) returns error + nonempty suffix",
+  "both-encoding equivalence: RESP2 and inline wireReplay produce same result",
 ]
 
 [runtime_probes]

@@ -20,4 +20,19 @@ theorem decode_full_iff {word : Bytes} {args : List Bytes}
     decode (word :: args) = some (.ok cmd) ↔ Spec args cmd :=
   Proofs.Servers.Redis.StreamArgv.ClockedGenerated.decode_full_iff name
 
+/-- Wire replay iff: `wireReplay` succeeds iff `decodeLog` decodes commands from the
+wire bytes and `ClockedReplay.replayResponses` produces the responses from the
+timestamp-command pairing. Composes framing, decoder and typed replay. -/
+theorem wireReplay_iff (store : Data.Store) (bytes : Bytes) (timestamps : List UInt64)
+    (responses : List Data.Response) (store' : Data.Store) (suffix : Bytes) :
+    wireReplay store bytes timestamps = some (responses, store', suffix) ↔
+    ∃ commands : List Data.Stream.Generated.Command,
+      decodeLog bytes timestamps.length = some (commands, suffix) ∧
+      responses = Data.Stream.Generated.ClockedReplay.replayResponses store
+        (timestamps.zip commands) ∧
+      store' = (Data.Stream.Generated.ClockedReplay.replayTrace store
+        (timestamps.zip commands)).2 :=
+  Proofs.Servers.Redis.StreamArgv.ClockedGenerated.wireReplay_iff store bytes timestamps
+    responses store' suffix
+
 end Silmaril.Servers.Redis.StreamArgv.ClockedGenerated

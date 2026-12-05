@@ -255,4 +255,123 @@ example :
     let erased := trace.map Data.Stream.Generated.ClockedReplay.eraseTime
     replayResponses empty trace = replayResponses empty erased := rfl
 
+/-! ### 9. Frame decoding: concrete bytes → decoded command with exact suffix
+
+`decodeFrame` composes `Wire.readFrame` (framing) with `decode` (argv → command).
+Both RESP2 and inline encodings are tested for `XADD k * f v` (auto) and
+`XADD k 5-* f v` (milliseconds). -/
+
+-- Argv for XADD k * f v
+private def autoArgv : List Bytes := [[0x58, 0x41, 0x44, 0x44], [0x6b], [0x2a], [0x66], [0x76]]
+-- Argv for XADD k 5-* f v
+private def msArgv : List Bytes := [[0x58, 0x41, 0x44, 0x44], [0x6b], [0x35, 0x2d, 0x2a], [0x66], [0x76]]
+
+private def autoCmd : Data.Stream.Generated.Command := .xadd [0x6b] .auto ([0x66], [0x76])
+private def msCmd : Data.Stream.Generated.Command := .xadd [0x6b] (.milliseconds 5) ([0x66], [0x76])
+
+set_option maxHeartbeats 8000000 in
+/-- `decodeFrame` on RESP2 frame for `XADD k * f v ++ suffix` returns the auto command
+with exact suffix. -/
+theorem decodeFrameResp2Auto :
+    decodeFrame (respFrame autoArgv ++ suffix) =
+      .ok (some (.ok autoCmd), suffix) := by cbv
+
+set_option maxHeartbeats 8000000 in
+/-- `decodeFrame` on inline frame for `XADD k * f v ++ suffix` returns the auto command
+with exact suffix. -/
+theorem decodeFrameInlineAuto :
+    decodeFrame (inlineFrame autoArgv ++ suffix) =
+      .ok (some (.ok autoCmd), suffix) := by cbv
+
+set_option maxHeartbeats 16000000 in
+/-- `decodeFrame` on RESP2 frame for `XADD k 5-* f v ++ suffix` returns the ms command
+with exact suffix. -/
+theorem decodeFrameResp2Ms :
+    decodeFrame (respFrame msArgv ++ suffix) =
+      .ok (some (.ok msCmd), suffix) := by
+  -- The ms-* path goes through List.splitOn in the decoder; the framing (Wire.readFrame)
+  -- is pure byte processing that cbv can handle. We split the proof: first establish the
+  -- framing result, then apply the decoder.
+  -- Step 1: Wire.readFrame produces the expected argv (cbv handles RESP2 framing)
+  have hFrame : Wire.readFrame (respFrame msArgv ++ suffix) = .ok (msArgv, suffix) :=
+    (frameDecoding false).2
+  -- Step 2: decode the argv (needs simp for List.splitOn + cbv)
+  have hDecode : decode msArgv = some (.ok msCmd) := by
+    simp only [msArgv, msCmd, decode, decodeArgs, idSpec?, auto?,
+      StreamArgv.Generated.milliseconds?,
+      List.splitOn_eq_splitOnP, List.splitOnP_cons_eq_ite_modifyHead,
+      List.splitOnP_nil, List.modifyHead, beq_iff_eq]
+    cbv
+  -- Step 3: combine
+  simp only [decodeFrame, hFrame, hDecode]
+
+/-! ### 10. End-to-end wire replay: concrete bytes → exact responses and store
+
+A single-command RESP2 trace: `XADD k * f v` at time 1000 on an empty store. The wire
+replay decodes one frame, pairs it with timestamp 1000, runs the typed replay, and produces
+the exact response `(.ok (⟨1000, 0⟩).reply)` and the exact final store. -/
+
+-- Wire bytes: one RESP2-encoded XADD k * f v followed by a PING suffix
+private def singleWireBytes : Bytes := respFrame autoArgv ++ suffix
+
+-- Expected final store after XADD k * f v at time 1000
+private def storeAfterAuto : Data.Store :=
+  Data.Store.empty.write [0x6b] (some (.stream ⟨[⟨⟨1000, 0⟩, ([0x66], [0x76]), []⟩], ⟨1000, 0⟩⟩))
+
+set_option maxHeartbeats 16000000 in
+/-- End-to-end: RESP2 `XADD k * f v` at time 1000 → exact response and store. -/
+theorem wireReplayResp2SingleAuto :
+    wireReplay Data.Store.empty singleWireBytes [1000] =
+      some ([.ok (⟨1000, 0⟩ : Data.Stream.ID).reply], storeAfterAuto, suffix) := by cbv
+
+/-! ### 11. Exact nonempty suffix when bare-* arguments are rejected
+
+When a frame is claimed by this profile (XADD with bare-* ID) but has malformed arguments
+(wrong arity — no field/value pair), `decodeFrame` returns the argument error and the exact
+remaining bytes. The suffix is nonempty because the trailing frame (PING) is still present.
+This demonstrates that the wire position advances past the malformed frame, leaving the
+exact continuation bytes for the next reader. -/
+
+-- Argv for XADD k * (missing field/value)
+private def shortArgv : List Bytes := [[0x58, 0x41, 0x44, 0x44], [0x6b], [0x2a]]
+
+set_option maxHeartbeats 8000000 in
+/-- A malformed bare-* XADD (no field/value) returns an argument error with exact nonempty
+suffix. The suffix contains the trailing PING frame. -/
+theorem decodeFrameShortArgvSuffix :
+    decodeFrame (respFrame shortArgv ++ suffix) =
+      .ok (some (.error (.wrongArity .xadd)), suffix) ∧
+    suffix ≠ [] :=
+  ⟨by cbv, List.cons_ne_nil _ _⟩
+
+set_option maxHeartbeats 8000000 in
+/-- Inline encoding of the same malformed command also returns argument error with exact
+nonempty suffix. -/
+theorem decodeFrameShortArgvInlineSuffix :
+    decodeFrame (inlineFrame shortArgv ++ suffix) =
+      .ok (some (.error (.wrongArity .xadd)), suffix) ∧
+    suffix ≠ [] :=
+  ⟨by cbv, List.cons_ne_nil _ _⟩
+
+/-! ### 12. Both-encoding end-to-end trace
+
+A single-command trace through each encoding: same wire replay result from RESP2 and
+inline frames. This is a both-encoding end-to-end witness: not separately hand-written
+typed traces, but concrete framed bytes through the full `wireReplay` pipeline. -/
+
+private def inlineWireBytes : Bytes := inlineFrame autoArgv ++ suffix
+
+set_option maxHeartbeats 16000000 in
+/-- End-to-end inline: `XADD k * f v` at time 1000 → same exact response and store as
+the RESP2 encoding. -/
+theorem wireReplayInlineSingleAuto :
+    wireReplay Data.Store.empty inlineWireBytes [1000] =
+      some ([.ok (⟨1000, 0⟩ : Data.Stream.ID).reply], storeAfterAuto, suffix) := by cbv
+
+/-- Both encodings produce the same wire replay result. -/
+theorem wireReplayBothEncodings :
+    wireReplay Data.Store.empty singleWireBytes [1000] =
+    wireReplay Data.Store.empty inlineWireBytes [1000] := by
+  rw [wireReplayResp2SingleAuto, wireReplayInlineSingleAuto]
+
 end Silmaril.Servers.Redis.StreamArgv.ClockedGenerated

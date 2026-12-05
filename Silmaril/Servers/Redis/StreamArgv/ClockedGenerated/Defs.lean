@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Servers.Redis.Data.Stream.Generated.ClockedReplay.Defs
 public import Silmaril.Servers.Redis.StreamArgv.Defs
+public import Silmaril.Servers.Redis.Wire.Defs
 
 /-!
 # Clock-aware standalone wire profile for XADD with generated IDs
@@ -114,5 +115,68 @@ inductive Spec : List Bytes → Data.Stream.Generated.Command → Prop where
       payloadSize (field :: value :: rest) ≤ maxEntryBytes →
       Spec (key :: modifier :: token :: field :: value :: rest)
         (.xadd key spec (field, value) fields true)
+
+/-! ## Wire replay: frame → decode → timestamp pairing → typed replay
+
+The wire replay composes `Wire.readFrame` (framing), `decode` (argv → command),
+explicit timestamp pairing, and `ClockedReplay.replayTrace` (typed execution).
+This is a standalone generated-only replay that uses a predefined serial order:
+decoded command `i` pairs with timestamp `i`. The count must match; a mismatch
+between the number of frames and the number of timestamps is rejected. -/
+
+/-- Decode one frame with exact remainder. Reads one frame via `Wire.readFrame`,
+then applies the top-level `decode` to the resulting argv.
+
+Returns:
+- `.error reason` when framing fails (incomplete or invalid wire bytes)
+- `.ok (none, rest)` when the argv is not claimed by this profile (not XADD with
+  generated ID)
+- `.ok (some (.error e), rest)` when the profile claims the argv but it is
+  malformed (wrong arity, odd tail, etc.)
+- `.ok (some (.ok cmd), rest)` when decoding succeeds
+
+The remainder `rest` is the exact suffix after the consumed frame, present in all
+non-framing-error cases. On argument failure, the remainder is the suffix after
+the frame that was claimed but rejected. -/
+def decodeFrame (bytes : Bytes) :
+    Except Resp.FramingError (Option (Except Error Data.Stream.Generated.Command) × Bytes) :=
+  match Wire.readFrame bytes with
+  | .error reason => .error reason
+  | .ok (argv, rest) => .ok (decode argv, rest)
+
+/-- Decode a serial log of exactly `n` frames, collecting accepted commands.
+
+Returns `some (commands, suffix)` when all `n` frames decode successfully to
+accepted XADD commands. Returns `none` when any frame has a framing error, is
+not claimed by this profile, or has an argument error. The suffix is the exact
+bytes remaining after the last consumed frame.
+
+The predefined serial order means command `i` in the output list corresponds to
+frame `i` in the wire input. -/
+def decodeLog : Bytes → Nat → Option (List Data.Stream.Generated.Command × Bytes)
+  | bytes, 0 => some ([], bytes)
+  | bytes, n + 1 => do
+    let .ok (some (.ok cmd), rest) := decodeFrame bytes | none
+    let (cmds, suffix) ← decodeLog rest n
+    return (cmd :: cmds, suffix)
+
+/-- Full wire replay: decode serial log, pair with timestamps, run typed replay.
+
+Given an initial store, wire bytes, and a list of timestamps (one per expected
+command, in execution order), this function:
+1. Decodes exactly `timestamps.length` frames from `bytes`
+2. Pairs decoded command `i` with timestamp `i` to form a `SnapshotTrace`
+3. Runs `ClockedReplay.replayTrace` on the trace
+4. Returns the response list, the final store, and the remaining wire bytes
+
+Returns `none` when decoding fails (framing error, unclaimed frame, argument
+error, or count mismatch — fewer frames than timestamps). The timestamp/command
+count is enforced by `decodeLog` using `timestamps.length`. -/
+def wireReplay (store : Data.Store) (bytes : Bytes) (timestamps : List UInt64) :
+    Option (List Data.Response × Data.Store × Bytes) := do
+  let (commands, suffix) ← decodeLog bytes timestamps.length
+  let trace : Data.Stream.Generated.ClockedReplay.SnapshotTrace := timestamps.zip commands
+  let (ops, finalStore) := Data.Stream.Generated.ClockedReplay.replayTrace store trace
+  return (ops.map State.Op.resp, finalStore, suffix)
 
 end Silmaril.Servers.Redis.StreamArgv.ClockedGenerated
