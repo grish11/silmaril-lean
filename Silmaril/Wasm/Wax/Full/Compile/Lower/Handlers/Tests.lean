@@ -1,0 +1,423 @@
+module
+
+import Silmaril.Wasm.Wax.Full.Elab.Handlers.Defs
+import Silmaril.Wasm.Wax.Full.Compile.Lower.Handlers.Defs
+meta import Silmaril.Wasm.Wax.Full.Elab.Handlers.Defs
+meta import Silmaril.Wasm.Wax.Full.Compile.Lower.Handlers.Defs
+
+/-! # Tests of the handlers lane, end to end
+
+Each function is elaborated, then lowered to the text target, and printed as unfolded
+WAT. The result is compared line by line with the output of the reference compiler. The
+fixture is `tests/wax-full/handlers/handlers.wax`, and `tests/wax-full/handlers/check.sh`
+regenerates `handlers.wat` with `wax` v0.3.0 (`--validate -f wat --unfold`). Each
+`golden` string below is that file's text for one function, indentation removed.
+
+The lane is tested on its own. Other lanes are not wired in yet, so `dispatch` is a
+local dispatcher: the handlers lane first, then a stub for an annotated `do` block (the
+control lane's), then the parent dispatcher `Elab.elabInstr` for the numeric and locals
+lanes. The parent dispatcher recurses into itself, so a handler construct nested under a
+numeric or locals construct is not reachable from these tests.
+
+The rejected bodies are the 25 bodies of `tests/wax-full/handlers/rejects.txt`, each of
+which the reference compiler rejects too. The last block of tests checks that what the
+lane does not implement is reported as such.
+-/
+
+namespace Silmaril.Wasm.Wax.Full.Lower.HandlersTests
+
+meta section
+
+open Target Elab
+
+def l : Loc := ⟨0, 0⟩
+def e (d : InstrDesc Loc) : Instr Loc := .mk d l {}
+def id (s : String) : Ident := ⟨s, l⟩
+def get (s : String) : Instr Loc := e (.get (id s))
+def int (s : String) : Instr Loc := e (.int s)
+def ref (x : String) : ValType := .ref ⟨false, .type_ (id x)⟩
+def nref (x : String) : ValType := .ref ⟨true, .type_ (id x)⟩
+def exn : ValType := .ref ⟨false, .exn⟩
+def nexn : ValType := .ref ⟨true, .exn⟩
+def ft (rs : List ValType) : FuncType := ⟨[], rs⟩
+def blk (b : List (Instr Loc)) : Located (List (Instr Loc)) := ⟨b, l⟩
+/-- `'lab: do T { … }`. -/
+def do_ (lab : Option String) (rs : List ValType) (b : List (Instr Loc)) : Instr Loc :=
+  e (.block (lab.map id) (ft rs) (blk b))
+def throw (t : String) (args : List (Instr Loc)) : Instr Loc := e (.throw (id t) args)
+/-- `recv.m(args)`. -/
+def meth (recv : Instr Loc) (m : String) (args : List (Instr Loc)) : Instr Loc :=
+  e (.call (e (.structGet recv (id m))) args)
+/-- `ns::m(args)`. -/
+def path (ns m : String) (args : List (Instr Loc)) : Instr Loc :=
+  e (.call (e (.path (id ns) (id m))) args)
+def on (i : Instr Loc) (hs : List OnClause) : Instr Loc := e (.on i hs)
+def tryT (lab : Option String) (rs : List ValType) (b : List (Instr Loc)) (cs : List Catch) :
+    Instr Loc :=
+  e (.tryTable (lab.map id) (ft rs) cs (blk b))
+def arm (tag : Option String) (isRef : Bool) (b : List (Instr Loc)) : TryCatchArm Loc :=
+  .mk (tag.map id) isRef [] (blk b)
+
+def sig (ps rs : List ValType) : FuncSig := ⟨ps, rs⟩
+
+/-- The tags and continuation types of the fixture. -/
+def henv : Handlers.Env where
+  tags := [("yield", sig [.i32] [.i32]), ("myexn", sig [.i32] []), ("e0", sig [] []),
+    ("sw", sig [] [.i32])]
+  conts := [("k0", ⟨"ft0", sig [] [.i32]⟩), ("k1", ⟨"ft1", sig [.i32] [.i32]⟩),
+    ("k2", ⟨"fsw", sig [ref "k2"] [.i32]⟩)]
+
+/-- The local dispatcher. -/
+partial def dispatch (i : Instr Loc) : ElabM TypedInstr :=
+  match Handlers.elab? henv ⟨dispatch⟩ i with
+  | some k => k
+  | none => match i.desc with
+    | .block label typ b => do
+      let rs ← Handlers.resolveAll l typ.results
+      let b' ← Handlers.withLabel label rs (Handlers.elabSeq henv ⟨dispatch⟩ b.loc #[] rs b.desc)
+      return .mk (.block label typ ⟨b', b.loc⟩) ⟨← Handlers.freshAll rs, i.info⟩ i.hints
+    | _ => Elab.elabInstr i
+
+partial def lowerD (ret : Handlers.Ret) (i : TypedInstr) : LowerM (List TInstr) :=
+  match Handlers.lower? ⟨lowerD⟩ ret i with
+  | some k => k
+  | none => match i.desc with
+    | .block label typ b => do
+      let body ← Handlers.lowerBody ⟨lowerD⟩ (ret.push label) b.desc
+      return [.block (label.map (·.desc)) (blockType (← read).info.remap typ) body]
+    | _ => Lower.lowerInstr i
+
+/-! ## A WAT printer for the instructions these tests produce -/
+
+def showIdx : TIdx → String | .id s => "$" ++ s | .num n => toString n
+def showHeap : Target.HeapType TIdx → String
+  | .exn => "exn" | .cont => "cont" | .type x => showIdx x | .exact x => "(exact " ++ showIdx x ++ ")"
+  | _ => "?"
+def showVT : TValType → String
+  | .i32 => "i32" | .i64 => "i64" | .f32 => "f32" | .f64 => "f64"
+  | .ref ⟨true, .exn⟩ => "exnref" | .ref ⟨true, .cont⟩ => "contref"
+  | .ref ⟨n, h⟩ => "(ref " ++ (if n then "null " else "") ++ showHeap h ++ ")"
+  | _ => "?"
+def showBT : Option (BlockType Spelling.text) → String
+  | none => ""
+  | some (.valType t) => " (result " ++ showVT t ++ ")"
+  | some (.typeUse (_, some f)) => " (result " ++ " ".intercalate (f.results.toList.map showVT) ++ ")"
+  | _ => " ?"
+def lbl : Option String → String | some s => " $" ++ s | none => ""
+def showCatch : Target.Catch Spelling.text → String
+  | .catch t x => s!"(catch {showIdx t} {showIdx x})"
+  | .catchRef t x => s!"(catch_ref {showIdx t} {showIdx x})"
+  | .catchAll x => s!"(catch_all {showIdx x})"
+  | .catchAllRef x => s!"(catch_all_ref {showIdx x})"
+def showOn : Target.OnClause Spelling.text → String
+  | .onLabel t x => s!" (on {showIdx t} {showIdx x})"
+  | .onSwitch t => s!" (on {showIdx t} switch)"
+
+partial def lines : TInstr → List String
+  | .block lb t b => ("block" ++ lbl lb ++ showBT t) :: b.flatMap lines ++ ["end"]
+  | .tryTable lb t cs b =>
+    ("try_table" ++ lbl lb ++ showBT t) :: cs.map showCatch ++ b.flatMap lines ++ ["end"]
+  | .try lb t b cs ca =>
+    ("try" ++ lbl lb ++ showBT t) :: b.flatMap lines ++
+      cs.flatMap (fun (x, h) => ("catch " ++ showIdx x) :: h.flatMap lines) ++
+      ((ca.map fun h => "catch_all" :: h.flatMap lines).getD []) ++ ["end"]
+  | .throw t => ["throw " ++ showIdx t]
+  | .throwRef => ["throw_ref"]
+  | .br x => ["br " ++ showIdx x]
+  | .contNew t => ["cont.new " ++ showIdx t]
+  | .contBind a b => [s!"cont.bind {showIdx a} {showIdx b}"]
+  | .suspend t => ["suspend " ++ showIdx t]
+  | .resume t hs => ["resume " ++ showIdx t ++ String.join (hs.map showOn)]
+  | .resumeThrow t x hs => [s!"resume_throw {showIdx t} {showIdx x}" ++ String.join (hs.map showOn)]
+  | .resumeThrowRef t hs => ["resume_throw_ref " ++ showIdx t ++ String.join (hs.map showOn)]
+  | .switch t x => [s!"switch {showIdx t} {showIdx x}"]
+  | .localGet x => ["local.get " ++ showIdx x]
+  | .const (.i32 s) => ["i32.const " ++ s]
+  | _ => ["?"]
+
+/-- Elaborate and lower one function, and print it as upstream does (unfolded). -/
+def compile (name : String) (params : List (String × ValType)) (results : List ValType)
+    (body : List (Instr Loc)) : String :=
+  let prog : ElabM (List TypedInstr) := withScope do
+    for (n, t) in params do
+      bindLocal n (← fresh (.valtype (← resolveValType l t))) l
+    let rs ← Handlers.resolveAll l results
+    Handlers.elabSeq henv ⟨dispatch⟩ l #[] rs body
+  match Elab.run {} prog with
+  | .error d => "elab error: " ++ d.message
+  | .ok (typed, store) =>
+    let st0 : LState := params.foldl (fun s (n, _) =>
+      let (w, ns) := s.ns.add n; { s with ns, locals := (n, w) :: s.locals }) {}
+    match ((typed.mapM (lowerD {})).run ⟨store, {}⟩).run st0 with
+    | .error m => "lower error: " ++ m
+    | .ok (code, _) =>
+      let ps := String.join (params.map fun (n, t) => s!" (param ${n} {showVT (valType _root_.id t)})")
+      let rs := if results.isEmpty then "" else
+        " (result " ++ " ".intercalate (results.map (showVT ∘ valType _root_.id)) ++ ")"
+      "\n".intercalate ((s!"(func ${name}" ++ ps ++ rs) :: code.flatten.flatMap lines ++ [")"])
+
+/-- The reference text with its indentation removed. -/
+def golden (s : String) : String :=
+  "\n".intercalate ((s.trimAscii.toString.splitOn "\n").map fun x => x.trimAscii.toString)
+
+def elabError (r : String) : Bool := r.startsWith "elab error"
+
+/-! ## Accepted functions, against the reference compiler -/
+
+#guard compile "t_suspend" [("x", .i32)] [.i32]
+    [e (.suspend (id "yield") [get "x"])] == golden "
+(func $t_suspend (param $x i32) (result i32)
+  local.get $x
+  suspend $yield
+)"
+
+#guard compile "t_new" [("f", ref "ft1")] [ref "k1"]
+    [path "k1" "new" [get "f"]] == golden "
+(func $t_new (param $f (ref $ft1)) (result (ref $k1))
+  local.get $f
+  cont.new $k1
+)"
+
+#guard compile "t_bind" [("c", ref "k1")] [ref "k0"]
+    [path "k0" "bind" [int "7", get "c"]] == golden "
+(func $t_bind (param $c (ref $k1)) (result (ref $k0))
+  i32.const 7
+  local.get $c
+  cont.bind $k1 $k0
+)"
+
+#guard compile "t_resume" [("c", ref "k0")] [.i32]
+    [meth (get "c") "resume" []] == golden "
+(func $t_resume (param $c (ref $k0)) (result i32)
+  local.get $c
+  resume $k0
+)"
+
+#guard compile "t_resume_args" [("c", ref "k1"), ("x", .i32)] [.i32]
+    [meth (get "c") "resume" [get "x"]] == golden "
+(func $t_resume_args (param $c (ref $k1)) (param $x i32) (result i32)
+  local.get $x
+  local.get $c
+  resume $k1
+)"
+
+#guard compile "t_resume_throw" [("c", ref "k0")] [.i32]
+    [meth (get "c") "resume_throw" [e (.call (get "myexn") [int "8"])]] == golden "
+(func $t_resume_throw (param $c (ref $k0)) (result i32)
+  i32.const 8
+  local.get $c
+  resume_throw $k0 $myexn
+)"
+
+#guard compile "t_resume_throw_ref" [("c", ref "k0"), ("e", nexn)] [.i32]
+    [meth (get "c") "resume_throw_ref" [get "e"]] == golden "
+(func $t_resume_throw_ref (param $c (ref $k0)) (param $e exnref) (result i32)
+  local.get $e
+  local.get $c
+  resume_throw_ref $k0
+)"
+
+#guard compile "t_on" [("c", ref "k0")] [.i32, ref "k1"]
+    [do_ (some "h") [.i32, ref "k1"] [on (meth (get "c") "resume" []) [.onLabel (id "yield") (id "h"), .onSwitch (id "sw")], throw "e0" []]] == golden "
+(func $t_on (param $c (ref $k0)) (result i32 (ref $k1))
+  block $h (result i32 (ref $k1))
+    local.get $c
+    resume $k0 (on $yield $h) (on $sw switch)
+    throw $e0
+  end
+)"
+
+#guard compile "t_switch" [("c", ref "k2")] [ref "k2"]
+    [meth (get "c") "switch" [e (.labelled (id "tag") (get "sw"))]] == golden "
+(func $t_switch (param $c (ref $k2)) (result (ref $k2))
+  local.get $c
+  switch $k2 $sw
+)"
+
+#guard compile "t_throw" [("x", .i32)] []
+    [throw "myexn" [get "x"]] == golden "
+(func $t_throw (param $x i32)
+  local.get $x
+  throw $myexn
+)"
+
+#guard compile "t_rethrow" [("e", exn)] []
+    [e (.throwRef (get "e"))] == golden "
+(func $t_rethrow (param $e (ref exn))
+  local.get $e
+  throw_ref
+)"
+
+#guard compile "t_try" [("x", .i32)] [.i32]
+    [do_ (some "h") [.i32] [tryT none [] [throw "myexn" [get "x"]] [.catch (id "myexn") (id "h")], int "0"]] == golden "
+(func $t_try (param $x i32) (result i32)
+  block $h (result i32)
+    try_table
+      (catch $myexn $h)
+      local.get $x
+      throw $myexn
+    end
+    i32.const 0
+  end
+)"
+
+#guard compile "t_try_ref" [("x", .i32)] [.i32, exn]
+    [do_ (some "h") [.i32, exn] [tryT none [] [throw "myexn" [get "x"]] [.catchRef (id "myexn") (id "h")], throw "e0" []]] == golden "
+(func $t_try_ref (param $x i32) (result i32 (ref exn))
+  block $h (result i32 (ref exn))
+    try_table
+      (catch_ref $myexn $h)
+      local.get $x
+      throw $myexn
+    end
+    throw $e0
+  end
+)"
+
+#guard compile "t_try_all" [("x", .i32)] [.i32]
+    [do_ (some "h") [] [tryT none [.i32] [get "x"] [.catch (id "e0") (id "h"), .catchAll (id "h")], throw "e0" []], int "1"] == golden "
+(func $t_try_all (param $x i32) (result i32)
+  block $h
+    try_table (result i32)
+      (catch $e0 $h)
+      (catch_all $h)
+      local.get $x
+    end
+    throw $e0
+  end
+  i32.const 1
+)"
+
+#guard compile "t_try_all_ref" [] [exn]
+    [do_ (some "h") [exn] [tryT none [] [throw "e0" []] [.catchAllRef (id "h")], throw "e0" []]] == golden "
+(func $t_try_all_ref (result (ref exn))
+  block $h (result (ref exn))
+    try_table
+      (catch_all_ref $h)
+      throw $e0
+    end
+    throw $e0
+  end
+)"
+
+#guard compile "t_legacy" [("k", .i32)] [.i32]
+    [e (.try_ none (ft [.i32]) (blk [get "k"]) [(id "e0", blk [int "1"])] (some (blk [int "0"])))] == golden "
+(func $t_legacy (param $k i32) (result i32)
+  try (result i32)
+    local.get $k
+  catch $e0
+    i32.const 1
+  catch_all
+    i32.const 0
+  end
+)"
+
+#guard compile "t_struct" [("k", .i32)] [.i32]
+    [e (.tryCatch none (ft [.i32]) (blk [get "k"]) [arm (some "e0") false [int "0"], arm (some "myexn") false []])] == golden "
+(func $t_struct (param $k i32) (result i32)
+  block $join (result i32)
+    block $catch_1 (result i32)
+      block $catch
+        try_table (result i32)
+          (catch $e0 $catch)
+          (catch $myexn $catch_1)
+          local.get $k
+        end
+        br $join
+      end
+      i32.const 0
+    end
+  end
+)"
+
+/-! ## Rejected bodies
+
+Numbered as in `tests/wax-full/handlers/rejects.txt`; the reference compiler rejects each. -/
+
+-- 1. A `try_table`'s catches are resolved outside it: its own label is not in scope.
+#guard elabError <| compile "a" [] [.i32]
+  [do_ (some "h") [.i32] [tryT (some "t") [.i32] [int "0"] [.catch (id "e0") (id "t")]]]
+-- 2–4. `throw` operands: count and type.
+#guard elabError <| compile "a" [] [] [throw "myexn" []]
+#guard elabError <| compile "a" [] [] [throw "myexn" [int "1", int "2"]]
+#guard compile "a" [("x", .i64)] [] [throw "myexn" [get "x"]] ==
+  "elab error: This expression has type 'i64' but is expected to have type 'i32'."
+-- 5. A catch delivers more values than its target takes.
+#guard elabError <| compile "a" [] []
+  [do_ (some "h") [] [tryT none [] [e .nop] [.catch (id "myexn") (id "h")]]]
+-- 6. A tag with results is not an exception.
+#guard elabError <| compile "a" [] [] [throw "yield" [int "1"]]
+-- 7. `on` is only accepted on the resume family.
+#guard elabError <| compile "a" [("x", .i32)] [.i32]
+  [on (e (.binOp ⟨.add, l⟩ (get "x") (int "1"))) [.onSwitch (id "sw")]]
+-- 8. An abstract `&?cont` receiver cannot supply the type immediate.
+#guard elabError <| compile "a" [("c", .ref ⟨true, .cont⟩)] [.i32] [meth (get "c") "resume" []]
+-- 9. `switch` needs its tag.
+#guard elabError <| compile "a" [("c", ref "k0")] [.i32] [meth (get "c") "switch" []]
+-- 10. `resume_throw` takes its tag call-style.
+#guard elabError <| compile "a" [("c", ref "k0"), ("x", .i32)] [.i32]
+  [meth (get "c") "resume_throw" [get "x"]]
+-- 11. `k1::bind` from `k0`: the result would take more parameters.
+#guard elabError <| compile "a" [("c", ref "k0")] [ref "k1"] [path "k1" "bind" [get "c"]]
+-- 12. A handler label must take the tag's parameters and a continuation.
+#guard elabError <| compile "a" [("c", ref "k0")] [.i32]
+  [do_ (some "h") [.i32] [on (meth (get "c") "resume" []) [.onLabel (id "yield") (id "h")]]]
+-- 13. A `switch` handler's tag takes no parameters.
+#guard elabError <| compile "a" [("c", ref "k0")] [.i32]
+  [on (meth (get "c") "resume" []) [.onSwitch (id "myexn")]]
+-- 14. Structured `try`: arm `k`'s completion must be arm `k+1`'s entry.
+#guard elabError <| compile "a" [("k", .i32)] [.i32]
+  [e (.tryCatch none (ft [.i32]) (blk [get "k"]) [arm (some "myexn") false [], arm (some "e0") false [int "0"]])]
+-- 15. A legacy handler must produce the try's result.
+#guard elabError <| compile "a" [("k", .i32)] [.i32]
+  [e (.try_ none (ft [.i32]) (blk [get "k"]) [(id "e0", blk [])] none)]
+-- 16. `throw_ref` takes an `exnref`.
+#guard elabError <| compile "a" [("x", .i32)] [] [e (.throwRef (get "x"))]
+-- 17. `k1::` has only `new` and `bind`.
+#guard elabError <| compile "a" [("c", ref "k1")] [ref "k1"] [path "k1" "renew" [get "c"]]
+-- 18. A resume takes the continuation's parameters.
+#guard elabError <| compile "a" [("c", ref "k1")] [.i32] [meth (get "c") "resume" []]
+-- 19. `catch_all` delivers nothing; the target expects `&exn`.
+#guard elabError <| compile "a" [] [exn]
+  [do_ (some "h") [exn] [tryT none [] [throw "e0" []] [.catchAll (id "h")], throw "e0" []]]
+-- 20–22. Unbound tag and labels.
+#guard elabError <| compile "a" [] [] [throw "nope" []]
+#guard elabError <| compile "a" [] [] [do_ (some "h") [] [tryT none [] [e .nop] [.catch (id "e0") (id "nope")]]]
+#guard elabError <| compile "a" [("c", ref "k0")] [.i32]
+  [on (meth (get "c") "resume" []) [.onLabel (id "sw") (id "nope")]]
+-- 23. `cont.new` needs a reference to the continuation's function type (reported as a gc-lane gap, see below).
+#guard elabError <| compile "a" [("f", ref "ft0")] [ref "k1"] [path "k1" "new" [get "f"]]
+-- 24. The `switch` tag must take no parameters and match both continuations.
+#guard elabError <| compile "a" [("c", ref "k2")] [ref "k2"]
+  [meth (get "c") "switch" [e (.labelled (id "tag") (get "yield"))]]
+-- 25. A structured `try` arm cannot catch a tag with results.
+#guard elabError <| compile "a" [] [] [e (.tryCatch none (ft []) (blk [e .nop]) [arm (some "yield") false []])]
+
+/-! ## What the lane reports as not implemented -/
+
+-- Block-result inference (control lane): an unannotated `try` that leaves a value. Upstream
+-- infers `i32` here in expression position; in statement position it rejects it too.
+#guard compile "a" [("x", .i32)] [] [tryT none [] [get "x"] []] ==
+  "elab error: This value remains on the stack."
+-- Subtyping between two declared non-continuation types (gc lane). Case 23 above is
+-- rejected this way, not with upstream's type error.
+#guard compile "a" [("f", ref "ft0")] [ref "k1"] [path "k1" "new" [get "f"]] ==
+  "elab error: subtyping `&ft0 ≤ &?ft1` between declared types is not elaborated yet (gc lane)"
+-- A continuation type is only below `cont`: decided here, without the gc lane.
+#guard compile "a" [("c", ref "k0")] [.i32] [meth (get "c") "resume_throw_ref" [get "c"]] ==
+  "elab error: This expression has type '&k0' but is expected to have type '&?exn'."
+-- Block parameters (control lane).
+#guard compile "a" [] [] [e (.tryTable none ⟨[⟨(none, .i32), l⟩], []⟩ [] (blk []))] ==
+  "elab error: a `try` with block parameters is not elaborated yet (control lane)"
+
+/-! ## Labels: the function's result label, and capture avoidance -/
+
+-- A branch to the function's result label is its depth; other labels keep their names.
+#guard (Handlers.Ret.push { return_ := some ("f", 0) } (some (id "h"))).label (id "f") == .num 1
+#guard (Handlers.Ret.push { return_ := some ("f", 0) } (some (id "f"))).label (id "f") == .id "f"
+-- A structured `try` inside blocks named `catch` and `join` picks fresh names.
+#guard Handlers.freshTryLabels ["catch", "join", "catch_1"] 2 == some (["catch1", "catch_11"], "join1")
+
+end
+
+end Silmaril.Wasm.Wax.Full.Lower.HandlersTests
