@@ -439,8 +439,10 @@ open.
     `h →es→ h'` read off `P_PO(c)` gives `(encodeOn D h [], encodeOn D h' []) ∈
     c.exec` for every finite `D` containing its locations (`scRun_mem_exec`). It
     composes the immediate-flush witness, the FIFO bridge and
-    `mem_exec_of_ptso`. Parallel commands, non-chain pomsets and the converse are
-    open.
+    `mem_exec_of_ptso`. Top-level `c₁ ∥ c₂` with `SeqChain` components
+    ([`SparcTsoSC.ExecPar`][sc-exec-par], `scRun_par_mem_exec`) feeds a two-thread
+    immediately flushed run to `mem_exec_par_of_run` unchanged. Nested `∥`, non-chain
+    pomsets and the converse are open.
   * Scope. These results are operational soundness of the denotation: every
     linearisation of a `P_T` pomset is a run of the machine, subject to
     `ReadsShared`. The command-level converse is not claimed: that every machine
@@ -489,6 +491,7 @@ open.
 [sc-fifo]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/Fifo/Thms.lean
 [sc-ptso]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/Ptso/Thms.lean
 [sc-exec]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/Exec/Thms.lean
+[sc-exec-par]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/ExecPar/Thms.lean
 [fifo-defs]: ../../Silmaril/X86/MemoryModel/SparcTsoFifo/Defs.lean
 [fifo-thms]: ../../Silmaril/X86/MemoryModel/SparcTsoFifo/Thms.lean
 [fifo-fp-thms]: ../../Silmaril/X86/MemoryModel/SparcTsoFifoFootprint/Thms.lean
