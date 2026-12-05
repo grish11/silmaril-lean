@@ -1214,9 +1214,16 @@ def observeReturnedClassIs (space : Namespace) (heap : Heap) (receiver : Value) 
     | .defined error => .ofCall (callbackError reached error)
     | _ => .directCallFault .unsupportedStockClassReceiver
 
-def observeCallAssertionIn (space : Namespace) (context : CallContext)
-    (plan : CallAssertionPlan) : Effect × Heap :=
-  let (result, calls, heap) := observeArgumentIn space context plan.call
+/-- Only flat nullary calls followed by one stock numeric literal equality
+may use the escaped operand route at a module assertion boundary. -/
+def escapedNumericAssertion (plan : CallAssertionPlan) : Bool :=
+  match plan.call, plan.test with
+  | .call _ [], .equal (.literal expected) => expected.asInt?.isSome
+  | _, _ => false
+
+def settleCallAssertion (space : Namespace) (context : CallContext) (plan : CallAssertionPlan)
+    (observed : Except ModuleFailure Value × List CallEvent × Heap) : Effect × Heap :=
+  let (result, calls, heap) := observed
   let equal (compare : Core.Closure.Value → Core.Closure.Value → Except Core.Closure.Failure Core.Closure.Value)
       (left right : Value) : Except ModuleFailure Value := do
     let some first := ordinaryValue? left | throw .unsupported
@@ -1237,6 +1244,11 @@ def observeCallAssertionIn (space : Namespace) (context : CallContext)
   let (test, receipts, reached) := observation
   let checked := test.bind fun value => (assertTruthAs true value reached).mapError ModuleFailure.ofCall
   (⟨checked.map (fun _ => none), receipts, none⟩, reached)
+
+def observeCallAssertionIn (space : Namespace) (context : CallContext)
+    (plan : CallAssertionPlan) (moduleBoundary : Bool := false) : Effect × Heap :=
+  settleCallAssertion space context plan
+    (observeArgumentIn space context plan.call (moduleBoundary && escapedNumericAssertion plan))
 
 def observeArgumentsIn (space : Namespace) (context : CallContext) (arguments : List Argument)
     (allowEscaped : Bool := false) : Except ModuleFailure (List Value) × List CallEvent × Heap :=
@@ -1935,7 +1947,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
       let (value, reached) := context.heap.materializeModuleTuple items contents trackClosed
       (⟨.ok (some (name, seededValue value)), [], none⟩, reached)
   | .assertNot operand => (assertOperand space operand false context.heap, context.heap)
-  | .assertCall plan => finishGlobalWrites space (observeCallAssertionIn space context plan)
+  | .assertCall plan => finishGlobalWrites space (observeCallAssertionIn space context plan true)
   | .assertIntegerBuiltin test => (assertIntegerBuiltin space test, context.heap)
   | .assertBoolIdentity test => (assertBoolIdentity space test, context.heap)
   | .assertListConstruction test => ((evaluateListConstruction space lists test).effect, context.heap)

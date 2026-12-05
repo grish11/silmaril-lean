@@ -980,6 +980,38 @@ theorem observeArgumentIn_escapedZero {space : Namespace} {context : CallContext
     admitted]
   rfl
 
+/-- A live escaped nullary callee uses one Ordinary invocation. The
+module comparison receives its result, receipts, and actual reached heap. -/
+theorem effect_escapedNumericAssertion {scope : Source.Scope} {space : Namespace} {context : CallContext}
+    {name : String} {closure : Function} {expected : Core.Closure.Value}
+    (found : space.lookupGlobal name = some (.function closure))
+    (admitted : context.acceptsEscapedArgument closure 0 = true)
+    (numeric : expected.asInt?.isSome = true) :
+    effect space context (.assertCall (scope := scope) ⟨.call name [], .equal (.literal expected)⟩) =
+      finishGlobalWrites space (settleCallAssertion space context ⟨.call name [], .equal (.literal expected)⟩
+        (argumentObservation name (observeDirectCall space (ordinaryCall space context closure [])))) := by
+  unfold effect observeCallAssertionIn
+  simp only [escapedNumericAssertion, numeric, Bool.true_and]
+  rw [observeArgumentIn_escapedZero found admitted]
+  cases observeDirectCall space (ordinaryCall space context closure []) with
+  | mk observed heap => cases observed <;> rfl
+
+/-- The comparison is not evaluated after an earlier call error, fault or cutoff. -/
+theorem settleCallAssertion_error (space : Namespace) (context : CallContext) (plan : CallAssertionPlan)
+    (error : ModuleFailure) (calls : List CallEvent) (heap : Core.Closure.Heap) :
+    settleCallAssertion space context plan (.error error, calls, heap) = (⟨.error error, calls, none⟩, heap) := rfl
+
+/-- On the shared scalar domain the Seeded continuation uses the very same
+comparison as the Ordinary `scalarEquality` operand. -/
+theorem settleCallAssertion_scalarSuccess (space : Namespace) (context : CallContext) (name : String)
+    (left right : Core.Module.Value) (calls : List CallEvent) (heap : Core.Closure.Heap) :
+    settleCallAssertion space context ⟨.call name [], .equal (.literal (Run.embed right))⟩
+        (.ok (seededValue (Run.embed left)), calls, heap) =
+      let compared := ((Run.embed left).compareScalar (Run.embed right)).map seededValue |>.mapError (fun _ => ModuleFailure.unsupported)
+      let checked := compared.bind fun value => (assertTruthAs true value heap).mapError ModuleFailure.ofCall
+      (⟨checked.map (fun _ => none), calls, none⟩, heap) := by
+  cases left <;> cases right <;> rfl
+
 theorem invokePublishedArgument_admitted {space : Namespace} {context : CallContext}
     {closure : Function} {operands : List Core.Module.Functions.Operand} {values : List Value}
     (published : closure ∈ context.published) (bounded : factoryOperands values = some operands) :
