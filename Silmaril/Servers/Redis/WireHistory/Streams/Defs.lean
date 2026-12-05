@@ -16,6 +16,9 @@ abbrev Error := Sum SortedSets.Error StreamArgv.Error
 def decode : List Bytes → Except Error Request :=
   WireHistory.routeWith SortedSets.decode StreamArgv.decode Sum.inl Sum.inr
 
+def decodeGenerated : List Bytes → Except Error Request :=
+  WireHistory.routeWith SortedSets.decode StreamArgv.decodeWithGenerated Sum.inl Sum.inr
+
 inductive Parses : List Bytes → Request → Prop where
   | inherited {argv request} : SortedSets.Parses argv request → Parses argv (.inl request)
   | stream {argv request} : StreamArgv.Parses argv request → Parses argv (.inr request)
@@ -34,5 +37,9 @@ def atomic (limits : Limits) : State.Atomic Data.Store Request Response :=
 def wireReplay (limits : Limits) : Data.Store → List WireHistory.ClientLog →
     (Nat → Response) → List Nat → Outcome Request Response → Prop :=
   WireHistory.wireReplayWith decode (observedStep limits)
+
+def wireReplayGenerated (limits : Limits) : Data.Store → List WireHistory.ClientLog →
+    (Nat → Response) → List Nat → Outcome Request Response → Prop :=
+  WireHistory.wireReplayWith decodeGenerated (observedStep limits)
 
 end Silmaril.Servers.Redis.WireHistory.Streams
