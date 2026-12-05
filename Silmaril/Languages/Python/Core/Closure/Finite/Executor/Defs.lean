@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Languages.Python.Core.Closure.Executor.ClassPrepare.Defs
+public import Silmaril.Languages.Python.Core.Closure.Executor.ClassNew.Defs
 public import Silmaril.Languages.Python.Core.Closure.Finite.Dispatch.Defs
 
 /-! # Finite presentation of the positional closure executor -/
@@ -254,6 +254,16 @@ def runClassPrepare {layout : Layout} (rows : CodeRows) (globals : GlobalLookup)
     let (events, after) := runPrefixWith rows globals builder fuel
       (.running ⟨reached, frame⟩ (invocation.body layout) [])
     Closure.Executor.ClassPrepare.settle invocation (events, after.project)
+
+def runClassNew {layout : Layout} (rows : CodeRows) (globals : GlobalLookup) (frame : Frame layout)
+    (input : Closure.Executor.ClassNew.Input) (fuel : Nat) (heap : HeapTable) :
+    List Event × Closure.Executor.ClassNew.Outcome :=
+  match input.prepareWith preparation rows.project heap with
+  | .error failure reached => ([], .failed reached.project failure)
+  | .ok invocation reached =>
+    let (events, after) := runPrefixWith rows globals .stock fuel
+      (.running ⟨reached, frame⟩ (invocation.body layout) [])
+    Closure.Executor.ClassNew.settle input (events, after.project)
 
 abbrev runPrefixIn (rows : CodeRows) (globals : GlobalLookup) := runPrefixWith rows globals .missing
 

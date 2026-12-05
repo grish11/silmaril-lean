@@ -24,6 +24,7 @@ structure Binding where
 
 structure Invocation where
   binding : Binding
+  className : String
   arguments : List Value
 
 /-- Exactly the raw function was fetched from the live class. The selected
@@ -71,8 +72,8 @@ def buildInvocationWith {H : Type} (ops : Preparation H) (heap : H) (name : Stri
   if binding.hook.keywordCollector.isSome then
     let object : Object := ⟨(ops.project heap).next⟩
     let after := ops.allocate heap (.dictionaryData binding.forwarded)
-    .ok ⟨binding, positional ++ [.dictionary object]⟩ after
-  else .ok ⟨binding, positional⟩ heap
+    .ok ⟨binding, name, positional ++ [.dictionary object]⟩ after
+  else .ok ⟨binding, name, positional⟩ heap
 
 /-- A missing builder precedes header reads. Every keyword expression is
 then evaluated once in source order, even if the reached metaclass or
