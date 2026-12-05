@@ -193,7 +193,7 @@ def fnE (n : String) (attrs : List Attribute) (ps : List (String × ValType) := 
   "0-0: Only constant expressions are allowed here."
 
 -- An unsupported field is reported, not dropped; a type error names its location.
-#guard ((lowerModule (demo ++ [fld (.data none .passive [] [])])).toOption).isNone
+#guard ((lowerModule (demo ++ [fld (.conditional (.and []) ⟨[], l⟩ none)])).toOption).isNone
 #guard match lowerModule [fld (.func (id "f") none (some (sig [] [.i32])) (none, [flt "1.5"]) [])] with
   | .error m => m.endsWith "type mismatch"
   | .ok _ => false
