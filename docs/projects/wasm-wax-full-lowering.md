@@ -1136,7 +1136,11 @@ visit order, so the theorems are about the production `collect` and `apply`:
 Not covered: the step from atom-level region completeness to whole conditions (`eval` is
 `partial`), parity of the representative count with upstream's runs, and the position of
 upstream's truncation. Guards on a module annotation's attributes are not visited, so
-`apply` leaves them unchanged; whether that matches upstream is not checked here.
+`apply` leaves them unchanged. No source can write one: upstream's inner-attribute
+grammar (`parser.mly` 877–883) has no guard, `Parse` matches it, and both reject
+`#![module = "m", if(a)]` (`Conditions.Traversal.Tests`). Instruction-hint guards are
+dropped by both parsers (upstream `hint_of_attr`). The visit order is pinned against the
+previous `partial` traversal by nested fixtures (`Conditions.Traversal.Tests`).
 
 **Diagnostic precedence and reachability**, differential-checked against `wax` v0.3.0 in
 all three modes: `-f wat`, `-f wat --desugar` and `-f wasm` (`Pipeline.Tests` pins one

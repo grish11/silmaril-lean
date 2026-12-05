@@ -492,7 +492,11 @@ offsets, element initializers and table initializers (at any depth of instructio
 including inside other `#[if]` branches), and the guards of the attributes of functions,
 globals, tags, memories, data and element segments, tables and imports, with the
 statement-level guards inside those attributes' values. It does not hold the guards of a
-module annotation `#![…]`'s attributes. -/
+module annotation `#![…]`'s attributes. No parsed module has one: the inner-attribute
+grammar has no guard (upstream `parser.mly` 877–883 sets `attr_guard = None`, and so does
+`Parse`), so the exclusion matters only for a synthesized AST. A guard on an instruction
+hint (`#[likely, if(c)]`) is dropped by the parser, as upstream's `hint_of_attr` drops
+it, and is not in the AST at all. -/
 
 mutual
 

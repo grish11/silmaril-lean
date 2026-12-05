@@ -42,7 +42,8 @@ are the functions the pipeline runs):
 * `collect_eq_occModule`: `collect m` is `occModule m`, a total specification listing
   each visited condition in source order. That is the occurrence domain: field-level
   conditionals at any depth, statement-level `#[if]` guards in every instruction position
-  `mapModuleM` visits, and attribute guards (except a module annotation's).
+  `mapModuleM` visits, and attribute guards (except a module annotation's, which the
+  grammar cannot express: see `occModule`).
 * `mapModule_congr`, `apply_congr`, `apply_eq_of_outcomes`: two rewritings that agree on
   every occurrence give the same module, so two configurations with equal outcome
   vectors over `collect m` give the same `apply`d module, and so the same result in any
