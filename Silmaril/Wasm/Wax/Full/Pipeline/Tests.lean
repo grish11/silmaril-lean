@@ -827,6 +827,15 @@ def addSrc : String := "#[export = \"add\"]\nfn add(x: i32, y: i32) -> i32 { x +
       (compile {} addSrc.toUTF8).toOption.isSome
   | .error _ => false
 
+-- A function body sees globals defined after it, as upstream (its `globals` pass types
+-- every global before any body); an initializer still sees only earlier globals. The
+-- bytes are `wax` v0.3.0's (`wax p.wax -o p.wasm`).
+#guard run "#[export = \"f\"]\nfn f() -> i32 { g; }\nconst g: i32 = 1;\n" ==
+  "0061736d010000000105016000017f030201000606017f0041010b070501016600000a0601040023000b0011046e616d65010401000166070401000167"
+#guard match compile {} "const a: i32 = b;\nconst b: i32 = 1;\n".toUTF8 with
+  | .error (.typing m) => (m.splitOn "unbound variable `b`").length == 2
+  | _ => false
+
 -- A syntax error is reported by the front end.
 #guard match compile {} "fn f( {".toUTF8 with
   | .error (.parse _) => true
