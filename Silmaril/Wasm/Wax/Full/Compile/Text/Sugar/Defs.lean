@@ -11,14 +11,26 @@ Plain WAT and the binary path both expand the **whole module** first, before dec
 referenced functions or anything else. So both see the same instructions, and neither
 has a per-instruction rule.
 
-**Invariant (`check`).** An expansion is accepted only in the shape the production
-lowering emits (`Lower/Body/Defs.lean` for characters, `Lower/GC/Defs.lean` for string
-arrays):
+**Invariant (`check`).** An expansion is accepted only in the following shape, modelled
+on what the production lowering emits (`Lower/Body/Defs.lean` for characters,
+`Lower/GC/Defs.lean` for string arrays):
 - a **character** `c` expands to exactly `i32.const n`, with `n` the decimal code point
   of `c`;
 - a **string** expands to `k` constants `i32.const n₁ … i32.const nₖ` in decimal, then
-  `array.new_fixed $t k`. The `nᵢ` are the bytes of the literal, or its UTF-16 code units
-  (an `i16` array). When the form names a type, `$t` is that type.
+  `array.new_fixed $t k`. The `nᵢ` are either the bytes of the literal or its UTF-16 code
+  units. When the form names a type, `$t` is that type.
+
+**What `check` does not establish.** It is a shape check, not a check against the
+module's types:
+- it accepts bytes or UTF-16 units without looking at `$t`'s element width (`i8` or
+  `i16`);
+- when the form names no type (`ty = none`), it does not check that `$t` is the actual
+  default string type.
+
+That is enough for what is claimed here, which is about the supplied expansion only: plain
+WAT and binary output are those of the expansion alone. Agreement of the expansion with
+the source literal — its inferred or default type, and the encoding that type's width
+selects — is an **obligation of the lowering**, not a checked invariant.
 
 **Hints.** A hint on a character applies to its one instruction. A hint on a string,
 whose expansion is several instructions, is rejected: no instruction would carry it
@@ -83,7 +95,7 @@ where
 /-- The module with every Wax notation replaced by its expansion. -/
 def expand (m : Text.Module) : Text.Module := { m with fields := m.fields.map field }
 
-/-! ## The production invariant -/
+/-! ## The shape invariant (see the module doc for what it does not check) -/
 
 /-- The UTF-16 code units of a string. -/
 def utf16 (s : String) : List Nat :=
@@ -116,7 +128,7 @@ mutual
 
 def checkInstr : TInstr → Except String Unit
   | .sugar _ f e => if wellFormed f e then pure () else
-      throw "a (@string …)/(@char …) expansion is not in the lowering's shape"
+      throw "a (@string …)/(@char …) expansion is not in the accepted shape"
   | .hinted _ (.sugar _ (.string ..) _) =>
       throw "a hint on (@string …) has no instruction to attach to"
   | .hinted _ i => checkInstr i

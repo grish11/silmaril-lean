@@ -270,10 +270,10 @@ def expanded (m : Target.Text.Module) : Target.Text.Module := SugarExpand.expand
   renderM .plain m == renderM .plain (expanded m) && bytesM m == bytesM (expanded m) &&
   renderM .wax m != renderM .wax (expanded m)
 
-/-! ## The production invariant (`SugarExpand.check`)
+/-! ## The shape invariant (`SugarExpand.check`)
 
 Every output — Wax WAT, plain WAT and binary — accepts a notation only when its expansion
-has the lowering's shape. Each malformed node below is refused by all three, so no output
+has the accepted shape. Each malformed node below is refused by all three, so no output
 can disagree with another about what the node means. -/
 
 def refused (m : Target.Text.Module) : Bool :=

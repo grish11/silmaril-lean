@@ -241,12 +241,18 @@ upstream's text-only `String` and `Char`:
   default string type, or `char (c : Char)`.
 - `expansion` is what `--desugar` and binary output contain.
 
-**The invariant.** `SugarExpand.check` accepts a node only in the shape the production
-lowering emits (`Lower/Body/Defs.lean` for characters, `Lower/GC/Defs.lean` for string
-arrays):
+**The invariant.** `SugarExpand.check` accepts a node only in the following shape,
+modelled on what the production lowering emits (`Lower/Body/Defs.lean` for characters,
+`Lower/GC/Defs.lean` for string arrays):
 - a character `c`: exactly `i32.const n`, `n` the decimal code point of `c`;
-- a string: `k` decimal `i32.const`s, the literal's bytes or its UTF-16 code units, then
-  `array.new_fixed $t k`, with `$t` the form's type when it names one.
+- a string: `k` decimal `i32.const`s, either the literal's bytes or its UTF-16 code units,
+  then `array.new_fixed $t k`, with `$t` the form's type when it names one.
+
+It is a shape check only. It does not compare the chosen encoding with `$t`'s element
+width (`i8` or `i16`), and for `ty = none` it does not check that `$t` is the actual
+default string type. The claim below is about the supplied expansion, so it needs no
+more. **Agreement with the source literal — its inferred or default type, and the encoding
+that type's width selects — is a lowering obligation, not a checked invariant.**
 
 A hint on a character applies to its one instruction. A hint on a string is refused: its
 expansion has several instructions, and none carries the hint without a choice the
@@ -278,6 +284,11 @@ character today, it wraps the same instructions:
 
 `ty` is `none` exactly when the source used the default string type (upstream prints no
 type then).
+
+Adoption is a separate change, owned by the lowering lane. Since `check` does not verify
+encoding or default type (see *The invariant*), that change needs its own round-trip
+regressions: an `i8` and an `i16` string, and a default-typed and an explicitly typed
+string, each through Wax WAT, plain WAT and binary against the reference.
 
 ## The `@string`/`@if` boundary
 
