@@ -80,6 +80,44 @@ fn g(k: i32) -> i32 { let x = try { k; } catch { e0 => { 0; } }; x; }
   | .error m => (m.splitOn "trycatch_inference").length > 1
   | .ok _ => false
 
+/-! ## Continuation ascriptions (`cont_cast_target`)
+
+`e as &k` with a target in the continuation hierarchy is a compile-time ascription:
+accepted exactly when the operand's type is already a subtype of the target, and lowered
+to the operand alone. The handlers lane owns it; the gc lane declines it. Fixtures
+`ascribe-upcast.wax` (the corpus case `stack-switching/upcast_resume.wax`), `ascribe.wax`
+and `ascribe-downcast.wax` (`stack-switching/reject_cont_downcast.wax`). Stack switching is
+outside the certified Core validator's profile, so only the bytes are compared. -/
+
+-- An upcast selects the supertype's `resume` immediate (`resume $k0`) without a cast.
+#guard (compile "// An upcast ascription selects the supertype's resume immediate without emitting a cast.
+type ft0 = open fn(i32) -> i32;
+type k0 = open cont ft0;
+type ft1 : ft0 = fn(i32) -> i32;
+type k1 : k0 = cont ft1;
+
+#[export = \"upcast\"]
+fn upcast(c: &k1, x: i32) -> i32 { (c as &k0).resume(x); }
+").map (·.1) == .ok "0061736d01000000012005500060017f017f50005d004f010060017f017f4f01015d02600264037f017f03020104070a010675706361737400000a0b01090020012000e301000b0030046e616d6501090100067570636173740209010002000163010178041304000366743001026b30020366743103026b31"
+
+-- Identity, widening to `&?cont`, and `null as &?k` (`ref.null $k`).
+#guard (compile "type ft = fn() -> i32;
+type k = cont ft;
+fn same(c: &k) -> i32 { (c as &k).resume(); }
+fn widen(c: &k) -> &?cont { c as &?cont; }
+fn nul() -> &?k { null as &?k; }
+").map (·.1) == .ok "0061736d010000000118056000017f5d0060016401017f60016401016860000163010304030203040a130307002000e301000b040020000b0400d0010b0031046e616d65011303000473616d650105776964656e02036e756c020b02000100016301010001630408020002667401016b"
+
+-- A downcast is rejected with upstream's message: there is no runtime continuation cast.
+#guard match compile "// A downcast to a continuation type is rejected: there is no runtime continuation cast.
+type ft = fn() -> i32;
+type k = cont ft;
+#[export = \"f\"]
+fn f(c: &?cont) -> i32 { (c as &k).resume(); }
+" with
+  | .error m => (m.splitOn "A cast to a continuation type is a compile-time ascription").length > 1
+  | .ok _ => false
+
 -- The production registry has the handlers check mode.
 #guard Elab.config.checked.length == 3
 
