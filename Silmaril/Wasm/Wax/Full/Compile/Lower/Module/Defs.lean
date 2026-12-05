@@ -101,6 +101,9 @@ def collectEnv (fields : List (Located (ModuleField Loc))) : Except String (List
       if let .func typ sign _ := d.kind then
         let s ← funcSigOf types typ sign
         env := { env with functions := env.functions ++ [(d.id.desc, sigOf s)] }
+        -- An imported function with an inline signature also declares `<func:f>`.
+        if typ.isNone then
+          types := types ++ [(s!"<func:{d.id.desc}>", ⟨.func s, none, true, none, none⟩)]
       if let .global m t := d.kind then
         env := { env with globals := env.globals ++ [(d.id.desc, m, t)] }
       if let .tag typ sign := d.kind then
@@ -229,6 +232,11 @@ def synthesizedFields (remap : String → String) (sigs : List (String × FuncTy
       [.elem none ⟨false, .func⟩ (declared.map fun f => [.refFunc (.id f)]) .declare]
   extra ++ elem
 
+/-- An imported function declared with an inline signature. -/
+def importSig (d : ImportDecl) : List (String × FuncType) := match d.kind with
+  | .func none (some sg) _ => [(d.id.desc, sg)]
+  | _ => []
+
 /-- `module_`: elaborate and lower a whole module. -/
 def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Text.Module := do
   Check.checkModule m
@@ -323,9 +331,11 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
     | .data .. | .elem .. => throw "data and element segments are not lowered yet (module lane)"
     | .table .. => throw "tables are not lowered yet (module lane)"
     | .conditional .. => throw "conditional fields are not lowered yet (module lane)"
-  let sigs := m.filterMap fun f => match f.desc with
-    | .func n none (some sg) _ _ => some (n.desc, sg)
-    | _ => none
+  let sigs := m.flatMap fun f => match f.desc with
+    | .func n none (some sg) _ _ => [(n.desc, sg)]
+    | .import_ _ d => importSig d.desc
+    | .importGroup _ ds => ds.flatMap (importSig ·.desc)
+    | _ => []
   out := out ++ synthesizedFields remap sigs out
   return { name, fields := (← featureAnnotations m) ++ reorderImports out }
 

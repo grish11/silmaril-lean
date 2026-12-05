@@ -119,6 +119,23 @@ and `br_on_cast_desc_eq*` belong to the gc lane. Their label side uses the share
 | string literals `"…"`, `t#"…"` | done, lowered to `array.new_fixed` as upstream's `desugar.ml` does (bytes for `i8`, UTF-16 code units for `i16`; an untyped string uses the last declared `[mut i8]` default type). Open, reported: an untyped string when no such type is declared, which needs the module lane to synthesize `<string>`. |
 | `tab[i]`, `m.fill(…)`, `d.init(…)` on a table, memory or segment | memory lane. The gc lane declines them whatever the registration order: a name in `ModuleEnv.tables`/`memories`/`elems`/`datas` not shadowed by a local when elaborating, and the memory lane's `<memory>`/`<table>`/… path receivers when lowering. |
 
+### Validity of the type section
+
+`TypeTable.checkDefs` makes upstream's checks on declared types and returns the first
+violation, with upstream's message:
+- a supertype is declared before;
+- a supertype is not final;
+- a declared subtype is valid: struct width and depth, field mutability, contravariant
+  parameters, covariant results, array element, continuation;
+- a descriptor or described type is present exactly when the supertype's is, and is a
+  subtype of it;
+- a continuation type wraps a function type;
+- descriptor clauses: same recursion group, reciprocal, same finality, the described
+  type declared first, struct types only.
+
+The 22 type sections of `typedefs.txt` give the reference compiler's verdicts
+(`typedefs.sh` → `typedefs.expected`).
+
 ### Type equality
 
 `TypeTable.equiv` aims to decide iso-recursive type equality as the Wasm type system

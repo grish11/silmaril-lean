@@ -776,6 +776,78 @@ omitted name, the one the typer resolved. -/
     [(id "n", some (e .null))])))])] (G := GI) ==
   "ref.null $b1; struct.new $a1; struct.new $w2"
 
+/-! ### Validity of the type section (`typedefs.txt`, verdicts in `typedefs.expected`)
+
+`TypeTable.checkDefs` on each type section of `typedefs.txt`, against the reference
+compiler's first error (or `ok`), line by line. -/
+
+def sf (n : String) (m : Bool) (t : ValType) : Located (Ident × FieldType) := fld n m (.value t)
+def open_ (t : CompType) (super : Option String := none) (desc descr : Option String := none) : SubType :=
+  sub t super false desc descr
+def fnT (ps rs : List ValType) : CompType := .func ⟨ps.map fun p => ⟨(none, p), l⟩, rs⟩
+def verdict (rs : List RecType) : String :=
+  match (TypeTable.ofRecTypes rs).checkDefs with
+  | some (_, m) => m
+  | none => "ok"
+def one (n : String) (s : SubType) : RecType := grp [(n, s)]
+
+#guard [
+  verdict [one "a" (open_ (.struct [sf "x" false .i32])),
+           one "b" (sub (.struct [sf "x" false .i32, sf "y" false .i64]) (some "a"))],
+  verdict [one "a" (open_ (.struct [sf "x" false .i32])), one "b" (sub (.struct [sf "x" false .i64]) (some "a"))],
+  verdict [one "a" (open_ (.struct [sf "x" true .i32])), one "b" (sub (.struct [sf "x" false .i32]) (some "a"))],
+  verdict [one "a" (open_ (.struct [sf "x" false (aref .any true)])),
+           one "b" (sub (.struct [sf "x" false (aref .eq true)]) (some "a"))],
+  verdict [one "a" (open_ (.struct [sf "x" true (aref .any true)])),
+           one "b" (sub (.struct [sf "x" true (aref .eq true)]) (some "a"))],
+  verdict [one "a" (sub (.struct [sf "x" false .i32])), one "b" (sub (.struct [sf "x" false .i32]) (some "a"))],
+  verdict [one "a" (open_ (.struct [sf "x" false .i32, sf "y" false .i32])),
+           one "b" (sub (.struct [sf "x" false .i32]) (some "a"))],
+  verdict [one "a" (open_ (fnT [aref .eq] [aref .any true])), one "b" (sub (fnT [aref .any true] [aref .eq]) (some "a"))],
+  verdict [one "a" (open_ (fnT [aref .any true] [aref .eq])), one "b" (sub (fnT [aref .eq] [aref .any true]) (some "a"))],
+  verdict [one "a" (open_ (.array ⟨false, .value .i32⟩)), one "b" (sub (.array ⟨false, .value .i64⟩) (some "a"))],
+  verdict [one "a" (open_ (.struct [])), one "b" (sub (.array ⟨false, .value .i32⟩) (some "a"))],
+  verdict [grp [("b", sub (.struct []) (some "a")), ("a", open_ (.struct []))]],
+  verdict [one "ft" (sub (fnT [] [])), one "k" (sub (.cont (id "ft")))],
+  verdict [one "s" (sub (.struct [])), one "k" (sub (.cont (id "s")))],
+  verdict [grp [("a", sub (.struct []) (desc := some "b")), ("b", sub (.struct []))]],
+  verdict [grp [("a", sub (fnT [] []) (desc := some "b")), ("b", sub (.struct []) (descr := some "a"))]],
+  verdict [grp [("a", open_ (.struct []) (desc := some "b")), ("b", sub (.struct []) (descr := some "a"))]],
+  verdict [grp [("a", open_ (.struct [])), ("b", open_ (.struct []) (some "a") (desc := some "b_desc")),
+                ("b_desc", open_ (.struct []) (descr := some "b"))]],
+  verdict [grp [("a", open_ (.struct []) (desc := some "a_desc")), ("a_desc", open_ (.struct []) (descr := some "a")),
+                ("b", open_ (.struct []) (some "a"))]],
+  verdict [grp [("a", open_ (.struct []) (desc := some "ad")), ("ad", open_ (.struct []) (descr := some "a")),
+                ("b", open_ (.struct []) (some "a") (desc := some "bd")),
+                ("bd", open_ (.struct []) (some "ad") (descr := some "b"))]],
+  verdict [one "d" (sub (.struct [])), one "a" (sub (.struct []) (desc := some "d"))],
+  verdict [grp [("b", sub (.struct []) (descr := some "a")), ("a", sub (.struct []) (desc := some "b"))]]] ==
+  ["ok", "This type is not a valid subtype of 'a'.", "This type is not a valid subtype of 'a'.", "ok",
+   "This type is not a valid subtype of 'a'.",
+   "The type 'a' is final and cannot be extended; declare it 'open'.",
+   "This type is not a valid subtype of 'a'.", "ok", "This type is not a valid subtype of 'a'.",
+   "This type is not a valid subtype of 'a'.", "This type is not a valid subtype of 'a'.",
+   "The type 'a' is not bound.", "ok", "Expected function type.",
+   "The descriptor of this type does not describe it back.", "A descriptor type must be a struct type.",
+   "A type and its descriptor must both be 'open', or neither.",
+   "This type is not a valid subtype of 'a'.", "This type is not a valid subtype of 'a'.", "ok",
+   "The descriptor type must be in the same recursion group.",
+   "A described type must be declared before its descriptor."]
+
+/-! ### The synthesized type of an inline signature equals an equal declared type
+
+`custom-descriptors/exact-imports`: `fn rh() -> &!gt { h; }` with `h` imported as
+`fn h!(x: i32) -> i64`. The value has type `&!<func:h>`, which is `&!gt` when both are in
+the table: `equiv` compares structure, not names, and ignores parameter names. -/
+
+def impTypes : TypeTable := TypeTable.ofFlat [
+  ("gt", sub (.func ⟨[⟨(some (id "y"), .i32), l⟩], [.i64]⟩)),
+  ("<func:h>", sub (.func ⟨[⟨(some (id "x"), .i32), l⟩], [.i64]⟩))]
+#guard impTypes.refSub ⟨false, .exact (id "<func:h>")⟩ ⟨false, .exact (id "gt")⟩
+-- Without `<func:h>` in the table the name is unknown, and nothing is equal to it.
+#guard !(TypeTable.ofFlat [("gt", sub (.func ⟨[⟨(none, .i32), l⟩], [.i64]⟩))]).refSub
+  ⟨false, .exact (id "<func:h>")⟩ ⟨false, .exact (id "gt")⟩
+
 -- Declared subtyping is transitive along the chain, and `exact` is invariant.
 #guard types.heapSub (.type_ (id "point3")) (.type_ (id "point"))
 #guard !types.heapSub (.type_ (id "point")) (.type_ (id "point3"))
