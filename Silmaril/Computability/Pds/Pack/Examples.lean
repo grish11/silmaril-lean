@@ -162,6 +162,99 @@ example : ∃ q : Query, rawQuery bV = some q ∧ valid q = true ∧
     pack_rawFrame (bs := bV) (trailer := Raw.Examples.trailer) (rawFrame_encQuery (by decide))
   exact ⟨q, hq, hv, hr⟩
 
+/-! ## The rule region
+
+A `Checker.valid` query with **two rules**, the first with **two targets** — one pushing the
+two-letter replacement word `[0, 1]`, one pushing nothing — and the second pushing `[1]`. The
+packer is driven from its entry to the **edge list's** entry. -/
+
+def qR : Query where
+  states := [Sum.inl 0, Sum.inl 1, Sum.inr 0]
+  letters := [0, 1]
+  rules := [⟨0, 0, [⟨1, [0, 1]⟩, ⟨0, []⟩]⟩, ⟨1, 1, [⟨0, [1]⟩]⟩]
+  edges := [⟨Sum.inl 0, 0, [Sum.inr 0]⟩]
+  final := [Sum.inr 0]
+  queryState := Sum.inl 0
+  stack := [0]
+
+example : valid qR = true := by decide
+
+def bR : List Bool := tokensBits (encQuery qR)
+
+/-- The edge list's entry: where the second tranche hands over. -/
+def edgeEntry : PLbl := .q (.lst .edges .l1)
+
+/-- Step until the machine halts or reaches the edge list's entry. -/
+def drive3 : Nat → Nat → TM2.Cfg palph PLbl St → Option (Nat × TM2.Cfg palph PLbl St)
+  | 0, _, _ => none
+  | fuel + 1, k, c =>
+      if c.l = none ∨ c.l = some edgeEntry then some (k, c)
+      else (TM2.step packProgram c).bind (drive3 fuel (k + 1))
+
+def probe3 (bs : List Bool) : Option (Nat × Option PLbl × St) :=
+  (drive3 600 0 (pcfg .start packEntry bs [] noCtr noRec)).map fun p => (p.1, p.2.l, p.2.var)
+
+/-- Input, echo, and the three record stacks at the stop. -/
+def handover3 (bs : List Bool) :
+    Option (List Bool × List Bool × List WSym × List WSym × List WSym) :=
+  (drive3 600 0 (pcfg .start packEntry bs [] noCtr noRec)).map fun p =>
+    (p.2.stk (.inl .inp), p.2.stk (.inl .out), p.2.stk (.inr .decl), p.2.stk (.inr .letr),
+      p.2.stk (.inr .rule))
+
+example : bR.length = 128 := by decide
+
+/-- **The exact cost, at the edge list's entry.** -/
+example : packCost qR.states qR.letters + ruleCost (qR.rules.map ruleTuple) = 169 := by decide
+
+example : probe3 bR = some (169, some edgeEntry, .start) := by decide
+
+/-- The declarations and letters preserved, the rule region written, the edges' bits unread. -/
+example : handover3 bR = some (tokensBits (edgeTailToks qR), [], stateStore qR.states,
+    letterStore qR.letters, ruleRegion qR.rules) := by decide
+
+/-- The rule region, spelled out: count `2`; rule `0 ↦ 0` with **two** targets, `1` pushing
+`[0, 1]` and `0` pushing nothing; rule `1 ↦ 1` with one target `0` pushing `[1]`. -/
+example : ruleRegion qR.rules = ([.u, .u, .s,
+    .s, .s, .u, .u, .s, .u, .s, .u, .u, .s, .s, .u, .s, .s, .s,
+    .u, .s, .u, .s, .u, .s, .s, .u, .s, .u, .s] : List Tok).map WSym.tok := by decide
+
+/-- The theorem, instantiated on the raw bits. -/
+example : RunsTo packProgram 169 (pcfg .start packEntry bR [] noCtr noRec)
+    (pcfg .start edgeEntry (tokensBits (edgeTailToks qR)) [] noCtr
+      (recs3 qR.states qR.letters qR.rules)) :=
+  pack3_encQuery qR
+
+/-- **Against #7936's frame**: the rule region `rawFrame` packs is the one the machine wrote. -/
+example : (rawFrame bR Raw.Examples.trailer).map (fun f =>
+      (f.drop ((stateStore qR.states).length + 1
+        + ((edgeStore qR.automaton.edges).length + 1))).take (ruleRegion qR.rules).length)
+    = (handover3 bR).map fun h => h.2.2.2.2 := by decide
+
+/-! ### Truncated and malformed rule lists
+
+The declarations and letters take 34 bits and the rules 58, so bits 34–91 are the rule list. -/
+
+/-- Cut inside the first rule's second target, at an even and at an odd length: rejected
+there, with the declarations and letters already written and nothing on the rule stack. -/
+example : probe3 (bR.take 60) = some (97, none, .reject) := by decide
+
+example : probe3 (bR.take 61) = some (98, none, .reject) := by decide
+
+example : (handover3 (bR.take 61)).map (fun h => (h.2.2.1, h.2.2.2.1, h.2.2.2.2))
+    = some (stateStore qR.states, letterStore qR.letters, []) := by decide
+
+/-- Cut inside the second rule's replacement word. -/
+example : probe3 (bR.take 88) = some (133, none, .reject) := by decide
+
+/-- Cut exactly after the rules: the region is written and the tranche hands over with no
+bits left; nothing about the edges is claimed. -/
+example : handover3 (bR.take 92) = some ([], [], stateStore qR.states, letterStore qR.letters,
+    ruleRegion qR.rules) := by decide
+
+/-- A tag pair `l` where a rule's source number belongs: the number kernel rejects. -/
+example : probe3 (tokensBits (encListWith encState qR.states ++ encListWith encNat qR.letters
+    ++ [.u, .s, .l, .s])) = some (74, none, .reject) := by decide
+
 end Silmaril.Computability.Pds.Pack.Examples
 
 end

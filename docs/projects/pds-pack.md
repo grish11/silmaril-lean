@@ -92,11 +92,71 @@ kernel on actual `encQuery` bits:
 | a `00` where a tag pair belongs | `reject` at 7 |
 | `Raw.Examples.qValid` | the run's `decl` equals the frame prefix `rawFrame` packs |
 
+## The rule region (second tranche)
+
+The rule list is the first nested field: rules on counter `c0`, each rule's targets on `c1`, and
+each target's replacement word on `c2`. The packer reads it with #7500's kernels at the
+grammar's own labels (`fPRules_valid`, assembled from `unaryF_valid`, `prodF_valid` and
+`listF_valid`). Only the rule list's loop exit is re-routed, to a **plain token writer** `.tk`.
+
+**The region it writes.** `Store.genFrame`, and therefore `Raw.preparedRegions`, lays the rules
+out as `(encListWith encRule sys.rules).map WSym.tok`: the counted canonical rule list, token for
+token. That region has no record separators, no marks and no framed replacement words, and the
+repository defines no other rule-list store. The framing of replacement words is something
+`wProgram`'s rule-list driver does **at run time**: its rule slice cuts each word out by its own
+unary count. So the packer writes exactly `ruleRegion rules := (encListWith encRule rules).map
+WSym.tok`, which is the frame's own region (`pack3_rawFrame`). Writing any marks here would make
+it a different region from the one the prepared machine reads.
+
+`tok_run` is the generic writer: one echoed pair becomes one token per transition, with no
+separator and no prefix stripping, because the count belongs to the region.
+
+| theorem | statement |
+| --- | --- |
+| `rules_phase` | from the first tranche's exit (any record stacks `E`) with `specRules bs = some (rs, rest)`: exactly `ruleCost rs` transitions to the **edge list's entry**, `ruleRegion (rs.map toRule)` on the rule stack, every other record stack unchanged, `rest` unread, echo and counters empty |
+| `rules_reject` | a malformed, odd or truncated rule list halts in `reject` inside it within `2 · |bs| + 2`, with the records written so far kept |
+| `pack3_run`, `pack3_encQuery`, `pack3_rawQuery` | the two tranches composed from raw bits; the unread suffix is `tokensBits (edgeTailToks q)` |
+| `pack3_rawFrame` | the three record stacks are exactly `rawFrame`'s declaration, rule and letter regions |
+| `pack3_reject` | malformed declarations, letters or rules reject within `3 · |bs| + 4` |
+| `ruleCost_le` | at most three transitions per rule-list bit, plus one |
+
+The kernel regression uses a `Checker.valid` query with two rules. The first rule has **two
+targets**: one pushes the replacement word `[0, 1]` and one pushes nothing. The second rule
+pushes `[1]`. From its 128 raw bits the machine reaches the edge list's entry in exactly 169
+transitions, with the rule region spelled out token by token and equal to the slice `rawFrame`
+packs.
+
+| input | result |
+| --- | --- |
+| cut at 60 bits (inside a target) | `reject` at 97; declarations and letters written, rule stack empty |
+| cut at 61 bits (odd length) | `reject` at 98 |
+| cut at 88 bits (inside the last replacement word) | `reject` at 133 |
+| cut at 92 bits (exactly after the rules) | hands over with no bits left |
+| an `l` token where a rule's source number belongs | `reject` at 74 |
+
+### The next continuation: edges
+
+`edgeStore es = storeSyms (es.map encEdge)` needs a separator after each **whole** edge. Each
+edge holds several terminators, so `splitToks` of the echo is wrong, and the boundaries cannot be
+recovered from the reversed echo without lookahead. The edge writer therefore has to run once per
+element:
+
+1. Re-route the edge list's prefix exit (`.lst .edges .l2`) to drop the prefix echo.
+2. Re-route the obligation list's exit (`.lst .etargets .loop`) to a per-edge writer. That writer
+   moves the echo to a scratch stack with `tok_run`, transfers it reversed onto an accumulator,
+   and pushes a separator.
+3. At the edge list's exit, transfer the accumulator once more, which restores record order, and
+   enter `.lst .final .l1`.
+
+This replaces #7500's `listF_valid` for the edge list with an induction over the list loop, since
+the element's exit is no longer the loop label. Each element's own run still comes from
+`prodF_valid`, `tagF_valid` and `listF_valid`.
+
 ## Not claimed
 
-The rules, edges, final states, queried state and stack word are **not** packed. The program
-continues into the grammar's rule-list reader, but nothing is proved about that run. No
-`Checker.valid` check runs on the machine. The records sit on two separate stacks and are not
+The edges, final states, queried state and stack word are **not** packed. The program continues
+into the grammar's edge-list reader, but nothing is proved about that run. No
+`Checker.valid` check runs on the machine. The records sit on three separate stacks and are not
 assembled into `queryFrame` on one stack. The packer is not composed with the store machine
 `wProgram`, whose alphabet and stacks are different. A complete-query entry and exit is the next
 tranche. No reachability or complexity claim is made.
