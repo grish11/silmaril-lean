@@ -5,7 +5,7 @@ import Silmaril.Proofs.Wasm.Wax.Full.Compile.Bridge.Instr
 
 @[expose] public section
 
-/-! # Wax full lowering, T7: the instruction bridge is a bijection on its domain
+/-! # Wax full lowering, T7: exact inverses on the shared domain
 
 Each law states that projection and embedding are inverse partial functions: a target
 value projects to a Core value exactly when that Core value embeds to it. Hence both are
