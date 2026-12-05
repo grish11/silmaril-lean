@@ -797,7 +797,18 @@ These forms are reported as unsupported, never approximated:
   independent guards). Upstream stops after 4096 runs and warns. These exits are not at
   the same point: a module with many variables but few runs, such as the 19-variable
   conjunction, is accepted upstream and reported here. 13 variables in one conjunction
-  (8192 combinations, two outcomes) is explored, as upstream explores it;
+  (8192 combinations, two outcomes) is explored, as upstream explores it. Region
+  combinations are not upstream's owner runs; the budget bounds the raw enumeration and
+  stays explicit. A pruned symbolic guard search could reach the 19-input conjunction
+  later. `tests/wax-full/text/stitch.py` (`LIMITS`, run by `make check`) checks all
+  three cases against `wax` v0.3.0:
+  - 13 independent guards: the reference accepts with its warning "Too many conditional
+    configurations (over 4096); coverage was truncated.", and the candidate's exact
+    outcome-cap line is checked;
+  - the 19-input conjunction: the reference accepts without a warning, and the
+    candidate's exact budget line is checked;
+  - the 13-input conjunction: both accept, and the stitched outputs agree under the
+    assignments compared;
 - a statement-level `#[if]` whose branches leave stacks of different heights, or a
   value-leaving branch without `#[else]`. Upstream accepts such a module when every
   configuration is valid (`#[if(a)] { x; } #[if(not(a))] { 3; }` as a function's body).
@@ -842,6 +853,19 @@ those. `Pipeline.Tests` therefore checks the combined lowering **without** the g
 Target validation is not weakened to accept these. Closing them needs elaboration that
 follows upstream's owner runs: per-path elaboration state, or owner-run provenance for
 each branch and for the code outside branches.
+
+**One traversal for `collect` and `apply`** (`Pipeline.Tests`). The fixture mixes an
+attribute guard, statement guards (one with an `#[else]`, one in a branch's function)
+and nested field conditionals with an `#[else]`. In all eight configurations of its
+three variables:
+- `apply` rewrites exactly the collected conditions, in order, each to its value;
+- specializing the rewritten module equals the front end's independent `-D`
+  specialization;
+- complementary configurations give different modules.
+
+Two configurations are also pinned as plain WAT. A checked lemma, that equal collected
+outcome vectors give equal rewritten and specialized modules, is follow-up: the
+traversal is `partial`, so the proof needs a structural restatement first.
 
 **Diagnostic precedence and reachability**, differential-checked against `wax` v0.3.0 in
 all three modes: `-f wat`, `-f wat --desugar` and `-f wasm` (`Pipeline.Tests` pins one

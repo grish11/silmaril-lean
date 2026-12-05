@@ -271,6 +271,39 @@ def conjSrc (n : Nat) (body : String) : String :=
 -- guards and statement guards included.
 #guard (Conditions.collect (match frontEndString {} ("#[export]\n#[export = \"x\", if(b)]\n" ++
     "fn f() { #[if(c)] { nop; } }\n#[if(a)] { const g: i32 = 1; }\n") with | .ok m => m | .error _ => [])).length == 3
+-- What `apply` produces, not only how many conditions `collect` finds. A module mixing an
+-- attribute guard, statement guards (nested in a branch's function too) and field
+-- conditionals (nested, with an `#[else]`), in all eight configurations of `a`, `b` and `c`:
+-- 1. `apply` rewrites exactly the collected conditions, in order, each to its value;
+-- 2. specializing the rewritten module gives the module the front end gives with those
+--    values as `-D`, an independent evaluation (`Preprocess.specialize`);
+-- 3. complementary configurations give different modules (every choice is visible).
+def travSrc : String :=
+  "#[export = \"x\", if(b)]\nfn f() { #[if(c)] { nop; } #[else] { unreachable; } }\n" ++
+  "#[if(a)] { const g: i32 = 1; #[if(not(c))] { fn h() { #[if(b)] { nop; } } } }\n" ++
+  "#[else] { const g: i64 = 2; }\n"
+def travM : Module Loc := match frontEndString {} travSrc with | .ok m => m | .error _ => []
+def travVars : Conditions.Vars :=
+  match (Conditions.collect travM).foldlM Conditions.scan [] with | .ok v => v | .error _ => []
+def travCfg (a b c : Bool) : Conditions.Config :=
+  [("a", .bool a), ("b", .bool b), ("c", .bool c)]
+def travDefs (a b c : Bool) : Options := { defines := [("a", .bool a), ("b", .bool b), ("c", .bool c)] }
+def travApplied (a b c : Bool) : Option (Module Loc) :=
+  (specialize [("<configuration>", .bool true)] (Conditions.apply travVars (travCfg a b c) travM)).toOption
+#guard (Conditions.collect travM).length == 5 && travVars.map (·.1) == ["c", "b", "a"]
+#guard [false, true].all fun a => [false, true].all fun b => [false, true].all fun c =>
+  let ρ := travCfg a b c
+  Conditions.collect (Conditions.apply travVars ρ travM) ==
+    (Conditions.collect travM).map (Conditions.constCond ∘ Conditions.eval travVars ρ) &&
+  travApplied a b c == (frontEndString (travDefs a b c) travSrc).toOption &&
+  travApplied a b c != travApplied (!a) (!b) (!c)
+-- Spot checks of the specialized result: the export only under `b`; `h` only under
+-- `a ∧ ¬c`; `g`'s type follows `a`.
+#guard (compileWat (travDefs true true false) .plain travSrc.toUTF8).toOption ==
+  some ("(func $f (export \"x\")\n  unreachable\n)\n(global $g i32\n  i32.const 1\n)\n" ++
+    "(func $h\n  nop\n)\n")
+#guard (compileWat (travDefs false false true) .plain travSrc.toUTF8).toOption ==
+  some "(func $f\n  nop\n)\n(global $g i64\n  i64.const 2\n)\n"
 
 -- A value condition alone is explored like a boolean one.
 #guard (compileWat {} .wax "#[if(target = \"wasi\")]\n{ fn f() {} }\n".toUTF8).toOption.isSome
