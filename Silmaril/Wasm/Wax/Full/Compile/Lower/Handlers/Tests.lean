@@ -658,8 +658,8 @@ get an empty block type. -/
   local.set $y
   local.get $y
 )"
--- A structured `try` whose arms leave values: in check position its result is known, so
--- the `trycatch_inference` boundary (B2 below) does not arise.
+-- A structured `try` whose arms leave values: in check position its result is the
+-- expected type (outside it, it is inferred: see B2 below).
 #guard compile "ctv" [("k", .i32)] [.i32]
     [e (.let_ [(some (id "y"), some .i32)] (some (e (.tryCatch none (ft [])
       (blk [get "k"]) [arm (some "e0") false [int "0"]])))),
@@ -745,7 +745,9 @@ The 26 rejected bodies (25 above, `op_throw` with the operands) are **upstream l
 each one too, with the same message except case 23. The bodies below are **compiler
 boundaries**: upstream accepts each one (`tests/wax-full/handlers/boundaries.txt`, checked
 by `check.sh`), and this lane reports it as not implemented, naming the lane or the
-missing input. None of them is accepted with a different meaning. -/
+missing input. None of them is accepted with a different meaning. B2, the structured
+`try`'s result, was one; it is implemented now (in check position and by
+`trycatch_inference`) and its guards are goldens. -/
 
 /-- Continuation `k1o` over an open function type `ft1o` with a subtype `ft1s`. -/
 def menvSub : ModuleEnv :=
@@ -762,10 +764,11 @@ def subOracle (a b : RefType) : Bool :=
 #guard compile "a" [("x", .i32)] [.i32] [get "x",
     e (.tryTable none ⟨[⟨(none, .i32), l⟩], [.i32]⟩ [] (blk [e (.binOp ⟨.add, l⟩ (e .hole) (int "1"))]))] ==
   "elab error: a `try` with block parameters is not elaborated yet (control lane)"
--- B2. A structured `try` with omitted results as a function's trailing value takes the
+-- B2 (implemented). A structured `try` with omitted results as a function's trailing value takes the
 -- function's result (`block_contents` routes it through `check_instruction`); this is
 -- `wax` v0.3.0's WAT for `fn a(k: i32) -> i32 { try { k; } catch { e0 => { 0; } } }`.
--- Inferring it elsewhere (`trycatch_inference`) is still open: see the next guard.
+-- Elsewhere its result is inferred (`trycatch_inference`), as in the next guard
+-- (`wax` v0.3.0's WAT for `let x = try { k; } catch { e0 => { 0; } }; x;`).
 #guard compile "a" [("k", .i32)] [.i32]
     [e (.tryCatch none (ft []) (blk [get "k"]) [arm (some "e0") false [int "0"]])] == golden "
 (func $a (param $k i32) (result i32)
@@ -782,8 +785,22 @@ def subOracle (a b : RefType) : Bool :=
 )"
 #guard compile "a" [("k", .i32)] [.i32]
     [e (.let_ [(some (id "x"), none)] (some (e (.tryCatch none (ft []) (blk [get "k"]) [arm (some "e0") false [int "0"]])))),
-     get "x"] ==
-  "elab error: not elaborated yet: inferring the result of a structured `try` (trycatch_inference); annotate it"
+     get "x"] == golden "
+(func $a (param $k i32) (result i32)
+  (local $x i32)
+  block $join (result i32)
+    block $catch
+      try_table (result i32)
+        (catch $e0 $catch)
+        local.get $k
+      end
+      br $join
+    end
+    i32.const 0
+  end
+  local.set $x
+  local.get $x
+)"
 -- B3. Subtyping between declared types, without the gc lane's relation (`noGC`: no
 -- `RefOps` and no `sharedRefSub`). Once the registry wires `refs := GC.refOps`, the lane
 -- asks it first and this body is accepted with upstream's WAT (checked locally against
