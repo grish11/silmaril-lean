@@ -756,8 +756,41 @@ theorem matchHandler_starredStock_project (space : Namespace) (heap : Heap)
     ((Run.matchHandler (callbackSession space heap) (.raised error) filter).mapError
       (fun | .raised raised => ModuleFailure.raised (.runtime raised) | _ => .unsupported)) =
         matchHandler space (.raised (.runtime error)) filter :=
-  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.matchHandler_starredStock_project
-    space heap closure argument filter kind visible
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.matchHandler_runtimeStock_project
+    space heap (.starredArgumentNotIterable closure argument) filter kind visible
+
+/-- On the prepared reached state, the same binder failure leaves Ordinary
+with just its terminal event, not an entry, and no Seeded call is made. -/
+theorem protectedArityFailure_project (space : Namespace) (context : CallContext)
+    {name : String} {arguments : List Core.Module.Functions.Operand} {closure : Function}
+    {actuals : List Core.Closure.Value} {heap : Heap}
+    {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout}
+    (checked : protectedArityOperands arguments = true)
+    (prepared : prepareProtectedArityInputs (callbackSession space context.heap) name arguments =
+      .ok (.function closure, actuals) heap)
+    (recorded : closure ∈ context.published) (integers : actuals.all exactArityActual = true)
+    (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
+    (fixed : definition.collectPositionals = false) (noDefaults : definition.savedPositionals = none)
+    (positive : 0 < definition.parameters.slots.length) (bounded : definition.parameters.slots.length ≤ 3)
+    (mismatch : actuals.length ≠ definition.parameters.slots.length)
+    (live : Core.Closure.Call.firstDangling closure heap = none) :
+    let error := Core.Closure.RuntimeError.positionalArity definition.parameters.slots.length actuals.length
+    let ordinary := ((callbackSession space context.heap).prepareCall .discard (.readGlobal name) arguments).runPrefix
+      context.table 2
+    prepareProtectedArityFailure? space context name arguments = some (.raised (.runtime error), heap) ∧
+      (ordinary.1, ordinary.2.state) = ([.complete (.error error)], .finished heap (.error error)) :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.protectedArityFailure_project space context
+    checked prepared recorded integers resolved fixed noDefaults positive bounded mismatch live
+
+theorem matchHandler_arityStock_project (space : Namespace) (heap : Heap)
+    (expected actual : Nat) (filter : String) (kind : Option Core.Closure.ExceptionClass)
+    (visible : space.lookupGlobal filter = kind.map Value.exceptionClass) :
+    let error := Core.Closure.RuntimeError.positionalArity expected actual
+    ((Run.matchHandler (callbackSession space heap) (.raised error) filter).mapError
+      (fun | .raised raised => ModuleFailure.raised (.runtime raised) | _ => .unsupported)) =
+        matchHandler space (.raised (.runtime error)) filter :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.matchHandler_runtimeStock_project
+    space heap (.positionalArity expected actual) filter kind visible
 
 /-- A preparation failure adds no receipt. Handler selection sees the
 reached writes in the existing namespace, not a reconstructed filter. -/
@@ -773,6 +806,21 @@ theorem tryCallStep_starredDiscard_preparation {scope : Source.Scope} (space : N
     let failed := protectedStarredFailure current { context with heap := before.heap, escaped := before.escaped } callee spread
     tryCallStep space context enter inactive active before (.starredDiscard callee spread) =
       ⟨reached, .error failed⟩ := by simp [tryCallStep, settleTryCall, finishGlobalWrites]
+
+/-- On the failure-only path, the reached heap is read back without any
+new receipt or escape authorization. -/
+theorem tryCallStep_protectedArity_preparation {scope : Source.Scope} (space : Namespace) (context : CallContext)
+    (enter : TryReached → Option ModuleFailure → ExceptionalTry.Plan (TryStep scope) →
+      ExceptionalTry.Outcome TryReached ModuleFailure)
+    (before : TryReached) {name : String} {arguments : List Core.Module.Functions.Operand}
+    {failure : ModuleFailure} {heap : Heap}
+    (failed : prepareProtectedArityFailure? (before.namespaceIn space)
+      { context with heap := before.heap, escaped := before.escaped } name arguments = some (failure, heap)) :
+    let reached := { before with
+      globals := (applyGlobalWrites (before.namespaceIn space) heap).moduleGlobals
+      heap := heap.clearGlobalWrites }
+    tryCallStep space context enter true none before (.flat .discard name arguments) =
+      ⟨reached, .error failure⟩ := by simp [tryCallStep, failed, settleTryCall, finishGlobalWrites]
 
 /-- A failed preparation does not enter the executor or issue a receipt. -/
 theorem effect_starredListAssertion_failed {scope : Source.Scope} (space : Namespace) (context : CallContext)

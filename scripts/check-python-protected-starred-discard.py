@@ -122,14 +122,12 @@ def main():
             assert row['rejected'].endswith('.statementProfile))'), (label, row)
             continue
         prior = [['a', True]] if label.startswith('pin_') and not label.startswith('pin_4_') else []
-        # The later positional arity boundary is not part of star preparation.
-        assert row['seeded_calls'] == prior + ([['a', False]] if label == 'pin_19_stock' else []), (label, row)
-        assert row['seeded_heap'] == row['heap'], (label, row)
+        assert row['seeded_calls'] == prior and row['seeded_heap'] == row['heap'], (label, row)
         seeded_refusal = label.startswith('refused_') or label in (
-            'pin_19_stock', 'successful_list', 'list_arity', 'list_bad_callee', 'unreached_filter', 'caught_body_error')
+            'successful_list', 'list_arity', 'list_bad_callee', 'unreached_filter', 'caught_body_error')
         if seeded_refusal:
             assert row['seeded_error'].endswith('.ModuleFailure.unsupported'), (label, row)
-            assert row['seeded_bindings']['x'] == (3 if label == 'pin_19_stock' else None), (label, row)
+            assert row['seeded_bindings']['x'] is None, (label, row)
             assert row['seeded_bindings']['after'] is None and row['seeded_bindings']['seen'] is None, (label, row)
             if not label.startswith('pin_'):
                 assert row['seeded_bindings']['marker'] == 7, (label, row)

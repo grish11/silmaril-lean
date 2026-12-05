@@ -274,10 +274,23 @@ receipt is added. The existing handler machinery sees reached writes and
 looks up the actual filter, which remains unprovisioned by default. Thus
 `testfunctions1.py`'s default Seeded run retains the first receipt and
 raises `NameError` at `TypeError`. With just the stock class supplied
-explicitly it handles the first error (`x = 3`) and then refuses the
-separate three-actual positional call. Ordinary still finishes with
-`x = 4` in that explicit control. No stock provisioning changed. Run
-`scripts/check-python-protected-starred-discard.py` with the same flags.
+explicitly it handles the first error (`x = 3`). No stock provisioning
+changed. Run `scripts/check-python-protected-starred-discard.py` with the
+same flags.
+
+The separate protected positional bridge handles only failures of a flat
+name call discarded in a try body with no active exception. At most three
+literal integers or live name reads yielding exact integers are prepared
+left to right by the Ordinary operand evaluator. Only an exact same-run
+published function with a resolved fixed signature of one to three
+parameters and a mismatched count reaches the ordinary binder. Code and
+capture faults remain noncatchable. No function enters, no receipt is
+added, and no exception payload is invented for `except ... as target`.
+Other call forms, matching arities, collectors and saved defaults keep
+the existing dispatch. With explicit stock `TypeError`, Seeded now also
+finishes the whole pin with `x = 4`; default Seeded still fails at the
+first filter lookup. Run `scripts/check-python-protected-positional-arity.py`
+with the same flags.
 
 The rank-4 body rule accepts a message-free `assert f() == literal` with
 one named nullary call (not through a formal parameter) and a Boolean or

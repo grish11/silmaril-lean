@@ -2028,6 +2028,56 @@ def protectedStarredFailure (space : Namespace) (context : CallContext) (callee 
         else .unsupported
       | _, _ => .unsupported
 
+/-- The probe may replay only pure operand preparation. Everything else,
+including compound arguments with effects, uses the old adapter untouched. -/
+def protectedArityOperand : Core.Module.Functions.Operand → Bool
+  | .literal (.int _) | .readGlobal _ => true
+  | _ => false
+
+def protectedArityOperands (arguments : List Core.Module.Functions.Operand) : Bool :=
+  decide (arguments.length ≤ 3) && arguments.all protectedArityOperand
+
+def exactArityActual : Core.Closure.Value → Bool
+  | .int _ => true
+  | _ => false
+
+def prepareProtectedArityInputs (session : Core.Module.Functions.Session) (name : String)
+    (arguments : List Core.Module.Functions.Operand) :
+    EStateM.Result Core.Closure.Failure Heap (Core.Closure.Value × List Core.Closure.Value) :=
+  let frame : Core.Closure.Frame ⟨1, 0, 0⟩ := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+  Core.Closure.Executor.evalCallIn session.globals session.heap frame (.readGlobal name) (arguments.map (·.lower))
+
+/-- Bind only an already prepared mismatch. The ordinary binder still
+checks the actual descriptor's capture witnesses before reporting arity. -/
+def protectedArityFailure (table : Core.Closure.Executor.CodeTable) (closure : Function)
+    (arguments : List Core.Closure.Value) (heap : Heap) : Option ModuleFailure :=
+  match Core.Closure.Dispatch.resolve table closure.code with
+  | .error (.missingCode key) => some (.directCallFault (.missingCode key))
+  | .error (.layoutMismatch expected actual) => some (.directCallFault (.layoutMismatch expected actual))
+  | .error _ => none
+  | .ok definition =>
+    if protectedStarredSignature definition && decide (0 < definition.parameters.slots.length) &&
+        decide (definition.parameters.slots.length ≤ 3) && arguments.length != definition.parameters.slots.length then
+      match Core.Closure.Dispatch.bindDefinition closure definition arguments heap with
+      | .error (.defined (.positionalArity expected actual)) => some (.raised (.runtime (.positionalArity expected actual)))
+      | .error (.danglingCell identity) => some (.directCallFault (.danglingCell identity))
+      | _ => none
+    else none
+
+/-- Refuse to change the existing route unless the reached descriptor and
+all actual operands admit this failure-only probe. The operand evaluator
+resolves the callee first and reads arguments left to right. -/
+def prepareProtectedArityFailure? (space : Namespace) (context : CallContext) (name : String)
+    (arguments : List Core.Module.Functions.Operand) : Option (ModuleFailure × Heap) :=
+  if protectedArityOperands arguments then
+    match prepareProtectedArityInputs (callbackSession space context.heap) name arguments with
+    | .ok (.function closure, actuals) reached =>
+      if closure ∈ context.published ∧ actuals.all exactArityActual then
+        (protectedArityFailure context.table closure actuals reached).map (·, reached)
+      else none
+    | _ => none
+  else none
+
 def tryCallStep {scope : Scope} (space : Namespace) (context : CallContext)
     (enter : TryReached → Option ModuleFailure → ExceptionalTry.Plan (TryStep scope) →
       ExceptionalTry.Outcome TryReached ModuleFailure)
@@ -2080,8 +2130,14 @@ def tryCallStep {scope : Scope} (space : Namespace) (context : CallContext)
     let failure := protectedStarredFailure current context callee spread
     settleTryCall before current false ⟨.error failure, [], none⟩ before.heap
   | .flat destination name arguments =>
-    let (item, heap) := observeFlatCallIn current context destination name arguments
-    settleTryCall before current true item heap
+    let rejected := match destination with
+      | .discard => if inactiveBody && active.isNone then prepareProtectedArityFailure? current context name arguments else none
+      | _ => none
+    match rejected with
+    | some (failure, reached) => settleTryCall before current false ⟨.error failure, [], none⟩ reached
+    | none =>
+      let (item, heap) := observeFlatCallIn current context destination name arguments
+      settleTryCall before current true item heap
   | .nested destination name arguments =>
     let (item, heap) := observeNestedCallIn current context destination name arguments
     settleTryCall before current false item heap
