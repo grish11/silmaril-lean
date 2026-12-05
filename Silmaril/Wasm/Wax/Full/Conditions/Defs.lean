@@ -235,6 +235,10 @@ with is among the constants recorded for it. `Assigns vs env` says a `-D` enviro
 gives every variable of `vs` a value of its kind. These are the hypotheses of the
 whole-condition completeness theorems (`Conditions.Thms`). -/
 
+/-- `ρ'` extends `ρ`: every variable `ρ` binds (first binding, as `lookup` reads it) has
+the same region in `ρ'`. -/
+def Config.Extends (ρ ρ' : Config) : Prop := ∀ x r, ρ.lookup x = some r → ρ'.lookup x = some r
+
 /-- A conditional-compilation value's kind. -/
 def kindOf : CondValue → Kind
   | .bool _ => .bool

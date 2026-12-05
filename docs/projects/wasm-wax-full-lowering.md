@@ -1020,6 +1020,13 @@ conditions, with `eval` and `scan` now structurally total:
 - `eval_congr`: `eval` reads only the regions of the condition's variables, the interface
   for a sound partial evaluation (the pruned search of the bounded exploration).
 
+For the bounded search's partial evaluation (`Conditions.Bounded`, `evalPartial`, now
+structurally total): `evalPartial_sound` shows a known value holds in every
+lookup-preserving extension (`Config.Extends`), with no hypothesis on the variables.
+`evalPartial_complete` and `fixedOutcomes_decode` show every numbered combination fixes
+every scanned outcome (the scanned-variable hypotheses are used here). These are
+ingredients of the pruned search's exactness, not that exactness.
+
 Partial assignments, which leave conditions residual, are not covered. The converse, that upstream also
 explores every combination (including integer-free gaps, since its `Leq` theory is
 dense), rests on the theories' definitions and on the differential below.
