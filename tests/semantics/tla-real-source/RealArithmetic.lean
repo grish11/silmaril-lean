@@ -296,7 +296,7 @@ macro "simpReal" : tactic =>
     gt_apply, pow_apply, interval_apply, Policy.integers_apply, integer_nat,
     Value.realInterval_real,
     Value.div_real, Value.realAdd_real, Value.realSub_real, Value.realMul_real,
-    Value.realNeg_real, Value.realLe_real, Value.realLt_real, Value.real_injective.eq_iff,
+    Value.realNeg_real, Value.extendedLe_real, Value.extendedLt_real, Value.real_injective.eq_iff,
     Nat.cast_ofNat])
 
 /-- Non-integral operands: `1.5 + 2.25 = 3.75`. -/
@@ -364,7 +364,8 @@ private theorem half_not_integral : ∀ n : ℤ, (n : ℝ) ≠ 5 / 10 := by
   omega
 
 /-- Wrong-kind operands reach the integer profile's fixed policy calls, with
-the original operands. -/
+the original operands. Neither operand of `{} \leq 0.5` is `Infinity`, so the
+extended order keeps the `.le` policy. -/
 theorem parsed_malformed :
     eval policy valuation (by_elab emitReal 15) =
         policy.numeric .add [Value.boolean true, Value.real (5 / 10)] ∧
@@ -376,8 +377,9 @@ theorem parsed_malformed :
   simpReal
   refine ⟨Value.realAdd_bad_left _ (Value.asReal_boolean _),
     Value.realNeg_bad _ (Value.asReal_set _),
-    Value.realLe_bad_left _ (Value.asReal_set _) (Value.real_ne_set _ _).symm,
-    Value.realLe_self _ _⟩
+    Value.extendedLe_bad _ (.inl (Value.asReal_set _)) (Value.real_ne_set _ _).symm
+      (fun h => absurd h (Value.set_ne_infinity _)) (fun h => absurd h (Value.real_ne_infinity _)),
+    Value.extendedLe_self _ _⟩
 
 private theorem real_int (n : ℤ) (r : ℝ) (h : (n : ℝ) = r) : Value.real.{0} r = Value.integer n := by
   rw [← h, Value.real_intCast]
@@ -608,7 +610,8 @@ run_cmd do
     ``Value.realLe_eq_le, ``Value.realLt_eq_lt, ``Value.realNeg_eq_intNeg,
     ``Value.realAdd_integer, ``Value.realSub_integer, ``Value.realMul_integer,
     ``Value.realNeg_integer, ``Value.realLe_integer, ``Value.realLt_integer,
-    ``Value.realLe_self, ``Value.realAdd_bad_left, ``Value.realAdd_bad_right,
+    ``Value.realLe_self, ``Value.extendedLe_real, ``Value.extendedLt_real,
+    ``Value.extendedLe_self, ``Value.extendedLe_bad, ``Value.realAdd_bad_left, ``Value.realAdd_bad_right,
     ``Value.realLe_bad_left, ``Value.realNeg_bad,
     ``parsed_sum, ``parsed_mixed_sum, ``parsed_integral_sum, ``parsed_difference,
     ``parsed_negation, ``parsed_product, ``parsed_mixed_product, ``parsed_integer_arithmetic,

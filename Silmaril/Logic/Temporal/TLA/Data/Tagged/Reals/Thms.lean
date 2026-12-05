@@ -30,6 +30,11 @@ theorem asReal_eq_some {x : Value.{u}} {r : ℝ} : x.asReal = some r ↔ real r 
 @[simp] theorem asReal_integer (n : ℤ) : (integer.{u} n).asReal = some (n : ℝ) :=
   RealProofs.decode_real_integer n
 
+/-- A real is a tagged integer or carries the real tag, never another kind. -/
+theorem real_ne_tagged (r : ℝ) {k : Kind} (hk : k ≠ .integer) (hk' : k ≠ .real) (a : ZFSet.{u}) :
+    real.{u} r ≠ tagged k a :=
+  RealProofs.real_ne_tagged hk hk' a
+
 theorem real_ne_boolean (r : ℝ) (b : Bool) : real.{u} r ≠ boolean b :=
   RealProofs.real_ne_tagged (by decide) (by decide) _
 
