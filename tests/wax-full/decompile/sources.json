@@ -804,7 +804,21 @@
   "names": "ok",
   "roundtrip": "bytes"
  },
+ "memory-data/data_active_nondefault_mem64.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
  "memory-data/data_active_passive.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
+ "memory-data/data_offset_const_exprs.wax": {
   "custom": "ok",
   "faithful": "bytes",
   "fixpoint": "ok",
@@ -1244,6 +1258,20 @@
   "fixpoint": "ok",
   "names": "ok",
   "roundtrip": "differs: section ids 10"
+ },
+ "tables-elem/elem_active_nondefault_table64.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
+ "tables-elem/elem_items_const.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
  },
  "tables-elem/elem_segments.wax": {
   "custom": "ok",
