@@ -2779,7 +2779,7 @@ example : cpobs astates afinals (Sum.inr 1) [WSym.sep] cstores [WSym.sep, WSym.s
 
 example : coupleSelBound 6 2 = 9 := by decide
 
-example : coupleMoveBound 2 6 1 4 6 4 = 103 := by decide
+example : coupleMoveBound 2 6 1 4 6 4 = 120 := by decide
 
 end Silmaril.Computability.Pds.Store.Examples
 

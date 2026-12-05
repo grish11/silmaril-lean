@@ -2120,7 +2120,7 @@ declaration's mask select one slot.
 
 Rows one and two read the **same layer** and differ only in the tag; rows three and four differ
 only in the tag's *constructor* at the same index. Charges: `coupleSelBound 6 2 = 9`,
-`coupleMoveBound 2 6 1 4 6 4 = 103`.
+`coupleMoveBound 2 6 1 4 6 4 = 120`.
 
 ### What the coupling does not do
 
