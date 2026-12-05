@@ -2267,9 +2267,9 @@ and no round makes it so. Charges: `queryMoveBound 2 1 6 3 = 31`,
    `rawFrame_encQuery` proves exact packing for every valid canonical query, while
    `rawFrame_eq_some_iff` characterizes acceptance and the examples cover malformed and trailing
    input. [The packer](pds-pack.md) has started the physical continuation. From the actual raw
-   bits, it writes the declaration records, the letter records and the counted rule region onto
-   record stacks (`Pack.pack3_rawFrame`: they are exactly `rawFrame`'s regions) and stops at the
-   edge list's entry. The remaining regions, the validity check and the hand-off to `wProgram` are still
+   bits, it writes the declaration records, the letter records, the counted rule region and the
+   edge records onto record stacks (`Pack.pack4_rawFrame`: they are exactly `rawFrame`'s
+   regions) and stops at the final-state field's entry. The remaining regions, the validity check and the hand-off to `wProgram` are still
    separate steps. The prepared run continues to assume its packed regions.
 2. **Uniform bounds.** Two charges are **assumed**, as hypotheses: `RD` for one round, over every
    table the rounds reach, and `JW` for the word-and-acceptance run, over every table the rounds

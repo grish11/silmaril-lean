@@ -255,6 +255,128 @@ example : handover3 (bR.take 92) = some ([], [], stateStore qR.states, letterSto
 example : probe3 (tokensBits (encListWith encState qR.states ++ encListWith encNat qR.letters
     ++ [.u, .s, .l, .s])) = some (74, none, .reject) := by decide
 
+/-! ## The edge region
+
+Three **distinct** edges, as raw bits: one with obligations `[inr 0, inl 1]` — **not** in
+declaration order — one with **no** obligations, and one with the **duplicate** obligation list
+`[inr 0, inr 0]`. The query is deliberately **not** `Checker.valid`: validation is a later phase,
+and the packer writes the edges exactly as read, order and duplicates kept. -/
+
+def qE : Query where
+  states := [Sum.inl 0, Sum.inl 1, Sum.inr 0]
+  letters := [0, 1]
+  rules := [⟨0, 0, [⟨1, [0, 1]⟩, ⟨0, []⟩]⟩]
+  edges := [⟨Sum.inl 0, 0, [Sum.inr 0, Sum.inl 1]⟩, ⟨Sum.inl 1, 1, []⟩,
+    ⟨Sum.inr 0, 0, [Sum.inr 0, Sum.inr 0]⟩]
+  final := [Sum.inr 0]
+  queryState := Sum.inl 0
+  stack := [0]
+
+example : valid qE = false := by decide
+
+def bE : List Bool := tokensBits (encQuery qE)
+
+/-- The final-state field's entry: where the third tranche hands over. -/
+def finalEntry : PLbl := .q (.lst .final .l1)
+
+/-- Step until the machine halts or reaches the final-state field's entry. -/
+def drive4 : Nat → Nat → TM2.Cfg palph PLbl St → Option (Nat × TM2.Cfg palph PLbl St)
+  | 0, _, _ => none
+  | fuel + 1, k, c =>
+      if c.l = none ∨ c.l = some finalEntry then some (k, c)
+      else (TM2.step packProgram c).bind (drive4 fuel (k + 1))
+
+def probe4 (bs : List Bool) : Option (Nat × Option PLbl × St) :=
+  (drive4 1000 0 (pcfg .start packEntry bs [] noCtr noRec)).map fun p => (p.1, p.2.l, p.2.var)
+
+/-- Input, echo, and the declaration and letter records at the stop. -/
+def handover4 (bs : List Bool) : Option (List Bool × List Bool × List WSym × List WSym) :=
+  (drive4 1000 0 (pcfg .start packEntry bs [] noCtr noRec)).map fun p =>
+    (p.2.stk (.inl .inp), p.2.stk (.inl .out), p.2.stk (.inr .decl), p.2.stk (.inr .letr))
+
+/-- The rule and edge regions, and the scratch and accumulator stacks, at the stop. -/
+def records4 (bs : List Bool) : Option (List WSym × List WSym × List WSym × List WSym) :=
+  (drive4 1000 0 (pcfg .start packEntry bs [] noCtr noRec)).map fun p =>
+    (p.2.stk (.inr .rule), p.2.stk (.inr .edge), p.2.stk (.inr .tmp), p.2.stk (.inr .acc))
+
+example : bE.length = 148 := by decide
+
+example : packCost qE.states qE.letters + ruleCost (qE.rules.map ruleTuple)
+    + edgesCost (qE.edges.map edgeTuple) = 301 := by decide
+
+/-- **The exact cost, at the final-state field's entry.** -/
+example : probe4 bE = some (301, some finalEntry, .start) := by decide
+
+/-- The three earlier regions preserved, the edge records written, scratch and accumulator
+empty again, the finals' bits unread. -/
+example : handover4 bE = some (tokensBits (finalTailToks qE), [], stateStore qE.states,
+    letterStore qE.letters) := by decide
+
+example : records4 bE = some (ruleRegion qE.rules, edgeStore qE.edges, [], []) := by decide
+
+/-- The edge records, spelled out: one separator per **whole** edge, the obligation lists
+exactly as read — `r s · l u s` in that order, nothing for the empty one, and `r s · r s`
+twice for the duplicate. -/
+example : edgeStore qE.edges = [.tok .l, .tok .s, .tok .s, .tok .u, .tok .u, .tok .s, .tok .r,
+    .tok .s, .tok .l, .tok .u, .tok .s, .sep,
+    .tok .l, .tok .u, .tok .s, .tok .u, .tok .s, .tok .s, .sep,
+    .tok .r, .tok .s, .tok .s, .tok .u, .tok .u, .tok .s, .tok .r, .tok .s, .tok .r, .tok .s,
+    .sep] := by decide
+
+/-- The theorem, instantiated on the raw bits. -/
+example : RunsTo packProgram 301 (pcfg .start packEntry bE [] noCtr noRec)
+    (pcfg .start finalEntry (tokensBits (finalTailToks qE)) [] noCtr
+      (recs4 qE.states qE.letters qE.rules qE.edges)) :=
+  pack4_encQuery qE
+
+/-- **Against #7936's frame**, on a `Checker.valid` query with two edges, one with an empty
+obligation list: the edge region `rawFrame` packs is the one the machine wrote. -/
+def qV : Query := { qE with edges := [⟨Sum.inl 0, 0, [Sum.inr 0]⟩, ⟨Sum.inl 1, 1, []⟩] }
+
+example : valid qV = true := by decide
+
+example : (rawFrame (tokensBits (encQuery qV)) Raw.Examples.trailer).map (fun f =>
+      (f.drop ((stateStore qV.states).length + 1)).take (edgeStore qV.edges).length)
+    = (records4 (tokensBits (encQuery qV))).map fun h => h.2.1 := by decide
+
+/-! ### Truncated and malformed edge lists
+
+The declarations, letters and rules take 68 bits and the edges 62, so bits 68–129 are the
+edge list. -/
+
+/-- Cut inside the first edge's obligations, at an even and an odd length: rejected there,
+with the three earlier regions written and no edge record. -/
+example : probe4 (bE.take 76) = some (147, none, .reject) := by decide
+
+example : probe4 (bE.take 77) = some (148, none, .reject) := by decide
+
+example : (handover4 (bE.take 77)).map (fun h => (h.2.2.1, h.2.2.2))
+    = some (stateStore qE.states, letterStore qE.letters) := by decide
+
+example : (records4 (bE.take 77)).map (fun h => (h.1, h.2.1))
+    = some (ruleRegion qE.rules, []) := by decide
+
+/-- Cut inside the second edge, and inside the third. -/
+example : probe4 (bE.take 90) = some (162, none, .reject) := by decide
+
+example : probe4 (bE.take 105) = some (204, none, .reject) := by decide
+
+/-- Cut exactly after the edges: the region is written and the tranche hands over with no bits
+left; nothing about the finals is claimed. -/
+example : (handover4 (bE.take 130)).map (fun h => h.1) = some [] := by decide
+
+example : (records4 (bE.take 130)).map (fun h => h.2.1) = some (edgeStore qE.edges) := by
+  decide
+
+/-- A tag pair `l` inside the edge list's count: the count kernel rejects it at once. -/
+example : probe4 (tokensBits (encListWith encState qE.states ++ encListWith encNat qE.letters
+    ++ encListWith encRule qE.rules ++ [.u, .l])) = some (132, none, .reject) := by decide
+
+/-- A count of one, then a `u` where the edge's source tag belongs. -/
+example : probe4 (tokensBits (encListWith encState qE.states ++ encListWith encNat qE.letters
+    ++ encListWith encRule qE.rules ++ [.u, .s, .u, .s])) = some (140, none, .reject) := by
+  decide
+
 end Silmaril.Computability.Pds.Pack.Examples
 
 end
