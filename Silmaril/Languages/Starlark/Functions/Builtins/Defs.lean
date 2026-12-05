@@ -23,6 +23,7 @@ public import Silmaril.Languages.Starlark.Lists.GoSet.Remove.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Clear.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Pop.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Union.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.Intersection.Defs
 
 @[expose] public section
 
@@ -47,7 +48,7 @@ def typeName : Lists.Value → String
   | .builtin _ => "builtin_function_or_method"
 
 def minArity : Builtin → Nat
-  | .setAdd _ | .setDiscard _ | .setRemove _ | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
+  | .setAdd _ | .setDiscard _ | .setRemove _ | .setIntersection _ | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _
   | .stringRemoveAffix _ _ | .stringJoin _ | .stringRender _ => 1
   | .bool | .list | .tuple | .set | .setUnion _ | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
@@ -233,6 +234,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .setDiscard address, key => GoSet.discardAt address key
   | .setRemove address, key => GoSet.removeAt address key
   | .setUnion address, value => GoSet.unionAt address (some value)
+  | .setIntersection address, value => GoSet.intersectionAt address value
   | .listAppend address, value => appendAt address value
   | .listExtend address, value => extendAt address value
   | .listPop address, value => popListAt address (some value)
@@ -290,7 +292,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .stringCharacter kind receiver => pure (boolValue (stringHasCharacterClass kind receiver))
     | .stringCase kind receiver => pure (boolValue (stringCasePredicate kind receiver))
     | .stringCaseConversion kind receiver => stringCaseConversionAt kind receiver
-    | .setAdd _ | .setDiscard _ | .setRemove _ | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
+    | .setAdd _ | .setDiscard _ | .setRemove _ | .setIntersection _ | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
     | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .listRemove _ | .listIndex _
     | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _ | .stringRemoveAffix _ _ | .stringReplace _
     | .stringJoin _ | .stringRender _ =>

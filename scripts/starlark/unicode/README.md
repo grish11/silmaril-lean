@@ -564,6 +564,29 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 )
 ```
 
+### Bound `set.intersection`
+
+Compare unchanged sources with `Set: true`: reverse operands to test order
+and distinguish equal numeric representatives; test saved aliases, earlier
+operand effects, self and empty results, active and frozen inputs, mutable
+fresh results, and the 1,024-member boundary. The oracle separately labels
+wider list success and wider faults (including a late unhashable value
+following a hit). Go host probes verify exact right-side float words and
+iterator cleanup, and exercise wider inputs that checked host tests refuse.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetIntersectionChecks \
+  +Silmaril.Languages.Starlark.Lists.GoSet.Intersection.Thms \
+  +Silmaril.Languages.Starlark.Frontend.Module.Thms
+set_intersection_dir="$starlark_unicode_check/set-intersection"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetIntersectionFixtures.lean "$set_intersection_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-intersection-oracle.go" "$set_intersection_dir"
+)
+```
+
 ### Ordered set text
 
 The same UTF-8 sources run in Lean and pinned Go with the stock constructor

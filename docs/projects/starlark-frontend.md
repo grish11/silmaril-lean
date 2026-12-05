@@ -383,8 +383,10 @@ address and cannot edit it during guarded iteration. On a typed empty set,
 `clear` is a no-op and `pop` reports emptiness, both before any mutation guard.
 [`set.union`](starlark-builtins.md#bound-setunion) is nonmutating: it takes zero
 or one exact reached set operand and allocates a fresh set, even during a
-loop. Both snapshots are read after call operands have run; no iterator is
-acquired by this method.
+loop. [`set.intersection`](starlark-builtins.md#bound-setintersection) is also
+nonmutating, requires one exact reached set operand, and retains that
+operand's representatives in its order. In both methods, snapshots are read
+after call operands have run, without any iterator acquisition.
 Set acquisition is also shared by comprehension clauses, but not by
 unpacking the set itself, spreads, or iterable builtins. For each item,
 each sequence node checks its arity before writing
