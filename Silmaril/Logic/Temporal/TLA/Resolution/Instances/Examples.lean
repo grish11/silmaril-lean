@@ -284,6 +284,12 @@ private def levelError (root lib : String) (position : Site) (cause : Levels.Dia
   (site "root" [.unit 1])
   (.instanceReplay (site "library" [.unit 1, .body]) (.unsupported .instanceImplicitBinding))
 
+-- `-+->` binds the behaviors that extend each prefix, so replay rejects it too.
+#guard levelError "VARIABLE v\nINSTANCE Lib WITH x <- v"
+  "VARIABLE x\nContract == [](x = TRUE) -+-> [](x = FALSE)"
+  (site "root" [.unit 1])
+  (.instanceReplay (site "library" [.unit 1, .body]) (.unsupported .instanceImplicitBinding))
+
 #guard levelError "VARIABLE v\nINSTANCE Lib WITH x <- v"
   "VARIABLE x\nFair == WF_x(x' = x)"
   (site "root" [.unit 1])

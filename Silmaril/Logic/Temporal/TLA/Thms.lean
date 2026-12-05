@@ -31,6 +31,80 @@ theorem enabled_compose (A B : Action S) (s : S) :
 
 end Action
 
+namespace Behavior
+
+variable {σ σ' : Behavior S} {H : Behavior S → Prop} {n m : Nat}
+
+/-- The empty prefix extends to an `H` behavior iff `H` is satisfiable. -/
+theorem prefixSat_zero : σ.PrefixSat 0 H ↔ ∃ τ, H τ :=
+  ⟨fun ⟨τ, _, h⟩ => ⟨τ, h⟩, fun ⟨τ, h⟩ => ⟨τ, fun _ hi => absurd hi (Nat.not_lt_zero _), h⟩⟩
+
+/-- The prefix of length one is the initial state. -/
+theorem prefixSat_one : σ.PrefixSat 1 H ↔ ∃ τ, τ 0 = σ 0 ∧ H τ :=
+  ⟨fun ⟨τ, hτ, h⟩ => ⟨τ, hτ 0 Nat.zero_lt_one, h⟩,
+    fun ⟨τ, h0, h⟩ => ⟨τ, fun i hi => by obtain rfl := Nat.lt_one_iff.1 hi; exact h0, h⟩⟩
+
+/-- A longer extendable prefix has extendable shorter prefixes. -/
+theorem prefixSat_of_le (hnm : n ≤ m) (h : σ.PrefixSat m H) : σ.PrefixSat n H :=
+  let ⟨τ, hτ, hH⟩ := h
+  ⟨τ, fun i hi => hτ i (Nat.lt_of_lt_of_le hi hnm), hH⟩
+
+theorem prefixSat_of_sat (h : H σ) (n : Nat) : σ.PrefixSat n H := ⟨σ, fun _ _ => rfl, h⟩
+
+/-- `PrefixSat` reads only the first `n` states. -/
+theorem prefixSat_congr (h : ∀ i, i < n → σ i = σ' i) : σ.PrefixSat n H ↔ σ'.PrefixSat n H :=
+  ⟨fun ⟨τ, hτ, hH⟩ => ⟨τ, fun i hi => (hτ i hi).trans (h i hi), hH⟩,
+    fun ⟨τ, hτ, hH⟩ => ⟨τ, fun i hi => (hτ i hi).trans (h i hi).symm, hH⟩⟩
+
+theorem closure_of_sat (h : H σ) : σ.closure H := prefixSat_of_sat h
+
+/-- A finite prefix extends to the safety closure iff it extends to the property. -/
+theorem prefixSat_closure : σ.PrefixSat n (closure H) ↔ σ.PrefixSat n H :=
+  ⟨fun ⟨_, hτ, hc⟩ => let ⟨ν, hν, hH⟩ := hc n; ⟨ν, fun i hi => (hν i hi).trans (hτ i hi), hH⟩,
+    fun ⟨τ, hτ, hH⟩ => ⟨τ, hτ, closure_of_sat hH⟩⟩
+
+theorem closure_closure : σ.closure (closure H) ↔ σ.closure H :=
+  forall_congr' fun _ => prefixSat_closure
+
+end Behavior
+
+namespace guarantees
+
+open Behavior
+
+variable {F G : Behavior S → Prop} {σ : Behavior S}
+
+/-- The defining equation of `F -+-> G` with its prefix-extension quantifiers spelled out. -/
+theorem iff : guarantees F G σ ↔ (F σ → G σ) ∧ ∀ n,
+    (∃ τ : Behavior S, (∀ i, i < n → τ i = σ i) ∧ F τ) →
+      ∃ τ : Behavior S, (∀ i, i < n + 1 → τ i = σ i) ∧ G τ := Iff.rfl
+
+/-- The §10.7 reading: if the safety property of `F` is not violated by the first `n`
+states, then the safety property of `G` is not violated by the first `n + 1`. -/
+theorem iff_closure : guarantees F G σ ↔
+    (F σ → G σ) ∧ ∀ n, σ.PrefixSat n (closure F) → σ.PrefixSat (n + 1) (closure G) :=
+  and_congr Iff.rfl (forall_congr' fun _ => imp_congr prefixSat_closure.symm prefixSat_closure.symm)
+
+theorem imp (h : guarantees F G σ) : F σ → G σ := h.1
+
+/-- If `σ` never violates the safety property of `F`, it never violates that of `G`. -/
+theorem closure (h : guarantees F G σ) (hF : σ.closure F) : σ.closure G :=
+  fun n => prefixSat_of_le (Nat.le_succ n) (h.2 n (hF n))
+
+/-- The empty prefix: a satisfiable assumption makes the first state extend to `G`. -/
+theorem initial (h : guarantees F G σ) (hF : ∃ τ, F τ) : ∃ τ, τ 0 = σ 0 ∧ G τ :=
+  prefixSat_one.1 (h.2 0 (prefixSat_zero.2 hF))
+
+/-- An unsatisfiable assumption guarantees anything. -/
+theorem of_unsat (hF : ∀ τ, ¬ F τ) : guarantees F G σ :=
+  ⟨fun h => absurd h (hF σ), fun _ ⟨τ, _, h⟩ => absurd h (hF τ)⟩
+
+/-- With a valid assumption, `TRUE -+-> G` is `G`. -/
+theorem true_left_iff : guarantees (fun _ => True) G σ ↔ G σ :=
+  ⟨fun h => h.1 trivial, fun hG => ⟨fun _ => hG, fun _ _ => prefixSat_of_sat hG _⟩⟩
+
+end guarantees
+
 namespace Formula
 
 theorem holds_suffix (p : Formula S) (σ : Behavior S) (n i : Nat) :
