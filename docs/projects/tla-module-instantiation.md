@@ -151,6 +151,30 @@ actual remains admissible where the retained requirements allow it.
 
 [SANY pin used by the parser harness](../../tests/semantics/tla-parser/check.py)
 
+### Nullary LET INSTANCE
+
+A LET may declare `I == INSTANCE M WITH ...`. Resolution uses the module-level
+instance path at the LET declaration site. The namespace and its members are
+LOCAL bindings of the LET body and later LET declarations. They are absent
+from module scope and exports. Explicit and implicit WITH replacements resolve
+in the scope at the declaration, including enclosing binders, earlier LET
+definitions and earlier LET instances. The declaration's own namespace is not
+in scope for its replacements. Instancee binders keep their home identities.
+Level checking replays the instancee at the LET site and keeps declaration
+requirements with the enclosing LET. A LET instance inside an instancee's
+body is replayed again under the enclosing instance.
+
+Rejected forms follow module-level INSTANCE: LOCAL and nonexported members
+(`I!Hidden`), definition or LOCAL WITH targets, a bare `I`, references
+outside the LET, and replacement levels above the declaration ceilings.
+Two differences from pinned SANY are deliberate. A parameterized
+`LET I(p) == INSTANCE M ...` reports `unsupported letInstance`, which SANY
+accepts. A LET instance that redeclares an enclosing LET namespace reports
+`conflictingName`, where SANY warns about the duplicate members and accepts it.
+The core and level profiles report `unsupported instantiation`.
+[Regressions](../../Silmaril/Logic/Temporal/TLA/Resolution/Instances/Examples.lean) ·
+[Pinned SANY comparison](../../tests/semantics/tla-let-instance/check.py)
+
 ## Evaluator handoff
 
 `CheckedInstances.instanceAt site` retrieves the checked plan for a source
@@ -187,8 +211,9 @@ the sites of the enclosing INSTANCE declarations, innermost first.
 
 ## Scope and checks
 
-Operator formals of an instance namespace, LET instances, submodules,
-recursive operators and cyclic module graphs are outside the profile. The
+Operator formals of an instance namespace, parameterized LET instances,
+submodules, recursive operators and cyclic module graphs are outside the
+profile. The
 instancee and its EXTENDS closure require parsed source. Replay checks
 flexible existential bodies at their home sites and requires a non-action
 operand. Captured data terms keep their resolved coordinate under the
