@@ -195,14 +195,14 @@ left is exactly the mask writer's own entry, with the coupling's mark for its re
 theorem couplePre_run (states q0s finals tbl trailer : List WSym) (lay : List WSym) (w : WSt)
     (hq0s : ∀ x ∈ q0s, x ≠ WSym.ssep) :
     ∃ (j : Nat) (w' : WSt),
-      j ≤ tbl.length + 2 * q0s.length + 3 * states.length + 2 * lay.length + 11 ∧
+      j ≤ tbl.length + 2 * q0s.length + 3 * states.length + 2 * lay.length + 10 ∧
       RunsTo wProgram j
         (wcfg .kz0 w (wska [] [] lay states.reverse
           (q0s ++ WSym.ssep :: (finals ++ WSym.ssep :: trailer)) [] [] tbl.reverse [] []))
         (wcfg .c0 w' (wska [] [] q0s []
           (states ++ WSym.ssep :: WSym.zmark
-            :: (lay ++ WSym.ssep :: (states ++ WSym.ssep
-              :: (finals ++ WSym.ssep :: trailer)))) [] [] [] [] [])) := by
+            :: (lay ++ (states ++ WSym.ssep :: (finals ++ WSym.ssep :: trailer)))) [] [] [] []
+          [])) := by
   have h0 := drain_run (src := WStk.obk) (self := WLbl.kz0) (cont := WLbl.kz1) rfl tbl.reverse w
     (wska [] [] lay states.reverse (q0s ++ WSym.ssep :: (finals ++ WSym.ssep :: trailer)) [] []
       tbl.reverse [] []) rfl
@@ -223,54 +223,48 @@ theorem couplePre_run (states q0s finals tbl trailer : List WSym) (lay : List WS
       q0s.reverse []) rfl
   simp only [wska_at_cand, wska_at_kbk, wska_sbk, wska_cand, wska_kbk,
     List.reverse_reverse, List.length_reverse, List.append_nil] at h3
-  have h4 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.kz4) (L' := WLbl.kz5) rfl
-    { sym := none, eq := w1.eq, hit := w1.hit }
-    (wska [] states lay [] (states ++ WSym.ssep :: (finals ++ WSym.ssep :: trailer)) [] [] []
-      q0s.reverse [])
-  simp only [wska_at_cand, wska_cand] at h4
-  have h5 := xfer_run (src := WStk.str) (dst := WStk.pbk) (self := WLbl.kz5) (cont := WLbl.kz6)
+  have h5 := xfer_run (src := WStk.str) (dst := WStk.pbk) (self := WLbl.kz4) (cont := WLbl.kz5)
     (upd := fun w => { w with sym := none }) rfl (by decide) lay
     { sym := none, eq := w1.eq, hit := w1.hit }
-    (wska [] states lay [] (WSym.ssep :: (states ++ WSym.ssep :: (finals ++ WSym.ssep :: trailer)))
+    (wska [] states lay [] (states ++ WSym.ssep :: (finals ++ WSym.ssep :: trailer))
       [] [] [] q0s.reverse []) rfl
   simp only [wska_at_pbk, wska_str, wska_pbk, List.append_nil] at h5
-  have h6 := xfer_run (src := WStk.pbk) (dst := WStk.cand) (self := WLbl.kz6) (cont := WLbl.kz7)
+  have h6 := xfer_run (src := WStk.pbk) (dst := WStk.cand) (self := WLbl.kz5) (cont := WLbl.kz6)
     (upd := fun w => { w with sym := none }) rfl (by decide) lay.reverse
     { sym := none, eq := w1.eq, hit := w1.hit }
-    (wska [] states [] [] (WSym.ssep :: (states ++ WSym.ssep :: (finals ++ WSym.ssep :: trailer)))
+    (wska [] states [] [] (states ++ WSym.ssep :: (finals ++ WSym.ssep :: trailer))
       [] [] [] q0s.reverse lay.reverse) rfl
   simp only [wska_at_cand, wska_pbk, wska_cand, List.reverse_reverse,
     List.length_reverse] at h6
-  have h7 := step_push2 (k := WStk.cand) (x := WSym.zmark) (y := WSym.ssep) (L := WLbl.kz7)
-    (L' := WLbl.kz8) rfl { sym := none, eq := w1.eq, hit := w1.hit }
-    (wska [] states [] [] (lay ++ WSym.ssep :: (states ++ WSym.ssep
+  have h7 := step_push2 (k := WStk.cand) (x := WSym.zmark) (y := WSym.ssep) (L := WLbl.kz6)
+    (L' := WLbl.kz7) rfl { sym := none, eq := w1.eq, hit := w1.hit }
+    (wska [] states [] [] (lay ++ (states ++ WSym.ssep
       :: (finals ++ WSym.ssep :: trailer))) [] [] [] q0s.reverse [])
   simp only [wska_at_cand, wska_cand] at h7
-  have h8 := xfer_run (src := WStk.kbk) (dst := WStk.sbk) (self := WLbl.kz8) (cont := WLbl.kz9)
+  have h8 := xfer_run (src := WStk.kbk) (dst := WStk.sbk) (self := WLbl.kz7) (cont := WLbl.kz8)
     (upd := fun w => { w with sym := none }) rfl (by decide) states
     { sym := none, eq := w1.eq, hit := w1.hit }
-    (wska [] states [] [] (WSym.ssep :: WSym.zmark :: (lay ++ WSym.ssep :: (states ++ WSym.ssep
+    (wska [] states [] [] (WSym.ssep :: WSym.zmark :: (lay ++ (states ++ WSym.ssep
       :: (finals ++ WSym.ssep :: trailer)))) [] [] [] q0s.reverse []) rfl
   simp only [wska_at_sbk, wska_kbk, wska_sbk, List.append_nil] at h8
-  have h9 := xfer_run (src := WStk.sbk) (dst := WStk.cand) (self := WLbl.kz9) (cont := WLbl.kz10)
+  have h9 := xfer_run (src := WStk.sbk) (dst := WStk.cand) (self := WLbl.kz8) (cont := WLbl.kz9)
     (upd := fun w => { w with sym := none }) rfl (by decide) states.reverse
     { sym := none, eq := w1.eq, hit := w1.hit }
-    (wska [] [] [] states.reverse (WSym.ssep :: WSym.zmark :: (lay ++ WSym.ssep
-      :: (states ++ WSym.ssep :: (finals ++ WSym.ssep :: trailer)))) [] [] [] q0s.reverse []) rfl
+    (wska [] [] [] states.reverse (WSym.ssep :: WSym.zmark :: (lay ++ (states ++ WSym.ssep
+      :: (finals ++ WSym.ssep :: trailer)))) [] [] [] q0s.reverse []) rfl
   simp only [wska_at_cand, wska_sbk, wska_cand, List.reverse_reverse,
     List.length_reverse] at h9
-  have h10 := xfer_run (src := WStk.npre) (dst := WStk.str) (self := WLbl.kz10) (cont := WLbl.c0)
+  have h10 := xfer_run (src := WStk.npre) (dst := WStk.str) (self := WLbl.kz9) (cont := WLbl.c0)
     (upd := fun w => { w with sym := none }) rfl (by decide) q0s.reverse
     { sym := none, eq := w1.eq, hit := w1.hit }
-    (wska [] [] [] [] (states ++ WSym.ssep :: WSym.zmark :: (lay ++ WSym.ssep
-      :: (states ++ WSym.ssep :: (finals ++ WSym.ssep :: trailer)))) [] [] [] q0s.reverse []) rfl
+    (wska [] [] [] [] (states ++ WSym.ssep :: WSym.zmark :: (lay ++ (states ++ WSym.ssep
+      :: (finals ++ WSym.ssep :: trailer)))) [] [] [] q0s.reverse []) rfl
   simp only [wska_at_str, wska_npre, wska_str, List.reverse_reverse,
     List.length_reverse, List.append_nil] at h10
   have c1 := RunsTo.trans h0 h1
   have c2 := RunsTo.trans c1 (RunsTo.one h2)
   have c3 := RunsTo.trans c2 h3
-  have c4 := RunsTo.trans c3 (RunsTo.one h4)
-  have c5 := RunsTo.trans c4 h5
+  have c5 := RunsTo.trans c3 h5
   have c6 := RunsTo.trans c5 h6
   have c7 := RunsTo.trans c6 (RunsTo.one h7)
   have c8 := RunsTo.trans c7 h8
@@ -439,6 +433,271 @@ theorem kgSel_run :
           have c2 := RunsTo.trans c1 h2
           rw [selSyms_cons_false]
           exact c2
+
+/-! ## The selection's setup and the handoff -/
+
+/-- **The key mask, laid on the key stack**: the spent tag dropped, the written mask turned
+around so that its first bit is the first declaration's, and its record separator dropped. -/
+theorem kgKey_run (tgt cand : List WSym) (m : List Bool) (w : WSt) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ tgt.length + 2 * m.length + 5 ∧
+      RunsTo wProgram j
+        (wcfg .kg0 w (wska [] [] tgt [] cand [] (maskSyms m ++ [WSym.sep]) [] [] []))
+        (wcfg .kg4 w' (wska (maskSyms m) [] [] [] cand [] [] [] [] [])) := by
+  have h0 := drain_run (src := WStk.str) (self := WLbl.kg0) (cont := WLbl.kg1) rfl tgt w
+    (wska [] [] tgt [] cand [] (maskSyms m ++ [WSym.sep]) [] [] []) rfl
+  simp only [wska_str] at h0
+  have h1 := xfer_run (src := WStk.out) (dst := WStk.npre) (self := WLbl.kg1) (cont := WLbl.kg2)
+    (upd := fun w => { w with sym := none }) rfl (by decide) (maskSyms m ++ [WSym.sep])
+    { sym := none, eq := w.eq, hit := w.hit }
+    (wska [] [] [] [] cand [] (maskSyms m ++ [WSym.sep]) [] [] []) rfl
+  simp only [wska_at_npre, wska_out, wska_npre, List.append_nil, List.reverse_append,
+    List.reverse_cons, List.reverse_nil, List.nil_append, List.length_append,
+    List.length_singleton] at h1
+  have h2 := step_pop_drop (src := WStk.npre) (self := WLbl.kg2) (cont := WLbl.kg3) rfl
+    { sym := none, eq := w.eq, hit := w.hit }
+    (wska [] [] [] [] cand [] [] [] (WSym.sep :: (maskSyms m).reverse) []) WSym.sep
+    (maskSyms m).reverse (wska_at_npre ..)
+  rw [wska_npre] at h2
+  have h3 := xfer_run (src := WStk.npre) (dst := WStk.key) (self := WLbl.kg3) (cont := WLbl.kg4)
+    (upd := fun w => { w with sym := none }) rfl (by decide) (maskSyms m).reverse
+    { sym := some WSym.sep, eq := w.eq, hit := w.hit }
+    (wska [] [] [] [] cand [] [] [] (maskSyms m).reverse []) rfl
+  simp only [wska_at_key, wska_npre, wska_key, List.reverse_reverse, List.append_nil,
+    List.length_reverse] at h3
+  have hml : (maskSyms m).length = m.length := by
+    simp only [maskSyms_eq, List.length_map]
+  have c1 := RunsTo.trans h0 h1
+  have c2 := RunsTo.trans c1 (RunsTo.one h2)
+  refine ⟨_, _, ?_, RunsTo.trans c2 h3⟩
+  rw [hml]
+  omega
+
+/-- **The handoff.** The dropped stores are discarded, the second declaration copy is parked, the
+final-state declarations are laid on the store stack, and the selected slot, the acceptance mark
+and the declaration records go back on the frame: this is the acceptance pass's own entry, with
+the trailer untouched below it. -/
+theorem kgPost_run (sms finals trailer sel drp : List WSym) (w : WSt)
+    (hsms : ∀ x ∈ sms, x ≠ WSym.ssep) (hfinals : ∀ x ∈ finals, x ≠ WSym.ssep) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ drp.length + 2 * sms.length + 2 * finals.length + sel.length + 9 ∧
+      RunsTo wProgram j
+        (wcfg .kg7 w (wska [] [] [] []
+          (sms ++ WSym.ssep :: (finals ++ WSym.ssep :: trailer)) [] sel [] [] drp))
+        (wcfg .c0 w' (wska [] [] finals []
+          (sms ++ WSym.ssep :: WSym.ymark :: (sel.reverse ++ WSym.ssep :: trailer))
+          [] [] [] [] [])) := by
+  have h0 := drain_run (src := WStk.pbk) (self := WLbl.kg7) (cont := WLbl.kg8) rfl drp w
+    (wska [] [] [] [] (sms ++ WSym.ssep :: (finals ++ WSym.ssep :: trailer)) [] sel [] [] drp) rfl
+  simp only [wska_pbk] at h0
+  obtain ⟨w1, h1⟩ := scanStore_run (src := WStk.cand) (dst := WStk.sbk) (self := WLbl.kg8)
+    (cont := WLbl.kg9) rfl (by decide) sms hsms (finals ++ WSym.ssep :: trailer)
+    { sym := none, eq := w.eq, hit := w.hit }
+    (wska [] [] [] [] (sms ++ WSym.ssep :: (finals ++ WSym.ssep :: trailer)) [] sel [] [] []) rfl
+  simp only [wska_at_sbk, wska_cand, wska_sbk, List.append_nil] at h1
+  obtain ⟨w2, h2⟩ := scanStore_run (src := WStk.cand) (dst := WStk.npre) (self := WLbl.kg9)
+    (cont := WLbl.kg10) rfl (by decide) finals hfinals trailer w1
+    (wska [] [] [] sms.reverse (finals ++ WSym.ssep :: trailer) [] sel [] [] []) rfl
+  simp only [wska_at_npre, wska_cand, wska_npre, List.append_nil] at h2
+  have h3 := xfer_run (src := WStk.npre) (dst := WStk.str) (self := WLbl.kg10)
+    (cont := WLbl.kg11) (upd := fun w => { w with sym := none }) rfl (by decide) finals.reverse w2
+    (wska [] [] [] sms.reverse trailer [] sel [] finals.reverse []) rfl
+  simp only [wska_at_str, wska_npre, wska_str, List.reverse_reverse, List.append_nil,
+    List.length_reverse] at h3
+  have h4 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.kg11) (L' := WLbl.kg12) rfl
+    { sym := none, eq := w2.eq, hit := w2.hit }
+    (wska [] [] finals sms.reverse trailer [] sel [] [] [])
+  simp only [wska_at_cand, wska_cand] at h4
+  have h5 := xfer_run (src := WStk.out) (dst := WStk.cand) (self := WLbl.kg12)
+    (cont := WLbl.kg13) (upd := fun w => { w with sym := none }) rfl (by decide) sel
+    { sym := none, eq := w2.eq, hit := w2.hit }
+    (wska [] [] finals sms.reverse (WSym.ssep :: trailer) [] sel [] [] []) rfl
+  simp only [wska_at_cand, wska_out, wska_cand] at h5
+  have h6 := step_pushc (k := WStk.cand) (x := WSym.ymark) (L := WLbl.kg13) (L' := WLbl.kg14) rfl
+    { sym := none, eq := w2.eq, hit := w2.hit }
+    (wska [] [] finals sms.reverse (sel.reverse ++ WSym.ssep :: trailer) [] [] [] [] [])
+  simp only [wska_at_cand, wska_cand] at h6
+  have h6b := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.kg14) (L' := WLbl.kg15) rfl
+    { sym := none, eq := w2.eq, hit := w2.hit }
+    (wska [] [] finals sms.reverse (WSym.ymark :: (sel.reverse ++ WSym.ssep :: trailer))
+      [] [] [] [] [])
+  simp only [wska_at_cand, wska_cand] at h6b
+  have h7 := xfer_run (src := WStk.sbk) (dst := WStk.cand) (self := WLbl.kg15) (cont := WLbl.c0)
+    (upd := fun w => { w with sym := none }) rfl (by decide) sms.reverse
+    { sym := none, eq := w2.eq, hit := w2.hit }
+    (wska [] [] finals sms.reverse (WSym.ssep :: WSym.ymark
+      :: (sel.reverse ++ WSym.ssep :: trailer)) [] [] [] [] []) rfl
+  simp only [wska_at_cand, wska_sbk, wska_cand, List.reverse_reverse, List.length_reverse] at h7
+  have c1 := RunsTo.trans h0 h1
+  have c2 := RunsTo.trans c1 h2
+  have c3 := RunsTo.trans c2 h3
+  have c4 := RunsTo.trans c3 (RunsTo.one h4)
+  have c5 := RunsTo.trans c4 h5
+  have c6 := RunsTo.trans c5 (RunsTo.one h6)
+  have c6b := RunsTo.trans c6 (RunsTo.one h6b)
+  refine ⟨_, _, ?_, RunsTo.trans c6b h7⟩
+  omega
+
+/-! ## The coupling -/
+
+/-- **The word run's exit, coupled to the acceptance decision.** From the configuration the word
+machinery leaves — the suffix table on the store stack, the declaration records parked, the frozen
+edge store in hand — with the coupling's mark, the canonical encoded initial control tag, the
+final-state declarations and the trailer on the frame, the machine selects the initial state's slot
+and halts with the acceptance answer.
+
+The slot is identified only by `selectStores`: which store the tag's own mask keeps. Nothing about
+it is supplied as an index or as contents. -/
+theorem couple_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (q0 : Nat ⊕ Nat) (word : List Nat) (stores : List (List (List Bool)))
+    (slot : List (List Bool)) (KQ NB : Nat) (trailer : List WSym) (w : WSt)
+    (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ)
+    (hlenS : stores.length = states.length)
+    (hsel : selectStores (maskFor states [q0]) stores = [slot])
+    (hslot : ∀ m ∈ slot, m.length = states.length) (hNB : slot.length ≤ NB)
+    (hstates : ∀ e ∈ A.edges, ∀ p ∈ e.targets, p ∈ states) (hq0 : q0 ∈ states)
+    (hden : ∀ T, T ∈ Obligation.leadSetsDp states A q0 word ↔ ∃ b ∈ slot, T = maskOf states b) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ coupleBound states.length (stateStore states).length (edgeStore A.edges).length
+            (stateStore [q0]).length (layerSyms stores).length (stateStore A.final).length
+            KQ NB A.final.length ∧
+      RunsTo wProgram j
+        (wcfg .g18 w (wska [] (stateStore states).reverse (layerSyms stores)
+          (stateStore states).reverse
+          (WSym.zmark :: (stateStore [q0] ++ WSym.ssep
+            :: (stateStore A.final ++ WSym.ssep :: trailer))) [] []
+          (edgeStore A.edges).reverse [] []))
+        (whlt w' (wska [bitSym (Saturation.acceptsCheck A q0 word)] [] (stateStore A.final) []
+          trailer [] [] [] [] [])) := by
+  obtain ⟨w0, h0⟩ := wordFinish_couple (stateStore states) (edgeStore A.edges)
+    (layerSyms stores) (stateStore [q0] ++ WSym.ssep
+      :: (stateStore A.final ++ WSym.ssep :: trailer)) w
+  obtain ⟨j1, w1, hj1, h1⟩ := couplePre_run (stateStore states) (stateStore [q0])
+    (stateStore A.final) (edgeStore A.edges) trailer (layerSyms stores) w0 (storeSyms_no_ssep _)
+  obtain ⟨j2, w2, hj2, h2⟩ := maskZ_run states [q0] KQ
+    (layerSyms stores ++ (stateStore states ++ WSym.ssep
+      :: (stateStore A.final ++ WSym.ssep :: trailer))) w1 hKQ
+  obtain ⟨j3, w3, hj3, h3⟩ := kgKey_run (stateStore [q0])
+    (layerSyms stores ++ (stateStore states ++ WSym.ssep
+      :: (stateStore A.final ++ WSym.ssep :: trailer))) (maskFor states [q0]) w2
+  obtain ⟨j4, w4, drp, hj4, hdrp, h4⟩ := kgSel_run (maskFor states [q0]) stores
+    (by rw [maskFor, List.length_map, hlenS])
+    (stateStore states ++ WSym.ssep :: (stateStore A.final ++ WSym.ssep :: trailer)) [] [] w3
+  have hsyms : selSyms (maskFor states [q0]) stores = storeSyms (slot.map maskToks) := by
+    rw [selSyms, hsel, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+  rw [hsyms, List.append_nil] at h4
+  obtain ⟨j5, w5, hj5, h5⟩ := kgPost_run (stateStore states) (stateStore A.final) trailer
+    (storeSyms (slot.map maskToks)).reverse drp w4
+    (storeSyms_no_ssep _) (storeSyms_no_ssep _)
+  rw [List.reverse_reverse] at h5
+  obtain ⟨j6, w6, hj6, h6⟩ := accepts_machine states A q0 word slot KQ trailer w5 hKQ hslot
+    hstates hq0 hden
+  -- the chain
+  have c1 := RunsTo.trans h0 h1
+  have c2 := RunsTo.trans c1 h2
+  have c3 := RunsTo.trans c2 h3
+  have c4 := RunsTo.trans c3 h4
+  have c5 := RunsTo.trans c4 h5
+  refine ⟨_, _, ?_, RunsTo.trans c5 h6⟩
+  -- the bound
+  have hsel' : (storeSyms (slot.map maskToks)).length ≤ (layerSyms stores).length := by
+    rw [← hsyms]
+    exact selSyms_length_le _ _
+  have hmask : (maskFor states [q0]).length = states.length := by
+    rw [maskFor, List.length_map]
+  have hacc : acceptBound states.length slot.length
+      (storeSyms (slot.map maskToks)).length
+      ≤ acceptBound states.length NB (layerSyms stores).length := by
+    simp only [acceptBound]
+    have := Nat.mul_le_mul_right (acceptStepBound states.length) hNB
+    omega
+  rw [List.length_reverse] at hj5
+  rw [hmask] at hj3
+  rw [hlenS] at hj4
+  rw [List.length_singleton] at hj2
+  rw [List.length_nil, Nat.add_zero] at hdrp
+  simp only [coupleBound, coupleMoveBound]
+  omega
+
+theorem coupleBound_mono_L {NS SM TB TG L L' FN KQ NB FL : Nat} (h : L ≤ L') :
+    coupleBound NS SM TB TG L FN KQ NB FL ≤ coupleBound NS SM TB TG L' FN KQ NB FL := by
+  simp only [coupleBound, coupleMoveBound, coupleSelBound, acceptBound]
+  omega
+
+/-- **The word run to the acceptance answer, in one run.** From the canonical initial stack word,
+the declaration records, the edge store, the final-state declarations and the canonical encoded
+initial control tag — and nothing else — the machine builds the suffix table, selects the initial
+state's slot out of it by that tag, decides the slot, and halts with the exact Boolean of
+`Automaton.Accepts`. The trailer is untouched.
+
+No index, no slot and no mask is computed in Lean: the layer is the word machinery's own, the key
+mask is written on the machine from the tag, and the selection is a scan. -/
+theorem wordAccept_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (q0 : Nat ⊕ Nat) (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (word : List Nat)
+    (stores : List (List (List Bool))) (trailer : List WSym) (w : WSt)
+    (hnd : states.Nodup) (hq0 : q0 ∈ states)
+    (hstates : ∀ e ∈ A.edges, ∀ p ∈ e.targets, p ∈ states)
+    (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hlenS : stores.length = states.length)
+    (hok : LayerOK states stores (2 ^ states.length)) (hndS : ∀ ms ∈ stores, ms.Nodup)
+    (hden : LayerDen states stores (Obligation.tableLookup (Obligation.baseTable states)))
+    (hSPs : (layerSyms stores).length ≤ SP)
+    (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
+    (hSW : (letterStore word.reverse).length ≤ SW)
+    (hcs : ∀ γ ∈ word, (encNat γ).length ≤ LT
+      ∧ (∀ q ∈ states, (edgeHead q γ).length ≤ WG ∧ (encState q).length ≤ KQ
+          ∧ (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length ≤ STL
+          ∧ (Obligation.edgesFrom A q γ).length ≤ ME
+          ∧ (storeSyms ((edgeMasks states A q γ).map maskToks)).length ≤ SLM
+          ∧ (∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+              ∧ (encListWith encState e.targets).length ≤ ST
+              ∧ (stateStore e.targets).length ≤ SS))
+      ∧ (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ
+      ∧ (∀ q ∈ states, ∀ e ∈ Obligation.edgesFrom A q γ,
+          e.targets = Saturation.canon states e.targets)
+      ∧ (∀ q ∈ states, (Obligation.edgesFrom A q γ).length ≤ K)) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ wordBound states.length NT ST (stateStore states).length SS KQ WG
+            (A.edges.map encEdge).length (edgeStore A.edges).length STL ME LT SLM SQ SP
+            (2 ^ states.length) K SW word.length
+          + coupleBound states.length (stateStore states).length (edgeStore A.edges).length
+              (stateStore [q0]).length SP (stateStore A.final).length KQ (2 ^ states.length)
+              A.final.length ∧
+      RunsTo wProgram j
+        (wcfg .g0 w (wska [] [] (layerSyms stores) []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.esep
+            :: (letterStore word.reverse ++ WSym.ssep :: (WSym.zmark
+              :: (stateStore [q0] ++ WSym.ssep
+                :: (stateStore A.final ++ WSym.ssep :: trailer)))))) [] [] [] [] []))
+        (whlt w' (wska [bitSym (Saturation.acceptsCheck A q0 word)] [] (stateStore A.final) []
+          trailer [] [] [] [] [])) := by
+  obtain ⟨j1, w1, out, hj1, hrun, hlen, hsem, hok', hndO, hsz⟩ :=
+    word_pre_machine states A NT ST SS KQ WG STL ME SLM SQ K LT SP SW word.reverse stores
+      (Obligation.baseTable states)
+      (WSym.zmark :: (stateStore [q0] ++ WSym.ssep
+        :: (stateStore A.final ++ WSym.ssep :: trailer))) w
+      hW hKQ hlenS hok hndS hden hSPs hSPcap hSW (fun γ hγ => hcs γ (List.mem_reverse.1 hγ))
+  rw [List.length_reverse] at hj1
+  rw [← leadTable_foldl states A word.reverse, List.reverse_reverse] at hsem
+  obtain ⟨slot, hsel, hzip⟩ := selectStores_maskFor_single q0 states out hlen hnd hq0
+  have hslotmem : slot ∈ out := (List.of_mem_zip hzip).2
+  obtain ⟨hcanon, hNB⟩ := hok' slot hslotmem
+  have hslot : ∀ m ∈ slot, m.length = states.length := by
+    intro m hm
+    obtain ⟨T, hT⟩ := hcanon m hm
+    rw [hT, maskFor, List.length_map]
+  obtain ⟨j2, w2, hj2, hrun2⟩ := couple_run states A q0 word out slot KQ (2 ^ states.length)
+    trailer w1 hKQ hlen hsel hslot hNB hstates hq0
+    (layerDen_mem states (Obligation.tableLookup (Obligation.leadTable states A word)) out hsem
+      q0 slot hzip)
+  refine ⟨j1 + j2, w2, ?_, RunsTo.trans hrun hrun2⟩
+  have hmono := coupleBound_mono_L (NS := states.length) (SM := (stateStore states).length)
+    (TB := (edgeStore A.edges).length) (TG := (stateStore [q0]).length)
+    (FN := (stateStore A.final).length) (KQ := KQ) (NB := 2 ^ states.length)
+    (FL := A.final.length) (Nat.le_trans hsz hSPcap)
+  simp only [wordBound, wordFinishBound, wordPreBound] at hj1 ⊢
+  omega
 
 end Silmaril.Proofs.Computability.Pds.Store
 

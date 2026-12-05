@@ -1078,21 +1078,20 @@ inductive WLbl where
   /-- the declaration records laid on the frame **twice**: once for the acceptance pass, once
   parked for this pass, -/
   | kz3
-  /-- the suffix table's separator, -/
-  | kz4
   /-- the suffix table turned around -/
+  | kz4
+  /-- and laid on the frame in order, above everything the acceptance pass still needs — the
+  table's own store separators delimit it, -/
   | kz5
-  /-- and laid on the frame in order, above everything the acceptance pass still needs, -/
-  | kz6
   /-- the coupling's mark and the declarations' separator written, so that the mask writer's
   return carries on into the selection, -/
-  | kz7
+  | kz6
   /-- the parked declaration copy turned around -/
-  | kz8
+  | kz7
   /-- and laid on the frame: the mask writer's own entry, -/
-  | kz9
+  | kz8
   /-- with the initial control tag as its target store. -/
-  | kz10
+  | kz9
   /-- **The selection's setup**: the spent tag dropped, -/
   | kg0
   /-- the written mask turned around, -/
@@ -1215,7 +1214,7 @@ instance : Fintype WLbl where
     .cq7, .cs0, .cs1, .ce1, .ce2, .ce3, .ce4, .ce5, .ce6, .ce6b, .ce7, .ce8, .ce9, .csf,
     .csf2, .csf3, .dv0, .dv1, .ds2, .ds3, .ds4, .ds5, .ds6, .ds7, .ds8, .ds9, .ds10, .ds11,
     .ay0, .ay1, .ay2, .ay3, .ay4, .ay5, .ay6, .ay7, .ay8, .kz0, .kz1, .kz2, .kz3, .kz4,
-    .kz5, .kz6, .kz7, .kz8, .kz9, .kz10, .kg0, .kg1, .kg2, .kg3, .kg4, .kg5, .kg6, .kg7, .kg8, .kg9, .kg10,
+    .kz5, .kz6, .kz7, .kz8, .kz9, .kg0, .kg1, .kg2, .kg3, .kg4, .kg5, .kg6, .kg7, .kg8, .kg9, .kg10,
     .kg11, .kg12, .kg13, .kg14, .kg15,
     .fg0, .fg1, .fg2, .fg3, .fg4, .fg5, .fg6, .fg7, .fg8, .fg9, .fg10, .fg11, .fg12, .fg13,
     .fg14, .fg15, .fg16, .fg17, .fg18, .fg19, .fg20, .fg21, .fg22, .fg23, .fg24, .fg25, .fg26,
@@ -2264,14 +2263,13 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .kz1 => scanStore .cand .npre .kz1 .kz2
   | .kz2 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .kz3)
   | .kz3 => xfer2 .sbk .cand .kbk .kz3 .kz4 (fun w => { w with sym := none })
-  | .kz4 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .kz5)
-  | .kz5 => xfer .str .pbk .kz5 .kz6 (fun w => { w with sym := none })
-  | .kz6 => xfer .pbk .cand .kz6 .kz7 (fun w => { w with sym := none })
-  | .kz7 => TM2.Stmt.push .cand (fun _ => .zmark)
-      (TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .kz8))
-  | .kz8 => xfer .kbk .sbk .kz8 .kz9 (fun w => { w with sym := none })
-  | .kz9 => xfer .sbk .cand .kz9 .kz10 (fun w => { w with sym := none })
-  | .kz10 => xfer .npre .str .kz10 .c0 (fun w => { w with sym := none })
+  | .kz4 => xfer .str .pbk .kz4 .kz5 (fun w => { w with sym := none })
+  | .kz5 => xfer .pbk .cand .kz5 .kz6 (fun w => { w with sym := none })
+  | .kz6 => TM2.Stmt.push .cand (fun _ => .zmark)
+      (TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .kz7))
+  | .kz7 => xfer .kbk .sbk .kz7 .kz8 (fun w => { w with sym := none })
+  | .kz8 => xfer .sbk .cand .kz8 .kz9 (fun w => { w with sym := none })
+  | .kz9 => xfer .npre .str .kz9 .c0 (fun w => { w with sym := none })
   | .kg0 => drain .str .kg0 .kg1
   | .kg1 => xfer .out .npre .kg1 .kg2 (fun w => { w with sym := none })
   | .kg2 => TM2.Stmt.pop .npre (fun w v => { w with sym := v }) (TM2.Stmt.goto fun _ => .kg3)
@@ -3197,7 +3195,7 @@ declaration records where the acceptance pass reads them. `NS` is the declaratio
 declaration records, `TB` the frozen edge store, `TG` the encoded initial control tag, `L` the
 serialized layer and `FN` the final-state records. -/
 def coupleMoveBound (NS SM TB TG L FN : Nat) : Nat :=
-  TB + 3 * TG + 6 * SM + 4 * L + 2 * NS + 2 * FN + coupleSelBound L NS + 27
+  TB + 3 * TG + 6 * SM + 4 * L + 2 * NS + 2 * FN + coupleSelBound L NS + 26
 
 /-- **The whole coupling**: its own transitions, the mask the selection is keyed on, and the
 acceptance pass it hands to. `KQ` caps an encoded declaration, `NB` a slot's masks and `FL` the
