@@ -166,8 +166,14 @@ checked so far; the rest is planned.
     (`sb_not_tso`) and allowed by the axioms through an order that does not extend
     program order (`sb_tso`).
 
-  Open: infinite program orders and executions; the `P_PO` denotation of §3.2
-  (`Cmd.ppo`), relating `Exec(p)` to SC runs of `p`; and Track A / TreeSC traces of `Silmaril.Logic.BrookesSC`, whose
+  * Program-order denotation ([`SparcTsoSC.ProgramOrder`][sc-ppo]): `scTraces S`
+    reads SC traces off `P_PO`. They are compositional: `δ` is a fence, `;` appends,
+    `∥` shuffles, `if` is a union and `x := e` appends a store. `mem_scRuns_iff_tso`
+    shows that the SC runs of `c` are exactly the TSO-consistent linearisations of
+    `P_PO(c)`.
+
+  Open: infinite program orders and executions (`while` beyond its finite
+  unrollings, termination); relating `Exec(p)` of §3.4 to SC runs of `p`; and Track A / TreeSC traces of `Silmaril.Logic.BrookesSC`, whose
   `Concrete.Store.step` is a separate SC store with mutexes and per-cell value
   types (not yet related). Neither the axioms nor `SC.Step` has read-modify-write.
 * **Operational FIFO TSO.** Per-thread FIFO buffers in
@@ -187,3 +193,4 @@ checked so far; the rest is planned.
 [buffered-defs]: ../../Silmaril/Semantics/SparcTso/Buffered/Defs.lean
 [buffered-thms]: ../../Silmaril/Semantics/SparcTso/Buffered/Thms.lean
 [sc-concurrent]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/Concurrent/Thms.lean
+[sc-ppo]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/ProgramOrder/Thms.lean
