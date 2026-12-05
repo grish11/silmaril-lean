@@ -128,7 +128,8 @@ theorem pullback_iff_direct {Γ : Ctx ν (Ty α)} {n : Nat} {β : BoundCtx (Ty �
     {a b : Tm ν Σ' n} {A : Ty α} :
     Refinement false Γ (openTheory false Q₀ Γ) β a b A ↔
       Refinement false Γ (fun γ x y B => Qo γ x y B ∨ AbortSequence Γ γ x y B) β a b A :=
-  ⟨fun h => h.monotone OpenPreProdProofs.direct_of_pullback, OpenPreProdProofs.pullback_of_direct⟩
+  ⟨fun h => h.monotone (OpenPreProdProofs.direct_of_pullback false),
+    OpenPreProdProofs.pullback_of_direct false⟩
 
 /-- **Soundness**, at every free context. -/
 theorem open_elgot_valid_of_refinement {Γ : Ctx ν (Ty α)} {n : Nat} {β : BoundCtx (Ty α) n}
@@ -136,7 +137,7 @@ theorem open_elgot_valid_of_refinement {Γ : Ctx ν (Ty α)} {n : Nat} {β : Bou
     (h : Refinement false Γ (fun γ x y B => Qo γ x y B ∨ AbortSequence Γ γ x y B) β a b A)
     (da : Derivation Σ' Γ β a A) (db : Derivation Σ' Γ β b A) :
     OpenElgotValid false Γ Qo da db :=
-  OpenPreProdProofs.openValid_of_refinement h da db
+  OpenPreProdProofs.openValid_of_refinement false h da db
 
 /-- **Open mixed-purity preorder refinement is exactly open ordered strong
 Elgot validity**, over a name-resolved free context. -/
@@ -145,8 +146,10 @@ theorem open_refinement_iff_elgot {Γ : Ctx ν (Ty α)} (hΓ : NameResolved Γ) 
     (da : Derivation Σ' Γ β a A) (db : Derivation Σ' Γ β b A) :
     Refinement false Γ (fun γ x y B => Qo γ x y B ∨ AbortSequence Γ γ x y B) β a b A ↔
       OpenElgotValid false Γ Qo da db :=
-  ⟨fun h => OpenPreProdProofs.openValid_of_refinement h da db,
-    OpenPreProdProofs.refinement_of_openValid hΓ da db⟩
+  ⟨fun h => OpenPreProdProofs.openValid_of_refinement false h da db,
+    OpenPreProdProofs.refinement_of_openValid false
+      (fun da db hv => (Structural.Finite.Stop.PureAtom.PreProd.refinement_iff_valid da db).2 hv)
+      hΓ da db⟩
 
 /-- Typed pure environment substitution transports open refinement. -/
 theorem refinement_substAll {ν' : Type} [DecidableEq ν'] {Γ : Ctx ν (Ty α)}
@@ -158,6 +161,6 @@ theorem refinement_substAll {ν' : Type} [DecidableEq ν'] {Γ : Ctx ν (Ty α)}
         openGenTheory (G := G) (gsrc := gsrc) (gty := gty) (K := K) (P := P) (src := src)
           (trg := trg) (ν := ν') γ x y B ∨ AbortSequence Γ' γ x y B) δ
       (substAll ρ σ a) (substAll ρ σ b) A :=
-  OpenPreProdProofs.refinement_substAll h s
+  OpenPreProdProofs.refinement_substAll false h s
 
 end Silmaril.Isotope.LetCase.Syntactic.OpenPreGen

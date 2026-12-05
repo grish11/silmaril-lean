@@ -10,12 +10,16 @@ public import Silmaril.Proofs.SSA.Isotope.LetCase.Syntactic.NativeReflection
 
 /-! # Proofs: product-tree pure generators and a primitive preorder over free contexts
 
-#8172's transport, at the purity test `false` of `PrSig`, where the pure
-generators are pure and the effectful primitives are not:
+#8172's transport for `PrSig`, at any purity test `pe` with any `HasEff`
+instance. Soundness, the pullback and substitution hold at every test.
+Completeness takes the closed conservativity at `pe` as a hypothesis
+(`refinement_of_openValid`). `OpenPreProd` uses the test `false`, closed by
+`PreProd.refinement_iff_valid`. `OpenPreFam` uses `PreFam.FEff.pure`, closed by
+`PreFam.refinement_iff_valid`.
 - **purity and effect witnesses survive packing**: packing substitutes pure
   projection paths for names (`pack_pure`), and it keeps every primitive call
-  with its own generator (`pack_op`). So `IsPure false` witnesses are those of
-  the open term;
+  with its own generator (`pack_op`). So purity witnesses are those of the open
+  term;
 - **open typing coherence** follows from closed coherence in every member of
   the ordered strong Elgot class (`OpenPreorderProofs.coherent_open`, now for
   any signature);
@@ -26,7 +30,7 @@ generators are pure and the effectful primitives are not:
   (`openTheory`) and the direct open axioms generate the same refinement. A
   direct axiom with any argument (pure, nested, or effectful) first sequences
   its argument;
-- then the closed `PreProd` conservativity at the packed environment, and #8114's
+- then the closed conservativity at the packed environment, and #8114's
   unpacking over a name-resolved context.
 -/
 
@@ -159,13 +163,15 @@ end Semantic
 
 /-! ## Soundness and completeness -/
 
+variable {ε : Type} [HasEff (PrSig G gsrc gtrg K P src trg) ε] (pe : ε)
+
 /-- **Soundness**: open refinement over the direct open axioms holds in every
 open ordered strong Elgot model. -/
 theorem openValid_of_refinement {Γ : Ctx ν (Ty α)} {n : Nat} {β : BoundCtx (Ty α) n}
     {a b : Tm ν Σ' n} {A : Ty α}
-    (h : Refinement false Γ (fun γ x y B => Qo γ x y B ∨ AbortSequence Γ γ x y B) β a b A)
+    (h : Refinement pe Γ (fun γ x y B => Qo γ x y B ∨ AbortSequence Γ γ x y B) β a b A)
     (da : Derivation Σ' Γ β a A) (db : Derivation Σ' Γ β b A) :
-    OpenElgotValid false Γ Qo da db := by
+    OpenElgotValid pe Γ Qo da db := by
   intro V C _ _ _ _ _ _ _ _ _ _ _ _ J _ _ M _ ord L coh₀ shared pure hOpen
   let _ := ord
   have cohC : TypingCoherent J M ν Σ' := coherent_open J M (coherent_closed J M coh₀)
@@ -181,7 +187,7 @@ theorem openValid_of_refinement {Γ : Ctx ν (Ty α)} {n : Nat} {β : BoundCtx (
 /-- The typed pure interpretation of the closed axioms is contained in the
 direct open axioms. -/
 theorem direct_of_pullback {Γ : Ctx ν (Ty α)} {m : Nat} {γ : BoundCtx (Ty α) m}
-    {x y : Tm ν Σ' m} {B : Ty α} (h : openTheory false Q₀ Γ γ x y B) :
+    {x y : Tm ν Σ' m} {B : Ty α} (h : openTheory pe Q₀ Γ γ x y B) :
     Qo γ x y B ∨ AbortSequence Γ γ x y B := by
   rcases h with h | h
   · cases h with
@@ -192,17 +198,23 @@ theorem direct_of_pullback {Γ : Ctx ν (Ty α)} {m : Nat} {γ : BoundCtx (Ty α
 
 /-- **Completeness**: open ordered strong Elgot validity over a name-resolved
 free context reflects into open refinement over the direct axioms. -/
-theorem refinement_of_openValid {Γ : Ctx ν (Ty α)} (hΓ : NameResolved Γ) {n : Nat}
+theorem refinement_of_openValid
+    (hclosed : ∀ {n : Nat} {β : BoundCtx (Ty α) n} {a b : Tm Empty Σ' n} {A : Ty α}
+      (da : Derivation Σ' Γ₀ β a A) (db : Derivation Σ' Γ₀ β b A),
+      LetIter.Semantics.Categorical.Ordered.OrderedLocallySmallValidity pe
+        (Ordered.embedTheory Q₀) (Morphism.CaseIter.derivation da)
+        (Morphism.CaseIter.derivation db) → Refinement pe Γ₀ (Ordered.caseTheory Q₀) β a b A)
+    {Γ : Ctx ν (Ty α)} (hΓ : NameResolved Γ) {n : Nat}
     {β : BoundCtx (Ty α) n} {a b : Tm ν Σ' n} {A : Ty α}
     (da : Derivation Σ' Γ β a A) (db : Derivation Σ' Γ β b A)
-    (hv : OpenElgotValid false Γ Qo da db) :
-    Refinement false Γ (fun γ x y B => Qo γ x y B ∨ AbortSequence Γ γ x y B) β a b A := by
-  have hpa := pack_hasType (Φ := Σ') false da.toHasType
-  have hpb := pack_hasType (Φ := Σ') false db.toHasType
+    (hv : OpenElgotValid pe Γ Qo da db) :
+    Refinement pe Γ (fun γ x y B => Qo γ x y B ∨ AbortSequence Γ γ x y B) β a b A := by
+  have hpa := pack_hasType (Φ := Σ') pe da.toHasType
+  have hpb := pack_hasType (Φ := Σ') pe db.toHasType
   rw [envObj_ty] at hpa hpb
   obtain ⟨dpa⟩ := Derivation.ofHasType hpa
   obtain ⟨dpb⟩ := Derivation.ofHasType hpb
-  have hcv : LetIter.Semantics.Categorical.Ordered.OrderedLocallySmallValidity false
+  have hcv : LetIter.Semantics.Categorical.Ordered.OrderedLocallySmallValidity pe
       (Ordered.embedTheory Q₀) (Morphism.CaseIter.derivation dpa)
       (Morphism.CaseIter.derivation dpb) := by
     intro V C _ _ _ _ _ _ _ _ _ _ _ _ J _ _ M _ ord L coh₀ shared pure hR₀
@@ -217,37 +229,37 @@ theorem refinement_of_openValid {Γ : Ctx ν (Ty α)} (hΓ : NameResolved Γ) {n
     rw [Semantics.Categorical.Embedded.denote_derivation,
       Semantics.Categorical.Embedded.denote_derivation]
     exact pack_le J M L cohC₀ da db hle dpa dpb
-  have hcr := (Structural.Finite.Stop.PureAtom.PreProd.refinement_iff_valid dpa dpb).2 hcv
-  have hcr' : Refinement false Γ₀ (theory Q₀)
-      (.snoc .nil (envObj (nativeTypeModel (τ := Ty α) (Φ := Σ') false) Γ β).obj.ty)
+  have hcr := hclosed dpa dpb hcv
+  have hcr' : Refinement pe Γ₀ (theory Q₀)
+      (.snoc .nil (envObj (nativeTypeModel (τ := Ty α) (Φ := Σ') pe) Γ β).obj.ty)
       (pack Γ a) (pack Γ b) A := by
     rw [envObj_ty]
     exact hcr
-  exact (OpenTheoryProofs.refinement_of_pack false hΓ da.toHasType db.toHasType hcr').monotone
-    direct_of_pullback
+  exact (OpenTheoryProofs.refinement_of_pack pe hΓ da.toHasType db.toHasType hcr').monotone
+    (direct_of_pullback pe)
 
 /-- The direct open axioms are derivable from the typed pure interpretation of
 the closed axioms, by sequencing the argument, whatever it is. -/
 theorem pullback_of_direct {Γ : Ctx ν (Ty α)} {n : Nat} {β : BoundCtx (Ty α) n}
     {a b : Tm ν Σ' n} {A : Ty α}
-    (h : Refinement false Γ (fun γ x y B => Qo γ x y B ∨ AbortSequence Γ γ x y B) β a b A) :
-    Refinement false Γ (openTheory false Q₀ Γ) β a b A := by
+    (h : Refinement pe Γ (fun γ x y B => Qo γ x y B ∨ AbortSequence Γ γ x y B) β a b A) :
+    Refinement pe Γ (openTheory pe Q₀ Γ) β a b A := by
   refine Refinement.bind (fun {m γ' x y B} r ha hb => ?_) h
   rcases r with ⟨k, p, q, t, hpq, rfl, rfl⟩ | r
   · cases ha with
     | op ht =>
-      have inst : openTheory false Q₀ Γ (γ'.snoc (src k)) (.op (.prim k p : Σ') (.bv 0))
+      have inst : openTheory pe Q₀ Γ (γ'.snoc (src k)) (.op (.prim k p : Σ') (.bv 0))
           (.op (.prim k q : Σ') (.bv 0)) (trg k) :=
         Or.inl (OpenInstance.interp (β₀ := BoundCtx.nil.snoc (src k)) (σ := fun _ => .bv 0)
           (show Q₀ (BoundCtx.nil.snoc (src k)) (.op (.prim k p : Σ') (.bv 0))
             (.op (.prim k q : Σ') (.bv 0)) (trg k) from ⟨k, p, q, .bv 0, hpq, rfl, rfl⟩)
           (.op .bv) (.op .bv) (fun i => Fin.cases .bv (fun j => j.elim0) i) (fun _ => .bv))
-      have step : Refinement false Γ (openTheory false Q₀ Γ) γ'
+      have step : Refinement pe Γ (openTheory pe Q₀ Γ) γ'
           (.let₁ t (.op (.prim k p : Σ') (.bv 0))) (.let₁ t (.op (.prim k q : Σ') (.bv 0)))
           (trg k) :=
         Refinement.let₁ (Refinement.refl ht) (.primitive inst (.op .bv) (.op .bv))
-      exact (Refinement.equiv (op_seq_at false ht)).trans
-        (step.trans (Refinement.equiv (op_seq_at false (f := (.prim k q : Σ')) ht).symm))
+      exact (Refinement.equiv (op_seq_at pe ht)).trans
+        (step.trans (Refinement.equiv (op_seq_at pe (f := (.prim k q : Σ')) ht).symm))
   · exact .primitive (Or.inr r) ha hb
 
 /-- Typed pure environment substitution carries open refinement to the target
@@ -255,15 +267,15 @@ context. -/
 theorem refinement_substAll {ν' : Type} [DecidableEq ν'] {Γ : Ctx ν (Ty α)} {Γ' : Ctx ν' (Ty α)}
     {n m : Nat} {β : BoundCtx (Ty α) n} {δ : BoundCtx (Ty α) m} {a b : Tm ν Σ' n} {A : Ty α}
     {ρ : ν → Tm ν' Σ' m} {σ : Fin n → Tm ν' Σ' m}
-    (h : Refinement false Γ (fun γ x y B => Qo γ x y B ∨ AbortSequence Γ γ x y B) β a b A)
-    (s : PureEnvSubst false Γ Γ' β δ ρ σ) :
-    Refinement false Γ' (fun γ x y B =>
+    (h : Refinement pe Γ (fun γ x y B => Qo γ x y B ∨ AbortSequence Γ γ x y B) β a b A)
+    (s : PureEnvSubst pe Γ Γ' β δ ρ σ) :
+    Refinement pe Γ' (fun γ x y B =>
         openProdTheory (G := G) (gsrc := gsrc) (gtrg := gtrg) (K := K) (P := P) (src := src)
           (trg := trg) (ν := ν') γ x y B ∨ AbortSequence Γ' γ x y B) δ
       (substAll ρ σ a) (substAll ρ σ b) A := by
-  refine Syntactic.refinement_substAll false (fun s r => ?_) h s
+  refine Syntactic.refinement_substAll pe (fun s r => ?_) h s
   rcases r with ⟨k, p, q, t, hpq, rfl, rfl⟩ | r
   · exact Or.inl ⟨k, p, q, _, hpq, rfl, rfl⟩
-  · exact Or.inr (abortSequence_substAll false s r)
+  · exact Or.inr (abortSequence_substAll pe s r)
 
 end Silmaril.Isotope.LetCase.Syntactic.OpenPreProdProofs
