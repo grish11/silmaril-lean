@@ -28,6 +28,6 @@ open Target
 should follow from how `canonTable` builds its keys (kind and canonical supertype class
 are part of the key). -/
 def Task.typeDefsWf : Prop :=
-  ∀ gs : List BRecType, checkTypeDefs gs = .ok () → (TypeEnv.ofGroups gs).Wf
+  ∀ gs : List BRecType, checkTypeDefs (gs.map eraseRec) = .ok () → (TypeEnv.ofGroups gs).Wf
 
 end Silmaril.Wasm.Wax.Full.Validate

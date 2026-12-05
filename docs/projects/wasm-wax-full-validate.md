@@ -293,9 +293,14 @@ metadata, every import written alone, and a payload satisfying `Fits.module`. It
 decode, `decodeCheck` validates the original payload with type names erased, and the
 decoded metadata is empty.
 
-Name independence, that is, the same verdict with or without names, holds by
-construction but is not proved. `ComposeReadbackTests` checks it on the writer's golden
-module. The same tests run write → decode → check on that module with its metadata: the
+**Name independence is proved.** Parameter, field and type names are erased wherever the
+validator reads the type section (`eraseRec`, in `TypeEnv.ofGroups` and `checkTypes`), and
+the proposals a module uses do not depend on them. So `checkModule_eraseTypes` holds:
+erasing every binder name leaves the verdict unchanged. The decoder's `Norm.recType` is
+exactly `eraseRec` (`norm_recType_eq`), and its normalization does nothing beyond name
+erasure. `decodeCheck_outputBytes_payload` therefore gives the direct equality: on the
+metadata-free, ungrouped profile, the verdict on the writer's bytes **is** the verdict on
+the original payload. `ComposeReadbackTests` keeps a named-type regression check. The same tests run write → decode → check on that module with its metadata: the
 validity and metadata verdicts are `ok`, and the decoded hints equal the fixture's.
 
 ## Checked differential against certified Core (`CoreDiff`)

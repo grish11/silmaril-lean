@@ -14,9 +14,8 @@ reference compiler and `wasm-tools` also accept:
   metadata and without it. Either way it decodes, and the validity verdict is `ok`. With
   its metadata, the metadata verdict is `ok` too, and the decoded hints are the fixture's.
 * **Names do not change the verdict.** Field, parameter and type names are attached to
-  the payload's types, and the verdict stays `ok`, exactly as for the name-erased
-  payload. This is the name-independence step that `decodeCheck_outputBytes` leaves
-  unproved.
+  the payload's types, and the verdict stays `ok`. This is a regression check for the
+  proved `checkModule_eraseTypes`.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Validate.ComposeReadbackTests
