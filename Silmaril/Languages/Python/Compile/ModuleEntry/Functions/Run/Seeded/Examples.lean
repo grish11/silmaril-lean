@@ -166,8 +166,10 @@ private def closureTupleEvidence (placement : SeedPlacement) : Bool := Id.run do
   let reached := run (legacySeed placement) compiled
   let some (.function g) := reached.residual.lookupGlobal "g" | return false
   let some (.function saved) := reached.residual.lookupGlobal "alias" | return false
-  return reached.completion == .ok () && reached.heap.next == 1 &&
-    g.captures.toList.isEmpty && saved.captures.toList.map (·.address) == [0] &&
+  return reached.completion == .ok () && reached.heap.next == 2 &&
+    g.captures.toList.isEmpty && g.closureTuple.isNone &&
+    saved.captures.toList.map (·.address) == [0] && saved.closureTuple == some ⟨1⟩ &&
+    reached.heap.closureCells? ⟨1⟩ == some [⟨0⟩] &&
     reached.calls.map (·.observation.result) ==
       [.ok (.functionTuple g [saved]), .ok (.int 9), .ok .none, .ok (.int 1), .ok .none]
 

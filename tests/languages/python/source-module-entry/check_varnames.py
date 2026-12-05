@@ -264,8 +264,8 @@ private def retained (source : Module) : Bool := Id.run do
       let expected := expected.bindGlobal "alias" (.function original.closure)
       let expected := expected.bindGlobal "target" (.function replacement.closure)
       let expected := expected.bindGlobal "before" (.int 5)
-      return result.completion == .error (.raised (.assertionError .empty)) && result.heap.next == 1 &&
-        receipt.callee == "entry" && receipt.observation.result == .ok .none &&
+      return result.completion == .error (.raised (.assertionError .empty)) && result.heap.next == 2 &&
+        result.heap.closureCells? ⟨1⟩ == some [⟨0⟩] && receipt.callee == "entry" && receipt.observation.result == .ok .none &&
         receipt.observation.caught.isNone && result.residual.builtins == expected.builtins &&
         result.residual.moduleGlobals == expected.moduleGlobals
 

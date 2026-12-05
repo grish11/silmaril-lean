@@ -83,9 +83,10 @@ private def first : Value := .returnedTuple [.int 11, .int 22, .int 33, .none, .
 private def second : Value := .returnedTuple [.int 44, .int 55, .int 66, .none, .bool true, .int 9]
 
 #guard ordinary pythonSource .normal [("first", first), ("second", second), ("live", .int 9), ("blank", .returnedTuple [])]
-  [.int 37, .int 11, .int 44]
+  [.int 37, .int 11, .closureTupleData [⟨1⟩], .int 44, .closureTupleData [⟨3⟩]]
 #guard seeded pythonSource (.ok ()) [("first", first), ("second", second), ("live", .int 9), ("blank", .returnedTuple [])]
-  [.int 37, .int 11, .int 44] [("alias", .ok first), ("alias", .ok second), ("empty", .ok (.returnedTuple []))]
+  [.int 37, .int 11, .closureTupleData [⟨1⟩], .int 44, .closureTupleData [⟨3⟩]]
+  [("alias", .ok first), ("alias", .ok second), ("empty", .ok (.returnedTuple []))]
   (fun residual => residual.lookupGlobal "alias" == residual.lookupGlobal "pack")
 
 private def interrupted (source : Source.Module) : Bool := Id.run do
@@ -110,19 +111,22 @@ private def interrupted (source : Source.Module) : Bool := Id.run do
 """
 
 FORWARDED_CHECK = """
-#guard ordinary pythonSource .normal [("answer", .returnedTuple [.int 11, .int 9])] [.int 37, .int 11]
+#guard ordinary pythonSource .normal [("answer", .returnedTuple [.int 11, .int 9])]
+  [.int 37, .int 11, .closureTupleData [⟨1⟩], .closureTupleData [⟨1⟩]]
 """
 
 ERROR_CHECK = """
-#guard ordinary pythonSource (.raised (.nameError "first_missing")) [("answer", .int 77)] [.int 37, .int 11]
+#guard ordinary pythonSource (.raised (.nameError "first_missing")) [("answer", .int 77)]
+  [.int 37, .int 11, .closureTupleData [⟨1⟩]]
 #guard seeded pythonSource (.error (.raised (.runtime (.nameError "first_missing")))) [("answer", .int 77)]
-  [.int 37, .int 11] [("pack", .error (.raised (.runtime (.nameError "first_missing"))))]
+  [.int 37, .int 11, .closureTupleData [⟨1⟩]] [("pack", .error (.raised (.runtime (.nameError "first_missing"))))]
 """
 
 OUTSIDE_CHECK = """
-#guard ordinary pythonSource (.executorFault .unsupportedTupleElement) [("answer", .int 77)] [.int 37, .int 11]
+#guard ordinary pythonSource (.executorFault .unsupportedTupleElement) [("answer", .int 77)]
+  [.int 37, .int 11, .closureTupleData [⟨1⟩]]
 #guard seeded pythonSource (.error (.directCallFault .unsupportedTupleElement)) [("answer", .int 77)]
-  [.int 37, .int 11] []
+  [.int 37, .int 11, .closureTupleData [⟨1⟩]] []
 """
 
 

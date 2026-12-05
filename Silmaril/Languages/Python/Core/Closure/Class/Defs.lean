@@ -1030,6 +1030,8 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .boundDictionary .. => some "builtin_function_or_method"
   | .assertRaisesHelper _ => some "function"
   | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .exceptionTypeTuple _ => some "tuple"
+  | .closureTuple identity => (heap.closureCells? identity).map (fun _ => "tuple")
+  | .closureTupleData _ => none
   | .updateSequence sequence => some (match sequence.kind with | .list => "list" | .tuple => "tuple")
   | .dictionary _ => some "dict"
   | .flatList _ => some "list"

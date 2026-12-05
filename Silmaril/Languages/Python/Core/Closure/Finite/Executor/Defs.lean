@@ -48,6 +48,8 @@ def fail (heap : HeapTable) (stack : Stack) : Failure → Transition
   | .unsupportedFloatOperand => fault heap stack .unsupportedFloatOperand
   | .unsupportedDictionaryOperand => fault heap stack .unsupportedDictionaryOperand
   | .unsupportedStockClassReceiver => fault heap stack .unsupportedStockClassReceiver
+  | .unsupportedClosureReceiver => fault heap stack .unsupportedClosureReceiver
+  | .invalidClosureTuple => fault heap stack .invalidClosureTuple
   | .unsupportedEqualityOperands => fault heap stack .unsupportedEqualityOperands
   | .unsupportedStockComparisonOperands => fault heap stack .unsupportedStockComparisonOperands
   | .unsupportedAugmentedAssignment => fault heap stack .unsupportedAugmentedAssignment
