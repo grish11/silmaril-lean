@@ -213,6 +213,20 @@ theorem seq_append {P Q : Pomset.{u} α} {Λ₁ Λ₂ : List α} (h₁ : P.IsLin
     (h₂ : Q.IsLinearization Λ₂) : (seq P Q).IsLinearization (Λ₁ ++ Λ₂) :=
   Proofs.Semantics.Pomset.Linearization.lin_seq_append h₁ h₂
 
+/-- A list of all events, without duplicates, that never lists an event before one of
+its predecessors, gives a linearisation. -/
+theorem of_list {P : Pomset.{u} α} (es : List P.E) (hnd : es.Nodup) (hall : ∀ e, e ∈ es)
+    (hpw : es.Pairwise fun a b => ¬ P.lt b a) : P.IsLinearization (es.map P.label) :=
+  Proofs.Semantics.Pomset.Linearization.lin_of_list es hnd hall hpw
+
+/-- A linearisation of `P ∥ Q` interleaves one of `P` with one of `Q`: tagging each entry
+with its side, the left entries linearise `P` and the right entries linearise `Q`. -/
+theorem split_par {P Q : Pomset.{u} α} {Λ : List α} (h : (par P Q).IsLinearization Λ) :
+    ∃ τ : List (α ⊕ α), Λ = τ.map (Sum.elim id id) ∧
+      P.IsLinearization (τ.filterMap Sum.getLeft?) ∧
+      Q.IsLinearization (τ.filterMap Sum.getRight?) :=
+  Proofs.Semantics.Pomset.Linearization.lin_par h
+
 end IsLinearization
 
 /-- An infinite pomset has no linearisation. -/

@@ -82,7 +82,7 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 4a | `;` versus concatenation; `;` assoc/unit/congruence for finite and infinite operands | 3 | `seqOfFinite`, `seqOfInfinite`, `seqAssoc`, `seqEmpty`, `emptySeq`, `seqCongr` | done |
 | 5 | Finite height preserved by compositions | 2, 3 | `FiniteHeight.of_iso/par/concat/seq/induced/omegaSeq` | done |
 | 5a | ω-fold sequential composition (for `I^ω`), its one-step unfolding and congruence | 3 | `omegaConcat`, `omegaSeq`, `omegaSeqUnfold`, `omegaSeqCongr` | done |
-| 6 | Lists as linear pomsets; linearisations `Lin(P)` and their laws | 1 | `ofList`, `isLinear_ofList`, `IsLinearization`, `IsLinearization.{finite,of_iso,exists_label,eq_of_ofList,eq_of_single,split_concat,split_seq,concat_append,seq_append}`, `not_isLinearization_of_infinite` | done |
+| 6 | Lists as linear pomsets; linearisations `Lin(P)` and their laws | 1 | `ofList`, `isLinear_ofList`, `IsLinearization`, `IsLinearization.{finite,of_iso,exists_label,eq_of_ofList,eq_of_single,split_concat,split_seq,split_par,of_list,concat_append,seq_append}`, `not_isLinearization_of_infinite` | done |
 | 7 | Actions `A_w`, `A_r`, `δ`, `A_b`; Def. 2.2 program order | 2 | `SparcTso.Act`, `Act.IsPo`, `ProgramOrder` | done |
 | 8 | Def. 2.3 TSO-consistency, axioms O, Va, Vb, Vc, L, S, F, J | 2, 7 | `AxO` … `AxJ`, `TsoConsistent`, `TsoConsistentSome` | done |
 | 9 | §2.2 example `(x:=2→x=2) ∥ (x:=3→x=3)` | 8 | `Example22.tso`, `tso_not_extends`, `lin_extends`, `lin_not_tso` | done |
@@ -263,13 +263,14 @@ open.
     provided its reads that find nothing buffered see shared memory
     (`ReadsShared`); the run ends with buffer `L'` and memory `applyWrites`.
     `exists_exec_of_pt_iff` shows that condition is the only obstruction.
-  * Fork and join. `exec_forkJoin` takes the parts of the `∥` clause: sides
-    `(Pᵢ, []) ∈ P_T_[](cᵢ)` with linearisations `Λᵢ`, and an interleaving of them.
-    Then the parent's flush followed by that interleaving, on fresh threads with
-    empty buffers and under `ReadsShared`, runs and ends with all buffers empty.
-    The thread identities are the bridge's choice, since `P_B(c₁ ∥ c₂)` is the
-    untagged `L;(P₁ ∥ P₂)`. Open: that every linearisation of `L;(P₁ ∥ P₂)` has
-    this shape (a `lin_par` lemma), and commands with `∥` below the top level.
+  * Fork and join. Every linearisation of a pomset of `P_T_L(c₁ ∥ c₂)` is the flush
+    of `L` followed by an interleaving of linearisations of the two sides
+    (`par_pt_lin`, from the general `IsLinearization.split_par`). With the parent on
+    thread `t` and the sides on fresh threads `t₁ ≠ t₂` with empty buffers, it runs
+    under `ReadsShared` and all buffers end empty (`exec_par_pt`). The thread
+    identities are the bridge's choice, since `P_B(c₁ ∥ c₂)` is the untagged
+    `L;(P₁ ∥ P₂)`. Open: `∥` below the top level of a command (thread allocation for
+    sub-forks).
   * Checked examples (`Examples.*`). `x := 1` (`δ → x̄:=1 → x:=1`) runs and
     observes one store. The §3.3 example forwards `x = 3`, and after flushing
     `x := 3` the machine run of `x = v` exists exactly for `v = 3`, though the
