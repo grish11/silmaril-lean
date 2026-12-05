@@ -81,7 +81,7 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 4 | Laws used implicitly: `∥` comm/assoc/unit; concatenation assoc/unit; congruence | 3 | `parComm`, `parAssoc`, `parEmpty`, `emptyPar`, `parCongr`, `concatAssoc`, `concatEmpty`, `emptyConcat`, `concatCongr` | done |
 | 4a | `;` versus concatenation; `;` assoc/unit/congruence for finite and infinite operands | 3 | `seqOfFinite`, `seqOfInfinite`, `seqAssoc`, `seqEmpty`, `emptySeq`, `seqCongr` | done |
 | 5 | Finite height preserved by compositions | 2, 3 | `FiniteHeight.of_iso/par/concat/seq/induced/omegaSeq` | done |
-| 5a | ω-fold sequential composition (for `I^ω`) and its one-step unfolding | 3 | `omegaConcat`, `omegaSeq`, `omegaSeqUnfold` | done |
+| 5a | ω-fold sequential composition (for `I^ω`), its one-step unfolding and congruence | 3 | `omegaConcat`, `omegaSeq`, `omegaSeqUnfold`, `omegaSeqCongr` | done |
 | 6 | Lists as linear pomsets; linearisations `Lin(P)` | 1 | `ofList`, `isLinear_ofList`, `IsLinearization` | done (defs) |
 | 7 | Actions `A_w`, `A_r`, `δ`, `A_b`; Def. 2.2 program order | 2 | `SparcTso.Act`, `Act.IsPo`, `ProgramOrder` | done |
 | 8 | Def. 2.3 TSO-consistency, axioms O, Va, Vb, Vc, L, S, F, J | 2, 7 | `AxO` … `AxJ`, `TsoConsistent`, `TsoConsistentSome` | done |
