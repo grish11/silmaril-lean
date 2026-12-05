@@ -22,8 +22,9 @@ Two corpora go through `decodeCheck` (decoder, then `checkModule`) and `coreDiff
 * **Synthetic Core-profile bodies** around the reachable/unreachable boundary. They cover
   dead code, `select` at the bottom type, `br`, `br_table` arity, `try_table` labels,
   `return`, locals, `ref.func` declarations, `br_on_non_null` (including on the bottom
-  type) and `br_on_cast`/`br_on_cast_fail` (label matching, nullability of the failure
-  type). Each has a pinned class.
+  type), `br_on_cast`/`br_on_cast_fail` (label matching, nullability of the failure type)
+  and the extern/any conversions (nullability, the `any` hierarchy, the bottom type).
+  Each has a pinned class.
 
 This is evidence on these inputs only. No theorem states that the two validators agree.
 -/
@@ -176,7 +177,20 @@ def cases : List (String × List BInstr × String) := [
   ("br_on_cast_fail: the failure keeps nullability", [.block ()
       (some (.valType (.ref ⟨false, .any⟩)))
       [.refNull .any, .brOnCastFail 0 ⟨true, .any⟩ ⟨false, .i31⟩, .drop, .unreachable],
-      .drop, i32c 0], "agreeInvalid")]
+      .drop, i32c 0], "agreeInvalid"),
+  ("extern.convert_any keeps nullability", [.block () (some (.valType (.ref ⟨true, .extern⟩)))
+      [.refNull .any, .externConvertAny], .drop, i32c 0], "agreeValid"),
+  ("extern.convert_any of a non-null i31", [.block () (some (.valType (.ref ⟨false, .extern⟩)))
+      [i32c 3, .refI31, .externConvertAny], .drop, i32c 0], "agreeValid"),
+  ("extern.convert_any: a null operand is not non-null", [.block ()
+      (some (.valType (.ref ⟨false, .extern⟩))) [.refNull .any, .externConvertAny], .drop, i32c 0],
+      "agreeInvalid"),
+  ("extern.convert_any of a function reference", [.refNull .func, .externConvertAny, .drop,
+      i32c 0], "agreeInvalid"),
+  ("any.convert_extern round trip", [.refNull .any, .externConvertAny, .anyConvertExtern, .drop,
+      i32c 0], "agreeValid"),
+  ("conversions on the bottom type", [.block () (some (.valType (.ref ⟨false, .any⟩)))
+      [.unreachable, .externConvertAny, .anyConvertExtern], .drop, i32c 0], "agreeValid")]
 
 #guard cases.all fun (_, b, want) => (coreDiff (oneFn b)).tag == want
 
