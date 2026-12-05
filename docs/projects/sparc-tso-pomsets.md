@@ -44,7 +44,11 @@ the buffered TSO denotation.
   `¬` uses `P_B`, as printed. `I^ω_L` takes any sequence of buffers threaded
   through the unrollings and returns the ω-fold `;` with buffer `[]`, so an
   infinite component truncates it as `;` does. Fences are not `Cmd`
-  constructors; `fencePt` is their clause alone.
+  constructors, because the paper does not use them after §3.5. The
+  fence-extended language is `FCmd`, with `FCmd.ofCmd` preserving `P_B` and
+  `P_T`. Its `fence` has `P_B_L = {(L;{δ}, [])}` and the usual flushing `P_T`,
+  which equals the paper's direct clause `fencePt` up to isomorphism. The paper
+  gives no program-order clause for `fence`.
 * Laws of §3.3.1. The paper's `C ≡ C'` is `P_T_L(C) = P_T_L(C')` for all `L`,
   with pomsets identified up to isomorphism and `δ`-deletion. `CmdEquiv` uses
   isomorphism only and is an equivalence relation. `CmdEquivSkip` uses
@@ -93,7 +97,7 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 18 | Def. 3.4 footprint `⟦P⟧_Λ` (Act/Seq/Par), `Γ(P)` ([footprint page](sparc-tso-footprints.md)) | 6, 17 | `Gamma`, `FP`, `pomsetFp`, `pomsetFp_single` | done |
 | 19 | Props. 3.5, 3.6, 3.10, 3.11, 3.15, Cors. 3.7, 3.12, 3.14, 3.16, Lemma 3.13 (SP shape, decomposition, characteristic, differential, read-off values) | 18 | — | open |
 | 20 | TSO executions `Exec(P)`, `Exec(p)`; IRIW, Dekker, Peterson | 15, 18 | — | open |
-| 21 | §3.5 fences as a command | 15 | — | open |
+| 21 | §3.5 fences as a command | 15 | `FCmd`, `FCmd.ofCmd`, `FCmd.pb/pt/ptso`, `FCmd.ofCmd_pt`, `FCmd.pt_fence`, `FCmd.pt_seq_fence_buf`, `FCmd.assign_skip_buffered` | done |
 | 22 | §3.6 infinite executions, phased executions, termination axiom | 20 | — | open |
 | 23 | Lemma 4.1 well-balancedness; `U`; `U(P_TSO p) = P_PO p` | 13, 15 | — | open |
 | 24 | Lemmas 4.2, 4.3 and Theorem 4.4 soundness of `T` | 8, 19, 23 | — | open |
