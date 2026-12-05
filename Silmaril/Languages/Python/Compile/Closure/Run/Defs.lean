@@ -293,6 +293,11 @@ def classPlan? {layout : Layout} (source : Class.Plan layout (Body.Expr layout))
   let metaclass ← source.metaclass.mapM fun source => (argument? source).map Subtype.val
   return ⟨source.name, bases, source.assignments, source.method, metaclass, source.prepareKeywords, source.hooks⟩
 
+def fixedClassPlan? {layout : Layout} (source : Class.FixedPlan layout (Body.Expr layout)) :
+    Option (Class.FixedPlan layout (Operand layout)) := do
+  let base ← source.base.mapM fun expression => (argument? expression).map Subtype.val
+  return ⟨source.name, base, source.assignments, source.expandBase⟩
+
 def mutation? {layout : Layout} :
     Class.Mutation (Body.Expr layout) → Option (Class.Mutation (Operand layout))
   | .storeAttribute receiver field source => do
@@ -351,6 +356,10 @@ inductive Translation {layout : Layout} :
       Translation (.mutate source rest) (.mutate target next)
   | tryExcept {source target rest next} (plan : TryPlanTranslation source target) (tail : Translation rest next) :
       Translation (.tryExcept source rest) (.tryExcept target next)
+  | tryClass {destination sourceClass targetClass source target rest next}
+      (checked : fixedClassPlan? sourceClass = some targetClass)
+      (plan : TryPlanTranslation source target) (tail : Translation rest next) :
+      Translation (.tryClass destination sourceClass source rest) (.tryClass destination targetClass target next)
   | tryCall {callee loaded source target rest next} (operand : OperandTranslation callee loaded)
       (plan : TryPlanTranslation source target) (tail : Translation rest next) :
       Translation (.tryCall callee source rest) (.tryCall loaded target next)
@@ -427,6 +436,13 @@ def lowerCode {layout : Layout} : (code : Link.Code layout) →
     let plan ← tryPlan? source
     let tail ← lowerCode rest
     return ⟨.tryExcept plan.val tail.val, .tryExcept plan.property tail.property⟩
+  | .tryClass destination sourceClass source rest => do
+    match checked : fixedClassPlan? sourceClass with
+    | none => none
+    | some classPlan =>
+      let plan ← tryPlan? source
+      let tail ← lowerCode rest
+      return ⟨.tryClass destination classPlan plan.val tail.val, .tryClass checked plan.property tail.property⟩
   | .tryCall callee source rest => do
     let operand ← operand? callee
     let plan ← tryPlan? source
@@ -464,7 +480,8 @@ def executorEntry (block : Link.Block) (body : Core.Closure.Executor.Body block.
       freevars := block.entry.definition.freevars
       cellvars := block.entry.definition.cellvars
       codeNames := block.entry.definition.codeNames
-      varnames := block.entry.definition.varnames }⟩
+      varnames := block.entry.definition.varnames
+      collectPositionals := block.entry.definition.collectPositionals }⟩
 
 inductive TableTranslation : List Link.Block → List ExecutorEntry → Prop where
   | nil : TableTranslation [] []

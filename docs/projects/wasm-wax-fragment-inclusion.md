@@ -277,14 +277,92 @@ They differ in four ways:
   resolved code of full elaboration followed by full lowering. Typing agreement is no longer a
   hypothesis.
 
+### Proved next: later statements keep settled cells (`Fragment.LowerScalar.Sequence`)
+
+- **Sequencing frame lemma** (`seqWith_frame`): the production statement sequencer
+  `Elab.seqWith` frames the store whenever each of its statements does (`Keeps (FrameKeep P)`,
+  and in check position each trailing check).
+  - `P` is any scope invariant that ignores the fields the sequencer saves and restores and
+    survives framing, such as `EnvOk Γ`.
+  - The proof unfolds the real `seqWith`: its loop, its holes and block parameters, the `fresh`
+    cells it makes for them, and the restoration of locals and initialization.
+- `elabAt_scalar_keeps`: a scalar statement (`ScalarStmt`) keeps `FrameKeep (EnvOk Γ)`.
+- `elabSeqWith_scalar_frame`: a sequence of scalar statements, elaborated by
+  `Elab.elabSeqWith`, frames the store.
+- `settled_after_seq`: elaborate `e`, then later scalar statements, with the production
+  elaborator. `e`'s tree is still `Settled`, and so `TypedAs`, at the final store.
+
+**Counterexample: the frame is not universal.** For a reference local `x` of an `eq` subtype,
+`x == null` reaches the GC lane's `Elab.refEq?`. That merges `x`'s settled cell with the `null`
+cell at `.null`, so the cell no longer holds a value type. So the frame is a hypothesis on each
+statement, discharged for scalar statements. It is not a theorem about every statement.
+
+### Proved next: the local environments at function entry (`Fragment.LowerScalar.Entry`)
+
+For scalar parameters `ps`, `paramsΓ ps` maps each name to its parameter's position and type,
+taking the last parameter if a name repeats.
+- **Full elaborator.** `elabFuncWith_eq` splits `Elab.elabFuncWith` definitionally into
+  parameter binding and the rest. `elab_run_entry` restates `Elab.run` on a function with
+  scalar parameters as elaborating it with none, starting from `paramState ps`.
+  `envOk_entry` proves `EnvOk (paramsΓ ps) (paramState ps)`.
+- **Fragment.** `varsAgree_entry`: the parameter variables that the fragment's module
+  elaborator builds (`fragParamVars`) satisfy `VarsAgree`.
+- **Lowering and resolution.** `lowerFuncWith_eq`: `Lower.lowerFuncWith` lowers the body from
+  `lowerEntry`. `localsAgree_entry`: for distinct parameter names that are not reserved,
+  `lowerEntry` and the resolver's local space satisfy `LocalsAgree`. That space is the
+  parameter ids of the emitted type use (`funcType_paramIds`), then the allocated locals.
+
+**Counterexample: repeated parameter names.** Take `fn f(x: i32, x: i32) -> i32 { x }`.
+- **Upstream Wax v0.3.0** (the pinned release binary, SHA-256 `b30db250…7c9ed`) rejects it with
+  `Several parameters have the same name 'x'`. No binding is selected.
+- **The full pipeline** also rejects it, but only in resolution, with `unknown local $x_2`.
+  `lowerFuncWith` renames the repeated parameter with `Namespace.add`, while the type use it
+  emits keeps the source names (`Lower.funcType`).
+- **The fragment compiler** accepts it, binding the last parameter. That is outside upstream's
+  language.
+
+The comparison is on #7861 for the lowering owner, and the production fix is tracked in #8013;
+it should follow upstream. `LocalsAgree` keeps its premise that parameter names are distinct and
+not reserved. Upstream's parser and the full parser both reject `on` as a parameter name.
+
+### Proved next: check position (`Fragment.LowerScalar.Checked`)
+
+- `checkWith_numeric`: checking a cell settled at a scalar type, against any expected type,
+  only reads the state.
+- `elabCheckedAt_scalar_keeps`: in check position (`Elab.elabCheckedAt`), a scalar statement
+  keeps `EnvOk` and frames the store, if each lane's check mode does.
+- `configWith_checked_keeps`: for the production configuration, all three check modes (control,
+  gc, handlers) decline scalar statements. The gc check mode does so through its total syntactic
+  guard `GC.constructForm` (`gc_elabChecked_none`), before the partial `GC.construct?`.
+  An earlier version (#8023) assumed this as the hypothesis `GCCheckDeclines`; the hypothesis
+  is now removed.
+- `elabSeqAt_scalar_frame`: so a sequence of scalar statements frames the store also when its
+  trailing statement is checked against a single result, as in a function body.
+
+### Proved next: scalar function bodies (`Fragment.LowerScalar.Body`)
+
+- `funcBody_body`: whenever the production `funcBody` succeeds, it elaborated the body's
+  statement sequence from a state that keeps the scope invariant and frames the entry store.
+  The steps before it are covered: the result cells, `returns`, and the body label.
+- `elabFunc_scalar_body`: take `Elab.run` of a production function (`Elab.configWith`) with
+  scalar parameters and scalar statements. The body's statement sequence runs from a state
+  satisfying `EnvOk (paramsΓ ps)`, and the parameters' settled types survive to its end.
+- Not covered: the final check of the body's values against the results (`checkValues`). It
+  needs each statement's result cell (obligation 1).
+
 ### Next proof obligations
-1. **Store monotonicity across a function.** `TypedAs` is established at the store after `e`.
-   Later statements must keep `e`'s cells settled, which `Frame` captures for the operations
-   proved here. Extending this to every operation of the rest of the body, including literal
-   settling, `check` and block joins, is needed before the function's final typing can be used.
-2. **Locals.** Establish `EnvOk`/`VarsAgree`/`LocalsAgree` at function entry: parameters in
-   `elabFuncWith`, the `Namespace` in `lowerFuncWith`, and the resolver's local space. Then
-   `let`/`set`/`tee`, with allocation order.
+1. **Frame for more statements.** Discharge `Keeps (FrameKeep P)` for each further statement
+   form: literal settling, `let`/`set`/`tee`, and block joins. Check position is done for
+   scalar statements, with no hypothesis on the gc lane. Reference statements need a weaker frame, by the
+   counterexample above.
+   The relation of `seqWith`'s result list to the statements (tree `i` is `Settled` for
+   statement `i`) is not yet stated. It is needed for the final `checkValues` of a function
+   body.
+2. **Locals.** Entry and the function prelude are done for scalar parameters. Remaining:
+   - relate the elaborator's and the lowering's parameter lists (`funcSigOf`);
+   - `let`/`set`/`tee`, with allocation order;
+   - repeated parameter names: upstream rejects them, and the fix belongs in the full pipeline
+     (#8013, #7861).
 3. **Literals.** The encoding layer is #7968 (fragment owner): `int_agrees`, `neg_int_agrees`,
    `float_agrees`. Still needed: literal typing (flexible literals and the elaborator's literal
    cells), and adding literal nodes to `scalarCode`, `Settled` and both dispatcher proofs.
@@ -311,5 +389,9 @@ of these, and can follow.
 
 ```sh
 lake build --wfail Silmaril.Wasm.Wax.Full.Fragment.Thms
+lake build --wfail Silmaril.Wasm.Wax.Full.Fragment.LowerScalar.Sequence.Thms
+lake build --wfail Silmaril.Wasm.Wax.Full.Fragment.LowerScalar.Entry.Thms
+lake build --wfail Silmaril.Wasm.Wax.Full.Fragment.LowerScalar.Checked.Thms
+lake build --wfail Silmaril.Wasm.Wax.Full.Fragment.LowerScalar.Body.Thms
 bash scripts/check-layout.sh
 ```

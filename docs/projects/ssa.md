@@ -2522,6 +2522,49 @@ The continuation cannot jump back to its own label.
     fully visible signature (`Witness.block_phaseOneStep'`). Regression: the
     three-block polling chain, with every block discharged by `rfl`
     (`poll3_poll1_iff_syntactic`).
+    Single flat blocks may also make several requests in a bounded straight
+    line
+    ([`chainGraph_regionValidity_iff_obs`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Inline/Thms.lean)).
+    A `SegChain` is a typed chain of syntactic one-request segments. Label
+    `0` continues to the next segment or, from the last, back to the loop
+    head. Intermediate values pass through one typed variable. The block
+    `SegChain.code` inlines the chain (`Flat.inline0`). For two or more
+    segments it is not a one-request block.
+    - *Normalization, derivable*:
+      - `inline_equiv'`: inlining at label `0` is natively (LetIter `Equiv`)
+        a case on the segment's result. The proof uses only commuting
+        conversions, sum β laws and the empty-initial law.
+      - `chain_equiv'`: by induction, the compiled block's packed dispatch
+        is the #7913 batched phase chain of the segments.
+      - `chainGraph_equiv_batch'`: so the compiled one-block graph is
+        natively that batched loop, which #7888 splits into one request per
+        step.
+    - *Hypotheses that survive*: typing (`Body.inline0`, `chainGraphW`),
+      the one-request phase witnesses (`SegChain.steps'`), and enumeration
+      intermediates (`SegChain.pchain_enum'`). The `steps'` lemma needs a
+      fully visible signature and an inhabited exit packet.
+    - *Simulation vs derivable equivalence*: the converse transfers only
+      along the derivable equivalence. Equal observations with a normal form
+      would not give `AbortEquiv`.
+    - *Converses*: `chainGraph_regionValidity_iff_obs` compares two such
+      graphs, with enumeration head parameters and intermediates and
+      entries running to fixed values. Their compiled regions are
+      repaired-valid iff their flat runs have equal typed weak observations
+      under every total choice. `oneRequest_chainGraph_regionValidity_iff_obs`
+      gives the same iff between a syntactic one-request-block graph, with
+      any number of blocks, and a single-block chain.
+    - *Regression*
+      ([`one_two_valid`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Inline/Example/Thms.lean)):
+      - a block polling up to twice per iteration inlines to the written
+        `twoBlock`, which is not a one-request block;
+      - its iff against the split two-block graph is instantiated
+        (`splitTwo_two_iff`);
+      - against polling once, the observations are computed without a
+        validity premise (`one_two_obs'`), so the regions are valid.
+    - *Excluded*: multi-block graphs whose blocks make several requests,
+      hand-off of more than one variable, silent or divergent blocks, mixed
+      pure signatures, non-enumeration states, captures, and RTL validity or
+      refinement.
     On the RTL side, `NamedFlat.elaborate` maps a named cyclic RTL table
     whose blocks are `x := f(a); β` with call-free `β`
     (`CFG.oneRequestBlocks`) to a graph whose compiled blocks are all
@@ -2626,6 +2669,63 @@ The continuation cannot jump back to its own label.
 
     `capture_varies` shows the observations differ across capture values,
     so mismatched stores break the equality.
+    Blocks may also read captured registers that nothing writes
+    ([`run_readOnly_obs`](../../Silmaril/SSA/LambdaRTL/CFG/Cyclic/Captures/Thms.lean)).
+    Suppose no instruction assigns a register of `C`, no block parameter is
+    in `C`, and blocks read only their parameter and `C` (`ReadOnly C`).
+    Then the actual mutable run projects to the lexical run. The proof
+    tracks an invariant on continuations and uses Elgot uniformity along
+    the subtype of transfers that hold the captures. `ReadOnly ∅` is
+    exactly `PacketClosed` (`readOnly_empty_iff`).
+
+    Blocks that read captures are elaborated by a capture-exposing mode
+    ([`elaborateCaptures`](../../Silmaril/SSA/Isotope/Bridge/NamedFlat/Rows/Defs.lean)).
+    The elaborator `elaborateWith` takes each block's row names as an
+    explicit parameter.
+    - The default `elaborate` hides captures from blocks; it is
+      `elaborateWith blockNames` by `rfl`.
+    - `elaborateCaptures` binds the block parameter as the newest slot
+      (`0`) and capture `i` at slot `i + 1`, the `FiniteCFG` row layout.
+      A capture named like the parameter is shadowed by it.
+    - With no captures, the two modes agree (`elaborateCaptures_nil'`).
+
+    The results
+    ([`Rows/Thms`](../../Silmaril/SSA/Isotope/Bridge/NamedFlat/Rows/Thms.lean))
+    are:
+    - *Lexical simulation* (`runSSA_tree_captures'`): the lexical RTL run
+      is the elaborated weak-tree run whenever the environment holds the
+      store at every capture.
+    - *Actual mutable runs* (`run_lower_captures'`): under
+      `ReadOnly (image captures)`, `run_readOnly_obs` and the universe
+      lift give the same equation for the lowered mutable run.
+    - *Compiled validity iff*
+      (`compiledRegionValidity_iff_choiceObs_blockRead`): this
+      generalizes the packet-closed iff to blocks that read captures. It
+      needs one-request tables with injective, enumeration-typed, read-only
+      captures, enumeration parameters, an operation-free entry argument
+      and a visible signature. Compiled region validity of the
+      capture-exposing elaborations then holds iff actual RTL runs from
+      matched stores have equal typed weak observations.
+
+    Regression
+    ([`readRA_readRB_iff`](../../Silmaril/SSA/Isotope/Bridge/NamedFlat/Rows/Example/Thms.lean)):
+    two tables, with one and two polling blocks, exit with a captured
+    register read inside a block.
+    - The default elaborator rejects them (`readRA_elaborate_none'`).
+    - The capture-exposing mode yields the written flat graphs.
+    - `ReadOnly` holds by evaluation.
+    - The iff is instantiated on them (`readRA_readRB_iff`).
+    - `read_choiceObs` shows, without a validity premise, that at every
+      total choice and capture valuation, the actual mutable runs from
+      matched stores have equal typed weak observations. The proof
+      lowers through `choiceRun_eq_captures`, specializes the valuation
+      so blocks exit with a constant, computes both compiled loops, and
+      forgets the block by Elgot uniformity.
+    - `read_valid`: their compiled regions are therefore valid, derived
+      through the block-read iff.
+
+    Writable captures, non-enumeration captures, and native RTL validity or
+    refinement are not claimed.
     Still excluded for named RTL tables: multi-request or silent blocks,
     mixed pure signatures, non-enumeration parameters, RTL equivalence or
     refinement, and unrestricted CFGs.
@@ -2899,11 +2999,80 @@ The continuation cannot jump back to its own label.
        - isomorphisms on the quotient homs (`pair () x` and `let₂ x x₀`, and
          the mirror);
        - natural against whiskering by arbitrary arrows.
+       Associator
+       ([`associator`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Associator/Thms.lean)):
+       - an isomorphism `(X ⊗ Y) ⊗ Z ≅ X ⊗ (Y ⊗ Z)` from nested `let₂`
+         destructuring and `pair`;
+       - natural in each argument separately, for arbitrary arrows
+         (`associator_naturality_left`, `_middle`, `_right`); no interchange
+         of two arbitrary arrows is used;
+       - `triangle` and `pentagon`.
+       Every proof normalizes both sides to the same nested destructuring of the
+       input, using pure `letBeta`, `pairBeta`, `pairEta`, `bindLet` and
+       `bindLetPair`. No new syntax rule or iteration is involved.
+       Premonoidal structure
+       ([`premonoidalCategory`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Premonoidal/Thms.lean)):
+       - every pure one-variable term is central (`isCentral_of_pure`). Both
+         schedules normalize past the paired destructuring, and the pure term
+         is substituted by `letBeta`. Two arbitrary effects are never
+         exchanged;
+       - so the associator and both unitors are central;
+       - a checked `PremonoidalCategory` instance on the repaired quotient,
+         with the tensor of arrows defined as `f ▷ _ ≫ _ ◁ g`;
+       - `freydLaws`: for a substitution-closed theory, the refinement preorder
+         satisfies LetCase's `FreydLaws` (monotone composition, left
+         whiskering and chosen copairing).
+       Braiding
+       ([`symmetricPremonoidalCategory`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Braiding/Thms.lean)):
+       - the pure swap `let₂ x (pair x₀ x₁)`, self-inverse;
+       - natural in each argument separately for arbitrary arrows, with no
+         interchange of two arbitrary arrows;
+       - both hexagons and centrality;
+       - a checked `SymmetricPremonoidalCategory` instance.
+       Left distributor
+       ([`distributivePremonoidalCategory`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Distributor/Thms.lean)):
+       - `nativeDistributor`: the copairing of the whiskered injections, with
+         the pure inverse `let₂ x (case x₀ (inl (pair x₂ x₀)) (inr (pair x₂ x₀)))`
+         by case and pairing;
+       - Mathlib's canonical `DistributiveTensor.leftHom` on the chosen
+         coproducts is the native distributor conjugated by the coproduct
+         comparisons (`leftHom_eq`), so it is invertible;
+       - checked `DistributiveTensor` and `DistributivePremonoidalCategory`
+         instances.
+       The interface has no nullary obligation (`X ⊗ 0 ≅ 0`). Its initial
+       object is the native `empty`. Preservation of finite coproducts,
+       including the initial object, is a field of `DistributiveFreydCategory`
+       on the Freyd functor.
+       Value category
+       ([`Value`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Values/Thms.lean),
+       [coproducts](../../Silmaril/SSA/Isotope/LetCase/Syntactic/ValueCoproducts/Thms.lean)):
+       - the wide subcategory of classes with a pure representative, with no new
+         quotient. Pure homs are central, but pure is not identified with
+         central;
+       - terminal `unit` (a pure unit-typed term is `()`);
+       - binary products with the pure projections and pairing. Uniqueness is
+         product eta for pure terms, from surjective pairing of variables
+         (pure `letBeta`, `pairBeta`, `pairEta`, `bindLetPair`);
+       - `CartesianMonoidalCategory` and `SymmetricCategory` on `Value`, with
+         tensor objects and unit equal to the computation ones by `rfl`;
+       - finite coproducts with pure injections, `case` copairing and `abort`.
+         The inclusion preserves finite coproducts, including the initial
+         object (`PreservesFiniteCoproducts`).
+       Freyd functor
+       ([`valueDistributiveFreydCategory`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/ValueFreyd/Thms.lean)):
+       - on pure homs, native whiskering is the cartesian whiskering of
+         `Value`. Keeping the whiskered component holds for any arrow;
+         discarding it uses purity;
+       - the native associator, unitors and braiding are the cartesian ones
+         (checked against the projections; the unitors coincide
+         syntactically);
+       - `Functor.StrongSymmetricPremonoidal` with identity unit and tensor
+         comparisons, since the objects are shared definitionally;
+         `FreydCategory` (identity on objects) and `CentralUnit`;
+       - `DistributiveTensor` on `Value`: the native value distributor is the
+         computation one, with the pure inverse `distInvTm`;
+       - a checked `DistributiveFreydCategory` instance on the inclusion.
        Still needed:
-       - the associator, with naturality, pentagon and triangle;
-       - centrality and braiding;
-       - the distributor;
-       - the value category and Freyd functor;
        - the type and instruction models and the denotation of derivations;
        - reflection at arbitrary contexts;
        - the model hypotheses (coherence, shared comparisons, central unit,

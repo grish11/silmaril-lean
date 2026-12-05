@@ -59,6 +59,7 @@ inductive Error where
   | scope (diagnostic : Source.Diagnostic)
   | moduleShape
   | bodyShape
+  | protectedClassBaseProfile
   | unsupportedGenerator (path : BlockPath)
   | expressionShape
   | argumentProfile
@@ -357,6 +358,8 @@ inductive Code : Core.Closure.Layout → Type where
       (body : Code methodLayout) (next : Code layout) : Code layout
   | mutate {layout} (mutation : Class.Mutation (Expr layout)) (next : Code layout) : Code layout
   | tryExcept {layout} (plan : TryPlan layout) (next : Code layout) : Code layout
+  | tryClass {layout} (destination : Fin layout.locals) (plan : Class.FixedPlan layout (Expr layout))
+      (suite : TryPlan layout) (next : Code layout) : Code layout
   | tryCall {layout} (callee : Expr layout) (plan : TryPlan layout) (next : Code layout) : Code layout
   | assignGlobal {layout} (name : Name) (value : Expr layout) (next : Code layout) : Code layout
   | assign {layout} (destination : Slot layout) (value : Expr layout) (next : Code layout) : Code layout
@@ -374,7 +377,8 @@ def Code.childPaths {layout : Core.Closure.Layout} : Code layout → List BlockP
   | .ret _ => []
   | .assign _ _ next | .assignGlobal _ _ next | .assert _ next | .assertFreeVars _ _ _ next
   | .assertCellVars _ _ next | .assertCodeNames _ _ next | .discardCall _ _ next
-  | .tryExcept _ next | .tryCall _ _ next | .defineClass _ _ next | .mutate _ next => next.childPaths
+  | .tryExcept _ next | .tryCall _ _ next | .tryClass _ _ _ next
+  | .defineClass _ _ next | .mutate _ next => next.childPaths
   | .closure _ path _ _ _ child next | .defineClassMethod _ _ _ _ path _ _ _ child next =>
     path :: (child.childPaths ++ next.childPaths)
   | .returnClosure path _ _ _ child _ => path :: child.childPaths
@@ -395,6 +399,18 @@ def checkParameters (scope : Scope) (declaration : List Source.Parameter) :
       return ⟨parameters checked, profile, (parameters_order checked).trans names⟩
     else throw (.scopeTree scope.context.path)
   else throw .parameterProfile
+
+/-- The bounded source profile has exactly one unannotated `*rest`
+formal, in an ordinary local slot. Fixed prefixes, keyword collectors,
+and captured collector slots are not part of this checker. -/
+def positionalCollector? (scope : Scope) : List Source.Parameter → Option (Parameters (frameLayout scope))
+  | [parameter] => do
+    let .varPositional := parameter.kind | none
+    unless parameter.defaultValue.isNone && parameter.annotation.isNone &&
+        scope.context.parameters == [parameter.name] do none
+    let some ⟨.local slot, _⟩ := (lowerSlot scope parameter.name).toOption | none
+    return ⟨[.local slot], by simp⟩
+  | _ => none
 
 /-- Lay out the fixed formals and optional keyword-dict formal of one
 retained hook. This is not a call binder. -/
@@ -665,6 +681,25 @@ def classPlan? (parent child : Scope) (allowGlobals : Bool) (name : Name)
     let assignments ← classAssignments? parent child body
     return ⟨name, base.toList.map .single, assignments, none, none, none, []⟩
 
+def fixedClassHeader : List Source.Expr → Bool
+  | [] => true
+  | [.name name] | [.starred (.name name)] => name != "__debug__"
+  | _ => false
+
+def fixedClassPlan? (parent child : Scope) (allowGlobals : Bool) (name : Name)
+    (bases : List Source.Expr) (body : List Source.Stmt) :
+    Option (Class.FixedPlan (frameLayout parent) (Expr (frameLayout parent))) := do
+  if !fixedClassHeader bases || body.length > 32 || child.context.kind != .class_ || Class.reserved name then none else
+    let read operand expand := (lowerExprWith parent allowGlobals (.name operand)).toOption.map fun checked =>
+      (some checked.val, expand)
+    let (base, expand) ← match bases with
+      | [] => some (none, false)
+      | [.name operand] => read operand false
+      | [.starred (.name operand)] => read operand true
+      | _ => none
+    let assignments ← classAssignments? parent child body
+    return ⟨name, base, assignments, expand⟩
+
 structure ClassMethodSource (source : List Source.Stmt) where
   before : List Source.Stmt
   name : Name
@@ -801,6 +836,17 @@ inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
       (protectedSuite : TrySuite tree.scope body first) (checkedHandlers : TryHandlers tree.scope handlers arms)
       (normalSuite : TrySuite tree.scope otherwise normal) (tail : Translation tree index rest next) :
       Translation tree index (.try_ body handlers otherwise [] :: rest) (.tryExcept ⟨first, arms, normal⟩ next)
+  | tryClass {tree index name bases classBody firstLine body handlers otherwise first arms normal
+      rest child destination classPlan next allowGlobals}
+      (hasHandlers : handlers.isEmpty = false)
+      (found : tree.children[index]? = some child) (emptyChildren : child.children = [])
+      (path : child.scope.context.path = tree.scope.context.path ++ [index])
+      (slot : SlotTranslation tree.scope name (.local destination))
+      (checked : fixedClassPlan? tree.scope child.scope allowGlobals name bases classBody = some classPlan)
+      (protectedSuffix : TrySuite tree.scope body first) (checkedHandlers : TryHandlers tree.scope handlers arms)
+      (normalSuite : TrySuite tree.scope otherwise normal) (tail : Translation tree (index + 1) rest next) :
+      Translation tree index (.try_ (.classDef name bases classBody [] [] firstLine :: body)
+        handlers otherwise [] :: rest) (.tryClass destination classPlan ⟨first, arms, normal⟩ next)
   | tryCall {tree index source callee body handlers otherwise first arms normal rest next}
       (hasHandlers : handlers.isEmpty = false)
       (prepared : ExprTranslation tree.scope source (.call callee []))
@@ -944,6 +990,27 @@ private def lowerOrdinaryBody (tree : ScopeTree) (allowGlobals : Bool)
         | throw .bodyShape
       let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
       return ⟨.discardCall callee arguments tail.val, .discardCall named prepared tail.property⟩
+    else throw .bodyShape
+  | .try_ (.classDef name bases classBody [] [] _ :: body) handlers otherwise [] :: rest => do
+    unless fixedClassHeader bases do throw .protectedClassBaseProfile
+    let path := tree.scope.context.path ++ [childIndex]
+    if hasHandlers : handlers.isEmpty = false then
+      match found : tree.children[childIndex]? with
+      | none => throw (.scopeTree path)
+      | some child =>
+        if located : child.children = [] ∧ child.scope.context.path = path then
+          let ⟨.local destination, slot⟩ ← lowerSlot tree.scope name | throw .bodyShape
+          match checked : fixedClassPlan? tree.scope child.scope allowGlobals name bases classBody with
+          | none => throw .bodyShape
+          | some plan =>
+            let first ← trySuite tree.scope allowGlobals body
+            let arms ← tryHandlers tree.scope allowGlobals handlers
+            let normal ← trySuite tree.scope allowGlobals otherwise
+            let tail ← lowerOrdinaryBody tree allowGlobals ordinary (childIndex + 1) rest
+            return ⟨.tryClass destination plan ⟨first.val, arms.val, normal.val⟩ tail.val,
+              .tryClass hasHandlers found located.1 located.2 slot checked first.property arms.property
+                normal.property tail.property⟩
+        else throw .bodyShape
     else throw .bodyShape
   | .try_ (.expression source :: body) handlers otherwise [] :: rest => do
     if hasHandlers : handlers.isEmpty = false then

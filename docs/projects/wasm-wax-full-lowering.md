@@ -397,6 +397,91 @@ Conventions of the text contract, as T3 (#7744) relies on them:
   compilation priorities stay on `.func`. The resolver moves both to the
   ordinal-keyed `Metadata`.
 
+## The full pipeline and its conformance profile
+
+`Silmaril.Wasm.Wax.Full.Pipeline` composes the stages into one entry point, and the
+`wax-full-lean` executable (`tools/wax-full/WaxFullLean.lean`) exposes it with the
+reference command line:
+
+```
+frontEnd (#7751, #7763) → Lower.lowerModule (#7730) → Resolve.module_ (#7744) → Validate.checkModule (T5) → Binary.outputBytes
+                                                     ↘ Wat.renderModule .plain (#7744)
+```
+
+- `Pipeline.compile` and `compileWat` take Wax source bytes.
+- `compileDecomp` takes a decompiler's `Module DecompInfo`. It erases the width
+  expectations (`Module.mapInfo DecompInfo.erase`, contract v2) before lowering.
+- Errors are structured:
+  - `parse`, `specialize` and `typing` are rejections;
+  - `unsupported (owner)` is a construct a lane or module field does not implement yet;
+  - `invalid` is the target validator's rejection of an emitted payload, a lowering
+    bug; the validator runs before any bytes are written, and a payload it does not
+    cover is `unsupported (T5)`;
+  - `resolve` and `encode` are failures of the later stages.
+- The driver prints `unsupported (OWNER): …` or `error: …`. Only the former matches
+  the candidate's `--unsupported '^unsupported'`.
+
+**Candidate run** (2026-12-05), on main at `27f5b738` (all of the pipeline, lanes and
+fixes merged), against the 410-case corpus (`docs/projects/wasm-wax-conformance.md`) and
+the pinned reference `wax` v0.3.0 release binary:
+
+```sh
+lake build wax-full-lean
+python3 -I tests/wax-full/harness.py candidate --compiler .lake/build/bin/wax-full-lean --wat \
+  --unsupported '^unsupported' --xfail tests/wax-full/xfail/wax-full-lean.txt
+```
+
+| | cases |
+| --- | --- |
+| tested (in profile) | 410 |
+| agree with the reference on every check | 389 |
+| expected failures, listed with reasons in `tests/wax-full/xfail/wax-full-lean.txt` | 21 |
+| unsupported, never counted as passing | 0 |
+
+The 21 expected failures are all `wat` checks of cases whose `family.toml` declares a
+WAT limit: the reference's own WAT fails the same reassembly check. In 18 of them the
+candidate's WAT equals `wax -f wat --unfold`, ignoring comment and blank lines. In the
+other three it differs only in layout or comments:
+- `tables-elem/call_indirect`: the reference wraps the long `elem` and `func` lines;
+- `lexical/module-name-empty`: the reference keeps a source comment and breaks the module
+  line;
+- `lexical/comment-only`: the candidate prints nothing, and the reference prints only the
+  source comments.
+
+The 3 unchecked results are the `core`, `metadata` and `wat` checks of
+`memory-data/crash_drop_block_segment`. The reference crashes on it (an assertion at
+`to_wasm.ml` line 223, exit 125), so there is no reference output to compare. Its intended
+outcome is accept. The candidate accepts it, and its binary passes `wasm-tools validate`.
+
+No case is unsupported: every case of the corpus is in the profile.
+
+Unresolved conditionals (`#[if]` that `-D` leaves open) are not lowered yet. For binary
+output the reference always rejects them (`Conditional_in_binary`, after typing every
+configuration), so the pipeline gives that rejection. As WAT they are reported as
+unsupported.
+
+No case is accepted that the reference rejects. Every binary the run emits passes the
+target validator, and none is out of its scope.
+
+**What this run claims, and what it does not.** It is a differential test on a
+410-case corpus, not a proof and not full coverage of upstream. Each case is compared on
+the checks the harness defines: the accept/reject verdict, the core sections of the
+binary, metadata, validation, and WAT reassembly. A case agreeing does not mean every
+module of its family agrees. Constructs that no case exercises are untested. Known
+examples:
+- conditionals left unresolved by `-D`, emitted as WAT (`(@if …)`): reported as
+  unsupported, and no case asks for them;
+- the reference's error messages: compared only as a verdict, never as text.
+
+Earlier runs did expose such disagreements, and fixing them led to:
+- `Lower.Check`;
+- the custom-descriptors gate;
+- the type-section check (`Elab.GC.TypeTable.checkDefs`) after `..` splices are expanded;
+- the reference's hash-table order for the declarative element segment;
+- uninitialized non-null locals;
+- `br_if` with values;
+- typing a function's final divergent block.
+
 ## Target gap analysis: Silmaril's Wasm stack
 
 The table below covers `Silmaril.Wasm.Module` and its certified tools:

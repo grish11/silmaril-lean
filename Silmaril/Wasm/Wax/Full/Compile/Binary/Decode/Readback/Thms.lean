@@ -11,6 +11,8 @@ import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Sections
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.ModuleRoundtrip
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Metadata
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.ModuleMetadata
+import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.EmptyHints
+import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.HintTable
 
 public section
 
@@ -45,16 +47,24 @@ dependency order:
    segments in each of the writer's encodings, data segments, and hint-free function
    bodies.
 
-**Whole modules** (`decodeModule_outputBytes_meta`, at the end): the writer's bytes for an
-output without code metadata, with any names, target features and import grouping (groups
-nonempty, not past the imports), decode back to the payload, `Norm.metadata` and
-`Norm.encoding`, with no flags.
+**Whole modules** (`decodeModule_outputBytes_meta`): the writer's bytes for an output
+without code metadata, with any names, target features and import grouping (groups nonempty,
+not past the imports), decode back to the payload, `Norm.metadata` and `Norm.encoding`, with
+no flags. `decodeModule_outputBytes_code` admits code metadata: distinct functions, distinct
+ordinals per function, hints that fit (`Fits.hints`), and `u32` priorities. The decoded
+metadata is still `Norm.metadata`, whose code part is `Norm.code`. Empty hint records are
+allowed: the writer gives the same bytes without them (`outputBytes_dropEmptyHints`), and
+`Norm.code` drops them (`norm_metadata_dropEmptyHints`).
 
-Not proved here: decoding a function body against a hint table read from the
-`metadata.code.*` sections (as opposed to the writer's own table), and so the
-whole-module composition for outputs with code metadata. Those are checked by tests
-(`Decode.Tests`, `Decode.Module.Tests`, the corpora, the resolver goldens of
-`Wat.ModuleTests`); see `docs/projects/wasm-wax-full-decode.md`.
+**Code metadata** (at the end): the writer's `metadata.code.*` section contents are read
+back by `hintSection`, each section's `HintTable.read` step is `codeHintStep`, and the
+decoder's code-metadata loop (`readHintSections`) on the writer's sections gives a table
+that agrees with the writer's hints offset by offset (`hintsAt`), with its priorities, and
+with no flags.
+
+See `docs/projects/wasm-wax-full-decode.md` for what the tests (`Decode.Tests`,
+`Decode.Module.Tests`, the corpora, the resolver goldens of `Wat.ModuleTests`) check beyond
+these laws.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Binary.Decode
@@ -351,6 +361,52 @@ theorem decodeModule_outputBytes_meta (o : Target.Output) (hf : Fits.module o.pa
       d.outside = [] ∧ d.normalized = [] ∧ d.extras = [] :=
   Proofs.Wasm.Wax.Full.Compile.Binary.Decode.decodeModule_outputBytes_meta o hf hmc hpos hcov hb
 
+/-- **Empty hints do not change the writer's bytes.** If the writer's bytes for an output
+exist, its payload satisfies `Fits.module` and each code-metadata entry has distinct
+ordinals, then the writer gives the same bytes for the output without its empty hint records
+(`dropEmptyHints`). -/
+theorem outputBytes_dropEmptyHints (o : Target.Output) (hf : Fits.module o.payload)
+    (hord : ∀ e ∈ o.metadata.code, (e.2.hints.map (·.1)).Nodup) {b : ByteArray}
+    (hb : Binary.outputBytes o = .ok b) : Binary.outputBytes (dropEmptyHints o) = .ok b :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.outputBytes_dropEmptyHints o hf hord hb
+
+/-- `Norm.code` drops empty hints, so dropping them first does not change it. -/
+theorem norm_code_dropEmptyHints (o : Target.Output) :
+    Norm.code (dropEmptyHints o).metadata.code = Norm.code o.metadata.code :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.norm_code_dropEmptyHints o
+
+theorem norm_metadata_dropEmptyHints (o : Target.Output) :
+    Norm.metadata (dropEmptyHints o) = Norm.metadata o :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.norm_metadata_dropEmptyHints o
+
+/-- **Module readback with code metadata.** If the writer's bytes for an output exist, its
+payload satisfies `Fits.module`, its code metadata names each function at most once, gives
+each function distinct ordinals, hints that fit (`Fits.hints`: a frequency is a byte, call
+targets fit a `u32`) and `u32` priorities, and its import groups are nonempty and cover at
+most the imports, then `decodeModule` reads the bytes back to the payload (type names
+erased), the normal metadata (`Norm.metadata`, whose code part is `Norm.code`: per function,
+the non-empty hints sorted by ordinal, entries sorted by function, and those with neither
+hints nor a priority dropped), the normal encoding, and no normalization, nothing outside the
+shape and no kept-aside sections. The writer's success gives the rest: every metadata index
+names a body, and every body's hints attach. Empty hint records are allowed: the writer
+ignores them (`outputBytes_dropEmptyHints`). -/
+theorem decodeModule_outputBytes_code (o : Target.Output) (hf : Fits.module o.payload)
+    (hmd : (o.metadata.code.map (·.1)).Nodup)
+    (hord : ∀ e ∈ o.metadata.code, (e.2.hints.map (·.1)).Nodup)
+    (hhint : ∀ e ∈ o.metadata.code, ∀ x ∈ e.2.hints, Fits.hints x.2)
+    (hpri : ∀ e ∈ o.metadata.code, ∀ p, e.2.priority = some p →
+      p.compilation < 2 ^ 32 ∧ ∀ q, p.optimization = some q → q < 2 ^ 32)
+    (hpos : ∀ g ∈ o.encoding.importGroups, groupSize g ≠ 0)
+    (hcov : (o.encoding.importGroups.map groupSize).sum ≤ o.payload.imports.length)
+    {b : ByteArray} (hb : Binary.outputBytes o = .ok b) :
+    ∃ d, decodeModule b = .ok d ∧
+      d.output.payload = { o.payload with types := o.payload.types.map Norm.recType } ∧
+      d.output.metadata = Norm.metadata o ∧
+      d.output.encoding = Norm.encoding o.payload.imports.length o.encoding ∧
+      d.outside = [] ∧ d.normalized = [] ∧ d.extras = [] :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.decodeModule_outputBytes_code' o hf hmd hord hhint
+    hpri hpos hcov hb
+
 end
 
 
@@ -417,5 +473,85 @@ theorem readNameData_namePayload {n : Target.Names} {labels : Bool} {o : Out}
     ∃ r, Binary.Names.readNameData ⟨o.bytes.toList.toArray⟩ = .ok r ∧ r.issues = [] ∧
       namesOf r.names = Norm.names n labels :=
   Proofs.Wasm.Wax.Full.Compile.Binary.Decode.NamePayload.readNameData_namePayload h
+
+/-! ## Code metadata
+
+11. **Sections:** the content of a writer's `metadata.code.*` section (`hintSectionContent`)
+   is read back by `hintSection`, with payloads as byte arrays (`Norm.hintEntries`).
+12. **One section into the table:** on the writer's section `n` for `L`, `HintTable.read`
+   is `codeHintStep L n` (no flags, nothing outside), and an absent (empty) section's step
+   does nothing.
+13. **The table:** reading the four sections in `hintSectionNames` order from `{}` gives a
+   table whose hints agree with `L`'s nonempty hints offset by offset, whose priorities
+   are `L`'s, whose function keys come from `L`, and which raises no flags. A hint is rebuilt
+   field by field from `{}`, so an empty hint (no field) is not represented. -/
+
+open Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode in
+section
+
+theorem rb_hintSection (es : Binary.HintEntries) (hf : Fits.hintEntries es) :
+    ∃ bs, Emits (hintSectionContent es) bs ∧ Reads hintSection bs (Norm.hintEntries es) :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_hintSection es hf
+
+/-- `Binary.codeMetadataSection` frames `hintSectionContent`. -/
+theorem codeMetadataSection_eq (nm : String) (entries : Binary.HintEntries) :
+    Binary.codeMetadataSection nm entries =
+      (unless entries.isEmpty do
+        Binary.customSection ("metadata.code." ++ nm) (hintSectionContent entries)) := rfl
+
+/-- The writer's `entries` in `Binary.output` are `codeHintEntries` of its `indexed` list. -/
+theorem codeHintEntries_writer (indexed : List (Nat × CodeMetadata × Binary.Out))
+    (g : Target.Hints Nat → Option (List UInt8)) :
+    codeHintEntries (writerCodeHints indexed) g =
+      indexed.filterMap fun (fi, _, o) =>
+        match Binary.hintPayloads o.hints.toList g with
+        | [] => none
+        | l => some (fi, l) :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.codeHintEntries_writer indexed g
+
+theorem codePriorityEntries_writer (indexed : List (Nat × CodeMetadata × Binary.Out)) :
+    codePriorityEntries (writerCodeHints indexed) =
+      indexed.filterMap fun (fi, c, _) =>
+        c.priority.map fun p => (fi, [(0, Binary.priorityPayload p)]) :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.codePriorityEntries_writer indexed
+
+/-- `add` changes the hints of function `f` at offset `o` only. -/
+theorem hintsAt_add (t : HintTable) (f o : Nat) (g : Target.Hints Nat → Target.Hints Nat)
+    (f' off : Nat) :
+    hintsAt off ((t.add f o g).hintsOf f') = if f' = f ∧ off = o then
+      [g ((t.look f o).getD {})] else hintsAt off (t.hintsOf f') :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.hintsAt_add t f o g f' off
+
+/-- **One writer section.** Reading the writer's section `n` for `L` is `codeHintStep L n`. -/
+theorem read_codeHintSection (L : CodeHints) (hL : Fits.codeHints L) {n : String}
+    (hn : n ∈ hintSectionNames) (t : HintTable) (base : Nat) {o : Binary.Out}
+    (ho : (hintSectionContent (codeHintSection L n)).run {} = .ok ((), o)) :
+    t.read n base ⟨o.bytes⟩ = .ok (codeHintStep L n t) :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.read_codeHintSection L hL hn t base ho
+
+/-- A section the writer leaves out (no entries) changes nothing. -/
+theorem codeHintStep_nil (L : CodeHints) {n : String} (hn : n ∈ hintSectionNames)
+    (h : codeHintSection L n = []) (t : HintTable) : codeHintStep L n t = t :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.codeHintStep_nil L hn h t
+
+/-- **The code-metadata loop on the writer's sections.** If every kept section is the
+writer's content for its name, and every section that is not kept is one the writer leaves
+out, then the decoder's table holds `L`'s nonempty hints at each (function, offset), `L`'s
+priorities, only `L`'s functions, and no flags. -/
+theorem readHintSections_codeHints (L : CodeHints) (hL : Fits.codeHints L)
+    (hs : List (String × Nat × ByteArray))
+    (hpres : ∀ n ∈ hintSectionNames, ∀ x, hs.find? (·.1 == n) = some x →
+      ∃ o : Binary.Out, (hintSectionContent (codeHintSection L n)).run {} = .ok ((), o) ∧
+        x.2.2 = ⟨o.bytes⟩)
+    (habs : ∀ n ∈ hintSectionNames, hs.find? (·.1 == n) = none → codeHintSection L n = []) :
+    ∃ t, readHintSections hs = .ok t ∧ t.outside = [] ∧ t.normalized = [] ∧
+      (∀ f, ((t.hintsOf f).map (·.1)).Nodup) ∧
+      (∀ f off, hintsAt off (t.hintsOf f) = hintsAt off ((L.hintsOf f).filter (·.2 != {}))) ∧
+      (∀ f, (t.priorities.find? (·.1 == f)).map (·.2) = L.priorityOf f) ∧
+      (∀ f ∈ t.hints.map (·.1), f ∈ L.map (·.1)) ∧
+      (∀ f ∈ t.priorities.map (·.1), f ∈ L.map (·.1)) :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.readHintSections_codeHints L hL hs hpres habs
+
+end
 
 end Silmaril.Wasm.Wax.Full.Binary.Decode

@@ -1714,6 +1714,7 @@ inductive Action (scope : Scope) where
   | define (name : Name) (reference : GlobalReference scope name) (child : ScopeTree)
       (parameters : Core.Closure.Parameters (frameLayout child.scope)) (code : Code (frameLayout child.scope))
       (keywordDefault : Option (Fin (frameLayout child.scope).locals × Int) := none)
+      (collectPositionals : Bool := false)
   | call (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
       (arguments : List (Operand scope))
   | callTupleIdentity (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
@@ -1921,6 +1922,15 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (site : CallTargetSite statement target read.source arguments) (result : destination.placement = target)
       (order : CallArguments tree.scope arguments values) (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.attributeCall destination read values :: tail)
+  | defineCollector {index name declaration body rest child reference parameters code tail}
+      (found : tree.children[index]? = some child)
+      (located : child.scope.context.path = tree.scope.context.path ++ [index])
+      (functionScope : child.scope.context.kind = .function)
+      (signature : Compile.Closure.Body.positionalCollector? child.scope declaration = some parameters)
+      (checked : Compile.Closure.Body.Translation child 0 body code)
+      (remaining : Translation tree (index + 1) rest tail) :
+      Translation tree index (.functionDef name declaration body [] none :: rest)
+        (.define name reference child parameters code none true :: tail)
   | define {index name declaration body rest child reference parameters code tail}
       (definition : DefinitionTranslation tree index declaration body child parameters code)
       (remaining : Translation tree (index + 1) rest tail) :
@@ -2012,22 +2022,29 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
               .defineLiteralKeywordDefault located scopeMatches.1 scopeMatches.2 checked.property
                 (bound ▸ destination.property) code.property tail.property⟩
           | _ => throw (.functionBody .parameterProfile)
-        let parameters ← (Compile.Closure.Body.checkParameters child.scope declaration).mapError .functionBody
-        let code ← (Compile.Closure.Body.lowerBodyWith child true 0 body).mapError .functionBody
-        let definition : DefinitionTranslation tree index declaration body child parameters.val code.val :=
-          ⟨located, scopeMatches.1, scopeMatches.2, parameters.property.1, parameters.property.2, code.property⟩
-        let action := Action.define name reference child parameters.val code.val
-        match adjacent : rest with
-        | statement :: remaining =>
-          if let some call := adjacentKeywordDiscard? name declaration statement then
-            let tail ← lowerPlan tree (index + 1) remaining receivers
-            return ⟨action :: .adjacentKeywordDiscard name reference call.val :: tail.val,
-              adjacent.symm ▸ .defineThenKeywordDiscard definition call.property tail.property⟩
-          let tail ← lowerPlan tree (index + 1) (statement :: remaining) receivers
-          return ⟨action :: tail.val, adjacent.symm ▸ .define definition tail.property⟩
-        | [] =>
-          let tail ← lowerPlan tree (index + 1) [] receivers
-          return ⟨action :: tail.val, adjacent.symm ▸ .define definition tail.property⟩
+        match checked : Compile.Closure.Body.positionalCollector? child.scope declaration with
+        | some parameters =>
+          let code ← (Compile.Closure.Body.lowerBodyWith child true 0 body).mapError .functionBody
+          let tail ← lowerPlan tree (index + 1) rest receivers
+          return ⟨.define name reference child parameters code.val none true :: tail.val,
+            .defineCollector located scopeMatches.1 scopeMatches.2 checked code.property tail.property⟩
+        | none =>
+          let parameters ← (Compile.Closure.Body.checkParameters child.scope declaration).mapError .functionBody
+          let code ← (Compile.Closure.Body.lowerBodyWith child true 0 body).mapError .functionBody
+          let definition : DefinitionTranslation tree index declaration body child parameters.val code.val :=
+            ⟨located, scopeMatches.1, scopeMatches.2, parameters.property.1, parameters.property.2, code.property⟩
+          let action := Action.define name reference child parameters.val code.val
+          match adjacent : rest with
+          | statement :: remaining =>
+            if let some call := adjacentKeywordDiscard? name declaration statement then
+              let tail ← lowerPlan tree (index + 1) remaining receivers
+              return ⟨action :: .adjacentKeywordDiscard name reference call.val :: tail.val,
+                adjacent.symm ▸ .defineThenKeywordDiscard definition call.property tail.property⟩
+            let tail ← lowerPlan tree (index + 1) (statement :: remaining) receivers
+            return ⟨action :: tail.val, adjacent.symm ▸ .define definition tail.property⟩
+          | [] =>
+            let tail ← lowerPlan tree (index + 1) [] receivers
+            return ⟨action :: tail.val, adjacent.symm ▸ .define definition tail.property⟩
       else throw (.functionScope path)
   | .assert_ (.comparison (.text needle)
       [(.in_, .attribute (.attribute (.name receiver) "__code__") "co_varnames")]) none :: rest => do

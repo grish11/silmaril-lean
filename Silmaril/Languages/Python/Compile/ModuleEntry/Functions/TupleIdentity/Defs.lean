@@ -60,6 +60,8 @@ def identify (heap : Heap) : Value → Option Identity
     (heap.tupleWitness? descriptor).map fun
       | .allocated => .allocated address
       | .origin => .origin address
+  | .collectedTuple object =>
+    if heap.hasCollectedTuple object then some (.allocated object.identity.address) else none
   | _ => none
 
 /-- A saved origin proves only positive identity. Separate origin

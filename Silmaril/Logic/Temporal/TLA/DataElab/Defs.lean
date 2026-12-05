@@ -86,6 +86,9 @@ private inductive Local (signature : ExternalSignature) (fragment : Fragment) wh
   | primitive (id : BindingId)
   | instanceOperator (site : Site) (binding : Binding)
       (host : List (BindingId × Local signature fragment))
+  /-- A member of a nullary LET instance. Its replacements read this captured
+  declaration context, never the scope of the member's home body. -/
+  | letInstance (host : List (BindingId × Local signature fragment))
 
 private abbrev Context (signature : ExternalSignature) (fragment : Fragment) :=
   List (BindingId × Local signature fragment)
@@ -237,7 +240,7 @@ private def applyGlobal (registry : CheckedRegistry) (visit : Visit signature fr
     | _ => fail site (.missingLexicalBinding binding.id)
 
 private def applyBinding (visit : Visit signature fragment) (global : GlobalApply signature fragment)
-    (invoke : Context signature fragment → GlobalApply signature fragment)
+    (invoke enter : Context signature fragment → GlobalApply signature fragment)
     (frame locals : Context signature fragment) (site : Site)
     (binding : Binding) (args : List (Local signature fragment)) : LowerM (Term signature fragment) :=
   match (locals.lookup binding.id).orElse (fun _ => frame.lookup binding.id) with
@@ -247,6 +250,7 @@ private def applyBinding (visit : Visit signature fragment) (global : GlobalAppl
   | some (.named target) => global site target args
   | some (.primitive id) => lowerPrimitive site { binding with id } args
   | some (.instanceOperator origin target host) => invoke host origin target args
+  | some (.letInstance host) => enter host site binding args
   | none => global site binding args
 
 private def lowerActual (registry : CheckedRegistry) (visit : Visit signature fragment)
@@ -274,13 +278,20 @@ private def lowerApplication (registry : CheckedRegistry) (visit : Visit signatu
     lowerActual registry visit locals argSite slot arg
   apply binding actuals
 
-private def lowerLetContext (locals : Context signature fragment) (site : Site)
+private def lowerLetContext (registry : CheckedRegistry) (frame : Context signature fragment)
+    (locals : Context signature fragment) (site : Site)
     (declarations : List Surface.LetDecl) : LowerM (Context signature fragment) :=
   declarations.zipIdx.foldlM (init := locals) fun context (decl, i) => do
     let home := site.child (.letDecl i)
     match decl with
     | .definition (.operator _ _ body) =>
       return (.declared home, .closure home body context) :: context
+    | .definition (.namedInstance _ _ [] _) =>
+      let some plan := (registry.moduleAt home.moduleId).bind (·.instanceAt home.path)
+        | fail home (.unsupported .letDeclaration)
+      -- Every member replays in the context and instance frame of this declaration.
+      let host := context ++ frame
+      return plan.members.reverse.map (fun member => (member.id, .letInstance host)) ++ context
     | _ => fail home (.unsupported .letDeclaration)
 
 private def bindWitness (site : Site) (index : Nat) (locals : Context signature fragment) :
@@ -417,14 +428,21 @@ private def lowerWith (registry : CheckedRegistry) (fragment : Fragment)
       descend frame context origin (.expression expr)
     let invoke (host : Context signature fragment) : GlobalApply signature fragment :=
       fun origin binding args => descend host [] origin (.invoke binding args)
+    -- Interpret the replacements in `host`, then the member's home in the new frame.
+    let enter (host : Context signature fragment) : GlobalApply signature fragment :=
+      fun origin binding args => do
+        let some (plan, member) := registry.instanceMemberAt binding.id
+          | fail origin (.missingBinding binding.id)
+        let step ← prepareInstance registry origin plan member args host
+          (fun context rhs expr => descend host context rhs (.expression expr))
+          (fun formals rhs target args => descend host formals rhs (.invoke target args))
+        invoke step.frame origin step.home step.arguments
     let global : GlobalApply signature fragment := fun origin binding args => do
       if allowInstances then
-        if let some (plan, member) := registry.instanceMemberAt binding.id then
-          let step ← prepareInstance registry origin plan member args frame visit
-            (fun formals rhs target args => descend frame formals rhs (.invoke target args))
-          return ← invoke step.frame origin step.home step.arguments
+        if (registry.instanceMemberAt binding.id).isSome then
+          return ← enter frame origin binding args
       applyGlobal registry visit profile.parsedPrimitive profile.primitiveBuiltin origin binding args
-    let apply := applyBinding visit global invoke frame locals site
+    let apply := applyBinding visit global invoke enter frame locals site
     if let .invoke binding args := request then
       return ← apply binding args
     let .expression expr := request | fail site .invalidExpansion
@@ -458,7 +476,7 @@ private def lowerWith (registry : CheckedRegistry) (fragment : Fragment)
     | .letIn [.definition (.function _ _ bounds rhs)] body =>
       profile.namedLet visit locals site bounds rhs body
     | .letIn declarations body =>
-      visit (← lowerLetContext locals site declarations) (site.child .body) body
+      visit (← lowerLetContext registry frame locals site declarations) (site.child .body) body
     | .rigidQuant kind binders body =>
       if enabled : fragment = .collections then
         if let .bounded bounds := binders then

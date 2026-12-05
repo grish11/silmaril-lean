@@ -395,4 +395,133 @@ def namePayload (n : Target.Names) (labels : Bool) : Enc Unit := do
   Binary.indirectNameSubsection 0x0A n.fields
   Binary.nameSubsection 0x0B n.tags
 
+/-! ## Code metadata -/
+
+/-- The hints a table holds for function `f`, by body offset: the lookup `decodeBodies`
+makes. -/
+def HintTable.hintsOf (t : HintTable) (f : Nat) : List (Nat × Target.Hints Nat) :=
+  ((t.hints.find? (·.1 == f)).map (·.2)).getD []
+
+/-- The hint a table holds at function `f`, body offset `off` (the first, as `add` reads
+it). -/
+def HintTable.look (t : HintTable) (f off : Nat) : Option (Target.Hints Nat) :=
+  ((t.hintsOf f).find? (·.1 == off)).map (·.2)
+
+/-- The content of a writer's `metadata.code.*` custom section after its name: what
+`Binary.codeMetadataSection` frames. -/
+def hintSectionContent (entries : Binary.HintEntries) : Enc Unit :=
+  Binary.vec (fun (f, hs) => do
+    Binary.u32 f "function index"
+    Binary.vec (fun (o, p) => do
+      Binary.u32 o "offset"; Binary.u32 p.length "payload size"; Binary.bytes p) hs) entries
+
+/-- The bounds of a section's entries: every count, index, offset and payload size fits a
+`u32`. -/
+def Fits.hintEntries (es : Binary.HintEntries) : Prop :=
+  es.length < 2 ^ 32 ∧ ∀ e ∈ es, e.1 < 2 ^ 32 ∧ e.2.length < 2 ^ 32 ∧
+    ∀ x ∈ e.2, x.1 < 2 ^ 32 ∧ x.2.length < 2 ^ 32
+
+/-- The entries as `hintSection` returns them: payloads as byte arrays. -/
+def Norm.hintEntries (es : Binary.HintEntries) : List (Nat × List (Nat × ByteArray)) :=
+  es.map fun (f, hs) => (f, hs.map fun (o, p) => (o, ⟨p.toArray⟩))
+
+/-- The writer's code metadata, per function: the absolute function index, the hints by
+body offset (the `hints` of the function's written body), and the compilation priority.
+`Binary.output` builds this list (`indexed`) from the payload's bodies. -/
+abbrev CodeHints := List (Nat × List (Nat × Target.Hints Nat) × Option Target.Priority)
+
+/-- The `CodeHints` of the writer's `indexed` list in `Binary.output`: (function index,
+code metadata, written body). -/
+def writerCodeHints (indexed : List (Nat × Target.CodeMetadata × Binary.Out)) : CodeHints :=
+  indexed.map fun (fi, c, o) => (fi, o.hints.toList, c.priority)
+
+/-- The entries of one hint section the writer derives from `L` (`entries` in
+`Binary.output`). -/
+def codeHintEntries (L : CodeHints) (g : Target.Hints Nat → Option (List UInt8)) :
+    Binary.HintEntries :=
+  L.filterMap fun (fi, hs, _) =>
+    match Binary.hintPayloads hs g with
+    | [] => none
+    | l => some (fi, l)
+
+/-- The entries of the writer's `compilation_priority` section. -/
+def codePriorityEntries (L : CodeHints) : Binary.HintEntries :=
+  L.filterMap fun (fi, _, p) => p.map fun p => (fi, [(0, Binary.priorityPayload p)])
+
+/-- The entries the writer gives each code-metadata section. -/
+def codeHintSection (L : CodeHints) : String → Binary.HintEntries
+  | "metadata.code.branch_hint" => codeHintEntries L Binary.branchPayload
+  | "metadata.code.instr_freq" => codeHintEntries L Binary.freqPayload
+  | "metadata.code.call_targets" => codeHintEntries L Binary.targetsPayload
+  | "metadata.code.compilation_priority" => codePriorityEntries L
+  | _ => []
+
+/-- The writer's payload of a hint for a hint section (`none` for other names). -/
+def hintPayloadOf : String → Target.Hints Nat → Option (List UInt8)
+  | "metadata.code.branch_hint" => Binary.branchPayload
+  | "metadata.code.instr_freq" => Binary.freqPayload
+  | "metadata.code.call_targets" => Binary.targetsPayload
+  | _ => fun _ => none
+
+/-- What a hint section's entry for hint `h` sets in the hint `g` it is merged into: the
+section's field of `h`. -/
+def copyHint : String → Target.Hints Nat → Target.Hints Nat → Target.Hints Nat
+  | "metadata.code.branch_hint", h, g => { g with branch := h.branch }
+  | "metadata.code.instr_freq", h, g => { g with freq := h.freq }
+  | "metadata.code.call_targets", h, g => { g with targets := h.targets }
+  | _, _, g => g
+
+/-- What reading the writer's section `n` for `L` does to a table: append the priorities,
+or merge, function by function and offset by offset, the section's field of every hint
+that has one. -/
+def codeHintStep (L : CodeHints) (n : String) (t : HintTable) : HintTable :=
+  if n = "metadata.code.compilation_priority" then
+    { t with priorities := t.priorities ++ L.filterMap fun x => x.2.2.map (x.1, ·) }
+  else
+    L.foldl (fun t x => (x.2.1.filter fun y => (hintPayloadOf n y.2).isSome).foldl
+      (fun t y => t.add x.1 y.1 (copyHint n y.2)) t) t
+
+/-- One step of `decodeModule`'s code-metadata loop: read the kept section `n`, if any. -/
+def readHintStep (hs : List (String × Nat × ByteArray)) (t : HintTable) (n : String) :
+    Except Error HintTable :=
+  match hs.find? (·.1 == n) with
+  | some (_, base, p) => t.read n base p
+  | none => pure t
+
+/-- `decodeModule`'s code-metadata loop: the kept sections `hs` (name, payload offset,
+content), read in `hintSectionNames` order from the empty table. -/
+def readHintSections (hs : List (String × Nat × ByteArray)) : Except Error HintTable :=
+  hintSectionNames.foldlM (readHintStep hs) {}
+
+/-- The bounds of one hint: an `instr_freq` value is a byte, and a `call_targets` list has
+`u32` entries and a `u32` payload size. -/
+def Fits.hints (h : Target.Hints Nat) : Prop :=
+  (∀ v, h.freq = some v → v < 256) ∧
+  ∀ l, h.targets = some l → (∀ p ∈ l, p.1 < 2 ^ 32 ∧ p.2 < 2 ^ 32) ∧
+    (l.flatMap fun (f, p) => Binary.uleb f ++ Binary.uleb p).length < 2 ^ 32
+
+/-- The bounds of the writer's code metadata: distinct `u32` function indices, at most
+`2 ^ 32 - 1` functions; per function, hints at strictly increasing `u32` offsets, fewer
+than `2 ^ 32` of them, each fitting; `u32` priorities. -/
+def Fits.codeHints (L : CodeHints) : Prop :=
+  (L.map (·.1)).Nodup ∧ L.length < 2 ^ 32 ∧
+  ∀ x ∈ L, x.1 < 2 ^ 32 ∧ HintsSorted x.2.1 ∧ x.2.1.length < 2 ^ 32 ∧
+    (∀ p ∈ x.2.1, p.1 < 2 ^ 32 ∧ Fits.hints p.2) ∧
+    ∀ pr, x.2.2 = some pr → pr.compilation < 2 ^ 32 ∧ ∀ q, pr.optimization = some q → q < 2 ^ 32
+
+/-- The hints of function `f` in `L`, by body offset. -/
+def CodeHints.hintsOf (L : CodeHints) (f : Nat) : List (Nat × Target.Hints Nat) :=
+  ((L.find? (·.1 == f)).map (·.2.1)).getD []
+
+/-- The priority of function `f` in `L`. -/
+def CodeHints.priorityOf (L : CodeHints) (f : Nat) : Option Target.Priority :=
+  (L.find? (·.1 == f)).bind (·.2.2)
+
+/-- An output whose code metadata keeps every entry but drops the empty hints (`{}`) from
+each entry's hint list. The writer gives it the same bytes (`outputBytes_dropEmptyHints`), and
+`Norm.code` drops empty hints in the same way. -/
+def dropEmptyHints (o : Target.Output) : Target.Output :=
+  { o with metadata := { o.metadata with code := o.metadata.code.map fun (k, c) =>
+      (k, { c with hints := c.hints.filter (·.2 != {}) }) } }
+
 end Silmaril.Wasm.Wax.Full.Binary.Decode

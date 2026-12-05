@@ -207,24 +207,32 @@ A polymorphic state stands for any prefix below its operands.
 To make the first one hold, `checkTypes` now ends with `checkWf`. Every theorem that
 assumes `Wf` therefore holds for every accepted module. `checkWf` is meant never to reject
 a module whose type definitions pass, because `canonTable` builds coherent classes. That
-claim is tested on the fixtures, not proved.
+claim is proved: `checkTypes_eq_checkTypeDefs` (see below).
 
 To make the proofs possible, `checkCovered` is split into `checkTypes`, `checkDecls` and
 `checkCodes`, with the same checks in the same order.
 
-**Open obligations, stated as propositions** (`Validate/Obligations`,
-`Validate/MetadataJoin`; nothing depends on them):
-- `Task.typeDefsWf`: type definitions passing their checks imply `Wf`. Assuming it,
-  `checkTypes_eq_of_typeDefsWf` shows the run-time `checkWf` never rejects.
-  - Three of the four fields are now proved (`typeDefs_wf_parts`): every type has a
-    canonical class, supertypes are declared earlier, and supertypes have the same kind.
-  - The remaining field is `Task.canonCoherent`: equivalent types have the same kind and
-    equivalent supertypes. `typeDefsWf_of_canonCoherent` reduces `Task.typeDefsWf` to it.
-  - To make these proofs possible, `checkTypeDefs` and `canonTable` are now structurally
-    recursive (`checkGroups`/`checkMembers`/`checkTypeDef`, `canonStep`). They make the
-    same checks in the same order, and every fixture keeps its verdict.
-- `Task.metadataReadback`: the writer's bytes of an output with accepted metadata decode
-  to `Norm.code` of its metadata. This is the byte-offset step.
+**Obligations, stated as propositions** (`Validate/Obligations`,
+`Validate/MetadataJoin`):
+- `Task.typeDefsWf`: type definitions passing their checks imply `Wf`. **Proved**
+  (`typeDefsWf_holds`), so the run-time `checkWf` never rejects
+  (`checkTypes_eq_checkTypeDefs`).
+  - Three fields (`typeDefs_wf_parts`): every type has a canonical class, supertypes are
+    declared earlier, and supertypes have the same kind.
+  - Coherence (`Task.canonCoherent`, `canonCoherent_holds`): equivalent types have the
+    same kind and equivalent supertypes. The proof (`Proofs/…/Validate/Canon`) is an
+    invariant of the `canonStep` fold: each placed group's key is stored at its class id,
+    and its members carry that id and their positions. Equal classes thus mean the same key
+    and position, so the subtypes agree once references are mapped to classes; earlier
+    references map to their classes and same-group references to their positions.
+  - `checkTypeDefs` and `canonTable` are structurally recursive
+    (`checkGroups`/`checkMembers`/`checkTypeDef`, `canonStep`) to make these proofs
+    possible. They make the same checks in the same order, and every fixture keeps its
+    verdict.
+- Proved: `Task.metadataReadback` (`metadataReadback`). The writer's bytes of an output with
+  accepted metadata decode to `Norm.code` of its metadata. This is the byte-offset step. The
+  remaining hypotheses are encoding bounds: `Fits.module`, `MetadataFits` (the `u32` call
+  targets, target payload size and priorities) and the import-group bounds.
 
 The conversions keep the operand's nullability. `InstrT.externConvertAny r` types
 `[ref r] → [ref r.nullable extern]` for `r` below `(ref null any)`, which is the
@@ -263,9 +271,10 @@ decoder's `detach_exprOf_attachHints` (#7945). For an accepted, sorted entry who
 fits the writer, attaching, encoding, reading back with the writer's hint table, and
 detaching returns exactly the body and the hints. A hint table read back from the
 `metadata.code.*` sections equals the writer's only up to permutation, so the
-module-level step remains `Task.metadataReadback`. Still pending is the byte-offset step through
-`decodeModule`: it needs the decoder's module-level readback theorem, which is in
-progress.
+module-level step is `Task.metadataReadback`. `metadataReadback` proves it from the decoder's
+`decodeModule_outputBytes_code`. `checkMetadata` supplies the code-metadata premises, and
+writer invariance under dropping empty hint records (`outputBytes_dropEmptyHints`) removes
+the need for a non-empty-record premise.
 
 `checkOutput` returns the validity verdict and the metadata verdict side by side.
 `checkOutput_validity_metadata` and `checkOutput_validity_encoding` prove that neither the

@@ -60,6 +60,18 @@ structure Plan (layout : Layout) (operand : Type) where
   prepareKeywords : Option String := none
   hooks : List (HookStep layout) := []
 
+/-- A method-free local class with at most one header operand. A starred
+operand must expand to at most one base in the stock builder route. -/
+structure FixedPlan (layout : Layout) (operand : Type) where
+  name : String
+  base : Option operand
+  assignments : Assignments layout
+  expandBase : Bool := false
+
+def FixedPlan.parts {layout : Layout} {operand : Type} (plan : FixedPlan layout operand) :
+    List (BasePart operand) :=
+  plan.base.toList.map fun value => if plan.expandBase then .starred value else .single value
+
 def reserved (name : String) : Bool := name.startsWith "__"
 
 def readable (name : String) : Bool := !reserved name || name == "__call__"
@@ -99,13 +111,7 @@ def runBody {layout : Layout} (globals : String → Option Value) (heap : Heap)
     let some scalar := value.tupleElement? | throw .unsupportedClass
     return bindField fields name scalar
 
-/-- Resolve stable class identity at its live cell. A saved alias may carry
-an older overlay, but must agree on all creation metadata and hooks. -/
-def Heap.liveClassDefinition (heap : Heap) (definition : LinkedClass) : Option LinkedClass :=
-  match heap.lookup definition.identity with
-  | some (some (.linkedClass stored)) =>
-    if stored.withoutOwnedWrites = definition.withoutOwnedWrites then some stored else none
-  | _ => none
+abbrev Heap.liveClassDefinition := Closure.Heap.liveClassDefinition
 
 def Heap.liveClass (heap : Heap) (definition : LinkedClass) : Bool :=
   (Heap.liveClassDefinition heap definition).isSome
@@ -953,7 +959,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .boundIteratorNext _ => some "method-wrapper"
   | .boundDictionary .. => some "builtin_function_or_method"
   | .assertRaisesHelper _ => some "function"
-  | .tuple _ | .functionTuple .. | .tupleObject _ | .exceptionTypeTuple _ => some "tuple"
+  | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .exceptionTypeTuple _ => some "tuple"
   | .updateSequence sequence => some (match sequence.kind with | .list => "list" | .tuple => "tuple")
   | .dictionary _ => some "dict"
   | .flatList _ => some "list"

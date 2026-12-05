@@ -366,7 +366,9 @@ THEOREM Captured == ASSUME H :: \A y \in {0, 1} : \E z \in D : z = z
 ====
 ```
 
-The soundness theorem covers these exact rules over the landed data
+`prepareWithView` also returns the projected module the obligations were
+lowered from, which the [instance theorem import](tla-instance-theorems.md)
+replays in a host. The soundness theorem covers these exact rules over the landed data
 denotation. General source proof checking, TLAPS correspondence and
 whole-module validity are outside the contract.
 

@@ -138,4 +138,16 @@ def afterCall (ops : Operations layout environment operand read) (before : envir
   | .ok _ => run ops before plan
   | .error pending => settle ops plan ⟨before, .error (.defined pending)⟩
 
+/-- Settle a leading protected operation with a destination in this frame.
+The protected suffix sees the new binding only on success. A failure keeps
+its reached environment and only a defined exception can select a handler. -/
+def afterStore (ops : Operations layout environment operand read) (destination : Slot layout)
+    (plan : Plan layout operand read) (result : EStateM.Result Failure environment Value) : Outcome environment :=
+  match result with
+  | .error failure reached => settle ops plan ⟨reached, .error failure⟩
+  | .ok value reached =>
+    match ops.write reached destination value with
+    | .ok bound => run ops bound plan
+    | .error failure => settle ops plan ⟨reached, .error failure⟩
+
 end Silmaril.Languages.Python.Core.Closure.Try
