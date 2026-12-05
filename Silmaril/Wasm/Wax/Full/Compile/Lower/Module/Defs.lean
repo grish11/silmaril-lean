@@ -168,6 +168,55 @@ def isDefiningField : Text.ModuleField → Bool
   | .func .. | .memory .. | .table .. | .tag .. | .global .. | .stringGlobal .. => true
   | _ => false
 
+/-- A text field's conditional guard: the enclosing `(@if …)` nodes, each with its
+identity (the reference compiler compares node locations), its condition and whether it
+is the then-branch. -/
+abbrev Guard := List (Nat × Text.Cond × Bool)
+
+/-- Flatten `(@if …)` fields into guarded leaves, numbering the nodes from `next`. -/
+partial def flattenGuarded (fs : List Text.ModuleField) (guard : Guard) (next : Nat) :
+    List (Guard × Text.ModuleField) × Nat :=
+  fs.foldl (fun (acc, n) f => match f with
+    | .moduleIf c th el =>
+      let (t, n') := flattenGuarded th (guard ++ [(n, c, true)]) (n + 1)
+      let (e, n'') := match el with
+        | some e => flattenGuarded e (guard ++ [(n, c, false)]) n'
+        | none => ([], n')
+      (acc ++ t ++ e, n'')
+    | f => (acc ++ [(guard, f)], n)) ([], next)
+
+/-- `mutually_exclusive`: two guards enter a shared node on opposite branches. -/
+def mutuallyExclusive : Guard → Guard → Bool
+  | (i, _, b) :: r, (j, _, b') :: r' => i == j && (b != b' || mutuallyExclusive r r')
+  | _, _ => false
+
+/-- Guards as the reference compares them: node by node. -/
+def sameGuard (g g' : Guard) : Bool :=
+  g.length == g'.length && (g.zip g').all fun ((i, _, b), (j, _, b')) => i == j && b == b'
+
+/-- `reorder_imports` (`src/lib-conversion/to_wasm.ml`): when an import follows a
+definition it does not exclude, the fields are flattened into guarded leaves, imports
+moved before the rest (stably), and runs of leaves with the same guard wrapped back in
+their `(@if …)` nodes. Otherwise the fields are unchanged. -/
+def reorderGuarded (fs : List Text.ModuleField) : List Text.ModuleField :=
+  let flat := (flattenGuarded fs [] 0).1
+  let needs := (flat.foldl (fun (defs, need) (g, f) =>
+    if isImportField f then (defs, need || defs.any (!mutuallyExclusive · g))
+    else (if isDefiningField f then g :: defs else defs, need)) ([], false)).2
+  if !needs then fs else
+  let parts := flat.filter (isImportField ·.2) ++ flat.filter (!isImportField ·.2)
+  let rec wrap : Guard → List Text.ModuleField → List Text.ModuleField
+    | [], fields => fields
+    | (_, c, true) :: rest, fields => [.moduleIf c (wrap rest fields) none]
+    | (_, c, false) :: rest, fields => [.moduleIf c [] (some (wrap rest fields))]
+  let rec rebuild (l : List (Guard × Text.ModuleField)) (fuel : Nat) : List Text.ModuleField :=
+    match fuel, l with
+    | 0, _ | _, [] => []
+    | fuel + 1, (g, _) :: _ =>
+      let same := l.takeWhile (sameGuard g ·.1)
+      wrap g (same.map (·.2)) ++ rebuild (l.drop same.length) fuel
+  rebuild parts parts.length
+
 /-- `reorder_imports` for a module without conditionals: imports move to the front,
 stably, only when some definition precedes an import. -/
 def needsReorder (fs : List Text.ModuleField) : Bool :=
@@ -406,9 +455,7 @@ after a conditional sees the then-branch's declarations first, as upstream's pri
 run. A name may be declared differently in two branches: the pipeline validates the
 stitched output in every configuration (`Pipeline.checkStitched`). Reported, never
 approximated:
-* type definitions, imports, data and element segments, memories with data, and module
-  annotations inside a branch;
-* an import after a definition (upstream reorders across branches with guard paths).
+* data and element segments, memories with data, and module annotations inside a branch.
 Typing each configuration is the pipeline's job (`Pipeline.compileWat`); the lowering
 here assumes it. -/
 
@@ -421,10 +468,20 @@ partial def flattenConditionals (fs : List (Located (ModuleField Loc))) : List (
 def hasConditionalField (m : Module Loc) : Bool :=
   m.any fun f => f.desc matches .conditional ..
 
-/-- A branch's own declarations first: its aliases, function signatures and tags shadow
-those of other branches while it is lowered. -/
+/-- `struct_field_names`: the declared field names of each struct type. -/
+def typeInfo (types : List (String × SubType)) : TypeInfo :=
+  { structFields := fun n => match types.lookup n with
+      | some { typ := .struct fs, .. } => some (fs.map (·.desc.1.desc))
+      | _ => none }
+
+/-- A branch's own declarations first: its type definitions (and their recursion
+groups), aliases, function signatures and tags shadow those of other branches while it
+is lowered. -/
 def branchScope (types : List (String × SubType)) (fs : List (Located (ModuleField Loc)))
     (env : ModuleEnv) : Except String ModuleEnv := do
+  let groups := fs.filterMap fun f => match f.desc with | .type_ r => some r | _ => none
+  let ownTypes := groups.flatMap fun r => r.map fun m => (m.desc.1.desc, m.desc.2)
+  let types := ownTypes ++ types
   let mut aliases := []
   let mut functions := []
   let mut tags := []
@@ -435,7 +492,8 @@ def branchScope (types : List (String × SubType)) (fs : List (Located (ModuleFi
     | .tag n typ sign _ => tags := tags ++ [(n.desc, ← funcSigOf types typ sign)]
     | _ => pure ()
   return { env with aliases := aliases ++ env.aliases, functions := functions ++ env.functions
-                    tags := tags ++ env.tags }
+                    tags := tags ++ env.tags, types := ownTypes ++ env.types
+                    recGroups := groups.map (·.map (·.desc.1.desc)) ++ env.recGroups }
 
 /-- The fixed context of the field loop. -/
 structure FieldCtx where
@@ -466,12 +524,11 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
   for f in fields do
     match f.desc with
     | .type_ r =>
-      notInBranch "type definitions"
       let rt ← recType remap r
       st := { st with out := st.out ++ [.types rt] }
     | .typeAlias n t => st := { st with out := st.out ++ [.typeAlias n.desc (valType remap t)] }
     | .func n typ sign (label, body) attrs =>
-      let s ← funcSigOf C.types typ sign
+      let s ← funcSigOf st.env.types typ sign
       let params := s.params.map (·.desc)
       let (typed, store) ← liftDiag (Elab.run st.env (elabFuncWith C.cfg params s.results body f.loc label))
       let field ← lowerFuncWith C.lanes ⟨store, C.info⟩ n typ sign typed attrs label
@@ -530,14 +587,12 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
       notInBranch "data and element segments"
       st := { st with pending := st.pending.push (st.out.length, f) }
     | .import_ md d =>
-      notInBranch "imports"
       let (desc, kind) := importDesc remap d.desc
       let imp : Text.ModuleField :=
         .import_ (← wasmName "an import module name" md.desc) (← importName d.desc) (some d.desc.id.desc) desc (← exports d.desc.id.desc d.desc.attributes)
       st := { st with out := st.out ++ [imp] ++ startFields d.desc.id.desc d.desc.attributes ++
         (← guardedExportFields kind d.desc.id.desc d.desc.attributes) }
     | .importGroup md ds =>
-      notInBranch "imports"
       if C.opts.compactImports && ds.length ≥ 2 then
         let items ← ds.mapM fun d => do
           return ((← importName d.desc), some d.desc.id.desc, (importDesc remap d.desc).1)
@@ -567,12 +622,12 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
       -- the then-branch's first, as upstream's primary run prefers then-branches; the
       -- pipeline then validates that stitched output in every configuration
       -- (`Pipeline.checkStitched`).
-      let B := { C with inBranch := true }
-      let stT ← lowerFields B th.desc
-        { st with out := [], pending := #[], env := ← branchScope C.types th.desc st.env }
+      let inBranch (env : ModuleEnv) : FieldCtx := { C with inBranch := true, info := typeInfo env.types }
+      let envT ← branchScope st.env.types th.desc st.env
+      let stT ← lowerFields (inBranch envT) th.desc { st with out := [], pending := #[], env := envT }
       let stE ← el.mapM fun e => do
-        lowerFields B e.desc
-          { st with out := [], pending := #[], env := ← branchScope C.types e.desc st.env }
+        let envE ← branchScope st.env.types e.desc st.env
+        lowerFields (inBranch envE) e.desc { st with out := [], pending := #[], env := envE }
       let newGlobals (s : FieldState) := s.env.globals.drop st.env.globals.length
       st := { st with
         env := { st.env with globals := st.env.globals ++ newGlobals stT ++ ((stE.map newGlobals).getD []) }
@@ -598,10 +653,7 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
       describes := types.filterMap fun (n, st) => st.describes.map fun d => (n, d.desc) }
   let lanesL := Lower.lanesWith L
   -- `struct_field_names`: the declared field names of each struct type.
-  let info : TypeInfo :=
-    { structFields := fun n => match types.lookup n with
-        | some { typ := .struct fs, .. } => some (fs.map (·.desc.1.desc))
-        | _ => none }
+  let info : TypeInfo := typeInfo types
   let remap : String → String := id
   let C : FieldCtx := { types, env0, cfg, lanes := lanesL, info, opts }
   let st ← lowerFields C m { env := env0 }
@@ -618,12 +670,6 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
     | _ => []
   -- Upstream emits no declarative element segment for a module with conditionals.
   out := out ++ synthesizedFields remap sigs out (declare := !conditional)
-  if conditional then
-    -- Upstream reorders imports across branches by guard path; here imports must
-    -- already come first.
-    if needsReorder out then
-      throw "imports after definitions in a module with conditionals are not reordered yet (module lane)"
-    return { name := st.name, fields := (← featureAnnotations m) ++ out }
-  return { name := st.name, fields := (← featureAnnotations m) ++ reorderImports out }
+  return { name := st.name, fields := (← featureAnnotations m) ++ reorderGuarded out }
 
 end Silmaril.Wasm.Wax.Full.Lower

@@ -620,8 +620,11 @@ The full compiler does the same for module-level and statement-level conditional
   then `Resolve.module_` and `Validate.checkModule`), as upstream validates its stitched
   output. So code outside the branches that depends on a declaration the branches make
   differently is rejected where upstream rejects it. As upstream does for such modules, no declarative
-  element segment is emitted, and imports are not reordered: an import after a
-  definition is reported.
+  element segment is emitted. Type definitions and imports may sit in branches: a
+  branch's types shadow the others' while it is lowered, and imports are reordered as
+  upstream's `reorder_imports` does (`Lower.reorderGuarded`). When an import follows a
+  definition it does not exclude, the fields are flattened into guarded leaves, imports
+  moved first, and runs with the same guard re-wrapped in their `(@if …)` nodes.
 - **Printing.** `Pipeline.compileWat .wax` prints `(@if …)` through #7744's renderer.
   `.plain` and binary output give upstream's refusals, after the configurations are
   type-checked, so a configuration's type error comes first, as upstream reports it.
@@ -691,8 +694,8 @@ These forms are reported as unsupported, never approximated:
   at 4096 runs and warns);
 - a statement-level `#[if]` whose branches leave different numbers of values, or a
   value-leaving branch without `#[else]`;
-- types, imports, segments or module annotations inside a branch;
-- an import after a definition;
+- data and element segments, memories with data, or module annotations inside a
+  branch;
 - a module whose combined conditional lowering fails after each configuration
   type-checked (below; observed with contradictory guards).
 
