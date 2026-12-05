@@ -80,6 +80,58 @@ For the samples (`RecursiveGuards/Upstream`):
   its obligations fail and `Verified` is false. ACL2's own guard clause is
   false at that point too (`weak_rejected`, `weak_clause`).
 
+## Guarded recursion over the admitted activations
+
+### Activations
+
+`Recursive/Activation` names the recursive calls that the admitted
+interpretation evaluates. `Body.Activates env body next` says `next` is a
+call on the taken branches of `body`: every call predicate the body
+satisfies holds of `next`. `Body.callsSatisfy_iff` proves the converse, so
+these are exactly the calls `Body.CallsSatisfy` quantifies over, which are
+the calls `Body.evalWith` evaluates.
+
+`Block.Activates` and `Block.Reaches` lift this to a block's call states and
+their reflexive-transitive closure. There is no second evaluator or trace
+structure.
+
+Two generic theorems:
+- **`reaches_guarded`:** guard closure by induction. If each guarded call's
+  body sends the guard to its activations, every activation reached from a
+  guarded call is guarded.
+- **`activates_wellFounded`:** no chain of activations is infinite, by the
+  existing termination witness.
+
+### SIL-COPY
+
+- **`copy_step`:** a guarded activation sends `(TRUE-LISTP X)` to its
+  activation on `(cdr x)`. It is derived from the checked guard obligation
+  (`copy_verified`), not assumed.
+- **`copy_activations`:** from a guarded initial call, every activation of
+  the admitted recursion is guarded. At each activation, guarded execution
+  of the body, run once with its recursive call answered by `copyTotal`,
+  returns the admitted value: that activation's admitted interpretation.
+  No fully recursive guarded execution semantics is defined.
+- **`copy_activations_wf`:** no chain of SIL-COPY activations is infinite.
+- **`weak_activation_unguarded`:** at `(1 . 2)`, which satisfies
+  `(LISTP X)`, SIL-COPY-WEAK's own lowered body activates the call on `2`,
+  and `2` does not satisfy `(LISTP X)`.
+
+### Remaining interface gap
+
+The one-step premise is proved per definition, from the computed shape of
+the checked obligation. A generic version would need one more lemma
+alongside `Translated.Recursive.lowerBodyWith_sound`.
+
+Under the profile laws and the member law, with the self symbol guarded by
+the definition's guard, it would state: if `lowerBodyWith P members c` is
+`some b` and the checked obligation `obligation M G env c` holds, then
+`b.CallsSatisfy (objectModel P.old interp) env` holds for that guard.
+
+That lemma would follow `lowerBodyWith_sound`'s case structure, with
+obligations in place of values. Until it exists, each definition discharges
+its step from its own obligation.
+
 Model assumptions:
 
 - ENDP, CAR, CDR, CONSP, NOT, EQ, LISTP and TRUE-LISTP are supplied object
