@@ -1519,7 +1519,9 @@ unexpanded named base and a method-free body of up to 32 `pass` or
 checked scalar/name-read assignment statements. Its body runs in a fresh
 namespace through the single-base builder. Methods, decorators,
 keywords, additional or computed bases, general class body effects and
-native layout selection are outside this profile.
+native layout selection are outside this profile. The source adapter
+rejects generic class and function declarations rather than erasing
+unsupported type parameters.
 
 The builder is looked up before the base; a present noncallable builder
 is rejected only after the base read. A successful build writes the

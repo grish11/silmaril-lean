@@ -280,6 +280,18 @@ def main():
                     assert stock_rows[label]['error'][0] == 'UnboundLocalError' and 'unboundLocal' in actual['error'], (label, row)
                     actual['error'] = stock_rows[label]['error']
                 assert actual == stock_rows[label], (label, runner, actual, stock_rows[label])
+    for label, source in (
+        ('generic_local_class_refused', fail.replace('class A(object)', 'class A[T](object)')),
+        ('generic_function_refused', fail.replace('def build():', 'def build[T]() :')),
+    ):
+        source = textwrap.dedent(source)
+        stock_rows[label] = stock(source, 'stock')
+        try:
+            emitter['emit'](ast.parse(source), source)
+        except emitter['UnsupportedSyntax'] as exc:
+            rows[label] = {'intake_refusal': str(exc)}
+        else:
+            raise AssertionError(f'{label}: erased unsupported type parameters')
     args.output.write_text(json.dumps(dict(stock=stock_rows, lean=rows, pin_sha256=PIN, prefix_sha256=PREFIX),
                                       indent=2, sort_keys=True) + '\n')
     print(f'passed: {len(rows)} protected local class comparisons and refusals')
