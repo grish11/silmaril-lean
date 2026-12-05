@@ -238,6 +238,20 @@ before expansion. Only the actual `None` result succeeds; reached
 exceptions and faults precede the assertion check. Non-list, non-flat,
 and out-of-bound spreads remain model refusals, even where CPython
 would expand an iterable or raise `TypeError` on a noniterable.
+
+Seeded uses the same expansion and exact `None` check with a narrower
+entry guard: at most three integer elements, matching the fixed arity of
+the exact same-run published function. Saved suffixes, collectors, and
+bodies containing nested or protected calls are excluded. Missing names
+are resolved in source order before this guard. Other unsupported values
+and mismatched arities are refusals, not invented Python errors. The
+checked Seeded and Ordinary preparations use the same invocation on the
+projected reached session. Seeded keeps its normal write readback and
+issues a receipt only on a settled invocation. Thus exact prefixes 5 and
+6 of `testfunctions1.py` complete in Seeded with one receipt and no extra
+allocation. Its first protected discard still refuses, retaining that
+receipt. No protected permission or provisioning changed.
+
 Run `scripts/check-python-starred-list-assertion.py` with CPython 3.13.5,
 `--corpus <programs>` and `--output <json>`.
 

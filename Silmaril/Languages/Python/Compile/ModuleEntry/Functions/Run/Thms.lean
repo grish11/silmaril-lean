@@ -147,7 +147,7 @@ theorem settleStarredListAssertion_none {scope : Source.Scope} (session : Core.M
 theorem settleStarredListAssertion_other {scope : Source.Scope} (session : Core.Module.Functions.Session)
     (rest : List (Instruction scope)) (value : Core.Closure.Value) (other : value ≠ .none) :
     settleChainedAssertion .returnedNone rest ⟨.returned value, session⟩ = .finished session .assertionError := by
-  cases value <;> simp_all [settleChainedAssertion]
+  cases value <;> simp_all [settleChainedAssertion, isStarredListNone]
 
 theorem settleChainedAssertion_true {scope : Source.Scope} (session : Core.Module.Functions.Session)
     (factory : String) (rest : List (Instruction scope)) :

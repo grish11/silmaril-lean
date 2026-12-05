@@ -1436,6 +1436,56 @@ def reachedArgument (name : String) (space : Namespace) (state : Core.Closure.Ex
     | _ => .error .unsupported
   (actual, calls, heap)
 
+/-- A present seed-only value is not a missing name. Keep that distinction
+until both required reads have been reached. An existing native write wins. -/
+def readStarredName (space : Namespace) (heap : Heap) (name : String) :
+    Except ModuleFailure (Option Core.Closure.Value) :=
+  let session := callbackSession space heap
+  match heap.lookupGlobal session.globals name with
+  | some value => .ok (some value)
+  | none => match space.lookupGlobal name with
+    | some _ => .ok none
+    | none => .error (.raised (.runtime (.nameError name)))
+
+/-- This entry does not admit a nested or protected call body. Keep the
+ordinary return, simple stores and assertions, including reached failures. -/
+def starredListBody {layout : Core.Closure.Layout} : Core.Closure.Executor.Body layout → Bool
+  | .ret _ => true
+  | .store _ _ next | .storeGlobal _ _ next | .assert _ next => starredListBody next
+  | _ => false
+
+/-- Reuse the fixed publication/arity and small integer operand checks.
+Collectors and saved suffixes are not enabled by this assertion. -/
+def CallContext.acceptsStarredList (context : CallContext) (closure : Function)
+    (contents : List Core.Module.TupleDispatch.Element) : Bool :=
+  context.acceptsPublishedCall closure contents.length &&
+    (factoryOperands (contents.map Value.ofTupleElement)).isSome &&
+    match Core.Closure.Dispatch.resolve context.table closure.code with
+    | .ok definition => !definition.collectPositionals && definition.savedPositionals.isNone &&
+      starredListBody definition.body
+    | .error _ => true
+
+def prepareSeededStarredList (space : Namespace) (context : CallContext) (callee spread : String) :
+    Except ModuleFailure Core.Module.Functions.Invocation := do
+  let selected ← readStarredName space context.heap callee
+  let actual ← readStarredName space context.heap spread
+  let some (.function closure) := selected | throw .unsupported
+  let some (.flatList object) := actual | throw .unsupported
+  let some contents := expandStarredList context.heap object | throw .unsupported
+  unless context.acceptsStarredList closure contents do throw .unsupported
+  return prepareExpandedStarredCall (callbackSession space context.heap) (.function closure) contents
+
+def settleStarredListIn (observation : ReachedArgument) : Effect × Heap :=
+  let (returned, calls, heap) := observation
+  let checked := returned.bind fun value =>
+    if isStarredListNone value then .ok none else .error (.raised (.assertionError .empty))
+  (⟨checked, calls, none⟩, heap)
+
+def observeStarredListIn (space : Namespace) (context : CallContext) (callee spread : String) : Effect × Heap :=
+  match prepareSeededStarredList space context callee spread with
+  | .error error => (⟨.error error, [], none⟩, context.heap)
+  | .ok invocation => settleStarredListIn (reachedArgument callee space (invocation.runPrefix context.table context.fuel).2.state)
+
 /-- Borrow only the function from the checked factory's successful receipt
 for this immediate call. Ordinary dispatch checks the reached signature.
 No binding or persistent escaped entry is created. -/
@@ -2075,7 +2125,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
       (⟨.ok (some (name, seededValue value)), [], none⟩, reached)
   | .assertNot operand => (assertOperand space operand false context.heap, context.heap)
   | .assertCall plan => finishGlobalWrites space (observeCallAssertionIn space context plan true)
-  | .assertStarredListNone .. => (⟨.error .unsupported, [], none⟩, context.heap)
+  | .assertStarredListNone callee spread => finishGlobalWrites space (observeStarredListIn space context callee spread)
   | .assertChainedMessage test message => finishGlobalWrites space (observeChainedMessageIn space context test message)
   | .assertIntegerBuiltin test => (assertIntegerBuiltin space test, context.heap)
   | .assertBoolIdentity test => (assertBoolIdentity space test, context.heap)

@@ -144,11 +144,11 @@ def main():
                 assert row['error'] == ['NameError', "name 'TypeError' is not defined"], (label, row)
                 assert row['entries'] == [0] and row['heap'] == ['outside observations'], (label, row)
                 assert row['seeded_error'].endswith('.ModuleFailure.unsupported'), (label, row)
-                assert row['seeded_calls'] == [] and row['seeded_heap'] == row['heap'], (label, row)
+                assert row['seeded_calls'] == [['a', True]] and row['seeded_heap'] == row['heap'], (label, row)
                 continue
             if label == 'testfunctions1_5':
-                assert row['seeded_error'].endswith('.ModuleFailure.unsupported'), (label, row)
-                assert row['seeded_calls'] == [] and row['seeded_heap'] == row['heap'], (label, row)
+                assert row['seeded_error'] is None, (label, row)
+                assert row['seeded_calls'] == [['a', True]] and row['seeded_heap'] == row['heap'], (label, row)
             if label in ('testfunctions5_1', 'testfunctions5_10'):
                 refused(label, 'parameterProfile')
                 assert stock[label]['error'] is None
