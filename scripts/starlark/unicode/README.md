@@ -221,6 +221,32 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 )
 ```
 
+### Acyclic list and tuple text
+
+The oracle runs unchanged stock-call modules and compares exported bytes
+for nested lists/tuples, singleton commas, scalar floats and quoted raw
+string elements. A list referenced twice in one tuple is printed both
+before and after it is mutated during argument evaluation. The cycle
+controls compare Go's actual spelling through tuple and list edges with
+the checked active-path fault, not with a fabricated text result. Both
+systems reach the same operand effects. Separate controls distinguish
+argument faults, an unsupported leaf before a later cycle and byte
+preflight, and checked-only depth, traversal work, quote work, and byte
+limits. The Go-only field audit does not establish checked percent or
+brace aggregate support.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.AggregateTextChecks \
+  +Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Aggregate.Thms
+aggregate_dir="$starlark_unicode_check/aggregate-text"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/AggregateTextFixtures.lean "$aggregate_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/aggregate-text-oracle.go" "$aggregate_dir"
+)
+```
+
 ## String percent formatting
 
 Export the same UTF-8 modules used by Lean. Pinned Go checks the exact

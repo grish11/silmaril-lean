@@ -130,7 +130,7 @@ private def checkFailure (source : String) (trace : List Int) (check : Error →
 
 #guard checkFailure cyclic [1] fun error frame =>
   match error with
-  | .builtinType (.stringRender .repr) (.list address) =>
+  | .renderListCycle address =>
     match frame.heap[address]? with
     | some ⟨.list [.list member], false⟩ => member == address
     | _ => false
