@@ -12,6 +12,17 @@ import sys
 SHA = '46ffb1ae3bcd58b53251700d16e72a2f4b36afa0c84be5ce569909918ffcefae'
 NAMES = ('destination', 'second', 'shared', 'marker', 'entered')
 LEAN = r'''
+private def restLeaf (value : Value) : Json :=
+  match value with
+  | .int n => toJson n
+  | .bool b => toJson b
+  | .none => Json.null
+  | .linkedClass cls => Json.mkObj [("class", toJson cls.name)]
+  | .stockObjectClass => Json.mkObj [("class", toJson "object")]
+  | .stockBuiltin .int => Json.mkObj [("class", toJson "int")]
+  | .stockBuiltin .float => Json.mkObj [("class", toJson "float")]
+  | _ => toJson "unrepresented"
+
 private def restValue (heap : Heap) (value : Value) : Json :=
   let element : Core.Module.TupleDispatch.Element → Json
     | .scalar (.int n) => toJson n
@@ -19,24 +30,39 @@ private def restValue (heap : Heap) (value : Value) : Json :=
     | .scalar .none => Json.null
     | .text _ => toJson "unexpected text"
   match value with
-  | .int n => toJson n
-  | .bool b => toJson b
-  | .none => Json.null
+  | .collectedTuple tuple =>
+    match Core.Closure.Dispatch.readCollectedTuple heap tuple with
+    | some items => Json.mkObj [("tuple", toJson (items.map restLeaf))]
+    | none => toJson "unwitnessed tuple"
   | other => match heap.flatTupleContents? other with
     | some items => Json.mkObj [("tuple", toJson (items.map element))]
-    | none => toJson "unrepresented"
+    | none => restLeaf other
 
-private def restIdentity : Value → Value → Option Bool
-  | .tuple [], .tuple [] => some true
-  | .tupleObject a, .tupleObject b => some (a.address == b.address)
-  | _, _ => none
+private def restIdentity (heap : Heap) (first second : Value) : Option Bool := do
+  let a ← TupleIdentity.identify heap first
+  let b ← TupleIdentity.identify heap second
+  a.sameObject b
+
+private def restClassEvidence (heap : Heap) (lookup : String → Option Value) : Json :=
+  let baseSaved : Option Bool := do
+    let .linkedClass cls ← lookup "destination" | none
+    let .linkedClass saved ← lookup "saved" | none
+    return cls.base == some saved.identity
+  let members (name : String) : Option (List Bool) := do
+    let .collectedTuple object ← lookup "destination" | none
+    let values ← Core.Closure.Dispatch.readCollectedTuple heap object
+    let reference ← (lookup name).bind (Core.Closure.Dispatch.classReference? heap)
+    return values.map fun value => Core.Closure.Dispatch.classReference? heap value == some reference
+  Json.mkObj [("base_saved", toJson baseSaved), ("members_saved", toJson (members "saved")),
+    ("members_Base", toJson (members "Base")), ("members_int", toJson (members "int"))]
 
 private def restCheck (label : String) (source : Source.Module) : IO Unit := do
   let view ← match compile source with
     | .error error => pure (Json.mkObj [("rejected", toJson (reprStr error))])
     | .ok compiled => do
       let stock := Seeded.linkedClassSeed ⟨[], [("object", .stockObjectClass),
-        ("int", .builtin .int), ("float", .builtin .float)]⟩ (Core.Text.ofString "__main__")
+        ("int", .builtin .int), ("float", .builtin .float), ("len", .builtin .len),
+        ("TypeError", .exceptionClass .typeError)]⟩ (Core.Text.ofString "__main__")
       let (_, state) := Run.runPrefix compiled.table 4096
         (.ready (Seeded.callbackSession stock .empty) compiled.instructions)
       let .finished reached completion := state | throw (IO.userError (label ++ ": prefix did not settle"))
@@ -50,16 +76,18 @@ private def restCheck (label : String) (source : Source.Module) : IO Unit := do
       let identity := fun name => do
         let first ← reached.globals "destination"
         let other ← reached.globals name
-        restIdentity first other
-      pure (Json.mkObj [("cells", toJson reached.heap.next), ("error", error),
+        restIdentity reached.heap first other
+      let extra := if label.startsWith "class_" then [("classes", restClassEvidence reached.heap
+        (reached.heap.lookupGlobal reached.globals))] else []
+      pure (Json.mkObj ([("cells", toJson reached.heap.next), ("error", error),
         ("bindings", Json.mkObj (["destination", "second", "shared", "marker", "entered"].map fun name =>
           (name, (reached.globals name).elim Json.null (restValue reached.heap)))),
-        ("same_second", toJson (identity "second")), ("same_shared", toJson (identity "shared"))])
+        ("same_second", toJson (identity "second")), ("same_shared", toJson (identity "shared"))] ++ extra))
   IO.println ("PY_REPLAY " ++ (Json.mkObj [("path", toJson label), ("data", view)]).compress)
 '''
 
 
-def observe(source):
+def observe(source, class_evidence=False):
     scope = {'__name__': '__main__', '__builtins__': dict(vars(builtins))}
     error = None
     try:
@@ -71,11 +99,19 @@ def observe(source):
             return {'tuple': [view(item) for item in value]}
         if type(value) is type:
             return {'class': value.__name__}
-        return value
+        return value if type(value) in (int, bool, str, type(None)) else 'unrepresented'
     first = scope.get('destination')
-    return dict(error=error, bindings={name: view(scope.get(name)) for name in NAMES},
-                same_second=(first is scope['second']) if type(first) is tuple and 'second' in scope else None,
-                same_shared=(first is scope['shared']) if type(first) is tuple and 'shared' in scope else None)
+    result = dict(error=error, bindings={name: view(scope.get(name)) for name in NAMES},
+                  same_second=(first is scope['second']) if type(first) is tuple and 'second' in scope else None,
+                  same_shared=(first is scope['shared']) if type(first) is tuple and 'shared' in scope else None)
+    if class_evidence:
+        def members(name):
+            alias = scope.get(name, vars(builtins).get(name))
+            return [item is alias for item in first] if type(first) is tuple and type(alias) is type else None
+        result['classes'] = dict(base_saved=(first.__base__ is scope['saved'])
+                                 if type(first) is type and 'saved' in scope else None,
+                                 members_saved=members('saved'), members_Base=members('Base'), members_int=members('int'))
+    return result
 
 
 def main():
@@ -107,6 +143,24 @@ def main():
  marker = 7
  return 5
 '''
+    classes = 'class Base: pass\nsaved = Base\nclass Base: pass\n'
+    build = '''def make(*items):
+ global entered
+ entered = 8
+ try:
+  class A(*items):
+   tag = 7
+ except TypeError:
+  raise
+ return A
+'''
+    switch = '''def switch():
+ global collect, active, marker
+ collect = 0
+ active = Base
+ marker = 7
+ return saved
+'''
     cases = {
         'whole_pin': (source, 'expressionProfile'),
         'unchanged_helper_prefix': (prefix, 0),
@@ -121,8 +175,17 @@ def main():
         'later_argument_error_keeps_effects': (rest + effects + 'destination = 9\ndestination = collect(effect(), missing)\n', 0),
         'body_failure_keeps_tuple_and_effects': (rest.replace(' return items', ' assert False') +
             'destination = 9\ndestination = collect(5)\n', 1),
-        'class_arguments_outside_tuple_domain': (rest + 'destination = 9\ndestination = collect(int, float)\n', 'tuple domain refusal'),
-        'item_refusal_after_argument_effects': (rest + effects + 'destination = 9\ndestination = collect(effect(), object)\n', 'tuple domain refusal'),
+        'class_stock_references': (rest + 'destination = collect(int, float, object, int)\n', 1),
+        'class_ordered_mixed_live_aliases': (classes + rest + switch + 'alias = collect\nactive = saved\n'
+            'empty = None\ndestination = collect(switch(), active, False, int, saved, empty)\n'
+            'second = alias(saved, Base, False, int, saved, empty)\nshared = destination\n', 4),
+        'class_singleton_star_keeps_original_base': (classes + build + 'destination = make(saved)\n', 4),
+        'class_late_missing_operand_does_not_pack': (classes + rest + switch +
+            'destination = 9\ndestination = collect(switch(), active, missing)\n', 2),
+        'class_sixteen_bound': (rest + 'destination = collect(' + ', '.join(['int', '1'] * 8) + ')\n', 1),
+        'item_refusal_after_argument_effects': (rest + effects + 'destination = 9\ndestination = collect(effect(), int, len)\n', 'tuple domain refusal'),
+        'nested_tuple_with_class_still_refused': (rest + 'nested = (1,)\ndestination = 9\ndestination = collect(int, nested)\n', 'tuple domain refusal'),
+        'class_argument_bound': (rest + 'destination = 9\ndestination = collect(' + ', '.join(['int'] * 17) + ')\n', 'argument bound refusal'),
         'argument_bound': (rest + 'destination = 9\ndestination = collect(' + ', '.join(['1'] * 17) + ')\n', 'argument bound refusal'),
         'fixed_prefix_refused': ('def f(x, /, *items):\n return items\n', 'parameterProfile'),
         'keyword_only_refused': ('def f(*items, key=1):\n return items\n', 'parameterProfile'),
@@ -138,13 +201,15 @@ def main():
     common = runpy.run_path(str(repo / 'scripts/check-python-module-class.py'))['LEAN']
     expected, stock, snippets = {}, {}, []
     for index, (label, (text, profile)) in enumerate(cases.items()):
-        stock[label] = observe(text)
+        stock[label] = observe(text, label.startswith('class_'))
         if isinstance(profile, int):
             expected[label] = dict(stock[label], cells=profile)
         elif profile.endswith(' refusal'):
             assert stock[label]['error'] is None and stock[label]['bindings']['entered'] == 8
             expected[label] = dict(stock[label], error=profile, cells=0)
             expected[label]['bindings'] = dict(stock[label]['bindings'], destination=9, entered=None)
+            if 'classes' in expected[label]:
+                expected[label]['classes'] = dict.fromkeys(stock[label]['classes'])
         else:
             expected[label] = profile
         _, marker, tail = emitter['emit'](ast.parse(text), text).partition('public def pythonSource')

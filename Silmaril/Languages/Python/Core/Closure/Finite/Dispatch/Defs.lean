@@ -39,11 +39,10 @@ def enter (fn : Function) (parameters : Parameters fn.code.layout) (arguments : 
   | some identity => .error (.danglingCell identity)
   | none => bindPositional parameters arguments (freshFrame fn heap)
 
-def packPositionals (heap : HeapTable) : List Core.Module.TupleDispatch.Element → Value × HeapTable
-  | [] => (.tuple [], heap)
-  | contents@(_ :: _) =>
-    (.tupleObject ⟨some heap.next, contents⟩,
-      (heap.reserve 1).bind ⟨heap.next⟩ (.tuple contents) (by simp [HeapTable.reserve]))
+def packPositionals (heap : HeapTable) (items : Closure.Dispatch.Positionals) : Value × HeapTable :=
+  let (tuple, payload) := items.pack heap.next
+  (tuple, payload.elim heap fun value =>
+    (heap.reserve 1).bind ⟨heap.next⟩ value (by simp [HeapTable.reserve]))
 
 def bindDefinition (fn : Function) (definition : Closure.Dispatch.Definition Body fn.code.layout)
     (arguments : List Value) (heap : HeapTable) : Except Closure.Failure (Snapshot fn.code.layout) :=

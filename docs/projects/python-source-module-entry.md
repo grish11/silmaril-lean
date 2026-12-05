@@ -1495,20 +1495,24 @@ A module-level function may declare one unannotated `*rest` formal in an
 ordinary local slot. Its body still goes through the full linked-body
 checker. For an ordinary positional call, the live callee and every
 argument are evaluated before binding. A marked code row collects up to
-16 exact `int`, `bool`, and `None` values, in source order, into a fresh
-tracked tuple, or uses the canonical empty tuple without allocation. Only
-then does the ordinary binder write the collector slot and enter the
-body. Unsupported tuple members or counts stop at the reached state
-without creating a tuple, entering the body, or writing the caller's
-destination. The Finite dispatcher projects both packing and frame entry
-to Ordinary. Fixed prefixes, annotations, captured collector slots,
-starred or keyword call operands, and richer tuple members are outside
-this slice; it adds no Seeded call adapter.
+16 exact `int`, `bool`, `None`, and checked class references, in source
+order, into one fresh tracked tuple, or uses the canonical empty tuple
+without allocation. Stock classes retain their exact token; a linked
+class must have a matching live heap witness, and the tuple retains its
+identity, not a copy of its class namespace. Repeated entries can name
+the very same class. Only then does the ordinary binder write the
+collector slot and enter the body. Unsupported tuple members or counts
+stop at the reached state without creating a tuple, entering the body,
+or writing the caller's destination. The Finite dispatcher projects
+both packing and frame entry to Ordinary. Fixed prefixes, annotations,
+captured collector slots, starred or keyword call operands, and other
+members (including instances, functions and nested tuples) are outside
+this slice; it adds no Seeded call adapter or generic operations on
+class-bearing tuples.
 
 `python3.13 -IB scripts/check-python-rest-positional.py <corpus> <output>`
-compares the binder, tuple identity, and refusal controls with CPython
-3.13.5. Starred class bases and packing class objects into a collector
-are distinct operations; neither is provided by positional collection.
+compares the binder, tuple and class alias identity, evaluation order,
+and refusal controls with CPython 3.13.5.
 
 ### Bounded local class in a function `try`
 
@@ -1551,8 +1555,14 @@ scalar-expression checking at the live argument `types.GeneratorType`.
 Neither the stock `types` import nor its exports are modeled here.
 In Ordinary, separate calls to that exact helper with no arguments
 reach its `AssertionError`, and one supported scalar can reach the caught
-metaclass error. Class-valued collector elements, multi-base selection,
-and native layout conflicts remain outside this slice.
+metaclass error. An independent singleton linked-class control uses the
+same builder as a fixed named base and preserves the original base's
+identity. The exact helper called separately as `helper(int, float)` now
+packs both live class tokens and reaches the wider-header refusal at
+line 3, before the out-of-profile class body or any local publication.
+Stock Python instead reaches a native layout conflict and catches its
+`TypeError`. Wider protected headers and native layout selection remain
+outside the checked slice.
 
 ### Module class statements
 

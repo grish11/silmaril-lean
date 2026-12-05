@@ -9,6 +9,7 @@ public section
 
 namespace Silmaril.Proofs.Languages.Python.Core.Closure.Finite.Dispatch
 
+open Silmaril.Languages.Python.Core
 open Silmaril.Languages.Python.Core.Closure
 open Silmaril.Languages.Python.Core.Closure.Finite
 open Silmaril.Languages.Python.Core.Closure.Finite.Dispatch
@@ -64,27 +65,30 @@ theorem enter_project (fn : Function) (parameters : Parameters fn.code.layout) (
     rw [← freshFrame_project fn heap, ← bindPositional_project]
     cases bindPositional parameters arguments (freshFrame fn heap) <;> rfl
 
-private theorem pack_project (heap : HeapTable) (items : List Silmaril.Languages.Python.Core.Module.TupleDispatch.Element) :
+private theorem pack_project (heap : HeapTable) (items : Closure.Dispatch.Positionals) :
     let packed := packPositionals heap items
-    (packed.1, packed.2.project) = heap.project.materializeFreshTuple items := by
-  cases items with
-  | nil => rfl
-  | cons first rest =>
-    have projected := HeapTable.write_project (heap.reserve 1) ⟨heap.next⟩ (.tuple (first :: rest))
-    have wrote : (heap.project.reserve 1).write ⟨heap.next⟩ (.tuple (first :: rest)) =
-        some (heap.project.allocate (.tuple (first :: rest))).2 := Heap.allocate_write _ _
-    rw [HeapTable.reserve_project, wrote] at projected
-    have fresh : (⟨heap.next⟩ : CellId).address < (heap.reserve 1).next := Nat.lt_succ_self _
-    simp only [HeapTable.write, dite_eq_left fresh, Option.map_some, Option.some.injEq] at projected
-    simp only [packPositionals, Heap.materializeFreshTuple]
-    exact congrArg (fun state => (Value.tupleObject ⟨some heap.next, first :: rest⟩, state)) projected
+    (packed.1, packed.2.project) = Closure.Dispatch.packPositionals heap.project items := by
+  unfold packPositionals Closure.Dispatch.packPositionals
+  rw [show heap.project.next = heap.next from rfl]
+  cases items.pack heap.next with
+  | mk tuple payload =>
+    cases payload with
+    | none => rfl
+    | some value =>
+      have projected := HeapTable.write_project (heap.reserve 1) ⟨heap.next⟩ value
+      have wrote : (heap.project.reserve 1).write ⟨heap.next⟩ value =
+          some (heap.project.allocate value).2 := Heap.allocate_write _ _
+      rw [HeapTable.reserve_project, wrote] at projected
+      have fresh : (⟨heap.next⟩ : CellId).address < (heap.reserve 1).next := Nat.lt_succ_self _
+      simp only [HeapTable.write, dite_eq_left fresh, Option.map_some, Option.some.injEq] at projected
+      exact congrArg (tuple, ·) projected
 
 private theorem prepare_project (fn : Function)
     (definition : Silmaril.Languages.Python.Core.Closure.Dispatch.Definition Body fn.code.layout)
     (arguments : List Value) (heap : HeapTable) :
     (Silmaril.Languages.Python.Core.Closure.Dispatch.prepareInputs HeapTable.project packPositionals fn definition arguments heap).map
       (fun (values, reached) => (values, reached.project)) =
-      Silmaril.Languages.Python.Core.Closure.Dispatch.prepareInputs id Heap.materializeFreshTuple fn definition arguments heap.project := by
+      Silmaril.Languages.Python.Core.Closure.Dispatch.prepareInputs id Closure.Dispatch.packPositionals fn definition arguments heap.project := by
   simp only [Silmaril.Languages.Python.Core.Closure.Dispatch.prepareInputs, id_eq]
   cases Call.firstDangling fn heap.project with
   | some => rfl
@@ -94,12 +98,9 @@ private theorem prepare_project (fn : Function)
     | true =>
       simp only [↓reduceIte]
       split
-      · cases arguments.mapM Value.scalar? with
+      · cases Closure.Dispatch.Positionals.check? heap.project arguments with
         | none => rfl
-        | some scalars =>
-          let items := scalars.map Silmaril.Languages.Python.Core.Module.TupleDispatch.Element.scalar
-          change Except.map _ (.ok ([(packPositionals heap items).1], (packPositionals heap items).2)) =
-            .ok ([(heap.project.materializeFreshTuple items).1], (heap.project.materializeFreshTuple items).2)
+        | some items =>
           exact congrArg (fun (p : Value × Heap) => Except.ok ([p.1], p.2)) (pack_project heap items)
       · rfl
 

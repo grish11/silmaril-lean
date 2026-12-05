@@ -111,13 +111,7 @@ def runBody {layout : Layout} (globals : String → Option Value) (heap : Heap)
     let some scalar := value.tupleElement? | throw .unsupportedClass
     return bindField fields name scalar
 
-/-- Resolve stable class identity at its live cell. A saved alias may carry
-an older overlay, but must agree on all creation metadata and hooks. -/
-def Heap.liveClassDefinition (heap : Heap) (definition : LinkedClass) : Option LinkedClass :=
-  match heap.lookup definition.identity with
-  | some (some (.linkedClass stored)) =>
-    if stored.withoutOwnedWrites = definition.withoutOwnedWrites then some stored else none
-  | _ => none
+abbrev Heap.liveClassDefinition := Closure.Heap.liveClassDefinition
 
 def Heap.liveClass (heap : Heap) (definition : LinkedClass) : Bool :=
   (Heap.liveClassDefinition heap definition).isSome
@@ -965,7 +959,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .boundIteratorNext _ => some "method-wrapper"
   | .boundDictionary .. => some "builtin_function_or_method"
   | .assertRaisesHelper _ => some "function"
-  | .tuple _ | .functionTuple .. | .tupleObject _ | .exceptionTypeTuple _ => some "tuple"
+  | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .exceptionTypeTuple _ => some "tuple"
   | .updateSequence sequence => some (match sequence.kind with | .list => "list" | .tuple => "tuple")
   | .dictionary _ => some "dict"
   | .flatList _ => some "list"

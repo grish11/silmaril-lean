@@ -73,7 +73,7 @@ def main():
         'helper_empty_reaches_assert': (helper + 'helper()\n', '', 'ordinary'),
         'helper_scalar_catches_metaclass_error': (helper + 'helper(7)\n', '', 'ordinary'),
         'helper_two_scalars_do_not_fabricate_conflict': (helper + 'helper(7, 8)\n', 'unsupportedClass', 'ordinary'),
-        'helper_class_elements_still_refused': (helper + 'helper(int, float)\n', 'unsupportedTupleElement', 'ordinary'),
+        'helper_class_references_reach_wider_header_refusal': (helper + 'helper(int, float)\n', 'unsupportedClass', 'ordinary'),
         'live_tuple_alias_not_rebound_original': ('items = ()\nheld = items\nitems = 4\n' + build.replace('*items', '*held') +
             'alias = destination\nmake()\nsecond = destination\n', '', 'both'),
         'reached_empty_tuple_binds_local': ('items = ()\n' + build, '', 'both'),
@@ -147,9 +147,8 @@ second = keep(4)
                 assert observed['bindings']['A'] == stock[label]['bindings']['A'], (label, runner, row)
                 if label.endswith('is_fault') or label == 'wider_tuple_is_fault_not_handler':
                     assert observed['bindings']['marker'] == 7 and observed['bindings']['destination'] == 42
-                if label == 'helper_class_elements_still_refused':
-                    assert cells == 0, (label, runner, row)
-                if label == 'helper_two_scalars_do_not_fabricate_conflict':
+                if label in ('helper_class_references_reach_wider_header_refusal',
+                             'helper_two_scalars_do_not_fabricate_conflict'):
                     assert cells == 1, (label, runner, row)
             else:
                 assert observed == stock[label], (label, runner, observed, stock[label])

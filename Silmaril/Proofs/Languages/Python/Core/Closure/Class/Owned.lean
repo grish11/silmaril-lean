@@ -12,7 +12,7 @@ open Silmaril.Languages.Python.Core.Closure.Class
 private theorem resolved_stable {heap : Heap} {receiver live : LinkedClass}
     (h : Class.Heap.liveClassDefinition heap receiver = some live) :
     live.withoutOwnedWrites = receiver.withoutOwnedWrites := by
-  unfold Class.Heap.liveClassDefinition at h
+  unfold Class.Heap.liveClassDefinition Silmaril.Languages.Python.Core.Closure.Heap.liveClassDefinition at h
   split at h <;> try contradiction
   split at h <;> rename_i eq
   · cases h
@@ -55,7 +55,7 @@ theorem storeOwnedAttribute_spec {heap after : Heap} {receiver : LinkedClass} {f
   obtain ⟨live, cell, appended, value, stable⟩ := shape
   obtain ⟨next, observed, other⟩ := Heap.write_spec written
   refine ⟨cell, appended, next, ⟨live, ?_, value⟩, ?_⟩
-  · simp [Class.Heap.liveClassDefinition, ← cell, observed, value, stable]
+  · simp [Class.Heap.liveClassDefinition, Silmaril.Languages.Python.Core.Closure.Heap.liveClassDefinition, ← cell, observed, value, stable]
   · simpa [cell] using other
 
 end Silmaril.Proofs.Languages.Python.Core.Closure.Class.Owned
