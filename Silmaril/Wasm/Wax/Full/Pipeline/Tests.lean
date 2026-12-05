@@ -691,6 +691,17 @@ def planOf (src : String) : Option (Nat × List Nat) := do
 #guard (compileWat {} .wax ("#[if(p)] { const g = 1; }\n#[else] { const g = 2.5; }\n" ++
   "#[if(not(p))] { #[export = \"f\"] fn f() -> f64 { g; } }\n#[if(p)] { #[export = \"k\"] fn k() -> i32 { g; } }\n").toUTF8).toOption.isSome
 
+-- Stack heights: with owner scopes the code after a statement-level `#[if]` continues
+-- with the exit stack of the side the current run selects, as upstream types each run
+-- along its own path (`cond/owner/height*.wax` in `stitch.py`).
+#guard (compileWat {} .wax "fn f(x: i32) -> i32 {\n    #[if(a)] { x; }\n    #[if(not(a))] { 3; }\n}\n".toUTF8).toOption ==
+  some "(func $f (param $x i32) (result i32)\n  (@if $a (@then local.get $x))\n  (@if (not $a) (@then i32.const 3))\n)\n"
+-- Outside the plan (a string condition), differing heights stay unsupported, exactly.
+#guard match compileWat {} .wax "fn f(x: i32) -> i32 {\n    #[if(t = \"x\")] { x; }\n    #[if(t != \"x\")] { 3; }\n}\n".toUTF8 with
+  | .error (.unsupported "module" m) =>
+    m == "26-47: not lowered yet: the branches of a conditional statement leave stacks of different heights (module lane)"
+  | _ => false
+
 -- Fail-closed owner scopes (`Elab.Config.branchEnv`): in owner mode a statement branch
 -- whose lookup fails is reported, never elaborated in the enclosing environment.
 def lowerWithOwners (src : String) (os : Lower.OwnerScopes) : Except String Bool := do

@@ -203,11 +203,25 @@ def elabDescWith (cfg : Config) (ei : Instr Loc → ElabM TypedInstr)
       (match el' with
        | some (_, sb, rb, ini) => if rb then [(sb, ini)] else []
        | none => [(entry, [])])
+    -- With owner scopes, a run types the code after the statement along its own path, as
+    -- upstream does: when the exits' heights differ, the stack is the exit of the side
+    -- the current run selects, if that side falls through.
+    let sel := (← read).selection loc
+    let selected : Option (Array Cell) :=
+      if cfg.branchEnv.isNone then none else
+      match sel with
+      | some true => if rt then some st else none
+      | some false => match el' with
+        | some (_, sb, rb, _) => if rb then some sb else none
+        | none => some entry
+      | none => none
     let cells ← match exits with
       | [] => pure #[]
       | (e, _) :: rest =>
         if rest.any (·.1.size != e.size) then
-          fail loc "not lowered yet: the branches of a conditional statement leave stacks of different heights (module lane)"
+          match selected with
+          | some s => pure s
+          | none => fail loc "not lowered yet: the branches of a conditional statement leave stacks of different heights (module lane)"
         else rest.foldlM (fun acc (e', _) => do
           let mut out := #[]
           for (a, b) in acc.toList.zip e'.toList do out := out.push (← joinCells hooks loc a b)
