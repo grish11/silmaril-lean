@@ -221,9 +221,13 @@ It also keeps hints structurally lossless:
 `checkMetadata_lossless` proves what acceptance guarantees. For every entry, `attachHints`
 succeeds, and `detachHints` gives back the hint-free body and exactly the same
 `(ordinal, hint)` pairs. This is the ordinal convention of `Target.Walk` and `Target.Join`.
-Composing it with the binary writer's and the decoder's byte-offset convention (#7691,
-#7724) is pending, because the decoder attaches hints by offset and exposes no ordinals
-yet.
+`MetadataJoin.checkMetadata_exact` composes this with the decoder's join (#7927,
+`detach_attach`). For an accepted entry whose hints are sorted by ordinal, which is the
+order of `detachHints` and of the decoder's `Norm.code`, detaching the attached body gives
+back exactly the body and the hint list. `MetadataJoin` is a separate module, so the
+validator does not import the decoder. Still pending is the byte-offset step through
+`decodeModule`: it needs the decoder's module-level readback theorem, which is in
+progress.
 
 `checkOutput` returns the validity verdict and the metadata verdict side by side.
 `checkOutput_validity_metadata` and `checkOutput_validity_encoding` prove that neither the
