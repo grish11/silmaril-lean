@@ -242,10 +242,9 @@ per-class functions (`relocInstr`, `relocField`, `relocValType`, …) are public
 also defines `SameUpToLoc`, equality up to locations, with `sameUpToLoc_iff`: the relation can
 be checked at any one location, and it is an equivalence. Parser round trips, decompiler readback
 and the fragment inclusion (#7721) use it to compare ASTs while ignoring locations.
+Check: `lake build --wfail Silmaril.Wasm.Wax.Full.Relocate.Thms`.
 
 ## Checks
 
 `lake build --wfail Silmaril.Wasm.Wax.Full.Syntax.Defs Silmaril.Wasm.Wax.Full.Token.Defs
 Silmaril.Wasm.Wax.Full.Options.Defs Silmaril.Wasm.Wax.Full.Identifier.Defs`
-
-`lake build --wfail Silmaril.Wasm.Wax.Full.Relocate.Thms`
