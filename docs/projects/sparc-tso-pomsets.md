@@ -7,10 +7,11 @@ and which reusable APIs each part adds. Statements follow the v4 TeX source.
 
 Import `Silmaril.Semantics.Pomset.Thms` for the pomset API,
 `Silmaril.Semantics.SparcTso.Axioms.Thms` for the axiomatic account,
-`Silmaril.Semantics.SparcTso.Extension.Thms` for Prop. 2.4 and Cor. 2.5, and
+`Silmaril.Semantics.SparcTso.Extension.Thms` for Prop. 2.4 and Cor. 2.5,
 `Silmaril.Semantics.SparcTso.ProgramOrder.Thms` for the language and its
-program-order denotation, and `Silmaril.Semantics.SparcTso.Buffered.Thms` for
-the buffered TSO denotation.
+program-order denotation, `Silmaril.Semantics.SparcTso.Buffered.Thms` for
+the buffered TSO denotation, and `Silmaril.Semantics.SparcTso.Unbuffer.Thms`
+for `U`.
 [Pomset definitions][pomset-defs] · [Pomset laws][pomset-thms] ·
 [Axioms][axioms-defs] · [Checked example][axioms-thms] ·
 [Buffered denotation][buffered-defs] · [Buffered laws][buffered-thms]
@@ -104,7 +105,8 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 21 | §3.5 fences as a command | 15 | `FCmd`, `FCmd.ofCmd`, `FCmd.pb/pt/ptso`, `FCmd.ofCmd_pt`, `FCmd.pt_fence`, `FCmd.pt_seq_fence_buf`, `FCmd.assign_skip_buffered` | done |
 | 22 | §3.6 phased executions `P_E(σ)` (literal coinductive and sequence readings) over an abstract finite `Exec`; termination axiom; `π₂`; correction: the literal reading admits `ω·2` pomsets without finite height | 3, 5a | `TerminationAxiom`, `Phased.PhasedFrom`, `Phased.PhasedSeq`, `Phased.proj`, `Pomset.flatten`, `Pomset.ofStream`, `phasedFrom_of_phasedSeq`, `phasedFrom_omegaTwo`, `not_finiteHeight_omegaTwo` | done |
 | 22a | §3.6 instantiated with the TSO `Exec` of row 20; Prop. on phased executions (items 1–4); `π₂(E)` satisfies the termination axiom (sequence reading) and the literal-reading counterexample | 20, 22 | — | open |
-| 23 | Lemma 4.1 well-balancedness; `U`; `U(P_TSO p) = P_PO p` | 13, 15 | — | open |
+| 23 | `U`; `U(P_TSO p) = P_PO p` up to `Iso`, finite and infinite | 13, 15 | `unbuffer`, `Cmd.unbuffer_pt`, `Cmd.exists_ptso_unbuffer`, `Cmd.unbuffer_ptso_iff`, `Cmd.finite_of_finite_unbuffer` | done |
+| 23a | Lemma 4.1 `ω` (well-balancedness), corrected to finite `P` | 15 | `Balancing`, `WellBalanced`, `Lemma41.wellBalanced_of_finite`; printed form refuted for infinite `P` by `Lemma41.exists_ptso_not_wellBalanced` | done (uniqueness of `ω` open) |
 | 24 | Lemmas 4.2, 4.3 and Theorem 4.4 soundness of `T` | 8, 19, 23 | — | open |
 | 25 | `s(P,L)`, Lemmas 4.5–4.7 and Theorem 4.8 completeness of `T` | 8, 19, 23 | — | open |
 
@@ -161,6 +163,34 @@ Published ahead of the proofs so that parallel work can target it.
   use the §3.4 footprints. The next step relates `ReadsShared` for a
   single-thread linearisation to `PomsetFootprint.pomsetFp`/`Gamma` with no
   environment slots.
+
+## `U` and Lemma 4.1 (§4.1)
+
+Import `Silmaril.Semantics.SparcTso.Unbuffer.Thms`.
+
+* `unbuffer P` is `U(P)`: the induced sub-pomset on the events that are not global
+  writes, relabelled by `x̄ := v ↦ x := v`. The paper's identification of the events
+  of `P` with those of `U(P)` is this subtype inclusion.
+* `U(P_TSO(p)) = P_PO(p)` holds up to `Iso` for finite and infinite pomsets, with
+  no `δ`-identification. Fork/join flushes become `∅;(P₁ ∥ P₂) ≅ P₁ ∥ P₂`. For
+  `⊆`, a `P_T` pomset with finite `U(P)` is itself finite, so `U` commutes with the
+  truncating `;` and with `I^ω`. For `⊇`, every phrase flushes its whole buffer
+  right after it runs.
+* `Balancing P` is Lemma 4.1's `ω`: an `Iso` from `P↾A_b`, relabelled, to `P↾A_w`,
+  with `b <_P ω(b)`. **Correction:** as printed, Lemma 4.1 claims an `ω` for every
+  `P ∈ P_TSO(p)`. `I^ω_L` returns `[]` whatever is still buffered, so
+  `x := v; while true do skip` has a `P_TSO` pomset with a buffer write and no
+  global write (`Lemma41.exists_ptso_not_wellBalanced`). The corrected statement,
+  Lemma 4.1 for *finite* `P ∈ P_TSO(p)`, is `Lemma41.wellBalanced_of_finite`. It
+  is what Theorems 4.4 and 4.8 use, since they consider only finite pomsets. The
+  proof carries a pairing of the initial buffer and the buffer writes with the
+  global writes and the final buffer, both ordered lexicographically, through
+  every clause. A finite pomset never comes from `I^ω`. The paper's remark that
+  finite pomsets have a *unique* `ω` is not formalized. The results are stated for the
+  core language `Cmd`. Fences live in `FCmd` (§3.5). Their clause `L;{δ}` flushes
+  the whole buffer and ends empty, as fork does, so carrying recovery and Lemma 4.1
+  over to `FCmd` adds one base case: `U(L;{δ}) ≅ {δ}`, and the pairing
+  `Pairing.flushAll` followed by `{δ}`.
 
 ## Bridges to existing models
 
