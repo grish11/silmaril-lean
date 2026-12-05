@@ -10,8 +10,10 @@ public import Silmaril.Semantics.Pomset.Thms
 /-!
 # SC runs as immediately flushed `P_TSO` linearisations: proofs
 
-For a loop-free command `c`, every SC linearisation `es` of a program order in
-`P_PO(c)` yields a pomset `P ∈ P_TSO(c)` of which `immActs es` is a linearisation.
+For every command `c`, every SC linearisation `es` of a program order in `P_PO(c)`
+yields a pomset `P ∈ P_TSO(c)` of which `immActs es` is a linearisation. A `while`
+contributes its finite unrollings; its infinite unrolling `I^ω` has no SC linearisation,
+because SC linearisations are finite.
 -/
 
 @[expose] public section
@@ -20,7 +22,8 @@ namespace Silmaril.X86.MemoryModel.SparcTsoSC.Proofs
 
 open Silmaril.Semantics Silmaril.Semantics.SparcTso Silmaril.X86.MemoryModel.SparcTsoSC
 open Silmaril.Memory (shuffles)
-open Silmaril.Proofs.X86.MemoryModel.SparcTsoFifo (lin_bufPomset_self)
+open Silmaril.Proofs.X86.MemoryModel.SparcTsoFifo
+  (lin_bufPomset_self omegaSeq_infinite seq_nonempty_left)
 
 universe u v w
 
@@ -266,16 +269,55 @@ theorem pt_of_pb {c : Cmd Addr Val} {R : TPomset Addr Val} {Λ : List (Act Addr 
   obtain ⟨S, hS, ⟨i⟩⟩ := exists_flushAroundCmd_of_pb c.pb hR
   exact ⟨S, hS, Pomset.IsLinearization.of_iso hl i.symm⟩
 
-/-- Commands without `while`. -/
-theorem cmd_pt : ∀ (c : Cmd Addr Val), LoopFree c → ∀ {Q : TPomset Addr Val} {es : List Ev},
+omit [DecidableEq Addr] in
+theorem vexp_ppo_nonempty : ∀ {e : VExp Addr Val} {Q : TPomset Addr Val} {v : Val},
+    (Q, v) ∈ e.ppo → Nonempty Q.E
+  | .val _, Q, v, h => by
+    simp only [VExp.ppo, Set.mem_singleton_iff, Prod.mk.injEq] at h
+    obtain ⟨rfl, -⟩ := h
+    exact inferInstanceAs (Nonempty PUnit)
+  | .var _, Q, v, ⟨u, hu⟩ => by
+    simp only [Prod.mk.injEq] at hu
+    obtain ⟨rfl, -⟩ := hu
+    exact inferInstanceAs (Nonempty PUnit)
+  | .bin _ _ _, Q, v, ⟨Q₁, v₁, Q₂, v₂, h₁, _, he⟩ => by
+    simp only [Prod.mk.injEq] at he
+    obtain ⟨rfl, -⟩ := he
+    obtain ⟨a⟩ := vexp_ppo_nonempty h₁
+    exact ⟨.inl a⟩
+
+omit [DecidableEq Addr] in
+theorem bexp_ppo_nonempty : ∀ {b : BExp Addr Val} {Q : TPomset Addr Val} {t : Bool},
+    (Q, t) ∈ b.ppo → Nonempty Q.E
+  | .lit _, Q, t, h => by
+    simp only [BExp.ppo, Set.mem_singleton_iff, Prod.mk.injEq] at h
+    obtain ⟨rfl, -⟩ := h
+    exact inferInstanceAs (Nonempty PUnit)
+  | .not _, Q, t, ⟨Q', t', h, he⟩ => by
+    simp only [Prod.mk.injEq] at he
+    obtain ⟨rfl, -⟩ := he
+    exact bexp_ppo_nonempty h
+  | .rel _ _ _, Q, t, ⟨Q₁, v₁, Q₂, v₂, h₁, _, he⟩ => by
+    simp only [Prod.mk.injEq] at he
+    obtain ⟨rfl, -⟩ := he
+    obtain ⟨a⟩ := vexp_ppo_nonempty h₁
+    exact ⟨.inl a⟩
+  | .conn _ _ _, Q, t, ⟨Q₁, v₁, Q₂, v₂, h₁, _, he⟩ => by
+    simp only [Prod.mk.injEq] at he
+    obtain ⟨rfl, -⟩ := he
+    obtain ⟨a⟩ := bexp_ppo_nonempty h₁
+    exact ⟨.inl a⟩
+
+/-- Every command: finite `while` unrollings included; `I^ω` has no SC linearisation. -/
+theorem cmd_pt : ∀ (c : Cmd Addr Val) {Q : TPomset Addr Val} {es : List Ev},
     Q ∈ c.ppo → SCLinearization Q es → ∃ P, (P, []) ∈ c.pt [] ∧ P.IsLinearization (immActs es)
-  | .skip, _, Q, es, hQ, L => by
+  | .skip, Q, es, hQ, L => by
     rw [Cmd.ppo, Set.mem_singleton_iff] at hQ
     subst hQ
     obtain ⟨e, rfl, he⟩ := single_trace L
     obtain ⟨t, rfl⟩ := eventAct_eq_skip.mp he
     exact pt_of_pb rfl (Pomset.isLinearization_single _)
-  | .assign x e, _, Q, es, hQ, L => by
+  | .assign x e, Q, es, hQ, L => by
     obtain ⟨Qe, v, hQe, rfl⟩ := hQ
     obtain ⟨l, r, rfl, ⟨Le⟩, ⟨Lw⟩⟩ := split_seq L
     obtain ⟨w, rfl, hw⟩ := single_trace Lw
@@ -291,43 +333,68 @@ theorem cmd_pt : ∀ (c : Cmd Addr Val), LoopFree c → ∀ {Q : TPomset Addr Va
           Silmaril.X86.MemoryModel.SparcTsoFifo.flushActs [(x, v)] := by
       simp [immActs, flushImm]
     rw [this]; exact hl
-  | .seq c₁ c₂, ⟨h₁, h₂⟩, Q, es, hQ, L => by
+  | .seq c₁ c₂, Q, es, hQ, L => by
     obtain ⟨Q₁, hQ₁, Q₂, hQ₂, rfl⟩ := hQ
     obtain ⟨l, r, rfl, ⟨L₁⟩, ⟨L₂⟩⟩ := split_seq L
-    obtain ⟨P₁, hP₁, hl₁⟩ := cmd_pt c₁ h₁ hQ₁ L₁
-    obtain ⟨P₂, hP₂, hl₂⟩ := cmd_pt c₂ h₂ hQ₂ L₂
+    obtain ⟨P₁, hP₁, hl₁⟩ := cmd_pt c₁ hQ₁ L₁
+    obtain ⟨P₂, hP₂, hl₂⟩ := cmd_pt c₂ hQ₂ L₂
     rw [immActs_append]
     exact pt_of_pb ⟨P₁, [], P₂, [], hP₁, hP₂, rfl⟩ (Pomset.IsLinearization.seq_append hl₁ hl₂)
-  | .par c₁ c₂, ⟨h₁, h₂⟩, Q, es, hQ, L => by
+  | .par c₁ c₂, Q, es, hQ, L => by
     obtain ⟨Q₁, hQ₁, Q₂, hQ₂, rfl⟩ := hQ
     obtain ⟨l, r, ht, ⟨L₁⟩, ⟨L₂⟩⟩ := mem_shuffles_of_par L
-    obtain ⟨P₁, hP₁, hl₁⟩ := cmd_pt c₁ h₁ hQ₁ L₁
-    obtain ⟨P₂, hP₂, hl₂⟩ := cmd_pt c₂ h₂ hQ₂ L₂
+    obtain ⟨P₁, hP₁, hl₁⟩ := cmd_pt c₁ hQ₁ L₁
+    obtain ⟨P₂, hP₂, hl₂⟩ := cmd_pt c₂ hQ₂ L₂
     exact pt_of_pb ⟨P₁, P₂, hP₁, hP₂, rfl⟩
       (lin_empty_seq (lin_par_of_mem_shuffles hl₁ hl₂ (immActs_mem_shuffles ht)))
-  | .ite b c₁ c₂, ⟨h₁, h₂⟩, Q, es, hQ, L => by
+  | .ite b c₁ c₂, Q, es, hQ, L => by
     rcases hQ with ⟨Qb, hQb, Q₁, hQ₁, rfl⟩ | ⟨Qb, hQb, Q₂, hQ₂, rfl⟩
     · obtain ⟨l, r, rfl, ⟨Lb⟩, ⟨L₁⟩⟩ := split_seq L
       obtain ⟨Pb, hPb, hlb⟩ := bexp_ptAt b hQb Lb
-      obtain ⟨P₁, hP₁, hl₁⟩ := cmd_pt c₁ h₁ hQ₁ L₁
+      obtain ⟨P₁, hP₁, hl₁⟩ := cmd_pt c₁ hQ₁ L₁
       rw [immActs_append]
       exact pt_of_pb (.inl ⟨Pb, [], P₁, [], hPb, hP₁, rfl⟩) (Pomset.IsLinearization.seq_append hlb hl₁)
     · obtain ⟨l, r, rfl, ⟨Lb⟩, ⟨L₂⟩⟩ := split_seq L
       obtain ⟨Pb, hPb, hlb⟩ := bexp_ptAt b hQb Lb
-      obtain ⟨P₂, hP₂, hl₂⟩ := cmd_pt c₂ h₂ hQ₂ L₂
+      obtain ⟨P₂, hP₂, hl₂⟩ := cmd_pt c₂ hQ₂ L₂
       rw [immActs_append]
       exact pt_of_pb (.inr ⟨Pb, [], P₂, [], hPb, hP₂, rfl⟩) (Pomset.IsLinearization.seq_append hlb hl₂)
-  | .whileDo _ _, h, _, _, _, _ => h.elim
+  | .whileDo b c, Q, es, hQ, L => by
+    rcases hQ with hQ | hQ
+    · obtain ⟨n, hn⟩ := Set.mem_iUnion.mp hQ
+      have key : ∀ n {Q : TPomset Addr Val} {es : List Ev}, Q ∈ unrollPo b c.ppo n →
+          SCLinearization Q es →
+            ∃ P, (P, []) ∈ unrollTso b c.pt n [] ∧ P.IsLinearization (immActs es) := by
+        intro n
+        induction n with
+        | zero => intro Q es hQ L; exact bexp_ptAt b hQ L
+        | succ n ih =>
+          intro Q es hQ L
+          obtain ⟨Qb, hQb, Q', ⟨Q₁, hQ₁, Qr, hQr, rfl⟩, rfl⟩ := hQ
+          obtain ⟨lb, l', rfl, ⟨Lb⟩, ⟨L'⟩⟩ := split_seq L
+          obtain ⟨l₁, lr, rfl, ⟨L₁⟩, ⟨Lr⟩⟩ := split_seq L'
+          obtain ⟨Pb, hPb, hlb⟩ := bexp_ptAt b hQb Lb
+          obtain ⟨P₁, hP₁, hl₁⟩ := cmd_pt c hQ₁ L₁
+          obtain ⟨Pr, hPr, hlr⟩ := ih hQr Lr
+          refine ⟨_, ⟨Pomset.seq Pb P₁, [], Pr, [], ⟨Pb, [], P₁, [], hPb, hP₁, rfl⟩, hPr, rfl⟩, ?_⟩
+          rw [immActs_append, immActs_append, ← List.append_assoc]
+          exact (hlb.seq_append hl₁).seq_append hlr
+      obtain ⟨P, hP, hl⟩ := key n hn L
+      exact pt_of_pb (.inl (Set.mem_iUnion.mpr ⟨n, hP⟩)) hl
+    · exfalso
+      obtain ⟨B, K, hB, -, rfl⟩ := hQ
+      exact omegaSeq_infinite (fun n => seq_nonempty_left (bexp_ppo_nonempty (hB n)))
+        (finite_of_scLinearization L)
 
 /-- The construction theorem on SC runs, with the machine run and the erasure. -/
-theorem scRun_ptso [DecidableEq Tid] {c : Cmd Addr Val} (hc : LoopFree c) {h : Addr → Val}
+theorem scRun_ptso [DecidableEq Tid] {c : Cmd Addr Val} {h : Addr → Val}
     {es : List Ev} (hes : es ∈ scRuns c h) :
     ∃ P ∈ c.ptso, P.IsLinearization (immActs es) ∧ eraseBuf (immActs es) = es.map eventAct ∧
       ∃ h', Silmaril.Memory.Execution SparcTsoFifo.TStep (Silmaril.Memory.TSO.embed h)
         (es.flatMap flushImm) (Silmaril.Memory.TSO.embed h') ∧
         (es.flatMap flushImm).map Prod.snd = immActs es := by
   obtain ⟨⟨Q, hQ, ⟨L⟩⟩, h', hx⟩ := hes
-  obtain ⟨P, hP, hl⟩ := cmd_pt c hc hQ L
+  obtain ⟨P, hP, hl⟩ := cmd_pt c hQ L
   refine ⟨P, hP, hl, by rw [immActs_eq]; exact eraseBuf_flatMap_flushImm es, h', ?_,
     (immActs_eq es).symm⟩
   exact exec_flatMap_flushImm_iff.mpr ⟨h', hx, rfl⟩
@@ -337,9 +404,20 @@ theorem assign_val_ptso (x : Addr) (v : Val) :
     ∃ P ∈ (Cmd.assign x (.val v)).ptso, P.IsLinearization [.skip, .bufWrite x v, .write x v] := by
   obtain ⟨⟨Q, hQ, ⟨L⟩⟩, -⟩ := (mem_scRuns_assign_val (Tid := PUnit.{u + 1}) (x := x) (v := v)
     (h := fun _ => v)).mpr ⟨⟨⟩, ⟨⟩, rfl⟩
-  have := cmd_pt (Cmd.assign x (.val v)) trivial hQ L
+  have := cmd_pt (Cmd.assign x (.val v)) hQ L
   simp only [immActs, flushImm, List.flatMap_cons, List.flatMap_nil, List.map_cons, List.map_nil,
     List.cons_append, List.nil_append, List.append_nil] at this
   exact this
+
+/-- Example through the `while` clause: `while false do skip` is linearised as `δ`. -/
+theorem whileFalse_ptso :
+    ∃ P ∈ (Cmd.whileDo (.lit false) .skip : Cmd Addr Val).ptso, P.IsLinearization [.skip] := by
+  obtain ⟨Q, hQ, ⟨L⟩⟩ := (mem_scTraces_single (Tid := PUnit.{u + 1}) (a := (.skip : Act Addr Val))
+    (es := [.fence PUnit.unit])).mpr ⟨_, rfl, rfl⟩
+  have hQ' : Q ∈ (Cmd.whileDo (.lit false) .skip : Cmd Addr Val).ppo := by
+    rw [Set.mem_singleton_iff] at hQ
+    subst hQ
+    exact .inl (Set.mem_iUnion.mpr ⟨0, rfl⟩)
+  exact cmd_pt _ hQ' L
 
 end Silmaril.X86.MemoryModel.SparcTsoSC.Proofs

@@ -103,13 +103,6 @@ theorem ptso_isLinear {c : Cmd Addr Val} (hc : SeqChain c) {P : TPomset Addr Val
 /-! ## Fragment facts -/
 
 omit [DecidableEq Addr] in
-theorem loopFree_of_seqChain : ∀ {c : Cmd Addr Val}, SeqChain c → LoopFree c
-  | .skip, _ | .assign _ _, _ => trivial
-  | .seq _ _, ⟨h₁, h₂⟩ => ⟨loopFree_of_seqChain h₁, loopFree_of_seqChain h₂⟩
-  | .ite _ _ _, ⟨_, h₁, h₂⟩ => ⟨loopFree_of_seqChain h₁, loopFree_of_seqChain h₂⟩
-  | .par _ _, h | .whileDo _ _, h => h.elim
-
-omit [DecidableEq Addr] in
 theorem singleThread_of_seqChain : ∀ {c : Cmd Addr Val}, SeqChain c → SingleThread c
   | .skip, _ | .assign _ _, _ => trivial
   | .seq _ _, ⟨h₁, h₂⟩ => ⟨singleThread_of_seqChain h₁, singleThread_of_seqChain h₂⟩
@@ -192,7 +185,7 @@ theorem scRun_mem_exec {c : Cmd Addr Val} (hc : SeqChain c) {h h' : Addr → Val
     (encodeOn D h [], encodeOn D h' []) ∈ c.exec := by
   have hne := ne_nil_of_mem_scTraces hc hes
   obtain ⟨Q, hQ, ⟨L⟩⟩ := hes
-  obtain ⟨P, hP, hΛ⟩ := cmd_pt c (loopFree_of_seqChain hc) hQ L
+  obtain ⟨P, hP, hΛ⟩ := cmd_pt c hQ L
   have hm := (exec_flatMap_flushImm_iff (Tid := PUnit.{u + 1})).mpr ⟨h', exec_retag hx, rfl⟩
   rw [flatMap_flushImm_unit, immActs_retag] at hm
   obtain ⟨-, hr, hmem⟩ := exec_iff.mp hm
