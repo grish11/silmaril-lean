@@ -15,8 +15,8 @@ It depends on `U` and `Balancing` (Lemma 4.1's `ω`, rows 23–23a), on the poms
 footprints `FP` and `Gamma` (rows 17–18), and on `Lin` from the executions (row 20).
 
 **Status: partial.** Theorem 4.4 is *not* proved. `soundness_of` and
-`soundness_ppo_of` are conditional on the two open obligations below
-(`Task.lemma42`, `Task.lemma43`), and are not full soundness.
+`soundness_ppo_of` are conditional on the one open obligation below
+(`Task.lemma43`, Lemma 4.3), and are not full soundness.
 
 ## The candidate order
 
@@ -46,7 +46,7 @@ The paper identifies the entries of `Λ↾A_PO` with the events of `U(P')`: a re
 | Def. 2.3 invariant under isomorphism | `TsoConsistent.iso` | done |
 | Regression: `x̄:=1 → x:=1` has a flushed `ω` and a TSO-consistent candidate order | `SoundnessExamples.flush_tsoConsistent` | done |
 | Theorem 4.4 | `soundness_of`, `soundness_ppo_of` | conditional on the tasks below |
-| Lemma 4.2 (restricted to `x̄`) | `Task.lemma42` | open |
+| Lemma 4.2 (restricted to `x̄`), for the actual footprint `FP` | `Task.lemma42_holds`: `read_memory` (induction on `FP`, using `FP.buf_count`/`buf_dom`/`buf_sub` of #7873 and `FP.final_glob`) and the `ω`-bijection `bufBelow_eq_writeBelow` | done |
 | Lemma 4.3 | `Task.lemma43` | open |
 | Vc step (paper: Prop. 3.15), for the actual footprint `FP` | `Task.readInitial_holds` (induction on `FP`, with `FP.final_glob` and the frame lemma `buf_final_none`) | done |
 | Flushing properties of `ω` for finite `P_TSO` pomsets: fork, join, read-comparable (each separately, for every `ω`) | `Lemma41.flush_lt_fork`, `Lemma41.flush_lt_join`, `Lemma41.flush_comparable`; `Task.ptsoFlushed_holds` | done |
@@ -63,12 +63,14 @@ All checked results use only `propext`, `Classical.choice` and `Quot.sound`.
   in the invariant). Uniqueness of `ω` (`Lemma41.balancing_unique`) transfers the
   three properties to every `ω`. No extra side condition was needed: the fork and
   join clauses hold for all events, not only those that are not global writes.
-* **`Task.lemma42`, `Task.lemma43`.** These are footprint facts
-  about `(σ,τ) ∈ ⟦P⟧^ζ_Λ`. Unlike the Vc step, they need the buffer count at the
-  read, i.e. the differential law `τ[x̄] = σ[x̄] + b_x − g_x` (Prop. 3.11) for the
-  part of the derivation before the read. The paper proves Lemmas 4.2 and 4.3 from the
-  characteristic and differential (Props. 3.10, 3.11, Cor. 3.12, Lemma 3.13) after
-  reducing to linear `P` (Props. 3.6, 3.8).
+* **`Task.lemma43`** (Lemma 4.2 is done). Lemma 4.3 also needs the *value* held in
+  `x̄` while the count is positive: the value of the `<_Λ`-last buffer write to `x`
+  (Prop. 3.15(3)/(4) in value form, planned upstream as `FP.buf_last`). The read-side
+  induction will extend `read_memory` with the positive-count case. A `<_P`-maximal
+  buffer write below a read is `<_Λ`-last among those still pending only if no
+  incomparable buffer write to `x` lies below the read; for `P_TSO` this follows from
+  `JoinFlushed`, so the statement used will add that hypothesis (available from
+  `Task.ptsoFlushed_holds`) and is documented as such.
 
 ## Notes on the statements
 

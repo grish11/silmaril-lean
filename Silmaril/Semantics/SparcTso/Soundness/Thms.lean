@@ -33,9 +33,9 @@ hypotheses `Lemma 4.2`, `Lemma 4.3` and the Vc step for the given footstep.
 
 The Vc step is proved for the actual footprints (`Task.readInitial_holds`, by
 induction on `FP`), and the flushing properties for finite `P_TSO` pomsets
-(`Task.ptsoFlushed_holds`). Theorem 4.4 (`soundness_of`, `soundness_ppo_of`) is
-**not** proved: it is stated with the open obligations `Task.lemma42` and
-`Task.lemma43` as hypotheses.
+(`Task.ptsoFlushed_holds`), and Lemma 4.2 (`Task.lemma42_holds`). Theorem 4.4
+(`soundness_of`, `soundness_ppo_of`) is **not** proved: it is stated with the open
+obligation `Task.lemma43` (Lemma 4.3) as a hypothesis.
 `TsoConsistent.iso` transports the result along `U(P) ≅ Q` for `Q ∈ P_PO(p)`.
 
 Regression: `SoundnessExamples.flush_tsoConsistent` checks the whole chain, with no
@@ -165,6 +165,14 @@ theorem Task.readInitial_holds : Task.readInitial Loc Val :=
 theorem Task.ptsoFlushed_holds : Task.ptsoFlushed Loc Val :=
   Proofs.Semantics.SparcTso.Soundness.ptsoFlushed_holds
 
+/-- Lemma 4.2 (hypothesis restricted to buffer writes to `x`) holds for the footprints
+`⟦P⟧^ζ_Λ` of §3.4. By induction on `FP`, a read whose buffer count at `x` is zero
+reads the last global write to `x` before it in `Λ` (`read_memory`, using Prop. 3.11
+`FP.buf_count`, Prop. 3.15(3) `FP.buf_dom`/`FP.buf_sub` and Cor. 3.16); `ω` makes the
+count zero. -/
+theorem Task.lemma42_holds : Task.lemma42 Loc Val :=
+  Proofs.Semantics.SparcTso.Soundness.lemma42_holds
+
 /-- For `Λ ∈ Lin(P)` with a `ζ`-footstep `(σ,τ) ∈ ⟦P⟧^ζ_Λ` and a flushed `ω`, the
 candidate order is TSO-consistent with `U(P)` from `σ↾Loc`, given Lemmas 4.2, 4.3 and
 the Vc step. -/
@@ -178,23 +186,21 @@ theorem Balancing.tsoConsistent_candOrder_of (h42 : Task.lemma42 Loc Val)
 /-- Theorem 4.4 on `U(P)`, conditional on its open lemmas: for `P ∈ P_TSO(p)`,
 `Λ ∈ Lin(P)` and `(σ,τ) ∈ ⟦P⟧^ζ_Λ`, the order of `Λ↾A_PO` is TSO-consistent with
 `U(P)` from `σ↾Loc`. -/
-theorem soundness_of (h42 : Task.lemma42 Loc Val)
-    (h43 : Task.lemma43 Loc Val) {p : Cmd Loc Val}
+theorem soundness_of (h43 : Task.lemma43 Loc Val) {p : Cmd Loc Val}
     {P : TPomset Loc Val} (hP : P ∈ p.ptso) {Λ : List (Slot P)} (hΛ : Lin P Λ)
     {s : Footstep Loc Val} (hs : FP P Λ s) (z₁ : Zeta s.1) (z₂ : Zeta s.2) :
     ∃ ω : Balancing P, ω.Flushed ∧
       TsoConsistent (unbuffer P) (ω.candOrder hΛ.1.pos) (fun x => s.1 (.glob x)) :=
-  Proofs.Semantics.SparcTso.Soundness.soundness_of h42 h43 hP hΛ hs z₁ z₂
+  Proofs.Semantics.SparcTso.Soundness.soundness_of h43 hP hΛ hs z₁ z₂
 
 /-- Theorem 4.4, conditional on its open lemmas: the same order, transported along
 `U(P) ≅ Q`, is TSO-consistent with a program order `Q ∈ P_PO(p)`. -/
-theorem soundness_ppo_of (h42 : Task.lemma42 Loc Val)
-    (h43 : Task.lemma43 Loc Val) {p : Cmd Loc Val}
+theorem soundness_ppo_of (h43 : Task.lemma43 Loc Val) {p : Cmd Loc Val}
     {P : TPomset Loc Val} (hP : P ∈ p.ptso) {Λ : List (Slot P)} (hΛ : Lin P Λ)
     {s : Footstep Loc Val} (hs : FP P Λ s) (z₁ : Zeta s.1) (z₂ : Zeta s.2) :
     ∃ Q ∈ p.ppo, ∃ e : Iso (unbuffer P) Q, ∃ ω : Balancing P,
       TsoConsistent Q (isoOrder e (ω.candOrder hΛ.1.pos)) (fun x => s.1 (.glob x)) :=
-  Proofs.Semantics.SparcTso.Soundness.soundness_ppo_of h42 h43 hP hΛ hs z₁ z₂
+  Proofs.Semantics.SparcTso.Soundness.soundness_ppo_of h43 hP hΛ hs z₁ z₂
 
 namespace SoundnessExamples
 
