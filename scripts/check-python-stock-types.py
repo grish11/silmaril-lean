@@ -37,6 +37,7 @@ PREFIXES = {
         7: 'e150ba2ace37dcbcca9ea5d1b5ca872012ea618fc91c2c82a314fa1146b92ad1',
         9: 'b52b98c8e43b96a61c0cbee4d6dbcb08a96f303c9bbd68db46bdee80258c832f',
         10: '1b15ef8dbfa9482cc35328e06369e3e41b8b25da024d2b0f354eae919f806c33',
+        11: '7c6eb94337175c3685d899706d3d0804e03e204a110d2f6f0e764405deb54a83',
         19: '0b6867fdbf236502dd0f1b642e01a520ff0af0d6079b83f60b15ecdd14e8e9a6',
         21: '293be3b13f8b36122289265e2c18a8a97acc0f5b39f548a93aa31e5e48b521ae',
     },
@@ -111,7 +112,7 @@ private def stockTypesCheck (label mode : String) (source shadow : Source.Module
         else if mode == "noncallable" then { stock with builtins := ("__build_class__", .int 0) :: base.builtins }
         else if mode == "no_module_name" then { stock with moduleGlobals := stock.moduleGlobals.filter (·.1 != "__name__") }
         else stock
-      let (_, state) := Run.runPrefix compiled.table 4096
+      let (events, state) := Run.runPrefix compiled.table 4096
         (.ready (Seeded.callbackSession space .empty) compiled.instructions)
       let .finished reached completion := state | throw (IO.userError (label ++ ": unsettled"))
       let error := match completion with
@@ -132,6 +133,16 @@ private def stockTypesCheck (label mode : String) (source shadow : Source.Module
           unless heap.hasCollectedTuple tuple && tuple.first == .classRef .cell && tuple.rest.isEmpty do
             throw (IO.userError "final collector did not retain the exact cell class")
         | _ => throw (IO.userError "missing final collector")
+      if label.startsWith "pin_6_" && !(label == "pin_6_through_5" || label == "pin_6_through_7") then
+        let caught := events.filterMap fun
+          | .resume (.error (.raisedInstance (.message .typeError message))) => some (text message)
+          | _ => none
+        let stopped := events.countP fun | .fault .unsupportedPreparedCall => true | _ => false
+        let generator := "cannot create 'generator' instances"
+        let builtin := "cannot create 'builtin_function_or_method' instances"
+        let expected := if label == "pin_6_through_9" then [generator] else [generator, builtin]
+        unless caught == expected && stopped == (if label == "pin_6_through_9" || label == "pin_6_through_10" then 0 else 1) do
+          throw (IO.userError (label ++ ": unexpected native call trace"))
       let ordinary := stockTypesView label reached.heap reached.globals error
       let seeded := Seeded.run space compiled
       let error := match seeded.completion with
@@ -251,8 +262,8 @@ def main():
             'def switch():\n global again, marker\n again = shadow\n marker = 7\n return 0\n'
             'def keep(x, y): return y\nselected = 17\nselected = keep(switch(), again.GeneratorType)\n',
             'stock', None, 'ordinary', 1),
-        'native_constructor_refused': (held + 'selected = held.GeneratorType\nselected()\n',
-            'stock', 'unsupportedPreparedCall', 'ordinary', 0),
+        'generator_nullary_rejects_exactly': (held + 'selected = held.GeneratorType\nselected()\n',
+            'stock', None, 'ordinary', 0),
         'native_layout_refused': (held + 'selected = held.GeneratorType\nclass Child(selected): pass\n',
             'stock', 'unsupportedClass', 'both', 0),
         'qualified_metadata_is_not_admitted': (held + 'selected = held.__spec__\n', 'stock', 'reject', 'compile', 0),
@@ -331,7 +342,7 @@ make()
             'stock', None, 'ordinary', 2),
         'builtin_shadowed_with_same_spelling_is_eligible': (builtin + 'class builtin_function_or_method: pass\n'
             'selected = builtin_function_or_method\n' + local_class, 'stock', None, 'both', 2),
-        'builtin_constructor_refused': (builtin + 'selected()\n', 'stock', 'unsupportedPreparedCall', 'ordinary', 0),
+        'builtin_nullary_rejects_exactly': (builtin + 'selected()\n', 'stock', None, 'ordinary', 0),
         'builtin_module_class_refused': (builtin + 'class Child(selected): pass\n', 'stock', 'unsupportedClass', 'both', 0),
         'builtin_explicit_metaclass_refused': (builtin + local_class.replace('A(selected)', 'A(selected, metaclass=type)'),
             'stock', 'bodyShape', 'compile', 0),
@@ -427,6 +438,50 @@ selected = factory().__closure__[0].__class__
         'cell_mixed_vector_refused': (observed_cell + pack + 'items = pack(selected, object)\n' + starred,
             'stock', 'unsupportedClass', 'ordinary', 3),
     })
+    protected = '''def probe(callee):
+ global marker, entered
+ marker = 7
+ try:
+  callee()
+  assert False
+ except TypeError:
+  saved = 8
+ else:
+  saved = 9
+ entered = saved
+probe(selected)
+'''
+    native_reraise = protected.replace('  saved = 8', '  raise')
+    before_probe = native_reraise.removesuffix('probe(selected)\n')
+    cases.update({
+        'generator_protected_caught': (generator + protected, 'stock', None, 'ordinary', 0),
+        'builtin_protected_caught': (builtin + protected, 'stock', None, 'ordinary', 0),
+        'generator_protected_reraise_exact': (generator + native_reraise, 'stock', None, 'ordinary', 0),
+        'builtin_protected_reraise_exact': (builtin + native_reraise, 'stock', None, 'ordinary', 0),
+        'builtin_method_alias_protected_reraise_exact': (held + 'selected = held.BuiltinMethodType\n' + native_reraise,
+            'stock', None, 'ordinary', 0),
+        'generator_filter_lookup_is_live': (generator + before_probe + 'TypeError = NameError\nprobe(selected)\n',
+            'stock', None, 'ordinary', 0),
+        'generator_filter_invalid_is_live': (generator + before_probe + 'TypeError = 4\nprobe(selected)\n',
+            'stock', None, 'ordinary', 0),
+        'generator_saved_alias_survives_rebinding': (generator + 'old = selected\nselected = 4\n' +
+            native_reraise.replace('probe(selected)', 'probe(old)'), 'stock', None, 'ordinary', 0),
+        'live_replacement_not_the_stock_token': (generator + 'def generator():\n global marker\n marker = 6\n return 0\n'
+            'selected = generator\nselected()\n', 'stock', None, 'ordinary', 0),
+        'same_spelled_user_class_is_callable': (generator + 'class generator: pass\nselected = generator\nselected()\n',
+            'stock', None, 'ordinary', 3),
+        'native_saved_destination_on_error': (generator + 'entered = 17\nentered = selected()\n',
+            'stock', None, 'ordinary', 0),
+        'native_missing_operand_wins': (generator + 'selected(missing)\n', 'stock', None, 'ordinary', 0),
+        'native_nonempty_refused': (generator + 'selected(4)\n', 'stock', 'unsupportedPreparedCall', 'ordinary', 0),
+        'native_positional_effect_before_refusal': (generator + 'def swap():\n global selected, marker\n selected = 4\n'
+            ' marker = 7\n return 4\nselected(swap())\n', 'stock', 'unsupportedPreparedCall', 'ordinary', 0),
+        'native_keyword_call_out_of_profile': (generator + 'selected(extra=4)\n', 'stock', 'reject', 'compile', 0),
+        'traceback_protected_signature_not_modeled': (held + 'selected = held.TracebackType\n' + protected,
+            'stock', 'unsupportedPreparedCall', 'ordinary', 0),
+        'frame_after_gap_not_modeled': (held + 'selected = held.FrameType\n' + protected,
+            'stock', 'unsupportedPreparedCall', 'ordinary', 0),
+    })
     for number, sha in PINS.items():
         raw = (args.corpus / f'tests/python/programs/original/k-python/programs/testclasses{number}.py').read_bytes()
         assert hashlib.sha256(raw).hexdigest() == sha
@@ -443,6 +498,8 @@ selected = factory().__closure__[0].__class__
                 expected, runner, cells = None, 'ordinary', end - 8
             elif number == 5:
                 expected, runner, cells = None, 'ordinary', 8
+            elif end in (9, 10):
+                expected, runner, cells = None, 'ordinary', 0
             else:
                 expected, runner, cells = 'unsupportedPreparedCall', 'both', 0
             cases[f'pin_{number}_through_{end}'] = (prefix.decode('ascii'), 'stock', expected, runner, cells)
@@ -465,6 +522,9 @@ selected = factory().__closure__[0].__class__
     assert rows.keys() == cases.keys()
     for label, row in rows.items():
         _, _, expected, runner, cells = cases[label]
+        if label in ('pin_6_through_9', 'pin_6_through_10'):
+            assert row['seeded']['error'].endswith('.ModuleFailure.unsupported'), row
+            assert row['seeded']['cells'] == 0 and row['seeded']['bindings'] == row['ordinary']['bindings'], row
         if runner == 'compile':
             assert 'rejected' in row and (expected == 'reject' or expected in row['rejected']), (label, row, expected)
             continue
@@ -481,6 +541,10 @@ selected = factory().__closure__[0].__class__
                     assert result['bindings']['CellType'] is None, row
                 if label == 'unmodeled_existing_export_is_not_missing':
                     assert result['bindings']['selected'] == 17, row
+                if label == 'native_positional_effect_before_refusal':
+                    assert result['bindings']['marker'] == 7 and result['bindings']['selected'] == 4, row
+                if label in ('traceback_protected_signature_not_modeled', 'frame_after_gap_not_modeled'):
+                    assert result['bindings']['marker'] == 7 and result['bindings']['entered'] is None, row
                 if label.startswith(('base_', 'builtin_mixed_')) or label.endswith('_mixed_vector_refused'):
                     assert result['bindings']['marker'] == 7 and result['bindings']['entered'] is None, row
             else:
@@ -489,7 +553,8 @@ selected = factory().__closure__[0].__class__
                     # The existing builder profile retains the defined notCallable tag.
                     assert stock[label]['error'] == ['TypeError', "'int' object is not callable"]
                     reference = dict(reference, error='Silmaril.Languages.Python.Core.Closure.RuntimeError.notCallable')
-                if label in ('base_invalid_filter_replaces_pending_error', 'cell_observed_invalid_filter_is_live'):
+                if label in ('base_invalid_filter_replaces_pending_error', 'cell_observed_invalid_filter_is_live',
+                              'generator_filter_invalid_is_live'):
                     assert stock[label]['error'] == ['TypeError', 'catching classes that do not inherit from BaseException is not allowed']
                     reference = dict(reference, error='Silmaril.Languages.Python.Core.Closure.RuntimeError.invalidHandlerClass')
                 assert result == reference, (label, kind, result, reference)
@@ -510,7 +575,21 @@ selected = factory().__closure__[0].__class__
     assert stock['builtin_starred_keeps_collector_alias']['tuple_identity'] == [True, False]
     assert stock['builtin_shadowed_with_same_spelling_is_eligible']['bindings']['entered'] == 'A'
     assert stock['builtin_shadowed_with_same_spelling_is_eligible']['bindings']['marker'] == 8
-    assert stock['builtin_constructor_refused']['error'] == ['TypeError', "cannot create 'builtin_function_or_method' instances"]
+    generator_error = ['TypeError', "cannot create 'generator' instances"]
+    builtin_error = ['TypeError', "cannot create 'builtin_function_or_method' instances"]
+    for label in ('generator_nullary_rejects_exactly', 'generator_protected_reraise_exact',
+                  'generator_filter_lookup_is_live', 'generator_saved_alias_survives_rebinding',
+                  'native_saved_destination_on_error', 'native_nonempty_refused', 'native_positional_effect_before_refusal'):
+        assert stock[label]['error'] == generator_error, label
+    for label in ('builtin_nullary_rejects_exactly', 'builtin_protected_reraise_exact',
+                  'builtin_method_alias_protected_reraise_exact'):
+        assert stock[label]['error'] == builtin_error, label
+    for label in ('generator_protected_caught', 'builtin_protected_caught'):
+        assert stock[label]['error'] is None and stock[label]['bindings']['entered'] == 8
+    assert stock['native_saved_destination_on_error']['bindings']['entered'] == 17
+    assert stock['native_missing_operand_wins']['error'] == ['NameError', "name 'missing' is not defined"]
+    assert stock['traceback_protected_signature_not_modeled']['error'] is None
+    assert stock['frame_after_gap_not_modeled']['error'] is None
     for export, name in NATIVE_EXPORTS.items():
         error = ['TypeError', f"type '{name}' is not an acceptable base type"]
         assert stock[f'{export}_reraise_exact']['error'] == stock[f'{export}_live_filter']['error'] == error

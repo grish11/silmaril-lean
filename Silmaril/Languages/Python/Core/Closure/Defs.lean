@@ -1277,6 +1277,17 @@ def invokeStockEval {Input : Type} (project : Input → Option Value)
       .error (typeError s!"eval() takes at most 3 arguments ({arguments.length} given)")
     else .error .unsupportedPreparedCall
 
+/-- Exact ready CPython 3.13.5 class tokens with stock metatype `type`
+and no `tp_new`, in the checked nullary call profile. This witness is
+independent of base eligibility and never consults a receiver's name. -/
+def StockBuiltin.nullaryInstantiationError? (builtin : StockBuiltin) : Option RuntimeError :=
+  let noNew (name : String) := RuntimeError.raisedInstance
+    (.message .typeError (Core.Text.ofString s!"cannot create '{name}' instances"))
+  match builtin with
+  | .generatorType => some (noNew "generator")
+  | .builtinFunctionType => some (noNew "builtin_function_or_method")
+  | _ => none
+
 /-- Native callable operations that read the heap without changing it. -/
 def NativeCallable.invokePure (heap : Heap) (arguments : List Value) : NativeCallable → Except Failure Value
   | .stockType => invokeStockType heap some arguments
@@ -1315,7 +1326,11 @@ def NativeCallable.invokePure (heap : Heap) (arguments : List Value) : NativeCal
     | _ => .error .unsupportedPreparedCall
   | .stockBuiltin .float => invokeStockFloat some arguments
   | .stockBuiltin .eval => invokeStockEval some arguments
-  | .stockObject | .stockIsinstance | .stockBuiltin _ | .stockList | .stockDict | .stockSet | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaises _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ => .error .unsupportedPreparedCall
+  | .stockBuiltin builtin =>
+    match arguments, builtin.nullaryInstantiationError? with
+    | [], some error => .error (.defined error)
+    | _, _ => .error .unsupportedPreparedCall
+  | .stockObject | .stockIsinstance | .stockList | .stockDict | .stockSet | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaises _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ => .error .unsupportedPreparedCall
 
 def Value.truth (value : Value) (heap : Heap) : Bool :=
   match value with
