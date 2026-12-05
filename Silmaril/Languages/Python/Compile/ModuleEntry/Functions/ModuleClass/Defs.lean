@@ -101,4 +101,8 @@ def use? (scope : Scope) (classes : List String) : Stmt → Option Use
       else none
   | _ => none
 
+theorem use_if (scope : Scope) (classes : List String) (test : Expr) (yes no : List Stmt) :
+    use? scope classes (.if_ test yes no) = none := by
+  simp [use?]
+
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ModuleClass
