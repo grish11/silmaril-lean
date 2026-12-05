@@ -28,6 +28,9 @@ lanes:
 * control: `block`, `loop`, `if`, `while`, `br`, `br_if`, `return`, `unreachable`, `?:`;
 * calls: `call`.
 
+Module level: the full lowering reports declared subtyping (`type b : a = …`) as the gc lane's,
+so such type definitions are outside the profile too.
+
 The fragment supports more, mainly the GC lane: structs, arrays, reference casts and tests,
 `br_on_*`, `null`, strings, tail calls and `br_table`. `inProfile` is the intersection, as an
 executable predicate. Commutation is to be established on `inProfile` modules first, and
@@ -87,11 +90,13 @@ def inProfileOptList : Option (List Wax.Instr) → Bool
 
 end
 
-/-- A module in the common profile: every body and global initializer is. -/
+/-- A module in the common profile. Every body and global initializer is in the profile, and no
+type declares a supertype: the full lowering leaves declared subtyping to the gc lane. -/
 def inProfileModule (m : Wax.Module) : Bool :=
   m.all fun
     | .func _ _ _ _ body _ => inProfileList body
     | .global _ _ _ init _ => inProfile init
+    | .types g => g.all fun d => d.supertype.isNone
     | _ => true
 
 end Silmaril.Wasm.Wax.Full.Fragment
