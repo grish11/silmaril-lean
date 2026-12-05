@@ -273,6 +273,19 @@ returns one of two things:
 `decodeValid` accepts only bytes that decode, are valid and carry well-formed metadata
 (`decodeValid_ok`).
 
+### On the writer's own bytes (`ComposeReadback`)
+
+`decodeCheck_outputBytes` composes `decodeCheck` with the decoder's module readback
+(`decodeModule_outputBytes`, #7955). No readback is re-proved. Take an output with no
+metadata, every import written alone, and a payload satisfying `Fits.module`. Its bytes
+decode, `decodeCheck` validates the original payload with type names erased, and the
+decoded metadata is empty.
+
+Name independence, that is, the same verdict with or without names, holds by
+construction but is not proved. `ComposeReadbackTests` checks it on the writer's golden
+module. The same tests run write → decode → check on that module with its metadata: the
+validity and metadata verdicts are `ok`, and the decoded hints equal the fixture's.
+
 ## Checked differential against certified Core (`CoreDiff`)
 
 **Profile.** The comparison is made only on the common profile: target modules that
