@@ -964,7 +964,7 @@ specialization, but its count is not shown to equal upstream's run count.
 
 The conditions themselves are collected by the same traversal that applies a
 configuration (`Conditions.mapModuleM`, `collect`/`apply`): conditional fields, attribute
-guards and statement guards, at any depth.
+guards and statement guards, at any depth (`occModule` states exactly which).
 
 The model replaces the previous truth-assignment enumeration with its 8-variable cap.
 One direction is checked (`Conditions.Thms`):
@@ -1116,11 +1116,27 @@ three variables:
 
 Two configurations are also pinned as plain WAT. This is a **finite regression** on one
 fixture: it checks observable results in eight configurations and proves nothing about
-other modules. The **structural lemma** is separate follow-up work. It would show that
-equal collected outcome vectors give equal rewritten and specialized modules, for every
-module. The traversal is `partial`, so the proof needs a structural restatement of
-`mapModuleM` first. Until then, the deduplication of configurations by outcome vector
-rests on that unproved property, not on this regression.
+other modules. The **structural lemma** is checked separately, for every module
+(`Conditions.Thms`). `mapModuleM` is now a total structural traversal with the same
+visit order, so the theorems are about the production `collect` and `apply`:
+- `collect_eq_occModule`: `collect m` is `occModule m`, a total specification of the
+  occurrence domain (every conditional field's condition, every statement `#[if]` guard
+  the traversal reaches, every attribute guard except a module annotation's, in source
+  order);
+- `apply_eq_of_outcomes` (from `mapModule_congr`, `apply_congr`): equal outcome vectors
+  over `collect m` give the same rewritten module, so `consumer_eq_of_outcomes` gives
+  the same result in any pure consumer (specialization, lowering);
+- `configurations_ok`: a successful exploration keeps, for every enumerated combination,
+  a representative with its outcome vector; kept configurations are enumerated
+  combinations with pairwise distinct vectors, at most `cap` of them;
+  `apply_representative` combines the two;
+- `configurations_budget` and `configurations_cap`: the budget exit fires exactly past
+  the budget, and the cap exit only with `cap + 1` combinations of distinct vectors.
+
+Not covered: the step from atom-level region completeness to whole conditions (`eval` is
+`partial`), parity of the representative count with upstream's runs, and the position of
+upstream's truncation. Guards on a module annotation's attributes are not visited, so
+`apply` leaves them unchanged; whether that matches upstream is not checked here.
 
 **Diagnostic precedence and reachability**, differential-checked against `wax` v0.3.0 in
 all three modes: `-f wat`, `-f wat --desugar` and `-f wasm` (`Pipeline.Tests` pins one
