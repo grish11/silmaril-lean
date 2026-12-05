@@ -29,7 +29,7 @@ open PreTestSkelExample (SK lf)
 abbrev Δab : BoundCtx (Ty Unit) 2 := (BoundCtx.nil.snoc N).snoc N
 
 /-- `let y = r_l(a) in y`, as a tree. -/
-def reqA (l : Lv) : SK Δab := .req () l l 1 rfl () rfl (lf 0 0 rfl rfl)
+def reqA (l : Lv) : SK Δab := .req () l l (.var 1 () rfl) () rfl (lf 0 0 rfl rfl)
 
 /-- The explicit request after a test of `a`. -/
 abbrev post (l : Lv) : SK Δab := .test 1 rfl (reqA l) (reqA l)

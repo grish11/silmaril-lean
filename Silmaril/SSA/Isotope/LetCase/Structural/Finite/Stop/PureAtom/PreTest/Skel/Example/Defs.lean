@@ -63,10 +63,10 @@ def bad : SK Γ₂ :=
 
 /-- The body after the first request. -/
 abbrev body (l₂ l₂' : Lv) (inner : SK Γ₂) : SK Γ₁ :=
-  .test 0 rfl (.req () l₂ l₂' 0 rfl () rfl inner) (lf 0 0 rfl rfl)
+  .test 0 rfl (.req () l₂ l₂' (.var 0 () rfl) () rfl inner) (lf 0 0 rfl rfl)
 
 /-- The common skeleton. -/
 abbrev skel (l₁ l₁' l₂ l₂' : Lv) (inner : SK Γ₂) : SK Δ₁ :=
-  .req () l₁ l₁' 0 rfl () rfl (body l₂ l₂' inner)
+  .req () l₁ l₁' (.var 0 () rfl) () rfl (body l₂ l₂' inner)
 
 end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTestSkelExample

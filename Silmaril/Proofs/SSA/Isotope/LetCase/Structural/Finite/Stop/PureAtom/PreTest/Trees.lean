@@ -99,7 +99,7 @@ theorem vleaf_prune : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} �
       · simpa [Skel.pruneSlot, e] using vleaf_prune L x true hL
     · simp only [Skel.pruneSlot, e, ite_false]
       exact ⟨vleaf_prune L x b hL, vleaf_prune R x b hR⟩
-  | _, _, _, .req _ _ _ _ _ _ _ N, x, b, h => vleaf_prune N x.succ b h
+  | _, _, _, .req _ _ _ _ _ _ N, x, b, h => vleaf_prune N x.succ b h
 
 /-- A value leaf runs purely. -/
 theorem leaf_run (δ : Code Σ' → Bool) {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α}
@@ -231,23 +231,23 @@ theorem tree_read : (fuel : Nat) → {n : Nat} → {Γ : BoundCtx (Ty α) n} →
       change Tagged.outcomes (trun _ dt ρ) ⊆ Tagged.outcomes (trun _ et ρ) at hi
       rw [trun_eq_ocrun _ dt ht, trun_eq_ocrun _ et ht'] at hi
       exact refine_mono_test (refine_sep hΓ dt et ρ sep N bnd hi)
-    | req k' p' q' i' hi' a' ha' Un =>
+    | req k' p' q' v' a' ha' Un =>
       exfalso
       obtain ⟨c, hc⟩ := leaf_run _ dt du ht hu vT ρ
       have hm := h _ δ0 (by rw [hc]; exact mem_pure.mpr ⟨rfl, rfl⟩)
-      have e : trun (fun c => (π c).getD false) ((Skel.req k' p' q' i' hi' a' ha' Un : SK Γ A).termDer true) ρ =
-          _ := trun_request _ k' p' i' hi' (Un.termDer true) ρ
+      have e : trun (fun c => (π c).getD false) ((Skel.req k' p' q' v' a' ha' Un : SK Γ A).termDer true) ρ =
+          _ := trun_requestF _ k' p' v' (Un.termDer true) ρ
       rw [e, Tagged.mem_bind] at hm
       rcases hm with ⟨t, ht2, _⟩ | ⟨y, u, v, hy, _, huv⟩
       · cases ht2
       · obtain ⟨e', rfl⟩ := PreProdProofs.oeval_ok hy
         exact of_mul_ne_one' e' v huv
-  | req k p q i hi a ha Tn =>
-    have eT : ∀ δ, trun δ ((Skel.req k p q i hi a ha Tn : SK Γ A).termDer true) ρ = _ :=
-      fun δ => trun_request δ k p i hi (Tn.termDer true) ρ
-    have tag : ∀ δ, (Except.error ⟨(TSig.eprim k p : Σ'), cast (congrArg (CVal α Σ') hi) (ρ i)⟩,
+  | req k p q v a ha Tn =>
+    have eT : ∀ δ, trun δ ((Skel.req k p q v a ha Tn : SK Γ A).termDer true) ρ = _ :=
+      fun δ => trun_requestF δ k p v (Tn.termDer true) ρ
+    have tag : ∀ δ, (Except.error ⟨(TSig.eprim k p : Σ'), v.eval ρ⟩,
         (1 : FreeMonoid (CEvent α Σ'))) ∈
-        Tagged.outcomes (trun δ ((Skel.req k p q i hi a ha Tn : SK Γ A).termDer true) ρ) := by
+        Tagged.outcomes (trun δ ((Skel.req k p q v a ha Tn : SK Γ A).termDer true) ρ) := by
       intro δ
       rw [eT, Tagged.mem_bind]
       exact .inl ⟨_, rfl, mem_oeval.mpr ⟨p, le_rfl, mem_pending.mpr (.inl ⟨rfl, rfl⟩)⟩⟩
@@ -255,8 +255,8 @@ theorem tree_read : (fuel : Nat) → {n : Nat} → {Γ : BoundCtx (Ty α) n} →
     | test x hx L R =>
       exact split x hx aU.1 (fun b => by
         have := size_prune_test x hx L R b
-        have : ((Skel.req k p q i hi a ha Tn : SK Γ A).pruneSlot x b).size ≤
-          (Skel.req k p q i hi a ha Tn : SK Γ A).size := size_prune _ x b
+        have : ((Skel.req k p q v a ha Tn : SK Γ A).pruneSlot x b).size ≤
+          (Skel.req k p q v a ha Tn : SK Γ A).size := size_prune _ x b
         omega)
     | leaf et eu ht' hu' =>
       exfalso
@@ -264,11 +264,11 @@ theorem tree_read : (fuel : Nat) → {n : Nat} → {Γ : BoundCtx (Ty α) n} →
       have hm := h _ δ0 (tag _)
       rw [hc] at hm
       cases (mem_pure.mp hm).1
-    | req k' p' q' i' hi' a' ha' Un =>
+    | req k' p' q' v' a' ha' Un =>
       have hm := h _ δ0 (tag _)
       have eU : trun (fun c => (π c).getD false)
-          ((Skel.req k' p' q' i' hi' a' ha' Un : SK Γ A).termDer true) ρ = _ :=
-        trun_request _ k' p' i' hi' (Un.termDer true) ρ
+          ((Skel.req k' p' q' v' a' ha' Un : SK Γ A).termDer true) ρ = _ :=
+        trun_requestF _ k' p' v' (Un.termDer true) ρ
       rw [eU, Tagged.mem_bind] at hm
       rcases hm with ⟨t, ht2, hmem⟩ | ⟨y, u, v, hy, _, huv⟩
       · obtain ⟨_, p'', hp'', hc⟩ := oeval_error hmem
@@ -276,13 +276,8 @@ theorem tree_read : (fuel : Nat) → {n : Nat} → {Γ : BoundCtx (Ty α) n} →
         obtain ⟨hk, hpp⟩ := PrSig.prim.inj hf
         obtain rfl := Sum.inl.inj hk
         obtain rfl := eq_of_heq hpp
-        have hcode := eq_of_heq harg
-        obtain ⟨b0, hb0⟩ := hΓ i
-        have hb0' : Γ.get i' = .base b0 := hi'.trans (hi.symm.trans hb0)
-        have h3 : CVal α Σ' (src k) = CVal α Σ' (.base b0) := congrArg (CVal α Σ') (hi.symm.trans hb0)
-        have hcode' := congrArg (cast h3) hcode
-        rw [cast_cast, cast_cast] at hcode'
-        obtain rfl := tsep i i' b0 hb0 hb0' hcode'
+        have hcode : v.eval ρ = v'.eval ρ := eq_of_heq harg
+        obtain rfl := MixedProofs.eval_injective_of (pe := false) sep bnd hcode
         obtain ⟨sep', bnd'⟩ := fresh_separated sep bnd ha
         have ihn := ih Tn Un (by
             change Tn.size + 1 + (Un.size + 1) ≤ fuel + 1 at hs
@@ -292,12 +287,12 @@ theorem tree_read : (fuel : Nat) → {n : Nat} → {Γ : BoundCtx (Ty α) n} →
             obtain ⟨m, hm, em⟩ := hπ c b e
             exact ⟨m, Nat.lt_succ_of_lt hm, em⟩)
           (avoid_snoc ha hπ Tn aT) (avoid_snoc ha hπ Un aU) vT vU
-          (fun δ hc => trun_cancel δ k p p' i hi (Tn.termDer true) (Un.termDer true) ρ (h δ hc) _)
-        have hv : HasType Σ' Γ₀ Γ (.bv i) (src k) := hi ▸ .bv
+          (fun δ hc => trun_cancelF δ k p p' v (Tn.termDer true) (Un.termDer true) ρ (h δ hc) _)
+        have hv : HasType Σ' Γ₀ Γ v.term (src k) := v.derivation.toHasType
         have hp := HasType.op (Φ := Σ') (Γ := Γ₀) (f := (TSig.eprim k p : Σ')) hv
         have hq := HasType.op (Φ := Σ') (Γ := Γ₀) (f := (TSig.eprim k p' : Σ')) hv
         exact (Refinement.let₁ (Refinement.refl hp) ihn).trans
-          (Refinement.let₁ (.primitive (Or.inl ⟨k, p, p', .bv i, hp'', rfl, rfl⟩) hp hq)
+          (Refinement.let₁ (.primitive (Or.inl ⟨k, p, p', v.term, hp'', rfl, rfl⟩) hp hq)
             (Refinement.refl (Un.termDer true).toHasType))
       · obtain ⟨e', rfl⟩ := PreProdProofs.oeval_ok hy
         exact absurd huv (of_mul_ne_one' e' v)

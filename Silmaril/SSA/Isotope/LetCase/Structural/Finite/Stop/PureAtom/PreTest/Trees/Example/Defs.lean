@@ -36,12 +36,12 @@ def bodyAX : SK Γ₁ :=
   .test 1 rfl (.test 0 rfl (lf 0 0 rfl rfl) (lf 1 1 rfl rfl))
     (.test 0 rfl (lf 1 1 rfl rfl) (lf 0 0 rfl rfl))
 
-abbrev xa (l : Lv) : SK Δ₁ := .req () l l 0 rfl () rfl bodyXA
+abbrev xa (l : Lv) : SK Δ₁ := .req () l l (.var 0 () rfl) () rfl bodyXA
 
-abbrev ax (l : Lv) : SK Δ₁ := .req () l l 0 rfl () rfl bodyAX
+abbrev ax (l : Lv) : SK Δ₁ := .req () l l (.var 0 () rfl) () rfl bodyAX
 
 /-- `let y = r(x) in y`. -/
-def second (l : Lv) : SK Γ₁ := .req () l l 0 rfl () rfl (lf 0 0 rfl rfl)
+def second (l : Lv) : SK Γ₁ := .req () l l (.var 0 () rfl) () rfl (lf 0 0 rfl rfl)
 
 /-- `case test(x) of inl _ => (case test(x) of inl _ => second | inr _ => a) | inr _ => x`. -/
 def redBody (l : Lv) : SK Γ₁ :=
@@ -53,10 +53,10 @@ def plainBody (l : Lv) : SK Γ₁ := .test 0 rfl (second l) (lf 0 0 rfl rfl)
 /-- `case test(x) of inl _ => x | inr _ => x`: the second request is dropped. -/
 def dropBody : SK Γ₁ := .test 0 rfl (lf 0 0 rfl rfl) (lf 0 0 rfl rfl)
 
-abbrev red (l : Lv) : SK Δ₁ := .req () l l 0 rfl () rfl (redBody l)
+abbrev red (l : Lv) : SK Δ₁ := .req () l l (.var 0 () rfl) () rfl (redBody l)
 
-abbrev plain (l : Lv) : SK Δ₁ := .req () l l 0 rfl () rfl (plainBody l)
+abbrev plain (l : Lv) : SK Δ₁ := .req () l l (.var 0 () rfl) () rfl (plainBody l)
 
-abbrev drop (l : Lv) : SK Δ₁ := .req () l l 0 rfl () rfl dropBody
+abbrev drop (l : Lv) : SK Δ₁ := .req () l l (.var 0 () rfl) () rfl dropBody
 
 end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTestTreeExample

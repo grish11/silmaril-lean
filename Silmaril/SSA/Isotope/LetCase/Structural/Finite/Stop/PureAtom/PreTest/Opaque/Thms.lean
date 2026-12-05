@@ -32,11 +32,15 @@ Method (`PreTestProofs.tree_read_opaque`, `readTO`, `readOT`):
 - two leaves are compared by `PreProd`'s readback at the separated environment.
 
 Exact coverage and side conditions:
-- the explicit requests of the trees are on operand **slots** and have **atom**
-  replies; buried requests inside leaves are arbitrary, but when one meets an
-  explicit request it is forced to be on the same slot with the same atom reply
-  type. Composite operands or replies of explicit requests, and non-atomic
-  contexts, are not covered;
+- explicit requests in the trees have **typed `PreProd` symbolic operands**
+  (`Free … false Γ (src k)`): slots, tuples and injections of symbolic values,
+  and applications of pure product-tree generators. Operands are reflected by
+  their codes: at a separated environment, equal codes give equal symbolic
+  values (`MixedProofs.eval_injective_of`), so two request heads, or a request
+  head of an opaque leaf, are matched without any syntactic slot equality;
+- replies of explicit requests are **atoms**, and the contexts are atomic. A
+  buried request inside a leaf is arbitrary, but when it meets an explicit
+  request it is forced to the same key, operand and atom reply type;
 - `PreProd`'s normal heads are values and requests only; a stop or abort is not
   a separate head (an abort can only follow a request with an empty reply), so
   no abort head is exposed;
@@ -45,6 +49,17 @@ Exact coverage and side conditions:
   equality. This is not a completeness result for all mixed-purity syntax:
   terms with tests inside opaque subterms, or tests on non-slot expressions, are
   outside it.
+
+Next slice, **composite replies** (not claimed here): a request whose reply type
+`R` is built from atoms, unit, products and sums needs the finite case
+decomposition of `R` into its reply shapes (`Shape R`): `unit` binds nothing,
+a product binds its components by `let₂` and decomposes each, a sum is split by
+`case` into one branch per summand, and an atom is a fresh slot. Readback then
+reflects the exchange at one fresh canonical value per shape (as `PreProd` does
+with `cfreshEnv`), recurses in each shape's atomic context, and reassembles by
+shape extensionality (`refine_shape_ext_at`). The missing pieces are the
+per-shape continuation trees with their typed reindexing, and a shape-indexed
+version of `trun_cancel`.
 -/
 
 public section
