@@ -611,6 +611,29 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 )
 ```
 
+### Bound `set.symmetric_difference`
+
+Compare unchanged sources with `Set: true`: disjoint, overlapping, reversed,
+self, and empty operands; removal of equal but differently represented keys;
+original surviving representatives; independent results, saved receivers, and
+active/frozen inputs. Boundary probes distinguish the 1,024-member final
+result cap from both input caps and from a temporary Go toggle count of
+1,025. The oracle labels wider iterable and capacity cases separately,
+including repeated toggles and ignored insertion errors on an empty clone.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetSymmetricDifferenceChecks \
+  +Silmaril.Languages.Starlark.Lists.GoSet.SymmetricDifference.Thms \
+  +Silmaril.Languages.Starlark.Frontend.Module.Thms
+set_symmetric_dir="$starlark_unicode_check/set-symmetric-difference"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetSymmetricDifferenceFixtures.lean "$set_symmetric_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-symmetric-difference-oracle.go" "$set_symmetric_dir"
+)
+```
+
 ### Ordered set text
 
 The same UTF-8 sources run in Lean and pinned Go with the stock constructor

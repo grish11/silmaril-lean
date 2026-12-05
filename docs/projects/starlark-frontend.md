@@ -387,8 +387,10 @@ loop. [`set.intersection`](starlark-builtins.md#bound-setintersection) is also
 nonmutating, requires one exact reached set operand, and retains that
 operand's representatives in its order. [`set.difference`](starlark-builtins.md#bound-setdifference)
 also requires one exact reached set operand, but keeps the receiver's
-survivors in receiver order. These methods read snapshots after call operands
-have run, without acquiring an iterator.
+survivors in receiver order. [`set.symmetric_difference`](starlark-builtins.md#bound-setsymmetric_difference)
+keeps receiver-only survivors before operand-only survivors, in their
+respective orders. These methods read snapshots after call operands have
+run, without acquiring an iterator.
 Set acquisition is also shared by comprehension clauses, but not by
 unpacking the set itself, spreads, or iterable builtins. For each item,
 each sequence node checks its arity before writing
