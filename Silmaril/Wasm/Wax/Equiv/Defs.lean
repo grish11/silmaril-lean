@@ -12,7 +12,8 @@ sugar-equivalent when one can be turned into the other by applying the two docum
 abbreviations of Wax, in either direction and at any position:
 
 * `while l c : s { b }` ↦ `lowerWhile l c s b` (upstream `Ast_utils.lower_while`);
-* `x op= e` ↦ `x = x op e` (language guide, "Assignment").
+* `x op= e` ↦ `x = x op e` (language guide, "Assignment");
+* a block type `()` ↦ an omitted block type (`parser.mly`, `blocktype`).
 
 `Step` is one rewrite at one position (the rule at the root, or a `Step` inside exactly one
 child); `SugarEq` is its equivalence closure. This is neither equality of lowered outputs
@@ -29,6 +30,12 @@ inductive Step : Instr → Instr → Prop
       Step (.while_ l c s b) (lowerWhile l c s b)
   | compound (x : String) (op : Binop) (v : Instr) :
       Step (.set x (some op) v) (compoundExpansion x op v)
+  | emptyBlock (l : Option String) (b : List Instr) :
+      Step (.block l (some ⟨[], []⟩) b) (.block l none b)
+  | emptyLoop (l : Option String) (b : List Instr) :
+      Step (.loop l (some ⟨[], []⟩) b) (.loop l none b)
+  | emptyIf (l : Option String) (c : Instr) (a : List Instr) (e : Option (List Instr)) :
+      Step (.if_ l (some ⟨[], []⟩) c a e) (.if_ l none c a e)
   | block {l t b b'} : Steps b b' → Step (.block l t b) (.block l t b')
   | loop {l t b b'} : Steps b b' → Step (.loop l t b) (.loop l t b')
   | whileCond {l c c' s b} : Step c c' → Step (.while_ l c s b) (.while_ l c' s b)

@@ -206,20 +206,49 @@ decompilation track.
 | `Full.Elab.Body.Defs` | Locals lane and dispatcher: literals, `char`, operators, `get`/`set`/`x op= e`/`tee`, `let` (any number of bindings, annotated or not, with or without initializer), `sequence`, `nop`, function bodies |
 | `Full.Compile.Lower.{Namespace,Body}.Defs` | `namespace.ml`, and `to_wasm.ml` for these lanes plus the `Func` field |
 
-**Lanes.** The lanes are independent: each owns a set of instructions and extends the
-dispatcher. An instruction whose lane is not implemented is reported as "not elaborated
-yet: owned by the X lane". Implemented so far: numeric, locals and most of control.
+**Lanes and the callback API.** The elaborator and the lowering are each a shared
+dispatcher plus independent lanes. A lane is written in its own files and wired in with
+one line in a registry, so no lane edits the dispatcher.
 
-| Lane | Status | Upstream |
+| Piece | Module | Owner |
 | --- | --- | --- |
-| numeric | operators, literals, `as` conversions (plain, signed, strict), ascriptions and the numeric method intrinsics (`clz` … `sqrt`, `to_bits`/`from_bits`, `rotl`/`rotr`/`min`/`max`/`copysign`) done | `type_arith`, `type_cast` (numeric part), `type_unary_intrinsic_call`, `type_binary_intrinsic_call` |
-| locals | done, except stack holes `_` | `type_variable_access`, `type_let` |
-| control | `do`, `loop`, `if`, `while`, `br`, `br_if` (no values), `return`, `unreachable` and `?:` done, with inferred block results. Still open: block parameters and `br_if` with values (they need stack holes), `br_table`, `dispatch`, `match`. | `type_block_construct`, `type_branch` |
-| calls | direct calls and tail calls (`become`) to declared functions done. Still open: calls through references (`call_ref`), `call_indirect`, and the `path` intrinsics (`i64::add128`, `v128::…`). | call paths, `path` intrinsics |
-| gc | open | `type_aggregate_access`, `type_cast` (references), reference `==`, subtyping |
-| memory | open | `type_mem_method_call`, `type_atomic_method_call`, `type_simd_*` |
-| handlers | open | `type_exception`, `type_stack_switching` |
-| module | open | `Typing.f` field passes, `#[if]` |
+| Lane API: `Hooks`, `ElabLane`, shared stack, label and join helpers | `Elab.Lane` | integrator |
+| Dispatcher: the numeric and locals core, then the lanes in order | `Elab.Body` | integrator |
+| Registry: the elaboration lanes in order, `elabFunc` | `Elab.Registry` | integrator |
+| Lane API: `LowerHooks`, `LowerLane`, label, block-type and local helpers | `Lower.Lane` | integrator |
+| Dispatcher, `lowerFuncWith` | `Lower.Body` | integrator |
+| Registry: the lowering lanes in order, `lowerFunc` | `Lower.Registry` | integrator |
+| Module driver: environment, fields, attributes, import order | `Lower.Module` | integrator |
+
+To implement a lane:
+1. Branch from `wax/full-lower-decls` (#7730).
+2. Add `Silmaril/Wasm/Wax/Full/Elab/<Lane>/Defs.lean` defining `lane : ElabLane`, and
+   `Silmaril/Wasm/Wax/Full/Compile/Lower/<Lane>/Defs.lean` defining `lane : LowerLane`,
+   plus tests that compare with the reference compiler's WAT.
+3. A lane must decline (return `none`) every instruction it does not own, before
+   changing any state.
+4. Sub-instructions go through the hooks, never through another lane.
+5. The integrator wires the lane into the two registries, which is one line each.
+   Module-level tables a lane needs are already in `ModuleEnv` (types, tags,
+   memories, tables, element and data segments).
+
+| Lane | Status | Owner | Upstream |
+| --- | --- | --- | --- |
+| numeric | done: operators, literals, conversions, ascriptions, method intrinsics | integrator (core) | `type_arith`, `type_cast` (numeric part), `type_*_intrinsic_call` |
+| locals | done, except stack holes `_` | integrator (core) | `type_variable_access`, `type_let` |
+| holes and block parameters | in progress | integrator: changes the shared stack model | hole handling in `instruction`, `type_block_construct` |
+| control | done: `do`, `loop`, `if`, `while`, `br`, `br_if` without values, `return`, `unreachable`, `?:` | integrator (`Elab.Control`, `Lower.Control`) | `type_block_construct`, `type_branch` |
+| control-ext: `br_table`, `dispatch`, `match` | open, can be claimed | — | `type_branch`, `lower_dispatch`, `lower_match` |
+| calls | done for direct and tail calls (`Elab.Calls`, `Lower.Calls`) | integrator | call paths |
+| gc: references, `call_ref`, `ref.func`, struct/array, casts and tests, `null`, reference `==`, subtyping and joins | open, can be claimed | — | `type_aggregate_access`, `type_cast` (references), `val_lub` |
+| memory and atomics: memory/table methods, loads and stores, atomics | open, can be claimed | — | `type_mem_method_call`, `type_atomic_method_call`, `type_*_mgmt_call` |
+| SIMD: `v128` methods and `v128::…` | open, can be claimed | — | `type_simd_*`, `simd.ml` |
+| handlers: exceptions, stack switching | open, can be claimed | — | `type_exception`, `type_stack_switching` |
+| path intrinsics: `i64::add128` and the other wide-arithmetic paths, `atomic::fence` | open, can be claimed | — | `Path` cases |
+| module fields: data and element segments, tables, conditional fields, the declarative segment for `ref.func` | in progress | integrator | `module_` |
+
+To claim a lane early, comment on #7730 with the lane name. Pushing a branch named
+`wax/full-lane-<lane>` also counts as a claim.
 
 **Evidence.** `Lower.BodyTests` elaborates and lowers five functions. The output matches
 the reference compiler's WAT instruction for instruction (unfolded):
@@ -342,7 +371,7 @@ The tracks are separable. Each one owns its own modules.
 | T5 | Target validator for the families Silmaril cannot validate: stack switching, wide arithmetic, threads, descriptors, page sizes | T1 | `validation.ml` |
 | T6 (started) | Elaboration (`Full/Elab`), split into lanes (see "Typing (T6)"). Done: the environment, the inference store, and the numeric and locals lanes. | grammar track's AST (#7688) | `typing.ml`, `typing_env.ml`, `simd.ml`, `infer.ml` |
 | T7 | Bridge to `Silmaril.Wasm.Module` on the Core 3.0 + SIMD subset, and a theorem that the full encoder agrees with `Binaryen.Exe` there | T1, T2 | — |
-| T8 (started) | Lowering from typed Wax to the text instance (`Full/Compile/Lower`). Done: types (`Lower.Types`), attributes (`Lower.Attributes`: exports, guarded exports, start, compilation priority, module name, features), names (`Lower.Namespace`), and the numeric and locals lanes with the function field (`Lower.Body`). Next: the remaining module fields and lanes. | text module shape (T2), T6 | `to_wasm.ml` |
+| T8 (started) | Lowering from typed Wax to the text instance (`Full/Compile/Lower`). A module vertical slice (`Lower.Module`, `Lower.ModuleTests`) lowers whole modules: types, aliases, functions, globals, imports, memories, tags, exports and start. Done: types (`Lower.Types`), attributes (`Lower.Attributes`: exports, guarded exports, start, compilation priority, module name, features), names (`Lower.Namespace`), and the numeric and locals lanes with the function field (`Lower.Body`). Next: the remaining module fields and lanes. | text module shape (T2), T6 | `to_wasm.ml` |
 | T9 | Differential harness over upstream's test corpus (reference binary and `wasm-tools`) | T2, T4, T8 | `test/` |
 
 ## Integration contract with the grammar track

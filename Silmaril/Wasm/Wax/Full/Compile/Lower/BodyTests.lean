@@ -1,7 +1,7 @@
 module
 
-import Silmaril.Wasm.Wax.Full.Compile.Lower.Body.Defs
-meta import Silmaril.Wasm.Wax.Full.Compile.Lower.Body.Defs
+import Silmaril.Wasm.Wax.Full.Compile.Lower.Registry.Defs
+meta import Silmaril.Wasm.Wax.Full.Compile.Lower.Registry.Defs
 
 /-! # Tests of the numeric and locals lanes, end to end
 

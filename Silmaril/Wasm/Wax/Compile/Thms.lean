@@ -10,7 +10,8 @@ import Silmaril.Proofs.Wasm.Wax.Compile
 **Byte and string parsers.** `parseBytes` is `parseString` after strict UTF-8 decoding: it
 agrees with `parseString` on every UTF-8 image `s.toUTF8`, and accepts nothing else.
 
-**Binary output.** Every binary `toWasm` produces encodes the lowered module in the
+**Binary output.** Every binary `toWasm` produces is of a lowered module that passes the
+repository's sound validator (`ModuleValid`), and encodes the lowered module in the
 specification's binary grammar (`Binary.Core.Encodes`, transcribed from SpecTec). Two
 binaries are equal exactly when the lowered modules are: the binary map is injective on
 lowered modules (functionality of the binary grammar).
@@ -58,6 +59,11 @@ theorem watOfBytes_toUTF8 (s : String) (fold : Bool) :
   Proofs.watOfBytes_toUTF8 s fold
 
 /-! ## Binary output -/
+
+/-- The binary is of a *valid* lowered module (`Validation.ModuleValid`). -/
+theorem toWasm_valid {m : Module} {b : ByteArray} (h : toWasm m = .ok b) :
+    ∃ w, lower m = .ok w ∧ Validation.ModuleValid w ∧ Binary.Core.Encodes b.data.toList w :=
+  Proofs.toWasm_valid h
 
 theorem toWasm_sound {m : Module} {b : ByteArray} (h : toWasm m = .ok b) :
     ∃ w, lower m = .ok w ∧ Binary.Core.Encodes b.data.toList w :=
