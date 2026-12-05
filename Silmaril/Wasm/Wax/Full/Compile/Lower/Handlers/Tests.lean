@@ -74,16 +74,18 @@ partial def dispatch (i : Instr Loc) : ElabM TypedInstr :=
   | none => match i.desc with
     | .block label typ b => do
       let rs ← Handlers.resolveAll l typ.results
-      let b' ← Handlers.withLabel label rs (Handlers.elabSeq henv ⟨dispatch⟩ b.loc #[] rs b.desc)
+      let ((b', reach), taken) ←
+        Handlers.withLabel label rs (Handlers.elabSeq henv ⟨dispatch⟩ b.loc #[] rs b.desc)
+      Handlers.setReachable (reach || taken)
       return .mk (.block label typ ⟨b', b.loc⟩) ⟨← Handlers.freshAll rs, i.info⟩ i.hints
     | _ => Elab.elabInstr i
 
-partial def lowerD (ret : Handlers.Ret) (i : TypedInstr) : LowerM (List TInstr) :=
-  match Handlers.lower? ⟨lowerD⟩ ret i with
+partial def lowerD (i : TypedInstr) : LowerM (List TInstr) :=
+  match Handlers.lower? ⟨lowerD⟩ i with
   | some k => k
   | none => match i.desc with
     | .block label typ b => do
-      let body ← Handlers.lowerBody ⟨lowerD⟩ (ret.push label) b.desc
+      let body ← Handlers.lowerBody ⟨lowerD⟩ label b.desc
       return [.block (label.map (·.desc)) (blockType (← read).info.remap typ) body]
     | _ => Lower.lowerInstr i
 
@@ -142,13 +144,13 @@ def compile (name : String) (params : List (String × ValType)) (results : List 
     for (n, t) in params do
       bindLocal n (← fresh (.valtype (← resolveValType l t))) l
     let rs ← Handlers.resolveAll l results
-    Handlers.elabSeq henv ⟨dispatch⟩ l #[] rs body
+    return (← Handlers.elabSeq henv ⟨dispatch⟩ l #[] rs body).1
   match Elab.run {} prog with
   | .error d => "elab error: " ++ d.message
   | .ok (typed, store) =>
     let st0 : LState := params.foldl (fun s (n, _) =>
       let (w, ns) := s.ns.add n; { s with ns, locals := (n, w) :: s.locals }) {}
-    match ((typed.mapM (lowerD {})).run ⟨store, {}⟩).run st0 with
+    match ((typed.mapM lowerD).run ⟨store, {}⟩).run st0 with
     | .error m => "lower error: " ++ m
     | .ok (code, _) =>
       let ps := String.join (params.map fun (n, t) => s!" (param ${n} {showVT (valType _root_.id t)})")
@@ -410,11 +412,36 @@ Numbered as in `tests/wax-full/handlers/rejects.txt`; the reference compiler rej
 #guard compile "a" [] [] [e (.tryTable none ⟨[⟨(none, .i32), l⟩], []⟩ [] (blk []))] ==
   "elab error: a `try` with block parameters is not elaborated yet (control lane)"
 
+/-! ## A catch into a block whose result is being inferred
+
+The catch's values join the block's collected exits, as a `br` does (control lane). -/
+
+#guard (match Elab.run {} (do
+      modify fun st => { st with labels := [⟨some "h", none, [], false⟩] }
+      Handlers.checkCatches henv [.catchRef (id "myexn") (id "h")]
+      let info := (← MonadState.get).labels.head!
+      let tys ← (info.collected.head!).mapM getT
+      return (info.taken, tys.toList)) with
+    | .ok ((true, [.valtype ⟨.i32, none⟩, .valtype ⟨.ref ⟨false, .exn⟩, none⟩]), _) => true
+    | _ => false)
+
 /-! ## Labels: the function's result label, and capture avoidance -/
 
--- A branch to the function's result label is its depth; other labels keep their names.
-#guard (Handlers.Ret.push { return_ := some ("f", 0) } (some (id "h"))).label (id "f") == .num 1
-#guard (Handlers.Ret.push { return_ := some ("f", 0) } (some (id "f"))).label (id "f") == .id "f"
+/-- Lower one typed instruction inside the body of a function labelled `f`. -/
+def lowerInF (i : TypedInstr) (store : Store) : Except String (List TInstr) :=
+  ((lowerD i).run ⟨store, {}⟩).run' { retLabel := some ("f", 0), labels := ["f"] }
+
+-- A catch that targets the function's result label is emitted as its depth. Catches are
+-- resolved outside their `try_table`, so the depth here is 0.
+#guard (match Elab.run {} (do
+      let rs : Array IValType := #[]
+      let _ ← Handlers.withLabel (some (id "f")) rs (pure ())
+      Handlers.withLabel (some (id "f")) rs
+        (dispatch (tryT none [] [throw "e0" []] [.catch (id "e0") (id "f"), .catchAll (id "f")]))) with
+    | .ok ((t, _), store) => match lowerInF t store with
+      | .ok [.tryTable _ _ [.catch (.id "e0") (.num 0), .catchAll (.num 0)] _] => true
+      | _ => false
+    | .error _ => false)
 -- A structured `try` inside blocks named `catch` and `join` picks fresh names.
 #guard Handlers.freshTryLabels ["catch", "join", "catch_1"] 2 == some (["catch1", "catch_11"], "join1")
 

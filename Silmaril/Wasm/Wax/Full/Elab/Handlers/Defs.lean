@@ -45,8 +45,9 @@ which is Wasm stack order. A `tryCatch` keeps the source entry types of each arm
   first. Upstream hands a method call to the struct-field path when the receiver is a struct
   with a field of that name (`method_is_struct_field`). That check is the gc lane's to make
   before it calls `elab?`.
-* `withLabel`, `branchTarget` and `elabSeq` are the block API that this lane and the
-  control lane both need. They use `State.labels` as the control lane does.
+* `withLabel`, `branchTarget` and `elabSeq` work on the control lane's `LabelInfo` and
+  `reachable`. They take the dispatcher callback, so a handler body can contain any lane's
+  instructions.
 
 ## What is not implemented here
 
@@ -62,9 +63,10 @@ These are reported as errors, never accepted:
   its consumer expects (`annotate_omitted_blocks`). Here such a block is elaborated as
   written.
 
-Divergence is tracked only at statement level (`diverges`): after a statement that cannot
-complete, the stack is polymorphic, so the values still on it are dropped and later values
-need only match a suffix of the results.
+Reachability is the control lane's `State.reachable`. `throw` and `throw_ref` clear it. A
+`try`'s end is reachable when its body or one of its handlers completes, or when a branch
+takes its label. A catch that targets a block whose result is still being inferred
+contributes its values to that block's `collected` exits, as a `br` does.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Elab.Handlers
@@ -84,11 +86,6 @@ structure Env where
   /-- `-X custom-descriptors`. Under it, `cont.new` and `cont.bind` yield exact references. -/
   customDescriptors : Bool := false
   deriving Inhabited
-
-/-- Whether a statement cannot complete normally. -/
-def diverges {ι : Type} : InstrDesc ι → Bool
-  | .throw .. | .throwRef .. | .unreachable | .br .. | .brTable .. | .return_ .. | .tailCall .. => true
-  | _ => false
 
 /-- The dispatcher's callbacks. -/
 structure Hooks where
@@ -197,48 +194,66 @@ def nullableRef (x : Ident) : IValType := ⟨.ref ⟨true, .type_ x⟩, none⟩
 def exnRef : IValType := ⟨.ref ⟨false, .exn⟩, none⟩
 def nullExnRef : IValType := ⟨.ref ⟨true, .exn⟩, none⟩
 
-/-! ## Labels and blocks (shared with the control lane) -/
+/-! ## Labels and blocks (on the control lane's `LabelInfo` and `reachable`) -/
 
-/-- Run `k` with `label` in scope, branching to it with values of `types`. -/
+/-- Run `k` with `label` in scope, branching to it with values of `types`. Also returns
+whether a branch took the label. -/
 def withLabel {α : Type} (label : Option Label) (types : Array IValType) (k : ElabM α) :
-    ElabM α := do
+    ElabM (α × Bool) := do
   let cells ← freshAll types
-  let saved := (← get).labels
-  modify fun s => { s with labels := (label.map (·.desc), cells) :: s.labels }
+  modify fun s => { s with labels := ⟨label.map (·.desc), some cells, [], false⟩ :: s.labels }
   let r ← k
-  modify fun s => { s with labels := saved }
-  return r
+  let taken := match (← get).labels with
+    | i :: _ => i.taken
+    | [] => false
+  modify fun s => { s with labels := s.labels.tail }
+  return (r, taken)
 
-/-- `branch_target`: the types a branch to `l` carries. -/
-def branchTarget (l : Label) : ElabM (Array IValType) := do
-  match (← get).labels.find? (·.1 == some l.desc) with
+/-- The innermost label named `l`, and its position. -/
+def findLabel (l : Label) : ElabM (Nat × LabelInfo) := do
+  let labels := (← get).labels
+  match labels.findIdx? (·.name == some l.desc) with
+  | some k => return (k, labels[k]!)
   | none => fail l.loc s!"The label '{l.desc}' is not bound."
-  | some (_, cells) => cells.mapM fun c => do
+
+def markTaken (k : Nat) (info : LabelInfo) : ElabM Unit :=
+  modify fun s => { s with labels := s.labels.set k { info with taken := true } }
+
+/-- `branch_target`: the declared types a branch to `l` carries; the label is marked
+taken. A label whose types are still being inferred cannot be read. -/
+def branchTarget (l : Label) : ElabM (Array IValType) := do
+  let (k, info) ← findLabel l
+  let some cells := info.targets
+    | fail l.loc s!"the type of label '{l.desc}' is still being inferred; annotate its block"
+  markTaken k info
+  cells.mapM fun c => do
     match ← getT c with
     | .valtype t => pure t
-    | _ => fail l.loc s!"the type of label '{l.desc}' is still being inferred (control lane)"
+    | _ => fail l.loc s!"the type of label '{l.desc}' is not settled"
 
-/-- The body of a block entered with `params` on the stack that completes with `results`.
-The label is pushed by the caller. -/
+/-- The body of a block entered with `params` on the stack that completes with `results`
+(upstream `block`), with the label pushed by the caller. As in the control lane, values
+are stacked only while the code is reachable, and an unreachable end is not checked.
+Returns whether the end is reachable. -/
 def elabSeq (env : Env) (h : Hooks) (loc : Loc) (params results : Array IValType)
-    (body : List (Instr Loc)) : ElabM (List TypedInstr) := withScope do
+    (body : List (Instr Loc)) : ElabM (List TypedInstr × Bool) := withScope do
+  modify fun s => { s with reachable := true }
   let mut stack ← freshAll params
-  let mut poly := false
   let mut out := #[]
   for i in body do
     let i' ← h.instr i
     out := out.push i'
-    if diverges i'.desc then
-      stack := #[]
-      poly := true
-    else
-      stack := stack ++ i'.info.cells
-  if stack.size > results.size then fail loc "This value remains on the stack."
-  if !poly && stack.size < results.size then
-    fail loc s!"Expecting {results.size} returned value(s) from the stack, but there are {stack.size}."
-  for (c, r) in stack.toList.zip (results.toList.drop (results.size - stack.size)) do
-    checkSub env loc c r
-  return out.toList
+    if (← get).reachable then stack := stack ++ i'.info.cells
+  let reach := (← get).reachable
+  if reach then
+    if stack.size > results.size then fail loc "This value remains on the stack."
+    if stack.size < results.size then
+      fail loc s!"Expecting {results.size} returned value(s) from the stack, but there are {stack.size}."
+    for (c, r) in stack.toList.zip results.toList do
+      checkSub env loc c r
+  return (out.toList, reach)
+
+def setReachable (b : Bool) : ElabM Unit := modify fun s => { s with reachable := b }
 
 /-! ## Exceptions -/
 
@@ -250,12 +265,19 @@ def exnPayload (env : Env) (t : Ident) : ElabM (List ValType) := do
 
 /-- One `catch` of a `try_table`: the values it delivers against its target label. -/
 def checkCatch (env : Env) (provided : Array IValType) (l : Label) : ElabM Unit := do
-  let params ← branchTarget l
-  unless provided.size == params.size do
-    fail l.loc s!"This instruction provides {provided.size} value(s) but {params.size} was/were expected."
-  for (p, e) in provided.toList.zip params.toList do
-    unless ← valSub env l.loc p e do
-      fail l.loc s!"Catching this exception provides a value of type '{showVal p.typ}' but the handler's branch target expects '{showVal e.typ}'."
+  let (k, info) ← findLabel l
+  let none := info.targets
+    | checkDeclared (← branchTarget l)
+  -- An inferring block collects the delivered values, as a branch to it does.
+  let cells ← freshAll provided
+  modify fun s => { s with labels := s.labels.set k { info with collected := cells :: info.collected, taken := true } }
+where
+  checkDeclared (params : Array IValType) : ElabM Unit := do
+    unless provided.size == params.size do
+      fail l.loc s!"This instruction provides {provided.size} value(s) but {params.size} was/were expected."
+    for (p, e) in provided.toList.zip params.toList do
+      unless ← valSub env l.loc p e do
+        fail l.loc s!"Catching this exception provides a value of type '{showVal p.typ}' but the handler's branch target expects '{showVal e.typ}'."
 
 /-- `check_trytable_catches`, in the scope outside the `try`. -/
 def checkCatches (env : Env) (catches : List Catch) : ElabM Unit :=
@@ -473,34 +495,46 @@ def elab? (env : Env) (h : Hooks) (i : Instr Loc) : Option (ElabM TypedInstr) :=
     let args' ← args.mapM h.instr
     let ps ← resolveAll tag.loc (← exnPayload env tag)
     checkOperands env tag.loc args' ps
+    setReachable false
     return mk (.throw tag args') #[]
   | .throwRef v => some do
     let v' ← h.instr v
     checkSub env v.info (← one v') nullExnRef
+    setReachable false
     return mk (.throwRef v') #[]
   | .tryTable label typ catches blk => some do
     noParams loc typ
     let rs ← resolveAll loc typ.results
-    let body ← withLabel label rs (elabSeq env h blk.loc #[] rs blk.desc)
+    let ((body, reach), taken) ← withLabel label rs (elabSeq env h blk.loc #[] rs blk.desc)
     checkCatches env catches
+    setReachable (reach || taken)
     return mk (.tryTable label typ catches ⟨body, blk.loc⟩) (← freshAll rs)
   | .try_ label typ blk catches catchAll => some do
     noParams loc typ
     let rs ← resolveAll loc typ.results
-    let body ← withLabel label rs (elabSeq env h blk.loc #[] rs blk.desc)
-    let catches' ← catches.mapM fun (tag, b) => do
+    let ((body, reach), taken) ← withLabel label rs (elabSeq env h blk.loc #[] rs blk.desc)
+    let mut out := reach || taken
+    let mut catches' := #[]
+    for (tag, b) in catches do
       let ps ← resolveAll tag.loc (← exnPayload env tag)
-      let b' ← withLabel label rs (elabSeq env h b.loc ps rs b.desc)
-      return (tag, (⟨b', b.loc⟩ : Located (List TypedInstr)))
-    let catchAll' ← catchAll.mapM fun b => do
-      let b' ← withLabel label rs (elabSeq env h b.loc #[] rs b.desc)
-      return (⟨b', b.loc⟩ : Located (List TypedInstr))
-    return mk (.try_ label typ ⟨body, blk.loc⟩ catches' catchAll') (← freshAll rs)
+      let ((b', r), t) ← withLabel label rs (elabSeq env h b.loc ps rs b.desc)
+      out := out || r || t
+      catches' := catches'.push (tag, (⟨b', b.loc⟩ : Located (List TypedInstr)))
+    let mut catchAll' := none
+    if let some b := catchAll then
+      let ((b', r), t) ← withLabel label rs (elabSeq env h b.loc #[] rs b.desc)
+      out := out || r || t
+      catchAll' := some (⟨b', b.loc⟩ : Located (List TypedInstr))
+    setReachable out
+    return mk (.try_ label typ ⟨body, blk.loc⟩ catches'.toList catchAll') (← freshAll rs)
   | .tryCatch label typ blk arms => some do
     noParams loc typ
     let rs ← resolveAll loc typ.results
-    let body ← withLabel label rs (elabSeq env h blk.loc #[] rs blk.desc)
+    let ((body, reach), taken) ← withLabel label rs (elabSeq env h blk.loc #[] rs blk.desc)
     let entries ← arms.mapM (armEntry env)
+    -- The try's end is reached by the body's completion, a branch to its label, or the
+    -- last arm's completion (each other arm completes into the next one's entry).
+    let mut out := reach || taken
     let mut arms' := #[]
     for (arm, k) in arms.zipIdx do
       let .mk tag ref _ b := arm
@@ -509,8 +543,10 @@ def elab? (env : Env) (h : Hooks) (i : Instr Loc) : Option (ElabM TypedInstr) :=
       let exits ← match entries[k + 1]? with
         | some e => resolveAll b.loc e
         | none => pure rs
-      let b' ← withLabel label rs (elabSeq env h b.loc params exits b.desc)
+      let ((b', r), t) ← withLabel label rs (elabSeq env h b.loc params exits b.desc)
+      out := out || t || (r && k + 1 == arms.length)
       arms' := arms'.push (TryCatchArm.mk tag ref entry ⟨b', b.loc⟩)
+    setReachable out
     return mk (.tryCatch label typ ⟨body, blk.loc⟩ arms'.toList) (← freshAll rs)
   | .suspend tag args => some do
     let args' ← args.mapM h.instr

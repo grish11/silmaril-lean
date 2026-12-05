@@ -17,13 +17,13 @@ public section
 
 namespace Silmaril.Wasm.Wax.Full.Lower.Handlers
 
-theorem readCatch_lowerCatch (ret : Ret) (h : ret.return_ = none) (c : Catch) :
-    readCatch (lowerCatch id ret c) = some (eraseCatch c) := by
-  cases c <;> simp [lowerCatch, Ret.label, h, readCatch, readId, eraseCatch, eraseId, index]
+theorem readCatch_lowerCatch (st : LState) (h : st.retLabel = none) (c : Catch) :
+    readCatch (lowerCatch id (labelOf st) c) = some (eraseCatch c) := by
+  cases c <;> simp [lowerCatch, labelOf, h, readCatch, readId, eraseCatch, eraseId, index]
 
-theorem readOn_lowerOn (ret : Ret) (h : ret.return_ = none) (c : OnClause) :
-    readOn (lowerOn id ret c) = some (eraseOn c) := by
-  cases c <;> simp [lowerOn, Ret.label, h, readOn, readId, eraseOn, eraseId, index]
+theorem readOn_lowerOn (st : LState) (h : st.retLabel = none) (c : OnClause) :
+    readOn (lowerOn id (labelOf st) c) = some (eraseOn c) := by
+  cases c <;> simp [lowerOn, labelOf, h, readOn, readId, eraseOn, eraseId, index]
 
 /-- The labels of a structured `try` are fresh. -/
 theorem freshTryLabels_fresh {avoid : List String} {n : Nat} {arms : List String}
