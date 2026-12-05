@@ -302,4 +302,9 @@ checked lexer constructs that derivation. -/
 theorem sexpWat3_nestedAnnotation : sexpWat .core3 "(@a (b \"c\") ())" (doc []) :=
   sexpWat_of_fullExec (by decide)
 
+/-- A nested annotation inside an annotation payload is whitespace too. -/
+theorem sexpWat3_nestedAnnotationInAnnotation :
+    sexpWat .core3 "(@if (@then (f)))" (doc []) :=
+  sexpWat_of_fullExec (by decide)
+
 end Silmaril.Formats.SExpEncoding.Wat
