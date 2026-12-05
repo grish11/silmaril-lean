@@ -154,10 +154,16 @@ checked so far; the rest is planned.
     heap, so TSO-consistent total orders and SC executions differ exactly by the
     linearisation requirement.
 
+  * Two threads ([`SparcTsoSC.Concurrent`][sc-concurrent]): SC linearisations of
+    `P₁ ∥ P₂` are exactly shuffles of SC linearisations of `P₁` and `P₂`
+    (`par_of_mem_shuffles`, `mem_shuffles_of_par`), and `Concurrent SC.Step h l r`
+    holds iff a total order extending `chain l ∥ chain r` is TSO-consistent from `h`
+    (`concurrent_iff_tso`). Store buffering is forbidden on the SC side
+    (`sb_not_tso`) and allowed by the axioms through an order that does not extend
+    program order (`sb_tso`).
+
   Open: infinite program orders and executions; the `P_PO` denotation of §3.2
-  (`Cmd.ppo`), relating `Exec(p)` to SC runs of `p`; the two-thread `Concurrent`
-  interface (a linearisation of `ofList l ∥ ofList r` is a `shuffles l r` trace);
-  and Track A / TreeSC traces of `Silmaril.Logic.BrookesSC`, whose
+  (`Cmd.ppo`), relating `Exec(p)` to SC runs of `p`; and Track A / TreeSC traces of `Silmaril.Logic.BrookesSC`, whose
   `Concrete.Store.step` is a separate SC store with mutexes and per-cell value
   types (not yet related). Neither the axioms nor `SC.Step` has read-modify-write.
 * **Operational FIFO TSO.** Per-thread FIFO buffers in
@@ -176,3 +182,4 @@ checked so far; the rest is planned.
 [sc-thms]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/Thms.lean
 [buffered-defs]: ../../Silmaril/Semantics/SparcTso/Buffered/Defs.lean
 [buffered-thms]: ../../Silmaril/Semantics/SparcTso/Buffered/Thms.lean
+[sc-concurrent]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/Concurrent/Thms.lean
