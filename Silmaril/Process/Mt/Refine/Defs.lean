@@ -45,7 +45,8 @@ different kind of arrow (not given here).
   The plain step is matched by TSO's buffered commit followed by flushing that thread's buffer.
   `ScOk` is a condition on the **ISA's** access lists, not on the program: it is what
   `Drf/Proc`'s `EvLocal` (exact write sets) gives for steps whose writes do not overlap in a
-  conflicting way. For `Str9FsXN` it is open (`Task.x86Acc`).
+  conflicting way. For the x86 ISA it is proved, with the access lists of `X86.accOf`:
+  `Mt/X86/Acc/Thms` (`plainOk_scOk`, `tso_safe_sc_x86`).
 
 So `tso` is the permissive model and `sc` the strict one: safety of the TSO process pulls back
 to the SC process. The converse is false without race freedom (the store-buffering litmus test
@@ -63,8 +64,6 @@ permissive multithreaded model back to the single-threaded process.
 
 ## Open (not stated as tasks here)
 
-* `UIsa.PlainOk ScOk (X86.mtX X)`: should follow from exact access lists (`Drf/Proc`'s
-  `EvLocal`, open for `Str9FsXN` as `Task.x86Acc`), since `Memory.bytes` is extensional.
 * Reflection along `scTso` (a TSO fault comes from an SC fault, and TSO runs are matched by SC
   runs) is false in general and is the DRF-SC theorem `Task.drfSc` under `RaceFree`; with it,
   `Csl/Proc`'s thread-modular SC adequacy would transfer to TSO through `safe_reflect`.
