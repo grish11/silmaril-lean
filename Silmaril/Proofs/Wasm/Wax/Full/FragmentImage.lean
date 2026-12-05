@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Wasm.Wax.Full.Fragment.Defs
 public import Silmaril.Wasm.Wax.Full.Relocate.Defs
+import Silmaril.Proofs.Wasm.Wax.Full.Fragment
 
 public section
 
@@ -518,9 +519,11 @@ theorem reloc_moduleField (l : Loc) (f : Full.ModuleField Loc) (u : Wax.Field)
   case global x m t init as a h1 b h2 c h3 =>
     simp [relocField, embedField, reloc_optVal l _ _ h1, reloc_instr l _ _ h2,
       reloc_attributes l _ _ h3, ident]
-  case import_ m d a h => simp [relocField, embedField, reloc_importDecl l _ _ h]
-  case importGroup m ds a h =>
-    simp [relocField, embedField, mapM_some_map (reloc_importDecl l) _ _ h]
+  case import_ mod m hm a h =>
+    simp [relocField, embedField, reloc_importDecl l _ _ h, moduleBytes_of_moduleText hm]
+  case importGroup mod m hm a h =>
+    simp [relocField, embedField, mapM_some_map (reloc_importDecl l) _ _ h,
+      moduleBytes_of_moduleText hm]
 
 
 /-- **Relocation after retraction is the inclusion** (modules). -/
