@@ -147,6 +147,12 @@ These are upstream limitations, and the lane keeps them:
   receivers get.
 - The pre-0.3 positional immediates are rejected.
 
+Outside this lane's scope: the SIMD **value** intrinsics. That is, `v128::const_<shape>`,
+`v128::bitselect` (`type_simd_free_intrinsic_call`) and the vector-op methods such as
+`v.add_i32x4(w)` (`type_simd_vector_op_call`), and the numeric methods `x.rotl(y)` and
+`x.sqrt()`. They are not memory accesses, and `elab?` returns `none` for them. Their
+owner is being settled on #7730.
+
 These are not implemented here yet:
 - **Dispatcher wiring** and **`Env` population.** The wiring belongs to the dispatcher's
   owner. `Env` is filled from module fields and imports by the module lane. Until then
