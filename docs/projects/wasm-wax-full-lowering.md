@@ -992,7 +992,19 @@ One direction is checked (`Conditions.Thms`):
   `versionRegions cs` that compares with every constant as the value does;
 - `string_region_complete`: the same for strings and equality.
 
-So the enumeration misses no assignment of values. The converse, that upstream also
+So the enumeration misses no assignment of values. This is also checked for whole
+conditions, with `eval` and `scan` now structurally total:
+- `wellFormed_of_scan`: the conditions the pipeline scans are `WellFormed` against the
+  variables it collects (kinds, and the constants each variable is compared with);
+- `eval_complete`: for a `-D` assignment giving every scanned variable a value of its
+  kind, some numbered combination makes `Preprocess.evalCond` fold every well-formed
+  condition, without a diagnostic, to that combination's `eval`;
+- `configurations_complete`: after a successful exploration, a kept representative does
+  so for all the scanned conditions at once;
+- `eval_congr`: `eval` reads only the regions of the condition's variables, the interface
+  for a sound partial evaluation (the pruned search of the bounded exploration).
+
+Partial assignments, which leave conditions residual, are not covered. The converse, that upstream also
 explores every combination (including integer-free gaps, since its `Leq` theory is
 dense), rests on the theories' definitions and on the differential below.
 
@@ -1153,9 +1165,8 @@ visit order, so the theorems are about the production `collect` and `apply`:
 - `configurations_budget` and `configurations_cap`: the budget exit fires exactly past
   the budget, and the cap exit only with `cap + 1` combinations of distinct vectors.
 
-Not covered: the step from atom-level region completeness to whole conditions (`eval` is
-`partial`), parity of the representative count with upstream's runs, and the position of
-upstream's truncation. Guards on a module annotation's attributes are not visited, so
+Not covered: parity of the representative count with upstream's runs, and the position
+of upstream's truncation. (Whole-condition completeness is above.) Guards on a module annotation's attributes are not visited, so
 `apply` leaves them unchanged. No source can write one: upstream's inner-attribute
 grammar (`parser.mly` 877–883) has no guard, `Parse` matches it, and both reject
 `#![module = "m", if(a)]` (`Conditions.Traversal.Tests`). Instruction-hint guards are
