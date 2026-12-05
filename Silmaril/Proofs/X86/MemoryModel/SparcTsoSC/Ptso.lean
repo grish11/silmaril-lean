@@ -5,6 +5,7 @@ public import Silmaril.Proofs.X86.MemoryModel.SparcTsoSC.ProgramOrder
 public import Silmaril.Proofs.X86.MemoryModel.SparcTsoSC.Fifo
 public import Silmaril.Proofs.X86.MemoryModel.SparcTsoFifo.Denotation
 public import Silmaril.Semantics.SparcTso.Buffered.Thms
+public import Silmaril.Semantics.Pomset.Thms
 
 /-!
 # SC runs as immediately flushed `P_TSO` linearisations: proofs
@@ -19,8 +20,7 @@ namespace Silmaril.X86.MemoryModel.SparcTsoSC.Proofs
 
 open Silmaril.Semantics Silmaril.Semantics.SparcTso Silmaril.X86.MemoryModel.SparcTsoSC
 open Silmaril.Memory (shuffles)
-open Silmaril.Proofs.X86.MemoryModel.SparcTsoFifo
-  (lin_of_iso lin_single_self lin_seq_append lin_bufPomset_self)
+open Silmaril.Proofs.X86.MemoryModel.SparcTsoFifo (lin_bufPomset_self)
 
 universe u v w
 
@@ -103,13 +103,13 @@ theorem lin_par_of_mem_shuffles {t : List α} :
     · cases h
     · cases h
       obtain ⟨m, hl, hmin, h'⟩ := lin_uncons hP
-      refine lin_cons (.inl m) ?_ hl (lin_of_iso (ih h' hQ ht) (eraseLeft m).symm)
+      refine lin_cons (.inl m) ?_ hl (Pomset.IsLinearization.of_iso (ih h' hQ ht) (eraseLeft m).symm)
       rintro (b | b) hb
       · exact hmin b hb
       · exact hb
     · cases h
       obtain ⟨m, hl, hmin, h'⟩ := lin_uncons hQ
-      refine lin_cons (.inr m) ?_ hl (lin_of_iso (ih hP h' ht) (eraseRight m).symm)
+      refine lin_cons (.inr m) ?_ hl (Pomset.IsLinearization.of_iso (ih hP h' ht) (eraseRight m).symm)
       rintro (b | b) hb
       · exact hb
       · exact hmin b hb
@@ -175,7 +175,7 @@ theorem single_trace {a : Act Addr Val} {es : List Ev}
 /-- `[];P;[]`, `[];P` and the like have the linearisations of `P`. -/
 theorem lin_empty_seq {P : TPomset Addr Val} {Λ : List (Act Addr Val)}
     (h : P.IsLinearization Λ) : (Pomset.seq (Buf.pomset []) P).IsLinearization Λ :=
-  lin_seq_append (lin_bufPomset_self []) h
+  Pomset.IsLinearization.seq_append (lin_bufPomset_self []) h
 
 variable [DecidableEq Addr]
 
@@ -188,14 +188,14 @@ theorem vexp_pb : ∀ (e : VExp Addr Val) {Q : TPomset Addr Val} {v : Val} {es :
     obtain ⟨rfl, rfl⟩ := hQ
     obtain ⟨e, rfl, he⟩ := single_trace L
     obtain ⟨t, rfl⟩ := eventAct_eq_skip.mp he
-    exact ⟨_, rfl, lin_single_self _⟩
+    exact ⟨_, rfl, Pomset.isLinearization_single _⟩
   | .var x, Q, v, es, hQ, L => by
     obtain ⟨u, hu⟩ := hQ
     simp only [Prod.mk.injEq] at hu
     obtain ⟨rfl, rfl⟩ := hu
     obtain ⟨e, rfl, he⟩ := single_trace L
     obtain ⟨t, rfl⟩ := (eventAct_eq_read (e := e)).mp he
-    exact ⟨_, ⟨_, .inr (Buf.lookup_nil x), rfl⟩, lin_single_self _⟩
+    exact ⟨_, ⟨_, .inr (Buf.lookup_nil x), rfl⟩, Pomset.isLinearization_single _⟩
   | .bin op e₁ e₂, Q, v, es, hQ, L => by
     obtain ⟨Q₁, v₁, Q₂, v₂, h₁, h₂, he⟩ := hQ
     simp only [Prod.mk.injEq] at he
@@ -206,14 +206,14 @@ theorem vexp_pb : ∀ (e : VExp Addr Val) {Q : TPomset Addr Val} {v : Val} {es :
     obtain ⟨S₁, hS₁, ⟨i₁⟩⟩ := exists_flushAround_of_pb e₁.pb hR₁
     obtain ⟨S₂, hS₂, ⟨i₂⟩⟩ := exists_flushAround_of_pb e₂.pb hR₂
     exact ⟨_, ⟨S₁, v₁, S₂, v₂, hS₁, hS₂, rfl⟩, lin_empty_seq (lin_par_of_mem_shuffles
-      (lin_of_iso hl₁ i₁.symm) (lin_of_iso hl₂ i₂.symm) (immActs_mem_shuffles ht))⟩
+      (Pomset.IsLinearization.of_iso hl₁ i₁.symm) (Pomset.IsLinearization.of_iso hl₂ i₂.symm) (immActs_mem_shuffles ht))⟩
 
 theorem vexp_pt (e : VExp Addr Val) {Q : TPomset Addr Val} {v : Val} {es : List Ev}
     (hQ : (Q, v) ∈ e.ppo) (L : SCLinearization Q es) :
     ∃ P, (P, v, []) ∈ e.pt [] ∧ P.IsLinearization (immActs es) := by
   obtain ⟨R, hR, hl⟩ := vexp_pb e hQ L
   obtain ⟨S, hS, ⟨i⟩⟩ := exists_flushAround_of_pb e.pb hR
-  exact ⟨S, hS, lin_of_iso hl i.symm⟩
+  exact ⟨S, hS, Pomset.IsLinearization.of_iso hl i.symm⟩
 
 /-- Boolean expressions. -/
 theorem bexp_pb : ∀ (b : BExp Addr Val) {Q : TPomset Addr Val} {t : Bool} {es : List Ev},
@@ -224,7 +224,7 @@ theorem bexp_pb : ∀ (b : BExp Addr Val) {Q : TPomset Addr Val} {t : Bool} {es 
     obtain ⟨rfl, rfl⟩ := hQ
     obtain ⟨e, rfl, he⟩ := single_trace L
     obtain ⟨t, rfl⟩ := eventAct_eq_skip.mp he
-    exact ⟨_, rfl, lin_single_self _⟩
+    exact ⟨_, rfl, Pomset.isLinearization_single _⟩
   | .not b, Q, t, es, hQ, L => by
     obtain ⟨Q', t', h, he⟩ := hQ
     simp only [Prod.mk.injEq] at he
@@ -250,21 +250,21 @@ theorem bexp_pb : ∀ (b : BExp Addr Val) {Q : TPomset Addr Val} {t : Bool} {es 
     obtain ⟨S₁, hS₁, ⟨i₁⟩⟩ := exists_flushAround_of_pb b₁.pb hR₁
     obtain ⟨S₂, hS₂, ⟨i₂⟩⟩ := exists_flushAround_of_pb b₂.pb hR₂
     exact ⟨_, ⟨S₁, v₁, S₂, v₂, hS₁, hS₂, rfl⟩, lin_empty_seq (lin_par_of_mem_shuffles
-      (lin_of_iso hl₁ i₁.symm) (lin_of_iso hl₂ i₂.symm) (immActs_mem_shuffles ht))⟩
+      (Pomset.IsLinearization.of_iso hl₁ i₁.symm) (Pomset.IsLinearization.of_iso hl₂ i₂.symm) (immActs_mem_shuffles ht))⟩
 
 theorem bexp_ptAt (b : BExp Addr Val) {Q : TPomset Addr Val} {t : Bool} {es : List Ev}
     (hQ : (Q, t) ∈ b.ppo) (L : SCLinearization Q es) :
     ∃ P, (P, []) ∈ b.ptAt t [] ∧ P.IsLinearization (immActs es) := by
   obtain ⟨R, hR, hl⟩ := bexp_pb b hQ L
   obtain ⟨S, hS, ⟨i⟩⟩ := exists_flushAround_of_pb b.pb hR
-  exact ⟨S, hS, lin_of_iso hl i.symm⟩
+  exact ⟨S, hS, Pomset.IsLinearization.of_iso hl i.symm⟩
 
 /-- Wrap a `P_B` result from and to the empty buffer as a `P_T` result. -/
 theorem pt_of_pb {c : Cmd Addr Val} {R : TPomset Addr Val} {Λ : List (Act Addr Val)}
     (hR : (R, []) ∈ c.pb []) (hl : R.IsLinearization Λ) :
     ∃ P, (P, []) ∈ c.pt [] ∧ P.IsLinearization Λ := by
   obtain ⟨S, hS, ⟨i⟩⟩ := exists_flushAroundCmd_of_pb c.pb hR
-  exact ⟨S, hS, lin_of_iso hl i.symm⟩
+  exact ⟨S, hS, Pomset.IsLinearization.of_iso hl i.symm⟩
 
 /-- Commands without `while`. -/
 theorem cmd_pt : ∀ (c : Cmd Addr Val), LoopFree c → ∀ {Q : TPomset Addr Val} {es : List Ev},
@@ -274,7 +274,7 @@ theorem cmd_pt : ∀ (c : Cmd Addr Val), LoopFree c → ∀ {Q : TPomset Addr Va
     subst hQ
     obtain ⟨e, rfl, he⟩ := single_trace L
     obtain ⟨t, rfl⟩ := eventAct_eq_skip.mp he
-    exact pt_of_pb rfl (lin_single_self _)
+    exact pt_of_pb rfl (Pomset.isLinearization_single _)
   | .assign x e, _, Q, es, hQ, L => by
     obtain ⟨Qe, v, hQe, rfl⟩ := hQ
     obtain ⟨l, r, rfl, ⟨Le⟩, ⟨Lw⟩⟩ := split_seq L
@@ -284,7 +284,7 @@ theorem cmd_pt : ∀ (c : Cmd Addr Val), LoopFree c → ∀ {Q : TPomset Addr Va
     have hpb : (Pomset.seq Pe (Pomset.single (.bufWrite x v)), ([] : Buf Addr Val) ++ [(x, v)]) ∈
         (Cmd.assign x e).pb [] := ⟨Pe, v, [], hPe, rfl⟩
     refine ⟨_, mem_flushAroundCmd.mpr ⟨[], [], _, _, [(x, v)], rfl, hpb, by simp, rfl⟩, ?_⟩
-    have hl := lin_seq_append (lin_empty_seq (lin_seq_append hle (lin_single_self
+    have hl := Pomset.IsLinearization.seq_append (lin_empty_seq (Pomset.IsLinearization.seq_append hle (Pomset.isLinearization_single
       (Act.bufWrite x v)))) (lin_bufPomset_self [(x, v)])
     have : immActs (l ++ [Silmaril.Memory.Event.store t x v]) =
         immActs l ++ [Act.bufWrite x v] ++
@@ -297,7 +297,7 @@ theorem cmd_pt : ∀ (c : Cmd Addr Val), LoopFree c → ∀ {Q : TPomset Addr Va
     obtain ⟨P₁, hP₁, hl₁⟩ := cmd_pt c₁ h₁ hQ₁ L₁
     obtain ⟨P₂, hP₂, hl₂⟩ := cmd_pt c₂ h₂ hQ₂ L₂
     rw [immActs_append]
-    exact pt_of_pb ⟨P₁, [], P₂, [], hP₁, hP₂, rfl⟩ (lin_seq_append hl₁ hl₂)
+    exact pt_of_pb ⟨P₁, [], P₂, [], hP₁, hP₂, rfl⟩ (Pomset.IsLinearization.seq_append hl₁ hl₂)
   | .par c₁ c₂, ⟨h₁, h₂⟩, Q, es, hQ, L => by
     obtain ⟨Q₁, hQ₁, Q₂, hQ₂, rfl⟩ := hQ
     obtain ⟨l, r, ht, ⟨L₁⟩, ⟨L₂⟩⟩ := mem_shuffles_of_par L
@@ -311,12 +311,12 @@ theorem cmd_pt : ∀ (c : Cmd Addr Val), LoopFree c → ∀ {Q : TPomset Addr Va
       obtain ⟨Pb, hPb, hlb⟩ := bexp_ptAt b hQb Lb
       obtain ⟨P₁, hP₁, hl₁⟩ := cmd_pt c₁ h₁ hQ₁ L₁
       rw [immActs_append]
-      exact pt_of_pb (.inl ⟨Pb, [], P₁, [], hPb, hP₁, rfl⟩) (lin_seq_append hlb hl₁)
+      exact pt_of_pb (.inl ⟨Pb, [], P₁, [], hPb, hP₁, rfl⟩) (Pomset.IsLinearization.seq_append hlb hl₁)
     · obtain ⟨l, r, rfl, ⟨Lb⟩, ⟨L₂⟩⟩ := split_seq L
       obtain ⟨Pb, hPb, hlb⟩ := bexp_ptAt b hQb Lb
       obtain ⟨P₂, hP₂, hl₂⟩ := cmd_pt c₂ h₂ hQ₂ L₂
       rw [immActs_append]
-      exact pt_of_pb (.inr ⟨Pb, [], P₂, [], hPb, hP₂, rfl⟩) (lin_seq_append hlb hl₂)
+      exact pt_of_pb (.inr ⟨Pb, [], P₂, [], hPb, hP₂, rfl⟩) (Pomset.IsLinearization.seq_append hlb hl₂)
   | .whileDo _ _, h, _, _, _, _ => h.elim
 
 /-- The construction theorem on SC runs, with the machine run and the erasure. -/
