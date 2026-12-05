@@ -55,9 +55,10 @@ the buffered TSO denotation.
   `SkipEquiv`; it is not claimed transitive because `SkipEquiv` is not. The
   associativity, commutativity and `if` laws hold for `CmdEquiv`. The unit laws
   for `skip` and the `while` unfolding add a `δ` (`P_B_L(skip) = {({δ}, L)}`, and
-  the unfolded `else skip` branch). The unit laws are proved for `CmdEquivSkip`
-  and shown to fail for `CmdEquiv` (`skip;skip` has a two-event pomset where
-  `skip` has only one-event ones). The `while` unfolding is not formalized yet.
+  the unfolded `else skip` branch). The unit laws and the `while` unfolding are
+  proved for `CmdEquivSkip` and shown to fail for `CmdEquiv` (`skip;skip` and the
+  unfolding of `while false do c` have two-event pomsets where the other side
+  has only one-event ones).
   `skip ∥ c ≢ c` is checked under both readings.
 * Global states. The paper's `Σ_PO = Loc ⇀_fin V` are finite partial maps; the
   initial state `σ` of `TsoConsistent` is an arbitrary `Loc → Option Val`. Every
@@ -78,7 +79,7 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 4 | Laws used implicitly: `∥` comm/assoc/unit; concatenation assoc/unit; congruence | 3 | `parComm`, `parAssoc`, `parEmpty`, `emptyPar`, `parCongr`, `concatAssoc`, `concatEmpty`, `emptyConcat`, `concatCongr` | done |
 | 4a | `;` versus concatenation; `;` assoc/unit/congruence for finite and infinite operands | 3 | `seqOfFinite`, `seqOfInfinite`, `seqAssoc`, `seqEmpty`, `emptySeq`, `seqCongr` | done |
 | 5 | Finite height preserved by compositions | 2, 3 | `FiniteHeight.of_iso/par/concat/seq/induced/omegaSeq` | done |
-| 5a | ω-fold sequential composition (for `I^ω`) | 3 | `omegaConcat`, `omegaSeq` | done |
+| 5a | ω-fold sequential composition (for `I^ω`) and its one-step unfolding | 3 | `omegaConcat`, `omegaSeq`, `omegaSeqUnfold` | done |
 | 6 | Lists as linear pomsets; linearisations `Lin(P)` | 1 | `ofList`, `isLinear_ofList`, `IsLinearization` | done (defs) |
 | 7 | Actions `A_w`, `A_r`, `δ`, `A_b`; Def. 2.2 program order | 2 | `SparcTso.Act`, `Act.IsPo`, `ProgramOrder` | done |
 | 8 | Def. 2.3 TSO-consistency, axioms O, Va, Vb, Vc, L, S, F, J | 2, 7 | `AxO` … `AxJ`, `TsoConsistent`, `TsoConsistentSome` | done |
@@ -94,7 +95,7 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 15b | §3.3 example `P_T_L(x)` for `L = [x:=3, y:=2]`; TSO pomset of `x := 1` | 15 | `Example33.*` | done |
 | 16 | §3.3.1 laws needing only isomorphism: `;` assoc., `∥` comm./assoc., `if` distributes over `;`; `skip ∥ c ≢ c` | 15 | `CmdEquiv`, `CmdEquiv.seq_assoc/par_comm/par_assoc/ite_seq`, `Cmd.pt_seq_kequiv`, `not_cmdEquiv_skip_par`, `not_cmdEquivSkip_skip_par` | done |
 | 16a | §3.3.1 `skip;c ≡ c ≡ c;skip`: hold up to `δ`-identification, fail up to isomorphism alone | 14, 15 | `CmdEquivSkip.skip_seq/seq_skip`, `not_cmdEquiv_skip_skip`, `Cmd.pt_nonempty`; `δ`-deletion calculus `deletesSkips_seq/concat/iso_left/iso_right` | done |
-| 16b | §3.3.1 `while b do c ≡ if b then (c; while b do c) else skip` | 14, 15 | — | open |
+| 16b | §3.3.1 `while b do c ≡ if b then (c; while b do c) else skip`: holds up to `δ`-identification, fails up to isomorphism alone | 14, 15, 5a | `CmdEquivSkip.while_unfold`, `Cmd.pt_while_kequiv`, `not_cmdEquiv_while_false`, `Pomset.omegaSeqUnfold` | done |
 | 17 | §3.4 buffered states `Σ`, `≈`, footprints of actions, `◁`, `⟦Λ⟧*`, `ζ`, Prop. 3.8 `∥`, Prop. 3.9 ([footprint page](sparc-tso-footprints.md)) | 7 | `BState`, `BEntry`, `Act.footprint`, `seqFp`, `envFp`, `BState.Zeta`, `parFp`, `seqFp_assoc`, `mem_envFp_iff` | done |
 | 18 | Def. 3.4 footprint `⟦P⟧_Λ` (Act/Seq/Par), `Γ(P)` ([footprint page](sparc-tso-footprints.md)) | 6, 17 | `Gamma`, `FP`, `pomsetFp`, `pomsetFp_single` | done |
 | 19 | Props. 3.5, 3.6, 3.10, 3.11, 3.15, Cors. 3.7, 3.12, 3.14, 3.16, Lemma 3.13 (SP shape, decomposition, characteristic, differential, read-off values) ([footprint page](sparc-tso-footprints.md)) | 18 | `SP.of_pomsetFp_nonempty` (Prop. 3.5), `FP.iso_iff` | partial (Prop. 3.5 done) |
