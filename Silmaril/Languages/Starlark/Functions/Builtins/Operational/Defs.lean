@@ -26,6 +26,7 @@ public import Silmaril.Languages.Starlark.Lists.GoSet.Pop.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Union.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Intersection.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Difference.Operational.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.SymmetricDifference.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Iteration.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Operational.Defs
 
@@ -482,6 +483,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       GoSet.Discards state address key out → Invokes state (.setDiscard address) ⟨[key], []⟩ out
   | setClear {address : Address} {out : Outcome Lists.Value} :
       GoSet.Clears state address out → Invokes state (.setClear address) ⟨[], []⟩ out
+  | setSymmetricDifference {address : Address} {operand : Lists.Value} {out : Outcome Lists.Value} :
+      GoSet.SymmetricDifferences state address operand out → Invokes state (.setSymmetricDifference address) ⟨[operand], []⟩ out
   | setDifference {address : Address} {operand : Lists.Value} {out : Outcome Lists.Value} :
       GoSet.Differences state address operand out → Invokes state (.setDifference address) ⟨[operand], []⟩ out
   | setIntersection {address : Address} {operand : Lists.Value} {out : Outcome Lists.Value} :

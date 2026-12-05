@@ -291,7 +291,7 @@ A saved method and other aliases see the same cell; exporting the method
 also freezes its receiver. The opt-in flag still only gates resolution of
 the stock `set` name. `.add` on a non-set receiver is a missing attribute;
 the checked set method surface is `add`, `discard`, `remove`, `clear`, `pop`,
-`union`, `intersection`, and `difference`.
+`union`, `intersection`, `difference`, and `symmetric_difference`.
 
 The ordinary call path evaluates the callee and then the admitted arguments
 and spreads. Their faults win over builtin checks. `add` rejects keywords,
@@ -551,6 +551,41 @@ allocates nothing and keeps prior operand effects without publication. This
 adds no zero-argument case, other iterable support, operator, key family, or
 default provisioning.
 [Rules and proof](../../Silmaril/Languages/Starlark/Lists/GoSet/Difference/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#bound-setdifference)
+
+### Bound `set.symmetric_difference`
+
+After normal callee and argument/spread evaluation, the pinned method
+rejects keywords, requires exactly one positional argument, then checks
+iterable type. It acquires the operand iterator and defers its cleanup,
+clones the receiver in insertion order, then toggles each yielded key:
+delete an existing equal key or append the actual yielded value on a miss.
+With a set operand there is one visit per key. Receiver-only survivors keep
+receiver order and representations, followed by operand-only values in
+operand order and representations. Equal keys, even with different stored
+representations, disappear from both sides. Reversal can change order, and
+self-difference yields a fresh mutable empty set.
+[Pinned wrapper](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2343-L2356) · [Pinned toggle](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1384-L1397)
+
+The checked method requires an exact reached set, checks its typed cell
+before the receiver's, and validates the receiver and operand scalar
+snapshots in that order (at most 1,024 members each). It selects the two
+stable disjoint subsequences by scalar code, then uses detached ordered
+collection. It refuses a distinct **final** result over 1,024 members, not
+an intermediate toggle count or the sum of both input lengths. Success
+appends exactly one fresh mutable set, even with empty, frozen, aliased,
+or actively iterated inputs. Failure appends nothing. Neither operand nor
+the caller's iterator stack is changed, and earlier call-operand effects
+are retained on failure without module publication. `symmetricDifferences_iff`
+proves exact operational and denotational agreement.
+
+Go's wider iterable toggles are not admitted: repeated list keys can delete
+then reinsert with new position and representation. On an initially empty
+clone, `Delete` skips hashing; the wrapper's loop ignores the ensuing insert
+error, whose insertion attempt initializes the table. Thus one unhashable
+list item can be skipped, but the next such item faults on deletion. These
+are differential controls only. No operators, other iterable access, key
+families, or default provisioning are added.
+[Rules and proof](../../Silmaril/Languages/Starlark/Lists/GoSet/SymmetricDifference/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#bound-setsymmetric_difference)
 
 ### Ordered set text
 

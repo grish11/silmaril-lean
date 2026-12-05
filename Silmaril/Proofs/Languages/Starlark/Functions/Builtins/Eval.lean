@@ -9,6 +9,7 @@ import Silmaril.Languages.Starlark.Lists.GoSet.Pop.Thms
 import Silmaril.Languages.Starlark.Lists.GoSet.Union.Thms
 import Silmaril.Languages.Starlark.Lists.GoSet.Intersection.Thms
 import Silmaril.Languages.Starlark.Lists.GoSet.Difference.Thms
+import Silmaril.Languages.Starlark.Lists.GoSet.SymmetricDifference.Thms
 public import Silmaril.Languages.Starlark.Functions.Builtins.Operational.Defs
 import Silmaril.Languages.Starlark.Lists.Iteration.Thms
 import Silmaril.Languages.Starlark.Binary64.Thms
@@ -262,6 +263,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | setUnionZero ran | setUnionOne ran => exact (GoSet.unions_iff ..).mp ran
   | setIntersection ran => exact (GoSet.intersections_iff ..).mp ran
   | setDifference ran => exact (GoSet.differences_iff ..).mp ran
+  | setSymmetricDifference ran => exact (GoSet.symmetricDifferences_iff ..).mp ran
   | listAppend ran => exact (appends_iff_appendAt ..).mp ran
   | listExtend ran => exact (extends_iff_extendAt ..).mp ran
   | listPopLast ran | listPopAt ran => exact (listPops_iff_popListAt ..).mp ran
@@ -441,6 +443,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | setUnion => exact .setUnionOne ((GoSet.unions_iff ..).mpr rfl)
         | setIntersection => exact .setIntersection ((GoSet.intersections_iff ..).mpr rfl)
         | setDifference => exact .setDifference ((GoSet.differences_iff ..).mpr rfl)
+        | setSymmetricDifference => exact .setSymmetricDifference ((GoSet.symmetricDifferences_iff ..).mpr rfl)
         | range => exact .rangeOne
         | any => exact .any (quantifies_quantify .any true state value)
         | all => exact .all (quantifies_quantify .all false state value)
