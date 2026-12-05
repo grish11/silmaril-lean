@@ -3123,15 +3123,28 @@ The continuation cannot jump back to its own label.
          arbitrary `a`, `b` (`pair_mk`, `denote_pair`). The `let₂`
          environment repacking is the native associator, then the whiskered
          inverse associator (`map_envPairHom`, `denote_let₂`).
-       Still needed for `TypingCoherent` and the reflection bridge:
-       - the `case` case (with the inverse value distributor and the inverse
-         coproduct comparison of `J`);
-       - the canonical packing `pack : Tm ν Φ n → Tm Empty Φ 1` (bound
-         variables by `boundVarTm`, free names by their context paths) and
-         `denote d = [pack t]` by induction on derivations. `TypingCoherent`
-         follows, since the right side does not depend on `d`;
-       - then reflection: relate the satisfied refinements of this model to
-         `classLe` on packed terms.
+       - contextual `case`
+         ([`caseWithContext_native`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/NativeCase/Thms.lean)):
+         `caseWithContext J (s ≫ J ci) l r = bind J s (δ⁻¹ ≫ case x l r)`.
+         Both sides evaluate the scrutinee once and pass the same kept
+         environment to the selected branch. The inverse value distributor,
+         after the coproduct comparisons, is the native inverse distributor
+         (`denote_case`).
+       Still needed for `TypingCoherent`:
+       - the canonical packing `pack Γ β : Tm ν Φ n → Tm Empty Φ 1`, the
+         simultaneous substitution of the environment projection paths (bound
+         index `i` by `boundVarTm i`, a visible free name by its path through
+         the nested pairs of `Γ`; the empty context is `unit`), with typing
+         `HasType Γ β t A → HasType [env Γ β] (pack t) A`;
+       - `denote d = [pack t]` by induction on derivations, including the
+         binder forms `let₁`, `let₂` and `case`, whose bodies are packed for
+         the extended environment. `TypingCoherent` follows, since the right
+         side does not depend on `d`.
+       Reflection is a separate statement, not a consequence of coherence: the
+       unpacking round trip `t ~ pack t` read back through the environment
+       (for closed `t` at `β = [A]`, `pack t` is `t` precomposed with the
+       pure isomorphism `A ≅ unit ⊗ (unit ⊗ A)`), so that model satisfaction
+       of `t ≤ u` is `classLe` on `t`, `u`.
        Still needed:
        - the denotation of derivations (above);
        - reflection at arbitrary contexts;
