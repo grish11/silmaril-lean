@@ -44,6 +44,35 @@ theorem enabledFrom_iff (binds : List (Resolution.BindingId × ScopedExpr signat
         (fun _ => (Operations.base (fragment := fragment) I.data).enum []) s) u :=
   I.booleans.holds_ofProp _
 
+/-- The test of a replayed WF is the replayed `ENABLED ⟨q⟩_homeObs` at the same
+host state; its actual steps are those of the substituted `p` and `obs`. -/
+theorem toFormulaIn_weakFairFrom {S : Type u} (binds : List (Resolution.BindingId × ScopedExpr signature fragment))
+    (q : Predicate signature fragment) (homeObs : Observation signature fragment)
+    (witnesses : Witnesses V) (read : S → State V) :
+    (Form.weakFairFrom p obs binds q homeObs).toFormulaIn I ρ witnesses read =
+      .weakFairWhen (p.actionIn I ρ witnesses read) (obs.evalIn I ρ witnesses read) fun s =>
+        ((q.bracket .angle homeObs).enabledFrom binds).actionIn I ρ witnesses read s s := by
+  simp only [Form.toFormulaIn, actionIn_enabledFrom]
+  exact congrArg _ (funext fun _ => propext (exists_congr fun _ => (I.booleans.holds_ofProp _).symm))
+
+/-- When the substituted action and subscript are the home ones read through the
+state map `g` of `binds`, the replayed WF is `Formula.weakFairFrom g`. This is a
+hypothesis, discharged per definition: substitution is not assumed to commute
+with lowering. -/
+theorem toFormulaIn_weakFairFrom_of_agree {S : Type u}
+    (binds : List (Resolution.BindingId × ScopedExpr signature fragment))
+    (q : Predicate signature fragment) (homeObs : Observation signature fragment)
+    (witnesses : Witnesses V) (read : S → State V)
+    (hp : p.actionIn I ρ witnesses read =
+      (q.actionWith I ρ witnesses).comap fun s => substituteState binds I ρ witnesses (read s))
+    (hobs : obs.evalIn I ρ witnesses read =
+      fun s => homeObs.evalWith I ρ witnesses (substituteState binds I ρ witnesses (read s))) :
+    (Form.weakFairFrom p obs binds q homeObs).toFormulaIn I ρ witnesses read =
+      .weakFairFrom (fun s => substituteState binds I ρ witnesses (read s))
+        (q.actionWith I ρ witnesses) (homeObs.evalWith I ρ witnesses) := by
+  simp only [Form.toFormulaIn, hp, hobs]
+  rfl
+
 /-- `p \cdot q` holds iff one intermediate valuation of every flexible
 declaration ends a `p` step and starts a `q` step. -/
 theorem compose_iff (q : Predicate signature fragment) :

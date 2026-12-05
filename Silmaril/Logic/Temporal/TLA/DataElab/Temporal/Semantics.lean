@@ -173,6 +173,14 @@ inductive Form (signature : ExternalSignature) (fragment : Fragment := .core) wh
   | alwaysBracket (p : Predicate signature fragment) (obs : Observation signature fragment)
   | eventuallyAngle (p : Predicate signature fragment) (obs : Observation signature fragment)
   | fairness (kind : Surface.Fairness) (p : Predicate signature fragment) (obs : Observation signature fragment)
+  /-- `I!WF_e(A)` under INSTANCE replay (book §§16.2.4, 17.8). Instantiation does not
+  distribute over WF. `p` and `obs` are `A` and `e` with every home variable
+  substituted; they read the actual host steps of `□◇⟨A⟩_e`. `q` and `homeObs` are `A`
+  and `e` over home coordinates. Their `⟨q⟩_homeObs` is the operand of the replayed
+  `ENABLED`, tested from `substituteState binds` as `Predicate.enabledFrom` does. -/
+  | weakFairFrom (p : Predicate signature fragment) (obs : Observation signature fragment)
+      (binds : List (BindingId × ScopedExpr signature fragment)) (q : Predicate signature fragment)
+      (homeObs : Observation signature fragment)
 
 def Form.binaryFormula {S : Type u} (op : Logic) (p q : Formula S) : Formula S :=
   match op with
@@ -216,6 +224,10 @@ noncomputable def Form.toFormulaIn {S : Type u} (form : Form signature fragment)
   | .eventuallyAngle p obs => .eventuallyAngle (p.actionIn I ρ witnesses read) (obs.evalIn I ρ witnesses read)
   | .fairness .weak p obs => .weakFair (p.actionIn I ρ witnesses read) (obs.evalIn I ρ witnesses read)
   | .fairness .strong p obs => .strongFair (p.actionIn I ρ witnesses read) (obs.evalIn I ρ witnesses read)
+  | .weakFairFrom p obs binds q homeObs =>
+    .weakFairWhen (p.actionIn I ρ witnesses read) (obs.evalIn I ρ witnesses read) fun s =>
+      ((q.actionWith I ρ witnesses).angle (homeObs.evalWith I ρ witnesses)).enabled
+        (substituteState binds I ρ witnesses (read s))
 termination_by structural form
 
 noncomputable def Form.junctionFormulaIn {S : Type u} (kind : Surface.Junction) (items : List (Form signature fragment))

@@ -12,7 +12,7 @@ in Lean. See `docs/projects/tla.md` for the fragments and semantic contracts.
 
 namespace Silmaril.Logic.Temporal.TLA
 
-universe u v
+universe u v w
 
 variable {S : Type u} {V : Type v}
 
@@ -151,6 +151,20 @@ def leadsTo (p q : Formula S) : Formula S := .always (imp p (eventually q))
 def weakFair {V : Type u} (A : Action S) (f : StateExpr S V) : Formula S :=
   let disabled := Formula.state fun s => ¬ (A.angle f).enabled s
   disj (.always (eventuallyAngle A f)) (.always (eventually disabled))
+
+/-- `WF_f(A)` with the enabledness test of `⟨A⟩_f` supplied as a state predicate:
+repeatedly take an angle step or repeatedly fail the test. `weakFair A f` is the
+case `(A.angle f).enabled` (`Formula.weakFair_eq_weakFairWhen`). -/
+def weakFairWhen {V : Type u} (A : Action S) (f : StateExpr S V) (enabled : StatePred S) : Formula S :=
+  disj (.always (eventuallyAngle A f)) (.always (eventually (.state fun s => ¬ enabled s)))
+
+/-- `I!WF_f(A)` (book §§16.2.4, 17.8) for a home action `A` and subscript `f`, read
+through the state map `g`. Its angle steps are host steps whose images are
+`⟨A⟩_f` steps. Its enabledness test is the replayed `ENABLED ⟨A⟩_f`, whose
+successor ranges over the whole home space at `g s`, not over images of `g`. -/
+def weakFairFrom {W : Type w} {V : Type u} (g : S → W) (A : Action W) (f : StateExpr W V) :
+    Formula S :=
+  weakFairWhen (A.comap g) (fun s => f (g s)) fun s => (A.angle f).enabled (g s)
 
 /-- `SF_f(A)`: repeatedly take an angle step or eventually stay disabled. -/
 def strongFair {V : Type u} (A : Action S) (f : StateExpr S V) : Formula S :=
