@@ -430,10 +430,10 @@ python3 -I tests/wax-full/harness.py candidate --compiler .lake/build/bin/wax-fu
 
 | | cases |
 | --- | --- |
-| tested (in profile) | 399 |
-| agree with the reference on every check | 378 |
+| tested (in profile) | 403 |
+| agree with the reference on every check | 382 |
 | expected failures, listed with reasons in `tests/wax-full/xfail/wax-full-lean.txt` | 21 |
-| unsupported, never counted as passing | 11 |
+| unsupported, never counted as passing | 7 |
 
 The 21 expected failures are all `wat` checks of cases whose `family.toml` declares a
 WAT limit: the reference's own WAT fails the same reassembly check. In 19 of them the
@@ -446,8 +446,12 @@ recorded.
 
 The unsupported cases by owner:
 - **`br_table`, `dispatch` and `match`, 5:** #7921.
-- **`#[if]` fields, 4.**
 - **Continuation ascriptions (handlers), 2.**
+
+Unresolved conditionals (`#[if]` that `-D` leaves open) are not lowered yet. For binary
+output the reference always rejects them (`Conditional_in_binary`, after typing every
+configuration), so the pipeline gives that rejection. As WAT they are reported as
+unsupported.
 
 No case is accepted that the reference rejects, and no emitted binary fails validation.
 The runs that exposed such cases led to:

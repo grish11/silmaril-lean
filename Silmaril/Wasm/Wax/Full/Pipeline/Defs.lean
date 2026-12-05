@@ -80,9 +80,23 @@ def moduleOptions (o : Options) : Lower.ModuleOptions :=
 def resolveOptions (o : Options) : Resolve.Options :=
   { compactImports := o.featureEnabled .compactImportSection }
 
+/-- `Text_to_binary.Conditional_in_binary`. The reference types every configuration of a
+module whose conditionals `-D` leaves unresolved, then refuses to emit them in binary:
+such a module is always rejected for binary output. The lowering does not handle
+conditionals yet, and reports the first one it meets as unsupported, owned by the
+module (conditional-compilation) lane. For binary output that report is replaced by the
+reference's verdict, a rejection. A type error met before the conditional is reported
+as itself, also a rejection. -/
+def conditionalInBinary : Error → Error
+  | .unsupported "module" m =>
+    if (m.splitOn "conditional").length > 1 then
+      .resolve "Conditional annotations cannot be emitted to the WebAssembly binary format."
+    else .unsupported "module" m
+  | e => e
+
 /-- Steps 2–3 on a parsed module. -/
 def toOutput (o : Options) (m : Module Loc) : Except Error Output := do
-  let t ← (Lower.lowerModule m (moduleOptions o)).mapError classify
+  let t ← (Lower.lowerModule m (moduleOptions o)).mapError (conditionalInBinary ∘ classify)
   (Resolve.module_ (resolveOptions o) t).mapError .resolve
 
 /-- Steps 2 and 4 (WAT) on a parsed module. -/

@@ -28,9 +28,17 @@ def run (src : String) : String :=
 #guard run "#[export = \"add\"]\nfn add(x: i32, y: i32) -> i32 { x + y; }\n" ==
   "0061736d0100000001070160027f7f017f030201000707010361646400000a09010700200020016a0b0018046e616d6501060100036164640209010002000178010179"
 
--- A construct not lowered yet is reported as unsupported, naming its owner.
+-- An unresolved conditional cannot be emitted in binary: the reference's rejection
+-- (`conditional/unresolved-binary`). As WAT it is not lowered yet, so it is unsupported.
 #guard match compile {} "#[if(debug)] { fn f() {} }".toUTF8 with
-  | .error (.unsupported _ _) => true
+  | .error (.resolve m) => m == "Conditional annotations cannot be emitted to the WebAssembly binary format."
+  | _ => false
+#guard match compileWat {} .wax "#[if(debug)] { fn f() {} }".toUTF8 with
+  | .error (.unsupported "module" _) => true
+  | _ => false
+-- With `-D`, the conditional is resolved before lowering.
+#guard match compile { defines := [("debug", .bool true)] } "#[if(debug)] { fn f() {} }".toUTF8 with
+  | .ok _ => true
   | _ => false
 
 -- A type error is a rejection, not unsupported.
