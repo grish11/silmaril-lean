@@ -1,0 +1,87 @@
+module
+
+public import Silmaril.Logic.Temporal.TLA.Smt.Integer.Leaf.Defs
+public import Silmaril.Logic.Temporal.TLA.Smt.Integer.Thms
+import Silmaril.Proofs.Logic.Temporal.TLA.Smt.Integer.Leaf
+
+/-! # Certifying a scoped `BY ONLY` leaf
+
+`valid_of_obligation` reads validity of the leaf's selected obligation as the leaf judgment
+`ByOnly.Valid`: the usable facts entail the goal. `valid_statement` weakens it to the
+theorem's own judgment, since the usable facts are a sublist of the theorem's context.
+
+`Certificate leaf` binds an `Integer.Input` (the admitted obligation and its integer lemmas)
+to the leaf: its admitted obligation must be exactly `leaf.obligation`, which `check` only
+returns when every citation names one fact. `Certificate.valid_of_lrat` then needs the same
+evidence as `Input.valid_of_lrat` (accepted arithmetic certificates for every lemma and an
+accepted LRAT refutation of the exact strengthened CNF) and proves the leaf. `reduction`
+packages the binding as a `SoundReduction` to `Integer.Input`, composed with
+`Integer.mixedReduction` in `mixedReduction`. No solver verdict is used.
+-/
+
+@[expose] public section
+
+namespace Silmaril.Logic.Temporal.TLA.Smt.Integer.Leaf
+
+open Resolution DataElab DataElab.Tagged
+open Data.Tagged (Value)
+
+universe u
+
+variable {leaf : ByOnly} {policy : Policy.{u}}
+
+/-- The leaf judgment proves the theorem's judgment. -/
+theorem ByOnly.valid_statement (valid : leaf.Valid policy) :
+    leaf.statement.obligation.Valid policy :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Leaf.valid_statement valid
+
+/-- A returned obligation is the usable fact context and the goal. -/
+theorem ByOnly.obligation_eq {o : Obligation} (h : leaf.obligation = .ok o) :
+    o = ⟨leaf.usable.map (·.term), leaf.statement.goal⟩ :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Leaf.obligation_eq h
+
+/-- Validity of the leaf's obligation is the leaf judgment. -/
+theorem ByOnly.valid_of_obligation {o : Obligation} (h : leaf.obligation = .ok o)
+    (valid : o.Valid policy) : leaf.Valid policy :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Leaf.valid_of_obligation h valid
+
+theorem ByOnly.obligation_of_admit {a : Admitted} (h : leaf.admit = .ok a) :
+    leaf.obligation = .ok a.obligation :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Leaf.obligation_of_admit h
+
+/-- Supplied certificates bound to one leaf: integer lemmas over the direct encoding of an
+admitted obligation that is exactly the leaf's obligation. -/
+structure Certificate (leaf : ByOnly) where
+  input : Input
+  bound : leaf.obligation = .ok input.admitted.obligation
+
+/-- Bind lemmas to the obligation the leaf admits. -/
+def Certificate.ofAdmit {a : Admitted} (h : leaf.admit = .ok a)
+    (lemmas : Silmaril.Logic.Smt.DPLLT.Problem a.encoding.atoms) : Certificate leaf :=
+  ⟨⟨a, lemmas⟩, ByOnly.obligation_of_admit h⟩
+
+/-- A leaf with its bound certificates. -/
+abbrev Bound := (leaf : ByOnly) × Certificate leaf
+
+/-- Each bound leaf emits its `Input`. -/
+def reduction (policy : Policy.{u}) :
+    SoundReduction (fun p : Bound => p.1.Valid policy)
+      (fun q : Input => q.admitted.obligation.Valid policy) :=
+  .ofFunction (fun p => p.2.input) fun p h => ByOnly.valid_of_obligation p.2.bound h
+
+/-- Leaf validity from theory lemmas and a propositional refutation. -/
+def mixedReduction (policy : Policy.{u}) :
+    SoundReduction (fun p : Bound => p.1.Valid policy)
+      (Smt.DPLLT.Mixed.Obligation.Valid (A := signature)) :=
+  (reduction policy).comp (Integer.mixedReduction policy)
+
+/-- Accepted integer certificates for every lemma and an accepted LRAT refutation of the
+exact strengthened CNF of the bound input prove the leaf, in every policy. -/
+theorem Certificate.valid_of_lrat (c : Certificate leaf)
+    (accepted : ∀ C ∈ c.input.lemmas, ∃ e, Smt.DPLLT.Arith.checkClause leafKey _ C e = true)
+    (proof : List Silmaril.Logic.SAT.LRAT.Step)
+    (refutes : Silmaril.Logic.SAT.LRAT.check c.input.cnf proof = true) (policy : Policy.{u}) :
+    leaf.Valid policy :=
+  ByOnly.valid_of_obligation c.bound (c.input.valid_of_lrat accepted proof refutes policy)
+
+end Silmaril.Logic.Temporal.TLA.Smt.Integer.Leaf
