@@ -1131,11 +1131,131 @@ Outside this profile:
 The pinned BoundedQueue tree and its controls are described in
 [QueueSafety proof tree](tla-sequences.md#queuesafety-proof-tree).
 
+## Temporal invariant citations
+
+`Silmaril.Logic.Temporal.TLA.ProofFrontEnd.TemporalCitations` is an opt-in
+bridge on top of the temporal invariant profile. One admitted leaf of the tree
+cites a theorem imported through named nullary `INSTANCE` namespaces with
+constant replacements (TLA+2 §7.7). For example:
+
+```
+---- MODULE ImportLib ----                ---- MODULE Host ----
+CONSTANT c, k                             CONSTANTS d, j
+ASSUME NonZero == c # 0                   VARIABLE x
+THEOREM Imp == k = 1 => c # 0             ASSUME Fact == d # 0
+<1> HAVE k = 1                            I == INSTANCE ImportLib WITH c <- d, k <- j
+<1> QED BY ONLY NonZero                   Init == x = j
+                                          Inv == x = 1 => d # 0
+                                          Next == x' = x
+                                          Spec == /\ Init /\ [][Next]_x
+                                          THEOREM Safety == Spec => []Inv
+                                          <1>1. Init => Inv
+                                            BY ONLY I!Imp, Fact DEF Init, Inv
+                                          <1>2. Inv /\ [Next]_x => Inv'
+                                            BY DEF Inv, Next
+                                          <1>3. QED BY <1>1, <1>2 DEF Spec
+```
+
+Here `I!Imp` is `ASSUME d # 0 PROVE j = 1 => d # 0`. `Inv` is not that goal.
+`<1>1` needs both the goal and `Init`, and the premise is the cited host fact.
+[Definitions](../../Silmaril/Logic/Temporal/TLA/ProofFrontEnd/TemporalCitations/Defs.lean) ·
+[Rule](../../Silmaril/Logic/Temporal/TLA/ProofFrontEnd/TemporalCitations/Thms.lean) ·
+[Fixture and controls](../../Silmaril/Logic/Temporal/TLA/ProofFrontEnd/TemporalCitations/Examples.lean)
+
+- **Executable reading. These steps prove nothing.**
+  - `readLeaf` reads the step's own source proof and records it as a `Source`:
+    label, position, `ONLY`, the path and theorem, the unit of the head
+    `INSTANCE`, the cited facts and the leaf as `extract` records it.
+  - The leaf must be `BY`. Its facts must be exactly one `P!…!Q!T`, with `P` a
+    named nullary `INSTANCE` before the theorem, together with named host
+    `ASSUME`s before it. Nothing else is accepted: no definitions, steps,
+    hypotheses, a second citation, or a citation in QED or in a nested proof.
+  - `companion` is `Plan.project`, with every unit at its original index.
+    Named `ASSUME N == F` and `THEOREM N == F` read as `N == F`, proofs are
+    dropped, and `USE` or `HIDE` becomes an anonymous `TRUE`.
+  - `certifyLeaf` replays the citation in that module with
+    `InstanceTheorems.importTheorem`. That covers the origin, private
+    namespaces and constant replacements. Each WITH replacement must also be
+    declared before the cited `INSTANCE`.
+  - Each cited fact is lowered in the same `checkCompanion` environment. Its
+    folded view must keep no source definition outside the leaf's `DEF`.
+  - Every imported premise must equal a cited fact as an expanded term
+    (`renames some`). A module assumption the leaf does not cite discharges
+    nothing, with or without `ONLY`, and so does a `USE`d one.
+- **Kernel-checked transport.**
+  - A `Citation`'s constructor is private, and it records `Source.cited`: the
+    recorded leaf cites the theorem and every fact.
+  - `Citation.goal_holds`: at every valuation where the cited facts hold, the
+    imported goal holds. It reuses `InstanceTheorems.Import.valid`.
+  - `Citation.sound_initial` and `sound_preserve` instantiate
+    `TemporalInvariant.Certificate.sound`. The facts must hold at the rigid
+    environment, in every state. The evidence for the cited leaf receives the
+    imported goal, but not the cited facts. `Citation.Binds` requires the
+    source leaf to be one of the certificate's leaves at that position. The
+    proof does not use it: it ties the theorem to that source leaf.
+- **Boundary between parser, quotation and kernel.**
+  - Parsing, extraction, import replay, lowering and quotation run at
+    elaboration time, in compiled code.
+  - The kernel never sees an `Import` value: its library obligation holds
+    closures. So the fixture's `certifiedSafety` is stated for every
+    `Citation` whose `view` is the quoted one. In the same file, `by_elab`
+    obtains that view from `certifyLeaf` on the fixture source.
+  - The kernel checks the `TemporalInvariant.Certificate` equalities on the
+    terms lowered from `checkCompanion` by `rfl`, along with the binding and
+    the two leaves' evidence. The Lean evidence for `<1>1` takes the goal
+    `j = 1 => d # 0` and `Init`, and gives `Inv`.
+  - A concrete model shows that the leaf is not valid without that goal. In
+    the same model, the goal does not give the leaf of a changed
+    `Inv == x = 1 => d # 1`.
+  - A walk over the file checks that `certifiedSafety` uses
+    `Citation.sound_initial` and not the plain `Certificate.sound`. The
+    transitive axiom audit allows only `propext`, `Classical.choice` and
+    `Quot.sound`.
+
+**Controls** (`#guard`s on `certifyLeaf`):
+- **Premise:** a missing premise, an uncited one with or without `ONLY`, one
+  that is only `USE`d, and a wrong cited fact. A folded fact without `DEF` is
+  rejected, and accepted with it.
+- **Replacement:** swapped replacements, another constant, and a constant
+  declared after the `INSTANCE`, explicit or implicit (resolution rejects
+  both). A state variable is not accepted as a replacement.
+- **Origin:** an instantiated assumption, a namespace that is not an
+  `INSTANCE` or comes after the theorem, an `INSTANCE` of another module with
+  a theorem of the same name, and a `LOCAL` nested namespace. The exported
+  nested `H!K!Imp` is accepted.
+- **Leaf:** the uncited `<1>2`, an unknown step, two citations, the citation
+  moved to QED, `OMITTED` and nested leaves, and a definition cited as a fact.
+- **Goal:** a changed step goal fails extraction. A changed `Inv` passes the
+  reading and fails in the kernel, as above.
+
+**Pinned SANY and TLAPS.** `tests/semantics/tla-instance-theorems/check.py
+--sany --tlapm` stages eight of these hosts.
+- SANY `bc1b506b` accepts them as written.
+- tlapm `1.6.0-pre` (archive SHA-256 `48bf9616…1314`) reads them with
+  `EXTENDS TLAPS` and `PTL` in QED, which this profile does not parse. It
+  proves the cited `<1>1` with and without `ONLY`, `<1>2` and QED. It fails
+  `<1>1` with the premise uncited or a wrong fact cited, and with the changed
+  `Inv`.
+- TLAPS also proves `<1>1` by `BY ONLY Fact` and with swapped replacements, from
+  `Fact` alone. The bridge rejects both because they do not use the import.
+
+**Limits.**
+- Only module assumptions cited in the same leaf discharge premises. Local
+  hypotheses, earlier steps or theorems, inferred premises and `USE`d facts do
+  not.
+- One citation per leaf, constant replacements only, and the temporal
+  invariant tree only.
+- Whether the leaf follows from the imported goal is not checked
+  syntactically. It needs Lean evidence, which receives only that goal.
+- Integrating the replay into `prepare` and a kernel-visible `Import` remain
+  open.
+
 ## Verification
 
 ```sh
 lake build --wfail +Silmaril.Logic.Temporal.TLA.ProofFrontEnd.Examples
 lake build --wfail +Silmaril.Logic.Temporal.TLA.ProofFrontEnd.TemporalInvariant.Examples
+lake build --wfail +Silmaril.Logic.Temporal.TLA.ProofFrontEnd.TemporalCitations.Examples
 python3 -I tests/semantics/tla-sequence-source/check.py
 ```
 
