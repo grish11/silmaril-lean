@@ -37,7 +37,10 @@ in upstream's order (imports, function declarations, then bodies).
 
 Constants are read with the WebAssembly text format's literal relations through
 `Tools.Wast.Json`: `intLit?` (sound for `Text.IN`) and `floatLitFast?` (sound for
-`Text.FN`). Upstream uses its own number parser (`Number_parsing`) instead.
+`Text.FN`). Upstream uses its own number parser (`Number_parsing`) instead. It also accepts
+float literals the text format rejects — a magnitude beyond the range, which becomes
+infinity, and NaN payloads of zero or too wide, which are masked — and so does this
+resolver, only for those literals (`referenceFloatBits?`).
 
 ## Differences from upstream
 
@@ -192,10 +195,32 @@ def intBits (n : Nat) (lit : String) : Except String Nat :=
   | some b => pure b.toNat
   | none => throw s!"not an i{n} literal: {lit}"
 
+/-- The reference compiler's reading of a float literal the WebAssembly text format rejects
+(`Number_parsing.float64` and `float32_bits`): a finite magnitude beyond the format's range
+is infinity (OCaml `float_of_string`), and a NaN payload is masked to the significand
+width, so `nan:0x0`, and a payload of `2^52` for `f64`, are infinity. `none` when the
+literal is not even syntactically a float. -/
+def referenceFloatBits? (t : Silmaril.Wasm.FloatType) (lit : String) : Option Nat := do
+  let (sg, mag) := Silmaril.Wasm.Tools.Wast.signSplit lit.toList
+  let sign ← (Silmaril.Wasm.Text.ValuesExamples.signCands sg).head?
+  let v ← Silmaril.Wasm.Tools.Wast.fmagFast? mag
+  let inf := Silmaril.Wasm.Text.infBits t
+  let bits := match v with
+    | .nanPayload n => inf + n % 2 ^ Silmaril.Wasm.Text.signifBits t
+    | v => (Silmaril.Wasm.Text.magBits t v).getD inf
+  pure (if sign = -1 then bits + 2 ^ (t.width - 1) else bits)
+
+/-- A float literal's bits. A literal the text format accepts is read by `floatLitFast?`,
+which is sound for `Text.FN`. Only where that reader rejects does the reference
+compiler's reading apply (`referenceFloatBits?`): overflow to infinity and masked NaN
+payloads, which the reference accepts in Wax source. -/
 def floatBits (t : Silmaril.Wasm.FloatType) (lit : String) : Except String Nat :=
   match Silmaril.Wasm.Tools.Wast.floatLitFast? t lit with
   | some b => pure b.toNat
-  | none => throw s!"not a floating-point literal: {lit}"
+  | none =>
+    match referenceFloatBits? t lit with
+    | some b => pure b
+    | none => throw s!"not a floating-point literal: {lit}"
 
 def const : TConst → Except String BConst
   | .i32 l => do pure (.i32 (← intBits 32 l).toUInt32)
