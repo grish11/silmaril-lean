@@ -78,5 +78,6 @@ theorem external_conservative (policy : Policy.{u}) {id : BindingId} {arity : Na
         | exact Value.realLe_eq_le policy.numeric h'
         | exact Value.realLt_eq_lt policy.numeric h
         | exact Value.realLt_eq_lt policy.numeric h'
+        | exact Value.realInterval_eq_interval policy.numeric h
 
 end Silmaril.Logic.Temporal.TLA.DataElab.RealSource.Proofs
