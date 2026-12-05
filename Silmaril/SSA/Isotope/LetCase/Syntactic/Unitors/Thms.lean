@@ -18,12 +18,8 @@ On the native LetCase syntactic category (one-variable terms modulo repaired
   and right whiskering, for arbitrary (possibly effectful) arrows.
 
 The associator, its naturality, the triangle and the pentagon are in
-`LetCase.Syntactic.Associator`. Not yet proved, needed for a premonoidal
-structure:
-- centrality of the unitors and associator;
-- the braiding;
-- the distributor;
-- the value category and Freyd functor.
+`LetCase.Syntactic.Associator`. Centrality and the `PremonoidalCategory`
+instance are in `LetCase.Syntactic.Premonoidal`.
 -/
 
 public section
