@@ -52,7 +52,7 @@ private theorem andPartial_false_mem (xs : List Partial) (h : .known false ∈ x
     andPartial xs = .known false := by
   induction xs with
   | nil => simp at h
-  | x :: xs ih =>
+  | cons x xs ih =>
     simp only [List.mem_cons] at h
     cases x with
     | unknown =>
@@ -66,7 +66,7 @@ private theorem orPartial_true_mem (xs : List Partial) (h : .known true ∈ xs) 
     orPartial xs = .known true := by
   induction xs with
   | nil => simp at h
-  | x :: xs ih =>
+  | cons x xs ih =>
     simp only [List.mem_cons] at h
     cases x with
     | unknown =>
@@ -153,8 +153,9 @@ where
     match rs with
     | [] => .ok st
     | r :: rs =>
-      let st ← visit conds cap budget rest ((x, r) :: ρ) st
-      visitRegions conds cap budget x rest rs ρ st
+      match visit conds cap budget rest ((x, r) :: ρ) st with
+      | .error e => .error e
+      | .ok st => visitRegions conds cap budget x rest rs ρ st
 
 /-- Exact configuration representatives with short-circuit pruning.
 
@@ -165,8 +166,11 @@ bounds distinct outcome vectors.
 -/
 private def prunedConfigurations (vs : Vars) (conds : List Cond) (cap : Nat := 4096)
     (budget : Nat := 262144) : Except Exit (List Config) := Id.run do
-  let st ← visit conds cap budget vs.reverse [] { seen := {}, out := #[], leaves := 0 }
-  return st.out.toList
+  let n := vs.foldl (fun acc (_, i) => acc * (regions i).length) 1
+  match visit conds cap budget vs.reverse [] { seen := {}, out := #[], leaves := 0 } with
+  | .ok st => return st.out.toList
+  | .error (.budget _) => return .error (.budget n)
+  | .error e => return .error e
 
 /-- Exact configuration representatives with short-circuit pruning.
 
