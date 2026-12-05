@@ -2274,8 +2274,6 @@ private def sufficesFormulaRejected (body : String) (test : Diagnostic → Bool)
 -- written and has constant level.
 #guard sufficesFormulaRejected "<1>a. SUFFICES C = 0 OBVIOUS\n<1> QED OBVIOUS"
   unsupportedSuffices
-#guard sufficesFormulaRejected "<1> SUFFICES ASSUME D = 0 PROVE C = 0 OBVIOUS\n<1> QED OBVIOUS"
-  unsupportedSuffices
 #guard sufficesFormulaRejected "<1> SUFFICES x = 0 OBVIOUS\n<1> QED OBVIOUS" unknownX
 #guard sufficesFormulaRejected "<1> SUFFICES v = 0 OBVIOUS\n<1> QED OBVIOUS" fun
   | .expectedConstant .. => true
@@ -2283,6 +2281,160 @@ private def sufficesFormulaRejected (body : String) (test : Diagnostic → Bool)
 -- An unnamed step has no name to cite.
 #guard sufficesFormulaRejected "<1> SUFFICES C = 0 OBVIOUS\n<1>a. C = 0 BY <1>1\n<1> QED BY <1>a"
   fun
+  | .stepNotInScope 2 1 "1" => true
+  | _ => false
+
+-- `SUFFICES ASSUME H PROVE F` for formulas `H` and `F` (TLA+2 §7.4.4). The
+-- step's proof proves the current goal, and the sequent is usable there, except
+-- under `ONLY`, only as a rule from `H` to `F`. The rest of the block proves `F`
+-- with `H` usable, except under `ONLY`. Neither reaches the enclosing block.
+private def sufficesSequentSteps := r#"
+---- MODULE SufficesSequent ----
+CONSTANT C, D, E, S
+One == C = 1
+ASSUME A == C = 1
+ASSUME B == E = 3
+ASSUME R == D = 2
+THEOREM Rule == ASSUME H :: C = 1 PROVE D = 2 BY ONLY R
+THEOREM Lift == ASSUME H :: E = 3 PROVE C = 1 BY ONLY A
+THEOREM Discharge == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 BY A
+<1> QED BY Rule
+THEOREM Changed == D = 2
+<1> SUFFICES ASSUME E = 3 PROVE C = 1
+  <2>a. C = 1 BY B
+  <2> QED BY <2>a, Rule
+<1> QED BY Lift
+THEOREM Chained == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 BY A
+<1> SUFFICES ASSUME E = 3 PROVE D = 2 BY B
+<1> QED BY Rule
+THEOREM InStep == D = 2
+<1>a. D = 2
+  <2> SUFFICES ASSUME C = 1 PROVE D = 2 BY A
+  <2> QED BY Rule
+<1> QED BY <1>a
+THEOREM LaterStep == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 BY A
+<1>a. D = 2 BY Rule
+<1> QED BY ONLY <1>a
+THEOREM Defined == D = 2
+<1> SUFFICES ASSUME One PROVE D = 2 BY A DEF One
+<1> QED BY Rule DEF One
+THEOREM Taken == \A x \in S : x \in S
+<1> TAKE x \in S
+<1> SUFFICES ASSUME x \in S PROVE x \in S OBVIOUS
+<1> QED OBVIOUS
+THEOREM AfterNew == \A x \in S : D = 2
+<1> SUFFICES ASSUME NEW x \in S PROVE D = 2 OBVIOUS
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 BY A
+<1> QED BY Rule
+THEOREM Missing == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2
+<1> QED BY Rule
+THEOREM MissingQed == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 BY A
+<1> QED
+THEOREM WrongJustification == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 BY B
+<1> QED BY Rule
+THEOREM WrongRest == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 BY A
+<1> QED BY Lift
+THEOREM WrongPremise == D = 2
+<1> SUFFICES ASSUME E = 3 PROVE D = 2 BY A
+<1> QED BY ONLY R
+THEOREM WrongConclusion == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE E = 3 BY A
+<1> QED BY ONLY B
+THEOREM Unconditional == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 OBVIOUS
+<1> QED BY Rule
+THEOREM PremiseInProof == C = 1
+<1> SUFFICES ASSUME C = 1 PROVE C = 1 OBVIOUS
+<1> QED OBVIOUS
+THEOREM Only == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 BY ONLY A
+<1> QED BY Rule
+THEOREM UseOnly == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2
+  <2> USE ONLY B
+  <2> QED BY A
+<1> QED BY Rule
+THEOREM OnlyRest == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 BY A
+<1> QED BY ONLY Rule
+THEOREM UseOnlyRest == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 BY A
+<1> USE ONLY B
+<1> QED BY Rule
+THEOREM NotAfter == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 BY A
+<1> QED OBVIOUS
+THEOREM NotEnclosing == C = 1
+<1>a. D = 2
+  <2> SUFFICES ASSUME C = 1 PROVE D = 2 BY A
+  <2> QED BY Rule
+<1> QED OBVIOUS
+THEOREM HiddenDefinition == D = 2
+<1> SUFFICES ASSUME One PROVE D = 2 BY A DEF One
+<1> QED BY Rule
+====
+"#
+
+#guard match prepare sufficesSequentSteps with
+  | .ok context =>
+    decide (context.checkExact.map (fun ⟨o, cert⟩ => (o.unit, cert.isSome)) =
+      [(5, true), (6, true), (7, true), (8, true), (9, true), (10, true), (11, true), (12, true),
+       (13, true), (14, true), (15, false), (16, false), (17, false), (18, false), (19, false),
+       (20, false), (21, false), (22, false), (23, false), (24, false), (25, false), (26, false),
+       (27, false), (28, false), (29, false)]) &&
+    -- The sequent is usable in the step's proof after its citations, and `H` in
+    -- the rest of the block after its citations.
+    (match context.theorems[2]? with
+      | some statement => match statement.proof with
+        | .sufficesSequent _ _ (.leaf (.byFacts false [.assumption 2] []) ⟨[.assumption 2,
+            .sufficient a], []⟩ _) b (.leaf (.byFacts false [.theoremDecl 5] [])
+              ⟨[.theoremDecl 5, .assumed c], []⟩ _) => a == b && b == c
+        | _ => false
+      | none => false) &&
+    -- `ONLY` drops the sequent in the step's proof and `H` in the rest.
+    (match context.theorems[18]?, context.theorems[20]? with
+      | some only, some onlyRest => match only.proof, onlyRest.proof with
+        | .sufficesSequent _ _ (.leaf _ ⟨[.assumption 2], []⟩ _) _ _,
+          .sufficesSequent _ _ _ _ (.leaf _ ⟨[.theoremDecl 5], []⟩ _) => true
+        | _, _ => false
+      | _, _ => false) &&
+    -- A missing proof of the step stays missing.
+    decide ((context.theorems[10]?.map (·.proof)).any fun
+      | .sufficesSequent _ _ (.leaf .missing _ _) _ _ => true
+      | _ => false)
+  | .error _ => false
+
+private def sufficesSequentRejected (body : String) (test : Diagnostic → Bool) : Bool :=
+  rejected ("CONSTANT C, D\nVARIABLE v\nTHEOREM T == C = 0\n" ++ body) test
+
+-- Only an unnamed step with one unlabelled formula assumption. `H` and `F` are
+-- resolved where the step is written and have constant level.
+#guard sufficesSequentRejected
+  "<1>a. SUFFICES ASSUME D = 0 PROVE C = 0 OBVIOUS\n<1> QED OBVIOUS" unsupportedSuffices
+#guard sufficesSequentRejected
+  "<1> SUFFICES ASSUME D = 0, D = 1 PROVE C = 0 OBVIOUS\n<1> QED OBVIOUS" unsupportedSuffices
+#guard sufficesSequentRejected
+  "<1> SUFFICES ASSUME H :: D = 0 PROVE C = 0 OBVIOUS\n<1> QED OBVIOUS" fun
+  | .unsupportedLabel _ "H" => true
+  | _ => false
+#guard sufficesSequentRejected
+  "<1> SUFFICES ASSUME x = 0 PROVE C = 0 OBVIOUS\n<1> QED OBVIOUS" unknownX
+#guard sufficesSequentRejected
+  "<1> SUFFICES ASSUME D = 0 PROVE x = 0 OBVIOUS\n<1> QED OBVIOUS" unknownX
+#guard sufficesSequentRejected
+  "<1> SUFFICES ASSUME v = 0 PROVE C = 0 OBVIOUS\n<1> QED OBVIOUS" fun
+  | .expectedConstant .. => true
+  | _ => false
+-- An unnamed step has no name to cite.
+#guard sufficesSequentRejected
+  "<1> SUFFICES ASSUME D = 0 PROVE C = 0 OBVIOUS\n<1>a. C = 0 BY <1>1\n<1> QED BY <1>a" fun
   | .stepNotInScope 2 1 "1" => true
   | _ => false
 
@@ -2301,8 +2453,8 @@ example {V : Type u} (obligation : Obligation) (model : Interpretation V)
 
 -- Certificate soundness, including DEF-checked leaves, leaves using USE context,
 -- label selections, WITNESS steps, SUFFICES ASSUME NEW steps, TAKE steps,
--- PICK steps, HAVE steps, CASE splits and SUFFICES cuts, uses only the standard
--- axioms.
+-- PICK steps, HAVE steps, CASE splits, SUFFICES cuts and SUFFICES sequents,
+-- uses only the standard axioms.
 /--
 info: 'Silmaril.Logic.Temporal.TLA.ProofFrontEnd.Context.checkExact_sound' depends on axioms: [propext,
  Classical.choice,
@@ -2318,5 +2470,16 @@ info: 'Silmaril.Logic.Temporal.TLA.ProofFrontEnd.Obligation.checkExact_sound' de
 -/
 #guard_msgs in
 #print axioms Obligation.checkExact_sound
+
+-- The checker that builds those certificates, including the application of a
+-- `SUFFICES` sequent by a cut with the certificate of the rest of its block, uses
+-- only the standard axioms as well.
+/--
+info: 'Silmaril.Logic.Temporal.TLA.ProofFrontEnd.Context.checkExact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
+#print axioms Context.checkExact
 
 end Silmaril.Logic.Temporal.TLA.ProofFrontEnd.Examples

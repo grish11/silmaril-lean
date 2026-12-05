@@ -51,9 +51,11 @@ inductive FactRef where
   | theoremDecl (unit : Nat)
   | step (name : StepName)
   /-- The assertion of the unnamed `SUFFICES` step whose formula is projected
-  unit `unit`: `\A x \in S : P` for `SUFFICES ASSUME NEW x \in S PROVE P`, or
-  `F` for `SUFFICES F`. It is usable only in that step's proof, and `ONLY`
-  drops it. -/
+  unit `unit`: `\A x \in S : P` for `SUFFICES ASSUME NEW x \in S PROVE P`, `F`
+  for `SUFFICES F`, or the sequent `ASSUME H PROVE F` for
+  `SUFFICES ASSUME H PROVE F`, where `unit` is that of `F`. It is usable only in
+  that step's proof, and `ONLY` drops it. The sequent is a rule, not a formula:
+  a leaf uses it only to prove `F` from a further usable fact for `H`. -/
   | sufficient (unit : Nat)
   /-- The domain formula `x \in S` of `NEW x \in S` in the `SUFFICES` step
   whose formula is projected unit `unit`, or of the `TAKE x \in S` step whose
@@ -81,6 +83,10 @@ inductive FactRef where
   certifies a formula from it. A leaf whose usable facts are two such branches
   with complementary conditions proves `G` by case analysis. -/
   | branch (unit : Nat)
+  /-- The assumption `H` of the unnamed `SUFFICES ASSUME H PROVE F` step whose
+  conclusion `F` is projected unit `unit`. It is usable in the rest of the
+  block, except under `ONLY`. -/
+  | assumed (unit : Nat)
   deriving DecidableEq, Repr
 
 /-- The label of the local hypothesis that holds a `SUFFICES` assertion in the
@@ -106,6 +112,10 @@ def haveLabel (unit : Nat) : Surface.Ident := s!"have:{unit}"
 /-- The label of the local hypothesis that holds the condition of a `CASE` step
 in the step's proof. -/
 def caseLabel (unit : Nat) : Surface.Ident := s!"case:{unit}"
+
+/-- The label of the local hypothesis that holds the assumption `H` of a
+`SUFFICES ASSUME H PROVE F` step in the rest of the block. -/
+def assumeLabel (unit : Nat) : Surface.Ident := s!"assume:{unit}"
 
 /-- The status of a source proof leaf after scope checking. `defs` lists the
 source units of the operator definitions named by `DEF`, in citation order. -/
@@ -202,6 +212,12 @@ inductive FormulaProof where
   context. -/
   | sufficesFormula (formula : Proposition) (justification : FormulaProof) (unit : Nat)
       (rest : FormulaProof)
+  /-- `SUFFICES ASSUME H PROVE F` for formulas `H` and `F`, with projected unit
+  `unit` for `conclusion`, which is `F`. `justification` proves the current goal,
+  and may apply the sequent to prove `F` from `H`. The rest of the block proves
+  `conclusion` with `premise`, which is `H`, as a further hypothesis. -/
+  | sufficesSequent (premise conclusion : Proposition) (justification : FormulaProof)
+      (unit : Nat) (rest : FormulaProof)
 
 structure FormulaStep where
   label : Surface.Ident
@@ -212,21 +228,21 @@ def FormulaProof.conclusion : FormulaProof → Unresolved
   | .leaf status _ _ => status
   | .step _ _ _ rest | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest | .take _ _ _ _ rest
   | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest | .caseOf _ _ _ rest
-  | .sufficesFormula _ _ _ rest => rest.conclusion
+  | .sufficesFormula _ _ _ rest | .sufficesSequent _ _ _ _ rest => rest.conclusion
 
 /-- What the flat proof leaf or the QED leaf may use. -/
 def FormulaProof.usable : FormulaProof → Usable
   | .leaf _ usable _ => usable
   | .step _ _ _ rest | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest | .take _ _ _ _ rest
   | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest | .caseOf _ _ _ rest
-  | .sufficesFormula _ _ _ rest => rest.usable
+  | .sufficesFormula _ _ _ rest | .sufficesSequent _ _ _ _ rest => rest.usable
 
 def FormulaProof.steps : FormulaProof → List FormulaStep
   | .leaf .. => []
   | .step name goal proof rest => ⟨name.label, goal, proof⟩ :: rest.steps
   | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest | .take _ _ _ _ rest
   | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest | .caseOf _ _ _ rest
-  | .sufficesFormula _ _ _ rest => rest.steps
+  | .sufficesFormula _ _ _ rest | .sufficesSequent _ _ _ _ rest => rest.steps
 
 /-- The flat proof leaf or the QED leaf of this assertion. -/
 def FormulaStep.sourceProof (step : FormulaStep) : Unresolved :=
@@ -718,6 +734,10 @@ private inductive ProofPlan where
   /-- An unnamed `SUFFICES F` step for a formula `F` with the projected unit of
   `F`, the step's proof of the current goal and the rest of the block. -/
   | sufficesFormula (formula : Nat) (proof rest : ProofPlan)
+  /-- An unnamed `SUFFICES ASSUME H PROVE F` step for formulas `H` and `F` with
+  the projected units of `H` and `F`, the step's proof of the current goal and
+  the rest of the block. -/
+  | sufficesSequent (premise conclusion : Nat) (proof rest : ProofPlan)
 
 private structure StatementPlan where
   unit : Nat
@@ -1032,6 +1052,22 @@ private def projectSteps (rewrite : Expr → Except Diagnostic Expr) (wrap : Exp
     let (withRest, tail) ←
       projectSteps rewrite wrap unit level qedLabel qed asserted labels withProof rest
     return (withRest, .sufficesFormula index plan tail)
+  | ⟨⟨.explicit stepLevel, none⟩,
+      .suffices (.assumeProve .plain [.statement (.expr premise)] .plain conclusion) proof⟩ ::
+      rest =>
+    unless stepLevel == level do throw (.unsupportedProof unit)
+    -- TLA+2 §7.4.4: the step's proof proves the current goal. After it, `F`
+    -- becomes the current goal and `H` is a fact. Both are resolved where the
+    -- step is written.
+    let premise ← rewrite premise
+    let conclusion ← rewrite conclusion
+    let index := projected.size
+    let withUnits := (projected.push (expressionUnit index none (wrap premise))).push
+      (expressionUnit (index + 1) none (wrap conclusion))
+    let (withProof, plan) ← projectProof rewrite wrap unit goal withUnits proof
+    let (withRest, tail) ←
+      projectSteps rewrite wrap unit level qedLabel qed conclusion labels withProof rest
+    return (withRest, .sufficesSequent index (index + 1) plan tail)
   | ⟨⟨.explicit stepLevel, none⟩, .suffices statement proof⟩ :: rest =>
     unless stepLevel == level do throw (.unsupportedProof unit)
     let index := projected.size
@@ -1453,6 +1489,20 @@ private def resolveProof (lowerGoal : Nat → Except Diagnostic Proposition)
       { scope with facts := scope.facts ++ [(.sufficient formula, formula, [])] } proof
     let tail ← resolveProof lowerGoal names views formula visible scope rest
     return .sufficesFormula formulaGoal justification formula tail
+  | .sufficesSequent premise conclusion proof rest => do
+    -- TLA+2 §7.4.4 and tlapm (`Proof.Gen`, `Suffices`): the sequent
+    -- `ASSUME H PROVE F` is known and usable in the step's proof, which proves
+    -- the current goal. `ONLY` drops it. After the step, `F` is the current goal
+    -- and `H`, an assumption of an unnamed step, is known and usable, except
+    -- under `ONLY`. Neither reaches the enclosing block.
+    let premiseFormula ← lowerGoal premise
+    let conclusionGoal ← lowerGoal conclusion
+    let justification ← resolveProof lowerGoal names views goal visible
+      { scope with facts := scope.facts ++ [(.sufficient conclusion, conclusion, [premise])] }
+      proof
+    let tail ← resolveProof lowerGoal names views conclusion visible
+      { scope with facts := scope.facts ++ [(.assumed conclusion, premise, [])] } rest
+    return .sufficesSequent premiseFormula conclusionGoal justification conclusion tail
 
 -- The parser converts numeric levels to Nat. SANY resolves a padded reference
 -- such as <01>a differently from <1>a, so require canonical spellings here.
@@ -1635,6 +1685,7 @@ private def Obligation.checkFact (obligation : Obligation)
   | .antecedent unit => obligation.checkHypothesis (antecedentLabel unit)
   | .had unit => obligation.checkHypothesis (haveLabel unit)
   | .caseCondition unit => obligation.checkHypothesis (caseLabel unit)
+  | .assumed unit => obligation.checkHypothesis (assumeLabel unit)
   | .branch _ | .theoremDecl _ => none
   | .step name => do
     let some (_, ⟨goal, certificate⟩) := steps.find? (·.1 == name) | none
@@ -1828,48 +1879,108 @@ private def liftSteps {obligation : Obligation} {hypotheses : List LocalHypothes
   steps.map fun (name, ⟨asserted, certificate⟩) =>
     (name, ⟨asserted, .weaken _ certificate rfl (List.subset_append_left _ _) rfl⟩)
 
+/-- The sequent `ASSUME H PROVE F` of a `SUFFICES` step whose rest of the block is
+certified: a certificate of `conclusion` (`F`) under the local hypotheses
+`context` of the step followed by `premise` (`H`). `context` is contained in
+`hypotheses`, the local hypotheses of a leaf in the step's proof. -/
+private structure CertifiedSequent (obligation : Obligation) (hypotheses : List LocalHypothesis)
+    where
+  unit : Nat
+  context : List LocalHypothesis
+  premise : Proposition
+  conclusion : Proposition
+  certificate : ExactCertificate (obligation.withContext
+    (context ++ [⟨some (assumeLabel unit), premise⟩]) conclusion)
+  inScope : context ⊆ hypotheses
+
+/-- Certified sequents remain usable with more local hypotheses. -/
+private def liftSequents {obligation : Obligation} {hypotheses : List LocalHypothesis}
+    (extra : List LocalHypothesis) (sequents : List (CertifiedSequent obligation hypotheses)) :
+    List (CertifiedSequent obligation (hypotheses ++ extra)) :=
+  sequents.map fun sequent =>
+    { sequent with inScope := List.Subset.trans sequent.inScope (List.subset_append_left _ _) }
+
+private theorem append_singleton_subset {α : Type u} {smaller larger : List α} (last : α)
+    (fewer : smaller ⊆ larger) : smaller ++ [last] ⊆ larger ++ [last] :=
+  List.append_subset.mpr ⟨List.Subset.trans fewer (List.subset_append_left _ _),
+    List.subset_append_right _ _⟩
+
+/-- Apply a usable `SUFFICES` sequent `ASSUME H PROVE F` at a leaf whose goal is
+`F`: `H` must follow from one further usable fact, checked as a leaf with that
+fact alone. The certificate cuts `H` with the certificate of the rest of the
+step's block, weakened to the leaf's local hypotheses. The sequent is never a
+hypothesis, so no leaf proves a formula from it alone. -/
+private def Obligation.sequentCertificate (obligation : Obligation)
+    (checkLeaf : (hypotheses : List LocalHypothesis) → (goal : Proposition) →
+      List (CertifiedStep (obligation.withContext hypotheses goal)) → List FactRef →
+      LeafViews → Option (ExactCertificate (obligation.withContext hypotheses goal)))
+    (hypotheses : List LocalHypothesis) (goal : Proposition)
+    (checked : List (CertifiedStep (obligation.withContext hypotheses goal)))
+    (sequents : List (CertifiedSequent obligation hypotheses)) (facts : List FactRef)
+    (views : LeafViews) : Option (ExactCertificate (obligation.withContext hypotheses goal)) :=
+  facts.zipIdx.findSome? fun (fact, position) => do
+    let .sufficient unit := fact | none
+    let some sequent := sequents.find? (·.unit == unit) | none
+    unless views.agree (views.conclusion position) views.goal do none
+    let ⟨termEq⟩ ← matchTerm sequent.conclusion.term goal.term
+    let premise := views.premise position 0
+    let premiseCertificate ← facts.zipIdx.findSome? fun (other, cited) =>
+      if cited != position && views.agree (views.conclusion cited) premise then
+        checkLeaf hypotheses sequent.premise checked [other]
+          ⟨views.signature, premise, (views.citations[cited]?).toList⟩
+      else none
+    let label := some (assumeLabel sequent.unit)
+    return .cut sequent.premise label
+      (.weaken _ sequent.certificate rfl (append_singleton_subset _ sequent.inScope) termEq)
+      premiseCertificate
+
 /-- Check a proof of `goal` under the local `hypotheses`, which are the
-theorem's own followed by those of enclosing `SUFFICES` steps. -/
+theorem's own followed by those of enclosing `SUFFICES` steps. `sequents` are
+the usable `SUFFICES` sequents of enclosing steps whose proofs contain this
+one. -/
 private def Obligation.checkProof (obligation : Obligation)
     (checkLeaf : (hypotheses : List LocalHypothesis) → (goal : Proposition) →
       List (CertifiedStep (obligation.withContext hypotheses goal)) → List FactRef →
       LeafViews → Option (ExactCertificate (obligation.withContext hypotheses goal)))
     (hypotheses : List LocalHypothesis) (goal : Proposition)
     (checked : List (CertifiedStep (obligation.withContext hypotheses goal)))
-    (branches : List (CertifiedBranch (obligation.withContext hypotheses goal))) :
+    (branches : List (CertifiedBranch (obligation.withContext hypotheses goal)))
+    (sequents : List (CertifiedSequent obligation hypotheses)) :
     FormulaProof → Option (ExactCertificate (obligation.withContext hypotheses goal))
   | .leaf (.byFacts ..) usable views | .leaf .obvious usable views =>
     ((obligation.withContext hypotheses goal).caseCertificate branches usable.facts views).orElse
-      fun _ => checkLeaf hypotheses goal checked usable.facts views
+      fun _ => (obligation.sequentCertificate checkLeaf hypotheses goal checked sequents
+        usable.facts views).orElse fun _ => checkLeaf hypotheses goal checked usable.facts views
   | .leaf .. => none
   | .step name asserted proof rest => do
-    let certificate ← obligation.checkProof checkLeaf hypotheses asserted checked [] proof
+    let certificate ←
+      obligation.checkProof checkLeaf hypotheses asserted checked [] sequents proof
     -- A child returns evidence for its assertion, and its local steps go out of scope.
     obligation.checkProof checkLeaf hypotheses goal
-      ((name, ⟨asserted, certificate⟩) :: checked) branches rest
+      ((name, ⟨asserted, certificate⟩) :: checked) branches sequents rest
   | .caseOf condition unit proof rest => do
     -- The step's proof proves the goal with the condition as a further
     -- hypothesis. The branch is not a formula step: only `caseCertificate`
     -- consumes it, in this block and for this goal.
     let assumed : LocalHypothesis := ⟨some (caseLabel unit), condition⟩
     let certificate ← obligation.checkProof checkLeaf (hypotheses ++ [assumed]) goal
-      (liftSteps [assumed] checked) [] proof
+      (liftSteps [assumed] checked) [] (liftSequents [assumed] sequents) proof
     obligation.checkProof checkLeaf hypotheses goal checked
-      (⟨unit, condition, certificate⟩ :: branches) rest
+      (⟨unit, condition, certificate⟩ :: branches) sequents rest
   | .witness membership domain shape instantiated rest => do
     let domainCertificate ←
-      obligation.checkProof checkLeaf hypotheses membership checked [] domain
+      obligation.checkProof checkLeaf hypotheses membership checked [] sequents domain
     let instanceCertificate ←
-      obligation.checkProof checkLeaf hypotheses instantiated checked [] rest
+      obligation.checkProof checkLeaf hypotheses instantiated checked [] sequents rest
     (obligation.withContext hypotheses goal).witnessCertificate membership instantiated shape
       domainCertificate instanceCertificate
   | .suffices sufficient justification membership reduced unit rest => do
     let assumed : LocalHypothesis := ⟨some (sufficesLabel unit), sufficient⟩
     let declared : LocalHypothesis := ⟨some (newLabel unit), membership⟩
     let justified ← obligation.checkProof checkLeaf (hypotheses ++ [assumed]) goal
-      (liftSteps [assumed] checked) [] justification
+      (liftSteps [assumed] checked) [] (liftSequents [assumed] sequents) justification
     let proved ← obligation.checkProof checkLeaf (hypotheses ++ [declared]) reduced
-      (liftSteps [declared] checked) [] rest
+      (liftSteps [declared] checked) [] (liftSequents [declared] sequents) rest
     (obligation.withContext hypotheses goal).sufficesCertificate sufficient membership reduced
       unit justified proved
   | .take membership shape reduced unit rest => do
@@ -1878,7 +1989,7 @@ private def Obligation.checkProof (obligation : Obligation)
     unless shape.sameDomain .forall do none
     let declared : LocalHypothesis := ⟨some (newLabel unit), membership⟩
     let proved ← obligation.checkProof checkLeaf (hypotheses ++ [declared]) reduced
-      (liftSteps [declared] checked) [] rest
+      (liftSteps [declared] checked) [] (liftSequents [declared] sequents) rest
     let current := obligation.withContext hypotheses goal
     current.sufficesCertificate goal membership reduced unit (current.takeJustification unit)
       proved
@@ -1887,22 +1998,23 @@ private def Obligation.checkProof (obligation : Obligation)
     -- of the block proves the unchanged goal with the domain formula and the
     -- body at the picked constant.
     let justified ←
-      obligation.checkProof checkLeaf hypotheses existential checked [] justification
+      obligation.checkProof checkLeaf hypotheses existential checked [] sequents justification
     let declared : LocalHypothesis := ⟨some (newLabel unit), membership⟩
     let picked : LocalHypothesis := ⟨some (pickLabel unit), instantiated⟩
     let proved ← obligation.checkProof checkLeaf (hypotheses ++ [declared, picked]) goal
-      (liftSteps [declared, picked] checked) [] rest
+      (liftSteps [declared, picked] checked) [] (liftSequents [declared, picked] sequents) rest
     (obligation.withContext hypotheses goal).pickCertificate existential membership instantiated
       unit justified proved
   | .have antecedent fact justification reduced unit rest => do
     -- The implicit proof proves `F` from `H`. The rest of the block proves `G`
-    -- from `F`. Neither is a hypothesis of the enclosing context.
+    -- from `F`. Neither is a hypothesis of the enclosing context. The implicit
+    -- proof is `BY ONLY` the antecedent, so it uses no sequent.
     let assumed : LocalHypothesis := ⟨some (antecedentLabel unit), antecedent⟩
     let had : LocalHypothesis := ⟨some (haveLabel unit), fact⟩
     let justified ← obligation.checkProof checkLeaf (hypotheses ++ [assumed]) fact
-      (liftSteps [assumed] checked) [] justification
+      (liftSteps [assumed] checked) [] [] justification
     let proved ← obligation.checkProof checkLeaf (hypotheses ++ [had]) reduced
-      (liftSteps [had] checked) [] rest
+      (liftSteps [had] checked) [] (liftSequents [had] sequents) rest
     (obligation.withContext hypotheses goal).haveCertificate antecedent fact reduced unit
       justified proved
   | .sufficesFormula formula justification unit rest => do
@@ -1911,9 +2023,21 @@ private def Obligation.checkProof (obligation : Obligation)
     -- `F`, so it is not a hypothesis of the enclosing context.
     let assumed : LocalHypothesis := ⟨some (sufficesLabel unit), formula⟩
     let justified ← obligation.checkProof checkLeaf (hypotheses ++ [assumed]) goal
-      (liftSteps [assumed] checked) [] justification
-    let proved ← obligation.checkProof checkLeaf hypotheses formula checked [] rest
+      (liftSteps [assumed] checked) [] (liftSequents [assumed] sequents) justification
+    let proved ← obligation.checkProof checkLeaf hypotheses formula checked [] sequents rest
     return .cut formula (some (sufficesLabel unit)) justified proved
+  | .sufficesSequent premise conclusion justification unit rest => do
+    -- The rest of the block proves `F` with `H` as a further hypothesis. The
+    -- step's proof proves the goal in the unchanged context, and a leaf there
+    -- applies the sequent by cutting `H` with that certificate, so neither `H`
+    -- nor the sequent is a hypothesis of the enclosing context.
+    let assumed : LocalHypothesis := ⟨some (assumeLabel unit), premise⟩
+    let proved ← obligation.checkProof checkLeaf (hypotheses ++ [assumed]) conclusion
+      (liftSteps [assumed] checked) [] (liftSequents [assumed] sequents) rest
+    let sequent : CertifiedSequent obligation hypotheses :=
+      ⟨unit, hypotheses, premise, conclusion, proved, List.Subset.refl _⟩
+    obligation.checkProof checkLeaf hypotheses goal checked [] (sequent :: sequents)
+      justification
 
 /-- The usable facts other than domain formulas of `NEW`, `TAKE` and `PICK`
 declarations and bodies of `PICK` steps. Those are usable at the leaves in
@@ -1946,7 +2070,9 @@ its implicit proof of `F` from `H` with that of the rest of its block for `G`
 from `F`. A leaf whose usable facts are two named `CASE` steps of its block,
 with complementary conditions, combines the certificates of their proofs. A
 `SUFFICES F` step cuts the certificate of its proof, which may use `F`, with
-that of the rest of its block for `F`. -/
+that of the rest of its block for `F`. In the proof of a
+`SUFFICES ASSUME H PROVE F` step, a leaf for `F` with a further fact for `H`
+cuts `H` with the certificate of the rest of the block for `F` from `H`. -/
 public def Obligation.checkExact (obligation : Obligation) : Option (ExactCertificate obligation) :=
   obligation.checkProof (fun hypotheses goal steps facts views => match otherFacts facts with
     | [] => (obligation.withContext hypotheses goal).checkDomains steps facts views
@@ -1954,7 +2080,7 @@ public def Obligation.checkExact (obligation : Obligation) : Option (ExactCertif
       if views.agree (views.conclusion 0) views.goal then
         (obligation.withContext hypotheses goal).checkFact steps fact
       else none
-    | _ => none) obligation.hypotheses obligation.goal [] [] obligation.proof
+    | _ => none) obligation.hypotheses obligation.goal [] [] [] obligation.proof
 
 private theorem Context.assumptions_mono (context : Context) {earlier current : TheoremStatement}
     (before : earlier.unit < current.unit) :
@@ -2055,7 +2181,8 @@ public def Context.checkExact (context : Context) :
         | other@(_ :: _ :: _) => context.checkRule target checked steps other views
         | [] => (context.obligation target).checkDomains steps facts views
     let certificate :=
-      obligation.checkProof checkLeaf obligation.hypotheses obligation.goal [] [] obligation.proof
+      obligation.checkProof checkLeaf obligation.hypotheses obligation.goal [] [] []
+        obligation.proof
     checked := ⟨statement, certificate⟩ :: checked
   return checked.reverse.map fun ⟨statement, certificate⟩ =>
     ⟨context.obligation statement, certificate⟩
