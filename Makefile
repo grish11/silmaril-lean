@@ -177,6 +177,7 @@ CHECK_TARGETS += parquet-physical-writer-regression
 CHECK_TARGETS += +Silmaril.Formats.Parquet.FlatScan.Thms parquet-flat-scan-regression
 CHECK_TARGETS += +Silmaril.Wasm.Wax.Full.Relocate.Thms
 CHECK_TARGETS += +Silmaril.Wasm.Wax.Full.Conditions.Thms +Silmaril.Wasm.Wax.Full.Conditions.Traversal.Tests
+CHECK_TARGETS += +Silmaril.Wasm.Wax.Full.Conditions.Tests
 CHECK_TARGETS += +Silmaril.Wasm.Wax.Full.Fragment.Literal.Thms +Silmaril.Wasm.Wax.Full.Fragment.Literal.Tests
 CHECK_TARGETS += +Silmaril.Wasm.Wax.Full.Fragment.ParseProfile.Thms +Silmaril.Wasm.Wax.Full.Fragment.ParseProfile.Tests
 CHECK_TARGETS += +Silmaril.Formats.Parquet.Timestamp.Leaf.Lz4Raw.Required.Thms parquet-timestamp-required-lz4-regression
