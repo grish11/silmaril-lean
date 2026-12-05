@@ -19,7 +19,7 @@ fragment in `Silmaril.Wasm.Wax` is a separate development, and this project does
 | Options | `-D` (`Cond_specialize.parse_define`), `-X` (`src/lib-utils/feature.ml`) | `Full.Options.Defs` | **frozen** |
 | UTF-8 decoding | `Sedlexing.Utf8.from_string` in `src/lib-utils/parsing.ml` | `Full.Lex` | implemented (PR #7702) |
 | Lexer | `src/lib-wax/lexer.ml`, `src/lib-utils/xid.ml` | `Full.Lex` | implemented (PR #7702) |
-| Parser | `src/lib-wax/parser.mly` (semantic actions included) | `Full.Parse` | provisional |
+| Parser | `src/lib-wax/parser.mly` (semantic actions included) | `Full.Parse` | implemented (`parseTokens`, `parseBytes`, `parseString`) |
 | Conditional specialization (`-D`) | `src/lib-wasm/cond_specialize.ml`, `src/lib-wax/cond_specialize.ml` | `Full.Preprocess.Defs` | implemented; tests in `Full.Preprocess.Tests` |
 | Typing, symbol resolution, features (`-X`) | `src/lib-wax/typing.ml`, `src/lib-conversion/to_wasm.ml` | lowering project | out of scope |
 
@@ -66,6 +66,21 @@ def frontEnd (o : Options) : ByteArray → Except ParseError (Module Loc)
 takes no feedback from the parser, so both accept the same inputs. When an input has both a
 lexical error and an earlier syntax error, the two may report different errors. The accept or
 reject decision is the same.
+
+### Parser notes
+
+`Full.Parse` is recursive descent with precedence climbing, and its module docstring lists how
+it reproduces Menhir's precedence resolutions. Two cases cannot be represented in the frozen AST:
+
+- **Hexadecimal version components.** In `#[if(v = (a, b, c))]`, upstream accepts a hexadecimal
+  component in `[2^62, 2^63)`, which `int_of_string` wraps to a negative `int`.
+  `Cond.version` stores natural numbers, so the parser rejects these components.
+- **Invalid UTF-8 names.** Import module names and condition strings are `Located String`.
+  When a `\xNN` escape makes one of them invalid UTF-8, the parser keeps it byte by byte (each
+  byte becomes the scalar with that value).
+
+Source locations follow Menhir's `$sloc` where the semantic actions use it. They are best effort
+and do not affect what the parser accepts.
 
 ## Conditional specialization
 
@@ -253,4 +268,4 @@ Check: `lake build --wfail Silmaril.Wasm.Wax.Full.Relocate.Thms`.
 
 `lake build --wfail Silmaril.Wasm.Wax.Full.Syntax.Defs Silmaril.Wasm.Wax.Full.Token.Defs
 Silmaril.Wasm.Wax.Full.Options.Defs Silmaril.Wasm.Wax.Full.Identifier.Defs
-Silmaril.Wasm.Wax.Full.Preprocess.Tests`
+Silmaril.Wasm.Wax.Full.Preprocess.Tests Silmaril.Wasm.Wax.Full.Parse.Tests`
