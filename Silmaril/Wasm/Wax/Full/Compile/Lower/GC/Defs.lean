@@ -32,6 +32,9 @@ Each construct has one fixed instruction pattern, operands first:
 | `[t \| v; n]`, `[t \| ..; n]`, `[t \| e₁, …, eₖ]` | `array.new t`, `array.new_default t`, `array.new_fixed t k` |
 | `s.f`, `s.f = v`, `a[i]`, `a[i] = v` | `struct.get t f`, `struct.set t f`, `array.get t`, `array.set t` |
 | `a == b`, `a != b` on references | `ref.eq`, `ref.eq; i32.eqz` |
+| `br_on_null 'l e`, `br_on_non_null 'l e` | `br_on_null $l`, `br_on_non_null $l` |
+| `br_on_cast[_fail] 'l t e` | `br_on_cast[_fail] $l rt₁ t`, `rt₁` the re-typed operand (`br_on_cast_source`) |
+| `br_on_cast[_fail] 'l [?]descriptor(d) e` | `br_on_cast_desc_eq[_fail] $l rt₁ t`, `t` from `d` (`LEnv.describes`) |
 
 The type immediate of an access is the operand's declared type name
 (`expr_type_name`), and an omitted construction name is the result's. A punned field
@@ -52,6 +55,9 @@ segments (`ctx.elems` of `to_wasm.ml`), which select `array.new_elem`/`array.ini
 over their `data` forms. -/
 structure LEnv where
   elems : List String := []
+  /-- `describes` clauses (descriptor type ↦ described type), for the target of
+  `br_on_cast_desc_eq*` (`descriptor_cast_target`). -/
+  describes : List (String × String) := []
   deriving Inhabited
 
 /-- The dispatcher, for operands. -/
@@ -292,6 +298,41 @@ def castBranchImmediates (remap : String → String) (operand : Option ValType) 
     | _ => target
   (refType remap src, refType remap target)
 
+/-- The type of the last value an operand leaves (`expr_last_opt_reftype`). -/
+def lastValType (t : Typing) (i : TypedInstr) : Option ValType :=
+  match (t.types i.info).back? with
+  | some (some s) => some (Typing.unpack s)
+  | _ => none
+
+/-- `Br_on_null`, `Br_on_non_null`, `Br_on_cast*`, `Br_on_cast_desc_eq*`. -/
+def lowerBranch? (L : LEnv) (recur : LRecur LowerM) (i : TypedInstr) : LowerM (Option (List TInstr)) := do
+  let t ← read
+  let remap := t.info.remap
+  match i.desc with
+  | .brOnNull l v => return some ((← recur v) ++ [.brOnNull (← labelIdx l)])
+  | .brOnNonNull l v => return some ((← recur v) ++ [.brOnNonNull (← labelIdx l)])
+  | .brOnCast l r v =>
+    let (a, b) := castBranchImmediates remap (lastValType t v) r
+    return some ((← recur v) ++ [.brOnCast (← labelIdx l) a b])
+  | .brOnCastFail l r v =>
+    let (a, b) := castBranchImmediates remap (lastValType t v) r
+    return some ((← recur v) ++ [.brOnCastFail (← labelIdx l) a b])
+  | .brOnCastDescEq l nullable v d | .brOnCastDescEqFail l nullable v d =>
+    -- `descriptor_cast_target`: the type `d` describes, exact when `d` is.
+    let target ← match lastValType t d with
+      | some (.ref ⟨_, .type_ y⟩) | some (.ref ⟨_, .exact y⟩) =>
+        let exact := match lastValType t d with | some (.ref ⟨_, .exact _⟩) => true | _ => false
+        match L.describes.lookup y.desc with
+        | some x => pure (⟨nullable, if exact then .exact ⟨x, y.loc⟩ else .type_ ⟨x, y.loc⟩⟩ : RefType)
+        | none => throw s!"`{y.desc}` describes no type"
+      | _ => throw "a descriptor operand without a descriptor type"
+    let (a, b) := castBranchImmediates remap (lastValType t v) target
+    let li ← labelIdx l
+    let instr : TInstr := if i.desc matches .brOnCastDescEqFail .. then .brOnCastDescEqFail li a b
+      else .brOnCastDescEq li a b
+    return some ((← recur v) ++ (← recur d) ++ [instr])
+  | _ => return none
+
 /-- An access or method call whose receiver the memory lane recorded as a static
 `<memory>`/`<table>`/`<data>`/`<elem>` path (#7748): the memory lane's. -/
 def memoryReceiver (i : TypedInstr) : Bool :=
@@ -314,6 +355,7 @@ def lane (L : LEnv := {}) : LowerLane where
     if let some c ← lower? L recur i then return some c
     if let some c ← lowerArrayMethod? L recur i then return some c
     if let some c ← lowerSignedCast? recur i then return some c
+    if let some c ← lowerBranch? L recur i then return some c
     match i.desc with
     | .binOp op a b =>
       match (← read).valType? a with

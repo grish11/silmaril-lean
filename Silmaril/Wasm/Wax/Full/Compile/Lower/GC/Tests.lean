@@ -86,6 +86,8 @@ def hooksFor (G : GCEnv) : Hooks := mkHooks (cfgFor G)
 def elabFn (G : GCEnv) (params : List (String × ValType)) (results : List ValType)
     (body : List (Instr Loc)) : ElabM (List TypedInstr) := withScope do
   for (n, t) in params do bindLocal n (← fresh (.valtype (← resolveValType l t))) l
+  let rets ← results.mapM fun r => do fresh (.valtype (← resolveValType l r))
+  modify fun s => { s with returns := rets.toArray }
   let mut out := []
   for (i, k) in body.zipIdx do
     let i' ← match results, k + 1 == body.length with
@@ -136,6 +138,15 @@ def showI : TInstr → String
   | .i32WrapI64 => "i32.wrap_i64" | .i64ExtendI32 s => "i64.extend_i32" ++ sg s
   | .externConvertAny => "extern.convert_any" | .anyConvertExtern => "any.convert_extern"
   | .unOp (.i32 .eqz) => "i32.eqz"
+  | .block lbl _ body => "block" ++ ((lbl.map (" $" ++ ·)).getD "") ++ " [" ++ "; ".intercalate (body.map showI) ++ "]"
+  | .brOnNull x => "br_on_null " ++ showIdx x
+  | .brOnNonNull x => "br_on_non_null " ++ showIdx x
+  | .brOnCast x a b => "br_on_cast " ++ showIdx x ++ " " ++ showRef a ++ " " ++ showRef b
+  | .brOnCastFail x a b => "br_on_cast_fail " ++ showIdx x ++ " " ++ showRef a ++ " " ++ showRef b
+  | .brOnCastDescEq x a b => "br_on_cast_desc_eq " ++ showIdx x ++ " " ++ showRef a ++ " " ++ showRef b
+  | .brOnCastDescEqFail x a b => "br_on_cast_desc_eq_fail " ++ showIdx x ++ " " ++ showRef a ++ " " ++ showRef b
+  | .localSet x => "local.set " ++ showIdx x
+  | .drop => "drop" | .unreachable => "unreachable" | .return => "return"
   | .structNewDesc t => "struct.new_desc " ++ showIdx t
   | .structNewDefaultDesc t => "struct.new_default_desc " ++ showIdx t
   | .refGetDesc t => "ref.get_desc " ++ showIdx t
@@ -613,6 +624,63 @@ def joinT (a b : InferredType) : String :=
 #guard joinT (opT (rt "point3")) (opT ⟨false, .extern⟩) == "the branches of this construct have different types"
 -- Two numbers are not the gc lane's join.
 #guard joinT (.valtype ⟨.i32, none⟩) .number == "none"
+
+/-! ## Branches on references, end to end (`boc.wax`, `brnull.wax`)
+
+Since #7730's ownership decision, `br_on_null`, `br_on_non_null`, `br_on_cast*` and
+`br_on_cast_desc_eq*` are the gc lane's, with the label side through the shared
+`deliver`. These run inside the control lane's labelled blocks. -/
+
+def blk (lbl : String) (results : List ValType) (body : List (Instr Loc)) : Instr Loc :=
+  e (.block (some (id lbl)) ⟨[], results⟩ ⟨body, l⟩)
+def drop_ (v : Instr Loc) : Instr Loc := e (.let_ [(none, none)] (some v))
+def let1 (x : String) (t : Option ValType) (v : Instr Loc) : Instr Loc := e (.let_ [(some (id x), t)] (some v))
+def bocT (n : String) (nullable := false) : ValType := tref n nullable
+def GB : GCEnv := { types := bocTypes }
+
+#guard compile [("p", bocT "point" true)] [bocT "point3"]
+    [blk "l" [bocT "point3"] [drop_ (e (.brOnCast (id "l") (rt "point3") (get "p"))), e .unreachable]] (G := GB) ==
+  "block $l [local.get $p; br_on_cast $l (ref null $point) (ref $point3); drop; unreachable]"
+#guard compile [("p", bocT "point3")] [bocT "point3"]
+    [blk "l" [bocT "point3"] [drop_ (e (.brOnCast (id "l") (rt "point3") (get "p"))), e .unreachable]] (G := GB) ==
+  "block $l [local.get $p; br_on_cast $l (ref $point3) (ref $point3); drop; unreachable]"
+#guard compile [("p", bocT "other" true)] [bocT "point3"]
+    [blk "l" [bocT "point3"] [drop_ (e (.brOnCast (id "l") (rt "point3") (get "p"))), e .unreachable]] (G := GB) ==
+  "block $l [local.get $p; br_on_cast $l structref (ref $point3); drop; unreachable]"
+#guard compile [("p", aref .any)] [aref .any]
+    [blk "l" [aref .any] [drop_ (e (.brOnCastFail (id "l") (rt "point") (get "p"))), e .unreachable]] (G := GB) ==
+  "block $l [local.get $p; br_on_cast_fail $l (ref any) (ref $point); drop; unreachable]"
+#guard compile [] [bocT "point3" true]
+    [blk "l" [bocT "point3" true] [drop_ (e (.brOnCast (id "l") (rt "point3" true) (e .null))), e .unreachable]] (G := GB) ==
+  "block $l [ref.null $point3; br_on_cast $l (ref null $point3) (ref null $point3); drop; unreachable]"
+#guard compile [("p", bocT "point3" true)] [aref .struct true]
+    [blk "l" [aref .struct true] [drop_ (e (.brOnCast (id "l") (rt "other" true) (get "p"))), e .unreachable]] (G := GB) ==
+  "block $l [local.get $p; br_on_cast $l structref (ref null $other); drop; unreachable]"
+-- `brnull.wax`: the fall-through of `br_on_null` is non-null (`$q : (ref $point)`).
+#guard compile [("p", bocT "point" true)] [.i32]
+    [blk "l" [] [let1 "q" none (e (.brOnNull (id "l") (get "p"))),
+       e (.return_ (some (e (.structGet (get "q") (id "x")))))], int "0"] (G := GB) ==
+  "block $l [local.get $p; br_on_null $l; local.set $q; local.get $q; struct.get $point $x; return]; i32.const 0"
+#guard compile [("p", bocT "point" true)] [bocT "point"]
+    [blk "l" [bocT "point"] [e (.brOnNonNull (id "l") (get "p")), e .unreachable]] (G := GB) ==
+  "block $l [local.get $p; br_on_non_null $l; unreachable]"
+-- Rejected: the label expects `&point3`, but `br_on_non_null` delivers `&point`.
+#guard rejects [("p", bocT "point" true)] [bocT "point3"]
+    [blk "l" [bocT "point3"] [e (.brOnNonNull (id "l") (get "p")), e .unreachable]] "type mismatch" (G := GB)
+-- Rejected: `br_on_null` of a number.
+#guard rejects [("x", .i32)] []
+    [blk "l" [] [drop_ (e (.brOnNull (id "l") (get "x")))]] "expected a reference" (G := GB)
+
+-- `brdesc.wax` (`-X custom-descriptors`): the target comes from the descriptor operand,
+-- the source is the operand's own type.
+#guard compile [("a", aref .any), ("d", xref "obj_desc")] [xref "obj"]
+    [blk "l" [xref "obj"] [drop_ (e (.brOnCastDescEq (id "l") false (get "a") (get "d"))), e .unreachable]]
+    (G := GD) (L := { describes := [("obj_desc", "obj"), ("dobj_desc", "dobj")] }) ==
+  "block $l [local.get $a; local.get $d; br_on_cast_desc_eq $l (ref any) (ref (exact $obj)); drop; unreachable]"
+#guard compile [("a", aref .any true), ("d", tref "obj_desc")] [aref .any true]
+    [blk "l" [aref .any true] [drop_ (e (.brOnCastDescEqFail (id "l") true (get "a") (get "d"))), e .unreachable]]
+    (G := GD) (L := { describes := [("obj_desc", "obj"), ("dobj_desc", "dobj")] }) ==
+  "block $l [local.get $a; local.get $d; br_on_cast_desc_eq_fail $l anyref (ref null $obj); drop; unreachable]"
 
 /-! ## Iso-recursive type equality
 

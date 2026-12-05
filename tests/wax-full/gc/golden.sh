@@ -13,8 +13,8 @@ expected="$(awk '$2 ~ /wax-linux-x86_64$/ {print $1}' "$sums")"
 actual="$(sha256sum "$wax" | cut -d' ' -f1)"
 [ "$expected" = "$actual" ] || { echo "error: $wax does not match SHA256SUMS" >&2; exit 1; }
 tmp="$(mktemp)"
-for f in gc iso seg desc boc join; do
-  flags=(); [ "$f" = desc ] && flags=(-X custom-descriptors)
+for f in gc iso seg desc boc join brnull brdesc; do
+  flags=(); case "$f" in desc|brdesc) flags=(-X custom-descriptors);; esac
   "$wax" "${flags[@]}" "$here/$f.wax" -f wat -o "$tmp"
   diff -u "$here/$f.wat" "$tmp"
   python3 -I "$here/unfold.py" "$tmp"

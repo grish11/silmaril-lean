@@ -700,6 +700,98 @@ def joinRef? (G : GCEnv) (loc : Loc) (a b : Cell) : ElabM (Option Cell) := do
     setT a (← getT c); return some c
   | _, _ => fail loc "the branches of this construct have different types"
 
+/-! ## Branches on references (`type_branch`: `Br_on_null`, `Br_on_non_null`,
+`Br_on_cast*`, `Br_on_cast_desc_eq*`)
+
+Owned by the gc lane (#7730's ownership decision); the label side uses the shared
+`deliver`/`findLabel`. The operand may carry several values: the reference is the last,
+the values below it travel with the branch (`split_on_last_type`). -/
+
+/-- The values below the operand's reference, and the reference's cell. -/
+def splitLast (i : TypedInstr) : ElabM (Array Cell × Cell) := do
+  let cs := i.info.cells
+  match cs.back? with
+  | some c => return (cs.pop, c)
+  | none => fail i.info.loc "this branch needs a reference operand"
+
+/-- Deliver `vals` to `l`; the values that continue below the fall-through value: the
+label's declared types (minus the last) when it has them, else the operand's own. -/
+def branchTo (h : Hooks) (loc : Loc) (l : Label) (below vals : Array Cell) : ElabM (Array Cell) := do
+  deliver h loc l vals
+  match ((← get).labels[← findLabel l]!).targets with
+  | some ts => return ts.pop
+  | none => return below
+
+/-- The non-null form of a reference operand (`e!` typing): `none` if not a reference. -/
+def nonNullOf (c : Cell) : ElabM (Option Cell) := do
+  match ← getT c with
+  | .valtype ⟨.ref r, _⟩ => return some (← fresh (vt (.ref ⟨false, r.typ⟩)))
+  | .unknown | .unknownRef | .null => return some (← fresh .unknownRef)
+  | .error => return some c
+  | _ => return none
+
+/-- Re-annotate an operand whose reference the branch re-types (upstream replaces the
+operand's `info`): the lowering reads the source immediate from it. -/
+def reannotate (i : TypedInstr) (below : Array Cell) (c : Cell) : TypedInstr :=
+  match i with
+  | .mk d a h => .mk d { a with cells := below.push c } h
+
+def elabBranch? (G : GCEnv) (h : Hooks) (i : Instr Loc) : ElabM (Option TypedInstr) := do
+  let loc := i.info
+  let recur := h.elabInstr
+  match i.desc with
+  | .brOnNull l v =>
+    let v' ← recur v
+    let (below, c) ← splitLast v'
+    let some nn ← nonNullOf c | fail v.info "expected a reference"
+    let prefix_ ← do deliver h loc l below; pure below
+    return some (node i (.brOnNull l v') (prefix_.push nn))
+  | .brOnNonNull l v =>
+    let v' ← recur v
+    let (below, c) ← splitLast v'
+    let nn ← match ← getT c with
+      | .null => fresh (vt (ref false .none))
+      | _ => match ← nonNullOf c with
+        | some nn => pure nn
+        | none => fail v.info "expected a reference"
+    let rest ← branchTo h loc l below (below.push nn)
+    return some (node i (.brOnNonNull l v') rest)
+  | .brOnCast l t v | .brOnCastFail l t v =>
+    let fail_ := i.desc matches .brOnCastFail ..
+    let v' ← recur v
+    let (below, c) ← splitLast v'
+    let (src, residual) ← castBranch G v.info (← getT c) t
+    let srcC ← match ← getT c with
+      | .error => pure c
+      | _ => fresh (vt (.ref src))
+    let tC ← fresh (vt (.ref t))
+    let resC ← fresh (vt (.ref residual))
+    let (onBranch, onFall) := if fail_ then (resC, tC) else (tC, resC)
+    let rest ← branchTo h loc l below (below.push onBranch)
+    let v'' := reannotate v' below srcC
+    let d := if fail_ then InstrDesc.brOnCastFail l t v'' else .brOnCast l t v''
+    return some (node i d (rest.push onFall))
+  | .brOnCastDescEq l nullable v d | .brOnCastDescEqFail l nullable v d =>
+    let fail_ := i.desc matches .brOnCastDescEqFail ..
+    requireDescriptors G loc
+    let v' ← recur v
+    let d' ← recur d
+    let t ← descriptorTarget G loc (← single d') nullable
+    let (below, c) ← splitLast v'
+    let residual ← match ← getT c with
+      | .valtype ⟨.ref r, _⟩ =>
+        if (refLub G.types t r).isNone then fail v.info "this value cannot be cast to the target type"
+        pure (diffRef r t)
+      | .unknown | .unknownRef => pure (diffRef t t)
+      | _ => fail v.info "expected a reference"
+    let tC ← fresh (vt (.ref t))
+    let resC ← fresh (vt (.ref residual))
+    let (onBranch, onFall) := if fail_ then (resC, tC) else (tC, resC)
+    let rest ← branchTo h loc l below (below.push onBranch)
+    let dd := if fail_ then InstrDesc.brOnCastDescEqFail l nullable v' d' else .brOnCastDescEq l nullable v' d'
+    return some (node i dd (rest.push onFall))
+  | _ => return none
+
 /-! ## The lane (`Elab.Lane` API) -/
 
 /-- The gc lane's view of the module tables. `ModuleEnv.types` is flat, so the
@@ -745,6 +837,7 @@ def laneWith (env : ModuleEnv → GCEnv) : ElabLane where
     if ← memoryReceiver? i then return none
     if let some t ← arrayMethod? G recur i then return some t
     if let some t ← elab? G recur i then return some t
+    if let some t ← elabBranch? G hooks i then return some t
     match i.desc with
     | .cast v (.signedtype t s strict) => tentatively do
       let v' ← recur v

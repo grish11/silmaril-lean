@@ -94,10 +94,9 @@ but **not** for a `rec` group whose members do not refer forward: it would split
 The gc lane declines memory, table and segment receivers whatever the order. It must
 come before the calls lane.
 
-Ownership: `brOnNull`/`brOnNonNull` and the whole `br_on_cast*` instructions belong to
-the control lane. Labels, branch targets and the block join are control's. This lane
-supplies only the reference computation: the source immediate `rt₁ = lub(operand, t)`
-and the residual `diff(rt₁, t)`.
+Ownership (#7730): the reference branches `br_on_null`, `br_on_non_null`, `br_on_cast*`
+and `br_on_cast_desc_eq*` belong to the gc lane. Their label side uses the shared
+`deliver`/`findLabel`; blocks, labels and joins stay control's.
 
 ## Status
 
@@ -113,9 +112,8 @@ and the residual `diff(rt₁, t)`.
 | `{descriptor(d) \| …}`, `{descriptor(d) \| ..}`, `e.descriptor`, `e as [?]descriptor(d)`, exact types `&!t` | done, gated on custom descriptors |
 | `==`/`!=` on references | done (numeric-lane hook) |
 | subtyping: abstract hierarchy, declared supertypes, `exact`, iso-recursive equality of declared types | done; see "Type equality" below |
-| `br_on_cast`, `br_on_cast_fail`: source immediate, residual | done (control-lane helper); the instruction is control's |
+| `br_on_null`, `br_on_non_null`, `br_on_cast`, `br_on_cast_fail`, `br_on_cast_desc_eq*` | done: owned by the gc lane since #7730's ownership decision; labels through the shared `deliver`/`findLabel` |
 | block join of references (`join_value_types`) | done (control-lane hook `joinRef?`) |
-| `br_on_cast_desc_eq*` | open: control lane, with `descriptorTarget` from here |
 | casts to an inline function type `&fn(…)` | open, reported: needs a type synthesized by the module lane |
 | continuation ascriptions `e as &k` | open, reported: handlers lane |
 | string literals `"…"`, `t#"…"` | done, lowered to `array.new_fixed` as upstream's `desugar.ml` does (bytes for `i8`, UTF-16 code units for `i16`; an untyped string uses the last declared `[mut i8]` default type). Open, reported: an untyped string when no such type is declared, which needs the module lane to synthesize `<string>`. |
@@ -206,7 +204,9 @@ These are deliberate:
 - **62 functions**, each matching the reference WAT instruction for instruction. The
   sources are `gc.wax` (with `gc.wat`), `seg.wax`, `desc.wax` (compiled with
   `-X custom-descriptors`) and `iso.wax`.
-- **The six `br_on_cast*` source and target immediates** of `boc.wax`.
+- **The six `br_on_cast*` source and target immediates** of `boc.wax`, also end to end
+  inside the control lane's blocks, with `brnull.wax` and `brdesc.wax` (4 more functions,
+  2 rejections).
 - **The four reference joins** of `join.wax`, plus the `&extern` join the reference
   compiler rejects.
 - **44 rejections**, each one the reference compiler also rejects. Its diagnostic is
