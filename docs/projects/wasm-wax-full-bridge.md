@@ -101,6 +101,34 @@ The bridge separates four things that could all be called "not Core":
 LEB128 widths are also erased by `Encodes`. The Wax writer's signed index writer gives a
 two-byte `u32` for indices in `[64, 128)`. Omitted empty sections are erased too.
 
+## Two kinds of `Encodes` law
+
+The bridge proves two different kinds of byte-level law, and they should not be confused.
+
+| Law | Kind | What it covers |
+| --- | --- | --- |
+| `encodeChecked_eq_ok`, `encodeChecked_core`, `decodeTarget_encodeChecked` (`Codec.Thms`) | **Runtime-checked.** The theorem characterizes when the check passes, and what passing means: the bytes are in `Encodes` and the certified decoder reads the projection back. Whether a given output passes is decided by running the writer and the decoder | Any output with a representable payload, under core framing |
+| `unOp_encodes`, `binOp_encodes`, `vecBinOp_encodes`, … (`Encodes.Thms`) | **Unconditional writer soundness.** Every byte string the Wax instruction encoder writes is in the Core grammar. Nothing is run | Opcode-only instruction families only |
+
+Decoder exactness (#7716, #7722) makes a passed check equivalent to the `Encodes`
+property for that output. It does not show that the check always passes. That gap is the
+unconditional writer theorem, built in stages:
+
+1. opcode-only instructions (done);
+2. instructions with immediates (indices, `memarg`, lanes, constants, heap types);
+3. structured instructions and expressions (`block`, `loop`, `if`, `try_table`);
+4. the writer: `Full.Binary.outputBytes o = .ok b → framing o.encoding = .core →
+   toCoreModule o.payload = .ok (m, l) → Binary.Core.Encodes b.data.toList m`.
+
+Boundaries with neighbouring tracks:
+
+- The Wax Core fragment's codec laws (#7769, `Wax.Theory.Codec`) are about binaries
+  written by `Binaryen.Exe`. There, writer soundness is `encodeModule?_sound`. Their
+  `toWasm_conforms_iff` is the counterpart of `decodeTarget_encodeChecked` here.
+- The whole-module decoder into the `Output` shape (#7762) reads the full target grammar.
+  Its link to Core goes through `toCoreModule` on the decoded payload. It does not restate
+  the bridge.
+
 ## Interface for encode and decode consumers
 
 For the decompiler (#7753), the input stage keeps its own certified decoding and
@@ -108,7 +136,14 @@ validation (`Decompile.Input.ofBytes`, which yields `Encodes b m`). The bridge t
 from a decoded module:
 
 - `toTarget m` gives the target payload. `decodeTarget_of_encodes` says that for bytes `b`
-  with `Encodes b m` (within the locals limit), `decodeTarget b = .ok (toTarget m)`.
+  with `Encodes b m` (within the locals limit) and `toTarget m = .ok t`,
+  `decodeTarget b = .ok t`:
+
+  ```lean
+  theorem decodeTarget_of_encodes {b : ByteArray} {m : Wasm.Module} {t : Target.Module}
+      (he : Binary.Core.Encodes b.data.toList m) (hw : Binary.Core.WithinLocalsLimit m)
+      (ht : toTarget m = .ok t) : decodeTarget b = .ok t
+  ```
 - `toCoreModule_toTarget` gets back exactly `(m, Layout.plain m)`.
 
 For an encoder, `encodeChecked` is the checked writer of a `Target.Output`:
