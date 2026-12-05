@@ -106,13 +106,40 @@ build and print every upstream form with the same AST:
 
 | Change | Why |
 | --- | --- |
-| `Instr.mk desc info hints expected`, with `Expectation` (`unset`, `contextual`, `recorded t`) | The upstream `expected` field, which v1 left out. `From_wasm` records the type stated by each decompiled opcode, and the typer's width check compares against it. The parser always sets `unset`. |
+| `Expectation`, `DecompInfo` (`loc`, `expected`), `DecompInfo.ofLoc` and `DecompInfo.erase` | Upstream's decompiler-only `expected` field, carried in the `info` parameter (`Instr DecompInfo`). `Instr` keeps its three upstream fields `desc`, `info` and `hints`. See the next section. |
+| `InstrDesc.mapInfo`, `Instr.mapInfo`, `ModuleField.mapInfo`, `Module.mapInfo` | Change the `info` of every instruction: attach a claim, erase it, or replace locations with a typer's types. |
 | `Instr.ofDesc d info` (parser shape) and `Instr.noLoc d` (`no_loc_instr`) | Smart constructors, so producers do not spell out the defaults. |
 | `Loc.dummy`, `Loc.isDummy` and `Located.noLoc` | Upstream `dummy_loc`, the location of synthesized nodes. It is the impossible span `[1, 0)`, which no parsed node has. |
 | `Cond.version : Int × Int × Int` | OCaml `int` semantics, including the hexadecimal wrap-around. |
 | `Cond.string`, `ModuleField.import_`, `ModuleField.importGroup` hold `Located (List UInt8)` | OCaml strings are bytes, and a `\xNN` escape can make them invalid UTF-8. |
 
-Everything else in v1 is unchanged. Every constructor of every upstream type is present, the six
+Everything else in v1 is unchanged.
+
+### The `expected` field: lifetime and erasure
+
+Upstream `instr` has a fourth field, `expected : expectation`. Its whole lifetime is inside
+decompilation (`wat_to_wax` and `wasm_to_wax` in `src/bin/main.ml`):
+
+1. `From_wasm.module_` sets it. `Recorded t` is the type that the source opcode states;
+   `Contextual` is a deliberate non-claim.
+2. `Typing.f ~width_check` compares it with the inferred type. It runs `Repair` by default and
+   `Report` under `--debug width-check`. On a mismatch it pins the value with an identity cast,
+   which is ordinary Wax syntax, so the claim becomes redundant.
+3. `Typing.erase_types` and the printer drop it. It is never printed, so re-parsing the output
+   yields `Unset` everywhere.
+
+Two other readers remain. `To_wasm` uses a recorded width only as a fallback when it lowers a
+decompiled AST in memory without re-parsing it. The typer also uses it to keep a cast whose
+operand still needs a width pin. Neither reader fires on parsed source.
+
+So the field is not part of the source language, and the contract does not put it on parsed
+source: the parser produces `Module Loc`, with no claim anywhere. The decompiler works on
+`Module DecompInfo`, then erases with `Module.mapInfo DecompInfo.erase` after width
+reconciliation. Proof obligations about decompile-then-recompile round trips are stated on the
+erased `Module Loc`, which is what a re-parse of the printed output produces. The pins that
+reconciliation inserts are ordinary `cast` nodes, so nothing the claim protects is lost by
+erasing it. `Syntax/Tests.lean` checks that attaching and erasing is the identity on a parsed
+module. Every constructor of every upstream type is present, the six
 built only by the typer and decompiler included, so the decompiler can produce them and the
 renderer can print them.
 
@@ -125,7 +152,7 @@ it.
 
 | Form | Uses in `from_wasm.ml` | What it preserves |
 | --- | --- | --- |
-| `Instr.expected` (`recorded`, `contextual`) | 6 / 18 | The opcode's stated width, for literals and operators whose Wax spelling is width-polymorphic. |
+| `DecompInfo.expected` (`recorded`, `contextual`) | 6 / 18 | The opcode's stated width, for literals and operators whose Wax spelling is width-polymorphic. It is consumed and pinned by width reconciliation, then erased. |
 | `hole` (`_`) | 19 | A value taken from the operand stack: stack-polymorphic code and values flowing between statements. |
 | `sequence` (`(a, b, …)`) | 96 | Several values pushed in order: multi-value results and the arguments of blocks with parameters. |
 | `cast e (.ascribed t)` (`(e : t)`) | 10 | A static type assertion that lowers to no instruction. It grounds a hole or a bottom-typed value at type `t`. |
@@ -224,9 +251,11 @@ either.
 | 250 | `Select` | `select` | `plaininstr`: `c ? a : b` |
 | 251 | `If_annotation` | `ifAnnotation` | `cond_stmt` + `process_stmts`: `#[if(c)] { … } #[else] { … }` |
 
-Fields of `instr` (line 274): `desc`, `info`, `hints` and `expected` become
-`Instr.mk desc info hints expected`. `expectation` (lines 257–269: `Unset`, `Contextual`,
-`Recorded`) is `Expectation.unset`, `contextual` and `recorded`.
+Fields of `instr` (line 274): `desc`, `info` and `hints` become `Instr.mk desc info hints`.
+The decompiler-only `expected` travels in `info`: a decompiled instruction is
+`Instr DecompInfo`, and `DecompInfo` pairs the location with an `Expectation`. `expectation`
+(lines 257–269: `Unset`, `Contextual`, `Recorded`) is `Expectation.unset`, `contextual` and
+`recorded`.
 
 `trycatch_arm` (line 302) is `TryCatchArm.mk tag ref types body`. `catch` (lines 103–106) is
 `Catch.catch`, `catchRef`, `catchAll` and `catchAllRef`. `on_clause` (line 108) is

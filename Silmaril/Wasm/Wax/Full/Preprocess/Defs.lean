@@ -305,7 +305,7 @@ def specInstrs (env : List (String × CondValue)) : List (Instr Loc) → SpecM (
 
 /-- `sinstr`. -/
 def specInstr (env : List (String × CondValue)) : Instr Loc → SpecM (List (Instr Loc))
-  | .mk (.ifAnnotation cond thenBody elseBody) info hints ex => do
+  | .mk (.ifAnnotation cond thenBody elseBody) info hints => do
     match ← specEval env cond with
     | .true_ => specBodyInstrs env thenBody
     | .false_ =>
@@ -315,18 +315,18 @@ def specInstr (env : List (String × CondValue)) : Instr Loc → SpecM (List (In
     | .residual cond => do
       let t ← specBody env thenBody
       let e ← specBodyOpt env elseBody
-      pure [.mk (.ifAnnotation cond t e) info hints ex]
-  | .mk desc info hints ex => do
+      pure [.mk (.ifAnnotation cond t e) info hints]
+  | .mk desc info hints => do
     let d ← specDesc env desc
-    pure [.mk d info hints ex]
+    pure [.mk d info hints]
 
 /-- `sone`: an expression position, where a statement-level conditional cannot appear. -/
 def specOne (env : List (String × CondValue)) : Instr Loc → SpecM (Instr Loc)
-  | .mk (.ifAnnotation ..) _ _ _ =>
+  | .mk (.ifAnnotation ..) _ _ =>
     throw "internal error: a conditional annotation in an expression position"
-  | .mk desc info hints ex => do
+  | .mk desc info hints => do
     let d ← specDesc env desc
-    pure (.mk d info hints ex)
+    pure (.mk d info hints)
 
 /-- `Option.map sone`. -/
 def specOneOpt (env : List (String × CondValue)) :

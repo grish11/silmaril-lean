@@ -730,16 +730,16 @@ def hinted (aloc : Loc) (setters : List HintSetter) (i : Instr Loc) :
     Except ParseError (Instr Loc) :=
   setters.foldlM (init := i) fun i h =>
     match i with
-    | .mk d info hs ex =>
+    | .mk d info hs =>
       match h with
       | .branch b =>
-        if isBranchHintTarget d then .ok (.mk d info { hs with branch := some ⟨b, aloc⟩ } ex)
+        if isBranchHintTarget d then .ok (.mk d info { hs with branch := some ⟨b, aloc⟩ })
         else .error ⟨aloc, "A branch hint may only prefix a conditional branch (if, br_if, or br_on_*)."⟩
       | .freq f =>
-        if isFreqTarget d then .ok (.mk d info { hs with freq := some ⟨f, aloc⟩ } ex)
+        if isFreqTarget d then .ok (.mk d info { hs with freq := some ⟨f, aloc⟩ })
         else .error ⟨aloc, "A frequency hint may only prefix a call or a control instruction."⟩
       | .targets l =>
-        if isTargetsTarget d then .ok (.mk d info { hs with targets := some ⟨l, aloc⟩ } ex)
+        if isTargetsTarget d then .ok (.mk d info { hs with targets := some ⟨l, aloc⟩ })
         else .error ⟨aloc, "A call-target hint may only prefix a call."⟩
 
 /-- `annotation_ratio`: a finite `float_of_string`. -/
@@ -783,9 +783,9 @@ where
     | .plain i :: rest, acc => go rest (i :: acc)
     | .if_ loc c t :: .else_ eloc e :: rest, acc =>
       go rest (.mk (.ifAnnotation c { t with loc := loc } (some { e with loc := eloc }))
-        ⟨loc.start, eloc.stop⟩ {} .unset :: acc)
+        ⟨loc.start, eloc.stop⟩ {} :: acc)
     | .if_ loc c t :: rest, acc =>
-      go rest (.mk (.ifAnnotation c { t with loc := loc } none) loc {} .unset :: acc)
+      go rest (.mk (.ifAnnotation c { t with loc := loc } none) loc {} :: acc)
     | .else_ loc _ :: _, _ =>
       .error ⟨loc, "An '#[else]' must directly follow an '#[if(...)]' group."⟩
 
@@ -1550,7 +1550,7 @@ def statement : Nat → P (Instr Loc)
       let _ ← advance ts
       let (e, k) ← expr n 0 false
       match k, e with
-      | .call, .mk (.call f args) _ _ _ => done (.tailCall f args)
+      | .call, .mk (.call f args) _ _ => done (.tailCall f args)
       | _, _ => failHere ts "Expecting '(' and the arguments of the tail call."
     | _, _ => plainStatement n
 

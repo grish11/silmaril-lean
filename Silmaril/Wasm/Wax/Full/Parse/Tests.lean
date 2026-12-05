@@ -100,7 +100,7 @@ mutual
 
 /-- An instruction. -/
 partial def sx : Instr Loc → String
-  | .mk d _ h _ =>
+  | .mk d _ h =>
     let s := sxd d
     let hs := hintStr h
     if hs.isEmpty then s else "#[" ++ hs ++ "]" ++ s
