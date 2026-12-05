@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Semantics.SparcTso.PomsetFootprint.Defs
+public import Silmaril.Semantics.SparcTso.Execution.Defs
 public import Silmaril.Semantics.SparcTso.Unbuffer.Defs
 
 /-!
@@ -15,7 +15,7 @@ events of `U(P')` with entries of `Λ↾A_PO`: a read or `δ` with itself, and a
 buffer write `b` with the global write `ω(b)` of Lemma 4.1. This module makes that
 identification explicit.
 
-* `Lin P Λ` is `Λ ∈ Lin(P)`: an environment (`Gamma`) without foreign writes.
+* `Lin P Λ` (from `Silmaril.Semantics.SparcTso.Execution`) is `Λ ∈ Lin(P)`.
 * `Gamma.pos h e` is the position of the event `e` in `Λ`.
 * `Balancing.img ω` is `ω` on buffer writes and the identity elsewhere, and
   `Balancing.rep ω e` sends an event `e` of `U(P)` to the event of `P` that stands
@@ -51,10 +51,6 @@ universe u u' v w
 open Pomset BState Footstep
 
 variable {Loc : Type v} {Val : Type w}
-
-/-- `Λ ∈ Lin(P)`: an environment for `P` (`Gamma`) whose entries are all events of `P`. -/
-def Lin (P : Pomset.{u} (Act Loc Val)) (Λ : List (Slot P)) : Prop :=
-  Gamma P Λ ∧ ∀ s ∈ Λ, s.isLeft
 
 /-- The position of the event `e` in an environment `Λ ∈ Γ(P)`. -/
 noncomputable def Gamma.pos {P : Pomset.{u} (Act Loc Val)} {Λ : List (Slot P)}

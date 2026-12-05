@@ -63,10 +63,9 @@ theorem slot_label_inl (e : P.E) : (Slot.label (.inl e : Slot P)) = P.label e :=
 
 /-- Every entry of `Λ ∈ Lin(P)` is an event. -/
 theorem exists_inl_get (hΛ : Lin P Λ) (i : Fin Λ.length) : ∃ e, Λ.get i = .inl e := by
-  have := hΛ.2 _ (List.get_mem Λ i)
   cases h : Λ.get i with
   | inl e => exact ⟨e, rfl⟩
-  | inr _ => rw [h] at this; simp at this
+  | inr w => exact absurd (h ▸ List.get_mem Λ i) (hΛ.2 w)
 
 theorem rep_of_read {r : (unbuffer P).E} {x : Loc} {v : Val} (hr : P.label r.1 = .read x v) :
     ω.rep r = r.1 := by

@@ -11,8 +11,12 @@ Import `Silmaril.Semantics.SparcTso.Soundness.Thms`.
 [Definitions][defs] · [Theorems][thms]
 
 This page is row 24 of the paper tracker [sparc-tso-pomsets.md](sparc-tso-pomsets.md).
-It depends on `U` and `Balancing` (Lemma 4.1's `ω`, row 23) and on the pomset
-footprints `FP` and `Gamma` (rows 17–18).
+It depends on `U` and `Balancing` (Lemma 4.1's `ω`, rows 23–23a), on the pomset
+footprints `FP` and `Gamma` (rows 17–18), and on `Lin` from the executions (row 20).
+
+**Status: partial.** Theorem 4.4 is *not* proved. `soundness_of` and
+`soundness_ppo_of` are conditional on the four open obligations below, and are not
+full soundness.
 
 ## The candidate order
 
@@ -20,8 +24,9 @@ footprints `FP` and `Gamma` (rows 17–18).
 The paper identifies the entries of `Λ↾A_PO` with the events of `U(P')`: a read or
 `δ` with itself, and a buffer write `b` with its global write `ω(b)`.
 
-* `Lin P Λ` is `Λ ∈ Lin(P)`: a `Gamma` environment without foreign writes.
-  `Gamma.pos h e` is the position of `e` in `Λ`.
+* `Lin P Λ` is `Λ ∈ Lin(P)` from the execution API
+  (`Silmaril.Semantics.SparcTso.Execution`, row 20), and `zeroFp` there is
+  `⟦P⟧^ζ_Λ`. `Gamma.pos h e` is the position of `e` in `Λ`.
 * `Balancing.img ω` is `ω` on buffer writes and the identity elsewhere.
   `Balancing.rep ω` sends an event of `U(P)` to the event of `P` that stands for it.
   It is injective (`rep_injective`), its image is the set of events labelled in
