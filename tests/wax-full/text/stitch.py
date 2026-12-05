@@ -95,6 +95,7 @@ FIXTURES = {
     "later_global_guarded.wax": ["p"],
     "later_global_inferred_guarded.wax": ["p"],
     "later_global_same_name.wax": ["p"],
+    "later_global_differing_types.wax": ["p"],
 }
 
 # fixture -> why the candidate's unresolved Wax WAT may differ from the reference's
@@ -136,6 +137,18 @@ REJECTED = {
                               "error: 0-53: Only constant expressions are allowed here."),
     "global_init_branch.wax": (["p", "q"], "Expecting 'import' or an identifier.",
                                "error: 58-60: Expecting an attribute name."),
+    # Error precedence: every non-function field's roots (initializers, offsets, items)
+    # are typed before any function body, as upstream types rank-0 roots first. Each
+    # source has a function body error first in source order, then a field-root error;
+    # both compilers report the field root's.
+    "precedence_roots_1.wax": ([], "The variable 'x' is not bound.", "error: 53-54: unbound variable `x`"),
+    "precedence_roots_2.wax": ([], "This expression has type 'float' but is expected to have type 'i32'.",
+                               "error: 38-41: type mismatch"),
+    "precedence_roots_3.wax": ([], "This expression has type 'float' but is expected to have type 'i32'.",
+                               "error: 15-18: type mismatch"),
+    "precedence_roots_4.wax": ([], "The variable 'y' is not bound.", "error: 63-64: unbound variable `y`"),
+    "precedence_roots_5.wax": ([], "This expression has type 'float' but is expected to have type 'i32'.",
+                               "error: 65-68: type mismatch"),
 }
 
 

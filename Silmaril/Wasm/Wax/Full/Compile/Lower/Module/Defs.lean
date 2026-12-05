@@ -603,6 +603,10 @@ structure FieldCtx where
   ones included (upstream's `globals` pass types every global before any body). -/
   allDefined : List ((String × Bool × ValType) × List (Loc × Bool)) := []
   allGlobals : List (String × Bool × ValType) := []
+  /-- With owner scopes, the imported globals of this scope's selection, collected once
+  when the scope is entered (the top level, or a side), for its functions' rolling
+  globals. -/
+  scopeImports : List (String × Bool × ValType) := []
 
 /-- The state of the field loop. -/
 structure FieldState where
@@ -640,9 +644,9 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
         -- scopes, its run's rolling globals over all definitions; otherwise the running
         -- list, then the later globals not yet in it.
         let fenv : ModuleEnv ← match C.opts.owners with
-          | some _ => do
-            let (_, e) ← collectEnv (flattenSelected C.selection C.module_)
-            pure { st.env with globals := rollingGlobals e.globals C.selection C.allDefined }
+          -- The scope's imports were collected when it was entered: no module-wide
+          -- collection per function.
+          | some _ => pure { st.env with globals := rollingGlobals C.scopeImports C.selection C.allDefined }
           | none =>
             let later := C.allGlobals.filter fun (g, _, _) => !(st.env.globals.any (·.1 == g))
             pure { st.env with globals := st.env.globals ++ later }
@@ -681,11 +685,17 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
                 for (r, e) in envs do
                   let now ← get
                   set { entry with store := now.store, replayed := now.replayed, unfilled := now.unfilled }
+                  -- The lowered run is checked to the end of its body, also in a partial
+                  -- reference: its own path is complete, and the end types its values (a
+                  -- trailing literal takes the function's result type). A run that is not
+                  -- lowered is checked to the end too, when its path allows: only a
+                  -- forced run on an inconsistent path (upstream's Phase B) may fail
+                  -- there, and is then elaborated without the end-of-body check
+                  -- (`tryCatch` on this state monad restores the state before the try).
                   let b ← withReader (fun _ => e) <|
-                    -- The lowered run is checked to the end of its body, also in a partial
-                  -- reference: its own path is complete, and the end types its values.
-                  if r == C.run then elabFuncWith cfgR params s.results body f.loc label
-                    else elabFuncPartial cfgR params s.results body f.loc label
+                    if r == C.run then elabFuncWith cfgR params s.results body f.loc label
+                    else tryCatch (elabFuncWith cfgR params s.results body f.loc label)
+                      fun _ => elabFuncPartial cfgR params s.results body f.loc label
                   if r == C.run then result := b
                 pure result)
           | none => liftDiag (Elab.run fenv (elabFuncWith C.cfg params s.results body f.loc label))
@@ -795,8 +805,9 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
       -- the then-branch's first, as upstream's primary run prefers then-branches; the
       -- pipeline then validates that stitched output in every configuration
       -- (`Pipeline.checkStitchedCommuting`).
-      let inBranch (env : ModuleEnv) (sel : Selection) (side : Bool) : FieldCtx :=
-        { C with inBranch := true, info := typeInfo env.types, selection := sel
+      let inBranch (env : ModuleEnv) (sel : Selection) (side : Bool)
+          (imports : List (String × Bool × ValType)) : FieldCtx :=
+        { C with inBranch := true, info := typeInfo env.types, selection := sel, scopeImports := imports
                  path := C.path ++ [(f.loc, side)]
                  run := ((C.opts.owners.bind (·.ownerRun f.loc side)).getD C.run) }
       let ownerGlobals (sel : Selection) (defined : List ((String × Bool × ValType) × List (Loc × Bool))) :=
@@ -804,27 +815,27 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
       -- With owner scopes, a branch is typed in its owner run's environment (the
       -- declarations of the branches that run selects), keeping the globals so far.
       let scope (side : Bool) (fs : List (Located (ModuleField Loc))) :
-          Except String (ModuleEnv × Selection) := do
+          Except String (ModuleEnv × Selection × List (String × Bool × ValType)) := do
         match C.opts.owners with
         | some os => match os.owner f.loc side with
           | some sel =>
             let (_, env) ← collectEnv (flattenSelected sel C.module_)
-            pure ({ env with globals := rollingGlobals env.globals sel st.defined, selection := sel }, sel)
+            pure ({ env with globals := rollingGlobals env.globals sel st.defined, selection := sel }, sel, env.globals)
           -- With owner scopes, never fall back to another scope (`Pipeline.ownerScopes?`
           -- checks the plan is complete; this is the lowering's own guard).
           | none => throw s!"{f.loc.start}-{f.loc.stop}: not lowered yet: a branch without an owner run (module lane)"
-        | none => pure (← branchScope st.env.types fs st.env, C.selection)
+        | none => pure (← branchScope st.env.types fs st.env, C.selection, C.scopeImports)
       -- A partial reference lowering leaves a side off its run's path as a hole.
       let isHole (side : Bool) : Bool := match C.opts.owners with
         | some os => os.partialRef && (os.owner f.loc side).isNone
         | none => false
       let stT ← if isHole true then pure { st with out := [], prov := [] } else do
-        let (envT, selT) ← scope true th.desc
-        lowerFields (inBranch envT selT true) th.desc { st with out := [], prov := [], env := envT }
+        let (envT, selT, impT) ← scope true th.desc
+        lowerFields (inBranch envT selT true impT) th.desc { st with out := [], prov := [], env := envT }
       let stE ← el.mapM fun e => do
         if isHole false then pure { st with out := [], prov := [] } else do
-        let (envE, selE) ← scope false e.desc
-        lowerFields (inBranch envE selE false) e.desc { st with out := [], prov := [], env := envE }
+        let (envE, selE, impE) ← scope false e.desc
+        lowerFields (inBranch envE selE false impE) e.desc { st with out := [], prov := [], env := envE }
       let own (side : Bool) : Option Nat := C.opts.owners.bind (·.ownerRun f.loc side)
       let newGlobals (s : FieldState) := s.env.globals.drop st.env.globals.length
       let newDefined (s : FieldState) := s.defined.drop st.defined.length
@@ -893,6 +904,7 @@ def lowerModuleProv (m : Module Loc) (opts : ModuleOptions := {}) :
       pure ({ e with selection := os.primary }, os.primary)
     | none => pure (env0, fun _ => none)
   let C : FieldCtx := { types, env0, cfg, lanes := lanesL, info, opts, module_ := m, selection := selOut,
+                        scopeImports := envOut.globals,
                         run := (opts.owners.map (·.topRun)).getD 0 }
   -- Two passes, as upstream types every global before any function body: the first
   -- types the globals only (in order, each initializer seeing the globals before it);
