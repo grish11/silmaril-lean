@@ -7,6 +7,8 @@ import Silmaril.Proofs.Semantics.SparcTso.Schedule.Lin
 import Silmaril.Proofs.Semantics.SparcTso.Schedule.Counterexample
 public import Silmaril.Semantics.SparcTso.Soundness.Thms
 import Silmaril.Proofs.Semantics.SparcTso.Schedule.Candidate
+import Silmaril.Proofs.Semantics.SparcTso.Schedule.SkipNormal
+import Silmaril.Proofs.Semantics.SparcTso.Schedule.Seq
 
 /-!
 # SPARC TSO: `s(P,L)`, corrected, and Lemma 4.5
@@ -43,6 +45,20 @@ every order read off a linearisation of a well-balanced `P'` satisfies `SkipOp`
 (`skipOp_candOrder`). So `x := v <_L δ`, which is TSO-consistent with
 `δ → x := v ∈ P_PO(x := v)`, is not in `T(δ → x := v)`, whether or not the footprint is
 empty. Completeness can hold only for orders satisfying `SkipOp`.
+
+**`SkipOp` loses nothing off `δ`.** It is preserved by extension (`skipOp_mono`, so
+by Cor. 2.5), by restriction to a sub-pomset (`skipOp_induced`) and along
+isomorphisms (`skipOp_iso`). Every total TSO-consistent order on a finite pomset
+agrees, on all pairs of non-`δ` events, with a total TSO-consistent order from the
+same state that satisfies `SkipOp` (`exists_skipOp`). So the corrected completeness
+for `SkipOp` orders (`Task.completeSkipOp`) gives completeness up to the positions of
+`δ` for every TSO-consistent order (`complete_mod_skip_of`).
+
+**Sequencing invariant** (towards Lemma 4.6). At a sequential cut `D` of `P`,
+`First` (the `(0,p)` with `p ∈ D` and the flushes of early writes) lies below the rest
+of `s(P,L)` (`first_lt`), so `s(P,L)` is the concatenation of the two parts
+(`sched_iso_concat`). The second part is the buffer-indexed schedule of `P↾¬D`: it
+starts with the late writes of `D` still buffered and flushes them.
 
 `SkipOp` cannot be dropped from Lemma 4.5. With `x := v <_L δ` for `P = δ → x := v`,
 every pomset with `(0,δ) < (0,x := v) < (1,x := v)`, as rule 1 and rule 3 require,
@@ -101,6 +117,55 @@ theorem no_strictOrder_of_cycle {α : Type} {g : α → α → Prop} {a : α}
     ¬ ∃ r : α → α → Prop, (∀ x, ¬ r x x) ∧ (∀ {x y z}, r x y → r y z → r x z) ∧
       ∀ x y, g x y → r x y :=
   Proofs.Semantics.SparcTso.Schedule.no_strictOrder_of_cycle h
+
+/-! ## `SkipOp` under extension, restriction and isomorphism -/
+
+theorem skipOp_mono {T' : P.E → P.E → Prop} (h : SkipOp P T) (hsub : ∀ a b, T a b → T' a b) :
+    SkipOp P T' := fun d a hd hlt => hsub _ _ (h d a hd hlt)
+
+theorem skipOp_induced (h : SkipOp P T) (D : P.E → Prop) :
+    SkipOp (P.induced D) fun a b => T a.1 b.1 := fun d a hd hlt => h d.1 a.1 hd hlt
+
+theorem skipOp_iso {Q : TPomset Loc Val} (e : Iso P Q) (h : SkipOp P T) :
+    SkipOp Q (isoOrder e T) :=
+  Proofs.Semantics.SparcTso.Schedule.skipOp_isoOrder e h
+
+/-- `δ`-normalisation: a total TSO-consistent order agrees off `δ` with a total
+TSO-consistent order, from the same state, that satisfies `SkipOp`. -/
+theorem exists_skipOp [Finite P.E] (hT : TsoConsistent P T σ)
+    (htot : StrictOrderExtension.Total T) :
+    ∃ T', TsoConsistent P T' σ ∧ StrictOrderExtension.Total T' ∧ SkipOp P T' ∧
+      ∀ a b, P.label a ≠ .skip → P.label b ≠ .skip → (T' a b ↔ T a b) :=
+  Proofs.Semantics.SparcTso.Schedule.exists_skipOp hT htot
+
+/-- Completeness up to `δ`, from the corrected Theorem 4.8 for `SkipOp` orders. -/
+theorem complete_mod_skip_of [DecidableEq Loc] (h : Task.completeSkipOp (Loc := Loc) (Val := Val))
+    {p : Cmd Loc Val} (hP : P ∈ p.ppo) [Finite P.E] (hT : TsoConsistent P T σ)
+    (htot : StrictOrderExtension.Total T) :
+    ∃ T', Observed p P T' ∧ TsoConsistent P T' σ ∧
+      ∀ a b, P.label a ≠ .skip → P.label b ≠ .skip → (T' a b ↔ T a b) :=
+  let ⟨T', hT', htot', hs, hagree⟩ := exists_skipOp hT htot
+  ⟨T', h p P T' σ hP inferInstance hT' htot' hs, hT', hagree⟩
+
+/-! ## The sequencing invariant -/
+
+/-- At a sequential cut `D`, the first part of `s(P,L)` lies below the rest. -/
+theorem first_lt (hT : TsoConsistent P T σ) (htot : StrictOrderExtension.Total T)
+    {D : P.E → Prop} (hD : ∀ a b, D a → ¬ D b → P.lt a b)
+    (hg : ∀ q, ¬ D q → (P.label q).IsWrite → ∃ q', ¬ D q' ∧ ¬ (P.label q').IsWrite ∧ P.lt q' q)
+    {e₁ e₂ : Ev P} (h₁ : First P T D e₁) (h₂ : ¬ First P T D e₂) : SchedLt P T e₁ e₂ :=
+  Proofs.Semantics.SparcTso.Schedule.first_lt (T := T) hT.trans hT.irrefl htot hT.storeStore hT.join
+    hD hg h₁ h₂
+
+/-- `s(P,L)` is the concatenation of its parts at a sequential cut. -/
+theorem sched_iso_concat (hT : TsoConsistent P T σ) (htot : StrictOrderExtension.Total T)
+    {D : P.E → Prop} (hD : ∀ a b, D a → ¬ D b → P.lt a b)
+    (hg : ∀ q, ¬ D q → (P.label q).IsWrite → ∃ q', ¬ D q' ∧ ¬ (P.label q').IsWrite ∧ P.lt q' q)
+    (hirr : ∀ a, ¬ SchedLt P T a a) :
+    Nonempty (Iso (sched P T hirr) (concat ((sched P T hirr).induced (First P T D))
+      ((sched P T hirr).induced fun e => ¬ First P T D e))) :=
+  ⟨Proofs.Semantics.SparcTso.Schedule.isoConcat _ _ fun _ _ h₁ h₂ =>
+    first_lt hT htot hD hg h₁ h₂⟩
 
 /-- An order read off a linearisation of a well-balanced `P'` satisfies `SkipOp`. -/
 theorem skipOp_candOrder {P' : TPomset Loc Val} (ω : Balancing P') {Λ : List (Slot P')}

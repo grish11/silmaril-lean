@@ -2,6 +2,8 @@ module
 
 public import Silmaril.Semantics.SparcTso.Unbuffer.Defs
 public import Mathlib.Data.Fintype.EquivFin
+public import Silmaril.Semantics.SparcTso.Soundness.Defs
+public import Silmaril.Semantics.StrictOrderExtension.Defs
 
 /-!
 # SPARC TSO: the scheduling pomset `s(P,L)` of §4.2
@@ -115,6 +117,18 @@ write `w` is `(1,w)`, every other event `p` is `(0,p)`. -/
 noncomputable def ident (p : P.E) : Ev P :=
   if h : (P.label p).IsWrite then .inr ⟨p, h⟩ else .inl p
 
+/-- For a sequential cut `D` of `P`, a global write `w ∈ D` is early when `L` puts it
+before every non-write outside `D`. Late writes are flushed after the cut. -/
+def Early (D : P.E → Prop) (w : P.E) : Prop :=
+  ∀ q, ¬ D q → ¬ (P.label q).IsWrite → T w q
+
+/-- The first part of `s(P,L)` at a sequential cut `D`: `(0,p)` for `p ∈ D` and
+`(1,w)` for early `w ∈ D`. The second part, its complement, is the buffer-indexed
+schedule of `P↾¬D` from the buffer of late writes. -/
+def First (D : P.E → Prop) : Ev P → Prop
+  | .inl p => D p
+  | .inr w => D w.1 ∧ Early P T D w.1
+
 /-- The corrected `s(P,L)`, given that its generated order is irreflexive
 (`Thms.lean` proves this from TSO-consistency, `SkipOp` and finiteness). -/
 def sched (hirr : ∀ a, ¬ SchedLt P T a a) : TPomset Loc Val where
@@ -123,6 +137,51 @@ def sched (hirr : ∀ a, ¬ SchedLt P T a a) : TPomset Loc Val where
   lt_irrefl := hirr
   lt_trans := Relation.TransGen.trans
   label := label P
+
+/-! ## The observable order shared with soundness, and open obligations -/
+
+section Observed
+
+variable [DecidableEq Loc]
+
+/-- `T` is observed for `p` on `P`: it is read off a linearisation `Λ` of a finite
+`P' ∈ P_TSO(p)` with `U(P') ≅ P` through an `ω` of `P'`, and `⟦P'⟧^ζ_Λ ≠ ∅`. This is the
+paper's `Λ↾A_PO ∈ T(P)` with event identity kept, using soundness's order
+`Balancing.candOrder` (row 24): a read or `δ` stands for itself, a buffer write `b`
+for `ω(b)`. Completeness for `T` asks for `Observed p P T`. -/
+def Observed (p : Cmd Loc Val) (P : TPomset Loc Val) (T : P.E → P.E → Prop) : Prop :=
+  ∃ (P' : TPomset Loc Val) (_ : P' ∈ p.ptso) (_ : Finite P'.E) (ω : Balancing P')
+    (Λ : List (Slot P')) (hΛ : Lin P' Λ) (e : Iso (unbuffer P') P),
+    (zeroFp P' Λ).Nonempty ∧ ∀ a b, isoOrder e (ω.candOrder hΛ.1.pos) a b ↔ T a b
+
+end Observed
+
+namespace Task
+
+/-- Lemma 4.6, corrected: for a finite `P ∈ P_PO(p)` and a total `L` TSO-consistent
+with `P` and satisfying `SkipOp`, the corrected `s(P,L)` is in `P_TSO(p)` up to
+isomorphism. Open. -/
+def lemma46 [DecidableEq Loc] : Prop :=
+  ∀ (p : Cmd Loc Val) (P : TPomset Loc Val) (T : P.E → P.E → Prop) (σ : Loc → Option Val),
+    P ∈ p.ppo → Finite P.E → TsoConsistent P T σ → StrictOrderExtension.Total T →
+    SkipOp P T → ∀ hirr : ∀ a, ¬ SchedLt P T a a, ∃ P' ∈ p.ptso, Nonempty (Iso P' (sched P T hirr))
+
+/-- Lemma 4.7 with `L₀ = []`, the case Theorem 4.8 uses: if the order read off
+`Λ ∈ Lin(P)` through `ω` is TSO-consistent with `U(P)`, then `⟦P⟧^ζ_Λ ≠ ∅`. The
+paper proves the general `L₀` form by induction on `P`. Open. -/
+def lemma47 [DecidableEq Loc] : Prop :=
+  ∀ (p : Cmd Loc Val) (P : TPomset Loc Val) (ω : Balancing P) (Λ : List (Slot P))
+    (hΛ : Lin P Λ) (σ : Loc → Option Val), P ∈ p.ptso → Finite P.E →
+    TsoConsistent (unbuffer P) (ω.candOrder hΛ.1.pos) σ → (zeroFp P Λ).Nonempty
+
+/-- Theorem 4.8, corrected: every total order TSO-consistent with a finite
+`P ∈ P_PO(p)` and satisfying `SkipOp` is observed. Open. -/
+def completeSkipOp [DecidableEq Loc] : Prop :=
+  ∀ (p : Cmd Loc Val) (P : TPomset Loc Val) (T : P.E → P.E → Prop) (σ : Loc → Option Val),
+    P ∈ p.ppo → Finite P.E → TsoConsistent P T σ → StrictOrderExtension.Total T →
+    SkipOp P T → Observed p P T
+
+end Task
 
 /-! ## Witnesses: the printed generators can be cyclic -/
 
