@@ -165,7 +165,7 @@ factory path for the lambda input.
 | 1 | `mixed-freevars-and-cellvars.py` and `lambda4.py` each assign the result of a three-integer factory, then call that saved result with three integers to obtain a second closure. | The empty reference raises the missing-helper `NameError` after both writes. Builtin and preamble references finish normally. The named-definition row uses closure multiplication and a final call through a live global. The lambda row lowers three nested function blocks and uses a zero-argument escaped call inside the equality helper. |
 | 2 | `lambda1.py`, `lambda2.py` and `lambda3.py` construct factories with lambdas. | Both supplied profiles finish normally. The empty profile reaches the missing helper after binding the resulting closures. The first uses a fixed nested lambda chain. The second uses a checked final call to a lexical lambda and forwards its captured cell. The third binds one exact `None` through the checked factory adapter and reads `global_x` live in the returned function. |
 | 3 | `nesting-plus-free-ref-to-global.py` assigns a declared global in an outer factory. | The checked writes reach the one module namespace from both factory calls. The byte-exact pin completes in both supplied helper placements, and the empty reference reaches the missing helper after the writes. |
-| 4 | `testfunctions8.py` compares named call results in assertions. `testscope1.py` immediately calls a returned closure inside an assertion. | Both complete normally in CPython. `testfunctions8.py` now completes unchanged in Ordinary: `h` evaluates `assert b() == False` on line 7, and the existing module assertion path handles lines 10 and 12. Seeded now also binds the returned `c` on line 9. Its first reached refusal is line 10: the module assertion path does not yet admit an escaped closure as the call operand. `testscope1.py` still needs a call-result callee and the assertion-message evaluation rule. |
+| 4 | `testfunctions8.py` compares named call results in assertions. `testscope1.py` immediately calls a returned closure inside an assertion. | Both complete normally in CPython. `testfunctions8.py` now completes unchanged in Ordinary: `h` evaluates `assert b() == False` on line 7, and the existing module assertion path handles lines 10 and 12. Seeded now also completes the unchanged file. It binds `c` on line 9 and uses the live escaped closure for the flat nullary calls in the Boolean and integer equality assertions on lines 10 and 12. `testscope1.py` is the next live gap in both 536-pin matrices: its exact prefix through line 7 is normal, while line 8 is rejected as `assertionMessage`. Ordinary now checks the two-stage nullary condition in isolation. The unchanged line still needs lazy call-bearing messages and their exception payload; the corresponding Seeded returned-callee bridge is not admitted. |
 | 5 | `testfunctions11.py` omits two trailing literal positional defaults after six supplied values. | All references finish normally. It needs a saved-default positional binder, a conjunctive assertion, and a seeded ordinary discard with the completed argument list. Larger default and unpacking rows also require tuple, mapping or exception semantics. |
 
 The byte-exact `original/lambda-py/python-reference/scope/lambda3.py` pin
@@ -190,10 +190,29 @@ comparison literal. The tail must independently pass the factory check.
 The same-run ledger, arity, Ordinary call, and result settlement are
 unchanged: reached writes and cells survive failure, and only an actual
 returned function binds the destination and becomes an escaped callable.
-This does not enable escaped calls in module assertions or admit arbitrary
-call expressions. Reproduce the unchanged `testfunctions8.py` Ordinary
-completion and Seeded cutoff with
+At the top-level module assertion boundary, a flat named nullary call
+on the left of equality with one Boolean or integer literal can use the
+existing escaped-argument route. It still resolves the live binding,
+checks the same-run escaped descriptor and arity, and runs the callee once
+in Ordinary. Only a normal return reaches the shared scalar comparison;
+earlier errors, faults, and reached state pass through. Protected
+assertions, nonempty calls, and other comparison forms do not gain this
+permission. Reproduce the unchanged `testfunctions8.py` Ordinary and
+Seeded completions with
 `python3.13 -IB scripts/check-python-call-comparison.py <corpus> <output>`.
+
+At the Ordinary module boundary, `assert factory()() == <integer or Boolean>`
+without a message now uses two existing calls: resolve `factory` live,
+save its returned callee in a private slot, and call that value once. Only
+its normal return reaches equality. Rebinding `factory` while it runs
+cannot change the saved target. The finite-prefix projection covers both
+calls and the comparison continuation. This does not add a Seeded call
+witness or admit protected assertions, arguments on either call, or
+assertion messages. CPython 3.13.5 evaluates the message only on false
+(`Python/compile.c`, `compiler_assert`); the pin's failure branch would
+run another call chain and pass its value as an `AssertionError` argument.
+Check the exact cutoffs and isolated prerequisite with
+`python3.13 -IB scripts/check-python-chained-assertion.py --corpus <program-root> --output <json>`.
 
 ### Flat tuple module values
 

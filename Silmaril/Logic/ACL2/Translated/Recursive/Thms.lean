@@ -81,6 +81,16 @@ open Standard
 variable (P : Profile) (I : Interpretation S)
   (interp : ∀ {n}, P.old.Symbol n → (Fin n → Object) → Object)
 
+/-- A projected call to an old symbol evaluates to the source's call of that symbol, by the
+profile's old-call law. -/
+theorem oldCallWith_sound (laws : Laws P I interp) {name : Name} {k n : Nat}
+    (declared : S.arity name = some k) (args : Fin k → Term P.old n) (env : Fin n → Object)
+    (values : Fin k → Object) (hargs : ∀ i, (args i).eval (objectModel P.old interp) env = values i)
+    (t : Term P.old n) (h : oldCallWith P (.external declared) args = some t) :
+    t.eval (objectModel P.old interp) env = I ⟨name, declared⟩ values :=
+  Proofs.Logic.ACL2.Translated.RecursiveLowering.oldCallWith_sound P I interp laws declared args env
+    values hargs t h
+
 /-- A successful old-term projection evaluates to the checked source's value. -/
 theorem oldTermWith_sound (laws : Laws P I interp) (env : Fin scope.length → Object) {raw : Raw}
     (c : Checked S scope raw) (t : Term P.old scope.length) (h : oldTermWith P c = some t) :

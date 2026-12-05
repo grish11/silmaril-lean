@@ -2,7 +2,7 @@ module
 
 public import Silmaril.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGen.Defs
 public import Silmaril.SSA.Isotope.LetCase.Ordered.Thms
-import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGen.Valid
+public import Silmaril.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreProd.Thms
 
 /-! # Ordered Elgot conservativity with pure generators beside a primitive preorder
 
@@ -17,6 +17,8 @@ Scope:
 - the theory `genTheory`: `op (prim k p) t ⊑ op (prim k q) t` whenever
   `p ≤ q`, with abort sequencing. No axiom mentions a pure generator;
 - every bound context.
+
+These are the `PreProd` results specialized to atom results.
 
 The separator is the ordered code model `ocodeModel` (`ocrun`):
 - a pure generator is a function. On `x` it answers at once with the
@@ -48,7 +50,8 @@ Results:
   generators as central pure maps.
 
 Not covered:
-- pure generators with non-atom results (sums, products, unit);
+- pure generators with non-atom results: products of atoms and unit are in
+  `PreProd`; sums and the empty type are not covered;
 - equations, orders or other inequalities involving pure generators;
 - arbitrary term axioms;
 - free names.
@@ -74,14 +77,14 @@ local notation "Q" => Ordered.caseTheory (genTheory (G := G) (gsrc := gsrc) (gty
 /-- **Pure generators give pure values**: a symbolic value runs purely to its code. -/
 theorem ocrun_free {n : Nat} {Δ : BoundCtx (Ty α) n} {A : Ty α} (v : Free Σ' false Δ A)
     (ρ : BoundEnv (CVal α Σ') Δ) : ocrun v.derivation ρ = pure (v.eval ρ) :=
-  PreGenProofs.ocrun_free v ρ
+  PreProd.ocrun_free v ρ
 
 omit [∀ k, Preorder (P k)] in
 /-- **Valuation injectivity**: at the canonical input codes, a symbolic value,
 including nested generator applications, is determined by its code. -/
 theorem free_eval_injective {n : Nat} {Δ : BoundCtx (Ty α) n} (hΔ : Atomic Δ) {A : Ty α} :
     Function.Injective (Free.eval (pe := false) (codeEnv hΔ) : Free Σ' false Δ A → CVal α Σ' A) :=
-  MixedProofs.eval_injective_of (MixedProofs.codeEnv_separated hΔ) (MixedProofs.codeEnv_bounded hΔ)
+  PreProd.free_eval_injective hΔ
 
 /-- **Inclusion of downsets**: a lower primitive has fewer outcomes. -/
 theorem ocodeModel_mono {k : K} {p q : P k} (hpq : p ≤ q) (x : CVal α Σ' (src k)) :
@@ -91,21 +94,21 @@ theorem ocodeModel_mono {k : K} {p q : P k} (hpq : p ≤ q) (x : CVal α Σ' (sr
       Tagged.outcomes (Isotope.Semantics.InstructionModel.eval
         (ocodeModel (G := G) (gsrc := gsrc) (gty := gty) (K := K) (P := P) (src := src)
           (trg := trg)) (.prim k q) x) :=
-  PreGenProofs.oeval_mono hpq x
+  PreProd.ocodeModel_mono hpq x
 
 /-- **Readback at every bound context.** -/
 theorem refine_of_ocrun {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n} {A : Ty α}
     (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A)
     (le : ∀ ρ : BoundEnv (CVal α Σ') Γ, Tagged.outcomes (ocrun d ρ) ⊆ Tagged.outcomes (ocrun e ρ)) :
     Refinement false Γ₀ Q Γ t u A :=
-  PreGenProofs.refine_general_gen d e le
+  PreProd.refine_of_ocrun d e le
 
 /-- Refinement includes runs at every environment. -/
 theorem ocrun_le_of_refinement {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n}
     {A : Ty α} (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A)
     (h : Refinement false Γ₀ Q Γ t u A) (ρ : BoundEnv (CVal α Σ') Γ) :
     Tagged.outcomes (ocrun d ρ) ⊆ Tagged.outcomes (ocrun e ρ) :=
-  PreGenProofs.ocrun_le_of_valid d e (Ordered.valid_of_refinement false h d e) ρ
+  PreProd.ocrun_le_of_refinement d e h ρ
 
 theorem refinement_iff_ocrun {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n} {A : Ty α}
     (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A) :
@@ -118,7 +121,7 @@ theorem refinement_iff_ocrun_atomic {n : Nat} {Δ : BoundCtx (Ty α) n} (hΔ : A
     {t u : Tm Empty Σ' n} {A : Ty α} (d : Derivation Σ' Γ₀ Δ t A) (e : Derivation Σ' Γ₀ Δ u A) :
     Refinement false Γ₀ Q Δ t u A ↔
       Tagged.outcomes (ocrun d (codeEnv hΔ)) ⊆ Tagged.outcomes (ocrun e (codeEnv hΔ)) :=
-  ⟨fun h => ocrun_le_of_refinement d e h _, PreGenProofs.refine_atomic_gen hΔ d e⟩
+  PreProd.refinement_iff_ocrun_atomic hΔ d e
 
 /-- **Ordered strong Elgot conservativity with pure generators**, at every bound
 context. -/
@@ -129,7 +132,6 @@ theorem refinement_iff_valid {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty
         (Ordered.embedTheory (genTheory (G := G) (gsrc := gsrc) (gty := gty) (K := K) (P := P)
           (src := src) (trg := trg)))
         (Morphism.CaseIter.derivation d) (Morphism.CaseIter.derivation e) :=
-  ⟨fun h => Ordered.valid_of_refinement false h d e,
-    fun hv => refine_of_ocrun d e (PreGenProofs.ocrun_le_of_valid d e hv)⟩
+  PreProd.refinement_iff_valid d e
 
 end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGen

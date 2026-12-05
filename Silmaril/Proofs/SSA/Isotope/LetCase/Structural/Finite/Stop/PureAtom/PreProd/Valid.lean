@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGen.Reflect
+public import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreProd.Reflect
 public import Silmaril.SSA.Isotope.LetCase.Ordered.Thms
 public import Silmaril.SSA.Isotope.LetIter.Categorical.Ordered.TraceModel.Thms
 public import Silmaril.SSA.Isotope.LetIter.Categorical.Kleisli.Thms
@@ -18,7 +18,7 @@ public import Silmaril.SSA.Isotope.LetIter.Categorical.Kleisli.Thms
 
 public section
 
-namespace Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGenProofs
+namespace Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreProdProofs
 
 open CategoryTheory
 open LocallyNameless (AbortEquiv Derivation Equiv HasType Refinement Tm)
@@ -28,17 +28,17 @@ open Silmaril.Semantics.NondeterministicTrace (Tagged)
 open LetIter.Semantics.Categorical
 open LetIter.Semantics.Categorical.Ordered (OrderedLocallySmallValidity)
 open LetIter.Semantics.Categorical.Ordered.TraceModel
-open PreGen (GSig ocodeModel ocrun genTheory)
+open PreProd (PrSig PTy ocodeModel ocrun prodTheory)
 
 set_option backward.isDefEq.respectTransparency false
 
-variable {G : Type} {α : Type} {gsrc : G → Ty α} {gty : G → α} {K : Type} {P : K → Type} {src trg : K → Ty α}
+variable {G : Type} {α : Type} {gsrc : G → Ty α} {gtrg : G → PreProd.PTy α} {K : Type} {P : K → Type} {src trg : K → Ty α}
   [∀ k, Preorder (P k)]
 
-local notation "Σ'" => GSig G gsrc gty K P src trg
-local notation "OM" => ocodeModel (G := G) (gsrc := gsrc) (gty := gty) (K := K) (P := P) (src := src) (trg := trg)
-local notation "JT" => Kleisli.Adjunction.toKleisli (ofTypeMonad (CObs α (GSig G gsrc gty K P src trg)))
-local notation "MT" => ofTypeModel (CVal α (GSig G gsrc gty K P src trg))
+local notation "Σ'" => PrSig G gsrc gtrg K P src trg
+local notation "OM" => ocodeModel (G := G) (gsrc := gsrc) (gtrg := gtrg) (K := K) (P := P) (src := src) (trg := trg)
+local notation "JT" => Kleisli.Adjunction.toKleisli (ofTypeMonad (CObs α (PrSig G gsrc gtrg K P src trg)))
+local notation "MT" => ofTypeModel (CVal α (PrSig G gsrc gtrg K P src trg))
 
 theorem gen_coherent :
     letI := ofInstructionModel (CVal α Σ') OM
@@ -57,7 +57,7 @@ theorem gen_pureInstr :
   cases f with
   | prim k q => exact (prim_not_pure k q hf).elim
   | gen c =>
-    refine ⟨TypeCat.ofHom (fun x => show Code Σ' from Code.app (.gen c) (encode x)), ?_⟩
+    refine ⟨TypeCat.ofHom (genVal c), ?_⟩
     apply Kleisli.hom_ext
     apply ConcreteCategory.coe_ext
     funext x
@@ -67,7 +67,7 @@ theorem gen_pureInstr :
 theorem gen_sound :
     letI := ofInstructionModel (CVal α Σ') OM
     ∀ {m : Nat} {γ : BoundCtx (Ty α) m} {x y : LetIter.LocallyNameless.Tm Empty Σ' m} {B : Ty α},
-      Ordered.embedTheory genTheory γ x y B →
+      Ordered.embedTheory prodTheory γ x y B →
       ∀ (dx : LetIter.LocallyNameless.Derivation Σ' Γ₀ γ x B)
         (dy : LetIter.LocallyNameless.Derivation Σ' Γ₀ γ y B), denote JT MT dx ≤ denote JT MT dy := by
   let _ := ofInstructionModel (CVal α Σ') OM
@@ -113,7 +113,7 @@ theorem arrow_apply {n : Nat} {β : BoundCtx (Ty α) n} {t : Tm Empty Σ' n} {A 
 environment. -/
 theorem ocrun_le_of_valid {n : Nat} {β : BoundCtx (Ty α) n}
     {t u : Tm Empty Σ' n} {A : Ty α} (d : Derivation Σ' Γ₀ β t A) (e : Derivation Σ' Γ₀ β u A)
-    (hv : OrderedLocallySmallValidity false (Ordered.embedTheory (genTheory (G := G) (gsrc := gsrc) (gty := gty)
+    (hv : OrderedLocallySmallValidity false (Ordered.embedTheory (prodTheory (G := G) (gsrc := gsrc) (gtrg := gtrg)
       (K := K) (P := P) (src := src) (trg := trg)))
       (Morphism.CaseIter.derivation d) (Morphism.CaseIter.derivation e))
     (ρ : BoundEnv (CVal α Σ') β) : Tagged.outcomes (ocrun d ρ) ⊆ Tagged.outcomes (ocrun e ρ) := by
@@ -126,4 +126,4 @@ theorem ocrun_le_of_valid {n : Nat} {β : BoundCtx (Ty α) n}
   rw [arrow_apply d packed, arrow_apply e packed, hpacked] at hin
   exact hin
 
-end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGenProofs
+end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreProdProofs

@@ -3,7 +3,7 @@ module
 public import Silmaril.SSA.Isotope.LetCase.Syntactic.OpenPreGen.Defs
 public import Silmaril.SSA.Isotope.LetCase.Syntactic.OpenTheory.Thms
 public import Silmaril.SSA.Isotope.LetCase.Syntactic.EnvSubst.Defs
-import Silmaril.Proofs.SSA.Isotope.LetCase.Syntactic.OpenPreGen
+import Silmaril.Proofs.SSA.Isotope.LetCase.Syntactic.OpenPreProd
 
 /-! # Pure generators and a primitive preorder over name-resolved free contexts
 
@@ -72,7 +72,7 @@ variable {τ Φ ε : Type} [TypeFormers τ] [HasTy Φ τ] [HasEff Φ ε] (pe : �
 omit [TypeFormers τ] [HasTy Φ τ] in
 /-- **Packing preserves purity witnesses** at any purity test. -/
 theorem pack_pure (Γ : Ctx ν τ) {n : Nat} {t : Tm ν Φ n} (h : Pure pe t) : Pure pe (pack Γ t) :=
-  OpenPreGenProofs.pack_pure pe Γ h
+  OpenPreProdProofs.pack_pure pe Γ h
 
 omit [TypeFormers τ] [HasTy Φ τ] [HasEff Φ ε] in
 /-- **Packing preserves effect witnesses**: each call keeps its own generator. -/
@@ -128,7 +128,7 @@ theorem pullback_iff_direct {Γ : Ctx ν (Ty α)} {n : Nat} {β : BoundCtx (Ty �
     {a b : Tm ν Σ' n} {A : Ty α} :
     Refinement false Γ (openTheory false Q₀ Γ) β a b A ↔
       Refinement false Γ (fun γ x y B => Qo γ x y B ∨ AbortSequence Γ γ x y B) β a b A :=
-  ⟨fun h => h.monotone OpenPreGenProofs.direct_of_pullback, OpenPreGenProofs.pullback_of_direct⟩
+  ⟨fun h => h.monotone OpenPreProdProofs.direct_of_pullback, OpenPreProdProofs.pullback_of_direct⟩
 
 /-- **Soundness**, at every free context. -/
 theorem open_elgot_valid_of_refinement {Γ : Ctx ν (Ty α)} {n : Nat} {β : BoundCtx (Ty α) n}
@@ -136,7 +136,7 @@ theorem open_elgot_valid_of_refinement {Γ : Ctx ν (Ty α)} {n : Nat} {β : Bou
     (h : Refinement false Γ (fun γ x y B => Qo γ x y B ∨ AbortSequence Γ γ x y B) β a b A)
     (da : Derivation Σ' Γ β a A) (db : Derivation Σ' Γ β b A) :
     OpenElgotValid false Γ Qo da db :=
-  OpenPreGenProofs.openValid_of_refinement h da db
+  OpenPreProdProofs.openValid_of_refinement h da db
 
 /-- **Open mixed-purity preorder refinement is exactly open ordered strong
 Elgot validity**, over a name-resolved free context. -/
@@ -145,8 +145,8 @@ theorem open_refinement_iff_elgot {Γ : Ctx ν (Ty α)} (hΓ : NameResolved Γ) 
     (da : Derivation Σ' Γ β a A) (db : Derivation Σ' Γ β b A) :
     Refinement false Γ (fun γ x y B => Qo γ x y B ∨ AbortSequence Γ γ x y B) β a b A ↔
       OpenElgotValid false Γ Qo da db :=
-  ⟨fun h => OpenPreGenProofs.openValid_of_refinement h da db,
-    OpenPreGenProofs.refinement_of_openValid hΓ da db⟩
+  ⟨fun h => OpenPreProdProofs.openValid_of_refinement h da db,
+    OpenPreProdProofs.refinement_of_openValid hΓ da db⟩
 
 /-- Typed pure environment substitution transports open refinement. -/
 theorem refinement_substAll {ν' : Type} [DecidableEq ν'] {Γ : Ctx ν (Ty α)}
@@ -158,6 +158,6 @@ theorem refinement_substAll {ν' : Type} [DecidableEq ν'] {Γ : Ctx ν (Ty α)}
         openGenTheory (G := G) (gsrc := gsrc) (gty := gty) (K := K) (P := P) (src := src)
           (trg := trg) (ν := ν') γ x y B ∨ AbortSequence Γ' γ x y B) δ
       (substAll ρ σ a) (substAll ρ σ b) A :=
-  OpenPreGenProofs.refinement_substAll h s
+  OpenPreProdProofs.refinement_substAll h s
 
 end Silmaril.Isotope.LetCase.Syntactic.OpenPreGen

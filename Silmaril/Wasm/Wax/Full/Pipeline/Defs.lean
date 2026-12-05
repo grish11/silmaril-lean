@@ -267,21 +267,6 @@ where
       | .func id ty ls b ex p => [.func id ty ls (instrs b) ex p]
       | f => [f]
 
-/-- Validate the stitched output `t` in every configuration. A configuration where it
-does not resolve or validate is a rejection, as upstream's per-configuration
-validation; a payload the validator does not cover is unsupported. -/
-def checkStitched (o : Options) (m : Module Loc) (vars : Conditions.Vars)
-    (configs : List Conditions.Config) (t : Text.Module) : Except Error Unit := do
-  let cd := Lower.customDescriptorsOn m (moduleOptions o)
-  for ρ in configs do
-    let tm := specializeText (fun c => Conditions.eval vars ρ (ofTextCond c)) t
-    let out ← (Resolve.module_ (resolveOptions o) tm).mapError fun e =>
-      .typing s!"in a configuration of the conditionals: {e}"
-    match Validate.checkModule out.payload cd with
-    | .ok => pure ()
-    | .invalid msg => throw (.typing s!"in a configuration of the conditionals: {msg}")
-    | .outOfScope msg => throw (.unsupported "T5" s!"not validated: {msg}")
-
 /-- A heap type with its source locations erased. -/
 def eraseHeap : HeapType → HeapType
   | .type_ i => .type_ (.noLoc i.desc)
@@ -329,7 +314,7 @@ partial def declarations (m : Module Loc) : List (String × Option String) :=
 /-- Whether some name is declared more than once with different headers, or with a
 declaration `declHeader` does not compare. An unproved acceptance filter for
 `heuristicAdmits`: nothing shows that declarations sharing a header type every use
-alike, so `lowerConditional` accepts only through `commutesWithConfigurations` as well. -/
+alike, so `lowerConditional` accepts only through `checkStitchedCommuting` as well. -/
 def distinguishedDuplicate (m : Module Loc) : Bool :=
   let ds := declarations m
   ds.any fun (n, h) =>
@@ -345,7 +330,7 @@ where no name is declared twice with declarations a use could tell apart
 whose then-branch some configuration selects, with no nested or statement-level
 conditional. Neither shows that the owner environments are upstream's: `branchScope`,
 for one, does not shadow imports. So it never makes a failure decisive, and a module it
-admits is accepted only through `commutesWithConfigurations` as well. -/
+admits is accepted only through `checkStitchedCommuting` as well. -/
 def heuristicAdmits (m : Module Loc) (vars : Conditions.Vars) (configs : List Conditions.Config) : Bool :=
   if !distinguishedDuplicate m then true else
   let conditionals := m.filterMap fun f => match f.desc with
@@ -359,28 +344,51 @@ def heuristicAdmits (m : Module Loc) (vars : Conditions.Vars) (configs : List Co
       configs.any (Conditions.eval vars · c)
   | _ => false
 
-/-- The explicit acceptance guard: in every configuration, the combined output with its
-`(@if …)` resolved (`specializeText`) encodes to the same binary as that configuration's
-own isolated lowering, up to the declarative element segment, which upstream omits from
-a module with conditionals and emits for a specialized one. Binaries are compared, not
-texts, so equivalent spellings agree (a guarded export is a separate `(export …)` field
-in the combined output and inline in an isolated one). A configuration where they
-differ is one where the combined lowering selected other declarations than an isolated
-lowering does. The guard does not show equality with upstream's stitched output: that
-also needs upstream's to commute the same way, which `tests/wax-full/text/stitch.py`
-checks on its fixtures but nothing proves in general. -/
-def commutesWithConfigurations (o : Options) (vars : Conditions.Vars)
-    (lowered : List (Conditions.Config × Text.Module)) (t : Text.Module) : Bool :=
-  let undeclared (m : Text.Module) : Text.Module :=
-    { m with fields := m.fields.filter fun | .elem _ _ _ .declare => false | _ => true }
-  let bytes (m : Text.Module) : Option ByteArray := do
-    let out ← (Resolve.module_ (resolveOptions o) m).toOption
-    (Binary.outputBytes out).toOption
-  lowered.all fun (ρ, tρ) =>
-    match bytes (specializeText (fun c => Conditions.eval vars ρ (ofTextCond c)) t),
-        bytes (undeclared tρ) with
-    | some a, some b => a.data == b.data
-    | _, _ => false
+/-- The synthesized declarative element segment, removed from an isolated lowering before
+the comparison. Wax source has no declarative segments (`ElemMode` is `passive` or
+`active`), so the only `.declare` field a lowering produces is the one
+`Lower.synthesizedFields` appends: unnamed, `(ref func)`, listing the functions used as
+values inside functions. Upstream emits it for a module without conditionals and omits
+it for one with conditionals (`elem_declare`), so an isolated lowering has it and the
+combined output does not. Exactly that shape is removed, and only from the isolated
+side. -/
+def withoutSynthesizedDeclare (m : Text.Module) : Text.Module :=
+  { m with fields := m.fields.filter fun
+      | .elem none ⟨false, .func⟩ _ .declare => false
+      | _ => true }
+
+/-- The stitched output validated in every configuration, and the explicit acceptance
+guard, in one pass that resolves the combined output once per configuration. Each
+configuration's resolved output is validated (`Resolve.module_`, then
+`Validate.checkModule`); the first invalid one is the error. Otherwise the result is whether,
+in every configuration, its binary equals the binary of that configuration's own
+isolated lowering, without the synthesized declarative segment
+(`withoutSynthesizedDeclare`).
+
+This is a **comparison policy, not semantic equivalence**: any byte difference refuses
+the module, including one from field order or encoding choices rather than a different
+declaration, and equal bytes show agreement with the isolated lowerings, not with
+upstream's stitched output. -/
+def checkStitchedCommuting (o : Options) (m : Module Loc) (vars : Conditions.Vars)
+    (lowered : List (Conditions.Config × Text.Module)) (t : Text.Module) : Except Error Bool := do
+  let cd := Lower.customDescriptorsOn m (moduleOptions o)
+  let mut commutes := true
+  for (ρ, tρ) in lowered do
+    let tm := specializeText (fun c => Conditions.eval vars ρ (ofTextCond c)) t
+    let out ← (Resolve.module_ (resolveOptions o) tm).mapError fun e =>
+      .typing s!"in a configuration of the conditionals: {e}"
+    match Validate.checkModule out.payload cd with
+    | .ok => pure ()
+    | .invalid msg => throw (.typing s!"in a configuration of the conditionals: {msg}")
+    | .outOfScope msg => throw (.unsupported "T5" s!"not validated: {msg}")
+    if commutes then
+      let own := do
+        let o' ← (Resolve.module_ (resolveOptions o) (withoutSynthesizedDeclare tρ)).toOption
+        (Binary.outputBytes o').toOption
+      commutes := match (Binary.outputBytes out).toOption, own with
+        | some a, some b => a.data == b.data
+        | _, _ => false
+  return commutes
 
 /-- Whether a statement-level conditional sits in an initializer the owner plan does not
 model: a table's, a segment's (offsets and items) or a memory's data. -/
@@ -449,11 +457,11 @@ def lowerConditional (o : Options) (m : Module Loc) : Except Error Text.Module :
   -- Every rejection has come from a configuration typed on its own. The combined output
   -- is a different object: its failure in a configuration may come from a declaration
   -- selected otherwise than upstream's owner runs select it, so it is never decisive.
-  match checkStitched o m vars configs t with
-  | .error (.typing msg) => throw (.unsupported "module"
-      s!"{stitchedInvalid} ({msg}) after each configuration type-checked on its own; owner-run selection is not implemented, so this is not decided (module lane)")
-  | .error e => throw e
-  | .ok () => pure ()
+  let commutes ← match checkStitchedCommuting o m vars lowered t with
+    | .error (.typing msg) => throw (.unsupported "module"
+        s!"{stitchedInvalid} ({msg}) after each configuration type-checked on its own; owner-run selection is not implemented, so this is not decided (module lane)")
+    | .error e => throw e
+    | .ok b => pure b
   -- A valid combined output is not a correctness claim either: the heuristic must admit
   -- it, and it must commute with every configuration's isolated lowering.
   -- With the owner plan, each branch was typed in its owner run's environment and the
@@ -461,7 +469,7 @@ def lowerConditional (o : Options) (m : Module Loc) : Except Error Text.Module :
   unless owners.isSome || heuristicAdmits m vars configs do
     throw (.unsupported "module"
       "a name is declared in several conditional branches, and the declaration each use selects may differ from upstream's owner runs; owner-run selection is not implemented (module lane)")
-  unless commutesWithConfigurations o vars lowered t do
+  unless commutes do
     throw (.unsupported "module"
       "the combined output, resolved in a configuration, differs from that configuration's own lowering; owner-run selection is not implemented (module lane)")
   return t

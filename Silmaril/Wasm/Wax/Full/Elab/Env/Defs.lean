@@ -75,6 +75,9 @@ structure ModuleEnv where
   elems : List (String × RefType) := []
   /-- `datas`: the named data segments. -/
   datas : List String := []
+  /-- With owner scopes (`Lower.OwnerScopes`): the decisions of the run whose environment
+  this is, by conditional span (`none`: not reached, or no owner mode). -/
+  selection : Loc → Option Bool := fun _ => none
   deriving Inhabited
 
 /-- A local: its cell and where it was declared. -/

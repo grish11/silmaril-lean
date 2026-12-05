@@ -3067,9 +3067,99 @@ The continuation cannot jump back to its own label.
       - writable captures;
       - native RTL refinement.
 
-      Composition with #8115/#8122's RTL source certificates is the next
-      slice: those elaborate to graphs with no silent rows, so a
-      source-side forwarding certificate is needed first.
+      The RTL composition follows below.
+
+    *Capture-branch forwarding rows and the compiled RTL iff*
+    ([`Branch/Thms`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Branch/Thms.lean),
+    [`NamedFlat/Branch/Thms`](../../Silmaril/SSA/Isotope/Bridge/NamedFlat/Branch/Thms.lean)).
+    - **SSA.** A silent row may be a tree of `case` on a capture with unit
+      jumps at the leaves (`fwdTree`).
+      - Specialization makes every scrutinee a constructor
+        (`branchSpec_bsubst'`, with sum-typed captures).
+      - `pick_norm'` derives each such row equal to its selected unit jump,
+        by `caseBeta` and `letBeta`.
+      - `cert_of_branch'` then builds #8195's per-valuation certificate and
+        derivation from checks on the open graph.
+      - `region_obs_branchNorm'`: the observations at a valuation are those
+        of the normalized table.
+    - **RTL source** (`BranchTable`).
+      - Forwarding rows are checked on source syntax: `fwdSrc` covers
+        `case κ x {…} y {…}` and `br L ()`, with captures not shadowed.
+        `fwdTree_term'` carries the check through the elaborator.
+      - The typing witness is computed by `Body.check?`; no SSA witness is
+        written by hand.
+      - Visible rows are checked one-request on the elaboration. The spin
+        choice is evaluated per valuation.
+    - **The iff** (`compiledRegionValidity_iff_choiceObs_branch`). For two
+      such tables with distinct, sum-typed, read-only captures and a fully
+      visible signature, compiled region validity holds iff the actual
+      mutable RTL runs have equal typed weak observations under every total
+      choice, capture valuation and matching initial stores.
+    - **Audit.** #8115's `choiceRun_eq_captures` equates whole interaction
+      trees, so pending requests, silent divergence and returns transfer
+      independently of termination. Stores matter only at the read-only
+      captures.
+    - *Regression*
+      ([`NamedFlat/Branch/Example/Thms`](../../Silmaril/SSA/Isotope/Bridge/NamedFlat/Branch/Example/Thms.lean)):
+      - `spinR` runs `r := query(κ)`, then a silent row that branches on
+        `κ`. On `inl` it enters a two-row silent cycle; on `inr` it takes
+        the second ordered exit.
+      - It is compared with `retR`, which returns after the same request.
+      - Both are accepted and read-only, and both are certified from
+        source, so the iff is instantiated (`spin_ret_iff'`).
+      - The pair is rejected (`spin_ret_invalid'`), so some actual mutable
+        runs disagree (`spin_ret_choiceObs_ne'`).
+    - Not covered:
+      - writable captures;
+      - extracting row classifications from arbitrary RTL source;
+      - native RTL validity or refinement.
+
+    *A writable register through versioned packets*
+    ([`NamedFlat/Mutable/Thms`](../../Silmaril/SSA/Isotope/Bridge/NamedFlat/Mutable/Thms.lean)).
+    - **Existing infrastructure.** `CFG.Cyclic.Versioning.compile` already
+      threads every read register through the packets of internal jumps:
+      - reads use the current version;
+      - each write installs a new version once;
+      - external exits keep their payload.
+      `Versioning.run_commutes` holds in any lawful Elgot monad, including
+      the weak ITree model.
+    - **The bridge** (`mutable_run_tree`). For a table accepted by
+      `NamedFlat.compile`, the actual mutable RTL run is the elaborated
+      region's run, at any environment that holds the initial store at the
+      input names.
+      - A writable register is initialized from the RTL store, as an input
+        name.
+      - It is carried along every internal jump as a typed block-parameter
+        field, and is not reset between blocks.
+      - It needs no read-only condition. Registers are names, so there is no
+        aliasing.
+    - **What returns expose.**
+      - `mutable_run_tree`: `obs` drops the final store, so the register is
+        internal, as in #8202.
+      - `mutable_run_tree_liveOut`: `LiveOut.attach fields` reads chosen
+        registers into each exit payload, and the elaboration runs the
+        original table and projects its actual final store.
+    - *Regression*
+      ([`NamedFlat/Mutable/Example/Thms`](../../Silmaril/SSA/Isotope/Bridge/NamedFlat/Mutable/Example/Thms.lean)).
+      `loopR` runs `y := query(r); r := y`. It then leaves through the
+      second ordered exit on `y = 0`, or jumps back otherwise.
+      - `r` is not read-only (`not_readOnly'`).
+      - The versioned compilation is accepted and typed: every row
+        parameter is `unit × (num × unit)`.
+      - The actual mutable RTL run is its region run.
+      - The stale compilation (`elaborateCaptures`, which treats `r` as a
+        read-only capture) is also accepted, and its run is the lexical run
+        that restarts every visit from the initial store.
+      - From `r = 7`, after the reply `3`, the mutable run asks `query 3`
+        but the stale run asks `query 7` (`mut_ne_stale'`). So the two
+        compilations have different runs (`bridge_and_separation'`).
+    - Not covered:
+      - The compiled-validity iff for writable registers. The versioned rows
+        unpack packets before their request and branch, so they need new
+        source certificates.
+      - General aliasing.
+      - Arbitrary graph extraction.
+      - Native RTL refinement.
 
     Also not covered: pair binders inside silent components, mixed
     pure/effectful signatures, captures and the RTL bridge.
