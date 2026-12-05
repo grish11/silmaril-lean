@@ -820,10 +820,20 @@ The full compiler does the same for module-level and statement-level conditional
     scopes, those are its run's rolling globals over all definitions; otherwise the
     running list, then the later ones. Replayed runs likewise see later globals.
 
-  Initializers are unchanged (`const a: i32 = b; const b: i32 = 1;` is still rejected,
-  as upstream). `Pipeline.Tests` pins `wax` v0.3.0's bytes for the plain case and the
-  initializer rejection. `stitch.py` compares `later_global_guarded`, which reads a
-  later global under a guard.
+  **Function visibility and initializer order are distinct rules.** Only function bodies
+  see later globals. Initializers are unchanged and see only the globals before them,
+  annotated or inferred: `const a: i32 = b;`, `const a: i32 = b + 1;` and `const a = b;`
+  before `b` are all rejected, as upstream ("The variable 'b' is not bound").
+  `Pipeline.Tests` pins:
+  - `wax` v0.3.0's bytes for a function before an annotated global, and for one before
+    an inferred global (`const g = 2.5;`);
+  - the three initializer rejections.
+
+  `stitch.py` compares three guarded forward cases:
+  - `later_global_guarded`: a later global under a guard;
+  - `later_global_inferred_guarded`: `g` inferred `i32` or `f64` per branch, defined
+    after the function that reads it under the matching guard;
+  - `later_global_same_name`: the same name and type in both branches.
 
   **Replay covers function bodies only.** A statement-level conditional cannot reach a
   global initializer from Wax source in either compiler. A bare `#[if]` there does not

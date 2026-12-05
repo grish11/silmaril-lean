@@ -93,6 +93,8 @@ FIXTURES = {
     "replay_globals_inferred.wax": ["p"],
     "replay_import.wax": ["p"],
     "later_global_guarded.wax": ["p"],
+    "later_global_inferred_guarded.wax": ["p"],
+    "later_global_same_name.wax": ["p"],
 }
 
 # fixture -> why the candidate's unresolved Wax WAT may differ from the reference's
