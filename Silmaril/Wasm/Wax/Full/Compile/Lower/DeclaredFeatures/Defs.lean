@@ -16,6 +16,12 @@ groups from that set (`Feature.is_enabled features Compact_import_section`), so
 items exactly as `-X compact-import-section` does. A declared feature that the command
 line disables (`-X compact-import-section=off`) is an error (`feature_conflict`).
 
+**The command line.** The last `-X compact-import-section[=on|off]` wins, for the grouping
+and for the conflict, as upstream (`explicitly_disabled` reads the final setting; a repeated
+setting is accepted). `Resolve.Options.compactImports` only enables groups: its `false`
+means "not enabled", not "disabled". So the conflict is checked here, in lowering, which every
+public entry point (`compile`, `compileWat`, `compileDecomp`) reaches before resolution.
+
 The custom-descriptors feature is handled by `Lower.declaresCustomDescriptors` and
 `Check.checkFeatures`; this module covers the compact-import-section feature only.
 Declarations nested in a conditional are not applied, as upstream: only top-level

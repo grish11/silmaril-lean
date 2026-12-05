@@ -349,6 +349,8 @@ def module_ (opts : Options := {}) (m0 : Target.Text.Module) : Except String Out
       | _ => acc) []
     -- A `(@feature "compact-import-section")` field enables the encoding too, as the
     -- reference applies a module's declared features (`apply_declared_features`).
+    -- `opts.compactImports` only enables: `false` is not an explicit disable, whose
+    -- conflict with a declaration is rejected in lowering (`Lower.DeclaredFeatures`).
     let compact := opts.compactImports ||
       fields.any (· matches .featureAnnotation "compact-import-section")
     let groups := if compact then fields.filterMap fun
