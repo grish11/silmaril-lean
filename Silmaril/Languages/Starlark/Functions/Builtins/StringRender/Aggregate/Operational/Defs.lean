@@ -12,7 +12,8 @@ open Lists
 abbrev RenderNext := Except Error (List RenderTask × Option FormatPiece)
 
 /-- One independent observation of the ordered render plan. A suspended sibling
-retains its parent's ancestors; only descent into a list pushes an address. -/
+retains its parent's ancestors. List elements and dictionary values extend
+that path; dictionary keys retain the incoming path. -/
 inductive RenderSteps (heap : Heap) (kind : StringRender) : RenderTask → List RenderTask → RenderNext → Prop where
   | emit {piece rest} : RenderSteps heap kind (.emit piece) rest (.ok (rest, some piece))
   | endFields {depth active first rest} :
@@ -23,19 +24,44 @@ inductive RenderSteps (heap : Heap) (kind : StringRender) : RenderTask → List 
   | next {depth active value values rest} :
       RenderSteps heap kind (.fields depth active (value :: values) false) rest
         (.ok (.visit depth active value :: .fields depth active values false :: rest, some (.bytes #[44, 32])))
-  | cycle {depth active address rest} : address ∈ active →
+  | endEntries {depth active address first rest} :
+      RenderSteps heap kind (.entries depth active address [] first) rest (.ok (rest, none))
+  | firstEntry {depth active address entry entries rest} :
+      RenderSteps heap kind (.entries depth active address (entry :: entries) true) rest
+        (.ok (.visit depth active entry.key :: .emit (.bytes #[58, 32]) ::
+          .visit depth (.dict address :: active) entry.value ::
+          .entries depth active address entries false :: rest, none))
+  | nextEntry {depth active address entry entries rest} :
+      RenderSteps heap kind (.entries depth active address (entry :: entries) false) rest
+        (.ok (.visit depth active entry.key :: .emit (.bytes #[58, 32]) ::
+          .visit depth (.dict address :: active) entry.value ::
+          .entries depth active address entries false :: rest, some (.bytes #[44, 32])))
+  | dictCycle {depth active address rest} : .dict address ∈ active →
+      RenderSteps heap kind (.visit depth active (.dict address)) rest (.error (.renderDictCycle address))
+  | dictDepth {active address rest} : .dict address ∉ active →
+      RenderSteps heap kind (.visit 0 active (.dict address)) rest (.error .renderDepthLimit)
+  | dictMissing {depth active address rest} : .dict address ∉ active → heap[address]? = none →
+      RenderSteps heap kind (.visit (depth + 1) active (.dict address)) rest (.error (.danglingAddress address))
+  | dictKind {depth active address rest cell} : .dict address ∉ active → heap[address]? = some cell →
+      (∀ entries, cell.contents ≠ .dict entries) →
+      RenderSteps heap kind (.visit (depth + 1) active (.dict address)) rest (.error (.wrongCellKind address))
+  | dict {depth active address rest entries frozen} : .dict address ∉ active →
+      heap[address]? = some ⟨.dict entries, frozen⟩ →
+      RenderSteps heap kind (.visit (depth + 1) active (.dict address)) rest
+        (.ok (.entries depth active address entries true :: .emit (.byte 125) :: rest, some (.byte 123)))
+  | cycle {depth active address rest} : .list address ∈ active →
       RenderSteps heap kind (.visit depth active (.list address)) rest (.error (.renderListCycle address))
-  | listDepth {active address rest} : address ∉ active →
+  | listDepth {active address rest} : .list address ∉ active →
       RenderSteps heap kind (.visit 0 active (.list address)) rest (.error .renderDepthLimit)
-  | listMissing {depth active address rest} : address ∉ active → heap[address]? = none →
+  | listMissing {depth active address rest} : .list address ∉ active → heap[address]? = none →
       RenderSteps heap kind (.visit (depth + 1) active (.list address)) rest (.error (.danglingAddress address))
-  | listKind {depth active address rest cell} : address ∉ active → heap[address]? = some cell →
+  | listKind {depth active address rest cell} : .list address ∉ active → heap[address]? = some cell →
       (∀ values, cell.contents ≠ .list values) →
       RenderSteps heap kind (.visit (depth + 1) active (.list address)) rest (.error (.wrongCellKind address))
-  | list {depth active address rest values frozen} : address ∉ active →
+  | list {depth active address rest values frozen} : .list address ∉ active →
       heap[address]? = some ⟨.list values, frozen⟩ →
       RenderSteps heap kind (.visit (depth + 1) active (.list address)) rest
-        (.ok (.fields depth (address :: active) values true :: .emit (.byte 93) :: rest, some (.byte 91)))
+        (.ok (.fields depth (.list address :: active) values true :: .emit (.byte 93) :: rest, some (.byte 91)))
   | tupleDepth {active address rest} :
       RenderSteps heap kind (.visit 0 active (.tuple address)) rest (.error .renderDepthLimit)
   | tupleMissing {depth active address rest} : heap[address]? = none →
