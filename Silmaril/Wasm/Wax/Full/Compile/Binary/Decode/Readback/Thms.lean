@@ -46,10 +46,12 @@ dependency order:
    segments in each of the writer's encodings, data segments, and hint-free function
    bodies.
 
-**Whole modules** (`decodeModule_outputBytes_meta`, at the end): the writer's bytes for an
-output without code metadata, with any names, target features and import grouping (groups
-nonempty, not past the imports), decode back to the payload, `Norm.metadata` and
-`Norm.encoding`, with no flags.
+**Whole modules** (`decodeModule_outputBytes_meta`): the writer's bytes for an output
+without code metadata, with any names, target features and import grouping (groups nonempty,
+not past the imports), decode back to the payload, `Norm.metadata` and `Norm.encoding`, with
+no flags. `decodeModule_outputBytes_code` admits code metadata: distinct functions, distinct
+ordinals per function, hints that are not empty and fit (`Fits.hints`), and `u32`
+priorities. The decoded metadata is still `Norm.metadata`, whose code part is `Norm.code`.
 
 **Code metadata** (at the end): the writer's `metadata.code.*` section contents are read
 back by `hintSection`, each section's `HintTable.read` step is `codeHintStep`, and the
@@ -57,11 +59,9 @@ decoder's code-metadata loop (`readHintSections`) on the writer's sections gives
 that agrees with the writer's hints offset by offset (`hintsAt`), with its priorities, and
 with no flags.
 
-Not proved here: the whole-module composition for outputs with code metadata (locating the
-writer's sections in `decodeModule`'s walk and decoding the bodies against the table read
-from them). Those are checked by tests
-(`Decode.Tests`, `Decode.Module.Tests`, the corpora, the resolver goldens of
-`Wat.ModuleTests`); see `docs/projects/wasm-wax-full-decode.md`.
+See `docs/projects/wasm-wax-full-decode.md` for what the tests (`Decode.Tests`,
+`Decode.Module.Tests`, the corpora, the resolver goldens of `Wat.ModuleTests`) check beyond
+these laws.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Binary.Decode
@@ -357,6 +357,34 @@ theorem decodeModule_outputBytes_meta (o : Target.Output) (hf : Fits.module o.pa
       d.output.encoding = Norm.encoding o.payload.imports.length o.encoding ∧
       d.outside = [] ∧ d.normalized = [] ∧ d.extras = [] :=
   Proofs.Wasm.Wax.Full.Compile.Binary.Decode.decodeModule_outputBytes_meta o hf hmc hpos hcov hb
+
+/-- **Module readback with code metadata.** If the writer's bytes for an output exist, its
+payload satisfies `Fits.module`, its code metadata names each function at most once, gives
+each function distinct ordinals, hints that are not empty and fit (`Fits.hints`: a frequency
+is a byte, call targets fit a `u32`) and `u32` priorities, and its import groups are nonempty
+and cover at most the imports, then `decodeModule` reads the bytes back to the payload (type
+names erased), the normal metadata (`Norm.metadata`, whose code part is `Norm.code`: per
+function, the hints sorted by ordinal, entries sorted by function, and those with neither
+hints nor a priority dropped), the normal encoding, and no normalization, nothing outside the
+shape and no kept-aside sections. The writer's success gives the rest: every metadata index
+names a body, and every body's hints attach. -/
+theorem decodeModule_outputBytes_code (o : Target.Output) (hf : Fits.module o.payload)
+    (hmd : (o.metadata.code.map (·.1)).Nodup)
+    (hord : ∀ e ∈ o.metadata.code, (e.2.hints.map (·.1)).Nodup)
+    (hne : ∀ e ∈ o.metadata.code, ∀ x ∈ e.2.hints, x.2 ≠ {})
+    (hhint : ∀ e ∈ o.metadata.code, ∀ x ∈ e.2.hints, Fits.hints x.2)
+    (hpri : ∀ e ∈ o.metadata.code, ∀ p, e.2.priority = some p →
+      p.compilation < 2 ^ 32 ∧ ∀ q, p.optimization = some q → q < 2 ^ 32)
+    (hpos : ∀ g ∈ o.encoding.importGroups, groupSize g ≠ 0)
+    (hcov : (o.encoding.importGroups.map groupSize).sum ≤ o.payload.imports.length)
+    {b : ByteArray} (hb : Binary.outputBytes o = .ok b) :
+    ∃ d, decodeModule b = .ok d ∧
+      d.output.payload = { o.payload with types := o.payload.types.map Norm.recType } ∧
+      d.output.metadata = Norm.metadata o ∧
+      d.output.encoding = Norm.encoding o.payload.imports.length o.encoding ∧
+      d.outside = [] ∧ d.normalized = [] ∧ d.extras = [] :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.decodeModule_outputBytes_code o hf hmd hord hne hhint
+    hpri hpos hcov hb
 
 end
 
