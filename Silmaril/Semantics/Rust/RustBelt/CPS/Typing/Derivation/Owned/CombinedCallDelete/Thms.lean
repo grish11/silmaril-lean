@@ -4,6 +4,7 @@ public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.Combi
 
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.CallClient.Thms
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.CombinedCallDelete.Transport
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Layout.OwnerConversion.Example.Thms
 
 public section
@@ -43,7 +44,7 @@ theorem boxed_call_delete_source : MainDerivation "return" boxedCallDeleteBody :
     · simp [moveBoxSignature, Signature.borrowLifetimes, SignatureScheme.instantiate, SignatureArgument.lifetime]
     · exact call_outlives_nil _ _
     · simpa [moveBoxSignature, Signature.slots, SignatureScheme.instantiate, SignatureArgument.contents, argumentContext] using
-        (ExtractInputs.cons (.perm ((List.Perm.cons _ (.swap _ _ _)).trans (.swap _ _ _))) .nil :
+        (BoxFrameShape.owned_unit packedUnitShape :
           ExtractInputs _ [(.var "arg", .whole (.initialized (.sum [.unit])))] _)
     · apply Body.delete (scope := ["result", "moveBox", "frame", "arg", "return"])
         (T := [(.var "result", .whole (.initialized (.sum [.unit]))),
