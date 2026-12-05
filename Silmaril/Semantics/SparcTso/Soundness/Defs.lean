@@ -37,8 +37,9 @@ and join clauses ("by the definition of TSO pomsets for parallel compositions").
 
 The footprint facts behind axiom V are stated as `Task.lemma42`, `Task.lemma43` and
 `Task.readInitial`, and the existence of a flushed `ω` for finite `P_TSO` pomsets as
-`Task.ptsoFlushed`. `Task.readInitial` is proved (`Task.readInitial_holds`); the
-others are open, and the theorems that use them take them as hypotheses. See `Silmaril.Semantics.SparcTso.Soundness.Thms` and the tracker
+`Task.ptsoFlushed`. `Task.readInitial` and `Task.ptsoFlushed` are proved
+(`Task.readInitial_holds`, `Task.ptsoFlushed_holds`). The Lemma 4.2 and 4.3 tasks are
+open, and the theorems that use them take them as hypotheses. See `Silmaril.Semantics.SparcTso.Soundness.Thms` and the tracker
 `docs/projects/sparc-tso-soundness.md`.
 -/
 
@@ -154,9 +155,7 @@ def readInitial : Prop :=
     (∀ b v₁, P.label b = .bufWrite x v₁ → ¬ P.lt b r) →
     s.1 (.glob x) = some v
 
-/-- Every finite `P ∈ P_TSO(p)` has a flushed `ω`. The existence of some `ω` is
-finite Lemma 4.1 (`Lemma41.wellBalanced_of_finite`); the flushing properties are
-open. -/
+/-- Every finite `P ∈ P_TSO(p)` has a flushed `ω` (proved: `Task.ptsoFlushed_holds`). -/
 def ptsoFlushed : Prop :=
   ∀ (p : Cmd Loc Val) (P : TPomset Loc Val), P ∈ p.ptso → Finite P.E →
     ∃ ω : Balancing P, ω.Flushed
