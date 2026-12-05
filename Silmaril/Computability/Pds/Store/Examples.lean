@@ -2030,4 +2030,79 @@ def rdobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (sys : Sy
         && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
         && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
 
+/-! ### An empty list
+
+The count is spent before any rule is read: a hundred and fifty-seven transitions — the frame
+dug, the count moved and handed back — and an **empty** candidate store. A system with no rules
+proposes nothing, which is not the same as a rule that proposes the empty obligation set. -/
+
+example : rdobs jstates lA2 ⟨[]⟩ [] 157 = some (true, true, true, true) := by decide
+
+example : rdexp jstates lA2 ⟨[]⟩ = [] := by decide
+
+example : Saturation.satCandidates jstates ⟨[]⟩ lA2 = [] := by decide
+
+/-! ### Two rules, each with something to say
+
+`lr0` proposes one edge with an empty obligation list; `lr2` proposes two, whose obligation
+lists are `{inr 0, inr 1}` and `{inr 1}`. Run as one system — one counted list, no separator
+between the records — the driver writes all three, in the order the turns take them: the last
+rule first. Twelve thousand seven hundred and seventy-four transitions.
+
+Both rules matter: dropping either changes the store. -/
+
+example : rdobs jstates lA2 ⟨[lr0, lr2]⟩ [] 12774 = some (true, true, true, true) := by decide
+
+example : rdexp jstates lA2 ⟨[lr0, lr2]⟩
+    = [⟨Sum.inl 1, 0, [Sum.inr 0, Sum.inr 1]⟩, ⟨Sum.inl 1, 0, [Sum.inr 1]⟩,
+       ⟨Sum.inl 1, 0, []⟩] := by decide
+
+/-- **And those are the round's candidates for the system**, member for member. -/
+example : ((rdexp jstates lA2 ⟨[lr0, lr2]⟩).all
+      (fun e => e ∈ Saturation.satCandidates jstates ⟨[lr0, lr2]⟩ lA2))
+    && ((Saturation.satCandidates jstates ⟨[lr0, lr2]⟩ lA2).all
+      (fun e => e ∈ rdexp jstates lA2 ⟨[lr0, lr2]⟩)) := by decide
+
+/-- The machine's store is not the enumeration's **list**: the turns write the last rule first,
+which is why the theorem is stated member for member. -/
+example : rdexp jstates lA2 ⟨[lr0, lr2]⟩ ≠ Saturation.satCandidates jstates ⟨[lr0, lr2]⟩ lA2 := by
+  decide
+
+/-! ### Duplicate candidates across rules
+
+Two rules can propose the **same** edge. The driver keeps both records — suppressing duplicates
+is the union's business, not the driver's — and the store still has exactly the round's members:
+nine hundred and ninety-five transitions. -/
+
+example : rdobs jstates lA2 ⟨[lr0, lr0]⟩ [] 995 = some (true, true, true, true) := by decide
+
+example : rdexp jstates lA2 ⟨[lr0, lr0]⟩
+    = [⟨Sum.inl 1, 0, []⟩, ⟨Sum.inl 1, 0, []⟩] := by decide
+
+example : ((rdexp jstates lA2 ⟨[lr0, lr0]⟩).all
+      (fun e => e ∈ Saturation.satCandidates jstates ⟨[lr0, lr0]⟩ lA2))
+    && ((Saturation.satCandidates jstates ⟨[lr0, lr0]⟩ lA2).all
+      (fun e => e ∈ rdexp jstates lA2 ⟨[lr0, lr0]⟩)) := by decide
+
+/-! ### The trailer, untouched
+
+The same system with two symbols below the rule store: the **same** count, and the trailer comes
+back under the list's exhausted count. -/
+
+example : rdobs jstates lA2 ⟨[lr0, lr2]⟩ [WSym.sep, WSym.ssep] 12774
+    = some (true, true, true, true) := by decide
+
+/-! ### The charges
+
+The entry, then one turn a rule — the driver's own frame work and that rule's whole run — then
+the list found spent. -/
+
+example : ruleListSetupBound 11 57 20 2 = 99 := by decide
+
+example : ruleListStepBound 11 57 20 2 9 4 = 219 := by decide
+
+example : ruleListFinishBound 11 57 18 9 = 136 := by decide
+
+example : ruleListBound 11 57 20 2 9 4 18 1000 2 = 2574 := by decide
+
 end Silmaril.Computability.Pds.Store.Examples
