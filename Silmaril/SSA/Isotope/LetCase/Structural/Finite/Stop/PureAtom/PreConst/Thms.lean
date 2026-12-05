@@ -2,7 +2,7 @@ module
 
 public import Silmaril.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreConst.Defs
 public import Silmaril.SSA.Isotope.LetCase.Ordered.Thms
-import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreConst.Valid
+public import Silmaril.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGen.Thms
 
 /-! # Ordered Elgot conservativity with typed pure constants
 
@@ -15,6 +15,9 @@ Scope:
 - the theory `constTheory`: `op (prim k p) t ⊑ op (prim k q) t` whenever
   `p ≤ q`, with abort sequencing. No equation mentions a constant;
 - every bound context.
+
+These are the `PreGen` results specialized to pure generators with unit
+arguments.
 
 The separator is the ordered code model `ocodeModel` (`ocrun`):
 - a constant answers at once with its own code `Code.app (const c) Code.unit`.
@@ -42,7 +45,8 @@ Results:
   constants as central pure maps.
 
 Not covered:
-- pure generators with non-unit arguments or non-atom results;
+- pure generators with non-unit arguments: see `PreGen`;
+- pure generators with non-atom results;
 - preorders or other inequalities involving pure generators;
 - equations between pure terms, or arbitrary term axioms;
 - free names.
@@ -68,7 +72,7 @@ local notation "Q" => Ordered.caseTheory (constTheory (C := C) (cty := cty) (K :
 /-- **Constants are pure values**: a symbolic value runs purely to its code. -/
 theorem ocrun_free {n : Nat} {Δ : BoundCtx (Ty α) n} {A : Ty α} (v : Free Σ' false Δ A)
     (ρ : Isotope.Semantics.BoundEnv (CVal α Σ') Δ) : ocrun v.derivation ρ = pure (v.eval ρ) :=
-  PreConstProofs.ocrun_free v ρ
+  PreGen.ocrun_free v ρ
 
 /-- **Inclusion of downsets**: a lower primitive has fewer outcomes. -/
 theorem ocodeModel_mono {k : K} {p q : P k} (hpq : p ≤ q) (x : CVal α Σ' (src k)) :
@@ -78,21 +82,21 @@ theorem ocodeModel_mono {k : K} {p q : P k} (hpq : p ≤ q) (x : CVal α Σ' (sr
       Tagged.outcomes (Isotope.Semantics.InstructionModel.eval
         (ocodeModel (C := C) (cty := cty) (K := K) (P := P) (src := src) (trg := trg))
         (.prim k q) x) :=
-  PreConstProofs.oeval_mono hpq x
+  PreGen.ocodeModel_mono hpq x
 
 /-- **Readback at every bound context.** -/
 theorem refine_of_ocrun {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n} {A : Ty α}
     (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A)
     (le : ∀ ρ : BoundEnv (CVal α Σ') Γ, Tagged.outcomes (ocrun d ρ) ⊆ Tagged.outcomes (ocrun e ρ)) :
     Refinement false Γ₀ Q Γ t u A :=
-  PreConstProofs.refine_general_const d e le
+  PreGen.refine_of_ocrun d e le
 
 /-- Refinement includes runs at every environment. -/
 theorem ocrun_le_of_refinement {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n}
     {A : Ty α} (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A)
     (h : Refinement false Γ₀ Q Γ t u A) (ρ : BoundEnv (CVal α Σ') Γ) :
     Tagged.outcomes (ocrun d ρ) ⊆ Tagged.outcomes (ocrun e ρ) :=
-  PreConstProofs.ocrun_le_of_valid d e (Ordered.valid_of_refinement false h d e) ρ
+  PreGen.ocrun_le_of_refinement d e h ρ
 
 theorem refinement_iff_ocrun {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n} {A : Ty α}
     (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A) :
@@ -105,7 +109,7 @@ theorem refinement_iff_ocrun_atomic {n : Nat} {Δ : BoundCtx (Ty α) n} (hΔ : A
     {t u : Tm Empty Σ' n} {A : Ty α} (d : Derivation Σ' Γ₀ Δ t A) (e : Derivation Σ' Γ₀ Δ u A) :
     Refinement false Γ₀ Q Δ t u A ↔
       Tagged.outcomes (ocrun d (codeEnv hΔ)) ⊆ Tagged.outcomes (ocrun e (codeEnv hΔ)) :=
-  ⟨fun h => ocrun_le_of_refinement d e h _, PreConstProofs.refine_atomic_const hΔ d e⟩
+  PreGen.refinement_iff_ocrun_atomic hΔ d e
 
 /-- **Ordered strong Elgot conservativity with typed pure constants**, at every
 bound context. -/
@@ -116,7 +120,6 @@ theorem refinement_iff_valid {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty
         (Ordered.embedTheory (constTheory (C := C) (cty := cty) (K := K) (P := P) (src := src)
           (trg := trg)))
         (Morphism.CaseIter.derivation d) (Morphism.CaseIter.derivation e) :=
-  ⟨fun h => Ordered.valid_of_refinement false h d e,
-    fun hv => refine_of_ocrun d e (PreConstProofs.ocrun_le_of_valid d e hv)⟩
+  PreGen.refinement_iff_valid d e
 
 end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreConst

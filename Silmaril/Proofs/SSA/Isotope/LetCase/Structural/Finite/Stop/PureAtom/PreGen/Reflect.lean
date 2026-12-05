@@ -1,19 +1,22 @@
 module
 
-public import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreConst.Run
-public import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreConst.Shape
+public import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGen.Run
+public import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGen.Shape
 public import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.Mixed.Reflection
 public import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.Exchange
 
-/-! # Proofs: ordered readback with typed pure constants
+/-! # Proofs: ordered readback with pure generators
 
-Normal forms are #6781's `PHead` at purity test `false`: a constant call is an
-application node `Free.app (const c) …` inside a symbolic value, never a
-request. In the ordered code model:
+Normal forms are #6781's `PHead` at purity test `false`: a pure generator call
+is an application node `Free.app (gen g) … x` inside a symbolic value, never a
+request. Its argument `x` is itself a symbolic value, so applications nest. In
+the ordered code model:
 - **operand reflection**: at a separated input environment, symbolic values
-  are determined by their codes (`MixedProofs.eval_injective_of`). Each
-  constant has its own code `Code.app (const c) Code.unit`, so different
-  constants are never conflated, and no constant code is an input code;
+  are determined by their codes (`MixedProofs.eval_injective_of`), by
+  induction through nested applications. An application code
+  `Code.app (gen g) (encode x)` records the generator and the exact typed code
+  of its argument, so different generators or different arguments are never
+  conflated, and no application code is an input code;
 - **request reflection**: the left head's own pending tag occurs on the right
   only as the tag of a primitive below the right head, at the same operand
   code. That gives a common fibre, `p ≤ q`, and equal symbolic operands;
@@ -26,28 +29,28 @@ Contexts with non-atom slots are reduced to atomic ones as in #8157.
 
 public section
 
-namespace Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreConstProofs
+namespace Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGenProofs
 
 open LocallyNameless (AbortEquiv AbortSequence Derivation Equiv HasType Refinement Tm
   TypedRenaming)
 open Reply (Γ₀)
 open Silmaril.Isotope.Semantics (BoundEnv)
 open Silmaril.Semantics.NondeterministicTrace (Tagged)
-open PreConst (CSig ocodeModel ocrun constTheory)
+open PreGen (GSig ocodeModel ocrun genTheory)
 open PureAtomProofs (free_typed)
 open MixedProofs (CSeparated CBounded eval_injective_of mem_pending mem_pure shapeSize)
 
 set_option backward.isDefEq.respectTransparency false
 
-variable {C : Type} {α : Type} {cty : C → α} {K : Type} {P : K → Type} {src trg : K → Ty α}
+variable {G : Type} {α : Type} {gsrc : G → Ty α} {gty : G → α} {K : Type} {P : K → Type} {src trg : K → Ty α}
   [∀ k, Preorder (P k)]
 
-local notation "Σ'" => CSig C cty K P src trg
-local notation "M" => ocodeModel (C := C) (cty := cty) (K := K) (P := P) (src := src) (trg := trg)
-local notation "Q" => Ordered.caseTheory (constTheory (C := C) (cty := cty) (K := K) (P := P)
+local notation "Σ'" => GSig G gsrc gty K P src trg
+local notation "M" => ocodeModel (G := G) (gsrc := gsrc) (gty := gty) (K := K) (P := P) (src := src) (trg := trg)
+local notation "Q" => Ordered.caseTheory (genTheory (G := G) (gsrc := gsrc) (gty := gty) (K := K) (P := P)
   (src := src) (trg := trg))
 
-theorem const_renameStable : RenameStable (Φ := Σ') Q := by
+theorem gen_renameStable : RenameStable (Φ := Σ') Q := by
   intro n m β β' a b A ρ h
   rcases h with ⟨k, p, q, t, hpq, rfl, rfl⟩ | h
   · exact Or.inl ⟨k, p, q, t.rename ρ.toFun, hpq, rfl, rfl⟩
@@ -56,20 +59,20 @@ theorem const_renameStable : RenameStable (Φ := Σ') Q := by
     | sequence h => exact .sequence (h.rename ρ)
     | unsequence h => exact .unsequence (h.rename ρ)
 
-theorem seq_const {n : Nat} {β : BoundCtx (Ty α) n} {a b : Tm Empty Σ' n} {A : Ty α}
+theorem seq_gen {n : Nat} {β : BoundCtx (Ty α) n} {a b : Tm Empty Σ' n} {A : Ty α}
     (h : AbortSequence Γ₀ β a b A) : Q β a b A :=
   Or.inr h
 
-theorem refine_of_abortEquiv_const {n : Nat} {β : BoundCtx (Ty α) n} {a b : Tm Empty Σ' n}
+theorem refine_of_abortEquiv_gen {n : Nat} {β : BoundCtx (Ty α) n} {a b : Tm Empty Σ' n}
     {A : Ty α} (h : AbortEquiv false Γ₀ β a b A) : Refinement false Γ₀ Q β a b A :=
-  refine_of_abortEquiv_at seq_const h
+  refine_of_abortEquiv_at seq_gen h
 
 omit [∀ k, Preorder (P k)] in
-/-- Constants return atoms, so `PHead` normalization applies. -/
-theorem const_pureProduct : PureProduct (α := α) (Φ := Σ') false := by
+/-- Pure generators return atoms, so `PHead` normalization applies. -/
+theorem gen_pureProduct : PureProduct (α := α) (Φ := Σ') false := by
   intro f hf
-  obtain ⟨c, rfl⟩ := pure_const hf
-  exact prodTy_base (cty c)
+  obtain ⟨c, rfl⟩ := pure_gen hf
+  exact prodTy_base (gty c)
 
 /-! ## Outcomes of a primitive -/
 
@@ -208,7 +211,7 @@ theorem cancel {A : Ty α} {k₀ l₀ : Tm Empty Σ' (n + 1)} {k : K} {p q : P k
     exact (eq_of_heq (CEvent.mk.inj (FreeMonoid.of_injective hev)).2.2).symm
 
 /-- **Ordered readback of normal forms** at a separated input environment. -/
-theorem PHead.reflect_const {A : Ty α} {t u : Tm Empty Σ' n} (p : PHead Σ' false Δ A t)
+theorem PHead.reflect_gen {A : Ty α} {t u : Tm Empty Σ' n} (p : PHead Σ' false Δ A t)
     (q : PHead Σ' false Δ A u) (ρ : BoundEnv (CVal α Σ') Δ) (sep : CSeparated ρ) (N : Nat)
     (bnd : CBounded ρ N)
     (h : Tagged.outcomes (ocrun p.typing ρ) ⊆ Tagged.outcomes (ocrun q.typing ρ)) :
@@ -228,13 +231,13 @@ theorem PHead.reflect_const {A : Ty α} {t u : Tm Empty Σ' n} (p : PHead Σ' fa
       exact Refinement.refl (free_typed a)
     | request g hg b dl next' q hq =>
       cases g with
-      | const c => exact (hg rfl).elim
+      | gen c => exact (hg rfl).elim
       | prim k' q' =>
         obtain ⟨_, _, hc⟩ := request_one (h hm)
         cases hc
   | request f hf a dk next p hp ih =>
     cases f with
-    | const c => exact (hf rfl).elim
+    | gen c => exact (hf rfl).elim
     | prim k pf =>
     cases q with
     | ret b =>
@@ -243,14 +246,14 @@ theorem PHead.reflect_const {A : Ty α} {t u : Tm Empty Σ' n} (p : PHead Σ' fa
       cases (mem_pure.mp hb).1
     | request g hg b dl next' q hq =>
       cases g with
-      | const c => exact (hg rfl).elim
+      | gen c => exact (hg rfl).elim
       | prim k' qg =>
       obtain ⟨p', hp', hcall⟩ := request_one (h (request_tag k pf a dk ρ))
       obtain ⟨hfg, hargs⟩ := CCall.mk.inj (Except.error.inj hcall)
-      obtain ⟨rfl, hpp⟩ := CSig.prim.inj hfg
+      obtain ⟨rfl, hpp⟩ := GSig.prim.inj hfg
       obtain rfl := eq_of_heq hpp
       obtain rfl := eval_injective_of sep bnd (eq_of_heq hargs)
-      have cont := refine_shape_ext_at seq_const const_renameStable _ dk.toHasType dl.toHasType
+      have cont := refine_shape_ext_at seq_gen gen_renameStable _ dk.toHasType dl.toHasType
         (fun s => by
           obtain ⟨sep', bnd'⟩ := MixedProofs.Shape.cfreshEnv_separated s sep bnd
           obtain ⟨dko⟩ := Derivation.ofHasType (s.open_typed dk.toHasType)
@@ -262,9 +265,9 @@ theorem PHead.reflect_const {A : Ty α} {t u : Tm Empty Σ' n} (p : PHead Σ' fa
             rw [← ocrun_of_abortEquiv dko (p s).typing (hp s), ocrun_open s dk dko ρ N,
               ← ocrun_of_abortEquiv dlo (q s).typing (hq s), ocrun_open s dl dlo ρ N]
             exact conts
-          exact (refine_of_abortEquiv_const (hp s)).trans
+          exact (refine_of_abortEquiv_gen (hp s)).trans
             ((ih s (q s) _ sep' (N + shapeSize s) bnd' runs).trans
-              (refine_of_abortEquiv_const (AbortEquiv.symm (hq s)))))
+              (refine_of_abortEquiv_gen (AbortEquiv.symm (hq s)))))
       have ha := HasType.op (Φ := Σ') (Γ := Γ₀) (f := .prim k pf) (free_typed a)
       have hb := HasType.op (Φ := Σ') (Γ := Γ₀) (f := .prim k qg) (free_typed a)
       exact (Refinement.let₁ (Refinement.refl ha) cont).trans
@@ -272,31 +275,31 @@ theorem PHead.reflect_const {A : Ty α} {t u : Tm Empty Σ' n} (p : PHead Σ' fa
           (Refinement.refl dl.toHasType))
 
 /-- **Ordered readback at an atomic context**, at the canonical input codes. -/
-theorem refine_atomic_const (hΔ : Atomic Δ) {t u : Tm Empty Σ' n} {A : Ty α}
+theorem refine_atomic_gen (hΔ : Atomic Δ) {t u : Tm Empty Σ' n} {A : Ty α}
     (d : Derivation Σ' Γ₀ Δ t A) (e : Derivation Σ' Γ₀ Δ u A)
     (h : Tagged.outcomes (ocrun d (codeEnv hΔ)) ⊆ Tagged.outcomes (ocrun e (codeEnv hΔ))) :
     Refinement false Γ₀ Q Δ t u A := by
-  obtain ⟨_, p, hp⟩ := MixedProofs.pnormalize_atomic const_pureProduct hΔ d
-  obtain ⟨_, q, hq⟩ := MixedProofs.pnormalize_atomic const_pureProduct hΔ e
+  obtain ⟨_, p, hp⟩ := MixedProofs.pnormalize_atomic gen_pureProduct hΔ d
+  obtain ⟨_, q, hq⟩ := MixedProofs.pnormalize_atomic gen_pureProduct hΔ e
   have heads : Tagged.outcomes (ocrun p.typing (codeEnv hΔ)) ⊆
       Tagged.outcomes (ocrun q.typing (codeEnv hΔ)) := by
     rw [← ocrun_of_abortEquiv d p.typing hp, ← ocrun_of_abortEquiv e q.typing hq]
     exact h
-  exact (refine_of_abortEquiv_const hp).trans
-    ((PHead.reflect_const p q (codeEnv hΔ) (MixedProofs.codeEnv_separated hΔ) n
+  exact (refine_of_abortEquiv_gen hp).trans
+    ((PHead.reflect_gen p q (codeEnv hΔ) (MixedProofs.codeEnv_separated hΔ) n
       (MixedProofs.codeEnv_bounded hΔ) heads).trans
-      (refine_of_abortEquiv_const (AbortEquiv.symm hq)))
+      (refine_of_abortEquiv_gen (AbortEquiv.symm hq)))
 
 end Heads
 
 /-! ## Arbitrary bound contexts -/
 
-private theorem unexchange_const {n : Nat} {Γ : BoundCtx (Ty α) (n + 1)} (k : Fin (n + 1))
+private theorem unexchange_gen {n : Nat} {Γ : BoundCtx (Ty α) (n + 1)} (k : Fin (n + 1))
     {t u : Tm Empty Σ' (n + 1)} {A : Ty α}
     (h : Refinement false Γ₀ Q ((removeSlot Γ k).snoc (Γ.get k))
       (t.rename (exchange Γ k).toFun) (u.rename (exchange Γ k).toFun) A) :
     Refinement false Γ₀ Q Γ t u A := by
-  have back := refine_rename_at const_renameStable h (exchangeInv Γ k)
+  have back := refine_rename_at gen_renameStable h (exchangeInv Γ k)
   have id_t : (t.rename (exchange Γ k).toFun).rename (exchangeInv Γ k).toFun = t := by
     rw [Tm.rename_comp]
     exact (Tm.rename_congr (fun i => exchange_back_to Γ k i) t).trans (Tm.rename_id t)
@@ -315,14 +318,14 @@ private theorem reflect_count : ∀ (c : Nat) {n : Nat} {Γ : BoundCtx (Ty α) n
   | _ c ih =>
     intro n Γ hc t u A d e le
     by_cases zero : c = 0
-    · exact refine_atomic_const (atomic_of_nonAtoms (hc.trans zero)) d e (le _)
+    · exact refine_atomic_gen (atomic_of_nonAtoms (hc.trans zero)) d e (le _)
     · cases Γ with
       | nil => simp [nonAtoms] at hc; omega
       | @snoc m β B =>
         obtain ⟨k, hk⟩ := exists_nonAtom (β.snoc B) (by omega)
         have fewer := nonAtoms_removeSlot (β.snoc B) k hk
-        apply unexchange_const k
-        apply refine_shape_ext_at seq_const const_renameStable _
+        apply unexchange_gen k
+        apply refine_shape_ext_at seq_gen gen_renameStable _
           (d.rename (exchange _ k)).toHasType (e.rename (exchange _ k)).toHasType
         intro s
         obtain ⟨dopen⟩ := Derivation.ofHasType (s.open_typed (d.rename (exchange _ k)).toHasType)
@@ -336,10 +339,10 @@ private theorem reflect_count : ∀ (c : Nat) {n : Nat} {Γ : BoundCtx (Ty α) n
           exact le _
 
 /-- **Ordered readback at every bound context.** -/
-theorem refine_general_const {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n} {A : Ty α}
+theorem refine_general_gen {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n} {A : Ty α}
     (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A)
     (le : ∀ ρ : BoundEnv (CVal α Σ') Γ, Tagged.outcomes (ocrun d ρ) ⊆ Tagged.outcomes (ocrun e ρ)) :
     Refinement false Γ₀ Q Γ t u A :=
   reflect_count _ rfl d e le
 
-end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreConstProofs
+end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGenProofs
