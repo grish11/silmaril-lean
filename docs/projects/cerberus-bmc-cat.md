@@ -78,7 +78,9 @@ scripts/check-layout.sh
 Public theorem headers: [`Cat/Thms.lean`](../../Silmaril/Cerberus/Bmc/Cat/Thms.lean)
 and [`Cat/Closure/Thms.lean`](../../Silmaril/Cerberus/Bmc/Cat/Closure/Thms.lean).
 The executable entry is `Program.run RC11.program env`; `Program.evalBindings`
-can also expose the intermediate matrices for a future graph or SMT bridge.
+can also expose the intermediate matrices for downstream uses. The
+[CAT-to-SMT seam](cerberus-bmc-cat-smt.md) compiles the ordinary checks against
+this finite environment; it does not construct the environment from C.
 
 [cat]: https://github.com/rems-project/cerberus/blob/b3e11ea334e95359907d4abf9194f0e7fedc6c6a/backend/bmc/bmc_cat.ml
 [conc]: https://github.com/rems-project/cerberus/blob/b3e11ea334e95359907d4abf9194f0e7fedc6c6a/backend/bmc/bmc_conc.ml
