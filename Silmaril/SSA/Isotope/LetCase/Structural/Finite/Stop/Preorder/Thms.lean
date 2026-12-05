@@ -97,4 +97,15 @@ theorem op_refines_iff {k : K} {p q : P k} (x : Val α (src k)) :
       (trg k) ↔ p ≤ q :=
   op_refines_iff_proof x
 
+/-- **Head criterion**: if a closed request on `⟨k, p⟩` refines one on `⟨k, q⟩`
+at the same closed operand, then `p ≤ q`. The left head's pending tag must occur
+on the right. -/
+theorem head_le_of_refinement {k : K} {p q : P k} {A : Ty α}
+    (a : Symbol (.nil : BoundCtx (Ty α) 0) (src k)) {k₁ l₁ : Tm Empty Σ' 1}
+    (dk : Derivation Σ' Γ₀ (BoundCtx.nil.snoc (trg k)) k₁ A)
+    (dl : Derivation Σ' Γ₀ (BoundCtx.nil.snoc (trg k)) l₁ A)
+    (h : Refinement false Γ₀ Q .nil (.let₁ (.op ⟨k, p⟩ a.term) k₁) (.let₁ (.op ⟨k, q⟩ a.term) l₁) A) :
+    p ≤ q :=
+  head_le_of_refinement_proof a dk dl h
+
 end Silmaril.Isotope.LetCase.Structural.Finite.Stop

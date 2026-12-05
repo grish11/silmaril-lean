@@ -53,12 +53,12 @@ variable {V C : Type*} [Category V] [Category C]
   (J : V ⥤ C) [DistributiveFreydCategory J] (M : TypeModel τ V) [InstructionModel J M Φ]
 
 /-- The packed free context is the free context object. -/
-noncomputable def ctxIso : (Δ : Ctx ν τ) → M.obj (ctxProd Δ) ≅ ctxObj M Δ
+@[expose] noncomputable def ctxIso : (Δ : Ctx ν τ) → M.obj (ctxProd Δ) ≅ ctxObj M Δ
   | .nil => M.unitIso
   | .snoc Δ _ A => M.productIso (ctxProd Δ) A ≪≫ MonoidalCategory.tensorIso (ctxIso Δ) (Iso.refl _)
 
 /-- The packed bound context is the bound context object. -/
-noncomputable def boundIso : {n : Nat} → (β : BoundCtx τ n) → M.obj (boundProd β) ≅ boundObj M β
+@[expose] noncomputable def boundIso : {n : Nat} → (β : BoundCtx τ n) → M.obj (boundProd β) ≅ boundObj M β
   | 0, .nil => M.unitIso
   | _ + 1, .snoc β A =>
       M.productIso (boundProd β) A ≪≫ MonoidalCategory.tensorIso (boundIso β) (Iso.refl _)
@@ -133,7 +133,7 @@ theorem boundLookup_denote (coh : TypingCoherent J M Empty Φ) :
         Category.assoc, Fin.cases_succ, tensorHom_fst_assoc]
 
 /-- The packed environment, read as the environment object. -/
-noncomputable def packMap (Γ : Ctx ν τ) {n : Nat} (β : BoundCtx τ n) :
+@[expose] noncomputable def packMap (Γ : Ctx ν τ) {n : Nat} (β : BoundCtx τ n) :
     envObj M Γ₀ (BoundCtx.nil.snoc (product (ctxProd Γ) (boundProd β))) ⟶ envObj M Γ β :=
   (bv0 (product (ctxProd Γ) (boundProd β))) ≫ (M.productIso _ _).hom ≫
     ((ctxIso M Γ).hom ⊗ₘ (boundIso M β).hom)
