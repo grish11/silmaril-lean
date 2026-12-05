@@ -1,7 +1,7 @@
 module
 
-import Silmaril.Wasm.Wax.Full.Compile.Binary.Module.Defs
-meta import Silmaril.Wasm.Wax.Full.Compile.Binary.Module.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Emit.Defs
+public meta import Silmaril.Wasm.Wax.Full.Compile.Emit.Defs
 
 /-! # Golden test of the Wax module writer
 
@@ -24,7 +24,7 @@ run with `-X custom-descriptors -X compact-import-section --validate`
 
 namespace Silmaril.Wasm.Wax.Full.Binary.ModuleTests
 
-meta section
+public meta section
 
 open Target
 
@@ -104,6 +104,41 @@ def fixture : Module where
 -- A name map binding an index twice and a declarative data segment are rejected.
 #guard (moduleBytes { names := { functions := [(0, "a"), (0, "b")] } }).toOption.isNone
 #guard (moduleBytes { data := [{ init := ⟨#[]⟩, mode := .declare }] }).toOption.isNone
+
+/-- The top-level section ids of a binary. -/
+partial def sectionIds (b : ByteArray) : List Nat :=
+  let rec go (i : Nat) (acc : List Nat) : List Nat :=
+    if i ≥ b.size then acc.reverse else
+      let id := b[i]!.toNat
+      let rec len (j sh n : Nat) : Nat × Nat :=
+        let x := b[j]!.toNat
+        if x < 128 then (n + x * 2 ^ sh, j + 1) else len (j + 1) (sh + 7) (n + (x % 128) * 2 ^ sh)
+      let (n, j) := len (i + 1) 0 0
+      go (j + n) (id :: acc)
+  go 8 []
+
+-- The fixture passes the structural check, and its emitted bytes are the writer's.
+#guard match Full.emit [Full.TargetCheck.structural] fixture with
+  | .ok e => e.wasm.toList == ((moduleBytes fixture).toOption.map (·.toList)).getD []
+  | .error _ => false
+
+-- The reference output has the hint sections before the code and `name` last.
+#guard (moduleBytes fixture).toOption.map sectionIds ==
+  some [1, 2, 3, 4, 5, 13, 6, 7, 8, 9, 12, 0, 0, 0, 0, 10, 11, 0]
+
+-- The required payload keeps every standard section and no custom section.
+#guard (Full.payloadBytes fixture).toOption.map sectionIds ==
+  some [1, 2, 3, 4, 5, 13, 6, 7, 8, 9, 12, 10, 11]
+
+-- Names, features, hints and import grouping do not reach the payload.
+#guard (Full.payloadBytes fixture).toOption.map (·.toList) ==
+  (Full.payloadBytes { fixture with
+    names := {}, targetFeatures := [(43, "x")],
+    imports := fixture.flatImports.map .single }).toOption.map (·.toList)
+
+-- An out-of-range export is not emitted.
+#guard (Full.emit [Full.TargetCheck.structural]
+  { fixture with exports := [⟨"bad", .func, 9⟩] }).toOption.isNone
 
 end
 

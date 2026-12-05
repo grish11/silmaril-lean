@@ -90,6 +90,49 @@ What the script does:
 Branch-hint offsets in the binary count from the start of the function body, including the
 locals vector. The tests check that convention.
 
+## Shared interfaces (for lowering and decompilation)
+
+Lowering (Wax → target) and decompilation (bytes → Wax, task `Decompile`/`Render`)
+share these modules:
+
+| Module | Interface |
+| --- | --- |
+| `Full.Compile.Target.{Types,Instr,Module}.Defs` | The target syntax. The binary instance is `Spelling.binary`; the text instance is `Spelling.text` (`Target.Text.Defs`). |
+| `Full.Compile.Target.Layout.{Defs,Thms}` | Index spaces: `flatImports`, `typeList`/`type?`/`funcType?`, `funcTypes`/`tableTypes`/`memoryTypes`/`globalTypes`/`tagTypes`, `importCount`, `spaceSize`, `localTypes`, and `indicesInRange`. Proved: defined functions follow the imported ones (`funcTypes_drop`), and the writer's import count is the layout's. |
+| `Full.Compile.Target.Normalize.{Defs,Thms}` | `eraseMetadata` (names, `target_features`, hints, priorities), `ungroupImports`, and `payload` (both). Proved: the payload keeps the import list, the type list and the function index space, and `ungroupImports` is idempotent. |
+| `Full.Compile.Emit.Defs` | `emit checks m`. It runs a list of `TargetCheck`s and returns an `Emitted` whose bytes carry the writer's equation (`moduleBytes m opts = .ok wasm`); a failing check is an error. `payloadBytes` returns the bytes of the payload. |
+
+A decompiler should produce or consume `Target.Module`, read indices through `Layout`, and
+state round trips up to `payload`. The tests show that `payloadBytes` of the module
+fixture has no custom sections and passes `wasm-tools validate --features all`. Its
+printed form matches `wasm-tools strip -a` of the reference binary except for import
+grouping, which the payload flattens.
+
+## Round-trip normalization
+
+`tests/wax-full/roundtrip/normalize.sh` measures what a Wasm → Wax → Wasm round trip
+through the reference compiler changes. It runs on both fixtures, and both recompiled
+binaries validate. The script prints the full diff, and the diff after
+`wasm-tools strip -a`, which removes all custom sections.
+
+| Change | Class | Fixture |
+| --- | --- | --- |
+| Names synthesized for unnamed types, parameters, fields, elements, data (`$t_2`, `$x`, `$f`, `$e`, `$d`) | metadata (`name`) | both |
+| `target_features` section added for the enabled features | metadata | both |
+| Hint payload offsets shift with the code; hint values kept | metadata (`metadata.code.*`) | module |
+| Imports regrouped (`env` `g` joins the `env` group; the flattened list is unchanged) | encoding (`ungroupImports`) | module |
+| Element segment 0 written with expressions and an explicit table (flag `0x06`) instead of the compact index list (`0x00`) | encoding | module |
+| Export order changed (`mem` after `f`) | abstract module, observable in the order of exports | module |
+| Declarative element segment dropped; later element indices renumbered | abstract module, needs an index remapping | module |
+| Locals reordered (`i32 i32 i64` → `i32 i64 i32`, uses renumbered) | abstract module, local permutation | module |
+| `table.get t; call_ref $ft` fused into `call_indirect t (type $ft)` | abstract module. Same results; null trap vs uninitialized-element trap | module |
+| `ref.cast_desc_eq (ref null $obj)` refined to `(ref null (exact $obj))` (the descriptor operand is exact) | abstract module, more precise static type | families |
+
+Only the first five rows are covered by `payload`. The rest change the abstract module.
+A round-trip theorem must allow them, as an index or local permutation or a proved
+instruction equivalence, or the decompiler must avoid them. Those choices belong to the
+decompilation track.
+
 ## Target gap analysis: Silmaril's Wasm stack
 
 The table below covers `Silmaril.Wasm.Module` and its certified tools:
