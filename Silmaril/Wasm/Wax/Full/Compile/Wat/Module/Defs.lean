@@ -114,6 +114,21 @@ def linesDoc : List Line → Doc
   | l :: rest => .list (l.text.drop 1).toString ((rest.dropLast).map (Doc.atom ·.text))
   | [] => .atom ""
 
+/-- A function's head `(func $f (export …)… (type $t)?` and its signature block: on
+one line when they fit, otherwise the signature on the next line one level in, filled
+(upstream's `fundecl` block inside the head box). -/
+def funcHeadLines (d : Nat) (head sig : List String) : List Line :=
+  let first := "(" ++ " ".intercalate head
+  if sig.isEmpty then [⟨d, first⟩]
+  else
+    let one := first ++ " " ++ " ".intercalate sig
+    if 2 * d + one.length ≤ margin then [⟨d, one⟩]
+    else ⟨d, first⟩ :: fillLines (d + 1) sig
+
+/-- The signature block of a type use: its parameters and results (`fundecl`). -/
+def sigItems (t : TTypeUse) : List String :=
+  (t.2.map fun f => if f.params.isEmpty && f.results.isEmpty then [] else funcType f).getD []
+
 /-- A field opened on its own line, with indented instruction lines and the closing
 parenthesis alone. -/
 def opened (d : Nat) (head : List String) (pre : List String) (body : List TInstr) :
@@ -123,25 +138,26 @@ def opened (d : Nat) (head : List String) (pre : List String) (body : List TInst
 
 def addrType (a : AddressType) : List String := match a with | .i32 => [] | .i64 => ["i64"]
 
-/-- A type definition at depth `d`: on one line if it fits within the margin, else its
-head and its body on two lines (upstream's `(type $x` break). -/
-def subTypeLines (d : Nat) (name : Option String) (s : Target.SubType TIdx String) : List Line :=
-  let one := subType name s
-  if 2 * d + one.length ≤ margin then [⟨d, one⟩]
+/-- A type definition as upstream's list: `(type $x` then the composite type (or the
+`(sub …)` list holding it), laid out compactly. -/
+def subTypeDoc (name : Option String) (s : Target.SubType TIdx String) : Doc :=
+  let clauses :=
+    (s.describes.map fun i => [paren ["describes", idx i]]).getD [] ++
+    (s.descriptor.map fun i => [paren ["descriptor", idx i]]).getD []
+  let head := " ".intercalate ("type" :: optId name)
+  if s.final && s.supertype.isNone then
+    .list head ((clauses ++ [compType s.typ]).map .atom)
   else
-    let head := "(type" ++ String.join (optId name |>.map (" " ++ ·))
-    let body := ((one.drop head.length).toString.drop 1).toString
-    [⟨d, head⟩, ⟨d + 1, body⟩]
+    let sub := "sub" :: (if s.final then ["final"] else []) ++
+      (s.supertype.map fun i => [idx i]).getD []
+    .list head [.list (" ".intercalate (sub ++ clauses)) [.atom (compType s.typ)]]
 
-/-- A recursion group: on one line if it fits, else `(rec`, one member per line, and
-the closing parenthesis alone, as upstream lays it out. -/
+/-- A recursion group at depth `d`: a single member is printed alone; otherwise
+`(rec` with one member per line when it does not fit, as upstream lays it out. -/
 def recLines (d : Nat) (r : Target.RecType TIdx String) : List Line :=
-  let one := recType r
   match r.toList with
-  | [(n, s)] => subTypeLines d n s
-  | l =>
-    if 2 * d + one.length ≤ margin then [⟨d, one⟩]
-    else [⟨d, "(rec"⟩] ++ l.flatMap (fun (n, s) => subTypeLines (d + 1) n s) ++ [⟨d, ")"⟩]
+  | [(n, s)] => (subTypeDoc n s).topLines d
+  | l => (Doc.list "rec" (l.map fun (n, s) => subTypeDoc n s)).topLines d
 
 /-- A field `(head… item…)` on one line if it fits within the margin; otherwise, as
 upstream's broken list, the head on its own line, one item per line one level in, and the
@@ -168,10 +184,18 @@ where
 def fieldLines (mode : Mode) (d : Nat) : ModuleField → Except String (List Line)
   | .types r => pure (recLines d r)
   | .import_ m n id desc [] =>
-    pure [⟨d, paren ["import", quote m, quote n, importDescTok id desc]⟩]
+    pure ((Doc.list (" ".intercalate ["import", quote m, quote n])
+      [.atom (importDescTok id desc)]).topLines d)
   | .import_ m n id desc ex =>
     let (k, ts) := importParts desc
-    pure [⟨d, paren (k :: optId id ++ exportToks ex ++ [paren ["import", quote m, quote n]] ++ ts)⟩]
+    -- `(kind $id (export …) (import …)` then the description, as upstream's list.
+    let items := match desc with
+      | .func false tu | .tag tu =>
+        (tu.1.map fun i => [paren ["type", idx i]]).getD [] ++
+          (match sigItems tu with | [] => [] | sig => [" ".intercalate sig])
+      | _ => ts
+    pure ((Doc.list (" ".intercalate (k :: optId id ++ exportToks ex ++
+      [paren ["import", quote m, quote n]])) (items.map .atom)).topLines d)
   | .importGroup1 m items =>
     pure (listLines d ["import", quote m] (items.map fun (n, id, desc) =>
       paren ["item", quote n, importDescTok id desc]))
@@ -179,12 +203,19 @@ def fieldLines (mode : Mode) (d : Nat) : ModuleField → Except String (List Lin
     pure (listLines d ["import", quote m] (items.map (fun n => paren ["item", quote n]) ++
       [importDescTok none desc]))
   | .func id tu locals body ex prio => do
-    let head := "func" :: optId id ++ exportToks ex ++ funDecl tu
-    let pre := (prio.map fun p => [priorityHint p]).getD [] ++
-      (if locals.isEmpty then [] else
-        [" ".intercalate (locals.map fun (n, t) => paren ("local" :: optId n ++ [valType t]))])
-    if body.isEmpty && pre.isEmpty then pure [⟨d, paren head⟩]
-    else opened d head pre body
+    let head := "func" :: optId id ++ exportToks ex ++
+      (tu.1.map fun i => [paren ["type", idx i]]).getD []
+    let sig := sigItems tu
+    let prioLines := (prio.map fun p => [(⟨d + 1, priorityHint p⟩ : Line)]).getD []
+    -- Locals pack into lines one level in (upstream's `hov` box).
+    let localLines :=
+      fillLines (d + 1) (locals.map fun (n, t) => paren ("local" :: optId n ++ [valType t]))
+    let flat := paren (head ++ sig ++ (prio.map fun p => [priorityHint p]).getD [] ++
+      locals.map fun (n, t) => paren ("local" :: optId n ++ [valType t]))
+    if body.isEmpty && 2 * d + flat.length ≤ margin then pure [⟨d, flat⟩]
+    else
+      pure (funcHeadLines d head sig ++ prioLines ++ localLines ++
+        (← instrsLines (d + 1) body) ++ [⟨d, ")"⟩])
   | .memory id l none ex => pure [⟨d, paren ("memory" :: optId id ++ exportToks ex ++ limits l)⟩]
   | .memory id l (some init) ex =>
     pure [⟨d, paren ("memory" :: optId id ++ exportToks ex ++ addrType l.addressType ++
@@ -212,8 +243,15 @@ def fieldLines (mode : Mode) (d : Nat) : ModuleField → Except String (List Lin
     let items ← match lst with
       | some fs => pure (fs.map idx)
       | none => init.mapM fun e => do pure (paren ("item" :: (← inline e)))
-    pure [⟨d, paren ("elem" :: optId id ++ modeToks ++
-      [if lst.isSome then "func" else refType t] ++ items)⟩]
+    -- Upstream prints the items as a second block after the head block, so an empty
+    -- segment keeps the separating space: `(elem $e funcref )`.
+    let head := "elem" :: optId id ++ modeToks ++ [if lst.isSome then "func" else refType t]
+    let text := paren (head ++ items)
+    if items.isEmpty then pure [⟨d, (text.dropEnd 1).toString ++ " )"⟩]
+    else if 2 * d + text.length ≤ margin then pure [⟨d, text⟩]
+    -- Too long: the head block, then the items block filled one level in, and the
+    -- closing parenthesis alone.
+    else pure (⟨d, "(" ++ " ".intercalate head⟩ :: fillLines (d + 1) items ++ [⟨d, ")"⟩])
   | .data id init m => do
     let modeToks ← match m with
       | .passive => pure []
@@ -269,7 +307,13 @@ def renderModule (mode : Mode) (m : Target.Text.Module) : Except String String :
     | none => (m.fields.mapM (fieldLines mode 0)).map List.flatten
     | some n => do
       let inner ← m.fields.mapM (fieldLines mode 1)
-      pure ([⟨0, "(module " ++ idSpelling n⟩] ++ inner.flatten ++ [⟨0, ")"⟩])
+      let flat := "(module " ++ idSpelling n ++
+        String.join (inner.flatten.map (" " ++ ·.text)) ++ ")"
+      -- Without fields that print instructions one per line, a named module that fits is
+      -- one line, as upstream's list; otherwise one field per line.
+      if !(m.fields.any fieldVertical) && inner.all (·.length == 1) && flat.length ≤ margin then
+        pure [⟨0, flat⟩]
+      else pure ([⟨0, "(module " ++ idSpelling n⟩] ++ inner.flatten ++ [⟨0, ")"⟩])
   pure (String.join (ls.map fun l => l.render ++ "\n"))
 
 end Silmaril.Wasm.Wax.Full.Wat

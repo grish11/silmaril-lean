@@ -176,6 +176,37 @@ Unknown names, cyclic or unknown aliases, unreadable literals, `(@string …)` g
    for one known `wasm-tools` defect with compact import groups. `wax` reads each
    wax-mode rendering back to the expected bytes.
 
+## Field layout and the remaining text differences
+
+A scoped pass compared production output with the reference over the pinned corpus. For
+every accepted case (199), it compared `wax-full-lean -f wat`, with and without
+`--desugar`, against `wax -f wat --unfold`, with and without `--desugar`. Comment and blank
+lines were dropped and the case's `-D`/`-X` arguments used. No accepted case was reported
+unsupported.
+
+Before the layout fix, 269 of the 398 renderings were byte-identical. 89 of the remaining
+129 differed only in layout. Upstream breaks a module field that does not fit its 78-column
+margin:
+- the function signature goes on the next line, filled;
+- `(local …)` declarations pack into lines;
+- an import, a type definition or a long element segment puts its description, `(sub …)`
+  list or items on the next line, with the closing parenthesis alone;
+- an empty element segment keeps a space before `)`;
+- a hinted instruction that does not fit after its annotation starts its own line;
+- a named module without instruction bodies is one line when it fits.
+
+The renderer now does the same. With the fix, 358 renderings are byte-identical, and
+`Wat.LayoutTests` checks a production-lowered fixture (`layout.wax`) in all three modes.
+
+The 40 that still differ are outside the text lane's IR:
+- **@string/@char (17).** Upstream's wax mode keeps instruction-level
+  `(@string …)`/`(@char …)`; the lowering emits their desugared instructions, so this needs
+  a text-only instruction constructor and the lowering lane's cooperation.
+- **Source comments (23).** Upstream prints source comments as trivia, and a comment
+  before `#![module]` also breaks `(module $m` over two lines. The IR carries no trivia.
+  One `--desugar` rendering (`hints-metadata/value-alias.wax`) is an upstream quirk of the
+  same origin: it breaks an expanded alias over several lines.
+
 ## The `@string`/`@if` boundary
 
 The shared instruction syntax has no `String` or `Char` nodes, so T8 lowers those before

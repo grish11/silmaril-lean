@@ -450,6 +450,29 @@ def statement_guards(wax, candidate):
     return ok
 
 
+LAYOUT = "tests/wax-full/text/layout.wax"
+LAYOUT_TESTS = "Silmaril/Wasm/Wax/Full/Compile/Wat/LayoutTests.lean"
+
+
+def layout(wax):
+    """12. `Wat.LayoutTests`: the embedded source is the layout fixture, and the embedded
+    Wax WAT, plain WAT and bytes are the reference's outputs for it (no comment lines are
+    involved: the fixture has none)."""
+    lean = open(LAYOUT_TESTS).read()
+    checks = [("layout source is the fixture", raw_def(lean, "layoutSource") == read_text(LAYOUT)),
+              ("layout wax", run(wax, LAYOUT, "-f", "wat", "--unfold") == raw_def(lean, "layoutWax")),
+              ("layout plain",
+               run(wax, LAYOUT, "-f", "wat", "--unfold", "--desugar") == raw_def(lean, "layoutPlain"))]
+    with tempfile.TemporaryDirectory() as d:
+        run(wax, "--validate", LAYOUT, "-o", d + "/l.wasm")
+        checks.append(("layout bytes", read_bytes(d + "/l.wasm").hex() == raw_def(lean, "layoutHex")))
+    ok = True
+    for name, good in checks:
+        print(f"{name} {'ok' if good else 'MISMATCH'}")
+        ok &= good
+    return ok
+
+
 def main():
     wax, wasm_tools, lean_file = sys.argv[1:4]
     lean = open(lean_file).read()
@@ -505,6 +528,7 @@ def main():
     ok &= pipeline(wax, wasm_tools, sys.argv[4] if len(sys.argv) > 4 else None)
     ok &= conditionals(wax, lean)
     ok &= statement_guards(wax, os.environ.get("WAX_CANDIDATE"))
+    ok &= layout(wax)
     sys.exit(0 if ok else 1)
 
 

@@ -548,7 +548,18 @@ def instrLines (d : Nat) : TInstr → Except String (List Line)
     match i with
     | .block .. | .loop .. | .if .. | .tryTable .. | .try .. | .hinted .. | .ifAnnotation .. =>
       pure (annots.map (⟨d, ·⟩) ++ (← instrLines d i))
-    | _ => do pure (fillLines d (annots ++ items (← plain i)))
+    | _ => do
+      -- The hinted instruction is one unit after its annotations: it stays on their line
+      -- when it fits, and otherwise starts a line of its own (upstream's transparent box
+      -- around the annotations and the instruction's own box).
+      let bare := items (← plain i)
+      let col := 2 * d
+      let annLine := " ".intercalate annots
+      if col + (" ".intercalate (annots ++ bare)).length ≤ margin then
+        pure [⟨d, " ".intercalate (annots ++ bare)⟩]
+      else if col + annLine.length ≤ margin then
+        pure (⟨d, annLine⟩ :: fillLines d bare)
+      else pure (fillLines d (annots ++ bare))
   | .ifAnnotation c th el => do
     -- `If_annotation` in `output.ml`: each branch's instructions as compact items, a
     -- nested conditional as a nested compact list.
