@@ -2,7 +2,7 @@ module
 
 public import Silmaril.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGen.Example.Defs
 public import Silmaril.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGen.Thms
-public import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGen.Reflect
+public import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreProd.Reflect
 
 /-! # Proofs: a pure generator fed a pair with a variable
 
@@ -20,7 +20,7 @@ open Reply (Γ₀)
 open Silmaril.Isotope.Semantics (BoundEnv)
 open Silmaril.Semantics.NondeterministicTrace (Tagged)
 open PreGen (GSig ocodeModel ocrun genTheory)
-open PreGenProofs (mem_oeval oeval_error)
+open PreProdProofs (mem_oeval oeval_error)
 open MixedProofs (mem_pending)
 
 set_option backward.isDefEq.respectTransparency false
@@ -53,7 +53,7 @@ theorem app_eval (m : Mix) (i : Inp) : (vApp m i).eval ρx = appCode m i := by
 theorem appCode_inj {m m' : Mix} {i i' : Inp} (h : appCode m i = appCode m' i') :
     m = m' ∧ i = i' := by
   obtain ⟨hg, hi⟩ := Code.app.inj h
-  refine ⟨Gen.mix.inj (GSig.gen.inj hg), ?_⟩
+  refine ⟨Gen.mix.inj (PreProd.PrSig.gen.inj hg), ?_⟩
   cases i <;> cases i' <;> simp_all [inpCode, litCode]
 
 theorem call_run (l : Lv) (m : Mix) (i : Inp) :
@@ -81,7 +81,7 @@ theorem call_tag {l l' : Lv} {m m' : Mix} {i i' : Inp}
   rw [call_run] at hm
   obtain ⟨_, p, hp, hcall⟩ := oeval_error hm
   obtain ⟨hf, hx⟩ := CCall.mk.inj hcall
-  obtain ⟨-, hlp⟩ := GSig.prim.inj hf
+  obtain ⟨-, hlp⟩ := PreProd.PrSig.prim.inj hf
   obtain rfl := eq_of_heq hlp
   exact ⟨hp, appCode_inj (eq_of_heq hx)⟩
 

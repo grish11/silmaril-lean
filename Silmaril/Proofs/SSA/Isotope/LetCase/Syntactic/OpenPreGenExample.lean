@@ -22,7 +22,7 @@ open Silmaril.Semantics.NondeterministicTrace (Tagged)
 open Structural.Finite.Stop.PureAtom
 open Structural.Finite.Stop.PureAtom.PreGen (GSig genTheory ocodeModel ocrun)
 open Structural.Finite.Stop.PureAtom.PreGenExample (Lit Mix Gen Lv Sig N Δx vLit ρx litCode)
-open Structural.Finite.Stop.PureAtom.PreGenProofs (mem_oeval oeval_error)
+open Structural.Finite.Stop.PureAtom.PreProdProofs (mem_oeval oeval_error)
 open Structural.Finite.Stop.PureAtom.MixedProofs (mem_pending)
 open OpenPreGen (openGenTheory)
 
@@ -100,7 +100,7 @@ theorem opCode_inj {m m' : Mix} {c c' : Lit} (h : opCode m c = opCode m' c') : m
   obtain ⟨hg, hx⟩ := Code.app.inj h
   obtain ⟨-, hl⟩ := Code.pair.inj hx
   obtain ⟨hc, -⟩ := Code.app.inj hl
-  exact ⟨Gen.mix.inj (GSig.gen.inj hg), Gen.lit.inj (GSig.gen.inj hc)⟩
+  exact ⟨Gen.mix.inj (PreProd.PrSig.gen.inj hg), Gen.lit.inj (PreProd.PrSig.gen.inj hc)⟩
 
 /-- A request of the left program left pending on the right forces `l ≤ l'`,
 `m = m'` and `c = c'`. -/
@@ -120,7 +120,7 @@ theorem body_tag {l l' : Lv} {m m' : Mix} {c c' : Lit}
   rw [cbody_run] at hm
   obtain ⟨_, p, hp, hcall⟩ := oeval_error hm
   obtain ⟨hf, hx⟩ := CCall.mk.inj hcall
-  obtain ⟨-, hlp⟩ := GSig.prim.inj hf
+  obtain ⟨-, hlp⟩ := PreProd.PrSig.prim.inj hf
   obtain rfl := eq_of_heq hlp
   exact ⟨hp, opCode_inj (eq_of_heq hx)⟩
 

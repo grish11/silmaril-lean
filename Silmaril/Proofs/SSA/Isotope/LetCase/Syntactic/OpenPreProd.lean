@@ -1,16 +1,16 @@
 module
 
-public import Silmaril.SSA.Isotope.LetCase.Syntactic.OpenPreGen.Defs
-public import Silmaril.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGen.Thms
+public import Silmaril.SSA.Isotope.LetCase.Syntactic.OpenPreProd.Defs
+public import Silmaril.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreProd.Thms
 public import Silmaril.SSA.Isotope.LetCase.Syntactic.EnvSubst.Thms
 public import Silmaril.SSA.Isotope.LetCase.Categorical.Substitution.Thms
 public import Silmaril.Proofs.SSA.Isotope.LetCase.Syntactic.OpenPreorder
 public import Silmaril.Proofs.SSA.Isotope.LetCase.Syntactic.OpenReflection
 public import Silmaril.Proofs.SSA.Isotope.LetCase.Syntactic.NativeReflection
 
-/-! # Proofs: pure generators and a primitive preorder over name-resolved free contexts
+/-! # Proofs: product-tree pure generators and a primitive preorder over free contexts
 
-#8172's transport, at the purity test `false` of `GSig`, where the pure
+#8172's transport, at the purity test `false` of `PrSig`, where the pure
 generators are pure and the effectful primitives are not:
 - **purity and effect witnesses survive packing**: packing substitutes pure
   projection paths for names (`pack_pure`), and it keeps every primitive call
@@ -26,7 +26,7 @@ generators are pure and the effectful primitives are not:
   (`openTheory`) and the direct open axioms generate the same refinement. A
   direct axiom with any argument (pure, nested, or effectful) first sequences
   its argument;
-- then #8185's closed conservativity at the packed environment, and #8114's
+- then the closed `PreProd` conservativity at the packed environment, and #8114's
   unpacking over a name-resolved context.
 -/
 
@@ -34,7 +34,7 @@ public section
 
 set_option backward.isDefEq.respectTransparency false
 
-namespace Silmaril.Isotope.LetCase.Syntactic.OpenPreGenProofs
+namespace Silmaril.Isotope.LetCase.Syntactic.OpenPreProdProofs
 
 open CategoryTheory CategoryTheory.Limits CartesianMonoidalCategory
 open scoped MonoidalCategory
@@ -42,8 +42,8 @@ open Silmaril.Isotope.LetCase.LocallyNameless
   (HasType Derivation Refinement Tm TypedRelation DerivSubst AbortSequence Pure)
 open LetIter.Semantics.Categorical (TypeModel InstructionModel envObj ctxObj boundObj boundVar)
 open Silmaril.Isotope.LetCase.Semantics.Categorical (denote TypingCoherent)
-open Structural.Finite.Stop.PureAtom.PreGen (GSig genTheory)
-open OpenPreGen (openGenTheory)
+open Structural.Finite.Stop.PureAtom.PreProd (PrSig PTy prodTheory)
+open OpenPreProd (openProdTheory)
 open OpenPreorderProofs (coherent_closed coherent_open bv0_section pack_le)
 
 /-! ## Packing preserves purity and effect witnesses -/
@@ -82,14 +82,14 @@ theorem op_seq_at {Γ : Ctx ν τ} {m : Nat} {γ : BoundCtx τ m} {f : Φ} {t : 
 
 end Pack
 
-variable {G : Type} {α : Type} {gsrc : G → Ty α} {gty : G → α} {K : Type} {P : K → Type}
+variable {G : Type} {α : Type} {gsrc : G → Ty α} {gtrg : G → PTy α} {K : Type} {P : K → Type}
   {src trg : K → Ty α} [∀ k, Preorder (P k)] {ν : Type} [DecidableEq ν]
 
-local notation "Σ'" => GSig G gsrc gty K P src trg
+local notation "Σ'" => PrSig G gsrc gtrg K P src trg
 local notation "Γ₀" => (Ctx.nil : Ctx Empty (Ty α))
-local notation "Q₀" => genTheory (G := G) (gsrc := gsrc) (gty := gty) (K := K) (P := P)
+local notation "Q₀" => prodTheory (G := G) (gsrc := gsrc) (gtrg := gtrg) (K := K) (P := P)
   (src := src) (trg := trg)
-local notation "Qo" => openGenTheory (G := G) (gsrc := gsrc) (gty := gty) (K := K) (P := P)
+local notation "Qo" => openProdTheory (G := G) (gsrc := gsrc) (gtrg := gtrg) (K := K) (P := P)
   (src := src) (trg := trg) (ν := ν)
 
 /-! ## The open model class -/
@@ -102,7 +102,7 @@ variable {V C : Type 1} [Category.{0} V] [Category.{0} C]
   [HasFiniteCoproducts V] [HasFiniteCoproducts C]
   [DistributiveTensor V] [DistributivePremonoidalCategory C]
   [Iteration C] [ElgotCategory C] (J : V ⥤ C) [StrongElgotFreydCategory J]
-  (M : TypeModel (Ty α) V) [InstructionModel J M (GSig G gsrc gty K P src trg)]
+  (M : TypeModel (Ty α) V) [InstructionModel J M (PrSig G gsrc gtrg K P src trg)]
 
 omit [∀ k, Preorder (P k)] in
 /-- **Open value coherence**: an open pure term, e.g. a nested generator
@@ -217,7 +217,7 @@ theorem refinement_of_openValid {Γ : Ctx ν (Ty α)} (hΓ : NameResolved Γ) {n
     rw [Semantics.Categorical.Embedded.denote_derivation,
       Semantics.Categorical.Embedded.denote_derivation]
     exact pack_le J M L cohC₀ da db hle dpa dpb
-  have hcr := (Structural.Finite.Stop.PureAtom.PreGen.refinement_iff_valid dpa dpb).2 hcv
+  have hcr := (Structural.Finite.Stop.PureAtom.PreProd.refinement_iff_valid dpa dpb).2 hcv
   have hcr' : Refinement false Γ₀ (theory Q₀)
       (.snoc .nil (envObj (nativeTypeModel (τ := Ty α) (Φ := Σ') false) Γ β).obj.ty)
       (pack Γ a) (pack Γ b) A := by
@@ -258,7 +258,7 @@ theorem refinement_substAll {ν' : Type} [DecidableEq ν'] {Γ : Ctx ν (Ty α)}
     (h : Refinement false Γ (fun γ x y B => Qo γ x y B ∨ AbortSequence Γ γ x y B) β a b A)
     (s : PureEnvSubst false Γ Γ' β δ ρ σ) :
     Refinement false Γ' (fun γ x y B =>
-        openGenTheory (G := G) (gsrc := gsrc) (gty := gty) (K := K) (P := P) (src := src)
+        openProdTheory (G := G) (gsrc := gsrc) (gtrg := gtrg) (K := K) (P := P) (src := src)
           (trg := trg) (ν := ν') γ x y B ∨ AbortSequence Γ' γ x y B) δ
       (substAll ρ σ a) (substAll ρ σ b) A := by
   refine Syntactic.refinement_substAll false (fun s r => ?_) h s
@@ -266,4 +266,4 @@ theorem refinement_substAll {ν' : Type} [DecidableEq ν'] {Γ : Ctx ν (Ty α)}
   · exact Or.inl ⟨k, p, q, _, hpq, rfl, rfl⟩
   · exact Or.inr (abortSequence_substAll false s r)
 
-end Silmaril.Isotope.LetCase.Syntactic.OpenPreGenProofs
+end Silmaril.Isotope.LetCase.Syntactic.OpenPreProdProofs
