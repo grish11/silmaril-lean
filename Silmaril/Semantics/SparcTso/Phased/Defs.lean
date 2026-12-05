@@ -85,6 +85,11 @@ def omegaTwo (α β : ℕ → Triple Loc Val S) : EPomset Loc Val S := concat (o
 
 end Phased
 
+/-- `P₁;…;Pₙ` (with `[] ↦ ∅`). -/
+def Phased.seqList : List (TPomset Loc Val) → TPomset Loc Val
+  | [] => empty
+  | P :: Ps => seq P (seqList Ps)
+
 /-- `π₂(E)`: the TSO pomset underlying a pomset of phases. -/
 def Phased.proj {S : Type s} (E : Phased.EPomset Loc Val S) : TPomset Loc Val :=
   flatten (relabel (fun t => t.2.1) E)
