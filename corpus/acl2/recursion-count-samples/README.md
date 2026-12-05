@@ -103,6 +103,22 @@ assumes no termination.
 
 The per-definition correspondence proof is not used.
 
+## Guard closure over the admitted activations
+
+SIL-COUNT's recursive call sits in a BINARY-+ context.
+
+- **`count_step_bridge`:** the one-step premise, from
+  `Translated.Recursive.lowerBodyWith_guards`, `count_verified` and the
+  profile laws. `member_guard_iff` identifies the source guard of the member
+  SIL-COUNT with TRUE-LISTP of an activation's argument.
+- **`count_activations`:** from a guarded initial call, every activation of
+  the admitted recursion is guarded. Closure is proved by
+  `Recursive.Block.reaches_guarded`, not assumed. At each activation,
+  guarded execution of the body, run once, returns the admitted value: that
+  activation's admitted interpretation. No fully recursive guarded execution
+  semantics is defined.
+- **`count_activations_wf`:** no chain of SIL-COUNT activations is infinite.
+
 ## Model assumptions
 
 - The old model interprets `plus` as `Object.binaryAdd`.

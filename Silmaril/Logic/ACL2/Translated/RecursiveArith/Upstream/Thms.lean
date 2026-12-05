@@ -10,6 +10,7 @@ import Silmaril.Logic.ACL2.OrdinalAdmission.Thms
 import Silmaril.Logic.ACL2.Recursive.Thms
 import Mathlib.Tactic.NormNum
 import Silmaril.Logic.ACL2.Translated.Recursive.Thms
+public import Silmaril.Logic.ACL2.Recursive.Activation.Thms
 
 @[expose] public section
 
@@ -416,5 +417,70 @@ theorem count_equation_generic (env : Fin countFormals.length → Object) :
   rw [terminates.interpret_unfold ⟨1, self, env⟩]
   exact Translated.Recursive.evalWith_irrel arithProfile (M := oldModel) env
     (fun state => terminates.interpret state) countLowered _ _
+
+/-! Guard closure over SIL-COUNT's activations, from the generic guard bridge. The recursive call
+sits in a BINARY-+ context, so the bridge's context case is exercised. -/
+
+/-- The argument of an activation; SIL-COUNT is unary. -/
+def argOf (state : Recursive.Call block.members Object) : Object :=
+  state.args ⟨0, by have := memberArity state.symbol; omega⟩
+
+/-- An activation is guarded when its argument is a proper list. -/
+def activationGuard (state : Recursive.Call block.members Object) : Prop :=
+  (argOf state).trueListp = true
+
+/-- The source guard table's guard of the member SIL-COUNT at an activation is the activation
+guard. -/
+theorem member_guard_iff (state : Recursive.Call block.members Object) :
+    Translated.Recursive.MemberGuard guards state ↔ activationGuard state := by
+  obtain ⟨k, f, args⟩ := state
+  obtain ⟨same, rfl⟩ := member_self f
+  subst same
+  exact ⟨fun ⟨_, g⟩ => g, fun g => ⟨rfl, g⟩⟩
+
+/-- One step of guard closure, from `Translated.Recursive.lowerBodyWith_guards`, the checked
+obligation (`count_verified`) and the profile laws (`countLaws`). -/
+theorem count_step_bridge (state : Recursive.Call block.members Object)
+    (guarded : activationGuard state) :
+    (block.body state.symbol).CallsSatisfy oldModel state.args activationGuard := by
+  obtain ⟨k, f, args⟩ := state
+  obtain ⟨same, rfl⟩ := member_self f
+  subst same
+  change (args 0).trueListp = true at guarded
+  have obligations := (count_verified args).2 (by
+    change Object.ofBool (args 0).trueListp ≠ Object.nil
+    rw [guarded]; decide)
+  have bridge := Translated.Recursive.lowerBodyWith_guards arithProfile interpretation
+    oldModel.interpret countLaws guards (scope := countFormals) args countB countLowered rfl
+    obligations
+  exact bridge.mono fun state g => (member_guard_iff state).1 g
+
+/-- No chain of SIL-COUNT activations is infinite. -/
+theorem count_activations_wf :
+    WellFounded (fun next state => block.Activates oldModel state next) :=
+  Recursive.Block.activates_wellFounded terminates.wellFounded terminates.decreases
+
+/-- From a guarded initial call, every activation of the admitted recursion is guarded (closure is
+proved from `count_step_bridge`, not assumed). At each activation, guarded execution of the body,
+run once with its recursive call answered by `countTotal`, returns the admitted value, which is that
+activation's admitted interpretation. No fully recursive guarded execution semantics is defined. -/
+theorem count_activations (args : Fin 1 → Object) (h : (args 0).trueListp = true)
+    (state : Recursive.Call block.members Object)
+    (reaches : block.Reaches oldModel ⟨1, self, args⟩ state) :
+    (argOf state).trueListp = true ∧
+      guarded interpretation guards (fun _ => argOf state) countB =
+        some (countTotal (fun _ => argOf state)) ∧
+      countTotal (fun _ => argOf state) = terminates.interpret state := by
+  have closed : activationGuard state :=
+    Recursive.Block.reaches_guarded activationGuard count_step_bridge h reaches
+  refine ⟨closed, count_guarded (fun _ => argOf state) closed, ?_⟩
+  obtain ⟨k, f, values⟩ := state
+  obtain ⟨same, rfl⟩ := member_self f
+  subst same
+  have eta : (fun _ => values 0) = values :=
+    funext fun i => congrArg values (Fin.ext (only_x0 i).symm)
+  change countTotal (fun _ => values 0) = terminates.interpret ⟨1, self, values⟩
+  rw [eta]
+  rfl
 
 end Silmaril.Logic.ACL2.Translated.RecursiveArith.Upstream

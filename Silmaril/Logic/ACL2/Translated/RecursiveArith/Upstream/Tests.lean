@@ -18,6 +18,11 @@ namespace Silmaril.Logic.ACL2.Translated.RecursiveArith.Upstream
 #print axioms countLaws
 #print axioms countMember
 #print axioms count_equation_generic
+#print axioms Translated.Recursive.lowerBodyWith_guards
+#print axioms member_guard_iff
+#print axioms count_step_bridge
+#print axioms count_activations_wf
+#print axioms count_activations
 #print axioms existing_lowering_rejects
 #print axioms fresh
 #print axioms accepted

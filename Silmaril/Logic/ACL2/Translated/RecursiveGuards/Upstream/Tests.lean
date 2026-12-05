@@ -32,5 +32,8 @@ namespace Silmaril.Logic.ACL2.Translated.RecursiveGuards.Upstream
 #print axioms copy_activations_wf
 #print axioms copy_activations
 #print axioms weak_activation_unguarded
+#print axioms member_guard_iff
+#print axioms copy_step_bridge
+#print axioms copy_closed_bridge
 
 end Silmaril.Logic.ACL2.Translated.RecursiveGuards.Upstream
