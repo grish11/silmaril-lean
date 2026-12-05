@@ -78,6 +78,9 @@ FIXTURES = {
     "global_import.wax": ["p"],
     "global_select.wax": ["p"],
     "global_inferred.wax": ["p"],
+    "height_consume.wax": ["a"],
+    "height_later.wax": ["a"],
+    "height_nested.wax": ["a", "b"],
 }
 
 # fixture -> why the candidate's unresolved Wax WAT may differ from the reference's
@@ -88,10 +91,6 @@ UNRESOLVED_TOKEN_EXCEPTIONS = {
 
 # fixture -> the candidate's exact diagnostic line without `-D` (the reference accepts).
 EXPECT_UNSUPPORTED = {
-    # Statement branches leaving different stack heights (`x;` vs `3;` under correlated
-    # guards): not lowered by the combined lowering.
-    "height.wax": (
-        'unsupported (module): 26-41: not lowered yet: the branches of a conditional statement leave stacks of different heights (module lane)'),
 }
 
 # fixture -> the candidate's exact diagnostic line without `-D`, where the reference
