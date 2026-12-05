@@ -298,7 +298,7 @@ Under partial `-D` bindings the evaluator (`Preprocess.evalCond`, the one specia
 uses) leaves a condition residual when a variable it needs is unbound. Splitting the
 bindings composes: evaluating under `e₁ ++ e₂` is evaluating under `e₁`, then, if a
 condition `c'` is left, evaluating `c'` under `e₂`. Hypotheses, each with a witness
-against it in `Conditions.Defines.Tests` (at module level):
+against it in `Conditions.Defines.Tests` (directly on `evalCond`, and at module level):
 
 * `e₂` binds no variable `e₁` binds. With an overlap the later binding wins in the
   combined `-D`, but the first pass has already decided the condition.
