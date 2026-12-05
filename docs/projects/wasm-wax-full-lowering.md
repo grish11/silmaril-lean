@@ -624,7 +624,7 @@ The full compiler does the same for module-level and statement-level conditional
   guards, an inner branch whose declaration was selected by an earlier condition, or a
   primary run that skips an inconsistent then-branch.
   The stitched output is then validated in every configuration
-  (`Pipeline.checkStitched`: its `(@if …)` resolved, then `Resolve.module_` and
+  (`Pipeline.checkStitchedCommuting`: its `(@if …)` resolved, then `Resolve.module_` and
   `Validate.checkModule`), as upstream validates its stitched output. Neither outcome
   is a verdict on its own:
   - **Rejections come only from configurations typed on their own**
@@ -646,10 +646,21 @@ The full compiler does the same for module-level and statement-level conditional
        then-branch some configuration selects. Header equality is an **unproved
        acceptance filter**, not a guarantee that a use is typed alike whichever
        declaration is selected;
-    2. the explicit acceptance guard (`Pipeline.commutesWithConfigurations`) holds: in
+    2. the explicit acceptance guard (`Pipeline.checkStitchedCommuting`) holds: in
        every configuration, the combined output with its `(@if …)` resolved encodes to
-       the same binary as that configuration's own isolated lowering, up to the
-       declarative element segment. The guard catches an import in a branch, which
+       the same binary as that configuration's own isolated lowering, without the
+       synthesized declarative segment. The same pass resolves each configuration once,
+       for validation and for the comparison; at the 4096-configuration cap, 12
+       independent guards compile in about 1.1 s. This is a **comparison policy, not
+       semantic equivalence**. Any byte difference refuses the module, including one
+       from field order or an encoding choice rather than a different declaration.
+       The segment removed is exactly the one `Lower.synthesizedFields` appends
+       (unnamed, `(ref func)`, `.declare`), and only from the isolated side
+       (`withoutSynthesizedDeclare`). Wax source has no declarative segments
+       (`ElemMode` is `passive` or `active`), so no user segment can be removed.
+       Upstream emits that segment for a module without conditionals and omits it for
+       one with conditionals, so an isolated lowering has it and the combined output
+       does not. The guard catches an import in a branch, which
        `branchScope` does not shadow (`h() -> &?any` defined in the then-branch,
        `import … fn h() -> &?eq` in the else-branch, whose `f` does `let y = h()`). That
        module had been accepted with `(local $y anyref)` where upstream gives `eqref`.
@@ -685,7 +696,28 @@ The full compiler does the same for module-level and statement-level conditional
 
   Satisfiability is decided over the enumerated configurations. Seeds are deduplicated
   by the configurations they hold, which agrees with upstream's hash-consed, reduced
-  BDDs for boolean variables.
+  BDDs for boolean variables. The representative configurations are only an oracle
+  for satisfiability and seed identity. **Owner priority is the plan's**: run order,
+  then-preference and ownership follow `Cond_plan`'s phases, not the order of the
+  deduplicated configurations. Branch identities are the conditionals' source spans
+  (the field's span, or the `#[if]` instruction's), used as keys only.
+
+  A case where the two orders differ is pinned in `Pipeline.Tests`
+  (`cond/owner/primary_then.wax`): `#[if(p)]` with `h` returning `&?any` and `&?eq`,
+  then outside code `let y = h()`.
+  - The first configuration enumerated takes the else-branch (`p = false`).
+  - Run 0 takes the satisfiable then-branch. Lowered with the plan's scopes, `f` types
+    `y` as `anyref`, as `wax` v0.3.0's stitched output does.
+  - The pipeline still refuses the module. The acceptance guard compares with the
+    isolated `p = false` lowering (`eqref`), and upstream itself does not commute
+    there: it is the first `REFERENCE_NONCOMMUTING` entry in `stitch.py`. The guard is
+    conservative exactly where upstream's stitched output differs from its own
+    specialization.
+
+  The verified domain is the plan unit tests and the end-to-end fixtures.
+  `separate` and `import_branch` were the first supported comparisons. Accepted
+  statement-level fixtures (`siblings`, `inner`, the `height` family) show matching
+  output, not that per-owner stack state is replayed (it is not; see below).
 
   With the plan, the code outside branches is typed in the environment of the primary
   run's selection (the declarations of the branches run 0 selects), and each branch in
@@ -722,7 +754,7 @@ The full compiler does the same for module-level and statement-level conditional
   global initializers (`condsInOtherInitializers` excludes tables, segments and memory
   data), and Phase A within the 4096-run limit. A planned module needs no
   header heuristic. It is still accepted only when the combined output validates in
-  every configuration and passes `commutesWithConfigurations`; a failure stays
+  every configuration and passes `checkStitchedCommuting`; a failure stays
   unsupported. Where the plan applies it must be **complete**: a branch without an owner
   run is reported exactly ("the owner plan leaves the … branch at … without an owner
   run"), and the lowering never falls back to `branchScope` for it. Phase B makes this
@@ -952,7 +984,7 @@ These forms are reported as unsupported, never approximated:
   type-checked (below; observed with contradictory guards).
 
 **Stitched selection against specialization** (`tests/wax-full/text/stitch.py`, run by
-`make check` with the pinned reference and `wasm-tools`). It runs twenty-two small
+`make check` with the pinned reference and `wasm-tools`). It runs twenty-three small
 fixtures in `tests/wax-full/text/cond/owner/` with boolean guards. For every full
 assignment ρ, the script resolves each compiler's guarded Wax WAT under ρ (expanding
 type aliases, as `--desugar` does) and normalizes it through
@@ -985,10 +1017,12 @@ A fake `wasm-tools` checks that a successful but empty or whitespace-only
 `wasm-tools print` is a normalization failure. These tests need no pinned binary.
 Where the pinned `wasm-tools` is fetched, a real normalization error (an invalid
 module) is checked too. The results:
-- **The reference commutes on all 48 assignments** of the twenty fixtures it accepts
-  without `-D`: its stitched output, resolved, equals its `-D` compile. This is an
-  observation on these fixtures, not a property of Wax or of upstream in general. `REFERENCE_NONCOMMUTING`, where a non-commuting
-  pair would be listed with its reason, is empty, and the script fails on an unlisted or
+- **The reference commutes on 49 of the 50 assignments** of the twenty-one fixtures it
+  accepts without `-D`: its stitched output, resolved, equals its `-D` compile. This is
+  an observation on these fixtures, not a property of Wax or of upstream in general.
+  The exception is listed with its reason in `REFERENCE_NONCOMMUTING`:
+  `primary_then.wax` under `p = false`, where the primary run's then-preference gives
+  `anyref` and the `-D p=false` compile `eqref`. The script fails on an unlisted or
   stale entry.
 - **Wherever both accept without `-D`, the candidate's resolved stitched output equals
   the reference's** in every assignment (48 comparisons on fixtures, plus the `LIMITS` conjunction), and every `-D` output is
@@ -998,8 +1032,9 @@ module) is checked too. The results:
   skipped. The scanner is fixture-scoped, and block comments `(; ;)` are not supported. That includes the dead
   branches no resolved configuration shows. A difference fails unless pinned in
   `UNRESOLVED_TOKEN_EXCEPTIONS`, which is empty.
-- **No fixture the reference accepts is pinned as unsupported** (`EXPECT_UNSUPPORTED`
-  is empty). The owner stacks made the stack-height fixtures comparisons, and the
+- **One fixture the reference accepts is pinned as unsupported** (`EXPECT_UNSUPPORTED`):
+  `primary_then`, refused by the acceptance guard where upstream does not commute
+  (above). The owner stacks made the stack-height fixtures comparisons, and the
   owner-globals change did the same for the imported-global gap. The owner plan's `Body` items made correlated siblings and the inner
   branch comparisons. The field-level owner plan earlier did the same for a separate
   guarded use, an

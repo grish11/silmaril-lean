@@ -351,7 +351,7 @@ def importBranch : String :=
   "#[else] { import \"env\" fn h() -> &?eq; #[export = \"f\"] fn f() { let y = h(); } }\n"
 #guard (compileWat {} .wax importBranch.toUTF8).toOption.map
   (·.splitOn "(local $y eqref)" |>.length) == some 2
--- The acceptance guard (`commutesWithConfigurations`) where the plan is not modelled (a
+-- The acceptance guard (`checkStitchedCommuting`) where the plan is not modelled (a
 -- string condition): `branchScope` does not shadow the import, the combined output types
 -- `y` as `anyref` and validates, the heuristic admits it, and the guard refuses it.
 -- `--desugar` gives upstream's refusal.
@@ -606,7 +606,7 @@ def nestedReorder : String :=
   "(import \"env\" \"i2\" (func $i2))\n(import \"env\" \"i4\" (func $i4))\n(func $u)\n(global $x i32\n  i32.const 0\n)\n(func $k)\n"
 
 -- Commutation of the combined lowering, without the acceptance checks (`heuristicAdmits`,
--- `commutesWithConfigurations`, which applies this check inside the pipeline):
+-- `checkStitchedCommuting`, which applies this check inside the pipeline):
 -- the combined output with its `(@if …)` resolved under a boolean assignment, against the
 -- module compiled with that assignment as `-D`. `tests/wax-full/text/stitch.py` shows
 -- the reference commutes on these sources (its stitched output, resolved, equals its
@@ -700,6 +700,40 @@ def planOf (src : String) : Option (Nat × List Nat) := do
 #guard match compileWat {} .wax "fn f(x: i32) -> i32 {\n    #[if(t = \"x\")] { x; }\n    #[if(t != \"x\")] { 3; }\n}\n".toUTF8 with
   | .error (.unsupported "module" m) =>
     m == "26-47: not lowered yet: the branches of a conditional statement leave stacks of different heights (module lane)"
+  | _ => false
+
+-- Owner priority comes from the plan's then-preference (`Cond_plan`), not from the order
+-- of the deduplicated representative configurations. For `#[if(p)]`, the first
+-- configuration enumerated takes the else-branch (`p = false`), while run 0 takes the
+-- satisfiable then-branch. Lowered with the plan's owner scopes, `f` types `y` with the
+-- then-branch's `h` (`anyref`), as `wax` v0.3.0's stitched output does
+-- (`cond/owner/primary_then.wax`). The pipeline still refuses the module: the
+-- acceptance guard compares with the isolated `p = false` lowering (`eqref`), where
+-- upstream itself does not commute (`stitch.py`, `REFERENCE_NONCOMMUTING`).
+def primaryThen : String :=
+  "#[if(p)] { fn h() -> &?any { null; } }\n#[else] { fn h() -> &?eq { null; } }\n" ++
+  "#[export = \"f\"]\nfn f() { let y = h(); }\n"
+def firstConfigSelects (src : String) : Option Bool := do
+  let m ← (frontEndString {} src).toOption
+  let conds := openConds m
+  let vars ← (conds.foldlM Conditions.scan []).toOption
+  let configs ← (Conditions.configurations vars conds).toOption
+  let ρ ← configs.head?
+  let c ← conds.head?
+  pure (Conditions.eval vars ρ c)
+def planLowered (src : String) : Option String := do
+  let m ← (frontEndString {} src).toOption
+  let conds := openConds m
+  let vars ← (conds.foldlM Conditions.scan []).toOption
+  let configs ← (Conditions.configurations vars conds).toOption
+  let os ← (ownerScopes? m vars configs).toOption.join
+  let t ← (Lower.lowerModule m { owners := some os }).toOption
+  (Wat.renderModule .wax t).toOption
+#guard firstConfigSelects primaryThen == some false
+#guard (planLowered primaryThen).map (·.splitOn "(local $y anyref)" |>.length) == some 2
+#guard match compileWat {} .wax primaryThen.toUTF8 with
+  | .error (.unsupported "module" m) => m ==
+    "the combined output, resolved in a configuration, differs from that configuration's own lowering; owner-run selection is not implemented (module lane)"
   | _ => false
 
 -- Fail-closed owner scopes (`Elab.Config.branchEnv`): in owner mode a statement branch
