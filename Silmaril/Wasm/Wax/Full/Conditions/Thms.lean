@@ -2,10 +2,12 @@ module
 
 public import Silmaril.Wasm.Wax.Full.Conditions.Defs
 public import Silmaril.Wasm.Wax.Full.Conditions.Bounded
+public import Silmaril.Wasm.Wax.Full.FrontEnd.Defs
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Outcomes
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Complete
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Partial
+import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Bridge
 
 public section
 
@@ -210,5 +212,66 @@ theorem fixedOutcomes_decode {conds : List Cond} {vs : Vars}
     (hscan : conds.foldlM scan [] = .ok vs) (k : Nat) :
     fixedOutcomes conds (decode vs k) = some (outcomes vs conds (decode vs k)) :=
   Proofs.Wasm.Wax.Full.Conditions.PartialEval.fixedOutcomes_decode hscan k
+
+/-! # The bridge: `apply` then specialization is `-D`'s specialization
+
+These are equalities of the module each path produces at its specialization stage, the
+input to the next stage; not equivalence of the command line. `-D` (`wax-full-lean`
+decodes each `-D` into `Options.defines`, and `frontEnd` parses, then calls
+`specialize o.defines`) produces `specialize env m`. For each kept configuration `ρ`,
+`Pipeline.checkConfigurations` lowers `specialize [("<configuration>", .bool true)]
+(apply vars ρ m)`. For a full assignment `env` of the scanned variables (`Assigns`), the
+two are equal whenever `ρ` agrees with `env` on every collected condition, and a
+successful exploration keeps such a `ρ` (`frontEnd_representative` restates this at the
+`frontEnd` call itself).
+
+The domain is `occUnwalkedModule m = []`: no condition where `collect` and
+specialization walk differently. Outside it the two ASTs differ
+(`Conditions.Bridge.Tests` pins one fixture of each kind, with the compilers' observed
+verdicts); this is not about which inputs compile.
+
+Also excluded: an empty `env` (`specialize []` is the identity, `-D` given nothing), and
+partial assignments. Nothing here is about the lowering beyond its two inputs being
+equal (the two paths then use different lowering entry points), about the stitched
+output, or about upstream's own runs. -/
+
+/-- `-D` specialization commutes with a rewriting the evaluator cannot tell apart on any
+collected condition, where the two walks agree. -/
+theorem specialize_mapModule (env env' : List (String × CondValue)) (g : Cond → Cond)
+    (m : Module Loc) (henv : env ≠ []) (henv' : env' ≠ []) (hu : occUnwalkedModule m = [])
+    (h : ∀ c ∈ collect m, specEval env c = specEval env' (g c)) :
+    specialize env m = specialize env' (mapModule g m) :=
+  Proofs.Wasm.Wax.Full.Conditions.Bridge.specialize_mapModule env env' g m henv henv' hu h
+
+/-- **The bridge**: a configuration agreeing with a full `-D` assignment on every
+collected condition specializes, after `apply`, to the module `-D` gives. -/
+theorem specialize_apply {m : Module Loc} {vs : Vars} {env : List (String × CondValue)}
+    {ρ : Config} (hscan : (collect m).foldlM scan [] = .ok vs) (hA : Assigns vs env)
+    (henv : env ≠ []) (hu : occUnwalkedModule m = [])
+    (hρ : ∀ c ∈ collect m, evalCond env c = .ok (.ofBool (eval vs ρ c))) :
+    specialize env m = specialize [("<configuration>", .bool true)] (apply vs ρ m) :=
+  Proofs.Wasm.Wax.Full.Conditions.Bridge.specialize_apply hscan hA henv hu hρ
+
+/-- After a successful exploration, some kept configuration gives, through `apply` and
+specialization, exactly the module a full `-D` assignment gives. -/
+theorem specialize_representative {m : Module Loc} {vs : Vars} {cap budget : Nat}
+    {cs : List Config} {env : List (String × CondValue)}
+    (hscan : (collect m).foldlM scan [] = .ok vs) (hA : Assigns vs env) (henv : env ≠ [])
+    (hu : occUnwalkedModule m = []) (hconf : configurations vs (collect m) cap budget = .ok cs) :
+    ∃ ρ ∈ cs, specialize env m = specialize [("<configuration>", .bool true)] (apply vs ρ m) :=
+  Proofs.Wasm.Wax.Full.Conditions.Bridge.specialize_representative hscan hA henv hu hconf
+
+/-- The bridge at the front end's own call: for source bytes that parse, `frontEnd` under
+full `-D` bindings gives the module a kept configuration gives through `apply` and
+specialization. -/
+theorem frontEnd_representative {o : Options} {b : ByteArray} {m : Module Loc} {vs : Vars}
+    {cap budget : Nat} {cs : List Config} (hparse : parseBytes b = .ok m)
+    (hscan : (collect m).foldlM scan [] = .ok vs) (hA : Assigns vs o.defines)
+    (henv : o.defines ≠ []) (hu : occUnwalkedModule m = [])
+    (hconf : configurations vs (collect m) cap budget = .ok cs) :
+    ∃ ρ ∈ cs, frontEnd o b =
+      (specialize [("<configuration>", .bool true)] (apply vs ρ m)).mapError .specialize := by
+  obtain ⟨ρ, hρ, h⟩ := specialize_representative hscan hA henv hu hconf
+  exact ⟨ρ, hρ, by rw [← h]; simp only [frontEnd, hparse]; rfl⟩
 
 end Silmaril.Wasm.Wax.Full.Conditions
