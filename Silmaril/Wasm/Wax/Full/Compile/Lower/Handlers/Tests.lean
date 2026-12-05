@@ -824,9 +824,12 @@ def subOracle (a b : RefType) : Bool :=
 -- A continuation type is only below `cont`: decided here, without the gc lane.
 #guard compile "a" [("c", ref "k0")] [.i32] [meth (get "c") "resume_throw_ref" [get "c"]] ==
   "elab error: This expression has type '&k0' but is expected to have type '&?exn'."
--- Block parameters (control lane).
-#guard compile "a" [] [] [e (.tryTable none ⟨[⟨(none, .i32), l⟩], []⟩ [] (blk []))] ==
+-- Block parameters (control lane). The statement takes its arguments off the stack
+-- first (`Elab.seqWith`), so with an empty stack that is the error.
+#guard compile "a" [] [] [int "1", e (.tryTable none ⟨[⟨(none, .i32), l⟩], []⟩ [] (blk []))] ==
   "elab error: a `try` with block parameters is not elaborated yet (control lane)"
+#guard compile "a" [] [] [e (.tryTable none ⟨[⟨(none, .i32), l⟩], []⟩ [] (blk []))] ==
+  "elab error: Expecting 1 argument(s) from the stack, but there are 0."
 
 /-! ## A catch into a block whose result is being inferred
 

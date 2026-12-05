@@ -242,8 +242,8 @@ the end (the entry values first), and whether the end is reachable. -/
 def elabSeqOpen (h : Elab.Hooks) (params : Array IValType) (body : List (Instr Loc)) :
     ElabM (List TypedInstr × Array Cell × Bool) := do
   let entry ← freshAll params
-  let (out, stack, reach) ← h.elabSeq body
-  return (out, entry ++ stack, reach)
+  -- The statements' holes `_` can take the entry values (`Hooks.elabSeqFrom`).
+  h.elabSeqFrom entry none body
 
 /-- The values left at a block's end against its results. -/
 def checkStack (env : Env) (loc : Loc) (stack : Array Cell) (results : Array IValType)
