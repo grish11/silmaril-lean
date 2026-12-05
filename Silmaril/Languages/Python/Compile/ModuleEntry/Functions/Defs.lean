@@ -11,6 +11,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.LocalModul
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ModuleClass.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.NormalTry.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.NumericArgument.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.PreparedClass.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TextAssertion.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TextSlice.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TupleChain.Defs
@@ -1656,6 +1657,7 @@ def integerAugment? : Source.BinaryOperator → Option Core.Closure.IntegerAugme
 inductive Action (scope : Scope) where
   | classBody (body : ModuleClass.Code)
   | methodClassBody (body : ModuleClass.MethodCode)
+  | preparedClass (plan : Core.Closure.Executor.ClassStatement.Plan)
   | localImport (statement : LocalModules.Statement)
   | scalar (action : ModuleEntry.Action scope)
   | augAssign (name : Name) (reference : GlobalReference scope name)
@@ -1714,18 +1716,25 @@ abbrev Action.assertSequenceLength {scope : Scope} (test : SequenceLengthTest sc
 
 inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Action tree.scope) → Prop where
   | done {index} (covered : index = tree.children.length) : Translation tree index [] []
-  | classDef {index name bases source keywords rest child code tail}
+  | classDef {index name bases source keywords firstLine rest child code tail}
       (found : tree.children[index]? = some child)
       (located : child.scope.context.path = tree.scope.context.path ++ [index])
       (checked : ModuleClass.define? tree.scope child.scope name bases source keywords = some code)
       (remaining : Translation tree (index + 1) rest tail) :
-      Translation tree index (.classDef name bases source [] keywords :: rest) (.classBody code :: tail)
-  | classDefMethod {index name bases source rest child code tail}
+      Translation tree index (.classDef name bases source [] keywords firstLine :: rest) (.classBody code :: tail)
+  | classDefMethod {index name bases source firstLine rest child code tail}
       (found : tree.children[index]? = some child)
       (located : child.scope.context.path = tree.scope.context.path ++ [index])
       (checked : ModuleClass.defineMethods? tree.scope child name bases source = some code)
       (later : Translation tree (index + 1) rest tail) :
-      Translation tree index (.classDef name bases source [] [] :: rest) (.methodClassBody code :: tail)
+      Translation tree index (.classDef name bases source [] [] firstLine :: rest) (.methodClassBody code :: tail)
+  | classDefPrepared {index name bases source keywords firstLine rest child plan tail}
+      (found : tree.children[index]? = some child)
+      (located : child.scope.context.path = tree.scope.context.path ++ [index])
+      (checked : PreparedClass.checkStatement? ⟨.classDef name bases source [] keywords firstLine, firstLine⟩ = some plan)
+      (bound : GlobalReference tree.scope name)
+      (remaining : Translation tree (index + 1) rest tail) :
+      Translation tree index (.classDef name bases source [] keywords firstLine :: rest) (.preparedClass plan :: tail)
   | classUse {index classes statement rest use tail}
       (checked : ModuleClass.use? tree.scope classes statement = some use)
       (remaining : Translation tree index rest tail) :
@@ -1932,7 +1941,7 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         instances := receivers.instances.filter (· != name)
         dictionaries := receivers.dictionaries.filter (· != name) }
       return ⟨.augAssign name reference op right.val :: tail.val, .augAssign checked right.property tail.property⟩
-  | .classDef name bases body [] keywords :: rest => do
+  | .classDef name bases body [] keywords firstLine :: rest => do
     let path := tree.scope.context.path ++ [index]
     match found : tree.children[index]? with
     | none => throw (.functionScope path)
@@ -1950,7 +1959,15 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
             | some code =>
               let tail ← lowerPlan tree (index + 1) rest after
               return ⟨.methodClassBody code :: tail.val, empty.symm ▸ .classDefMethod found located method tail.property⟩
-          else throw (.moduleClassProfile name)
+          else
+            let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
+            match prepared : PreparedClass.checkStatement? ⟨.classDef name bases body [] keywords firstLine, firstLine⟩ with
+            | none => throw (.moduleClassProfile name)
+            | some plan =>
+              let tail ← lowerPlan tree (index + 1) rest { after with
+                instances := after.instances.filter (· != name)
+                dictionaries := after.dictionaries.filter (· != name) }
+              return ⟨.preparedClass plan :: tail.val, .classDefPrepared found located prepared reference tail.property⟩
       else throw (.functionScope path)
   | .classDef name .. :: _ => .error (.moduleClassProfile name)
   | .functionDef name declaration body [] none :: rest => do

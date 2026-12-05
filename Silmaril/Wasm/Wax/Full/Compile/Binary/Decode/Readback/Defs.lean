@@ -262,6 +262,54 @@ def Fits.catchAll : Option (List Target.BInstr) → Prop
   | some b => Fits.instrs b
 end
 
+/-! ## Instructions with hints -/
+
+/-- The instructions with nested bodies, and `hinted` wrappers: the ones `instr` does not
+hand to `plainInstr`. -/
+def structuredInstr : Target.BInstr → Bool
+  | .block .. | .loop .. | .if .. | .tryTable .. | .try .. | .hinted .. => true
+  | _ => false
+
+mutual
+/-- The hinted fragment: a `Fits.instr` skeleton in which every instruction carries at
+most one `hinted` wrapper. This is the shape `Target.attachHints` gives a `Fits.instrs`
+body (its hints have distinct ordinals). -/
+inductive HFits.instr : Target.BInstr → Prop
+  | wrap (h : Target.Hints Nat) {j : Target.BInstr} : HFits.core j → HFits.instr (.hinted h j)
+  | bare {j : Target.BInstr} : HFits.core j → HFits.instr j
+/-- An instruction of the hinted fragment without its wrapper. -/
+inductive HFits.core : Target.BInstr → Prop
+  | leaf {i : Target.BInstr} : Fits.instr i → structuredInstr i = false → HFits.core i
+  | block {ty : Option (Target.BlockType Target.Spelling.binary)} {b : List Target.BInstr} :
+      Fits.blockType ty → HFits.instrs b → HFits.core (.block () ty b)
+  | loop {ty : Option (Target.BlockType Target.Spelling.binary)} {b : List Target.BInstr} :
+      Fits.blockType ty → HFits.instrs b → HFits.core (.loop () ty b)
+  | if {ty : Option (Target.BlockType Target.Spelling.binary)} {t e : List Target.BInstr} :
+      Fits.blockType ty → HFits.instrs t → HFits.instrs e → HFits.core (.if () ty t e)
+  | tryTable {ty : Option (Target.BlockType Target.Spelling.binary)}
+      {cs : List (Target.Catch Target.Spelling.binary)} {b : List Target.BInstr} :
+      Fits.blockType ty → cs.length < 2 ^ 32 → (∀ c ∈ cs, Fits.catchClause c) →
+      HFits.instrs b → HFits.core (.tryTable () ty cs b)
+  | try {ty : Option (Target.BlockType Target.Spelling.binary)} {b : List Target.BInstr}
+      {cs : List (Nat × List Target.BInstr)} {ca : Option (List Target.BInstr)} :
+      Fits.blockType ty → HFits.instrs b → HFits.handlers cs → HFits.catchAll ca →
+      HFits.core (.try () ty b cs ca)
+/-- Sequences of the hinted fragment. -/
+inductive HFits.instrs : List Target.BInstr → Prop
+  | nil : HFits.instrs []
+  | cons {i : Target.BInstr} {is : List Target.BInstr} : HFits.instr i → HFits.instrs is →
+      HFits.instrs (i :: is)
+/-- The `catch` clauses of a legacy `try` in the hinted fragment. -/
+inductive HFits.handlers : List (Nat × List Target.BInstr) → Prop
+  | nil : HFits.handlers []
+  | cons {t : Nat} {b : List Target.BInstr} {cs : List (Nat × List Target.BInstr)} :
+      t < 2 ^ 32 → HFits.instrs b → HFits.handlers cs → HFits.handlers ((t, b) :: cs)
+/-- The optional `catch_all` of a legacy `try` in the hinted fragment. -/
+inductive HFits.catchAll : Option (List Target.BInstr) → Prop
+  | none : HFits.catchAll none
+  | some {b : List Target.BInstr} : HFits.instrs b → HFits.catchAll (some b)
+end
+
 /-! ## Expression-bearing section entries -/
 
 /-- A table entry: its type, and its initializer expression if any. -/

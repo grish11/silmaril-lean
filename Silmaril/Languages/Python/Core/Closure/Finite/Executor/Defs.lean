@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Languages.Python.Core.Closure.Executor.ClassInit.Defs
+public import Silmaril.Languages.Python.Core.Closure.Executor.ClassStatement.Defs
 public import Silmaril.Languages.Python.Core.Closure.Finite.Dispatch.Defs
 
 /-! # Finite presentation of the positional closure executor -/
@@ -275,6 +275,25 @@ def runClassInit {layout : Layout} (rows : CodeRows) (globals : GlobalLookup) (f
     let (events, after) := runPrefixWith rows globals .stock fuel
       (.running ⟨reached, frame⟩ (invocation.body layout) [])
     Closure.Executor.ClassInit.settle receiver (events, after.project)
+
+def settleClassHook (phase : Closure.Executor.ClassStatement.Phase) : State →
+    EStateM.Result Closure.Executor.ClassStatement.Stop HeapTable Value
+  | .finished heap (.ok value) => .ok value heap
+  | .finished heap (.error error) => .error (.rejected phase (.defined error)) heap
+  | .faulted heap _ fault => .error (.fault phase fault) heap
+  | .running reached .. => .error (.fuel phase) reached.heap
+  | .delivering heap .. | .receiving heap .. => .error (.fuel phase) heap
+
+def invokeClassHook (rows : CodeRows) (globals : GlobalLookup) : Closure.Executor.ClassStatement.Invoke HeapTable :=
+  fun phase fuel heap body =>
+    let (events, state) := runPrefixWith rows globals .stock fuel
+      (.running ⟨heap, Closure.Executor.ClassStatement.frame⟩ body [])
+    (events, settleClassHook phase state)
+
+def runClassStatement (rows : CodeRows) (globals : GlobalLookup) (builder : Class.Builder)
+    (plan : Closure.Executor.ClassStatement.Plan) (fuel : Nat) (heap : HeapTable) :
+    Closure.Executor.ClassStatement.Reached HeapTable Value :=
+  Closure.Executor.ClassStatement.runWith preparation (invokeClassHook rows globals) rows.project globals builder plan fuel heap
 
 abbrev runPrefixIn (rows : CodeRows) (globals : GlobalLookup) := runPrefixWith rows globals .missing
 

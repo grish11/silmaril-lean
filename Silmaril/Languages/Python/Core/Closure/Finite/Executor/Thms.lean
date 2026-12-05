@@ -66,6 +66,12 @@ theorem runPrefixWith_project (rows : CodeRows) (globals : GlobalLookup) (builde
     (next.1, next.2.project) = Closure.Executor.runPrefixWith rows.project globals builder fuel source.project :=
   Proofs.Languages.Python.Core.Closure.Finite.Executor.runPrefixWith_project rows globals builder fuel source
 
+theorem runClassStatement_project (rows : CodeRows) (globals : GlobalLookup) (builder : Class.Builder)
+    (plan : Closure.Executor.ClassStatement.Plan) (fuel : Nat) (heap : HeapTable) :
+    (runClassStatement rows globals builder plan fuel heap).project HeapTable.project =
+      Closure.Executor.ClassStatement.run rows.project globals builder plan fuel heap.project :=
+  Proofs.Languages.Python.Core.Closure.Finite.Executor.runClassStatement_project rows globals builder plan fuel heap
+
 theorem runClassInit_project {layout : Layout} (rows : CodeRows) (globals : GlobalLookup)
     (frame : Frame layout) (input : Closure.Executor.ClassNew.Input) (receiver : Value) (fuel : Nat) (heap : HeapTable) :
     runClassInit rows globals frame input receiver fuel heap =

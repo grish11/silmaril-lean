@@ -1258,6 +1258,101 @@ theorem runClassInit_project {layout : Layout} (rows : CodeRows) (globals : Glob
       exact congrArg (Silmaril.Languages.Python.Core.Closure.Executor.ClassInit.settle receiver)
         (runPrefixWith_project rows globals .stock fuel (.running ⟨reached, frame⟩ (invocation.body layout) []))
 
+open Silmaril.Languages.Python.Core.Closure.Executor.ClassStatement
+  (Plan Phase Reached liftResult liftCheck bodyAt invokeOrdinary settleState)
+
+private theorem next_project {α β : Type} (prior : Reached HeapTable α) (before : Reached Heap α)
+    (step : HeapTable → α → Reached HeapTable β) (next : Heap → α → Reached Heap β)
+    (agrees : prior.project HeapTable.project = before)
+    (localAgree : ∀ heap value, (step heap value).project HeapTable.project = next heap.project value) :
+    (prior.next step).project HeapTable.project = before.next next := by
+  rw [← agrees]
+  obtain ⟨events, outcome⟩ := prior
+  cases outcome with
+  | error => rfl
+  | ok value heap =>
+    have sequel := localAgree heap value
+    cases h : step heap value with
+    | mk later reached =>
+      rw [h] at sequel
+      change (Reached.next (events, .ok value heap) step).project HeapTable.project =
+        (Reached.next (events, .ok value heap.project) next)
+      simp only [Reached.next, h, ← sequel]
+      cases reached <;> rfl
+
+private theorem liftResult_project {α : Type} (phase : Phase) (result : EStateM.Result Failure HeapTable α) :
+    (liftResult phase result).project HeapTable.project = liftResult phase (Try.mapReached HeapTable.project result) := by
+  cases result <;> rfl
+
+private theorem bodyAt_project (globals : GlobalLookup) (heap : HeapTable)
+    (object : Core.Module.Dictionary.Object) (body : Class.Prepared.Plan) :
+    Try.mapReached HeapTable.project (bodyAt preparation globals heap object body) =
+      bodyAt Preparation.ordinary globals heap.project object body := by
+  simp only [bodyAt, show preparation.project heap = heap.project from rfl,
+    show Preparation.ordinary.project heap.project = heap.project from rfl]
+  split
+  · rfl
+  · split
+    · rfl
+    · split <;> exact finishPreparedClassBody_project heap _ _ _ _
+
+private theorem settleClassHook_project (phase : Phase) (events : List Event) (state : State) :
+    (Reached.project HeapTable.project (events, settleClassHook phase state)) = (events, settleState phase state.project) := by
+  cases state with
+  | finished _ result => cases result <;> rfl
+  | _ => rfl
+
+private theorem invokeClassHook_project (rows : CodeRows) (globals : GlobalLookup) (phase : Phase) (fuel : Nat)
+    (heap : HeapTable) (body : Core.Closure.Executor.Body ⟨0, 0, 0⟩) :
+    (invokeClassHook rows globals phase fuel heap body).project HeapTable.project =
+      invokeOrdinary rows.project globals phase fuel heap.project body := by
+  let start : State := .running ⟨heap, Core.Closure.Executor.ClassStatement.frame⟩ body []
+  have agrees := runPrefixWith_project rows globals .stock fuel start
+  change (Reached.project HeapTable.project ((runPrefixWith rows globals .stock fuel start).1,
+    settleClassHook phase (runPrefixWith rows globals .stock fuel start).2)) =
+    ((coreRunPrefixWith rows.project globals .stock fuel start.project).1,
+      settleState phase (coreRunPrefixWith rows.project globals .stock fuel start.project).2)
+  rw [← agrees]
+  exact settleClassHook_project phase _ _
+
+theorem runClassStatement_project (rows : CodeRows) (globals : GlobalLookup) (builder : Class.Builder)
+    (plan : Plan) (fuel : Nat) (heap : HeapTable) :
+    (runClassStatement rows globals builder plan fuel heap).project HeapTable.project =
+      Core.Closure.Executor.ClassStatement.run rows.project globals builder plan fuel heap.project := by
+  simp only [runClassStatement, Core.Closure.Executor.ClassStatement.run, Core.Closure.Executor.ClassStatement.runWith]
+  apply next_project
+  · rw [liftResult_project, classHeader_project]
+  intro headerHeap prepared
+  apply next_project
+  · exact invokeClassHook_project rows globals _ _ _ _
+  intro prepareHeap result
+  apply next_project
+  · change (liftCheck .prepare prepareHeap (prepared.checkedResult prepareHeap.project (.ok result))).project
+        HeapTable.project = liftCheck .prepare prepareHeap.project (prepared.checkedResult prepareHeap.project (.ok result))
+    cases prepared.checkedResult prepareHeap.project (.ok result) <;> rfl
+  intro dictionaryHeap object
+  apply next_project
+  · rw [liftResult_project, bodyAt_project]
+  intro bodyHeap _
+  apply next_project
+  · rw [liftResult_project, classNewInvocation_project]
+  intro newHeap allocate
+  apply next_project
+  · exact invokeClassHook_project rows globals _ _ _ _
+  intro allocationHeap allocated
+  apply next_project
+  · rw [liftResult_project, classInitInvocation_project]
+  intro initHeap initializer
+  cases initializer with
+  | none => rfl
+  | some init =>
+    apply next_project
+    · exact invokeClassHook_project rows globals _ _ _ _
+    intro reached returned
+    let checked := (Core.Closure.Executor.ClassInit.checkReturn reached.project returned).map (fun _ => allocated)
+    change (liftCheck .initialize reached checked).project HeapTable.project = liftCheck .initialize reached.project checked
+    cases checked <;> rfl
+
 theorem runPrefixIn_project (rows : CodeRows) (globals : GlobalLookup) (fuel : Nat) (source : State) :
     let next := runPrefixIn rows globals fuel source
     (next.1, next.2.project) = coreRunPrefix rows.project globals fuel source.project :=
