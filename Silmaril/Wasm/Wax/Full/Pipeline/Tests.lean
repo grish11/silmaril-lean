@@ -89,13 +89,16 @@ def nestedSrc : String := "#[if(a)]\n{\n    #[if(b)]\n    { fn f() -> i32 { 1.5;
 #guard match compileWat { defines := [("b", .bool false)] } .plain nestedSrc.toUTF8 with
   | .error (.resolve _) => true
   | _ => false
--- A branch no configuration reaches (`#[if(a)] { #[if(not(a))] { … } }`) is not a type
--- error upstream, which prints it as it is. Here every configuration passes, but the
--- branch cannot be lowered, so it is reported as unsupported, never rejected. Plain WAT
--- and binary still refuse the module, as upstream does.
+-- Contradictory guards (`#[if(a)] { #[if(not(a))] { … } }`) make a branch unreachable:
+-- upstream accepts the module and prints the branch as written. Here every configuration
+-- type-checks but the combined lowering fails, which is reported as unsupported ("combined
+-- conditional lowering failed after each configuration type-checked"), never as a
+-- rejection: the failure alone does not show the branch is unreachable. Plain WAT and
+-- binary still refuse the module, as upstream does.
 def unreachSrc : String := "#[if(a)]\n{\n    #[if(not(a))]\n    { fn f() -> i32 { 1.5; } }\n}\n"
 #guard match compileWat {} .wax unreachSrc.toUTF8 with
-  | .error (.unsupported "module" _) => true
+  | .error (.unsupported "module" m) =>
+    m.startsWith "combined conditional lowering failed after each configuration type-checked"
   | _ => false
 #guard match compileWat {} .plain unreachSrc.toUTF8 with
   | .error (.resolve _) => true
