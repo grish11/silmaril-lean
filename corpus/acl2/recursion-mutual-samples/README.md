@@ -167,6 +167,97 @@ certificate shape is not a claim about ACL2's measure heuristics.
 - **Larger blocks:** blocks with members of different arities or
   non-CDR measures are not covered.
 
+## Entering the world interface as one event (`Upstream/Book.lean`)
+
+### Where the existing interface stops
+
+- **`Event` and `Book`** (`Books/Defs.lean`) have only `defun`, which is
+  non-recursive (`World.define`), and `defthm`. A recursive block cannot be an
+  entry of a `Book`.
+- **`Block.extendWorld`** (`Recursive/Institution/Defs.lean`) adds every member
+  of a block in one `World.Extension`. It composes with a following book
+  through `World.Extension.comp`, but it takes any `Block`, with no admission
+  evidence.
+- **Admission gating:** before this change it existed only in
+  `PackageRecursive.Admitted` (`ProofFormats/ACL2/Packages/Recursive`). That
+  type is singleton by construction (`members source` declares one name) and
+  has its own reader and lowering over `ResolvedDatum`.
+
+#8162's block needs no conversion. The shared lowering targets
+`listProfile.old = Signature.empty`, which is `World.initial.signature`.
+
+### The adapter
+
+`Recursive.AdmittedBlock W` (`Recursive/Admitted`) pairs a block with
+theorem-name freshness, a measure argument and a block certificate accepted
+for **every** member. Its `world` is `Block.extendWorld`. Its theorems reuse
+existing proofs:
+- `terminates` comes from `BlockCertificate.terminates`;
+- `models` comes from `modelBy_models`;
+- `checked` comes from `extendWorld_checked`;
+- `book_expand` comes from `Book.expand`.
+
+There is no new reader, lowering, evaluator, certificate or `Event`
+constructor.
+
+### SIL-EVENS and SIL-ODDS
+
+- **`admitted`:** #8162's block, measure argument, certificate and
+  `accepted`.
+- **`atomic`:** neither name is in the initial world, and both are in
+  `mutualWorld`, the single extension. `equations_mem` puts both defining
+  equations in that world.
+- **`world_models`:** the admitted interpretation is a model of
+  `mutualWorld`.
+- **`world_guarded`:** in that model, each member's value on a proper list is
+  what guarded execution of its translated body returns (from `evens_guarded`
+  and `odds_guarded`). The world has no guard table, so guards stay with the
+  translated interpretation.
+
+### A following toy book
+
+The book contains:
+
+```lisp
+(defun sil-skip (x) (sil-odds (cons nil x)))
+(defthm sil-skip-is-sil-evens (equal (sil-skip x) (sil-evens x)))
+```
+
+`skipEvensProof` derives the theorem from SIL-SKIP's definition and the
+block's SIL-ODDS equation, carried into the new world by `equations_map`. It
+uses the core rules `subst`, `congr`, `conspCons`, `cdrCons` and `ifTruth`.
+
+The development from the initial world (`development`) is checked
+(`development_checked`). It has a model whose reduct is the admitted model
+(`development_model`).
+
+### The rejected edit
+
+- **`stuck_not_admitted`:** no `AdmittedBlock` over the initial world has the
+  edited block. Its certificate would have to accept SIL-ODDS-STUCK's body,
+  which `stuck_rejected` rules out.
+- **`stuck_members_alone`:** neither edited member lowers alone. Each body
+  calls the other, which is then neither a member nor in the initial world.
+- **Conclusion:** the translated edited bodies give no admitted world, with
+  one name or both.
+- **Caveat:** `Block.extendWorld` itself still accepts the edited block as an
+  unadmitted extension (an `example` in `Tests.lean`). The gate is
+  `AdmittedBlock`, and the claim covers these translated bodies, not
+  arbitrary hand-written ones.
+
+### Still missing
+
+- **Later worlds:** translated recursive bodies are lowered only over
+  `Signature.empty`. A block cannot yet enter after an earlier book or call
+  previously defined functions.
+- **Best next reusable proof:** a `Recursive.Body.map` along a signature
+  morphism `S ⟶ T`, commuting with `Body.toTerm`, `CallsSatisfy` and
+  `evalWith`. That would move a lowered block to any world whose signature
+  extends `Signature.empty` and has the members fresh.
+- **Block events in books:** making a block an entry of `Book` would change
+  `Event`. `Book.valid`, `expand` and `entails_iff` would then need
+  termination evidence for every model. That is a redesign, not an adapter.
+
 ## Reproduce
 
 Follow `corpus/acl2/bstar-samples/README.md` to build `saved_acl2` and
