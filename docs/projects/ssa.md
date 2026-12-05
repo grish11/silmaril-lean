@@ -3289,10 +3289,22 @@ The continuation cannot jump back to its own label.
        - a nonempty check: the single instance `op f x ≤ x` is not
          substitution-closed, but every lawful model satisfying it satisfies
          `op f t ≤ t` for every pure `t`.
+       Environment substitution
+       ([`equiv_substAll`, `refinement_substAll`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/EnvSubst/Thms.lean)):
+       - `substAll` targets terms over any name universe. Two environment
+         substitutions compose to one (`substAll_substAll`), and it commutes
+         with bound substitution and instantiation;
+       - a typed pure environment substitution (`PureEnvSubst`) preserves
+         purity, every core axiom, exact equivalence and repaired
+         equivalence, from any free context to any other
+         (`equiv_substAll`, `abortEquiv_substAll`). It preserves directed
+         refinement when each primitive instance maps to a target instance
+         (`refinement_substAll`).
        Still needed:
-       - open terms over a nonempty name universe: transport the theory to
-         closed one-variable terms. The assembly term needs every free slot
-         named and unshadowed;
+       - open terms over a nonempty name universe: an assembly term over a
+         name-resolved context (every slot named, each name resolving to its
+         own slot's type) and the open round trip; then the theory transport
+         to closed one-variable terms;
        - conservativity over the Elgot subclass (3 below), as a separate
          statement;
        - the remaining model hypotheses for the intended class (shared
