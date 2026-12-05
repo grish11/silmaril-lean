@@ -1921,15 +1921,15 @@ def evalClassWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
           | .ok definition => .ok (.linkedClass definition) (ops.allocate after (.linkedClass definition))
           | .error failure => .error failure after
 
-/-- The local protected profile reuses the single-base builder, not the native
-layout/MRO or the metaclass-hook paths. Evaluate the base before testing the
-captured builder's callability, as for an ordinary class statement. -/
+/-- Evaluate the sole header operand in place and expand an exact tuple
+before testing the captured builder's callability. The stock route reuses
+only single-base construction, never native layout or metaclass hooks. -/
 def evalFixedClassWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
     (builder : Class.Builder) (frame : Frame layout) (plan : Class.FixedPlan layout (Operand layout)) :
     EStateM Failure H Value := fun heap =>
   if builder == .missing then .error (.defined .missingBuildClass) heap
   else
-    match prepareArguments (Operand.evalWith ops globals frame) plan.base.toList heap with
+    match prepareArguments (evalClassPartWith ops globals frame) plan.parts heap with
     | .error failure reached => .error failure reached
     | .ok bases reached =>
       match builder with
@@ -1937,10 +1937,13 @@ def evalFixedClassWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
       | .unsupported => .error .unsupportedClass reached
       | .missing => .error (.defined .missingBuildClass) reached
       | .stock =>
-        let heap := ops.project reached
-        match Class.build (heap.lookupGlobal globals) heap frame plan.name bases.head? plan.assignments with
-        | .ok definition => .ok (.linkedClass definition) (ops.allocate reached (.linkedClass definition))
-        | .error failure => .error failure reached
+        let expanded := bases.flatten
+        if expanded.length > 1 then .error .unsupportedClass reached
+        else
+          let heap := ops.project reached
+          match Class.build (heap.lookupGlobal globals) heap frame plan.name expanded.head? plan.assignments with
+          | .ok definition => .ok (.linkedClass definition) (ops.allocate reached (.linkedClass definition))
+          | .error failure => .error failure reached
 
 def commitMutationWith {H : Type} (ops : Preparation H)
     (update : Heap → Except Failure Class.HeapUpdate) : EStateM Failure H Unit := fun heap =>

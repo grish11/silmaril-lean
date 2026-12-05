@@ -296,7 +296,7 @@ def classPlan? {layout : Layout} (source : Class.Plan layout (Body.Expr layout))
 def fixedClassPlan? {layout : Layout} (source : Class.FixedPlan layout (Body.Expr layout)) :
     Option (Class.FixedPlan layout (Operand layout)) := do
   let base ← source.base.mapM fun expression => (argument? expression).map Subtype.val
-  return ⟨source.name, base, source.assignments⟩
+  return ⟨source.name, base, source.assignments, source.expandBase⟩
 
 def mutation? {layout : Layout} :
     Class.Mutation (Body.Expr layout) → Option (Class.Mutation (Operand layout))

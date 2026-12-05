@@ -108,8 +108,8 @@ def main():
  return 5
 '''
     cases = {
-        'whole_pin': (source, 'protectedClassBaseProfile'),
-        'unchanged_helper_prefix': (prefix, 'protectedClassBaseProfile'),
+        'whole_pin': (source, 'expressionProfile'),
+        'unchanged_helper_prefix': (prefix, 0),
         'local_class_in_try_without_star': (prefix.replace('class A(* t)', 'class A'), 0),
         'starred_local_base_without_try': ('def helper(*t):\n class A(*t): pass\n', 'bodyShape'),
         'fresh_ordered_and_alias': (rest.replace(' return items', ' assert items == (4, True, None, 2)\n return items') +

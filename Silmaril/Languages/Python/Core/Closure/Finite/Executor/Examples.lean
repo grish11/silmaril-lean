@@ -950,22 +950,25 @@ example (fuel : Nat) (before : HeapTable) (allocated : LinkedClass) (field : Str
 private abbrev protectedLocalLayout : Layout := ⟨1, 0, 0⟩
 
 private def protectedLocalStart (base : Option (Closure.Executor.Operand protectedLocalLayout))
-    (catches : Bool) : State :=
+    (catches : Bool) (expand := false) (heap := HeapTable.empty) : State :=
   let before : Frame protectedLocalLayout := ⟨fun _ => some (.int 5), Fin.elim0, Fin.elim0⟩
   let handlers := if catches then [⟨none, [.assert (.read (.local 0))]⟩] else []
-  .running ⟨HeapTable.empty, before⟩
-    (.tryClass 0 ⟨"Kid", base, [("x", .literal (.int 7))]⟩ ⟨[], handlers, []⟩ (.ret (.read (.local 0)))) []
+  .running ⟨heap, before⟩
+    (.tryClass 0 ⟨"Kid", base, [("x", .literal (.int 7))], expand⟩
+      ⟨[], handlers, []⟩ (.ret (.read (.local 0)))) []
 
 private def protectedLocalGlobals : Closure.Executor.GlobalLookup :=
   fun name => if name == "__name__" then some (.text (Core.Text.ofString "local_class")) else none
 
-example (base : Option (Closure.Executor.Operand protectedLocalLayout)) (catches : Bool) (fuel : Nat) :
-    let source := protectedLocalStart base catches
+example (base : Option (Closure.Executor.Operand protectedLocalLayout)) (catches expand : Bool)
+    (heap : HeapTable) (fuel : Nat) :
+    let source := protectedLocalStart base catches expand heap
     let reached := runPrefixWith ∅ protectedLocalGlobals .stock fuel source
     (reached.1, reached.2.project) =
       Silmaril.Languages.Python.Core.Closure.Executor.runPrefixWith
         ((∅ : CodeRows).project) protectedLocalGlobals .stock fuel source.project :=
-  runPrefixWith_project (∅ : CodeRows) protectedLocalGlobals .stock fuel (protectedLocalStart base catches)
+  runPrefixWith_project (∅ : CodeRows) protectedLocalGlobals .stock fuel
+    (protectedLocalStart base catches expand heap)
 
 #guard match runPrefixWith ∅ protectedLocalGlobals .stock 8 (protectedLocalStart none true) with
   | (_, .finished reached (.ok (.linkedClass value))) =>
@@ -983,6 +986,20 @@ example (base : Option (Closure.Executor.Operand protectedLocalLayout)) (catches
 #guard match runPrefixWith ∅ protectedLocalGlobals .stock 8
     (protectedLocalStart (some (.literal (.stockBuiltin .int))) true) with
   | ([.fault .unsupportedClass], .faulted reached [] .unsupportedClass) => reached.next == 0
+  | _ => false
+
+#guard match runPrefixWith ∅ protectedLocalGlobals .stock 8
+    (protectedLocalStart (some (.literal (.tuple []))) false true) with
+  | (_, .finished reached (.ok (.linkedClass value))) => reached.next == 1 && value.base.isNone
+  | _ => false
+
+#guard
+  let items : List Core.Module.TupleDispatch.Element := [.int 4, .int 5]
+  let (tuple, heap) := Dispatch.packPositionals HeapTable.empty items
+  match runPrefixWith ∅ protectedLocalGlobals .stock 8
+      (protectedLocalStart (some (.literal tuple)) true true heap) with
+  | ([.fault .unsupportedClass], .faulted reached [] .unsupportedClass) =>
+    reached.next == heap.next && reached.project.flatTupleContents? tuple == some items
   | _ => false
 
 end Silmaril.Languages.Python.Core.Closure.Finite.Executor
