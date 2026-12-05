@@ -40,6 +40,12 @@ another list. The laws below hold for every repertoire.
 | `Value.string_empty` | `"" = << >>`. |
 | `Value.string_eq_integer_tuple_iff` | A string equals a tuple of integers only when both are empty. |
 | `Value.len_string` | `Len(s)` is the number of decoded characters. |
+| `Value.lenChoice_string` | The pinned `Len` body's choice on `Value.string s` is the number of decoded characters. |
+| `Value.concatBody_string` | The pinned `\o` body on `Value.string s` and `Value.string t` is `Value.string (s ++ t)`. |
+| `Value.subSeq_string` | For `1 ≤ m ≤ n + 1 ≤ Len(s) + 1`, the pinned `SubSeq` body on `Value.string s` is the decoded substring of `n + 1 - m` characters from position `m`. |
+| `SetData.append_mem_strings` | `STRING` is closed under concatenation of decoded strings. |
+| `SetData.substring_mem_strings` | Every contiguous substring of a member of `STRING` is a member. |
+| `SetData.tuple_integer_not_mem_strings` | A tuple with an integer position, such as `"ab" \o <<1>>`, is in no `STRING`. |
 
 ## Source profile
 
@@ -68,6 +74,55 @@ An admitted `Literal` records its lowered term and the admission. Its bridge
 theorems state that for any fixed policies and valuation the term evaluates
 to `Value.string value` (`Literal.eval_eq`) and is a member of
 `STRING = Seq(Char)` (`Literal.eval_mem`).
+
+## Sequence operators on strings
+
+`DataElab.StringSequences` is an opt-in profile that composes two existing
+checked lowerings, with no shared change. It uses the parsed-standards slices
+profile's `parsedPrimitive` test, so the pinned `Len`, `\o` and `SubSeq` expand
+from their own parsed bodies and only the pinned Naturals stubs are
+primitives. It also uses this profile's `primitiveBuiltin` test, so `STRING`
+lowers to the nullary `stringSet`. Its signature is the Naturals stubs plus
+`Strings.stringId`. `StringSequences.external policy r` interprets the stubs
+with the tagged numeric primitives and `STRING` as `SetData.strings r`.
+String literals remain the decoded `Value.string`. No source text is
+rewritten, and no Sequences operator has a direct interpretation.
+`Seq`, `Append`, `Head`, `Tail` and `SelectSeq` stay withheld, so they report
+a missing primitive at their pinned IDs. The slices profile alone still
+reports `STRING` as unsupported, and every other profile is unchanged.
+[Profile](../../Silmaril/Logic/Temporal/TLA/DataElab/StringSequences/Defs.lean) ·
+[Equations](../../Silmaril/Logic/Temporal/TLA/DataElab/StringSequences/Thms.lean)
+
+The header restates the slices profile's `Len`, `\o` and `SubSeq` equations
+over this signature. It specializes them to decoded strings:
+`denotes_lenTerm_string`, `denotes_concatTerm_string` and
+`denotes_subSeqTerm_string` give the string laws above for any operand
+expressions that denote decoded strings. Out-of-domain operands keep the
+pinned bodies' fixed-policy values, as in the
+[slices profile](tla-sequences.md#reference-tlc-and-fixed-policies).
+
+| Probe in `StringSequencesSource` | Lean, book ASCII repertoire | Pinned TLC |
+| --- | --- | --- |
+| `Len(Escaped) = 13`, `Len(Empty) = 0`, `Len("é") = 1` | TRUE | TRUE |
+| `Escaped \o Empty = Escaped`, `"" \o "a\tb" = "a\tb"`, `"a\"" \o "\\b" = "a\"\\b"`, `Len("ab" \o "c\n") = 4` | TRUE | TRUE |
+| `"x\t" \o Escaped \in STRING` (concatenation closure) | TRUE | TRUE |
+| `SubSeq(Escaped, 2, 4) = "\"b\\"`, `SubSeq(Escaped, 4, 3) = Empty`, `SubSeq(Escaped, 5, 9) \in STRING` | TRUE | TRUE |
+| `SubSeq(Escaped, 1, 6) \o SubSeq(Escaped, 7, 13) = Escaped` | TRUE | TRUE |
+| `[ab \|-> 1]["a" \o "b"] = [ab \|-> 1].ab` | TRUE: the computed key is the field's `Value.string` key. | TRUE |
+| `"Hi" \o "!" \in STRING` | FALSE: `!` is outside the repertoire. | TRUE |
+| `Len("😀") = 1` | TRUE: one Unicode scalar. Book model only. | FALSE: `Len` is the UTF-16 length, 2. |
+| `"ab" \o <<1>> \in STRING` | FALSE: the result has an integer position. Book model only. | Error: `t \o s` when s is not a string |
+| `<< >> \o "ab" = "ab"` | TRUE: strings are tuples. Book model only. | Error: `t \o s` when s is not a sequence |
+| `SubSeq("abc", 0, 1)`, `SubSeq("abc", 3, 4)` | Length 2. The position outside `DOMAIN "abc"` is the fixed application policy and the other is `"a"` or `"c"`. Book model only. | Error: argument not in the domain |
+| `"ab" \o TRUE` | The fixed collection policy, under the slices profile's hypotheses on the policies. Book model only. | Error: `t \o s` when s is not a string |
+| `Head("ab")`, `Append("ab", "c")`, `Tail("ab")`, `"ab" \in Seq(STRING)` | Missing primitive at the pinned ID, withheld | Not compared |
+
+The rows marked as book model only are conclusions about the §16.1.10 tuple
+representation and the fixed tagged policies. They do not describe TLC.
+The astral row is a real difference: Lean decodes a literal to Unicode scalars,
+while TLC's `Len` counts the UTF-16 code units of the Java string.
+[Source fixture](../../Silmaril/Logic/Temporal/TLA/DataElab/StringSequences/Fixtures/StringSequencesSource.tla) ·
+[Lean equations and audit](../../Silmaril/Logic/Temporal/TLA/DataElab/StringSequences/Tests.lean)
 
 ## Pinned SANY and TLC
 
@@ -112,7 +167,10 @@ representation values for arbitrary fixed policies and valuations, and audits
 the transitive axioms of these and the public laws. The optional Java check
 builds SANY and TLC from the pinned archive. It runs SANY on the fixture and
 the rejected sources, and TLC on the agreed invariants, the lengths and the
-differences in the table.
+differences in the table. It does the same for `StringSequencesSource`: TLC
+checks the 13 agreed definitions and `OutsideJoined`, refutes `AstralLen` and
+checks `Len("😀") = 2`, and rejects the five error rows with the messages listed
+in the script.
 [Source fixture](../../Silmaril/Logic/Temporal/TLA/DataElab/Strings/Fixtures/StringsSource.tla) ·
 [Lean equations and audit](../../Silmaril/Logic/Temporal/TLA/DataElab/Strings/Tests.lean) ·
 [Oracle](../../scripts/tla-strings/check.py)
@@ -124,9 +182,9 @@ differences in the table.
   `primitiveBuiltin` and a `stringId` signature entry to its own profile.
   It must interpret `stringId` as `SetData.strings r` for its chosen
   repertoire for the bridge theorems to apply.
-- Sequence operators on strings are separate work: `\o`, `SubSeq`, `Len`,
-  `Append`, `Head`, `Tail` and `SelectSeq` on string operands, and `Seq` in
-  the same profile. The data laws already give `Len`. The mixed Sequences
-  profile does not admit `STRING`.
+- `Len`, `\o` and `SubSeq` on string operands are covered by
+  `StringSequences` above. `Append`, `Head`, `Tail` and `SelectSeq` on
+  strings, `Seq` in the same profile (for example `Seq(STRING)`), and
+  `STRING` in the mixed Sequences profile are separate work.
 - A literal is admitted only as a whole definition body. Admission of literals
   nested in larger expressions is open.
