@@ -10,7 +10,8 @@ namespace Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.See
 open Silmaril.Languages.Python.Core.Module.SeededCall (Failure Namespace Value)
 open Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run
   (Argument Instruction expandStarredList prepareExpandedStarredCall prepareStarredListAssertion
-    prepareStarredCall isStarredListNone)
+    prepareStarredCall isStarredListNone prepareProtectedStarredDiscard protectedStarredNonList
+    protectedStarredNonListWith embed)
 open Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded
 open Silmaril.Languages.Python
 open Silmaril.Languages.Python.Core.Closure (Function)
@@ -55,6 +56,37 @@ theorem observeStarredListIn_raised (space : Namespace) (context : CallContext)
       (⟨.error (.ofCall failure), [⟨callee, ⟨.error failure, none⟩⟩], none⟩, heap) := by
   simp [observeStarredListIn, prepared, raised, settleStarredListIn, reachedArgument,
     observeDirectCall, argumentObservation, Except.bind, Except.map, Except.mapError]
+
+theorem protectedStarredFailure_scalar_project (space : Namespace) (context : CallContext)
+    {callee : String} {closure : Function}
+    {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout}
+    (target : context.heap.lookupGlobal (callbackSession space context.heap).globals callee = some (.function closure))
+    (recorded : closure ∈ context.published)
+    (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
+    (eligible : protectedStarredSignature definition = true) (argument : Core.Module.Value) :
+    let session := callbackSession space context.heap
+    let error := Core.Closure.RuntimeError.starredArgumentNotIterable closure argument
+    prepareProtectedStarredDiscard session context.table callee (.inr argument) = .error (.raised error) ∧
+      protectedStarredFailure space context callee (.inr argument) = .raised (.runtime error) := by
+  have heap_eq : (callbackSession space context.heap).heap = context.heap := rfl
+  constructor
+  · cases argument <;> simp [prepareProtectedStarredDiscard, prepareStarredCall, heap_eq, target, embed,
+      protectedStarredNonList, protectedStarredNonListWith, Core.Closure.Value.scalar?, resolved]
+  · cases argument <;> simp [protectedStarredFailure, readStarredName, target, embed, recorded,
+      protectedStarredNonListWith, Core.Closure.Value.scalar?, resolved, eligible]
+
+theorem matchHandler_starredStock_project (space : Namespace) (heap : Core.Closure.Heap)
+    (closure : Function) (argument : Core.Module.Value) (filter : String) (kind : Option Core.Closure.ExceptionClass)
+    (visible : space.lookupGlobal filter = kind.map Core.Module.SeededCall.Value.exceptionClass) :
+    let error := Core.Closure.RuntimeError.starredArgumentNotIterable closure argument
+    ((Compile.ModuleEntry.Functions.Run.matchHandler (callbackSession space heap) (.raised error) filter).mapError
+      (fun | .raised raised => ModuleFailure.raised (.runtime raised) | _ => .unsupported)) =
+        matchHandler space (.raised (.runtime error)) filter := by
+  cases kind <;> simp [Compile.ModuleEntry.Functions.Run.matchHandler, matchHandler, callbackSession,
+    visible, ordinaryValue?, handlerClass, Core.Closure.Exception.handlerClass,
+    Compile.ModuleEntry.Functions.ExceptionalTry.matchClass, Core.Closure.Exception.matchClass,
+    Core.Closure.Exception.HandlerClass.checked, Core.Module.SeededCall.Raised.classify, Except.map, Except.mapError]
+  rfl
 
 theorem observeNestedCallIn_instance {space : Namespace} {context : CallContext}
     {outer inner className : String} {operand : Core.Module.Functions.Operand}

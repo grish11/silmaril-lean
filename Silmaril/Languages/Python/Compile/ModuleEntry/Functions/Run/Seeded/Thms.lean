@@ -731,14 +731,48 @@ theorem observeStarredListIn_raised (space : Namespace) (context : CallContext)
   Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.observeStarredListIn_raised
     space context prepared raised
 
-/-- A protected starred discard cannot manufacture a Seeded handler match. -/
-theorem tryCallStep_starredDiscard_refused {scope : Source.Scope} (space : Namespace) (context : CallContext)
+/-- The checked scalar fails in preparation with the same actual
+function and argument in both profiles. No invocation is constructed. -/
+theorem protectedStarredFailure_scalar_project (space : Namespace) (context : CallContext)
+    {callee : String} {closure : Function}
+    {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout}
+    (target : context.heap.lookupGlobal (callbackSession space context.heap).globals callee = some (.function closure))
+    (recorded : closure ∈ context.published)
+    (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
+    (eligible : protectedStarredSignature definition = true) (argument : Core.Module.Value) :
+    let session := callbackSession space context.heap
+    let error := Core.Closure.RuntimeError.starredArgumentNotIterable closure argument
+    prepareProtectedStarredDiscard session context.table callee (.inr argument) = .error (.raised error) ∧
+      protectedStarredFailure space context callee (.inr argument) = .raised (.runtime error) :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.protectedStarredFailure_scalar_project
+    space context target recorded resolved eligible argument
+
+/-- On the reached projected namespace, absent and stock-class filters
+get the same lookup and match result in both runners. -/
+theorem matchHandler_starredStock_project (space : Namespace) (heap : Heap)
+    (closure : Function) (argument : Core.Module.Value) (filter : String) (kind : Option Core.Closure.ExceptionClass)
+    (visible : space.lookupGlobal filter = kind.map Value.exceptionClass) :
+    let error := Core.Closure.RuntimeError.starredArgumentNotIterable closure argument
+    ((Run.matchHandler (callbackSession space heap) (.raised error) filter).mapError
+      (fun | .raised raised => ModuleFailure.raised (.runtime raised) | _ => .unsupported)) =
+        matchHandler space (.raised (.runtime error)) filter :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.matchHandler_starredStock_project
+    space heap closure argument filter kind visible
+
+/-- A preparation failure adds no receipt. Handler selection sees the
+reached writes in the existing namespace, not a reconstructed filter. -/
+theorem tryCallStep_starredDiscard_preparation {scope : Source.Scope} (space : Namespace) (context : CallContext)
     (enter : TryReached → Option ModuleFailure → ExceptionalTry.Plan (TryStep scope) →
       ExceptionalTry.Outcome TryReached ModuleFailure)
     (inactive : Bool) (active : Option ModuleFailure) (before : TryReached) (callee : String)
     (spread : Sum String Core.Module.Value) :
+    let current := before.namespaceIn space
+    let reached := { before with
+      globals := (applyGlobalWrites current before.heap).moduleGlobals
+      heap := before.heap.clearGlobalWrites }
+    let failed := protectedStarredFailure current { context with heap := before.heap, escaped := before.escaped } callee spread
     tryCallStep space context enter inactive active before (.starredDiscard callee spread) =
-      ⟨before, .error .unsupported⟩ := rfl
+      ⟨reached, .error failed⟩ := by simp [tryCallStep, settleTryCall, finishGlobalWrites]
 
 /-- A failed preparation does not enter the executor or issue a receipt. -/
 theorem effect_starredListAssertion_failed {scope : Source.Scope} (space : Namespace) (context : CallContext)
