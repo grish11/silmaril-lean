@@ -125,16 +125,71 @@ HOSTS = [
     ("InstanceOnly", "CONSTANT d\nI == INSTANCE ImportLib WITH c <- d", "", {}),
 ]
 
+# Temporal invariant proofs whose initial leaf cites `I!Imp`. They mirror the
+# hosts of `Silmaril.Logic.Temporal.TLA.ProofFrontEnd.TemporalCitations.Examples`,
+# which this script also builds. SANY reads them as written. TLAPS reads them
+# with `EXTENDS TLAPS` and `PTL` in QED, which the Lean profile does not parse;
+# the step leaves are compared by source line, and QED once with PTL.
+TEMPORAL_BASE = (
+    "CONSTANTS d, j\nVARIABLE x\nASSUME Fact == d # 0\nASSUME Other == j # 0\n"
+    "I == INSTANCE ImportImp WITH c <- d, k <- j\n"
+    "Init == x = j\nInv == x = 1 => d # 0\nNext == x' = x\nSpec ==\n  /\\ Init\n  /\\ [][Next]_x\n"
+    "THEOREM Safety == Spec => []Inv\n"
+    "<1>1. Init => Inv\n  BY ONLY I!Imp, Fact DEF Init, Inv\n"
+    "<1>2. Inv /\\ [Next]_x => Inv'\n  BY DEF Inv, Next\n"
+    "<1>3. QED BY <1>1, <1>2 DEF Spec")
+
+
+def temporal(*edits):
+    body = TEMPORAL_BASE
+    for old, new in edits:
+        if body.count(old) != 1:
+            raise RuntimeError(f"expected one occurrence of {old!r}")
+        body = body.replace(old, new)
+    return body
+
+
+# Each host: module body, the Lean verdict of the leaf <1>1 as recorded in the
+# Examples module (a note for readers, not compared here), and TLAPS verdicts by
+# step (True: every obligation of that step's leaf proved).
+TEMPORAL_HOSTS = [
+    ("TemporalCited", temporal(), "certified", {"<1>1.": True, "<1>2.": True, "<1>3.": True}),
+    ("TemporalCitedNoOnly", temporal(("BY ONLY I!Imp, Fact", "BY I!Imp, Fact")), "certified",
+     {"<1>1.": True}),
+    ("TemporalUncited", temporal(("BY ONLY I!Imp, Fact", "BY ONLY I!Imp")), "undischarged",
+     {"<1>1.": False}),
+    ("TemporalWrongFact", temporal(("BY ONLY I!Imp, Fact", "BY ONLY I!Imp, Other")), "undischarged",
+     {"<1>1.": False}),
+    # TLAPS proves these from `Fact` alone; the Lean bridge needs the import.
+    ("TemporalFactOnly", temporal(("BY ONLY I!Imp, Fact", "BY ONLY Fact")), "citations",
+     {"<1>1.": True}),
+    ("TemporalSwapped", temporal(("c <- d, k <- j", "c <- j, k <- d")), "undischarged",
+     {"<1>1.": True}),
+    # The reading accepts the changed leaf; the kernel shows that the imported goal
+    # does not give it, and TLAPS fails it.
+    ("TemporalChangedGoal", temporal(("Inv == x = 1 => d # 0", "Inv == x = 1 => d # 1")),
+     "not established", {"<1>1.": False}),
+    ("TemporalOmitted", temporal(("  BY ONLY I!Imp, Fact DEF Init, Inv\n", "  PROOF OMITTED\n")),
+     "notLeaf", {}),
+]
+
+
+def tlaps_body(body):
+    return "EXTENDS TLAPS\n" + body.replace("QED BY <1>1, <1>2 DEF Spec", "QED BY <1>1, <1>2, PTL DEF Spec")
+
 
 def stage(directory):
-    for name, body in {**LIBRARIES, **{name: body for name, body, _, _ in HOSTS}}.items():
+    temporal_hosts = {name: body for name, body, _, _ in TEMPORAL_HOSTS}
+    for name, body in {**LIBRARIES, **{name: body for name, body, _, _ in HOSTS},
+                       **temporal_hosts}.items():
         (directory / f"{name}.tla").write_text(f"---- MODULE {name} ----\n{body}\n====\n",
                                                encoding="utf-8")
 
 
 def check_sany(staging, work):
     classes = staging["build_sany"](work)
-    for name in [*LIBRARIES, *(name for name, _, _, _ in HOSTS)]:
+    for name in [*LIBRARIES, *(name for name, _, _, _ in HOSTS),
+                 *(name for name, _, _, _ in TEMPORAL_HOSTS)]:
         result = subprocess.run(
             ["java", "-cp", classes, "tla2sany.SANY", "-error-codes", f"{name}.tla"],
             cwd=work, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30,
@@ -150,8 +205,8 @@ def check_sany(staging, work):
         checks = [part for entry in verdict.split(",") for part in entry.split("=")]
         subprocess.run(["java", "-cp", os.pathsep.join([str(work), classes]), "SanyLevels",
                         f"{name}.tla", *checks], cwd=work, check=True, timeout=30)
-    print(f"Pinned SANY accepted {len(LIBRARIES) + len(HOSTS)} modules with the expected levels",
-          flush=True)
+    print(f"Pinned SANY accepted {len(LIBRARIES) + len(HOSTS) + len(TEMPORAL_HOSTS)} modules "
+          "with the expected levels", flush=True)
 
 
 def install_tlapm(staging, work):
@@ -199,6 +254,30 @@ def check_tlapm(staging, work, tlapm):
             if actual != proved:
                 raise RuntimeError(f"Unexpected TLAPS verdict for {name}!{theorem}:\n{result.stdout}")
     print(f"Pinned TLAPS verdicts passed for {sum(len(h[3]) for h in HOSTS)} theorems", flush=True)
+    temporal_dir = work / "temporal"
+    temporal_dir.mkdir(exist_ok=True)
+    for name in LIBRARIES:
+        shutil.copy(work / f"{name}.tla", temporal_dir / f"{name}.tla")
+    checked = 0
+    for name, body, _, expected in TEMPORAL_HOSTS:
+        source = f"---- MODULE {name} ----\n{tlaps_body(body)}\n====\n"
+        (temporal_dir / f"{name}.tla").write_text(source, encoding="utf-8")
+        result = subprocess.run(
+            [str(tlapm), "--cleanfp", "--nofp", "--toolbox", "0", "0", "-I", str(temporal_dir),
+             f"{name}.tla"],
+            cwd=temporal_dir, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600,
+        )
+        lines, closed = obligation_verdicts(result.stdout)
+        for step, proved in expected.items():
+            line = next(index + 1 for index, text in enumerate(source.splitlines())
+                        if text.startswith(step))
+            # A step's leaf obligations are reported at its `BY` line, after the step.
+            obligations = [identifier for identifier, at in lines.items() if at in (line, line + 1)]
+            actual = bool(obligations) and all(closed[identifier] for identifier in obligations)
+            if actual != proved:
+                raise RuntimeError(f"Unexpected TLAPS verdict for {name} {step}:\n{result.stdout}")
+            checked += 1
+    print(f"Pinned TLAPS verdicts passed for {checked} temporal proof leaves", flush=True)
 
 
 def main():
@@ -215,7 +294,8 @@ def main():
     subprocess.run(
         [lake, "build", "--wfail",
          "+Silmaril.Logic.Temporal.TLA.ProofFrontEnd.InstanceTheorems.Examples",
-         "+Silmaril.Logic.Temporal.TLA.ProofFrontEnd.InstanceCitations.Examples"],
+         "+Silmaril.Logic.Temporal.TLA.ProofFrontEnd.InstanceCitations.Examples",
+         "+Silmaril.Logic.Temporal.TLA.ProofFrontEnd.TemporalCitations.Examples"],
         cwd=ROOT, check=True,
     )
     with tempfile.TemporaryDirectory(prefix="silmaril-tla-instance-theorems-") as temporary:

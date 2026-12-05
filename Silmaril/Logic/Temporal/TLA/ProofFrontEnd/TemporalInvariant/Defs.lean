@@ -128,9 +128,22 @@ private def subscriptOf : Surface.Expr → Option (List String)
   | .tuple items => items.mapM nameOf
   | e => (fun name => [name]) <$> nameOf e
 
+/-- The recorded text of a citation `P!…!Q!T` of a theorem imported through
+named INSTANCE namespaces, outermost first, as `Leaf.ofProof` writes it. -/
+def instanceCitationText (path : List Surface.Ident) (name : Surface.Ident) : String :=
+  "!".intercalate (path ++ [name])
+
+private def selectedName : Surface.Selector → Option Surface.Ident
+  | .named (.ident name) [] => some name
+  | _ => none
+
 private def citationText : Surface.Citation → String
   | .expr (.ref (.step ⟨.explicit level, name⟩) [] []) => s!"<{level}>{name}"
   | .expr (.ref (.operator (.ident name)) [] []) => name
+  | .expr (.ref (.operator (.ident head)) [] selectors) =>
+    match selectors.mapM selectedName with
+    | some names@(_ :: _) => "!".intercalate (head :: names)
+    | _ => "<expression>"
   | .expr _ => "<expression>"
   | .moduleName name => s!"MODULE {name}"
 
