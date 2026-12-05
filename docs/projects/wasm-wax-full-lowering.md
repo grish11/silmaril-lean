@@ -1264,7 +1264,17 @@ and initializers, non-literal annotation values); the full compiler rejects the 
 statement-`#[if]` fixtures but accepts guarded attributes on data and element segments
 (#8272). An empty `env` and partial assignments are excluded. These are equalities of the
 specialization stage's output (`frontEnd_representative` at the front end's own call),
-not of the whole command line; the stitched output is not covered. Guards on a module annotation's attributes are not visited, so
+not of the whole command line; the stitched output is not covered.
+
+**Full `-D` compilation** (`DashD.Thms`): under the same hypotheses, specialization leaves
+no open condition (`Conditions.Thms.specialize_full_resolves`), so `compile` and
+`compileWat` take their no-conditional branch, and are `toOutput`/`toWat` on exactly the
+module a kept configuration gives through `apply` and specialization
+(`compile_full`, `compileWat_full`). Not claimed: that the lowering
+`checkConfigurations` stores for that configuration is the one `-D` computes. Its cache
+compares modules with the derived `BEq` of the nested syntax, an opaque constant, so a
+cache hit cannot be related to the module looked up. `DashD.Tests` checks that agreement
+on fixtures only. Guards on a module annotation's attributes are not visited, so
 `apply` leaves them unchanged. No source can write one: upstream's inner-attribute
 grammar (`parser.mly` 877–883) has no guard, `Parse` matches it, and both reject
 `#![module = "m", if(a)]` (`Conditions.Traversal.Tests`). Instruction-hint guards are

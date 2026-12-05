@@ -1,0 +1,73 @@
+module
+
+public import Silmaril.Wasm.Wax.Full.Pipeline.Defs
+import Silmaril.Proofs.Wasm.Wax.Full.DashD
+
+public section
+
+/-! # Full `-D` compilation goes through a kept configuration's module
+
+`compile` and `compileWat` on source bytes with `-D` bindings (`Options.defines`, decoded
+from the command line by `wax-full-lean`) run the front end, then lower. For a module
+whose bindings assign every scanned variable a value of its kind (`Conditions.Assigns`),
+where specialization walks every collected condition (`Conditions.occUnwalkedModule`
+empty), and whose exploration succeeds:
+
+* the front end's result is the module some kept configuration `ρ` gives through
+  `Conditions.apply` and `specialize [("<configuration>", .bool true)]`, the module
+  `Pipeline.checkConfigurations` lowers for `ρ` (`Conditions.Thms`);
+* that module has no open condition (`Conditions.Thms.specialize_full_resolves`), so
+  `compile`/`compileWat` take their no-conditional branch: they are `toOutput`/`toWat`
+  on exactly that module. The later stages read the options' features only
+  (`toWat_defines`, `toOutput_defines`), as the configuration check does.
+
+What is not claimed:
+* that the lowering `checkConfigurations` stores for `ρ` is the one `-D` computes. Its
+  cache compares modules with the derived `BEq` of the nested syntax, which is opaque,
+  so a cache hit cannot be related to the module looked up; even "the check succeeded,
+  so the `-D` lowering succeeds" is not derivable without a lawful key;
+* anything for partial assignments, an empty `-D`, or modules outside
+  `occUnwalkedModule m = []`;
+* anything about the module with open conditionals (`lowerConditional`, the stitched
+  output), or upstream's runs. -/
+
+namespace Silmaril.Wasm.Wax.Full.DashD
+
+open Silmaril.Wasm.Wax.Full Silmaril.Wasm.Wax.Full.Pipeline Silmaril.Wasm.Wax.Full.Target
+
+/-- The stages after the front end read the options' features only. -/
+theorem toWat_defines (o : Options) (d : List (String × CondValue)) (mode : Wat.Mode)
+    (m : Module Loc) : toWat { o with defines := d } mode m = toWat o mode m := rfl
+
+theorem toOutput_defines (o : Options) (d : List (String × CondValue)) (m : Module Loc) :
+    toOutput { o with defines := d } m = toOutput o m := rfl
+
+/-- **WAT under full `-D`**: `compileWat` is `toWat` on a kept configuration's specialized
+module. -/
+theorem compileWat_full {o : Options} {src : ByteArray} {m : Module Loc} {vs : Conditions.Vars}
+    {cap budget : Nat} {cs : List Conditions.Config} (mode : Wat.Mode)
+    (hparse : parseBytes src = .ok m)
+    (hscan : (openConds m).foldlM Conditions.scan [] = .ok vs)
+    (hA : Conditions.Assigns vs o.defines) (henv : o.defines ≠ [])
+    (hu : Conditions.occUnwalkedModule m = [])
+    (hconf : Conditions.configurations vs (openConds m) cap budget = .ok cs) :
+    ∃ ρ ∈ cs, compileWat o mode src =
+      ((specialize [("<configuration>", .bool true)] (Conditions.apply vs ρ m)).mapError
+        Error.specialize >>= toWat o mode) :=
+  Proofs.Wasm.Wax.Full.DashD.compileWat_full mode hparse hscan hA henv hu hconf
+
+/-- **Binary under full `-D`**: `compile` is `toOutput` then encoding on a kept
+configuration's specialized module. -/
+theorem compile_full {o : Options} {src : ByteArray} {m : Module Loc} {vs : Conditions.Vars}
+    {cap budget : Nat} {cs : List Conditions.Config} (hparse : parseBytes src = .ok m)
+    (hscan : (openConds m).foldlM Conditions.scan [] = .ok vs)
+    (hA : Conditions.Assigns vs o.defines) (henv : o.defines ≠ [])
+    (hu : Conditions.occUnwalkedModule m = [])
+    (hconf : Conditions.configurations vs (openConds m) cap budget = .ok cs) :
+    ∃ ρ ∈ cs, compile o src =
+      ((specialize [("<configuration>", .bool true)] (Conditions.apply vs ρ m)).mapError
+        Error.specialize >>= fun mc =>
+          toOutput o mc >>= fun out => (Binary.outputBytes out).mapError Error.encode) :=
+  Proofs.Wasm.Wax.Full.DashD.compile_full hparse hscan hA henv hu hconf
+
+end Silmaril.Wasm.Wax.Full.DashD
