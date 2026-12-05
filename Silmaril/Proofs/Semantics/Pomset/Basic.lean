@@ -4,6 +4,7 @@ public import Silmaril.Semantics.Pomset.Defs
 public import Mathlib.Logic.Equiv.Sum
 public import Mathlib.Basic.Finite.Sum
 public import Mathlib.Data.Fintype.Card
+public import Mathlib.Basic.Finite.Sigma
 
 /-!
 # Pomsets: proofs of the algebraic laws
@@ -254,5 +255,20 @@ theorem isLinear_ofList (l : List L) : (ofList l).IsLinear := by
 
 theorem finiteHeight_ofList (l : List L) : (ofList l).FiniteHeight := fun _ =>
   Subtype.finite (α := Fin l.length)
+
+theorem finiteHeight_omegaSeq {Q : ℕ → Pomset.{u} L} (hQ : ∀ n, (Q n).FiniteHeight) :
+    (omegaSeq Q).FiniteHeight := by
+  rintro ⟨⟨n, a⟩, ha⟩
+  have hfin : ∀ m : Fin n, Finite (Q m).E := fun m => ha m m.2
+  have := hQ n a
+  refine Finite.of_surjective
+    (fun x : (Σ m : Fin n, (Q m).E) ⊕ (Q n).below a => match x with
+      | .inl ⟨m, b⟩ => (⟨⟨⟨m, b⟩, fun k hk => ha k (Nat.lt_trans hk m.2)⟩, Or.inl m.2⟩ :
+          (omegaSeq Q).below ⟨⟨n, a⟩, ha⟩)
+      | .inr b => ⟨⟨⟨n, b.1⟩, ha⟩, Or.inr ⟨rfl, b.2⟩⟩) ?_
+  rintro ⟨⟨⟨m, b⟩, hb⟩, hlt⟩
+  rcases hlt with hlt | ⟨rfl, hlt⟩
+  · exact ⟨.inl ⟨⟨m, hlt⟩, b⟩, rfl⟩
+  · exact ⟨.inr ⟨b, hlt⟩, rfl⟩
 
 end Silmaril.Proofs.Semantics.Pomset

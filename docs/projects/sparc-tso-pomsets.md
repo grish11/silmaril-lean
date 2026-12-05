@@ -5,8 +5,10 @@ TSO*, [arXiv:1711.00931v4](https://arxiv.org/abs/1711.00931v4) (LMCS 15(2), 2019
 This page tracks which parts of that paper are formalized, in dependency order,
 and which reusable APIs each part adds. Statements follow the v4 TeX source.
 
-Import `Silmaril.Semantics.Pomset.Thms` for the pomset API and
-`Silmaril.Semantics.SparcTso.Axioms.Thms` for the axiomatic account.
+Import `Silmaril.Semantics.Pomset.Thms` for the pomset API,
+`Silmaril.Semantics.SparcTso.Axioms.Thms` for the axiomatic account and
+`Silmaril.Semantics.SparcTso.ProgramOrder.Thms` for the language and its
+program-order denotation.
 [Pomset definitions][pomset-defs] · [Pomset laws][pomset-thms] ·
 [Axioms][axioms-defs] · [Checked example][axioms-thms]
 
@@ -21,6 +23,11 @@ Import `Silmaril.Semantics.Pomset.Thms` for the pomset API and
   the unconditional concatenation.
 * Nothing assumes finiteness except where the paper does. The finite height
   property is stated over each event's predecessor set.
+* Language operators are semantic: `VExp.bin f`, `BExp.rel r` and `BExp.conn f`
+  carry the function they apply to operand values, standing for the paper's
+  open-ended `e₁ ⊙ e₂`. `while` is the constructor `Cmd.whileDo`.
+* The `δ`-identification of program orders is not built into `P_PO`; the sets
+  contain concrete pomsets and are meant up to `Iso`.
 * Deviation: global states are arbitrary partial functions `Loc → Option Val`,
   not finite ones. Axiom Vc reads only the location being read.
 
@@ -35,15 +42,17 @@ slice), **open**.
 | 2 | Lower closure, `∥`, `≤`, finite height, linear pomsets | 1 | `lowerClosure`, `Incomparable`, `le`, `FiniteHeight`, `IsLinear` | done |
 | 3 | §3.2 sequential and parallel composition, `∅`, restriction, deletion | 1 | `seq`, `concat`, `par`, `empty`, `single`, `restrict`, `delete`, `induced`, `relabel` | done |
 | 4 | Laws used implicitly: `∥` comm/assoc/unit, `;` assoc/unit, congruence | 3 | `parComm`, `parAssoc`, `parEmpty`, `emptyPar`, `parCongr`, `concatAssoc`, `concatEmpty`, `emptyConcat`, `concatCongr`, `seqOfFinite`, `seqOfInfinite` | done |
-| 5 | Finite height preserved by compositions | 2, 3 | `FiniteHeight.of_iso/par/concat/seq/induced` | done |
+| 5 | Finite height preserved by compositions | 2, 3 | `FiniteHeight.of_iso/par/concat/seq/induced/omegaSeq` | done |
+| 5a | ω-fold sequential composition (for `I^ω`) | 3 | `omegaConcat`, `omegaSeq` | done |
 | 6 | Lists as linear pomsets; linearisations `Lin(P)` | 1 | `ofList`, `isLinear_ofList`, `IsLinearization` | done (defs) |
 | 7 | Actions `A_w`, `A_r`, `δ`, `A_b`; Def. 2.2 program order | 2 | `SparcTso.Act`, `Act.IsPo`, `ProgramOrder` | done |
 | 8 | Def. 2.3 TSO-consistency, axioms O, Va, Vb, Vc, L, S, F, J | 2, 7 | `AxO` … `AxJ`, `TsoConsistent`, `TsoConsistentSome` | done |
 | 9 | §2.2 example `(x:=2→x=2) ∥ (x:=3→x=3)` | 8 | `Example22.tso`, `tso_not_extends`, `lin_extends`, `lin_not_tso` | done |
 | 10 | Prop. 2.4 one-step extension of a TSO-consistent order | 8 | — | next |
 | 11 | Cor. 2.5 finite program orders extend to total TSO-consistent orders | 10 | — | next |
-| 12 | §3.1 language: `VExp`, `BExp`, `Cmd` | — | — | next |
-| 13 | §3.2 program-order denotation `P_PO` (expressions, commands, `while` with `I^ω`) | 3, 12 | — | open |
+| 12 | §3.1 language: `VExp`, `BExp`, `Cmd` | — | `VExp`, `BExp`, `Cmd` | done |
+| 13 | §3.2 program-order denotation `P_PO` (expressions, commands, `while` with `I^ω`) | 3, 12 | `VExp.ppo`, `BExp.ppo`, `BExp.ppoAt`, `unrollPo`, `unrollOmegaPo`, `Cmd.ppo` | done |
+| 13a | `P_PO(c)` pomsets are program orders (Def. 2.2) | 7, 13 | `Cmd.ppo_programOrder`, `VExp.ppo_programOrder`, `BExp.ppo_programOrder` | done |
 | 14 | `δ`-identification of program orders | 3 | — | open |
 | 15 | §3.3 buffers `β`, `split`, `⊳` (`seqit`), `P_B`, `P_T`, `P_TSO` | 3, 6, 12 | — | open |
 | 16 | §3.3.1 laws of parallel programming (`skip;c ≡ c`, assoc., `if`/`while` unfolding) | 15 | — | open |

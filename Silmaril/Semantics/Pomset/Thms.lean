@@ -104,6 +104,10 @@ theorem FiniteHeight.induced {P : Pomset.{u} L} (S : P.E → Prop) (hP : P.Finit
     (P.induced S).FiniteHeight :=
   Proofs.Semantics.Pomset.finiteHeight_induced S hP
 
+theorem FiniteHeight.omegaSeq {Q : ℕ → Pomset.{u} L} (hQ : ∀ n, (Q n).FiniteHeight) :
+    (omegaSeq Q).FiniteHeight :=
+  Proofs.Semantics.Pomset.finiteHeight_omegaSeq hQ
+
 theorem isLinear_ofList (l : List L) : (ofList l).IsLinear :=
   Proofs.Semantics.Pomset.isLinear_ofList l
 
