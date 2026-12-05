@@ -42,7 +42,7 @@ def project (heap : Heap) : Option Value → Except Error (List Value)
   | some (.tuple address) => heap.tupleFields address
   | some value => .error (.setOperand value)
 
-/-- Host-only allocation from an already prepared optional operand. The
+/-- Allocate from an already prepared optional operand. The
 published cell stores the ordered projection, not a reconstructed hash
 table. No partially built cell is observable on a fault. -/
 def allocate (operand : Option Value) : Meaning Value := fun state =>

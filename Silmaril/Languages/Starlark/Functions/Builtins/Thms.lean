@@ -280,4 +280,11 @@ theorem invokes_iff_invoke (state : State) (id : Builtin) (args : Actual) (out :
   ⟨Proofs.Languages.Starlark.Functions.Builtins.invoke_eq_of_invokes,
     fun h => h ▸ Proofs.Languages.Starlark.Functions.Builtins.invokes_invoke state id args⟩
 
+/-- No constructor error changes the state reached after argument evaluation and
+expansion. In particular neither a rejected call nor a failed member prefix
+allocates a set cell. -/
+theorem invoke_set_error_preserves {state final : State} {args : Actual} {error : Error}
+    (ran : invoke .set args state = .error error final) : final = state :=
+  Proofs.Languages.Starlark.Functions.Builtins.set_error_preserves ((invokes_iff_invoke ..).mpr ran)
+
 end Silmaril.Languages.Starlark.Functions.Builtins

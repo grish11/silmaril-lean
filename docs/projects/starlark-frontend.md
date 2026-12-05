@@ -65,6 +65,14 @@ It emits a normalized declaration for each `def` and a
 normalized `.call` expression for each application. A top-level `pass`
 produces no command. [Module adapter](../../Silmaril/Languages/Starlark/Frontend/Module/Defs.lean)
 
+The default profile is unchanged. To admit the stock `set` binding, pass
+`(profile := { set := true })` to `Frontend.Module.runUtf8` (or to
+`ParsedModule.run` after parsing). The setting follows lexical resolution
+into admitted defaults and function bodies. Local and module bindings still shadow
+`set`, and a reference to the universal produces the same builtin identity
+when called directly or through an alias. See the
+[bounded constructor contract](starlark-builtins.md#opt-in-set-constructor).
+
 ```starlark
 # 雪
 def id(x):
