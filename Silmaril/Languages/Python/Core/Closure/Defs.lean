@@ -171,6 +171,11 @@ inductive StockBuiltin where
   | cellType
   deriving DecidableEq, Repr
 
+def stockScalarStr? : Core.Module.Value → Option Core.Text
+  | .int value => Core.Text.decimal? value
+  | .bool value => some (Core.Text.ofString (if value then "True" else "False"))
+  | .none => some (Core.Text.ofString "None")
+
 /-- Exact stock exception payloads for the checked raise forms. -/
 inductive ExceptionInstance where
   | empty (kind : ExceptionClass)
@@ -181,7 +186,9 @@ inductive ExceptionInstance where
   | invalidEvalSyntax (text : Core.Text) (offset : Nat)
   /-- An AssertionError whose sole argument is a pair of exact strings. -/
   | assertionTextPair (left right : Core.Text)
-  /-- The pinned truth helper retains the live dictionary as its sole argument. -/
+  /-- A single actual scalar argument, including explicit `None`. -/
+  | assertionScalar (argument : Core.Module.Value)
+  /-- A single live dictionary argument, not a snapshot of its entries. -/
   | assertionDictionary (receiver : Core.Module.Dictionary.Object)
   | assertionBooleanPair (left right : Bool)
   | assertionNumericPair (left right : Core.Binary64.NumericOperand)
@@ -200,7 +207,7 @@ def ExceptionInstance.classify : ExceptionInstance → ExceptionClass
   | .text _ => .exception
   | .message kind _ => kind
   | .invalidEvalSyntax .. => .syntaxError
-  | .assertionTextPair .. | .assertionDictionary .. | .assertionBooleanPair .. | .assertionNumericPair ..
+  | .assertionScalar _ | .assertionTextPair .. | .assertionDictionary .. | .assertionBooleanPair .. | .assertionNumericPair ..
   | .assertionListPair .. | .assertionStockClassPair .. | .assertionSetPair .. | .assertionDictionaryPair .. =>
     .assertionError
   | .unchainedStopIteration _ => .stopIteration
@@ -211,6 +218,7 @@ def ExceptionInstance.stockStr? : ExceptionInstance → Option Core.Text
   | .empty _ | .unchainedStopIteration _ => some (Core.Text.ofString "")
   | .text payload => some payload
   | .invalidEvalSyntax .. => some (Core.Text.ofString "invalid syntax (<string>, line 1)")
+  | .assertionScalar argument => stockScalarStr? argument
   | .message .keyError _ | .assertionTextPair .. | .assertionDictionary ..
   | .assertionBooleanPair .. | .assertionNumericPair .. | .assertionListPair .. | .assertionStockClassPair .. | .assertionSetPair .. | .assertionDictionaryPair .. => none
   | .message _ payload => some payload
@@ -1218,12 +1226,17 @@ def assertFailError (message : Core.Text) : RuntimeError :=
 
 /-- The checked stock string conversion is shared by the closure and seeded paths. -/
 def Value.stockStr? : Value → Option Core.Text
-  | .int value => Core.Text.decimal? value
-  | .bool value => some (Core.Text.ofString (if value then "True" else "False"))
   | .text value => some value
-  | .none => some (Core.Text.ofString "None")
   | .exceptionInstance value => value.stockStr?
-  | _ => Option.none
+  | value => value.scalar?.bind stockScalarStr?
+
+/-- Retain a reached assertion message in the existing value profile. Scalars
+keep their exact tags, and a checked dictionary keeps its live reference.
+Unsupported objects are not stringified or admitted as exceptions. -/
+def Value.assertionArgument? (heap : Heap) : Value → Option ExceptionInstance
+  | .text message => some (.message .assertionError message)
+  | .dictionary object => (heap.dictionaryEntries? object).map fun _ => .assertionDictionary object
+  | value => value.scalar?.map ExceptionInstance.assertionScalar
 
 def assertTextContains (needle haystack : Core.Text) : Except RuntimeError Unit :=
   if needle.points <:+: haystack.points then .ok ()

@@ -1950,6 +1950,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
       (⟨.ok (some (name, seededValue value)), [], none⟩, reached)
   | .assertNot operand => (assertOperand space operand false context.heap, context.heap)
   | .assertCall plan => finishGlobalWrites space (observeCallAssertionIn space context plan true)
+  | .assertChainedMessage .. => (⟨.error .unsupported, [], none⟩, context.heap)
   | .assertIntegerBuiltin test => (assertIntegerBuiltin space test, context.heap)
   | .assertBoolIdentity test => (assertBoolIdentity space test, context.heap)
   | .assertListConstruction test => ((evaluateListConstruction space lists test).effect, context.heap)

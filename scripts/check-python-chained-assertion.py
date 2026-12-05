@@ -84,7 +84,7 @@ def main():
     stock = {label: peer['stock'](source) for label, source in cases.items()}
     for label, row in rows.items():
         expected = stock[label]
-        if label in ('pin_8', 'refuse_message'):
+        if label == 'refuse_message':
             assert expected['error'] is None and row['rejected'].endswith('.assertionMessage))'), (label, row)
             continue
         if label.startswith('refuse_'):
@@ -102,13 +102,13 @@ def main():
         else:
             assert result['error'] == error, (label, row, expected)
         assert result['bindings'] == expected['bindings'], (label, row, expected)
-        captured = {'condition', 'condition_once', 'condition_alias_live', 'condition_mismatch',
+        captured = {'pin_8', 'condition', 'condition_once', 'condition_alias_live', 'condition_mismatch',
                     'condition_inner_error', 'condition_noncallable_result', 'condition_fault'}
         assert result['heap'] == ([6, {'tuple': [0]}] if label in captured else []), (label, row)
-        if label in captured - {'condition'}:
+        if label in captured - {'condition', 'pin_8'}:
             assert expected['captures'] == [6] and result['functions']['seen']['captures'] == [0], (label, row)
             assert result['functions']['seen']['tuple'] == 1, row
-        if label.startswith('condition'):
+        if label.startswith('condition') or label == 'pin_8':
             assert row['seeded_error'].endswith('.unsupported'), (label, row)
             calls = [['relay', True]] if label == 'condition_fault' else []
             assert row['seeded_heap'] == [] and row['seeded_calls'] == calls, (label, row)

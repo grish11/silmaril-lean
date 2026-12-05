@@ -126,6 +126,7 @@ inductive Instruction (scope : Scope) where
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
   | tryCalls (plan : ExceptionalTry.Plan (TryStep scope))
   | assertCall (plan : CallAssertionPlan)
+  | assertChainedMessage (test : CallAssertionPlan) (message : String)
   | bindText (name : String) (value : Core.Text)
   | bindDictionary (name : String) (display : List Core.Module.Dictionary.Entry)
   | bindComputedDictionary (name : String) (items : List Argument)
@@ -456,6 +457,10 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
     let some checked := lowerCallAssertion plan | throw .callOperand
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.assertCall checked :: instructions, blocks)
+  | .assertChainedMessage test message :: rest => do
+    let some checked := lowerCallAssertion test | throw .callOperand
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.assertChainedMessage checked message :: instructions, blocks)
   | .assertIntegerBuiltin test :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.assertIntegerBuiltin test :: instructions, blocks)
@@ -832,6 +837,14 @@ def prepareCallAssertion (session : Session) (plan : CallAssertionPlan) : Invoca
   ⟨session.globals, .assert, .running session.heap frame (plan.call.emit left scratch tail) [],
     session.lists, session.classBuilder⟩
 
+/-- Return the actual comparison result without settling a false test yet. -/
+def prepareChainedCondition (session : Session) (test : CallAssertionPlan) : Invocation :=
+  { prepareCallAssertion session test with destination := .discard }
+
+/-- Execute the message's two calls using the same private returned-callee slot. -/
+def prepareAssertionMessage (session : Session) (factory : String) : Invocation :=
+  prepareNativeModuleBody session ((Argument.chainedNullary factory).emit 0 0 (.ret (.read (.local 0))))
+
 /-- Save the outer callable first and evaluate each argument once in source
 order. The scratch slots are private to this frame and use no shared cells. -/
 def prepareNestedCallWith (session : Session) (destination : Core.Module.Functions.Destination)
@@ -918,9 +931,14 @@ inductive TryState (scope : Scope) where
   | calling (invocation : Invocation) (steps : List (TryStep scope)) (phase : TryPhase scope) (freshStop : Bool)
   | done (session : Session) (completion : Completion)
 
+inductive AssertionStage where
+  | condition (messageFactory : String)
+  | message
+
 inductive State (scope : Scope) where
   | ready (session : Session) (instructions : List (Instruction scope))
   | calling (invocation : Invocation) (remaining : List (Instruction scope))
+  | callingAssertion (invocation : Invocation) (stage : AssertionStage) (remaining : List (Instruction scope))
   | trying (progress : TryState scope) (remaining : List (Instruction scope))
   | finished (session : Session) (completion : Completion)
 
@@ -1137,6 +1155,25 @@ def operandFailure : Core.Closure.Failure → Completion
   | .unsupportedCallable => .executorFault .unsupportedCallable
   | .unsupportedClass => .executorFault .unsupportedClass
 
+/-- Start the message only after the comparison returns false. Both phases
+preserve their actual reached session and deliver errors before changing phase. -/
+def settleChainedAssertion {scope : Scope} (stage : AssertionStage) (rest : List (Instruction scope))
+    (observation : Core.Module.Functions.Observation) : State scope :=
+  let reached := observation.residual
+  match observation.completion with
+  | .raised error => .finished reached (.raised error)
+  | .fault error => .finished reached (.executorFault error)
+  | .assertionError => .finished reached .assertionError
+  | .returned value =>
+    match stage, value with
+    | .condition _, .bool true => .ready reached rest
+    | .condition factory, .bool false => .callingAssertion (prepareAssertionMessage reached factory) .message rest
+    | .condition _, _ => .finished reached .scalarProfile
+    | .message, value =>
+      match value.assertionArgument? reached.heap with
+      | some instanceValue => .finished reached (.raised (.raisedInstance instanceValue))
+      | none => .finished reached (.executorFault .unsupportedAssertionMessage)
+
 def bindTuple (session : Session) (name : String) (items : List Core.Closure.GlobalTupleItem)
     (trackClosed : Bool := false) : Except Completion Session :=
   match evaluateTuple session items with
@@ -1300,6 +1337,8 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     | .adjacentKeywordDiscard name value =>
       ([], .calling (session.prepareCall .discard (.readGlobal name) [.literal (.int value)]) rest)
     | .assertCall plan => ([], .calling (prepareCallAssertion session plan) rest)
+    | .assertChainedMessage test message =>
+      ([], .callingAssertion (prepareChainedCondition session test) (.condition message) rest)
     | .nestedCall destination name arguments =>
       ([], .calling (prepareNestedCall session destination name arguments) rest)
     | .chainedCall destination factory inputs arguments =>
@@ -1331,6 +1370,11 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
         | .raised error => .finished observation.residual (.raised error)
         | .assertionError => .finished observation.residual .assertionError
         | .fault fault => .finished observation.residual (.executorFault fault))
+  | .callingAssertion invocation stage rest =>
+    let (log, residual) := invocation.runPrefix table 1
+    (log, match residual.finish? with
+      | none => .callingAssertion residual stage rest
+      | some observation => settleChainedAssertion stage rest observation)
 
 def runPrefix {scope : Scope} (table : CodeTable) : Nat → State scope → List Event × State scope
   | 0, state => ([], state)
