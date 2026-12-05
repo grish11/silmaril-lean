@@ -279,6 +279,60 @@ noncomputable def seqAssoc (P Q R : Pomset.{u} L) : Iso (seq (seq P Q) R) (seq P
     isoTrans (seqOfInfinite _ R hPQ)
       (isoTrans (seqOfInfinite P Q hP) (isoSymm (seqOfInfinite P _ hP)))
 
+/-! ## Unfolding ω-fold sequential composition -/
+
+theorem omegaLt_same (Q : ℕ → Pomset.{u} L) (n : ℕ) (a b : (Q n).E) :
+    omegaLt Q ⟨n, a⟩ ⟨n, b⟩ ↔ (Q n).lt a b := by
+  constructor
+  · rintro (h | ⟨_, h⟩)
+    · exact absurd h (Nat.lt_irrefl n)
+    · exact h
+  · exact fun h => Or.inr ⟨rfl, h⟩
+
+theorem omegaLt_ne (Q : ℕ → Pomset.{u} L) {n m : ℕ} (hnm : n ≠ m) (a : (Q n).E) (b : (Q m).E) :
+    omegaLt Q ⟨n, a⟩ ⟨m, b⟩ ↔ n < m := by
+  constructor
+  · rintro (h | ⟨h, _⟩)
+    · exact h
+    · exact absurd h hnm
+  · exact Or.inl
+
+/-- `Q 0; Q 1; … ≅ Q 0; (Q 1; Q 2; …)`. -/
+def omegaSeqUnfold (Q : ℕ → Pomset.{u} L) :
+    Iso (omegaSeq Q) (seq (Q 0) (omegaSeq fun n => Q (n + 1))) where
+  toEquiv :=
+    { toFun := fun x => match x with
+        | ⟨⟨0, a⟩, _⟩ => ⟨.inl a, Or.inl rfl⟩
+        | ⟨⟨n + 1, a⟩, h⟩ =>
+            ⟨.inr ⟨⟨n, a⟩, fun m hm => h (m + 1) (Nat.succ_lt_succ hm)⟩,
+              Or.inr (h 0 (Nat.succ_pos n))⟩
+      invFun := fun y => match y with
+        | ⟨.inl a, _⟩ => ⟨⟨0, a⟩, fun _ hm => absurd hm (Nat.not_lt_zero _)⟩
+        | ⟨.inr ⟨⟨n, a⟩, h⟩, hf⟩ => ⟨⟨n + 1, a⟩, fun m hm => match m with
+            | 0 => hf.resolve_left Bool.false_ne_true
+            | m + 1 => h m (Nat.lt_of_succ_lt_succ hm)⟩
+      left_inv := by
+        rintro ⟨⟨_ | n, a⟩, h⟩ <;> rfl
+      right_inv := by
+        rintro ⟨a | ⟨⟨n, a⟩, h⟩, hf⟩
+        · rfl
+        · rfl }
+  lt_iff x y := by
+    rcases x with ⟨⟨_ | n, a⟩, hx⟩ <;> rcases y with ⟨⟨_ | m, b⟩, hy⟩
+    · exact (omegaLt_same Q 0 a b).symm
+    · exact ⟨fun _ => (omegaLt_ne Q (Nat.succ_ne_zero m).symm a b).2 (Nat.succ_pos m),
+        fun _ => trivial⟩
+    · exact ⟨False.elim, fun h => absurd ((omegaLt_ne Q (Nat.succ_ne_zero n) a b).1 h)
+        (Nat.not_lt_zero _)⟩
+    · show omegaLt (fun n => Q (n + 1)) ⟨n, a⟩ ⟨m, b⟩ ↔ omegaLt Q ⟨n + 1, a⟩ ⟨m + 1, b⟩
+      by_cases h : n = m
+      · subst h
+        rw [omegaLt_same, omegaLt_same]
+      · rw [omegaLt_ne _ h, omegaLt_ne _ (fun h' => h (Nat.succ.inj h'))]
+        omega
+  label_eq x := by
+    rcases x with ⟨⟨_ | n, a⟩, hx⟩ <;> rfl
+
 /-! ## Finite height and linearity -/
 
 theorem finiteHeight_of_iso {P : Pomset.{u} L} {Q : Pomset.{w} L} (e : Iso P Q)

@@ -2,13 +2,13 @@ module
 
 public import Silmaril.Languages.Starlark.Binary64.Truncation.Defs
 public import Silmaril.Languages.Starlark.Binary64.GeneralFormat.Defs
-public import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Fragments.Defs
 
 @[expose] public section
 
 namespace Silmaril.Languages.Starlark.Lists
 
-open Functions.Builtins (FormatPiece renderFormat)
+open Functions.Builtins (FormatPiece FormatFragment renderFragment packFragments)
 
 inductive PercentMode where
   | literal
@@ -113,13 +113,13 @@ def percentCharacter (value : Value) : Except Error FormatPiece :=
     | some bytes => percentCharacterBytes ⟨bytes⟩
     | none => .error (.percentCharacterType value)
 
-def percentConversion (conversion : UInt8) (value : Value) : Except Error FormatPiece :=
-  if conversion = 115 then renderFormat false value
-  else if conversion = 114 then renderFormat true value
-  else if conversion = 37 then .ok (.byte 37)
-  else if conversion = 99 then percentCharacter value
+def percentConversion (heap : Heap) (conversion : UInt8) (value : Value) : Except Error FormatFragment :=
+  if conversion = 115 then renderFragment heap false value
+  else if conversion = 114 then renderFragment heap true value
+  else if conversion = 37 then .ok (.piece (.byte 37))
+  else if conversion = 99 then (percentCharacter value).map FormatFragment.piece
   else
-    match percentDecimalStyle conversion with
+    (match percentDecimalStyle conversion with
     | some upper => percentFloat conversion upper value
     | none =>
       match percentScientificStyle conversion with
@@ -127,7 +127,7 @@ def percentConversion (conversion : UInt8) (value : Value) : Except Error Format
       | none =>
         match percentGeneralStyle conversion with
         | some upper => percentGeneral conversion upper value
-        | none => percentNumeric conversion value
+        | none => percentNumeric conversion value).map FormatFragment.piece
 
 def percentArguments (heap : Heap) : Value → Except Error (List Value)
   | .tuple address => heap.tupleFields address
@@ -148,7 +148,7 @@ def percentNamed (heap : Heap) (rhs : Value) (key : List UInt8) : Except Error V
     | .error error _ => .error error
   | _ => .error .percentMapping
 
-abbrev PercentTransition := List Value × PercentMode × Option FormatPiece
+abbrev PercentTransition := List Value × PercentMode × Option FormatFragment
 
 /-- A completed named conversion advances the positional index, as in Go.
 Adjacent percent bytes escape without advancing the index. -/
@@ -157,20 +157,20 @@ def advancePercent (heap : Heap) (rhs : Value) (args : List Value) (mode : Perce
   match mode with
   | .literal =>
     if byte = 37 then .ok (args, .percent, none)
-    else .ok (args, .literal, some (.byte byte))
+    else .ok (args, .literal, some (.piece (.byte byte)))
   | .percent =>
-    if byte = 37 then .ok (args, .literal, some (.byte 37))
+    if byte = 37 then .ok (args, .literal, some (.piece (.byte 37)))
     else if byte = 40 then .ok (args, .key [], none)
     else
       match args with
       | [] => .error .percentNotEnough
-      | value :: rest => (fun piece => (rest, .literal, some piece)) <$> percentConversion byte value
+      | value :: rest => (fun piece => (rest, .literal, some piece)) <$> percentConversion heap byte value
   | .key reversed =>
     if byte = 41 then
       (fun value => (args, .named value, none)) <$> percentNamed heap rhs reversed.reverse
     else .ok (args, .key (byte :: reversed), none)
   | .named value =>
-    (fun piece => (args.drop 1, .literal, some piece)) <$> percentConversion byte value
+    (fun piece => (args.drop 1, .literal, some piece)) <$> percentConversion heap byte value
 
 /-- In a trailing positional field, operand availability takes precedence
 over the missing conversion byte. Mapping operands bypass the leftover check. -/
@@ -181,7 +181,7 @@ def finishPercent (rhs : Value) (args : List Value) : PercentMode → Except Err
   | .named _ => .error .percentIncomplete
 
 def scanPercent (heap : Heap) (rhs : Value) : List UInt8 → List Value → PercentMode →
-    List FormatPiece → Except Error (List FormatPiece)
+    List FormatFragment → Except Error (List FormatFragment)
   | [], args, mode, reversed => (fun () => reversed.reverse) <$> finishPercent rhs args mode
   | byte :: rest, args, mode, reversed => do
     let (remaining, next, piece) ← advancePercent heap rhs args mode byte
@@ -190,8 +190,7 @@ def scanPercent (heap : Heap) (rhs : Value) : List UInt8 → List Value → Perc
 def percentQuery (heap : Heap) (template : Array UInt8) (rhs : Value) : Except Error Value := do
   let args ← percentArguments heap rhs
   let pieces ← scanPercent heap rhs template.toList args .literal []
-  checkSequenceSize (pieces.map FormatPiece.size).sum
-  return Value.ofStringBytes (pieces.flatMap FormatPiece.contents).toArray
+  packFragments pieces
 
 def percentAt (template : Array UInt8) (rhs : Value) : Meaning Value :=
   fun state => fromExcept (percentQuery state.heap template rhs) state

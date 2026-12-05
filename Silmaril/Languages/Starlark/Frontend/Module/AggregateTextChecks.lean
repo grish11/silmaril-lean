@@ -49,7 +49,7 @@ byte_edge = repr(['a'*65532])
 public def aggregateTextGlobals : List String :=
   ["empty", "single", "nested", "before", "after", "plain", "depth_edge", "byte_edge"]
 
-/-- Go-only route audit. Checked field planning remains scalar-only. -/
+/-- The same list/tuple spelling in each supported interpolation field. -/
 public def aggregateTextFieldAudit : String := r#"
 value = (['x'],)
 fields = '%s|%r' % (value, value)
@@ -87,9 +87,7 @@ def duplicate():
     return x
 out = note(1, saved_repr)(note(2, duplicate()))
 "#),
-   ("quote_work", setup ++ "s = 'a'*65536\nout = note(1, saved_repr)(note(2, [s, s, s, s, s]))\n"),
-   ("percent_deferred", call "note(1, '%r') % note(2, [0.0])"),
-   ("brace_deferred", call "note(1, '{!s}').format(note(2, (0.0,)))")]
+   ("quote_work", setup ++ "s = 'a'*65536\nout = note(1, saved_repr)(note(2, [s, s, s, s, s]))\n")]
 
 private def checksEffects (value : Lists.Value) (heap : Heap) (frozen : Bool) (trace : List Int) : Bool :=
   match value with
@@ -108,7 +106,6 @@ private def expectedFault (name : String) (frame : State) (error : Error) : Bool
     (frame.bindingValue (globalSlot "bad")).toOption == some (.dict address)
   | "byte_limit", .sequenceSizeLimit 65537 | "depth_limit", .renderDepthLimit
   | "work_limit", .renderWorkLimit | "quote_work", .renderWorkLimit => true
-  | "percent_deferred", .formatValue (.list _) true | "brace_deferred", .formatValue (.tuple _) false => true
   | _, _ => false
 
 private def checkFault (name source : String) : Bool := Id.run do
@@ -134,6 +131,13 @@ set_option maxRecDepth 2048 in
     (published.exports.lookup "events").any (fun v => checksEffects v state.heap true [1, 2, 3]) &&
       state.iterators.isEmpty && (aggregateTextGlobals.zip expected).all (fun (name, text) =>
         published.exports.lookup name == some (.string text))
+  | _ => false
+
+#guard match runUtf8 aggregateTextFieldAudit.toUTF8 with
+  | .ok (.ok published _) =>
+    let field := r#"(["x"],)"#
+    published.exports.lookup "fields" == some (.string (field ++ "|" ++ field)) &&
+      published.exports.lookup "brace" == some (.string (field ++ "|" ++ field ++ "|" ++ field))
   | _ => false
 
 -- Malformed host-provided cells use the same reached address faults as other list/tuple reads.

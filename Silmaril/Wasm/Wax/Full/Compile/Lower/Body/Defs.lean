@@ -31,7 +31,33 @@ namespace Silmaril.Wasm.Wax.Full.Lower
 
 open Target Elab
 
+/-- The text form of an instruction's hints. -/
+def lowerHints (remap : String → String) (h : Hints) : Target.Hints TIdx where
+  branch := h.branch.map (·.value)
+  freq := h.freq.map (·.value)
+  targets := h.targets.map fun t => t.value.map fun (f, p) => (index remap f, p)
+
+def Hints.isEmpty (h : Hints) : Bool := h.branch.isNone && h.freq.isNone && h.targets.isNone
+
+/-- Attach a Wax instruction's hints to the last instruction it lowered to: the head of
+upstream's folded node, where `to_wasm` puts them. -/
+def attachHintsLast (remap : String → String) (h : Hints) (code : List TInstr) :
+    Except String (List TInstr) :=
+  if Hints.isEmpty h then .ok code
+  else match code.reverse with
+    | last :: rest => .ok ((Instr.hinted (lowerHints remap h) last :: rest).reverse)
+    | [] => .error "a hint on an instruction that lowers to nothing"
+
+mutual
+
+/-- Lower one instruction, then attach its hints (`attachHintsLast`). Lanes return their
+code without the instruction's own hints; the dispatcher places them once. -/
 partial def lowerWith (lanes : List LowerLane) (i : TypedInstr) : LowerM (List TInstr) := do
+  let code ← lowerDesc lanes i
+  liftE (attachHintsLast (← read).info.remap i.hints code)
+
+partial def lowerDesc (lanes : List LowerLane) (i : TypedInstr) : LowerM (List TInstr) := do
+  let hooks : LowerHooks := ⟨lowerWith lanes, fun is => do return (← is.mapM (lowerWith lanes)).flatten⟩
   let t ← read
   match i.desc with
   | .int s | .float s => return [← liftE (const (← operandType i) s)]
@@ -61,7 +87,11 @@ partial def lowerWith (lanes : List LowerLane) (i : TypedInstr) : LowerM (List T
   | .get x =>
     match (← get).locals.lookup x.desc with
     | some w => return [.localGet (.id w)]
-    | none => return [.globalGet (index t.info.remap x)]
+    | none =>
+      -- A function used as a value (`ref.func`) is the calls/gc lanes'; a global otherwise.
+      for l in lanes do
+        if let some r ← l.run hooks i then return r
+      return [.globalGet (index t.info.remap x)]
   | .set x op v => do
     let cv ← lowerWith lanes v
     let (store, load) : TInstr × TInstr := match (← get).locals.lookup x.desc with
@@ -114,7 +144,6 @@ partial def lowerWith (lanes : List LowerLane) (i : TypedInstr) : LowerM (List T
     | _, _ => defaultCast v typ
   | .sequence is => return (← is.mapM (lowerWith lanes)).flatten
   | _ => do
-    let hooks : LowerHooks := ⟨lowerWith lanes, fun is => do return (← is.mapM (lowerWith lanes)).flatten⟩
     for l in lanes do
       if let some r ← l.run hooks i then return r
     throw "not lowered yet: no registered lane owns this instruction"
@@ -163,6 +192,8 @@ where
     | .f64 => return ca ++ [.unOp (.f64 .neg)]
     | _ => throw "`-` on a non-numeric value"
 
+
+end
 
 /-- `Func` of `module_`: name the parameters, lower the body, declare the allocated
 locals in allocation order. -/
