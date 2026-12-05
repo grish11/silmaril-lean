@@ -119,3 +119,10 @@ expect = "reject"
 covers = ["wide-add128", "multi-value"]
 error = "Some values remain on the stack: i64"
 note = "Returning add128's two results where one i64 is expected is rejected."
+
+[[case]]
+file = "reject_hint_on_fence.wax"
+expect = "reject"
+error = "An instruction-frequency hint may only prefix a call or a control instruction."
+covers = ["hint-placement", "atomic-fence"]
+note = "A #[freq] hint on atomic::fence() is rejected: the fence is not a call or control instruction."

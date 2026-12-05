@@ -146,3 +146,16 @@ intended = "accept"
 error = 'to_wasm.ml", line 223'
 covers = ["data-drop", "reference-crash"]
 note = "data.drop of a segment declared in a memory block: the reference fails an assertion (exit 125) on a valid program; a candidate should accept it, so this is an expected candidate disagreement."
+
+[[case]]
+file = "lane_fixture.wax"
+expect = "accept"
+covers = ["multi-memory", "memory64", "atomics", "bulk-memory", "table-ops", "simd-memory", "nonzero-indices"]
+note = "Every memory, table and segment used is at a nonzero index (four memories, three tables, two data and two element segments): scalar, narrow-cast, atomic and SIMD lane accesses with offset/align/lane immediates (memory64 offset 2^32, `_` and hex immediates), a store8 of a literal too large for i32, cross-memory and cross-table copy/init, drops, and a local shadowing a memory."
+
+[[case]]
+file = "reject_hint_on_load.wax"
+expect = "reject"
+error = "An instruction-frequency hint may only prefix a call or a control instruction."
+covers = ["hint-placement", "load-store"]
+note = "A #[freq] hint on a memory load is rejected (Validation.check_hints): a load is not a call or control instruction."
