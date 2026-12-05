@@ -154,16 +154,18 @@ Published ahead of the proofs so that parallel work can target it.
   same convention as global states. The footprint is an inductive predicate on
   `(P, Λ, σ, τ)` with the rules Act, Seq and Par, and `Γ(P)` uses
   `Pomset.IsLinearization` of `P ∥ Buf.pomset L`.
-* **Planned TSO bridge** under `Silmaril/X86/MemoryModel/SparcTso/`, importing
-  `Silmaril.Semantics.SparcTso.Buffered.Thms`, the §3.4 module, and
-  `Silmaril.X86.MemoryModel.Tso.Defs`. Buffer writes correspond to `Step.store`,
-  global writes to `Flush`, reads to `Step.load`, and `split` to a thread's
-  `Flushes`.
+* **FIFO TSO bridge** in `Silmaril.X86.MemoryModel.SparcTsoFifo.{Defs,Thms}`
+  (see below). Its header imports `Silmaril.Semantics.SparcTso.Buffered.Thms` and
+  `Silmaril.X86.MemoryModel.Tso.Defs`; its proofs also use
+  `Silmaril.X86.MemoryModel.SparcTso.Thms` (`lookup_eq_readBuffer`). It does not
+  use the §3.4 footprints. The next step relates `ReadsShared` for a
+  single-thread linearisation to `PomsetFootprint.pomsetFp`/`Gamma` with no
+  environment slots.
 
 ## Bridges to existing models
 
-The SC bridge is checked. For the FIFO model only `lookup_eq_readBuffer` above is
-checked so far; the rest is planned.
+The SC and operational FIFO bridges are checked; the axiomatic x86-TSO bridge is
+open.
 
 * **SC** (done for finite program orders and traces). [`Silmaril.X86.MemoryModel.SparcTsoSC`][sc-thms]
   relates Def. 2.3 to the SC heap step `Silmaril.Memory.SC.Step` (re-exported by
@@ -202,12 +204,49 @@ checked so far; the rest is planned.
   unrollings, termination); relating `Exec(p)` of §3.4 to SC runs of `p`; and Track A / TreeSC traces of `Silmaril.Logic.BrookesSC`, whose
   `Concrete.Store.step` is a separate SC store with mutexes and per-cell value
   types (not yet related). Neither the axioms nor `SC.Step` has read-modify-write.
-* **Operational FIFO TSO.** Per-thread FIFO buffers in
-  `Silmaril.X86.MemoryModel.Tso.State` with `Flush` and `WeakStep` correspond to
-  the paper's `split`-based buffer lists. The planned bridge relates linearisations
-  of executable TSO pomsets to `Concurrent WeakStep` runs of the same threads.
-  The paper's fork and join flushes have no direct counterpart in the two-thread
-  `Concurrent` interface.
+* **Operational FIFO TSO** ([definitions][fifo-defs], [theorems][fifo-thms]).
+  A TSO action of thread `t` is a transition of the word-granular machine
+  `Silmaril.X86.MemoryModel.Tso`: `x̄ := v` is `Step` with `store t x v`, `x = v`
+  is `Step` with `load t x v`, `x := v` is a `Flush` of `t`'s oldest entry, and
+  `δ` is no transition (`tstep_*_iff`, `flush_iff`). These are theorems about
+  `ActStep`, which is defined without the machine relations.
+  * Machine runs. `exec_iff` characterises the runs of thread-tagged traces:
+    per-thread buffer runs (`BufRun`, the `P_B` read clause), reads that find
+    nothing buffered see shared memory (`ReadsShared`), and the final memory
+    applies the global writes in order. `weak_of_tagged` and `tagged_of_weak`
+    project to and lift from fence-free `WeakStep` runs. `concurrent_of_tagged`
+    gives `Concurrent` outcomes, and `bufRun_fifo` the FIFO equation
+    `L ++ buffered = flushed ++ L'`.
+  * Denotations. For commands without `∥`, every linearisation of every pomset of
+    `P_T_L(c)` with result buffer `L'` is a buffer run from `L` to `L'`
+    (`Cmd.pt_bufSound`). The same holds for expressions, whose binary operators
+    fork and join. `I^ω` has no linearisation (`unrollOmegaTso_not_lin`).
+    `exec_of_pt` runs such a linearisation on any thread whose buffer is `L`,
+    provided its reads that find nothing buffered see shared memory
+    (`ReadsShared`); the run ends with buffer `L'` and memory `applyWrites`.
+    `exists_exec_of_pt_iff` shows that condition is the only obstruction.
+  * Fork and join. `exec_forkJoin` takes the parts of the `∥` clause: sides
+    `(Pᵢ, []) ∈ P_T_[](cᵢ)` with linearisations `Λᵢ`, and an interleaving of them.
+    Then the parent's flush followed by that interleaving, on fresh threads with
+    empty buffers and under `ReadsShared`, runs and ends with all buffers empty.
+    The thread identities are the bridge's choice, since `P_B(c₁ ∥ c₂)` is the
+    untagged `L;(P₁ ∥ P₂)`. Open: that every linearisation of `L;(P₁ ∥ P₂)` has
+    this shape (a `lin_par` lemma), and commands with `∥` below the top level.
+  * Checked examples (`Examples.*`). `x := 1` (`δ → x̄:=1 → x:=1`) runs and
+    observes one store. The §3.3 example forwards `x = 3`, and after flushing
+    `x := 3` the machine run of `x = v` exists exactly for `v = 3`, though the
+    denotation allows any `v`. Store buffering is a tagged machine run (no
+    pomset involved) and reproduces `store_buffering_allowed` through
+    `concurrent_of_tagged`.
+  * Scope. These results are operational soundness of the denotation: every
+    linearisation of a `P_T` pomset is a run of the machine, subject to
+    `ReadsShared`. The command-level converse is not claimed: that every machine
+    run of a command is a linearisation of one of its pomsets. It needs an
+    operational reading of `Cmd`, and `exec_tag_iff` states what it must produce.
+    The footprint-validated executions `Exec(P)` of §3.4 are not yet related to
+    `ReadsShared`.
+  * Not covered: fences (`FCmd` of §3.5 is not bridged), locked RMW and byte-granular `XState`,
+    and infinite executions.
 * **Axiomatic x86-TSO.** `Silmaril.X86.MemoryModel.Axiomatic` uses `rf`/`co`
   candidates; relating it to Def. 2.3 is open.
 
@@ -220,3 +259,5 @@ checked so far; the rest is planned.
 [buffered-thms]: ../../Silmaril/Semantics/SparcTso/Buffered/Thms.lean
 [sc-concurrent]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/Concurrent/Thms.lean
 [sc-ppo]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/ProgramOrder/Thms.lean
+[fifo-defs]: ../../Silmaril/X86/MemoryModel/SparcTsoFifo/Defs.lean
+[fifo-thms]: ../../Silmaril/X86/MemoryModel/SparcTsoFifo/Thms.lean
