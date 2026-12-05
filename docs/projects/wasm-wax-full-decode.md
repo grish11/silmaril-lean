@@ -509,3 +509,20 @@ cannot reproduce.
    decoder's own readers. `readU` and `readS` use the algorithm of
    `Binary.Core.Decode.readU`/`readS`, whose grammar soundness is proved separately in
    `Binary/Core/Decode/Leb.lean`.
+
+## The decompiler's byte entry
+
+`Decode/Bridge/Thms` composes the module readback with T7's codec bridge
+(`Bridge.Codec`). The decompiler's byte entry `Bridge.decodeTarget`, like the decompiler's
+input stage, reads bytes with the certified Core decoder, which drops every custom section.
+`decodeModule_encodeChecked`: on the bytes of `encodeChecked o`, under the writer bounds of
+`decodeModule_outputBytes_code`:
+- the Wax reader returns exactly `o.payload` (`toCoreModule` rejects type names, so
+  `Norm.recType` is the identity there: `types_norm_of_toCoreModule`), its Core projection
+  is the checked module `m`, and it also returns `Norm.metadata o` and `Norm.encoding` with no
+  flags;
+- with core framing, the Core decoder returns `m`, and `decodeTarget` returns exactly
+  `toTarget m`.
+
+This is a composition, not decompiler reconstruction. Bytes the Wax writer did not
+produce are outside it. With compact-import framing only the Wax-reader half applies.
