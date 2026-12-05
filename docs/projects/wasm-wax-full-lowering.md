@@ -910,8 +910,12 @@ Every invocation is checked before it is classified:
 - a `-D` configuration both compilers reject must be pinned in `EXPECT_BOTH_REJECT`
   (empty now), and a stale pin fails.
 
-`scripts/test_wax_text_stitch.py` (CI `helpers`) pins this classification with fake
-compilers. The results:
+The resource-limit fixtures (`LIMITS`) go through the same checks: their truncation
+warning is read from the same classified invocation, and an unbalanced output is a
+failure, not a crash of the script. `scripts/test_wax_text_stitch.py` (CI `helpers`)
+pins this classification with fake compilers, for the fixtures and for `LIMITS`: a
+crashing candidate, a reference success without output, unbalanced output, and (where
+`wasm-tools` is fetched) a normalization error. The results:
 - **The reference commutes on all 30 assignments** of the thirteen fixtures it accepts
   without `-D`: its stitched output, resolved, equals its `-D` compile. This is an
   observation on these fixtures, not a property of Wax or of upstream in general. `REFERENCE_NONCOMMUTING`, where a non-commuting
@@ -952,9 +956,13 @@ three variables:
   specialization;
 - complementary configurations give different modules.
 
-Two configurations are also pinned as plain WAT. A checked lemma, that equal collected
-outcome vectors give equal rewritten and specialized modules, is follow-up: the
-traversal is `partial`, so the proof needs a structural restatement first.
+Two configurations are also pinned as plain WAT. This is a **finite regression** on one
+fixture: it checks observable results in eight configurations and proves nothing about
+other modules. The **structural lemma** is separate follow-up work. It would show that
+equal collected outcome vectors give equal rewritten and specialized modules, for every
+module. The traversal is `partial`, so the proof needs a structural restatement of
+`mapModuleM` first. Until then, the deduplication of configurations by outcome vector
+rests on that unproved property, not on this regression.
 
 **Diagnostic precedence and reachability**, differential-checked against `wax` v0.3.0 in
 all three modes: `-f wat`, `-f wat --desugar` and `-f wasm` (`Pipeline.Tests` pins one

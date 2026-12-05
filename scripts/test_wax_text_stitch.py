@@ -31,10 +31,14 @@ FAKES = {
     "unclassified": 'echo "warning: x" >&2; exit 1',
     "ref_reject": 'printf "Error:\\n  type mismatch\\n" >&2; exit 128',
     "ref_exit1": "exit 1",
+    "bogus": 'for a; do out=$a; done; echo "(func (bogus" > "$out"',
+    "invalid": 'for a; do out=$a; done; echo "(func (result i32) i64.const 1)" > "$out"',
 }
 
 
-class InvokeTests(unittest.TestCase):
+class Fakes(unittest.TestCase):
+    """Writes the fake executables once per test class."""
+
     @classmethod
     def setUpClass(cls):
         cls.dir = tempfile.TemporaryDirectory()
@@ -52,6 +56,8 @@ class InvokeTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.dir.cleanup()
 
+
+class InvokeTests(Fakes):
     def invoke(self, fake, candidate=True):
         with tempfile.TemporaryDirectory() as d:
             # A stale output from an earlier invocation must not count.
@@ -90,12 +96,35 @@ class InvokeTests(unittest.TestCase):
             self.invoke("ref_exit1", candidate=False)
 
 
+class LimitsTests(Fakes):
+    """`limits` (the resource-limit fixtures) through the same invocation checks."""
+
+    def limits(self, wax, cand, wasm_tools="/nonexistent/wasm-tools"):
+        msgs = []
+        stitch.limits(self.exe[wax], wasm_tools, self.exe[cand], msgs.append)
+        return msgs
+
+    def test_crashing_candidate_fails_every_limit(self):
+        msgs = self.limits("writes", "crash")
+        self.assertEqual(len(msgs), len(stitch.LIMITS))
+        self.assertTrue(all("signal" in m for m in msgs), msgs)
+
+    def test_unbalanced_output_fails_without_crashing(self):
+        msgs = self.limits("bogus", "bogus")
+        self.assertTrue(any("conjunction13" in m and "unbalanced" in m for m in msgs), msgs)
+
+    def test_reference_success_without_output_fails(self):
+        msgs = self.limits("silent", "writes")
+        self.assertEqual(len(msgs), len(stitch.LIMITS))
+        self.assertTrue(all("without writing" in m for m in msgs), msgs)
+
+
 WASM_TOOLS = os.path.join(os.environ.get("SIL_TOOLS", os.path.expanduser("~/.cache/silmaril-tools")),
                           "wasm-tools-1.262.0", "wasm-tools")
 
 
 @unittest.skipUnless(os.path.isfile(WASM_TOOLS), "pinned wasm-tools not fetched")
-class NormalizeTests(unittest.TestCase):
+class NormalizeTests(Fakes):
     def normalize(self, text):
         with tempfile.TemporaryDirectory() as d:
             return stitch.normalize(WASM_TOOLS, text, d, "case")
@@ -107,6 +136,11 @@ class NormalizeTests(unittest.TestCase):
     def test_invalid_module_is_a_failure(self):
         with self.assertRaisesRegex(stitch.Failure, "validate failed"):
             self.normalize("(func (result i32) i64.const 1)")
+
+    def test_limits_normalize_error_fails(self):
+        msgs = []
+        stitch.limits(self.exe["invalid"], WASM_TOOLS, self.exe["invalid"], msgs.append)
+        self.assertTrue(any("conjunction13" in m and "validate failed" in m for m in msgs), msgs)
 
     def test_empty_is_the_empty_module(self):
         self.assertEqual(self.normalize("\n"), self.normalize("(module)"))

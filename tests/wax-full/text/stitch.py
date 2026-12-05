@@ -137,17 +137,21 @@ def parse(text):
         if t == "(":
             stack.append([])
         elif t == ")":
+            if len(stack) == 1:
+                raise Failure("unbalanced parentheses in a compiler's output")
             node = stack.pop()
             stack[-1].append(node)
         else:
             stack[-1].append(t)
-    assert len(stack) == 1, "unbalanced parentheses"
+    if len(stack) != 1:
+        raise Failure("unbalanced parentheses in a compiler's output")
     return stack[0]
 
 
 def cond_value(c, rho):
     if isinstance(c, str):
-        assert c.startswith("$"), c
+        if not c.startswith("$") or c[1:] not in rho:
+            raise Failure(f"condition {c!r} is not one of the fixture's variables")
         return rho[c[1:]]
     op, *args = c
     if op == "not":
@@ -156,7 +160,7 @@ def cond_value(c, rho):
         return all(cond_value(a, rho) for a in args)
     if op == "or":
         return any(cond_value(a, rho) for a in args)
-    raise ValueError(f"condition {c!r} is not boolean")
+    raise Failure(f"condition {c!r} is not boolean")
 
 
 def resolve(nodes, rho):
@@ -233,8 +237,9 @@ class Outcome:
     """One compiler invocation: `kind` is `accept` (with `text`, freshly written),
     `reject`, or for the candidate `unsupported` (with its exact `line`)."""
 
-    def __init__(self, kind, text=None, line=None, detail=""):
+    def __init__(self, kind, text=None, line=None, detail="", stderr=""):
         self.kind, self.text, self.line, self.detail = kind, text, line, detail
+        self.stderr = stderr
 
 
 def invoke(tool, exe, path, args, d, name, candidate):
@@ -251,7 +256,7 @@ def invoke(tool, exe, path, args, d, name, candidate):
     if r.returncode == 0:
         if not os.path.isfile(out):
             raise Failure(f"{what}: exit 0 without writing {name}.wat")
-        return Outcome("accept", text=open(out).read())
+        return Outcome("accept", text=open(out).read(), stderr=r.stderr)
     if candidate:
         lines = r.stderr.splitlines()
         if r.returncode != CANDIDATE_DIAGNOSTIC or r.stdout or len(lines) != 1:
@@ -264,7 +269,7 @@ def invoke(tool, exe, path, args, d, name, candidate):
         raise Failure(f"{what}: unclassified diagnostic {lines[0]!r}")
     if r.returncode != REFERENCE_DIAGNOSTIC:
         raise Failure(f"{what}: undocumented exit code {r.returncode}")
-    return Outcome("reject", detail=first_line(r))
+    return Outcome("reject", detail=first_line(r), stderr=r.stderr)
 
 
 def first_line(r):
@@ -305,10 +310,9 @@ def limits(wax, wasm_tools, cand, fail):
             with open(path, "w") as f:
                 f.write(src)
             try:
-                ref_out = f"{d}/rw.wat"
-                rr = run(wax, path, "-f", "wat", "--unfold", "-o", ref_out)
-                warned = TRUNCATED in rr.stdout + rr.stderr
+                # One classified invocation each: the warning is read from the same run.
                 r = invoke("reference", wax, path, ["-f", "wat", "--unfold"], d, "rw", False)
+                warned = TRUNCATED in r.stderr
                 c = invoke("candidate", cand, path, ["-f", "wat"], d, "cw", True)
                 if r.kind != "accept":
                     fail(f"{name}: the reference rejects: {r.detail}")
@@ -331,7 +335,7 @@ def limits(wax, wasm_tools, cand, fail):
                             fail(f"{name}: stitched outputs differ under {rho}")
                     print(f"{name}: both accept; stitched outputs agree under {len(rhos)} assignments")
             except Failure as e:
-                fail(str(e))
+                fail(f"{name}: {e}")
 
 
 def check_fixture(fx, vars_, wax, wasm_tools, cand, fail, seen_noncommuting, seen_rejects):
@@ -429,7 +433,7 @@ def main():
         try:
             check_fixture(fx, vars_, wax, wasm_tools, cand, fail, seen_noncommuting, seen_rejects)
         except Failure as e:
-            fail(str(e))
+            fail(f"{fx}: {e}")
     limits(wax, wasm_tools, cand, fail)
     for k in set(REFERENCE_NONCOMMUTING) - seen_noncommuting:
         fail(f"{k}: REFERENCE_NONCOMMUTING entry not exercised")
