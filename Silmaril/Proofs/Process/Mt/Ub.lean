@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Process.Mt.Ub.Defs
 public import Silmaril.Process.Mt.Refine.Thms
+public import Silmaril.Prelude.UB.Thms
 
 /-!
 # Proofs: explicit UB for multithreaded process models
@@ -222,6 +223,32 @@ theorem lwp_pullback {S : USys α} {T : USys β} (h : USys.Hom S T) (hl : h.Lock
     obtain ⟨b', hb', r'⟩ := hl r ha'
     exact ⟨b', r', hs b' hb'⟩
 
+theorem erase_toU {S : FSys α} : S.toU.erase = S := by
+  obtain ⟨step, fault⟩ := S
+  simp [USys.erase, FSys.toU]
+
+theorem not_twp_stuck {S : FSys α} {Q : α → Prop} {a : α} (hs : ∀ b, ¬ S.step a b)
+    (hq : ¬ Q a) : ¬ S.Twp Q a := by
+  intro h; cases h with
+  | done h => exact hq h
+  | step _ hp _ => exact hp.elim fun b hb => hs b hb
+
+theorem safe_iff_erase {S : USys α} {a : α} :
+    S.Safe a ↔ ∀ b, S.Reach a b → ¬ S.erase.fault b :=
+  ⟨fun h b hb hf => hf.elim (h b hb).1 (h b hb).2, fun h b hb => ⟨fun hf => h b hb (.inl hf),
+    fun hu => h b hb (.inr hu)⟩⟩
+
+/-- Erasure of arrows is not surjective: an ordinary arrow may send a UB state to a fault. -/
+theorem erase_not_surj :
+    ∃ (S T : USys Unit) (f : FSys.Hom S.erase T.erase), ∀ g : USys.Hom S T, g.erase ≠ f := by
+  refine ⟨⟨⟨fun _ _ => False, fun _ => False⟩, fun _ => True⟩,
+    ⟨⟨fun _ _ => False, fun _ => True⟩, fun _ => False⟩,
+    ⟨fun _ _ => True, fun _ (hs : False) => hs.elim, fun _ _ => Or.inl trivial⟩, fun g hg => ?_⟩
+  have hR : g.R () () := by
+    have : g.erase.R = fun _ _ => True := congrArg FSys.Hom.R hg
+    exact this ▸ trivial
+  exact g.ub hR trivial
+
 /-- The two systems of the stuttering counterexample. -/
 def loopS : USys Unit := ⟨⟨fun _ _ => True, fun _ => False⟩, fun _ => False⟩
 
@@ -334,6 +361,61 @@ theorem ub_sim {U V : UIsaU γ} {Ok : PlainCond} {N : MemSys} {u : UIsaU.Hom U V
   · simp [TRec.map, hr, TSt.map]
   · rw [h.view hms, hg]
     exact u.ub hub
+
+theorem isUB_toUB {σ : Type} (o : UOutU σ γ) : Silmaril.IsUB o.toUB ↔ o.isUB = true := by
+  cases o
+  · exact ⟨fun h => (Silmaril.UB.not_isUB_ok _ h).elim, nofun⟩
+  · exact ⟨fun _ => rfl, fun _ => Silmaril.UB.isUB_ub⟩
+
+theorem mtStep_congr {σ : Type} {s₁ s₂ : Nat → σ → Memory → γ → UOut σ γ → Prop}
+    {e : γ → Option Nat} (h : ∀ t s m g o, s₁ t s m g o ↔ s₂ t s m g o) {C C' : MtCfg σ γ M.S} :
+    MtStep ⟨σ, s₁, e⟩ M P base C C' ↔ MtStep ⟨σ, s₂, e⟩ M P base C C' := by
+  obtain rfl : s₁ = s₂ := by funext t s m g o; exact propext (h t s m g o)
+  rfl
+
+theorem mtReach_congr {σ : Type} {s₁ s₂ : Nat → σ → Memory → γ → UOut σ γ → Prop}
+    {e : γ → Option Nat} (h : ∀ t s m g o, s₁ t s m g o ↔ s₂ t s m g o) {C C' : MtCfg σ γ M.S} :
+    MtReach ⟨σ, s₁, e⟩ M P base C C' ↔ MtReach ⟨σ, s₂, e⟩ M P base C C' := by
+  obtain rfl : s₁ = s₂ := by funext t s m g o; exact propext (h t s m g o)
+  rfl
+
+theorem mtFault_congr {σ : Type} {s₁ s₂ : Nat → σ → Memory → γ → UOut σ γ → Prop}
+    {e : γ → Option Nat} (h : ∀ t s m g o, s₁ t s m g o ↔ s₂ t s m g o) {C : MtCfg σ γ M.S} :
+    MtFault ⟨σ, s₁, e⟩ M P C ↔ MtFault ⟨σ, s₂, e⟩ M P C := by
+  obtain rfl : s₁ = s₂ := by funext t s m g o; exact propext (h t s m g o)
+  rfl
+
+theorem reach_mt_erase {U : UIsaU γ} :
+    MtReach U.erase M P base = MtReach U.toUIsa M P base := by
+  have h : MtStep U.erase M P base = MtStep U.toUIsa M P base := by
+    funext C C'; exact propext mtStep_erase
+  exact congrArg Relation.ReflTransGen h
+
+theorem safe_erase {U : UIsaU γ} {C : MtCfg U.St γ M.S} :
+    (mtUSys U M P base).Safe C ↔ ∀ C', MtReach U.erase M P base C C' → ¬ MtFault U.erase M P C' := by
+  rw [safe_iff_erase, mtUSys_erase, reach_mt_erase]; rfl
+
+theorem twp_mt_erase {U : UIsaU γ} {Q : MtCfg U.St γ M.S → Prop} {C : MtCfg U.St γ M.S} :
+    (mtUSys U M P base).Twp Q C ↔ (mtSys U.erase M P base).Twp (fun D => Q D ∧ ¬ MtUB U M D) C := by
+  rw [twp_erase, mtUSys_erase]; rfl
+
+theorem erase_forgets :
+    ∃ U V : UIsaU γ, U.erase = V.erase ∧ (∀ t s m g, U.ub t s m g .unsupported) ∧
+      ∀ t s m g ρ, ¬ V.ub t s m g ρ := by
+  refine ⟨⟨⟨Unit, fun _ _ _ _ _ => False, fun _ => none⟩, fun _ _ _ _ _ => True⟩,
+    ⟨⟨Unit, fun _ _ _ _ o => o = .stop, fun _ => none⟩, fun _ _ _ _ _ => False⟩, ?_,
+    fun _ _ _ _ => trivial, fun _ _ _ _ _ h => h⟩
+  simp only [UIsaU.erase, UIsa.mk.injEq, heq_eq_eq, true_and, and_true]
+  funext t s m g o
+  simpa using fun _ => ⟨UbReason.unsupported⟩
+
+theorem twp_mt_toU {U : UIsa γ} {Q : MtCfg U.St γ M.S → Prop} {C : MtCfg U.St γ M.S} :
+    (mtUSys U.toU M P base).Twp Q C ↔ (mtSys U M P base).Twp Q C := by
+  rw [mtUSys_toU]; exact twp_toU
+
+theorem lwp_mt_toU {U : UIsa γ} {Q : MtCfg U.St γ M.S → Prop} {C : MtCfg U.St γ M.S} :
+    (mtUSys U.toU M P base).Lwp Q C ↔ (mtSys U M P base).Lwp Q C := by
+  rw [mtUSys_toU]; exact lwp_toU
 
 end
 

@@ -143,14 +143,11 @@ theorem toU_ub {S : FSys α} {a : α} : ¬ S.toU.ub a := id
 theorem no_ub_of_hom_toU {S : USys α} {T : FSys β} (h : USys.Hom S T.toU) {a : α} {b : β}
     (r : h.R a b) : ¬ S.ub a := fun hu => h.ub r hu
 
-theorem erase_toU {S : FSys α} : S.toU.erase = S := by
-  obtain ⟨step, fault⟩ := S
-  simp [USys.erase, FSys.toU]
+theorem erase_toU {S : FSys α} : S.toU.erase = S := Silmaril.Proofs.Process.Mt.Ub.erase_toU
 
 theorem safe_iff_erase {S : USys α} {a : α} :
     S.Safe a ↔ ∀ b, S.Reach a b → ¬ S.erase.fault b :=
-  ⟨fun h b hb hf => hf.elim (h b hb).1 (h b hb).2, fun h b hb => ⟨fun hf => h b hb (.inl hf),
-    fun hu => h b hb (.inr hu)⟩⟩
+  Silmaril.Proofs.Process.Mt.Ub.safe_iff_erase
 
 /-- **Safety and UB freedom pull back** along an arrow. -/
 theorem USys.Hom.safe_pullback {S : USys α} {T : USys β} (h : USys.Hom S T) {a : α} {b : β}
@@ -206,10 +203,8 @@ theorem lwp_ub {S : USys α} {Q : α → Prop} {a : α} (hu : S.ub a) : ¬ S.Lwp
 
 /-- A stuck state outside `Q` does not satisfy the total WP. -/
 theorem not_twp_stuck {S : FSys α} {Q : α → Prop} {a : α} (hs : ∀ b, ¬ S.step a b)
-    (hq : ¬ Q a) : ¬ S.Twp Q a := by
-  intro h; cases h with
-  | done h => exact hq h
-  | step _ hp _ => exact hp.elim fun b hb => hs b hb
+    (hq : ¬ Q a) : ¬ S.Twp Q a :=
+  Silmaril.Proofs.Process.Mt.Ub.not_twp_stuck hs hq
 
 /-- The existing `SMust` holds vacuously at a stuck, fault-free state. -/
 theorem smust_stuck {S : FSys α} {Q : α → Prop} {a : α} (hs : ∀ b, ¬ S.step a b)
@@ -326,33 +321,22 @@ instance embed_full : embed.Full where
   map_surjective g := ⟨g.toHom, USys.Hom.ext rfl⟩
 
 instance eraseF_faithful : eraseF.Faithful where
-  map_injective {X Y} _ _ e := USys.Hom.ext (by
-    have h := congrArg (fun f : FSys.Hom (X.sys.erase) (Y.sys.erase) => f.R) e
-    exact h)
+  map_injective {X Y} _ _ e :=
+    USys.Hom.ext (by have h := congrArg (fun f : FSys.Hom X.sys.erase Y.sys.erase => f.R) e; exact h)
 
 /-- **Erasure is not full**: an ordinary arrow may map a UB state to a fault. -/
-theorem eraseF_not_full : ¬ eraseF.Full := by
-  intro hF
-  let X : UModel := ⟨Unit, ⟨⟨fun _ _ => False, fun _ => False⟩, fun _ => True⟩⟩
-  let Y : UModel := ⟨Unit, ⟨⟨fun _ _ => False, fun _ => True⟩, fun _ => False⟩⟩
-  let f : FSys.Hom X.sys.erase Y.sys.erase :=
-    ⟨fun _ _ => True, fun _ (hs : False) => hs.elim, fun _ _ => Or.inl trivial⟩
-  obtain ⟨g, hg⟩ := hF.map_surjective (X := X) (Y := Y) f
-  have hR : g.R () () := by
-    have : (eraseF.map g).R = f.R :=
-      congrArg (fun h : FSys.Hom X.sys.erase Y.sys.erase => h.R) hg
-    exact this ▸ trivial
-  exact g.ub hR trivial
+theorem eraseF_not_full : ¬ eraseF.Full := fun hF =>
+  let ⟨S, T, f, hf⟩ := Silmaril.Proofs.Process.Mt.Ub.erase_not_surj
+  let ⟨g, hg⟩ := hF.map_surjective (X := ⟨Unit, S⟩) (Y := ⟨Unit, T⟩) f
+  hf g hg
 
 /-! ## Multithreaded processes -/
 
 section
 variable {γ : Type} {M : MemSys} {P : PrimTable γ} {base : Base γ}
 
-theorem UOutU.isUB_toUB {σ : Type} (o : UOutU σ γ) : Silmaril.IsUB o.toUB ↔ o.isUB = true := by
-  cases o
-  · exact ⟨fun h => (Silmaril.UB.not_isUB_ok _ h).elim, nofun⟩
-  · exact ⟨fun _ => rfl, fun _ => Silmaril.UB.isUB_ub⟩
+theorem UOutU.isUB_toUB {σ : Type} (o : UOutU σ γ) : Silmaril.IsUB o.toUB ↔ o.isUB = true :=
+  Silmaril.Proofs.Process.Mt.Ub.isUB_toUB o
 
 /-- `MtStep` reads the ISA only at outcomes other than `stop`. -/
 theorem mtStep_mono {U : UIsa γ} {s₂ : Nat → U.St → Memory → γ → UOut U.St γ → Prop}
@@ -363,21 +347,18 @@ theorem mtStep_mono {U : UIsa γ} {s₂ : Nat → U.St → Memory → γ → UOu
 
 theorem mtStep_congr {σ : Type} {s₁ s₂ : Nat → σ → Memory → γ → UOut σ γ → Prop}
     {e : γ → Option Nat} (h : ∀ t s m g o, s₁ t s m g o ↔ s₂ t s m g o) {C C' : MtCfg σ γ M.S} :
-    MtStep ⟨σ, s₁, e⟩ M P base C C' ↔ MtStep ⟨σ, s₂, e⟩ M P base C C' := by
-  obtain rfl : s₁ = s₂ := by funext t s m g o; exact propext (h t s m g o)
-  rfl
+    MtStep ⟨σ, s₁, e⟩ M P base C C' ↔ MtStep ⟨σ, s₂, e⟩ M P base C C' :=
+  Silmaril.Proofs.Process.Mt.Ub.mtStep_congr h
 
 theorem mtReach_congr {σ : Type} {s₁ s₂ : Nat → σ → Memory → γ → UOut σ γ → Prop}
     {e : γ → Option Nat} (h : ∀ t s m g o, s₁ t s m g o ↔ s₂ t s m g o) {C C' : MtCfg σ γ M.S} :
-    MtReach ⟨σ, s₁, e⟩ M P base C C' ↔ MtReach ⟨σ, s₂, e⟩ M P base C C' := by
-  obtain rfl : s₁ = s₂ := by funext t s m g o; exact propext (h t s m g o)
-  rfl
+    MtReach ⟨σ, s₁, e⟩ M P base C C' ↔ MtReach ⟨σ, s₂, e⟩ M P base C C' :=
+  Silmaril.Proofs.Process.Mt.Ub.mtReach_congr h
 
 theorem mtFault_congr {σ : Type} {s₁ s₂ : Nat → σ → Memory → γ → UOut σ γ → Prop}
     {e : γ → Option Nat} (h : ∀ t s m g o, s₁ t s m g o ↔ s₂ t s m g o) {C : MtCfg σ γ M.S} :
-    MtFault ⟨σ, s₁, e⟩ M P C ↔ MtFault ⟨σ, s₂, e⟩ M P C := by
-  obtain rfl : s₁ = s₂ := by funext t s m g o; exact propext (h t s m g o)
-  rfl
+    MtFault ⟨σ, s₁, e⟩ M P C ↔ MtFault ⟨σ, s₂, e⟩ M P C :=
+  Silmaril.Proofs.Process.Mt.Ub.mtFault_congr h
 
 /-- **The erased process has exactly the explicit process's steps.** -/
 theorem mtStep_erase {U : UIsaU γ} {C C' : MtCfg U.St γ M.S} :
@@ -393,33 +374,26 @@ theorem mtUSys_erase {U : UIsaU γ} : (mtUSys U M P base).erase = mtSys U.erase 
   Silmaril.Proofs.Process.Mt.Ub.mtUSys_erase
 
 theorem reach_mt_erase {U : UIsaU γ} :
-    MtReach U.erase M P base = MtReach U.toUIsa M P base := by
-  have h : MtStep U.erase M P base = MtStep U.toUIsa M P base := by
-    funext C C'; exact propext mtStep_erase
-  exact congrArg Relation.ReflTransGen h
+    MtReach U.erase M P base = MtReach U.toUIsa M P base :=
+  Silmaril.Proofs.Process.Mt.Ub.reach_mt_erase
 
 /-- **UB-excluding safety of the explicit process is ordinary safety of the erased one.** -/
 theorem safe_erase {U : UIsaU γ} {C : MtCfg U.St γ M.S} :
-    (mtUSys U M P base).Safe C ↔ ∀ C', MtReach U.erase M P base C C' → ¬ MtFault U.erase M P C' := by
-  rw [safe_iff_erase, mtUSys_erase, reach_mt_erase]; rfl
+    (mtUSys U M P base).Safe C ↔ ∀ C', MtReach U.erase M P base C C' → ¬ MtFault U.erase M P C' :=
+  Silmaril.Proofs.Process.Mt.Ub.safe_erase
 
 /-- **The UB-excluding WP of the explicit process is the ordinary WP of the erased process**
 for `Q ∧ ¬ MtUB`. -/
 theorem twp_mt_erase {U : UIsaU γ} {Q : MtCfg U.St γ M.S → Prop} {C : MtCfg U.St γ M.S} :
-    (mtUSys U M P base).Twp Q C ↔ (mtSys U.erase M P base).Twp (fun D => Q D ∧ ¬ MtUB U M D) C := by
-  rw [twp_erase, mtUSys_erase]; rfl
+    (mtUSys U M P base).Twp Q C ↔ (mtSys U.erase M P base).Twp (fun D => Q D ∧ ¬ MtUB U M D) C :=
+  Silmaril.Proofs.Process.Mt.Ub.twp_mt_erase
 
 /-- **Erasure forgets**: an ISA whose only behaviour is UB and one whose only behaviour is a
 fault have the same erasure. -/
 theorem erase_forgets :
     ∃ U V : UIsaU γ, U.erase = V.erase ∧ (∀ t s m g, U.ub t s m g .unsupported) ∧
-      ∀ t s m g ρ, ¬ V.ub t s m g ρ := by
-  refine ⟨⟨⟨Unit, fun _ _ _ _ _ => False, fun _ => none⟩, fun _ _ _ _ _ => True⟩,
-    ⟨⟨Unit, fun _ _ _ _ o => o = .stop, fun _ => none⟩, fun _ _ _ _ _ => False⟩, ?_,
-    fun _ _ _ _ => trivial, fun _ _ _ _ _ h => h⟩
-  simp only [UIsaU.erase, UIsa.mk.injEq, heq_eq_eq, true_and, and_true]
-  funext t s m g o
-  simpa using fun _ => ⟨UbReason.unsupported⟩
+      ∀ t s m g ρ, ¬ V.ub t s m g ρ :=
+  Silmaril.Proofs.Process.Mt.Ub.erase_forgets
 
 theorem mtUB_toU {U : UIsa γ} {C : MtCfg U.St γ M.S} : ¬ MtUB U.toU M C :=
   fun ⟨_, _, _, _, _, _, _, h⟩ => h
@@ -438,12 +412,12 @@ theorem reach_mt_toU {U : UIsa γ} : (mtUSys U.toU M P base).Reach = MtReach U M
 theorem fault_mt_toU {U : UIsa γ} : (mtUSys U.toU M P base).fault = MtFault U M P := rfl
 
 theorem twp_mt_toU {U : UIsa γ} {Q : MtCfg U.St γ M.S → Prop} {C : MtCfg U.St γ M.S} :
-    (mtUSys U.toU M P base).Twp Q C ↔ (mtSys U M P base).Twp Q C := by
-  rw [mtUSys_toU]; exact twp_toU
+    (mtUSys U.toU M P base).Twp Q C ↔ (mtSys U M P base).Twp Q C :=
+  Silmaril.Proofs.Process.Mt.Ub.twp_mt_toU
 
 theorem lwp_mt_toU {U : UIsa γ} {Q : MtCfg U.St γ M.S → Prop} {C : MtCfg U.St γ M.S} :
-    (mtUSys U.toU M P base).Lwp Q C ↔ (mtSys U M P base).Lwp Q C := by
-  rw [mtUSys_toU]; exact lwp_toU
+    (mtUSys U.toU M P base).Lwp Q C ↔ (mtSys U M P base).Lwp Q C :=
+  Silmaril.Proofs.Process.Mt.Ub.lwp_mt_toU
 
 /-- The ordinary WP of the process implies the existing `SMust`. -/
 theorem twp_mt_smust {U : UIsa γ} {Q : MtCfg U.St γ M.S → Prop} {C : MtCfg U.St γ M.S}
