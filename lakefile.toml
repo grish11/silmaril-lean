@@ -137,6 +137,8 @@ globs = [
   "Silmaril.Wasm.InstObs.+", "Silmaril.Wasm.Instantiation.+", "Silmaril.Wasm.Jco.+",
   "Silmaril.Wasm.JcoTool.+", "Silmaril.Wasm.LimeCompile.+", "Silmaril.Wasm.Perf.+",
   "Silmaril.Wasm.Resource.+", "Silmaril.Wasm.Versions.+", "Silmaril.Wasm.Wit.+",
+  # Wax decompiler: name section reader and name allocation (docs/projects/wasm-wax-names.md).
+  "Silmaril.Wasm.Wax.Full.Decompile.Names.+", "Silmaril.Proofs.Wasm.Wax.Full.Decompile.Names.+",
   # SSA calculi, λRTL and the machine RTL (docs/projects/ssa.md).
   "Silmaril.Proofs.Machine.+", "Silmaril.Proofs.Semantics.+", "Silmaril.Raw.Calculi.+",
   "Silmaril.Raw.Machine.+", "Silmaril.Raw.SSA.+",
