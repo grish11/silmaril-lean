@@ -332,8 +332,22 @@ check:
 CHECK_JOBS ?= 2
 CHECK_INTEGRATION_GROUPS := check-integrations-ssa check-integrations-operational \
 	check-integrations-python check-integrations-python-functions check-integrations-tools
-# Three slots on prove can overlap the RVSDG tail. Other runs keep the original group order.
-ifeq ($(CHECK_JOBS),3)
+# Three slots on prove can overlap the RVSDG tail. Four or more also split the two longest groups,
+# which each held about 337 s of a warm full suite: check-runtime-core's TLA+ source checks and
+# Cerberus runs, and check-integrations-tools' Lemon and Wasm machine checks and its release,
+# ELF and compiler explorer checks, become groups of their own. They are listed longest first as
+# measured (PR CI 47531553298), so make starts the long ones first. Other runs keep the original
+# group order.
+ifneq ($(filter-out 0 1 2 3,$(CHECK_JOBS)),)
+CHECK_GROUPS_SPLIT := 1
+CHECK_INTEGRATION_GROUPS += check-integrations-lemon-wasm check-integrations-release
+CHECK_RUNTIME_GROUPS := check-runtime-core check-runtime-tla check-runtime-cerberus check-runtime-rvsdg
+CHECK_GROUPS := check-integrations-tools check-runtime-core check-runtime-tla \
+	check-integrations-operational check-runtime-cerberus check-runtime-rvsdg \
+	check-integrations-lemon-wasm check-integrations-ssa check-integrations-python-functions \
+	check-integrations-release check-integrations-python
+export CHECK_GROUPS_SPLIT
+else ifeq ($(CHECK_JOBS),3)
 CHECK_RUNTIME_GROUPS := check-runtime-core check-runtime-rvsdg
 CHECK_GROUPS := check-runtime-core check-integrations-tools check-integrations-operational \
 	check-runtime-rvsdg check-integrations-ssa check-integrations-python-functions check-integrations-python
@@ -355,7 +369,7 @@ check-prebuild:
 	if [ -n "$$targets" ]; then echo $(LAKE) build --wfail $$targets; $(LAKE) build --wfail $$targets; fi
 
 # Runtime observations read the completed build.
-.PHONY: check-prebuild check-runtime check-runtime-core check-runtime-rvsdg check-integrations $(CHECK_INTEGRATION_GROUPS) tla-import-check tla-acp-source-check
+.PHONY: check-prebuild check-runtime check-runtime-core check-runtime-tla check-runtime-cerberus check-runtime-rvsdg check-integrations-release check-integrations-lemon-wasm check-integrations $(CHECK_INTEGRATION_GROUPS) tla-import-check tla-acp-source-check
 .PHONY: datetime-interop-check
 datetime-interop-check:
 	$(LAKE) build --wfail +Silmaril.Formats.DatetimeInterop.Thms +Silmaril.Formats.Cbor.Temporal.Thms +Silmaril.Formats.DateInterop.Thms +Silmaril.Formats.ISO8601.Date.Defs
@@ -386,20 +400,7 @@ check-runtime-core:
 			$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/logic/abstraction/$$suite.lean || exit $$?; \
 		done)
 	$(if $(filter arrow_ipc_metadata_tests,$(CHECK_TARGETS)),$(MAKE) arrow-ipc-metadata-check)
-	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.Surface.Parser.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-parser/check.py)
-	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.Collections.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-collection-binders/check.py)
-	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.IntegerSource.% \
-		+Silmaril.Logic.Temporal.TLA.DataElab.Tagged.% +Silmaril.Logic.Temporal.TLA.Data.Tagged.Scalars.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-integer-source/check.py)
-	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.RealSource.% \
-		+Silmaril.Logic.Temporal.TLA.Data.Tagged.Reals.% +Silmaril.Proofs.Logic.Temporal.TLA.Data.Tagged.Reals \
-		+Silmaril.Logic.Temporal.TLA.DataElab.Tagged.% +Silmaril.Logic.Temporal.TLA.Data.Tagged.Scalars.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-real-source/check.py)
-	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.NamedFunctions.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-named-functions/check.py)
-	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.Sequences.% +Silmaril.Logic.Temporal.TLA.Data.Tagged.Sequences.% \
-		+Silmaril.Logic.Temporal.TLA.DataElab.Temporal.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-sequence-source/check.py)
-	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.Temporal.% \
-		+Silmaril.Logic.Temporal.TLA.DataElab.NamedFunctions.% \
-		+Silmaril.Logic.Temporal.TLA.DataElab.WriteThroughCache.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-temporal-source/check.py)
-	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.Import.% +Silmaril.Logic.Temporal.TLA.Surface.Parser.% +Silmaril.Logic.Temporal.TLA.Elaborator.% +Silmaril.Logic.Temporal.TLA.Kernel.%,$(CHECK_TARGETS)),$(MAKE) tla-import-check)
+	$(if $(CHECK_GROUPS_SPLIT),,$(MAKE) check-runtime-tla)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.Institution.% +Silmaril.Proofs.SSA.RVSDG.Institution.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.SSA.RVSDG.Institution.Categorical.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGInstitution.lean)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.% +Silmaril.Proofs.SSA.RVSDG.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.SSA.RVSDG.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDG.lean)
 	$(if $(filter Silmaril +Silmaril.Project.Registry.IR.Defs +Silmaril.LogicGraph.Nodes.SSA.MLIR.Defs,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.LogicGraph.Nodes.SSA.MLIR.Defs +Silmaril.SSA.MLIR.Institution.Arith.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/IRRegistry.lean)
@@ -456,6 +457,34 @@ check-runtime-core:
 	$(if $(filter Silmaril +Silmaril.Wasm.Profiles.ISA.Binary +Silmaril.Wasm.Profiles.ISA.Versions,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true tests/wasm/profiles/ISA.lean)
 	$(if $(filter Silmaril +Silmaril.Wasm.Profiles.Functional.Thms,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true tests/wasm/profiles/Functional.lean)
 	$(if $(filter Silmaril,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true --run examples/containers/SyncComponent.lean)
+	$(if $(CHECK_GROUPS_SPLIT),,$(MAKE) check-runtime-cerberus)
+	$(if $(filter Silmaril +Silmaril.Wasm.Profiles.Injections.Thms,$(CHECK_TARGETS)),$(LAKE) build +Silmaril.Wasm.V1.Validation.Examples --wfail && $(LAKE) env lean -DwarningAsError=true tests/wasm/profiles/Injections.lean)
+	$(if $(filter Silmaril +Silmaril.Wasm.Profiles.Syntax.Thms +Silmaril.Wasm.Profiles.Syntax.LimeScalar.Thms,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.Wasm.Profiles.Syntax.LimeScalar.Thms +Silmaril.Wasm.Validation.Intrinsic.Reify +Silmaril.Wasm.Verify.Kernel.Defs +Silmaril.Wasm.Lime1.Execution.Callout +Silmaril.Wasm.Lime1.Execution.Instantiation && $(LAKE) env lean -DwarningAsError=true tests/wasm/profiles/IndexedSyntax.lean)
+	$(if $(filter Silmaril +Silmaril.Wasm.Sublanguages.Link.Thms,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.Wasm.V1.Validation.Examples +Silmaril.Wasm.Verify.Kernel.Defs && $(LAKE) env lean -DwarningAsError=true tests/wasm/profiles/Sublanguages.lean)
+	$(if $(filter Silmaril +Silmaril.Wasm.Sublanguages.Strict.Thms +Silmaril.Wasm.Sublanguages.Strict.Link.Thms,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.Wasm.Sublanguages.Strict.Link.Thms +Silmaril.Wasm.Verify.Kernel.Defs && $(LAKE) env lean -DwarningAsError=true tests/wasm/profiles/OpenStrict.lean)
+	$(if $(filter Silmaril +Silmaril.Formats.PER.EGraph.Thms,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true --run tests/formats/GuardedEGraph.lean)
+	$(if $(filter Silmaril +Silmaril.Formats.Dasl.EGraph.Thms,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true --run tests/formats/DaslEGraphBridge.lean)
+
+# The TLA+ source checks and the Cerberus runs of check-runtime-core, in their own order. With
+# CHECK_JOBS of 4 or more they are groups of their own; otherwise check-runtime-core runs them in
+# place, as before.
+check-runtime-tla:
+	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.Surface.Parser.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-parser/check.py)
+	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.Collections.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-collection-binders/check.py)
+	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.IntegerSource.% \
+		+Silmaril.Logic.Temporal.TLA.DataElab.Tagged.% +Silmaril.Logic.Temporal.TLA.Data.Tagged.Scalars.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-integer-source/check.py)
+	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.RealSource.% \
+		+Silmaril.Logic.Temporal.TLA.Data.Tagged.Reals.% +Silmaril.Proofs.Logic.Temporal.TLA.Data.Tagged.Reals \
+		+Silmaril.Logic.Temporal.TLA.DataElab.Tagged.% +Silmaril.Logic.Temporal.TLA.Data.Tagged.Scalars.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-real-source/check.py)
+	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.NamedFunctions.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-named-functions/check.py)
+	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.Sequences.% +Silmaril.Logic.Temporal.TLA.Data.Tagged.Sequences.% \
+		+Silmaril.Logic.Temporal.TLA.DataElab.Temporal.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-sequence-source/check.py)
+	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.Temporal.% \
+		+Silmaril.Logic.Temporal.TLA.DataElab.NamedFunctions.% \
+		+Silmaril.Logic.Temporal.TLA.DataElab.WriteThroughCache.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-temporal-source/check.py)
+	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.Import.% +Silmaril.Logic.Temporal.TLA.Surface.Parser.% +Silmaril.Logic.Temporal.TLA.Elaborator.% +Silmaril.Logic.Temporal.TLA.Kernel.%,$(CHECK_TARGETS)),$(MAKE) tla-import-check)
+
+check-runtime-cerberus:
 	$(if $(filter CerberusTests,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true --run tests/cerberus/NullPointerEquality.lean)
 	$(if $(filter CerberusTests,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true --run tests/cerberus/BitwiseRuntime.lean)
 	$(if $(filter CerberusTests,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true --run tests/cerberus/MemberRuntime.lean)
@@ -488,12 +517,6 @@ check-runtime-core:
 	$(if $(filter CerberusTests,$(CHECK_TARGETS)),$(PYTHON) -I tools/corpus/check_cjson_detach_equivalence_native.py)
 	$(if $(filter CerberusTests,$(CHECK_TARGETS)),$(PYTHON) -I tools/corpus/check_cjson_detach_native.py)
 	$(if $(filter CerberusTests,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true --run tests/cerberus/LoopControl.lean)
-	$(if $(filter Silmaril +Silmaril.Wasm.Profiles.Injections.Thms,$(CHECK_TARGETS)),$(LAKE) build +Silmaril.Wasm.V1.Validation.Examples --wfail && $(LAKE) env lean -DwarningAsError=true tests/wasm/profiles/Injections.lean)
-	$(if $(filter Silmaril +Silmaril.Wasm.Profiles.Syntax.Thms +Silmaril.Wasm.Profiles.Syntax.LimeScalar.Thms,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.Wasm.Profiles.Syntax.LimeScalar.Thms +Silmaril.Wasm.Validation.Intrinsic.Reify +Silmaril.Wasm.Verify.Kernel.Defs +Silmaril.Wasm.Lime1.Execution.Callout +Silmaril.Wasm.Lime1.Execution.Instantiation && $(LAKE) env lean -DwarningAsError=true tests/wasm/profiles/IndexedSyntax.lean)
-	$(if $(filter Silmaril +Silmaril.Wasm.Sublanguages.Link.Thms,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.Wasm.V1.Validation.Examples +Silmaril.Wasm.Verify.Kernel.Defs && $(LAKE) env lean -DwarningAsError=true tests/wasm/profiles/Sublanguages.lean)
-	$(if $(filter Silmaril +Silmaril.Wasm.Sublanguages.Strict.Thms +Silmaril.Wasm.Sublanguages.Strict.Link.Thms,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.Wasm.Sublanguages.Strict.Link.Thms +Silmaril.Wasm.Verify.Kernel.Defs && $(LAKE) env lean -DwarningAsError=true tests/wasm/profiles/OpenStrict.lean)
-	$(if $(filter Silmaril +Silmaril.Formats.PER.EGraph.Thms,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true --run tests/formats/GuardedEGraph.lean)
-	$(if $(filter Silmaril +Silmaril.Formats.Dasl.EGraph.Thms,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true --run tests/formats/DaslEGraphBridge.lean)
 
 # Theta and interprocedural RVSDG regressions read the prebuilt modules.
 check-runtime-rvsdg:
@@ -669,6 +692,15 @@ check-integrations-tools:
 	$(if $(filter Silmaril +Silmaril.Elf.LeafBundle.Dasl.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -IB tools/sqlite-leaf-bundle/dasl.py --linked-only --out .lake/sqlite-leaf-bundle/dasl-check)
 	$(if $(filter Silmaril +Silmaril.Elf.LeafBundle.Canonical.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -IB tools/sqlite-canonical-pure/replay.py)
 	$(if $(filter Silmaril +Silmaril.Elf.Corpus.SqliteTranslationRecord.%,$(CHECK_TARGETS)),$(PYTHON) -I scripts/check-sqlite-translation-record.py)
+	$(if $(CHECK_GROUPS_SPLIT),,$(MAKE) check-integrations-lemon-wasm)
+	$(if $(CHECK_GROUPS_SPLIT),,$(MAKE) check-integrations-release)
+	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.LambdaSSA.Theta.% +Silmaril.Proofs.SSA.RVSDG.LambdaSSA.Theta.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.SSA.RVSDG.LambdaSSA.Theta.Categorical.Thms +Silmaril.Raw.SSA.Isotope.LetIter.Semantics.Categorical.Kleisli && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGLambdaSSATheta.lean)
+	$(if $(filter Silmaril +Silmaril.Formats.JsonDemo.KParser.Defs +Silmaril.Formats.JsonDemo.KLexer.Defs,$(CHECK_TARGETS)),$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true benchmarks/json-kernel-bench/JsonFixture.lean)
+	$(if $(filter Silmaril +Silmaril.Formats.JsonDemo.KParser.Defs +Silmaril.Formats.JsonDemo.KLexer.Defs,$(CHECK_TARGETS)),$(PYTHON) -I benchmarks/json-kernel-bench/bench.py 5 10 20)
+
+# The SQLite Lemon and Wasm machine checks of check-integrations-tools, a group of their own with
+# CHECK_JOBS of 4 or more (check-integrations-tools runs them in place otherwise).
+check-integrations-lemon-wasm:
 	$(if $(filter sqlite-lemon-tables $(SQLITE_LEMON_CONTROL),$(CHECK_TARGETS)),\
 	  $(LAKE) build --wfail sqlite-lemon-tables && bash tools/sqlite-lemon/check.sh --push,\
 	  $(if $(filter $(SQLITE_LEMON_SOURCE_TARGET) $(SQLITE_LEMON_AUTOMATON_TARGET) $(SQLITE_LEMON_FIRST_TARGET) $(SQLITE_LEMON_LOOKAHEAD_TARGET) $(SQLITE_LEMON_ACTIONS_TARGET),$(CHECK_TARGETS)),\
@@ -685,13 +717,15 @@ check-integrations-tools:
 	$(if $(filter Silmaril +Silmaril.Wasm.Execution.Core.Intrinsic.OpSem.Thms,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true tests/wasm/intrinsic-machine/OpSem.lean && $(LAKE) env lean -DwarningAsError=true tests/wasm/intrinsic-machine/Call.lean)
 	$(if $(filter +Silmaril.Wasm.Execution.Core.MemoryProfile.Thms,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true --run tests/wasm/memory-profile/Regression.lean)
 	$(if $(filter Silmaril +Silmaril.Wasm.Binaryen.Intrinsic.% +Silmaril.Proofs.Wasm.Binaryen.Intrinsic.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" bash tests/wasm/binaryen-intrinsic/check.sh)
+
+# The release suites and the ELF, sqlelf and compiler explorer checks of check-integrations-tools,
+# a group of their own with CHECK_JOBS of 4 or more (check-integrations-tools runs them in place
+# otherwise).
+check-integrations-release:
 	$(if $(filter wasm-opt,$(CHECK_TARGETS)),$(LAKE) build --wfail $(RELEASE_BINARIES) && $(MAKE) release-check)
 	$(if $(filter elf-pages,$(CHECK_TARGETS)),$(MAKE) elf-check)
 	$(if $(filter sqlelf-pages,$(CHECK_TARGETS)),$(MAKE) sqlelf-check)
 	$(if $(filter cexplorer-export CompilesToExamples,$(CHECK_TARGETS)),$(MAKE) compiler-explorer-check)
-	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.LambdaSSA.Theta.% +Silmaril.Proofs.SSA.RVSDG.LambdaSSA.Theta.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.SSA.RVSDG.LambdaSSA.Theta.Categorical.Thms +Silmaril.Raw.SSA.Isotope.LetIter.Semantics.Categorical.Kleisli && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGLambdaSSATheta.lean)
-	$(if $(filter Silmaril +Silmaril.Formats.JsonDemo.KParser.Defs +Silmaril.Formats.JsonDemo.KLexer.Defs,$(CHECK_TARGETS)),$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true benchmarks/json-kernel-bench/JsonFixture.lean)
-	$(if $(filter Silmaril +Silmaril.Formats.JsonDemo.KParser.Defs +Silmaril.Formats.JsonDemo.KLexer.Defs,$(CHECK_TARGETS)),$(PYTHON) -I benchmarks/json-kernel-bench/bench.py 5 10 20)
 
 .PHONY: sqlite-lemon-check
 sqlite-lemon-check:
