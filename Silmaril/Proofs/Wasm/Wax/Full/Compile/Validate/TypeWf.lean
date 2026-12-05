@@ -72,7 +72,7 @@ theorem checkTypeDef_super {E : TypeEnv} {stop x : Nat} {s : BSubType}
   · simp [checkTypeDef, h1, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
 
 /-- The supertype facts, for a type's position in the list it was checked in. -/
-def SuperFacts (E : TypeEnv) (x : Nat) (s : BSubType) : Prop :=
+@[expose] def SuperFacts (E : TypeEnv) (x : Nat) (s : BSubType) : Prop :=
   ∀ y, s.supertype = some y → y < x ∧ ∃ t, E.types[y]? = some t ∧ compKind s.typ = compKind t.typ
 
 theorem checkMembers_super {E : TypeEnv} {stop : Nat} :
