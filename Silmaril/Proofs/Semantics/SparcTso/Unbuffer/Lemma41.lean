@@ -120,6 +120,10 @@ theorem bexp_pairing : ∀ (b : BExp Loc Val) {L : Buf Loc Val} {P : TPomset Loc
       forkJoin_pairing op (flushAround_pairing (bexp_pairing b₁))
         (flushAround_pairing (bexp_pairing b₂)) h hf
 
+theorem vexp_pt_pairing (e : VExp Loc Val) {L : Buf Loc Val} {P : TPomset Loc Val} {v : Val}
+    {L' : Buf Loc Val} (h : (P, v, L') ∈ e.pt L) (hf : Finite P.E) : Nonempty (Pairing P L L') :=
+  flushAround_pairing (vexp_pairing e) h hf
+
 theorem bexp_pt_pairing (b : BExp Loc Val) {L : Buf Loc Val} {P : TPomset Loc Val} {t : Bool}
     {L' : Buf Loc Val} (h : (P, t, L') ∈ b.pt L) (hf : Finite P.E) : Nonempty (Pairing P L L') :=
   flushAround_pairing (bexp_pairing b) h hf
@@ -196,5 +200,32 @@ theorem cmd_pt_pairing (c : Cmd Loc Val) {L : Buf Loc Val} {P : TPomset Loc Val}
 theorem wellBalanced_of_finite (p : Cmd Loc Val) {P : TPomset Loc Val} (h : P ∈ p.ptso)
     (hf : Finite P.E) : WellBalanced P :=
   ⟨(cmd_pt_pairing p h hf).some.balancing⟩
+
+omit [DecidableEq Loc] in
+theorem entry_unbuffer (a : Act Loc Val) : a.unbuffer.entry = a.entry := by
+  cases a <;> rfl
+
+omit [DecidableEq Loc] in
+/-- A `Balancing` is a closed pairing. -/
+def Balancing.toPairing {P : TPomset Loc Val} (ω : Balancing P) : Pairing P [] [] :=
+  Pairing.ofClosed ⟨ω.toIso.toEquiv, fun {a b} => ω.toIso.lt_iff a b⟩
+    (fun b => by
+      change Act.entry (P.label (ω.toIso.toEquiv b).1) = _
+      have := ω.toIso.label_eq b
+      change P.label (ω.toIso.toEquiv b).1 = (P.label b.1).unbuffer at this
+      rw [this, entry_unbuffer])
+    ω.lt_apply
+
+omit [DecidableEq Loc] in
+/-- Well-balancedness is invariant under isomorphism. -/
+theorem wellBalanced_of_iso {P Q : TPomset Loc Val} (e : Iso P Q) (h : WellBalanced P) :
+    WellBalanced Q :=
+  let ⟨ω⟩ := h; ⟨((Balancing.toPairing ω).ofIso e).balancing⟩
+
+/-- Finite `P_PO` pomsets come from finite `P_TSO` pomsets. -/
+theorem exists_finite_complete (p : Cmd Loc Val) {Q : TPomset Loc Val} (h : Q ∈ p.ppo)
+    (hf : Finite Q.E) : ∃ P ∈ p.ptso, Finite P.E ∧ Nonempty (Iso (unbuffer P) Q) := by
+  obtain ⟨P, hP, r, ⟨e⟩⟩ := cmd_complete p h
+  exact ⟨P, hP, r ((finite_iff_of_iso e).2 hf), ⟨e⟩⟩
 
 end Silmaril.Proofs.Semantics.SparcTso.Unbuffer

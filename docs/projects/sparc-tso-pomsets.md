@@ -107,8 +107,10 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 22a | §3.6, sequence reading only (not all of §3.6), with the TSO `Exec`: items 1–3 of the proposition; `π₂(E)` satisfies the termination axiom | 20, 22 | `PhasedSeq.terminationAxiom/finite_iff_proj/isLinear/finiteHeight/validPhase/single`, `Exec.nonempty`, `tso_terminationAxiom`, `tso_finite_of_proj`, `tso_proj_finite`, `tso_single` | done |
 | 22b | §3.6 item 4, corrected (`σᵢ₊₁ = τᵢ`, final state `τₙ`): a finite chain with `π₂ ≅ P` has `P ≅ P₁;…;Pₙ` and `(σ₁, τₙ) ∈ Exec(P)` (composition via `Exec.seq` of row 20) | 20, 22a | `tso_item4`, `tso_listChain_next`, `Phased.seqList` | done |
 | 22c | §3.6 literal reading: a concrete TSO witness `α · β` (both chains of non-empty executable phases with matching endpoints) in the literal `P_E(σ₀)` whose `π₂` violates the termination axiom | 20, 22 | `LiteralWitness.chain_α/chain_β/literal/not_termination`, `LiteralWitness.exec_read/exec_write` | done |
-| 23 | `U`; `U(P_TSO p) = P_PO p` up to `Iso`, finite and infinite | 13, 15 | `unbuffer`, `Cmd.unbuffer_pt`, `Cmd.exists_ptso_unbuffer`, `Cmd.unbuffer_ptso_iff`, `Cmd.finite_of_finite_unbuffer` | done |
-| 23a | Lemma 4.1 `ω` (well-balancedness), corrected to finite `P` | 15 | `Balancing`, `WellBalanced`, `Lemma41.wellBalanced_of_finite`; printed form refuted for infinite `P` by `Lemma41.exists_ptso_not_wellBalanced` | done (uniqueness of `ω` open) |
+| 23 | `U`; `U(P_TSO p) = P_PO p` up to `Iso`, finite and infinite | 13, 15 | `unbuffer`, `unbufferIso`, `Cmd.unbuffer_pt`, `Cmd.exists_ptso_unbuffer`, `Cmd.exists_finite_ptso_unbuffer`, `Cmd.unbuffer_ptso_iff`, `Cmd.finite_unbuffer_iff` | done |
+| 23a | Lemma 4.1 **as printed** (every `P ∈ P_TSO(p)`, finite or infinite, has `ω`) | 15, 5a | Refuted: `Lemma41.exists_ptso_not_wellBalanced` (`x := v; while true do skip` has an infinite, non-well-balanced `P_TSO` pomset) | **false** |
+| 23b | Lemma 4.1 **corrected**: every *finite* `P ∈ P_TSO(p)` has `ω` (order isomorphism `A_b → A_w`, labels `x̄:=v ↦ x:=v`, `b < ω(b)`); with buffers, every finite `P_T_L` pomset ending with `L'` has a FIFO `BufPairing` | 15 | `Balancing`, `WellBalanced`, `BufPairing`, `Lemma41.wellBalanced_of_finite`, `Lemma41.finite_ptso`, `VExp/BExp/Cmd.bufPairing_of_finite`, `BufPairing.balancing`, `Balancing.toBufPairing`, `Balancing.equiv/label_equiv/lt_equiv/lt_equiv_iff`, `WellBalanced.of_iso` | done |
+| 23c | Uniqueness of `ω` for finite `P ∈ P_TSO(p)` (stated in the remark after Lemma 4.1) | 23b | — | open |
 | 24 | Lemmas 4.2, 4.3 and Theorem 4.4 soundness of `T` ([soundness page](sparc-tso-soundness.md)) | 8, 19, 23, 23a | `Balancing.candOrder`, `candOrder_axO/L/S/F/J/V`, `TsoConsistent.iso`; conditional `soundness_of`, `soundness_ppo_of` | partial: candidate order, axioms O/L/S done, F/J/V from stated hypotheses; Vc step proved (`Task.readInitial_holds`); Lemmas 4.2, 4.3 and the flushing properties of `ω` open, so Thm 4.4 is not done |
 | 25 | `s(P,L)` (§4.2): printed generators, corrected generators, `U(s(P,L)) ≅ P`; printed form refuted by two checked witnesses | 8, 11, 23 | `Schedule.GenLit`, `Schedule.Gen`, `Schedule.SkipOp`, `Schedule.ident`, `Schedule.sched`, `Schedule.schedLt_irrefl`, `Schedule.schedLt_inl_iff`, `Schedule.unbuffer_sched`, `Schedule.LiteralSkip.literal_fails`, `Schedule.LiteralStore.literal_fails` | done (corrected) |
 | 25a | Lemma 4.5, corrected (rule 5 restricted, `SkipOp`, finite `P`, total `L`), with event identity | 25 | `Schedule.lemma_4_5`, `Schedule.lemma_4_5_lin` | done |
@@ -187,16 +189,25 @@ Import `Silmaril.Semantics.SparcTso.Unbuffer.Thms`.
   truncating `;` and with `I^ω`. For `⊇`, every phrase flushes its whole buffer
   right after it runs.
 * `Balancing P` is Lemma 4.1's `ω`: an `Iso` from `P↾A_b`, relabelled, to `P↾A_w`,
-  with `b <_P ω(b)`. **Correction:** as printed, Lemma 4.1 claims an `ω` for every
+  with `b <_P ω(b)`.
+* **Printed Lemma 4.1 (row 23a) is false.** It claims an `ω` for every
   `P ∈ P_TSO(p)`. `I^ω_L` returns `[]` whatever is still buffered, so
-  `x := v; while true do skip` has a `P_TSO` pomset with a buffer write and no
-  global write (`Lemma41.exists_ptso_not_wellBalanced`). The corrected statement,
-  Lemma 4.1 for *finite* `P ∈ P_TSO(p)`, is `Lemma41.wellBalanced_of_finite`. It
-  is what Theorems 4.4 and 4.8 use, since they consider only finite pomsets. The
-  proof carries a pairing of the initial buffer and the buffer writes with the
-  global writes and the final buffer, both ordered lexicographically, through
-  every clause. A finite pomset never comes from `I^ω`. The paper's remark that
-  finite pomsets have a *unique* `ω` is not formalized. The results are stated for the
+  `x := v; while true do skip` has an *infinite* `P_TSO` pomset with a buffer write
+  and no global write (`Lemma41.exists_ptso_not_wellBalanced`).
+* **Corrected Lemma 4.1 (row 23b) is proved.** Every *finite* `P ∈ P_TSO(p)` is
+  well-balanced (`Lemma41.wellBalanced_of_finite`). This is the version Theorems
+  4.4 and 4.8 use, since they consider only finite pomsets. With buffers, every
+  finite `P_T_L` pomset ending with `L'` carries a `BufPairing`
+  (`Cmd.bufPairing_of_finite`). A `BufPairing` matches the initial entries, then
+  the buffer writes, with the global writes, then the final entries. Both sides are
+  ordered lexicographically, `(location, value)` is preserved, and each buffer write
+  precedes its global write. A finite pomset never comes from `I^ω`.
+* For §4.2–4.3: `Lemma41.finite_ptso` packages `ω` and the finite `P_PO` pomset
+  `U(P)`. `Cmd.exists_finite_ptso_unbuffer` gives a finite TSO pomset over each
+  finite program order. `Balancing.equiv`, `label_equiv`, `lt_equiv` and
+  `lt_equiv_iff` unpack `ω`. `WellBalanced.of_iso` and `unbufferIso` move both
+  along the paper's identification up to isomorphism.
+* The remark that finite pomsets have a *unique* `ω` (row 23c) is open. The results are stated for the
   core language `Cmd`. Fences live in `FCmd` (§3.5). Their clause `L;{δ}` flushes
   the whole buffer and ends empty, as fork does, so carrying recovery and Lemma 4.1
   over to `FCmd` adds one base case: `U(L;{δ}) ≅ {δ}`, and the pairing
