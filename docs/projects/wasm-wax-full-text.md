@@ -203,7 +203,7 @@ enforces all three. A refusal counts only with the mode's diagnostic, which is t
 reference's: `cannot be desugared to plain WebAssembly text` for plain output and
 `cannot be emitted to the WebAssembly binary format` for binary output. A crash (signal),
 an accepted run without its output file, or another failure is reported as such and fails
-a strict run. The strict flag without `WAX_CANDIDATE` is an error, never a skip. The
+a strict run. The strict flag accepts only `1` or `all`; an explicitly empty value is an error, like any other value, and so is the strict flag without `WAX_CANDIDATE` (never a skip). `scripts/test_wax_text_modules.py` pins this classification with fake candidates, and runs in CI with the other helper tests. The
 production lowering compared here is #8075's statement-level `#[if]`.
 
 At the module level:
