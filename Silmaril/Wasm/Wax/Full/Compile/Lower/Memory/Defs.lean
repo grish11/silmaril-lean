@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Wasm.Wax.Full.Elab.Memory.Defs
-public import Silmaril.Wasm.Wax.Full.Compile.Target.Text.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Lower.Lane.Defs
 
 @[expose] public section
 
@@ -37,21 +37,16 @@ that each loses nothing.
 
 ## Interface
 
-The lowering is generic in its monad so that the dispatcher (`Lower.Body`) can import
-this module and pass its own `LowerM`. `Ctx.isLocal` tells whether a name is a local in
-scope at this point; a local shadows a memory, table or segment of the same name.
+`lane` is the `LowerLane` the registry wires in. The lowering is generic in its monad
+(`lower?`, `lowerCast?`), so it can also run outside `LowerM`. It needs no module
+environment: elaboration records each receiver's and segment's kind in the typed tree
+(`Elab.Memory.static`), with local shadowing already decided, and the lowering reads it.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Lower.Memory
 
 open Target
-open Elab.Memory (Env Scalar Family AWidth SimdKind receiver? intLit? isMgmt)
-
-/-- What the lowering reads of its context at one instruction. -/
-structure Ctx where
-  typing : Typing
-  /-- Whether a Wax name is a local in scope. -/
-  isLocal : String → Bool
+open Elab.Memory (Scalar Family AWidth SimdKind Static static? intLit? isMgmt)
 
 /-! ## Immediate maps -/
 
@@ -177,24 +172,17 @@ def lowerAll (recur : TypedInstr → M (List TInstr)) (is : List TypedInstr) : M
 
 /-- Whether the value operand (the second stack operand) is an `i64`; `false` in dead
 code, as upstream's `value_type`. -/
-def wideValue (ctx : Ctx) (pos : List TypedInstr) : Bool :=
+def wideValue (t : Typing) (pos : List TypedInstr) : Bool :=
   match pos with
-  | _ :: v :: _ => ctx.typing.valType? v == some .i64
+  | _ :: v :: _ => t.valType? v == some .i64
   | _ => false
 
-def isMemory (env : Env) (ctx : Ctx) (x : Ident) : Bool :=
-  !ctx.isLocal x.desc && (env.memories.lookup x.desc).isSome
-
-def isTable (env : Env) (ctx : Ctx) (x : Ident) : Bool :=
-  !ctx.isLocal x.desc && (env.tables.lookup x.desc).isSome
-
-def isSegment (env : Env) (ctx : Ctx) (x : Ident) : Bool :=
-  !ctx.isLocal x.desc && (env.datas.contains x.desc || (env.elems.lookup x.desc).isSome)
-
-/-- A bulk `copy`/`init` whose first argument names a memory, table or segment. -/
-def named? (args : List TypedInstr) : Option (Ident × List TypedInstr) :=
+/-- A bulk `copy`/`init` whose first argument is a static name of kind `k`. -/
+def named? (k : Static) (args : List TypedInstr) : Option (Ident × List TypedInstr) :=
   match args with
-  | a :: rest => (receiver? a).map (·, rest)
+  | a :: rest => match static? a with
+    | some (k', x) => if k' == k then some (x, rest) else none
+    | none => none
   | [] => none
 
 /-- `Validation.check_hints` on the instruction a memory-lane node lowers to. None of
@@ -209,96 +197,85 @@ def checkNoHints (h : Hints) : M Unit := do
   if h.targets.isSome then
     throw "A call-target hint may only prefix an indirect call (call_ref or call_indirect)."
 
-/-- A method on a memory receiver `m`. -/
-def lowerMemoryCall (env : Env) (ctx : Ctx) (recur : TypedInstr → M (List TInstr))
+/-- A method on a memory `m`. -/
+def lowerMemoryCall (t : Typing) (recur : TypedInstr → M (List TInstr))
     (m meth : Ident) (args : List TypedInstr) : M (Option (List TInstr)) := do
   let mi := index m
   if let some fam := Family.ofMethodName? meth.desc then
     let (pos, labels) ← split args
     let code ← lowerAll recur pos
-    return some (code ++ [.atomic mi (atomicOp (wideValue ctx pos) fam) (memArg fam.bytes labels)])
+    return some (code ++ [.atomic mi (atomicOp (wideValue t pos) fam) (memArg fam.bytes labels)])
   if let some s := Scalar.ofName? meth.desc then
     let (pos, labels) ← split args
     let code ← lowerAll recur (pos.take (if s.isStore then 2 else 1))
-    return some (code ++ [scalarInstr mi (memArg s.natural labels) (wideValue ctx pos) s])
+    return some (code ++ [scalarInstr mi (memArg s.natural labels) (wideValue t pos) s])
   if let some k := SimdKind.ofName? meth.desc then
     let (pos, labels) ← split args
     let code ← lowerAll recur pos
     let lane := (labels.lookup "lane").getD 0
     return some (code ++ [simdInstr mi (memArg k.natural labels) lane k])
-  if isMgmt meth.desc then
-    match meth.desc with
-    | "size" => return some [.memorySize mi]
-    | "grow" => return some ((← lowerAll recur args) ++ [.memoryGrow mi])
-    | "fill" => return some ((← lowerAll recur args) ++ [.memoryFill mi])
-    | "copy" =>
-      match named? args with
-      | some (src, rest) =>
-        if isMemory env ctx src then
-          return some ((← lowerAll recur rest) ++ [.memoryCopy mi (index src)])
-        else return some ((← lowerAll recur args) ++ [.memoryCopy mi mi])
-      | none => return some ((← lowerAll recur args) ++ [.memoryCopy mi mi])
-    | _ =>
-      let some (seg, rest) := named? args | throw "`init` without a segment"
-      return some ((← lowerAll recur rest) ++ [.memoryInit mi (index seg)])
-  return none
+  match meth.desc with
+  | "size" => return some [.memorySize mi]
+  | "grow" => return some ((← lowerAll recur args) ++ [.memoryGrow mi])
+  | "fill" => return some ((← lowerAll recur args) ++ [.memoryFill mi])
+  | "copy" =>
+    match named? .memory args with
+    | some (src, rest) => return some ((← lowerAll recur rest) ++ [.memoryCopy mi (index src)])
+    | none => return some ((← lowerAll recur args) ++ [.memoryCopy mi mi])
+  | "init" =>
+    let some (seg, rest) := named? .data args | throw "`init` without a data segment"
+    return some ((← lowerAll recur rest) ++ [.memoryInit mi (index seg)])
+  | _ => return none
 
-/-- A management method on a table receiver `t`. -/
-def lowerTableCall (env : Env) (ctx : Ctx) (recur : TypedInstr → M (List TInstr))
-    (t meth : Ident) (args : List TypedInstr) : M (List TInstr) := do
+/-- A management method on a table `t`. -/
+def lowerTableCall (recur : TypedInstr → M (List TInstr)) (t meth : Ident)
+    (args : List TypedInstr) : M (Option (List TInstr)) := do
   let ti := index t
   match meth.desc with
-  | "size" => return [.tableSize ti]
-  | "grow" => return (← lowerAll recur args) ++ [.tableGrow ti]
-  | "fill" => return (← lowerAll recur args) ++ [.tableFill ti]
+  | "size" => return some [.tableSize ti]
+  | "grow" => return some ((← lowerAll recur args) ++ [.tableGrow ti])
+  | "fill" => return some ((← lowerAll recur args) ++ [.tableFill ti])
   | "copy" =>
-    match named? args with
-    | some (src, rest) =>
-      if isTable env ctx src then return (← lowerAll recur rest) ++ [.tableCopy ti (index src)]
-      else return (← lowerAll recur args) ++ [.tableCopy ti ti]
-    | none => return (← lowerAll recur args) ++ [.tableCopy ti ti]
-  | _ =>
-    let some (seg, rest) := named? args | throw "`init` without a segment"
-    return (← lowerAll recur rest) ++ [.tableInit ti (index seg)]
+    match named? .table args with
+    | some (src, rest) => return some ((← lowerAll recur rest) ++ [.tableCopy ti (index src)])
+    | none => return some ((← lowerAll recur args) ++ [.tableCopy ti ti])
+  | "init" =>
+    let some (seg, rest) := named? .elem args | throw "`init` without an element segment"
+    return some ((← lowerAll recur rest) ++ [.tableInit ti (index seg)])
+  | _ => return none
 
 /-- Lower `i` if it is a memory-lane form, else `none`. `recur` lowers operands with
 the full dispatcher. -/
-def lower? (env : Env) (ctx : Ctx) (recur : TypedInstr → M (List TInstr)) (i : TypedInstr) :
+def lower? (t : Typing) (recur : TypedInstr → M (List TInstr)) (i : TypedInstr) :
     M (Option (List TInstr)) := do
-  let r ← lowerForm env ctx recur i
+  let r ← lowerForm
   if r.isSome then checkNoHints i.hints
   return r
 where
-  lowerForm (env : Env) (ctx : Ctx) (recur : TypedInstr → M (List TInstr)) (i : TypedInstr) :
-      M (Option (List TInstr)) := do
+  lowerForm : M (Option (List TInstr)) := do
     match i.desc with
     | .call f args =>
       match f.desc with
       | .structGet r meth =>
-        let some x := receiver? r | return none
-        if isMemory env ctx x then
-          if let some code ← lowerMemoryCall env ctx recur x meth args then return some code
-        if isMgmt meth.desc && isTable env ctx x then
-          return some (← lowerTableCall env ctx recur x meth args)
-        if meth.desc == "drop" && args.isEmpty && isSegment env ctx x then
-          if (env.elems.lookup x.desc).isSome then return some [.elemDrop (index x)]
-          else return some [.dataDrop (index x)]
-        return none
+        match static? r with
+        | some (.memory, x) => lowerMemoryCall t recur x meth args
+        | some (.table, x) => lowerTableCall recur x meth args
+        | some (.data, x) => return if meth.desc == "drop" then some [.dataDrop (index x)] else none
+        | some (.elem, x) => return if meth.desc == "drop" then some [.elemDrop (index x)] else none
+        | none => return none
       | .path ns name =>
         if ns.desc == "atomic" && name.desc == "fence" then return some [.atomicFence]
         return none
       | _ => return none
     | .arrayGet r idx =>
-      let some x := receiver? r | return none
-      unless isTable env ctx x do return none
+      let some (.table, x) := static? r | return none
       return some ((← recur idx) ++ [.tableGet (index x)])
     | .arraySet r idx v =>
-      let some x := receiver? r | return none
-      unless isTable env ctx x do return none
+      let some (.table, x) := static? r | return none
       return some ((← recur idx) ++ (← recur v) ++ [.tableSet (index x)])
     | _ => return none
 
-/-! ## Hook for the numeric lane's casts -/
+/-! ## Narrow loads under a cast -/
 
 /-- The fused narrow load of `inner as target`, or `none` for the default cast:
 * `m.load8/16(p) as i32_s/u` is `i32.load8/16_s/u`; `m.load8/16/32(p) as i64_s/u` is
@@ -306,13 +283,11 @@ where
 * `m.atomic_load8/16(p) as i32_u/i64_u` is `iN.atomic.load8/16_u`;
   `m.atomic_load32(p) as i64_u` is `i64.atomic.load32_u`. There is no signed atomic
   load: the elaborator rejects `as iN_s` on an 8- or 16-bit atomic load
-  (`Elab.Memory.atomicNarrowLoad?`), and `atomic_load32(p) as i64_s` is the default
-  cast.
+  (`Elab.Memory.elabCast?`), and `atomic_load32(p) as i64_s` is the default cast.
 
 `hints` are the cast node's; a fused load carries no hint (`checkNoHints`). -/
-def lowerCast? (env : Env) (ctx : Ctx) (recur : TypedInstr → M (List TInstr))
-    (inner : TypedInstr) (target : CastType) (hints : Hints := {}) :
-    M (Option (List TInstr)) := do
+def lowerCast? (recur : TypedInstr → M (List TInstr)) (inner : TypedInstr) (target : CastType)
+    (hints : Hints := {}) : M (Option (List TInstr)) := do
   let r ← fuse
   if r.isSome then checkNoHints hints; checkNoHints inner.hints
   return r
@@ -320,8 +295,7 @@ where
   fuse : M (Option (List TInstr)) := do
     let .call f args := inner.desc | return none
     let .structGet r meth := f.desc | return none
-    let some m := receiver? r | return none
-    unless isMemory env ctx m do return none
+    let some (.memory, m) := static? r | return none
     let .signedtype nt sg _ := target | return none
     let t : Option IntKind := match nt with | .i32 => some .i32 | .i64 => some .i64 | _ => none
     let some t := t | return none
@@ -348,5 +322,17 @@ where
     return none
 
 end
+
+/-! ## The lane -/
+
+/-- The memory lane (`Lower.Lane`): the memory-lane forms, then the fused narrow loads of
+a cast. -/
+def lane : LowerLane where
+  name := "memory"
+  run hooks i := do
+    if let some c ← lower? (← read) hooks.lowerInstr i then return some c
+    match i.desc with
+    | .cast inner target => lowerCast? hooks.lowerInstr inner target i.hints
+    | _ => return none
 
 end Silmaril.Wasm.Wax.Full.Lower.Memory

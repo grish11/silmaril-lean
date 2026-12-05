@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Wasm.Wax.Full.Elab.Numeric.Defs
+public import Silmaril.Wasm.Wax.Full.Elab.Lane.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Target.Atomics.Defs
 
 @[expose] public section
@@ -59,10 +59,18 @@ a migration message.
   Without it, only equal heap types (by name) and nullability widening are decided;
   other reference subtyping is reported, never accepted silently.
 
-## Module environment
+## Module environment and the lane
 
-`Env` lists the memories, tables and segments in scope. The module lane builds it from
-the `memory`, `table`, `data` and `elem` fields and the imports.
+`Env` lists the memories, tables and segments in scope; `Env.ofModule` reads them from
+`ModuleEnv`, which the module lane fills from the fields and imports. `lane` is the
+`ElabLane` the registry wires in.
+
+## Typed tree
+
+A receiver or segment operand is a static node that records the name's kind:
+`.path ⟨"<memory>", _⟩ m` (also `<table>`, `<data>`, `<elem>`). The marker starts with
+`<`, so no source path has it. The lowering reads the kind from it and needs no module
+environment.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Elab.Memory
@@ -82,6 +90,13 @@ structure Env where
   types and nullability widening. -/
   refSub : Option (RefType → RefType → Bool) := none
   deriving Inhabited
+
+/-- The tables of the module environment (`ModuleEnv`, filled by the module lane). -/
+def Env.ofModule (m : ModuleEnv) : Env where
+  memories := m.memories.map fun (x, at_, _, _) => (x, at_)
+  tables := m.tables
+  datas := m.datas
+  elems := m.elems
 
 /-! ## Method tables -/
 
@@ -303,8 +318,32 @@ def receiver? {ι : Type} (i : Instr ι) : Option Ident :=
 def mk (i : Instr Loc) (d : InstrDesc Annot) (cells : Array Cell) : TypedInstr :=
   .mk d ⟨cells, i.info⟩ i.hints
 
-/-- A static-immediate node (receiver, segment name): no stack values. -/
-def static (x : Ident) (loc : Loc) : TypedInstr := .mk (.get x) ⟨#[], loc⟩ {}
+/-- The kind of a static name: a memory, table, data or element segment. -/
+inductive Static where
+  | memory | table | data | elem
+  deriving DecidableEq, Repr, Inhabited
+
+/-- The marker namespace of a static name in the typed tree. It starts with `<`, so no
+source path has it (as upstream's synthesized `<…>` type names). -/
+def Static.marker : Static → String
+  | .memory => "<memory>" | .table => "<table>" | .data => "<data>" | .elem => "<elem>"
+
+def Static.ofMarker? : String → Option Static
+  | "<memory>" => some .memory | "<table>" => some .table
+  | "<data>" => some .data | "<elem>" => some .elem
+  | _ => none
+
+/-- A static-immediate node (receiver, segment name): no stack values. It records the
+name's kind, decided here with local shadowing (`memory_receiver`, …), so the lowering
+needs no module environment: `.path ⟨"<memory>", _⟩ m`. -/
+def static (k : Static) (x : Ident) (loc : Loc) : TypedInstr :=
+  .mk (.path ⟨k.marker, loc⟩ x) ⟨#[], loc⟩ {}
+
+/-- The kind and name of a static node. -/
+def static? {ι : Type} (i : Instr ι) : Option (Static × Ident) :=
+  match i.desc with
+  | .path k x => (Static.ofMarker? k.desc).map (·, x)
+  | _ => none
 
 /-- `split_labelled_args` with `take_labels`: the positional operands and the labelled
 immediates. A positional argument after a label, an unknown or repeated label, and a
@@ -375,18 +414,11 @@ def elabArgs (recur : Instr Loc → ElabM TypedInstr) (pos : List (Instr Loc))
   return (pos', labels')
 
 /-- The `x.meth` callee node, with static receiver. -/
-def callee (f : Instr Loc) (x meth : Ident) : TypedInstr :=
+def callee (k : Static) (f : Instr Loc) (x meth : Ident) : TypedInstr :=
   let recvLoc := match f.desc with
     | .structGet r _ => r.info
     | _ => x.loc
-  .mk (.structGet (static x recvLoc) meth) ⟨#[], f.info⟩ {}
-
-/-- The single value of an operand (`Elab.Body.one`, which this lane cannot import:
-the dispatcher imports this lane). -/
-def one (i : TypedInstr) : ElabM Cell :=
-  match i.info.cells.toList with
-  | [c] => pure c
-  | _ => fail i.info.loc "expected one value"
+  .mk (.structGet (static k x recvLoc) meth) ⟨#[], f.info⟩ {}
 
 /-- `check_type` against a value type. -/
 def checkAt (a : TypedInstr) (t : IValType) : ElabM Unit := do
@@ -420,7 +452,7 @@ def elabScalar (recur : Instr Loc → ElabM TypedInstr) (i f : Instr Loc) (m met
   let res ← match s.loadResult? with
     | some t => pure #[← fresh t]
     | none => pure #[]
-  return mk i (.call (callee f m meth) (pos' ++ labels')) res
+  return mk i (.call (callee .memory f m meth) (pos' ++ labels')) res
 
 /-- `type_atomic_method_call`. -/
 def elabAtomic (recur : Instr Loc → ElabM TypedInstr) (i f : Instr Loc) (m meth : Ident)
@@ -470,7 +502,7 @@ def elabAtomic (recur : Instr Loc → ElabM TypedInstr) (i f : Instr Loc) (m met
   if let some a := labels.lookup "align" then
     unless intLit? a == some fam.bytes do
       fail a.info s!"an atomic access requires its natural alignment {fam.bytes}"
-  return mk i (.call (callee f m meth) (pos' ++ labels')) res
+  return mk i (.call (callee .memory f m meth) (pos' ++ labels')) res
 
 /-- `type_simd_mem_method_call`. -/
 def elabSimd (recur : Instr Loc → ElabM TypedInstr) (i f : Instr Loc) (m meth : Ident)
@@ -494,7 +526,7 @@ def elabSimd (recur : Instr Loc → ElabM TypedInstr) (i f : Instr Loc) (m meth 
       | none => fail l.info s!"the lane index must be below {maxLane}"
   checkMemArg at_ k.natural (labels.lookup "align") (labels.lookup "offset")
   let res ← if k.hasResult then pure #[← fresh (.valtype ⟨.v128, none⟩)] else pure #[]
-  return mk i (.call (callee f m meth) (pos' ++ labels')) res
+  return mk i (.call (callee .memory f m meth) (pos' ++ labels')) res
 
 /-! ## Bulk operations -/
 
@@ -538,7 +570,7 @@ def elabMemMgmt (env : Env) (recur : Instr Loc → ElabM TypedInstr) (i f : Inst
     (m meth : Ident) (at_ : AddrType) (args : List (Instr Loc)) : ElabM TypedInstr := do
   let addr := addrType at_
   let call (args' : List TypedInstr) (cells : Array Cell) : TypedInstr :=
-    mk i (.call (callee f m meth) args') cells
+    mk i (.call (callee .memory f m meth) args') cells
   match meth.desc, args with
   | "size", [] => return call [] #[← fresh (.valtype addr)]
   | "grow", [d] => do
@@ -558,14 +590,14 @@ def elabMemMgmt (env : Env) (recur : Instr Loc → ElabM TypedInstr) (i f : Inst
     let rest' ← rest.mapM recur
     if let [d', s', n'] := rest' then
       checkAt d' addr; checkAt s' (addrType srcAt); checkAt n' (addrType (minAddr at_ srcAt))
-    return call (static src sloc :: rest') #[]
+    return call (static .memory src sloc :: rest') #[]
   | "init", args => do
     let some (seg, sloc, rest) := namedFirst? args | fail i.info s!"invalid arguments to `{meth.desc}`"
     unless env.datas.contains seg.desc do fail seg.loc s!"unknown data segment `{seg.desc}`"
     let rest' ← rest.mapM recur
     if let [d', s', n'] := rest' then
       checkAt d' addr; checkAt s' i32; checkAt n' i32
-    return call (static seg sloc :: rest') #[]
+    return call (static .data seg sloc :: rest') #[]
   | _, _ => fail i.info s!"invalid arguments to `{meth.desc}`"
 
 /-- `type_table_mgmt_call`. -/
@@ -574,7 +606,7 @@ def elabTableMgmt (env : Env) (recur : Instr Loc → ElabM TypedInstr) (i f : In
     ElabM TypedInstr := do
   let addr := addrType at_
   let call (args' : List TypedInstr) (cells : Array Cell) : TypedInstr :=
-    mk i (.call (callee f t meth) args') cells
+    mk i (.call (callee .table f t meth) args') cells
   match meth.desc, args with
   | "size", [] => return call [] #[← fresh (.valtype addr)]
   | "grow", [v, n] => do
@@ -596,7 +628,7 @@ def elabTableMgmt (env : Env) (recur : Instr Loc → ElabM TypedInstr) (i f : In
     let rest' ← rest.mapM recur
     if let [d', s', n'] := rest' then
       checkAt d' addr; checkAt s' (addrType srcAt); checkAt n' (addrType (minAddr at_ srcAt))
-    return call (static src sloc :: rest') #[]
+    return call (static .table src sloc :: rest') #[]
   | "init", args => do
     let some (seg, sloc, rest) := namedFirst? args | fail i.info s!"invalid arguments to `{meth.desc}`"
     let some segRt := env.elems.lookup seg.desc | fail seg.loc s!"unknown element segment `{seg.desc}`"
@@ -604,7 +636,7 @@ def elabTableMgmt (env : Env) (recur : Instr Loc → ElabM TypedInstr) (i f : In
     let rest' ← rest.mapM recur
     if let [d', s', n'] := rest' then
       checkAt d' addr; checkAt s' i32; checkAt n' i32
-    return call (static seg sloc :: rest') #[]
+    return call (static .elem seg sloc :: rest') #[]
   | _, _ => fail i.info s!"invalid arguments to `{meth.desc}`"
 
 /-! ## The lane's entry point -/
@@ -632,7 +664,8 @@ def elab? (env : Env) (recur : Instr Loc → ElabM TypedInstr) (i : Instr Loc) :
           return some (← elabTableMgmt env recur i f x meth at_ rt args)
       if meth.desc == "drop" && args.isEmpty then
         if ← isSegment env x then
-          return some (mk i (.call (callee f x meth) []) #[])
+          let k : Static := if (env.elems.lookup x.desc).isSome then .elem else .data
+          return some (mk i (.call (callee k f x meth) []) #[])
       return none
     | .path ns name =>
       if ns.desc == "atomic" && name.desc == "fence" then
@@ -645,7 +678,7 @@ def elab? (env : Env) (recur : Instr Loc → ElabM TypedInstr) (i : Instr Loc) :
     let some (at_, rt) ← table? env x | return none
     let idx' ← recur idx
     checkAt idx' (addrType at_)
-    return some (mk i (.arrayGet (static x r.info) idx') #[← fresh (.valtype ⟨.ref rt, none⟩)])
+    return some (mk i (.arrayGet (static .table x r.info) idx') #[← fresh (.valtype ⟨.ref rt, none⟩)])
   | .arraySet r idx v =>
     let some x := receiver? r | return none
     let some (at_, rt) ← table? env x | return none
@@ -653,7 +686,7 @@ def elab? (env : Env) (recur : Instr Loc → ElabM TypedInstr) (i : Instr Loc) :
     checkAt idx' (addrType at_)
     let v' ← recur v
     checkElem env v' rt
-    return some (mk i (.arraySet (static x r.info) idx' v') #[])
+    return some (mk i (.arraySet (static .table x r.info) idx' v') #[])
   | _ => return none
 
 /-! ## Hooks for the numeric lane's casts -/
@@ -703,5 +736,20 @@ def elabCast? (env : Env) (recur : Instr Loc → ElabM TypedInstr) (i : Instr Lo
       fail i.info "an atomic load zero-extends: use `as i32_u` or `as i64_u`"
   let inner' ← recur inner
   return some (mk i (.cast inner' target) #[← fresh (.valtype t)])
+
+/-! ## The lane -/
+
+/-- The memory lane (`Elab.Lane`): the memory-lane forms (`elab?`), then the casts of a
+narrow memory read (`elabCast?`). Both decide from the instruction's shape and reads of
+the environment and the scope before changing any state. `refSub` is the gc lane's
+subtyping when the integrator passes it. -/
+def laneWith (refSub : Option (RefType → RefType → Bool) := none) : ElabLane where
+  name := "memory"
+  run hooks i := do
+    let env := { Env.ofModule (← read) with refSub }
+    if let some r ← elab? env hooks.elabInstr i then return some r
+    elabCast? env hooks.elabInstr i
+
+def lane : ElabLane := laneWith
 
 end Silmaril.Wasm.Wax.Full.Elab.Memory

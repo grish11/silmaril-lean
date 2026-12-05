@@ -1,10 +1,12 @@
 module
 
 import Silmaril.Wasm.Wax.Full.Compile.Lower.Memory.Defs
-import Silmaril.Wasm.Wax.Full.Compile.Lower.Body.Defs
+import Silmaril.Wasm.Wax.Full.Compile.Lower.Registry.Defs
+import Silmaril.Wasm.Wax.Full.Elab.Registry.Defs
 import Silmaril.Wasm.Wax.Full.Compile.Binary.Encode.Defs
 meta import Silmaril.Wasm.Wax.Full.Compile.Lower.Memory.Defs
-meta import Silmaril.Wasm.Wax.Full.Compile.Lower.Body.Defs
+meta import Silmaril.Wasm.Wax.Full.Compile.Lower.Registry.Defs
+meta import Silmaril.Wasm.Wax.Full.Elab.Registry.Defs
 meta import Silmaril.Wasm.Wax.Full.Compile.Binary.Encode.Defs
 
 /-! # Tests of the memory lane, end to end
@@ -27,11 +29,12 @@ Every memory, table and segment the fixture uses is at a nonzero index (memories
 distinct ones, so a lowering that dropped, renumbered or swapped an index would change
 the bytes.
 
-The dispatcher wiring belongs to `Elab.Body`/`Lower.Body`. Until it lands, this file
-runs the lane under a local dispatcher: the memory lane and its cast hooks
-(`Elab.Memory.elabCast?`, `Lower.Memory.lowerCast?`) first, then the conversion lane
-(`Elab.typeConversion`) with its operand through the same dispatcher, then the
-remaining lanes (`Elab.elabInstr`, `Lower.lowerInstr`).
+The functions run through the shared dispatcher (`Elab.elabWith`, `Lower.lowerWith`)
+with the memory lane registered first and then the integrator's lanes (`Elab.lanes`,
+`Lower.lanes`: control and calls), so the order of the lanes is what is tested. The one
+local difference: a `cast` is offered to the lanes before the core's conversion arm (the
+order the memory lane asks the integrator for), since the core does not offer casts to
+lanes yet. The memories, tables and segments come from `ModuleEnv`.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Lower.MemoryTests
@@ -68,32 +71,32 @@ def menv : Memory.Env where
   datas := ["d0", "d1"]
   elems := [("e0", funcref), ("e1", funcref)]
 
-/-! ## The local dispatcher -/
+/-- The module environment of the fixture. -/
+def modEnv : ModuleEnv where
+  memories := menv.memories.map fun (x, a) => (x, a, none, false)
+  tables := menv.tables
+  datas := menv.datas
+  elems := menv.elems
 
-/-- The memory lane and its cast hook, the conversion lane, then the numeric, locals
-and control lanes. -/
+/-! ## The dispatcher -/
+
+def elabLanes : List ElabLane := Elab.Memory.lane :: Elab.lanes
+def lowerLanes : List LowerLane := Lower.Memory.lane :: Lower.lanes
+
+/-- The shared dispatcher, with casts offered to the lanes first. -/
 partial def elabT (i : Instr Loc) : ElabM TypedInstr := do
-  if let some t ← Memory.elab? menv elabT i then return t
-  if let some t ← Memory.elabCast? menv elabT i then return t
-  match i.desc with
-  | .cast v typ =>
-    -- `Elab.Body`'s conversion arm, with the operand through this dispatcher.
-    let v' ← elabT v
-    let c ← typeConversion i.info (← Memory.one v') typ
-    return .mk (.cast v' typ) ⟨#[c], i.info⟩ i.hints
-  | _ => elabInstr i
+  if let .cast .. := i.desc then
+    let hooks : Hooks := ⟨elabT, elabSeqWith elabLanes⟩
+    for ln in elabLanes do
+      if let some r ← ln.run hooks i then return r
+  elabWith elabLanes i
 
-/-- The memory lane, then the cast hook, then the numeric and locals lanes. -/
 partial def lowerT (i : TypedInstr) : LowerM (List TInstr) := do
-  let locals := (← getThe LState).locals
-  let ctx : Memory.Ctx := ⟨← read, fun x => (locals.lookup x).isSome⟩
-  if let some c ← Memory.lower? menv ctx lowerT i then return c
-  match i.desc with
-  | .cast inner t =>
-    match ← Memory.lowerCast? menv ctx lowerT inner t i.hints with
-    | some c => return c
-    | none => throw "cast stub: only fused narrow loads"
-  | _ => lowerInstr i
+  if let .cast .. := i.desc then
+    let hooks : LowerHooks := ⟨lowerT, fun is => return (← is.mapM lowerT).flatten⟩
+    for ln in lowerLanes do
+      if let some r ← ln.run hooks i then return r
+  lowerWith lowerLanes i
 
 def elabFuncT (params : List (String × ValType)) (results : List ValType)
     (body : List (Instr Loc)) : ElabM (List TypedInstr) := withScope do
@@ -170,7 +173,7 @@ def hex (bs : List UInt8) : String :=
 /-- Elaborate and lower one function. -/
 def lowerFn (params : List (String × ValType)) (results : List ValType)
     (body : List (Instr Loc)) : Except String (List TInstr) :=
-  match Elab.run {} (elabFuncT params results body) with
+  match Elab.run modEnv (elabFuncT params results body) with
   | .error d => .error ("elab error: " ++ d.message)
   | .ok (typed, store) =>
     let st0 : LState := params.foldl (fun s (n, _) =>
@@ -331,7 +334,7 @@ def sAt (k : Nat) : RefType := ⟨true, .type_ ⟨"s", ⟨k, k + 1⟩⟩⟩
 def elabWith (env : Memory.Env) (params : List (String × ValType)) (body : Instr Loc) : Bool :=
   match Elab.run {} (do
       for (n, t) in params do bindLocal n (← fresh (.valtype ⟨t, none⟩)) l
-      Memory.elab? env elabInstr body) with
+      Memory.elab? env elabT body) with
   | .ok (some _, _) => true
   | _ => false
 
@@ -374,6 +377,29 @@ def targets : Full.Hints := { targets := some ⟨[(id "f", 50)], l⟩ }
   "lower error: An instruction-frequency"
 #guard (compile [("i", .i32)] [.ref funcref] [hinted likely (tget "t1" (get "i"))]).startsWith
   "lower error: A branch hint"
+
+/-! ## Lane order in the shared dispatcher
+
+The same bodies with the memory lane registered **after** the integrator's lanes
+(control, calls). Today's calls lane declines method calls, `atomic::fence` and `t[i]`,
+so the order does not matter yet. It will once the gc lane (#7749, which takes every
+`a[i]` and array `fill`/`copy`/`init`) and the calls lane of #7746 (which takes every
+method call nobody claimed) are registered: the memory lane must then come before both. -/
+
+def elabLanesLate : List ElabLane := Elab.lanes ++ [Elab.Memory.lane]
+
+def elabLate (params : List (String × ValType)) (body : Instr Loc) : String :=
+  match Elab.run modEnv (do
+      for (n, t) in params do bindLocal n (← fresh (.valtype ⟨t, none⟩)) l
+      Elab.elabWith elabLanesLate body) with
+  | .ok _ => "ok"
+  | .error d => d.message
+
+#guard elabLate [p] (call "m1" "load32" [get "p"]) == "ok"
+#guard elabLate [p] (call "t1" "size" []) == "ok"
+#guard elabLate [p] (call "d1" "drop" []) == "ok"
+#guard elabLate [] fence == "ok"
+#guard elabLate [("i", .i32)] (tget "t1" (get "i")) == "ok"
 
 /-! ## Rejections
 

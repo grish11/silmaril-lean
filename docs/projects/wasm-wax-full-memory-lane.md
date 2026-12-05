@@ -40,31 +40,29 @@ offset is kept whole. Memory, table and segment indices stay the source names
 
 ## Interface with the dispatcher
 
-The lane changes no shared module. The wiring owner calls three hooks:
+The lane follows the lane API of `Elab.Lane`/`Lower.Lane` and changes no shared module:
 
 ```lean
-Elab.Memory.elab? (env : Elab.Memory.Env) (recur : Instr Loc → ElabM TypedInstr)
-    (i : Instr Loc) : ElabM (Option TypedInstr)
-Lower.Memory.lower? [Monad M] [MonadExcept String M] (env : Elab.Memory.Env)
-    (ctx : Lower.Memory.Ctx) (recur : TypedInstr → M (List TInstr)) (i : TypedInstr) :
-    M (Option (List TInstr))
-Elab.Memory.elabCast? (env : Elab.Memory.Env) (recur : Instr Loc → ElabM TypedInstr)
-    (i : Instr Loc) : ElabM (Option TypedInstr)
-Lower.Memory.lowerCast? … (inner : TypedInstr) (target : CastType) : M (Option (List TInstr))
+Elab.Memory.lane : ElabLane          -- name "memory"; `laneWith refSub` takes the gc lane's subtyping
+Lower.Memory.lane : LowerLane        -- name "memory"
 ```
 
-`Elab.Conversion` leaves `i8`/`i16` operands of `as` to the memory and gc lanes.
-`elabCast?` types `m.load8/16(…) as iN_s/u` and `m.atomic_load8/16(…) as iN_u`; the
-dispatcher tries it before the conversion lane.
+`Elab.Memory.lane` runs `elab?` on the memory-lane forms, then `elabCast?` on a cast of a
+narrow memory read. It reads the memories, tables and segments from `ModuleEnv`
+(`Env.ofModule`), and declines before changing any state. Elaboration records each
+receiver's and segment's kind in the typed tree, as a static node
+`.path ⟨"<memory>", _⟩ m` (also `<table>`, `<data>`, `<elem>`; the `<` keeps it apart from
+any source path), with local shadowing already decided. `Lower.Memory.lane` reads that kind,
+so the lowering needs no module environment. It runs `lower?`, then `lowerCast?` on a cast.
+The pure parts (`elab?`, `lower?`, `lowerCast?`) also stay usable on their own.
 
-The hooks return `none` when the instruction is not a memory-lane form, and the
-dispatcher then tries the next lane. They must come before the gc lane (array
-`fill`/`copy`/`init`, `x[i]`) and the calls lane (an indirect call through a struct
-field, and `path` intrinsics). This is upstream's `call_instruction` order. The lowering
-is generic in its monad, so `Lower.Body` can import it and pass its own `LowerM`.
-`Ctx.isLocal` reports a local in scope, which shadows a memory, table or segment
-(`memory_receiver`). `Elab.Memory.atomicNarrowLoad?` lets the numeric lane's `as`
-reject `as iN_s` on an 8- or 16-bit atomic load.
+**Registration order.** The memory lane must come before the gc lane, which takes every
+`a[i]` and array `fill`/`copy`/`init`. It must also come before the calls lane of #7746,
+which takes every method call no other lane claims. Upstream's `call_instruction` tries
+memory, table and segment receivers first. **Casts:** the core dispatcher handles `as`
+before offering an instruction to the lanes, so `m.load8(p) as i32_s` never reaches the
+lane. The core has to offer casts to the lanes first; `Lower.MemoryTests` does that
+locally until it does.
 
 ## Hints
 
@@ -93,7 +91,8 @@ with the wording "A frequency hint …"; the bodies accepted and rejected are th
 
 ## Evidence
 
-`Lower.MemoryTests` lowers the 34 functions of `tests/wax-full/memory/memory.wax` and
+`Lower.MemoryTests` runs the shared dispatcher (`Elab.elabWith`/`Lower.lowerWith`) with
+the memory lane registered before the integrator's control and calls lanes. It lowers the 34 functions of `tests/wax-full/memory/memory.wax` and
 checks them against the reference compiler. For each function it:
 1. elaborates and lowers the function;
 2. resolves the names by position;
@@ -164,9 +163,11 @@ Outside this lane's scope: the SIMD **value** intrinsics. That is, `v128::const_
 owner is being settled on #7730.
 
 These are not implemented here yet:
-- **Dispatcher wiring** and **`Env` population.** The wiring belongs to the dispatcher's
-  owner. `Env` is filled from module fields and imports by the module lane. Until then
-  the tests run the lane and its cast hooks under a local dispatcher.
+- **Registration** in `Elab.Registry`/`Lower.Registry`, and casts offered to lanes, belong
+  to the integrator. Until then the tests run the shared dispatcher with the memory lane
+  added locally.
+- **Whole-module goldens.** `Lower.Module` handles memories, but its registries do not
+  include this lane yet, and tables, data and element segments are not lowered yet.
 - **Reference subtyping.** A table element value and `check_elem_subtype` use the gc
   lane's subtyping when the wiring passes it in (`Env.refSub`, e.g. `Elab.GC`'s
   `TypeTable.refSub`). Without it, only equal heap types (compared by name, not by
