@@ -48,6 +48,7 @@ def signedCastRef? : GCEnv → Loc → Cell → NumType → ElabM (Option Cell) 
 def refEq?         : GCEnv → Loc → Cell → Cell → ElabM (Option Cell)          -- numeric lane hook
 def arrayMethod?   : GCEnv → Recur → Instr Loc → ElabM (Option TypedInstr)    -- calls lane hook
 def castBranch     : GCEnv → Loc → InferredType → RefType → ElabM (RefType × RefType)  -- control lane
+def joinRef?       : GCEnv → Loc → Cell → Cell → ElabM (Option Cell)          -- control lane (block join)
 -- Lower.GC (generic in the lowering monad: it reads `Typing`, it throws `String`)
 structure LEnv where elems : List String  -- element-segment names (`ctx.elems`)
 def lower?               : LEnv → LRecur m → TypedInstr → m (Option (List TInstr))
@@ -72,7 +73,10 @@ done here:
    - numeric: `refEq?` for `==`/`!=`, and `signedCastRef?` for signed casts;
    - calls: `arrayMethod?` on `a.m(…)`;
    - control: `castBranch` in `br_on_cast*`, and `castBranchImmediates` in its
-     lowering.
+     lowering. `joinRef?` goes in `joinCells`, in place of the "joining reference
+     types" error. It returns a fresh cell for two concrete references, so
+     `joinExits` must use the returned cell rather than the first exit's: an exit's
+     value may be an allocation whose lowering reads its own type name.
 5. `Lower.Body` calls `lower?`, `lowerArrayMethod?`, `lowerSignedCast?` and `refEq?`.
 
 Ownership: `brOnNull`/`brOnNonNull` and the whole `br_on_cast*` instructions belong to
@@ -95,6 +99,7 @@ and the residual `diff(rt₁, t)`.
 | `==`/`!=` on references | done (numeric-lane hook) |
 | subtyping: abstract hierarchy, declared supertypes, `exact`, iso-recursive equality of declared types | done; see "Type equality" below |
 | `br_on_cast`, `br_on_cast_fail`: source immediate, residual | done (control-lane helper); the instruction is control's |
+| block join of references (`join_value_types`) | done (control-lane hook `joinRef?`) |
 | `br_on_cast_desc_eq*` | open: control lane, with `descriptorTarget` from here |
 | casts to an inline function type `&fn(…)` | open, reported: needs a type synthesized by the module lane |
 | continuation ascriptions `e as &k` | open, reported: handlers lane |
@@ -187,6 +192,8 @@ These are deliberate:
   sources are `gc.wax` (with `gc.wat`), `seg.wax`, `desc.wax` (compiled with
   `-X custom-descriptors`) and `iso.wax`.
 - **The six `br_on_cast*` source and target immediates** of `boc.wax`.
+- **The four reference joins** of `join.wax`, plus the `&extern` join the reference
+  compiler rejects.
 - **42 rejections**, each one the reference compiler also rejects. Its diagnostic is
   quoted next to each.
 - **2 constructs reported as unimplemented.**

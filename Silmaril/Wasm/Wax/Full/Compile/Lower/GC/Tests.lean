@@ -556,6 +556,31 @@ def opT (r : RefType) : InferredType := .valtype ⟨.ref r, none⟩
 -- Across hierarchies there is no source: an invalid cast.
 #guard boc (opT ⟨false, .extern⟩) (rt "point") == "this value cannot be cast to the target type"
 
+/-! ## The reference join of a block (`join.wax`, `join.wat`)
+
+The type of `let x = if c { a; } else { b; };` is the join of the two branches; the
+reference compiler declares `x` at it. `j5` (`&point3` with `&extern`) is rejected. -/
+
+def joinT (a b : InferredType) : String :=
+  match Elab.run {} (do
+      let ca ← fresh a
+      let cb ← fresh b
+      match ← joinRef? { types := bocTypes } l ca cb with
+      | some c => match ← getT c with
+        | .valtype ⟨.ref r, _⟩ => return showRef (refType (fun x => x) r)
+        | _ => return "?"
+      | none => return "none") with
+  | .ok (r, _) => r
+  | .error d => d.message
+
+#guard joinT (opT (rt "point3")) (opT (rt "other" true)) == "structref"
+#guard joinT (opT (rt "point3")) (opT (rt "point")) == "(ref $point)"
+#guard joinT (opT (rt "point3")) .null == "(ref null $point3)"
+#guard joinT (opT (rt "point3")) (opT ⟨false, .i31⟩) == "(ref eq)"
+#guard joinT (opT (rt "point3")) (opT ⟨false, .extern⟩) == "the branches of this construct have different types"
+-- Two numbers are not the gc lane's join.
+#guard joinT (.valtype ⟨.i32, none⟩) .number == "none"
+
 /-! ## Iso-recursive type equality
 
 `a` and `b` below are distinct names for one type, so upstream accepts `&a` where `&b`
