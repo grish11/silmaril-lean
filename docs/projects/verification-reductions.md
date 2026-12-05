@@ -124,7 +124,20 @@ skeleton remains the efficient compiled path, and the kernel still cannot evalua
 soundness is proved for the direct encoder: a satisfying assignment of its CNF is not mapped back
 to a model. Arithmetic and symbol tests are per signature (`LeafKey`, `SymbolTest`). The `TLA+` and `SE`
 erasure path (`Resolution.Erasure`) has untyped atoms, which get no arithmetic reading.
-Connecting it would need a typed elaboration of those atoms, which is not done here.
+A separate, opt-in typed encoding connects parsed integer TLA+ theorems instead; see below.
+
+`TLA.Smt.Integer` encodes a constant-level TLA+ obligation lowered in the pinned integer
+profile into this typed UFLIA fragment. Constants get a sort only from `c \in Int` (the pinned
+`Integers` member) or `c \in BOOLEAN` hypotheses, and operators are admitted only by their pinned
+declaration identities. `eval_int` and `eval_bool` prove that each admitted term keeps its
+tagged value, so `valid_of_unsat` reads an unsatisfiable problem back as validity in every
+policy. `mixedReduction` composes this with `clausifiedReduction` above, and
+`Input.valid_of_lrat` closes it with the integer lemma checker and LRAT. The parsed theorem
+`ASSUME NEW x \in Int, NEW y \in Int, NEW flag \in BOOLEAN, x < y \/ flag, y < x + 1 \/ flag
+PROVE flag` is proved this way (`gap`).
+[Typed encoding](../../Silmaril/Logic/Temporal/TLA/Smt/Integer/Thms.lean)
+· [Parsed example](../../Silmaril/ProofFormats/TLA/Integer/Examples.lean)
+· [TLA+ details](tla-alethe.md#typed-integer-obligations)
 
 Theory erasure can treat theory atoms as Boolean variables. Show that every
 source countermodel gives an assignment satisfying an abstract counterexample

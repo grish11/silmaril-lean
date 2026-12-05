@@ -191,6 +191,66 @@ lake build --wfail +Silmaril.ProofFormats.TLA.Erasure.Examples
 CADICAL=/path/to/cadical-rel-2.1.3/build/cadical scripts/erasure/check-fixtures.sh
 ```
 
+## Typed integer obligations
+
+`ProofFrontEnd.prepare` rejects `EXTENDS` and lowers with no primitives, and the
+untyped erasure above reads `x < y` as an opaque atom. A separate, opt-in path
+proves integer obligations. It does not change either of them.
+
+1. **Source.** `Smt.Integer.Source.obligation` parses a module that extends only
+   `Naturals` and `Integers`. It projects one `THEOREM … ASSUME … PROVE …`: each
+   `NEW c \in S` becomes `CONSTANT c` and the hypothesis `c \in S`, and module
+   `ASSUME`s before the theorem become hypotheses. The module is resolved
+   against `IntegerSource.inputs`, the signatures attested against the pinned
+   standard modules, and lowered by `IntegerSource.lowerState`. This stage is
+   compiled code; the example quotes its output.
+2. **Typing and encoding.** `Smt.Integer.encode` reads the typing context only
+   from hypotheses of the exact form `c \in Int` (the pinned `Integers` member)
+   or `c \in BOOLEAN`, by binding identity. It refuses untyped or wrongly typed
+   constants, flexible variables, and every operator except the pinned `+`,
+   binary `-`, `<`, `\leq`, `>` and `\geq`, integer `=`/`#`, and the Boolean
+   connectives. The result is a ground UFLIA problem: the encoded non-domain
+   hypotheses and the negated goal.
+3. **Transport.** For one tagged-value `Policy`, `Obligation.Valid` says that every
+   valuation satisfying the hypotheses satisfies the goal. Under the domain
+   hypotheses, `eval_int` and `eval_bool` show that each admitted term has the
+   tagged value of its encoding in `model`. `valid_of_unsat` follows for every
+   policy. No unspecified arithmetic is used, because every admitted operation is
+   applied to integers.
+4. **Checking.** `Input.valid_of_lrat` composes `clausifiedReduction` with
+   `DPLLT.Mixed.clausifiedReduction` and checks it with
+   `Mixed.checker (Arith.checker leafKey)`. The kernel computes the direct
+   Tseitin CNF, checks the Farkas certificates of the proposed lemmas over its
+   atom table, and checks an LRAT refutation of the exact strengthened CNF.
+
+The example `IntegralGap.Gap` is
+`ASSUME NEW x \in Int, NEW y \in Int, NEW flag \in BOOLEAN, x < y \/ flag, y < x + 1 \/ flag PROVE flag`.
+The lemma `¬(x < y) ∨ ¬(y < x + 1)` has Farkas weights `[1, 1]`, and one RUP step
+refutes the strengthened CNF. `gap` holds in every policy. The controls are:
+
+- The Boolean abstraction is satisfiable, so no LRAT proof is accepted
+  without the lemma (`erased_rejects`). The lemma needs integrality.
+- Altered weights and hints are rejected. `¬(x < y)` alone has no certificate.
+- `y < x + 2` keeps the same CNF, but the lemma has no certificate
+  (`widened_rejects`). `x <= y` rejects the weights. Dropping
+  `y < x + 1 \/ flag` changes the CNF, and the refutation fails.
+- These are refused by the encoder: `x \in Nat`, `x \in {0, 1}`, a look-alike
+  `CONSTANT Int`, `flag` used as an integer, `*`, and the `<` application
+  relabelled with the pinned identity of `\div`.
+
+Limits: certificates are supplied, and no solver is run. The source projection
+handles a single `ASSUME … PROVE` theorem with plain hypotheses and does not read
+its proof. It is not the shared proof front end, so `BY` citations, `USE` and
+proof steps are not checked here. The fragment has no multiplication, division,
+`Nat` domains, or Boolean equality.
+[Typed encoding](../../Silmaril/Logic/Temporal/TLA/Smt/Integer/Thms.lean)
+· [Source projection](../../Silmaril/Logic/Temporal/TLA/Smt/Integer/Source/Defs.lean)
+· [Example](../../Silmaril/ProofFormats/TLA/Integer/Examples.lean)
+
+```sh
+lake build --wfail +Silmaril.ProofFormats.TLA.Integer.Audits
+```
+
 ## Example and trust boundary
 
 [`Examples.lean`](../../Silmaril/ProofFormats/TLA/Alethe/Examples.lean) parses
