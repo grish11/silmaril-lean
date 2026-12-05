@@ -26,6 +26,7 @@ The lane owns these constructs:
 | `… on [t -> 'l, t -> switch]` | `on (call …) hs` | the resume node, with the handlers |
 | `c.switch(a, …, tag: t)` | `call (structGet c switch) …` | `switch` |
 | `k::new(f)`, `k::bind(a, …, c)` | `call (path k new/bind) …` | `contNew`, `contBind` |
+| `e as &k` (a continuation-hierarchy target) | `cast e (valtype &k)` | the operand alone, typed `&k` (`contAscription?`) |
 
 The dedicated nodes (`contNew`, …, `switch`) are also accepted as parsed input. Upstream
 receives them when it re-types a decompiled module.
@@ -670,6 +671,42 @@ def elab? (env : Env) (h : Elab.Hooks) (i : Instr Loc) : Option (ElabM TypedInst
     if isCont env ns.desc then some (elabContConstruct env h i cloc ns name args) else none
   | _ => none
 
+/-- Whether a heap type is in the continuation hierarchy (`is_cont_heaptype`). -/
+def contHeap (env : Env) : HeapType → Bool
+  | .cont | .noCont => true
+  | .type_ x | .exact x => isCont env x.desc
+  | _ => false
+
+/-- `e as &k` for a target in the continuation hierarchy (upstream `type_cast`,
+`cont_cast_target`). There is no runtime continuation cast, so it is a compile-time
+ascription: accepted exactly when it is a provable no-op, that is when the operand's
+static type is already a subtype of the target (identity or upcast), a `null` with a
+nullable target, or a value whose type is not yet known. The result has the target type.
+It is recorded as the operand alone, a one-element `sequence` typed at the target, which
+is what it lowers to. `none` for any other cast, with the state untouched. -/
+def contAscription? (env : Env) (h : Hooks) (i : Instr Loc) : ElabM (Option TypedInstr) := do
+  let .cast v (.valtype t) := i.desc | return none
+  let resolve : ElabM (Option IValType) := match t with
+    | .ref _ | .alias _ => do return some (← resolveValType i.info t)
+    | _ => pure none
+  -- An unknown alias is not this lane's to report.
+  let some it ← tryCatch resolve (fun _ => pure none) | return none
+  let .ref r := it.typ | return none
+  unless contHeap env r.typ do return none
+  let v' ← h.elabInstr v
+  let c ← one v'
+  let ok ← match ← getT c with
+    | .valtype t' => valSub env i.info t' it
+    | .null => do
+      if r.nullable then setT c (.valtype it)
+      pure r.nullable
+    | .unknown | .unknownRef => do setT c (.valtype it); pure true
+    | .error => pure true
+    | _ => pure false
+  unless ok do
+    fail i.info "A cast to a continuation type is a compile-time ascription: the operand's type must already be a subtype of the target, as there is no runtime continuation cast."
+  return some (.mk (.sequence [v']) ⟨#[← fresh (.valtype it)], i.info⟩ i.hints)
+
 /-- The handlers lane, reading tags and continuation types from `ModuleEnv`. The wiring
 passes the gc lane's `TypeTable.refSub` as `sharedRefSub`, and the `custom-descriptors`
 flag. -/
@@ -679,6 +716,7 @@ def laneWith (sharedRefSub : Option (RefType → RefType → Bool) := none)
   run h i := do
     let env := { Env.ofModule (← read) customDescriptors sharedRefSub with
       refsSub := some fun loc a b => do h.refs.sub loc (← fresh (.valtype a)) b }
+    if let some r ← contAscription? env h i then return some r
     match elab? env h i with
     | some k => some <$> k
     | none => pure none
