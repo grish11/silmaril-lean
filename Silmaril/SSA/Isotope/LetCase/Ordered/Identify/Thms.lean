@@ -32,9 +32,9 @@ refinement collapses to compiled refinement over the empty theory, and
 Not covered: **directed** theories. An identification theory is symmetric.
 For a directed primitive theory such as `op f t ⊑ op g t`, collapsing gives
 only a necessary condition. Conservativity there needs an order-reflecting
-separator in the ordered Elgot class satisfying the theory. The only
-non-discrete model in the class on main, Kleisli `SetM`, forgets request
-traces and does not separate.
+separator in the ordered Elgot class satisfying the theory. The ordered
+pending-request trace model of `Directed` satisfies one such inequality and
+distinguishes its reverse. Its order reflection is open.
 -/
 
 public section
