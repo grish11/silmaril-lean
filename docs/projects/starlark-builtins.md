@@ -291,7 +291,7 @@ A saved method and other aliases see the same cell; exporting the method
 also freezes its receiver. The opt-in flag still only gates resolution of
 the stock `set` name. `.add` on a non-set receiver is a missing attribute;
 the checked set method surface is `add`, `discard`, `remove`, `clear`, `pop`,
-`union`, and `intersection`.
+`union`, `intersection`, and `difference`.
 
 The ordinary call path evaluates the callee and then the admitted arguments
 and spreads. Their faults win over builtin checks. `add` rejects keywords,
@@ -517,6 +517,40 @@ already happened are retained, and no module is published on a fault.
 No wider keys, iterable consumers, set operators, or default provisioning
 are admitted.
 [Rules and proof](../../Silmaril/Languages/Starlark/Lists/GoSet/Intersection/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#bound-setintersection)
+
+### Bound `set.difference`
+
+After normal callee and argument/spread evaluation, the pinned bound method
+rejects keywords, requires exactly one positional argument, then checks
+iterable type. It acquires that operand's iterator, clones the receiver in
+insertion order, and deletes each yielded key from the private clone, with
+`Done` deferred on success or failure. Unlike `intersection`, this keeps
+**the receiver's** surviving values and order. An equal differently typed
+key removes the stored value; it never replaces any representative. The
+result is fresh and mutable even with an empty or aliased operand, or with
+frozen or actively iterated inputs.
+[Pinned wrapper](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2227-L2241) · [Clone and delete loop](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1304-L1343)
+
+Go's delete skips hashing on an uninitialized clone. A receiver that is
+already empty (virgin or previously cleared) clones to such a table. But a
+clone that starts nonempty and is drained by this call retains table storage
+and still hashes later items. Thus `set().difference([[]])` succeeds, while
+`set([1]).difference([1, []])` faults. These are wider iterable controls, not
+part of the checked set-only profile.
+
+The checked method requires one exact reached set reference. It checks the
+operand's typed cell, then the receiver's, then validates the receiver and
+operand snapshots in that order. Both are capped at 1,024 scalar members,
+even if nothing can survive. The result is the stable subsequence of original
+receiver values whose codes are absent from the operand. The detached ordered
+collector preserves the first surviving representative; only success appends
+one new mutable cell, leaving both operands and the exact caller frame
+untouched. No checked iterator is acquired. `keepsAbsent_iff` and
+`differences_iff` certify both stages and the exact reached outcome; refusal
+allocates nothing and keeps prior operand effects without publication. This
+adds no zero-argument case, other iterable support, operator, key family, or
+default provisioning.
+[Rules and proof](../../Silmaril/Languages/Starlark/Lists/GoSet/Difference/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#bound-setdifference)
 
 ### Ordered set text
 

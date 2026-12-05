@@ -385,8 +385,10 @@ address and cannot edit it during guarded iteration. On a typed empty set,
 or one exact reached set operand and allocates a fresh set, even during a
 loop. [`set.intersection`](starlark-builtins.md#bound-setintersection) is also
 nonmutating, requires one exact reached set operand, and retains that
-operand's representatives in its order. In both methods, snapshots are read
-after call operands have run, without any iterator acquisition.
+operand's representatives in its order. [`set.difference`](starlark-builtins.md#bound-setdifference)
+also requires one exact reached set operand, but keeps the receiver's
+survivors in receiver order. These methods read snapshots after call operands
+have run, without acquiring an iterator.
 Set acquisition is also shared by comprehension clauses, but not by
 unpacking the set itself, spreads, or iterable builtins. For each item,
 each sequence node checks its arity before writing
