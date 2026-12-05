@@ -641,4 +641,22 @@ def laneWith (sharedRefSub : Option (RefType → RefType → Bool) := none)
 
 def lane : ElabLane := laneWith
 
+/-- The lane's check mode (`check_instruction` with `annotate_omitted_block`): an
+unannotated `try_table`, legacy `try` or structured `try` in a position that expects a
+value of type `e` takes `e` as its declared result. Upstream does the same, which is how a
+`try` whose every branch diverges still gets its result type (`try_table (result i32)`
+around `return`). Other instructions are declined. -/
+def checked (h : Hooks) (e : IValType) (i : Instr Loc) : ElabM (Option TypedInstr) := do
+  let omitted (typ : FuncType) := typ.params.isEmpty && typ.results.isEmpty
+  let rs : FuncType := ⟨[], [e.toValType]⟩
+  let j? : Option (InstrDesc Loc) := match i.desc with
+    | .tryTable l typ cs b => if omitted typ then some (.tryTable l rs cs b) else none
+    | .try_ l typ b cs ca => if omitted typ then some (.try_ l rs b cs ca) else none
+    | .tryCatch l typ b arms => if omitted typ then some (.tryCatch l rs b arms) else none
+    | _ => none
+  let some j := j? | return none
+  let r ← h.elabInstr (.mk j i.info i.hints)
+  checkWith h i.info (← one r) e
+  return some r
+
 end Silmaril.Wasm.Wax.Full.Elab.Handlers

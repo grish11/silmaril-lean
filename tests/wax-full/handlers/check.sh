@@ -7,8 +7,8 @@
 # (commit a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047); its SHA-256 is checked.
 # Silmaril.Wasm.Wax.Full.Compile.Lower.Handlers.Tests compares with these files.
 #
-# 1. handlers.wax, divergence.wax and e2e.wax compile (`--validate -f wat --unfold`) to exactly
-#    handlers.wat, divergence.wat and e2e.wat.
+# 1. handlers.wax, divergence.wax, e2e.wax and checked.wax compile (`--validate -f wat --unfold`) to exactly
+#    the .wat files of the same names.
 # 2. Decompiler-facing: decompile/kinds.wat, which uses every catch and resume-handler
 #    kind, decompiles to exactly decompile/kinds.wax. That compiles back to the original
 #    WAT, up to upstream's rename of the keyword `catch` to `catch_2`
@@ -25,7 +25,7 @@ got=$(sha256sum "$wax" | cut -d' ' -f1)
 [ "$got" = "$want" ] || { echo "unexpected wax binary: $got" >&2; exit 1; }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-for f in handlers divergence e2e; do
+for f in handlers divergence e2e checked; do
   "$wax" "$dir/$f.wax" --validate -f wat --unfold 2>/dev/null > "$tmp/$f.wat"
   diff -u "$dir/$f.wat" "$tmp/$f.wat"
 done
