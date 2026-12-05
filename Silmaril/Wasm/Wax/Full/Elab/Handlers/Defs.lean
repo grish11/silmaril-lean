@@ -55,16 +55,18 @@ which is Wasm stack order. A `tryCatch` keeps the source entry types of each arm
 These are reported as errors, never accepted:
 * A block parameter on a `try` (`try (i32) -> i32 { … }`). Block parameters belong to the
   control lane. Upstream reports a parameterized block in expression position.
-* An omitted result type on a structured `try` whose body or arms leave values
-  (`trycatch_inference`). An omitted result on `try_table` and legacy `try` is inferred
-  (`trytable_inference`, `try_inference`) with the control lane's primitives: the label
-  collects what branches and catches deliver, and `joinExits` joins those with every
-  reachable completion. The upstream decompiler relies on this: it writes
-  `'h: do { try { … } catch [t -> 'h] … }` and `try_legacy { … } catch { … }` without
-  result types.
 * Subtyping between two different declared types (`&t₁ ≤ &t₂`), and between a declared
   non-continuation type and an abstract type, unless the wiring passes the gc lane's
   relation as `Env.sharedRefSub`. Both need the gc lane's type table.
+
+An omitted result on `try_table`, legacy `try` and the structured `try` is inferred
+(`trytable_inference`, `try_inference`, `trycatch_inference`) with the control lane's
+primitives. The label collects what branches and catches deliver, and `joinExits` joins
+those with every reachable completion: the body's, each handler's for a legacy `try`, and
+the last arm's for a structured `try`. In check position the expected type is used
+instead (`checked`). The upstream decompiler relies on inference: it writes
+`'h: do { try { … } catch [t -> 'h] … }` and `try_legacy { … } catch { … }` without result
+types.
 
 Reachability is the control lane's `State.reachable`. `throw` and `throw_ref` clear it. A
 `try`'s end is reachable when its body or one of its handlers completes, or when a branch
@@ -617,14 +619,37 @@ def elab? (env : Env) (h : Elab.Hooks) (i : Instr Loc) : Option (ElabM TypedInst
     return mk (.try_ label typ ⟨body, blk.loc⟩ catches'.toList catchAll') (← freshAll rs)
   | .tryCatch label typ blk arms => some do
     noParams loc typ
-    let rs ← resolveAll loc typ.results
-    -- An omitted result whose body or arms leave values would be inferred upstream
-    -- (`trycatch_inference`); that is a boundary of this compiler, not a Wax rule.
-    let overflow := if typ.results.isEmpty then
-        "not elaborated yet: inferring the result of a structured `try` (trycatch_inference); annotate it"
-      else "This value remains on the stack."
-    let ((body, reach), taken) ← withDeclaredLabel label rs (elabSeq env h blk.loc #[] rs blk.desc overflow)
     let entries ← arms.mapM (armEntry env)
+    if typ.results.isEmpty then
+      -- `trycatch_inference`: the result joins every value reaching the try's end, that is
+      -- the body's completion (which branches to the join), the last arm's completion, and
+      -- the branches to the try's label (the join). Every other arm still completes into
+      -- the next arm's entry, which is known.
+      let ((body, arms', exits, out), info) ← Elab.withLabel (label.map (·.desc)) none do
+        let (body, st, reach) ← elabSeqOpen h #[] blk.desc
+        let mut exits : List (Array Cell) := if reach then [st] else []
+        let mut out := reach
+        let mut arms' := #[]
+        for (arm, k) in arms.zipIdx do
+          let .mk tag ref _ b := arm
+          let entry := entries[k]!
+          let params ← resolveAll b.loc entry
+          let b' ← match entries[k + 1]? with
+            | some e => do
+              let (b', _) ← elabSeq env h b.loc params (← resolveAll b.loc e) b.desc
+              pure b'
+            | none => do
+              let (b', st', r) ← elabSeqOpen h params b.desc
+              if r then exits := exits ++ [st']
+              out := out || r
+              pure b'
+          arms' := arms'.push (TryCatchArm.mk tag ref entry ⟨b', b.loc⟩)
+        return (body, arms'.toList, exits, out)
+      let res ← joinExits h loc (exits ++ info.collected)
+      setReachable (out || info.taken)
+      return mk (.tryCatch label typ ⟨body, blk.loc⟩ arms') res
+    let rs ← resolveAll loc typ.results
+    let ((body, reach), taken) ← withDeclaredLabel label rs (elabSeq env h blk.loc #[] rs blk.desc)
     -- The try's end is reached by the body's completion, a branch to its label, or the
     -- last arm's completion (each other arm completes into the next one's entry).
     let mut out := reach || taken
@@ -636,7 +661,7 @@ def elab? (env : Env) (h : Elab.Hooks) (i : Instr Loc) : Option (ElabM TypedInst
       let exits ← match entries[k + 1]? with
         | some e => resolveAll b.loc e
         | none => pure rs
-      let ((b', r), t) ← withDeclaredLabel label rs (elabSeq env h b.loc params exits b.desc (if entries[k + 1]?.isNone then overflow else "This value remains on the stack."))
+      let ((b', r), t) ← withDeclaredLabel label rs (elabSeq env h b.loc params exits b.desc)
       out := out || t || (r && k + 1 == arms.length)
       arms' := arms'.push (TryCatchArm.mk tag ref entry ⟨b', b.loc⟩)
     setReachable out

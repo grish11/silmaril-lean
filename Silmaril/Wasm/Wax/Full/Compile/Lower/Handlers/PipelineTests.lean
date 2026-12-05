@@ -32,9 +32,8 @@ unannotated `try` there takes that result (`annotate_omitted_block`):
 * `tt` and `tc` are `try`s whose every branch diverges (`return`). Without the check
   mode they would get an empty block type, and the function would end without its `i32`.
 
-**What is still not implemented.** The same structured `try` outside check position,
-here as an unannotated `let` initializer, needs `trycatch_inference`. It is reported,
-not given a different meaning.
+**Outside check position** the same `try` infers its result (`trycatch_inference`), as
+the last section checks.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Lower.HandlersPipelineTests
@@ -72,12 +71,41 @@ fn tc(k: i32) -> i32 { try { return 1; } catch { _ => { return 2; } } }
 fn tl(k: i32) -> i32 { try_legacy { return 1; } catch { _ => { return 2; } } }
 ").map (·.1) == .ok "0061736d0100000001090260017f017f600000030201000d030100010a0e010c00067f41010f1941020f0b0b001b046e616d650105010002746c020601000100016b0b050100026530"
 
--- Outside check position the structured `try` still needs `trycatch_inference`, which is
--- reported as not implemented. (Upstream infers `i32` here.)
-#guard match compile "tag e0();
-fn g(k: i32) -> i32 { let x = try { k; } catch { e0 => { 0; } }; x; }
+/-! ## Outside check position: `trycatch_inference`
+
+An unannotated structured `try` whose type is not given by its context infers its result.
+It joins every value reaching its end: the body's completion, the last arm's completion,
+and the branches to its label. Fixture `infer.wax`:
+* `i1`: an unannotated `let` initializer;
+* `i2`: the arm diverges;
+* `i3`: the body diverges;
+* `i4`: `br 't _` from an arm to the `try`'s label;
+* `i5`: an arm whose payload is its result;
+* `i7`: under `as i64_s`;
+* `i8`: no value, as a statement;
+* `i9`: under `+`.
+
+The `try_table` and the `join` block take the inferred type. -/
+
+#guard compile "tag myexn(i32);
+tag e0();
+fn i1(k: i32) -> i32 { let x = try { k; } catch { e0 => { 0; } }; x; }
+fn i2(k: i32) -> i32 { let x = try { k; } catch { _ => { return 0; } }; x; }
+fn i3(k: i32) -> i32 { let x = try { throw e0(); } catch { e0 => { 5; } }; x; }
+fn i4(k: i32) -> i32 { let x = 't: try { k; } catch { myexn => { br 't _; } }; x; }
+fn i5(k: i32) -> i32 { let x = try { k; } catch { myexn => { } }; x; }
+fn i7(k: i32) -> i64 { let x = try { k; } catch { e0 => { 7; } } as i64_s; x; }
+fn i8(k: i32) { try { nop; } catch { e0 => { } }; }
+fn i9(k: i32) -> i32 { (try { 1; } catch { e0 => { 2; } }) + k; }
+" == .ok ("0061736d0100000001120460017f017f60017f017e60017f0060000003090800000000000102000d0502000200030ad401081b01017f027f02401f7f0100010020000b0c010b41000b210120010b1b01017f027f02401f7f01020020000b0c010b41000f0b210120010b1b01017f027f02401f7f0100010008010b0c010b41050b210120010b1b01017f027f027f1f7f0100000020000b0c010b0c000b210120010b1901017f027f027f1f7f0100000020000b0c010b0b210120010b1c01017e027f02401f7f0100010020000b0c010b41070bac210120010b1200024002401f4001000100010b0c010b0b0b1800027f02401f7f0100010041010b0c010b41020b20006a0b00eb01046e616d650121080002693101026932020269330302693404026935050269370602693807026939023b08000200016b010178010200016b010178020200016b010178030200016b010178040200016b010178050200016b010178060100016b070100016b037608000200046a6f696e01056361746368010200046a6f696e01056361746368020200046a6f696e01056361746368030200017401056361746368040200046a6f696e01056361746368050200046a6f696e01056361746368060200046a6f696e01056361746368070200046a6f696e010563617463680b0c0200056d7965786e01026530", true)
+
+-- Exits whose types have no common supertype are rejected, as upstream rejects them
+-- (`infer-reject.wax`).
+#guard match compile "tag myexn(i32);
+tag e0();
+fn i6(k: i32) -> i32 { let x = try { k; } catch { e0 => { 1.5; } }; 0; }
 " with
-  | .error m => (m.splitOn "trycatch_inference").length > 1
+  | .error _ => true
   | .ok _ => false
 
 /-! ## Continuation ascriptions (`cont_cast_target`)

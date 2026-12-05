@@ -13,10 +13,10 @@
 #    kind, decompiles to exactly decompile/kinds.wax. That compiles back to the original
 #    WAT, up to upstream's rename of the keyword `catch` to `catch_2`
 #    (decompile/kinds.roundtrip.wat).
-# 3. pipeline.wax, legacy.wax, ascribe.wax, ascribe-upcast.wax, holes.wax and
-#    holes-legacy.wax compile
+# 3. pipeline.wax, legacy.wax, ascribe.wax, ascribe-upcast.wax, holes.wax,
+#    holes-legacy.wax and infer.wax compile
 #    (`--validate -f wasm`) to exactly the bytes in the .wasm.hex files of the same
-#    names, and ascribe-downcast.wax is rejected. Those bytes are what
+#    names, and ascribe-downcast.wax and infer-reject.wax are rejected. Those bytes are what
 #    Silmaril.Wasm.Wax.Full.Compile.Lower.Handlers.PipelineTests compares with.
 # 4. Upstream language restrictions: each line of rejects.txt, appended to the type and
 #    tag declarations of handlers.wax (its first 12 lines), is rejected.
@@ -41,15 +41,17 @@ diff -u "$dir/decompile/kinds.roundtrip.wat" "$tmp/rt.wat"
 "$wax" "$dir/decompile/kinds.wat" -f wat --unfold 2>/dev/null \
   | sed 's/^(func \$catch (param/(func $catch_2 (param/' > "$tmp/orig.wat"
 diff -u "$tmp/orig.wat" "$tmp/rt.wat"
-for f in pipeline legacy ascribe ascribe-upcast holes holes-legacy; do
+for f in pipeline legacy ascribe ascribe-upcast holes holes-legacy infer; do
   "$wax" "$dir/$f.wax" --validate -f wasm -o "$tmp/$f.wasm" 2>/dev/null
   od -An -tx1 -v "$tmp/$f.wasm" | tr -d ' \n' > "$tmp/$f.hex"
   echo >> "$tmp/$f.hex"
   diff -u "$dir/$f.wasm.hex" "$tmp/$f.hex"
 done
-if "$wax" "$dir/ascribe-downcast.wax" --validate -f wasm -o "$tmp/d.wasm" 2>/dev/null; then
-  echo "ascribe-downcast.wax was accepted" >&2; exit 1
-fi
+for f in ascribe-downcast infer-reject; do
+  if "$wax" "$dir/$f.wax" --validate -f wasm -o "$tmp/d.wasm" 2>/dev/null; then
+    echo "$f.wax was accepted" >&2; exit 1
+  fi
+done
 check() {
   n=0
   while IFS= read -r body; do
