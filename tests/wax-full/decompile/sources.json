@@ -832,6 +832,13 @@
   "names": "ok",
   "roundtrip": "differs: section ids 7"
  },
+ "memory-data/lane_fixture.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
  "memory-data/load_store_widths.wax": {
   "custom": "ok",
   "faithful": "bytes",
@@ -972,7 +979,21 @@
   "names": "ok",
   "roundtrip": "bytes"
  },
+ "simd/all_ops.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
  "simd/compare_select.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
+ "simd/const_edges.wax": {
   "custom": "ok",
   "faithful": "bytes",
   "fixpoint": "ok",
