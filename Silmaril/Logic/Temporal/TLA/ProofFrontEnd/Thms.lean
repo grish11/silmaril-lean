@@ -11,7 +11,9 @@ universe u
 applications establish the denoted judgment in every interpretation. The
 certificate holds expanded-term equalities only, so a leaf's `DEF` list and
 its folded views restrict which certificates are built but are not premises
-of this theorem. -/
+of this theorem. `USE` and `HIDE` only choose which known facts and definitions
+a leaf may use. The certificate still names an in-scope module assumption, local
+hypothesis, certified step or certified earlier theorem. -/
 public theorem ExactCertificate.sound {V : Type u} {obligation : Obligation}
     (certificate : ExactCertificate obligation) (model : Interpretation V) :
     obligation.Valid model :=

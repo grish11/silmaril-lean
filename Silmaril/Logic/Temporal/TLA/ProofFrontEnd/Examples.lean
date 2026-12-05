@@ -422,9 +422,13 @@ THEOREM T == ASSUME H :: TRUE PROVE TRUE BY ONLY Rule, Rule!H
   | .imports => true
   | _ => false
 
-#guard rejected "P == TRUE\nTHEOREM T == TRUE BY DEF P" fun
-  | .unsupportedCitation 1 => true
-  | _ => false
+-- A leaf may name only definitions. Without usable facts it stays unresolved.
+#guard match prepare (source "P == TRUE\nTHEOREM T == TRUE BY DEF P") with
+  | .ok context =>
+    decide (context.theorems.map (·.sourceProof) = [.byFacts false [] [0]]) &&
+    decide (context.theorems.map (·.usable) = [⟨[], [0]⟩]) &&
+    decide (context.checkExact.map (·.2.isSome) = [false])
+  | .error _ => false
 
 private def definitionOutOfScope (body : String) (unit : Nat) (name : String) : Bool :=
   rejected body fun
@@ -456,9 +460,263 @@ Later == TRUE
   | .unsupportedCitation 1 => true
   | _ => false
 
--- USE and HIDE directives remain outside the profile.
-#guard rejected "Id(p) == p\nUSE DEF Id\nTHEOREM T == ASSUME H :: TRUE PROVE Id(TRUE) BY T!H" fun
-  | .unsupportedUnit 1 => true
+
+-- Usable facts and definitions from proof-step USE and HIDE. A directive names
+-- known facts and earlier definitions. It adds no premise.
+private def usableSteps := source r#"
+CONSTANT C, D
+Id(p) == p
+ASSUME A == D = 1
+ASSUME B == C = 0
+THEOREM Obvious == ASSUME H :: C = 0 PROVE Id(C = 0)
+<1> USE Obvious!H DEF Id
+<1> QED OBVIOUS
+THEOREM ByDef == ASSUME H :: C = 0 PROVE Id(C = 0)
+<1> USE ByDef!H
+<1> QED BY DEF Id
+THEOREM HiddenFact == Id(C = 0)
+<1> USE B DEF Id
+<1> HIDE B
+<1> QED OBVIOUS
+THEOREM HiddenDef == ASSUME H :: C = 0 PROVE Id(C = 0)
+<1> USE HiddenDef!H DEF Id
+<1> HIDE DEF Id
+<1> QED OBVIOUS
+THEOREM Only == ASSUME H :: C = 0 PROVE Id(C = 0)
+<1> USE Only!H DEF Id
+<1> QED BY ONLY DEF Id
+THEOREM OnlyKeepsDefs == ASSUME H :: C = 0 PROVE Id(C = 0)
+<1> USE DEF Id
+<1> QED BY ONLY OnlyKeepsDefs!H
+THEOREM UseOnly == ASSUME H :: C = 0 PROVE Id(C = 0)
+<1> USE A DEF Id
+<1> USE ONLY UseOnly!H
+<1> QED OBVIOUS
+THEOREM UseOnlyDrops == ASSUME H :: C = 0 PROVE Id(C = 0)
+<1> USE UseOnlyDrops!H DEF Id
+<1> USE ONLY A
+<1> QED OBVIOUS
+THEOREM Recited == Id(C = 0)
+<1> USE B DEF Id
+<1> HIDE B
+<1> QED BY B
+THEOREM Extra == ASSUME H :: C = 0 PROVE Id(C = 0)
+<1> USE A DEF Id
+<1> QED BY Extra!H
+THEOREM Next == ASSUME H :: C = 0 PROVE Id(C = 0) BY Next!H
+"#
+
+#guard match prepare usableSteps with
+  | .ok context =>
+    decide (context.theorems.map (·.sourceProof) =
+      [.obvious, .byFacts false [] [1], .obvious, .obvious, .byFacts true [] [1],
+       .byFacts true [.hypothesis "H"], .obvious, .obvious, .byFacts false [.assumption 3],
+       .byFacts false [.hypothesis "H"], .byFacts false [.hypothesis "H"]]) &&
+    decide (context.theorems.map (·.usable) =
+      [⟨[.hypothesis "H"], [1]⟩, ⟨[.hypothesis "H"], [1]⟩, ⟨[], [1]⟩, ⟨[.hypothesis "H"], []⟩,
+       ⟨[], [1]⟩, ⟨[.hypothesis "H"], [1]⟩, ⟨[.hypothesis "H"], [1]⟩, ⟨[.assumption 2], [1]⟩,
+       ⟨[.assumption 3], [1]⟩, ⟨[.hypothesis "H", .assumption 2], [1]⟩,
+       ⟨[.hypothesis "H"], []⟩]) &&
+    decide (context.checkExact.map (·.2.isSome) =
+      [true, true, false, false, false, true, true, false, true, false, false]) &&
+    decide (context.theorems.map (·.checkExact.isSome) =
+      [true, true, false, false, false, true, true, false, true, false, false])
+  | .error _ => false
+
+-- A child proof starts from its parent's usable scope. Its own directives end
+-- with the block and do not reach following siblings or QED.
+private def usableNesting := source r#"
+CONSTANT C
+ASSUME A == C = 0
+THEOREM Inherit == C = 0
+<1> USE A
+<1>a. C = 0 OBVIOUS
+<1> QED BY ONLY <1>a
+THEOREM NoLeak == C = 0
+<1>a. C = 0
+  <2> USE A
+  <2> QED OBVIOUS
+<1> QED OBVIOUS
+THEOREM ChildHide == C = 0
+<1> USE A
+<1>a. C = 0
+  <2> HIDE A
+  <2> QED OBVIOUS
+<1> QED OBVIOUS
+THEOREM Sibling == C = 0
+<1>a. C = 0
+  <2> USE A
+  <2> QED OBVIOUS
+<1>b. C = 0 OBVIOUS
+<1> QED BY <1>a
+THEOREM UseStep == C = 0
+<1>a. C = 0
+  <2> USE A
+  <2> QED OBVIOUS
+<1> USE <1>a
+<1> QED OBVIOUS
+THEOREM Deep == C = 0
+<1> USE A
+<1>a. C = 0
+  <2>b. C = 0 OBVIOUS
+  <2> QED BY ONLY <2>b
+<1> QED BY ONLY <1>a
+THEOREM Later == C = 0 OBVIOUS
+"#
+
+#guard match prepare usableNesting with
+  | .ok context =>
+    decide (context.theorems.map (·.usable) =
+      [⟨[.step ⟨1, "a"⟩], []⟩, ⟨[], []⟩, ⟨[.assumption 1], []⟩, ⟨[.step ⟨1, "a"⟩], []⟩,
+       ⟨[.step ⟨1, "a"⟩], []⟩, ⟨[.step ⟨1, "a"⟩], []⟩, ⟨[], []⟩]) &&
+    decide (context.theorems.map (fun o => o.proofSteps.map (·.usable)) =
+      [[⟨[.assumption 1], []⟩], [⟨[.assumption 1], []⟩], [⟨[], []⟩],
+       [⟨[.assumption 1], []⟩, ⟨[], []⟩], [⟨[.assumption 1], []⟩], [⟨[.step ⟨2, "b"⟩], []⟩],
+       []]) &&
+    decide (context.checkExact.map (·.2.isSome) = [true, false, false, false, true, true, false])
+  | .error _ => false
+
+-- Module-level directives affect the statements after them.
+private def usableModule := source r#"
+CONSTANT C
+Id(p) == p
+ASSUME A == C = 0
+THEOREM Before == C = 0 OBVIOUS
+HIDE A
+USE A DEF Id
+THEOREM After == Id(C = 0) OBVIOUS
+HIDE A
+THEOREM Hidden == C = 0 OBVIOUS
+THEOREM StillDef == ASSUME H :: C = 0 PROVE Id(C = 0) BY StillDef!H
+HIDE DEF Id
+THEOREM NoDef == ASSUME H :: C = 0 PROVE Id(C = 0) BY NoDef!H
+"#
+
+#guard match prepare usableModule with
+  | .ok context =>
+    decide (context.theorems.map (·.unit) = [3, 6, 8, 9, 11]) &&
+    decide (context.theorems.map (·.usable) =
+      [⟨[], []⟩, ⟨[.assumption 2], [1]⟩, ⟨[], [1]⟩, ⟨[.hypothesis "H"], [1]⟩,
+       ⟨[.hypothesis "H"], []⟩]) &&
+    decide (context.checkExact.map (·.2.isSome) = [false, true, false, true, false])
+  | .error _ => false
+
+-- A usable certified rule applies like a cited one. BY ONLY drops it.
+private def usableRule := source r#"
+CONSTANT C, D, E
+ASSUME Zero == C = 0
+ASSUME One == D = 1
+ASSUME Result == E = 2
+THEOREM Rule == ASSUME H :: C = 0, K :: D = 1 PROVE E = 2 BY ONLY Result
+USE Rule
+THEOREM Applied == E = 2 BY Zero, One
+THEOREM OnlyApplied == E = 2 BY ONLY Zero, One
+THEOREM WithStep == E = 2
+<1>a. C = 0 BY ONLY Zero
+<1> USE <1>a
+<1> QED BY One
+"#
+
+#guard match prepare usableRule with
+  | .ok context =>
+    decide (context.theorems.map (·.usable.facts) =
+      [[.assumption 3], [.assumption 1, .assumption 2, .theoremDecl 4],
+       [.assumption 1, .assumption 2], [.assumption 2, .theoremDecl 4, .step ⟨1, "a"⟩]]) &&
+    decide (context.checkExact.map (·.2.isSome) = [true, true, false, true])
+  | .error _ => false
+
+-- The UsableContext example in the proof guide.
+#guard match prepare r#"
+---- MODULE UsableContext ----
+CONSTANT C, D, E
+Id(p) == p
+ASSUME A == C = 0
+ASSUME One == D = 1
+ASSUME Result == E = 2
+THEOREM Steps == ASSUME H :: C = 0 PROVE Id(C = 0)
+<1> USE Steps!H DEF Id
+<1> QED OBVIOUS
+THEOREM Hidden == Id(C = 0)
+<1> USE A DEF Id
+<1> HIDE A
+<1> QED OBVIOUS
+THEOREM Nested == C = 0
+<1>a. C = 0
+  <2> USE A
+  <2> QED OBVIOUS
+<1> QED OBVIOUS
+THEOREM Rule == ASSUME H :: C = 0, K :: D = 1 PROVE E = 2 BY ONLY Result
+USE Rule
+THEOREM Applied == E = 2 BY A, One
+THEOREM Only == E = 2 BY ONLY A, One
+====
+"# with
+  | .ok context =>
+    decide (context.checkExact.map (·.2.isSome) = [true, false, false, true, true, false])
+  | .error _ => false
+
+-- USE and HIDE resolve their names where they appear.
+#guard rejected
+  "ASSUME A == TRUE\nTHEOREM T == TRUE\n<1> USE <1>a\n<1>a. TRUE BY A\n<1> QED BY <1>a"
+  fun | .stepNotInScope 1 1 "a" => true | _ => false
+#guard rejected r#"
+ASSUME A == TRUE
+THEOREM T == TRUE
+<1>a. TRUE
+  <2>b. TRUE BY A
+  <2> QED BY <2>b
+<1> USE <2>b
+<1> QED BY <1>a
+"# fun | .stepNotInScope 1 2 "b" => true | _ => false
+#guard rejected r#"
+ASSUME A == TRUE
+THEOREM T == TRUE
+<1>a. TRUE
+  <2>b. TRUE BY A
+  <2> QED BY <2>b
+<1>c. TRUE
+  <2> HIDE <2>b
+  <2> QED BY A
+<1> QED BY <1>a
+"# fun | .stepNotInScope 1 2 "b" => true | _ => false
+#guard rejected
+  "ASSUME A == TRUE\nTHEOREM T == TRUE\n<1>a. TRUE\n  <2> USE <1>a\n  <2> QED BY A\n<1> QED BY <1>a"
+  fun | .stepNotInScope 1 1 "a" => true | _ => false
+#guard rejected "THEOREM T == TRUE\n<1> USE T\n<1> QED OBVIOUS"
+  fun | .factNotInScope 0 "T" => true | _ => false
+#guard rejected "USE Later\nASSUME Later == TRUE"
+  fun | .factNotInScope 0 "Later" => true | _ => false
+#guard rejected "HIDE Later\nASSUME Later == TRUE"
+  fun | .factNotInScope 0 "Later" => true | _ => false
+#guard rejected "ASSUME A == TRUE\nUSE Missing"
+  fun | .factNotInScope 1 "Missing" => true | _ => false
+#guard rejected "THEOREM T == ASSUME H :: TRUE PROVE TRUE BY T!H\nUSE T!H"
+  fun | .hypothesisNotInScope 1 "T" "H" => true | _ => false
+#guard rejected
+  "THEOREM T == ASSUME H :: TRUE PROVE TRUE BY T!H\nTHEOREM U == TRUE\n<1> USE T!H\n<1> QED OBVIOUS"
+  fun | .hypothesisNotInScope 1 "T" "H" => true | _ => false
+#guard rejected "USE DEF Later\nLater == TRUE"
+  fun | .definitionNotInScope 0 "Later" => true | _ => false
+#guard rejected
+  "Outer == LET Inner == TRUE IN Inner\nTHEOREM T == Outer\n<1> USE DEF Inner\n<1> QED OBVIOUS"
+  fun | .definitionNotInScope 1 "Inner" => true | _ => false
+
+-- Formula facts, MODULE names, named directive steps and USE without names are outside the profile.
+#guard rejected "CONSTANT C\nTHEOREM T == C = 0\n<1> USE C = 0\n<1> QED OBVIOUS" fun
+  | .unsupportedCitation 1 => true
+  | _ => false
+#guard rejected "USE MODULE ProofScope" fun
+  | .unsupportedCitation 0 => true
+  | _ => false
+#guard rejected "ASSUME A == TRUE\nTHEOREM T == TRUE\n<1>a. USE A\n<1> QED OBVIOUS" fun
+  | .unsupportedProof 1 => true
+  | _ => false
+#guard rejected
+    "THEOREM T == ASSUME H :: TRUE PROVE TRUE\n<1> USE T!H\n<1> HIDE T!H\n<1> QED OBVIOUS" fun
+  | .unsupportedCitation 0 => true
+  | _ => false
+#guard rejected "USE" fun
+  | .unsupportedCitation 0 => true
   | _ => false
 
 #guard rejected "ASSUME A == TRUE\nTHEOREM T == TRUE BY A!:" fun
@@ -631,7 +889,8 @@ example {V : Type u} (obligation : Obligation) (model : Interpretation V)
   rw [goal]
   rfl
 
--- Certificate soundness, including DEF-checked leaves, uses only the standard axioms.
+-- Certificate soundness, including DEF-checked leaves and leaves using USE context,
+-- uses only the standard axioms.
 /--
 info: 'Silmaril.Logic.Temporal.TLA.ProofFrontEnd.Context.checkExact_sound' depends on axioms: [propext,
  Classical.choice,
