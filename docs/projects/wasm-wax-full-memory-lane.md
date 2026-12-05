@@ -43,12 +43,13 @@ offset is kept whole. Memory, table and segment indices stay the source names
 The lane follows the lane API of `Elab.Lane`/`Lower.Lane` and changes no shared module:
 
 ```lean
-Elab.Memory.lane : ElabLane          -- name "memory"; `laneWith refSub` takes the gc lane's subtyping
+Elab.Memory.lane : ElabLane          -- name "memory"
 Lower.Memory.lane : LowerLane        -- name "memory"
 ```
 
 `Elab.Memory.lane` runs `elab?` on the memory-lane forms, then `elabCast?` on a cast of a
-narrow memory read. It reads the memories, tables and segments from `ModuleEnv`
+narrow memory read. Reference subtyping (table element types, `check_elem_subtype`) comes
+from the dispatcher's shared `Hooks.refs` (lane interface v2: the gc lane's relation). It reads the memories, tables and segments from `ModuleEnv`
 (`Env.ofModule`), and declines before changing any state. Elaboration records each
 receiver's and segment's kind in the typed tree, as a static node
 `.path ⟨"<memory>", _⟩ m` (also `<table>`, `<data>`, `<elem>`; the `<` keeps it apart from
@@ -168,9 +169,8 @@ These are not implemented here yet:
   added locally.
 - **Whole-module goldens.** `Lower.Module` handles memories, but its registries do not
   include this lane yet, and tables, data and element segments are not lowered yet.
-- **Reference subtyping.** A table element value and `check_elem_subtype` use the gc
-  lane's subtyping when the wiring passes it in (`Env.refSub`, e.g. `Elab.GC`'s
-  `TypeTable.refSub`). Without it, only equal heap types (compared by name, not by
+- **Reference subtyping.** A table element value and `check_elem_subtype` use the
+  dispatcher's shared relation (`Hooks.refs.sub`, the gc lane's) when it answers. Without it, only equal heap types (compared by name, not by
   source location) with nullability widening are decided. Any other reference
   subtyping is reported as the gc lane's, never accepted. Likewise, a struct or array
   literal does not take its type from the table's element type (gc lane).

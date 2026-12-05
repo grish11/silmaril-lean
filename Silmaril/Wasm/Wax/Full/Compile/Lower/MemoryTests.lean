@@ -31,7 +31,7 @@ the bytes.
 
 The functions run through the shared dispatcher (`Elab.elabWith`, `Lower.lowerWith`)
 with the memory lane registered first and then the integrator's lanes (`Elab.lanes`,
-`Lower.lanes`: control and calls), so the order of the lanes is what is tested. The one
+`Lower.lanes`: control, numeric methods and direct calls), so the order of the lanes is what is tested. The one
 local difference: a `cast` is offered to the lanes before the core's conversion arm (the
 order the memory lane asks the integrator for), since the core does not offer casts to
 lanes yet. The memories, tables and segments come from `ModuleEnv`.
@@ -86,10 +86,10 @@ def lowerLanes : List LowerLane := Lower.Memory.lane :: Lower.lanes
 /-- The shared dispatcher, with casts offered to the lanes first. -/
 partial def elabT (i : Instr Loc) : ElabM TypedInstr := do
   if let .cast .. := i.desc then
-    let hooks : Hooks := ⟨elabT, elabSeqWith elabLanes⟩
+    let hooks : Hooks := ⟨elabT, elabSeqWith { lanes := elabLanes }, {}⟩
     for ln in elabLanes do
       if let some r ← ln.run hooks i then return r
-  elabWith elabLanes i
+  Elab.elabWith { lanes := elabLanes } i
 
 partial def lowerT (i : TypedInstr) : LowerM (List TInstr) := do
   if let .cast .. := i.desc then
@@ -381,17 +381,18 @@ def targets : Full.Hints := { targets := some ⟨[(id "f", 50)], l⟩ }
 /-! ## Lane order in the shared dispatcher
 
 The same bodies with the memory lane registered **after** the integrator's lanes
-(control, calls). Today's calls lane declines method calls, `atomic::fence` and `t[i]`,
-so the order does not matter yet. It will once the gc lane (#7749, which takes every
-`a[i]` and array `fill`/`copy`/`init`) and the calls lane of #7746 (which takes every
-method call nobody claimed) are registered: the memory lane must then come before both. -/
+(control, numeric methods, the interim direct calls). None of them takes a memory-lane
+form, so the order does not matter yet. It will once the gc lane (#7749, which takes
+every `a[i]` and array `fill`/`copy`/`init`) and the calls lane of #7746 (which takes
+every method call nobody claimed) are registered: the memory lane must come before both,
+as the registry order of #7730 has it. -/
 
 def elabLanesLate : List ElabLane := Elab.lanes ++ [Elab.Memory.lane]
 
 def elabLate (params : List (String × ValType)) (body : Instr Loc) : String :=
   match Elab.run modEnv (do
       for (n, t) in params do bindLocal n (← fresh (.valtype ⟨t, none⟩)) l
-      Elab.elabWith elabLanesLate body) with
+      Elab.elabWith { lanes := elabLanesLate } body) with
   | .ok _ => "ok"
   | .error d => d.message
 

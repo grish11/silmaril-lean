@@ -55,7 +55,8 @@ a migration message.
 * The first error aborts (`ElabM`), as in the other lanes; upstream recovers and
   reports all errors, accepting and rejecting the same bodies.
 * Table element compatibility (`check_elem_subtype`, and an element value against a
-  table's reference type) uses the gc lane's subtyping when `Env.refSub` provides it.
+  table's reference type) uses the dispatcher's shared reference relation
+  (`Hooks.refs.sub`, the gc lane's) when it answers, then `Env.refSub` if set.
   Without it, only equal heap types (by name) and nullability widening are decided;
   other reference subtyping is reported, never accepted silently.
 
@@ -89,7 +90,10 @@ structure Env where
   (`Elab.GC`'s `TypeTable.refSub`). Without it, this lane decides only equal heap
   types and nullability widening. -/
   refSub : Option (RefType → RefType → Bool) := none
-  deriving Inhabited
+  /-- The shared reference operations of the dispatcher (`Hooks.refs`, the gc lane's
+  subtyping once it is wired). Consulted first; `none` from it falls back to `refSub`
+  and then to equal heap types with nullability widening. -/
+  refs : RefOps := {}
 
 /-- The tables of the module environment (`ModuleEnv`, filled by the module lane). -/
 def Env.ofModule (m : ModuleEnv) : Env where
@@ -544,6 +548,11 @@ def sameHeap : HeapType → HeapType → Bool
 (`Env.refSub`) it is decided there; otherwise only equal heap types and nullability
 widening are decided, and anything else is reported as the gc lane's. -/
 def refSub (env : Env) (loc : Loc) (src dst : RefType) : ElabM Unit := do
+  let probe ← fresh (.valtype ⟨.ref src, none⟩)
+  match ← env.refs.sub loc probe ⟨.ref dst, none⟩ with
+  | some true => return
+  | some false => fail loc "the reference type is not a subtype of the table's element type"
+  | none => pure ()
   if let some sub := env.refSub then
     unless sub src dst do fail loc "the reference type is not a subtype of the table's element type"
     return
@@ -556,6 +565,11 @@ def checkElem (env : Env) (v : TypedInstr) (rt : RefType) : ElabM Unit := do
   let c ← one v
   match ← getT c with
   | .valtype ⟨.ref r, _⟩ => refSub env v.info.loc r rt
+  | .null | .unknownRef =>
+    match ← env.refs.sub v.info.loc c ⟨.ref rt, none⟩ with
+    | some true => pure ()
+    | some false => fail v.info.loc "the reference type is not a subtype of the table's element type"
+    | none => check v.info.loc c ⟨.ref rt, none⟩
   | _ => check v.info.loc c ⟨.ref rt, none⟩
 
 /-- A 4-argument `copy`/`init` whose first argument names a memory, table or
@@ -741,15 +755,13 @@ def elabCast? (env : Env) (recur : Instr Loc → ElabM TypedInstr) (i : Instr Lo
 
 /-- The memory lane (`Elab.Lane`): the memory-lane forms (`elab?`), then the casts of a
 narrow memory read (`elabCast?`). Both decide from the instruction's shape and reads of
-the environment and the scope before changing any state. `refSub` is the gc lane's
-subtyping when the integrator passes it. -/
-def laneWith (refSub : Option (RefType → RefType → Bool) := none) : ElabLane where
+the environment and the scope before changing any state. Reference subtyping comes from
+the dispatcher's shared `RefOps` (`Hooks.refs`). -/
+def lane : ElabLane where
   name := "memory"
   run hooks i := do
-    let env := { Env.ofModule (← read) with refSub }
+    let env := { Env.ofModule (← read) with refs := hooks.refs }
     if let some r ← elab? env hooks.elabInstr i then return some r
     elabCast? env hooks.elabInstr i
-
-def lane : ElabLane := laneWith
 
 end Silmaril.Wasm.Wax.Full.Elab.Memory
