@@ -214,6 +214,10 @@ def vts : List BValType := [.i32, .i64, .f32, .f64, .v128] ++ rts.map .ref
 #guard readback [.const (.i32 0), .const (.i32 0x7FFFFFFF), .const (.i32 0x80000000),
   .const (.i32 0xFFFFFFFF), .const (.i64 0x8000000000000000), .const (.i64 0xFFFFFFFFFFFFFFFF),
   .const (.f32 0x7FA00001), .const (.f64 0x7FF0000000000001), .const (.f64 0x8000000000000000)]
+-- `memory.init` and `table.init` keep text order: the segment is written first.
+#guard roundOp (.memoryInit 1 7) (fun | .memoryInit m d => some (m, d) | _ => none) == some (1, 7)
+#guard roundOp (.tableInit 2 9) (fun | .tableInit t e => some (t, e) | _ => none) == some (2, 9)
+#guard (instrBytes (.memoryInit 1 7)).toOption == some [0xFC, 0x08, 7, 1]
 -- Variables, calls, tables, bulk memory.
 #guard readback [.localGet 0, .localSet 128, .localTee 70000, .globalGet 1, .globalSet 2,
   .call 3, .callRef 4, .callIndirect 5 6, .returnCall 7, .returnCallRef 8,

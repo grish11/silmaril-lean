@@ -51,9 +51,9 @@ input only in the following cases:
 Names of types and parameters are `none`, since the binary format has no names in
 these positions. They come from the `name` section, which is read separately.
 
-The binary instance keeps upstream's binary operand order for `memory.init` and
-`table.init`: the segment index comes first (`.memoryInit data mem`,
-`.tableInit elem table`), as in the encoder.
+`memory.init` and `table.init` hold their immediates in text order (`.memoryInit mem
+data`, `.tableInit table elem`), as the target does. The wire order, segment first,
+is read and swapped back.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Binary.Decode
@@ -469,11 +469,11 @@ def gcInstr (start c : Nat) : Dec BInstr := do
 arithmetic) after the sub-opcode `c`. -/
 def miscInstr (start c : Nat) : Dec BInstr := do
   match c with
-  | 0x08 => let d ← u32 "data index"; return .memoryInit d (← u32 "memory index")
+  | 0x08 => let d ← u32 "data index"; return .memoryInit (← u32 "memory index") d
   | 0x09 => return .dataDrop (← u32 "data index")
   | 0x0A => let a ← u32 "memory index"; return .memoryCopy a (← u32 "memory index")
   | 0x0B => return .memoryFill (← u32 "memory index")
-  | 0x0C => let e ← u32 "element index"; return .tableInit e (← u32 "table index")
+  | 0x0C => let e ← u32 "element index"; return .tableInit (← u32 "table index") e
   | 0x0D => return .elemDrop (← u32 "element index")
   | 0x0E => let a ← u32 "table index"; return .tableCopy a (← u32 "table index")
   | 0x0F => return .tableGrow (← u32 "table index")

@@ -187,11 +187,3 @@ lake build --wfail Silmaril.Wasm.Wax.Full.Compile.Binary.Decode.Ops.Thms \
    writer's `uleb n`/`sleb i` belongs to the LEB proof lane and is not duplicated here.
    With that law, the opcode-table theorems above extend to per-instruction readback
    theorems.
-
-## Note for T1
-
-In the binary instance, `Instr.memoryInit` and `Instr.tableInit` hold upstream's binary
-operand order: the segment comes first (`text_to_binary.ml`: "binary order is (data,
-memory)"). The encoder writes them in that order. The constructor field names
-(`mem data`, `t e`) describe the text order. The decoder follows the encoder, so
-readback holds, but the names are misleading for the binary instance.
