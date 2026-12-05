@@ -81,6 +81,26 @@ All are kernel-checked with only `propext`, `Classical.choice` and `Quot.sound`.
 Injectivity is proved where it holds: from the folded structure to the instruction stream
 (`Fold`), and from lowered modules to binaries (`toWasm_eq_iff`).
 
+## Literal-encoding agreement with full Wax
+
+`Silmaril.Wasm.Wax.Full.Fragment.Literal.Thms` relates the fragment's and the full
+compiler's encodings of one numeric literal at one scalar type. It is complementary to the
+expression-layer commutation `Fragment.LowerScalar` and covers that layer's "literals"
+obligation. Inputs are related by the text format's value relations, and neither compiled
+output is assumed:
+
+* `int_agrees`: for `Text.UN N s n`, both emit `intConst (ofNat n)`;
+* `neg_int_agrees`: for `-s`, both fold exactly when `n ≤ 2^(N-1)`
+  (`negFits_iff`), and otherwise both emit `0 - n`;
+* `float_agrees`: for `Text.FN t x b`, both emit `floatConst b` when the full fast reader
+  accepts `x`;
+* `Literal.Tests`: fixtures for the width and sign boundaries at `i32`/`i64`, and for
+  floats.
+
+The module documentation lists what is excluded: typing, integers out of range at the
+type, floats outside the fast reader or read only by the reference, and character, string
+and `v128` literals.
+
 ## Gaps
 
 * The elaborator is executable and differential-tested, not proved. Its outputs are
