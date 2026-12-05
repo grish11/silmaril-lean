@@ -14,7 +14,7 @@
 #    WAT, up to upstream's rename of the keyword `catch` to `catch_2`
 #    (decompile/kinds.roundtrip.wat).
 # 3. pipeline.wax, legacy.wax, ascribe.wax, ascribe-upcast.wax, holes.wax,
-#    holes-legacy.wax and infer.wax compile
+#    holes-legacy.wax, infer.wax, params.wax and params-legacy.wax compile
 #    (`--validate -f wasm`) to exactly the bytes in the .wasm.hex files of the same
 #    names, and ascribe-downcast.wax and infer-reject.wax are rejected. Those bytes are what
 #    Silmaril.Wasm.Wax.Full.Compile.Lower.Handlers.PipelineTests compares with.
@@ -41,7 +41,7 @@ diff -u "$dir/decompile/kinds.roundtrip.wat" "$tmp/rt.wat"
 "$wax" "$dir/decompile/kinds.wat" -f wat --unfold 2>/dev/null \
   | sed 's/^(func \$catch (param/(func $catch_2 (param/' > "$tmp/orig.wat"
 diff -u "$tmp/orig.wat" "$tmp/rt.wat"
-for f in pipeline legacy ascribe ascribe-upcast holes holes-legacy infer; do
+for f in pipeline legacy ascribe ascribe-upcast holes holes-legacy infer params params-legacy; do
   "$wax" "$dir/$f.wax" --validate -f wasm -o "$tmp/$f.wasm" 2>/dev/null
   od -An -tx1 -v "$tmp/$f.wasm" | tr -d ' \n' > "$tmp/$f.hex"
   echo >> "$tmp/$f.hex"
@@ -63,5 +63,6 @@ check() {
   echo "$n"
 }
 r=$(check rejects rejected)
+pr=$(check params-rejects rejected)
 b=$(check boundaries accepted)
-echo "goldens and decompiler round trip match; $r restrictions rejected; $b boundaries accepted"
+echo "goldens and decompiler round trip match; $r restrictions rejected; $pr parameter rejections; $b boundaries accepted"

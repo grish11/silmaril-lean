@@ -102,7 +102,9 @@ def showVT : TValType → String
 def showBT : Option (BlockType Spelling.text) → String
   | none => ""
   | some (.valType t) => " (result " ++ showVT t ++ ")"
-  | some (.typeUse (_, some f)) => " (result " ++ " ".intercalate (f.results.toList.map showVT) ++ ")"
+  | some (.typeUse (_, some f)) =>
+    (if f.params.isEmpty then "" else " (param " ++ " ".intercalate (f.params.toList.map (showVT ·.2)) ++ ")") ++
+    (if f.results.isEmpty then "" else " (result " ++ " ".intercalate (f.results.toList.map showVT) ++ ")")
   | _ => " ?"
 def lbl : Option String → String | some s => " $" ++ s | none => ""
 def showCatch : Target.Catch Spelling.text → String
@@ -744,10 +746,11 @@ diverging `try` payload, and so does the lane. Goldens from `wax` v0.3.0
 The 26 rejected bodies (25 above, `op_throw` with the operands) are **upstream language restrictions**: `wax` v0.3.0 rejects
 each one too, with the same message except case 23. The bodies below are **compiler
 boundaries**: upstream accepts each one (`tests/wax-full/handlers/boundaries.txt`, checked
-by `check.sh`), and this lane reports it as not implemented, naming the lane or the
-missing input. None of them is accepted with a different meaning. B2, the structured
-`try`'s result, was one; it is implemented now (in check position and by
-`trycatch_inference`) and its guards are goldens. -/
+by `check.sh`), and this lane, run in isolation, reports it as not implemented. None of
+them is accepted with a different meaning. B1 (block parameters on a `try`) and B2 (the
+structured `try`'s result) were boundaries and are implemented now; their guards are
+goldens. B3 arises only without the gc lane's relation: in production (`Elab.configWith`,
+`refs := GC.refOps`) the same body is accepted with upstream's bytes. -/
 
 /-- Continuation `k1o` over an open function type `ft1o` with a subtype `ft1s`. -/
 def menvSub : ModuleEnv :=
@@ -760,10 +763,17 @@ def subOracle (a b : RefType) : Bool :=
     | .type_ x, .type_ y => x.desc == y.desc || (x.desc == "ft1s" && y.desc == "ft1o")
     | _, _ => false
 
--- B1. Block parameters on a `try` (control and locals lanes: block parameters, holes).
+-- B1 (implemented). Block parameters on a `try_table`: the argument comes off the stack and
+-- the body's hole takes it (`wax` v0.3.0's WAT for `x; try (i32) -> i32 { _ + 1; } catch []`).
 #guard compile "a" [("x", .i32)] [.i32] [get "x",
-    e (.tryTable none ⟨[⟨(none, .i32), l⟩], [.i32]⟩ [] (blk [e (.binOp ⟨.add, l⟩ (e .hole) (int "1"))]))] ==
-  "elab error: a `try` with block parameters is not elaborated yet (control lane)"
+    e (.tryTable none ⟨[⟨(none, .i32), l⟩], [.i32]⟩ [] (blk [e (.binOp ⟨.add, l⟩ (e .hole) (int "1"))]))] == golden "
+(func $a (param $x i32) (result i32)
+  local.get $x
+  try_table (param i32) (result i32)
+    i32.const 1
+    i32.add
+  end
+)"
 -- B2 (implemented). A structured `try` with omitted results as a function's trailing value takes the
 -- function's result (`block_contents` routes it through `check_instruction`); this is
 -- `wax` v0.3.0's WAT for `fn a(k: i32) -> i32 { try { k; } catch { e0 => { 0; } } }`.
@@ -841,10 +851,12 @@ def subOracle (a b : RefType) : Bool :=
 -- A continuation type is only below `cont`: decided here, without the gc lane.
 #guard compile "a" [("c", ref "k0")] [.i32] [meth (get "c") "resume_throw_ref" [get "c"]] ==
   "elab error: This expression has type '&k0' but is expected to have type '&?exn'."
--- Block parameters (control lane). The statement takes its arguments off the stack
--- first (`Elab.seqWith`), so with an empty stack that is the error.
+-- Block parameters. With parameters, omitted results mean none, so the unused parameter
+-- remains on the stack (upstream: "This value remains on the stack."). The statement takes
+-- its arguments off the stack first (`Elab.seqWith`), so with an empty stack that is the
+-- error.
 #guard compile "a" [] [] [int "1", e (.tryTable none ⟨[⟨(none, .i32), l⟩], []⟩ [] (blk []))] ==
-  "elab error: a `try` with block parameters is not elaborated yet (control lane)"
+  "elab error: This value remains on the stack."
 #guard compile "a" [] [] [e (.tryTable none ⟨[⟨(none, .i32), l⟩], []⟩ [] (blk []))] ==
   "elab error: Expecting 1 argument(s) from the stack, but there are 0."
 

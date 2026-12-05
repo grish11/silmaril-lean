@@ -33,22 +33,6 @@ def declaredResults (loc : Loc) (typ : FuncType) (expected : Option IValType) : 
   | [], some e => do return [← fresh (.valtype e)]
   | rs, _ => rs.mapM fun r => do fresh (.valtype (← resolveValType loc r))
 
-/-- A block's parameters: the arguments its statement took off the stack
-(`Elab.seqWith`), checked against the declared parameter types. The body starts with
-values of those types on its stack. -/
-def takeArgs (h : Hooks) (loc : Loc) (typ : FuncType) : ElabM (Array Cell) := do
-  if typ.params.isEmpty then return #[]
-  let args := (← get).blockArgs
-  modify fun s => { s with blockArgs := #[] }
-  unless args.size == typ.params.length do
-    fail loc "a block with parameters takes its arguments off the stack; it cannot be used as an operand"
-  let mut entry := #[]
-  for (a, p) in args.toList.zip typ.params do
-    let t ← resolveValType p.loc p.desc.2
-    checkWith h p.loc a t
-    entry := entry.push (← fresh (.valtype t))
-  return entry
-
 /-- The single result type a block body's trailing value is checked against. -/
 def singleResult (declared : List Cell) : ElabM (Option IValType) := do
   match declared with
