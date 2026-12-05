@@ -2558,11 +2558,11 @@ theorem targetIter_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat
 
 /-- **The count spent, end to end**: the dig and the halt — the record back exactly as it went
 in, its count exhausted, and the accumulator still on the store stack. The halt is dispatched on
-the head of what follows the record, so a caller that asks for candidate records gets them
-instead; with no mark the run is the one that was there before. -/
+the head of what follows the record: the halt mark, or the end of the frame, halts the loop as
+it did, and anything else there asks for the fold's candidate records instead. -/
 theorem targetHalt_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
     (source pop : Nat) (trailer st : List WSym) (w : WSt)
-    (htr : ∀ x ∈ trailer.head?, x ≠ WSym.cmark) :
+    (htr : ∀ x ∈ trailer.head?, x = WSym.hmark) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ targetLoopHaltBound (stateStore states).length (edgeStore A.edges).length
             ((encNat source ++ encNat pop).map WSym.tok).length ∧
@@ -2659,7 +2659,7 @@ theorem ruleSets_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ N
     (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
     (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
     (hnd : states.Nodup) (hLOCKQ : LOC ≤ KQ)
-    (htr : ∀ x ∈ trailer.head?, x ≠ WSym.cmark)
+    (htr : ∀ x ∈ trailer.head?, x = WSym.hmark)
     (hts : ∀ tg ∈ r.targets, (Sum.inl tg.location : Nat ⊕ Nat) ∈ states
       ∧ (encNat tg.location).length ≤ LOC
       ∧ tg.push.length ≤ LEN
@@ -2935,7 +2935,8 @@ theorem candRec_run (states : List (Nat ⊕ Nat)) (source pop : Nat) (m : List B
 /-- **From the fold's masks to the candidate store.** No target list and no record is supplied:
 the count is taken by counting the positions a mask selects as it is walked against the
 declaration records, and those records are the frame's own. The declaration records, the frozen
-table, the rule's head and what follows it all come back. -/
+table, the rule's head and what follows it all come back, and the run ends at the rule-list
+driver's own dispatch. -/
 theorem candSyms_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
     (source pop : Nat) (ms : List (List Bool)) (trailer : List WSym) (w : WSt)
     (hms : ∀ m ∈ ms, m.length = states.length) :
@@ -2947,7 +2948,7 @@ theorem candSyms_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) 
         (wcfg .cq0 w (wska [] ((encNat source ++ encNat pop).map WSym.tok).reverse
           (storeSyms (ms.map maskToks)) (stateStore states).reverse
           (WSym.tok Tok.s :: trailer) [] [] (edgeStore A.edges).reverse [] []))
-        (whlt w' (wska [] [] (edgeStore (candEdges states source pop ms)) []
+        (wcfg .dr0 w' (wska [] [] (edgeStore (candEdges states source pop ms)) []
           (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
             :: ((encNat source ++ encNat pop).map WSym.tok
               ++ (WSym.tok Tok.s :: trailer)))) [] [] [] [] [])) :=
@@ -2962,18 +2963,20 @@ theorem mem_candEdges (states : List (Nat ⊕ Nat)) (source pop : Nat) (ms : Lis
 
 /-- **One rule, from its canonical record to its candidate edge records.** The input is the
 record, the declaration records, the frozen encoded edge store, the serialized identity
-accumulator, and the serializer's mark at the head of what follows the record. The machine runs
+accumulator, and anything but the halt mark at the head of what follows the record. The machine runs
 the target loop — one iteration per unit of the record's **own** count — and then writes one
 `Encode.encEdge` record per mask of the fold's output: the source tagged as a control state, the
 symbol it pops, the target list's own count, and the declarations the mask selects, in declaration
 order.
 
-What it halts with is exactly the rule's slice of the round's candidates — the edges whose
-obligation lists are `Obligation.ruleSets states A r` — serialized as a candidate store on the
-store stack, with the record, the declaration records and the frozen table still framed. -/
+What it ends with — at the rule-list driver's dispatch, what follows the record untouched — is
+exactly the rule's slice of the round's candidates: the edges whose obligation lists are
+`Obligation.ruleSets states A r`, serialized as a candidate store on the store stack, with the
+record, the declaration records and the frozen table still framed. -/
 theorem ruleCandidates_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
     (NT ST SS KQ WG STL ME SLM SQ K LT SP SW LEN LOC LS : Nat) (r : Rule Nat Nat)
     (trailer : List WSym) (w : WSt)
+    (hne : trailer ≠ []) (htr : ∀ y ∈ trailer.head?, y ≠ WSym.hmark)
     (hW : ∀ rec ∈ A.edges.map encEdge, rec.length ≤ WG)
     (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
     (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
@@ -3016,8 +3019,8 @@ theorem ruleCandidates_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat
       RunsTo wProgram j
         (wcfg .lp0 w (wska [] [] (storeSyms [maskToks (maskFor states [])]) []
           (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
-            :: ((encRule r).map WSym.tok ++ WSym.cmark :: trailer))) [] [] [] [] []))
-        (whlt w' (wska [] [] (edgeStore cands) []
+            :: ((encRule r).map WSym.tok ++ trailer))) [] [] [] [] []))
+        (wcfg .dr0 w' (wska [] [] (edgeStore cands) []
           (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
             :: ((encNat r.source ++ encNat r.pop).map WSym.tok
               ++ (WSym.tok Tok.s :: trailer)))) [] [] [] [] [])) ∧
@@ -3027,7 +3030,7 @@ theorem ruleCandidates_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat
       (∀ e ∈ cands, e.source = Sum.inl r.source ∧ e.letter = r.pop
         ∧ ∃ T, e.targets = Saturation.canon states T) :=
   Proofs.Computability.Pds.Store.ruleCandidates_machine states A NT ST SS KQ WG STL ME SLM SQ K
-    LT SP SW LEN LOC LS r trailer w hW hKQ hSPcap hnd hLOCKQ hts
+    LT SP SW LEN LOC LS r trailer w hne htr hW hKQ hSPcap hnd hLOCKQ hts
 
 /-- **And those records are the round's candidates for this rule.** For the system whose only
 rule is this one, the serialized records are exactly `Saturation.satCandidates`' edges — member

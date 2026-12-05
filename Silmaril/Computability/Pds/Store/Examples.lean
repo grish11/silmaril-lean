@@ -1833,10 +1833,10 @@ example : Obligation.ruleSets jstates lA2 lr2 = [[Sum.inr 0, Sum.inr 1], [Sum.in
 
 /-! ### The next rule's bytes, untouched
 
-The same run with two symbols of the rule store below the record: the **same** count, and the
-trailer comes back. -/
+The same run with the halt mark and two symbols of the rule store below the record: the **same**
+count, and the trailer comes back. -/
 
-example : rlobs jstates lA2 lr2 [WSym.sep, WSym.tok Tok.l] 11725
+example : rlobs jstates lA2 lr2 [WSym.hmark, WSym.sep, WSym.tok Tok.l] 11725
     = some (true, true, true, true) := by decide
 
 /-! ### A declared target with an empty entry annihilates
@@ -1880,19 +1880,21 @@ example : ruleSliceAccBound 11 57 8 2 3 6 = 219 := by decide
 /-! ## The candidate records one rule proposes
 
 The loop leaves a rule's obligation sets as masks; the serializer writes them out as the round's
-own candidate edge records. The mark at the head of what follows the record is what asks for
-them — with no mark the loop halts exactly as it did above. -/
+own candidate edge records. What follows the record is what decides: the halt mark, or the end of
+the frame, halts the loop exactly as above, and anything else — the next rule's first byte, or the
+driver's own mark — asks for the records. -/
 
 /-- Two targets whose fold leaves one set holding **both** tags of index 1. -/
 def lrM : Rule Nat Nat := ⟨1, 0, [⟨1, []⟩, ⟨1, [1]⟩]⟩
 
 /-- The entry: the record, the declaration records, the frozen edge store, the serialized
-identity accumulator — and the serializer's mark at the head of what follows the record. -/
+identity accumulator — and, at the head of what follows the record, the driver's own mark, which
+is simply not the halt mark. -/
 def xcentry (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (r : Rule Nat Nat)
     (trailer : List WSym) : TM2.Cfg wAlph WLbl WSt :=
   wcfg .lp0 wStart (wska [] [] (storeSyms [maskToks (maskFor sts [])]) []
     (stateStore sts ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
-      :: ((encRule r).map WSym.tok ++ WSym.cmark :: trailer))) [] [] [] [] [])
+      :: ((encRule r).map WSym.tok ++ WSym.pmark :: trailer))) [] [] [] [] [])
 
 /-- The edges the machine should have written: one a mask, with the source tagged as a control
 state, the symbol the rule pops, and the declarations the mask selects. -/
@@ -1900,16 +1902,16 @@ def xcexp (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (r : Rule
     List (Edge (Nat ⊕ Nat) Nat) :=
   candEdges sts r.source r.pop (rlexp sts A r)
 
-/-- What we observe at the halt: the candidate store on the store stack, the record back with its
-count exhausted, the declaration records and the frozen edge store in the frame, the trailer
-untouched, and every borrowed stack empty. -/
+/-- What we observe where the serializer hands over to the driver: the candidate store on the
+store stack, the record back with its count exhausted, the declaration records and the frozen
+edge store in the frame, the mark and the trailer untouched, and every borrowed stack empty. -/
 def xcobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (r : Rule Nat Nat)
     (trailer : List WSym) (n : Nat) : Option (Bool × Bool × Bool × Bool) :=
   (runSteps wProgram n (xcentry sts A r trailer)).map fun c =>
-    (c.l.isNone, c.stk WStk.str == edgeStore (xcexp sts A r),
+    (c.l == some WLbl.dr0, c.stk WStk.str == edgeStore (xcexp sts A r),
       c.stk WStk.cand == stateStore sts ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
         :: ((encNat r.source ++ encNat r.pop).map WSym.tok
-          ++ (WSym.tok Tok.s :: trailer))),
+          ++ (WSym.tok Tok.s :: WSym.pmark :: trailer))),
       c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
         && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
         && c.stk WStk.npre == [] && c.stk WStk.pbk == [])

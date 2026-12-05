@@ -117,10 +117,11 @@ inductive WSym where
   and the loop takes over — the spent suffix table dropped, the count read, the next target run —
   instead of halting. -/
   | omark
-  /-- **The candidate serializer's mark**: the target loop's halt reads it at the head of what
-  follows the rule record and writes the fold's masks out as encoded candidate edges, instead of
-  halting. -/
-  | cmark
+  /-- **The target loop's halt mark**: the loop's dispatch reads it at the head of what follows a
+  rule's record and halts, the mark left in place. Anything else there — the next rule's first
+  byte, or the driver's own mark — means the fold's masks are written out as encoded candidate
+  edges instead. -/
+  | hmark
   /-- **The rule-list driver's own mark**: it stands between the rules still to run and the
   candidate records already generated, so the driver finds its accumulator without knowing how
   long the rules are. -/
@@ -129,7 +130,7 @@ inductive WSym where
 
 instance : Fintype WSym where
   elems := {.sep, .ssep, .esep, .kmark, .qmark, .dmark, .bmark, .gmark, .tmark, .smark,
-    .lmark, .wmark, .nmark, .jmark, .rmark, .amark, .omark, .cmark, .pmark, .tok .u,
+    .lmark, .wmark, .nmark, .jmark, .rmark, .amark, .omark, .hmark, .pmark, .tok .u,
     .tok .s, .tok .l, .tok .r}
   complete := by
     intro x
@@ -151,7 +152,7 @@ instance : Fintype WSym where
     | rmark => simp
     | amark => simp
     | omark => simp
-    | cmark => simp
+    | hmark => simp
     | pmark => simp
     | tok t => cases t <;> simp
 
@@ -838,8 +839,9 @@ inductive WLbl where
   | n11c
   /-- **The route's last push**: the spent table's own end mark, so the loop can drop it. -/
   | rt17
-  /-- **The loop's halt, dispatched**: the head of what follows the record read — absent, the loop
-  halts exactly as before; present, the fold's masks are written out as candidate edges. -/
+  /-- **The loop's halt, dispatched**: the head of what follows the record read, and left in
+  place — the halt mark or the end of the frame halts the loop; anything else, including the next
+  rule's first byte, writes the fold's masks out as candidate edges. -/
   | lhd
   /-- **The serializer's setup**, from the dig the loop's halt left: the rule's head put back on
   the frame **and** kept, -/
@@ -925,10 +927,10 @@ inductive WLbl where
   | dv11
   /-- the frozen table, -/
   | dv12
-  /-- the records' mark, -/
+  /-- the records' mark, and the identity accumulator's own record separator, -/
   | dv13
-  /-- and the declaration records back — one clear bit of the next rule's own identity
-  accumulator per record, which is what `Obligation.joinStart` serializes to. -/
+  /-- then the declaration records back — one clear bit of the next rule's identity accumulator
+  per record, which is what `Obligation.joinStart` serializes to. -/
   | dv14
   /-- **The list is spent**: the count parked, -/
   | df0
@@ -1801,12 +1803,12 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   -- serializer's mark and the fold's masks are written out as encoded candidate edges, the mark
   -- itself consumed.
   | .lhd => TM2.Stmt.pop .cand (fun w v => { w with sym := v })
-      (TM2.Stmt.branch (fun w => w.sym == some .cmark)
-        (TM2.Stmt.push .cand (fun _ => .tok .s) (TM2.Stmt.goto fun _ => .cq0))
-        (TM2.Stmt.branch (fun w => w.sym.isNone)
-          (TM2.Stmt.push .cand (fun _ => .tok .s) (TM2.Stmt.goto fun _ => .lh0))
-          (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep)
-            (TM2.Stmt.push .cand (fun _ => .tok .s) (TM2.Stmt.goto fun _ => .lh0)))))
+      (TM2.Stmt.branch (fun w => w.sym.isNone)
+        (TM2.Stmt.push .cand (fun _ => .tok .s) (TM2.Stmt.goto fun _ => .lh0))
+        (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep)
+          (TM2.Stmt.branch (fun w => w.sym == some .hmark)
+            (TM2.Stmt.push .cand (fun _ => .tok .s) (TM2.Stmt.goto fun _ => .lh0))
+            (TM2.Stmt.push .cand (fun _ => .tok .s) (TM2.Stmt.goto fun _ => .cq0)))))
   | .lp5 => xfer .kbk .cand .lp5 .lp6 (fun w => { w with sym := none })
   | .lp6 => TM2.Stmt.push .cand (fun _ => .esep) (TM2.Stmt.goto fun _ => .lp7)
   | .lp7 => xfer .obk .cand .lp7 .lp8 (fun w => { w with sym := none })
@@ -1895,10 +1897,11 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .dv10 => xfer .cbk .cand .dv10 .dv11 (fun w => { w with sym := none })
   | .dv11 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .dv12)
   | .dv12 => xfer .obk .cand .dv12 .dv13 (fun w => { w with sym := none })
-  | .dv13 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .dv14)
+  | .dv13 => TM2.Stmt.push .cand (fun _ => .ssep)
+      (TM2.Stmt.push .str (fun _ => .sep) (TM2.Stmt.goto fun _ => .dv14))
   | .dv14 => TM2.Stmt.pop .sbk (fun w v => { w with sym := v })
       (TM2.Stmt.branch (fun w => w.sym.isNone)
-        (TM2.Stmt.push .str (fun _ => .sep) (TM2.Stmt.goto fun _ => .lp0))
+        (TM2.Stmt.goto fun _ => .lp0)
         (TM2.Stmt.push .cand (fun w => w.sym.getD .sep)
           (TM2.Stmt.branch (fun w => w.sym == some .sep)
             (TM2.Stmt.push .str (fun _ => .tok .u) (TM2.Stmt.goto fun _ => .dv14))
