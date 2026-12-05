@@ -648,6 +648,7 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     cases receiver.evalWith preparation globals frame heap with
     | error => rfl
     | ok _ reached => exact withHeap_project reached _
+  | classObservation _ => exact withHeap_project heap _
   | localModuleRead operation =>
     cases operation with
     | resolveChild link bindLeaf =>

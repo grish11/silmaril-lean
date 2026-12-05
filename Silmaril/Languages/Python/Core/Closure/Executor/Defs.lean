@@ -69,6 +69,7 @@ inductive LocalModuleRead (layout : Layout) where
 
 inductive Operand (layout : Layout) where
   | localModuleRead (operation : LocalModuleRead layout)
+  | classObservation (operation : Class.Observation)
   | literal (value : Value)
   | read (slot : Slot layout)
   | readGlobal (name : String)
@@ -1571,6 +1572,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .dictionaryGet test => readHeap ops (fun heap => evalDictionaryGet heap (heap.lookupGlobal globals) test)
   | .instanceDictionary receiver => readDictionaryWith ops globals frame receiver
   | .localModuleRead operation => fun heap => operation.prepareWith ops globals frame heap
+  | .classObservation operation => readHeap ops (operation.eval globals)
   | .readAttribute receiver field => readHeap ops fun heap =>
     (receiver.evalIn globals heap frame).bind (fun value => readValueAttribute heap value field)
   | .readReceiverAttribute receiver field => do
@@ -1990,6 +1992,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | localModuleRead (heap : Heap) (operation : LocalModuleRead layout) :
       EvaluatesIn globals frame heap (.localModuleRead operation)
         (operation.prepareWith Preparation.ordinary globals frame heap)
+  | classObservation (heap : Heap) (operation : Class.Observation) :
+      EvaluatesIn globals frame heap (.classObservation operation)
+        (withHeap heap (operation.eval globals heap))
   | readAttribute (heap : Heap) (receiver : NameRead layout) (field : String) :
       EvaluatesIn globals frame heap (.readAttribute receiver field)
         (withHeap heap ((receiver.evalIn globals heap frame).bind fun value => readValueAttribute heap value field))

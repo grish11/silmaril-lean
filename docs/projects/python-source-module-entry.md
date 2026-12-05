@@ -1473,6 +1473,31 @@ Entered calls inside these suites, handler targets, nested try, cleanup,
 and exception chaining are outside the profile.
 
 A linked class statement uses the builtin `__build_class__` slot.
+
+The module-level profile uses the same native class operation for a method-free
+body of at most 32 statements (`pass`, literal assignments, or simple name
+reads). It takes no base or one reached name/scalar base; the builder supports
+`object`, live linked bases, and the existing checked scalar non-type
+failures. Successful construction stores a new class in the module **after**
+its body and base settlement. Failure leaves the earlier module binding
+in place. Ordinary and Seeded run this native body; Finite projects the
+same class operation and the reached class observations.
+
+Checked observations on a reached class include its truth, alias identity,
+scalar namespace members, `__doc__ is None`, `__module__`, `__name__`, and
+ordered identity assertions for the single-base `__bases__` and `__mro__`.
+Those last assertions do not expose general class tuples or tuple identity.
+Unchanged `testbools8.py` now runs with an explicit stock class builder and
+module name. The checked prefix of `testclasses1.py` stops before line 11,
+`class B(int, A)`; the **whole fixture remains rejected** (it also uses
+expanded bases for `C`). `testclasses4.py` keeps its separate bounded `exec`
+path and still obtains `__module__` from the supplied builtins mapping.
+Methods, decorators, custom metaclasses, descriptor access, class mutation,
+and multiple inheritance are not admitted by this module statement profile.
+
+```sh
+python3.13 -IB scripts/check-python-module-class.py /path/to/pinned/rigorous /tmp/module-class.json
+```
 It resolves that slot before evaluating the optional base and tests a
 present callable after base evaluation. The base uses the enclosing
 function's reads and checked operand preparation. The ordinary stock
