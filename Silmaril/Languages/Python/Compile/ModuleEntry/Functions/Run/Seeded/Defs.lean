@@ -511,6 +511,10 @@ def returnsClosure {layout : Core.Closure.Layout} (forwards : CodeRef → Bool) 
   | .store _ _ rest, locals | .storeGlobal _ _ rest, locals
   | .assert _ rest, locals | .callTo .discard _ _ rest, locals =>
     returnsClosure forwards rest locals
+  | .callTo (.assertEqual expected) (.read (.local callee)) [] rest, locals =>
+    -- The reached call and comparison run in Ordinary. Their continuation
+    -- does not replace a private fast local in this frame.
+    (locals callee).isSome && expected.asInt?.isSome && returnsClosure forwards rest locals
   | .callTo (.store (.local destination)) (.read (.local callee)) arguments (.ret (.read (.local result))), locals =>
     decide (destination = result ∧ arguments.length ≤ 1) && (locals callee).any forwards
   | .invoke (.closure ref _) arguments none, _ =>
