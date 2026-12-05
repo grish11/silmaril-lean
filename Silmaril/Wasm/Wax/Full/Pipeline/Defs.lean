@@ -195,11 +195,21 @@ def compileWat (o : Options) (mode : Wat.Mode) (src : ByteArray) : Except Error 
   let m ← (frontEnd o src).mapError fun
     | .parse e => .parse e
     | .specialize s => .specialize s
-  unless (moduleConds m).isEmpty do
-    if mode == .plain then
-      throw (.resolve "A conditional annotation cannot be desugared to plain WebAssembly text.")
-    checkConfigurations o m
-  toWat o mode m
+  if (moduleConds m).isEmpty then return ← toWat o mode m
+  if mode == .plain then
+    -- As in binary, upstream types every configuration before refusing: a
+    -- configuration's type error comes first.
+    match checkConfigurations o m with
+    | .error e@(.typing _) => throw e
+    | _ => throw (.resolve "A conditional annotation cannot be desugared to plain WebAssembly text.")
+  checkConfigurations o m
+  -- Every configuration is well typed, but the lowering elaborates every branch,
+  -- including one no configuration reaches (`#[if(a)] { #[if(not(a))] { … } }`).
+  -- Upstream prints such a branch as it is; an error there is not a verdict here.
+  match toWat o mode m with
+  | .error (.typing msg) =>
+    throw (.unsupported "module" s!"a branch no configuration reaches is not lowered yet: {msg} (module lane)")
+  | r => r
 
 /-- A decompiler's module: erase the width expectations, then compile. -/
 def compileDecomp (o : Options) (m : Module DecompInfo) : Except Error ByteArray := do
