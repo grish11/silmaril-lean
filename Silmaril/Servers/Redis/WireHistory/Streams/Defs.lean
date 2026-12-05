@@ -23,6 +23,12 @@ inductive Parses : List Bytes → Request → Prop where
   | inherited {argv request} : SortedSets.Parses argv request → Parses argv (.inl request)
   | stream {argv request} : StreamArgv.Parses argv request → Parses argv (.inr request)
 
+inductive GeneratedParses : List Bytes → Request → Prop where
+  | inherited {argv request} : SortedSets.Parses argv request → GeneratedParses argv (.inl request)
+  | stream {argv request} : StreamArgv.Parses argv request → GeneratedParses argv (.inr request)
+  | generated {argv request} : StreamArgv.Generated.Spec argv request →
+      GeneratedParses (ListArgv.ascii "XADD" :: argv) (.inr request)
+
 abbrev decodeFrame := WireHistory.decodeFrameWith decode
 abbrev decodeLog := WireHistory.decodeLogWith decode
 abbrev Decodes := WireHistory.DecodesWith Parses
@@ -30,6 +36,8 @@ abbrev complete := WireHistory.completeWith (Resp := Response) decode
 
 abbrev decodeFrameGenerated := WireHistory.decodeFrameWith decodeGenerated
 abbrev decodeLogGenerated := WireHistory.decodeLogWith decodeGenerated
+abbrev DecodesGenerated := WireHistory.DecodesWith GeneratedParses
+abbrev completeGenerated := WireHistory.completeWith (Resp := Response) decodeGenerated
 
 def observedStep (limits : Limits) : State.Atomic Data.Store Request Response :=
   Data.Sequential.sumAtomic (SortedSets.observedStep limits) (State.Atomic.ofFun StreamArgv.Request.step)

@@ -69,6 +69,16 @@ theorem decodeGenerated_spec {argv : List Bytes} {request : StreamArgv.Request}
       selected, Silmaril.Proofs.Servers.Redis.StreamArgv.Generated.decode_of_spec parsed]
   simp [decodeGenerated, routeWith, selectedDecode, Except.map, Except.mapError]
 
+theorem decodeGenerated_generated_iff {argv : List Bytes} {request : StreamArgv.Request}
+    (parsed : StreamArgv.Generated.Spec argv request) :
+    decodeGenerated (ListArgv.ascii "XADD" :: argv) = .ok (.inr request) ↔
+      GeneratedParses (ListArgv.ascii "XADD" :: argv) (.inr request) := by
+  constructor
+  · intro _
+    exact .generated parsed
+  · intro _
+    exact decodeGenerated_spec parsed
+
 /-- Complete frames retain their exact suffix on both admission and argv rejection. -/
 theorem decodeFrame_iff (bytes rest : Bytes) (result : Except Error Request) :
     decodeFrame bytes = .ok (result, rest) ↔

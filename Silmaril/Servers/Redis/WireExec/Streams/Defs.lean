@@ -19,8 +19,8 @@ abbrev decodeClient := WireExec.decodeClientWith WireHistory.Streams.decode
 abbrev complete := WireExec.completeWith (HandlerError := Data.Error) WireHistory.Streams.decode
 
 abbrev decodeClientGenerated := WireExec.decodeClientWith WireHistory.Streams.decodeGenerated
-abbrev completeGenerated := WireExec.completeWith (HandlerError := Data.Error)
-  WireHistory.Streams.decodeGenerated
+abbrev DecodesGenerated := WireHistory.Streams.DecodesGenerated
+abbrev completeGenerated := WireHistory.Streams.completeGenerated
 
 def atomic (limits : Limits) : State.Atomic Data.Store Action ActionReply :=
   Data.TypedExec.atomicWith (WireHistory.Streams.atomic limits)
