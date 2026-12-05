@@ -9,7 +9,7 @@ observation = [
   "one atomic batch with one explicit UInt64 snapshot replicated to all slots",
   "inner command errors preserved as replies, batch continues",
   "queued origin (FIFO index) distinguished from execution time (shared snapshot)",
-  "reuses ClockedReplay.replayTrace with uniform sharedTrace, TypedExec.batchLog for slot pairing",
+  "reuses ClockedReplay.replayTrace with uniform sharedTrace; bridge proves ExecResult ↔ TypedExec.atomicWith outer EXEC step",
   "executable runner iff clean FIFO relational result with one snapshot and exact reply list/store",
   "origin indexing: slot position recovers queued command from operation request",
   "clock erasure for clock-insensitive batches (ms-* only: shared snapshot irrelevant)",
@@ -69,6 +69,8 @@ checked = [
   "execBatch_iff (ExecResult ↔ execResponses + execBatch store)",
   "execResponses_length (reply count = batch length)",
   "clockInsensitive_batch (insensitive batches: any two shared snapshots give same result)",
+  "execResult_iff_atomicWith (ExecResult ↔ TypedExec.atomicWith outer EXEC step)",
+  "originIndex_eq (general origin corollary: position i recovers batch.toList[i]?)",
 ]
 witnesses = [
   "same empty stream, sequential bare-* at one time → same-ms consecutive IDs",
@@ -87,6 +89,12 @@ witnesses = [
   "origin indexing: slot position recovers queued command",
   "origin out-of-bounds: index past batch returns none",
   "NOMKSTREAM missing-key null in EXEC: null slot, batch continues",
+  "bridge forward: ExecResult → atomicWith at concrete batch",
+  "bridge backward: atomicWith → ExecResult at concrete batch",
+  "bridge iff: ExecResult ↔ atomicWith at concrete two-command batch",
+  "origin corollary: positions 0, 1 of sound ops = batch.toList[0]?, [1]?",
+  "origin corollary: mixed batch position 1 is cmd₂",
+  "origin corollary: out-of-bounds returns none",
 ]
 
 [runtime_probes]

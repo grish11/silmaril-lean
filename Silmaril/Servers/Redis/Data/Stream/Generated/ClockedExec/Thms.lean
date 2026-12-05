@@ -38,4 +38,27 @@ theorem clockInsensitive_batch {now₁ now₂ : UInt64} {store : Store} {batch :
     execBatch now₁ store batch = execBatch now₂ store batch :=
   Proofs.Servers.Redis.Data.Stream.Generated.ClockedExec.clockInsensitive_batch h
 
+/-- `ExecResult` is equivalent to `TypedExec.atomicWith (Atomic.ofFun (slotStep now))`:
+the FIFO is a single outer-step atomic EXEC with no intervening commands. This bridges
+the shared-snapshot replay to the outer EXEC characterization, proving the FIFO is one
+atomic outer step rather than only naming it atomic. -/
+theorem execResult_iff_atomicWith (now : UInt64) (s : Store) (batch : Batch)
+    (replies : List Response) (s' : Store) :
+    ExecResult now s batch replies s' ↔
+      TypedExec.atomicWith (Silmaril.Servers.State.Atomic.ofFun (slotStep now)) s
+        (.exec batch.toList) (.exec replies) s' :=
+  Proofs.Servers.Redis.Data.Stream.Generated.ClockedExec.execResult_iff_atomicWith
+    now s batch replies s'
+
+/-- For any legal replay ops from a `BatchResult`, the origin index at position `i`
+recovers the queued command `batch.toList[i]?`. This is the general version of the
+concrete origin-indexing checks: it derives from the `TraceResult` hypothesis without
+requiring relational op IDs. -/
+theorem originIndex_eq (now : UInt64) (store₀ store₁ : Store) (batch : Batch)
+    (ops : List (Silmaril.Servers.State.Op (UInt64 × Generated.Command) Response))
+    (h : BatchResult now store₀ batch ops store₁) (i : Nat) :
+    originIndex ops i = batch.toList[i]? :=
+  Proofs.Servers.Redis.Data.Stream.Generated.ClockedExec.originIndex_eq
+    now store₀ store₁ batch ops h i
+
 end Silmaril.Servers.Redis.Data.Stream.Generated.ClockedExec

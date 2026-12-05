@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Servers.Redis.Data.Stream.Generated.ClockedExec.Defs
 import Silmaril.Servers.Redis.Data.Stream.Generated.ClockedReplay.Thms
+import Silmaril.Servers.Redis.Data.TypedExec.Thms
 
 set_option linter.unusedSimpArgs false
 
@@ -88,5 +89,205 @@ theorem clockInsensitive_batch {now₁ now₂ : UInt64} {store : Store} {batch :
         let r := ClockedReplay.replayTrace store trace
         (r.1.map Silmaril.Servers.State.Op.resp, r.2))
   exact Prod.ext hresp hstore
+
+/-! ## Bridge to TypedExec.atomicWith -/
+
+/-- Local schedule: index a list of commands starting at `n`. -/
+private def indexCmds (n : Nat) : List Generated.Command → List (Nat × Generated.Command)
+  | [] => []
+  | cmd :: cmds => (n, cmd) :: indexCmds (n + 1) cmds
+
+private theorem indexCmds_snd :
+    ∀ (n : Nat) (cmds : List Generated.Command),
+    (indexCmds n cmds).map Prod.snd = cmds
+  | _, [] => rfl
+  | n, _ :: cmds => congrArg _ (indexCmds_snd (n + 1) cmds)
+
+/-- `runSchedule` with a deterministic handler produces a legal sequential run. -/
+private theorem runSchedule_legal_gen {S Req Resp : Type} (handle : S → Req → Resp × S) :
+    ∀ (store : S) (sched : List (Nat × Req)),
+    Silmaril.Servers.State.Legal (Silmaril.Servers.State.Atomic.ofFun handle) store
+      (Silmaril.Servers.Redis.runSchedule handle store sched).1
+      (Silmaril.Servers.Redis.runSchedule handle store sched).2
+  | _, [] => rfl
+  | store, (_, cmd) :: rest =>
+    ⟨(handle store cmd).2, rfl, runSchedule_legal_gen handle (handle store cmd).2 rest⟩
+
+/-- The requests in `runSchedule` output match the schedule's commands. -/
+private theorem runSchedule_req_gen {S Req Resp : Type} (handle : S → Req → Resp × S) :
+    ∀ (store : S) (sched : List (Nat × Req)),
+    (Silmaril.Servers.Redis.runSchedule handle store sched).1.map
+      Silmaril.Servers.State.Op.req = sched.map Prod.snd
+  | _, [] => rfl
+  | store, (_, cmd) :: rest =>
+    congrArg (cmd :: ·) (runSchedule_req_gen handle (handle store cmd).2 rest)
+
+/-- A legal sequential run of `Atomic.ofFun f` with matching requests uniquely determines
+the responses and final state. -/
+private theorem legal_ofFun_det {S Req Resp : Type} (f : S → Req → Resp × S)
+    {s : S} {ops₁ ops₂ : List (Silmaril.Servers.State.Op Req Resp)} {s₁ s₂ : S}
+    (h₁ : Silmaril.Servers.State.Legal (Silmaril.Servers.State.Atomic.ofFun f) s ops₁ s₁)
+    (h₂ : Silmaril.Servers.State.Legal (Silmaril.Servers.State.Atomic.ofFun f) s ops₂ s₂)
+    (heq : ops₁.map Silmaril.Servers.State.Op.req = ops₂.map Silmaril.Servers.State.Op.req) :
+    ops₁.map Silmaril.Servers.State.Op.resp = ops₂.map Silmaril.Servers.State.Op.resp ∧
+      s₁ = s₂ := by
+  induction ops₁ generalizing ops₂ s with
+  | nil =>
+    cases ops₂ with
+    | nil => exact ⟨rfl, h₁.symm.trans h₂⟩
+    | cons _ _ => simp [List.map_cons] at heq
+  | cons o₁ rest₁ ih =>
+    cases ops₂ with
+    | nil => simp [List.map_cons] at heq
+    | cons o₂ rest₂ =>
+      simp only [List.map_cons, List.cons.injEq] at heq ⊢
+      obtain ⟨hreq, hrest⟩ := heq
+      obtain ⟨s₁', h₁a, h₁b⟩ := h₁
+      obtain ⟨s₂', h₂a, h₂b⟩ := h₂
+      rw [hreq] at h₁a
+      have hpair := h₁a.symm.trans h₂a
+      have hresp : o₁.resp = o₂.resp := congrArg Prod.fst hpair
+      have hs' : s₁' = s₂' := congrArg Prod.snd hpair
+      rw [hs'] at h₁b
+      exact ⟨⟨hresp, (ih h₁b h₂b hrest).1⟩, (ih h₁b h₂b hrest).2⟩
+
+/-- Legal under `ofFun` is insensitive to operation IDs — only requests and responses matter. -/
+private theorem legal_ofFun_id_irrelevant {S Req Resp : Type} (f : S → Req → Resp × S)
+    {s s' : S} {ops₁ ops₂ : List (Silmaril.Servers.State.Op Req Resp)}
+    (h : Silmaril.Servers.State.Legal (Silmaril.Servers.State.Atomic.ofFun f) s ops₁ s')
+    (hreq : ops₂.map Silmaril.Servers.State.Op.req = ops₁.map Silmaril.Servers.State.Op.req)
+    (hresp : ops₂.map Silmaril.Servers.State.Op.resp = ops₁.map Silmaril.Servers.State.Op.resp) :
+    Silmaril.Servers.State.Legal (Silmaril.Servers.State.Atomic.ofFun f) s ops₂ s' := by
+  induction ops₁ generalizing ops₂ s with
+  | nil =>
+    cases ops₂ with
+    | nil => exact h
+    | cons _ _ => simp at hreq
+  | cons o₁ rest₁ ih =>
+    cases ops₂ with
+    | nil => simp at hreq
+    | cons o₂ rest₂ =>
+      simp only [List.map_cons, List.cons.injEq] at hreq hresp
+      obtain ⟨s₁, h₁, hrest⟩ := h
+      exact ⟨s₁, hreq.1 ▸ hresp.1 ▸ h₁, ih hrest hreq.2 hresp.2⟩
+
+/-- Threading `slotStep now` through commands produces the same responses and final store
+as threading `Generated.timedStep` through the shared trace. The two handlers agree at every
+step because `slotStep now s cmd = timedStep s (now, cmd)` definitionally. -/
+private theorem slot_resp_eq_timed (now : UInt64) :
+    ∀ (cmds : List Generated.Command) (s : Store) (n : Nat),
+    (Silmaril.Servers.Redis.runSchedule (slotStep now) s (indexCmds n cmds)).1.map
+      Silmaril.Servers.State.Op.resp =
+    (Silmaril.Servers.Redis.runSchedule Generated.timedStep s
+      (SnapshotTrace.schedule.go n (cmds.map (now, ·)))).1.map
+      Silmaril.Servers.State.Op.resp ∧
+    (Silmaril.Servers.Redis.runSchedule (slotStep now) s (indexCmds n cmds)).2 =
+    (Silmaril.Servers.Redis.runSchedule Generated.timedStep s
+      (SnapshotTrace.schedule.go n (cmds.map (now, ·)))).2
+  | [], _, _ => ⟨rfl, rfl⟩
+  | cmd :: cmds, s, n => by
+    simp only [indexCmds, List.map_cons, SnapshotTrace.schedule.go,
+      Silmaril.Servers.Redis.runSchedule, List.map_cons]
+    have ih := slot_resp_eq_timed now cmds (slotStep now s cmd).2 (n + 1)
+    exact ⟨by congr 1; exact ih.1, ih.2⟩
+
+/-- `ExecResult` is equivalent to `TypedExec.atomicWith (Atomic.ofFun (slotStep now))`:
+the FIFO is a single outer-step atomic EXEC with no intervening commands.
+
+This bridges the shared-snapshot replay (`ExecResult`, which composes
+`ClockedReplay.TraceResult` with the uniform `sharedTrace`) to the outer EXEC
+characterization (`TypedExec.atomicWith`, which wraps `State.Legal` on
+`TypedExec.batchLog`). The connection goes through the executable `execBatch`,
+which both sides uniquely determine by determinism of the step functions. -/
+theorem execResult_iff_atomicWith (now : UInt64) (s : Store) (batch : Batch)
+    (replies : List Response) (s' : Store) :
+    ExecResult now s batch replies s' ↔
+      TypedExec.atomicWith (Silmaril.Servers.State.Atomic.ofFun (slotStep now)) s
+        (.exec batch.toList) (.exec replies) s' := by
+  rw [execBatch_iff]
+  -- LHS: execResponses now s batch = replies ∧ (execBatch now s batch).2 = s'
+  -- RHS: batch.toList.length = replies.length ∧
+  --      Legal (ofFun (slotStep now)) s (batchLog batch.toList replies) s'
+  constructor
+  · -- Forward: executable → atomicWith
+    rintro ⟨hresp, hstore⟩
+    subst hresp; subst hstore
+    refine ⟨(execResponses_length now s batch).symm, ?_⟩
+    -- Build Legal from runSchedule (slotStep now) via id-irrelevance
+    have hleg := runSchedule_legal_gen (slotStep now) s (indexCmds 0 batch.toList)
+    have hreqs : (Silmaril.Servers.Redis.runSchedule (slotStep now) s
+        (indexCmds 0 batch.toList)).1.map Silmaril.Servers.State.Op.req = batch.toList :=
+      (runSchedule_req_gen (slotStep now) s (indexCmds 0 batch.toList)).trans
+        (indexCmds_snd 0 batch.toList)
+    -- Relate slot replay to exec replay
+    have ⟨hr, hs⟩ := slot_resp_eq_timed now batch.toList s 0
+    -- execResponses definitionally equals the timed replay responses
+    -- hr : slotOps.map resp = timedOps.map resp (= execResponses)
+    -- hs : slotFinal = timedFinal (= (execBatch ...).2)
+    -- Rewrite the goal to use slotOps
+    show Silmaril.Servers.State.Legal _ s
+      (TypedExec.batchLog batch.toList (execResponses now s batch))
+      (execBatch now s batch).2
+    rw [show execResponses now s batch =
+      (Silmaril.Servers.Redis.runSchedule (slotStep now) s
+        (indexCmds 0 batch.toList)).1.map Silmaril.Servers.State.Op.resp from hr.symm]
+    rw [show (execBatch now s batch).2 =
+      (Silmaril.Servers.Redis.runSchedule (slotStep now) s
+        (indexCmds 0 batch.toList)).2 from hs.symm]
+    -- batchLog has same req/resp as slotOps → transfer via id-irrelevance
+    have hlen' : batch.toList.length =
+      ((Silmaril.Servers.Redis.runSchedule (slotStep now) s
+        (indexCmds 0 batch.toList)).1.map Silmaril.Servers.State.Op.resp).length := by
+      rw [List.length_map, ← List.length_map (f := Silmaril.Servers.State.Op.req), hreqs]
+    have ⟨blReq, blResp⟩ := TypedExec.batchLog_exact hlen'
+    exact legal_ofFun_id_irrelevant (slotStep now) hleg (blReq.trans hreqs.symm) blResp
+  · -- Backward: atomicWith → executable (by determinism)
+    rintro ⟨hlen, hleg⟩
+    -- Get a reference Legal from runSchedule (slotStep now)
+    have href := runSchedule_legal_gen (slotStep now) s (indexCmds 0 batch.toList)
+    have hreqs_ref : (Silmaril.Servers.Redis.runSchedule (slotStep now) s
+        (indexCmds 0 batch.toList)).1.map Silmaril.Servers.State.Op.req = batch.toList :=
+      (runSchedule_req_gen (slotStep now) s (indexCmds 0 batch.toList)).trans
+        (indexCmds_snd 0 batch.toList)
+    have ⟨blReq, blResp⟩ := TypedExec.batchLog_exact hlen
+    -- Both have same requests
+    have heq_req := blReq.trans hreqs_ref.symm
+    -- By determinism: same responses and final state
+    have ⟨hresps, hfinal⟩ := legal_ofFun_det (slotStep now) hleg href heq_req
+    -- Extract replies from batchLog
+    have : replies = (Silmaril.Servers.Redis.runSchedule (slotStep now) s
+        (indexCmds 0 batch.toList)).1.map Silmaril.Servers.State.Op.resp :=
+      blResp.symm.trans hresps
+    -- Relate to execBatch via slot/timed correspondence
+    have ⟨hr, hs⟩ := slot_resp_eq_timed now batch.toList s 0
+    exact ⟨hr.symm.trans this.symm, hs.symm.trans hfinal.symm⟩
+
+/-! ## General origin corollary -/
+
+/-- For any legal replay ops from a `BatchResult`, the origin index at position `i`
+recovers the queued command `batch.toList[i]?`.
+
+This is the general version of the concrete origin-indexing checks in `Checks.lean`:
+it derives from the `TraceResult` hypothesis that `ops.map req = sharedTrace now batch`,
+without requiring relational op IDs (which `TraceResult` leaves arbitrary). -/
+theorem originIndex_eq (now : UInt64) (store₀ store₁ : Store) (batch : Batch)
+    (ops : List (Silmaril.Servers.State.Op (UInt64 × Generated.Command) Response))
+    (h : BatchResult now store₀ batch ops store₁) (i : Nat) :
+    originIndex ops i = batch.toList[i]? := by
+  unfold originIndex
+  -- h.2 : ops.map Op.req = sharedTrace now batch = batch.toList.map (now, ·)
+  have hreq := h.2
+  -- (ops.map req)[i]? = ops[i]?.map req  (List.getElem?_map)
+  -- sharedTrace = batch.toList.map (now, ·)
+  -- (batch.toList.map (now, ·))[i]? = batch.toList[i]?.map (now, ·)  (List.getElem?_map)
+  have h1 : ops[i]?.map Silmaril.Servers.State.Op.req = batch.toList[i]?.map (now, ·) := by
+    rw [← List.getElem?_map, hreq, sharedTrace, List.getElem?_map]
+  -- originIndex = ops[i]?.map (·.req.2) = (ops[i]?.map req).map Prod.snd
+  --            = (batch.toList[i]?.map (now, ·)).map Prod.snd = batch.toList[i]?
+  show ops[i]?.map (·.req.2) = batch.toList[i]?
+  rw [show (fun o : Silmaril.Servers.State.Op _ _ => o.req.2) =
+    Prod.snd ∘ Silmaril.Servers.State.Op.req from rfl,
+    ← Option.map_map, h1, Option.map_map]
+  simp [Function.comp_def]
 
 end Silmaril.Proofs.Servers.Redis.Data.Stream.Generated.ClockedExec

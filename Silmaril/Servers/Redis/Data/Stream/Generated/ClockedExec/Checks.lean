@@ -187,4 +187,58 @@ example : match (execBatch 300 empty nomkBatch).2 key₂ with
     | some (.stream _) => true
     | _ => false := rfl
 
+/-! ### 10. Bridge to TypedExec.atomicWith
+
+The bridge theorem connects `ExecResult` to `TypedExec.atomicWith`, proving
+that the FIFO is a single atomic outer EXEC step. These kernel witnesses
+exercise the bridge at a concrete batch. -/
+
+/-- The bridge forward direction: ExecResult implies atomicWith at a concrete batch. -/
+example : ExecResult 1000 empty batch₁
+    (execResponses 1000 empty batch₁)
+    (execBatch 1000 empty batch₁).2 →
+  TypedExec.atomicWith (Silmaril.Servers.State.Atomic.ofFun (slotStep 1000)) empty
+    (.exec batch₁.toList) (.exec (execResponses 1000 empty batch₁))
+    (execBatch 1000 empty batch₁).2 :=
+  (execResult_iff_atomicWith 1000 empty batch₁ _ _).mp
+
+/-- The bridge backward direction: atomicWith implies ExecResult. -/
+example : TypedExec.atomicWith (Silmaril.Servers.State.Atomic.ofFun (slotStep 7777)) empty
+    (.exec batch₂.toList) (.exec (execResponses 7777 empty batch₂))
+    (execBatch 7777 empty batch₂).2 →
+  ExecResult 7777 empty batch₂
+    (execResponses 7777 empty batch₂)
+    (execBatch 7777 empty batch₂).2 :=
+  (execResult_iff_atomicWith 7777 empty batch₂ _ _).mpr
+
+/-- The bridge is a concrete iff. -/
+example : ExecResult 42 empty ⟨cmd₁, [cmd₁]⟩
+    [.ok (⟨42, 0⟩ : ID).reply, .ok (⟨42, 1⟩ : ID).reply]
+    ((execBatch 42 empty ⟨cmd₁, [cmd₁]⟩).2) ↔
+  TypedExec.atomicWith (Silmaril.Servers.State.Atomic.ofFun (slotStep 42)) empty
+    (.exec [cmd₁, cmd₁]) (.exec [.ok (⟨42, 0⟩ : ID).reply, .ok (⟨42, 1⟩ : ID).reply])
+    ((execBatch 42 empty ⟨cmd₁, [cmd₁]⟩).2) :=
+  execResult_iff_atomicWith 42 empty ⟨cmd₁, [cmd₁]⟩ _ _
+
+/-! ### 11. General origin corollary
+
+The origin corollary generalizes the concrete indexing checks: for any legal
+replay ops from a `BatchResult`, position `i` recovers `batch.toList[i]?`. -/
+
+/-- Origin corollary at a concrete batch: position 0 of the sound ops is cmd₁. -/
+example : originIndex (execBatchFull 1000 empty batch₁).1 0 = batch₁.toList[0]? :=
+  originIndex_eq 1000 empty _ batch₁ _ (execBatch_sound 1000 empty batch₁) 0
+
+/-- Origin corollary at a concrete batch: position 1 of the sound ops is cmd₁. -/
+example : originIndex (execBatchFull 1000 empty batch₁).1 1 = batch₁.toList[1]? :=
+  originIndex_eq 1000 empty _ batch₁ _ (execBatch_sound 1000 empty batch₁) 1
+
+/-- Origin corollary at a concrete mixed batch: position 1 is cmd₂. -/
+example : originIndex (execBatchFull 7777 empty batch₂).1 1 = batch₂.toList[1]? :=
+  originIndex_eq 7777 empty _ batch₂ _ (execBatch_sound 7777 empty batch₂) 1
+
+/-- Origin corollary out of bounds: returns none. -/
+example : originIndex (execBatchFull 1000 empty batch₁).1 3 = batch₁.toList[3]? :=
+  originIndex_eq 1000 empty _ batch₁ _ (execBatch_sound 1000 empty batch₁) 3
+
 end Silmaril.Servers.Redis.Data.Stream.Generated.ClockedExec
