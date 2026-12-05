@@ -1,0 +1,162 @@
+module
+
+public import Silmaril.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Defs
+import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Module
+import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Join
+
+public section
+
+/-! # Readback laws: decoder ∘ writer, section payloads in dependency order
+
+Each law says: within the stated `Fits` bounds, the writer's encoder (`Binary.*`, as
+`Binary.output` uses it) succeeds and appends some bytes `bs` (`Emits`), and the
+decoder's reader (`Decode.*`, as `decodeModule` uses it) reads exactly `bs` back
+(`Reads`) as the input, up to the `Norm.*` erasure of names. The laws are stated in
+dependency order:
+
+1. **Types:** heap, reference, value, storage, field, global and table types, limits,
+   subtypes, recursion groups, and the type section.
+2. **Imports:** descriptions, written entries (single, `0x7F` and `0x7E` groups), and
+   the import section, with the group normal form `Norm.importGroup`.
+3. **Declarations:** the function, table (without initializers), memory, tag, export
+   and start sections.
+4. **Code:** the locals vector, through the writer's run coalescing.
+5. **Hint join:** detaching the `hinted` nodes that `Target.attachHints` puts on a
+   hint-free body gives the body and the (sorted) hints back.
+
+Not proved here: the instruction encoder/decoder pair (`expr`), so neither initializer
+expressions (tables, globals, element and data segments) nor function bodies, nor the
+`metadata.code.*` offset tables. Those are checked by tests (`Decode.Tests`,
+`Decode.Module.Tests`, the corpora); see `docs/projects/wasm-wax-full-decode.md`.
+-/
+
+namespace Silmaril.Wasm.Wax.Full.Binary.Decode
+
+open Target
+open Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode in
+section
+
+/-! ## Types -/
+
+theorem rb_heapType (h : Target.HeapType Nat) (hf : Fits.heapType h) :
+    ∃ bs, Emits (Binary.heapType h) bs ∧ Reads heapType bs h :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_heapType h hf
+
+theorem rb_refType (r : Target.RefType Nat) (hf : Fits.refType r) :
+    ∃ bs, Emits (Binary.refType r) bs ∧ Reads refType bs r :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_refType r hf
+
+theorem rb_valType (v : BValType) (hf : Fits.valType v) :
+    ∃ bs, Emits (Binary.valType v) bs ∧ Reads valType bs v :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_valType v hf
+
+theorem rb_storageType (t : BStorageType) (hf : Fits.storageType t) :
+    ∃ bs, Emits (Binary.storageType t) bs ∧ Reads storageType bs t :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_storageType t hf
+
+theorem rb_fieldType (f : BFieldType) (hf : Fits.fieldType f) :
+    ∃ bs, Emits (Binary.fieldType f) bs ∧ Reads fieldType bs f :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_fieldType f hf
+
+theorem rb_globalType (g : BGlobalType) (hf : Fits.globalType g) :
+    ∃ bs, Emits (Binary.globalType g) bs ∧ Reads globalType bs g :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_globalType g hf
+
+theorem rb_limits (memory : Bool) (l : Target.Limits) (hf : Fits.limits memory l) :
+    ∃ bs, Emits (Binary.limits l) bs ∧ Reads (limits memory) bs l :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_limits memory l hf
+
+theorem rb_tableType (t : Target.TableType Nat) (hf : Fits.tableType t) :
+    ∃ bs, Emits (Binary.tableType t) bs ∧ Reads tableType bs t :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_tableType t hf
+
+theorem rb_subType (t : BSubType) (hf : Fits.subType t) :
+    ∃ bs, Emits (Binary.subType t) bs ∧ Reads subType bs (Norm.subType t) :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_subType t hf
+
+theorem rb_recType (t : BRecType) (hf : Fits.recType t) :
+    ∃ bs, Emits (Binary.recType t) bs ∧ Reads recType bs (Norm.recType t) :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_recType t hf
+
+/-- The type section payload. -/
+theorem rb_types (ts : List BRecType) (hl : ts.length < 2 ^ 32) (h : ∀ t ∈ ts, Fits.recType t) :
+    ∃ bs, Emits (Binary.vec Binary.recType ts) bs ∧
+      Reads (vec recType "recursion group") bs (ts.map Norm.recType) :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_types ts hl h
+
+/-! ## Imports -/
+
+theorem rb_importDesc (d : Target.ImportDesc) (hf : Fits.importDesc d) :
+    ∃ bs, Emits (Binary.importDesc d) bs ∧ Reads importDesc bs d :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_importDesc d hf
+
+theorem rb_importEntry (e : Binary.ImportEntry) (hf : Fits.importEntry e) :
+    ∃ bs, Emits (Binary.importEntry e) bs ∧
+      Reads importEntry bs (some (entryImports e, Norm.importGroup e), [], []) :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_importEntry e hf
+
+/-- The import section payload, as written entries. -/
+theorem rb_importSection (es : List Binary.ImportEntry) (hl : es.length < 2 ^ 32)
+    (h : ∀ e ∈ es, Fits.importEntry e) :
+    ∃ bs, Emits (Binary.vec Binary.importEntry es) bs ∧ Reads (vec importEntry "import") bs
+      (es.map fun e => (some (entryImports e, Norm.importGroup e), [], [])) :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_importSection es hl h
+
+/-! ## Declarations -/
+
+theorem rb_functions (fs : List Nat) (hl : fs.length < 2 ^ 32) (h : ∀ f ∈ fs, f < 2 ^ 32) :
+    ∃ bs, Emits (Binary.vec (Binary.sIdx · "type index") fs) bs ∧
+      Reads (vec (u32 "type index") "function") bs fs :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_functions fs hl h
+
+theorem rb_table_noInit (t : Target.TableType Nat) (hf : Fits.tableType t) :
+    ∃ bs, Emits (Binary.tableType t) bs ∧ Reads table bs { type := t } :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_table_noInit t hf
+
+theorem rb_memories (ms : List Target.Limits) (hl : ms.length < 2 ^ 32)
+    (h : ∀ m ∈ ms, Fits.limits true m) :
+    ∃ bs, Emits (Binary.vec Binary.limits ms) bs ∧ Reads (vec (limits true) "memory") bs ms :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_memories ms hl h
+
+theorem rb_tags (ts : List Nat) (hl : ts.length < 2 ^ 32) (h : ∀ t ∈ ts, t < 2 ^ 32) :
+    ∃ bs, Emits (Binary.vec (fun t => do Binary.byte 0x00; Binary.sIdx t "type index") ts) bs ∧
+      Reads (vec tag "tag") bs ts :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_tags ts hl h
+
+theorem rb_exports (es : List Target.Export) (hl : es.length < 2 ^ 32)
+    (h : ∀ e ∈ es, e.name.utf8ByteSize < 2 ^ 32 ∧ e.index < 2 ^ 32) :
+    ∃ bs, Emits (Binary.vec (fun e => do
+        Binary.name e.name; Binary.byte (Binary.externKindByte e.kind)
+        Binary.sIdx e.index "export index") es) bs ∧
+      Reads (vec «export» "export") bs es :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_exports es hl h
+
+theorem rb_start (s : Nat) (h : s < 2 ^ 32) :
+    ∃ bs, Emits (Binary.sIdx s "function index") bs ∧ Reads (u32 "function index") bs s :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_start s h
+
+/-! ## Code -/
+
+/-- The locals vector: the writer coalesces runs, the reader expands them and reports
+that the runs were maximal. -/
+theorem rb_locals (l : List BValType) (hn : l.length ≤ maxLocals) (hf : ∀ v ∈ l, Fits.valType v) :
+    ∃ bs, Emits (Binary.vec (fun p => do Binary.u32 p.1 "local count"; Binary.valType p.2)
+        (Binary.coalesceLocals l)) bs ∧ Reads locals bs (l, true) :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_locals l hn hf
+
+/-! ## Hint join -/
+
+/-- Ordinals → `hinted` nodes → ordinals: detaching what `attachHints` attached to a
+hint-free body gives the body and the hints back (sorted by ordinal). -/
+theorem detach_attach {hs : List (Nat × Target.Hints Nat)} (hs_s : HintsSorted hs) {b b' : List BInstr}
+    (hb : HintFree.list b = true) (h : attachHints hs b = .ok b') : detachHints b' = (b, hs) :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.detach_attach hs_s hb h
+
+/-- The body `detachHints` returns is hint-free: decoded payload bodies never carry a
+`hinted` node (the bridge's `NonRep.hint` cannot fire on decoder output). -/
+theorem detachHints_hintFree (b : List BInstr) : HintFree.list (detachHints b).1 = true :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.detachHints_hintFree b
+
+end
+
+end Silmaril.Wasm.Wax.Full.Binary.Decode
